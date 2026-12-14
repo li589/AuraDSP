@@ -245,6 +245,122 @@ def shell_path() -> str:
 
 
 # ---------------------------------------------------------------------------
+# 构建产物定位（免环境变量）
+# ---------------------------------------------------------------------------
+#
+# 业主口径（2026-12-15）：构建/测试/打包不应要求在命令行定义一堆环境变量，
+# 根目录 json 配好就能自动跑；环境变量是兜底手段，两者共存时以命令行显式
+# 指定为准。
+#
+# 因此这里统一按四级解析，顺序即优先级：
+#   1. 环境变量（显式指定，最高）
+#   2. toolchain.local.json 的 artifacts.<name>[.<platform>]
+#   3. toolchain.json 模板的 artifacts.<name>[.<platform>]
+#   4. 标准构建输出位置自动探测
+#
+# 每条记录形如：
+#   {
+#     "env": "AURADSP_PM_BRIDGE_DLL",          // 对应的环境变量名
+#     "windows": "build/projectm-bridge/Release/auradsp_projectm_bridge.dll",
+#     "linux":   "build/projectm-bridge/libauradsp_projectm_bridge.so"
+#   }
+# 路径可为相对（基于仓库根）或绝对。平台键缺省时用 "default"。
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _platform_key() -> str:
+    import sys as _sys
+    if _sys.platform.startswith("win"):
+        return "windows"
+    if _sys.platform == "darwin":
+        return "macos"
+    return "linux"
+
+
+def _artifact_spec(name: str) -> dict:
+    spec = _section("artifacts").get(name)
+    return spec if isinstance(spec, dict) else {}
+
+
+def _expand_artifact_path(raw: str) -> str:
+    """相对路径基于仓库根；绝对路径原样。返回空串表示无效。"""
+    if not raw or not raw.strip():
+        return ""
+    p = Path(os.path.expanduser(raw.strip()))
+    if not p.is_absolute():
+        p = REPO_ROOT / p
+    return str(p)
+
+
+def resolve_artifact(name: str, *, must_exist: bool = True) -> str:
+    """按四级优先级解析一个构建产物路径；找不到返回空串。
+
+    `must_exist=True`（默认）时只返回**真实存在**的路径——这样调用方可以
+    用 `if not p:` 统一判断「没就绪」，不必自己 stat。
+    """
+    spec = _artifact_spec(name)
+
+    # 1. 环境变量（显式最高优先级）
+    env_name = spec.get("env")
+    if isinstance(env_name, str) and env_name:
+        v = os.environ.get(env_name, "").strip()
+        if v and (not must_exist or os.path.exists(v)):
+            return v
+
+    # 2/3. 配置（local 已在 load() 里深合并进模板值，这里看到的即是最终值）
+    plat = _platform_key()
+    for key in (plat, "default"):
+        raw = spec.get(key)
+        if isinstance(raw, str) and raw.strip():
+            v = _expand_artifact_path(raw)
+            if v and (not must_exist or os.path.exists(v)):
+                return v
+
+    # 4. 自动探测：同目录下按文件名找（仅当 spec 给了 basename 提示）
+    hint = spec.get("basename")
+    if isinstance(hint, str) and hint:
+        for base in ("build", "dist", "."):
+            root = REPO_ROOT / base
+            if not root.is_dir():
+                continue
+            for p in root.rglob(hint):
+                if p.is_file():
+                    return str(p)
+
+    return ""
+
+
+def artifact_env_name(name: str) -> str:
+    """该产物对应的环境变量名（未登记时为空串）。"""
+    v = _artifact_spec(name).get("env")
+    return v if isinstance(v, str) else ""
+
+
+def export_artifacts_env(names: list[str] | None = None) -> dict[str, str]:
+    """把所有能解析到的产物注入环境。**已存在的不覆盖**。
+
+    返回实际注入的 {环境变量名: 路径}。未解析到的条目跳过——调用方（如
+    test/runner.py）据此维持「产物缺失 → 该用例 SKIP」的既有语义，不误报。
+    """
+    names = names or [k for k in _section("artifacts") if not k.startswith("_")]
+    applied: dict[str, str] = {}
+    for n in names:
+        env_name = artifact_env_name(n)
+        if not env_name:
+            continue
+        # os.environ 里已有值 = 调用方显式指定，绝不覆盖
+        if os.environ.get(env_name):
+            continue
+        path = resolve_artifact(n)
+        if not path:
+            continue
+        os.environ[env_name] = path
+        applied[env_name] = path
+    return applied
+
+
+# ---------------------------------------------------------------------------
 # 环境变量合成
 # ---------------------------------------------------------------------------
 

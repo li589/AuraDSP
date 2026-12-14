@@ -383,3 +383,58 @@ class MissingConfig(unittest.TestCase):
 
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+
+class ArtifactResolve(unittest.TestCase):
+    """构建产物四级解析（2026-12-15 业主口径：根 json 配好就不必设环境变量）。
+
+    语义必须钉死：
+      * 环境变量优先级最高（命令行显式指定优先）；
+      * export_artifacts_env 已存在时**绝不覆盖**；
+      * 解析不到返回空串（调用方据此 SKIP，不误报 FAIL）。
+    """
+
+    def setUp(self):
+        self._saved = dict(os.environ)
+        tc.load(reload=True)
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self._saved)
+        tc.load(reload=True)
+
+    def test_env_has_priority_over_config(self):
+        """显式环境变量压过配置里的路径。"""
+        name = "projectm_bridge"
+        env_name = tc.artifact_env_name(name)
+        self.assertTrue(env_name, "artifacts.projectm_bridge 应登记 env")
+        os.environ[env_name] = str(ROOT / "tools" / "lib" / "toolchain.py")
+        got = tc.resolve_artifact(name)
+        self.assertTrue(got.endswith("toolchain.py"), got)
+
+    def test_export_never_overrides_existing(self):
+        """export_artifacts_env 对已存在的变量一律不覆盖。"""
+        name = "projectm_bridge"
+        env_name = tc.artifact_env_name(name)
+        os.environ[env_name] = "D:/explicit/keep.dll"
+        applied = tc.export_artifacts_env([name])
+        self.assertNotIn(env_name, applied)
+        self.assertEqual(os.environ[env_name], "D:/explicit/keep.dll")
+
+    def test_missing_artifact_returns_empty(self):
+        """不存在且探测不到的产物返回空串。"""
+        self.assertEqual(tc.resolve_artifact("no_such_artifact_xyz"), "")
+
+    def test_relative_path_anchored_at_repo_root(self):
+        """配置里的相对路径基于仓库根，而不是当前工作目录。"""
+        orig = os.getcwd()
+        with tempfile.TemporaryDirectory() as td:
+            os.chdir(td)
+            try:
+                spec = tc._artifact_spec("projectm_bridge")
+                raw = spec.get("windows")
+                if raw:
+                    expanded = tc._expand_artifact_path(raw)
+                    self.assertTrue(expanded.startswith(str(ROOT)), expanded)
+            finally:
+                os.chdir(orig)
+

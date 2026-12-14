@@ -371,6 +371,79 @@ def run_tool_tests() -> int:
     return 0 if not failed else 1
 
 
+def cmd_verify(reg: dict) -> int:
+    """一条命令跑完本地验证，**不需要先设任何环境变量**。
+
+    业主口径（2026-12-15）：构建/测试/打包要能从根目录 json 自动跑起来。
+    本命令依次执行：
+        gate all  →  test tools  →  test/runner.py（冒烟全套）
+    并在开头打印本次自动解析到的构建产物清单——让人一眼看出哪些走了
+    toolchain 配置、哪些走了系统 PATH、哪些缺失（缺失只会让相应用例
+    SKIP，不会误报 FAIL）。
+    """
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "lib"))
+    artifacts_report: dict[str, str] = {}
+    missing: list[str] = []
+    try:
+        import toolchain  # noqa: PLC0415
+
+        applied = toolchain.export_artifacts_env()
+        artifacts_report.update(applied)
+        for name in ("projectm_bridge", "projectm_sdk_bin", "engine_windows",
+                     "engine_linux", "plugin_host_x86"):
+            if not toolchain.resolve_artifact(name):
+                missing.append(name)
+    except Exception:  # noqa: BLE001
+        pass
+
+    print("=" * 60)
+    print("  AuraDSP 本地验证（零环境变量）")
+    print("=" * 60)
+    if artifacts_report:
+        print("自动解析到的构建产物：")
+        for k, v in artifacts_report.items():
+            print(f"  {k} = {v}")
+    if missing:
+        print("未找到的产物（对应用例将 SKIP）：")
+        for m in missing:
+            print(f"  {m}")
+    print()
+
+    steps = [
+        ("静态门禁", lambda: cmd_group(reg, "gate", ["all"])),
+        ("工具单元测试", lambda: run_tool_tests()),
+        ("冒烟全套", lambda: _run_smoke_suite()),
+    ]
+    failed: list[str] = []
+    for title, fn in steps:
+        print(f"\n── {title} " + "─" * max(0, 50 - len(title)))
+        try:
+            rc = fn()
+        except SystemExit as e:  # 子命令可能 sys.exit
+            rc = e.code if isinstance(e.code, int) else 1
+        if rc != 0:
+            failed.append(title)
+
+    print("\n" + "=" * 60)
+    if failed:
+        print(f"verify 结论：{len(failed)} 项未通过 → {'、'.join(failed)}")
+        return 1
+    print("verify 结论：全部通过")
+    return 0
+
+
+def _run_smoke_suite() -> int:
+    """调 test/runner.py（它自己会注入产物，见其 _inject_artifacts）。"""
+    runner = os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), "test", "runner.py")
+    if not os.path.isfile(runner):
+        print("  跳过：找不到 test/runner.py")
+        return 0
+    env = dict(os.environ)
+    env.setdefault("AURADSP_NO_UI", "1")
+    return subprocess.run([sys.executable, runner], env=env).returncode
+
+
 def main() -> int:
     reg = load_registry()
 
@@ -387,6 +460,9 @@ def main() -> int:
         if "--group" in rest:
             group = rest[rest.index("--group") + 1]
         return cmd_list(reg, group)
+
+    if first == "verify":
+        return cmd_verify(reg)
 
     if first in ("gate", "test", "build", "gen"):
         return cmd_group(reg, first, rest)
