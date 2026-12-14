@@ -7,7 +7,7 @@
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/ui/aura_choice_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _host(void Function(BuildContext) onReady) => MaterialApp(

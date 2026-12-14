@@ -1,7 +1,7 @@
 /*
  * liveprog_console_panel.dart — EEL2 控制台与诊断输出面板
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/design.dart';
 import '../../../core/state.dart';

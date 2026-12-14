@@ -938,6 +938,15 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     ElevationArgs elevation;
     if (!ParseElevationArgs(&elevation))
         return Fail(L"Invalid elevated setup resume arguments.");
+    // 2026-12-14：提权直启（Windows「设置→安装的应用」对 HKLM 卸载项会
+    // 以提权态直接拉起 uninstall.exe，不带 --elevated-resume）。旧逻辑落进
+    // 非 resume 分支：建普通 temp session、启动向导时不传受保护会话，而
+    // 向导继承提权令牌 → validateProtectedSession 见「提权但无受保护会话」
+    // 抛 missing protected session（正常卸载路径被误拒）。
+    // 修：提权直启也走受保护会话模式，仍由 bootstrapper 建 session 并传
+    // --elevated --protected-session，向导的 INS-60 校验因此成立。
+    const bool directElevated = !elevation.resume && IsProcessElevated();
+    const bool protectedMode = elevation.resume || directElevated;
     std::uint8_t expectedSha[32];
     std::uint8_t expectedResumeSha[32];
     HANDLE file = INVALID_HANDLE_VALUE;
@@ -1002,6 +1011,13 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         if (file == INVALID_HANDLE_VALUE)
             return Fail(L"Cannot open the setup executable.");
     }
+    // 提权直启（非 resume）同样在提权态运行自身：与 resume 分支同口径
+    // 校验发布者 pin（test 签名下宏关闭时恒真），避免任何提权运行来源
+    // 未经 Authenticode 校验。
+    if (directElevated && !VerifyTrustedPublisher(self, file)) {
+        CloseHandle(file);
+        return Fail(L"Setup Authenticode or publisher verification failed.");
+    }
     LARGE_INTEGER sizeLi;
     if (!GetFileSizeEx(file, &sizeLi) || sizeLi.QuadPart < (LONGLONG)kFooterSize) {
         CloseHandle(file);
@@ -1055,7 +1071,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     }
 
     std::wstring session;
-    if (elevation.resume) {
+    if (protectedMode) {
         ProtectedSessionFailure failure;
         const wchar_t* detail = nullptr;
         DWORD error = ERROR_SUCCESS;
@@ -1091,11 +1107,11 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
             return Fail(L"Cannot create the temp extraction directory.");
     }
     std::wstring setupImage = self;
-    if (elevation.resume) {
+    if (protectedMode) {
         setupImage = session + L"\\setup-image.exe";
         if (!CopySetupImage(file, fileSize, setupImage)) {
             CloseHandle(file);
-            CleanupSession(session, elevation.resume);
+            CleanupSession(session, protectedMode);
             return Fail(L"Cannot protect the complete setup image.");
         }
         CloseHandle(file);
@@ -1103,16 +1119,16 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     }
     std::wstring wizardDir = session + L"\\wizard";
     if (!EnsureDir(wizardDir)) {
-        CleanupSession(session, elevation.resume);
+        CleanupSession(session, protectedMode);
         return Fail(L"Cannot create the wizard extraction directory.");
     }
     if (!ExtractStoredZip(zipW.data(), zipW.size(), wizardDir)) {
-        CleanupSession(session, elevation.resume);
+        CleanupSession(session, protectedMode);
         return Fail(L"Failed to extract the wizard runtime.");
     }
     std::wstring wizardExe = wizardDir + L"\\auradsp_setup.exe";
     if (GetFileAttributesW(wizardExe.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        CleanupSession(session, elevation.resume);
+        CleanupSession(session, protectedMode);
         return Fail(L"Wizard executable is missing from the package.");
     }
 
@@ -1126,14 +1142,14 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
                      tail.find(L"--uninstall") != std::wstring::npos;
     if (uninstall && tail.find(L"--mode") == std::wstring::npos)
         cmd += L" --mode uninstall";
-    if (elevation.resume && uninstall) {
+    if (protectedMode && uninstall) {
         size_t slash = self.find_last_of(L"\\/");
         std::wstring oldManifest =
             self.substr(0, slash == std::wstring::npos ? 0 : slash + 1) +
             L"install_manifest.json";
         std::wstring newManifest = session + L"\\install_manifest.json";
         if (!CopyFileW(oldManifest.c_str(), newManifest.c_str(), FALSE)) {
-            CleanupSession(session, elevation.resume);
+            CleanupSession(session, protectedMode);
             return Fail(L"Cannot protect the elevated uninstall manifest.");
         }
         // INS-45: tell the wizard the original uninstall.exe
@@ -1153,11 +1169,11 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         // which then installed with default options (default dir,
         // asio/vaio=true) via auto-start -- the opposite of fail-closed.
         if (GetFileAttributesW(oldState.c_str()) == INVALID_FILE_ATTRIBUTES) {
-            CleanupSession(session, elevation.resume);
+            CleanupSession(session, protectedMode);
             return Fail(L"Elevated resume state is missing.");
         }
         if (!CopyFileW(oldState.c_str(), newState.c_str(), FALSE)) {
-            CleanupSession(session, elevation.resume);
+            CleanupSession(session, protectedMode);
             return Fail(L"Cannot protect the elevated resume state.");
         }
         // 内容认证（与载荷摘要同模式）：oldState 位于未提权会话目录，
@@ -1169,7 +1185,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
                                            FILE_SHARE_READ, nullptr,
                                            OPEN_EXISTING, 0, nullptr);
             if (stateFile == INVALID_HANDLE_VALUE) {
-                CleanupSession(session, elevation.resume);
+                CleanupSession(session, protectedMode);
                 return Fail(L"Cannot open the protected resume state.");
             }
             LARGE_INTEGER stateSize{};
@@ -1183,12 +1199,16 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
                 memcmp(stateSha, expectedResumeSha, 32) == 0;
             CloseHandle(stateFile);
             if (!stateOk) {
-                CleanupSession(session, elevation.resume);
+                CleanupSession(session, protectedMode);
                 return Fail(L"Elevated resume state integrity check failed "
                             L"(SHA256 mismatch).");
             }
         }
         cmd += L" --resume-options \"" + newState + L"\"";
+    }
+    if (protectedMode) {
+        // 受保护会话模式（elevated resume 或提权直启）都以此告知向导：
+        // 提权态 + 会话即 bootstrapper 建的受保护 session。
         cmd += L" --elevated --protected-session \"" + session + L"\"";
     }
     cmd += L" --setup-exe \"" + setupImage + L"\" --payload-off ";
@@ -1205,11 +1225,13 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(wizardExe.c_str(), cmdBuf.data(), nullptr, nullptr,
                         FALSE, 0, nullptr, wizardDir.c_str(), &si, &pi)) {
-        CleanupSession(session, elevation.resume);
+        CleanupSession(session, protectedMode);
         return Fail(L"Failed to launch the setup wizard.");
     }
     CloseHandle(pi.hThread);
-    if (elevation.resume) {
+    if (protectedMode) {
+        // 受保护会话由 bootstrapper 创建，收尾也由 bootstrapper 负责
+        // （elevated resume 与提权直启同口径）。
         WaitForSingleObject(pi.hProcess, INFINITE);
         // Give the protected-session cleanup script time to remove locked files
         // and its own session before the bootstrapper applies the final sweep.
@@ -1218,7 +1240,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
              ++attempt) {
             Sleep(100);
         }
-        CleanupSession(session, elevation.resume);
+        CleanupSession(session, protectedMode);
     }
     CloseHandle(pi.hProcess);
     return 0;

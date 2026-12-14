@@ -12,7 +12,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show compute;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
 import '../../core/io/resource_gate.dart';

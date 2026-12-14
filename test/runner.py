@@ -87,6 +87,10 @@ PLATFORM_ANY = {
     # M-A2/M-A3/B5 补登（2026-12-04，review finding-5）：三个 Android 契约
     # 门禁此前只在磁盘、未入执行清单——纯源码/资源扫描，任意平台可跑。
     "smoke_android_capture.py",
+    # AND-01（2026-12-13）：Root 守护进程对端鉴权——源码接线 + 主机 JVM 行为
+    # 夹具（真实 PeerAuth.java，带反向对照）+ 入库 dex 新鲜度代理；缺 javac
+    # 时行为夹具 SKIP。纯源码/文件检查为主，任意平台可跑。
+    "smoke_android_daemon_peer_auth.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
     # M-A5 发版工程化（2026-12-04）：installer/android 套件、CI J9、签名
@@ -116,6 +120,16 @@ PLATFORM_ANY = {
     # Linux 均已实测，故登记为跨平台（双登记 WINDOWS/LINUX 会被判成 Windows
     # 专属而在 Linux 上静默 SKIP）；引擎产物缺失时自 SKIP，含内置反向自检。
     "smoke_geometry_pin.py",
+    # P-087/P-088（2026-12-13，审查登记 PLT-09）：gmem 区表账目与耗尽可诊断。
+    # 主机夹具直接驱动真实分配器，Windows 与 Linux 均已实跑（Windows 用 4 行
+    # 的小上限走满表路径，Linux 走无上限分支），含反向对照；引擎级耗尽测量
+    # 只对 Windows 引擎产物做（子进程里量各载入形态的耗尽点），Linux 上自
+    # SKIP。缺 C 编译器时夹具段自 SKIP。
+    "smoke_gmem_region_table.py",
+    # TLS-149（2026-12-13）：校准换算器每个采样率各自拟合、逐段回读并登记偏差；
+    # 库内报告带 48k 三列且 48k 偏差与 44.1k 同量级。纯源码 / 文件检查任意
+    # 平台可跑；行为段需 numpy / scipy，缺失时自 SKIP。含反向对照与两个变异副本。
+    "smoke_cal2vdc_48k_readback.py",
     # ADR-012 §4.3 补件（2026-11-20）：Linux 音频模式三 id 语义 + 设置页
     # OS 门控、Linux 插件能力现行边界（2026-11-02 立项后口径）。纯源码
     # 扫描，任意平台可跑。
@@ -273,6 +287,7 @@ PLATFORM_ANY = {
 ANDROID_SMOKES = {
     "smoke_android_source_table.py",
     "smoke_android_capture.py",
+    "smoke_android_daemon_peer_auth.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
     "smoke_android_installer_contract.py",
@@ -484,6 +499,7 @@ PLATFORM_WINDOWS = {
     # 此前无平台集合、Linux 上靠 env 缺失自 SKIP 计 PASS；显式登记
     # WINDOWS 后非 Windows 主机由 runner 明示 SKIP 单列。
     "smoke_projectm_bridge_runtime.py",
+    "smoke_milkdrop_render.py",
 }
 
 if sys.platform.startswith("win"):
@@ -802,6 +818,12 @@ smoke_files = [
     # 五域审查 T3（2026-12-05）：带期望几何的块入口不被外来 pending 改宽，
     # 效果库 HAL 几何钉死所依赖的引擎语义；引擎产物活体 + 内置反向自检。
     "smoke_geometry_pin.py",
+    # P-087/P-088（2026-12-13，审查登记 PLT-09）：gmem 区表账目与耗尽可诊断；
+    # 真实分配器主机夹具（含反向对照）+ Windows 引擎产物的耗尽测量。
+    "smoke_gmem_region_table.py",
+    # TLS-149（2026-12-13）：校准换算器每个采样率各自拟合、逐段回读并登记偏差；
+    # 含反向对照。
+    "smoke_cal2vdc_48k_readback.py",
     "smoke_viz_lowfreq.py",
     "smoke_viz_multichannel.py",
     # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
@@ -1035,6 +1057,8 @@ smoke_files = [
     # 补登（2026-12-04，review finding-5）：捕获独占/Shizuku、资源包、
     # SAF/前台服务组合根三条 Android 契约门禁，纯源码/资源扫描。
     "smoke_android_capture.py",
+    # AND-01（2026-12-13）：Root 守护进程对端鉴权 + 入库 dex 新鲜度代理。
+    "smoke_android_daemon_peer_auth.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
     # M-A5 发版工程化（2026-12-04）：installer/android、CI J9、签名与
@@ -1289,6 +1313,9 @@ smoke_files = [
     "smoke_layout_contract.py",
     # 三产品线版本一致性（2026-12-12）：versionCode 可计算、模块版本跟随 App、模块 ID 不可变
     "smoke_version_lines.py",
+    # MilkDrop 预设运行时实证（2026-12-14）：每个预设用全新实例
+    # 加载并等过渡结束，确认真的出画面（不是黑帧）
+    "smoke_milkdrop_render.py",
 ]
 
 

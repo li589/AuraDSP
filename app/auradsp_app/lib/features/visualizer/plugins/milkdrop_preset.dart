@@ -55,7 +55,7 @@ class MilkdropPreset {
       name: 'Cosmic Warp',
       filePath: 'builtin:cosmic_warp',
       author: 'Aura Project',
-      decay: 0.0,
+      decay: 0.1,
       zoom: 1.0,
       waveMode: 0,
       hasCustomEquations: true,
@@ -64,7 +64,7 @@ class MilkdropPreset {
       name: 'Bio Pulsar',
       filePath: 'builtin:bio_pulsar',
       author: 'Aura Project',
-      decay: 0.0,
+      decay: 0.1,
       zoom: 1.0,
       waveMode: 0,
       hasCustomEquations: true,
@@ -73,7 +73,7 @@ class MilkdropPreset {
       name: 'Neon Vortex',
       filePath: 'builtin:neon_vortex',
       author: 'Aura Project',
-      decay: 0.0,
+      decay: 0.1,
       zoom: 1.0,
       waveMode: 0,
       hasCustomEquations: true,
@@ -89,10 +89,12 @@ class MilkdropPreset {
   static final Map<String, MilkdropPreset> _metadataCache = {};
 
   /// 三只历史内置 id 在分类库中的相对位置（不含扩展名）。
+  /// 2026-12-12：分类按视觉形态重建，这三只随之落到新分类下
+  /// （由 tools/gen/gen_milkdrop_presets.py 生成，改分类请重跑生成器）。
   static const Map<String, String> _legacyBuiltinRelPaths = {
-    'cosmic_warp': '01_cosmic/cosmic_warp',
-    'bio_pulsar': '02_beat/bio_pulsar',
-    'neon_vortex': '03_neon/neon_vortex',
+    'cosmic_warp': '06_particles/cosmic_warp',
+    'bio_pulsar': '10_minimal/bio_pulsar',
+    'neon_vortex': '09_sunset/neon_vortex',
   };
 
   static void remember(MilkdropPreset preset) {

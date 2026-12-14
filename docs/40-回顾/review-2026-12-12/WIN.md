@@ -25,6 +25,8 @@
 
 ### WIN-03 [高] ASIO 桥 stop 排空超时后仍销毁引擎、卸载 DLL、释放 scratch
 **【2026-12-13 复核已完成】** 已由 `381e6492`（fix(asio): WIN-03 quarantine whole session when stop drain times out）修复，登记册此前未回标。
+
+**【2026-12-14 补修】** `asio_test_start` 此前丢弃 `FreeTestFile()` 的返回值：排空超时（回调卡住超过 3s）后换 `testFile`，RT 恢复会拿新指针配旧帧数/声道数（越界读），旧缓冲也被覆盖而没人释放。改为`if (!FreeTestFile()) return -5;`（`aurabridge.h` 已注明返回码）。`smoke_d2_rt_drain.py` 补 A1b（`decl_body` 支持任意返回类型 +「排空结果必须被接住」+ 反向自检），35 项全过（含真实驱动 30 轮）。
 - 位置：windows-drivers/bridge/asio_bridge/AsioBridge.cpp:437-453,719-732；04_asio_client/AsioHost.cpp:248-275
 - 类别：内存安全
 - 证据：FreeTestFile 在 rtInBlock 3s 未归零时 quarantine 保留 testFile，但 asio_stop 随即 host.close() 释放 scratch + DestroyEngine 毁引擎并 FreeLibrary。RT 若仍卡在 BridgeSink→processGeometry，返回后踩已释放 scratch 与已卸载代码。注释宣称「超限保留缓冲不 free」，实现只保留 testFile。

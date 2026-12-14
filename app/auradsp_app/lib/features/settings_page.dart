@@ -12,7 +12,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/app_info.dart';
 import '../core/android_processing_mode.dart';

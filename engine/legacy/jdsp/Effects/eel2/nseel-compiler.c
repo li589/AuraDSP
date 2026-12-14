@@ -6485,7 +6485,22 @@ opcodeRec *nseel_createMemoryAccess(compileContext *ctx, opcodeRec *code1, opcod
 	/* [PATCHED-AuraDSP P-054 2026-10-30] 任何 x[y] 内存访问都走这里，且运行时用 r12
 	 * (= handle->ramPtr) 做基址：编译期必须确保 gmem 区已分配，否则
 	 * ramPtr 为 NULL，第一次读写就 AV。 */
-	EEL_RAM(ctx);
+	/* [PATCHED-AuraDSP P-088 2026-12-13] 区拿不到就让编译失败。上面的前提在
+	 * 分配失败时不成立：P-075 在编译开头的无条件分配不看结果，这里原先
+	 * 也不看，于是 gmem 脚本照常编译通过，@init 一执行就对空基址寻址——
+	 * Windows 区表满后实测写 0 地址，宿主进程访问违例（见 PATCHES.md）。
+	 * 口径同 NSEEL_PProc_RAM：置 errVar、带错误串。返回占位常量节点而不是
+	 * NULL——不往语法树里塞空节点；errVar 已置，这棵树不会被编译。 */
+	if (!EEL_RAM(ctx))
+	{
+		const char *here = ctx->rdbuf;
+		int32_t offset = (here && ctx->rdbuf_start) ? (int32_t)(here - ctx->rdbuf_start) : 1;
+		if (offset <= 0) offset = 1;
+		if (ctx->last_error_string[0]) lstrcatn(ctx->last_error_string, ", ", sizeof(ctx->last_error_string));
+		snprintf_append(ctx->last_error_string, sizeof(ctx->last_error_string), "gmem region unavailable");
+		ctx->errVar = offset;
+		return nseel_createCompiledValue(ctx, 0.0f);
+	}
 	if (code2 && (code2->opcodeType != OPCODETYPE_DIRECTVALUE || code2->parms.dv.directValue != 0.0f))
 	{
 		code1 = nseel_createSimpleCompiledFunction(ctx, FN_ADD, 2, code1, code2);

@@ -11,7 +11,7 @@ import '../core/io/resource_gate.dart';
 
 import '../core/selection/resource_picker.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/design.dart';
 import '../platform/adapters.dart';

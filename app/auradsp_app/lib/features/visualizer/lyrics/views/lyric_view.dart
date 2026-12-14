@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -166,6 +166,27 @@ class _LyricViewState extends State<LyricView> {
     return max * (idx / (_lineKeys.length - 1));
   }
 
+  /// 当前行是否完整处于视口内（未构建 = 不可见）。用于区分
+  /// 「用户滚走、当前行离开可视区」（该归位）与「用户停在仍能看到
+  /// 当前行的位置」（不打扰）。
+  bool _isActiveLineVisible() {
+    final idx = widget.activeIndex;
+    if (idx < 0 || idx >= _lineKeys.length) return false;
+    final currentContext = _lineKeys[idx].currentContext;
+    if (currentContext == null) return false;
+    final box = currentContext.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return false;
+    if (!_scrollController.hasClients) return false;
+    final viewport =
+        _scrollController.position.context.storageContext.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) return false;
+    final lineRect = box.localToGlobal(Offset.zero) & box.size;
+    final viewRect = viewport.localToGlobal(Offset.zero) & viewport.size;
+    const margin = 8.0; // 边缘只露出半截不算“看得见”
+    return lineRect.top >= viewRect.top + margin &&
+        lineRect.bottom <= viewRect.bottom - margin;
+  }
+
   /// 当前行已离开可视区（或 [force] 时无条件）就把列表滚回当前行。
   ///
   /// 这正是“跟踪行不在屏幕歌词范围内时不会自动归位”的修复点：旧实现用
@@ -173,15 +194,19 @@ class _LyricViewState extends State<LyricView> {
   /// 时间很长，指针就不再跟随。
   void _ensureActiveVisible({bool force = false}) {
     if (!mounted || !_scrollController.hasClients) return;
+    // 用户正在拖拽时绝不插动画（force 也一样）：行切换动画与拖拽抢
+    // ScrollPosition 会表现为“滚到我选的位置又跳回去”的来回跳动。
+    if (_userDragging) return;
+    // 非强制（手动滚动后的归位判定）：当前行仍可见就不打扰用户的
+    // 阅读位置；只有真正离开可视区才归位。
+    if (!force && _isActiveLineVisible()) return;
+
     final target = _activeLineTargetOffset();
     if (target == null) return;
 
     final pos = _scrollController.position;
     final max = pos.maxScrollExtent;
     final clamped = target.clamp(pos.minScrollExtent, max.isFinite ? max : target);
-
-    // 用户手动拖拽时不强行打断（除非 force 且明确切换行）
-    if (_userDragging && !force) return;
 
     // 容差收敛：切行或偏离居中点超过 4px 即平滑居中，
     // 避免“走好几条到了下面才回位”的滞后感。
@@ -218,7 +243,8 @@ class _LyricViewState extends State<LyricView> {
         _returnTimer?.cancel();
         _returnTimer = Timer(const Duration(milliseconds: 900), () {
           if (!mounted || _userDragging) return;
-          _ensureActiveVisible(force: true);
+          // 非强制：当前行仍可见时保留用户刚滚到的位置。
+          _ensureActiveVisible();
         });
       }
     }

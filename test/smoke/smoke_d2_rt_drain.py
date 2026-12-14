@@ -10,7 +10,8 @@
 并把 VmBridge 的 `for (i<3000) Sleep(1)`（名义 3s、实际 15-45s）一并改用墙钟。
 
 三层：
-  [A] 源码不变式：三个桥不得再有固定 Sleep 等待；必须接上 guard + 排空 helper
+  [A] 源码不变式：三个桥不得再有固定 Sleep 等待；必须接上 guard + 排空 helper；
+      ASIO 桥的排空结果必须被调用方接住（WIN-03）
   [B] rt_drain_test.exe：guard 成对/嵌套 + 排空三种结局 + 排空延迟（10 断言）
   [C] ASIO 实测（需真实驱动；无驱动则 SKIP）：test_stop 耗时必须显著低于
       原来的固定 50ms —— 这是「不再是固定睡眠」的行为证据
@@ -106,9 +107,9 @@ def strip_comments(src):
 print("=== [A] 源码不变式：释放路径不得有固定 Sleep，必须接 guard + 排空 helper ===")
 
 
-def func_body(code, name):
-    """取 `void <name>() { ... }` 的函数体（括号配平）。找不到返回 None。"""
-    m = re.search(r"\bvoid\s+" + re.escape(name) + r"\s*\(\s*\)\s*\{", code)
+def decl_body(code, decl):
+    """取声明匹配正则 decl 的函数体（括号配平）。找不到返回 None。"""
+    m = re.search(decl, code)
     if not m:
         return None
     i = code.index("{", m.start())
@@ -123,6 +124,22 @@ def func_body(code, name):
     return None
 
 
+def func_body(code, name):
+    """取 `void <name>() { ... }` 或 `bool <name>() { ... }` 的函数体。
+
+    返回类型不是这道不变式的一部分：AsioBridge 的 FreeTestFile 自 WIN-03
+    （381e6492，2026-12-12）起返回是否已排空。此前写死 void，函数找不到就
+    判「FreeTestFile found」失败——规则过时，不是产品回了固定 Sleep
+    （2026-12-13 查清，本机自 381e6492 起一直红）。"""
+    return decl_body(code, r"\b(?:void|bool)\s+" + re.escape(name) + r"\s*\(\s*\)\s*\{")
+
+
+def refuses_undrained(body):
+    """asio_test_start 的函数体是否在 FreeTestFile() 报未排空时拒绝开始。"""
+    return body is not None and re.search(
+        r"if\s*\(\s*!\s*FreeTestFile\s*\(\s*\)\s*\)\s*return\s+-5\s*;", body) is not None
+
+
 for tag, path in (("AsioBridge", ASIO_SRC), ("VaioBridge", VAIO_SRC), ("VmBridge", VM_SRC)):
     if not os.path.exists(path):
         check(f"{tag}.cpp exists", False, path)
@@ -135,12 +152,23 @@ for tag, path in (("AsioBridge", ASIO_SRC), ("VaioBridge", VAIO_SRC), ("VmBridge
     if body is None:
         check(f"{tag}: FreeTestFile found", False)
     else:
+        check(f"{tag}: FreeTestFile found with void/bool return", True)
         check(f"{tag}: FreeTestFile free of fixed Sleep", "Sleep(" not in body)
         check(f"{tag}: FreeTestFile waits deterministically", "WaitRtDrained" in body)
     # A2 必须有确定性排空 helper
     check(f"{tag}: calls WaitRtDrained", "WaitRtDrained" in code)
     # A3 rtInBlock 必须被轮询（而非只看 testKind）
     check(f"{tag}: polls rtInBlock", "rtInBlock" in code)
+
+# A1b（WIN-03，2026-12-13）：AsioBridge 的 FreeTestFile 返回是否已排空，调用方
+# 必须接住。排空超时（回调卡住超过 3s）时 RT 可能正在块内按缓存的旧帧数/
+# 声道数读 testFile；asio_test_start 此前丢弃返回值照常开始，等于拿新指针
+# 配旧上界（越界读），旧文件缓冲也被覆盖而没人释放。
+check("AsioBridge: asio_test_start refuses to start when the previous source did not drain",
+      refuses_undrained(decl_body(strip_comments(read(ASIO_SRC)),
+                                  r"\bint\s+asio_test_start\s*\([^)]*\)\s*\{")))
+check("reverse self-check: a bare FreeTestFile(); does not satisfy A1b",
+      not refuses_undrained("int asio_test_start(int kind) {\n    FreeTestFile();\n    return 0;\n}"))
 
 # A4 ASIO/VAIO 的 RT 侧必须用 RAII guard（漏增/漏减都会让排空失效）
 for tag, path in (("AsioBridge", ASIO_SRC), ("VaioBridge", VAIO_SRC)):

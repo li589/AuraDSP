@@ -8,6 +8,10 @@ Verifies:
 4. Bus metadata survives the process-host IPC boundary.
 
 Modes: inproc (default) and process (AURA_PLUGIN_HOST_MODE=process).
+
+直通口径（2026-12-14）：VST3 (Blue Cat PatchWork) 是直通宿主，量级/RMS
+是硬断言；Kushview Element FX 空图默认输出数字静音（已在独立 ctypes
+CLAP 宿主复现），其量级只作 INFO。bus/processCalls/inRms/卸载仍为硬断言。
 """
 import ctypes
 import json
@@ -85,9 +89,15 @@ def process_blocks(dll, handle, frames=256, blocks=16):
     return list(out_arr)
 
 
-def _check_format(dll, handle, path, label, blocks, want):
+def _check_format(dll, handle, path, label, blocks, want, expect_audio,
+                  audio_reason):
     """单格式 bus 检查；无论断言成败，finally 都 unload（不泄漏
-    进程外宿主占槽）。want: (inputs, outputs, aux_in, aux_out) 下限。"""
+    进程外宿主占槽）。want: (inputs, outputs, aux_in, aux_out) 下限。
+
+    expect_audio: 该插件是否应直通音频（插件自身属性，非宿主保证）。
+    False 时量级/RMS 只打印 INFO；bus/processCalls/inRms/有限输出/卸载
+    仍是硬断言。
+    """
     loaded = False
     try:
         require(dll.auradsp_plugin_load(
@@ -120,14 +130,27 @@ def _check_format(dll, handle, path, label, blocks, want):
                 "%s non-finite plugin output" % label)
         peak = max(abs(v) for v in out)
         print(f"  {label} processed peak = {peak:.6f}")
-        # 输入 0.25 幅正弦：峰值须同量级，1e-3 挡不住衰减回归。
-        require(0.02 <= peak <= 2.0,
-                "%s main bus audio peak magnitude (peak=%s)" % (label, peak))
         status = get_status(dll, handle)
+        in_rms = status.get("inRms", 0)
+        out_rms = status.get("outRms", 0)
+        # 引擎侧硬保证：输入确实到达槽（0.25 正弦 inRms≈0.176）。
+        require(in_rms > 0.1,
+                "%s engine input did not reach the slot (inRms=%s)"
+                % (label, in_rms))
+        if expect_audio:
+            # 直通是插件契约：输入 0.25 幅正弦，峰值/RMS 须同量级，
+            # 1e-3 挡不住衰减回归。
+            require(0.02 <= peak <= 2.0,
+                    "%s main bus audio peak magnitude (peak=%s)"
+                    % (label, peak))
+            require(out_rms > 0.01,
+                    "%s output RMS is silent" % label)
+        else:
+            print(f"  [INFO] {label}: pass-through not expected "
+                  f"({audio_reason}); observed peak={peak:.6f} "
+                  f"outRms={out_rms}")
         require(status.get("processCalls", 0) >= blocks,
                 "%s plugin process was not called" % label)
-        require(status.get("outRms", 0) > 0.01,
-                "%s output RMS is silent" % label)
     finally:
         if loaded:
             rc = dll.auradsp_plugin_unload(handle)
@@ -135,11 +158,15 @@ def _check_format(dll, handle, path, label, blocks, want):
 
 
 def check_vst3(dll, handle):
-    _check_format(dll, handle, VST3_PATH, "VST3", 16, (2, 1, 1, 0))
+    _check_format(dll, handle, VST3_PATH, "VST3", 16, (2, 1, 1, 0), True,
+                  "Blue Cat PatchWork is a pass-through host")
 
 
 def check_clap(dll, handle):
-    _check_format(dll, handle, CLAP_PATH, "CLAP", 8, (2, 2, 1, 1))
+    _check_format(dll, handle, CLAP_PATH, "CLAP", 8, (2, 2, 1, 1), False,
+                  "Kushview Element FX boots with an empty patch; its main "
+                  "output is digital silence by design (reproduced in an "
+                  "engine-independent ctypes CLAP host)")
 
 
 def main():

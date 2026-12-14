@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 0.1.0
 
 environment:
-  sdk: ^3.13.7
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
@@ -12,7 +12,9 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   # 无边框窗口/标题栏拖拽（与主应用同款插件）
-  window_manager: ^0.5.1
+  # A5 后迁移（2026-12-14，owner 立项）：0.6 起重写为 nativeapi 窗口核，
+  # 0.5.x API 移入 legacy.dart（全弃用）；这里直接走 native API。
+  window_manager: ^0.7.2
   # ZIP-P 产品载荷解压（纯 Dart，可测）
   archive: ^4.0.7
   # 系统集成 FFI 基础（注册表/进程/COM 调用走自有 ffi 封装）
@@ -20,6 +22,8 @@ dependencies:
   ffi: ^2.1.4
   path: ^1.9.1
   crypto: ^3.0.6
+  # A5（2026-12-14）：Flutter 3.50 起 Material 库从 SDK 拆到独立包。
+  material_ui: ^1.13.0
 
 dev_dependencies:
   flutter_test:

@@ -11,6 +11,11 @@ parallelOn 不被 RT 改动 / 恢复后逐位一致）。
 机器无关性：位级/语义断言与核数无关；单核（workers==0）时并行退化为串行，
 exe 自动跳过墙钟与 straggler 断言只报 note——门禁仍应 PASS（降级路径本身
 被验证）。
+
+负载敏感（2026-12-14 A5 S3 实测）：geometry 场景的**前置**要求某个 worker
+在 2 ms fan-in 窗口内认领 g7；机器忙时可能错过（单跑 3/3 过、全量套件内
+偶发红）。exe 整体重试至多 3 次，只在前置未满足时重跑——retention 断言
+本身不放宽；三次都错过才判红。
 """
 import json
 import os
@@ -53,21 +58,45 @@ if not os.path.exists(EXE):
     print('VMPARALLEL FAILURES:', FAIL)
     sys.exit(1)
 
-try:
-    r = subprocess.run([EXE], capture_output=True, text=True, errors="replace", timeout=180)
-except subprocess.TimeoutExpired:
-    check('exe finished (no deadlock)', False, 'timeout 180s — fan-in 挂死？')
+def _run_once():
+    """跑一次 exe，返回 (r, d, err)。err 非空 = 这次连结果都没拿到。"""
+    try:
+        r = subprocess.run([EXE], capture_output=True, text=True, errors="replace",
+                           encoding="utf-8", timeout=180)
+    except subprocess.TimeoutExpired:
+        return None, None, 'timeout 180s — fan-in 挂死？'
+    try:
+        d = json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError) as ex:
+        return r, None, 'bad JSON: %s' % ex
+    return r, d, None
+
+
+# 重试只针对「场景前置」：geo 场景需要 worker 在 2 ms fan-in 窗口内认领 g7，
+# 机器忙时会错过（此时 geoOk=false、geoNote 带「did not claim」）。retention
+# 断言本身不放宽——前置没满足就重跑整只 exe，三次都错过才判红。
+_ATTEMPTS = 3
+r = d = None
+err = None
+for _attempt in range(1, _ATTEMPTS + 1):
+    r, d, err = _run_once()
+    if err:
+        break
+    if d.get('geoRan') is False or d.get('geoOk') is True:
+        if _attempt > 1:
+            print('NOTE geo 前置第 %d 次才满足（2ms fan-in 负载敏感）' % _attempt)
+        break
+    print('NOTE geo 前置未满足（第 %d/%d 次）：%s'
+          % (_attempt, _ATTEMPTS, d.get('geoNote', '?')))
+
+if err:
+    check('exe finished (no deadlock)', False, err)
     print('VMPARALLEL FAILURES:', FAIL)
     sys.exit(1)
 
 check('exit code 0', r.returncode == 0,
       'rc=%d err=%s' % (r.returncode, r.stderr.strip()[:200]))
-try:
-    d = json.loads(r.stdout.strip().splitlines()[-1])
-    check('valid JSON dict', isinstance(d, dict))
-except (ValueError, IndexError) as ex:
-    check('valid JSON dict', False, str(ex)[:120])
-    d = None
+check('valid JSON dict', isinstance(d, dict))
 
 if d is not None:
     if not d.get('ran'):

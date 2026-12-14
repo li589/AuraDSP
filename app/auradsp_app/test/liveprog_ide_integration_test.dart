@@ -27,7 +27,7 @@ import 'package:auradsp_app/features/liveprog/new_script_wizard_dialog.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/features/chrome.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

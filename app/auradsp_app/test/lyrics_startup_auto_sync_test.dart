@@ -23,7 +23,7 @@ import 'package:auradsp_app/features/shell.dart';
 import 'package:auradsp_app/features/visualizer/lyrics/services/media_sync_service.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/platform/port/media_session.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _app(AppModel model) => MaterialApp(

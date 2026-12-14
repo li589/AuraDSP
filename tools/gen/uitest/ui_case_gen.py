@@ -43,7 +43,7 @@ HEADER = '''/*
  * 断言口径：先按 ValueKey 确认控件存在（语义），再按相对视口坐标确认它在哪
  * （布局）。相对坐标跨分辨率有效；文案改动不会让本用例失败。
  */
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // 生成器要求被测控件带 ValueKey，命名约定见

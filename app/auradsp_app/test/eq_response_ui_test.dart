@@ -27,7 +27,7 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:auradsp_app/features/interactive_eq.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 与 interactive_eq.dart 中 `_drawResponseCurve` 相同的采样逻辑。

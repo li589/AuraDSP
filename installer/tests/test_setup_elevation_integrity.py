@@ -368,11 +368,22 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring expected = argv[4];
     if (g_temp.empty() || g_temp.back() != L'\\') g_temp += L'\\';
     if (argc >= 11) g_capture = argv[10];
-    g_command_line = L"\"fixture.exe\" --elevated-resume \"" +
-        g_temp.substr(0, g_temp.size() - 1) + L"\\..\\legacy-session\" "
-        L"--payload-sha256 \"" + expected +
-        L"\" --auto-start";
-    if (argc >= 6 && wcscmp(argv[5], L"-") != 0) {
+    // argv[11]：提权直启模式（2026-12-14）。"direct" 时不构造
+    // --elevated-resume 命令行——模拟 Windows「设置→应用→卸载」对 HKLM
+    // 卸载项以提权态直接拉起 uninstall.exe 的真实入口。harness 的
+    // IsProcessElevated() 恒真，因此这正是「已提权但无 resume」的场景。
+    const bool direct = argc >= 12 && wcscmp(argv[11], L"direct") == 0;
+    if (direct) {
+        g_command_line = L"\"fixture.exe\"";
+        if (argc >= 13 && wcscmp(argv[12], L"uninstall") == 0)
+            g_command_line += L" --uninstall";
+    } else {
+        g_command_line = L"\"fixture.exe\" --elevated-resume \"" +
+            g_temp.substr(0, g_temp.size() - 1) + L"\\..\\legacy-session\" "
+            L"--payload-sha256 \"" + expected +
+            L"\" --auto-start";
+    }
+    if (!direct && argc >= 6 && wcscmp(argv[5], L"-") != 0) {
         g_command_line += L" --protected-session \"" + std::wstring(argv[5]) + L"\"";
     }
     g_existing_mutex = argc >= 7 && wcscmp(argv[6], L"1") == 0;
@@ -485,7 +496,8 @@ def run_case(harness: Path, root: Path, expected: str,
              replacement: Path | None = None,
              setup_path: Path | None = None,
              resume_sha: str | None = None,
-             capture: Path | None = None) -> subprocess.CompletedProcess[str]:
+             capture: Path | None = None,
+             direct: str | None = None) -> subprocess.CompletedProcess[str]:
     cmd = [str(harness), str(setup_path or root / "setup.exe"),
            str(root / "Temp") + os.sep, str(root / "program-data"), expected]
     if protected is not None:
@@ -509,6 +521,13 @@ def run_case(harness: Path, root: Path, expected: str,
                else (resume_sha or RESUME_OPTIONS_SHA))
     if capture is not None:
         cmd.append(str(capture))
+    # argv[11]：提权直启模式开关（2026-12-14）；argv[12] 可选 "uninstall"。
+    if direct is not None:
+        while len(cmd) < 11:
+            cmd.append("-")
+        cmd.append("direct")
+        if direct == "uninstall":
+            cmd.append("uninstall")
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=30)
 
@@ -601,6 +620,41 @@ def test_native_elevation(tmp_path: Path) -> None:
             check(f"拒绝{label}",
                   r.returncode != 0 and "LAUNCHED=0" in r.stdout,
                   r.stdout.strip())
+
+    # 2026-12-14：提权直启（Windows「设置→应用→卸载」以提权态直接拉起
+    # uninstall.exe，无 --elevated-resume）。旧逻辑会在非 resume 分支建
+    # 普通 temp 会话、不传 --elevated --protected-session，导致提权向导
+    # 被 validateProtectedSession 以「提权但无受保护会话」误拒。修后必须
+    # 建受保护会话并携带该参数，且不得携带 --resume-options。
+    with tempfile.TemporaryDirectory(dir=work) as td:
+        root = Path(td)
+        _setup, sha, _off, _len = make_case(root)
+        r = run_case(harness, root, sha, direct="install")
+        valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
+                 and "--elevated --protected-session" in r.stdout
+                 and '--resume-options "' not in r.stdout
+                 and "SECURITY_QUERIES=2" in r.stdout
+                 and "CREATION_SD_VALID=1" in r.stdout
+                 and not list((root / "Temp").glob("AuraDSP-Setup-*")))
+        check("提权直启安装走受保护会话并携带 --elevated --protected-session",
+              valid, r.stdout.strip())
+
+    with tempfile.TemporaryDirectory(dir=work) as td:
+        root = Path(td)
+        _setup, sha, _off, _len = make_case(root)
+        # 提权直启卸载会按 INS-45 把 uninstall.exe 同目录的清单拷入受保护
+        # 会话；fixture 需提供该清单文件。
+        (root / "install_manifest.json").write_text(
+            '{"installDir":"%s"}' % root.as_posix(), encoding="utf-8")
+        r = run_case(harness, root, sha, direct="uninstall")
+        valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
+                 and "--mode uninstall" in r.stdout
+                 and "--uninstall-dir" in r.stdout
+                 and "--elevated --protected-session" in r.stdout
+                 and '--resume-options "' not in r.stdout
+                 and not list((root / "Temp").glob("AuraDSP-Setup-*")))
+        check("提权直启卸载（设置入口）通并保护清单/会话",
+              valid, r.stdout.strip())
 
     with tempfile.TemporaryDirectory(dir=work) as td:
         root = Path(td)

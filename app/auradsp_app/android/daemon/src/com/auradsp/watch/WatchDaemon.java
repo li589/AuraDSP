@@ -27,9 +27,12 @@ import java.util.Set;
  * apps/uid_* 组，不受该冻结影响，且 AudioEffect 附着能力已在 spike
  * （root app_process session 129 探针）验证。
  *
- * 形态：`app_process /system/bin com.auradsp.watch.WatchDaemon`，
+ * 形态：`app_process /system/bin com.auradsp.watch.WatchDaemon <ownerUid>`，
  * 本地抽象 socket（"auradsp-watch"）收行分隔 JSON 命令；每 2s 枚举
  * 会话并按名单 attach/detach；参数经 socket 下发并缓存最近值回放。
+ * 对端鉴权（AND-01）：抽象命名空间没有文件权限这道门，任何本地进程都
+ * 能连上；只认拉起本进程的 App 进程（启动参数带入的 ownerUid），对端
+ * uid 取自内核凭据，不符即关闭、不读不写。
  * 退出：收到 stop 命令（先 detach 全部）或包被卸载（60s 巡检）。
  */
 public final class WatchDaemon {
@@ -45,12 +48,22 @@ public final class WatchDaemon {
     private static final int MAX_LINE_CHARS = 8 * 1024 * 1024;
     private static final int CLIENT_SO_TIMEOUT_MS = 15_000;
     /* 协议版本（AND-22）：App 侧 ping 校验，不符则 stop 后重拉新 dex。
-     * 改命令/回包语义时递增，并同步 WatchDaemonClient.DAEMON_PROTO。 */
-    static final int PROTO_VERSION = 1;
+     * 改命令/回包语义时递增，并同步 WatchDaemonClient.DAEMON_PROTO。
+     * 1 = 无对端鉴权；2 = 对端 uid 鉴权 + 启动参数带所有者 uid（AND-01）。
+     * 递增到 2 的作用：设备上还挂着 1 的旧实例时，新 App 会先 stop 再拉
+     * 新 dex——不递增则旧的无鉴权实例会一直跑到自然退出。 */
+    static final int PROTO_VERSION = 2;
     private final java.util.concurrent.Semaphore clientSlots =
         new java.util.concurrent.Semaphore(MAX_CLIENTS);
 
     private final EffectCore core = new EffectCore();
+
+    /* AND-01：唯一被允许的客户端 uid（拉起本进程的 App）。 */
+    private final int ownerUid;
+
+    private WatchDaemon(int ownerUid) {
+        this.ownerUid = ownerUid;
+    }
 
     private volatile Thread watcherThread = null;
     private volatile int watcherGen = 0;
@@ -60,10 +73,18 @@ public final class WatchDaemon {
     private volatile boolean stopping = false;
 
     public static void main(String[] args) {
+        // AND-01：启动参数 = 所有者 uid（App 拉起时带入）。没有所有者就
+        // 不提供服务——缺参直接退出，失败关闭；也不占用 socket 名，免得
+        // 无主实例占着名字让正确的实例绑不上。
+        final int ownerUid = PeerAuth.parseOwnerUid(args);
         Log.i(TAG, "watch daemon start uid=" + android.os.Process.myUid()
-            + " pid=" + android.os.Process.myPid());
+            + " pid=" + android.os.Process.myPid() + " owner=" + ownerUid);
+        if (!PeerAuth.ownerUidValid(ownerUid)) {
+            Log.e(TAG, "watch daemon: owner uid missing or invalid, refusing to run");
+            System.exit(2);
+        }
         try {
-            new WatchDaemon().run();
+            new WatchDaemon(ownerUid).run();
         } catch (Throwable t) {
             Log.w(TAG, "watch daemon fatal: " + t);
             System.exit(1);
@@ -157,6 +178,14 @@ public final class WatchDaemon {
 
     private void serve(LocalSocket client) {
         try {
+            // AND-01：对端鉴权先于一切读写。凭据取自内核（对端伪造不了），
+            // 读不到凭据同样拒绝（落入下面的 catch）。被拒的连接不回包，
+            // 直接关闭，只留一行日志。
+            final int peerUid = client.getPeerCredentials().getUid();
+            if (!PeerAuth.isAllowed(peerUid, ownerUid)) {
+                Log.w(TAG, "watch daemon: rejected peer uid=" + peerUid);
+                return;
+            }
             client.setSoTimeout(CLIENT_SO_TIMEOUT_MS);
             BufferedReader in = new BufferedReader(new InputStreamReader(
                 client.getInputStream(), Charset.forName("UTF-8")));

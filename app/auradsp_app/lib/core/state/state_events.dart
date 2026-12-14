@@ -1907,6 +1907,15 @@ extension StateEvents on AppModel {
       case 'outRecovered':
         postNotice('输出设备已恢复', level: NoticeLevel.info);
         break;
+      case 'asioPayloadTruncated':
+        // APP1-64：虚拟 ASIO 参数块装不下，载荷尾部的参数没下发到 DAW
+        // 侧引擎（DAW 侧停在旧值）。isolate 每段超限只报一次。
+        postNotice(
+          'ASIO 参数超限：${(raw['count'] as num?)?.toInt() ?? 0} 项未下发到 DAW，'
+          '请减少 Liveprog 滑块',
+          level: NoticeLevel.warning,
+        );
+        break;
       default:
         // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
         // 绝不 notifyListeners()，未知事件不应引发 UI 重建。

@@ -3,7 +3,7 @@
 // 生成: python tools/gen/gen_theme.py（改 JSON 后必须重跑）
 // 漂移防线: test/tokens_parity_test.dart（JSON vs 运行时常量逐项比对）
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 配色（3 套主题 × 14 色）。
 class TokColor {

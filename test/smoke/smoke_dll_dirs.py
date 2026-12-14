@@ -11,8 +11,9 @@
       幂等（200 次 setup 不增长）/ 引用计数（共用父目录不误摘）/ 回收
       （全卸载回基线）/ 环境变量 AURADSP_PLUGIN_DLL_DIRS（进程级不回收）。
   [2] 源码不变式：win32_util.cpp 内不得出现厂商名与硬编码安装路径。
-  [3] 源码不变式：两个格式的 unload 必须调用 releasePluginDllDirectories
-      （只加不收 = 搜索路径泄漏）。
+  [3] 源码不变式：两个格式的 unload 必须经每实例的 releaseDllDirs() 回收
+      cookie，且每实例只持有一次（只加不收 = 搜索路径泄漏；PLG-11 起 setup
+      是持有计数）。
 """
 import json
 import os
@@ -124,12 +125,35 @@ for p in INSTANCES:
     check("%s 存在" % os.path.basename(p), os.path.isfile(p), p)
     src = open(p, encoding="utf-8", errors="replace").read()
     name = os.path.basename(p)
-    # release 必须在 unload() 函数体内（全文件子串可被注释/无关代码满足）
+    # 回收必须在卸载路径上（全文件子串可被注释/无关代码满足）。PLG-11
+    # （0e1dc06f，2026-12-11）起回收经每实例的 releaseDllDirs()：setup 改成
+    # 持有计数后，showEditor 反复 acquire 必须由「每实例只持有一次」兜住，
+    # acquire / release 成对收进这两个 helper。本规则此前钉死「unload() 体内
+    # 逐字调用 releasePluginDllDirectories(m_meta.path)」，与那条并行改动在
+    # 3bb091e8 合并后才红——规则过时，回收没有丢（2026-12-13 查清）。
     unload_body = _func_body(src, "void unload()")
-    check("%s unload() 调用 releasePluginDllDirectories" % name,
-          "releasePluginDllDirectories(m_meta.path)" in unload_body)
-    check("%s setup 在实例内" % name,
-          "setupPluginDllDirectories(" in strip_comments(src))
+    acquire_body = _func_body(src, "void acquireDllDirs(")
+    rel_body = _func_body(src, "void releaseDllDirs()")
+    check("%s unload() 调用 releaseDllDirs()" % name, "releaseDllDirs(" in unload_body)
+    check("%s releaseDllDirs() 调用 releasePluginDllDirectories" % name,
+          "releasePluginDllDirectories(" in rel_body)
+    check("%s 每实例只持有一次（acquire 见已持有即返回，release 记账后清位）" % name,
+          "if (m_dllDirsHeld) return;" in acquire_body
+          and "if (!m_dllDirsHeld) return;" in rel_body
+          and "m_dllDirsHeld = true;" in acquire_body
+          and "m_dllDirsHeld = false;" in rel_body)
+    check("%s setup 在实例内" % name, "setupPluginDllDirectories(" in strip_comments(src))
+
+# 反向自检：上面三条对「卸载路径不再回收」的写法必须判红，否则规则空转。
+_leased = ("void unload() {\n    releaseDllDirs();\n}\n"
+           "void acquireDllDirs(const std::string& path) {\n    if (m_dllDirsHeld) return;\n"
+           "    setupPluginDllDirectories(path);\n    m_dllDirsHeld = true;\n}\n"
+           "void releaseDllDirs() {\n    if (!m_dllDirsHeld) return;\n    m_dllDirsHeld = false;\n"
+           "    releasePluginDllDirectories(m_dllDirsPath);\n}\n")
+_leaky = _leased.replace("    releaseDllDirs();\n", "")
+check("reverse self-check: unload() without releaseDllDirs() fails the rule",
+      "releaseDllDirs(" in _func_body(_leased, "void unload()")
+      and "releaseDllDirs(" not in _func_body(_leaky, "void unload()"))
 
 if FAIL:
     print("DLLDIRS FAILURES:", FAIL)

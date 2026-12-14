@@ -159,9 +159,15 @@ def _test_32bit_bridge(lib_path, tmp):
           "定位 vcvarsall.bat（env/vswhere/glob，不硬编码 VS 版次）")
     if not vcvars:
         return "fail"
+    # /utf-8 不能省（2026-12-13）：probe_gain.c 是 UTF-8、带中文注释。MSVC 在
+    # CP936 机器上按本地代码页读它，行尾多字节字符的末字节被当成双字节首
+    # 字节，把下一行并进注释——第 6 行注释就这样吞掉了紧随的
+    # #include <clap/clap.h>，编译报 probe_gain.c(174) C2513（行号也因前面
+    # 被吞的行而错位）。工程内的目标由 CMake 统一给 /utf-8，这条现场编译
+    # 漏了。
     cmd = (
         f'cmd /c ""{vcvars}" x86 >nul && '
-        f'cl /nologo /LD /O2 /I "{os.path.join(ROOT, "vendor", "plugin-api")}" '
+        f'cl /nologo /utf-8 /LD /O2 /I "{os.path.join(ROOT, "vendor", "plugin-api")}" '
         f'"{src_c}" /Fo:"{os.path.join(tmp, "probe_gain.obj")}" '
         f'/link /OUT:"{clap_path}" /IMPLIB:"{os.path.join(tmp, "probe_gain.lib")}"'
         f'"'

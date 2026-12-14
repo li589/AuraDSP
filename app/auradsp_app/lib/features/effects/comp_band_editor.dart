@@ -5,7 +5,7 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 const _kMinFrequency = 20.0;
 const _kMaxFrequency = 20000.0;

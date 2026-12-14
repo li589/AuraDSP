@@ -90,6 +90,9 @@ class MediaSyncService {
   /// 只影响歌词高亮，不回写媒体时钟；换曲归零。
   Duration _userOffset = Duration.zero;
 
+  /// 上一帧同曲快照的原始位置：识别冻结/重复快照与快照间的真实回拖差异。
+  Duration? _lastReportedPosition;
+
   /// 同一曲目轮询时允许的整体前跳阈值（真实 seek 或播放器校准）
   static const Duration _forwardResync = Duration(milliseconds: 400);
 
@@ -98,6 +101,12 @@ class MediaSyncService {
 
   /// 行切换滞回：越过行首/行尾不足该值时保持当前行，压住边界来回翻动
   static const Duration _lineSwitchGuard = Duration(milliseconds: 140);
+
+  /// 快照之间后退超过该幅度才视为真实回拖/回绕；冻结或仅抖动不算。
+  static const Duration _rewindDetect = Duration(milliseconds: 500);
+
+  /// 暂停态快照偏离估计超过该幅度才跟随（暂停中拖拽 seek）。
+  static const Duration _pauseSeekTolerance = Duration(milliseconds: 500);
 
   /// SMTC 空窗容忍：部分播放器会短暂返回 empty（切歌/暂停/会话重建）。
   /// 宽限期内保留上一条曲目与歌词，避免「清空 → 重新 searching」反复闪烁。
@@ -287,6 +296,54 @@ class MediaSyncService {
     return candidate;
   }
 
+  /// 同曲快照的锚点决议（2026-12-14）：返回 null 表示保持当前单调时钟。
+  ///
+  /// 播放中用单调时钟推进；快照只用于捕捉真实事件：
+  /// - 前跳超过 [_forwardResync]（seek 或播放器校准）；
+  /// - 快照之间真实后退超过 [_rewindDetect]（拖拽回退 / 单曲循环回绕）。
+  ///
+  /// 与上一帧**完全相同**的快照视为时间轴未刷新（部分播放器 SMTC Position
+  /// 恒为 0 或只在暂停时刷新）——旧实现只比较「快照 vs 单调时钟」，每
+  /// [_backwardSeekFloor] 就把时钟拨回冻结位置，行指针在首行附近来回跳
+  /// （owner 实测「歌词定在第一行、手动滚走又跳回」）。
+  @visibleForTesting
+  static Duration? resolveSnapshotAnchor({
+    required bool playingNow,
+    required bool wasPlaying,
+    required Duration reported,
+    required Duration estimated,
+    required Duration? previousReport,
+  }) {
+    final stale = previousReport != null && reported == previousReport;
+    final delta = reported - estimated;
+
+    if (!playingNow) {
+      // 暂停：快照明显偏移 → 跟随（暂停中拖拽 seek）；否则以当前估计冻结，
+      // 并刷新时钟基（VIZ-6：暂停时长不得计入恢复后的播放进度）。
+      final drift = delta.abs();
+      return (!stale && drift > _pauseSeekTolerance) ? reported : estimated;
+    }
+    if (!wasPlaying) {
+      // 暂停→播放：SMTC 快照可能仍停在暂停前旧值。明显更靠前的位置必须
+      // 接受（单曲循环回绕时 position 从曲末跳回曲首，旧实现无脑取 max
+      // 会把每一次回绕都吞掉，歌词钉在最后一行）；冻结快照一律判滞后。
+      if (!stale &&
+          (delta >= Duration.zero || delta <= -_backwardSeekFloor)) {
+        return reported;
+      }
+      // VIZ-6（2026-11-30）：小幅滞后保持单调位置，但刷新时钟基——
+      // 暂停期快照稀疏时 _lastSyncTime 停在暂停时刻，恢复后整段暂停
+      // 时长会被计入播放进度（实测多跳 1.2s）。
+      return estimated;
+    }
+    if (delta >= _forwardResync) return reported;
+    final rewound =
+        previousReport != null && reported + _rewindDetect < previousReport;
+    if (delta <= -_backwardSeekFloor && rewound) return reported;
+    // 小幅回退（≤3s）或滞后于单调时钟的推进中快照：保持当前单调时钟。
+    return null;
+  }
+
   /// Manually or automatically update playback status and position
   void updatePlaybackState({
     required Duration position,
@@ -295,6 +352,7 @@ class MediaSyncService {
     if (_disposed) return;
     _anchorClock(position);
     _isPlaying = isPlaying;
+    _lastReportedPosition = position;
     _syncTicker();
     _tick();
   }
@@ -416,6 +474,7 @@ class MediaSyncService {
       _inflightKey = null;
       _searchGen++;
       _isPlaying = false;
+      _lastReportedPosition = null;
       _manualLyrics = false;
       currentTrack.value = track;
       currentLyrics.value = LyricDocument.empty;
@@ -439,48 +498,26 @@ class MediaSyncService {
       _manualLyrics = false;
       _userOffset = Duration.zero;
       _isPlaying = track.isPlaying;
+      _lastReportedPosition = track.position;
       _anchorClock(track.position);
       currentLyrics.value = LyricDocument.empty;
       activeLineIndex.value = -1;
       lyricsState.value = LyricsSyncState.searching;
     } else {
       // 同一曲目：SMTC 每秒快照本身可能滞后，若直接覆盖锚点会让（显示）时间回跳，
-      // 行指针便在相邻两行之间来回翻动。因此以单调时钟为准，只接受明显的前跳与大回退。
+      // 行指针便在相邻两行之间来回翻动。锚点决议见 [resolveSnapshotAnchor]：
+      // 单调时钟为准，只接受真实前跳、快照间真实回拖/回绕与暂停/恢复事件。
       final estimated = _estimatedPosition();
-      if (!track.isPlaying) {
-        // APP2-138: 暂停中拖拽 seek（位置明显偏离估计）跟随快照，
-        // 否则把已流逝时间折算进锚点后冻结。
-        final drift = (track.position - estimated).abs();
-        _anchorClock(
-            drift > const Duration(milliseconds: 500)
-                ? track.position
-                : estimated);
-      } else if (!_isPlaying) {
-        // 从暂停恢复：SMTC 快照可能滞后（仍停在暂停前的旧值），轻微滞后
-        // 保持单调时钟；但明显更靠前的位置必须接受——单曲循环回绕时
-        // position 从曲末跳回曲首，旧实现无脑取 max 会把每一次回绕都吞掉，
-        // 单调时钟永远停在曲末，歌词就此钉在最后一行（用户实测）。
-        final resumeDelta = track.position - estimated;
-        if (resumeDelta >= Duration.zero ||
-            resumeDelta <= -_backwardSeekFloor) {
-          _anchorClock(track.position);
-        } else {
-          // VIZ-6（2026-11-30 增量审查）：小幅滞后保持单调位置，
-          // 但必须刷新时钟基——暂停期快照稀疏时 _lastSyncTime
-          // 停在暂停时刻，恢复后整段暂停时长会被计入播放进度
-          // （实测多跳 1.2s）。以当前单调估计重锚：位置不动、
-          // 时钟从此刻重新流逝。
-          _anchorClock(estimated);
-        }
-      } else { // APP2-138: seek 到 0 也参与校正
-        final delta = track.position - estimated;
-        if (delta >= _forwardResync) {
-          _anchorClock(track.position);
-        } else if (delta <= -_backwardSeekFloor) {
-          _anchorClock(track.position);
-        }
-        // 小幅回退（≤3s）判定为快照滞后，忽略并保持当前单调时钟
-      }
+      final previousReport = _lastReportedPosition;
+      _lastReportedPosition = track.position;
+      final anchor = resolveSnapshotAnchor(
+        playingNow: track.isPlaying,
+        wasPlaying: _isPlaying,
+        reported: track.position,
+        estimated: estimated,
+        previousReport: previousReport,
+      );
+      if (anchor != null) _anchorClock(anchor);
       _isPlaying = track.isPlaying;
     }
 

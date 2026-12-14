@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""smoke_milkdrop_render.py — 内置 MilkDrop 预设「真能出画面」的运行时实证。
+
+为什么需要这个门禁
+------------------
+2026-12-14 业主反馈「所有预设都是黑的」。排查发现**两件事同时成立**：
+
+1. 预设本身确实有 bug——`texsize` 在 comp shader 域不存在（只在 warp 侧）、
+   局部变量误用 projectM 保留宏 `ang`、基础色直接乘 q11（静音时 q11=0
+   → 整幅纯黑）。这些在静态检查里可以抓（见 tools/gen/check_milkdrop_presets.py）。
+
+2. **测试方法本身也会造假象**：在同一个 projectM 实例里连续 load 多个预设，
+   过渡动画尚未结束就采样，抓到的过渡中间帧看起来就是黑屏。
+   业主明确要求：「测试 milk 脚本时一开始检测到的不是 projectM 的启动动画」。
+
+因此本用例的判定口径是：
+  * 每个预设用**全新实例**（不复用，避免上一个预设立场残留）；
+  * 加载后**等到过渡结束**（连续多次采样的色彩数稳定）才开始判定；
+  * 判据用「独特色彩数 + 平均亮度」，而不是「非黑像素比例」——
+    projectM 的 idle 过渡本身就很亮，比例判据会把过渡误判成预设生效。
+
+产物经环境变量定位；未设置时 SKIP 退出 0（仓库惯例）。
+  AURADSP_PM_BRIDGE_DLL  桥 DLL 路径
+  AURADSP_PM_SDK_BIN     projectM-4.dll 所在目录
+仅 Windows 有意义。
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import pathlib
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+MILK = ROOT / "assets" / "milkdrop"
+
+W = H = 96
+SETTLE_MAX_S = 2.5
+SETTLE_SAMPLES = 3
+
+
+def main() -> int:
+    bridge = os.environ.get("AURADSP_PM_BRIDGE_DLL", "")
+    sdk_bin = os.environ.get("AURADSP_PM_SDK_BIN", "")
+    if not bridge or not sdk_bin:
+        print("SKIP: 未设置 AURADSP_PM_BRIDGE_DLL / AURADSP_PM_SDK_BIN")
+        return 0
+    if not pathlib.Path(bridge).is_file():
+        print(f"SKIP: 找不到桥 {bridge}")
+        return 0
+
+    os.add_dll_directory(os.path.abspath(sdk_bin))
+    dll = ctypes.CDLL(os.path.abspath(bridge))
+    dll.auradsp_projectm_create.restype = ctypes.c_void_p
+    dll.auradsp_projectm_create.argtypes = [ctypes.c_int, ctypes.c_int]
+    dll.auradsp_projectm_load_preset.restype = ctypes.c_int
+    dll.auradsp_projectm_load_preset.argtypes = [ctypes.c_void_p,
+                                                 ctypes.c_char_p]
+    dll.auradsp_projectm_render_pixels.restype = ctypes.c_int
+    dll.auradsp_projectm_render_pixels.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8),
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    dll.auradsp_projectm_destroy.restype = ctypes.c_int
+    dll.auradsp_projectm_destroy.argtypes = [ctypes.c_void_p]
+
+    files = sorted(MILK.rglob("*.milk"))
+    if not files:
+        print(f"SKIP: {MILK} 下没有预设")
+        return 0
+
+    fails: list[str] = []
+    print(f"[milkdrop-render] 逐个用全新实例加载 {len(files)} 个预设")
+    print(f"{'预设':<34} {'rc':>3} {'独特色':>7} {'均值':>7}  判定")
+    print("-" * 68)
+
+    for f in files:
+        handle = dll.auradsp_projectm_create(W, H)
+        if not handle:
+            fails.append(f"{f.name}: create 失败")
+            continue
+        buf = (ctypes.c_uint8 * (W * H * 4))()
+        try:
+            rc = dll.auradsp_projectm_load_preset(handle,
+                                                  str(f).encode("utf-8"))
+            # 等过渡结束：色彩数连续多次稳定才认定画面已就位
+            t0 = time.time()
+            prev = None
+            stable = 0
+            px = b""
+            while time.time() - t0 < SETTLE_MAX_S:
+                dll.auradsp_projectm_render_pixels(handle, buf, W * 4, W, H, 0)
+                px = bytes(buf)
+                uniq = len({px[i:i + 3] for i in range(0, len(px), 4)})
+                if prev is not None and abs(uniq - prev) <= max(2, uniq // 50):
+                    stable += 1
+                    if stable >= SETTLE_SAMPLES:
+                        break
+                else:
+                    stable = 0
+                prev = uniq
+                time.sleep(0.06)
+        finally:
+            dll.auradsp_projectm_destroy(handle)
+
+        uniq = len({px[i:i + 3] for i in range(0, len(px), 4)})
+        mean = sum(px) / len(px) if px else 0.0
+        # 判据：颜色太少 = 纯色/黑屏；太暗 = 视觉上等同黑屏
+        bad = uniq <= 3 or mean < 18.0
+        verdict = "黑屏" if uniq <= 3 else ("过暗" if mean < 18.0 else "OK")
+        if bad or rc != 0:
+            fails.append(f"{f.parent.name}/{f.name}: rc={rc} "
+                         f"独特色={uniq} 均值={mean:.1f}")
+            print(f"{f.parent.name + '/' + f.name:<34} {rc:>3} "
+                  f"{uniq:>7} {mean:>7.1f}  {verdict}")
+
+    print("-" * 68)
+    if fails:
+        print(f"smoke_milkdrop_render: FAIL ({len(fails)}/{len(files)})")
+        for x in fails[:12]:
+            print(f"   {x}")
+        return 1
+    print(f"smoke_milkdrop_render: all {len(files)} presets render OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

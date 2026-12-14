@@ -72,6 +72,9 @@ owner 最近 62 提交在本分区只动了 legacy 7 文件（PATCHES.md、nseel
 
 **【2026-12-13 复核】仍存疑，更正复查行口径**：每引擎 VM 上限是 6 而非 3——产品引擎每台都建 MC 宿主（`auradsp_engine.cpp:319`、`dsp_mc_liveprog.cpp:27` 3 槽），复查行「MC 宿主产品路径从不 load」与源码不符。满载阈值是同进程 ≥ 11 台引擎且每台 6 槽都编译过 gmem 脚本；audiodg 内引擎数随装了 APO 的端点数，仓内无常量上界。需要的测量：`aura_eel_ram_alloc` 加峰值计数。取证见 `verify-doubtful-25-2026-12-13.md`。
 
+
+**【2026-12-13 已修复】**（P-087 + P-088；实测把本条的两处结论改了）① 容量口径：每台引擎立体声、多声道各最多 2 个区，不是 6——编译只在两个非活动槽之间轮换；且不碰 gmem 的脚本同样占区（P-075 在编译开头无条件分配）。`smoke_gmem_region_table.py` 实测：只载一次 64 台、载两次 32 台、双脚本 16 台即满，不载代码不占区。② 满表的真实表现不是「静默失败」而是**宿主进程访问违例**：第 65 台引擎加载含 `gmem[0] = 1` 的脚本，`@init` 一执行就对空基址寻址（cdb：`mov dword ptr [r15],eax`，r15 = 0）——`x[y]` 的下标 lowered 不看分配结果。P-088 在 `nseel_createMemoryAccess` 补检查，拿不到区即编译失败。P-087 给分配器加 `limit` / `current` / `peak` / `failed` 只读账目，引擎两个 `liveprog.code` setter 在编译失败时于原错误码后追加确切原因（例：`Syntax error at @init section; gmem region unavailable: per-process region table full (limit 64, live 64); every compiled Liveprog VM holds one region`）。验收见 `engine/legacy/PATCHES.md`。未做：上限 64 是否上调——App 的 VB 回调模式一个进程 9 台引擎 × 4 区 = 36，未触顶；audiodg 内引擎数随装了 APO 的端点数，仓内没有常量上界。
+
 - 位置：`engine/legacy/jdsp/Effects/aura_eel_ram.c:23`（`AURA_RAM_MAX_REGIONS 64`）、`:90-95`（超限 VirtualFree 后返回 NULL）。
 - 类别：正确性 / 错误处理
 - 证据：每引擎 stereo 3 槽 VM + MC liveprog 3 槽 VM（`AURA_LIVEPROG_SLOTS 3`、`dsp_mc_liveprog.cpp` kMcSlots=3），gmem 在编译期分配（P-075）。VB 模式 9 引擎同进程时若 stereo+MC 都编译过脚本即 54 区，再加 APO 影子/插件宿主同进程实例可逼近或超过 64；超限表现为 aura_eel_ram_alloc 返回 NULL → NSEEL_VM_alloc 失败 → 该槽 liveprog 不可用，诊断面只有「脚本加载失败」。缺证据：未实测单进程实际 VM/gmem 区峰值计数（MC 宿主是否每引擎一份、9 引擎是否都建 MC 宿主需引擎侧确认）。

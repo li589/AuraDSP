@@ -13,6 +13,10 @@ analyzer:
   exclude:
     - build/**
     - windows/**
+    # 生成的 l10n 代码（A5，2026-12-14）：Flutter 3.50 的 gen-l10n 模板仍引用
+    # `flutter_localizations` 里已弃用的 GlobalMaterialLocalizations（新口径在
+    # package:material_ui）；生成文件原样入库，零问题口径只约束手写代码。
+    - lib/l10n/gen/**
 
 linter:
   # The lint rules applied to this project can be customized in the

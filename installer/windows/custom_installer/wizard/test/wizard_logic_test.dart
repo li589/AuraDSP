@@ -1810,6 +1810,184 @@ void main() {
     });
   });
 
+  group('卸载枚举含链接实体（INS-61）', () {
+    // 缺陷形态：符号链接与 junction 在 Directory.list(followLinks: false)
+    // 里是 Link——既不是 File 也不是 Directory。卸载枚举原先只收 File、
+    // pruneEmptyDirs 只收 Directory，链接实体永不删除，所在目录因非空
+    // 删不掉，安装根目录静默残留。
+    late Directory tmp;
+    late Directory install;
+    late Directory outside;
+    late File victim;
+
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('auradsp-wiz-ins61-');
+      install = Directory('${tmp.path}/AuraDSP')..createSync();
+      outside = Directory('${tmp.path}/outside')..createSync();
+      victim = File('${outside.path}/victim.txt')..writeAsStringSync('keep me');
+    });
+
+    tearDown(() async {
+      // 先摘链接再递归删：Windows 递归删除含目录链接的树会 errno 32
+      // （CI 实证，见 INS-62 用例注释）。清理尽力而为，临时目录残留不判失败。
+      for (final e in tmp.listSync(recursive: true, followLinks: false)) {
+        if (e is Link) {
+          try {
+            e.deleteSync();
+          } on FileSystemException {
+            // 尽力而为。
+          }
+        }
+      }
+      for (var attempt = 0; attempt < 5; attempt++) {
+        try {
+          tmp.deleteSync(recursive: true);
+          break;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+      }
+    });
+
+    FileSystemEntityType typeOf(String path) =>
+        FileSystemEntity.typeSync(path, followLinks: false);
+
+    String norm(String path) => path.replaceAll('\\', '/');
+
+    // junction 不需要符号链接特权，任何 Windows 主机都能建。mklink 是 cmd
+    // 内建命令，路径必须用本机分隔符：正斜杠会被当成开关而失败。
+    void makeJunction(String link, String target) {
+      final sep = Platform.pathSeparator;
+      final r = Process.runSync('cmd', [
+        '/c',
+        'mklink',
+        '/J',
+        link.replaceAll('/', sep),
+        target.replaceAll('/', sep),
+      ]);
+      if (r.exitCode != 0) {
+        fail('mklink /J 建不出 junction（不需要特权，属环境问题）：${r.stderr}');
+      }
+    }
+
+    Future<List<FileSystemEntity>> run({
+      Set<String> programPaths = const {},
+      bool keepData = false,
+      bool vaioManualRemedyPending = false,
+      List<String>? keptPaths,
+    }) =>
+        InstallEngine.deleteUninstallEntries(
+          install.path,
+          programPaths: programPaths,
+          keepData: keepData,
+          vaioManualRemedyPending: vaioManualRemedyPending,
+          keptPaths: keptPaths ?? <String>[],
+        );
+
+    test('安装目录内的 junction 被删除：只删链接本身，目标不动，根目录可删',
+        () async {
+      Directory('${install.path}/resources').createSync(recursive: true);
+      final junction = '${install.path}/resources/linked';
+      makeJunction(junction, outside.path);
+      expect(typeOf(junction), FileSystemEntityType.link);
+
+      expect(await run(), isEmpty);
+
+      expect(typeOf(junction), FileSystemEntityType.notFound,
+          reason: '链接实体必须被删除，否则安装目录留下残链');
+      expect(victim.readAsStringSync(), 'keep me', reason: '删除不得跟随链接动到目标');
+      expect(outside.listSync().length, 1);
+      await InstallEngine.pruneEmptyDirs(install.path);
+      expect(install.existsSync(), isFalse,
+          reason: '修前链接残留，安装根目录因非空而删不掉');
+    });
+
+    test('目录与文件符号链接与 junction 同样处理', () async {
+      final dirLink = '${install.path}/dir_link';
+      final fileLink = '${install.path}/file_link.txt';
+      try {
+        Link(dirLink).createSync(outside.path);
+        Link(fileLink).createSync(victim.path);
+      } on FileSystemException {
+        markTestSkipped('cannot create symbolic links on this host');
+        return;
+      }
+
+      expect(await run(), isEmpty);
+
+      expect(typeOf(dirLink), FileSystemEntityType.notFound);
+      expect(typeOf(fileLink), FileSystemEntityType.notFound);
+      expect(victim.readAsStringSync(), 'keep me');
+      expect(outside.listSync().length, 1);
+      await InstallEngine.pruneEmptyDirs(install.path);
+      expect(install.existsSync(), isFalse);
+    });
+
+    test('链接走与文件相同的分类：清单内的总是删，清单外的 keepData 时保留',
+        () async {
+      Directory('${install.path}/resources').createSync(recursive: true);
+      Directory('${install.path}/user').createSync(recursive: true);
+      final shipped = '${install.path}/resources/shipped_link';
+      final own = '${install.path}/user/my_link';
+      makeJunction(shipped, outside.path);
+      makeJunction(own, outside.path);
+
+      expect(
+        await run(
+          programPaths: {'resources/shipped_link'},
+          keepData: true,
+        ),
+        isEmpty,
+      );
+      expect(typeOf(shipped), FileSystemEntityType.notFound,
+          reason: '随包文件（含链接形态）不因 keepData 保留');
+      expect(typeOf(own), FileSystemEntityType.link,
+          reason: '用户自己建的链接是用户数据');
+
+      expect(await run(keepData: false), isEmpty);
+      expect(typeOf(own), FileSystemEntityType.notFound);
+      expect(victim.readAsStringSync(), 'keep me');
+    });
+
+    test('VAIO 待手动清理时 driver/ 下的链接随整目录保留', () async {
+      Directory('${install.path}/driver').createSync(recursive: true);
+      final inDriver = '${install.path}/driver/linked';
+      makeJunction(inDriver, outside.path);
+
+      final kept = <String>[];
+      expect(
+        await run(vaioManualRemedyPending: true, keptPaths: kept),
+        isEmpty,
+      );
+      expect(typeOf(inDriver), FileSystemEntityType.link,
+          reason: 'INS-3：driver/ 整目录保留，链接实体也算在内');
+      expect(kept.map(norm), contains(norm(inDriver)));
+      await InstallEngine.pruneEmptyDirs(install.path);
+      expect(typeOf(inDriver), FileSystemEntityType.link,
+          reason: '被保留的链接让 driver/ 保持非空，整目录一并留下');
+      expect(Directory('${install.path}/driver').existsSync(), isTrue);
+
+      expect(await run(vaioManualRemedyPending: false), isEmpty);
+      expect(typeOf(inDriver), FileSystemEntityType.notFound);
+    });
+
+    test('数据根递归删除不跟随 junction（「误删」半的证伪依据）', () async {
+      // install_engine.dart 对 %APPDATA%\AuraDSP 用的是 delete(recursive:
+      // true)，安全性依赖 Dart 契约「递归删除不跟随链接」。这里只钉安全
+      // 性质：删成或抛错都行，目标内容不得少。
+      makeJunction('${install.path}/data_link', outside.path);
+      Object? failure;
+      try {
+        install.deleteSync(recursive: true);
+      } on FileSystemException catch (e) {
+        failure = e;
+      }
+      expect(victim.readAsStringSync(), 'keep me',
+          reason: '递归删除不得跟随链接删到目标（failure=$failure）');
+      expect(outside.listSync().length, 1);
+    });
+  }, skip: Platform.isWindows ? false : '链接实体语义为 Windows 口径');
+
 }
 
 final class _FakeProcess implements Process {

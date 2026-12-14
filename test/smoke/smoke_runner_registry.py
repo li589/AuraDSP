@@ -60,6 +60,8 @@ ANDROID_REQUIRED = {
     "smoke_android_hal_lock_model.py",
     "smoke_android_jni_geometry.py",
     "smoke_android_deploy_hygiene.py",
+    # AND-01（2026-12-13）：守护进程对端鉴权 + 入库 dex 新鲜度代理。
+    "smoke_android_daemon_peer_auth.py",
 }
 PLATFORM_SETS = ("PLATFORM_ANY", "PLATFORM_WINDOWS", "PLATFORM_LINUX")
 

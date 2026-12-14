@@ -280,6 +280,10 @@ extension StateChain on AppModel {
     lpCode = alignedCode;
     lpDraftCode = alignedCode;
 
+    // APP1-20：取消挂起的节流补发。补发只会把这份刚下发的新代码再送一次
+    // （音频 isolate 里多一次同步编译），没有任何待送达的值。
+    _lpCodeReloadTimer?.cancel();
+    _lpCodeReloadTimer = null;
     send({'cmd': 'setParamStr', 'id': ParamId.lpCode, 'text': alignedCode});
 
     for (final meta in metas.values) {

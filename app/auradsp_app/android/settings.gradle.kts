@@ -19,7 +19,9 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    id("com.android.application") version "9.1.0" apply false
+    // A5（2026-12-14）：Flutter 3.50.3 的最低 AGP 是 9.1.1（9.1.0 会被
+    // flutter-gradle-plugin 的依赖校验拒绝）。Gradle wrapper 9.3.1 已满足。
+    id("com.android.application") version "9.1.1" apply false
     id("org.jetbrains.kotlin.android") version "2.4.0" apply false
 }
 

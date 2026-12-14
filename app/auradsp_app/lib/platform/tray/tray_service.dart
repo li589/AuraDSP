@@ -15,7 +15,7 @@
 import 'package:flutter/foundation.dart'
     show ValueListenable, ValueNotifier, visibleForTesting;
 import 'package:nativeapi/nativeapi.dart'
-    show ContextMenuTrigger, Menu, MenuItem, MenuItemClickedEvent,
+    show Application, ContextMenuTrigger, Menu, MenuItem, MenuItemClickedEvent,
         MenuItemState, MenuItemType, TrayIcon, TrayIconClickedEvent;
 import 'package:nativeapi_flutter/nativeapi_flutter.dart' show ImageAsset;
 import 'package:window_manager/window_manager.dart';
@@ -60,22 +60,60 @@ class TrayService implements WindowPort {
   /// 僵尸进程，直接退出。
   bool _closeToTray = true;
 
+  /// 解析到的主窗口（见 [_window]）。
+  Window? _mainWindow;
+
   @override
   void setCloseToTray(bool value) => _closeToTray = value;
 
-  /// 关窗裁定（_WindowCloseListener 转发至此）：偏好开且托盘
-  /// 就绪 → 隐藏到托盘；否则走托盘退出同路（摘图标 + 销毁
-  /// 窗口）真正退出。
-  Future<void> handleWindowClose() async {
+  /// 关窗裁定（窗口事件监听转发至此）：偏好开且托盘就绪 → 隐藏到
+  /// 托盘并返回 true（监听据此 cancel 关窗请求）；否则走托盘退出同路
+  /// （摘图标 + 进程退出）真正退出并返回 false。
+  Future<bool> handleWindowClose() async {
     if (_closeToTray && _ready) {
       try {
-        await WindowManager.instance.hide();
+        _window?.hide();
       } catch (e, st) {
         swallow(e, st);
       }
       setWindowVisible(false);
-    } else {
-      await _quitApp();
+      return true;
+    }
+    await _quitApp();
+    return false;
+  }
+
+  /// 主窗口（native API）。启动时解析一次并缓存：`getCurrent` 取的是
+  /// 平台认为的「当前」（焦点）窗口——启动瞬间失焦或隐藏到托盘后可能解析
+  /// 不到，缓存保证隐藏/恢复/退出始终作用在同一扇主窗口上（0.5.x 的 bridge
+  /// 内部有同义回退，这里显式化）。`getAll` 兜底：进程内窗口少见，取首扇。
+  Window? get _window => _mainWindow ??= _resolveMainWindow();
+
+  Window? _resolveMainWindow() {
+    final current = WindowManager.instance.getCurrent();
+    if (current != null) return current;
+    final all = WindowManager.instance.getAll();
+    return all.isEmpty ? null : all.first;
+  }
+
+  /// 窗口事件（0.7 起 nativeapi 窗口核）：没有 `setPreventClose`——关窗请求由
+  /// `WindowCloseRequestedEvent` 到达本监听，隐藏时 cancel。最小化只降应用层
+  /// 可见性（窗口仍留在任务栏），恢复 / 最大化 / 聚焦 / 缩放 / 移动恢复可见
+  /// （泵恢复高频）。
+  Future<void> _onWindowEvent(WindowEvent event) async {
+    switch (event) {
+      case WindowCloseRequestedEvent():
+        if (await handleWindowClose()) event.request.cancel();
+      case WindowMinimizedEvent():
+        setWindowVisible(false);
+      case WindowRestoredEvent():
+      case WindowMaximizedEvent():
+      case WindowFocusedEvent():
+      case WindowResizedEvent():
+      case WindowMovedEvent():
+        setWindowVisible(true);
+      default:
+        break;
     }
   }
   // 菜单项引用（label 是 live setter：applyLocale 运行时更新，无需重建菜单）
@@ -121,12 +159,12 @@ class TrayService implements WindowPort {
       isWindowVisible.value = false;
     }
     try {
-      // 1) 窗口管理器：拦截关闭 → 隐藏到托盘
-      await WindowManager.instance.ensureInitialized();
-      await WindowManager.instance.setPreventClose(true);
-      WindowManager.instance.addListener(_WindowCloseListener());
+      // 1) 窗口事件：关窗请求（隐藏到托盘或退出）+ 可见性跟随。
+      // 0.7 没有 setPreventClose：拦截 = 监听关窗请求并按偏好 cancel。
+      final window = _window;
+      window?.addListener(_onWindowEvent);
       if (startInTray) {
-        await WindowManager.instance.hide();
+        window?.hide();
       }
 
       // 2) 托盘图标
@@ -238,7 +276,7 @@ class TrayService implements WindowPort {
   Future<void> setFullScreen(bool enabled) async {
     if (!supportsFullScreen) return;
     try {
-      await WindowManager.instance.setFullScreen(enabled);
+      _window?.isFullScreen = enabled;
     } catch (e, st) {
       swallow(e, st);
     }
@@ -256,15 +294,16 @@ class TrayService implements WindowPort {
   Future<void> _showWindow() async {
     setWindowVisible(true);
     try {
-      await WindowManager.instance.restore();
-      await WindowManager.instance.show();
-      await WindowManager.instance.focus();
+      final window = _window;
+      window?.restore();
+      window?.show();
+      window?.focus();
     } catch (e, st) { swallow(e, st); }
   }
 
   Future<void> _quitApp() async {
     await dispose();
-    await WindowManager.instance.destroy();
+    Application.instance.quit(0);
   }
 
   /// 移除托盘图标（退出时调用）
@@ -305,81 +344,5 @@ class TrayService implements WindowPort {
     _pendingLocale = null;
     _localeGate.reset();
     _ready = false;
-  }
-}
-
-/// 关窗拦截：setPreventClose 后用户点关闭触发 onWindowClose 而非退出，
-/// 裁定转发 TrayService.handleWindowClose（偏好 + 托盘就绪与否决定
-/// 隐藏到托盘还是直接退出）。退出也可走托盘菜单。
-class _WindowCloseListener extends WindowListener {
-  @override
-  void onWindowClose() async {
-    await TrayService.instance.handleWindowClose();
-  }
-
-  @override
-  void onWindowMinimize() {
-    TrayService.instance.setWindowVisible(false);
-  }
-
-  @override
-  void onWindowRestore() {
-    TrayService.instance.setWindowVisible(true);
-  }
-
-  @override
-  void onWindowMaximize() {
-    TrayService.instance.setWindowVisible(true);
-  }
-
-  @override
-  void onWindowUnmaximize() {
-    TrayService.instance.setWindowVisible(true);
-  }
-
-  @override
-  void onWindowFocus() {
-    TrayService.instance.setWindowVisible(true);
-  }
-
-  @override
-  void onWindowResize() {
-    TrayService.instance.setWindowVisible(true);
-  }
-
-  @override
-  void onWindowResized() {
-    TrayService.instance.setWindowVisible(true);
-  }
-
-  @override
-  void onWindowMove() {
-    TrayService.instance.setWindowVisible(true);
-  }
-
-  @override
-  void onWindowMoved() {
-    TrayService.instance.setWindowVisible(true);
-  }
-
-  @override
-  void onWindowEvent(String eventName) {
-    switch (eventName) {
-      case 'hide':
-      case 'minimize':
-        TrayService.instance.setWindowVisible(false);
-        break;
-      case 'show':
-      case 'restore':
-      case 'maximize':
-      case 'unmaximize':
-      case 'focus':
-      case 'resize':
-      case 'resized':
-      case 'move':
-      case 'moved':
-        TrayService.instance.setWindowVisible(true);
-        break;
-    }
   }
 }

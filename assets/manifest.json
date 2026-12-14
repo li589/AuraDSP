@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "project": "AuraDSP",
-  "build_date": "2026-10-12T04:05:47Z",
+  "build_date": "2026-12-13T09:16:57Z",
   "description": "AuraDSP 统一声学分发资源库 (去重清洗纯净版，脉冲统一为 .irs 格式)",
   "summary": {
     "total_convolver": 2007,
@@ -33684,8 +33684,8 @@
       "model": "BEHRINGER ECM8000 (LUOLAN-2)",
       "category": "Microphone Calibration",
       "relative_path": "ddc/Microphone Calibration/BEHRINGER/BEHRINGER ECM8000 (LUOLAN-2).vdc",
-      "hash_md5": "f8e513aeb51edbbdfed9b37ad4b81aa9",
-      "size_bytes": 1447,
+      "hash_md5": "12dffffb37c0151f2c5f095f1bdbd836",
+      "size_bytes": 1442,
       "tier": "full"
     },
     {
@@ -33695,8 +33695,8 @@
       "model": "BEHRINGER ECM8000 D1303397118",
       "category": "Microphone Calibration",
       "relative_path": "ddc/Microphone Calibration/BEHRINGER/BEHRINGER ECM8000 D1303397118.vdc",
-      "hash_md5": "f47024c5b7fa70dea3299d3b02664cec",
-      "size_bytes": 1443,
+      "hash_md5": "20f2ffc7933d0a8ce7abf259b39a93bb",
+      "size_bytes": 1439,
       "tier": "full"
     },
     {
@@ -33706,8 +33706,8 @@
       "model": "BEYERDYNAMIC MM1 14308 MICROPHONE BEYERFACTORY",
       "category": "Microphone Calibration",
       "relative_path": "ddc/Microphone Calibration/BEYERDYNAMIC/BEYERDYNAMIC MM1 14308 MICROPHONE BEYERFACTORY.vdc",
-      "hash_md5": "0d023660b81dd38226f6af490bbc41e7",
-      "size_bytes": 1451,
+      "hash_md5": "bfbc2e3e9456e238107abbba9e0d0a5a",
+      "size_bytes": 1455,
       "tier": "full"
     },
     {
@@ -33717,8 +33717,8 @@
       "model": "BEYERDYNAMIC MM1 14308 MICROPHONE CSLABS",
       "category": "Microphone Calibration",
       "relative_path": "ddc/Microphone Calibration/BEYERDYNAMIC/BEYERDYNAMIC MM1 14308 MICROPHONE CSLABS.vdc",
-      "hash_md5": "e104173e4fa6ef9eb3a2aace49fe2553",
-      "size_bytes": 1454,
+      "hash_md5": "18826e23442163e41ba0801098b60498",
+      "size_bytes": 1445,
       "tier": "full"
     },
     {
@@ -33728,8 +33728,8 @@
       "model": "EARTHWORKS M23 2298J",
       "category": "Microphone Calibration",
       "relative_path": "ddc/Microphone Calibration/EARTHWORKS/EARTHWORKS M23 2298J.vdc",
-      "hash_md5": "11d8b466329ce8dcee0e6ad9e77522b5",
-      "size_bytes": 1452,
+      "hash_md5": "96f66e818f790259bbc531038f19b4fd",
+      "size_bytes": 1450,
       "tier": "full"
     },
     {
@@ -33739,8 +33739,8 @@
       "model": "GENERIC EXAMPLE",
       "category": "Microphone Calibration",
       "relative_path": "ddc/Microphone Calibration/GENERIC MICROPHONE/GENERIC EXAMPLE.vdc",
-      "hash_md5": "5d63a3f399e1ea76f6d1671263ec6e55",
-      "size_bytes": 1448,
+      "hash_md5": "ac0287e2979b6b1aaba1069b6182b016",
+      "size_bytes": 1451,
       "tier": "full"
     },
     {
@@ -33750,8 +33750,8 @@
       "model": "ISEMCON EMX7150 2391606 270916",
       "category": "Microphone Calibration",
       "relative_path": "ddc/Microphone Calibration/ISEMCON/ISEMCON EMX7150 2391606 270916.vdc",
-      "hash_md5": "ca45689e05d73770483a0ec76d9a98ff",
-      "size_bytes": 1432,
+      "hash_md5": "c8fcb588d47e1e10e9f0fb6662459c8b",
+      "size_bytes": 1446,
       "tier": "full"
     },
     {
@@ -33761,8 +33761,8 @@
       "model": "CAL SD2016 1C060BFB00323400",
       "category": "Microphone Calibration",
       "relative_path": "ddc/Microphone Calibration/StudioSixDigital/CAL SD2016 1C060BFB00323400.vdc",
-      "hash_md5": "7704c6dd61a89e044a6fdacdb6282dae",
-      "size_bytes": 1442,
+      "hash_md5": "da0cb31ec51db80bf0b4c9a0c9ae7c76",
+      "size_bytes": 1446,
       "tier": "full"
     }
   ]

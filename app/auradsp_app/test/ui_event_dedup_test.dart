@@ -6,7 +6,7 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/engine/apo_transit.dart';
 import 'package:auradsp_app/features/notice_host.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 2026-10-18 UI 排查回归：引擎事件同因抑制 + NoticeHost 一次性触发。
