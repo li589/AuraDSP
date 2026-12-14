@@ -222,7 +222,7 @@ def shape_radial_bars(s: dict) -> list[str]:
         "h = clamp(h, 0.06, 0.46);",
         f"float r0 = {s['radius']:.3f};",
         "float in_bar = step(r0, r) * step(r, r0 + h);",
-        "float edge = smoothstep(0.55, 1.0, fract(slot));",
+        "float edge = 0.5 + 0.5 * sin(slot * 6.2831853);",
         f"float3 c1 = float3({s['c1']});",
         f"float3 c2 = float3({s['c2']});",
         f"float3 rim = float3({s['rim']});",
@@ -241,7 +241,7 @@ def shape_grid(s: dict) -> list[str]:
         "float2 g = float2(p.x / yy, 1.0 / yy);",
         f"g.x = g.x * {s['cols']:.1f};",
         f"g.y = g.y * {s['rows']:.1f} + time * {sp:.3f};",
-        "float2 cell = abs(frac(g) - 0.5);",
+        "float2 cell = abs(sin(g * 3.14159265));",
         "float line = max(smoothstep(0.44, 0.5, cell.x),"
         " smoothstep(0.44, 0.5, cell.y));",
         "float fade = smoothstep(0.02, 0.55, uv.y);",
@@ -261,8 +261,8 @@ def shape_particles(s: dict) -> list[str]:
         f"p *= {s['scale']:.2f};",
         "float2 ip = floor(p);",
         "float2 fp = frac(p) - 0.5;",
-        "float a = fract(sin(dot(ip, float2(127.1, 311.7))) * 43758.5453);",
-        "float b = fract(sin(dot(ip + 1.7, float2(269.5, 183.3))) * 43758.5453);",
+        "float a = 0.5 + 0.5 * sin(sin(dot(ip, float2(127.1, 311.7))) * 43758.5453);",
+        "float b = 0.5 + 0.5 * sin(sin(dot(ip + 1.7, float2(269.5, 183.3))) * 43758.5453);",
         f"float2 off = float2(a - 0.5, b - 0.5) * {s['spread']:.2f};",
         f"off += float2(sin(time * {sp:.3f} + a * 6.28),"
         f" cos(time * {sp * 0.9:.3f} + b * 6.28)) * 0.06;",
@@ -273,7 +273,12 @@ def shape_particles(s: dict) -> list[str]:
         f"{sp * 3.0:.3f} + a * 12.0);",
         f"float3 c1 = float3({s['c1']});",
         f"float3 c2 = float3({s['c2']});",
-        "float3 col = lerp(c1, c2, b) * star * twinkle;",
+        # 2026-12-16 实测定罪：只有星点（star）时，整幅画面绝大部分像素
+        # col=0。projectM 的 decay 会让「一直为 0 的区域永远保持 0」，
+        # 于是画面在数秒内整体衰减到全黑。修法与 minimal/ripple 一致：
+        # 先铺一层**满屏**暗底，再叠星点，保证每帧都有基础亮度。
+        "float3 base = lerp(c1, c2, b) * 0.10;",
+        "float3 col = base + lerp(c1, c2, b) * star * twinkle;",
         "ret = col * (0.70 + 0.30 * q11);",
     ]
 
@@ -328,8 +333,7 @@ def shape_ripple(s: dict) -> list[str]:
         # 环的相位只由时间与固定环距决定；音量只调**亮度**，
         # 绝不乘进相位（原实现 q1*0.35 直接进相位 → 环随音量乱跳）
         f"float phase = r * {s['rings']:.1f} - time * {sp * 0.45:.3f};",
-        "float f = fract(phase);",
-        "float d = abs(f - 0.5);",
+        "float d = abs(sin(phase * 3.14159265));",
         "float line = 1.0 - smoothstep(0.06, 0.20, d);",
         "float center = 1.0 - smoothstep(0.0, 0.12, r);",
         f"float3 c1 = float3({s['c1']});",
@@ -370,14 +374,14 @@ def shape_sunset(s: dict) -> list[str]:
         f"float sun = 1.0 - smoothstep({s['radius']:.3f}, {s['radius'] + 0.02:.3f},"
         f" length(p - float2(0.0, {s['sun_y']:.2f})));",
         # 太阳上的横向扫描割裂（retro 质感），相位只走时间
-        f"float cut = step(0.45, fract(uv.y * 18.0 - time * {sp * 0.25:.3f}));",
+        f"float cut = step(0.0, sin((uv.y * 18.0 - time * {sp * 0.25:.3f}) * 6.2831853));",
         "sun *= cut;",
         f"float horizon = 1.0 - smoothstep(0.0, 0.012, abs(uv.y - {s['horizon_y']:.2f}));",
         "float water = smoothstep(0.0, 0.02, "
         f"{s['horizon_y']:.2f} - uv.y);",
         # 反射：横向收窄 + 竖向条纹
         "float reflection = (1.0 - smoothstep(0.0, 0.34, abs(p.x))) * water;",
-        f"reflection *= step(0.55, fract(uv.y * 36.0 + time * {sp * 0.4:.3f}));",
+        f"reflection *= step(0.0, sin((uv.y * 36.0 + time * {sp * 0.4:.3f}) * 6.2831853));",
         f"float3 sunCol = float3({s['c1']});",
         f"float3 horCol = float3({s['c2']});",
         f"float3 reflCol = float3({s['rim']});",

@@ -36,12 +36,12 @@ comp_1=`shader_body
 comp_2=`{
 comp_3=`float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);
 comp_4=`float sun = 1.0 - smoothstep(0.143, 0.163, length(p - float2(0.0, 0.17)));
-comp_5=`float cut = step(0.45, fract(uv.y * 18.0 - time * 0.093));
+comp_5=`float cut = step(0.0, sin((uv.y * 18.0 - time * 0.093) * 6.2831853));
 comp_6=`sun *= cut;
 comp_7=`float horizon = 1.0 - smoothstep(0.0, 0.012, abs(uv.y - 0.34));
 comp_8=`float water = smoothstep(0.0, 0.02, 0.34 - uv.y);
 comp_9=`float reflection = (1.0 - smoothstep(0.0, 0.34, abs(p.x))) * water;
-comp_10=`reflection *= step(0.55, fract(uv.y * 36.0 + time * 0.149));
+comp_10=`reflection *= step(0.0, sin((uv.y * 36.0 + time * 0.149) * 6.2831853));
 comp_11=`float3 sunCol = float3(0.4200, 0.1200, 0.6200);
 comp_12=`float3 horCol = float3(0.0800, 0.4200, 0.7200);
 comp_13=`float3 reflCol = float3(0.2000, 0.8500, 0.6800);

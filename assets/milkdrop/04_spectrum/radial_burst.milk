@@ -45,7 +45,7 @@ comp_10=`h = h * (0.60 + 0.40 * q11) + 0.05 * q8;
 comp_11=`h = clamp(h, 0.06, 0.46);
 comp_12=`float r0 = 0.182;
 comp_13=`float in_bar = step(r0, r) * step(r, r0 + h);
-comp_14=`float edge = smoothstep(0.55, 1.0, fract(slot));
+comp_14=`float edge = 0.5 + 0.5 * sin(slot * 6.2831853);
 comp_15=`float3 c1 = float3(0.3000, 0.8500, 1.0000);
 comp_16=`float3 c2 = float3(0.9800, 0.3500, 0.8500);
 comp_17=`float3 rim = float3(0.9000, 0.9800, 1.0000);

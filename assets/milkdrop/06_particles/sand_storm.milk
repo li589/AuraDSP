@@ -38,8 +38,8 @@ comp_3=`float2 p = (uv - 0.5) * float2((_c7.x / max(_c7.y, 1.0)), 1.0);
 comp_4=`p *= 13.59;
 comp_5=`float2 ip = floor(p);
 comp_6=`float2 fp = frac(p) - 0.5;
-comp_7=`float a = fract(sin(dot(ip, float2(127.1, 311.7))) * 43758.5453);
-comp_8=`float b = fract(sin(dot(ip + 1.7, float2(269.5, 183.3))) * 43758.5453);
+comp_7=`float a = 0.5 + 0.5 * sin(sin(dot(ip, float2(127.1, 311.7))) * 43758.5453);
+comp_8=`float b = 0.5 + 0.5 * sin(sin(dot(ip + 1.7, float2(269.5, 183.3))) * 43758.5453);
 comp_9=`float2 off = float2(a - 0.5, b - 0.5) * 0.62;
 comp_10=`off += float2(sin(time * 0.393 + a * 6.28), cos(time * 0.353 + b * 6.28)) * 0.06;
 comp_11=`float d = length(fp - off);
@@ -48,6 +48,7 @@ comp_13=`float star = 1.0 - smoothstep(dot_r * 0.4, dot_r, d);
 comp_14=`float twinkle = 0.55 + 0.45 * sin(time * 1.178 + a * 12.0);
 comp_15=`float3 c1 = float3(1.0000, 0.7200, 0.4200);
 comp_16=`float3 c2 = float3(0.0800, 0.4200, 0.7200);
-comp_17=`float3 col = lerp(c1, c2, b) * star * twinkle;
-comp_18=`ret = col * (0.70 + 0.30 * q11);
-comp_19=`}
+comp_17=`float3 base = lerp(c1, c2, b) * 0.10;
+comp_18=`float3 col = base + lerp(c1, c2, b) * star * twinkle;
+comp_19=`ret = col * (0.70 + 0.30 * q11);
+comp_20=`}

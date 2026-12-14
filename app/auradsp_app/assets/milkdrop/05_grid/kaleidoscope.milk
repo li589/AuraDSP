@@ -39,7 +39,7 @@ comp_4=`float yy = max(0.06, uv.y + 0.10);
 comp_5=`float2 g = float2(p.x / yy, 1.0 / yy);
 comp_6=`g.x = g.x * 10.0;
 comp_7=`g.y = g.y * 6.0 + time * 0.420;
-comp_8=`float2 cell = abs(frac(g) - 0.5);
+comp_8=`float2 cell = abs(sin(g * 3.14159265));
 comp_9=`float line = max(smoothstep(0.44, 0.5, cell.x), smoothstep(0.44, 0.5, cell.y));
 comp_10=`float fade = smoothstep(0.02, 0.55, uv.y);
 comp_11=`float3 c1 = float3(0.3500, 0.9500, 0.8500);
