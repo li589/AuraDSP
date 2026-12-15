@@ -57,6 +57,7 @@ import 'session_memory.dart';
 import 'vaio_boot_guard.dart';
 import 'theme.dart';
 import 'visualizer_types.dart';
+import '../l10n/gen/app_localizations.dart';
 
 part 'state/state_models.dart';
 part 'state/state_core.dart';
@@ -1522,6 +1523,11 @@ class AppModel extends ChangeNotifier {
 
   AuraThemeId themeId = AuraThemeId.auraDark;
   Locale locale = const Locale('zh');
+
+  /// UX-X-01：state 层无 BuildContext，按当前 locale 同步取文案
+  /// （lookupAppLocalizations 为 gen 的同步查表）。通知/错误文案
+  /// 一律经此走 l10n，禁止再拼硬编码中文。
+  AppLocalizations get l10n => lookupAppLocalizations(locale);
   // 注：延迟档（ADR-002）已由 ADR-006 撤销，不再有 latencyMode。
   // 延迟改为纯测量展示（组件级徽标 + 底栏总延迟），任何效果都可自由使能。
 
@@ -1936,7 +1942,7 @@ class AppModel extends ChangeNotifier {
     pluginManager = PluginManager(
       // APP1-17：走 send() 统一暂存口径，不再直发 _toIso。
       commandSender: (msg) => send(msg),
-    );
+    )..locale = locale;
     // F-3：启动即同步 VB 多总线标志（配置里已是 vbcallback 时，-1 路
     // 从一开始就不是合法路——不能等首次模式切换才生效）。
     pluginManager.setVbMultiBus(audioMode == 'vbcallback');

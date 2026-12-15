@@ -305,7 +305,7 @@ extension StateChain on AppModel {
     // （细审 #13）。预设 postApply 会先写字段再调本方法，这里统一矫正并下发 0。
     if (on && systemFxMode) {
       on = false;
-      postNotice('系统全局模式不支持 LiveProg，已保持关闭',
+      postNotice(l10n.noticeLiveProgUnsupportedSystemFx,
           level: NoticeLevel.warning);
     }
     lpEnabled = on;
@@ -347,7 +347,7 @@ extension StateChain on AppModel {
   void setLiveprogMcEnabled(bool on) {
     if (on && systemFxMode) {
       on = false;
-      postNotice('系统全局模式不支持多声道 LiveProg，已保持关闭',
+      postNotice(l10n.noticeLiveProgMcUnsupportedSystemFx,
           level: NoticeLevel.warning);
     }
     lpMcEnabled = on;
@@ -790,7 +790,7 @@ extension StateChain on AppModel {
     } catch (e, st) {
       swallow(e, st);
       ddcFileName = path.split(RegExp(r'[\\/]')).last;
-      ddcDetails = '已加载校准文件';
+      ddcDetails = l10n.noticeDdcLoaded;
     }
   }
 

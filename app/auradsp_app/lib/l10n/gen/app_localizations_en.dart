@@ -4383,4 +4383,519 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'Local library';
+
+  @override
+  String get noticeEngineNotReady =>
+      'The engine isn\'t ready yet — try again in a moment';
+
+  @override
+  String get noticeExclusiveUnavailableVolume =>
+      'Exclusive mode unavailable: media volume is 0, or notification/alarm streams are muted. Raise media volume above 0, turn off mute/vibrate, then retry';
+
+  @override
+  String get noticeExclusiveStartedAlarm =>
+      'Exclusive processing started (notification stream is limited by DND/mute; processed audio uses the alarm stream)';
+
+  @override
+  String get noticeExclusiveStarted =>
+      'Exclusive processing of system audio started';
+
+  @override
+  String get noticeCaptureSelectedApps =>
+      'Processing selected apps started (Shizuku)';
+
+  @override
+  String get noticeCaptureSystemAudio => 'Processing system audio started';
+
+  @override
+  String get noticeCapturePermissionDenied =>
+      'Capture permission not granted — staying in bypass';
+
+  @override
+  String noticeCaptureStartFailed(String error) {
+    return 'Couldn\'t start capture: $error';
+  }
+
+  @override
+  String get noticeSystemProcessingStopped =>
+      'System-level processing stopped — original audio restored';
+
+  @override
+  String get noticeRootClassicAttached =>
+      'System-wide audio taken over (Root classic mode)';
+
+  @override
+  String get noticeEnhancedOnAllApps =>
+      'Enhanced mode on: no app list set, so all apps will be processed. Tick apps to process only those';
+
+  @override
+  String get noticeEnhancedOnWaiting =>
+      'Enhanced mode on: waiting for a listed app to play';
+
+  @override
+  String get noticeEnhancedStillRunning =>
+      'Enhanced mode is still running (daemon)';
+
+  @override
+  String noticeEnhancedSessionsJoined(int n) {
+    return 'Enhanced mode: $n app session(s) connected';
+  }
+
+  @override
+  String get noticeSessionListFailed =>
+      'Couldn\'t get the session list (su not responding)';
+
+  @override
+  String get noticeModeRootMissing =>
+      'No Root grant detected: allow AuraDSP to get su in your Root manager first';
+
+  @override
+  String get noticeModeModuleMissing =>
+      'System effect module not found: install the AuraDSP Engine (Magisk / KSU) module';
+
+  @override
+  String get noticeModeShizukuMissing =>
+      'Shizuku isn\'t ready — Shizuku mode unavailable';
+
+  @override
+  String get noticeRootEffectDenied =>
+      'The system refused the effect attach request — original audio kept';
+
+  @override
+  String get noticeRootEffectUnsupported =>
+      'This system doesn\'t support that effect attach method — original audio kept';
+
+  @override
+  String noticeRootEffectFailed(String code) {
+    return 'Couldn\'t attach the system effect ($code) — original audio kept';
+  }
+
+  @override
+  String get noticeCaptureProjectionStopped =>
+      'The system revoked capture — processing stopped';
+
+  @override
+  String get noticeCaptureMicDenied =>
+      'Microphone permission not granted — can\'t capture system audio';
+
+  @override
+  String get noticeCaptureUnsupportedApi =>
+      'System version too old for in-app capture (Android 10+ required)';
+
+  @override
+  String get noticeCaptureBadArgs =>
+      'Capture parameters were invalid — aborted';
+
+  @override
+  String get noticeExclusiveMuteFailed =>
+      'Exclusive mode failed: couldn\'t zero the media volume — stopped (to avoid double audio)';
+
+  @override
+  String get noticeExclusiveUnavailableMuted =>
+      'Exclusive mode unavailable (notification/alarm streams muted) — stopped to avoid double audio';
+
+  @override
+  String get noticeExclusiveLost =>
+      'Exclusive mode lost (output stream muted) — processing stopped, original audio restored (to avoid double audio)';
+
+  @override
+  String noticeCaptureEngineChannels(String code) {
+    return 'Engine channel count isn\'t stereo ($code) — can\'t join capture';
+  }
+
+  @override
+  String noticeCaptureAudioDevice(String code) {
+    return 'Couldn\'t open the system audio device: $code';
+  }
+
+  @override
+  String noticeCapturePumpFailed(String code) {
+    return 'Audio pump error — stopped: $code';
+  }
+
+  @override
+  String noticeCaptureFailed(String code) {
+    return 'Capture failed: $code';
+  }
+
+  @override
+  String get noticeSystemFxStopped =>
+      'System-wide effect stopped — original audio restored';
+
+  @override
+  String get noticeSystemFxStoppedIgnored =>
+      'System-wide effect stopped (release error ignored)';
+
+  @override
+  String get noticeSystemFxNeedsApi28 =>
+      'System-wide mode unavailable: Android 9 (API 28) or later required';
+
+  @override
+  String get noticeSystemFxEnabled =>
+      'System-wide effect enabled (in-place processing, no double audio). Only EQ/bass/compressor/limiter apply; it conflicts with other global effect apps such as Poweramp EQ and Wavelet';
+
+  @override
+  String noticeSystemFxAttachFailed(String error) {
+    return 'Couldn\'t attach the system-wide effect: $error';
+  }
+
+  @override
+  String noticeSystemFxLost(String error) {
+    return 'System-wide effect stopped working: $error';
+  }
+
+  @override
+  String get noticeSystemFxUnknownError => 'Unknown error';
+
+  @override
+  String get noticeSystemFxUnsupportedApi =>
+      'System version too old (Android 9+ required)';
+
+  @override
+  String get noticeSystemFxNoControl =>
+      'The system didn\'t grant effect control (another effect app may hold it)';
+
+  @override
+  String noticeSystemFxConfigInvalid(String code) {
+    return 'Parameter config rejected by the system: $code';
+  }
+
+  @override
+  String get noticeSystemFxPermission =>
+      'The system refused the attach (this device doesn\'t allow regular apps to attach global effects)';
+
+  @override
+  String get noticeShizukuGranted => 'Shizuku authorized';
+
+  @override
+  String get noticeShizukuDenied =>
+      'Shizuku authorization didn\'t pass — Shizuku mode unavailable';
+
+  @override
+  String get noticeExclusiveFallbackShizuku =>
+      'Shizuku isn\'t ready — processing all apps in plain Rootless mode';
+
+  @override
+  String get noticeApoFileEffectsOff =>
+      'Entered System APO mode: convolution reverb and DDC need external files and can\'t load in this mode, so they were turned off';
+
+  @override
+  String get noticeApoDetachBeforeSwitchFailed =>
+      'Couldn\'t detach System APO before switching modes — staying in System APO mode';
+
+  @override
+  String noticeApoDetachBeforeSwitchFailedDetail(String error) {
+    return 'Couldn\'t detach System APO before switching modes — staying in System APO mode: $error';
+  }
+
+  @override
+  String get noticeMonitorOverlapBlocked =>
+      'Monitor device overlaps the input device — mirroring blocked to prevent feedback howl';
+
+  @override
+  String get noticeVaioMissingOutput =>
+      'No AuraVAIO virtual sound card endpoint found — can\'t output via VAIO. Check the driver is installed';
+
+  @override
+  String get noticeSameEndpointBlocked =>
+      'Input and output are the same endpoint; loopback would howl — capture chain start blocked';
+
+  @override
+  String get noticeSameEndpointStopped =>
+      'Input and output are the same endpoint; loopback would howl — capture chain stopped';
+
+  @override
+  String get noticeDefaultDeviceSameEndpoint =>
+      'The system default device changed and input/output became the same endpoint — capture chain stopped to prevent feedback';
+
+  @override
+  String noticeRemovedDevicesReset(String names) {
+    return 'Removed device(s) ($names) were switched back to the default device';
+  }
+
+  @override
+  String get noticeVaioDriverRestart =>
+      'AuraVAIO driver installed; the old driver is still in memory — restart the PC for the new driver to fully take effect';
+
+  @override
+  String get noticeApoAutoAttached =>
+      'System APO auto-attached to the last used device';
+
+  @override
+  String get noticeApoAutoAttachIncomplete =>
+      'System APO auto-attach didn\'t finish — attach manually in Settings';
+
+  @override
+  String noticeApoEndpointFallback(String name) {
+    return 'The selected APO endpoint is gone — fell back to the attached endpoint \"$name\"';
+  }
+
+  @override
+  String get noticeApoAllAttached =>
+      'All ticked endpoints are already attached';
+
+  @override
+  String noticeApoAttachedCount(int n) {
+    return 'Attached $n endpoint(s)';
+  }
+
+  @override
+  String noticeApoAttachSummary(int ok, int fail) {
+    return 'Attach-all done: $ok succeeded, $fail failed';
+  }
+
+  @override
+  String noticeApoAttachSummaryShort(int ok, int fail) {
+    return 'Attach-all: $ok succeeded, $fail failed';
+  }
+
+  @override
+  String get noticeApoNoCrossedToDetach =>
+      'No crossed endpoints to detach: first mark the attached endpoints you want to detach with a cross';
+
+  @override
+  String noticeApoDetachedCount(int n) {
+    return 'Detached $n endpoint(s)';
+  }
+
+  @override
+  String noticeApoDetachSummary(int ok, int fail) {
+    return 'Detach-all done: $ok succeeded, $fail failed';
+  }
+
+  @override
+  String get noticeApoToolMissing => 'apo_config.exe driver tool not found';
+
+  @override
+  String get noticeApoStatusQueryFailed =>
+      'APO status query failed (script produced no valid output)';
+
+  @override
+  String get noticeApoSelectEndpointFirst =>
+      'Select the audio endpoint to attach first';
+
+  @override
+  String noticeApoAttachException(String error) {
+    return 'System APO attach error: $error';
+  }
+
+  @override
+  String noticeApoDetachException(String error) {
+    return 'System APO detach error: $error';
+  }
+
+  @override
+  String get noticeLiveProgUnsupportedSystemFx =>
+      'LiveProg isn\'t supported in system-wide mode — kept off';
+
+  @override
+  String get noticeLiveProgMcUnsupportedSystemFx =>
+      'Multichannel LiveProg isn\'t supported in system-wide mode — kept off';
+
+  @override
+  String get noticeFileEffectUnavailableApo =>
+      'This effect needs an external file (convolution IR / DDC file) and isn\'t available in System APO mode';
+
+  @override
+  String get noticeEngineRestarted =>
+      'The engine restarted and system audio processing stopped — please turn it on again';
+
+  @override
+  String get noticeAsioTestSignalInvalid =>
+      'Test signal is invalid on an ASIO path: software injection isn\'t accepted when input or output goes through ASIO';
+
+  @override
+  String noticeAndroidPreviewFailed(String error) {
+    return 'Android preview failed to start: $error';
+  }
+
+  @override
+  String get noticeVaioGuardSkipped =>
+      'The last session ended abnormally while the VAIO bridge was running, so VAIO bridge auto-start was skipped this time to avoid a crash loop. Re-select VAIO mode manually if you need it.';
+
+  @override
+  String noticeApoFileTransitFailed(String error) {
+    return 'System APO file-effect relay failed: $error';
+  }
+
+  @override
+  String get noticeApoTelemetryAbsent =>
+      'System APO is attached but engine telemetry stays absent: if audio is playing with no processing, re-attach or check the driver (APO panel in Settings)';
+
+  @override
+  String get noticeApoEngineFaultPassthrough =>
+      'System APO engine fault — fell back to passthrough (no audio processing now)';
+
+  @override
+  String noticeApoEngineLoadFailed(int stage, int error) {
+    return 'System APO engine failed to load (stage $stage, error $error) — no audio processing now';
+  }
+
+  @override
+  String noticeApoFileEffectLoadFailed(String error) {
+    return 'System APO file effect failed to load: $error';
+  }
+
+  @override
+  String get noticeApoWorkerStuck =>
+      'The System APO worker didn\'t exit in time — resources kept for safe cleanup';
+
+  @override
+  String noticeAsioBridgeStopped(String note) {
+    return 'ASIO bridge stopped: $note';
+  }
+
+  @override
+  String noticeAsioBridgeStartFailed(String note) {
+    return 'ASIO bridge failed to start: $note';
+  }
+
+  @override
+  String noticeVaioBridgeStopped(String note) {
+    return 'VAIO bridge stopped: $note';
+  }
+
+  @override
+  String noticeVaioBridgeStartFailed(String note) {
+    return 'VAIO bridge failed to start: $note';
+  }
+
+  @override
+  String get noticeCaptureInterrupted =>
+      'Audio capture interrupted (device disconnected or busy) — capture chain stopped';
+
+  @override
+  String get noticeCaptureRateMismatch =>
+      'The output device refuses the current engine sample rate — capture chain not started';
+
+  @override
+  String get noticeOutputOpenFailed =>
+      'Couldn\'t open the output device — capture chain not started';
+
+  @override
+  String get noticeCaptureDeviceOpenFailed =>
+      'Couldn\'t open the capture device — capture chain not started';
+
+  @override
+  String get noticePdcAutoOff =>
+      'Plugin delay compensation (PDC) turned off automatically: delay line allocation failed';
+
+  @override
+  String noticePluginFaultBypassed(int slot, String category) {
+    return 'Plugin fault (slot $slot: $category) — bypassed automatically. Tap the slot\'s bypass to retry loading';
+  }
+
+  @override
+  String noticeIsolatedEditorFailed(int slot) {
+    return 'Isolated editor failed to open (slot $slot): state sync failed, parameters unchanged. Retry, or close other editors and reopen';
+  }
+
+  @override
+  String get noticePluginStateTooLargeApo =>
+      'Plugin state exceeds the 512KB limit — couldn\'t sync to System APO';
+
+  @override
+  String noticePluginPresetSaveFailed(int slot) {
+    return 'Plugin preset failed to save (slot $slot)';
+  }
+
+  @override
+  String noticePluginPresetLoadFailed(int slot) {
+    return 'Plugin preset failed to load (slot $slot)';
+  }
+
+  @override
+  String get noticeOutputDeviceRecovering =>
+      'Output device lost — trying to recover automatically…';
+
+  @override
+  String get noticeOutputDeviceRecovered => 'Output device recovered';
+
+  @override
+  String noticeAsioParamsTruncated(int n) {
+    return 'ASIO parameters over the limit: $n item(s) not sent to the DAW — reduce Liveprog sliders';
+  }
+
+  @override
+  String get noticePluginOpTimeout =>
+      'Plugin operation timed out with no reply — slot unlocked, you can retry.';
+
+  @override
+  String noticePluginQuarantineBlocked(String name) {
+    return '$name caused a crash when loaded before and is quarantined for safety. Tap Load again to force one attempt (it may crash again).';
+  }
+
+  @override
+  String noticePluginIncompatible(String name) {
+    return '$name isn\'t compatible with this AuraDSP version and can\'t be loaded.';
+  }
+
+  @override
+  String noticePluginProbeCrashQuarantine(String error) {
+    return 'The plugin crashed the host during pre-load probing ($error) and was quarantined. Tap Load again to force one attempt (it may crash again).';
+  }
+
+  @override
+  String noticePluginPackageExpanded(String name, int n) {
+    return 'Expanded \"$name\": $n plugin(s) in the package — loading the first one this time.';
+  }
+
+  @override
+  String get noticePluginCrashQuarantined =>
+      'A plugin crashed while loading last time and was quarantined automatically to prevent another crash.';
+
+  @override
+  String noticePluginEditorCrashQuarantined(int n) {
+    return '$n plugin(s) crashed after opening their editor last time and were recorded in quarantine; they can still load, with safe teardown on close.';
+  }
+
+  @override
+  String noticePluginUnloadCrashQuarantined(int n) {
+    return '$n plugin(s) caused a crash while unloading last time and were recorded in quarantine; they can still load, and their own teardown will be skipped on unload.';
+  }
+
+  @override
+  String noticePluginFileMissing(String name) {
+    return 'Plugin file doesn\'t exist or was moved: $name. Rescan plugins, or re-add its location under Custom search folders.';
+  }
+
+  @override
+  String noticePluginLoadFailedDetail(String name) {
+    return 'Plugin failed to load: $name. The file exists but the engine couldn\'t initialize it — maybe an incompatible format, wrong bitness, or a damaged file.';
+  }
+
+  @override
+  String get noticePluginScanAborted =>
+      'Scan interrupted: a plugin didn\'t respond while reading metadata (skipped after timeout) — last scan results kept. You can turn off Deep scan and retry.';
+
+  @override
+  String get noticePluginFaultNotFound => 'Plugin file not found';
+
+  @override
+  String get noticePluginFaultUnreadable => 'Plugin file unreadable';
+
+  @override
+  String get noticePluginFaultArchMismatch => 'Plugin architecture mismatch';
+
+  @override
+  String get noticePluginFaultInitCrash =>
+      'Plugin crashed during initialization';
+
+  @override
+  String get noticePluginFaultProcessCrash =>
+      'Plugin crashed during processing';
+
+  @override
+  String get noticePluginFaultEntryMissing => 'Plugin entry point missing';
+
+  @override
+  String get noticePluginFaultLoadFailed => 'Plugin failed to load';
+
+  @override
+  String noticeAudioEndpointFallback(String suffix) {
+    return 'Audio endpoint ($suffix)';
+  }
+
+  @override
+  String get noticeDdcLoaded => 'Calibration file loaded';
 }

@@ -5536,7 +5536,7 @@ abstract class AppLocalizations {
   /// No description provided for @channelBalanceHint.
   ///
   /// In zh, this message translates to:
-  /// **'每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 单通道控制。'**
+  /// **'每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 该声道控制。'**
   String get channelBalanceHint;
 
   /// No description provided for @channelLeft.
@@ -7914,6 +7914,732 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地库'**
   String get lpLibLocalDir;
+
+  /// No description provided for @noticeEngineNotReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎尚未就绪，稍候再试'**
+  String get noticeEngineNotReady;
+
+  /// No description provided for @noticeExclusiveUnavailableVolume.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占不可用：媒体音量为 0，或通知/闹钟流均被系统静音。请确认媒体音量>0、关闭静音/振动后重试'**
+  String get noticeExclusiveUnavailableVolume;
+
+  /// No description provided for @noticeExclusiveStartedAlarm.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始独占处理（通知流受 DND/静音限制，处理音走闹钟流）'**
+  String get noticeExclusiveStartedAlarm;
+
+  /// No description provided for @noticeExclusiveStarted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始独占处理系统音频'**
+  String get noticeExclusiveStarted;
+
+  /// No description provided for @noticeCaptureSelectedApps.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始处理选中应用（Shizuku）'**
+  String get noticeCaptureSelectedApps;
+
+  /// No description provided for @noticeCaptureSystemAudio.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始处理系统音频'**
+  String get noticeCaptureSystemAudio;
+
+  /// No description provided for @noticeCapturePermissionDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'未授予捕获权限，保持旁路'**
+  String get noticeCapturePermissionDenied;
+
+  /// No description provided for @noticeCaptureStartFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法开始捕获：{error}'**
+  String noticeCaptureStartFailed(String error);
+
+  /// No description provided for @noticeSystemProcessingStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止系统级处理，恢复原声'**
+  String get noticeSystemProcessingStopped;
+
+  /// No description provided for @noticeRootClassicAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'已接管系统全局音频（Root 经典模式）'**
+  String get noticeRootClassicAttached;
+
+  /// No description provided for @noticeEnhancedOnAllApps.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强模式已开启：未设置名单，将处理全部应用；勾选应用可只处理名单内'**
+  String get noticeEnhancedOnAllApps;
+
+  /// No description provided for @noticeEnhancedOnWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强模式已开启：等待名单内应用播放'**
+  String get noticeEnhancedOnWaiting;
+
+  /// No description provided for @noticeEnhancedStillRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强模式仍在运行（守护进程）'**
+  String get noticeEnhancedStillRunning;
+
+  /// No description provided for @noticeEnhancedSessionsJoined.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强模式：已接入 {n} 个应用会话'**
+  String noticeEnhancedSessionsJoined(int n);
+
+  /// No description provided for @noticeSessionListFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'获取会话列表失败（su 无响应）'**
+  String get noticeSessionListFailed;
+
+  /// No description provided for @noticeModeRootMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 Root 授权：请先在 Root 管理器中允许 AuraDSP 获得 su'**
+  String get noticeModeRootMissing;
+
+  /// No description provided for @noticeModeModuleMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到系统效果模块：请安装 AuraDSP Engine（Magisk / KSU）模块'**
+  String get noticeModeModuleMissing;
+
+  /// No description provided for @noticeModeShizukuMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 未就绪，Shizuku 模式不可用'**
+  String get noticeModeShizukuMissing;
+
+  /// No description provided for @noticeRootEffectDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统拒绝了效果挂载请求，保持原声'**
+  String get noticeRootEffectDenied;
+
+  /// No description provided for @noticeRootEffectUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前系统不支持该效果挂载方式，保持原声'**
+  String get noticeRootEffectUnsupported;
+
+  /// No description provided for @noticeRootEffectFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法挂载系统效果（{code}），保持原声'**
+  String noticeRootEffectFailed(String code);
+
+  /// No description provided for @noticeCaptureProjectionStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统已撤销捕获，处理已停止'**
+  String get noticeCaptureProjectionStopped;
+
+  /// No description provided for @noticeCaptureMicDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'未授予录音权限，无法捕获系统音频'**
+  String get noticeCaptureMicDenied;
+
+  /// No description provided for @noticeCaptureUnsupportedApi.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统版本过低，不支持应用内捕获（需 Android 10 及以上）'**
+  String get noticeCaptureUnsupportedApi;
+
+  /// No description provided for @noticeCaptureBadArgs.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获参数异常，已中止'**
+  String get noticeCaptureBadArgs;
+
+  /// No description provided for @noticeExclusiveMuteFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占失败：无法压零媒体音量，已停止（避免双重音频）'**
+  String get noticeExclusiveMuteFailed;
+
+  /// No description provided for @noticeExclusiveUnavailableMuted.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占不可用（通知/闹钟流被系统静音），已停止以避免双重音频'**
+  String get noticeExclusiveUnavailableMuted;
+
+  /// No description provided for @noticeExclusiveLost.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占已失效（输出流被系统静音），已停止处理并恢复原声（避免双重音频）'**
+  String get noticeExclusiveLost;
+
+  /// No description provided for @noticeCaptureEngineChannels.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎声道数不是立体声（{code}），无法接入捕获'**
+  String noticeCaptureEngineChannels(String code);
+
+  /// No description provided for @noticeCaptureAudioDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开系统音频设备：{code}'**
+  String noticeCaptureAudioDevice(String code);
+
+  /// No description provided for @noticeCapturePumpFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频泵异常，已停止：{code}'**
+  String noticeCapturePumpFailed(String code);
+
+  /// No description provided for @noticeCaptureFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获失败：{code}'**
+  String noticeCaptureFailed(String code);
+
+  /// No description provided for @noticeSystemFxStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止系统全局效果，恢复原声'**
+  String get noticeSystemFxStopped;
+
+  /// No description provided for @noticeSystemFxStoppedIgnored.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止系统全局效果（释放异常已忽略）'**
+  String get noticeSystemFxStoppedIgnored;
+
+  /// No description provided for @noticeSystemFxNeedsApi28.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式不可用：需要 Android 9（API 28）及以上'**
+  String get noticeSystemFxNeedsApi28;
+
+  /// No description provided for @noticeSystemFxEnabled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已启用系统全局效果（就地处理，无双重音频）。仅均衡/低音/压限/限制器生效；与 Poweramp EQ、Wavelet 等全局效果应用互斥'**
+  String get noticeSystemFxEnabled;
+
+  /// No description provided for @noticeSystemFxAttachFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法挂载系统全局效果：{error}'**
+  String noticeSystemFxAttachFailed(String error);
+
+  /// No description provided for @noticeSystemFxLost.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局效果已失效：{error}'**
+  String noticeSystemFxLost(String error);
+
+  /// No description provided for @noticeSystemFxUnknownError.
+  ///
+  /// In zh, this message translates to:
+  /// **'未知错误'**
+  String get noticeSystemFxUnknownError;
+
+  /// No description provided for @noticeSystemFxUnsupportedApi.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统版本过低（需 Android 9+）'**
+  String get noticeSystemFxUnsupportedApi;
+
+  /// No description provided for @noticeSystemFxNoControl.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统未授予效果控制权（可能被其他效果应用占用）'**
+  String get noticeSystemFxNoControl;
+
+  /// No description provided for @noticeSystemFxConfigInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数配置被系统拒绝：{code}'**
+  String noticeSystemFxConfigInvalid(String code);
+
+  /// No description provided for @noticeSystemFxPermission.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统拒绝挂载（该机型不允许普通应用挂全局效果）'**
+  String get noticeSystemFxPermission;
+
+  /// No description provided for @noticeShizukuGranted.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 已授权'**
+  String get noticeShizukuGranted;
+
+  /// No description provided for @noticeShizukuDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 授权未通过，Shizuku 模式不可用'**
+  String get noticeShizukuDenied;
+
+  /// No description provided for @noticeExclusiveFallbackShizuku.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 未就绪，已按普通 Rootless 处理全部应用'**
+  String get noticeExclusiveFallbackShizuku;
+
+  /// No description provided for @noticeApoFileEffectsOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'已进入 System APO 模式：卷积混响与 DDC 依赖外部文件、此模式下无法加载，已自动关闭'**
+  String get noticeApoFileEffectsOff;
+
+  /// No description provided for @noticeApoDetachBeforeSwitchFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换模式前卸载 System APO 失败，已保持 System APO 模式'**
+  String get noticeApoDetachBeforeSwitchFailed;
+
+  /// No description provided for @noticeApoDetachBeforeSwitchFailedDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换模式前卸载 System APO 失败，已保持 System APO 模式：{error}'**
+  String noticeApoDetachBeforeSwitchFailedDetail(String error);
+
+  /// No description provided for @noticeMonitorOverlapBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'监听设备与输入设备重叠，已阻止镜像以防啸叫自激'**
+  String get noticeMonitorOverlapBlocked;
+
+  /// No description provided for @noticeVaioMissingOutput.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 AuraVAIO 虚拟声卡端点，无法以 VAIO 输出，请确认驱动已安装'**
+  String get noticeVaioMissingOutput;
+
+  /// No description provided for @noticeSameEndpointBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入与输出为同一端点，回录会自激啸叫，已阻止启动捕获链'**
+  String get noticeSameEndpointBlocked;
+
+  /// No description provided for @noticeSameEndpointStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入与输出为同一端点，回录会自激啸叫，已停止捕获链'**
+  String get noticeSameEndpointStopped;
+
+  /// No description provided for @noticeDefaultDeviceSameEndpoint.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统默认设备已变更，输入与输出变为同一端点，已停止捕获链以防自激'**
+  String get noticeDefaultDeviceSameEndpoint;
+
+  /// No description provided for @noticeRemovedDevicesReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'已移除的设备（{names}）已自动改回默认设备'**
+  String noticeRemovedDevicesReset(String names);
+
+  /// No description provided for @noticeVaioDriverRestart.
+  ///
+  /// In zh, this message translates to:
+  /// **'AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效'**
+  String get noticeVaioDriverRestart;
+
+  /// No description provided for @noticeApoAutoAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 已自动附加到上次使用的设备'**
+  String get noticeApoAutoAttached;
+
+  /// No description provided for @noticeApoAutoAttachIncomplete.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 自动附加未完成，请在设置页手动附加'**
+  String get noticeApoAutoAttachIncomplete;
+
+  /// No description provided for @noticeApoEndpointFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'所选 APO 端点已消失，已回落到已附加端点「{name}」'**
+  String noticeApoEndpointFallback(String name);
+
+  /// No description provided for @noticeApoAllAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'所勾选端点均已附加'**
+  String get noticeApoAllAttached;
+
+  /// No description provided for @noticeApoAttachedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已附加 {n} 个端点'**
+  String noticeApoAttachedCount(int n);
+
+  /// No description provided for @noticeApoAttachSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键附加完成：成功 {ok} 个，失败 {fail} 个'**
+  String noticeApoAttachSummary(int ok, int fail);
+
+  /// No description provided for @noticeApoAttachSummaryShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键附加：成功 {ok} 个，失败 {fail} 个'**
+  String noticeApoAttachSummaryShort(int ok, int fail);
+
+  /// No description provided for @noticeApoNoCrossedToDetach.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有标叉的端点可卸载：先把要卸载的已附加端点点成叉'**
+  String get noticeApoNoCrossedToDetach;
+
+  /// No description provided for @noticeApoDetachedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已卸载 {n} 个端点'**
+  String noticeApoDetachedCount(int n);
+
+  /// No description provided for @noticeApoDetachSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键卸载完成：成功 {ok} 个，失败 {fail} 个'**
+  String noticeApoDetachSummary(int ok, int fail);
+
+  /// No description provided for @noticeApoToolMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到 apo_config.exe 驱动管理工具'**
+  String get noticeApoToolMissing;
+
+  /// No description provided for @noticeApoStatusQueryFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'APO 状态查询失败（脚本无有效输出）'**
+  String get noticeApoStatusQueryFailed;
+
+  /// No description provided for @noticeApoSelectEndpointFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先选择需要附加的音频端点'**
+  String get noticeApoSelectEndpointFirst;
+
+  /// No description provided for @noticeApoAttachException.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 附加异常: {error}'**
+  String noticeApoAttachException(String error);
+
+  /// No description provided for @noticeApoDetachException.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 卸载异常: {error}'**
+  String noticeApoDetachException(String error);
+
+  /// No description provided for @noticeLiveProgUnsupportedSystemFx.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式不支持 LiveProg，已保持关闭'**
+  String get noticeLiveProgUnsupportedSystemFx;
+
+  /// No description provided for @noticeLiveProgMcUnsupportedSystemFx.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式不支持多声道 LiveProg，已保持关闭'**
+  String get noticeLiveProgMcUnsupportedSystemFx;
+
+  /// No description provided for @noticeFileEffectUnavailableApo.
+  ///
+  /// In zh, this message translates to:
+  /// **'该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO 模式下不可用'**
+  String get noticeFileEffectUnavailableApo;
+
+  /// No description provided for @noticeEngineRestarted.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎已重启，系统音频处理已停止，请重新开启'**
+  String get noticeEngineRestarted;
+
+  /// No description provided for @noticeAsioTestSignalInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入'**
+  String get noticeAsioTestSignalInvalid;
+
+  /// No description provided for @noticeAndroidPreviewFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 试听启动失败：{error}'**
+  String noticeAndroidPreviewFailed(String error);
+
+  /// No description provided for @noticeVaioGuardSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'上次会话在 VAIO 桥运行期间异常结束，本次已跳过 VAIO 桥自动启动以防崩溃循环；如需使用，请手动重新选择 VAIO 模式。'**
+  String get noticeVaioGuardSkipped;
+
+  /// No description provided for @noticeApoFileTransitFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 文件效果中转失败：{error}'**
+  String noticeApoFileTransitFailed(String error);
+
+  /// No description provided for @noticeApoTelemetryAbsent.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 已附加，但引擎遥测持续缺席：若正在播放仍无音效处理，请重新附加或检查驱动（设置页 APO 面板）'**
+  String get noticeApoTelemetryAbsent;
+
+  /// No description provided for @noticeApoEngineFaultPassthrough.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 引擎故障，已自动退回直通（当前无音频处理）'**
+  String get noticeApoEngineFaultPassthrough;
+
+  /// No description provided for @noticeApoEngineLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 引擎加载失败（阶段 {stage}，错误 {error}），当前无音频处理'**
+  String noticeApoEngineLoadFailed(int stage, int error);
+
+  /// No description provided for @noticeApoFileEffectLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 文件效果加载失败：{error}'**
+  String noticeApoFileEffectLoadFailed(String error);
+
+  /// No description provided for @noticeApoWorkerStuck.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO worker 未及时退出，资源已保留等待安全清理'**
+  String get noticeApoWorkerStuck;
+
+  /// No description provided for @noticeAsioBridgeStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 桥已停止：{note}'**
+  String noticeAsioBridgeStopped(String note);
+
+  /// No description provided for @noticeAsioBridgeStartFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 桥启动失败：{note}'**
+  String noticeAsioBridgeStartFailed(String note);
+
+  /// No description provided for @noticeVaioBridgeStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'VAIO 桥已停止：{note}'**
+  String noticeVaioBridgeStopped(String note);
+
+  /// No description provided for @noticeVaioBridgeStartFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'VAIO 桥启动失败：{note}'**
+  String noticeVaioBridgeStartFailed(String note);
+
+  /// No description provided for @noticeCaptureInterrupted.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频捕获中断（设备断开或被占用），捕获链已停止'**
+  String get noticeCaptureInterrupted;
+
+  /// No description provided for @noticeCaptureRateMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出设备拒绝以当前引擎采样率运行，捕获链未启动'**
+  String get noticeCaptureRateMismatch;
+
+  /// No description provided for @noticeOutputOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出设备打开失败，捕获链未启动'**
+  String get noticeOutputOpenFailed;
+
+  /// No description provided for @noticeCaptureDeviceOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获设备打开失败，捕获链未启动'**
+  String get noticeCaptureDeviceOpenFailed;
+
+  /// No description provided for @noticePdcAutoOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件延迟补偿（PDC）已自动关闭：延迟线分配失败'**
+  String get noticePdcAutoOff;
+
+  /// No description provided for @noticePluginFaultBypassed.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件故障（槽 {slot}：{category}），已自动旁路；点击该槽的旁路可重试加载'**
+  String noticePluginFaultBypassed(int slot, String category);
+
+  /// No description provided for @noticeIsolatedEditorFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'隔离编辑器打开失败（槽 {slot}）：状态同步失败，参数未改动；请重试或关闭其它编辑器后重开'**
+  String noticeIsolatedEditorFailed(int slot);
+
+  /// No description provided for @noticePluginStateTooLargeApo.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件状态超过 512KB 上限，未能同步到 System APO'**
+  String get noticePluginStateTooLargeApo;
+
+  /// No description provided for @noticePluginPresetSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件预设保存失败（槽 {slot}）'**
+  String noticePluginPresetSaveFailed(int slot);
+
+  /// No description provided for @noticePluginPresetLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件预设加载失败（槽 {slot}）'**
+  String noticePluginPresetLoadFailed(int slot);
+
+  /// No description provided for @noticeOutputDeviceRecovering.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出设备失效，正在尝试自动恢复…'**
+  String get noticeOutputDeviceRecovering;
+
+  /// No description provided for @noticeOutputDeviceRecovered.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出设备已恢复'**
+  String get noticeOutputDeviceRecovered;
+
+  /// No description provided for @noticeAsioParamsTruncated.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 参数超限：{n} 项未下发到 DAW，请减少 Liveprog 滑块'**
+  String noticeAsioParamsTruncated(int n);
+
+  /// No description provided for @noticePluginOpTimeout.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件操作超时未回执，槽位已解锁，可重试。'**
+  String get noticePluginOpTimeout;
+
+  /// No description provided for @noticePluginQuarantineBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 此前挂载曾引发异常崩溃，已被安全隔离保护。再次点击「载入」将强制尝试一次（可能再次崩溃）。'**
+  String noticePluginQuarantineBlocked(String name);
+
+  /// No description provided for @noticePluginIncompatible.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 与当前 AuraDSP 版本不兼容，无法加载。'**
+  String noticePluginIncompatible(String name);
+
+  /// No description provided for @noticePluginProbeCrashQuarantine.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件在挂载前检测中导致宿主崩溃（{error}），已加入隔离名单。再次点击「载入」将强制尝试一次（可能再次崩溃）。'**
+  String noticePluginProbeCrashQuarantine(String error);
+
+  /// No description provided for @noticePluginPackageExpanded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已展开「{name}」：包内 {n} 个插件，本次加载第一个。'**
+  String noticePluginPackageExpanded(String name, int n);
+
+  /// No description provided for @noticePluginCrashQuarantined.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到插件上次在挂载时发生崩溃，已自动加入隔离名单以防再次闪退。'**
+  String get noticePluginCrashQuarantined;
+
+  /// No description provided for @noticePluginEditorCrashQuarantined.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到 {n} 个插件上次在打开编辑器后崩溃，已记录到隔离名单；它们仍可加载，关闭时将使用安全 teardown。'**
+  String noticePluginEditorCrashQuarantined(int n);
+
+  /// No description provided for @noticePluginUnloadCrashQuarantined.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到 {n} 个插件上次在卸载时导致崩溃，已记录到隔离名单；它们仍可加载，卸载时将跳过其自身 teardown。'**
+  String noticePluginUnloadCrashQuarantined(int n);
+
+  /// No description provided for @noticePluginFileMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件文件不存在或已被移动：{name}。请重新扫描插件，或在「自定义检索目录」中重新添加其所在位置。'**
+  String noticePluginFileMissing(String name);
+
+  /// No description provided for @noticePluginLoadFailedDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件加载失败：{name}。文件存在但引擎无法完成初始化，可能是格式不兼容、位数不符或文件已损坏。'**
+  String noticePluginLoadFailedDetail(String name);
+
+  /// No description provided for @noticePluginScanAborted.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫描中断：有插件在读取元数据时无响应（已超时跳过），已保留上次扫描结果。可取消「深度遍历」后重试。'**
+  String get noticePluginScanAborted;
+
+  /// No description provided for @noticePluginFaultNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'找不到插件文件'**
+  String get noticePluginFaultNotFound;
+
+  /// No description provided for @noticePluginFaultUnreadable.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件文件不可读'**
+  String get noticePluginFaultUnreadable;
+
+  /// No description provided for @noticePluginFaultArchMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件架构不匹配'**
+  String get noticePluginFaultArchMismatch;
+
+  /// No description provided for @noticePluginFaultInitCrash.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件初始化崩溃'**
+  String get noticePluginFaultInitCrash;
+
+  /// No description provided for @noticePluginFaultProcessCrash.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件处理崩溃'**
+  String get noticePluginFaultProcessCrash;
+
+  /// No description provided for @noticePluginFaultEntryMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件入口缺失'**
+  String get noticePluginFaultEntryMissing;
+
+  /// No description provided for @noticePluginFaultLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件加载失败'**
+  String get noticePluginFaultLoadFailed;
+
+  /// No description provided for @noticeAudioEndpointFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频端点 ({suffix})'**
+  String noticeAudioEndpointFallback(String suffix);
+
+  /// No description provided for @noticeDdcLoaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加载校准文件'**
+  String get noticeDdcLoaded;
 }
 
 class _AppLocalizationsDelegate

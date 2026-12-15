@@ -141,8 +141,7 @@ extension AudioPipelineState on AppModel {
       }
     }
     if (turnedOff) {
-      postNotice('已进入 System APO 模式：卷积混响与 DDC 依赖外部文件、'
-          '此模式下无法加载，已自动关闭', level: NoticeLevel.info);
+      postNotice(l10n.noticeApoFileEffectsOff, level: NoticeLevel.info);
     }
   }
 
@@ -180,8 +179,9 @@ extension AudioPipelineState on AppModel {
       config.modeCategory = AudioModes.categoryAttachment;
       config.attachmentMode = AudioModes.attachSysApo;
       postNotice(
-          '切换模式前卸载 System APO 失败，已保持 System APO 模式'
-          '${lastApoError != null ? '：$lastApoError' : ''}',
+          lastApoError != null
+              ? l10n.noticeApoDetachBeforeSwitchFailedDetail(lastApoError!)
+              : l10n.noticeApoDetachBeforeSwitchFailed,
           level: NoticeLevel.error);
       _notifyUi();
     }
@@ -420,7 +420,7 @@ extension AudioPipelineState on AppModel {
       }
       if (mirrorId != null && _idsConflict(capId, mirrorId)) {
         mirrorId = null;
-        postNotice('监听设备与输入设备重叠，已阻止镜像以防啸叫自激',
+        postNotice(l10n.noticeMonitorOverlapBlocked,
             level: NoticeLevel.warning);
       }
     }
@@ -568,8 +568,8 @@ extension AudioPipelineState on AppModel {
         }
         postNotice(
             captureBlockReason == 'vaio-missing'
-                ? '未检测到 AuraVAIO 虚拟声卡端点，无法以 VAIO 输出，请确认驱动已安装'
-                : '输入与输出为同一端点，回录会自激啸叫，已阻止启动捕获链',
+                ? l10n.noticeVaioMissingOutput
+                : l10n.noticeSameEndpointBlocked,
             level: NoticeLevel.warning);
         return;
       }
@@ -658,8 +658,8 @@ extension AudioPipelineState on AppModel {
       _sendVizProducerCommand({'cmd': 'capturemode', 'on': false});
       postNotice(
           captureBlockReason == 'vaio-missing'
-              ? '未检测到 AuraVAIO 虚拟声卡端点，无法以 VAIO 输出，请确认驱动已安装'
-              : '输入与输出为同一端点，回录会自激啸叫，已停止捕获链',
+              ? l10n.noticeVaioMissingOutput
+              : l10n.noticeSameEndpointStopped,
           level: NoticeLevel.warning);
       return;
     }
@@ -876,7 +876,7 @@ extension AudioPipelineState on AppModel {
             config.pipelineOutputDevice)) {
       _sendVizProducerCommand({'cmd': 'capturemode', 'on': false});
       captureActive = false;
-      postNotice('系统默认设备已变更，输入与输出变为同一端点，已停止捕获链以防自激',
+      postNotice(l10n.noticeDefaultDeviceSameEndpoint,
           level: NoticeLevel.warning);
       dbgLog('pipeline.capture: stopped after refresh (feedback pair)');
     }
@@ -960,7 +960,7 @@ extension AudioPipelineState on AppModel {
     }
     if (repaired.isNotEmpty) {
       persistRoutingChange();
-      postNotice('已移除的设备（${repaired.join('、')}）已自动改回默认设备',
+      postNotice(l10n.noticeRemovedDevicesReset(repaired.join('、')),
           level: NoticeLevel.warning);
       dbgLog('devices.reconcile: reset to default: ${repaired.join(',')}');
     }
@@ -1198,7 +1198,7 @@ extension AudioPipelineState on AppModel {
           // 新驱动重启后才生效——不是失败，不写 lastVaioError。
           dbgLog('vaio install: installed; reboot required for the '
               'new driver to take effect (exit 8)');
-          postNotice('AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效',
+          postNotice(l10n.noticeVaioDriverRestart,
               level: NoticeLevel.warning);
         }
       }
@@ -1791,9 +1791,9 @@ extension AudioPipelineState on AppModel {
     }
     final ok = await attachSystemApo();
     if (ok) {
-      postNotice('System APO 已自动附加到上次使用的设备');
+      postNotice(l10n.noticeApoAutoAttached);
     } else {
-      postNotice(lastApoError ?? 'System APO 自动附加未完成，请在设置页手动附加',
+      postNotice(lastApoError ?? l10n.noticeApoAutoAttachIncomplete,
           level: NoticeLevel.error);
     }
   }
@@ -1825,7 +1825,7 @@ extension AudioPipelineState on AppModel {
     try {
       final script = _findApoConfigTool();
       if (script == null) {
-        if (!silent) lastApoError = '未找到 apo_config.exe 驱动管理工具';
+        if (!silent) lastApoError = l10n.noticeApoToolMissing;
         _notifyUi();
         return;
       }
@@ -1900,8 +1900,8 @@ extension AudioPipelineState on AppModel {
                 _sendVizProducerCommand({'cmd': 'apotarget', 'endpointId': fbId});
                 _sendChCap();
                 postNotice(
-                    '所选 APO 端点已消失，已回落到已附加端点'
-                    '「${fb['DeviceName']?.toString() ?? fbId}」',
+                    l10n.noticeApoEndpointFallback(
+                        fb['DeviceName']?.toString() ?? fbId),
                     level: NoticeLevel.warning);
               }
             }
@@ -1933,7 +1933,7 @@ extension AudioPipelineState on AppModel {
       }
       // 脚本在但退出码非 0 / 无 JSON 输出：旧实现静默落到末尾刷新，
       // 「刷新状态」看起来毫无反应——非静默调用必须给出可见原因。
-      if (!silent) lastApoError = 'APO 状态查询失败（脚本无有效输出）';
+      if (!silent) lastApoError = l10n.noticeApoStatusQueryFailed;
     } catch (e, st) {
       swallow(e, st);
     }
@@ -2011,7 +2011,7 @@ extension AudioPipelineState on AppModel {
         ? endpointNameOrId
         : config.apoTargetEndpoint;
     if (target.isEmpty) {
-      lastApoError = '请先选择需要附加的音频端点';
+      lastApoError = l10n.noticeApoSelectEndpointFirst;
       _notifyUi();
       return false;
     }
@@ -2029,7 +2029,7 @@ extension AudioPipelineState on AppModel {
       _notifyUi();
       return r.ok;
     } catch (e) {
-      lastApoError = 'System APO 附加异常: $e';
+      lastApoError = l10n.noticeApoAttachException('$e');
       isApoOperating = false;
       _notifyUi();
       return false;
@@ -2045,7 +2045,7 @@ extension AudioPipelineState on AppModel {
         .where((id) => !apoEndpointAttached(id))
         .toList();
     if (pending.isEmpty) {
-      postNotice('所勾选端点均已附加');
+      postNotice(l10n.noticeApoAllAttached);
       return 0;
     }
     isApoOperating = true;
@@ -2070,10 +2070,10 @@ extension AudioPipelineState on AppModel {
     await checkApoStatus(timeout: 0.6, silent: true);
     isApoOperating = false;
     if (failCount == 0) {
-      postNotice('已附加 $okCount 个端点');
+      postNotice(l10n.noticeApoAttachedCount(okCount));
     } else {
-      lastApoError = '一键附加：成功 $okCount 个，失败 $failCount 个';
-      postNotice('一键附加完成：成功 $okCount 个，失败 $failCount 个',
+      lastApoError = l10n.noticeApoAttachSummaryShort(okCount, failCount);
+      postNotice(l10n.noticeApoAttachSummary(okCount, failCount),
           level: NoticeLevel.warning);
     }
     _notifyUi();
@@ -2093,7 +2093,7 @@ extension AudioPipelineState on AppModel {
     try {
       final script = _findApoConfigTool();
       if (script == null) {
-        lastApoError = '未找到 apo_config.exe 驱动管理工具';
+        lastApoError = l10n.noticeApoToolMissing;
         isApoOperating = false;
         _notifyUi();
         return false;
@@ -2143,7 +2143,7 @@ extension AudioPipelineState on AppModel {
       _notifyUi();
       return ok;
     } catch (e) {
-      lastApoError = 'System APO 卸载异常: $e';
+      lastApoError = l10n.noticeApoDetachException('$e');
       isApoOperating = false;
       _notifyUi();
       return false;
@@ -2166,7 +2166,7 @@ extension AudioPipelineState on AppModel {
     if (!PlatformProfile.supportsBridges || isApoOperating) return 0;
     final targets = apoDetachLockedTargets();
     if (targets.isEmpty) {
-      postNotice('没有标叉的端点可卸载：先把要卸载的已附加端点点成叉',
+      postNotice(l10n.noticeApoNoCrossedToDetach,
           level: NoticeLevel.warning);
       return 0;
     }
@@ -2182,9 +2182,9 @@ extension AudioPipelineState on AppModel {
       }
     }
     if (failCount == 0) {
-      postNotice('已卸载 $okCount 个端点');
+      postNotice(l10n.noticeApoDetachedCount(okCount));
     } else {
-      postNotice('一键卸载完成：成功 $okCount 个，失败 $failCount 个',
+      postNotice(l10n.noticeApoDetachSummary(okCount, failCount),
           level: NoticeLevel.warning);
     }
     _notifyUi();

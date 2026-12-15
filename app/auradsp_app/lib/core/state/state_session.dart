@@ -608,6 +608,7 @@ extension StateSession on AppModel {
 
   void setLocale(Locale l) {
     locale = l;
+    pluginManager.locale = l; // UX-X-01：插件层通知文案同 locale
     config.locale = l.languageCode;
     ConfigManager.save(config);
     appearanceTick.value++;

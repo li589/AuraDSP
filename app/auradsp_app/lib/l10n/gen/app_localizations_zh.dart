@@ -2892,7 +2892,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get inputGain => '总输入增益';
 
   @override
-  String get channelBalanceHint => '每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 单通道控制。';
+  String get channelBalanceHint => '每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 该声道控制。';
 
   @override
   String get channelLeft => '左声道 (L)';
@@ -4163,4 +4163,467 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => '本地库';
+
+  @override
+  String get noticeEngineNotReady => '引擎尚未就绪，稍候再试';
+
+  @override
+  String get noticeExclusiveUnavailableVolume =>
+      '独占不可用：媒体音量为 0，或通知/闹钟流均被系统静音。请确认媒体音量>0、关闭静音/振动后重试';
+
+  @override
+  String get noticeExclusiveStartedAlarm => '已开始独占处理（通知流受 DND/静音限制，处理音走闹钟流）';
+
+  @override
+  String get noticeExclusiveStarted => '已开始独占处理系统音频';
+
+  @override
+  String get noticeCaptureSelectedApps => '已开始处理选中应用（Shizuku）';
+
+  @override
+  String get noticeCaptureSystemAudio => '已开始处理系统音频';
+
+  @override
+  String get noticeCapturePermissionDenied => '未授予捕获权限，保持旁路';
+
+  @override
+  String noticeCaptureStartFailed(String error) {
+    return '无法开始捕获：$error';
+  }
+
+  @override
+  String get noticeSystemProcessingStopped => '已停止系统级处理，恢复原声';
+
+  @override
+  String get noticeRootClassicAttached => '已接管系统全局音频（Root 经典模式）';
+
+  @override
+  String get noticeEnhancedOnAllApps => '增强模式已开启：未设置名单，将处理全部应用；勾选应用可只处理名单内';
+
+  @override
+  String get noticeEnhancedOnWaiting => '增强模式已开启：等待名单内应用播放';
+
+  @override
+  String get noticeEnhancedStillRunning => '增强模式仍在运行（守护进程）';
+
+  @override
+  String noticeEnhancedSessionsJoined(int n) {
+    return '增强模式：已接入 $n 个应用会话';
+  }
+
+  @override
+  String get noticeSessionListFailed => '获取会话列表失败（su 无响应）';
+
+  @override
+  String get noticeModeRootMissing =>
+      '未检测到 Root 授权：请先在 Root 管理器中允许 AuraDSP 获得 su';
+
+  @override
+  String get noticeModeModuleMissing =>
+      '未检测到系统效果模块：请安装 AuraDSP Engine（Magisk / KSU）模块';
+
+  @override
+  String get noticeModeShizukuMissing => 'Shizuku 未就绪，Shizuku 模式不可用';
+
+  @override
+  String get noticeRootEffectDenied => '系统拒绝了效果挂载请求，保持原声';
+
+  @override
+  String get noticeRootEffectUnsupported => '当前系统不支持该效果挂载方式，保持原声';
+
+  @override
+  String noticeRootEffectFailed(String code) {
+    return '无法挂载系统效果（$code），保持原声';
+  }
+
+  @override
+  String get noticeCaptureProjectionStopped => '系统已撤销捕获，处理已停止';
+
+  @override
+  String get noticeCaptureMicDenied => '未授予录音权限，无法捕获系统音频';
+
+  @override
+  String get noticeCaptureUnsupportedApi => '系统版本过低，不支持应用内捕获（需 Android 10 及以上）';
+
+  @override
+  String get noticeCaptureBadArgs => '捕获参数异常，已中止';
+
+  @override
+  String get noticeExclusiveMuteFailed => '独占失败：无法压零媒体音量，已停止（避免双重音频）';
+
+  @override
+  String get noticeExclusiveUnavailableMuted => '独占不可用（通知/闹钟流被系统静音），已停止以避免双重音频';
+
+  @override
+  String get noticeExclusiveLost => '独占已失效（输出流被系统静音），已停止处理并恢复原声（避免双重音频）';
+
+  @override
+  String noticeCaptureEngineChannels(String code) {
+    return '引擎声道数不是立体声（$code），无法接入捕获';
+  }
+
+  @override
+  String noticeCaptureAudioDevice(String code) {
+    return '无法打开系统音频设备：$code';
+  }
+
+  @override
+  String noticeCapturePumpFailed(String code) {
+    return '音频泵异常，已停止：$code';
+  }
+
+  @override
+  String noticeCaptureFailed(String code) {
+    return '捕获失败：$code';
+  }
+
+  @override
+  String get noticeSystemFxStopped => '已停止系统全局效果，恢复原声';
+
+  @override
+  String get noticeSystemFxStoppedIgnored => '已停止系统全局效果（释放异常已忽略）';
+
+  @override
+  String get noticeSystemFxNeedsApi28 => '系统全局模式不可用：需要 Android 9（API 28）及以上';
+
+  @override
+  String get noticeSystemFxEnabled =>
+      '已启用系统全局效果（就地处理，无双重音频）。仅均衡/低音/压限/限制器生效；与 Poweramp EQ、Wavelet 等全局效果应用互斥';
+
+  @override
+  String noticeSystemFxAttachFailed(String error) {
+    return '无法挂载系统全局效果：$error';
+  }
+
+  @override
+  String noticeSystemFxLost(String error) {
+    return '系统全局效果已失效：$error';
+  }
+
+  @override
+  String get noticeSystemFxUnknownError => '未知错误';
+
+  @override
+  String get noticeSystemFxUnsupportedApi => '系统版本过低（需 Android 9+）';
+
+  @override
+  String get noticeSystemFxNoControl => '系统未授予效果控制权（可能被其他效果应用占用）';
+
+  @override
+  String noticeSystemFxConfigInvalid(String code) {
+    return '参数配置被系统拒绝：$code';
+  }
+
+  @override
+  String get noticeSystemFxPermission => '系统拒绝挂载（该机型不允许普通应用挂全局效果）';
+
+  @override
+  String get noticeShizukuGranted => 'Shizuku 已授权';
+
+  @override
+  String get noticeShizukuDenied => 'Shizuku 授权未通过，Shizuku 模式不可用';
+
+  @override
+  String get noticeExclusiveFallbackShizuku =>
+      'Shizuku 未就绪，已按普通 Rootless 处理全部应用';
+
+  @override
+  String get noticeApoFileEffectsOff =>
+      '已进入 System APO 模式：卷积混响与 DDC 依赖外部文件、此模式下无法加载，已自动关闭';
+
+  @override
+  String get noticeApoDetachBeforeSwitchFailed =>
+      '切换模式前卸载 System APO 失败，已保持 System APO 模式';
+
+  @override
+  String noticeApoDetachBeforeSwitchFailedDetail(String error) {
+    return '切换模式前卸载 System APO 失败，已保持 System APO 模式：$error';
+  }
+
+  @override
+  String get noticeMonitorOverlapBlocked => '监听设备与输入设备重叠，已阻止镜像以防啸叫自激';
+
+  @override
+  String get noticeVaioMissingOutput =>
+      '未检测到 AuraVAIO 虚拟声卡端点，无法以 VAIO 输出，请确认驱动已安装';
+
+  @override
+  String get noticeSameEndpointBlocked => '输入与输出为同一端点，回录会自激啸叫，已阻止启动捕获链';
+
+  @override
+  String get noticeSameEndpointStopped => '输入与输出为同一端点，回录会自激啸叫，已停止捕获链';
+
+  @override
+  String get noticeDefaultDeviceSameEndpoint =>
+      '系统默认设备已变更，输入与输出变为同一端点，已停止捕获链以防自激';
+
+  @override
+  String noticeRemovedDevicesReset(String names) {
+    return '已移除的设备（$names）已自动改回默认设备';
+  }
+
+  @override
+  String get noticeVaioDriverRestart => 'AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效';
+
+  @override
+  String get noticeApoAutoAttached => 'System APO 已自动附加到上次使用的设备';
+
+  @override
+  String get noticeApoAutoAttachIncomplete => 'System APO 自动附加未完成，请在设置页手动附加';
+
+  @override
+  String noticeApoEndpointFallback(String name) {
+    return '所选 APO 端点已消失，已回落到已附加端点「$name」';
+  }
+
+  @override
+  String get noticeApoAllAttached => '所勾选端点均已附加';
+
+  @override
+  String noticeApoAttachedCount(int n) {
+    return '已附加 $n 个端点';
+  }
+
+  @override
+  String noticeApoAttachSummary(int ok, int fail) {
+    return '一键附加完成：成功 $ok 个，失败 $fail 个';
+  }
+
+  @override
+  String noticeApoAttachSummaryShort(int ok, int fail) {
+    return '一键附加：成功 $ok 个，失败 $fail 个';
+  }
+
+  @override
+  String get noticeApoNoCrossedToDetach => '没有标叉的端点可卸载：先把要卸载的已附加端点点成叉';
+
+  @override
+  String noticeApoDetachedCount(int n) {
+    return '已卸载 $n 个端点';
+  }
+
+  @override
+  String noticeApoDetachSummary(int ok, int fail) {
+    return '一键卸载完成：成功 $ok 个，失败 $fail 个';
+  }
+
+  @override
+  String get noticeApoToolMissing => '未找到 apo_config.exe 驱动管理工具';
+
+  @override
+  String get noticeApoStatusQueryFailed => 'APO 状态查询失败（脚本无有效输出）';
+
+  @override
+  String get noticeApoSelectEndpointFirst => '请先选择需要附加的音频端点';
+
+  @override
+  String noticeApoAttachException(String error) {
+    return 'System APO 附加异常: $error';
+  }
+
+  @override
+  String noticeApoDetachException(String error) {
+    return 'System APO 卸载异常: $error';
+  }
+
+  @override
+  String get noticeLiveProgUnsupportedSystemFx => '系统全局模式不支持 LiveProg，已保持关闭';
+
+  @override
+  String get noticeLiveProgMcUnsupportedSystemFx =>
+      '系统全局模式不支持多声道 LiveProg，已保持关闭';
+
+  @override
+  String get noticeFileEffectUnavailableApo =>
+      '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO 模式下不可用';
+
+  @override
+  String get noticeEngineRestarted => '引擎已重启，系统音频处理已停止，请重新开启';
+
+  @override
+  String get noticeAsioTestSignalInvalid =>
+      'ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入';
+
+  @override
+  String noticeAndroidPreviewFailed(String error) {
+    return 'Android 试听启动失败：$error';
+  }
+
+  @override
+  String get noticeVaioGuardSkipped =>
+      '上次会话在 VAIO 桥运行期间异常结束，本次已跳过 VAIO 桥自动启动以防崩溃循环；如需使用，请手动重新选择 VAIO 模式。';
+
+  @override
+  String noticeApoFileTransitFailed(String error) {
+    return 'System APO 文件效果中转失败：$error';
+  }
+
+  @override
+  String get noticeApoTelemetryAbsent =>
+      'System APO 已附加，但引擎遥测持续缺席：若正在播放仍无音效处理，请重新附加或检查驱动（设置页 APO 面板）';
+
+  @override
+  String get noticeApoEngineFaultPassthrough =>
+      'System APO 引擎故障，已自动退回直通（当前无音频处理）';
+
+  @override
+  String noticeApoEngineLoadFailed(int stage, int error) {
+    return 'System APO 引擎加载失败（阶段 $stage，错误 $error），当前无音频处理';
+  }
+
+  @override
+  String noticeApoFileEffectLoadFailed(String error) {
+    return 'System APO 文件效果加载失败：$error';
+  }
+
+  @override
+  String get noticeApoWorkerStuck => 'System APO worker 未及时退出，资源已保留等待安全清理';
+
+  @override
+  String noticeAsioBridgeStopped(String note) {
+    return 'ASIO 桥已停止：$note';
+  }
+
+  @override
+  String noticeAsioBridgeStartFailed(String note) {
+    return 'ASIO 桥启动失败：$note';
+  }
+
+  @override
+  String noticeVaioBridgeStopped(String note) {
+    return 'VAIO 桥已停止：$note';
+  }
+
+  @override
+  String noticeVaioBridgeStartFailed(String note) {
+    return 'VAIO 桥启动失败：$note';
+  }
+
+  @override
+  String get noticeCaptureInterrupted => '音频捕获中断（设备断开或被占用），捕获链已停止';
+
+  @override
+  String get noticeCaptureRateMismatch => '输出设备拒绝以当前引擎采样率运行，捕获链未启动';
+
+  @override
+  String get noticeOutputOpenFailed => '输出设备打开失败，捕获链未启动';
+
+  @override
+  String get noticeCaptureDeviceOpenFailed => '捕获设备打开失败，捕获链未启动';
+
+  @override
+  String get noticePdcAutoOff => '插件延迟补偿（PDC）已自动关闭：延迟线分配失败';
+
+  @override
+  String noticePluginFaultBypassed(int slot, String category) {
+    return '插件故障（槽 $slot：$category），已自动旁路；点击该槽的旁路可重试加载';
+  }
+
+  @override
+  String noticeIsolatedEditorFailed(int slot) {
+    return '隔离编辑器打开失败（槽 $slot）：状态同步失败，参数未改动；请重试或关闭其它编辑器后重开';
+  }
+
+  @override
+  String get noticePluginStateTooLargeApo => '插件状态超过 512KB 上限，未能同步到 System APO';
+
+  @override
+  String noticePluginPresetSaveFailed(int slot) {
+    return '插件预设保存失败（槽 $slot）';
+  }
+
+  @override
+  String noticePluginPresetLoadFailed(int slot) {
+    return '插件预设加载失败（槽 $slot）';
+  }
+
+  @override
+  String get noticeOutputDeviceRecovering => '输出设备失效，正在尝试自动恢复…';
+
+  @override
+  String get noticeOutputDeviceRecovered => '输出设备已恢复';
+
+  @override
+  String noticeAsioParamsTruncated(int n) {
+    return 'ASIO 参数超限：$n 项未下发到 DAW，请减少 Liveprog 滑块';
+  }
+
+  @override
+  String get noticePluginOpTimeout => '插件操作超时未回执，槽位已解锁，可重试。';
+
+  @override
+  String noticePluginQuarantineBlocked(String name) {
+    return '$name 此前挂载曾引发异常崩溃，已被安全隔离保护。再次点击「载入」将强制尝试一次（可能再次崩溃）。';
+  }
+
+  @override
+  String noticePluginIncompatible(String name) {
+    return '$name 与当前 AuraDSP 版本不兼容，无法加载。';
+  }
+
+  @override
+  String noticePluginProbeCrashQuarantine(String error) {
+    return '插件在挂载前检测中导致宿主崩溃（$error），已加入隔离名单。再次点击「载入」将强制尝试一次（可能再次崩溃）。';
+  }
+
+  @override
+  String noticePluginPackageExpanded(String name, int n) {
+    return '已展开「$name」：包内 $n 个插件，本次加载第一个。';
+  }
+
+  @override
+  String get noticePluginCrashQuarantined => '检测到插件上次在挂载时发生崩溃，已自动加入隔离名单以防再次闪退。';
+
+  @override
+  String noticePluginEditorCrashQuarantined(int n) {
+    return '检测到 $n 个插件上次在打开编辑器后崩溃，已记录到隔离名单；它们仍可加载，关闭时将使用安全 teardown。';
+  }
+
+  @override
+  String noticePluginUnloadCrashQuarantined(int n) {
+    return '检测到 $n 个插件上次在卸载时导致崩溃，已记录到隔离名单；它们仍可加载，卸载时将跳过其自身 teardown。';
+  }
+
+  @override
+  String noticePluginFileMissing(String name) {
+    return '插件文件不存在或已被移动：$name。请重新扫描插件，或在「自定义检索目录」中重新添加其所在位置。';
+  }
+
+  @override
+  String noticePluginLoadFailedDetail(String name) {
+    return '插件加载失败：$name。文件存在但引擎无法完成初始化，可能是格式不兼容、位数不符或文件已损坏。';
+  }
+
+  @override
+  String get noticePluginScanAborted =>
+      '扫描中断：有插件在读取元数据时无响应（已超时跳过），已保留上次扫描结果。可取消「深度遍历」后重试。';
+
+  @override
+  String get noticePluginFaultNotFound => '找不到插件文件';
+
+  @override
+  String get noticePluginFaultUnreadable => '插件文件不可读';
+
+  @override
+  String get noticePluginFaultArchMismatch => '插件架构不匹配';
+
+  @override
+  String get noticePluginFaultInitCrash => '插件初始化崩溃';
+
+  @override
+  String get noticePluginFaultProcessCrash => '插件处理崩溃';
+
+  @override
+  String get noticePluginFaultEntryMissing => '插件入口缺失';
+
+  @override
+  String get noticePluginFaultLoadFailed => '插件加载失败';
+
+  @override
+  String noticeAudioEndpointFallback(String suffix) {
+    return '音频端点 ($suffix)';
+  }
+
+  @override
+  String get noticeDdcLoaded => '已加载校准文件';
 }

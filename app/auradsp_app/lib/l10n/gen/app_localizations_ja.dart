@@ -2056,7 +2056,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerPickMilkdropFile => 'プリセットファイルを開く (.milk)';
 
   @override
-  String get visualizerPresetLoadFailed => '这个预设没能加载出来，先用备用效果显示，换个预设试试';
+  String get visualizerPresetLoadFailed =>
+      'このプリセットを読み込めませんでした。代わりのエフェクトで表示しています。別のプリセットを試してください';
 
   @override
   String get visualizerPickMilkdropFolder => 'プリセットフォルダをインポート';
@@ -2394,7 +2395,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String eqBands(int n) {
-    return '$n段';
+    return '$nバンド';
   }
 
   @override
@@ -3506,7 +3507,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get crossfeedFeed => 'クロスフィード量';
 
   @override
-  String get fxCatFront => '前置整形';
+  String get fxCatFront => '前段整形';
 
   @override
   String get fxCatCore => 'コア処理';
@@ -4214,4 +4215,490 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'ローカルライブラリ';
+
+  @override
+  String get noticeEngineNotReady => 'エンジンの準備がまだできていません。少し待ってからもう一度お試しください';
+
+  @override
+  String get noticeExclusiveUnavailableVolume =>
+      '排他モードは使えません：メディア音量が0か、通知/アラームがミュートされています。メディア音量を上げ、ミュート/バイブを切ってから再試行してください';
+
+  @override
+  String get noticeExclusiveStartedAlarm =>
+      '排他処理を開始しました（通知ストリームはDND/ミュート制限のため、処理音はアラームストリーム経由）';
+
+  @override
+  String get noticeExclusiveStarted => 'システム音声の排他処理を開始しました';
+
+  @override
+  String get noticeCaptureSelectedApps => '選択したアプリの処理を開始しました（Shizuku）';
+
+  @override
+  String get noticeCaptureSystemAudio => 'システム音声の処理を開始しました';
+
+  @override
+  String get noticeCapturePermissionDenied => 'キャプチャ権限が許可されていません。バイパスのままです';
+
+  @override
+  String noticeCaptureStartFailed(String error) {
+    return 'キャプチャを開始できません：$error';
+  }
+
+  @override
+  String get noticeSystemProcessingStopped => 'システムレベルの処理を停止しました。元の音声に戻ります';
+
+  @override
+  String get noticeRootClassicAttached => 'システム全体の音声を引き継ぎました（Rootクラシックモード）';
+
+  @override
+  String get noticeEnhancedOnAllApps =>
+      '拡張モードON：リスト未設定のため全アプリを処理します。アプリにチェックすると対象を絞れます';
+
+  @override
+  String get noticeEnhancedOnWaiting => '拡張モードON：リスト内のアプリの再生を待っています';
+
+  @override
+  String get noticeEnhancedStillRunning => '拡張モードはまだ動作中です（デーモン）';
+
+  @override
+  String noticeEnhancedSessionsJoined(int n) {
+    return '拡張モード：$n 個のアプリセッションに接続しました';
+  }
+
+  @override
+  String get noticeSessionListFailed => 'セッション一覧の取得に失敗しました（su無応答）';
+
+  @override
+  String get noticeModeRootMissing =>
+      'Root権限が検出されません：RootマネージャーでAuraDSPにsuを許可してください';
+
+  @override
+  String get noticeModeModuleMissing =>
+      'システムエフェクトモジュールが見つかりません：AuraDSP Engine（Magisk / KSU）モジュールをインストールしてください';
+
+  @override
+  String get noticeModeShizukuMissing => 'Shizukuの準備ができていません。Shizukuモードは使えません';
+
+  @override
+  String get noticeRootEffectDenied => 'システムがエフェクト装着を拒否しました。元の音声のままです';
+
+  @override
+  String get noticeRootEffectUnsupported =>
+      'このシステムはそのエフェクト装着方式に対応していません。元の音声のままです';
+
+  @override
+  String noticeRootEffectFailed(String code) {
+    return 'システムエフェクトを装着できません（$code）。元の音声のままです';
+  }
+
+  @override
+  String get noticeCaptureProjectionStopped => 'システムがキャプチャを取り消しました。処理を停止しました';
+
+  @override
+  String get noticeCaptureMicDenied => 'マイク権限が許可されていません。システム音声をキャプチャできません';
+
+  @override
+  String get noticeCaptureUnsupportedApi =>
+      'システムバージョンが古く、アプリ内キャプチャに対応していません（Android 10以上が必要）';
+
+  @override
+  String get noticeCaptureBadArgs => 'キャプチャパラメータが異常なため中止しました';
+
+  @override
+  String get noticeExclusiveMuteFailed => '排他モード失敗：メディア音量をゼロにできず停止しました（二重音声回避）';
+
+  @override
+  String get noticeExclusiveUnavailableMuted =>
+      '排他モードは使えません（通知/アラームがミュート）。二重音声を避けるため停止しました';
+
+  @override
+  String get noticeExclusiveLost =>
+      '排他モードが失われました（出力がミュート）。処理を停止し元の音声に戻しました（二重音声回避）';
+
+  @override
+  String noticeCaptureEngineChannels(String code) {
+    return 'エンジンのチャンネル数がステレオではありません（$code）。キャプチャに接続できません';
+  }
+
+  @override
+  String noticeCaptureAudioDevice(String code) {
+    return 'システム音声デバイスを開けません：$code';
+  }
+
+  @override
+  String noticeCapturePumpFailed(String code) {
+    return 'オーディオポンプ異常のため停止しました：$code';
+  }
+
+  @override
+  String noticeCaptureFailed(String code) {
+    return 'キャプチャ失敗：$code';
+  }
+
+  @override
+  String get noticeSystemFxStopped => 'システム全体のエフェクトを停止しました。元の音声に戻ります';
+
+  @override
+  String get noticeSystemFxStoppedIgnored => 'システム全体のエフェクトを停止しました（解放エラーは無視）';
+
+  @override
+  String get noticeSystemFxNeedsApi28 =>
+      'システム全体モードは使えません：Android 9（API 28）以上が必要です';
+
+  @override
+  String get noticeSystemFxEnabled =>
+      'システム全体のエフェクトを有効化しました（その場処理、二重音声なし）。EQ/低音/コンプ/リミッターのみ有効。Poweramp EQやWaveletなど他の全体エフェクトアプリとは競合します';
+
+  @override
+  String noticeSystemFxAttachFailed(String error) {
+    return 'システム全体のエフェクトを装着できません：$error';
+  }
+
+  @override
+  String noticeSystemFxLost(String error) {
+    return 'システム全体のエフェクトが無効になりました：$error';
+  }
+
+  @override
+  String get noticeSystemFxUnknownError => '不明なエラー';
+
+  @override
+  String get noticeSystemFxUnsupportedApi => 'システムバージョンが古すぎます（Android 9以上が必要）';
+
+  @override
+  String get noticeSystemFxNoControl =>
+      'システムがエフェクト制御権を許可しませんでした（他のエフェクトアプリが占有している可能性）';
+
+  @override
+  String noticeSystemFxConfigInvalid(String code) {
+    return 'パラメータ設定がシステムに拒否されました：$code';
+  }
+
+  @override
+  String get noticeSystemFxPermission =>
+      'システムが装着を拒否しました（この機種は通常アプリの全体エフェクト装着を許可しません）';
+
+  @override
+  String get noticeShizukuGranted => 'Shizukuが許可されました';
+
+  @override
+  String get noticeShizukuDenied => 'Shizukuの許可が通りませんでした。Shizukuモードは使えません';
+
+  @override
+  String get noticeExclusiveFallbackShizuku =>
+      'Shizukuの準備ができていないため、通常のRootlessで全アプリを処理します';
+
+  @override
+  String get noticeApoFileEffectsOff =>
+      'System APOモードに入りました：畳み込みリバーブとDDCは外部ファイルが必要でこのモードでは読み込めないため、自動でオフにしました';
+
+  @override
+  String get noticeApoDetachBeforeSwitchFailed =>
+      'モード切替前のSystem APO解除に失敗しました。System APOモードのままです';
+
+  @override
+  String noticeApoDetachBeforeSwitchFailedDetail(String error) {
+    return 'モード切替前のSystem APO解除に失敗しました。System APOモードのままです：$error';
+  }
+
+  @override
+  String get noticeMonitorOverlapBlocked =>
+      'モニターデバイスと入力デバイスが重なっています。ハウリング防止のためミラーリングを止めました';
+
+  @override
+  String get noticeVaioMissingOutput =>
+      'AuraVAIO仮想サウンドカードのエンドポイントが見つかりません。VAIO出力できません。ドライバーのインストールを確認してください';
+
+  @override
+  String get noticeSameEndpointBlocked =>
+      '入力と出力が同じエンドポイントです。ループバックはハウリングするため、キャプチャチェーンの開始を止めました';
+
+  @override
+  String get noticeSameEndpointStopped =>
+      '入力と出力が同じエンドポイントです。ループバックはハウリングするため、キャプチャチェーンを停止しました';
+
+  @override
+  String get noticeDefaultDeviceSameEndpoint =>
+      'システムの既定デバイスが変わり、入力と出力が同じエンドポイントになりました。フィードバック防止のためキャプチャチェーンを停止しました';
+
+  @override
+  String noticeRemovedDevicesReset(String names) {
+    return '削除されたデバイス（$names）を既定デバイスに戻しました';
+  }
+
+  @override
+  String get noticeVaioDriverRestart =>
+      'AuraVAIOドライバーをインストールしました。旧ドライバーがメモリに残っているため、PCを再起動して新ドライバーを完全に有効化してください';
+
+  @override
+  String get noticeApoAutoAttached => 'System APOを前回使用したデバイスに自動で装着しました';
+
+  @override
+  String get noticeApoAutoAttachIncomplete =>
+      'System APOの自動装着が完了しませんでした。設定ページで手動装着してください';
+
+  @override
+  String noticeApoEndpointFallback(String name) {
+    return '選択したAPOエンドポイントが消えたため、装着済みエンドポイント「$name」に戻しました';
+  }
+
+  @override
+  String get noticeApoAllAttached => 'チェックしたエンドポイントはすべて装着済みです';
+
+  @override
+  String noticeApoAttachedCount(int n) {
+    return '$n 個のエンドポイントを装着しました';
+  }
+
+  @override
+  String noticeApoAttachSummary(int ok, int fail) {
+    return '一括装着完了：成功 $ok 件、失敗 $fail 件';
+  }
+
+  @override
+  String noticeApoAttachSummaryShort(int ok, int fail) {
+    return '一括装着：成功 $ok 件、失敗 $fail 件';
+  }
+
+  @override
+  String get noticeApoNoCrossedToDetach =>
+      '解除できる×印のエンドポイントがありません：まず解除したい装着済みエンドポイントを×にしてください';
+
+  @override
+  String noticeApoDetachedCount(int n) {
+    return '$n 個のエンドポイントを解除しました';
+  }
+
+  @override
+  String noticeApoDetachSummary(int ok, int fail) {
+    return '一括解除完了：成功 $ok 件、失敗 $fail 件';
+  }
+
+  @override
+  String get noticeApoToolMissing => 'apo_config.exe ドライバーツールが見つかりません';
+
+  @override
+  String get noticeApoStatusQueryFailed => 'APO状態の照会に失敗しました（スクリプトの有効な出力なし）';
+
+  @override
+  String get noticeApoSelectEndpointFirst => 'まず装着するオーディオエンドポイントを選択してください';
+
+  @override
+  String noticeApoAttachException(String error) {
+    return 'System APO装着エラー：$error';
+  }
+
+  @override
+  String noticeApoDetachException(String error) {
+    return 'System APO解除エラー：$error';
+  }
+
+  @override
+  String get noticeLiveProgUnsupportedSystemFx =>
+      'システム全体モードではLiveProgに対応していません。オフのままです';
+
+  @override
+  String get noticeLiveProgMcUnsupportedSystemFx =>
+      'システム全体モードではマルチチャンネルLiveProgに対応していません。オフのままです';
+
+  @override
+  String get noticeFileEffectUnavailableApo =>
+      'このエフェクトは外部ファイル（畳み込みIR / DDCファイル）が必要で、System APOモードでは使えません';
+
+  @override
+  String get noticeEngineRestarted => 'エンジンが再起動し、システム音声処理が停止しました。もう一度オンにしてください';
+
+  @override
+  String get noticeAsioTestSignalInvalid =>
+      'ASIO経路ではテスト信号は無効です：入力または出力がASIO経由のとき、ソフトウェア注入は受け付けません';
+
+  @override
+  String noticeAndroidPreviewFailed(String error) {
+    return 'Android試聴の開始に失敗しました：$error';
+  }
+
+  @override
+  String get noticeVaioGuardSkipped =>
+      '前回セッションはVAIOブリッジ動作中に異常終了したため、クラッシュループ回避のため今回はVAIOブリッジの自動起動をスキップしました。必要な場合はVAIOモードを手動で選び直してください。';
+
+  @override
+  String noticeApoFileTransitFailed(String error) {
+    return 'System APOのファイルエフェクト中継に失敗しました：$error';
+  }
+
+  @override
+  String get noticeApoTelemetryAbsent =>
+      'System APOは装着済みですが、エンジンテレメトリが届きません：再生中でも処理が効いていない場合は、再装着するかドライバーを確認してください（設定のAPOパネル）';
+
+  @override
+  String get noticeApoEngineFaultPassthrough =>
+      'System APOエンジン故障のためパススルーに戻しました（現在音声処理なし）';
+
+  @override
+  String noticeApoEngineLoadFailed(int stage, int error) {
+    return 'System APOエンジンの読み込みに失敗しました（段階 $stage、エラー $error）。現在音声処理なし';
+  }
+
+  @override
+  String noticeApoFileEffectLoadFailed(String error) {
+    return 'System APOのファイルエフェクト読み込みに失敗しました：$error';
+  }
+
+  @override
+  String get noticeApoWorkerStuck =>
+      'System APOワーカーが時間内に終了しませんでした。安全な後始末のためリソースを保持しています';
+
+  @override
+  String noticeAsioBridgeStopped(String note) {
+    return 'ASIOブリッジが停止しました：$note';
+  }
+
+  @override
+  String noticeAsioBridgeStartFailed(String note) {
+    return 'ASIOブリッジの開始に失敗しました：$note';
+  }
+
+  @override
+  String noticeVaioBridgeStopped(String note) {
+    return 'VAIOブリッジが停止しました：$note';
+  }
+
+  @override
+  String noticeVaioBridgeStartFailed(String note) {
+    return 'VAIOブリッジの開始に失敗しました：$note';
+  }
+
+  @override
+  String get noticeCaptureInterrupted =>
+      '音声キャプチャが中断されました（デバイス切断または使用中）。キャプチャチェーンを停止しました';
+
+  @override
+  String get noticeCaptureRateMismatch =>
+      '出力デバイスが現在のエンジンサンプリングレートを拒否しました。キャプチャチェーンは開始していません';
+
+  @override
+  String get noticeOutputOpenFailed => '出力デバイスを開けませんでした。キャプチャチェーンは開始していません';
+
+  @override
+  String get noticeCaptureDeviceOpenFailed =>
+      'キャプチャデバイスを開けませんでした。キャプチャチェーンは開始していません';
+
+  @override
+  String get noticePdcAutoOff => 'プラグイン遅延補償（PDC）を自動でオフにしました：遅延ラインの確保に失敗';
+
+  @override
+  String noticePluginFaultBypassed(int slot, String category) {
+    return 'プラグイン故障（スロット $slot：$category）。自動でバイパスしました。スロットのバイパスをタップすると再読み込みを試せます';
+  }
+
+  @override
+  String noticeIsolatedEditorFailed(int slot) {
+    return '分離エディタを開けませんでした（スロット $slot）：状態同期に失敗し、パラメータは変更されていません。再試行するか、他のエディタを閉じて開き直してください';
+  }
+
+  @override
+  String get noticePluginStateTooLargeApo =>
+      'プラグイン状態が512KB上限を超えたため、System APOに同期できませんでした';
+
+  @override
+  String noticePluginPresetSaveFailed(int slot) {
+    return 'プラグインプリセットの保存に失敗しました（スロット $slot）';
+  }
+
+  @override
+  String noticePluginPresetLoadFailed(int slot) {
+    return 'プラグインプリセットの読み込みに失敗しました（スロット $slot）';
+  }
+
+  @override
+  String get noticeOutputDeviceRecovering => '出力デバイスが失われました。自動復旧を試みています…';
+
+  @override
+  String get noticeOutputDeviceRecovered => '出力デバイスが復旧しました';
+
+  @override
+  String noticeAsioParamsTruncated(int n) {
+    return 'ASIOパラメータが上限を超えました：$n 件がDAWに送られていません。Liveprogスライダーを減らしてください';
+  }
+
+  @override
+  String get noticePluginOpTimeout =>
+      'プラグイン操作がタイムアウトし応答がありません。スロットを解除したので再試行できます。';
+
+  @override
+  String noticePluginQuarantineBlocked(String name) {
+    return '$name は以前読み込み時にクラッシュしたため、安全のため隔離されています。もう一度「読み込み」をタップすると強制的に1回試します（再びクラッシュする可能性）。';
+  }
+
+  @override
+  String noticePluginIncompatible(String name) {
+    return '$name は現在のAuraDSPバージョンと互換性がなく、読み込めません。';
+  }
+
+  @override
+  String noticePluginProbeCrashQuarantine(String error) {
+    return 'プラグインが読み込み前チェックでホストをクラッシュさせたため（$error）、隔離リストに入れました。もう一度「読み込み」をタップすると強制的に1回試します（再びクラッシュする可能性）。';
+  }
+
+  @override
+  String noticePluginPackageExpanded(String name, int n) {
+    return '「$name」を展開しました：パッケージ内 $n 個のプラグイン。今回は最初のものを読み込みます。';
+  }
+
+  @override
+  String get noticePluginCrashQuarantined =>
+      '前回読み込み時にクラッシュしたプラグインを検出し、再クラッシュ防止のため自動で隔離リストに入れました。';
+
+  @override
+  String noticePluginEditorCrashQuarantined(int n) {
+    return '前回エディタを開いた後にクラッシュしたプラグイン $n 個を隔離リストに記録しました。読み込みは可能で、閉じるときは安全なteardownを使います。';
+  }
+
+  @override
+  String noticePluginUnloadCrashQuarantined(int n) {
+    return '前回アンロード時にクラッシュしたプラグイン $n 個を隔離リストに記録しました。読み込みは可能で、アンロード時は自身のteardownをスキップします。';
+  }
+
+  @override
+  String noticePluginFileMissing(String name) {
+    return 'プラグインファイルが存在しないか移動されています：$name。プラグインを再スキャンするか、「カスタム検索フォルダ」に場所を追加し直してください。';
+  }
+
+  @override
+  String noticePluginLoadFailedDetail(String name) {
+    return 'プラグインの読み込みに失敗しました：$name。ファイルはありますがエンジンが初期化できませんでした。形式の非互換、ビット数の不一致、ファイル破損の可能性があります。';
+  }
+
+  @override
+  String get noticePluginScanAborted =>
+      'スキャン中断：メタデータ読み取り中に応答しないプラグインがありました（タイムアウトでスキップ）。前回のスキャン結果を保持しています。「詳細スキャン」をオフにして再試行できます。';
+
+  @override
+  String get noticePluginFaultNotFound => 'プラグインファイルが見つかりません';
+
+  @override
+  String get noticePluginFaultUnreadable => 'プラグインファイルが読めません';
+
+  @override
+  String get noticePluginFaultArchMismatch => 'プラグインのアーキテクチャが一致しません';
+
+  @override
+  String get noticePluginFaultInitCrash => 'プラグインが初期化中にクラッシュしました';
+
+  @override
+  String get noticePluginFaultProcessCrash => 'プラグインが処理中にクラッシュしました';
+
+  @override
+  String get noticePluginFaultEntryMissing => 'プラグインのエントリポイントがありません';
+
+  @override
+  String get noticePluginFaultLoadFailed => 'プラグインの読み込みに失敗しました';
+
+  @override
+  String noticeAudioEndpointFallback(String suffix) {
+    return 'オーディオエンドポイント ($suffix)';
+  }
+
+  @override
+  String get noticeDdcLoaded => 'キャリブレーションファイルを読み込みました';
 }

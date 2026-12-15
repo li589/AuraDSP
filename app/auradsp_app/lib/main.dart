@@ -333,6 +333,18 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     final model = _model;
     if (model == null) {
       final bootError = _bootError;
+      // UX-X-06：l10n 未就绪的兜底页按系统 locale 三语选串。
+      final bootLang = PlatformDispatcher.instance.locale.languageCode;
+      final bootTitle = switch (bootLang) {
+        'en' => 'AuraDSP failed to start',
+        'ja' => 'AuraDSPの起動に失敗しました',
+        _ => 'AuraDSP 启动失败',
+      };
+      final bootRetry = switch (bootLang) {
+        'en' => 'Retry',
+        'ja' => '再試行',
+        _ => '重试',
+      };
       return MaterialApp(
         scrollBehavior: const AuraScrollBehavior(),
         home: Scaffold(
@@ -342,7 +354,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('AuraDSP 启动失败'),
+                      Text(bootTitle),
                       const SizedBox(height: 12),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -354,7 +366,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                           setState(() => _bootError = null);
                           _boot();
                         },
-                        child: const Text('重试'),
+                        child: Text(bootRetry),
                       ),
                     ],
                   ),
