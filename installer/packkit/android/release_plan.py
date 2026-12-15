@@ -22,6 +22,7 @@ from ..common import die, log, warn
 from ..deliver import DeliveryItem
 from ..naming import ANDROID_MODES, AndroidArtifactNames
 from ..release_api import Gate
+from . import signing
 from ..version import resolve_version
 from . import artifacts, build as build_mod, signing
 
@@ -141,10 +142,27 @@ class AndroidPlan:
                  cert_thumbprint: str | None = None,
                  signature_mode: str | None = None,
                  setup_signature_check: str | None = None) -> None:
-        if sign or cert_thumbprint or signature_mode or setup_signature_check:
-            raise die("Android 签名由 AURADSP_KEYSTORE* 环境变量决定，"
-                      "不支持 --sign/--cert-thumbprint/--signature-mode/"
-                      "--setup-signature-check（Windows Setup 专用）")
+        # 2026-12-15：Android 现在也接受 --signature-mode。
+        # 只有 `production` 有语义——它把「缺签名密钥」从 WARN 升级为硬失败，
+        # 防止 debug 签名溜进发布产物。其余模式（test/unsigned）仍是
+        # Windows Setup 专用，继续拒绝。
+        if cert_thumbprint or setup_signature_check:
+            raise die("Android 不支持 --cert-thumbprint/--setup-signature-check"
+                      "（Windows Setup 专用）")
+        if signature_mode and signature_mode not in ("production",):
+            raise die("Android 仅支持 --signature-mode production；"
+                      f"不支持 {signature_mode!r}")
+        if signature_mode == "production":
+            complete, missing = signing.signing_env_status()
+            if not complete:
+                raise die(
+                    "production 模式要求正式签名，但缺少: "
+                    + ", ".join(missing)
+                    + "\n  可在 toolchain.local.json 的 signing.android 段配置"
+                      "（支持 *_password_cmd 避免明文），或设这些环境变量。")
+        elif sign:
+            raise die("Android 签名由 AURADSP_KEYSTORE* 或 toolchain.json 的"
+                      "signing.android 决定，不支持 --sign")
         cmd = [sys.executable, str(PACK_PY), "--out", str(out_dir)]
         if self.ksu != "auto":
             cmd += ["--ksu", self.ksu]

@@ -46,44 +46,119 @@ CATEGORIES = [
     "08_community_classic",
 ]
 
-# 分类关键词规则
+# 分类关键词规则（2026-12-15 重分类：语义优先级 + ASCII 词边界匹配）
 CATEGORY_RULES = {
     "01_headphone_correction": [
-        "frc", "harman", "diffuse", "freefield", "correction", "target", "earphone", "headphone", "iem",
-        "sennheiser", "sony", "akg", "beyer", "shure", "ath", "airpods", "wh-", "wf-", "hd5", "hd6", "hd8",
-        "k701", "k712", "dt770", "dt880", "dt990", "ie80", "ie800", "er4", "se215", "se535", "se846",
-        "耳机校正", "频响校正", "目标曲线", "曲线校准"
+        "frc", "harman", "diffuse", "freefield", "correction", "target",
+        "earphone", "earphones", "headphone", "headphones", "iem", "in-ear", "earpods", "earpod",
+        "sennheiser", "akg", "beyerdynamic", "beyer", "shure", "etymotic", "audio-technica",
+        "hifiman", "grado", "koss", "ostry", "brainwavz", "soundmagic", "takstar", "ttpod",
+        "awei", "ecci", "somic", "fostex", "westone", "jvc", "panasonic", "philips", "pioneer",
+        "tdk", "xiaomi", "monoprice", "skullcandy", "ludacris", "kitsound", "bose", "denon",
+        "meze", "final", "solid",
+        # 2026-12-15 第二轮：识别出的耳机/耳塞产品与校正方案（品牌/型号核对）
+        "accudio", "klipsch", "hbs-730", "hd480", "mdr-1r", "hammerhead",
+        "beats mixr", "beats pro+beats", "beats solo+beats", "beats urbeats+beats",
+        "new beats", "b+other +beats",
+        "耳机", "频响校正", "目标曲线", "曲线校准"
     ],
     "02_spatial_3d": [
-        "3d", "surround", "hrtf", "holophonic", "binaural", "spatial", "cinema", "5.1", "7.1", "wide",
-        "panoramic", "virtual", "atmos", "dts", "dolby", "srs", "sphere", "matrix", "qsound", "circle",
-        "全景声", "环绕", "空间", "立体声展宽", "虚拟", "影院", "沉浸"
+        "3d", "surround", "hrtf", "binaural", "spatial", "cinema", "panoramic", "virtual",
+        "atmos", "dts", "dolby", "srs", "qsound", "ambiophonic", "home theater",
+        "virtual speaker", "maxxspace", "soundstage", "widefx", "qsurround", "x-cinema",
+        "pro logic", "5.1", "7.1", "wide", "circle", "sphere", "matrix",
+        # 2026-12-15 第二轮：驼峰/连写名称的补漏
+        "binaural2", "binaural3", "corredhrtf", "corredhrtfcrossfeed", "dolbyhometheater",
+        "全景声", "环绕", "空间", "立体声展宽", "虚拟", "影院", "沉浸", "声场", "宽声场", "全景"
     ],
     "03_acoustic_spaces": [
-        "hall", "room", "studio", "chamber", "cathedral", "church", "car", "auditorium", "live", "stage",
-        "acoustic", "plate", "spring", "ambience", "arena", "stadium", "theater", "concert", "cave",
-        "大厅", "音乐厅", "录音棚", "大教堂", "车内", "车载", "房间", "混响", "舞台", "剧场"
+        "hall", "halls", "room", "rooms", "plate", "chamber", "booth", "church", "cathedral",
+        "studio", "kitchen", "bathroom", "warehouse", "garage", "cellar", "basement", "lobby",
+        "corridor", "hallway", "attic", "balcony", "alley", "reverb", "ambience", "ambient",
+        "space", "stage", "theater", "theatre", "club", "parlor", "cell", "stall", "closet",
+        "car interior", "van", "limosine", "limousine", "truck", "tunnel", "sewer", "tower",
+        "office", "classroom", "prison", "factory", "hangar", "arena", "stadium", "opera",
+        "recital", "auditorium", "phonebooth", "phone booth", "phonobooth", "multi vox", "amb", "brite vocal",
+        # 2026-12-15 第二轮：Lexicon 300/960L 等硬件混响预设、编号混响库（另见 NAME_PATTERN_RULES）
+        "l960", "p108", "p111", "p113", "p121", "p125", "r-880",
+        "hall1", "hall2", "room1", "room2", "room3", "plate1", "plate2",
+        "binchurch", "z-verb", "blueverb", "eax advanced",
+        "大厅", "音乐厅", "教堂", "录音棚", "房间", "混响", "舞台", "车厢", "车内", "现场"
     ],
     "04_hardware_analog": [
-        "tube", "valve", "tape", "console", "neve", "ssl", "studer", "pultec", "transformer", "analog",
-        "cassette", "preamp", "solidstate", "vintage", "warmth", "harmonic", "saturation", "vacuum",
+        "tube", "valve", "tape", "cassette", "cassete", "studer", "spl", "tubevitalizer",
+        "tubeamplifier", "tubebass", "tracks", "urei", "joemeek", "dbx", "line6", "matchless",
+        "vox ac", "tweed", "blackface", "pod", "vintage", "analog", "preamp", "transformer",
+        "technics",
+        # 2026-12-15 第二轮：经典硬件/芯片（品牌与型号）
+        "studera80", "fender", "bassman", "vox ac15", "vox ac30",
+        "wolfson", "wm8740", "wm8789", "欧胜",
         "电子管", "胆机", "磁带", "调音台", "模拟", "复古", "硬件", "黑胶", "甲类"
     ],
     "05_bass_clarity": [
-        "bass", "sub", "lowend", "clearloud", "punch", "impact", "deep", "megabass", "warmth", "dynamicbass",
-        "thump", "kick", "subwoofer", "ultra", "clearbass", "heavy", "xtreme", "superbass", "bassboost",
-        "低音", "超重低音", "低频", "震撼", "下潜", "重低音", "弹性", "轰头", "打击感"
+        "bass", "bassy", "bassboost", "subwoofer", "subbass", "sub bass", "lowend",
+        "clearbass", "clearloud", "megabass", "superbass", "hyperbass", "maxxbass", "rbass",
+        "activebass", "directbass", "punch", "thump", "impact", "xtremebass", "basswaves",
+        "v-shape",
+        # 2026-12-15 第二轮：连写/型号类低音名称
+        "bass1", "xbass", "crystalbass", "fidelibass", "superiorbass",
+        "低音", "重低音", "超重低音", "低频", "轰头", "下潜", "震撼", "弹性", "打击感", "超重", "重低"
     ],
     "06_mastering_signatures": [
-        "master", "bbe", "exciter", "air", "vocal", "clarity", "hifi", "audiophile", "treble", "presence",
-        "sonysound", "dsee", "walkman", "alive", "bright", "crisp", "sparkle", "crystal", "definition",
+        "master", "mastering", "bbe", "sonicmax", "crystalizer", "crystal",
+        "clarity", "clarityfx", "exciter", "air", "vocal", "vocals", "treble", "presence",
+        "bright", "brighter", "sparkle", "definition", "hifi", "hifiman", "audiophile",
+        "maxxaudio", "maxx", "vitamin", "truclarity", "trufidelity", "hi-clarity",
+        # 2026-12-15 第二轮：DFX Audio Enhancer 系列
+        "dfx",
         "母带", "人声", "通透", "高音", "发烧", "清晰", "靓声", "毒性", "润泽", "解析"
     ],
     "07_speaker_devices": [
-        "speaker", "monitor", "yamaha", "ns10", "caraudio", "hifisystem", "radio", "phone", "cabinet",
-        "desktop", "boombox", "television", "soundbar", "nearfield", "genelec", "adam", "jbl",
-        "音箱", "监听", "收音机", "车机", "便携音箱", "喇叭", "电视"
+        "speaker", "speakers", "cabinet", "monitor", "monitors", "boombox", "television",
+        "soundbar", "nearfield", "truspeaker", "microphone", "microphones", "marshall",
+        # 2026-12-15 第二轮：音箱品牌（B&W / BeoSound）+ 手机/随身听/声卡厂商内置调音
+        "b&w", "beosound", "beo-str44", "creative",
+        "xperia", "xperiaclearaudio", "walkman", "sony ericsson", "sony equ",
+        "sony eq", "sony effects off", "sony 醇音", "sonycb10cseq100",
+        "htc beats", "htc rev2", "htc one x", "htc_t329d", "htcone-beats",
+        "htc boomsound", "htc butterfly", "htc harman",
+        "samsung", "nokia", "lenovo", "vivo", "vivox1st", "ipod", "zune", "realtek",
+        "扬声器", "音箱", "监听", "喇叭", "车机", "收音机", "电视", "麦克风"
     ],
+}
+
+# 2026-12-15 第二轮：名称正则规则（与关键词同样按 CATEGORY_PRIORITY 顺序应用）
+# 03_acoustic_spaces 的 ViPER 编号混响库（"01 Beetle Interior" / "3.1 Snare Gate"）
+NAME_PATTERN_RULES = {
+    "03_acoustic_spaces": [r"^\d{2} ", r"^\d\.\d "],
+}
+
+# 分类判定优先级（2026-12-15 重分类）：强特征先归，再逐级泛化
+CATEGORY_PRIORITY = [
+    "04_hardware_analog",
+    "02_spatial_3d",
+    "03_acoustic_spaces",
+    "07_speaker_devices",
+    "05_bass_clarity",
+    "06_mastering_signatures",
+    "01_headphone_correction",
+]
+
+# 名称级人工覆盖（名称含噪声词但语义明确）
+NAME_OVERRIDES = {
+    # Beats 耳机型号校正（+beats 基底）归耳机校正；+dolby/srs 为空间混合
+    "beats studio+beats": "01_headphone_correction",
+    "beats studio+dolby": "02_spatial_3d",
+    "SpeakerB&ODolbyHomeTheaterV4": "02_spatial_3d",
+    "beats studio+srs": "02_spatial_3d",
+    # 2026-12-15 第二轮：驼峰/连写名称的精确覆盖
+    "HTC": "07_speaker_devices",
+    "vivox1stHIFIBBE32bit+12db": "07_speaker_devices",
+    "vivox1stHIFIBBE降噪 12db": "07_speaker_devices",
+    "Accudio ((48kHz Z.E.)) Earpods HIFI": "01_headphone_correction",
+    "Accudio ((48kHz Z.E.)) MDR-E9LP HIFI": "01_headphone_correction",
+    "Accudio ((48kHz Z.E.)) MDR-XB500 HIFI": "01_headphone_correction",
+    "Accudio ((48kHz Z.E.)) XBA-H3 HIFI": "01_headphone_correction",
 }
 
 # 常见耳机品牌识别列表 (完整扩充)
@@ -328,9 +403,18 @@ def _kw_match(keyword: str, text_lower: str) -> bool:
 
 
 def classify_ir(clean_name: str, rel_path_str: str) -> str:
-    """基于名称与语义进行 8 大声学功能类目映射"""
-    text = f"{clean_name} {rel_path_str}".lower()
-    for cat in CATEGORIES[:-1]:  # 排除 08_community_classic
+    """基于名称与语义进行 8 大声学功能类目映射（2026-12-15 重分类规则）。
+
+    按 CATEGORY_PRIORITY 逐类匹配；只用文件名（不把源相对路径拼入匹配
+    文本，避免来源目录名污染判定）；未命中归 08_community_classic。
+    """
+    if clean_name in NAME_OVERRIDES:
+        return NAME_OVERRIDES[clean_name]
+    text = clean_name.lower()
+    for cat in CATEGORY_PRIORITY:
+        for pat in NAME_PATTERN_RULES.get(cat, []):
+            if re.search(pat, clean_name):
+                return cat
         keywords = CATEGORY_RULES.get(cat, [])
         for kw in keywords:
             if _kw_match(kw, text):

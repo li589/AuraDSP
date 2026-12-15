@@ -236,6 +236,17 @@
       ]
     },
     {
+      "name": "fetch-release",
+      "path": "build/download_release.py",
+      "group": "build",
+      "desc": "GitHub Release 资产多通道下载（官方+镜像兜底）与 SHA256SUMS 对账",
+      "platforms": [
+        "win",
+        "linux",
+        "mac"
+      ]
+    },
+    {
       "name": "push-api",
       "path": "build/push_via_api.py",
       "group": "build",
@@ -716,6 +727,15 @@
         "win"
       ],
       "desc": "MilkDrop 预设逐个渲染实证（全新实例 + 等过渡结束，防黑帧误判）"
+    },
+    {
+      "name": "milkdrop-preview",
+      "path": "probes/milkdrop/preview_tk.py",
+      "group": "probe",
+      "platforms": [
+        "win"
+      ],
+      "desc": "MilkDrop 预设可视化测试器（tkinter，左分类/中预设/右画面，可全量扫描衰减）"
     }
   ],
   "_excluded_from_registry": {

@@ -90,6 +90,17 @@ def check(path: pathlib.Path) -> list[str]:
     if "texsize" in body:
         problems.append("comp 引用了 texsize（comp 域无此 uniform，应用 _c7.xy）")
 
+    # 2026-12-16 实测定罪（黑屏第二批根因）：
+    #   * fract() 会让整幅画面约 1.6 秒后归零；
+    #   * step() 驱动的 mix() 硬切换（高频不连续）同样会衰减到 0。
+    # 两者都已在生成器里改成 sin / 纯加法，这里静态拦截防止回潮。
+    if re.search(r"\bfract\s*\(", body):
+        problems.append(
+            "comp 用了 fract()（实测会让画面数秒后归零，改用 sin 写法）")
+    if re.search(r"\bmix\s*\(", body) and re.search(r"\bstep\s*\(", body):
+        problems.append(
+            "comp 同时用了 mix() 与 step()（hard switch 会衰减到 0，改纯加法）")
+
     return problems
 
 

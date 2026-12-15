@@ -120,9 +120,36 @@ per_frame_2=rot = 0.002;
 """
 
 
+def _resolve_artifact(name: str) -> str:
+    """未设环境变量时按 toolchain.json 的 artifacts 段自动解析。
+
+    业主口径（2026-12-15）：跑测试不该要求先在命令行设一堆环境变量。
+    解析不到返回空串，调用方维持 SKIP 语义。
+    """
+    try:
+        repo_root = os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__))))
+        tools_lib = os.path.join(repo_root, "tools", "lib")
+        if tools_lib not in sys.path:
+            sys.path.insert(0, tools_lib)
+        import toolchain  # noqa: PLC0415
+
+        return toolchain.resolve_artifact(name)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def main() -> int:
     bridge_path = os.environ.get("AURADSP_PM_BRIDGE_DLL", "")
     sdk_bin = os.environ.get("AURADSP_PM_SDK_BIN", "")
+    if not bridge_path or not os.path.isfile(bridge_path):
+        # 环境变量没给（或指了不存在的路径）→ 尝试 toolchain 自动解析
+        auto_bridge = _resolve_artifact("projectm_bridge")
+        if auto_bridge:
+            bridge_path = auto_bridge
+            if not sdk_bin:
+                sdk_bin = _resolve_artifact("projectm_sdk_bin")
+            print(f"  (自动解析产物: {bridge_path})")
     if not bridge_path or not os.path.isfile(bridge_path):
         print("  SKIP AURADSP_PM_BRIDGE_DLL 未设置或不存在，按惯例跳过")
         return 0
@@ -391,15 +418,20 @@ def main() -> int:
         check(rc == 0, "内置预设 %s 加载返回 0（实得 %d）" % (rel, rc))
 
     builtin_frames = {}
-    legacy = {
-        "cosmic_warp": os.path.join("01_cosmic", "cosmic_warp.milk"),
-        "bio_pulsar": os.path.join("02_beat", "bio_pulsar.milk"),
-        "neon_vortex": os.path.join("03_neon", "neon_vortex.milk"),
-    }
-    for name, rel in legacy.items():
-        p = os.path.join(builtin_dir, rel)
-        check(os.path.isfile(p), "历史内置预设文件在仓：%s" % rel)
-        if not os.path.isfile(p):
+    # 2026-12-14：分类按视觉形态重建后（12 类 -> 9 类），这三只历史内置
+    # 预设的目录随之变化（cosmic_warp 去 06_particles、bio_pulsar 去
+    # 10_minimal、neon_vortex 去 09_sunset）。此处**不再硬编码分类路径**，
+    # 改为按文件名在分类树里查找——以后再调整分类也不会让本用例变红。
+    legacy_ids = ["cosmic_warp", "bio_pulsar", "neon_vortex"]
+    by_name: dict[str, str] = {}
+    for p in sorted(builtin_files):
+        stem = os.path.splitext(os.path.basename(p))[0]
+        by_name.setdefault(stem, p)
+    for name in legacy_ids:
+        p = by_name.get(name)
+        rel = os.path.relpath(p, builtin_dir) if p else f"(未找到 {name})"
+        check(p is not None, "历史内置预设文件在仓：%s" % rel)
+        if p is None:
             continue
         rc = dll.auradsp_projectm_load_preset(h, p.encode("utf-8"))
         check(rc == 0, "历史内置预设 %s 加载返回 0（实得 %d）" % (name, rc))

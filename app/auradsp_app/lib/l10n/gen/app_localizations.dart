@@ -7776,6 +7776,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'正在初始化本地 DSP 引擎'**
   String get androidEngineLoadingStatus;
+
+  /// No description provided for @visualizerPrevPreset.
+  ///
+  /// In zh, this message translates to:
+  /// **'上一个预设'**
+  String get visualizerPrevPreset;
+
+  /// No description provided for @visualizerNextPreset.
+  ///
+  /// In zh, this message translates to:
+  /// **'下一个预设'**
+  String get visualizerNextPreset;
 }
 
 class _AppLocalizationsDelegate

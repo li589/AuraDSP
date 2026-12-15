@@ -4092,4 +4092,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get androidEngineLoadingStatus => '正在初始化本地 DSP 引擎';
+
+  @override
+  String get visualizerPrevPreset => '上一个预设';
+
+  @override
+  String get visualizerNextPreset => '下一个预设';
 }

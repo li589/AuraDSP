@@ -25,6 +25,13 @@ class VisualizerHud extends StatefulWidget {
   final List<MilkdropPreset>? milkdropPresets;
   final ValueChanged<MilkdropPreset>? onSelectMilkdropPreset;
 
+  /// 上一个 / 下一个预设（2026-12-16 业主裁定）。
+  ///
+  /// 作用域是**当前库**：MilkDrop 页只在 MilkDrop 预设内移动（可跨分类），
+  /// 原生页只在 `VisualizerStyle` 内移动。**绝不跨这两个库**。
+  final VoidCallback? onPrevPreset;
+  final VoidCallback? onNextPreset;
+
   const VisualizerHud({
     super.key,
     required this.config,
@@ -38,6 +45,8 @@ class VisualizerHud extends StatefulWidget {
     this.onPickMilkdropFolder,
     this.milkdropPresets,
     this.onSelectMilkdropPreset,
+    this.onPrevPreset,
+    this.onNextPreset,
   });
 
   @override
@@ -158,12 +167,16 @@ class _VisualizerHudState extends State<VisualizerHud> {
       }
     }
     if (active == null) {
+      // 一级菜单（分类列表）：当前预设所属的分类要加底色——与二级菜单
+      // 的选中态同口径（2026-12-16 业主裁定）。
+      final currentKey = _milkdropGroupKey;
       return [
         for (final group in groups)
           MilkdropCategoryMenuItem(
             label: group.label,
             count: group.presets.length,
             loose: group.loose,
+            isSelected: group.key == currentKey,
             onTap: () => setState(() => _milkdropGroupKey = group.key),
           ),
       ];
@@ -416,6 +429,16 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                         ),
                                         child: Row(
                                           children: [
+                                            // ◀ 上一个（2026-12-16 业主裁定）：
+                                            // MilkDrop 页跨分类循环；原生页在
+                                            // VisualizerStyle 内循环。绝不跨库。
+                                            VisualizerStepButton(
+                                              icon: Icons.chevron_left_rounded,
+                                              tooltip:
+                                                  l.visualizerPrevPreset,
+                                              onPressed: widget.onPrevPreset,
+                                            ),
+                                            const SizedBox(width: 4),
                                             Expanded(
                                               child: OutlinedButton.icon(
                                                 icon: const Icon(
@@ -486,6 +509,14 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                                       ?.call();
                                                 },
                                               ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            // ▶ 下一个
+                                            VisualizerStepButton(
+                                              icon: Icons.chevron_right_rounded,
+                                              tooltip:
+                                                  l.visualizerNextPreset,
+                                              onPressed: widget.onNextPreset,
                                             ),
                                           ],
                                         ),
