@@ -235,12 +235,17 @@ class MilkdropCategoryMenuItem extends StatelessWidget {
   final bool loose;
   final VoidCallback onTap;
 
+  /// 当前预设是否属于本分类（2026-12-16 业主裁定：一级菜单也要像二级
+  /// 那样有底色，让用户一眼看出「我现在在哪个分类里」）。
+  final bool isSelected;
+
   const MilkdropCategoryMenuItem({
     super.key,
     required this.label,
     required this.count,
     required this.loose,
     required this.onTap,
+    this.isSelected = false,
   });
 
   @override
@@ -254,12 +259,19 @@ class MilkdropCategoryMenuItem extends StatelessWidget {
       child: Container(
         height: 40,
         padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: isSelected
+            ? BoxDecoration(
+                color: p.accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(AuraRadius.sm),
+                border: Border.all(color: p.accent.withValues(alpha: 0.30)),
+              )
+            : null,
         child: Row(
           children: [
             Icon(
               loose ? Icons.insert_drive_file_rounded : Icons.folder_rounded,
               size: 15,
-              color: loose ? p.accent : p.textDim,
+              color: loose ? p.accent : (isSelected ? p.accent : p.textDim),
             ),
             const SizedBox(width: 9),
             Expanded(
@@ -269,8 +281,8 @@ class MilkdropCategoryMenuItem extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: color,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                  color: isSelected ? p.accent : color,
                 ),
               ),
             ),
@@ -278,11 +290,14 @@ class MilkdropCategoryMenuItem extends StatelessWidget {
               '$count',
               style: TextStyle(
                 fontSize: 10,
-                color: loose ? p.accent.withValues(alpha: 0.8) : p.textDim,
+                color: isSelected
+                    ? p.accent.withValues(alpha: 0.9)
+                    : (loose ? p.accent.withValues(alpha: 0.8) : p.textDim),
               ),
             ),
             const SizedBox(width: 2),
-            Icon(Icons.chevron_right_rounded, size: 15, color: p.textDim),
+            Icon(Icons.chevron_right_rounded, size: 15,
+                color: isSelected ? p.accent : p.textDim),
           ],
         ),
       ),
@@ -433,6 +448,48 @@ class _VisualizerActionButtonState extends State<VisualizerActionButton> {
               child: Icon(widget.icon, size: 18, color: iconColor),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 上一个 / 下一个预设的方形步进按钮（2026-12-16 业主裁定）。
+///
+/// 与「打开 / 导入」并排放在底栏菜单底部：MilkDrop 页跨分类循环预设，
+/// 原生页在 VisualizerStyle 内循环。**不跨这两个库**。
+/// 禁用时置灰且不响应点击（onPressed == null）。
+class VisualizerStepButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  const VisualizerStepButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final enabled = onPressed != null;
+    return Tooltip(
+      message: tooltip,
+      child: SizedBox(
+        width: 30,
+        height: 30,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            padding: EdgeInsets.zero,
+            visualDensity: VisualDensity.compact,
+            minimumSize: const Size(30, 30),
+            foregroundColor: enabled ? p.text : p.textDim,
+            side: BorderSide(color: p.hairline),
+          ),
+          child: Icon(icon, size: 16),
         ),
       ),
     );

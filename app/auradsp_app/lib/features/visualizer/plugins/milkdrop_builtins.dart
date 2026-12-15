@@ -17,10 +17,18 @@ import 'milkdrop_preset.dart';
 /// [MilkdropPreset.builtinDir]。内容版本戳 bump 时整表重写；
 /// 单文件缺失时单独补齐，不再只处理三只历史预设。
 abstract final class MilkdropBuiltinStaging {
-  /// 2026-12-17：v4 —— 87 个预设按 28 种构图全部重做，统一署名
-  /// Aura Project；旧落盘内容必须整表重写。v3 曾把落盘扩展为递归
-  /// 分类树，版本戳 bump 后旧平铺副本仍会清理，避免菜单重复。
-  static const int _contentVersion = 4;
+  /// 内容版本戳。**改动 assets/milkdrop/ 下任何 .milk 都必须 bump**，
+  /// 否则 `_stage()` 判定「戳一致 → 全部跳过」，用户数据目录里上次
+  /// 落盘的旧副本永远不会被重写。
+  ///
+  /// 2026-12-14：v5 —— 修掉三处导致全部预设黑屏的着色器缺陷
+  /// （comp 域引用 texsize、局部变量撞保留宏 ang、基础色直接乘 q11）。
+  /// 这三处在 v4 落盘的副本里全都存在，而业主实测「黑屏依旧」正是
+  /// 因为戳没变、旧副本没被覆盖。**这是本轮真实根因，不是探针误差。**
+  ///
+  /// 历史：v4 = 87 个预设按构图重做 + 统一署名；v3 = 落盘扩展为递归
+  /// 分类树（bump 后清理旧平铺副本）。
+  static const int _contentVersion = 498060;
 
   /// Flutter 资产清单中的内置脚本前缀。
   static const String _assetPrefix = 'assets/milkdrop/';

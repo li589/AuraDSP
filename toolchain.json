@@ -43,47 +43,82 @@
     "",
     "解析优先级：tools.<名> 显式路径 → search_dirs → PATH。"
   ],
-
   "schema_version": 2,
-
   "shell": "powershell",
-
   "search_dirs": [],
-
   "sdk_dir": "",
-
   "tools": {
-    "python": { "path": "python" },
-    "git": { "path": "git" },
-    "cmake": { "path": "cmake" },
-    "ninja": { "path": "ninja" },
-
-    "flutter": { "path": "flutter" },
-    "dart": { "path": "dart" },
-    "gradle": { "path": "gradle" },
-    "java": { "path": "java", "args": [] },
-    "node": { "path": "node" },
-
-    "aoci": { "path": "aoci" },
-
-    "powershell": { "path": "powershell" },
-    "pwsh": { "path": "pwsh" },
-    "bash": { "path": "bash" },
-
-    "clang": { "path": "clang" },
-    "clangd": { "path": "clangd" },
-    "gcc": { "path": "gcc" },
-    "gpp": { "path": "g++" },
-    "openssl": { "path": "openssl" },
-
-    "signtool": { "path": "signtool" },
-    "makecat": { "path": "makecat" },
-    "inf2cat": { "path": "inf2cat" },
-
-    "windbg": { "path": "windbg" },
-    "cdb": { "path": "cdb" }
+    "python": {
+      "path": "python"
+    },
+    "git": {
+      "path": "git"
+    },
+    "cmake": {
+      "path": "cmake"
+    },
+    "ninja": {
+      "path": "ninja"
+    },
+    "flutter": {
+      "path": "flutter"
+    },
+    "dart": {
+      "path": "dart"
+    },
+    "gradle": {
+      "path": "gradle"
+    },
+    "java": {
+      "path": "java",
+      "args": []
+    },
+    "node": {
+      "path": "node"
+    },
+    "aoci": {
+      "path": "aoci"
+    },
+    "powershell": {
+      "path": "powershell"
+    },
+    "pwsh": {
+      "path": "pwsh"
+    },
+    "bash": {
+      "path": "bash"
+    },
+    "clang": {
+      "path": "clang"
+    },
+    "clangd": {
+      "path": "clangd"
+    },
+    "gcc": {
+      "path": "gcc"
+    },
+    "gpp": {
+      "path": "g++"
+    },
+    "openssl": {
+      "path": "openssl"
+    },
+    "signtool": {
+      "path": "signtool"
+    },
+    "makecat": {
+      "path": "makecat"
+    },
+    "inf2cat": {
+      "path": "inf2cat"
+    },
+    "windbg": {
+      "path": "windbg"
+    },
+    "cdb": {
+      "path": "cdb"
+    }
   },
-
   "sdk": {
     "_comment": [
       "第三方 SDK 登记区。**路径只作记录与查询，不自动加入编译路径**——",
@@ -91,12 +126,10 @@
       "这里的值供排查、文档、新设备对照使用。",
       "脚本要取用：tc.sdk('vst3') 等。留空 = 本机未安装。"
     ],
-
     "vst3": "",
     "vst2": "",
     "asio": "",
     "steinberg_root": "",
-
     "voicemeeter": "",
     "projectm": "",
     "projectm_windows_x64_msvc": "",
@@ -104,16 +137,13 @@
     "projectm_linux_x64": "",
     "projectm_macos_x64": "",
     "projectm_macos_arm64": "",
-
     "juce_windows": "",
     "juce_linux": "",
     "juce_osx": "",
-
     "vulkan": "",
     "opencl": "",
     "msys64": "",
     "openssl_win64": "",
-
     "vs_root": "",
     "msvc_version": "",
     "windows_sdk_root": "",
@@ -121,14 +151,12 @@
     "wdk_root": "",
     "wdk_version": ""
   },
-
   "android": {
     "_comment": "留空则用 ANDROID_HOME / ANDROID_SDK_ROOT / ANDROID_NDK_ROOT / JAVA_HOME 环境变量。",
     "sdk_root": "",
     "ndk_root": "",
     "java_home": ""
   },
-
   "env": {
     "_comment": [
       "额外环境变量：值为字符串则设置，值为 null 则删除。",
@@ -138,8 +166,67 @@
       "导致本仓自己的 git 调用无法传参——这条曾被 test_run_behaviour 抓到。"
     ]
   },
-
   "vars": {
     "_comment": "任意自定义变量，脚本里 tc.var('名字') 取。"
+  },
+  "artifacts": {
+    "_README": [
+      "构建产物登记 —— 让 test/打包能自动找到产物，不必在命令行手工设环境变量。",
+      "",
+      "解析优先级（tools/lib/toolchain.py: resolve_artifact）：",
+      "  1. 同名环境变量（显式指定，最高）",
+      "  2. 本文件 / toolchain.local.json 的路径（local 已深合并进来）",
+      "  3. 自动探测（按 basename 在 build/ dist/ 下找）",
+      "  4. 都没有 → 空串（调用方据此 SKIP，不误报 FAIL）",
+      "",
+      "路径可为相对（基于仓库根）或绝对。平台键：windows / linux / macos，",
+      "缺省用 default。env 键写该产物对应的环境变量名——已设置时绝不覆盖。"
+    ],
+    "projectm_bridge": {
+      "env": "AURADSP_PM_BRIDGE_DLL",
+      "windows": "build/projectm-bridge/Release/auradsp_projectm_bridge.dll",
+      "linux": "build/projectm-bridge/libauradsp_projectm_bridge.so",
+      "basename": "auradsp_projectm_bridge.*"
+    },
+    "projectm_sdk_bin": {
+      "env": "AURADSP_PM_SDK_BIN",
+      "windows": "build/projectm-sdk/windows-x64-msvc/install/bin",
+      "linux": "build/projectm-sdk/linux-x64/install/lib"
+    },
+    "engine_windows": {
+      "windows": "build/windows/Release/auradsp_engine.dll",
+      "basename": "auradsp_engine.dll"
+    },
+    "engine_linux": {
+      "linux": "build/linux/out/Release/libauradsp_engine.so",
+      "basename": "libauradsp_engine.so"
+    },
+    "plugin_host_x86": {
+      "windows": "build/windows/Release/plugin_host_x86.exe",
+      "basename": "plugin_host_x86.exe"
+    }
+  },
+  "signing": {
+    "_README": [
+      "发布签名配置（2026-12-15）。真实值写 toolchain.local.json（不入库）。",
+      "",
+      "优先级：命令行 --signature-mode 等 > 环境变量 > 本配置。",
+      "  * 环境变量四件套：AURADSP_KEYSTORE / AURADSP_KEYSTORE_PASSWORD /",
+      "    AURADSP_KEY_ALIAS / AURADSP_KEY_PASSWORD（CI 与向后兼容用）",
+      "  * 推荐用 *_password_cmd 而非明文密码：执行命令取其 stdout 首行作密码。",
+      "",
+      "behavior:",
+      "  * 本地 `--platform android --build`：缺密钥时 WARN + 回退 debug 签名",
+      "  * `--platform android --build --signature-mode production`：",
+      "    缺密钥**硬失败**（防止 debug 签名溜进发布产物）"
+    ],
+    "android": {
+      "keystore": "",
+      "key_alias": "",
+      "store_password": "",
+      "key_password": "",
+      "store_password_cmd": "",
+      "key_password_cmd": ""
+    }
   }
 }

@@ -1750,11 +1750,6 @@
   "milkdropEmptyColumn": "Empty",
   "milkdropPresetLibrary": "Preset Library",
   "milkdropAddPresetDirectory": "Add MilkDrop Preset Folder",
-  "milkdropBuiltinRoot": "Built-in",
-  "milkdropFolderColumn": "Folders",
-  "milkdropEmptyColumn": "Empty",
-  "milkdropPresetLibrary": "Preset Library",
-  "milkdropAddPresetDirectory": "Add MilkDrop Preset Folder",
   "androidModeRoot": "Root",
   "androidModeRootless": "Rootless",
   "androidModePlain": "Exclusive",
@@ -1784,7 +1779,13 @@
   "androidModeClassicDesc": "Takes over all system sound; no background service needed once the module is in",
   "androidModeEnhancedDesc": "Only the apps on the list are processed; everything else plays untouched",
   "androidEnhancedAttached": "{count} app session(s) attached",
-  "@androidEnhancedAttached": {"placeholders": {"count": {"type": "int"}}},
+  "@androidEnhancedAttached": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "androidEnhancedAllHint": "None selected = process everything",
   "androidModeClassicHint": "While on, all system audio is processed by AuraDSP; turn the power off to restore the original sound.",
   "androidRootUnavailableHint": "No root or system module detected yet: install the AuraDSP Engine module (Magisk / KSU) first, and grant this app root permission.",
@@ -1812,5 +1813,7 @@
   "androidUsbDacTitle": "HiFi USB DAC Direct",
   "androidUsbDacReserved": "Direct output hook reserved (M-A6)",
   "androidEngineReadyStatus": "Local engine ready (Rootless capture can start)",
-  "androidEngineLoadingStatus": "Initializing local DSP core"
+  "androidEngineLoadingStatus": "Initializing local DSP core",
+  "visualizerPrevPreset": "Previous preset",
+  "visualizerNextPreset": "Next preset"
 }

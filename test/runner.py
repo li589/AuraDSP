@@ -34,6 +34,32 @@ TEST_DIR = os.path.join(ROOT_DIR, "test")
 SMOKE_DIR = os.path.join(TEST_DIR, "smoke")
 UI_DIR = os.path.join(TEST_DIR, "ui")
 
+# 构建产物自动注入（2026-12-15 业主口径）：跑冒烟不该要求在命令行先设一堆
+# 环境变量。这里按 toolchain.json 的 artifacts 段把能解析到的产物写进环境，
+# **已存在的不覆盖**（显式指定优先）。解析不到的跳过，对应 smoke 维持
+# SKIP 语义，不误报 FAIL。
+_ARTIFACT_REPORT = {}
+
+
+def _inject_artifacts() -> None:
+    """把 toolchain 登记的构建产物注入环境；失败静默（不影响跑测试）。"""
+    try:
+        sys.path.insert(0, os.path.join(ROOT_DIR, "tools", "lib"))
+        import toolchain  # noqa: PLC0415
+        applied = toolchain.export_artifacts_env()
+        # projectM SDK 目录还要进 PATH（DLL 依赖解析需要）
+        sdk_bin = toolchain.resolve_artifact("projectm_sdk_bin")
+        if sdk_bin and sdk_bin not in os.environ.get("PATH", ""):
+            os.environ["PATH"] = sdk_bin + os.pathsep + os.environ.get("PATH", "")
+        _ARTIFACT_REPORT.update(applied)
+        if sdk_bin:
+            _ARTIFACT_REPORT["(PATH) projectm_sdk_bin"] = sdk_bin
+    except Exception:  # noqa: BLE001
+        pass
+
+
+_inject_artifacts()
+
 # M5（2026-10-29）平台标记：'windows' = 依赖 Win32 / 引擎 DLL / 注册表 / COM；
 # 'any' = 纯源码扫描，可在任意平台运行。
 # S1（2026-11-01）口径翻转：旧口径「未列出默认 windows」会让新加的跨平台

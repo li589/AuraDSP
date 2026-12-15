@@ -168,6 +168,102 @@ class _VisualizerPageState extends State<VisualizerPage> {
     }
   }
 
+  /// 应用一个 MilkDrop 预设（原内联 lambda 抽出，供点击与上/下切换共用）。
+  void _applyMilkdropPreset(MilkdropPreset preset) {
+    _milkdropPickGeneration++;
+    MilkdropPreset.remember(preset);
+    final cfg = widget.model.visualizerConfig.value;
+    // 内置预设存可移植引用而非绝对路径：AppImage 挂载目录每次启动都变、
+    // 安装目录也可能被搬动，绝对路径下次启动必然失效（2026-12-09 定罪）。
+    final root = _builtinRoot;
+    final persistPath = preset.isBuiltin && root != null
+        ? (MilkdropPreset.portableRefFor(preset.filePath, root) ??
+            preset.filePath)
+        : preset.filePath;
+    widget.model.applyVisualizerEdit(
+      cfg.copyWith(
+        style: VisualizerStyle.projectM,
+        milkdropPresetPath: persistPath,
+      ),
+    );
+  }
+
+  /// 拍平的预设序列（跨分类，顺序与底栏菜单一致：Common 最前、
+  /// 其余按分类 label 字母序）。
+  List<MilkdropPreset> get _flatMilkdropPresets {
+    final groups = <String, List<MilkdropPreset>>{};
+    for (final preset in _milkdropPresets) {
+      final category = preset.category.trim();
+      final key = '${preset.isLooseFile ? 'file' : 'dir'}:$category';
+      groups.putIfAbsent(key, () => <MilkdropPreset>[]).add(preset);
+    }
+    final keys = groups.keys.toList()
+      ..sort((a, b) {
+        final aLoose = a.startsWith('file:');
+        final bLoose = b.startsWith('file:');
+        if (aLoose != bLoose) return aLoose ? -1 : 1;
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      });
+    final out = <MilkdropPreset>[];
+    for (final k in keys) {
+      final list = groups[k]!
+        ..sort((x, y) => x.name.toLowerCase().compareTo(y.name.toLowerCase()));
+      out.addAll(list);
+    }
+    return out;
+  }
+
+  /// 上一个 / 下一个预设（2026-12-16 业主裁定）。
+  ///
+  /// **只在 MilkDrop 库内移动**（可跨分类），绝不跳到原生可视化。
+  /// 走到头/尾时循环。
+  void _stepMilkdropPreset(int delta) {
+    final all = _flatMilkdropPresets;
+    if (all.isEmpty) return;
+    final currentPath = widget.model.visualizerConfig.value.milkdropPresetPath;
+    var index = -1;
+    if (currentPath != null && currentPath.isNotEmpty) {
+      index = all.indexWhere((p) => p.matchesReference(currentPath));
+    }
+    final next = index < 0
+        ? (delta > 0 ? 0 : all.length - 1)
+        : (index + delta + all.length) % all.length;
+    _applyMilkdropPreset(all[next]);
+  }
+
+  void _prevPreset() {
+    // 原生页：在 VisualizerStyle 内循环（不跳到 MilkDrop）。
+    final style = widget.model.visualizerConfig.value.style;
+    if (style != VisualizerStyle.projectM) {
+      _stepNativeStyle(-1);
+      return;
+    }
+    _stepMilkdropPreset(-1);
+  }
+
+  void _nextPreset() {
+    final style = widget.model.visualizerConfig.value.style;
+    if (style != VisualizerStyle.projectM) {
+      _stepNativeStyle(1);
+      return;
+    }
+    _stepMilkdropPreset(1);
+  }
+
+  /// 原生可视化在 VisualizerStyle 内循环（跳过 projectM 这个「库入口」）。
+  void _stepNativeStyle(int delta) {
+    final all = VisualizerStyle.values
+        .where((s) => s != VisualizerStyle.projectM)
+        .toList(growable: false);
+    if (all.isEmpty) return;
+    final cur = widget.model.visualizerConfig.value.style;
+    var i = all.indexOf(cur);
+    if (i < 0) i = 0;
+    final next = all[(i + delta + all.length) % all.length];
+    final cfg = widget.model.visualizerConfig.value;
+    widget.model.applyVisualizerEdit(cfg.copyWith(style: next));
+  }
+
   void _toggleLyrics() {
     final cfg = widget.model.visualizerConfig.value;
     // 歌词显示开关只控制舞台覆盖层；媒体监听常驻（AppShell 启动即开，
@@ -597,31 +693,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
                                 onPickMilkdropFile: _pickMilkdropPreset,
                                 onPickMilkdropFolder: _pickMilkdropDirectory,
                                 milkdropPresets: _milkdropPresets,
-                                onSelectMilkdropPreset: (preset) {
-                                  _milkdropPickGeneration++;
-                                  MilkdropPreset.remember(preset);
-                                  final cfg =
-                                      widget.model.visualizerConfig.value;
-                                  // 内置预设存可移植引用而非绝对路径：
-                                  // AppImage 挂载目录每次启动都变、安装
-                                  // 目录也可能被搬动，绝对路径下次启动
-                                  // 必然失效（2026-12-09 定罪）。
-                                  final root = _builtinRoot;
-                                  final persistPath =
-                                      preset.isBuiltin && root != null
-                                      ? (MilkdropPreset.portableRefFor(
-                                              preset.filePath,
-                                              root,
-                                            ) ??
-                                            preset.filePath)
-                                      : preset.filePath;
-                                  widget.model.applyVisualizerEdit(
-                                    cfg.copyWith(
-                                      style: VisualizerStyle.projectM,
-                                      milkdropPresetPath: persistPath,
-                                    ),
-                                  );
-                                },
+                                onSelectMilkdropPreset: _applyMilkdropPreset,
+                                onPrevPreset: _prevPreset,
+                                onNextPreset: _nextPreset,
                                 mediaSync: _mediaSync,
                                 emptyText: l.noAudio,
                                 active: active,

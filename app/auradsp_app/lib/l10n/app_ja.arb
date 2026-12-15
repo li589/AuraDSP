@@ -1749,11 +1749,6 @@
   "milkdropEmptyColumn": "空",
   "milkdropPresetLibrary": "プリセットライブラリ",
   "milkdropAddPresetDirectory": "MilkDrop プリセットフォルダを追加",
-  "milkdropBuiltinRoot": "内蔵",
-  "milkdropFolderColumn": "フォルダ",
-  "milkdropEmptyColumn": "空",
-  "milkdropPresetLibrary": "プリセットライブラリ",
-  "milkdropAddPresetDirectory": "MilkDrop プリセットフォルダを追加",
   "androidModeRoot": "Root",
   "androidModeRootless": "Rootless",
   "androidModePlain": "通常独占",
@@ -1783,7 +1778,13 @@
   "androidModeClassicDesc": "モジュール登録でシステム全体を処理（常駐サービス不要）",
   "androidModeEnhancedDesc": "アプリ別リストで個別接続、リスト外は素通し",
   "androidEnhancedAttached": "{count} 個のアプリセッションに接続中",
-  "@androidEnhancedAttached": {"placeholders": {"count": {"type": "int"}}},
+  "@androidEnhancedAttached": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "androidEnhancedAllHint": "未選択 = すべてのアプリを処理",
   "androidModeClassicHint": "オンの間、システム全体の音声は AuraDSP で処理されます。電源を切ると元の音声に戻ります。",
   "androidRootUnavailableHint": "Root 権限またはシステムモジュールが見つかりません。AuraDSP Engine（Magisk / KSU）モジュールをインストールし、Root を許可してください。",
@@ -1811,5 +1812,7 @@
   "androidUsbDacTitle": "HiFi USB DAC ダイレクト",
   "androidUsbDacReserved": "専用出力パス予約済み（M-A6 予定）",
   "androidEngineReadyStatus": "ローカルエンジン準備完了（Rootless キャプチャを開始できます）",
-  "androidEngineLoadingStatus": "ローカル DSP コアを初期化中"
+  "androidEngineLoadingStatus": "ローカル DSP コアを初期化中",
+  "visualizerPrevPreset": "前のプリセット",
+  "visualizerNextPreset": "次のプリセット"
 }

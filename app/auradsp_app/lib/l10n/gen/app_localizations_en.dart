@@ -4312,4 +4312,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidEngineLoadingStatus => 'Initializing local DSP core';
+
+  @override
+  String get visualizerPrevPreset => 'Previous preset';
+
+  @override
+  String get visualizerNextPreset => 'Next preset';
 }
