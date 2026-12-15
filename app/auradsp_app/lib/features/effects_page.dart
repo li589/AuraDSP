@@ -479,7 +479,7 @@ class _ValueSliderState extends State<ValueSlider> {
             style:
                 monoOf(p, size: 12, color: widget.enabled ? p.text : p.textDim),
           ),
-          base: 20,
+          base: 0, // 指针环境不撑高，触屏抬到 44
         ),
       ),
     );
