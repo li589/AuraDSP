@@ -635,7 +635,13 @@ class _AdvancedSectionState extends State<AdvancedSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MouseRegion(
+        Semantics(
+          // UX-LIB-22：折叠头语义（按钮+展开态+标题）。
+          button: true,
+          expanded: _open,
+          label: l.advanced,
+          onTap: () => setState(() => _open = !_open),
+          child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -680,6 +686,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
               ],
               ),
             ),
+          ),
           ),
         ),
         AnimatedCrossFade(
@@ -1214,7 +1221,13 @@ class AuraChoiceChip extends StatelessWidget {
     // 录制接入约定见 debug_trace.dart 的 baseControlTraceId：带 key 才自报。
     final traceId = baseControlTraceId(key);
     registerBaseControl(traceId, widget: 'choice');
-    return InkWell(
+    return Semantics(
+      // UX-LIB-21：选择 chip 语义（按钮+选中态+标签）。
+      button: onTap != null,
+      selected: selected,
+      enabled: onTap != null,
+      label: label,
+      child: InkWell(
       // 未接 key 才退化为 tap（只留可读 label）；接了 key 的只出 control.hit。
       onTap: onTap == null
           ? null
@@ -1247,6 +1260,7 @@ class AuraChoiceChip extends StatelessWidget {
           style: monoOf(p, size: 11, color: selected ? p.accent : p.textDim),
         ),
         ),
+      ),
       ),
     );
   }

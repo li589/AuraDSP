@@ -4529,4 +4529,40 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get libCompileEmpty =>
       'The script is empty; write some code before compiling';
+
+  @override
+  String get libScrollLeft => 'Scroll categories left';
+
+  @override
+  String get libScrollRight => 'Scroll categories right';
+
+  @override
+  String get libDropdownSelect => 'Please select';
+
+  @override
+  String get libShellLockedTip => 'Built-in, read-only';
+
+  @override
+  String get libChannelFL => 'Front Left';
+
+  @override
+  String get libChannelFR => 'Front Right';
+
+  @override
+  String get libChannelC => 'Center';
+
+  @override
+  String get libChannelLFE => 'Low Frequency Effects';
+
+  @override
+  String get libChannelSL => 'Surround Left';
+
+  @override
+  String get libChannelSR => 'Surround Right';
+
+  @override
+  String get libChannelBL => 'Back Left';
+
+  @override
+  String get libChannelBR => 'Back Right';
 }

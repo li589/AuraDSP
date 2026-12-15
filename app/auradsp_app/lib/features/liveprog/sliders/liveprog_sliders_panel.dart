@@ -82,6 +82,18 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
 
   static const _channels8 = ['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR'];
 
+  /// UX-LIB-25：声道码全称 tooltip。
+  String _channelName(AppLocalizations l, String code) => switch (code) {
+    'FL' => l.libChannelFL,
+    'FR' => l.libChannelFR,
+    'C' => l.libChannelC,
+    'LFE' => l.libChannelLFE,
+    'SL' => l.libChannelSL,
+    'SR' => l.libChannelSR,
+    'BL' => l.libChannelBL,
+    _ => l.libChannelBR,
+  };
+
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
@@ -490,7 +502,12 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
         children: [
           SizedBox(
             width: 50,
-            child: Text(
+            child: Tooltip(
+              message: _channelName(
+                AppLocalizations.of(context)!,
+                channelCode,
+              ),
+              child: Text(
               channelCode,
               style:
                   monoOf(
@@ -502,6 +519,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                         ? FontWeight.bold
                         : FontWeight.normal,
                   ),
+              ),
             ),
           ),
           Expanded(
@@ -623,7 +641,12 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
         children: [
           SizedBox(
             width: 50,
-            child: Text(
+            child: Tooltip(
+              message: _channelName(
+                AppLocalizations.of(context)!,
+                channelCode,
+              ),
+              child: Text(
               channelCode,
               style:
                   monoOf(
@@ -635,6 +658,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                         ? FontWeight.bold
                         : FontWeight.normal,
                   ),
+              ),
             ),
           ),
           Expanded(

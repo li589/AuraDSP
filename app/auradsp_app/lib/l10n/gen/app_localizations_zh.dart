@@ -4302,4 +4302,40 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get libCompileEmpty => '脚本为空，先写点代码再编译';
+
+  @override
+  String get libScrollLeft => '向左滚动分类';
+
+  @override
+  String get libScrollRight => '向右滚动分类';
+
+  @override
+  String get libDropdownSelect => '请选择';
+
+  @override
+  String get libShellLockedTip => '内置只读';
+
+  @override
+  String get libChannelFL => '前左';
+
+  @override
+  String get libChannelFR => '前右';
+
+  @override
+  String get libChannelC => '中置';
+
+  @override
+  String get libChannelLFE => '低频效果';
+
+  @override
+  String get libChannelSL => '环绕左';
+
+  @override
+  String get libChannelSR => '环绕右';
+
+  @override
+  String get libChannelBL => '后左';
+
+  @override
+  String get libChannelBR => '后右';
 }

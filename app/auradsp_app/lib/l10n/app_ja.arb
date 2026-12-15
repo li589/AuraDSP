@@ -1919,5 +1919,17 @@
   "libManualEnglishNote": "マニュアル本文は現在英語です",
   "libPathBrowseFailed": "システムピッカーを開けませんでした。パスを手入力してください",
   "libChoiceMustPick": "まず選択してください",
-  "libCompileEmpty": "スクリプトが空です。コードを書いてからコンパイルしてください"
+  "libCompileEmpty": "スクリプトが空です。コードを書いてからコンパイルしてください",
+  "libScrollLeft": "カテゴリを左へスクロール",
+  "libScrollRight": "カテゴリを右へスクロール",
+  "libDropdownSelect": "選択してください",
+  "libShellLockedTip": "内蔵（読み取り専用）",
+  "libChannelFL": "フロント左",
+  "libChannelFR": "フロント右",
+  "libChannelC": "センター",
+  "libChannelLFE": "LFE",
+  "libChannelSL": "サラウンド左",
+  "libChannelSR": "サラウンド右",
+  "libChannelBL": "リア左",
+  "libChannelBR": "リア右"
 }

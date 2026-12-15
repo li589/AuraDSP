@@ -1920,5 +1920,17 @@
   "libManualEnglishNote": "Manual text is currently in English",
   "libPathBrowseFailed": "Could not open the system picker; please type the path",
   "libChoiceMustPick": "Please make a choice first",
-  "libCompileEmpty": "The script is empty; write some code before compiling"
+  "libCompileEmpty": "The script is empty; write some code before compiling",
+  "libScrollLeft": "Scroll categories left",
+  "libScrollRight": "Scroll categories right",
+  "libDropdownSelect": "Please select",
+  "libShellLockedTip": "Built-in, read-only",
+  "libChannelFL": "Front Left",
+  "libChannelFR": "Front Right",
+  "libChannelC": "Center",
+  "libChannelLFE": "Low Frequency Effects",
+  "libChannelSL": "Surround Left",
+  "libChannelSR": "Surround Right",
+  "libChannelBL": "Back Left",
+  "libChannelBR": "Back Right"
 }

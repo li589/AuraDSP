@@ -69,6 +69,29 @@ class LiveprogIdeToolbar extends StatelessWidget {
     required this.onToggleEditorExpand,
   });
 
+  /// UX-LIB-23：禁用态点按给原因（触屏无 hover，Tooltip 不可达）。
+  Widget _disabledReasonTap(
+    BuildContext context, {
+    required bool enabled,
+    required String reason,
+    required Widget child,
+  }) {
+    if (enabled) return child;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (reason.isEmpty) return;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(reason),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      },
+      child: IgnorePointer(child: child),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
@@ -93,8 +116,10 @@ class LiveprogIdeToolbar extends StatelessWidget {
           message: canApply
               ? ''
               : (isCompiling ? l.lpCompiling : l.lpTooltipCompileFirst),
-          child: IgnorePointer(
-            ignoring: !canApply,
+          child: _disabledReasonTap(
+            context,
+            enabled: canApply,
+            reason: isCompiling ? l.lpCompiling : l.lpTooltipCompileFirst,
             child: Opacity(
               opacity: canApply ? 1.0 : 0.4,
               child: AuraChip(
@@ -114,8 +139,12 @@ class LiveprogIdeToolbar extends StatelessWidget {
           message: isApplied
               ? l.lpTooltipUnapplyToCompile
               : (isCompiling ? l.lpCompiling : ''),
-          child: IgnorePointer(
-            ignoring: !canCompile,
+          child: _disabledReasonTap(
+            context,
+            enabled: canCompile,
+            reason: isApplied
+                ? l.lpTooltipUnapplyToCompile
+                : l.lpCompiling,
             child: Opacity(
               opacity: canCompile ? 1.0 : 0.4,
               child: AuraChip(
@@ -273,8 +302,10 @@ class LiveprogIdeToolbar extends StatelessWidget {
           message: canApply
               ? ''
               : (isCompiling ? l.lpCompiling : l.lpTooltipCompileFirst),
-          child: IgnorePointer(
-            ignoring: !canApply,
+          child: _disabledReasonTap(
+            context,
+            enabled: canApply,
+            reason: isCompiling ? l.lpCompiling : l.lpTooltipCompileFirst,
             child: Opacity(
               opacity: canApply ? 1.0 : 0.4,
               child: AuraChip(
@@ -292,8 +323,12 @@ class LiveprogIdeToolbar extends StatelessWidget {
           message: isApplied
               ? l.lpTooltipUnapplyToCompile
               : (isCompiling ? l.lpCompiling : ''),
-          child: IgnorePointer(
-            ignoring: !canCompile,
+          child: _disabledReasonTap(
+            context,
+            enabled: canCompile,
+            reason: isApplied
+                ? l.lpTooltipUnapplyToCompile
+                : l.lpCompiling,
             child: Opacity(
               opacity: canCompile ? 1.0 : 0.4,
               child: AuraChip(
@@ -448,7 +483,10 @@ class LiveprogIdeToolbar extends StatelessWidget {
   }
 
   void _showEditMenu(BuildContext context, AuraPalette p, AppLocalizations l) {
-    _showActionMenu<LiveprogEditAction>(context, p, l.lpMenuEdit, [
+    _showActionMenu<LiveprogEditAction>(context, p, l.lpMenuEdit, checked: {
+      if (isFindReplaceOpen) LiveprogEditAction.findReplace,
+      if (isOutlineOpen) LiveprogEditAction.toggleOutline,
+    }, [
       (
         LiveprogEditAction.findReplace,
         l.lpEditFindReplace,
@@ -477,8 +515,9 @@ class LiveprogIdeToolbar extends StatelessWidget {
     AuraPalette p,
     String title,
     List<(T, String, IconData)> actions,
-    ValueChanged<T> onSelected,
-  ) {
+    ValueChanged<T> onSelected, {
+    Set<T> checked = const {},
+  }) {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: p.panelRaised,
@@ -487,10 +526,23 @@ class LiveprogIdeToolbar extends StatelessWidget {
         child: ListView(
           shrinkWrap: true,
           children: [
+            // UX-LIB-23：移动菜单补标题头与勾选态（与桌面菜单同口径）。
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AuraSpace.md,
+                AuraSpace.xs,
+                AuraSpace.md,
+                AuraSpace.sm,
+              ),
+              child: Text(title, style: sectionOf(p)),
+            ),
             for (final (value, label, icon) in actions)
               ListTile(
                 leading: Icon(icon, color: p.textDim),
                 title: Text(label, style: labelOf(p)),
+                trailing: checked.contains(value)
+                    ? Icon(Icons.check_rounded, color: p.accent)
+                    : null,
                 onTap: () {
                   Navigator.pop(sheetContext);
                   onSelected(value);
@@ -546,13 +598,11 @@ class LiveprogIdeToolbar extends StatelessWidget {
         Expanded(child: Text(text, style: labelOf(p, size: 12.5))),
         if (checked != null) ...[
           const SizedBox(width: 8),
-          Icon(
-            checked
-                ? Icons.check_rounded
-                : Icons.check_box_outline_blank_rounded,
-            size: 14,
-            color: checked ? p.accent : p.textDim.withValues(alpha: 0.3),
-          ),
+          // UX-LIB-25：勾选态只用对勾，未选留同尺寸空位（不混排方框）。
+          if (checked)
+            Icon(Icons.check_rounded, size: 14, color: p.accent)
+          else
+            const SizedBox(width: 14, height: 14),
         ],
       ],
     );

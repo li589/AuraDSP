@@ -1015,7 +1015,13 @@ class AuraSwitch extends StatelessWidget {
     final hitH = context.touchTargetAtLeast(40);
     final traceId = baseControlTraceId(key);
     registerBaseControl(traceId, widget: 'auraSwitch');
-    return MouseRegion(
+    return Semantics(
+      // UX-LIB-21：开关语义（读屏播报开/关与可用态）。
+      button: true,
+      toggled: value,
+      enabled: enabled,
+      onTap: enabled ? () => onChanged!(!value) : null,
+      child: MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1065,6 +1071,7 @@ class AuraSwitch extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -1221,6 +1228,14 @@ class AuraSegmented<T> extends StatelessWidget {
                                 ),
                               ),
                             );
+                            // UX-LIB-21：分段语义（选中态+标签）。
+                            btn = Semantics(
+                              button: true,
+                              selected: k == i,
+                              enabled: enabled,
+                              label: segments[k].label,
+                              child: btn,
+                            );
                             final tip = segments[k].tooltip;
                             if (tip != null && tip.isNotEmpty) {
                               return Tooltip(
@@ -1365,7 +1380,13 @@ class _AuraChipState extends State<AuraChip>
     final traceId = baseControlTraceId(widget.key);
     registerBaseControl(traceId, widget: 'chip');
 
-    return MouseRegion(
+    return Semantics(
+      // UX-LIB-21：chip 语义（按钮+选中态+标签）。
+      button: widget.onTap != null,
+      selected: widget.selected,
+      enabled: widget.onTap != null,
+      label: widget.label,
+      child: MouseRegion(
       cursor: widget.onTap == null
           ? MouseCursor.defer
           : SystemMouseCursors.click,
@@ -1458,6 +1479,7 @@ class _AuraChipState extends State<AuraChip>
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -1618,12 +1640,13 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
       }
     }
 
-    // 3. 防御性安全值校验：确保选中的 value 在有效项中
+    // 3. UX-LIB-24：value 不在 items 时显示占位，不再冒充首项
+    // （显示值与真实值不符会误导用户以为已选中首项）。
     final effectiveValue =
         (widget.value != null &&
             uniqueItems.any((it) => it.value == widget.value))
         ? widget.value
-        : (uniqueItems.isNotEmpty ? uniqueItems.first.value : null);
+        : null;
 
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -1642,6 +1665,11 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
         child: DropdownButtonHideUnderline(
           child: DropdownButton<T>(
             value: effectiveValue,
+            hint: Text(
+              widget.hint ?? l10nOf(context).libDropdownSelect,
+              style: monoOf(p, size: 12, color: p.textDim),
+              overflow: TextOverflow.ellipsis,
+            ),
             items: uniqueItems,
             onChanged: enabled
                 ? (v) {

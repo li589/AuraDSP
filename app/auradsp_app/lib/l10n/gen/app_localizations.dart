@@ -8172,6 +8172,78 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'脚本为空，先写点代码再编译'**
   String get libCompileEmpty;
+
+  /// No description provided for @libScrollLeft.
+  ///
+  /// In zh, this message translates to:
+  /// **'向左滚动分类'**
+  String get libScrollLeft;
+
+  /// No description provided for @libScrollRight.
+  ///
+  /// In zh, this message translates to:
+  /// **'向右滚动分类'**
+  String get libScrollRight;
+
+  /// No description provided for @libDropdownSelect.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择'**
+  String get libDropdownSelect;
+
+  /// No description provided for @libShellLockedTip.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置只读'**
+  String get libShellLockedTip;
+
+  /// No description provided for @libChannelFL.
+  ///
+  /// In zh, this message translates to:
+  /// **'前左'**
+  String get libChannelFL;
+
+  /// No description provided for @libChannelFR.
+  ///
+  /// In zh, this message translates to:
+  /// **'前右'**
+  String get libChannelFR;
+
+  /// No description provided for @libChannelC.
+  ///
+  /// In zh, this message translates to:
+  /// **'中置'**
+  String get libChannelC;
+
+  /// No description provided for @libChannelLFE.
+  ///
+  /// In zh, this message translates to:
+  /// **'低频效果'**
+  String get libChannelLFE;
+
+  /// No description provided for @libChannelSL.
+  ///
+  /// In zh, this message translates to:
+  /// **'环绕左'**
+  String get libChannelSL;
+
+  /// No description provided for @libChannelSR.
+  ///
+  /// In zh, this message translates to:
+  /// **'环绕右'**
+  String get libChannelSR;
+
+  /// No description provided for @libChannelBL.
+  ///
+  /// In zh, this message translates to:
+  /// **'后左'**
+  String get libChannelBL;
+
+  /// No description provided for @libChannelBR.
+  ///
+  /// In zh, this message translates to:
+  /// **'后右'**
+  String get libChannelBR;
 }
 
 class _AppLocalizationsDelegate

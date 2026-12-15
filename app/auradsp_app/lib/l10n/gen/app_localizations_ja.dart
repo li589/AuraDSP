@@ -4352,4 +4352,40 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get libCompileEmpty => 'スクリプトが空です。コードを書いてからコンパイルしてください';
+
+  @override
+  String get libScrollLeft => 'カテゴリを左へスクロール';
+
+  @override
+  String get libScrollRight => 'カテゴリを右へスクロール';
+
+  @override
+  String get libDropdownSelect => '選択してください';
+
+  @override
+  String get libShellLockedTip => '内蔵（読み取り専用）';
+
+  @override
+  String get libChannelFL => 'フロント左';
+
+  @override
+  String get libChannelFR => 'フロント右';
+
+  @override
+  String get libChannelC => 'センター';
+
+  @override
+  String get libChannelLFE => 'LFE';
+
+  @override
+  String get libChannelSL => 'サラウンド左';
+
+  @override
+  String get libChannelSR => 'サラウンド右';
+
+  @override
+  String get libChannelBL => 'リア左';
+
+  @override
+  String get libChannelBR => 'リア右';
 }

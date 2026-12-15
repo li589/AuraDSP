@@ -15,9 +15,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/design.dart';
 import '../../core/liveprog/eel_manual_registry.dart';
 import '../../core/theme.dart';
+import '../../core/ui_helpers.dart';
 import '../../ui/aura_dialog.dart';
 import '../../ui/wheel_scroll.dart';
-import '../widgets.dart';
 
 class EelManualPanel extends StatefulWidget {
   final ValueChanged<String>? onInsertSnippet;
@@ -136,21 +136,29 @@ class _EelManualPanelState extends State<EelManualPanel> {
     required AuraPalette p,
     required IconData icon,
     required VoidCallback onTap,
+    required String tooltip,
   }) {
-    return Material(
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: Material(
       color: p.panel,
       borderRadius: BorderRadius.circular(AuraRadius.xs),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AuraRadius.xs),
         child: Container(
-          width: 24,
-          height: 32,
+          width: context.touchTargetAtLeast(24),
+          height: context.touchTargetAtLeast(32),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AuraRadius.xs),
             border: Border.all(color: p.hairline),
           ),
           child: Icon(icon, size: 16, color: p.textDim),
+        ),
+      ),
         ),
       ),
     );
@@ -311,6 +319,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                       _buildScrollArrow(
                         p: p,
                         icon: Icons.chevron_left_rounded,
+                        tooltip: l.libScrollLeft,
                         onTap: () => _scrollCategories(-150),
                       ),
                       const SizedBox(width: 4),
@@ -391,6 +400,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                       _buildScrollArrow(
                         p: p,
                         icon: Icons.chevron_right_rounded,
+                        tooltip: l.libScrollRight,
                         onTap: () => _scrollCategories(150),
                       ),
                     ],

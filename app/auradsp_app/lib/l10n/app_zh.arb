@@ -2115,5 +2115,17 @@
   "libManualEnglishNote": "手册正文暂为英文",
   "libPathBrowseFailed": "打开系统选择器失败，请手动输入路径",
   "libChoiceMustPick": "请先做出选择",
-  "libCompileEmpty": "脚本为空，先写点代码再编译"
+  "libCompileEmpty": "脚本为空，先写点代码再编译",
+  "libScrollLeft": "向左滚动分类",
+  "libScrollRight": "向右滚动分类",
+  "libDropdownSelect": "请选择",
+  "libShellLockedTip": "内置只读",
+  "libChannelFL": "前左",
+  "libChannelFR": "前右",
+  "libChannelC": "中置",
+  "libChannelLFE": "低频效果",
+  "libChannelSL": "环绕左",
+  "libChannelSR": "环绕右",
+  "libChannelBL": "后左",
+  "libChannelBR": "后右"
 }

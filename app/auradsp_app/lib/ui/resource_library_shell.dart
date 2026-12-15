@@ -826,12 +826,15 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
         padding: EdgeInsets.fromLTRB(indent, AuraSpace.xs, AuraSpace.sm, 3),
         child: Row(
           children: [
-            Icon(
-              e.locked
-                  ? Icons.lock_outline_rounded
-                  : Icons.description_outlined,
-              size: 15,
-              color: inCommon ? p.textDim : p.accent,
+            Tooltip(
+              message: e.locked ? widget.l.libShellLockedTip : '',
+              child: Icon(
+                e.locked
+                    ? Icons.lock_outline_rounded
+                    : Icons.description_outlined,
+                size: 15,
+                color: inCommon ? p.textDim : p.accent,
+              ),
             ),
             const SizedBox(width: AuraSpace.sm),
             Expanded(
