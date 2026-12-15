@@ -263,7 +263,12 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
         AuraSpace.md,
         AuraSpace.xs,
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
+      contentPadding: const EdgeInsets.fromLTRB(
+        AuraSpace.md,
+        0,
+        AuraSpace.md,
+        AuraSpace.md,
+      ),
       actionsPadding: const EdgeInsets.fromLTRB(
         AuraSpace.md,
         AuraSpace.xs,
@@ -493,23 +498,32 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
       );
 
   Widget _buildSearch(AuraPalette p) {
+    // 边框口径（2026-12-15）：只设 border 时，TextField 未聚焦实际生效的是
+    // Material 默认 enabledBorder（高对比 outline 色），外圈会格外显眼。
+    // 这里把 border/enabledBorder/focusedBorder 三态一起降到 hairline，
+    // 并给一层极淡的填充，让搜索框靠底色区分而不是靠粗边框。
+    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AuraRadius.sm),
+          borderSide: BorderSide(color: color, width: width),
+        );
     return TextField(
       controller: _searchCtrl,
       style: labelOf(p),
       onChanged: (v) => setState(() => _query = v),
       decoration: InputDecoration(
         isDense: true,
+        filled: true,
+        fillColor: p.panelRaised.withValues(alpha: 0.5),
         prefixIcon: Icon(Icons.search_rounded, size: 18, color: p.textDim),
         hintText: widget.l.libShellSearchHint,
-        hintStyle: captionOf(p, color: p.textDim),
+        hintStyle: captionOf(p, color: p.textDim.withValues(alpha: 0.5)),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AuraSpace.xs,
           vertical: AuraSpace.sm,
         ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AuraRadius.sm),
-          borderSide: BorderSide(color: p.hairline),
-        ),
+        border: border(p.hairline, 1),
+        enabledBorder: border(p.hairline, 1),
+        focusedBorder: border(p.accent.withValues(alpha: 0.55), 1),
       ),
     );
   }
@@ -571,21 +585,28 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   }
 
   Widget _buildSaveNameField(AuraPalette p) {
+    // 与搜索框同口径：三态边框统一降到 hairline，避免默认 enabledBorder
+    // 的高对比 outline 抢视觉。
+    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AuraRadius.sm),
+          borderSide: BorderSide(color: color, width: width),
+        );
     return TextField(
       controller: _saveNameCtrl,
       style: monoOf(p, size: 12.5, color: p.text),
       decoration: InputDecoration(
         isDense: true,
+        filled: true,
+        fillColor: p.panelRaised.withValues(alpha: 0.5),
         hintText: 'my-script',
-        hintStyle: monoOf(p, size: 12.5, color: p.textDim),
+        hintStyle: monoOf(p, size: 12.5, color: p.textDim.withValues(alpha: 0.5)),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AuraSpace.md,
           vertical: AuraSpace.sm,
         ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AuraRadius.sm),
-          borderSide: BorderSide(color: p.hairline),
-        ),
+        border: border(p.hairline, 1),
+        enabledBorder: border(p.hairline, 1),
+        focusedBorder: border(p.accent.withValues(alpha: 0.55), 1),
       ),
     );
   }
