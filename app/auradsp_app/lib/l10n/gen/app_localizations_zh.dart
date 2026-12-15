@@ -3116,7 +3116,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get plugMountEmptyHint => '请在下方效果器库列表中选择已安装的 VST3 / CLAP 插件进行加载';
+  String get plugMountEmptyHint =>
+      '请在下方效果器库列表中选择已安装的 VST3 / CLAP / VST2 插件进行加载';
 
   @override
   String plugMountedTitleNamed(int n, String name) {
@@ -5059,4 +5060,94 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vizDisplayGoRestore => '点击回到标准布局';
+
+  @override
+  String get setUxConfirmResetTitle => '恢复默认配置？';
+
+  @override
+  String get setUxConfirmResetBody => '所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。';
+
+  @override
+  String get setUxConfirmClearTitle => '清除会话记忆？';
+
+  @override
+  String get setUxConfirmClearBody => '下次启动将使用默认设置，不再恢复上次的会话状态。此操作无法撤销。';
+
+  @override
+  String get setUxConfirmApoDetachTitle => '卸载已标记的 APO？';
+
+  @override
+  String get setUxConfirmApoDetachBody =>
+      '带叉标记的端点将卸载系统音效钩子并还原原始驱动配置，之后这些设备不再有全局音效。';
+
+  @override
+  String get setUxConfirmDriverTitle => '卸载虚拟声卡驱动？';
+
+  @override
+  String get setUxConfirmDriverBody => '卸载后虚拟声卡模式将不可用，需要时可重新安装。接下来还会弹出系统提权确认。';
+
+  @override
+  String get setUxConfirmAsioTitle => '注销 ASIO 驱动？';
+
+  @override
+  String get setUxConfirmAsioBody =>
+      '注销后宿主软件将看不到 AuraDSP ASIO 设备，需要时可重新注册。接下来还会弹出系统提权确认。';
+
+  @override
+  String get setUxConfirmRemoveDirTitle => '移除扫描目录？';
+
+  @override
+  String setUxConfirmRemoveDirBody(String path) {
+    return '将不再扫描 $path 中的插件。目录本身和里面的文件不会被删除。';
+  }
+
+  @override
+  String get setUxClearSearch => '清除搜索';
+
+  @override
+  String get setUxClose => '关闭';
+
+  @override
+  String get setUxOk => '知道了';
+
+  @override
+  String get setUxPathCopied => '路径已复制';
+
+  @override
+  String get setUxCopyPath => '复制路径';
+
+  @override
+  String get setUxDiagFmtResyncs => '格式重同步次数';
+
+  @override
+  String get setUxDiagPhaseResyncs => '相位校正次数';
+
+  @override
+  String get setUxDiagParamsFailed => '参数应用失败次数';
+
+  @override
+  String setUxDiagProc(String proc, String input, String output, String diff) {
+    return '处理调用 $proc 次 · 输入 $input · 输出 $output · 最大差 $diff';
+  }
+
+  @override
+  String get setUxApoStateNone => '未附加，点按加入待附加';
+
+  @override
+  String get setUxApoStateQueued => '待附加，点按取消';
+
+  @override
+  String get setUxApoStateAttached => '已附加生效，点按标记待卸载';
+
+  @override
+  String get setUxApoStateLocked => '已标记待卸载，点按取消标记';
+
+  @override
+  String get setUxModeUnavailableRoot => '此模式需要 Root 权限，当前设备未检测到。';
+
+  @override
+  String get setUxModeUnavailableModule => '此模式需要先安装配套模块。';
+
+  @override
+  String get setUxModeUnavailableShizuku => '此模式需要 Shizuku 正在运行并授权。';
 }

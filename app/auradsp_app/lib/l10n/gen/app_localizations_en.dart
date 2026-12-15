@@ -3293,7 +3293,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get plugMountEmptyHint =>
-      'Pick an installed VST3 / CLAP plugin from the library list below to load';
+      'Pick an installed VST3 / CLAP / VST2 plugin from the library list below to load';
 
   @override
   String plugMountedTitleNamed(int n, String name) {
@@ -5347,4 +5347,102 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vizDisplayGoRestore => 'Tap to restore standard layout';
+
+  @override
+  String get setUxConfirmResetTitle => 'Restore default settings?';
+
+  @override
+  String get setUxConfirmResetBody =>
+      'All settings return to their defaults and the current configuration is overwritten. This cannot be undone. Presets and plugin files are not affected.';
+
+  @override
+  String get setUxConfirmClearTitle => 'Clear session memory?';
+
+  @override
+  String get setUxConfirmClearBody =>
+      'The next launch uses default settings instead of restoring the last session. This cannot be undone.';
+
+  @override
+  String get setUxConfirmApoDetachTitle => 'Detach the marked APO endpoints?';
+
+  @override
+  String get setUxConfirmApoDetachBody =>
+      'Endpoints marked with a cross will have the system effects hook removed and their original driver configuration restored; those devices will no longer have global effects.';
+
+  @override
+  String get setUxConfirmDriverTitle =>
+      'Uninstall the virtual sound card driver?';
+
+  @override
+  String get setUxConfirmDriverBody =>
+      'Virtual sound card mode becomes unavailable after uninstalling; you can reinstall later. A system elevation prompt follows.';
+
+  @override
+  String get setUxConfirmAsioTitle => 'Unregister the ASIO driver?';
+
+  @override
+  String get setUxConfirmAsioBody =>
+      'Host apps will no longer see the AuraDSP ASIO device; you can register it again later. A system elevation prompt follows.';
+
+  @override
+  String get setUxConfirmRemoveDirTitle => 'Remove this scan folder?';
+
+  @override
+  String setUxConfirmRemoveDirBody(String path) {
+    return 'Plugins in $path will no longer be scanned. The folder and its files are not deleted.';
+  }
+
+  @override
+  String get setUxClearSearch => 'Clear search';
+
+  @override
+  String get setUxClose => 'Close';
+
+  @override
+  String get setUxOk => 'Got it';
+
+  @override
+  String get setUxPathCopied => 'Path copied';
+
+  @override
+  String get setUxCopyPath => 'Copy path';
+
+  @override
+  String get setUxDiagFmtResyncs => 'Format resyncs';
+
+  @override
+  String get setUxDiagPhaseResyncs => 'Phase corrections';
+
+  @override
+  String get setUxDiagParamsFailed => 'Failed parameter updates';
+
+  @override
+  String setUxDiagProc(String proc, String input, String output, String diff) {
+    return 'Process calls $proc · in $input · out $output · max diff $diff';
+  }
+
+  @override
+  String get setUxApoStateNone => 'Not attached; tap to queue for attach';
+
+  @override
+  String get setUxApoStateQueued => 'Queued for attach; tap to cancel';
+
+  @override
+  String get setUxApoStateAttached =>
+      'Attached and active; tap to mark for detach';
+
+  @override
+  String get setUxApoStateLocked => 'Marked for detach; tap to unmark';
+
+  @override
+  String get setUxModeUnavailableRoot =>
+      'This mode needs root, which was not detected on this device.';
+
+  @override
+  String get setUxModeUnavailableModule =>
+      'This mode needs the companion module installed first.';
+
+  @override
+  String get setUxModeUnavailableShizuku =>
+      'This mode needs Shizuku running and authorized.';
 }

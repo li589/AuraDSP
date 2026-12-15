@@ -5932,7 +5932,7 @@ abstract class AppLocalizations {
   /// No description provided for @plugMountEmptyHint.
   ///
   /// In zh, this message translates to:
-  /// **'请在下方效果器库列表中选择已安装的 VST3 / CLAP 插件进行加载'**
+  /// **'请在下方效果器库列表中选择已安装的 VST3 / CLAP / VST2 插件进行加载'**
   String get plugMountEmptyHint;
 
   /// No description provided for @plugMountedTitleNamed.
@@ -9414,6 +9414,174 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'点击回到标准布局'**
   String get vizDisplayGoRestore;
+
+  /// No description provided for @setUxConfirmResetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认配置？'**
+  String get setUxConfirmResetTitle;
+
+  /// No description provided for @setUxConfirmResetBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。'**
+  String get setUxConfirmResetBody;
+
+  /// No description provided for @setUxConfirmClearTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除会话记忆？'**
+  String get setUxConfirmClearTitle;
+
+  /// No description provided for @setUxConfirmClearBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'下次启动将使用默认设置，不再恢复上次的会话状态。此操作无法撤销。'**
+  String get setUxConfirmClearBody;
+
+  /// No description provided for @setUxConfirmApoDetachTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'卸载已标记的 APO？'**
+  String get setUxConfirmApoDetachTitle;
+
+  /// No description provided for @setUxConfirmApoDetachBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'带叉标记的端点将卸载系统音效钩子并还原原始驱动配置，之后这些设备不再有全局音效。'**
+  String get setUxConfirmApoDetachBody;
+
+  /// No description provided for @setUxConfirmDriverTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'卸载虚拟声卡驱动？'**
+  String get setUxConfirmDriverTitle;
+
+  /// No description provided for @setUxConfirmDriverBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'卸载后虚拟声卡模式将不可用，需要时可重新安装。接下来还会弹出系统提权确认。'**
+  String get setUxConfirmDriverBody;
+
+  /// No description provided for @setUxConfirmAsioTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'注销 ASIO 驱动？'**
+  String get setUxConfirmAsioTitle;
+
+  /// No description provided for @setUxConfirmAsioBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'注销后宿主软件将看不到 AuraDSP ASIO 设备，需要时可重新注册。接下来还会弹出系统提权确认。'**
+  String get setUxConfirmAsioBody;
+
+  /// No description provided for @setUxConfirmRemoveDirTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除扫描目录？'**
+  String get setUxConfirmRemoveDirTitle;
+
+  /// No description provided for @setUxConfirmRemoveDirBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将不再扫描 {path} 中的插件。目录本身和里面的文件不会被删除。'**
+  String setUxConfirmRemoveDirBody(String path);
+
+  /// No description provided for @setUxClearSearch.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除搜索'**
+  String get setUxClearSearch;
+
+  /// No description provided for @setUxClose.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get setUxClose;
+
+  /// No description provided for @setUxOk.
+  ///
+  /// In zh, this message translates to:
+  /// **'知道了'**
+  String get setUxOk;
+
+  /// No description provided for @setUxPathCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'路径已复制'**
+  String get setUxPathCopied;
+
+  /// No description provided for @setUxCopyPath.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制路径'**
+  String get setUxCopyPath;
+
+  /// No description provided for @setUxDiagFmtResyncs.
+  ///
+  /// In zh, this message translates to:
+  /// **'格式重同步次数'**
+  String get setUxDiagFmtResyncs;
+
+  /// No description provided for @setUxDiagPhaseResyncs.
+  ///
+  /// In zh, this message translates to:
+  /// **'相位校正次数'**
+  String get setUxDiagPhaseResyncs;
+
+  /// No description provided for @setUxDiagParamsFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数应用失败次数'**
+  String get setUxDiagParamsFailed;
+
+  /// No description provided for @setUxDiagProc.
+  ///
+  /// In zh, this message translates to:
+  /// **'处理调用 {proc} 次 · 输入 {input} · 输出 {output} · 最大差 {diff}'**
+  String setUxDiagProc(String proc, String input, String output, String diff);
+
+  /// No description provided for @setUxApoStateNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'未附加，点按加入待附加'**
+  String get setUxApoStateNone;
+
+  /// No description provided for @setUxApoStateQueued.
+  ///
+  /// In zh, this message translates to:
+  /// **'待附加，点按取消'**
+  String get setUxApoStateQueued;
+
+  /// No description provided for @setUxApoStateAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'已附加生效，点按标记待卸载'**
+  String get setUxApoStateAttached;
+
+  /// No description provided for @setUxApoStateLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'已标记待卸载，点按取消标记'**
+  String get setUxApoStateLocked;
+
+  /// No description provided for @setUxModeUnavailableRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模式需要 Root 权限，当前设备未检测到。'**
+  String get setUxModeUnavailableRoot;
+
+  /// No description provided for @setUxModeUnavailableModule.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模式需要先安装配套模块。'**
+  String get setUxModeUnavailableModule;
+
+  /// No description provided for @setUxModeUnavailableShizuku.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模式需要 Shizuku 正在运行并授权。'**
+  String get setUxModeUnavailableShizuku;
 }
 
 class _AppLocalizationsDelegate

@@ -36,9 +36,28 @@ class _FilterPills extends StatelessWidget {
       if (!comingSoon) return body;
       // 预留格式（AU/LV2）：按钮可见、灰显、不可点——扫描/挂载驱动
       // 尚未实现，悬停给出明确说明。（VST2 已于 2026-11-03 解禁。）
+      // UX-SET-24：灰药丸点按弹说明（触屏无悬停 Tooltip）。
       return Tooltip(
         message: l10nOf(context).plugFormatSoon,
-        child: Opacity(opacity: 0.45, child: IgnorePointer(child: body)),
+        child: Opacity(
+          opacity: 0.45,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              final l = l10nOf(context);
+              showAuraChoiceDialog<bool>(
+                context: context,
+                title: label,
+                message: l.plugFormatSoon,
+                blocking: false,
+                actions: [
+                  AuraChoiceAction(label: l.setUxOk, value: true, primary: true),
+                ],
+              );
+            },
+            child: IgnorePointer(child: body),
+          ),
+        ),
       );
     }
 
@@ -95,7 +114,12 @@ class _FilterPill extends StatelessWidget {
         );
         onTap();
       },
-      child: Container(
+      // UX-SET-12：药丸命中高触屏抬到 44，视觉居中不变。
+      child: SizedBox(
+        height: context.touchTargetAtLeast(28),
+        child: Center(
+          widthFactor: 1,
+          child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? p.accent.withValues(alpha: 0.15) : p.panelRaised,
@@ -130,6 +154,8 @@ class _FilterPill extends StatelessWidget {
               ),
             ),
           ],
+        ),
+          ),
         ),
       ),
     );
@@ -259,7 +285,10 @@ class _PluginListViewState extends State<_PluginListView> {
     });
 
     return Container(
-      constraints: const BoxConstraints(maxHeight: 460),
+      // UX-SET-22：窄屏随页展开，不被内层列表黏住。
+      constraints: BoxConstraints(
+        maxHeight: context.isCompactWidth ? double.infinity : 460,
+      ),
       child: ScrollTrap(
         child: Scrollbar(
           controller: _scrollCtrl,
@@ -860,9 +889,8 @@ class _PluginListItem extends StatelessWidget {
     // 2026-12-07：不兼容原因分三类（外来平台 / 32 位 / 文件损坏），
     // 角标与 tooltip 各自给准确文案，不再一律写「32 位不兼容」。
     final isUnsupported = !plugin.isSupported;
-    final badgeColor = isVst3
-        ? const Color(0xFF0072FF)
-        : const Color(0xFFE94057);
+    // UX-SET-19：格式徽章色收敛到 palette 语义色。
+    final badgeColor = isVst3 ? p.accent : p.error;
     // C3：该槽挂载/卸载进行中——两个操作按钮都要禁用，避免重复下发
     // （引擎侧也会拒绝，但提前禁用让 UI 不闪一下再失败）。
     final isBusy = busy;
@@ -974,9 +1002,7 @@ class _PluginListItem extends StatelessWidget {
                             ? slot
                             : loadedInOtherSlot!;
                         final bypassed = mountState == 'bypassed';
-                        final color = bypassed
-                            ? const Color(0xFFE6A23C)
-                            : const Color(0xFF67C23A);
+                        final color = bypassed ? p.warning : p.success;
                         return Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -1012,7 +1038,7 @@ class _PluginListItem extends StatelessWidget {
                     ? (plugin.vendor.isNotEmpty
                           ? plugin.vendor
                           : l.plugThirdParty)
-                    : '${plugin.vendor.isNotEmpty ? plugin.vendor : l.plugThirdParty} • ${plugin.path}',
+                    : '${plugin.vendor.isNotEmpty ? plugin.vendor : l.plugThirdParty} • ${middleEllipsisPath(plugin.path)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: captionOf(p, color: p.textDim),
@@ -1167,9 +1193,10 @@ class _CompactActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     if (enabled) registerBaseControl(baseControlTraceId(key), widget: 'button');
+    // UX-SET-12：载入钮命中触屏抬到 44。
     return SizedBox(
-      width: 34,
-      height: 28,
+      width: context.touchTargetAtLeast(34),
+      height: context.touchTargetAtLeast(28),
       child: Material(
         color: color.withValues(alpha: enabled ? 0.16 : 0.07),
         borderRadius: BorderRadius.circular(6),

@@ -97,7 +97,8 @@ class _TestSliderState extends State<_TestSlider> {
             widget.onChangeCancel?.call();
           },
           child: SizedBox(
-            height: 28,
+            // UX-SET-10：拖动命中带触屏抬到 44，轨道视觉不变。
+            height: context.touchTargetAtLeast(28),
             child: Stack(
               alignment: Alignment.centerLeft,
               children: [
@@ -193,7 +194,12 @@ class _WaveGenPlayAction extends StatelessWidget {
               child: InkWell(
                 onTap: disabled ? null : () => model.toggleWave(),
                 borderRadius: BorderRadius.circular(16),
-                child: Container(
+                // UX-SET-10：命中抬到 44，圆形视觉居中不变。
+                child: SizedBox(
+                  width: context.touchTargetAtLeast(32),
+                  height: context.touchTargetAtLeast(32),
+                  child: Center(
+                    child: Container(
                   width: 32,
                   height: 32,
                   decoration: BoxDecoration(
@@ -211,6 +217,8 @@ class _WaveGenPlayAction extends StatelessWidget {
                     active ? Icons.stop_rounded : Icons.play_arrow_rounded,
                     size: 18,
                     color: disabled ? p.textDim : (active ? p.error : p.accent),
+                  ),
+                    ),
                   ),
                 ),
               ),
@@ -355,6 +363,19 @@ class _FileSourcePanelState extends State<_FileSourcePanel> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // UX-SET-04：已选文件显示文件名（全路径在 Tooltip）。
+            if (hasFile) ...[
+              Tooltip(
+                message: model.sourcePath,
+                child: Text(
+                  model.sourcePath.split(RegExp(r'[/\\]')).last,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: captionOf(p, color: p.text),
+                ),
+              ),
+              const SizedBox(height: AuraSpace.xs),
+            ],
             Row(
               children: [
                 Expanded(
@@ -366,10 +387,16 @@ class _FileSourcePanelState extends State<_FileSourcePanel> {
                       : Row(
                           children: [
                             GestureDetector(
+                              behavior: HitTestBehavior.opaque,
                               onTap: asioBlocked
                                   ? null
                                   : () => model.toggleFilePlay(),
-                              child: Container(
+                              // UX-SET-10：命中抬到 44，视觉不变。
+                              child: SizedBox(
+                                width: context.touchTargetAtLeast(32),
+                                height: context.touchTargetAtLeast(32),
+                                child: Center(
+                                  child: Container(
                                 width: 32,
                                 height: 32,
                                 decoration: BoxDecoration(
@@ -383,6 +410,8 @@ class _FileSourcePanelState extends State<_FileSourcePanel> {
                                       : Icons.play_arrow_rounded,
                                   size: 18,
                                   color: p.text,
+                                ),
+                                  ),
                                 ),
                               ),
                             ),

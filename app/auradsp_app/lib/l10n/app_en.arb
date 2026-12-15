@@ -1338,7 +1338,7 @@
       }
     }
   },
-  "plugMountEmptyHint": "Pick an installed VST3 / CLAP plugin from the library list below to load",
+  "plugMountEmptyHint": "Pick an installed VST3 / CLAP / VST2 plugin from the library list below to load",
   "plugMountedTitleNamed": "Currently Loaded Plugin (Slot {n}): {name}",
   "@plugMountedTitleNamed": {
     "placeholders": {
@@ -2274,5 +2274,56 @@
   "vizNoAudioHint": "Play some music and this stage comes alive; if it stays still, check the engine is on",
   "vizDisplayGoStage": "Tap for app fullscreen",
   "vizDisplayGoImmersive": "Tap for visualizer-only fullscreen",
-  "vizDisplayGoRestore": "Tap to restore standard layout"
+  "vizDisplayGoRestore": "Tap to restore standard layout",
+  "setUxConfirmResetTitle": "Restore default settings?",
+  "setUxConfirmResetBody": "All settings return to their defaults and the current configuration is overwritten. This cannot be undone. Presets and plugin files are not affected.",
+  "setUxConfirmClearTitle": "Clear session memory?",
+  "setUxConfirmClearBody": "The next launch uses default settings instead of restoring the last session. This cannot be undone.",
+  "setUxConfirmApoDetachTitle": "Detach the marked APO endpoints?",
+  "setUxConfirmApoDetachBody": "Endpoints marked with a cross will have the system effects hook removed and their original driver configuration restored; those devices will no longer have global effects.",
+  "setUxConfirmDriverTitle": "Uninstall the virtual sound card driver?",
+  "setUxConfirmDriverBody": "Virtual sound card mode becomes unavailable after uninstalling; you can reinstall later. A system elevation prompt follows.",
+  "setUxConfirmAsioTitle": "Unregister the ASIO driver?",
+  "setUxConfirmAsioBody": "Host apps will no longer see the AuraDSP ASIO device; you can register it again later. A system elevation prompt follows.",
+  "setUxConfirmRemoveDirTitle": "Remove this scan folder?",
+  "setUxConfirmRemoveDirBody": "Plugins in {path} will no longer be scanned. The folder and its files are not deleted.",
+  "@setUxConfirmRemoveDirBody": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "setUxClearSearch": "Clear search",
+  "setUxClose": "Close",
+  "setUxOk": "Got it",
+  "setUxPathCopied": "Path copied",
+  "setUxCopyPath": "Copy path",
+  "setUxDiagFmtResyncs": "Format resyncs",
+  "setUxDiagPhaseResyncs": "Phase corrections",
+  "setUxDiagParamsFailed": "Failed parameter updates",
+  "setUxDiagProc": "Process calls {proc} · in {input} · out {output} · max diff {diff}",
+  "@setUxDiagProc": {
+    "placeholders": {
+      "proc": {
+        "type": "String"
+      },
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      },
+      "diff": {
+        "type": "String"
+      }
+    }
+  },
+  "setUxApoStateNone": "Not attached; tap to queue for attach",
+  "setUxApoStateQueued": "Queued for attach; tap to cancel",
+  "setUxApoStateAttached": "Attached and active; tap to mark for detach",
+  "setUxApoStateLocked": "Marked for detach; tap to unmark",
+  "setUxModeUnavailableRoot": "This mode needs root, which was not detected on this device.",
+  "setUxModeUnavailableModule": "This mode needs the companion module installed first.",
+  "setUxModeUnavailableShizuku": "This mode needs Shizuku running and authorized."
 }

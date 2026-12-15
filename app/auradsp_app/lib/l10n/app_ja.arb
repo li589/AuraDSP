@@ -1337,7 +1337,7 @@
       }
     }
   },
-  "plugMountEmptyHint": "下のライブラリからインストール済みVST3 / CLAPを選んでロード",
+  "plugMountEmptyHint": "下のライブラリからインストール済み VST3 / CLAP / VST2 を選んでロード",
   "plugMountedTitleNamed": "現在マウント中のプラグイン（スロット{n}）：{name}",
   "@plugMountedTitleNamed": {
     "placeholders": {
@@ -2274,5 +2274,56 @@
   "vizNoAudioHint": "音楽を再生すると動き出します。静かなままならエンジンがオンか確認してください",
   "vizDisplayGoStage": "タップでアプリ内全画面",
   "vizDisplayGoImmersive": "タップでビジュアライザーのみ全画面",
-  "vizDisplayGoRestore": "タップで標準レイアウトに戻る"
+  "vizDisplayGoRestore": "タップで標準レイアウトに戻る",
+  "setUxConfirmResetTitle": "設定を初期状態に戻しますか？",
+  "setUxConfirmResetBody": "すべての設定が初期値に戻り、現在の設定は上書きされます。元に戻せません。プリセットとプラグインファイルには影響しません。",
+  "setUxConfirmClearTitle": "セッション記憶を消去しますか？",
+  "setUxConfirmClearBody": "次回起動時は前回のセッションを復元せず、初期設定で起動します。元に戻せません。",
+  "setUxConfirmApoDetachTitle": "マークした APO を解除しますか？",
+  "setUxConfirmApoDetachBody": "×マークの付いたエンドポイントはシステム効果フックが解除され、元のドライバ設定に戻ります。以後そのデバイスに全体効果はかかりません。",
+  "setUxConfirmDriverTitle": "仮想サウンドカードドライバをアンインストールしますか？",
+  "setUxConfirmDriverBody": "アンインストール後は仮想サウンドカードモードが使えなくなります。必要なら再インストールできます。続いてシステムの昇格確認が表示されます。",
+  "setUxConfirmAsioTitle": "ASIO ドライバの登録を解除しますか？",
+  "setUxConfirmAsioBody": "解除後はホストアプリから AuraDSP ASIO デバイスが見えなくなります。必要なら再登録できます。続いてシステムの昇格確認が表示されます。",
+  "setUxConfirmRemoveDirTitle": "スキャンフォルダを削除しますか？",
+  "setUxConfirmRemoveDirBody": "{path} 内のプラグインはスキャンされなくなります。フォルダとファイル自体は削除されません。",
+  "@setUxConfirmRemoveDirBody": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "setUxClearSearch": "検索をクリア",
+  "setUxClose": "閉じる",
+  "setUxOk": "了解",
+  "setUxPathCopied": "パスをコピーしました",
+  "setUxCopyPath": "パスをコピー",
+  "setUxDiagFmtResyncs": "フォーマット再同期回数",
+  "setUxDiagPhaseResyncs": "位相補正回数",
+  "setUxDiagParamsFailed": "パラメータ適用失敗回数",
+  "setUxDiagProc": "処理呼び出し {proc} 回 · 入力 {input} · 出力 {output} · 最大差 {diff}",
+  "@setUxDiagProc": {
+    "placeholders": {
+      "proc": {
+        "type": "String"
+      },
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      },
+      "diff": {
+        "type": "String"
+      }
+    }
+  },
+  "setUxApoStateNone": "未接続。タップで接続待ちに追加",
+  "setUxApoStateQueued": "接続待ち。タップで取消",
+  "setUxApoStateAttached": "接続済みで有効。タップで解除マーク",
+  "setUxApoStateLocked": "解除マーク済み。タップで取消",
+  "setUxModeUnavailableRoot": "このモードには Root が必要ですが、検出されませんでした。",
+  "setUxModeUnavailableModule": "このモードには専用モジュールのインストールが必要です。",
+  "setUxModeUnavailableShizuku": "このモードには Shizuku の起動と許可が必要です。"
 }

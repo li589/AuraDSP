@@ -3155,7 +3155,8 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get plugMountEmptyHint => '下のライブラリからインストール済みVST3 / CLAPを選んでロード';
+  String get plugMountEmptyHint =>
+      '下のライブラリからインストール済み VST3 / CLAP / VST2 を選んでロード';
 
   @override
   String plugMountedTitleNamed(int n, String name) {
@@ -5135,4 +5136,96 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get vizDisplayGoRestore => 'タップで標準レイアウトに戻る';
+
+  @override
+  String get setUxConfirmResetTitle => '設定を初期状態に戻しますか？';
+
+  @override
+  String get setUxConfirmResetBody =>
+      'すべての設定が初期値に戻り、現在の設定は上書きされます。元に戻せません。プリセットとプラグインファイルには影響しません。';
+
+  @override
+  String get setUxConfirmClearTitle => 'セッション記憶を消去しますか？';
+
+  @override
+  String get setUxConfirmClearBody => '次回起動時は前回のセッションを復元せず、初期設定で起動します。元に戻せません。';
+
+  @override
+  String get setUxConfirmApoDetachTitle => 'マークした APO を解除しますか？';
+
+  @override
+  String get setUxConfirmApoDetachBody =>
+      '×マークの付いたエンドポイントはシステム効果フックが解除され、元のドライバ設定に戻ります。以後そのデバイスに全体効果はかかりません。';
+
+  @override
+  String get setUxConfirmDriverTitle => '仮想サウンドカードドライバをアンインストールしますか？';
+
+  @override
+  String get setUxConfirmDriverBody =>
+      'アンインストール後は仮想サウンドカードモードが使えなくなります。必要なら再インストールできます。続いてシステムの昇格確認が表示されます。';
+
+  @override
+  String get setUxConfirmAsioTitle => 'ASIO ドライバの登録を解除しますか？';
+
+  @override
+  String get setUxConfirmAsioBody =>
+      '解除後はホストアプリから AuraDSP ASIO デバイスが見えなくなります。必要なら再登録できます。続いてシステムの昇格確認が表示されます。';
+
+  @override
+  String get setUxConfirmRemoveDirTitle => 'スキャンフォルダを削除しますか？';
+
+  @override
+  String setUxConfirmRemoveDirBody(String path) {
+    return '$path 内のプラグインはスキャンされなくなります。フォルダとファイル自体は削除されません。';
+  }
+
+  @override
+  String get setUxClearSearch => '検索をクリア';
+
+  @override
+  String get setUxClose => '閉じる';
+
+  @override
+  String get setUxOk => '了解';
+
+  @override
+  String get setUxPathCopied => 'パスをコピーしました';
+
+  @override
+  String get setUxCopyPath => 'パスをコピー';
+
+  @override
+  String get setUxDiagFmtResyncs => 'フォーマット再同期回数';
+
+  @override
+  String get setUxDiagPhaseResyncs => '位相補正回数';
+
+  @override
+  String get setUxDiagParamsFailed => 'パラメータ適用失敗回数';
+
+  @override
+  String setUxDiagProc(String proc, String input, String output, String diff) {
+    return '処理呼び出し $proc 回 · 入力 $input · 出力 $output · 最大差 $diff';
+  }
+
+  @override
+  String get setUxApoStateNone => '未接続。タップで接続待ちに追加';
+
+  @override
+  String get setUxApoStateQueued => '接続待ち。タップで取消';
+
+  @override
+  String get setUxApoStateAttached => '接続済みで有効。タップで解除マーク';
+
+  @override
+  String get setUxApoStateLocked => '解除マーク済み。タップで取消';
+
+  @override
+  String get setUxModeUnavailableRoot => 'このモードには Root が必要ですが、検出されませんでした。';
+
+  @override
+  String get setUxModeUnavailableModule => 'このモードには専用モジュールのインストールが必要です。';
+
+  @override
+  String get setUxModeUnavailableShizuku => 'このモードには Shizuku の起動と許可が必要です。';
 }
