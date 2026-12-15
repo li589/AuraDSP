@@ -6,7 +6,12 @@
  */
 import 'dart:async';
 import 'dart:ui'
-    show PlatformDispatcher, FrameTiming, FramePhase, TimingsCallback;
+    show
+        PlatformDispatcher,
+        FrameTiming,
+        FramePhase,
+        TimingsCallback,
+        PointerDeviceKind;
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
@@ -48,6 +53,19 @@ void main(List<String> args) {
     dbgLog('ZONE ERROR: $e\n$st');
     DebugTrace.instance.log('error', 'ZONE: $e');
   });
+}
+
+/// UX-X-05：全局允许鼠标拖拽滚动。默认 dragDevices 不含 mouse，
+/// 窄窗下横向选项条溢出后桌面鼠标拖不动、又无滚动条，用户以为
+/// 右侧选项不存在。文本编辑区如需拖选，局部 ScrollConfiguration
+/// copyWith 去掉 mouse 即可（见 liveprog 编辑器）。
+class AuraScrollBehavior extends MaterialScrollBehavior {
+  const AuraScrollBehavior();
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        ...super.dragDevices,
+        PointerDeviceKind.mouse,
+      };
 }
 
 class AuraApp extends StatefulWidget {
@@ -316,6 +334,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     if (model == null) {
       final bootError = _bootError;
       return MaterialApp(
+        scrollBehavior: const AuraScrollBehavior(),
         home: Scaffold(
           body: Center(
             child: bootError == null
@@ -350,6 +369,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
       valueListenable: model.appearanceTick,
       builder: (_, _, _) {
         return MaterialApp(
+          scrollBehavior: const AuraScrollBehavior(),
           title: 'AuraDSP',
           debugShowCheckedModeBanner: false,
           locale: model.locale,
