@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:auradsp_app/core/design.dart';
-import 'package:auradsp_app/core/ui_helpers.dart';
+import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter/services.dart'
     show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:auradsp_app/core/theme.dart';
@@ -410,7 +410,7 @@ class _CompBandEditorState extends State<CompBandEditor> {
                               Icon(Icons.undo_rounded,
                                   size: 14, color: palette.accent),
                               const SizedBox(width: 4),
-                              Text(l10nOf(context).fxUndo,
+                              Text(AppLocalizations.of(context)?.fxUndo ?? 'Undo',
                                   style: monoOf(palette,
                                       size: 11, color: palette.text)),
                             ],
@@ -566,7 +566,7 @@ class _NodeReadout extends StatelessWidget {
             border: Border.all(color: palette.hairline),
           ),
           child: Text(
-            'B${index + 1} · $frequencyLabel · ${l10nOf(context).fxCompWeight} $gainLabel',
+            'B${index + 1} · $frequencyLabel · ${AppLocalizations.of(context)?.fxCompWeight ?? 'Weight'} $gainLabel',
             style: monoOf(palette, size: 10, color: palette.text),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
