@@ -554,7 +554,7 @@ def run_packaging():
     zips = sorted(produced_zips, key=lambda z: z.name)
     sums_path = DIST_DIR / "SHA256SUMS.txt"
     sums_tmp = sums_path.with_suffix(".txt.tmp")
-    with open(sums_tmp, "w", encoding="utf-8") as f:
+    with open(sums_tmp, "w", encoding="utf-8", newline="\n") as f:
         for z in zips:
             f.write(f"{calculate_sha256_file(z)}  {z.name}\n")
     os.replace(sums_tmp, sums_path)
