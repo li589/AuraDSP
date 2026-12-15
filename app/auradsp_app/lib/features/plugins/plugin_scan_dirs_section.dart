@@ -27,6 +27,12 @@ import '../../ui/wheel_scroll.dart';
 import '../widgets.dart';
 
 bool _scanDirExists(String path) => ResourceGate.directoryExists(path);
+/// UX-SET-03：保留末两段的中间省略。
+String _middleEllipsisPath(String path) {
+  final parts = path.split(RegExp(r'[/\\]')).where((e) => e.isNotEmpty).toList();
+  if (parts.length <= 2) return path;
+  return '…/${parts[parts.length - 2]}/${parts.last}';
+}
 
 class PluginScanDirsSection extends StatefulWidget {
   final AppModel model;
@@ -357,7 +363,7 @@ class _ScanDirRow extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: Text(
-                entry.path,
+                _middleEllipsisPath(entry.path),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: monoOf(p, size: 11, color: exists ? p.text : p.textDim),

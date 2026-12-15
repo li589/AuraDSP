@@ -542,8 +542,11 @@ class _ActivePluginHero extends StatelessWidget {
     // B3 E1）同源；B1 已保证扫描值 == 加载值，三处展示不会各说各话。
     return SectionCard(
       title: l10nOf(context).plugMountedTitleNamed(slot + 1, active.name),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      // UX-SET-25：操作行改 Wrap，360dp 下换行不溢出。
+      trailing: Wrap(
+        spacing: AuraSpace.sm,
+        runSpacing: AuraSpace.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           // C3：挂载/卸载进行中（异步任务）。所有会触碰该槽实例的按钮已禁用，
           // 这里给出一个可见的忙态，让用户知道"正在处理，不是卡死了"。
@@ -882,16 +885,25 @@ class _ActivePluginHero extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        active.path,
+                        middleEllipsisPath(active.path),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: monoOf(p, size: 11, color: p.textDim),
                       ),
+                      if (context.isCompactWidth) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          '${l10nOf(context).plugLatencyLabel} '
+                          '$latencySamples spl ($latencyMs ms)',
+                          style: monoOf(p, size: 11, color: p.accent),
+                        ),
+                      ],
                     ],
                   ),
                 ),
 
-                // 实时延迟测定
+                // 实时延迟测定（UX-SET-28：窄屏移出名称行，见下方小字行）
+                if (!context.isCompactWidth)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: AuraSpace.md,
@@ -931,8 +943,11 @@ class _ActivePluginHero extends StatelessWidget {
             Divider(color: p.hairline, height: 1),
             const SizedBox(height: AuraSpace.sm),
 
-            // 处理链插入阶段选择栏
-            Row(
+            // 处理链插入阶段选择栏（UX-SET-26：窄屏换行不溢出）
+            Wrap(
+              spacing: AuraSpace.sm,
+              runSpacing: AuraSpace.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Icon(Icons.alt_route_rounded, size: 16, color: p.accent),
                 const SizedBox(width: AuraSpace.xs),
@@ -1021,12 +1036,17 @@ class _ActivePluginHero extends StatelessWidget {
               children: [
                 Icon(Icons.monitor_heart_rounded, size: 14, color: p.textDim),
                 const SizedBox(width: AuraSpace.xs),
-                Text(
-                  'proc ${status.processCalls}  '
-                  'in ${status.inRms.toStringAsFixed(4)}  '
-                  'out ${status.outRms.toStringAsFixed(4)}  '
-                  'Δ ${status.maxDiff.toStringAsFixed(4)}',
-                  style: monoOf(p, size: 10, color: p.textDim),
+                // UX-SET-02：诊断读数平实标签走 l10n。
+                Expanded(
+                  child: Text(
+                    l10nOf(context).setUxDiagProc(
+                      '${status.processCalls}',
+                      status.inRms.toStringAsFixed(4),
+                      status.outRms.toStringAsFixed(4),
+                      status.maxDiff.toStringAsFixed(4),
+                    ),
+                    style: monoOf(p, size: 10, color: p.textDim),
+                  ),
                 ),
               ],
             ),

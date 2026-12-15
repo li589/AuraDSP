@@ -38,6 +38,15 @@ part 'plugins/plugins_hero.dart';
 part 'plugins/plugins_list.dart';
 part 'plugins/plugins_trace.dart';
 
+
+/// UX-SET-03：路径中间省略——保留末两段（区分同名目录的关键），
+/// 前段以 … 代替。Flutter TextOverflow 无 middle 档，故字符串层做。
+String middleEllipsisPath(String path) {
+  final parts = path.split(RegExp(r'[/\\]')).where((e) => e.isNotEmpty).toList();
+  if (parts.length <= 2) return path;
+  return '…/${parts[parts.length - 2]}/${parts.last}';
+}
+
 class PluginsPage extends StatefulWidget {
   final AppModel model;
   const PluginsPage({super.key, required this.model});

@@ -3116,7 +3116,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get plugMountEmptyHint => '请在下方效果器库列表中选择已安装的 VST3 / CLAP 插件进行加载';
+  String get plugMountEmptyHint =>
+      '请在下方效果器库列表中选择已安装的 VST3 / CLAP / VST2 插件进行加载';
 
   @override
   String plugMountedTitleNamed(int n, String name) {
@@ -4218,4 +4219,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get setUxCopyPath => '复制路径';
+
+  @override
+  String get setUxDiagFmtResyncs => '格式重同步次数';
+
+  @override
+  String get setUxDiagPhaseResyncs => '相位校正次数';
+
+  @override
+  String get setUxDiagParamsFailed => '参数应用失败次数';
+
+  @override
+  String setUxDiagProc(String proc, String input, String output, String diff) {
+    return '处理调用 $proc 次 · 输入 $input · 输出 $output · 最大差 $diff';
+  }
 }

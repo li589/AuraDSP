@@ -178,7 +178,7 @@ class _LinuxIoPanel extends StatelessWidget {
         Row(
           children: [
             SizedBox(
-              width: 104,
+              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
               child: Text(
                 l.linuxBackendLabel,
                 style: labelOf(p, size: 12, color: p.textDim),
@@ -220,7 +220,7 @@ class _LinuxIoPanel extends StatelessWidget {
           Row(
             children: [
               SizedBox(
-                width: 104,
+                width: context.isCompactWidth ? 72 : 104, // UX-SET-27
                 child: Text(
                   l.linuxOutputSink,
                   style: labelOf(p, size: 12, color: p.textDim),
@@ -825,7 +825,7 @@ class _SystemApoPanel extends StatelessWidget {
         Row(
           children: [
             SizedBox(
-              width: 104,
+              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
               child: Text(
                 l.apoTargetEndpoint,
                 style: labelOf(p, size: 12, color: p.textDim),
@@ -909,7 +909,7 @@ class _SystemApoPanel extends StatelessWidget {
         Row(
           children: [
             SizedBox(
-              width: 104,
+              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
               child: Text(
                 l.apoStatus,
                 style: labelOf(p, size: 12, color: p.textDim),

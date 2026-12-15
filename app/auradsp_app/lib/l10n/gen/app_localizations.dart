@@ -5932,7 +5932,7 @@ abstract class AppLocalizations {
   /// No description provided for @plugMountEmptyHint.
   ///
   /// In zh, this message translates to:
-  /// **'请在下方效果器库列表中选择已安装的 VST3 / CLAP 插件进行加载'**
+  /// **'请在下方效果器库列表中选择已安装的 VST3 / CLAP / VST2 插件进行加载'**
   String get plugMountEmptyHint;
 
   /// No description provided for @plugMountedTitleNamed.
@@ -8016,6 +8016,30 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'复制路径'**
   String get setUxCopyPath;
+
+  /// No description provided for @setUxDiagFmtResyncs.
+  ///
+  /// In zh, this message translates to:
+  /// **'格式重同步次数'**
+  String get setUxDiagFmtResyncs;
+
+  /// No description provided for @setUxDiagPhaseResyncs.
+  ///
+  /// In zh, this message translates to:
+  /// **'相位校正次数'**
+  String get setUxDiagPhaseResyncs;
+
+  /// No description provided for @setUxDiagParamsFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数应用失败次数'**
+  String get setUxDiagParamsFailed;
+
+  /// No description provided for @setUxDiagProc.
+  ///
+  /// In zh, this message translates to:
+  /// **'处理调用 {proc} 次 · 输入 {input} · 输出 {output} · 最大差 {diff}'**
+  String setUxDiagProc(String proc, String input, String output, String diff);
 }
 
 class _AppLocalizationsDelegate

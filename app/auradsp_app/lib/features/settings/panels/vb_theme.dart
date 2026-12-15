@@ -117,7 +117,8 @@ class _InfoRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          width: labelWidth,
+          // UX-SET-27：窄屏标签收缩，值区多留宽。
+          width: context.isCompactWidth && labelWidth > 72 ? 72 : labelWidth,
           child: Text(k, style: labelOf(p, size: fontSize, color: p.textDim)),
         ),
         Expanded(
@@ -234,14 +235,20 @@ class _VbProtectRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Row(
+          // UX-SET-26：标签组可收缩省略，预算胶囊与开关不被挤出。
+          Flexible(
+            child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
+              Flexible(
+                child: Text(
                 l.vbAutoProtect,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: labelOf(p, size: 12).copyWith(
                   fontWeight: FontWeight.w600,
                   color: active ? p.warning : p.text,
+                ),
                 ),
               ),
               const SizedBox(width: AuraSpace.xs),
@@ -265,6 +272,7 @@ class _VbProtectRow extends StatelessWidget {
                 ),
               ],
             ],
+            ),
           ),
           const Spacer(),
           if (budgetUs > 0) ...[

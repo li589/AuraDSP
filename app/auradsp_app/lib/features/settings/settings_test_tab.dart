@@ -363,6 +363,19 @@ class _FileSourcePanelState extends State<_FileSourcePanel> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // UX-SET-04：已选文件显示文件名（全路径在 Tooltip）。
+            if (hasFile) ...[
+              Tooltip(
+                message: model.sourcePath,
+                child: Text(
+                  model.sourcePath.split(RegExp(r'[/\\]')).last,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: captionOf(p, color: p.text),
+                ),
+              ),
+              const SizedBox(height: AuraSpace.xs),
+            ],
             Row(
               children: [
                 Expanded(

@@ -30,7 +30,7 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(l.memAutoRestore, style: labelOf(p, size: 12)),
+              Expanded(child: Text(l.memAutoRestore, style: labelOf(p, size: 12))),
               AuraSwitch(
                 value: model.config.autoRestoreSession,
                 onChanged: model.setAutoRestoreSession,
@@ -105,7 +105,7 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(l.sysTray, style: labelOf(p, size: 12)),
+              Expanded(child: Text(l.sysTray, style: labelOf(p, size: 12))),
               AuraSwitch(
                 // 第十二轮 A1：此前是写死常开的假开关（onChanged: null），
                 // 现接真设置 config.closeToTray（关窗裁定在托盘服务侧）。
@@ -122,7 +122,7 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
               return Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(l.sysAutostart, style: labelOf(p, size: 12)),
+                  Expanded(child: Text(l.sysAutostart, style: labelOf(p, size: 12))),
                   AuraSwitch(
                     value: autostartEnabled,
                     // 全面复审 S1（UI-13）：适配层失败是吞错返回

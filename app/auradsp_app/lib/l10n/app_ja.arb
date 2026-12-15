@@ -1337,7 +1337,7 @@
       }
     }
   },
-  "plugMountEmptyHint": "下のライブラリからインストール済みVST3 / CLAPを選んでロード",
+  "plugMountEmptyHint": "下のライブラリからインストール済み VST3 / CLAP / VST2 を選んでロード",
   "plugMountedTitleNamed": "現在マウント中のプラグイン（スロット{n}）：{name}",
   "@plugMountedTitleNamed": {
     "placeholders": {
@@ -1859,5 +1859,25 @@
   "setUxClose": "閉じる",
   "setUxOk": "了解",
   "setUxPathCopied": "パスをコピーしました",
-  "setUxCopyPath": "パスをコピー"
+  "setUxCopyPath": "パスをコピー",
+  "setUxDiagFmtResyncs": "フォーマット再同期回数",
+  "setUxDiagPhaseResyncs": "位相補正回数",
+  "setUxDiagParamsFailed": "パラメータ適用失敗回数",
+  "setUxDiagProc": "処理呼び出し {proc} 回 · 入力 {input} · 出力 {output} · 最大差 {diff}",
+  "@setUxDiagProc": {
+    "placeholders": {
+      "proc": {
+        "type": "String"
+      },
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      },
+      "diff": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -3154,7 +3154,8 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get plugMountEmptyHint => '下のライブラリからインストール済みVST3 / CLAPを選んでロード';
+  String get plugMountEmptyHint =>
+      '下のライブラリからインストール済み VST3 / CLAP / VST2 を選んでロード';
 
   @override
   String plugMountedTitleNamed(int n, String name) {
@@ -4271,4 +4272,18 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get setUxCopyPath => 'パスをコピー';
+
+  @override
+  String get setUxDiagFmtResyncs => 'フォーマット再同期回数';
+
+  @override
+  String get setUxDiagPhaseResyncs => '位相補正回数';
+
+  @override
+  String get setUxDiagParamsFailed => 'パラメータ適用失敗回数';
+
+  @override
+  String setUxDiagProc(String proc, String input, String output, String diff) {
+    return '処理呼び出し $proc 回 · 入力 $input · 出力 $output · 最大差 $diff';
+  }
 }

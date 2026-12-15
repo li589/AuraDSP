@@ -418,7 +418,7 @@ class _AsioClientDriverRow extends StatelessWidget {
           Row(
             children: [
               SizedBox(
-                width: 104,
+                width: context.isCompactWidth ? 72 : 104, // UX-SET-27
                 child: Text(
                   l.asioDriver,
                   style: labelOf(p, size: 12, color: p.textDim),
@@ -479,7 +479,7 @@ class _AsioClientDriverRow extends StatelessWidget {
           Row(
             children: [
               SizedBox(
-                width: 104,
+                width: context.isCompactWidth ? 72 : 104, // UX-SET-27
                 child: Text(
                   l.asioBufSize,
                   style: labelOf(p, size: 12, color: p.textDim),
@@ -516,7 +516,7 @@ class _AsioClientDriverRow extends StatelessWidget {
           Row(
             children: [
               SizedBox(
-                width: 104,
+                width: context.isCompactWidth ? 72 : 104, // UX-SET-27
                 child: Text(
                   l.asioOutPair,
                   style: labelOf(p, size: 12, color: p.textDim),
@@ -960,7 +960,7 @@ class _AsioDriverChannelsRow extends StatelessWidget {
     return Row(
         children: [
           SizedBox(
-            width: 104,
+            width: context.isCompactWidth ? 72 : 104, // UX-SET-27
             child: Text(
               l.asioDriverChannels,
               style: labelOf(

@@ -3292,7 +3292,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get plugMountEmptyHint =>
-      'Pick an installed VST3 / CLAP plugin from the library list below to load';
+      'Pick an installed VST3 / CLAP / VST2 plugin from the library list below to load';
 
   @override
   String plugMountedTitleNamed(int n, String name) {
@@ -4442,4 +4442,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setUxCopyPath => 'Copy path';
+
+  @override
+  String get setUxDiagFmtResyncs => 'Format resyncs';
+
+  @override
+  String get setUxDiagPhaseResyncs => 'Phase corrections';
+
+  @override
+  String get setUxDiagParamsFailed => 'Failed parameter updates';
+
+  @override
+  String setUxDiagProc(String proc, String input, String output, String diff) {
+    return 'Process calls $proc · in $input · out $output · max diff $diff';
+  }
 }

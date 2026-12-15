@@ -1041,7 +1041,7 @@ class _PluginListItem extends StatelessWidget {
                     ? (plugin.vendor.isNotEmpty
                           ? plugin.vendor
                           : l.plugThirdParty)
-                    : '${plugin.vendor.isNotEmpty ? plugin.vendor : l.plugThirdParty} • ${plugin.path}',
+                    : '${plugin.vendor.isNotEmpty ? plugin.vendor : l.plugThirdParty} • ${middleEllipsisPath(plugin.path)}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: captionOf(p, color: p.textDim),

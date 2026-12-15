@@ -1338,7 +1338,7 @@
       }
     }
   },
-  "plugMountEmptyHint": "Pick an installed VST3 / CLAP plugin from the library list below to load",
+  "plugMountEmptyHint": "Pick an installed VST3 / CLAP / VST2 plugin from the library list below to load",
   "plugMountedTitleNamed": "Currently Loaded Plugin (Slot {n}): {name}",
   "@plugMountedTitleNamed": {
     "placeholders": {
@@ -1860,5 +1860,25 @@
   "setUxClose": "Close",
   "setUxOk": "Got it",
   "setUxPathCopied": "Path copied",
-  "setUxCopyPath": "Copy path"
+  "setUxCopyPath": "Copy path",
+  "setUxDiagFmtResyncs": "Format resyncs",
+  "setUxDiagPhaseResyncs": "Phase corrections",
+  "setUxDiagParamsFailed": "Failed parameter updates",
+  "setUxDiagProc": "Process calls {proc} · in {input} · out {output} · max diff {diff}",
+  "@setUxDiagProc": {
+    "placeholders": {
+      "proc": {
+        "type": "String"
+      },
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      },
+      "diff": {
+        "type": "String"
+      }
+    }
+  }
 }

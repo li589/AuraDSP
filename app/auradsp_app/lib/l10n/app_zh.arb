@@ -1526,7 +1526,7 @@
       }
     }
   },
-  "plugMountEmptyHint": "请在下方效果器库列表中选择已安装的 VST3 / CLAP 插件进行加载",
+  "plugMountEmptyHint": "请在下方效果器库列表中选择已安装的 VST3 / CLAP / VST2 插件进行加载",
   "plugMountedTitleNamed": "当前挂载插件 (插槽 {n})：{name}",
   "@plugMountedTitleNamed": {
     "placeholders": {
@@ -2055,5 +2055,25 @@
   "setUxClose": "关闭",
   "setUxOk": "知道了",
   "setUxPathCopied": "路径已复制",
-  "setUxCopyPath": "复制路径"
+  "setUxCopyPath": "复制路径",
+  "setUxDiagFmtResyncs": "格式重同步次数",
+  "setUxDiagPhaseResyncs": "相位校正次数",
+  "setUxDiagParamsFailed": "参数应用失败次数",
+  "setUxDiagProc": "处理调用 {proc} 次 · 输入 {input} · 输出 {output} · 最大差 {diff}",
+  "@setUxDiagProc": {
+    "placeholders": {
+      "proc": {
+        "type": "String"
+      },
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      },
+      "diff": {
+        "type": "String"
+      }
+    }
+  }
 }
