@@ -222,11 +222,11 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                     borderRadius: BorderRadius.circular(AuraRadius.sm),
                     border: Border.all(color: p.hairline),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        // UX-LIB-33：状态行改 Wrap 折行，开关不再被横滚藏住。
-                        child: Wrap(
+                      // UX-LIB-33：状态行改 Wrap 折行，开关不再被横滚藏住。
+                      Wrap(
                           crossAxisAlignment: WrapCrossAlignment.center,
                           spacing: 6,
                           runSpacing: 4,
@@ -333,17 +333,18 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                                 ),
                               ),
                             ],
-                          ),
-                        ),
-                      if (_inputCtrl.text == _defaultExample) ...[
-                        const SizedBox(width: AuraSpace.sm),
-                        Chip(
-                          label: Text(l.libApoExample),
-                          visualDensity: VisualDensity.compact,
                       ),
-                      ],
-                      const SizedBox(width: AuraSpace.sm),
-                      IconButton(
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AuraSpace.sm,
+                        children: [
+                          if (_inputCtrl.text == _defaultExample)
+                            Chip(
+                              label: Text(l.libApoExample),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          IconButton(
                         tooltip: l.libClear,
                         icon: const Icon(Icons.clear_rounded, size: 16),
                         constraints: BoxConstraints.tightFor(
@@ -370,6 +371,8 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                           ),
                         ),
                         onPressed: _pickFile,
+                          ),
+                        ],
                       ),
                     ],
                   ),

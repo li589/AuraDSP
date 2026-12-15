@@ -21,6 +21,7 @@ import '../core/debug/debug_trace.dart';
 import '../core/design.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../platform/adapters.dart';
 import 'wheel_scroll.dart';
 import '../engine/auradsp_ffi.dart' show VizBands;
@@ -1666,7 +1667,10 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
           child: DropdownButton<T>(
             value: effectiveValue,
             hint: Text(
-              widget.hint ?? l10nOf(context).libDropdownSelect,
+              // 无本地化代理的嵌入场景回落空占位，不抛错。
+              widget.hint ??
+                  AppLocalizations.of(context)?.libDropdownSelect ??
+                  '',
               style: monoOf(p, size: 12, color: p.textDim),
               overflow: TextOverflow.ellipsis,
             ),

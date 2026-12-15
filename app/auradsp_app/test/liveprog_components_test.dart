@@ -415,7 +415,7 @@ spl0 = spl0;
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Unapplied'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
       expect(find.text('Compile'), findsOneWidget);
       expect(find.text('File'), findsOneWidget);
       expect(find.text('Script Library'), findsOneWidget);
@@ -424,7 +424,7 @@ spl0 = spl0;
       expect(find.text('Console'), findsOneWidget);
 
       // 点击处于禁用态的应用按钮，不应触发回调
-      await _tapDisabled(tester, find.text('Unapplied'));
+      await _tapDisabled(tester, find.text('Apply'));
       expect(toggleApplyCalled, isFalse);
 
       // 点击编译按钮，应触发回调

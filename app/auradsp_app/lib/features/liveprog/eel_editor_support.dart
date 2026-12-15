@@ -14,7 +14,6 @@
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design.dart';
 
 // P1：EelSliderMeta/EelSliderParser 已下沉到 core/eel_slider_parser.dart
 // （解 core→features 倒挂）；此处转 export，老调用方 import 不变。
@@ -114,7 +113,9 @@ class EelSyntaxTextEditingController extends TextEditingController {
     var currentLine = 1;
 
     // 语法色彩方案（UX-LIB-38：随主题明暗两套，浅色下保证对比度）
-    final isDark = paletteOf(context).isDark;
+    // 用 Theme.brightness（与 palette.isDark 同源）而非 paletteOf：
+    // 无 Aura 扩展的嵌入场景不抛错。
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final commentStyle = TextStyle(
       color: isDark ? const Color(0xFF8B949E) : const Color(0xFF57606A),
       fontStyle: FontStyle.italic,
