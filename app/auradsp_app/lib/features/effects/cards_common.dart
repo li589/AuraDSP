@@ -508,27 +508,35 @@ class _ResourceSlot extends StatelessWidget {
           Expanded(
             child: Row(
               children: [
-                Flexible(
-                  child: Text(
-                    title,
-                    style: captionOf(p),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+                // 2026-12-15：标题改 Expanded 吃满、trailingInfo 收尾贴右。
+                // 旧写法 Flexible(flex:1) 标题 + Spacer(flex:1) 会在标题偏短时
+                // 各占一半，采样率被推到行中部（用户截图实证）。
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          style: captionOf(p),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
+                      if (detail != null) ...[
+                        const SizedBox(width: AuraSpace.sm),
+                        Flexible(
+                          child: Text(
+                            detail!,
+                            style: captionOf(p).copyWith(color: p.accent),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                if (detail != null) ...[
-                  const SizedBox(width: AuraSpace.sm),
-                  Flexible(
-                    child: Text(
-                      detail!,
-                      style: captionOf(p).copyWith(color: p.accent),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                    ),
-                  ),
-                ],
                 if (trailingInfo != null) ...[
-                  const Spacer(),
                   const SizedBox(width: AuraSpace.sm),
                   trailingInfo!,
                 ],

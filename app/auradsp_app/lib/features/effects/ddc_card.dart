@@ -58,6 +58,7 @@ class _DdcCard extends StatelessWidget {
                       style: captionOf(p, color: p.textDim),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
                     )
                   : null,
               actions: [
