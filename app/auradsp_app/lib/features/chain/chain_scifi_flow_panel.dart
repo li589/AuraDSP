@@ -164,7 +164,10 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 1. 顶部科幻触发条
-          InkWell(
+          Semantics(
+            button: true,
+            expanded: _isExpanded,
+            child: InkWell(
             borderRadius: BorderRadius.circular(AuraRadius.md),
             onTap: _toggleExpand,
             child: Padding(
@@ -307,6 +310,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                 ],
               ),
             ),
+            ),
           ),
 
           // 2. 展开的 HUD 科幻信号流面板主体
@@ -386,6 +390,10 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                               ),
                               onTap: _resetZoom,
                               child: Container(
+                                constraints: BoxConstraints(
+                                  minHeight: context.touchTargetAtLeast(24),
+                                ),
+                                alignment: Alignment.center,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
                                   vertical: 4,

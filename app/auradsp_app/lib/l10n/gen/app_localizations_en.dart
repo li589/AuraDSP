@@ -4383,4 +4383,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'Local library';
+
+  @override
+  String get shellPresetOverwriteTitle => 'Overwrite preset?';
+
+  @override
+  String shellPresetOverwriteBody(String name) {
+    return 'A user preset named \"$name\" already exists and will be overwritten. Continue?';
+  }
+
+  @override
+  String get shellPresetOverwriteAction => 'Overwrite';
+
+  @override
+  String get shellPresetDiscardTitle => 'Discard typed name?';
+
+  @override
+  String get shellPresetDiscardBody =>
+      'The save box still has an unsaved preset name; closing will lose it. Continue?';
+
+  @override
+  String get shellPresetDiscardAction => 'Discard';
+
+  @override
+  String get shellChainOpenStage => 'Open this effect';
 }

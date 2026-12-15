@@ -1835,5 +1835,19 @@
   "libResKindIr": "インパルス応答 (IR)",
   "libResKindGeneric": "リソースライブラリ",
   "lpLibUserDir": "外部ディレクトリ",
-  "lpLibLocalDir": "ローカルライブラリ"
+  "lpLibLocalDir": "ローカルライブラリ",
+  "shellPresetOverwriteTitle": "同名プリセットを上書きしますか？",
+  "shellPresetOverwriteBody": "「{name}」というユーザープリセットが既に存在し、上書きされます。続行しますか？",
+  "@shellPresetOverwriteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shellPresetOverwriteAction": "上書き",
+  "shellPresetDiscardTitle": "入力した名前を破棄しますか？",
+  "shellPresetDiscardBody": "保存ボックスに未保存のプリセット名があります。閉じると失われます。続行しますか？",
+  "shellPresetDiscardAction": "破棄",
+  "shellChainOpenStage": "このエフェクトを開く"
 }

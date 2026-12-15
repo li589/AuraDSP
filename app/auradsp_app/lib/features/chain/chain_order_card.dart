@@ -158,7 +158,10 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
               tooltip: l.chainReset,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              constraints: BoxConstraints(
+                minWidth: context.touchTargetAtLeast(32, 48),
+                minHeight: context.touchTargetAtLeast(32, 48),
+              ),
               color: p.textDim,
               onPressed: _resetToDefault,
             ),
@@ -253,8 +256,8 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                                   color: p.textDim,
                                 )
                               : SizedBox(
-                                  width: 32,
-                                  height: 40,
+                                  width: context.touchTargetAtLeast(32),
+                                  height: context.touchTargetAtLeast(40),
                                   child: ReorderableDragStartListener(
                                     index: i,
                                     child: Icon(
@@ -281,7 +284,9 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                           // P3：舞台名 + 分类标记合成一个弹性组。窄屏下先截断
                           // 名称、再截断分类，右侧旁路/电平/箭头始终可达。
                           Expanded(
-                            child: Row(
+                            child: InkWell(
+                              onTap: () => _navigateToStage(id),
+                              child: Row(
                               children: [
                                 Flexible(
                                   child: Text(
@@ -334,6 +339,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                                   ),
                                 ],
                               ],
+                              ),
                             ),
                           ),
 
@@ -375,7 +381,9 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                             ),
                             const SizedBox(width: AuraSpace.sm),
                           ],
-                          Builder(
+                          Tooltip(
+                            message: l.shellChainOpenStage,
+                            child: Builder(
                             builder: (chevronContext) => InkWell(
                               key: ValueKey<String>('chain.open.$id'),
                               borderRadius: BorderRadius.circular(
@@ -391,17 +399,18 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                                 );
                                 _navigateToStage(id);
                               },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2.0,
-                                  vertical: 4.0,
-                                ),
-                                child: Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 16,
-                                  color: p.textDim.withValues(alpha: 0.6),
+                              child: SizedBox(
+                                width: context.touchTargetAtLeast(20),
+                                height: context.touchTargetAtLeast(24),
+                                child: Center(
+                                  child: Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 16,
+                                    color: p.textDim.withValues(alpha: 0.6),
+                                  ),
                                 ),
                               ),
+                            ),
                             ),
                           ),
                         ],

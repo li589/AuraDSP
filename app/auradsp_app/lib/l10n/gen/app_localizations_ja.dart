@@ -4214,4 +4214,28 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'ローカルライブラリ';
+
+  @override
+  String get shellPresetOverwriteTitle => '同名プリセットを上書きしますか？';
+
+  @override
+  String shellPresetOverwriteBody(String name) {
+    return '「$name」というユーザープリセットが既に存在し、上書きされます。続行しますか？';
+  }
+
+  @override
+  String get shellPresetOverwriteAction => '上書き';
+
+  @override
+  String get shellPresetDiscardTitle => '入力した名前を破棄しますか？';
+
+  @override
+  String get shellPresetDiscardBody =>
+      '保存ボックスに未保存のプリセット名があります。閉じると失われます。続行しますか？';
+
+  @override
+  String get shellPresetDiscardAction => '破棄';
+
+  @override
+  String get shellChainOpenStage => 'このエフェクトを開く';
 }

@@ -1519,8 +1519,8 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                       child: Wrap(
                         // 窄屏（360）下胶囊组整行放不下时组内换行，
                         // 不再把 Row 撑出可用宽度（GATE-1C 22px 溢出）。
-                        spacing: 0,
-                        runSpacing: 0,
+                        spacing: 4,
+                        runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           _channelPill(
@@ -1678,10 +1678,19 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
     required VoidCallback onTap,
     required AuraPalette p,
   }) {
-    return InkWell(
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      child: InkWell(
       borderRadius: BorderRadius.circular(AuraRadius.xs),
       onTap: onTap,
       child: Container(
+        constraints: BoxConstraints(
+          minHeight: context.touchTargetAtLeast(22),
+          minWidth: context.touchTargetAtLeast(32),
+        ),
+        alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
           color: isSelected
@@ -1699,6 +1708,7 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.normal,
               ),
         ),
+      ),
       ),
     );
   }

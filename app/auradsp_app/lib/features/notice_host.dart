@@ -91,6 +91,9 @@ class _NoticeHostState extends State<NoticeHost> {
               ? Icons.error_outline
               : (isInfo ? Icons.info_outline : Icons.report_outlined),
           isError ? p.error : (isInfo ? p.accent : p.warning),
+          isError
+              ? NoticeLevel.error
+              : (isInfo ? NoticeLevel.info : NoticeLevel.warning),
         );
       }
     } else {
@@ -102,7 +105,7 @@ class _NoticeHostState extends State<NoticeHost> {
           NoticeLevel.warning => (Icons.report_outlined, p.warning),
           NoticeLevel.info => (Icons.info_outline, p.accent),
         };
-        _show(messenger, p, notice.text, icon, tint);
+        _show(messenger, p, notice.text, icon, tint, notice.level);
       }
     }
 
@@ -116,10 +119,26 @@ class _NoticeHostState extends State<NoticeHost> {
   }
 
   void _show(ScaffoldMessengerState messenger, AuraPalette p, String text,
-      IconData icon, Color tint) {
+      IconData icon, Color tint, NoticeLevel level) {
+    // UX-SHELL-35：时长按级别与长度（长错误读得完）；floating + 底部
+    // 留白避开窄屏底栏电源开关；宽屏限宽居中不横贯整窗。
+    final seconds = switch (level) {
+      NoticeLevel.info => 4,
+      NoticeLevel.warning => 6,
+      NoticeLevel.error => (6 + text.length ~/ 18).clamp(8, 15),
+    };
+    final narrow = context.isMobile;
     messenger.showSnackBar(SnackBar(
       showCloseIcon: true,
       closeIconColor: p.textDim,
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.fromLTRB(
+        AuraSpace.md,
+        0,
+        AuraSpace.md,
+        narrow ? 76 : AuraSpace.md,
+      ),
+      width: narrow ? null : 560,
       content: Row(
         children: [
           Icon(icon, size: 18, color: tint),
@@ -130,7 +149,7 @@ class _NoticeHostState extends State<NoticeHost> {
           ),
         ],
       ),
-      duration: const Duration(seconds: 4),
+      duration: Duration(seconds: seconds),
     ));
   }
 

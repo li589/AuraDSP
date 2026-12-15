@@ -313,7 +313,28 @@ class _AppShellState extends State<AppShell> {
     };
     final railWidth = _railCollapsed ? AuraSize.railMinW : AuraSize.railW;
 
-    return Scaffold(
+    // UX-SHELL-32：Android 返回键逐级回退——沉浸先退沉浸、底栏收起先
+    // 唤回、非默认页先回默认页，默认页才放行退出。对话框/面板是上层
+    // 路由，先于本 PopScope 消费返回，不会双重拦截。
+    final defaultPage = isMobile ? AppPage.effects : AppPage.home;
+    return PopScope(
+      canPop: page == defaultPage &&
+          !_barHidden &&
+          !m.visualizerImmersive.value,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (m.visualizerImmersive.value) {
+          m.visualizerImmersive.value = false;
+        } else if (_barHidden) {
+          setState(() {
+            _barHidden = false;
+            _desiredBarHidden = false;
+          });
+        } else if (page != defaultPage) {
+          _selectPage(defaultPage);
+        }
+      },
+      child: Scaffold(
       // SafeArea 在桌面无 padding 时零副作用；Android 竖屏用来避开
       // 状态栏/手势条，底部导航因此不会压到系统手势区。
       body: SafeArea(
@@ -451,6 +472,7 @@ class _AppShellState extends State<AppShell> {
             );
           },
         ),
+      ),
       ),
     );
   }
@@ -965,7 +987,11 @@ class _BrandTapTargetState extends State<_BrandTapTarget> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
-            child: AnimatedContainer(
+            child: SizedBox(
+              width: context.touchTargetAtLeast(32),
+              height: context.touchTargetAtLeast(32),
+              child: Center(
+                child: AnimatedContainer(
               duration: AuraDur.fast,
               width: 32,
               height: 32,
@@ -979,6 +1005,8 @@ class _BrandTapTargetState extends State<_BrandTapTarget> {
                 ),
               ),
               child: Center(child: widget.child),
+                ),
+              ),
             ),
           ),
         ),
@@ -1063,7 +1091,11 @@ class _RailToggleState extends State<_RailToggle> {
               );
               widget.onTap();
             },
-            child: AnimatedScale(
+            child: SizedBox(
+              width: context.touchTargetAtLeast(28),
+              height: context.touchTargetAtLeast(32),
+              child: Center(
+                child: AnimatedScale(
               duration: AuraDur.instant,
               scale: _down ? 0.92 : 1.0,
               child: AnimatedContainer(
@@ -1087,6 +1119,8 @@ class _RailToggleState extends State<_RailToggle> {
                       : Icons.chevron_left_rounded,
                   size: 20,
                   color: _hover ? p.accent : p.text,
+                ),
+              ),
                 ),
               ),
             ),
@@ -1155,7 +1189,7 @@ class _NavItemState extends State<_NavItem> {
         child: AnimatedContainer(
           duration: AuraDur.fast,
           curve: AuraCurve.standard,
-          height: AuraSize.navItemH,
+          height: context.touchTargetAtLeast(AuraSize.navItemH, 48),
           decoration: BoxDecoration(
             color: widget.selected
                 ? p.accent.withValues(alpha: 0.10)

@@ -7914,6 +7914,48 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地库'**
   String get lpLibLocalDir;
+
+  /// No description provided for @shellPresetOverwriteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'覆盖同名预设？'**
+  String get shellPresetOverwriteTitle;
+
+  /// No description provided for @shellPresetOverwriteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'已存在名为「{name}」的用户预设，保存将覆盖它。是否继续？'**
+  String shellPresetOverwriteBody(String name);
+
+  /// No description provided for @shellPresetOverwriteAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'覆盖'**
+  String get shellPresetOverwriteAction;
+
+  /// No description provided for @shellPresetDiscardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'放弃已输入的名称？'**
+  String get shellPresetDiscardTitle;
+
+  /// No description provided for @shellPresetDiscardBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存框里还有未保存的预设名称，关闭面板将丢失。是否继续？'**
+  String get shellPresetDiscardBody;
+
+  /// No description provided for @shellPresetDiscardAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'放弃'**
+  String get shellPresetDiscardAction;
+
+  /// No description provided for @shellChainOpenStage.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开该效果'**
+  String get shellChainOpenStage;
 }
 
 class _AppLocalizationsDelegate

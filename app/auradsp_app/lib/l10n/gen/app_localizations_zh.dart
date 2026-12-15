@@ -4163,4 +4163,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => '本地库';
+
+  @override
+  String get shellPresetOverwriteTitle => '覆盖同名预设？';
+
+  @override
+  String shellPresetOverwriteBody(String name) {
+    return '已存在名为「$name」的用户预设，保存将覆盖它。是否继续？';
+  }
+
+  @override
+  String get shellPresetOverwriteAction => '覆盖';
+
+  @override
+  String get shellPresetDiscardTitle => '放弃已输入的名称？';
+
+  @override
+  String get shellPresetDiscardBody => '保存框里还有未保存的预设名称，关闭面板将丢失。是否继续？';
+
+  @override
+  String get shellPresetDiscardAction => '放弃';
+
+  @override
+  String get shellChainOpenStage => '打开该效果';
 }

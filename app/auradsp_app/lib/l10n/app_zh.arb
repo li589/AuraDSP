@@ -2031,5 +2031,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "shellPresetOverwriteTitle": "覆盖同名预设？",
+  "shellPresetOverwriteBody": "已存在名为「{name}」的用户预设，保存将覆盖它。是否继续？",
+  "@shellPresetOverwriteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shellPresetOverwriteAction": "覆盖",
+  "shellPresetDiscardTitle": "放弃已输入的名称？",
+  "shellPresetDiscardBody": "保存框里还有未保存的预设名称，关闭面板将丢失。是否继续？",
+  "shellPresetDiscardAction": "放弃",
+  "shellChainOpenStage": "打开该效果"
 }

@@ -1836,5 +1836,19 @@
   "libResKindIr": "Impulse response (IR)",
   "libResKindGeneric": "Resource library",
   "lpLibUserDir": "External folder",
-  "lpLibLocalDir": "Local library"
+  "lpLibLocalDir": "Local library",
+  "shellPresetOverwriteTitle": "Overwrite preset?",
+  "shellPresetOverwriteBody": "A user preset named \"{name}\" already exists and will be overwritten. Continue?",
+  "@shellPresetOverwriteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shellPresetOverwriteAction": "Overwrite",
+  "shellPresetDiscardTitle": "Discard typed name?",
+  "shellPresetDiscardBody": "The save box still has an unsaved preset name; closing will lose it. Continue?",
+  "shellPresetDiscardAction": "Discard",
+  "shellChainOpenStage": "Open this effect"
 }
