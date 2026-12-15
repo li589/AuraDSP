@@ -1730,9 +1730,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get aboutUsageAndroid => 'Android実装';
 
   @override
-  String get aboutUsageRewrite => 'モダン書き換え';
-
-  @override
   String get aboutUsagePluginHost => 'プラグイン宿主';
 
   @override

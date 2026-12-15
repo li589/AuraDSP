@@ -1698,10 +1698,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutUsageLinux => 'Linux 后端';
 
   @override
-  String get aboutUsageAndroid => 'Android 方案';
-
-  @override
-  String get aboutUsageRewrite => '现代重写';
+  String get aboutUsageAndroid => 'Android 实现';
 
   @override
   String get aboutUsagePluginHost => '插件宿主';

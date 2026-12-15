@@ -64,12 +64,6 @@ final List<_RefProject> _kRefProjects = [
     license: 'GPL-3.0',
   ),
   (
-    usage: (l) => l.aboutUsageRewrite,
-    name: 'ViPERFX_RE',
-    url: 'https://github.com/AndroidAudioMods/ViPERFX_RE',
-    license: 'GPL-3.0',
-  ),
-  (
     usage: (l) => l.aboutUsagePluginHost,
     name: 'element',
     url: 'https://github.com/kushview/element',

@@ -688,7 +688,6 @@
   "aboutUsageCoreDsp": "コアDSP",
   "aboutUsageLinux": "Linuxバックエンド",
   "aboutUsageAndroid": "Android実装",
-  "aboutUsageRewrite": "モダン書き換え",
   "aboutUsagePluginHost": "プラグイン宿主",
   "aboutUsagePluginStandard": "プラグイン規格",
   "aboutUsagePluginCompat": "プラグイン互換",
