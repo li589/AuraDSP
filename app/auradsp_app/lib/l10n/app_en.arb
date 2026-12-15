@@ -1836,5 +1836,8 @@
   "libResKindIr": "Impulse response (IR)",
   "libResKindGeneric": "Resource library",
   "lpLibUserDir": "External folder",
-  "lpLibLocalDir": "Local library"
+  "lpLibLocalDir": "Local library",
+  "vizResetConfirmTitle": "Reset settings?",
+  "vizResetConfirmBody": "Tuning parameters will return to factory defaults. This cannot be undone.",
+  "vizResetFollowGlobalBody": "This style's custom settings will be cleared and it will follow the global settings again. This cannot be undone."
 }

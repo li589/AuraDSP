@@ -116,42 +116,45 @@ class VisualizerDrawerToggleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: labelOf(
-                      p,
-                      color: enabled ? p.text : p.textDim,
+    // UX-VIZ-19：整行可点切换（标签文字也算），InfoBadge 自带手势
+    // 在竞技场中优先，不会被整行吞掉。
+    return InkWell(
+      onTap: enabled ? () => onChanged(!value) : null,
+      borderRadius: BorderRadius.circular(AuraRadius.sm),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: labelOf(p, color: enabled ? p.text : p.textDim),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                InfoBadge(message: info),
-              ],
+                  const SizedBox(width: 6),
+                  InfoBadge(message: info),
+                ],
+              ),
             ),
-          ),
-          // 开关尺寸（2026-10-31）：默认 Switch 在紧凑抽屉里偏大，统一
-          // 缩放 0.86 并收紧点击区，与 13pt 标签的视觉比重匹配。
-          Transform.scale(
-            scale: 0.86,
-            alignment: Alignment.centerRight,
-            child: Switch.adaptive(
-              value: value,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: enabled ? onChanged : null,
+            // 开关尺寸（2026-10-31）：默认 Switch 在紧凑抽屉里偏大，统一
+            // 缩放 0.86 并收紧点击区，与 13pt 标签的视觉比重匹配。
+            Transform.scale(
+              scale: 0.86,
+              alignment: Alignment.centerRight,
+              child: Switch.adaptive(
+                value: value,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: enabled ? onChanged : null,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -259,10 +262,8 @@ class VisualizerDrawerOverlay extends StatelessWidget {
         duration: AuraDur.base,
         switchInCurve: AuraCurve.emphasized,
         switchOutCurve: Curves.easeInCubic,
-        layoutBuilder: (current, previous) => Stack(
-          fit: StackFit.expand,
-          children: [...previous, ?current],
-        ),
+        layoutBuilder: (current, previous) =>
+            Stack(fit: StackFit.expand, children: [...previous, ?current]),
         transitionBuilder: (child, animation) => FadeTransition(
           opacity: animation,
           child: SlideTransition(
@@ -299,9 +300,7 @@ class VisualizerDrawerOverlay extends StatelessWidget {
                   ),
                 ],
               )
-            : const SizedBox.shrink(
-                key: ValueKey('visualizer-drawer-closed'),
-              ),
+            : const SizedBox.shrink(key: ValueKey('visualizer-drawer-closed')),
       ),
     );
   }

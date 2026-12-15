@@ -7914,6 +7914,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地库'**
   String get lpLibLocalDir;
+
+  /// No description provided for @vizResetConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认复位？'**
+  String get vizResetConfirmTitle;
+
+  /// No description provided for @vizResetConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前调谐参数将恢复为出厂默认值，此操作无法撤销。'**
+  String get vizResetConfirmBody;
+
+  /// No description provided for @vizResetFollowGlobalBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前风格的单独设置将被清除，恢复跟随全局设置，此操作无法撤销。'**
+  String get vizResetFollowGlobalBody;
 }
 
 class _AppLocalizationsDelegate

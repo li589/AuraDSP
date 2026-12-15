@@ -4163,4 +4163,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => '本地库';
+
+  @override
+  String get vizResetConfirmTitle => '确认复位？';
+
+  @override
+  String get vizResetConfirmBody => '当前调谐参数将恢复为出厂默认值，此操作无法撤销。';
+
+  @override
+  String get vizResetFollowGlobalBody => '当前风格的单独设置将被清除，恢复跟随全局设置，此操作无法撤销。';
 }

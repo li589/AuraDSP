@@ -4383,4 +4383,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'Local library';
+
+  @override
+  String get vizResetConfirmTitle => 'Reset settings?';
+
+  @override
+  String get vizResetConfirmBody =>
+      'Tuning parameters will return to factory defaults. This cannot be undone.';
+
+  @override
+  String get vizResetFollowGlobalBody =>
+      'This style\'s custom settings will be cleared and it will follow the global settings again. This cannot be undone.';
 }

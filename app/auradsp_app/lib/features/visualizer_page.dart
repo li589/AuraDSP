@@ -62,6 +62,11 @@ class _VisualizerPageState extends State<VisualizerPage> {
       widget.mediaSync ?? MediaSyncService.instance;
   bool _drawerOpen = false;
 
+  /// 底栏模式菜单开合（UX-VIZ-01/02/08）：状态上提到页面级，
+  /// 返回键/Esc 逐级回退、菜单打开暂停底栏隐退、点舞台空白关菜单
+  /// 三处共用同一真相；舞台/HUD 只读监听并经回调改写。
+  final ValueNotifier<bool> _menuOpen = ValueNotifier<bool>(false);
+
   /// 可视化设置范围（2026-11-23）：false = 全局设置档，
   /// true = 当前预设档（当前风格单独覆盖）。页面级状态，
   /// 抽屉开关不丢。
@@ -119,6 +124,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     widget.model.removeListener(_onModelChanged);
     widget.model.visualizerConfig.removeListener(_onVisualizerConfigChanged);
     _playing.dispose();
+    _menuOpen.dispose();
     if (_displayMode == VisualizerDisplayMode.immersive) {
       widget.model.visualizerImmersive.value = false;
       _queueSystemFullscreen(false);
@@ -166,6 +172,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     if (_drawerOpen) {
       setState(() => _drawerOpen = false);
     }
+    _menuOpen.value = false;
   }
 
   /// 应用一个 MilkDrop 预设（原内联 lambda 抽出，供点击与上/下切换共用）。
@@ -178,7 +185,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     final root = _builtinRoot;
     final persistPath = preset.isBuiltin && root != null
         ? (MilkdropPreset.portableRefFor(preset.filePath, root) ??
-            preset.filePath)
+              preset.filePath)
         : preset.filePath;
     widget.model.applyVisualizerEdit(
       cfg.copyWith(
@@ -565,6 +572,8 @@ class _VisualizerPageState extends State<VisualizerPage> {
     } else if (key == LogicalKeyboardKey.escape) {
       if (_drawerOpen) {
         _closeDrawer();
+      } else if (_menuOpen.value) {
+        _menuOpen.value = false;
       } else if (_displayMode == VisualizerDisplayMode.immersive) {
         _applyDisplayMode(VisualizerDisplayMode.stage);
       } else if (_displayMode == VisualizerDisplayMode.stage) {
@@ -598,7 +607,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     final expanded = _displayMode.isExpanded;
     final projectMBridge = ProjectMBridgeFactory.instance;
 
-    return HelpVisibilityScope(
+    final body = HelpVisibilityScope(
       controller: _helpController,
       child: NotificationListener<ScrollNotification>(
         // 移动端：滚动会话内让 InfoBadge 短暂可见（桌面端恒可见，无副作用）
@@ -697,6 +706,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
                                 onPrevPreset: _prevPreset,
                                 onNextPreset: _nextPreset,
                                 mediaSync: _mediaSync,
+                                menuOpenListenable: _menuOpen,
+                                onMenuOpenChanged: (open) =>
+                                    _menuOpen.value = open,
                                 emptyText: l.noAudio,
                                 active: active,
                               ),
@@ -777,6 +789,33 @@ class _VisualizerPageState extends State<VisualizerPage> {
           ),
         ),
       ),
+    );
+    // UX-VIZ-01：Android 返回键逐级回退（抽屉 → 菜单 → 沉浸 → 软件
+    // 全屏），都无才放行给外壳根层（回主页/退出由 shell 分区决定）。
+    // 页面不在前台时不拦截，避免 IndexedStack 保活页吞掉别页的返回。
+    return ValueListenableBuilder<bool>(
+      valueListenable: _menuOpen,
+      builder: (_, menuOpen, child) => PopScope(
+        canPop:
+            !active ||
+            (!_drawerOpen &&
+                !menuOpen &&
+                _displayMode == VisualizerDisplayMode.restore),
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          if (_drawerOpen) {
+            _closeDrawer();
+          } else if (_menuOpen.value) {
+            _menuOpen.value = false;
+          } else if (_displayMode == VisualizerDisplayMode.immersive) {
+            _applyDisplayMode(VisualizerDisplayMode.stage);
+          } else if (_displayMode == VisualizerDisplayMode.stage) {
+            _applyDisplayMode(VisualizerDisplayMode.restore);
+          }
+        },
+        child: child!,
+      ),
+      child: body,
     );
   }
 }

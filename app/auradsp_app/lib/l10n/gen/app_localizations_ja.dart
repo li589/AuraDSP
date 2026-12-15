@@ -4214,4 +4214,14 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'ローカルライブラリ';
+
+  @override
+  String get vizResetConfirmTitle => 'リセットしますか？';
+
+  @override
+  String get vizResetConfirmBody => '調整パラメーターが出荷時設定に戻ります。この操作は取り消せません。';
+
+  @override
+  String get vizResetFollowGlobalBody =>
+      'このスタイルの個別設定が消去され、グローバル設定に従うようになります。この操作は取り消せません。';
 }

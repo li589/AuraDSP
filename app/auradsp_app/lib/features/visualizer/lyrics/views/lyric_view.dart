@@ -68,7 +68,8 @@ class _LyricViewState extends State<LyricView> {
       _rebuildKeys();
     }
     if (docChanged ||
-        widget.activeIndex != oldWidget.activeIndex && widget.activeIndex >= 0) {
+        widget.activeIndex != oldWidget.activeIndex &&
+            widget.activeIndex >= 0) {
       _scheduleScrollToActiveLine(force: true);
     }
   }
@@ -111,9 +112,7 @@ class _LyricViewState extends State<LyricView> {
     final box = currentContext.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
     try {
-      return RenderAbstractViewport.of(box)
-          .getOffsetToReveal(box, 0.45)
-          .offset;
+      return RenderAbstractViewport.of(box).getOffsetToReveal(box, 0.45).offset;
     } catch (e) {
       // swallow: 布局尚未就绪/无视口祖先时查询不可用，等待下一帧即可
       return null;
@@ -177,8 +176,8 @@ class _LyricViewState extends State<LyricView> {
     final box = currentContext.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return false;
     if (!_scrollController.hasClients) return false;
-    final viewport =
-        _scrollController.position.context.storageContext.findRenderObject();
+    final viewport = _scrollController.position.context.storageContext
+        .findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return false;
     final lineRect = box.localToGlobal(Offset.zero) & box.size;
     final viewRect = viewport.localToGlobal(Offset.zero) & viewport.size;
@@ -206,7 +205,10 @@ class _LyricViewState extends State<LyricView> {
 
     final pos = _scrollController.position;
     final max = pos.maxScrollExtent;
-    final clamped = target.clamp(pos.minScrollExtent, max.isFinite ? max : target);
+    final clamped = target.clamp(
+      pos.minScrollExtent,
+      max.isFinite ? max : target,
+    );
 
     // 容差收敛：切行或偏离居中点超过 4px 即平滑居中，
     // 避免“走好几条到了下面才回位”的滞后感。
@@ -324,16 +326,15 @@ class _LyricViewState extends State<LyricView> {
                 interactive: _barHovered,
                 // 关闭桌面默认的“滚动即闪现”滚动条，只保留上面这条。
                 child: ScrollConfiguration(
-                  behavior:
-                      ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                  behavior: ScrollConfiguration.of(context)
+                      .copyWith(scrollbars: false),
                   child: ListView.builder(
                     controller: _scrollController,
                     padding: EdgeInsets.fromLTRB(20, topPad, 20, botPad),
                     physics: const BouncingScrollPhysics(),
                     // 放大缓存：用户滚开数屏后当前行仍可能保留在树里，
                     // 精确归位（getOffsetToReveal）不必依赖估算。
-                    scrollCacheExtent:
-                        const ScrollCacheExtent.pixels(4000),
+                    scrollCacheExtent: const ScrollCacheExtent.pixels(4000),
                     itemCount: widget.document.lines.length,
                     itemBuilder: (context, index) {
                       final line = widget.document.lines[index];
@@ -430,8 +431,9 @@ class _LyricLineTileState extends State<_LyricLineTile> {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: widget.isActive ? 20 : 15,
-                      fontWeight:
-                          widget.isActive ? FontWeight.w700 : FontWeight.w400,
+                      fontWeight: widget.isActive
+                          ? FontWeight.w700
+                          : FontWeight.w400,
                       color: widget.isActive ? p.text : inactiveTextColor,
                       letterSpacing: 0.3,
                       height: 1.35,
@@ -482,9 +484,9 @@ class _LyricLineTileState extends State<_LyricLineTile> {
                             color: p.accent,
                             visualDensity: VisualDensity.compact,
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 28,
-                              minHeight: 28,
+                            constraints: BoxConstraints(
+                              minWidth: context.touchTargetAtLeast(28),
+                              minHeight: context.touchTargetAtLeast(28),
                             ),
                             onPressed: widget.onCalibrate,
                           ),

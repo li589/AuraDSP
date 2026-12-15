@@ -32,6 +32,11 @@ class VisualizerHud extends StatefulWidget {
   final VoidCallback? onPrevPreset;
   final VoidCallback? onNextPreset;
 
+  /// 模式菜单开合（页面级受控，UX-VIZ-01/02/08）：返回键、点外关闭、
+  /// 底栏隐退暂停都由页面/舞台协调，HUD 不再自持一份。
+  final bool menuOpen;
+  final ValueChanged<bool>? onMenuOpenChanged;
+
   const VisualizerHud({
     super.key,
     required this.config,
@@ -47,6 +52,8 @@ class VisualizerHud extends StatefulWidget {
     this.onSelectMilkdropPreset,
     this.onPrevPreset,
     this.onNextPreset,
+    this.menuOpen = false,
+    this.onMenuOpenChanged,
   });
 
   @override
@@ -54,8 +61,9 @@ class VisualizerHud extends StatefulWidget {
 }
 
 class _VisualizerHudState extends State<VisualizerHud> {
-  bool _menuOpen = false;
   int _categoryTab = 0;
+
+  bool get _menuOpen => widget.menuOpen;
 
   /// MilkDrop 二级列表当前进入的分类键；null = 显示分类列表。
   /// 键由「来源 + 分类名」组成，避免直接导入的 Common 文件分类与
@@ -65,10 +73,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
   @override
   void didUpdateWidget(VisualizerHud oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 当底栏自动隐退时，模式菜单同步自动收起
-    if (!widget.visible && _menuOpen) {
-      _menuOpen = false;
-    }
+    // 菜单打开期间舞台暂停底栏隐退（UX-VIZ-02），此处不再随隐退关菜单。
     // 预设库变化后当前分类可能已消失（换了导入目录/清了单文件），
     // 回到分类列表而不是停在空白二级页。
     if (_milkdropGroupKey != null &&
@@ -78,17 +83,18 @@ class _VisualizerHudState extends State<VisualizerHud> {
   }
 
   void _toggleMenu() {
-    setState(() {
-      _menuOpen = !_menuOpen;
-      if (_menuOpen) {
+    final open = !_menuOpen;
+    if (open) {
+      setState(() {
         _categoryTab = widget.config.style == VisualizerStyle.projectM ? 1 : 0;
         _milkdropGroupKey = null;
-      }
-    });
+      });
+    }
+    widget.onMenuOpenChanged?.call(open);
   }
 
   void _closeMenu() {
-    if (_menuOpen) setState(() => _menuOpen = false);
+    if (_menuOpen) widget.onMenuOpenChanged?.call(false);
   }
 
   String? get _activeMilkdropPresetName {
@@ -168,8 +174,33 @@ class _VisualizerHudState extends State<VisualizerHud> {
     }
     if (active == null) {
       // 一级菜单（分类列表）：当前预设所属的分类要加底色——与二级菜单
-      // 的选中态同口径（2026-12-16 业主裁定）。
-      final currentKey = _milkdropGroupKey;
+      // 的选中态同口径（2026-12-16 业主裁定）。UX-VIZ-03：按当前预设
+      // 反查所属分类，导航键 _milkdropGroupKey 在一级列表恒为 null，
+      // 拿它比对高亮永远不亮。
+      String? currentKey;
+      if (widget.config.style == VisualizerStyle.projectM) {
+        final path = widget.config.milkdropPresetPath;
+        final presets = widget.milkdropPresets ?? const <MilkdropPreset>[];
+        MilkdropPreset? current;
+        if (path != null && path.isNotEmpty) {
+          for (final p in presets) {
+            if (p.matchesReference(path)) {
+              current = p;
+              break;
+            }
+          }
+        } else if (presets.isNotEmpty) {
+          current = presets.first;
+        }
+        if (current != null) {
+          for (final group in groups) {
+            if (group.presets.contains(current)) {
+              currentKey = group.key;
+              break;
+            }
+          }
+        }
+      }
       return [
         for (final group in groups)
           MilkdropCategoryMenuItem(
@@ -434,8 +465,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                             // VisualizerStyle 内循环。绝不跨库。
                                             VisualizerStepButton(
                                               icon: Icons.chevron_left_rounded,
-                                              tooltip:
-                                                  l.visualizerPrevPreset,
+                                              tooltip: l.visualizerPrevPreset,
                                               onPressed: widget.onPrevPreset,
                                             ),
                                             const SizedBox(width: 4),
@@ -514,8 +544,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                             // ▶ 下一个
                                             VisualizerStepButton(
                                               icon: Icons.chevron_right_rounded,
-                                              tooltip:
-                                                  l.visualizerNextPreset,
+                                              tooltip: l.visualizerNextPreset,
                                               onPressed: widget.onNextPreset,
                                             ),
                                           ],

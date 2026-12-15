@@ -38,6 +38,7 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(AuraRadius.sm),
       child: AnimatedContainer(
         duration: AuraDur.fast,
+        constraints: BoxConstraints(minHeight: context.touchTargetAtLeast(30)),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: isOpen
@@ -112,8 +113,8 @@ class VisualizerMenuItem extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(AuraRadius.sm),
       child: Container(
-        height: 34,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        constraints: BoxConstraints(minHeight: context.touchTargetAtLeast(34)),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
           color: isSelected
               ? p.accent.withValues(alpha: 0.16)
@@ -172,6 +173,7 @@ class CategoryTabButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(AuraRadius.xs),
       child: AnimatedContainer(
         duration: AuraDur.fast,
+        constraints: BoxConstraints(minHeight: context.touchTargetAtLeast(28)),
         padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
         decoration: BoxDecoration(
           color: selected
@@ -257,8 +259,8 @@ class MilkdropCategoryMenuItem extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(AuraRadius.sm),
       child: Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        constraints: BoxConstraints(minHeight: context.touchTargetAtLeast(40)),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: isSelected
             ? BoxDecoration(
                 color: p.accent.withValues(alpha: 0.14),
@@ -296,8 +298,11 @@ class MilkdropCategoryMenuItem extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 2),
-            Icon(Icons.chevron_right_rounded, size: 15,
-                color: isSelected ? p.accent : p.textDim),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 15,
+              color: isSelected ? p.accent : p.textDim,
+            ),
           ],
         ),
       ),
@@ -326,8 +331,8 @@ class MilkdropPresetMenuItem extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(AuraRadius.sm),
       child: Container(
-        height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        constraints: BoxConstraints(minHeight: context.touchTargetAtLeast(38)),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
           color: isSelected
               ? p.accent.withValues(alpha: 0.16)
@@ -439,6 +444,11 @@ class _VisualizerActionButtonState extends State<VisualizerActionButton> {
             child: AnimatedContainer(
               duration: AuraDur.fast,
               curve: AuraCurve.standard,
+              constraints: BoxConstraints(
+                minWidth: context.touchTargetAtLeast(32),
+                minHeight: context.touchTargetAtLeast(32),
+              ),
+              alignment: Alignment.center,
               padding: const EdgeInsets.all(7),
               decoration: BoxDecoration(
                 color: bg,
@@ -478,14 +488,17 @@ class VisualizerStepButton extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: SizedBox(
-        width: 30,
-        height: 30,
+        width: context.touchTargetAtLeast(30),
+        height: context.touchTargetAtLeast(30),
         child: OutlinedButton(
           onPressed: onPressed,
           style: OutlinedButton.styleFrom(
             padding: EdgeInsets.zero,
             visualDensity: VisualDensity.compact,
-            minimumSize: const Size(30, 30),
+            minimumSize: Size(
+              context.touchTargetAtLeast(30),
+              context.touchTargetAtLeast(30),
+            ),
             foregroundColor: enabled ? p.text : p.textDim,
             side: BorderSide(color: p.hairline),
           ),
