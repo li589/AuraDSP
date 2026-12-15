@@ -4417,4 +4417,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get vizNoAudioHint =>
       'Play some music and this stage comes alive; if it stays still, check the engine is on';
+
+  @override
+  String get vizDisplayGoStage => 'Tap for app fullscreen';
+
+  @override
+  String get vizDisplayGoImmersive => 'Tap for visualizer-only fullscreen';
+
+  @override
+  String get vizDisplayGoRestore => 'Tap to restore standard layout';
 }

@@ -654,13 +654,15 @@ class _VisualizerHudState extends State<VisualizerHud> {
                         // 不点选中色，只用图标表达当前档位（2026-12-04 user 裁定）。
                         VisualizerActionButton(
                           icon: widget.displayMode.icon,
+                          // UX-VIZ-14：图标按 user 裁定表当前档，tooltip
+                          // 同时说清点击将进入的下一档，消除反语义猜测。
                           tooltip: switch (widget.displayMode) {
                             VisualizerDisplayMode.restore =>
-                              l.visualizerDisplayRestoreTip,
+                              '${l.visualizerDisplayRestoreTip} · ${l.vizDisplayGoStage}',
                             VisualizerDisplayMode.stage =>
-                              l.visualizerDisplayStageTip,
+                              '${l.visualizerDisplayStageTip} · ${l.vizDisplayGoImmersive}',
                             VisualizerDisplayMode.immersive =>
-                              l.visualizerDisplayImmersiveTip,
+                              '${l.visualizerDisplayImmersiveTip} · ${l.vizDisplayGoRestore}',
                           },
                           onTap: () {
                             _closeMenu();

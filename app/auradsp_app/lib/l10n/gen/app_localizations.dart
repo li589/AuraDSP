@@ -7974,6 +7974,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'播放音乐后这里会动起来；没声音时先检查引擎是否已开启'**
   String get vizNoAudioHint;
+
+  /// No description provided for @vizDisplayGoStage.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击进入软件全屏'**
+  String get vizDisplayGoStage;
+
+  /// No description provided for @vizDisplayGoImmersive.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击进入仅视效全屏'**
+  String get vizDisplayGoImmersive;
+
+  /// No description provided for @vizDisplayGoRestore.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击回到标准布局'**
+  String get vizDisplayGoRestore;
 }
 
 class _AppLocalizationsDelegate

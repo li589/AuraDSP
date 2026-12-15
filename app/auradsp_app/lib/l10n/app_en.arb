@@ -1846,5 +1846,8 @@
   "vizNoLyricsLoaded": "No lyrics loaded",
   "vizLrcLoadFailed": "That lyrics file couldn't be read — try another .lrc file",
   "vizMilkdropImportEmpty": "No .milk presets found in that folder",
-  "vizNoAudioHint": "Play some music and this stage comes alive; if it stays still, check the engine is on"
+  "vizNoAudioHint": "Play some music and this stage comes alive; if it stays still, check the engine is on",
+  "vizDisplayGoStage": "Tap for app fullscreen",
+  "vizDisplayGoImmersive": "Tap for visualizer-only fullscreen",
+  "vizDisplayGoRestore": "Tap to restore standard layout"
 }

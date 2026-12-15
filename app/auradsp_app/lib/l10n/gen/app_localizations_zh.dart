@@ -4193,4 +4193,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vizNoAudioHint => '播放音乐后这里会动起来；没声音时先检查引擎是否已开启';
+
+  @override
+  String get vizDisplayGoStage => '点击进入软件全屏';
+
+  @override
+  String get vizDisplayGoImmersive => '点击进入仅视效全屏';
+
+  @override
+  String get vizDisplayGoRestore => '点击回到标准布局';
 }

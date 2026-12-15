@@ -4246,4 +4246,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get vizNoAudioHint => '音楽を再生すると動き出します。静かなままならエンジンがオンか確認してください';
+
+  @override
+  String get vizDisplayGoStage => 'タップでアプリ内全画面';
+
+  @override
+  String get vizDisplayGoImmersive => 'タップでビジュアライザーのみ全画面';
+
+  @override
+  String get vizDisplayGoRestore => 'タップで標準レイアウトに戻る';
 }

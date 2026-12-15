@@ -1846,5 +1846,8 @@
   "vizLrcLoadFailed": "この歌詞ファイルを読み込めませんでした。別の .lrc ファイルをお試しください",
   "vizMilkdropImportEmpty": "このフォルダに .milk プリセットが見つかりません",
   "vizNoAudioHint": "音楽を再生すると動き出します。静かなままならエンジンがオンか確認してください",
-  "visualizerPresetLoadFailed": "このプリセットを読み込めませんでした。代わりのエフェクトで表示しています。別のプリセットをお試しください"
+  "visualizerPresetLoadFailed": "このプリセットを読み込めませんでした。代わりのエフェクトで表示しています。別のプリセットをお試しください",
+  "vizDisplayGoStage": "タップでアプリ内全画面",
+  "vizDisplayGoImmersive": "タップでビジュアライザーのみ全画面",
+  "vizDisplayGoRestore": "タップで標準レイアウトに戻る"
 }
