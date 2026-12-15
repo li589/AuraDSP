@@ -68,14 +68,16 @@ void main() {
       matching: find.text('Transient'),
     );
     expect(transientReadout, findsOneWidget);
+    // UX-FX-04：读数槽改 ConstrainedBox(minWidth: 60) 允许撑宽。
     final readoutSlot = find.ancestor(
       of: transientReadout,
       matching: find.byWidgetPredicate(
-        (widget) => widget is SizedBox && widget.width == 60,
+        (widget) =>
+            widget is ConstrainedBox && widget.constraints.minWidth == 60,
       ),
     );
     expect(readoutSlot, findsOneWidget);
-    expect(tester.getSize(readoutSlot).width, 60);
+    expect(tester.getSize(readoutSlot).width, greaterThanOrEqualTo(60));
     final paragraph = tester.renderObject<RenderParagraph>(transientReadout);
     final readoutText = tester.widget<Text>(transientReadout);
     final lineBoxes = paragraph.getBoxesForSelection(

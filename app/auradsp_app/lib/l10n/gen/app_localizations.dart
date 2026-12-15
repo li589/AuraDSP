@@ -9114,6 +9114,228 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'位置由引擎固定'**
   String get shellChainPinned;
+
+  /// No description provided for @fxUndo.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销'**
+  String get fxUndo;
+
+  /// No description provided for @fxApply.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用'**
+  String get fxApply;
+
+  /// No description provided for @fxValueRangeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围 {min} – {max}'**
+  String fxValueRangeHint(String min, String max);
+
+  /// No description provided for @fxSpatialStageTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟 5.0 声场'**
+  String get fxSpatialStageTitle;
+
+  /// No description provided for @fxSpatialWidthRoom.
+  ///
+  /// In zh, this message translates to:
+  /// **'宽度 {w}% · 房间 {r}%'**
+  String fxSpatialWidthRoom(String w, String r);
+
+  /// No description provided for @fxSpatialEqLoudness.
+  ///
+  /// In zh, this message translates to:
+  /// **'等响度已校准'**
+  String get fxSpatialEqLoudness;
+
+  /// No description provided for @fxTubeTransfer.
+  ///
+  /// In zh, this message translates to:
+  /// **'传递曲线：{style}'**
+  String fxTubeTransfer(String style);
+
+  /// No description provided for @fxTubeHarmonic.
+  ///
+  /// In zh, this message translates to:
+  /// **'谐波频谱'**
+  String get fxTubeHarmonic;
+
+  /// No description provided for @fxTubeStyleTriode.
+  ///
+  /// In zh, this message translates to:
+  /// **'三极管'**
+  String get fxTubeStyleTriode;
+
+  /// No description provided for @fxTubeStylePentode.
+  ///
+  /// In zh, this message translates to:
+  /// **'五极管'**
+  String get fxTubeStylePentode;
+
+  /// No description provided for @fxTubeStyleTape.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁带'**
+  String get fxTubeStyleTape;
+
+  /// No description provided for @fxCavityModel.
+  ///
+  /// In zh, this message translates to:
+  /// **'声学腔体模型 · '**
+  String get fxCavityModel;
+
+  /// No description provided for @fxCavityActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'模拟中'**
+  String get fxCavityActive;
+
+  /// No description provided for @fxCavityStandby.
+  ///
+  /// In zh, this message translates to:
+  /// **'待机'**
+  String get fxCavityStandby;
+
+  /// No description provided for @fxCavityHud.
+  ///
+  /// In zh, this message translates to:
+  /// **'RT60 ~{rt}s · 扩散 {diff}% · 阻尼 {damp}%'**
+  String fxCavityHud(String rt, String diff, String damp);
+
+  /// No description provided for @fxCavityHudCompact.
+  ///
+  /// In zh, this message translates to:
+  /// **'RT60 ~{rt}s · 阻尼 {damp}%'**
+  String fxCavityHudCompact(String rt, String damp);
+
+  /// No description provided for @fxCavityRoom.
+  ///
+  /// In zh, this message translates to:
+  /// **'房间 {room}x'**
+  String fxCavityRoom(String room);
+
+  /// No description provided for @fxCavityVol.
+  ///
+  /// In zh, this message translates to:
+  /// **'体积 ~{vol}m³ · 展开 {spread}%'**
+  String fxCavityVol(String vol, String spread);
+
+  /// No description provided for @fxIrLinear.
+  ///
+  /// In zh, this message translates to:
+  /// **'线性'**
+  String get fxIrLinear;
+
+  /// No description provided for @fxIrLogDb.
+  ///
+  /// In zh, this message translates to:
+  /// **'对数 dB'**
+  String get fxIrLogDb;
+
+  /// No description provided for @fxGateLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'门限'**
+  String get fxGateLabel;
+
+  /// No description provided for @fxLimitLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'限制'**
+  String get fxLimitLabel;
+
+  /// No description provided for @fxOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'开'**
+  String get fxOn;
+
+  /// No description provided for @fxOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关'**
+  String get fxOff;
+
+  /// No description provided for @fxAgcState.
+  ///
+  /// In zh, this message translates to:
+  /// **'AGC：{state}'**
+  String fxAgcState(String state);
+
+  /// No description provided for @fxEqFirInterp.
+  ///
+  /// In zh, this message translates to:
+  /// **'FIR · {interp}'**
+  String fxEqFirInterp(String interp);
+
+  /// No description provided for @fxTubeMixComp.
+  ///
+  /// In zh, this message translates to:
+  /// **'混合 {mix}% · 补偿 {comp} dB'**
+  String fxTubeMixComp(String mix, String comp);
+
+  /// No description provided for @fxHqOversampling.
+  ///
+  /// In zh, this message translates to:
+  /// **'2x HQ 过采样'**
+  String get fxHqOversampling;
+
+  /// No description provided for @fxDyneqAttackLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'{band} 起音'**
+  String fxDyneqAttackLabel(String band);
+
+  /// No description provided for @fxDyneqReleaseLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'{band} 释放'**
+  String fxDyneqReleaseLabel(String band);
+
+  /// No description provided for @fxSelectedSuffix.
+  ///
+  /// In zh, this message translates to:
+  /// **'（已选）'**
+  String get fxSelectedSuffix;
+
+  /// No description provided for @fxArbmagCustomHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义曲线在高级区编辑代码'**
+  String get fxArbmagCustomHint;
+
+  /// No description provided for @fxClipboardEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'剪贴板是空的，没有可粘贴的内容'**
+  String get fxClipboardEmpty;
+
+  /// No description provided for @fxSystemFxBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统音效模式下这个效果不可用，设置都留着'**
+  String get fxSystemFxBlocked;
+
+  /// No description provided for @fxCompWeight.
+  ///
+  /// In zh, this message translates to:
+  /// **'权重'**
+  String get fxCompWeight;
+
+  /// No description provided for @fxEqInterpFirOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅 FIR 模式可用'**
+  String get fxEqInterpFirOnly;
+
+  /// No description provided for @fxExciterModeTanh.
+  ///
+  /// In zh, this message translates to:
+  /// **'模式：tanh（固定）'**
+  String get fxExciterModeTanh;
 }
 
 class _AppLocalizationsDelegate

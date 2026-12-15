@@ -4960,4 +4960,139 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get shellChainPinned => '位置はエンジンで固定';
+
+  @override
+  String get fxUndo => '元に戻す';
+
+  @override
+  String get fxApply => '適用';
+
+  @override
+  String fxValueRangeHint(String min, String max) {
+    return '範囲 $min – $max';
+  }
+
+  @override
+  String get fxSpatialStageTitle => 'バーチャル 5.0 音場';
+
+  @override
+  String fxSpatialWidthRoom(String w, String r) {
+    return '幅 $w% · 部屋 $r%';
+  }
+
+  @override
+  String get fxSpatialEqLoudness => '等ラウドネス校正済み';
+
+  @override
+  String fxTubeTransfer(String style) {
+    return '伝達曲線：$style';
+  }
+
+  @override
+  String get fxTubeHarmonic => '高調波スペクトル';
+
+  @override
+  String get fxTubeStyleTriode => '三極管';
+
+  @override
+  String get fxTubeStylePentode => '五極管';
+
+  @override
+  String get fxTubeStyleTape => 'テープ';
+
+  @override
+  String get fxCavityModel => '音響キャビティモデル · ';
+
+  @override
+  String get fxCavityActive => 'シミュレーション中';
+
+  @override
+  String get fxCavityStandby => '待機';
+
+  @override
+  String fxCavityHud(String rt, String diff, String damp) {
+    return 'RT60 ~${rt}s · 拡散 $diff% · 減衰 $damp%';
+  }
+
+  @override
+  String fxCavityHudCompact(String rt, String damp) {
+    return 'RT60 ~${rt}s · 減衰 $damp%';
+  }
+
+  @override
+  String fxCavityRoom(String room) {
+    return '部屋 ${room}x';
+  }
+
+  @override
+  String fxCavityVol(String vol, String spread) {
+    return '体積 ~${vol}m³ · 広がり $spread%';
+  }
+
+  @override
+  String get fxIrLinear => 'リニア';
+
+  @override
+  String get fxIrLogDb => '対数 dB';
+
+  @override
+  String get fxGateLabel => 'ゲート';
+
+  @override
+  String get fxLimitLabel => 'リミット';
+
+  @override
+  String get fxOn => 'オン';
+
+  @override
+  String get fxOff => 'オフ';
+
+  @override
+  String fxAgcState(String state) {
+    return 'AGC：$state';
+  }
+
+  @override
+  String fxEqFirInterp(String interp) {
+    return 'FIR · $interp';
+  }
+
+  @override
+  String fxTubeMixComp(String mix, String comp) {
+    return 'ミックス $mix% · 補償 $comp dB';
+  }
+
+  @override
+  String get fxHqOversampling => '2x HQ オーバーサンプリング';
+
+  @override
+  String fxDyneqAttackLabel(String band) {
+    return '$band アタック';
+  }
+
+  @override
+  String fxDyneqReleaseLabel(String band) {
+    return '$band リリース';
+  }
+
+  @override
+  String get fxSelectedSuffix => '（選択中）';
+
+  @override
+  String get fxArbmagCustomHint => 'カスタム曲線は詳細セクションで編集';
+
+  @override
+  String get fxClipboardEmpty => 'クリップボードが空です';
+
+  @override
+  String get fxSystemFxBlocked => 'システム音響モードでは使用できません。設定は保持されます';
+
+  @override
+  String get fxCompWeight => '重み';
+
+  @override
+  String get fxEqInterpFirOnly => 'FIR モードのみ';
+
+  @override
+  String get fxExciterModeTanh => 'モード：tanh（固定）';
 }

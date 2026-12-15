@@ -5167,4 +5167,141 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shellChainPinned => 'Position fixed by engine';
+
+  @override
+  String get fxUndo => 'Undo';
+
+  @override
+  String get fxApply => 'Apply';
+
+  @override
+  String fxValueRangeHint(String min, String max) {
+    return 'Range $min – $max';
+  }
+
+  @override
+  String get fxSpatialStageTitle => 'Virtual 5.0 soundstage';
+
+  @override
+  String fxSpatialWidthRoom(String w, String r) {
+    return 'Width $w% · Room $r%';
+  }
+
+  @override
+  String get fxSpatialEqLoudness => 'Equal-loudness calibrated';
+
+  @override
+  String fxTubeTransfer(String style) {
+    return 'Transfer: $style';
+  }
+
+  @override
+  String get fxTubeHarmonic => 'Harmonic spectrum';
+
+  @override
+  String get fxTubeStyleTriode => 'Triode';
+
+  @override
+  String get fxTubeStylePentode => 'Pentode';
+
+  @override
+  String get fxTubeStyleTape => 'Tape';
+
+  @override
+  String get fxCavityModel => 'Acoustic cavity model · ';
+
+  @override
+  String get fxCavityActive => 'Simulating';
+
+  @override
+  String get fxCavityStandby => 'Standby';
+
+  @override
+  String fxCavityHud(String rt, String diff, String damp) {
+    return 'RT60 ~${rt}s · Diff $diff% · Damp $damp%';
+  }
+
+  @override
+  String fxCavityHudCompact(String rt, String damp) {
+    return 'RT60 ~${rt}s · Damp $damp%';
+  }
+
+  @override
+  String fxCavityRoom(String room) {
+    return 'Room ${room}x';
+  }
+
+  @override
+  String fxCavityVol(String vol, String spread) {
+    return 'Vol ~${vol}m³ · Spread $spread%';
+  }
+
+  @override
+  String get fxIrLinear => 'Linear';
+
+  @override
+  String get fxIrLogDb => 'Log dB';
+
+  @override
+  String get fxGateLabel => 'Gate';
+
+  @override
+  String get fxLimitLabel => 'Limit';
+
+  @override
+  String get fxOn => 'On';
+
+  @override
+  String get fxOff => 'Off';
+
+  @override
+  String fxAgcState(String state) {
+    return 'AGC: $state';
+  }
+
+  @override
+  String fxEqFirInterp(String interp) {
+    return 'FIR · $interp';
+  }
+
+  @override
+  String fxTubeMixComp(String mix, String comp) {
+    return 'Mix $mix% · Comp $comp dB';
+  }
+
+  @override
+  String get fxHqOversampling => '2x HQ Oversampling';
+
+  @override
+  String fxDyneqAttackLabel(String band) {
+    return '$band Attack';
+  }
+
+  @override
+  String fxDyneqReleaseLabel(String band) {
+    return '$band Release';
+  }
+
+  @override
+  String get fxSelectedSuffix => ' (Selected)';
+
+  @override
+  String get fxArbmagCustomHint =>
+      'Edit custom curve code in the advanced section';
+
+  @override
+  String get fxClipboardEmpty => 'Clipboard is empty, nothing to paste';
+
+  @override
+  String get fxSystemFxBlocked =>
+      'Unavailable in system-effects mode; settings are kept';
+
+  @override
+  String get fxCompWeight => 'Weight';
+
+  @override
+  String get fxEqInterpFirOnly => 'FIR mode only';
+
+  @override
+  String get fxExciterModeTanh => 'Mode: tanh (fixed)';
 }

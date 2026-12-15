@@ -4885,4 +4885,139 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get shellChainPinned => '位置由引擎固定';
+
+  @override
+  String get fxUndo => '撤销';
+
+  @override
+  String get fxApply => '应用';
+
+  @override
+  String fxValueRangeHint(String min, String max) {
+    return '范围 $min – $max';
+  }
+
+  @override
+  String get fxSpatialStageTitle => '虚拟 5.0 声场';
+
+  @override
+  String fxSpatialWidthRoom(String w, String r) {
+    return '宽度 $w% · 房间 $r%';
+  }
+
+  @override
+  String get fxSpatialEqLoudness => '等响度已校准';
+
+  @override
+  String fxTubeTransfer(String style) {
+    return '传递曲线：$style';
+  }
+
+  @override
+  String get fxTubeHarmonic => '谐波频谱';
+
+  @override
+  String get fxTubeStyleTriode => '三极管';
+
+  @override
+  String get fxTubeStylePentode => '五极管';
+
+  @override
+  String get fxTubeStyleTape => '磁带';
+
+  @override
+  String get fxCavityModel => '声学腔体模型 · ';
+
+  @override
+  String get fxCavityActive => '模拟中';
+
+  @override
+  String get fxCavityStandby => '待机';
+
+  @override
+  String fxCavityHud(String rt, String diff, String damp) {
+    return 'RT60 ~${rt}s · 扩散 $diff% · 阻尼 $damp%';
+  }
+
+  @override
+  String fxCavityHudCompact(String rt, String damp) {
+    return 'RT60 ~${rt}s · 阻尼 $damp%';
+  }
+
+  @override
+  String fxCavityRoom(String room) {
+    return '房间 ${room}x';
+  }
+
+  @override
+  String fxCavityVol(String vol, String spread) {
+    return '体积 ~${vol}m³ · 展开 $spread%';
+  }
+
+  @override
+  String get fxIrLinear => '线性';
+
+  @override
+  String get fxIrLogDb => '对数 dB';
+
+  @override
+  String get fxGateLabel => '门限';
+
+  @override
+  String get fxLimitLabel => '限制';
+
+  @override
+  String get fxOn => '开';
+
+  @override
+  String get fxOff => '关';
+
+  @override
+  String fxAgcState(String state) {
+    return 'AGC：$state';
+  }
+
+  @override
+  String fxEqFirInterp(String interp) {
+    return 'FIR · $interp';
+  }
+
+  @override
+  String fxTubeMixComp(String mix, String comp) {
+    return '混合 $mix% · 补偿 $comp dB';
+  }
+
+  @override
+  String get fxHqOversampling => '2x HQ 过采样';
+
+  @override
+  String fxDyneqAttackLabel(String band) {
+    return '$band 起音';
+  }
+
+  @override
+  String fxDyneqReleaseLabel(String band) {
+    return '$band 释放';
+  }
+
+  @override
+  String get fxSelectedSuffix => '（已选）';
+
+  @override
+  String get fxArbmagCustomHint => '自定义曲线在高级区编辑代码';
+
+  @override
+  String get fxClipboardEmpty => '剪贴板是空的，没有可粘贴的内容';
+
+  @override
+  String get fxSystemFxBlocked => '系统音效模式下这个效果不可用，设置都留着';
+
+  @override
+  String get fxCompWeight => '权重';
+
+  @override
+  String get fxEqInterpFirOnly => '仅 FIR 模式可用';
+
+  @override
+  String get fxExciterModeTanh => '模式：tanh（固定）';
 }
