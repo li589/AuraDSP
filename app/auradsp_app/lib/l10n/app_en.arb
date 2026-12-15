@@ -2053,5 +2053,71 @@
   "libChannelSL": "Surround Left",
   "libChannelSR": "Surround Right",
   "libChannelBL": "Back Left",
-  "libChannelBR": "Back Right"
+  "libChannelBR": "Back Right",
+  "shellPresetOverwriteTitle": "Overwrite preset?",
+  "shellPresetOverwriteBody": "A user preset named \"{name}\" already exists and will be overwritten. Continue?",
+  "@shellPresetOverwriteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shellPresetOverwriteAction": "Overwrite",
+  "shellPresetDiscardTitle": "Discard typed name?",
+  "shellPresetDiscardBody": "The save box still has an unsaved preset name; closing will lose it. Continue?",
+  "shellPresetDiscardAction": "Discard",
+  "shellChainOpenStage": "Open this effect",
+  "shellSpectrumRange": "Range",
+  "shellSpectrumToPolyline": "Switch to polyline mode",
+  "shellSpectrumToSmooth": "Switch to smooth curve mode",
+  "shellChannelAll": "All",
+  "shellVbBus": "VB bus:",
+  "shellPdcLatency": "PDC latency: {value} ms",
+  "@shellPdcLatency": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "shellFlowTitle": "Global signal flow order",
+  "shellFlowActive": "{count} active",
+  "@shellFlowActive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowPlugins": "{count} plugins",
+  "@shellFlowPlugins": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowBypassed": "{count} bypassed",
+  "@shellFlowBypassed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowCollapse": "Collapse panel",
+  "shellFlowExpand": "Show panorama",
+  "shellFlowReset": "{count}% reset",
+  "@shellFlowReset": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowGestureHint": "Drag to pan · scroll to zoom · double-tap to reset",
+  "shellPowerToBypass": "Tap to bypass (currently processing)",
+  "shellPowerToStart": "Tap to start processing (currently bypassed)",
+  "shellChainPinned": "Position fixed by engine"
 }

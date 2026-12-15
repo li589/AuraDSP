@@ -313,7 +313,28 @@ class _AppShellState extends State<AppShell> {
     };
     final railWidth = _railCollapsed ? AuraSize.railMinW : AuraSize.railW;
 
-    return Scaffold(
+    // UX-SHELL-32：Android 返回键逐级回退——沉浸先退沉浸、底栏收起先
+    // 唤回、非默认页先回默认页，默认页才放行退出。对话框/面板是上层
+    // 路由，先于本 PopScope 消费返回，不会双重拦截。
+    final defaultPage = isMobile ? AppPage.effects : AppPage.home;
+    return PopScope(
+      canPop: page == defaultPage &&
+          !_barHidden &&
+          !m.visualizerImmersive.value,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (m.visualizerImmersive.value) {
+          m.visualizerImmersive.value = false;
+        } else if (_barHidden) {
+          setState(() {
+            _barHidden = false;
+            _desiredBarHidden = false;
+          });
+        } else if (page != defaultPage) {
+          _selectPage(defaultPage);
+        }
+      },
+      child: Scaffold(
       // SafeArea 在桌面无 padding 时零副作用；Android 竖屏用来避开
       // 状态栏/手势条，底部导航因此不会压到系统手势区。
       body: SafeArea(
@@ -425,6 +446,41 @@ class _AppShellState extends State<AppShell> {
                 // 收起位移比栏高多让 48：开关带 accent 光晕（blur 16 + spread 1），
                 // 只移一个栏高时，光晕上缘会在屏幕底边透出一道极淡的绿边
                 // （真机实测 maxG≈38/255，切旁路后消失）。多推 48 彻底出屏。
+                // UX-SHELL-24：底栏收起时底边留把手，点按/上滑唤回，
+                // 不必先上滚页面。
+                if (isMobile && !immersive && _barHidden)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 28,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() {
+                        _barHidden = false;
+                        _desiredBarHidden = false;
+                      }),
+                      onVerticalDragEnd: (d) {
+                        if ((d.primaryVelocity ?? 0) < 0) {
+                          setState(() {
+                            _barHidden = false;
+                            _desiredBarHidden = false;
+                          });
+                        }
+                      },
+                      child: Center(
+                        child: Container(
+                          width: 44,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 6),
+                          decoration: BoxDecoration(
+                            color: p.textDim.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 AnimatedPositioned(
                   duration: AuraDur.base,
                   curve: AuraCurve.emphasized,
@@ -452,6 +508,7 @@ class _AppShellState extends State<AppShell> {
           },
         ),
       ),
+      ),
     );
   }
 
@@ -468,8 +525,13 @@ class _AppShellState extends State<AppShell> {
           // 面板自身提供底色（此前 transparent 导致"无背景"）
           backgroundColor: p.panel,
           surfaceTintColor: Colors.transparent,
+          // UX-SHELL-31：横屏矮高时内边距收小，内容区多留高度。
           insetPadding: ctx.isMobile
-              ? const EdgeInsets.all(AuraSpace.md)
+              ? EdgeInsets.all(
+                  MediaQuery.sizeOf(ctx).height < 480
+                      ? AuraSpace.sm
+                      : AuraSpace.md,
+                )
               : const EdgeInsets.all(AuraSpace.xl),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AuraRadius.lg),
@@ -480,11 +542,29 @@ class _AppShellState extends State<AppShell> {
             maxHeight: 640,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AuraRadius.lg),
-              child: MediaQuery.removePadding(
-                context: ctx,
-                removeTop: true,
-                removeBottom: true,
-                child: SettingsPage(model: widget.model),
+              child: Stack(
+                children: [
+                  MediaQuery.removePadding(
+                    context: ctx,
+                    removeTop: true,
+                    removeBottom: true,
+                    child: SettingsPage(model: widget.model),
+                  ),
+                  // UX-SHELL-31：外壳给显式关闭钮，不依赖设置页自身入口。
+                  Positioned(
+                    top: AuraSpace.xs,
+                    right: AuraSpace.xs,
+                    child: IconButton(
+                      tooltip: l10nOf(ctx).dlgClose,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: paletteOf(ctx).textDim,
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -576,12 +656,12 @@ class _Rail extends StatelessWidget {
                   ),
           ),
           const SizedBox(height: AuraSpace.xl),
-          // 导航：极限高度/大字号下可纵向滚动（始终不显示滚动条——
-          // ScrollConfiguration 关掉桌面端 ScrollView 自动挂的 Scrollbar）
+          // 导航：极限高度/大字号下可纵向滚动。UX-SHELL-23：桌面指针
+          // 环境显示细滚动条给位置指示（触屏不常显，系统默认行为）。
           Expanded(
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context)
-                  .copyWith(scrollbars: false),
+                  .copyWith(scrollbars: !context.usesTouchInput),
               child: SingleChildScrollView(
                 key: const ValueKey<String>('shell.railNavScroll'),
                 physics: const ClampingScrollPhysics(),
@@ -658,8 +738,14 @@ class _Rail extends StatelessWidget {
   AppPage.home => (icon: Icons.home_outlined, active: Icons.home),
   AppPage.effects => (icon: Icons.tune_outlined, active: Icons.tune),
   AppPage.liveprog => (icon: Icons.code_rounded, active: Icons.code),
-  AppPage.plugins => (icon: Icons.extension, active: Icons.extension),
-  AppPage.chain => (icon: Icons.swap_vert, active: Icons.swap_vert),
+  AppPage.plugins => (
+    icon: Icons.extension_outlined,
+    active: Icons.extension,
+  ),
+  AppPage.chain => (
+    icon: Icons.swap_vertical_circle_outlined,
+    active: Icons.swap_vert,
+  ),
   AppPage.visualizer => (
     icon: Icons.bar_chart_outlined,
     active: Icons.bar_chart,
@@ -757,7 +843,7 @@ class _BottomPowerSwitchState extends State<_BottomPowerSwitch> {
         final processing = widget.model.powerOn;
         final fg = processing ? p.accentContrast : p.textDim;
         return Tooltip(
-          message: processing ? l.stateProcessing : l.stateBypass,
+          message: processing ? l.shellPowerToBypass : l.shellPowerToStart,
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
             onEnter: (_) => setState(() => _hover = true),
@@ -909,17 +995,20 @@ class _BottomNavItem extends StatelessWidget {
               const SizedBox(height: 2),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Text(
+                // UX-SHELL-06：11px + 缩字显示全，长语言不截断。
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
                   label,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'AuraDisplay',
                     fontFamilyFallback: kBodyCjkFallback,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     color: fg,
+                  ),
                   ),
                 ),
               ),
@@ -958,14 +1047,21 @@ class _BrandTapTargetState extends State<_BrandTapTarget> {
     return Center(
       child: Tooltip(
         message: widget.tip,
-        child: MouseRegion(
+        child: Semantics(
+          button: true,
+          label: widget.tip,
+          child: MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
-            child: AnimatedContainer(
+            child: SizedBox(
+              width: context.touchTargetAtLeast(32),
+              height: context.touchTargetAtLeast(32),
+              child: Center(
+                child: AnimatedContainer(
               duration: AuraDur.fast,
               width: 32,
               height: 32,
@@ -979,7 +1075,10 @@ class _BrandTapTargetState extends State<_BrandTapTarget> {
                 ),
               ),
               child: Center(child: widget.child),
+                ),
+              ),
             ),
+          ),
           ),
         ),
       ),
@@ -1037,7 +1136,12 @@ class _RailToggleState extends State<_RailToggle> {
       message: widget.collapsed
           ? l10nOf(context).railExpandTip
           : l10nOf(context).railCollapseTip,
-      child: MouseRegion(
+      child: Semantics(
+        button: true,
+        label: widget.collapsed
+            ? l10nOf(context).railExpandTip
+            : l10nOf(context).railCollapseTip,
+        child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() {
@@ -1063,7 +1167,11 @@ class _RailToggleState extends State<_RailToggle> {
               );
               widget.onTap();
             },
-            child: AnimatedScale(
+            child: SizedBox(
+              width: context.touchTargetAtLeast(28),
+              height: context.touchTargetAtLeast(32),
+              child: Center(
+                child: AnimatedScale(
               duration: AuraDur.instant,
               scale: _down ? 0.92 : 1.0,
               child: AnimatedContainer(
@@ -1089,8 +1197,11 @@ class _RailToggleState extends State<_RailToggle> {
                   color: _hover ? p.accent : p.text,
                 ),
               ),
+                ),
+              ),
             ),
           ),
+        ),
         ),
       ),
     );
@@ -1133,7 +1244,8 @@ class _NavItemState extends State<_NavItem> {
       _traceIdFromKey(widget.key, 'nav.${widget.label}'),
       kind: 'navRail',
     );
-    return MouseRegion(
+    // UX-SHELL-14/15：语义（按钮+选中+标签）、键盘激活、收起态 tooltip。
+    final item = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -1155,7 +1267,7 @@ class _NavItemState extends State<_NavItem> {
         child: AnimatedContainer(
           duration: AuraDur.fast,
           curve: AuraCurve.standard,
-          height: AuraSize.navItemH,
+          height: context.touchTargetAtLeast(AuraSize.navItemH, 48),
           decoration: BoxDecoration(
             color: widget.selected
                 ? p.accent.withValues(alpha: 0.10)
@@ -1217,6 +1329,26 @@ class _NavItemState extends State<_NavItem> {
         ),
       ),
     );
+    final semantic = Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.label,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+        },
+        child: item,
+      ),
+    );
+    return widget.collapsed
+        ? Tooltip(message: widget.label, child: semantic)
+        : semantic;
   }
 }
 
@@ -1276,11 +1408,20 @@ class _TopBar extends StatelessWidget {
       // [用户裁定 2026-12-03] 窄屏去掉配色快切：按钮太多，且设置→外观
       // 有全套主题可选；宽屏不受影响。
       if (!compact) ...[
-        _IconAction(
-          key: const ValueKey<String>('shell.topAction.theme'),
-          icon: Icons.palette_outlined,
-          tooltip: l.themeSwitchTip,
-          onTap: onCycleTheme,
+        // UX-SHELL-19：tooltip 带当前主题名，连点不迷路。
+        ListenableBuilder(
+          listenable: model,
+          builder: (_, _) => _IconAction(
+            key: const ValueKey<String>('shell.topAction.theme'),
+            icon: Icons.palette_outlined,
+            tooltip:
+                '${l.themeSwitchTip} · ${switch (model.themeId) {
+                  AuraThemeId.auraDark => l.themeAuraDark,
+                  AuraThemeId.auraLight => l.themeAuraLight,
+                  AuraThemeId.aurora => l.themeAurora,
+                }}',
+            onTap: onCycleTheme,
+          ),
         ),
         const SizedBox(width: AuraSpace.sm),
       ],
@@ -1379,7 +1520,21 @@ class _IconActionState extends State<_IconAction> {
     );
     return Tooltip(
       message: widget.tooltip,
-      child: MouseRegion(
+      child: Semantics(
+        button: true,
+        selected: widget.selected,
+        label: widget.tooltip,
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onTap();
+                return null;
+              },
+            ),
+          },
+          child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() {
@@ -1433,6 +1588,8 @@ class _IconActionState extends State<_IconAction> {
               ),
             ),
           ),
+          ),
+        ),
         ),
       ),
     );

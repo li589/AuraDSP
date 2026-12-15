@@ -2560,5 +2560,71 @@
   "libChannelSL": "环绕左",
   "libChannelSR": "环绕右",
   "libChannelBL": "后左",
-  "libChannelBR": "后右"
+  "libChannelBR": "后右",
+  "shellPresetOverwriteTitle": "覆盖同名预设？",
+  "shellPresetOverwriteBody": "已存在名为「{name}」的用户预设，保存将覆盖它。是否继续？",
+  "@shellPresetOverwriteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shellPresetOverwriteAction": "覆盖",
+  "shellPresetDiscardTitle": "放弃已输入的名称？",
+  "shellPresetDiscardBody": "保存框里还有未保存的预设名称，关闭面板将丢失。是否继续？",
+  "shellPresetDiscardAction": "放弃",
+  "shellChainOpenStage": "打开该效果",
+  "shellSpectrumRange": "范围",
+  "shellSpectrumToPolyline": "切换至几何折线模式",
+  "shellSpectrumToSmooth": "切换至平滑曲线模式",
+  "shellChannelAll": "全部",
+  "shellVbBus": "VB 总线:",
+  "shellPdcLatency": "PDC 延迟: {value} ms",
+  "@shellPdcLatency": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "shellFlowTitle": "全局信号流顺序",
+  "shellFlowActive": "{count} 活跃",
+  "@shellFlowActive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowPlugins": "{count} 插件",
+  "@shellFlowPlugins": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowBypassed": "{count} 旁路",
+  "@shellFlowBypassed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowCollapse": "收起面板",
+  "shellFlowExpand": "显示全景",
+  "shellFlowReset": "{count}% 复位",
+  "@shellFlowReset": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowGestureHint": "拖拽平移 · 滚轮缩放 · 双击复位",
+  "shellPowerToBypass": "点击旁路（当前处理中）",
+  "shellPowerToStart": "点击开启处理（当前旁路）",
+  "shellChainPinned": "位置由引擎固定"
 }

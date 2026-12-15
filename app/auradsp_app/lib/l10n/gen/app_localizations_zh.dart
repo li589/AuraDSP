@@ -4801,4 +4801,88 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get libChannelBR => '后右';
+
+  @override
+  String get shellPresetOverwriteTitle => '覆盖同名预设？';
+
+  @override
+  String shellPresetOverwriteBody(String name) {
+    return '已存在名为「$name」的用户预设，保存将覆盖它。是否继续？';
+  }
+
+  @override
+  String get shellPresetOverwriteAction => '覆盖';
+
+  @override
+  String get shellPresetDiscardTitle => '放弃已输入的名称？';
+
+  @override
+  String get shellPresetDiscardBody => '保存框里还有未保存的预设名称，关闭面板将丢失。是否继续？';
+
+  @override
+  String get shellPresetDiscardAction => '放弃';
+
+  @override
+  String get shellChainOpenStage => '打开该效果';
+
+  @override
+  String get shellSpectrumRange => '范围';
+
+  @override
+  String get shellSpectrumToPolyline => '切换至几何折线模式';
+
+  @override
+  String get shellSpectrumToSmooth => '切换至平滑曲线模式';
+
+  @override
+  String get shellChannelAll => '全部';
+
+  @override
+  String get shellVbBus => 'VB 总线:';
+
+  @override
+  String shellPdcLatency(String value) {
+    return 'PDC 延迟: $value ms';
+  }
+
+  @override
+  String get shellFlowTitle => '全局信号流顺序';
+
+  @override
+  String shellFlowActive(int count) {
+    return '$count 活跃';
+  }
+
+  @override
+  String shellFlowPlugins(int count) {
+    return '$count 插件';
+  }
+
+  @override
+  String shellFlowBypassed(int count) {
+    return '$count 旁路';
+  }
+
+  @override
+  String get shellFlowCollapse => '收起面板';
+
+  @override
+  String get shellFlowExpand => '显示全景';
+
+  @override
+  String shellFlowReset(int count) {
+    return '$count% 复位';
+  }
+
+  @override
+  String get shellFlowGestureHint => '拖拽平移 · 滚轮缩放 · 双击复位';
+
+  @override
+  String get shellPowerToBypass => '点击旁路（当前处理中）';
+
+  @override
+  String get shellPowerToStart => '点击开启处理（当前旁路）';
+
+  @override
+  String get shellChainPinned => '位置由引擎固定';
 }

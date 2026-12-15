@@ -8970,6 +8970,150 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'后右'**
   String get libChannelBR;
+
+  /// No description provided for @shellPresetOverwriteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'覆盖同名预设？'**
+  String get shellPresetOverwriteTitle;
+
+  /// No description provided for @shellPresetOverwriteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'已存在名为「{name}」的用户预设，保存将覆盖它。是否继续？'**
+  String shellPresetOverwriteBody(String name);
+
+  /// No description provided for @shellPresetOverwriteAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'覆盖'**
+  String get shellPresetOverwriteAction;
+
+  /// No description provided for @shellPresetDiscardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'放弃已输入的名称？'**
+  String get shellPresetDiscardTitle;
+
+  /// No description provided for @shellPresetDiscardBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存框里还有未保存的预设名称，关闭面板将丢失。是否继续？'**
+  String get shellPresetDiscardBody;
+
+  /// No description provided for @shellPresetDiscardAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'放弃'**
+  String get shellPresetDiscardAction;
+
+  /// No description provided for @shellChainOpenStage.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开该效果'**
+  String get shellChainOpenStage;
+
+  /// No description provided for @shellSpectrumRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围'**
+  String get shellSpectrumRange;
+
+  /// No description provided for @shellSpectrumToPolyline.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换至几何折线模式'**
+  String get shellSpectrumToPolyline;
+
+  /// No description provided for @shellSpectrumToSmooth.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换至平滑曲线模式'**
+  String get shellSpectrumToSmooth;
+
+  /// No description provided for @shellChannelAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get shellChannelAll;
+
+  /// No description provided for @shellVbBus.
+  ///
+  /// In zh, this message translates to:
+  /// **'VB 总线:'**
+  String get shellVbBus;
+
+  /// No description provided for @shellPdcLatency.
+  ///
+  /// In zh, this message translates to:
+  /// **'PDC 延迟: {value} ms'**
+  String shellPdcLatency(String value);
+
+  /// No description provided for @shellFlowTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局信号流顺序'**
+  String get shellFlowTitle;
+
+  /// No description provided for @shellFlowActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 活跃'**
+  String shellFlowActive(int count);
+
+  /// No description provided for @shellFlowPlugins.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 插件'**
+  String shellFlowPlugins(int count);
+
+  /// No description provided for @shellFlowBypassed.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 旁路'**
+  String shellFlowBypassed(int count);
+
+  /// No description provided for @shellFlowCollapse.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起面板'**
+  String get shellFlowCollapse;
+
+  /// No description provided for @shellFlowExpand.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示全景'**
+  String get shellFlowExpand;
+
+  /// No description provided for @shellFlowReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count}% 复位'**
+  String shellFlowReset(int count);
+
+  /// No description provided for @shellFlowGestureHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'拖拽平移 · 滚轮缩放 · 双击复位'**
+  String get shellFlowGestureHint;
+
+  /// No description provided for @shellPowerToBypass.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击旁路（当前处理中）'**
+  String get shellPowerToBypass;
+
+  /// No description provided for @shellPowerToStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击开启处理（当前旁路）'**
+  String get shellPowerToStart;
+
+  /// No description provided for @shellChainPinned.
+  ///
+  /// In zh, this message translates to:
+  /// **'位置由引擎固定'**
+  String get shellChainPinned;
 }
 
 class _AppLocalizationsDelegate

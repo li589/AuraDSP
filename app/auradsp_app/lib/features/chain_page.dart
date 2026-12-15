@@ -11,6 +11,7 @@ import '../core/effect_registry.dart';
 import '../core/nav.dart';
 import '../core/state.dart';
 import '../core/ui_helpers.dart';
+import '../platform/platform_profile.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'chrome.dart';
 import 'chain/chain_order_card.dart';
@@ -119,8 +120,10 @@ class ChainPage extends StatelessWidget {
           // 2. 卡片二：「处理顺序」（拖拽自动应用、智能重置、全 19 级电平、内嵌科幻流全景）
           ChainOrderCard(model: model, onOpenPage: onOpenPage),
 
-          // 3. 卡片三：「第三方插件挂载顺序」（4 槽位管理、灵活阶段插入、PDC）
-          ChainPluginSlotsCard(model: model),
+          // 3. 卡片三：「第三方插件挂载顺序」。UX-SHELL-26：无插件宿主
+          // 平台（Android 等）整卡不渲染，与导航同口径。
+          if (PlatformProfile.supportsPlugins)
+            ChainPluginSlotsCard(model: model),
         ],
       ),
     );

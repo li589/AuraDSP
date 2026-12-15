@@ -5080,4 +5080,91 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get libChannelBR => 'Back Right';
+
+  @override
+  String get shellPresetOverwriteTitle => 'Overwrite preset?';
+
+  @override
+  String shellPresetOverwriteBody(String name) {
+    return 'A user preset named \"$name\" already exists and will be overwritten. Continue?';
+  }
+
+  @override
+  String get shellPresetOverwriteAction => 'Overwrite';
+
+  @override
+  String get shellPresetDiscardTitle => 'Discard typed name?';
+
+  @override
+  String get shellPresetDiscardBody =>
+      'The save box still has an unsaved preset name; closing will lose it. Continue?';
+
+  @override
+  String get shellPresetDiscardAction => 'Discard';
+
+  @override
+  String get shellChainOpenStage => 'Open this effect';
+
+  @override
+  String get shellSpectrumRange => 'Range';
+
+  @override
+  String get shellSpectrumToPolyline => 'Switch to polyline mode';
+
+  @override
+  String get shellSpectrumToSmooth => 'Switch to smooth curve mode';
+
+  @override
+  String get shellChannelAll => 'All';
+
+  @override
+  String get shellVbBus => 'VB bus:';
+
+  @override
+  String shellPdcLatency(String value) {
+    return 'PDC latency: $value ms';
+  }
+
+  @override
+  String get shellFlowTitle => 'Global signal flow order';
+
+  @override
+  String shellFlowActive(int count) {
+    return '$count active';
+  }
+
+  @override
+  String shellFlowPlugins(int count) {
+    return '$count plugins';
+  }
+
+  @override
+  String shellFlowBypassed(int count) {
+    return '$count bypassed';
+  }
+
+  @override
+  String get shellFlowCollapse => 'Collapse panel';
+
+  @override
+  String get shellFlowExpand => 'Show panorama';
+
+  @override
+  String shellFlowReset(int count) {
+    return '$count% reset';
+  }
+
+  @override
+  String get shellFlowGestureHint =>
+      'Drag to pan · scroll to zoom · double-tap to reset';
+
+  @override
+  String get shellPowerToBypass => 'Tap to bypass (currently processing)';
+
+  @override
+  String get shellPowerToStart =>
+      'Tap to start processing (currently bypassed)';
+
+  @override
+  String get shellChainPinned => 'Position fixed by engine';
 }

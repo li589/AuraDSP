@@ -4875,4 +4875,89 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get libChannelBR => 'リア右';
+
+  @override
+  String get shellPresetOverwriteTitle => '同名プリセットを上書きしますか？';
+
+  @override
+  String shellPresetOverwriteBody(String name) {
+    return '「$name」というユーザープリセットが既に存在し、上書きされます。続行しますか？';
+  }
+
+  @override
+  String get shellPresetOverwriteAction => '上書き';
+
+  @override
+  String get shellPresetDiscardTitle => '入力した名前を破棄しますか？';
+
+  @override
+  String get shellPresetDiscardBody =>
+      '保存ボックスに未保存のプリセット名があります。閉じると失われます。続行しますか？';
+
+  @override
+  String get shellPresetDiscardAction => '破棄';
+
+  @override
+  String get shellChainOpenStage => 'このエフェクトを開く';
+
+  @override
+  String get shellSpectrumRange => '範囲';
+
+  @override
+  String get shellSpectrumToPolyline => '折れ線モードに切替';
+
+  @override
+  String get shellSpectrumToSmooth => '滑らかな曲線モードに切替';
+
+  @override
+  String get shellChannelAll => 'すべて';
+
+  @override
+  String get shellVbBus => 'VB バス:';
+
+  @override
+  String shellPdcLatency(String value) {
+    return 'PDC 遅延: $value ms';
+  }
+
+  @override
+  String get shellFlowTitle => '全体の信号フロー順序';
+
+  @override
+  String shellFlowActive(int count) {
+    return '$count 有効';
+  }
+
+  @override
+  String shellFlowPlugins(int count) {
+    return '$count プラグイン';
+  }
+
+  @override
+  String shellFlowBypassed(int count) {
+    return '$count バイパス';
+  }
+
+  @override
+  String get shellFlowCollapse => 'パネルを閉じる';
+
+  @override
+  String get shellFlowExpand => '全景を表示';
+
+  @override
+  String shellFlowReset(int count) {
+    return '$count% リセット';
+  }
+
+  @override
+  String get shellFlowGestureHint => 'ドラッグで移動 · スクロールでズーム · ダブルタップでリセット';
+
+  @override
+  String get shellPowerToBypass => 'タップでバイパス（現在処理中）';
+
+  @override
+  String get shellPowerToStart => 'タップで処理開始（現在バイパス）';
+
+  @override
+  String get shellChainPinned => '位置はエンジンで固定';
 }
