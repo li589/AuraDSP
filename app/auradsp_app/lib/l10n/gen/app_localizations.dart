@@ -7932,6 +7932,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前风格的单独设置将被清除，恢复跟随全局设置，此操作无法撤销。'**
   String get vizResetFollowGlobalBody;
+
+  /// No description provided for @vizLyricsBackToCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'回到当前行'**
+  String get vizLyricsBackToCurrent;
 }
 
 class _AppLocalizationsDelegate

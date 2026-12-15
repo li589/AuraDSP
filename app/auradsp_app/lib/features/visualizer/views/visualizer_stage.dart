@@ -716,7 +716,14 @@ class _VisualizerStageState extends State<VisualizerStage> {
                               },
                               child: _buildLyricsLayer(context, p),
                             )
-                          : _buildLyricsLayer(context, p),
+                          // UX-VIZ-17：歌词滚动不冒泡唤回底栏（读歌词
+                          // 时底栏反复弹出遮挡底部行）；唤回仍可点
+                          // 空白/移动指针。代价：歌词滚动也不再触发
+                          // 页面级 InfoBadge 短暂可见，可接受。
+                          : NotificationListener<ScrollNotification>(
+                              onNotification: (_) => true,
+                              child: _buildLyricsLayer(context, p),
+                            ),
                     ),
 
                   // 底部悬浮控制岛 HUD：独立 RepaintBoundary，HUD 自身淡入淡出
@@ -724,7 +731,13 @@ class _VisualizerStageState extends State<VisualizerStage> {
                   Align(
                     alignment: Alignment.bottomCenter,
                     child: Padding(
-                      padding: EdgeInsets.only(bottom: expanded ? 20 : 16),
+                      // UX-VIZ-07：叠加系统手势条安全区，沉浸档底栏
+                      // 不压 Android 手势导航区。
+                      padding: EdgeInsets.only(
+                        bottom:
+                            (expanded ? 20 : 16) +
+                            MediaQuery.paddingOf(context).bottom,
+                      ),
                       child: RepaintBoundary(
                         child: VisualizerHud(
                           config: widget.config,

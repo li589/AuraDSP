@@ -4394,4 +4394,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get vizResetFollowGlobalBody =>
       'This style\'s custom settings will be cleared and it will follow the global settings again. This cannot be undone.';
+
+  @override
+  String get vizLyricsBackToCurrent => 'Back to current line';
 }

@@ -599,12 +599,27 @@ class _VisualizerHudState extends State<VisualizerHud> {
                         color: p.hairline,
                       );
                       final items = <Widget>[
+                        // ◀ ▶ 常驻步进（UX-VIZ-16）：原生/MilkDrop
+                        // 都可不打开菜单连切，作用域仍是当前库不跨库；
+                        // 菜单底部操作栏的步进保留。
+                        VisualizerStepButton(
+                          icon: Icons.chevron_left_rounded,
+                          tooltip: l.visualizerPrevPreset,
+                          onPressed: widget.onPrevPreset,
+                        ),
+                        const SizedBox(width: 4),
                         // 模式下拉激活按钮
                         VisualizerStyleDropdownButton(
                           selectedStyle: widget.config.style,
                           activeMilkdropPresetName: _activeMilkdropPresetName,
                           isOpen: _menuOpen,
                           onTap: _toggleMenu,
+                        ),
+                        const SizedBox(width: 4),
+                        VisualizerStepButton(
+                          icon: Icons.chevron_right_rounded,
+                          tooltip: l.visualizerNextPreset,
+                          onPressed: widget.onNextPreset,
                         ),
                         if (!compact) sep,
                         // 歌词显示开关

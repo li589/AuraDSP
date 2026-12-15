@@ -4172,4 +4172,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vizResetFollowGlobalBody => '当前风格的单独设置将被清除，恢复跟随全局设置，此操作无法撤销。';
+
+  @override
+  String get vizLyricsBackToCurrent => '回到当前行';
 }

@@ -2034,5 +2034,6 @@
   },
   "vizResetConfirmTitle": "确认复位？",
   "vizResetConfirmBody": "当前调谐参数将恢复为出厂默认值，此操作无法撤销。",
-  "vizResetFollowGlobalBody": "当前风格的单独设置将被清除，恢复跟随全局设置，此操作无法撤销。"
+  "vizResetFollowGlobalBody": "当前风格的单独设置将被清除，恢复跟随全局设置，此操作无法撤销。",
+  "vizLyricsBackToCurrent": "回到当前行"
 }

@@ -4224,4 +4224,7 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get vizResetFollowGlobalBody =>
       'このスタイルの個別設定が消去され、グローバル設定に従うようになります。この操作は取り消せません。';
+
+  @override
+  String get vizLyricsBackToCurrent => '現在の行に戻る';
 }

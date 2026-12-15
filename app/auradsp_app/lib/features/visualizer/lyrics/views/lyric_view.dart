@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/scheduler.dart';
 
 import '../../../../core/design.dart';
@@ -47,9 +49,14 @@ class _LyricViewState extends State<LyricView> {
   /// 此时用最近已知锚点 + 平均行高估算目标位置（滚过去后再精确校正）。
   final Map<int, double> _knownOffsets = {};
 
-  /// 用户手动滚动松手后延迟归位（避免与滚动手感打架）
-  Timer? _returnTimer;
   bool _userDragging = false;
+
+  /// UX-VIZ-17：用户滚离当前行后的「浏览」态。不再 900ms 自动拉回，
+  /// 改显示「回到当前行」按钮；浏览期间切行也不强行拽回。
+  bool _browsing = false;
+
+  /// UX-VIZ-22：滚动进行中（触屏滚动条短暂指示）。
+  bool _scrolling = false;
 
   /// 右侧滚动条条带 hover 态（仅此时显示/可拖）
   bool _barHovered = false;
@@ -67,10 +74,18 @@ class _LyricViewState extends State<LyricView> {
     if (docChanged) {
       _rebuildKeys();
     }
-    if (docChanged ||
-        widget.activeIndex != oldWidget.activeIndex &&
-            widget.activeIndex >= 0) {
+    if (docChanged) {
+      _browsing = false;
       _scheduleScrollToActiveLine(force: true);
+    } else if (widget.activeIndex != oldWidget.activeIndex &&
+        widget.activeIndex >= 0) {
+      if (_browsing && !_isActiveLineVisible()) {
+        // 浏览中且当前行不在视口：不拽回，只保持按钮可见。
+        if (mounted) setState(() {});
+      } else {
+        _browsing = false;
+        _scheduleScrollToActiveLine(force: true);
+      }
     }
   }
 
@@ -231,23 +246,20 @@ class _LyricViewState extends State<LyricView> {
     }
   }
 
-  /// 用户手动滚动结束：延迟一小段时间后，若当前行已不在可视区则归位。
+  /// 用户手动滚动结束：当前行离开可视区则进入浏览态并给出
+  /// 「回到当前行」按钮，不再自动拉回（UX-VIZ-17）。
   bool _onScrollNotification(ScrollNotification n) {
-    if (n is ScrollStartNotification && n.dragDetails != null) {
-      _userDragging = true;
-      _returnTimer?.cancel();
+    if (n is ScrollStartNotification) {
+      if (!_scrolling && mounted) setState(() => _scrolling = true);
+      if (n.dragDetails != null) _userDragging = true;
     } else if (n is ScrollEndNotification) {
       final wasDragging = _userDragging;
       _userDragging = false;
+      if (_scrolling && mounted) setState(() => _scrolling = false);
       // 滚动结束顺手刷新行锚点，供后续“滚远后估算归位”使用
       _recordKnownOffsets();
-      if (wasDragging) {
-        _returnTimer?.cancel();
-        _returnTimer = Timer(const Duration(milliseconds: 900), () {
-          if (!mounted || _userDragging) return;
-          // 非强制：当前行仍可见时保留用户刚滚到的位置。
-          _ensureActiveVisible();
-        });
+      if (wasDragging && mounted) {
+        setState(() => _browsing = !_isActiveLineVisible());
       }
     }
     return false;
@@ -255,7 +267,6 @@ class _LyricViewState extends State<LyricView> {
 
   @override
   void dispose() {
-    _returnTimer?.cancel();
     _scrollController.dispose();
     super.dispose();
   }
@@ -293,69 +304,96 @@ class _LyricViewState extends State<LyricView> {
         // 滚动条显隐：鼠标进入右侧 14px 条带才淡入，离开立即淡出。
         // 用整块 MouseRegion 追踪指针（不额外盖一层可命中区域，避免挡住
         // 歌词行的点击），Scrollbar 的 thumb 自己在右侧绘制。
-        return MouseRegion(
-          onHover: (event) {
-            final nearRightEdge =
-                event.localPosition.dx >= constraints.maxWidth - 14;
-            if (nearRightEdge != _barHovered) {
-              setState(() => _barHovered = nearRightEdge);
-            }
-          },
-          onExit: (_) {
-            if (_barHovered) setState(() => _barHovered = false);
-          },
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _onScrollNotification,
-            child: ScrollbarTheme(
-              data: ScrollbarThemeData(
-                thickness: const WidgetStatePropertyAll(6),
-                radius: const Radius.circular(3),
-                crossAxisMargin: 2,
-                mainAxisMargin: 4,
-                trackColor: const WidgetStatePropertyAll(Colors.transparent),
-                // 未 hover 时 thumb 完全透明：滚动过程中也不会闪现滚动条。
-                thumbColor: WidgetStatePropertyAll(
-                  _barHovered
-                      ? p.textDim.withValues(alpha: 0.55)
-                      : Colors.transparent,
-                ),
-              ),
-              child: Scrollbar(
-                controller: _scrollController,
-                thumbVisibility: true,
-                interactive: _barHovered,
-                // 关闭桌面默认的“滚动即闪现”滚动条，只保留上面这条。
-                child: ScrollConfiguration(
-                  behavior: ScrollConfiguration.of(context)
-                      .copyWith(scrollbars: false),
-                  child: ListView.builder(
+        return Stack(
+          children: [
+            MouseRegion(
+              onHover: (event) {
+                final nearRightEdge =
+                    event.localPosition.dx >= constraints.maxWidth - 14;
+                if (nearRightEdge != _barHovered) {
+                  setState(() => _barHovered = nearRightEdge);
+                }
+              },
+              onExit: (_) {
+                if (_barHovered) setState(() => _barHovered = false);
+              },
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _onScrollNotification,
+                child: ScrollbarTheme(
+                  data: ScrollbarThemeData(
+                    thickness: const WidgetStatePropertyAll(6),
+                    radius: const Radius.circular(3),
+                    crossAxisMargin: 2,
+                    mainAxisMargin: 4,
+                    trackColor: const WidgetStatePropertyAll(
+                      Colors.transparent,
+                    ),
+                    // 未 hover 时 thumb 完全透明：滚动过程中也不会闪现滚动条。
+                    // UX-VIZ-22：hover 或滚动进行中显示 thumb，触屏
+                    // 滚歌词时有位置指示；静止时仍透明不打扰。
+                    thumbColor: WidgetStatePropertyAll(
+                      (_barHovered || _scrolling)
+                          ? p.textDim.withValues(alpha: 0.55)
+                          : Colors.transparent,
+                    ),
+                  ),
+                  child: Scrollbar(
                     controller: _scrollController,
-                    padding: EdgeInsets.fromLTRB(20, topPad, 20, botPad),
-                    physics: const BouncingScrollPhysics(),
-                    // 放大缓存：用户滚开数屏后当前行仍可能保留在树里，
-                    // 精确归位（getOffsetToReveal）不必依赖估算。
-                    scrollCacheExtent: const ScrollCacheExtent.pixels(4000),
-                    itemCount: widget.document.lines.length,
-                    itemBuilder: (context, index) {
-                      final line = widget.document.lines[index];
-                      final isActive = index == widget.activeIndex;
+                    thumbVisibility: true,
+                    interactive: _barHovered || context.usesTouchInput,
+                    // 关闭桌面默认的“滚动即闪现”滚动条，只保留上面这条。
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(context)
+                          .copyWith(scrollbars: false),
+                      child: ListView.builder(
+                        controller: _scrollController,
+                        padding: EdgeInsets.fromLTRB(20, topPad, 20, botPad),
+                        // UX-VIZ-22：Android 用钳制物理，不借 iOS 回弹手感。
+                        physics: defaultTargetPlatform == TargetPlatform.android
+                            ? const ClampingScrollPhysics()
+                            : const BouncingScrollPhysics(),
+                        // 放大缓存：用户滚开数屏后当前行仍可能保留在树里，
+                        // 精确归位（getOffsetToReveal）不必依赖估算。
+                        scrollCacheExtent: const ScrollCacheExtent.pixels(4000),
+                        itemCount: widget.document.lines.length,
+                        itemBuilder: (context, index) {
+                          final line = widget.document.lines[index];
+                          final isActive = index == widget.activeIndex;
 
-                      return _LyricLineTile(
-                        key: _lineKeys[index],
-                        line: line,
-                        isActive: isActive,
-                        showTranslation: widget.showTranslation,
-                        onTap: () => widget.onLineTap?.call(index),
-                        onCalibrate: widget.onLineCalibrate == null
-                            ? null
-                            : () => widget.onLineCalibrate!(index),
-                      );
-                    },
+                          return _LyricLineTile(
+                            key: _lineKeys[index],
+                            line: line,
+                            isActive: isActive,
+                            showTranslation: widget.showTranslation,
+                            onTap: () => widget.onLineTap?.call(index),
+                            onCalibrate: widget.onLineCalibrate == null
+                                ? null
+                                : () => widget.onLineCalibrate!(index),
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+            if (_browsing)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 84,
+                child: Center(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () {
+                      setState(() => _browsing = false);
+                      _ensureActiveVisible(force: true);
+                    },
+                    icon: const Icon(Icons.my_location_rounded, size: 16),
+                    label: Text(l10nOf(context).vizLyricsBackToCurrent),
+                  ),
+                ),
+              ),
+          ],
         );
       },
     );
@@ -401,6 +439,8 @@ class _LyricLineTileState extends State<_LyricLineTile> {
         ? p.textDim.withValues(alpha: 0.30)
         : p.text.withValues(alpha: 0.70);
 
+    // UX-VIZ-05：点行/长按行即校准到该行（触屏可达，不再 hover-only）；
+    // 校准优先于普通点按（舞台未传 onLineTap 时点行不再是空动作）。
     return MouseRegion(
       onEnter: (_) {
         if (widget.onCalibrate != null && !_hovered) {
@@ -411,7 +451,8 @@ class _LyricLineTileState extends State<_LyricLineTile> {
         if (_hovered) setState(() => _hovered = false);
       },
       child: InkWell(
-        onTap: widget.onTap,
+        onTap: widget.onCalibrate ?? widget.onTap,
+        onLongPress: widget.onCalibrate,
         borderRadius: BorderRadius.circular(AuraRadius.sm),
         hoverColor: p.accent.withValues(alpha: 0.06),
         child: AnimatedContainer(
@@ -470,10 +511,13 @@ class _LyricLineTileState extends State<_LyricLineTile> {
                   bottom: 0,
                   child: Center(
                     child: AnimatedOpacity(
-                      opacity: _hovered ? 1.0 : 0.0,
+                      // 触屏无 hover：校准钮常驻半显，点行也可校准。
+                      opacity: _hovered
+                          ? 1.0
+                          : (context.usesTouchInput ? 0.55 : 0.0),
                       duration: const Duration(milliseconds: 140),
                       child: IgnorePointer(
-                        ignoring: !_hovered,
+                        ignoring: !_hovered && !context.usesTouchInput,
                         child: Tooltip(
                           message: l10nOf(context).visualizerLyricsCalibrate,
                           child: IconButton(
