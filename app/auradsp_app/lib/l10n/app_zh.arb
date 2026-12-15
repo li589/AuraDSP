@@ -1840,10 +1840,10 @@
   "lpEditFormat": "格式化代码",
   "lpEditScrollToTop": "跳回开头",
   "lpBtnLibrary": "脚本库",
-  "lpLibDialogTitle": "EEL2 脚本库与外部目录管理",
+  "lpLibDialogTitle": "EEL2 脚本库",
   "lpLibOpenInExplorer": "在文件管理器中浏览",
   "lpLibDirInvalid": "目录不存在或已失效",
-  "lpLibSaveCurrent": "保存当前脚本到库",
+  "lpLibSaveCurrent": "保存当前",
   "lpSlidersCollapse": "收起面板",
   "lpSlidersExpand": "展开面板",
   "lpTabScriptSliders": "参数",
@@ -2002,5 +2002,34 @@
   "androidEngineReadyStatus": "本地引擎已就绪（可以开始 Rootless 捕获）",
   "androidEngineLoadingStatus": "正在初始化本地 DSP 引擎",
   "visualizerPrevPreset": "上一个预设",
-  "visualizerNextPreset": "下一个预设"
+  "visualizerNextPreset": "下一个预设",
+  "libShellSectionDir": "目录",
+  "libShellSectionItems": "列表",
+  "libShellImportDir": "导入目录",
+  "libShellNoDir": "尚未配置目录",
+  "libShellNoEntry": "没有可用的资源",
+  "libShellNoMatch": "没有匹配的资源",
+  "libShellSearchHint": "搜索",
+  "libShellRemoveDir": "移除该目录",
+  "libShellOpenDir": "在文件管理器中浏览",
+  "libShellDirInvalid": "目录不存在或已失效",
+  "libShellDirAlreadyAdded": "该目录已在列表中",
+  "libShellBuiltinTag": "内置",
+  "libShellUserTag": "用户",
+  "libShellSourceBuiltin": "内置",
+  "libShellSourceUser": "用户",
+  "libShellSkipped": "{n} 个超限或损坏的文件已跳过",
+  "libShellAddDirTitle": "导入目录",
+  "libResKindDdc": "VDC 滤波器",
+  "libResKindIr": "脉冲响应 (IR)",
+  "libResKindGeneric": "资源库",
+  "lpLibUserDir": "外部目录",
+  "lpLibLocalDir": "本地库",
+  "@libShellSkipped": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  }
 }

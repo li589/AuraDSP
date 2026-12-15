@@ -3786,7 +3786,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpBtnLibrary => 'スクリプトライブラリ';
 
   @override
-  String get lpLibDialogTitle => 'EEL2 スクリプトライブラリと外部ディレクトリ管理';
+  String get lpLibDialogTitle => 'EEL2 スクリプトライブラリ';
 
   @override
   String get lpLibOpenInExplorer => 'ファイルマネージャーで開く';
@@ -3795,7 +3795,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpLibDirInvalid => 'ディレクトリが存在しないか無効です';
 
   @override
-  String get lpLibSaveCurrent => '現在のスクリプトを保存';
+  String get lpLibSaveCurrent => '現在を保存';
 
   @override
   String get lpSlidersCollapse => 'パネルを折りたたむ';
@@ -4146,4 +4146,72 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get visualizerNextPreset => '次のプリセット';
+
+  @override
+  String get libShellSectionDir => 'ディレクトリ';
+
+  @override
+  String get libShellSectionItems => '一覧';
+
+  @override
+  String get libShellImportDir => 'フォルダを追加';
+
+  @override
+  String get libShellNoDir => 'ディレクトリが未設定です';
+
+  @override
+  String get libShellNoEntry => '利用できるリソースがありません';
+
+  @override
+  String get libShellNoMatch => '一致するリソースがありません';
+
+  @override
+  String get libShellSearchHint => '検索';
+
+  @override
+  String get libShellRemoveDir => 'このディレクトリを削除';
+
+  @override
+  String get libShellOpenDir => 'ファイルマネージャーで開く';
+
+  @override
+  String get libShellDirInvalid => 'ディレクトリが存在しないか無効です';
+
+  @override
+  String get libShellDirAlreadyAdded => 'このディレクトリは既に追加されています';
+
+  @override
+  String get libShellBuiltinTag => '内蔵';
+
+  @override
+  String get libShellUserTag => 'ユーザー';
+
+  @override
+  String get libShellSourceBuiltin => '内蔵';
+
+  @override
+  String get libShellSourceUser => 'ユーザー';
+
+  @override
+  String libShellSkipped(int n) {
+    return '$n 個のサイズ超過または破損ファイルをスキップしました';
+  }
+
+  @override
+  String get libShellAddDirTitle => 'フォルダを追加';
+
+  @override
+  String get libResKindDdc => 'VDC フィルター';
+
+  @override
+  String get libResKindIr => 'インパルス応答 (IR)';
+
+  @override
+  String get libResKindGeneric => 'リソースライブラリ';
+
+  @override
+  String get lpLibUserDir => '外部ディレクトリ';
+
+  @override
+  String get lpLibLocalDir => 'ローカルライブラリ';
 }

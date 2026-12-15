@@ -1,0 +1,627 @@
+/*
+ * resource_library_shell.dart — 通用「资源库」对话框基类（EEL2 / DDC / 卷积共用）。
+ *
+ * 业主口径（2026-12-15 晚）：
+ *   「这两个太难看了，可以复用/参照 EEL 脚本的脚本库设计（或者做一个通用基类，
+ *    三个从该基类中继承）。同时顺便改一下 EEL 脚本库的 UI：标题就叫『EEL2 脚本库』，
+ *    下面显示『脚本目录』文字，这个基类可以设计为可选显示，EEL2 不显示『脚本目录』，
+ *    VDC、卷积脉冲显示『目录』；基类支持添加当前脚本功能，但对 VDC/卷积不启用；
+ *    EEL2 下面两个按钮『添加外部目录』和『关闭』以及上面的『保存当前脚本到库』
+ *    全部变成最底下一行：『保存当前』『导入目录』『关闭』；VDC 与卷积脉冲没有
+ *    上面独占一行的『脚本名称输入框』和下面『保存当前』两个控件。
+ *    另外安装的 App 应该有指定默认/系统初始的文件夹，有的文件夹不能移除，
+ *    注意打开任何文件/文件夹均通过统一的底层文件（夹）导入/选择的安全检查模块。」
+ *
+ * 视觉结构（自上而下）：
+ *   标题行（图标 + 标题 + 关闭叉）
+ *   [可选] 小节标题（EEL2 隐藏「脚本目录」，DDC/卷积显示「目录」）
+ *   目录列表盒：系统初始（锁定）/ 安装内置（锁定）/ 用户（可移除）
+ *   [可选] 条目小节标题（EEL2 显示「脚本列表」）
+ *   搜索框
+ *   条目列表盒
+ *   [可选] 保存名输入框（仅 EEL2）
+ *   底部分隔线 + 单行按钮：[保存当前] [导入目录] …… [关闭]
+ *
+ * 数据驱动方式：目录与条目由 `dirsProvider` / `entriesProvider` 惰性取数，
+ * 增删目录后基类自动重新取数并重建，子类无需持有可变副本。
+ *
+ * 安全：目录存在性统一走 ResourceGate.directoryExists；目录添加/文件选择
+ * 一律经 ResourceGate + AuraPathPickerDialog，不在本层直接 open/read。
+ */
+import 'package:material_ui/material_ui.dart';
+
+import '../core/design.dart';
+import '../core/error_sink.dart';
+import '../l10n/gen/app_localizations.dart';
+import '../core/io/resource_gate.dart';
+import '../core/theme.dart';
+import 'aura_dialog.dart';
+import 'chrome.dart';
+
+/// 一条目录（系统初始 / 安装内置 / 用户）。locked 的条目不可移除。
+class ResourceDirEntry {
+  const ResourceDirEntry({required this.path, required this.kind});
+
+  final String path;
+
+  /// 'system'（App 指定默认，锁定）| 'install'（安装内置，锁定）| 'user'（可移除）
+  final String kind;
+
+  bool get locked => kind != 'user';
+}
+
+/// 基类通用条目模型。
+class ResourceLibraryItem {
+  const ResourceLibraryItem({
+    required this.name,
+    required this.path,
+    this.subtitle = '',
+    this.locked = false,
+  });
+
+  final String name;
+  final String path;
+
+  /// 副标题（如大小 / 来源）。
+  final String subtitle;
+
+  /// 只读条目（安装内置来源常为只读）。
+  final bool locked;
+}
+
+/// 通用资源库对话框基类。子类实现数据提供者与四个回调即可。
+abstract class ResourceLibraryShell extends StatefulWidget {
+  const ResourceLibraryShell({
+    super.key,
+    required this.l,
+    required this.title,
+    required this.dirsProvider,
+    required this.entriesProvider,
+    this.showDirSectionTitle = false,
+    this.dirSectionTitle = '',
+    this.showEntriesSectionTitle = false,
+    this.entriesSectionTitle = '',
+    this.enableSaveCurrent = false,
+    this.saveButtonLabel = '',
+    this.importDirLabel = '',
+    this.closeLabel = '',
+    this.emptyHint = '',
+    this.maxWidth = 760,
+    this.maxHeight = 560,
+    this.filterEntriesByDir = false,
+    this.initialSelectedDir,
+    this.checkingDirs = false,
+  });
+
+  /// 本地化实例（文案一律经此取，禁止硬编码文字）。
+  final AppLocalizations l;
+
+  /// 标题（「EEL2 脚本库」「VDC 滤波器」「脉冲响应 (IR)」）。
+  final String title;
+
+  /// 目录取数：每次重载都会重新调用（保证增删后立刻生效）。
+  final List<ResourceDirEntry> Function() dirsProvider;
+
+  /// 条目取数（异步：EEL2 脚本要从磁盘读）。`selectedDir` 仅在
+  /// filterEntriesByDir 时有意义。返回 (条目, 跳过数)。
+  final Future<({List<ResourceLibraryItem> items, int skipped})> Function(
+      String? selectedDir) entriesProvider;
+
+  /// 是否显示「目录 / 脚本目录」小节标题。EEL2 为 false。
+  final bool showDirSectionTitle;
+  final String dirSectionTitle;
+
+  /// 是否显示条目小节标题（EEL2 显示「脚本列表」）。
+  final bool showEntriesSectionTitle;
+  final String entriesSectionTitle;
+
+  /// 是否启用「保存当前」功能（仅 EEL2）。
+  final bool enableSaveCurrent;
+  final String saveButtonLabel;
+  final String importDirLabel;
+  final String closeLabel;
+  final String emptyHint;
+  final double maxWidth;
+  final double maxHeight;
+
+  /// 是否「点目录 → 只列该目录条目」（EEL2 脚本库语义）。
+  /// false 时条目跨目录聚合（DDC / 卷积语义）。
+  final bool filterEntriesByDir;
+
+  /// 初次选中的目录（filterEntriesByDir 为 true 时生效）。
+  final String? initialSelectedDir;
+
+  /// 目录存在性检测进行中（EEL2 用于顶部小 spinner）。
+  final bool checkingDirs;
+
+  // ── 子类钩子（基类在这些回调返回后自动重载取数并重建） ──
+
+  /// 添加目录：子类在此弹 AuraPathPickerDialog 并做持久化。
+  Future<void> onImportDir(BuildContext context) async {}
+
+  /// 移除用户目录：子类做持久化。
+  Future<void> onRemoveDir(String path) async {}
+
+  /// 点击「保存当前」（仅 enableSaveCurrent 为 true 时可用）。
+  Future<void> onSaveCurrent(BuildContext context, String name) async {}
+
+  /// 点击条目：子类决定是否 pop。
+  void onSelectItem(BuildContext context, ResourceLibraryItem item) {}
+
+  /// 打开目录（统一经平台 shell）。
+  void onOpenDir(String path) {}
+
+  /// 选中某目录（仅 filterEntriesByDir 为 true 时调用；子类可持久化）。
+  void onSelectDir(String path) {}
+
+  @override
+  State<ResourceLibraryShell> createState() => _ResourceLibraryShellState();
+}
+
+class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
+  late final TextEditingController _searchCtrl;
+
+  /// 保存名输入框（仅 enableSaveCurrent 时创建，避免无谓分配）。
+  TextEditingController? _saveNameCtrl;
+
+  String _query = '';
+  List<ResourceDirEntry> _dirs = const [];
+  List<ResourceLibraryItem> _entries = const [];
+  String? _selectedDir;
+  bool _loading = false;
+  int _skipped = 0;
+
+  bool _dirExists(String path) => ResourceGate.directoryExists(path);
+
+  @override
+  void initState() {
+    super.initState();
+    _searchCtrl = TextEditingController();
+    if (widget.enableSaveCurrent) {
+      _saveNameCtrl = TextEditingController(text: 'my-script');
+    }
+    _selectedDir = widget.initialSelectedDir;
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _saveNameCtrl?.dispose();
+    super.dispose();
+  }
+
+  /// 重新取数（目录增删 / 保存后调用）。目录同步取，条目异步取。
+  Future<void> _reload() async {
+    _dirs = widget.dirsProvider();
+    if (widget.filterEntriesByDir &&
+        (_selectedDir == null || !_dirs.any((d) => d.path == _selectedDir))) {
+      _selectedDir = _dirs.isEmpty ? null : _dirs.first.path;
+    }
+    final targetDir = _selectedDir;
+    setState(() => _loading = true);
+    try {
+      final res = await widget.entriesProvider(targetDir);
+      if (!mounted || _selectedDir != targetDir) return;
+      setState(() {
+        _entries = res.items;
+        _skipped = res.skipped;
+        _loading = false;
+      });
+    } catch (e, st) {
+      swallow(e, st);
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _selectDir(String path) {
+    if (_selectedDir == path) return;
+    _selectedDir = path;
+    widget.onSelectDir(path);
+    _reload();
+  }
+
+  List<ResourceLibraryItem> get _filtered {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return _entries;
+    return _entries
+        .where((e) => e.name.toLowerCase().contains(q))
+        .toList(growable: false);
+  }
+
+  Future<void> _handleImportDir() async {
+    await widget.onImportDir(context);
+    if (mounted) _reload();
+  }
+
+  Future<void> _handleRemoveDir(String path) async {
+    await widget.onRemoveDir(path);
+    if (mounted) _reload();
+  }
+
+  Future<void> _handleSave() async {
+    final name = _saveNameCtrl?.text.trim() ?? '';
+    await widget.onSaveCurrent(context, name);
+    if (mounted) _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final filtered = _filtered;
+
+    return AlertDialog(
+      backgroundColor: p.panel,
+      insetPadding: auraDialogInset(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AuraRadius.md),
+        side: BorderSide(color: p.hairline),
+      ),
+      titlePadding: const EdgeInsets.fromLTRB(
+        AuraSpace.md,
+        AuraSpace.md,
+        AuraSpace.md,
+        AuraSpace.xs,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
+      actionsPadding: const EdgeInsets.fromLTRB(
+        AuraSpace.md,
+        AuraSpace.xs,
+        AuraSpace.md,
+        AuraSpace.md,
+      ),
+      title: Row(
+        children: [
+          Icon(Icons.library_books_rounded, size: 20, color: p.accent),
+          const SizedBox(width: AuraSpace.xs),
+          Expanded(
+            child: Text(
+              widget.title,
+              style: sectionOf(p),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (widget.checkingDirs) ...[
+            const SizedBox(width: AuraSpace.xs),
+            SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
+            ),
+            const SizedBox(width: AuraSpace.xs),
+          ],
+          IconButton(
+            icon: const Icon(Icons.close_rounded, size: 16),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+      content: AuraDialogConstraints(
+        maxWidth: widget.maxWidth,
+        maxHeight: widget.maxHeight,
+        child: SizedBox(
+          width: widget.maxWidth,
+          height: widget.maxHeight,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (widget.showDirSectionTitle) ...[
+                _sectionTitle(p, Icons.folder_shared_outlined, widget.dirSectionTitle),
+                const SizedBox(height: AuraSpace.xs),
+              ],
+              _buildDirList(p),
+              const SizedBox(height: AuraSpace.sm),
+              if (widget.showEntriesSectionTitle) ...[
+                _sectionTitle(p, Icons.code_rounded, widget.entriesSectionTitle),
+                const SizedBox(height: AuraSpace.xs),
+              ],
+              _buildSearch(p),
+              const SizedBox(height: AuraSpace.xs),
+              Expanded(child: _buildEntryList(p, filtered)),
+              if (_skipped > 0) ...[
+                const SizedBox(height: AuraSpace.xs),
+                Row(
+                  children: [
+                    Icon(Icons.shield_outlined, size: 12, color: p.warning),
+                    const SizedBox(width: 4),
+                    Text(
+                      widget.l.libShellSkipped(_skipped),
+                      style: captionOf(p, color: p.warning),
+                    ),
+                  ],
+                ),
+              ],
+              if (widget.enableSaveCurrent) ...[
+                const SizedBox(height: AuraSpace.sm),
+                _buildSaveNameField(p),
+              ],
+              const SizedBox(height: AuraSpace.sm),
+              Divider(color: p.hairline, height: 1),
+              const SizedBox(height: AuraSpace.sm),
+              _buildFooter(p),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(AuraPalette p, IconData icon, String text) {
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: p.accent),
+        const SizedBox(width: AuraSpace.xs),
+        Text(text, style: monoOf(p, size: 12, color: p.text)),
+      ],
+    );
+  }
+
+  Widget _buildDirList(AuraPalette p) {
+    if (_dirs.isEmpty) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(widget.l.libShellNoDir, style: captionOf(p, color: p.textDim)),
+        ),
+      );
+    }
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 124),
+      decoration: BoxDecoration(
+        color: p.panelRaised,
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        border: Border.all(color: p.hairline),
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        itemCount: _dirs.length,
+        separatorBuilder: (_, _) => Divider(color: p.hairline, height: 1),
+        itemBuilder: (ctx, idx) => _buildDirRow(p, _dirs[idx]),
+      ),
+    );
+  }
+
+  Widget _buildDirRow(AuraPalette p, ResourceDirEntry d) {
+    final exists = _dirExists(d.path);
+    final isSystem = d.kind == 'system';
+    final selectable = widget.filterEntriesByDir;
+    final selected = selectable && _selectedDir == d.path;
+
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AuraSpace.sm, vertical: 4),
+      child: Row(
+        children: [
+          // EEL2 语义：目录是单选筛选器，前面给单选圈。
+          if (selectable) ...[
+            Icon(
+              selected
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              size: 15,
+              color: selected ? p.accent : p.textDim,
+            ),
+            const SizedBox(width: 4),
+          ],
+          Icon(
+            isSystem
+                ? Icons.folder_special_outlined
+                : (exists ? Icons.folder_outlined : Icons.folder_off_outlined),
+            size: 15,
+            color: exists
+                ? (isSystem || selected ? p.accent : p.text)
+                : p.error,
+          ),
+          const SizedBox(width: AuraSpace.xs),
+          Expanded(
+            child: Tooltip(
+              message: d.path,
+              waitDuration: const Duration(milliseconds: 600),
+              child: Text(
+                d.path,
+                style: monoOf(
+                  p,
+                  size: 11,
+                  color: exists
+                      ? (selected ? p.accent : p.text)
+                      : p.error,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          if (d.kind == 'system') _lockChip(p, widget.l.lpLibSystemInitial),
+          if (d.kind == 'install') _lockChip(p, widget.l.libShellBuiltinTag),
+          if (!exists) ...[
+            const SizedBox(width: 4),
+            Tooltip(
+              message: widget.l.libShellDirInvalid,
+              child: Icon(Icons.warning_amber_rounded, size: 14, color: p.warning),
+            ),
+          ],
+          // 锁定目录不给移除入口（系统初始 / 安装内置）
+          if (!d.locked)
+            IconButton(
+              tooltip: widget.l.libShellRemoveDir,
+              icon: const Icon(Icons.remove_circle_outline_rounded, size: 15),
+              visualDensity: VisualDensity.compact,
+              color: p.error,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              onPressed: () => _handleRemoveDir(d.path),
+            ),
+          IconButton(
+            tooltip: widget.l.libShellOpenDir,
+            icon: const Icon(Icons.open_in_new_rounded, size: 14),
+            visualDensity: VisualDensity.compact,
+            color: p.textDim,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            onPressed: exists ? () => widget.onOpenDir(d.path) : null,
+          ),
+        ],
+      ),
+    );
+
+    if (!selectable || !exists) return row;
+    return InkWell(
+      onTap: () => _selectDir(d.path),
+      borderRadius: BorderRadius.circular(AuraRadius.sm),
+      child: row,
+    );
+  }
+
+  Widget _lockChip(AuraPalette p, String label) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        decoration: BoxDecoration(
+          color: p.accent.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(3),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            color: p.accent,
+          ),
+        ),
+      );
+
+  Widget _buildSearch(AuraPalette p) {
+    return TextField(
+      controller: _searchCtrl,
+      style: labelOf(p),
+      onChanged: (v) => setState(() => _query = v),
+      decoration: InputDecoration(
+        isDense: true,
+        prefixIcon: Icon(Icons.search_rounded, size: 18, color: p.textDim),
+        hintText: widget.l.libShellSearchHint,
+        hintStyle: captionOf(p, color: p.textDim),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AuraSpace.xs,
+          vertical: AuraSpace.sm,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AuraRadius.sm),
+          borderSide: BorderSide(color: p.hairline),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEntryList(AuraPalette p, List<ResourceLibraryItem> filtered) {
+    return Container(
+      decoration: BoxDecoration(
+        color: p.panelRaised,
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        border: Border.all(color: p.hairline),
+      ),
+      child: _loading
+          ? Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
+              ),
+            )
+          : filtered.isEmpty
+              ? Center(
+                  child: Text(
+                    _entries.isEmpty ? widget.emptyHint : widget.l.libShellNoMatch,
+                    style: captionOf(p, color: p.textDim),
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              : ListView.builder(
+              itemCount: filtered.length,
+              itemBuilder: (ctx, idx) {
+                final e = filtered[idx];
+                return ListTile(
+                  dense: true,
+                  leading: Icon(
+                    e.locked
+                        ? Icons.lock_outline_rounded
+                        : Icons.description_outlined,
+                    size: 16,
+                    color: p.accent,
+                  ),
+                  title: Text(
+                    e.name,
+                    style: monoOf(p, size: 12),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: e.subtitle.isEmpty
+                      ? null
+                      : Text(
+                          e.subtitle,
+                          style: captionOf(p, color: p.textDim),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                  onTap: () => widget.onSelectItem(context, e),
+                );
+              },
+            ),
+    );
+  }
+
+  Widget _buildSaveNameField(AuraPalette p) {
+    return TextField(
+      controller: _saveNameCtrl,
+      style: monoOf(p, size: 12.5, color: p.text),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: 'my-script',
+        hintStyle: monoOf(p, size: 12.5, color: p.textDim),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AuraSpace.md,
+          vertical: AuraSpace.sm,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AuraRadius.sm),
+          borderSide: BorderSide(color: p.hairline),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFooter(AuraPalette p) {
+    return Row(
+      children: [
+        if (widget.enableSaveCurrent) ...[
+          AuraChip(
+            widget.saveButtonLabel,
+            icon: Icons.save_outlined,
+            onTap: _handleSave,
+          ),
+          const SizedBox(width: AuraSpace.sm),
+        ],
+        OutlinedButton.icon(
+          onPressed: _handleImportDir,
+          icon: const Icon(Icons.create_new_folder_rounded, size: 15),
+          label: Text(widget.importDirLabel),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: p.accent,
+            side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+            minimumSize: const Size(110, 34),
+            padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
+          ),
+        ),
+        const Spacer(),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(84, 34),
+            padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
+          ),
+          child: Text(widget.closeLabel),
+        ),
+      ],
+    );
+  }
+}

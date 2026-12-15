@@ -3742,7 +3742,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpBtnLibrary => '脚本库';
 
   @override
-  String get lpLibDialogTitle => 'EEL2 脚本库与外部目录管理';
+  String get lpLibDialogTitle => 'EEL2 脚本库';
 
   @override
   String get lpLibOpenInExplorer => '在文件管理器中浏览';
@@ -3751,7 +3751,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpLibDirInvalid => '目录不存在或已失效';
 
   @override
-  String get lpLibSaveCurrent => '保存当前脚本到库';
+  String get lpLibSaveCurrent => '保存当前';
 
   @override
   String get lpSlidersCollapse => '收起面板';
@@ -4095,4 +4095,72 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get visualizerNextPreset => '下一个预设';
+
+  @override
+  String get libShellSectionDir => '目录';
+
+  @override
+  String get libShellSectionItems => '列表';
+
+  @override
+  String get libShellImportDir => '导入目录';
+
+  @override
+  String get libShellNoDir => '尚未配置目录';
+
+  @override
+  String get libShellNoEntry => '没有可用的资源';
+
+  @override
+  String get libShellNoMatch => '没有匹配的资源';
+
+  @override
+  String get libShellSearchHint => '搜索';
+
+  @override
+  String get libShellRemoveDir => '移除该目录';
+
+  @override
+  String get libShellOpenDir => '在文件管理器中浏览';
+
+  @override
+  String get libShellDirInvalid => '目录不存在或已失效';
+
+  @override
+  String get libShellDirAlreadyAdded => '该目录已在列表中';
+
+  @override
+  String get libShellBuiltinTag => '内置';
+
+  @override
+  String get libShellUserTag => '用户';
+
+  @override
+  String get libShellSourceBuiltin => '内置';
+
+  @override
+  String get libShellSourceUser => '用户';
+
+  @override
+  String libShellSkipped(int n) {
+    return '$n 个超限或损坏的文件已跳过';
+  }
+
+  @override
+  String get libShellAddDirTitle => '导入目录';
+
+  @override
+  String get libResKindDdc => 'VDC 滤波器';
+
+  @override
+  String get libResKindIr => '脉冲响应 (IR)';
+
+  @override
+  String get libResKindGeneric => '资源库';
+
+  @override
+  String get lpLibUserDir => '外部目录';
+
+  @override
+  String get lpLibLocalDir => '本地库';
 }

@@ -465,7 +465,9 @@ void main() {
 
       // 验证脚本库弹窗打开
       expect(find.byType(LiveprogLibraryDialog), findsOneWidget);
-      expect(find.text('EEL2 Script Library & Directory Manager'), findsOneWidget);
+      // 2026-12-15：标题按业主口径简化为「EEL2 Script Library」，
+      // 不再带「& Directory Manager」后缀。
+      expect(find.text('EEL2 Script Library'), findsOneWidget);
 
       // 点击右上角关闭按钮
       final closeBtn = find.descendant(
