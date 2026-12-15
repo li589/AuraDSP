@@ -2045,5 +2045,30 @@
       }
     }
   },
-  "libSnippetInserted": "已插入代码片段"
+  "libSnippetInserted": "已插入代码片段",
+  "libEditorFontSmaller": "减小字号",
+  "libEditorFontBigger": "增大字号",
+  "libLnCol": "第 {line} 行，第 {col} 列",
+  "@libLnCol": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "col": {
+        "type": "int"
+      }
+    }
+  },
+  "libSliderValueInput": "输入数值",
+  "libSliderValueRange": "范围 {min} – {max}",
+  "@libSliderValueRange": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -7956,6 +7956,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已插入代码片段'**
   String get libSnippetInserted;
+
+  /// No description provided for @libEditorFontSmaller.
+  ///
+  /// In zh, this message translates to:
+  /// **'减小字号'**
+  String get libEditorFontSmaller;
+
+  /// No description provided for @libEditorFontBigger.
+  ///
+  /// In zh, this message translates to:
+  /// **'增大字号'**
+  String get libEditorFontBigger;
+
+  /// No description provided for @libLnCol.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {line} 行，第 {col} 列'**
+  String libLnCol(int line, int col);
+
+  /// No description provided for @libSliderValueInput.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入数值'**
+  String get libSliderValueInput;
+
+  /// No description provided for @libSliderValueRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围 {min} – {max}'**
+  String libSliderValueRange(String min, String max);
 }
 
 class _AppLocalizationsDelegate

@@ -31,11 +31,15 @@ class FindReplaceBar extends StatefulWidget {
   final VoidCallback? onTextModified;
   final VoidCallback? onClose;
 
+  /// UX-LIB-27：跳转到匹配时请宿主把该偏移滚进编辑器视口。
+  final void Function(int offset)? onRevealOffset;
+
   const FindReplaceBar({
     super.key,
     required this.codeController,
     this.onTextModified,
     this.onClose,
+    this.onRevealOffset,
   });
 
   @override
@@ -157,6 +161,7 @@ class FindReplaceBarState extends State<FindReplaceBar> {
       baseOffset: m.$1,
       extentOffset: m.$2,
     );
+    widget.onRevealOffset?.call(m.$1);
   }
 
   void nextMatch() {

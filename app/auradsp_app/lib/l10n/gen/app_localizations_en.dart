@@ -4408,4 +4408,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get libSnippetInserted => 'Snippet inserted';
+
+  @override
+  String get libEditorFontSmaller => 'Decrease font size';
+
+  @override
+  String get libEditorFontBigger => 'Increase font size';
+
+  @override
+  String libLnCol(int line, int col) {
+    return 'Ln $line, Col $col';
+  }
+
+  @override
+  String get libSliderValueInput => 'Enter value';
+
+  @override
+  String libSliderValueRange(String min, String max) {
+    return 'Range $min – $max';
+  }
 }

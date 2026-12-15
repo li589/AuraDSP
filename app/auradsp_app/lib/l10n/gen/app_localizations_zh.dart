@@ -4186,4 +4186,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get libSnippetInserted => '已插入代码片段';
+
+  @override
+  String get libEditorFontSmaller => '减小字号';
+
+  @override
+  String get libEditorFontBigger => '增大字号';
+
+  @override
+  String libLnCol(int line, int col) {
+    return '第 $line 行，第 $col 列';
+  }
+
+  @override
+  String get libSliderValueInput => '输入数值';
+
+  @override
+  String libSliderValueRange(String min, String max) {
+    return '范围 $min – $max';
+  }
 }

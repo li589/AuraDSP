@@ -1850,5 +1850,30 @@
       }
     }
   },
-  "libSnippetInserted": "Snippet inserted"
+  "libSnippetInserted": "Snippet inserted",
+  "libEditorFontSmaller": "Decrease font size",
+  "libEditorFontBigger": "Increase font size",
+  "libLnCol": "Ln {line}, Col {col}",
+  "@libLnCol": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "col": {
+        "type": "int"
+      }
+    }
+  },
+  "libSliderValueInput": "Enter value",
+  "libSliderValueRange": "Range {min} – {max}",
+  "@libSliderValueRange": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  }
 }

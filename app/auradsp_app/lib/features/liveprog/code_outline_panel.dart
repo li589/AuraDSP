@@ -56,7 +56,8 @@ class CodeOutlinePanel extends StatefulWidget {
 
     final sectionRe = RegExp(r'^@(init|sample|slider|block)\b');
     final funcRe = RegExp(r'\bfunction\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)');
-    final sliderRe = RegExp(r'^(slider[1-8]):([^\n]+)');
+    // UX-LIB-28：引擎支持 slider1..64，大纲同口径识别。
+    final sliderRe = RegExp(r'^(slider(?:[1-9]|[1-5]\d|6[0-4])):([^\n]+)');
 
     for (var i = 0; i < lines.length; i++) {
       final lineNum = i + 1;

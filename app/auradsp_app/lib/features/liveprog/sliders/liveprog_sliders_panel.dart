@@ -104,9 +104,10 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
+                  // UX-LIB-30：页签横向滚动，不再 FittedBox 等比缩小
+                  // 文字与触控区（窄屏+大字体时尤其）。
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
                     child: Container(
                       height: context.touchTargetAtLeast(28),
                       padding: const EdgeInsets.all(2),
@@ -661,6 +662,63 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
   }
 }
 
+/// UX-LIB-30：点按读数输入数值（触屏精调兜底）。
+Future<double?> _promptSliderValue(
+  BuildContext context, {
+  required double current,
+  required double minVal,
+  required double maxVal,
+  required String display,
+}) async {
+  final l = AppLocalizations.of(context)!;
+  final ctrl = TextEditingController(text: display);
+  final result = await showDialog<double>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(l.libSliderValueInput),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            autocorrect: false,
+            enableSuggestions: false,
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            onSubmitted: (v) =>
+                Navigator.of(ctx).pop(double.tryParse(v.trim())),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            l.libSliderValueRange(
+              minVal.toString(),
+              maxVal.toString(),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: Text(l.dlgCancel),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.of(ctx).pop(double.tryParse(ctrl.text.trim())),
+          child: Text(l.libSliderValueInput),
+        ),
+      ],
+    ),
+  );
+  ctrl.dispose();
+  if (result == null || !result.isFinite) return null;
+  return result.clamp(minVal, maxVal);
+}
+
 class _LpSliderRow extends StatelessWidget {
   final AppModel model;
   final EelSliderMeta meta;
@@ -837,12 +895,36 @@ class _LpSliderRow extends StatelessWidget {
           );
           final value = SizedBox(
             width: 70,
-            child: Text(
-              valueDisplay,
-              textAlign: TextAlign.right,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: monoOf(p, size: 11, color: p.text),
+            child: InkWell(
+              // UX-LIB-30：点按输入数值；双击复位到声明默认值。
+              onTap: () async {
+                final v = await _promptSliderValue(
+                  context,
+                  current: currentVal,
+                  minVal: minVal,
+                  maxVal: maxVal,
+                  display: valueDisplay,
+                );
+                if (v != null) {
+                  onChanged(snapSliderValue(v,
+                      minVal: minVal, maxVal: maxVal, step: meta.step));
+                }
+              },
+              onDoubleTap: () => onChanged(meta.defaultVal
+                  .clamp(minVal, maxVal)),
+              child: Container(
+                constraints: BoxConstraints(
+                  minHeight: context.touchTargetAtLeast(20),
+                ),
+                alignment: Alignment.centerRight,
+                child: Text(
+                  valueDisplay,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: monoOf(p, size: 11, color: p.text),
+                ),
+              ),
             ),
           );
           if (compact) {

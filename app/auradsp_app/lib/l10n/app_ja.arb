@@ -1849,5 +1849,30 @@
       }
     }
   },
-  "libSnippetInserted": "スニペットを挿入しました"
+  "libSnippetInserted": "スニペットを挿入しました",
+  "libEditorFontSmaller": "文字を小さく",
+  "libEditorFontBigger": "文字を大きく",
+  "libLnCol": "{line} 行 {col} 列",
+  "@libLnCol": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "col": {
+        "type": "int"
+      }
+    }
+  },
+  "libSliderValueInput": "値を入力",
+  "libSliderValueRange": "範囲 {min} – {max}",
+  "@libSliderValueRange": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  }
 }

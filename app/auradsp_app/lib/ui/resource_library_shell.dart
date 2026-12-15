@@ -175,6 +175,9 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   /// 保存名输入框（仅 enableSaveCurrent 时创建，避免无谓分配）。
   TextEditingController? _saveNameCtrl;
 
+  final ScrollController _dirScrollCtrl = ScrollController();
+  final ScrollController _entryScrollCtrl = ScrollController();
+
   String _query = '';
   List<ResourceDirEntry> _dirs = const [];
   List<ResourceLibraryItem> _entries = const [];
@@ -200,6 +203,8 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
 
   @override
   void dispose() {
+    _dirScrollCtrl.dispose();
+    _entryScrollCtrl.dispose();
     _searchCtrl.dispose();
     _saveNameCtrl?.dispose();
     super.dispose();
@@ -419,12 +424,16 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
         borderRadius: BorderRadius.circular(AuraRadius.sm),
         border: Border.all(color: p.hairline),
       ),
-      child: ListView.separated(
-        shrinkWrap: true,
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        itemCount: _dirs.length,
-        separatorBuilder: (_, _) => Divider(color: p.hairline, height: 1),
-        itemBuilder: (ctx, idx) => _buildDirRow(p, _dirs[idx]),
+      child: Scrollbar(
+        controller: _dirScrollCtrl,
+        child: ListView.separated(
+          controller: _dirScrollCtrl,
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          itemCount: _dirs.length,
+          separatorBuilder: (_, _) => Divider(color: p.hairline, height: 1),
+          itemBuilder: (ctx, idx) => _buildDirRow(p, _dirs[idx]),
+        ),
       ),
     );
   }
@@ -633,7 +642,10 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
                     textAlign: TextAlign.center,
                   ),
                 )
-              : ListView.builder(
+              : Scrollbar(
+                  controller: _entryScrollCtrl,
+                  child: ListView.builder(
+                  controller: _entryScrollCtrl,
                   itemCount: groups.length,
                   itemBuilder: (ctx, idx) {
                     final g = groups[idx];
@@ -651,6 +663,7 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
                     }
                     return _buildGroup(p, g);
                   },
+                  ),
                 ),
     );
   }

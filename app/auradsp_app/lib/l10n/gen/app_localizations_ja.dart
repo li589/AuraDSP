@@ -4237,4 +4237,23 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get libSnippetInserted => 'スニペットを挿入しました';
+
+  @override
+  String get libEditorFontSmaller => '文字を小さく';
+
+  @override
+  String get libEditorFontBigger => '文字を大きく';
+
+  @override
+  String libLnCol(int line, int col) {
+    return '$line 行 $col 列';
+  }
+
+  @override
+  String get libSliderValueInput => '値を入力';
+
+  @override
+  String libSliderValueRange(String min, String max) {
+    return '範囲 $min – $max';
+  }
 }
