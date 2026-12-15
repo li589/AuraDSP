@@ -4214,4 +4214,52 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'ローカルライブラリ';
+
+  @override
+  String get setUxConfirmResetTitle => '設定を初期状態に戻しますか？';
+
+  @override
+  String get setUxConfirmResetBody =>
+      'すべての設定が初期値に戻り、現在の設定は上書きされます。元に戻せません。プリセットとプラグインファイルには影響しません。';
+
+  @override
+  String get setUxConfirmClearTitle => 'セッション記憶を消去しますか？';
+
+  @override
+  String get setUxConfirmClearBody => '次回起動時は前回のセッションを復元せず、初期設定で起動します。元に戻せません。';
+
+  @override
+  String get setUxConfirmApoDetachTitle => 'マークした APO を解除しますか？';
+
+  @override
+  String get setUxConfirmApoDetachBody =>
+      '×マークの付いたエンドポイントはシステム効果フックが解除され、元のドライバ設定に戻ります。以後そのデバイスに全体効果はかかりません。';
+
+  @override
+  String get setUxConfirmDriverTitle => '仮想サウンドカードドライバをアンインストールしますか？';
+
+  @override
+  String get setUxConfirmDriverBody =>
+      'アンインストール後は仮想サウンドカードモードが使えなくなります。必要なら再インストールできます。続いてシステムの昇格確認が表示されます。';
+
+  @override
+  String get setUxConfirmAsioTitle => 'ASIO ドライバの登録を解除しますか？';
+
+  @override
+  String get setUxConfirmAsioBody =>
+      '解除後はホストアプリから AuraDSP ASIO デバイスが見えなくなります。必要なら再登録できます。続いてシステムの昇格確認が表示されます。';
+
+  @override
+  String get setUxConfirmRemoveDirTitle => 'スキャンフォルダを削除しますか？';
+
+  @override
+  String setUxConfirmRemoveDirBody(String path) {
+    return '$path 内のプラグインはスキャンされなくなります。フォルダとファイル自体は削除されません。';
+  }
+
+  @override
+  String get setUxClearSearch => '検索をクリア';
+
+  @override
+  String get setUxClose => '閉じる';
 }

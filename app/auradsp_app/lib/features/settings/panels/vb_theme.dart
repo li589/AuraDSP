@@ -398,8 +398,9 @@ class _VbBusRow extends StatelessWidget {
             triggerMode: TooltipTriggerMode.tap,
             showDuration: const Duration(seconds: 4),
             child: SizedBox(
-              width: 30,
-              height: 28,
+              // UX-SET-11：命中触屏抬到 44。
+              width: context.touchTargetAtLeast(30),
+              height: context.touchTargetAtLeast(28),
               child: Checkbox(
                 value: pluginOn,
                 onChanged: on ? (v) => onPluginToggle(v ?? false) : null,
@@ -408,7 +409,7 @@ class _VbBusRow extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: AuraSpace.xs),
+          const SizedBox(width: AuraSpace.sm),
           // 开关始终可操作：加载/释放期间也允许反向点击（取消加载或立刻关回），
           // 命令去重由 model.setVbBus 负责——加载态不得夺走行内控件。
           _MiniToggle(on: on, onToggle: onToggle),
@@ -479,9 +480,18 @@ class _MiniToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    return GestureDetector(
-      onTap: () => onToggle(!on),
-      child: AnimatedContainer(
+    // UX-SET-11：命中触屏抬到 44，胶囊视觉居中不变。
+    return Semantics(
+      toggled: on,
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onToggle(!on),
+        child: SizedBox(
+          width: context.touchTargetAtLeast(30),
+          height: context.touchTargetAtLeast(18),
+          child: Center(
+            child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         width: 30,
@@ -499,6 +509,9 @@ class _MiniToggle extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: on ? p.accentContrast : p.textDim,
+          ),
+        ),
+            ),
           ),
         ),
       ),

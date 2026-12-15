@@ -116,7 +116,12 @@ class _ChannelChip extends StatelessWidget {
         );
         onTap();
       },
-      child: Container(
+      // UX-SET-12：声道 chip 命中高触屏抬到 44。
+      child: SizedBox(
+        height: context.touchTargetAtLeast(24),
+        child: Center(
+          widthFactor: 1,
+          child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
           color: selected ? p.accent : p.panel,
@@ -129,6 +134,8 @@ class _ChannelChip extends StatelessWidget {
             fontSize: 11.5,
             fontWeight: FontWeight.bold,
             color: selected ? p.accentContrast : p.textDim,
+          ),
+        ),
           ),
         ),
       ),
@@ -353,7 +360,12 @@ class _AbPresetBar extends StatelessWidget {
                   _onTapAb(context, ab);
                 },
           borderRadius: BorderRadius.circular(AuraRadius.sm),
-          child: Container(
+          // UX-SET-12：A/B 钮命中触屏抬到 44，视觉居中不变。
+          child: SizedBox(
+            width: context.touchTargetAtLeast(26),
+            height: context.touchTargetAtLeast(22),
+            child: Center(
+              child: Container(
             width: 26,
             height: 22,
             alignment: Alignment.center,
@@ -372,6 +384,8 @@ class _AbPresetBar extends StatelessWidget {
                 fontSize: 11.5,
                 fontWeight: FontWeight.w800,
                 color: color,
+              ),
+            ),
               ),
             ),
           ),
@@ -412,7 +426,11 @@ class _AbPresetBar extends StatelessWidget {
               ),
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              // UX-SET-12：复原钮命中触屏抬到 44。
+              constraints: BoxConstraints(
+                minWidth: context.touchTargetAtLeast(32),
+                minHeight: context.touchTargetAtLeast(32),
+              ),
               tooltip: l10nOf(context).abReset,
             ),
           ),

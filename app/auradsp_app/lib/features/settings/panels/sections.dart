@@ -1028,9 +1028,21 @@ class _SystemApoPanel extends StatelessWidget {
                     style: TextStyle(fontSize: 12, color: p.error),
                   ),
                 ),
-                GestureDetector(
-                  onTap: () => model.clearApoError(),
-                  child: Icon(Icons.close, size: 14, color: p.error),
+                // UX-SET-16：关闭钮命中抬到 44，视觉图标不变。
+                Semantics(
+                  button: true,
+                  label: l.setUxClose,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => model.clearApoError(),
+                    child: SizedBox(
+                      width: context.touchTargetAtLeast(24),
+                      height: context.touchTargetAtLeast(24),
+                      child: Center(
+                        child: Icon(Icons.close, size: 14, color: p.error),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1064,7 +1076,14 @@ class _SystemApoPanel extends StatelessWidget {
               onTap: model.isApoOperating
                   ? null
                   : () async {
-                      await model.detachLockedApoEndpoints();
+                      // UX-SET-08：卸载与附加相邻，执行前确认。
+                      final ok = await _confirmDanger(
+                        context,
+                        title: l.setUxConfirmApoDetachTitle,
+                        body: l.setUxConfirmApoDetachBody,
+                        confirmLabel: l.apoActionDetach,
+                      );
+                      if (ok) await model.detachLockedApoEndpoints();
                     },
             ),
             // 第十二轮 C：复合与否只在附加那一刻被工具消费，附加
@@ -1213,12 +1232,13 @@ class _ApoTriBox extends StatelessWidget {
         border = p.textDim;
         glyph = null;
     }
+    // UX-SET-08：三态框命中触屏抬到 44，视觉框不变。
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        width: 30,
-        height: 28,
+        width: context.touchTargetAtLeast(30),
+        height: context.touchTargetAtLeast(28),
         alignment: Alignment.center,
         child: Container(
           width: 17,

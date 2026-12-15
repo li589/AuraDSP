@@ -4163,4 +4163,50 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => '本地库';
+
+  @override
+  String get setUxConfirmResetTitle => '恢复默认配置？';
+
+  @override
+  String get setUxConfirmResetBody => '所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。';
+
+  @override
+  String get setUxConfirmClearTitle => '清除会话记忆？';
+
+  @override
+  String get setUxConfirmClearBody => '下次启动将使用默认设置，不再恢复上次的会话状态。此操作无法撤销。';
+
+  @override
+  String get setUxConfirmApoDetachTitle => '卸载已标记的 APO？';
+
+  @override
+  String get setUxConfirmApoDetachBody =>
+      '带叉标记的端点将卸载系统音效钩子并还原原始驱动配置，之后这些设备不再有全局音效。';
+
+  @override
+  String get setUxConfirmDriverTitle => '卸载虚拟声卡驱动？';
+
+  @override
+  String get setUxConfirmDriverBody => '卸载后虚拟声卡模式将不可用，需要时可重新安装。接下来还会弹出系统提权确认。';
+
+  @override
+  String get setUxConfirmAsioTitle => '注销 ASIO 驱动？';
+
+  @override
+  String get setUxConfirmAsioBody =>
+      '注销后宿主软件将看不到 AuraDSP ASIO 设备，需要时可重新注册。接下来还会弹出系统提权确认。';
+
+  @override
+  String get setUxConfirmRemoveDirTitle => '移除扫描目录？';
+
+  @override
+  String setUxConfirmRemoveDirBody(String path) {
+    return '将不再扫描 $path 中的插件。目录本身和里面的文件不会被删除。';
+  }
+
+  @override
+  String get setUxClearSearch => '清除搜索';
+
+  @override
+  String get setUxClose => '关闭';
 }

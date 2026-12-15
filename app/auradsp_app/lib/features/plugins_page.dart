@@ -271,7 +271,17 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
             ),
           ),
         );
-        return PageScaffold(
+        // UX-SET-29：搜索非空时返回先清空搜索，不直接退出。
+        return PopScope(
+          canPop: _searchCtrl.text.isEmpty,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) {
+              _searchCtrl.clear();
+              manager.setSearchQuery('');
+              setState(() {});
+            }
+          },
+          child: PageScaffold(
           title: l10nOf(context).plugTitle,
           children: [
             // 0. 插槽选择器（Slot 1 / Slot 2 并行管理）
@@ -338,7 +348,8 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                   Builder(
                     builder: (ctx) {
                       final searchBox = Container(
-                        height: 38,
+                        // UX-SET-15：搜索框高触屏抬到 44。
+                        height: context.touchTargetAtLeast(38),
                         decoration: BoxDecoration(
                           color: p.panelRaised,
                           borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -364,22 +375,38 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                                   isDense: true,
                                   contentPadding: EdgeInsets.zero,
                                 ),
-                                onChanged: (val) => manager.setSearchQuery(val),
+                                onChanged: (val) {
+                                  manager.setSearchQuery(val);
+                                  setState(() {});
+                                },
                               ),
                             ),
                             if (_searchCtrl.text.isNotEmpty)
                               _PlugTraced(
                                 id: 'plug.page.searchClear',
-                                builder: (_, report) => GestureDetector(
-                                  onTap: () {
-                                    report();
-                                    _searchCtrl.clear();
-                                    manager.setSearchQuery('');
-                                  },
-                                  child: Icon(
-                                    Icons.clear_rounded,
-                                    size: 16,
-                                    color: p.textDim,
+                                builder: (_, report) => Semantics(
+                                  button: true,
+                                  label: l.setUxClearSearch,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      report();
+                                      _searchCtrl.clear();
+                                      manager.setSearchQuery('');
+                                      setState(() {});
+                                    },
+                                    // UX-SET-15：清除钮命中抬到 44。
+                                    child: SizedBox(
+                                      width: context.touchTargetAtLeast(24),
+                                      height: context.touchTargetAtLeast(24),
+                                      child: Center(
+                                        child: Icon(
+                                          Icons.clear_rounded,
+                                          size: 16,
+                                          color: p.textDim,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -552,9 +579,11 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                             ),
                             visualDensity: VisualDensity.compact,
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 24,
-                              minHeight: 24,
+                            // UX-SET-16：通知关闭钮命中抬到 44。
+                            tooltip: l.setUxClose,
+                            constraints: BoxConstraints(
+                              minWidth: context.touchTargetAtLeast(24),
+                              minHeight: context.touchTargetAtLeast(24),
                             ),
                           ),
                         ],
@@ -576,6 +605,7 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
               ),
             ),
           ],
+          ),
         );
       },
     );

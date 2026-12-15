@@ -19,7 +19,9 @@ import '../../core/io/resource_gate.dart';
 import '../../core/plugins/plugin_scan_dirs.dart';
 import '../../core/state.dart';
 import '../../core/theme.dart';
+import '../../core/ui_helpers.dart';
 import '../../platform/adapters.dart';
+import '../../ui/aura_choice_dialog.dart';
 import '../../ui/wheel_scroll.dart';
 import '../widgets.dart';
 
@@ -115,8 +117,8 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
           Row(
             children: [
               SizedBox(
-                width: 30,
-                height: 30,
+                width: context.touchTargetAtLeast(30),
+                height: context.touchTargetAtLeast(30),
                 child: AuraTracedAction(
                   id: 'plug.scanDirs.selectAll',
                   section: 'plugins',
@@ -160,9 +162,9 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                   icon: const Icon(Icons.deselect_rounded, size: 16),
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
+                  constraints: BoxConstraints(
+                    minWidth: context.touchTargetAtLeast(26),
+                    minHeight: context.touchTargetAtLeast(26),
                   ),
                 ),
               ),
@@ -231,7 +233,29 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                             PlatformAdapters.instance.shell.openPath(e.path),
                         onRemove: e.builtin
                             ? null
-                            : () {
+                            : () async {
+                                // UX-SET-13：移除前确认，写明不删文件。
+                                final choice =
+                                    await showAuraChoiceDialog<bool>(
+                                  context: context,
+                                  icon: Icons.warning_amber_rounded,
+                                  title: l.setUxConfirmRemoveDirTitle,
+                                  message:
+                                      l.setUxConfirmRemoveDirBody(e.path),
+                                  blocking: false,
+                                  actions: [
+                                    AuraChoiceAction(
+                                      label: l.dlgCancel,
+                                      value: false,
+                                    ),
+                                    AuraChoiceAction(
+                                      label: l.plugScanDirsRemove,
+                                      value: true,
+                                      primary: true,
+                                    ),
+                                  ],
+                                );
+                                if (choice != true) return;
                                 model.removePluginScanDir(e.path);
                                 _scheduleRescan();
                               },
@@ -277,8 +301,8 @@ class _ScanDirRow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 30,
-            height: 30,
+            width: context.touchTargetAtLeast(30),
+            height: context.touchTargetAtLeast(30),
             child: AuraTracedAction(
               id: '$rowId.enable',
               section: 'plugins',
@@ -361,9 +385,14 @@ class _ScanDirRow extends StatelessWidget {
               icon: const Icon(Icons.folder_open_rounded, size: 15),
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              // UX-SET-13：打开/移除命中触屏抬到 44 并拉开间距。
+              constraints: BoxConstraints(
+                minWidth: context.touchTargetAtLeast(28),
+                minHeight: context.touchTargetAtLeast(28),
+              ),
             ),
           ),
+          const SizedBox(width: AuraSpace.xs),
           AuraTracedAction(
             id: '$rowId.remove',
             section: 'plugins',
@@ -384,7 +413,10 @@ class _ScanDirRow extends StatelessWidget {
                   : p.error,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              constraints: BoxConstraints(
+                minWidth: context.touchTargetAtLeast(28),
+                minHeight: context.touchTargetAtLeast(28),
+              ),
             ),
           ),
         ],

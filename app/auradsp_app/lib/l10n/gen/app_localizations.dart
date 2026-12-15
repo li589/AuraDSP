@@ -7914,6 +7914,90 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地库'**
   String get lpLibLocalDir;
+
+  /// No description provided for @setUxConfirmResetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认配置？'**
+  String get setUxConfirmResetTitle;
+
+  /// No description provided for @setUxConfirmResetBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。'**
+  String get setUxConfirmResetBody;
+
+  /// No description provided for @setUxConfirmClearTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除会话记忆？'**
+  String get setUxConfirmClearTitle;
+
+  /// No description provided for @setUxConfirmClearBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'下次启动将使用默认设置，不再恢复上次的会话状态。此操作无法撤销。'**
+  String get setUxConfirmClearBody;
+
+  /// No description provided for @setUxConfirmApoDetachTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'卸载已标记的 APO？'**
+  String get setUxConfirmApoDetachTitle;
+
+  /// No description provided for @setUxConfirmApoDetachBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'带叉标记的端点将卸载系统音效钩子并还原原始驱动配置，之后这些设备不再有全局音效。'**
+  String get setUxConfirmApoDetachBody;
+
+  /// No description provided for @setUxConfirmDriverTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'卸载虚拟声卡驱动？'**
+  String get setUxConfirmDriverTitle;
+
+  /// No description provided for @setUxConfirmDriverBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'卸载后虚拟声卡模式将不可用，需要时可重新安装。接下来还会弹出系统提权确认。'**
+  String get setUxConfirmDriverBody;
+
+  /// No description provided for @setUxConfirmAsioTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'注销 ASIO 驱动？'**
+  String get setUxConfirmAsioTitle;
+
+  /// No description provided for @setUxConfirmAsioBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'注销后宿主软件将看不到 AuraDSP ASIO 设备，需要时可重新注册。接下来还会弹出系统提权确认。'**
+  String get setUxConfirmAsioBody;
+
+  /// No description provided for @setUxConfirmRemoveDirTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除扫描目录？'**
+  String get setUxConfirmRemoveDirTitle;
+
+  /// No description provided for @setUxConfirmRemoveDirBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将不再扫描 {path} 中的插件。目录本身和里面的文件不会被删除。'**
+  String setUxConfirmRemoveDirBody(String path);
+
+  /// No description provided for @setUxClearSearch.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除搜索'**
+  String get setUxClearSearch;
+
+  /// No description provided for @setUxClose.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get setUxClose;
 }
 
 class _AppLocalizationsDelegate

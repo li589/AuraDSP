@@ -1836,5 +1836,26 @@
   "libResKindIr": "Impulse response (IR)",
   "libResKindGeneric": "Resource library",
   "lpLibUserDir": "External folder",
-  "lpLibLocalDir": "Local library"
+  "lpLibLocalDir": "Local library",
+  "setUxConfirmResetTitle": "Restore default settings?",
+  "setUxConfirmResetBody": "All settings return to their defaults and the current configuration is overwritten. This cannot be undone. Presets and plugin files are not affected.",
+  "setUxConfirmClearTitle": "Clear session memory?",
+  "setUxConfirmClearBody": "The next launch uses default settings instead of restoring the last session. This cannot be undone.",
+  "setUxConfirmApoDetachTitle": "Detach the marked APO endpoints?",
+  "setUxConfirmApoDetachBody": "Endpoints marked with a cross will have the system effects hook removed and their original driver configuration restored; those devices will no longer have global effects.",
+  "setUxConfirmDriverTitle": "Uninstall the virtual sound card driver?",
+  "setUxConfirmDriverBody": "Virtual sound card mode becomes unavailable after uninstalling; you can reinstall later. A system elevation prompt follows.",
+  "setUxConfirmAsioTitle": "Unregister the ASIO driver?",
+  "setUxConfirmAsioBody": "Host apps will no longer see the AuraDSP ASIO device; you can register it again later. A system elevation prompt follows.",
+  "setUxConfirmRemoveDirTitle": "Remove this scan folder?",
+  "setUxConfirmRemoveDirBody": "Plugins in {path} will no longer be scanned. The folder and its files are not deleted.",
+  "@setUxConfirmRemoveDirBody": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "setUxClearSearch": "Clear search",
+  "setUxClose": "Close"
 }

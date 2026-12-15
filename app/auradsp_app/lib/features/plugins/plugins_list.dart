@@ -95,7 +95,12 @@ class _FilterPill extends StatelessWidget {
         );
         onTap();
       },
-      child: Container(
+      // UX-SET-12：药丸命中高触屏抬到 44，视觉居中不变。
+      child: SizedBox(
+        height: context.touchTargetAtLeast(28),
+        child: Center(
+          widthFactor: 1,
+          child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? p.accent.withValues(alpha: 0.15) : p.panelRaised,
@@ -130,6 +135,8 @@ class _FilterPill extends StatelessWidget {
               ),
             ),
           ],
+        ),
+          ),
         ),
       ),
     );
@@ -1167,9 +1174,10 @@ class _CompactActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     if (enabled) registerBaseControl(baseControlTraceId(key), widget: 'button');
+    // UX-SET-12：载入钮命中触屏抬到 44。
     return SizedBox(
-      width: 34,
-      height: 28,
+      width: context.touchTargetAtLeast(34),
+      height: context.touchTargetAtLeast(28),
       child: Material(
         color: color.withValues(alpha: enabled ? 0.16 : 0.07),
         borderRadius: BorderRadius.circular(6),

@@ -4383,4 +4383,54 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'Local library';
+
+  @override
+  String get setUxConfirmResetTitle => 'Restore default settings?';
+
+  @override
+  String get setUxConfirmResetBody =>
+      'All settings return to their defaults and the current configuration is overwritten. This cannot be undone. Presets and plugin files are not affected.';
+
+  @override
+  String get setUxConfirmClearTitle => 'Clear session memory?';
+
+  @override
+  String get setUxConfirmClearBody =>
+      'The next launch uses default settings instead of restoring the last session. This cannot be undone.';
+
+  @override
+  String get setUxConfirmApoDetachTitle => 'Detach the marked APO endpoints?';
+
+  @override
+  String get setUxConfirmApoDetachBody =>
+      'Endpoints marked with a cross will have the system effects hook removed and their original driver configuration restored; those devices will no longer have global effects.';
+
+  @override
+  String get setUxConfirmDriverTitle =>
+      'Uninstall the virtual sound card driver?';
+
+  @override
+  String get setUxConfirmDriverBody =>
+      'Virtual sound card mode becomes unavailable after uninstalling; you can reinstall later. A system elevation prompt follows.';
+
+  @override
+  String get setUxConfirmAsioTitle => 'Unregister the ASIO driver?';
+
+  @override
+  String get setUxConfirmAsioBody =>
+      'Host apps will no longer see the AuraDSP ASIO device; you can register it again later. A system elevation prompt follows.';
+
+  @override
+  String get setUxConfirmRemoveDirTitle => 'Remove this scan folder?';
+
+  @override
+  String setUxConfirmRemoveDirBody(String path) {
+    return 'Plugins in $path will no longer be scanned. The folder and its files are not deleted.';
+  }
+
+  @override
+  String get setUxClearSearch => 'Clear search';
+
+  @override
+  String get setUxClose => 'Close';
 }

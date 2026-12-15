@@ -27,6 +27,7 @@ import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
 import '../engine/local_channel_policy.dart';
+import '../ui/aura_choice_dialog.dart';
 import '../ui/wheel_scroll.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../platform/adapters.dart';
@@ -48,6 +49,29 @@ part 'settings/panels/hardware_io_input.dart';
 part 'settings/panels/hardware_io_output.dart';
 part 'settings/panels/hardware_io_asio.dart';
 part 'settings/panels/vb_theme.dart';
+
+/// UX-SET-07/08/09：危险操作统一确认（后果写明、取消为默认落点）。
+/// 返回 true 才执行；点背景/返回键关闭视为取消。
+Future<bool> _confirmDanger(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String confirmLabel,
+}) async {
+  final l = l10nOf(context);
+  final choice = await showAuraChoiceDialog<bool>(
+    context: context,
+    icon: Icons.warning_amber_rounded,
+    title: title,
+    message: body,
+    blocking: false,
+    actions: [
+      AuraChoiceAction(label: l.dlgCancel, value: false),
+      AuraChoiceAction(label: confirmLabel, value: true, primary: true),
+    ],
+  );
+  return choice == true;
+}
 
 class SettingsPage extends StatefulWidget {
   final AppModel model;
@@ -101,7 +125,14 @@ class _SettingsPageState extends State<SettingsPage> {
         // 点不动也滚不动；分类栏保留可用（切走再回来盖层仍在）。
         final detachCover = _cat == 1 && model.apoDetachBlocking;
 
-        return Stack(
+        // UX-SET-29：非音频分类按返回先回音频分类，不直接退出。
+        // 根级 PopScope（shell 分区）只在 canPop 为真时接管。
+        return PopScope(
+          canPop: _cat == 1,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) setState(() => _cat = 1);
+          },
+          child: Stack(
           children: [
             PageScaffold(
               // 去掉“偏好”小字，仅显示页面主标题“设置”
@@ -161,6 +192,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ],
+          ),
         );
       },
     );
