@@ -142,7 +142,8 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
     final p = paletteOf(context);
     final l = l10nOf(context);
     final compactRow = MediaQuery.sizeOf(context).width < 380;
-    final hideRowMeters = MediaQuery.sizeOf(context).width < 340;
+    // UX-SHELL-29：360 档电平表让位保名称（阈值 340→400）。
+    final hideRowMeters = MediaQuery.sizeOf(context).width < 400;
 
     return SectionCard(
       title: l.chainOrderTitle, // 「处理顺序」

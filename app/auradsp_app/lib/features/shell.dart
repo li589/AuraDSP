@@ -525,8 +525,13 @@ class _AppShellState extends State<AppShell> {
           // 面板自身提供底色（此前 transparent 导致"无背景"）
           backgroundColor: p.panel,
           surfaceTintColor: Colors.transparent,
+          // UX-SHELL-31：横屏矮高时内边距收小，内容区多留高度。
           insetPadding: ctx.isMobile
-              ? const EdgeInsets.all(AuraSpace.md)
+              ? EdgeInsets.all(
+                  MediaQuery.sizeOf(ctx).height < 480
+                      ? AuraSpace.sm
+                      : AuraSpace.md,
+                )
               : const EdgeInsets.all(AuraSpace.xl),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AuraRadius.lg),
@@ -537,11 +542,29 @@ class _AppShellState extends State<AppShell> {
             maxHeight: 640,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AuraRadius.lg),
-              child: MediaQuery.removePadding(
-                context: ctx,
-                removeTop: true,
-                removeBottom: true,
-                child: SettingsPage(model: widget.model),
+              child: Stack(
+                children: [
+                  MediaQuery.removePadding(
+                    context: ctx,
+                    removeTop: true,
+                    removeBottom: true,
+                    child: SettingsPage(model: widget.model),
+                  ),
+                  // UX-SHELL-31：外壳给显式关闭钮，不依赖设置页自身入口。
+                  Positioned(
+                    top: AuraSpace.xs,
+                    right: AuraSpace.xs,
+                    child: IconButton(
+                      tooltip: l10nOf(ctx).dlgClose,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: paletteOf(ctx).textDim,
+                      ),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -814,7 +837,7 @@ class _BottomPowerSwitchState extends State<_BottomPowerSwitch> {
         final processing = widget.model.powerOn;
         final fg = processing ? p.accentContrast : p.textDim;
         return Tooltip(
-          message: processing ? l.stateProcessing : l.stateBypass,
+          message: processing ? l.shellPowerToBypass : l.shellPowerToStart,
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
             onEnter: (_) => setState(() => _hover = true),
@@ -966,17 +989,20 @@ class _BottomNavItem extends StatelessWidget {
               const SizedBox(height: 2),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: Text(
+                // UX-SHELL-06：11px + 缩字显示全，长语言不截断。
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
                   label,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'AuraDisplay',
                     fontFamilyFallback: kBodyCjkFallback,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                     color: fg,
+                  ),
                   ),
                 ),
               ),

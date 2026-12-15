@@ -199,7 +199,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '全局信号流顺序',
+                          l.shellFlowTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -231,7 +231,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            '$activeCount 活跃',
+                            l.shellFlowActive(activeCount),
                             style: monoOf(p, size: 10.5, color: p.accent),
                           ),
                           if (pluginCount > 0) ...[
@@ -240,7 +240,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                               style: TextStyle(color: p.textDim, fontSize: 10),
                             ),
                             Text(
-                              '$pluginCount 插件',
+                              l.shellFlowPlugins(pluginCount),
                               style: monoOf(p, size: 10.5, color: p.accent2),
                             ),
                           ],
@@ -250,7 +250,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                               style: TextStyle(color: p.textDim, fontSize: 10),
                             ),
                             Text(
-                              '$bypassedCount 旁路',
+                              l.shellFlowBypassed(bypassedCount),
                               style: monoOf(p, size: 10.5, color: p.textDim),
                             ),
                           ],
@@ -296,7 +296,9 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          _isExpanded ? '收起面板' : '显示全景',
+                          _isExpanded
+                              ? l.shellFlowCollapse
+                              : l.shellFlowExpand,
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
@@ -411,7 +413,8 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      '${(_currentScale * 100).toInt()}% 复位',
+                                      l.shellFlowReset(
+                                          (_currentScale * 100).toInt()),
                                       style: monoOf(
                                         p,
                                         size: 10.5,
@@ -431,7 +434,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         bottom: 8,
                         right: 14,
                         child: Text(
-                          '鼠标左键/触屏拖拽平移 · 滚轮独立缩放',
+                          l.shellFlowGestureHint,
                           style: monoOf(
                             p,
                             size: 9.5,

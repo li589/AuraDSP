@@ -4238,4 +4238,62 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get shellChainOpenStage => 'このエフェクトを開く';
+
+  @override
+  String get shellSpectrumRange => '範囲';
+
+  @override
+  String get shellSpectrumToPolyline => '折れ線モードに切替';
+
+  @override
+  String get shellSpectrumToSmooth => '滑らかな曲線モードに切替';
+
+  @override
+  String get shellChannelAll => 'すべて';
+
+  @override
+  String get shellVbBus => 'VB バス:';
+
+  @override
+  String shellPdcLatency(String value) {
+    return 'PDC 遅延: $value ms';
+  }
+
+  @override
+  String get shellFlowTitle => '全体の信号フロー順序';
+
+  @override
+  String shellFlowActive(int count) {
+    return '$count 有効';
+  }
+
+  @override
+  String shellFlowPlugins(int count) {
+    return '$count プラグイン';
+  }
+
+  @override
+  String shellFlowBypassed(int count) {
+    return '$count バイパス';
+  }
+
+  @override
+  String get shellFlowCollapse => 'パネルを閉じる';
+
+  @override
+  String get shellFlowExpand => '全景を表示';
+
+  @override
+  String shellFlowReset(int count) {
+    return '$count% リセット';
+  }
+
+  @override
+  String get shellFlowGestureHint => 'ドラッグで移動 · スクロールでズーム · ダブルタップでリセット';
+
+  @override
+  String get shellPowerToBypass => 'タップでバイパス（現在処理中）';
+
+  @override
+  String get shellPowerToStart => 'タップで処理開始（現在バイパス）';
 }

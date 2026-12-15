@@ -23,6 +23,8 @@ Future<void> showPresetSheet(BuildContext context, AppModel model) {
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    // UX-SHELL-27：宽屏限宽居中，不横贯整窗。
+    constraints: const BoxConstraints(maxWidth: 560),
     builder: (_) => PresetSheet(model: model),
   );
 }

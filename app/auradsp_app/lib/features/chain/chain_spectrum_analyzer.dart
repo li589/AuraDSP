@@ -1385,7 +1385,7 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
         border: Border.all(color: p.hairline),
       ),
       child: Text(
-        '范围 ${res.minGain >= 0 ? "+" : ""}${res.minGain.toStringAsFixed(1)} ~ ${res.maxGain >= 0 ? "+" : ""}${res.maxGain.toStringAsFixed(1)} dB',
+        '${l.shellSpectrumRange} ${res.minGain >= 0 ? "+" : ""}${res.minGain.toStringAsFixed(1)} ~ ${res.maxGain >= 0 ? "+" : ""}${res.maxGain.toStringAsFixed(1)} dB',
         style: monoOf(p, size: 10, color: p.textDim),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -1443,7 +1443,9 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
 
               // 曲线/折线模式切换按钮
               IconButton(
-                tooltip: _isSmoothCurve ? '切换至几何折线模式' : '切换至平滑曲线模式',
+                tooltip: _isSmoothCurve
+                    ? l.shellSpectrumToPolyline
+                    : l.shellSpectrumToSmooth,
                 icon: Icon(
                   _isSmoothCurve
                       ? Icons.show_chart_rounded
@@ -1524,7 +1526,7 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           _channelPill(
-                            label: '全部',
+                            label: l.shellChannelAll,
                             isSelected: _selectedChannel == 'all',
                             onTap: () => setState(() {
                               _selectedChannel = 'all';
@@ -1565,7 +1567,7 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                               color: p.accent,
                             ),
                             const SizedBox(width: 6),
-                            Text('VB 总线:', style: captionOf(p)),
+                            Text(l.shellVbBus, style: captionOf(p)),
                             const SizedBox(width: 6),
                             DropdownButtonHideUnderline(
                               child: DropdownButton<int>(
@@ -1617,7 +1619,8 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                     Icon(Icons.timer_outlined, size: 13, color: p.accent),
                     const SizedBox(width: 4),
                     Text(
-                      'PDC 延迟: ${res.totalLatencyMs.toStringAsFixed(1)} ms',
+                      l.shellPdcLatency(
+                          res.totalLatencyMs.toStringAsFixed(1)),
                       style: monoOf(
                         p,
                         size: 11,

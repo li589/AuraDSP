@@ -1849,5 +1849,56 @@
   "shellPresetDiscardTitle": "入力した名前を破棄しますか？",
   "shellPresetDiscardBody": "保存ボックスに未保存のプリセット名があります。閉じると失われます。続行しますか？",
   "shellPresetDiscardAction": "破棄",
-  "shellChainOpenStage": "このエフェクトを開く"
+  "shellChainOpenStage": "このエフェクトを開く",
+  "shellSpectrumRange": "範囲",
+  "shellSpectrumToPolyline": "折れ線モードに切替",
+  "shellSpectrumToSmooth": "滑らかな曲線モードに切替",
+  "shellChannelAll": "すべて",
+  "shellVbBus": "VB バス:",
+  "shellPdcLatency": "PDC 遅延: {value} ms",
+  "@shellPdcLatency": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "shellFlowTitle": "全体の信号フロー順序",
+  "shellFlowActive": "{count} 有効",
+  "@shellFlowActive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowPlugins": "{count} プラグイン",
+  "@shellFlowPlugins": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowBypassed": "{count} バイパス",
+  "@shellFlowBypassed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowCollapse": "パネルを閉じる",
+  "shellFlowExpand": "全景を表示",
+  "shellFlowReset": "{count}% リセット",
+  "@shellFlowReset": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowGestureHint": "ドラッグで移動 · スクロールでズーム · ダブルタップでリセット",
+  "shellPowerToBypass": "タップでバイパス（現在処理中）",
+  "shellPowerToStart": "タップで処理開始（現在バイパス）"
 }
