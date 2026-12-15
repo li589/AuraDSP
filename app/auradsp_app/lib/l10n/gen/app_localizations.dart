@@ -7114,7 +7114,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpLibDialogTitle.
   ///
   /// In zh, this message translates to:
-  /// **'EEL2 脚本库与外部目录管理'**
+  /// **'EEL2 脚本库'**
   String get lpLibDialogTitle;
 
   /// No description provided for @lpLibOpenInExplorer.
@@ -7132,7 +7132,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpLibSaveCurrent.
   ///
   /// In zh, this message translates to:
-  /// **'保存当前脚本到库'**
+  /// **'保存当前'**
   String get lpLibSaveCurrent;
 
   /// No description provided for @lpSlidersCollapse.
@@ -7782,6 +7782,138 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'下一个预设'**
   String get visualizerNextPreset;
+
+  /// No description provided for @libShellSectionDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'目录'**
+  String get libShellSectionDir;
+
+  /// No description provided for @libShellSectionItems.
+  ///
+  /// In zh, this message translates to:
+  /// **'列表'**
+  String get libShellSectionItems;
+
+  /// No description provided for @libShellImportDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入目录'**
+  String get libShellImportDir;
+
+  /// No description provided for @libShellNoDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未配置目录'**
+  String get libShellNoDir;
+
+  /// No description provided for @libShellNoEntry.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有可用的资源'**
+  String get libShellNoEntry;
+
+  /// No description provided for @libShellNoMatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有匹配的资源'**
+  String get libShellNoMatch;
+
+  /// No description provided for @libShellSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索'**
+  String get libShellSearchHint;
+
+  /// No description provided for @libShellRemoveDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除该目录'**
+  String get libShellRemoveDir;
+
+  /// No description provided for @libShellOpenDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'在文件管理器中浏览'**
+  String get libShellOpenDir;
+
+  /// No description provided for @libShellDirInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'目录不存在或已失效'**
+  String get libShellDirInvalid;
+
+  /// No description provided for @libShellDirAlreadyAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'该目录已在列表中'**
+  String get libShellDirAlreadyAdded;
+
+  /// No description provided for @libShellBuiltinTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置'**
+  String get libShellBuiltinTag;
+
+  /// No description provided for @libShellUserTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户'**
+  String get libShellUserTag;
+
+  /// No description provided for @libShellSourceBuiltin.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置'**
+  String get libShellSourceBuiltin;
+
+  /// No description provided for @libShellSourceUser.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户'**
+  String get libShellSourceUser;
+
+  /// No description provided for @libShellSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 个超限或损坏的文件已跳过'**
+  String libShellSkipped(int n);
+
+  /// No description provided for @libShellAddDirTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入目录'**
+  String get libShellAddDirTitle;
+
+  /// No description provided for @libResKindDdc.
+  ///
+  /// In zh, this message translates to:
+  /// **'VDC 滤波器'**
+  String get libResKindDdc;
+
+  /// No description provided for @libResKindIr.
+  ///
+  /// In zh, this message translates to:
+  /// **'脉冲响应 (IR)'**
+  String get libResKindIr;
+
+  /// No description provided for @libResKindGeneric.
+  ///
+  /// In zh, this message translates to:
+  /// **'资源库'**
+  String get libResKindGeneric;
+
+  /// No description provided for @lpLibUserDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'外部目录'**
+  String get lpLibUserDir;
+
+  /// No description provided for @lpLibLocalDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地库'**
+  String get lpLibLocalDir;
 }
 
 class _AppLocalizationsDelegate

@@ -3938,7 +3938,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpBtnLibrary => 'Script Library';
 
   @override
-  String get lpLibDialogTitle => 'EEL2 Script Library & Directory Manager';
+  String get lpLibDialogTitle => 'EEL2 Script Library';
 
   @override
   String get lpLibOpenInExplorer => 'Browse in File Manager';
@@ -3947,7 +3947,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpLibDirInvalid => 'Directory does not exist or is invalid';
 
   @override
-  String get lpLibSaveCurrent => 'Save Current Script to Library';
+  String get lpLibSaveCurrent => 'Save current';
 
   @override
   String get lpSlidersCollapse => 'Collapse Panel';
@@ -3995,7 +3995,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpLibDirs => 'Script Directories';
 
   @override
-  String get lpLibScriptList => 'Script List';
+  String get lpLibScriptList => 'Script list';
 
   @override
   String lpApoParseError(int line, String error) {
@@ -4315,4 +4315,72 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visualizerNextPreset => 'Next preset';
+
+  @override
+  String get libShellSectionDir => 'Directories';
+
+  @override
+  String get libShellSectionItems => 'Items';
+
+  @override
+  String get libShellImportDir => 'Import folder';
+
+  @override
+  String get libShellNoDir => 'No directories configured';
+
+  @override
+  String get libShellNoEntry => 'No resources available';
+
+  @override
+  String get libShellNoMatch => 'No matching resources';
+
+  @override
+  String get libShellSearchHint => 'Search';
+
+  @override
+  String get libShellRemoveDir => 'Remove this directory';
+
+  @override
+  String get libShellOpenDir => 'Browse in file manager';
+
+  @override
+  String get libShellDirInvalid => 'Directory missing or invalid';
+
+  @override
+  String get libShellDirAlreadyAdded => 'Directory is already in the list';
+
+  @override
+  String get libShellBuiltinTag => 'Built-in';
+
+  @override
+  String get libShellUserTag => 'User';
+
+  @override
+  String get libShellSourceBuiltin => 'Built-in';
+
+  @override
+  String get libShellSourceUser => 'User';
+
+  @override
+  String libShellSkipped(int n) {
+    return '$n oversized or corrupt files skipped';
+  }
+
+  @override
+  String get libShellAddDirTitle => 'Import folder';
+
+  @override
+  String get libResKindDdc => 'VDC filter';
+
+  @override
+  String get libResKindIr => 'Impulse response (IR)';
+
+  @override
+  String get libResKindGeneric => 'Resource library';
+
+  @override
+  String get lpLibUserDir => 'External folder';
+
+  @override
+  String get lpLibLocalDir => 'Local library';
 }
