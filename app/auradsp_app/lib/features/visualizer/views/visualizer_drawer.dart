@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/design.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui_helpers.dart';
+import '../../../ui/aura_choice_dialog.dart';
 import '../../effects_page.dart' show ValueSlider;
 import '../models/visualizer_types.dart';
 import 'visualizer_drawer_widgets.dart';
@@ -122,9 +123,14 @@ class VisualizerConfigDrawer extends StatelessWidget {
                             ),
                           ],
                           selected: {scopePreset},
-                          style: const ButtonStyle(
-                            visualDensity: VisualDensity.compact,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          // UX-VIZ-09：触屏恢复标准密度/命中区。
+                          style: ButtonStyle(
+                            visualDensity: context.usesTouchInput
+                                ? VisualDensity.standard
+                                : VisualDensity.compact,
+                            tapTargetSize: context.usesTouchInput
+                                ? MaterialTapTargetSize.padded
+                                : MaterialTapTargetSize.shrinkWrap,
                           ),
                           onSelectionChanged: (val) =>
                               onScopeChanged?.call(val.first),
@@ -281,9 +287,13 @@ class VisualizerConfigDrawer extends StatelessWidget {
                           ButtonSegment(value: 64, label: Text('64')),
                         ],
                         selected: {config.barCount},
-                        style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        style: ButtonStyle(
+                          visualDensity: context.usesTouchInput
+                              ? VisualDensity.standard
+                              : VisualDensity.compact,
+                          tapTargetSize: context.usesTouchInput
+                              ? MaterialTapTargetSize.padded
+                              : MaterialTapTargetSize.shrinkWrap,
                         ),
                         onSelectionChanged: (val) {
                           onConfigChanged(config.copyWith(barCount: val.first));
@@ -342,6 +352,8 @@ class VisualizerConfigDrawer extends StatelessWidget {
                   const SizedBox(height: 10),
                   // R6（2026-10-31）：在线歌词来源可选（默认自动依次回退）
                   VisualizerLyricsSourcePicker(
+                    // UX-VIZ-20：与双语翻译同口径，歌词关闭时置灰。
+                    enabled: config.showLyrics,
                     value: config.lyricsSource,
                     onChanged: (source) =>
                         onConfigChanged(config.copyWith(lyricsSource: source)),
@@ -382,7 +394,28 @@ class VisualizerConfigDrawer extends StatelessWidget {
                       foregroundColor: p.textDim,
                       side: BorderSide(color: p.hairline, width: 1),
                     ),
-                    onPressed: onResetToDefaults,
+                    onPressed: () async {
+                      // UX-VIZ-19：复位一键生效且不可撤销，先确认。
+                      final ok = await showAuraChoiceDialog<bool>(
+                        context: context,
+                        title: l.vizResetConfirmTitle,
+                        message: scopePreset
+                            ? l.vizResetFollowGlobalBody
+                            : l.vizResetConfirmBody,
+                        icon: Icons.restore_rounded,
+                        actions: [
+                          AuraChoiceAction(label: l.dlgCancel, value: false),
+                          AuraChoiceAction(
+                            label: scopePreset
+                                ? l.visualizerScopeFollowGlobal
+                                : l.visualizerResetDefaults,
+                            value: true,
+                            primary: true,
+                          ),
+                        ],
+                      );
+                      if (ok == true) onResetToDefaults();
+                    },
                   ),
                 ),
               ),

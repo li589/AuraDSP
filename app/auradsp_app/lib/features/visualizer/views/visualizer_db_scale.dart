@@ -34,4 +34,3 @@ class VisualizerDbScale extends StatelessWidget {
     );
   }
 }
-

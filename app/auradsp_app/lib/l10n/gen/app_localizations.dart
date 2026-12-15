@@ -3820,7 +3820,7 @@ abstract class AppLocalizations {
   /// No description provided for @visualizerStyleMilkdrop.
   ///
   /// In zh, this message translates to:
-  /// **'MilkDrop'**
+  /// **'MilkDrop（模拟）'**
   String get visualizerStyleMilkdrop;
 
   /// No description provided for @visualizerStyleFluid.
@@ -3916,7 +3916,7 @@ abstract class AppLocalizations {
   /// No description provided for @visualizerMilkdropPresetEmpty.
   ///
   /// In zh, this message translates to:
-  /// **'点击上方按钮导入 .milk 预设脚本或预设包文件夹'**
+  /// **'点击下方按钮导入 .milk 预设脚本或预设包文件夹'**
   String get visualizerMilkdropPresetEmpty;
 
   /// No description provided for @visualizerMilkdropPresetBuiltin.
@@ -9336,6 +9336,84 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'模式：tanh（固定）'**
   String get fxExciterModeTanh;
+
+  /// No description provided for @vizResetConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认复位？'**
+  String get vizResetConfirmTitle;
+
+  /// No description provided for @vizResetConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前调谐参数将恢复为出厂默认值，此操作无法撤销。'**
+  String get vizResetConfirmBody;
+
+  /// No description provided for @vizResetFollowGlobalBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前风格的单独设置将被清除，恢复跟随全局设置，此操作无法撤销。'**
+  String get vizResetFollowGlobalBody;
+
+  /// No description provided for @vizLyricsBackToCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'回到当前行'**
+  String get vizLyricsBackToCurrent;
+
+  /// No description provided for @vizMilkdropLooseCategory.
+  ///
+  /// In zh, this message translates to:
+  /// **'直接导入'**
+  String get vizMilkdropLooseCategory;
+
+  /// No description provided for @vizUnknownPreset.
+  ///
+  /// In zh, this message translates to:
+  /// **'未命名预设'**
+  String get vizUnknownPreset;
+
+  /// No description provided for @vizNoLyricsLoaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未载入歌词'**
+  String get vizNoLyricsLoaded;
+
+  /// No description provided for @vizLrcLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个歌词文件没能读出来，换个 .lrc 文件试试'**
+  String get vizLrcLoadFailed;
+
+  /// No description provided for @vizMilkdropImportEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个文件夹里没有找到 .milk 预设'**
+  String get vizMilkdropImportEmpty;
+
+  /// No description provided for @vizNoAudioHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放音乐后这里会动起来；没声音时先检查引擎是否已开启'**
+  String get vizNoAudioHint;
+
+  /// No description provided for @vizDisplayGoStage.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击进入软件全屏'**
+  String get vizDisplayGoStage;
+
+  /// No description provided for @vizDisplayGoImmersive.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击进入仅视效全屏'**
+  String get vizDisplayGoImmersive;
+
+  /// No description provided for @vizDisplayGoRestore.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击回到标准布局'**
+  String get vizDisplayGoRestore;
 }
 
 class _AppLocalizationsDelegate

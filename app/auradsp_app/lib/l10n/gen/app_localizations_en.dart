@@ -2139,7 +2139,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerStyleHarmonicWarp => 'Harmonic Warp';
 
   @override
-  String get visualizerStyleMilkdrop => 'MilkDrop';
+  String get visualizerStyleMilkdrop => 'MilkDrop (Simulated)';
 
   @override
   String get visualizerStyleFluid => 'Fluid Dynamics';
@@ -2189,7 +2189,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visualizerMilkdropPresetEmpty =>
-      'Import .milk preset scripts or folders using the buttons above';
+      'Import .milk preset scripts or folders using the buttons below';
 
   @override
   String get visualizerMilkdropPresetBuiltin => 'Built-in';
@@ -5304,4 +5304,47 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fxExciterModeTanh => 'Mode: tanh (fixed)';
+
+  @override
+  String get vizResetConfirmTitle => 'Reset settings?';
+
+  @override
+  String get vizResetConfirmBody =>
+      'Tuning parameters will return to factory defaults. This cannot be undone.';
+
+  @override
+  String get vizResetFollowGlobalBody =>
+      'This style\'s custom settings will be cleared and it will follow the global settings again. This cannot be undone.';
+
+  @override
+  String get vizLyricsBackToCurrent => 'Back to current line';
+
+  @override
+  String get vizMilkdropLooseCategory => 'Imported files';
+
+  @override
+  String get vizUnknownPreset => 'Untitled preset';
+
+  @override
+  String get vizNoLyricsLoaded => 'No lyrics loaded';
+
+  @override
+  String get vizLrcLoadFailed =>
+      'That lyrics file couldn\'t be read — try another .lrc file';
+
+  @override
+  String get vizMilkdropImportEmpty => 'No .milk presets found in that folder';
+
+  @override
+  String get vizNoAudioHint =>
+      'Play some music and this stage comes alive; if it stays still, check the engine is on';
+
+  @override
+  String get vizDisplayGoStage => 'Tap for app fullscreen';
+
+  @override
+  String get vizDisplayGoImmersive => 'Tap for visualizer-only fullscreen';
+
+  @override
+  String get vizDisplayGoRestore => 'Tap to restore standard layout';
 }

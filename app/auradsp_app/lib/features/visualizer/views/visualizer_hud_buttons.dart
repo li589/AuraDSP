@@ -26,64 +26,78 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
     final p = paletteOf(context);
     final l = l10nOf(context);
 
-    final title =
+    var title =
         (selectedStyle == VisualizerStyle.projectM &&
             activeMilkdropPresetName != null &&
             activeMilkdropPresetName!.isNotEmpty)
         ? activeMilkdropPresetName!
         : selectedStyle.labelOf(l);
+    // UX-VIZ-11：解析层回退名走 l10n 显示。
+    if (title == 'Unknown Preset') title = l.vizUnknownPreset;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AuraRadius.sm),
-      child: AnimatedContainer(
-        duration: AuraDur.fast,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: isOpen
-              ? p.accent.withValues(alpha: 0.18)
-              : p.panelRaised.withValues(alpha: 0.7),
+    // UX-VIZ-18：长预设名截断时 tooltip 给全名。
+    return Semantics(
+      button: true,
+      expanded: isOpen,
+      label: title,
+      child: Tooltip(
+        message: title,
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(AuraRadius.sm),
-          border: Border.all(
-            color: isOpen
-                ? p.accent.withValues(alpha: 0.8)
-                : p.hairline.withValues(alpha: 0.8),
-            width: 1,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              selectedStyle == VisualizerStyle.projectM
-                  ? Icons.auto_awesome_motion_rounded
-                  : selectedStyle.icon,
-              size: 16,
-              color: p.accent,
+          child: AnimatedContainer(
+            duration: AuraDur.fast,
+            constraints: BoxConstraints(
+              minHeight: context.touchTargetAtLeast(30),
             ),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: p.text,
-                ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: isOpen
+                  ? p.accent.withValues(alpha: 0.18)
+                  : p.panelRaised.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(AuraRadius.sm),
+              border: Border.all(
+                color: isOpen
+                    ? p.accent.withValues(alpha: 0.8)
+                    : p.hairline.withValues(alpha: 0.8),
+                width: 1,
               ),
             ),
-            const SizedBox(width: 6),
-            Icon(
-              isOpen
-                  ? Icons.keyboard_arrow_up_rounded
-                  : Icons.keyboard_arrow_down_rounded,
-              size: 16,
-              color: p.textDim,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  selectedStyle == VisualizerStyle.projectM
+                      ? Icons.auto_awesome_motion_rounded
+                      : selectedStyle.icon,
+                  size: 16,
+                  color: p.accent,
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: p.text,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  isOpen
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  size: 16,
+                  color: p.textDim,
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -108,40 +122,48 @@ class VisualizerMenuItem extends StatelessWidget {
     final p = paletteOf(context);
     final l = l10nOf(context);
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AuraRadius.sm),
-      child: Container(
-        height: 34,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? p.accent.withValues(alpha: 0.16)
-              : Colors.transparent,
-        ),
-        child: Row(
-          children: [
-            Icon(
-              style.icon,
-              size: 15,
-              color: isSelected ? p.accent : p.textDim,
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                style.labelOf(l),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                  color: isSelected ? p.accent : p.text,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(34),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? p.accent.withValues(alpha: 0.16)
+                : Colors.transparent,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                style.icon,
+                size: 15,
+                color: isSelected ? p.accent : p.textDim,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  style.labelOf(l),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isSelected
+                        ? FontWeight.w600
+                        : FontWeight.normal,
+                    color: isSelected ? p.accent : p.text,
+                  ),
                 ),
               ),
-            ),
-            if (isSelected)
-              Icon(Icons.check_rounded, size: 15, color: p.accent),
-          ],
+              if (isSelected)
+                Icon(Icons.check_rounded, size: 15, color: p.accent),
+            ],
+          ),
         ),
       ),
     );
@@ -167,58 +189,68 @@ class CategoryTabButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AuraRadius.xs),
-      child: AnimatedContainer(
-        duration: AuraDur.fast,
-        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: 0.18)
-              : p.panelRaised.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(AuraRadius.xs),
-          border: Border.all(
-            color: selected
-                ? p.accent.withValues(alpha: 0.6)
-                : p.hairline.withValues(alpha: 0.5),
-            width: 1,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AuraRadius.xs),
+        child: AnimatedContainer(
+          duration: AuraDur.fast,
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(28),
           ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Flexible(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? p.accent : p.textDim,
+          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? p.accent.withValues(alpha: 0.18)
+                : p.panelRaised.withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(AuraRadius.xs),
+            border: Border.all(
+              color: selected
+                  ? p.accent.withValues(alpha: 0.6)
+                  : p.hairline.withValues(alpha: 0.5),
+              width: 1,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected ? p.accent : p.textDim,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 4),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
-              decoration: BoxDecoration(
-                color: selected
-                    ? p.accent.withValues(alpha: 0.25)
-                    : p.hairline.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? p.accent : p.textDim,
+              const SizedBox(width: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 0.5,
+                ),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? p.accent.withValues(alpha: 0.25)
+                      : p.hairline.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '$count',
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? p.accent : p.textDim,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -253,52 +285,61 @@ class MilkdropCategoryMenuItem extends StatelessWidget {
     final p = paletteOf(context);
     final color = loose ? p.accent : p.text;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AuraRadius.sm),
-      child: Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: isSelected
-            ? BoxDecoration(
-                color: p.accent.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(AuraRadius.sm),
-                border: Border.all(color: p.accent.withValues(alpha: 0.30)),
-              )
-            : null,
-        child: Row(
-          children: [
-            Icon(
-              loose ? Icons.insert_drive_file_rounded : Icons.folder_rounded,
-              size: 15,
-              color: loose ? p.accent : (isSelected ? p.accent : p.textDim),
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                  color: isSelected ? p.accent : color,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(40),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: isSelected
+              ? BoxDecoration(
+                  color: p.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(AuraRadius.sm),
+                  border: Border.all(color: p.accent.withValues(alpha: 0.30)),
+                )
+              : null,
+          child: Row(
+            children: [
+              Icon(
+                loose ? Icons.insert_drive_file_rounded : Icons.folder_rounded,
+                size: 15,
+                color: loose ? p.accent : (isSelected ? p.accent : p.textDim),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    color: isSelected ? p.accent : color,
+                  ),
                 ),
               ),
-            ),
-            Text(
-              '$count',
-              style: TextStyle(
-                fontSize: 10,
-                color: isSelected
-                    ? p.accent.withValues(alpha: 0.9)
-                    : (loose ? p.accent.withValues(alpha: 0.8) : p.textDim),
+              Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: isSelected
+                      ? p.accent.withValues(alpha: 0.9)
+                      : (loose ? p.accent.withValues(alpha: 0.8) : p.textDim),
+                ),
               ),
-            ),
-            const SizedBox(width: 2),
-            Icon(Icons.chevron_right_rounded, size: 15,
-                color: isSelected ? p.accent : p.textDim),
-          ],
+              const SizedBox(width: 2),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 15,
+                color: isSelected ? p.accent : p.textDim,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -321,59 +362,75 @@ class MilkdropPresetMenuItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    final l = l10nOf(context);
+    final displayName = preset.name == 'Unknown Preset'
+        ? l.vizUnknownPreset
+        : preset.name;
+    final hasAuthor = preset.author != 'Unknown' && preset.author.isNotEmpty;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AuraRadius.sm),
-      child: Container(
-        height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? p.accent.withValues(alpha: 0.16)
-              : Colors.transparent,
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.auto_awesome_motion_rounded,
-              size: 15,
-              color: isSelected ? p.accent : p.textDim,
+    // UX-VIZ-18：长名截断时 tooltip 给全名+作者。
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: displayName,
+      child: Tooltip(
+        message: hasAuthor ? '$displayName\n${preset.author}' : displayName,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AuraRadius.sm),
+          child: Container(
+            constraints: BoxConstraints(
+              minHeight: context.touchTargetAtLeast(38),
             ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    preset.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                      color: isSelected ? p.accent : p.text,
-                    ),
-                  ),
-                  if (preset.author != 'Unknown' && preset.author.isNotEmpty)
-                    Text(
-                      preset.author,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: p.textDim.withValues(alpha: 0.8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? p.accent.withValues(alpha: 0.16)
+                  : Colors.transparent,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.auto_awesome_motion_rounded,
+                  size: 15,
+                  color: isSelected ? p.accent : p.textDim,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: isSelected
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                          color: isSelected ? p.accent : p.text,
+                        ),
                       ),
-                    ),
-                ],
-              ),
+                      if (hasAuthor)
+                        Text(
+                          preset.author,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: p.textDim.withValues(alpha: 0.8),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (isSelected)
+                  Icon(Icons.check_rounded, size: 15, color: p.accent),
+              ],
             ),
-            if (isSelected)
-              Icon(Icons.check_rounded, size: 15, color: p.accent),
-          ],
+          ),
         ),
       ),
     );
@@ -421,31 +478,41 @@ class _VisualizerActionButtonState extends State<VisualizerActionButton> {
               ? Border.all(color: p.accent.withValues(alpha: 0.22), width: 1)
               : Border.all(color: Colors.transparent, width: 1));
 
-    return Tooltip(
-      message: widget.tooltip,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          onTapDown: (_) => setState(() => _pressed = true),
-          onTapUp: (_) => setState(() => _pressed = false),
-          onTapCancel: () => setState(() => _pressed = false),
-          onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: _pressed ? 0.92 : (_hovered ? 1.05 : 1.0),
-            duration: AuraDur.fast,
-            curve: AuraCurve.standard,
-            child: AnimatedContainer(
+    return Semantics(
+      button: true,
+      selected: widget.active,
+      label: widget.tooltip,
+      child: Tooltip(
+        message: widget.tooltip,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            onTap: widget.onTap,
+            child: AnimatedScale(
+              scale: _pressed ? 0.92 : (_hovered ? 1.05 : 1.0),
               duration: AuraDur.fast,
               curve: AuraCurve.standard,
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(AuraRadius.sm),
-                border: border,
+              child: AnimatedContainer(
+                duration: AuraDur.fast,
+                curve: AuraCurve.standard,
+                constraints: BoxConstraints(
+                  minWidth: context.touchTargetAtLeast(32),
+                  minHeight: context.touchTargetAtLeast(32),
+                ),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(AuraRadius.sm),
+                  border: border,
+                ),
+                child: Icon(widget.icon, size: 18, color: iconColor),
               ),
-              child: Icon(widget.icon, size: 18, color: iconColor),
             ),
           ),
         ),
@@ -475,21 +542,29 @@ class VisualizerStepButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final enabled = onPressed != null;
-    return Tooltip(
-      message: tooltip,
-      child: SizedBox(
-        width: 30,
-        height: 30,
-        child: OutlinedButton(
-          onPressed: onPressed,
-          style: OutlinedButton.styleFrom(
-            padding: EdgeInsets.zero,
-            visualDensity: VisualDensity.compact,
-            minimumSize: const Size(30, 30),
-            foregroundColor: enabled ? p.text : p.textDim,
-            side: BorderSide(color: p.hairline),
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: SizedBox(
+          width: context.touchTargetAtLeast(30),
+          height: context.touchTargetAtLeast(30),
+          child: OutlinedButton(
+            onPressed: onPressed,
+            style: OutlinedButton.styleFrom(
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              minimumSize: Size(
+                context.touchTargetAtLeast(30),
+                context.touchTargetAtLeast(30),
+              ),
+              foregroundColor: enabled ? p.text : p.textDim,
+              side: BorderSide(color: p.hairline),
+            ),
+            child: Icon(icon, size: 16),
           ),
-          child: Icon(icon, size: 16),
         ),
       ),
     );
