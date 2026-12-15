@@ -236,6 +236,17 @@
       ]
     },
     {
+      "name": "fetch-release",
+      "path": "build/download_release.py",
+      "group": "build",
+      "desc": "GitHub Release 资产多通道下载（官方+镜像兜底）与 SHA256SUMS 对账",
+      "platforms": [
+        "win",
+        "linux",
+        "mac"
+      ]
+    },
+    {
       "name": "push-api",
       "path": "build/push_via_api.py",
       "group": "build",
