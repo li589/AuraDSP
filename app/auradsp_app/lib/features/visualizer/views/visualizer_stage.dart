@@ -40,6 +40,11 @@ class VisualizerStage extends StatefulWidget {
   final VoidCallback? onPickMilkdropFolder;
   final List<MilkdropPreset>? milkdropPresets;
   final ValueChanged<MilkdropPreset>? onSelectMilkdropPreset;
+
+  /// 上一个 / 下一个预设（2026-12-16）：MilkDrop 页跨分类循环，
+  /// 原生页在 VisualizerStyle 内循环，**不跨库**。
+  final VoidCallback? onPrevPreset;
+  final VoidCallback? onNextPreset;
   final MediaSyncService? mediaSync;
   final String emptyText;
   final bool active;
@@ -64,6 +69,8 @@ class VisualizerStage extends StatefulWidget {
     this.onPickMilkdropFolder,
     this.milkdropPresets,
     this.onSelectMilkdropPreset,
+    this.onPrevPreset,
+    this.onNextPreset,
     this.mediaSync,
     required this.emptyText,
     required this.active,
@@ -684,6 +691,8 @@ class _VisualizerStageState extends State<VisualizerStage> {
                           onPickMilkdropFolder: widget.onPickMilkdropFolder,
                           milkdropPresets: widget.milkdropPresets,
                           onSelectMilkdropPreset: widget.onSelectMilkdropPreset,
+                    onPrevPreset: widget.onPrevPreset,
+                    onNextPreset: widget.onNextPreset,
                         ),
                       ),
                     ),

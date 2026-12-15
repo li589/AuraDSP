@@ -4143,4 +4143,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get androidEngineLoadingStatus => 'ローカル DSP コアを初期化中';
+
+  @override
+  String get visualizerPrevPreset => '前のプリセット';
+
+  @override
+  String get visualizerNextPreset => '次のプリセット';
 }

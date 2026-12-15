@@ -1938,11 +1938,6 @@
   "milkdropEmptyColumn": "空",
   "milkdropPresetLibrary": "预设库",
   "milkdropAddPresetDirectory": "添加 MilkDrop 预设目录",
-  "milkdropBuiltinRoot": "内置",
-  "milkdropFolderColumn": "文件夹",
-  "milkdropEmptyColumn": "空",
-  "milkdropPresetLibrary": "预设库",
-  "milkdropAddPresetDirectory": "添加 MilkDrop 预设目录",
   "androidModeRoot": "Root",
   "androidModeRootless": "Rootless",
   "androidModePlain": "普通独占",
@@ -1972,7 +1967,13 @@
   "androidModeClassicDesc": "接管全系统声音，装好模块后不用开着后台服务",
   "androidModeEnhancedDesc": "只处理名单里的应用，其他应用原样播放",
   "androidEnhancedAttached": "已接入 {count} 个应用会话",
-  "@androidEnhancedAttached": {"placeholders": {"count": {"type": "int"}}},
+  "@androidEnhancedAttached": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "androidEnhancedAllHint": "一个都不选 = 全部处理",
   "androidModeClassicHint": "开启后全系统声音经 AuraDSP 处理；关闭电源即恢复原声。",
   "androidRootUnavailableHint": "还没检测到 Root 或系统模块：先装好 AuraDSP Engine 模块（Magisk / KSU），并给本应用 Root 权限。",
@@ -2000,5 +2001,7 @@
   "androidUsbDacTitle": "USB DAC 独占直通",
   "androidUsbDacReserved": "专有输出通道预留（M-A6 规划）",
   "androidEngineReadyStatus": "本地引擎已就绪（可以开始 Rootless 捕获）",
-  "androidEngineLoadingStatus": "正在初始化本地 DSP 引擎"
+  "androidEngineLoadingStatus": "正在初始化本地 DSP 引擎",
+  "visualizerPrevPreset": "上一个预设",
+  "visualizerNextPreset": "下一个预设"
 }
