@@ -8040,6 +8040,48 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'处理调用 {proc} 次 · 输入 {input} · 输出 {output} · 最大差 {diff}'**
   String setUxDiagProc(String proc, String input, String output, String diff);
+
+  /// No description provided for @setUxApoStateNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'未附加，点按加入待附加'**
+  String get setUxApoStateNone;
+
+  /// No description provided for @setUxApoStateQueued.
+  ///
+  /// In zh, this message translates to:
+  /// **'待附加，点按取消'**
+  String get setUxApoStateQueued;
+
+  /// No description provided for @setUxApoStateAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'已附加生效，点按标记待卸载'**
+  String get setUxApoStateAttached;
+
+  /// No description provided for @setUxApoStateLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'已标记待卸载，点按取消标记'**
+  String get setUxApoStateLocked;
+
+  /// No description provided for @setUxModeUnavailableRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模式需要 Root 权限，当前设备未检测到。'**
+  String get setUxModeUnavailableRoot;
+
+  /// No description provided for @setUxModeUnavailableModule.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模式需要先安装配套模块。'**
+  String get setUxModeUnavailableModule;
+
+  /// No description provided for @setUxModeUnavailableShizuku.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模式需要 Shizuku 正在运行并授权。'**
+  String get setUxModeUnavailableShizuku;
 }
 
 class _AppLocalizationsDelegate

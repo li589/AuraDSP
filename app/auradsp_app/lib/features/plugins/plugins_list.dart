@@ -889,9 +889,8 @@ class _PluginListItem extends StatelessWidget {
     // 2026-12-07：不兼容原因分三类（外来平台 / 32 位 / 文件损坏），
     // 角标与 tooltip 各自给准确文案，不再一律写「32 位不兼容」。
     final isUnsupported = !plugin.isSupported;
-    final badgeColor = isVst3
-        ? const Color(0xFF0072FF)
-        : const Color(0xFFE94057);
+    // UX-SET-19：格式徽章色收敛到 palette 语义色。
+    final badgeColor = isVst3 ? p.accent : p.error;
     // C3：该槽挂载/卸载进行中——两个操作按钮都要禁用，避免重复下发
     // （引擎侧也会拒绝，但提前禁用让 UI 不闪一下再失败）。
     final isBusy = busy;
@@ -1003,9 +1002,7 @@ class _PluginListItem extends StatelessWidget {
                             ? slot
                             : loadedInOtherSlot!;
                         final bypassed = mountState == 'bypassed';
-                        final color = bypassed
-                            ? const Color(0xFFE6A23C)
-                            : const Color(0xFF67C23A);
+                        final color = bypassed ? p.warning : p.success;
                         return Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,

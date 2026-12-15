@@ -2075,5 +2075,12 @@
         "type": "String"
       }
     }
-  }
+  },
+  "setUxApoStateNone": "未附加，点按加入待附加",
+  "setUxApoStateQueued": "待附加，点按取消",
+  "setUxApoStateAttached": "已附加生效，点按标记待卸载",
+  "setUxApoStateLocked": "已标记待卸载，点按取消标记",
+  "setUxModeUnavailableRoot": "此模式需要 Root 权限，当前设备未检测到。",
+  "setUxModeUnavailableModule": "此模式需要先安装配套模块。",
+  "setUxModeUnavailableShizuku": "此模式需要 Shizuku 正在运行并授权。"
 }

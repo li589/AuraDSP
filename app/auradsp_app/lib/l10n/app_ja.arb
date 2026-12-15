@@ -1879,5 +1879,12 @@
         "type": "String"
       }
     }
-  }
+  },
+  "setUxApoStateNone": "未接続。タップで接続待ちに追加",
+  "setUxApoStateQueued": "接続待ち。タップで取消",
+  "setUxApoStateAttached": "接続済みで有効。タップで解除マーク",
+  "setUxApoStateLocked": "解除マーク済み。タップで取消",
+  "setUxModeUnavailableRoot": "このモードには Root が必要ですが、検出されませんでした。",
+  "setUxModeUnavailableModule": "このモードには専用モジュールのインストールが必要です。",
+  "setUxModeUnavailableShizuku": "このモードには Shizuku の起動と許可が必要です。"
 }

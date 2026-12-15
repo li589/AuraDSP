@@ -4233,4 +4233,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String setUxDiagProc(String proc, String input, String output, String diff) {
     return '处理调用 $proc 次 · 输入 $input · 输出 $output · 最大差 $diff';
   }
+
+  @override
+  String get setUxApoStateNone => '未附加，点按加入待附加';
+
+  @override
+  String get setUxApoStateQueued => '待附加，点按取消';
+
+  @override
+  String get setUxApoStateAttached => '已附加生效，点按标记待卸载';
+
+  @override
+  String get setUxApoStateLocked => '已标记待卸载，点按取消标记';
+
+  @override
+  String get setUxModeUnavailableRoot => '此模式需要 Root 权限，当前设备未检测到。';
+
+  @override
+  String get setUxModeUnavailableModule => '此模式需要先安装配套模块。';
+
+  @override
+  String get setUxModeUnavailableShizuku => '此模式需要 Shizuku 正在运行并授权。';
 }

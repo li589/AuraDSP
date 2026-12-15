@@ -1880,5 +1880,12 @@
         "type": "String"
       }
     }
-  }
+  },
+  "setUxApoStateNone": "Not attached; tap to queue for attach",
+  "setUxApoStateQueued": "Queued for attach; tap to cancel",
+  "setUxApoStateAttached": "Attached and active; tap to mark for detach",
+  "setUxApoStateLocked": "Marked for detach; tap to unmark",
+  "setUxModeUnavailableRoot": "This mode needs root, which was not detected on this device.",
+  "setUxModeUnavailableModule": "This mode needs the companion module installed first.",
+  "setUxModeUnavailableShizuku": "This mode needs Shizuku running and authorized."
 }

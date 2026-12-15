@@ -4456,4 +4456,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String setUxDiagProc(String proc, String input, String output, String diff) {
     return 'Process calls $proc · in $input · out $output · max diff $diff';
   }
+
+  @override
+  String get setUxApoStateNone => 'Not attached; tap to queue for attach';
+
+  @override
+  String get setUxApoStateQueued => 'Queued for attach; tap to cancel';
+
+  @override
+  String get setUxApoStateAttached =>
+      'Attached and active; tap to mark for detach';
+
+  @override
+  String get setUxApoStateLocked => 'Marked for detach; tap to unmark';
+
+  @override
+  String get setUxModeUnavailableRoot =>
+      'This mode needs root, which was not detected on this device.';
+
+  @override
+  String get setUxModeUnavailableModule =>
+      'This mode needs the companion module installed first.';
+
+  @override
+  String get setUxModeUnavailableShizuku =>
+      'This mode needs Shizuku running and authorized.';
 }

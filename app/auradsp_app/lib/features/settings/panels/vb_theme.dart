@@ -581,7 +581,12 @@ class _ThemeCardState extends State<_ThemeCard> {
     final border = widget.selected
         ? p.accent
         : (_hover ? p.textDim.withValues(alpha: 0.5) : p.hairline);
-    return MouseRegion(
+    // UX-SET-21：选中语义（勾标见名称行）。
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.name,
+      child: MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -623,12 +628,23 @@ class _ThemeCardState extends State<_ThemeCard> {
                       widget.selected ? FontWeight.w600 : FontWeight.w400,
                   color: widget.selected ? p.text : p.textDim,
                 ),
-                child: Text(widget.name,
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                child: Row(
+                  children: [
+                    if (widget.selected) ...[
+                      Icon(Icons.check_rounded, size: 13, color: p.accent),
+                      const SizedBox(width: 3),
+                    ],
+                    Expanded(
+                      child: Text(widget.name,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

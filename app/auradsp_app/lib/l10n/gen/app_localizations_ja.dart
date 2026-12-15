@@ -4286,4 +4286,25 @@ class AppLocalizationsJa extends AppLocalizations {
   String setUxDiagProc(String proc, String input, String output, String diff) {
     return '処理呼び出し $proc 回 · 入力 $input · 出力 $output · 最大差 $diff';
   }
+
+  @override
+  String get setUxApoStateNone => '未接続。タップで接続待ちに追加';
+
+  @override
+  String get setUxApoStateQueued => '接続待ち。タップで取消';
+
+  @override
+  String get setUxApoStateAttached => '接続済みで有効。タップで解除マーク';
+
+  @override
+  String get setUxApoStateLocked => '解除マーク済み。タップで取消';
+
+  @override
+  String get setUxModeUnavailableRoot => 'このモードには Root が必要ですが、検出されませんでした。';
+
+  @override
+  String get setUxModeUnavailableModule => 'このモードには専用モジュールのインストールが必要です。';
+
+  @override
+  String get setUxModeUnavailableShizuku => 'このモードには Shizuku の起動と許可が必要です。';
 }
