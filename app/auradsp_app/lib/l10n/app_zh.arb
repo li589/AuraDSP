@@ -1012,7 +1012,7 @@
   "lpErrInitSyntax": "@init 段语法错误",
   "lpErrSampleMissing": "缺少 @sample 段",
   "lpErrSampleSyntax": "@sample 段语法错误",
-  "lpBlockedByLint": "先修复标红的结构问题再应用",
+  "lpBlockedByLint": "先修复标红的结构问题再编译",
   "lpCodeMismatch": "预设存档时的脚本与当前代码不一致，滑块值可能对不上号",
   "lpCompiling": "编译中…",
   "lpCompileTook": "上次编译耗时 {t}",
@@ -1038,7 +1038,7 @@
   "lpRenameTitle": "重命名脚本",
   "lpCompiledIdle": "点击顶栏应用生效",
   "lpLibraryEmpty": "库为空 — 用下方名称框保存当前代码",
-  "lpSave": "保存到库",
+  "lpSave": "已保存到库",
   "lpApoDialogTitle": "导入 EqualizerAPO 预设 (.txt)",
   "lpApoDialogDesc": "将 EqualizerAPO / Peace 参量均衡文本转换为高性能 EEL2 脚本",
   "lpApoOpenFile": "打开 .txt 文件",
@@ -1800,7 +1800,7 @@
   "lpConfirmDiscardBody": "当前脚本包含未保存的修改。加载新内容将覆盖现有修改。是否继续？",
   "lpConfirmDiscardAction": "放弃并覆盖",
   "lpConsoleClear": "清空控制台",
-  "lpExpandEditor": "展开",
+  "lpExpandEditor": "全屏编辑",
   "lpCollapseEditor": "收起",
   "lpUncompiled": "未编译修改",
   "lpRunningOldCode": "当前应用旧代码",
@@ -1810,10 +1810,10 @@
   "lpTitleEditor": "EEL2 编辑器",
   "lpTargetStereo": "立体声脚本",
   "lpTargetMultichannel": "多声道脚本",
-  "lpMcApoUnsupported": "System APO 模式下多声道脚本不可用（脚本代码不入 APO 参数块）",
+  "lpMcApoUnsupported": "System APO 模式下多声道脚本不可用",
   "lpMcHint": "多声道模式（声道数 > 2）下运行，可读写全部 8 个声道 spl0..spl7",
   "lpBtnApplied": "已应用",
-  "lpBtnUnapplied": "未应用",
+  "lpBtnUnapplied": "应用",
   "lpBtnCompile": "编译",
   "lpTooltipCompileFirst": "代码已修改，需先编译后方可应用",
   "lpMenuFile": "文件",
@@ -1846,9 +1846,9 @@
   "lpLibSaveCurrent": "保存当前",
   "lpSlidersCollapse": "收起面板",
   "lpSlidersExpand": "展开面板",
-  "lpTabScriptSliders": "参数",
-  "lpTabInputChannels": "输入",
-  "lpTabOutputChannels": "输出",
+  "lpTabScriptSliders": "脚本参数",
+  "lpTabInputChannels": "输入声道",
+  "lpTabOutputChannels": "输出声道",
   "lpInputTrimHint": "8 声道统一架构输入前级平衡与主增益",
   "lpOutputGainHint": "8 声道后级独立输出增益补偿 (-15dB ~ +15dB)",
   "lpResetAll": "全部复位",
@@ -2040,14 +2040,26 @@
   "noticeCaptureSystemAudio": "已开始处理系统音频",
   "noticeCapturePermissionDenied": "未授予捕获权限，保持旁路",
   "noticeCaptureStartFailed": "无法开始捕获：{error}",
-  "@noticeCaptureStartFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@noticeCaptureStartFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticeSystemProcessingStopped": "已停止系统级处理，恢复原声",
   "noticeRootClassicAttached": "已接管系统全局音频（Root 经典模式）",
   "noticeEnhancedOnAllApps": "增强模式已开启：未设置名单，将处理全部应用；勾选应用可只处理名单内",
   "noticeEnhancedOnWaiting": "增强模式已开启：等待名单内应用播放",
   "noticeEnhancedStillRunning": "增强模式仍在运行（守护进程）",
   "noticeEnhancedSessionsJoined": "增强模式：已接入 {n} 个应用会话",
-  "@noticeEnhancedSessionsJoined": {"placeholders": {"n": {"type": "int"}}},
+  "@noticeEnhancedSessionsJoined": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "noticeSessionListFailed": "获取会话列表失败（su 无响应）",
   "noticeModeRootMissing": "未检测到 Root 授权：请先在 Root 管理器中允许 AuraDSP 获得 su",
   "noticeModeModuleMissing": "未检测到系统效果模块：请安装 AuraDSP Engine（Magisk / KSU）模块",
@@ -2055,7 +2067,13 @@
   "noticeRootEffectDenied": "系统拒绝了效果挂载请求，保持原声",
   "noticeRootEffectUnsupported": "当前系统不支持该效果挂载方式，保持原声",
   "noticeRootEffectFailed": "无法挂载系统效果（{code}），保持原声",
-  "@noticeRootEffectFailed": {"placeholders": {"code": {"type": "String"}}},
+  "@noticeRootEffectFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "noticeCaptureProjectionStopped": "系统已撤销捕获，处理已停止",
   "noticeCaptureMicDenied": "未授予录音权限，无法捕获系统音频",
   "noticeCaptureUnsupportedApi": "系统版本过低，不支持应用内捕获（需 Android 10 及以上）",
@@ -2064,26 +2082,68 @@
   "noticeExclusiveUnavailableMuted": "独占不可用（通知/闹钟流被系统静音），已停止以避免双重音频",
   "noticeExclusiveLost": "独占已失效（输出流被系统静音），已停止处理并恢复原声（避免双重音频）",
   "noticeCaptureEngineChannels": "引擎声道数不是立体声（{code}），无法接入捕获",
-  "@noticeCaptureEngineChannels": {"placeholders": {"code": {"type": "String"}}},
+  "@noticeCaptureEngineChannels": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "noticeCaptureAudioDevice": "无法打开系统音频设备：{code}",
-  "@noticeCaptureAudioDevice": {"placeholders": {"code": {"type": "String"}}},
+  "@noticeCaptureAudioDevice": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "noticeCapturePumpFailed": "音频泵异常，已停止：{code}",
-  "@noticeCapturePumpFailed": {"placeholders": {"code": {"type": "String"}}},
+  "@noticeCapturePumpFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "noticeCaptureFailed": "捕获失败：{code}",
-  "@noticeCaptureFailed": {"placeholders": {"code": {"type": "String"}}},
+  "@noticeCaptureFailed": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "noticeSystemFxStopped": "已停止系统全局效果，恢复原声",
   "noticeSystemFxStoppedIgnored": "已停止系统全局效果（释放异常已忽略）",
   "noticeSystemFxNeedsApi28": "系统全局模式不可用：需要 Android 9（API 28）及以上",
   "noticeSystemFxEnabled": "已启用系统全局效果（就地处理，无双重音频）。仅均衡/低音/压限/限制器生效；与 Poweramp EQ、Wavelet 等全局效果应用互斥",
   "noticeSystemFxAttachFailed": "无法挂载系统全局效果：{error}",
-  "@noticeSystemFxAttachFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@noticeSystemFxAttachFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticeSystemFxLost": "系统全局效果已失效：{error}",
-  "@noticeSystemFxLost": {"placeholders": {"error": {"type": "String"}}},
+  "@noticeSystemFxLost": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticeSystemFxUnknownError": "未知错误",
   "noticeSystemFxUnsupportedApi": "系统版本过低（需 Android 9+）",
   "noticeSystemFxNoControl": "系统未授予效果控制权（可能被其他效果应用占用）",
   "noticeSystemFxConfigInvalid": "参数配置被系统拒绝：{code}",
-  "@noticeSystemFxConfigInvalid": {"placeholders": {"code": {"type": "String"}}},
+  "@noticeSystemFxConfigInvalid": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "noticeSystemFxPermission": "系统拒绝挂载（该机型不允许普通应用挂全局效果）",
   "noticeShizukuGranted": "Shizuku 已授权",
   "noticeShizukuDenied": "Shizuku 授权未通过，Shizuku 模式不可用",
@@ -2091,99 +2151,303 @@
   "noticeApoFileEffectsOff": "已进入 System APO 模式：卷积混响与 DDC 依赖外部文件、此模式下无法加载，已自动关闭",
   "noticeApoDetachBeforeSwitchFailed": "切换模式前卸载 System APO 失败，已保持 System APO 模式",
   "noticeApoDetachBeforeSwitchFailedDetail": "切换模式前卸载 System APO 失败，已保持 System APO 模式：{error}",
-  "@noticeApoDetachBeforeSwitchFailedDetail": {"placeholders": {"error": {"type": "String"}}},
+  "@noticeApoDetachBeforeSwitchFailedDetail": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticeMonitorOverlapBlocked": "监听设备与输入设备重叠，已阻止镜像以防啸叫自激",
   "noticeVaioMissingOutput": "未检测到 AuraVAIO 虚拟声卡端点，无法以 VAIO 输出，请确认驱动已安装",
   "noticeSameEndpointBlocked": "输入与输出为同一端点，回录会自激啸叫，已阻止启动捕获链",
   "noticeSameEndpointStopped": "输入与输出为同一端点，回录会自激啸叫，已停止捕获链",
   "noticeDefaultDeviceSameEndpoint": "系统默认设备已变更，输入与输出变为同一端点，已停止捕获链以防自激",
   "noticeRemovedDevicesReset": "已移除的设备（{names}）已自动改回默认设备",
-  "@noticeRemovedDevicesReset": {"placeholders": {"names": {"type": "String"}}},
+  "@noticeRemovedDevicesReset": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "noticeVaioDriverRestart": "AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效",
   "noticeApoAutoAttached": "System APO 已自动附加到上次使用的设备",
   "noticeApoAutoAttachIncomplete": "System APO 自动附加未完成，请在设置页手动附加",
   "noticeApoEndpointFallback": "所选 APO 端点已消失，已回落到已附加端点「{name}」",
-  "@noticeApoEndpointFallback": {"placeholders": {"name": {"type": "String"}}},
+  "@noticeApoEndpointFallback": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "noticeApoAllAttached": "所勾选端点均已附加",
   "noticeApoAttachedCount": "已附加 {n} 个端点",
-  "@noticeApoAttachedCount": {"placeholders": {"n": {"type": "int"}}},
+  "@noticeApoAttachedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "noticeApoAttachSummary": "一键附加完成：成功 {ok} 个，失败 {fail} 个",
-  "@noticeApoAttachSummary": {"placeholders": {"ok": {"type": "int"}, "fail": {"type": "int"}}},
+  "@noticeApoAttachSummary": {
+    "placeholders": {
+      "ok": {
+        "type": "int"
+      },
+      "fail": {
+        "type": "int"
+      }
+    }
+  },
   "noticeApoAttachSummaryShort": "一键附加：成功 {ok} 个，失败 {fail} 个",
-  "@noticeApoAttachSummaryShort": {"placeholders": {"ok": {"type": "int"}, "fail": {"type": "int"}}},
+  "@noticeApoAttachSummaryShort": {
+    "placeholders": {
+      "ok": {
+        "type": "int"
+      },
+      "fail": {
+        "type": "int"
+      }
+    }
+  },
   "noticeApoNoCrossedToDetach": "没有标叉的端点可卸载：先把要卸载的已附加端点点成叉",
   "noticeApoDetachedCount": "已卸载 {n} 个端点",
-  "@noticeApoDetachedCount": {"placeholders": {"n": {"type": "int"}}},
+  "@noticeApoDetachedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "noticeApoDetachSummary": "一键卸载完成：成功 {ok} 个，失败 {fail} 个",
-  "@noticeApoDetachSummary": {"placeholders": {"ok": {"type": "int"}, "fail": {"type": "int"}}},
+  "@noticeApoDetachSummary": {
+    "placeholders": {
+      "ok": {
+        "type": "int"
+      },
+      "fail": {
+        "type": "int"
+      }
+    }
+  },
   "noticeApoToolMissing": "未找到 apo_config.exe 驱动管理工具",
   "noticeApoStatusQueryFailed": "APO 状态查询失败（脚本无有效输出）",
   "noticeApoSelectEndpointFirst": "请先选择需要附加的音频端点",
   "noticeApoAttachException": "System APO 附加异常: {error}",
-  "@noticeApoAttachException": {"placeholders": {"error": {"type": "String"}}},
+  "@noticeApoAttachException": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticeApoDetachException": "System APO 卸载异常: {error}",
-  "@noticeApoDetachException": {"placeholders": {"error": {"type": "String"}}},
+  "@noticeApoDetachException": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticeLiveProgUnsupportedSystemFx": "系统全局模式不支持 LiveProg，已保持关闭",
   "noticeLiveProgMcUnsupportedSystemFx": "系统全局模式不支持多声道 LiveProg，已保持关闭",
   "noticeFileEffectUnavailableApo": "该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO 模式下不可用",
   "noticeEngineRestarted": "引擎已重启，系统音频处理已停止，请重新开启",
   "noticeAsioTestSignalInvalid": "ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入",
   "noticeAndroidPreviewFailed": "Android 试听启动失败：{error}",
-  "@noticeAndroidPreviewFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@noticeAndroidPreviewFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticeVaioGuardSkipped": "上次会话在 VAIO 桥运行期间异常结束，本次已跳过 VAIO 桥自动启动以防崩溃循环；如需使用，请手动重新选择 VAIO 模式。",
   "noticeApoFileTransitFailed": "System APO 文件效果中转失败：{error}",
-  "@noticeApoFileTransitFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@noticeApoFileTransitFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticeApoTelemetryAbsent": "System APO 已附加，但引擎遥测持续缺席：若正在播放仍无音效处理，请重新附加或检查驱动（设置页 APO 面板）",
   "noticeApoEngineFaultPassthrough": "System APO 引擎故障，已自动退回直通（当前无音频处理）",
   "noticeApoEngineLoadFailed": "System APO 引擎加载失败（阶段 {stage}，错误 {error}），当前无音频处理",
-  "@noticeApoEngineLoadFailed": {"placeholders": {"stage": {"type": "int"}, "error": {"type": "int"}}},
+  "@noticeApoEngineLoadFailed": {
+    "placeholders": {
+      "stage": {
+        "type": "int"
+      },
+      "error": {
+        "type": "int"
+      }
+    }
+  },
   "noticeApoFileEffectLoadFailed": "System APO 文件效果加载失败：{error}",
-  "@noticeApoFileEffectLoadFailed": {"placeholders": {"error": {"type": "String"}}},
+  "@noticeApoFileEffectLoadFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticeApoWorkerStuck": "System APO worker 未及时退出，资源已保留等待安全清理",
   "noticeAsioBridgeStopped": "ASIO 桥已停止：{note}",
-  "@noticeAsioBridgeStopped": {"placeholders": {"note": {"type": "String"}}},
+  "@noticeAsioBridgeStopped": {
+    "placeholders": {
+      "note": {
+        "type": "String"
+      }
+    }
+  },
   "noticeAsioBridgeStartFailed": "ASIO 桥启动失败：{note}",
-  "@noticeAsioBridgeStartFailed": {"placeholders": {"note": {"type": "String"}}},
+  "@noticeAsioBridgeStartFailed": {
+    "placeholders": {
+      "note": {
+        "type": "String"
+      }
+    }
+  },
   "noticeVaioBridgeStopped": "VAIO 桥已停止：{note}",
-  "@noticeVaioBridgeStopped": {"placeholders": {"note": {"type": "String"}}},
+  "@noticeVaioBridgeStopped": {
+    "placeholders": {
+      "note": {
+        "type": "String"
+      }
+    }
+  },
   "noticeVaioBridgeStartFailed": "VAIO 桥启动失败：{note}",
-  "@noticeVaioBridgeStartFailed": {"placeholders": {"note": {"type": "String"}}},
+  "@noticeVaioBridgeStartFailed": {
+    "placeholders": {
+      "note": {
+        "type": "String"
+      }
+    }
+  },
   "noticeCaptureInterrupted": "音频捕获中断（设备断开或被占用），捕获链已停止",
   "noticeCaptureRateMismatch": "输出设备拒绝以当前引擎采样率运行，捕获链未启动",
   "noticeOutputOpenFailed": "输出设备打开失败，捕获链未启动",
   "noticeCaptureDeviceOpenFailed": "捕获设备打开失败，捕获链未启动",
   "noticePdcAutoOff": "插件延迟补偿（PDC）已自动关闭：延迟线分配失败",
   "noticePluginFaultBypassed": "插件故障（槽 {slot}：{category}），已自动旁路；点击该槽的旁路可重试加载",
-  "@noticePluginFaultBypassed": {"placeholders": {"slot": {"type": "int"}, "category": {"type": "String"}}},
+  "@noticePluginFaultBypassed": {
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
   "noticeIsolatedEditorFailed": "隔离编辑器打开失败（槽 {slot}）：状态同步失败，参数未改动；请重试或关闭其它编辑器后重开",
-  "@noticeIsolatedEditorFailed": {"placeholders": {"slot": {"type": "int"}}},
+  "@noticeIsolatedEditorFailed": {
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      }
+    }
+  },
   "noticePluginStateTooLargeApo": "插件状态超过 512KB 上限，未能同步到 System APO",
   "noticePluginPresetSaveFailed": "插件预设保存失败（槽 {slot}）",
-  "@noticePluginPresetSaveFailed": {"placeholders": {"slot": {"type": "int"}}},
+  "@noticePluginPresetSaveFailed": {
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      }
+    }
+  },
   "noticePluginPresetLoadFailed": "插件预设加载失败（槽 {slot}）",
-  "@noticePluginPresetLoadFailed": {"placeholders": {"slot": {"type": "int"}}},
+  "@noticePluginPresetLoadFailed": {
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      }
+    }
+  },
   "noticeOutputDeviceRecovering": "输出设备失效，正在尝试自动恢复…",
   "noticeOutputDeviceRecovered": "输出设备已恢复",
   "noticeAsioParamsTruncated": "ASIO 参数超限：{n} 项未下发到 DAW，请减少 Liveprog 滑块",
-  "@noticeAsioParamsTruncated": {"placeholders": {"n": {"type": "int"}}},
+  "@noticeAsioParamsTruncated": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "noticePluginOpTimeout": "插件操作超时未回执，槽位已解锁，可重试。",
   "noticePluginQuarantineBlocked": "{name} 此前挂载曾引发异常崩溃，已被安全隔离保护。再次点击「载入」将强制尝试一次（可能再次崩溃）。",
-  "@noticePluginQuarantineBlocked": {"placeholders": {"name": {"type": "String"}}},
+  "@noticePluginQuarantineBlocked": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "noticePluginIncompatible": "{name} 与当前 AuraDSP 版本不兼容，无法加载。",
-  "@noticePluginIncompatible": {"placeholders": {"name": {"type": "String"}}},
+  "@noticePluginIncompatible": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "noticePluginProbeCrashQuarantine": "插件在挂载前检测中导致宿主崩溃（{error}），已加入隔离名单。再次点击「载入」将强制尝试一次（可能再次崩溃）。",
-  "@noticePluginProbeCrashQuarantine": {"placeholders": {"error": {"type": "String"}}},
+  "@noticePluginProbeCrashQuarantine": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
   "noticePluginPackageExpanded": "已展开「{name}」：包内 {n} 个插件，本次加载第一个。",
-  "@noticePluginPackageExpanded": {"placeholders": {"name": {"type": "String"}, "n": {"type": "int"}}},
+  "@noticePluginPackageExpanded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "noticePluginCrashQuarantined": "检测到插件上次在挂载时发生崩溃，已自动加入隔离名单以防再次闪退。",
   "noticePluginEditorCrashQuarantined": "检测到 {n} 个插件上次在打开编辑器后崩溃，已记录到隔离名单；它们仍可加载，关闭时将使用安全 teardown。",
-  "@noticePluginEditorCrashQuarantined": {"placeholders": {"n": {"type": "int"}}},
+  "@noticePluginEditorCrashQuarantined": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "noticePluginUnloadCrashQuarantined": "检测到 {n} 个插件上次在卸载时导致崩溃，已记录到隔离名单；它们仍可加载，卸载时将跳过其自身 teardown。",
-  "@noticePluginUnloadCrashQuarantined": {"placeholders": {"n": {"type": "int"}}},
+  "@noticePluginUnloadCrashQuarantined": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
   "noticePluginFileMissing": "插件文件不存在或已被移动：{name}。请重新扫描插件，或在「自定义检索目录」中重新添加其所在位置。",
-  "@noticePluginFileMissing": {"placeholders": {"name": {"type": "String"}}},
+  "@noticePluginFileMissing": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "noticePluginLoadFailedDetail": "插件加载失败：{name}。文件存在但引擎无法完成初始化，可能是格式不兼容、位数不符或文件已损坏。",
-  "@noticePluginLoadFailedDetail": {"placeholders": {"name": {"type": "String"}}},
+  "@noticePluginLoadFailedDetail": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "noticePluginScanAborted": "扫描中断：有插件在读取元数据时无响应（已超时跳过），已保留上次扫描结果。可取消「深度遍历」后重试。",
   "noticePluginFaultNotFound": "找不到插件文件",
   "noticePluginFaultUnreadable": "插件文件不可读",
@@ -2193,6 +2457,108 @@
   "noticePluginFaultEntryMissing": "插件入口缺失",
   "noticePluginFaultLoadFailed": "插件加载失败",
   "noticeAudioEndpointFallback": "音频端点 ({suffix})",
-  "@noticeAudioEndpointFallback": {"placeholders": {"suffix": {"type": "String"}}},
-  "noticeDdcLoaded": "已加载校准文件"
+  "@noticeAudioEndpointFallback": {
+    "placeholders": {
+      "suffix": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeDdcLoaded": "已加载校准文件",
+  "libShellRemoveDirConfirmTitle": "移除该目录？",
+  "libShellRemoveDirConfirmBody": "只是从列表中移除，不会删除磁盘上的文件。",
+  "libRemove": "移除",
+  "libResetAllConfirmBody": "当前页签的全部数值将恢复默认值。",
+  "libUndo": "撤销",
+  "libReplacedCount": "已替换 {n} 处",
+  "@libReplacedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "libSnippetInserted": "已插入代码片段",
+  "libEditorFontSmaller": "减小字号",
+  "libEditorFontBigger": "增大字号",
+  "libLnCol": "第 {line} 行，第 {col} 列",
+  "@libLnCol": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "col": {
+        "type": "int"
+      }
+    }
+  },
+  "libSliderValueInput": "输入数值",
+  "libSliderValueRange": "范围 {min} – {max}",
+  "@libSliderValueRange": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "libConsoleCleared": "输出已清空。",
+  "libConsoleErrorExit": "[错误] 退出码：{code}",
+  "@libConsoleErrorExit": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "libConsoleOk": "[正常] 脚本编译成功，实时音频流就绪。",
+  "libConsoleSlidersBound": "已绑定滑块：{list}",
+  "@libConsoleSlidersBound": {
+    "placeholders": {
+      "list": {
+        "type": "String"
+      }
+    }
+  },
+  "libDspFault": "DSP 故障",
+  "libDspBypass": "DSP 旁路",
+  "libDspActive": "DSP 处理中",
+  "libDspStandby": "DSP 待机",
+  "libPdcLabel": "PDC",
+  "libLatProbing": "↻ 测定中",
+  "libLatZeroTip": "零算法延迟（直通 / 实时）",
+  "libShellCommonGroup": "根目录",
+  "libShellSaveNameHint": "my-script",
+  "libShellLoadFailed": "列表加载失败",
+  "libRetry": "重试",
+  "libClear": "清空",
+  "libApoExample": "示例",
+  "libEditorExpandHeight": "展开编辑区",
+  "libManualCatLanguage": "语言结构与段指令",
+  "libManualCatRegisters": "音频流寄存器与常量",
+  "libManualCatMath": "初等数学与高精计算",
+  "libManualCatMemory": "向量、数组与内存管理",
+  "libManualCatSpectral": "傅里叶与频域分析 (FFT/STFT)",
+  "libManualCatFilter": "滤波器与音频 DSP 模块",
+  "libManualCatMatrix": "矩阵代数与求解器",
+  "libManualCatAudioIo": "音频文件解码与输出 (I/O)",
+  "libManualCatSystem": "字符串、系统与调试",
+  "libManualEnglishNote": "手册正文暂为英文",
+  "libPathBrowseFailed": "打开系统选择器失败，请手动输入路径",
+  "libChoiceMustPick": "请先做出选择",
+  "libCompileEmpty": "脚本为空，先写点代码再编译",
+  "libScrollLeft": "向左滚动分类",
+  "libScrollRight": "向右滚动分类",
+  "libDropdownSelect": "请选择",
+  "libShellLockedTip": "内置只读",
+  "libChannelFL": "前左",
+  "libChannelFR": "前右",
+  "libChannelC": "中置",
+  "libChannelLFE": "低频效果",
+  "libChannelSL": "环绕左",
+  "libChannelSR": "环绕右",
+  "libChannelBL": "后左",
+  "libChannelBR": "后右"
 }

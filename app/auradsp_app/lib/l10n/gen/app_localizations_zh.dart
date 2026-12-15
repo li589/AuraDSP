@@ -2119,7 +2119,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpErrSampleSyntax => '@sample 段语法错误';
 
   @override
-  String get lpBlockedByLint => '先修复标红的结构问题再应用';
+  String get lpBlockedByLint => '先修复标红的结构问题再编译';
 
   @override
   String get lpCodeMismatch => '预设存档时的脚本与当前代码不一致，滑块值可能对不上号';
@@ -2159,7 +2159,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpLibraryEmpty => '库为空 — 用下方名称框保存当前代码';
 
   @override
-  String get lpSave => '保存到库';
+  String get lpSave => '已保存到库';
 
   @override
   String get lpApoDialogTitle => '导入 EqualizerAPO 预设 (.txt)';
@@ -3641,7 +3641,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpConsoleClear => '清空控制台';
 
   @override
-  String get lpExpandEditor => '展开';
+  String get lpExpandEditor => '全屏编辑';
 
   @override
   String get lpCollapseEditor => '收起';
@@ -3671,7 +3671,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpTargetMultichannel => '多声道脚本';
 
   @override
-  String get lpMcApoUnsupported => 'System APO 模式下多声道脚本不可用（脚本代码不入 APO 参数块）';
+  String get lpMcApoUnsupported => 'System APO 模式下多声道脚本不可用';
 
   @override
   String get lpMcHint => '多声道模式（声道数 > 2）下运行，可读写全部 8 个声道 spl0..spl7';
@@ -3680,7 +3680,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpBtnApplied => '已应用';
 
   @override
-  String get lpBtnUnapplied => '未应用';
+  String get lpBtnUnapplied => '应用';
 
   @override
   String get lpBtnCompile => '编译';
@@ -3760,13 +3760,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpSlidersExpand => '展开面板';
 
   @override
-  String get lpTabScriptSliders => '参数';
+  String get lpTabScriptSliders => '脚本参数';
 
   @override
-  String get lpTabInputChannels => '输入';
+  String get lpTabInputChannels => '输入声道';
 
   @override
-  String get lpTabOutputChannels => '输出';
+  String get lpTabOutputChannels => '输出声道';
 
   @override
   String get lpInputTrimHint => '8 声道统一架构输入前级平衡与主增益';
@@ -4626,4 +4626,179 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noticeDdcLoaded => '已加载校准文件';
+
+  @override
+  String get libShellRemoveDirConfirmTitle => '移除该目录？';
+
+  @override
+  String get libShellRemoveDirConfirmBody => '只是从列表中移除，不会删除磁盘上的文件。';
+
+  @override
+  String get libRemove => '移除';
+
+  @override
+  String get libResetAllConfirmBody => '当前页签的全部数值将恢复默认值。';
+
+  @override
+  String get libUndo => '撤销';
+
+  @override
+  String libReplacedCount(int n) {
+    return '已替换 $n 处';
+  }
+
+  @override
+  String get libSnippetInserted => '已插入代码片段';
+
+  @override
+  String get libEditorFontSmaller => '减小字号';
+
+  @override
+  String get libEditorFontBigger => '增大字号';
+
+  @override
+  String libLnCol(int line, int col) {
+    return '第 $line 行，第 $col 列';
+  }
+
+  @override
+  String get libSliderValueInput => '输入数值';
+
+  @override
+  String libSliderValueRange(String min, String max) {
+    return '范围 $min – $max';
+  }
+
+  @override
+  String get libConsoleCleared => '输出已清空。';
+
+  @override
+  String libConsoleErrorExit(int code) {
+    return '[错误] 退出码：$code';
+  }
+
+  @override
+  String get libConsoleOk => '[正常] 脚本编译成功，实时音频流就绪。';
+
+  @override
+  String libConsoleSlidersBound(String list) {
+    return '已绑定滑块：$list';
+  }
+
+  @override
+  String get libDspFault => 'DSP 故障';
+
+  @override
+  String get libDspBypass => 'DSP 旁路';
+
+  @override
+  String get libDspActive => 'DSP 处理中';
+
+  @override
+  String get libDspStandby => 'DSP 待机';
+
+  @override
+  String get libPdcLabel => 'PDC';
+
+  @override
+  String get libLatProbing => '↻ 测定中';
+
+  @override
+  String get libLatZeroTip => '零算法延迟（直通 / 实时）';
+
+  @override
+  String get libShellCommonGroup => '根目录';
+
+  @override
+  String get libShellSaveNameHint => 'my-script';
+
+  @override
+  String get libShellLoadFailed => '列表加载失败';
+
+  @override
+  String get libRetry => '重试';
+
+  @override
+  String get libClear => '清空';
+
+  @override
+  String get libApoExample => '示例';
+
+  @override
+  String get libEditorExpandHeight => '展开编辑区';
+
+  @override
+  String get libManualCatLanguage => '语言结构与段指令';
+
+  @override
+  String get libManualCatRegisters => '音频流寄存器与常量';
+
+  @override
+  String get libManualCatMath => '初等数学与高精计算';
+
+  @override
+  String get libManualCatMemory => '向量、数组与内存管理';
+
+  @override
+  String get libManualCatSpectral => '傅里叶与频域分析 (FFT/STFT)';
+
+  @override
+  String get libManualCatFilter => '滤波器与音频 DSP 模块';
+
+  @override
+  String get libManualCatMatrix => '矩阵代数与求解器';
+
+  @override
+  String get libManualCatAudioIo => '音频文件解码与输出 (I/O)';
+
+  @override
+  String get libManualCatSystem => '字符串、系统与调试';
+
+  @override
+  String get libManualEnglishNote => '手册正文暂为英文';
+
+  @override
+  String get libPathBrowseFailed => '打开系统选择器失败，请手动输入路径';
+
+  @override
+  String get libChoiceMustPick => '请先做出选择';
+
+  @override
+  String get libCompileEmpty => '脚本为空，先写点代码再编译';
+
+  @override
+  String get libScrollLeft => '向左滚动分类';
+
+  @override
+  String get libScrollRight => '向右滚动分类';
+
+  @override
+  String get libDropdownSelect => '请选择';
+
+  @override
+  String get libShellLockedTip => '内置只读';
+
+  @override
+  String get libChannelFL => '前左';
+
+  @override
+  String get libChannelFR => '前右';
+
+  @override
+  String get libChannelC => '中置';
+
+  @override
+  String get libChannelLFE => '低频效果';
+
+  @override
+  String get libChannelSL => '环绕左';
+
+  @override
+  String get libChannelSR => '环绕右';
+
+  @override
+  String get libChannelBL => '后左';
+
+  @override
+  String get libChannelBR => '后右';
 }

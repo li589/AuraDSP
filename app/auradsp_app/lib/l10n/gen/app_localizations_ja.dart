@@ -2153,7 +2153,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpErrSampleSyntax => '@sample セクションの構文エラー';
 
   @override
-  String get lpBlockedByLint => '構造上の問題を修正してから適用してください';
+  String get lpBlockedByLint => '赤く表示された構造上の問題を修正してからコンパイルしてください';
 
   @override
   String get lpCodeMismatch => 'プリセット保存時とスクリプトが異なります。スライダー値が対応しない可能性があります';
@@ -2193,7 +2193,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpLibraryEmpty => 'ライブラリは空です — 下の名前欄から保存できます';
 
   @override
-  String get lpSave => 'ライブラリに保存';
+  String get lpSave => 'ライブラリに保存しました';
 
   @override
   String get lpApoDialogTitle => 'EqualizerAPO プリセットをインポート (.txt)';
@@ -3684,7 +3684,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpConsoleClear => '出力をクリア';
 
   @override
-  String get lpExpandEditor => '拡大';
+  String get lpExpandEditor => '全画面編集';
 
   @override
   String get lpCollapseEditor => '折りたたむ';
@@ -3714,8 +3714,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpTargetMultichannel => 'マルチチャンネルスクリプト';
 
   @override
-  String get lpMcApoUnsupported =>
-      'System APO モードではマルチチャンネルスクリプトは利用できません（スクリプトは APO パラメータブロックに含まれません）';
+  String get lpMcApoUnsupported => 'System APO モードではマルチチャンネルスクリプトは使用できません';
 
   @override
   String get lpMcHint =>
@@ -3725,7 +3724,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpBtnApplied => '適用中';
 
   @override
-  String get lpBtnUnapplied => '未適用';
+  String get lpBtnUnapplied => '適用';
 
   @override
   String get lpBtnCompile => 'コンパイル';
@@ -3808,10 +3807,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpTabScriptSliders => 'スクリプトパラメータ';
 
   @override
-  String get lpTabInputChannels => '入力チャンネル (8)';
+  String get lpTabInputChannels => '入力チャンネル';
 
   @override
-  String get lpTabOutputChannels => '出力チャンネル (8)';
+  String get lpTabOutputChannels => '出力チャンネル';
 
   @override
   String get lpInputTrimHint => '8チャンネル統一アーキテクチャの入力トリムとマスターゲイン';
@@ -4701,4 +4700,179 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get noticeDdcLoaded => 'キャリブレーションファイルを読み込みました';
+
+  @override
+  String get libShellRemoveDirConfirmTitle => 'このフォルダを削除しますか？';
+
+  @override
+  String get libShellRemoveDirConfirmBody => 'リストから外すだけで、ディスク上のファイルは削除されません。';
+
+  @override
+  String get libRemove => '削除';
+
+  @override
+  String get libResetAllConfirmBody => 'このタブのすべての値が既定値に戻ります。';
+
+  @override
+  String get libUndo => '元に戻す';
+
+  @override
+  String libReplacedCount(int n) {
+    return '$n 件を置換しました';
+  }
+
+  @override
+  String get libSnippetInserted => 'スニペットを挿入しました';
+
+  @override
+  String get libEditorFontSmaller => '文字を小さく';
+
+  @override
+  String get libEditorFontBigger => '文字を大きく';
+
+  @override
+  String libLnCol(int line, int col) {
+    return '$line 行 $col 列';
+  }
+
+  @override
+  String get libSliderValueInput => '値を入力';
+
+  @override
+  String libSliderValueRange(String min, String max) {
+    return '範囲 $min – $max';
+  }
+
+  @override
+  String get libConsoleCleared => '出力をクリアしました。';
+
+  @override
+  String libConsoleErrorExit(int code) {
+    return '[エラー] 終了コード: $code';
+  }
+
+  @override
+  String get libConsoleOk => '[OK] スクリプトのコンパイルに成功しました。';
+
+  @override
+  String libConsoleSlidersBound(String list) {
+    return 'バインド済みスライダー: $list';
+  }
+
+  @override
+  String get libDspFault => 'DSP 故障';
+
+  @override
+  String get libDspBypass => 'DSP バイパス';
+
+  @override
+  String get libDspActive => 'DSP 処理中';
+
+  @override
+  String get libDspStandby => 'DSP 待機';
+
+  @override
+  String get libPdcLabel => 'PDC';
+
+  @override
+  String get libLatProbing => '↻ 測定中';
+
+  @override
+  String get libLatZeroTip => 'アルゴリズム遅延ゼロ（パススルー / リアルタイム）';
+
+  @override
+  String get libShellCommonGroup => 'ルートフォルダ';
+
+  @override
+  String get libShellSaveNameHint => 'my-script';
+
+  @override
+  String get libShellLoadFailed => 'リストの読み込みに失敗しました';
+
+  @override
+  String get libRetry => '再試行';
+
+  @override
+  String get libClear => 'クリア';
+
+  @override
+  String get libApoExample => 'サンプル';
+
+  @override
+  String get libEditorExpandHeight => 'エディタを展開';
+
+  @override
+  String get libManualCatLanguage => '言語構造とセクション';
+
+  @override
+  String get libManualCatRegisters => 'レジスタと定数';
+
+  @override
+  String get libManualCatMath => '数学関数';
+
+  @override
+  String get libManualCatMemory => 'ベクトルとメモリ';
+
+  @override
+  String get libManualCatSpectral => 'FFT とスペクトル解析';
+
+  @override
+  String get libManualCatFilter => 'フィルタと DSP';
+
+  @override
+  String get libManualCatMatrix => '線形代数';
+
+  @override
+  String get libManualCatAudioIo => '音声ファイル I/O';
+
+  @override
+  String get libManualCatSystem => '文字列とシステム';
+
+  @override
+  String get libManualEnglishNote => 'マニュアル本文は現在英語です';
+
+  @override
+  String get libPathBrowseFailed => 'システムピッカーを開けませんでした。パスを手入力してください';
+
+  @override
+  String get libChoiceMustPick => 'まず選択してください';
+
+  @override
+  String get libCompileEmpty => 'スクリプトが空です。コードを書いてからコンパイルしてください';
+
+  @override
+  String get libScrollLeft => 'カテゴリを左へスクロール';
+
+  @override
+  String get libScrollRight => 'カテゴリを右へスクロール';
+
+  @override
+  String get libDropdownSelect => '選択してください';
+
+  @override
+  String get libShellLockedTip => '内蔵（読み取り専用）';
+
+  @override
+  String get libChannelFL => 'フロント左';
+
+  @override
+  String get libChannelFR => 'フロント右';
+
+  @override
+  String get libChannelC => 'センター';
+
+  @override
+  String get libChannelLFE => 'LFE';
+
+  @override
+  String get libChannelSL => 'サラウンド左';
+
+  @override
+  String get libChannelSR => 'サラウンド右';
+
+  @override
+  String get libChannelBL => 'リア左';
+
+  @override
+  String get libChannelBR => 'リア右';
 }

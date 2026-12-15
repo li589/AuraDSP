@@ -38,13 +38,13 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // 1. 验证没有 AI 味道的扩散呼吸圆点，呈现专业 DSP ACTIVE 状态与 PDC 延迟
-      expect(find.text('DSP ACTIVE'), findsOneWidget);
+      // 1. 验证没有 AI 味道的扩散呼吸圆点，呈现专业 DSP 处理中 状态与 PDC 延迟
+      expect(find.text('DSP 处理中'), findsOneWidget);
       expect(find.text('PDC'), findsOneWidget);
       expect(find.text('3.5 ms'), findsOneWidget);
 
       // 2. 点击 DSP 区域触发旁路切换
-      await tester.tap(find.text('DSP ACTIVE'));
+      await tester.tap(find.text('DSP 处理中'));
       expect(toggleBypassCalled, isTrue);
 
       // 3. 点击延迟区域触发全链路测量与时钟同步
@@ -63,7 +63,7 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('DSP BYPASS'), findsOneWidget);
+      expect(find.text('DSP 旁路'), findsOneWidget);
       expect(find.text('0.0 ms'), findsOneWidget);
     });
   });

@@ -4054,7 +4054,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpBlockedByLint.
   ///
   /// In zh, this message translates to:
-  /// **'先修复标红的结构问题再应用'**
+  /// **'先修复标红的结构问题再编译'**
   String get lpBlockedByLint;
 
   /// No description provided for @lpCodeMismatch.
@@ -4126,7 +4126,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpSave.
   ///
   /// In zh, this message translates to:
-  /// **'保存到库'**
+  /// **'已保存到库'**
   String get lpSave;
 
   /// No description provided for @lpApoDialogTitle.
@@ -6916,7 +6916,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpExpandEditor.
   ///
   /// In zh, this message translates to:
-  /// **'展开'**
+  /// **'全屏编辑'**
   String get lpExpandEditor;
 
   /// No description provided for @lpCollapseEditor.
@@ -6976,7 +6976,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpMcApoUnsupported.
   ///
   /// In zh, this message translates to:
-  /// **'System APO 模式下多声道脚本不可用（脚本代码不入 APO 参数块）'**
+  /// **'System APO 模式下多声道脚本不可用'**
   String get lpMcApoUnsupported;
 
   /// No description provided for @lpMcHint.
@@ -6994,7 +6994,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpBtnUnapplied.
   ///
   /// In zh, this message translates to:
-  /// **'未应用'**
+  /// **'应用'**
   String get lpBtnUnapplied;
 
   /// No description provided for @lpBtnCompile.
@@ -7150,19 +7150,19 @@ abstract class AppLocalizations {
   /// No description provided for @lpTabScriptSliders.
   ///
   /// In zh, this message translates to:
-  /// **'参数'**
+  /// **'脚本参数'**
   String get lpTabScriptSliders;
 
   /// No description provided for @lpTabInputChannels.
   ///
   /// In zh, this message translates to:
-  /// **'输入'**
+  /// **'输入声道'**
   String get lpTabInputChannels;
 
   /// No description provided for @lpTabOutputChannels.
   ///
   /// In zh, this message translates to:
-  /// **'输出'**
+  /// **'输出声道'**
   String get lpTabOutputChannels;
 
   /// No description provided for @lpInputTrimHint.
@@ -8640,6 +8640,336 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已加载校准文件'**
   String get noticeDdcLoaded;
+
+  /// No description provided for @libShellRemoveDirConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除该目录？'**
+  String get libShellRemoveDirConfirmTitle;
+
+  /// No description provided for @libShellRemoveDirConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'只是从列表中移除，不会删除磁盘上的文件。'**
+  String get libShellRemoveDirConfirmBody;
+
+  /// No description provided for @libRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除'**
+  String get libRemove;
+
+  /// No description provided for @libResetAllConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前页签的全部数值将恢复默认值。'**
+  String get libResetAllConfirmBody;
+
+  /// No description provided for @libUndo.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销'**
+  String get libUndo;
+
+  /// No description provided for @libReplacedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已替换 {n} 处'**
+  String libReplacedCount(int n);
+
+  /// No description provided for @libSnippetInserted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已插入代码片段'**
+  String get libSnippetInserted;
+
+  /// No description provided for @libEditorFontSmaller.
+  ///
+  /// In zh, this message translates to:
+  /// **'减小字号'**
+  String get libEditorFontSmaller;
+
+  /// No description provided for @libEditorFontBigger.
+  ///
+  /// In zh, this message translates to:
+  /// **'增大字号'**
+  String get libEditorFontBigger;
+
+  /// No description provided for @libLnCol.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {line} 行，第 {col} 列'**
+  String libLnCol(int line, int col);
+
+  /// No description provided for @libSliderValueInput.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入数值'**
+  String get libSliderValueInput;
+
+  /// No description provided for @libSliderValueRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围 {min} – {max}'**
+  String libSliderValueRange(String min, String max);
+
+  /// No description provided for @libConsoleCleared.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出已清空。'**
+  String get libConsoleCleared;
+
+  /// No description provided for @libConsoleErrorExit.
+  ///
+  /// In zh, this message translates to:
+  /// **'[错误] 退出码：{code}'**
+  String libConsoleErrorExit(int code);
+
+  /// No description provided for @libConsoleOk.
+  ///
+  /// In zh, this message translates to:
+  /// **'[正常] 脚本编译成功，实时音频流就绪。'**
+  String get libConsoleOk;
+
+  /// No description provided for @libConsoleSlidersBound.
+  ///
+  /// In zh, this message translates to:
+  /// **'已绑定滑块：{list}'**
+  String libConsoleSlidersBound(String list);
+
+  /// No description provided for @libDspFault.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSP 故障'**
+  String get libDspFault;
+
+  /// No description provided for @libDspBypass.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSP 旁路'**
+  String get libDspBypass;
+
+  /// No description provided for @libDspActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSP 处理中'**
+  String get libDspActive;
+
+  /// No description provided for @libDspStandby.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSP 待机'**
+  String get libDspStandby;
+
+  /// No description provided for @libPdcLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'PDC'**
+  String get libPdcLabel;
+
+  /// No description provided for @libLatProbing.
+  ///
+  /// In zh, this message translates to:
+  /// **'↻ 测定中'**
+  String get libLatProbing;
+
+  /// No description provided for @libLatZeroTip.
+  ///
+  /// In zh, this message translates to:
+  /// **'零算法延迟（直通 / 实时）'**
+  String get libLatZeroTip;
+
+  /// No description provided for @libShellCommonGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'根目录'**
+  String get libShellCommonGroup;
+
+  /// No description provided for @libShellSaveNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'my-script'**
+  String get libShellSaveNameHint;
+
+  /// No description provided for @libShellLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'列表加载失败'**
+  String get libShellLoadFailed;
+
+  /// No description provided for @libRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试'**
+  String get libRetry;
+
+  /// No description provided for @libClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空'**
+  String get libClear;
+
+  /// No description provided for @libApoExample.
+  ///
+  /// In zh, this message translates to:
+  /// **'示例'**
+  String get libApoExample;
+
+  /// No description provided for @libEditorExpandHeight.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开编辑区'**
+  String get libEditorExpandHeight;
+
+  /// No description provided for @libManualCatLanguage.
+  ///
+  /// In zh, this message translates to:
+  /// **'语言结构与段指令'**
+  String get libManualCatLanguage;
+
+  /// No description provided for @libManualCatRegisters.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频流寄存器与常量'**
+  String get libManualCatRegisters;
+
+  /// No description provided for @libManualCatMath.
+  ///
+  /// In zh, this message translates to:
+  /// **'初等数学与高精计算'**
+  String get libManualCatMath;
+
+  /// No description provided for @libManualCatMemory.
+  ///
+  /// In zh, this message translates to:
+  /// **'向量、数组与内存管理'**
+  String get libManualCatMemory;
+
+  /// No description provided for @libManualCatSpectral.
+  ///
+  /// In zh, this message translates to:
+  /// **'傅里叶与频域分析 (FFT/STFT)'**
+  String get libManualCatSpectral;
+
+  /// No description provided for @libManualCatFilter.
+  ///
+  /// In zh, this message translates to:
+  /// **'滤波器与音频 DSP 模块'**
+  String get libManualCatFilter;
+
+  /// No description provided for @libManualCatMatrix.
+  ///
+  /// In zh, this message translates to:
+  /// **'矩阵代数与求解器'**
+  String get libManualCatMatrix;
+
+  /// No description provided for @libManualCatAudioIo.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频文件解码与输出 (I/O)'**
+  String get libManualCatAudioIo;
+
+  /// No description provided for @libManualCatSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'字符串、系统与调试'**
+  String get libManualCatSystem;
+
+  /// No description provided for @libManualEnglishNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'手册正文暂为英文'**
+  String get libManualEnglishNote;
+
+  /// No description provided for @libPathBrowseFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开系统选择器失败，请手动输入路径'**
+  String get libPathBrowseFailed;
+
+  /// No description provided for @libChoiceMustPick.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先做出选择'**
+  String get libChoiceMustPick;
+
+  /// No description provided for @libCompileEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'脚本为空，先写点代码再编译'**
+  String get libCompileEmpty;
+
+  /// No description provided for @libScrollLeft.
+  ///
+  /// In zh, this message translates to:
+  /// **'向左滚动分类'**
+  String get libScrollLeft;
+
+  /// No description provided for @libScrollRight.
+  ///
+  /// In zh, this message translates to:
+  /// **'向右滚动分类'**
+  String get libScrollRight;
+
+  /// No description provided for @libDropdownSelect.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择'**
+  String get libDropdownSelect;
+
+  /// No description provided for @libShellLockedTip.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置只读'**
+  String get libShellLockedTip;
+
+  /// No description provided for @libChannelFL.
+  ///
+  /// In zh, this message translates to:
+  /// **'前左'**
+  String get libChannelFL;
+
+  /// No description provided for @libChannelFR.
+  ///
+  /// In zh, this message translates to:
+  /// **'前右'**
+  String get libChannelFR;
+
+  /// No description provided for @libChannelC.
+  ///
+  /// In zh, this message translates to:
+  /// **'中置'**
+  String get libChannelC;
+
+  /// No description provided for @libChannelLFE.
+  ///
+  /// In zh, this message translates to:
+  /// **'低频效果'**
+  String get libChannelLFE;
+
+  /// No description provided for @libChannelSL.
+  ///
+  /// In zh, this message translates to:
+  /// **'环绕左'**
+  String get libChannelSL;
+
+  /// No description provided for @libChannelSR.
+  ///
+  /// In zh, this message translates to:
+  /// **'环绕右'**
+  String get libChannelSR;
+
+  /// No description provided for @libChannelBL.
+  ///
+  /// In zh, this message translates to:
+  /// **'后左'**
+  String get libChannelBL;
+
+  /// No description provided for @libChannelBR.
+  ///
+  /// In zh, this message translates to:
+  /// **'后右'**
+  String get libChannelBR;
 }
 
 class _AppLocalizationsDelegate

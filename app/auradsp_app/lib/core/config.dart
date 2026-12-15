@@ -111,6 +111,9 @@ class AppConfig {
 
   /// 主页氛围背景（频谱光晕）。关闭后不再构造氛围层，等于零绘制开销。
   bool ambientSpectrum;
+
+  /// EEL2 编辑器字号（UX-LIB-26：触屏 A-/A+ 调节后持久化）。
+  double liveprogEditorFontSize;
   int autoSaveDebounceMs;
 
   /// 关窗行为（第十二轮 A1，此前设置页开关是写死常开的假开关）：
@@ -185,6 +188,7 @@ class AppConfig {
     this.themeId = 'auraDark',
     this.autoRestoreSession = true,
     this.ambientSpectrum = true,
+    this.liveprogEditorFontSize = 12.5,
     this.closeToTray = true,
     this.debugMode = false,
     this.autoSaveDebounceMs = 500,
@@ -285,6 +289,8 @@ class AppConfig {
       themeId: _cfgStr(ui['themeId']) ?? 'auraDark',
       autoRestoreSession: _cfgBool(ui['autoRestoreSession']) ?? true,
       ambientSpectrum: _cfgBool(ui['ambientSpectrum']) ?? true,
+      liveprogEditorFontSize:
+          (_cfgDouble(ui['liveprogEditorFontSize']) ?? 12.5).clamp(9.0, 26.0),
       closeToTray: _cfgBool(ui['closeToTray']) ?? true,
       debugMode: _cfgBool(ui['debugMode']) ?? false,
       autoSaveDebounceMs: _cfgInt(ui['autoSaveDebounceMs']) ?? 500,
@@ -402,6 +408,7 @@ class AppConfig {
           'themeId': themeId,
           'autoRestoreSession': autoRestoreSession,
           'ambientSpectrum': ambientSpectrum,
+          'liveprogEditorFontSize': liveprogEditorFontSize,
           'closeToTray': closeToTray,
           'debugMode': debugMode,
           'autoSaveDebounceMs': autoSaveDebounceMs,

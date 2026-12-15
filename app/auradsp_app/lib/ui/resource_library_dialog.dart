@@ -99,10 +99,13 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
               group: e.group,
               subtitle:
                   '${e.isBuiltin ? l.libShellSourceBuiltin : l.libShellSourceUser}'
-                  ' · ${_fmtSize(e.bytes)}',
+                  ' · ${_fmtSize(e.bytes)} · ${_fmtDate(e.modified)}',
             ))
         .toList(growable: false);
   }
+
+  static String _fmtDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   static String _fmtSize(int bytes) {
     if (bytes < 1024) return '$bytes B';

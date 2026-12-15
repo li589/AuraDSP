@@ -21,6 +21,7 @@ import '../core/debug/debug_trace.dart';
 import '../core/design.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../platform/adapters.dart';
 import 'wheel_scroll.dart';
 import '../engine/auradsp_ffi.dart' show VizBands;
@@ -246,7 +247,20 @@ class PageHeader extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: displayOf(p, size: 30)),
+          // UX-LIB-37：bare 模式同样渲染 trailing，不再静默丢弃。
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: Text(title, style: displayOf(p, size: 30))),
+              if (trailing != null) ...[
+                const SizedBox(width: AuraSpace.lg),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AuraSpace.xxs),
+                  child: trailing!,
+                ),
+              ],
+            ],
+          ),
           const SizedBox(height: AuraSpace.md),
           Row(
             children: [
@@ -1002,7 +1016,13 @@ class AuraSwitch extends StatelessWidget {
     final hitH = context.touchTargetAtLeast(40);
     final traceId = baseControlTraceId(key);
     registerBaseControl(traceId, widget: 'auraSwitch');
-    return MouseRegion(
+    return Semantics(
+      // UX-LIB-21：开关语义（读屏播报开/关与可用态）。
+      button: true,
+      toggled: value,
+      enabled: enabled,
+      onTap: enabled ? () => onChanged!(!value) : null,
+      child: MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1053,6 +1073,7 @@ class AuraSwitch extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -1095,8 +1116,10 @@ class AuraSegmented<T> extends StatelessWidget {
     final n = segments.length;
     final i = segments.indexWhere((s) => s.value == selected);
     // R7-b：触屏整条抬到 44，滑块与文字同步放大（分段控件是输入件，不是装饰）。
-    // dense 模式为卡片内密集排布而设，维持 30 高、不随触屏放大。
-    final h = dense ? 30.0 : context.touchTargetAtLeast(_h);
+    // UX-LIB-18：dense 视觉仍紧凑，但触屏命中高同样抬到 44（指针保持 30）。
+    final h = dense
+        ? context.touchTargetAtLeast(30.0)
+        : context.touchTargetAtLeast(_h);
     // 每个分段一枚 id（`<控件 key>#<序号>`）：整条控件只有一个 key，
     // 定位不到具体点了哪一段。序号口径与 ParamChoiceChips 的 `#idx` 一致。
     final traceId = baseControlTraceId(key);
@@ -1205,6 +1228,14 @@ class AuraSegmented<T> extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                            );
+                            // UX-LIB-21：分段语义（选中态+标签）。
+                            btn = Semantics(
+                              button: true,
+                              selected: k == i,
+                              enabled: enabled,
+                              label: segments[k].label,
+                              child: btn,
                             );
                             final tip = segments[k].tooltip;
                             if (tip != null && tip.isNotEmpty) {
@@ -1350,7 +1381,13 @@ class _AuraChipState extends State<AuraChip>
     final traceId = baseControlTraceId(widget.key);
     registerBaseControl(traceId, widget: 'chip');
 
-    return MouseRegion(
+    return Semantics(
+      // UX-LIB-21：chip 语义（按钮+选中态+标签）。
+      button: widget.onTap != null,
+      selected: widget.selected,
+      enabled: widget.onTap != null,
+      label: widget.label,
+      child: MouseRegion(
       cursor: widget.onTap == null
           ? MouseCursor.defer
           : SystemMouseCursors.click,
@@ -1443,6 +1480,7 @@ class _AuraChipState extends State<AuraChip>
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -1603,12 +1641,13 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
       }
     }
 
-    // 3. 防御性安全值校验：确保选中的 value 在有效项中
+    // 3. UX-LIB-24：value 不在 items 时显示占位，不再冒充首项
+    // （显示值与真实值不符会误导用户以为已选中首项）。
     final effectiveValue =
         (widget.value != null &&
             uniqueItems.any((it) => it.value == widget.value))
         ? widget.value
-        : (uniqueItems.isNotEmpty ? uniqueItems.first.value : null);
+        : null;
 
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -1627,6 +1666,14 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
         child: DropdownButtonHideUnderline(
           child: DropdownButton<T>(
             value: effectiveValue,
+            hint: Text(
+              // 无本地化代理的嵌入场景回落空占位，不抛错。
+              widget.hint ??
+                  AppLocalizations.of(context)?.libDropdownSelect ??
+                  '',
+              style: monoOf(p, size: 12, color: p.textDim),
+              overflow: TextOverflow.ellipsis,
+            ),
             items: uniqueItems,
             onChanged: enabled
                 ? (v) {

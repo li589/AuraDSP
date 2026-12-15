@@ -30,6 +30,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/design.dart';
 import '../core/theme.dart';
+import '../core/ui_helpers.dart';
 import 'aura_dialog.dart';
 
 /// 一个选择项：label 是按钮文案，value 是选中后返回给调用方的值。
@@ -64,6 +65,17 @@ Future<T?> showAuraChoiceDialog<T>({
       return PopScope(
         // 阻塞模式下连系统返回键也拦下，确保「不自动消失」。
         canPop: !blocking,
+        // UX-LIB-43：拦截返回时给轻提示，不让用户以为按键失灵。
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && blocking) {
+            ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
+              SnackBar(
+                content: Text(l10nOf(ctx).libChoiceMustPick),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          }
+        },
         child: AuraDialogConstraints(
           maxWidth: 440,
           maxHeight: 320,
@@ -100,6 +112,8 @@ Future<T?> showAuraChoiceDialog<T>({
                     message,
                     style: TextStyle(color: p.textDim, fontSize: 13, height: 1.5),
                   ),
+            // UX-LIB-43：窄屏/多按钮时 actions 竖排，避免长 label 溢出。
+            actionsOverflowDirection: VerticalDirection.down,
             actions: [
               for (final a in actions)
                 TextButton(

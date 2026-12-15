@@ -827,7 +827,7 @@
   "lpErrInitSyntax": "Syntax error in @init section",
   "lpErrSampleMissing": "Missing @sample section",
   "lpErrSampleSyntax": "Syntax error in @sample section",
-  "lpBlockedByLint": "Fix the flagged structural issues first",
+  "lpBlockedByLint": "Fix the highlighted structural problems before compiling",
   "lpCodeMismatch": "Preset was saved with different script code; slider values may not match",
   "lpCompiling": "Compiling…",
   "lpCompileTook": "Last compile took {t}",
@@ -853,7 +853,7 @@
   "lpRenameTitle": "Rename script",
   "lpCompiledIdle": "Click Apply in toolbar to run",
   "lpLibraryEmpty": "Library is empty — save current code with the name field below",
-  "lpSave": "Save to library",
+  "lpSave": "Saved to library",
   "lpApoDialogTitle": "Import EqualizerAPO Preset (.txt)",
   "lpApoDialogDesc": "Convert EqualizerAPO / Peace parametric EQ text into a high-performance EEL2 script",
   "lpApoOpenFile": "Open .txt file",
@@ -1619,7 +1619,7 @@
   "lpConfirmDiscardBody": "The current script has unsaved modifications. Loading new content will discard these changes. Proceed?",
   "lpConfirmDiscardAction": "Discard & Load",
   "lpConsoleClear": "Clear Output",
-  "lpExpandEditor": "Expand",
+  "lpExpandEditor": "Fullscreen editor",
   "lpCollapseEditor": "Collapse",
   "lpUncompiled": "Uncompiled edits",
   "lpRunningOldCode": "Running previous code",
@@ -1629,10 +1629,10 @@
   "lpTitleEditor": "EEL2 Editor",
   "lpTargetStereo": "Stereo Script",
   "lpTargetMultichannel": "Multichannel Script",
-  "lpMcApoUnsupported": "Multichannel scripts are unavailable in System APO mode (script code is not part of the APO parameter block)",
+  "lpMcApoUnsupported": "Multichannel scripts are unavailable in System APO mode",
   "lpMcHint": "Runs in multichannel mode (channels > 2); reads/writes all 8 channels spl0..spl7",
   "lpBtnApplied": "Applied",
-  "lpBtnUnapplied": "Unapplied",
+  "lpBtnUnapplied": "Apply",
   "lpBtnCompile": "Compile",
   "lpTooltipCompileFirst": "Code modified; compile before applying",
   "lpMenuFile": "File",
@@ -1957,5 +1957,101 @@
   "noticePluginFaultEntryMissing": "Plugin entry point missing",
   "noticePluginFaultLoadFailed": "Plugin failed to load",
   "noticeAudioEndpointFallback": "Audio endpoint ({suffix})",
-  "noticeDdcLoaded": "Calibration file loaded"
+  "noticeDdcLoaded": "Calibration file loaded",
+  "libShellRemoveDirConfirmTitle": "Remove this folder?",
+  "libShellRemoveDirConfirmBody": "This only removes it from the list; files on disk are kept.",
+  "libRemove": "Remove",
+  "libResetAllConfirmBody": "All values on this tab will return to their defaults.",
+  "libUndo": "Undo",
+  "libReplacedCount": "Replaced {n} occurrence(s)",
+  "@libReplacedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "libSnippetInserted": "Snippet inserted",
+  "libEditorFontSmaller": "Decrease font size",
+  "libEditorFontBigger": "Increase font size",
+  "libLnCol": "Ln {line}, Col {col}",
+  "@libLnCol": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "col": {
+        "type": "int"
+      }
+    }
+  },
+  "libSliderValueInput": "Enter value",
+  "libSliderValueRange": "Range {min} – {max}",
+  "@libSliderValueRange": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "libConsoleCleared": "Output cleared.",
+  "libConsoleErrorExit": "[ERROR] Exit code: {code}",
+  "@libConsoleErrorExit": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "libConsoleOk": "[OK] Script compiled successfully. Real-time audio stream ready.",
+  "libConsoleSlidersBound": "Sliders bound: {list}",
+  "@libConsoleSlidersBound": {
+    "placeholders": {
+      "list": {
+        "type": "String"
+      }
+    }
+  },
+  "libDspFault": "DSP FAULT",
+  "libDspBypass": "DSP BYPASS",
+  "libDspActive": "DSP ACTIVE",
+  "libDspStandby": "DSP STANDBY",
+  "libPdcLabel": "PDC",
+  "libLatProbing": "↻ Measuring",
+  "libLatZeroTip": "Zero algorithmic latency (pass-through / real-time)",
+  "libShellCommonGroup": "Root folder",
+  "libShellSaveNameHint": "my-script",
+  "libShellLoadFailed": "Failed to load the list",
+  "libRetry": "Retry",
+  "libClear": "Clear",
+  "libApoExample": "Example",
+  "libEditorExpandHeight": "Expand editor",
+  "libManualCatLanguage": "Language & Sections",
+  "libManualCatRegisters": "Registers & Constants",
+  "libManualCatMath": "Math & Transcendentals",
+  "libManualCatMemory": "Vectors & Memory",
+  "libManualCatSpectral": "FFT & Spectral DSP",
+  "libManualCatFilter": "Filters & Audio DSP",
+  "libManualCatMatrix": "Linear Algebra & Solvers",
+  "libManualCatAudioIo": "Audio File I/O",
+  "libManualCatSystem": "System & Utilities",
+  "libManualEnglishNote": "Manual text is currently in English",
+  "libPathBrowseFailed": "Could not open the system picker; please type the path",
+  "libChoiceMustPick": "Please make a choice first",
+  "libCompileEmpty": "The script is empty; write some code before compiling",
+  "libScrollLeft": "Scroll categories left",
+  "libScrollRight": "Scroll categories right",
+  "libDropdownSelect": "Please select",
+  "libShellLockedTip": "Built-in, read-only",
+  "libChannelFL": "Front Left",
+  "libChannelFR": "Front Right",
+  "libChannelC": "Center",
+  "libChannelLFE": "Low Frequency Effects",
+  "libChannelSL": "Surround Left",
+  "libChannelSR": "Surround Right",
+  "libChannelBL": "Back Left",
+  "libChannelBR": "Back Right"
 }
