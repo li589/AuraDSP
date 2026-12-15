@@ -383,11 +383,11 @@ class MasterStatusConsole extends StatelessWidget {
 
     // 引擎硬件状态与固态 LED 色彩
     final (statusText, ledColor) = switch (engineState) {
-      2 => ('DSP FAULT', p.error),
-      _ when bypass => ('DSP BYPASS', p.warning),
+      2 => (l.libDspFault, p.error),
+      _ when bypass => (l.libDspBypass, p.warning),
       // 活体信号优先于 engineState==0（Android system_fx / root_classic 本地引擎不接线）。
-      _ when live => ('DSP ACTIVE', p.success),
-      _ => ('DSP STANDBY', p.textDim),
+      _ when live => (l.libDspActive, p.success),
+      _ => (l.libDspStandby, p.textDim),
     };
 
     final latColor = LatencyPresenter.color(latencyMs, p);
@@ -469,7 +469,7 @@ class MasterStatusConsole extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'PDC',
+                      l.libPdcLabel,
                       style: monoOf(
                         p,
                         size: 9.0,
@@ -801,7 +801,7 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     );
 
     final String text = switch (effMode) {
-      LatencyMode.probing => '↻ 测定中',
+      LatencyMode.probing => l.libLatProbing,
       LatencyMode.measured => LatencyPresenter.format(widget.latencyMs),
       LatencyMode.estimated => LatencyPresenter.format(widget.latencyMs),
       LatencyMode.zero => LatencyPresenter.format(0.0),
@@ -812,7 +812,7 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
       LatencyMode.probing => l.latTipProbing,
       LatencyMode.measured => l.latTipMeasured(text),
       LatencyMode.estimated => l.latTipEstimated(text),
-      LatencyMode.zero => '零算法延迟（直通 / 实时）',
+      LatencyMode.zero => l.libLatZeroTip,
       LatencyMode.unmeasured => l.latTipUnmeasured,
     };
 

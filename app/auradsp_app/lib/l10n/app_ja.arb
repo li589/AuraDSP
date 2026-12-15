@@ -826,7 +826,7 @@
   "lpErrInitSyntax": "@init セクションの構文エラー",
   "lpErrSampleMissing": "@sample セクションがありません",
   "lpErrSampleSyntax": "@sample セクションの構文エラー",
-  "lpBlockedByLint": "構造上の問題を修正してから適用してください",
+  "lpBlockedByLint": "赤く表示された構造上の問題を修正してからコンパイルしてください",
   "lpCodeMismatch": "プリセット保存時とスクリプトが異なります。スライダー値が対応しない可能性があります",
   "lpCompiling": "コンパイル中…",
   "lpCompileTook": "前回コンパイル {t}",
@@ -852,7 +852,7 @@
   "lpRenameTitle": "スクリプト名変更",
   "lpCompiledIdle": "適用をクリック",
   "lpLibraryEmpty": "ライブラリは空です — 下の名前欄から保存できます",
-  "lpSave": "ライブラリに保存",
+  "lpSave": "ライブラリに保存しました",
   "lpApoDialogTitle": "EqualizerAPO プリセットをインポート (.txt)",
   "lpApoDialogDesc": "EqualizerAPO / Peace パラメトリックEQ設定を高効率なEEL2スクリプトに変換",
   "lpApoOpenFile": ".txt ファイルを開く",
@@ -1618,7 +1618,7 @@
   "lpConfirmDiscardBody": "現在のスクリプトには未保存の変更があります。新しいスクリプトを読み込むと現在の変更は失われます。続行しますか？",
   "lpConfirmDiscardAction": "破棄して読み込む",
   "lpConsoleClear": "出力をクリア",
-  "lpExpandEditor": "拡大",
+  "lpExpandEditor": "全画面編集",
   "lpCollapseEditor": "折りたたむ",
   "lpUncompiled": "未コンパイル",
   "lpRunningOldCode": "前回のコードを実行中",
@@ -1628,10 +1628,10 @@
   "lpTitleEditor": "EEL2 エディタ",
   "lpTargetStereo": "ステレオスクリプト",
   "lpTargetMultichannel": "マルチチャンネルスクリプト",
-  "lpMcApoUnsupported": "System APO モードではマルチチャンネルスクリプトは利用できません（スクリプトは APO パラメータブロックに含まれません）",
+  "lpMcApoUnsupported": "System APO モードではマルチチャンネルスクリプトは使用できません",
   "lpMcHint": "マルチチャンネルモード（チャンネル数 > 2）で動作し、全 8 チャンネル spl0..spl7 を読み書きできます",
   "lpBtnApplied": "適用中",
-  "lpBtnUnapplied": "未適用",
+  "lpBtnUnapplied": "適用",
   "lpBtnCompile": "コンパイル",
   "lpTooltipCompileFirst": "コードが変更されました。適用前にコンパイルしてください",
   "lpMenuFile": "ファイル",
@@ -1665,8 +1665,8 @@
   "lpSlidersCollapse": "パネルを折りたたむ",
   "lpSlidersExpand": "パネルを展開",
   "lpTabScriptSliders": "スクリプトパラメータ",
-  "lpTabInputChannels": "入力チャンネル (8)",
-  "lpTabOutputChannels": "出力チャンネル (8)",
+  "lpTabInputChannels": "入力チャンネル",
+  "lpTabOutputChannels": "出力チャンネル",
   "lpInputTrimHint": "8チャンネル統一アーキテクチャの入力トリムとマスターゲイン",
   "lpOutputGainHint": "8チャンネル後段独立出力ゲイン調整 (-15dB ~ +15dB)",
   "lpResetAll": "すべてリセット",
@@ -1874,5 +1874,50 @@
         "type": "String"
       }
     }
-  }
+  },
+  "libConsoleCleared": "出力をクリアしました。",
+  "libConsoleErrorExit": "[エラー] 終了コード: {code}",
+  "@libConsoleErrorExit": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "libConsoleOk": "[OK] スクリプトのコンパイルに成功しました。",
+  "libConsoleSlidersBound": "バインド済みスライダー: {list}",
+  "@libConsoleSlidersBound": {
+    "placeholders": {
+      "list": {
+        "type": "String"
+      }
+    }
+  },
+  "libDspFault": "DSP 故障",
+  "libDspBypass": "DSP バイパス",
+  "libDspActive": "DSP 処理中",
+  "libDspStandby": "DSP 待機",
+  "libPdcLabel": "PDC",
+  "libLatProbing": "↻ 測定中",
+  "libLatZeroTip": "アルゴリズム遅延ゼロ（パススルー / リアルタイム）",
+  "libShellCommonGroup": "ルートフォルダ",
+  "libShellSaveNameHint": "my-script",
+  "libShellLoadFailed": "リストの読み込みに失敗しました",
+  "libRetry": "再試行",
+  "libClear": "クリア",
+  "libApoExample": "サンプル",
+  "libEditorExpandHeight": "エディタを展開",
+  "libManualCatLanguage": "言語構造とセクション",
+  "libManualCatRegisters": "レジスタと定数",
+  "libManualCatMath": "数学関数",
+  "libManualCatMemory": "ベクトルとメモリ",
+  "libManualCatSpectral": "FFT とスペクトル解析",
+  "libManualCatFilter": "フィルタと DSP",
+  "libManualCatMatrix": "線形代数",
+  "libManualCatAudioIo": "音声ファイル I/O",
+  "libManualCatSystem": "文字列とシステム",
+  "libManualEnglishNote": "マニュアル本文は現在英語です",
+  "libPathBrowseFailed": "システムピッカーを開けませんでした。パスを手入力してください",
+  "libChoiceMustPick": "まず選択してください",
+  "libCompileEmpty": "スクリプトが空です。コードを書いてからコンパイルしてください"
 }

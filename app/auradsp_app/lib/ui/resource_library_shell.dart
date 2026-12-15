@@ -116,7 +116,9 @@ abstract class ResourceLibraryShell extends StatefulWidget {
   /// 条目取数（异步：EEL2 脚本要从磁盘读）。`selectedDir` 仅在
   /// filterEntriesByDir 时有意义。返回 (条目, 跳过数)。
   final Future<({List<ResourceLibraryItem> items, int skipped})> Function(
-      String? selectedDir) entriesProvider;
+    String? selectedDir,
+  )
+  entriesProvider;
 
   /// 是否显示「目录 / 脚本目录」小节标题。EEL2 为 false。
   final bool showDirSectionTitle;
@@ -183,6 +185,7 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   List<ResourceLibraryItem> _entries = const [];
   String? _selectedDir;
   bool _loading = false;
+  bool _loadFailed = false;
   int _skipped = 0;
 
   /// 折叠的分组名集合（默认全部展开）。
@@ -195,7 +198,8 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     super.initState();
     _searchCtrl = TextEditingController();
     if (widget.enableSaveCurrent) {
-      _saveNameCtrl = TextEditingController(text: 'my-script');
+      // UX-LIB-04：保存名默认留空、hint 引导（不再预填硬编码名）。
+      _saveNameCtrl = TextEditingController();
     }
     _selectedDir = widget.initialSelectedDir;
     _reload();
@@ -218,7 +222,10 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
       _selectedDir = _dirs.isEmpty ? null : _dirs.first.path;
     }
     final targetDir = _selectedDir;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
     try {
       final res = await widget.entriesProvider(targetDir);
       if (!mounted || _selectedDir != targetDir) return;
@@ -229,7 +236,13 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
       });
     } catch (e, st) {
       swallow(e, st);
-      if (mounted) setState(() => _loading = false);
+      // UX-LIB-08：加载失败明示 + 可重试，不再静默空列表。
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadFailed = true;
+        });
+      }
     }
   }
 
@@ -243,8 +256,15 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   List<ResourceLibraryItem> get _filtered {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return _entries;
+    // UX-LIB-07：匹配范围扩到副标题/分组/路径。
     return _entries
-        .where((e) => e.name.toLowerCase().contains(q))
+        .where(
+          (e) =>
+              e.name.toLowerCase().contains(q) ||
+              e.subtitle.toLowerCase().contains(q) ||
+              e.group.toLowerCase().contains(q) ||
+              e.path.toLowerCase().contains(q),
+        )
         .toList(growable: false);
   }
 
@@ -279,7 +299,8 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   }
 
   Future<void> _handleSave() async {
-    final name = _saveNameCtrl?.text.trim() ?? '';
+    final typed = _saveNameCtrl?.text.trim() ?? '';
+    final name = typed.isEmpty ? widget.l.libShellSaveNameHint : typed;
     await widget.onSaveCurrent(context, name);
     if (mounted) _reload();
   }
@@ -357,13 +378,23 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (widget.showDirSectionTitle) ...[
-                _sectionTitle(p, Icons.folder_shared_outlined, widget.dirSectionTitle),
+                _sectionTitle(
+                  p,
+                  Icons.folder_shared_outlined,
+                  widget.dirSectionTitle,
+                ),
                 const SizedBox(height: AuraSpace.xs),
               ],
+              // UX-LIB-34：键盘弹出时折叠目录盒，把高度留给条目列表。
+              if (MediaQuery.viewInsetsOf(context).bottom == 0)
               _buildDirList(p),
               const SizedBox(height: AuraSpace.sm),
               if (widget.showEntriesSectionTitle) ...[
-                _sectionTitle(p, Icons.code_rounded, widget.entriesSectionTitle),
+                _sectionTitle(
+                  p,
+                  Icons.code_rounded,
+                  widget.entriesSectionTitle,
+                ),
                 const SizedBox(height: AuraSpace.xs),
               ],
               _buildSearch(p),
@@ -413,7 +444,10 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
         alignment: Alignment.centerLeft,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Text(widget.l.libShellNoDir, style: captionOf(p, color: p.textDim)),
+          child: Text(
+            widget.l.libShellNoDir,
+            style: captionOf(p, color: p.textDim),
+          ),
         ),
       );
     }
@@ -445,11 +479,12 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     final selected = selectable && _selectedDir == d.path;
 
     final row = Container(
-      constraints: BoxConstraints(
-        minHeight: context.touchTargetAtLeast(34),
-      ),
+      constraints: BoxConstraints(minHeight: context.touchTargetAtLeast(34)),
       alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: AuraSpace.sm, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AuraSpace.sm,
+        vertical: 4,
+      ),
       child: Row(
         children: [
           // EEL2 语义：目录是单选筛选器，前面给单选圈。
@@ -482,9 +517,7 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
                 style: monoOf(
                   p,
                   size: 11,
-                  color: exists
-                      ? (selected ? p.accent : p.text)
-                      : p.error,
+                  color: exists ? (selected ? p.accent : p.text) : p.error,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -497,7 +530,11 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
             const SizedBox(width: 4),
             Tooltip(
               message: widget.l.libShellDirInvalid,
-              child: Icon(Icons.warning_amber_rounded, size: 14, color: p.warning),
+              child: Icon(
+                Icons.warning_amber_rounded,
+                size: 14,
+                color: p.warning,
+              ),
             ),
           ],
           // 锁定目录不给移除入口（系统初始 / 安装内置）
@@ -576,6 +613,20 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
         filled: true,
         fillColor: p.panelRaised.withValues(alpha: 0.5),
         prefixIcon: Icon(Icons.search_rounded, size: 18, color: p.textDim),
+        suffixIcon: _query.isEmpty
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.clear_rounded, size: 16),
+                tooltip: widget.l.libClear,
+                constraints: BoxConstraints.tightFor(
+                  width: context.touchTargetAtLeast(32),
+                  height: context.touchTargetAtLeast(32),
+                ),
+                onPressed: () {
+                  _searchCtrl.clear();
+                  setState(() => _query = '');
+                },
+              ),
         hintText: widget.l.libShellSearchHint,
         hintStyle: captionOf(p, color: p.textDim.withValues(alpha: 0.5)),
         contentPadding: const EdgeInsets.symmetric(
@@ -601,19 +652,15 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     final hasCommon = byGroup.containsKey(commonKey);
     final named = byGroup.keys.where((k) => k != commonKey).toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    final out = <({String name, bool isCommon, List<ResourceLibraryItem> items})>[
-      for (final k in named)
-        (name: k, isCommon: false, items: byGroup[k]!),
+    final out =
+        <({String name, bool isCommon, List<ResourceLibraryItem> items})>[
+          for (final k in named) (name: k, isCommon: false, items: byGroup[k]!),
     ];
     // Common 恒排最后（和真实存在的同名子目录区分：isCommon 为 true 才是
     // 「根目录直放」；若用户真有名为 Common 的子目录，它会在 named 里
     // 以 isCommon=false 出现，两者颜色不同）。
     if (hasCommon) {
-      out.add((
-        name: commonKey,
-        isCommon: true,
-        items: byGroup[commonKey]!,
-      ));
+      out.add((name: commonKey, isCommon: true, items: byGroup[commonKey]!));
     }
     return out;
   }
@@ -626,12 +673,32 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
         borderRadius: BorderRadius.circular(AuraRadius.sm),
         border: Border.all(color: p.hairline),
       ),
-      child: _loading
+      child: _loadFailed
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.l.libShellLoadFailed,
+                    style: captionOf(p, color: p.error),
+                  ),
+                  const SizedBox(height: AuraSpace.xs),
+                  OutlinedButton(
+                    onPressed: _reload,
+                    child: Text(widget.l.libRetry),
+                  ),
+                ],
+              ),
+            )
+          : _loading
           ? Center(
               child: SizedBox(
                 width: 24,
                 height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2, color: p.accent),
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: p.accent,
+                ),
               ),
             )
           : filtered.isEmpty
@@ -720,17 +787,14 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
                 const SizedBox(width: AuraSpace.xs),
                 Expanded(
                   child: Text(
-                    group.name,
+                    group.isCommon ? widget.l.libShellCommonGroup : group.name,
                     style: monoOf(p, size: 11.5, color: headerColor),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 // 组内条目数
-                Text(
-                  '$count',
-                  style: captionOf(p, color: p.textDim),
-                ),
+                Text('$count', style: captionOf(p, color: p.textDim)),
               ],
             ),
           ),
@@ -748,7 +812,11 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     bool inCommon, {
     double indent = AuraSpace.lg,
   }) {
-    return InkWell(
+    return Tooltip(
+      // UX-LIB-09：长按看全名与完整路径（触屏无 hover）。
+      message: '${e.name}\n${e.path}',
+      waitDuration: const Duration(milliseconds: 500),
+      child: InkWell(
       onTap: () => widget.onSelectItem(context, e),
       child: Container(
         constraints: BoxConstraints(
@@ -790,6 +858,7 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -811,8 +880,12 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
         isDense: true,
         filled: true,
         fillColor: p.panelRaised.withValues(alpha: 0.5),
-        hintText: 'my-script',
-        hintStyle: monoOf(p, size: 12.5, color: p.textDim.withValues(alpha: 0.5)),
+        hintText: widget.l.libShellSaveNameHint,
+        hintStyle: monoOf(
+          p,
+          size: 12.5,
+          color: p.textDim.withValues(alpha: 0.5),
+        ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AuraSpace.md,
           vertical: AuraSpace.sm,
@@ -825,16 +898,19 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   }
 
   Widget _buildFooter(AuraPalette p) {
-    return Row(
+    // UX-LIB-34：窄屏底栏改 Wrap 折行，不再单行挤爆。
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: AuraSpace.sm,
+      runSpacing: AuraSpace.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (widget.enableSaveCurrent) ...[
+        if (widget.enableSaveCurrent)
           AuraChip(
             widget.saveButtonLabel,
             icon: Icons.save_outlined,
             onTap: _handleSave,
           ),
-          const SizedBox(width: AuraSpace.sm),
-        ],
         OutlinedButton.icon(
           onPressed: _handleImportDir,
           icon: const Icon(Icons.create_new_folder_rounded, size: 15),
@@ -846,7 +922,6 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
             padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
           ),
         ),
-        const Spacer(),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
           style: FilledButton.styleFrom(

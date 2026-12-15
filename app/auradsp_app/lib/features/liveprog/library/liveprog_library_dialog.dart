@@ -176,6 +176,20 @@ class _LiveprogShell extends ResourceLibraryShell {
 
   String? _installDirOf() => model.installBuiltinDir('liveprog');
 
+  static String _statSuffix(String path) {
+    try {
+      final st = File(path).statSync();
+      if (st.type == FileSystemEntityType.notFound) return '';
+      final d = st.modified;
+      final date =
+          '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      final kb = (st.size / 1024).toStringAsFixed(1);
+      return ' · $kb KB · $date';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// 异步加载某目录的脚本（基类 entriesProvider 契约）。
   /// 静态实现：构造初始化列表里引用实例方法会报错。
   static Future<({List<ResourceLibraryItem> items, int skipped})>
@@ -203,7 +217,10 @@ class _LiveprogShell extends ResourceLibraryShell {
                 name: s.name,
                 path: s.path,
                 locked: readOnlyDir,
-                subtitle: s.isExternal ? l.lpLibUserDir : l.lpLibLocalDir,
+                // UX-LIB-09：副标题补大小与修改日期。
+                subtitle:
+                    '${s.isExternal ? l.lpLibUserDir : l.lpLibLocalDir}'
+                    '${_statSuffix(s.path)}',
               ))
           .toList(growable: false),
       skipped: LiveprogLibrary.lastSkipped,

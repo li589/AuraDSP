@@ -306,8 +306,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
         : ((widget.model.lpCode != null && widget.model.lpCode!.isNotEmpty)
               ? widget.model.lpCode!
               : LiveprogLibrary.template);
-    _editorFontSize = widget.model.config.liveprogEditorFontSize
-        .clamp(_kMinFontSize, _kMaxFontSize);
+    _editorFontSize = widget.model.config.liveprogEditorFontSize.clamp(
+      _kMinFontSize,
+      _kMaxFontSize,
+    );
     _code = EelSyntaxTextEditingController(text: initialCode);
     widget.model.addListener(_onModelTick);
     _code.addListener(_onEditorTick);
@@ -343,8 +345,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
         setState(() {
           _compiling = false;
           // APP2-18: 成功回执才清 dirty；失败保持未编译口径。
-          if (_tStatus == 1 && _tError == null &&
-              _pendingCompileCode != null) {
+          if (_tStatus == 1 && _tError == null && _pendingCompileCode != null) {
             _lastCompiledCode = _pendingCompileCode!;
           }
           _pendingCompileCode = null;
@@ -623,7 +624,14 @@ class _LiveprogPageState extends State<LiveprogPage> {
     }
 
     final text = _code.text;
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty) {
+      // UX-LIB-44：空脚本点编译给反馈，不再静默。
+      widget.model.postNotice(
+        l10nOf(context).libCompileEmpty,
+        level: NoticeLevel.warning,
+      );
+      return;
+    }
 
     // 引擎必拒结构问题本地拦截
     final blocking = _issues.where((e) => e.blocking).toList();
@@ -657,8 +665,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
           _compiling = false;
           _pendingCompileCode = null;
         });
-        widget.model.postNotice(l10nOf(context).errIoFailed,
-            level: NoticeLevel.error);
+        widget.model.postNotice(
+          l10nOf(context).errIoFailed,
+          level: NoticeLevel.error,
+        );
       }
       return;
     }
@@ -1009,20 +1019,21 @@ dbg = 0;
                               text: _code.text,
                               style: codeStyle,
                               strutStyle: codeStrut,
-                              textWidth: (box.maxWidth -
+                              textWidth:
+                                  (box.maxWidth -
                                       gutterWidth -
                                       AuraSpace.md * 2)
                                   .clamp(1.0, double.infinity),
                               textScaler: MediaQuery.textScalerOf(context),
-                              fallbackLineAdvance:
-                                  _calculateLineHeight(codeStyle),
+                              fallbackLineAdvance: _calculateLineHeight(
+                                codeStyle,
+                              ),
                             );
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 LineNumberGutter(
-                                  editorScrollCtrl:
-                                      _fullscreenEditorScrollCtrl,
+                                  editorScrollCtrl: _fullscreenEditorScrollCtrl,
                                   metrics: metrics,
                                   errorLines: _code.errorLines,
                                   activeLine: _cursorLine,
@@ -1035,18 +1046,17 @@ dbg = 0;
                                       textSelectionTheme:
                                           TextSelectionThemeData(
                                             cursorColor: p.accent,
-                                            selectionColor: p.accent
-                                                .withValues(alpha: 0.28),
+                                            selectionColor: p.accent.withValues(
+                                              alpha: 0.28,
+                                            ),
                                             selectionHandleColor: p.accent,
                                           ),
                                     ),
                                     child: TextField(
                                       autocorrect: false,
                                       enableSuggestions: false,
-                                      smartDashesType:
-                                          SmartDashesType.disabled,
-                                      smartQuotesType:
-                                          SmartQuotesType.disabled,
+                                      smartDashesType: SmartDashesType.disabled,
+                                      smartQuotesType: SmartQuotesType.disabled,
                                       controller: _code,
                                       focusNode: fullscreenFocus,
                                       scrollController:
@@ -1061,8 +1071,9 @@ dbg = 0;
                                       cursorOpacityAnimates: false,
                                       decoration: const InputDecoration(
                                         border: InputBorder.none,
-                                        contentPadding:
-                                            EdgeInsets.all(AuraSpace.md),
+                                        contentPadding: EdgeInsets.all(
+                                          AuraSpace.md,
+                                        ),
                                       ),
                                       onChanged: (text) {
                                         _onCodeChanged(text);
@@ -1087,9 +1098,7 @@ dbg = 0;
                             const Spacer(),
                             IconButton(
                               tooltip: l.lpEditFormat,
-                              icon: const Icon(
-                                Icons.format_align_left_rounded,
-                              ),
+                              icon: const Icon(Icons.format_align_left_rounded),
                               onPressed: _formatCode,
                             ),
                           ],
@@ -1207,7 +1216,7 @@ dbg = 0;
           p,
           p.warning,
           Icons.edit_note_rounded,
-          '${l.lpUncompiled}$runningOld$tookPart · Ctrl+Enter',
+          '${l.lpUncompiled}$runningOld$tookPart${context.usesTouchInput ? '' : ' · Ctrl+Enter'}',
         );
       }
       if (running) {
@@ -1233,7 +1242,7 @@ dbg = 0;
         p,
         p.textDim,
         Icons.help_outline_rounded,
-        '${l.lpStatusIdle} · Ctrl+Enter',
+        '${l.lpStatusIdle}${context.usesTouchInput ? '' : ' · Ctrl+Enter'}',
       );
     }
     return _capsuleBody(
@@ -1643,7 +1652,14 @@ dbg = 0;
                     //（2026-12-04 用户裁定，与插件/扫描目录同口径）。
                     ScrollTrap(
                       child: Container(
-                        height: _expandedEditor ? 620 : 420,
+                        // UX-LIB-35：矮屏（横屏）编辑器高按屏高比例，
+                        // 不再固定 420 靠整页滚动找光标。
+                        height: _expandedEditor
+                            ? 620
+                            : (MediaQuery.sizeOf(context).height < 600
+                                  ? (MediaQuery.sizeOf(context).height * 0.5)
+                                        .clamp(240.0, 420.0)
+                                  : 420),
                         decoration: BoxDecoration(
                           color: p.panelRaised,
                           borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -1652,9 +1668,12 @@ dbg = 0;
                         child: LayoutBuilder(
                           builder: (context, box) {
                             // 编辑区文本可用宽度 = 内容区 − 大纲栏 − 行号栏 − 左右 contentPadding
+                            // UX-LIB-35：窄屏大纲改覆盖层，不占编辑区宽度。
+                            final inlineOutline =
+                                _showOutline && box.maxWidth >= 600;
                             final editorTextWidth =
                                 (box.maxWidth -
-                                        (_showOutline ? 201.0 : 0.0) -
+                                        (inlineOutline ? 201.0 : 0.0) -
                                         gutterWidth -
                                         AuraSpace.md * 2)
                                     .clamp(1.0, double.infinity);
@@ -1670,7 +1689,7 @@ dbg = 0;
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (_showOutline) ...[
+                                if (inlineOutline) ...[
                                   SizedBox(
                                     width: 200,
                                     child: CodeOutlinePanel(
@@ -1747,8 +1766,10 @@ dbg = 0;
                                           child: TextField(
                         autocorrect: false,
                         enableSuggestions: false,
-                        smartDashesType: SmartDashesType.disabled,
-                        smartQuotesType: SmartQuotesType.disabled,
+                                            smartDashesType:
+                                                SmartDashesType.disabled,
+                                            smartQuotesType:
+                                                SmartQuotesType.disabled,
                                             controller: _code,
                                             focusNode: _editorFocus,
                                             scrollController: _editorScrollCtrl,
@@ -1782,10 +1803,33 @@ dbg = 0;
                         ),
                       ),
                     ),
+                    if (_showOutline && MediaQuery.sizeOf(context).width < 600)
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: 240,
+                        child: Material(
+                          elevation: 6,
+                          color: p.panelRaised,
+                          child: CodeOutlinePanel(
+                            code: _code.text,
+                            activeLine: _cursorLine,
+                            onSelectLine: (line) {
+                              _gotoLine(line);
+                              setState(() => _showOutline = false);
+                            },
+                          ),
+                        ),
+                      ),
                     if ((_editorFontSize - _kDefaultFontSize).abs() > 0.01)
                       Positioned(
                         top: 6,
-                        left: _showOutline ? 206 : 6,
+                        left:
+                            (_showOutline &&
+                                MediaQuery.sizeOf(context).width >= 600)
+                            ? 206
+                            : 6,
                         child: Tooltip(
                           message:
                               '${(_editorFontSize / _kDefaultFontSize * 100).round()}% (${l10nOf(context).liveprogFontReset})',

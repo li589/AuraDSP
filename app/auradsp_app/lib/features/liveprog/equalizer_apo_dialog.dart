@@ -20,6 +20,7 @@ import '../../core/liveprog/rbj_biquad_generator.dart';
 import '../../core/path_memory.dart';
 import '../../core/theme.dart';
 import '../../core/ui_helpers.dart';
+import '../../ui/aura_dialog.dart';
 import '../widgets.dart';
 
 class EqualizerApoDialog extends StatefulWidget {
@@ -58,6 +59,7 @@ class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
 
   ApoConfiguration _parsedConfig = const ApoConfiguration();
   String _generatedCode = '';
+  bool _showAllIssues = false;
 
   @override
   void initState() {
@@ -106,6 +108,24 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
     });
   }
 
+  void _selectInputLine(int line) {
+    final text = _inputCtrl.text;
+    var offset = 0;
+    for (var i = 1; i < line; i++) {
+      final nl = text.indexOf('\n', offset);
+      if (nl < 0) {
+        offset = text.length;
+        break;
+      }
+      offset = nl + 1;
+    }
+    final end = text.indexOf('\n', offset);
+    _inputCtrl.selection = TextSelection(
+      baseOffset: offset,
+      extentOffset: end < 0 ? text.length : end,
+    );
+  }
+
   Future<void> _pickFile() async {
     final l = l10nOf(context);
     final path = await AuraPathPickerDialog.show(
@@ -133,6 +153,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
     final l = l10nOf(context);
 
     return AlertDialog(
+      insetPadding: auraDialogInset(context),
       backgroundColor: p.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AuraRadius.md),
@@ -180,8 +201,9 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       content: Builder(
         builder: (dialogCtx) {
           final size = MediaQuery.sizeOf(dialogCtx);
-          final dialogWidth = (size.width - 64).clamp(320.0, 880.0);
-          final dialogHeight = (size.height - 120).clamp(360.0, 520.0);
+          // UX-LIB-33：下限随视口收缩，横屏矮高不溢出。
+          final dialogWidth = (size.width - 24).clamp(240.0, 880.0);
+          final dialogHeight = (size.height - 160).clamp(220.0, 520.0);
           return SizedBox(
             width: dialogWidth,
             height: dialogHeight,
@@ -203,15 +225,13 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                   child: Row(
                     children: [
                       Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
+                        // UX-LIB-33：状态行改 Wrap 折行，开关不再被横滚藏住。
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 4,
                             children: [
-                              Icon(
-                                Icons.tune_rounded,
-                                size: 14,
-                                color: p.accent,
-                              ),
+                            Icon(Icons.tune_rounded, size: 14, color: p.accent),
                               const SizedBox(width: 6),
                               Text(
                                 l.lpApoFiltersDetected(
@@ -236,16 +256,13 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                               // 声道互换开关
                               InkWell(
                                 onTap: () {
-                                  setState(
-                                    () => _swapChannels = !_swapChannels,
-                                  );
+                                setState(() => _swapChannels = !_swapChannels);
                                   _recompute();
                                 },
                                 borderRadius: BorderRadius.circular(4),
                                 child: Container(
                                   constraints: BoxConstraints(
-                                    minHeight:
-                                        context.touchTargetAtLeast(19),
+                                  minHeight: context.touchTargetAtLeast(19),
                                   ),
                                   alignment: Alignment.center,
                                   padding: const EdgeInsets.symmetric(
@@ -286,8 +303,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                                 borderRadius: BorderRadius.circular(4),
                                 child: Container(
                                   constraints: BoxConstraints(
-                                    minHeight:
-                                        context.touchTargetAtLeast(19),
+                                  minHeight: context.touchTargetAtLeast(19),
                                   ),
                                   alignment: Alignment.center,
                                   padding: const EdgeInsets.symmetric(
@@ -319,8 +335,26 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                             ],
                           ),
                         ),
+                      if (_inputCtrl.text == _defaultExample) ...[
+                        const SizedBox(width: AuraSpace.sm),
+                        Chip(
+                          label: Text(l.libApoExample),
+                          visualDensity: VisualDensity.compact,
                       ),
+                      ],
                       const SizedBox(width: AuraSpace.sm),
+                      IconButton(
+                        tooltip: l.libClear,
+                        icon: const Icon(Icons.clear_rounded, size: 16),
+                        constraints: BoxConstraints.tightFor(
+                          width: context.touchTargetAtLeast(32),
+                          height: context.touchTargetAtLeast(32),
+                        ),
+                        onPressed: () {
+                          _inputCtrl.clear();
+                          _recompute();
+                        },
+                      ),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.file_open_rounded, size: 14),
                         label: Text(l.lpApoOpenFile),
@@ -437,13 +471,33 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                       ),
                       const SizedBox(width: 6),
                       Expanded(
+                        child: InkWell(
+                          // UX-LIB-10：点错误行定位到输入对应行；
+                          // 多条时点开看全部。
+                          onTap: () {
+                            if (_parsedConfig.issues.length > 1 &&
+                                !_showAllIssues) {
+                              setState(() => _showAllIssues = true);
+                            }
+                            _selectInputLine(_parsedConfig.issues.first.line);
+                          },
                         child: Text(
-                          '${l.lpApoParseError(_parsedConfig.issues.first.line, _parsedConfig.issues.first.message)}'
+                            _showAllIssues
+                                ? _parsedConfig.issues
+                                      .map(
+                                        (i) => l.lpApoParseError(
+                                          i.line,
+                                          i.message,
+                                        ),
+                                      )
+                                      .join('\n')
+                                : '${l.lpApoParseError(_parsedConfig.issues.first.line, _parsedConfig.issues.first.message)}'
                           '${_parsedConfig.issues.length > 1 ? " (+${_parsedConfig.issues.length - 1})" : ""}',
                           style: captionOf(p).copyWith(color: p.warning),
-                          maxLines: 1,
+                            maxLines: _showAllIssues ? 6 : 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                      ),
                       ),
                     ] else if (_parsedConfig.activeFilters.isEmpty) ...[
                       Icon(

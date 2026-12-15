@@ -2260,7 +2260,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpErrSampleSyntax => 'Syntax error in @sample section';
 
   @override
-  String get lpBlockedByLint => 'Fix the flagged structural issues first';
+  String get lpBlockedByLint =>
+      'Fix the highlighted structural problems before compiling';
 
   @override
   String get lpCodeMismatch =>
@@ -2302,7 +2303,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Library is empty — save current code with the name field below';
 
   @override
-  String get lpSave => 'Save to library';
+  String get lpSave => 'Saved to library';
 
   @override
   String get lpApoDialogTitle => 'Import EqualizerAPO Preset (.txt)';
@@ -3835,7 +3836,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpConsoleClear => 'Clear Output';
 
   @override
-  String get lpExpandEditor => 'Expand';
+  String get lpExpandEditor => 'Fullscreen editor';
 
   @override
   String get lpCollapseEditor => 'Collapse';
@@ -3866,7 +3867,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpMcApoUnsupported =>
-      'Multichannel scripts are unavailable in System APO mode (script code is not part of the APO parameter block)';
+      'Multichannel scripts are unavailable in System APO mode';
 
   @override
   String get lpMcHint =>
@@ -3876,7 +3877,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpBtnApplied => 'Applied';
 
   @override
-  String get lpBtnUnapplied => 'Unapplied';
+  String get lpBtnUnapplied => 'Apply';
 
   @override
   String get lpBtnCompile => 'Compile';
@@ -4427,4 +4428,105 @@ class AppLocalizationsEn extends AppLocalizations {
   String libSliderValueRange(String min, String max) {
     return 'Range $min – $max';
   }
+
+  @override
+  String get libConsoleCleared => 'Output cleared.';
+
+  @override
+  String libConsoleErrorExit(int code) {
+    return '[ERROR] Exit code: $code';
+  }
+
+  @override
+  String get libConsoleOk =>
+      '[OK] Script compiled successfully. Real-time audio stream ready.';
+
+  @override
+  String libConsoleSlidersBound(String list) {
+    return 'Sliders bound: $list';
+  }
+
+  @override
+  String get libDspFault => 'DSP FAULT';
+
+  @override
+  String get libDspBypass => 'DSP BYPASS';
+
+  @override
+  String get libDspActive => 'DSP ACTIVE';
+
+  @override
+  String get libDspStandby => 'DSP STANDBY';
+
+  @override
+  String get libPdcLabel => 'PDC';
+
+  @override
+  String get libLatProbing => '↻ Measuring';
+
+  @override
+  String get libLatZeroTip =>
+      'Zero algorithmic latency (pass-through / real-time)';
+
+  @override
+  String get libShellCommonGroup => 'Root folder';
+
+  @override
+  String get libShellSaveNameHint => 'my-script';
+
+  @override
+  String get libShellLoadFailed => 'Failed to load the list';
+
+  @override
+  String get libRetry => 'Retry';
+
+  @override
+  String get libClear => 'Clear';
+
+  @override
+  String get libApoExample => 'Example';
+
+  @override
+  String get libEditorExpandHeight => 'Expand editor';
+
+  @override
+  String get libManualCatLanguage => 'Language & Sections';
+
+  @override
+  String get libManualCatRegisters => 'Registers & Constants';
+
+  @override
+  String get libManualCatMath => 'Math & Transcendentals';
+
+  @override
+  String get libManualCatMemory => 'Vectors & Memory';
+
+  @override
+  String get libManualCatSpectral => 'FFT & Spectral DSP';
+
+  @override
+  String get libManualCatFilter => 'Filters & Audio DSP';
+
+  @override
+  String get libManualCatMatrix => 'Linear Algebra & Solvers';
+
+  @override
+  String get libManualCatAudioIo => 'Audio File I/O';
+
+  @override
+  String get libManualCatSystem => 'System & Utilities';
+
+  @override
+  String get libManualEnglishNote => 'Manual text is currently in English';
+
+  @override
+  String get libPathBrowseFailed =>
+      'Could not open the system picker; please type the path';
+
+  @override
+  String get libChoiceMustPick => 'Please make a choice first';
+
+  @override
+  String get libCompileEmpty =>
+      'The script is empty; write some code before compiling';
 }

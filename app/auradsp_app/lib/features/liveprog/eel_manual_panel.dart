@@ -189,9 +189,21 @@ class _EelManualPanelState extends State<EelManualPanel> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
-    final isZh = Localizations.localeOf(context).languageCode
-        .toLowerCase()
-        .startsWith('zh');
+    final lang = Localizations.localeOf(context).languageCode.toLowerCase();
+    final isZh = lang.startsWith('zh');
+    final isJa = lang.startsWith('ja');
+    // UX-LIB-11：分类名三语（正文暂英/中，日文界面明示）。
+    String catLabel(EelManualCategory cat) => switch (cat) {
+      EelManualCategory.language => l.libManualCatLanguage,
+      EelManualCategory.registers => l.libManualCatRegisters,
+      EelManualCategory.math => l.libManualCatMath,
+      EelManualCategory.memory => l.libManualCatMemory,
+      EelManualCategory.spectral => l.libManualCatSpectral,
+      EelManualCategory.filter => l.libManualCatFilter,
+      EelManualCategory.matrix => l.libManualCatMatrix,
+      EelManualCategory.audioIo => l.libManualCatAudioIo,
+      EelManualCategory.system => l.libManualCatSystem,
+    };
 
     return Container(
       decoration: BoxDecoration(
@@ -225,6 +237,17 @@ class _EelManualPanelState extends State<EelManualPanel> {
                     Icon(Icons.menu_book_rounded, size: 18, color: p.accent),
                     const SizedBox(width: AuraSpace.xs),
                     Text(l.lpManual, style: sectionOf(p)),
+                    if (isJa) ...[
+                      const SizedBox(width: AuraSpace.xs),
+                      Flexible(
+                        child: Text(
+                          l.libManualEnglishNote,
+                          style: captionOf(p, color: p.textDim),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                     const Spacer(),
                     Text(
                       '${_filteredEntries.length} / ${EelManualRegistry.entries.length}',
@@ -347,7 +370,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                                       in EelManualCategory.values) ...[
                                     const SizedBox(width: 2),
                                     _CategoryTabItem(
-                                      title: isZh ? cat.labelZh : cat.labelEn,
+                                      title: catLabel(cat),
                                       count: EelManualRegistry.entries
                                           .where((e) => e.category == cat)
                                           .length,
@@ -396,9 +419,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                             ? entry.summaryZh
                             : entry.summaryEn;
                         final desc = isZh ? entry.descZh : entry.descEn;
-                        final catName = isZh
-                            ? entry.category.labelZh
-                            : entry.category.labelEn;
+                        final catName = catLabel(entry.category);
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: AuraSpace.xs),
@@ -434,8 +455,12 @@ class _EelManualPanelState extends State<EelManualPanel> {
                                           children: [
                                             Row(
                                               children: [
-                                                Text(
+                                                Flexible(
+                                                  child: Text(
                                                   entry.name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                   style:
                                                       monoOf(
                                                         p,
@@ -445,6 +470,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                                                         fontWeight:
                                                             FontWeight.bold,
                                                       ),
+                                                ),
                                                 ),
                                                 const SizedBox(width: 8),
                                                 Container(

@@ -18,24 +18,35 @@ import '../../../l10n/gen/app_localizations.dart';
 import '../eel_editor_support.dart';
 
 /// APP2-67: 枚举值域为 minVal + index*step，索引须扣除 minVal。
-int enumIndexForValue(double value,
-    {required double minVal, required double step, required int count}) {
+int enumIndexForValue(
+  double value, {
+  required double minVal,
+  required double step,
+  required int count,
+}) {
   if (count <= 0) return 0;
   final s = step.isFinite && step > 0 ? step : 1.0;
   if (!value.isFinite || !minVal.isFinite) return 0;
   return ((value - minVal) / s).round().clamp(0, count - 1);
 }
 
-double enumValueForIndex(int index,
-    {required double minVal, required double step}) {
+double enumValueForIndex(
+  int index, {
+  required double minVal,
+  required double step,
+}) {
   final s = step.isFinite && step > 0 ? step : 1.0;
   final base = minVal.isFinite ? minVal : 0.0;
   return base + index * s;
 }
 
 /// APP2-68: 步长网格以 minVal 为锚；非有限输入安全降级。
-double snapSliderValue(double raw,
-    {required double minVal, required double maxVal, required double step}) {
+double snapSliderValue(
+  double raw, {
+  required double minVal,
+  required double maxVal,
+  required double step,
+}) {
   final lo = minVal.isFinite ? minVal : 0.0;
   var hi = maxVal.isFinite ? maxVal : lo + 1.0;
   if (hi < lo) hi = lo;
@@ -693,12 +704,7 @@ Future<double?> _promptSliderValue(
                 Navigator.of(ctx).pop(double.tryParse(v.trim())),
           ),
           const SizedBox(height: 6),
-          Text(
-            l.libSliderValueRange(
-              minVal.toString(),
-              maxVal.toString(),
-            ),
-          ),
+          Text(l.libSliderValueRange(minVal.toString(), maxVal.toString())),
         ],
       ),
       actions: [
@@ -754,15 +760,16 @@ class _LpSliderRow extends StatelessWidget {
 
     // 枚举选项下拉框交互
     if (isEnum) {
-      final selectedInt = enumIndexForValue(currentVal,
-          minVal: minVal, step: meta.step, count: meta.enumOptions.length);
-      return Padding(
-        padding: const EdgeInsets.only(bottom: AuraSpace.xs + 2),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 150,
-              child: Column(
+      final selectedInt = enumIndexForValue(
+        currentVal,
+        minVal: minVal,
+        step: meta.step,
+        count: meta.enumOptions.length,
+      );
+      // UX-LIB-36：窄屏枚举行改上下布局（与数值行同口径），
+      // 下拉不再被固定标签挤到约 80dp。
+      final compactEnum = context.isCompactWidth;
+      final enumLabel = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -778,12 +785,9 @@ class _LpSliderRow extends StatelessWidget {
                   ),
                   Text(rawName, style: monoOf(p, size: 9.5, color: p.textDim)),
                 ],
-              ),
-            ),
-            const SizedBox(width: AuraSpace.sm),
-            Expanded(
-              child: Container(
-                height: 32,
+      );
+      final enumDropdown = Container(
+        height: context.touchTargetAtLeast(32),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(
                   color: p.panel,
@@ -814,15 +818,15 @@ class _LpSliderRow extends StatelessWidget {
                     ],
                     onChanged: (newIdx) {
                       if (newIdx != null) {
-                        onChanged(enumValueForIndex(newIdx, minVal: minVal, step: meta.step));
+                onChanged(
+                  enumValueForIndex(newIdx, minVal: minVal, step: meta.step),
+                );
                       }
                     },
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(width: AuraSpace.sm),
-            SizedBox(
+      );
+      final enumIndex = SizedBox(
               width: 50,
               child: Text(
                 '#$selectedInt',
@@ -833,7 +837,30 @@ class _LpSliderRow extends StatelessWidget {
                   color: p.accent,
                 ).copyWith(fontWeight: FontWeight.bold),
               ),
+      );
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AuraSpace.xs + 2),
+        child: compactEnum
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: enumLabel),
+                      enumIndex,
+                    ],
             ),
+                  const SizedBox(height: 4),
+                  enumDropdown,
+                ],
+              )
+            : Row(
+                children: [
+                  SizedBox(width: 150, child: enumLabel),
+                  const SizedBox(width: AuraSpace.sm),
+                  Expanded(child: enumDropdown),
+                  const SizedBox(width: AuraSpace.sm),
+                  enumIndex,
           ],
         ),
       );
@@ -888,8 +915,14 @@ class _LpSliderRow extends StatelessWidget {
               max: maxVal,
               divisions: divisions,
               onChanged: (raw) {
-                onChanged(snapSliderValue(raw,
-                    minVal: minVal, maxVal: maxVal, step: meta.step));
+                onChanged(
+                  snapSliderValue(
+                    raw,
+                    minVal: minVal,
+                    maxVal: maxVal,
+                    step: meta.step,
+                  ),
+                );
               },
             ),
           );
@@ -906,12 +939,18 @@ class _LpSliderRow extends StatelessWidget {
                   display: valueDisplay,
                 );
                 if (v != null) {
-                  onChanged(snapSliderValue(v,
-                      minVal: minVal, maxVal: maxVal, step: meta.step));
+                  onChanged(
+                    snapSliderValue(
+                      v,
+                      minVal: minVal,
+                      maxVal: maxVal,
+                      step: meta.step,
+                    ),
+                  );
                 }
               },
-              onDoubleTap: () => onChanged(meta.defaultVal
-                  .clamp(minVal, maxVal)),
+              onDoubleTap: () =>
+                  onChanged(meta.defaultVal.clamp(minVal, maxVal)),
               child: Container(
                 constraints: BoxConstraints(
                   minHeight: context.touchTargetAtLeast(20),

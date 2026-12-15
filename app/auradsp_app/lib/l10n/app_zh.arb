@@ -1012,7 +1012,7 @@
   "lpErrInitSyntax": "@init 段语法错误",
   "lpErrSampleMissing": "缺少 @sample 段",
   "lpErrSampleSyntax": "@sample 段语法错误",
-  "lpBlockedByLint": "先修复标红的结构问题再应用",
+  "lpBlockedByLint": "先修复标红的结构问题再编译",
   "lpCodeMismatch": "预设存档时的脚本与当前代码不一致，滑块值可能对不上号",
   "lpCompiling": "编译中…",
   "lpCompileTook": "上次编译耗时 {t}",
@@ -1038,7 +1038,7 @@
   "lpRenameTitle": "重命名脚本",
   "lpCompiledIdle": "点击顶栏应用生效",
   "lpLibraryEmpty": "库为空 — 用下方名称框保存当前代码",
-  "lpSave": "保存到库",
+  "lpSave": "已保存到库",
   "lpApoDialogTitle": "导入 EqualizerAPO 预设 (.txt)",
   "lpApoDialogDesc": "将 EqualizerAPO / Peace 参量均衡文本转换为高性能 EEL2 脚本",
   "lpApoOpenFile": "打开 .txt 文件",
@@ -1800,7 +1800,7 @@
   "lpConfirmDiscardBody": "当前脚本包含未保存的修改。加载新内容将覆盖现有修改。是否继续？",
   "lpConfirmDiscardAction": "放弃并覆盖",
   "lpConsoleClear": "清空控制台",
-  "lpExpandEditor": "展开",
+  "lpExpandEditor": "全屏编辑",
   "lpCollapseEditor": "收起",
   "lpUncompiled": "未编译修改",
   "lpRunningOldCode": "当前应用旧代码",
@@ -1810,10 +1810,10 @@
   "lpTitleEditor": "EEL2 编辑器",
   "lpTargetStereo": "立体声脚本",
   "lpTargetMultichannel": "多声道脚本",
-  "lpMcApoUnsupported": "System APO 模式下多声道脚本不可用（脚本代码不入 APO 参数块）",
+  "lpMcApoUnsupported": "System APO 模式下多声道脚本不可用",
   "lpMcHint": "多声道模式（声道数 > 2）下运行，可读写全部 8 个声道 spl0..spl7",
   "lpBtnApplied": "已应用",
-  "lpBtnUnapplied": "未应用",
+  "lpBtnUnapplied": "应用",
   "lpBtnCompile": "编译",
   "lpTooltipCompileFirst": "代码已修改，需先编译后方可应用",
   "lpMenuFile": "文件",
@@ -1846,9 +1846,9 @@
   "lpLibSaveCurrent": "保存当前",
   "lpSlidersCollapse": "收起面板",
   "lpSlidersExpand": "展开面板",
-  "lpTabScriptSliders": "参数",
-  "lpTabInputChannels": "输入",
-  "lpTabOutputChannels": "输出",
+  "lpTabScriptSliders": "脚本参数",
+  "lpTabInputChannels": "输入声道",
+  "lpTabOutputChannels": "输出声道",
   "lpInputTrimHint": "8 声道统一架构输入前级平衡与主增益",
   "lpOutputGainHint": "8 声道后级独立输出增益补偿 (-15dB ~ +15dB)",
   "lpResetAll": "全部复位",
@@ -2070,5 +2070,50 @@
         "type": "String"
       }
     }
-  }
+  },
+  "libConsoleCleared": "输出已清空。",
+  "libConsoleErrorExit": "[错误] 退出码：{code}",
+  "@libConsoleErrorExit": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "libConsoleOk": "[正常] 脚本编译成功，实时音频流就绪。",
+  "libConsoleSlidersBound": "已绑定滑块：{list}",
+  "@libConsoleSlidersBound": {
+    "placeholders": {
+      "list": {
+        "type": "String"
+      }
+    }
+  },
+  "libDspFault": "DSP 故障",
+  "libDspBypass": "DSP 旁路",
+  "libDspActive": "DSP 处理中",
+  "libDspStandby": "DSP 待机",
+  "libPdcLabel": "PDC",
+  "libLatProbing": "↻ 测定中",
+  "libLatZeroTip": "零算法延迟（直通 / 实时）",
+  "libShellCommonGroup": "根目录",
+  "libShellSaveNameHint": "my-script",
+  "libShellLoadFailed": "列表加载失败",
+  "libRetry": "重试",
+  "libClear": "清空",
+  "libApoExample": "示例",
+  "libEditorExpandHeight": "展开编辑区",
+  "libManualCatLanguage": "语言结构与段指令",
+  "libManualCatRegisters": "音频流寄存器与常量",
+  "libManualCatMath": "初等数学与高精计算",
+  "libManualCatMemory": "向量、数组与内存管理",
+  "libManualCatSpectral": "傅里叶与频域分析 (FFT/STFT)",
+  "libManualCatFilter": "滤波器与音频 DSP 模块",
+  "libManualCatMatrix": "矩阵代数与求解器",
+  "libManualCatAudioIo": "音频文件解码与输出 (I/O)",
+  "libManualCatSystem": "字符串、系统与调试",
+  "libManualEnglishNote": "手册正文暂为英文",
+  "libPathBrowseFailed": "打开系统选择器失败，请手动输入路径",
+  "libChoiceMustPick": "请先做出选择",
+  "libCompileEmpty": "脚本为空，先写点代码再编译"
 }

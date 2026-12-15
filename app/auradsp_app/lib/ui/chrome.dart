@@ -246,7 +246,20 @@ class PageHeader extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: displayOf(p, size: 30)),
+          // UX-LIB-37：bare 模式同样渲染 trailing，不再静默丢弃。
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: Text(title, style: displayOf(p, size: 30))),
+              if (trailing != null) ...[
+                const SizedBox(width: AuraSpace.lg),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AuraSpace.xxs),
+                  child: trailing!,
+                ),
+              ],
+            ],
+          ),
           const SizedBox(height: AuraSpace.md),
           Row(
             children: [

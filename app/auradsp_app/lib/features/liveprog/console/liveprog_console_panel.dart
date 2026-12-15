@@ -171,17 +171,17 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
           const SizedBox(height: AuraSpace.xs),
           if (_cleared)
             Text(
-              '> Output cleared.',
+              '> ${l.libConsoleCleared}',
               style: monoOf(p, size: 10.5, color: p.textDim),
             )
           else if (widget.isCompiling)
             Text(
-              '> Compiling script...',
+              '> ${l.lpCompilingScript}',
               style: monoOf(p, size: 11, color: p.accent),
             )
           else if (hasErr) ...[
             Text(
-              '> [ERROR] Exit code: $st',
+              '> ${l.libConsoleErrorExit(st)}',
               style: monoOf(p, size: 11, color: p.error),
             ),
             const SizedBox(height: 2),
@@ -194,12 +194,12 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
             )
           else ...[
             Text(
-              '> [OK] Script compiled successfully. Real-time audio stream ready.',
+              '> ${l.libConsoleOk}',
               style: monoOf(p, size: 11, color: p.success),
             ),
             if (widget.activeSliders.isNotEmpty)
               Text(
-                '> Sliders bound: ${widget.activeSliders.keys.map((k) => 'slider$k').join(', ')}',
+                '> ${l.libConsoleSlidersBound(widget.activeSliders.keys.map((k) => 'slider$k').join(', '))}',
                 style: monoOf(p, size: 10.5, color: p.textDim),
               ),
           ],

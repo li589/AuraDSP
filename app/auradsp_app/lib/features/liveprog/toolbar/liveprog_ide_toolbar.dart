@@ -247,7 +247,7 @@ class LiveprogIdeToolbar extends StatelessWidget {
 
         // 辅助：编辑器高度展开/收起
         AuraChip(
-          isEditorExpanded ? l.lpCollapseEditor : l.lpExpandEditor,
+          isEditorExpanded ? l.lpCollapseEditor : l.libEditorExpandHeight,
           icon: isEditorExpanded
               ? Icons.unfold_less_rounded
               : Icons.unfold_more_rounded,
