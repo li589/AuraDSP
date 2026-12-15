@@ -1065,6 +1065,26 @@ def main() -> int:
     fp = content_fingerprint(planned)
     if sync_content_version(fp):
         print("   已 bump milkdrop_builtins.dart 的 _contentVersion（落盘将重写）")
+
+    # 2026-12-16：清理 Flutter 资产目录里的**空分类目录**。
+    # 分类重排后旧目录（如 05_grid / 06_particles）会变成空壳，而
+    # `sync_milkdrop_assets.py` 只镜像文件、Windows 构建的 staging 又
+    # 会从上一次 dist 继承这些空目录，最终打进包里。这里兜底删掉。
+    app_assets = ROOT / "app" / "auradsp_app" / "assets" / "milkdrop"
+    pruned = 0
+    if app_assets.is_dir():
+        for d in sorted(app_assets.iterdir()):
+            if not d.is_dir():
+                continue
+            if any(d.iterdir()):
+                continue
+            try:
+                d.rmdir()
+                pruned += 1
+            except OSError:
+                pass
+    if pruned:
+        print(f"   已清理 {pruned} 个空的分类目录（app assets）")
     for cat in cats:
         n = sum(1 for p in planned if p.parent.name == cat)
         print(f"   {cat}  ({CATEGORY_TITLES[cat]})  {n} 个")
