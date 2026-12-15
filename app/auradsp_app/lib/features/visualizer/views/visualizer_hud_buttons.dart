@@ -26,65 +26,73 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
     final p = paletteOf(context);
     final l = l10nOf(context);
 
-    final title =
+    var title =
         (selectedStyle == VisualizerStyle.projectM &&
             activeMilkdropPresetName != null &&
             activeMilkdropPresetName!.isNotEmpty)
         ? activeMilkdropPresetName!
         : selectedStyle.labelOf(l);
+    // UX-VIZ-11：解析层回退名走 l10n 显示。
+    if (title == 'Unknown Preset') title = l.vizUnknownPreset;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AuraRadius.sm),
-      child: AnimatedContainer(
-        duration: AuraDur.fast,
-        constraints: BoxConstraints(minHeight: context.touchTargetAtLeast(30)),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: isOpen
-              ? p.accent.withValues(alpha: 0.18)
-              : p.panelRaised.withValues(alpha: 0.7),
-          borderRadius: BorderRadius.circular(AuraRadius.sm),
-          border: Border.all(
-            color: isOpen
-                ? p.accent.withValues(alpha: 0.8)
-                : p.hairline.withValues(alpha: 0.8),
-            width: 1,
+    // UX-VIZ-18：长预设名截断时 tooltip 给全名。
+    return Tooltip(
+      message: title,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        child: AnimatedContainer(
+          duration: AuraDur.fast,
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(30),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              selectedStyle == VisualizerStyle.projectM
-                  ? Icons.auto_awesome_motion_rounded
-                  : selectedStyle.icon,
-              size: 16,
-              color: p.accent,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: isOpen
+                ? p.accent.withValues(alpha: 0.18)
+                : p.panelRaised.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(AuraRadius.sm),
+            border: Border.all(
+              color: isOpen
+                  ? p.accent.withValues(alpha: 0.8)
+                  : p.hairline.withValues(alpha: 0.8),
+              width: 1,
             ),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: p.text,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                selectedStyle == VisualizerStyle.projectM
+                    ? Icons.auto_awesome_motion_rounded
+                    : selectedStyle.icon,
+                size: 16,
+                color: p.accent,
+              ),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.text,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 6),
-            Icon(
-              isOpen
-                  ? Icons.keyboard_arrow_up_rounded
-                  : Icons.keyboard_arrow_down_rounded,
-              size: 16,
-              color: p.textDim,
-            ),
-          ],
+              const SizedBox(width: 6),
+              Icon(
+                isOpen
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                size: 16,
+                color: p.textDim,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -326,59 +334,70 @@ class MilkdropPresetMenuItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    final l = l10nOf(context);
+    final displayName = preset.name == 'Unknown Preset'
+        ? l.vizUnknownPreset
+        : preset.name;
+    final hasAuthor = preset.author != 'Unknown' && preset.author.isNotEmpty;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AuraRadius.sm),
-      child: Container(
-        constraints: BoxConstraints(minHeight: context.touchTargetAtLeast(38)),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? p.accent.withValues(alpha: 0.16)
-              : Colors.transparent,
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.auto_awesome_motion_rounded,
-              size: 15,
-              color: isSelected ? p.accent : p.textDim,
-            ),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    preset.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                      color: isSelected ? p.accent : p.text,
-                    ),
-                  ),
-                  if (preset.author != 'Unknown' && preset.author.isNotEmpty)
+    // UX-VIZ-18：长名截断时 tooltip 给全名+作者。
+    return Tooltip(
+      message: hasAuthor ? '$displayName\n${preset.author}' : displayName,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(38),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? p.accent.withValues(alpha: 0.16)
+                : Colors.transparent,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.auto_awesome_motion_rounded,
+                size: 15,
+                color: isSelected ? p.accent : p.textDim,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      preset.author,
+                      displayName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 10,
-                        color: p.textDim.withValues(alpha: 0.8),
+                        fontSize: 12,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                        color: isSelected ? p.accent : p.text,
                       ),
                     ),
-                ],
+                    if (hasAuthor)
+                      Text(
+                        preset.author,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: p.textDim.withValues(alpha: 0.8),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            if (isSelected)
-              Icon(Icons.check_rounded, size: 15, color: p.accent),
-          ],
+              if (isSelected)
+                Icon(Icons.check_rounded, size: 15, color: p.accent),
+            ],
+          ),
         ),
       ),
     );

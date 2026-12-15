@@ -788,7 +788,7 @@
   "visualizerStyleAurora": "オーロラリボン",
   "visualizerStyleTunnel": "ネオンタワー",
   "visualizerStyleHarmonicWarp": "ハーモニック・ワープ",
-  "visualizerStyleMilkdrop": "MilkDrop",
+  "visualizerStyleMilkdrop": "MilkDrop（シミュレーション）",
   "visualizerStyleFluid": "流体力学",
   "visualizerStyleTornado": "パーティクル竜巻",
   "visualizerStyleNebulaFlow": "星雲",
@@ -803,7 +803,7 @@
   "visualizerEngineNativeActive": "libprojectM ハードウェアアクセラレーション",
   "visualizerEngineFallbackActive": "内蔵プロシージャルシミュレーション",
   "visualizerDrawerSectionStyle": "ビジュアライザスタイル＆プリセット",
-  "visualizerMilkdropPresetEmpty": "上のボタンから .milk プリセットやフォルダをインポート",
+  "visualizerMilkdropPresetEmpty": "下のボタンから .milk プリセットやフォルダをインポート",
   "visualizerMilkdropPresetBuiltin": "内蔵",
   "visualizerThemeSystem": "システムテーマ",
   "visualizerThemeNeonCyber": "サイバーネオン",
@@ -1839,5 +1839,12 @@
   "vizResetConfirmTitle": "リセットしますか？",
   "vizResetConfirmBody": "調整パラメーターが出荷時設定に戻ります。この操作は取り消せません。",
   "vizResetFollowGlobalBody": "このスタイルの個別設定が消去され、グローバル設定に従うようになります。この操作は取り消せません。",
-  "vizLyricsBackToCurrent": "現在の行に戻る"
+  "vizLyricsBackToCurrent": "現在の行に戻る",
+  "vizMilkdropLooseCategory": "直接インポート",
+  "vizUnknownPreset": "無題のプリセット",
+  "vizNoLyricsLoaded": "歌詞が読み込まれていません",
+  "vizLrcLoadFailed": "この歌詞ファイルを読み込めませんでした。別の .lrc ファイルをお試しください",
+  "vizMilkdropImportEmpty": "このフォルダに .milk プリセットが見つかりません",
+  "vizNoAudioHint": "音楽を再生すると動き出します。静かなままならエンジンがオンか確認してください",
+  "visualizerPresetLoadFailed": "このプリセットを読み込めませんでした。代わりのエフェクトで表示しています。別のプリセットをお試しください"
 }

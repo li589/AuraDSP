@@ -2139,7 +2139,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerStyleHarmonicWarp => 'Harmonic Warp';
 
   @override
-  String get visualizerStyleMilkdrop => 'MilkDrop';
+  String get visualizerStyleMilkdrop => 'MilkDrop (Simulated)';
 
   @override
   String get visualizerStyleFluid => 'Fluid Dynamics';
@@ -2189,7 +2189,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visualizerMilkdropPresetEmpty =>
-      'Import .milk preset scripts or folders using the buttons above';
+      'Import .milk preset scripts or folders using the buttons below';
 
   @override
   String get visualizerMilkdropPresetBuiltin => 'Built-in';
@@ -4397,4 +4397,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vizLyricsBackToCurrent => 'Back to current line';
+
+  @override
+  String get vizMilkdropLooseCategory => 'Imported files';
+
+  @override
+  String get vizUnknownPreset => 'Untitled preset';
+
+  @override
+  String get vizNoLyricsLoaded => 'No lyrics loaded';
+
+  @override
+  String get vizLrcLoadFailed =>
+      'That lyrics file couldn\'t be read — try another .lrc file';
+
+  @override
+  String get vizMilkdropImportEmpty => 'No .milk presets found in that folder';
+
+  @override
+  String get vizNoAudioHint =>
+      'Play some music and this stage comes alive; if it stays still, check the engine is on';
 }

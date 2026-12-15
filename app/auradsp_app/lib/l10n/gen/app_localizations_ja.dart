@@ -2035,7 +2035,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerStyleHarmonicWarp => 'ハーモニック・ワープ';
 
   @override
-  String get visualizerStyleMilkdrop => 'MilkDrop';
+  String get visualizerStyleMilkdrop => 'MilkDrop（シミュレーション）';
 
   @override
   String get visualizerStyleFluid => '流体力学';
@@ -2056,7 +2056,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerPickMilkdropFile => 'プリセットファイルを開く (.milk)';
 
   @override
-  String get visualizerPresetLoadFailed => '这个预设没能加载出来，先用备用效果显示，换个预设试试';
+  String get visualizerPresetLoadFailed =>
+      'このプリセットを読み込めませんでした。代わりのエフェクトで表示しています。別のプリセットをお試しください';
 
   @override
   String get visualizerPickMilkdropFolder => 'プリセットフォルダをインポート';
@@ -2083,7 +2084,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerDrawerSectionStyle => 'ビジュアライザスタイル＆プリセット';
 
   @override
-  String get visualizerMilkdropPresetEmpty => '上のボタンから .milk プリセットやフォルダをインポート';
+  String get visualizerMilkdropPresetEmpty => '下のボタンから .milk プリセットやフォルダをインポート';
 
   @override
   String get visualizerMilkdropPresetBuiltin => '内蔵';
@@ -4227,4 +4228,22 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get vizLyricsBackToCurrent => '現在の行に戻る';
+
+  @override
+  String get vizMilkdropLooseCategory => '直接インポート';
+
+  @override
+  String get vizUnknownPreset => '無題のプリセット';
+
+  @override
+  String get vizNoLyricsLoaded => '歌詞が読み込まれていません';
+
+  @override
+  String get vizLrcLoadFailed => 'この歌詞ファイルを読み込めませんでした。別の .lrc ファイルをお試しください';
+
+  @override
+  String get vizMilkdropImportEmpty => 'このフォルダに .milk プリセットが見つかりません';
+
+  @override
+  String get vizNoAudioHint => '音楽を再生すると動き出します。静かなままならエンジンがオンか確認してください';
 }

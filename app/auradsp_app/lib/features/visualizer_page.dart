@@ -29,6 +29,7 @@ import '../core/error_sink.dart';
 import '../core/io/builtin_dirs.dart';
 import '../core/io/resource_gate.dart';
 import '../core/nav.dart';
+import '../core/notice.dart';
 import '../core/path_memory.dart';
 import '../core/state.dart';
 import '../core/ui_helpers.dart';
@@ -298,10 +299,16 @@ class _VisualizerPageState extends State<VisualizerPage> {
 
     // 读取统一经 ResourceGate（大小/编码/坏文件策略单点）。
     final read = ResourceGate.readText(path);
-    if (!read.ok) return;
+    if (!read.ok) {
+      // UX-VIZ-13：读失败不再静默，用户能区分没点上与文件有问题。
+      widget.model.postNotice(l.vizLrcLoadFailed, level: NoticeLevel.warning);
+      return;
+    }
     final doc = LrcParser.parse(read.text!);
     if (doc.isNotEmpty) {
       _mediaSync.loadLyricDocument(doc);
+    } else {
+      widget.model.postNotice(l.vizLrcLoadFailed, level: NoticeLevel.warning);
     }
   }
 
@@ -483,7 +490,14 @@ class _VisualizerPageState extends State<VisualizerPage> {
     for (final preset in presets) {
       MilkdropPreset.remember(preset);
     }
-    if (presets.isEmpty) return;
+    if (presets.isEmpty) {
+      // UX-VIZ-13：导入目录 0 预设不再静默。
+      widget.model.postNotice(
+        l.vizMilkdropImportEmpty,
+        level: NoticeLevel.warning,
+      );
+      return;
+    }
 
     // 导入目录同时登记为用户库根：预设库级联菜单按分类重新展示它，
     // 会话重启后仍可浏览（只登记，不复制磁盘文件）。

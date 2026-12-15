@@ -288,7 +288,7 @@ class _LyricViewState extends State<LyricView> {
             Icon(Icons.lyrics_outlined, size: 36, color: p.textDim),
             const SizedBox(height: 12),
             Text(
-              'No lyrics loaded',
+              l10nOf(context).vizNoLyricsLoaded,
               style: TextStyle(fontSize: 13, color: p.textDim),
             ),
           ],
@@ -298,8 +298,9 @@ class _LyricViewState extends State<LyricView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final topPad = constraints.maxHeight * 0.35;
-        final botPad = constraints.maxHeight * 0.45;
+        // UX-VIZ-10：横屏矮高时比例 padding 吃掉上下文，设 dp 上限。
+        final topPad = (constraints.maxHeight * 0.35).clamp(0.0, 160.0);
+        final botPad = (constraints.maxHeight * 0.45).clamp(0.0, 200.0);
 
         // 滚动条显隐：鼠标进入右侧 14px 条带才淡入，离开立即淡出。
         // 用整块 MouseRegion 追踪指针（不额外盖一层可命中区域，避免挡住

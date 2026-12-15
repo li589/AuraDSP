@@ -2002,7 +2002,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerStyleHarmonicWarp => '极坐标谐波';
 
   @override
-  String get visualizerStyleMilkdrop => 'MilkDrop';
+  String get visualizerStyleMilkdrop => 'MilkDrop（模拟）';
 
   @override
   String get visualizerStyleFluid => '流体动力学';
@@ -2050,7 +2050,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerDrawerSectionStyle => '视效模式与预设';
 
   @override
-  String get visualizerMilkdropPresetEmpty => '点击上方按钮导入 .milk 预设脚本或预设包文件夹';
+  String get visualizerMilkdropPresetEmpty => '点击下方按钮导入 .milk 预设脚本或预设包文件夹';
 
   @override
   String get visualizerMilkdropPresetBuiltin => '内置精选';
@@ -4175,4 +4175,22 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vizLyricsBackToCurrent => '回到当前行';
+
+  @override
+  String get vizMilkdropLooseCategory => '直接导入';
+
+  @override
+  String get vizUnknownPreset => '未命名预设';
+
+  @override
+  String get vizNoLyricsLoaded => '尚未载入歌词';
+
+  @override
+  String get vizLrcLoadFailed => '这个歌词文件没能读出来，换个 .lrc 文件试试';
+
+  @override
+  String get vizMilkdropImportEmpty => '这个文件夹里没有找到 .milk 预设';
+
+  @override
+  String get vizNoAudioHint => '播放音乐后这里会动起来；没声音时先检查引擎是否已开启';
 }

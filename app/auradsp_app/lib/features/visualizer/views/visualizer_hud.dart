@@ -3,12 +3,12 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/design.dart';
+import '../../../l10n/gen/app_localizations.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui_helpers.dart';
 import '../models/visualizer_types.dart';
 import '../plugins/milkdrop_library.dart';
 import '../plugins/milkdrop_preset.dart';
-import '../plugins/milkdrop_roots.dart';
 import 'visualizer_hud_buttons.dart';
 
 /// 视效舞台悬浮控制岛 (Floating HUD Dock)
@@ -124,12 +124,12 @@ class _VisualizerHudState extends State<VisualizerHud> {
         () => _MilkdropGroup(
           key: key,
           // 空分类只属于内置声明项兜底：不得伪装成 Common（Common 仅
-          // 表示「直接导入的单文件」，2026-12-06 用户裁定）。
-          label: category.isEmpty
-              ? MilkdropRoots.builtinLabel
-              : (preset.isLooseFile
-                    ? category
-                    : MilkdropLibrary.prettyFolderLabel(category)),
+          // 表示「直接导入的单文件」，2026-12-06 用户裁定）。显示名在
+          // 呈现层走 l10n（UX-VIZ-11），此处只存原始分类。
+          category: category,
+          label: preset.isLooseFile
+              ? category
+              : MilkdropLibrary.prettyFolderLabel(category),
           loose: preset.isLooseFile,
         ),
       );
@@ -204,7 +204,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
       return [
         for (final group in groups)
           MilkdropCategoryMenuItem(
-            label: group.label,
+            label: group.displayLabel(l10nOf(context)),
             count: group.presets.length,
             loose: group.loose,
             isSelected: group.key == currentKey,
@@ -231,7 +231,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  active.label,
+                  active.displayLabel(l10nOf(context)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -309,8 +309,13 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           padding: const EdgeInsets.only(bottom: 6),
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
+                              // UX-VIZ-10：横屏矮高时 44% 只剩 1-2 行，
+                              // 矮屏放宽到 70%（Flexible 仍兜底不溢出）。
                               maxHeight:
-                                  MediaQuery.sizeOf(context).height * 0.44,
+                                  MediaQuery.sizeOf(context).height *
+                                  (MediaQuery.sizeOf(context).height < 500
+                                      ? 0.7
+                                      : 0.44),
                             ),
                             child: _GlassSurface(
                               borderRadius: BorderRadius.circular(
@@ -699,12 +704,28 @@ class _VisualizerHudState extends State<VisualizerHud> {
 
 /// 底栏 MilkDrop 页的一个分类组（一级列表项）。
 class _MilkdropGroup {
-  _MilkdropGroup({required this.key, required this.label, required this.loose});
+  _MilkdropGroup({
+    required this.key,
+    required this.category,
+    required this.label,
+    required this.loose,
+  });
 
   /// 分组键：`file:` 前缀 = 直接导入的单文件 Common，`dir:` = 文件夹分类。
   final String key;
+
+  /// 原始分类名（空 = 内置兜底声明项）。
+  final String category;
+
+  /// 文件夹分类的显示名（真实文件夹名，不本地化）。
   final String label;
   final bool loose;
+
+  /// 呈现层显示名：内置兜底与直接导入走 l10n（UX-VIZ-11），
+  /// 真实文件夹名原样显示。
+  String displayLabel(AppLocalizations l) => category.isEmpty
+      ? l.visualizerMilkdropPresetBuiltin
+      : (loose ? l.vizMilkdropLooseCategory : label);
   final List<MilkdropPreset> presets = <MilkdropPreset>[];
 }
 
