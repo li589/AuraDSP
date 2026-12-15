@@ -96,7 +96,9 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
               name: e.name,
               path: e.path,
               locked: e.isBuiltin,
-              subtitle: '${e.isBuiltin ? l.libShellSourceBuiltin : l.libShellSourceUser}'
+              group: e.group,
+              subtitle:
+                  '${e.isBuiltin ? l.libShellSourceBuiltin : l.libShellSourceUser}'
                   ' · ${_fmtSize(e.bytes)}',
             ))
         .toList(growable: false);

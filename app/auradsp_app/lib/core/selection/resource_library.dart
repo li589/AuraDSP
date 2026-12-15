@@ -30,6 +30,7 @@ class ResourceLibraryEntry {
     required this.bytes,
     required this.modified,
     this.kind = '',
+    this.group = 'Common',
   });
 
   /// 显示名（文件名去扩展名）。
@@ -49,6 +50,9 @@ class ResourceLibraryEntry {
 
   /// 预留：子类型（如 milkdrop 的分类目录名）。
   final String kind;
+
+  /// 分组名：一级子目录名；根目录直放的文件为 'Common'。
+  final String group;
 
   bool get isBuiltin => source == 'builtin';
 }
@@ -182,6 +186,11 @@ abstract final class ResourceLibrary {
   }
 
   /// 扫描全部目录，返回聚合后的条目（内置在前）。
+  ///
+  /// 2026-12-15 晚（业主要求）：支持「A/{分类}/xxx.irs」二级结构。
+  /// 一级子目录名作为分组（group），直接放在根目录下的文件归入
+  /// `Common`（由 UI 层用不同颜色区分真正的同名子目录）。
+  /// `spec.recursive` 为 true 时仍按递归全扫（milkdrop 分类树语义）。
   static List<ResourceLibraryEntry> scan(ResourceLibrarySpec spec) {
     final out = <ResourceLibraryEntry>[];
     final dirs = <String>[];
@@ -198,45 +207,86 @@ abstract final class ResourceLibrary {
     return out;
   }
 
+  /// 未分组条目的分组名（与 UI 层 ResourceLibraryItem.commonGroup 同值）。
+  static const String commonGroup = 'Common';
+
   static void _collect(String root, ResourceLibrarySpec spec, String source,
       List<ResourceLibraryEntry> out) {
     final dir = Directory(root);
     if (!dir.existsSync()) return; // 目录失效：不奔溃，只是没有条目
+    final sep = Platform.pathSeparator;
+    final rootNorm = root.replaceAll('/', sep);
+
+    // 单文件收集：group 由调用方给定。
+    void addFile(FileSystemEntity e, String group) {
+      if (e is! File) return;
+      final p = e.path;
+      final lower = p.toLowerCase();
+      if (!spec.extensions.any(lower.endsWith)) return;
+      int bytes;
+      DateTime modified;
+      try {
+        final st = e.statSync();
+        bytes = st.size;
+        modified = st.modified;
+      } catch (err, st) {
+        swallow(err, st);
+        return;
+      }
+      if (bytes > spec.maxFileBytes) return;
+      final base = p.replaceAll('\\', '/').split('/').last;
+      final dot = base.lastIndexOf('.');
+      final name = dot > 0 ? base.substring(0, dot) : base;
+      out.add(ResourceLibraryEntry(
+        name: name,
+        path: p,
+        source: source,
+        bytes: bytes,
+        modified: modified,
+        group: group,
+      ));
+    }
+
     try {
-      final it = spec.recursive
-          ? dir.listSync(recursive: true, followLinks: false)
-          : dir.listSync(recursive: false, followLinks: false);
-      for (final e in it) {
-        if (e is! File) continue;
-        final p = e.path;
-        final lower = p.toLowerCase();
-        if (!spec.extensions.any(lower.endsWith)) continue;
-        // 门检：大小上限（与脚本库同口径，走 ResourceGate 的常量语义）
-        int bytes;
-        DateTime modified;
-        try {
-          final st = e.statSync();
-          bytes = st.size;
-          modified = st.modified;
-        } catch (err, st) {
-          swallow(err, st);
-          continue;
+      if (spec.recursive) {
+        // milkdrop 分类树：递归全扫，分组取相对路径首段。
+        for (final e in dir.listSync(recursive: true, followLinks: false)) {
+          if (e is! File) continue;
+          final relSegs = _relativeSegments(rootNorm, e.path);
+          addFile(e, relSegs.length > 1 ? relSegs.first : commonGroup);
         }
-        if (bytes > spec.maxFileBytes) continue;
-        final base = p.replaceAll('\\', '/').split('/').last;
-        final dot = base.lastIndexOf('.');
-        final name = dot > 0 ? base.substring(0, dot) : base;
-        out.add(ResourceLibraryEntry(
-          name: name,
-          path: p,
-          source: source,
-          bytes: bytes,
-          modified: modified,
-        ));
+        return;
+      }
+
+      // 非递归：只列根目录文件 + 一级子目录里的文件。
+      final items = dir.listSync(recursive: false, followLinks: false);
+      for (final e in items) {
+        if (e is File) {
+          addFile(e, commonGroup);
+        } else if (e is Directory) {
+          final groupName = e.path
+              .replaceAll('\\', '/')
+              .split('/')
+              .where((s) => s.isNotEmpty)
+              .last;
+          // 一级子目录内（不可再深，避免把深层结构搅成二级分组）
+          for (final sub in e.listSync(recursive: false, followLinks: false)) {
+            addFile(sub, groupName);
+          }
+        }
       }
     } catch (e, st) {
       swallow(e, st);
     }
+  }
+
+  /// 相对 root 的路径分段（用于递归模式取分组名）。
+  static List<String> _relativeSegments(String rootNorm, String path) {
+    final p = path.replaceAll('\\', '/');
+    final r = rootNorm.replaceAll('\\', '/');
+    if (!p.startsWith(r)) return const [];
+    final rest = p.substring(r.length).replaceAll(RegExp(r'^/+'), '');
+    return rest.split('/').where((s) => s.isNotEmpty).toList();
   }
 
   /// 便捷：从 BuiltinDirs 取内置目录并构造 spec。

@@ -57,7 +57,11 @@ class ResourceLibraryItem {
     required this.path,
     this.subtitle = '',
     this.locked = false,
+    this.group = ResourceLibraryItem.commonGroup,
   });
+
+  /// 「未分组」的展示名。直接放在导入目录根下的文件归入此组。
+  static const String commonGroup = 'Common';
 
   final String name;
   final String path;
@@ -67,6 +71,12 @@ class ResourceLibraryItem {
 
   /// 只读条目（安装内置来源常为只读）。
   final bool locked;
+
+  /// 所属分组：一级子目录名；根目录下的文件为 [commonGroup]。
+  final String group;
+
+  /// 是否为「未分组」（根目录直放），用于列表里区别真正的同名子目录。
+  bool get isCommonGroup => group == commonGroup;
 }
 
 /// 通用资源库对话框基类。子类实现数据提供者与四个回调即可。
@@ -170,6 +180,9 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   String? _selectedDir;
   bool _loading = false;
   int _skipped = 0;
+
+  /// 折叠的分组名集合（默认全部展开）。
+  final Set<String> _collapsedGroups = <String>{};
 
   bool _dirExists(String path) => ResourceGate.directoryExists(path);
 
@@ -528,7 +541,37 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     );
   }
 
+  /// 分组聚合：按 group 名分组，Common（根目录直放）排最后。
+  /// 返回 (组名, 是否 Common, 条目列表)，顺序稳定。
+  List<({String name, bool isCommon, List<ResourceLibraryItem> items})>
+      get _grouped {
+    final byGroup = <String, List<ResourceLibraryItem>>{};
+    for (final e in _filtered) {
+      byGroup.putIfAbsent(e.group, () => <ResourceLibraryItem>[]).add(e);
+    }
+    final commonKey = ResourceLibraryItem.commonGroup;
+    final hasCommon = byGroup.containsKey(commonKey);
+    final named = byGroup.keys.where((k) => k != commonKey).toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final out = <({String name, bool isCommon, List<ResourceLibraryItem> items})>[
+      for (final k in named)
+        (name: k, isCommon: false, items: byGroup[k]!),
+    ];
+    // Common 恒排最后（和真实存在的同名子目录区分：isCommon 为 true 才是
+    // 「根目录直放」；若用户真有名为 Common 的子目录，它会在 named 里
+    // 以 isCommon=false 出现，两者颜色不同）。
+    if (hasCommon) {
+      out.add((
+        name: commonKey,
+        isCommon: true,
+        items: byGroup[commonKey]!,
+      ));
+    }
+    return out;
+  }
+
   Widget _buildEntryList(AuraPalette p, List<ResourceLibraryItem> filtered) {
+    final groups = _grouped;
     return Container(
       decoration: BoxDecoration(
         color: p.panelRaised,
@@ -552,35 +595,141 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
                   ),
                 )
               : ListView.builder(
-              itemCount: filtered.length,
-              itemBuilder: (ctx, idx) {
-                final e = filtered[idx];
-                return ListTile(
-                  dense: true,
-                  leading: Icon(
-                    e.locked
-                        ? Icons.lock_outline_rounded
-                        : Icons.description_outlined,
-                    size: 16,
-                    color: p.accent,
-                  ),
-                  title: Text(
-                    e.name,
-                    style: monoOf(p, size: 12),
+                  itemCount: groups.length,
+                  itemBuilder: (ctx, idx) {
+                    final g = groups[idx];
+                    // 只有一个 Common 分组时（如 EEL2 脚本库单目录语义），
+                    // 不显示分组标题，避免多出一行无意义的「Common」。
+                    if (groups.length == 1 && g.isCommon) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final e in g.items)
+                            _buildItemRow(p, e, true, indent: AuraSpace.sm),
+                        ],
+                      );
+                    }
+                    return _buildGroup(p, g);
+                  },
+                ),
+    );
+  }
+
+  /// 一个分组：可点标题行折叠/展开；展开时列出组内条目。
+  Widget _buildGroup(
+    AuraPalette p,
+    ({String name, bool isCommon, List<ResourceLibraryItem> items}) group,
+  ) {
+    final collapsed = _collapsedGroups.contains(group.name);
+    // Common 组：图标/文字用次级色，与真正的同名子目录区分开。
+    final headerColor = group.isCommon ? p.textDim : p.accent;
+    final count = group.items.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 组标题行（可点击折叠）
+        InkWell(
+          onTap: () => setState(() {
+            if (collapsed) {
+              _collapsedGroups.remove(group.name);
+            } else {
+              _collapsedGroups.add(group.name);
+            }
+          }),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AuraSpace.sm,
+              vertical: 5,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  collapsed
+                      ? Icons.chevron_right_rounded
+                      : Icons.expand_more_rounded,
+                  size: 15,
+                  color: headerColor,
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  group.isCommon
+                      ? Icons.folder_open_rounded
+                      : Icons.folder_rounded,
+                  size: 14,
+                  color: headerColor,
+                ),
+                const SizedBox(width: AuraSpace.xs),
+                Expanded(
+                  child: Text(
+                    group.name,
+                    style: monoOf(p, size: 11.5, color: headerColor),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: e.subtitle.isEmpty
-                      ? null
-                      : Text(
-                          e.subtitle,
-                          style: captionOf(p, color: p.textDim),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                  onTap: () => widget.onSelectItem(context, e),
-                );
-              },
+                ),
+                // 组内条目数
+                Text(
+                  '$count',
+                  style: captionOf(p, color: p.textDim),
+                ),
+              ],
             ),
+          ),
+        ),
+        if (!collapsed)
+          for (final e in group.items) _buildItemRow(p, e, group.isCommon),
+        Divider(color: p.hairline, height: 1),
+      ],
+    );
+  }
+
+  Widget _buildItemRow(
+    AuraPalette p,
+    ResourceLibraryItem e,
+    bool inCommon, {
+    double indent = AuraSpace.lg,
+  }) {
+    return InkWell(
+      onTap: () => widget.onSelectItem(context, e),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(indent, AuraSpace.xs, AuraSpace.sm, 3),
+        child: Row(
+          children: [
+            Icon(
+              e.locked
+                  ? Icons.lock_outline_rounded
+                  : Icons.description_outlined,
+              size: 15,
+              color: inCommon ? p.textDim : p.accent,
+            ),
+            const SizedBox(width: AuraSpace.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    e.name,
+                    style: monoOf(p, size: 11.5, color: p.text),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (e.subtitle.isNotEmpty)
+                    Text(
+                      e.subtitle,
+                      style: captionOf(p, color: p.textDim),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
