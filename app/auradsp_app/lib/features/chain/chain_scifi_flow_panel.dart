@@ -7,7 +7,6 @@
  * 5. 真实芯片节点拓扑：Stage 0~4 插件实时物理嵌入，重绘科技能量双折角流光箭头
  */
 
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
@@ -344,23 +343,20 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         ),
                       ),
 
-                      // 滚轮事件独占监听器：拦截 PointerScrollEvent 杜绝外层页面滚动
+                      // UX-SHELL-22：滚轮交给 InteractiveViewer 真缩放
+                      // （旧 Listener 先注册空回调把滚轮吞掉，缩放从未生效）；
+                      // 只许横向平移，竖滑让给页面滚动；边界收紧防拖丢，
+                      // 双击复位。
                       Positioned.fill(
-                        child: Listener(
-                          behavior: HitTestBehavior.opaque,
-                          onPointerSignal: (pointerSignal) {
-                            if (pointerSignal is PointerScrollEvent) {
-                              // 独占消费滚轮事件，阻止冒泡到外层可滚动页面
-                              GestureBinding.instance.pointerSignalResolver
-                                  .register(pointerSignal, (_) {});
-                            }
-                          },
+                        child: GestureDetector(
+                          onDoubleTap: _resetZoom,
                           child: InteractiveViewer(
                             transformationController: _transCtrl,
                             constrained: false,
+                            panAxis: PanAxis.horizontal,
                             boundaryMargin: const EdgeInsets.symmetric(
-                              horizontal: 2400,
-                              vertical: 150,
+                              horizontal: 160,
+                              vertical: 40,
                             ),
                             minScale: 0.3,
                             maxScale: 2.5,

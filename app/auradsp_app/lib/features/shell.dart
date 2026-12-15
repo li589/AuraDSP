@@ -446,6 +446,41 @@ class _AppShellState extends State<AppShell> {
                 // 收起位移比栏高多让 48：开关带 accent 光晕（blur 16 + spread 1），
                 // 只移一个栏高时，光晕上缘会在屏幕底边透出一道极淡的绿边
                 // （真机实测 maxG≈38/255，切旁路后消失）。多推 48 彻底出屏。
+                // UX-SHELL-24：底栏收起时底边留把手，点按/上滑唤回，
+                // 不必先上滚页面。
+                if (isMobile && !immersive && _barHidden)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 28,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() {
+                        _barHidden = false;
+                        _desiredBarHidden = false;
+                      }),
+                      onVerticalDragEnd: (d) {
+                        if ((d.primaryVelocity ?? 0) < 0) {
+                          setState(() {
+                            _barHidden = false;
+                            _desiredBarHidden = false;
+                          });
+                        }
+                      },
+                      child: Center(
+                        child: Container(
+                          width: 44,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 6),
+                          decoration: BoxDecoration(
+                            color: p.textDim.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 AnimatedPositioned(
                   duration: AuraDur.base,
                   curve: AuraCurve.emphasized,
@@ -598,12 +633,12 @@ class _Rail extends StatelessWidget {
                   ),
           ),
           const SizedBox(height: AuraSpace.xl),
-          // 导航：极限高度/大字号下可纵向滚动（始终不显示滚动条——
-          // ScrollConfiguration 关掉桌面端 ScrollView 自动挂的 Scrollbar）
+          // 导航：极限高度/大字号下可纵向滚动。UX-SHELL-23：桌面指针
+          // 环境显示细滚动条给位置指示（触屏不常显，系统默认行为）。
           Expanded(
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context)
-                  .copyWith(scrollbars: false),
+                  .copyWith(scrollbars: !context.usesTouchInput),
               child: SingleChildScrollView(
                 key: const ValueKey<String>('shell.railNavScroll'),
                 physics: const ClampingScrollPhysics(),

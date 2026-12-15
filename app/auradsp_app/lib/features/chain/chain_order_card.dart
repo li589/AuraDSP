@@ -170,18 +170,26 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // UX-SHELL-21：触屏下列表全高展开随页滚动，不形成内滚陷阱；
+          // 桌面指针保留定高内滚。
           SizedBox(
-            height: (54.0 * _order.length + 8).clamp(
-              0.0,
-              (MediaQuery.sizeOf(context).height * 0.6).clamp(320.0, 900.0),
-            ),
+            height: context.usesTouchInput
+                ? null
+                : (54.0 * _order.length + 8).clamp(
+                    0.0,
+                    (MediaQuery.sizeOf(context).height * 0.6)
+                        .clamp(320.0, 900.0),
+                  ),
             child: ScrollTrap(
               child: Scrollbar(
                 controller: _chainScrollCtrl,
                 // 滚动时出现、停手延时淡出（系统原控件行为），不再常显。
                 child: ReorderableListView.builder(
                   scrollController: _chainScrollCtrl,
-                  physics: const AuraListScrollPhysics(),
+                  shrinkWrap: context.usesTouchInput,
+                  physics: context.usesTouchInput
+                      ? const NeverScrollableScrollPhysics()
+                      : const AuraListScrollPhysics(),
                   buildDefaultDragHandles: false,
                   itemCount: _order.length,
                   // ignore: deprecated_member_use

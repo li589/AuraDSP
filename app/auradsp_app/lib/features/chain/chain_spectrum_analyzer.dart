@@ -1642,7 +1642,12 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                 child: MouseRegion(
                   onHover: (event) => _hoverPos.value = event.localPosition,
                   onExit: (_) => _hoverPos.value = null,
-                  child: Container(
+                  // UX-SHELL-33：触屏点按/拖动同样出探针读数，抬手保留。
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (d) => _hoverPos.value = d.localPosition,
+                    onPanUpdate: (d) => _hoverPos.value = d.localPosition,
+                    child: Container(
                     width: w,
                     height: h,
                     decoration: BoxDecoration(
@@ -1661,6 +1666,7 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                           hoverPos: hover,
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ),
