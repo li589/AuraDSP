@@ -200,7 +200,7 @@ class _PairRouteSelectorState extends State<PairRouteSelector> {
     }
 
     final unavailSuffix = isAvail ? '' : ' (${l.bassMonoPairUnavailable})';
-    final selSuffix = isSelected ? ' (Selected)' : '';
+    final selSuffix = isSelected ? l.fxSelectedSuffix : '';
     final semanticLabel = '$code $name$unavailSuffix$selSuffix';
 
     return Semantics(

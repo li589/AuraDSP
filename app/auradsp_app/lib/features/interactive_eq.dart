@@ -395,7 +395,7 @@ class _InteractiveSpectrumEQPanelState
           alignment: Alignment.centerRight,
           child: Text(
             l.eqTapEditHint,
-            style: monoOf(p, size: 10, color: p.textDim),
+            style: monoOf(p, size: 11.5, color: p.textDim),
           ),
         ),
         if (model.eqBypass) ...[
@@ -847,6 +847,7 @@ class _EqCanvasState extends State<_EqCanvas> {
                     return CustomPaint(
                       size: Size(w, h),
                       painter: _SpectrumEQPainter(
+                        textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
                         palette: p,
                         // 背景柱画的是**均衡器输出**频谱，不是整链输出：
                         // EQ 之后的 vendor 混响/MC FDN/卷积/插件全都混在
@@ -1189,7 +1190,9 @@ class _EqEditDialogState extends State<_EqEditDialog> {
       ),
       content: SizedBox(
         width: (size.width - 96).clamp(220.0, 520.0),
-        height: (size.height * 0.5).clamp(200.0, 460.0),
+        // UX-FX-29：高度下限随屏高收敛，横屏矮屏不溢出。
+        height: (size.height * 0.5)
+            .clamp(140.0, math.max(140.0, size.height - 220)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1234,7 +1237,7 @@ class _EqEditDialogState extends State<_EqEditDialog> {
               ],
             ),
             SizedBox(
-              height: 36,
+              height: context.touchTargetAtLeast(36),
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
                   trackHeight: 3,
@@ -1288,6 +1291,7 @@ class _EqEditDialogState extends State<_EqEditDialog> {
 /* ---- 核心画布绘制器 (CustomPainter) ---- */
 
 class _SpectrumEQPainter extends CustomPainter {
+  final double textScale;
   final AuraPalette palette;
   final List<double> spectrumBands;
   final List<double> frequencies;
@@ -1323,6 +1327,7 @@ class _SpectrumEQPainter extends CustomPainter {
   final double? responseFMax;
 
   const _SpectrumEQPainter({
+    this.textScale = 1,
     required this.palette,
     required this.spectrumBands,
     required this.frequencies,
@@ -1559,7 +1564,7 @@ class _SpectrumEQPainter extends CustomPainter {
         final gStr = '${g >= 0 ? '+' : ''}${g.toStringAsFixed(1)} dB';
         final qStr = i < qs.length ? ' · Q${qs[i].toStringAsFixed(2)}' : '';
         final tipText = '$fStr : $gStr$qStr';
-        _drawTooltipBadge(canvas, tipText, Offset(nx, ny - 24), palette);
+        _drawTooltipBadge(canvas, tipText, Offset(nx, ny - 24), palette, Size(w, h));
       }
     }
   }
@@ -1589,15 +1594,15 @@ class _SpectrumEQPainter extends CustomPainter {
     return g0 + s * (g1 - g0);
   }
 
-  void _drawTooltipBadge(
-      Canvas canvas, String text, Offset center, AuraPalette palette) {
+  void _drawTooltipBadge(Canvas canvas, String text, Offset center,
+      AuraPalette palette, Size size) {
     final tp = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
           fontFamily: 'monospace',
           fontFamilyFallback: kMonoFallback,
-          fontSize: 10,
+          fontSize: 10 * textScale,
           fontWeight: FontWeight.w600,
           color: palette.accentContrast,
         ),
@@ -1607,10 +1612,16 @@ class _SpectrumEQPainter extends CustomPainter {
 
     final padH = 6.0;
     final padV = 3.0;
+    final bw = tp.width + padH * 2;
+    final bh = tp.height + padV * 2;
+    // UX-FX-31：浮标钳制在画布内，顶部放不下翻到节点下方。
+    var cy = center.dy;
+    if (cy - bh / 2 < 2) cy = center.dy + 48;
+    final cx = center.dx.clamp(bw / 2 + 2, math.max(bw / 2 + 2, size.width - bw / 2 - 2));
     final rect = Rect.fromCenter(
-      center: center,
-      width: tp.width + padH * 2,
-      height: tp.height + padV * 2,
+      center: Offset(cx.toDouble(), cy.clamp(bh / 2 + 2, size.height - bh / 2 - 2).toDouble()),
+      width: bw,
+      height: bh,
     );
 
     final bgPaint = Paint()..color = palette.accent;
@@ -1629,7 +1640,7 @@ class _SpectrumEQPainter extends CustomPainter {
         style: TextStyle(
           fontFamily: 'monospace',
           fontFamilyFallback: kMonoFallback,
-          fontSize: 9,
+          fontSize: 9 * textScale,
           color: color,
         ),
       ),

@@ -6,6 +6,13 @@ part of '../effects_page.dart';
  * 数据驱动自绑定 UI 控件体系 (Declarative Param Controls - Phase 4)
  * ========================================================================= */
 
+/// UX-FX-01/02：摘要与数值格式统一口径。
+String _fxAgc(AppLocalizations l, bool on) =>
+    l.fxAgcState(on ? l.fxOn : l.fxOff);
+String _fxDb(double v) => '${v >= 0 ? '+' : ''}${v.toStringAsFixed(1)} dB';
+String _fxFreq(double v) =>
+    v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : '${v.round()} Hz';
+
 /// 自绑定数值滑块：直接由 ParamSpec 强类型驱动，自动承接范围、步进、单位、格式化与默认值
 class ParamSlider extends StatelessWidget {
   final ParamSpec<double> param;
@@ -64,7 +71,11 @@ class ParamSlider extends StatelessWidget {
       step: param.step, // UX-FX-11 吸附到 ParamSpec.step
       unit: customUnit ?? param.unit,
       enabled: isEn,
-      format: customFormat ?? param.formatter ?? (v) => v.toStringAsFixed(1),
+      format: customFormat ??
+          param.formatter ??
+          ((customUnit ?? param.unit) == 'dB'
+              ? _fxDb
+              : (v) => v.toStringAsFixed(1)),
       overridden: overridden,
       overriddenNote: overriddenNote,
       onResetToDefault:
@@ -111,7 +122,7 @@ class ParamSwitch extends StatelessWidget {
             : model.isSectionEnabled(param.section));
     // 录制走基础控件的统一机制：key 即录制 id，AuraSwitch 自己在构建期
     // 登记、被点到时自报（见 debug_trace.dart 的 baseControlTraceId）。
-    return Opacity(
+    final sw = Opacity(
       opacity: sfxBlocked ? 0.35 : 1.0,
       child: AuraSwitch(
         key: ValueKey('param.${param.id}'),
@@ -125,6 +136,13 @@ class ParamSwitch extends StatelessWidget {
                 onChanged?.call(v);
               },
       ),
+    );
+    if (!sfxBlocked) return sw;
+    // UX-FX-08：置灰开关点按说明原因，不再无声无息。
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => model.postNotice(l10nOf(context).fxSystemFxBlocked),
+      child: IgnorePointer(child: sw),
     );
   }
 }
@@ -526,7 +544,12 @@ class _ResourceSlot extends StatelessWidget {
         border: Border.all(color: p.hairline),
         borderRadius: BorderRadius.circular(AuraRadius.md),
       ),
-      child: Row(
+      // UX-FX-27：窄屏动作按钮换到第二行，文件名不再被挤没；
+      // 标题 Tooltip 可看全名。
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 380;
+          final titleRow = Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Icon(icon, size: 14, color: p.textDim),
@@ -544,11 +567,14 @@ class _ResourceSlot extends StatelessWidget {
                   child: Row(
                     children: [
                       Flexible(
-                        child: Text(
-                          title,
-                          style: captionOf(p),
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
+                        child: Tooltip(
+                          message: title,
+                          child: Text(
+                            title,
+                            style: captionOf(p),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: narrow ? 2 : 1,
+                          ),
                         ),
                       ),
                       if (detail != null) ...[
@@ -572,14 +598,31 @@ class _ResourceSlot extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: AuraSpace.sm),
-          Wrap(
-            spacing: AuraSpace.sm,
-            runSpacing: AuraSpace.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: actions,
-          ),
+          if (!narrow) ...[
+            const SizedBox(width: AuraSpace.sm),
+            Wrap(
+              spacing: AuraSpace.sm,
+              runSpacing: AuraSpace.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: actions,
+            ),
+          ],
         ],
+          );
+          if (!narrow) return titleRow;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              titleRow,
+              const SizedBox(height: AuraSpace.sm),
+              Wrap(
+                spacing: AuraSpace.sm,
+                runSpacing: AuraSpace.sm,
+                children: actions,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -668,13 +711,13 @@ class _IrWaveformGraphState extends State<_IrWaveformGraph> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _scaleButton(
-                      label: 'Linear',
+                      label: l10nOf(context).fxIrLinear,
                       selected: !_isLogScale,
                       onTap: () => setState(() => _isLogScale = false),
                       p: p,
                     ),
                     _scaleButton(
-                      label: 'Log dB',
+                      label: l10nOf(context).fxIrLogDb,
                       selected: _isLogScale,
                       onTap: () => setState(() => _isLogScale = true),
                       p: p,
@@ -932,6 +975,8 @@ class _Freeverb3DStage extends StatelessWidget {
         child: CustomPaint(
           size: Size.infinite,
           painter: _Freeverb3DPainter(
+              textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
+            l: l10nOf(context),
             decay: decay,
             damp: damp,
             roomSize: roomSize,
@@ -946,6 +991,8 @@ class _Freeverb3DStage extends StatelessWidget {
 }
 
 class _Freeverb3DPainter extends CustomPainter {
+  final double textScale; // UX-FX-03 随系统文字缩放
+  final AppLocalizations l;
   final double decay;
   final double damp;
   final double roomSize;
@@ -954,6 +1001,8 @@ class _Freeverb3DPainter extends CustomPainter {
   final bool active;
 
   _Freeverb3DPainter({
+    this.textScale = 1,
+    required this.l,
     required this.decay,
     required this.damp,
     required this.roomSize,
@@ -1376,7 +1425,7 @@ class _Freeverb3DPainter extends CustomPainter {
           text: isLeft ? 'L' : 'R',
           style: monoOf(
             palette,
-            size: 7.5,
+            size: 9 * textScale,
             color: active ? palette.accent : palette.textDim,
           ).copyWith(fontWeight: FontWeight.w700),
         ),
@@ -1421,18 +1470,18 @@ class _Freeverb3DPainter extends CustomPainter {
       text: TextSpan(
         children: [
           TextSpan(
-            text: 'ACOUSTIC CAVITY MODEL · ',
+            text: l.fxCavityModel,
             style: monoOf(
               palette,
-              size: 8,
+              size: 9 * textScale,
               color: palette.textDim.withValues(alpha: 0.7),
             ).copyWith(fontWeight: FontWeight.w600),
           ),
           TextSpan(
-            text: active ? 'ACTIVE SIMULATION' : 'STANDBY',
+            text: active ? l.fxCavityActive : l.fxCavityStandby,
             style: monoOf(
               palette,
-              size: 8,
+              size: 9 * textScale,
               color: active
                   ? palette.accent
                   : palette.textDim.withValues(alpha: 0.4),
@@ -1453,17 +1502,17 @@ class _Freeverb3DPainter extends CustomPainter {
     final dampPct = (damp * 100).round();
 
     final hudText = active
-        ? 'RT60 ~${estRt60.toStringAsFixed(2)}s · DIFF $diffusionPct% · DAMP $dampPct%'
-        : 'RT60 -- · ROOM ${roomSize.toStringAsFixed(1)}x';
+        ? l.fxCavityHud(estRt60.toStringAsFixed(2), '$diffusionPct', '$dampPct')
+        : 'RT60 -- · ${l.fxCavityRoom(roomSize.toStringAsFixed(1))}';
     final hudCompactText = active
-        ? 'RT60 ~${estRt60.toStringAsFixed(2)}s · DAMP $dampPct%'
-        : 'ROOM ${roomSize.toStringAsFixed(1)}x';
+        ? l.fxCavityHudCompact(estRt60.toStringAsFixed(2), '$dampPct')
+        : l.fxCavityRoom(roomSize.toStringAsFixed(1));
     TextPainter buildHud(String text) => TextPainter(
       text: TextSpan(
         text: text,
         style: monoOf(
           palette,
-          size: 8,
+          size: 9 * textScale,
           color: active
               ? palette.accent
               : palette.textDim.withValues(alpha: 0.5),
@@ -1487,10 +1536,10 @@ class _Freeverb3DPainter extends CustomPainter {
     );
     final volTp = TextPainter(
       text: TextSpan(
-        text: 'VOL ~${approxVolM3}m³ · SPREAD ${(stereoWidth * 100).round()}%',
+        text: l.fxCavityVol('$approxVolM3', '${(stereoWidth * 100).round()}'),
         style: monoOf(
           palette,
-          size: 7.5,
+          size: 9 * textScale,
           color: palette.textDim.withValues(alpha: 0.45),
         ),
       ),
@@ -1509,5 +1558,7 @@ class _Freeverb3DPainter extends CustomPainter {
       (oldDelegate.roomSize - roomSize).abs() > _eps ||
       (oldDelegate.stereoWidth - stereoWidth).abs() > _eps ||
       oldDelegate.palette != palette ||
-      oldDelegate.active != active;
+      oldDelegate.active != active ||
+      oldDelegate.l != l ||
+      oldDelegate.textScale != textScale;
 }

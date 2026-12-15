@@ -161,14 +161,18 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                       const SizedBox(width: 4),
                       Icon(Icons.alt_route_rounded, size: 15, color: p.accent),
                       const SizedBox(width: 6),
-                      Text(
-                        widget.label ?? l.channelRouting,
-                        style: captionOf(p, color: p.text).copyWith(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
+                      Flexible(
+                        child: Text(
+                          widget.label ?? l.channelRouting,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: captionOf(p, color: p.text).copyWith(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: AuraSpace.sm),
                       Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 2),

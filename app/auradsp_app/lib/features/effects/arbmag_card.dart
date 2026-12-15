@@ -146,7 +146,12 @@ class _ArbmagCardState extends State<_ArbmagCard> {
   Future<void> _pasteClipboard(BuildContext context) async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text?.trim() ?? '';
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      if (context.mounted) {
+        widget.model.postNotice(l10nOf(context).fxClipboardEmpty);
+      }
+      return;
+    }
     final cleaned = _cleanGraphicEqText(text);
     if (!context.mounted) return;
     _applyGraphicEq(context, cleaned);
@@ -244,7 +249,8 @@ class _ArbmagCardState extends State<_ArbmagCard> {
                         m.setArbmagString(_kPresetDiffuse);
                         _codeCtrl.text = _kPresetDiffuse;
                       default:
-                        // 「自定义」是曲线状态的呈现，不是可应用的预设。
+                        // UX-FX-06：「自定义」点选给出下一步指引。
+                        m.postNotice(l.fxArbmagCustomHint);
                         break;
                     }
                   },
@@ -327,6 +333,7 @@ class _ArbmagCurvePreview extends StatelessWidget {
           CustomPaint(
             size: Size.infinite,
             painter: _ArbmagCurvePainter(
+              textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
               nodes: nodes,
               palette: palette,
             ),
@@ -366,10 +373,12 @@ class _ArbmagCurvePreview extends StatelessWidget {
 }
 
 class _ArbmagCurvePainter extends CustomPainter {
+  final double textScale; // UX-FX-03 随系统文字缩放
   final List<({double freq, double gain})> nodes;
   final AuraPalette palette;
 
   const _ArbmagCurvePainter({
+    this.textScale = 1,
     required this.nodes,
     required this.palette,
   });
@@ -418,6 +427,26 @@ class _ArbmagCurvePainter extends CustomPainter {
       final y = _dbToY(db, h);
       canvas.drawLine(Offset(0, y), Offset(w, y), gridPaint);
     }
+
+    // UX-FX-06：轴标签 100/1k/10k 与 ±10 dB。
+    void axisLabel(String text, Offset pos) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: monoOf(palette, size: 9 * textScale,
+              color: palette.textDim.withValues(alpha: 0.8)),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas,
+          Offset((pos.dx - tp.width / 2).clamp(2.0, w - tp.width - 2), pos.dy));
+    }
+
+    axisLabel('100 Hz', Offset(_fToX(100, w), h - 14));
+    axisLabel('1 kHz', Offset(_fToX(1000, w), h - 14));
+    axisLabel('10 kHz', Offset(_fToX(10000, w), h - 14));
+    axisLabel('+10 dB', Offset(28, _dbToY(10, h) - 6));
+    axisLabel('-10 dB', Offset(28, _dbToY(-10, h) - 6));
 
     if (nodes.isEmpty) return;
 
@@ -494,7 +523,9 @@ class _ArbmagCurvePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ArbmagCurvePainter oldDelegate) =>
-      oldDelegate.nodes != nodes || oldDelegate.palette != palette;
+      oldDelegate.nodes != nodes ||
+      oldDelegate.palette != palette ||
+      oldDelegate.textScale != textScale;
 }
 
 class _ArbmagAdvanced extends StatelessWidget {
@@ -529,7 +560,7 @@ class _ArbmagAdvanced extends StatelessWidget {
     final p = paletteOf(context);
     final m = model;
 
-    final agcStr = 'AGC: ${m.arbmagAutoGain ? "ON" : "OFF"}';
+    final agcStr = _fxAgc(l, m.arbmagAutoGain);
     final trimStr =
         '${(m.arbmagOutputGain >= 0 ? "+" : "")}${m.arbmagOutputGain.toStringAsFixed(1)} dB';
     final nodesStr = l.arbmagNodes(m.arbmagNodeCount);

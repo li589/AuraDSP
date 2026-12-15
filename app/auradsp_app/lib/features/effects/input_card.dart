@@ -655,7 +655,7 @@ class _MeterScaleRuler extends StatelessWidget {
               t,
               style: monoOf(
                 palette,
-                size: 7.5,
+                size: 9,
                 color: palette.textDim.withValues(alpha: 0.7),
               ),
             ),
@@ -731,7 +731,7 @@ class _MeterChannelBar extends StatelessWidget {
               overflow: TextOverflow.clip,
               style: monoOf(
                 palette,
-                size: 7.5,
+                size: 9,
                 color: isClip ? const Color(0xFFEF4444) : palette.textDim,
               ),
             ),

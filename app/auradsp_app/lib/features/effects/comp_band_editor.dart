@@ -566,7 +566,7 @@ class _NodeReadout extends StatelessWidget {
             border: Border.all(color: palette.hairline),
           ),
           child: Text(
-            'B${index + 1} · $frequencyLabel · $gainLabel',
+            'B${index + 1} · $frequencyLabel · ${l10nOf(context).fxCompWeight} $gainLabel',
             style: monoOf(palette, size: 10, color: palette.text),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

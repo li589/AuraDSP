@@ -140,7 +140,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             // 折叠标题的折叠态 key：测试点它展开高级面板，不靠文案。
             key: const ValueKey('effect.comp.advanced'),
             summary:
-                '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)} · AGC: ${model.compAutoGain ? "ON" : "OFF"} · ${(model.compOutputGain >= 0 ? "+" : "")}${model.compOutputGain.toStringAsFixed(1)} dB',
+                '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${_fxAgc(l, model.compAutoGain)} · ${_fxDb(model.compOutputGain)}',
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -638,6 +638,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
               height: 130,
               child: CustomPaint(
                 painter: _CompressorPainter(
+              textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
                   palette: p,
                   active: model.compOn,
                   threshold: model.compThreshold,
@@ -657,6 +658,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
 }
 
 class _CompressorPainter extends CustomPainter {
+  final double textScale; // UX-FX-03 随系统文字缩放
   final AuraPalette palette;
   final bool active;
   final double threshold;
@@ -667,6 +669,7 @@ class _CompressorPainter extends CustomPainter {
   final double grDb;
 
   _CompressorPainter({
+    this.textScale = 1,
     required this.palette,
     required this.active,
     required this.threshold,
@@ -726,7 +729,7 @@ class _CompressorPainter extends CustomPainter {
           text: '${db.toInt()}',
           style: monoOf(
             palette,
-            size: 8,
+            size: 9 * textScale,
             color: palette.textDim.withValues(alpha: 0.6),
           ),
         ),
@@ -740,7 +743,7 @@ class _CompressorPainter extends CustomPainter {
           text: '${db.toInt()}',
           style: monoOf(
             palette,
-            size: 8,
+            size: 9 * textScale,
             color: palette.textDim.withValues(alpha: 0.6),
           ),
         ),
@@ -857,7 +860,7 @@ class _CompressorPainter extends CustomPainter {
         text: 'GR',
         style: monoOf(
           palette,
-          size: 8,
+          size: 9 * textScale,
           color: palette.textDim,
         ).copyWith(fontWeight: FontWeight.w600),
       ),
@@ -916,7 +919,7 @@ class _CompressorPainter extends CustomPainter {
             text: '-${tick.toInt()}',
             style: monoOf(
               palette,
-              size: 7,
+              size: 9 * textScale,
               color: palette.textDim.withValues(alpha: 0.6),
             ),
           ),
@@ -938,7 +941,7 @@ class _CompressorPainter extends CustomPainter {
         text: readText,
         style: monoOf(
           palette,
-          size: 8,
+          size: 9 * textScale,
           color: (active && grDb > 0.5) ? palette.warning : palette.textDim,
         ).copyWith(fontWeight: FontWeight.w600),
       ),
@@ -959,6 +962,7 @@ class _CompressorPainter extends CustomPainter {
         oldDelegate.bandWeight != bandWeight ||
         oldDelegate.inDb != inDb ||
         oldDelegate.grDb != grDb ||
-        oldDelegate.palette != palette;
+        oldDelegate.palette != palette ||
+        oldDelegate.textScale != textScale;
   }
 }

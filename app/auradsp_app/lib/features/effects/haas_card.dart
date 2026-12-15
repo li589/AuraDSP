@@ -65,7 +65,7 @@ class _HaasCard extends StatelessWidget {
           const SizedBox(height: AuraSpace.sm),
           Text(
             l.flfrOnlyHint,
-            style: captionOf(p, color: p.textDim).copyWith(fontSize: 10),
+            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11.5),
           ),
         ],
       ),

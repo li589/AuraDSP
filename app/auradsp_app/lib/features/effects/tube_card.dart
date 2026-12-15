@@ -72,7 +72,7 @@ class _TubeAdvanced extends StatelessWidget {
     final m = model;
     return AdvancedSection(
       summary:
-          'Mix ${(m.tubeMix * 100).toStringAsFixed(0)}% · Comp ${(m.tubeCompensation >= 0 ? "+" : "")}${m.tubeCompensation.toStringAsFixed(1)} dB · AGC: ${m.tubeAutoGain ? "ON" : "OFF"} · ${(m.tubeOutputGain >= 0 ? "+" : "")}${m.tubeOutputGain.toStringAsFixed(1)} dB',
+          '${l.fxTubeMixComp((m.tubeMix * 100).toStringAsFixed(0), '${m.tubeCompensation >= 0 ? "+" : ""}${m.tubeCompensation.toStringAsFixed(1)}')} · ${_fxAgc(l, m.tubeAutoGain)} · ${_fxDb(m.tubeOutputGain)}',
       builder: (context) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -136,10 +136,11 @@ class _TubeScope extends StatelessWidget {
   Widget build(BuildContext context) {
     // 左图标题只保留 TRANSFER: TRIODE/PENTODE/TAPE——不带
     //「（偶次/奇次谐波）」括号说明（用户裁定 2026-12-04）。
+    final l = l10nOf(context);
     final styleStem = switch (model.tubeStyle) {
-      0 => 'TRIODE',
-      1 => 'PENTODE',
-      _ => 'TAPE',
+      0 => l.fxTubeStyleTriode,
+      1 => l.fxTubeStylePentode,
+      _ => l.fxTubeStyleTape,
     };
     return Container(
       width: double.infinity,
@@ -155,6 +156,8 @@ class _TubeScope extends StatelessWidget {
           child: CustomPaint(
             size: const Size(double.infinity, 114),
             painter: _TubeScopePainter(
+              textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
+              l: l,
               active: model.tubeOn,
               driveDb: model.tubeGain,
               style: model.tubeStyle,
@@ -171,6 +174,8 @@ class _TubeScope extends StatelessWidget {
 }
 
 class _TubeScopePainter extends CustomPainter {
+  final double textScale; // UX-FX-03 随系统文字缩放
+  final AppLocalizations l;
   final bool active;
   final double driveDb;
   final int style; // 0: 三极管, 1: 五极管, 2: 磁带温润
@@ -179,6 +184,8 @@ class _TubeScopePainter extends CustomPainter {
   final bool compact;
 
   _TubeScopePainter({
+    this.textScale = 1,
+    required this.l,
     required this.active,
     required this.driveDb,
     required this.style,
@@ -213,8 +220,8 @@ class _TubeScopePainter extends CustomPainter {
     // Title at top left
     final titleTp = TextPainter(
       text: TextSpan(
-        text: 'TRANSFER: $styleLabel',
-        style: monoOf(palette, size: 7.0, color: palette.textDim.withValues(alpha: 0.7))
+        text: l.fxTubeTransfer(styleLabel),
+        style: monoOf(palette, size: 9 * textScale, color: palette.textDim.withValues(alpha: 0.7))
             .copyWith(fontWeight: FontWeight.w600),
       ),
       textDirection: TextDirection.ltr,
@@ -289,8 +296,8 @@ class _TubeScopePainter extends CustomPainter {
     // ── 3. Right Section: 泛音能量分布谱柱状图 ──
     final rightTitleTp = TextPainter(
       text: TextSpan(
-        text: 'HARMONIC SPECTRUM',
-        style: monoOf(palette, size: 7.0, color: palette.textDim.withValues(alpha: 0.7))
+        text: l.fxTubeHarmonic,
+        style: monoOf(palette, size: 9 * textScale, color: palette.textDim.withValues(alpha: 0.7))
             .copyWith(fontWeight: FontWeight.w600),
       ),
       textDirection: TextDirection.ltr,
@@ -378,7 +385,7 @@ class _TubeScopePainter extends CustomPainter {
       final labelTp = TextPainter(
         text: TextSpan(
           text: barLabels[b],
-          style: monoOf(palette, size: 7.0, color: (active && b > 0) ? barColor : palette.textDim)
+          style: monoOf(palette, size: 9 * textScale, color: (active && b > 0) ? barColor : palette.textDim)
               .copyWith(fontWeight: FontWeight.w600),
         ),
         textDirection: TextDirection.ltr,
@@ -405,10 +412,10 @@ class _TubeScopePainter extends CustomPainter {
 
     final titleTp = TextPainter(
       text: TextSpan(
-        text: 'TRANSFER: $styleLabel',
+        text: l.fxTubeTransfer(styleLabel),
         style: monoOf(
           palette,
-          size: 7.0,
+          size: 9 * textScale,
           color: palette.textDim.withValues(alpha: 0.7),
         ).copyWith(fontWeight: FontWeight.w600),
       ),
@@ -565,5 +572,7 @@ class _TubeScopePainter extends CustomPainter {
       old.driveDb != driveDb ||
       old.style != style ||
       old.palette != palette ||
-      old.compact != compact;
+      old.compact != compact ||
+      old.l != l ||
+      old.textScale != textScale;
 }

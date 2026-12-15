@@ -199,7 +199,7 @@ class _SpatialReverbAdvanced extends StatelessWidget {
     final l = l10nOf(context);
     final m = model;
     final isEnabled = m.isSpatialReverbOn;
-    final agcStr = 'AGC: ${m.reverbAutoGain ? "ON" : "OFF"}';
+    final agcStr = _fxAgc(l, m.reverbAutoGain);
     final trimStr =
         '${(m.reverbOutputGain >= 0 ? "+" : "")}${m.reverbOutputGain.toStringAsFixed(1)} dB';
     final roomStr =

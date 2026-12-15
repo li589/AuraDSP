@@ -347,7 +347,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
           ValueSlider(
             controlId: 'param.dyneq.$bandName.attack',
             controlSection: 'dyneq',
-            label: '$bandLabel Attack',
+            label: l.fxDyneqAttackLabel(bandLabel),
             infoMessage: l.dqHintBandAttack,
             value: band == 0 ? m.dyneqB1Attack : (band == 1 ? m.dyneqB2Attack : m.dyneqB3Attack),
             defaultValue: band == 0
@@ -384,7 +384,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
           ValueSlider(
             controlId: 'param.dyneq.$bandName.release',
             controlSection: 'dyneq',
-            label: '$bandLabel Release',
+            label: l.fxDyneqReleaseLabel(bandLabel),
             infoMessage: l.dqHintBandRelease,
             value: band == 0 ? m.dyneqB1Release : (band == 1 ? m.dyneqB2Release : m.dyneqB3Release),
             defaultValue: band == 0
@@ -450,6 +450,7 @@ class _DynamicEqScope extends StatelessWidget {
           child: CustomPaint(
             size: const Size(double.infinity, 124),
             painter: _DynamicEqPainter(
+              textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
               active: model.dyneqOn,
               palette: palette,
               lowOn: model.dyneqLowOn,
@@ -474,6 +475,7 @@ class _DynamicEqScope extends StatelessWidget {
 }
 
 class _DynamicEqPainter extends CustomPainter {
+  final double textScale; // UX-FX-03 随系统文字缩放
   final bool active;
   final AuraPalette palette;
   final bool lowOn;
@@ -491,6 +493,7 @@ class _DynamicEqPainter extends CustomPainter {
   final double highRange;
 
   _DynamicEqPainter({
+    this.textScale = 1,
     required this.active,
     required this.palette,
     required this.lowOn,
@@ -568,7 +571,7 @@ class _DynamicEqPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: text,
-          style: monoOf(palette, size: 7.5, color: palette.textDim.withValues(alpha: 0.6)),
+          style: monoOf(palette, size: 9 * textScale, color: palette.textDim.withValues(alpha: 0.6)),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -585,7 +588,7 @@ class _DynamicEqPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: text,
-          style: monoOf(palette, size: 7.5, color: palette.textDim.withValues(alpha: 0.6)),
+          style: monoOf(palette, size: 9 * textScale, color: palette.textDim.withValues(alpha: 0.6)),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -712,7 +715,7 @@ class _DynamicEqPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: label,
-          style: monoOf(palette, size: 7.5, color: (on && active) ? color : palette.textDim)
+          style: monoOf(palette, size: 9 * textScale, color: (on && active) ? color : palette.textDim)
               .copyWith(fontWeight: FontWeight.w600),
         ),
         textDirection: TextDirection.ltr,
@@ -725,21 +728,21 @@ class _DynamicEqPainter extends CustomPainter {
       lowOn,
       lowFreq,
       lowGain,
-      'L · ${lowFreq.toInt()}Hz',
+      'L · ${_fxFreq(lowFreq)}',
       palette.accent,
     );
     drawAnchor(
       midOn,
       midFreq,
       midGain,
-      'M · ${(midFreq >= 1000 ? "${(midFreq / 1000).toStringAsFixed(1)}k" : midFreq.toInt().toString())}Hz',
+      'M · ${_fxFreq(midFreq)}',
       palette.warning,
     );
     drawAnchor(
       highOn,
       highFreq,
       highGain,
-      'H · ${(highFreq / 1000).toStringAsFixed(1)}k',
+      'H · ${_fxFreq(highFreq)}',
       palette.accent2,
     );
   }
@@ -760,6 +763,7 @@ class _DynamicEqPainter extends CustomPainter {
       old.highOn != highOn ||
       old.highFreq != highFreq ||
       old.highGain != highGain ||
-      old.highRange != highRange;
+      old.highRange != highRange ||
+      old.textScale != textScale;
 }
 

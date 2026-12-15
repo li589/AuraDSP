@@ -202,7 +202,9 @@ class EffectsPage extends StatelessWidget {
       trailing: ListenableBuilder(
         listenable: model,
         builder: (_, _) => SizedBox(
-          width: 168,
+          // UX-FX-05：宽度随文字缩放自适应，窄屏不与标题争宽。
+          width: (168 * MediaQuery.textScalerOf(context).scale(1))
+              .clamp(140.0, 220.0),
           child: AuraDropdown<String>(
             key: const ValueKey('effects.category'),
             traceSection: 'effects',
