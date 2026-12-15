@@ -78,6 +78,9 @@ class _PageScaffoldState extends State<PageScaffold>
   /// 使列表滚轮余量无处串页（见 wheel_scroll.dart 失效判读）。
   final ValueNotifier<int> _scrollTrap = ValueNotifier<int>(0);
 
+  /// UX-SHELL-23：页面主滚动可见滚动条（桌面常显可拖、触屏滚动时显）。
+  final ScrollController _pageScroll = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -97,6 +100,7 @@ class _PageScaffoldState extends State<PageScaffold>
 
   @override
   void dispose() {
+    _pageScroll.dispose();
     _scrollTrap.dispose();
     _helpController.dispose();
     _c.dispose();
@@ -160,17 +164,21 @@ class _PageScaffoldState extends State<PageScaffold>
               },
               child: ValueListenableBuilder<int>(
                 valueListenable: _scrollTrap,
-                builder: (_, trapCount, scrollChild) => SingleChildScrollView(
-                  physics: trapCount > 0
-                      ? const NeverScrollableScrollPhysics()
-                      : null,
-                  padding: EdgeInsets.fromLTRB(
-                    context.responsivePageX,
-                    AuraSpace.pageTop,
-                    context.responsivePageX,
-                    AuraSpace.pageBottom,
+                builder: (_, trapCount, scrollChild) => Scrollbar(
+                  controller: _pageScroll,
+                  child: SingleChildScrollView(
+                    controller: _pageScroll,
+                    physics: trapCount > 0
+                        ? const NeverScrollableScrollPhysics()
+                        : null,
+                    padding: EdgeInsets.fromLTRB(
+                      context.responsivePageX,
+                      AuraSpace.pageTop,
+                      context.responsivePageX,
+                      AuraSpace.pageBottom,
+                    ),
+                    child: scrollChild,
                   ),
-                  child: scrollChild,
                 ),
                 child: Center(
                   heightFactor: 1.0,

@@ -35,6 +35,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../ui/wheel_scroll.dart';
 import 'chrome.dart';
 import 'liveprog/code_outline_panel.dart';
+
 import 'liveprog/console/liveprog_console_panel.dart';
 import 'liveprog/eel_editor_support.dart';
 import 'liveprog/eel_manual_panel.dart';
@@ -48,8 +49,19 @@ import 'liveprog/sliders/liveprog_sliders_panel.dart';
 import 'liveprog/toolbar/liveprog_ide_toolbar.dart';
 import 'widgets.dart';
 
+
+
 // 向下兼容导出
 export 'liveprog/liveprog_library.dart';
+
+/// UX-X-05 整合：全局鼠标拖拽滚动与编辑器拖选同轴竞争，编辑区局部
+/// 去掉 mouse dragDevice，保留拖选；滚轮滚动不受影响。
+class _EditorScrollBehavior extends MaterialScrollBehavior {
+  const _EditorScrollBehavior();
+  @override
+  Set<PointerDeviceKind> get dragDevices =>
+      super.dragDevices.difference({PointerDeviceKind.mouse});
+}
 
 class LiveprogPage extends StatefulWidget {
   final AppModel model;
@@ -1052,7 +1064,9 @@ dbg = 0;
                                             selectionHandleColor: p.accent,
                                           ),
                                     ),
-                                    child: TextField(
+                                    child: ScrollConfiguration(
+behavior: const _EditorScrollBehavior(),
+child: TextField(
                                       autocorrect: false,
                                       enableSuggestions: false,
                                       smartDashesType: SmartDashesType.disabled,
@@ -1079,7 +1093,7 @@ dbg = 0;
                                         _onCodeChanged(text);
                                         setDialogState(() {});
                                       },
-                                    ),
+                                    )),
                                   ),
                                 ),
                               ],
@@ -1763,7 +1777,9 @@ dbg = 0;
                                                       p.accent,
                                                 ),
                                           ),
-                                          child: TextField(
+                                          child: ScrollConfiguration(
+behavior: const _EditorScrollBehavior(),
+child: TextField(
                         autocorrect: false,
                         enableSuggestions: false,
                                             smartDashesType:
@@ -1791,7 +1807,7 @@ dbg = 0;
                                               ),
                                             ),
                                             onChanged: _onCodeChanged,
-                                          ),
+                                          )),
                                         ),
                                       ),
                                     ),
