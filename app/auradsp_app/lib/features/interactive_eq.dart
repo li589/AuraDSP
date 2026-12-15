@@ -184,8 +184,8 @@ class _InteractiveSpectrumEQPanelState
               key: const ValueKey('eq.bypass'),
               traceSection: 'eq',
               icon: model.eqBypass
-                  ? Icons.visibility_off_rounded
-                  : Icons.visibility_rounded,
+                  ? Icons.compare_rounded
+                  : Icons.compare_outlined,
               selected: model.eqBypass,
               onTap: model.toggleEqBypass,
             ),
@@ -352,8 +352,8 @@ class _InteractiveSpectrumEQPanelState
               key: const ValueKey('eq.bypass'),
               traceSection: 'eq',
               icon: model.eqBypass
-                  ? Icons.visibility_off_rounded
-                  : Icons.visibility_rounded,
+                  ? Icons.compare_rounded
+                  : Icons.compare_outlined,
               selected: model.eqBypass,
               onTap: model.toggleEqBypass,
             ),

@@ -99,12 +99,16 @@ class ParamSwitch extends StatelessWidget {
   final bool? enabled;
   final ValueChanged<bool>? onChanged;
 
+  /// UX-FX-19：读屏标签（调用方有本地化名称时传入）。
+  final String? label;
+
   const ParamSwitch({
     super.key,
     required this.param,
     required this.model,
     this.enabled,
     this.onChanged,
+    this.label,
   });
 
   @override
@@ -122,9 +126,13 @@ class ParamSwitch extends StatelessWidget {
             : model.isSectionEnabled(param.section));
     // 录制走基础控件的统一机制：key 即录制 id，AuraSwitch 自己在构建期
     // 登记、被点到时自报（见 debug_trace.dart 的 baseControlTraceId）。
-    final sw = Opacity(
-      opacity: sfxBlocked ? 0.35 : 1.0,
-      child: AuraSwitch(
+    final sw = Semantics(
+      toggled: sfxBlocked ? false : val,
+      label: label ?? param.key,
+      enabled: !sfxBlocked && isEn,
+      child: Opacity(
+        opacity: sfxBlocked ? 0.35 : 1.0,
+        child: AuraSwitch(
         key: ValueKey('param.${param.id}'),
         traceSection: param.section,
         traceParam: param.id,
@@ -135,6 +143,7 @@ class ParamSwitch extends StatelessWidget {
                 model.setParam(param, v);
                 onChanged?.call(v);
               },
+        ),
       ),
     );
     if (!sfxBlocked) return sw;
@@ -143,6 +152,61 @@ class ParamSwitch extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () => model.postNotice(l10nOf(context).fxSystemFxBlocked),
       child: IgnorePointer(child: sw),
+    );
+  }
+}
+
+/// UX-FX-19：标签行整行可点切换（InfoBadge 除外）+ 开关语义。
+class _FxParamSwitchRow extends StatelessWidget {
+  final ParamSpec<bool> param;
+  final AppModel model;
+  final String label;
+  final String? infoMessage;
+  final bool? enabled;
+  const _FxParamSwitchRow({
+    required this.param,
+    required this.model,
+    required this.label,
+    this.infoMessage,
+    this.enabled,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final val = model.getParam(param);
+    final isEn = enabled ?? model.isSectionEnabled(param.section);
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: isEn
+                ? () => model.setParam(param, !val)
+                : null,
+            borderRadius: BorderRadius.circular(AuraRadius.xs),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                  vertical: context.usesTouchInput ? 12 : 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(label,
+                        style: labelOf(p, color: p.text),
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  if (infoMessage != null) ...[
+                    const SizedBox(width: 4),
+                    InfoBadge(message: infoMessage!),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+        ParamSwitch(
+            param: param, model: model, enabled: enabled, label: label),
+      ],
     );
   }
 }
@@ -479,7 +543,11 @@ class _AutoGainRow extends StatelessWidget {
     final p = paletteOf(context);
     return Tooltip(
       message: tooltip,
-      child: Padding(
+      child: InkWell(
+        // UX-FX-19：整行可点切换。
+        onTap: enabled ? () => onChanged(!value) : null,
+        borderRadius: BorderRadius.circular(AuraRadius.xs),
+        child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AuraSpace.xs),
         child: Row(
           children: [
@@ -501,14 +569,20 @@ class _AutoGainRow extends StatelessWidget {
             ),
             // 录制走基础控件的统一机制：key 即录制 id，AuraSwitch 自己在
             // 构建期登记、被点到时自报。
-            AuraSwitch(
-              key: ValueKey(traceId),
-              traceSection: traceSection ?? 'effects',
-              traceParam: traceParam,
-              value: value,
-              onChanged: enabled ? onChanged : null,
+            Semantics(
+              toggled: value,
+              label: label,
+              enabled: enabled,
+              child: AuraSwitch(
+                key: ValueKey(traceId),
+                traceSection: traceSection ?? 'effects',
+                traceParam: traceParam,
+                value: value,
+                onChanged: enabled ? onChanged : null,
+              ),
             ),
           ],
+        ),
         ),
       ),
     );

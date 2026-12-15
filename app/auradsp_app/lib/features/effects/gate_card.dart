@@ -11,7 +11,6 @@ class _GateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = l10nOf(context);
-    final p = paletteOf(context);
 
     return SectionCard(
       index: kEffectCardIndex['gate'],
@@ -74,18 +73,12 @@ class _GateCard extends StatelessWidget {
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Text(l.deesserTitle, style: labelOf(p, color: p.text)),
-                    const SizedBox(width: 4),
-                    InfoBadge(message: l.gateHintDeess),
-                    const Spacer(),
-                    ParamSwitch(
-                      param: ParamRegistry.deesserEnable,
-                      model: model,
-                      enabled: model.gateOn,
-                    ),
-                  ],
+                _FxParamSwitchRow(
+                  param: ParamRegistry.deesserEnable,
+                  model: model,
+                  label: l.deesserTitle,
+                  infoMessage: l.gateHintDeess,
+                  enabled: model.gateOn,
                 ),
                 const SizedBox(height: AuraSpace.sm),
                 ParamSlider(

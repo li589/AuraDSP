@@ -83,11 +83,15 @@ class BassShapingCard extends StatelessWidget {
                 ],
               ),
             ),
-            AuraSwitch(
-              key: const ValueKey('param.shelf.enable'),
-              traceSection: 'bass_shaping',
-              value: model.shelfOn,
-              onChanged: (v) => model.setShelfEnabled(v),
+            Semantics(
+              toggled: model.shelfOn,
+              label: l.bassShelfModule,
+              child: AuraSwitch(
+                key: const ValueKey('param.shelf.enable'),
+                traceSection: 'bass_shaping',
+                value: model.shelfOn,
+                onChanged: (v) => model.setShelfEnabled(v),
+              ),
             ),
           ],
         ),
@@ -265,11 +269,15 @@ class BassShapingCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                AuraSwitch(
-                  key: const ValueKey('param.bassmono.enable'),
-                  traceSection: 'bass_shaping',
-                  value: model.bassmonoOn,
-                  onChanged: (v) => model.setBassmonoEnabled(v),
+                Semantics(
+                  toggled: model.bassmonoOn,
+                  label: l.bassMonoModule,
+                  child: AuraSwitch(
+                    key: const ValueKey('param.bassmono.enable'),
+                    traceSection: 'bass_shaping',
+                    value: model.bassmonoOn,
+                    onChanged: (v) => model.setBassmonoEnabled(v),
+                  ),
                 ),
               ],
             ),

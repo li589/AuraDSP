@@ -167,17 +167,11 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
           // 5. LFE 入混响（仅 MC 路径且拓扑带 LFE 时显示）
           if (m.reverbMcPath && m.effectiveChannelCount >= 6) ...[
             const SizedBox(height: AuraSpace.sm),
-            Row(
-              children: [
-                Text(l.reverbLfe, style: labelOf(p, color: p.text)),
-                const SizedBox(width: 4),
-                InfoBadge(message: l.reverbLfeInfo),
-                const Spacer(),
-                ParamSwitch(
-                  param: ParamRegistry.reverbLfe,
-                  model: m,
-                ),
-              ],
+            _FxParamSwitchRow(
+              param: ParamRegistry.reverbLfe,
+              model: m,
+              label: l.reverbLfe,
+              infoMessage: l.reverbLfeInfo,
             ),
           ],
           const SizedBox(height: AuraSpace.md),

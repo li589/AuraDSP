@@ -100,30 +100,18 @@ class _SpatialCard extends StatelessWidget {
             infoMessage: l.spatialElevationInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
-          Row(
-            children: [
-              Text(l.spatialBinaural, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.spatialBinauralInfo),
-              const Spacer(),
-              ParamSwitch(
-                param: ParamRegistry.spatialBinaural,
-                model: model,
-              ),
-            ],
+          _FxParamSwitchRow(
+            param: ParamRegistry.spatialBinaural,
+            model: model,
+            label: l.spatialBinaural,
+            infoMessage: l.spatialBinauralInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
-          Row(
-            children: [
-              Text(l.spatialHeadTrack, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.spatialHeadTrackInfo),
-              const Spacer(),
-              ParamSwitch(
-                param: ParamRegistry.spatialHeadTrack,
-                model: model,
-              ),
-            ],
+          _FxParamSwitchRow(
+            param: ParamRegistry.spatialHeadTrack,
+            model: model,
+            label: l.spatialHeadTrack,
+            infoMessage: l.spatialHeadTrackInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
@@ -140,17 +128,11 @@ class _SpatialCard extends StatelessWidget {
             infoMessage: l.spatialHintGain,
           ),
           const SizedBox(height: AuraSpace.sm),
-          Row(
-            children: [
-              Text(l.spatialAutoGain, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.spatialHintLoudness),
-              const Spacer(),
-              ParamSwitch(
-                param: ParamRegistry.spatialAutoGain,
-                model: model,
-              ),
-            ],
+          _FxParamSwitchRow(
+            param: ParamRegistry.spatialAutoGain,
+            model: model,
+            label: l.spatialAutoGain,
+            infoMessage: l.spatialHintLoudness,
           ),
           // [P-031] 诚实标注：本卡效果器在引擎侧只作用于前置 FL/FR 对
           // （engine_chain.cpp:895-903 在 mx_stereo 上处理），多声道离散

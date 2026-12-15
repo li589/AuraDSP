@@ -177,6 +177,17 @@ class _CompressorCardState extends State<_CompressorCard> {
                     onChanged: (v) => model.setCompGranularity(v.round()),
                   ),
                 ),
+                // UX-FX-17：档位说明常驻可见，不只靠 Tooltip。
+                Text(
+                  [
+                    l.compGranularityCoarse,
+                    l.compGranularityNormal,
+                    l.compGranularityFine,
+                    l.compGranularityUltraFine,
+                    l.compGranularityMaximum,
+                  ][model.compGranularity.clamp(0, 4)],
+                  style: captionOf(p, color: p.textDim),
+                ),
                 const SizedBox(height: AuraSpace.sm),
 
                 // 2. 时频分辨率 (Time-Frequency Resolution)
@@ -213,6 +224,15 @@ class _CompressorCardState extends State<_CompressorCard> {
                       compTfresUiToEngine(v.round()),
                     ),
                   ),
+                ),
+                Text(
+                  [
+                    l.compTfresZeroLatency,
+                    l.compTfresTransient,
+                    l.compTfresBalanced,
+                    l.compTfresFine,
+                  ][compTfresEngineToUi(model.compTfresolution)],
+                  style: captionOf(p, color: p.textDim),
                 ),
                 const SizedBox(height: AuraSpace.md),
 
@@ -255,11 +275,15 @@ class _CompressorCardState extends State<_CompressorCard> {
                         ),
                       ),
                       const SizedBox(width: AuraSpace.xs),
-                      IconButton(
-                        key: const ValueKey('compResetFrequenciesButton'),
-                        tooltip: l.compResetFrequencies,
-                        onPressed: model.resetCompFrequencies,
-                        icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                      Semantics(
+                        button: true,
+                        label: l.compResetFrequencies,
+                        child: IconButton(
+                          key: const ValueKey('compResetFrequenciesButton'),
+                          tooltip: l.compResetFrequencies,
+                          onPressed: model.resetCompFrequencies,
+                          icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                        ),
                       ),
                       const SizedBox(width: AuraSpace.xs),
                       AuraSwitch(
