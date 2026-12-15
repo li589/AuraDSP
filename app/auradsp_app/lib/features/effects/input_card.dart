@@ -126,7 +126,7 @@ class _InputMasterGainKnob extends StatefulWidget {
 }
 
 class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
-  double? _dragStartY;
+  Offset? _dragStart;
   double? _dragStartGain;
 
   @override
@@ -136,22 +136,36 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
     final gainText =
         (widget.gain >= 0 ? '+' : '') + widget.gain.toStringAsFixed(1);
 
-    return GestureDetector(
+    // UX-FX-16：竖拖+横拖、滚轮步进、可见重置钮。
+    return Listener(
+      onPointerSignal: (signal) {
+        if (signal is PointerScrollEvent) {
+          final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+          final v = (widget.gain + dir * 0.5).clamp(-15.0, 15.0);
+          widget.onChanged((v * 10).round() / 10.0);
+        }
+      },
+      child: GestureDetector(
       onDoubleTap: widget.onReset,
-      onVerticalDragStart: (details) {
-        _dragStartY = details.localPosition.dy;
+      onPanStart: (details) {
+        _dragStart = details.localPosition;
         _dragStartGain = widget.gain;
       },
-      onVerticalDragUpdate: (details) {
-        if (_dragStartY != null && _dragStartGain != null) {
-          final dy = _dragStartY! - details.localPosition.dy;
-          final newGain = (_dragStartGain! + dy * 0.1).clamp(-15.0, 15.0);
+      onPanUpdate: (details) {
+        if (_dragStart != null && _dragStartGain != null) {
+          final d = (_dragStart!.dy - details.localPosition.dy) +
+              (details.localPosition.dx - _dragStart!.dx);
+          final newGain = (_dragStartGain! + d * 0.1).clamp(-15.0, 15.0);
           final snapped = (newGain * 10).round() / 10.0;
           widget.onChanged(snapped);
         }
       },
-      onVerticalDragEnd: (_) {
-        _dragStartY = null;
+      onPanEnd: (_) {
+        _dragStart = null;
+        _dragStartGain = null;
+      },
+      onPanCancel: () {
+        _dragStart = null;
         _dragStartGain = null;
       },
       child: Tooltip(
@@ -190,9 +204,25 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
                 style: captionOf(p)
                     .copyWith(fontSize: 10, fontWeight: FontWeight.w600),
               ),
+              Semantics(
+                button: true,
+                label: l.sliderResetTip,
+                child: InkWell(
+                  onTap: widget.onReset,
+                  borderRadius: BorderRadius.circular(AuraRadius.xs),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: context.usesTouchInput ? 13 : 4),
+                    child: Icon(Icons.refresh_rounded,
+                        size: 14, color: p.textDim),
+                  ),
+                ),
+              ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

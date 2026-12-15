@@ -1836,5 +1836,8 @@
   "libResKindGeneric": "リソースライブラリ",
   "lpLibUserDir": "外部ディレクトリ",
   "lpLibLocalDir": "ローカルライブラリ",
-  "fxUndo": "元に戻す"
+  "fxUndo": "元に戻す",
+  "fxApply": "適用",
+  "fxValueRangeHint": "範囲 {min} – {max}",
+  "@fxValueRangeHint": {"placeholders": {"min": {"type": "String"}, "max": {"type": "String"}}}
 }

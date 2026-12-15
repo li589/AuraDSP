@@ -61,6 +61,7 @@ class ParamSlider extends StatelessWidget {
       defaultValue: param.defaultValue,
       min: customMin ?? param.min,
       max: customMax ?? param.max,
+      step: param.step, // UX-FX-11 吸附到 ParamSpec.step
       unit: customUnit ?? param.unit,
       enabled: isEn,
       format: customFormat ?? param.formatter ?? (v) => v.toStringAsFixed(1),
@@ -269,13 +270,41 @@ class LabeledChoiceRow extends StatelessWidget {
             if (optionsWidth <= maxWidth)
               Align(alignment: Alignment.centerRight, child: optionUnit)
             else
-              ScrollConfiguration(
-                behavior: ScrollConfiguration.of(context)
-                    .copyWith(scrollbars: false),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: optionUnit,
-                ),
+              // UX-FX-25：横滑区右端渐隐 + › 指示还有隐藏选项。
+              Stack(
+                children: [
+                  ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(context)
+                        .copyWith(scrollbars: false),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 28),
+                        child: optionUnit,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: 28,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              p.panel.withValues(alpha: 0),
+                              p.panel.withValues(alpha: 0.9),
+                            ],
+                          ),
+                        ),
+                        child: Icon(Icons.chevron_right_rounded,
+                            size: 16, color: p.textDim),
+                      ),
+                    ),
+                  ),
+                ],
               ),
           ],
         );

@@ -15,6 +15,10 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart'
+    show PanGestureRecognizer, PointerScrollEvent;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/design.dart';
@@ -29,7 +33,7 @@ import 'widgets.dart';
 
 /// APP2-15: 半径内取距离最近的节点（31 段时节点可重叠）。
 int? nearestEqNodeIndex(List<Offset> nodes, Offset pos,
-    {double radius = 16.0}) {
+    {double radius = 24.0}) {
   int? best;
   var bestDist = radius;
   for (var i = 0; i < nodes.length; i++) {
@@ -40,6 +44,20 @@ int? nearestEqNodeIndex(List<Offset> nodes, Offset pos,
     }
   }
   return best;
+}
+
+/// UX-FX-22：pan 只在按下命中节点时认领手势，空白处纵拖让给页面滚动。
+class _NodePanRecognizer extends PanGestureRecognizer {
+  _NodePanRecognizer({required this.hitNode});
+  final bool Function(Offset localPosition) hitNode;
+  @override
+  void addPointer(event) {
+    if (!hitNode(event.localPosition)) {
+      // 不认领：手势留给外层滚动容器。
+      return;
+    }
+    super.addPointer(event);
+  }
 }
 
 class InteractiveSpectrumEQPanel extends StatefulWidget {
@@ -235,6 +253,28 @@ class _InteractiveSpectrumEQPanelState
             ],
           ),
         ),
+        if (sel != null) ...[
+          const SizedBox(height: AuraSpace.xs),
+          Row(
+            children: [
+              Text(_freqLabel(model.eqFrequencies[sel]),
+                  style: monoOf(p, size: 11, color: p.text)),
+              Expanded(
+                child: Slider(
+                  value: model.eqGains[sel].clamp(-18.0, 18.0),
+                  min: -18,
+                  max: 18,
+                  divisions: 72,
+                  onChanged: (v) => model.setEqBandGain(sel, v),
+                ),
+              ),
+              Text(
+                  '${model.eqGains[sel] >= 0 ? '+' : ''}'
+                  '${model.eqGains[sel].toStringAsFixed(1)} dB',
+                  style: monoOf(p, size: 11, color: p.textDim)),
+            ],
+          ),
+        ],
         if (model.eqBypass) ...[
           const SizedBox(height: AuraSpace.sm),
           Text(
@@ -556,7 +596,7 @@ class _RotaryQKnob extends StatefulWidget {
 }
 
 class _RotaryQKnobState extends State<_RotaryQKnob> {
-  double? _dragStartY;
+  Offset? _dragStart;
   double? _dragStartQ;
 
   @override
@@ -564,26 +604,36 @@ class _RotaryQKnobState extends State<_RotaryQKnob> {
     final p = paletteOf(context);
     final l = l10nOf(context);
 
-    return GestureDetector(
+    // UX-FX-16：竖拖+横拖、滚轮、可见重置钮；对数映射缩短全程行程。
+    return Listener(
+      onPointerSignal: (signal) {
+        if (signal is PointerScrollEvent) {
+          final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+          widget.onChanged(
+              (widget.q * (dir > 0 ? 1.1 : 1 / 1.1)).clamp(0.3, 10.0));
+        }
+      },
+      child: GestureDetector(
       onDoubleTap: widget.onReset,
-      onVerticalDragStart: (details) {
-        _dragStartY = details.localPosition.dy;
+      onPanStart: (details) {
+        _dragStart = details.localPosition;
         _dragStartQ = widget.q;
       },
-      onVerticalDragUpdate: (details) {
-        if (_dragStartY != null && _dragStartQ != null) {
-          final dy = _dragStartY! - details.localPosition.dy;
-          // 每 10 像素调节 0.2 Q 值
-          final newQ = (_dragStartQ! + (dy / 50.0)).clamp(0.3, 10.0);
+      onPanUpdate: (details) {
+        if (_dragStart != null && _dragStartQ != null) {
+          final d = (_dragStart!.dy - details.localPosition.dy) +
+              (details.localPosition.dx - _dragStart!.dx);
+          final newQ =
+              (_dragStartQ! * math.exp(d / 110.0)).clamp(0.3, 10.0);
           widget.onChanged(newQ);
         }
       },
-      onVerticalDragEnd: (_) {
-        _dragStartY = null;
+      onPanEnd: (_) {
+        _dragStart = null;
         _dragStartQ = null;
       },
-      onVerticalDragCancel: () {
-        _dragStartY = null;
+      onPanCancel: () {
+        _dragStart = null;
         _dragStartQ = null;
       },
       child: Tooltip(
@@ -606,11 +656,28 @@ class _RotaryQKnobState extends State<_RotaryQKnob> {
               const SizedBox(height: 2),
               Text(
                 widget.caption.isNotEmpty ? widget.caption : l.eqQFactor,
-                style: captionOf(p).copyWith(fontSize: 9),
+                style: captionOf(p).copyWith(fontSize: 10),
+              ),
+              // UX-FX-16：可见重置入口（双击复位触屏不可发现）。
+              Semantics(
+                button: true,
+                label: l.sliderResetTip,
+                child: InkWell(
+                  onTap: widget.onReset,
+                  borderRadius: BorderRadius.circular(AuraRadius.xs),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: context.usesTouchInput ? 13 : 4),
+                    child: Icon(Icons.refresh_rounded,
+                        size: 14, color: p.textDim),
+                  ),
+                ),
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -852,7 +919,57 @@ class _EqCanvasState extends State<_EqCanvas> {
 
         if (!widget.showNodes) return canvasStack;
 
-        return MouseRegion(
+        // UX-FX-24：键盘方向键微调、滚轮调增益（Ctrl+滚轮调 Q）、语义标签。
+        final selIdx = _effectiveSelection;
+        return Focus(
+          onKeyEvent: (node, event) {
+            if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+              return KeyEventResult.ignored;
+            }
+            final idx = _effectiveSelection ?? 0;
+            if (idx >= model.eqGains.length) return KeyEventResult.ignored;
+            final key = event.logicalKey;
+            if (key == LogicalKeyboardKey.arrowUp ||
+                key == LogicalKeyboardKey.arrowDown) {
+              final d = key == LogicalKeyboardKey.arrowUp ? 0.5 : -0.5;
+              model.setEqBandGain(idx, model.eqGains[idx] + d);
+              widget.onSelected?.call(idx);
+              widget.onEdited?.call();
+              return KeyEventResult.handled;
+            }
+            if (key == LogicalKeyboardKey.arrowLeft ||
+                key == LogicalKeyboardKey.arrowRight) {
+              final n = model.eqGains.length;
+              final next = (idx +
+                      (key == LogicalKeyboardKey.arrowRight ? 1 : -1))
+                  .clamp(0, n - 1);
+              widget.onSelected?.call(next);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Listener(
+            onPointerSignal: (signal) {
+              if (signal is! PointerScrollEvent) return;
+              final idx = _effectiveSelection;
+              if (idx == null || idx >= model.eqGains.length) return;
+              final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+              if (HardwareKeyboard.instance.isControlPressed) {
+                model.setEqBandQ(
+                    idx,
+                    (model.eqQs[idx] * (dir > 0 ? 1.1 : 1 / 1.1))
+                        .clamp(0.3, 10.0));
+              } else {
+                model.setEqBandGain(idx, model.eqGains[idx] + dir * 0.5);
+              }
+              widget.onEdited?.call();
+            },
+            child: Semantics(
+              label: selIdx != null && selIdx < model.eqFrequencies.length
+                  ? '${_freqLabel(model.eqFrequencies[selIdx])} '
+                      '${model.eqGains[selIdx].toStringAsFixed(1)} dB'
+                  : l10nOf(context).eqMultiBand,
+              child: MouseRegion(
           onHover: (e) {
             final idx = _hitTestNode(e.localPosition, w, h);
             setState(() {
@@ -866,7 +983,39 @@ class _EqCanvasState extends State<_EqCanvas> {
               _hoverPos = null;
             });
           },
-          child: GestureDetector(
+          child: RawGestureDetector(
+            gestures: {
+              _NodePanRecognizer:
+                  GestureRecognizerFactoryWithHandlers<_NodePanRecognizer>(
+                () => _NodePanRecognizer(
+                    hitNode: (pos) => _hitTestNode(pos, w, h) != null),
+                (r) {
+                  r.onStart = (details) {
+                    final idx = _hitTestNode(details.localPosition, w, h);
+                    if (idx != null) {
+                      setState(() {
+                        _draggedIndex = idx;
+                        _hoverPos = details.localPosition;
+                      });
+                      widget.onSelected?.call(idx);
+                    }
+                  };
+                  // UX-FX-23：只改按下命中的节点，不跟随悬停节点。
+                  r.onUpdate = (details) {
+                    final idx = _draggedIndex;
+                    if (idx != null && idx < model.eqGains.length) {
+                      model.setEqBandGain(
+                          idx, _yToGain(details.localPosition.dy, h));
+                      widget.onEdited?.call();
+                      setState(() => _hoverPos = details.localPosition);
+                    }
+                  };
+                  r.onEnd = (_) => setState(() => _draggedIndex = null);
+                  r.onCancel = () => setState(() => _draggedIndex = null);
+                },
+              ),
+            },
+            child: GestureDetector(
             onTapDown: (details) {
               // 单击选中频点（持久选中，浮框与 Q 旋钮跟随）；
               // 点空白处清除选中。
@@ -887,33 +1036,6 @@ class _EqCanvasState extends State<_EqCanvas> {
                 widget.onSelected?.call(null);
                 widget.onEdited?.call();
               }
-            },
-            onPanStart: (details) {
-              final idx = _hitTestNode(details.localPosition, w, h);
-              if (idx != null) {
-                setState(() {
-                  _draggedIndex = idx;
-                  _hoverPos = details.localPosition;
-                });
-                widget.onSelected?.call(idx);
-              }
-            },
-            onPanUpdate: (details) {
-              final idx = _draggedIndex ?? _hoveredIndex;
-              if (idx != null && idx < model.eqGains.length) {
-                final gain = _yToGain(details.localPosition.dy, h);
-                model.setEqBandGain(idx, gain);
-                widget.onEdited?.call();
-                setState(() {
-                  _hoverPos = details.localPosition;
-                });
-              }
-            },
-            onPanEnd: (_) {
-              setState(() => _draggedIndex = null);
-            },
-            onPanCancel: () {
-              setState(() => _draggedIndex = null);
             },
             child: Stack(
               fit: StackFit.expand,
@@ -961,6 +1083,10 @@ class _EqCanvasState extends State<_EqCanvas> {
                     ),
                   ),
               ],
+            ),
+            ),
+          ),
+              ),
             ),
           ),
         );

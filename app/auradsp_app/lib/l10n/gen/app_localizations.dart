@@ -7920,6 +7920,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'撤销'**
   String get fxUndo;
+
+  /// No description provided for @fxApply.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用'**
+  String get fxApply;
+
+  /// No description provided for @fxValueRangeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围 {min} – {max}'**
+  String fxValueRangeHint(String min, String max);
 }
 
 class _AppLocalizationsDelegate

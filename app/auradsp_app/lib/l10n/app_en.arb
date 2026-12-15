@@ -1837,5 +1837,8 @@
   "libResKindGeneric": "Resource library",
   "lpLibUserDir": "External folder",
   "lpLibLocalDir": "Local library",
-  "fxUndo": "Undo"
+  "fxUndo": "Undo",
+  "fxApply": "Apply",
+  "fxValueRangeHint": "Range {min} – {max}",
+  "@fxValueRangeHint": {"placeholders": {"min": {"type": "String"}, "max": {"type": "String"}}}
 }

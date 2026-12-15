@@ -14,6 +14,10 @@ class _ArbmagCard extends StatefulWidget {
 }
 
 class _ArbmagCardState extends State<_ArbmagCard> {
+  // UX-FX-35：切分类 dispose 时暂存未应用编辑稿，回来恢复。
+  static String? _stashedDraft;
+  static String? _stashedBase;
+
   final TextEditingController _codeCtrl = TextEditingController();
   // 上次已同步的模型值。oldWidget.model 与 widget.model 是同一实例，
   // 直接对比恒假（细审 #18）；以值为锚才能感知预设/复位/全局预设的变化，
@@ -24,7 +28,13 @@ class _ArbmagCardState extends State<_ArbmagCard> {
   void initState() {
     super.initState();
     _lastModelArbmag = widget.model.arbmagString;
-    _codeCtrl.text = _lastModelArbmag;
+    if (_stashedDraft != null && _stashedBase == _lastModelArbmag) {
+      _codeCtrl.text = _stashedDraft!;
+    } else {
+      _codeCtrl.text = _lastModelArbmag;
+    }
+    _stashedDraft = null;
+    _stashedBase = null;
   }
 
   @override
@@ -46,6 +56,10 @@ class _ArbmagCardState extends State<_ArbmagCard> {
 
   @override
   void dispose() {
+    if (_codeCtrl.text != _lastModelArbmag) {
+      _stashedDraft = _codeCtrl.text;
+      _stashedBase = _lastModelArbmag;
+    }
     _codeCtrl.dispose();
     super.dispose();
   }

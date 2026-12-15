@@ -62,6 +62,7 @@ class _DyneCard extends StatelessWidget {
             min: 0.1,
             max: 100,
             unit: 'ms',
+            step: 0.1, // UX-FX-11
             enabled: m.dyneqOn,
             format: (v) => v.toStringAsFixed(1),
             onChanged: m.setDyneqAttack,
@@ -80,6 +81,7 @@ class _DyneCard extends StatelessWidget {
             min: 10,
             max: 1000,
             unit: 'ms',
+            step: 1, // UX-FX-11
             enabled: m.dyneqOn,
             format: (v) => v.toStringAsFixed(0),
             onChanged: m.setDyneqRelease,
@@ -197,6 +199,7 @@ class _DyneBand extends StatelessWidget {
           min: freqMin,
           max: freqMax,
           unit: 'Hz',
+            step: 1, // UX-FX-11
           enabled: en,
           format: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : v.toStringAsFixed(0),
           onChanged: setFreq,
@@ -214,6 +217,7 @@ class _DyneBand extends StatelessWidget {
           min: qMin,
           max: qMax,
           unit: '',
+            step: 0.01, // UX-FX-11
           enabled: en,
           format: (v) => v.toStringAsFixed(2),
           onChanged: setQ,
@@ -231,6 +235,7 @@ class _DyneBand extends StatelessWidget {
           min: -12,
           max: 12,
           unit: 'dB',
+            step: 0.1, // UX-FX-11
           enabled: en,
           format: (v) => (v >= 0 ? '+' : '') + v.toStringAsFixed(1),
           onChanged: setGain,
@@ -248,6 +253,7 @@ class _DyneBand extends StatelessWidget {
           min: 0,
           max: 24,
           unit: 'dB',
+            step: 0.1, // UX-FX-11
           enabled: en,
           format: (v) => v.toStringAsFixed(1),
           onChanged: setRange,
@@ -265,6 +271,7 @@ class _DyneBand extends StatelessWidget {
           min: -60,
           max: 0,
           unit: 'dB',
+            step: 1, // UX-FX-11
           enabled: en,
           format: (v) => v.toStringAsFixed(0),
           onChanged: setThreshold,
@@ -360,6 +367,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
             min: 0.1,
             max: 100,
             unit: 'ms',
+            step: 0.1, // UX-FX-11
             enabled: en,
             format: (v) => v.toStringAsFixed(1),
             onChanged: (v) {
@@ -396,6 +404,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
             min: 10,
             max: 1000,
             unit: 'ms',
+            step: 1, // UX-FX-11
             enabled: en,
             format: (v) => v.toStringAsFixed(0),
             onChanged: (v) {

@@ -4166,4 +4166,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get fxUndo => '撤销';
+
+  @override
+  String get fxApply => '应用';
+
+  @override
+  String fxValueRangeHint(String min, String max) {
+    return '范围 $min – $max';
+  }
 }

@@ -2032,5 +2032,8 @@
       }
     }
   },
-  "fxUndo": "撤销"
+  "fxUndo": "撤销",
+  "fxApply": "应用",
+  "fxValueRangeHint": "范围 {min} – {max}",
+  "@fxValueRangeHint": {"placeholders": {"min": {"type": "String"}, "max": {"type": "String"}}}
 }

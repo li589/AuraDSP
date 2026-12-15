@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:auradsp_app/core/design.dart';
+import 'package:auradsp_app/core/ui_helpers.dart';
+import 'package:flutter/services.dart'
+    show KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
 import 'package:flutter/foundation.dart';
@@ -11,7 +14,7 @@ const _kMinFrequency = 20.0;
 const _kMaxFrequency = 20000.0;
 const _kMinGain = -1.2;
 const _kMaxGain = 1.2;
-const _kHitRadius = 16.0;
+const _kHitRadius = 24.0; // UX-FX-34 命中半径放大
 const _kFrequencyGap = 1.0;
 const _kPlotLeft = 14.0;
 const _kPlotRight = 56.0;
@@ -80,7 +83,7 @@ Offset _compNodeOffset(
   compGainToY(gains[index], plotSize.height),
 );
 
-/// Returns the nearest node within 16 logical pixels, or null for empty space.
+/// Returns the nearest node within the hit radius, or null for empty space.
 int? compHitTestNode(
   Offset position,
   Size size,
@@ -100,6 +103,17 @@ int? compHitTestNode(
     }
   }
   return nearest;
+}
+
+/// UX-FX-22/34：pan 只在按下命中节点时认领，空白纵拖让给页面滚动。
+class _CompNodePanRecognizer extends PanGestureRecognizer {
+  _CompNodePanRecognizer({required this.hitNode});
+  final bool Function(Offset localPosition) hitNode;
+  @override
+  void addPointer(PointerDownEvent event) {
+    if (!hitNode(event.localPosition)) return;
+    super.addPointer(event);
+  }
 }
 
 /// Seven-node compressor crossover/coefficient editor.
@@ -140,6 +154,9 @@ class _CompBandEditorState extends State<CompBandEditor> {
   int? _draggedIndex;
   int? _doubleTapIndex;
   Offset? _lastDragPosition;
+  // UX-FX-34：双击重置前快照，非空显示撤销。
+  List<double>? _undoFreqs;
+  List<double>? _undoGains;
 
   int? get _activeIndex {
     final index = _draggedIndex ?? _selectedIndex ?? _hoveredIndex;
@@ -212,6 +229,10 @@ class _CompBandEditorState extends State<CompBandEditor> {
     final index = _doubleTapIndex;
     _doubleTapIndex = null;
     if (index == null) return;
+    setState(() {
+      _undoFreqs = List<double>.of(widget.frequencies);
+      _undoGains = List<double>.of(widget.gains);
+    });
     widget.onFrequencyChanged(
       index,
       _clampFrequency(index, kCompDefaultFrequencies[index]),
@@ -260,7 +281,75 @@ class _CompBandEditorState extends State<CompBandEditor> {
               setState(() => _hoveredIndex = null);
             }
           },
-          child: GestureDetector(
+          child: Focus(
+            onKeyEvent: (node, event) {
+              if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                return KeyEventResult.ignored;
+              }
+              final idx = _activeIndex ?? 0;
+              if (idx >= widget.gains.length) {
+                return KeyEventResult.ignored;
+              }
+              final key = event.logicalKey;
+              if (key == LogicalKeyboardKey.arrowUp ||
+                  key == LogicalKeyboardKey.arrowDown) {
+                final d = key == LogicalKeyboardKey.arrowUp ? 0.05 : -0.05;
+                widget.onGainChanged(
+                    idx,
+                    (widget.gains[idx] + d)
+                        .clamp(_kMinGain, _kMaxGain)
+                        .toDouble());
+                setState(() => _selectedIndex = idx);
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.arrowLeft ||
+                  key == LogicalKeyboardKey.arrowRight) {
+                final next = (idx +
+                        (key == LogicalKeyboardKey.arrowRight ? 1 : -1))
+                    .clamp(0, widget.gains.length - 1);
+                setState(() => _selectedIndex = next);
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            },
+            child: Listener(
+              onPointerSignal: (signal) {
+                if (signal is! PointerScrollEvent) return;
+                final idx = _activeIndex;
+                if (idx == null) return;
+                final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+                widget.onGainChanged(
+                    idx,
+                    (widget.gains[idx] + dir * 0.05)
+                        .clamp(_kMinGain, _kMaxGain)
+                        .toDouble());
+              },
+              child: Semantics(
+                label: activeIndex != null
+                    ? 'B${activeIndex + 1} '
+                        '${widget.frequencies[activeIndex].round()} Hz '
+                        '${widget.gains[activeIndex].toStringAsFixed(2)}'
+                    : null,
+                child: RawGestureDetector(
+                  gestures: {
+                    _CompNodePanRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                            _CompNodePanRecognizer>(
+                      () => _CompNodePanRecognizer(
+                          hitNode: (pos) =>
+                              compHitTestNode(pos - plotRect.topLeft,
+                                  plotRect.size, widget.frequencies,
+                                  widget.gains) !=
+                              null),
+                      (r) {
+                        r.onStart = (d) => _onPanStart(d, plotRect);
+                        r.onUpdate = (d) => _onPanUpdate(d, plotRect);
+                        r.onEnd = (_) => _finishDrag();
+                        r.onCancel = _finishDrag;
+                      },
+                    ),
+                  },
+                  child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             dragStartBehavior: DragStartBehavior.down,
             onTapDown: (details) {
@@ -276,10 +365,6 @@ class _CompBandEditorState extends State<CompBandEditor> {
             onDoubleTapDown: (details) => _onDoubleTapDown(details, plotRect),
             onDoubleTap: _onDoubleTap,
             onDoubleTapCancel: _onDoubleTapCancel,
-            onPanStart: (details) => _onPanStart(details, plotRect),
-            onPanUpdate: (details) => _onPanUpdate(details, plotRect),
-            onPanEnd: (_) => _finishDrag(),
-            onPanCancel: _finishDrag,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -295,6 +380,45 @@ class _CompBandEditorState extends State<CompBandEditor> {
                   ),
                 ),
                 ..._axisLabels(palette, size, plotRect),
+                if (_undoFreqs != null)
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Material(
+                      color: palette.panelRaised,
+                      borderRadius: BorderRadius.circular(AuraRadius.xs),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AuraRadius.xs),
+                        onTap: () {
+                          final f = _undoFreqs!;
+                          final g = _undoGains!;
+                          for (var i = 0; i < f.length; i++) {
+                            widget.onFrequencyChanged(i, f[i]);
+                            widget.onGainChanged(i, g[i]);
+                          }
+                          setState(() {
+                            _undoFreqs = null;
+                            _undoGains = null;
+                          });
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.undo_rounded,
+                                  size: 14, color: palette.accent),
+                              const SizedBox(width: 4),
+                              Text(l10nOf(context).fxUndo,
+                                  style: monoOf(palette,
+                                      size: 11, color: palette.text)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (activeIndex != null && size.width > 8 && size.height > 26)
                   _NodeReadout(
                     palette: palette,
@@ -305,6 +429,10 @@ class _CompBandEditorState extends State<CompBandEditor> {
                     plotRect: plotRect,
                   ),
               ],
+            ),
+                  ),
+                ),
+              ),
             ),
           ),
         );

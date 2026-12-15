@@ -4217,4 +4217,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get fxUndo => '元に戻す';
+
+  @override
+  String get fxApply => '適用';
+
+  @override
+  String fxValueRangeHint(String min, String max) {
+    return '範囲 $min – $max';
+  }
 }

@@ -10,6 +10,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -274,6 +275,14 @@ class ValueSlider extends StatefulWidget {
   final double defaultValue;
   final double min, max;
   final int? divisions;
+
+  /// UX-FX-11：步进吸附（ParamSpec.step）。拖动/滚轮/数值输入的结果
+  /// 一律吸附到 step 网格，读数与实际值一致。不改参数值语义。
+  final double? step;
+
+  /// UX-FX-12：对数刻度。null = 自动（Hz/ms 且 max/min ≥ 10 时启用，
+  /// 频率/时间低端才调得准）；只改 UI 映射，不改参数值语义。
+  final bool? logScale;
   final String unit;
   final bool enabled;
   final String Function(double)? format;
@@ -297,6 +306,8 @@ class ValueSlider extends StatefulWidget {
     required this.min,
     required this.max,
     this.divisions,
+    this.step,
+    this.logScale,
     required this.unit,
     required this.onChanged,
     this.onChangedEnd,
@@ -314,6 +325,98 @@ class ValueSlider extends StatefulWidget {
 
 class _ValueSliderState extends State<ValueSlider> {
   double? _dragging;
+
+  bool get _log =>
+      widget.logScale ??
+      ((widget.unit == 'Hz' || widget.unit == 'ms') &&
+          widget.min > 0 &&
+          widget.max / widget.min >= 10);
+
+  double _snap(double v) {
+    var out = v.clamp(widget.min, widget.max).toDouble();
+    final step = widget.step;
+    if (step != null && step > 0) {
+      out = widget.min + ((out - widget.min) / step).round() * step;
+      out = double.parse(out.toStringAsFixed(6));
+      out = out.clamp(widget.min, widget.max).toDouble();
+    }
+    return out;
+  }
+
+  double _toSlider(double v) {
+    final c = v.clamp(widget.min, widget.max).toDouble();
+    if (!_log) return c;
+    return (math.log(c) - math.log(widget.min)) /
+        (math.log(widget.max) - math.log(widget.min));
+  }
+
+  double _fromSlider(double t) {
+    if (!_log) return _snap(t);
+    final v = math.exp(
+        math.log(widget.min) +
+            t.clamp(0.0, 1.0) * (math.log(widget.max) - math.log(widget.min)));
+    return _snap(v);
+  }
+
+  int? get _divisions {
+    if (widget.divisions != null) return widget.divisions;
+    final step = widget.step;
+    if (step == null || step <= 0 || _log) return null;
+    final n = ((widget.max - widget.min) / step).round();
+    return (n >= 1 && n <= 1000) ? n : null;
+  }
+
+  void _emit(double v, {bool end = false}) {
+    final snapped = _snap(v);
+    if (end) {
+      widget.onChangedEnd?.call(snapped);
+    } else {
+      widget.onChanged(snapped);
+    }
+  }
+
+  /// UX-FX-18：点读数弹出数值输入（带范围校验与 step 吸附）。
+  Future<void> _editValue(BuildContext context) async {
+    if (!widget.enabled) return;
+    final l = l10nOf(context);
+    final ctrl = TextEditingController(
+        text: (widget.value).toStringAsFixed(
+            (widget.step != null && widget.step! < 1) ? 2 : 1));
+    final result = await showDialog<double>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${widget.label} (${widget.unit})'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType:
+              const TextInputType.numberWithOptions(decimal: true, signed: true),
+          decoration: InputDecoration(
+            hintText: l.fxValueRangeHint(
+                '${widget.min}', '${widget.max}'),
+          ),
+          onSubmitted: (s) =>
+              Navigator.of(ctx).pop(double.tryParse(s.trim())),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(l.dlgCancel),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.of(ctx).pop(double.tryParse(ctrl.text.trim())),
+            child: Text(l.fxApply),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (result != null && result.isFinite) {
+      _emit(result);
+      _emit(result, end: true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -340,11 +443,15 @@ class _ValueSliderState extends State<ValueSlider> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Flexible(
-          child: Text(
-            widget.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: labelOf(p, color: widget.enabled ? p.text : p.textDim),
+          // UX-FX-04：标签截断时 Tooltip/长按可看全称。
+          child: Tooltip(
+            message: widget.label,
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: labelOf(p, color: widget.enabled ? p.text : p.textDim),
+            ),
           ),
         ),
         if (widget.infoMessage != null) ...[
@@ -354,11 +461,25 @@ class _ValueSliderState extends State<ValueSlider> {
       ],
     );
 
-    final readoutWidget = Text(
-      readoutText,
-      maxLines: 1,
-      textAlign: TextAlign.right,
-      style: monoOf(p, size: 12, color: widget.enabled ? p.text : p.textDim),
+    // UX-FX-18：读数可点按输入数值；命中高触屏抬到 44。
+    final readoutWidget = Semantics(
+      button: true,
+      label: '${widget.label} $readoutText',
+      child: InkWell(
+        onTap: widget.enabled ? () => _editValue(context) : null,
+        borderRadius: BorderRadius.circular(AuraRadius.xs),
+        child: _fxHitBox(
+          context,
+          Text(
+            readoutText,
+            maxLines: 1,
+            textAlign: TextAlign.right,
+            style:
+                monoOf(p, size: 12, color: widget.enabled ? p.text : p.textDim),
+          ),
+          base: 20,
+        ),
+      ),
     );
 
     final resetButton = widget.onResetToDefault == null
@@ -387,45 +508,52 @@ class _ValueSliderState extends State<ValueSlider> {
 
     final traceId = widget.controlId ?? 'slider.${widget.label}';
     if (widget.controlId != null) {
-      // 与 ParamSlider 同口径：构建期按稳定 id 登记，覆盖率分母才含未被
-      // 拖动过的手写滑块（无 id 的仍只在命中时按 label 兜底登记）。
       DebugTrace.instance.registerControl(traceId, kind: 'slider');
     }
     final sliderWidget = Builder(
-      builder: (sliderContext) => Slider(
-        // 手写 ValueSlider 没有稳定 param id，不按本地化 label 新增 key，
-        // 避免同屏重名 label 产生重复 ValueKey。
-        key: widget.controlId == null ? null : ValueKey(traceId),
-        value: displayed.clamp(widget.min, widget.max),
-        min: widget.min,
-        max: widget.max,
-        divisions: widget.divisions,
-        onChanged: widget.enabled
-            ? (v) {
-                setState(() => _dragging = v);
-                // 用 Slider 自身的 context：外层 context 属于整行（含标签、
-                // 读数与重置按钮），录出的矩形不是拖动目标。
-                // 这一条就是本次改动的全部上报：此前这里另发一条以本地化
-                // label 为 id 的 uiControl，与 controlHit 重复且 id 随语言变
-                // （审查登记 APP2-51），2026-12-13 随单通道合并去掉。
-                DebugTrace.instance.controlHit(
-                  traceId,
-                  context: sliderContext,
-                  widget: widget.controlId == null ? 'rawSlider' : 'slider',
-                  section: widget.controlSection ?? 'effects',
-                  param: widget.controlParam,
-                  label: widget.label,
-                  value: v,
-                );
-                widget.onChanged(v);
-              }
-            : null,
-        onChangeEnd: widget.enabled
-            ? (v) {
-                setState(() => _dragging = null);
-                widget.onChangedEnd?.call(v);
-              }
-            : null,
+      builder: (sliderContext) => Listener(
+        // UX-FX-26：桌面滚轮悬停调参（按 step 步进，对数刻度按比例）。
+        onPointerSignal: (signal) {
+          if (!widget.enabled || signal is! PointerScrollEvent) return;
+          final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+          final step = widget.step ??
+              (_log ? 0 : (widget.max - widget.min) / 100);
+          final next = _log
+              ? widget.value * (dir > 0 ? 1.05 : 1 / 1.05)
+              : widget.value + dir * step;
+          _emit(next);
+          _emit(next, end: true);
+        },
+        child: Slider(
+          key: widget.controlId == null ? null : ValueKey(traceId),
+          value: _toSlider(displayed),
+          min: _log ? 0 : widget.min,
+          max: _log ? 1 : widget.max,
+          divisions: _divisions,
+          onChanged: widget.enabled
+              ? (t) {
+                  final v = _fromSlider(t);
+                  setState(() => _dragging = v);
+                  DebugTrace.instance.controlHit(
+                    traceId,
+                    context: sliderContext,
+                    widget: widget.controlId == null ? 'rawSlider' : 'slider',
+                    section: widget.controlSection ?? 'effects',
+                    param: widget.controlParam,
+                    label: widget.label,
+                    value: v,
+                  );
+                  widget.onChanged(v);
+                }
+              : null,
+          onChangeEnd: widget.enabled
+              ? (t) {
+                  final v = _fromSlider(t);
+                  setState(() => _dragging = null);
+                  widget.onChangedEnd?.call(v);
+                }
+              : null,
+        ),
       ),
     );
 
@@ -433,8 +561,9 @@ class _ValueSliderState extends State<ValueSlider> {
       padding: const EdgeInsets.symmetric(vertical: AuraSpace.xxs),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // 窄屏卡片内部（约 290-335dp）：两行布局，保留完整滑块滑动行程与可读标签。
-          final compact = constraints.maxWidth < 380;
+          // UX-FX-04/30：compact 断点随文字缩放提前触发两行布局。
+          final scaler = MediaQuery.textScalerOf(context).scale(1);
+          final compact = constraints.maxWidth < 380 * scaler.clamp(1, 1.6);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -456,13 +585,10 @@ class _ValueSliderState extends State<ValueSlider> {
                   children: [
                     SizedBox(width: 140, child: labelRow),
                     Expanded(child: sliderWidget),
-                    SizedBox(
-                      width: 60,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: readoutWidget,
-                      ),
+                    // UX-FX-04：读数不再 FittedBox 缩小，允许撑宽。
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 60),
+                      child: readoutWidget,
                     ),
                     if (resetButton != null) ...[
                       const SizedBox(width: AuraSpace.xs),

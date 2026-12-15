@@ -4386,4 +4386,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fxUndo => 'Undo';
+
+  @override
+  String get fxApply => 'Apply';
+
+  @override
+  String fxValueRangeHint(String min, String max) {
+    return 'Range $min – $max';
+  }
 }
