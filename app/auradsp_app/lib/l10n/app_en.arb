@@ -1836,5 +1836,19 @@
   "libResKindIr": "Impulse response (IR)",
   "libResKindGeneric": "Resource library",
   "lpLibUserDir": "External folder",
-  "lpLibLocalDir": "Local library"
+  "lpLibLocalDir": "Local library",
+  "libShellRemoveDirConfirmTitle": "Remove this folder?",
+  "libShellRemoveDirConfirmBody": "This only removes it from the list; files on disk are kept.",
+  "libRemove": "Remove",
+  "libResetAllConfirmBody": "All values on this tab will return to their defaults.",
+  "libUndo": "Undo",
+  "libReplacedCount": "Replaced {n} occurrence(s)",
+  "@libReplacedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "libSnippetInserted": "Snippet inserted"
 }

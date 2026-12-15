@@ -2031,5 +2031,19 @@
         "type": "int"
       }
     }
-  }
+  },
+  "libShellRemoveDirConfirmTitle": "移除该目录？",
+  "libShellRemoveDirConfirmBody": "只是从列表中移除，不会删除磁盘上的文件。",
+  "libRemove": "移除",
+  "libResetAllConfirmBody": "当前页签的全部数值将恢复默认值。",
+  "libUndo": "撤销",
+  "libReplacedCount": "已替换 {n} 处",
+  "@libReplacedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "libSnippetInserted": "已插入代码片段"
 }

@@ -7914,6 +7914,48 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地库'**
   String get lpLibLocalDir;
+
+  /// No description provided for @libShellRemoveDirConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除该目录？'**
+  String get libShellRemoveDirConfirmTitle;
+
+  /// No description provided for @libShellRemoveDirConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'只是从列表中移除，不会删除磁盘上的文件。'**
+  String get libShellRemoveDirConfirmBody;
+
+  /// No description provided for @libRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除'**
+  String get libRemove;
+
+  /// No description provided for @libResetAllConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前页签的全部数值将恢复默认值。'**
+  String get libResetAllConfirmBody;
+
+  /// No description provided for @libUndo.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销'**
+  String get libUndo;
+
+  /// No description provided for @libReplacedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已替换 {n} 处'**
+  String libReplacedCount(int n);
+
+  /// No description provided for @libSnippetInserted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已插入代码片段'**
+  String get libSnippetInserted;
 }
 
 class _AppLocalizationsDelegate

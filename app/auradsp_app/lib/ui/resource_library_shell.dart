@@ -35,6 +35,7 @@ import '../core/error_sink.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../core/io/resource_gate.dart';
 import '../core/theme.dart';
+import '../core/ui_helpers.dart';
 import 'aura_dialog.dart';
 import 'chrome.dart';
 
@@ -247,7 +248,27 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     if (mounted) _reload();
   }
 
+  /// UX-LIB-13：移除目录先确认（按钮与「打开」相邻、误触成本高）。
   Future<void> _handleRemoveDir(String path) async {
+    final l = widget.l;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.libShellRemoveDirConfirmTitle),
+        content: Text('${l.libShellRemoveDirConfirmBody}\n$path'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l.dlgCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l.libRemove),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
     await widget.onRemoveDir(path);
     if (mounted) _reload();
   }
@@ -312,7 +333,11 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
           IconButton(
             icon: const Icon(Icons.close_rounded, size: 16),
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+            constraints: BoxConstraints.tightFor(
+              width: context.touchTargetAtLeast(28),
+              height: context.touchTargetAtLeast(28),
+            ),
+            tooltip: widget.l.dlgClose,
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],
@@ -410,7 +435,11 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     final selectable = widget.filterEntriesByDir;
     final selected = selectable && _selectedDir == d.path;
 
-    final row = Padding(
+    final row = Container(
+      constraints: BoxConstraints(
+        minHeight: context.touchTargetAtLeast(34),
+      ),
+      alignment: Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: AuraSpace.sm, vertical: 4),
       child: Row(
         children: [
@@ -470,7 +499,10 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
               visualDensity: VisualDensity.compact,
               color: p.error,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              constraints: BoxConstraints(
+                minWidth: context.touchTargetAtLeast(26),
+                minHeight: context.touchTargetAtLeast(26),
+              ),
               onPressed: () => _handleRemoveDir(d.path),
             ),
           IconButton(
@@ -479,7 +511,10 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
             visualDensity: VisualDensity.compact,
             color: p.textDim,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            constraints: BoxConstraints(
+              minWidth: context.touchTargetAtLeast(26),
+              minHeight: context.touchTargetAtLeast(26),
+            ),
             onPressed: exists ? () => widget.onOpenDir(d.path) : null,
           ),
         ],
@@ -520,6 +555,10 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
           borderSide: BorderSide(color: color, width: width),
         );
     return TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
       controller: _searchCtrl,
       style: labelOf(p),
       onChanged: (v) => setState(() => _query = v),
@@ -639,7 +678,11 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
               _collapsedGroups.add(group.name);
             }
           }),
-          child: Padding(
+          child: Container(
+            constraints: BoxConstraints(
+              minHeight: context.touchTargetAtLeast(25),
+            ),
+            alignment: Alignment.centerLeft,
             padding: const EdgeInsets.symmetric(
               horizontal: AuraSpace.sm,
               vertical: 5,
@@ -694,7 +737,11 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   }) {
     return InkWell(
       onTap: () => widget.onSelectItem(context, e),
-      child: Padding(
+      child: Container(
+        constraints: BoxConstraints(
+          minHeight: context.touchTargetAtLeast(34),
+        ),
+        alignment: Alignment.centerLeft,
         padding: EdgeInsets.fromLTRB(indent, AuraSpace.xs, AuraSpace.sm, 3),
         child: Row(
           children: [
@@ -741,6 +788,10 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
           borderSide: BorderSide(color: color, width: width),
         );
     return TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
       controller: _saveNameCtrl,
       style: monoOf(p, size: 12.5, color: p.text),
       decoration: InputDecoration(
@@ -778,7 +829,7 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
           style: OutlinedButton.styleFrom(
             foregroundColor: p.accent,
             side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-            minimumSize: const Size(110, 34),
+            minimumSize: Size(110, context.touchTargetAtLeast(34)),
             padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
           ),
         ),
@@ -786,7 +837,7 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
           style: FilledButton.styleFrom(
-            minimumSize: const Size(84, 34),
+            minimumSize: Size(84, context.touchTargetAtLeast(34)),
             padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
           ),
           child: Text(widget.closeLabel),

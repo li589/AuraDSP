@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/design.dart';
 import '../../../core/theme.dart';
+import '../../../core/ui_helpers.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../../chrome.dart';
 
@@ -343,6 +344,11 @@ class LiveprogIdeToolbar extends StatelessWidget {
       icon: Icon(icon, size: 19),
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
+      // UX-LIB-15：compact 图标触屏命中抬到 44。
+      constraints: BoxConstraints.tightFor(
+        width: context.touchTargetAtLeast(40),
+        height: context.touchTargetAtLeast(40),
+      ),
       color: selected ? p.accent : p.textDim,
       onPressed: onTap,
     );

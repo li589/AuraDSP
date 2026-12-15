@@ -393,7 +393,8 @@ class MasterStatusConsole extends StatelessWidget {
     final latColor = LatencyPresenter.color(latencyMs, p);
 
     return Container(
-      height: 28,
+      // UX-LIB-18：两半均可点，触屏整舱抬到 44（指针保持 28 视觉高）。
+      height: context.touchTargetAtLeast(28),
       decoration: BoxDecoration(
         color: p.panelRaised,
         borderRadius: BorderRadius.circular(AuraRadius.xs),
@@ -401,7 +402,7 @@ class MasterStatusConsole extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 左半部分：DSP 引擎固态微型 LED 与状态文字（支持点击切换全局旁路）
           Tooltip(
@@ -639,7 +640,13 @@ class _AdvancedSectionState extends State<AdvancedSection> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _open = !_open),
-            child: Row(
+            // UX-LIB-18：折叠头触屏命中高抬到 44（视觉行高不变、内容居中）。
+            child: Container(
+              constraints: BoxConstraints(
+                minHeight: context.touchTargetAtLeast(20),
+              ),
+              alignment: Alignment.centerLeft,
+              child: Row(
               children: [
                 AnimatedRotation(
                   duration: AuraDur.fast,
@@ -671,6 +678,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
                   ),
                 ],
               ],
+              ),
             ),
           ),
         ),
@@ -834,7 +842,8 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
                     widget.onRefresh?.call();
                   },
             borderRadius: BorderRadius.circular(AuraRadius.xs),
-            child: Container(
+            child: AuraTouchTarget(
+              child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: c == p.textDim
@@ -844,6 +853,7 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
                 border: Border.all(color: borderColor, width: 1.0),
               ),
               child: Text(text, style: monoOf(p, size: 10, color: c)),
+              ),
             ),
           ),
         );
@@ -1221,7 +1231,9 @@ class AuraChoiceChip extends StatelessWidget {
               onTap!();
             },
       borderRadius: BorderRadius.circular(AuraRadius.xs),
-      child: Container(
+      // UX-LIB-18：触屏命中盒抬到 44，视觉药丸居中不变。
+      child: AuraTouchTarget(
+        child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
           color: selected
@@ -1233,6 +1245,7 @@ class AuraChoiceChip extends StatelessWidget {
         child: Text(
           label,
           style: monoOf(p, size: 11, color: selected ? p.accent : p.textDim),
+        ),
         ),
       ),
     );

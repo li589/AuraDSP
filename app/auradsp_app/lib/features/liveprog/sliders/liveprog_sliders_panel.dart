@@ -108,7 +108,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Container(
-                      height: 28,
+                      height: context.touchTargetAtLeast(28),
                       padding: const EdgeInsets.all(2),
                       decoration: BoxDecoration(
                         color: p.panel,
@@ -200,7 +200,10 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                   color: p.textDim,
                 ),
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
+                constraints: BoxConstraints.tightFor(
+                  width: context.touchTargetAtLeast(28),
+                  height: context.touchTargetAtLeast(28),
+                ),
                 tooltip: _expanded ? l.lpSlidersCollapse : l.lpSlidersExpand,
                 onPressed: () => setState(() => _expanded = !_expanded),
               ),
@@ -319,8 +322,32 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
       color: palette.textDim,
       tooltip: tooltip,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(),
-      onPressed: onTap,
+      constraints: BoxConstraints.tightFor(
+        width: context.touchTargetAtLeast(28),
+        height: context.touchTargetAtLeast(28),
+      ),
+      // UX-LIB-17：全部复位先确认（与折叠钮相邻、误触丢全部滑块值）。
+      onPressed: () async {
+        final l = AppLocalizations.of(context)!;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(l.lpResetAll),
+            content: Text(l.libResetAllConfirmBody),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text(l.dlgCancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(l.lpResetAll),
+              ),
+            ],
+          ),
+        );
+        if (ok == true) onTap();
+      },
     );
   }
 

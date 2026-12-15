@@ -1835,5 +1835,19 @@
   "libResKindIr": "インパルス応答 (IR)",
   "libResKindGeneric": "リソースライブラリ",
   "lpLibUserDir": "外部ディレクトリ",
-  "lpLibLocalDir": "ローカルライブラリ"
+  "lpLibLocalDir": "ローカルライブラリ",
+  "libShellRemoveDirConfirmTitle": "このフォルダを削除しますか？",
+  "libShellRemoveDirConfirmBody": "リストから外すだけで、ディスク上のファイルは削除されません。",
+  "libRemove": "削除",
+  "libResetAllConfirmBody": "このタブのすべての値が既定値に戻ります。",
+  "libUndo": "元に戻す",
+  "libReplacedCount": "{n} 件を置換しました",
+  "@libReplacedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "libSnippetInserted": "スニペットを挿入しました"
 }

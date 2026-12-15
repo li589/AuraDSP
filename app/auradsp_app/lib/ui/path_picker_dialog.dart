@@ -244,6 +244,10 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                 valueListenable: _controller,
                 builder: (context, value, _) {
                   return TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                     controller: _controller,
                     style: monoOf(p, size: 12),
                     onChanged: (_) {

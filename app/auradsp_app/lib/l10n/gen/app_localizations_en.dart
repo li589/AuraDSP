@@ -4383,4 +4383,29 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'Local library';
+
+  @override
+  String get libShellRemoveDirConfirmTitle => 'Remove this folder?';
+
+  @override
+  String get libShellRemoveDirConfirmBody =>
+      'This only removes it from the list; files on disk are kept.';
+
+  @override
+  String get libRemove => 'Remove';
+
+  @override
+  String get libResetAllConfirmBody =>
+      'All values on this tab will return to their defaults.';
+
+  @override
+  String get libUndo => 'Undo';
+
+  @override
+  String libReplacedCount(int n) {
+    return 'Replaced $n occurrence(s)';
+  }
+
+  @override
+  String get libSnippetInserted => 'Snippet inserted';
 }

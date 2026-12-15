@@ -19,6 +19,7 @@ import '../../core/liveprog/equalizer_apo_parser.dart';
 import '../../core/liveprog/rbj_biquad_generator.dart';
 import '../../core/path_memory.dart';
 import '../../core/theme.dart';
+import '../../core/ui_helpers.dart';
 import '../widgets.dart';
 
 class EqualizerApoDialog extends StatefulWidget {
@@ -167,7 +168,10 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
           IconButton(
             icon: const Icon(Icons.close_rounded, size: 16),
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+            constraints: BoxConstraints.tightFor(
+              width: context.touchTargetAtLeast(28),
+              height: context.touchTargetAtLeast(28),
+            ),
             tooltip: l.dlgClose,
             onPressed: () => Navigator.of(context).pop(),
           ),
@@ -238,7 +242,12 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                                   _recompute();
                                 },
                                 borderRadius: BorderRadius.circular(4),
-                                child: Padding(
+                                child: Container(
+                                  constraints: BoxConstraints(
+                                    minHeight:
+                                        context.touchTargetAtLeast(19),
+                                  ),
+                                  alignment: Alignment.center,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
                                     vertical: 2,
@@ -275,7 +284,12 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                                   _recompute();
                                 },
                                 borderRadius: BorderRadius.circular(4),
-                                child: Padding(
+                                child: Container(
+                                  constraints: BoxConstraints(
+                                    minHeight:
+                                        context.touchTargetAtLeast(19),
+                                  ),
+                                  alignment: Alignment.center,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
                                     vertical: 2,
@@ -339,6 +353,10 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                           border: Border.all(color: p.hairline),
                         ),
                         child: TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                           controller: _inputCtrl,
                           maxLines: null,
                           expands: true,

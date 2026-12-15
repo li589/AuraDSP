@@ -226,6 +226,10 @@ class _CodeOutlinePanelState extends State<CodeOutlinePanel> {
                       return InkWell(
                         onTap: () => widget.onSelectLine(item.line),
                         child: Container(
+                          constraints: BoxConstraints(
+                            minHeight: context.touchTargetAtLeast(26),
+                          ),
+                          alignment: Alignment.centerLeft,
                           padding: const EdgeInsets.symmetric(horizontal: AuraSpace.sm, vertical: 5),
                           color: isSelected ? p.accent.withValues(alpha: 0.12) : Colors.transparent,
                           child: Row(

@@ -246,6 +246,10 @@ class _EelManualPanelState extends State<EelManualPanel> {
                 const SizedBox(height: AuraSpace.xs),
                 // Search field
                 TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                   controller: _searchCtrl,
                   style: monoOf(p, size: 12),
                   decoration: InputDecoration(

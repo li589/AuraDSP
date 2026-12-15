@@ -4163,4 +4163,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => '本地库';
+
+  @override
+  String get libShellRemoveDirConfirmTitle => '移除该目录？';
+
+  @override
+  String get libShellRemoveDirConfirmBody => '只是从列表中移除，不会删除磁盘上的文件。';
+
+  @override
+  String get libRemove => '移除';
+
+  @override
+  String get libResetAllConfirmBody => '当前页签的全部数值将恢复默认值。';
+
+  @override
+  String get libUndo => '撤销';
+
+  @override
+  String libReplacedCount(int n) {
+    return '已替换 $n 处';
+  }
+
+  @override
+  String get libSnippetInserted => '已插入代码片段';
 }

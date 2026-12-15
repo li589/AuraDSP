@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/design.dart';
 import '../../../core/state.dart';
 import '../../../core/theme.dart';
+import '../../../core/ui_helpers.dart';
 import '../../../l10n/gen/app_localizations.dart';
 import '../eel_editor_support.dart';
 
@@ -24,6 +25,13 @@ class LiveprogConsolePanel extends StatefulWidget {
   final void Function(int line) onGotoLine;
   final VoidCallback onClose;
 
+  /// UX-LIB-01：当前编辑目标（立体声/多声道）的状态三元组。页面按目标
+  /// 传入；缺省回落立体声字段（旧调用方兼容）。此前恒读立体声，MC 编译
+  /// 失败时控制台显示旧状态、用户误以为成功。
+  final int? status;
+  final String? error;
+  final int? compileMs;
+
   const LiveprogConsolePanel({
     super.key,
     required this.model,
@@ -32,6 +40,9 @@ class LiveprogConsolePanel extends StatefulWidget {
     required this.issues,
     required this.onGotoLine,
     required this.onClose,
+    this.status,
+    this.error,
+    this.compileMs,
   });
 
   @override
@@ -56,8 +67,9 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
     final l = AppLocalizations.of(context)!;
     final m = widget.model;
 
-    final st = m.lpStatus;
-    final err = m.lpError;
+    final st = widget.status ?? m.lpStatus;
+    final err = widget.error ?? m.lpError;
+    final compileMs = widget.compileMs ?? m.lpCompileMs;
     final consoleState = lpConsoleState(st, err);
     final hasErr = consoleState == 'error';
     final statusColor = widget.isCompiling
@@ -85,7 +97,10 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
                   IconButton(
                     icon: const Icon(Icons.cleaning_services_rounded, size: 13),
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
+                    constraints: BoxConstraints.tightFor(
+                      width: context.touchTargetAtLeast(28),
+                      height: context.touchTargetAtLeast(28),
+                    ),
                     tooltip: l.lpConsoleClear,
                     onPressed: () => setState(() => _cleared = true),
                   ),
@@ -93,14 +108,17 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
                   IconButton(
                     icon: const Icon(Icons.close_rounded, size: 13),
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
+                    constraints: BoxConstraints.tightFor(
+                      width: context.touchTargetAtLeast(28),
+                      height: context.touchTargetAtLeast(28),
+                    ),
                     tooltip: l.dlgClose,
                     onPressed: widget.onClose,
                   ),
                 ],
               );
               final metrics = Text(
-                'VM: EEL2/NSEEL · ${m.engineRate}Hz · ${m.lpCompileMs >= 0 ? '${m.lpCompileMs}ms' : '0ms'}',
+                'VM: EEL2/NSEEL · ${m.engineRate}Hz · ${compileMs >= 0 ? '${compileMs}ms' : '0ms'}',
                 style: monoOf(p, size: 10, color: p.textDim),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -192,7 +210,11 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
                 onTap: issue.line > 0
                     ? () => widget.onGotoLine(issue.line)
                     : null,
-                child: Padding(
+                child: Container(
+                  constraints: BoxConstraints(
+                    minHeight: context.touchTargetAtLeast(18),
+                  ),
+                  alignment: Alignment.centerLeft,
                   padding: const EdgeInsets.symmetric(vertical: 1),
                   child: Row(
                     children: [

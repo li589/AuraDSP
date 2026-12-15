@@ -35,12 +35,16 @@ class LiveprogLibraryDialog extends StatefulWidget {
   final bool isCodeDirty;
   final void Function(String scriptText, String scriptName) onSelectScript;
 
+  /// UX-LIB-40：「保存当前」成功后回调，页面据此更新未保存判定基线。
+  final VoidCallback? onSavedCurrent;
+
   const LiveprogLibraryDialog({
     super.key,
     required this.model,
     required this.currentCode,
     required this.isCodeDirty,
     required this.onSelectScript,
+    this.onSavedCurrent,
   });
 
   static Future<void> show(
@@ -49,6 +53,7 @@ class LiveprogLibraryDialog extends StatefulWidget {
     required String currentCode,
     required bool isCodeDirty,
     required void Function(String scriptText, String scriptName) onSelectScript,
+    VoidCallback? onSavedCurrent,
   }) {
     return showDialog<void>(
       context: context,
@@ -58,6 +63,7 @@ class LiveprogLibraryDialog extends StatefulWidget {
         currentCode: currentCode,
         isCodeDirty: isCodeDirty,
         onSelectScript: onSelectScript,
+        onSavedCurrent: onSavedCurrent,
       ),
     );
   }
@@ -111,6 +117,7 @@ class _LiveprogLibraryDialogState extends State<LiveprogLibraryDialog> {
       currentCode: widget.currentCode,
       isCodeDirty: widget.isCodeDirty,
       onSelectScript: widget.onSelectScript,
+      onSavedCurrent: widget.onSavedCurrent,
       confirmOverwrite: LiveprogLibraryDialog.confirmOverwrite,
       l10n: l,
     );
@@ -126,6 +133,7 @@ class _LiveprogShell extends ResourceLibraryShell {
     required this.onSelectScript,
     required this.confirmOverwrite,
     required AppLocalizations l10n,
+    this.onSavedCurrent,
   }) : super(
           l: l10n,
           title: l10n.lpLibDialogTitle,
@@ -149,6 +157,7 @@ class _LiveprogShell extends ResourceLibraryShell {
   final bool isCodeDirty;
   final void Function(String scriptText, String scriptName) onSelectScript;
   final Future<bool> Function(BuildContext, String) confirmOverwrite;
+  final VoidCallback? onSavedCurrent;
 
   /// 目录行：系统初始（Local 库）+ 安装内置 + 用户外部。
   static List<ResourceDirEntry> _dirsFor(AppModel model) {
@@ -250,6 +259,7 @@ class _LiveprogShell extends ResourceLibraryShell {
 
     final written = LiveprogLibrary.save(fileName, currentCode, targetDir);
     if (written) {
+      onSavedCurrent?.call();
       model.postNotice(l.lpSave);
     } else {
       model.postNotice(l.errIoFailed, level: NoticeLevel.error);

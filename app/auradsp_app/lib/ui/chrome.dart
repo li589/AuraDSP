@@ -1095,8 +1095,10 @@ class AuraSegmented<T> extends StatelessWidget {
     final n = segments.length;
     final i = segments.indexWhere((s) => s.value == selected);
     // R7-b：触屏整条抬到 44，滑块与文字同步放大（分段控件是输入件，不是装饰）。
-    // dense 模式为卡片内密集排布而设，维持 30 高、不随触屏放大。
-    final h = dense ? 30.0 : context.touchTargetAtLeast(_h);
+    // UX-LIB-18：dense 视觉仍紧凑，但触屏命中高同样抬到 44（指针保持 30）。
+    final h = dense
+        ? context.touchTargetAtLeast(30.0)
+        : context.touchTargetAtLeast(_h);
     // 每个分段一枚 id（`<控件 key>#<序号>`）：整条控件只有一个 key，
     // 定位不到具体点了哪一段。序号口径与 ParamChoiceChips 的 `#idx` 一致。
     final traceId = baseControlTraceId(key);

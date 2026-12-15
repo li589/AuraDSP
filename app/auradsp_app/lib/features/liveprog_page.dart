@@ -159,6 +159,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
       text: text,
       selection: TextSelection.collapsed(offset: 0),
     );
+    _pristineCode = text;
     _lastCompiledCode = applied ?? '';
     _isCodeDirty = text != _lastCompiledCode;
     _activeSliders = EelSliderParser.parse(text);
@@ -170,6 +171,15 @@ class _LiveprogPageState extends State<LiveprogPage> {
   // 编译与应用互锁状态
   bool _compiling = false;
   String? _pendingCompileCode;
+
+  /// UX-LIB-40：未保存判定基线 = 最近一次载入（库/文件/模板）或保存
+  /// 成功时的文本。编译成功不更新基线（已编译≠已保存）；与基线一致
+  /// 时覆盖不弹确认，不一致才弹。
+  String _pristineCode = '';
+  bool get _hasUnsavedChanges =>
+      _code.text.trim().isNotEmpty &&
+      _code.text != _pristineCode &&
+      _code.text.trim() != LiveprogLibrary.template.trim();
   Timer? _compileFallback;
   String _lastCompiledCode = '';
   bool _isCodeDirty = true; // 初始未编译前，置为 dirty，要求先点编译
@@ -294,6 +304,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _activeSliders = EelSliderParser.parse(_code.text);
     _lastCompiledCode = widget.model.lpCode ?? '';
     _isCodeDirty = initialCode != _lastCompiledCode;
+    _pristineCode = initialCode;
   }
 
   @override
@@ -349,6 +360,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
               : TextSelection.collapsed(offset: modelCode.length),
         );
         _lastCompiledCode = modelCode;
+        _pristineCode = modelCode;
         _isCodeDirty = false;
         _activeSliders = EelSliderParser.parse(modelCode);
       }
@@ -649,10 +661,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
   }
 
   Future<bool> _confirmDiscardUnsavedIfNeeded() async {
-    final current = _code.text.trim();
-    if (current.isEmpty || current == LiveprogLibrary.template.trim()) {
-      return true;
-    }
+    if (!_hasUnsavedChanges) return true;
     var confirmed = false;
     await showDialog<void>(
       context: context,
@@ -720,6 +729,7 @@ dbg = 0;
 @sample
 ''';
     _code.text = blank;
+    _pristineCode = blank;
     _onCodeChanged(blank);
   }
 
@@ -729,6 +739,7 @@ dbg = 0;
     final templateCode = await NewScriptWizardDialog.show(context);
     if (templateCode != null && mounted) {
       _code.text = templateCode;
+      _pristineCode = templateCode;
       _onCodeChanged(templateCode);
     }
   }
@@ -745,6 +756,7 @@ dbg = 0;
     );
     if (generated != null && mounted) {
       _code.text = generated;
+      _pristineCode = generated;
       _onCodeChanged(generated);
     }
   }
@@ -768,6 +780,7 @@ dbg = 0;
       if (read.ok) {
         if (mounted) {
           _code.text = read.text!;
+          _pristineCode = read.text!;
           _onCodeChanged(read.text!);
         }
       } else {
@@ -802,6 +815,7 @@ dbg = 0;
     }
     try {
       await file.writeAsString(_code.text, encoding: utf8);
+      _pristineCode = _code.text;
       widget.model.postNotice(l.lpSave);
     } catch (e, st) {
       swallow(e, st);
@@ -816,11 +830,14 @@ dbg = 0;
       context,
       model: widget.model,
       currentCode: _code.text,
-      isCodeDirty: _isCodeDirty,
+      // UX-LIB-40：库内覆盖确认以「未保存」为口径，而非「未编译」。
+      isCodeDirty: _hasUnsavedChanges,
       onSelectScript: (text, name) {
         _code.text = text;
+        _pristineCode = text;
         _onCodeChanged(text);
       },
+      onSavedCurrent: () => _pristineCode = _code.text,
     );
   }
 
@@ -906,6 +923,10 @@ dbg = 0;
                         ),
                       ),
                       child: TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                         controller: _code,
                         focusNode: _editorFocus,
                         scrollController: _fullscreenEditorScrollCtrl,
@@ -951,6 +972,7 @@ dbg = 0;
   }
 
   void _insertSnippet(String snippet) {
+    final prevValue = _code.value;
     final text = _code.text;
     final sel = _code.selection;
     if (!sel.isValid) {
@@ -960,6 +982,7 @@ dbg = 0;
         selection: TextSelection.collapsed(offset: newText.length),
       );
       _onCodeChanged(newText);
+      _showSnippetUndo(prevValue);
       return;
     }
     final start = sel.start.clamp(0, text.length);
@@ -971,6 +994,27 @@ dbg = 0;
     );
     _onCodeChanged(newText);
     _editorFocus.requestFocus();
+    _showSnippetUndo(prevValue);
+  }
+
+  /// UX-LIB-41：插入片段后给撤销入口（选区被替换时尤其重要）。
+  void _showSnippetUndo(TextEditingValue prevValue) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final l = l10nOf(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(l.libSnippetInserted),
+        action: SnackBarAction(
+          label: l.libUndo,
+          onPressed: () {
+            _code.value = prevValue;
+            _onCodeChanged(prevValue.text);
+          },
+        ),
+      ),
+    );
   }
 
   Widget _buildCompileCapsule(
@@ -1090,7 +1134,7 @@ dbg = 0;
                 },
           borderRadius: BorderRadius.circular(AuraRadius.sm),
           child: Container(
-            height: 28,
+            height: pillContext.touchTargetAtLeast(28),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: selected
@@ -1222,7 +1266,11 @@ dbg = 0;
           if (_issues.first.line > 0) _gotoLine(_issues.first.line);
         },
         borderRadius: BorderRadius.circular(AuraRadius.xs),
-        child: Padding(
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(17),
+          ),
+          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1241,7 +1289,11 @@ dbg = 0;
       statusBadge = InkWell(
         onTap: () => setState(() => _showConsole = true),
         borderRadius: BorderRadius.circular(AuraRadius.xs),
-        child: Padding(
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(17),
+          ),
+          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1533,6 +1585,10 @@ dbg = 0;
                                                 ),
                                           ),
                                           child: TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                                             controller: _code,
                                             focusNode: _editorFocus,
                                             scrollController: _editorScrollCtrl,
@@ -1589,6 +1645,10 @@ dbg = 0;
                                 },
                                 borderRadius: BorderRadius.circular(12),
                                 child: Container(
+                                  width: resetContext.touchTargetAtLeast(22),
+                                  height: resetContext.touchTargetAtLeast(22),
+                                  alignment: Alignment.center,
+                                  child: Container(
                                   width: 22,
                                   height: 22,
                                   decoration: BoxDecoration(
@@ -1616,6 +1676,7 @@ dbg = 0;
                                     size: 13,
                                     color: p.accent,
                                   ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -1641,6 +1702,10 @@ dbg = 0;
                 const SizedBox(height: 6),
                 LiveprogConsolePanel(
                   model: m,
+                  // UX-LIB-01：控制台按当前编辑目标显示状态/错误。
+                  status: _tStatus,
+                  error: _tError,
+                  compileMs: _tCompileMs,
                   isCompiling: _compiling,
                   activeSliders: _activeSliders,
                   issues: _issues,
