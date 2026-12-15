@@ -1856,5 +1856,8 @@
     }
   },
   "setUxClearSearch": "検索をクリア",
-  "setUxClose": "閉じる"
+  "setUxClose": "閉じる",
+  "setUxOk": "了解",
+  "setUxPathCopied": "パスをコピーしました",
+  "setUxCopyPath": "パスをコピー"
 }

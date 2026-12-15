@@ -4433,4 +4433,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setUxClose => 'Close';
+
+  @override
+  String get setUxOk => 'Got it';
+
+  @override
+  String get setUxPathCopied => 'Path copied';
+
+  @override
+  String get setUxCopyPath => 'Copy path';
 }

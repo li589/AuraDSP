@@ -7998,6 +7998,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'关闭'**
   String get setUxClose;
+
+  /// No description provided for @setUxOk.
+  ///
+  /// In zh, this message translates to:
+  /// **'知道了'**
+  String get setUxOk;
+
+  /// No description provided for @setUxPathCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'路径已复制'**
+  String get setUxPathCopied;
+
+  /// No description provided for @setUxCopyPath.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制路径'**
+  String get setUxCopyPath;
 }
 
 class _AppLocalizationsDelegate

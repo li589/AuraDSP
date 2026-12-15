@@ -1164,7 +1164,10 @@ class _ApoEndpointListState extends State<_ApoEndpointList> {
       child: IgnorePointer(
         ignoring: operating,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 164),
+          // UX-SET-22：窄屏不设限高随页展开，避免内层列表黏住整页滚动。
+          constraints: BoxConstraints(
+            maxHeight: context.isCompactWidth ? double.infinity : 164,
+          ),
           child: ScrollTrap(
             child: Scrollbar(
               controller: _ctrl,

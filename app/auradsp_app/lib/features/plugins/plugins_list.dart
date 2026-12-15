@@ -36,9 +36,28 @@ class _FilterPills extends StatelessWidget {
       if (!comingSoon) return body;
       // 预留格式（AU/LV2）：按钮可见、灰显、不可点——扫描/挂载驱动
       // 尚未实现，悬停给出明确说明。（VST2 已于 2026-11-03 解禁。）
+      // UX-SET-24：灰药丸点按弹说明（触屏无悬停 Tooltip）。
       return Tooltip(
         message: l10nOf(context).plugFormatSoon,
-        child: Opacity(opacity: 0.45, child: IgnorePointer(child: body)),
+        child: Opacity(
+          opacity: 0.45,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              final l = l10nOf(context);
+              showAuraChoiceDialog<bool>(
+                context: context,
+                title: label,
+                message: l.plugFormatSoon,
+                blocking: false,
+                actions: [
+                  AuraChoiceAction(label: l.setUxOk, value: true, primary: true),
+                ],
+              );
+            },
+            child: IgnorePointer(child: body),
+          ),
+        ),
       );
     }
 
@@ -266,7 +285,10 @@ class _PluginListViewState extends State<_PluginListView> {
     });
 
     return Container(
-      constraints: const BoxConstraints(maxHeight: 460),
+      // UX-SET-22：窄屏随页展开，不被内层列表黏住。
+      constraints: BoxConstraints(
+        maxHeight: context.isCompactWidth ? double.infinity : 460,
+      ),
       child: ScrollTrap(
         child: Scrollbar(
           controller: _scrollCtrl,

@@ -4262,4 +4262,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get setUxClose => '閉じる';
+
+  @override
+  String get setUxOk => '了解';
+
+  @override
+  String get setUxPathCopied => 'パスをコピーしました';
+
+  @override
+  String get setUxCopyPath => 'パスをコピー';
 }

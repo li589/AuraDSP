@@ -135,6 +135,8 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Stack(
           children: [
             PageScaffold(
+              // UX-SET-23：按分类保留滚动位置，切走再回来不从头滑。
+              key: PageStorageKey<String>('settings-cat-$_cat'),
               // 去掉“偏好”小字，仅显示页面主标题“设置”
               title: l.pageSettingsTitle,
               children: shown,

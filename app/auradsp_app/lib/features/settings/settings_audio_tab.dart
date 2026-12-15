@@ -828,7 +828,7 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
                 ? () => model.toggleShizukuUid(s.uid)
                 : null,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
+              padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
                 children: [
                   Checkbox(
@@ -839,15 +839,29 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
                     visualDensity: VisualDensity.compact,
                   ),
                   Expanded(
-                    child: Text(
-                      s.captureAllowed
-                          ? s.packageName
-                          : '${s.packageName}（${l.androidSessionBlocked}）',
+                    // UX-SET-30：末段名作标题、完整包名作副行，便于认应用。
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.packageName.split('.').last,
+                          style: caption.copyWith(
+                            fontSize: 12.5,
+                            color: s.captureAllowed ? p.text : p.textDim,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          s.captureAllowed
+                              ? s.packageName
+                              : '${s.packageName}（${l.androidSessionBlocked}）',
                       style: caption.copyWith(
                         fontSize: 12,
                         color: s.captureAllowed ? p.text : p.textDim,
                       ),
-                      overflow: TextOverflow.ellipsis,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -902,7 +916,7 @@ Widget _rootEnhancedListBlock(BuildContext context, AppModel model) {
         InkWell(
           onTap: () => model.toggleProcessingUid(s.uid),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
               children: [
                 Checkbox(
@@ -911,10 +925,20 @@ Widget _rootEnhancedListBlock(BuildContext context, AppModel model) {
                   visualDensity: VisualDensity.compact,
                 ),
                 Expanded(
-                  child: Text(
-                    s.packageName,
-                    style: caption.copyWith(fontSize: 12, color: p.text),
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.packageName.split('.').last,
+                        style: caption.copyWith(fontSize: 12.5, color: p.text),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        s.packageName,
+                        style: caption,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1013,7 +1037,11 @@ class _RootlessExclusiveNoticeDialogState
     // AlertDialog 默认左右各 40 内缩：内容宽度必须再留出这部分，否则窄屏
     // （360dp）会超出对话框内容区 8px。
     final width = math.min(380.0, MediaQuery.sizeOf(context).width - 96);
-    return AlertDialog(
+    // UX-SET-32：首次锁定期间返回键与点框外同口径拦截，读满才放行；
+    // 非首次可返回取消（与取消钮一致）。
+    return PopScope(
+      canPop: !_locked,
+      child: AlertDialog(
       backgroundColor: p.panel,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
@@ -1072,6 +1100,7 @@ class _RootlessExclusiveNoticeDialogState
           ),
         ),
       ],
+      ),
     );
   }
 

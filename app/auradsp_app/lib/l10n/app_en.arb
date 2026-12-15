@@ -1857,5 +1857,8 @@
     }
   },
   "setUxClearSearch": "Clear search",
-  "setUxClose": "Close"
+  "setUxClose": "Close",
+  "setUxOk": "Got it",
+  "setUxPathCopied": "Path copied",
+  "setUxCopyPath": "Copy path"
 }

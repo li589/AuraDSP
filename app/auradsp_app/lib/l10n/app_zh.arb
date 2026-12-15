@@ -2052,5 +2052,8 @@
     }
   },
   "setUxClearSearch": "清除搜索",
-  "setUxClose": "关闭"
+  "setUxClose": "关闭",
+  "setUxOk": "知道了",
+  "setUxPathCopied": "路径已复制",
+  "setUxCopyPath": "复制路径"
 }

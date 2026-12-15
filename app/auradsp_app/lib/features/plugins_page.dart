@@ -231,11 +231,20 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
               ),
             ),
             Flexible(
-              child: Text(
-                l.plugDeepScan,
-                style: captionOf(p),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              // UX-SET-14：标签文字可点，与复选框同行为。
+              child: InkWell(
+                onTap: manager.isScanning
+                    ? null
+                    : () => setState(() => _deepScan = !_deepScan),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    l.plugDeepScan,
+                    style: captionOf(p),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 6),
@@ -424,7 +433,14 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                             PointerDeviceKind.stylus,
                           },
                         ),
-                        child: SingleChildScrollView(
+                        // UX-SET-24：右缘渐隐暗示药丸可横滑。
+                        child: ShaderMask(
+                          shaderCallback: (rect) => const LinearGradient(
+                            colors: [Colors.white, Colors.white, Colors.transparent],
+                            stops: [0.0, 0.92, 1.0],
+                          ).createShader(rect),
+                          blendMode: BlendMode.dstIn,
+                          child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: _FilterPills(
                             selected: manager.filterFormat,
@@ -435,6 +451,7 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                             countAu: manager.countAu,
                             countLv2: manager.countLv2,
                             onSelect: (fmt) => manager.setFilterFormat(fmt),
+                          ),
                           ),
                         ),
                       );

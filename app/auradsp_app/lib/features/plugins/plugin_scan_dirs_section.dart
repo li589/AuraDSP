@@ -12,6 +12,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
@@ -138,11 +139,21 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                 ),
               ),
               Flexible(
-                child: Text(
-                  l.plugScanDirsSelectAll,
-                  style: captionOf(p),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                // UX-SET-14：全选标签可点。
+                child: InkWell(
+                  onTap: () {
+                    model.setAllPluginScanDirsEnabled(!allOn);
+                    _scheduleRescan();
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      l.plugScanDirsSelectAll,
+                      style: captionOf(p),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 4),
@@ -195,7 +206,10 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
             )
           else
             Container(
-              constraints: const BoxConstraints(maxHeight: 220),
+              // UX-SET-22：窄屏随页展开。
+              constraints: BoxConstraints(
+                maxHeight: context.isCompactWidth ? double.infinity : 220,
+              ),
               decoration: BoxDecoration(
                 color: p.panelRaised,
                 borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -231,6 +245,13 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                         },
                         onOpen: () =>
                             PlatformAdapters.instance.shell.openPath(e.path),
+                        // UX-SET-31：长按复制路径。
+                        onLongPress: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: e.path),
+                          );
+                          model.postNotice(l.setUxPathCopied);
+                        },
                         onRemove: e.builtin
                             ? null
                             : () async {
@@ -279,6 +300,7 @@ class _ScanDirRow extends StatelessWidget {
   final bool exists;
   final ValueChanged<bool> onToggle;
   final VoidCallback onOpen;
+  final VoidCallback? onLongPress;
   final VoidCallback? onRemove;
 
   const _ScanDirRow({
@@ -287,6 +309,7 @@ class _ScanDirRow extends StatelessWidget {
     required this.exists,
     required this.onToggle,
     required this.onOpen,
+    this.onLongPress,
     required this.onRemove,
   });
 
@@ -324,14 +347,22 @@ class _ScanDirRow extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: Tooltip(
+            // UX-SET-14/31：路径区点按切换勾选、长按复制路径。
+            child: InkWell(
+              onTap: () => onToggle(!entry.enabled),
+              onLongPress: onLongPress,
+              child: Tooltip(
               message: entry.path,
               waitDuration: const Duration(milliseconds: 600),
-              child: Text(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(
                 entry.path,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: monoOf(p, size: 11, color: exists ? p.text : p.textDim),
+                ),
+              ),
               ),
             ),
           ),

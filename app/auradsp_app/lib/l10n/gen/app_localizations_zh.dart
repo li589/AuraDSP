@@ -4209,4 +4209,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get setUxClose => '关闭';
+
+  @override
+  String get setUxOk => '知道了';
+
+  @override
+  String get setUxPathCopied => '路径已复制';
+
+  @override
+  String get setUxCopyPath => '复制路径';
 }
