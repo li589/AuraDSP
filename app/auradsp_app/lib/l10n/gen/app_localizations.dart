@@ -8052,6 +8052,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'点击开启处理（当前旁路）'**
   String get shellPowerToStart;
+
+  /// No description provided for @shellChainPinned.
+  ///
+  /// In zh, this message translates to:
+  /// **'位置由引擎固定'**
+  String get shellChainPinned;
 }
 
 class _AppLocalizationsDelegate

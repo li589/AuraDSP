@@ -4296,4 +4296,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get shellPowerToStart => 'タップで処理開始（現在バイパス）';
+
+  @override
+  String get shellChainPinned => '位置はエンジンで固定';
 }

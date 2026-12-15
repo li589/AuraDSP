@@ -1901,5 +1901,6 @@
   },
   "shellFlowGestureHint": "Drag to pan · scroll to zoom · double-tap to reset",
   "shellPowerToBypass": "Tap to bypass (currently processing)",
-  "shellPowerToStart": "Tap to start processing (currently bypassed)"
+  "shellPowerToStart": "Tap to start processing (currently bypassed)",
+  "shellChainPinned": "Position fixed by engine"
 }

@@ -4467,4 +4467,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get shellPowerToStart =>
       'Tap to start processing (currently bypassed)';
+
+  @override
+  String get shellChainPinned => 'Position fixed by engine';
 }

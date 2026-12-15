@@ -153,7 +153,8 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
         spacing: AuraSpace.xs,
         children: [
           // 仅在非默认顺序下才显示复位图标；拖动即刻自动应用。
-          if (_isNonDefaultOrder)
+          // UX-SHELL-16：离散 MC 下复位不下发引擎，是假动作——隐藏。
+          if (_isNonDefaultOrder && !_discreteMc)
             IconButton(
               icon: const Icon(Icons.restart_alt_rounded, size: 17),
               tooltip: l.chainReset,
@@ -259,10 +260,17 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                       child: Row(
                         children: [
                           pinned
-                              ? Icon(
-                                  Icons.lock_outline_rounded,
-                                  size: 15,
-                                  color: p.textDim,
+                              ? Tooltip(
+                                  message: l.shellChainPinned,
+                                  child: SizedBox(
+                                    width: context.touchTargetAtLeast(32),
+                                    height: context.touchTargetAtLeast(40),
+                                    child: Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 15,
+                                      color: p.textDim,
+                                    ),
+                                  ),
                                 )
                               : SizedBox(
                                   width: context.touchTargetAtLeast(32),

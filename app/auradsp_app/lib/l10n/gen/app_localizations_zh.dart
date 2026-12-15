@@ -4244,4 +4244,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get shellPowerToStart => '点击开启处理（当前旁路）';
+
+  @override
+  String get shellChainPinned => '位置由引擎固定';
 }

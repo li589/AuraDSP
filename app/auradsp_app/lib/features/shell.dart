@@ -738,8 +738,14 @@ class _Rail extends StatelessWidget {
   AppPage.home => (icon: Icons.home_outlined, active: Icons.home),
   AppPage.effects => (icon: Icons.tune_outlined, active: Icons.tune),
   AppPage.liveprog => (icon: Icons.code_rounded, active: Icons.code),
-  AppPage.plugins => (icon: Icons.extension, active: Icons.extension),
-  AppPage.chain => (icon: Icons.swap_vert, active: Icons.swap_vert),
+  AppPage.plugins => (
+    icon: Icons.extension_outlined,
+    active: Icons.extension,
+  ),
+  AppPage.chain => (
+    icon: Icons.swap_vertical_circle_outlined,
+    active: Icons.swap_vert,
+  ),
   AppPage.visualizer => (
     icon: Icons.bar_chart_outlined,
     active: Icons.bar_chart,
@@ -1041,7 +1047,10 @@ class _BrandTapTargetState extends State<_BrandTapTarget> {
     return Center(
       child: Tooltip(
         message: widget.tip,
-        child: MouseRegion(
+        child: Semantics(
+          button: true,
+          label: widget.tip,
+          child: MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) => setState(() => _hover = true),
           onExit: (_) => setState(() => _hover = false),
@@ -1069,6 +1078,7 @@ class _BrandTapTargetState extends State<_BrandTapTarget> {
                 ),
               ),
             ),
+          ),
           ),
         ),
       ),
@@ -1126,7 +1136,12 @@ class _RailToggleState extends State<_RailToggle> {
       message: widget.collapsed
           ? l10nOf(context).railExpandTip
           : l10nOf(context).railCollapseTip,
-      child: MouseRegion(
+      child: Semantics(
+        button: true,
+        label: widget.collapsed
+            ? l10nOf(context).railExpandTip
+            : l10nOf(context).railCollapseTip,
+        child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() {
@@ -1187,6 +1202,7 @@ class _RailToggleState extends State<_RailToggle> {
             ),
           ),
         ),
+        ),
       ),
     );
   }
@@ -1228,7 +1244,8 @@ class _NavItemState extends State<_NavItem> {
       _traceIdFromKey(widget.key, 'nav.${widget.label}'),
       kind: 'navRail',
     );
-    return MouseRegion(
+    // UX-SHELL-14/15：语义（按钮+选中+标签）、键盘激活、收起态 tooltip。
+    final item = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
@@ -1312,6 +1329,26 @@ class _NavItemState extends State<_NavItem> {
         ),
       ),
     );
+    final semantic = Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.label,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
+          ),
+        },
+        child: item,
+      ),
+    );
+    return widget.collapsed
+        ? Tooltip(message: widget.label, child: semantic)
+        : semantic;
   }
 }
 
@@ -1371,11 +1408,20 @@ class _TopBar extends StatelessWidget {
       // [用户裁定 2026-12-03] 窄屏去掉配色快切：按钮太多，且设置→外观
       // 有全套主题可选；宽屏不受影响。
       if (!compact) ...[
-        _IconAction(
-          key: const ValueKey<String>('shell.topAction.theme'),
-          icon: Icons.palette_outlined,
-          tooltip: l.themeSwitchTip,
-          onTap: onCycleTheme,
+        // UX-SHELL-19：tooltip 带当前主题名，连点不迷路。
+        ListenableBuilder(
+          listenable: model,
+          builder: (_, _) => _IconAction(
+            key: const ValueKey<String>('shell.topAction.theme'),
+            icon: Icons.palette_outlined,
+            tooltip:
+                '${l.themeSwitchTip} · ${switch (model.themeId) {
+                  AuraThemeId.auraDark => l.themeAuraDark,
+                  AuraThemeId.auraLight => l.themeAuraLight,
+                  AuraThemeId.aurora => l.themeAurora,
+                }}',
+            onTap: onCycleTheme,
+          ),
         ),
         const SizedBox(width: AuraSpace.sm),
       ],
@@ -1474,7 +1520,21 @@ class _IconActionState extends State<_IconAction> {
     );
     return Tooltip(
       message: widget.tooltip,
-      child: MouseRegion(
+      child: Semantics(
+        button: true,
+        selected: widget.selected,
+        label: widget.tooltip,
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onTap();
+                return null;
+              },
+            ),
+          },
+          child: MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() {
@@ -1528,6 +1588,8 @@ class _IconActionState extends State<_IconAction> {
               ),
             ),
           ),
+          ),
+        ),
         ),
       ),
     );
