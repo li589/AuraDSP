@@ -197,10 +197,10 @@ void main() {
   });
 
   testWidgets(
-    'the bundled 87-preset library renders one row per category instead of a blank page',
+    'the bundled 110-preset library renders one row per category instead of a blank page',
     (tester) async {
       final presets = MilkdropPresetScanner.scanDirectory('assets/milkdrop');
-      expect(presets, hasLength(87));
+      expect(presets, hasLength(110));
       // 分类数随库重分类变化（2026-12-14 写生成器重做后 12 → 9）：按扫描结果
       // 动态取。这道门禁钉的是「每个分类一行、且一级列表非空白」，不是固定数量。
       final categories = {for (final p in presets) p.category};

@@ -213,8 +213,10 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                     ),
                   ),
                   // 节点简要统计（窄屏让位给标题与展开按钮，展开面板内仍有全景）
+                  // Flexible+省略：800 宽档统计串放不下时截断不溢出。
                   if (!context.isCompactWidth)
-                    Container(
+                    Flexible(
+                      child: Container(
                       margin: const EdgeInsets.only(right: AuraSpace.sm),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -230,18 +232,26 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            l.shellFlowActive(activeCount),
-                            style: monoOf(p, size: 10.5, color: p.accent),
+                          Flexible(
+                            child: Text(
+                              l.shellFlowActive(activeCount),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: monoOf(p, size: 10.5, color: p.accent),
+                            ),
                           ),
                           if (pluginCount > 0) ...[
                             Text(
                               ' · ',
                               style: TextStyle(color: p.textDim, fontSize: 10),
                             ),
-                            Text(
-                              l.shellFlowPlugins(pluginCount),
-                              style: monoOf(p, size: 10.5, color: p.accent2),
+                            Flexible(
+                              child: Text(
+                                l.shellFlowPlugins(pluginCount),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: monoOf(p, size: 10.5, color: p.accent2),
+                              ),
                             ),
                           ],
                           if (bypassedCount > 0) ...[
@@ -249,12 +259,17 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                               ' · ',
                               style: TextStyle(color: p.textDim, fontSize: 10),
                             ),
-                            Text(
-                              l.shellFlowBypassed(bypassedCount),
-                              style: monoOf(p, size: 10.5, color: p.textDim),
+                            Flexible(
+                              child: Text(
+                                l.shellFlowBypassed(bypassedCount),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: monoOf(p, size: 10.5, color: p.textDim),
+                              ),
                             ),
                           ],
                         ],
+                      ),
                       ),
                     ),
 

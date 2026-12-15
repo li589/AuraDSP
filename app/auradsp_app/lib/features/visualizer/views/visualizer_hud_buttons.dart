@@ -500,10 +500,10 @@ class _VisualizerActionButtonState extends State<VisualizerActionButton> {
               child: AnimatedContainer(
                 duration: AuraDur.fast,
                 curve: AuraCurve.standard,
-                constraints: BoxConstraints(
-                  minWidth: context.touchTargetAtLeast(32),
-                  minHeight: context.touchTargetAtLeast(32),
-                ),
+                // 显式宽高：alignment 会让 AnimatedContainer 在 Wrap
+                // 里撑满整行宽（底栏折成 4 行、矮舞台溢出）。
+                width: context.touchTargetAtLeast(32),
+                height: context.touchTargetAtLeast(32),
                 alignment: Alignment.center,
                 padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(

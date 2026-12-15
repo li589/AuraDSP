@@ -1489,19 +1489,20 @@ child: TextField(
       );
     }
 
-    final metrics = Row(
-      mainAxisSize: MainAxisSize.min,
+    // Wrap 而非 Row：窄屏下 A-/A+ 触控钮（44）与 Ln/Col+字数同行
+    // 放不下时换行，不溢出（360dp 实测溢 39px）。
+    final metrics = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AuraSpace.sm,
       children: [
         Text(
           l.libLnCol(_cursorLine, _cursorCol),
           style: monoOf(p, size: 11, color: p.textDim),
         ),
-        const SizedBox(width: AuraSpace.md),
         Text(
           l.lpChars(_code.text.length),
           style: monoOf(p, size: 11, color: p.textDim),
         ),
-        const SizedBox(width: AuraSpace.sm),
         // UX-LIB-26：触屏字号缩放按钮（桌面 Ctrl+滚轮之外的人口）。
         IconButton(
           tooltip: l.libEditorFontSmaller,

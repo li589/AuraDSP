@@ -45,10 +45,21 @@ void main() {
     // 第五十六轮 S3：混响徽标与分组解耦——reverb 行内徽标是
     // Spatial Effects 而非 Output（其注册分组仍是 chOut，
     // 整组旁路语义由下方组测试守，不随徽标变）。
+    // UX 命中区抬升后行更高，桌面定高内滚视口（≤900）装不下全链，
+    // reverb 行在懒加载缓存外——先滚到它再断言（真实使用路径）。
     final reverbName = find.descendant(
       of: find.byType(ReorderableListView),
       matching: find.text('Spatial Reverb'),
     );
+    await tester.scrollUntilVisible(
+      reverbName,
+      200,
+      scrollable: find.descendant(
+        of: find.byType(ReorderableListView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(reverbName, findsOneWidget);
     final reverbRow = find
         .ancestor(of: reverbName, matching: find.byType(Row))

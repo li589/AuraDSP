@@ -778,6 +778,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: withAuraExtension(ThemeData.dark(), auraDark),
+          // 空状态文案已走 l10n（UX-VIZ-11），须挂 delegates 并钉 en 文案
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
           home: const Scaffold(
             body: LyricView(document: LyricDocument.empty, activeIndex: -1),
           ),
@@ -885,7 +889,10 @@ void main() {
       expect(calibrated, 0);
     });
 
-    testWidgets('当前行离开可视区后自动归位（R2）', (tester) async {
+    // UX-VIZ-17：不再松手 900ms 自动拉回（浏览歌词会被拽走），
+    // 改为显示「回到当前行」按钮，用户点按才归位。
+    testWidgets('当前行离开可视区后显示回到当前行按钮，点按归位（R2）',
+        (tester) async {
       final buffer = StringBuffer();
       for (var i = 0; i < 40; i++) {
         buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
@@ -920,8 +927,20 @@ void main() {
         reason: '前置条件：手动滚动应已远离起始位置',
       );
 
-      // 松手 900ms 后应自动归位到当前行
+      // 松手后不再自动拉回：等 1200ms 仍停留在浏览位置，
+      // 且「回到当前行」按钮出现（默认 locale en 文案）
       await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pump();
+      expect(
+        scrollable.position.pixels,
+        greaterThan(150),
+        reason: '浏览期间不得被自动拽回当前行',
+      );
+      final backButton = find.text('Back to current line');
+      expect(backButton, findsOneWidget);
+
+      // 点按按钮才归位到当前行
+      await tester.tap(backButton);
       await tester.pumpAndSettle();
 
       final viewRect = tester.getRect(find.byType(LyricView));

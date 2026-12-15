@@ -63,7 +63,21 @@ class VisualizerHud extends StatefulWidget {
 class _VisualizerHudState extends State<VisualizerHud> {
   int _categoryTab = 0;
 
-  bool get _menuOpen => widget.menuOpen;
+  /// 非受控回退：页面未接 onMenuOpenChanged 时 HUD 自持开合
+  /// （单独使用/测试直挂仍可开菜单）；页面接线后以 widget.menuOpen 为准。
+  bool? _internalMenuOpen;
+
+  bool get _menuOpen => widget.onMenuOpenChanged == null
+      ? (_internalMenuOpen ?? widget.menuOpen)
+      : widget.menuOpen;
+
+  void _setMenuOpen(bool open) {
+    if (widget.onMenuOpenChanged == null) {
+      setState(() => _internalMenuOpen = open);
+    } else {
+      widget.onMenuOpenChanged!.call(open);
+    }
+  }
 
   /// MilkDrop 二级列表当前进入的分类键；null = 显示分类列表。
   /// 键由「来源 + 分类名」组成，避免直接导入的 Common 文件分类与
@@ -73,7 +87,12 @@ class _VisualizerHudState extends State<VisualizerHud> {
   @override
   void didUpdateWidget(VisualizerHud oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 菜单打开期间舞台暂停底栏隐退（UX-VIZ-02），此处不再随隐退关菜单。
+    // 菜单打开期间舞台暂停底栏隐退（UX-VIZ-02），正常路径不会出现
+    // 「不可见且菜单开」；但外部强制隐藏时仍须关菜单，避免透明菜单
+    // 残留在树上拦截/被读屏发现。
+    if (!widget.visible && _menuOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _closeMenu());
+    }
     // 预设库变化后当前分类可能已消失（换了导入目录/清了单文件），
     // 回到分类列表而不是停在空白二级页。
     if (_milkdropGroupKey != null &&
@@ -90,11 +109,11 @@ class _VisualizerHudState extends State<VisualizerHud> {
         _milkdropGroupKey = null;
       });
     }
-    widget.onMenuOpenChanged?.call(open);
+    _setMenuOpen(open);
   }
 
   void _closeMenu() {
-    if (_menuOpen) widget.onMenuOpenChanged?.call(false);
+    if (_menuOpen) _setMenuOpen(false);
   }
 
   String? get _activeMilkdropPresetName {
@@ -285,7 +304,19 @@ class _VisualizerHudState extends State<VisualizerHud> {
         curve: Curves.easeOutCubic,
         child: IgnorePointer(
           ignoring: !widget.visible,
-          child: Column(
+          child: LayoutBuilder(
+            builder: (context, hudConstraints) {
+              // 菜单高上限同时受舞台可用高约束：底栏触屏抬高后，
+              // 仅按屏高比例取高会在矮舞台溢出（UX 整合复跑实证）。
+              final screenH = MediaQuery.sizeOf(context).height;
+              final fracCap = screenH * (screenH < 500 ? 0.7 : 0.44);
+              final menuCap = hudConstraints.hasBoundedHeight
+                  ? math.min(
+                      fracCap,
+                      math.max(96.0, hudConstraints.maxHeight - 176),
+                    )
+                  : fracCap;
+              return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -311,11 +342,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                             constraints: BoxConstraints(
                               // UX-VIZ-10：横屏矮高时 44% 只剩 1-2 行，
                               // 矮屏放宽到 70%（Flexible 仍兜底不溢出）。
-                              maxHeight:
-                                  MediaQuery.sizeOf(context).height *
-                                  (MediaQuery.sizeOf(context).height < 500
-                                      ? 0.7
-                                      : 0.44),
+                              maxHeight: menuCap,
                             ),
                             child: _GlassSurface(
                               borderRadius: BorderRadius.circular(
@@ -697,6 +724,8 @@ class _VisualizerHudState extends State<VisualizerHud> {
                 ),
               ),
             ],
+              );
+            },
           ),
         ),
       ),

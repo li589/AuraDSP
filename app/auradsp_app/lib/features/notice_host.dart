@@ -128,17 +128,22 @@ class _NoticeHostState extends State<NoticeHost> {
       NoticeLevel.error => (6 + text.length ~/ 18).clamp(8, 15),
     };
     final narrow = context.isMobile;
+    // SnackBar 的 width 与 margin 不可同用（material 断言，宽屏必崩）；
+    // 宽屏限宽 560 改由左右 margin 居中实现，效果等价。
+    final screenW = MediaQuery.sizeOf(context).width;
+    final side = narrow
+        ? AuraSpace.md
+        : ((screenW - 560) / 2).clamp(AuraSpace.md, double.infinity);
     messenger.showSnackBar(SnackBar(
       showCloseIcon: true,
       closeIconColor: p.textDim,
       behavior: SnackBarBehavior.floating,
       margin: EdgeInsets.fromLTRB(
-        AuraSpace.md,
+        side,
         0,
-        AuraSpace.md,
+        side,
         narrow ? 76 : AuraSpace.md,
       ),
-      width: narrow ? null : 560,
       content: Row(
         children: [
           Icon(icon, size: 18, color: tint),

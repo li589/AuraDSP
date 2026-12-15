@@ -99,7 +99,7 @@ void main() {
           .length;
     expect(staged, assets.length, reason: '清单中的每个预设都必须落盘');
       expect(
-        Directory('$dir${Platform.pathSeparator}06_particles').existsSync(),
+        Directory('$dir${Platform.pathSeparator}07_particles').existsSync(),
         isTrue,
       );
       expect(
@@ -170,10 +170,10 @@ void main() {
           isTrue,
           reason: 'stamp must exist under the name it is read by',
         );
-        expect(stamp.readAsStringSync().split('\n').first.trim(), '4');
+        expect(stamp.readAsStringSync().split('\n').first.trim(), '498060');
         // APP2-143: 截断残留（长度与清单不符）必须被修复重写；
         // 完好文件二次落盘不重写（mtime 不变）。
-        final target = File('$dirPath${sep}06_particles${sep}cosmic_warp.milk');
+        final target = File('$dirPath${sep}07_particles${sep}cosmic_warp.milk');
         final goodMtime = target.lastModifiedSync();
         MilkdropBuiltinStaging.debugResetLatch();
         await MilkdropBuiltinStaging.ensureStaged();
