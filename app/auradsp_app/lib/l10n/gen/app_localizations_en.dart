@@ -1807,10 +1807,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutUsageLinux => 'Linux backend';
 
   @override
-  String get aboutUsageAndroid => 'Android approach';
-
-  @override
-  String get aboutUsageRewrite => 'Modern rewrite';
+  String get aboutUsageAndroid => 'Android implementation';
 
   @override
   String get aboutUsagePluginHost => 'Plugin host';

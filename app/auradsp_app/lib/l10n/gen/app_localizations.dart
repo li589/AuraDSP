@@ -3214,14 +3214,8 @@ abstract class AppLocalizations {
   /// No description provided for @aboutUsageAndroid.
   ///
   /// In zh, this message translates to:
-  /// **'Android 方案'**
+  /// **'Android 实现'**
   String get aboutUsageAndroid;
-
-  /// No description provided for @aboutUsageRewrite.
-  ///
-  /// In zh, this message translates to:
-  /// **'现代重写'**
-  String get aboutUsageRewrite;
 
   /// No description provided for @aboutUsagePluginHost.
   ///
