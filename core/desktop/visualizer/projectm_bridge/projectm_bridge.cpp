@@ -654,6 +654,10 @@ struct auradsp_projectm_context {
     std::atomic<int> width{0};
     std::atomic<int> height{0};
     float fps = 60.0f;
+    /* 2026-12-16：关闭预设间过渡动画（soft cut / idle 过渡）。
+     * 只给「快速逐个检查预设」的宿主用（tools/probes/milkdrop 测试器）；
+     * App 不开启，保留原有观感。 */
+    bool no_transition = false;
     std::atomic<bool> preset_load_failed{false};
     std::mutex preset_mtx;
     uint64_t next_preset_request = 0;
@@ -1012,6 +1016,31 @@ AURADSP_PROJECTM_EXPORT auradsp_projectm_t
     return auradsp_projectm_create_with_activity(width, height, fps, 1);
 }
 
+/* 2026-12-16：带「关闭过渡动画」选项的创建入口。
+ * no_transition != 0 时把 soft cut 设为 0、预设时长设极大、关掉 hard cut，
+ * 于是加载预设后立刻显示目标画面（不必等约 2 秒的淡入）。
+ * 给 tools/probes/milkdrop 测试器用；App 走原 create 保留观感。 */
+AURADSP_PROJECTM_EXPORT auradsp_projectm_t
+    auradsp_projectm_create_ex(int width, int height, float fps,
+                               int no_transition) {
+    auradsp_projectm_t h = auradsp_projectm_create(width, height, fps);
+    if (h != nullptr && no_transition != 0) {
+        auto* raw = static_cast<auradsp_projectm_context*>(h);
+        raw->no_transition = true;
+        // 实例已按原配置建好，这里补设一次（渲染线程安全：projectM 的
+        // 这些 setter 只写标量配置，下一次 PerFrameUpdate 即生效）。
+        RenderThread::instance().run_sync<int>([raw] {
+            PlatformGlContextScope gl_scope(raw->gl);
+            if (!gl_scope || raw->pm == nullptr) return 0;
+            projectm_set_soft_cut_duration(raw->pm, 0.0);
+            projectm_set_preset_duration(raw->pm, 1.0e9);
+            projectm_set_hard_cut_enabled(raw->pm, false);
+            return 1;
+        });
+    }
+    return h;
+}
+
 AURADSP_PROJECTM_EXPORT auradsp_projectm_t
     auradsp_projectm_create_with_activity(int width, int height, float fps,
                                           int active) {
@@ -1043,6 +1072,15 @@ AURADSP_PROJECTM_EXPORT auradsp_projectm_t
             const float clamped_fps = (std::min)(ctx->fps, 1000.0f);
             projectm_set_fps(
                 ctx->pm, static_cast<int32_t>(std::lround(clamped_fps)));
+            // 2026-12-16：允许宿主关闭预设间过渡动画。
+            // 建立实例时 projectM 默认有 soft cut（淡入淡出）与 idle 过渡，
+            // 快速切换预设逐个检查时非常费时（每个预设要等约 2 秒）。设为 0
+            // 后立即切到目标预设画面。App 侧不开启（保留观感），只给测试器用。
+            if (ctx->no_transition) {
+                projectm_set_soft_cut_duration(ctx->pm, 0.0);
+                projectm_set_preset_duration(ctx->pm, 1.0e9);
+                projectm_set_hard_cut_enabled(ctx->pm, false);
+            }
             projectm_set_preset_switch_failed_event_callback(
                 ctx->pm, on_preset_load_failed, ctx.get());
             ctx->next_frame_due = std::chrono::steady_clock::now();

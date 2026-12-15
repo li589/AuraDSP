@@ -36,6 +36,19 @@ AURADSP_PROJECTM_EXPORT auradsp_projectm_t
 AURADSP_PROJECTM_EXPORT auradsp_projectm_t
     auradsp_projectm_create_with_activity(int width, int height, float fps,
                                           int active);
+
+/**
+ * 带「关闭过渡动画」选项的创建入口（2026-12-16）。
+ *
+ * `no_transition != 0` 时把 projectM 的 soft cut 设为 0、预设时长设为极大、
+ * 关掉 hard cut —— 加载预设后**立刻**显示目标画面，不必等约 2 秒的淡入。
+ *
+ * 用途：快速逐个检查大量预设的调试工具（tools/probes/milkdrop）。
+ * App 请用 auradsp_projectm_create 保留原有过渡观感。
+ */
+AURADSP_PROJECTM_EXPORT auradsp_projectm_t
+    auradsp_projectm_create_ex(int width, int height, float fps,
+                               int no_transition);
 /**
  * Returns 0 on success and -3 when teardown failed inside the core;
  * a failed destroy keeps the handle owned by the caller so cleanup
