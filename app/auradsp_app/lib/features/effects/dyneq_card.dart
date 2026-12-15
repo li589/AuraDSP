@@ -319,7 +319,9 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
           onTap: () => setState(() => _expanded = !_expanded),
           borderRadius: BorderRadius.circular(4),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            // UX-FX-15：触屏展开行命中高 ≥44。
+            padding: EdgeInsets.symmetric(
+                vertical: context.usesTouchInput ? 14 : 4),
             child: Row(
               children: [
                 Icon(

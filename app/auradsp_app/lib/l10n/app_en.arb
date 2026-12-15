@@ -1836,5 +1836,6 @@
   "libResKindIr": "Impulse response (IR)",
   "libResKindGeneric": "Resource library",
   "lpLibUserDir": "External folder",
-  "lpLibLocalDir": "Local library"
+  "lpLibLocalDir": "Local library",
+  "fxUndo": "Undo"
 }

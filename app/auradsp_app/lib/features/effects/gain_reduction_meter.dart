@@ -524,7 +524,8 @@ class HqOversampleBadge extends StatelessWidget {
       borderRadius: BorderRadius.circular(AuraRadius.sm),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: EdgeInsets.symmetric(
+            horizontal: 8, vertical: context.usesTouchInput ? 14 : 3),
         decoration: BoxDecoration(
           color: active ? p.accent.withValues(alpha: 0.15) : p.panel.withValues(alpha: 0.4),
           borderRadius: BorderRadius.circular(AuraRadius.sm),

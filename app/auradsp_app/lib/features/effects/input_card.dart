@@ -950,15 +950,20 @@ class _ChannelBalanceBar extends StatelessWidget {
                 const SizedBox(width: AuraSpace.xs),
                 Tooltip(
                   message: l.inputResetHint,
-                  child: InkWell(
-                    onTap: onReset,
-                    borderRadius: BorderRadius.circular(AuraRadius.xs),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        Icons.refresh_rounded,
-                        size: 13,
-                        color: p.accent,
+                  child: Semantics(
+                    button: true,
+                    label: l.inputResetHint,
+                    child: InkWell(
+                      onTap: onReset,
+                      borderRadius: BorderRadius.circular(AuraRadius.xs),
+                      child: _fxHitBox(
+                        context,
+                        Icon(
+                          Icons.refresh_rounded,
+                          size: 13,
+                          color: p.accent,
+                        ),
+                        base: 17,
                       ),
                     ),
                   ),

@@ -558,7 +558,8 @@ class _ArbmagAdvanced extends StatelessWidget {
             valueListenable: codeCtrl,
             builder: (context, value, _) {
               final canApply = _hasValidCode;
-              const btnSize = Size(0, 30);
+              // UX-FX-15：触屏按钮高抬到 44。
+              final btnSize = Size(0, context.touchTargetAtLeast(30));
               const btnPad = EdgeInsets.symmetric(horizontal: 10, vertical: 6);
               const btnText = TextStyle(fontSize: 12);
               return Wrap(

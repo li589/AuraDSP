@@ -89,9 +89,11 @@ class _CompressorCardState extends State<_CompressorCard> {
                   key: const ValueKey('compBandsRestoreButton'),
                   onPressed: _restoreDefaultBands,
                   style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 24),
+                    minimumSize: Size(0, context.touchTargetAtLeast(24)),
                     padding: const EdgeInsets.symmetric(horizontal: 6),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    tapTargetSize: context.usesTouchInput
+                        ? MaterialTapTargetSize.padded
+                        : MaterialTapTargetSize.shrinkWrap,
                   ),
                   child: Text(
                     l.compBandsRestoreDefault,

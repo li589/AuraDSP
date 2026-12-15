@@ -57,6 +57,39 @@ class _InteractiveSpectrumEQPanelState
   /// 宽屏下选中浮框与 Q 旋钮都跟随它；点空白处清除。
   int? _selectedIndex;
 
+  /// UX-FX-32：「平直」拉平前的快照，非空时显示撤销入口。
+  List<double>? _undoGains;
+  String? _undoPreset;
+
+  void _flattenWithUndo() {
+    final m = widget.model;
+    setState(() {
+      _undoGains = List<double>.of(m.eqGains);
+      _undoPreset = m.eqPresetName;
+    });
+    m.flattenEq();
+  }
+
+  void _undoFlatten() {
+    final gains = _undoGains;
+    if (gains == null) return;
+    widget.model.restoreEqBands(
+        gains, List<double>.of(widget.model.eqQs), _undoPreset ?? 'custom');
+    setState(() {
+      _undoGains = null;
+      _undoPreset = null;
+    });
+  }
+
+  Widget? _undoChip(BuildContext context) {
+    if (_undoGains == null) return null;
+    return AuraChip(
+      l10nOf(context).fxUndo,
+      icon: Icons.undo_rounded,
+      onTap: _undoFlatten,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = widget.model;
@@ -125,8 +158,9 @@ class _InteractiveSpectrumEQPanelState
               key: const ValueKey('eq.flat'),
               traceSection: 'eq',
               icon: Icons.horizontal_rule_rounded,
-              onTap: model.flattenEq,
+              onTap: _flattenWithUndo,
             ),
+            if (_undoChip(context) != null) _undoChip(context)!,
             AuraChip(
               l.eqBypass,
               key: const ValueKey('eq.bypass'),
@@ -266,8 +300,12 @@ class _InteractiveSpectrumEQPanelState
               key: const ValueKey('eq.flat'),
               traceSection: 'eq',
               icon: Icons.horizontal_rule_rounded,
-              onTap: model.flattenEq,
+              onTap: _flattenWithUndo,
             ),
+            if (_undoChip(context) != null) ...[
+              const SizedBox(width: AuraSpace.sm),
+              _undoChip(context)!,
+            ],
             const SizedBox(width: AuraSpace.sm),
             AuraChip(
               l.eqBypassShort,
@@ -442,7 +480,9 @@ class _PresetDropdown extends StatelessWidget {
           ),
       ],
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        // UX-FX-15：触屏触发器命中高 ≥44。
+        padding: EdgeInsets.symmetric(
+            horizontal: 10, vertical: context.usesTouchInput ? 13 : 4),
         decoration: BoxDecoration(
           color: p.panel,
           borderRadius: BorderRadius.circular(AuraRadius.xs),
@@ -681,6 +721,15 @@ class _EqCanvasState extends State<_EqCanvas> {
   int? _draggedIndex;
   Offset? _hoverPos;
 
+  /// UX-FX-32：双击归零/拉平前的快照，非空时画布右上显示撤销。
+  List<double>? _undoGains;
+  String? _undoPreset;
+
+  void _snapshotForUndo() {
+    _undoGains = List<double>.of(widget.model.eqGains);
+    _undoPreset = widget.model.eqPresetName;
+  }
+
   /// 上一次选区条的几何（无选中时保持不动，供下次选中时平滑飞入）。
   double _boxLeft = 0.0;
   double _boxW = 96.0;
@@ -826,6 +875,7 @@ class _EqCanvasState extends State<_EqCanvas> {
             },
             onDoubleTapDown: (details) {
               final idx = _hitTestNode(details.localPosition, w, h);
+              setState(_snapshotForUndo);
               if (idx != null) {
                 // 双击单个节点：归零并选中
                 model.setEqBandGain(idx, 0.0);
@@ -865,7 +915,53 @@ class _EqCanvasState extends State<_EqCanvas> {
             onPanCancel: () {
               setState(() => _draggedIndex = null);
             },
-            child: canvasStack,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                canvasStack,
+                if (_undoGains != null)
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Material(
+                      color: p.panelRaised,
+                      borderRadius: BorderRadius.circular(AuraRadius.xs),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(AuraRadius.xs),
+                        onTap: () {
+                          final gains = _undoGains!;
+                          widget.model.restoreEqBands(
+                            gains,
+                            List<double>.of(widget.model.eqQs),
+                            _undoPreset ?? 'custom',
+                          );
+                          setState(() {
+                            _undoGains = null;
+                            _undoPreset = null;
+                          });
+                          widget.onEdited?.call();
+                        },
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: context.usesTouchInput ? 13 : 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.undo_rounded,
+                                  size: 14, color: p.accent),
+                              const SizedBox(width: 4),
+                              Text(l10nOf(context).fxUndo,
+                                  style: monoOf(p, size: 11, color: p.text)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         );
       },

@@ -4163,4 +4163,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => '本地库';
+
+  @override
+  String get fxUndo => '撤销';
 }

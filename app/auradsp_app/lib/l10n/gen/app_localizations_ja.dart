@@ -4214,4 +4214,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'ローカルライブラリ';
+
+  @override
+  String get fxUndo => '元に戻す';
 }

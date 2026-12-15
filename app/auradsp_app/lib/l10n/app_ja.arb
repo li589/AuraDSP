@@ -1835,5 +1835,6 @@
   "libResKindIr": "インパルス応答 (IR)",
   "libResKindGeneric": "リソースライブラリ",
   "lpLibUserDir": "外部ディレクトリ",
-  "lpLibLocalDir": "ローカルライブラリ"
+  "lpLibLocalDir": "ローカルライブラリ",
+  "fxUndo": "元に戻す"
 }

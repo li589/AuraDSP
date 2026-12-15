@@ -149,7 +149,7 @@ class _PairRouteSelectorState extends State<PairRouteSelector> {
     Widget content = AnimatedContainer(
       duration: AuraDur.fast,
       curve: AuraCurve.standard,
-      height: AuraSize.chipH,
+      height: context.touchTargetAtLeast(AuraSize.chipH),
       // 按钮紧凑：横向内边距与内部间隔收紧，不留多余
       // 空位（第五十轮 S1，user 口径）。
       padding: const EdgeInsets.symmetric(horizontal: AuraSpace.xs),

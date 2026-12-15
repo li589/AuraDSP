@@ -246,8 +246,8 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                         children: [
                           Expanded(
                             child: Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
+                              spacing: 8,
+                              runSpacing: 8,
                               children: [
                                 for (final chDef in activeChannels)
                                   _buildChannelChip(context, p, chDef, mask),
@@ -263,24 +263,24 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 _buildPresetChip(
-                                    p, l.routingPresetAll, channelFullMask(ch), mask, channelFullMask(ch)),
+                                    context, p, l.routingPresetAll, channelFullMask(ch), mask, channelFullMask(ch)),
                                 if (ch == 4) ...[
                                   _buildPresetChip(
-                                      p, l.routingPresetFront, 0x03, mask, channelFullMask(ch)),
+                                      context, p, l.routingPresetFront, 0x03, mask, channelFullMask(ch)),
                                   _buildPresetChip(
-                                      p, l.routingPresetBack, 0x0C, mask, channelFullMask(ch)),
+                                      context, p, l.routingPresetBack, 0x0C, mask, channelFullMask(ch)),
                                 ] else ...[
                                   _buildPresetChip(
-                                      p, l.routingPresetStereo, 0x03, mask, channelFullMask(ch)),
+                                      context, p, l.routingPresetStereo, 0x03, mask, channelFullMask(ch)),
                                   if (ch >= 6)
-                                    _buildPresetChip(p, l.routingPresetNoLfe,
+                                    _buildPresetChip(context, p, l.routingPresetNoLfe,
                                         channelFullMask(ch) & ~0x08, mask, channelFullMask(ch)),
                                   if (ch == 6)
                                     _buildPresetChip(
-                                        p, l.routingPresetSurround, 0x30, mask, channelFullMask(ch)),
+                                        context, p, l.routingPresetSurround, 0x30, mask, channelFullMask(ch)),
                                   if (ch >= 8)
                                     _buildPresetChip(
-                                        p, l.routingPresetSurround, 0xF0, mask, channelFullMask(ch)),
+                                        context, p, l.routingPresetSurround, 0xF0, mask, channelFullMask(ch)),
                                 ],
                               ],
                             ),
@@ -315,14 +315,20 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
     // 窄屏只显示 FL/FR/C 等英文缩写（用户裁定 2026-12-04），宽屏保留中文名。
     final compact = context.isMobile;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: () => _updateMask(_toggleBit(mask, ch.bit)),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: '${ch.code} $name',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => _updateMask(_toggleBit(mask, ch.bit)),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            // UX-FX-14：触屏纵 padding 抬到整 chip ≥44 高。
+            padding: EdgeInsets.symmetric(
+                horizontal: 8, vertical: context.usesTouchInput ? 14 : 5),
           decoration: BoxDecoration(
             color: isSelected
                 ? p.accent.withValues(alpha: 0.18)
@@ -359,26 +365,32 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                   ),
                 ),
             ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildPresetChip(AuraPalette p, String label, int targetMask,
-      int currentMask, int layoutMask) {
+  Widget _buildPresetChip(BuildContext context, AuraPalette p, String label,
+      int targetMask, int currentMask, int layoutMask) {
     final isCurrent = ChannelRoutingSelector.presetIsCurrent(
         currentMask: currentMask,
         targetMask: targetMask,
         layoutMask: layoutMask);
-    return InkWell(
-      borderRadius: BorderRadius.circular(4),
-      onTap: () => _updateMask(ChannelRoutingSelector.applyPreset(
-          currentMask: currentMask,
-          targetMask: targetMask,
-          layoutMask: layoutMask)),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    return Semantics(
+      button: true,
+      selected: isCurrent,
+      label: label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: () => _updateMask(ChannelRoutingSelector.applyPreset(
+            currentMask: currentMask,
+            targetMask: targetMask,
+            layoutMask: layoutMask)),
+        child: Container(
+          padding: EdgeInsets.symmetric(
+              horizontal: 8, vertical: context.usesTouchInput ? 14 : 2),
         decoration: BoxDecoration(
           color: isCurrent ? p.accent.withValues(alpha: 0.12) : Colors.transparent,
           borderRadius: BorderRadius.circular(4),
@@ -391,6 +403,7 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
           style: captionOf(p, color: isCurrent ? p.accent : p.textDim).copyWith(
             fontSize: 10,
             fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+          ),
           ),
         ),
       ),

@@ -163,6 +163,15 @@ final Map<String, _EffectCardSpec> _effectCardById = {
   for (final e in _effectCards) e.id: e,
 };
 
+/// UX-FX-13/14/15：手写小控件触屏命中区抬到 44（视觉件居中不变）。
+Widget _fxHitBox(BuildContext context, Widget child, {double base = 24}) {
+  final min = context.touchTargetAtLeast(base);
+  return ConstrainedBox(
+    constraints: BoxConstraints(minHeight: min, minWidth: min),
+    child: Center(widthFactor: 1, heightFactor: 1, child: child),
+  );
+}
+
 class EffectsPage extends StatelessWidget {
   final AppModel model;
   const EffectsPage({super.key, required this.model});
@@ -356,15 +365,21 @@ class _ValueSliderState extends State<ValueSlider> {
         ? null
         : Tooltip(
             message: l10nOf(context).sliderResetTip,
-            child: InkWell(
-              onTap: widget.onResetToDefault,
-              borderRadius: BorderRadius.circular(AuraRadius.xs),
-              child: Padding(
-                padding: const EdgeInsets.all(6.0),
-                child: Icon(
-                  Icons.refresh_rounded,
-                  size: 14,
-                  color: isCustom ? p.accent : p.textDim.withValues(alpha: 0.3),
+            child: Semantics(
+              button: true,
+              label: l10nOf(context).sliderResetTip,
+              child: InkWell(
+                onTap: widget.onResetToDefault,
+                borderRadius: BorderRadius.circular(AuraRadius.xs),
+                child: _fxHitBox(
+                  context,
+                  Icon(
+                    Icons.refresh_rounded,
+                    size: 14,
+                    color:
+                        isCustom ? p.accent : p.textDim.withValues(alpha: 0.3),
+                  ),
+                  base: 26,
                 ),
               ),
             ),

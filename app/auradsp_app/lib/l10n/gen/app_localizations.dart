@@ -7914,6 +7914,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地库'**
   String get lpLibLocalDir;
+
+  /// No description provided for @fxUndo.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销'**
+  String get fxUndo;
 }
 
 class _AppLocalizationsDelegate

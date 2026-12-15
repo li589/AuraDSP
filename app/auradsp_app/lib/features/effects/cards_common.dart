@@ -688,7 +688,8 @@ class _IrWaveformGraphState extends State<_IrWaveformGraph> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(AuraRadius.xs),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: EdgeInsets.symmetric(
+            horizontal: 8, vertical: context.usesTouchInput ? 14 : 3),
         decoration: BoxDecoration(
           color: selected
               ? p.accent.withValues(alpha: 0.25)

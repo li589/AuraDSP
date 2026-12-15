@@ -4383,4 +4383,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpLibLocalDir => 'Local library';
+
+  @override
+  String get fxUndo => 'Undo';
 }
