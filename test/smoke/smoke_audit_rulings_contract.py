@@ -61,10 +61,14 @@ check("GA;;;IU" in dart_apo, "Dart _apoSharedSddl missing Interactive User")
 # 参数块/telemetry/心跳对 S-1-15-2-1 / S-1-15-2-2 只给 GR（读），否则
 # 任意沙箱应用可写参数块注入 EEL、或抢占 telemetry 座位/伪造 fault。
 for _pack in ("S-1-15-2-1", "S-1-15-2-2"):
-    check(f"GA;;;{_pack}" not in apo_shared,
-          f"ApoShared.h still grants GA to LPAC package {_pack}")
-    check(f"GR;;;{_pack}" in apo_shared,
-          f"ApoShared.h missing GR for LPAC package {_pack}")
+    # 2026-12-17 复核：Dart 侧 SDDL 是第二份手抄件，此前只查 C 宏，
+    # GA 漂移（App 提权先建块时写入面扩大）就从这里漏过。
+    for _blob_name, _blob in (("ApoShared.h", apo_shared),
+                              ("Dart apo", dart_apo)):
+        check(f"GA;;;{_pack}" not in _blob,
+              f"{_blob_name} still grants GA to LPAC package {_pack}")
+        check(f"GR;;;{_pack}" in _blob,
+              f"{_blob_name} missing GR for LPAC package {_pack}")
 
 # --- N1: 插件围栏（宿主校验 + 发布侧中转） ---
 host = read("core/desktop/windows-drivers/03_system_apo/ApoEngineHost.cpp")
