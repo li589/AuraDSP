@@ -53,7 +53,9 @@ void main() {
   group('可用性判定', () {
     const none = ModeProbeResult();
     const shizukuReady = ModeProbeResult(
-        shizukuRunning: true, shizukuGranted: true);
+        shizukuInstalled: true,
+        shizukuRunning: true,
+        shizukuGranted: true);
     const rooted = ModeProbeResult(rootAvailable: true, moduleInstalled: true);
     const rootNoModule = ModeProbeResult(rootAvailable: true);
 
@@ -64,7 +66,8 @@ void main() {
           isTrue);
     });
 
-    test('Shizuku 模式要 binder+授权同时就绪', () {
+    test('Shizuku 模式：已安装即可选（运行/授权由模式页引导补齐）', () {
+      // 未安装 → 不可选（提示需安装）。
       expect(
           const AndroidModeResolver(probe: none)
               .availability(AndroidProcessingMode.rootlessShizuku)
@@ -72,15 +75,42 @@ void main() {
           ModeUnavailableReason.shizukuMissing);
       expect(
           const AndroidModeResolver(
-                  probe: ModeProbeResult(shizukuRunning: true))
+                  probe: ModeProbeResult(
+                      shizukuRunning: true, shizukuGranted: true))
               .availability(AndroidProcessingMode.rootlessShizuku)
               .reason,
-          ModeUnavailableReason.shizukuMissing);
+          ModeUnavailableReason.shizukuMissing,
+          reason: '未安装时运行/授权状态残留也不能选');
+      // 已安装但未运行/未授权 → 仍可选，避免无法进入引导界面的死循环。
+      expect(
+          const AndroidModeResolver(
+                  probe: ModeProbeResult(shizukuInstalled: true))
+              .availability(AndroidProcessingMode.rootlessShizuku)
+              .available,
+          isTrue);
+      expect(
+          const AndroidModeResolver(
+                  probe: ModeProbeResult(
+                      shizukuInstalled: true, shizukuRunning: true))
+              .availability(AndroidProcessingMode.rootlessShizuku)
+              .available,
+          isTrue);
       expect(
           const AndroidModeResolver(probe: shizukuReady)
               .availability(AndroidProcessingMode.rootlessShizuku)
               .available,
           isTrue);
+      // 运行前真实就绪条件（shizukuReady）保持不变。
+      expect(
+          const ModeProbeResult(shizukuInstalled: true).shizukuReady, isFalse);
+      expect(
+          const ModeProbeResult(
+                  shizukuInstalled: true,
+                  shizukuRunning: true,
+                  shizukuGranted: false)
+              .shizukuReady,
+          isFalse);
+      expect(shizukuReady.shizukuReady, isTrue);
     });
 
     test('Root 两模式：先查 root 再查模块', () {
@@ -105,10 +135,27 @@ void main() {
   group('有效模式解析（存量值 → 生效模式）', () {
     test('存量可用：原样生效，无回退标记', () {
       final r = AndroidModeResolver(probe: const ModeProbeResult(
-          shizukuRunning: true, shizukuGranted: true));
+          shizukuInstalled: true,
+          shizukuRunning: true,
+          shizukuGranted: true));
       final out = r.resolve('rootless_shizuku');
       expect(out.mode, AndroidProcessingMode.rootlessShizuku);
       expect(out.fallbackFrom, isNull);
+    });
+
+    test('存量 Shizuku：已安装未运行/未授权不回退（由模式页引导）', () {
+      final r = const AndroidModeResolver(
+          probe: ModeProbeResult(shizukuInstalled: true));
+      final out = r.resolve('rootless_shizuku');
+      expect(out.mode, AndroidProcessingMode.rootlessShizuku);
+      expect(out.fallbackFrom, isNull);
+    });
+
+    test('存量 Shizuku：未安装仍回退独占并带出原值', () {
+      final r = const AndroidModeResolver(probe: ModeProbeResult());
+      final out = r.resolve('rootless_shizuku');
+      expect(out.mode, AndroidProcessingMode.rootlessExclusive);
+      expect(out.fallbackFrom, AndroidProcessingMode.rootlessShizuku);
     });
 
     test('存量不可用：回退独占并带出被回退的原值', () {

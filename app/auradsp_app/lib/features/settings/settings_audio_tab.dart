@@ -524,7 +524,8 @@ class _AndroidModeCard extends StatefulWidget {
   State<_AndroidModeCard> createState() => _AndroidModeCardState();
 }
 
-class _AndroidModeCardState extends State<_AndroidModeCard> {
+class _AndroidModeCardState extends State<_AndroidModeCard>
+    with WidgetsBindingObserver {
   late String _family;
   late String _lastAudioMode;
 
@@ -533,10 +534,21 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _lastAudioMode = model.audioMode;
     _family = AndroidProcessingMode.fromId(_lastAudioMode)?.family ??
         AndroidProcessingMode.familyRootless;
     model.addListener(_onModelChanged);
+    // 进入设置页时刷新探测：用户可能刚安装/启动 Shizuku 后回来。
+    unawaited(model.refreshAndroidModeProbe());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 从 Shizuku / 授权框返回前台：重新探测，避免运行/授权状态陈旧。
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(model.refreshAndroidModeProbe());
+    }
   }
 
   @override
@@ -551,6 +563,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     model.removeListener(_onModelChanged);
     super.dispose();
   }
@@ -574,10 +587,9 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
   void _pickFamily(String family) {
     if (family == _family) return;
     setState(() => _family = family);
-    // 进入 Root 分组时刷新探测：root/模块状态可能刚刚变化（装模块/授权）。
-    if (family == AndroidProcessingMode.familyRoot) {
-      model.refreshAndroidModeProbe();
-    }
+    // 切换分组时刷新探测：root/模块/Shizuku 状态可能刚刚变化
+    //（装模块 / 安装或启动 Shizuku / 授权）。
+    unawaited(model.refreshAndroidModeProbe());
   }
 
   Future<void> _pickMode(AndroidProcessingMode mode) async {
@@ -676,7 +688,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
                           ModeUnavailableReason.moduleMissing =>
                             l.setUxModeUnavailableModule,
                           ModeUnavailableReason.shizukuMissing =>
-                            l.setUxModeUnavailableShizuku,
+                            l.androidShizukuNotInstalled,
                           ModeUnavailableReason.none => null,
                         },
                         onTap: () => _pickMode(mode),

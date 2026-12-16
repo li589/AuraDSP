@@ -92,6 +92,79 @@ void main() {
     expect(find.textContaining('还没检测到 Root 或系统模块'), findsOneWidget);
   });
 
+  testWidgets('Shizuku 磁贴：已安装未授权仍可选（可进入模式页引导）',
+      (tester) async {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.audioMode = 'rootless';
+    model.config.modeCategory = AudioModes.categoryPlatform;
+    // 已安装且已启动、尚未授权：磁贴必须可点，不能因未授权禁用。
+    model.androidModeProbe = const ModeProbeResult(
+        shizukuInstalled: true, shizukuRunning: true, shizukuGranted: false);
+
+    await tester.pumpWidget(
+      _wrap(
+        model,
+        Builder(builder: (context) => buildAndroidModeCardForTest(context, model)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Shizuku'));
+    await tester.pumpAndSettle();
+    // 已启用：走 _pickMode → setAudioMode（host 归一落到平台默认），
+    // 不会弹出「不可用」说明框。
+    expect(
+      model.audioMode,
+      AudioModes.defaultFor(AudioModes.currentOs()),
+      reason: '已安装 Shizuku 时磁贴必须可点并提交切换',
+    );
+    expect(find.text('未检测到 Shizuku，请先安装 Shizuku App'), findsNothing);
+  });
+
+  testWidgets('Shizuku 磁贴：未安装保持禁用并提示安装', (tester) async {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.audioMode = 'rootless';
+    model.androidModeProbe = const ModeProbeResult(
+        shizukuInstalled: false, shizukuRunning: true, shizukuGranted: true);
+
+    await tester.pumpWidget(
+      _wrap(
+        model,
+        Builder(builder: (context) => buildAndroidModeCardForTest(context, model)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Shizuku'));
+    await tester.pumpAndSettle();
+    // 禁用：点击只弹安装提示，不切模式。
+    expect(find.text('未检测到 Shizuku，请先安装 Shizuku App'), findsOneWidget);
+    expect(model.audioMode, 'rootless');
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Shizuku 模式页：已安装未授权时显示请求授权引导', (tester) async {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.audioMode = 'rootless_shizuku';
+    model.androidModeProbe = const ModeProbeResult(
+        shizukuInstalled: true, shizukuRunning: true, shizukuGranted: false);
+
+    await tester.pumpWidget(
+      _wrap(
+        model,
+        Builder(builder: (context) => buildAndroidModeCardForTest(context, model)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('尚未授权 AuraDSP 使用 Shizuku'), findsOneWidget);
+    expect(find.text('请求授权'), findsOneWidget);
+  });
+
   testWidgets('Android I/O panel and driver blocks show Root/Rootless & USB DAC reservation',
       (tester) async {
     final model = AppModel(testing: true);

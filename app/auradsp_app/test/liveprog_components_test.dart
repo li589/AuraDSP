@@ -76,6 +76,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // hint 与 UI 标签同口径（非 mono）且与左侧搜索图标垂直居中；输入文本保持 mono
+      final findFieldWidget = tester.widget<TextField>(
+        find.byType(TextField).first,
+      );
+      expect(findFieldWidget.style!.fontFamily, 'AuraMono');
+      expect(findFieldWidget.decoration!.hintStyle!.fontFamily, isNot('AuraMono'));
+      final searchIcon = find.byIcon(Icons.search_rounded);
+      expect(searchIcon, findsOneWidget);
+      expect(
+        (tester.getCenter(searchIcon).dy -
+                tester.getCenter(find.byType(TextField).first).dy)
+            .abs(),
+        lessThan(1.5),
+        reason: '搜索图标与查找输入框必须垂直居中',
+      );
+
       // 输入查找关键字 'gain'
       final findInput = find.byType(TextField).first;
       await tester.enterText(findInput, 'gain');
@@ -128,6 +144,14 @@ void main() {
         _wrap(FindReplaceBar(codeController: ctrl)),
       );
       await tester.pumpAndSettle();
+
+      // 区分大小写按钮在窄屏 iconBtn 的方形约束内仍须单行水平显示
+      expect(find.text('Aa'), findsOneWidget);
+      expect(
+        tester.getSize(find.text('Aa')).height,
+        lessThan(20),
+        reason: 'Aa 不得被窄约束挤成 A/a 两行',
+      );
 
       await tester.enterText(find.byType(TextField).first, 'gain');
       await tester.pumpAndSettle();

@@ -78,6 +78,8 @@ class ModeProbeResult {
   final bool shizukuRunning;
   final bool shizukuGranted;
 
+  /// 运行前真实就绪条件（捕获启动前检查）；与「是否允许进入该模式」区分：
+  /// 已安装即可进入设置页的 Shizuku 引导块，由用户启动/授权后再真正就绪。
   bool get shizukuReady => shizukuRunning && shizukuGranted;
 }
 
@@ -112,9 +114,12 @@ class AndroidModeResolver {
       case AndroidProcessingMode.rootlessExclusive:
         return ModeAvailability(mode, ModeUnavailableReason.none);
       case AndroidProcessingMode.rootlessShizuku:
+        // 可选条件只看是否已安装：未运行/未授权由模式页的引导块
+        // （打开 Shizuku / 请求授权）处理，否则磁贴禁用会形成死循环。
+        // 捕获启动前的 shizukuReady 检查仍在 state_audio_android 保留。
         return ModeAvailability(
             mode,
-            probe.shizukuReady
+            probe.shizukuInstalled
                 ? ModeUnavailableReason.none
                 : ModeUnavailableReason.shizukuMissing);
       case AndroidProcessingMode.rootClassic:

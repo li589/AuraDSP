@@ -329,31 +329,40 @@ class FindReplaceBarState extends State<FindReplaceBar> {
                 Expanded(
                   child: SizedBox(
                     height: compact ? 30 : 28,
-                    child: TextField(
+                    // 固定行高内用 Center 让输入框按自身自然高度垂直居中，
+                    // 与左侧搜索图标及 Row 中线一致（窄/宽屏都不偏移）。
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: TextField(
                         autocorrect: false,
                         enableSuggestions: false,
                         smartDashesType: SmartDashesType.disabled,
                         smartQuotesType: SmartQuotesType.disabled,
-                      controller: _findCtrl,
-                      focusNode: _findFocus,
-                      style: monoOf(p, size: 12),
-                      cursorWidth: 2,
-                      cursorOpacityAnimates: false,
-                      decoration: InputDecoration(
-                        hintText: l.lpFind,
-                        hintStyle: monoOf(p, size: 12, color: p.textDim),
-                        isDense: true,
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                        controller: _findCtrl,
+                        focusNode: _findFocus,
+                        style: monoOf(p, size: 12),
+                        textAlignVertical: TextAlignVertical.center,
+                        cursorWidth: 2,
+                        cursorOpacityAnimates: false,
+                        decoration: InputDecoration(
+                          hintText: l.lpFind,
+                          // hint 与 UI 标签同口径（非 mono），输入文本保持 mono。
+                          hintStyle: labelOf(p, color: p.textDim),
+                          isDense: true,
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 4,
+                          ),
+                        ),
+                        onSubmitted: (_) {
+                          if (HardwareKeyboard.instance.isShiftPressed) {
+                            previousMatch();
+                          } else {
+                            nextMatch();
+                          }
+                          _findFocus.requestFocus();
+                        },
                       ),
-                      onSubmitted: (_) {
-                        if (HardwareKeyboard.instance.isShiftPressed) {
-                          previousMatch();
-                        } else {
-                          nextMatch();
-                        }
-                        _findFocus.requestFocus();
-                      },
                     ),
                   ),
                 ),
@@ -376,12 +385,19 @@ class FindReplaceBarState extends State<FindReplaceBar> {
                   tooltip: l.lpMatchCase,
                   icon: Icons.text_fields_rounded,
                   color: _matchCase ? p.accent : p.textDim,
-                  iconWidget: Text(
-                    'Aa',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: compact ? 11 : 12,
-                      color: _matchCase ? p.accent : p.textDim,
+                  // IconButton 会把 icon 约束成 iconSize 见方，直接放 Text('Aa')
+                  // 会被挤成 A/a 两行；FittedBox 以不受限宽度排成单行再缩放适配。
+                  iconWidget: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Aa',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: compact ? 11 : 12,
+                        color: _matchCase ? p.accent : p.textDim,
+                      ),
                     ),
                   ),
                   onPressed: () {
@@ -440,25 +456,30 @@ class FindReplaceBarState extends State<FindReplaceBar> {
                   Expanded(
                     child: SizedBox(
                       height: compact ? 30 : 28,
-                      child: TextField(
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        smartDashesType: SmartDashesType.disabled,
-                        smartQuotesType: SmartQuotesType.disabled,
-                        controller: _replaceCtrl,
-                        focusNode: _replaceFocus,
-                        style: monoOf(p, size: 12),
-                        cursorWidth: 2,
-                        cursorOpacityAnimates: false,
-                        decoration: InputDecoration(
-                          hintText: l.lpReplace,
-                          hintStyle: monoOf(p, size: 12, color: p.textDim),
-                          isDense: true,
-                          border: InputBorder.none,
-                          contentPadding:
-                              const EdgeInsets.symmetric(vertical: 6),
+                      child: Align(
+                        alignment: Alignment.center,
+                        child: TextField(
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          smartDashesType: SmartDashesType.disabled,
+                          smartQuotesType: SmartQuotesType.disabled,
+                          controller: _replaceCtrl,
+                          focusNode: _replaceFocus,
+                          style: monoOf(p, size: 12),
+                          textAlignVertical: TextAlignVertical.center,
+                          cursorWidth: 2,
+                          cursorOpacityAnimates: false,
+                          decoration: InputDecoration(
+                            hintText: l.lpReplace,
+                            hintStyle: labelOf(p, color: p.textDim),
+                            isDense: true,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 4,
+                            ),
+                          ),
+                          onSubmitted: (_) => replaceCurrent(),
                         ),
-                        onSubmitted: (_) => replaceCurrent(),
                       ),
                     ),
                   ),

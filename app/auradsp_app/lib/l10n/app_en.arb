@@ -1974,7 +1974,7 @@
   "libSnippetInserted": "Snippet inserted",
   "libEditorFontSmaller": "Decrease font size",
   "libEditorFontBigger": "Increase font size",
-  "libLnCol": "Ln {line}, Col {col}",
+  "libLnCol": "[{line}, {col}]",
   "@libLnCol": {
     "placeholders": {
       "line": {
@@ -2073,7 +2073,7 @@
   "shellSpectrumToSmooth": "Switch to smooth curve mode",
   "shellChannelAll": "All",
   "shellVbBus": "VB bus:",
-  "shellPdcLatency": "PDC latency: {value} ms",
+  "shellPdcLatency": "Latency: {value} ms",
   "@shellPdcLatency": {
     "placeholders": {
       "value": {

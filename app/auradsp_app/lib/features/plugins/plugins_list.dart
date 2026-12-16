@@ -1,6 +1,74 @@
 // part of plugins_page.dart —— P1 按区拆分，纯搬运零改行。
 part of '../plugins_page.dart';
 
+/// 分类药丸横向滚动容器：保留鼠标拖拽，同时把纵向/横向滚轮映射为
+/// 横向滚动，并经 pointerSignalResolver 独占信号避免带动整页。
+class _HorizontalPillsScroll extends StatefulWidget {
+  final Widget child;
+
+  const _HorizontalPillsScroll({required this.child});
+
+  @override
+  State<_HorizontalPillsScroll> createState() => _HorizontalPillsScrollState();
+}
+
+class _HorizontalPillsScrollState extends State<_HorizontalPillsScroll> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    if (!_controller.hasClients) return;
+    final position = _controller.position;
+    if (position.maxScrollExtent <= position.minScrollExtent) return;
+    final delta =
+        event.scrollDelta.dy != 0 ? event.scrollDelta.dy : event.scrollDelta.dx;
+    if (delta == 0) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      if (!_controller.hasClients) return;
+      final p = _controller.position;
+      final target =
+          (p.pixels + delta).clamp(p.minScrollExtent, p.maxScrollExtent);
+      _controller.jumpTo(target);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+        dragDevices: {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.stylus,
+        },
+      ),
+      child: Listener(
+        onPointerSignal: _onPointerSignal,
+        // UX-SET-24：右缘渐隐暗示药丸可横滑。
+        child: ShaderMask(
+          shaderCallback: (rect) => const LinearGradient(
+            colors: [Colors.white, Colors.white, Colors.transparent],
+            stops: [0.0, 0.92, 1.0],
+          ).createShader(rect),
+          blendMode: BlendMode.dstIn,
+          child: SingleChildScrollView(
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _FilterPills extends StatelessWidget {
   final String selected;
   final int countAll;
@@ -139,7 +207,9 @@ class _FilterPill extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              height: 16,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 5),
               decoration: BoxDecoration(
                 color: selected ? p.accent : p.hairline,
                 borderRadius: BorderRadius.circular(10),
@@ -148,6 +218,7 @@ class _FilterPill extends StatelessWidget {
                 '$count',
                 style: TextStyle(
                   fontSize: 10,
+                  height: 1.0,
                   fontWeight: FontWeight.bold,
                   color: selected ? p.accentContrast : p.textDim,
                 ),

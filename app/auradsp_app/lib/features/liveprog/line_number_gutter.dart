@@ -106,6 +106,11 @@ class LineNumberGutter extends StatelessWidget {
   final ValueChanged<int> onSelectLine;
   final double fontSize;
 
+  /// 编辑区代码字号（可选）。提供时行号文本的 strut 以该字号 + height 1.5
+  /// 构建，与编辑器 codeStyle/codeStrut 共用同一基线几何，避免行号与正文
+  /// 在初始渲染及 A+/A- 缩放后出现基线/行高偏离。缺省时保留旧行为。
+  final double? editorFontSize;
+
   const LineNumberGutter({
     super.key,
     required this.editorScrollCtrl,
@@ -114,6 +119,7 @@ class LineNumberGutter extends StatelessWidget {
     required this.activeLine,
     required this.onSelectLine,
     this.fontSize = 11.5,
+    this.editorFontSize,
   });
 
   /// 自适应行号宽度：随字号与行数位数动态调整（页面需提前用它算编辑区可用宽度）
@@ -129,9 +135,13 @@ class LineNumberGutter extends StatelessWidget {
     final count = metrics.lineCount < 1 ? 1 : metrics.lineCount;
     final gutterWidth = widthFor(lineCount: count, fontSize: fontSize);
 
-    // 行号文字的行盒高度强制等于实测行高 → 与正文同一基线比例，无累积漂移
-    final textHeight =
-        metrics.lineAdvance > 0 ? metrics.lineAdvance / fontSize : 1.5;
+    // 行号文字的行盒高度强制等于实测行高 → 与正文同一基线比例，无累积漂移。
+    // 提供 editorFontSize 时 strut 直接对齐编辑器 codeStrut（同字号 + height 1.5），
+    // 保证 baseline 与代码严格一致；未提供时保持旧换算以兼容既有调用/测试。
+    final double strutFontSize = editorFontSize ?? fontSize;
+    final double textHeight = editorFontSize != null
+        ? 1.5
+        : (metrics.lineAdvance > 0 ? metrics.lineAdvance / fontSize : 1.5);
 
     return Container(
       width: gutterWidth,
@@ -229,7 +239,7 @@ class LineNumberGutter extends StatelessWidget {
                                     strutStyle: StrutStyle(
                                       fontFamily: monoOf(p, size: fontSize)
                                           .fontFamily,
-                                      fontSize: fontSize,
+                                      fontSize: strutFontSize,
                                       height: textHeight,
                                       forceStrutHeight: true,
                                     ),

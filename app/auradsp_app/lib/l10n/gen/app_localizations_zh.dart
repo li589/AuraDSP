@@ -4659,7 +4659,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String libLnCol(int line, int col) {
-    return '第 $line 行，第 $col 列';
+    return '[$line, $col]';
   }
 
   @override
@@ -4843,7 +4843,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String shellPdcLatency(String value) {
-    return 'PDC 延迟: $value ms';
+    return '延迟：$value ms';
   }
 
   @override

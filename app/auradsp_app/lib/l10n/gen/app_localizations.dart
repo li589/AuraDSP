@@ -8698,7 +8698,7 @@ abstract class AppLocalizations {
   /// No description provided for @libLnCol.
   ///
   /// In zh, this message translates to:
-  /// **'第 {line} 行，第 {col} 列'**
+  /// **'[{line}, {col}]'**
   String libLnCol(int line, int col);
 
   /// No description provided for @libSliderValueInput.
@@ -9046,7 +9046,7 @@ abstract class AppLocalizations {
   /// No description provided for @shellPdcLatency.
   ///
   /// In zh, this message translates to:
-  /// **'PDC 延迟: {value} ms'**
+  /// **'延迟：{value} ms'**
   String shellPdcLatency(String value);
 
   /// No description provided for @shellFlowTitle.

@@ -136,7 +136,7 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
     final gainText =
         (widget.gain >= 0 ? '+' : '') + widget.gain.toStringAsFixed(1);
 
-    // UX-FX-16：竖拖+横拖、滚轮步进、可见重置钮。
+    // UX-FX-16：竖拖+横拖、滚轮步进、双击旋钮复位。
     return Listener(
       onPointerSignal: (signal) {
         if (signal is PointerScrollEvent) {
@@ -203,21 +203,6 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
                 widget.label,
                 style: captionOf(p)
                     .copyWith(fontSize: 10, fontWeight: FontWeight.w600),
-              ),
-              Semantics(
-                button: true,
-                label: l.sliderResetTip,
-                child: InkWell(
-                  onTap: widget.onReset,
-                  borderRadius: BorderRadius.circular(AuraRadius.xs),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: context.usesTouchInput ? 13 : 4),
-                    child: Icon(Icons.refresh_rounded,
-                        size: 14, color: p.textDim),
-                  ),
-                ),
               ),
             ],
           ),

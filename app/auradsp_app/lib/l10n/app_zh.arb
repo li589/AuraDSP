@@ -2481,7 +2481,7 @@
   "libSnippetInserted": "已插入代码片段",
   "libEditorFontSmaller": "减小字号",
   "libEditorFontBigger": "增大字号",
-  "libLnCol": "第 {line} 行，第 {col} 列",
+  "libLnCol": "[{line}, {col}]",
   "@libLnCol": {
     "placeholders": {
       "line": {
@@ -2580,7 +2580,7 @@
   "shellSpectrumToSmooth": "切换至平滑曲线模式",
   "shellChannelAll": "全部",
   "shellVbBus": "VB 总线:",
-  "shellPdcLatency": "PDC 延迟: {value} ms",
+  "shellPdcLatency": "延迟：{value} ms",
   "@shellPdcLatency": {
     "placeholders": {
       "value": {

@@ -236,45 +236,49 @@ class _VbProtectRow extends StatelessWidget {
       child: Row(
         children: [
           // UX-SET-26：标签组可收缩省略，预算胶囊与开关不被挤出。
-          Flexible(
+          // 左侧占满剩余宽度（Expanded），把胶囊和开关固定推到最右；
+          // 若与 Spacer 同时用 Flex，Flexible 会分走一半空白导致右侧留白。
+          Expanded(
             child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                l.vbAutoProtect,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: labelOf(p, size: 12).copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: active ? p.warning : p.text,
-                ),
-                ),
-              ),
-              const SizedBox(width: AuraSpace.xs),
-              InfoBadge(message: l.vbProtectHint),
-              if (active) ...[
-                const SizedBox(width: AuraSpace.xs),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: p.warning.withValues(alpha: 0.20),
-                    borderRadius: BorderRadius.circular(AuraRadius.xs),
-                    border: Border.all(color: p.warning.withValues(alpha: 0.6), width: 0.8),
-                  ),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
                   child: Text(
-                    l.vbProtectActiveTag,
-                    style: captionOf(p, color: p.warning).copyWith(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                    l.vbAutoProtect,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: labelOf(p, size: 12).copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: active ? p.warning : p.text,
                     ),
                   ),
                 ),
+                const SizedBox(width: AuraSpace.xs),
+                InfoBadge(message: l.vbProtectHint),
+                if (active) ...[
+                  const SizedBox(width: AuraSpace.xs),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: p.warning.withValues(alpha: 0.20),
+                      borderRadius: BorderRadius.circular(AuraRadius.xs),
+                      border: Border.all(
+                          color: p.warning.withValues(alpha: 0.6),
+                          width: 0.8),
+                    ),
+                    child: Text(
+                      l.vbProtectActiveTag,
+                      style: captionOf(p, color: p.warning).copyWith(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
             ),
           ),
-          const Spacer(),
           if (budgetUs > 0) ...[
             Container(
               padding: const EdgeInsets.symmetric(

@@ -1974,7 +1974,7 @@
   "libSnippetInserted": "スニペットを挿入しました",
   "libEditorFontSmaller": "文字を小さく",
   "libEditorFontBigger": "文字を大きく",
-  "libLnCol": "{line} 行 {col} 列",
+  "libLnCol": "[{line}, {col}]",
   "@libLnCol": {
     "placeholders": {
       "line": {
@@ -2073,7 +2073,7 @@
   "shellSpectrumToSmooth": "滑らかな曲線モードに切替",
   "shellChannelAll": "すべて",
   "shellVbBus": "VB バス:",
-  "shellPdcLatency": "PDC 遅延: {value} ms",
+  "shellPdcLatency": "遅延: {value} ms",
   "@shellPdcLatency": {
     "placeholders": {
       "value": {

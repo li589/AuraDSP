@@ -364,7 +364,7 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                   ],
                   // 搜索栏与分类药丸
                   Builder(
-                    builder: (ctx) {
+                    builder: (_) {
                       final searchBox = Container(
                         // UX-SET-15：搜索框高触屏抬到 44。
                         height: context.touchTargetAtLeast(38),
@@ -432,36 +432,17 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                         ),
                       );
                       // 分类药丸：单行横向滚动；桌面也允许鼠标拖动，
-                      // 与标签页的拖动切换手感一致。
-                      final pills = ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(ctx).copyWith(
-                          dragDevices: {
-                            PointerDeviceKind.touch,
-                            PointerDeviceKind.mouse,
-                            PointerDeviceKind.trackpad,
-                            PointerDeviceKind.stylus,
-                          },
-                        ),
-                        // UX-SET-24：右缘渐隐暗示药丸可横滑。
-                        child: ShaderMask(
-                          shaderCallback: (rect) => const LinearGradient(
-                            colors: [Colors.white, Colors.white, Colors.transparent],
-                            stops: [0.0, 0.92, 1.0],
-                          ).createShader(rect),
-                          blendMode: BlendMode.dstIn,
-                          child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: _FilterPills(
-                            selected: manager.filterFormat,
-                            countAll: manager.countAll,
-                            countVst3: manager.countVst3,
-                            countClap: manager.countClap,
-                            countVst2: manager.countVst2,
-                            countAu: manager.countAu,
-                            countLv2: manager.countLv2,
-                            onSelect: (fmt) => manager.setFilterFormat(fmt),
-                          ),
-                          ),
+                      // 与标签页的拖动切换手感一致，并支持滚轮横滚。
+                      final pills = _HorizontalPillsScroll(
+                        child: _FilterPills(
+                          selected: manager.filterFormat,
+                          countAll: manager.countAll,
+                          countVst3: manager.countVst3,
+                          countClap: manager.countClap,
+                          countVst2: manager.countVst2,
+                          countAu: manager.countAu,
+                          countLv2: manager.countLv2,
+                          onSelect: (fmt) => manager.setFilterFormat(fmt),
                         ),
                       );
                       if (!context.isCompactWidth) {
