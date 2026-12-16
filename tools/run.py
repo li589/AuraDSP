@@ -300,12 +300,15 @@ def cmd_list(reg: dict, group: str | None) -> int:
 
 def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
     """gate all / test tools 这类分组批量执行。"""
+    # 复核（2026-12-17）：`test <name>` 此前被无条件短路成工具单测，
+    # `test smoke` / `test dart-tests` 静默跑错对象。这里只把 `test tools`
+    # （及无参）留给工具单测，其余交给下方通用的「all / 单个注册项」分派。
+    if group == "test" and (not targets or targets == ["tools"]):
+        # test 组按需跑：test tools => tools/tests 下的 unittest
+        return run_tool_tests()
     members = [t for t in reg["tools"]
                if t["group"] == group and not t.get("manual_only")]
     members = [t for t in members if PLATFORM in t["platforms"]]
-    if group == "test":
-        # test 组按需跑：test tools => tools/tests 下的 unittest
-        return run_tool_tests()
 
     if targets == ["all"] or not targets:
         if not members:
@@ -320,7 +323,12 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
                 skipped.append(t["name"])
                 print()
                 continue
-            rc, sec = run_tool(t, [], log=True)
+            # 复核（2026-12-17）：gate 组此前一律无参执行，engine-map /
+            # dist-manifest 会走到「生成」分支写盘（前者改已跟踪的
+            # engine/auradsp_engine.map），门禁永远无法判红。注册表用
+            # check_args 声明各门禁的只校验参数。
+            extra = list(t.get("check_args") or []) if group == "gate" else []
+            rc, sec = run_tool(t, extra, log=True)
             status = "PASS" if rc == 0 else f"FAIL(rc={rc})"
             print(f"   {status}  {sec:.1f}s\n")
             results.append((t["name"], rc))

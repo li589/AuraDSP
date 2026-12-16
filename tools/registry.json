@@ -53,14 +53,16 @@
       "requires": [
         "dist/AuraDSP-Windows-x64"
       ],
-      "desc": "发行产物清单生成与校验（需先出包）"
+      "desc": "发行产物清单生成与校验（需先出包）",
+      "check_args": ["--check"]
     },
     {
       "name": "engine-map",
       "path": "gates/gen_engine_map.py",
       "group": "gate",
       "kind": "gate",
-      "desc": "由 .def 同源生成 Linux version script"
+      "desc": "由 .def 同源生成 Linux version script",
+      "check_args": ["--check"]
     },
     {
       "name": "doc-links",

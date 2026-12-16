@@ -186,6 +186,7 @@ class _LiveprogShell extends ResourceLibraryShell {
       final kb = (st.size / 1024).toStringAsFixed(1);
       return ' · $kb KB · $date';
     } catch (_) {
+      // swallow: 文件 stat 失败按空后缀展示（目录/权限异常不应打断库列表）
       return '';
     }
   }
