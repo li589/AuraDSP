@@ -149,9 +149,10 @@ void main() {
     });
 
     test('静默失败清零：状态查询与 ASIO 注册缺脚本均置错', () {
-      expect(state, contains('APO 状态查询失败（脚本无有效输出）'));
+      // UX 横切批：APO 错误文案入 l10n，钉键名（zh 文案不变）。
+      expect(state, contains('lastApoError = l10n.noticeApoStatusQueryFailed'));
       expect(state, contains('未找到 ASIO 注册脚本'));
-      expect(state, contains("lastApoError = '未找到 apo_config.exe 驱动管理工具'"));
+      expect(state, contains('lastApoError = l10n.noticeApoToolMissing'));
       // 初始化后台探测保持静默，不攒陈旧报错
       expect(coreState, contains('checkApoStatus(silent: true)'));
     });

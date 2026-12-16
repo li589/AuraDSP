@@ -197,6 +197,10 @@ std::wstring Sha256Hex(const std::uint8_t sha[32]) {
 struct ElevationArgs {
     bool resume = false;
     bool externalSession = false;
+    // Parsed from individual argv entries, never from a substring of the
+    // raw command tail: --uninstall-dir is not an uninstall request.
+    bool uninstallRequested = false;
+    bool modeArgumentPresent = false;
     std::wstring resumeSession;
     std::wstring expectedSha;
     std::wstring resumeOptionsSha;
@@ -227,15 +231,33 @@ bool ParseElevationArgs(ElevationArgs* out) {
         } else if (a == L"--protected-session" || a == L"--session-dir") {
             out->externalSession = true;
             if (i + 1 < argc) ++i;
-        } else if (a == L"--auto-start" || a == L"--auto-uninstall" ||
-                   a == L"--keep-data" || a == L"--no-keep-data" ||
-                   a == L"--silent" || a == L"/silent" || a == L"/S" ||
-                   a == L"--uninstall") {
+        } else if (a == L"--setup-exe" || a == L"--payload-off" ||
+                   a == L"--payload-len" || a == L"--resume-options" ||
+                   a == L"--uninstall-dir") {
+            // These values are not forwarded through the elevated allowlist;
+            // skip them so a value that happens to look like a flag cannot
+            // affect the local uninstall decision.
+            if (i + 1 < argc) ++i;
+        } else if (a == L"--uninstall") {
+            out->uninstallRequested = true;
             out->forwarded += L" " + a;
-        } else if (a == L"--mode" && i + 1 < argc &&
-                   std::wstring(argv[i + 1]) == L"uninstall") {
-            out->forwarded += L" --mode uninstall";
-            ++i;
+        } else if (a == L"--auto-uninstall") {
+            out->uninstallRequested = true;
+            out->forwarded += L" " + a;
+        } else if (a == L"--auto-start" || a == L"--keep-data" ||
+                   a == L"--no-keep-data" || a == L"--silent" ||
+                   a == L"/silent" || a == L"/S") {
+            out->forwarded += L" " + a;
+        } else if (a == L"--mode") {
+            out->modeArgumentPresent = true;
+            if (i + 1 < argc &&
+                std::wstring(argv[i + 1]) == L"uninstall") {
+                out->uninstallRequested = true;
+                out->forwarded += L" --mode uninstall";
+                ++i;
+            }
+            // As before, explicit install/invalid values are not added to
+            // the elevated allowlist and the following token is reprocessed.
         }
     }
     LocalFree(argv);
@@ -1138,9 +1160,12 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
                                          : CommandLineTail(GetCommandLineW());
     std::wstring cmd = L"\"" + wizardExe + L"\"";
     if (!tail.empty()) cmd += L" " + tail;
+    // ParseElevationArgs runs for both normal and resume launches, so the
+    // same exact-token uninstall decision covers --uninstall,
+    // --mode uninstall and --auto-uninstall under either command channel.
     bool uninstall = IEquals(BaseName(self), L"uninstall.exe") ||
-                     tail.find(L"--uninstall") != std::wstring::npos;
-    if (uninstall && tail.find(L"--mode") == std::wstring::npos)
+                     elevation.uninstallRequested;
+    if (uninstall && !elevation.modeArgumentPresent)
         cmd += L" --mode uninstall";
     if (protectedMode && uninstall) {
         size_t slash = self.find_last_of(L"\\/");

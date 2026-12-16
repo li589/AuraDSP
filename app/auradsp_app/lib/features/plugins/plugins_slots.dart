@@ -75,7 +75,14 @@ class _SlotTab extends StatelessWidget {
           'plug.slot.${slotIdx + 1}',
           kind: 'slotTab',
         );
-        return InkWell(
+        return Semantics(
+          button: true,
+          selected: isSelected,
+          label: plugin == null
+              ? l10nOf(context).plugSlot(slotIdx + 1)
+              : '${l10nOf(context).plugSlot(slotIdx + 1)} ${plugin!.name} '
+                  '${isBypassed ? l10nOf(context).chainBypassed : l10nOf(context).chainActive}',
+          child: InkWell(
           // 几何上报用 builder 内层的 context（S2）：外层那个属于
           // LayoutBuilder，findRenderObject 会拿到布局代理而非插槽本身。
           onTap: () {
@@ -110,7 +117,11 @@ class _SlotTab extends StatelessWidget {
                 ),
                 child: compact
                     ? Center(
-                        child: Container(
+                        // UX-SET-20：紧凑形态保留状态点（生效绿/旁路斜杠）。
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Container(
                           width: compact ? 34 : 28,
                           height: compact ? 34 : 28,
                           decoration: BoxDecoration(
@@ -139,6 +150,32 @@ class _SlotTab extends StatelessWidget {
                                     fontSize: 16,
                                   ),
                                 ),
+                            ),
+                            if (plugin != null)
+                              Positioned(
+                                right: -2,
+                                bottom: -2,
+                                child: Container(
+                                  width: 12,
+                                  height: 12,
+                                  decoration: BoxDecoration(
+                                    color: isBypassed ? p.warning : p.success,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: p.panelRaised,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: isBypassed
+                                      ? Icon(
+                                          Icons.block_rounded,
+                                          size: 8,
+                                          color: p.panelRaised,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                          ],
                         ),
                       )
                     : Row(
@@ -262,13 +299,12 @@ class _SlotTab extends StatelessWidget {
                     height: 8,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: isBypassed
-                          ? const Color(0xFFE6A23C)
-                          : const Color(0xFF67C23A),
+                      color: isBypassed ? p.warning : p.success,
                     ),
                   ),
                 ),
             ],
+          ),
           ),
         );
       },

@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/core/plugins/plugin_manager.dart';
+import 'package:auradsp_app/l10n/gen/app_localizations.dart';
+import 'package:material_ui/material_ui.dart' show Locale;
 
 void main() {
   // rootBundle（assets/presets/plugin_tables.json）在纯 test() 下需要
@@ -1154,11 +1156,15 @@ void main() {
       expect(sent.map((e) => e['cmd']), isNot(contains('apoPluginReload')));
     });
 
-    test('故障类别中文文案', () {
-      expect(pluginFaultCategoryZh('process_crash'), contains('崩溃'));
-      expect(pluginFaultCategoryZh('not_found'), contains('找不到'));
-      expect(pluginFaultCategoryZh('arch_mismatch'), contains('架构'));
-      expect(pluginFaultCategoryZh('whatever'), contains('加载失败'));
+    test('故障类别文案随 locale（UX-X-01）', () {
+      final zh = lookupAppLocalizations(const Locale('zh'));
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(pluginFaultCategoryText(zh, 'process_crash'), contains('崩溃'));
+      expect(pluginFaultCategoryText(zh, 'not_found'), contains('找不到'));
+      expect(pluginFaultCategoryText(zh, 'arch_mismatch'), contains('架构'));
+      expect(pluginFaultCategoryText(zh, 'whatever'), contains('加载失败'));
+      expect(pluginFaultCategoryText(en, 'process_crash'),
+          isNot(contains('崩溃')));
     });
   });
 }

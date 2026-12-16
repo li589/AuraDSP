@@ -136,7 +136,7 @@ class _WasapiOutputSubpanel extends StatelessWidget {
         Row(
           children: [
             SizedBox(
-              width: 104,
+              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
               child: Text(l.outputDeviceLabel,
                   style: labelOf(p, size: 12, color: p.textDim)),
             ),
@@ -328,7 +328,7 @@ class _VaioOutputSubpanel extends StatelessWidget {
           ],
           Row(children: [
             SizedBox(
-                width: 104,
+                width: context.isCompactWidth ? 72 : 104, // UX-SET-27
                 child: Text(
                     asBridgeLanding ? l.ioPhysicalOutput : l.ioMirrorTarget,
                     style: labelOf(p, size: 12, color: p.textDim))),
@@ -435,19 +435,19 @@ class _VaioOutputSubpanel extends StatelessWidget {
             // 上屏（此前只进日志，切歌噪声排障无从看起）。
             if ((info['fmtResyncs'] as num?)?.toInt() != null &&
                 (info['fmtResyncs'] as num).toInt() > 0)
-              _InfoRow('fmtResyncs', '${(info['fmtResyncs'] as num).toInt()}'),
+              _InfoRow(l.setUxDiagFmtResyncs, '${(info['fmtResyncs'] as num).toInt()}'),
             // 第八轮项 3：相位锚校正计数（开关随缘白噪声定罪的
             // 观测面：>0 即本次运行出现过 WriteOffset 与
             // TotalBytesWritten 的相位偏差且已被锚定校正）。
             if ((info['phaseResyncs'] as num?)?.toInt() != null &&
                 (info['phaseResyncs'] as num).toInt() > 0)
               _InfoRow(
-                  'phaseResyncs',
+                  l.setUxDiagPhaseResyncs,
                   '${(info['phaseResyncs'] as num).toInt()}'
                   ' (skew ${(info['phaseSkew'] as num?)?.toInt() ?? 0} B)'),
             if ((info['paramsFailed'] as num?)?.toInt() != null &&
                 (info['paramsFailed'] as num).toInt() > 0)
-              _InfoRow('paramsFailed', '${(info['paramsFailed'] as num).toInt()}'),
+              _InfoRow(l.setUxDiagParamsFailed, '${(info['paramsFailed'] as num).toInt()}'),
             if (info['outputEndpoint'] is String &&
                 (info['outputEndpoint'] as String).isNotEmpty)
               _InfoRow(l.ioOutputLabel, '${info['outputEndpoint']}'),

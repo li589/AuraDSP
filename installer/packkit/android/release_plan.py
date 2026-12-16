@@ -135,7 +135,9 @@ class AndroidPlan:
     def prepare(self, build: bool) -> None:
         if not build:
             return
-        build_mod.build_all(ksu=self.ksu)
+        # toolchain.local.json / *_password_cmd 合成的签名变量也必须到达
+        # Flutter/Gradle；只在父进程里查询状态不会改变 Gradle 的环境。
+        build_mod.build_all(ksu=self.ksu, env=signing.child_signing_env())
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
                  what_if: bool, sign: bool = False,
@@ -152,14 +154,15 @@ class AndroidPlan:
         if signature_mode and signature_mode not in ("production",):
             raise die("Android 仅支持 --signature-mode production；"
                       f"不支持 {signature_mode!r}")
-        if signature_mode == "production":
-            complete, missing = signing.signing_env_status()
-            if not complete:
-                raise die(
-                    "production 模式要求正式签名，但缺少: "
-                    + ", ".join(missing)
-                    + "\n  可在 toolchain.local.json 的 signing.android 段配置"
-                      "（支持 *_password_cmd 避免明文），或设这些环境变量。")
+        child_env = signing.child_signing_env()
+        missing = [name for name in signing.SIGNING_ENV_VARS
+                   if not (child_env.get(name) or "").strip()]
+        if signature_mode == "production" and missing:
+            raise die(
+                "production 模式要求正式签名，但缺少: "
+                + ", ".join(missing)
+                + "\n  可在 toolchain.local.json 的 signing.android 段配置"
+                  "（支持 *_password_cmd 避免明文），或设这些环境变量。")
         elif sign:
             raise die("Android 签名由 AURADSP_KEYSTORE* 或 toolchain.json 的"
                       "signing.android 决定，不支持 --sign")
@@ -169,7 +172,8 @@ class AndroidPlan:
         if what_if:
             cmd.append("--what-if")
         log(f"打包[{tier}]: {' '.join(cmd[2:])}")
-        subprocess.run(cmd, cwd=paths.ROOT, check=True)
+        # 不显式打印 env：其中包含 keystore/key 密码。
+        subprocess.run(cmd, cwd=paths.ROOT, check=True, env=child_env)
 
     def expected_artifacts(self, tier: str, modes: tuple[str, ...],
                            out_dir: Path, ver: dict[str, str]) -> dict[str, Path]:
@@ -196,23 +200,37 @@ class AndroidPlan:
                         outs[mode], names.delivery(mode), notes[mode]))
         return items
 
-    def post_check(self, files: list[Path], ver: dict[str, str]) -> None:
+    def post_check(self, files: list[Path], ver: dict[str, str],
+                   signature_mode: str | None = None,
+                   production: bool = False) -> None:
         prop = artifacts.read_module_prop()
         names = artifacts.module_names(ver, prop)
         problems = artifacts.validate_files(files, names, prop)
         if problems:
             raise die("Android 交付自检失败：\n  " + "\n  ".join(problems))
 
-        for p in files:
-            if p.suffix.lower() not in (".apk", ".aab"):
-                continue
-            info = signing.verify_artifact(p)
+        production_mode = production or signature_mode == "production"
+        signature_files = [p for p in files
+                           if p.suffix.lower() in (".apk", ".aab")]
+        # 验签子进程同样保留父环境并叠加 toolchain 配置；只合成一次，
+        # 避免每件产物都重复执行 *_password_cmd。
+        verify_env = (signing.child_signing_env()
+                      if signature_files else None)
+        for p in signature_files:
+            info = signing.verify_artifact(p, env=verify_env)
             if not info.available:
-                warn(f"{p.name}: {signing.describe(info)}")
+                message = f"{p.name}: {signing.describe(info)}"
+                if production_mode:
+                    raise die("production 要求完成 APK/AAB 验签，"
+                              f"验签工具不可用，拒绝发布：{message}")
+                warn(message)
             elif not info.ok:
                 raise die(f"{p.name} 验签失败：{info.detail}")
             elif info.debug:
-                warn(f"{p.name}: {signing.describe(info)}")
+                message = f"{p.name}: {signing.describe(info)}"
+                if production_mode:
+                    raise die("production 拒绝 debug 签名产物：" + message)
+                warn(message)
             else:
                 log(f"{p.name}: {signing.describe(info)}")
 

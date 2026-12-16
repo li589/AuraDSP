@@ -100,30 +100,18 @@ class _SpatialCard extends StatelessWidget {
             infoMessage: l.spatialElevationInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
-          Row(
-            children: [
-              Text(l.spatialBinaural, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.spatialBinauralInfo),
-              const Spacer(),
-              ParamSwitch(
-                param: ParamRegistry.spatialBinaural,
-                model: model,
-              ),
-            ],
+          _FxParamSwitchRow(
+            param: ParamRegistry.spatialBinaural,
+            model: model,
+            label: l.spatialBinaural,
+            infoMessage: l.spatialBinauralInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
-          Row(
-            children: [
-              Text(l.spatialHeadTrack, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.spatialHeadTrackInfo),
-              const Spacer(),
-              ParamSwitch(
-                param: ParamRegistry.spatialHeadTrack,
-                model: model,
-              ),
-            ],
+          _FxParamSwitchRow(
+            param: ParamRegistry.spatialHeadTrack,
+            model: model,
+            label: l.spatialHeadTrack,
+            infoMessage: l.spatialHeadTrackInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
@@ -140,17 +128,11 @@ class _SpatialCard extends StatelessWidget {
             infoMessage: l.spatialHintGain,
           ),
           const SizedBox(height: AuraSpace.sm),
-          Row(
-            children: [
-              Text(l.spatialAutoGain, style: labelOf(p, color: p.text)),
-              const SizedBox(width: 4),
-              InfoBadge(message: l.spatialHintLoudness),
-              const Spacer(),
-              ParamSwitch(
-                param: ParamRegistry.spatialAutoGain,
-                model: model,
-              ),
-            ],
+          _FxParamSwitchRow(
+            param: ParamRegistry.spatialAutoGain,
+            model: model,
+            label: l.spatialAutoGain,
+            infoMessage: l.spatialHintLoudness,
           ),
           // [P-031] 诚实标注：本卡效果器在引擎侧只作用于前置 FL/FR 对
           // （engine_chain.cpp:895-903 在 mx_stereo 上处理），多声道离散
@@ -159,7 +141,7 @@ class _SpatialCard extends StatelessWidget {
           const SizedBox(height: AuraSpace.sm),
           Text(
             l.flfrOnlyHint,
-            style: captionOf(p, color: p.textDim).copyWith(fontSize: 10),
+            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11.5),
           ),
         ],
       ),
@@ -199,6 +181,8 @@ class _SpatialStageView extends StatelessWidget {
           child: CustomPaint(
             size: const Size(double.infinity, 160),
             painter: _SpatialStagePainter(
+              textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
+              l: l10nOf(context),
               width: width,
               room: room,
               center: center,
@@ -213,6 +197,8 @@ class _SpatialStageView extends StatelessWidget {
 }
 
 class _SpatialStagePainter extends CustomPainter {
+  final double textScale; // UX-FX-03 随系统文字缩放
+  final AppLocalizations l;
   static const _spkLabels = ['L', 'C', 'R', 'Ls', 'Rs'];
   static const _spkBaseAngles = [-30.0, 0.0, 30.0, -110.0, 110.0];
 
@@ -223,6 +209,8 @@ class _SpatialStagePainter extends CustomPainter {
   final bool active;
 
   _SpatialStagePainter({
+    this.textScale = 1,
+    required this.l,
     required this.width,
     required this.room,
     required this.center,
@@ -247,8 +235,8 @@ class _SpatialStagePainter extends CustomPainter {
     // ── 1. Corner Labels ──
     final titleTp = TextPainter(
       text: TextSpan(
-        text: 'VIRTUAL 5.0 SOUNDSTAGE',
-        style: monoOf(palette, size: 8, color: palette.textDim.withValues(alpha: 0.6))
+        text: l.fxSpatialStageTitle,
+        style: monoOf(palette, size: 9 * textScale, color: palette.textDim.withValues(alpha: 0.6))
             .copyWith(fontWeight: FontWeight.w600),
       ),
       textDirection: TextDirection.ltr,
@@ -259,8 +247,8 @@ class _SpatialStagePainter extends CustomPainter {
     final roomPct = (room * 100).round();
     final metricTp = TextPainter(
       text: TextSpan(
-        text: 'WIDTH $widthPct% · ROOM $roomPct%',
-        style: monoOf(palette, size: 8, color: active ? palette.accent : palette.textDim.withValues(alpha: 0.5))
+        text: l.fxSpatialWidthRoom('$widthPct', '$roomPct'),
+        style: monoOf(palette, size: 9 * textScale, color: active ? palette.accent : palette.textDim.withValues(alpha: 0.5))
             .copyWith(fontWeight: FontWeight.w600),
       ),
       textDirection: TextDirection.ltr,
@@ -410,7 +398,7 @@ class _SpatialStagePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: _spkLabels[i],
-          style: monoOf(palette, size: 8, color: active ? col : palette.textDim)
+          style: monoOf(palette, size: 9 * textScale, color: active ? col : palette.textDim)
               .copyWith(fontWeight: FontWeight.w600),
         ),
         textDirection: TextDirection.ltr,
@@ -466,8 +454,8 @@ class _SpatialStagePainter extends CustomPainter {
     // ── 8. Bottom Status Tag ──
     final tagTp = TextPainter(
       text: TextSpan(
-        text: 'EQUAL-LOUDNESS CALIBRATED',
-        style: monoOf(palette, size: 7.5, color: palette.textDim.withValues(alpha: 0.45)),
+        text: l.fxSpatialEqLoudness,
+        style: monoOf(palette, size: 9 * textScale, color: palette.textDim.withValues(alpha: 0.45)),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
@@ -480,5 +468,7 @@ class _SpatialStagePainter extends CustomPainter {
       old.room != room ||
       old.center != center ||
       old.active != active ||
+      old.l != l ||
+      old.textScale != textScale ||
       old.palette != palette;
 }

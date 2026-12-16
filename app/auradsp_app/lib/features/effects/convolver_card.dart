@@ -90,8 +90,9 @@ class _ConvolverCard extends StatelessWidget {
           // convFrames 是**重采样到引擎 fs 之后**的帧数（见 load_ir_file 的离线重采样），
           // 所以换算基准是设备采样率，不是 IR 文件原始的 convSrcRate。
           final durMs = model.convFrames * 1000.0 / model.deviceRate;
-          final dur = durMs >= 1000
-              ? '${(durMs / 1000).toStringAsFixed(2)} s'
+          // UX-FX-02：统一 ms 口径，跨界不跳变。
+          final dur = durMs >= 10000
+              ? '${(durMs / 1000).toStringAsFixed(1)} s'
               : '${durMs.toStringAsFixed(0)} ms';
           final resampled = AppModel.irWasResampled(
             srcRate: model.convSrcRate,
@@ -201,15 +202,19 @@ class _ConvolverCard extends StatelessWidget {
     // 界面（多目录管理 + 内置目录带锁不可移除 + 搜索）。
     final picked = await showResourceLibraryDialog(
       context: context,
+      model: model,
+      initialPath: model.convIrPath,
       spec: ResourceLibrary.specFor(
         kind: 'convolver',
         extensions: const ['.irs', '.wav', '.flac'],
-        maxFileBytes: ResourceLimits.convolutionBytes,
+        maxFileBytes: ResourceLimits.fileGateBytes(
+          model.config.maxFileSizeMb,
+        ),
         displayName: l.convIrTitle,
       ),
     );
     if (picked != null) {
-      model.loadConvolverIr(picked.path);
+      model.loadConvolverIr(picked.path, rememberOnSuccess: true);
     }
   }
 }

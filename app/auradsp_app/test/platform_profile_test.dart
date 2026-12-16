@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:auradsp_app/core/io/builtin_dirs.dart';
 import 'package:auradsp_app/core/io/resource_locator.dart';
+import 'package:auradsp_app/core/selection/resource_library.dart';
 import 'package:auradsp_app/platform/platform_profile.dart';
 import 'package:auradsp_app/platform/storage/app_storage_android.dart';
 import 'package:flutter/services.dart';
@@ -106,6 +107,31 @@ void main() {
       if (Platform.isAndroid) continue;
       expect(c.startsWith(sep) || RegExp(r'^[A-Za-z]:').hasMatch(c), isTrue,
           reason: c);
+    }
+  });
+
+  test('资源库 specFor 复用 ResourceLocator 的非标准目录回退', () {
+    final tmp = Directory.systemTemp.createTempSync('auradsp_lib_fallback_');
+    try {
+      final ddc = Directory('${tmp.path}${Platform.pathSeparator}ddc')
+        ..createSync(recursive: true);
+      final resourcesDdc = Directory(
+        '${tmp.path}${Platform.pathSeparator}resources'
+        '${Platform.pathSeparator}ddc',
+      )..createSync(recursive: true);
+      PlatformProfile.configureStorageDirs(builtinResourcesDir: tmp.path);
+      BuiltinDirs.resetCacheForTesting();
+
+      final spec = ResourceLibrary.specFor(
+        kind: 'ddc',
+        extensions: const ['.vdc'],
+      );
+      expect(spec.builtinDir, isNull); // 没有 builtin_dirs.json 登记
+      expect(spec.fallbackDirs, containsAll([ddc.path, resourcesDdc.path]));
+      expect(ResourceLibrary.readonlyDirs(spec), contains(ddc.path));
+      expect(ResourceLibrary.readonlyDirs(spec), contains(resourcesDdc.path));
+    } finally {
+      tmp.deleteSync(recursive: true);
     }
   });
 

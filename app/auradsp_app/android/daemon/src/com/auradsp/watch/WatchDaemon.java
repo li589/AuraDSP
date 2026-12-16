@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * AuraDSP Root 守望守护进程（B5d 后台修正，2026-12-06）。
@@ -33,12 +34,12 @@ import java.util.Set;
  * 对端鉴权（AND-01）：抽象命名空间没有文件权限这道门，任何本地进程都
  * 能连上；只认拉起本进程的 App 进程（启动参数带入的 ownerUid），对端
  * uid 取自内核凭据，不符即关闭、不读不写。
- * 退出：收到 stop 命令（先 detach 全部）或包被卸载（60s 巡检）。
+ * 退出：收到 stop 命令（先 detach 全部）、包被卸载、包 UID 因重装改变，
+ * 或包巡检连续失败达到上限（60s 巡检）。
  */
 public final class WatchDaemon {
     private static final String TAG = "AuraDSP";
     private static final String SOCKET_NAME = "auradsp-watch";
-    private static final String PKG = "com.auradsp.app";
     private static final long WATCH_INTERVAL_MS = 2000L;
 
     /* AND-21：客户端面有界。合法客户端是 App 的单 rootExecutor
@@ -49,10 +50,10 @@ public final class WatchDaemon {
     private static final int CLIENT_SO_TIMEOUT_MS = 15_000;
     /* 协议版本（AND-22）：App 侧 ping 校验，不符则 stop 后重拉新 dex。
      * 改命令/回包语义时递增，并同步 WatchDaemonClient.DAEMON_PROTO。
-     * 1 = 无对端鉴权；2 = 对端 uid 鉴权 + 启动参数带所有者 uid（AND-01）。
-     * 递增到 2 的作用：设备上还挂着 1 的旧实例时，新 App 会先 stop 再拉
-     * 新 dex——不递增则旧的无鉴权实例会一直跑到自然退出。 */
-    static final int PROTO_VERSION = 2;
+     * 1 = 无对端鉴权；2 = 对端 uid 鉴权 + 启动参数带所有者 uid（AND-01）；
+     * 3 = 包巡检比较完整 UID，卸载重装后旧实例自行退出（finding-20）。
+     * 递增协议使新 App 能识别并替换没有该保护的旧 dex 实例。 */
+    static final int PROTO_VERSION = 3;
     private final java.util.concurrent.Semaphore clientSlots =
         new java.util.concurrent.Semaphore(MAX_CLIENTS);
 
@@ -129,8 +130,17 @@ public final class WatchDaemon {
         server.close();
     }
 
-    /** 包卸载巡检：App 不在了就别再挂效果（每 60s 一次 pm path）。 */
+    /**
+     * 包身份巡检（每 60s）：不只看包名，还比较完整 UID。
+     *
+     * <p>卸载重装后 appId 可能变化；若只看 pm path，旧 root 实例会继续
+     * 占用 socket，而新 App 因 ownerUid 不同也无法使用它。明确的包消失或
+     * UID 变化立即退出；pm 异常、超时、非零退出和无法解析的输出连续失败
+     * 达到上限后才退出，避免一次抖动误杀。查询限定到 owner 所在用户。</p>
+     */
     private void packageWatchdog() {
+        final PackageWatch watch = new PackageWatch();
+        final int userId = PackageWatch.userIdForUid(ownerUid);
         while (!stopping) {
             try {
                 Thread.sleep(60_000L);
@@ -140,19 +150,86 @@ public final class WatchDaemon {
             if (stopping) return;
             Process p = null;
             try {
-                p = new ProcessBuilder("sh", "-c", "/system/bin/pm path " + PKG)
+                String cmd = "/system/bin/pm list packages --user " + userId
+                    + " -U " + PackageWatch.PKG;
+                p = new ProcessBuilder("sh", "-c", cmd)
                     .redirectErrorStream(true).start();
-                BufferedReader br = new BufferedReader(
-                    new InputStreamReader(p.getInputStream()));
-                String line = br.readLine();
-                p.waitFor();
-                if (line == null || !line.startsWith("package:")) {
+                // 先读完输出再等待，避免 pm 输出填满管道导致 waitFor 卡死。
+                final Process process = p;
+                StringBuilder output = new StringBuilder();
+                Thread reader = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            BufferedReader br = new BufferedReader(
+                                new InputStreamReader(process.getInputStream()));
+                            char[] buf = new char[1024];
+                            int n;
+                            // 包查询输出很小；额外限制防止异常 ROM 刷屏。
+                            int total = 0;
+                            while ((n = br.read(buf)) >= 0 && total < 65536) {
+                                int take = Math.min(n, 65536 - total);
+                                output.append(buf, 0, take);
+                                total += take;
+                            }
+                        } catch (Throwable ignored) {
+                            // 由 wait/exitCode 与解析失败计数兜底。
+                        }
+                    }
+                }, "auradsp-pm-read");
+                reader.setDaemon(true);
+                reader.start();
+                boolean finished = p.waitFor(15, TimeUnit.SECONDS);
+                if (!finished) {
+                    p.destroyForcibly();
+                    reader.join(500);
+                    int action = watch.noteFailure();
+                    Log.w(TAG, "package watchdog timeout, failures="
+                        + watch.failureCount());
+                    if (action == PackageWatch.UNAVAILABLE) {
+                        Log.i(TAG, "watch daemon: package watchdog unavailable, exiting");
+                        stopAllAndExit(200);
+                        return;
+                    }
+                    continue;
+                }
+                reader.join(1000);
+                int action;
+                if (reader.isAlive()) {
+                    // 读线程仍写 StringBuilder 时不能并发解析；计一次失败，
+                    // 下一轮 destroy 后重试，连续失败仍有上限。
+                    action = watch.noteFailure();
+                } else {
+                    action = watch.observe(p.exitValue(), output.toString(), ownerUid);
+                }
+                if (action == PackageWatch.PACKAGE_GONE) {
                     Log.i(TAG, "watch daemon: package gone, exiting");
                     stopAllAndExit(200);
                     return;
                 }
+                if (action == PackageWatch.OWNER_UID_CHANGED) {
+                    Log.i(TAG, "watch daemon: owner uid changed, exiting");
+                    stopAllAndExit(200);
+                    return;
+                }
+                if (action == PackageWatch.UNAVAILABLE) {
+                    Log.i(TAG, "watch daemon: package watchdog unavailable, exiting");
+                    stopAllAndExit(200);
+                    return;
+                }
+                if (action == PackageWatch.RETRY) {
+                    Log.w(TAG, "package watchdog check failed, failures="
+                        + watch.failureCount());
+                }
             } catch (Throwable t) {
-                Log.w(TAG, "package watchdog check failed: " + t);
+                int action = watch.noteFailure();
+                Log.w(TAG, "package watchdog check failed: " + t
+                    + ", failures=" + watch.failureCount());
+                if (action == PackageWatch.UNAVAILABLE) {
+                    Log.i(TAG, "watch daemon: package watchdog unavailable, exiting");
+                    stopAllAndExit(200);
+                    return;
+                }
             } finally {
                 if (p != null) p.destroy();
             }

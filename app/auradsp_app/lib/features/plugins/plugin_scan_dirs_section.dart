@@ -12,6 +12,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
@@ -19,11 +20,19 @@ import '../../core/io/resource_gate.dart';
 import '../../core/plugins/plugin_scan_dirs.dart';
 import '../../core/state.dart';
 import '../../core/theme.dart';
+import '../../core/ui_helpers.dart';
 import '../../platform/adapters.dart';
+import '../../ui/aura_choice_dialog.dart';
 import '../../ui/wheel_scroll.dart';
 import '../widgets.dart';
 
 bool _scanDirExists(String path) => ResourceGate.directoryExists(path);
+/// UX-SET-03：保留末两段的中间省略。
+String _middleEllipsisPath(String path) {
+  final parts = path.split(RegExp(r'[/\\]')).where((e) => e.isNotEmpty).toList();
+  if (parts.length <= 2) return path;
+  return '…/${parts[parts.length - 2]}/${parts.last}';
+}
 
 class PluginScanDirsSection extends StatefulWidget {
   final AppModel model;
@@ -115,8 +124,8 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
           Row(
             children: [
               SizedBox(
-                width: 30,
-                height: 30,
+                width: context.touchTargetAtLeast(30),
+                height: context.touchTargetAtLeast(30),
                 child: AuraTracedAction(
                   id: 'plug.scanDirs.selectAll',
                   section: 'plugins',
@@ -136,11 +145,21 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                 ),
               ),
               Flexible(
-                child: Text(
-                  l.plugScanDirsSelectAll,
-                  style: captionOf(p),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                // UX-SET-14：全选标签可点。
+                child: InkWell(
+                  onTap: () {
+                    model.setAllPluginScanDirsEnabled(!allOn);
+                    _scheduleRescan();
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      l.plugScanDirsSelectAll,
+                      style: captionOf(p),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 4),
@@ -160,15 +179,17 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                   icon: const Icon(Icons.deselect_rounded, size: 16),
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
+                  constraints: BoxConstraints(
+                    minWidth: context.touchTargetAtLeast(26),
+                    minHeight: context.touchTargetAtLeast(26),
                   ),
                 ),
               ),
-              // 计数贴右：Spacer 让位，仅计数文本可弹性收缩（窄屏只截断计数）。
-              const Spacer(),
-              Flexible(
+              // 计数贴右：末位固定宽度，文本强制右对齐到卡片右边界。
+              // 2026-12-15 修正：旧写法 Spacer + Flexible(textAlign.end) 只是
+              // 在弹性区间内右对齐，视觉上仍偏左；改为占满剩余宽度并
+              // 显式 right 对齐，与卡片右边缘齐平。
+              Expanded(
                 child: Text(
                   l.plugScanDirsEnabledCount(
                     entries.where((e) => e.enabled).length,
@@ -177,7 +198,7 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                   style: captionOf(p, color: p.textDim),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
+                  textAlign: TextAlign.right,
                 ),
               ),
             ],
@@ -191,7 +212,10 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
             )
           else
             Container(
-              constraints: const BoxConstraints(maxHeight: 220),
+              // UX-SET-22：窄屏随页展开。
+              constraints: BoxConstraints(
+                maxHeight: context.isCompactWidth ? double.infinity : 220,
+              ),
               decoration: BoxDecoration(
                 color: p.panelRaised,
                 borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -227,9 +251,38 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                         },
                         onOpen: () =>
                             PlatformAdapters.instance.shell.openPath(e.path),
+                        // UX-SET-31：长按复制路径。
+                        onLongPress: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: e.path),
+                          );
+                          model.postNotice(l.setUxPathCopied);
+                        },
                         onRemove: e.builtin
                             ? null
-                            : () {
+                            : () async {
+                                // UX-SET-13：移除前确认，写明不删文件。
+                                final choice =
+                                    await showAuraChoiceDialog<bool>(
+                                  context: context,
+                                  icon: Icons.warning_amber_rounded,
+                                  title: l.setUxConfirmRemoveDirTitle,
+                                  message:
+                                      l.setUxConfirmRemoveDirBody(e.path),
+                                  blocking: false,
+                                  actions: [
+                                    AuraChoiceAction(
+                                      label: l.dlgCancel,
+                                      value: false,
+                                    ),
+                                    AuraChoiceAction(
+                                      label: l.plugScanDirsRemove,
+                                      value: true,
+                                      primary: true,
+                                    ),
+                                  ],
+                                );
+                                if (choice != true) return;
                                 model.removePluginScanDir(e.path);
                                 _scheduleRescan();
                               },
@@ -253,6 +306,7 @@ class _ScanDirRow extends StatelessWidget {
   final bool exists;
   final ValueChanged<bool> onToggle;
   final VoidCallback onOpen;
+  final VoidCallback? onLongPress;
   final VoidCallback? onRemove;
 
   const _ScanDirRow({
@@ -261,6 +315,7 @@ class _ScanDirRow extends StatelessWidget {
     required this.exists,
     required this.onToggle,
     required this.onOpen,
+    this.onLongPress,
     required this.onRemove,
   });
 
@@ -275,8 +330,8 @@ class _ScanDirRow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 30,
-            height: 30,
+            width: context.touchTargetAtLeast(30),
+            height: context.touchTargetAtLeast(30),
             child: AuraTracedAction(
               id: '$rowId.enable',
               section: 'plugins',
@@ -298,14 +353,22 @@ class _ScanDirRow extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: Tooltip(
+            // UX-SET-14/31：路径区点按切换勾选、长按复制路径。
+            child: InkWell(
+              onTap: () => onToggle(!entry.enabled),
+              onLongPress: onLongPress,
+              child: Tooltip(
               message: entry.path,
               waitDuration: const Duration(milliseconds: 600),
-              child: Text(
-                entry.path,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                _middleEllipsisPath(entry.path),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: monoOf(p, size: 11, color: exists ? p.text : p.textDim),
+                ),
+              ),
               ),
             ),
           ),
@@ -359,9 +422,14 @@ class _ScanDirRow extends StatelessWidget {
               icon: const Icon(Icons.folder_open_rounded, size: 15),
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              // UX-SET-13：打开/移除命中触屏抬到 44 并拉开间距。
+              constraints: BoxConstraints(
+                minWidth: context.touchTargetAtLeast(28),
+                minHeight: context.touchTargetAtLeast(28),
+              ),
             ),
           ),
+          const SizedBox(width: AuraSpace.xs),
           AuraTracedAction(
             id: '$rowId.remove',
             section: 'plugins',
@@ -382,7 +450,10 @@ class _ScanDirRow extends StatelessWidget {
                   : p.error,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              constraints: BoxConstraints(
+                minWidth: context.touchTargetAtLeast(28),
+                minHeight: context.touchTargetAtLeast(28),
+              ),
             ),
           ),
         ],

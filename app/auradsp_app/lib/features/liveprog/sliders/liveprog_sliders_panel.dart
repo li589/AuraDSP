@@ -18,24 +18,35 @@ import '../../../l10n/gen/app_localizations.dart';
 import '../eel_editor_support.dart';
 
 /// APP2-67: 枚举值域为 minVal + index*step，索引须扣除 minVal。
-int enumIndexForValue(double value,
-    {required double minVal, required double step, required int count}) {
+int enumIndexForValue(
+  double value, {
+  required double minVal,
+  required double step,
+  required int count,
+}) {
   if (count <= 0) return 0;
   final s = step.isFinite && step > 0 ? step : 1.0;
   if (!value.isFinite || !minVal.isFinite) return 0;
   return ((value - minVal) / s).round().clamp(0, count - 1);
 }
 
-double enumValueForIndex(int index,
-    {required double minVal, required double step}) {
+double enumValueForIndex(
+  int index, {
+  required double minVal,
+  required double step,
+}) {
   final s = step.isFinite && step > 0 ? step : 1.0;
   final base = minVal.isFinite ? minVal : 0.0;
   return base + index * s;
 }
 
 /// APP2-68: 步长网格以 minVal 为锚；非有限输入安全降级。
-double snapSliderValue(double raw,
-    {required double minVal, required double maxVal, required double step}) {
+double snapSliderValue(
+  double raw, {
+  required double minVal,
+  required double maxVal,
+  required double step,
+}) {
   final lo = minVal.isFinite ? minVal : 0.0;
   var hi = maxVal.isFinite ? maxVal : lo + 1.0;
   if (hi < lo) hi = lo;
@@ -71,6 +82,18 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
 
   static const _channels8 = ['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR'];
 
+  /// UX-LIB-25：声道码全称 tooltip。
+  String _channelName(AppLocalizations l, String code) => switch (code) {
+    'FL' => l.libChannelFL,
+    'FR' => l.libChannelFR,
+    'C' => l.libChannelC,
+    'LFE' => l.libChannelLFE,
+    'SL' => l.libChannelSL,
+    'SR' => l.libChannelSR,
+    'BL' => l.libChannelBL,
+    _ => l.libChannelBR,
+  };
+
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
@@ -104,11 +127,12 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
+                  // UX-LIB-30：页签横向滚动，不再 FittedBox 等比缩小
+                  // 文字与触控区（窄屏+大字体时尤其）。
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
                     child: Container(
-                      height: 28,
+                      height: context.touchTargetAtLeast(28),
                       padding: const EdgeInsets.all(2),
                       decoration: BoxDecoration(
                         color: p.panel,
@@ -200,7 +224,10 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                   color: p.textDim,
                 ),
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
+                constraints: BoxConstraints.tightFor(
+                  width: context.touchTargetAtLeast(28),
+                  height: context.touchTargetAtLeast(28),
+                ),
                 tooltip: _expanded ? l.lpSlidersCollapse : l.lpSlidersExpand,
                 onPressed: () => setState(() => _expanded = !_expanded),
               ),
@@ -319,8 +346,32 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
       color: palette.textDim,
       tooltip: tooltip,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(),
-      onPressed: onTap,
+      constraints: BoxConstraints.tightFor(
+        width: context.touchTargetAtLeast(28),
+        height: context.touchTargetAtLeast(28),
+      ),
+      // UX-LIB-17：全部复位先确认（与折叠钮相邻、误触丢全部滑块值）。
+      onPressed: () async {
+        final l = AppLocalizations.of(context)!;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(l.lpResetAll),
+            content: Text(l.libResetAllConfirmBody),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text(l.dlgCancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(l.lpResetAll),
+              ),
+            ],
+          ),
+        );
+        if (ok == true) onTap();
+      },
     );
   }
 
@@ -451,7 +502,12 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
         children: [
           SizedBox(
             width: 50,
-            child: Text(
+            child: Tooltip(
+              message: _channelName(
+                AppLocalizations.of(context)!,
+                channelCode,
+              ),
+              child: Text(
               channelCode,
               style:
                   monoOf(
@@ -463,6 +519,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                         ? FontWeight.bold
                         : FontWeight.normal,
                   ),
+              ),
             ),
           ),
           Expanded(
@@ -584,7 +641,12 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
         children: [
           SizedBox(
             width: 50,
-            child: Text(
+            child: Tooltip(
+              message: _channelName(
+                AppLocalizations.of(context)!,
+                channelCode,
+              ),
+              child: Text(
               channelCode,
               style:
                   monoOf(
@@ -596,6 +658,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                         ? FontWeight.bold
                         : FontWeight.normal,
                   ),
+              ),
             ),
           ),
           Expanded(
@@ -634,6 +697,58 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
   }
 }
 
+/// UX-LIB-30：点按读数输入数值（触屏精调兜底）。
+Future<double?> _promptSliderValue(
+  BuildContext context, {
+  required double current,
+  required double minVal,
+  required double maxVal,
+  required String display,
+}) async {
+  final l = AppLocalizations.of(context)!;
+  final ctrl = TextEditingController(text: display);
+  final result = await showDialog<double>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(l.libSliderValueInput),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            autocorrect: false,
+            enableSuggestions: false,
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            onSubmitted: (v) =>
+                Navigator.of(ctx).pop(double.tryParse(v.trim())),
+          ),
+          const SizedBox(height: 6),
+          Text(l.libSliderValueRange(minVal.toString(), maxVal.toString())),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: Text(l.dlgCancel),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.of(ctx).pop(double.tryParse(ctrl.text.trim())),
+          child: Text(l.libSliderValueInput),
+        ),
+      ],
+    ),
+  );
+  ctrl.dispose();
+  if (result == null || !result.isFinite) return null;
+  return result.clamp(minVal, maxVal);
+}
+
 class _LpSliderRow extends StatelessWidget {
   final AppModel model;
   final EelSliderMeta meta;
@@ -669,15 +784,16 @@ class _LpSliderRow extends StatelessWidget {
 
     // 枚举选项下拉框交互
     if (isEnum) {
-      final selectedInt = enumIndexForValue(currentVal,
-          minVal: minVal, step: meta.step, count: meta.enumOptions.length);
-      return Padding(
-        padding: const EdgeInsets.only(bottom: AuraSpace.xs + 2),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 150,
-              child: Column(
+      final selectedInt = enumIndexForValue(
+        currentVal,
+        minVal: minVal,
+        step: meta.step,
+        count: meta.enumOptions.length,
+      );
+      // UX-LIB-36：窄屏枚举行改上下布局（与数值行同口径），
+      // 下拉不再被固定标签挤到约 80dp。
+      final compactEnum = context.isCompactWidth;
+      final enumLabel = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -693,12 +809,9 @@ class _LpSliderRow extends StatelessWidget {
                   ),
                   Text(rawName, style: monoOf(p, size: 9.5, color: p.textDim)),
                 ],
-              ),
-            ),
-            const SizedBox(width: AuraSpace.sm),
-            Expanded(
-              child: Container(
-                height: 32,
+      );
+      final enumDropdown = Container(
+        height: context.touchTargetAtLeast(32),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(
                   color: p.panel,
@@ -729,15 +842,15 @@ class _LpSliderRow extends StatelessWidget {
                     ],
                     onChanged: (newIdx) {
                       if (newIdx != null) {
-                        onChanged(enumValueForIndex(newIdx, minVal: minVal, step: meta.step));
+                onChanged(
+                  enumValueForIndex(newIdx, minVal: minVal, step: meta.step),
+                );
                       }
                     },
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(width: AuraSpace.sm),
-            SizedBox(
+      );
+      final enumIndex = SizedBox(
               width: 50,
               child: Text(
                 '#$selectedInt',
@@ -748,7 +861,30 @@ class _LpSliderRow extends StatelessWidget {
                   color: p.accent,
                 ).copyWith(fontWeight: FontWeight.bold),
               ),
+      );
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AuraSpace.xs + 2),
+        child: compactEnum
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: enumLabel),
+                      enumIndex,
+                    ],
             ),
+                  const SizedBox(height: 4),
+                  enumDropdown,
+                ],
+              )
+            : Row(
+                children: [
+                  SizedBox(width: 150, child: enumLabel),
+                  const SizedBox(width: AuraSpace.sm),
+                  Expanded(child: enumDropdown),
+                  const SizedBox(width: AuraSpace.sm),
+                  enumIndex,
           ],
         ),
       );
@@ -803,19 +939,55 @@ class _LpSliderRow extends StatelessWidget {
               max: maxVal,
               divisions: divisions,
               onChanged: (raw) {
-                onChanged(snapSliderValue(raw,
-                    minVal: minVal, maxVal: maxVal, step: meta.step));
+                onChanged(
+                  snapSliderValue(
+                    raw,
+                    minVal: minVal,
+                    maxVal: maxVal,
+                    step: meta.step,
+                  ),
+                );
               },
             ),
           );
           final value = SizedBox(
             width: 70,
-            child: Text(
-              valueDisplay,
-              textAlign: TextAlign.right,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: monoOf(p, size: 11, color: p.text),
+            child: InkWell(
+              // UX-LIB-30：点按输入数值；双击复位到声明默认值。
+              onTap: () async {
+                final v = await _promptSliderValue(
+                  context,
+                  current: currentVal,
+                  minVal: minVal,
+                  maxVal: maxVal,
+                  display: valueDisplay,
+                );
+                if (v != null) {
+                  onChanged(
+                    snapSliderValue(
+                      v,
+                      minVal: minVal,
+                      maxVal: maxVal,
+                      step: meta.step,
+                    ),
+                  );
+                }
+              },
+              onDoubleTap: () =>
+                  onChanged(meta.defaultVal.clamp(minVal, maxVal)),
+              child: Container(
+                constraints: BoxConstraints(
+                  minHeight: context.touchTargetAtLeast(20),
+                ),
+                alignment: Alignment.centerRight,
+                child: Text(
+                  valueDisplay,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: monoOf(p, size: 11, color: p.text),
+                ),
+              ),
             ),
           );
           if (compact) {

@@ -38,6 +38,15 @@ part 'plugins/plugins_hero.dart';
 part 'plugins/plugins_list.dart';
 part 'plugins/plugins_trace.dart';
 
+
+/// UX-SET-03：路径中间省略——保留末两段（区分同名目录的关键），
+/// 前段以 … 代替。Flutter TextOverflow 无 middle 档，故字符串层做。
+String middleEllipsisPath(String path) {
+  final parts = path.split(RegExp(r'[/\\]')).where((e) => e.isNotEmpty).toList();
+  if (parts.length <= 2) return path;
+  return '…/${parts[parts.length - 2]}/${parts.last}';
+}
+
 class PluginsPage extends StatefulWidget {
   final AppModel model;
   const PluginsPage({super.key, required this.model});
@@ -231,11 +240,20 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
               ),
             ),
             Flexible(
-              child: Text(
-                l.plugDeepScan,
-                style: captionOf(p),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              // UX-SET-14：标签文字可点，与复选框同行为。
+              child: InkWell(
+                onTap: manager.isScanning
+                    ? null
+                    : () => setState(() => _deepScan = !_deepScan),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    l.plugDeepScan,
+                    style: captionOf(p),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 6),
@@ -271,7 +289,17 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
             ),
           ),
         );
-        return PageScaffold(
+        // UX-SET-29：搜索非空时返回先清空搜索，不直接退出。
+        return PopScope(
+          canPop: _searchCtrl.text.isEmpty,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) {
+              _searchCtrl.clear();
+              manager.setSearchQuery('');
+              setState(() {});
+            }
+          },
+          child: PageScaffold(
           title: l10nOf(context).plugTitle,
           children: [
             // 0. 插槽选择器（Slot 1 / Slot 2 并行管理）
@@ -336,9 +364,10 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                   ],
                   // 搜索栏与分类药丸
                   Builder(
-                    builder: (ctx) {
+                    builder: (_) {
                       final searchBox = Container(
-                        height: 38,
+                        // UX-SET-15：搜索框高触屏抬到 44。
+                        height: context.touchTargetAtLeast(38),
                         decoration: BoxDecoration(
                           color: p.panelRaised,
                           borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -364,22 +393,38 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                                   isDense: true,
                                   contentPadding: EdgeInsets.zero,
                                 ),
-                                onChanged: (val) => manager.setSearchQuery(val),
+                                onChanged: (val) {
+                                  manager.setSearchQuery(val);
+                                  setState(() {});
+                                },
                               ),
                             ),
                             if (_searchCtrl.text.isNotEmpty)
                               _PlugTraced(
                                 id: 'plug.page.searchClear',
-                                builder: (_, report) => GestureDetector(
-                                  onTap: () {
-                                    report();
-                                    _searchCtrl.clear();
-                                    manager.setSearchQuery('');
-                                  },
-                                  child: Icon(
-                                    Icons.clear_rounded,
-                                    size: 16,
-                                    color: p.textDim,
+                                builder: (_, report) => Semantics(
+                                  button: true,
+                                  label: l.setUxClearSearch,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      report();
+                                      _searchCtrl.clear();
+                                      manager.setSearchQuery('');
+                                      setState(() {});
+                                    },
+                                    // UX-SET-15：清除钮命中抬到 44。
+                                    child: SizedBox(
+                                      width: context.touchTargetAtLeast(24),
+                                      height: context.touchTargetAtLeast(24),
+                                      child: Center(
+                                        child: Icon(
+                                          Icons.clear_rounded,
+                                          size: 16,
+                                          color: p.textDim,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -387,28 +432,17 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                         ),
                       );
                       // 分类药丸：单行横向滚动；桌面也允许鼠标拖动，
-                      // 与标签页的拖动切换手感一致。
-                      final pills = ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(ctx).copyWith(
-                          dragDevices: {
-                            PointerDeviceKind.touch,
-                            PointerDeviceKind.mouse,
-                            PointerDeviceKind.trackpad,
-                            PointerDeviceKind.stylus,
-                          },
-                        ),
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: _FilterPills(
-                            selected: manager.filterFormat,
-                            countAll: manager.countAll,
-                            countVst3: manager.countVst3,
-                            countClap: manager.countClap,
-                            countVst2: manager.countVst2,
-                            countAu: manager.countAu,
-                            countLv2: manager.countLv2,
-                            onSelect: (fmt) => manager.setFilterFormat(fmt),
-                          ),
+                      // 与标签页的拖动切换手感一致，并支持滚轮横滚。
+                      final pills = _HorizontalPillsScroll(
+                        child: _FilterPills(
+                          selected: manager.filterFormat,
+                          countAll: manager.countAll,
+                          countVst3: manager.countVst3,
+                          countClap: manager.countClap,
+                          countVst2: manager.countVst2,
+                          countAu: manager.countAu,
+                          countLv2: manager.countLv2,
+                          onSelect: (fmt) => manager.setFilterFormat(fmt),
                         ),
                       );
                       if (!context.isCompactWidth) {
@@ -552,9 +586,11 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
                             ),
                             visualDensity: VisualDensity.compact,
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 24,
-                              minHeight: 24,
+                            // UX-SET-16：通知关闭钮命中抬到 44。
+                            tooltip: l.setUxClose,
+                            constraints: BoxConstraints(
+                              minWidth: context.touchTargetAtLeast(24),
+                              minHeight: context.touchTargetAtLeast(24),
                             ),
                           ),
                         ],
@@ -576,6 +612,7 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
               ),
             ),
           ],
+          ),
         );
       },
     );

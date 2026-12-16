@@ -351,9 +351,7 @@ extension PluginManagerTables on PluginManager {
       open: _openQuarantine,
       load: _loadQuarantine,
     );
-    _lastError =
-        '插件在挂载前检测中导致宿主崩溃（$err），已加入隔离名单。'
-        '再次点击「载入」将强制尝试一次（可能再次崩溃）。';
+    _lastError = l10n.noticePluginProbeCrashQuarantine(err);
     _notify();
   }
 
@@ -489,8 +487,8 @@ extension PluginManagerTables on PluginManager {
     }
     if (metas.length > 1) {
       _lastNotice =
-          '已展开「${_probePackageName(metas)}」：包内 ${metas.length} 个插件，'
-          '本次加载第一个。';
+          l10n.noticePluginPackageExpanded(
+              _probePackageName(metas), metas.length);
     }
     _notify();
   }
@@ -763,7 +761,7 @@ extension PluginManagerTables on PluginManager {
           open: _openQuarantine,
           load: _loadQuarantine,
         );
-        _lastNotice = '检测到插件上次在挂载时发生崩溃，已自动加入隔离名单以防再次闪退。';
+        _lastNotice = l10n.noticePluginCrashQuarantined;
         _notify();
       }
     }
@@ -813,8 +811,7 @@ extension PluginManagerTables on PluginManager {
       if (changed) {
         _saveQuarantineLists(close: _closeQuarantine, open: _openQuarantine);
         _lastNotice =
-            '检测到 ${crashed.length} 个插件上次在打开编辑器后崩溃，'
-            '已记录到隔离名单；它们仍可加载，关闭时将使用安全 teardown。';
+            l10n.noticePluginEditorCrashQuarantined(crashed.length);
         _notify();
       }
     }
@@ -863,8 +860,7 @@ extension PluginManagerTables on PluginManager {
         _saveQuarantineLists(close: _closeQuarantine, open: _openQuarantine);
         _sendQuarantineToEngine();
         _lastNotice =
-            '检测到 ${unloadCrashed.length} 个插件上次在卸载时导致崩溃，'
-            '已记录到隔离名单；它们仍可加载，卸载时将跳过其自身 teardown。';
+            l10n.noticePluginUnloadCrashQuarantined(unloadCrashed.length);
         _notify();
       }
     }

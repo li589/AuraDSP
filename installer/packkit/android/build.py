@@ -37,14 +37,16 @@ def flutter_exe() -> str | None:
     return None
 
 
-def _run(cmd: list[str], cwd: Path, what: str) -> None:
+def _run(cmd: list[str], cwd: Path, what: str,
+         env: dict[str, str] | None = None) -> None:
     log(f"{what}: {' '.join(cmd)}")
-    r = subprocess.run(cmd, cwd=str(cwd))
+    run_kwargs = {"env": env} if env is not None else {}
+    r = subprocess.run(cmd, cwd=str(cwd), **run_kwargs)
     if r.returncode != 0:
         raise die(f"{what} 失败（rc={r.returncode}）")
 
 
-def build_apks() -> None:
+def build_apks(env: dict[str, str] | None = None) -> None:
     flutter = flutter_exe()
     if not flutter:
         raise die("找不到 flutter（先安装 Flutter 并加入 PATH）")
@@ -53,14 +55,15 @@ def build_apks() -> None:
     common = ["--release", "--target-platform", FLUTTER_TARGETS,
               "--no-tree-shake-icons"]
     _run([*base, "apk", *common, "--split-per-abi"],
-         paths.ANDROID_APP_DIR, "Android split APK")
+         paths.ANDROID_APP_DIR, "Android split APK", env=env)
     _run([*base, "apk", *common],
-         paths.ANDROID_APP_DIR, "Android universal APK")
+         paths.ANDROID_APP_DIR, "Android universal APK", env=env)
     _run([*base, "appbundle", *common],
-         paths.ANDROID_APP_DIR, "Android AAB")
+         paths.ANDROID_APP_DIR, "Android AAB", env=env)
 
 
-def build_ksu(ksu: str = "auto") -> Path | None:
+def build_ksu(ksu: str = "auto",
+              env: dict[str, str] | None = None) -> Path | None:
     if ksu == "skip":
         log("KSU 模块: 跳过（--ksu skip）")
         return None
@@ -72,7 +75,7 @@ def build_ksu(ksu: str = "auto") -> Path | None:
         return None
 
     _run([sys.executable, str(paths.ANDROID_KSU_DIR / "build_module.py")],
-         paths.ROOT, "KSU module")
+         paths.ROOT, "KSU module", env=env)
     prop = artifacts.read_module_prop()
     out = artifacts.ksu_zip_path(prop)
     if not out.is_file():
@@ -81,6 +84,7 @@ def build_ksu(ksu: str = "auto") -> Path | None:
     return out
 
 
-def build_all(ksu: str = "auto") -> None:
-    build_apks()
-    build_ksu(ksu)
+def build_all(ksu: str = "auto",
+              env: dict[str, str] | None = None) -> None:
+    build_apks(env=env)
+    build_ksu(ksu, env=env)

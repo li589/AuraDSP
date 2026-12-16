@@ -1385,7 +1385,7 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
         border: Border.all(color: p.hairline),
       ),
       child: Text(
-        '范围 ${res.minGain >= 0 ? "+" : ""}${res.minGain.toStringAsFixed(1)} ~ ${res.maxGain >= 0 ? "+" : ""}${res.maxGain.toStringAsFixed(1)} dB',
+        '${l.shellSpectrumRange} ${res.minGain >= 0 ? "+" : ""}${res.minGain.toStringAsFixed(1)} ~ ${res.maxGain >= 0 ? "+" : ""}${res.maxGain.toStringAsFixed(1)} dB',
         style: monoOf(p, size: 10, color: p.textDim),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -1443,7 +1443,9 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
 
               // 曲线/折线模式切换按钮
               IconButton(
-                tooltip: _isSmoothCurve ? '切换至几何折线模式' : '切换至平滑曲线模式',
+                tooltip: _isSmoothCurve
+                    ? l.shellSpectrumToPolyline
+                    : l.shellSpectrumToSmooth,
                 icon: Icon(
                   _isSmoothCurve
                       ? Icons.show_chart_rounded
@@ -1496,115 +1498,125 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
 
           const SizedBox(height: AuraSpace.sm),
 
-          // 声道选择与 Voicemeeter 总线选择行（左）；延迟 chip 同行贴右缘
+          // 声道/总线下拉行（左）；延迟 chip 同行贴右缘（窄屏下沉仍右对齐）
           // [用户裁定 2026-11-29] 旧布局 chip 在 Wrap 里紧贴声道下拉，
           // 独占一行又偏离标题区，最终取「同行两端」排布。
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: AuraSpace.sm,
-                  runSpacing: AuraSpace.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    // 声道选择胶囊组（根据当前设置动态提供 FL/FR 或全部 8 声道）
-                    Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        color: p.panelRaised,
-                        borderRadius: BorderRadius.circular(AuraRadius.sm),
-                        border: Border.all(color: p.hairline),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // 声道下拉框（宽窄屏一致，风格与 VB 总线下拉协调）
+              final channelDropdown = Tooltip(
+                message: l.channelSelection,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.panelRaised,
+                    borderRadius: BorderRadius.circular(AuraRadius.sm),
+                    border: Border.all(color: p.hairline),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.surround_sound_rounded,
+                        size: 14,
+                        color: p.accent,
                       ),
-                      child: Wrap(
-                        // 窄屏（360）下胶囊组整行放不下时组内换行，
-                        // 不再把 Row 撑出可用宽度（GATE-1C 22px 溢出）。
-                        spacing: 0,
-                        runSpacing: 0,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          _channelPill(
-                            label: '全部',
-                            isSelected: _selectedChannel == 'all',
-                            onTap: () => setState(() {
-                              _selectedChannel = 'all';
-                            }),
-                            p: p,
-                          ),
-                          for (final ch in availableChannels)
-                            _channelPill(
-                              label: ch,
-                              isSelected: _selectedChannel == ch,
-                              onTap: () => setState(() {
-                                _selectedChannel = ch;
-                              }),
-                              p: p,
+                      const SizedBox(width: 6),
+                      DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _selectedChannel,
+                          dropdownColor: p.panelRaised,
+                          isDense: true,
+                          style: monoOf(
+                            p,
+                            size: 11,
+                            color: p.accent,
+                          ).copyWith(fontWeight: FontWeight.w600),
+                          items: [
+                            DropdownMenuItem<String>(
+                              value: 'all',
+                              child: Text(l.shellChannelAll),
                             ),
-                        ],
-                      ),
-                    ),
-
-                    // Voicemeeter 专属总线下拉菜单（严格仅在 isVbMode 下显现）
-                    if (isVb) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.panelRaised,
-                          borderRadius: BorderRadius.circular(AuraRadius.sm),
-                          border: Border.all(color: p.hairline),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.alt_route_rounded,
-                              size: 14,
-                              color: p.accent,
-                            ),
-                            const SizedBox(width: 6),
-                            Text('VB 总线:', style: captionOf(p)),
-                            const SizedBox(width: 6),
-                            DropdownButtonHideUnderline(
-                              child: DropdownButton<int>(
-                                value: _selectedVbBus,
-                                dropdownColor: p.panelRaised,
-                                isDense: true,
-                                style: monoOf(
-                                  p,
-                                  size: 11,
-                                  color: p.text,
-                                ).copyWith(fontWeight: FontWeight.w600),
-                                items: enabledVbBuses.map((b) {
-                                  final isMaster = b.index == 0;
-                                  return DropdownMenuItem<int>(
-                                    value: b.index,
-                                    child: Text(
-                                      '${b.name}${isMaster ? " (Master)" : ""}',
-                                    ),
-                                  );
-                                }).toList(),
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() {
-                                      _selectedVbBus = val;
-                                    });
-                                  }
-                                },
+                            for (final ch in availableChannels)
+                              DropdownMenuItem<String>(
+                                value: ch,
+                                child: Text(ch),
                               ),
-                            ),
                           ],
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _selectedChannel = val;
+                              });
+                            }
+                          },
                         ),
                       ),
                     ],
+                  ),
+                ),
+              );
+
+              // Voicemeeter 专属总线下拉菜单（严格仅在 isVbMode 下显现）
+              final vbBusDropdown = Tooltip(
+                message: l.shellVbBus,
+                child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: p.panelRaised,
+                  borderRadius: BorderRadius.circular(AuraRadius.sm),
+                  border: Border.all(color: p.hairline),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.alt_route_rounded, size: 14, color: p.accent),
+                    const SizedBox(width: 6),
+                    DropdownButtonHideUnderline(
+                      child: DropdownButton<int>(
+                        value: _selectedVbBus,
+                        dropdownColor: p.panelRaised,
+                        isDense: true,
+                        style: monoOf(
+                          p,
+                          size: 11,
+                          color: p.text,
+                        ).copyWith(fontWeight: FontWeight.w600),
+                        items: enabledVbBuses.map((b) {
+                          final isMaster = b.index == 0;
+                          return DropdownMenuItem<int>(
+                            value: b.index,
+                            child: Text(
+                              '${b.name}${isMaster ? " (Master)" : ""}',
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            setState(() {
+                              _selectedVbBus = val;
+                            });
+                          }
+                        },
+                      ),
+                    ),
                   ],
                 ),
-              ),
-              const SizedBox(width: AuraSpace.sm),
-              // 延迟提示（同行右缘，端到端口径与顶栏同值）
-              Container(
+                ),
+              );
+
+              final controls = Wrap(
+                spacing: AuraSpace.sm,
+                runSpacing: AuraSpace.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [channelDropdown, if (isVb) vbBusDropdown],
+              );
+
+              // 延迟提示（端到端口径与顶栏同值）
+              final latencyChip = Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: p.bg.withValues(alpha: 0.5),
@@ -1614,10 +1626,10 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.timer_outlined, size: 13, color: p.accent),
+                    Icon(Icons.schedule_rounded, size: 13, color: p.accent),
                     const SizedBox(width: 4),
                     Text(
-                      'PDC 延迟: ${res.totalLatencyMs.toStringAsFixed(1)} ms',
+                      l.shellPdcLatency(res.totalLatencyMs.toStringAsFixed(1)),
                       style: monoOf(
                         p,
                         size: 11,
@@ -1626,8 +1638,19 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                     ),
                   ],
                 ),
-              ),
-            ],
+              );
+
+              // 左列控件占满剩余宽度并在内部自动换行；延迟 chip 始终
+              // 同行贴卡片右缘，宽窄屏一致（不再下沉为独占一行）。
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: controls),
+                  const SizedBox(width: AuraSpace.sm),
+                  latencyChip,
+                ],
+              );
+            },
           ),
 
           const SizedBox(height: AuraSpace.sm),
@@ -1642,7 +1665,12 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                 child: MouseRegion(
                   onHover: (event) => _hoverPos.value = event.localPosition,
                   onExit: (_) => _hoverPos.value = null,
-                  child: Container(
+                  // UX-SHELL-33：触屏点按/拖动同样出探针读数，抬手保留。
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (d) => _hoverPos.value = d.localPosition,
+                    onPanUpdate: (d) => _hoverPos.value = d.localPosition,
+                    child: Container(
                     width: w,
                     height: h,
                     decoration: BoxDecoration(
@@ -1662,43 +1690,13 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                         ),
                       ),
                     ),
+                    ),
                   ),
                 ),
               );
             },
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _channelPill({
-    required String label,
-    required bool isSelected,
-    required VoidCallback onTap,
-    required AuraPalette p,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(AuraRadius.xs),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? p.accent.withValues(alpha: 0.16)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(AuraRadius.xs),
-          border: isSelected
-              ? Border.all(color: p.accent.withValues(alpha: 0.6))
-              : null,
-        ),
-        child: Text(
-          label,
-          style: monoOf(p, size: 11, color: isSelected ? p.accent : p.textDim)
-              .copyWith(
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.normal,
-              ),
-        ),
       ),
     );
   }

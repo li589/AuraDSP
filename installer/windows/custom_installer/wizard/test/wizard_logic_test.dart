@@ -304,6 +304,24 @@ void main() {
       expect(a.silent, isTrue);
       final b = SetupArgs.parse(['--uninstall']);
       expect(b.mode, SetupMode.uninstall);
+
+      final c = SetupArgs.parse([
+        '--auto-uninstall',
+        '--uninstall-dir',
+        r'C:\Program Files\AuraDSP',
+      ]);
+      expect(c.mode, SetupMode.uninstall);
+      expect(c.autoUninstall, isTrue);
+      expect(c.uninstallDir, r'C:\Program Files\AuraDSP');
+
+      final d = SetupArgs.parse([
+        '--mode',
+        'uninstall',
+        '--uninstall-dir',
+        r'D:\AuraDSP',
+      ]);
+      expect(d.mode, SetupMode.uninstall);
+      expect(d.uninstallDir, r'D:\AuraDSP');
     });
 
     test('缺参数不崩', () {

@@ -63,6 +63,114 @@ class _PluginSlotChainCard extends StatelessWidget {
     final remoteFailed = slotStatus.remoteFailed;
     final currentStage = manager.getSlotStage(slot);
 
+    final l = l10nOf(context);
+    final badge = Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: isActive ? p.accent.withValues(alpha: 0.15) : p.panelRaised,
+        shape: BoxShape.circle,
+        border: Border.all(color: isActive ? p.accent : p.hairline),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        '${slot + 1}',
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 13,
+          color: isActive ? p.accent : p.textDim,
+        ),
+      ),
+    );
+    final detail = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          isActive
+              ? l.chainSlotActive(slot + 1, active!.name, active.format.label)
+              : l.chainSlotEmpty(slot + 1),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+            color: p.text,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          isActive
+              ? l.chainSlotStatusLine(
+                  isBypassed
+                      ? (remoteFailed
+                            ? l.chainSlotRemoteFailed
+                            : l.chainSlotBypassed)
+                      : l.chainSlotProcessing,
+                  manager.getSlotLatency(slot),
+                )
+              : l.chainSlotHint,
+          style: captionOf(p, color: p.textDim),
+        ),
+      ],
+    );
+    final controls = isActive
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AuraDropdown<int>(
+                value: currentStage,
+                isExpanded: false,
+                items: PluginInsertStage.values.map<DropdownMenuItem<int>>((
+                  stg,
+                ) {
+                  return DropdownMenuItem<int>(
+                    value: stg,
+                    child: Text(
+                      PluginInsertStage.labelOf(stg),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: stg == currentStage ? p.accent : p.text,
+                        fontWeight: stg == currentStage
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    manager.setInsertStage(val, slot: slot);
+                  }
+                },
+              ),
+              const SizedBox(width: AuraSpace.sm),
+              IconButton(
+                tooltip: l.chainOpenGui,
+                icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                onPressed: () => manager.showEditor(
+                  slot: slot,
+                  title: active != null
+                      ? l.plugEditorTitleNamed(slot + 1, active.name)
+                      : null,
+                ),
+                visualDensity: VisualDensity.compact,
+              ),
+              const SizedBox(width: AuraSpace.xs),
+              // 故障呈现与插件页同口径：文案恒同普通旁路、仅呼吸闪动示异常。
+              AuraChip(
+                isBypassed ? l.chainBypassed : l.chainActive,
+                selected: !isBypassed,
+                danger: isBypassed,
+                pulse: slotStatus.fault,
+                busy: manager.isSlotBypassPending(slot),
+                onTap: manager.isSlotBypassPending(slot)
+                    ? null
+                    : () => manager.toggleBypass(slot: slot),
+              ),
+            ],
+          )
+        : null;
+
     return Container(
       padding: const EdgeInsets.all(AuraSpace.md),
       decoration: BoxDecoration(
@@ -76,152 +184,28 @@ class _PluginSlotChainCard extends StatelessWidget {
               : p.hairline,
         ),
       ),
-      child: Row(
-        children: [
-          // 插槽徽章
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: isActive
-                  ? p.accent.withValues(alpha: 0.15)
-                  : p.panelRaised,
-              shape: BoxShape.circle,
-              border: Border.all(color: isActive ? p.accent : p.hairline),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              '${slot + 1}',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-                color: isActive ? p.accent : p.textDim,
-              ),
-            ),
-          ),
-          const SizedBox(width: AuraSpace.md),
-
-          // 插件详情
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        isActive
-                            ? l10nOf(context).chainSlotActive(
-                                slot + 1,
-                                active!.name,
-                                active.format.label,
-                              )
-                            : l10nOf(context).chainSlotEmpty(slot + 1),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: p.text,
-                        ),
-                      ),
-                    ),
-                    if (isActive && active != null) ...[
-                      const SizedBox(width: AuraSpace.sm),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.hairline,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                        child: Text(
-                          active.format.label,
-                          style: monoOf(p, size: 9.5, color: p.textDim),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  isActive
-                      ? l10nOf(context).chainSlotStatusLine(
-                          isBypassed
-                              ? (remoteFailed
-                                    ? l10nOf(context).chainSlotRemoteFailed
-                                    : l10nOf(context).chainSlotBypassed)
-                              : l10nOf(context).chainSlotProcessing,
-                          manager.getSlotLatency(slot),
-                        )
-                      : l10nOf(context).chainSlotHint,
-                  style: captionOf(p, color: p.textDim),
-                ),
-              ],
-            ),
-          ),
-
-          // 插入阶段选择器
-          if (isActive) ...[
-            AuraDropdown<int>(
-              value: currentStage,
-              isExpanded: false,
-              items: PluginInsertStage.values.map<DropdownMenuItem<int>>((stg) {
-                return DropdownMenuItem<int>(
-                  value: stg,
-                  child: Text(
-                    PluginInsertStage.labelOf(stg),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: stg == currentStage ? p.accent : p.text,
-                      fontWeight: stg == currentStage
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                    ),
-                  ),
-                );
-              }).toList(),
-              onChanged: (val) {
-                if (val != null) {
-                  manager.setInsertStage(val, slot: slot);
-                }
-              },
-            ),
-            const SizedBox(width: AuraSpace.sm),
-            // GUI 打开按钮
-            IconButton(
-              tooltip: l10nOf(context).chainOpenGui,
-              icon: const Icon(Icons.open_in_new_rounded, size: 17),
-              onPressed: () => manager.showEditor(
-                slot: slot,
-                title: active != null
-                    ? l10nOf(context)
-                          .plugEditorTitleNamed(slot + 1, active.name)
-                    : null,
-              ),
-              visualDensity: VisualDensity.compact,
-            ),
-            const SizedBox(width: AuraSpace.xs),
-            // 旁路开关。全面复审 S2（UI-6）：故障呈现与插件页同
-            // 口径——文案恒同普通旁路、仅呼吸闪动示异常（业主裁
-            // 定）；此前链页未传 pulse，故障槽与普通旁路无区别，
-            // 点击重试加载用户无从知晓。
-            AuraChip(
-              isBypassed
-                  ? l10nOf(context).chainBypassed
-                  : l10nOf(context).chainActive,
-              selected: !isBypassed,
-              danger: isBypassed,
-              pulse: slotStatus.fault,
-              busy: manager.isSlotBypassPending(slot),
-              onTap: manager.isSlotBypassPending(slot)
-                  ? null
-                  : () => manager.toggleBypass(slot: slot),
-            ),
-          ],
-        ],
+      // UX-SHELL-25：窄屏控件下沉第二行，详情独占一行不再被挤没。
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 430;
+          final head = Row(
+            children: [
+              badge,
+              const SizedBox(width: AuraSpace.md),
+              Expanded(child: detail),
+              if (!narrow && controls != null) controls,
+            ],
+          );
+          if (!narrow || controls == null) return head;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              head,
+              const SizedBox(height: AuraSpace.sm),
+              Align(alignment: Alignment.centerRight, child: controls),
+            ],
+          );
+        },
       ),
     );
   }

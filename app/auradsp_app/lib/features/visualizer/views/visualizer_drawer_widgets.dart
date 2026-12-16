@@ -30,7 +30,12 @@ class VisualizerThemeChips extends StatelessWidget {
           ChoiceChip(
             label: Text(theme.labelOf(l)),
             selected: selectedTheme == theme,
-            visualDensity: VisualDensity.compact,
+            visualDensity: context.usesTouchInput
+                ? VisualDensity.standard
+                : VisualDensity.compact,
+            materialTapTargetSize: context.usesTouchInput
+                ? MaterialTapTargetSize.padded
+                : MaterialTapTargetSize.shrinkWrap,
             showCheckmark: false,
             // 对比度修复（2026-10-31）：主题 chip 选中态底色是全局
             // ChipTheme.selectedColor = accent，旧实现又把文字设成 accent，
@@ -116,42 +121,48 @@ class VisualizerDrawerToggleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: labelOf(
-                      p,
-                      color: enabled ? p.text : p.textDim,
+    // UX-VIZ-19：整行可点切换（标签文字也算），InfoBadge 自带手势
+    // 在竞技场中优先，不会被整行吞掉。
+    return InkWell(
+      onTap: enabled ? () => onChanged(!value) : null,
+      borderRadius: BorderRadius.circular(AuraRadius.sm),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: labelOf(p, color: enabled ? p.text : p.textDim),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                InfoBadge(message: info),
-              ],
+                  const SizedBox(width: 6),
+                  InfoBadge(message: info),
+                ],
+              ),
             ),
-          ),
-          // 开关尺寸（2026-10-31）：默认 Switch 在紧凑抽屉里偏大，统一
-          // 缩放 0.86 并收紧点击区，与 13pt 标签的视觉比重匹配。
-          Transform.scale(
-            scale: 0.86,
-            alignment: Alignment.centerRight,
-            child: Switch.adaptive(
-              value: value,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: enabled ? onChanged : null,
+            // 开关尺寸（2026-10-31）：默认 Switch 在紧凑抽屉里偏大，统一
+            // 缩放 0.86 并收紧点击区，与 13pt 标签的视觉比重匹配。
+            Transform.scale(
+              // UX-VIZ-09：触屏不缩开关、命中区 padded。
+              scale: context.usesTouchInput ? 1.0 : 0.86,
+              alignment: Alignment.centerRight,
+              child: Switch.adaptive(
+                value: value,
+                materialTapTargetSize: context.usesTouchInput
+                    ? MaterialTapTargetSize.padded
+                    : MaterialTapTargetSize.shrinkWrap,
+                onChanged: enabled ? onChanged : null,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -162,10 +173,14 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
   final LyricsSource value;
   final ValueChanged<LyricsSource> onChanged;
 
+  /// 歌词关闭时置灰（UX-VIZ-20，与双语翻译开关同口径）。
+  final bool enabled;
+
   const VisualizerLyricsSourcePicker({
     super.key,
     required this.value,
     required this.onChanged,
+    this.enabled = true,
   });
 
   @override
@@ -183,7 +198,7 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
                 l.visualizerLyricsSource,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: labelOf(p, color: p.text),
+                style: labelOf(p, color: enabled ? p.text : p.textDim),
               ),
             ),
             const SizedBox(width: 6),
@@ -192,7 +207,10 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Container(
-          height: 38,
+          // UX-VIZ-09：minHeight 允许大字体撑高，触屏抬 44。
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(38),
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: p.panelRaised,
@@ -207,7 +225,10 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
               borderRadius: BorderRadius.circular(AuraRadius.sm),
               dropdownColor: p.panelRaised,
               icon: Icon(Icons.expand_more_rounded, size: 18, color: p.textDim),
-              style: TextStyle(fontSize: 12.5, color: p.text),
+              style: TextStyle(
+                fontSize: 12.5,
+                color: enabled ? p.text : p.textDim,
+              ),
               items: [
                 for (final source in LyricsSource.values)
                   DropdownMenuItem<LyricsSource>(
@@ -218,9 +239,11 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
                     ),
                   ),
               ],
-              onChanged: (next) {
-                if (next != null && next != value) onChanged(next);
-              },
+              onChanged: enabled
+                  ? (next) {
+                      if (next != null && next != value) onChanged(next);
+                    }
+                  : null,
             ),
           ),
         ),
@@ -259,10 +282,8 @@ class VisualizerDrawerOverlay extends StatelessWidget {
         duration: AuraDur.base,
         switchInCurve: AuraCurve.emphasized,
         switchOutCurve: Curves.easeInCubic,
-        layoutBuilder: (current, previous) => Stack(
-          fit: StackFit.expand,
-          children: [...previous, ?current],
-        ),
+        layoutBuilder: (current, previous) =>
+            Stack(fit: StackFit.expand, children: [...previous, ?current]),
         transitionBuilder: (child, animation) => FadeTransition(
           opacity: animation,
           child: SlideTransition(
@@ -299,9 +320,7 @@ class VisualizerDrawerOverlay extends StatelessWidget {
                   ),
                 ],
               )
-            : const SizedBox.shrink(
-                key: ValueKey('visualizer-drawer-closed'),
-              ),
+            : const SizedBox.shrink(key: ValueKey('visualizer-drawer-closed')),
       ),
     );
   }

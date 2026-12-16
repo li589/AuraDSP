@@ -175,7 +175,7 @@ class _AsioVirtualPanel extends StatelessWidget {
         Row(
           children: [
             SizedBox(
-              width: 104,
+              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
               child: Text(l.ioPhysicalOutput,
                   style: labelOf(p, size: 12, color: p.textDim)),
             ),

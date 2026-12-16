@@ -305,7 +305,7 @@ extension StateChain on AppModel {
     // （细审 #13）。预设 postApply 会先写字段再调本方法，这里统一矫正并下发 0。
     if (on && systemFxMode) {
       on = false;
-      postNotice('系统全局模式不支持 LiveProg，已保持关闭',
+      postNotice(l10n.noticeLiveProgUnsupportedSystemFx,
           level: NoticeLevel.warning);
     }
     lpEnabled = on;
@@ -347,7 +347,7 @@ extension StateChain on AppModel {
   void setLiveprogMcEnabled(bool on) {
     if (on && systemFxMode) {
       on = false;
-      postNotice('系统全局模式不支持多声道 LiveProg，已保持关闭',
+      postNotice(l10n.noticeLiveProgMcUnsupportedSystemFx,
           level: NoticeLevel.warning);
     }
     lpMcEnabled = on;
@@ -724,14 +724,67 @@ extension StateChain on AppModel {
     scheduleAutoSave();
   }
 
-  void loadConvolverIr(String path) {
+  void _trackResourcePathLoad(
+    String id,
+    String path, {
+    required bool remember,
+  }) {
+    // Root HAL 没有这里的 paramResult；APO 遥测没有逐文件代际。两者都
+    // 不登记“成功后记忆”，避免把接收成功或旧文件 ready 当成加载成功。
+    if (rootEffectAttached || audioMode == 'sysapo') return;
+    final queue = _pendingResourcePathLoads[id];
+    if (_toIso == null) {
+      // send() 在就绪前按 id 合并为最后一条，因此这里也只保留对应请求，
+      // 避免补发一个回执后留下一串永远等不到的旧队列项。
+      if (remember || (queue != null && queue.isNotEmpty)) {
+        _pendingResourcePathLoads[id] = [
+          (path: path, remember: remember, acked: false),
+        ];
+      }
+      return;
+    }
+    if (queue == null && !remember) return;
+    final list = queue ?? <({String path, bool remember, bool acked})>[];
+    list.add((path: path, remember: remember, acked: false));
+    _pendingResourcePathLoads[id] = list;
+  }
+
+  /// 本地/桥引擎 getParams 的 ready 确认。ack 之前的 true 可能是上一份
+  /// 文件的陈旧状态，不能用来确认本次选择；false 不动队列。APO 遥测
+  /// 没有逐文件代际，不在此调用，避免把旧文件 ready 误记为新选择成功。
+  void confirmResourcePathReady(String id, bool ready) {
+    if (!ready) return;
+    final queue = _pendingResourcePathLoads[id];
+    if (queue == null || queue.isEmpty || !queue.first.acked) return;
+    final request = queue.removeAt(0);
+    if (queue.isEmpty) _pendingResourcePathLoads.remove(id);
+    final currentPath = switch (id) {
+      ParamId.convIrPath => convIrPath,
+      ParamId.ddcLoad => ddcPath,
+      _ => null,
+    };
+    if (request.remember && request.path == currentPath) {
+      final slot = id == ParamId.convIrPath
+          ? PathMemory.slotConvolverIr
+          : PathMemory.slotDdcVdc;
+      PathMemory.recordPick(slot, request.path);
+    }
+  }
+
+  void loadConvolverIr(String path, {bool rememberOnSuccess = false}) {
     convIrPath = path;
+    _trackResourcePathLoad(
+      ParamId.convIrPath,
+      path,
+      remember: rememberOnSuccess,
+    );
     // 字符串参数复用 setParamStr 通道；meta 由 paramResult→getParams 回读
     send({'cmd': 'setParamStr', 'id': ParamId.convIrPath, 'text': path});
     scheduleAutoSave();
   }
 
   void clearConvolver() {
+    _trackResourcePathLoad(ParamId.convIrPath, '', remember: false);
     // [PATCHED-AuraDSP P-032] 清除 IR **不再关掉效果器开关**。此前的行为
     // 是"点清除 → 开关自动关闭 → 卡片收起"，用户无法"先备着、等文件就位再
     // 用"。用户明确要求：无文件时回到"未加载"界面、效果内部直通
@@ -790,11 +843,12 @@ extension StateChain on AppModel {
     } catch (e, st) {
       swallow(e, st);
       ddcFileName = path.split(RegExp(r'[\\/]')).last;
-      ddcDetails = '已加载校准文件';
+      ddcDetails = l10n.noticeDdcLoaded;
     }
   }
 
   void clearVdc() {
+    _trackResourcePathLoad(ParamId.ddcLoad, '', remember: false);
     // [用户实测 2026-11-29] DDC 此前没有任何清除入口。空路径串两条通道
     // 都会卸载（主引擎 set_ddc_load('') → DDCClear；APO str 槽 → 同），
     // 引擎卸载后回读自然把 ready/文件名镜像回「未加载」。
@@ -809,8 +863,13 @@ extension StateChain on AppModel {
     scheduleAutoSave();
   }
 
-  void loadVdc(String path) {
+  void loadVdc(String path, {bool rememberOnSuccess = false}) {
     ddcPath = path;
+    _trackResourcePathLoad(
+      ParamId.ddcLoad,
+      path,
+      remember: rememberOnSuccess,
+    );
     parseVdcMetadata(path);
     send({'cmd': 'setParamStr', 'id': ParamId.ddcLoad, 'text': path});
     // D3：字符串参数走 meta 通道，不主动 getParams 的话 ddcReady 永远不会

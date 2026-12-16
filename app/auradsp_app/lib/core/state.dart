@@ -51,12 +51,14 @@ import 'plugins/plugin_manager.dart';
 import 'error_sink.dart';
 import 'io/resource_gate.dart';
 import 'param_schema.dart';
+import 'path_memory.dart';
 import 'ports/null_ports.dart';
 import 'presets.dart';
 import 'session_memory.dart';
 import 'vaio_boot_guard.dart';
 import 'theme.dart';
 import 'visualizer_types.dart';
+import '../l10n/gen/app_localizations.dart';
 
 part 'state/state_models.dart';
 part 'state/state_core.dart';
@@ -270,6 +272,11 @@ class AppModel extends ChangeNotifier {
   /// 覆盖新状态）。桌面端不使用。
   Timer? _testSourcePollTimer;
   int _testSourceGen = 0;
+
+  /// 桌面 isolate 测试源请求代际。每次 setSource（含 stop/换源）递增，
+  /// 与仅用于可视化过滤的 [_vizGeneration] 分开；playing/sourcepos/
+  /// sourceStartFailed 必须匹配当前值，旧源失败不得回滚新源。
+  int _sourceReqId = 0;
 
   // P3: 全链路数据驱动参数体系：强类型 Spec 动态存储与访问器
   final Map<String, dynamic> _paramValues = {};
@@ -1383,6 +1390,11 @@ class AppModel extends ChangeNotifier {
   bool presetDirty = false;
   String? convIrPath;
   String? ddcPath;
+
+  /// 资源文件加载待确认项。paramResult 成功只表示接收/本地调用成功，
+  /// 还要等 ready 回读（APO 为遥测）确认后才更新旧 PathMemory。
+  final Map<String, List<({String path, bool remember, bool acked})>>
+      _pendingResourcePathLoads = {};
   String? ddcFileName;
   String? ddcDetails;
   double _lastStereoMix = 0.5;
@@ -1522,6 +1534,11 @@ class AppModel extends ChangeNotifier {
 
   AuraThemeId themeId = AuraThemeId.auraDark;
   Locale locale = const Locale('zh');
+
+  /// UX-X-01：state 层无 BuildContext，按当前 locale 同步取文案
+  /// （lookupAppLocalizations 为 gen 的同步查表）。通知/错误文案
+  /// 一律经此走 l10n，禁止再拼硬编码中文。
+  AppLocalizations get l10n => lookupAppLocalizations(locale);
   // 注：延迟档（ADR-002）已由 ADR-006 撤销，不再有 latencyMode。
   // 延迟改为纯测量展示（组件级徽标 + 底栏总延迟），任何效果都可自由使能。
 
@@ -1801,6 +1818,14 @@ class AppModel extends ChangeNotifier {
   /// 已足够（架构/插值切换只改曲线前缀，不下发独立参数）。
   final List<Map<String, dynamic>> sentStrParamsForTesting = [];
 
+  /// testing 模式记录 source/sourcepause/sourceseek，供请求 id 与
+  /// 传输命令行为测试直接断言；生产环境不产生此列表写入。
+  @visibleForTesting
+  final List<Map<String, dynamic>> sentSourceCommandsForTesting = [];
+
+  @visibleForTesting
+  int get debugSourceReqId => _sourceReqId;
+
   /// ChangeNotifier 保护成员的库内转发。
   ///
   /// 拆分后 AppModel 的方法迁入 `extension ... on AppModel`（part 文件），
@@ -1936,7 +1961,7 @@ class AppModel extends ChangeNotifier {
     pluginManager = PluginManager(
       // APP1-17：走 send() 统一暂存口径，不再直发 _toIso。
       commandSender: (msg) => send(msg),
-    );
+    )..locale = locale;
     // F-3：启动即同步 VB 多总线标志（配置里已是 vbcallback 时，-1 路
     // 从一开始就不是合法路——不能等首次模式切换才生效）。
     pluginManager.setVbMultiBus(audioMode == 'vbcallback');

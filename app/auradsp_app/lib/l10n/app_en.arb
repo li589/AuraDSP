@@ -687,8 +687,7 @@
   "aboutDonatePlaceholder": "Donation link and QR code are not configured yet; they will appear here.",
   "aboutUsageCoreDsp": "Core DSP",
   "aboutUsageLinux": "Linux backend",
-  "aboutUsageAndroid": "Android approach",
-  "aboutUsageRewrite": "Modern rewrite",
+  "aboutUsageAndroid": "Android implementation",
   "aboutUsagePluginHost": "Plugin host",
   "aboutUsagePluginStandard": "Plugin standard",
   "aboutUsagePluginCompat": "Plugin compatibility",
@@ -789,7 +788,7 @@
   "visualizerStyleAurora": "Aurora Ribbon",
   "visualizerStyleTunnel": "Neon Tunnel",
   "visualizerStyleHarmonicWarp": "Harmonic Warp",
-  "visualizerStyleMilkdrop": "MilkDrop",
+  "visualizerStyleMilkdrop": "MilkDrop (Simulated)",
   "visualizerStyleFluid": "Fluid Dynamics",
   "visualizerStyleTornado": "Particle Tornado",
   "visualizerStyleNebulaFlow": "Nebula",
@@ -805,7 +804,7 @@
   "visualizerEngineNativeActive": "libprojectM Hardware Accelerated",
   "visualizerEngineFallbackActive": "Built-in Procedural Simulation",
   "visualizerDrawerSectionStyle": "Visualizer Style & Presets",
-  "visualizerMilkdropPresetEmpty": "Import .milk preset scripts or folders using the buttons above",
+  "visualizerMilkdropPresetEmpty": "Import .milk preset scripts or folders using the buttons below",
   "visualizerMilkdropPresetBuiltin": "Built-in",
   "visualizerThemeSystem": "System Theme",
   "visualizerThemeNeonCyber": "Cyber Neon",
@@ -828,7 +827,7 @@
   "lpErrInitSyntax": "Syntax error in @init section",
   "lpErrSampleMissing": "Missing @sample section",
   "lpErrSampleSyntax": "Syntax error in @sample section",
-  "lpBlockedByLint": "Fix the flagged structural issues first",
+  "lpBlockedByLint": "Fix the highlighted structural problems before compiling",
   "lpCodeMismatch": "Preset was saved with different script code; slider values may not match",
   "lpCompiling": "Compiling…",
   "lpCompileTook": "Last compile took {t}",
@@ -854,7 +853,7 @@
   "lpRenameTitle": "Rename script",
   "lpCompiledIdle": "Click Apply in toolbar to run",
   "lpLibraryEmpty": "Library is empty — save current code with the name field below",
-  "lpSave": "Save to library",
+  "lpSave": "Saved to library",
   "lpApoDialogTitle": "Import EqualizerAPO Preset (.txt)",
   "lpApoDialogDesc": "Convert EqualizerAPO / Peace parametric EQ text into a high-performance EEL2 script",
   "lpApoOpenFile": "Open .txt file",
@@ -1339,7 +1338,7 @@
       }
     }
   },
-  "plugMountEmptyHint": "Pick an installed VST3 / CLAP plugin from the library list below to load",
+  "plugMountEmptyHint": "Pick an installed VST3 / CLAP / VST2 plugin from the library list below to load",
   "plugMountedTitleNamed": "Currently Loaded Plugin (Slot {n}): {name}",
   "@plugMountedTitleNamed": {
     "placeholders": {
@@ -1620,7 +1619,7 @@
   "lpConfirmDiscardBody": "The current script has unsaved modifications. Loading new content will discard these changes. Proceed?",
   "lpConfirmDiscardAction": "Discard & Load",
   "lpConsoleClear": "Clear Output",
-  "lpExpandEditor": "Expand",
+  "lpExpandEditor": "Fullscreen editor",
   "lpCollapseEditor": "Collapse",
   "lpUncompiled": "Uncompiled edits",
   "lpRunningOldCode": "Running previous code",
@@ -1630,10 +1629,10 @@
   "lpTitleEditor": "EEL2 Editor",
   "lpTargetStereo": "Stereo Script",
   "lpTargetMultichannel": "Multichannel Script",
-  "lpMcApoUnsupported": "Multichannel scripts are unavailable in System APO mode (script code is not part of the APO parameter block)",
+  "lpMcApoUnsupported": "Multichannel scripts are unavailable in System APO mode",
   "lpMcHint": "Runs in multichannel mode (channels > 2); reads/writes all 8 channels spl0..spl7",
   "lpBtnApplied": "Applied",
-  "lpBtnUnapplied": "Unapplied",
+  "lpBtnUnapplied": "Apply",
   "lpBtnCompile": "Compile",
   "lpTooltipCompileFirst": "Code modified; compile before applying",
   "lpMenuFile": "File",
@@ -1660,10 +1659,10 @@
   "lpEditFormat": "Format Code",
   "lpEditScrollToTop": "Scroll to Top",
   "lpBtnLibrary": "Script Library",
-  "lpLibDialogTitle": "EEL2 Script Library & Directory Manager",
+  "lpLibDialogTitle": "EEL2 Script Library",
   "lpLibOpenInExplorer": "Browse in File Manager",
   "lpLibDirInvalid": "Directory does not exist or is invalid",
-  "lpLibSaveCurrent": "Save Current Script to Library",
+  "lpLibSaveCurrent": "Save current",
   "lpSlidersCollapse": "Collapse Panel",
   "lpSlidersExpand": "Expand Panel",
   "lpTabScriptSliders": "Script Sliders",
@@ -1678,7 +1677,7 @@
   "lpTooltipUnapplyToCompile": "Compilation disabled while applied; unapply first",
   "lpLibSystemInitial": "<System Default>",
   "lpLibDirs": "Script Directories",
-  "lpLibScriptList": "Script List",
+  "lpLibScriptList": "Script list",
   "lpApoParseError": "Syntax issue on line {line}: {error}",
   "@lpApoParseError": {
     "placeholders": {
@@ -1815,5 +1814,516 @@
   "androidEngineReadyStatus": "Local engine ready (Rootless capture can start)",
   "androidEngineLoadingStatus": "Initializing local DSP core",
   "visualizerPrevPreset": "Previous preset",
-  "visualizerNextPreset": "Next preset"
+  "visualizerNextPreset": "Next preset",
+  "libShellSectionDir": "Directories",
+  "libShellSectionItems": "Items",
+  "libShellImportDir": "Import folder",
+  "libShellNoDir": "No directories configured",
+  "libShellNoEntry": "No resources available",
+  "libShellNoMatch": "No matching resources",
+  "libShellSearchHint": "Search",
+  "libShellRemoveDir": "Remove this directory",
+  "libShellOpenDir": "Browse in file manager",
+  "libShellDirInvalid": "Directory missing or invalid",
+  "libShellDirAlreadyAdded": "Directory is already in the list",
+  "libShellBuiltinTag": "Built-in",
+  "libShellUserTag": "User",
+  "libShellSourceBuiltin": "Built-in",
+  "libShellSourceUser": "User",
+  "libShellSkipped": "{n} oversized or corrupt files skipped",
+  "libShellAddDirTitle": "Import folder",
+  "libResKindDdc": "VDC filter",
+  "libResKindIr": "Impulse response (IR)",
+  "libResKindGeneric": "Resource library",
+  "lpLibUserDir": "External folder",
+  "lpLibLocalDir": "Local library",
+  "noticeEngineNotReady": "The engine isn't ready yet — try again in a moment",
+  "noticeExclusiveUnavailableVolume": "Exclusive mode unavailable: media volume is 0, or notification/alarm streams are muted. Raise media volume above 0, turn off mute/vibrate, then retry",
+  "noticeExclusiveStartedAlarm": "Exclusive processing started (notification stream is limited by DND/mute; processed audio uses the alarm stream)",
+  "noticeExclusiveStarted": "Exclusive processing of system audio started",
+  "noticeCaptureSelectedApps": "Processing selected apps started (Shizuku)",
+  "noticeCaptureSystemAudio": "Processing system audio started",
+  "noticeCapturePermissionDenied": "Capture permission not granted — staying in bypass",
+  "noticeCaptureStartFailed": "Couldn't start capture: {error}",
+  "noticeSystemProcessingStopped": "System-level processing stopped — original audio restored",
+  "noticeRootClassicAttached": "System-wide audio taken over (Root classic mode)",
+  "noticeEnhancedOnAllApps": "Enhanced mode on: no app list set, so all apps will be processed. Tick apps to process only those",
+  "noticeEnhancedOnWaiting": "Enhanced mode on: waiting for a listed app to play",
+  "noticeEnhancedStillRunning": "Enhanced mode is still running (daemon)",
+  "noticeEnhancedSessionsJoined": "Enhanced mode: {n} app session(s) connected",
+  "noticeSessionListFailed": "Couldn't get the session list (su not responding)",
+  "noticeModeRootMissing": "No Root grant detected: allow AuraDSP to get su in your Root manager first",
+  "noticeModeModuleMissing": "System effect module not found: install the AuraDSP Engine (Magisk / KSU) module",
+  "noticeModeShizukuMissing": "Shizuku isn't ready — Shizuku mode unavailable",
+  "noticeRootEffectDenied": "The system refused the effect attach request — original audio kept",
+  "noticeRootEffectUnsupported": "This system doesn't support that effect attach method — original audio kept",
+  "noticeRootEffectFailed": "Couldn't attach the system effect ({code}) — original audio kept",
+  "noticeCaptureProjectionStopped": "The system revoked capture — processing stopped",
+  "noticeCaptureMicDenied": "Microphone permission not granted — can't capture system audio",
+  "noticeCaptureUnsupportedApi": "System version too old for in-app capture (Android 10+ required)",
+  "noticeCaptureBadArgs": "Capture parameters were invalid — aborted",
+  "noticeExclusiveMuteFailed": "Exclusive mode failed: couldn't zero the media volume — stopped (to avoid double audio)",
+  "noticeExclusiveUnavailableMuted": "Exclusive mode unavailable (notification/alarm streams muted) — stopped to avoid double audio",
+  "noticeExclusiveLost": "Exclusive mode lost (output stream muted) — processing stopped, original audio restored (to avoid double audio)",
+  "noticeCaptureEngineChannels": "Engine channel count isn't stereo ({code}) — can't join capture",
+  "noticeCaptureAudioDevice": "Couldn't open the system audio device: {code}",
+  "noticeCapturePumpFailed": "Audio pump error — stopped: {code}",
+  "noticeCaptureFailed": "Capture failed: {code}",
+  "noticeSystemFxStopped": "System-wide effect stopped — original audio restored",
+  "noticeSystemFxStoppedIgnored": "System-wide effect stopped (release error ignored)",
+  "noticeSystemFxNeedsApi28": "System-wide mode unavailable: Android 9 (API 28) or later required",
+  "noticeSystemFxEnabled": "System-wide effect enabled (in-place processing, no double audio). Only EQ/bass/compressor/limiter apply; it conflicts with other global effect apps such as Poweramp EQ and Wavelet",
+  "noticeSystemFxAttachFailed": "Couldn't attach the system-wide effect: {error}",
+  "noticeSystemFxLost": "System-wide effect stopped working: {error}",
+  "noticeSystemFxUnknownError": "Unknown error",
+  "noticeSystemFxUnsupportedApi": "System version too old (Android 9+ required)",
+  "noticeSystemFxNoControl": "The system didn't grant effect control (another effect app may hold it)",
+  "noticeSystemFxConfigInvalid": "Parameter config rejected by the system: {code}",
+  "noticeSystemFxPermission": "The system refused the attach (this device doesn't allow regular apps to attach global effects)",
+  "noticeShizukuGranted": "Shizuku authorized",
+  "noticeShizukuDenied": "Shizuku authorization didn't pass — Shizuku mode unavailable",
+  "noticeExclusiveFallbackShizuku": "Shizuku isn't ready — processing all apps in plain Rootless mode",
+  "noticeApoFileEffectsOff": "Entered System APO mode: convolution reverb and DDC need external files and can't load in this mode, so they were turned off",
+  "noticeApoDetachBeforeSwitchFailed": "Couldn't detach System APO before switching modes — staying in System APO mode",
+  "noticeApoDetachBeforeSwitchFailedDetail": "Couldn't detach System APO before switching modes — staying in System APO mode: {error}",
+  "noticeMonitorOverlapBlocked": "Monitor device overlaps the input device — mirroring blocked to prevent feedback howl",
+  "noticeVaioMissingOutput": "No AuraVAIO virtual sound card endpoint found — can't output via VAIO. Check the driver is installed",
+  "noticeSameEndpointBlocked": "Input and output are the same endpoint; loopback would howl — capture chain start blocked",
+  "noticeSameEndpointStopped": "Input and output are the same endpoint; loopback would howl — capture chain stopped",
+  "noticeDefaultDeviceSameEndpoint": "The system default device changed and input/output became the same endpoint — capture chain stopped to prevent feedback",
+  "noticeRemovedDevicesReset": "Removed device(s) ({names}) were switched back to the default device",
+  "noticeVaioDriverRestart": "AuraVAIO driver installed; the old driver is still in memory — restart the PC for the new driver to fully take effect",
+  "noticeApoAutoAttached": "System APO auto-attached to the last used device",
+  "noticeApoAutoAttachIncomplete": "System APO auto-attach didn't finish — attach manually in Settings",
+  "noticeApoEndpointFallback": "The selected APO endpoint is gone — fell back to the attached endpoint \"{name}\"",
+  "noticeApoAllAttached": "All ticked endpoints are already attached",
+  "noticeApoAttachedCount": "Attached {n} endpoint(s)",
+  "noticeApoAttachSummary": "Attach-all done: {ok} succeeded, {fail} failed",
+  "noticeApoAttachSummaryShort": "Attach-all: {ok} succeeded, {fail} failed",
+  "noticeApoNoCrossedToDetach": "No crossed endpoints to detach: first mark the attached endpoints you want to detach with a cross",
+  "noticeApoDetachedCount": "Detached {n} endpoint(s)",
+  "noticeApoDetachSummary": "Detach-all done: {ok} succeeded, {fail} failed",
+  "noticeApoToolMissing": "apo_config.exe driver tool not found",
+  "noticeApoStatusQueryFailed": "APO status query failed (script produced no valid output)",
+  "noticeApoSelectEndpointFirst": "Select the audio endpoint to attach first",
+  "noticeApoAttachException": "System APO attach error: {error}",
+  "noticeApoDetachException": "System APO detach error: {error}",
+  "noticeLiveProgUnsupportedSystemFx": "LiveProg isn't supported in system-wide mode — kept off",
+  "noticeLiveProgMcUnsupportedSystemFx": "Multichannel LiveProg isn't supported in system-wide mode — kept off",
+  "noticeFileEffectUnavailableApo": "This effect needs an external file (convolution IR / DDC file) and isn't available in System APO mode",
+  "noticeEngineRestarted": "The engine restarted and system audio processing stopped — please turn it on again",
+  "noticeAsioTestSignalInvalid": "Test signal is invalid on an ASIO path: software injection isn't accepted when input or output goes through ASIO",
+  "noticeAndroidPreviewFailed": "Android preview failed to start: {error}",
+  "noticeVaioGuardSkipped": "The last session ended abnormally while the VAIO bridge was running, so VAIO bridge auto-start was skipped this time to avoid a crash loop. Re-select VAIO mode manually if you need it.",
+  "noticeApoFileTransitFailed": "System APO file-effect relay failed: {error}",
+  "noticeApoTelemetryAbsent": "System APO is attached but engine telemetry stays absent: if audio is playing with no processing, re-attach or check the driver (APO panel in Settings)",
+  "noticeApoEngineFaultPassthrough": "System APO engine fault — fell back to passthrough (no audio processing now)",
+  "noticeApoEngineLoadFailed": "System APO engine failed to load (stage {stage}, error {error}) — no audio processing now",
+  "noticeApoFileEffectLoadFailed": "System APO file effect failed to load: {error}",
+  "noticeApoWorkerStuck": "The System APO worker didn't exit in time — resources kept for safe cleanup",
+  "noticeAsioBridgeStopped": "ASIO bridge stopped: {note}",
+  "noticeAsioBridgeStartFailed": "ASIO bridge failed to start: {note}",
+  "noticeVaioBridgeStopped": "VAIO bridge stopped: {note}",
+  "noticeVaioBridgeStartFailed": "VAIO bridge failed to start: {note}",
+  "noticeCaptureInterrupted": "Audio capture interrupted (device disconnected or busy) — capture chain stopped",
+  "noticeCaptureRateMismatch": "The output device refuses the current engine sample rate — capture chain not started",
+  "noticeOutputOpenFailed": "Couldn't open the output device — capture chain not started",
+  "noticeCaptureDeviceOpenFailed": "Couldn't open the capture device — capture chain not started",
+  "noticePdcAutoOff": "Plugin delay compensation (PDC) turned off automatically: delay line allocation failed",
+  "noticePluginFaultBypassed": "Plugin fault (slot {slot}: {category}) — bypassed automatically. Tap the slot's bypass to retry loading",
+  "noticeIsolatedEditorFailed": "Isolated editor failed to open (slot {slot}): state sync failed, parameters unchanged. Retry, or close other editors and reopen",
+  "noticePluginStateTooLargeApo": "Plugin state exceeds the 512KB limit — couldn't sync to System APO",
+  "noticePluginPresetSaveFailed": "Plugin preset failed to save (slot {slot})",
+  "noticePluginPresetLoadFailed": "Plugin preset failed to load (slot {slot})",
+  "noticeOutputDeviceRecovering": "Output device lost — trying to recover automatically…",
+  "noticeOutputDeviceRecovered": "Output device recovered",
+  "noticeAsioParamsTruncated": "ASIO parameters over the limit: {n} item(s) not sent to the DAW — reduce Liveprog sliders",
+  "noticePluginOpTimeout": "Plugin operation timed out with no reply — slot unlocked, you can retry.",
+  "noticePluginQuarantineBlocked": "{name} caused a crash when loaded before and is quarantined for safety. Tap Load again to force one attempt (it may crash again).",
+  "noticePluginIncompatible": "{name} isn't compatible with this AuraDSP version and can't be loaded.",
+  "noticePluginProbeCrashQuarantine": "The plugin crashed the host during pre-load probing ({error}) and was quarantined. Tap Load again to force one attempt (it may crash again).",
+  "noticePluginPackageExpanded": "Expanded \"{name}\": {n} plugin(s) in the package — loading the first one this time.",
+  "noticePluginCrashQuarantined": "A plugin crashed while loading last time and was quarantined automatically to prevent another crash.",
+  "noticePluginEditorCrashQuarantined": "{n} plugin(s) crashed after opening their editor last time and were recorded in quarantine; they can still load, with safe teardown on close.",
+  "noticePluginUnloadCrashQuarantined": "{n} plugin(s) caused a crash while unloading last time and were recorded in quarantine; they can still load, and their own teardown will be skipped on unload.",
+  "noticePluginFileMissing": "Plugin file doesn't exist or was moved: {name}. Rescan plugins, or re-add its location under Custom search folders.",
+  "noticePluginLoadFailedDetail": "Plugin failed to load: {name}. The file exists but the engine couldn't initialize it — maybe an incompatible format, wrong bitness, or a damaged file.",
+  "noticePluginScanAborted": "Scan interrupted: a plugin didn't respond while reading metadata (skipped after timeout) — last scan results kept. You can turn off Deep scan and retry.",
+  "noticePluginFaultNotFound": "Plugin file not found",
+  "noticePluginFaultUnreadable": "Plugin file unreadable",
+  "noticePluginFaultArchMismatch": "Plugin architecture mismatch",
+  "noticePluginFaultInitCrash": "Plugin crashed during initialization",
+  "noticePluginFaultProcessCrash": "Plugin crashed during processing",
+  "noticePluginFaultEntryMissing": "Plugin entry point missing",
+  "noticePluginFaultLoadFailed": "Plugin failed to load",
+  "noticeAudioEndpointFallback": "Audio endpoint ({suffix})",
+  "noticeDdcLoaded": "Calibration file loaded",
+  "libShellRemoveDirConfirmTitle": "Remove this folder?",
+  "libShellRemoveDirConfirmBody": "This only removes it from the list; files on disk are kept.",
+  "libRemove": "Remove",
+  "libResetAllConfirmBody": "All values on this tab will return to their defaults.",
+  "libUndo": "Undo",
+  "libReplacedCount": "Replaced {n} occurrence(s)",
+  "@libReplacedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "libSnippetInserted": "Snippet inserted",
+  "libEditorFontSmaller": "Decrease font size",
+  "libEditorFontBigger": "Increase font size",
+  "libLnCol": "[{line}, {col}]",
+  "@libLnCol": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "col": {
+        "type": "int"
+      }
+    }
+  },
+  "libSliderValueInput": "Enter value",
+  "libSliderValueRange": "Range {min} – {max}",
+  "@libSliderValueRange": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "libConsoleCleared": "Output cleared.",
+  "libConsoleErrorExit": "[ERROR] Exit code: {code}",
+  "@libConsoleErrorExit": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "libConsoleOk": "[OK] Script compiled successfully. Real-time audio stream ready.",
+  "libConsoleSlidersBound": "Sliders bound: {list}",
+  "@libConsoleSlidersBound": {
+    "placeholders": {
+      "list": {
+        "type": "String"
+      }
+    }
+  },
+  "libDspFault": "DSP FAULT",
+  "libDspBypass": "DSP BYPASS",
+  "libDspActive": "DSP ACTIVE",
+  "libDspStandby": "DSP STANDBY",
+  "libPdcLabel": "PDC",
+  "libLatProbing": "↻ Measuring",
+  "libLatZeroTip": "Zero algorithmic latency (pass-through / real-time)",
+  "libShellCommonGroup": "Root folder",
+  "libShellSaveNameHint": "my-script",
+  "libShellLoadFailed": "Failed to load the list",
+  "libRetry": "Retry",
+  "libClear": "Clear",
+  "libApoExample": "Example",
+  "libEditorExpandHeight": "Expand editor",
+  "libManualCatLanguage": "Language & Sections",
+  "libManualCatRegisters": "Registers & Constants",
+  "libManualCatMath": "Math & Transcendentals",
+  "libManualCatMemory": "Vectors & Memory",
+  "libManualCatSpectral": "FFT & Spectral DSP",
+  "libManualCatFilter": "Filters & Audio DSP",
+  "libManualCatMatrix": "Linear Algebra & Solvers",
+  "libManualCatAudioIo": "Audio File I/O",
+  "libManualCatSystem": "System & Utilities",
+  "libManualEnglishNote": "Manual text is currently in English",
+  "libPathBrowseFailed": "Could not open the system picker; please type the path",
+  "libChoiceMustPick": "Please make a choice first",
+  "libCompileEmpty": "The script is empty; write some code before compiling",
+  "libScrollLeft": "Scroll categories left",
+  "libScrollRight": "Scroll categories right",
+  "libDropdownSelect": "Please select",
+  "libShellLockedTip": "Built-in, read-only",
+  "libChannelFL": "Front Left",
+  "libChannelFR": "Front Right",
+  "libChannelC": "Center",
+  "libChannelLFE": "Low Frequency Effects",
+  "libChannelSL": "Surround Left",
+  "libChannelSR": "Surround Right",
+  "libChannelBL": "Back Left",
+  "libChannelBR": "Back Right",
+  "shellPresetOverwriteTitle": "Overwrite preset?",
+  "shellPresetOverwriteBody": "A user preset named \"{name}\" already exists and will be overwritten. Continue?",
+  "@shellPresetOverwriteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shellPresetOverwriteAction": "Overwrite",
+  "shellPresetDiscardTitle": "Discard typed name?",
+  "shellPresetDiscardBody": "The save box still has an unsaved preset name; closing will lose it. Continue?",
+  "shellPresetDiscardAction": "Discard",
+  "shellChainOpenStage": "Open this effect",
+  "shellSpectrumRange": "Range",
+  "shellSpectrumToPolyline": "Switch to polyline mode",
+  "shellSpectrumToSmooth": "Switch to smooth curve mode",
+  "shellChannelAll": "All",
+  "shellVbBus": "VB bus:",
+  "shellPdcLatency": "Latency: {value} ms",
+  "@shellPdcLatency": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "shellFlowTitle": "Global signal flow order",
+  "shellFlowActive": "{count} active",
+  "@shellFlowActive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowPlugins": "{count} plugins",
+  "@shellFlowPlugins": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowBypassed": "{count} bypassed",
+  "@shellFlowBypassed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowCollapse": "Collapse panel",
+  "shellFlowExpand": "Show panorama",
+  "shellFlowReset": "{count}% reset",
+  "@shellFlowReset": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowGestureHint": "Drag to pan · scroll to zoom · double-tap to reset",
+  "shellPowerToBypass": "Tap to bypass (currently processing)",
+  "shellPowerToStart": "Tap to start processing (currently bypassed)",
+  "shellChainPinned": "Position fixed by engine",
+  "fxUndo": "Undo",
+  "fxApply": "Apply",
+  "fxValueRangeHint": "Range {min} – {max}",
+  "@fxValueRangeHint": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "fxSpatialStageTitle": "Virtual 5.0 soundstage",
+  "fxSpatialWidthRoom": "Width {w}% · Room {r}%",
+  "@fxSpatialWidthRoom": {
+    "placeholders": {
+      "w": {
+        "type": "String"
+      },
+      "r": {
+        "type": "String"
+      }
+    }
+  },
+  "fxSpatialEqLoudness": "Equal-loudness calibrated",
+  "fxTubeTransfer": "Transfer: {style}",
+  "@fxTubeTransfer": {
+    "placeholders": {
+      "style": {
+        "type": "String"
+      }
+    }
+  },
+  "fxTubeHarmonic": "Harmonic spectrum",
+  "fxTubeStyleTriode": "Triode",
+  "fxTubeStylePentode": "Pentode",
+  "fxTubeStyleTape": "Tape",
+  "fxCavityModel": "Acoustic cavity model · ",
+  "fxCavityActive": "Simulating",
+  "fxCavityStandby": "Standby",
+  "fxCavityHud": "RT60 ~{rt}s · Diff {diff}% · Damp {damp}%",
+  "@fxCavityHud": {
+    "placeholders": {
+      "rt": {
+        "type": "String"
+      },
+      "diff": {
+        "type": "String"
+      },
+      "damp": {
+        "type": "String"
+      }
+    }
+  },
+  "fxCavityHudCompact": "RT60 ~{rt}s · Damp {damp}%",
+  "@fxCavityHudCompact": {
+    "placeholders": {
+      "rt": {
+        "type": "String"
+      },
+      "damp": {
+        "type": "String"
+      }
+    }
+  },
+  "fxCavityRoom": "Room {room}x",
+  "@fxCavityRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "fxCavityVol": "Vol ~{vol}m³ · Spread {spread}%",
+  "@fxCavityVol": {
+    "placeholders": {
+      "vol": {
+        "type": "String"
+      },
+      "spread": {
+        "type": "String"
+      }
+    }
+  },
+  "fxIrLinear": "Linear",
+  "fxIrLogDb": "Log dB",
+  "fxGateLabel": "Gate",
+  "fxLimitLabel": "Limit",
+  "fxOn": "On",
+  "fxOff": "Off",
+  "fxAgcState": "AGC: {state}",
+  "@fxAgcState": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "fxEqFirInterp": "FIR · {interp}",
+  "@fxEqFirInterp": {
+    "placeholders": {
+      "interp": {
+        "type": "String"
+      }
+    }
+  },
+  "fxTubeMixComp": "Mix {mix}% · Comp {comp} dB",
+  "@fxTubeMixComp": {
+    "placeholders": {
+      "mix": {
+        "type": "String"
+      },
+      "comp": {
+        "type": "String"
+      }
+    }
+  },
+  "fxHqOversampling": "2x HQ Oversampling",
+  "fxDyneqAttackLabel": "{band} Attack",
+  "@fxDyneqAttackLabel": {
+    "placeholders": {
+      "band": {
+        "type": "String"
+      }
+    }
+  },
+  "fxDyneqReleaseLabel": "{band} Release",
+  "@fxDyneqReleaseLabel": {
+    "placeholders": {
+      "band": {
+        "type": "String"
+      }
+    }
+  },
+  "fxSelectedSuffix": " (Selected)",
+  "fxArbmagCustomHint": "Edit custom curve code in the advanced section",
+  "fxClipboardEmpty": "Clipboard is empty, nothing to paste",
+  "fxSystemFxBlocked": "Unavailable in system-effects mode; settings are kept",
+  "fxCompWeight": "Weight",
+  "fxEqInterpFirOnly": "FIR mode only",
+  "fxExciterModeTanh": "Mode: tanh (fixed)",
+  "vizResetConfirmTitle": "Reset settings?",
+  "vizResetConfirmBody": "Tuning parameters will return to factory defaults. This cannot be undone.",
+  "vizResetFollowGlobalBody": "This style's custom settings will be cleared and it will follow the global settings again. This cannot be undone.",
+  "vizLyricsBackToCurrent": "Back to current line",
+  "vizMilkdropLooseCategory": "Imported files",
+  "vizUnknownPreset": "Untitled preset",
+  "vizNoLyricsLoaded": "No lyrics loaded",
+  "vizLrcLoadFailed": "That lyrics file couldn't be read — try another .lrc file",
+  "vizMilkdropImportEmpty": "No .milk presets found in that folder",
+  "vizNoAudioHint": "Play some music and this stage comes alive; if it stays still, check the engine is on",
+  "vizDisplayGoStage": "Tap for app fullscreen",
+  "vizDisplayGoImmersive": "Tap for visualizer-only fullscreen",
+  "vizDisplayGoRestore": "Tap to restore standard layout",
+  "setUxConfirmResetTitle": "Restore default settings?",
+  "setUxConfirmResetBody": "All settings return to their defaults and the current configuration is overwritten. This cannot be undone. Presets and plugin files are not affected.",
+  "setUxConfirmClearTitle": "Clear session memory?",
+  "setUxConfirmClearBody": "The next launch uses default settings instead of restoring the last session. This cannot be undone.",
+  "setUxConfirmApoDetachTitle": "Detach the marked APO endpoints?",
+  "setUxConfirmApoDetachBody": "Endpoints marked with a cross will have the system effects hook removed and their original driver configuration restored; those devices will no longer have global effects.",
+  "setUxConfirmDriverTitle": "Uninstall the virtual sound card driver?",
+  "setUxConfirmDriverBody": "Virtual sound card mode becomes unavailable after uninstalling; you can reinstall later. A system elevation prompt follows.",
+  "setUxConfirmAsioTitle": "Unregister the ASIO driver?",
+  "setUxConfirmAsioBody": "Host apps will no longer see the AuraDSP ASIO device; you can register it again later. A system elevation prompt follows.",
+  "setUxConfirmRemoveDirTitle": "Remove this scan folder?",
+  "setUxConfirmRemoveDirBody": "Plugins in {path} will no longer be scanned. The folder and its files are not deleted.",
+  "@setUxConfirmRemoveDirBody": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "setUxClearSearch": "Clear search",
+  "setUxClose": "Close",
+  "setUxOk": "Got it",
+  "setUxPathCopied": "Path copied",
+  "setUxCopyPath": "Copy path",
+  "setUxDiagFmtResyncs": "Format resyncs",
+  "setUxDiagPhaseResyncs": "Phase corrections",
+  "setUxDiagParamsFailed": "Failed parameter updates",
+  "setUxDiagProc": "Process calls {proc} · in {input} · out {output} · max diff {diff}",
+  "@setUxDiagProc": {
+    "placeholders": {
+      "proc": {
+        "type": "String"
+      },
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      },
+      "diff": {
+        "type": "String"
+      }
+    }
+  },
+  "setUxApoStateNone": "Not attached; tap to queue for attach",
+  "setUxApoStateQueued": "Queued for attach; tap to cancel",
+  "setUxApoStateAttached": "Attached and active; tap to mark for detach",
+  "setUxApoStateLocked": "Marked for detach; tap to unmark",
+  "setUxModeUnavailableRoot": "This mode needs root, which was not detected on this device.",
+  "setUxModeUnavailableModule": "This mode needs the companion module installed first.",
+  "setUxModeUnavailableShizuku": "This mode needs Shizuku running and authorized."
 }

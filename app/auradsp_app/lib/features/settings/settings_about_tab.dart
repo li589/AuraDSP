@@ -64,12 +64,6 @@ final List<_RefProject> _kRefProjects = [
     license: 'GPL-3.0',
   ),
   (
-    usage: (l) => l.aboutUsageRewrite,
-    name: 'ViPERFX_RE',
-    url: 'https://github.com/AndroidAudioMods/ViPERFX_RE',
-    license: 'GPL-3.0',
-  ),
-  (
     usage: (l) => l.aboutUsagePluginHost,
     name: 'element',
     url: 'https://github.com/kushview/element',
@@ -171,7 +165,12 @@ List<Widget> buildAboutTab(BuildContext context, AppModel model) {
                 children: [
                   Text(title, style: labelOf(p)),
                   const SizedBox(height: 2),
-                  Text(url, style: monoOf(p, size: 10, color: p.accent)),
+                  Text(
+                    url,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: monoOf(p, size: 10, color: p.accent),
+                  ),
                 ],
               ),
             ),
@@ -189,7 +188,11 @@ List<Widget> buildAboutTab(BuildContext context, AppModel model) {
   /// 参考项目行：第一行「用途: 项目名」，第二行只读链接；
   /// 最右为跳转按钮，其左侧是协议（用户 2026-12-04 裁定）。
   Widget refRow(_RefProject project) {
-    return Padding(
+    // UX-SET-06：整行可点与链接行统一，URL 省略不挤行。
+    return InkWell(
+      onTap: () => _openAboutLink(context, model, l, project.url),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
@@ -199,7 +202,12 @@ List<Widget> buildAboutTab(BuildContext context, AppModel model) {
               children: [
                 Text('${project.usage(l)}: ${project.name}', style: labelOf(p)),
                 const SizedBox(height: 2),
-                Text(project.url, style: monoOf(p, size: 10, color: p.accent)),
+                Text(
+                  project.url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: monoOf(p, size: 10, color: p.accent),
+                ),
               ],
             ),
           ),
@@ -231,6 +239,7 @@ List<Widget> buildAboutTab(BuildContext context, AppModel model) {
             ),
           ),
         ],
+      ),
       ),
     );
   }

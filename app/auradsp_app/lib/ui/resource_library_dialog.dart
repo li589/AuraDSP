@@ -1,241 +1,234 @@
-// resource_library_dialog.dart — 通用「资源库」选择对话框。
+// resource_library_dialog.dart — VDC / 卷积脉冲「资源库」选择对话框。
 //
-// 业主口径（2026-12-15）：
-//   「DDC 和卷积脉冲文件仅选择对话框，应该将这个选择对话框改成完整的"库"
-//    界面以提供完整的多目录管理（内置目录禁止移除，像脚本库一样）和加载
-//    能力。」
+// 业主口径（2026-12-15 晚）：与 EEL2 脚本库共用同一套视觉结构
+// （基类 ui/resource_library_shell.dart），差异只有三点：
+//   * 显示「目录」小节标题（EEL2 不显示）
+//   * 不显示条目小节标题（EEL2 显示「脚本列表」）
+//   * 不启用「保存当前」：没有名称输入框、没有「保存当前」按钮
+// 底部固定一行：[导入目录] …… [关闭]。
 //
-// 四个资源种类（DDC / 卷积 / 脚本 / MilkDrop）共用这一套 UI：
-//   * 左侧：目录行（内置锁死 + 用户可增删）
-//   * 右侧：聚合条目列表（搜索、排序、大小/时间）
-//   * 底部：选择 / 取消
+// 目录构成：系统初始（App 指定默认，锁定）+ 安装内置（打包 resources，
+// 锁定）+ 用户添加（可移除）。
 //
-// 内置目录**恒在首位带锁图标**，不可移除——与脚本库一致。
+// 安全：目录/文件选择统一走 AuraPathPickerDialog 与 ResourcePicker。
+// Android 的 SAF 文件选择会把内容复制为真实缓存路径；目录树无真实路径，
+// 因此该平台隐藏系统目录选择按钮，但仍可手输 App 可访问的绝对路径。
+//
+// 文案：全部经 AppLocalizations，本文件不含任何硬编码文字。
 import 'package:material_ui/material_ui.dart';
 
-import '../core/design.dart';
+import '../core/io/builtin_dirs.dart';
+import '../core/notice.dart';
 import '../core/selection/resource_library.dart';
-import '../core/selection/resource_picker.dart';
+import '../core/state.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../platform/adapters.dart';
+import '../platform/platform_profile.dart';
+import 'path_picker_dialog.dart';
+import 'resource_library_shell.dart';
 
 /// 打开资源库对话框，返回选中的条目（取消返回 null）。
 Future<ResourceLibraryEntry?> showResourceLibraryDialog({
   required BuildContext context,
+  required AppModel model,
   required ResourceLibrarySpec spec,
   String? initialPath,
 }) {
+  final l = AppLocalizations.of(context)!;
   return showDialog<ResourceLibraryEntry>(
     context: context,
+    barrierDismissible: true,
     builder: (_) => ResourceLibraryDialog(
+      model: model,
       spec: spec,
+      l10n: l,
       initialPath: initialPath,
     ),
   );
 }
 
-class ResourceLibraryDialog extends StatefulWidget {
-  const ResourceLibraryDialog({
+/// 资源库对话框：继承通用基类，差异全在构造参数与四个钩子。
+class ResourceLibraryDialog extends ResourceLibraryShell {
+  ResourceLibraryDialog({
     super.key,
+    required AppLocalizations l10n,
+    required this.model,
     required this.spec,
     this.initialPath,
-  });
+  }) : super(
+          l: l10n,
+          title: spec.displayName.isEmpty ? l10n.libResKindGeneric : spec.displayName,
+          dirsProvider: () => _dirsFor(spec),
+          entriesProvider: (dir) async => (
+            items: _entriesFor(spec, l10n),
+            skipped: 0,
+          ),
+          showDirSectionTitle: true,
+          dirSectionTitle: l10n.libShellSectionDir,
+          showEntriesSectionTitle: false,
+          enableSaveCurrent: false,
+          showImportFile: true,
+          importFileLabel: spec.kind == 'ddc'
+              ? l10n.ddcLoadVdc
+              : l10n.convLoadIr,
+          importDirLabel: l10n.libShellImportDir,
+          currentItemPath: initialPath,
+          closeLabel: l10n.dlgClose,
+          emptyHint: l10n.libShellNoEntry,
+          maxWidth: 760,
+          maxHeight: 560,
+        );
 
+  final AppModel model;
   final ResourceLibrarySpec spec;
   final String? initialPath;
 
-  @override
-  State<ResourceLibraryDialog> createState() => _ResourceLibraryDialogState();
-}
-
-class _ResourceLibraryDialogState extends State<ResourceLibraryDialog> {
-  List<ResourceLibraryEntry> _entries = const [];
-  List<String> _userDirs = const [];
-  String _query = '';
-  String? _selectedPath;
-  bool _loading = true;
-
-  ResourceLibrarySpec get _spec => widget.spec;
-
-  @override
-  void initState() {
-    super.initState();
-    _selectedPath = widget.initialPath;
-    _rescan();
-  }
-
-  void _rescan() {
-    setState(() => _loading = true);
-    try {
-      _userDirs = ResourceLibrary.customDirs(_spec);
-      _entries = ResourceLibrary.scan(_spec);
-    } finally {
-      if (mounted) setState(() => _loading = false);
+  /// 目录行：系统初始（spec.builtinDir，锁定）→ 安装内置（锁定）→ 用户。
+  static List<ResourceDirEntry> _dirsFor(ResourceLibrarySpec spec) {
+    final rows = <ResourceDirEntry>[];
+    final seen = <String>{};
+    void add(String? path, String kind) {
+      if (path == null || path.isEmpty) return;
+      if (!seen.add(ResourceLibrary.dirKey(path))) return;
+      rows.add(ResourceDirEntry(path: path, kind: kind));
     }
-  }
 
-  Future<void> _addDirectory() async {
-    final picked = await PlatformAdapters.instance.picker.browse(
-      ResourcePickRequest(
-        title: '选择目录',
-        mode: ResourcePickMode.directory,
-        memorySlot: 'library.${_spec.kind}',
-      ),
-    );
-    if (picked == null || picked.isEmpty) return;
-    if (ResourceLibrary.addDir(_spec, picked)) {
-      _rescan();
+    add(spec.builtinDir, 'system');
+    for (final d in spec.fallbackDirs) {
+      add(d, 'fallback');
     }
-  }
-
-  void _removeDirectory(String dir) {
-    // 内置恒不可移除；这里只处理用户目录。
-    if (ResourceLibrary.removeDir(_spec, dir)) {
-      _rescan();
+    final install = BuiltinDirs.load()[spec.kind];
+    add(install, 'install');
+    for (final d in ResourceLibrary.customDirs(spec)) {
+      if (ResourceLibrary.isReadOnlyDir(spec, d)) continue;
+      add(d, 'user');
     }
+    return rows;
   }
 
-  List<ResourceLibraryEntry> get _filtered {
-    final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return _entries;
-    return _entries
-        .where((e) => e.name.toLowerCase().contains(q))
+  static List<ResourceLibraryItem> _entriesFor(
+    ResourceLibrarySpec spec,
+    AppLocalizations l,
+  ) {
+    return ResourceLibrary.scan(spec)
+        .map((e) => ResourceLibraryItem(
+              name: e.name,
+              path: e.path,
+              locked: e.isBuiltin || e.isFallback,
+              group: e.group,
+              subtitle:
+                  '${e.isBuiltin ? l.libShellSourceBuiltin : l.libShellSourceUser}'
+                  ' · ${_fmtSize(e.bytes)} · ${_fmtDate(e.modified)}',
+            ))
         .toList(growable: false);
   }
 
-  String _fmtSize(int bytes) {
+  static String _fmtDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  static String _fmtSize(int bytes) {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
-  String _fmtDate(DateTime t) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${t.year}-${two(t.month)}-${two(t.day)}';
+  void _showMessage(String text, {NoticeLevel level = NoticeLevel.info}) {
+    // 与全 App 一致：瞬时通知只投递 AppModel，由 NoticeHost 呈现。
+    model.postNotice(text, level: level);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final p = paletteOf(context);
-    final filtered = _filtered;
-    return AlertDialog(
-      backgroundColor: p.panel,
-      title: Text(_spec.displayName.isEmpty ? '资源库' : _spec.displayName),
-      content: SizedBox(
-        width: 640,
-        height: 460,
-        child: Column(
-          children: [
-            // ── 目录行：内置（锁） + 用户（可删） ──
-            SizedBox(
-              height: 96,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  if (_spec.hasBuiltin)
-                    _dirChip(label: '内置', path: _spec.builtinDir!,
-                        locked: true),
-                  for (final d in _userDirs)
-                    _dirChip(label: '用户', path: d, locked: false,
-                        onRemove: () => _removeDirectory(d)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: OutlinedButton.icon(
-                      onPressed: _addDirectory,
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('添加目录'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              decoration: const InputDecoration(
-                isDense: true,
-                prefixIcon: Icon(Icons.search_rounded, size: 18),
-                hintText: '搜索',
-              ),
-              onChanged: (v) => setState(() => _query = v),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : filtered.isEmpty
-                      ? const Center(child: Text('没有可用的资源'))
-                      : ListView.builder(
-                          itemCount: filtered.length,
-                          itemBuilder: (_, i) {
-                            final e = filtered[i];
-                            final sel = e.path == _selectedPath;
-                            return ListTile(
-                              dense: true,
-                              selected: sel,
-                              leading: Icon(
-                                e.isBuiltin
-                                    ? Icons.lock_outline_rounded
-                                    : Icons.insert_drive_file_outlined,
-                                size: 18,
-                              ),
-                              title: Text(e.name, overflow: TextOverflow.ellipsis),
-                              subtitle: Text(
-                                '${e.isBuiltin ? '内置' : '用户'} · '
-                                '${_fmtSize(e.bytes)} · ${_fmtDate(e.modified)}',
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              onTap: () => setState(() => _selectedPath = e.path),
-                            );
-                          },
-                        ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _selectedPath == null
-              ? null
-              : () {
-                  final hit = _entries
-                      .where((e) => e.path == _selectedPath)
-                      .cast<ResourceLibraryEntry?>()
-                      .firstWhere((e) => true, orElse: () => null);
-                  Navigator.of(context).pop(hit);
-                },
-          child: const Text('选择'),
-        ),
-      ],
+  Future<void> onImportDir(BuildContext context) async {
+    final picked = await AuraPathPickerDialog.show(
+      context,
+      title: l.libShellAddDirTitle,
+      mode: ResourcePickMode.directory,
+      memorySlot: 'library.${spec.kind}',
+      // Android SAF 目录树没有真实路径：隐藏必然返回 null 的系统浏览，
+      // 但保留手动输入/粘贴绝对路径与校验、确认。
+      showNativeBrowse: !PlatformProfile.isAndroid,
     );
+    if (!context.mounted) return;
+    final trimmed = (picked ?? '').trim();
+    if (trimmed.isEmpty) return;
+    final result = ResourceLibrary.addDir(spec, trimmed);
+    switch (result) {
+      case ResourceDirMutation.changed:
+        break; // 基类随后重扫；失败时不伪报成功。
+      case ResourceDirMutation.unchanged || ResourceDirMutation.builtin:
+        _showMessage(l.libShellDirAlreadyAdded);
+        break;
+      case ResourceDirMutation.failed:
+        _showMessage(l.errIoFailed, level: NoticeLevel.error);
+        break;
+      case ResourceDirMutation.invalid:
+        _showMessage(l.pathPickerErrDirNotExist,
+            level: NoticeLevel.warning);
+        break;
+    }
   }
 
-  Widget _dirChip({
-    required String label,
-    required String path,
-    required bool locked,
-    VoidCallback? onRemove,
-  }) {
-    final p = paletteOf(context);
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: InputChip(
-        avatar: Icon(
-          locked ? Icons.lock_rounded : Icons.folder_outlined,
-          size: 16,
-          color: locked ? p.accent : p.textDim,
-        ),
-        label: Text(
-          '$label: $path',
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 11),
-        ),
-        onDeleted: locked ? null : onRemove,
-        deleteIcon: locked ? null : const Icon(Icons.close_rounded, size: 14),
-        onPressed: null,
-      ),
+  @override
+  Future<void> onImportFile(BuildContext context) async {
+    final picked = await AuraPathPickerDialog.show(
+      context,
+      title: spec.displayName,
+      prompt: spec.kind == 'ddc' ? l.ddcVdcPrompt : l.convIrPrompt,
+      mode: ResourcePickMode.file,
+      allowedExtensions: [
+        for (final ext in spec.extensions)
+          ext.startsWith('.') ? ext.substring(1) : ext,
+      ],
+      memorySlot: null, // 引擎加载成功后才由模型更新旧文件记忆槽。
+      confirmLabel: spec.kind == 'ddc' ? l.ddcLoadVdc : l.convLoadIr,
     );
+    if (!context.mounted) return;
+    final path = (picked ?? '').trim();
+    if (path.isEmpty) return;
+    final entry = ResourceLibrary.entryForPath(
+      path,
+      spec: spec,
+      source: 'import',
+    );
+    if (entry == null) {
+      _showMessage(l.libShellSkipped(1), level: NoticeLevel.warning);
+      return;
+    }
+    Navigator.of(context).pop(entry);
+  }
+
+  @override
+  Future<void> onRemoveDir(BuildContext context, String path) async {
+    final result = ResourceLibrary.removeDir(spec, path);
+    if (!context.mounted) return;
+    if (result == ResourceDirMutation.failed) {
+      _showMessage(l.errIoFailed, level: NoticeLevel.error);
+    } else if (result == ResourceDirMutation.builtin) {
+      _showMessage(l.libShellDirAlreadyAdded);
+    }
+  }
+
+  @override
+  Future<bool> onSelectItem(
+    BuildContext context,
+    ResourceLibraryItem item,
+  ) async {
+    // 点击发生在当前已构建的条目上；仍重新扫描确认文件未在后台被删除或
+    // 因大小/扩展名变化而失效。找不到时返回 false，由基类重扫清理。
+    final hit = ResourceLibrary.scan(spec)
+        .cast<ResourceLibraryEntry?>()
+        .firstWhere((e) => e?.path == item.path, orElse: () => null);
+    if (hit == null) {
+      _showMessage(l.pathPickerErrFileNotExist,
+          level: NoticeLevel.warning);
+      return false;
+    }
+    if (context.mounted) Navigator.of(context).pop(hit);
+    return true;
+  }
+
+  @override
+  void onOpenDir(String path) {
+    PlatformAdapters.instance.shell.openPath(path);
   }
 }

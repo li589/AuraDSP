@@ -126,7 +126,7 @@ class _InputMasterGainKnob extends StatefulWidget {
 }
 
 class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
-  double? _dragStartY;
+  Offset? _dragStart;
   double? _dragStartGain;
 
   @override
@@ -136,22 +136,36 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
     final gainText =
         (widget.gain >= 0 ? '+' : '') + widget.gain.toStringAsFixed(1);
 
-    return GestureDetector(
+    // UX-FX-16：竖拖+横拖、滚轮步进、双击旋钮复位。
+    return Listener(
+      onPointerSignal: (signal) {
+        if (signal is PointerScrollEvent) {
+          final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+          final v = (widget.gain + dir * 0.5).clamp(-15.0, 15.0);
+          widget.onChanged((v * 10).round() / 10.0);
+        }
+      },
+      child: GestureDetector(
       onDoubleTap: widget.onReset,
-      onVerticalDragStart: (details) {
-        _dragStartY = details.localPosition.dy;
+      onPanStart: (details) {
+        _dragStart = details.localPosition;
         _dragStartGain = widget.gain;
       },
-      onVerticalDragUpdate: (details) {
-        if (_dragStartY != null && _dragStartGain != null) {
-          final dy = _dragStartY! - details.localPosition.dy;
-          final newGain = (_dragStartGain! + dy * 0.1).clamp(-15.0, 15.0);
+      onPanUpdate: (details) {
+        if (_dragStart != null && _dragStartGain != null) {
+          final d = (_dragStart!.dy - details.localPosition.dy) +
+              (details.localPosition.dx - _dragStart!.dx);
+          final newGain = (_dragStartGain! + d * 0.1).clamp(-15.0, 15.0);
           final snapped = (newGain * 10).round() / 10.0;
           widget.onChanged(snapped);
         }
       },
-      onVerticalDragEnd: (_) {
-        _dragStartY = null;
+      onPanEnd: (_) {
+        _dragStart = null;
+        _dragStartGain = null;
+      },
+      onPanCancel: () {
+        _dragStart = null;
         _dragStartGain = null;
       },
       child: Tooltip(
@@ -193,6 +207,7 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -625,7 +640,7 @@ class _MeterScaleRuler extends StatelessWidget {
               t,
               style: monoOf(
                 palette,
-                size: 7.5,
+                size: 9,
                 color: palette.textDim.withValues(alpha: 0.7),
               ),
             ),
@@ -701,7 +716,7 @@ class _MeterChannelBar extends StatelessWidget {
               overflow: TextOverflow.clip,
               style: monoOf(
                 palette,
-                size: 7.5,
+                size: 9,
                 color: isClip ? const Color(0xFFEF4444) : palette.textDim,
               ),
             ),
@@ -950,15 +965,20 @@ class _ChannelBalanceBar extends StatelessWidget {
                 const SizedBox(width: AuraSpace.xs),
                 Tooltip(
                   message: l.inputResetHint,
-                  child: InkWell(
-                    onTap: onReset,
-                    borderRadius: BorderRadius.circular(AuraRadius.xs),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        Icons.refresh_rounded,
-                        size: 13,
-                        color: p.accent,
+                  child: Semantics(
+                    button: true,
+                    label: l.inputResetHint,
+                    child: InkWell(
+                      onTap: onReset,
+                      borderRadius: BorderRadius.circular(AuraRadius.xs),
+                      child: _fxHitBox(
+                        context,
+                        Icon(
+                          Icons.refresh_rounded,
+                          size: 13,
+                          color: p.accent,
+                        ),
+                        base: 17,
                       ),
                     ),
                   ),

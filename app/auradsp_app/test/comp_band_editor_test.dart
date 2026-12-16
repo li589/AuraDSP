@@ -87,7 +87,7 @@ void main() {
       expect(compYToGain(260, 240), closeTo(-1.2, 1e-9));
     });
 
-    test('hit test selects the nearest node only within 16 px', () {
+    test('hit test selects the nearest node only within 24 px', () {
       const size = Size(800, 200);
       const frequencies = [100.0, 1000.0];
       const gains = [0.0, 0.0];
@@ -101,7 +101,7 @@ void main() {
         1,
       );
       expect(
-        compHitTestNode(const Offset(190, 117), size, frequencies, gains),
+        compHitTestNode(const Offset(190, 125), size, frequencies, gains),
         isNull,
       );
       expect(
@@ -384,6 +384,6 @@ void main() {
     await tester.tapAt(node);
     await tester.pump(const Duration(milliseconds: 350));
 
-    expect(find.text('B1 · 95 Hz · -0.35'), findsOneWidget);
+    expect(find.text('B1 · 95 Hz · Weight -0.35'), findsOneWidget);
   });
 }

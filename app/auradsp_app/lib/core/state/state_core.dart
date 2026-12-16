@@ -25,6 +25,12 @@ extension StateCore on AppModel {
         'len': (m['text'] as String?)?.length ?? 0,
       });
     }
+    if (_testing &&
+        (m['cmd'] == 'source' ||
+            m['cmd'] == 'sourcepause' ||
+            m['cmd'] == 'sourceseek')) {
+      sentSourceCommandsForTesting.add(Map<String, dynamic>.from(m));
+    }
     // 调试总线：所有真正发往音频 isolate 的命令都留痕。setParam 单独成类，
     // 便于和 state_events 的 paramResult 回执按 id 对齐；长文本已截断。
     final cmd = m['cmd'];
@@ -216,8 +222,7 @@ extension StateCore on AppModel {
     if (modeCaps.fileEffects) return false;
     if (!kApoFileEffectEnables.contains(id)) return false;
     postNotice(
-      '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
-      '模式下不可用',
+      l10n.noticeFileEffectUnavailableApo,
       level: NoticeLevel.warning,
     );
     return true;
@@ -229,8 +234,7 @@ extension StateCore on AppModel {
         kApoFileEffectEnables.contains(spec.id) &&
         (value == true || (value is num && value != 0))) {
       postNotice(
-        '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
-        '模式下不可用',
+        l10n.noticeFileEffectUnavailableApo,
         level: NoticeLevel.warning,
       );
       if (notify) _notifyUi();
@@ -1022,6 +1026,9 @@ extension StateCore on AppModel {
 
   void _restartIsolate() {
     _advanceVizGeneration();
+    // 立即作废旧 isolate 的 source 回执；不能等到 ready 再递增，否则
+    // 停止/重启等待窗口里的旧失败仍可能回滚当前主状态。
+    _sourceReqId++;
     final token = ++_restartToken;
     unawaited(_restartIsolateAsync(token));
   }
@@ -1042,7 +1049,7 @@ extension StateCore on AppModel {
       if (_disposed || token != _restartToken) return;
       captureOn = false;
       _setBypass(true);
-      postNotice('引擎已重启，系统音频处理已停止，请重新开启', level: NoticeLevel.warning);
+      postNotice(l10n.noticeEngineRestarted, level: NoticeLevel.warning);
     }
     // R8：spawn 可能尚在途（首启或连接期重启）。先等它落定再决定停谁——
     // 旧实现此时读到 _iso==null 就直接再 spawn，迟到的首实例从此无人回收，
@@ -1152,7 +1159,7 @@ extension StateCore on AppModel {
     // 扑下合成模式仍为 vaio、拦截落空）。
     if (kind != 'stop' && asioInChain) {
       postNotice(
-        'ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入',
+        l10n.noticeAsioTestSignalInvalid,
         level: NoticeLevel.warning,
       );
       return;
@@ -1165,6 +1172,7 @@ extension StateCore on AppModel {
     }
     // 停止/换源与后端切换同口径：source 命令携带新代际，isolate 在
     // 拆装源时同步更新；旧泵已经入队的迟到帧不得恢复频谱、PCM 或电平。
+    final requestId = ++_sourceReqId;
     sourceKind = kind == 'stop' ? '' : kind;
     // 文件源记住扩展名（isolate 侧按扩展名选解码器）。
     // 第四十四轮 S4：路径跨源保留——切到波形源/停止不卸载
@@ -1185,6 +1193,7 @@ extension StateCore on AppModel {
       'cmd': 'source',
       'kind': kind,
       'path': path,
+      'sourceReqId': requestId,
       if (kind == 'tone') 'wave': waveShape,
       if (kind == 'tone') 'freq': waveFreq,
       if (kind == 'tone') 'sweep': waveSweep,
@@ -1246,7 +1255,7 @@ extension StateCore on AppModel {
       sourceKind = '';
       playing = false;
       _notifyUi();
-      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning);
     }
   }
 
@@ -1257,7 +1266,7 @@ extension StateCore on AppModel {
       sourceKind = '';
       playing = false;
       _notifyUi();
-      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning);
       return;
     }
     _startAndroidTestPoll();
@@ -1390,7 +1399,11 @@ extension StateCore on AppModel {
       unawaited(testSource.setPaused(paused));
       if (!paused) _startAndroidTestPoll();
     } else {
-      send({'cmd': 'sourcepause', 'paused': paused});
+      send({
+        'cmd': 'sourcepause',
+        'paused': paused,
+        'sourceReqId': _sourceReqId,
+      });
     }
     _notifyUi();
   }
@@ -1403,7 +1416,11 @@ extension StateCore on AppModel {
       unawaited(testSource.seek(sourcePosRatio));
       return;
     }
-    send({'cmd': 'sourceseek', 'ratio': sourcePosRatio});
+    send({
+      'cmd': 'sourceseek',
+      'ratio': sourcePosRatio,
+      'sourceReqId': _sourceReqId,
+    });
     _notifyUi();
   }
 

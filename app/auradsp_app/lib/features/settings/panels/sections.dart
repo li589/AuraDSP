@@ -178,7 +178,7 @@ class _LinuxIoPanel extends StatelessWidget {
         Row(
           children: [
             SizedBox(
-              width: 104,
+              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
               child: Text(
                 l.linuxBackendLabel,
                 style: labelOf(p, size: 12, color: p.textDim),
@@ -220,7 +220,7 @@ class _LinuxIoPanel extends StatelessWidget {
           Row(
             children: [
               SizedBox(
-                width: 104,
+                width: context.isCompactWidth ? 72 : 104, // UX-SET-27
                 child: Text(
                   l.linuxOutputSink,
                   style: labelOf(p, size: 12, color: p.textDim),
@@ -769,12 +769,36 @@ class _SystemApoPanel extends StatelessWidget {
                 '${l.paradigmAttachment} · System APO',
               ),
             ),
-            Tooltip(
-              message: l.apoModeHint,
-              child: Icon(
-                Icons.help_outline_rounded,
-                size: 14,
-                color: p.textDim,
+            // UX-SET-18：点按弹出说明，触屏可达（不再只靠悬停）。
+            Semantics(
+              button: true,
+              label: l.apoModeHint,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => showAuraChoiceDialog<bool>(
+                  context: context,
+                  title: l.audioParadigm,
+                  message: l.apoModeHint,
+                  blocking: false,
+                  actions: [
+                    AuraChoiceAction(
+                      label: l.setUxOk,
+                      value: true,
+                      primary: true,
+                    ),
+                  ],
+                ),
+                child: SizedBox(
+                  width: context.touchTargetAtLeast(24),
+                  height: context.touchTargetAtLeast(24),
+                  child: Center(
+                    child: Icon(
+                      Icons.help_outline_rounded,
+                      size: 14,
+                      color: p.textDim,
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -825,7 +849,7 @@ class _SystemApoPanel extends StatelessWidget {
         Row(
           children: [
             SizedBox(
-              width: 104,
+              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
               child: Text(
                 l.apoTargetEndpoint,
                 style: labelOf(p, size: 12, color: p.textDim),
@@ -909,7 +933,7 @@ class _SystemApoPanel extends StatelessWidget {
         Row(
           children: [
             SizedBox(
-              width: 104,
+              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
               child: Text(
                 l.apoStatus,
                 style: labelOf(p, size: 12, color: p.textDim),
@@ -943,19 +967,19 @@ class _SystemApoPanel extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.15),
+                        color: p.success.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(
-                          color: Colors.green.withValues(alpha: 0.5),
+                          color: p.success.withValues(alpha: 0.5),
                         ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.graphic_eq_rounded,
                             size: 12,
-                            color: Colors.green,
+                            color: p.success,
                           ),
                           const SizedBox(width: 4),
                           Text(
@@ -963,9 +987,9 @@ class _SystemApoPanel extends StatelessWidget {
                               model.apoHeartbeatSr,
                               model.apoHeartbeatFrames,
                             ),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
-                              color: Colors.green,
+                              color: p.success,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -979,26 +1003,26 @@ class _SystemApoPanel extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.orange.withValues(alpha: 0.15),
+                        color: p.warning.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
                         border: Border.all(
-                          color: Colors.orange.withValues(alpha: 0.5),
+                          color: p.warning.withValues(alpha: 0.5),
                         ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.hourglass_top_rounded,
                             size: 12,
-                            color: Colors.orange,
+                            color: p.warning,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             l.setApoAttached,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
-                              color: Colors.orange,
+                              color: p.warning,
                             ),
                           ),
                         ],
@@ -1028,9 +1052,21 @@ class _SystemApoPanel extends StatelessWidget {
                     style: TextStyle(fontSize: 12, color: p.error),
                   ),
                 ),
-                GestureDetector(
-                  onTap: () => model.clearApoError(),
-                  child: Icon(Icons.close, size: 14, color: p.error),
+                // UX-SET-16：关闭钮命中抬到 44，视觉图标不变。
+                Semantics(
+                  button: true,
+                  label: l.setUxClose,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => model.clearApoError(),
+                    child: SizedBox(
+                      width: context.touchTargetAtLeast(24),
+                      height: context.touchTargetAtLeast(24),
+                      child: Center(
+                        child: Icon(Icons.close, size: 14, color: p.error),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -1064,7 +1100,14 @@ class _SystemApoPanel extends StatelessWidget {
               onTap: model.isApoOperating
                   ? null
                   : () async {
-                      await model.detachLockedApoEndpoints();
+                      // UX-SET-08：卸载与附加相邻，执行前确认。
+                      final ok = await _confirmDanger(
+                        context,
+                        title: l.setUxConfirmApoDetachTitle,
+                        body: l.setUxConfirmApoDetachBody,
+                        confirmLabel: l.apoActionDetach,
+                      );
+                      if (ok) await model.detachLockedApoEndpoints();
                     },
             ),
             // 第十二轮 C：复合与否只在附加那一刻被工具消费，附加
@@ -1091,11 +1134,36 @@ class _SystemApoPanel extends StatelessWidget {
             ),
             // 第十二轮 D：注册表安全说明整段常显改为盾形气泡，
             // 文本仍是 setApoSafetyNote 本体，版面只留一个图标。
-            Tooltip(
-              message: l.setApoSafetyNote,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 7),
-                child: Icon(Icons.shield_outlined, size: 15, color: p.textDim),
+            // UX-SET-18：盾形说明点按弹出，触屏可达。
+            Semantics(
+              button: true,
+              label: l.setApoSafetyNote,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => showAuraChoiceDialog<bool>(
+                  context: context,
+                  icon: Icons.shield_outlined,
+                  title: l.setApoSafetyNote,
+                  blocking: false,
+                  actions: [
+                    AuraChoiceAction(
+                      label: l.setUxOk,
+                      value: true,
+                      primary: true,
+                    ),
+                  ],
+                ),
+                child: SizedBox(
+                  width: context.touchTargetAtLeast(24),
+                  height: context.touchTargetAtLeast(24),
+                  child: Center(
+                    child: Icon(
+                      Icons.shield_outlined,
+                      size: 15,
+                      color: p.textDim,
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -1145,7 +1213,10 @@ class _ApoEndpointListState extends State<_ApoEndpointList> {
       child: IgnorePointer(
         ignoring: operating,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 164),
+          // UX-SET-22：窄屏不设限高随页展开，避免内层列表黏住整页滚动。
+          constraints: BoxConstraints(
+            maxHeight: context.isCompactWidth ? double.infinity : 164,
+          ),
           child: ScrollTrap(
             child: Scrollbar(
               controller: _ctrl,
@@ -1213,12 +1284,28 @@ class _ApoTriBox extends StatelessWidget {
         border = p.textDim;
         glyph = null;
     }
-    return GestureDetector(
+    // UX-SET-17：状态语义 + 点按提示（可见呈现仍按业主裁定不加徽标）。
+    final l = l10nOf(context);
+    final stateLabel = switch (state) {
+      1 => l.setUxApoStateQueued,
+      2 => l.setUxApoStateAttached,
+      3 => l.setUxApoStateLocked,
+      _ => l.setUxApoStateNone,
+    };
+    // UX-SET-08：三态框命中触屏抬到 44，视觉框不变。
+    return Semantics(
+      button: true,
+      checked: state == 1 || state == 2,
+      label: stateLabel,
+      child: Tooltip(
+        message: stateLabel,
+        triggerMode: TooltipTriggerMode.longPress,
+        child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        width: 30,
-        height: 28,
+        width: context.touchTargetAtLeast(30),
+        height: context.touchTargetAtLeast(28),
         alignment: Alignment.center,
         child: Container(
           width: 17,
@@ -1228,6 +1315,8 @@ class _ApoTriBox extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
           ),
           child: glyph,
+        ),
+      ),
         ),
       ),
     );

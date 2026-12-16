@@ -20,6 +20,8 @@ import '../error_sink.dart';
 import '../io/document_store.dart';
 import 'plugin_models.dart';
 import 'text_collation.dart';
+import '../../l10n/gen/app_localizations.dart';
+import 'package:material_ui/material_ui.dart' show Locale;
 
 export 'plugin_models.dart';
 
@@ -99,6 +101,11 @@ class PluginManager extends ChangeNotifier {
   static const int kMaxSlots = 4;
 
   PluginCommandSender? _commandSender;
+
+  /// UX-X-01：由 AppModel 同步（构造 + setLocale），通知/错误文案
+  /// 按此 locale 走 l10n，不再硬编码中文。
+  Locale locale = const Locale('zh');
+  AppLocalizations get l10n => lookupAppLocalizations(locale);
 
   /// VB 多总线模式（Voicemeeter 每 8 声道一组独立引擎，route 0-7 各自
   /// 独立预设/Ch）。非 VB（单引擎 WASAPI/ASIO/VAIO）下 -1 是唯一合法路。
@@ -217,7 +224,7 @@ class PluginManager extends ChangeNotifier {
       if (_slotBusy[slot] == true) {
         _slotBusy[slot] = false;
         _slotBusyAction.remove(slot);
-        _lastError = '插件操作超时未回执，槽位已解锁，可重试。';
+        _lastError = l10n.noticePluginOpTimeout;
         notifyListeners();
       }
     });

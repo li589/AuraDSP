@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/core/path_memory.dart';
+import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -93,6 +95,105 @@ void main() {
 
       expect(PathMemory.fallbackDir(PathMemory.slotConvolverIr), isNotNull);
       expect(PathMemory.fallbackDir(PathMemory.slotConvolverIr), contains('convolver'));
+    });
+  });
+
+  group('资源库加载成功后才更新 PathMemory', () {
+    late AppModel model;
+    late Directory tmp;
+
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('pm_resource_load_');
+      ConfigManager.baseDirOverride = '${tmp.path}/config';
+      PathMemory.resetForTest();
+      model = AppModel(testing: true);
+      // ConfigManager.load 的全局配置路径不受 baseDirOverride 影响；
+      // 这组用例验证本地/桥 paramResult + ready 链路，不能继承开发机的
+      // sysapo/root 模式（那两条路径刻意不登记文件记忆）。
+      model.audioMode = 'auto';
+      model.rootEffectAttached = false;
+    });
+
+    tearDown(() {
+      model.dispose();
+      ConfigManager.baseDirOverride = null;
+      PathMemory.resetForTest();
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    });
+
+    File makeFile(String name) {
+      final f = File('${tmp.path}/$name')..writeAsBytesSync([1, 2, 3]);
+      return f;
+    }
+
+    test('卷积成功回执记录文件目录，失败回执不记录', () {
+      final good = makeFile('good.irs');
+      final bad = makeFile('bad.irs');
+
+      model.loadConvolverIr(bad.path, rememberOnSuccess: true);
+      model.handleMessageForTesting({
+        'evt': 'paramResult',
+        'id': ParamId.convIrPath,
+        'rc': -1,
+      });
+      model.confirmResourcePathReady(ParamId.convIrPath, true);
+      expect(PathMemory.rawDirFor(PathMemory.slotConvolverIr), isNull);
+
+      model.loadConvolverIr(good.path, rememberOnSuccess: true);
+      model.handleMessageForTesting({
+        'evt': 'paramResult',
+        'id': ParamId.convIrPath,
+        'rc': 0,
+      });
+      // 仅接收成功/本地调用成功还不够，必须等 ready 确认。
+      expect(PathMemory.rawDirFor(PathMemory.slotConvolverIr), isNull);
+      model.confirmResourcePathReady(ParamId.convIrPath, true);
+      expect(PathMemory.rawDirFor(PathMemory.slotConvolverIr), tmp.path);
+      PathMemory.resetForTest();
+      expect(PathMemory.rawDirFor(PathMemory.slotConvolverIr), tmp.path);
+      expect(PathMemory.dirFor(PathMemory.slotConvolverIr), tmp.path);
+    });
+
+    test('DDC 成功回执记录；普通恢复加载不记录', () {
+      final selected = makeFile('selected.vdc');
+      final restored = makeFile('restored.vdc');
+
+      // 未显式要求记忆（会话恢复/重新启用）不写旧槽。
+      model.loadVdc(restored.path);
+      model.handleMessageForTesting({
+        'evt': 'paramResult',
+        'id': ParamId.ddcLoad,
+        'rc': 0,
+      });
+      model.confirmResourcePathReady(ParamId.ddcLoad, true);
+      expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), isNull);
+
+      model.loadVdc(selected.path, rememberOnSuccess: true);
+      model.handleMessageForTesting({
+        'evt': 'paramResult',
+        'id': ParamId.ddcLoad,
+        'rc': 0,
+      });
+      model.confirmResourcePathReady(ParamId.ddcLoad, true);
+      expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), tmp.path);
+      PathMemory.resetForTest();
+      expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), tmp.path);
+      expect(PathMemory.dirFor(PathMemory.slotDdcVdc), tmp.path);
+    });
+
+    test('未连接 isolate 时后一条普通加载合并掉待确认选择，不写记忆', () {
+      final selected = makeFile('selected2.vdc');
+      final restored = makeFile('restored2.vdc');
+      model.loadVdc(selected.path, rememberOnSuccess: true);
+      model.loadVdc(restored.path);
+      for (var i = 0; i < 2; i++) {
+        model.handleMessageForTesting({
+          'evt': 'paramResult',
+          'id': ParamId.ddcLoad,
+          'rc': 0,
+        });
+      }
+      expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), isNull);
     });
   });
 }

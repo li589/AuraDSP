@@ -1698,10 +1698,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutUsageLinux => 'Linux 后端';
 
   @override
-  String get aboutUsageAndroid => 'Android 方案';
-
-  @override
-  String get aboutUsageRewrite => '现代重写';
+  String get aboutUsageAndroid => 'Android 实现';
 
   @override
   String get aboutUsagePluginHost => '插件宿主';
@@ -2005,7 +2002,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerStyleHarmonicWarp => '极坐标谐波';
 
   @override
-  String get visualizerStyleMilkdrop => 'MilkDrop';
+  String get visualizerStyleMilkdrop => 'MilkDrop（模拟）';
 
   @override
   String get visualizerStyleFluid => '流体动力学';
@@ -2053,7 +2050,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerDrawerSectionStyle => '视效模式与预设';
 
   @override
-  String get visualizerMilkdropPresetEmpty => '点击上方按钮导入 .milk 预设脚本或预设包文件夹';
+  String get visualizerMilkdropPresetEmpty => '点击下方按钮导入 .milk 预设脚本或预设包文件夹';
 
   @override
   String get visualizerMilkdropPresetBuiltin => '内置精选';
@@ -2122,7 +2119,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpErrSampleSyntax => '@sample 段语法错误';
 
   @override
-  String get lpBlockedByLint => '先修复标红的结构问题再应用';
+  String get lpBlockedByLint => '先修复标红的结构问题再编译';
 
   @override
   String get lpCodeMismatch => '预设存档时的脚本与当前代码不一致，滑块值可能对不上号';
@@ -2162,7 +2159,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpLibraryEmpty => '库为空 — 用下方名称框保存当前代码';
 
   @override
-  String get lpSave => '保存到库';
+  String get lpSave => '已保存到库';
 
   @override
   String get lpApoDialogTitle => '导入 EqualizerAPO 预设 (.txt)';
@@ -2895,7 +2892,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get inputGain => '总输入增益';
 
   @override
-  String get channelBalanceHint => '每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 单通道控制。';
+  String get channelBalanceHint => '每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 该声道控制。';
 
   @override
   String get channelLeft => '左声道 (L)';
@@ -3119,7 +3116,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get plugMountEmptyHint => '请在下方效果器库列表中选择已安装的 VST3 / CLAP 插件进行加载';
+  String get plugMountEmptyHint =>
+      '请在下方效果器库列表中选择已安装的 VST3 / CLAP / VST2 插件进行加载';
 
   @override
   String plugMountedTitleNamed(int n, String name) {
@@ -3644,7 +3642,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpConsoleClear => '清空控制台';
 
   @override
-  String get lpExpandEditor => '展开';
+  String get lpExpandEditor => '全屏编辑';
 
   @override
   String get lpCollapseEditor => '收起';
@@ -3674,7 +3672,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpTargetMultichannel => '多声道脚本';
 
   @override
-  String get lpMcApoUnsupported => 'System APO 模式下多声道脚本不可用（脚本代码不入 APO 参数块）';
+  String get lpMcApoUnsupported => 'System APO 模式下多声道脚本不可用';
 
   @override
   String get lpMcHint => '多声道模式（声道数 > 2）下运行，可读写全部 8 个声道 spl0..spl7';
@@ -3683,7 +3681,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpBtnApplied => '已应用';
 
   @override
-  String get lpBtnUnapplied => '未应用';
+  String get lpBtnUnapplied => '应用';
 
   @override
   String get lpBtnCompile => '编译';
@@ -3745,7 +3743,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpBtnLibrary => '脚本库';
 
   @override
-  String get lpLibDialogTitle => 'EEL2 脚本库与外部目录管理';
+  String get lpLibDialogTitle => 'EEL2 脚本库';
 
   @override
   String get lpLibOpenInExplorer => '在文件管理器中浏览';
@@ -3754,7 +3752,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpLibDirInvalid => '目录不存在或已失效';
 
   @override
-  String get lpLibSaveCurrent => '保存当前脚本到库';
+  String get lpLibSaveCurrent => '保存当前';
 
   @override
   String get lpSlidersCollapse => '收起面板';
@@ -3763,13 +3761,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpSlidersExpand => '展开面板';
 
   @override
-  String get lpTabScriptSliders => '参数';
+  String get lpTabScriptSliders => '脚本参数';
 
   @override
-  String get lpTabInputChannels => '输入';
+  String get lpTabInputChannels => '输入声道';
 
   @override
-  String get lpTabOutputChannels => '输出';
+  String get lpTabOutputChannels => '输出声道';
 
   @override
   String get lpInputTrimHint => '8 声道统一架构输入前级平衡与主增益';
@@ -4098,4 +4096,1058 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get visualizerNextPreset => '下一个预设';
+
+  @override
+  String get libShellSectionDir => '目录';
+
+  @override
+  String get libShellSectionItems => '列表';
+
+  @override
+  String get libShellImportDir => '导入目录';
+
+  @override
+  String get libShellNoDir => '尚未配置目录';
+
+  @override
+  String get libShellNoEntry => '没有可用的资源';
+
+  @override
+  String get libShellNoMatch => '没有匹配的资源';
+
+  @override
+  String get libShellSearchHint => '搜索';
+
+  @override
+  String get libShellRemoveDir => '移除该目录';
+
+  @override
+  String get libShellOpenDir => '在文件管理器中浏览';
+
+  @override
+  String get libShellDirInvalid => '目录不存在或已失效';
+
+  @override
+  String get libShellDirAlreadyAdded => '该目录已在列表中';
+
+  @override
+  String get libShellBuiltinTag => '内置';
+
+  @override
+  String get libShellUserTag => '用户';
+
+  @override
+  String get libShellSourceBuiltin => '内置';
+
+  @override
+  String get libShellSourceUser => '用户';
+
+  @override
+  String libShellSkipped(int n) {
+    return '$n 个超限或损坏的文件已跳过';
+  }
+
+  @override
+  String get libShellAddDirTitle => '导入目录';
+
+  @override
+  String get libResKindDdc => 'VDC 滤波器';
+
+  @override
+  String get libResKindIr => '脉冲响应 (IR)';
+
+  @override
+  String get libResKindGeneric => '资源库';
+
+  @override
+  String get lpLibUserDir => '外部目录';
+
+  @override
+  String get lpLibLocalDir => '本地库';
+
+  @override
+  String get noticeEngineNotReady => '引擎尚未就绪，稍候再试';
+
+  @override
+  String get noticeExclusiveUnavailableVolume =>
+      '独占不可用：媒体音量为 0，或通知/闹钟流均被系统静音。请确认媒体音量>0、关闭静音/振动后重试';
+
+  @override
+  String get noticeExclusiveStartedAlarm => '已开始独占处理（通知流受 DND/静音限制，处理音走闹钟流）';
+
+  @override
+  String get noticeExclusiveStarted => '已开始独占处理系统音频';
+
+  @override
+  String get noticeCaptureSelectedApps => '已开始处理选中应用（Shizuku）';
+
+  @override
+  String get noticeCaptureSystemAudio => '已开始处理系统音频';
+
+  @override
+  String get noticeCapturePermissionDenied => '未授予捕获权限，保持旁路';
+
+  @override
+  String noticeCaptureStartFailed(String error) {
+    return '无法开始捕获：$error';
+  }
+
+  @override
+  String get noticeSystemProcessingStopped => '已停止系统级处理，恢复原声';
+
+  @override
+  String get noticeRootClassicAttached => '已接管系统全局音频（Root 经典模式）';
+
+  @override
+  String get noticeEnhancedOnAllApps => '增强模式已开启：未设置名单，将处理全部应用；勾选应用可只处理名单内';
+
+  @override
+  String get noticeEnhancedOnWaiting => '增强模式已开启：等待名单内应用播放';
+
+  @override
+  String get noticeEnhancedStillRunning => '增强模式仍在运行（守护进程）';
+
+  @override
+  String noticeEnhancedSessionsJoined(int n) {
+    return '增强模式：已接入 $n 个应用会话';
+  }
+
+  @override
+  String get noticeSessionListFailed => '获取会话列表失败（su 无响应）';
+
+  @override
+  String get noticeModeRootMissing =>
+      '未检测到 Root 授权：请先在 Root 管理器中允许 AuraDSP 获得 su';
+
+  @override
+  String get noticeModeModuleMissing =>
+      '未检测到系统效果模块：请安装 AuraDSP Engine（Magisk / KSU）模块';
+
+  @override
+  String get noticeModeShizukuMissing => 'Shizuku 未就绪，Shizuku 模式不可用';
+
+  @override
+  String get noticeRootEffectDenied => '系统拒绝了效果挂载请求，保持原声';
+
+  @override
+  String get noticeRootEffectUnsupported => '当前系统不支持该效果挂载方式，保持原声';
+
+  @override
+  String noticeRootEffectFailed(String code) {
+    return '无法挂载系统效果（$code），保持原声';
+  }
+
+  @override
+  String get noticeCaptureProjectionStopped => '系统已撤销捕获，处理已停止';
+
+  @override
+  String get noticeCaptureMicDenied => '未授予录音权限，无法捕获系统音频';
+
+  @override
+  String get noticeCaptureUnsupportedApi => '系统版本过低，不支持应用内捕获（需 Android 10 及以上）';
+
+  @override
+  String get noticeCaptureBadArgs => '捕获参数异常，已中止';
+
+  @override
+  String get noticeExclusiveMuteFailed => '独占失败：无法压零媒体音量，已停止（避免双重音频）';
+
+  @override
+  String get noticeExclusiveUnavailableMuted => '独占不可用（通知/闹钟流被系统静音），已停止以避免双重音频';
+
+  @override
+  String get noticeExclusiveLost => '独占已失效（输出流被系统静音），已停止处理并恢复原声（避免双重音频）';
+
+  @override
+  String noticeCaptureEngineChannels(String code) {
+    return '引擎声道数不是立体声（$code），无法接入捕获';
+  }
+
+  @override
+  String noticeCaptureAudioDevice(String code) {
+    return '无法打开系统音频设备：$code';
+  }
+
+  @override
+  String noticeCapturePumpFailed(String code) {
+    return '音频泵异常，已停止：$code';
+  }
+
+  @override
+  String noticeCaptureFailed(String code) {
+    return '捕获失败：$code';
+  }
+
+  @override
+  String get noticeSystemFxStopped => '已停止系统全局效果，恢复原声';
+
+  @override
+  String get noticeSystemFxStoppedIgnored => '已停止系统全局效果（释放异常已忽略）';
+
+  @override
+  String get noticeSystemFxNeedsApi28 => '系统全局模式不可用：需要 Android 9（API 28）及以上';
+
+  @override
+  String get noticeSystemFxEnabled =>
+      '已启用系统全局效果（就地处理，无双重音频）。仅均衡/低音/压限/限制器生效；与 Poweramp EQ、Wavelet 等全局效果应用互斥';
+
+  @override
+  String noticeSystemFxAttachFailed(String error) {
+    return '无法挂载系统全局效果：$error';
+  }
+
+  @override
+  String noticeSystemFxLost(String error) {
+    return '系统全局效果已失效：$error';
+  }
+
+  @override
+  String get noticeSystemFxUnknownError => '未知错误';
+
+  @override
+  String get noticeSystemFxUnsupportedApi => '系统版本过低（需 Android 9+）';
+
+  @override
+  String get noticeSystemFxNoControl => '系统未授予效果控制权（可能被其他效果应用占用）';
+
+  @override
+  String noticeSystemFxConfigInvalid(String code) {
+    return '参数配置被系统拒绝：$code';
+  }
+
+  @override
+  String get noticeSystemFxPermission => '系统拒绝挂载（该机型不允许普通应用挂全局效果）';
+
+  @override
+  String get noticeShizukuGranted => 'Shizuku 已授权';
+
+  @override
+  String get noticeShizukuDenied => 'Shizuku 授权未通过，Shizuku 模式不可用';
+
+  @override
+  String get noticeExclusiveFallbackShizuku =>
+      'Shizuku 未就绪，已按普通 Rootless 处理全部应用';
+
+  @override
+  String get noticeApoFileEffectsOff =>
+      '已进入 System APO 模式：卷积混响与 DDC 依赖外部文件、此模式下无法加载，已自动关闭';
+
+  @override
+  String get noticeApoDetachBeforeSwitchFailed =>
+      '切换模式前卸载 System APO 失败，已保持 System APO 模式';
+
+  @override
+  String noticeApoDetachBeforeSwitchFailedDetail(String error) {
+    return '切换模式前卸载 System APO 失败，已保持 System APO 模式：$error';
+  }
+
+  @override
+  String get noticeMonitorOverlapBlocked => '监听设备与输入设备重叠，已阻止镜像以防啸叫自激';
+
+  @override
+  String get noticeVaioMissingOutput =>
+      '未检测到 AuraVAIO 虚拟声卡端点，无法以 VAIO 输出，请确认驱动已安装';
+
+  @override
+  String get noticeSameEndpointBlocked => '输入与输出为同一端点，回录会自激啸叫，已阻止启动捕获链';
+
+  @override
+  String get noticeSameEndpointStopped => '输入与输出为同一端点，回录会自激啸叫，已停止捕获链';
+
+  @override
+  String get noticeDefaultDeviceSameEndpoint =>
+      '系统默认设备已变更，输入与输出变为同一端点，已停止捕获链以防自激';
+
+  @override
+  String noticeRemovedDevicesReset(String names) {
+    return '已移除的设备（$names）已自动改回默认设备';
+  }
+
+  @override
+  String get noticeVaioDriverRestart => 'AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效';
+
+  @override
+  String get noticeApoAutoAttached => 'System APO 已自动附加到上次使用的设备';
+
+  @override
+  String get noticeApoAutoAttachIncomplete => 'System APO 自动附加未完成，请在设置页手动附加';
+
+  @override
+  String noticeApoEndpointFallback(String name) {
+    return '所选 APO 端点已消失，已回落到已附加端点「$name」';
+  }
+
+  @override
+  String get noticeApoAllAttached => '所勾选端点均已附加';
+
+  @override
+  String noticeApoAttachedCount(int n) {
+    return '已附加 $n 个端点';
+  }
+
+  @override
+  String noticeApoAttachSummary(int ok, int fail) {
+    return '一键附加完成：成功 $ok 个，失败 $fail 个';
+  }
+
+  @override
+  String noticeApoAttachSummaryShort(int ok, int fail) {
+    return '一键附加：成功 $ok 个，失败 $fail 个';
+  }
+
+  @override
+  String get noticeApoNoCrossedToDetach => '没有标叉的端点可卸载：先把要卸载的已附加端点点成叉';
+
+  @override
+  String noticeApoDetachedCount(int n) {
+    return '已卸载 $n 个端点';
+  }
+
+  @override
+  String noticeApoDetachSummary(int ok, int fail) {
+    return '一键卸载完成：成功 $ok 个，失败 $fail 个';
+  }
+
+  @override
+  String get noticeApoToolMissing => '未找到 apo_config.exe 驱动管理工具';
+
+  @override
+  String get noticeApoStatusQueryFailed => 'APO 状态查询失败（脚本无有效输出）';
+
+  @override
+  String get noticeApoSelectEndpointFirst => '请先选择需要附加的音频端点';
+
+  @override
+  String noticeApoAttachException(String error) {
+    return 'System APO 附加异常: $error';
+  }
+
+  @override
+  String noticeApoDetachException(String error) {
+    return 'System APO 卸载异常: $error';
+  }
+
+  @override
+  String get noticeLiveProgUnsupportedSystemFx => '系统全局模式不支持 LiveProg，已保持关闭';
+
+  @override
+  String get noticeLiveProgMcUnsupportedSystemFx =>
+      '系统全局模式不支持多声道 LiveProg，已保持关闭';
+
+  @override
+  String get noticeFileEffectUnavailableApo =>
+      '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO 模式下不可用';
+
+  @override
+  String get noticeEngineRestarted => '引擎已重启，系统音频处理已停止，请重新开启';
+
+  @override
+  String get noticeAsioTestSignalInvalid =>
+      'ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入';
+
+  @override
+  String noticeAndroidPreviewFailed(String error) {
+    return 'Android 试听启动失败：$error';
+  }
+
+  @override
+  String get noticeVaioGuardSkipped =>
+      '上次会话在 VAIO 桥运行期间异常结束，本次已跳过 VAIO 桥自动启动以防崩溃循环；如需使用，请手动重新选择 VAIO 模式。';
+
+  @override
+  String noticeApoFileTransitFailed(String error) {
+    return 'System APO 文件效果中转失败：$error';
+  }
+
+  @override
+  String get noticeApoTelemetryAbsent =>
+      'System APO 已附加，但引擎遥测持续缺席：若正在播放仍无音效处理，请重新附加或检查驱动（设置页 APO 面板）';
+
+  @override
+  String get noticeApoEngineFaultPassthrough =>
+      'System APO 引擎故障，已自动退回直通（当前无音频处理）';
+
+  @override
+  String noticeApoEngineLoadFailed(int stage, int error) {
+    return 'System APO 引擎加载失败（阶段 $stage，错误 $error），当前无音频处理';
+  }
+
+  @override
+  String noticeApoFileEffectLoadFailed(String error) {
+    return 'System APO 文件效果加载失败：$error';
+  }
+
+  @override
+  String get noticeApoWorkerStuck => 'System APO worker 未及时退出，资源已保留等待安全清理';
+
+  @override
+  String noticeAsioBridgeStopped(String note) {
+    return 'ASIO 桥已停止：$note';
+  }
+
+  @override
+  String noticeAsioBridgeStartFailed(String note) {
+    return 'ASIO 桥启动失败：$note';
+  }
+
+  @override
+  String noticeVaioBridgeStopped(String note) {
+    return 'VAIO 桥已停止：$note';
+  }
+
+  @override
+  String noticeVaioBridgeStartFailed(String note) {
+    return 'VAIO 桥启动失败：$note';
+  }
+
+  @override
+  String get noticeCaptureInterrupted => '音频捕获中断（设备断开或被占用），捕获链已停止';
+
+  @override
+  String get noticeCaptureRateMismatch => '输出设备拒绝以当前引擎采样率运行，捕获链未启动';
+
+  @override
+  String get noticeOutputOpenFailed => '输出设备打开失败，捕获链未启动';
+
+  @override
+  String get noticeCaptureDeviceOpenFailed => '捕获设备打开失败，捕获链未启动';
+
+  @override
+  String get noticePdcAutoOff => '插件延迟补偿（PDC）已自动关闭：延迟线分配失败';
+
+  @override
+  String noticePluginFaultBypassed(int slot, String category) {
+    return '插件故障（槽 $slot：$category），已自动旁路；点击该槽的旁路可重试加载';
+  }
+
+  @override
+  String noticeIsolatedEditorFailed(int slot) {
+    return '隔离编辑器打开失败（槽 $slot）：状态同步失败，参数未改动；请重试或关闭其它编辑器后重开';
+  }
+
+  @override
+  String get noticePluginStateTooLargeApo => '插件状态超过 512KB 上限，未能同步到 System APO';
+
+  @override
+  String noticePluginPresetSaveFailed(int slot) {
+    return '插件预设保存失败（槽 $slot）';
+  }
+
+  @override
+  String noticePluginPresetLoadFailed(int slot) {
+    return '插件预设加载失败（槽 $slot）';
+  }
+
+  @override
+  String get noticeOutputDeviceRecovering => '输出设备失效，正在尝试自动恢复…';
+
+  @override
+  String get noticeOutputDeviceRecovered => '输出设备已恢复';
+
+  @override
+  String noticeAsioParamsTruncated(int n) {
+    return 'ASIO 参数超限：$n 项未下发到 DAW，请减少 Liveprog 滑块';
+  }
+
+  @override
+  String get noticePluginOpTimeout => '插件操作超时未回执，槽位已解锁，可重试。';
+
+  @override
+  String noticePluginQuarantineBlocked(String name) {
+    return '$name 此前挂载曾引发异常崩溃，已被安全隔离保护。再次点击「载入」将强制尝试一次（可能再次崩溃）。';
+  }
+
+  @override
+  String noticePluginIncompatible(String name) {
+    return '$name 与当前 AuraDSP 版本不兼容，无法加载。';
+  }
+
+  @override
+  String noticePluginProbeCrashQuarantine(String error) {
+    return '插件在挂载前检测中导致宿主崩溃（$error），已加入隔离名单。再次点击「载入」将强制尝试一次（可能再次崩溃）。';
+  }
+
+  @override
+  String noticePluginPackageExpanded(String name, int n) {
+    return '已展开「$name」：包内 $n 个插件，本次加载第一个。';
+  }
+
+  @override
+  String get noticePluginCrashQuarantined => '检测到插件上次在挂载时发生崩溃，已自动加入隔离名单以防再次闪退。';
+
+  @override
+  String noticePluginEditorCrashQuarantined(int n) {
+    return '检测到 $n 个插件上次在打开编辑器后崩溃，已记录到隔离名单；它们仍可加载，关闭时将使用安全 teardown。';
+  }
+
+  @override
+  String noticePluginUnloadCrashQuarantined(int n) {
+    return '检测到 $n 个插件上次在卸载时导致崩溃，已记录到隔离名单；它们仍可加载，卸载时将跳过其自身 teardown。';
+  }
+
+  @override
+  String noticePluginFileMissing(String name) {
+    return '插件文件不存在或已被移动：$name。请重新扫描插件，或在「自定义检索目录」中重新添加其所在位置。';
+  }
+
+  @override
+  String noticePluginLoadFailedDetail(String name) {
+    return '插件加载失败：$name。文件存在但引擎无法完成初始化，可能是格式不兼容、位数不符或文件已损坏。';
+  }
+
+  @override
+  String get noticePluginScanAborted =>
+      '扫描中断：有插件在读取元数据时无响应（已超时跳过），已保留上次扫描结果。可取消「深度遍历」后重试。';
+
+  @override
+  String get noticePluginFaultNotFound => '找不到插件文件';
+
+  @override
+  String get noticePluginFaultUnreadable => '插件文件不可读';
+
+  @override
+  String get noticePluginFaultArchMismatch => '插件架构不匹配';
+
+  @override
+  String get noticePluginFaultInitCrash => '插件初始化崩溃';
+
+  @override
+  String get noticePluginFaultProcessCrash => '插件处理崩溃';
+
+  @override
+  String get noticePluginFaultEntryMissing => '插件入口缺失';
+
+  @override
+  String get noticePluginFaultLoadFailed => '插件加载失败';
+
+  @override
+  String noticeAudioEndpointFallback(String suffix) {
+    return '音频端点 ($suffix)';
+  }
+
+  @override
+  String get noticeDdcLoaded => '已加载校准文件';
+
+  @override
+  String get libShellRemoveDirConfirmTitle => '移除该目录？';
+
+  @override
+  String get libShellRemoveDirConfirmBody => '只是从列表中移除，不会删除磁盘上的文件。';
+
+  @override
+  String get libRemove => '移除';
+
+  @override
+  String get libResetAllConfirmBody => '当前页签的全部数值将恢复默认值。';
+
+  @override
+  String get libUndo => '撤销';
+
+  @override
+  String libReplacedCount(int n) {
+    return '已替换 $n 处';
+  }
+
+  @override
+  String get libSnippetInserted => '已插入代码片段';
+
+  @override
+  String get libEditorFontSmaller => '减小字号';
+
+  @override
+  String get libEditorFontBigger => '增大字号';
+
+  @override
+  String libLnCol(int line, int col) {
+    return '[$line, $col]';
+  }
+
+  @override
+  String get libSliderValueInput => '输入数值';
+
+  @override
+  String libSliderValueRange(String min, String max) {
+    return '范围 $min – $max';
+  }
+
+  @override
+  String get libConsoleCleared => '输出已清空。';
+
+  @override
+  String libConsoleErrorExit(int code) {
+    return '[错误] 退出码：$code';
+  }
+
+  @override
+  String get libConsoleOk => '[正常] 脚本编译成功，实时音频流就绪。';
+
+  @override
+  String libConsoleSlidersBound(String list) {
+    return '已绑定滑块：$list';
+  }
+
+  @override
+  String get libDspFault => 'DSP 故障';
+
+  @override
+  String get libDspBypass => 'DSP 旁路';
+
+  @override
+  String get libDspActive => 'DSP 处理中';
+
+  @override
+  String get libDspStandby => 'DSP 待机';
+
+  @override
+  String get libPdcLabel => 'PDC';
+
+  @override
+  String get libLatProbing => '↻ 测定中';
+
+  @override
+  String get libLatZeroTip => '零算法延迟（直通 / 实时）';
+
+  @override
+  String get libShellCommonGroup => '根目录';
+
+  @override
+  String get libShellSaveNameHint => 'my-script';
+
+  @override
+  String get libShellLoadFailed => '列表加载失败';
+
+  @override
+  String get libRetry => '重试';
+
+  @override
+  String get libClear => '清空';
+
+  @override
+  String get libApoExample => '示例';
+
+  @override
+  String get libEditorExpandHeight => '展开编辑区';
+
+  @override
+  String get libManualCatLanguage => '语言结构与段指令';
+
+  @override
+  String get libManualCatRegisters => '音频流寄存器与常量';
+
+  @override
+  String get libManualCatMath => '初等数学与高精计算';
+
+  @override
+  String get libManualCatMemory => '向量、数组与内存管理';
+
+  @override
+  String get libManualCatSpectral => '傅里叶与频域分析 (FFT/STFT)';
+
+  @override
+  String get libManualCatFilter => '滤波器与音频 DSP 模块';
+
+  @override
+  String get libManualCatMatrix => '矩阵代数与求解器';
+
+  @override
+  String get libManualCatAudioIo => '音频文件解码与输出 (I/O)';
+
+  @override
+  String get libManualCatSystem => '字符串、系统与调试';
+
+  @override
+  String get libManualEnglishNote => '手册正文暂为英文';
+
+  @override
+  String get libPathBrowseFailed => '打开系统选择器失败，请手动输入路径';
+
+  @override
+  String get libChoiceMustPick => '请先做出选择';
+
+  @override
+  String get libCompileEmpty => '脚本为空，先写点代码再编译';
+
+  @override
+  String get libScrollLeft => '向左滚动分类';
+
+  @override
+  String get libScrollRight => '向右滚动分类';
+
+  @override
+  String get libDropdownSelect => '请选择';
+
+  @override
+  String get libShellLockedTip => '内置只读';
+
+  @override
+  String get libChannelFL => '前左';
+
+  @override
+  String get libChannelFR => '前右';
+
+  @override
+  String get libChannelC => '中置';
+
+  @override
+  String get libChannelLFE => '低频效果';
+
+  @override
+  String get libChannelSL => '环绕左';
+
+  @override
+  String get libChannelSR => '环绕右';
+
+  @override
+  String get libChannelBL => '后左';
+
+  @override
+  String get libChannelBR => '后右';
+
+  @override
+  String get shellPresetOverwriteTitle => '覆盖同名预设？';
+
+  @override
+  String shellPresetOverwriteBody(String name) {
+    return '已存在名为「$name」的用户预设，保存将覆盖它。是否继续？';
+  }
+
+  @override
+  String get shellPresetOverwriteAction => '覆盖';
+
+  @override
+  String get shellPresetDiscardTitle => '放弃已输入的名称？';
+
+  @override
+  String get shellPresetDiscardBody => '保存框里还有未保存的预设名称，关闭面板将丢失。是否继续？';
+
+  @override
+  String get shellPresetDiscardAction => '放弃';
+
+  @override
+  String get shellChainOpenStage => '打开该效果';
+
+  @override
+  String get shellSpectrumRange => '范围';
+
+  @override
+  String get shellSpectrumToPolyline => '切换至几何折线模式';
+
+  @override
+  String get shellSpectrumToSmooth => '切换至平滑曲线模式';
+
+  @override
+  String get shellChannelAll => '全部';
+
+  @override
+  String get shellVbBus => 'VB 总线:';
+
+  @override
+  String shellPdcLatency(String value) {
+    return '延迟：$value ms';
+  }
+
+  @override
+  String get shellFlowTitle => '全局信号流顺序';
+
+  @override
+  String shellFlowActive(int count) {
+    return '$count 活跃';
+  }
+
+  @override
+  String shellFlowPlugins(int count) {
+    return '$count 插件';
+  }
+
+  @override
+  String shellFlowBypassed(int count) {
+    return '$count 旁路';
+  }
+
+  @override
+  String get shellFlowCollapse => '收起面板';
+
+  @override
+  String get shellFlowExpand => '显示全景';
+
+  @override
+  String shellFlowReset(int count) {
+    return '$count% 复位';
+  }
+
+  @override
+  String get shellFlowGestureHint => '拖拽平移 · 滚轮缩放 · 双击复位';
+
+  @override
+  String get shellPowerToBypass => '点击旁路（当前处理中）';
+
+  @override
+  String get shellPowerToStart => '点击开启处理（当前旁路）';
+
+  @override
+  String get shellChainPinned => '位置由引擎固定';
+
+  @override
+  String get fxUndo => '撤销';
+
+  @override
+  String get fxApply => '应用';
+
+  @override
+  String fxValueRangeHint(String min, String max) {
+    return '范围 $min – $max';
+  }
+
+  @override
+  String get fxSpatialStageTitle => '虚拟 5.0 声场';
+
+  @override
+  String fxSpatialWidthRoom(String w, String r) {
+    return '宽度 $w% · 房间 $r%';
+  }
+
+  @override
+  String get fxSpatialEqLoudness => '等响度已校准';
+
+  @override
+  String fxTubeTransfer(String style) {
+    return '传递曲线：$style';
+  }
+
+  @override
+  String get fxTubeHarmonic => '谐波频谱';
+
+  @override
+  String get fxTubeStyleTriode => '三极管';
+
+  @override
+  String get fxTubeStylePentode => '五极管';
+
+  @override
+  String get fxTubeStyleTape => '磁带';
+
+  @override
+  String get fxCavityModel => '声学腔体模型 · ';
+
+  @override
+  String get fxCavityActive => '模拟中';
+
+  @override
+  String get fxCavityStandby => '待机';
+
+  @override
+  String fxCavityHud(String rt, String diff, String damp) {
+    return 'RT60 ~${rt}s · 扩散 $diff% · 阻尼 $damp%';
+  }
+
+  @override
+  String fxCavityHudCompact(String rt, String damp) {
+    return 'RT60 ~${rt}s · 阻尼 $damp%';
+  }
+
+  @override
+  String fxCavityRoom(String room) {
+    return '房间 ${room}x';
+  }
+
+  @override
+  String fxCavityVol(String vol, String spread) {
+    return '体积 ~${vol}m³ · 展开 $spread%';
+  }
+
+  @override
+  String get fxIrLinear => '线性';
+
+  @override
+  String get fxIrLogDb => '对数 dB';
+
+  @override
+  String get fxGateLabel => '门限';
+
+  @override
+  String get fxLimitLabel => '限制';
+
+  @override
+  String get fxOn => '开';
+
+  @override
+  String get fxOff => '关';
+
+  @override
+  String fxAgcState(String state) {
+    return 'AGC：$state';
+  }
+
+  @override
+  String fxEqFirInterp(String interp) {
+    return 'FIR · $interp';
+  }
+
+  @override
+  String fxTubeMixComp(String mix, String comp) {
+    return '混合 $mix% · 补偿 $comp dB';
+  }
+
+  @override
+  String get fxHqOversampling => '2x HQ 过采样';
+
+  @override
+  String fxDyneqAttackLabel(String band) {
+    return '$band 起音';
+  }
+
+  @override
+  String fxDyneqReleaseLabel(String band) {
+    return '$band 释放';
+  }
+
+  @override
+  String get fxSelectedSuffix => '（已选）';
+
+  @override
+  String get fxArbmagCustomHint => '自定义曲线在高级区编辑代码';
+
+  @override
+  String get fxClipboardEmpty => '剪贴板是空的，没有可粘贴的内容';
+
+  @override
+  String get fxSystemFxBlocked => '系统音效模式下这个效果不可用，设置都留着';
+
+  @override
+  String get fxCompWeight => '权重';
+
+  @override
+  String get fxEqInterpFirOnly => '仅 FIR 模式可用';
+
+  @override
+  String get fxExciterModeTanh => '模式：tanh（固定）';
+
+  @override
+  String get vizResetConfirmTitle => '确认复位？';
+
+  @override
+  String get vizResetConfirmBody => '当前调谐参数将恢复为出厂默认值，此操作无法撤销。';
+
+  @override
+  String get vizResetFollowGlobalBody => '当前风格的单独设置将被清除，恢复跟随全局设置，此操作无法撤销。';
+
+  @override
+  String get vizLyricsBackToCurrent => '回到当前行';
+
+  @override
+  String get vizMilkdropLooseCategory => '直接导入';
+
+  @override
+  String get vizUnknownPreset => '未命名预设';
+
+  @override
+  String get vizNoLyricsLoaded => '尚未载入歌词';
+
+  @override
+  String get vizLrcLoadFailed => '这个歌词文件没能读出来，换个 .lrc 文件试试';
+
+  @override
+  String get vizMilkdropImportEmpty => '这个文件夹里没有找到 .milk 预设';
+
+  @override
+  String get vizNoAudioHint => '播放音乐后这里会动起来；没声音时先检查引擎是否已开启';
+
+  @override
+  String get vizDisplayGoStage => '点击进入软件全屏';
+
+  @override
+  String get vizDisplayGoImmersive => '点击进入仅视效全屏';
+
+  @override
+  String get vizDisplayGoRestore => '点击回到标准布局';
+
+  @override
+  String get setUxConfirmResetTitle => '恢复默认配置？';
+
+  @override
+  String get setUxConfirmResetBody => '所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。';
+
+  @override
+  String get setUxConfirmClearTitle => '清除会话记忆？';
+
+  @override
+  String get setUxConfirmClearBody => '下次启动将使用默认设置，不再恢复上次的会话状态。此操作无法撤销。';
+
+  @override
+  String get setUxConfirmApoDetachTitle => '卸载已标记的 APO？';
+
+  @override
+  String get setUxConfirmApoDetachBody =>
+      '带叉标记的端点将卸载系统音效钩子并还原原始驱动配置，之后这些设备不再有全局音效。';
+
+  @override
+  String get setUxConfirmDriverTitle => '卸载虚拟声卡驱动？';
+
+  @override
+  String get setUxConfirmDriverBody => '卸载后虚拟声卡模式将不可用，需要时可重新安装。接下来还会弹出系统提权确认。';
+
+  @override
+  String get setUxConfirmAsioTitle => '注销 ASIO 驱动？';
+
+  @override
+  String get setUxConfirmAsioBody =>
+      '注销后宿主软件将看不到 AuraDSP ASIO 设备，需要时可重新注册。接下来还会弹出系统提权确认。';
+
+  @override
+  String get setUxConfirmRemoveDirTitle => '移除扫描目录？';
+
+  @override
+  String setUxConfirmRemoveDirBody(String path) {
+    return '将不再扫描 $path 中的插件。目录本身和里面的文件不会被删除。';
+  }
+
+  @override
+  String get setUxClearSearch => '清除搜索';
+
+  @override
+  String get setUxClose => '关闭';
+
+  @override
+  String get setUxOk => '知道了';
+
+  @override
+  String get setUxPathCopied => '路径已复制';
+
+  @override
+  String get setUxCopyPath => '复制路径';
+
+  @override
+  String get setUxDiagFmtResyncs => '格式重同步次数';
+
+  @override
+  String get setUxDiagPhaseResyncs => '相位校正次数';
+
+  @override
+  String get setUxDiagParamsFailed => '参数应用失败次数';
+
+  @override
+  String setUxDiagProc(String proc, String input, String output, String diff) {
+    return '处理调用 $proc 次 · 输入 $input · 输出 $output · 最大差 $diff';
+  }
+
+  @override
+  String get setUxApoStateNone => '未附加，点按加入待附加';
+
+  @override
+  String get setUxApoStateQueued => '待附加，点按取消';
+
+  @override
+  String get setUxApoStateAttached => '已附加生效，点按标记待卸载';
+
+  @override
+  String get setUxApoStateLocked => '已标记待卸载，点按取消标记';
+
+  @override
+  String get setUxModeUnavailableRoot => '此模式需要 Root 权限，当前设备未检测到。';
+
+  @override
+  String get setUxModeUnavailableModule => '此模式需要先安装配套模块。';
+
+  @override
+  String get setUxModeUnavailableShizuku => '此模式需要 Shizuku 正在运行并授权。';
 }
