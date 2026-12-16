@@ -90,8 +90,9 @@ class _ConvolverCard extends StatelessWidget {
           // convFrames 是**重采样到引擎 fs 之后**的帧数（见 load_ir_file 的离线重采样），
           // 所以换算基准是设备采样率，不是 IR 文件原始的 convSrcRate。
           final durMs = model.convFrames * 1000.0 / model.deviceRate;
-          final dur = durMs >= 1000
-              ? '${(durMs / 1000).toStringAsFixed(2)} s'
+          // UX-FX-02：统一 ms 口径，跨界不跳变。
+          final dur = durMs >= 10000
+              ? '${(durMs / 1000).toStringAsFixed(1)} s'
               : '${durMs.toStringAsFixed(0)} ms';
           final resampled = AppModel.irWasResampled(
             srcRate: model.convSrcRate,

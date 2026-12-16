@@ -35,6 +35,7 @@ import '../l10n/gen/app_localizations.dart';
 import '../ui/wheel_scroll.dart';
 import 'chrome.dart';
 import 'liveprog/code_outline_panel.dart';
+
 import 'liveprog/console/liveprog_console_panel.dart';
 import 'liveprog/eel_editor_support.dart';
 import 'liveprog/eel_manual_panel.dart';
@@ -48,8 +49,19 @@ import 'liveprog/sliders/liveprog_sliders_panel.dart';
 import 'liveprog/toolbar/liveprog_ide_toolbar.dart';
 import 'widgets.dart';
 
+
+
 // 向下兼容导出
 export 'liveprog/liveprog_library.dart';
+
+/// UX-X-05 整合：全局鼠标拖拽滚动与编辑器拖选同轴竞争，编辑区局部
+/// 去掉 mouse dragDevice，保留拖选；滚轮滚动不受影响。
+class _EditorScrollBehavior extends MaterialScrollBehavior {
+  const _EditorScrollBehavior();
+  @override
+  Set<PointerDeviceKind> get dragDevices =>
+      super.dragDevices.difference({PointerDeviceKind.mouse});
+}
 
 class LiveprogPage extends StatefulWidget {
   final AppModel model;
@@ -159,6 +171,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
       text: text,
       selection: TextSelection.collapsed(offset: 0),
     );
+    _pristineCode = text;
     _lastCompiledCode = applied ?? '';
     _isCodeDirty = text != _lastCompiledCode;
     _activeSliders = EelSliderParser.parse(text);
@@ -170,6 +183,15 @@ class _LiveprogPageState extends State<LiveprogPage> {
   // 编译与应用互锁状态
   bool _compiling = false;
   String? _pendingCompileCode;
+
+  /// UX-LIB-40：未保存判定基线 = 最近一次载入（库/文件/模板）或保存
+  /// 成功时的文本。编译成功不更新基线（已编译≠已保存）；与基线一致
+  /// 时覆盖不弹确认，不一致才弹。
+  String _pristineCode = '';
+  bool get _hasUnsavedChanges =>
+      _code.text.trim().isNotEmpty &&
+      _code.text != _pristineCode &&
+      _code.text.trim() != LiveprogLibrary.template.trim();
   Timer? _compileFallback;
   String _lastCompiledCode = '';
   bool _isCodeDirty = true; // 初始未编译前，置为 dirty，要求先点编译
@@ -267,6 +289,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
       setState(() {
         _editorFontSize = double.parse(newSize.toStringAsFixed(1));
       });
+      _persistEditorFontSize();
     }
   }
 
@@ -275,7 +298,14 @@ class _LiveprogPageState extends State<LiveprogPage> {
       setState(() {
         _editorFontSize = _kDefaultFontSize;
       });
+      _persistEditorFontSize();
     }
+  }
+
+  /// UX-LIB-26：字号落盘（config ui.liveprogEditorFontSize）。
+  void _persistEditorFontSize() {
+    widget.model.config.liveprogEditorFontSize = _editorFontSize;
+    widget.model.scheduleAutoSave();
   }
 
   @override
@@ -288,12 +318,17 @@ class _LiveprogPageState extends State<LiveprogPage> {
         : ((widget.model.lpCode != null && widget.model.lpCode!.isNotEmpty)
               ? widget.model.lpCode!
               : LiveprogLibrary.template);
+    _editorFontSize = widget.model.config.liveprogEditorFontSize.clamp(
+      _kMinFontSize,
+      _kMaxFontSize,
+    );
     _code = EelSyntaxTextEditingController(text: initialCode);
     widget.model.addListener(_onModelTick);
     _code.addListener(_onEditorTick);
     _activeSliders = EelSliderParser.parse(_code.text);
     _lastCompiledCode = widget.model.lpCode ?? '';
     _isCodeDirty = initialCode != _lastCompiledCode;
+    _pristineCode = initialCode;
   }
 
   @override
@@ -322,8 +357,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
         setState(() {
           _compiling = false;
           // APP2-18: 成功回执才清 dirty；失败保持未编译口径。
-          if (_tStatus == 1 && _tError == null &&
-              _pendingCompileCode != null) {
+          if (_tStatus == 1 && _tError == null && _pendingCompileCode != null) {
             _lastCompiledCode = _pendingCompileCode!;
           }
           _pendingCompileCode = null;
@@ -349,6 +383,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
               : TextSelection.collapsed(offset: modelCode.length),
         );
         _lastCompiledCode = modelCode;
+        _pristineCode = modelCode;
         _isCodeDirty = false;
         _activeSliders = EelSliderParser.parse(modelCode);
       }
@@ -453,6 +488,39 @@ class _LiveprogPageState extends State<LiveprogPage> {
     }
     _code.selection = TextSelection.collapsed(offset: offset);
     _editorFocus.requestFocus();
+    _scrollEditorToLine(line);
+  }
+
+  /// UX-LIB-27：把目标行滚进视口（大纲/控制台/徽标跳转共用）。
+  /// 几何取行号栏同源 metrics；缓存未就绪时按字号估算行高。
+  void _scrollEditorToLine(int line) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final ctrl in [_editorScrollCtrl, _fullscreenEditorScrollCtrl]) {
+        if (!ctrl.hasClients) continue;
+        final metrics = _lineMetrics;
+        final top = (metrics != null && line - 1 < metrics.tops.length)
+            ? metrics.tops[line - 1]
+            : (line - 1) * _editorFontSize * 1.5;
+        final viewport = ctrl.position.viewportDimension;
+        final target = (top + AuraSpace.md - viewport / 3).clamp(
+          ctrl.position.minScrollExtent,
+          ctrl.position.maxScrollExtent,
+        );
+        ctrl.animateTo(
+          target,
+          duration: AuraDur.fast,
+          curve: AuraCurve.standard,
+        );
+      }
+    });
+  }
+
+  /// 查找跳转揭示：偏移 → 行号 → 滚动。
+  void _revealOffset(int offset) {
+    final text = _code.text;
+    final upto = text.substring(0, offset.clamp(0, text.length));
+    _scrollEditorToLine(upto.split('\n').length);
   }
 
   void _formatCode() {
@@ -568,7 +636,14 @@ class _LiveprogPageState extends State<LiveprogPage> {
     }
 
     final text = _code.text;
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty) {
+      // UX-LIB-44：空脚本点编译给反馈，不再静默。
+      widget.model.postNotice(
+        l10nOf(context).libCompileEmpty,
+        level: NoticeLevel.warning,
+      );
+      return;
+    }
 
     // 引擎必拒结构问题本地拦截
     final blocking = _issues.where((e) => e.blocking).toList();
@@ -602,8 +677,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
           _compiling = false;
           _pendingCompileCode = null;
         });
-        widget.model.postNotice(l10nOf(context).errIoFailed,
-            level: NoticeLevel.error);
+        widget.model.postNotice(
+          l10nOf(context).errIoFailed,
+          level: NoticeLevel.error,
+        );
       }
       return;
     }
@@ -649,10 +726,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
   }
 
   Future<bool> _confirmDiscardUnsavedIfNeeded() async {
-    final current = _code.text.trim();
-    if (current.isEmpty || current == LiveprogLibrary.template.trim()) {
-      return true;
-    }
+    if (!_hasUnsavedChanges) return true;
     var confirmed = false;
     await showDialog<void>(
       context: context,
@@ -720,6 +794,7 @@ dbg = 0;
 @sample
 ''';
     _code.text = blank;
+    _pristineCode = blank;
     _onCodeChanged(blank);
   }
 
@@ -729,6 +804,7 @@ dbg = 0;
     final templateCode = await NewScriptWizardDialog.show(context);
     if (templateCode != null && mounted) {
       _code.text = templateCode;
+      _pristineCode = templateCode;
       _onCodeChanged(templateCode);
     }
   }
@@ -745,6 +821,7 @@ dbg = 0;
     );
     if (generated != null && mounted) {
       _code.text = generated;
+      _pristineCode = generated;
       _onCodeChanged(generated);
     }
   }
@@ -768,6 +845,7 @@ dbg = 0;
       if (read.ok) {
         if (mounted) {
           _code.text = read.text!;
+          _pristineCode = read.text!;
           _onCodeChanged(read.text!);
         }
       } else {
@@ -802,6 +880,7 @@ dbg = 0;
     }
     try {
       await file.writeAsString(_code.text, encoding: utf8);
+      _pristineCode = _code.text;
       widget.model.postNotice(l.lpSave);
     } catch (e, st) {
       swallow(e, st);
@@ -816,11 +895,14 @@ dbg = 0;
       context,
       model: widget.model,
       currentCode: _code.text,
-      isCodeDirty: _isCodeDirty,
+      // UX-LIB-40：库内覆盖确认以「未保存」为口径，而非「未编译」。
+      isCodeDirty: _hasUnsavedChanges,
       onSelectScript: (text, name) {
         _code.text = text;
+        _pristineCode = text;
         _onCodeChanged(text);
       },
+      onSavedCurrent: () => _pristineCode = _code.text,
     );
   }
 
@@ -848,109 +930,209 @@ dbg = 0;
   }
 
   Future<void> _showCompactFullscreenEditor() async {
-    await showDialog<void>(
-      context: context,
-      useSafeArea: true,
-      barrierDismissible: false,
-      builder: (dialogContext) {
-        var showFindReplace = _showFindReplace;
-        final p = paletteOf(dialogContext);
-        final l = l10nOf(dialogContext);
-        return StatefulBuilder(
-          builder: (context, setDialogState) => Dialog.fullscreen(
-            child: SafeArea(
-              child: Column(
-                children: [
-                  Row(
+    // UX-LIB-31：全屏编辑器独立 FocusNode，不与内嵌编辑器抢焦点；
+    // 补行号栏与字号缩放，Ln/Col 走 l10n。
+    final fullscreenFocus = FocusNode();
+    try {
+      await showDialog<void>(
+        context: context,
+        useSafeArea: true,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          var showFindReplace = _showFindReplace;
+          final p = paletteOf(dialogContext);
+          final l = l10nOf(dialogContext);
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              final codeStyle = monoOf(
+                p,
+                size: _editorFontSize,
+                color: p.text,
+              ).copyWith(height: 1.5);
+              final codeStrut = StrutStyle(
+                fontFamily: codeStyle.fontFamily,
+                fontSize: codeStyle.fontSize,
+                height: codeStyle.height,
+                forceStrutHeight: true,
+              );
+              final gutterFontSize = (_editorFontSize - 1.0).clamp(9.0, 22.0);
+              final gutterWidth = LineNumberGutter.widthFor(
+                lineCount: _code.text.split('\n').length,
+                fontSize: gutterFontSize,
+              );
+              return Dialog.fullscreen(
+                child: SafeArea(
+                  child: Column(
                     children: [
-                      IconButton(
-                        tooltip: l.lpCollapseEditor,
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.pop(dialogContext),
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: l.lpCollapseEditor,
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => Navigator.pop(dialogContext),
+                          ),
+                          Expanded(
+                            child: Text(l.lpTitleEditor, style: sectionOf(p)),
+                          ),
+                          IconButton(
+                            tooltip: l.libEditorFontSmaller,
+                            icon: const Icon(
+                              Icons.text_decrease_rounded,
+                              size: 18,
+                            ),
+                            onPressed: () {
+                              _zoomEditor(-0.5);
+                              setDialogState(() {});
+                            },
+                          ),
+                          IconButton(
+                            tooltip: l.libEditorFontBigger,
+                            icon: const Icon(
+                              Icons.text_increase_rounded,
+                              size: 18,
+                            ),
+                            onPressed: () {
+                              _zoomEditor(0.5);
+                              setDialogState(() {});
+                            },
+                          ),
+                          IconButton(
+                            tooltip: l.lpEditFindReplace,
+                            icon: Icon(
+                              showFindReplace
+                                  ? Icons.search_off_rounded
+                                  : Icons.search_rounded,
+                            ),
+                            onPressed: () {
+                              setDialogState(
+                                () => showFindReplace = !showFindReplace,
+                              );
+                              setState(
+                                () => _showFindReplace = showFindReplace,
+                              );
+                            },
+                          ),
+                        ],
                       ),
-                      Expanded(
-                        child: Text(l.lpTitleEditor, style: sectionOf(p)),
-                      ),
-                      IconButton(
-                        tooltip: l.lpEditFindReplace,
-                        icon: Icon(
-                          showFindReplace
-                              ? Icons.search_off_rounded
-                              : Icons.search_rounded,
+                      if (showFindReplace)
+                        FindReplaceBar(
+                          codeController: _code,
+                          onTextModified: () => _onCodeChanged(_code.text),
+                          onRevealOffset: _revealOffset,
+                          onClose: () {
+                            setDialogState(() => showFindReplace = false);
+                            setState(() => _showFindReplace = false);
+                          },
                         ),
-                        onPressed: () {
-                          setDialogState(
-                            () => showFindReplace = !showFindReplace,
-                          );
-                          setState(() => _showFindReplace = showFindReplace);
-                        },
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, box) {
+                            final metrics = _resolveLineMetrics(
+                              text: _code.text,
+                              style: codeStyle,
+                              strutStyle: codeStrut,
+                              textWidth:
+                                  (box.maxWidth -
+                                      gutterWidth -
+                                      AuraSpace.md * 2)
+                                  .clamp(1.0, double.infinity),
+                              textScaler: MediaQuery.textScalerOf(context),
+                              fallbackLineAdvance: _calculateLineHeight(
+                                codeStyle,
+                              ),
+                            );
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                LineNumberGutter(
+                                  editorScrollCtrl: _fullscreenEditorScrollCtrl,
+                                  metrics: metrics,
+                                  errorLines: _code.errorLines,
+                                  activeLine: _cursorLine,
+                                  onSelectLine: _gotoLine,
+                                  fontSize: gutterFontSize,
+                                ),
+                                Expanded(
+                                  child: Theme(
+                                    data: Theme.of(context).copyWith(
+                                      textSelectionTheme:
+                                          TextSelectionThemeData(
+                                            cursorColor: p.accent,
+                                            selectionColor: p.accent.withValues(
+                                              alpha: 0.28,
+                                            ),
+                                            selectionHandleColor: p.accent,
+                                          ),
+                                    ),
+                                    child: ScrollConfiguration(
+behavior: const _EditorScrollBehavior(),
+child: TextField(
+                                      autocorrect: false,
+                                      enableSuggestions: false,
+                                      smartDashesType: SmartDashesType.disabled,
+                                      smartQuotesType: SmartQuotesType.disabled,
+                                      controller: _code,
+                                      focusNode: fullscreenFocus,
+                                      scrollController:
+                                          _fullscreenEditorScrollCtrl,
+                                      maxLines: null,
+                                      expands: true,
+                                      style: codeStyle,
+                                      strutStyle: codeStrut,
+                                      cursorColor: p.accent,
+                                      cursorWidth: 2.5,
+                                      cursorRadius: const Radius.circular(2),
+                                      cursorOpacityAnimates: false,
+                                      decoration: const InputDecoration(
+                                        border: InputBorder.none,
+                                        contentPadding: EdgeInsets.all(
+                                          AuraSpace.md,
+                                        ),
+                                      ),
+                                      onChanged: (text) {
+                                        _onCodeChanged(text);
+                                        setDialogState(() {});
+                                      },
+                                    )),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      SafeArea(
+                        top: false,
+                        child: Row(
+                          children: [
+                            Text(
+                              l.libLnCol(_cursorLine, _cursorCol),
+                              style: captionOf(p),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              tooltip: l.lpEditFormat,
+                              icon: const Icon(Icons.format_align_left_rounded),
+                              onPressed: _formatCode,
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
-                  if (showFindReplace)
-                    FindReplaceBar(
-                      codeController: _code,
-                      onTextModified: () => _onCodeChanged(_code.text),
-                      onClose: () {
-                        setDialogState(() => showFindReplace = false);
-                        setState(() => _showFindReplace = false);
-                      },
-                    ),
-                  Expanded(
-                    child: Theme(
-                      data: Theme.of(context).copyWith(
-                        textSelectionTheme: TextSelectionThemeData(
-                          cursorColor: p.accent,
-                          selectionColor: p.accent.withValues(alpha: 0.28),
-                          selectionHandleColor: p.accent,
-                        ),
-                      ),
-                      child: TextField(
-                        controller: _code,
-                        focusNode: _editorFocus,
-                        scrollController: _fullscreenEditorScrollCtrl,
-                        maxLines: null,
-                        expands: true,
-                        style: monoOf(p, size: _editorFontSize, color: p.text),
-                        cursorColor: p.accent,
-                        cursorWidth: 2.5,
-                        cursorRadius: const Radius.circular(2),
-                        cursorOpacityAnimates: false,
-                        decoration: const InputDecoration(
-                          border: InputBorder.none,
-                          contentPadding: EdgeInsets.all(AuraSpace.md),
-                        ),
-                        onChanged: _onCodeChanged,
-                      ),
-                    ),
-                  ),
-                  SafeArea(
-                    top: false,
-                    child: Row(
-                      children: [
-                        Text(
-                          'Ln $_cursorLine, Col $_cursorCol',
-                          style: captionOf(p),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          tooltip: l.lpEditFormat,
-                          icon: const Icon(Icons.format_align_left_rounded),
-                          onPressed: _formatCode,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
+                ),
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      fullscreenFocus.dispose();
+    }
   }
 
   void _insertSnippet(String snippet) {
+    final prevValue = _code.value;
     final text = _code.text;
     final sel = _code.selection;
     if (!sel.isValid) {
@@ -960,6 +1142,7 @@ dbg = 0;
         selection: TextSelection.collapsed(offset: newText.length),
       );
       _onCodeChanged(newText);
+      _showSnippetUndo(prevValue);
       return;
     }
     final start = sel.start.clamp(0, text.length);
@@ -971,6 +1154,27 @@ dbg = 0;
     );
     _onCodeChanged(newText);
     _editorFocus.requestFocus();
+    _showSnippetUndo(prevValue);
+  }
+
+  /// UX-LIB-41：插入片段后给撤销入口（选区被替换时尤其重要）。
+  void _showSnippetUndo(TextEditingValue prevValue) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final l = l10nOf(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(l.libSnippetInserted),
+        action: SnackBarAction(
+          label: l.libUndo,
+          onPressed: () {
+            _code.value = prevValue;
+            _onCodeChanged(prevValue.text);
+          },
+        ),
+      ),
+    );
   }
 
   Widget _buildCompileCapsule(
@@ -1026,7 +1230,7 @@ dbg = 0;
           p,
           p.warning,
           Icons.edit_note_rounded,
-          '${l.lpUncompiled}$runningOld$tookPart · Ctrl+Enter',
+          '${l.lpUncompiled}$runningOld$tookPart${context.usesTouchInput ? '' : ' · Ctrl+Enter'}',
         );
       }
       if (running) {
@@ -1052,7 +1256,7 @@ dbg = 0;
         p,
         p.textDim,
         Icons.help_outline_rounded,
-        '${l.lpStatusIdle} · Ctrl+Enter',
+        '${l.lpStatusIdle}${context.usesTouchInput ? '' : ' · Ctrl+Enter'}',
       );
     }
     return _capsuleBody(
@@ -1090,7 +1294,7 @@ dbg = 0;
                 },
           borderRadius: BorderRadius.circular(AuraRadius.sm),
           child: Container(
-            height: 28,
+            height: pillContext.touchTargetAtLeast(28),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: selected
@@ -1222,7 +1426,11 @@ dbg = 0;
           if (_issues.first.line > 0) _gotoLine(_issues.first.line);
         },
         borderRadius: BorderRadius.circular(AuraRadius.xs),
-        child: Padding(
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(17),
+          ),
+          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1241,7 +1449,11 @@ dbg = 0;
       statusBadge = InkWell(
         onTap: () => setState(() => _showConsole = true),
         borderRadius: BorderRadius.circular(AuraRadius.xs),
-        child: Padding(
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(17),
+          ),
+          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1277,17 +1489,40 @@ dbg = 0;
       );
     }
 
-    final metrics = Row(
-      mainAxisSize: MainAxisSize.min,
+    // Wrap 而非 Row：窄屏下 A-/A+ 触控钮（44）与 Ln/Col+字数同行
+    // 放不下时换行，不溢出（360dp 实测溢 39px）。
+    final metrics = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AuraSpace.sm,
       children: [
         Text(
-          'Ln $_cursorLine, Col $_cursorCol',
+          l.libLnCol(_cursorLine, _cursorCol),
           style: monoOf(p, size: 11, color: p.textDim),
         ),
-        const SizedBox(width: AuraSpace.md),
         Text(
           l.lpChars(_code.text.length),
           style: monoOf(p, size: 11, color: p.textDim),
+        ),
+        // UX-LIB-26：触屏字号缩放按钮（桌面 Ctrl+滚轮之外的人口）。
+        IconButton(
+          tooltip: l.libEditorFontSmaller,
+          icon: const Icon(Icons.text_decrease_rounded, size: 16),
+          padding: EdgeInsets.zero,
+          constraints: BoxConstraints.tightFor(
+            width: context.touchTargetAtLeast(28),
+            height: context.touchTargetAtLeast(28),
+          ),
+          onPressed: () => _zoomEditor(-0.5),
+        ),
+        IconButton(
+          tooltip: l.libEditorFontBigger,
+          icon: const Icon(Icons.text_increase_rounded, size: 16),
+          padding: EdgeInsets.zero,
+          constraints: BoxConstraints.tightFor(
+            width: context.touchTargetAtLeast(28),
+            height: context.touchTargetAtLeast(28),
+          ),
+          onPressed: () => _zoomEditor(0.5),
         ),
       ],
     );
@@ -1415,6 +1650,7 @@ dbg = 0;
                 FindReplaceBar(
                   codeController: _code,
                   onTextModified: () => _onCodeChanged(_code.text),
+                  onRevealOffset: _revealOffset,
                   onClose: () => setState(() => _showFindReplace = false),
                 ),
                 const SizedBox(height: 4),
@@ -1431,7 +1667,14 @@ dbg = 0;
                     //（2026-12-04 用户裁定，与插件/扫描目录同口径）。
                     ScrollTrap(
                       child: Container(
-                        height: _expandedEditor ? 620 : 420,
+                        // UX-LIB-35：矮屏（横屏）编辑器高按屏高比例，
+                        // 不再固定 420 靠整页滚动找光标。
+                        height: _expandedEditor
+                            ? 620
+                            : (MediaQuery.sizeOf(context).height < 600
+                                  ? (MediaQuery.sizeOf(context).height * 0.5)
+                                        .clamp(240.0, 420.0)
+                                  : 420),
                         decoration: BoxDecoration(
                           color: p.panelRaised,
                           borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -1440,9 +1683,12 @@ dbg = 0;
                         child: LayoutBuilder(
                           builder: (context, box) {
                             // 编辑区文本可用宽度 = 内容区 − 大纲栏 − 行号栏 − 左右 contentPadding
+                            // UX-LIB-35：窄屏大纲改覆盖层，不占编辑区宽度。
+                            final inlineOutline =
+                                _showOutline && box.maxWidth >= 600;
                             final editorTextWidth =
                                 (box.maxWidth -
-                                        (_showOutline ? 201.0 : 0.0) -
+                                        (inlineOutline ? 201.0 : 0.0) -
                                         gutterWidth -
                                         AuraSpace.md * 2)
                                     .clamp(1.0, double.infinity);
@@ -1458,7 +1704,7 @@ dbg = 0;
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (_showOutline) ...[
+                                if (inlineOutline) ...[
                                   SizedBox(
                                     width: 200,
                                     child: CodeOutlinePanel(
@@ -1532,7 +1778,15 @@ dbg = 0;
                                                       p.accent,
                                                 ),
                                           ),
-                                          child: TextField(
+                                          child: ScrollConfiguration(
+behavior: const _EditorScrollBehavior(),
+child: TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                                            smartDashesType:
+                                                SmartDashesType.disabled,
+                                            smartQuotesType:
+                                                SmartQuotesType.disabled,
                                             controller: _code,
                                             focusNode: _editorFocus,
                                             scrollController: _editorScrollCtrl,
@@ -1554,7 +1808,7 @@ dbg = 0;
                                               ),
                                             ),
                                             onChanged: _onCodeChanged,
-                                          ),
+                                          )),
                                         ),
                                       ),
                                     ),
@@ -1566,10 +1820,33 @@ dbg = 0;
                         ),
                       ),
                     ),
+                    if (_showOutline && MediaQuery.sizeOf(context).width < 600)
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: 240,
+                        child: Material(
+                          elevation: 6,
+                          color: p.panelRaised,
+                          child: CodeOutlinePanel(
+                            code: _code.text,
+                            activeLine: _cursorLine,
+                            onSelectLine: (line) {
+                              _gotoLine(line);
+                              setState(() => _showOutline = false);
+                            },
+                          ),
+                        ),
+                      ),
                     if ((_editorFontSize - _kDefaultFontSize).abs() > 0.01)
                       Positioned(
                         top: 6,
-                        left: _showOutline ? 206 : 6,
+                        left:
+                            (_showOutline &&
+                                MediaQuery.sizeOf(context).width >= 600)
+                            ? 206
+                            : 6,
                         child: Tooltip(
                           message:
                               '${(_editorFontSize / _kDefaultFontSize * 100).round()}% (${l10nOf(context).liveprogFontReset})',
@@ -1589,6 +1866,10 @@ dbg = 0;
                                 },
                                 borderRadius: BorderRadius.circular(12),
                                 child: Container(
+                                  width: resetContext.touchTargetAtLeast(22),
+                                  height: resetContext.touchTargetAtLeast(22),
+                                  alignment: Alignment.center,
+                                  child: Container(
                                   width: 22,
                                   height: 22,
                                   decoration: BoxDecoration(
@@ -1616,6 +1897,7 @@ dbg = 0;
                                     size: 13,
                                     color: p.accent,
                                   ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -1641,6 +1923,10 @@ dbg = 0;
                 const SizedBox(height: 6),
                 LiveprogConsolePanel(
                   model: m,
+                  // UX-LIB-01：控制台按当前编辑目标显示状态/错误。
+                  status: _tStatus,
+                  error: _tError,
+                  compileMs: _tCompileMs,
                   isCompiling: _compiling,
                   activeSliders: _activeSliders,
                   issues: _issues,

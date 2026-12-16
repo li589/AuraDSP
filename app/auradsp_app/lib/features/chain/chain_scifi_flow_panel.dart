@@ -7,7 +7,6 @@
  * 5. 真实芯片节点拓扑：Stage 0~4 插件实时物理嵌入，重绘科技能量双折角流光箭头
  */
 
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
@@ -164,7 +163,10 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 1. 顶部科幻触发条
-          InkWell(
+          Semantics(
+            button: true,
+            expanded: _isExpanded,
+            child: InkWell(
             borderRadius: BorderRadius.circular(AuraRadius.md),
             onTap: _toggleExpand,
             child: Padding(
@@ -197,7 +199,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '全局信号流顺序',
+                          l.shellFlowTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -211,8 +213,10 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                     ),
                   ),
                   // 节点简要统计（窄屏让位给标题与展开按钮，展开面板内仍有全景）
+                  // Flexible+省略：800 宽档统计串放不下时截断不溢出。
                   if (!context.isCompactWidth)
-                    Container(
+                    Flexible(
+                      child: Container(
                       margin: const EdgeInsets.only(right: AuraSpace.sm),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -228,18 +232,26 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            '$activeCount 活跃',
-                            style: monoOf(p, size: 10.5, color: p.accent),
+                          Flexible(
+                            child: Text(
+                              l.shellFlowActive(activeCount),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: monoOf(p, size: 10.5, color: p.accent),
+                            ),
                           ),
                           if (pluginCount > 0) ...[
                             Text(
                               ' · ',
                               style: TextStyle(color: p.textDim, fontSize: 10),
                             ),
-                            Text(
-                              '$pluginCount 插件',
-                              style: monoOf(p, size: 10.5, color: p.accent2),
+                            Flexible(
+                              child: Text(
+                                l.shellFlowPlugins(pluginCount),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: monoOf(p, size: 10.5, color: p.accent2),
+                              ),
                             ),
                           ],
                           if (bypassedCount > 0) ...[
@@ -247,12 +259,17 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                               ' · ',
                               style: TextStyle(color: p.textDim, fontSize: 10),
                             ),
-                            Text(
-                              '$bypassedCount 旁路',
-                              style: monoOf(p, size: 10.5, color: p.textDim),
+                            Flexible(
+                              child: Text(
+                                l.shellFlowBypassed(bypassedCount),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: monoOf(p, size: 10.5, color: p.textDim),
+                              ),
                             ),
                           ],
                         ],
+                      ),
                       ),
                     ),
 
@@ -294,7 +311,9 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          _isExpanded ? '收起面板' : '显示全景',
+                          _isExpanded
+                              ? l.shellFlowCollapse
+                              : l.shellFlowExpand,
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
@@ -306,6 +325,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                   ),
                 ],
               ),
+            ),
             ),
           ),
 
@@ -340,23 +360,20 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         ),
                       ),
 
-                      // 滚轮事件独占监听器：拦截 PointerScrollEvent 杜绝外层页面滚动
+                      // UX-SHELL-22：滚轮交给 InteractiveViewer 真缩放
+                      // （旧 Listener 先注册空回调把滚轮吞掉，缩放从未生效）；
+                      // 只许横向平移，竖滑让给页面滚动；边界收紧防拖丢，
+                      // 双击复位。
                       Positioned.fill(
-                        child: Listener(
-                          behavior: HitTestBehavior.opaque,
-                          onPointerSignal: (pointerSignal) {
-                            if (pointerSignal is PointerScrollEvent) {
-                              // 独占消费滚轮事件，阻止冒泡到外层可滚动页面
-                              GestureBinding.instance.pointerSignalResolver
-                                  .register(pointerSignal, (_) {});
-                            }
-                          },
+                        child: GestureDetector(
+                          onDoubleTap: _resetZoom,
                           child: InteractiveViewer(
                             transformationController: _transCtrl,
                             constrained: false,
+                            panAxis: PanAxis.horizontal,
                             boundaryMargin: const EdgeInsets.symmetric(
-                              horizontal: 2400,
-                              vertical: 150,
+                              horizontal: 160,
+                              vertical: 40,
                             ),
                             minScale: 0.3,
                             maxScale: 2.5,
@@ -386,6 +403,10 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                               ),
                               onTap: _resetZoom,
                               child: Container(
+                                constraints: BoxConstraints(
+                                  minHeight: context.touchTargetAtLeast(24),
+                                ),
+                                alignment: Alignment.center,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
                                   vertical: 4,
@@ -407,7 +428,8 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      '${(_currentScale * 100).toInt()}% 复位',
+                                      l.shellFlowReset(
+                                          (_currentScale * 100).toInt()),
                                       style: monoOf(
                                         p,
                                         size: 10.5,
@@ -427,7 +449,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         bottom: 8,
                         right: 14,
                         child: Text(
-                          '鼠标左键/触屏拖拽平移 · 滚轮独立缩放',
+                          l.shellFlowGestureHint,
                           style: monoOf(
                             p,
                             size: 9.5,

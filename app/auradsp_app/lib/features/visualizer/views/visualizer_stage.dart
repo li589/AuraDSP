@@ -46,6 +46,10 @@ class VisualizerStage extends StatefulWidget {
   final VoidCallback? onPrevPreset;
   final VoidCallback? onNextPreset;
   final MediaSyncService? mediaSync;
+
+  /// 底栏模式菜单开合（页面级真相，UX-VIZ-01/02/08）。
+  final ValueListenable<bool>? menuOpenListenable;
+  final ValueChanged<bool>? onMenuOpenChanged;
   final String emptyText;
   final bool active;
 
@@ -72,6 +76,8 @@ class VisualizerStage extends StatefulWidget {
     this.onPrevPreset,
     this.onNextPreset,
     this.mediaSync,
+    this.menuOpenListenable,
+    this.onMenuOpenChanged,
     required this.emptyText,
     required this.active,
   });
@@ -87,6 +93,10 @@ class _VisualizerStageState extends State<VisualizerStage> {
   Timer? _timelineTimer;
   Timer? _hudHideTimer;
   bool _hudVisible = true;
+
+  /// 菜单开合镜像：打开期间暂停底栏自动隐退（UX-VIZ-02），
+  /// 舞台空白点击先关菜单（UX-VIZ-08）。
+  bool _menuOpen = false;
 
   /// 动画时间轴（秒）。必须是可监听量：父级 build 只在播放态/配置变化时
   /// 执行，若把裸 double 传进视口，时间会被冻结在最后一次 build 的数值
@@ -127,8 +137,27 @@ class _VisualizerStageState extends State<VisualizerStage> {
     );
     // 默认静止：只有收到真实有声帧后时间轴才启动。
     _syncTimeline();
+    _menuOpen = widget.menuOpenListenable?.value ?? false;
+    widget.menuOpenListenable?.addListener(_onMenuOpenChanged);
     _startHudTimer();
   }
+
+  void _onMenuOpenChanged() {
+    final open = widget.menuOpenListenable?.value ?? false;
+    if (open == _menuOpen) return;
+    _menuOpen = open;
+    if (open) {
+      // 菜单打开期间底栏不隐退：触屏读列表没有 hover 续命。
+      _hudHideTimer?.cancel();
+      _hudHideTimer = null;
+      if (!_hudVisible && mounted) setState(() => _hudVisible = true);
+    } else {
+      _startHudTimer();
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _closeMenu() => widget.onMenuOpenChanged?.call(false);
 
   /// 产帧节奏：固定 30 Hz 时间轴驱动，不再跟着 vsync 空跑。
   /// 旧实现用 AnimationController.repeat() + 每两帧推进一次，在 60 Hz 屏上
@@ -297,6 +326,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
 
   @override
   void dispose() {
+    widget.menuOpenListenable?.removeListener(_onMenuOpenChanged);
     _hudHideTimer?.cancel();
     _timelineTimer?.cancel();
     _silenceTimer?.cancel();
@@ -338,6 +368,8 @@ class _VisualizerStageState extends State<VisualizerStage> {
 
   void _startHudTimer() {
     _hudHideTimer?.cancel();
+    if (_menuOpen) return; // 菜单打开期间不武装隐退（UX-VIZ-02）
+
     // 不论是否在播放都自动隐退（2026-12-04 user 裁定）：旧实现在暂停/
     // 未开引擎时直接 return，HUD 永远留在画面上（窄屏实报"回不去"）。
     _hudHideTimer = Timer(const Duration(seconds: 3), () {
@@ -614,8 +646,14 @@ class _VisualizerStageState extends State<VisualizerStage> {
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: _onUserPointerActivity,
-            onDoubleTap: widget.onToggleStageMode,
+            // 单击：菜单开时先关菜单（UX-VIZ-08），否则唤回底栏。
+            // 子控件（底栏按钮/歌词行）命中时其手势在竞技场优先，
+            // 本回调不会误触发。双击切档只挂空白视口层（UX-VIZ-06），
+            // 连点底栏按钮不再串扰成舞台双击。
+            onTap: () {
+              if (_menuOpen) _closeMenu();
+              _onUserPointerActivity();
+            },
             child: AnimatedContainer(
               duration: AuraDur.base,
               curve: AuraCurve.emphasized,
@@ -635,6 +673,14 @@ class _VisualizerStageState extends State<VisualizerStage> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
+                  // 空白视口双击层（UX-VIZ-06）：HUD/歌词层在其上
+                  // 命中优先，双击只在空白画面上切档。
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onDoubleTap: widget.onToggleStageMode,
+                    ),
+                  ),
                   // 主画面渲染视口
                   if (widget.playing)
                     VisualizerCanvasViewport(
@@ -658,14 +704,40 @@ class _VisualizerStageState extends State<VisualizerStage> {
 
                   // 歌词层：开启后始终渲染；即使无歌词也显示曲目、检索状态与重试入口
                   if (widget.config.showLyrics && widget.mediaSync != null)
-                    Positioned.fill(child: _buildLyricsLayer(context, p)),
+                    Positioned.fill(
+                      child: _menuOpen
+                          // 菜单开时歌词层点击先关菜单（UX-VIZ-08），
+                          // 不让歌词滚动与菜单浏览互相打架。
+                          ? GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                _closeMenu();
+                                _onUserPointerActivity();
+                              },
+                              child: _buildLyricsLayer(context, p),
+                            )
+                          // UX-VIZ-17：歌词滚动不冒泡唤回底栏（读歌词
+                          // 时底栏反复弹出遮挡底部行）；唤回仍可点
+                          // 空白/移动指针。代价：歌词滚动也不再触发
+                          // 页面级 InfoBadge 短暂可见，可接受。
+                          : NotificationListener<ScrollNotification>(
+                              onNotification: (_) => true,
+                              child: _buildLyricsLayer(context, p),
+                            ),
+                    ),
 
                   // 底部悬浮控制岛 HUD：独立 RepaintBoundary，HUD 自身淡入淡出
                   // 不参与画布层的光栅，避免把静态/动态画面拖入重绘。
                   Align(
                     alignment: Alignment.bottomCenter,
                     child: Padding(
-                      padding: EdgeInsets.only(bottom: expanded ? 20 : 16),
+                      // UX-VIZ-07：叠加系统手势条安全区，沉浸档底栏
+                      // 不压 Android 手势导航区。
+                      padding: EdgeInsets.only(
+                        bottom:
+                            (expanded ? 20 : 16) +
+                            MediaQuery.paddingOf(context).bottom,
+                      ),
                       child: RepaintBoundary(
                         child: VisualizerHud(
                           config: widget.config,
@@ -691,8 +763,10 @@ class _VisualizerStageState extends State<VisualizerStage> {
                           onPickMilkdropFolder: widget.onPickMilkdropFolder,
                           milkdropPresets: widget.milkdropPresets,
                           onSelectMilkdropPreset: widget.onSelectMilkdropPreset,
-                    onPrevPreset: widget.onPrevPreset,
-                    onNextPreset: widget.onNextPreset,
+                          menuOpen: _menuOpen,
+                          onMenuOpenChanged: widget.onMenuOpenChanged,
+                          onPrevPreset: widget.onPrevPreset,
+                          onNextPreset: widget.onNextPreset,
                         ),
                       ),
                     ),
@@ -730,7 +804,10 @@ class _LyricsActionIcon extends StatelessWidget {
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       padding: const EdgeInsets.all(6),
-      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      constraints: BoxConstraints(
+        minWidth: context.touchTargetAtLeast(32),
+        minHeight: context.touchTargetAtLeast(32),
+      ),
       onPressed: onPressed,
     );
   }

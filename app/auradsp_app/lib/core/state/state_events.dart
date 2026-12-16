@@ -238,9 +238,7 @@ extension StateEvents on AppModel {
             if (!_vaioGuardNoticeShown) {
               _vaioGuardNoticeShown = true;
               postNotice(
-                '上次会话在 VAIO 桥运行期间异常结束，本次已跳过 VAIO '
-                '桥自动启动以防崩溃循环；如需使用，请手动重新选择 '
-                'VAIO 模式。',
+                l10n.noticeVaioGuardSkipped,
                 level: NoticeLevel.warning,
               );
             }
@@ -1103,7 +1101,7 @@ extension StateEvents on AppModel {
           final error = raw['lastFileError']?.toString() ?? '';
           var changed = false;
           if (error.isNotEmpty && error != apoLastFileError) {
-            postNotice('System APO 文件效果中转失败：$error', level: NoticeLevel.error);
+            postNotice(l10n.noticeApoFileTransitFailed(error), level: NoticeLevel.error);
             apoLastFileError = error;
             lastApoError = error;
             changed = true;
@@ -1143,8 +1141,7 @@ extension StateEvents on AppModel {
           if (!_apoAbsentNotified && audioMode == 'sysapo' && apoAnyAttached) {
             _apoAbsentNotified = true;
             postNotice(
-              'System APO 已附加，但引擎遥测持续缺席：若正在播放仍无音效处理，'
-              '请重新附加或检查驱动（设置页 APO 面板）',
+              l10n.noticeApoTelemetryAbsent,
               level: NoticeLevel.warning,
             );
           }
@@ -1196,7 +1193,7 @@ extension StateEvents on AppModel {
           // （与 APO 插件故障通知同口径）。
           if (faultOn && !apoEngineFault) {
             postNotice(
-              'System APO 引擎故障，已自动退回直通（当前无音频处理）',
+              l10n.noticeApoEngineFaultPassthrough,
               level: NoticeLevel.warning,
             );
           }
@@ -1204,8 +1201,7 @@ extension StateEvents on AppModel {
               loadStageN <= 4 &&
               loadStageN != apoLoadStage) {
             postNotice(
-              'System APO 引擎加载失败（阶段 $loadStageN，错误 $loadErrN），'
-              '当前无音频处理',
+              l10n.noticeApoEngineLoadFailed(loadStageN, loadErrN),
               level: NoticeLevel.error,
             );
           }
@@ -1213,13 +1209,13 @@ extension StateEvents on AppModel {
               fileErrorN.isNotEmpty &&
               fileErrorN != apoLastFileError) {
             postNotice(
-              'System APO 文件效果加载失败：$fileErrorN',
+              l10n.noticeApoFileEffectLoadFailed(fileErrorN),
               level: NoticeLevel.error,
             );
           }
           if (fileStatusValidN && stopStatusN != 0 && apoStopStatus == 0) {
             postNotice(
-              'System APO worker 未及时退出，资源已保留等待安全清理',
+              l10n.noticeApoWorkerStuck,
               level: NoticeLevel.warning,
             );
           }
@@ -1519,7 +1515,9 @@ extension StateEvents on AppModel {
           if (asioNote != lastAsioFailNote) {
             lastAsioFailNote = asioNote;
             postNotice(
-              wasA ? 'ASIO 桥已停止：$asioNote' : 'ASIO 桥启动失败：$asioNote',
+              wasA
+                  ? l10n.noticeAsioBridgeStopped(asioNote)
+                  : l10n.noticeAsioBridgeStartFailed(asioNote),
               level: NoticeLevel.error,
             );
           }
@@ -1572,13 +1570,13 @@ extension StateEvents on AppModel {
         captureNote = (raw['note'] as String?) ?? '';
         if (!captureActive) {
           if (captureNote == 'capture-lost') {
-            postNotice('音频捕获中断（设备断开或被占用），捕获链已停止', level: NoticeLevel.warning);
+            postNotice(l10n.noticeCaptureInterrupted, level: NoticeLevel.warning);
           } else if (captureNote == 'rate-mismatch') {
-            postNotice('输出设备拒绝以当前引擎采样率运行，捕获链未启动', level: NoticeLevel.warning);
+            postNotice(l10n.noticeCaptureRateMismatch, level: NoticeLevel.warning);
           } else if (captureNote == 'output-init-failed') {
-            postNotice('输出设备打开失败，捕获链未启动', level: NoticeLevel.error);
+            postNotice(l10n.noticeOutputOpenFailed, level: NoticeLevel.error);
           } else if (captureNote == 'capture-init-failed') {
-            postNotice('捕获设备打开失败，捕获链未启动', level: NoticeLevel.error);
+            postNotice(l10n.noticeCaptureDeviceOpenFailed, level: NoticeLevel.error);
           }
         }
         hbTick.value++;
@@ -1603,7 +1601,9 @@ extension StateEvents on AppModel {
                 ? '该设备正在被另一个人使用'
                 : vaioNote;
             postNotice(
-              wasV ? 'VAIO 桥已停止：$shownNote' : 'VAIO 桥启动失败：$shownNote',
+              wasV
+                  ? l10n.noticeVaioBridgeStopped(shownNote)
+                  : l10n.noticeVaioBridgeStartFailed(shownNote),
               level: NoticeLevel.error,
             );
           }
@@ -1718,7 +1718,7 @@ extension StateEvents on AppModel {
         pluginManager.syncPdcFromEngine(pdcActual);
         if (pdcWas != pdcActual) scheduleAutoSave();
         if (pdcWas && !pdcActual) {
-          postNotice('插件延迟补偿（PDC）已自动关闭：延迟线分配失败', level: NoticeLevel.warning);
+          postNotice(l10n.noticePdcAutoOff, level: NoticeLevel.warning);
         }
         _notifyUi();
         break;
@@ -1806,9 +1806,8 @@ extension StateEvents on AppModel {
           // 离开插件页的呈现——与 apoPluginStatus 同口径通知。
           for (final e in pluginManager.takeLocalFaultEdges()) {
             postNotice(
-              '插件故障（槽 ${e.slot + 1}：'
-              '${pluginFaultCategoryZh(e.category)}），已自动旁路；'
-              '点击该槽的旁路可重试加载',
+              l10n.noticePluginFaultBypassed(
+                  e.slot + 1, pluginFaultCategoryText(l10n, e.category)),
               level: NoticeLevel.warning,
             );
           }
@@ -1826,8 +1825,7 @@ extension StateEvents on AppModel {
         // 避免用户以为打开失败是因为插件坏了。
         if (raw['editorPushFailed'] == true) {
           postNotice(
-            '隔离编辑器打开失败（槽 ${eoSlot + 1}）：状态同步失败，'
-            '参数未改动；请重试或关闭其它编辑器后重开',
+            l10n.noticeIsolatedEditorFailed(eoSlot + 1),
             level: NoticeLevel.warning,
           );
         }
@@ -1843,9 +1841,8 @@ extension StateEvents on AppModel {
           );
           for (final e in edges) {
             postNotice(
-              '插件故障（槽 ${e.slot + 1}：'
-              '${pluginFaultCategoryZh(e.category)}），已自动旁路；'
-              '点击该槽的旁路可重试加载',
+              l10n.noticePluginFaultBypassed(
+                  e.slot + 1, pluginFaultCategoryText(l10n, e.category)),
               level: NoticeLevel.warning,
             );
           }
@@ -1857,7 +1854,7 @@ extension StateEvents on AppModel {
         // isolate 日志留痕，状态保持 APO 侧旧值不致命）。
         if (raw['tooLarge'] == true) {
           postNotice(
-            '插件状态超过 512KB 上限，未能同步到 System APO',
+            l10n.noticePluginStateTooLargeApo,
             level: NoticeLevel.warning,
           );
         }
@@ -1930,7 +1927,8 @@ extension StateEvents on AppModel {
         // 失败被静默丢弃。rc 契约 1=成功 0=失败（引擎 ABI）。
         if (((raw['rc'] as num?)?.toInt() ?? 0) != 1) {
           postNotice(
-            '插件预设保存失败（槽 ${((raw['slot'] as num?)?.toInt() ?? 0) + 1}）',
+            l10n.noticePluginPresetSaveFailed(
+                  ((raw['slot'] as num?)?.toInt() ?? 0) + 1),
             level: NoticeLevel.error,
           );
         }
@@ -1938,7 +1936,8 @@ extension StateEvents on AppModel {
       case 'pluginSlotPresetLoaded':
         if (((raw['rc'] as num?)?.toInt() ?? 0) != 1) {
           postNotice(
-            '插件预设加载失败（槽 ${((raw['slot'] as num?)?.toInt() ?? 0) + 1}）',
+            l10n.noticePluginPresetLoadFailed(
+                  ((raw['slot'] as num?)?.toInt() ?? 0) + 1),
             level: NoticeLevel.error,
           );
         }
@@ -1946,17 +1945,17 @@ extension StateEvents on AppModel {
       case 'outRecovering':
         // 全面复审 S1（ENG-9）：WASAPI 失效进 30s 恢复窗此前全
         // 静默（界面仍显正常播放）——进窗通知一次。
-        postNotice('输出设备失效，正在尝试自动恢复…', level: NoticeLevel.warning);
+        postNotice(l10n.noticeOutputDeviceRecovering, level: NoticeLevel.warning);
         break;
       case 'outRecovered':
-        postNotice('输出设备已恢复', level: NoticeLevel.info);
+        postNotice(l10n.noticeOutputDeviceRecovered, level: NoticeLevel.info);
         break;
       case 'asioPayloadTruncated':
         // APP1-64：虚拟 ASIO 参数块装不下，载荷尾部的参数没下发到 DAW
         // 侧引擎（DAW 侧停在旧值）。isolate 每段超限只报一次。
         postNotice(
-          'ASIO 参数超限：${(raw['count'] as num?)?.toInt() ?? 0} 项未下发到 DAW，'
-          '请减少 Liveprog 滑块',
+          l10n.noticeAsioParamsTruncated(
+              (raw['count'] as num?)?.toInt() ?? 0),
           level: NoticeLevel.warning,
         );
         break;

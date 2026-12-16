@@ -30,7 +30,7 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(l.memAutoRestore, style: labelOf(p, size: 12)),
+              Expanded(child: Text(l.memAutoRestore, style: labelOf(p, size: 12))),
               AuraSwitch(
                 value: model.config.autoRestoreSession,
                 onChanged: model.setAutoRestoreSession,
@@ -58,7 +58,15 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
               AuraChip(
                 l.memClear,
                 icon: Icons.delete_outline_rounded,
-                onTap: () {
+                onTap: () async {
+                  // UX-SET-07：不可逆操作先确认并写明后果。
+                  final ok = await _confirmDanger(
+                    context,
+                    title: l.setUxConfirmClearTitle,
+                    body: l.setUxConfirmClearBody,
+                    confirmLabel: l.memClear,
+                  );
+                  if (!ok) return;
                   SessionMemory.clear();
                   model.postNotice(l.memCleared);
                 },
@@ -66,7 +74,15 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
               AuraChip(
                 l.memReset,
                 icon: Icons.restore_rounded,
-                onTap: () {
+                danger: true,
+                onTap: () async {
+                  final ok = await _confirmDanger(
+                    context,
+                    title: l.setUxConfirmResetTitle,
+                    body: l.setUxConfirmResetBody,
+                    confirmLabel: l.memReset,
+                  );
+                  if (!ok) return;
                   model.resetConfig();
                   model.postNotice(l.memResetDone);
                 },
@@ -89,7 +105,7 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(l.sysTray, style: labelOf(p, size: 12)),
+              Expanded(child: Text(l.sysTray, style: labelOf(p, size: 12))),
               AuraSwitch(
                 // 第十二轮 A1：此前是写死常开的假开关（onChanged: null），
                 // 现接真设置 config.closeToTray（关窗裁定在托盘服务侧）。
@@ -106,7 +122,7 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
               return Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(l.sysAutostart, style: labelOf(p, size: 12)),
+                  Expanded(child: Text(l.sysAutostart, style: labelOf(p, size: 12))),
                   AuraSwitch(
                     value: autostartEnabled,
                     // 全面复审 S1（UI-13）：适配层失败是吞错返回

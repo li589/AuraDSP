@@ -6,7 +6,12 @@
  */
 import 'dart:async';
 import 'dart:ui'
-    show PlatformDispatcher, FrameTiming, FramePhase, TimingsCallback;
+    show
+        PlatformDispatcher,
+        FrameTiming,
+        FramePhase,
+        TimingsCallback,
+        PointerDeviceKind;
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
@@ -48,6 +53,19 @@ void main(List<String> args) {
     dbgLog('ZONE ERROR: $e\n$st');
     DebugTrace.instance.log('error', 'ZONE: $e');
   });
+}
+
+/// UX-X-05：全局允许鼠标拖拽滚动。默认 dragDevices 不含 mouse，
+/// 窄窗下横向选项条溢出后桌面鼠标拖不动、又无滚动条，用户以为
+/// 右侧选项不存在。文本编辑区如需拖选，局部 ScrollConfiguration
+/// copyWith 去掉 mouse 即可（见 liveprog 编辑器）。
+class AuraScrollBehavior extends MaterialScrollBehavior {
+  const AuraScrollBehavior();
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        ...super.dragDevices,
+        PointerDeviceKind.mouse,
+      };
 }
 
 class AuraApp extends StatefulWidget {
@@ -315,7 +333,20 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     final model = _model;
     if (model == null) {
       final bootError = _bootError;
+      // UX-X-06：l10n 未就绪的兜底页按系统 locale 三语选串。
+      final bootLang = PlatformDispatcher.instance.locale.languageCode;
+      final bootTitle = switch (bootLang) {
+        'en' => 'AuraDSP failed to start',
+        'ja' => 'AuraDSPの起動に失敗しました',
+        _ => 'AuraDSP 启动失败',
+      };
+      final bootRetry = switch (bootLang) {
+        'en' => 'Retry',
+        'ja' => '再試行',
+        _ => '重试',
+      };
       return MaterialApp(
+        scrollBehavior: const AuraScrollBehavior(),
         home: Scaffold(
           body: Center(
             child: bootError == null
@@ -323,7 +354,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('AuraDSP 启动失败'),
+                      Text(bootTitle),
                       const SizedBox(height: 12),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -335,7 +366,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                           setState(() => _bootError = null);
                           _boot();
                         },
-                        child: const Text('重试'),
+                        child: Text(bootRetry),
                       ),
                     ],
                   ),
@@ -350,6 +381,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
       valueListenable: model.appearanceTick,
       builder: (_, _, _) {
         return MaterialApp(
+          scrollBehavior: const AuraScrollBehavior(),
           title: 'AuraDSP',
           debugShowCheckedModeBanner: false,
           locale: model.locale,

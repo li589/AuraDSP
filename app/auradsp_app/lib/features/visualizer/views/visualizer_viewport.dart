@@ -836,7 +836,17 @@ class VisualizerIdlePlaceholder extends StatelessWidget {
         children: [
           Icon(Icons.graphic_eq_outlined, size: 40, color: p.textDim),
           const SizedBox(height: AuraSpace.md),
-          Text(emptyText, style: captionOf(p)),
+          Text(emptyText, style: captionOf(p), textAlign: TextAlign.center),
+          const SizedBox(height: 6),
+          // UX-VIZ-23：空占位给下一步引导，不只报状态。
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text(
+              l10nOf(context).vizNoAudioHint,
+              style: captionOf(p),
+              textAlign: TextAlign.center,
+            ),
+          ),
         ],
       ),
     );

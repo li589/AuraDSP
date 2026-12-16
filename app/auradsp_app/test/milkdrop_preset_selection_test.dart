@@ -155,9 +155,10 @@ void main() {
       expect(rows.where((row) => row.loose), hasLength(1));
 
       // 同名 Common 两个分类各自一行，文字颜色必须不同（user 裁定）。
-      final texts = tester.widgetList<Text>(find.text('Common')).toList();
-      expect(texts, hasLength(2));
-      expect(texts.map((t) => t.style?.color).toSet(), hasLength(2));
+      // UX-VIZ-11 后直接导入分类显示本地化名，真实 Common 文件夹原样。
+      final looseText = tester.widget<Text>(find.text('直接导入'));
+      final folderText = tester.widget<Text>(find.text('Common'));
+      expect(looseText.style?.color, isNot(folderText.style?.color));
     },
   );
 
@@ -184,22 +185,22 @@ void main() {
 
     // 2026-12-06 用户报告：库扫描失败的兜底声明项（空分类）曾被
     // 显示成 Common，看起来像三个来源不明的假预设。空分类属于
-    // 内置兜底，必须以 Builtin 呈现。
+    // 内置兜底，必须以内置精选呈现（UX-VIZ-11 本地化显示名）。
     expect(find.byType(MilkdropCategoryMenuItem), findsOneWidget);
-    expect(find.text('Builtin'), findsOneWidget);
+    expect(find.text('内置精选'), findsOneWidget);
     expect(find.text('Common'), findsNothing);
+    expect(find.text('直接导入'), findsNothing);
 
-    await tester.tap(find.text('Builtin'));
+    await tester.tap(find.text('内置精选'));
     await tester.pumpAndSettle();
     expect(find.byType(MilkdropPresetMenuItem), findsNWidgets(3));
   });
 
   testWidgets(
-    'the bundled preset library renders one row per category instead of a blank page',
+    'the bundled 110-preset library renders one row per category instead of a blank page',
     (tester) async {
       final presets = MilkdropPresetScanner.scanDirectory('assets/milkdrop');
-      // 数量随生成器规格变化（87 → 110）；本用例钉分类渲染而非固定总数。
-      expect(presets, isNotEmpty);
+      expect(presets, hasLength(110));
       // 分类数随库重分类变化（2026-12-14 写生成器重做后 12 → 9）：按扫描结果
       // 动态取。这道门禁钉的是「每个分类一行、且一级列表非空白」，不是固定数量。
       final categories = {for (final p in presets) p.category};
@@ -223,8 +224,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // 分类一级列表必须实际可见（旧版底栏空白问题的回归门禁）。
-      expect(find.byType(MilkdropCategoryMenuItem),
-          findsNWidgets(categories.length));
+      expect(
+        find.byType(MilkdropCategoryMenuItem),
+        findsNWidgets(categories.length),
+      );
       expect(find.byType(MilkdropPresetMenuItem), findsNothing);
 
       // 进入第一个分类后能看到该分类的预设。

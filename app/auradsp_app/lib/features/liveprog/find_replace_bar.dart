@@ -31,11 +31,15 @@ class FindReplaceBar extends StatefulWidget {
   final VoidCallback? onTextModified;
   final VoidCallback? onClose;
 
+  /// UX-LIB-27：跳转到匹配时请宿主把该偏移滚进编辑器视口。
+  final void Function(int offset)? onRevealOffset;
+
   const FindReplaceBar({
     super.key,
     required this.codeController,
     this.onTextModified,
     this.onClose,
+    this.onRevealOffset,
   });
 
   @override
@@ -157,6 +161,7 @@ class FindReplaceBarState extends State<FindReplaceBar> {
       baseOffset: m.$1,
       extentOffset: m.$2,
     );
+    widget.onRevealOffset?.call(m.$1);
   }
 
   void nextMatch() {
@@ -221,12 +226,36 @@ class FindReplaceBarState extends State<FindReplaceBar> {
       updated = fullText.replaceAll(RegExp(RegExp.escape(query), caseSensitive: false), replacement);
     }
 
+    // UX-LIB-41：全部替换保留光标附近位置（不再跳回开头），并给撤销入口。
+    final prevValue = widget.codeController.value;
+    final count = _matches.length;
+    final anchor = _matches.isEmpty ? 0 : _matches.first.$1;
     widget.codeController.value = TextEditingValue(
       text: updated,
-      selection: const TextSelection.collapsed(offset: 0),
+      selection: TextSelection.collapsed(
+        offset: (anchor + replacement.length).clamp(0, updated.length),
+      ),
     );
     widget.onTextModified?.call();
     _performSearch();
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger != null) {
+      final l = l10nOf(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(l.libReplacedCount(count)),
+          action: SnackBarAction(
+            label: l.libUndo,
+            onPressed: () {
+              widget.codeController.value = prevValue;
+              widget.onTextModified?.call();
+              _performSearch();
+            },
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -258,9 +287,11 @@ class FindReplaceBarState extends State<FindReplaceBar> {
         iconSize: compact ? 15 : 16,
         color: color,
         padding: compact ? EdgeInsets.zero : null,
-        constraints: compact
-            ? BoxConstraints.tightFor(width: width ?? 28, height: 30)
-            : null,
+        // UX-LIB-15：触屏命中抬到 44（视觉图标不变）；指针保持紧凑盒。
+        constraints: BoxConstraints.tightFor(
+          width: context.touchTargetAtLeast(width ?? 28),
+          height: context.touchTargetAtLeast(30),
+        ),
         icon: iconWidget ?? Icon(icon),
         onPressed: onPressed,
       );
@@ -299,6 +330,10 @@ class FindReplaceBarState extends State<FindReplaceBar> {
                   child: SizedBox(
                     height: compact ? 30 : 28,
                     child: TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                       controller: _findCtrl,
                       focusNode: _findFocus,
                       style: monoOf(p, size: 12),
@@ -406,6 +441,10 @@ class FindReplaceBarState extends State<FindReplaceBar> {
                     child: SizedBox(
                       height: compact ? 30 : 28,
                       child: TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                         controller: _replaceCtrl,
                         focusNode: _replaceFocus,
                         style: monoOf(p, size: 12),

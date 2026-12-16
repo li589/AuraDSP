@@ -139,7 +139,19 @@ class LineNumberGutter extends StatelessWidget {
         color: p.panel.withValues(alpha: 0.65),
         border: Border(right: BorderSide(color: p.hairline)),
       ),
-      child: ClipRect(
+      // UX-LIB-28：在行号栏竖拖直接滚动编辑器（点按跳行不受影响，
+      // 拖动识别器移动后胜出）。
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onVerticalDragUpdate: (details) {
+          if (!editorScrollCtrl.hasClients) return;
+          final pos = editorScrollCtrl.position;
+          editorScrollCtrl.jumpTo(
+            (pos.pixels - details.delta.dy)
+                .clamp(pos.minScrollExtent, pos.maxScrollExtent),
+          );
+        },
+        child: ClipRect(
         child: AnimatedBuilder(
           animation: editorScrollCtrl,
           builder: (context, _) {
@@ -245,6 +257,7 @@ class LineNumberGutter extends StatelessWidget {
               },
             );
           },
+        ),
         ),
       ),
     );

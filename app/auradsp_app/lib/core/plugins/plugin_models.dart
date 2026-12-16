@@ -3,6 +3,7 @@
 // 纯数据：无 IO、无状态、无 Flutter 依赖，任何层（UI/测试/工具）都可直接引用。
 // 由 plugin_manager.dart re-export，调用方仍可从插件管理器入口取到这些类型。
 
+import '../../l10n/gen/app_localizations.dart';
 import '../../platform/platform_profile.dart';
 
 enum PluginFormat {
@@ -348,22 +349,22 @@ class PluginHostStatus {
 
 /// 故障类别 token → 用户文案（引擎 PluginFaultCategory 的
 /// name 串；未知 token 回退「加载失败」不空白）。
-String pluginFaultCategoryZh(String category) {
+String pluginFaultCategoryText(AppLocalizations l10n, String category) {
   switch (category) {
     case 'not_found':
-      return '找不到插件文件';
+      return l10n.noticePluginFaultNotFound;
     case 'unreadable':
-      return '插件文件不可读';
+      return l10n.noticePluginFaultUnreadable;
     case 'arch_mismatch':
-      return '插件架构不匹配';
+      return l10n.noticePluginFaultArchMismatch;
     case 'init_crash':
-      return '插件初始化崩溃';
+      return l10n.noticePluginFaultInitCrash;
     case 'process_crash':
-      return '插件处理崩溃';
+      return l10n.noticePluginFaultProcessCrash;
     case 'entry_missing':
-      return '插件入口缺失';
+      return l10n.noticePluginFaultEntryMissing;
     default:
-      return '插件加载失败';
+      return l10n.noticePluginFaultLoadFailed;
   }
 }
 

@@ -131,9 +131,9 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
       _controller.text = picked;
       setState(() => _errorText = null);
     } catch (e) {
-      // swallow: browse 内部已收敛异常；此处兜底转错误文案，不让 UI 冒泡崩溃
+      // UX-LIB-42：浏览失败按因分类，不再一律报「文件不存在」。
       if (mounted) {
-        setState(() => _errorText = l10nOf(context).pathPickerErrFileNotExist);
+        setState(() => _errorText = l10nOf(context).libPathBrowseFailed);
       }
     } finally {
       if (mounted) {
@@ -251,6 +251,13 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
                 valueListenable: _controller,
                 builder: (context, value, _) {
                   return TextField(
+                        autofocus: true,
+                        keyboardType: TextInputType.url,
+                        textInputAction: TextInputAction.done,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                     controller: _controller,
                     style: monoOf(p, size: 12),
                     onChanged: (_) {

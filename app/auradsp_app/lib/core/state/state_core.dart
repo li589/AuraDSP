@@ -222,8 +222,7 @@ extension StateCore on AppModel {
     if (modeCaps.fileEffects) return false;
     if (!kApoFileEffectEnables.contains(id)) return false;
     postNotice(
-      '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
-      '模式下不可用',
+      l10n.noticeFileEffectUnavailableApo,
       level: NoticeLevel.warning,
     );
     return true;
@@ -235,8 +234,7 @@ extension StateCore on AppModel {
         kApoFileEffectEnables.contains(spec.id) &&
         (value == true || (value is num && value != 0))) {
       postNotice(
-        '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
-        '模式下不可用',
+        l10n.noticeFileEffectUnavailableApo,
         level: NoticeLevel.warning,
       );
       if (notify) _notifyUi();
@@ -1051,7 +1049,7 @@ extension StateCore on AppModel {
       if (_disposed || token != _restartToken) return;
       captureOn = false;
       _setBypass(true);
-      postNotice('引擎已重启，系统音频处理已停止，请重新开启', level: NoticeLevel.warning);
+      postNotice(l10n.noticeEngineRestarted, level: NoticeLevel.warning);
     }
     // R8：spawn 可能尚在途（首启或连接期重启）。先等它落定再决定停谁——
     // 旧实现此时读到 _iso==null 就直接再 spawn，迟到的首实例从此无人回收，
@@ -1161,7 +1159,7 @@ extension StateCore on AppModel {
     // 扑下合成模式仍为 vaio、拦截落空）。
     if (kind != 'stop' && asioInChain) {
       postNotice(
-        'ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入',
+        l10n.noticeAsioTestSignalInvalid,
         level: NoticeLevel.warning,
       );
       return;
@@ -1257,7 +1255,7 @@ extension StateCore on AppModel {
       sourceKind = '';
       playing = false;
       _notifyUi();
-      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning);
     }
   }
 
@@ -1268,7 +1266,7 @@ extension StateCore on AppModel {
       sourceKind = '';
       playing = false;
       _notifyUi();
-      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning);
       return;
     }
     _startAndroidTestPoll();

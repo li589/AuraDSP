@@ -14,6 +14,7 @@
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 
+
 // P1：EelSliderMeta/EelSliderParser 已下沉到 core/eel_slider_parser.dart
 // （解 core→features 倒挂）；此处转 export，老调用方 import 不变。
 export '../../core/eel_slider_parser.dart';
@@ -111,31 +112,34 @@ class EelSyntaxTextEditingController extends TextEditingController {
     var lastIndex = 0;
     var currentLine = 1;
 
-    // 语法色彩方案（现代深色编程高对比质感）
-    const commentStyle = TextStyle(
-      color: Color(0xFF8B949E),
+    // 语法色彩方案（UX-LIB-38：随主题明暗两套，浅色下保证对比度）
+    // 用 Theme.brightness（与 palette.isDark 同源）而非 paletteOf：
+    // 无 Aura 扩展的嵌入场景不抛错。
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final commentStyle = TextStyle(
+      color: isDark ? const Color(0xFF8B949E) : const Color(0xFF57606A),
       fontStyle: FontStyle.italic,
     );
-    const stringStyle = TextStyle(
-      color: Color(0xFFA5D6FF),
+    final stringStyle = TextStyle(
+      color: isDark ? const Color(0xFFA5D6FF) : const Color(0xFF0A3069),
     );
-    const directiveStyle = TextStyle(
-      color: Color(0xFFFF7B72),
+    final directiveStyle = TextStyle(
+      color: isDark ? const Color(0xFFFF7B72) : const Color(0xFFCF222E),
       fontWeight: FontWeight.bold,
     );
-    const keywordStyle = TextStyle(
-      color: Color(0xFFD2A8FF),
+    final keywordStyle = TextStyle(
+      color: isDark ? const Color(0xFFD2A8FF) : const Color(0xFF8250DF),
       fontWeight: FontWeight.bold,
     );
-    const variableStyle = TextStyle(
-      color: Color(0xFF7EE787),
+    final variableStyle = TextStyle(
+      color: isDark ? const Color(0xFF7EE787) : const Color(0xFF116329),
       fontWeight: FontWeight.w600,
     );
-    const funcStyle = TextStyle(
-      color: Color(0xFF79C0FF),
+    final funcStyle = TextStyle(
+      color: isDark ? const Color(0xFF79C0FF) : const Color(0xFF0550AE),
     );
-    const numberStyle = TextStyle(
-      color: Color(0xFFFFA657),
+    final numberStyle = TextStyle(
+      color: isDark ? const Color(0xFFFFA657) : const Color(0xFF953800),
     );
 
     // 错误行醒目标红样式（行背景柔红 + 波浪红下划线，直接直观飘红）

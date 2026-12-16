@@ -86,14 +86,14 @@ void main() {
       expect(find.text('EEL2 Editor'), findsOneWidget);
 
       // 验证工具栏 7 大核心操作区按钮存在
-      expect(find.text('Unapplied'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
       expect(find.text('Compile'), findsOneWidget);
       expect(find.text('File'), findsOneWidget);
       expect(find.text('Script Library'), findsOneWidget);
       expect(find.text('Edit'), findsOneWidget);
       expect(find.text('Manual'), findsOneWidget);
       expect(find.text('Console'), findsOneWidget);
-      expect(find.text('Expand'), findsOneWidget);
+      expect(find.text('Expand editor'), findsOneWidget);
 
       // 验证编辑器底部内嵌的参数滑块面板
       expect(find.text('Script Sliders'), findsOneWidget);
@@ -312,13 +312,13 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. 切换编辑器尺寸
-      expect(find.text('Expand'), findsOneWidget);
-      await tester.tap(find.text('Expand'));
+      expect(find.text('Expand editor'), findsOneWidget);
+      await tester.tap(find.text('Expand editor'));
       await tester.pumpAndSettle();
       expect(find.text('Collapse'), findsOneWidget);
       await tester.tap(find.text('Collapse'));
       await tester.pumpAndSettle();
-      expect(find.text('Expand'), findsOneWidget);
+      expect(find.text('Expand editor'), findsOneWidget);
 
       // 2. 聚焦编辑器并按 Ctrl+F 快捷键打开查找替换工具条
       final editor = find.byType(TextField).first;
@@ -395,11 +395,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // 初始未编译时：应用按钮显示 Unapplied 且置灰禁用
-      expect(find.text('Unapplied'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
       expect(model.lpEnabled, isFalse);
 
       // 点击未编译的应用按钮，因 IgnorePointer 事件被拦截，不改变状态
-      await _tapDisabled(tester, find.text('Unapplied'));
+      await _tapDisabled(tester, find.text('Apply'));
       expect(model.lpEnabled, isFalse);
 
       // 点击编译按钮：先断言编译命令真的下发（liveprog.code），
@@ -426,7 +426,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 编译成功后，应用按钮解锁，点击可切换为 Applied
-      await tester.tap(find.text('Unapplied'));
+      await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
       expect(model.lpEnabled, isTrue);
       expect(find.text('Applied'), findsOneWidget);
@@ -440,7 +440,7 @@ void main() {
       await tester.tap(find.text('Applied'));
       await tester.pumpAndSettle();
       expect(model.lpEnabled, isFalse);
-      expect(find.text('Unapplied'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
     });
 
     testWidgets('脚本库 (Script Library) 独立弹窗打开与关闭交互', (tester) async {

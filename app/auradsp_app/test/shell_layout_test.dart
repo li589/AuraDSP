@@ -421,7 +421,14 @@ void main() {
       await tester.drag(scroll, const Offset(0, -120));
       await tester.pump();
       expect(position.pixels, greaterThan(0));
-      expect(find.byType(Scrollbar), findsNothing);
+      // UX-SHELL-23：PageScaffold 主滚动区新增可见滚动条（有意行为）；
+      // 左栏本身仍无滚动条（上方祖先断言），全树恰一条主滚动条。
+      expect(find.byType(Scrollbar), findsOneWidget);
+      expect(
+        find.ancestor(of: scroll, matching: find.byType(Scrollbar)),
+        findsNothing,
+        reason: '左栏滚动条必须始终不显示',
+      );
     });
   });
 

@@ -62,6 +62,7 @@ class _DyneCard extends StatelessWidget {
             min: 0.1,
             max: 100,
             unit: 'ms',
+            step: 0.1, // UX-FX-11
             enabled: m.dyneqOn,
             format: (v) => v.toStringAsFixed(1),
             onChanged: m.setDyneqAttack,
@@ -80,6 +81,7 @@ class _DyneCard extends StatelessWidget {
             min: 10,
             max: 1000,
             unit: 'ms',
+            step: 1, // UX-FX-11
             enabled: m.dyneqOn,
             format: (v) => v.toStringAsFixed(0),
             onChanged: m.setDyneqRelease,
@@ -197,6 +199,7 @@ class _DyneBand extends StatelessWidget {
           min: freqMin,
           max: freqMax,
           unit: 'Hz',
+            step: 1, // UX-FX-11
           enabled: en,
           format: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : v.toStringAsFixed(0),
           onChanged: setFreq,
@@ -214,6 +217,7 @@ class _DyneBand extends StatelessWidget {
           min: qMin,
           max: qMax,
           unit: '',
+            step: 0.01, // UX-FX-11
           enabled: en,
           format: (v) => v.toStringAsFixed(2),
           onChanged: setQ,
@@ -231,6 +235,7 @@ class _DyneBand extends StatelessWidget {
           min: -12,
           max: 12,
           unit: 'dB',
+            step: 0.1, // UX-FX-11
           enabled: en,
           format: (v) => (v >= 0 ? '+' : '') + v.toStringAsFixed(1),
           onChanged: setGain,
@@ -248,6 +253,7 @@ class _DyneBand extends StatelessWidget {
           min: 0,
           max: 24,
           unit: 'dB',
+            step: 0.1, // UX-FX-11
           enabled: en,
           format: (v) => v.toStringAsFixed(1),
           onChanged: setRange,
@@ -265,6 +271,7 @@ class _DyneBand extends StatelessWidget {
           min: -60,
           max: 0,
           unit: 'dB',
+            step: 1, // UX-FX-11
           enabled: en,
           format: (v) => v.toStringAsFixed(0),
           onChanged: setThreshold,
@@ -319,7 +326,9 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
           onTap: () => setState(() => _expanded = !_expanded),
           borderRadius: BorderRadius.circular(4),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            // UX-FX-15：触屏展开行命中高 ≥44。
+            padding: EdgeInsets.symmetric(
+                vertical: context.usesTouchInput ? 14 : 4),
             child: Row(
               children: [
                 Icon(
@@ -338,7 +347,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
           ValueSlider(
             controlId: 'param.dyneq.$bandName.attack',
             controlSection: 'dyneq',
-            label: '$bandLabel Attack',
+            label: l.fxDyneqAttackLabel(bandLabel),
             infoMessage: l.dqHintBandAttack,
             value: band == 0 ? m.dyneqB1Attack : (band == 1 ? m.dyneqB2Attack : m.dyneqB3Attack),
             defaultValue: band == 0
@@ -358,6 +367,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
             min: 0.1,
             max: 100,
             unit: 'ms',
+            step: 0.1, // UX-FX-11
             enabled: en,
             format: (v) => v.toStringAsFixed(1),
             onChanged: (v) {
@@ -374,7 +384,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
           ValueSlider(
             controlId: 'param.dyneq.$bandName.release',
             controlSection: 'dyneq',
-            label: '$bandLabel Release',
+            label: l.fxDyneqReleaseLabel(bandLabel),
             infoMessage: l.dqHintBandRelease,
             value: band == 0 ? m.dyneqB1Release : (band == 1 ? m.dyneqB2Release : m.dyneqB3Release),
             defaultValue: band == 0
@@ -394,6 +404,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
             min: 10,
             max: 1000,
             unit: 'ms',
+            step: 1, // UX-FX-11
             enabled: en,
             format: (v) => v.toStringAsFixed(0),
             onChanged: (v) {
@@ -439,6 +450,7 @@ class _DynamicEqScope extends StatelessWidget {
           child: CustomPaint(
             size: const Size(double.infinity, 124),
             painter: _DynamicEqPainter(
+              textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
               active: model.dyneqOn,
               palette: palette,
               lowOn: model.dyneqLowOn,
@@ -463,6 +475,7 @@ class _DynamicEqScope extends StatelessWidget {
 }
 
 class _DynamicEqPainter extends CustomPainter {
+  final double textScale; // UX-FX-03 随系统文字缩放
   final bool active;
   final AuraPalette palette;
   final bool lowOn;
@@ -480,6 +493,7 @@ class _DynamicEqPainter extends CustomPainter {
   final double highRange;
 
   _DynamicEqPainter({
+    this.textScale = 1,
     required this.active,
     required this.palette,
     required this.lowOn,
@@ -557,7 +571,7 @@ class _DynamicEqPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: text,
-          style: monoOf(palette, size: 7.5, color: palette.textDim.withValues(alpha: 0.6)),
+          style: monoOf(palette, size: 9 * textScale, color: palette.textDim.withValues(alpha: 0.6)),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -574,7 +588,7 @@ class _DynamicEqPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: text,
-          style: monoOf(palette, size: 7.5, color: palette.textDim.withValues(alpha: 0.6)),
+          style: monoOf(palette, size: 9 * textScale, color: palette.textDim.withValues(alpha: 0.6)),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -701,7 +715,7 @@ class _DynamicEqPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: label,
-          style: monoOf(palette, size: 7.5, color: (on && active) ? color : palette.textDim)
+          style: monoOf(palette, size: 9 * textScale, color: (on && active) ? color : palette.textDim)
               .copyWith(fontWeight: FontWeight.w600),
         ),
         textDirection: TextDirection.ltr,
@@ -714,21 +728,21 @@ class _DynamicEqPainter extends CustomPainter {
       lowOn,
       lowFreq,
       lowGain,
-      'L · ${lowFreq.toInt()}Hz',
+      'L · ${_fxFreq(lowFreq)}',
       palette.accent,
     );
     drawAnchor(
       midOn,
       midFreq,
       midGain,
-      'M · ${(midFreq >= 1000 ? "${(midFreq / 1000).toStringAsFixed(1)}k" : midFreq.toInt().toString())}Hz',
+      'M · ${_fxFreq(midFreq)}',
       palette.warning,
     );
     drawAnchor(
       highOn,
       highFreq,
       highGain,
-      'H · ${(highFreq / 1000).toStringAsFixed(1)}k',
+      'H · ${_fxFreq(highFreq)}',
       palette.accent2,
     );
   }
@@ -749,6 +763,7 @@ class _DynamicEqPainter extends CustomPainter {
       old.highOn != highOn ||
       old.highFreq != highFreq ||
       old.highGain != highGain ||
-      old.highRange != highRange;
+      old.highRange != highRange ||
+      old.textScale != textScale;
 }
 

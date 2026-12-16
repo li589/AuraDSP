@@ -202,6 +202,8 @@ void main() {
           'themeId': 'aurora',
           'autoRestoreSession': false,
           'ambientSpectrum': false,
+          // UX-LIB-26 新增键：默认 12.5，哨兵取非默认 16.0。
+          'liveprogEditorFontSize': 16.0,
           // 第十二轮 A1 新增键：默认 true，哨兵取非默认 false，
           // 同时防漏读（回落默认）与漏写（键缺失）。
           'closeToTray': false,

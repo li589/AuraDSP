@@ -127,7 +127,7 @@ class _GainReductionMeterState extends State<GainReductionMeter>
                 const Spacer(),
                 Text(
                   valueText,
-                  style: monoOf(p, size: 8.5, color: valueColor)
+                  style: monoOf(p, size: 9, color: valueColor)
                       .copyWith(fontWeight: FontWeight.w600),
                 ),
               ],
@@ -137,6 +137,7 @@ class _GainReductionMeterState extends State<GainReductionMeter>
               child: CustomPaint(
                 size: Size.infinite,
                 painter: _GainReductionMeterPainter(
+              textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
                   currentGr: _currentGr,
                   peakGr: _peakGr,
                   maxDb: widget.maxDb,
@@ -167,7 +168,7 @@ class _GainReductionMeterState extends State<GainReductionMeter>
             valueText,
             style: monoOf(
               p,
-              size: 8,
+              size: 9,
               color: valueColor,
             ).copyWith(fontWeight: FontWeight.w600),
           ),
@@ -177,6 +178,7 @@ class _GainReductionMeterState extends State<GainReductionMeter>
             child: CustomPaint(
               size: Size.infinite,
               painter: _GainReductionMeterPainter(
+              textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
                 currentGr: _currentGr,
                 peakGr: _peakGr,
                 maxDb: widget.maxDb,
@@ -192,6 +194,7 @@ class _GainReductionMeterState extends State<GainReductionMeter>
 }
 
 class _GainReductionMeterPainter extends CustomPainter {
+  final double textScale; // UX-FX-03 随系统文字缩放
   final double currentGr;
   final double peakGr;
   final double maxDb;
@@ -199,6 +202,7 @@ class _GainReductionMeterPainter extends CustomPainter {
   final bool horizontal;
 
   _GainReductionMeterPainter({
+    this.textScale = 1,
     required this.currentGr,
     required this.peakGr,
     required this.maxDb,
@@ -222,7 +226,7 @@ class _GainReductionMeterPainter extends CustomPainter {
     // 刻度标线 (0, -3, -6, -12, -18, -24)
     final textStyle = TextStyle(
       color: palette.textDim.withValues(alpha: 0.6),
-      fontSize: 7.0,
+      fontSize: 9 * textScale,
       fontFamily: 'Consolas',
       fontWeight: FontWeight.w500,
     );
@@ -241,7 +245,7 @@ class _GainReductionMeterPainter extends CustomPainter {
       // 刻度数字
       if (tick == 0 || tick == 6 || tick == 12 || tick == 24) {
         final tp = TextPainter(
-          text: TextSpan(text: '${tick.toInt()}', style: textStyle),
+          text: TextSpan(text: tick == 0 ? '0' : '-${tick.toInt()}', style: textStyle),
           textDirection: TextDirection.ltr,
         )..layout();
         tp.paint(canvas, Offset(trackRect.left - 4 - tp.width, y - tp.height / 2));
@@ -336,7 +340,8 @@ class _GainReductionMeterPainter extends CustomPainter {
     return oldDelegate.currentGr != currentGr ||
         oldDelegate.peakGr != peakGr ||
         oldDelegate.palette != palette ||
-        oldDelegate.horizontal != horizontal;
+        oldDelegate.horizontal != horizontal ||
+        oldDelegate.textScale != textScale;
   }
 }
 
@@ -524,7 +529,8 @@ class HqOversampleBadge extends StatelessWidget {
       borderRadius: BorderRadius.circular(AuraRadius.sm),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: EdgeInsets.symmetric(
+            horizontal: 8, vertical: context.usesTouchInput ? 14 : 3),
         decoration: BoxDecoration(
           color: active ? p.accent.withValues(alpha: 0.15) : p.panel.withValues(alpha: 0.4),
           borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -537,13 +543,14 @@ class HqOversampleBadge extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.auto_awesome,
-              size: 11,
+              // UX-FX-07：开关形态——开时勾选、关时星标。
+              active ? Icons.check_circle_rounded : Icons.auto_awesome,
+              size: 13,
               color: color,
             ),
             const SizedBox(width: 4),
             Text(
-              '2x HQ Oversampling',
+              l10nOf(context).fxHqOversampling,
               style: monoOf(
                 p,
                 size: 10,
