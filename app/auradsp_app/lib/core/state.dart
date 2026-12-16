@@ -1846,6 +1846,9 @@ class AppModel extends ChangeNotifier {
   /// 测试模式（AppModel(testing:true)）保持同步通知——既有断言按
   /// 「setParam 调用后立刻可数」编写，合并属生产侧优化。
   void _notifyUi() {
+    // 复核（2026-12-17）：_notifyUi 在 dispose 之后仍可能由延迟回调进入；
+    // 先收敛显示声道数会把值写进已 dispose 的 vizChannelCount。
+    if (_disposed) return;
     // S3：任何状态变更顺带把显示声道数向合成值收敛（流活跃时
     // 内部自跳过），使静默改设置/端点改格式即时反映到主页与
     // 输入门控等只监听 vizChannelCount 的显示面。

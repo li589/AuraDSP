@@ -492,7 +492,9 @@ class _ValueSliderState extends State<ValueSlider> {
               button: true,
               label: l10nOf(context).sliderResetTip,
               child: InkWell(
-                onTap: widget.onResetToDefault,
+                // 复核（2026-12-17）：复位图标此前不查 enabled，禁用态滑块
+                // 仍可通过它写入参数（与 §3.3 禁用语义不一致）。
+                onTap: widget.enabled ? widget.onResetToDefault : null,
                 borderRadius: BorderRadius.circular(AuraRadius.xs),
                 child: _fxHitBox(
                   context,

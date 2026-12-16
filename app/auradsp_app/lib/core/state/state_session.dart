@@ -217,9 +217,14 @@ extension StateSession on AppModel {
     // 把 UI 开关/脚本全部冲刷回关闭。attach 期间模型即真相源，不做本地
     // 引擎回读；detach 后自然恢复。
     if (rootEffectAttached) return;
+    /* 复核（2026-12-17）：端口为空（isolate 重启窗口/未就绪）时不得先置
+     * pending 再发——那会留下一次没有对应请求的「过期回读」标志，把下一次
+     * 连接期全量快照误判为过期而整份丢弃。 */
+    final port = _toIso;
+    if (port == null) return;
     _readbackPending = true;
     _readbackRequestedAt = DateTime.now().millisecondsSinceEpoch;
-    _toIso?.send({'cmd': 'getParams'});
+    port.send({'cmd': 'getParams'});
   }
 
   /// 重算「偏离已应用预设」脏标记并按需通知 UI（2026-10-16 决策 #3）。

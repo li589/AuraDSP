@@ -77,6 +77,11 @@ extension StateEvents on AppModel {
 
   void _onMessage(dynamic raw) {
     if (_disposed || raw is! Map) return;
+    /* 复核（2026-12-17）：事件体逐字段硬转换；单条坏事件（字段缺失/类型
+     * 漂移）此前会抛出监听回调，被 runZonedGuarded 只记日志，且异常点之前
+     * 的字段已被写入、之后的 _paramValues 同步与 _notifyUi 全部跳过——UI
+     * 静默停在半更新态。这里在分发器兜底：留痕后丢弃该事件，监听不中断。 */
+    try {
     switch (raw['evt'] as String) {
       case 'isoReady': _onIsoLifecycle(raw); break;
       case 'linuxstatus': _onIsoLifecycle(raw); break;
@@ -138,6 +143,9 @@ extension StateEvents on AppModel {
         // 绝不 notifyListeners()，未知事件不应引发 UI 重建。
         dbgLog('state_events: unhandled evt=${raw['evt']}');
         break;
+    }
+    } catch (e, st) {
+      dbgLog('state_events: dispatch failed evt=${raw['evt']}: $e\n$st');
     }
   }
 
@@ -1326,7 +1334,6 @@ extension StateEvents on AppModel {
     vizSource = vizBackend;
     // S4 看门狗记账：被接受帧的到达时刻与全静默连续段
     // （电平双表低于 -89 且频谱近零 = 无声帧）。
-    _vizLastFrameAt = DateTime.now();
     // 解析统一走 VizWire（唯一解码点）：缺列补地板值、短列补零、
     // 非数值丢弃，四套后端共用同一口径。解析失败即丢帧，绝不用
     // 空帧污染显示面。
@@ -1343,6 +1350,9 @@ extension StateEvents on AppModel {
       return;
     }
     vizHub.noteFrameAccepted();
+    /* 复核（2026-12-17）：S4 看门狗只认「被接受帧」的到达时刻；此前在
+     * decode 之前刷新，解码失败帧也会把 stale 计时清零，看门狗永久失明。 */
+    _vizLastFrameAt = DateTime.now();
     if (vizHub.acceptedFrames <= 5 || vizHub.acceptedFrames % 300 == 0) {
       dbgLog(
         'viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '

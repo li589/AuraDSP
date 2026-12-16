@@ -36,6 +36,10 @@ class _StereoCard extends StatelessWidget {
             model: model,
             customLabel: l.stereoWiden,
             infoMessage: l.stereoHintWidth,
+            /* 复核（2026-12-17）：P4 声明式迁移时丢了联动复位——默认回落
+             * 到 setParam 会把 stereoBandUsed 置真且不清 5 个子带，归位后
+             * 声音不中性。恢复迁移前的专用入口。 */
+            onResetToDefault: model.resetStereoWiden,
           ),
           const SizedBox(height: AuraSpace.md),
           _StereoAdvanced(model: model),

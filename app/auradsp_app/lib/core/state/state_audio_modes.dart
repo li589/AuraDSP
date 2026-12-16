@@ -520,6 +520,8 @@ extension AudioModesState on AppModel {
   /// 不得覆盖——合成只接管三类情形：从未写入（0）、流已停
   /// （有过流事件）、显示相关状态变更之后（代际递增）。
   void refreshDisplayChannelCount() {
+    // 复核（2026-12-17）：与 _notifyUi 同口径，dispose 后不得再写 viz notifier。
+    if (_disposed) return;
     final pending = _pendingAsioVirtualRequestCh;
     if (pending == null && _streamChLive) return;
     if (pending == null &&

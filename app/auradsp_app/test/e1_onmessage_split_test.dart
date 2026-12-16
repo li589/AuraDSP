@@ -95,18 +95,10 @@ void main() {
     test('_onMessage 是分发器：方法体 ≤ 160 行（拆分前 1891 行）', () {
       final n = methodBodyLines('_onMessage');
       expect(n, greaterThan(0), reason: '_onMessage 方法体未找到');
-      // 阶段判据：S1/S2/S3 期间递减（1891 → S1 后 1141 → …），S4 后 ≤160。
-      // 这里用「已拆族方法齐备时才要求 ≤160，否则只要求已缩小」。
-      final allSplit = [
-        '_onParams', '_onViz', '_onPluginEvent', '_onBackendStatus',
-        '_onIsoLifecycle', '_onTelemetry', '_onParamResult', '_onMiscEvent',
-      ].every((m) => src.contains('void $m('));
-      if (allSplit) {
-        expect(n, lessThanOrEqualTo(160),
-            reason: 'E1 终态：_onMessage 只做分发（≥ 57 个 case 需要 ~2-3 行/case）');
-      } else {
-        expect(n, lessThan(1891), reason: 'E1 进行中：_onMessage 应比拆分前小');
-      }
+      // S4 已完成：终态判据直接生效，不再保留「进行中即可 1890 行」的
+      // 逃生口（复核 2026-12-17：该兜底让拆分回退也不会变红）。
+      expect(n, lessThanOrEqualTo(160),
+          reason: 'E1 终态：_onMessage 只做分发（≥ 57 个 case 需要 ~2-3 行/case）');
     });
 
     test('按事件族拆出的私有方法存在（已拆族）', () {
@@ -121,18 +113,64 @@ void main() {
       }
     });
 
-    test('全部事件族方法存在（S4 完成条件，此前跳过）', () {
+    test('全部事件族方法存在（S4 完成条件）', () {
       const all = [
         '_onParams', '_onViz', '_onPluginEvent', '_onBackendStatus',
         '_onIsoLifecycle', '_onTelemetry', '_onParamResult', '_onMiscEvent',
       ];
       final missing = all.where((n) => !src.contains('void $n(')).toList();
-      if (missing.isNotEmpty) {
-        markTestSkipped('尚未拆完，缺：${missing.join(', ')}；S4 完成时此测试自动变绿');
-        return;
+      // 复核 2026-12-17：删除 markTestSkipped 逃生口——回退/改名必须判红。
+      expect(missing, isEmpty, reason: '缺事件族方法：$missing');
+    });
+
+    test('分发器每个 case 都能到达目标族方法的内层 case', () {
+      // 复核 2026-12-17：S2 首版把 27 个 plugin case 平铺进一个方法，只有
+      // 第一个会执行；现有测试只钉「case 数 55」，钉不住分发→族的映射。
+      // 这里逐条解析分发器：case 'x': _onY(raw); break; → _onY 内层 switch
+      // 必须存在 case 'x':，避免再次静默路由到 default。
+      final lines = src.split('\n');
+      var start = -1;
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].contains('void _onMessage(')) {
+          start = i;
+          break;
+        }
       }
-      for (final n in all) {
-        expect(src.contains('void $n('), isTrue, reason: '缺事件族方法 $n');
+      expect(start, greaterThanOrEqualTo(0));
+      final routing = RegExp(r"case '([^']+)':\s*(_[A-Za-z0-9]+)\(raw\);");
+      final cases = <String, String>{};
+      var depth = 0;
+      var started = false;
+      for (var i = start; i < lines.length; i++) {
+        final m = routing.firstMatch(lines[i]);
+        if (m != null) cases[m.group(1)!] = m.group(2)!;
+        for (final ch in lines[i].split('')) {
+          if (ch == '{') {
+            depth++;
+            started = true;
+          } else if (ch == '}') {
+            depth--;
+          }
+        }
+        if (started && depth == 0) break;
+      }
+      expect(cases.length, 55, reason: '分发器 case 数应为 55');
+      for (final entry in cases.entries) {
+        final target = entry.value;
+        final methodStart = src.indexOf('void $target(');
+        expect(methodStart, greaterThanOrEqualTo(0),
+            reason: '分发器指向不存在的方法 $target');
+        final nextMethod = src.indexOf('void _on', methodStart + 1);
+        final body = nextMethod < 0
+            ? src.substring(methodStart)
+            : src.substring(methodStart, nextMethod);
+        if (target == '_onParams' || target == '_onViz') {
+          // 单 case 族没有内层 switch：方法存在即可（内容由 body 断言守护）。
+          continue;
+        }
+        expect(body.contains("case '${entry.key}':"), isTrue,
+            reason: '事件 ${entry.key} 分发到 $target，但该族方法内层 switch '
+                '没有对应 case（会落入 default 静默丢弃）');
       }
     });
 
@@ -221,6 +259,16 @@ void main() {
       expect(model.bassOn, isA<bool>());
     });
 
+    test('已知 evt 缺必选字段：不抛且不产生半更新（dispatch 兜底）', () {
+      final model = _model();
+      addTearDown(model.dispose);
+
+      model.handleMessageForTesting(<String, dynamic>{'evt': 'params'});
+
+      expect(model.bassOn, isFalse,
+          reason: '首个字段 bassEnable 缺失即在赋值前抛，不得写入任何值');
+    });
+
     test('plugin 族（_onPluginEvent）经内层 switch 到达：pluginPdcSync', () {
       final model = _model();
       addTearDown(model.dispose);
@@ -268,4 +316,3 @@ void main() {
     });
   });
 }
-

@@ -31,7 +31,7 @@ void main() {
         for (var k = 0; k < n; k++) {
           cur = (cur + 1) % n;
         }
-        expect(cur, i, reason: '第 $i 个风格前进 ${n} 次应回到自身');
+        expect(cur, i, reason: '第 $i 个风格前进 $n 次应回到自身');
         // 后退一次等价于前进 n-1 次
         expect((i - 1 + n) % n, (i + (n - 1)) % n);
       }

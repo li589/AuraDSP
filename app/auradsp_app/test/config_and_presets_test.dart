@@ -1276,16 +1276,20 @@ void main() {
     });
 
     test("'params' 分支顶部有过期守卫：编辑晚于回读发出 → 丢弃该轮", () {
+      // 复核 2026-12-17：E1 拆分后 `case 'params':` 在分发器与族方法各出现
+      // 一次，indexOf 会命中分发器单行，窗口横跨 8 个事件族方法（实测
+      // 41.8k 字符 / 1363 行），断言退化为"窗口内存在"。改为直接取
+      // `_onParams` 方法体，恢复"守卫在分支顶部"的可证伪性。
       final src = _readStateLibrary();
-      final i = src.indexOf("case 'params':");
-      expect(i, greaterThan(-1));
-      // 顺序断言限定在 case 头到首次采用之间，不用固定字符窗口。
-      final bassAt = src.indexOf('bassOn =', i);
-      expect(bassAt, greaterThan(i), reason: 'params 分支应有 bassOn 采用点');
-      final head = src.substring(i, bassAt);
-      expect(head.contains('_readbackPending'), isTrue,
-          reason: '守卫必须位于分支顶部（采用任何引擎值之前）');
-      expect(head.contains('_lastEditAt > _readbackRequestedAt'), isTrue);
+      final body = extractBodyAfter(src, 'void _onParams(Map raw)');
+      expect(body.contains("_readbackPending"), isTrue,
+          reason: '守卫必须位于 _onParams 方法内');
+      expect(body.contains('_lastEditAt > _readbackRequestedAt'), isTrue);
+      final guardAt = body.indexOf('_readbackPending');
+      final bassAt = body.indexOf('bassOn =');
+      expect(bassAt, greaterThan(0), reason: '_onParams 应有 bassOn 采用点');
+      expect(guardAt, lessThan(bassAt),
+          reason: '守卫必须位于采用任何引擎值之前（方法体内顺序断言）');
     });
   });
 
