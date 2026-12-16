@@ -163,11 +163,35 @@ def parse_manifest(text: str):
     return rows
 
 
+def _archive_kind(path: Path) -> str:
+    """归档类型：先按扩展名，再按魔数嗅探。
+
+    复核（2026-12-17）：构建脚本按 TLS-114 先压到 `AuraDSP-Windows-x64.zip.tmp`
+    再校验，扩展名不可靠；此前直接按后缀判定会把正常打包判成
+    `unsupported archive type` 并拒绝出包。
+    """
+    name = path.name.lower()
+    if name.endswith(".zip"):
+        return "zip"
+    if name.endswith((".tar.gz", ".tgz", ".tar")):
+        return "tar"
+    try:
+        with path.open("rb") as f:
+            head = f.read(4)
+    except OSError:
+        return "unknown"
+    if head[:2] == b"PK":
+        return "zip"
+    if head[:2] == b"\x1f\x8b":
+        return "tar"
+    return "unknown"
+
+
 def _archive_members(path: Path):
     """归档内普通文件成员：{posix 名: (size, sha256)}。仅支持 .zip/.tar.gz。"""
     members = {}
-    name = path.name.lower()
-    if name.endswith(".zip"):
+    kind = _archive_kind(path)
+    if kind == "zip":
         with zipfile.ZipFile(path) as zf:
             for info in zf.infolist():
                 if info.is_dir():
@@ -178,7 +202,7 @@ def _archive_members(path: Path):
                         h.update(chunk)
                 members[info.filename.replace("\\", "/")] = (
                     info.file_size, h.hexdigest())
-    elif name.endswith((".tar.gz", ".tgz", ".tar")):
+    elif kind == "tar":
         with tarfile.open(path, "r:*") as tf:
             for m in tf.getmembers():
                 if not m.isfile():
@@ -213,7 +237,7 @@ def check_archive(path: Path) -> int:
     manifest_name = manifests[0]
     prefix = manifest_name[: -len(MANIFEST_NAME)]  # 含尾随 '/' 或为空
     # 清单正文需原文解析；成员表只存哈希，故按类型重新取清单文本。
-    if path.name.lower().endswith(".zip"):
+    if _archive_kind(path) == "zip":
         with zipfile.ZipFile(path) as zf:
             text = zf.read(manifest_name).decode("utf-8")
     else:
