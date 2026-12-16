@@ -396,6 +396,39 @@ pair_link_dev = math.sqrt(sum((a - b) ** 2 for a, b in zip(pair_quiet, pair_hot)
 check('MC dyneq standard pairs share detection', pair_link_dev > 1e-4,
       'rms_dev=%.6g' % pair_link_dev)
 
+
+def extreme_shelf_output():
+    """复核（2026-12-17）：q=2.0 + range=24 + gain=0 曾使 RBJ 被开方数为负，
+    sqrt(NaN) 污染 dyn_z 后被链尾守卫清零 → 全静音。修复后必须保持有限输出。"""
+    handle, put_i, put_f = fresh_dyneq_handle()
+    put_i('dyneq.low.enable', 1)
+    put_f('dyneq.low.freq', 120.0)
+    put_f('dyneq.low.q', 2.0)
+    put_f('dyneq.low.range', 24.0)
+    put_f('dyneq.low.gain', 0.0)
+    put_f('dyneq.low.threshold', -30.0)
+    ys = []
+    n0 = 0
+    for _ in range(20):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        out = (ctypes.c_float * (BLOCK * 2))()
+        for i in range(BLOCK):
+            s = 0.3 * math.sin(2.0 * math.pi * 120.0 * (n0 + i) / SR)
+            buf[i * 2] = s
+            buf[i * 2 + 1] = s
+        dll.auradsp_process(handle, buf, out, BLOCK)
+        n0 += BLOCK
+        ys.extend(out[i * 2] for i in range(BLOCK))
+    dll.auradsp_destroy(handle)
+    return ys
+
+
+extreme_ys = extreme_shelf_output()
+extreme_peak = max(abs(v) for v in extreme_ys)
+check('extreme shelf params keep output finite (no NaN silence)',
+      all(math.isfinite(v) for v in extreme_ys) and extreme_peak > 0.01,
+      'peak=%.4g' % extreme_peak)
+
 dll.auradsp_destroy(h)
 
 print()

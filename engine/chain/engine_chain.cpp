@@ -377,6 +377,9 @@ void reset_channel_state_rt(auradsp_handle h) {
         h->exc_os[c].reset();
         for (int i = 0; i < 32; ++i) h->exc_dry[c][i] = 0.0f;
         h->exc_dry_pos[c] = 0;
+        /* 复核（2026-12-17）：偶次谐波 DC 跟踪也是 exciter 的 RT 独占状态，
+         * 此前漏清——拓扑切换后首块会用陈旧 DC 去直流，产生低频瞬态。 */
+        h->exc_even_dc[c] = 0.0f;
         h->loud_lp[c] = 0.0f;
         h->loud_hp[c] = 0.0f;
     }
