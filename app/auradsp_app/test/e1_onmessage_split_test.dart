@@ -110,9 +110,11 @@ void main() {
     });
 
     test('按事件族拆出的私有方法存在（已拆族）', () {
-      // S1: _onParams / _onViz；S2: _onPluginEvent / _onBackendStatus。
+      // S1: _onParams/_onViz；S2: _onPluginEvent/_onBackendStatus；
+      // S3: _onIsoLifecycle/_onTelemetry。
       for (final name in [
         '_onParams', '_onViz', '_onPluginEvent', '_onBackendStatus',
+        '_onIsoLifecycle', '_onTelemetry',
       ]) {
         expect(src.contains('void $name('), isTrue,
             reason: '缺事件族方法 $name（E1 拆分目标）');
@@ -239,6 +241,30 @@ void main() {
           <String, dynamic>{'evt': 'vbstatus', 'running': true});
 
       expect(model.vbActive, isTrue);
+    });
+
+    test('iso/lifecycle 族（_onIsoLifecycle）到达：playing', () {
+      final model = _model();
+      addTearDown(model.dispose);
+
+      model.handleMessageForTesting(
+          <String, dynamic>{'evt': 'playing', 'playing': true});
+
+      expect(model.playing, isTrue);
+    });
+
+    test('telemetry 族（_onTelemetry）到达：enginevalues → effValuesAt', () {
+      final model = _model();
+      addTearDown(model.dispose);
+      expect(model.effValuesAt, isNull);
+
+      model.handleMessageForTesting(<String, dynamic>{
+        'evt': 'enginevalues',
+        'local': <String, num>{'post.gain': 3},
+        'bridge': <String, num>{},
+      });
+
+      expect(model.effValuesAt, isNotNull);
     });
   });
 }

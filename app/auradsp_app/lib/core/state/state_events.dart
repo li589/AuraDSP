@@ -79,6 +79,450 @@ extension StateEvents on AppModel {
     if (_disposed || raw is! Map) return;
     switch (raw['evt'] as String) {
       case 'isoReady':
+        _onIsoLifecycle(raw);
+        break;
+      case 'linuxstatus':
+        _onIsoLifecycle(raw);
+        break;
+      case 'ready':
+        _onIsoLifecycle(raw);
+        break;
+      case 'params':
+        _onParams(raw);
+        break;
+      case 'arbmag':
+        arbmagNodeCount = (raw['nodes'] as int?) ?? 0;
+        arbmagReady = (raw['ready'] as int?) == 1;
+        if (arbmagReady && arbmagOn) {
+          _markSent(ParamId.arbmagEnable);
+          send({
+            'cmd': 'setParam',
+            'id': ParamId.arbmagEnable,
+            'value': 1,
+            'isFloat': false,
+          });
+        }
+        _notifyUi();
+        break;
+      case 'liveprog':
+        lpStatus = raw['status'] as int;
+        if (lpStatus == 1) lpError = null;
+        if (lpEnabled && lpStatus == 1) {
+          scheduleLiveprogProbe(multichannel: false, immediate: true);
+        }
+        _notifyUi();
+        break;
+      case 'fatal':
+        _onIsoLifecycle(raw);
+        break;
+      case 'wasapiLost':
+        _onBackendStatus(raw);
+        break;
+      case 'wasapiError':
+        _onBackendStatus(raw);
+        break;
+      case 'localBackendState':
+        _onIsoLifecycle(raw);
+        break;
+      case 'state':
+        _onIsoLifecycle(raw);
+        break;
+      case 'playing':
+        _onIsoLifecycle(raw);
+        break;
+      case 'sourceStartFailed':
+        _onIsoLifecycle(raw);
+        break;
+      case 'sourcepos':
+        _onIsoLifecycle(raw);
+        break;
+      case 'paramResult':
+        final rc = raw['rc'] as int;
+        final id = raw['id'] as String;
+        final t0 = _pendingSentAt.remove(id);
+        final tookMs = t0 == null
+            ? -1
+            : DateTime.now().millisecondsSinceEpoch - t0;
+        if (t0 != null) {
+          // 点击 → 引擎确认 的回环耗时（定位"生效慢"到底慢在哪一段）
+          dbgLog('rt $id = ${tookMs}ms rc=$rc');
+        }
+        // 调试总线：DSP 层实际接收/拒绝的回执，与 ui/param 事件按 id 对齐。
+        // value 是音频 isolate 回显的“已接收值”（字符串回长度），
+        // 让 HUD 能直接对照“发出去的值 / DSP 收到的值 / rc”。
+        DebugTrace.instance.paramAck(
+          id,
+          rc,
+          tookMs,
+          value: raw['value'],
+          msg: (raw['msg'] as String?) ?? '',
+        );
+        // v3：脚本编译耗时回传（成功失败都记，供胶囊展示）
+        if (id == ParamId.lpCode && raw['tookMs'] is int) {
+          lpCompileMs = raw['tookMs'] as int;
+        }
+        final pendingLoads = _pendingResourcePathLoads[id];
+        if (pendingLoads != null && pendingLoads.isNotEmpty) {
+          if (rc != 0) {
+            pendingLoads.removeAt(0);
+          } else {
+            final request = pendingLoads.first;
+            pendingLoads.first = (
+              path: request.path,
+              remember: request.remember,
+              acked: true,
+            );
+          }
+          if (pendingLoads.isEmpty) _pendingResourcePathLoads.remove(id);
+        }
+        if (rc != 0) {
+          final msg = (raw['msg'] as String?) ?? 'engine rc=$rc';
+          dbgLog('engine reject id=$id rc=$rc raw=$msg'); // B-2：原始串只进 dbgLog
+          // 引擎拒绝 → 回读引擎真相，抹掉 _mirror 的乐观假象
+          // （否则界面会一直显示"已选中"，但引擎里根本没生效）。
+          // 回写与提示解耦：被同因抑制时依然要回读。
+          _toIso?.send({'cmd': 'getParams'});
+          // Liveprog 脚本编译报错必须直达状态模型与 IDE，不能被 SnackBar 同因抑制吞掉
+          if (id == ParamId.lpCode || id.startsWith('liveprog.')) {
+            lastGuard = GuardRejection(id, msg, rc);
+            lpError = lastGuard!.message;
+            eventSeq.value = ++_guardSeq;
+            _notifyUi();
+            break;
+          }
+          // 同因抑制（见 _admitEngineEvent）：批量路径下同一拒绝会连成
+          // 串 SnackBar；窗口内只提示第一次。
+          if (!_admitEngineEvent('guard|$id|$msg')) break;
+          lastGuard = GuardRejection(id, msg, rc);
+          eventSeq.value = ++_guardSeq;
+          _notifyUi();
+        } else if (id == ParamId.convIrPath) {
+          // IR 加载成功 → 回读 meta（frames/channels/srcRate/peak）
+          _toIso?.send({'cmd': 'getParams'});
+        }
+        break;
+      case 'apotelemetry':
+        _onTelemetry(raw);
+        break;
+      case 'enginevalues':
+        _onTelemetry(raw);
+        break;
+      case 'viz':
+        _onViz(raw);
+        break;
+      case 'error':
+        _onIsoLifecycle(raw);
+        break;
+      case 'vbstatus':
+        _onBackendStatus(raw);
+        break;
+      case 'asiostatus':
+        _onBackendStatus(raw);
+        break;
+      case 'capturestatus':
+        _onBackendStatus(raw);
+        break;
+      case 'vaiostatus':
+        _onBackendStatus(raw);
+        break;
+      case 'vaiodetect':
+        _onBackendStatus(raw);
+        break;
+      case 'asiodrivers':
+        _onBackendStatus(raw);
+        break;
+      case 'pluginScanProgress':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginScanned':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginList':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginLoaded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginUnloaded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginBypass':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginPdc':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginPdcSync':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginStatus':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotLoaded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotBusy':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginProbeCrashed':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginProbeTimeout':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginProbeExpanded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotUnloaded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotBypass':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotStatus':
+        _onPluginEvent(raw);
+        break;
+      case 'apoPluginStatus':
+        _onPluginEvent(raw);
+        break;
+      case 'apoPluginStateResult':
+        _onPluginEvent(raw);
+        break;
+      case 'apoBaselineResult':
+        _onPluginEvent(raw);
+        break;
+      case 'apoRestoreResult':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotInsertStage':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotChannels':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotEditorResult':
+        _onPluginEvent(raw);
+        break;
+      case 'componentLatency':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotPresetSaved':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotPresetLoaded':
+        _onPluginEvent(raw);
+        break;
+      case 'outRecovering':
+        _onBackendStatus(raw);
+        break;
+      case 'outRecovered':
+        _onBackendStatus(raw);
+        break;
+      case 'asioPayloadTruncated':
+        _onBackendStatus(raw);
+        break;
+      default:
+        // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
+        // 绝不 notifyListeners()，未知事件不应引发 UI 重建。
+        dbgLog('state_events: unhandled evt=${raw['evt']}');
+        break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onTelemetry(Map raw) {
+    switch (raw['evt'] as String) {
+      case 'apotelemetry':
+        // 分端点过滤（第四十一轮）：只消费当前选中端点的事件；
+        // 切换跟随后旧端点的迟到事件（含缺席上报）一律丢弃。
+        if ((raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
+          return;
+        }
+        if (raw['transitFileError'] == true) {
+          // Partial publisher patch on the existing telemetry route. Transit
+          // failures happen before the host has an engine error (its explicit
+          // empty unload succeeds), so they must not be erased by that empty
+          // host error or overwrite unrelated seat/rate/geometry state.
+          final previous = raw['previousTransitFileError']?.toString() ?? '';
+          final error = raw['lastFileError']?.toString() ?? '';
+          var changed = false;
+          if (error.isNotEmpty && error != apoLastFileError) {
+            postNotice(l10n.noticeApoFileTransitFailed(error), level: NoticeLevel.error);
+            apoLastFileError = error;
+            lastApoError = error;
+            changed = true;
+          } else if (error.isEmpty &&
+              previous.isNotEmpty &&
+              apoLastFileError == previous) {
+            apoLastFileError = '';
+            if (lastApoError == previous) lastApoError = null;
+            changed = true;
+          }
+          if (!apoFileStatusValid && raw['fileStatusValid'] == true) {
+            apoFileStatusValid = true;
+            changed = true;
+          }
+          if (raw['convReady'] is bool) {
+            final ready = raw['convReady'] as bool;
+            if (convReady != ready) {
+              convReady = ready;
+              changed = true;
+            }
+          }
+          if (raw['ddcReady'] is bool) {
+            final ready = raw['ddcReady'] as bool;
+            if (ddcReady != ready) {
+              ddcReady = ready;
+              changed = true;
+            }
+          }
+          if (changed) _notifyUi();
+          return;
+        }
+        // 遥测缺席监督（第十二轮 B2）：读者侧块缺席满 30s 上报。
+        // 已附加却无遥测 = audiodg 内 APO 未在运行（静默无处理），
+        // 每缺席周期通知一次；措辞带条件（若未播放，块本就不会
+        // 创建），避免把「没放声音」误报成故障。
+        if (raw['absent'] == true) {
+          if (!_apoAbsentNotified && audioMode == 'sysapo' && apoAnyAttached) {
+            _apoAbsentNotified = true;
+            postNotice(
+              l10n.noticeApoTelemetryAbsent,
+              level: NoticeLevel.warning,
+            );
+          }
+          return;
+        }
+        _apoAbsentNotified = false;
+        // APO 真处理回传（立项 P3）：座位在位/故障闩锁/引擎率与
+        // 声道/已应用参数数——变化才刷新 UI（读者侧已节流）。
+        final seatOn = raw['seat'] == true;
+        final faultOn = raw['fault'] == true;
+        final appliedN = (raw['applied'] as num?)?.toInt() ?? 0;
+        final loadStageN = (raw['loadStage'] as num?)?.toInt() ?? 0;
+        final loadErrN = (raw['loadErr'] as num?)?.toInt() ?? 0;
+        final fileStatusValidN = raw['fileStatusValid'] == true;
+        final enginePathHashN = (raw['enginePathHash'] as num?)?.toInt() ?? 0;
+        final engineLoadGenN = (raw['engineLoadGen'] as num?)?.toInt() ?? 0;
+        final stopStatusN = (raw['stopStatus'] as num?)?.toInt() ?? 0;
+        final fileErrorN = raw['lastFileError']?.toString() ?? '';
+        final convReadyN = fileStatusValidN
+            ? raw['convReady'] == true
+            : convReady;
+        final ddcReadyN = fileStatusValidN ? raw['ddcReady'] == true : ddcReady;
+        final effModeN = (raw['effMode'] as num?)?.toInt() ?? -1;
+        final effFillN = (raw['effFill'] as num?)?.toInt() ?? -1;
+        // 声道决议回显（第四十七轮 S3）：引擎回读优先、宿主
+        // 决议兜底；参数块所见 count 单独留痕（断链定位）。
+        final engChEngineN = (raw['engChEngine'] as num?)?.toInt() ?? 0;
+        final engChHostN = (raw['engChHost'] as num?)?.toInt() ?? 0;
+        final effCountN = engChEngineN > 0 ? engChEngineN : engChHostN;
+        final userChSeenN = (raw['userChSeen'] as num?)?.toInt() ?? 0;
+        if (apoEngineActive != seatOn ||
+            apoEngineFault != faultOn ||
+            apoParamsApplied != appliedN ||
+            apoLoadStage != loadStageN ||
+            apoEffMode != effModeN ||
+            apoEffFill != effFillN ||
+            apoEffCount != effCountN ||
+            apoUserChSeen != userChSeenN ||
+            apoLoadErr != loadErrN ||
+            apoFileStatusValid != fileStatusValidN ||
+            apoEnginePathHash != enginePathHashN ||
+            apoEngineLoadGen != engineLoadGenN ||
+            apoStopStatus != stopStatusN ||
+            apoLastFileError != fileErrorN ||
+            convReady != convReadyN ||
+            ddcReady != ddcReadyN) {
+          // 全面复审 S1（APO-4）：引擎故障闩锁/加载失败此前只有设
+          // 置面板一行小字，不在设置页完全无感——边沿各通知一次
+          // （与 APO 插件故障通知同口径）。
+          if (faultOn && !apoEngineFault) {
+            postNotice(
+              l10n.noticeApoEngineFaultPassthrough,
+              level: NoticeLevel.warning,
+            );
+          }
+          if (loadStageN >= 1 &&
+              loadStageN <= 4 &&
+              loadStageN != apoLoadStage) {
+            postNotice(
+              l10n.noticeApoEngineLoadFailed(loadStageN, loadErrN),
+              level: NoticeLevel.error,
+            );
+          }
+          if (fileStatusValidN &&
+              fileErrorN.isNotEmpty &&
+              fileErrorN != apoLastFileError) {
+            postNotice(
+              l10n.noticeApoFileEffectLoadFailed(fileErrorN),
+              level: NoticeLevel.error,
+            );
+          }
+          if (fileStatusValidN && stopStatusN != 0 && apoStopStatus == 0) {
+            postNotice(
+              l10n.noticeApoWorkerStuck,
+              level: NoticeLevel.warning,
+            );
+          }
+          // The existing inline APO error row is shared with attach/detach
+          // failures. Clear only the exact file error this telemetry wrote;
+          // never erase an unrelated operation failure.
+          if (fileStatusValidN && fileErrorN.isNotEmpty) {
+            lastApoError = fileErrorN;
+          } else if (fileStatusValidN &&
+              fileErrorN.isEmpty &&
+              lastApoError == apoLastFileError) {
+            lastApoError = null;
+          }
+          apoEngineActive = seatOn;
+          apoEngineFault = faultOn;
+          apoEngineRate = (raw['rate'] as num?)?.toInt() ?? 0;
+          apoEngineChannels = (raw['channels'] as num?)?.toInt() ?? 0;
+          apoParamsApplied = appliedN;
+          apoLoadStage = loadStageN;
+          apoLoadErr = loadErrN;
+          apoFileStatusValid = fileStatusValidN;
+          apoEnginePathHash = enginePathHashN;
+          apoEngineLoadGen = engineLoadGenN;
+          apoStopStatus = stopStatusN;
+          apoLastFileError = fileErrorN;
+          convReady = convReadyN;
+          ddcReady = ddcReadyN;
+          apoEffMode = effModeN;
+          apoEffFill = effFillN;
+          apoEffCount = effCountN;
+          apoUserChSeen = userChSeenN;
+          _notifyUi();
+        }
+      case 'enginevalues':
+        // 本机/桥引擎生效值应答（第三十五轮）：面板展开时由
+        // requestEngineValues 触发，值经 isolate 回读引擎。
+        Map<String, int>? pick(String key) {
+          final m = raw[key];
+          if (m is! Map) return null;
+          // 值由本机 isolate 自产（恒为 int），仍按防御口径取：
+          // 非 num 一律记 -1（未知），不让一条坏值打断事件分发
+          // （第三十六轮代码审查 F2）。
+          return {
+            for (final e in m.entries)
+              e.key.toString(): e.value is num ? (e.value as num).toInt() : -1,
+          };
+        }
+
+        localEffValues = pick('local');
+        bridgeEffValues = pick('bridge');
+        effValuesAt = DateTime.now();
+        _notifyUi();
+      default:
+        break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onIsoLifecycle(Map raw) {
+    switch (raw['evt'] as String) {
+      case 'isoReady':
         _toIso = raw['port'] as SendPort;
         // 新 isolate 的 AsioParamPublisher._requestSeq 从 0 重置；先重放
         // AppModel 当前有效 token（含已确认请求），后续 ready/asiomode
@@ -97,7 +541,6 @@ extension StateEvents on AppModel {
         // isolate 由引擎自行排队。放在分支末尾以保住「asio 请求先于
         // asiomode」的顺序。队列清空，故 ready 分支的再次调用是空操作。
         _flushPreReadyParams();
-        break;
       case 'linuxstatus':
         linuxCaptureActive = (raw['active'] as bool?) ?? false;
         linuxVirtualSink = (raw['virtualSink'] as bool?) ?? false;
@@ -171,7 +614,6 @@ extension StateEvents on AppModel {
           ),
         );
         _notifyUi();
-        break;
       case 'ready':
         info = EngineInfo(
           raw['abi'] as int,
@@ -337,32 +779,6 @@ extension StateEvents on AppModel {
           }
           _notifyUi();
         }
-        break;
-      case 'params':
-        _onParams(raw);
-        break;
-      case 'arbmag':
-        arbmagNodeCount = (raw['nodes'] as int?) ?? 0;
-        arbmagReady = (raw['ready'] as int?) == 1;
-        if (arbmagReady && arbmagOn) {
-          _markSent(ParamId.arbmagEnable);
-          send({
-            'cmd': 'setParam',
-            'id': ParamId.arbmagEnable,
-            'value': 1,
-            'isFloat': false,
-          });
-        }
-        _notifyUi();
-        break;
-      case 'liveprog':
-        lpStatus = raw['status'] as int;
-        if (lpStatus == 1) lpError = null;
-        if (lpEnabled && lpStatus == 1) {
-          scheduleLiveprogProbe(multichannel: false, immediate: true);
-        }
-        _notifyUi();
-        break;
       case 'fatal':
         setConn(EngineConn.fatal);
         fatalMsg = raw['msg'] as String;
@@ -373,45 +789,34 @@ extension StateEvents on AppModel {
             fatalMsg?.contains('0x88890004') == true) {
           _scheduleFatalRetry();
         }
-        break;
-      case 'wasapiLost':
-        _onBackendStatus(raw);
-        break;
-      case 'wasapiError':
-        _onBackendStatus(raw);
-        break;
       case 'localBackendState':
         // 非桌面输出平台（Android Batch 1 等）仅记录引擎本地状态，不写 wasapiError。
         androidBackendState = (raw['state'] as String?) ?? '';
         _notifyUi();
-        break;
       case 'state':
         engineState = raw['state'] as int;
         pathLatencyMs = (raw['latencyMs'] as num).toDouble();
         _notifyUi();
-        break;
       case 'playing':
-        if (!sourceEventIsCurrent(raw)) break;
+        if (!sourceEventIsCurrent(raw)) return;
         playing = raw['playing'] as bool;
         if (raw['srcCh'] is int) {
           fileChannels = (raw['srcCh'] as int).clamp(1, 8);
         }
         _notifyUi();
-        break;
       case 'sourceStartFailed':
         // 只回滚仍属于该请求的乐观状态。用户已切到新源/停止时，
         // 旧请求失败既不能清 sourceKind，也不能改 playing。
-        if (!sourceEventIsCurrent(raw)) break;
+        if (!sourceEventIsCurrent(raw)) return;
         playing = false;
         sourceKind = '';
         sourcePaused = false;
         sourcePosRatio = (raw['ratio'] as num?)?.toDouble() ?? 0;
         _notifyUi();
-        break;
       case 'sourcepos':
         // 测试源位置回执（第四十四轮 S4）：驱动文件进度条与
         // 暂停态呈现（本地真游标/桥墙钟估算，isolate 侧节流）。
-        if (!sourceEventIsCurrent(raw)) break;
+        if (!sourceEventIsCurrent(raw)) return;
         if (raw['ratio'] is num) {
           sourcePosRatio = (raw['ratio'] as num)
               .toDouble()
@@ -420,381 +825,16 @@ extension StateEvents on AppModel {
         }
         if (raw['paused'] is bool) sourcePaused = raw['paused'] as bool;
         _notifyUi();
-        break;
-      case 'paramResult':
-        final rc = raw['rc'] as int;
-        final id = raw['id'] as String;
-        final t0 = _pendingSentAt.remove(id);
-        final tookMs = t0 == null
-            ? -1
-            : DateTime.now().millisecondsSinceEpoch - t0;
-        if (t0 != null) {
-          // 点击 → 引擎确认 的回环耗时（定位"生效慢"到底慢在哪一段）
-          dbgLog('rt $id = ${tookMs}ms rc=$rc');
-        }
-        // 调试总线：DSP 层实际接收/拒绝的回执，与 ui/param 事件按 id 对齐。
-        // value 是音频 isolate 回显的“已接收值”（字符串回长度），
-        // 让 HUD 能直接对照“发出去的值 / DSP 收到的值 / rc”。
-        DebugTrace.instance.paramAck(
-          id,
-          rc,
-          tookMs,
-          value: raw['value'],
-          msg: (raw['msg'] as String?) ?? '',
-        );
-        // v3：脚本编译耗时回传（成功失败都记，供胶囊展示）
-        if (id == ParamId.lpCode && raw['tookMs'] is int) {
-          lpCompileMs = raw['tookMs'] as int;
-        }
-        final pendingLoads = _pendingResourcePathLoads[id];
-        if (pendingLoads != null && pendingLoads.isNotEmpty) {
-          if (rc != 0) {
-            pendingLoads.removeAt(0);
-          } else {
-            final request = pendingLoads.first;
-            pendingLoads.first = (
-              path: request.path,
-              remember: request.remember,
-              acked: true,
-            );
-          }
-          if (pendingLoads.isEmpty) _pendingResourcePathLoads.remove(id);
-        }
-        if (rc != 0) {
-          final msg = (raw['msg'] as String?) ?? 'engine rc=$rc';
-          dbgLog('engine reject id=$id rc=$rc raw=$msg'); // B-2：原始串只进 dbgLog
-          // 引擎拒绝 → 回读引擎真相，抹掉 _mirror 的乐观假象
-          // （否则界面会一直显示"已选中"，但引擎里根本没生效）。
-          // 回写与提示解耦：被同因抑制时依然要回读。
-          _toIso?.send({'cmd': 'getParams'});
-          // Liveprog 脚本编译报错必须直达状态模型与 IDE，不能被 SnackBar 同因抑制吞掉
-          if (id == ParamId.lpCode || id.startsWith('liveprog.')) {
-            lastGuard = GuardRejection(id, msg, rc);
-            lpError = lastGuard!.message;
-            eventSeq.value = ++_guardSeq;
-            _notifyUi();
-            break;
-          }
-          // 同因抑制（见 _admitEngineEvent）：批量路径下同一拒绝会连成
-          // 串 SnackBar；窗口内只提示第一次。
-          if (!_admitEngineEvent('guard|$id|$msg')) break;
-          lastGuard = GuardRejection(id, msg, rc);
-          eventSeq.value = ++_guardSeq;
-          _notifyUi();
-        } else if (id == ParamId.convIrPath) {
-          // IR 加载成功 → 回读 meta（frames/channels/srcRate/peak）
-          _toIso?.send({'cmd': 'getParams'});
-        }
-        break;
-      case 'apotelemetry':
-        // 分端点过滤（第四十一轮）：只消费当前选中端点的事件；
-        // 切换跟随后旧端点的迟到事件（含缺席上报）一律丢弃。
-        if ((raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
-          break;
-        }
-        if (raw['transitFileError'] == true) {
-          // Partial publisher patch on the existing telemetry route. Transit
-          // failures happen before the host has an engine error (its explicit
-          // empty unload succeeds), so they must not be erased by that empty
-          // host error or overwrite unrelated seat/rate/geometry state.
-          final previous = raw['previousTransitFileError']?.toString() ?? '';
-          final error = raw['lastFileError']?.toString() ?? '';
-          var changed = false;
-          if (error.isNotEmpty && error != apoLastFileError) {
-            postNotice(l10n.noticeApoFileTransitFailed(error), level: NoticeLevel.error);
-            apoLastFileError = error;
-            lastApoError = error;
-            changed = true;
-          } else if (error.isEmpty &&
-              previous.isNotEmpty &&
-              apoLastFileError == previous) {
-            apoLastFileError = '';
-            if (lastApoError == previous) lastApoError = null;
-            changed = true;
-          }
-          if (!apoFileStatusValid && raw['fileStatusValid'] == true) {
-            apoFileStatusValid = true;
-            changed = true;
-          }
-          if (raw['convReady'] is bool) {
-            final ready = raw['convReady'] as bool;
-            if (convReady != ready) {
-              convReady = ready;
-              changed = true;
-            }
-          }
-          if (raw['ddcReady'] is bool) {
-            final ready = raw['ddcReady'] as bool;
-            if (ddcReady != ready) {
-              ddcReady = ready;
-              changed = true;
-            }
-          }
-          if (changed) _notifyUi();
-          break;
-        }
-        // 遥测缺席监督（第十二轮 B2）：读者侧块缺席满 30s 上报。
-        // 已附加却无遥测 = audiodg 内 APO 未在运行（静默无处理），
-        // 每缺席周期通知一次；措辞带条件（若未播放，块本就不会
-        // 创建），避免把「没放声音」误报成故障。
-        if (raw['absent'] == true) {
-          if (!_apoAbsentNotified && audioMode == 'sysapo' && apoAnyAttached) {
-            _apoAbsentNotified = true;
-            postNotice(
-              l10n.noticeApoTelemetryAbsent,
-              level: NoticeLevel.warning,
-            );
-          }
-          break;
-        }
-        _apoAbsentNotified = false;
-        // APO 真处理回传（立项 P3）：座位在位/故障闩锁/引擎率与
-        // 声道/已应用参数数——变化才刷新 UI（读者侧已节流）。
-        final seatOn = raw['seat'] == true;
-        final faultOn = raw['fault'] == true;
-        final appliedN = (raw['applied'] as num?)?.toInt() ?? 0;
-        final loadStageN = (raw['loadStage'] as num?)?.toInt() ?? 0;
-        final loadErrN = (raw['loadErr'] as num?)?.toInt() ?? 0;
-        final fileStatusValidN = raw['fileStatusValid'] == true;
-        final enginePathHashN = (raw['enginePathHash'] as num?)?.toInt() ?? 0;
-        final engineLoadGenN = (raw['engineLoadGen'] as num?)?.toInt() ?? 0;
-        final stopStatusN = (raw['stopStatus'] as num?)?.toInt() ?? 0;
-        final fileErrorN = raw['lastFileError']?.toString() ?? '';
-        final convReadyN = fileStatusValidN
-            ? raw['convReady'] == true
-            : convReady;
-        final ddcReadyN = fileStatusValidN ? raw['ddcReady'] == true : ddcReady;
-        final effModeN = (raw['effMode'] as num?)?.toInt() ?? -1;
-        final effFillN = (raw['effFill'] as num?)?.toInt() ?? -1;
-        // 声道决议回显（第四十七轮 S3）：引擎回读优先、宿主
-        // 决议兜底；参数块所见 count 单独留痕（断链定位）。
-        final engChEngineN = (raw['engChEngine'] as num?)?.toInt() ?? 0;
-        final engChHostN = (raw['engChHost'] as num?)?.toInt() ?? 0;
-        final effCountN = engChEngineN > 0 ? engChEngineN : engChHostN;
-        final userChSeenN = (raw['userChSeen'] as num?)?.toInt() ?? 0;
-        if (apoEngineActive != seatOn ||
-            apoEngineFault != faultOn ||
-            apoParamsApplied != appliedN ||
-            apoLoadStage != loadStageN ||
-            apoEffMode != effModeN ||
-            apoEffFill != effFillN ||
-            apoEffCount != effCountN ||
-            apoUserChSeen != userChSeenN ||
-            apoLoadErr != loadErrN ||
-            apoFileStatusValid != fileStatusValidN ||
-            apoEnginePathHash != enginePathHashN ||
-            apoEngineLoadGen != engineLoadGenN ||
-            apoStopStatus != stopStatusN ||
-            apoLastFileError != fileErrorN ||
-            convReady != convReadyN ||
-            ddcReady != ddcReadyN) {
-          // 全面复审 S1（APO-4）：引擎故障闩锁/加载失败此前只有设
-          // 置面板一行小字，不在设置页完全无感——边沿各通知一次
-          // （与 APO 插件故障通知同口径）。
-          if (faultOn && !apoEngineFault) {
-            postNotice(
-              l10n.noticeApoEngineFaultPassthrough,
-              level: NoticeLevel.warning,
-            );
-          }
-          if (loadStageN >= 1 &&
-              loadStageN <= 4 &&
-              loadStageN != apoLoadStage) {
-            postNotice(
-              l10n.noticeApoEngineLoadFailed(loadStageN, loadErrN),
-              level: NoticeLevel.error,
-            );
-          }
-          if (fileStatusValidN &&
-              fileErrorN.isNotEmpty &&
-              fileErrorN != apoLastFileError) {
-            postNotice(
-              l10n.noticeApoFileEffectLoadFailed(fileErrorN),
-              level: NoticeLevel.error,
-            );
-          }
-          if (fileStatusValidN && stopStatusN != 0 && apoStopStatus == 0) {
-            postNotice(
-              l10n.noticeApoWorkerStuck,
-              level: NoticeLevel.warning,
-            );
-          }
-          // The existing inline APO error row is shared with attach/detach
-          // failures. Clear only the exact file error this telemetry wrote;
-          // never erase an unrelated operation failure.
-          if (fileStatusValidN && fileErrorN.isNotEmpty) {
-            lastApoError = fileErrorN;
-          } else if (fileStatusValidN &&
-              fileErrorN.isEmpty &&
-              lastApoError == apoLastFileError) {
-            lastApoError = null;
-          }
-          apoEngineActive = seatOn;
-          apoEngineFault = faultOn;
-          apoEngineRate = (raw['rate'] as num?)?.toInt() ?? 0;
-          apoEngineChannels = (raw['channels'] as num?)?.toInt() ?? 0;
-          apoParamsApplied = appliedN;
-          apoLoadStage = loadStageN;
-          apoLoadErr = loadErrN;
-          apoFileStatusValid = fileStatusValidN;
-          apoEnginePathHash = enginePathHashN;
-          apoEngineLoadGen = engineLoadGenN;
-          apoStopStatus = stopStatusN;
-          apoLastFileError = fileErrorN;
-          convReady = convReadyN;
-          ddcReady = ddcReadyN;
-          apoEffMode = effModeN;
-          apoEffFill = effFillN;
-          apoEffCount = effCountN;
-          apoUserChSeen = userChSeenN;
-          _notifyUi();
-        }
-        break;
-      case 'enginevalues':
-        // 本机/桥引擎生效值应答（第三十五轮）：面板展开时由
-        // requestEngineValues 触发，值经 isolate 回读引擎。
-        Map<String, int>? pick(String key) {
-          final m = raw[key];
-          if (m is! Map) return null;
-          // 值由本机 isolate 自产（恒为 int），仍按防御口径取：
-          // 非 num 一律记 -1（未知），不让一条坏值打断事件分发
-          // （第三十六轮代码审查 F2）。
-          return {
-            for (final e in m.entries)
-              e.key.toString(): e.value is num ? (e.value as num).toInt() : -1,
-          };
-        }
-
-        localEffValues = pick('local');
-        bridgeEffValues = pick('bridge');
-        effValuesAt = DateTime.now();
-        _notifyUi();
-        break;
-      case 'viz':
-        _onViz(raw);
-        break;
       case 'error':
         final msg = raw['msg'] as String;
         dbgLog('engine error raw=$msg'); // B-2：原始串只进 dbgLog
         // 同因抑制：与 guard 拒绝共用一套窗口（isolate 侧 pump 错误已有
         // 3s 节流，但 paramResult 拒绝没有任何节流，UI 侧必须兜底）。
-        if (!_admitEngineEvent('error|$msg')) break;
+        if (!_admitEngineEvent('error|$msg')) return;
         lastEngineError = msg;
         eventSeq.value = ++_guardSeq;
         _notifyUi();
-        break;
-      case 'vbstatus':
-        _onBackendStatus(raw);
-        break;
-      case 'asiostatus':
-        _onBackendStatus(raw);
-        break;
-      case 'capturestatus':
-        _onBackendStatus(raw);
-        break;
-      case 'vaiostatus':
-        _onBackendStatus(raw);
-        break;
-      case 'vaiodetect':
-        _onBackendStatus(raw);
-        break;
-      case 'asiodrivers':
-        _onBackendStatus(raw);
-        break;
-      case 'pluginScanProgress':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginScanned':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginList':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginLoaded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginUnloaded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginBypass':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginPdc':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginPdcSync':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginStatus':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotLoaded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotBusy':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginProbeCrashed':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginProbeTimeout':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginProbeExpanded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotUnloaded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotBypass':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotStatus':
-        _onPluginEvent(raw);
-        break;
-      case 'apoPluginStatus':
-        _onPluginEvent(raw);
-        break;
-      case 'apoPluginStateResult':
-        _onPluginEvent(raw);
-        break;
-      case 'apoBaselineResult':
-        _onPluginEvent(raw);
-        break;
-      case 'apoRestoreResult':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotInsertStage':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotChannels':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotEditorResult':
-        _onPluginEvent(raw);
-        break;
-      case 'componentLatency':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotPresetSaved':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotPresetLoaded':
-        _onPluginEvent(raw);
-        break;
-      case 'outRecovering':
-        _onBackendStatus(raw);
-        break;
-      case 'outRecovered':
-        _onBackendStatus(raw);
-        break;
-      case 'asioPayloadTruncated':
-        _onBackendStatus(raw);
-        break;
       default:
-        // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
-        // 绝不 notifyListeners()，未知事件不应引发 UI 重建。
-        dbgLog('state_events: unhandled evt=${raw['evt']}');
         break;
     }
   }
