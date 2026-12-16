@@ -339,594 +339,7 @@ extension StateEvents on AppModel {
         }
         break;
       case 'params':
-        // Root 经典模式：参数全走效果 HAL，本地 isolate 引擎停在缺省链；
-        // 采纳它的回读会把 UI 的效果/脚本冲刷回关闭（2026-12-04 真机
-        // 实报「打开约 0.5s 后自动关闭」）。attach 期间模型即真相源，
-        // 连同 attach 前在途的 getParams 回包一并丢弃。
-        if (rootEffectAttached) break;
-        // 决策 #4 对账守卫：用户触发（防抖）的回读若在发出后又有新编辑，
-        // 则该轮回读已过期——采用会把最新改动回滚成旧值，直接丢弃。
-        // 连接期/重放期回读（_readbackPending=false）不设防，照常全量采用。
-        if (_readbackPending) {
-          _readbackPending = false;
-          if (_lastEditAt > _readbackRequestedAt) break;
-        }
-        bassOn = (raw['bassEnable'] as int) != 0;
-        bassGain = (raw['bassGain'] as num).toDouble();
-        // [PATCHED-AuraDSP P-032] 自定义态(-2) 是设计内的合法值
-        // （拖滑块后 setReverbCustomParam 置 -2；引擎只认 0..18，故 -2
-        // 从不下发）。此前无条件覆盖 → 回读把 -2 改回引擎旧 preset，
-        // "自定义"芯片跳回预设芯片。现在本地已是自定义态时保持不动；
-        // 本地为显式选择时仍采纳引擎真值（两者本应一致）。
-        final rbPreset = raw['reverbPreset'] as int;
-        if (reverbPreset != -2) {
-          reverbPreset = (rbPreset == 0)
-              ? kReverbCuratedPresets.first
-              : rbPreset;
-        }
-        if (raw['reverbEngine'] != null) {
-          reverbEngine = (raw['reverbEngine'] as int).clamp(-1, 1);
-        }
-        if (raw['reverbPredelay'] != null) {
-          reverbPredelay = (raw['reverbPredelay'] as num).toDouble().clamp(
-            0.0,
-            100.0,
-          );
-        }
-        if (raw['reverbLfe'] != null) {
-          reverbLfe = (raw['reverbLfe'] as int) != 0;
-        }
-        // 引擎真相是 0..stereoWidenMax，换算回 UI 显示刻度 0..1。
-        // 开关关闭时引擎侧是"静音语义"的 0（_pushStereoChain 的 k=0 直发），
-        // 不代表用户滑块记忆——2026-10-19 修复：旧实现无条件回写，用户
-        // 关着开关退出后，下次启动回放推 0 → readback 把 UI 滑块清零 →
-        // autoSave 再把 0 存回会话（会话记忆被静默销毁；用户打开开关时
-        // 又被 setStereoEnabled 的兜底拉回 0.5，表现为"滑块自己跑到 50%"）。
-        if (raw['stereoEnable'] != null) {
-          stereoOn = (raw['stereoEnable'] as int) != 0;
-        }
-        if (stereoOn && raw['stereoMix'] != null) {
-          stereoMix = ((raw['stereoMix'] as num).toDouble() / stereoWidenMax)
-              .clamp(0.0, 1.0);
-        }
-        eqOn = (raw['eqEnable'] as int) != 0;
-        // [P-031] 声道模式回读此前无人消费：引擎已回读 channelsMode
-        // （audio_isolate.dart:931），但 params 事件里没有这一行 → 镜像与
-        // 引擎真值永久失联，UI 显示的永远是本地乐观值。此处补上，使
-        // "镜像即引擎真相"的注释成立。
-        if (raw['channelsMode'] != null) {
-          channelsMode = (raw['channelsMode'] as int).clamp(0, 1);
-        }
-        if (raw['channelsCountMode'] != null) {
-          channelsCountMode = (raw['channelsCountMode'] as int).clamp(0, 1);
-        }
-        if (raw['channelsCount'] != null) {
-          final c = raw['channelsCount'] as int;
-          if (c == 2 || c == 4 || c == 6 || c == 8) {
-            // 虚拟 ASIO 的新档位请求确认前，旧引擎的 2ch 基线回读
-            // 不得把两个 UI 控件拉回旧宽度。
-            if (_pendingAsioVirtualRequestCh == null) channelsCount = c;
-          }
-        }
-        // X-6 修复配套：dyneq/exciter 的 no-LFE 默认掩码随 channels.count
-        // 按布局平移（引擎侧 set_channels_count 完成）。UI 无本地乐观写入
-        // 时镜像一直是 fallback 0xF7，必须采纳引擎回读，否则 4ch 下选择器
-        // 显示 BR 未选而引擎实际已处理。
-        if (raw['dyneqChannels'] != null) {
-          _paramValues['dyneq.channels'] = raw['dyneqChannels'];
-        }
-        if (raw['exciterChannels'] != null) {
-          _paramValues['exciter.channels'] = raw['exciterChannels'];
-        }
-        postGain = (raw['postGain'] as num).toDouble();
-        limiterOn = (raw['limiterEnable'] as int) != 0;
-        lpEnabled = (raw['lpEnable'] as int) != 0;
-        lpStatus = raw['lpStatus'] as int;
-        if (raw['lpMcEnable'] != null) {
-          lpMcEnabled = (raw['lpMcEnable'] as int) != 0;
-        }
-        if (raw['lpMcStatus'] != null) {
-          lpMcStatus = raw['lpMcStatus'] as int;
-          if (lpMcStatus == 1) lpMcError = null;
-        }
-        if ((lpEnabled && lpStatus == 1) || (lpMcEnabled && lpMcStatus == 1)) {
-          scheduleLiveprogProbe(immediate: true);
-        }
-        convEnabled = (raw['convEnable'] as int) != 0;
-        convReady = (raw['convReady'] as int) != 0;
-        confirmResourcePathReady(ParamId.convIrPath, convReady);
-        // auto-bypass 的另一半：资源在此刻就绪且用户开关为开 → 立即生效，
-        // 无需用户再拨一次开关。
-        if (convReady && convEnabled) {
-          _markSent(ParamId.convEnable);
-          send({
-            'cmd': 'setParam',
-            'id': ParamId.convEnable,
-            'value': 1,
-            'isFloat': false,
-          });
-        }
-        convFrames = raw['convFrames'] as int;
-        convChannels = raw['convChannels'] as int;
-        convSrcRate = raw['convSrcRate'] as int;
-        convPeak = (raw['convPeak'] as num).toDouble();
-        if (raw['convSpectrum'] != null) {
-          convSpectrum = (raw['convSpectrum'] as List)
-              .map((e) => (e as List).cast<double>().toList())
-              .toList();
-        } else if (!convReady) {
-          convSpectrum = [];
-        }
-        tubeOn = (raw['tubeEnable'] as int) != 0;
-        // P-011：电子管音色/混合/补偿回读
-        if (raw['tubeStyle'] != null) {
-          tubeStyle = (raw['tubeStyle'] as int).clamp(0, 2);
-        }
-        if (raw['tubeMix'] != null) {
-          tubeMix = (raw['tubeMix'] as num).toDouble().clamp(0.0, 1.0);
-        }
-        if (raw['tubeCompensation'] != null) {
-          tubeCompensation = (raw['tubeCompensation'] as num).toDouble().clamp(
-            -12.0,
-            12.0,
-          );
-        }
-        xfeedOn = (raw['xfeedEnable'] as int) != 0;
-        if (raw['xfeedMode'] != null) xfeedMode = raw['xfeedMode'] as int;
-        if (raw['xfeedFcut'] != null) {
-          xfeedFcut = (raw['xfeedFcut'] as num).toDouble();
-        }
-        if (raw['xfeedFeed'] != null) {
-          xfeedFeed = (raw['xfeedFeed'] as num).toDouble();
-        }
-        stereoBandUsed = (raw['stereoBandUsed'] as int) != 0;
-        convMix = (raw['convMix'] as num).toDouble();
-        // APP1-05：params 回读必须采纳 ddcReady（isolate 已下发），
-        // 否则本地/桥模式恒为旧值、自动重开永不触发（仅 APO
-        // telemetry 能置位）。与 convReady 同口径。
-        final ddcReadyRaw = raw['ddcReady'];
-        if (ddcReadyRaw is num) {
-          ddcReady = ddcReadyRaw != 0;
-        } else if (ddcReadyRaw is bool) {
-          ddcReady = ddcReadyRaw;
-        }
-        confirmResourcePathReady(ParamId.ddcLoad, ddcReady);
-        // auto-bypass 的另一半：资源此刻就绪且用户开关为开 → 立即生效。
-        // 同样必须直接 send，绕开 _mirror 对 ddcOn 的回写（否则开关被翻回）。
-        if (ddcReady && ddcOn && (raw['ddcEnable'] as int) == 0) {
-          _markSent(ParamId.ddcEnable);
-          send({
-            'cmd': 'setParam',
-            'id': ParamId.ddcEnable,
-            'value': 1,
-            'isFloat': false,
-          });
-        }
-        shelfOn = (raw['shelfEnable'] as int) != 0;
-        shelfFreq = (raw['shelfFreq'] as num).toDouble().clamp(40.0, 400.0);
-        shelfGain = (raw['shelfGain'] as num).toDouble();
-        if (raw['bassmonoEnable'] != null) {
-          bassmonoOn = (raw['bassmonoEnable'] as int) != 0;
-        }
-        if (raw['bassmonoFreq'] != null) {
-          bassmonoFreq = (raw['bassmonoFreq'] as num).toDouble();
-        }
-        if (raw['bassmonoPairs'] != null) {
-          bassmonoPairs = (raw['bassmonoPairs'] as int).clamp(0, 15);
-        }
-        if (raw['bassmonoMerge'] != null) {
-          bassmonoMerge = (raw['bassmonoMerge'] as int).clamp(0, 1);
-        }
-        if (raw['haasEnable'] != null) {
-          haasOn = (raw['haasEnable'] as int) != 0;
-        }
-        if (raw['haasDelay'] != null) {
-          haasDelayMs = (raw['haasDelay'] as num).toDouble();
-        }
-        if (raw['haasMix'] != null) {
-          haasMix = (raw['haasMix'] as num).toDouble();
-        }
-        if (raw['haasSide'] != null) {
-          haasSide = (raw['haasSide'] as int) != 0 ? 1 : 0;
-        }
-        if (raw['spatialEnable'] != null) {
-          spatialOn = (raw['spatialEnable'] as int) != 0;
-        }
-        if (raw['spatialStyle'] != null) {
-          spatialStyle = (raw['spatialStyle'] as int).clamp(0, 3);
-        }
-        if (raw['spatialRoom'] != null) {
-          final v = (raw['spatialRoom'] as num).toDouble();
-          spatialRoom = (v * 10000.0).round() / 10000.0;
-        }
-        if (raw['spatialWidth'] != null) {
-          final v = (raw['spatialWidth'] as num).toDouble();
-          spatialWidth = (v * 10000.0).round() / 10000.0;
-        }
-        if (raw['spatialCenter'] != null) {
-          final v = (raw['spatialCenter'] as num).toDouble();
-          spatialCenter = (v * 10000.0).round() / 10000.0;
-        }
-        if (raw['spatialOutGain'] != null) {
-          spatialOutGain = (raw['spatialOutGain'] as num).toDouble();
-        }
-        if (raw['spatialAutoGain'] != null) {
-          spatialAutoGain = (raw['spatialAutoGain'] as int) != 0;
-        }
-        if (raw['spatialMix'] != null) {
-          spatialMix = (raw['spatialMix'] as num).toDouble();
-        }
-        if (raw['spatialElevation'] != null) {
-          spatialElevation = (raw['spatialElevation'] as num).toDouble();
-        }
-        if (raw['spatialBinaural'] != null) {
-          spatialBinaural = (raw['spatialBinaural'] as int) != 0;
-        }
-        if (raw['spatialHeadAzim'] != null) {
-          spatialHeadAzim = (raw['spatialHeadAzim'] as num).toDouble();
-        }
-        if (raw['spatialHeadTrack'] != null) {
-          final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
-          if (nextTrack != spatialHeadTrack) {
-            spatialHeadTrack = nextTrack;
-            // APP-1（2026-11-30 增量审查）：回读翻转必须同步跟踪器
-            // 启停——此前只写字段，出现 UI 显示关而 UDP 4242 仍在
-            // 监听回写方位（或反之）。只同步不回发 setInt：这是
-            // 引擎实况的镜像，不是用户指令。
-            _syncHeadTracker();
-          }
-        }
-        if (raw['exciterEnable'] != null) {
-          exciterOn = (raw['exciterEnable'] as int) != 0;
-        }
-        if (raw['exciterAmount'] != null) {
-          exciterAmount = (raw['exciterAmount'] as num).toDouble();
-        }
-        if (raw['exciterHifreq'] != null) {
-          exciterHifreq = (raw['exciterHifreq'] as num).toDouble();
-        }
-        if (raw['exciterEven'] != null) {
-          exciterEven = (raw['exciterEven'] as num).toDouble();
-        }
-        // P-010：每效果输出增益门 + 自动补偿
-        if (raw['bassOutGain'] != null) {
-          bassOutputGain = (raw['bassOutGain'] as num).toDouble();
-        }
-        if (raw['bassAutoGain'] != null) {
-          bassAutoGain = (raw['bassAutoGain'] as int) != 0;
-        }
-        if (raw['eqOutGain'] != null) {
-          eqOutputGain = (raw['eqOutGain'] as num).toDouble();
-        }
-        if (raw['eqAutoGain'] != null) {
-          eqAutoGain = (raw['eqAutoGain'] as int) != 0;
-        }
-        if (raw['tubeOutGain'] != null) {
-          tubeOutputGain = (raw['tubeOutGain'] as num).toDouble();
-        }
-        if (raw['tubeAutoGain'] != null) {
-          tubeAutoGain = (raw['tubeAutoGain'] as int) != 0;
-        }
-        if (raw['compOutGain'] != null) {
-          compOutputGain = (raw['compOutGain'] as num).toDouble();
-        }
-        if (raw['compAutoGain'] != null) {
-          compAutoGain = (raw['compAutoGain'] as int) != 0;
-        }
-        if (raw['reverbOutGain'] != null) {
-          reverbOutputGain = (raw['reverbOutGain'] as num).toDouble();
-        }
-        if (raw['reverbAutoGain'] != null) {
-          reverbAutoGain = (raw['reverbAutoGain'] as int) != 0;
-        }
-        if (raw['exciterOversample'] != null) {
-          exciterOversample = (raw['exciterOversample'] as int) != 0;
-        }
-        if (raw['tubeOversample'] != null) {
-          tubeOversample = (raw['tubeOversample'] as int) != 0;
-        }
-        if (raw['limiterRelease'] != null) {
-          limiterReleaseMs = (raw['limiterRelease'] as num).toDouble();
-        }
-        if (raw['limiterThreshold'] != null) {
-          limiterThreshold = (raw['limiterThreshold'] as num).toDouble();
-        }
-        if (raw['limiterLink'] != null) {
-          limiterLink = (raw['limiterLink'] as int) != 0;
-        }
-        if (raw['limiterLookahead'] != null) {
-          limiterLookahead = (raw['limiterLookahead'] as int) != 0;
-        }
-        if (raw['gateHysteresis'] != null) {
-          gateHysteresis = (raw['gateHysteresis'] as num).toDouble();
-        }
-        if (raw['gateRange'] != null) {
-          gateRange = (raw['gateRange'] as num).toDouble();
-        }
-        if (raw['gateHoldMs'] != null) {
-          gateHoldMs = (raw['gateHoldMs'] as num).toDouble();
-        }
-        if (raw['gateEnable'] != null) gateOn = (raw['gateEnable'] as int) != 0;
-        if (raw['gateThreshold'] != null) {
-          gateThreshold = (raw['gateThreshold'] as num).toDouble();
-        }
-        if (raw['gateAttack'] != null) {
-          gateAttackMs = (raw['gateAttack'] as num).toDouble();
-        }
-        if (raw['gateRelease'] != null) {
-          gateReleaseMs = (raw['gateRelease'] as num).toDouble();
-        }
-        if (raw['gateAutoGain'] != null) {
-          gateAutoGain = (raw['gateAutoGain'] as int) != 0;
-        }
-        if (raw['deesserEnable'] != null) {
-          deesserOn = (raw['deesserEnable'] as int) != 0;
-        }
-        if (raw['deesserFreq'] != null) {
-          deesserFreq = (raw['deesserFreq'] as num).toDouble();
-        }
-        if (raw['deesserAmount'] != null) {
-          deesserAmount = (raw['deesserAmount'] as num).toDouble();
-        }
-        if (raw['dyneqEnable'] != null) {
-          dyneqOn = (raw['dyneqEnable'] as int) != 0;
-        }
-        if (raw['dyneqAttack'] != null) {
-          dyneqAttackMs = (raw['dyneqAttack'] as num).toDouble();
-        }
-        if (raw['dyneqRelease'] != null) {
-          dyneqReleaseMs = (raw['dyneqRelease'] as num).toDouble();
-        }
-        if (raw['dyneqB1Attack'] != null) {
-          dyneqB1Attack = (raw['dyneqB1Attack'] as num).toDouble();
-        }
-        if (raw['dyneqB1Release'] != null) {
-          dyneqB1Release = (raw['dyneqB1Release'] as num).toDouble();
-        }
-        if (raw['dyneqB2Attack'] != null) {
-          dyneqB2Attack = (raw['dyneqB2Attack'] as num).toDouble();
-        }
-        if (raw['dyneqB2Release'] != null) {
-          dyneqB2Release = (raw['dyneqB2Release'] as num).toDouble();
-        }
-        if (raw['dyneqB3Attack'] != null) {
-          dyneqB3Attack = (raw['dyneqB3Attack'] as num).toDouble();
-        }
-        if (raw['dyneqB3Release'] != null) {
-          dyneqB3Release = (raw['dyneqB3Release'] as num).toDouble();
-        }
-        if (raw['dyneqLowEnable'] != null) {
-          dyneqLowOn = (raw['dyneqLowEnable'] as int) != 0;
-        }
-        if (raw['dyneqLowFreq'] != null) {
-          dyneqLowFreq = (raw['dyneqLowFreq'] as num).toDouble();
-        }
-        if (raw['dyneqLowQ'] != null) {
-          dyneqLowQ = (raw['dyneqLowQ'] as num).toDouble();
-        }
-        if (raw['dyneqLowGain'] != null) {
-          dyneqLowGain = (raw['dyneqLowGain'] as num).toDouble();
-        }
-        if (raw['dyneqLowRange'] != null) {
-          dyneqLowRange = (raw['dyneqLowRange'] as num).toDouble();
-        }
-        if (raw['dyneqLowThreshold'] != null) {
-          dyneqLowThreshold = (raw['dyneqLowThreshold'] as num).toDouble();
-        }
-        if (raw['dyneqMidEnable'] != null) {
-          dyneqMidOn = (raw['dyneqMidEnable'] as int) != 0;
-        }
-        if (raw['dyneqMidFreq'] != null) {
-          dyneqMidFreq = (raw['dyneqMidFreq'] as num).toDouble();
-        }
-        if (raw['dyneqMidQ'] != null) {
-          dyneqMidQ = (raw['dyneqMidQ'] as num).toDouble();
-        }
-        if (raw['dyneqMidGain'] != null) {
-          dyneqMidGain = (raw['dyneqMidGain'] as num).toDouble();
-        }
-        if (raw['dyneqMidRange'] != null) {
-          dyneqMidRange = (raw['dyneqMidRange'] as num).toDouble();
-        }
-        if (raw['dyneqMidThreshold'] != null) {
-          dyneqMidThreshold = (raw['dyneqMidThreshold'] as num).toDouble();
-        }
-        if (raw['dyneqHighEnable'] != null) {
-          dyneqHighOn = (raw['dyneqHighEnable'] as int) != 0;
-        }
-        if (raw['dyneqHighFreq'] != null) {
-          dyneqHighFreq = (raw['dyneqHighFreq'] as num).toDouble();
-        }
-        if (raw['dyneqHighQ'] != null) {
-          dyneqHighQ = (raw['dyneqHighQ'] as num).toDouble();
-        }
-        if (raw['dyneqHighGain'] != null) {
-          dyneqHighGain = (raw['dyneqHighGain'] as num).toDouble();
-        }
-        if (raw['dyneqHighRange'] != null) {
-          dyneqHighRange = (raw['dyneqHighRange'] as num).toDouble();
-        }
-        if (raw['dyneqHighThreshold'] != null) {
-          dyneqHighThreshold = (raw['dyneqHighThreshold'] as num).toDouble();
-        }
-        if (raw['loudnessEnable'] != null) {
-          loudnessOn = (raw['loudnessEnable'] as int) != 0;
-        }
-        if (raw['loudnessAmount'] != null) {
-          loudnessAmount = (raw['loudnessAmount'] as num).toDouble();
-        }
-        if (raw['bassHarmonics'] != null) {
-          bassHarmonics = (raw['bassHarmonics'] as num).toDouble();
-        }
-        if (raw['bassHarmonicBlend'] != null) {
-          bassHarmonicBlend = (raw['bassHarmonicBlend'] as num).toDouble();
-        }
-        if (raw['bassSubFreq'] != null) {
-          bassSubFloor = (raw['bassSubFreq'] as num).toDouble();
-        }
-        if (raw['bassCutoffF'] != null) {
-          bassCutoff = (raw['bassCutoffF'] as num).toDouble();
-        }
-        if (raw['filterEnable'] != null) {
-          filterOn = (raw['filterEnable'] as int) != 0;
-        }
-        if (raw['filterType'] != null) {
-          filterType = (raw['filterType'] as int).clamp(0, 2);
-        }
-        if (raw['filterFreq'] != null) {
-          filterFreq = (raw['filterFreq'] as num).toDouble();
-        }
-        if (raw['filterQ'] != null) {
-          filterQ = (raw['filterQ'] as num).toDouble();
-        }
-        // 预设模式下 fv* 只是 3D 可视化本地值，引擎保留的是自定义参数；
-        // 无条件回读会让预设切完后 3D 图“跳两次”，故仅自定义态对账。
-        if (reverbPreset == -2) {
-          if (raw['fvDecay'] != null) {
-            fvDecay = (raw['fvDecay'] as num).toDouble();
-          }
-          if (raw['fvDamp'] != null) fvDamp = (raw['fvDamp'] as num).toDouble();
-          if (raw['fvWet'] != null) fvWet = (raw['fvWet'] as num).toDouble();
-          if (raw['fvDry'] != null) fvDry = (raw['fvDry'] as num).toDouble();
-        }
-        if (raw['compEnable'] != null) compOn = (raw['compEnable'] as int) != 0;
-        if (raw['compThreshold'] != null) {
-          compThreshold = (raw['compThreshold'] as num).toDouble();
-        }
-        if (raw['compRatio'] != null) {
-          compRatio = (raw['compRatio'] as num).toDouble();
-        }
-        if (raw['compTimeconstant'] != null) {
-          compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
-        }
-        if (raw['compGranularity'] != null) {
-          compGranularity = raw['compGranularity'] as int;
-        }
-        if (raw['compTfresolution'] != null) {
-          compTfresolution = raw['compTfresolution'] as int;
-        }
-        if (raw['compFreqs'] is List) {
-          final list = (raw['compFreqs'] as List)
-              .map((e) => (e as num).toDouble())
-              .toList();
-          for (var i = 0; i < math.min(list.length, compFreqs.length); i++) {
-            compFreqs[i] = list[i];
-          }
-        }
-        if (raw['compGains'] is List) {
-          final list = (raw['compGains'] as List)
-              .map((e) => (e as num).toDouble())
-              .toList();
-          for (var i = 0; i < math.min(list.length, compGains.length); i++) {
-            compGains[i] = list[i];
-          }
-        }
-        if (raw['arbmagReady'] != null) {
-          arbmagReady = (raw['arbmagReady'] as int) != 0;
-        }
-        if (raw['arbmagNodeCount'] != null) {
-          arbmagNodeCount = raw['arbmagNodeCount'] as int;
-        }
-        /* 字符串回读对账（预设 §8.1 / 调研 §1.2-1.3；null=引擎无副本或超 cap）：
-         * - lpCode：编辑器内容即真相（v2 铁律）——只在本地为空时补位，
-         *   绝不覆盖用户正在编辑的文本；用于引擎重起后回填与分叉检测。
-         * - arbmagString：引擎是已应用曲线的真相源（可能被解析器钳位/规范化），
-         *   非空即采纳，m 副本与之对齐。
-         * - eqCurve：引擎回显的是下发原串（引擎存原串副本，不重序列化）——
-         *   存独立对账字段，不回灌 eqGains/eqFreqs（避免 toStringAsFixed(1)
-         *   舍入漂移与用户拖拽打架）。 */
-        final rbLp = raw['lpCode'];
-        if (rbLp is String &&
-            rbLp.isNotEmpty &&
-            (lpCode == null || lpCode!.isEmpty)) {
-          lpCode = rbLp;
-          if (lpEnabled) {
-            scheduleLiveprogProbe(multichannel: false, immediate: true);
-          }
-        }
-        final rbArb = raw['arbmagString'];
-        if (rbArb is String && rbArb.isNotEmpty && rbArb != arbmagString) {
-          arbmagString = rbArb;
-        }
-        final rbEq = raw['eqCurve'];
-        if (rbEq is String) engineEqCurve = rbEq.isEmpty ? null : rbEq;
-        if (raw['arbmagEnable'] != null) {
-          final en = (raw['arbmagEnable'] as int) != 0;
-          if (arbmagReady && arbmagOn && !en) {
-            _markSent(ParamId.arbmagEnable);
-            send({
-              'cmd': 'setParam',
-              'id': ParamId.arbmagEnable,
-              'value': 1,
-              'isFloat': false,
-            });
-          } else if (!arbmagOn || arbmagReady) {
-            arbmagOn = en;
-          }
-        }
-
-        // P3: 全量回读补齐此前遗漏的 14 类参数（输入/增益/分带/混响/EQ/EEL2/链顺序等）
-        if (raw['inputGain'] != null) {
-          inputGain = (raw['inputGain'] as num).toDouble();
-        }
-        if (raw['inputBalanceL'] != null) {
-          inputBalanceL = (raw['inputBalanceL'] as num).toDouble();
-        }
-        if (raw['inputBalanceR'] != null) {
-          inputBalanceR = (raw['inputBalanceR'] as num).toDouble();
-        }
-        if (raw['tubeGain'] != null) {
-          tubeGain = (raw['tubeGain'] as num).toDouble();
-        }
-        if (raw['stereoEnable'] != null) {
-          stereoOn = (raw['stereoEnable'] as int) != 0;
-        }
-        if (raw['stereoBands'] is List) {
-          final bands = (raw['stereoBands'] as List);
-          // B4 对账（D-2）：引擎 raw 值 = (band*stereoMix*2).clamp(0,1)*stereoWidenMax*k，
-          // 逆换算回 UI 刻度；stereo 关闭（k=0）或 mix=0 时引擎侧恒 0，跳过对账保留 UI 记忆值。
-          if (stereoOn && stereoMix > 0.0 && stereoWidenMax > 0.0) {
-            final denom = stereoMix * 2.0;
-            for (var i = 0; i < bands.length && i < 5; i++) {
-              final eff = (bands[i] as num).toDouble();
-              final norm = (eff / stereoWidenMax).clamp(0.0, 1.0);
-              stereoBands[i] = (norm / denom).clamp(0.0, 1.0);
-            }
-          }
-        }
-        if (reverbPreset == -2 && raw['fvRoomSize'] != null) {
-          fvRoomSize = (raw['fvRoomSize'] as num).toDouble();
-        }
-        if (reverbPreset == -2 && raw['fvWidth'] != null) {
-          fvWidth = (raw['fvWidth'] as num).toDouble();
-        }
-        if (raw['eqBandsCount'] != null) {
-          eqBandsCount = raw['eqBandsCount'] as int;
-        }
-        if (raw['eqFilter'] != null) eqFilter = raw['eqFilter'] as int;
-        if (raw['eqInterp'] != null) eqInterp = raw['eqInterp'] as int;
-        if (raw['eqQ'] != null) eqQ = (raw['eqQ'] as num).toDouble();
-        if (raw['bassMode'] != null) bassMode = raw['bassMode'] as int;
-        if (raw['bassIntensity'] != null) {
-          bassIntensity = (raw['bassIntensity'] as num).toDouble();
-        }
-        if (raw['lpParams'] is List) {
-          final lpp = (raw['lpParams'] as List);
-          for (var i = 0; i < lpp.length && i < 8; i++) {
-            lpParams[i] = (lpp[i] as num).toDouble();
-          }
-        }
-        if (raw['chainOrder'] is String &&
-            (raw['chainOrder'] as String).isNotEmpty) {
-          graphOrder = raw['chainOrder'] as String;
-        }
-
-        // P3: 全量同步至通用字典 _paramValues，保证 SSOT 与引擎状态绝对一致
-        for (final spec in ParamRegistry.allParams) {
-          _paramValues[spec.id] = spec.read(this);
-        }
-
-        _notifyUi();
+        _onParams(raw);
         break;
       case 'arbmag':
         arbmagNodeCount = (raw['nodes'] as int?) ?? 0;
@@ -1271,170 +684,7 @@ extension StateEvents on AppModel {
         _notifyUi();
         break;
       case 'viz':
-        if (!window.isVisible) {
-          // 不可见丢弃此前完全静默，排「帧已发出但界面全黑」时没有
-          // 任何证据（2026-12-03 Android 真机复现即卡在这一层没有
-          // 日志可看）。按被拒帧计数采样，不以帧率刷屏。
-          vizHub.noteFrameRejected();
-          if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
-            dbgLog(
-              'viz: skip (window invisible) '
-              'rejected=${vizHub.rejectedFrames}',
-            );
-          }
-          break;
-        }
-        // active pipeline 代际是主过滤键；来源标签仍负责拒绝同代际的
-        // 非预期后端。旧代际必须再清一次，覆盖「清屏通知之后才落地
-        // 的旧帧」以及 stop/dispose 边界；未来代际只丢弃，等待控制面对账。
-        final rawGeneration = raw['generation'];
-        if (rawGeneration is! num) break;
-        final frameGeneration = rawGeneration.toInt();
-        if (frameGeneration != _vizGeneration) {
-          // VIZ-8（2026-11-30 增量审查）：防御性清屏加幂等与
-          // 已发布守卫——显示已清零（_vizDisplayCleared）时不
-          // 重复清；当前代际已有帧被接受（_vizLastFrameAt 非空，
-          // 仅在代际推进/来源对账时置空）时不得擦掉刚 publish
-          // 的新帧。此前无条件清屏：迟到旧帧连发会把新帧擦掉
-          // 并逐帧重复整套清零+通道数刷新。
-          if (frameGeneration < _vizGeneration &&
-              !_vizDisplayCleared &&
-              _vizLastFrameAt == null) {
-            _clearVizState();
-          }
-          vizHub.noteFrameRejected();
-          dbgLog(
-            'viz: dropped generation $frameGeneration '
-            '(active $_vizGeneration)',
-          );
-          break;
-        }
-        // 第二十三轮（按数据来源治理）：只收当前模式预期来源的
-        // 帧。切换后旧源的迟到帧（含其断流补帧）不得把已清零的
-        // 显示面重新涂回；进程内泵帧无 backend 键，按 'local'。
-        final vizBackend = raw['backend'] as String? ?? 'local';
-        if (vizBackend != expectedVizBackend) {
-          if (_lastDroppedVizBackend != vizBackend) {
-            _lastDroppedVizBackend = vizBackend;
-            dbgLog(
-              'viz: dropped $vizBackend frame '
-              '(expected $expectedVizBackend)',
-            );
-          }
-          vizHub.noteFrameRejected();
-          break;
-        }
-        // 分端点过滤（第四十一轮）：sysapo 帧只收当前选中端点
-        // 的（主页声道/频谱跟随选中端点）；切换后的迟到帧丢弃。
-        if (vizBackend == 'sysapo' &&
-            (raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
-          vizHub.noteFrameRejected();
-          break;
-        }
-        vizSource = vizBackend;
-        // S4 看门狗记账：被接受帧的到达时刻与全静默连续段
-        // （电平双表低于 -89 且频谱近零 = 无声帧）。
-        _vizLastFrameAt = DateTime.now();
-        // 解析统一走 VizWire（唯一解码点）：缺列补地板值、短列补零、
-        // 非数值丢弃，四套后端共用同一口径。解析失败即丢帧，绝不用
-        // 空帧污染显示面。
-        final frame = VizWire.decode(raw);
-        if (frame == null) {
-          vizHub.noteFrameRejected();
-          if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
-            dbgLog(
-              'viz: decode-null backend=$vizBackend '
-              'keys=${raw.keys.join(",")} '
-              'rejected=${vizHub.rejectedFrames}',
-            );
-          }
-          break;
-        }
-        vizHub.noteFrameAccepted();
-        if (vizHub.acceptedFrames <= 5 || vizHub.acceptedFrames % 300 == 0) {
-          dbgLog(
-            'viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '
-            'l=${frame.levelL.toStringAsFixed(1)} '
-            'r=${frame.levelR.toStringAsFixed(1)} '
-            'gr=${frame.hasGr ? frame.stageL[25].toStringAsFixed(2) : "-"} '
-            'sp0=${frame.spectrum.isEmpty ? "-" : frame.spectrum[0].toStringAsFixed(3)}',
-          );
-        }
-        final frameSilent = frame.silent;
-        if (frameSilent) {
-          _vizSilentSince ??= _vizLastFrameAt;
-        } else {
-          _vizSilentSince = null;
-          _vizDisplayCleared = false;
-        }
-        final pcm = raw['pcm'];
-        // [W5 ASIO PCM tap] 'engine' 是引擎处理后 PCM 的逐字抽头：
-        // local 泵与 ASIO 桥（Client 形态，引擎在 DAW 进程内）都产
-        // 这种来源，故不按 vizBackend 限死。'source' 仍是本地输入
-        // 原始快照，只允许 local——桥模式没有真实源输入，放行等于
-        // 给 projectM 喂伪造 PCM。
-        final pcmFromEngine = raw['pcmSource'] == 'engine';
-        final pcmFromLocalSource =
-            vizBackend == 'local' && raw['pcmSource'] == 'source';
-        if ((pcmFromEngine || pcmFromLocalSource) && pcm is List) {
-          if (pcm.length <= 1024 && pcm.length.isEven) {
-            final samples = <double>[];
-            var valid = true;
-            // 'engine' snapshots are post-processing PCM tapped
-            // verbatim: a hot chain can legitimately exceed +-1.0,
-            // and discarding the whole snapshot for one hot sample
-            // would keep the projectM session dark forever. Clamp
-            // per sample instead (visualization data; the bridge
-            // contract range is [-1, 1]). 'source' snapshots keep
-            // the strict whole-snapshot validation.
-            final fromEngine = raw['pcmSource'] == 'engine';
-            for (final value in pcm) {
-              if (value is! num) {
-                valid = false;
-                break;
-              }
-              var sample = value.toDouble();
-              if (fromEngine) {
-                if (!sample.isFinite) sample = 0.0;
-                if (sample > 1.0) sample = 1.0;
-                if (sample < -1.0) sample = -1.0;
-              } else if (!sample.isFinite || sample < -1.0 || sample > 1.0) {
-                valid = false;
-                break;
-              }
-              samples.add(sample);
-            }
-            projectmPcmSnapshot.value = valid ? samples : <double>[];
-          } else {
-            projectmPcmSnapshot.value = <double>[];
-          }
-        } else {
-          projectmPcmSnapshot.value = <double>[];
-        }
-        // [Phase B 多声道电平] 声道数准入：S3 登记流真值与到达时刻，
-        // 显示宽按生效宽钳制；形态切换前生成的迟到帧只更新电平，
-        // 不重建已失效的流宽 epoch，因此显示宽沿用现值。
-        var displayCh = vizChannelCount.value;
-        if (raw['chCount'] != null) {
-          final streamAccepted = noteStreamChannelCount(
-            frame.channelCount,
-            eventTimestampMs: raw['ts'] is num
-                ? (raw['ts'] as num).toInt()
-                : null,
-          );
-          if (streamAccepted) {
-            displayCh = clampStreamChForDisplay(frame.channelCount);
-          }
-        }
-        // VB 多总线：桥在原生侧把各总线组的逐声道峰值跨组取最大，
-        // 并置 vizMerge 标记——此时这组柱描述"系统全声道"，不再
-        // 只描述当前最热那条总线的声道。
-        final merged = raw['vizMerge'] == true || raw['vizMerge'] == 1;
-        vizHub.publish(
-          frame,
-          displayChannelCount: displayCh,
-          mergedChannels: merged,
-        );
+        _onViz(raw);
         break;
       case 'error':
         final msg = raw['msg'] as String;
@@ -1965,6 +1215,766 @@ extension StateEvents on AppModel {
         dbgLog('state_events: unhandled evt=${raw['evt']}');
         break;
     }
+  }
+
+  /// E1（2026-12-16）拆分：原 `case 'viz':` 分支，逐字搬运。
+  void _onViz(Map raw) {
+    if (!window.isVisible) {
+      // 不可见丢弃此前完全静默，排「帧已发出但界面全黑」时没有
+      // 任何证据（2026-12-03 Android 真机复现即卡在这一层没有
+      // 日志可看）。按被拒帧计数采样，不以帧率刷屏。
+      vizHub.noteFrameRejected();
+      if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
+        dbgLog(
+          'viz: skip (window invisible) '
+          'rejected=${vizHub.rejectedFrames}',
+        );
+      }
+      return;
+    }
+    // active pipeline 代际是主过滤键；来源标签仍负责拒绝同代际的
+    // 非预期后端。旧代际必须再清一次，覆盖「清屏通知之后才落地
+    // 的旧帧」以及 stop/dispose 边界；未来代际只丢弃，等待控制面对账。
+    final rawGeneration = raw['generation'];
+    if (rawGeneration is! num) return;
+    final frameGeneration = rawGeneration.toInt();
+    if (frameGeneration != _vizGeneration) {
+      // VIZ-8（2026-11-30 增量审查）：防御性清屏加幂等与
+      // 已发布守卫——显示已清零（_vizDisplayCleared）时不
+      // 重复清；当前代际已有帧被接受（_vizLastFrameAt 非空，
+      // 仅在代际推进/来源对账时置空）时不得擦掉刚 publish
+      // 的新帧。此前无条件清屏：迟到旧帧连发会把新帧擦掉
+      // 并逐帧重复整套清零+通道数刷新。
+      if (frameGeneration < _vizGeneration &&
+          !_vizDisplayCleared &&
+          _vizLastFrameAt == null) {
+        _clearVizState();
+      }
+      vizHub.noteFrameRejected();
+      dbgLog(
+        'viz: dropped generation $frameGeneration '
+        '(active $_vizGeneration)',
+      );
+      return;
+    }
+    // 第二十三轮（按数据来源治理）：只收当前模式预期来源的
+    // 帧。切换后旧源的迟到帧（含其断流补帧）不得把已清零的
+    // 显示面重新涂回；进程内泵帧无 backend 键，按 'local'。
+    final vizBackend = raw['backend'] as String? ?? 'local';
+    if (vizBackend != expectedVizBackend) {
+      if (_lastDroppedVizBackend != vizBackend) {
+        _lastDroppedVizBackend = vizBackend;
+        dbgLog(
+          'viz: dropped $vizBackend frame '
+          '(expected $expectedVizBackend)',
+        );
+      }
+      vizHub.noteFrameRejected();
+      return;
+    }
+    // 分端点过滤（第四十一轮）：sysapo 帧只收当前选中端点
+    // 的（主页声道/频谱跟随选中端点）；切换后的迟到帧丢弃。
+    if (vizBackend == 'sysapo' &&
+        (raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
+      vizHub.noteFrameRejected();
+      return;
+    }
+    vizSource = vizBackend;
+    // S4 看门狗记账：被接受帧的到达时刻与全静默连续段
+    // （电平双表低于 -89 且频谱近零 = 无声帧）。
+    _vizLastFrameAt = DateTime.now();
+    // 解析统一走 VizWire（唯一解码点）：缺列补地板值、短列补零、
+    // 非数值丢弃，四套后端共用同一口径。解析失败即丢帧，绝不用
+    // 空帧污染显示面。
+    final frame = VizWire.decode(raw);
+    if (frame == null) {
+      vizHub.noteFrameRejected();
+      if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
+        dbgLog(
+          'viz: decode-null backend=$vizBackend '
+          'keys=${raw.keys.join(",")} '
+          'rejected=${vizHub.rejectedFrames}',
+        );
+      }
+      return;
+    }
+    vizHub.noteFrameAccepted();
+    if (vizHub.acceptedFrames <= 5 || vizHub.acceptedFrames % 300 == 0) {
+      dbgLog(
+        'viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '
+        'l=${frame.levelL.toStringAsFixed(1)} '
+        'r=${frame.levelR.toStringAsFixed(1)} '
+        'gr=${frame.hasGr ? frame.stageL[25].toStringAsFixed(2) : "-"} '
+        'sp0=${frame.spectrum.isEmpty ? "-" : frame.spectrum[0].toStringAsFixed(3)}',
+      );
+    }
+    final frameSilent = frame.silent;
+    if (frameSilent) {
+      _vizSilentSince ??= _vizLastFrameAt;
+    } else {
+      _vizSilentSince = null;
+      _vizDisplayCleared = false;
+    }
+    final pcm = raw['pcm'];
+    // [W5 ASIO PCM tap] 'engine' 是引擎处理后 PCM 的逐字抽头：
+    // local 泵与 ASIO 桥（Client 形态，引擎在 DAW 进程内）都产
+    // 这种来源，故不按 vizBackend 限死。'source' 仍是本地输入
+    // 原始快照，只允许 local——桥模式没有真实源输入，放行等于
+    // 给 projectM 喂伪造 PCM。
+    final pcmFromEngine = raw['pcmSource'] == 'engine';
+    final pcmFromLocalSource =
+        vizBackend == 'local' && raw['pcmSource'] == 'source';
+    if ((pcmFromEngine || pcmFromLocalSource) && pcm is List) {
+      if (pcm.length <= 1024 && pcm.length.isEven) {
+        final samples = <double>[];
+        var valid = true;
+        // 'engine' snapshots are post-processing PCM tapped
+        // verbatim: a hot chain can legitimately exceed +-1.0,
+        // and discarding the whole snapshot for one hot sample
+        // would keep the projectM session dark forever. Clamp
+        // per sample instead (visualization data; the bridge
+        // contract range is [-1, 1]). 'source' snapshots keep
+        // the strict whole-snapshot validation.
+        final fromEngine = raw['pcmSource'] == 'engine';
+        for (final value in pcm) {
+          if (value is! num) {
+            valid = false;
+            break;
+          }
+          var sample = value.toDouble();
+          if (fromEngine) {
+            if (!sample.isFinite) sample = 0.0;
+            if (sample > 1.0) sample = 1.0;
+            if (sample < -1.0) sample = -1.0;
+          } else if (!sample.isFinite || sample < -1.0 || sample > 1.0) {
+            valid = false;
+            break;
+          }
+          samples.add(sample);
+        }
+        projectmPcmSnapshot.value = valid ? samples : <double>[];
+      } else {
+        projectmPcmSnapshot.value = <double>[];
+      }
+    } else {
+      projectmPcmSnapshot.value = <double>[];
+    }
+    // [Phase B 多声道电平] 声道数准入：S3 登记流真值与到达时刻，
+    // 显示宽按生效宽钳制；形态切换前生成的迟到帧只更新电平，
+    // 不重建已失效的流宽 epoch，因此显示宽沿用现值。
+    var displayCh = vizChannelCount.value;
+    if (raw['chCount'] != null) {
+      final streamAccepted = noteStreamChannelCount(
+        frame.channelCount,
+        eventTimestampMs: raw['ts'] is num
+            ? (raw['ts'] as num).toInt()
+            : null,
+      );
+      if (streamAccepted) {
+        displayCh = clampStreamChForDisplay(frame.channelCount);
+      }
+    }
+    // VB 多总线：桥在原生侧把各总线组的逐声道峰值跨组取最大，
+    // 并置 vizMerge 标记——此时这组柱描述"系统全声道"，不再
+    // 只描述当前最热那条总线的声道。
+    final merged = raw['vizMerge'] == true || raw['vizMerge'] == 1;
+    vizHub.publish(
+      frame,
+      displayChannelCount: displayCh,
+      mergedChannels: merged,
+    );
+  }
+
+  /// E1（2026-12-16）拆分：原 `case 'params':` 分支，逐字搬运。
+  void _onParams(Map raw) {
+    // Root 经典模式：参数全走效果 HAL，本地 isolate 引擎停在缺省链；
+    // 采纳它的回读会把 UI 的效果/脚本冲刷回关闭（2026-12-04 真机
+    // 实报「打开约 0.5s 后自动关闭」）。attach 期间模型即真相源，
+    // 连同 attach 前在途的 getParams 回包一并丢弃。
+    if (rootEffectAttached) return;
+    // 决策 #4 对账守卫：用户触发（防抖）的回读若在发出后又有新编辑，
+    // 则该轮回读已过期——采用会把最新改动回滚成旧值，直接丢弃。
+    // 连接期/重放期回读（_readbackPending=false）不设防，照常全量采用。
+    if (_readbackPending) {
+      _readbackPending = false;
+      if (_lastEditAt > _readbackRequestedAt) return;
+    }
+    bassOn = (raw['bassEnable'] as int) != 0;
+    bassGain = (raw['bassGain'] as num).toDouble();
+    // [PATCHED-AuraDSP P-032] 自定义态(-2) 是设计内的合法值
+    // （拖滑块后 setReverbCustomParam 置 -2；引擎只认 0..18，故 -2
+    // 从不下发）。此前无条件覆盖 → 回读把 -2 改回引擎旧 preset，
+    // "自定义"芯片跳回预设芯片。现在本地已是自定义态时保持不动；
+    // 本地为显式选择时仍采纳引擎真值（两者本应一致）。
+    final rbPreset = raw['reverbPreset'] as int;
+    if (reverbPreset != -2) {
+      reverbPreset = (rbPreset == 0)
+          ? kReverbCuratedPresets.first
+          : rbPreset;
+    }
+    if (raw['reverbEngine'] != null) {
+      reverbEngine = (raw['reverbEngine'] as int).clamp(-1, 1);
+    }
+    if (raw['reverbPredelay'] != null) {
+      reverbPredelay = (raw['reverbPredelay'] as num).toDouble().clamp(
+        0.0,
+        100.0,
+      );
+    }
+    if (raw['reverbLfe'] != null) {
+      reverbLfe = (raw['reverbLfe'] as int) != 0;
+    }
+    // 引擎真相是 0..stereoWidenMax，换算回 UI 显示刻度 0..1。
+    // 开关关闭时引擎侧是"静音语义"的 0（_pushStereoChain 的 k=0 直发），
+    // 不代表用户滑块记忆——2026-10-19 修复：旧实现无条件回写，用户
+    // 关着开关退出后，下次启动回放推 0 → readback 把 UI 滑块清零 →
+    // autoSave 再把 0 存回会话（会话记忆被静默销毁；用户打开开关时
+    // 又被 setStereoEnabled 的兜底拉回 0.5，表现为"滑块自己跑到 50%"）。
+    if (raw['stereoEnable'] != null) {
+      stereoOn = (raw['stereoEnable'] as int) != 0;
+    }
+    if (stereoOn && raw['stereoMix'] != null) {
+      stereoMix = ((raw['stereoMix'] as num).toDouble() / stereoWidenMax)
+          .clamp(0.0, 1.0);
+    }
+    eqOn = (raw['eqEnable'] as int) != 0;
+    // [P-031] 声道模式回读此前无人消费：引擎已回读 channelsMode
+    // （audio_isolate.dart:931），但 params 事件里没有这一行 → 镜像与
+    // 引擎真值永久失联，UI 显示的永远是本地乐观值。此处补上，使
+    // "镜像即引擎真相"的注释成立。
+    if (raw['channelsMode'] != null) {
+      channelsMode = (raw['channelsMode'] as int).clamp(0, 1);
+    }
+    if (raw['channelsCountMode'] != null) {
+      channelsCountMode = (raw['channelsCountMode'] as int).clamp(0, 1);
+    }
+    if (raw['channelsCount'] != null) {
+      final c = raw['channelsCount'] as int;
+      if (c == 2 || c == 4 || c == 6 || c == 8) {
+        // 虚拟 ASIO 的新档位请求确认前，旧引擎的 2ch 基线回读
+        // 不得把两个 UI 控件拉回旧宽度。
+        if (_pendingAsioVirtualRequestCh == null) channelsCount = c;
+      }
+    }
+    // X-6 修复配套：dyneq/exciter 的 no-LFE 默认掩码随 channels.count
+    // 按布局平移（引擎侧 set_channels_count 完成）。UI 无本地乐观写入
+    // 时镜像一直是 fallback 0xF7，必须采纳引擎回读，否则 4ch 下选择器
+    // 显示 BR 未选而引擎实际已处理。
+    if (raw['dyneqChannels'] != null) {
+      _paramValues['dyneq.channels'] = raw['dyneqChannels'];
+    }
+    if (raw['exciterChannels'] != null) {
+      _paramValues['exciter.channels'] = raw['exciterChannels'];
+    }
+    postGain = (raw['postGain'] as num).toDouble();
+    limiterOn = (raw['limiterEnable'] as int) != 0;
+    lpEnabled = (raw['lpEnable'] as int) != 0;
+    lpStatus = raw['lpStatus'] as int;
+    if (raw['lpMcEnable'] != null) {
+      lpMcEnabled = (raw['lpMcEnable'] as int) != 0;
+    }
+    if (raw['lpMcStatus'] != null) {
+      lpMcStatus = raw['lpMcStatus'] as int;
+      if (lpMcStatus == 1) lpMcError = null;
+    }
+    if ((lpEnabled && lpStatus == 1) || (lpMcEnabled && lpMcStatus == 1)) {
+      scheduleLiveprogProbe(immediate: true);
+    }
+    convEnabled = (raw['convEnable'] as int) != 0;
+    convReady = (raw['convReady'] as int) != 0;
+    confirmResourcePathReady(ParamId.convIrPath, convReady);
+    // auto-bypass 的另一半：资源在此刻就绪且用户开关为开 → 立即生效，
+    // 无需用户再拨一次开关。
+    if (convReady && convEnabled) {
+      _markSent(ParamId.convEnable);
+      send({
+        'cmd': 'setParam',
+        'id': ParamId.convEnable,
+        'value': 1,
+        'isFloat': false,
+      });
+    }
+    convFrames = raw['convFrames'] as int;
+    convChannels = raw['convChannels'] as int;
+    convSrcRate = raw['convSrcRate'] as int;
+    convPeak = (raw['convPeak'] as num).toDouble();
+    if (raw['convSpectrum'] != null) {
+      convSpectrum = (raw['convSpectrum'] as List)
+          .map((e) => (e as List).cast<double>().toList())
+          .toList();
+    } else if (!convReady) {
+      convSpectrum = [];
+    }
+    tubeOn = (raw['tubeEnable'] as int) != 0;
+    // P-011：电子管音色/混合/补偿回读
+    if (raw['tubeStyle'] != null) {
+      tubeStyle = (raw['tubeStyle'] as int).clamp(0, 2);
+    }
+    if (raw['tubeMix'] != null) {
+      tubeMix = (raw['tubeMix'] as num).toDouble().clamp(0.0, 1.0);
+    }
+    if (raw['tubeCompensation'] != null) {
+      tubeCompensation = (raw['tubeCompensation'] as num).toDouble().clamp(
+        -12.0,
+        12.0,
+      );
+    }
+    xfeedOn = (raw['xfeedEnable'] as int) != 0;
+    if (raw['xfeedMode'] != null) xfeedMode = raw['xfeedMode'] as int;
+    if (raw['xfeedFcut'] != null) {
+      xfeedFcut = (raw['xfeedFcut'] as num).toDouble();
+    }
+    if (raw['xfeedFeed'] != null) {
+      xfeedFeed = (raw['xfeedFeed'] as num).toDouble();
+    }
+    stereoBandUsed = (raw['stereoBandUsed'] as int) != 0;
+    convMix = (raw['convMix'] as num).toDouble();
+    // APP1-05：params 回读必须采纳 ddcReady（isolate 已下发），
+    // 否则本地/桥模式恒为旧值、自动重开永不触发（仅 APO
+    // telemetry 能置位）。与 convReady 同口径。
+    final ddcReadyRaw = raw['ddcReady'];
+    if (ddcReadyRaw is num) {
+      ddcReady = ddcReadyRaw != 0;
+    } else if (ddcReadyRaw is bool) {
+      ddcReady = ddcReadyRaw;
+    }
+    confirmResourcePathReady(ParamId.ddcLoad, ddcReady);
+    // auto-bypass 的另一半：资源此刻就绪且用户开关为开 → 立即生效。
+    // 同样必须直接 send，绕开 _mirror 对 ddcOn 的回写（否则开关被翻回）。
+    if (ddcReady && ddcOn && (raw['ddcEnable'] as int) == 0) {
+      _markSent(ParamId.ddcEnable);
+      send({
+        'cmd': 'setParam',
+        'id': ParamId.ddcEnable,
+        'value': 1,
+        'isFloat': false,
+      });
+    }
+    shelfOn = (raw['shelfEnable'] as int) != 0;
+    shelfFreq = (raw['shelfFreq'] as num).toDouble().clamp(40.0, 400.0);
+    shelfGain = (raw['shelfGain'] as num).toDouble();
+    if (raw['bassmonoEnable'] != null) {
+      bassmonoOn = (raw['bassmonoEnable'] as int) != 0;
+    }
+    if (raw['bassmonoFreq'] != null) {
+      bassmonoFreq = (raw['bassmonoFreq'] as num).toDouble();
+    }
+    if (raw['bassmonoPairs'] != null) {
+      bassmonoPairs = (raw['bassmonoPairs'] as int).clamp(0, 15);
+    }
+    if (raw['bassmonoMerge'] != null) {
+      bassmonoMerge = (raw['bassmonoMerge'] as int).clamp(0, 1);
+    }
+    if (raw['haasEnable'] != null) {
+      haasOn = (raw['haasEnable'] as int) != 0;
+    }
+    if (raw['haasDelay'] != null) {
+      haasDelayMs = (raw['haasDelay'] as num).toDouble();
+    }
+    if (raw['haasMix'] != null) {
+      haasMix = (raw['haasMix'] as num).toDouble();
+    }
+    if (raw['haasSide'] != null) {
+      haasSide = (raw['haasSide'] as int) != 0 ? 1 : 0;
+    }
+    if (raw['spatialEnable'] != null) {
+      spatialOn = (raw['spatialEnable'] as int) != 0;
+    }
+    if (raw['spatialStyle'] != null) {
+      spatialStyle = (raw['spatialStyle'] as int).clamp(0, 3);
+    }
+    if (raw['spatialRoom'] != null) {
+      final v = (raw['spatialRoom'] as num).toDouble();
+      spatialRoom = (v * 10000.0).round() / 10000.0;
+    }
+    if (raw['spatialWidth'] != null) {
+      final v = (raw['spatialWidth'] as num).toDouble();
+      spatialWidth = (v * 10000.0).round() / 10000.0;
+    }
+    if (raw['spatialCenter'] != null) {
+      final v = (raw['spatialCenter'] as num).toDouble();
+      spatialCenter = (v * 10000.0).round() / 10000.0;
+    }
+    if (raw['spatialOutGain'] != null) {
+      spatialOutGain = (raw['spatialOutGain'] as num).toDouble();
+    }
+    if (raw['spatialAutoGain'] != null) {
+      spatialAutoGain = (raw['spatialAutoGain'] as int) != 0;
+    }
+    if (raw['spatialMix'] != null) {
+      spatialMix = (raw['spatialMix'] as num).toDouble();
+    }
+    if (raw['spatialElevation'] != null) {
+      spatialElevation = (raw['spatialElevation'] as num).toDouble();
+    }
+    if (raw['spatialBinaural'] != null) {
+      spatialBinaural = (raw['spatialBinaural'] as int) != 0;
+    }
+    if (raw['spatialHeadAzim'] != null) {
+      spatialHeadAzim = (raw['spatialHeadAzim'] as num).toDouble();
+    }
+    if (raw['spatialHeadTrack'] != null) {
+      final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
+      if (nextTrack != spatialHeadTrack) {
+        spatialHeadTrack = nextTrack;
+        // APP-1（2026-11-30 增量审查）：回读翻转必须同步跟踪器
+        // 启停——此前只写字段，出现 UI 显示关而 UDP 4242 仍在
+        // 监听回写方位（或反之）。只同步不回发 setInt：这是
+        // 引擎实况的镜像，不是用户指令。
+        _syncHeadTracker();
+      }
+    }
+    if (raw['exciterEnable'] != null) {
+      exciterOn = (raw['exciterEnable'] as int) != 0;
+    }
+    if (raw['exciterAmount'] != null) {
+      exciterAmount = (raw['exciterAmount'] as num).toDouble();
+    }
+    if (raw['exciterHifreq'] != null) {
+      exciterHifreq = (raw['exciterHifreq'] as num).toDouble();
+    }
+    if (raw['exciterEven'] != null) {
+      exciterEven = (raw['exciterEven'] as num).toDouble();
+    }
+    // P-010：每效果输出增益门 + 自动补偿
+    if (raw['bassOutGain'] != null) {
+      bassOutputGain = (raw['bassOutGain'] as num).toDouble();
+    }
+    if (raw['bassAutoGain'] != null) {
+      bassAutoGain = (raw['bassAutoGain'] as int) != 0;
+    }
+    if (raw['eqOutGain'] != null) {
+      eqOutputGain = (raw['eqOutGain'] as num).toDouble();
+    }
+    if (raw['eqAutoGain'] != null) {
+      eqAutoGain = (raw['eqAutoGain'] as int) != 0;
+    }
+    if (raw['tubeOutGain'] != null) {
+      tubeOutputGain = (raw['tubeOutGain'] as num).toDouble();
+    }
+    if (raw['tubeAutoGain'] != null) {
+      tubeAutoGain = (raw['tubeAutoGain'] as int) != 0;
+    }
+    if (raw['compOutGain'] != null) {
+      compOutputGain = (raw['compOutGain'] as num).toDouble();
+    }
+    if (raw['compAutoGain'] != null) {
+      compAutoGain = (raw['compAutoGain'] as int) != 0;
+    }
+    if (raw['reverbOutGain'] != null) {
+      reverbOutputGain = (raw['reverbOutGain'] as num).toDouble();
+    }
+    if (raw['reverbAutoGain'] != null) {
+      reverbAutoGain = (raw['reverbAutoGain'] as int) != 0;
+    }
+    if (raw['exciterOversample'] != null) {
+      exciterOversample = (raw['exciterOversample'] as int) != 0;
+    }
+    if (raw['tubeOversample'] != null) {
+      tubeOversample = (raw['tubeOversample'] as int) != 0;
+    }
+    if (raw['limiterRelease'] != null) {
+      limiterReleaseMs = (raw['limiterRelease'] as num).toDouble();
+    }
+    if (raw['limiterThreshold'] != null) {
+      limiterThreshold = (raw['limiterThreshold'] as num).toDouble();
+    }
+    if (raw['limiterLink'] != null) {
+      limiterLink = (raw['limiterLink'] as int) != 0;
+    }
+    if (raw['limiterLookahead'] != null) {
+      limiterLookahead = (raw['limiterLookahead'] as int) != 0;
+    }
+    if (raw['gateHysteresis'] != null) {
+      gateHysteresis = (raw['gateHysteresis'] as num).toDouble();
+    }
+    if (raw['gateRange'] != null) {
+      gateRange = (raw['gateRange'] as num).toDouble();
+    }
+    if (raw['gateHoldMs'] != null) {
+      gateHoldMs = (raw['gateHoldMs'] as num).toDouble();
+    }
+    if (raw['gateEnable'] != null) gateOn = (raw['gateEnable'] as int) != 0;
+    if (raw['gateThreshold'] != null) {
+      gateThreshold = (raw['gateThreshold'] as num).toDouble();
+    }
+    if (raw['gateAttack'] != null) {
+      gateAttackMs = (raw['gateAttack'] as num).toDouble();
+    }
+    if (raw['gateRelease'] != null) {
+      gateReleaseMs = (raw['gateRelease'] as num).toDouble();
+    }
+    if (raw['gateAutoGain'] != null) {
+      gateAutoGain = (raw['gateAutoGain'] as int) != 0;
+    }
+    if (raw['deesserEnable'] != null) {
+      deesserOn = (raw['deesserEnable'] as int) != 0;
+    }
+    if (raw['deesserFreq'] != null) {
+      deesserFreq = (raw['deesserFreq'] as num).toDouble();
+    }
+    if (raw['deesserAmount'] != null) {
+      deesserAmount = (raw['deesserAmount'] as num).toDouble();
+    }
+    if (raw['dyneqEnable'] != null) {
+      dyneqOn = (raw['dyneqEnable'] as int) != 0;
+    }
+    if (raw['dyneqAttack'] != null) {
+      dyneqAttackMs = (raw['dyneqAttack'] as num).toDouble();
+    }
+    if (raw['dyneqRelease'] != null) {
+      dyneqReleaseMs = (raw['dyneqRelease'] as num).toDouble();
+    }
+    if (raw['dyneqB1Attack'] != null) {
+      dyneqB1Attack = (raw['dyneqB1Attack'] as num).toDouble();
+    }
+    if (raw['dyneqB1Release'] != null) {
+      dyneqB1Release = (raw['dyneqB1Release'] as num).toDouble();
+    }
+    if (raw['dyneqB2Attack'] != null) {
+      dyneqB2Attack = (raw['dyneqB2Attack'] as num).toDouble();
+    }
+    if (raw['dyneqB2Release'] != null) {
+      dyneqB2Release = (raw['dyneqB2Release'] as num).toDouble();
+    }
+    if (raw['dyneqB3Attack'] != null) {
+      dyneqB3Attack = (raw['dyneqB3Attack'] as num).toDouble();
+    }
+    if (raw['dyneqB3Release'] != null) {
+      dyneqB3Release = (raw['dyneqB3Release'] as num).toDouble();
+    }
+    if (raw['dyneqLowEnable'] != null) {
+      dyneqLowOn = (raw['dyneqLowEnable'] as int) != 0;
+    }
+    if (raw['dyneqLowFreq'] != null) {
+      dyneqLowFreq = (raw['dyneqLowFreq'] as num).toDouble();
+    }
+    if (raw['dyneqLowQ'] != null) {
+      dyneqLowQ = (raw['dyneqLowQ'] as num).toDouble();
+    }
+    if (raw['dyneqLowGain'] != null) {
+      dyneqLowGain = (raw['dyneqLowGain'] as num).toDouble();
+    }
+    if (raw['dyneqLowRange'] != null) {
+      dyneqLowRange = (raw['dyneqLowRange'] as num).toDouble();
+    }
+    if (raw['dyneqLowThreshold'] != null) {
+      dyneqLowThreshold = (raw['dyneqLowThreshold'] as num).toDouble();
+    }
+    if (raw['dyneqMidEnable'] != null) {
+      dyneqMidOn = (raw['dyneqMidEnable'] as int) != 0;
+    }
+    if (raw['dyneqMidFreq'] != null) {
+      dyneqMidFreq = (raw['dyneqMidFreq'] as num).toDouble();
+    }
+    if (raw['dyneqMidQ'] != null) {
+      dyneqMidQ = (raw['dyneqMidQ'] as num).toDouble();
+    }
+    if (raw['dyneqMidGain'] != null) {
+      dyneqMidGain = (raw['dyneqMidGain'] as num).toDouble();
+    }
+    if (raw['dyneqMidRange'] != null) {
+      dyneqMidRange = (raw['dyneqMidRange'] as num).toDouble();
+    }
+    if (raw['dyneqMidThreshold'] != null) {
+      dyneqMidThreshold = (raw['dyneqMidThreshold'] as num).toDouble();
+    }
+    if (raw['dyneqHighEnable'] != null) {
+      dyneqHighOn = (raw['dyneqHighEnable'] as int) != 0;
+    }
+    if (raw['dyneqHighFreq'] != null) {
+      dyneqHighFreq = (raw['dyneqHighFreq'] as num).toDouble();
+    }
+    if (raw['dyneqHighQ'] != null) {
+      dyneqHighQ = (raw['dyneqHighQ'] as num).toDouble();
+    }
+    if (raw['dyneqHighGain'] != null) {
+      dyneqHighGain = (raw['dyneqHighGain'] as num).toDouble();
+    }
+    if (raw['dyneqHighRange'] != null) {
+      dyneqHighRange = (raw['dyneqHighRange'] as num).toDouble();
+    }
+    if (raw['dyneqHighThreshold'] != null) {
+      dyneqHighThreshold = (raw['dyneqHighThreshold'] as num).toDouble();
+    }
+    if (raw['loudnessEnable'] != null) {
+      loudnessOn = (raw['loudnessEnable'] as int) != 0;
+    }
+    if (raw['loudnessAmount'] != null) {
+      loudnessAmount = (raw['loudnessAmount'] as num).toDouble();
+    }
+    if (raw['bassHarmonics'] != null) {
+      bassHarmonics = (raw['bassHarmonics'] as num).toDouble();
+    }
+    if (raw['bassHarmonicBlend'] != null) {
+      bassHarmonicBlend = (raw['bassHarmonicBlend'] as num).toDouble();
+    }
+    if (raw['bassSubFreq'] != null) {
+      bassSubFloor = (raw['bassSubFreq'] as num).toDouble();
+    }
+    if (raw['bassCutoffF'] != null) {
+      bassCutoff = (raw['bassCutoffF'] as num).toDouble();
+    }
+    if (raw['filterEnable'] != null) {
+      filterOn = (raw['filterEnable'] as int) != 0;
+    }
+    if (raw['filterType'] != null) {
+      filterType = (raw['filterType'] as int).clamp(0, 2);
+    }
+    if (raw['filterFreq'] != null) {
+      filterFreq = (raw['filterFreq'] as num).toDouble();
+    }
+    if (raw['filterQ'] != null) {
+      filterQ = (raw['filterQ'] as num).toDouble();
+    }
+    // 预设模式下 fv* 只是 3D 可视化本地值，引擎保留的是自定义参数；
+    // 无条件回读会让预设切完后 3D 图“跳两次”，故仅自定义态对账。
+    if (reverbPreset == -2) {
+      if (raw['fvDecay'] != null) {
+        fvDecay = (raw['fvDecay'] as num).toDouble();
+      }
+      if (raw['fvDamp'] != null) fvDamp = (raw['fvDamp'] as num).toDouble();
+      if (raw['fvWet'] != null) fvWet = (raw['fvWet'] as num).toDouble();
+      if (raw['fvDry'] != null) fvDry = (raw['fvDry'] as num).toDouble();
+    }
+    if (raw['compEnable'] != null) compOn = (raw['compEnable'] as int) != 0;
+    if (raw['compThreshold'] != null) {
+      compThreshold = (raw['compThreshold'] as num).toDouble();
+    }
+    if (raw['compRatio'] != null) {
+      compRatio = (raw['compRatio'] as num).toDouble();
+    }
+    if (raw['compTimeconstant'] != null) {
+      compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
+    }
+    if (raw['compGranularity'] != null) {
+      compGranularity = raw['compGranularity'] as int;
+    }
+    if (raw['compTfresolution'] != null) {
+      compTfresolution = raw['compTfresolution'] as int;
+    }
+    if (raw['compFreqs'] is List) {
+      final list = (raw['compFreqs'] as List)
+          .map((e) => (e as num).toDouble())
+          .toList();
+      for (var i = 0; i < math.min(list.length, compFreqs.length); i++) {
+        compFreqs[i] = list[i];
+      }
+    }
+    if (raw['compGains'] is List) {
+      final list = (raw['compGains'] as List)
+          .map((e) => (e as num).toDouble())
+          .toList();
+      for (var i = 0; i < math.min(list.length, compGains.length); i++) {
+        compGains[i] = list[i];
+      }
+    }
+    if (raw['arbmagReady'] != null) {
+      arbmagReady = (raw['arbmagReady'] as int) != 0;
+    }
+    if (raw['arbmagNodeCount'] != null) {
+      arbmagNodeCount = raw['arbmagNodeCount'] as int;
+    }
+    /* 字符串回读对账（预设 §8.1 / 调研 §1.2-1.3；null=引擎无副本或超 cap）：
+     * - lpCode：编辑器内容即真相（v2 铁律）——只在本地为空时补位，
+     *   绝不覆盖用户正在编辑的文本；用于引擎重起后回填与分叉检测。
+     * - arbmagString：引擎是已应用曲线的真相源（可能被解析器钳位/规范化），
+     *   非空即采纳，m 副本与之对齐。
+     * - eqCurve：引擎回显的是下发原串（引擎存原串副本，不重序列化）——
+     *   存独立对账字段，不回灌 eqGains/eqFreqs（避免 toStringAsFixed(1)
+     *   舍入漂移与用户拖拽打架）。 */
+    final rbLp = raw['lpCode'];
+    if (rbLp is String &&
+        rbLp.isNotEmpty &&
+        (lpCode == null || lpCode!.isEmpty)) {
+      lpCode = rbLp;
+      if (lpEnabled) {
+        scheduleLiveprogProbe(multichannel: false, immediate: true);
+      }
+    }
+    final rbArb = raw['arbmagString'];
+    if (rbArb is String && rbArb.isNotEmpty && rbArb != arbmagString) {
+      arbmagString = rbArb;
+    }
+    final rbEq = raw['eqCurve'];
+    if (rbEq is String) engineEqCurve = rbEq.isEmpty ? null : rbEq;
+    if (raw['arbmagEnable'] != null) {
+      final en = (raw['arbmagEnable'] as int) != 0;
+      if (arbmagReady && arbmagOn && !en) {
+        _markSent(ParamId.arbmagEnable);
+        send({
+          'cmd': 'setParam',
+          'id': ParamId.arbmagEnable,
+          'value': 1,
+          'isFloat': false,
+        });
+      } else if (!arbmagOn || arbmagReady) {
+        arbmagOn = en;
+      }
+    }
+
+    // P3: 全量回读补齐此前遗漏的 14 类参数（输入/增益/分带/混响/EQ/EEL2/链顺序等）
+    if (raw['inputGain'] != null) {
+      inputGain = (raw['inputGain'] as num).toDouble();
+    }
+    if (raw['inputBalanceL'] != null) {
+      inputBalanceL = (raw['inputBalanceL'] as num).toDouble();
+    }
+    if (raw['inputBalanceR'] != null) {
+      inputBalanceR = (raw['inputBalanceR'] as num).toDouble();
+    }
+    if (raw['tubeGain'] != null) {
+      tubeGain = (raw['tubeGain'] as num).toDouble();
+    }
+    if (raw['stereoEnable'] != null) {
+      stereoOn = (raw['stereoEnable'] as int) != 0;
+    }
+    if (raw['stereoBands'] is List) {
+      final bands = (raw['stereoBands'] as List);
+      // B4 对账（D-2）：引擎 raw 值 = (band*stereoMix*2).clamp(0,1)*stereoWidenMax*k，
+      // 逆换算回 UI 刻度；stereo 关闭（k=0）或 mix=0 时引擎侧恒 0，跳过对账保留 UI 记忆值。
+      if (stereoOn && stereoMix > 0.0 && stereoWidenMax > 0.0) {
+        final denom = stereoMix * 2.0;
+        for (var i = 0; i < bands.length && i < 5; i++) {
+          final eff = (bands[i] as num).toDouble();
+          final norm = (eff / stereoWidenMax).clamp(0.0, 1.0);
+          stereoBands[i] = (norm / denom).clamp(0.0, 1.0);
+        }
+      }
+    }
+    if (reverbPreset == -2 && raw['fvRoomSize'] != null) {
+      fvRoomSize = (raw['fvRoomSize'] as num).toDouble();
+    }
+    if (reverbPreset == -2 && raw['fvWidth'] != null) {
+      fvWidth = (raw['fvWidth'] as num).toDouble();
+    }
+    if (raw['eqBandsCount'] != null) {
+      eqBandsCount = raw['eqBandsCount'] as int;
+    }
+    if (raw['eqFilter'] != null) eqFilter = raw['eqFilter'] as int;
+    if (raw['eqInterp'] != null) eqInterp = raw['eqInterp'] as int;
+    if (raw['eqQ'] != null) eqQ = (raw['eqQ'] as num).toDouble();
+    if (raw['bassMode'] != null) bassMode = raw['bassMode'] as int;
+    if (raw['bassIntensity'] != null) {
+      bassIntensity = (raw['bassIntensity'] as num).toDouble();
+    }
+    if (raw['lpParams'] is List) {
+      final lpp = (raw['lpParams'] as List);
+      for (var i = 0; i < lpp.length && i < 8; i++) {
+        lpParams[i] = (lpp[i] as num).toDouble();
+      }
+    }
+    if (raw['chainOrder'] is String &&
+        (raw['chainOrder'] as String).isNotEmpty) {
+      graphOrder = raw['chainOrder'] as String;
+    }
+
+    // P3: 全量同步至通用字典 _paramValues，保证 SSOT 与引擎状态绝对一致
+    for (final spec in ParamRegistry.allParams) {
+      _paramValues[spec.id] = spec.read(this);
+    }
+
+    _notifyUi();
   }
 
   // ---- 同因事件去重 ----
