@@ -3,7 +3,12 @@
 登记出处：`docs/30-审查/全量代码审查与硬置入特判排查-2026-10-24.md` 的 E1 条；
 归属 2026-12-16 经业主确认（= Dart 侧 `_onMessage`，非 C++ 组同号项）后立项。
 
-> 本文件只立项与定计划。**开工需 owner 另行排期确认**；不建议与其他重构同轮。
+> **状态：已实施完成（2026-12-16，TDD）**——`_onMessage` 从 1891 行降到 65 行，
+> 8 个事件族方法齐备，12 项 E1 契约测试全绿（`test/e1_onmessage_split_test.dart`）。
+> 实施提交：`86a0d4ad`(S1) · `6a823f47`(S2) · `0acd19b2`(S3) · `39b3c599`(S4)
+> · `4c875dda`(源码扫描测试适配)。详见 §八「实施记录」。
+>
+> ~~本文件只立项与定计划。开工需 owner 另行排期确认；不建议与其他重构同轮。~~（已开工）
 
 ---
 
@@ -18,7 +23,7 @@
 |---|---|
 | 文件总行数 | 2158 |
 | `_onMessage` 起止 | L78 .. L1968（**≈1891 行**） |
-| case 数 | **57** |
+| case 数 | **55**（`_onMessage` 的 switch 内；全文件 57 = 此 55 + 另一 switch 的 `convolver`/`ddc` 两个） |
 | 2026-10-24 审查时 | 980 行 / 35 case（**两个月涨了 1.9 倍**） |
 
 ### 1.2 case 按事件族分布（实测）
@@ -40,7 +45,7 @@ state.dart` 的 part 文件）。
 
 ### 1.3 为什么要拆（问题陈述）
 
-1. **方法级失控**：1891 行 / 57 case 的单方法，任何修改都要在 2000 行里定位；
+1. **方法级失控**：1891 行 / 55 case 的单方法，任何修改都要在 2000 行里定位；
 2. **单方法内跨 9 个事件族**：改 viz 要读 vb/asio 的注释才知道为什么；改 plugin
    要在 281 行的 plugin 区跳来跳去；
 3. **每次改动风险面大**：switch 里几十个 `break`；漏一个 `break` 会 fall through
@@ -137,9 +142,61 @@ extension StateEvents on AppModel {
 
 1. `flutter analyze lib` **0 issue**；
 2. `flutter test test/` 全量通过（与改动前一致）；
-3. 分发器内 switch 的 case 数量 = 57（与拆分前一致）；
-4. `_onMessage` 本体 ≤ 120 行（拆分前 1891 行）；
+3. 分发器内 switch 的 case 数量 = 55（与拆分前一致；全文件 57 含另一 switch 2 个）；
+4. `_onMessage` 本体 ≤ 120 行（拆分前 1891 行；实际做到 65 行）；
 5. 行为不变：不新增逻辑、不改注释、不改字段状态。
+
+---
+
+## 八、实施记录（2026-12-16，TDD 完成）
+
+### 8.1 提交
+
+| 阶段 | 提交 | 内容 |
+|---|---|---|
+| S1 | `86a0d4ad` | `_onParams` + `_onViz`；新建 `test/e1_onmessage_split_test.dart` |
+| S2 | `6a823f47` | `_onPluginEvent`（27 case）+ `_onBackendStatus`（11 case），内层 switch |
+| S3 | `0acd19b2` | `_onIsoLifecycle`（10 case）+ `_onTelemetry`（2 case） |
+| S4 | `39b3c599` | `_onParamResult` + `_onMiscEvent`（arbmag/liveprog）；分发器压成单行 65 行 |
+| 测试适配 | `4c875dda` | 2 处源码扫描测试改看新位置（V-01 ready / APP1-18 vaio 窗口） |
+
+### 8.2 数字
+
+| 项 | 拆前 | 拆后 |
+|---|---|---|
+| `_onMessage` 方法体 | 1891 行 | **65 行** |
+| 事件族方法 | 0 | 8（`_onParams`/`_onViz`/`_onPluginEvent`/`_onBackendStatus`/`_onIsoLifecycle`/`_onTelemetry`/`_onParamResult`/`_onMiscEvent`） |
+| 分发器 case 数 | 55 | 55（不变） |
+| `state_events.dart` 总行数 | 2158 | 2718（多了 8 个方法壳与内层 switch 壳） |
+
+### 8.3 关键决定（实施中发现）
+
+1. **多 case 的族方法必须带内层 switch**：第一版把 27 个 plugin case 体平铺
+   进一个方法 → 第一个 case 的 `return;` 后就返回，后面的 case 根本不执行
+   （`ui_event_dedup_test` 的 `pluginPdcSync` 立刻报 Null cast 抓住）。v2 改
+   `switch (raw['evt'] as String)` 内层分发。
+2. **break → return 是作用域感知的**：switch 级 `break;` 改 `return;`，但
+   `for/while` 循环体内的 `break;` 保持（viz 的 PCM 校验循环里有 2 处）。
+3. **单 case 族（params/viz/paramResult）** 也是用内层 switch 壳统一风格
+   （S4 后单 case 方法也带 `switch` 壳，为一致性）。
+4. **分发器压单行**：`case 'x': _onX(raw); break;` 一行——否则 55 × 3 行
+   会超过 160 行目标。
+
+### 8.4 验证
+
+- `flutter analyze lib`：No issues
+- `test/e1_onmessage_split_test.dart`：**12 pass / 0 skip**
+  （结构契约：`_onMessage` ≤160 行、8 族方法齐备、case 数 55；
+  行为契约：params / viz / pluginPdcSync / vbstatus / playing / enginevalues / 未知 evt）
+- 全量 dart 测试 205 文件逐文件跑：**201 pass，4 fail 均为 pre-existing**
+  （`desktop_golden_baseline_test`、`narrow_pages_test`、`installed_layout_tools_test`
+  的 showSnackBar 项、`generated/recorded_2026_12_07_test`（已知 QUARANTINED））——
+  已用 pre-E1 worktree `3cfe43b9` 复核同样失败。
+
+### 8.5 遗留
+
+- 8 个事件族方法内部仍是搬运的原代码（未进一步拆子逻辑）——本项只做「_onMessage
+  变成分发器」的既定目标。
 
 ---
 
