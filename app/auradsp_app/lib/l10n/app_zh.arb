@@ -1042,10 +1042,11 @@
   "lpApoDialogTitle": "导入 EqualizerAPO 预设 (.txt)",
   "lpApoDialogDesc": "将 EqualizerAPO / Peace 参量均衡文本转换为高性能 EEL2 脚本",
   "lpApoOpenFile": "打开 .txt 文件",
+  "lpApoImportFile": "导入APO文件",
   "lpApoPasteHint": "在此粘贴 EqualizerAPO 配置文本（例如 Filter: ON PK Fc 1000 Hz Gain -3.0 dB Q 1.41）...",
-  "lpApoSwapChannels": "声道互换 (L ↔ R)",
-  "lpApoInvertPolarity": "极性反转 (相位 180°)",
-  "lpApoFiltersDetected": "已解析出 {n} 个滤波器",
+  "lpApoSwapChannels": "声道互换",
+  "lpApoInvertPolarity": "极性反转",
+  "lpApoFiltersDetected": "检测到 {n} 个滤波器",
   "@lpApoFiltersDetected": {
     "placeholders": {
       "n": {

@@ -2171,18 +2171,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpApoOpenFile => '打开 .txt 文件';
 
   @override
+  String get lpApoImportFile => '导入APO文件';
+
+  @override
   String get lpApoPasteHint =>
       '在此粘贴 EqualizerAPO 配置文本（例如 Filter: ON PK Fc 1000 Hz Gain -3.0 dB Q 1.41）...';
 
   @override
-  String get lpApoSwapChannels => '声道互换 (L ↔ R)';
+  String get lpApoSwapChannels => '声道互换';
 
   @override
-  String get lpApoInvertPolarity => '极性反转 (相位 180°)';
+  String get lpApoInvertPolarity => '极性反转';
 
   @override
   String lpApoFiltersDetected(int n) {
-    return '已解析出 $n 个滤波器';
+    return '检测到 $n 个滤波器';
   }
 
   @override

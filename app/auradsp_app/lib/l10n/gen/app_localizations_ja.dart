@@ -2206,13 +2206,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpApoOpenFile => '.txt ファイルを開く';
 
   @override
+  String get lpApoImportFile => 'APOファイルをインポート';
+
+  @override
   String get lpApoPasteHint => 'ここにEqualizerAPO設定テキストを貼り付けます...';
 
   @override
-  String get lpApoSwapChannels => 'チャンネル入替 (L ↔ R)';
+  String get lpApoSwapChannels => 'チャンネル入替';
 
   @override
-  String get lpApoInvertPolarity => '極性反転 (位相 180°)';
+  String get lpApoInvertPolarity => '極性反転';
 
   @override
   String lpApoFiltersDetected(int n) {

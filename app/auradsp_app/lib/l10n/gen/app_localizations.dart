@@ -4147,6 +4147,12 @@ abstract class AppLocalizations {
   /// **'打开 .txt 文件'**
   String get lpApoOpenFile;
 
+  /// No description provided for @lpApoImportFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入APO文件'**
+  String get lpApoImportFile;
+
   /// No description provided for @lpApoPasteHint.
   ///
   /// In zh, this message translates to:
@@ -4156,19 +4162,19 @@ abstract class AppLocalizations {
   /// No description provided for @lpApoSwapChannels.
   ///
   /// In zh, this message translates to:
-  /// **'声道互换 (L ↔ R)'**
+  /// **'声道互换'**
   String get lpApoSwapChannels;
 
   /// No description provided for @lpApoInvertPolarity.
   ///
   /// In zh, this message translates to:
-  /// **'极性反转 (相位 180°)'**
+  /// **'极性反转'**
   String get lpApoInvertPolarity;
 
   /// No description provided for @lpApoFiltersDetected.
   ///
   /// In zh, this message translates to:
-  /// **'已解析出 {n} 个滤波器'**
+  /// **'检测到 {n} 个滤波器'**
   String lpApoFiltersDetected(int n);
 
   /// No description provided for @lpApoPreampDetected.

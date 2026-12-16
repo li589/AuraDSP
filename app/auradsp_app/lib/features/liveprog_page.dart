@@ -1698,7 +1698,13 @@ child: TextField(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // 0. 编辑目标切换（方案 B）：立体声脚本 / 多声道脚本
-              _buildTargetToggle(p, l),
+              // 监听模型：页面在 IndexedStack 中保活，切换音频模式后
+              // modeCaps.mcScript 变化必须立即刷新禁用态与提示，不能
+              // 停留在首次构建时的 APO 判定。
+              ListenableBuilder(
+                listenable: m,
+                builder: (_, _) => _buildTargetToggle(p, l),
+              ),
               const SizedBox(height: 6),
               // 1. 顶栏工具行
               ListenableBuilder(

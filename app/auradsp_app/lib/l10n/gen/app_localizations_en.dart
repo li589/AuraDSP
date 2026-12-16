@@ -2316,14 +2316,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpApoOpenFile => 'Open .txt file';
 
   @override
+  String get lpApoImportFile => 'Import APO File';
+
+  @override
   String get lpApoPasteHint =>
       'Paste EqualizerAPO configuration text here (e.g. Filter: ON PK Fc 1000 Hz Gain -3.0 dB Q 1.41)...';
 
   @override
-  String get lpApoSwapChannels => 'Swap Channels (L ↔ R)';
+  String get lpApoSwapChannels => 'Swap Channels';
 
   @override
-  String get lpApoInvertPolarity => 'Invert Polarity (Phase 180°)';
+  String get lpApoInvertPolarity => 'Invert Polarity';
 
   @override
   String lpApoFiltersDetected(int n) {

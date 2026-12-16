@@ -174,156 +174,183 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                 horizontal: AuraSpace.md,
                 vertical: AuraSpace.sm + 2,
               ),
-              child: Row(
-                children: [
-                  // 左侧声学霓虹灯柱
-                  Container(
-                    width: 3.5,
-                    height: 15,
-                    decoration: BoxDecoration(
-                      color: p.accent,
-                      borderRadius: BorderRadius.circular(2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: p.accent.withValues(alpha: 0.75),
-                          blurRadius: 5,
-                          spreadRadius: 1,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: AuraSpace.sm + 2),
-                  // P3：标题块改为弹性，窄屏截断而不是把右侧操作挤出边界。
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l.shellFlowTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.text,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // 节点简要统计（窄屏让位给标题与展开按钮，展开面板内仍有全景）
-                  // Flexible+省略：800 宽档统计串放不下时截断不溢出。
-                  if (!context.isCompactWidth)
-                    Flexible(
-                      child: Container(
-                      margin: const EdgeInsets.only(right: AuraSpace.sm),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: p.bg.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(AuraRadius.xs),
-                        border: Border.all(
-                          color: p.hairline.withValues(alpha: 0.5),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return Row(
+                    children: [
+                      // 左侧声学霓虹灯柱
+                      Container(
+                        width: 3.5,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          color: p.accent,
+                          borderRadius: BorderRadius.circular(2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: p.accent.withValues(alpha: 0.75),
+                              blurRadius: 5,
+                              spreadRadius: 1,
+                            ),
+                          ],
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              l.shellFlowActive(activeCount),
+                      const SizedBox(width: AuraSpace.sm + 2),
+                      // P3：标题块改为弹性，窄屏截断而不是把右侧操作挤出边界。
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l.shellFlowTitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: monoOf(p, size: 10.5, color: p.accent),
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.text,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      // 节点简要统计（窄屏让位给标题与展开按钮，展开面板内仍有全景）
+                      // 用 ConstrainedBox 限宽而非 Flexible：统计与标题同占
+                      // flex 会把剩余空间对半平分，统计+按钮停在卡片中部；
+                      // 限宽后两者贴齐右边缘，超长统计仍在自身宽度内截断。
+                      if (!context.isCompactWidth)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth * 0.45,
+                          ),
+                          child: Container(
+                            margin: const EdgeInsets.only(right: AuraSpace.sm),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.bg.withValues(alpha: 0.4),
+                              borderRadius: BorderRadius.circular(AuraRadius.xs),
+                              border: Border.all(
+                                color: p.hairline.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    l.shellFlowActive(activeCount),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: monoOf(
+                                      p,
+                                      size: 10.5,
+                                      color: p.accent,
+                                    ),
+                                  ),
+                                ),
+                                if (pluginCount > 0) ...[
+                                  Text(
+                                    ' · ',
+                                    style: TextStyle(
+                                      color: p.textDim,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      l.shellFlowPlugins(pluginCount),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: monoOf(
+                                        p,
+                                        size: 10.5,
+                                        color: p.accent2,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (bypassedCount > 0) ...[
+                                  Text(
+                                    ' · ',
+                                    style: TextStyle(
+                                      color: p.textDim,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      l.shellFlowBypassed(bypassedCount),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: monoOf(
+                                        p,
+                                        size: 10.5,
+                                        color: p.textDim,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                          if (pluginCount > 0) ...[
-                            Text(
-                              ' · ',
-                              style: TextStyle(color: p.textDim, fontSize: 10),
-                            ),
-                            Flexible(
-                              child: Text(
-                                l.shellFlowPlugins(pluginCount),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: monoOf(p, size: 10.5, color: p.accent2),
-                              ),
-                            ),
-                          ],
-                          if (bypassedCount > 0) ...[
-                            Text(
-                              ' · ',
-                              style: TextStyle(color: p.textDim, fontSize: 10),
-                            ),
-                            Flexible(
-                              child: Text(
-                                l.shellFlowBypassed(bypassedCount),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: monoOf(p, size: 10.5, color: p.textDim),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      ),
-                    ),
+                        ),
 
-                  // 右侧科幻胶囊展开按钮
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _isExpanded
-                          ? p.accent.withValues(alpha: 0.16)
-                          : p.panelRaised,
-                      borderRadius: BorderRadius.circular(AuraRadius.sm),
-                      border: Border.all(
-                        color: _isExpanded ? p.accent : p.hairline,
-                        width: 1.0,
-                      ),
-                      boxShadow: _isExpanded
-                          ? [
-                              BoxShadow(
-                                color: p.accent.withValues(alpha: 0.25),
-                                blurRadius: 8,
-                                spreadRadius: 0,
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _isExpanded
-                              ? Icons.close_fullscreen_rounded
-                              : Icons.hub_outlined,
-                          size: 14,
-                          color: _isExpanded ? p.accent : p.text,
+                      // 右侧科幻胶囊展开按钮
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _isExpanded
-                              ? l.shellFlowCollapse
-                              : l.shellFlowExpand,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: _isExpanded ? p.accent : p.text,
+                        decoration: BoxDecoration(
+                          color: _isExpanded
+                              ? p.accent.withValues(alpha: 0.16)
+                              : p.panelRaised,
+                          borderRadius: BorderRadius.circular(AuraRadius.sm),
+                          border: Border.all(
+                            color: _isExpanded ? p.accent : p.hairline,
+                            width: 1.0,
                           ),
+                          boxShadow: _isExpanded
+                              ? [
+                                  BoxShadow(
+                                    color: p.accent.withValues(alpha: 0.25),
+                                    blurRadius: 8,
+                                    spreadRadius: 0,
+                                  ),
+                                ]
+                              : null,
                         ),
-                      ],
-                    ),
-                  ),
-                ],
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _isExpanded
+                                  ? Icons.close_fullscreen_rounded
+                                  : Icons.hub_outlined,
+                              size: 14,
+                              color: _isExpanded ? p.accent : p.text,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _isExpanded
+                                  ? l.shellFlowCollapse
+                                  : l.shellFlowExpand,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _isExpanded ? p.accent : p.text,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
             ),

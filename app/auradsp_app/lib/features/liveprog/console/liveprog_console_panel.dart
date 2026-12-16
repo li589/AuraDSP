@@ -118,7 +118,8 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
                 ],
               );
               final metrics = Text(
-                'VM: EEL2/NSEEL · ${m.engineRate}Hz · ${compileMs >= 0 ? '${compileMs}ms' : '0ms'}',
+                '${m.engineRate}Hz · ${compileMs >= 0 ? '${compileMs}ms' : '0ms'}',
+                textAlign: TextAlign.right,
                 style: monoOf(p, size: 10, color: p.textDim),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -154,12 +155,16 @@ class _LiveprogConsolePanelState extends State<LiveprogConsolePanel> {
                 children: [
                   Icon(Icons.terminal_rounded, size: 14, color: statusColor),
                   const SizedBox(width: AuraSpace.xs),
-                  Text(
-                    l.lpConsole,
-                    style: monoOf(p, size: 11, color: statusColor),
+                  Expanded(
+                    child: Text(
+                      l.lpConsole,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: monoOf(p, size: 11, color: statusColor),
+                    ),
                   ),
-                  const Spacer(),
-                  Flexible(child: metrics),
+                  const SizedBox(width: AuraSpace.xs),
+                  metrics,
                   const SizedBox(width: AuraSpace.xs),
                   actions,
                 ],

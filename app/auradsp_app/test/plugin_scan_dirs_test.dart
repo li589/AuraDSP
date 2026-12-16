@@ -12,11 +12,16 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/core/config.dart';
+import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/plugins/plugin_manager.dart';
 import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/plugins/plugin_scan_dirs.dart';
 import 'package:auradsp_app/core/plugins/text_collation.dart';
+import 'package:auradsp_app/features/plugins/plugin_scan_dirs_section.dart';
+import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/platform/plugins/plugin_dirs_windows.dart';
+import 'package:material_ui/material_ui.dart';
 
 PluginMetadata _p(String name, String vendor, {String path = ''}) {
   return PluginMetadata(
@@ -186,6 +191,41 @@ void main() {
     expect(cmd['cmd'], 'pluginScan');
     expect(cmd['dirs'], isEmpty,
         reason: '空表必须显式下发，null 会触发引擎默认目录兜底');
+  });
+
+  testWidgets('扫描目录计数贴齐卡片右缘而不停在中间', (tester) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('zh'),
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PluginScanDirsSection(
+              model: model,
+              onAddDir: () {},
+              onRescan: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final count = find.textContaining('已启用');
+    expect(count, findsOneWidget);
+    final section = tester.getRect(find.byType(PluginScanDirsSection));
+    final countRect = tester.getRect(count);
+    expect(countRect.center.dx, greaterThan(section.center.dx));
+    expect(countRect.right, greaterThan(section.right - 80));
   });
 
   // P3-1（2026-10-28）：平台预置候选的 Program Files 兜底不得写死 C:——
