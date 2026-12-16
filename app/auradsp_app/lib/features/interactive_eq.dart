@@ -102,6 +102,10 @@ class _InteractiveSpectrumEQPanelState
   Widget? _undoChip(BuildContext context) {
     if (_undoGains == null) return null;
     return AuraChip(
+      // 2026-12-16：补 ValueKey —— 录制链路要求每个可点控件有稳定
+      // key（ui_trace_contract 检查「特效页基础控件都带 ValueKey」）。
+      // 注意：写不带泛型的 ValueKey(...)，契约脚本按 `ValueKey(` 匹配。
+      key: const ValueKey('eq.undoFlatten'),
       l10nOf(context).fxUndo,
       icon: Icons.undo_rounded,
       onTap: _undoFlatten,
