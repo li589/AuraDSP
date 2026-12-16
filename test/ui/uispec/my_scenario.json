@@ -1,0 +1,8917 @@
+{
+  "scenario": "my_scenario",
+  "session": "2026-12-16T13:42:03.537153",
+  "collectedAt": "2026-12-16T07:57:08+00:00",
+  "env": {
+    "session": "2026-12-16T13:42:03.537153",
+    "dpr": 1.5,
+    "logicalSize": {
+      "w": 1361.3,
+      "h": 862.7
+    },
+    "viewport": {
+      "w": 1361.3,
+      "h": 862.7
+    },
+    "physicalSize": {
+      "w": 2042,
+      "h": 1294
+    },
+    "screen": {
+      "w": 2560,
+      "h": 1440
+    },
+    "locale": "zh",
+    "themeId": "auraDark",
+    "buildType": "release",
+    "os": "Windows 10 Pro for Workstations 10.0 (Build 26300)"
+  },
+  "stats": {
+    "skipped_no_id": 0,
+    "skipped_no_geo": 0,
+    "skipped_bad_rect": 0,
+    "merged_repeats": 0,
+    "merged_drags": 0,
+    "has_header": true
+  },
+  "steps": [
+    {
+      "kind": "tap",
+      "id": "shell.railNav.effects",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "效果",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.1484,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.liveprog",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "脚本",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.1994,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.plugins",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "插件",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.2504,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.chain",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "处理链",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.3014,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.visualizer",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "可视化",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.3524,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railToggle",
+      "widget": "railToggle",
+      "section": "shell",
+      "label": "collapse",
+      "rel": {
+        "x": 0.1263,
+        "y": 0.0325,
+        "w": 0.0206,
+        "h": 0.0371
+      },
+      "wpx": 28.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "shell.topAction.settings",
+      "widget": "iconAction",
+      "section": "shell",
+      "label": "设置",
+      "rel": {
+        "x": 0.9677,
+        "y": 0.0139,
+        "w": 0.0235,
+        "h": 0.0371
+      },
+      "wpx": 32.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.chain",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "处理链",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.3014,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.visualizer",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "可视化",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.3524,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.plugins",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "插件",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.2504,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.slot.2",
+      "widget": "slotTab",
+      "section": "plugins",
+      "label": "2",
+      "rel": {
+        "x": 0.3829,
+        "y": 0.1791,
+        "w": 0.1939,
+        "h": 0.0707
+      },
+      "wpx": 264.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.slot.3",
+      "widget": "slotTab",
+      "section": "plugins",
+      "label": "3",
+      "rel": {
+        "x": 0.5827,
+        "y": 0.1791,
+        "w": 0.1939,
+        "h": 0.0707
+      },
+      "wpx": 264.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.slot.4",
+      "widget": "slotTab",
+      "section": "plugins",
+      "label": "4",
+      "rel": {
+        "x": 0.7825,
+        "y": 0.1791,
+        "w": 0.1939,
+        "h": 0.0707
+      },
+      "wpx": 264.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.slot.1",
+      "widget": "slotTab",
+      "section": "plugins",
+      "label": "1",
+      "rel": {
+        "x": 0.1831,
+        "y": 0.1791,
+        "w": 0.1939,
+        "h": 0.0707
+      },
+      "wpx": 264.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.slot.2",
+      "widget": "slotTab",
+      "section": "plugins",
+      "label": "2",
+      "rel": {
+        "x": 0.3829,
+        "y": 0.1791,
+        "w": 0.1939,
+        "h": 0.0707
+      },
+      "wpx": 264.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.slot.3",
+      "widget": "slotTab",
+      "section": "plugins",
+      "label": "3",
+      "rel": {
+        "x": 0.5827,
+        "y": 0.1791,
+        "w": 0.1939,
+        "h": 0.0707
+      },
+      "wpx": 264.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.slot.4",
+      "widget": "slotTab",
+      "section": "plugins",
+      "label": "4",
+      "rel": {
+        "x": 0.7825,
+        "y": 0.1791,
+        "w": 0.1939,
+        "h": 0.0707
+      },
+      "wpx": 264.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.scanDirs.add",
+      "widget": "button",
+      "section": "plugins",
+      "label": "添加目录",
+      "rel": {
+        "x": 0.8762,
+        "y": 0.5703,
+        "w": 0.0848,
+        "h": 0.0371
+      },
+      "wpx": 115.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.page.scan",
+      "widget": "button",
+      "section": "plugins",
+      "label": "扫描",
+      "rel": {
+        "x": 0.9065,
+        "y": 0.6105,
+        "w": 0.0545,
+        "h": 0.0371
+      },
+      "wpx": 74.2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "plug.page.deepScan",
+      "widget": "checkbox",
+      "section": "plugins",
+      "label": "深度遍历",
+      "rel": {
+        "x": 0.8139,
+        "y": 0.6059,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "plug.page.scan",
+      "widget": "button",
+      "section": "plugins",
+      "label": "扫描",
+      "rel": {
+        "x": 0.9065,
+        "y": 0.6105,
+        "w": 0.0545,
+        "h": 0.0371
+      },
+      "wpx": 74.2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.liveprog",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "脚本",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.1994,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "liveprog.target.mc",
+      "widget": "pill",
+      "section": "liveprog",
+      "label": "多声道脚本",
+      "rel": {
+        "x": 0.2684,
+        "y": 0.2075,
+        "w": 0.0744,
+        "h": 0.0325
+      },
+      "wpx": 101.3,
+      "anchor": {
+        "x": 0.4995,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "liveprog.target.dsp",
+      "widget": "pill",
+      "section": "liveprog",
+      "label": "立体声脚本",
+      "rel": {
+        "x": 0.1897,
+        "y": 0.2075,
+        "w": 0.0744,
+        "h": 0.0325
+      },
+      "wpx": 101.3,
+      "anchor": {
+        "x": 0.4995,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.effects",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "效果",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.1484,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.936,
+        "y": 0.5003,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.5072,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.filter.enable",
+      "widget": "auraSwitch",
+      "section": "filter",
+      "rel": {
+        "x": 0.936,
+        "y": 0.5953,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.filter.enable",
+      "widget": "auraSwitch",
+      "section": "filter",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.6023,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "bass_shaping.enable",
+      "widget": "auraSwitch",
+      "section": "bass_shaping",
+      "rel": {
+        "x": 0.936,
+        "y": 0.6904,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "bass_shaping.enable",
+      "widget": "auraSwitch",
+      "section": "bass_shaping",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.6973,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "effects.category",
+      "widget": "dropdown",
+      "section": "effects",
+      "rel": {
+        "x": 0.853,
+        "y": 0.1124,
+        "w": 0.1234,
+        "h": 0.0371
+      },
+      "wpx": 168.0,
+      "valueFrom": "core",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": "core"
+    },
+    {
+      "kind": "tap",
+      "id": "param.comp.enable",
+      "widget": "auraSwitch",
+      "section": "comp",
+      "rel": {
+        "x": 0.936,
+        "y": 0.2133,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.comp.enable",
+      "widget": "auraSwitch",
+      "section": "comp",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.2202,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.dyneq.enable",
+      "widget": "auraSwitch",
+      "section": "dyneq",
+      "rel": {
+        "x": 0.936,
+        "y": 0.3083,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.dyneq.enable",
+      "widget": "auraSwitch",
+      "section": "dyneq",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.3153,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "effects.category",
+      "widget": "dropdown",
+      "section": "effects",
+      "rel": {
+        "x": 0.853,
+        "y": 0.1124,
+        "w": 0.1234,
+        "h": 0.0371
+      },
+      "wpx": 168.0,
+      "valueFrom": "stereo_only",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": "stereo_only"
+    },
+    {
+      "kind": "tap",
+      "id": "param.stereo.enable",
+      "widget": "auraSwitch",
+      "section": "stereo",
+      "rel": {
+        "x": 0.936,
+        "y": 0.2133,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.crossfeed.enable",
+      "widget": "auraSwitch",
+      "section": "crossfeed",
+      "rel": {
+        "x": 0.936,
+        "y": 0.437,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.haas.enable",
+      "widget": "auraSwitch",
+      "section": "haas",
+      "rel": {
+        "x": 0.936,
+        "y": 0.6352,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "haas.side#1",
+      "widget": "choice",
+      "section": "haas",
+      "label": "左声道",
+      "rel": {
+        "x": 0.92,
+        "y": 0.7071,
+        "w": 0.041,
+        "h": 0.0301
+      },
+      "wpx": 55.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "haas.side#0",
+      "widget": "choice",
+      "section": "haas",
+      "label": "右声道",
+      "rel": {
+        "x": 0.8732,
+        "y": 0.7071,
+        "w": 0.041,
+        "h": 0.0301
+      },
+      "wpx": 55.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "param.haas.enable",
+      "widget": "auraSwitch",
+      "section": "haas",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.6422,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "crossfeed.mode#3",
+      "widget": "choice",
+      "section": "crossfeed",
+      "label": "自定义",
+      "rel": {
+        "x": 0.92,
+        "y": 0.5089,
+        "w": 0.041,
+        "h": 0.0301
+      },
+      "wpx": 55.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "crossfeed.mode#2",
+      "widget": "choice",
+      "section": "crossfeed",
+      "label": "增强互馈 (Jan Meier)",
+      "rel": {
+        "x": 0.8045,
+        "y": 0.5089,
+        "w": 0.1096,
+        "h": 0.0301
+      },
+      "wpx": 149.2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "crossfeed.mode#1",
+      "widget": "choice",
+      "section": "crossfeed",
+      "label": "经典耳放 (Chu Moy)",
+      "rel": {
+        "x": 0.6991,
+        "y": 0.5089,
+        "w": 0.0995,
+        "h": 0.0301
+      },
+      "wpx": 135.5,
+      "anchor": {
+        "x": 0.5004,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "crossfeed.mode#0",
+      "widget": "choice",
+      "section": "crossfeed",
+      "label": "默认标准",
+      "rel": {
+        "x": 0.644,
+        "y": 0.5089,
+        "w": 0.0492,
+        "h": 0.0301
+      },
+      "wpx": 67.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "param.crossfeed.enable",
+      "widget": "auraSwitch",
+      "section": "crossfeed",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.444,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.stereo.enable",
+      "widget": "auraSwitch",
+      "section": "stereo",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.2202,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.stereo.enable",
+      "widget": "auraSwitch",
+      "section": "stereo",
+      "rel": {
+        "x": 0.936,
+        "y": 0.2133,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.stereo.enable",
+      "widget": "auraSwitch",
+      "section": "stereo",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.2202,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "effects.category",
+      "widget": "dropdown",
+      "section": "effects",
+      "rel": {
+        "x": 0.853,
+        "y": 0.1124,
+        "w": 0.1234,
+        "h": 0.0371
+      },
+      "wpx": 168.0,
+      "valueFrom": "spatial",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": "spatial"
+    },
+    {
+      "kind": "tap",
+      "id": "param.spatial.enable",
+      "widget": "auraSwitch",
+      "section": "spatial",
+      "rel": {
+        "x": 0.936,
+        "y": 0.2133,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "spatial.style#1",
+      "widget": "choice",
+      "section": "spatial",
+      "label": "定位",
+      "rel": {
+        "x": 0.8429,
+        "y": 0.2852,
+        "w": 0.0327,
+        "h": 0.0301
+      },
+      "wpx": 44.5,
+      "anchor": {
+        "x": 0.5011,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "spatial.style#2",
+      "widget": "choice",
+      "section": "spatial",
+      "label": "中性",
+      "rel": {
+        "x": 0.8814,
+        "y": 0.2852,
+        "w": 0.0327,
+        "h": 0.0301
+      },
+      "wpx": 44.5,
+      "anchor": {
+        "x": 0.5011,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "spatial.style#3",
+      "widget": "choice",
+      "section": "spatial",
+      "label": "自定义",
+      "rel": {
+        "x": 0.92,
+        "y": 0.2852,
+        "w": 0.041,
+        "h": 0.0301
+      },
+      "wpx": 55.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "spatial.style#0",
+      "widget": "choice",
+      "section": "spatial",
+      "label": "影院",
+      "rel": {
+        "x": 0.8043,
+        "y": 0.2852,
+        "w": 0.0327,
+        "h": 0.0301
+      },
+      "wpx": 44.5,
+      "anchor": {
+        "x": 0.5011,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "param.spatial.enable",
+      "widget": "auraSwitch",
+      "section": "spatial",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.2202,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.reverb.enable",
+      "widget": "auraSwitch",
+      "section": "reverb",
+      "rel": {
+        "x": 0.936,
+        "y": 0.3083,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "reverb.preset#1",
+      "widget": "chip",
+      "section": "reverb",
+      "label": "音乐厅",
+      "rel": {
+        "x": 0.2605,
+        "y": 0.5726,
+        "w": 0.0469,
+        "h": 0.0348
+      },
+      "wpx": 63.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "reverb.preset#2",
+      "widget": "chip",
+      "section": "reverb",
+      "label": "中音乐厅",
+      "rel": {
+        "x": 0.3132,
+        "y": 0.5726,
+        "w": 0.0561,
+        "h": 0.0348
+      },
+      "wpx": 76.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "reverb.preset#3",
+      "widget": "chip",
+      "section": "reverb",
+      "label": "小音乐厅",
+      "rel": {
+        "x": 0.3752,
+        "y": 0.5726,
+        "w": 0.0561,
+        "h": 0.0348
+      },
+      "wpx": 76.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "reverb.preset#4",
+      "widget": "chip",
+      "section": "reverb",
+      "label": "录音棚",
+      "rel": {
+        "x": 0.4372,
+        "y": 0.5726,
+        "w": 0.0469,
+        "h": 0.0348
+      },
+      "wpx": 63.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "reverb.preset#6",
+      "widget": "chip",
+      "section": "reverb",
+      "label": "大礼堂",
+      "rel": {
+        "x": 0.5335,
+        "y": 0.5726,
+        "w": 0.0469,
+        "h": 0.0348
+      },
+      "wpx": 63.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "reverb.preset#7",
+      "widget": "chip",
+      "section": "reverb",
+      "label": "板式混响",
+      "rel": {
+        "x": 0.5862,
+        "y": 0.5726,
+        "w": 0.0561,
+        "h": 0.0348
+      },
+      "wpx": 76.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "reverb.preset#5",
+      "widget": "chip",
+      "section": "reverb",
+      "label": "房间",
+      "rel": {
+        "x": 0.49,
+        "y": 0.5726,
+        "w": 0.0376,
+        "h": 0.0348
+      },
+      "wpx": 51.2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "reverb.preset#0",
+      "widget": "chip",
+      "section": "reverb",
+      "label": "大音乐厅",
+      "rel": {
+        "x": 0.1985,
+        "y": 0.5726,
+        "w": 0.0561,
+        "h": 0.0348
+      },
+      "wpx": 76.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "param.reverb.enable",
+      "widget": "auraSwitch",
+      "section": "reverb",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.3153,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.spatial.enable",
+      "widget": "auraSwitch",
+      "section": "spatial",
+      "rel": {
+        "x": 0.936,
+        "y": 0.2133,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.spatial.enable",
+      "widget": "auraSwitch",
+      "section": "spatial",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.2202,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "effects.category",
+      "widget": "dropdown",
+      "section": "effects",
+      "rel": {
+        "x": 0.853,
+        "y": 0.1124,
+        "w": 0.1234,
+        "h": 0.0371
+      },
+      "wpx": 168.0,
+      "valueFrom": "late",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": "late"
+    },
+    {
+      "kind": "tap",
+      "id": "param.exciter.enable",
+      "widget": "auraSwitch",
+      "section": "exciter",
+      "rel": {
+        "x": 0.936,
+        "y": 0.2133,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.exciter.enable",
+      "widget": "auraSwitch",
+      "section": "exciter",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.2202,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.tube.enable",
+      "widget": "auraSwitch",
+      "section": "tube",
+      "rel": {
+        "x": 0.936,
+        "y": 0.3083,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.tube.enable",
+      "widget": "auraSwitch",
+      "section": "tube",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.3153,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.tube.enable",
+      "widget": "auraSwitch",
+      "section": "tube",
+      "rel": {
+        "x": 0.936,
+        "y": 0.3083,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "tube.style#1",
+      "widget": "choice",
+      "section": "tube",
+      "label": "现代五极管",
+      "rel": {
+        "x": 0.8319,
+        "y": 0.5912,
+        "w": 0.0575,
+        "h": 0.0301
+      },
+      "wpx": 78.3,
+      "anchor": {
+        "x": 0.4994,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "tube.style#2",
+      "widget": "choice",
+      "section": "tube",
+      "label": "模拟磁带温润",
+      "rel": {
+        "x": 0.8952,
+        "y": 0.5912,
+        "w": 0.0657,
+        "h": 0.0301
+      },
+      "wpx": 89.5,
+      "anchor": {
+        "x": 0.5006,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "tube.style#0",
+      "widget": "choice",
+      "section": "tube",
+      "label": "经典三极管",
+      "rel": {
+        "x": 0.7685,
+        "y": 0.5912,
+        "w": 0.0575,
+        "h": 0.0301
+      },
+      "wpx": 78.3,
+      "anchor": {
+        "x": 0.4994,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "param.tube.enable",
+      "widget": "auraSwitch",
+      "section": "tube",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.3153,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.limiter.enable",
+      "widget": "auraSwitch",
+      "section": "post",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.5691,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.limiter.enable",
+      "widget": "auraSwitch",
+      "section": "post",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.5645,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.limiter.lookahead",
+      "widget": "auraSwitch",
+      "section": "post",
+      "rel": {
+        "x": 0.8963,
+        "y": 0.7546,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.limiter.lookahead",
+      "widget": "auraSwitch",
+      "section": "post",
+      "rel": {
+        "x": 0.8963,
+        "y": 0.7546,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.limiter.link",
+      "widget": "auraSwitch",
+      "section": "post",
+      "rel": {
+        "x": 0.8963,
+        "y": 0.8056,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.limiter.link",
+      "widget": "auraSwitch",
+      "section": "post",
+      "rel": {
+        "x": 0.8963,
+        "y": 0.8056,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -0.9,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -0.9
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -1.1,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -1.1
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -1.3,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -1.3
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -1.6,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -1.6
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -1.9,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -1.9
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.2
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.4
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.7,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.7
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.1,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.1
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.9,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.9
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -4.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -4.8
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -5.3,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -5.3
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -6.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -6.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -6.6,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -6.6
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -7.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -7.8
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -8.1,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -8.1
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -8.2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -8.2
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -8.1,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -8.1
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -7.6,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -7.6
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -7.1,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -7.1
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -5.9,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -5.9
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -5.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -5.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.6,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.6
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.8
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -1.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -1.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": 0.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 0.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": 1.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 1.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": 1.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 1.4
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": 1.3,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 1.3
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": 1.1,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 1.1
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": 0.7,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 0.7
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -0.1,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -0.1
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -1.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -1.4
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.2
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.7,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.7
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -4.2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -4.2
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -4.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -4.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -4.6,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -4.6
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -4.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -4.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -4.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -4.4
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.9,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.9
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.6,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.6
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.2
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -3.1,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.1
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.8
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.6,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.6
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.4
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -2.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -2.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.post.gain",
+      "widget": "slider",
+      "section": "post",
+      "label": "输出增益",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.4501,
+        "w": 0.5936,
+        "h": 0.051
+      },
+      "wpx": 808.0,
+      "valueFrom": -1.8,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -1.8
+    },
+    {
+      "kind": "tap",
+      "id": "effects.category",
+      "widget": "dropdown",
+      "section": "effects",
+      "rel": {
+        "x": 0.853,
+        "y": 0.1124,
+        "w": 0.1234,
+        "h": 0.0371
+      },
+      "wpx": 168.0,
+      "valueFrom": "front",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": "front"
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.936,
+        "y": 0.5003,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -40.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -40.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -41.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -41.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -42.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -42.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -43.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -43.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -44.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -44.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -47.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -47.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -48.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -48.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -49.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -49.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -48.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -48.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -43.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -43.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -40.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -40.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -37.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -37.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -30.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -30.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -26.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -26.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -17.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -17.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -12.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -12.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -8.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -8.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -3.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 0.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 0.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -8.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -8.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -10.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -10.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -14.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -14.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -17.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -17.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -20.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -20.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -23.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -23.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -26.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -26.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -31.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -31.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -32.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -32.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -33.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -33.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -33.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -33.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -33.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -33.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -32.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -32.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -31.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -31.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -28.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -28.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -26.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -26.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -24.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -24.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -21.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -21.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -19.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -19.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -14.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -14.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -13.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -13.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -12.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -12.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -13.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -13.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -15.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -15.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -16.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -16.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -19.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -19.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -20.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -20.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.threshold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "阈值",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.5745,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -21.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -21.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 4.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 4.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 6.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 6.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 6.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 6.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 6.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 6.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 4.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 4.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 4.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 4.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 2.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 2.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 2.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 2.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 2.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 2.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 4.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 4.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 4.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 4.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 6.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 6.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 4.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 4.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hysteresis",
+      "widget": "slider",
+      "section": "gate",
+      "label": "迟滞防抖",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.6394,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.5,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.5
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 15.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 15.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 20.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 20.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 30.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 30.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 55.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 55.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 70.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 70.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 100.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 100.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 155.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 155.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 180.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 180.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 200.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 200.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 215.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 215.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 220.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 220.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 215.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 215.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 200.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 200.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 195.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 195.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 175.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 175.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 170.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 170.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 150.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 150.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 140.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 140.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 135.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 135.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 125.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 125.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 120.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 120.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 115.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 115.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 120.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 120.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 135.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 135.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 145.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 145.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 180.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 180.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 190.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 190.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 210.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 210.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 220.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 220.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 215.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 215.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 210.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 210.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 205.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 205.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 195.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 195.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 175.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 175.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 165.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 165.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 135.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 135.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 120.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 120.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 100.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 100.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.hold",
+      "widget": "slider",
+      "section": "gate",
+      "label": "保持时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7692,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 80.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 80.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -58.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -58.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -57.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -57.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -56.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -56.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -51.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -51.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -48.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -48.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -45.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -45.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -43.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -43.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -42.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -42.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -40.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -40.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -39.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -39.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -38.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -38.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -39.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -39.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -40.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -40.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -43.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -43.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -44.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -44.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -46.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -46.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -48.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -48.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -53.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -53.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -55.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -55.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -57.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -57.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -58.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -58.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.range",
+      "widget": "slider",
+      "section": "gate",
+      "label": "衰减底线",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.7043,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": -59.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": -59.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 10.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 10.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 11.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 11.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 11.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 11.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 11.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 11.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 12.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 12.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 13.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 13.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 15.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 15.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 16.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 16.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 16.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 16.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 15.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 15.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 11.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 11.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 9.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 9.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 7.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 7.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 3.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 4.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 4.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 5.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 5.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 6.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 6.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 7.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 7.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 9.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 9.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 12.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 12.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 13.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 13.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 13.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 13.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 14.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 14.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.attack",
+      "widget": "slider",
+      "section": "gate",
+      "label": "开启时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.8341,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 14.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 14.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 105.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 105.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 105.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 105.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 110.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 110.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 110.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 110.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 115.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 115.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 115.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 115.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 110.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 110.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 100.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 100.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 95.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 95.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 70.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 70.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 55.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 55.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 35.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 35.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 30.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 30.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 25.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 25.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 25.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 25.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 25.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 25.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 25.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 25.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 25.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 25.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 25.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 25.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 35.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 35.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 40.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 40.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 50.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 50.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 60.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 60.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 75.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 75.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 80.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 80.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 115.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 115.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 130.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 130.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 135.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 135.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 135.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 135.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 130.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 130.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 125.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 125.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 115.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 115.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 110.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 110.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 100.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 100.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 100.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 100.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.release",
+      "widget": "slider",
+      "section": "gate",
+      "label": "释放时间",
+      "rel": {
+        "x": 0.3013,
+        "y": 0.899,
+        "w": 0.5583,
+        "h": 0.051
+      },
+      "wpx": 760.0,
+      "valueFrom": 95.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 95.0
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.5072,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "bass_shaping.enable",
+      "widget": "auraSwitch",
+      "section": "bass_shaping",
+      "rel": {
+        "x": 0.936,
+        "y": 0.6904,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "bass_shaping.enable",
+      "widget": "auraSwitch",
+      "section": "bass_shaping",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.6973,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.liveprog",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "脚本",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.1994,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railNav.home",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "主页",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.0974,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.railToggle",
+      "widget": "railToggle",
+      "section": "shell",
+      "label": "collapse",
+      "rel": {
+        "x": 0.1263,
+        "y": 0.0325,
+        "w": 0.0206,
+        "h": 0.0371
+      },
+      "wpx": 28.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "shell.topAction.presets",
+      "widget": "iconAction",
+      "section": "shell",
+      "label": "预设",
+      "rel": {
+        "x": 0.9089,
+        "y": 0.0139,
+        "w": 0.0235,
+        "h": 0.0371
+      },
+      "wpx": 32.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.topAction.presets",
+      "widget": "iconAction",
+      "section": "shell",
+      "label": "预设",
+      "rel": {
+        "x": 0.9089,
+        "y": 0.0139,
+        "w": 0.0235,
+        "h": 0.0371
+      },
+      "wpx": 32.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.topAction.theme",
+      "widget": "iconAction",
+      "section": "shell",
+      "label": "切换配色方案 · Aura 暗色",
+      "rel": {
+        "x": 0.9383,
+        "y": 0.0139,
+        "w": 0.0235,
+        "h": 0.0371
+      },
+      "wpx": 32.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.topAction.theme",
+      "widget": "iconAction",
+      "section": "shell",
+      "label": "切换配色方案 · Aura 亮色",
+      "rel": {
+        "x": 0.9383,
+        "y": 0.0139,
+        "w": 0.0235,
+        "h": 0.0371
+      },
+      "wpx": 32.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.topAction.theme",
+      "widget": "iconAction",
+      "section": "shell",
+      "label": "切换配色方案 · Aura 极光",
+      "rel": {
+        "x": 0.9383,
+        "y": 0.0139,
+        "w": 0.0235,
+        "h": 0.0371
+      },
+      "wpx": 32.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "shell.topAction.settings",
+      "widget": "iconAction",
+      "section": "shell",
+      "label": "设置",
+      "rel": {
+        "x": 0.9677,
+        "y": 0.0139,
+        "w": 0.0235,
+        "h": 0.0371
+      },
+      "wpx": 32.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "settings.cat.0",
+      "widget": "catTab",
+      "section": "settings",
+      "label": "外观",
+      "rel": {
+        "x": 0.2356,
+        "y": 0.8071,
+        "w": 0.1058,
+        "h": 0.0591
+      },
+      "wpx": 144.0,
+      "valueFrom": 0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 0
+    },
+    {
+      "kind": "tap",
+      "id": "settings.cat.2",
+      "widget": "catTab",
+      "section": "settings",
+      "label": "系统",
+      "rel": {
+        "x": 0.4471,
+        "y": 0.8071,
+        "w": 0.1058,
+        "h": 0.0591
+      },
+      "wpx": 144.0,
+      "valueFrom": 2,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 2
+    },
+    {
+      "kind": "tap",
+      "id": "settings.cat.3",
+      "widget": "catTab",
+      "section": "settings",
+      "label": "测试",
+      "rel": {
+        "x": 0.5529,
+        "y": 0.8071,
+        "w": 0.1058,
+        "h": 0.0591
+      },
+      "wpx": 144.0,
+      "valueFrom": 3,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 3
+    },
+    {
+      "kind": "tap",
+      "id": "settings.cat.4",
+      "widget": "catTab",
+      "section": "settings",
+      "label": "关于",
+      "rel": {
+        "x": 0.6587,
+        "y": 0.8071,
+        "w": 0.1058,
+        "h": 0.0591
+      },
+      "wpx": 144.0,
+      "valueFrom": 4,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": 4
+    }
+  ]
+}
