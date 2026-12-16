@@ -613,12 +613,22 @@ class AdvancedSection extends StatefulWidget {
   /// 高级标题旁的小问号 hover 气泡提示
   final String? helpTooltip;
 
+  /// 录制 id（2026-12-16 补）。
+  ///
+  /// 为什么必须可配：折叠头是「点一下就改变该卡后续所有控件位置」的
+  /// 状态开关。此前它没有 ValueKey 与 controlHit，录制里点了展开但
+  /// **没被录到** —— 回放时后续所有控件的 y 就错位 127px（实测
+  /// input 卡展开后 gate.enable 从 451.6 变成 578.8）。
+  /// 传 null 时不上报（保持向后兼容）。
+  final String? traceId;
+
   const AdvancedSection({
     super.key,
     required this.summary,
     required this.builder,
     this.initOpen = false,
     this.helpTooltip,
+    this.traceId,
   });
 
   @override
@@ -644,8 +654,23 @@ class _AdvancedSectionState extends State<AdvancedSection> {
           child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
+            // 2026-12-16：折叠头必须可录制——它改变后续所有控件的位置。
+            key: widget.traceId == null
+                ? null
+                : ValueKey<String>(widget.traceId!),
             behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _open = !_open),
+            onTap: () {
+              if (widget.traceId != null) {
+                DebugTrace.instance.controlHit(
+                  widget.traceId!,
+                  context: context,
+                  widget: 'advancedSection',
+                  label: widget.summary,
+                  value: !_open,
+                );
+              }
+              setState(() => _open = !_open);
+            },
             // UX-LIB-18：折叠头触屏命中高抬到 44（视觉行高不变、内容居中）。
             child: Container(
               constraints: BoxConstraints(

@@ -203,6 +203,7 @@ class _SpatialReverbAdvanced extends StatelessWidget {
     const maxWidth = 2.0;
 
     return AdvancedSection(
+              traceId: 'reverb.advanced',
       summary: '$roomStr · $agcStr · $trimStr',
       builder: (ctx) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

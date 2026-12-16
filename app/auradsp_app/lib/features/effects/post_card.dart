@@ -173,6 +173,7 @@ class _PostChannelTrimSection extends StatelessWidget {
                 : '$nonZeroCount ch');
 
         return AdvancedSection(
+              traceId: 'post.advanced',
           summary: summary,
           helpTooltip: l.postPerChannelTrimHint,
           builder: (ctx) {

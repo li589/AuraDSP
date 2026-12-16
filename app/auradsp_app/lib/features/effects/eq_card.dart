@@ -60,6 +60,7 @@ class _EqualizerAdvanced extends StatelessWidget {
         '${(m.eqOutputGain >= 0 ? "+" : "")}${m.eqOutputGain.toStringAsFixed(1)} dB';
 
     return AdvancedSection(
+              traceId: 'eq.advanced',
       summary: '$filterStr · $agcStr · $trimStr',
       builder: (ctx) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

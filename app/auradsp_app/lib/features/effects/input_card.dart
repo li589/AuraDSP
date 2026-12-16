@@ -93,6 +93,7 @@ class _InputCard extends StatelessWidget {
               }
 
               return AdvancedSection(
+              traceId: 'input.advanced',
                 summary: summary,
                 helpTooltip: l.channelBalanceHint,
                 builder: (ctx) =>

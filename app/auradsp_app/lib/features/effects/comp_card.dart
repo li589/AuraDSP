@@ -137,6 +137,7 @@ class _CompressorCardState extends State<_CompressorCard> {
           const SizedBox(height: AuraSpace.sm),
 
           AdvancedSection(
+              traceId: 'comp.advanced',
             // 折叠标题的折叠态 key：测试点它展开高级面板，不靠文案。
             key: const ValueKey('effect.comp.advanced'),
             summary:

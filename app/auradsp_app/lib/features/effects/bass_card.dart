@@ -78,6 +78,7 @@ class _BassAdvanced extends StatelessWidget {
     final l = l10nOf(context);
     final m = model;
     return AdvancedSection(
+              traceId: 'bass.advanced',
       summary: '${_fxFreq(m.bassCutoff)} · ${_fxAgc(l, m.bassAutoGain)} · ${_fxDb(m.bassOutputGain)}',
       builder: (context) => Column(
         children: [

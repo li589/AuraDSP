@@ -68,6 +68,7 @@ class _GateCard extends StatelessWidget {
           ),
           // 高级区：Deesser（齿音消除）与输出级自动增益补偿
           AdvancedSection(
+              traceId: 'gate.advanced',
             summary: '${l.deesserTitle}: ${model.deesserOn ? l.fxOn : l.fxOff} · ${_fxAgc(l, model.gateAutoGain)}',
             helpTooltip: l.gateHintSidechain,
             builder: (ctx) => Column(

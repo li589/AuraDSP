@@ -61,6 +61,7 @@ class _StereoAdvanced extends StatelessWidget {
       l10nOf(context).stBand4,
     ];
     return AdvancedSection(
+              traceId: 'stereo.advanced',
       summary: '${(m.stereoMix * 100).toStringAsFixed(0)}%',
       helpTooltip: l10nOf(context).stBandHint,
       builder: (context) {

@@ -566,6 +566,7 @@ class _ArbmagAdvanced extends StatelessWidget {
     final nodesStr = l.arbmagNodes(m.arbmagNodeCount);
 
     return AdvancedSection(
+              traceId: 'arbmag.advanced',
       summary: '$agcStr · $trimStr · $nodesStr',
       builder: (ctx) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
