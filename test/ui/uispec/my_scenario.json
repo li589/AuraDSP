@@ -1,9 +1,9 @@
 {
   "scenario": "my_scenario",
-  "session": "2026-12-16T17:35:43.166247",
-  "collectedAt": "2026-12-16T09:38:42+00:00",
+  "session": "2026-12-16T18:23:50.647101",
+  "collectedAt": "2026-12-16T10:25:01+00:00",
   "env": {
-    "session": "2026-12-16T17:35:43.166247",
+    "session": "2026-12-16T18:23:50.647101",
     "dpr": 1.5,
     "logicalSize": {
       "w": 1361.3,
@@ -37,30 +37,6 @@
   "steps": [
     {
       "kind": "tap",
-      "id": "shell.railNav.effects",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "效果",
-      "rel": {
-        "x": 0.0118,
-        "y": 0.1484,
-        "w": 0.1352,
-        "h": 0.0464
-      },
-      "wpx": 184.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
       "id": "shell.railNav.liveprog",
       "widget": "navRail",
       "section": "shell",
@@ -85,397 +61,6 @@
     },
     {
       "kind": "tap",
-      "id": "shell.railNav.plugins",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "插件",
-      "rel": {
-        "x": 0.0118,
-        "y": 0.2504,
-        "w": 0.1352,
-        "h": 0.0464
-      },
-      "wpx": 184.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "shell.railNav.chain",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "处理链",
-      "rel": {
-        "x": 0.0118,
-        "y": 0.3014,
-        "w": 0.1352,
-        "h": 0.0464
-      },
-      "wpx": 184.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "shell.railNav.visualizer",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "可视化",
-      "rel": {
-        "x": 0.0118,
-        "y": 0.3524,
-        "w": 0.1352,
-        "h": 0.0464
-      },
-      "wpx": 184.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "shell.railToggle",
-      "widget": "railToggle",
-      "section": "shell",
-      "label": "collapse",
-      "rel": {
-        "x": 0.1263,
-        "y": 0.0325,
-        "w": 0.0206,
-        "h": 0.0371
-      },
-      "wpx": 28.0,
-      "valueFrom": true,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": true
-    },
-    {
-      "kind": "tap",
-      "id": "shell.brandExpand",
-      "widget": "railToggle",
-      "section": "shell",
-      "label": "expand",
-      "rel": {
-        "x": 0.0118,
-        "y": 0.0325,
-        "w": 0.0235,
-        "h": 0.0371
-      },
-      "wpx": 32.0,
-      "valueFrom": true,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": true
-    },
-    {
-      "kind": "tap",
-      "id": "shell.topAction.settings",
-      "widget": "iconAction",
-      "section": "shell",
-      "label": "设置",
-      "rel": {
-        "x": 0.9677,
-        "y": 0.0139,
-        "w": 0.0235,
-        "h": 0.0371
-      },
-      "wpx": 32.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "settings.cat.0",
-      "widget": "catTab",
-      "section": "settings",
-      "label": "外观",
-      "rel": {
-        "x": 0.2356,
-        "y": 0.8071,
-        "w": 0.1058,
-        "h": 0.0591
-      },
-      "wpx": 144.0,
-      "valueFrom": 0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": 0
-    },
-    {
-      "kind": "tap",
-      "id": "settings.cat.1",
-      "widget": "catTab",
-      "section": "settings",
-      "label": "音频",
-      "rel": {
-        "x": 0.3414,
-        "y": 0.8071,
-        "w": 0.1058,
-        "h": 0.0591
-      },
-      "wpx": 144.0,
-      "valueFrom": 1,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": 1
-    },
-    {
-      "kind": "tap",
-      "id": "settings.cat.2",
-      "widget": "catTab",
-      "section": "settings",
-      "label": "系统",
-      "rel": {
-        "x": 0.4471,
-        "y": 0.8071,
-        "w": 0.1058,
-        "h": 0.0591
-      },
-      "wpx": 144.0,
-      "valueFrom": 2,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": 2
-    },
-    {
-      "kind": "tap",
-      "id": "settings.cat.3",
-      "widget": "catTab",
-      "section": "settings",
-      "label": "测试",
-      "rel": {
-        "x": 0.5529,
-        "y": 0.8071,
-        "w": 0.1058,
-        "h": 0.0591
-      },
-      "wpx": 144.0,
-      "valueFrom": 3,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": 3
-    },
-    {
-      "kind": "tap",
-      "id": "settings.cat.4",
-      "widget": "catTab",
-      "section": "settings",
-      "label": "关于",
-      "rel": {
-        "x": 0.6587,
-        "y": 0.8071,
-        "w": 0.1058,
-        "h": 0.0591
-      },
-      "wpx": 144.0,
-      "valueFrom": 4,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": 4
-    },
-    {
-      "kind": "tap",
-      "id": "shell.railNav.home",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "主页",
-      "rel": {
-        "x": 0.0118,
-        "y": 0.0974,
-        "w": 0.1352,
-        "h": 0.0464
-      },
-      "wpx": 184.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "shell.topAction.presets",
-      "widget": "iconAction",
-      "section": "shell",
-      "label": "预设",
-      "rel": {
-        "x": 0.9089,
-        "y": 0.0139,
-        "w": 0.0235,
-        "h": 0.0371
-      },
-      "wpx": 32.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "shell.topAction.theme",
-      "widget": "iconAction",
-      "section": "shell",
-      "label": "切换配色方案 · Aura 暗色",
-      "rel": {
-        "x": 0.9383,
-        "y": 0.0139,
-        "w": 0.0235,
-        "h": 0.0371
-      },
-      "wpx": 32.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "shell.topAction.theme",
-      "widget": "iconAction",
-      "section": "shell",
-      "label": "切换配色方案 · Aura 亮色",
-      "rel": {
-        "x": 0.9383,
-        "y": 0.0139,
-        "w": 0.0235,
-        "h": 0.0371
-      },
-      "wpx": 32.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "shell.topAction.theme",
-      "widget": "iconAction",
-      "section": "shell",
-      "label": "切换配色方案 · Aura 极光",
-      "rel": {
-        "x": 0.9383,
-        "y": 0.0139,
-        "w": 0.0235,
-        "h": 0.0371
-      },
-      "wpx": 32.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
       "id": "shell.railNav.effects",
       "widget": "navRail",
       "section": "shell",
@@ -500,17 +85,17 @@
     },
     {
       "kind": "tap",
-      "id": "effects.category",
-      "widget": "dropdown",
-      "section": "effects",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
       "rel": {
-        "x": 0.853,
-        "y": 0.1124,
-        "w": 0.1234,
-        "h": 0.0371
+        "x": 0.9316,
+        "y": 0.5072,
+        "w": 0.0294,
+        "h": 0.0464
       },
-      "wpx": 168.0,
-      "valueFrom": "core",
+      "wpx": 40.0,
+      "valueFrom": false,
       "anchor": {
         "x": 0.5,
         "y": 0.5
@@ -520,103 +105,7 @@
         "w": 2560,
         "h": 1440
       },
-      "lastValue": "core"
-    },
-    {
-      "kind": "tap",
-      "id": "effects.category",
-      "widget": "dropdown",
-      "section": "effects",
-      "rel": {
-        "x": 0.853,
-        "y": 0.1124,
-        "w": 0.1234,
-        "h": 0.0371
-      },
-      "wpx": 168.0,
-      "valueFrom": "stereo_only",
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": "stereo_only"
-    },
-    {
-      "kind": "tap",
-      "id": "effects.category",
-      "widget": "dropdown",
-      "section": "effects",
-      "rel": {
-        "x": 0.853,
-        "y": 0.1124,
-        "w": 0.1234,
-        "h": 0.0371
-      },
-      "wpx": 168.0,
-      "valueFrom": "spatial",
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": "spatial"
-    },
-    {
-      "kind": "tap",
-      "id": "effects.category",
-      "widget": "dropdown",
-      "section": "effects",
-      "rel": {
-        "x": 0.853,
-        "y": 0.1124,
-        "w": 0.1234,
-        "h": 0.0371
-      },
-      "wpx": 168.0,
-      "valueFrom": "late",
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": "late"
-    },
-    {
-      "kind": "tap",
-      "id": "effects.category",
-      "widget": "dropdown",
-      "section": "effects",
-      "rel": {
-        "x": 0.853,
-        "y": 0.1124,
-        "w": 0.1234,
-        "h": 0.0371
-      },
-      "wpx": 168.0,
-      "valueFrom": "front",
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": "front"
+      "lastValue": false
     },
     {
       "kind": "tap",
@@ -625,7 +114,7 @@
       "section": "gate",
       "rel": {
         "x": 0.936,
-        "y": 0.6477,
+        "y": 0.5003,
         "w": 0.0294,
         "h": 0.0464
       },
@@ -668,17 +157,17 @@
     },
     {
       "kind": "tap",
-      "id": "shell.railNav.liveprog",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "脚本",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
       "rel": {
-        "x": 0.0118,
-        "y": 0.1994,
-        "w": 0.1352,
+        "x": 0.936,
+        "y": 0.6477,
+        "w": 0.0294,
         "h": 0.0464
       },
-      "wpx": 184.0,
+      "wpx": 40.0,
+      "valueFrom": true,
       "anchor": {
         "x": 0.5,
         "y": 0.5
@@ -688,189 +177,21 @@
         "w": 2560,
         "h": 1440
       },
-      "lastValue": null
+      "lastValue": true
     },
     {
       "kind": "tap",
-      "id": "liveprog.target.mc",
-      "widget": "pill",
-      "section": "liveprog",
-      "label": "多声道脚本",
+      "id": "effects.category",
+      "widget": "dropdown",
+      "section": "effects",
       "rel": {
-        "x": 0.2684,
-        "y": 0.2075,
-        "w": 0.0744,
-        "h": 0.0325
-      },
-      "wpx": 101.3,
-      "anchor": {
-        "x": 0.4995,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "liveprog.target.dsp",
-      "widget": "pill",
-      "section": "liveprog",
-      "label": "立体声脚本",
-      "rel": {
-        "x": 0.1897,
-        "y": 0.2075,
-        "w": 0.0744,
-        "h": 0.0325
-      },
-      "wpx": 101.3,
-      "anchor": {
-        "x": 0.4995,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "shell.railNav.plugins",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "插件",
-      "rel": {
-        "x": 0.0118,
-        "y": 0.2504,
-        "w": 0.1352,
-        "h": 0.0464
-      },
-      "wpx": 184.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "plug.slot.2",
-      "widget": "slotTab",
-      "section": "plugins",
-      "label": "2",
-      "rel": {
-        "x": 0.3829,
-        "y": 0.1791,
-        "w": 0.1939,
-        "h": 0.0707
-      },
-      "wpx": 264.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "plug.slot.3",
-      "widget": "slotTab",
-      "section": "plugins",
-      "label": "3",
-      "rel": {
-        "x": 0.5827,
-        "y": 0.1791,
-        "w": 0.1939,
-        "h": 0.0707
-      },
-      "wpx": 264.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "plug.slot.4",
-      "widget": "slotTab",
-      "section": "plugins",
-      "label": "4",
-      "rel": {
-        "x": 0.7825,
-        "y": 0.1791,
-        "w": 0.1939,
-        "h": 0.0707
-      },
-      "wpx": 264.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "plug.slot.1",
-      "widget": "slotTab",
-      "section": "plugins",
-      "label": "1",
-      "rel": {
-        "x": 0.1831,
-        "y": 0.1791,
-        "w": 0.1939,
-        "h": 0.0707
-      },
-      "wpx": 264.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "plug.scanDirs.add",
-      "widget": "button",
-      "section": "plugins",
-      "label": "添加目录",
-      "rel": {
-        "x": 0.8762,
-        "y": 0.5703,
-        "w": 0.0848,
+        "x": 0.853,
+        "y": 0.1124,
+        "w": 0.1234,
         "h": 0.0371
       },
-      "wpx": 115.4,
+      "wpx": 168.0,
+      "valueFrom": "core",
       "anchor": {
         "x": 0.5,
         "y": 0.5
@@ -880,269 +201,21 @@
         "w": 2560,
         "h": 1440
       },
-      "lastValue": null
+      "lastValue": "core"
     },
     {
       "kind": "tap",
-      "id": "shell.railNav.chain",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "处理链",
+      "id": "effects.category",
+      "widget": "dropdown",
+      "section": "effects",
       "rel": {
-        "x": 0.0118,
-        "y": 0.3014,
-        "w": 0.1352,
-        "h": 0.0464
-      },
-      "wpx": 184.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "chain.stage.gate.bypass",
-      "widget": "bypassPill",
-      "section": "chain",
-      "label": "gate",
-      "rel": {
-        "x": 0.8717,
-        "y": 0.6625,
-        "w": 0.0367,
-        "h": 0.0267
-      },
-      "wpx": 50.0,
-      "valueFrom": true,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": true
-    },
-    {
-      "kind": "tap",
-      "id": "chain.stage.filter.bypass",
-      "widget": "bypassPill",
-      "section": "chain",
-      "label": "filter",
-      "rel": {
-        "x": 0.8717,
-        "y": 0.739,
-        "w": 0.0367,
-        "h": 0.0267
-      },
-      "wpx": 50.0,
-      "valueFrom": true,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": true
-    },
-    {
-      "kind": "tap",
-      "id": "chain.stage.bassmono.bypass",
-      "widget": "bypassPill",
-      "section": "chain",
-      "label": "bassmono",
-      "rel": {
-        "x": 0.8717,
-        "y": 0.8155,
-        "w": 0.0367,
-        "h": 0.0267
-      },
-      "wpx": 50.0,
-      "valueFrom": true,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": true
-    },
-    {
-      "kind": "tap",
-      "id": "chain.stage.dyneq.bypass",
-      "widget": "bypassPill",
-      "section": "chain",
-      "label": "dyneq",
-      "rel": {
-        "x": 0.8717,
-        "y": 0.892,
-        "w": 0.0367,
-        "h": 0.0267
-      },
-      "wpx": 50.0,
-      "valueFrom": true,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": true
-    },
-    {
-      "kind": "tap",
-      "id": "chain.stage.bassmono.bypass",
-      "widget": "bypassPill",
-      "section": "chain",
-      "label": "bassmono",
-      "rel": {
-        "x": 0.8717,
-        "y": 0.8155,
-        "w": 0.0367,
-        "h": 0.0267
-      },
-      "wpx": 50.0,
-      "valueFrom": false,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": false
-    },
-    {
-      "kind": "tap",
-      "id": "chain.stage.dyneq.bypass",
-      "widget": "bypassPill",
-      "section": "chain",
-      "label": "dyneq",
-      "rel": {
-        "x": 0.8717,
-        "y": 0.892,
-        "w": 0.0367,
-        "h": 0.0267
-      },
-      "wpx": 50.0,
-      "valueFrom": false,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": false
-    },
-    {
-      "kind": "tap",
-      "id": "chain.stage.filter.bypass",
-      "widget": "bypassPill",
-      "section": "chain",
-      "label": "filter",
-      "rel": {
-        "x": 0.8717,
-        "y": 0.739,
-        "w": 0.0367,
-        "h": 0.0267
-      },
-      "wpx": 50.0,
-      "valueFrom": false,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": false
-    },
-    {
-      "kind": "tap",
-      "id": "chain.stage.gate.bypass",
-      "widget": "bypassPill",
-      "section": "chain",
-      "label": "gate",
-      "rel": {
-        "x": 0.8717,
-        "y": 0.6625,
-        "w": 0.0367,
-        "h": 0.0267
-      },
-      "wpx": 50.0,
-      "valueFrom": false,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": false
-    },
-    {
-      "kind": "tap",
-      "id": "shell.railNav.visualizer",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "可视化",
-      "rel": {
-        "x": 0.0118,
-        "y": 0.3524,
-        "w": 0.1352,
-        "h": 0.0464
-      },
-      "wpx": 184.0,
-      "anchor": {
-        "x": 0.5,
-        "y": 0.5
-      },
-      "dpr": 1.5,
-      "screen": {
-        "w": 2560,
-        "h": 1440
-      },
-      "lastValue": null
-    },
-    {
-      "kind": "tap",
-      "id": "shell.topAction.settings",
-      "widget": "iconAction",
-      "section": "shell",
-      "label": "设置",
-      "rel": {
-        "x": 0.9677,
-        "y": 0.0139,
-        "w": 0.0235,
+        "x": 0.853,
+        "y": 0.1124,
+        "w": 0.1234,
         "h": 0.0371
       },
-      "wpx": 32.0,
+      "wpx": 168.0,
+      "valueFrom": "front",
       "anchor": {
         "x": 0.5,
         "y": 0.5
@@ -1152,21 +225,21 @@
         "w": 2560,
         "h": 1440
       },
-      "lastValue": null
+      "lastValue": "front"
     },
     {
       "kind": "tap",
-      "id": "shell.railNav.home",
-      "widget": "navRail",
-      "section": "shell",
-      "label": "主页",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
       "rel": {
-        "x": 0.0118,
-        "y": 0.0974,
-        "w": 0.1352,
+        "x": 0.9316,
+        "y": 0.5072,
+        "w": 0.0294,
         "h": 0.0464
       },
-      "wpx": 184.0,
+      "wpx": 40.0,
+      "valueFrom": false,
       "anchor": {
         "x": 0.5,
         "y": 0.5
@@ -1176,21 +249,20 @@
         "w": 2560,
         "h": 1440
       },
-      "lastValue": null
+      "lastValue": false
     },
     {
       "kind": "tap",
-      "id": "shell.railToggle",
-      "widget": "railToggle",
-      "section": "shell",
-      "label": "collapse",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
       "rel": {
-        "x": 0.1263,
-        "y": 0.0325,
-        "w": 0.0206,
-        "h": 0.0371
+        "x": 0.936,
+        "y": 0.5003,
+        "w": 0.0294,
+        "h": 0.0464
       },
-      "wpx": 28.0,
+      "wpx": 40.0,
       "valueFrom": true,
       "anchor": {
         "x": 0.5,
