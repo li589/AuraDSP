@@ -188,12 +188,22 @@ Future<void> ensureAuraTestPage(
 ///
 /// 只比中心点与宽高，不逐边比较：布局的左右留白会随尺寸变化，逐边比
 /// 会过度约束。中心 + 尺寸足以发现「控件挪到别处」或「被压扁」。
+///
+/// [expectedWidthPx] —— 录制当时控件的**绝对像素宽度**（2026-12-16 新增）。
+///
+/// 为什么需要它：控件几何可能随**前序步骤改变的状态**变化。典型例子是
+/// 导航轨折叠（`shell.railToggle`）：折叠前 `railNav.effects` 宽 184px，
+/// 折叠后只有 64px，中心点也随之左移。采集器记录的 `rel` 是「录制那一刻
+/// 的比例值」，回放时如果状态已变，中心点断言会给出「横向偏移超限」这种
+/// 误导性错误。传入 `expectedWidthPx` 后，先比对宽度：宽度明显不符即视为
+/// 「布局状态与录制不同」，改用宽度相符的提示，避免把状态差异报成错位。
 void expectRelRect(
   WidgetTester tester,
   Finder finder,
   Rect expected, {
   double tolerance = 0.02,
   String toleranceKind = 'rel',
+  double? expectedWidthPx,
   String? reason,
 }) {
   expect(finder, findsOneWidget, reason: reason);
@@ -207,6 +217,22 @@ void expectRelRect(
   final expCenter = Offset(expLeft + expW / 2, expTop + expH / 2);
 
   final allowed = toleranceKind == 'px' ? tolerance : tolerance * vp.width;
+
+  // 2026-12-16：先用录制的绝对宽度判断「布局状态是否与录制一致」。
+  // 宽度对不上说明前序步骤把布局改了（如导航轨折叠），此时中心点断言
+  // 报「偏移超限」是误导——按更清晰的理由失败。
+  if (expectedWidthPx != null && expectedWidthPx > 0) {
+    final widthGap = (actual.width - expectedWidthPx).abs();
+    if (widthGap > allowed * 2) {
+      fail('控件宽度与录制不符（布局状态被前序步骤改变）：'
+          '录制宽 ${expectedWidthPx.toStringAsFixed(1)}px / 实测宽 '
+          '${actual.width.toStringAsFixed(1)}px，差 '
+          '${widthGap.toStringAsFixed(1)}px > 容差 '
+          '${(allowed * 2).toStringAsFixed(1)}px。'
+          + (reason == null ? '' : '（$reason）'));
+    }
+  }
+
   final dx = (actual.center.dx - expCenter.dx).abs();
   final dy = (actual.center.dy - expCenter.dy).abs();
   final dw = (actual.width - expW).abs();

@@ -169,6 +169,21 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
             if data.get('label'):
                 step['label'] = data['label']
             step['rel'] = rel
+            # 2026-12-16：记录录制当时控件的**绝对像素宽度**。
+            #
+            # 为什么需要：控件几何可能随前序步骤改变的状态变化（典型是
+            # 导航轨折叠 shell.railToggle：折叠前 railNav.* 宽 184px，
+            # 折叠后 64px，中心点随之左移）。rel 是「录制那一刻的比例
+            # 值」，回放时若状态已变，中心点断言报「偏移超限」属于误导。
+            # 生成器据此在断言前先比宽度，给出「布局状态与录制不同」的
+            # 清晰理由（见 test/_ui_probe.dart 的 expectRelRect）。
+            rect = geo.get('rect') or {}
+            try:
+                wpx = float(rect['w'])
+                if wpx > 0:
+                    step['wpx'] = round(wpx, 1)
+            except (KeyError, TypeError, ValueError):
+                pass
             # 起始值：拖动判据要比对 value 是否变化，点击则用不上。
             if data.get('value') is not None:
                 step['valueFrom'] = data['value']

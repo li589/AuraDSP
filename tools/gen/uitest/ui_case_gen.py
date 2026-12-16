@@ -316,6 +316,13 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
     lines.append(f'        {rel},\n')
     lines.append(f'        tolerance: {tol},\n')
     lines.append(f'        toleranceKind: {dart_str(tol_kind)},\n')
+    # 2026-12-16：录制当时控件的绝对像素宽度。控件几何可能随前序步骤
+    # 改变的状态变化（如导航轨折叠 184px -> 64px），回放时中心点会偏。
+    # 传入宽度后，expectRelRect 先比宽度，给出「布局状态与录制不同」的
+    # 清晰理由而不是误导性的「横向偏移超限」。
+    wpx = step.get('wpx')
+    if isinstance(wpx, (int, float)) and wpx > 0:
+        lines.append(f'        expectedWidthPx: {float(wpx):.1f},\n')
     lines.append(f'        reason: {dart_str(key + " 位置偏离录制位置")},\n')
     lines.append('      );\n')
 
