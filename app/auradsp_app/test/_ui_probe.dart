@@ -224,12 +224,12 @@ void expectRelRect(
   if (expectedWidthPx != null && expectedWidthPx > 0) {
     final widthGap = (actual.width - expectedWidthPx).abs();
     if (widthGap > allowed * 2) {
+      final suffix = reason == null ? '' : '（$reason）';
       fail('控件宽度与录制不符（布局状态被前序步骤改变）：'
           '录制宽 ${expectedWidthPx.toStringAsFixed(1)}px / 实测宽 '
           '${actual.width.toStringAsFixed(1)}px，差 '
           '${widthGap.toStringAsFixed(1)}px > 容差 '
-          '${(allowed * 2).toStringAsFixed(1)}px。'
-          + (reason == null ? '' : '（$reason）'));
+          '${(allowed * 2).toStringAsFixed(1)}px。$suffix');
     }
   }
 
@@ -253,6 +253,36 @@ void expectRelRect(
 }
 
 /// 按控件内的相对锚点点击。
+///
+/// 把页面主滚动设到 [offset] 像素（2026-12-16 滚动回放）。
+///
+/// 为什么需要：`DebugTrace.scroll` 记录了每次滚动停止时的 offset——
+/// 滚动后所有控件的 `geo.rect` 都变成「滚动后的坐标」。回放时若不先
+/// 重现这个滚动，后续每个 `expectRelRect` 都会错位那个滚动量。
+///
+/// 找的是 **PageScaffold 的页面主滚动**：垂直、`maxScrollExtent > 0` 的
+/// `Scrollable`（跳过横向的与嵌套的 ScrollTrap 列表）。找不到就静默
+/// 跳过（该页可能内容不足一屏、本来就滚不动）。
+Future<void> applyPageScroll(WidgetTester tester, double offset) async {
+  final scrollables = find.byType(Scrollable);
+  for (final e in scrollables.evaluate()) {
+    final state = (e as StatefulElement).state;
+    if (state is! ScrollableState) continue;
+    final pos = state.position;
+    if (pos.axisDirection != AxisDirection.down &&
+        pos.axisDirection != AxisDirection.up) {
+      continue;
+    }
+    if (pos.maxScrollExtent <= 0) continue;
+    pos.jumpTo(offset.clamp(0.0, pos.maxScrollExtent));
+    await tester.pumpAndSettle();
+    return;
+  }
+  // 页面没有可滚动的 Scrollable：记录说滚了，但当前没得滚（内容变了）。
+  // 不抛错——滚动本身是“附加状态”，不该让整套回放红掉。
+}
+
+/// 按控件内的相对锚点点击（不走 `tapControl` 的中心）。
 ///
 /// 为什么不用 `tester.tap(finder)`：那个点中心。滑块、进度条这类控件，
 /// 点左侧还是右侧得到的值完全不同——录制时点哪就要点哪，否则回放产生

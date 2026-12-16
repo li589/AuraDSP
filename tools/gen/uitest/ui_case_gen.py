@@ -258,6 +258,29 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
     key = step.get('id')
     if not isinstance(key, str) or not key:
         raise ValueError('id 必须是非空字符串')
+
+    # 2026-12-16：滚动 step（DebugTrace.scroll）——没有 rel/控件，
+    # 只需「滚到某个 offset」。生成前先回到该页（ensureAuraTestPage），
+    # 再用 applyPageScroll 设该页面主滚动的像素位置。
+    if str(step.get('kind', '')) == 'scroll':
+        off = step.get('offset')
+        if not isinstance(off, (int, float)):
+            raise ValueError(f'步骤 {idx + 1} scroll 缺 offset')
+        page = page_of(step)
+        category = dart_str(category_of(step) or 'front')
+        return ''.join([
+            '      await ensureAuraTestPage(\n',
+            '        tester,\n',
+            '        model,\n',
+            f'        page: AuraTestPage.{page},\n',
+            f'        effectsCategory: {category},\n',
+            '      );\n',
+            f'      // 步骤 {idx + 1}: 滚动 {dart_str(key)} → '
+            f'{float(off):.1f}px\n',
+            '      await applyPageScroll(tester, '
+            f'{float(off):.1f});\n',
+        ])
+
     widget = str(step.get('widget') or 'param')
     label = step.get('label') or key
     rel = rel_literal(step['rel'])

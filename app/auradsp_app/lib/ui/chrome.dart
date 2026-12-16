@@ -166,6 +166,21 @@ class _PageScaffoldState extends State<PageScaffold>
                     notification is ScrollStartNotification) {
                   _helpController.recordScroll();
                 }
+                // 2026-12-16：页面主滚动的录制。只在**滚动停止**时记一条
+                //（滚动过程每帧一条会写爆 trace）。这是 PageScaffold 的
+                // 主滚动（其它嵌套 Scrollable 另有自己的 key，不在此处）。
+                // 不记的话：滚动后所有控件坐标都变了，回放时会逐条错位。
+                if (notification is ScrollEndNotification) {
+                  final m = notification.metrics;
+                  if (m.pixels > 0.5) {
+                    DebugTrace.instance.scroll(
+                      'page.scroll',
+                      context: context,
+                      offset: m.pixels,
+                      maxExtent: m.maxScrollExtent,
+                    );
+                  }
+                }
                 return false;
               },
               child: ValueListenableBuilder<int>(

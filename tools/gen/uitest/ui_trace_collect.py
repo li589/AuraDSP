@@ -233,6 +233,30 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
             last_id = cid
             last_ts = ts
 
+        elif action == 'scroll':
+            # 2026-12-16：滚动事件（DebugTrace.scroll）。滚动后所有控件的
+            # geo.rect 都是「滚动后的坐标」——回放时要先重现这个滚动，
+            # 否则后续 expectRelRect 会逐条错位那个滚动量。
+            sid_id = data.get('id') or ''
+            off = data.get('offset')
+            if sid_id and isinstance(off, (int, float)):
+                step = OrderedDict()
+                step['kind'] = 'scroll'
+                step['id'] = sid_id
+                step['offset'] = round(float(off), 1)
+                if isinstance(data.get('maxExtent'), (int, float)):
+                    step['maxExtent'] = round(float(data['maxExtent']), 1)
+                if data.get('axis'):
+                    step['axis'] = data['axis']
+                if isinstance(data.get('viewport'), dict):
+                    step['viewport'] = data['viewport']
+                if data.get('dpr') is not None:
+                    step['dpr'] = data['dpr']
+                steps.append(step)
+                stats['scrolls'] = stats.get('scrolls', 0) + 1
+                last_id = ''
+                last_ts = None
+
         elif action == 'session.header':
             # 会话头作为 env 记录，不进 steps。
             stats['has_header'] = True
