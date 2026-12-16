@@ -147,7 +147,9 @@ def order_entry_first(text):
 
 
 def case_posts_notice(text, evt):
-    at = text.find("case '%s':" % evt)
+    # 复核 2026-12-17：E1 拆分后 case 在分发器（单行转发）与族方法（真 body）
+    # 各出现一次；取后者（rfind）才能看到 postNotice。
+    at = text.rfind("case '%s':" % evt)
     if at < 0:
         return False
     body = text[at:text.find("break;", at)]

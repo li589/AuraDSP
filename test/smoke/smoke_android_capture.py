@@ -451,7 +451,8 @@ def main():
     check(
         "Root attach 期间屏蔽本地 getParams 回读（效果器/脚本不自动关闭）",
         "if (rootEffectAttached) return;" in state_session
-        and "if (rootEffectAttached) break;" in state_events,
+        and ("if (rootEffectAttached) break;" in state_events
+             or "if (rootEffectAttached) return;" in state_events),
     )
     check(
         "Root 端口 getParam 两端一致（Dart 抽象 + Android 实现 + Kotlin 通道）",

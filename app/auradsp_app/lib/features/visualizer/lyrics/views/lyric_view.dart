@@ -2,13 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/scheduler.dart';
 
 import '../../../../core/design.dart';
 import '../../../../core/theme.dart';
 import '../../../../core/ui_helpers.dart';
+import '../../../../platform/platform_profile.dart';
 import '../models/lyric_models.dart';
 
 /// Immersive synchronized lyrics viewer with smooth spring-physics scrolling.
@@ -350,7 +349,7 @@ class _LyricViewState extends State<LyricView> {
                         controller: _scrollController,
                         padding: EdgeInsets.fromLTRB(20, topPad, 20, botPad),
                         // UX-VIZ-22：Android 用钳制物理，不借 iOS 回弹手感。
-                        physics: defaultTargetPlatform == TargetPlatform.android
+                        physics: PlatformProfile.isAndroid
                             ? const ClampingScrollPhysics()
                             : const BouncingScrollPhysics(),
                         // 放大缓存：用户滚开数屏后当前行仍可能保留在树里，
