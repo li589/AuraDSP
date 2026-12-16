@@ -653,7 +653,8 @@ class _AdvancedSectionState extends State<AdvancedSection> {
           onTap: () => setState(() => _open = !_open),
           child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(
+          child: Builder(
+            builder: (toggleCtx) => GestureDetector(
             // 2026-12-16：折叠头必须可录制——它改变后续所有控件的位置。
             key: widget.traceId == null
                 ? null
@@ -661,9 +662,13 @@ class _AdvancedSectionState extends State<AdvancedSection> {
             behavior: HitTestBehavior.opaque,
             onTap: () {
               if (widget.traceId != null) {
+                // 注意传 toggleCtx（GestureDetector 自己的上下文），
+                // 传外层 build context 会拿到整个 Column（含展开内容）
+                // 的 box —— 展开后 h 从 23 变 150，后续步骤的
+                // expectRelRect 就会错位 63px（2026-12-16 实测）。
                 DebugTrace.instance.controlHit(
                   widget.traceId!,
-                  context: context,
+                  context: toggleCtx,
                   widget: 'advancedSection',
                   label: widget.summary,
                   value: !_open,
@@ -711,6 +716,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
               ],
               ),
             ),
+          ),
           ),
           ),
         ),
