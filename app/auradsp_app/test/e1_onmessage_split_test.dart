@@ -10,6 +10,7 @@
 // 不可见）；行为测试走数据面。
 import 'dart:io';
 
+import 'package:auradsp_app/core/plugins/plugin_manager.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -109,8 +110,10 @@ void main() {
     });
 
     test('按事件族拆出的私有方法存在（已拆族）', () {
-      // S1 已拆：_onParams / _onViz。其余族将在 S2/S3/S4 补齐。
-      for (final name in ['_onParams', '_onViz']) {
+      // S1: _onParams / _onViz；S2: _onPluginEvent / _onBackendStatus。
+      for (final name in [
+        '_onParams', '_onViz', '_onPluginEvent', '_onBackendStatus',
+      ]) {
         expect(src.contains('void $name('), isTrue,
             reason: '缺事件族方法 $name（E1 拆分目标）');
       }
@@ -214,6 +217,28 @@ void main() {
       model.handleMessageForTesting(<String, dynamic>{'evt': 'no-such-event'});
       // 能执行到这里即不抛
       expect(model.bassOn, isA<bool>());
+    });
+
+    test('plugin 族（_onPluginEvent）经内层 switch 到达：pluginPdcSync', () {
+      final model = _model();
+      addTearDown(model.dispose);
+      model.pluginManager.setPdc(true);
+
+      model.handleMessageForTesting(
+          <String, dynamic>{'evt': 'pluginPdcSync', 'pdc': false});
+
+      expect(model.pluginManager.pdcEnabled, isFalse,
+          reason: 'S2：_onPluginEvent 内层 switch 必须按 evt 分发，不能串到别的 case');
+    });
+
+    test('backend 族（_onBackendStatus）经内层 switch 到达：vbstatus', () {
+      final model = _model();
+      addTearDown(model.dispose);
+
+      model.handleMessageForTesting(
+          <String, dynamic>{'evt': 'vbstatus', 'running': true});
+
+      expect(model.vbActive, isTrue);
     });
   });
 }

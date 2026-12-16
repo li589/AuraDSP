@@ -375,23 +375,10 @@ extension StateEvents on AppModel {
         }
         break;
       case 'wasapiLost':
-        // 运行中端点被独占（旧 client 在对端释放前永好不了）：只有还在进程内
-        // 模式才重起；用户若已切走（桥模式），忽略（桥侧自有重建/状态）。
-        // 第五轮 S2：sysapo 同样忽略——附加模式下本地输出无职责，
-        // APO 通道（发布器/telemetry）不随本地输出生死；为它重启
-        // isolate 反而把 APO 链路一起陪葬（真机第五轮项 6 实测）。
-        if (audioMode != 'vbcallback' &&
-            audioMode != 'asio' &&
-            audioMode != 'sysapo') {
-          _fatalRetries = 0;
-          _restartIsolate();
-          _notifyUi();
-        }
+        _onBackendStatus(raw);
         break;
       case 'wasapiError':
-        // 输出缺失但引擎正常：不清 fatal、不红屏，设备卡展示原因 + 重试。
-        wasapiError = (raw['msg'] as String?) ?? 'output unavailable';
-        _notifyUi();
+        _onBackendStatus(raw);
         break;
       case 'localBackendState':
         // 非桌面输出平台（Android Batch 1 等）仅记录引擎本地状态，不写 wasapiError。
@@ -697,6 +684,142 @@ extension StateEvents on AppModel {
         _notifyUi();
         break;
       case 'vbstatus':
+        _onBackendStatus(raw);
+        break;
+      case 'asiostatus':
+        _onBackendStatus(raw);
+        break;
+      case 'capturestatus':
+        _onBackendStatus(raw);
+        break;
+      case 'vaiostatus':
+        _onBackendStatus(raw);
+        break;
+      case 'vaiodetect':
+        _onBackendStatus(raw);
+        break;
+      case 'asiodrivers':
+        _onBackendStatus(raw);
+        break;
+      case 'pluginScanProgress':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginScanned':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginList':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginLoaded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginUnloaded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginBypass':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginPdc':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginPdcSync':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginStatus':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotLoaded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotBusy':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginProbeCrashed':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginProbeTimeout':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginProbeExpanded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotUnloaded':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotBypass':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotStatus':
+        _onPluginEvent(raw);
+        break;
+      case 'apoPluginStatus':
+        _onPluginEvent(raw);
+        break;
+      case 'apoPluginStateResult':
+        _onPluginEvent(raw);
+        break;
+      case 'apoBaselineResult':
+        _onPluginEvent(raw);
+        break;
+      case 'apoRestoreResult':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotInsertStage':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotChannels':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotEditorResult':
+        _onPluginEvent(raw);
+        break;
+      case 'componentLatency':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotPresetSaved':
+        _onPluginEvent(raw);
+        break;
+      case 'pluginSlotPresetLoaded':
+        _onPluginEvent(raw);
+        break;
+      case 'outRecovering':
+        _onBackendStatus(raw);
+        break;
+      case 'outRecovered':
+        _onBackendStatus(raw);
+        break;
+      case 'asioPayloadTruncated':
+        _onBackendStatus(raw);
+        break;
+      default:
+        // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
+        // 绝不 notifyListeners()，未知事件不应引发 UI 重建。
+        dbgLog('state_events: unhandled evt=${raw['evt']}');
+        break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onBackendStatus(Map raw) {
+    switch (raw['evt'] as String) {
+      case 'wasapiLost':
+        // 运行中端点被独占（旧 client 在对端释放前永好不了）：只有还在进程内
+        // 模式才重起；用户若已切走（桥模式），忽略（桥侧自有重建/状态）。
+        // 第五轮 S2：sysapo 同样忽略——附加模式下本地输出无职责，
+        // APO 通道（发布器/telemetry）不随本地输出生死；为它重启
+        // isolate 反而把 APO 链路一起陪葬（真机第五轮项 6 实测）。
+        if (audioMode != 'vbcallback' &&
+            audioMode != 'asio' &&
+            audioMode != 'sysapo') {
+          _fatalRetries = 0;
+          _restartIsolate();
+          _notifyUi();
+        }
+      case 'wasapiError':
+        // 输出缺失但引擎正常：不清 fatal、不红屏，设备卡展示原因 + 重试。
+        wasapiError = (raw['msg'] as String?) ?? 'output unavailable';
+        _notifyUi();
+      case 'vbstatus':
         final was = vbActive;
         vbActive = (raw['running'] as bool?) ?? false;
         vbInfo = Map<String, dynamic>.from(raw);
@@ -733,7 +856,6 @@ extension StateEvents on AppModel {
         // 翻转等结构变化时发——避免 IndexedStack 保活后离屏页每秒重建。
         hbTick.value++;
         if (was != vbActive) _notifyUi();
-        break;
       case 'asiostatus':
         final wasA = asioActive;
         final prevSink = (asioInfo['dawSinkEndpoint'] as String?) ?? '';
@@ -812,7 +934,6 @@ extension StateEvents on AppModel {
         }
         hbTick.value++;
         if (wasA != asioActive) _notifyUi();
-        break;
       case 'capturestatus':
         final wasCap = captureActive;
         captureActive = (raw['active'] as bool?) ?? false;
@@ -831,7 +952,6 @@ extension StateEvents on AppModel {
         }
         hbTick.value++;
         if (wasCap != captureActive) _notifyUi();
-        break;
       case 'vaiostatus':
         final wasV = vaioActive;
         vaioActive = (raw['running'] as bool?) ?? false;
@@ -875,7 +995,6 @@ extension StateEvents on AppModel {
         }
         hbTick.value++;
         if (wasV != vaioActive) _notifyUi();
-        break;
       case 'vaiodetect':
         // 回程面包屑（第四轮项 5）：detect 的 send/begin/done 三点
         // 已钉，补 UI 收到事件这一点，往返链才闭合——下次闪退若
@@ -901,7 +1020,6 @@ extension StateEvents on AppModel {
         SchedulerBinding.instance.addPostFrameCallback((_) {
           dbgLog('vaiodetect: frame settled', sync: true);
         });
-        break;
       case 'asiodrivers':
         // 驱动清单（isolate 内 asio_detect 的结果；桥缺失/无驱动时 note 有原因）。
         asioDrivers = [
@@ -910,7 +1028,28 @@ extension StateEvents on AppModel {
         ];
         asioDriversNote = (raw['note'] as String?) ?? '';
         _notifyUi();
+      case 'outRecovering':
+        // 全面复审 S1（ENG-9）：WASAPI 失效进 30s 恢复窗此前全
+        // 静默（界面仍显正常播放）——进窗通知一次。
+        postNotice(l10n.noticeOutputDeviceRecovering, level: NoticeLevel.warning);
+      case 'outRecovered':
+        postNotice(l10n.noticeOutputDeviceRecovered, level: NoticeLevel.info);
+      case 'asioPayloadTruncated':
+        // APP1-64：虚拟 ASIO 参数块装不下，载荷尾部的参数没下发到 DAW
+        // 侧引擎（DAW 侧停在旧值）。isolate 每段超限只报一次。
+        postNotice(
+          l10n.noticeAsioParamsTruncated(
+              (raw['count'] as num?)?.toInt() ?? 0),
+          level: NoticeLevel.warning,
+        );
+      default:
         break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onPluginEvent(Map raw) {
+    switch (raw['evt'] as String) {
       case 'pluginScanProgress':
         // C2：扫描分块推进中的进度回执（已处理候选 / 候选总数 / 已发现插件）。
         pluginManager.onPluginScanProgress(
@@ -921,7 +1060,6 @@ extension StateEvents on AppModel {
         // 不 notifyListeners 由被监听对象自身触发（见 onPluginScanProgress），
         // 这里仅保证 UI 至少刷新一次。
         _notifyUi();
-        break;
       case 'pluginScanned':
         pluginManager.onPluginScanned(
           raw['count'] as int,
@@ -929,11 +1067,9 @@ extension StateEvents on AppModel {
           aborted: raw['aborted'] == true,
         );
         _notifyUi();
-        break;
       case 'pluginList':
         pluginManager.onPluginList(raw['json']);
         _notifyUi();
-        break;
       case 'pluginLoaded':
         pluginManager.onPluginLoaded(
           raw['path'] as String,
@@ -942,22 +1078,18 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginUnloaded':
         pluginManager.onPluginUnloaded(raw['rc'] as int, raw['status']);
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginBypass':
         pluginManager.onPluginBypass(raw['bypass'] as bool, raw['status']);
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginPdc':
         pluginManager.onPluginPdc(raw['pdc'] as bool, raw['rc'] as int);
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginPdcSync':
         // F2：加载后引擎 PDC 真值同步。引擎侧 setPdc(false) 只有两类
         // 触发：用户命令（走 pluginPdc 回执）与延迟线分配失败的自动
@@ -971,11 +1103,9 @@ extension StateEvents on AppModel {
           postNotice(l10n.noticePdcAutoOff, level: NoticeLevel.warning);
         }
         _notifyUi();
-        break;
       case 'pluginStatus':
         pluginManager.onPluginStatus(raw['status']);
         _notifyUi();
-        break;
       case 'pluginSlotLoaded':
         pluginManager.onPluginSlotLoaded(
           raw['slot'] as int,
@@ -987,10 +1117,8 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotBusy':
         pluginManager.onPluginSlotBusy(raw['slot'] as int, raw['busy'] as bool);
-        break;
       case 'pluginProbeCrashed':
         // P1（2026-12-07）：挂载前预检期间宿主崩溃。本次加载已被隔离区拦下，
         // 这里登记名单并给出可读原因（下次挂载前直接拦住，不再撞同一个崩溃）。
@@ -1001,7 +1129,6 @@ extension StateEvents on AppModel {
           (raw['exitCode'] as num?)?.toInt() ?? 0,
         );
         _notifyUi();
-        break;
       case 'pluginProbeTimeout':
         // 2026-12-10：预检超时（宿主仍存活、查询 3s 没回）。不登记崩溃隔离，
         // 记作待决请求，由 UI 页（plugins_page）弹基础选择框问「仍要尝试/取消」。
@@ -1012,7 +1139,6 @@ extension StateEvents on AppModel {
           raw['id'] as String? ?? '',
         );
         _notifyUi();
-        break;
       case 'pluginProbeExpanded':
         // P1：预检展开出一包多插件的全部条目（P2 据此替换成包裹）。
         // loadedId 是本次实际加载的那一条：状态层要把插槽元数据同步过去，
@@ -1023,7 +1149,6 @@ extension StateEvents on AppModel {
           loadedId: raw['loadedId'] as String? ?? '',
         );
         _notifyUi();
-        break;
       case 'pluginSlotUnloaded':
         pluginManager.onPluginSlotUnloaded(
           raw['slot'] as int,
@@ -1032,7 +1157,6 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotBypass':
         pluginManager.onPluginSlotBypass(
           raw['slot'] as int,
@@ -1041,7 +1165,6 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotStatus':
         // sysapo 下本地句柄只是影子：其处理状态不作数（APO
         // telemetry 才是真相，见 apoPluginStatus）；编辑器打开
@@ -1080,7 +1203,6 @@ extension StateEvents on AppModel {
           );
         }
         _notifyUi();
-        break;
       case 'apoPluginStatus':
         {
           // Part I Q2/Q3（D5）：APO 侧槽状态（telemetry 合成）——
@@ -1098,7 +1220,6 @@ extension StateEvents on AppModel {
           }
           _notifyUi();
         }
-        break;
       case 'apoPluginStateResult':
         // 影子状态收获结果：仅超限值得打扰用户（其余失败已在
         // isolate 日志留痕，状态保持 APO 侧旧值不致命）。
@@ -1108,14 +1229,12 @@ extension StateEvents on AppModel {
             level: NoticeLevel.warning,
           );
         }
-        break;
       case 'apoBaselineResult':
         // 三动作引擎：基线快照就绪回执（恢复动作可用性）。
         pluginManager.onApoBaselineResult(
           (raw['slot'] as num).toInt(),
           raw['ok'] == true,
         );
-        break;
       case 'apoRestoreResult':
         // 三动作引擎：恢复回执（失败由管理器出提示）。
         pluginManager.onApoRestoreResult(
@@ -1123,7 +1242,6 @@ extension StateEvents on AppModel {
           raw['ok'] == true,
           raw['noBaseline'] == true,
         );
-        break;
       case 'pluginSlotInsertStage':
         pluginManager.onPluginSlotInsertStage(
           raw['slot'] as int,
@@ -1132,7 +1250,6 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotChannels':
         pluginManager.onPluginSlotChannels(
           raw['slot'] as int,
@@ -1144,7 +1261,6 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotEditorResult':
         // 此前该事件被发出却无人处理：插件原生 GUI 打开失败对用户完全静默。
         final slot = (raw['slot'] as num?)?.toInt() ?? 0;
@@ -1165,13 +1281,11 @@ extension StateEvents on AppModel {
         }
         eventSeq.value = ++_guardSeq;
         _notifyUi();
-        break;
       case 'componentLatency':
         final comp = raw['comp'] as String? ?? '';
         final rc = (raw['rc'] as num?)?.toInt() ?? -2;
         final samples = (raw['samples'] as num?)?.toInt() ?? 0;
         _onComponentLatencyResult(comp, rc, samples);
-        break;
       case 'pluginSlotPresetSaved':
         // 全面复审 S1（ENG-3）：预置保存/加载回执此前无消费者，
         // 失败被静默丢弃。rc 契约 1=成功 0=失败（引擎 ABI）。
@@ -1182,7 +1296,6 @@ extension StateEvents on AppModel {
             level: NoticeLevel.error,
           );
         }
-        break;
       case 'pluginSlotPresetLoaded':
         if (((raw['rc'] as num?)?.toInt() ?? 0) != 1) {
           postNotice(
@@ -1191,28 +1304,7 @@ extension StateEvents on AppModel {
             level: NoticeLevel.error,
           );
         }
-        break;
-      case 'outRecovering':
-        // 全面复审 S1（ENG-9）：WASAPI 失效进 30s 恢复窗此前全
-        // 静默（界面仍显正常播放）——进窗通知一次。
-        postNotice(l10n.noticeOutputDeviceRecovering, level: NoticeLevel.warning);
-        break;
-      case 'outRecovered':
-        postNotice(l10n.noticeOutputDeviceRecovered, level: NoticeLevel.info);
-        break;
-      case 'asioPayloadTruncated':
-        // APP1-64：虚拟 ASIO 参数块装不下，载荷尾部的参数没下发到 DAW
-        // 侧引擎（DAW 侧停在旧值）。isolate 每段超限只报一次。
-        postNotice(
-          l10n.noticeAsioParamsTruncated(
-              (raw['count'] as num?)?.toInt() ?? 0),
-          level: NoticeLevel.warning,
-        );
-        break;
       default:
-        // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
-        // 绝不 notifyListeners()，未知事件不应引发 UI 重建。
-        dbgLog('state_events: unhandled evt=${raw['evt']}');
         break;
     }
   }
