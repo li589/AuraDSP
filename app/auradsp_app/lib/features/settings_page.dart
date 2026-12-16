@@ -125,14 +125,9 @@ class _SettingsPageState extends State<SettingsPage> {
         // 点不动也滚不动；分类栏保留可用（切走再回来盖层仍在）。
         final detachCover = _cat == 1 && model.apoDetachBlocking;
 
-        // UX-SET-29：非音频分类按返回先回音频分类，不直接退出。
-        // 根级 PopScope（shell 分区）只在 canPop 为真时接管。
-        return PopScope(
-          canPop: _cat == 1,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) setState(() => _cat = 1);
-          },
-          child: Stack(
+        // 点击模态遮罩关闭设置时直接退出，不再先拦截一次切回音频分类
+        // （PopScope 会同时拦截 barrier tap，导致需要点两次外部才关闭）。
+        return Stack(
           children: [
             PageScaffold(
               // UX-SET-23：按分类保留滚动位置，切走再回来不从头滑。
@@ -194,7 +189,6 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ],
-          ),
         );
       },
     );

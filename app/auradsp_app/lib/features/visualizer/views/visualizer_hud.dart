@@ -492,15 +492,8 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                         ),
                                         child: Row(
                                           children: [
-                                            // ◀ 上一个（2026-12-16 业主裁定）：
-                                            // MilkDrop 页跨分类循环；原生页在
-                                            // VisualizerStyle 内循环。绝不跨库。
-                                            VisualizerStepButton(
-                                              icon: Icons.chevron_left_rounded,
-                                              tooltip: l.visualizerPrevPreset,
-                                              onPressed: widget.onPrevPreset,
-                                            ),
-                                            const SizedBox(width: 4),
+                                            // 上一/下一已常驻主底栏，预设面板内
+                                            // 不再重复放置步进按钮。
                                             Expanded(
                                               child: OutlinedButton.icon(
                                                 icon: const Icon(
@@ -572,13 +565,6 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                                 },
                                               ),
                                             ),
-                                            const SizedBox(width: 4),
-                                            // ▶ 下一个
-                                            VisualizerStepButton(
-                                              icon: Icons.chevron_right_rounded,
-                                              tooltip: l.visualizerNextPreset,
-                                              onPressed: widget.onNextPreset,
-                                            ),
                                           ],
                                         ),
                                       ),
@@ -633,7 +619,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                       final items = <Widget>[
                         // ◀ ▶ 常驻步进（UX-VIZ-16）：原生/MilkDrop
                         // 都可不打开菜单连切，作用域仍是当前库不跨库；
-                        // 菜单底部操作栏的步进保留。
+                        // 预设面板内不再重复放置步进。
                         VisualizerStepButton(
                           icon: Icons.chevron_left_rounded,
                           tooltip: l.visualizerPrevPreset,
