@@ -78,18 +78,72 @@ extension StateEvents on AppModel {
   void _onMessage(dynamic raw) {
     if (_disposed || raw is! Map) return;
     switch (raw['evt'] as String) {
-      case 'isoReady':
-        _onIsoLifecycle(raw);
+      case 'isoReady': _onIsoLifecycle(raw); break;
+      case 'linuxstatus': _onIsoLifecycle(raw); break;
+      case 'ready': _onIsoLifecycle(raw); break;
+      case 'params': _onParams(raw); break;
+      case 'arbmag': _onMiscEvent(raw); break;
+      case 'liveprog': _onMiscEvent(raw); break;
+      case 'fatal': _onIsoLifecycle(raw); break;
+      case 'wasapiLost': _onBackendStatus(raw); break;
+      case 'wasapiError': _onBackendStatus(raw); break;
+      case 'localBackendState': _onIsoLifecycle(raw); break;
+      case 'state': _onIsoLifecycle(raw); break;
+      case 'playing': _onIsoLifecycle(raw); break;
+      case 'sourceStartFailed': _onIsoLifecycle(raw); break;
+      case 'sourcepos': _onIsoLifecycle(raw); break;
+      case 'paramResult': _onParamResult(raw); break;
+      case 'apotelemetry': _onTelemetry(raw); break;
+      case 'enginevalues': _onTelemetry(raw); break;
+      case 'viz': _onViz(raw); break;
+      case 'error': _onIsoLifecycle(raw); break;
+      case 'vbstatus': _onBackendStatus(raw); break;
+      case 'asiostatus': _onBackendStatus(raw); break;
+      case 'capturestatus': _onBackendStatus(raw); break;
+      case 'vaiostatus': _onBackendStatus(raw); break;
+      case 'vaiodetect': _onBackendStatus(raw); break;
+      case 'asiodrivers': _onBackendStatus(raw); break;
+      case 'pluginScanProgress': _onPluginEvent(raw); break;
+      case 'pluginScanned': _onPluginEvent(raw); break;
+      case 'pluginList': _onPluginEvent(raw); break;
+      case 'pluginLoaded': _onPluginEvent(raw); break;
+      case 'pluginUnloaded': _onPluginEvent(raw); break;
+      case 'pluginBypass': _onPluginEvent(raw); break;
+      case 'pluginPdc': _onPluginEvent(raw); break;
+      case 'pluginPdcSync': _onPluginEvent(raw); break;
+      case 'pluginStatus': _onPluginEvent(raw); break;
+      case 'pluginSlotLoaded': _onPluginEvent(raw); break;
+      case 'pluginSlotBusy': _onPluginEvent(raw); break;
+      case 'pluginProbeCrashed': _onPluginEvent(raw); break;
+      case 'pluginProbeTimeout': _onPluginEvent(raw); break;
+      case 'pluginProbeExpanded': _onPluginEvent(raw); break;
+      case 'pluginSlotUnloaded': _onPluginEvent(raw); break;
+      case 'pluginSlotBypass': _onPluginEvent(raw); break;
+      case 'pluginSlotStatus': _onPluginEvent(raw); break;
+      case 'apoPluginStatus': _onPluginEvent(raw); break;
+      case 'apoPluginStateResult': _onPluginEvent(raw); break;
+      case 'apoBaselineResult': _onPluginEvent(raw); break;
+      case 'apoRestoreResult': _onPluginEvent(raw); break;
+      case 'pluginSlotInsertStage': _onPluginEvent(raw); break;
+      case 'pluginSlotChannels': _onPluginEvent(raw); break;
+      case 'pluginSlotEditorResult': _onPluginEvent(raw); break;
+      case 'componentLatency': _onPluginEvent(raw); break;
+      case 'pluginSlotPresetSaved': _onPluginEvent(raw); break;
+      case 'pluginSlotPresetLoaded': _onPluginEvent(raw); break;
+      case 'outRecovering': _onBackendStatus(raw); break;
+      case 'outRecovered': _onBackendStatus(raw); break;
+      case 'asioPayloadTruncated': _onBackendStatus(raw); break;
+      default:
+        // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
+        // 绝不 notifyListeners()，未知事件不应引发 UI 重建。
+        dbgLog('state_events: unhandled evt=${raw['evt']}');
         break;
-      case 'linuxstatus':
-        _onIsoLifecycle(raw);
-        break;
-      case 'ready':
-        _onIsoLifecycle(raw);
-        break;
-      case 'params':
-        _onParams(raw);
-        break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onMiscEvent(Map raw) {
+    switch (raw['evt'] as String) {
       case 'arbmag':
         arbmagNodeCount = (raw['nodes'] as int?) ?? 0;
         arbmagReady = (raw['ready'] as int?) == 1;
@@ -103,7 +157,6 @@ extension StateEvents on AppModel {
           });
         }
         _notifyUi();
-        break;
       case 'liveprog':
         lpStatus = raw['status'] as int;
         if (lpStatus == 1) lpError = null;
@@ -111,31 +164,14 @@ extension StateEvents on AppModel {
           scheduleLiveprogProbe(multichannel: false, immediate: true);
         }
         _notifyUi();
+      default:
         break;
-      case 'fatal':
-        _onIsoLifecycle(raw);
-        break;
-      case 'wasapiLost':
-        _onBackendStatus(raw);
-        break;
-      case 'wasapiError':
-        _onBackendStatus(raw);
-        break;
-      case 'localBackendState':
-        _onIsoLifecycle(raw);
-        break;
-      case 'state':
-        _onIsoLifecycle(raw);
-        break;
-      case 'playing':
-        _onIsoLifecycle(raw);
-        break;
-      case 'sourceStartFailed':
-        _onIsoLifecycle(raw);
-        break;
-      case 'sourcepos':
-        _onIsoLifecycle(raw);
-        break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onParamResult(Map raw) {
+    switch (raw['evt'] as String) {
       case 'paramResult':
         final rc = raw['rc'] as int;
         final id = raw['id'] as String;
@@ -188,11 +224,11 @@ extension StateEvents on AppModel {
             lpError = lastGuard!.message;
             eventSeq.value = ++_guardSeq;
             _notifyUi();
-            break;
+            return;
           }
           // 同因抑制（见 _admitEngineEvent）：批量路径下同一拒绝会连成
           // 串 SnackBar；窗口内只提示第一次。
-          if (!_admitEngineEvent('guard|$id|$msg')) break;
+          if (!_admitEngineEvent('guard|$id|$msg')) return;
           lastGuard = GuardRejection(id, msg, rc);
           eventSeq.value = ++_guardSeq;
           _notifyUi();
@@ -200,131 +236,7 @@ extension StateEvents on AppModel {
           // IR 加载成功 → 回读 meta（frames/channels/srcRate/peak）
           _toIso?.send({'cmd': 'getParams'});
         }
-        break;
-      case 'apotelemetry':
-        _onTelemetry(raw);
-        break;
-      case 'enginevalues':
-        _onTelemetry(raw);
-        break;
-      case 'viz':
-        _onViz(raw);
-        break;
-      case 'error':
-        _onIsoLifecycle(raw);
-        break;
-      case 'vbstatus':
-        _onBackendStatus(raw);
-        break;
-      case 'asiostatus':
-        _onBackendStatus(raw);
-        break;
-      case 'capturestatus':
-        _onBackendStatus(raw);
-        break;
-      case 'vaiostatus':
-        _onBackendStatus(raw);
-        break;
-      case 'vaiodetect':
-        _onBackendStatus(raw);
-        break;
-      case 'asiodrivers':
-        _onBackendStatus(raw);
-        break;
-      case 'pluginScanProgress':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginScanned':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginList':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginLoaded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginUnloaded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginBypass':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginPdc':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginPdcSync':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginStatus':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotLoaded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotBusy':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginProbeCrashed':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginProbeTimeout':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginProbeExpanded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotUnloaded':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotBypass':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotStatus':
-        _onPluginEvent(raw);
-        break;
-      case 'apoPluginStatus':
-        _onPluginEvent(raw);
-        break;
-      case 'apoPluginStateResult':
-        _onPluginEvent(raw);
-        break;
-      case 'apoBaselineResult':
-        _onPluginEvent(raw);
-        break;
-      case 'apoRestoreResult':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotInsertStage':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotChannels':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotEditorResult':
-        _onPluginEvent(raw);
-        break;
-      case 'componentLatency':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotPresetSaved':
-        _onPluginEvent(raw);
-        break;
-      case 'pluginSlotPresetLoaded':
-        _onPluginEvent(raw);
-        break;
-      case 'outRecovering':
-        _onBackendStatus(raw);
-        break;
-      case 'outRecovered':
-        _onBackendStatus(raw);
-        break;
-      case 'asioPayloadTruncated':
-        _onBackendStatus(raw);
-        break;
       default:
-        // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
-        // 绝不 notifyListeners()，未知事件不应引发 UI 重建。
-        dbgLog('state_events: unhandled evt=${raw['evt']}');
         break;
     }
   }
