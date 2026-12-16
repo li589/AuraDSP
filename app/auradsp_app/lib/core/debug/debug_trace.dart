@@ -515,7 +515,7 @@ class DebugTrace {
           'dpr': _dprOf(context),
         },
       );
-    } catch (_) {
+    } catch (e) {
       // swallow: 滚动录制失败不得影响滚动本身（仅诊断数据丢失）
     }
   }
