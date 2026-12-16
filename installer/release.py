@@ -272,7 +272,8 @@ def stage_delivery(out_root: Path, round_no: int,
 
 def publish_delivery(out_root: Path, round_no: int, items: list[DeliveryItem],
                      plan: PlatformPlan, *, note_payload: dict | None = None,
-                     ver: dict[str, str] | None = None) -> DeliveryResult:
+                     ver: dict[str, str] | None = None,
+                     signature_mode: str | None = None) -> DeliveryResult:
     """staging 内完成全部交付工作和自检，再以一次 rename 原子发布。
 
     任一步失败都保留 staging 供诊断，并原样传播异常；正式目录已存在时
@@ -292,7 +293,14 @@ def publish_delivery(out_root: Path, round_no: int, items: list[DeliveryItem],
     try:
         result.note = write_note(result.dir, round_no, note_payload or {})
         ui_step("封装自检")
-        plan.post_check(result.files, ver if ver is not None else {})
+        post_ver = ver if ver is not None else {}
+        if signature_mode is None:
+            # 兼容既有 PlatformPlan 测试替身/外部实现：未显式指定时仍走
+            # 两参数契约；只有需要转发模式时才使用可选第三参数。
+            plan.post_check(result.files, post_ver)
+        else:
+            plan.post_check(result.files, post_ver,
+                            signature_mode=signature_mode)
     except BaseException:
         log(f"release: 发布自检失败，staging 保留于 {result.dir} 供诊断")
         raise
@@ -450,6 +458,7 @@ def _main_impl(argv: list[str]) -> int:
             "generated_by": "installer/release.py",
         },
         ver=ver,
+        signature_mode=args.signature_mode,
     )
     dest = result.dir
     compare_with_previous_round(args.out_root, round_no, result.files)

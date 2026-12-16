@@ -201,15 +201,19 @@ class _ConvolverCard extends StatelessWidget {
     // 界面（多目录管理 + 内置目录带锁不可移除 + 搜索）。
     final picked = await showResourceLibraryDialog(
       context: context,
+      model: model,
+      initialPath: model.convIrPath,
       spec: ResourceLibrary.specFor(
         kind: 'convolver',
         extensions: const ['.irs', '.wav', '.flac'],
-        maxFileBytes: ResourceLimits.convolutionBytes,
+        maxFileBytes: ResourceLimits.fileGateBytes(
+          model.config.maxFileSizeMb,
+        ),
         displayName: l.convIrTitle,
       ),
     );
     if (picked != null) {
-      model.loadConvolverIr(picked.path);
+      model.loadConvolverIr(picked.path, rememberOnSuccess: true);
     }
   }
 }

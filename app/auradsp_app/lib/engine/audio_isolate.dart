@@ -44,6 +44,8 @@ import 'isolate/capture_viz_freshness.dart';
 import 'isolate/idle_viz_gate.dart';
 import 'isolate/capture_resample.dart';
 import 'isolate/handle_lifetime.dart';
+import 'isolate/bridge_file_transport.dart';
+import 'isolate/vaio_format_sync.dart';
 import 'local_channel_policy.dart';
 import 'seqlock_seq.dart';
 
@@ -97,7 +99,8 @@ typedef PluginProbeFn = int Function(
     Pointer<Uint8> out,
     int outCap,
     Pointer<Uint8> err,
-    int errCap);
+  int errCap,
+);
 
 /// [probePluginPath] 的扩容阶梯本体：探针函数作参，生产传引擎导出、
 /// 测试传假引擎（TST2-21——阶梯此前只有函数体字样守卫，因为
@@ -165,8 +168,7 @@ typedef PluginProbeFn = int Function(
   AuraDspLib l,
   Pointer<Void> h,
   String path,
-) =>
-    probePluginWith(l.pluginProbe, h, path);
+) => probePluginWith(l.pluginProbe, h, path);
 
 /// 慢插件 FFI 的离线程执行体（2026-12-09 ③）：probe 宿主往返、编辑器
 /// 开关、预设存取都是同步阻塞调用（实测 showEditor 约 238ms、probe 慢
@@ -284,9 +286,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   int bridgeFileCh = 2;
   int bridgeFileRate = 0;
   int bridgeFileFrames = 0;
-  int bridgeFileBaseFrame = 0;
-  int bridgeFileStartedAtMs = 0;
-  bool bridgeFilePaused = false;
+  final bridgeTransport = BridgeFileTransportState();
+  // 每次 source 命令独立递增；playing/sourcepos/error 原样带回主 isolate，
+  // 使旧源的同步失败/迟到回执不能回滚并发的新源。
+  int sourceRequestId = 0;
   bool bypass = false;
   // 5.1 直通（Phase 2）：file 源 raw 多声道绕开引擎直出（输出 untouched；
   // 引擎仍照常跑 fold 版供 viz/电平表，零额外开销）。设备声道不足时自动回落 fold。
@@ -332,6 +335,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   String vaioRetryEndpoint = '';
   bool vaioRetryMirror = true; // 本地监听门默认开（2026-11-23 B 案）
   bool vaioRetryOutputVaio = false; // 2×2 输出轴重试快照（r65 S2）
+  // 最近一次 VAIO 心跳的真实环/输出率与引擎声道。status 约 1s 刷新；
+  // 超过 5s 未更新即视为未知，不把旧率套到重启后的桥/环上。
+  // 这些字段由启动/停止/状态轮询和泵同步共用，必须位于 isolate 作用域。
+  var vaioBridgeRingRate = 0;
+  var vaioBridgeOutputRate = 0;
+  var vaioBridgeEngineCh = 0;
+  var vaioBridgeRateAtMs = 0;
+  // 捕获端点同步的成功快照/失败退避；桥 start/stop 时 reset。
+  final vaioSync = VaioFormatSyncState();
+  var lastVaioSyncCheckMs = 0;
   // 桥模式共用诊断/节流状态（P1：同一时刻只有一个后端出声，不再按后端各一份）。
   bool bridgeVizNullLogged = false;
   bool bridgeNoCbLogged = false;
@@ -721,7 +734,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final ptr = malloc<Float>(pcm.length);
     try {
       ptr.asTypedList(pcm.length).setAll(0, pcm);
-      return b.testStart(3, pcm: ptr, frames: pcm.length ~/ 2, ch: 2, rate: rate);
+      return b.testStart(
+        3,
+        pcm: ptr,
+        frames: pcm.length ~/ 2,
+        ch: 2,
+        rate: rate,
+      );
     } finally {
       malloc.free(ptr);
     }
@@ -731,33 +750,77 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 此前丢弃返回值——-1…-5 全静默，失败后仍发 `playing: true`，界面显示
   /// 在播、实际无声。rc == null（无桥/无源）不算失败；返回 true = 已上报，
   /// 调用方须跳过 playing 回执与该源的状态更新。
-  bool reportBridgeTestStart(String what, int? rc) {
+  bool reportBridgeTestStart(
+    String what,
+    int? rc, {
+    int? requestId,
+    bool sourceStartFailure = false,
+  }) {
     if (rc == null || rc == 0) return false;
     dbgLog('bridge test source ($what): start failed rc=$rc');
-    send({'evt': 'error', 'msg': '测试音启动失败（$what，桥返回 $rc）'});
+    send({
+      'evt': 'error',
+      'msg': '测试音启动失败（$what，桥返回 $rc）',
+      'sourceReqId': ?requestId,
+    });
+    if (sourceStartFailure && requestId != null) {
+      send({
+        'evt': 'sourceStartFailed',
+        'sourceReqId': requestId,
+        'ratio': 0.0,
+      });
+    }
     return true;
   }
 
-  /// 桥文件当前位置估算（帧）：基点 + 墙钟流逝（桥泵按内容
-  /// 采样率消费，与 FillTestSignalN 同口径）；循环取模。桥
-  /// 状态不回测试游标，估算是桥侧传输位置的唯一来源。
-  int bridgeFilePositionFrames() {
-    if (bridgeFileFrames <= 0 || bridgeFileRate <= 0) return 0;
-    if (bridgeFilePaused) return bridgeFileBaseFrame % bridgeFileFrames;
-    final elapsedMs =
-        DateTime.now().millisecondsSinceEpoch - bridgeFileStartedAtMs;
-    final adv = (elapsedMs * bridgeFileRate) ~/ 1000;
-    return (bridgeFileBaseFrame + adv) % bridgeFileFrames;
+  /// 文件解码/ASIO 热切等尚未进入 testStart 的起播失败，同样必须让
+  /// 主 isolate 撤销本次乐观 playing/sourceKind；request id 防止误伤
+  /// 失败返回前已经启动的新源。
+  void reportSourceStartFailure(int requestId, String msg) {
+    send({'evt': 'error', 'msg': msg, 'sourceReqId': requestId});
+    send({'evt': 'sourceStartFailed', 'sourceReqId': requestId, 'ratio': 0.0});
   }
 
+  /// 桥起播失败后尽量停掉旧测试源/半初始化注入；stop 本身失败不能
+  /// 覆盖原始启动错误，也不能据此声称桥已静音。
+  void stopBridgeAfterStartFailure(AudioBridgeCommon bridge) {
+    try {
+      final rc = bridge.testStop();
+      if (rc != 0) dbgLog('bridge test source rollback stop rc=$rc');
+    } catch (e, st) {
+      swallowThrottled(e, st, 'bridge-test-start-rollback');
+    }
+  }
+
+  bool reportBridgeTransportFailure(String what, int? rc) {
+    if (rc == null || rc == 0) return false;
+    dbgLog('bridge file $what failed rc=$rc');
+    send({
+      'evt': 'error',
+      'msg': '文件$what失败（桥返回 $rc）',
+      'sourceReqId': sourceRequestId,
+    });
+    return true;
+  }
+
+  /// 桥文件当前位置估算（帧）：已提交基点 + 墙钟流逝（桥泵按内容
+  /// 采样率消费，与 FillTestSignalN 同口径）；循环取模。桥状态不回
+  /// 测试游标，估算是桥侧传输位置的唯一来源，不是原生真实位置。
+  int bridgeFilePositionFrames() => bridgeTransport.positionFrames(
+    totalFrames: bridgeFileFrames,
+    sampleRate: bridgeFileRate,
+    nowMs: DateTime.now().millisecondsSinceEpoch,
+  );
+
   /// 桥文件按帧偏移重注入（暂停恢复/定位共用）。返回值同 injectBridgeWave：
-  /// null = 无桥/无数据；0 = 已开始；其余 = 未开始，注入基点不更新。
+  /// null = 无桥/无数据；0 = 已开始；其余 = 未开始。调用方只在 rc==0 后
+  /// 提交新的传输基点，失败时保留原 paused/baseFrame/startedAt。
   int? injectBridgeFileAt(int fromFrame) {
     final b = bridgeManager.active;
     final data = bridgeFileData;
     if (b == null || data == null || bridgeFileFrames <= 0) return null;
     final ch = bridgeFileCh;
-    final start = fromFrame.clamp(0, bridgeFileFrames - 1);
+    final start = fromFrame.clamp(0, bridgeFileFrames - 1).toInt();
     final frames = bridgeFileFrames - start;
     final view = Float32List.sublistView(
       data,
@@ -765,29 +828,32 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       (start + frames) * ch,
     );
     final ptr = malloc<Float>(view.length);
-    int rc;
     try {
       ptr.asTypedList(view.length).setAll(0, view);
-      rc = b.testStart(3, pcm: ptr, frames: frames, ch: ch, rate: bridgeFileRate);
+      return b.testStart(
+        3,
+        pcm: ptr,
+        frames: frames,
+        ch: ch,
+        rate: bridgeFileRate,
+      );
     } finally {
       malloc.free(ptr);
     }
-    if (rc != 0) return rc;
-    bridgeFileBaseFrame = start;
-    bridgeFileStartedAtMs = DateTime.now().millisecondsSinceEpoch;
-    return rc;
   }
 
   /// 测试源位置回执（状态层驱动进度条与暂停态呈现）：本地
-  /// 取 FileSource 真游标，桥取墙钟估算。
+  /// 取 FileSource 真游标，桥取墙钟估算。所有回执带当前 source 请求
+  /// id；主 isolate 据此丢弃被新源取代的旧事件。
   void sendSourcePos() {
     if (bridgeManager.active != null && bridgeFileData != null) {
       send({
         'evt': 'sourcepos',
+        'sourceReqId': sourceRequestId,
         'ratio': bridgeFileFrames <= 0
             ? 0.0
             : bridgeFilePositionFrames() / bridgeFileFrames,
-        'paused': bridgeFilePaused,
+        'paused': bridgeTransport.paused,
       });
       return;
     }
@@ -795,6 +861,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     if (fs != null) {
       send({
         'evt': 'sourcepos',
+        'sourceReqId': sourceRequestId,
         'ratio': fs.positionRatio,
         'paused': filePaused,
       });
@@ -1179,6 +1246,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       swallow(e, st);
     }
     bridgeManager.clearActive(vaio!);
+    // 下一次 VAIO 会话是新的桥/环实例，即使目标格式相同也要重新确认
+    // 捕获端点，不能沿用上一会话的成功快照或失败退避。
+    vaioSync.reset();
+    vaioBridgeRingRate = 0;
+    vaioBridgeOutputRate = 0;
+    vaioBridgeEngineCh = 0;
+    vaioBridgeRateAtMs = 0;
     vaioOutputEndpointInUse = '';
     vaioMirrorInUse = false;
     vaioOutputVaioInUse = false;
@@ -1282,6 +1356,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
     vaioRetryPending = false;
     source = null;
+    vaioSync.reset();
+    vaioBridgeRingRate = 0;
+    vaioBridgeOutputRate = 0;
+    vaioBridgeEngineCh = 0;
+    vaioBridgeRateAtMs = 0;
     bridgeManager.switchTo('vaio', vaio!);
     // 回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行）。
     bridgeManager.replaySession(
@@ -1303,6 +1382,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     bridgeStatusPollAt = DateTime.now().millisecondsSinceEpoch;
     bridgeStatusAt = bridgeStatusPollAt;
     final st = vaio!.status();
+    if (st != null) {
+      vaioBridgeRingRate = (st['ringSr'] as num?)?.toInt() ?? 0;
+      vaioBridgeOutputRate = (st['sr'] as num?)?.toInt() ?? 0;
+      vaioBridgeEngineCh = (st['channels'] as num?)?.toInt() ?? 0;
+      vaioBridgeRateAtMs = DateTime.now().millisecondsSinceEpoch;
+    }
     send({'evt': 'vaiostatus', ...?st, 'running': true});
   }
 
@@ -1429,11 +1514,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       m['_loadGen'] = loadGen;
       try {
         final hAddr = handle.address;
-        final r = await handleLifetime.track(() => _pluginFfiOffThread({
+        final r = await handleLifetime.track(
+          () => _pluginFfiOffThread({
               'op': 'probe',
               'handle': hAddr,
               'path': m['path'] as String,
-            }));
+          }),
+        );
         m['_probeOk'] = r['ok'];
         m['_probePlugins'] = r['plugins'];
         m['_probeErr'] = r['err'];
@@ -2090,10 +2177,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           }
         case 'source':
           final kind = m['kind'] as String;
+          final requestId = (m['sourceReqId'] as num?)?.toInt();
+          sourceRequestId = requestId ?? sourceRequestId + 1;
           // 新源命令一律自未暂停态起（第四十四轮 S4）：暂停是
           // 独立 sourcepause 命令，不随源切换残留。
           filePaused = false;
-          bridgeFilePaused = false;
+          bridgeTransport.reset();
+          bridgeWaveDebounce?.cancel();
+          bridgeFileData = null;
+          bridgeWave = null;
           // 桥模式：测试源走桥注入（自动静音桥输入），isolate 本地 source 保持空。
           // P1：VB/ASIO/VAIO 同构部分收敛为一份；ASIO 多声道（B2c）与热切保留
           // 专属分支，行为与旧三份一致。
@@ -2135,7 +2227,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 }
               }
               if (decoded == null) {
-                send({'evt': 'error', 'msg': '$label模式文件解析失败'});
+                reportSourceStartFailure(sourceRequestId, '$label模式文件解析失败');
+                break;
               } else {
                 if (isAsio) {
                   if (ch != asioCh) {
@@ -2152,7 +2245,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       channels: ch,
                     );
                     if (!bridgeManager.isActive('asio') || ab == null) {
-                      send({'evt': 'error', 'msg': 'ASIO多声道重启失败'});
+                      reportSourceStartFailure(sourceRequestId, 'ASIO多声道重启失败');
                       break;
                     }
                   }
@@ -2174,37 +2267,62 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 }
                 // 桥拒绝启动（如 WIN-03 的 -5 排空超时）：不更新文件源状态、
                 // 不发 playing 回执——error 事件已由上报处发出。
-                if (reportBridgeTestStart('文件', rc)) break;
-                // 第四十四轮 S4：缓存解码 PCM 供暂停/定位（偏
-                // 移重注入）；波形态清零（互斥：文件源接管）。
+                if (reportBridgeTestStart(
+                  '文件',
+                  rc,
+                  requestId: sourceRequestId,
+                  sourceStartFailure: true,
+                )) {
+                  stopBridgeAfterStartFailure(srcBridge);
+                  break;
+                }
+                // 仅原生启动成功后缓存/提交传输状态；失败不得留下
+                // “新文件已在播”的 baseFrame/缓存。
                 bridgeWave = null;
                 bridgeFileData = decoded.data;
                 bridgeFileCh = ch;
                 bridgeFileRate = decoded.sampleRate;
                 bridgeFileFrames = n;
-                bridgeFileBaseFrame = 0;
-                bridgeFileStartedAtMs = DateTime.now().millisecondsSinceEpoch;
+                bridgeTransport.commitStart(
+                  0,
+                  DateTime.now().millisecondsSinceEpoch,
+                );
                 sendSourcePos();
               }
             } else if (tk == 1) {
               // 第四十四轮 S4：桥内生成器只有固定 440 正弦，
               // 波形/频率/扫频一律走 isolate 渲染注入（kind3
               // 语义）；粉噪仍走桥原生 kind2（无参数）。
-              bridgeFileData = null;
               bridgeWave = {
                 'shape': (m['wave'] as String?) ?? 'sine',
                 'freq': (m['freq'] as num?)?.toDouble() ?? 440,
                 'sweep': m['sweep'] == true,
               };
-              if (reportBridgeTestStart('波形', injectBridgeWave())) break;
+              if (reportBridgeTestStart(
+                '波形',
+                injectBridgeWave(),
+                requestId: sourceRequestId,
+                sourceStartFailure: true,
+              )) {
+                stopBridgeAfterStartFailure(srcBridge);
+                break;
+              }
             } else if (tk != 0) {
-              bridgeWave = null;
-              bridgeFileData = null;
-              if (reportBridgeTestStart('测试音', srcBridge.testStart(tk))) {
+              if (reportBridgeTestStart(
+                '测试音',
+                srcBridge.testStart(tk),
+                requestId: sourceRequestId,
+                sourceStartFailure: true,
+              )) {
+                stopBridgeAfterStartFailure(srcBridge);
                 break;
               }
             }
-            send({'evt': 'playing', 'playing': true});
+            send({
+              'evt': 'playing',
+              'playing': true,
+              'sourceReqId': sourceRequestId,
+            });
             break;
           }
           if (srcBridge != null) {
@@ -2224,9 +2342,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (PlatformProfile.isLinux && kind != 'stop') {
             linuxModes.userSourceStarted();
           }
+          // 同步解码/构造期间泵不会并发执行；先移除旧源，确保新文件
+          // 解码失败后不会继续播放旧源而回执却是 playing=false。
+          source = null;
           switch (kind) {
             case 'stop':
-              source = null;
               break;
             case 'tone':
               source = WaveSource(
@@ -2242,14 +2362,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               final fpath = m['path'] as String;
               if (fpath.toLowerCase().endsWith('.mp3')) {
                 if (lib == null) {
-                  send({'evt': 'error', 'msg': 'MP3 解码需要引擎在线'});
+                  reportSourceStartFailure(sourceRequestId, 'MP3 解码需要引擎在线');
                 } else {
                   final mp = decodeMp3File(lib, fpath);
                   if (mp == null) {
-                    send({
-                      'evt': 'error',
-                      'msg': 'MP3 解析失败（文件损坏/不支持或超 64MB 上限）',
-                    });
+                    reportSourceStartFailure(
+                      sourceRequestId,
+                      'MP3 解析失败（文件损坏/不支持或超 64MB 上限）',
+                    );
                   } else {
                     source = FileSource(mp.data, mp.sampleRate)..fileCh = 2;
                   }
@@ -2257,10 +2377,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               } else {
                 final w = decodeWavFile(fpath);
                 if (w == null) {
-                  send({
-                    'evt': 'error',
-                    'msg': 'WAV 解析失败（仅支持 PCM 16/24/32 与 float32）',
-                  });
+                  reportSourceStartFailure(
+                    sourceRequestId,
+                    'WAV 解析失败（仅支持 PCM 16/24/32 与 float32）',
+                  );
                 } else {
                   // fold 版常驻（引擎/viz/桥）；raw 版按需（≤8ch 才有，直通用）。
                   final r = w.channels > 2
@@ -2284,6 +2404,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             'evt': 'playing',
             'playing': source != null,
             'srcCh': fs0?.fileCh ?? 2,
+            'sourceReqId': sourceRequestId,
           });
           break;
         case 'sourceparam':
@@ -2304,26 +2425,44 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               'sweep': (m['sweep'] as bool?) ?? bridgeWave!['sweep'],
             };
             bridgeWaveDebounce?.cancel();
-            bridgeWaveDebounce = Timer(
-              const Duration(milliseconds: 200),
-              () => reportBridgeTestStart('波形', injectBridgeWave()),
+            final waveRequestId = sourceRequestId;
+            bridgeWaveDebounce = Timer(const Duration(milliseconds: 200), () {
+              // 换源/停止会取消定时器；已入队的旧回调仍须复验请求代际，
+              // 不得在新文件/新源之后重新注入旧波形。
+              if (waveRequestId != sourceRequestId || bridgeWave == null) {
+                return;
+              }
+              reportBridgeTestStart(
+                '波形',
+                injectBridgeWave(),
+                requestId: waveRequestId,
             );
+            });
           }
           break;
         case 'sourcepause':
           {
             final paused = m['paused'] == true;
             if (bridgeManager.active != null && bridgeFileData != null) {
-              if (paused && !bridgeFilePaused) {
-                bridgeFileBaseFrame = bridgeFilePositionFrames();
-                bridgeFilePaused = true;
-                bridgeManager.active!.testStop();
-              } else if (!paused && bridgeFilePaused) {
-                bridgeFilePaused = false;
-                reportBridgeTestStart(
-                  '文件',
-                  injectBridgeFileAt(bridgeFileBaseFrame),
-                );
+              final b = bridgeManager.active!;
+              if (paused && !bridgeTransport.paused) {
+                final frame = bridgeFilePositionFrames();
+                final rc = b.testStop();
+                // 仅成功才冻结；失败时桥可能仍在播，startedAt/baseFrame
+                // 保持连续，UI 回执仍为 playing。
+                if (!bridgeTransport.completePause(rc, frame)) {
+                  reportBridgeTransportFailure('暂停', rc);
+                }
+              } else if (!paused && bridgeTransport.paused) {
+                final resumeFrame = bridgeTransport.baseFrame;
+                final rc = injectBridgeFileAt(resumeFrame);
+                if (!bridgeTransport.completeStart(
+                  rc,
+                  resumeFrame,
+                  DateTime.now().millisecondsSinceEpoch,
+                )) {
+                  reportBridgeTransportFailure('恢复', rc);
+                }
               }
               sendSourcePos();
             } else {
@@ -2338,13 +2477,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 .clamp(0.0, 1.0)
                 .toDouble();
             if (bridgeManager.active != null && bridgeFileData != null) {
-              bridgeFileBaseFrame = (ratio * bridgeFileFrames).round();
-              if (!bridgeFilePaused) {
-                reportBridgeTestStart(
-                  '文件',
-                  injectBridgeFileAt(bridgeFileBaseFrame),
-                );
+              final frame = (ratio * bridgeFileFrames)
+                  .round()
+                  .clamp(0, bridgeFileFrames - 1)
+                  .toInt();
+              if (bridgeTransport.paused) {
+                // 暂停时没有原生流需要重注入；仅更新下次恢复的起点。
+                bridgeTransport.commitPausedSeek(frame);
+              } else {
+                final rc = injectBridgeFileAt(frame);
+                if (!bridgeTransport.completeStart(
+                  rc,
+                  frame,
+                  DateTime.now().millisecondsSinceEpoch,
+                )) {
+                  reportBridgeTransportFailure('定位', rc);
+                }
               }
+              // 失败时发送旧 baseFrame/paused，纠正主 isolate 的乐观定位。
               sendSourcePos();
             } else if (source is FileSource) {
               (source as FileSource).seekRatio(ratio);
@@ -2819,15 +2969,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               }
               final scanLib = lib;
               final scanHandle = handle;
-              unawaited(handleLifetime
-                  .track(() => _scanChunked(
+              unawaited(
+                handleLifetime
+                    .track(
+                      () => _scanChunked(
                         lib: scanLib,
                         handle: scanHandle,
                         dir: scanDir,
                         deep: deep,
                         send: send,
-                      ))
-                  .whenComplete(handleLifetime.releaseScan));
+                      ),
+                    )
+                    .whenComplete(handleLifetime.releaseScan),
+              );
             }
             break;
           }
@@ -2998,7 +3152,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             if (l != null && h != null) {
               slotLoadInFlight.add(slot);
-              unawaited(handleLifetime.track(() async {
+              unawaited(
+                handleLifetime.track(() async {
                 // N1 异步中转（2026-11-23 用户裁定）：APO 激活时，
                 // 插件文件先异步中转再开始影子加载——复制全程落在
                 // 槽位忙态（加载动画）窗口内，且不冻结事件循环。
@@ -3006,19 +3161,26 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 // 同口径）：沿用插件槽位终态事件并携带明确原因，镜像
                 // 保持空，绝不下发原始路径。
                 if (apoPluginPublisher.active) {
-                  final transit = await apoPluginPublisher.preparePluginTransit(
-                    path,
-                  );
+                    final transit = await apoPluginPublisher
+                        .preparePluginTransit(path);
                   if (transit.path == null) {
                     pluginMirror[slot] = PluginSlotCfg();
                     slotLoadInFlight.remove(slot);
-                    send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
+                      send({
+                        'evt': 'pluginSlotBusy',
+                        'slot': slot,
+                        'busy': true,
+                      });
                     send({
                       'evt': 'pluginSlotLoaded',
                       'slot': slot,
                       'path': path,
                       'rc': 0,
-                      'status': AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
+                        'status': AuraDspLib.pluginSlotGetStatusJson(
+                          l,
+                          h,
+                          slot,
+                        ),
                       'errorMessage': transit.errorMessage,
                       'stage': 3,
                       'busy': false,
@@ -3034,7 +3196,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 // 预检已在本 case 开头完成（两条加载路径共用，见上），
                 // 这里只消费它的结果：loadId 已按「请求 id → 包内第一条」
                 // 的规则定好，展开事件也已发出。
-                final rc = await _slotLoadAsync(l, h, slot, path, loadId, send);
+                  final rc = await _slotLoadAsync(
+                    l,
+                    h,
+                    slot,
+                    path,
+                    loadId,
+                    send,
+                  );
                 if (rc == 1) {
                   pluginMirror[slot]
                     ..loaded = true
@@ -3079,7 +3248,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 } catch (e) {
                   dbgLog('plugin: pdc sync read failed: $e');
                 }
-              }));
+                }),
+              );
             }
             break;
           }
@@ -3267,12 +3437,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 在事件循环上跑会冻住音频泵。结果事件在 worker 完成时回发。
               final hAddr = handle.address;
               unawaited(
-                handleLifetime.track(() => _pluginFfiOffThread({
+                handleLifetime
+                    .track(
+                      () => _pluginFfiOffThread({
                   'op': 'showEditor',
                   'handle': hAddr,
                   'slot': slot,
                   'title': title,
-                })).then(
+                      }),
+                    )
+                    .then(
                   (r) => send({
                     'evt': 'pluginSlotEditorResult',
                     'slot': slot,
@@ -3311,11 +3485,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 离线程（2026-12-09 ③）：同 showEditor，关闭走 worker。
               final hAddr = handle.address;
               unawaited(
-                handleLifetime.track(() => _pluginFfiOffThread({
+                handleLifetime
+                    .track(
+                      () => _pluginFfiOffThread({
                   'op': 'closeEditor',
                   'handle': hAddr,
                   'slot': slot,
-                })).then(
+                      }),
+                    )
+                    .then(
                   (r) => send({
                     'evt': 'pluginSlotEditorResult',
                     'slot': slot,
@@ -3454,12 +3632,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 离线程（2026-12-09 ③）：状态抓取慢时不冻音频泵。
               final hAddr = handle.address;
               unawaited(
-                handleLifetime.track(() => _pluginFfiOffThread({
+                handleLifetime
+                    .track(
+                      () => _pluginFfiOffThread({
                   'op': 'savePreset',
                   'handle': hAddr,
                   'slot': slot,
                   'path': path,
-                })).then(
+                      }),
+                    )
+                    .then(
                   (r) => send({
                     'evt': 'pluginSlotPresetSaved',
                     'slot': slot,
@@ -3512,12 +3694,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 离线程（2026-12-09 ③）：状态应用+回读都走 worker。
               final hAddr = handle.address;
               unawaited(
-                handleLifetime.track(() => _pluginFfiOffThread({
+                handleLifetime
+                    .track(
+                      () => _pluginFfiOffThread({
                   'op': 'loadPreset',
                   'handle': hAddr,
                   'slot': slot,
                   'path': path,
-                })).then(
+                      }),
+                    )
+                    .then(
                   (r) => send({
                     'evt': 'pluginSlotPresetLoaded',
                     'slot': slot,
@@ -3717,12 +3903,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   var outReinitAttempts = 0;
   var outReinitNextAt = 0;
   var pumpRounds = 0;
-  // WIN-21 后续：VAIO 捕获端点跟随引擎速率/声道。现有设置（采样率、
-  // channels.count/mode、输入/输出模式）变化后由泵每 500ms 检测一次，
-  // 不新增 UI 控件；COM 调用放到独立 isolate，避免卡音频泵。
-  var lastVaioSyncRate = 0;
-  var lastVaioSyncCh = 0;
-  var lastVaioSyncCheckMs = 0;
   var procRounds = 0;
   // 桥 viz 断流守卫（三桥共用：同一时刻只有一个后端出声）：桥引擎停产（VB
   // 退出/暂停无声/组 idle）时 vizRead 持续 null，之前是什么都不发，UI 永冻在
@@ -3832,32 +4012,79 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           final l = lib;
           final h = handle;
           if (l != null && h != null) {
-            final outRate = audioOut?.sampleRate ?? 0;
-            final rate = outRate > 0
-                ? outRate
-                : (engineRateHz > 0 ? engineRateHz.round() : 0);
-            var userCh = 2;
-            var userMode = 0;
+            final out = audioOut;
+            final localActive = out?.started == true;
+            final bridgeActive = bridgeManager.isActive('vaio');
+            final freshVaioStatus =
+                bridgeActive &&
+                vaioBridgeRateAtMs > 0 &&
+                nowSync - vaioBridgeRateAtMs <= 5000;
+            final rate = vaioSyncRate(
+              localOutputActive: bridgeManager.active == null && localActive,
+              localOutputRate: localActive ? out!.sampleRate : 0,
+              bridgeRingRate: freshVaioStatus ? vaioBridgeRingRate : 0,
+              bridgeOutputRate: freshVaioStatus ? vaioBridgeOutputRate : 0,
+            );
+            int? effectiveCh = bridgeActive ? null : engineChCount;
+            if (bridgeActive) {
+              // VAIO 原生自动/手动档位都直接决定桥引擎宽度，优先用心跳
+              // 真值；本地 handle 的影子值不代表桥内 countMode 决议。
+              // 单独用于格式同步，不污染离开桥后的本地 engineChCount。
+              if (freshVaioStatus &&
+                  (vaioBridgeEngineCh == 2 ||
+                      vaioBridgeEngineCh == 4 ||
+                      vaioBridgeEngineCh == 6 ||
+                      vaioBridgeEngineCh == 8)) {
+                effectiveCh = vaioBridgeEngineCh;
+              }
+            } else {
             try {
-              userCh = AuraDspLib.getInt(l, h, 'channels.count');
-              userMode = AuraDspLib.getInt(l, h, 'channels.mode');
+                final actualCh = AuraDspLib.getInt(l, h, 'channels.count');
+                if (actualCh == 2 ||
+                    actualCh == 4 ||
+                    actualCh == 6 ||
+                    actualCh == 8) {
+                  engineChCount = actualCh;
+                  effectiveCh = actualCh;
+                }
             } catch (e, st) {
-              // 读不到就沿用上面的默认值（2ch）；泵循环体内的 catch 按 D4-b
-              // 门禁必须限流留痕，不能静默吞掉。
+                // 读取失败保留最近已知实际宽度；不把 getInt 的负数错误码
+                // 当作多声道，也不盲目退回 2ch。
               swallowThrottled(e, st, 'vaio-sync');
             }
-            // channels.mode 0 = matrix（按 count），非 0 = stereo 等下混到 2ch。
-            final syncCh = (userMode == 0 && userCh > 2) ? 8 : 2;
-            if (rate > 0 &&
-                (rate != lastVaioSyncRate || syncCh != lastVaioSyncCh)) {
-              lastVaioSyncRate = rate;
-              lastVaioSyncCh = syncCh;
-              dbgLog('vaio sync start: rate=$rate ch=$syncCh');
+            }
+            // 0=矩阵、1=离散都按实际工作 count 决定捕获端点 2/8；
+            // 矩阵 count>2 同样需要 8ch，离散多声道不得降成 2ch。
+            final syncCh = vaioCaptureChannels(effectiveCh);
+            final syncRate = rate == null ? null : vaioCaptureRate(rate);
+            if (syncRate != null &&
+                syncCh != null &&
+                vaioSync.shouldAttempt(
+                  nowMs: nowSync,
+                  rate: syncRate,
+                  channels: syncCh,
+                )) {
+              dbgLog(
+                'vaio sync start: rate=$syncRate (actual=${rate ?? 0}) '
+                'ch=$syncCh',
+              );
+              var rc = -98;
               try {
-                final rc = AuraVaioBridge.syncFormatsDirect(rate, syncCh);
-                dbgLog('vaio sync done: rate=$rate ch=$syncCh rc=$rc');
+                rc = AuraVaioBridge.syncFormatsDirect(syncRate, syncCh);
+                dbgLog('vaio sync done: rate=$syncRate ch=$syncCh rc=$rc');
               } catch (e, st) {
                 swallowThrottled(e, st, 'vaio-sync');
+              }
+              if (rc == 0) {
+                vaioSync.onSuccess(rate: syncRate, channels: syncCh);
+              } else {
+                // -1 暂无端点/-2 设置失败/-98 加载失败都不提交快照；
+                // 有界指数退避后重试，避免每 500ms 刷 COM/日志。
+                vaioSync.onFailure(
+                  nowMs: nowSync,
+                  rate: syncRate,
+                  channels: syncCh,
+                );
               }
             }
           }
@@ -3997,6 +4224,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             final st = brc.status();
             if (st != null) {
+              if (backend == 'vaio') {
+                vaioBridgeRingRate = (st['ringSr'] as num?)?.toInt() ?? 0;
+                vaioBridgeOutputRate = (st['sr'] as num?)?.toInt() ?? 0;
+                vaioBridgeEngineCh = (st['channels'] as num?)?.toInt() ?? 0;
+                vaioBridgeRateAtMs = now;
+              }
               final evt = backend == 'vm'
                   ? 'vbstatus'
                   : (backend == 'asio' ? 'asiostatus' : 'vaiostatus');
@@ -4470,11 +4703,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         // APP1-01/02：destroy 前等持句柄在途任务（扫描/预检/编辑器/
         // 预设/槽任务）排空；超时宁可漏句柄，绝不 use-after-free。
         handleLifetime.beginClosing();
-        final drained = await handleLifetime
-            .waitDrained(const Duration(seconds: 10));
+        final drained = await handleLifetime.waitDrained(
+          const Duration(seconds: 10),
+        );
         if (!drained) {
-          dbgLog('shutdown: ${handleLifetime.inFlight} handle task(s) '
-              'still in flight; leaking engine handle instead of destroy');
+          dbgLog(
+            'shutdown: ${handleLifetime.inFlight} handle task(s) '
+            'still in flight; leaking engine handle instead of destroy',
+          );
         } else if (handle != null) {
           lib?.destroy(handle);
         }

@@ -156,6 +156,21 @@ class SignatureInfo:
     detail: str = ""
 
 
+def child_signing_env(env: dict[str, str] | None = None) -> dict[str, str]:
+    """返回保留父环境、并叠加有效签名值的子进程环境。
+
+    ``effective_signing_env`` 只含四个签名变量，不能直接拿去替换整个
+    ``os.environ``（否则 PATH/JAVA_HOME/ANDROID_HOME 都会丢失）。这里也不
+    删除父环境中的缺失变量：空值等价于未配置，保留它可避免改变既有行为。
+    """
+    merged, _origins = effective_signing_env(env)
+    child = dict(os.environ if env is None else env)
+    for name, value in merged.items():
+        if value:
+            child[name] = value
+    return child
+
+
 def signing_env_status(env: dict[str, str] | None = None) -> tuple[bool, list[str]]:
     """返回 (四变量是否齐备, 缺失变量名列表)。
 
@@ -266,13 +281,16 @@ def _first_match(pattern: str, text: str) -> str:
     return m.group(1).strip() if m else ""
 
 
-def verify_apk(path: Path, tool: list[str] | None = None) -> SignatureInfo:
+def verify_apk(path: Path, tool: list[str] | None = None,
+               env: dict[str, str] | None = None) -> SignatureInfo:
     """调用 apksigner 验签 APK；工具缺失时 available=False。"""
     tool = tool or find_apksigner()
     if not tool:
         return SignatureInfo(False, False, detail="apksigner 不可用（找不到 build-tools 或 java）")
+    run_kwargs = {"env": env} if env is not None else {}
     r = subprocess.run([*tool, "verify", "--print-certs", str(path)],
-                       capture_output=True, text=True, errors="replace")
+                       capture_output=True, text=True, errors="replace",
+                       **run_kwargs)
     out = (r.stdout or "") + (r.stderr or "")
     if r.returncode != 0:
         return SignatureInfo(True, False, detail=out.strip()[:400])
@@ -298,13 +316,16 @@ def verify_apk(path: Path, tool: list[str] | None = None) -> SignatureInfo:
     )
 
 
-def verify_aab(path: Path, tool: str | None = None) -> SignatureInfo:
+def verify_aab(path: Path, tool: str | None = None,
+               env: dict[str, str] | None = None) -> SignatureInfo:
     """用 jarsigner 验签 AAB（AAB 是 JAR 签名，不是 APK v2/v3）。"""
     tool = tool or find_jarsigner()
     if not tool:
         return SignatureInfo(False, False, detail="jarsigner 不可用（找不到 JDK）")
+    run_kwargs = {"env": env} if env is not None else {}
     r = subprocess.run([tool, "-verify", "-verbose", "-certs", str(path)],
-                       capture_output=True, text=True, errors="replace")
+                       capture_output=True, text=True, errors="replace",
+                       **run_kwargs)
     out = (r.stdout or "") + (r.stderr or "")
     unsigned = "jar is unsigned" in out.lower()
     if r.returncode != 0 or unsigned:
@@ -326,10 +347,10 @@ def verify_aab(path: Path, tool: str | None = None) -> SignatureInfo:
     )
 
 
-def verify_artifact(path: Path) -> SignatureInfo:
+def verify_artifact(path: Path, env: dict[str, str] | None = None) -> SignatureInfo:
     if path.suffix.lower() == ".aab":
-        return verify_aab(path)
-    return verify_apk(path)
+        return verify_aab(path, env=env)
+    return verify_apk(path, env=env)
 
 
 def describe(info: SignatureInfo) -> str:

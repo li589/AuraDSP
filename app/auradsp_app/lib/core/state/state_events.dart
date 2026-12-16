@@ -13,6 +13,13 @@ part of '../state.dart';
 const int _kEventDedupWindowMs = 5000;
 
 extension StateEvents on AppModel {
+  /// 旧 isolate/旧 source 的回执不得覆盖当前源。缺 id 的事件来自旧
+  /// isolate 或既有测试夹具，保持兼容；带 id 的事件严格匹配。
+  bool sourceEventIsCurrent(Map<dynamic, dynamic> raw) {
+    final id = (raw['sourceReqId'] as num?)?.toInt();
+    return id == null || id == _sourceReqId;
+  }
+
   /// viz 显示面全清零：频谱/输入谱/双声道电平/分级电平/GR 四表/
   /// 输入门控四表/逐声道规范形一并回落。第二十三轮抽出统一实现
   /// ——桥上升沿清零与数据源切换清零共用；旧实现三处上升沿口径
@@ -315,10 +322,13 @@ extension StateEvents on AppModel {
           _pendingRestartPush = false;
           send({'cmd': 'source51', 'value': source51Mode});
           if (sourceKind.isNotEmpty) {
+            // _restartIsolate 开始时已推进 id 并作废旧 isolate 回执；
+            // 这里沿用同一 id 重推，新 isolate 以此初始化。
             _sendVizProducerCommand({
               'cmd': 'source',
               'kind': sourceKind,
               'path': sourcePath.isEmpty ? null : sourcePath,
+              'sourceReqId': _sourceReqId,
               if (sourceKind == 'tone') 'wave': waveShape,
               if (sourceKind == 'tone') 'freq': waveFreq,
               if (sourceKind == 'tone') 'sweep': waveSweep,
@@ -426,6 +436,7 @@ extension StateEvents on AppModel {
         }
         convEnabled = (raw['convEnable'] as int) != 0;
         convReady = (raw['convReady'] as int) != 0;
+        confirmResourcePathReady(ParamId.convIrPath, convReady);
         // auto-bypass 的另一半：资源在此刻就绪且用户开关为开 → 立即生效，
         // 无需用户再拨一次开关。
         if (convReady && convEnabled) {
@@ -481,6 +492,7 @@ extension StateEvents on AppModel {
         } else if (ddcReadyRaw is bool) {
           ddcReady = ddcReadyRaw;
         }
+        confirmResourcePathReady(ParamId.ddcLoad, ddcReady);
         // auto-bypass 的另一半：资源此刻就绪且用户开关为开 → 立即生效。
         // 同样必须直接 send，绕开 _mirror 对 ddcOn 的回写（否则开关被翻回）。
         if (ddcReady && ddcOn && (raw['ddcEnable'] as int) == 0) {
@@ -981,15 +993,27 @@ extension StateEvents on AppModel {
         _notifyUi();
         break;
       case 'playing':
+        if (!sourceEventIsCurrent(raw)) break;
         playing = raw['playing'] as bool;
         if (raw['srcCh'] is int) {
           fileChannels = (raw['srcCh'] as int).clamp(1, 8);
         }
         _notifyUi();
         break;
+      case 'sourceStartFailed':
+        // 只回滚仍属于该请求的乐观状态。用户已切到新源/停止时，
+        // 旧请求失败既不能清 sourceKind，也不能改 playing。
+        if (!sourceEventIsCurrent(raw)) break;
+        playing = false;
+        sourceKind = '';
+        sourcePaused = false;
+        sourcePosRatio = (raw['ratio'] as num?)?.toDouble() ?? 0;
+        _notifyUi();
+        break;
       case 'sourcepos':
         // 测试源位置回执（第四十四轮 S4）：驱动文件进度条与
         // 暂停态呈现（本地真游标/桥墙钟估算，isolate 侧节流）。
+        if (!sourceEventIsCurrent(raw)) break;
         if (raw['ratio'] is num) {
           sourcePosRatio = (raw['ratio'] as num)
               .toDouble()
@@ -1023,6 +1047,20 @@ extension StateEvents on AppModel {
         // v3：脚本编译耗时回传（成功失败都记，供胶囊展示）
         if (id == ParamId.lpCode && raw['tookMs'] is int) {
           lpCompileMs = raw['tookMs'] as int;
+        }
+        final pendingLoads = _pendingResourcePathLoads[id];
+        if (pendingLoads != null && pendingLoads.isNotEmpty) {
+          if (rc != 0) {
+            pendingLoads.removeAt(0);
+          } else {
+            final request = pendingLoads.first;
+            pendingLoads.first = (
+              path: request.path,
+              remember: request.remember,
+              acked: true,
+            );
+          }
+          if (pendingLoads.isEmpty) _pendingResourcePathLoads.remove(id);
         }
         if (rc != 0) {
           final msg = (raw['msg'] as String?) ?? 'engine rc=$rc';
@@ -1080,13 +1118,19 @@ extension StateEvents on AppModel {
             apoFileStatusValid = true;
             changed = true;
           }
-          if (raw['convReady'] is bool && convReady != raw['convReady']) {
-            convReady = raw['convReady'] as bool;
-            changed = true;
+          if (raw['convReady'] is bool) {
+            final ready = raw['convReady'] as bool;
+            if (convReady != ready) {
+              convReady = ready;
+              changed = true;
+            }
           }
-          if (raw['ddcReady'] is bool && ddcReady != raw['ddcReady']) {
-            ddcReady = raw['ddcReady'] as bool;
-            changed = true;
+          if (raw['ddcReady'] is bool) {
+            final ready = raw['ddcReady'] as bool;
+            if (ddcReady != ready) {
+              ddcReady = ready;
+              changed = true;
+            }
           }
           if (changed) _notifyUi();
           break;

@@ -223,8 +223,11 @@ class LinuxPlan:
                                               names.delivery(mode), notes[mode]))
         return items
 
-    def post_check(self, files: list[Path], ver: dict[str, str]) -> None:
+    def post_check(self, files: list[Path], ver: dict[str, str],
+                   signature_mode: str | None = None) -> None:
         """INS-14：验内容不只验封装——版本、必需件、配置内容都核对。
+
+        signature_mode 仅 Android 的交付后 fail-closed 验签使用。
 
         未知文件名（含旧版本名）直接 die，不静默跳过；ver 缺失 die
         而不是 KeyError。错包/旧包穿不过自检才算自检。

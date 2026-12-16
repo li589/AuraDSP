@@ -91,15 +91,15 @@ void main() {
           .where((p) => p.startsWith('assets/milkdrop/'))
           .where((p) => p.toLowerCase().endsWith('.milk'))
           .toList();
-    expect(assets.length, greaterThanOrEqualTo(87));
+      expect(assets.length, greaterThanOrEqualTo(87));
       final staged = Directory(dir!)
           .listSync(recursive: true)
           .whereType<File>()
           .where((f) => f.path.toLowerCase().endsWith('.milk'))
           .length;
-    expect(staged, assets.length, reason: '清单中的每个预设都必须落盘');
+      expect(staged, assets.length, reason: '清单中的每个预设都必须落盘');
       expect(
-        Directory('$dir${Platform.pathSeparator}06_particles').existsSync(),
+        Directory('$dir${Platform.pathSeparator}07_particles').existsSync(),
         isTrue,
       );
       expect(
@@ -132,10 +132,14 @@ void main() {
       // 不再写死具体数字——否则每调一次分类都要改测试。
       final scanned = MilkdropPresetScanner.scanDirectory(dir);
       expect(scanned, hasLength(assets.length));
-      final distinctCategories =
-          scanned.map((p) => p.category.split('/').first).toSet();
-      expect(distinctCategories.length, greaterThanOrEqualTo(8),
-          reason: '分类应覆盖全部形态：$distinctCategories');
+      final distinctCategories = scanned
+          .map((p) => p.category.split('/').first)
+          .toSet();
+      expect(
+        distinctCategories.length,
+        greaterThanOrEqualTo(8),
+        reason: '分类应覆盖全部形态：$distinctCategories',
+      );
 
       for (final declared in MilkdropPreset.builtInPresets) {
         final resolved = MilkdropPreset.resolveFilePath(declared.filePath);
@@ -170,10 +174,13 @@ void main() {
           isTrue,
           reason: 'stamp must exist under the name it is read by',
         );
-        expect(stamp.readAsStringSync().split('\n').first.trim(), '4');
+        expect(
+          stamp.readAsStringSync().split('\n').first.trim(),
+          '${MilkdropBuiltinStaging.debugContentVersion}',
+        );
         // APP2-143: 截断残留（长度与清单不符）必须被修复重写；
         // 完好文件二次落盘不重写（mtime 不变）。
-        final target = File('$dirPath${sep}06_particles${sep}cosmic_warp.milk');
+        final target = File('$dirPath${sep}07_particles${sep}cosmic_warp.milk');
         final goodMtime = target.lastModifiedSync();
         MilkdropBuiltinStaging.debugResetLatch();
         await MilkdropBuiltinStaging.ensureStaged();
@@ -184,6 +191,51 @@ void main() {
         expect(await target.readAsString(), isNot('sentinel'));
       } finally {
         ConfigManager.baseDirOverride = null;
+        MilkdropBuiltinStaging.debugResetLatch();
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      }
+    });
+    test('升级不删除旧分类/平铺副本或用户脚本，旧引用迁移到当前资产', () async {
+      final tmp = await Directory.systemTemp.createTemp('auradsp_upgrade_');
+      ConfigManager.baseDirOverride = tmp.path;
+      MilkdropBuiltinStaging.debugResetLatch();
+      try {
+        await MilkdropBuiltinStaging.ensureStaged();
+        final sep = Platform.pathSeparator;
+        final root = '${tmp.path}${sep}milkdrop_builtins';
+        final legacyCategory =
+            File('$root${sep}01_cosmic${sep}cosmic_warp.milk')
+              ..createSync(recursive: true)
+              ..writeAsStringSync('// old category copy');
+        final flat = File('$root${sep}cosmic_warp.milk')
+          ..writeAsStringSync('// old flat copy');
+        final userScript = File('$root${sep}01_cosmic${sep}my_script.milk')
+          ..writeAsStringSync('// user script');
+        final version = File('$root$sep.version');
+        final lines = version.readAsLinesSync();
+        lines[0] = '0';
+        version.writeAsStringSync(lines.join('\n'));
+
+        MilkdropBuiltinStaging.debugResetLatch();
+        await MilkdropBuiltinStaging.ensureStaged();
+
+        expect(legacyCategory.existsSync(), isTrue);
+        expect(legacyCategory.readAsStringSync(), '// old category copy');
+        expect(flat.existsSync(), isTrue);
+        expect(flat.readAsStringSync(), '// old flat copy');
+        expect(userScript.existsSync(), isTrue);
+        expect(userScript.readAsStringSync(), '// user script');
+        expect(
+          MilkdropPreset.resolveFilePath('builtin:01_cosmic/cosmic_warp.milk'),
+          '$root${sep}07_particles${sep}cosmic_warp.milk',
+        );
+        expect(
+          MilkdropPreset.resolveFilePath('builtin:cosmic_warp'),
+          '$root${sep}07_particles${sep}cosmic_warp.milk',
+        );
+      } finally {
+        ConfigManager.baseDirOverride = null;
+        MilkdropPreset.builtinDir = null;
         MilkdropBuiltinStaging.debugResetLatch();
         if (await tmp.exists()) await tmp.delete(recursive: true);
       }

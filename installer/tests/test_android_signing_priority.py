@@ -7,13 +7,16 @@
 """
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "installer"))
 
-from packkit.android import signing  # noqa: E402
+from packkit.android import build as build_mod  # noqa: E402
+from packkit.android import release_plan, signing  # noqa: E402
 
 ALL_VARS = signing.SIGNING_ENV_VARS
 
@@ -47,3 +50,160 @@ def test_password_from_cmd_failure_returns_empty():
     assert signing._password_from_cmd("exit 7") == ""
     assert signing._password_from_cmd("echo") in ("", "ECHO is on.",
                                                   "ECHO 处于打开状态。")
+
+
+def _toolchain_only():
+    return {
+        "keystore": "D:/secure/aura.jks",
+        "key_alias": "aura",
+        "store_password_cmd": "fake-store-password-command",
+        "key_password_cmd": "fake-key-password-command",
+    }
+
+
+def _fake_password_cmd(cmd):
+    value = ("store-secret" if "store" in cmd else "key-secret")
+    return subprocess.CompletedProcess(cmd, 0, stdout=value + "\n", stderr="")
+
+
+def test_run_pack_passes_toolchain_only_env_and_keeps_parent():
+    """finding-17：只在 json 配置时，pack 子进程也必须收到四个变量。"""
+    plan = release_plan.AndroidPlan(ksu="skip")
+    base_env = {"PATH": "/fake/bin", "JAVA_HOME": "/fake/jdk"}
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        if isinstance(argv, str):
+            return _fake_password_cmd(argv)
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0)
+
+    with mock.patch.object(signing, "_toolchain_signing",
+                           return_value=_toolchain_only()), \
+            mock.patch.object(signing.subprocess, "run",
+                              side_effect=fake_run), \
+            mock.patch.object(release_plan.paths, "ROOT", Path("/repo")), \
+            mock.patch.object(release_plan, "log") as log_mock, \
+            mock.patch.dict("os.environ", base_env, clear=True):
+        plan.run_pack("release", ("universal",), Path("/tmp/out"),
+                      what_if=True)
+
+    logged = "\n".join(str(call) for call in log_mock.call_args_list)
+    assert "store-secret" not in logged
+    assert "key-secret" not in logged
+    assert len(calls) == 1
+    argv, kwargs = calls[0]
+    assert argv[1].endswith("pack.py")
+    assert kwargs["check"] is True
+    env = kwargs["env"]
+    assert env["PATH"] == "/fake/bin"
+    assert env["JAVA_HOME"] == "/fake/jdk"
+    assert env["AURADSP_KEYSTORE"] == "D:/secure/aura.jks"
+    assert env["AURADSP_KEYSTORE_PASSWORD"] == "store-secret"
+    assert env["AURADSP_KEY_ALIAS"] == "aura"
+    assert env["AURADSP_KEY_PASSWORD"] == "key-secret"
+    # 命令行和编排日志均不得展开密码。
+    assert all("store-secret" not in part and "key-secret" not in part
+               for part in argv)
+
+
+def test_build_and_verify_receive_effective_env():
+    """finding-17：Flutter/Gradle、KSU 与验签子进程不能漏传 env。"""
+    env = {"PATH": "/fake/bin", **{v: f"value-{v}" for v in ALL_VARS}}
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if argv[0].endswith(("java", "java.exe")) or "-jar" in argv[:3]:
+            digest = "AB" * 32
+            return subprocess.CompletedProcess(
+                argv, 0,
+                stdout="Signer #1 certificate DN: CN=AuraDSP\n"
+                       f"Signer #1 certificate SHA-256 digest: {digest}\n",
+                stderr="")
+        return subprocess.CompletedProcess(argv, 0)
+
+    with mock.patch.object(build_mod, "flutter_exe",
+                           return_value="/fake/flutter"), \
+            mock.patch.object(build_mod.subprocess, "run",
+                              side_effect=fake_run):
+        build_mod.build_apks(env=env)
+        signing.verify_apk(Path("x.apk"), tool=["java", "-jar", "apksigner.jar"],
+                           env=env)
+        signing.verify_aab(Path("x.aab"), tool="jarsigner", env=env)
+
+    assert len(calls) == 5
+    assert all(kwargs["env"] is env for _argv, kwargs in calls)
+
+
+def test_prepare_forwards_toolchain_env_to_build():
+    plan = release_plan.AndroidPlan(ksu="skip")
+    expected = {"PATH": "/fake/bin", "AURADSP_KEYSTORE": "k"}
+    with mock.patch.object(signing, "child_signing_env",
+                           return_value=expected), \
+            mock.patch.object(release_plan.build_mod, "build_all") as build:
+        plan.prepare(build=True)
+    build.assert_called_once_with(ksu="skip", env=expected)
+
+
+def _run_post_check(info, signature_mode=None, production=False):
+    plan = release_plan.AndroidPlan(ksu="skip")
+    ver = {"AURADSP_VERSION": "0.1.0", "AURADSP_TAG": "v0.1.0"}
+    prop = {"version": "0.1.0", "versionCode": "1"}
+    files = [Path("AuraDSP-v0.1.0-android-universal.apk")]
+    with mock.patch.object(release_plan.artifacts, "read_module_prop",
+                           return_value=prop), \
+            mock.patch.object(release_plan.artifacts, "validate_files",
+                              return_value=[]), \
+            mock.patch.object(signing, "child_signing_env", return_value={}), \
+            mock.patch.object(signing, "verify_artifact", return_value=info), \
+            mock.patch.object(release_plan, "warn") as warn_mock, \
+            mock.patch.object(release_plan, "log"):
+        try:
+            plan.post_check(files, ver, signature_mode=signature_mode,
+                            production=production)
+        except SystemExit as exc:
+            return exc, warn_mock
+    return None, warn_mock
+
+
+def test_post_check_unavailable_warns_only_outside_production():
+    unavailable = signing.SignatureInfo(False, False, detail="no signer")
+    exc, warn_mock = _run_post_check(unavailable)
+    assert exc is None
+    assert warn_mock.call_count == 1
+
+    exc, _ = _run_post_check(unavailable, "production")
+    assert exc is not None
+    assert "工具不可用" in str(exc)
+
+
+def test_post_check_invalid_signature_fails_in_all_modes():
+    bad = signing.SignatureInfo(True, False, detail="DOES NOT VERIFY")
+    for mode in (None, "production"):
+        exc, _ = _run_post_check(bad, mode)
+        assert exc is not None, mode
+        assert "验签失败" in str(exc)
+
+
+def test_post_check_debug_fails_only_in_production():
+    debug = signing.SignatureInfo(True, True, debug=True,
+                                  dn="CN=Android Debug")
+    exc, warn_mock = _run_post_check(debug)
+    assert exc is None
+    assert warn_mock.call_count == 1
+
+    exc, _ = _run_post_check(debug, "production")
+    assert exc is not None
+    assert "debug" in str(exc)
+    exc, _ = _run_post_check(debug, production=True)
+    assert exc is not None
+    assert "debug" in str(exc)
+
+
+def test_post_check_formal_signature_passes_production():
+    formal = signing.SignatureInfo(True, True, debug=False,
+                                   dn="CN=AuraDSP", sha256="ab" * 32)
+    exc, warn_mock = _run_post_check(formal, "production")
+    assert exc is None
+    assert warn_mock.call_count == 0

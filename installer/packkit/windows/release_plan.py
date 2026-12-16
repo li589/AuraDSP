@@ -219,7 +219,9 @@ class WindowsPlan:
                     f"绿色便携（{tier} 资源档）"))
         return items
 
-    def post_check(self, files: list[Path], ver: dict[str, str]) -> None:
+    def post_check(self, files: list[Path], ver: dict[str, str],
+                   signature_mode: str | None = None) -> None:
+        # signature_mode 仅 Android 的交付后 fail-closed 验签使用。
         names = ArtifactNames(ver["AURADSP_TAG"])
         setup = next((p for p in files if p.name == names.delivery("setup")), None)
         if setup is None:

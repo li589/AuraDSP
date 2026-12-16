@@ -51,6 +51,7 @@ import 'plugins/plugin_manager.dart';
 import 'error_sink.dart';
 import 'io/resource_gate.dart';
 import 'param_schema.dart';
+import 'path_memory.dart';
 import 'ports/null_ports.dart';
 import 'presets.dart';
 import 'session_memory.dart';
@@ -270,6 +271,11 @@ class AppModel extends ChangeNotifier {
   /// 覆盖新状态）。桌面端不使用。
   Timer? _testSourcePollTimer;
   int _testSourceGen = 0;
+
+  /// 桌面 isolate 测试源请求代际。每次 setSource（含 stop/换源）递增，
+  /// 与仅用于可视化过滤的 [_vizGeneration] 分开；playing/sourcepos/
+  /// sourceStartFailed 必须匹配当前值，旧源失败不得回滚新源。
+  int _sourceReqId = 0;
 
   // P3: 全链路数据驱动参数体系：强类型 Spec 动态存储与访问器
   final Map<String, dynamic> _paramValues = {};
@@ -1383,6 +1389,11 @@ class AppModel extends ChangeNotifier {
   bool presetDirty = false;
   String? convIrPath;
   String? ddcPath;
+
+  /// 资源文件加载待确认项。paramResult 成功只表示接收/本地调用成功，
+  /// 还要等 ready 回读（APO 为遥测）确认后才更新旧 PathMemory。
+  final Map<String, List<({String path, bool remember, bool acked})>>
+      _pendingResourcePathLoads = {};
   String? ddcFileName;
   String? ddcDetails;
   double _lastStereoMix = 0.5;
@@ -1800,6 +1811,14 @@ class AppModel extends ChangeNotifier {
   /// 只存 id + 长度：曲线/脚本全文不值得在测试里整段搬运，断言“有没有下发”
   /// 已足够（架构/插值切换只改曲线前缀，不下发独立参数）。
   final List<Map<String, dynamic>> sentStrParamsForTesting = [];
+
+  /// testing 模式记录 source/sourcepause/sourceseek，供请求 id 与
+  /// 传输命令行为测试直接断言；生产环境不产生此列表写入。
+  @visibleForTesting
+  final List<Map<String, dynamic>> sentSourceCommandsForTesting = [];
+
+  @visibleForTesting
+  int get debugSourceReqId => _sourceReqId;
 
   /// ChangeNotifier 保护成员的库内转发。
   ///

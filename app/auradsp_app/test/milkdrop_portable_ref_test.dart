@@ -119,6 +119,157 @@ void main() {
       );
     });
 
+    test('legacy categorized ref migrates despite a stale old duplicate', () {
+      final oldFile = File(join(tmp.path, '01_cosmic/cosmic_warp.milk'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('// stale generated copy');
+      final currentFile = File(join(tmp.path, '07_particles/cosmic_warp.milk'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('// current generated copy');
+
+      const oldRef = 'builtin:01_cosmic/cosmic_warp.milk';
+      expect(MilkdropPreset.resolveFilePath(oldRef), currentFile.path);
+      expect(oldFile.existsSync(), isTrue, reason: '迁移只读引用，不删除旧脚本');
+      expect(oldFile.readAsStringSync(), '// stale generated copy');
+      expect(
+        MilkdropPreset.resolveFilePath(oldRef),
+        currentFile.path,
+        reason: '重复解析命中迁移缓存',
+      );
+
+      final current = MilkdropPreset(
+        name: 'cosmic_warp',
+        filePath: currentFile.path,
+        isBuiltin: true,
+      );
+      expect(current.matchesReference(oldRef), isTrue);
+    });
+
+    test('intermediate category and backslash ref use the same migration', () {
+      final current = File(join(tmp.path, '11_minimal/bio_pulsar.milk'))
+        ..createSync(recursive: true);
+      final old = File(join(tmp.path, '06_particles/bio_pulsar.milk'))
+        ..createSync(recursive: true);
+      expect(
+        MilkdropPreset.resolveFilePath(r'builtin:06_particles\bio_pulsar.milk'),
+        current.path,
+      );
+      expect(old.existsSync(), isTrue);
+    });
+
+    test(
+      'ambiguous current names and missing replacements stay conservative',
+      () {
+        final oldFile = File(join(tmp.path, '01_cosmic/duplicate_name.milk'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('// user kept this name');
+        File(join(tmp.path, '07_particles/duplicate_name.milk'))
+            .createSync(recursive: true);
+        File(join(tmp.path, '09_curtain/duplicate_name.milk'))
+            .createSync(recursive: true);
+
+        const ref = 'builtin:01_cosmic/duplicate_name.milk';
+        expect(MilkdropPreset.resolveFilePath(ref), oldFile.path);
+        expect(oldFile.existsSync(), isTrue);
+
+        const discontinued = 'builtin:01_cosmic/removed_preset.milk';
+        expect(
+          MilkdropPreset.resolveFilePath(discontinued),
+          join(tmp.path, '01_cosmic/removed_preset.milk'),
+        );
+        expect(
+          File(join(tmp.path, '01_cosmic/removed_preset.milk')).existsSync(),
+          isFalse,
+        );
+
+        final userPath = join(tmp.path, 'user/01_cosmic/duplicate_name.milk');
+        expect(MilkdropPreset.resolveFilePath(userPath), userPath);
+      },
+    );
+
+    test('scanMilkdropLibrary 仅隐藏唯一映射的旧托管副本，保留用户/未知/歧义项', () {
+      final managed = Directory(join(tmp.path, 'managed'))..createSync();
+      final userRoot = Directory(join(tmp.path, 'user-library'))..createSync();
+      File(join(managed.path, '07_particles/cosmic_warp.milk'))
+          .createSync(recursive: true);
+      final oldManaged = File(join(managed.path, '01_cosmic/cosmic_warp.milk'))
+        ..createSync(recursive: true);
+      final unknown = File(join(managed.path, '01_cosmic/my_script.milk'))
+        ..createSync(recursive: true);
+      final unknownCurrentSameName = File(
+        join(managed.path, '07_particles/my_script.milk'),
+      )..createSync(recursive: true);
+      final discontinued = File(join(managed.path, '06_aurora/ion_storm.milk'))
+        ..createSync(recursive: true);
+      final ambiguousOld = File(join(managed.path, '02_beat/bio_pulsar.milk'))
+        ..createSync(recursive: true);
+      final ambiguousCurrentA = File(
+        join(managed.path, '11_minimal/bio_pulsar.milk'),
+      )..createSync(recursive: true);
+      final ambiguousCurrentB = File(
+        join(managed.path, '07_particles/bio_pulsar.milk'),
+      )..createSync(recursive: true);
+      final duplicateOldA = File(
+        join(managed.path, '03_neon/shared_old_name.milk'),
+      )..createSync(recursive: true);
+      final duplicateOldB = File(
+        join(managed.path, '10_retro/shared_old_name.milk'),
+      )..createSync(recursive: true);
+      final uniqueCurrentForDuplicateOld = File(
+        join(managed.path, '07_particles/shared_old_name.milk'),
+      )..createSync(recursive: true);
+      final outsideLegacy = File(
+        join(managed.path, 'my_scripts/cosmic_warp.milk'),
+      )..createSync(recursive: true);
+      final userSameName = File(
+        join(userRoot.path, '01_cosmic/cosmic_warp.milk'),
+      )..createSync(recursive: true);
+
+      final scan = scanMilkdropLibrary(
+        builtin: managed.path,
+        userDirs: [userRoot.path],
+      );
+      final paths = scan.presets.map((p) => p.filePath).toSet();
+
+      expect(paths, isNot(contains(oldManaged.path)));
+      expect(
+        paths,
+        contains(join(managed.path, '07_particles/cosmic_warp.milk')),
+      );
+      expect(scan.supersededFiles, {oldManaged.path});
+      expect(paths, contains(unknown.path));
+      expect(paths, contains(unknownCurrentSameName.path));
+      expect(paths, contains(discontinued.path));
+      expect(paths, contains(ambiguousOld.path));
+      expect(paths, contains(ambiguousCurrentA.path));
+      expect(paths, contains(ambiguousCurrentB.path));
+      expect(paths, contains(duplicateOldA.path));
+      expect(paths, contains(duplicateOldB.path));
+      expect(paths, contains(uniqueCurrentForDuplicateOld.path));
+      expect(paths, contains(outsideLegacy.path));
+      expect(paths, contains(userSameName.path));
+      expect(
+        scan.presets
+            .firstWhere((p) => p.filePath == userSameName.path)
+            .isBuiltin,
+        isFalse,
+      );
+
+      // 去重只影响展示：旧文件与用户脚本均未被删除或清空。
+      for (final file in [
+        oldManaged,
+        unknown,
+        discontinued,
+        ambiguousOld,
+        duplicateOldA,
+        duplicateOldB,
+        outsideLegacy,
+        userSameName,
+      ]) {
+        expect(file.existsSync(), isTrue, reason: file.path);
+      }
+    });
+
     test('scanMilkdropLibrary marks builtin root presets', () {
       final root = Directory(join(tmp.path, 'libroot'))..createSync();
       File(join(root.path, 'a.milk')).writeAsStringSync('fDecay=0.98\n');

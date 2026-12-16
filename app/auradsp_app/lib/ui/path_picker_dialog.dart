@@ -32,6 +32,10 @@ class AuraPathPickerDialog extends StatefulWidget {
   final String? memorySlot;
   final String? confirmLabel;
 
+  /// 是否显示系统选择器按钮。Android 目录树无真实路径时可由调用方隐藏，
+  /// 保留手输/粘贴绝对路径这一可用入口。
+  final bool showNativeBrowse;
+
   const AuraPathPickerDialog({
     super.key,
     required this.title,
@@ -41,6 +45,7 @@ class AuraPathPickerDialog extends StatefulWidget {
     this.allowedExtensions,
     this.memorySlot,
     this.confirmLabel,
+    this.showNativeBrowse = true,
   });
 
   /// 静态辅助方法：显示弹窗并返回有效路径（用户取消或关闭返回 null）
@@ -53,6 +58,7 @@ class AuraPathPickerDialog extends StatefulWidget {
     List<String>? allowedExtensions,
     String? memorySlot,
     String? confirmLabel,
+    bool showNativeBrowse = true,
   }) {
     return showDialog<String>(
       context: context,
@@ -65,6 +71,7 @@ class AuraPathPickerDialog extends StatefulWidget {
         allowedExtensions: allowedExtensions,
         memorySlot: memorySlot,
         confirmLabel: confirmLabel,
+        showNativeBrowse: showNativeBrowse,
       ),
     );
   }
@@ -335,26 +342,28 @@ class _AuraPathPickerDialogState extends State<AuraPathPickerDialog> {
           spacing: AuraSpace.xs,
           runSpacing: AuraSpace.xs,
           children: [
-            // 左下角：系统文件/文件夹选择按钮
-            OutlinedButton.icon(
-              icon: Icon(
-                widget.mode == ResourcePickMode.directory
-                    ? Icons.folder_open_rounded
-                    : Icons.file_open_rounded,
-                size: 15,
-              ),
-              label: Text(l.pathPickerBrowse),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: p.accent,
-                side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AuraSpace.sm,
-                  vertical: AuraSpace.xs,
+            // 左下角：系统文件/文件夹选择按钮（不支持原生目录选择时隐藏，
+            // 右侧手输路径与确认按钮仍可用）。
+            if (widget.showNativeBrowse)
+              OutlinedButton.icon(
+                icon: Icon(
+                  widget.mode == ResourcePickMode.directory
+                      ? Icons.folder_open_rounded
+                      : Icons.file_open_rounded,
+                  size: 15,
                 ),
+                label: Text(l.pathPickerBrowse),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: p.accent,
+                  side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AuraSpace.sm,
+                    vertical: AuraSpace.xs,
+                  ),
+                ),
+                onPressed: _browsing ? null : _openNativePicker,
               ),
-              onPressed: _browsing ? null : _openNativePicker,
-            ),
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [

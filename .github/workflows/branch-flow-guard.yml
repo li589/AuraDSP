@@ -10,10 +10,16 @@
 #
 # 注意：只在 PR 上生效。直接 push 绕过本校验，故 dev/main 必须同时开启
 # “禁止直推（Require a pull request）”。feature/linux 是开发源头，保留直推。
+#
+# 自保护：使用 pull_request_target，让 GitHub 执行**默认分支 main**上的
+# workflow，而不是同 PR 中可被修改的版本。本 job 不 checkout、不执行 PR 代码，
+# 且仅需 contents: read。它不能阻止同 PR 修改其它 CI 检查，也不能替代在
+# 服务端 ruleset 中把 flow-guard 设为 required status check；未设为必需时
+# 攻击者仍可绕过本检查合并，管理员 bypass 也需在服务端另行收紧。
 name: branch-flow-guard
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, edited]
     branches: [dev, main]
 
@@ -30,9 +36,15 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
-          echo "PR: ${HEAD} -> ${BASE}"
+          echo "PR: ${HEAD_REPO}:${HEAD} -> ${BASE}"
+          # 只接受本仓库的上游分支；fork 中同名分支不满足单向流转。
+          if [ "${HEAD_REPO}" != "${GITHUB_REPOSITORY}" ]; then
+            echo "::error::只接受本仓库来源分支（head repo=${HEAD_REPO:-<none>}）"
+            exit 1
+          fi
           case "${BASE}" in
             dev)
               if [ "${HEAD}" != "feature/linux" ]; then

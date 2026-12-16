@@ -81,5 +81,10 @@ class PlatformPlan(Protocol):
                 ver: dict[str, str]) -> list[DeliveryItem]:
         """把各档位产物映射成交付物（含改名）。"""
 
-    def post_check(self, files: list[Path], ver: dict[str, str]) -> None:
-        """交付前的结构自检；失败抛 die。"""
+    def post_check(self, files: list[Path], ver: dict[str, str],
+                   signature_mode: str | None = None) -> None:
+        """交付前的结构自检；失败抛 die。
+
+        signature_mode 由统一发布编排转发；只有 Android 的 production
+        验签门禁使用，其他平台可忽略。默认 None 保持既有调用方行为。
+        """

@@ -15,9 +15,10 @@ stop——等于把「给哪些应用挂音效、挂什么参数」交给了任�
       A2 缺所有者参数直接退出（失败关闭，不占 socket 名）
       A3 PROTO_VERSION 与 DAEMON_PROTO 同为 2 且相等
       A4 客户端拉起脚本在类名之后带上本进程 uid
-  [B] 行为夹具（需 javac/java）：把**真实 PeerAuth.java** 接上驱动，在主机
-      JVM 上跑 12 个判定；带两组反向对照（改成恒放行 / 去掉无主拒绝，
-      夹具必须在判别断言上变红——证明信号是活的）
+      A5 finding-20：包巡检比较完整 UID，包消失/UID 变化退出，瞬时失败不误杀
+  [B] 行为夹具（需 javac/java）：把**真实 PeerAuth.java / PackageWatch.java**
+      接上驱动，在主机 JVM 上跑鉴权与包身份判定；带三组反向对照（改成恒放行 /
+      去掉无主拒绝 / 忽略 UID 变化，夹具必须在判别断言上变红——证明信号是活的）
   [C] 入库 dex 新鲜度代理（零工具链）：守护进程源码里的日志字面量必须
       都能在 assets/watch_daemon.dex 里找到。背景：e3a9293e（2026-12-11，
       AND-21/22）只改了 Java 源、没有重建 dex，入库资产停在 12-07 版——
@@ -40,6 +41,7 @@ APP = os.path.join(ROOT, "app", "auradsp_app")
 DAEMON_DIR = os.path.join(APP, "android", "daemon", "src", "com", "auradsp", "watch")
 DAEMON_MAIN = os.path.join(DAEMON_DIR, "WatchDaemon.java")
 PEER_AUTH = os.path.join(DAEMON_DIR, "PeerAuth.java")
+PACKAGE_WATCH = os.path.join(DAEMON_DIR, "PackageWatch.java")
 DAEMON_CLIENT = os.path.join(APP, "android", "app", "src", "main", "kotlin",
                              "com", "auradsp", "app", "WatchDaemonClient.kt")
 DAEMON_DEX = os.path.join(APP, "android", "app", "src", "main", "assets",
@@ -85,9 +87,11 @@ print("== [A] 源码接线 ==")
 
 daemon = read(DAEMON_MAIN)
 peer_auth = read(PEER_AUTH)
+package_watch = read(PACKAGE_WATCH)
 client = read(DAEMON_CLIENT)
 serve = method_body(daemon, "private void serve(LocalSocket client) {")
 main_body = method_body(daemon, "public static void main(String[] args) {")
+watchdog = method_body(daemon, "private void packageWatchdog() {")
 
 check("守护进程读内核对端凭据", "client.getPeerCredentials().getUid()" in serve)
 check("判定交给 PeerAuth（不手写比较）",
@@ -109,8 +113,8 @@ check("缺所有者参数直接退出，失败关闭",
 
 daemon_proto = proto_value(daemon, "PROTO_VERSION")
 client_proto = proto_value(client, "DAEMON_PROTO")
-check("PROTO_VERSION 与 DAEMON_PROTO 同为 2（1 = 无鉴权）",
-      daemon_proto == 2 and client_proto == 2,
+check("PROTO_VERSION 与 DAEMON_PROTO 同为 3（含包 UID 巡检）",
+      daemon_proto == 3 and client_proto == 3,
       "daemon=%s client=%s" % (daemon_proto, client_proto))
 check("客户端拉起脚本在类名后带本进程 uid",
       re.search(r"append\(DAEMON_CLASS\)\s*\.append\(\" \"\)\.append\("
@@ -118,6 +122,23 @@ check("客户端拉起脚本在类名后带本进程 uid",
 
 # 纯判定类不得依赖 Android API（否则主机夹具编译不出来）。
 check("PeerAuth 不依赖 Android API", "import android" not in peer_auth)
+check("PackageWatch 不依赖 Android API", "import android" not in package_watch)
+
+check("finding-20 巡检查询包 UID 并限定 owner 用户",
+      "pm list packages --user " in watchdog
+      and '" -U " + PackageWatch.PKG' in watchdog
+      and "PackageWatch.userIdForUid(ownerUid)" in watchdog)
+check("finding-20 包消失与 UID 变化都退出",
+      "PackageWatch.PACKAGE_GONE" in watchdog
+      and "PackageWatch.OWNER_UID_CHANGED" in watchdog
+      and watchdog.count("stopAllAndExit(200)") >= 3)
+check("finding-20 pm 超时/异常不第一次就退出",
+      "waitFor(15, TimeUnit.SECONDS)" in watchdog
+      and "watch.noteFailure()" in watchdog
+      and "PackageWatch.UNAVAILABLE" in watchdog)
+check("finding-20 判定使用启动 ownerUid，而非仅 pm path",
+      "watch.observe(p.exitValue(), output.toString(), ownerUid)" in watchdog
+      and "pm path" not in watchdog)
 
 # ------------------------------------------------------------ [C] dex 新鲜度
 print("\n== [C] 入库 dex 新鲜度代理 ==")
@@ -152,10 +173,11 @@ if not fails:
         print("       缺失 %s: %r" % (name, text))
 
 # ------------------------------------------------------------ [B] 行为夹具
-print("\n== [B] PeerAuth 行为夹具（主机 JVM） ==")
+print("\n== [B] PeerAuth + PackageWatch 行为夹具（主机 JVM） ==")
 
 DRIVER = r'''
 import com.auradsp.watch.PeerAuth;
+import com.auradsp.watch.PackageWatch;
 
 public final class PeerAuthDriver {
     private static int fails = 0;
@@ -189,6 +211,54 @@ public final class PeerAuthDriver {
         check("ownerless daemon rejects everyone (fail closed)",
               !PeerAuth.isAllowed(0, -1) && !PeerAuth.isAllowed(10234, -1) && !PeerAuth.isAllowed(-1, -1));
 
+        final String pkg = PackageWatch.PKG;
+        final String sameUser = "package:" + pkg + " uid:" + owner;
+        final String otherUser = "package:" + pkg + " uid:1010234";
+        check("pm -U output parses owner uid",
+              PackageWatch.parsePackageUid(sameUser, pkg) == owner);
+        check("pm -U output parses multi-user uid",
+              PackageWatch.parsePackageUid(otherUser, pkg) == 1010234);
+        check("missing package row is PACKAGE_NOT_FOUND",
+              PackageWatch.parsePackageUid("", pkg) == PackageWatch.PACKAGE_NOT_FOUND);
+        check("other package rows do not satisfy target",
+              PackageWatch.parsePackageUid("package:com.other.app uid:10234", pkg)
+                  == PackageWatch.PACKAGE_NOT_FOUND);
+        check("target row without uid is invalid, not uninstall",
+              PackageWatch.parsePackageUid("package:" + pkg, pkg)
+                  == PackageWatch.INVALID_UID);
+        check("malformed uid is invalid, not uninstall",
+              PackageWatch.parsePackageUid("package:" + pkg + " uid:not-a-number", pkg)
+                  == PackageWatch.INVALID_UID);
+        check("owner userId derived from full uid",
+              PackageWatch.userIdForUid(1010234) == 10 && PackageWatch.userIdForUid(owner) == 0);
+
+        PackageWatch present = new PackageWatch();
+        check("same uid stays OK",
+              present.observe(0, sameUser, owner) == PackageWatch.OK
+                  && present.failureCount() == 0);
+        check("changed uid exits immediately",
+              present.observe(0, "package:" + pkg + " uid:" + (owner + 1), owner)
+                  == PackageWatch.OWNER_UID_CHANGED);
+        check("package gone with rc=0 empty output exits immediately",
+              new PackageWatch().observe(0, "", owner) == PackageWatch.PACKAGE_GONE);
+        check("nonzero pm exit is retry, not package-gone",
+              new PackageWatch().observe(1, "", owner) == PackageWatch.RETRY);
+        check("warning text without package row is retry",
+              new PackageWatch().observe(0, "cmd: failure somewhere", owner)
+                  == PackageWatch.RETRY);
+        PackageWatch flaky = new PackageWatch();
+        check("first two transient failures only retry",
+              flaky.observe(1, "", owner) == PackageWatch.RETRY
+                  && flaky.observe(0, "warning", owner) == PackageWatch.RETRY
+                  && flaky.failureCount() == 2);
+        check("third consecutive transient failure becomes unavailable",
+              flaky.noteFailure() == PackageWatch.UNAVAILABLE
+                  && flaky.failureCount() == 3);
+        check("successful same-uid observation resets failure streak",
+              flaky.observe(0, sameUser, owner) == PackageWatch.OK
+                  && flaky.failureCount() == 0
+                  && flaky.observe(1, "", owner) == PackageWatch.RETRY);
+
         if (fails == 0) {
             System.out.println("==== ALL PASS (fail=0)");
         } else {
@@ -215,6 +285,21 @@ EXPECTED_PASS = (
     "system uid 1000 is rejected",
     "shell uid 2000 is rejected",
     "ownerless daemon rejects everyone (fail closed)",
+    "pm -U output parses owner uid",
+    "pm -U output parses multi-user uid",
+    "missing package row is PACKAGE_NOT_FOUND",
+    "other package rows do not satisfy target",
+    "target row without uid is invalid, not uninstall",
+    "malformed uid is invalid, not uninstall",
+    "owner userId derived from full uid",
+    "same uid stays OK",
+    "changed uid exits immediately",
+    "package gone with rc=0 empty output exits immediately",
+    "nonzero pm exit is retry, not package-gone",
+    "warning text without package row is retry",
+    "first two transient failures only retry",
+    "third consecutive transient failure becomes unavailable",
+    "successful same-uid observation resets failure streak",
 )
 # 反向对照必须红在这些判别断言上（编译失败、驱动没跑起来不算信号活）。
 DISCRIMINATING_ALWAYS_ALLOW = (
@@ -227,8 +312,12 @@ DISCRIMINATING_ALWAYS_ALLOW = (
 DISCRIMINATING_NO_OWNER_GUARD = (
     "ownerless daemon rejects everyone (fail closed)",
 )
+DISCRIMINATING_IGNORE_UID_CHANGE = (
+    "changed uid exits immediately",
+)
 
 REAL_DECISION = "return ownerUidValid(ownerUid) && peerUid == ownerUid;"
+UID_DECISION = "if (currentUid != ownerUid) {"
 
 
 def find_jdk():
@@ -239,10 +328,13 @@ def find_jdk():
     return javac, java
 
 
-def compile_and_run(javac, java, peer_auth_source, workdir):
+def compile_and_run(javac, java, peer_auth_source, package_watch_source, workdir):
     with open(os.path.join(workdir, "PeerAuth.java"), "w", encoding="utf-8",
               newline="\n") as handle:
         handle.write(peer_auth_source)
+    with open(os.path.join(workdir, "PackageWatch.java"), "w", encoding="utf-8",
+              newline="\n") as handle:
+        handle.write(package_watch_source)
     with open(os.path.join(workdir, "PeerAuthDriver.java"), "w",
               encoding="utf-8", newline="\n") as handle:
         handle.write(DRIVER)
@@ -251,6 +343,7 @@ def compile_and_run(javac, java, peer_auth_source, workdir):
     build = subprocess.run(
         [javac, "-encoding", "UTF-8", "-d", out_dir,
          os.path.join(workdir, "PeerAuth.java"),
+         os.path.join(workdir, "PackageWatch.java"),
          os.path.join(workdir, "PeerAuthDriver.java")],
         capture_output=True, timeout=COMPILE_SECONDS)
     if build.returncode != 0:
@@ -266,12 +359,13 @@ def fixture_failing_labels(output):
     return [label for label in EXPECTED_PASS if ("FAIL  " + label) in output.splitlines()]
 
 
-def run_behavior_fixture(peer_auth_source, tag):
+def run_behavior_fixture(peer_auth_source, package_watch_source, tag):
     """返回 (rc, 输出)；编译失败或驱动没跑起来时 rc=None。"""
     javac, java = find_jdk()
     workdir = tempfile.mkdtemp(prefix="auradsp_peer_auth_%s_" % tag)
     try:
-        rc, output = compile_and_run(javac, java, peer_auth_source, workdir)
+        rc, output = compile_and_run(javac, java, peer_auth_source,
+                                     package_watch_source, workdir)
     except subprocess.TimeoutExpired:
         return None, "timeout"
     finally:
@@ -285,16 +379,24 @@ if not jdk:
 elif fails:
     print("SKIP  [A]/[C] 已判红，行为夹具不跑")
 else:
+    anchors_ok = True
     if REAL_DECISION not in peer_auth:
         check("反向对照锚点存在（PeerAuth 的判定语句）", False,
               "PeerAuth.java 里找不到判定语句，反向对照需同步更新")
-    else:
-        rc, output = run_behavior_fixture(peer_auth, "current")
+        anchors_ok = False
+    if UID_DECISION not in package_watch:
+        check("反向对照锚点存在（UID 变化判定）", False,
+              "PackageWatch.java 里找不到 UID 比较，反向对照需同步更新")
+        anchors_ok = False
+    if anchors_ok:
+        rc, output = run_behavior_fixture(peer_auth, package_watch, "current")
         for line in output.splitlines():
             if line.startswith(("PASS", "FAIL", "====")):
                 print("  " + line)
-        check("真实 PeerAuth：夹具跑完且全绿", rc == 0 and "FAIL  " not in output,
-              "rc=%s" % rc)
+        check("真实 PeerAuth/PackageWatch：夹具跑完且全绿",
+              rc == 0 and "FAIL  " not in output, "rc=%s" % rc)
+        if rc is None:
+            print(output[:2000])
         missing = [label for label in EXPECTED_PASS
                    if ("PASS  " + label) not in output.splitlines()]
         check("夹具断言名全集齐、ALL PASS 汇总在",
@@ -304,7 +406,8 @@ else:
 
         # 反向对照 1：判定改成恒放行（= 修前无鉴权的等价物）。
         rc, output = run_behavior_fixture(
-            peer_auth.replace(REAL_DECISION, "return true;"), "always_allow")
+            peer_auth.replace(REAL_DECISION, "return true;"),
+            package_watch, "always_allow")
         red = fixture_failing_labels(output)
         check("反向对照：恒放行必须在判别断言上变红",
               rc == 1 and all(label in red for label in DISCRIMINATING_ALWAYS_ALLOW),
@@ -312,10 +415,22 @@ else:
 
         # 反向对照 2：去掉无主拒绝（没有所有者时 peerUid == ownerUid 仍可能成立）。
         rc, output = run_behavior_fixture(
-            peer_auth.replace(REAL_DECISION, "return peerUid == ownerUid;"), "no_owner_guard")
+            peer_auth.replace(REAL_DECISION, "return peerUid == ownerUid;"),
+            package_watch, "no_owner_guard")
         red = fixture_failing_labels(output)
         check("反向对照：去掉无主拒绝必须判红",
               rc == 1 and all(label in red for label in DISCRIMINATING_NO_OWNER_GUARD),
+              "rc=%s 红在 %d 条" % (rc, len(red)))
+
+        # 反向对照 3：忽略 UID 变化（等价于旧的只看包名/包是否存在）。
+        rc, output = run_behavior_fixture(
+            peer_auth,
+            package_watch.replace(UID_DECISION, "if (false) {"),
+            "ignore_uid_change")
+        red = fixture_failing_labels(output)
+        check("反向对照：忽略 UID 变化必须判红",
+              rc == 1 and all(label in red
+                              for label in DISCRIMINATING_IGNORE_UID_CHANGE),
               "rc=%s 红在 %d 条" % (rc, len(red)))
 
 print()

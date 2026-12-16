@@ -126,13 +126,14 @@ def _preflight(args: argparse.Namespace, ver: dict[str, str],
     return gates
 
 
-def _signature_report(produced: dict[str, Path]) -> dict[str, str]:
+def _signature_report(produced: dict[str, Path],
+                      env: dict[str, str] | None = None) -> dict[str, str]:
     signatures: dict[str, str] = {}
     for mode, path in produced.items():
         if path.suffix.lower() not in (".apk", ".aab"):
             signatures[path.name] = "KSU module（无 APK 签名）"
             continue
-        info = signing.verify_artifact(path)
+        info = signing.verify_artifact(path, env=env)
         signatures[path.name] = signing.describe(info)
         if not info.available:
             warn(f"{path.name}: {signing.describe(info)}")
@@ -175,8 +176,9 @@ def main(argv: list[str]) -> int:
         raise die("预检未通过：" + "；".join(
             f"{g.name}={g.detail}" for g in blocking))
 
+    child_env = signing.child_signing_env()
     if args.build:
-        build_mod.build_all(ksu=args.ksu)
+        build_mod.build_all(ksu=args.ksu, env=child_env)
         sources = artifacts.artifact_sources(
             names, prop,
             split=not args.no_split,
@@ -197,7 +199,7 @@ def main(argv: list[str]) -> int:
         raise die("Android 产物结构校验失败：\n  " + "\n  ".join(problems))
 
     produced = artifacts.copy_artifacts(sources, args.out, names)
-    signatures = _signature_report(produced)
+    signatures = _signature_report(produced, env=child_env)
     artifacts.write_sha256sums(args.out, list(produced.values()))
     artifacts.write_manifest(args.out, ver, prop, list(produced.values()),
                              signatures)

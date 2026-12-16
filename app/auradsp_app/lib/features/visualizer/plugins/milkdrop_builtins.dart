@@ -30,6 +30,10 @@ abstract final class MilkdropBuiltinStaging {
   /// 分类树（bump 后清理旧平铺副本）。
   static const int _contentVersion = 498060;
 
+  /// 当前资产内容版本戳（仅供测试核对，避免再次写死漂移）。
+  @visibleForTesting
+  static int get debugContentVersion => _contentVersion;
+
   /// Flutter 资产清单中的内置脚本前缀。
   static const String _assetPrefix = 'assets/milkdrop/';
   static bool _done = false;
@@ -124,17 +128,9 @@ abstract final class MilkdropBuiltinStaging {
         }
         lengths[rel] = bytes.length;
       }
-      if (prepared.stale) {
-        // 只清理 v2 及更早版本留下的三只平铺副本；分类树和目录中的
-        // 其它文件（包括可能由用户放入的脚本）一律不碰。
-        await Isolate.run(() {
-          final sep = Platform.pathSeparator;
-          for (final id in const ['cosmic_warp', 'bio_pulsar', 'neon_vortex']) {
-            final legacy = File('$dirPath$sep$id.milk');
-            if (legacy.existsSync()) legacy.deleteSync();
-          }
-        });
-      }
+      // 不按文件名清理任何旧分类/平铺副本：这些目录也可能包含用户手工
+      // 放入的脚本，而当前没有覆盖整个旧树的可信清单。旧引用由
+      // MilkdropPreset.resolveFilePath 迁移到唯一当前资产；旧文件保留。
       // VIZ-7：戳文件名必须与读侧一致（.version）。首行版本，其后
       // rel:length 清单供截断检测（APP2-143）。
       final stampLines = <String>[

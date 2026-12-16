@@ -217,7 +217,7 @@ class _LiveprogShell extends ResourceLibraryShell {
   }
 
   @override
-  Future<void> onRemoveDir(String path) async {
+  Future<void> onRemoveDir(BuildContext context, String path) async {
     model.removeCustomScriptDir(path);
   }
 
@@ -262,8 +262,12 @@ class _LiveprogShell extends ResourceLibraryShell {
   }
 
   @override
-  void onSelectItem(BuildContext context, ResourceLibraryItem item) {
-    _onSelectScript(context, item);
+  Future<bool> onSelectItem(
+    BuildContext context,
+    ResourceLibraryItem item,
+  ) async {
+    await _onSelectScript(context, item);
+    return true;
   }
 
   @override

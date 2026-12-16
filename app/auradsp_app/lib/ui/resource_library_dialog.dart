@@ -10,22 +10,27 @@
 // 目录构成：系统初始（App 指定默认，锁定）+ 安装内置（打包 resources，
 // 锁定）+ 用户添加（可移除）。
 //
-// 安全：目录添加统一走 AuraPathPickerDialog（Android 手输可用，绕开 SAF
-// 目录无真实路径的限制）；目录存在性走 ResourceGate.directoryExists。
+// 安全：目录/文件选择统一走 AuraPathPickerDialog 与 ResourcePicker。
+// Android 的 SAF 文件选择会把内容复制为真实缓存路径；目录树无真实路径，
+// 因此该平台隐藏系统目录选择按钮，但仍可手输 App 可访问的绝对路径。
 //
 // 文案：全部经 AppLocalizations，本文件不含任何硬编码文字。
 import 'package:material_ui/material_ui.dart';
 
 import '../core/io/builtin_dirs.dart';
+import '../core/notice.dart';
 import '../core/selection/resource_library.dart';
+import '../core/state.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../platform/adapters.dart';
+import '../platform/platform_profile.dart';
 import 'path_picker_dialog.dart';
 import 'resource_library_shell.dart';
 
 /// 打开资源库对话框，返回选中的条目（取消返回 null）。
 Future<ResourceLibraryEntry?> showResourceLibraryDialog({
   required BuildContext context,
+  required AppModel model,
   required ResourceLibrarySpec spec,
   String? initialPath,
 }) {
@@ -34,6 +39,7 @@ Future<ResourceLibraryEntry?> showResourceLibraryDialog({
     context: context,
     barrierDismissible: true,
     builder: (_) => ResourceLibraryDialog(
+      model: model,
       spec: spec,
       l10n: l,
       initialPath: initialPath,
@@ -46,6 +52,7 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
   ResourceLibraryDialog({
     super.key,
     required AppLocalizations l10n,
+    required this.model,
     required this.spec,
     this.initialPath,
   }) : super(
@@ -60,29 +67,41 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
           dirSectionTitle: l10n.libShellSectionDir,
           showEntriesSectionTitle: false,
           enableSaveCurrent: false,
+          showImportFile: true,
+          importFileLabel: spec.kind == 'ddc'
+              ? l10n.ddcLoadVdc
+              : l10n.convLoadIr,
           importDirLabel: l10n.libShellImportDir,
+          currentItemPath: initialPath,
           closeLabel: l10n.dlgClose,
           emptyHint: l10n.libShellNoEntry,
           maxWidth: 760,
           maxHeight: 560,
         );
 
+  final AppModel model;
   final ResourceLibrarySpec spec;
   final String? initialPath;
 
   /// 目录行：系统初始（spec.builtinDir，锁定）→ 安装内置（锁定）→ 用户。
   static List<ResourceDirEntry> _dirsFor(ResourceLibrarySpec spec) {
     final rows = <ResourceDirEntry>[];
-    final systemPath = spec.builtinDir;
-    if (systemPath != null && systemPath.isNotEmpty) {
-      rows.add(ResourceDirEntry(path: systemPath, kind: 'system'));
+    final seen = <String>{};
+    void add(String? path, String kind) {
+      if (path == null || path.isEmpty) return;
+      if (!seen.add(ResourceLibrary.dirKey(path))) return;
+      rows.add(ResourceDirEntry(path: path, kind: kind));
+    }
+
+    add(spec.builtinDir, 'system');
+    for (final d in spec.fallbackDirs) {
+      add(d, 'fallback');
     }
     final install = BuiltinDirs.load()[spec.kind];
-    if (install != null && install.isNotEmpty && install != systemPath) {
-      rows.add(ResourceDirEntry(path: install, kind: 'install'));
-    }
+    add(install, 'install');
     for (final d in ResourceLibrary.customDirs(spec)) {
-      rows.add(ResourceDirEntry(path: d, kind: 'user'));
+      if (ResourceLibrary.isReadOnlyDir(spec, d)) continue;
+      add(d, 'user');
     }
     return rows;
   }
@@ -95,7 +114,7 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
         .map((e) => ResourceLibraryItem(
               name: e.name,
               path: e.path,
-              locked: e.isBuiltin,
+              locked: e.isBuiltin || e.isFallback,
               group: e.group,
               subtitle:
                   '${e.isBuiltin ? l.libShellSourceBuiltin : l.libShellSourceUser}'
@@ -110,6 +129,11 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
+  void _showMessage(String text, {NoticeLevel level = NoticeLevel.info}) {
+    // 与全 App 一致：瞬时通知只投递 AppModel，由 NoticeHost 呈现。
+    model.postNotice(text, level: level);
+  }
+
   @override
   Future<void> onImportDir(BuildContext context) async {
     final picked = await AuraPathPickerDialog.show(
@@ -117,31 +141,87 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
       title: l.libShellAddDirTitle,
       mode: ResourcePickMode.directory,
       memorySlot: 'library.${spec.kind}',
+      // Android SAF 目录树没有真实路径：隐藏必然返回 null 的系统浏览，
+      // 但保留手动输入/粘贴绝对路径与校验、确认。
+      showNativeBrowse: !PlatformProfile.isAndroid,
     );
     if (!context.mounted) return;
     final trimmed = (picked ?? '').trim();
     if (trimmed.isEmpty) return;
-    if (!ResourceLibrary.addDir(spec, trimmed)) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(l.libShellDirAlreadyAdded),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    final result = ResourceLibrary.addDir(spec, trimmed);
+    switch (result) {
+      case ResourceDirMutation.changed:
+        break; // 基类随后重扫；失败时不伪报成功。
+      case ResourceDirMutation.unchanged || ResourceDirMutation.builtin:
+        _showMessage(l.libShellDirAlreadyAdded);
+        break;
+      case ResourceDirMutation.failed:
+        _showMessage(l.errIoFailed, level: NoticeLevel.error);
+        break;
+      case ResourceDirMutation.invalid:
+        _showMessage(l.pathPickerErrDirNotExist,
+            level: NoticeLevel.warning);
+        break;
     }
   }
 
   @override
-  Future<void> onRemoveDir(String path) async {
-    ResourceLibrary.removeDir(spec, path);
+  Future<void> onImportFile(BuildContext context) async {
+    final picked = await AuraPathPickerDialog.show(
+      context,
+      title: spec.displayName,
+      prompt: spec.kind == 'ddc' ? l.ddcVdcPrompt : l.convIrPrompt,
+      mode: ResourcePickMode.file,
+      allowedExtensions: [
+        for (final ext in spec.extensions)
+          ext.startsWith('.') ? ext.substring(1) : ext,
+      ],
+      memorySlot: null, // 引擎加载成功后才由模型更新旧文件记忆槽。
+      confirmLabel: spec.kind == 'ddc' ? l.ddcLoadVdc : l.convLoadIr,
+    );
+    if (!context.mounted) return;
+    final path = (picked ?? '').trim();
+    if (path.isEmpty) return;
+    final entry = ResourceLibrary.entryForPath(
+      path,
+      spec: spec,
+      source: 'import',
+    );
+    if (entry == null) {
+      _showMessage(l.libShellSkipped(1), level: NoticeLevel.warning);
+      return;
+    }
+    Navigator.of(context).pop(entry);
   }
 
   @override
-  void onSelectItem(BuildContext context, ResourceLibraryItem item) {
+  Future<void> onRemoveDir(BuildContext context, String path) async {
+    final result = ResourceLibrary.removeDir(spec, path);
+    if (!context.mounted) return;
+    if (result == ResourceDirMutation.failed) {
+      _showMessage(l.errIoFailed, level: NoticeLevel.error);
+    } else if (result == ResourceDirMutation.builtin) {
+      _showMessage(l.libShellDirAlreadyAdded);
+    }
+  }
+
+  @override
+  Future<bool> onSelectItem(
+    BuildContext context,
+    ResourceLibraryItem item,
+  ) async {
+    // 点击发生在当前已构建的条目上；仍重新扫描确认文件未在后台被删除或
+    // 因大小/扩展名变化而失效。找不到时返回 false，由基类重扫清理。
     final hit = ResourceLibrary.scan(spec)
         .cast<ResourceLibraryEntry?>()
         .firstWhere((e) => e?.path == item.path, orElse: () => null);
-    Navigator.of(context).pop(hit);
+    if (hit == null) {
+      _showMessage(l.pathPickerErrFileNotExist,
+          level: NoticeLevel.warning);
+      return false;
+    }
+    if (context.mounted) Navigator.of(context).pop(hit);
+    return true;
   }
 
   @override

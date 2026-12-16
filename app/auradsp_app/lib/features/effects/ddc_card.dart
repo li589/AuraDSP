@@ -93,15 +93,17 @@ class _DdcCard extends StatelessWidget {
     // 以及跨目录聚合。内核见 core/selection/resource_library.dart。
     final picked = await showResourceLibraryDialog(
       context: context,
+      model: model,
+      initialPath: model.ddcPath,
       spec: ResourceLibrary.specFor(
         kind: 'ddc',
         extensions: const ['.vdc'],
-        maxFileBytes: ResourceLimits.ddcBytes,
+        maxFileBytes: ResourceLimits.fileGateBytes(
+          model.config.maxFileSizeMb,
+        ),
         displayName: l.ddcFilterTitle,
       ),
     );
-    if (picked != null) {
-      model.loadVdc(picked.path);
-    }
+    if (picked != null) model.loadVdc(picked.path, rememberOnSuccess: true);
   }
 }

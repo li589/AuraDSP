@@ -25,6 +25,12 @@ extension StateCore on AppModel {
         'len': (m['text'] as String?)?.length ?? 0,
       });
     }
+    if (_testing &&
+        (m['cmd'] == 'source' ||
+            m['cmd'] == 'sourcepause' ||
+            m['cmd'] == 'sourceseek')) {
+      sentSourceCommandsForTesting.add(Map<String, dynamic>.from(m));
+    }
     // 调试总线：所有真正发往音频 isolate 的命令都留痕。setParam 单独成类，
     // 便于和 state_events 的 paramResult 回执按 id 对齐；长文本已截断。
     final cmd = m['cmd'];
@@ -1022,6 +1028,9 @@ extension StateCore on AppModel {
 
   void _restartIsolate() {
     _advanceVizGeneration();
+    // 立即作废旧 isolate 的 source 回执；不能等到 ready 再递增，否则
+    // 停止/重启等待窗口里的旧失败仍可能回滚当前主状态。
+    _sourceReqId++;
     final token = ++_restartToken;
     unawaited(_restartIsolateAsync(token));
   }
@@ -1165,6 +1174,7 @@ extension StateCore on AppModel {
     }
     // 停止/换源与后端切换同口径：source 命令携带新代际，isolate 在
     // 拆装源时同步更新；旧泵已经入队的迟到帧不得恢复频谱、PCM 或电平。
+    final requestId = ++_sourceReqId;
     sourceKind = kind == 'stop' ? '' : kind;
     // 文件源记住扩展名（isolate 侧按扩展名选解码器）。
     // 第四十四轮 S4：路径跨源保留——切到波形源/停止不卸载
@@ -1185,6 +1195,7 @@ extension StateCore on AppModel {
       'cmd': 'source',
       'kind': kind,
       'path': path,
+      'sourceReqId': requestId,
       if (kind == 'tone') 'wave': waveShape,
       if (kind == 'tone') 'freq': waveFreq,
       if (kind == 'tone') 'sweep': waveSweep,
@@ -1390,7 +1401,11 @@ extension StateCore on AppModel {
       unawaited(testSource.setPaused(paused));
       if (!paused) _startAndroidTestPoll();
     } else {
-      send({'cmd': 'sourcepause', 'paused': paused});
+      send({
+        'cmd': 'sourcepause',
+        'paused': paused,
+        'sourceReqId': _sourceReqId,
+      });
     }
     _notifyUi();
   }
@@ -1403,7 +1418,11 @@ extension StateCore on AppModel {
       unawaited(testSource.seek(sourcePosRatio));
       return;
     }
-    send({'cmd': 'sourceseek', 'ratio': sourcePosRatio});
+    send({
+      'cmd': 'sourceseek',
+      'ratio': sourcePosRatio,
+      'sourceReqId': _sourceReqId,
+    });
     _notifyUi();
   }
 

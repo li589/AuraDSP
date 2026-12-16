@@ -34,6 +34,7 @@ import '../core/design.dart';
 import '../core/error_sink.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../core/io/resource_gate.dart';
+import '../core/selection/resource_library.dart';
 import '../core/theme.dart';
 import 'aura_dialog.dart';
 import 'chrome.dart';
@@ -93,7 +94,10 @@ abstract class ResourceLibraryShell extends StatefulWidget {
     this.entriesSectionTitle = '',
     this.enableSaveCurrent = false,
     this.saveButtonLabel = '',
+    this.showImportFile = false,
+    this.importFileLabel = '',
     this.importDirLabel = '',
+    this.currentItemPath,
     this.closeLabel = '',
     this.emptyHint = '',
     this.maxWidth = 760,
@@ -128,7 +132,15 @@ abstract class ResourceLibraryShell extends StatefulWidget {
   /// 是否启用「保存当前」功能（仅 EEL2）。
   final bool enableSaveCurrent;
   final String saveButtonLabel;
+
+  /// 是否显示「导入文件」（DDC/卷积需要；EEL 已有自己的导入流程）。
+  final bool showImportFile;
+  final String importFileLabel;
+
   final String importDirLabel;
+
+  /// 当前已加载文件路径，仅用于列表勾选/高亮，不改变点击即选择的语义。
+  final String? currentItemPath;
   final String closeLabel;
   final String emptyHint;
   final double maxWidth;
@@ -149,14 +161,21 @@ abstract class ResourceLibraryShell extends StatefulWidget {
   /// 添加目录：子类在此弹 AuraPathPickerDialog 并做持久化。
   Future<void> onImportDir(BuildContext context) async {}
 
-  /// 移除用户目录：子类做持久化。
-  Future<void> onRemoveDir(String path) async {}
+  /// 导入单个库外文件（Android 走 SAF 拷贝到应用缓存）。
+  Future<void> onImportFile(BuildContext context) async {}
+
+  /// 移除用户目录：子类做持久化；需要提示时自行检查 context.mounted。
+  Future<void> onRemoveDir(BuildContext context, String path) async {}
 
   /// 点击「保存当前」（仅 enableSaveCurrent 为 true 时可用）。
   Future<void> onSaveCurrent(BuildContext context, String name) async {}
 
-  /// 点击条目：子类决定是否 pop。
-  void onSelectItem(BuildContext context, ResourceLibraryItem item) {}
+  /// 点击条目：子类决定是否 pop。返回 false 表示条目已失效，基类会重扫。
+  Future<bool> onSelectItem(
+    BuildContext context,
+    ResourceLibraryItem item,
+  ) async =>
+      true;
 
   /// 打开目录（统一经平台 shell）。
   void onOpenDir(String path) {}
@@ -206,6 +225,7 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
 
   /// 重新取数（目录增删 / 保存后调用）。目录同步取，条目异步取。
   Future<void> _reload() async {
+    if (!mounted) return;
     _dirs = widget.dirsProvider();
     if (widget.filterEntriesByDir &&
         (_selectedDir == null || !_dirs.any((d) => d.path == _selectedDir))) {
@@ -248,14 +268,25 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   }
 
   Future<void> _handleRemoveDir(String path) async {
-    await widget.onRemoveDir(path);
+    await widget.onRemoveDir(context, path);
+    if (mounted) _reload();
+  }
+
+  Future<void> _handleImportFile() async {
+    await widget.onImportFile(context);
     if (mounted) _reload();
   }
 
   Future<void> _handleSave() async {
     final name = _saveNameCtrl?.text.trim() ?? '';
+    if (!mounted) return;
     await widget.onSaveCurrent(context, name);
     if (mounted) _reload();
+  }
+
+  Future<void> _handleSelectItem(ResourceLibraryItem item) async {
+    final valid = await widget.onSelectItem(context, item);
+    if (!valid && mounted) await _reload();
   }
 
   @override
@@ -692,18 +723,25 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     bool inCommon, {
     double indent = AuraSpace.lg,
   }) {
+    final currentPath = widget.currentItemPath;
+    final current = currentPath != null &&
+        ResourceLibrary.dirKey(currentPath) == ResourceLibrary.dirKey(e.path);
     return InkWell(
-      onTap: () => widget.onSelectItem(context, e),
+      onTap: () => _handleSelectItem(e),
       child: Padding(
         padding: EdgeInsets.fromLTRB(indent, AuraSpace.xs, AuraSpace.sm, 3),
         child: Row(
           children: [
             Icon(
-              e.locked
-                  ? Icons.lock_outline_rounded
-                  : Icons.description_outlined,
+              current
+                  ? Icons.check_circle_rounded
+                  : (e.locked
+                      ? Icons.lock_outline_rounded
+                      : Icons.description_outlined),
               size: 15,
-              color: inCommon ? p.textDim : p.accent,
+              color: current
+                  ? p.accent
+                  : (inCommon ? p.textDim : p.accent),
             ),
             const SizedBox(width: AuraSpace.sm),
             Expanded(
@@ -713,7 +751,11 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
                 children: [
                   Text(
                     e.name,
-                    style: monoOf(p, size: 11.5, color: p.text),
+                    style: monoOf(
+                      p,
+                      size: 11.5,
+                      color: current ? p.accent : p.text,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -761,28 +803,49 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   }
 
   Widget _buildFooter(AuraPalette p) {
-    return Row(
-      children: [
-        if (widget.enableSaveCurrent) ...[
-          AuraChip(
-            widget.saveButtonLabel,
-            icon: Icons.save_outlined,
-            onTap: _handleSave,
-          ),
-          const SizedBox(width: AuraSpace.sm),
-        ],
+    final importButtons = <Widget>[
+      if (widget.enableSaveCurrent)
+        AuraChip(
+          widget.saveButtonLabel,
+          icon: Icons.save_outlined,
+          onTap: _handleSave,
+        ),
+      if (widget.showImportFile)
         OutlinedButton.icon(
-          onPressed: _handleImportDir,
-          icon: const Icon(Icons.create_new_folder_rounded, size: 15),
-          label: Text(widget.importDirLabel),
+          onPressed: _handleImportFile,
+          icon: const Icon(Icons.file_open_outlined, size: 15),
+          label: Text(widget.importFileLabel),
           style: OutlinedButton.styleFrom(
             foregroundColor: p.accent,
             side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-            minimumSize: const Size(110, 34),
+            minimumSize: const Size(96, 34),
             padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
           ),
         ),
-        const Spacer(),
+      OutlinedButton.icon(
+        onPressed: _handleImportDir,
+        icon: const Icon(Icons.create_new_folder_rounded, size: 15),
+        label: Text(widget.importDirLabel),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: p.accent,
+          side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+          minimumSize: const Size(110, 34),
+          padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
+        ),
+      ),
+    ];
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Wrap(
+            spacing: AuraSpace.sm,
+            runSpacing: AuraSpace.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: importButtons,
+          ),
+        ),
+        const SizedBox(width: AuraSpace.sm),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
           style: FilledButton.styleFrom(

@@ -324,6 +324,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
 
       List<MilkdropPreset> presets;
       List<String> aliveFiles;
+      Set<String> supersededFiles = const <String>{};
       try {
         // 顶层函数 + 显式形参：不得改回实例内闭包，否则 Release AOT
         // 会把 State（含 Future 字段）捕获进 isolate 消息而整体失败。
@@ -334,6 +335,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
         );
         presets = scanned.presets;
         aliveFiles = scanned.aliveFiles;
+        supersededFiles = scanned.supersededFiles;
       } catch (e, st) {
         swallow(e, st);
         presets = const [];
@@ -372,7 +374,11 @@ class _VisualizerPageState extends State<VisualizerPage> {
       final scannedPaths = presets.map((p) => p.filePath).toSet();
       final merged = [
         ...presets,
-        ..._milkdropPresets.where((p) => !scannedPaths.contains(p.filePath)),
+        ..._milkdropPresets.where(
+          (p) =>
+              !scannedPaths.contains(p.filePath) &&
+              !supersededFiles.contains(p.filePath),
+        ),
       ];
       setState(() => _milkdropPresets = merged);
       _healStaleBuiltinPresetPath(presets, builtin);
