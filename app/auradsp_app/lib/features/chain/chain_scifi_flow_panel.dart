@@ -218,7 +218,12 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                       // 用 ConstrainedBox 限宽而非 Flexible：统计与标题同占
                       // flex 会把剩余空间对半平分，统计+按钮停在卡片中部；
                       // 限宽后两者贴齐右边缘，超长统计仍在自身宽度内截断。
-                      if (!context.isCompactWidth)
+                      //
+                      // 2026-12-17 修 480 宽溢出 3.3px：原来按 MediaQuery 的
+                      // isCompactWidth（<480 才藏）判，480 整不在 compact 内而
+                      // 布局宽度只有 380 → 统计显示把行挤爆。改按本行实际
+                      // 可用宽度（LayoutBuilder constraints）判：窄于 420 让位。
+                      if (constraints.maxWidth >= 420)
                         ConstrainedBox(
                           constraints: BoxConstraints(
                             maxWidth: constraints.maxWidth * 0.45,

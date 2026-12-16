@@ -1028,6 +1028,10 @@ dbg = 0;
                           codeController: _code,
                           onTextModified: () => _onCodeChanged(_code.text),
                           onRevealOffset: _revealOffset,
+                          onNotice: (t, {actionLabel, onAction}) =>
+                              widget.model.postNotice(t,
+                                  actionLabel: actionLabel,
+                                  onAction: onAction),
                           onClose: () {
                             setDialogState(() => showFindReplace = false);
                             setState(() => _showFindReplace = false);
@@ -1214,22 +1218,17 @@ child: TextField(
   }
 
   /// UX-LIB-41：插入片段后给撤销入口（选区被替换时尤其重要）。
+  /// 2026-12-17：走 AppModel.postNotice → NoticeHost（不再自行 showSnackBar；
+  /// 契约「全仓 showSnackBar 只许出现在 NoticeHost」）。
   void _showSnippetUndo(TextEditingValue prevValue) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
     final l = l10nOf(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(l.libSnippetInserted),
-        action: SnackBarAction(
-          label: l.libUndo,
-          onPressed: () {
-            _code.value = prevValue;
-            _onCodeChanged(prevValue.text);
-          },
-        ),
-      ),
+    widget.model.postNotice(
+      l.libSnippetInserted,
+      actionLabel: l.libUndo,
+      onAction: () {
+        _code.value = prevValue;
+        _onCodeChanged(prevValue.text);
+      },
     );
   }
 
@@ -1728,6 +1727,7 @@ child: TextField(
                   onOpenManual: _openManual,
                   onToggleConsole: () =>
                       setState(() => _showConsole = !_showConsole),
+                  onNotice: (t) => widget.model.postNotice(t),
                   onToggleEditorExpand: () {
                     if (context.isMobile) {
                       _showCompactFullscreenEditor();
@@ -1766,6 +1766,9 @@ child: TextField(
                   codeController: _code,
                   onTextModified: () => _onCodeChanged(_code.text),
                   onRevealOffset: _revealOffset,
+                  onNotice: (t, {actionLabel, onAction}) =>
+                      widget.model.postNotice(t,
+                          actionLabel: actionLabel, onAction: onAction),
                   onClose: () => setState(() => _showFindReplace = false),
                 ),
                 const SizedBox(height: 4),

@@ -263,6 +263,9 @@ class VisualizerDrawerOverlay extends StatelessWidget {
   final ValueChanged<bool>? onScopeChanged;
   final bool hasStyleOverride;
 
+  /// 2026-12-17：阻塞选择框拦截返回键时的轻提示（宿主 postNotice）。
+  final void Function()? onBlockedPop;
+
   const VisualizerDrawerOverlay({
     super.key,
     required this.open,
@@ -273,6 +276,7 @@ class VisualizerDrawerOverlay extends StatelessWidget {
     this.scopePreset = false,
     this.onScopeChanged,
     this.hasStyleOverride = false,
+    this.onBlockedPop,
   });
 
   @override
@@ -316,6 +320,7 @@ class VisualizerDrawerOverlay extends StatelessWidget {
                       scopePreset: scopePreset,
                       onScopeChanged: onScopeChanged,
                       hasStyleOverride: hasStyleOverride,
+                      onBlockedPop: onBlockedPop,
                     ),
                   ),
                 ],

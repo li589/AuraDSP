@@ -25,6 +25,10 @@ class VisualizerConfigDrawer extends StatelessWidget {
   final ValueChanged<bool>? onScopeChanged;
   final bool hasStyleOverride;
 
+  /// 2026-12-17：阻塞选择框拦截返回键时的轻提示（经宿主 postNotice →
+  /// NoticeHost，不再对话框内自 showSnackBar）。
+  final void Function()? onBlockedPop;
+
   const VisualizerConfigDrawer({
     super.key,
     required this.config,
@@ -34,6 +38,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
     this.scopePreset = false,
     this.onScopeChanged,
     this.hasStyleOverride = false,
+    this.onBlockedPop,
   });
 
   @override
@@ -413,6 +418,7 @@ class VisualizerConfigDrawer extends StatelessWidget {
                             primary: true,
                           ),
                         ],
+                        onBlockedPop: onBlockedPop,
                       );
                       if (ok == true) onResetToDefaults();
                     },

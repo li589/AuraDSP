@@ -13,8 +13,16 @@ enum NoticeLevel { info, warning, error }
 /// 一条待渲染通知。text 为已本地化文案（投递方负责本地化，
 /// 与既有 lastInfo 通道的口径一致）；引擎原始错误串不走本类，
 /// 仍走 lastEngineError 通道在呈现层本地化（B-2）。
+///
+/// 2026-12-17：新增可选 [actionLabel] / [onAction]（如「撤销」）。
+/// UX 批引入的 2 处撤销入口（查找替换 / 插入片段）用 SnackBarAction
+/// 绕过了 NoticeHost 的唯一呈现点（被「全仓 showSnackBar 只许出现在
+/// NoticeHost」契约测试判红）——这里给通用通知补上动作能力，投递方
+/// 仍只走 `AppModel.postNotice`。
 class AppNotice {
   final String text;
   final NoticeLevel level;
-  const AppNotice(this.text, this.level);
+  final String? actionLabel;
+  final void Function()? onAction;
+  const AppNotice(this.text, this.level, {this.actionLabel, this.onAction});
 }

@@ -34,12 +34,19 @@ class FindReplaceBar extends StatefulWidget {
   /// UX-LIB-27：跳转到匹配时请宿主把该偏移滚进编辑器视口。
   final void Function(int offset)? onRevealOffset;
 
+  /// 2026-12-17：撤销通知改走 AppModel.postNotice → NoticeHost（不再自行
+  /// showSnackBar；契约「全仓 showSnackBar 只许出现在 NoticeHost」）。
+  /// 宿主传入 model.postNotice 的转发；null 时不提示。
+  final void Function(String text,
+      {String? actionLabel, void Function()? onAction})? onNotice;
+
   const FindReplaceBar({
     super.key,
     required this.codeController,
     this.onTextModified,
     this.onClose,
     this.onRevealOffset,
+    this.onNotice,
   });
 
   @override
@@ -238,24 +245,16 @@ class FindReplaceBarState extends State<FindReplaceBar> {
     );
     widget.onTextModified?.call();
     _performSearch();
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger != null) {
-      final l = l10nOf(context);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(l.libReplacedCount(count)),
-          action: SnackBarAction(
-            label: l.libUndo,
-            onPressed: () {
-              widget.codeController.value = prevValue;
-              widget.onTextModified?.call();
-              _performSearch();
-            },
-          ),
-        ),
-      );
-    }
+    final l = l10nOf(context);
+    widget.onNotice?.call(
+      l.libReplacedCount(count),
+      actionLabel: l.libUndo,
+      onAction: () {
+        widget.codeController.value = prevValue;
+        widget.onTextModified?.call();
+        _performSearch();
+      },
+    );
   }
 
   @override

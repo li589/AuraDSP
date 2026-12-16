@@ -1694,7 +1694,12 @@ class AppModel extends ChangeNotifier {
   int _lastNoticeAtMs = 0;
   static const int _kNoticeDedupWindowMs = 10000;
 
-  void postNotice(String text, {NoticeLevel level = NoticeLevel.info}) {
+  void postNotice(
+    String text, {
+    NoticeLevel level = NoticeLevel.info,
+    String? actionLabel,
+    void Function()? onAction,
+  }) {
     if (text.isEmpty) return;
     final now = debugNowOverride ?? DateTime.now().millisecondsSinceEpoch;
     final key = '${level.name}|$text';
@@ -1704,7 +1709,8 @@ class AppModel extends ChangeNotifier {
     }
     _lastNoticeKey = key;
     _lastNoticeAtMs = now;
-    _noticeQueue.add(AppNotice(text, level));
+    _noticeQueue.add(AppNotice(text, level,
+        actionLabel: actionLabel, onAction: onAction));
     eventSeq.value = ++_guardSeq;
   }
 
