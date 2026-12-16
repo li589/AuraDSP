@@ -259,6 +259,20 @@ python tools/l10n_cjk_scan.py        # 硬编码中文扫描；--baseline 降基
 # 4e. 文档相对链接检查（**不进 CI**：大量文档/报告更新后必须手跑）
 python tools/bin/check_doc_links.py
 
+# 4f. UI 录制回放链路（2026-12-16 打通；排查记录见 docs/20-执行/UI录制回放排查记录-127px错位-2026-12-16.md）
+#     --debug 启动 App 操作 → ui-collect 转场景 → ui-gen 生成测试 → flutter test
+python tools/run.py ui-collect --trace $env:TEMP\auradsp_debug_trace.jsonl --out test/ui/uispec/my_scenario.json
+python tools/run.py ui-gen --spec test/ui/uispec/my_scenario.json --out app/auradsp_app/test/generated/my_scenario_test.dart
+#     ⚠ 生成测试必须放 test/generated/；collect 后必须 gen（否则跑旧测试）
+#     ⚠ flutter 用 3.50.3 全路径（PATH 里的旧版 Dart 3.13.7 不满足 ^3.14.0）
+
+# 4g. MilkDrop 预设测试器（tkinter GUI + CLI，零第三方依赖）
+python tools/run.py milkdrop-preview                 # GUI（左分类/中预设/右画面）
+python tools/probes/milkdrop/preview_tk.py --scan    # CLI 全量扫描（110 预设）
+python tools/probes/milkdrop/preview_tk.py --shot 01_flow/deep_currents   # 截图
+#     改 Dart 后要重建才生效：python tools/run.py build-windows
+#     （Dart 改动编进 dist/.../data/app.so，不是 exe —— 看 app.so 时间戳）
+
 # 5. 受限网络或 API 推送代码到远端
 python tools/bin/push_via_api.py main
 ```

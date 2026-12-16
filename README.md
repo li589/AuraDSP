@@ -178,8 +178,10 @@ export GRADLE_USER_HOME=<独立 gradle home>   # 避免污染默认 ~/.gradle
 python installer/android/pack.py --build --ksu require
 ```
 
-- 正式签名：Android 走 `AURADSP_KEYSTORE*` 四环境变量，缺一则回退 debug 并**告警**（不可发布）；
-  Windows Setup 走 `--signature-mode production`。私钥严禁入库。
+- 正式签名：Android 走 `AURADSP_KEYSTORE*` 四环境变量（或 `toolchain.local.json` 的 `signing.android` 段，
+  支持 `*_password_cmd` 避免明文），缺一则回退 debug 并**告警**（不可发布）；
+  加 `--signature-mode production` 会把缺签名升级为**硬失败**（防 debug 签名溜进发布产物）。
+  Windows Setup 走 `--signature-mode production`。私钥严禁入库（`certs/*.jks`、`certs/*.pw` 已被 .gitignore 排除）。
 - 真机部署：`python installer/android/deploy.py --status / --install-app / --flash-module`（设备须显式 `--serial`），
   操作口径与已知坑见 [`docs/20-执行/Android构建部署速查-2026-12-06.md`](docs/20-执行/Android构建部署速查-2026-12-06.md)。
 - 进度小窗默认开启，`--no-progress-ui` 或 `AURADSP_NO_UI=1` 关闭；只读调用不开窗。
