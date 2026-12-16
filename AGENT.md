@@ -82,19 +82,19 @@ python tools/run.py check-toolchain --probe   # 探测工具并打印版本 + SD
 
 ### 3.1 引擎与音频契约（RT-Safe）
 1. **音频主线程绝对禁区**：禁止 `malloc/free/new/delete`，禁止 `std::mutex/jdsp_lock` 竞态，禁止 IO/打印/系统调用。
-2. **控制/RT 互斥层级（Z13/Z14 后铁律）**：`auradsp_set_param/get_param` 全程持 `h->ctrl_mutex` → 控制-控制竞争结构上被排除；控制侧真正需防的是 vs RT——RT 入口（`JamesDSPProcessMultiplexedStageSet` 两分支 / `JamesDSPProcess`）honoring `kAuraStages[i].lock`（comp/convolver/ddc/liveprog=1）持 `jdsp_lock`，**故控制侧任何结构变更路径必须同持 `jdsp_lock`**（例：`apply_comp`、`set_ddc_enable`/`set_ddc_load`）。`jdsp_lock` **非递归**：已内部自锁的函数（`DDCStringParser`）不可再包。修法模板：RT lock=1 + 控制侧同锁 + 同型竞争门禁（`smoke_comp_race.py`/`smoke_ddc_race.py`）。
+2. **控制/RT 互斥层级（Z13/Z14 后铁律）**：`auradsp_set_param/get_param` 全程持 `h->ctrl_mutex` → 控制-控制竞争结构上被排除；控制侧真正需防的是 vs RT——RT 入口（`JamesDSPProcessMultiplexedStageSet` 两分支 / `JamesDSPProcess`）按 `kAuraStages[i].lock` 取 `jdsp_lock`（**当前 arbmag/convolver=1，comp/ddc/liveprog=0**，见 `engine/legacy/jdsp/jdspController.c` 锁表；2026-12-17 复核订正旧口径），**故控制侧任何结构变更路径必须按同一锁表同持 `jdsp_lock`**（例：`apply_comp`、`set_ddc_enable`/`set_ddc_load`）。`jdsp_lock` **非递归**：已内部自锁的函数（`DDCStringParser`）不可再包。修法模板：RT lock=1 + 控制侧同锁 + 同型竞争门禁（`smoke_comp_race.py`/`smoke_ddc_race.py`）。
 2. **表驱动处理链（P-004）**：12 效果节点顺序经由 `graph.order` 完整重排序，非法集合必须白名单全拒；每个 stage 的峰值采样必须是 $O(1)$ 常数时间。
 3. **文件门卫（FileGate）**：加载 IR 脉冲文件或 VDC 文件必须经由六道门卫校验（magic、尺寸、NaN/Inf 检测、重采样），防崩溃与内存溢出。
 4. **"12 级"只指 vendor 链，不等于效果总数**（易错点）：
    - `AURADSP_VENDOR_STAGES = 12` **专指** `libjamesdsp` 内部那一条链（`JamesDSPRebuildChain` 校验 12 个恰好一次），`graph.order` 也只接受这 12 个 id；
    - 但**链路实际不止 12 个节点**：`graph.effects` 注册表共 **21** 条 = vendor 12 级（注册表中 `post`/`limiter` 分列故占 13 条）+ 自研 8 个（gate、filter、bassmono、haas、exciter、loudness、dyneq、spatial，见 `chain/engine_chain.cpp` 的 `process_stereo_chain`）。
      ✅ **dyneq 已登记**（`e1375b0`，2026-10-13）：三段全参数动态 EQ（`1631b52` 新增）现已进注册表（`tier:1, exposed:true`）并接入链路，早期"未登记"警告已作废。新增效果请按下面第 5 条一并登记注册表并同步计数注释（`91ea9d2` 教训：e1375b0 补条目时漏改说明段计数）。
-   - 改 vendor 链长度同步 3 处：`AURADSP_VENDOR_STAGES`、`kAuraStages`、`Dart kEngineStageCount`；**改自研模块则另说**，不要把两者混为一谈。
+   - 改 vendor 链长度会改变 VizFrame 的 stage 槽位分配（0..11 vendor、12/13 gate in/out、14..20 自研、24..29 GR），必须同步 C 侧 `AURADSP_VENDOR_STAGES`、`kAuraStages`、`engine/chain/engine_viz.cpp` 槽位映射，以及 Dart 侧 `kVizStageTelemetry` 与相关注释；**Dart 的 `kEngineStageCount` 是 ABI 槽位容量 32，不得改成 vendor 链长**（改它会越界访问 GR/输入电平槽，2026-12-17 复核订正）。**改自研模块则另说**，不要把两者混为一谈。
 5. **新增自研效果落地清单（6 步，缺一不可）**：`engine/dsp/dsp_xxx.cpp` 实现 → `engine_internal.h` 声明 + `Params` 字段 → `process_stereo_chain` 插入 → `CMakeLists.txt` 源文件表登记（漏登记会**静默不参与编译**）→ `graph.effects` 注册表登记（漏登记则**处理链页不显示该节点**，见上条 dyneq 教训）→ `test/smoke/smoke_xxx.py` 并挂入 `runner.py`。
 
 ### 3.2 UI 与交互规范
 1. **高频渲染与状态隔离**：30fps 的电平与频谱可视化通过独立 `ValueNotifier` 驱动局部重绘，严禁触发根级 `notifyListeners`。
-2. **双击出厂归位**：所有参数滑块均支持整行双击恢复 `ParamDefaults` 出厂默认值；声场展宽双击归位时联动清空 5 个子带。
+2. **出厂归位**：所有参数滑块都必须提供复位入口（当前为读数行 ↻ 图标；历史“整行双击”已由 `ddf2237b` 收编为同一入口），恢复 `ParamDefaults` 出厂默认值；声场展宽复位时必须联动清空 5 个子带并退出分带覆盖（`resetStereoWiden`）。
 3. **构建必带参数**：`flutter build windows --release --no-tree-shake-icons`，严禁遗漏 `--no-tree-shake-icons`（避免 Material 图标子集化静默丢失）。
 
 ### 3.3 自动化测试铁律（血泪教训）

@@ -4042,7 +4042,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pluginProbeTimeoutBody =>
-      'This plugin did not respond within 3 seconds and may be stuck during initialization. Try loading it anyway? (The host may become unresponsive, but other plugins are unaffected.)';
+      'This plugin did not respond within 3 seconds and may be stuck during initialization. Try loading it anyway? (The shared plugin host may become unresponsive; other plugins loaded on that host can be bypassed.)';
 
   @override
   String get pluginProbeTimeoutRetry => 'Try anyway';

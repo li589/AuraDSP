@@ -99,7 +99,10 @@ typedef enum auradsp_state {
 #define AURADSP_STAGE_MAX 32   /* ABI 容量：per-stage 电平数组的物理长度（预留 32 槽） */
 /* 实际在用的 vendor 处理链节点数（graph.order 的合法集合大小）。
  * AURADSP_STAGE_MAX 是 ABI 容量，本值是真实 stage 数——两者不要混用。
- * 改动 vendor 链长度时必须同步：此处 + Dart 的 kEngineStageCount。 */
+ * 改动 vendor 链长度会改变 VizFrame 的 stage 槽位分配（0..11 vendor、
+ * 12/13 gate、14..20 自研、24..29 GR）：除本宏与 kAuraStages 外，须同步
+ * engine/chain/engine_viz.cpp 的槽位映射与 Dart 侧 kVizStageTelemetry/注释。
+ * Dart 的 kEngineStageCount 是 ABI 容量 32，不得改为 vendor 链长。 */
 #define AURADSP_VENDOR_STAGES 12
 #if AURADSP_VENDOR_STAGES > AURADSP_STAGE_MAX
 #error "AURADSP_VENDOR_STAGES exceeds AURADSP_STAGE_MAX (ABI capacity)"

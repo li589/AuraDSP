@@ -3885,7 +3885,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get pluginProbeTimeoutBody =>
-      'このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（ホストが応答しなくなる場合がありますが、他のプラグインには影響しません）';
+      'このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（共有プラグインホストが応答しなくなり、そのホスト上の他のプラグインがバイパスされる可能性があります）';
 
   @override
   String get pluginProbeTimeoutRetry => 'それでも試す';

@@ -3841,7 +3841,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pluginProbeTimeoutBody =>
-      '该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（可能让宿主失去响应，但不影响其他插件）';
+      '该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（共享插件宿主可能失去响应，其上已挂的其他插件可能被旁路）';
 
   @override
   String get pluginProbeTimeoutRetry => '仍要尝试';

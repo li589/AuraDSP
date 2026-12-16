@@ -167,7 +167,7 @@ extension StateEvents on AppModel {
 | `_onMessage` 方法体 | 1891 行 | **65 行** |
 | 事件族方法 | 0 | 8（`_onParams`/`_onViz`/`_onPluginEvent`/`_onBackendStatus`/`_onIsoLifecycle`/`_onTelemetry`/`_onParamResult`/`_onMiscEvent`） |
 | 分发器 case 数 | 55 | 55（不变） |
-| `state_events.dart` 总行数 | 2158 | 2718（多了 8 个方法壳与内层 switch 壳） |
+| `state_events.dart` 总行数 | 2158 | 2212（多了 8 个方法壳与内层 switch 壳；2026-12-17 复核订正：原 2718 有误，E1 六个提交实测 2168/2260/2300/2212/2212/2212，从未出现 2718） |
 
 ### 8.3 关键决定（实施中发现）
 
@@ -175,10 +175,12 @@ extension StateEvents on AppModel {
    进一个方法 → 第一个 case 的 `return;` 后就返回，后面的 case 根本不执行
    （`ui_event_dedup_test` 的 `pluginPdcSync` 立刻报 Null cast 抓住）。v2 改
    `switch (raw['evt'] as String)` 内层分发。
-2. **break → return 是作用域感知的**：switch 级 `break;` 改 `return;`，但
-   `for/while` 循环体内的 `break;` 保持（viz 的 PCM 校验循环里有 2 处）。
-3. **单 case 族（params/viz/paramResult）** 也是用内层 switch 壳统一风格
-   （S4 后单 case 方法也带 `switch` 壳，为一致性）。
+2. **break 处置是作用域感知的**：每个 case 末尾的终结 `break;` 被删除（Dart 3
+   非空 case 隐式 break，不落穿）；早退 `break;` 改 `return;`（共 17 处，全部
+   在 switch/if 层），`for/while` 循环体内的 `break;` 保持（viz 的 PCM 校验循环
+   里有 2 处）。2026-12-17 复核订正。
+3. **单 case 族**：`_onParams`/`_onViz` 直接搬运为方法体（**没有**内层 switch）；
+   只有 `_onParamResult` 保留 switch 壳（历史批次差异，2026-12-17 复核订正）。
 4. **分发器压单行**：`case 'x': _onX(raw); break;` 一行——否则 55 × 3 行
    会超过 160 行目标。
 

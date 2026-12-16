@@ -2997,8 +2997,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         // pluginSetBypass/pluginGetStatus/pluginSlotGetInsertStage/
         // probeComponentLatency 已删——全仓零发送方（多槽命令族
         // pluginSlot* 与延迟测定 componentLatency 直查路径为现行
-        // 口径）；事件侧 pluginLoaded 等兼容 shim 在
-        // plugin_manager_events 保留，无害。
+        // 口径）；事件侧 pluginLoaded 等兼容 shim 在 state_events 的
+        // 兼容 case 保留，无害（2026-12-17 复核订正旧注释指向）。
         case 'pluginSetPdc':
           {
             if (lib != null && handle != null) {
