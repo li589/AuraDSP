@@ -434,6 +434,7 @@ abstract final class PresetLibrary {
   /// 命中即原地覆盖；② 没找到但首选文件名已被别的预设占用 → 追加名称短哈希，
   /// 绝不静默覆盖他人数据。
   static bool saveUserPreset(AuraPreset preset) {
+    if (preset.name.trim().isEmpty) return false;
     try {
       final existing = _findUserPresetFile(preset.name);
       final String path;
