@@ -1477,6 +1477,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t save (registry write failed)';
 
   @override
+  String asioVirtualPendingHint(int n) {
+    return 'Waiting for driver confirmation: requested $n ch. Reopen the DAW or reload the driver to apply';
+  }
+
+  @override
+  String get asioVirtualRecheck => 'Recheck';
+
+  @override
+  String get asioVirtualRecheckSent =>
+      'Request re-sent; waiting for driver confirmation';
+
+  @override
   String get vaioDriverCardTitle => 'AuraVAIO Virtual Audio Driver';
 
   @override

@@ -751,6 +751,16 @@
   "asioDriverChannelsHint": "存在注册表里，音乐软件下次连接时生效",
   "asioDriverChannelsSaved": "已保存，音乐软件下次连接时生效",
   "asioDriverChannelsFailed": "保存失败（注册表没写进去）",
+  "asioVirtualPendingHint": "等待驱动确认：已请求 {n} ch；重开 DAW 或重载驱动后生效",
+  "@asioVirtualPendingHint": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "asioVirtualRecheck": "重新检测",
+  "asioVirtualRecheckSent": "请求已重发，等待驱动确认",
   "vaioDriverCardTitle": "AuraVAIO 虚拟声卡驱动",
   "wasapiDriverCardTitle": "WASAPI 音频引擎",
   "asioDriverStatus": "驱动状态",

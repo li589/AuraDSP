@@ -1402,6 +1402,17 @@ class AppLocalizationsJa extends AppLocalizations {
       'ASIO ドライバーのチャンネル数の保存に失敗しました（レジストリ書き込み失敗）';
 
   @override
+  String asioVirtualPendingHint(int n) {
+    return 'ドライバの確認待ち：$n ch を要求済み。DAW を再起動するかドライバを再読み込みすると確定します';
+  }
+
+  @override
+  String get asioVirtualRecheck => '再確認';
+
+  @override
+  String get asioVirtualRecheckSent => '要求を再送信しました。ドライバの確認を待っています';
+
+  @override
   String get vaioDriverCardTitle => 'AuraVAIO 仮想オーディオドライバ';
 
   @override

@@ -375,6 +375,12 @@ extension AudioModesState on AppModel {
     return requested;
   }
 
+  /// T5（2026-12-17，owner 裁定 B）：待确认的虚拟 ASIO 档位宽度。
+  ///
+  /// UI 用它显式呈现「已请求、驱动尚未确认」的状态；语义仍是 sticky——
+  /// 不因超时自动回落（与 asio_virtual_channels_test 的既有断言一致）。
+  int? get asioVirtualPendingChannels => _pendingAsioVirtualRequestCh;
+
   /// 把分模式能力发给 isolate 钳制器（第四十二轮 S1 立 chcap，
   /// 第四十五轮 S2 泛化到全模式）。触发集 = 模式/选择/扫描/
   /// 协商变化（各 setter、设备刷新、vbstatus、isolate ready）。

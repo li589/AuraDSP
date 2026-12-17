@@ -2605,6 +2605,24 @@ abstract class AppLocalizations {
   /// **'保存失败（注册表没写进去）'**
   String get asioDriverChannelsFailed;
 
+  /// No description provided for @asioVirtualPendingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待驱动确认：已请求 {n} ch；重开 DAW 或重载驱动后生效'**
+  String asioVirtualPendingHint(int n);
+
+  /// No description provided for @asioVirtualRecheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新检测'**
+  String get asioVirtualRecheck;
+
+  /// No description provided for @asioVirtualRecheckSent.
+  ///
+  /// In zh, this message translates to:
+  /// **'请求已重发，等待驱动确认'**
+  String get asioVirtualRecheckSent;
+
   /// No description provided for @vaioDriverCardTitle.
   ///
   /// In zh, this message translates to:

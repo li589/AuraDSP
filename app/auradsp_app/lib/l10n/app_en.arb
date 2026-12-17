@@ -566,6 +566,16 @@
   "asioDriverChannelsHint": "Saved in the registry; applies the next time music software connects",
   "asioDriverChannelsSaved": "Saved; applies the next time music software connects",
   "asioDriverChannelsFailed": "Couldn't save (registry write failed)",
+  "asioVirtualPendingHint": "Waiting for driver confirmation: requested {n} ch. Reopen the DAW or reload the driver to apply",
+  "@asioVirtualPendingHint": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "asioVirtualRecheck": "Recheck",
+  "asioVirtualRecheckSent": "Request re-sent; waiting for driver confirmation",
   "vaioDriverCardTitle": "AuraVAIO Virtual Audio Driver",
   "wasapiDriverCardTitle": "WASAPI Audio Engine",
   "asioDriverStatus": "Driver Status",

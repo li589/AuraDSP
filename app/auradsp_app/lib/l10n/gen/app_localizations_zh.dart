@@ -1374,6 +1374,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get asioDriverChannelsFailed => '保存失败（注册表没写进去）';
 
   @override
+  String asioVirtualPendingHint(int n) {
+    return '等待驱动确认：已请求 $n ch；重开 DAW 或重载驱动后生效';
+  }
+
+  @override
+  String get asioVirtualRecheck => '重新检测';
+
+  @override
+  String get asioVirtualRecheckSent => '请求已重发，等待驱动确认';
+
+  @override
   String get vaioDriverCardTitle => 'AuraVAIO 虚拟声卡驱动';
 
   @override

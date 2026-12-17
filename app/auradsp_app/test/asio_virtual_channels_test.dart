@@ -537,6 +537,31 @@ void main() {
       expect(m.vizChannelCount.value, 8);
     });
 
+    test('待确认档位对 UI 可见，重新检测重发 token', () async {
+      final registry = _FakeRegistry();
+      final m = _virtualAsio(registry: registry);
+      final commands = _IsoCommands(m);
+      addTearDown(commands.close);
+      addTearDown(m.dispose);
+      m.asioActive = true;
+      m.asioInfo = {'dawSeen': 1, 'dawActive': 1, 'dawFrames': 100, 'dawCh': 2};
+
+      expect(m.asioVirtualPendingChannels, isNull);
+      expect(m.setAsioDriverChannels(8), isTrue);
+      await commands.flush();
+      expect(m.asioVirtualPendingChannels, 8);
+      expect(m.displayChannelCount, 8);
+
+      final before = commands.requestSeqs.length;
+      m.recheckAsioVirtualChannels();
+      await commands.flush();
+      // B 方案：重发只换 token，不自动回落；UI 继续如实显示待确认。
+      expect(m.asioVirtualPendingChannels, 8);
+      expect(commands.requestSeqs.length, before + 1);
+      expect(commands.requestSeqs.last,
+          greaterThan(commands.requestSeqs[before - 1]));
+    });
+
     test('首次请求只见活跃旧 writer 不确认，停启后才接受协商', () async {
       final registry = _FakeRegistry();
       final m = _virtualAsio(registry: registry);
