@@ -109,8 +109,9 @@ abstract final class SessionMemory {
         'themeId': m.themeId.name,
         'channelsMode': m.channelsMode,
         'channelsUpmixFill': m.channelsUpmixFill,
-        'channelsCountMode': m.channelsCountMode,
-        'channelsCount': m.channelsCount,
+      'channelsCountMode': m.channelsCountMode,
+      'channelsCount': m.channelsCount,
+      'channelsLayout': m.channelsLayout,
         'audioMode': m.audioMode,
         'modeCategory': m.modeCategory,
         'attachmentMode': m.attachmentMode,
@@ -228,6 +229,9 @@ abstract final class SessionMemory {
       if (session['channelsCount'] is num) {
         final c = (session['channelsCount'] as num).toInt();
         m.channelsCount = (c == 2 || c == 4 || c == 6 || c == 8) ? c : 2;
+      }
+      if (session['channelsLayout'] is num) {
+        m.channelsLayout = (session['channelsLayout'] as num).toInt().clamp(0, 1);
       }
       if (session['audioMode'] is String) {
         m.audioMode = AudioModes.normalize(session['audioMode'] as String);

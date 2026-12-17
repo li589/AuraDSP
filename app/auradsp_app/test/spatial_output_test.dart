@@ -86,4 +86,21 @@ void main() {
     expect(model.spatialHeadPitch, 0.0);
     expect(model.spatialHeadRoll, 0.0);
   });
+
+  test('setChannelsLayout(1) 强制 8ch+离散；降宽自动回落 legacy', () {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setChannelsCountMode(1);
+    model.setChannelsCount(8);
+    model.setChannelsLayout(1);
+    expect(model.channelsLayout, 1);
+    expect(model.channelsCount, 8);
+    expect(model.channelsMode, 1);
+    model.setChannelsLayout(0);
+    expect(model.channelsLayout, 0);
+    model.setChannelsLayout(1);
+    model.setManualChannelsCount(6);
+    expect(model.channelsLayout, 0,
+        reason: '5.1.2 只存在于 8ch，降到 6ch 时布局必须回落');
+  });
 }

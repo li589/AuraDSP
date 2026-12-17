@@ -419,6 +419,24 @@ Widget _channelCard(BuildContext context, AppModel model,
           selected: shownMode.clamp(0, 1),
           onChanged: pinned ? null : (v) => model.setInt('channels.mode', v),
         ),
+        if (!pinned && shownMode == 1 && model.effectiveChannelCount == 8) ...[
+          const SizedBox(height: AuraSpace.md),
+          Text(l.channelLayout, style: labelOf(p, size: 12, color: p.textDim)),
+          const SizedBox(height: AuraSpace.xs),
+          AuraSegmented<int>(
+            segments: [
+              AuraSegment(0, l.channelLayoutLegacy),
+              AuraSegment(1, l.channelLayout512),
+            ],
+            selected: model.channelsLayout.clamp(0, 1),
+            onChanged: (v) => model.setChannelsLayout(v),
+          ),
+          const SizedBox(height: AuraSpace.xs),
+          Text(
+            l.channelLayoutHint,
+            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11),
+          ),
+        ],
         if (pinned) ...[
           const SizedBox(height: AuraSpace.xs),
           Text(l.channelModePendingHal, style: caption),
@@ -1289,4 +1307,3 @@ class _FlowLinkPainter extends CustomPainter {
   bool shouldRepaint(covariant _FlowLinkPainter oldDelegate) =>
       oldDelegate.progress != progress || oldDelegate.color != color;
 }
-

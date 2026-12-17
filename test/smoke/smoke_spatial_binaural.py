@@ -408,6 +408,71 @@ bad_rc = load_hrir(h_bad, [0.0, 0.0], [0.0] * 4, [0.0] * 4, 4)
 dll.auradsp_destroy(h_bad)
 check('hrtf_load rejects invalid taps', bad_rc != 0, 'rc=%d' % bad_rc)
 
+# ---- Phase 2 高度层 core：channels.layout=1（8ch 的 6/7 = TFL/TFR）----
+print("\n=== 5.1.2 height layout ===")
+
+
+def set_param_i(h, name, value):
+    return dll.auradsp_set_param(
+        h, name.encode(), ctypes.byref(i32(value)), 4)
+
+
+def height_energy(h, idx):
+    buf = (ctypes.c_float * (BLOCK * 8))()
+    out = (ctypes.c_float * (BLOCK * 8))()
+    buf[idx] = 0.5
+    dll.auradsp_process(h, buf, out, BLOCK)
+    el = er = 0.0
+    for i in range(BLOCK):
+        el += out[i * 8] ** 2
+        er += out[i * 8 + 1] ** 2
+    return el, er
+
+
+h512 = make(8, binaural=1, mode=1, room=0.0, mix=1.0)
+check('channels.layout=1 accepted with 8ch discrete',
+      set_param_i(h512, 'channels.layout', 1) == 0)
+tfl_l, tfl_r = height_energy(h512, 6)
+tfr_l, tfr_r = height_energy(h512, 7)
+check('5.1.2 TFL/TFR render to both ears',
+      tfl_l > 1e-6 and tfl_r > 1e-6 and tfr_l > 1e-6 and tfr_r > 1e-6,
+      'TFL=%.2e/%.2e TFR=%.2e/%.2e' % (tfl_l, tfl_r, tfr_l, tfr_r))
+dll.auradsp_destroy(h512)
+
+h6 = make(6, binaural=1, mode=1)
+check('channels.layout=1 rejected with 6ch',
+      set_param_i(h6, 'channels.layout', 1) != 0)
+dll.auradsp_destroy(h6)
+h_mx = make(8, binaural=1, mode=0)
+check('channels.layout=1 rejected in matrix mode',
+      set_param_i(h_mx, 'channels.layout', 1) != 0)
+dll.auradsp_destroy(h_mx)
+
+# HRIR 高度方向映射：布局 1 的 TFL(-30,+30) 应选 (0,+40) profile；
+# 布局 0 的 BL(-150,0) 应选 (-150,0) profile。
+def hrtf_height_choice(layout):
+    hh = make(8, binaural=1, mode=1, room=0.0, mix=1.0)
+    set_param_i(hh, 'channels.layout', layout)
+    taps2 = 16
+    dirs = [0.0, 40.0, -150.0, 0.0]
+    ll = [0.0] * (2 * taps2)
+    rr = [0.0] * (2 * taps2)
+    ll[2] = 1.0
+    rr[taps2 + 2] = 1.0
+    load_hrir(hh, dirs, ll, rr, taps2, SR)
+    set_param_i(hh, 'spatial.hrtf', 1)
+    el, er = height_energy(hh, 6)
+    dll.auradsp_destroy(hh)
+    return el, er
+
+
+h512_l, h512_r = hrtf_height_choice(1)
+hlegacy_l, hlegacy_r = hrtf_height_choice(0)
+check('HRIR picks height direction for 5.1.2 TFL',
+      h512_l > h512_r * 2.0, 'L=%.2e R=%.2e' % (h512_l, h512_r))
+check('legacy 7.1 keeps BL direction',
+      hlegacy_r > hlegacy_l * 2.0, 'L=%.2e R=%.2e' % (hlegacy_l, hlegacy_r))
+
 print('\n' + ('SPATIAL BINAURAL FAILURES: ' + str(FAIL) if FAIL
              else 'spatial binaural: all checks passed'))
 sys.exit(1 if FAIL else 0)

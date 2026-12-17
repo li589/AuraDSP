@@ -74,6 +74,7 @@ class AppConfig {
   double stereoWidenMax;
   int channelsCountMode; // 0=auto, 1=manual
   int channelsCount; // 2, 4, 6, 8
+  int channelsLayout; // 0=legacy 7.1, 1=5.1.2（8ch 槽6/7=顶置）
 
   // ADR-009 两大交互范式扩展
   String modeCategory; // 'attachment' | 'pipeline'
@@ -162,6 +163,7 @@ class AppConfig {
     this.linuxOutputSink = '',
     this.channelsCountMode = 0,
     this.channelsCount = 2,
+    this.channelsLayout = 0,
     String? modeCategory,
     String? attachmentMode,
     String? pipelineInput,
@@ -285,6 +287,7 @@ class AppConfig {
       stereoWidenMax: _cfgDouble(audio['stereoWidenMax']) ?? 0.75,
       channelsCountMode: _cfgInt(audio['channelsCountMode']) ?? 0,
       channelsCount: _cfgInt(audio['channelsCount']) ?? 2,
+      channelsLayout: _cfgInt(audio['channelsLayout']) ?? 0,
       locale: _cfgStr(ui['locale']) ?? 'zh',
       themeId: _cfgStr(ui['themeId']) ?? 'auraDark',
       autoRestoreSession: _cfgBool(ui['autoRestoreSession']) ?? true,
@@ -380,6 +383,7 @@ class AppConfig {
           'alsaCaptureDevice': alsaCaptureDevice,
           'channelsCountMode': channelsCountMode,
           'channelsCount': channelsCount,
+          'channelsLayout': channelsLayout,
           'modeCategory': modeCategory,
           'attachmentMode': attachmentMode,
           'pipelineInput': pipelineInput,

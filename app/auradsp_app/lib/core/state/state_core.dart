@@ -605,6 +605,10 @@ extension StateCore on AppModel {
           spatialHrtf = v != 0;
           break;
         }
+        if (id == ParamId.channelsLayout) {
+          channelsLayout = v.toInt().clamp(0, 1);
+          break;
+        }
         if (id == ParamId.exciterEnable) {
           exciterOn = v != 0;
           break;
@@ -1484,6 +1488,11 @@ extension StateCore on AppModel {
   /// 设置工作声道模式（0=自动, 1=手动）
   void setChannelsCountMode(int mode) {
     final m = mode.clamp(0, 1);
+    if (m == 0 && channelsLayout == 1) {
+      channelsLayout = 0;
+      config.channelsLayout = 0;
+      setInt(ParamId.channelsLayout, 0);
+    }
     _displayGen++; // S3：显示合成代际（refresh 覆盖门据此放行）
     channelsCountMode = m;
     config.channelsCountMode = m;
@@ -1529,6 +1538,11 @@ extension StateCore on AppModel {
   /// 这里档位先落、不重派，直接按目标值走唯一写入口。
   void setManualChannelsCount(int count) {
     if (count != 2 && count != 4 && count != 6 && count != 8) return;
+    if (count != 8 && channelsLayout == 1) {
+      channelsLayout = 0;
+      config.channelsLayout = 0;
+      setInt(ParamId.channelsLayout, 0);
+    }
     _displayGen++; // S3：显示合成代际（与 setChannelsCountMode 同口径）
     channelsCountMode = 1;
     config.channelsCountMode = 1;
@@ -1542,6 +1556,27 @@ extension StateCore on AppModel {
     _applyChannelsCount(count, syncAsioRegistry: true);
     // 注册表写失败时上一步整体不动（数值保持旧值）：档位已切，照旧落盘。
     if (channelsCount != count) ConfigManager.save(config);
+  }
+
+  /// 高度层布局：0=legacy（8ch=7.1）、1=5.1.2（8ch 槽 6/7=TFL/TFR）。
+  /// 5.1.2 需要 8ch + 离散模式；选择时自动落这两个条件，避免引擎拒绝。
+  void setChannelsLayout(int layout) {
+    final v = layout.clamp(0, 1);
+    if (v == 1) {
+      if (channelsCount != 8) {
+        setManualChannelsCount(8);
+      }
+      if (channelsMode != 1) {
+        channelsMode = 1;
+        setInt('channels.mode', 1);
+      }
+    }
+    channelsLayout = v;
+    config.channelsLayout = v;
+    ConfigManager.save(config);
+    setInt(ParamId.channelsLayout, v);
+    _notifyUi();
+    scheduleAutoSave();
   }
 
   /// 声道宽度唯一写入口：虚拟 ASIO 档位与手动工作声道共用同一套

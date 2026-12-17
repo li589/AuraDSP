@@ -10,6 +10,9 @@ constexpr uint32_t kChMaskSL    = (1u << 4); /* 0x10: Surround Left */
 constexpr uint32_t kChMaskSR    = (1u << 5); /* 0x20: Surround Right */
 constexpr uint32_t kChMaskBL    = (1u << 6); /* 0x40: Back Left */
 constexpr uint32_t kChMaskBR    = (1u << 7); /* 0x80: Back Right */
+/* 高度层（v2，2026-12-17）：现有 8ch 传输用 layout=5.1.2 复用 6/7 槽。 */
+constexpr uint32_t kChMaskTFL   = (1u << 8); /* 0x100: Top Front Left */
+constexpr uint32_t kChMaskTFR   = (1u << 9); /* 0x200: Top Front Right */
 constexpr uint32_t kChMaskAll   = 0xFF;      /* 0xFF: 全声道 (255) */
 constexpr uint32_t kChMaskNoLfe = 0xF7;      /* 0xF7: 排除 LFE (247) */
 
@@ -37,6 +40,44 @@ struct SpeakerLayout {
     int count;
     int fl, fr, c, lfe, sl, sr, bl, br, bc; /* -1 = 不存在 */
 };
+
+/* 布局版本：0=旧行为（按声道数猜 5.1/7.1），1=5.1.2（8ch 的 6/7 为
+ * TFL/TFR）。5.1.4/7.1.4 需要 10/12 宽声道，留给 ABI v2 宽声道阶段。 */
+constexpr int kLayoutLegacy = 0;
+constexpr int kLayout512 = 1;
+
+struct SpeakerLayoutV2 {
+    int count;
+    int fl, fr, c, lfe, sl, sr, bl, br, bc;
+    int tfl, tfr;
+};
+
+inline SpeakerLayout layout_for(int ch);
+
+inline SpeakerLayoutV2 layout_v2_for(int ch, int layout) {
+    SpeakerLayout base = layout_for(ch);
+    SpeakerLayoutV2 l;
+    l.count = base.count;
+    l.fl = base.fl;
+    l.fr = base.fr;
+    l.c = base.c;
+    l.lfe = base.lfe;
+    l.sl = base.sl;
+    l.sr = base.sr;
+    l.bl = base.bl;
+    l.br = base.br;
+    l.bc = base.bc;
+    l.tfl = -1;
+    l.tfr = -1;
+    if (layout == kLayout512 && ch == 8) {
+        /* 5.1.2：FL/FR/C/LFE/SL/SR/TFL/TFR；无 BL/BR。 */
+        l.bl = -1;
+        l.br = -1;
+        l.tfl = 6;
+        l.tfr = 7;
+    }
+    return l;
+}
 
 inline SpeakerLayout layout_for(int ch) {
     SpeakerLayout l;

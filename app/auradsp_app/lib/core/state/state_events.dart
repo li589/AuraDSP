@@ -1701,6 +1701,9 @@ void _onBackendStatus(Map raw) {
     if (raw['spatialHrtf'] != null) {
       spatialHrtf = (raw['spatialHrtf'] as int) != 0;
     }
+    if (raw['channelsLayout'] != null) {
+      channelsLayout = (raw['channelsLayout'] as int).clamp(0, 1);
+    }
     if (raw['spatialHeadTrack'] != null) {
       final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
       if (nextTrack != spatialHeadTrack) {

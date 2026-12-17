@@ -1686,6 +1686,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iCh = idp('channels.mode');
             final iChCount = idp(ParamId.channelsCount);
             final iChCountMode = idp(ParamId.channelsCountMode);
+            final iChLayout = idp(ParamId.channelsLayout);
             final iLpEn = idp('liveprog.enable'),
                 iLpSt = idp('liveprog.status');
             final iLpMcEn = idp('liveprogmc.enable'),
@@ -1954,6 +1955,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'channelsMode': rdInt(iCh) ?? 0,
                 'channelsCount': rdInt(iChCount) ?? 2,
                 'channelsCountMode': rdInt(iChCountMode) ?? 0,
+                'channelsLayout': rdInt(iChLayout) ?? 0,
                 'lpEnable': rdInt(iLpEn) ?? 0,
                 'lpStatus': rdInt(iLpSt) ?? 0,
                 'lpMcEnable': rdInt(iLpMcEn) ?? 0,

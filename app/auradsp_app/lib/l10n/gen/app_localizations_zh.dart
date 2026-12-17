@@ -1264,6 +1264,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get channelsDiscrete => '离散逐声道';
 
   @override
+  String get channelLayout => '8 声道布局';
+
+  @override
+  String get channelLayoutLegacy => '7.1（旧）';
+
+  @override
+  String get channelLayout512 => '5.1.2（顶置）';
+
+  @override
+  String get channelLayoutHint =>
+      '5.1.2 把 8ch 的槽 6/7 作为 TFL/TFR 顶置声道（双耳渲染会带高度线索）；仅离散模式可用。';
+
+  @override
   String get channelPhaseA =>
       '多声道怎么处理：矩阵 = 先合成立体声处理，再还原回多声道（低音声道直通）；离散 = 每个声道单独处理。开了双耳虚拟环绕时以它为准。';
 

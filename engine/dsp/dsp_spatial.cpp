@@ -499,11 +499,14 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
 
     const int nsrc = (ch > auradsp_handle_s::kSpatSpk)
                          ? auradsp_handle_s::kSpatSpk : ch;
-    const SpeakerLayout ly = layout_for(ch);
+    const int layout = h->p.channels_layout.load(std::memory_order_relaxed);
+    const SpeakerLayoutV2 ly = layout_v2_for(ch, layout);
     float srcDeg[8];
+    float srcElev[8];
     float nearRWeight[8];
     for (int c = 0; c < nsrc; ++c) {
         float base = 0.0f;
+        float baseEl = elev - pitch;
         if (c == ly.fl) base = -30.0f;
         else if (c == ly.fr) base = 30.0f;
         else if (c == ly.c) base = 0.0f;
@@ -512,18 +515,21 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         else if (c == ly.sr) base = 110.0f;
         else if (c == ly.bl) base = -150.0f;
         else if (c == ly.br) base = 150.0f;
+        else if (c == ly.tfl) { base = -30.0f; baseEl = 30.0f + elev - pitch; }
+        else if (c == ly.tfr) { base = 30.0f; baseEl = 30.0f + elev - pitch; }
         else if (c == ly.bc) base = 180.0f;
         srcDeg[c] = spat_wrap_deg((c == ly.c) ? -head : base * width - head);
+        srcElev[c] = spat_clampf(baseEl, -90.0f, 90.0f);
         nearRWeight[c] = 0.5f + 0.5f * sinf(srcDeg[c] * kPiF / 180.0f);
     }
     const bool hrirOn =
         h->p.spatial_hrtf.load(std::memory_order_relaxed) != 0 &&
         h->hrtf_active_count.load(std::memory_order_relaxed) > 0;
-    const float hrirEl = spat_clampf(elev - pitch, -90.0f, 90.0f);
     int hrirIdx[8];
     for (int c = 0; c < nsrc; ++c) {
         int idx = 0;
-        hrirIdx[c] = (hrirOn && spatial_hrtf_pick(h, srcDeg[c], hrirEl, &idx))
+        hrirIdx[c] = (hrirOn &&
+                      spatial_hrtf_pick(h, srcDeg[c], srcElev[c], &idx))
                          ? idx : -1;
     }
 
@@ -541,7 +547,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     float pa1[8][2][2], pa2[8][2][2];
     for (int c = 0; c < nsrc; ++c) {
         const float deg = srcDeg[c];
-        const float evS = spat_clampf((elev - pitch) / 30.0f, -1.0f, 1.0f);
+        const float evS = spat_clampf(srcElev[c] / 30.0f, -1.0f, 1.0f);
         for (int ear = 0; ear < 2; ++ear) {
             /* 同 stereo 路径：远耳权重只落在远耳上（中置两耳 0，峰增益 2.2dB）。 */
             const float lateral = fabsf(2.0f * nearRWeight[c] - 1.0f);

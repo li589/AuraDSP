@@ -301,6 +301,7 @@ class AppModel extends ChangeNotifier {
   int channelsUpmixFill = 0;
   int channelsCount = 2;
   int channelsCountMode = 0; // 0=自动, 1=手动
+  int channelsLayout = 0; // 0=legacy(7.1), 1=5.1.2（8ch 槽6/7=顶置）
   // 音频处理模式 id（AudioModes.optionsFor(currentOs) 取值；'auto' 表跟随当前引擎）。
   // 引擎接线待后续版本，当前仅持久化 + UI 展示。
   String audioMode = 'auto';
@@ -1947,6 +1948,11 @@ class AppModel extends ChangeNotifier {
     channelsCountMode = config.channelsCountMode.clamp(0, 1);
     final cc = config.channelsCount;
     channelsCount = (cc == 2 || cc == 4 || cc == 6 || cc == 8) ? cc : 2;
+    channelsLayout = config.channelsLayout == 1 &&
+            channelsCount == 8 &&
+            channelsCountMode == 1
+        ? 1
+        : 0;
     // 存量 audioMode 归一化到当前平台合法集（未知回平台默认并落盘）。
     audioMode = AudioModes.normalize(config.audioMode);
     final normalizedCat = AudioModes.categoryForMode(audioMode);

@@ -1286,6 +1286,19 @@ class AppLocalizationsJa extends AppLocalizations {
   String get channelsDiscrete => 'チャンネル別処理';
 
   @override
+  String get channelLayout => '8ch レイアウト';
+
+  @override
+  String get channelLayoutLegacy => '7.1（従来）';
+
+  @override
+  String get channelLayout512 => '5.1.2（高さ）';
+
+  @override
+  String get channelLayoutHint =>
+      '5.1.2 は 8ch のスロット 6/7 を TFL/TFR 高さチャンネルとして扱います（両耳レンダリングに高さ手がかりを追加）。ディスクリートモード専用。';
+
+  @override
   String get channelPhaseA =>
       'マルチチャンネル処理方針：マトリックス＝ステレオに折り畳んで処理し、アップミックスで復元（LFE はスルー）。ディスクリート＝全チャンネルを独立処理。バイノーラル仮想サラウンド有効時はそちらが優先されます。';
 

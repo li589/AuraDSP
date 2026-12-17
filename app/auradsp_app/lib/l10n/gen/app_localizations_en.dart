@@ -1364,6 +1364,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get channelsDiscrete => 'Discrete per-channel';
 
   @override
+  String get channelLayout => '8-channel layout';
+
+  @override
+  String get channelLayoutLegacy => '7.1 (legacy)';
+
+  @override
+  String get channelLayout512 => '5.1.2 (height)';
+
+  @override
+  String get channelLayoutHint =>
+      '5.1.2 uses slots 6/7 of 8ch as TFL/TFR height channels (binaural rendering adds height cues); discrete mode only.';
+
+  @override
   String get channelPhaseA =>
       'How multichannel is handled: Matrix folds everything to stereo for processing, then spreads it back (the LFE channel passes through); Discrete processes every channel on its own. Binaural virtual surround wins when it\'s on.';
 

@@ -224,8 +224,9 @@ void main() {
           // LNX-REV-02 新增键：默认 ''（跟随系统默认），哨兵取
           // 一个 sink 名形态值。
           'linuxOutputSink': 'sentinel-sink',
-          'channelsCountMode': 1,
-          'channelsCount': 8,
+      'channelsCountMode': 1,
+      'channelsCount': 8,
+      'channelsLayout': 0,
           // audioMode=asio 的构造默认是 pipeline；这里取另一个合法值。
           'modeCategory': 'attachment',
           'attachmentMode': 'voicemeeter_api',

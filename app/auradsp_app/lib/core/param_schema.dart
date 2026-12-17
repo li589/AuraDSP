@@ -887,6 +887,14 @@ abstract final class ParamRegistry {
     getter: (m) => m.spatialHrtf,
     setter: (m, v) => m.setSpatialHrtf(v),
   );
+  /// 8ch 的高度布局：0=legacy 7.1、1=5.1.2（槽 6/7=TFL/TFR）。
+  static final channelsLayout = ParamSpec<int>(
+    id: 'channels.layout', section: 'spatial', key: 'channelLayout',
+    type: ParamType.int32, defaultValue: ParamDefaults.channelsLayout,
+    min: 0, max: 1,
+    getter: (m) => m.channelsLayout,
+    setter: (m, v) => m.setChannelsLayout(v),
+  );
   static final spatialEnable = ParamSpec<bool>(
     id: 'spatial.enable', section: 'spatial', key: 'enable',
     type: ParamType.boolean, defaultValue: false,
@@ -2442,7 +2450,7 @@ abstract final class ParamRegistry {
         spatialBinaural, spatialOutput,
         spatialHeadAzim, spatialHeadTrack,
         spatialHeadPitch, spatialHeadRoll, spatialDistance,
-        spatialLateSend, spatialHrtf, spatialEnable,
+        spatialLateSend, spatialHrtf, channelsLayout, spatialEnable,
       ],
     ),
     // 10. 噪声门

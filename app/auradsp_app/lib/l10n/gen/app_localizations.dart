@@ -2395,6 +2395,30 @@ abstract class AppLocalizations {
   /// **'离散逐声道'**
   String get channelsDiscrete;
 
+  /// No description provided for @channelLayout.
+  ///
+  /// In zh, this message translates to:
+  /// **'8 声道布局'**
+  String get channelLayout;
+
+  /// No description provided for @channelLayoutLegacy.
+  ///
+  /// In zh, this message translates to:
+  /// **'7.1（旧）'**
+  String get channelLayoutLegacy;
+
+  /// No description provided for @channelLayout512.
+  ///
+  /// In zh, this message translates to:
+  /// **'5.1.2（顶置）'**
+  String get channelLayout512;
+
+  /// No description provided for @channelLayoutHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'5.1.2 把 8ch 的槽 6/7 作为 TFL/TFR 顶置声道（双耳渲染会带高度线索）；仅离散模式可用。'**
+  String get channelLayoutHint;
+
   /// No description provided for @channelPhaseA.
   ///
   /// In zh, this message translates to:
