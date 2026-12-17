@@ -430,6 +430,16 @@ extension StateSession on AppModel {
       setFloat(ParamId.compAttack, compAttack);
       setFloat(ParamId.compRelease, compRelease);
       setFloat(ParamId.compScHpf, compScHpf);
+      setInt('comp.mb_enable', compMultiband ? 1 : 0);
+      for (var b = 0; b < 7; b++) {
+        setFloat('comp.band${b + 1}.threshold', compBandThresholds[b]);
+        setFloat('comp.band${b + 1}.ratio', compBandRatios[b]);
+        setFloat('comp.band${b + 1}.attack', compBandAttacks[b]);
+        setFloat('comp.band${b + 1}.release', compBandReleases[b]);
+        setInt('comp.band${b + 1}.enable', compBandEnables[b] ? 1 : 0);
+        setInt('comp.band${b + 1}.solo', compBandSolos[b] ? 1 : 0);
+        setInt('comp.band${b + 1}.mute', compBandMutes[b] ? 1 : 0);
+      }
       setFloat(ParamId.compTimeconstant, compTimeconstant);
       setInt(ParamId.compGranularity, compGranularity);
       setInt(ParamId.compTfresolution, compTfresolution);

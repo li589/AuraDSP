@@ -1,4 +1,5 @@
 import 'package:auradsp_app/core/design.dart';
+import 'package:auradsp_app/core/param_schema.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
@@ -39,6 +40,34 @@ void main() {
     expect(compEffectiveRatio(4.0, 0.35), closeTo(1 / 1.2625, 1e-9));
     // 权重过负时斜率 ≤0，按无限强压缩处理。
     expect(compEffectiveRatio(20.0, -1.2), double.infinity);
+  });
+
+  test('multiband parameter registry exposes 7×7 ids with exact defaults', () {
+    expect(ParamRegistry.compBandSpecs, hasLength(49));
+    for (var b = 1; b <= 7; b++) {
+      final base = (b - 1) * 7;
+      expect(ParamRegistry.compBandSpecs[base].id,
+          'comp.band$b.threshold');
+      expect(ParamRegistry.compBandSpecs[base].defaultValue, -18.0);
+      expect(ParamRegistry.compBandSpecs[base + 1].id,
+          'comp.band$b.ratio');
+      expect(ParamRegistry.compBandSpecs[base + 1].defaultValue, 4.0);
+      expect(ParamRegistry.compBandSpecs[base + 2].id,
+          'comp.band$b.attack');
+      expect(ParamRegistry.compBandSpecs[base + 2].defaultValue, 0.14);
+      expect(ParamRegistry.compBandSpecs[base + 3].id,
+          'comp.band$b.release');
+      expect(ParamRegistry.compBandSpecs[base + 3].defaultValue, 0.14);
+      expect(ParamRegistry.compBandSpecs[base + 4].id,
+          'comp.band$b.enable');
+      expect(ParamRegistry.compBandSpecs[base + 4].defaultValue, true);
+      expect(ParamRegistry.compBandSpecs[base + 5].id,
+          'comp.band$b.solo');
+      expect(ParamRegistry.compBandSpecs[base + 5].defaultValue, false);
+      expect(ParamRegistry.compBandSpecs[base + 6].id,
+          'comp.band$b.mute');
+      expect(ParamRegistry.compBandSpecs[base + 6].defaultValue, false);
+    }
   });
 
   testWidgets('ValueSlider forwards discrete divisions', (tester) async {

@@ -201,6 +201,12 @@ void main() {
       m1.setCompAttack(0.03);
       m1.setCompRelease(0.2);
       m1.setCompScHpf(120.0);
+      m1.setCompMultiband(true);
+      m1.setCompBandThreshold(1, -30.0);
+      m1.setCompBandRatio(1, 8.0);
+      m1.setCompBandAttack(1, 0.03);
+      m1.setCompBandRelease(1, 0.2);
+      m1.setCompBandSolo(1, true);
       m1.setCompTimeconstant(0.35);
       m1.setCompGranularity(2);
       m1.setCompTfresolution(0);
@@ -219,6 +225,10 @@ void main() {
       expect(compMap['attack'], 0.03);
       expect(compMap['release'], 0.2);
       expect(compMap['sc_hpf'], 120.0);
+      expect(compMap['mb_enable'], isTrue);
+      expect(compMap['band2.threshold'], -30.0);
+      expect(compMap['band2.ratio'], 8.0);
+      expect(compMap['band2.solo'], isTrue);
       expect(compMap['timeconstant'], 0.35);
       expect(compMap['granularity'], 2);
       expect(compMap['tfresolution'], 0);
@@ -237,6 +247,10 @@ void main() {
       expect(m2.compAttack, 0.03);
       expect(m2.compRelease, 0.2);
       expect(m2.compScHpf, 120.0);
+      expect(m2.compMultiband, isTrue);
+      expect(m2.compBandThresholds[1], -30.0);
+      expect(m2.compBandRatios[1], 8.0);
+      expect(m2.compBandSolos[1], isTrue);
       expect(m2.compTimeconstant, 0.35);
       expect(m2.compGranularity, 2);
       expect(m2.compTfresolution, 0);
