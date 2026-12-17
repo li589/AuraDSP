@@ -1266,6 +1266,15 @@ abstract final class ParamRegistry {
     getter: (m) => m.compRatio,
     setter: (m, v) => m.setCompRatio(v),
   );
+
+  static final compKnee = ParamSpec<double>(
+    id: 'comp.knee', section: 'comp', key: 'knee',
+    type: ParamType.float, defaultValue: 0.0,
+    min: 0.0, max: 18.0, step: 0.5, unit: 'dB',
+    formatter: (v) => v.toStringAsFixed(0),
+    getter: (m) => m.compKnee,
+    setter: (m, v) => m.setCompKnee(v),
+  );
   static final compFreq1 = ParamSpec<double>(
     id: 'comp.freq1', section: 'comp', key: 'freq1',
     type: ParamType.float, defaultValue: 95.0,
@@ -2041,7 +2050,7 @@ abstract final class ParamRegistry {
     ParamSection(
       name: 'comp',
       specs: [
-        compThreshold, compRatio,
+        compThreshold, compRatio, compKnee,
         compTimeconstant, compGranularity, compTfresolution,
         compAutoGain, compOutputGain, compMode, compEnable, compChannels,
         ...compFreqs, ...compGains, // B2：14 动态段注册进预设系统（真实驱动引擎）

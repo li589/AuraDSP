@@ -934,11 +934,14 @@ void test_compressor() {
           "compressor thresholdDb must follow the pre-existing fields");
     Check(offsetof(FFTCompander, ratio) > offsetof(FFTCompander, isMono),
           "compressor ratio must follow the pre-existing fields");
+    Check(offsetof(FFTCompander, kneeDb) > offsetof(FFTCompander, ratio),
+          "compressor kneeDb must follow ratio");
 
     // FFTCompander is ~1.25MiB; keep fixtures off the default 1MiB Windows stack.
     auto cm = std::make_unique<FFTCompander>();
     cm->thresholdDb = -18.0f;
     cm->ratio = 4.0f;
+    cm->kneeDb = 0.0f;
     cm->oldBuf[0] = -18.0f;
     cm->DREmult[0] = -0.35f;
     cm->headRoomdB = 10.0f;
@@ -956,6 +959,20 @@ void test_compressor() {
     cm->DREmult[0] = 0.35f;
     Check(CompressorDetectorGainDb(cm.get(), 0, -6.0f) > 0.0f,
           "positive band coefficient must still expand");
+
+    // P1a：knee=6 dB 的二次过渡；knee=0 仍逐值走旧硬拐点。
+    cm->kneeDb = 6.0f;
+    cm->DREmult[0] = -0.35f;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -24.0f)) < 1e-6f,
+          "soft knee below threshold-knee/2 must be unity");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -21.0f)) < 1e-6f,
+          "soft knee lower edge must be unity");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -18.0f) - (-0.196875f)) < 1e-5f,
+          "soft knee at threshold must be half-strength");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -15.0f) - (-0.7875f)) < 1e-5f,
+          "soft knee upper edge must match hard slope");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -12.0f) - (-1.575f)) < 1e-5f,
+          "soft knee above upper edge must match hard slope");
 
     auto initialized = std::make_unique<FFTCompander>();
     FFTCompanderInit(initialized.get(), 48000.0f, 0, 3, 1.0);
@@ -978,6 +995,7 @@ void test_compressor() {
         identity->p.comp_gain[i].store((float)identityGains[i], std::memory_order_relaxed);
     }
     identity->p.comp_enable.store(1, std::memory_order_relaxed);
+    identity->p.comp_knee.store(6.0f, std::memory_order_relaxed);
     apply_comp(identity.get());
     bool identityPreserved = identity->jdsp.compActive[0] != nullptr;
     for (int i = 0; i < 7; ++i) {
@@ -987,6 +1005,8 @@ void test_compressor() {
     }
     Check(identityPreserved,
           "compressor frequency clamping must not reorder band gains");
+    Check(identity->jdsp.compActive[0]->kneeDb == 6.0f,
+          "compressor commit must publish kneeDb");
     JamesDSPFree(&identity->jdsp);
     JamesDSPGlobalMemoryDeallocation();
 }

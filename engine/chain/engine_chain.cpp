@@ -766,6 +766,7 @@ void apply_comp(auradsp_handle h) {
                          h->p.comp_tfresolution.load(std::memory_order_relaxed),
                          h->p.comp_threshold.load(std::memory_order_relaxed),
                          h->p.comp_ratio.load(std::memory_order_relaxed),
+                         h->p.comp_knee.load(std::memory_order_relaxed),
                          forceRefresh, freqs, gains, 1, 1);
         if (commitResult == 1) {
             h->jdsp.compForceRefresh = 0;

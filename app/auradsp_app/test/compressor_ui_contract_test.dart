@@ -24,6 +24,7 @@ void main() {
     expect(kCompDefaultGains, hasLength(kCompDefaultFrequencies.length));
     expect(kCompDefaultGains, everyElement(-0.35));
     expect(model.compGains, equals(kCompDefaultGains));
+    expect(model.compKnee, 0.0);
   });
 
   test('effective ratio follows global ratio × band weight', () {

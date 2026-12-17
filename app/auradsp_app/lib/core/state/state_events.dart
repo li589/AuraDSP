@@ -1898,6 +1898,9 @@ extension StateEvents on AppModel {
     if (raw['compRatio'] != null) {
       compRatio = (raw['compRatio'] as num).toDouble();
     }
+    if (raw['compKnee'] != null) {
+      compKnee = (raw['compKnee'] as num).toDouble();
+    }
     if (raw['compTimeconstant'] != null) {
       compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
     }

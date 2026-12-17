@@ -384,6 +384,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compRatio => 'Ratio';
 
   @override
+  String get compKnee => 'Knee';
+
+  @override
+  String get compHintKnee =>
+      '0 = hard knee; increasing it softens the compression transition around the threshold.';
+
+  @override
   String get compHintRatio =>
       'Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression; the main card shows the effective ratio at the average weight.';
 

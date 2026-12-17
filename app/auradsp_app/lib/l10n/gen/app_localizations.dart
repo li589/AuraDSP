@@ -733,6 +733,18 @@ abstract class AppLocalizations {
   /// **'压缩比率'**
   String get compRatio;
 
+  /// No description provided for @compKnee.
+  ///
+  /// In zh, this message translates to:
+  /// **'软拐点'**
+  String get compKnee;
+
+  /// No description provided for @compHintKnee.
+  ///
+  /// In zh, this message translates to:
+  /// **'0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。'**
+  String get compHintKnee;
+
   /// No description provided for @compHintRatio.
   ///
   /// In zh, this message translates to:

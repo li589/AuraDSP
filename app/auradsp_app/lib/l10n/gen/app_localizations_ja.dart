@@ -365,6 +365,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compRatio => 'レシオ';
 
   @override
+  String get compKnee => 'ニー';
+
+  @override
+  String get compHintKnee => '0 = ハードニー。大きくするとしきい値付近の圧縮が滑らかになります。';
+
+  @override
   String get compHintRatio =>
       'レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールし、メインカードは平均重みでの実効レシオを表示します。';
 

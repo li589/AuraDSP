@@ -47,6 +47,7 @@ void main() {
     expect(find.textContaining('Effective ratio'), findsOneWidget);
     final l = _en(tester);
     expect(find.text(l.compQuickHint), findsOneWidget, reason: '主卡需一句人话说明');
+    expect(find.text(l.compKnee), findsOneWidget, reason: 'Knee 应在主控区');
     expect(find.text(l.outputGainGate), findsWidgets,
         reason: '输出补偿已移到主控区');
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));

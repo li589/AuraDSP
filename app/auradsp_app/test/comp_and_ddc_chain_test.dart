@@ -29,7 +29,7 @@ void main() {
       expect(stageLabelOf(en, 'ddc'), 'VDC Spatial Correction');
       expect(stageLabelOf(ja, 'ddc'), 'VDC 空間補正');
 
-      expect(stageLabelOf(zh, 'comp'), '动态压限器');
+      expect(stageLabelOf(zh, 'comp'), '动态压缩器');
       expect(stageLabelOf(en, 'comp'), 'Dynamic Compressor');
       expect(stageLabelOf(ja, 'comp'), 'ダイナミックコンプレッサー');
     });
@@ -40,6 +40,7 @@ void main() {
       expect(m.compTimeconstant, 0.14);
       expect(m.compGranularity, 1);
       expect(m.compTfresolution, 1);
+      expect(m.compKnee, 0.0);
       expect(m.isStageEnabled('comp'), isFalse);
     });
 
@@ -192,6 +193,7 @@ void main() {
       m1.setCompEnabled(true);
       m1.setCompThreshold(-24.0, forceFlush: true);
       m1.setCompRatio(6.0);
+      m1.setCompKnee(6.0);
       m1.setCompTimeconstant(0.35);
       m1.setCompGranularity(2);
       m1.setCompTfresolution(0);
@@ -205,6 +207,7 @@ void main() {
       expect(compMap['enable'], isTrue);
       expect(compMap['threshold'], -24.0);
       expect(compMap['ratio'], 6.0);
+      expect(compMap['knee'], 6.0);
       expect(compMap['timeconstant'], 0.35);
       expect(compMap['granularity'], 2);
       expect(compMap['tfresolution'], 0);
@@ -218,6 +221,7 @@ void main() {
       expect(m2.compOn, isTrue);
       expect(m2.compThreshold, -24.0);
       expect(m2.compRatio, 6.0);
+      expect(m2.compKnee, 6.0);
       expect(m2.compTimeconstant, 0.35);
       expect(m2.compGranularity, 2);
       expect(m2.compTfresolution, 0);

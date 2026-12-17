@@ -1127,6 +1127,7 @@ class AppModel extends ChangeNotifier {
   int compTfresolution = 1;
   double compThreshold = -18.0;
   double compRatio = 4.0;
+  double compKnee = 0.0;
   final List<double> compFreqs = [
     95.0,
     200.0,

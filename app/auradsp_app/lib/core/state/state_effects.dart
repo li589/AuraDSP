@@ -553,6 +553,14 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void setCompKnee(double v) {
+    if (v.isNaN) return;
+    compKnee = v.clamp(0.0, 18.0);
+    setFloat(ParamId.compKnee, compKnee);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void setCompFreq(int band, double freq) {
     if (band < 0 || band >= 7) return;
     final candidate = List<double>.of(compFreqs)..[band] = freq;

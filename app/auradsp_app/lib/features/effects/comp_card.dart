@@ -138,6 +138,15 @@ class _CompressorCardState extends State<_CompressorCard> {
           ),
           const SizedBox(height: AuraSpace.sm),
 
+          // 核心滑块：软拐点（0 = 旧硬拐点）
+          ParamSlider(
+            param: ParamRegistry.compKnee,
+            model: model,
+            customLabel: l.compKnee,
+            infoMessage: l.compHintKnee,
+          ),
+          const SizedBox(height: AuraSpace.sm),
+
           // 核心滑块 2：压缩比率 (Ratio)
           ParamSlider(
             param: ParamRegistry.compRatio,
@@ -718,6 +727,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
                   active: model.compOn,
                   threshold: model.compThreshold,
                   ratio: model.compRatio,
+                  knee: model.compKnee,
                   makeup: model.compOutputGain,
                   bandWeight: widget.bandWeight,
                   inDb: _smoothInDb,
@@ -738,6 +748,7 @@ class _CompressorPainter extends CustomPainter {
   final bool active;
   final double threshold;
   final double ratio;
+  final double knee;
   final double makeup;
   final double bandWeight;
   final double inDb;
@@ -749,6 +760,7 @@ class _CompressorPainter extends CustomPainter {
     required this.active,
     required this.threshold,
     required this.ratio,
+    required this.knee,
     required this.makeup,
     required this.bandWeight,
     required this.inDb,
@@ -761,7 +773,19 @@ class _CompressorPainter extends CustomPainter {
   /// 不再画出并不存在的压缩。
   double _computeOutput(double x) {
     final slope = 1.0 + (1.0 - 1.0 / ratio) * bandWeight;
-    final y = x <= threshold ? x : threshold + (x - threshold) * slope;
+    final half = knee / 2.0;
+    final y = knee <= 0.0
+        ? (x <= threshold ? x : threshold + (x - threshold) * slope)
+        : (x <= threshold - half
+            ? x
+            : (x >= threshold + half
+                ? threshold + (x - threshold) * slope
+                : x +
+                    (x - (threshold - half)) *
+                        (x - (threshold - half)) /
+                        (2.0 * knee) *
+                        (1.0 - 1.0 / ratio) *
+                        bandWeight));
     return (y + makeup).clamp(-48.0, 6.0);
   }
 
@@ -1033,6 +1057,7 @@ class _CompressorPainter extends CustomPainter {
     return oldDelegate.active != active ||
         oldDelegate.threshold != threshold ||
         oldDelegate.ratio != ratio ||
+        oldDelegate.knee != knee ||
         oldDelegate.makeup != makeup ||
         oldDelegate.bandWeight != bandWeight ||
         oldDelegate.inDb != inDb ||

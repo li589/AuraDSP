@@ -2129,3 +2129,22 @@ frozen/race/race_iir/iir_st 全绿；`smoke_iir_shadow_contract` 三集契约全
 
 **验收**：`chain_order_race_test` 全绿；`smoke_graph_order` 全绿；
 `smoke_chain_order_atomic` 源码契约全绿。
+
+## P-092 jdsp/Effects/dynamic.c + jdsp_header.h — 压缩器软拐点（2026-12-17）
+
+**动机**（压缩器 P1a）：阈值附近从硬拐点直接进入斜率变化，听感突兀；
+主流压缩器普遍提供 Knee（软拐点）。P1a 保持 knee=0 时旧声音逐值不变，
+只增加可选软过渡。
+
+**改动**：
+- `FFTCompander` 新增 `kneeDb`；`CompressorCommit` 增加 `kneeDb` 参数，
+  `CompressorSetParam/Gain` 调用沿用活动快照的 knee；构造默认 0。
+- `CompressorDetectorGainDb`：knee=0 走原 `overDb * (1 - 1/ratio) * DREmult`；
+  knee>0 在 `[thr-knee/2, thr+knee/2]` 用
+  `(over + knee/2)^2 / (2*knee) * (1 - 1/ratio)`，外侧与硬斜率连续。
+- 引擎参数 `comp.knee`（0–18 dB，默认 0），`apply_comp` 提交；
+  APO 数值槽追加为 345（v9），旧 0..344 不移位。
+
+**验收**：`dsp_boundary_compressor`（knee=0 旧值、knee=6 边界/阈值/外侧）
+全绿；`smoke_comp` 默认/roundtrip/clamp/NaN 全绿；`smoke_apo_param_layout`
+v9/346 槽全绿；`apo_engine_test` PASS。

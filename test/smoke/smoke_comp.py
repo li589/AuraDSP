@@ -114,6 +114,7 @@ check('tfresolution set/get+clamp',
       set_i('comp.tfresolution', 99) == 0 and get_i('comp.tfresolution') == (0, 3))
 check('threshold/ratio factory defaults',
       get_f('comp.threshold') == (0, -18.0) and get_f('comp.ratio') == (0, 4.0))
+check('knee factory default', get_f('comp.knee') == (0, 0.0))
 
 band_values = [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4]
 for i, value in enumerate(band_values, 1):
@@ -122,6 +123,8 @@ gains_before = [get_f('comp.gain%d' % i) for i in range(1, 8)]
 check('threshold/ratio roundtrip',
       set_f('comp.threshold', -24.0) == 0 and get_f('comp.threshold') == (0, -24.0) and
       set_f('comp.ratio', 6.0) == 0 and get_f('comp.ratio') == (0, 6.0))
+check('knee roundtrip',
+      set_f('comp.knee', 6.0) == 0 and get_f('comp.knee') == (0, 6.0))
 gains_after = [get_f('comp.gain%d' % i) for i in range(1, 8)]
 check('threshold/ratio do not rewrite seven band gains',
       all(a == b for a, b in zip(gains_before, gains_after)))
@@ -130,17 +133,23 @@ check('threshold/ratio clamp',
       set_f('comp.threshold', -99.0) == 0 and get_f('comp.threshold') == (0, -48.0) and
       set_f('comp.ratio', 99.0) == 0 and get_f('comp.ratio') == (0, 20.0) and
       set_f('comp.ratio', -99.0) == 0 and get_f('comp.ratio') == (0, 1.0))
+check('knee clamp',
+      set_f('comp.knee', 99.0) == 0 and get_f('comp.knee') == (0, 18.0) and
+      set_f('comp.knee', -99.0) == 0 and get_f('comp.knee') == (0, 0.0))
 set_f('comp.threshold', -24.0)
 set_f('comp.ratio', 6.0)
+set_f('comp.knee', 6.0)
 nonfinite_ok = True
-for pid in ('comp.threshold', 'comp.ratio'):
+for pid in ('comp.threshold', 'comp.ratio', 'comp.knee'):
     for value in (float('nan'), float('inf'), -float('inf')):
         nonfinite_ok = nonfinite_ok and set_f(pid, value) != 0
 nonfinite_ok = nonfinite_ok and get_f('comp.threshold') == (0, -24.0) \
-    and get_f('comp.ratio') == (0, 6.0)
-check('threshold/ratio reject NaN/Inf without state corruption', nonfinite_ok)
+    and get_f('comp.ratio') == (0, 6.0) \
+    and get_f('comp.knee') == (0, 6.0)
+check('threshold/ratio/knee reject NaN/Inf without state corruption', nonfinite_ok)
 set_f('comp.threshold', -18.0)
 set_f('comp.ratio', 4.0)
+set_f('comp.knee', 0.0)
 for i in range(1, 8):
     set_f('comp.gain%d' % i, -0.35)
 check('outgain set/get+clamp',

@@ -188,6 +188,8 @@
   "compThreshold": "压缩阈值",
   "compHintThreshold": "信号触发动态压限的音量临界门槛。低于此门槛的声音保持原样，高于此门槛的声音将被按比例压制，从而压制过激瞬态。",
   "compRatio": "压缩比率",
+  "compKnee": "软拐点",
+  "compHintKnee": "0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。",
   "compHintRatio": "压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。",
   "compRatioEffective": "有效比率 {effective}:1（全局 {ratio}:1 × 7 段平均权重 {weight}；负权重压缩、正权重扩展）",
   "@compRatioEffective": {

@@ -167,6 +167,8 @@
   "compThreshold": "Threshold",
   "compHintThreshold": "Level where compression starts. Audio below stays untouched; above is reduced proportionally, taming harsh transients.",
   "compRatio": "Ratio",
+  "compKnee": "Knee",
+  "compHintKnee": "0 = hard knee; increasing it softens the compression transition around the threshold.",
   "compHintRatio": "Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression; the main card shows the effective ratio at the average weight.",
   "compRatioEffective": "Effective ratio {effective}:1 (global {ratio}:1 × average band weight {weight}; negative compresses, positive expands)",
   "compHintRelease": "Recovery/envelope-tracking speed after compression. Short = more agile, punchier transients; long = smoother and more transparent. The engine currently uses one time parameter; separate Attack/Release comes in a later phase.",

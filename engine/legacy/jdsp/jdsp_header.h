@@ -177,6 +177,8 @@ typedef struct str_dynfreqdomain
 	/* [PATCHED-AuraDSP P-069] 全局阈值/压缩比；只改检波工作点，不触发 Init。 */
 	float thresholdDb;
 	float ratio;
+	/* [PATCHED-AuraDSP P-092] 软拐点宽度 dB；0 = 旧硬拐点（逐值不变）。 */
+	float kneeDb;
 } FFTCompander;
 /* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（与 B1-a liveprog 影子 VM / B1-b ddc
  * 影子视图同范式）。原实现 `FFTCompander comp` 单体内嵌 + kAuraStages comp
@@ -956,7 +958,7 @@ extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int b
  * 无可用影子槽、活动快照缺失或始终被 RT 占用）。提交按声道立即发布，
  * 失败不回滚已发布声道；调用方须保留刷新请求并重试，不得假定全事务。 */
 extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granularity,
-                            int tfresolution, float thresholdDb, float ratio,
+                            int tfresolution, float thresholdDb, float ratio, float kneeDb,
                             char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);
 // Bass boost

@@ -906,6 +906,10 @@ extension StateCore on AppModel {
           compRatio = v;
           break;
         }
+        if (id == ParamId.compKnee) {
+          compKnee = v;
+          break;
+        }
         if (id.startsWith('comp.freq')) {
           final idx = int.tryParse(id.replaceFirst('comp.freq', ''));
           if (idx != null && idx >= 1 && idx <= 7) {
