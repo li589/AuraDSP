@@ -20,6 +20,15 @@ except Exception:
 
 from PIL import ImageGrab
 
+# T15（2026-12-17 测试门禁复审 finding-3）：本脚本尚未迁移到 ui_test_kit——
+# 只会 find/复用当前已运行的 AuraDSP 窗口（可能是用户真实实例），且使用以
+# 最大化窗口为基准的绝对坐标。迁移前默认禁止运行；手工调试请显式设
+# AURADSP_UI_ALLOW_LEGACY=1。默认 runner 已不再登记它。
+if os.environ.get("AURADSP_UI_ALLOW_LEGACY") != "1":
+    print("SKIP（未迁移的旧 UI 用例：会复用用户已有窗口；"
+          "手工运行请设 AURADSP_UI_ALLOW_LEGACY=1）")
+    sys.exit(2)
+
 user32 = ctypes.windll.user32
 EP = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
 

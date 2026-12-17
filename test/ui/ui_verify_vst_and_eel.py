@@ -12,7 +12,6 @@
    - 外部预设文件夹支持（添加与聚合列表展示）。
 """
 
-import json
 import os
 import sys
 import time
@@ -21,11 +20,8 @@ from ui_test_kit import AuraAppSession
 
 
 def main():
-    appdata = os.environ.get("APPDATA", "")
     out_dir = os.path.abspath("docs/ui-redesign")
     os.makedirs(out_dir, exist_ok=True)
-    config_file = os.path.join(appdata, "AuraDSP", "config.json")
-    session_file = os.path.join(appdata, "AuraDSP", "session_state.json")
 
     print("=== [AuraDSP UI 端到端验证] 启动测试会话 ===")
     with AuraAppSession(width=1400, height=900, title="VST MultiSlot & EEL Editor Verify") as app:
@@ -98,32 +94,54 @@ def main():
         print(f"  -> 已保存自适应滑块与外部预设文件夹截图: {shot5}")
 
     # ----------------------------------------------------
-    # 4. 会话与配置持久化校验
+    # 4. 会话与配置持久化校验（T15，finding-2）
     # ----------------------------------------------------
-    print("\n[*] 验证配置文件与持久化状态落盘...")
-    if os.path.exists(config_file):
-        with open(config_file, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-        paths = cfg.get("paths", {})
-        # 插件扫描目录 2026-10-28 改版：旧版「纯路径表」customPluginDirs 已在
-        # AppConfig.fromJson 自动迁移为 pluginScanDirs（显式条目 + 勾选态 +
-        # 内置标记），写出侧不再有 customPluginDirs。早先断言旧字段必然失败——
-        # 那是迁移前的残留，与现行产品语义不符。两种结构都接受（老配置仍可能
-        # 带旧字段），但新配置必须能看到迁移后的 pluginScanDirs。
-        assert ("pluginScanDirs" in paths) or ("customPluginDirs" in paths), \
-            "config.json 缺少 paths.pluginScanDirs（迁移来源 customPluginDirs）"
-        assert "customScriptDirs" in paths, "config.json 缺少 paths.customScriptDirs 字段"
-        plugin_dirs = paths.get("pluginScanDirs")
-        if plugin_dirs is None:
-            plugin_dirs = paths.get("customPluginDirs")
-        print(f"  -> AppConfig 持久化校验通过: pluginScanDirs={plugin_dirs}, "
-              f"customScriptDirs={paths['customScriptDirs']}")
+    # 只读**本次会话隔离数据根**里的产物快照；文件缺失/不可解析一律判红，
+    # 不再用 `if os.path.exists` 把关键断言整体跳过。会话退出不恢复任何
+    # 旧备份（隔离根按会话新建），所以这里读到的就是本次运行写出的文件。
+    print("\n[*] 验证本次隔离会话的配置与持久化状态落盘...")
+    snap = app.snapshot_state()
+    cfg_item = snap["config.json"]
+    assert cfg_item["exists"], \
+        f"config.json 未落盘: {cfg_item['path']}"
+    assert "json" in cfg_item, \
+        f"config.json 不可解析: {cfg_item.get('error')}"
+    cfg = cfg_item["json"]
+    assert isinstance(cfg, dict) and bool(cfg), "config.json 必须是非空 JSON 对象"
+    paths = cfg.get("paths", {})
+    # 插件扫描目录 2026-10-28 改版：旧版「纯路径表」customPluginDirs 已在
+    # AppConfig.fromJson 自动迁移为 pluginScanDirs（显式条目 + 勾选态 +
+    # 内置标记），写出侧不再有 customPluginDirs。早先断言旧字段必然失败——
+    # 那是迁移前的残留，与现行产品语义不符。两种结构都接受（老配置仍可能
+    # 带旧字段），但新配置必须能看到迁移后的 pluginScanDirs。
+    assert ("pluginScanDirs" in paths) or ("customPluginDirs" in paths), \
+        "config.json 缺少 paths.pluginScanDirs（迁移来源 customPluginDirs）"
+    # 稀疏落盘（2026-11-12）：未改动的默认值（含空 customScriptDirs）不会
+    # 出现在用户档里；按默认值 [] 的语义校验，而不是强求键存在。
+    script_dirs = paths.get("customScriptDirs", [])
+    assert isinstance(script_dirs, list), \
+        f"paths.customScriptDirs 必须是数组（实得 {type(script_dirs).__name__}）"
+    plugin_dirs = paths.get("pluginScanDirs")
+    if plugin_dirs is None:
+        plugin_dirs = paths.get("customPluginDirs")
+    print(f"  -> AppConfig 持久化校验通过: pluginScanDirs={plugin_dirs}, "
+          f"customScriptDirs={script_dirs}")
 
-    if os.path.exists(session_file):
-        with open(session_file, "r", encoding="utf-8") as f:
-            sess = json.load(f)
-        assert "slots" in sess or "pluginPath" in sess, "session_state.json 缺少插件状态记录"
-        print("  -> SessionMemory 记忆落盘校验通过!")
+    sess_item = snap["session_state.json"]
+    assert sess_item["exists"], \
+        f"session_state.json 未落盘: {sess_item['path']}"
+    assert "json" in sess_item, \
+        f"session_state.json 不可解析: {sess_item.get('error')}"
+    sess = sess_item["json"]
+    assert isinstance(sess, dict) and bool(sess), \
+        "session_state.json 必须是非空 JSON 对象"
+    assert "slots" in sess or "pluginPath" in sess, \
+        "session_state.json 缺少插件状态记录"
+    print("  -> SessionMemory 记忆落盘校验通过!")
+
+    # 5. 退出质量：必须真正退出且 exit code 0（不是被终止）
+    assert app.graceful, \
+        f"App 退出不优雅（exit_code={app.exit_code}）"
 
     print("\n=======================================================")
     print("  ALL VST & EEL UI END-TO-END VERIFICATIONS PASSED!    ")

@@ -5,6 +5,15 @@ import sys
 import time
 from PIL import ImageGrab
 
+# T15（2026-12-17 测试门禁复审 finding-3）：本脚本尚未迁移到 ui_test_kit 的
+# 会话隔离/所有权模型——仍会按映像名 Stop-Process（波及用户实例）、以最大化
+# 窗口坐标点击。在按新 kit 重新标定并迁移前默认禁止运行；手工调试请显式设
+# AURADSP_UI_ALLOW_LEGACY=1（属自担风险）。默认 runner 已不再登记它。
+if os.environ.get("AURADSP_UI_ALLOW_LEGACY") != "1":
+    print("SKIP（未迁移的旧 UI 用例：会全局杀进程/复用用户窗口；"
+          "手工运行请设 AURADSP_UI_ALLOW_LEGACY=1）")
+    sys.exit(2)
+
 try:
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
 except OSError:

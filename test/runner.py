@@ -82,6 +82,9 @@ PLATFORM_ANY = {
     # 只依赖 git 与标准库，跨平台可跑。
     "smoke_assets_gate_reverse.py",
     "smoke_layout_contract.py",
+    # T15（2026-12-17 复审 finding-2/3）：UI 自动化隔离/所有权源码契约
+    # （纯源码扫描，跨平台可跑；运行期证据需 Windows UI 实跑）。
+    "smoke_ui_isolation_contract.py",
     # runner 资源锁行为回归（2026-12-12）：独占锁互斥、陈旧清理、CPU 空载等待
     "smoke_runner_lock.py",
     # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
@@ -815,10 +818,12 @@ def _kill_process_tree(proc):
         pass
 
 
-def _run_timed(cmd, timeout_s, cwd=ROOT_DIR):
+def _run_timed(cmd, timeout_s, cwd=ROOT_DIR, env=None):
     """跑子进程并返回 (returncode, timed_out)。TST1-26：无超时时
     单点挂死拖死整批且 CI 外层整杀丢汇总定位。"""
     kwargs = {"cwd": cwd}
+    if env is not None:
+        kwargs["env"] = env
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
@@ -1353,6 +1358,8 @@ smoke_files = [
     "smoke_plugin_probe_api.py",
     # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
     "smoke_layout_contract.py",
+    # T15：UI 隔离/所有权源码契约（跨平台源码扫描）。
+    "smoke_ui_isolation_contract.py",
     # 三产品线版本一致性（2026-12-12）：versionCode 可计算、模块版本跟随 App、模块 ID 不可变
     "smoke_version_lines.py",
     # MilkDrop 预设运行时实证（2026-12-14）：每个预设用全新实例
@@ -1527,43 +1534,44 @@ def run_ui_tests(target=None, timeout_s=None):
             # screenshots and now exits nonzero on failure.
             os.path.join(UI_DIR, "ui_assert.py"),
             os.path.join(UI_DIR, "ui_verify_slider_reset.py"),
-            os.path.join(UI_DIR, "ui_verify_chain_meter.py"),
-            os.path.join(UI_DIR, "ui_verify_effects_3d.py"),
             os.path.join(UI_DIR, "ui_verify_preset_and_memory.py"),
             os.path.join(UI_DIR, "ui_verify_plugins.py"),
             os.path.join(UI_DIR, "ui_verify_vst_and_eel.py"),
             os.path.join(UI_DIR, "ui_verify_advanced_sections.py"),
+            # T15（2026-12-17 复审 finding-3）：chain_meter / effects_3d 仍是
+            # 未迁移的裸 Win32 脚本（按映像名全局杀进程、复用用户已有窗口，
+            # 且坐标以最大化窗口为基准）。在按新 kit 重新标定前从默认
+            # --ui 清单移除；两脚本自身也加了 AURADSP_UI_ALLOW_LEGACY 守卫。
         ]
     all_pass = True
-    for tp in targets:
-        name = os.path.basename(tp)
-        # 每个用例前统一保证 APP 在运行。各测试文件对生命周期的管理并不一致：
-        # 有的用 AuraAppSession（__enter__ 杀+重启、__exit__ 关闭），
-        # 有的用裸 Win32 并在收尾自行 kill，而 ui_verify_effects_3d 这类
-        # 只做 find_auradsp()、**要求 APP 已在运行**，否则直接 FATAL。
-        # 于是「前一个用例收尾把 APP 杀掉」会让后一个用例莫名失败。
-        if sys.path and UI_DIR not in sys.path:
-            sys.path.insert(0, UI_DIR)
-        try:
-            import ui_test_kit
-            if ui_test_kit.ensure_running() is None:
-                print(f"[FAIL] {name} 无法启动 APP，前置条件不满足")
+    # T15：本轮所有 UI 子进程共享一个隔离运行根（APPDATA/LOCALAPPDATA/
+    # TEMP/TMP 全量重定向），子进程环境显式传入；结束后统一清理。
+    if sys.path and UI_DIR not in sys.path:
+        sys.path.insert(0, UI_DIR)
+    try:
+        import ui_test_kit
+    except Exception as e:  # noqa: BLE001
+        print(f"[FAIL] 无法导入 ui_test_kit: {e}")
+        return 1
+    run_env = ui_test_kit.child_env()
+    run_root = ui_test_kit.run_root()
+    try:
+        for tp in targets:
+            name = os.path.basename(tp)
+            print(f"\n---> Running UI verification: {name} "
+                  "(isolated profile)...")
+            rc, timed_out = _run_timed(
+                [sys.executable, tp],
+                _resolve_timeout("AURADSP_UI_TIMEOUT_S", 1800, timeout_s),
+                env=run_env)
+            if timed_out or rc != 0:
+                print(f"[FAIL] {name} " + ("timeout" if timed_out
+                                            else f"failed with code {rc}"))
                 all_pass = False
-                continue
-        except Exception as e:  # noqa: BLE001
-            print(f"[FAIL] {name} 前置检查异常: {e}")
-            all_pass = False
-            continue
-        print(f"\n---> Running UI verification: {name} (Top-most & Activated)...")
-        rc, timed_out = _run_timed(
-            [sys.executable, tp],
-            _resolve_timeout("AURADSP_UI_TIMEOUT_S", 1800, timeout_s))
-        if timed_out or rc != 0:
-            print(f"[FAIL] {name} " + ("timeout" if timed_out
-                                        else f"failed with code {rc}"))
-            all_pass = False
-        else:
-            print(f"[PASS] {name}")
+            else:
+                print(f"[PASS] {name}")
+    finally:
+        ui_test_kit.cleanup_run_root(run_root)
     return 0 if all_pass else 1
 
 
