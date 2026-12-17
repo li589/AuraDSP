@@ -866,6 +866,9 @@ struct auradsp_handle_s {
     int   mc_limiter_dq_head[kMxMaxChannels] = {};
     int   mc_limiter_dq_count[kMxMaxChannels] = {};
     int   mc_limiter_dq_len[kMxMaxChannels] = {};  /* 每声道 deque 生效的 la_len */
+    /* T1（2026-12-17）：上一块的 use_la。仅 RT 线程读写；用于检测前瞻模式
+     * 上升沿并清延迟线，避免关→开时重放上一次会话的陈旧样本。 */
+    bool  mc_limiter_la_active = false;
     /* 释放包络平滑增益（每声道；初始 1.0 = 无压限） */
     float mc_limiter_env[kMxMaxChannels] = {};
     /* 历史输入样本，用于 4x ISP Cubic Hermite 插值（每声道保留上 2 个样本） */
@@ -1109,4 +1112,3 @@ void eq_process_mc(auradsp_handle h, float* dst, int frames, int ch);
 /* [PATCHED-AuraDSP P-034] 动态范围压缩器离散多声道处理（支持 8 声道独立与成对模式） */
 void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch);
 void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, int frames, int ch);
-

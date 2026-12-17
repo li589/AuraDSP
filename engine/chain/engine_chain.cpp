@@ -402,6 +402,7 @@ void reset_channel_state_rt(auradsp_handle h) {
     }
     for (int c = 0; c < kMxMaxChannels; ++c)
         h->mc_limiter_dq_len[c] = 0;
+    h->mc_limiter_la_active = false;   /* T1：拓扑复位后重新开始上升沿检测 */
 
     /* 7. bassmono / basspsycho */
     for (int c = 0; c < 8; ++c) {
@@ -1554,6 +1555,23 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     float min_block_gain = 1.0f;
 
     const bool use_la = (h->p.limiter_lookahead.load(std::memory_order_relaxed) != 0);
+
+    /* T1（2026-12-17，owner 裁定 A）：前瞻模式上升沿清延迟线/增益队列。
+     * 此前 关→开 会把上次会话写进 la_buf 的旧样本原样重放，旧 dq 增益还会
+     * 瞬时过压；清零后首次开启的前 la_len-1 帧为如实静音（1.5ms）。 */
+    if (use_la && !h->mc_limiter_la_active) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            for (int k = 0; k < auradsp_handle_s::kLimLookaheadMax; ++k) {
+                h->mc_limiter_la_buf[c][k] = 0.0f;
+                h->mc_limiter_gain_buf[c][k] = 1.0f;
+            }
+            h->mc_limiter_la_pos[c] = 0;
+            h->mc_limiter_dq_head[c] = 0;
+            h->mc_limiter_dq_count[c] = 0;
+            h->mc_limiter_dq_len[c] = 0;
+        }
+    }
+    h->mc_limiter_la_active = use_la;
 
     for (int i = 0; i < frames; ++i) {
         float step_targets[kMxMaxChannels];

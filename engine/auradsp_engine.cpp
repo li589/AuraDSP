@@ -346,6 +346,7 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
     }
     for (int c = 0; c < kMxMaxChannels; ++c)
         h->mc_limiter_dq_len[c] = 0;
+    h->mc_limiter_la_active = false;   /* T1：前瞻上升沿检测初值 */
     h->open.store(true);
     h->state.store(AURADSP_STATE_PROCESSING);
     ref_guard.armed = false;
