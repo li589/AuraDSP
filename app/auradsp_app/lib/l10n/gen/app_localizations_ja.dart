@@ -366,7 +366,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'レシオ 4.0 は、しきい値を超えた 4 dB ごとに出力が 1 dB しか増えないことを意味します。値が大きいほど強く圧縮され（10 はほぼリミッター）、小さいほどダイナミクスが保たれます。';
+      'レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールし、メインカードは平均重みでの実効レシオを表示します。';
+
+  @override
+  String compRatioEffective(String effective, String ratio, String weight) {
+    return '実効レシオ $effective:1（全体 $ratio:1 × 7 バンド平均重み $weight。負は圧縮、正は拡張）';
+  }
 
   @override
   String get compHintRelease =>
@@ -384,7 +389,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compBandsTitle => '帯域別ダイナミクス微調整（7 バンド）';
 
   @override
-  String get compHintBands => '7 バンドそれぞれの中心周波数と圧縮/拡張量を設定（負＝圧縮、正＝拡張）。';
+  String get compHintBands =>
+      '7 バンドごとに中心周波数と圧縮/拡張の重みを設定できます。重みは全体の threshold/ratio による圧縮量を掛け算し、バンド固有のしきい値は作りません（負は圧縮、正は拡張）。';
 
   @override
   String get compBandsFlatWarning => '全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。';

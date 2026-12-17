@@ -188,12 +188,20 @@
   "compThreshold": "压缩阈值",
   "compHintThreshold": "信号触发动态压限的音量临界门槛。低于此门槛的声音保持原样，高于此门槛的声音将被按比例压制，从而压制过激瞬态。",
   "compRatio": "压缩比率",
-  "compHintRatio": "压缩比率 4.0 表示：超过阈值的每 4 dB 输入，输出只增加 1 dB。数值越高压制越强（如 10 已接近限幅），数值越低声音动态越温和通透。",
+  "compHintRatio": "压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。",
+  "compRatioEffective": "有效比率 {effective}:1（全局 {ratio}:1 × 7 段平均权重 {weight}；负权重压缩、正权重扩展）",
+  "@compRatioEffective": {
+    "placeholders": {
+      "effective": {"type": "String"},
+      "ratio": {"type": "String"},
+      "weight": {"type": "String"}
+    }
+  },
   "compHintRelease": "控制动态压缩与包络跟踪的释放响应时间。较小时瞬态冲击更明显，较大时动态压缩更平顺通透。",
   "compHintBandwidth": "频域分析带宽精细度。粗糙模式响应极快、适合电子流行；精细模式分频更精准、适合人声器乐。",
   "compHintTiming": "算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。",
   "compBandsTitle": "分频段动态压限微调 (7 Bands)",
-  "compHintBands": "可对 7 个频带分别自定义分频中心频率与压限/扩展数值（负值为动态压制，正值为动态扩展）。",
+  "compHintBands": "7 段可分别设置分频中心与压限/扩展权重；权重乘以全局 threshold/ratio 的压缩量（负值压缩、正值扩展），不另设每段阈值。",
   "compBandsFlatWarning": "频带压限权重全为 0：压限器不会产生任何增益衰减。",
   "compBandsRestoreDefault": "恢复默认频带",
   "bandSub": "极低频",

@@ -356,7 +356,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      '压缩比率 4.0 表示：超过阈值的每 4 dB 输入，输出只增加 1 dB。数值越高压制越强（如 10 已接近限幅），数值越低声音动态越温和通透。';
+      '压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。';
+
+  @override
+  String compRatioEffective(String effective, String ratio, String weight) {
+    return '有效比率 $effective:1（全局 $ratio:1 × 7 段平均权重 $weight；负权重压缩、正权重扩展）';
+  }
 
   @override
   String get compHintRelease => '控制动态压缩与包络跟踪的释放响应时间。较小时瞬态冲击更明显，较大时动态压缩更平顺通透。';
@@ -371,7 +376,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compBandsTitle => '分频段动态压限微调 (7 Bands)';
 
   @override
-  String get compHintBands => '可对 7 个频带分别自定义分频中心频率与压限/扩展数值（负值为动态压制，正值为动态扩展）。';
+  String get compHintBands =>
+      '7 段可分别设置分频中心与压限/扩展权重；权重乘以全局 threshold/ratio 的压缩量（负值压缩、正值扩展），不另设每段阈值。';
 
   @override
   String get compBandsFlatWarning => '频带压限权重全为 0：压限器不会产生任何增益衰减。';

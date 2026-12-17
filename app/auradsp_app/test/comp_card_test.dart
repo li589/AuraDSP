@@ -43,6 +43,8 @@ void main() {
     // 而非行为，是这类"测试没红但已无意义"的根源。
     final compCard = find.byKey(const ValueKey('effect.card.comp'));
     expect(compCard, findsOneWidget, reason: '压限卡片必须存在');
+    // A：主卡必须把全局 ratio 与 7 段权重缩放后的有效比率讲清楚。
+    expect(find.textContaining('Effective ratio'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compGranularitySlider')), findsOneWidget);

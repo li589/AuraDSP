@@ -32,6 +32,10 @@ class _CompressorCardState extends State<_CompressorCard> {
       ? 0.0
       : model.compGains.reduce((a, b) => a + b) / model.compGains.length;
 
+  /// 按当前 7 段平均权重换算的有效压缩比率（仅解释 UI，不改引擎参数）。
+  double get _effectiveRatio =>
+      compEffectiveRatio(model.compRatio, _bandWeight);
+
   void _restoreDefaultBands() {
     for (
       var i = 0;
@@ -121,6 +125,17 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             customLabel: l.compRatio,
             infoMessage: l.compHintRatio,
+          ),
+          const SizedBox(height: AuraSpace.xs),
+          Text(
+            l.compRatioEffective(
+              _effectiveRatio.isFinite
+                  ? _effectiveRatio.toStringAsFixed(2)
+                  : '∞',
+              model.compRatio.toStringAsFixed(1),
+              _bandWeight.toStringAsFixed(2),
+            ),
+            style: captionOf(p, color: p.textDim),
           ),
           const SizedBox(height: AuraSpace.sm),
 

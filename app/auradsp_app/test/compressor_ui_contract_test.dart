@@ -26,6 +26,16 @@ void main() {
     expect(model.compGains, equals(kCompDefaultGains));
   });
 
+  test('effective ratio follows global ratio × band weight', () {
+    expect(compEffectiveRatio(4.0, 0.0), closeTo(1.0, 1e-9));
+    expect(compEffectiveRatio(4.0, -0.35), closeTo(1 / 0.7375, 1e-9));
+    expect(compEffectiveRatio(4.0, -1.0), closeTo(4.0, 1e-9));
+    // 正权重是扩展：输出斜率 >1，有效比率 <1。
+    expect(compEffectiveRatio(4.0, 0.35), closeTo(1 / 1.2625, 1e-9));
+    // 权重过负时斜率 ≤0，按无限强压缩处理。
+    expect(compEffectiveRatio(20.0, -1.2), double.infinity);
+  });
+
   testWidgets('ValueSlider forwards discrete divisions', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

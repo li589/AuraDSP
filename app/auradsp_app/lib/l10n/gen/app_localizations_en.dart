@@ -385,7 +385,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'Ratio 4.0 means: for every 4 dB above the threshold, the output only rises 1 dB. Higher values compress harder (10 approaches limiting); lower values keep more dynamics.';
+      'Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression; the main card shows the effective ratio at the average weight.';
+
+  @override
+  String compRatioEffective(String effective, String ratio, String weight) {
+    return 'Effective ratio $effective:1 (global $ratio:1 × average band weight $weight; negative compresses, positive expands)';
+  }
 
   @override
   String get compHintRelease =>
@@ -404,7 +409,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintBands =>
-      'Customize center frequency and compression/expansion per band (negative = compress, positive = expand).';
+      'Customize center frequency and compression/expansion weight per band. The weight multiplies the global threshold/ratio amount; there is no per-band threshold (negative = compress, positive = expand).';
 
   @override
   String get compBandsFlatWarning =>
