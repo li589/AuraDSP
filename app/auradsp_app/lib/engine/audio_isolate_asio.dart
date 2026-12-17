@@ -66,14 +66,15 @@ String serializeAsioParamPayload(
     parts.add('graph.order=$order');
   }
   final mbEnabled = (mirror['comp.mb_enable']?.value ?? 0) != 0;
+  if (mbEnabled) {
+    parts.add('comp.bandpack=${_compBandPack(mirror)}');
+  }
   final ids = mirror.keys.toList()..sort();
   for (final id in ids) {
     final e = mirror[id]!;
-    // P2：ASIO 参数块容量固定。MB 关闭时 50 个 band 参数引擎不消费，
-    // 全部省略；MB 开启时只发偏离工厂默认的段参数，默认值由引擎持有。
-    // 否则 50 键会把 graph/会话尾部挤出 cap（APP1-64）。
-    if (id.startsWith('comp.band') &&
-        (!mbEnabled || _isDefaultCompBandValue(id, e.value))) {
+    // P2：50 个 band 键改用单条 comp.bandpack 紧凑通道；APO/UI 仍走标准
+    // 参数。MB 关闭时连 pack 一起省略，避免把图/会话尾部挤出 cap。
+    if (id.startsWith('comp.band') || id == 'comp.bandpack') {
       continue;
     }
     if (!e.value.isFinite) continue;
@@ -89,24 +90,22 @@ String serializeAsioParamPayload(
   return parts.join(';');
 }
 
-bool _isDefaultCompBandValue(String id, double v) {
-  final m = RegExp(r'comp\.band\d+\.(\w+)$').firstMatch(id);
-  if (m == null) return false;
-  switch (m.group(1)) {
-    case 'threshold':
-      return v == -18.0;
-    case 'ratio':
-      return v == 4.0;
-    case 'attack':
-    case 'release':
-      return v == 0.14;
-    case 'enable':
-      return v == 1.0;
-    case 'solo':
-    case 'mute':
-      return v == 0.0;
+String _compBandPack(Map<String, ({bool isFloat, double value})> mirror) {
+  const keys = ['threshold', 'ratio', 'attack', 'release', 'enable', 'solo', 'mute'];
+  const defaults = [-18.0, 4.0, 0.14, 0.14, 1.0, 0.0, 0.0];
+  final out = <String>[];
+  for (var b = 1; b <= 7; b++) {
+    for (var k = 0; k < 7; k++) {
+      final e = mirror['comp.band$b.${keys[k]}'];
+      final v = e?.value ?? defaults[k];
+      if (k == 4 || k == 5 || k == 6) {
+        out.add(v.toInt().toString());
+      } else {
+        out.add(v.toStringAsFixed(4));
+      }
+    }
   }
-  return false;
+  return out.join(',');
 }
 
 /// 载荷装进参数块的结果（APP1-64）：bytes 是真正写进块的字节，dropped

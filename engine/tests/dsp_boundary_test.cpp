@@ -1111,6 +1111,17 @@ void test_compressor_mb_96k() {
     Check(h != nullptr, "create 96k MB compressor");
     if (!h) return;
     int one = 1, zero = 0;
+    // ASIO 紧凑通道：49 个段值必须被解析并钳制。
+    std::string pack;
+    for (int b = 0; b < 7; ++b) {
+        if (b) pack += ',';
+        pack += "-30,5.0,0.03,0.20,0,1,1";
+    }
+    Check(auradsp_set_param(h, "comp.bandpack", pack.c_str(),
+                            (uint32_t)pack.size() + 1) == AURADSP_OK &&
+          h->p.comp_band_thr[0].load() == -30.0f &&
+          h->p.comp_band_solo[0].load() == 1,
+          "comp.bandpack must parse 49 band values");
     auradsp_set_param(h, "comp.enable", &one, 4);
     auradsp_set_param(h, "comp.mb_enable", &one, 4);
     for (int b = 1; b <= 7; ++b) {

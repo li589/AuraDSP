@@ -270,11 +270,11 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('spatial.distance', 'spatial_distance', 0.0),
   ParamDefaultRow('spatial.late_send', 'spatial_late_send', 0.0),
   ParamDefaultRow('spatial.hrtf', 'spatial_hrtf', 0),
-  ParamDefaultRow('channels.layout', 'channels_layout', 0),
 ];
 
 /// 表内无 struct member 的 custom 参数 id（无默认可校验）。
 const List<String> kEngineCustomOnlyParamIds = [
+  'comp.bandpack',
   'convolver.ir.path',
   'convolver.clear',
   'convolver.ready',
@@ -543,11 +543,11 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:1862;internal:1191;create:947';
+const String kContractLineCounts = 'param_table:1883;internal:1190;create:942';
 
 /// 三源内容哈希哨兵（sha256[:16] 拼接，CRLF 归一，
 /// 顺序 param_table/internal/create）。TLS-50/TST2-01：
 /// 同行内容变更（改默认值/range 不增删行）行数哨兵失明，
 /// param_contract_test Part D 按同口径重算比对。
-const String kContractSourceHashes = '18947d12f14a0333:60df5294e0fb0b7b:2e32af7379d5bd8b';
+const String kContractSourceHashes = '09d7f2ecdcb405c4:0cf319548209a77b:126d54cae7f8f3d7';
 

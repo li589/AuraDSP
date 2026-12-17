@@ -149,8 +149,7 @@ def sha16(path):
 # v15（Phase 1）：spatial.headpitch/headroll/distance 追加为 401/402/403。
 # v16（Phase 1c）：spatial.late_send 追加为 404。
 # v17（Phase 2）：spatial.hrtf 追加为 405。
-# v18（高度层 core）：channels.layout 追加为 406。
-PARAMS_VERSION = 18
+PARAMS_VERSION = 17
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -207,8 +206,7 @@ EXCITER_EVEN_IDS = ('exciter.even',)
 # 块偏移永不移位（APO worker / Dart 发布端共用同一序号表）。
 TRAILING_NUMERIC_IDS = ('spatial.output', 'spatial.headpitch',
                         'spatial.headroll', 'spatial.distance',
-                        'spatial.late_send', 'spatial.hrtf',
-                        'channels.layout')
+                        'spatial.late_send', 'spatial.hrtf')
 
 # 应用优先级与数值槽序分离：mode hook 先写配方，显式谐波槽随后覆盖。
 # 这是顺序契约，不是新槽；现有索引与块版本保持不变。
@@ -232,6 +230,7 @@ EXEMPT = {
     'convolver.clear': '命令型 set-only，无值语义',
     'liveprog.unload': '命令型 set-only，无值语义',
     'liveprogmc.unload': '命令型 set-only，无值语义',
+    'comp.bandpack': 'ASIO 紧凑段通道（set-only），APO 仍走 49 个标准槽',
 }
 
 

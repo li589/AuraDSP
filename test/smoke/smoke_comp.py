@@ -246,6 +246,32 @@ set_i('comp.mb_enable', 0)
 for b in range(1, 8):
     set_f('comp.band%d.threshold' % b, -18.0)
     set_f('comp.band%d.ratio' % b, 4.0)
+set_i('comp.mb_enable', 0)
+set_f('comp.sc_hpf', 200.0)
+_, p_hpf_low = run_sine(60.0, 0.5, blocks=80)
+_, p_hpf_high = run_sine(1000.0, 0.5, blocks=80)
+check('sidechain HPF passes 60Hz and still compresses 1kHz',
+      p_hpf_low > 0.4 and p_hpf_high < p_hpf_low * 0.9,
+      'low=%.4f high=%.4f' % (p_hpf_low, p_hpf_high))
+set_f('comp.sc_hpf', 0.0)
+for tf in (0, 2):
+    set_i('comp.tfresolution', tf)
+    set_i('comp.mb_enable', 1)
+    set_f('comp.band1.threshold', -48.0)
+    set_f('comp.band1.ratio', 20.0)
+    for b in range(2, 8):
+        set_f('comp.band%d.threshold' % b, 0.0)
+        set_f('comp.band%d.ratio' % b, 1.0)
+    _, p_tf_low = run_sine(60.0, 0.5, blocks=80)
+    _, p_tf_high = run_sine(1000.0, 0.5, blocks=80)
+    check('tfresolution=%d MB separates 60Hz/1kHz' % tf,
+          p_tf_low < p_tf_high * 0.6 and p_tf_high > 0.4,
+          'low=%.4f high=%.4f' % (p_tf_low, p_tf_high))
+    set_i('comp.mb_enable', 0)
+set_i('comp.tfresolution', 1)
+for b in range(1, 8):
+    set_f('comp.band%d.threshold' % b, -18.0)
+    set_f('comp.band%d.ratio' % b, 4.0)
 set_f('comp.ratio', 1.0)
 _, p_unity = run_sine(1000.0, 0.5, blocks=80)
 check('ratio=1 is unity (+-2%)', abs(p_unity - 0.5) / 0.5 < 0.02,

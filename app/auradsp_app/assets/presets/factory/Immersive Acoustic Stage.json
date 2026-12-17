@@ -171,7 +171,6 @@
       "distance": 0.0,
       "lateSend": 0.0,
       "hrtf": false,
-      "channelLayout": 0,
       "enable": true
     },
     "gate": {

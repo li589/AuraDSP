@@ -6,6 +6,7 @@ import 'package:auradsp_app/features/effects_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _compApp(AppModel model) {
@@ -27,6 +28,22 @@ AppLocalizations _en(WidgetTester tester) => AppLocalizations.of(
 )!;
 
 void main() {
+  testWidgets('Android hides true-multiband switch and explains why', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compMultibandEnableSwitch')),
+        findsNothing);
+    expect(find.text(_en(tester).compMultibandUnsupported), findsOneWidget);
+  });
+
   testWidgets('advanced panel exposes sliders and gates seven-band editor', (
     tester,
   ) async {

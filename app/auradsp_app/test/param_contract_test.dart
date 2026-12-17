@@ -181,6 +181,8 @@ const Set<String> kEngineOnlyIds = {
   'channels.upmix_fill',
   // ---- comp：channel_mask（spec id = comp.channels；freq/gain 14 动态段已注册进 comp section） ----
   'comp.channel_mask',
+  // ASIO 专用紧凑段通道（无 UI）；标准 49 槽仍存在。
+  'comp.bandpack',
   // ---- convolver：卷积 IR 查询/清空（副作用指令） ----
   'convolver.clear',
   'convolver.ir.channels',

@@ -295,7 +295,10 @@ static inline float comp_detector_db(const FFTCompander *cm, unsigned int idx,
 	if (cm->scHpf <= 0.0f) return detectorDb;
 	const float f = comp_bin_freq(cm, idx);
 	const float fc = cm->scHpf;
-	const float w = f / sqrtf(f * f + fc * fc);
+	/* 频谱检波器的段内硬门：低于截止的 bin 不参与触发。比一阶
+	 * f/sqrt(f²+fc²) 更强，仍只作用检波、不改主音频；分析窗泄漏到
+	 * 高频 bin 的部分仍是已知近似边界。 */
+	const float w = f <= fc ? 0.0f : f / sqrtf(f * f + fc * fc);
 	return detectorDb + mag2db(w);
 }
 
