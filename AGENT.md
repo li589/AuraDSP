@@ -85,6 +85,7 @@ python tools/run.py check-toolchain --probe   # 探测工具并打印版本 + SD
 ### 3.1 引擎与音频契约（RT-Safe）
 1. **音频主线程绝对禁区**：禁止 `malloc/free/new/delete`，禁止 `std::mutex/jdsp_lock` 竞态，禁止 IO/打印/系统调用。
 2. **控制/RT 互斥层级（Z13/Z14 后铁律）**：`auradsp_set_param/get_param` 全程持 `h->ctrl_mutex` → 控制-控制竞争结构上被排除；控制侧真正需防的是 vs RT——RT 入口（`JamesDSPProcessMultiplexedStageSet` 两分支 / `JamesDSPProcess`）按 `kAuraStages[i].lock` 取 `jdsp_lock`（**当前 arbmag/convolver=1，comp/ddc/liveprog=0**，见 `engine/legacy/jdsp/jdspController.c` 锁表；2026-12-17 复核订正旧口径），**故控制侧任何结构变更路径必须按同一锁表同持 `jdsp_lock`**（例：`apply_comp`、`set_ddc_enable`/`set_ddc_load`）。`jdsp_lock` **非递归**：已内部自锁的函数（`DDCStringParser`）不可再包。修法模板：RT lock=1 + 控制侧同锁 + 同型竞争门禁（`smoke_comp_race.py`/`smoke_ddc_race.py`）。
+   - **前置效果器状态清理（F-03，2026-12-18）**：`enable`/`*.channels` 变化不得由控制线程直清 RT 状态（P-047/ADR-011）；控制线程只置 `front_state_reset_req` 位，RT 两条链块首消费，只清被请求节点（gate/filter/shelf/deesser/psycho）。shelf 在 `gain==0` 时仍恒处理（单位滤波）以保持状态；bassmono 走既有 `bm_reinit` 首样本初始化。门禁 `smoke_front_state_reset.py`。
 2. **表驱动处理链（P-004）**：12 效果节点顺序经由 `graph.order` 完整重排序，非法集合必须白名单全拒；每个 stage 的峰值采样必须是 $O(1)$ 常数时间。
 3. **文件门卫（FileGate）**：加载 IR 脉冲文件或 VDC 文件必须经由六道门卫校验（magic、尺寸、NaN/Inf 检测、重采样），防崩溃与内存溢出。
 4. **"12 级"只指 vendor 链，不等于效果总数**（易错点）：

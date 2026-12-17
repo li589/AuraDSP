@@ -44,6 +44,11 @@ OS 头（`windows.h` / `mmdeviceapi.h` 等）与平台符号（`_WIN32` / `_wfop
 - 控制线程（`auradsp_set_param`）可以分配/加锁；RT 只读对齐字（x86 无撕裂）。
 - 状态放 handle 结构体 RT 独占区；次正常数截断（`1e-15`/`1e-18`）；NaN/Inf 由链尾
   全局守卫统一处理，单效果不重复设防。
+- **状态清理不跨线程**（F-03，2026-12-18）：`enable`/`*.channels` 掩码变化时，
+  控制线程只 `fetch_or` `h->front_state_reset_req` 的对应位；RT 在两条链的块首
+  `front_state_reset_rt()` 消费并只清 gate/filter/shelf/deesser/psycho。shelf 在
+  `gain==0` 时也恒处理（单位滤波），保持 IIR 状态与输入同步；bassmono 用既有
+  `bm_reinit` 首样本初始化，不清零低频包络。
 
 ## 2. 新增效果检查表（按序，缺一不可）
 
