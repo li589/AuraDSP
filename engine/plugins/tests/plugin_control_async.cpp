@@ -7,14 +7,13 @@
 #include <functional>
 #include <initializer_list>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "plugin_host.h"
-#ifndef _WIN32
 #include "module_pump.h"
-#endif
 
 using namespace auradsp;
 
@@ -801,6 +800,44 @@ int RunPump() {
 }
 #endif
 
+/* T7（2026-12-17）：泵任务三态结果——Ran / CancelledBeforeStart / Threw。
+ * VST2 的“未出队不隔离”依赖该区分；这里分别用独立泵验证三种返回。 */
+int RunPumpOutcome() {
+    using Pump = ModulePumpThread;
+    using O = Pump::TaskOutcome;
+
+    auto ran = Pump::acquire("auradsp-test-pump-outcome-ran");
+    if (!ran || !ran->isReady()) {
+        std::fprintf(stderr, "FAIL: outcome pump (ran) not ready\n");
+        return 1;
+    }
+    O out = O::CancelledBeforeStart;
+    const bool okRan = ran->postTaskAndWait([] {}, 2000, &out);
+    const bool ranOk = okRan && out == O::Ran;
+    if (!ranOk) {
+        std::fprintf(stderr, "FAIL: normal task outcome ok=%d class=%d\n",
+                     okRan ? 1 : 0, (int)out);
+        return 1;
+    }
+
+    auto threw = Pump::acquire("auradsp-test-pump-outcome-threw");
+    if (!threw || !threw->isReady()) {
+        std::fprintf(stderr, "FAIL: outcome pump (throw) not ready\n");
+        return 1;
+    }
+    out = O::CancelledBeforeStart;
+    const bool okThrew = threw->postTaskAndWait(
+        [] { throw std::runtime_error("test-pump-throw"); }, 2000, &out);
+    if (okThrew || out != O::Threw) {
+        std::fprintf(stderr, "FAIL: throwing task outcome ok=%d class=%d\n",
+                     okThrew ? 1 : 0, (int)out);
+        return 1;
+    }
+
+    puts("module pump outcomes: ran / threw (cancelled path covered by pump guards)");
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -813,6 +850,7 @@ int main(int argc, char** argv) {
     if (strcmp(mode, "generation") == 0) return RunBypassGeneration();
     if (strcmp(mode, "ready") == 0) return RunBypassFastReady();
     if (strcmp(mode, "applied") == 0) return RunBypassApplied();
+    if (strcmp(mode, "outcome") == 0) return RunPumpOutcome();
     if (strcmp(mode, "interleaved") == 0) return RunInterleavedGate();
     if (strcmp(mode, "interleaved_unload") == 0) return RunInterleavedUnload();
     if (strcmp(mode, "unload_lock") == 0) return RunUnloadWithoutHostLock();

@@ -485,6 +485,8 @@ public:
             return false;
         }
         bool ok = false;
+        ModulePumpThread::TaskOutcome outcome =
+            ModulePumpThread::TaskOutcome::CancelledBeforeStart;
         // [2026-12-10 Carla 定罪] 已激活时先补一个完整停用序列再激活：
         // 链重建（采样率/后端切换）可能对已激活实例再调 activate()，
         // DPF 类插件断言 activate 要求 !fIsActive（:958）。
@@ -508,8 +510,19 @@ public:
                                      std::memory_order_release);
                                  ok = true;
                              },
-                             5000);
-        if (!ran || !ok) {
+                             5000, &outcome);
+        /* T7（2026-12-17，owner 裁定 A）：CancelledBeforeStart = 任务从未
+         * 执行（队列满/泵停/超时前取消），捕获栈未被触碰，实例可恢复，
+         * 不再永久隔离。Ran/RanLate 都表示任务已执行并返回；Threw 才是
+         * 真实执行失败（实例状态可能半更新）。 */
+        const bool executed = ran ||
+            outcome == ModulePumpThread::TaskOutcome::RanLate;
+        if (!executed &&
+            outcome == ModulePumpThread::TaskOutcome::CancelledBeforeStart) {
+            m_active.store(false, std::memory_order_release);
+            return false;
+        }
+        if (!executed || !ok) {
             // Timed out mid-sequence: plugin may be suspended while
             // m_active still reads true -- clear it so process()
             // never calls into a half-stopped effect.
@@ -528,13 +541,21 @@ public:
         if (!m_active.load(std::memory_order_acquire)) return;
         if (m_loaded.load(std::memory_order_acquire) && m_effect && m_pump &&
             m_pump->isReady() && !m_threadAbandoned.load(std::memory_order_acquire)) {
+            ModulePumpThread::TaskOutcome outcome =
+                ModulePumpThread::TaskOutcome::CancelledBeforeStart;
             const bool done = m_pump->postTaskAndWait(
                 [this]() {
                     dispatch(VST_EFFECT_OPCODE_PROCESS_END);
                     dispatch(VST_EFFECT_OPCODE_SUSPEND_RESUME, 0, 0);
                 },
-                3000);
-            if (!done) m_threadAbandoned.store(true, std::memory_order_release);
+                3000, &outcome);
+            // T7：只有真实执行失败（Threw）或泵已毒化才隔离；取消/迟到
+            // 的任务要么没触碰实例，要么已完整执行，不能永久误隔离。
+            if (!done &&
+                (outcome == ModulePumpThread::TaskOutcome::Threw ||
+                 m_pump->isAbandoned())) {
+                m_threadAbandoned.store(true, std::memory_order_release);
+            }
         }
         m_active.store(false, std::memory_order_release);
     }
