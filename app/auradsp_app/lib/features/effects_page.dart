@@ -43,6 +43,7 @@ part 'effects/input_card.dart';
 part 'effects/gate_card.dart';
 part 'effects/dyneq_card.dart';
 part 'effects/filter_card.dart';
+part 'effects/deesser_card.dart';
 part 'effects/comp_card.dart';
 part 'effects/bass_card.dart';
 part 'effects/cards_common.dart';
@@ -82,6 +83,7 @@ class _EffectCardSpec {
 Widget _buildInputCard(AppModel m) => _InputCard(model: m);
 Widget _buildGateCard(AppModel m) => _GateCard(model: m);
 Widget _buildFilterCard(AppModel m) => _FilterCard(model: m);
+Widget _buildDeesserCard(AppModel m) => _DeesserCard(model: m);
 Widget _buildBassShapingCard(AppModel m) => _BassShapingCard(model: m);
 Widget _buildCompressorCard(AppModel m) => _CompressorCard(model: m);
 Widget _buildDyneCard(AppModel m) => _DyneCard(model: m);
@@ -114,12 +116,13 @@ Widget _buildPostCard(AppModel m) => _PostCard(model: m);
 const List<_EffectCardSpec> _effectCards = [
   // 前置整形（front）
   _EffectCardSpec('input', 'front', '1', _buildInputCard),
-  _EffectCardSpec('gate', 'front', '2', _buildGateCard),
-  _EffectCardSpec('filter', 'front', '3', _buildFilterCard),
-  _EffectCardSpec('bass_shaping', 'front', '4', _buildBassShapingCard),
+  _EffectCardSpec('filter', 'front', '2', _buildFilterCard),
+  _EffectCardSpec('deesser', 'front', '3', _buildDeesserCard),
+  _EffectCardSpec('gate', 'front', '4', _buildGateCard),
+  _EffectCardSpec('bass_shaping', 'front', '5', _buildBassShapingCard),
   // 共享卡别名：bassmono/shelf 复用低音塑形卡（同序号，不入分类）
-  _EffectCardSpec('bassmono', null, '4', _buildBassShapingCard),
-  _EffectCardSpec('shelf', null, '4', _buildBassShapingCard),
+  _EffectCardSpec('bassmono', null, '5', _buildBassShapingCard),
+  _EffectCardSpec('shelf', null, '5', _buildBassShapingCard),
   // 核心处理（core）
   _EffectCardSpec('comp', 'core', '1', _buildCompressorCard),
   _EffectCardSpec('dyneq', 'core', '2', _buildDyneCard),

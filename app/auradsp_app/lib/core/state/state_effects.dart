@@ -969,9 +969,6 @@ extension StateEffects on AppModel {
   /// 噪声门（链头第一道）：阈值/attack/release 全下发；自动增益补偿独立开关。
   void setGateEnabled(bool on) {
     gateOn = on;
-    if (!on) {
-      setDeesserEnabled(false);
-    }
     setInt(ParamId.gateEnable, on ? 1 : 0);
     _notifyUi();
   }

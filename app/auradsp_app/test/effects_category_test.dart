@@ -1,5 +1,5 @@
 // effects_category_test.dart — 效果页分类过滤回归（无"全部"，4 类按页展示）：
-// 默认 front（5 卡 + 预设 = 6）；spatial 为空间卡 + 5 子卡 + 预设（7）；
+// 默认 front（5 卡，2026-12-18 新增独立 deesser）；spatial 为空间卡 + 5 子卡 + 预设（7）；
 // core 7 卡 + 预设（8）；late 3 卡 + 预设（4）。
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
@@ -36,10 +36,10 @@ void main() {
     final model = AppModel(testing: true);
     await _pumpPage(tester, model);
 
-    // 默认 front：4 卡 (input, gate, filter, bass_shaping)；预设卡已迁出为
+    // 默认 front：5 卡 (input, filter, deesser, gate, bass_shaping)；预设卡已迁出为
     // 顶栏弹窗（[用户裁定 2026-11-30]），不再计入页面卡片数。
     expect(model.effectsCategory, 'front');
-    expect(_sectionCards(tester), 4);
+    expect(_sectionCards(tester), 5);
     // 无"全部"下拉项
     expect(find.widgetWithText(DropdownMenuItem<String>, 'All'), findsNothing);
 
@@ -66,7 +66,7 @@ void main() {
   });
 
   test('per-category numbering is 1-based within each category', () {
-    // front 类 4 张：1..4；core 类 6 张：1..6；stereo_only 5 张：1..5；late 3 张：1..3；空间 null。
+    // front 类 5 张：1..5；core 类 6 张：1..6；stereo_only 5 张：1..5；late 3 张：1..3；空间 null。
     for (var i = 0; i < kEffectCategories['front']!.length; i++) {
       final id = kEffectCategories['front']![i];
       expect(kEffectCardIndex[id], '${i + 1}', reason: id);

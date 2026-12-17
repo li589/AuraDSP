@@ -168,11 +168,6 @@ extension StateCore on AppModel {
     _mirror(id, v.toDouble());
     _markSent(id);
     _notifyUi();
-    if (id == 'gate.enable' && v == 0) {
-      if (deesserOn) {
-        setDeesserEnabled(false);
-      }
-    }
     send({'cmd': 'setParam', 'id': id, 'value': v, 'isFloat': false});
     scheduleAutoSave();
   }

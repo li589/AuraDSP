@@ -157,6 +157,7 @@ extension StateChain on AppModel {
       'gate' => gateOn,
       'dyneq' => dyneqOn,
       'filter' => filterOn,
+      'deesser' => deesserOn,
       'loudness' => loudnessOn,
       'haas' => haasOn,
       'spatial' => spatialOn,
@@ -200,6 +201,8 @@ extension StateChain on AppModel {
         setDyneqEnabled(!dyneqOn);
       case 'filter':
         setFilterEnabled(!filterOn);
+      case 'deesser':
+        setDeesserEnabled(!deesserOn);
       case 'loudness':
         setLoudnessEnabled(!loudnessOn);
       case 'haas':

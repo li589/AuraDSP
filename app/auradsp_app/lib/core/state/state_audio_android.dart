@@ -765,6 +765,7 @@ extension AudioAndroidState on AppModel {
   /// shelf/bassmono 两个底层开关分别快照与恢复。
   static const List<String> _systemFxBlockedStages = [
     'gate',
+    'deesser',
     'filter',
     'shelf',
     'bassmono',

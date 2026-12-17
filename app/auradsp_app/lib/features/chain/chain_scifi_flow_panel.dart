@@ -579,7 +579,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
       for (final id in widget.order) {
         addCoreNode(id);
         switch (id) {
-          case 'filter':
+          case 'gate':
             addPluginSlotsForStage(0);
             break;
           case 'tube':
@@ -594,7 +594,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
         }
       }
     } else {
-      // 3. 前置钉死段 gate → filter → bassmono
+      // 3. 前置钉死段 filter → deesser → gate → bassmono
       for (final id in kChainPinnedHead) {
         if (widget.order.contains(id)) addCoreNode(id);
       }
