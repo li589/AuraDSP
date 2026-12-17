@@ -5569,6 +5569,12 @@ abstract class AppLocalizations {
   /// **'头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。'**
   String get spatialHeadRollInfo;
 
+  /// No description provided for @spatialHeadRecenter.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部回中'**
+  String get spatialHeadRecenter;
+
   /// No description provided for @spatialDistance.
   ///
   /// In zh, this message translates to:

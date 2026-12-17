@@ -319,6 +319,21 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  /// 头追回中：运行中把当前姿态设为零点；未运行时把三轴清零。
+  void recenterHeadTracking() {
+    if (spatialHeadTrack && _headTracker.isRunning) {
+      _headTracker.recenter();
+    }
+    spatialHeadAzim = 0.0;
+    spatialHeadPitch = 0.0;
+    spatialHeadRoll = 0.0;
+    setFloat(ParamId.spatialHeadAzim, 0.0);
+    setFloat(ParamId.spatialHeadPitch, 0.0);
+    setFloat(ParamId.spatialHeadRoll, 0.0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void setSpatialLateSend(double v) {
     spatialLateSend = v.clamp(0.0, 1.0);
     setFloat(ParamId.spatialLateSend, spatialLateSend);

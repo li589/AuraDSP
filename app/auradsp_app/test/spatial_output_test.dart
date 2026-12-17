@@ -74,4 +74,16 @@ void main() {
     model.setSpatialOutput(-9);
     expect(model.spatialOutput, 0);
   });
+
+  test('未运行跟踪器时 recenterHeadTracking 清零三轴', () {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setSpatialHeadAzim(45.0);
+    model.setSpatialHeadPitch(20.0);
+    model.setSpatialHeadRoll(-15.0);
+    model.recenterHeadTracking();
+    expect(model.spatialHeadAzim, 0.0);
+    expect(model.spatialHeadPitch, 0.0);
+    expect(model.spatialHeadRoll, 0.0);
+  });
 }

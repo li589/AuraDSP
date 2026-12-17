@@ -1161,6 +1161,7 @@
   "spatialHeadPitchInfo": "Head pitch; overridden by OpenTrack 6DoF data, adjustable manually otherwise.",
   "spatialHeadRoll": "Head roll",
   "spatialHeadRollInfo": "Head roll; approximated as a binaural gain tilt and overridden by OpenTrack 6DoF data.",
+  "spatialHeadRecenter": "Recenter head",
   "spatialDistance": "Source distance",
   "spatialDistanceInfo": "Virtual source distance/air absorption: 0% keeps legacy behavior; higher values attenuate direct sound and darken highs with distance.",
   "spatialLateSend": "Spatial reverb send",

@@ -165,6 +165,15 @@ class _SpatialCard extends StatelessWidget {
             customLabel: l.spatialHeadRoll,
             infoMessage: l.spatialHeadRollInfo,
           ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: model.spatialOn
+                  ? () => model.recenterHeadTracking()
+                  : null,
+              child: Text(l.spatialHeadRecenter),
+            ),
+          ),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
             param: ParamRegistry.spatialOutGain,

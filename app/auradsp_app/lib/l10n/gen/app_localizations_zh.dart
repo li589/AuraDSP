@@ -2917,6 +2917,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spatialHeadRollInfo => '头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。';
 
   @override
+  String get spatialHeadRecenter => '头部回中';
+
+  @override
   String get spatialDistance => '源距离';
 
   @override

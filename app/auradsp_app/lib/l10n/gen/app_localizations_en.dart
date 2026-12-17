@@ -3088,6 +3088,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Head roll; approximated as a binaural gain tilt and overridden by OpenTrack 6DoF data.';
 
   @override
+  String get spatialHeadRecenter => 'Recenter head';
+
+  @override
   String get spatialDistance => 'Source distance';
 
   @override

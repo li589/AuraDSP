@@ -1356,6 +1356,7 @@
   "spatialHeadPitchInfo": "头部俯仰角；OpenTrack 6DoF 数据会覆盖，手动模式可直接调节。",
   "spatialHeadRoll": "头部侧倾",
   "spatialHeadRollInfo": "头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。",
+  "spatialHeadRecenter": "头部回中",
   "spatialDistance": "源距离",
   "spatialDistanceInfo": "虚拟声源距离/空气吸收：0% 保持旧行为；增大时直达声衰减、高频随距离变暗。",
   "spatialLateSend": "空间混响送量",

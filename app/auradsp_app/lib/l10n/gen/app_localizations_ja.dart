@@ -2958,6 +2958,9 @@ class AppLocalizationsJa extends AppLocalizations {
       '頭部のロール角。両耳ゲインの傾きとして近似し、OpenTrack 6DoF データで上書きされます。';
 
   @override
+  String get spatialHeadRecenter => '頭部をリセンター';
+
+  @override
   String get spatialDistance => '音源距離';
 
   @override

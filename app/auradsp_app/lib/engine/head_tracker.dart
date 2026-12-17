@@ -8,7 +8,9 @@ import '../core/error_sink.dart';
 /// 协议：OpenTrack 默认向 UDP 4242 发送 6 个 little-endian 值：
 /// - 48 字节：6 × double（yaw, pitch, roll, x, y, z）
 /// - 24 字节：6 × float
-/// 旋转量为角度（度），平移量为厘米；本类只消费 yaw。
+/// 旋转量为角度（度），平移量为厘米；本类消费 yaw/pitch/roll 三轴姿态，
+/// x/y/z 位置暂不消费。默认只绑定回环地址（OpenTrack 与本机同机运行），
+/// 避免任意局域网主机向 4242 注入姿态。
 class HeadTracker {
   RawDatagramSocket? _socket;
   Timer? _timer;
@@ -22,11 +24,16 @@ class HeadTracker {
   /// socket。此前 bind 完成前 _socket 恒 null，快速「开→关」时
   /// stop() 是空操作，bind 落地后跟踪器在字段已关时常驻监听。
   int _generation = 0;
+  double _yawOffset = 0.0;
+  double _pitchOffset = 0.0;
+  double _rollOffset = 0.0;
+  ({double yaw, double pitch, double roll})? _lastPose;
 
   bool get isRunning => _socket != null;
 
   Future<bool> start({
     int port = defaultPort,
+    InternetAddress? bindAddress,
     required void Function(double yawDeg) onYaw,
     void Function(double pitchDeg)? onPitch,
     void Function(double rollDeg)? onRoll,
@@ -36,9 +43,11 @@ class HeadTracker {
     // 作废判定失效（首版修复实测仍红，教训在此）。
     final gen = ++_generation;
     await _closeSocket();
+    _yawOffset = _pitchOffset = _rollOffset = 0.0;
+    _lastPose = null;
     try {
       final socket = await RawDatagramSocket.bind(
-        InternetAddress.anyIPv4,
+        bindAddress ?? InternetAddress.loopbackIPv4,
         port,
         reuseAddress: true,
       );
@@ -54,7 +63,8 @@ class HeadTracker {
         if (datagram == null) return;
         final pose = parseOpenTrackPose(datagram.data);
         if (pose == null) return;
-        _emit(pose, onYaw, onPitch, onRoll);
+        _lastPose = pose;
+        _emit(_applyOffset(pose), onYaw, onPitch, onRoll);
       });
       return true;
     } catch (e, st) {
@@ -67,6 +77,37 @@ class HeadTracker {
   Future<void> stop() async {
     _generation++;
     await _closeSocket();
+    _yawOffset = _pitchOffset = _rollOffset = 0.0;
+    _lastPose = null;
+  }
+
+  /// 把当前姿态设为零点（用户点击“回中”/快捷键）。之后收到的绝对姿态
+  /// 都减去该偏移；未收到过数据时清除偏移。
+  void recenter() {
+    final p = _lastPose;
+    if (p == null) {
+      _yawOffset = _pitchOffset = _rollOffset = 0.0;
+      return;
+    }
+    _yawOffset = p.yaw;
+    _pitchOffset = p.pitch;
+    _rollOffset = p.roll;
+  }
+
+  ({double yaw, double pitch, double roll}) _applyOffset(
+      ({double yaw, double pitch, double roll}) pose) {
+    double yaw = pose.yaw - _yawOffset;
+    while (yaw > 180.0) {
+      yaw -= 360.0;
+    }
+    while (yaw < -180.0) {
+      yaw += 360.0;
+    }
+    return (
+      yaw: yaw,
+      pitch: (pose.pitch - _pitchOffset).clamp(-80.0, 80.0).toDouble(),
+      roll: (pose.roll - _rollOffset).clamp(-80.0, 80.0).toDouble(),
+    );
   }
 
   /// 关停当前 socket 与节流计时器；不推进世代（世代推进只由
