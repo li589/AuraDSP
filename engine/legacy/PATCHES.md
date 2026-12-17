@@ -2071,4 +2071,22 @@ yquist * 0.999，
 - 本构建无 JIT/原生后端，守卫只覆盖字节码解释器路径；如未来接入
   JIT，需在代码生成层复用同一跨度契约。
 
+## P-089 jdsp/Effects/convolver1D.c — IR 重建期失败错误码区分（2026-12-17）
+
+**动机**（T3，owner 裁定 A）：`Convolver1DLoadImpulseResponse` 只返回 `-2`，
+但 `-2` 同时代表「存储副本预分配失败（旧卷积器未触碰）」和「旧卷积器已
+销毁后的重建失败（finalImpulse/分通道/FFT 装载 OOM）」。引擎把 `-2` 当
+未触碰而保留 `ir_ready`/元数据，后一种情况实际已无卷积可用却仍显示就绪。
+
+**改动**：
+- `Convolver1DDestructor` 之后所有 `goto bufDeleteAndUnlock` 失败路径统一
+  返回 **-3**；Destructor 之前的校验/`replacementImpulse` 分配仍返回 **-2**。
+- `engine_convolver.cpp` 对 `-3` 走既有 `rc != 1` 诚实清零并返回
+  `AURADSP_E_STATE`；`-2` 仍按存储副本 OOM 保留旧 IR（`ir_load_failed_oom`）。
+- 测试钩子 `auraConvolverTestFailAfterDestructor`：在 finalImpulse 清空后
+  one-shot 失败，供 `dsp_boundary_test` 注入重建期 OOM；生产恒 0。
+
+**验收**：`dsp_boundary_test` 的 post-destructor 用例断言 `E_STATE`、
+`convolver.ready/ir.frames/ir.channels` 清零、输出有限；旧 arm 1–3 用例
+（未触碰保留）继续全绿。
 

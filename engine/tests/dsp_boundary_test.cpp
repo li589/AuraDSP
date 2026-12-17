@@ -21,6 +21,8 @@
 #endif
 
 extern "C" void VTInit(VacuumTube* tube, double fs);
+/* P-089 test hook (defined in legacy convolver1D.c with C linkage). */
+extern "C" int auraConvolverTestFailAfterDestructor;
 extern "C" void VTProcess(VacuumTube* tube, float* left, float* right,
                           float* outLeft, float* outRight, size_t frames);
 extern "C" void sf_presetreverb(sf_reverb_state_st* reverb, int rate,
@@ -1222,6 +1224,33 @@ void test_convolver_alloc_failure() {
             identical = std::fabs(out[i] - ref_out[i]) < 1e-6f;
         Check(identical, "output bit-identical after failed reload");
         auradsp_destroy(h);
+    }
+
+    /* P-089（T3，2026-12-17）：post-destructor rebuild failure must be
+     * reported as E_STATE and clear metadata (not "old IR retained"). */
+    {
+        auradsp_handle h = load_and_enable(ir48);
+        Check(h != nullptr, "create post-destructor victim engine");
+        if (h) {
+            auraConvolverTestFailAfterDestructor = 1;
+            const auradsp_status st = set_path(h, ir48);
+            Check(st == AURADSP_E_STATE,
+                  "post-destructor failure returns E_STATE");
+            Check(auraConvolverTestFailAfterDestructor == 0,
+                  "post-destructor failure hook consumed");
+            Check(get_i(h, "convolver.ready") == 0,
+                  "convolver.ready cleared after post-destructor failure");
+            Check(get_i(h, "convolver.ir.frames") == 0,
+                  "convolver.ir.frames cleared after post-destructor failure");
+            Check(get_i(h, "convolver.ir.channels") == 0,
+                  "convolver.ir.channels cleared after post-destructor failure");
+            std::vector<float> out;
+            run_sequence(h, out);
+            bool finite = !out.empty();
+            for (float v : out) finite = finite && std::isfinite(v);
+            Check(finite, "output finite after post-destructor failure");
+            auradsp_destroy(h);
+        }
     }
 
     /* Resample-buffer failure (44.1k file on a 48k engine, arm=4:
