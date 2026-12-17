@@ -391,6 +391,16 @@ class AppLocalizationsEn extends AppLocalizations {
       '0 = hard knee; increasing it softens the compression transition around the threshold.';
 
   @override
+  String get compAttack => 'Attack';
+
+  @override
+  String get compHintAttack =>
+      'How fast compression engages. Shorter catches transients; longer can miss impacts.';
+
+  @override
+  String get compRelease => 'Release';
+
+  @override
   String get compMix => 'Mix';
 
   @override
@@ -408,7 +418,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintRelease =>
-      'Recovery/envelope-tracking speed after compression. Short = more agile, punchier transients; long = smoother and more transparent. The engine currently uses one time parameter; separate Attack/Release comes in a later phase.';
+      'Recovery speed after compression. Short = more agile, punchier transients; long = smoother and more transparent.';
 
   @override
   String get compHintBandwidth =>

@@ -1377,6 +1377,8 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_FLOAT("comp.ratio", comp_ratio, 1.0f, 20.0f, hook_comp_update),
     PARAM_FLOAT("comp.knee", comp_knee, 0.0f, 18.0f, hook_comp_update),
     PARAM_FLOAT("comp.mix", comp_mix, 0.0f, 1.0f, hook_comp_update),
+    PARAM_FLOAT("comp.attack", comp_attack, 0.001f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.release", comp_release, 0.02f, 0.5f, hook_comp_update),
     PARAM_FLOAT("comp.timeconstant", comp_timeconstant, 0.02f, 0.5f, hook_comp_update),
     PARAM_INT("comp.granularity", comp_granularity, 0, 4, hook_comp_update),
     PARAM_INT("comp.tfresolution", comp_tfresolution, 0, 3, hook_comp_update),

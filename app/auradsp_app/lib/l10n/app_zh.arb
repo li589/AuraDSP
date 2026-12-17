@@ -190,6 +190,9 @@
   "compRatio": "压缩比率",
   "compKnee": "软拐点",
   "compHintKnee": "0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。",
+  "compAttack": "Attack / 起效时间",
+  "compHintAttack": "压缩起效速度。越短越能抓住瞬态，太长会漏掉冲击。",
+  "compRelease": "Release / 释放时间",
   "compMix": "干湿比",
   "compHintMix": "100% 为全湿（只输出压缩后的声音）；降低会混入原始干声，用于并行压缩。",
   "compHintRatio": "压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。",
@@ -201,7 +204,7 @@
       "weight": {"type": "String"}
     }
   },
-  "compHintRelease": "控制压缩后的恢复/包络跟踪速度。数值越小越敏捷（瞬态更突出），越大越平滑通透。当前引擎使用单一时间参数，Attack/Release 分离将在后续阶段加入。",
+  "compHintRelease": "压缩后的恢复速度。越短越敏捷、瞬态更突出；越长越平滑通透。",
   "compHintBandwidth": "频域分析带宽精细度。粗糙模式响应极快、适合电子流行；精细模式分频更精准、适合人声器乐。",
   "compHintTiming": "算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。",
   "compBandsTitle": "分频段动态压限微调 (7 Bands)",

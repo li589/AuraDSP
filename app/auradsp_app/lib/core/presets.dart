@@ -529,6 +529,22 @@ abstract final class PresetLibrary {
   static int apply(AppModel m, AuraPreset preset, {bool fullRewrite = true}) {
     final p = fullRewrite ? _mergeDefaults(preset.params) : preset.params;
 
+    // P1c：旧 schema 只剩单一 timeconstant 时，把它迁移为 Attack/Release，
+    // 避免 _mergeDefaults 的新默认值（0.14/0.14）覆盖旧的自定义时间常数。
+    final rawComp = preset.params['comp'];
+    if (rawComp is Map &&
+        rawComp['attack'] == null &&
+        rawComp['release'] == null &&
+        rawComp['timeconstant'] is num) {
+      final tc = (rawComp['timeconstant'] as num).toDouble();
+      final migrated = Map<String, dynamic>.from(
+        (p['comp'] as Map?) ?? const <String, dynamic>{},
+      );
+      migrated['attack'] = tc;
+      migrated['release'] = tc;
+      p['comp'] = migrated;
+    }
+
     var skippedSections = 0;
     for (final section in ParamRegistry.sections) {
       if (_isSessionOnlySection(section)) continue;

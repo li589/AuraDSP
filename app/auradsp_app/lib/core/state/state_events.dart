@@ -1904,6 +1904,12 @@ extension StateEvents on AppModel {
     if (raw['compMix'] != null) {
       compMix = (raw['compMix'] as num).toDouble();
     }
+    if (raw['compAttack'] != null) {
+      compAttack = (raw['compAttack'] as num).toDouble();
+    }
+    if (raw['compRelease'] != null) {
+      compRelease = (raw['compRelease'] as num).toDouble();
+    }
     if (raw['compTimeconstant'] != null) {
       compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
     }

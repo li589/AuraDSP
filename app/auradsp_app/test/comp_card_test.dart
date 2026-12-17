@@ -49,6 +49,8 @@ void main() {
     expect(find.text(l.compQuickHint), findsOneWidget, reason: '主卡需一句人话说明');
     expect(find.text(l.compKnee), findsOneWidget, reason: 'Knee 应在主控区');
     expect(find.text(l.compMix), findsOneWidget, reason: 'Mix 应在主控区');
+    expect(find.text(l.compAttack), findsWidgets, reason: 'Attack 应在主控区');
+    expect(find.text(l.compRelease), findsWidgets, reason: 'Release 应在主控区');
     expect(find.text(l.outputGainGate), findsWidgets,
         reason: '输出补偿已移到主控区');
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));

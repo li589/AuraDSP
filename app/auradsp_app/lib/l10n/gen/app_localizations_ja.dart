@@ -371,6 +371,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compHintKnee => '0 = ハードニー。大きくするとしきい値付近の圧縮が滑らかになります。';
 
   @override
+  String get compAttack => 'アタック';
+
+  @override
+  String get compHintAttack => '圧縮が効き始める速さ。短いほどトランジェントを捉え、長いと衝撃を逃します。';
+
+  @override
+  String get compRelease => 'リリース';
+
+  @override
   String get compMix => 'ミックス';
 
   @override
@@ -386,8 +395,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get compHintRelease =>
-      '圧縮後の回復とエンベロープ追従の速さ。短いほど俊敏でトランジェントが強調され、長いほど滑らかで透明感が出ます。現在のエンジンは単一の時間パラメータを使用し、Attack/Release の分離は後続段階で追加します。';
+  String get compHintRelease => '圧縮後の回復速度。短いほど俊敏でトランジェントが強調され、長いほど滑らかで透明感が出ます。';
 
   @override
   String get compHintBandwidth =>

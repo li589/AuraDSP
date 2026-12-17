@@ -40,7 +40,9 @@ void main() {
       expect(m.compTimeconstant, 0.14);
       expect(m.compGranularity, 1);
       expect(m.compTfresolution, 1);
-      expect(m.compKnee, 0.0);
+    expect(m.compKnee, 0.0);
+    expect(m.compAttack, 0.14);
+    expect(m.compRelease, 0.14);
       expect(m.isStageEnabled('comp'), isFalse);
     });
 
@@ -195,6 +197,8 @@ void main() {
       m1.setCompRatio(6.0);
       m1.setCompKnee(6.0);
       m1.setCompMix(0.6);
+      m1.setCompAttack(0.03);
+      m1.setCompRelease(0.2);
       m1.setCompTimeconstant(0.35);
       m1.setCompGranularity(2);
       m1.setCompTfresolution(0);
@@ -210,6 +214,8 @@ void main() {
       expect(compMap['ratio'], 6.0);
       expect(compMap['knee'], 6.0);
       expect(compMap['mix'], 0.6);
+      expect(compMap['attack'], 0.03);
+      expect(compMap['release'], 0.2);
       expect(compMap['timeconstant'], 0.35);
       expect(compMap['granularity'], 2);
       expect(compMap['tfresolution'], 0);
@@ -225,11 +231,28 @@ void main() {
       expect(m2.compRatio, 6.0);
       expect(m2.compKnee, 6.0);
       expect(m2.compMix, 0.6);
+      expect(m2.compAttack, 0.03);
+      expect(m2.compRelease, 0.2);
       expect(m2.compTimeconstant, 0.35);
       expect(m2.compGranularity, 2);
       expect(m2.compTfresolution, 0);
       expect(m2.compFreqs[2], 1234.0);
       expect(m2.compGains[2], -0.77);
+    });
+
+    test('legacy comp timeconstant migrates to attack/release', () {
+      final m = AppModel(testing: true);
+      final legacy = AuraPreset(
+        schemaVersion: 4,
+        name: 'LegacyComp',
+        createdAt: '2026-12-17T00:00:00Z',
+        params: {
+          'comp': {'timeconstant': 0.35},
+        },
+      );
+      PresetLibrary.apply(m, legacy);
+      expect(m.compAttack, closeTo(0.35, 1e-9));
+      expect(m.compRelease, closeTo(0.35, 1e-9));
     });
   });
 }

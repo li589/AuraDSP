@@ -361,6 +361,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHintKnee => '0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。';
 
   @override
+  String get compAttack => 'Attack / 起效时间';
+
+  @override
+  String get compHintAttack => '压缩起效速度。越短越能抓住瞬态，太长会漏掉冲击。';
+
+  @override
+  String get compRelease => 'Release / 释放时间';
+
+  @override
   String get compMix => '干湿比';
 
   @override
@@ -376,8 +385,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get compHintRelease =>
-      '控制压缩后的恢复/包络跟踪速度。数值越小越敏捷（瞬态更突出），越大越平滑通透。当前引擎使用单一时间参数，Attack/Release 分离将在后续阶段加入。';
+  String get compHintRelease => '压缩后的恢复速度。越短越敏捷、瞬态更突出；越长越平滑通透。';
 
   @override
   String get compHintBandwidth => '频域分析带宽精细度。粗糙模式响应极快、适合电子流行；精细模式分频更精准、适合人声器乐。';

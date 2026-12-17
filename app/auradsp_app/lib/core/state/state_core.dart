@@ -914,6 +914,14 @@ extension StateCore on AppModel {
           compMix = v;
           break;
         }
+        if (id == ParamId.compAttack) {
+          compAttack = v;
+          break;
+        }
+        if (id == ParamId.compRelease) {
+          compRelease = v;
+          break;
+        }
         if (id.startsWith('comp.freq')) {
           final idx = int.tryParse(id.replaceFirst('comp.freq', ''));
           if (idx != null && idx >= 1 && idx <= 7) {

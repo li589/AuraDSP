@@ -167,11 +167,21 @@ class _CompressorCardState extends State<_CompressorCard> {
           ),
           const SizedBox(height: AuraSpace.sm),
 
-          // 核心滑块 3：响应时常数（Time Constant）
+          // 核心滑块 3/4：Attack / Release
           ParamSlider(
-            param: ParamRegistry.compTimeconstant,
+            param: ParamRegistry.compAttack,
             model: model,
-            customLabel: l.compTimeconstant,
+            customLabel: l.compAttack,
+            infoMessage: l.compHintAttack,
+            customMin: 0.001,
+            customUnit: 'ms',
+            customFormat: (v) => (v * 1000).toStringAsFixed(0),
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          ParamSlider(
+            param: ParamRegistry.compRelease,
+            model: model,
+            customLabel: l.compRelease,
             infoMessage: l.compHintRelease,
             customMin: 0.02,
             customUnit: 'ms',
@@ -215,7 +225,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             // 折叠标题的折叠态 key：测试点它展开高级面板，不靠文案。
             key: const ValueKey('effect.comp.advanced'),
             summary:
-                '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${(model.compTimeconstant * 1000).toStringAsFixed(0)} ms',
+                '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${(model.compAttack * 1000).toStringAsFixed(0)}/${(model.compRelease * 1000).toStringAsFixed(0)} ms',
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -678,7 +688,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     }
 
     // 2. 衰减表 Gain Reduction 物理平滑跟踪
-    final tc = widget.model.compTimeconstant.clamp(0.02, 0.5);
+    final tc = widget.model.compRelease.clamp(0.02, 0.5);
     final grDecay = math.exp(-dt / tc);
     if (_targetGr >= _smoothGr) {
       _smoothGr = _targetGr;

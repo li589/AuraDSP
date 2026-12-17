@@ -71,8 +71,8 @@ static_assert(offsetof(FFTCompander, headRoomdB) ==
                 alignof(float) - 1) / alignof(float)) * alignof(float),
               "FFTCompander headRoomdB must directly follow pch");
 static_assert(offsetof(FFTCompander, spectralRate) ==
-              offsetof(FFTCompander, headRoomdB) + 3 * sizeof(float),
-              "FFTCompander spectralRate must follow headRoomdB/fgt_fac/fgt_facT");
+              offsetof(FFTCompander, headRoomdB) + 5 * sizeof(float),
+              "FFTCompander spectralRate must follow headRoomdB/attack-release fields");
 static_assert(offsetof(FFTCompander, isMono) ==
               ((offsetof(FFTCompander, tmp) +
                 sizeof(((FFTCompander*)nullptr)->tmp) +
@@ -376,6 +376,8 @@ struct Params {
     std::atomic<float>    comp_ratio{4.0f};        /* [1, 20] 全局压缩比 */
     std::atomic<float>    comp_knee{0.0f};         /* [0, 18] 软拐点 dB，0=硬拐点 */
     std::atomic<float>    comp_mix{1.0f};          /* [0, 1] 干湿比，1=全湿 */
+    std::atomic<float>    comp_attack{0.14f};      /* 秒 [0.001, 0.5] */
+    std::atomic<float>    comp_release{0.14f};     /* 秒 [0.02, 0.5] */
     std::atomic<float>    comp_timeconstant{0.14f};  /* 秒 [0.02, 0.5] */
     std::atomic<int32_t>  comp_granularity{1};       /* [0, 4] 频带颗粒度 */
     std::atomic<int32_t>  comp_tfresolution{1};      /* [0, 3] 时频模式: 1=标准, 3=Gammatone零延迟 */

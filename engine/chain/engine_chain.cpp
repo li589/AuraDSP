@@ -761,13 +761,14 @@ void apply_comp(auradsp_handle h) {
         char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled ||
                             h->jdsp.compTableFs != table_fs;
         const int commitResult = CompressorCommit(&h->jdsp, table_fs,
-                         h->p.comp_timeconstant.load(std::memory_order_relaxed),
                          h->p.comp_granularity.load(std::memory_order_relaxed),
                          h->p.comp_tfresolution.load(std::memory_order_relaxed),
                          h->p.comp_threshold.load(std::memory_order_relaxed),
                          h->p.comp_ratio.load(std::memory_order_relaxed),
                          h->p.comp_knee.load(std::memory_order_relaxed),
                          h->p.comp_mix.load(std::memory_order_relaxed),
+                         h->p.comp_attack.load(std::memory_order_relaxed),
+                         h->p.comp_release.load(std::memory_order_relaxed),
                          forceRefresh, freqs, gains, 1, 1);
         if (commitResult == 1) {
             h->jdsp.compForceRefresh = 0;

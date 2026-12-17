@@ -1284,6 +1284,24 @@ abstract final class ParamRegistry {
     getter: (m) => m.compMix,
     setter: (m, v) => m.setCompMix(v),
   );
+
+  static final compAttack = ParamSpec<double>(
+    id: 'comp.attack', section: 'comp', key: 'attack',
+    type: ParamType.float, defaultValue: 0.14,
+    min: 0.001, max: 0.5, step: 0.001, unit: 's',
+    formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+    getter: (m) => m.compAttack,
+    setter: (m, v) => m.setCompAttack(v),
+  );
+
+  static final compRelease = ParamSpec<double>(
+    id: 'comp.release', section: 'comp', key: 'release',
+    type: ParamType.float, defaultValue: 0.14,
+    min: 0.02, max: 0.5, step: 0.001, unit: 's',
+    formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+    getter: (m) => m.compRelease,
+    setter: (m, v) => m.setCompRelease(v),
+  );
   static final compFreq1 = ParamSpec<double>(
     id: 'comp.freq1', section: 'comp', key: 'freq1',
     type: ParamType.float, defaultValue: 95.0,
@@ -2059,7 +2077,7 @@ abstract final class ParamRegistry {
     ParamSection(
       name: 'comp',
       specs: [
-        compThreshold, compRatio, compKnee, compMix,
+        compThreshold, compRatio, compKnee, compMix, compAttack, compRelease,
         compTimeconstant, compGranularity, compTfresolution,
         compAutoGain, compOutputGain, compMode, compEnable, compChannels,
         ...compFreqs, ...compGains, // B2：14 动态段注册进预设系统（真实驱动引擎）

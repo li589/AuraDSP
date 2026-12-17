@@ -938,6 +938,10 @@ void test_compressor() {
           "compressor kneeDb must follow ratio");
     Check(offsetof(FFTCompander, mix) > offsetof(FFTCompander, kneeDb),
           "compressor mix must follow kneeDb");
+    Check(offsetof(FFTCompander, attackT) > offsetof(FFTCompander, headRoomdB),
+          "compressor attackT must follow headRoomdB");
+    Check(offsetof(FFTCompander, releaseT) > offsetof(FFTCompander, attackT),
+          "compressor releaseT must follow attackT");
 
     // FFTCompander is ~1.25MiB; keep fixtures off the default 1MiB Windows stack.
     auto cm = std::make_unique<FFTCompander>();
@@ -1012,6 +1016,15 @@ void test_compressor() {
           "compressor commit must publish kneeDb");
     Check(std::fabs(identity->jdsp.compActive[0]->mix - 0.6f) < 1e-6f,
           "compressor commit must publish mix");
+    identity->p.comp_attack.store(0.001f, std::memory_order_relaxed);
+    identity->p.comp_release.store(0.5f, std::memory_order_relaxed);
+    apply_comp(identity.get());
+    Check(std::fabs(identity->jdsp.compActive[0]->attackT - 0.001f) < 1e-6f &&
+          std::fabs(identity->jdsp.compActive[0]->releaseT - 0.5f) < 1e-6f,
+          "compressor commit must publish attack/release times");
+    Check(identity->jdsp.compActive[0]->attack_fac >
+          identity->jdsp.compActive[0]->release_fac,
+          "shorter attack must produce a larger smoothing coefficient");
     JamesDSPFree(&identity->jdsp);
     JamesDSPGlobalMemoryDeallocation();
 }

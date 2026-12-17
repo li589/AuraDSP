@@ -745,6 +745,24 @@ abstract class AppLocalizations {
   /// **'0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。'**
   String get compHintKnee;
 
+  /// No description provided for @compAttack.
+  ///
+  /// In zh, this message translates to:
+  /// **'Attack / 起效时间'**
+  String get compAttack;
+
+  /// No description provided for @compHintAttack.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩起效速度。越短越能抓住瞬态，太长会漏掉冲击。'**
+  String get compHintAttack;
+
+  /// No description provided for @compRelease.
+  ///
+  /// In zh, this message translates to:
+  /// **'Release / 释放时间'**
+  String get compRelease;
+
   /// No description provided for @compMix.
   ///
   /// In zh, this message translates to:
@@ -772,7 +790,7 @@ abstract class AppLocalizations {
   /// No description provided for @compHintRelease.
   ///
   /// In zh, this message translates to:
-  /// **'控制压缩后的恢复/包络跟踪速度。数值越小越敏捷（瞬态更突出），越大越平滑通透。当前引擎使用单一时间参数，Attack/Release 分离将在后续阶段加入。'**
+  /// **'压缩后的恢复速度。越短越敏捷、瞬态更突出；越长越平滑通透。'**
   String get compHintRelease;
 
   /// No description provided for @compHintBandwidth.

@@ -1817,7 +1817,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iCpTh = idp(ParamId.compThreshold),
                 iCpRa = idp(ParamId.compRatio);
             final iCpK = idp(ParamId.compKnee),
-                iCpM = idp(ParamId.compMix);
+                iCpM = idp(ParamId.compMix),
+                iCpA = idp(ParamId.compAttack),
+                iCpRel = idp(ParamId.compRelease);
             final iCpF = List.generate(7, (i) => idp('comp.freq${i + 1}'));
             final iCpGn = List.generate(7, (i) => idp('comp.gain${i + 1}'));
             final iArbE = idp(ParamId.arbmagEnable),
@@ -2071,6 +2073,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'compRatio': rdFloat(iCpRa) ?? 4.0,
                 'compKnee': rdFloat(iCpK) ?? 0.0,
                 'compMix': rdFloat(iCpM) ?? 1.0,
+                'compAttack': rdFloat(iCpA) ?? 0.14,
+                'compRelease': rdFloat(iCpRel) ?? 0.14,
                 'compFreqs': [
                   for (var i = 0; i < 7; i++)
                     rdFloat(iCpF[i]) ??

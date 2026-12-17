@@ -2165,3 +2165,22 @@ v9/346 槽全绿；`apo_engine_test` PASS。
 **验收**：`dsp_boundary_compressor`（mix 布局/提交）、`smoke_comp`
 （默认/roundtrip/clamp/NaN、mix=0 干声）、`smoke_apo_param_layout` v10/
 347 槽、`apo_engine_test` PASS。
+
+## P-094 jdsp/Effects/dynamic.c + jdsp_header.h — 压缩器 Attack/Release 分离（2026-12-17）
+
+**动机**（压缩器 P1c）：单一 `fgt_facT` 同时控制包络上升/下降，用户无法
+分别设置起效与释放；主流压缩器 Attack/Release 分离。
+
+**改动**：
+- `FFTCompander` 的 `fgt_fac/fgt_facT` 改为
+  `attack_fac/release_fac/attackT/releaseT`；9 处检波包络平滑统一走
+  `comp_env_step`（上升 attack、下降 release），Attack=Release 时与旧式等价。
+- `CompressorCommit` 改携带 attack/release；`CompressorApplyParamTail`
+  按工作率/设备率分别计算两个系数；legacy `CompressorSetParam(fgt_facT)`
+  仍把单一值复制到两者，保持旧 API 行为。
+- 引擎参数 `comp.attack`（0.001–0.5s，默认 0.14）/`comp.release`
+  （0.02–0.5s，默认 0.14）；APO 数值槽追加 347/348（v11），旧 0..346 不移位。
+
+**验收**：`dsp_boundary_compressor`（布局/提交/双系数方向）、`smoke_comp`
+（默认/roundtrip/clamp/NaN 与既有音频断言）、`smoke_apo_param_layout`
+v11/349 槽、`apo_engine_test` PASS。

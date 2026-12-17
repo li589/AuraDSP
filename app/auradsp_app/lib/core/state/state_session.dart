@@ -427,6 +427,8 @@ extension StateSession on AppModel {
       setFloat(ParamId.compRatio, compRatio);
       setFloat(ParamId.compKnee, compKnee);
       setFloat(ParamId.compMix, compMix);
+      setFloat(ParamId.compAttack, compAttack);
+      setFloat(ParamId.compRelease, compRelease);
       setFloat(ParamId.compTimeconstant, compTimeconstant);
       setInt(ParamId.compGranularity, compGranularity);
       setInt(ParamId.compTfresolution, compTfresolution);

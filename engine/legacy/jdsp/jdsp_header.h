@@ -129,7 +129,9 @@ typedef struct str_dynfreqdomain
 	float oldBuf[HALFWNDLEN_DRS];
 	ierper pch;
 	float headRoomdB;
-	float fgt_fac, fgt_facT;
+	/* [PATCHED-AuraDSP P-094] 检波包络 Attack/Release 双系数（秒）与平滑系数。 */
+	float attack_fac, release_fac;
+	float attackT, releaseT;
 	float spectralRate;
 	// Time domain
 	float bRe[DYN_BANDS_GAMMATONE];
@@ -959,9 +961,9 @@ extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int b
  * 返回 1=八声道均已换入活动视图；<0=失败（-4 引擎忙：500ms 墙钟内
  * 无可用影子槽、活动快照缺失或始终被 RT 占用）。提交按声道立即发布，
  * 失败不回滚已发布声道；调用方须保留刷新请求并重试，不得假定全事务。 */
-extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granularity,
+extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
                             int tfresolution, float thresholdDb, float ratio, float kneeDb,
-                            float mix,
+                            float mix, float attackT, float releaseT,
                             char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);
 // Bass boost
