@@ -43,7 +43,7 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 
 - **一套界面，多种形态**：Windows 桌面（WASAPI / AuraVAIO 虚拟声卡 / Voicemeeter / ASIO）、
   Linux 桌面（虚拟声卡 / 内核驱动两模式 + ALSA 专家模式）、Android Rootless（普通独占 / Shizuku / 系统全局）与 Root（AIDL effects HAL 系统级注入）。
-- **自研 DSP 链**：11 个自研效果 TU + 12 级经典算法链（可重排序）+ 卷积 / DDC / EEL2 可编程脚本；
+- **自研 DSP 链**：12 个自研效果 TU + 12 级经典算法链（可重排序）+ 卷积 / DDC / EEL2 可编程脚本；
   参数与预设全数据驱动，引擎参数表单一真源、双端对账门禁看守。
 - **真插件宿主**：VST3 / CLAP / VST2 三格式、4 槽 × 5 级插入；64 位进程内加载，
   32 位自动经 `plugin_host_x86` 位桥隔离；原生编辑器窗口在 Windows 与 Linux（X11）双平台对等开放，
@@ -207,7 +207,7 @@ Linux 两模式：`virtual`（null-sink 虚拟声卡，默认）· `driver`（sn
 
 ```text
 输入
- ├→ 前级：gate(+deesser) · filter · bassmono · bass（心理声学）· Stage 0 插件 · shelf · dyneq · Stage 1 插件
+ ├→ 前级：filter · deesser · gate · bassmono · bass（心理声学）· Stage 0 插件 · shelf · dyneq · Stage 1 插件
  ├→ vendor 12 级链（legacy，内部可重排序）：tube · bass · eq · comp · arbmag · convolver · ddc
  │    · liveprog（EEL2）· crossfeed · stereo · reverb · post + limiter
  ├→ 后级：Stage 2 插件 · haas · spatial · exciter ·（多声道 FDN 混响）· Stage 3 插件
@@ -215,7 +215,7 @@ Linux 两模式：`virtual`（null-sink 虚拟声卡，默认）· `driver`（sn
 输出
 ```
 
-处理能力共 23 个效果单元；插件 4 槽 × 5 级插入点（Pre-DSP / Pre-Vendor / Post-Vendor /
+处理能力共 24 个效果单元（2026-12-18 齿音消除独立后 +1）；插件 4 槽 × 5 级插入点（Pre-DSP / Pre-Vendor / Post-Vendor /
 Post-Reverb / Post-Limiter），挂载即旁路、解旁路才进链。EEL2 脚本系统自带专业 IDE 与
 内置手册（与 VM 函数表门禁对账）；脚本经 `spl0/spl1` 处理前两声道，宿主以 `num_ch`
 告知当前链路声道数（2/4/6/8）。完整参数语义以代码为准——引擎参数表 + `graph.effects` 注册表。
@@ -236,7 +236,7 @@ Post-Reverb / Post-Limiter），挂载即旁路、解旁路才进链。EEL2 脚�
 
 ```text
 engine/        桌面引擎（C++20）：auradsp_engine.{h,cpp,def} C ABI · chain/ 信号链与 IO
-               · dsp/ 11 个自研效果 TU · plugins/ 插件宿主 · legacy/ JamesDSP 核 + PATCHES.md
+               · dsp/ 12 个自研效果 TU · plugins/ 插件宿主 · legacy/ JamesDSP 核 + PATCHES.md
 vendor/        第三方接口头只读（CLAP / VST3 / VST2 净室头 + libprojectM 头）
 assets/        运行资源（convolver / ddc / liveprog + manifest.json）
 core/desktop/  windows CMake 与构建脚本 · windows-drivers/ VAIO/VM/APO/ASIO 与三桥 · linux CMake

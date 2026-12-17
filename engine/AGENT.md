@@ -11,7 +11,7 @@ engine/
 ├── auradsp_msvc_shim.h          # MSVC 兼容强制包含层（/FI）
 ├── chain/                       # 链与 IO：engine_chain / engine_convolver / engine_viz /
 │                                #   engine_probe / engine_audiofile
-├── dsp/                         # 自研效果，一效果一文件（11 个）
+├── dsp/                         # 自研效果，一效果一文件（12 个；deesser 2026-12-18 独立）
 ├── platform/                    # 平台端口-适配器（M1，2026-10-29）
 │   ├── port/                    #   纯声明 fs.h / env.h / log.h / module.h（核心唯一允许的平台抽象）
 │   └── windows/                 #   引擎核心唯一 OS 落点：fs_win / env_win / log_win / win_compat
@@ -52,7 +52,7 @@ OS 头（`windows.h` / `mmdeviceapi.h` 等）与平台符号（`_WIN32` / `_wfop
 3. `auradsp_engine.cpp`：`set_param`（存值+钳位；需即时下发才调 vendor setter）
    + `get_param` 回读。钳位与 dsp 内双保险。
 4. `chain/engine_chain.cpp`：`process_stereo_chain` 内按链序调用（注释写清相对位置）。
-   当前立体声链序：gate(+deesser) → filter → bassmono → basspsycho → Stage 0 Pre-DSP 插件 →
+   当前立体声链序：filter → deesser → gate → bassmono → basspsycho → Stage 0 Pre-DSP 插件 →
    shelf → dyneq → Stage 1 Pre-Vendor 插件 → vendor 12 级链 → Stage 2 Post-Vendor 插件 →
    haas → spatial → exciter → Stage 3 Post-Reverb 插件 → loudness → NaN/Inf 清洗 +
    ±10 钳位 → Stage 4 Post-Limiter 插件。
@@ -68,8 +68,8 @@ OS 头（`windows.h` / `mmdeviceapi.h` 等）与平台符号（`_WIN32` / `_wfop
 6. `test/smoke/smoke_xxx.py` + `test/runner.py` 登记（未登记 = 废测）。
 7. `graph.effects` 注册表加条目 **并同步计数注释**；容量门 2048（payload 近 1KB，
    小 buffer 宁可 E_PARAM 也不断尾残 JSON）。
-8. 可视化槽位：自研 stage 输出电平映射到 `stage_levels_*[13..20]`（gate/dyneq/filter/
-   bassmono/haas/exciter/loudness/spatial），GR 计量映射到 `[24..29]`；新增节点必须同步
+8. 可视化槽位：自研 stage 输出电平映射到 `stage_levels_*[13..21]`（gate/dyneq/filter/
+   deesser/bassmono/haas/exciter/loudness/spatial；21=deesser），GR 计量映射到 `[24..29]`；新增节点必须同步
    `engine/chain/engine_viz.cpp`、`auradsp_engine.h` 注释、Dart `stageMeterIndex` 与
    `smoke_chain_meter.py`。
 9. 探针决策：包络动态类（gate/dyneq）**不进**探针（测出来是假数字，haas 前车之鉴）；

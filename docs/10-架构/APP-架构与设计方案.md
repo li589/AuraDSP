@@ -122,7 +122,7 @@ libjamesdsp 各模块算法延迟实测/推算（代码依据：`jdsp_header.h` 
 libjamesdsp 交织路径硬编码 2 声道（`processFloatMultiplexd`），但内部已有多声道 blob 基础（`blobsCh1..4`、`hrtfblobsResampled[4]`）。分两步走：
 
 - **Phase A（已落地）：声道矩阵包络** —— 引擎外层实现 M×N 下混/上混矩阵：LFE 直通（不动低频主干），C/SL/SR 按系数并入 L/R 处理后回填。5.1/7.1 全局处理立即可用，UI 提供直通/下混/声道映射三视图。
-- **Phase B（已落地，2026-10-18）**：Category A 同质效果器（gate/filter/shelf/dyneq/tube/exciter/loudness/limiter）采用 8 声道独立状态 + 位掩码；Category B 跨声道效果（haas/spatial/stereo/crossfeed/bassmono/freeverb）仍只作用前置 FL/FR。未采用 N-1 个 JamesDSPLib 并行实例路线，避免 CPU 与 vendor 改动。
+- **Phase B（已落地，2026-10-18）**：Category A 同质效果器（gate/filter/deesser/shelf/dyneq/tube/exciter/loudness/limiter）采用 8 声道独立状态（deesser 2026-12-18 独立后逐声道全声道，无独立掩码）；Category B 跨声道效果（haas/spatial/stereo/crossfeed）仍只作用前置 FL/FR；bassmono（WP4）与 MC FDN 为全声道。未采用 N-1 个 JamesDSPLib 并行实例路线，避免 CPU 与 vendor 改动。
 - **空间音效边界**：`spatial` 目前只消费前置立体声，尚未实现 5.1/7.1 → 双耳虚拟环绕；头跟踪参数存在但 DSP 仍为 stub（见 `docs/20-执行/空间音效卡与空间核心方案-2026-10-16.md` 文末复核）。
 
 ## 6. 可视化与流畅交互
