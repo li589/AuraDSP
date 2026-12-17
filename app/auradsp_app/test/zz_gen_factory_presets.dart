@@ -67,6 +67,10 @@ Map<String, dynamic> _compOverride({
     'threshold': threshold,
     'ratio': ratio,
     'timeconstant': timeconstant,
+    // P1c：旧 timeconstant 语义已拆为 attack/release；出厂预设必须同步，
+    // 否则深合并基线会带入默认 0.14，覆盖掉各预设的 0.12/0.22/0.30 等。
+    'attack': timeconstant,
+    'release': timeconstant,
     'granularity': granularity,
     'tfresolution': tfresolution,
     'autoGain': false,

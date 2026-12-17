@@ -278,8 +278,10 @@ static inline float comp_bin_freq(const FFTCompander *cm, unsigned int idx)
 		if (idx < lpLen + 3 && cm->ovpCount > 0) {
 			const float fs = cm->spectralRate * (float)cm->fftLen /
 			                 (float)cm->ovpCount;
-			/* lv1 是归一化 FFT bin 位置（0..1），乘 fs/2 得 Hz。 */
-			return lv1[idx] * fs * 0.5f;
+			/* lv1 按 xLim=procUpTo 归一化；实际 bin = lv1*procUpTo，
+			 * Hz = bin * fs/fftLen。不能乘 fs/2：96k 下 procUpTo 只有
+			 * halfLen 的一半，会把频段整体折半。 */
+			return lv1[idx] * (float)cm->procUpTo * fs / (float)cm->fftLen;
 		}
 	}
 	return (float)idx * cm->spectralRate / 32.0f;

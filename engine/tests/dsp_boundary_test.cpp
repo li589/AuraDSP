@@ -1106,6 +1106,55 @@ void test_compressor() {
     JamesDSPGlobalMemoryDeallocation();
 }
 
+void test_compressor_mb_96k() {
+    auto h = auradsp_create(96000.0f, 512);
+    Check(h != nullptr, "create 96k MB compressor");
+    if (!h) return;
+    int one = 1, zero = 0;
+    auradsp_set_param(h, "comp.enable", &one, 4);
+    auradsp_set_param(h, "comp.mb_enable", &one, 4);
+    for (int b = 1; b <= 7; ++b) {
+        char id[48];
+        snprintf(id, sizeof(id), "comp.band%d.enable", b);
+        auradsp_set_param(h, id, &one, 4);
+        snprintf(id, sizeof(id), "comp.band%d.solo", b);
+        auradsp_set_param(h, id, &zero, 4);
+        snprintf(id, sizeof(id), "comp.band%d.mute", b);
+        auradsp_set_param(h, id, &zero, 4);
+    }
+    float thr = -48.0f, ratio = 20.0f, pass = 0.0f, unity = 1.0f;
+    auradsp_set_param(h, "comp.band1.threshold", &thr, 4);
+    auradsp_set_param(h, "comp.band1.ratio", &ratio, 4);
+    for (int b = 2; b <= 7; ++b) {
+        char id[48];
+        snprintf(id, sizeof(id), "comp.band%d.threshold", b);
+        auradsp_set_param(h, id, &pass, 4);
+        snprintf(id, sizeof(id), "comp.band%d.ratio", b);
+        auradsp_set_param(h, id, &unity, 4);
+    }
+    auto peak_at = [&](float freq) {
+        float in[512 * 2], out[512 * 2];
+        double phase = 0.0;
+        float peak = 0.0f;
+        for (int b = 0; b < 80; ++b) {
+            for (int i = 0; i < 512; ++i) {
+                in[i * 2] = in[i * 2 + 1] = (float)(0.5 * std::sin(phase));
+                phase += 2.0 * 3.141592653589793 * freq / 96000.0;
+            }
+            auradsp_process(h, in, out, 512);
+            if (b >= 76) {
+                for (int i = 0; i < 512; ++i)
+                    peak = (std::max)(peak, std::fabs(out[i * 2]));
+            }
+        }
+        return peak;
+    };
+    const float low = peak_at(60.0f), high = peak_at(1000.0f);
+    Check(low < high * 0.6f && high > 0.4f,
+          "96k MB audio must compress 60Hz and pass 1kHz");
+    auradsp_destroy(h);
+}
+
 void test_compressor_commit_retry() {
     auto h = std::make_unique<auradsp_handle_s>();
     h->sample_rate = 48000.0f;
@@ -1444,7 +1493,10 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
-    else if (std::strcmp(mode, "compressor") == 0) test_compressor();
+    else if (std::strcmp(mode, "compressor") == 0) {
+        test_compressor();
+        test_compressor_mb_96k();
+    }
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
     else if (std::strcmp(mode, "liveprog") == 0) failures += RunLiveProgBoundary();
     else {

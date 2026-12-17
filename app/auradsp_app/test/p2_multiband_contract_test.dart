@@ -2,6 +2,7 @@
 // 旧 param_contract_test 对程序化 compBandSpecs 采用临时过滤，本文件把
 // 49 条段参数和 comp.mb_enable 重新钉死。
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:auradsp_app/core/param_schema.dart';
 import 'package:auradsp_app/core/state.dart';
@@ -71,5 +72,19 @@ void main() {
     expect(m.compBandEnables, everyElement(true));
     expect(m.compBandSolos, everyElement(false));
     expect(m.compBandMutes, everyElement(false));
+  });
+
+  test('factory legacy timeconstant is migrated into attack/release', () {
+    for (final name in ['Pop Vocal Clarity', 'Rock Bass Impact']) {
+      final raw = jsonDecode(
+        _read('assets/presets/factory/$name.json'),
+      ) as Map<String, dynamic>;
+      final comp = (raw['params'] as Map<String, dynamic>)['comp']
+          as Map<String, dynamic>;
+      expect(comp['attack'], comp['timeconstant'],
+          reason: '$name attack must follow legacy timeconstant');
+      expect(comp['release'], comp['timeconstant'],
+          reason: '$name release must follow legacy timeconstant');
+    }
   });
 }
