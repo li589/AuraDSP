@@ -253,6 +253,19 @@ static inline float comp_detector_db(const FFTCompander *cm, unsigned int idx,
 	const float w = f / sqrtf(f * f + fc * fc);
 	return detectorDb + mag2db(w);
 }
+
+/* [PATCHED-AuraDSP P-096] P2 真多段：把 bin/频带号映射到 7 段之一。
+ * freq2[1..7] 为升序上边界；FFT 路径按 bin 间隔，Gammatone 用 gmtFreq。 */
+int CompressorBandIndex(const FFTCompander *cm, unsigned int idx)
+{
+	if (!cm) return 6;
+	const float f = (cm->tfresolution >= 3 && idx < DYN_BANDS_GAMMATONE)
+	                    ? cm->gmtFreq[idx]
+	                    : (float)idx * cm->spectralRate;
+	for (int b = 0; b < 7; ++b)
+		if (f <= cm->freq2[b + 1]) return b;
+	return 6;
+}
 void getwndDBL(double *wnd, unsigned int m, unsigned int n, char *mode)
 {
 	unsigned int i;

@@ -968,6 +968,7 @@ extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
                             float mix, float attackT, float releaseT, float scHpfHz,
                             char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);
+extern int CompressorBandIndex(const FFTCompander *cm, unsigned int idx);
 // Bass boost
 extern void BassBoostEnable(JamesDSPLib *jdsp);
 extern void BassBoostDisable(JamesDSPLib *jdsp);

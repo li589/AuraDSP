@@ -2203,3 +2203,14 @@ v11/349 槽、`apo_engine_test` PASS。
 
 **验收**：`dsp_boundary_compressor`（布局/提交）、`smoke_comp` 默认/
 roundtrip/clamp/NaN、`smoke_apo_param_layout` v12/350 槽、`apo_engine_test` PASS。
+
+## P-096 jdsp/Effects/dynamic.c — 7 段频带映射（P2 起步，2026-12-17）
+
+**动机**（P2 真多段）：逐段 threshold/ratio/attack/release 需要先把
+FFT bin 或 Gammatone 频带稳定映射到 7 段之一。
+
+**改动**：新增 `CompressorBandIndex(cm, idx)`，以 `freq2[1..7]` 升序上
+边界划分 band0..6；FFT 路径用 `idx * spectralRate`，Gammatone 路径用
+`gmtFreq[idx]`（tfresolution>=3）。先只做只读映射，不改变现有单段声音。
+
+**验收**：`dsp_boundary_compressor` 新增 DC/100/200/300/7500Hz 映射断言。

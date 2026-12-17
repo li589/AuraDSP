@@ -954,6 +954,17 @@ void test_compressor() {
     cm->DREmult[0] = -0.35f;
     cm->headRoomdB = 10.0f;
 
+    // P2：7 段上边界映射（FFT bin 频率 = idx * spectralRate）。
+    const double bands[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
+    for (int i = 0; i < 7; ++i) cm->freq2[i + 1] = bands[i];
+    cm->tfresolution = 1;
+    cm->spectralRate = 100.0f;
+    Check(CompressorBandIndex(cm.get(), 0) == 0, "band index at DC is band 0");
+    Check(CompressorBandIndex(cm.get(), 1) == 1, "100Hz bin is band 1");
+    Check(CompressorBandIndex(cm.get(), 2) == 1, "200Hz bin stays band 1");
+    Check(CompressorBandIndex(cm.get(), 3) == 2, "300Hz bin is band 2");
+    Check(CompressorBandIndex(cm.get(), 75) == 6, "7500Hz+ is band 6");
+
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-3.15f)) < 1e-5f,
           "gain must use threshold and ratio");
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -30.0f)) < 1e-6f,
