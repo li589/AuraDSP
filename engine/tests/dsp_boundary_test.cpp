@@ -992,6 +992,20 @@ void test_compressor() {
           "non-solo band must bypass when any solo is active");
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f)) > 0.0f,
           "solo band must still compress");
+    // 不同段同一检测电平应得到不同 GR：100Hz / 900Hz / 8kHz。
+    cm->bandAnySolo = 0;
+    cm->bands[0].solo = 0;
+    cm->bands[3].thresholdDb = -30.0f;
+    cm->bands[3].ratio = 2.0f;
+    cm->bands[3].enable = 1;
+    cm->bands[6].thresholdDb = -6.0f;
+    cm->bands[6].ratio = 20.0f;
+    cm->bands[6].enable = 1;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f) -
+                    CompressorDetectorGainDb(cm.get(), 5, -6.0f)) > 0.1f &&
+          std::fabs(CompressorDetectorGainDb(cm.get(), 5, -6.0f) -
+                    CompressorDetectorGainDb(cm.get(), 80, -6.0f)) > 0.1f,
+          "different bands must produce different GR at 100/900/8000Hz");
     cm->mbEnabled = 0;
 
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-3.15f)) < 1e-5f,
