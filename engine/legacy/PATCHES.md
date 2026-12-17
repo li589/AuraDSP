@@ -2108,3 +2108,24 @@ yquist * 0.999，
 
 **验收**：`multimodal_eq_concurrency_test race_iir_set` 全绿；既有
 frozen/race/race_iir/iir_st 全绿；`smoke_iir_shadow_contract` 三集契约全绿。
+
+## P-091 jdsp/jdspController.c + jdsp_header.h — 链顺序三缓冲与原子发布（2026-12-17）
+
+**动机**（T10，owner 裁定 B）：`graph.order` 重建此前逐项写 `JDSPChainItem`
+（16B 的 `{fn,lock,stageIdx}`），RT 同时在锁外逐项读；播放中重排会出现
+「新 fn + 旧 lock」组合，窄窗口可让主卷积在无 `jdsp_lock` 下与控制侧原位刷新
+竞争（重开 L-03 UAF 面）。
+
+**改动**：
+- 链只存 `kAuraStages` 下标：`chainOrder[3][16]` + `chainLen[3]`；fn/lock/stageIdx
+  改由 RT 从不可变表解析，{fn,lock} 不再可能撕裂。
+- 新增 `chainActive`（0..2）与 `chainRtSet`（RT 块首实载集）；控制侧重排排除
+  活动集与 RT 在途集后写安全集，release 发布；RT 块首 acquire 读一次活动集。
+- 4 个 RT 入口/循环（`JamesDSPProcess`、benchmark 路径、多声道 ASRC 两分支）
+  全部改为块首一致读取；`stagePeak` 仍用 stageIdx。
+- 测试门 `auraChainTestGate`/`auraChainTestGateEntered`（生产恒 0）供
+  `chain_order_race_test` 确定性回归：持住已载入集的 RT 块后连续两次重排，
+  断言在途集顺序未变。
+
+**验收**：`chain_order_race_test` 全绿；`smoke_graph_order` 全绿；
+`smoke_chain_order_atomic` 源码契约全绿。

@@ -295,6 +295,17 @@ set_property(TARGET probe_topology_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThre
 add_test(NAME probe_topology_test COMMAND probe_topology_test)
 set_tests_properties(probe_topology_test PROPERTIES TIMEOUT 10)
 
+# T10（2026-12-17）：链路顺序三缓冲 + 原子发布的确定性回归。
+add_executable(chain_order_race_test "${API}/tests/chain_order_race_test.cpp")
+target_include_directories(chain_order_race_test PRIVATE "${API}")
+target_link_libraries(chain_order_race_test PRIVATE auradsp_core auradsp_wincompat)
+target_compile_options(chain_order_race_test PRIVATE
+    /utf-8 /EHsc /FI"${API}/auradsp_msvc_shim.h")
+set_property(TARGET chain_order_race_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET chain_order_race_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+add_test(NAME chain_order_race COMMAND chain_order_race_test)
+set_tests_properties(chain_order_race PROPERTIES TIMEOUT 20)
+
 # Batch 1 C-05/E-03: direct low-level DSP boundary calls. Reverb is compiled
 # here so its handle view matches the test's AURADSP_NO_PLUGINS definition.
 add_executable(dsp_boundary_test

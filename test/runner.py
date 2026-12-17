@@ -71,6 +71,8 @@ PLATFORM_ANY = {
     "smoke_platform_isolation.py",
     # T8（2026-12-17）：扫描/预检宿主隔离源码契约（跨平台可跑）。
     "smoke_plugin_scan_host_isolation.py",
+    # T10（2026-12-17）：链顺序三缓冲源码契约（跨平台可跑）。
+    "smoke_chain_order_atomic.py",
     # PLG-04（2026-12-12）：编辑器隔离时状态推送失败必须拒绝打开，
     # 纯源码扫描（只用 pathlib/sys），跨平台可跑。
     "smoke_plugin_iso_push_contract.py",
@@ -830,6 +832,8 @@ def _run_timed(cmd, timeout_s, cwd=ROOT_DIR):
 
 # T3（2026-12-12）：smoke 清单提升到模块级，供 --list / --only 复用
 smoke_files = [
+    # T10（2026-12-17）：链顺序三缓冲/块首一致读取源码契约。
+    "smoke_chain_order_atomic.py",
     "smoke_convolver_spectrum.py",
     "smoke_chain_meter.py",
     "smoke_convolver.py",

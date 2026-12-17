@@ -838,8 +838,14 @@ typedef struct dspsys
 	// Internal function pointer
 	void(*processInternal)(struct dspsys *, size_t);
 	/* [PATCHED-AuraDSP P-004 / M3.5-c] */
-	JDSPChainItem chain[16];
-	int chainLen;
+	/* [PATCHED-AuraDSP P-091] T10（2026-12-17）：链顺序双缓冲 + 原子活动索引。
+	 * 只存 kAuraStages 下标（fn/lock/stageIdx 从不可变表解析），控制侧写
+	 * 「非活动且非 RT 在途集」后 release 发布 chainActive；RT 块首 acquire
+	 * 读一次活动集并记录 chainRtSet，块内只读该集顺序，杜绝 {fn,lock} 撕裂。 */
+	unsigned int chainOrder[3][16];
+	int chainLen[3];
+	volatile long chainActive;	/* 0..2 */
+	volatile long chainRtSet;	/* RT 块首实际载入的集 */
 	float stagePeakL[16];
 	float stagePeakR[16];
 	/* [PATCHED-AuraDSP P-010] 每效果输出增益门 + 自动增益补偿（leveler）。
