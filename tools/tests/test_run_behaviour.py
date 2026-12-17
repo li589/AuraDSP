@@ -251,5 +251,16 @@ class GroupDispatch(unittest.TestCase):
         self.assertTrue(ran)
 
 
+class VerifySteps(unittest.TestCase):
+    """T13：verify 必须与工具名对偶，并包含 dart-tests。"""
+
+    def test_step_names_and_dart_tests(self):
+        names = [name for name, _ in run.verify_steps(run.load_registry())]
+        self.assertEqual(names, ["gate all", "test tools", "smoke", "dart-tests"])
+
+    def test_missing_dart_tests_fails_loudly(self):
+        self.assertEqual(run._run_registered_tool({"tools": []}, "dart-tests"), 1)
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

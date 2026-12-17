@@ -384,7 +384,9 @@ def cmd_verify(reg: dict) -> int:
 
     业主口径（2026-12-15）：构建/测试/打包要能从根目录 json 自动跑起来。
     本命令依次执行：
-        gate all  →  test tools  →  test/runner.py（冒烟全套）
+        gate all  →  test tools  →  smoke  →  dart-tests
+    步骤名与注册工具/分组名对偶（2026-12-17 T13）；dart-tests 在
+    test 组注册，缺失时 verify 明确失败而不是静默跳过。
     并在开头打印本次自动解析到的构建产物清单——让人一眼看出哪些走了
     toolchain 配置、哪些走了系统 PATH、哪些缺失（缺失只会让相应用例
     SKIP，不会误报 FAIL）。
@@ -417,11 +419,7 @@ def cmd_verify(reg: dict) -> int:
             print(f"  {m}")
     print()
 
-    steps = [
-        ("静态门禁", lambda: cmd_group(reg, "gate", ["all"])),
-        ("工具单元测试", lambda: run_tool_tests()),
-        ("冒烟全套", lambda: _run_smoke_suite()),
-    ]
+    steps = verify_steps(reg)
     failed: list[str] = []
     for title, fn in steps:
         print(f"\n── {title} " + "─" * max(0, 50 - len(title)))
@@ -438,6 +436,25 @@ def cmd_verify(reg: dict) -> int:
         return 1
     print("verify 结论：全部通过")
     return 0
+
+
+def _run_registered_tool(reg: dict, name: str) -> int:
+    """按注册名跑单个工具；缺失时返回 1（verify 不静默跳过）。"""
+    tool = find(reg, name)
+    if tool is None:
+        print(f"  verify: 未注册 {name}（检查 registry/platforms）")
+        return 1
+    return run_tool(tool, [])[0]
+
+
+def verify_steps(reg: dict) -> list[tuple[str, object]]:
+    """verify 的四段步骤；名称与工具/分组名对偶，供测试钉住顺序。"""
+    return [
+        ("gate all", lambda: cmd_group(reg, "gate", ["all"])),
+        ("test tools", lambda: run_tool_tests()),
+        ("smoke", lambda: _run_smoke_suite()),
+        ("dart-tests", lambda: _run_registered_tool(reg, "dart-tests")),
+    ]
 
 
 def _run_smoke_suite() -> int:
