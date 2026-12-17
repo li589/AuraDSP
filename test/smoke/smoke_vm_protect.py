@@ -103,7 +103,7 @@ ENG = EA.resolve_engine_lib()
 rc = b.vb_start(ENG.encode("utf-8"), b"")
 if rc != 0:
     note(f"vb_start rc={rc}（让路/被占，优雅跳过）")
-    sys.exit(0)
+    sys.exit(2)
 
 started = True
 try:
@@ -146,7 +146,7 @@ try:
              "保护守卫需要真实 RT 回调才有观测对象，本机 Voicemeeter 无客户端拉流，跳过")
         b.vb_protect_test(0, -1)
         print("VMPROTECT FAILURES:", fails)
-        sys.exit(0)
+        sys.exit(2)
 
     check("inject over-budget", b.vb_protect_test(budget * 2, 200) == 1)
     ok = wait_protect(1, 3.0)

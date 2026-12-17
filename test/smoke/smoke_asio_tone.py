@@ -63,7 +63,7 @@ def main():
         return 2
     if sys.platform != 'win32':
         print('NOTE  非 Windows，跳过')
-        return 0
+        return 2
 
     driver = pick_driver()
     if driver is None:

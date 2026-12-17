@@ -117,8 +117,8 @@ for d in ordered:
     note = st.get("note", "")
     print(f"NOTE  {d['name']} start rc={rc} note={note}（换下一个候选）")
 if not started:
-    print("NOTE  全部驱动 start 失败（驱动多被占或环境异常），跳过不断言")
-    sys.exit(0)
+    print("SKIP  全部驱动 start 失败（驱动多被占或环境异常），跳过不断言")
+    sys.exit(2)
 check("start rc==0", True, f"driver={chosen['name']}")
 
 time.sleep(3)

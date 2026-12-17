@@ -86,13 +86,13 @@ if not ENG:
 rc = b.vb_start(ENG.encode("utf-8"), b"")
 if rc == 1:
     print("NOTE out-slot-busy（让路，不断言）")
-    sys.exit(0)
+    sys.exit(2)
 if rc != 0:
     st = get_status()
     note = st.get("note", "")
     if "out-slot-busy" in note or "register-failed" in note:
-        print(f"NOTE Voicemeeter 注册让路（rc={rc}, note={note}），跳过不断言")
-        sys.exit(0)
+        print(f"SKIP Voicemeeter 注册让路（rc={rc}, note={note}），跳过不断言")
+        sys.exit(2)
     try:
         import subprocess as _sp
         tl = _sp.run(["tasklist", "/m", "auravm_bridge.dll"],
@@ -102,7 +102,7 @@ if rc != 0:
                    if "auradsp_app.exe" in ln]
         if holders:
             print(f"NOTE app Holds slot（{len(holders)} 进程），让路不断言")
-            sys.exit(0)
+            sys.exit(2)
     except OSError:
         pass
 check("start rc==0", rc == 0, f"rc={rc}")

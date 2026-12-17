@@ -123,8 +123,8 @@ for d in ordered:
         break
     print(f"NOTE  {d['name']} 首启 rc={rc} note={get_status().get('note', '')}（换下一个候选）")
 if not chosen:
-    print("NOTE  全部驱动首启失败（驱动多被占或环境异常），跳过不断言")
-    sys.exit(0)
+    print("SKIP  全部驱动首启失败（驱动多被占或环境异常），跳过不断言")
+    sys.exit(2)
 print(f"NOTE  周期1 主线程 start 成功 driver={chosen['name']}")
 time.sleep(1.5)
 st = get_status()

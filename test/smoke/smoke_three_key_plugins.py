@@ -359,13 +359,14 @@ def main():
     if warns:
         print(f'\nWARNED ({len(warns)}): {warns}')
     if verified == 0:
-        print('[SKIP] 本机未安装任何目标插件，跳过（退出 0）')
+        print('[SKIP] 本机未安装任何目标插件，整脚本跳过（退出 2）')
         return 2
     if skipped:
         print(f'\nPARTIAL: {verified} target plugin(s) verified; '
               f'not installed: {skipped}')
-    else:
-        print(f'\nALL {verified} TARGET PLUGIN(S) VERIFIED SUCCESSFULLY!')
+        # 目标插件清单未覆盖全 → 主契约未完成，计整脚本 SKIP（T14）。
+        return 2
+    print(f'\nALL {verified} TARGET PLUGIN(S) VERIFIED SUCCESSFULLY!')
     return 0
 
 if __name__ == '__main__':

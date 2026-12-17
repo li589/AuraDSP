@@ -84,7 +84,7 @@ def main():
     if not path:
         print("SKIP: 未找到 auradsp_projectm_bridge.so"
               "（设 AURADSP_PM_BRIDGE_SO 或先跑 pack.sh --build）")
-        return 0
+        return 2
     print(f"bridge: {path}")
     try:
         lib = ctypes.CDLL(path)

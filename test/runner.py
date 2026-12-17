@@ -1361,7 +1361,16 @@ smoke_files = [
 ]
 
 
-def run_smoke_tests(only=None, timeout_s=None):
+def run_smoke_tests(only=None, timeout_s=None, strict_env_skip=False):
+    """跑 smoke 清单。
+
+    T14（2026-12-17，测试门禁复审 finding-1）：结果语义分层——
+      * 0 = 本脚本主契约断言全部执行并通过；
+      * 2 = 整脚本未执行主契约（缺产物/缺环境），计 SKIPPED，绝不冒充 PASS；
+      * 其它非零/崩溃/超时 = FAIL。
+    strict_env_skip=True 时把 rc=2 的「整脚本跳过」判为 FAIL（用于要求
+    产物必须实跑的发布门禁）；平台不支持造成的跳过不受 strict 影响。
+    """
     print("========================================")
     print("  Running AuraDSP Engine Smoke Tests   ")
     print("========================================")
@@ -1370,9 +1379,15 @@ def run_smoke_tests(only=None, timeout_s=None):
     selected = smoke_files
     if only is not None:
         selected = [sf for sf in smoke_files if sf in only]
+    if not selected:
+        # T14：显式选择为空时不得打印 ALL PASSED / 返回 0（空跑不是全绿）。
+        print("  NO SMOKE TESTS SELECTED")
+        print("========================================")
+        return 1
     all_pass = True
     passed = skipped = failed = 0
-    skipped_files = []
+    skipped_platform_files = []
+    skipped_env_files = []
     ui = _progress_ui("AuraDSP Smoke Tests", total=len(selected))
     cancelled_run = False
     for sf in selected:
@@ -1396,7 +1411,7 @@ def run_smoke_tests(only=None, timeout_s=None):
         if not platform_supported(req):
             print(f"[SKIP] {sf} (requires {req}, current {CURRENT_PLATFORM})")
             skipped += 1
-            skipped_files.append(sf)
+            skipped_platform_files.append(sf)
             if ui:
                 ui.advance()
                 ui.log(f"[SKIP] {sf}")
@@ -1426,12 +1441,21 @@ def run_smoke_tests(only=None, timeout_s=None):
                 ui.log(f"[FAIL] {sf} (rc={rc})")
         elif rc == 2:
             # T11（2026-12-17，owner 裁定 B）：整脚本跳过 = exit 2。
-            print(f"[SKIP] {sf} (rc=2)")
-            skipped += 1
-            skipped_files.append(sf)
-            if ui:
-                ui.advance()
-                ui.log(f"[SKIP] {sf} (rc=2)")
+            # T14：strict 模式下「整脚本未执行」= FAIL，不是 SKIPPED。
+            if strict_env_skip:
+                print(f"[FAIL] {sf} (rc=2, strict: 整脚本跳过按未执行判失败)")
+                failed += 1
+                all_pass = False
+                if ui:
+                    ui.advance()
+                    ui.log(f"[FAIL] {sf} (rc=2, strict)")
+            else:
+                print(f"[SKIP] {sf} (rc=2)")
+                skipped += 1
+                skipped_env_files.append(sf)
+                if ui:
+                    ui.advance()
+                    ui.log(f"[SKIP] {sf} (rc=2)")
         elif rc != 0:
             print(f"[FAIL] {sf} returned code {rc}")
             failed += 1
@@ -1449,22 +1473,34 @@ def run_smoke_tests(only=None, timeout_s=None):
     all_skipped = failed == 0 and passed == 0 and skipped > 0
     if all_skipped:
         print("  ALL SMOKE TESTS SKIPPED              ")
-    elif all_pass:
+    elif failed == 0 and passed > 0 and skipped > 0:
+        # T14：PASS+SKIP 混合绝不写 [100%]——跳过项没有被验证。
+        print("  ALL SMOKE TESTS PASSED WITH SKIPS    ")
+        print(f"    PASS {passed} | SKIP {skipped}（其中平台 {len(skipped_platform_files)}"
+              f" / 环境 {len(skipped_env_files)}）")
+    elif failed == 0 and passed > 0:
         print("  ALL SMOKE TESTS PASSED [100%]        ")
     else:
         print("  SOME SMOKE TESTS FAILED!             ")
     print(f"  PASS {passed} | SKIP {skipped} | FAIL {failed}   ")
-    if skipped_files:
-        print("  SKIPPED: " + ", ".join(skipped_files))
+    if skipped_platform_files:
+        print("  SKIPPED (platform): "
+              + ", ".join(skipped_platform_files))
+    if skipped_env_files:
+        print("  SKIPPED (env): " + ", ".join(skipped_env_files))
     print("========================================")
+    run_ok = (failed == 0 and not cancelled_run and passed > 0)
     if ui:
-        ui.done(all_pass and not cancelled_run,
+        ui.done(run_ok,
                 "用户取消" if cancelled_run else
                 f"PASS {passed} | SKIP {skipped} | FAIL {failed}")
+    if cancelled_run:
+        return 1
     if failed == 0 and passed == 0 and skipped > 0:
-        print("  ALL SMOKE TESTS SKIPPED")
         return 2
-    return 0 if all_pass else 1
+    if failed > 0 or passed == 0:
+        return 1
+    return 0
 
 
 def run_ui_tests(target=None, timeout_s=None):
@@ -1589,6 +1625,9 @@ def main():
     parser.add_argument("--timeout", type=float, default=None,
                         help="单文件超时秒数（覆盖各类别默认与环境变量；"
                              "<=0 关闭，仅人工调试）")
+    parser.add_argument("--strict-env-skip", action="store_true",
+                        help="把 rc=2 的整脚本跳过判为失败（要求产物必须实跑"
+                              "的发布门禁用；平台不支持造成的跳过不受影响）")
     parser.add_argument("--no-progress-ui", action="store_true",
                         help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     # T3（2026-12-12 test 整理）：多平台与定向执行
@@ -1603,6 +1642,8 @@ def main():
     args = parser.parse_args()
     if args.no_progress_ui:
         os.environ["AURADSP_NO_UI"] = "1"
+    strict_env_skip = bool(args.strict_env_skip
+                           or os.environ.get("AURADSP_SMOKE_STRICT") == "1")
 
     # 平台覆盖必须先于任何 platform_supported() 调用生效
     global CURRENT_PLATFORM
@@ -1616,7 +1657,8 @@ def main():
         return run_perf_regression(args.perf, args.perf_mode, args.perf_strict,
                                    timeout_s=args.timeout)
     if args.android:
-        return run_smoke_tests(only=ANDROID_SMOKES, timeout_s=args.timeout)
+        return run_smoke_tests(only=ANDROID_SMOKES, timeout_s=args.timeout,
+                               strict_env_skip=strict_env_skip)
     if args.ui:
         target = None if args.ui == "all" else args.ui
         return run_ui_tests(target, timeout_s=args.timeout)
@@ -1628,7 +1670,8 @@ def main():
             if not only:
                 print(f"[ERROR] --only {args.only!r} 没匹配到任何 smoke")
                 return 1
-        return run_smoke_tests(only=only, timeout_s=args.timeout)
+        return run_smoke_tests(only=only, timeout_s=args.timeout,
+                               strict_env_skip=strict_env_skip)
 
 
 if __name__ == "__main__":

@@ -22,7 +22,8 @@
   - 插件内部 DSP 正确性（只验证音频通道存活）；
   - 非 iZotope 插件的 setProcessing 失败语义（那类失败仍应致命）。
 
-机器上无 iZotope 插件时打印 SKIP 并以 0 退出（与 CI 无该厂商插件兼容）。
+机器上无 iZotope 插件时打印 SKIP 并以 2 退出（整脚本跳过，runner 计
+SKIPPED 而非 PASS；与 CI 无该厂商插件兼容）。
 """
 import ctypes
 import json
@@ -78,9 +79,9 @@ plugins = json.loads(buf.value.decode("utf-8"))
 
 izotope = [p for p in plugins if "izotope" in p["path"].lower()]
 if not izotope:
-    print("SKIP: no iZotope VST3 plugin found on this machine")
+    print("SKIP: no iZotope VST3 plugin found on this machine（整脚本跳过，未执行契约断言）")
     dll.auradsp_destroy(h)
-    sys.exit(0)
+    sys.exit(2)
 
 # 优先 Ozone 12 Equalizer：零延迟、默认预设对正弦为精确直通，断言最稳；
 # 否则取任意 Ozone 12 模块；再不行取任意 RX 12 模块。

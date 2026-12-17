@@ -235,7 +235,7 @@ def run_case(case):
     channels = case["channels"]
     if not DLL:
         print("SKIP（auradsp_engine.dll 不存在）")
-        return 0
+        return 2
 
     class Geometry(ctypes.Structure):
         _fields_ = [("generation", ctypes.c_uint64),

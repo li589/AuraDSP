@@ -99,13 +99,13 @@ def main():
             target = it
             break
     if not target:
-        print(f"[SKIP] {PLUGIN_NAME} 未安装")
+        print(f"[SKIP] {PLUGIN_NAME} 未安装（整脚本跳过，未执行优先级断言）")
         d.auradsp_destroy(h)
-        return 0
+        return 2
     if d.auradsp_plugin_slot_load(h, 0, target["path"].encode("utf-8"), b"") != 1:
-        print("[SKIP] 插件加载失败（宿主不可用）")
+        print("[SKIP] 插件加载失败（宿主不可用；未执行优先级断言）")
         d.auradsp_destroy(h)
-        return 0
+        return 2
 
     # 触发宿主懒启动 + 音频线程就绪
     B = 128

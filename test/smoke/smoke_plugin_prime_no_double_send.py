@@ -83,9 +83,10 @@ def main():
             target = item
             break
     if target is None:
-        print(f"[SKIP] prime-no-double-send: {PLUGIN_NAME} not installed")
+        print(f"[SKIP] prime-no-double-send: {PLUGIN_NAME} not installed"
+              "（整脚本跳过，未执行断言）")
         dll.auradsp_destroy(handle)
-        return 0
+        return 2
 
     assert dll.auradsp_plugin_load(
         handle, target["path"].encode("utf-8"), b"") == 1, "plugin load failed"

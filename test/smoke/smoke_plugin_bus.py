@@ -197,11 +197,13 @@ def main():
     finally:
         dll.auradsp_destroy(handle)
     if skipped:
-        print("PARTIAL PASS: bus/multichannel smoke OK for %s; "
+        # 主契约 = VST3+CLAP 双格式 bus 行为；缺任一格式即整覆盖未完成，
+        # 按 T14 计整脚本 SKIP（rc=2），不得用 PARTIAL PASS 冒充全绿。
+        print("PARTIAL: bus/multichannel smoke OK for %s; "
               "not installed: %s"
               % (",".join(fmt for fmt, _ in present), ",".join(skipped)))
-    else:
-        print("ALL TESTS PASSED: bus/multichannel smoke OK (VST3+CLAP)")
+        return 2
+    print("ALL TESTS PASSED: bus/multichannel smoke OK (VST3+CLAP)")
     return 0
 
 
