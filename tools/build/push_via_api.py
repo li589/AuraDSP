@@ -119,9 +119,16 @@ def main():
     print("repo=%s branch=%s" % (repo, branch))
 
     head = sh("rev-parse", "HEAD")
-    remote_head = sh_gh("repos/%s/git/ref/heads/%s"
-                        % (repo, urllib.parse.quote(branch, safe=""))
-                        )["object"]["sha"]
+    remote_branch_missing = False
+    try:
+        remote_head = sh_gh("repos/%s/git/ref/heads/%s"
+                            % (repo, urllib.parse.quote(branch, safe=""))
+                            )["object"]["sha"]
+    except subprocess.CalledProcessError:
+        # 新分支首次推送：以远端 main 为基线，推送完成后再创建 ref。
+        remote_branch_missing = True
+        remote_head = sh_gh("repos/%s/git/ref/heads/main" % repo)["object"]["sha"]
+        print("  [!] 远端分支不存在，以 main 为基线创建 %s" % branch)
     print("  HEAD=%s\n  远端=%s" % (head[:12], remote_head[:12]))
 # 远端 HEAD 只要是本地 HEAD 的**任意祖先**即可，不必是直接父提交。
     # 本脚本会把 (remote_head, head] 之间的全部改动压成**一个**提交推上去，
@@ -258,16 +265,22 @@ def main():
               "请重新同步后再推" % (remote_head[:12], now_remote[:12]))
         return 1
     # 更新 ref（非强制快进）
-    sh_gh("repos/%s/git/refs/heads/%s"
-          % (repo, urllib.parse.quote(branch, safe="")), "-X", "PATCH",
-          stdin_json={"sha": parent, "force": False})
+    if remote_branch_missing:
+        sh_gh("repos/%s/git/refs" % repo, "-X", "POST",
+              stdin_json={"ref": "refs/heads/%s" % branch, "sha": parent})
+    else:
+        sh_gh("repos/%s/git/refs/heads/%s"
+              % (repo, urllib.parse.quote(branch, safe="")), "-X", "PATCH",
+              stdin_json={"sha": parent, "force": False})
 
     # 自愈对齐：API 重放产出的提交 SHA 与本地不同（GitHub 归一化 message
     # 尾部换行，见上文 commit 段注释），本地若不 reset 会持续与远端显示分叉。
     # 推送成功后 fetch 并 reset --hard 到远端分支，让本地 == 远端，
     # GitLens / 原生 git 不再报 ahead/behind。工作区有未提交改动时跳过
     # （避免 reset 丢失），由调用方手动处理。
-    if not self_heal_allowed(branch,
+    if remote_branch_missing:
+        print("  [自愈] 新分支首次推送，跳过自动对齐")
+    elif not self_heal_allowed(branch,
                              sh("rev-parse", "--abbrev-ref", "HEAD"),
                              sh("status", "--porcelain")):
         print("  [自愈] 分支已变化或工作区有未提交改动，跳过自动对齐；请手动："
