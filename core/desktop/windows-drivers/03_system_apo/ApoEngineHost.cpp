@@ -14,6 +14,11 @@
 
 namespace {
 
+// T4（2026-12-17，owner 裁定 A）：OwnerDestroy 的最终等待必须有界。
+// Stop 已有 3s 等待；这里再给 worker 3s 完成 DETACHED 自清理，超时即
+// 走既有「保留上下文/线程句柄，泄漏而不冒险 UAF」路径。
+constexpr DWORD kOwnerFinalWaitMs = 3000;
+
 // 本 DLL 模块目录（APO 自身所在目录 = 安装布局的 driver/）。
 bool SelfModuleDir(std::wstring& out) {
     HMODULE hMod = nullptr;
@@ -144,7 +149,7 @@ bool ApoEngineHost::OwnerDestroy() {
     Stop();
     if (!hThread_) return true;
     if (hStop_) SetEvent(hStop_);
-    const DWORD rc = WaitForWorker(INFINITE);
+    const DWORD rc = WaitForWorker(kOwnerFinalWaitMs);
     if (rc == WAIT_OBJECT_0) {
         ReleaseResources();
         return true;
@@ -156,11 +161,12 @@ bool ApoEngineHost::OwnerDestroy() {
     // - EXITED -> DETACHED: the worker will not touch this again; this side
     //   may delete only after the OS confirms thread exit. A second wait
     //   failure intentionally leaks the retained context rather than risking
-    //   a live-worker UAF.
+    //   a live-worker UAF. Both waits are bounded (T4): audiodg teardown
+    //   must not hang forever on a worker stuck in a long IR/DDC load.
     const uint32_t previous = workerHandoff_.exchange(
         kOwnerDetached, std::memory_order_acq_rel);
     if (previous == kWorkerExited &&
-        WaitForSingleObject(hThread_, INFINITE) == WAIT_OBJECT_0) {
+        WaitForSingleObject(hThread_, kOwnerFinalWaitMs) == WAIT_OBJECT_0) {
         ReleaseResources();
         return true;
     }
@@ -169,8 +175,10 @@ bool ApoEngineHost::OwnerDestroy() {
 
 DWORD ApoEngineHost::WaitForWorker(DWORD timeoutMs) {
 #ifdef AURADSP_APO_PLUGIN_TRUSTED_TEST_ONLY
-    if (timeoutMs == INFINITE && tele_ &&
-        tele_->reserved[3] == 0x41313846u) {
+    /* T4：OwnerDestroy 的最终等待改为有界后，测试钩子不能再以
+     * timeoutMs==INFINITE 为触发条件；只要 fixture 在位就注入失败，
+     * 保留「最终等待失败→detach/泄漏」的既有验收路径。 */
+    if (tele_ && tele_->reserved[3] == 0x41313846u) {
         SetLastError(ERROR_INVALID_FUNCTION);
         return WAIT_FAILED;
     }
