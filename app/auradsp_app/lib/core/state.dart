@@ -1206,6 +1206,7 @@ class AppModel extends ChangeNotifier {
   double spatialHeadPitch = 0.0;
   double spatialHeadRoll = 0.0;
   double spatialDistance = 0.0;
+  double spatialLateSend = 0.0; // 空间组件自带双耳晚期混响送量
   // 5.1 源模式（Phase 2）：0=混缩（默认） 1=直通；fileChannels>2 时设置页露芯片。
   int source51Mode = 0;
   // 当前文件源声道数（isolate playing 事件回填；直通/UI 门控据此判定）。

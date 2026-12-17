@@ -2965,6 +2965,13 @@ class AppLocalizationsJa extends AppLocalizations {
       '仮想音源の距離/空気吸収：0% で従来動作。値を上げると直接音が減衰し、距離に応じて高域が暗くなります。';
 
   @override
+  String get spatialLateSend => '空間リバーブ送量';
+
+  @override
+  String get spatialLateSendInfo =>
+      '空間コンポーネント内蔵の両耳後期リバーブ送量（リバーブカードとは独立）。0% でオフ。ヘッドホンの外化感と余韻を補います。';
+
+  @override
   String get src51Fold => 'ミックスダウン';
 
   @override

@@ -159,6 +159,13 @@ check('distance set/get+clamp',
       abs(get_f('spatial.distance')[1] - 1.0) < 1e-6 and
       set_f('spatial.distance', -9.0) == 0 and
       abs(get_f('spatial.distance')[1] - 0.0) < 1e-6)
+check('late_send set/get+clamp',
+      set_f('spatial.late_send', 0.35) == 0 and
+      abs(get_f('spatial.late_send')[1] - 0.35) < 1e-6 and
+      set_f('spatial.late_send', 9.0) == 0 and
+      abs(get_f('spatial.late_send')[1] - 1.0) < 1e-6 and
+      set_f('spatial.late_send', -9.0) == 0 and
+      abs(get_f('spatial.late_send')[1] - 0.0) < 1e-6)
 set_f('spatial.headpitch', 0.0)
 set_f('spatial.headroll', 0.0)
 set_f('spatial.headazim', 0.0)
@@ -443,6 +450,37 @@ check('distance air absorption lowers highs more than lows',
       (hi_far / max(l_far, 1e-9)) < (hi_near / max(l_near, 1e-9)) * 0.95,
       'hf ratio near=%.3f far=%.3f' %
       (hi_near / max(l_near, 1e-9), hi_far / max(l_far, 1e-9)))
+
+# 2a-4. Phase 1c：空间组件自带的双耳晚期 FDN（late_send=0 默认关闭）。
+def late_tail_energy(send, blocks=16):
+    hh = dll.auradsp_create(SR, BLOCK)
+    dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(0.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.late_send',
+                          ctypes.byref(f32(send)), 4)
+    samples = []
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        if b == 0:
+            buf[0] = 0.5
+            buf[1] = 0.5
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        samples.extend(out[i] for i in range(BLOCK * 2))
+    dll.auradsp_destroy(hh)
+    # 10–80ms 窗口（跳过直达/早期，只看晚期尾）
+    a = int(0.010 * SR) * 2
+    b = min(len(samples), int(0.080 * SR) * 2)
+    n = max(1, b - a)
+    return sum(samples[i] ** 2 for i in range(a, b)) / n
+
+
+tail_off = late_tail_energy(0.0)
+tail_on = late_tail_energy(1.0)
+check('spatial late send adds audible tail',
+      tail_on > max(tail_off, 1e-9) * 2.0 and tail_on > 1e-8,
+      'off=%.2e on=%.2e' % (tail_off, tail_on))
 
 # 2b. 反射能量均衡：mono 噪声输入 room=0.7 时左右 RMS 近似相等（±配对 tap
 # 设计）。必须用噪声而非正弦：正弦与反射 comb 干涉的相位耦合会让任何

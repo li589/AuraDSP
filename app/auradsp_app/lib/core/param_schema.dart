@@ -871,6 +871,15 @@ abstract final class ParamRegistry {
     getter: (m) => m.spatialDistance,
     setter: (m, v) => m.setSpatialDistance(v),
   );
+  /// 空间组件自带双耳晚期混响送量（独立于混响卡；0=关）。
+  static final spatialLateSend = ParamSpec<double>(
+    id: 'spatial.late_send', section: 'spatial', key: 'lateSend',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialLateSend,
+    min: 0.0, max: 1.0, step: 0.01, unit: '%',
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.spatialLateSend,
+    setter: (m, v) => m.setSpatialLateSend(v),
+  );
   static final spatialEnable = ParamSpec<bool>(
     id: 'spatial.enable', section: 'spatial', key: 'enable',
     type: ParamType.boolean, defaultValue: false,
@@ -2426,7 +2435,7 @@ abstract final class ParamRegistry {
         spatialBinaural, spatialOutput,
         spatialHeadAzim, spatialHeadTrack,
         spatialHeadPitch, spatialHeadRoll, spatialDistance,
-        spatialEnable,
+        spatialLateSend, spatialEnable,
       ],
     ),
     // 10. 噪声门

@@ -107,6 +107,7 @@ abstract final class ParamId {
   static const spatialHeadPitch = 'spatial.headpitch';
   static const spatialHeadRoll = 'spatial.headroll';
   static const spatialDistance = 'spatial.distance';
+  static const spatialLateSend = 'spatial.late_send';
   // 激励器
   static const exciterEnable = 'exciter.enable';
   static const exciterAmount = 'exciter.amount';

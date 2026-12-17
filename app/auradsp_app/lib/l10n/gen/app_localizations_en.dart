@@ -3095,6 +3095,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Virtual source distance/air absorption: 0% keeps legacy behavior; higher values attenuate direct sound and darken highs with distance.';
 
   @override
+  String get spatialLateSend => 'Spatial reverb send';
+
+  @override
+  String get spatialLateSendInfo =>
+      'Late binaural reverb send inside the spatial component (independent of the reverb card); 0% is off. Adds out-of-head depth and a tail to headphone rendering.';
+
+  @override
   String get src51Fold => 'Fold-down';
 
   @override

@@ -5581,6 +5581,18 @@ abstract class AppLocalizations {
   /// **'虚拟声源距离/空气吸收：0% 保持旧行为；增大时直达声衰减、高频随距离变暗。'**
   String get spatialDistanceInfo;
 
+  /// No description provided for @spatialLateSend.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间混响送量'**
+  String get spatialLateSend;
+
+  /// No description provided for @spatialLateSendInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间组件自带的双耳晚期混响送量（独立于混响卡）；0% 关闭。用于补齐耳机声场的外化感与尾韵。'**
+  String get spatialLateSendInfo;
+
   /// No description provided for @src51Fold.
   ///
   /// In zh, this message translates to:

@@ -134,6 +134,7 @@ abstract class ParamDefaults {
   static const double spatialHeadPitch = 0.0; // [-80,80] 度
   static const double spatialHeadRoll = 0.0;  // [-80,80] 度
   static const double spatialDistance = 0.0;  // [0,1] 虚拟源距离/空气吸收
+  static const double spatialLateSend = 0.0;  // [0,1] 空间组件自带双耳晚期送量
 
   // 激励器
   static const double exciterAmount = 0.3; // [0,1]

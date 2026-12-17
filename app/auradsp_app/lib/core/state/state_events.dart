@@ -1679,6 +1679,9 @@ extension StateEvents on AppModel {
     if (raw['spatialDistance'] != null) {
       spatialDistance = (raw['spatialDistance'] as num).toDouble();
     }
+    if (raw['spatialLateSend'] != null) {
+      spatialLateSend = (raw['spatialLateSend'] as num).toDouble();
+    }
     if (raw['spatialHeadTrack'] != null) {
       final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
       if (nextTrack != spatialHeadTrack) {

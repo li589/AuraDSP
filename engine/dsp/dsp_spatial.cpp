@@ -16,6 +16,7 @@
 
 #include "dsp/spatial/spatial_math.h"
 #include "dsp/spatial/spatial_room.h"
+#include "dsp/spatial/spatial_late.h"
 
 // 本文件只保留渲染编排（虚拟 5.0 / 多声道双耳）；数学、HRTF 邻域与房间
 // 镜像源分别拆分到 dsp/spatial/ 下的独立模块（2026-12-17 空间升级 §4）。
@@ -160,6 +161,7 @@ void spatial_reset(auradsp_handle h) {
     h->spat_headroll_sm = spat_clampf(
         h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
     h->spat_air_lp[0] = h->spat_air_lp[1] = 0.0f;
+    spatial_late_reset(h);
 }
 
 
@@ -185,6 +187,8 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
     const float distTarget = spat_clampf(
         h->p.spatial_distance.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float lateSend = spat_clampf(
+        h->p.spatial_late_send.load(std::memory_order_relaxed), 0.0f, 1.0f);
 
     // 头跟踪：块级平滑（~15ms），避免参数/传感器跳变造成声像台阶
     const float headTarget = spat_clampf(
@@ -289,8 +293,19 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
 
     for (int i = 0; i < frames; ++i) {
         const float inL = io[i * 2], inR = io[i * 2 + 1];
-        const float mC = 0.5f * (inL + inR) * center;
-        const float mSpk[5] = {inL, mC, inR, inL * 0.7f, inR * 0.7f};
+        /* Phase 1b：被动矩阵改进——中置从 (L+R)/2 提取并从左右前置扣除，
+         * 环绕改用差信号 (L−R)/2（反相）而不是直接复制 L/R。这样：
+         *   · 单声道 L=R 时两环绕互相抵消，不会把整首歌塞进后方；
+         *   · 前置+中置的和仍为 L+R（单声道兼容不丢能量）；
+         *   · 环绕与前置天然去相关，不再产生“双重声像”。 */
+        const float mid = 0.5f * (inL + inR);
+        const float diff = 0.5f * (inL - inR);
+        const float mC = mid * center;
+        const float fl = inL - 0.5f * mC;
+        const float fr = inR - 0.5f * mC;
+        const float ls = diff * 0.7f;
+        const float rs = -ls;
+        const float mSpk[5] = {fl, mC, fr, ls, rs};
         float oL = 0.0f, oR = 0.0f;
 
         for (int s = 0; s < 5; ++s) {
@@ -302,7 +317,8 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
 
         // B3c 镜像源早期反射（mono 下混历史；tap 由房间几何逐块解出）
         float eL = 0.0f, eR = 0.0f;
-        h->spat_hist[h->spat_hist_pos] = 0.5f * (inL + inR);
+        const float monoSend = 0.5f * (inL + inR);
+        h->spat_hist[h->spat_hist_pos] = monoSend;
         for (int t = 0; t < nTaps; ++t) {
             int rp = h->spat_hist_pos - rtaps[t].off;
             rp %= kHistLen; if (rp < 0) rp += kHistLen;
@@ -322,6 +338,10 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         eR = spat_bq(h->spat_pinna[1][1], rb0[1], rb1[1], rb2[1],
                      ra1[1], ra2[1], eR);
         spat_decorrelate(h, fs, &eL, &eR);
+        float lateL = 0.0f, lateR = 0.0f;
+        spatial_late_process(h, fs, lateSend, &lateL, &lateR);
+        eL += lateL;
+        eR += lateR;
 
         g_sm = alpha * g_sm + beta * outG;
         float wetL = (oL + eL) * spat_norm * g_sm;
@@ -422,6 +442,8 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
     const float distTarget = spat_clampf(
         h->p.spatial_distance.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float lateSend = spat_clampf(
+        h->p.spatial_late_send.load(std::memory_order_relaxed), 0.0f, 1.0f);
     float pitch = h->spat_headpitch_sm;
     if (!(pitch == pitch)) pitch = pitchTarget;
     pitch = blockAlpha * pitch + (1.0f - blockAlpha) * pitchTarget;
@@ -559,6 +581,10 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         eR = spat_bq(h->spat_pinna[1][1], rb0[1], rb1[1], rb2[1],
                      ra1[1], ra2[1], eR);
         spat_decorrelate(h, fs, &eL, &eR);
+        float lateL = 0.0f, lateR = 0.0f;
+        spatial_late_process(h, fs, lateSend, &lateL, &lateR);
+        eL += lateL;
+        eR += lateR;
 
         g_sm = alpha * g_sm + beta * outG;
         float wetL = (oL + eL) * norm * g_sm;

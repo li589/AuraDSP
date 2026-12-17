@@ -1458,7 +1458,7 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         dp[ly.fr] = r;
         if (ly.c >= 0) {
             dp[ly.c] = (!gated || fill[ly.c])
-                           ? (l + r) * 0.5f * kMxSqrtHalf
+                           ? (l + r) * kMxSqrtHalf
                            : 0.0f; // Center: 居中单声道和（门控关则留空）
         }
         if (ly.lfe >= 0) {

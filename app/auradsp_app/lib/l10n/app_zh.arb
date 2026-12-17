@@ -1358,6 +1358,8 @@
   "spatialHeadRollInfo": "头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。",
   "spatialDistance": "源距离",
   "spatialDistanceInfo": "虚拟声源距离/空气吸收：0% 保持旧行为；增大时直达声衰减、高频随距离变暗。",
+  "spatialLateSend": "空间混响送量",
+  "spatialLateSendInfo": "空间组件自带的双耳晚期混响送量（独立于混响卡）；0% 关闭。用于补齐耳机声场的外化感与尾韵。",
   "src51Fold": "混缩",
   "src51Pass": "直通",
   "src51Hint": "多声道文件：混缩 = 送进引擎处理；直通 = 绕过引擎原样播放。输出设备声道不够时自动混缩。",

@@ -297,6 +297,7 @@ struct Params {
     std::atomic<float>    spatial_headpitch{0.0f}; /* 度 [-80,80] 头部俯仰 */
     std::atomic<float>    spatial_headroll{0.0f};  /* 度 [-80,80] 头部侧倾 */
     std::atomic<float>    spatial_distance{0.0f};  /* [0,1] 虚拟源距离/空气吸收 */
+    std::atomic<float>    spatial_late_send{0.0f}; /* [0,1] 双耳晚期混响送量 */
     /* 激励器（HPF 取高频 + tanh 谐波混回；drive 固定，只暴露 amount/hifreq） */
     std::atomic<int32_t>  exciter_enable{0};
     std::atomic<float>    exciter_amount{0.3f};  /* [0,1] */
@@ -922,13 +923,20 @@ struct auradsp_handle_s {
     float  haas_delay_sm = 0.0f;
     bool   haas_delay_init = false;
     /* 空间音效 RT 状态（全固定数组，handle 随体分配，RT 零分配） */
-    static constexpr int kSpatSpk = 8;      // 立体声 5 + 多声道 8 的上限
+static constexpr int kSpatSpk = 8;      // 立体声 5 + 多声道 8 的上限
+static constexpr int kSpatLateLines = 4;  // 双耳晚期 FDN（独立于混响卡）
+static constexpr int kSpatLateMax = 8192; // 43ms@192k=8256 → 截到 8191
     static constexpr int kSpatItdLen = 256; // 远耳 ITD 线（0.8ms@192k=154 < 256）
     static constexpr int kSpatHistLen = 32768; // 早期反射历史（110ms@192k=21120 < 32768）
     float  spat_ring[kSpatSpk][kSpatItdLen]; // 各扬声器远耳延迟线（mono）
     int    spat_ring_pos[kSpatSpk];
     float  spat_lp[kSpatSpk];             // 各扬声器远耳头影低通状态
-    float  spat_hist[kSpatHistLen];       // 早期反射历史（输入 mono 下混）
+float  spat_hist[kSpatHistLen];       // 早期反射历史（输入 mono 下混）
+/* Phase 1c：空间组件自带的双耳晚期 FDN（spatial.late_send=0 时不用）。
+ * 只服务空间渲染器，不接管混响卡的晚期混响；独立于 MC FDN。 */
+float  spat_late_buf[kSpatLateLines][kSpatLateMax];
+int    spat_late_pos[kSpatLateLines];
+float  spat_late_lp[kSpatLateLines];
     int    spat_hist_pos = 0;
     float  spat_pinna[2][2][4];           // [stage][ch] 反射总线 pinna 双 biquad
     float  spat_src_pinna[kSpatSpk][2][2][4]; // [源][耳][stage] 方向 pinna 状态
@@ -1114,6 +1122,10 @@ void spatial_pinna_peak(float degrees, float far_weight,
 int spat_image_taps(float sample_rate, float room, float head,
                     SpatialImageTap* taps, int cap);
 void spatial_reset(auradsp_handle h);
+/* Phase 1c：空间组件自带的双耳晚期 FDN；send=0 时无处理。 */
+void spatial_late_process(auradsp_handle h, float fs, float send,
+                          float* out_l, float* out_r);
+void spatial_late_reset(auradsp_handle h);
 void spatial_process(auradsp_handle h, float* io, int frames);
 void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
                               int frames, int ch);

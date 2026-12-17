@@ -284,6 +284,21 @@ static auradsp_status set_spatial_distance(auradsp_handle h,
     return AURADSP_OK;
 }
 
+/* Phase 1c：空间组件的双耳晚期混响送量（独立于混响卡/MC FDN）。 */
+static auradsp_status set_spatial_late_send(auradsp_handle h,
+                                            const void* value,
+                                            uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    if (v != h->p.spatial_late_send.load(std::memory_order_relaxed)) {
+        h->p.spatial_late_send.store(v);
+        if (v <= 0.0001f) spatial_late_reset(h);
+    }
+    return AURADSP_OK;
+}
+
 static void hook_spatial_custom_param(auradsp_handle h) {
     /* WP7：手动修改 room/width/center 时自动切入自定义风格(3) */
     if (!h->spatial_style_applying) {
@@ -1768,6 +1783,8 @@ static const EngineParamDesc kEngineParamTable[] = {
                                   ParamType::kFloat, set_spatial_headroll),
     PARAM_CUSTOM_SET_STANDARD_GET("spatial.distance", spatial_distance,
                                   ParamType::kFloat, set_spatial_distance),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.late_send", spatial_late_send,
+                                  ParamType::kFloat, set_spatial_late_send),
     PARAM_CUSTOM_SET_ONLY("graph.order", set_graph_order),
     PARAM_CUSTOM_GET_ONLY("graph.effects", get_graph_effects),
 };

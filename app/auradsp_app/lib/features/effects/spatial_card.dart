@@ -97,6 +97,12 @@ class _SpatialCard extends StatelessWidget {
             customLabel: l.spatialDistance,
             infoMessage: l.spatialDistanceInfo,
           ),
+          ParamSlider(
+            param: ParamRegistry.spatialLateSend,
+            model: model,
+            customLabel: l.spatialLateSend,
+            infoMessage: l.spatialLateSendInfo,
+          ),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
             param: ParamRegistry.spatialWidth,

@@ -597,6 +597,10 @@ extension StateCore on AppModel {
           spatialDistance = v;
           break;
         }
+        if (id == ParamId.spatialLateSend) {
+          spatialLateSend = v;
+          break;
+        }
         if (id == ParamId.exciterEnable) {
           exciterOn = v != 0;
           break;

@@ -319,6 +319,13 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void setSpatialLateSend(double v) {
+    spatialLateSend = v.clamp(0.0, 1.0);
+    setFloat(ParamId.spatialLateSend, spatialLateSend);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void _syncHeadTracker() {
     if (spatialHeadTrack) {
       if (!_headTracker.isRunning) _startHeadTracker();
