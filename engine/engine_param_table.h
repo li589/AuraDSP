@@ -48,7 +48,52 @@ struct EngineParamDesc {
 /*                          后置更新钩子 (Set Hooks)                         */
 /* ========================================================================= */
 
+/* 2026-12-18（F-03）：前置效果器状态清理请求。控制线程只置位，RT 块首消费；
+ * 避免控制线程直接清 RT 独占状态（P-047/ADR-011 的竞态教训）。 */
+static inline void request_front_state_reset(auradsp_handle h, uint32_t bits) {
+    if (h) h->front_state_reset_req.fetch_or(bits, std::memory_order_release);
+}
+
+static void hook_gate_enable(auradsp_handle h) {
+    request_front_state_reset(h, kResetFrontGate);
+}
+
+static void hook_filter_enable(auradsp_handle h) {
+    request_front_state_reset(h, kResetFrontFilter);
+}
+
+static void hook_shelf_enable(auradsp_handle h) {
+    request_front_state_reset(h, kResetFrontShelf);
+}
+
+static void hook_bassmono_enable(auradsp_handle h) {
+    /* bassmono 不用清零（会丢低频包络）；沿用 WP4 的一次性首样本初始化，
+     * 重开/换对时下一块用首样本贴住，避免 avg-lp 跳变。 */
+    if (h) h->bm_reinit.store(1, std::memory_order_relaxed);
+}
+
+static void hook_deesser_enable(auradsp_handle h) {
+    request_front_state_reset(h, kResetFrontDeesser);
+}
+
+/* 声道掩码变化：对应节点的历史状态只对旧作用域有效，重选时整节点清零，
+ * 避免把被排除声道的陈旧 z1/z2/包络带回来。 */
+static void hook_gate_channels(auradsp_handle h) {
+    request_front_state_reset(h, kResetFrontGate);
+}
+
+static void hook_filter_channels(auradsp_handle h) {
+    request_front_state_reset(h, kResetFrontFilter);
+}
+
+static void hook_shelf_channels(auradsp_handle h) {
+    request_front_state_reset(h, kResetFrontShelf);
+}
+
 static void hook_bass_enable(auradsp_handle h) {
+    /* bass.enable 同时管 vendor bass 与心理声学低音；重开时清 psycho 状态，
+     * 避免复用关闭期间的陈旧干声环/过采样器。 */
+    request_front_state_reset(h, kResetFrontPsycho);
     if (h->open.load()) apply_bass(h);
 }
 
@@ -1800,22 +1845,22 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("spatial.headtrack", spatial_headtrack, nullptr),
 
     // 11 低频与滤波处理 (BassMono, Shelf, Filter)
-    PARAM_BOOL("bassmono.enable", bassmono_enable, nullptr),
+    PARAM_BOOL("bassmono.enable", bassmono_enable, hook_bassmono_enable),
     PARAM_FLOAT("bassmono.freq", bassmono_freq, 20.0f, 300.0f, nullptr),
     /* WP0 脚手架：标准四对多选 + 全局合并（WP4 消费）。 */
     PARAM_CUSTOM_SET_STANDARD_GET("bassmono.pairs", bassmono_pairs, ParamType::kInt32, set_bassmono_pairs),
     PARAM_CUSTOM_SET_STANDARD_GET("bassmono.merge", bassmono_merge, ParamType::kInt32, set_bassmono_merge),
-    PARAM_BOOL("shelf.enable", shelf_enable, nullptr),
+    PARAM_BOOL("shelf.enable", shelf_enable, hook_shelf_enable),
     PARAM_FLOAT("shelf.freq", shelf_freq, 40.0f, 400.0f, hook_shelf_recalc),
     PARAM_FLOAT("shelf.gain", shelf_gain, -15.0f, 15.0f, hook_shelf_recalc),
-    PARAM_INT("shelf.channels", shelf_channels, 0, 255, nullptr),
-    PARAM_INT("shelf.channel_mask", shelf_channels, 0, 255, nullptr),  /* deprecated alias of shelf.channels */
-    PARAM_BOOL("filter.enable", filter_enable, nullptr),
+    PARAM_INT("shelf.channels", shelf_channels, 0, 255, hook_shelf_channels),
+    PARAM_INT("shelf.channel_mask", shelf_channels, 0, 255, hook_shelf_channels),  /* deprecated alias of shelf.channels */
+    PARAM_BOOL("filter.enable", filter_enable, hook_filter_enable),
     PARAM_INT("filter.type", filter_type, 0, 2, hook_filter_recalc),
     PARAM_FLOAT("filter.freq", filter_freq, 20.0f, 20000.0f, hook_filter_recalc),
     PARAM_FLOAT("filter.q", filter_q, 0.3f, 10.0f, hook_filter_recalc),
-    PARAM_INT("filter.channels", filter_channels, 0, 255, nullptr),
-    PARAM_INT("filter.channel_mask", filter_channels, 0, 255, nullptr),  /* deprecated alias of filter.channels */
+    PARAM_INT("filter.channels", filter_channels, 0, 255, hook_filter_channels),
+    PARAM_INT("filter.channel_mask", filter_channels, 0, 255, hook_filter_channels),  /* deprecated alias of filter.channels */
 
     // 12 信号与动态修整 (Exciter, Gate, Deesser, Loudness)
     PARAM_BOOL("exciter.enable", exciter_enable, nullptr),
@@ -1825,7 +1870,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_INT("exciter.channels", exciter_channels, 0, 255, nullptr),
     PARAM_INT("exciter.channel_mask", exciter_channels, 0, 255, nullptr),  /* deprecated alias of exciter.channels */
     PARAM_BOOL("exciter.oversample", exciter_oversample, nullptr),
-    PARAM_BOOL("gate.enable", gate_enable, nullptr),
+    PARAM_BOOL("gate.enable", gate_enable, hook_gate_enable),
     PARAM_FLOAT("gate.threshold", gate_threshold, -60.0f, 0.0f, nullptr),
     PARAM_FLOAT("gate.attack", gate_attack, 1.0f, 100.0f, nullptr),
     PARAM_FLOAT("gate.release", gate_release, 10.0f, 500.0f, nullptr),
@@ -1834,9 +1879,9 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_FLOAT("gate.hold", gate_hold_ms, 0.0f, 500.0f, nullptr),
     PARAM_FLOAT("gate.hold_ms", gate_hold_ms, 0.0f, 500.0f, nullptr),  /* deprecated alias of gate.hold */
     PARAM_BOOL("gate.autogain", gate_autogain, hook_gate_autogain),
-    PARAM_INT("gate.channels", gate_channels, 0, 255, nullptr),
-    PARAM_INT("gate.channel_mask", gate_channels, 0, 255, nullptr),  /* deprecated alias of gate.channels */
-    PARAM_BOOL("deesser.enable", deesser_enable, nullptr),
+    PARAM_INT("gate.channels", gate_channels, 0, 255, hook_gate_channels),
+    PARAM_INT("gate.channel_mask", gate_channels, 0, 255, hook_gate_channels),  /* deprecated alias of gate.channels */
+    PARAM_BOOL("deesser.enable", deesser_enable, hook_deesser_enable),
     PARAM_FLOAT("deesser.freq", deesser_freq, 2000.0f, 10000.0f, nullptr),
     PARAM_FLOAT("deesser.amount", deesser_amount, 0.0f, 1.0f, nullptr),
     PARAM_BOOL("loudness.enable", loudness_enable, nullptr),

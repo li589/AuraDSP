@@ -126,6 +126,14 @@ constexpr int kVizRingCap = 64;   /* 2 的幂 */
 /* [ADR-003] 多声道矩阵支持的最大声道数 */
 constexpr int kMxMaxChannels = 8;
 
+/* 2026-12-18 前置效果器状态清理请求位（控制线程 fetch_or，RT 块首 exchange 消费）。
+ * 只清对应节点的历史状态，避免一个开关把所有效果的状态一起清掉。 */
+constexpr uint32_t kResetFrontGate     = 1u << 0;
+constexpr uint32_t kResetFrontFilter   = 1u << 1;
+constexpr uint32_t kResetFrontShelf    = 1u << 2;
+constexpr uint32_t kResetFrontDeesser  = 1u << 3;
+constexpr uint32_t kResetFrontPsycho   = 1u << 4;
+
 /* [WP8 M-8/M-11] 8 声道位掩码与音箱布局定义（SpeakerLayout / layout_for / kChMask*） */
 #include "chain/speaker_layout.h"
 
@@ -871,6 +879,8 @@ struct auradsp_handle_s {
     /* 齿音消除状态（独立效果，2026-12-18 从 gate 拆出；RT 独占，支持 8 声道） */
     float deesser_lp[kMxMaxChannels] = {};
     float deesser_env[kMxMaxChannels] = {};
+    /* 前置效果器状态清理请求（RT 消费；见 kResetFront* 位）。 */
+    std::atomic<uint32_t> front_state_reset_req{0};
     double gate_ag_in = 0.0, gate_ag_out = 0.0, gate_ag_comp = 1.0;
     std::atomic<bool> gate_ag_reset_req{false};
     float  gate_ag_g_sm = 1.0f; /* 门控自动增益补偿一阶平滑状态（2ms 时间常数） */

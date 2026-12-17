@@ -449,6 +449,52 @@ void reset_channel_state_rt(auradsp_handle h) {
     for (int c = 0; c < kMxMaxChannels; ++c) {
         h->upmix_hold[c] = 0;
     }
+    h->front_state_reset_req.store(0, std::memory_order_relaxed);
+}
+
+/* 2026-12-18（F-03）：前置效果器状态清理（RT 块首消费）。
+ * 控制线程在 enable/声道掩码变化时 fetch_or 请求位；这里只清被请求节点的
+ * 历史状态，避免整链重置给其他效果带来额外瞬态。 */
+static void front_state_reset_rt(auradsp_handle h) {
+    const uint32_t bits = h->front_state_reset_req.exchange(0, std::memory_order_acq_rel);
+    if (!bits) return;
+    if (bits & kResetFrontGate) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->gate_gain[c] = 1.0f;
+            h->gate_state[c] = 1.0f;
+            h->gate_hold_cnt[c] = 0;
+            h->gate_env[c] = 0.0f;
+        }
+        h->gr_gate.store(0.0f, std::memory_order_relaxed);
+    }
+    if (bits & kResetFrontFilter) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->filter.z1[c] = 0.0;
+            h->filter.z2[c] = 0.0;
+        }
+    }
+    if (bits & kResetFrontShelf) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->shelf.z1[c] = 0.0;
+            h->shelf.z2[c] = 0.0;
+        }
+    }
+    if (bits & kResetFrontDeesser) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->deesser_lp[c] = 0.0f;
+            h->deesser_env[c] = 0.0f;
+        }
+    }
+    if (bits & kResetFrontPsycho) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->psy_lp[c] = 0.0f;
+            h->psy_sub[c] = 0.0f;
+            h->psycho_os[c].reset();
+            for (int i = 0; i < 32; ++i) h->psycho_dry[c][i] = 0.0f;
+            h->psycho_dry_pos[c] = 0;
+        }
+        h->psycho_zero_active = false;
+    }
 }
 
 
@@ -1800,6 +1846,7 @@ static inline void sample_vendor_tail_grid(auradsp_handle h, const float* dst,
 /* 离散多声道处理链本体 (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
 void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, int frames, int ch) {
     if (!h || !src || !dst || frames <= 0 || ch <= 0) return;
+    front_state_reset_rt(h);
     h->stage_ch_active = ch;   /* [Phase B] stage 级 per-channel 数据全声道有效 */
 
     /* [PATCHED-AuraDSP P-047] 池在途守卫的块级计数 + 活动 bank 快照。
@@ -1837,8 +1884,9 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     sample_stage_peak_mc(h, 13, dst, frames, ch);   /* Stage 13: Gate stage output */
     auradsp::plugin_chain_process_n(h, 0, dst, (uint32_t)frames, (uint32_t)ch);
 
-    if (h->p.shelf_enable.load(std::memory_order_relaxed) &&
-        h->p.shelf_gain.load(std::memory_order_relaxed) != 0.0f) {
+    /* 2026-12-18：shelf 就算 gain==0 也恒处理（单位滤波），保持 IIR 状态
+     * 与输入同步——避免 gain 0→非 0 时用陈旧状态产生首块瞬态。 */
+    if (h->p.shelf_enable.load(std::memory_order_relaxed)) {
         shelf_process_mc(h, dst, frames, ch);
     }
     if (h->p.dyneq_enable.load(std::memory_order_relaxed)) {
@@ -2020,6 +2068,7 @@ static inline void sample_stage_peak(auradsp_handle h, int stage_idx, const floa
  */
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
                                  int frames, bool skip_spatial) {
+    front_state_reset_rt(h);
     /* ENG-09: publish pending slider values into the VM registers
      * on the RT thread before the vendor chain executes the script. */
     lp_sync_sliders_rt(h);
@@ -2058,17 +2107,18 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
     }
     sample_stage_peak(h, 16, src, frames);   /* Stage 16: BassMono output */
 
-    /* 心理声学低音：跟 bass 卡开关走；amount=0 时恒等直通，
-     * 状态持续跟踪以免开量瞬间抽吸。 */
+    /* 心理声学低音：跟 bass 卡开关走。dsp_psycho 在 amount/blend=0 时
+     * 清零自身状态并直通（重开首 21 样本是 ramp，不是旧音频）；bass.enable
+     * 关闭→重开时由 kResetFrontPsycho 再清一次干声环/过采样器。 */
     if (h->p.bass_enable.load(std::memory_order_relaxed)) {
         basspsycho_process(h, const_cast<float*>(src), frames);
     }
     /* Stage 0: Pre-DSP（链头，最前置） */
     auradsp::plugin_chain_process(h, 0, const_cast<float*>(src), (uint32_t)frames);
 
-    /* M5-b：低频搁架在 vendor 链前（就地改 src） */
-    if (h->p.shelf_enable.load(std::memory_order_relaxed) &&
-        h->p.shelf_gain.load(std::memory_order_relaxed) != 0.0f) {
+    /* M5-b：低频搁架在 vendor 链前（就地改 src）。
+     * 2026-12-18：gain==0 不再跳过，保持 IIR 状态与输入同步。 */
+    if (h->p.shelf_enable.load(std::memory_order_relaxed)) {
         shelf_process(h, const_cast<float*>(src), frames);
     }
 
