@@ -953,7 +953,9 @@ class _ActivePluginHero extends StatelessWidget {
                 const SizedBox(width: AuraSpace.xs),
                 Text(l10nOf(context).plugStageLabel, style: labelOf(p)),
                 const SizedBox(width: AuraSpace.sm),
-                Container(
+                SizedBox(
+                  width: 190,
+                  child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 2,
@@ -972,6 +974,7 @@ class _ActivePluginHero extends StatelessWidget {
                           value: currentStage,
                           isDense: true,
                           dropdownColor: p.panelRaised,
+                          menuMaxHeight: 260,
                           style: labelOf(p),
                           icon: Icon(
                             Icons.arrow_drop_down_rounded,
@@ -1004,7 +1007,8 @@ class _ActivePluginHero extends StatelessWidget {
                     ),
                   ),
                 ),
-                const Spacer(),
+                ),
+                const SizedBox(width: AuraSpace.md),
                 // v3.3 A/B 预设条（所有驱动模式显示；VB 点击展开继承下拉）。
                 _AbPresetBar(
                   model: model,
