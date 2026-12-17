@@ -10,6 +10,7 @@
 7. 上下文管理器支持：支持 `with AuraAppSession(...) as app:` 模式，实现 3 行极简编写新 UI 测试。
 """
 
+import atexit
 import ctypes
 import ctypes.wintypes as wt
 import os
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 from PIL import Image, ImageChops, ImageGrab
 
 
@@ -38,6 +40,33 @@ EP = ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
 APP_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app", "auradsp_app", "build",
                        "windows", "x64", "runner", "Release")
 APP_EXE = os.path.join(APP_DIR, "auradsp_app.exe")
+
+# UI 测试必须与开发者正在运行的 App 隔离：
+#   * APPDATA/LOCALAPPDATA 指向本轮临时目录，配置/会话/预设均不碰真实用户数据；
+#   * AURADSP_UI_TEST_INSTANCE 让 Windows runner 使用独立互斥量和窗口标题；
+#   * find_auradsp 只找该标题，进程清理只按 HWND/PID，不按映像名全局 taskkill。
+TEST_INSTANCE = os.environ.setdefault(
+    "AURADSP_UI_TEST_INSTANCE",
+    f"{os.getpid()}_{uuid.uuid4().hex[:8]}",
+)
+TEST_WINDOW_TITLE = f"AuraDSP UI Test {TEST_INSTANCE}"
+_TEST_APPDATA = os.environ.get("AURADSP_UI_TEST_APPDATA", "")
+_OWNS_TEST_APPDATA = not _TEST_APPDATA
+if not _TEST_APPDATA:
+    _TEST_APPDATA = tempfile.mkdtemp(prefix=f"auradsp_ui_{TEST_INSTANCE}_")
+    os.environ["AURADSP_UI_TEST_APPDATA"] = _TEST_APPDATA
+os.environ["APPDATA"] = _TEST_APPDATA
+os.environ["LOCALAPPDATA"] = os.path.join(_TEST_APPDATA, "Local")
+os.makedirs(os.environ["LOCALAPPDATA"], exist_ok=True)
+
+
+def cleanup_test_appdata():
+    """清理隔离数据根；runner 会在全部 UI 子进程结束后调用。"""
+    shutil.rmtree(_TEST_APPDATA, ignore_errors=True)
+
+
+if _OWNS_TEST_APPDATA:
+    atexit.register(cleanup_test_appdata)
 
 
 class STARTUPINFO(ctypes.Structure):
@@ -82,11 +111,45 @@ def switch_to_default_desktop():
     return h_desk
 
 
+def terminate_process(pid, timeout=5.0):
+    """只结束指定 PID；超时后也只杀该进程树，绝不按映像名波及用户实例。"""
+    if not pid:
+        return
+    handle = kernel32.OpenProcess(0x0001 | 0x0010, False, pid)  # TERMINATE|SYNCHRONIZE
+    if handle:
+        try:
+            kernel32.TerminateProcess(handle, 1)
+            kernel32.WaitForSingleObject(handle, int(timeout * 1000))
+        finally:
+            kernel32.CloseHandle(handle)
+        return
+    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   check=False)
+
+
+def window_pid(hwnd):
+    pid = wt.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value if hwnd else 0
+
+
+def close_test_window(hwnd, pid=None):
+    """优雅关闭测试窗口，必要时只终止它所属的测试进程。"""
+    if hwnd and user32.IsWindow(hwnd):
+        user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        deadline = time.time() + 3.0
+        while time.time() < deadline and user32.IsWindow(hwnd):
+            time.sleep(0.1)
+    if pid and (not hwnd or user32.IsWindow(hwnd)):
+        terminate_process(pid)
+
+
 def kill_existing_instances():
-    """强制清理可能残留的旧实例，确保会话与端口独占"""
-    subprocess.run(["taskkill", "/F", "/IM", "auradsp_app.exe"],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-    time.sleep(0.3)
+    """兼容旧调用名：只清理当前测试实例的可见窗口/PID。"""
+    hwnd = find_auradsp()
+    close_test_window(hwnd, window_pid(hwnd))
+    time.sleep(0.2)
 
 
 def find_auradsp():
@@ -95,9 +158,10 @@ def find_auradsp():
 
     def cb(hwnd, _):
         if user32.IsWindowVisible(hwnd):
-            b = ctypes.create_unicode_buffer(128)
-            user32.GetWindowTextW(hwnd, b, 128)
-            if b.value == "AuraDSP":
+            length = user32.GetWindowTextLengthW(hwnd)
+            b = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, b, length + 1)
+            if b.value == TEST_WINDOW_TITLE:
                 target["hwnd"] = hwnd
                 return False
         return True
@@ -232,11 +296,11 @@ class AuraAppSession:
             print(f"[{self.title}] 窗口就绪: HWND=0x{self.hwnd:X}, 尺寸={self.geom.width}x{self.geom.height}")
             return self
         except BaseException:
-            # __enter__ 抛错时 __exit__ 不会被调用：已 stash 的开发者
-            # config/session 必须在此恢复，本会话拉起的进程也必须收掉，
-            # 否则一次启动失败就删掉开发者配置并留孤儿进程。
+            # __enter__ 抛错时 __exit__ 不会被调用：清理本会话进程，
+            # 并恢复可能已 stash 的状态（隔离目录中通常没有备份）。
             if self.pi is not None:
-                kill_existing_instances()
+                close_test_window(self.hwnd, self.pi.dwProcessId)
+                self._close_process_handle()
             errors = self._restore_state()
             if errors:
                 print(f"[{self.title}] __enter__ 失败后状态恢复亦失败: {errors}")
@@ -245,11 +309,10 @@ class AuraAppSession:
     def __exit__(self, exc_type, exc_val, exc_tb):
         try:
             if self.clean_start and self.hwnd:
-                print(f"[{self.title}] 测试结束，优雅关闭应用...")
-                user32.PostMessageW(self.hwnd, 0x0010, 0, 0)  # WM_CLOSE
-                time.sleep(0.5)
-                # 若仍未退出则兜底清理
-                kill_existing_instances()
+                print(f"[{self.title}] 测试结束，关闭本次测试实例...")
+                pid = self.pi.dwProcessId if self.pi is not None else window_pid(self.hwnd)
+                close_test_window(self.hwnd, pid)
+            self._close_process_handle()
         finally:
             errors = self._restore_state()
         if errors and exc_type is None:
@@ -258,6 +321,12 @@ class AuraAppSession:
         if errors:
             print(f"[{self.title}] 状态恢复失败（不掩盖原异常）: {errors}")
         return False
+
+    def _close_process_handle(self):
+        if self.pi is not None:
+            kernel32.CloseHandle(self.pi.hProcess)
+            kernel32.CloseHandle(self.pi.hThread)
+            self.pi = None
 
     # --- 持久化状态隔离 -------------------------------------------------
     # 症状：`effects_3d` / `advanced_sections` 单独跑通过、全量 runner 下失败。

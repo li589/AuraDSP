@@ -60,6 +60,24 @@ def _resolve_from_toolchain() -> tuple[str, str]:
         return "", ""
 
 
+def frame_stats(px: bytes) -> tuple[int, float]:
+    """返回 RGB 独特色数与不含 alpha 的平均亮度。
+
+    回读格式固定为 RGBA8；把 alpha=255 计入均值会给每像素增加约
+    63.75，导致很暗但颜色数较多的帧绕过 mean<18 的黑屏判据。
+    """
+    if not px or len(px) % 4:
+        return 0, 0.0
+    rgb_sum = 0
+    uniq: set[bytes] = set()
+    for i in range(0, len(px), 4):
+        rgb = px[i:i + 3]
+        uniq.add(rgb)
+        rgb_sum += rgb[0] + rgb[1] + rgb[2]
+    pixel_count = len(px) // 4
+    return len(uniq), rgb_sum / (pixel_count * 3)
+
+
 def main() -> int:
     bridge = os.environ.get("AURADSP_PM_BRIDGE_DLL", "")
     sdk_bin = os.environ.get("AURADSP_PM_SDK_BIN", "")
@@ -118,7 +136,7 @@ def main() -> int:
             while time.time() - t0 < SETTLE_MAX_S:
                 dll.auradsp_projectm_render_pixels(handle, buf, W * 4, W, H, 0)
                 px = bytes(buf)
-                uniq = len({px[i:i + 3] for i in range(0, len(px), 4)})
+                uniq, _mean = frame_stats(px)
                 if prev is not None and abs(uniq - prev) <= max(2, uniq // 50):
                     stable += 1
                     if stable >= SETTLE_SAMPLES:
@@ -130,8 +148,7 @@ def main() -> int:
         finally:
             dll.auradsp_projectm_destroy(handle)
 
-        uniq = len({px[i:i + 3] for i in range(0, len(px), 4)})
-        mean = sum(px) / len(px) if px else 0.0
+        uniq, mean = frame_stats(px)
         # 判据：颜色太少 = 纯色/黑屏；太暗 = 视觉上等同黑屏
         bad = uniq <= 3 or mean < 18.0
         verdict = "黑屏" if uniq <= 3 else ("过暗" if mean < 18.0 else "OK")

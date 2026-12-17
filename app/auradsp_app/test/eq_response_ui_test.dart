@@ -81,8 +81,11 @@ void main() {
   } catch (e) {
     loadError = e;
   }
+  // CI 的引擎产物任务必须显式设 1。AURADSP_CI=1 是额外保险：
+  // 即使 workflow 漏接开关，也不能让产物损坏退化成 SKIP 后全绿。
   final requireLib =
-      Platform.environment['AURADSP_REQUIRE_ENGINE_LIB'] == '1';
+      Platform.environment['AURADSP_REQUIRE_ENGINE_LIB'] == '1' ||
+      Platform.environment['AURADSP_CI'] == '1';
   final Object probeSkip = lib != null
       ? false
       : (requireLib

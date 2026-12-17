@@ -11,7 +11,11 @@
 import ctypes
 import math
 import os
+import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from _skip import skip  # noqa: E402
 
 DLL_PATH = os.path.abspath(r"core\desktop\windows\out\Release\auradsp_engine.dll")
 if not os.path.exists(DLL_PATH):
@@ -84,6 +88,8 @@ def test_cross_sample_rate():
             # ConvologyXT reports 288 samples latency at 44.1k/48k
             assert lat > 0, f"expected positive latency at rate={rate}, got {lat}"
             lib.auradsp_plugin_unload(handle)
+        else:
+            print(f"SKIP: 目标 VST3 缺失，rate={rate} 的插件加载/延迟未验证")
         lib.auradsp_destroy(handle)
     print("PASS: Cross-sample-rate recreation and plugin lifecycle OK!")
 
@@ -124,9 +130,14 @@ def test_cross_bypass_divergence():
         assert diff < 1e-4, f"Bypass must preserve exact input RMS: diff={diff}"
         print(f"RMS in: {rms_in:.4f}, RMS bypass: {rms_bypass:.4f}, RMS processed: {rms_proc:.4f}")
         lib.auradsp_plugin_unload(handle)
+    else:
+        print("SKIP: 目标 VST3 缺失，插件 bypass 对比未执行")
 
     lib.auradsp_destroy(handle)
-    print("PASS: Cross-bypass divergence and input preservation OK!")
+    if has_target:
+        print("PASS: Cross-bypass divergence and input preservation OK!")
+    else:
+        print("PARTIAL PASS: engine handle lifecycle only; plugin bypass NOT verified")
 
 
 def test_cross_nan_and_clamp_guard():
@@ -169,6 +180,9 @@ def test_cross_rapid_mount_unmount():
             assert rc2 == 1, f"unload failed at iteration {i}"
         dt = time.time() - t0
         print(f"50 iterations of load/unload completed in {dt:.3f}s ({dt/50*1000:.2f}ms per cycle)")
+    else:
+        lib.auradsp_destroy(handle)
+        skip(f"SKIP: 目标 VST3 缺失，50 轮 load/unload 未执行: {TARGET_VST3}")
 
     lib.auradsp_destroy(handle)
     print("PASS: 50 consecutive load/unload cycles completed cleanly!")
@@ -209,5 +223,8 @@ if __name__ == "__main__":
     test_cross_rapid_mount_unmount()
     test_cross_boundary_parameters()
     print("\n=======================================================")
-    print("  ALL CROSS-SYSTEM TESTS (改X测Y) 100% PASS!          ")
+    if has_target:
+        print("  ALL CROSS-SYSTEM TESTS (改X测Y) 100% PASS!          ")
+    else:
+        print("  ENGINE GUARDS PASS; VST3 PLUGIN CHECKS SKIPPED      ")
     print("=======================================================\n")

@@ -101,17 +101,23 @@ def main():
     src_milk_count = sum(
         1 for _r, _d, fs in os.walk(src_milk) for f in fs
         if f.lower().endswith((".milk", ".milkdrop")))
-    if os.path.isfile(core) and src_milk_count:
+    check("MilkDrop 开发源存在且非空",
+          os.path.isdir(src_milk) and src_milk_count > 0,
+          f"dir={src_milk} count={src_milk_count}")
+    if os.path.isfile(core):
         with zipfile.ZipFile(core) as z:
-            zip_milk_count = sum(
-                1 for n in z.namelist()
+            zip_milk_names = [
+                n for n in z.namelist()
                 if n.startswith("milkdrop/")
-                and n.lower().endswith((".milk", ".milkdrop")))
+                and n.lower().endswith((".milk", ".milkdrop"))]
+        zip_milk_count = len(zip_milk_names)
         check(
             "core 包 MilkDrop 预设与开发源同步",
-            zip_milk_count == src_milk_count,
+            src_milk_count > 0 and zip_milk_count == src_milk_count,
             f"zip={zip_milk_count} source={src_milk_count}",
         )
+        check("core 包 MilkDrop 类别非空", zip_milk_count > 0,
+              f"zip={zip_milk_count}")
 
     # 3. 打包边界：只走 AGP assets，不得回到 Flutter 全平台资产
     pubspec = read(os.path.join(APP, "pubspec.yaml"))
