@@ -85,6 +85,8 @@ PLATFORM_ANY = {
     # T15（2026-12-17 复审 finding-2/3）：UI 自动化隔离/所有权源码契约
     # （纯源码扫描，跨平台可跑；运行期证据需 Windows UI 实跑）。
     "smoke_ui_isolation_contract.py",
+    # finding-8 回归：帧统计纯函数契约（跨平台，不依赖 projectM/GPU）。
+    "smoke_milkdrop_frame_stats_contract.py",
     # runner 资源锁行为回归（2026-12-12）：独占锁互斥、陈旧清理、CPU 空载等待
     "smoke_runner_lock.py",
     # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
@@ -1365,6 +1367,8 @@ smoke_files = [
     "smoke_layout_contract.py",
     # T15：UI 隔离/所有权源码契约（跨平台源码扫描）。
     "smoke_ui_isolation_contract.py",
+    # finding-8 回归：帧统计纯函数契约（跨平台，不依赖 projectM/GPU）。
+    "smoke_milkdrop_frame_stats_contract.py",
     # 三产品线版本一致性（2026-12-12）：versionCode 可计算、模块版本跟随 App、模块 ID 不可变
     "smoke_version_lines.py",
     # MilkDrop 预设运行时实证（2026-12-14）：每个预设用全新实例
