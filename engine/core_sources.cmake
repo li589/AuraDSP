@@ -28,6 +28,8 @@ set(AURADSP_CORE_CXX_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_bassmono.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_haas.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_spatial.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/dsp/spatial/spatial_math.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/dsp/spatial/spatial_room.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_exciter.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_gate.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_psycho.cpp"

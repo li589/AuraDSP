@@ -14,95 +14,20 @@
 #include <cmath>
 #include <cstring>
 
-namespace {
+#include "dsp/spatial/spatial_math.h"
+#include "dsp/spatial/spatial_room.h"
 
-// kSpatSpk/kSpatItdLen/kSpatHistLen 在 handle 结构体（engine_internal.h）
-constexpr int kItdLen = auradsp_handle_s::kSpatItdLen;
-constexpr int kHistLen = auradsp_handle_s::kSpatHistLen;
-constexpr float kSpatDeg[5] = {-30.0f, 0.0f, 30.0f, -110.0f, 110.0f};
-constexpr int kSpatImgMax = 12;        // B3c 镜像源上限（1 阶 4 + 2 阶 8）
-constexpr float kSpatHeadR = 0.0875f;  // 头半径（m）
-constexpr float kSpatSoundC = 343.0f;  // 声速（m/s）
-constexpr float kPiF = 3.14159265358979f;
+// 本文件只保留渲染编排（虚拟 5.0 / 多声道双耳）；数学、HRTF 邻域与房间
+// 镜像源分别拆分到 dsp/spatial/ 下的独立模块（2026-12-17 空间升级 §4）。
+static constexpr int kItdLen = auradsp_handle_s::kSpatItdLen;
+static constexpr int kHistLen = auradsp_handle_s::kSpatHistLen;
+static constexpr int kSpatImgMax = 12;  // B3c 镜像源上限（与 spatial_room 一致）
+static constexpr float kSpatDeg[5] = {-30.0f, 0.0f, 30.0f, -110.0f, 110.0f};
+static constexpr float kPiF = 3.14159265358979f;
 
 static_assert(sizeof(kSpatDeg) / sizeof(kSpatDeg[0]) <=
                   auradsp_handle_s::kSpatSpk,
               "stereo speaker table must fit handle state");
-
-// 5.1/6.1/7.1 声道序 → 方位角由 layout_for 在 binaural 路径统一解析。
-
-inline float spat_clampf(float v, float lo, float hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-}
-
-inline float spat_wrap_deg(float deg) {
-    while (deg > 180.0f) deg -= 360.0f;
-    while (deg < -180.0f) deg += 360.0f;
-    return deg;
-}
-
-/* ENG-19 / BUG-S06：角度平滑必须走最短弧。直接对 ±180° 两侧的目标做线性
- * 平滑会让 179°→−179° 穿过 0° 扫一整圈（声像短暂乱转）。先把目标折到与
- * 当前值差最小的等价角，再插值。 */
-inline float spat_shortest_target(float current, float target) {
-    return current + spat_wrap_deg(target - current);
-}
-
-}  // namespace
-
-float spatial_itd_samples(float degrees, float sample_rate) {
-    const float absolute = fabsf(spat_wrap_deg(degrees));
-    const float folded = fminf(absolute, 180.0f - absolute);
-    const float th = folded * kPiF / 180.0f;
-    const float d = kSpatHeadR / kSpatSoundC * (th + sinf(th)) * sample_rate;
-    return spat_clampf(d, 0.0f, (float)(kItdLen - 1));
-}
-
-float spatial_far_ear_fc(float degrees) {
-    /* ENG-02: degrees in, degrees out. The old inline form divided by
-     * (110 * pi / 180) ~= 1.92, saturating the far-ear lowpass at
-     * 2500 Hz for any source beyond ~1.92 degrees off-axis. */
-    const float ax2 = spat_clampf(fabsf(degrees) / 110.0f, 0.0f, 1.0f);
-    return spat_clampf(8000.0f - 5500.0f * ax2, 1500.0f, 8000.0f);
-}
-
-void spatial_pinna_peak(float degrees, float far_weight,
-                        float* frequency, float* gain_db) {
-    const float t = spat_clampf((fabsf(degrees) - 75.0f) / 30.0f, 0.0f, 1.0f);
-    const float rear = t * t * (3.0f - 2.0f * t);
-    *frequency = 8200.0f + 2300.0f * rear;
-    *gain_db = 2.2f - 6.2f * rear - spat_clampf(far_weight, 0.0f, 1.0f);
-}
-
-
-/* RBJ peaking 系数（每块现算；fs 相关，控制线程无法预计算） */
-static inline void spat_peaking(float fs, float fc, float q, float dbg,
-                                float* b0, float* b1, float* b2, float* a1,
-                                float* a2) {
-    fc = spat_clampf(fc, 20.0f, fs * 0.45f);
-    const float w0 = 2.0f * kPiF * fc / fs;
-    const float c = cosf(w0), s = sinf(w0);
-    const float a = powf(10.0f, dbg / 40.0f);
-    const float alpha = s / (2.0f * q);
-    const float a0 = 1.0f + alpha / a;
-    *b0 = (1.0f + alpha * a) / a0;
-    *b1 = (-2.0f * c) / a0;
-    *b2 = (1.0f - alpha * a) / a0;
-    *a1 = (-2.0f * c) / a0;
-    *a2 = (1.0f - alpha / a) / a0;
-}
-
-/* DF1 biquad；state = {x1,x2,y1,y2} */
-static inline float spat_bq(float* st, float b0, float b1, float b2,
-                            float a1, float a2, float x) {
-    const float y = b0 * x + b1 * st[0] + b2 * st[1]
-                    - a1 * st[2] - a2 * st[3];
-    st[1] = st[0];
-    st[0] = x;
-    st[3] = st[2];
-    st[2] = y;
-    return y;
-}
 
 static inline float spat_read_delay(const float* ring, int pos, float delay) {
     const int di = (int)delay;
@@ -177,17 +102,7 @@ static inline void spat_render_source(auradsp_handle h, int source, float m,
 
 
 /* ---- B3b：早期反射全通扩散 ------------------------------------------------
- * Schroeder 全通：H(z)=(-g+z^-D)/(1-gz^-D)，幅频恒为 1，只改相位/瞬态。
- * 左右耳使用不同延迟，降低双耳相关；两级串联避免单级扩散不足。 */
-static inline float spat_ap_tick(float* buf, int& pos, int len, float g,
-                                 float x) {
-    const float z = buf[pos];
-    const float y = z - g * x;
-    buf[pos] = x + g * y;
-    if (++pos >= len) pos = 0;
-    return y;
-}
-
+ * Schroeder 全通（实现在 spatial_math.h）：左右耳不同延迟、两级串联。 */
 static inline void spat_decorrelate(auradsp_handle h, float fs,
                                     float* l, float* r) {
     static const float kMsL[2] = {1.7f, 3.1f};
@@ -207,68 +122,6 @@ static inline void spat_decorrelate(auradsp_handle h, float fs,
         *r = spat_ap_tick(h->spat_ap_buf[1][stage], h->spat_ap_pos[1][stage],
                           nr, g, *r);
     }
-}
-
-/* ---- B3c：矩形房间镜像源早期反射 -----------------------------------------
- * 2 阶 shoebox：虚拟声源置于听者正前 dSrc（反射总线为 mono send，单源
- * 近似；逐源镜像留待 HRIR/对象阶段），镜像到 ±x/±y 墙（1 阶）及
- * 二次像（同轴 + 对角，2 阶）。每块由 room（房间尺寸 + 墙面反射率）与
- * head（头朝向）解出 tap 列表：延迟 = 镜像源距离 / 声速；方位经头旋转后
- * 用连续头影（near/far）给出左右耳增益。
- * 与直达声共用同一坐标系与 history 延迟线；room=0 时无反射。
- * 镜像 x 严格对称 → head=0 时左右耳能量对等（mono 兼容）。 */
-int spat_image_taps(float fs, float room, float head,
-                    SpatialImageTap* taps, int cap) {
-    if (room <= 0.0005f || cap <= 0) return 0;
-    const float hx = 0.8f + 1.7f * room;   // 房间半宽（m）
-    const float hy = 1.2f + 2.3f * room;   // 房间半深（m）
-    const float ey = 1.5f;                 // 虚拟声源前向距离（m）
-    const float refl = 0.5f + 0.4f * room; // 墙面反射率
-    const float roomG = room;              // room=0 时整体静音
-
-    float ix[kSpatImgMax];
-    float iy[kSpatImgMax];
-    int ord[kSpatImgMax];
-    int n = 0;
-    // 1 阶：左右墙、前后墙
-    ix[n] = 2.0f * hx;  iy[n] = ey;  ord[n++] = 1;
-    ix[n] = -2.0f * hx; iy[n] = ey;  ord[n++] = 1;
-    ix[n] = 0.0f; iy[n] = 2.0f * hy - ey;  ord[n++] = 1;
-    ix[n] = 0.0f; iy[n] = -2.0f * hy - ey; ord[n++] = 1;
-    // 2 阶同轴
-    ix[n] = 4.0f * hx;  iy[n] = ey;  ord[n++] = 2;
-    ix[n] = -4.0f * hx; iy[n] = ey;  ord[n++] = 2;
-    ix[n] = 0.0f; iy[n] = 4.0f * hy + ey;  ord[n++] = 2;
-    ix[n] = 0.0f; iy[n] = ey - 4.0f * hy; ord[n++] = 2;
-    // 2 阶对角
-    for (int sx = -1; sx <= 1; sx += 2) {
-        for (int sy = -1; sy <= 1; sy += 2) {
-            ix[n] = (float)sx * 2.0f * hx;
-            iy[n] = (float)sy * 4.0f * hy + ey;
-            ord[n++] = 2;
-        }
-    }
-
-    int m = 0;
-    for (int k = 0; k < n && m < cap; ++k) {
-        const float dist = sqrtf(ix[k] * ix[k] + iy[k] * iy[k]);
-        int off = (int)(dist / kSpatSoundC * fs + 0.5f);
-        if (off < 1) off = 1;
-        if (off >= kHistLen) off = kHistLen - 1;
-        const float az = spat_wrap_deg(
-            atan2f(ix[k], iy[k]) * 180.0f / kPiF - head);
-        const float s = sinf(az * kPiF / 180.0f);
-        float gl = 1.0f, gr = 1.0f;
-        if (s > 0.0f) gl = 1.0f - 0.5f * s;   // 声源偏右 → 右近左远
-        else gr = 1.0f - 0.5f * (-s);
-        const float rp = (ord[k] >= 2) ? refl * refl : refl;
-        const float g = roomG * rp / (dist < 0.5f ? 0.5f : dist);
-        taps[m].off = off;
-        taps[m].gL = g * gl;
-        taps[m].gR = g * gr;
-        ++m;
-    }
-    return m;
 }
 
 /* 开关切换 / 拓扑变更时调用：清空全部 RT 状态，避免残留瞬态。
