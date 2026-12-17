@@ -654,11 +654,13 @@ typedef struct
 	float z2_AR[(NUMPTS - 1) * MAXSECTIONS];
 	float overallGain;
 	char sec[NUMPTS - 1];
-	/* [PATCHED-AuraDSP P-072] IIR 系数影子集（B 集；A 集即上方原生
-	 * 字段）。控制线程只写非活动集，写满后由 eq_publish_iir 在
-	 * P-064 同款守卫满足时原子翻转 iirActive 发布；RT 在块首一次
-	 * 性载入活动集指针/步长、块内只读，杜绝系数撕裂。z1/z2 状态
-	 * 两集共享（换代不清状态，与既有系数更新语义一致）。 */
+	/* [PATCHED-AuraDSP P-090] IIR 系数三集（A 集 = 上方原生字段，
+	 * B = S 后缀，T = T 后缀）。T9（2026-12-17）把 P-072 的双集扩为
+	 * 三集：RT 块首记录本块实际载入的集（iirRtSet），控制侧只写
+	 * 「非活动且非 RT 在途集」的安全集；这样同一块内连续两次改曲线
+	 * 也不会改写 RT 正在读的退役集。写满后由 eq_publish_iir 在
+	 * P-064 同款守卫满足时原子发布 iirPendingSet；RT 块首一次性
+	 * 载入活动集，块内只读。z1/z2 状态三集共享（换代不清状态）。 */
 	float c1S[(NUMPTS - 1) * MAXSECTIONS];
 	float c2S[(NUMPTS - 1) * MAXSECTIONS];
 	float d0S[(NUMPTS - 1) * MAXSECTIONS];
@@ -666,7 +668,16 @@ typedef struct
 	float overallGainS;
 	int nSecS;
 	char secS[NUMPTS - 1];
-	volatile long iirActive;	/* 0 = A 集，1 = B 集 */
+	float c1T[(NUMPTS - 1) * MAXSECTIONS];
+	float c2T[(NUMPTS - 1) * MAXSECTIONS];
+	float d0T[(NUMPTS - 1) * MAXSECTIONS];
+	float d1T[(NUMPTS - 1) * MAXSECTIONS];
+	float overallGainT;
+	int nSecT;
+	char secT[NUMPTS - 1];
+	volatile long iirActive;	/* 0 = A 集，1 = B 集，2 = T 集 */
+	volatile long iirPendingSet;	/* 已写满、待发布的集索引 */
+	volatile long iirRtSet;		/* RT 本块实际载入的集（控制侧安全选集用） */
 	volatile long iirSwapProc;	/* 上次发布时的 convProcCount 快照 */
 	char iirPending;		/* 影子集已写满、待发布 */
 } MultimodalEQ;

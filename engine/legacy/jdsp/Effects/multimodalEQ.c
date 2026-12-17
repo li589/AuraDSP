@@ -5,6 +5,13 @@
 #include <float.h>
 #include "../jdsp_header.h"
 
+/* [PATCHED-AuraDSP P-090] T9 test-only gate: the concurrency test holds
+ * the RT block after it has loaded its IIR set, then performs two rapid
+ * control updates and proves the set the RT is reading was not rewritten.
+ * Stays 0 in production (single predictable branch). */
+volatile long auraEqTestGate = 0;
+volatile long auraEqTestGateEntered = 0;
+
 /* [PATCHED-AuraDSP P-064] RT 在途计数与活动指针的原子发布。 */
 static long eq_inflight_inc(volatile long *p)
 {
@@ -64,6 +71,24 @@ static void eq_iir_active_store(JamesDSPLib *jdsp, long idx)
 	__atomic_store_n(&jdsp->mEQ.iirActive, idx, __ATOMIC_RELEASE);
 #endif
 }
+
+/* [PATCHED-AuraDSP P-090] 任意 long 字段的原子写（iirRtSet/iirPendingSet）。 */
+static void eq_iir_long_store(volatile long *p, long v)
+{
+#ifdef _WIN32
+	_InterlockedExchange(p, v);
+#else
+	__atomic_store_n(p, v, __ATOMIC_RELEASE);
+#endif
+}
+static long eq_iir_rt_load(JamesDSPLib *jdsp)
+{
+	return eq_counter_load(&jdsp->mEQ.iirRtSet);
+}
+static void eq_iir_rt_store(JamesDSPLib *jdsp, long idx)
+{
+	eq_iir_long_store(&jdsp->mEQ.iirRtSet, idx);
+}
 /* [PATCHED-AuraDSP P-072] 发布已写满的影子集：守卫与 eq_refresh_fir
  * 相同——RT 在途且自上次发布以来未跑满 1 块时延后（iirPending 保持
  * 置位），由下一次 AxisInterpolation 或 Enable 重试，绝不改写 RT
@@ -76,7 +101,8 @@ static int eq_publish_iir(JamesDSPLib *jdsp)
 	const long procCount = eq_counter_load(&jdsp->mEQ.convProcCount);
 	if (inFlight != 0 && procCount - jdsp->mEQ.iirSwapProc < 1)
 		return 0;
-	eq_iir_active_store(jdsp, 1 - eq_iir_active_load(jdsp));
+	/* P-090：发布的是写侧显式选定的 pendingSet（不再由 1-active 推断）。 */
+	eq_iir_active_store(jdsp, jdsp->mEQ.iirPendingSet);
 	jdsp->mEQ.iirSwapProc = procCount;
 	jdsp->mEQ.iirPending = 0;
 	return 1;
@@ -129,7 +155,16 @@ void MultimodalEqualizerConstructor(JamesDSPLib *jdsp)
 	memset(jdsp->mEQ.secS, 0, sizeof(jdsp->mEQ.secS));
 	jdsp->mEQ.overallGainS = jdsp->mEQ.overallGain;
 	jdsp->mEQ.nSecS = jdsp->mEQ.nSec;
+	memset(jdsp->mEQ.c1T, 0, sizeof(jdsp->mEQ.c1T));
+	memset(jdsp->mEQ.c2T, 0, sizeof(jdsp->mEQ.c2T));
+	memset(jdsp->mEQ.d0T, 0, sizeof(jdsp->mEQ.d0T));
+	memset(jdsp->mEQ.d1T, 0, sizeof(jdsp->mEQ.d1T));
+	memset(jdsp->mEQ.secT, 0, sizeof(jdsp->mEQ.secT));
+	jdsp->mEQ.overallGainT = jdsp->mEQ.overallGain;
+	jdsp->mEQ.nSecT = jdsp->mEQ.nSec;
 	jdsp->mEQ.iirActive = 0;
+	jdsp->mEQ.iirPendingSet = 0;
+	jdsp->mEQ.iirRtSet = 0;
 	jdsp->mEQ.iirSwapProc = -2;
 	jdsp->mEQ.iirPending = 0;
 	float *kDelta = (float*)malloc(jdsp->mEQ.instance.filterLen * sizeof(float));
@@ -324,18 +359,37 @@ void MultimodalEqualizerAxisInterpolation(JamesDSPLib *jdsp, int interpolationMo
 		/* [PATCHED-AuraDSP P-072] 只写非活动影子集（A/B 由 iirActive
 		 * 决定），写满后置 iirPending 并尝试原子发布；RT 块内只读
 		 * 活动集，控制线程的逐系数改写不再与 RT 逐样本读取相撞。 */
-		const long target = 1 - eq_iir_active_load(jdsp);
-		float *tc1 = target ? jdsp->mEQ.c1S : jdsp->mEQ.c1;
-		float *tc2 = target ? jdsp->mEQ.c2S : jdsp->mEQ.c2;
-		float *td0 = target ? jdsp->mEQ.d0S : jdsp->mEQ.d0;
-		float *td1 = target ? jdsp->mEQ.d1S : jdsp->mEQ.d1;
-		char *tsec = target ? jdsp->mEQ.secS : jdsp->mEQ.sec;
-		float *tOverall = target ? &jdsp->mEQ.overallGainS
-					 : &jdsp->mEQ.overallGain;
-		if (target)
-			jdsp->mEQ.nSecS = nSec;
-		else
-			jdsp->mEQ.nSec = nSec;
+		/* P-090（T9）：三集安全选集。排除活动集；若 RT 在途，再排除它
+		 * 本块实际载入的 iirRtSet。三集至多排除两个 ⇒ 必有安全集。 */
+		const long activeSet = eq_iir_active_load(jdsp);
+		const long rtSet = eq_iir_rt_load(jdsp);
+		const long inFlight = eq_counter_load(&jdsp->mEQ.convInFlight);
+		long target = -1;
+		for (long s = 0; s < 3; ++s)
+		{
+			if (s == activeSet) continue;
+			if (inFlight != 0 && s == rtSet) continue;
+			target = s;
+			break;
+		}
+		if (target < 0) return;   /* 结构上不可达（3 集）；防御性放弃本次更新 */
+		float *c1sets[3] = { jdsp->mEQ.c1, jdsp->mEQ.c1S, jdsp->mEQ.c1T };
+		float *c2sets[3] = { jdsp->mEQ.c2, jdsp->mEQ.c2S, jdsp->mEQ.c2T };
+		float *d0sets[3] = { jdsp->mEQ.d0, jdsp->mEQ.d0S, jdsp->mEQ.d0T };
+		float *d1sets[3] = { jdsp->mEQ.d1, jdsp->mEQ.d1S, jdsp->mEQ.d1T };
+		char *secsets[3] = { jdsp->mEQ.sec, jdsp->mEQ.secS, jdsp->mEQ.secT };
+		float *gainsets[3] = { &jdsp->mEQ.overallGain,
+				       &jdsp->mEQ.overallGainS,
+				       &jdsp->mEQ.overallGainT };
+		int *nsecsets[3] = { &jdsp->mEQ.nSec, &jdsp->mEQ.nSecS,
+				     &jdsp->mEQ.nSecT };
+		float *tc1 = c1sets[target];
+		float *tc2 = c2sets[target];
+		float *td0 = d0sets[target];
+		float *td1 = d1sets[target];
+		char *tsec = secsets[target];
+		float *tOverall = gainsets[target];
+		*nsecsets[target] = nSec;
 		/*double fs = 48000;
 		double MIN_FREQ = 21;
 		double MAX_FREQ = 20000;
@@ -369,6 +423,7 @@ void MultimodalEqualizerAxisInterpolation(JamesDSPLib *jdsp, int interpolationMo
 			}
 			//printf("nSec: %d\n", tsec[i]);
 		}
+		jdsp->mEQ.iirPendingSet = target;
 		jdsp->mEQ.iirPending = 1;
 		eq_publish_iir(jdsp);
 	}
@@ -417,15 +472,36 @@ void MultimodalEqualizerProcess(JamesDSPLib *jdsp, size_t n)
 		 * 步长、段数、总增益），块内只读该集；控制线程并发改写只落
 		 * 在非活动影子集，发布经 iirActive 原子翻转在本块首生效。
 		 * z1/z2 状态两集共享、按活动集步长索引（换代不清状态）。 */
-		const long setB = eq_iir_active_load(jdsp);
-		const float *c1 = setB ? jdsp->mEQ.c1S : jdsp->mEQ.c1;
-		const float *c2 = setB ? jdsp->mEQ.c2S : jdsp->mEQ.c2;
-		const float *d0 = setB ? jdsp->mEQ.d0S : jdsp->mEQ.d0;
-		const float *d1 = setB ? jdsp->mEQ.d1S : jdsp->mEQ.d1;
-		const char *sec = setB ? jdsp->mEQ.secS : jdsp->mEQ.sec;
-		const int nSec = setB ? jdsp->mEQ.nSecS : jdsp->mEQ.nSec;
-		const float overallGain = setB ? jdsp->mEQ.overallGainS
-					       : jdsp->mEQ.overallGain;
+		/* P-090（T9）：块首载入活动集并发布给控制侧；三集中只读本集。 */
+		const long set = eq_iir_active_load(jdsp);
+		eq_iir_rt_store(jdsp, set);
+		/* T9 test-only gate（生产恒 0）：让测试在 RT 已载入集合、样本
+		 * 循环尚未开始时插入两次快速控制更新。 */
+		while (auraEqTestGate)
+			auraEqTestGateEntered = 1;
+		auraEqTestGateEntered = 0;
+		const float *c1 = set == 0 ? jdsp->mEQ.c1
+					  : set == 1 ? jdsp->mEQ.c1S
+						     : jdsp->mEQ.c1T;
+		const float *c2 = set == 0 ? jdsp->mEQ.c2
+					  : set == 1 ? jdsp->mEQ.c2S
+						     : jdsp->mEQ.c2T;
+		const float *d0 = set == 0 ? jdsp->mEQ.d0
+					  : set == 1 ? jdsp->mEQ.d0S
+						     : jdsp->mEQ.d0T;
+		const float *d1 = set == 0 ? jdsp->mEQ.d1
+					  : set == 1 ? jdsp->mEQ.d1S
+						     : jdsp->mEQ.d1T;
+		const char *sec = set == 0 ? jdsp->mEQ.sec
+					  : set == 1 ? jdsp->mEQ.secS
+						     : jdsp->mEQ.secT;
+		const int nSec = set == 0 ? jdsp->mEQ.nSec
+					 : set == 1 ? jdsp->mEQ.nSecS
+						    : jdsp->mEQ.nSecT;
+		const float overallGain = set == 0
+			? jdsp->mEQ.overallGain
+			: set == 1 ? jdsp->mEQ.overallGainS
+				   : jdsp->mEQ.overallGainT;
 		for (size_t smp = 0; smp < n; smp++)
 		{
 			float x1 = jdsp->tmpBuffer[0][smp];

@@ -2090,3 +2090,21 @@ yquist * 0.999，
 `convolver.ready/ir.frames/ir.channels` 清零、输出有限；旧 arm 1–3 用例
 （未触碰保留）继续全绿。
 
+## P-090 jdsp/Effects/multimodalEQ.c + jdsp_header.h — IIR 系数三集与安全选集（2026-12-17）
+
+**动机**（T9，owner 裁定 B）：P-072 的双集发布在同一音频块内连续两次改曲线时，
+第二次写侧按 `1 - active` 选目标，可能命中 RT 正在读的退役集——系数撕裂/瞬态
+尖峰。单靠「发布后跑满 1 块」的时间守卫无法覆盖同块内两次写。
+
+**改动**：
+- `MultimodalEQ` 扩为三套 IIR 系数集（A 原生 / B `*S` / T `*T`），新增
+  `iirPendingSet`（写侧显式待发布集）与 `iirRtSet`（RT 块首记录的实载集）。
+- 写侧选集排除活动集；`convInFlight != 0` 时再排除 `iirRtSet`。三集至多排除
+  两个，必有安全目标；写满后 `iirPendingSet=target` 并 `iirPending=1`。
+- `eq_publish_iir` 发布 `iirPendingSet`（不再由 `1-active` 推断）。
+- RT 块首一次性载入活动集并记录 `iirRtSet`，块内只读。
+- 测试门 `auraEqTestGate`/`auraEqTestGateEntered`（生产恒 0）供确定性回归：
+  持住已载入集的 RT 块，连续两次控制更新，断言在途集字节未变。
+
+**验收**：`multimodal_eq_concurrency_test race_iir_set` 全绿；既有
+frozen/race/race_iir/iir_st 全绿；`smoke_iir_shadow_contract` 三集契约全绿。
