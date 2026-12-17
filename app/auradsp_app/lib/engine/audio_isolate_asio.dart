@@ -65,9 +65,17 @@ String serializeAsioParamPayload(
       !order.contains('=')) {
     parts.add('graph.order=$order');
   }
+  final mbEnabled = (mirror['comp.mb_enable']?.value ?? 0) != 0;
   final ids = mirror.keys.toList()..sort();
   for (final id in ids) {
     final e = mirror[id]!;
+    // P2：ASIO 参数块容量固定。MB 关闭时 50 个 band 参数引擎不消费，
+    // 全部省略；MB 开启时只发偏离工厂默认的段参数，默认值由引擎持有。
+    // 否则 50 键会把 graph/会话尾部挤出 cap（APP1-64）。
+    if (id.startsWith('comp.band') &&
+        (!mbEnabled || _isDefaultCompBandValue(id, e.value))) {
+      continue;
+    }
     if (!e.value.isFinite) continue;
     final value = id == 'channels.count' && effectiveChannels != null
         ? effectiveChannels.toDouble()
@@ -79,6 +87,26 @@ String serializeAsioParamPayload(
     }
   }
   return parts.join(';');
+}
+
+bool _isDefaultCompBandValue(String id, double v) {
+  final m = RegExp(r'comp\.band\d+\.(\w+)$').firstMatch(id);
+  if (m == null) return false;
+  switch (m.group(1)) {
+    case 'threshold':
+      return v == -18.0;
+    case 'ratio':
+      return v == 4.0;
+    case 'attack':
+    case 'release':
+      return v == 0.14;
+    case 'enable':
+      return v == 1.0;
+    case 'solo':
+    case 'mute':
+      return v == 0.0;
+  }
+  return false;
 }
 
 /// 载荷装进参数块的结果（APP1-64）：bytes 是真正写进块的字节，dropped

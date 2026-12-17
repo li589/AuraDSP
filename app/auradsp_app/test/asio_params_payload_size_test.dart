@@ -97,6 +97,18 @@ Map<String, _Entry> _schemaWide() {
     dynamic['stereo.band$i'] = (isFloat: true, value: _f32(0.7));
   }
   out.addAll(dynamic);
+  // P2：上界测试要用“MB 开 + 段参数非默认”才能把 50 个 band 键计入载荷；
+  // 生产序列化在 MB 关闭/默认值时省略它们（容量保护）。
+  out['comp.mb_enable'] = (isFloat: false, value: 1.0);
+  for (var b = 1; b <= 7; b++) {
+    out['comp.band$b.threshold'] = (isFloat: true, value: _f32(-17.0));
+    out['comp.band$b.ratio'] = (isFloat: true, value: _f32(5.0));
+    out['comp.band$b.attack'] = (isFloat: true, value: _f32(0.15));
+    out['comp.band$b.release'] = (isFloat: true, value: _f32(0.15));
+    out['comp.band$b.enable'] = (isFloat: false, value: 0.0);
+    out['comp.band$b.solo'] = (isFloat: false, value: 1.0);
+    out['comp.band$b.mute'] = (isFloat: false, value: 1.0);
+  }
   return out;
 }
 

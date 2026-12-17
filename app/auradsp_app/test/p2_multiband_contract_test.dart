@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:auradsp_app/core/param_schema.dart';
 import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/engine/apo_param_index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _read(String rel) => File(rel).readAsStringSync();
@@ -28,10 +29,16 @@ void main() {
     final shared = _read('../../core/desktop/windows-drivers/03_system_apo/ApoShared.h');
     final dart = _read('lib/engine/apo_param_index.dart');
     expect(shared, contains('#define APO_PARAMS_VERSION 13u'));
-    expect(h, contains('APO_NUM_PARAM_COUNT 400'));
-    expect(dart, contains('const int kApoNumParamCount = 400;'));
-    expect(dart, contains("'comp.mb_enable': 350"));
-    expect(dart, contains("'comp.band7.mute': 399"));
+    expect(h, contains('APO_PARAM_BLOCK_VERSION 13'));
+    expect(dart, contains('const int kApoParamBlockVersion = 13;'));
+    // 段参数必须紧跟 sc_hpf 连续追加；不硬编码绝对槽位，避免其它模块
+    // 在 comp 之前追加参数时误报。
+    final sc = kApoNumParamIndex['comp.sc_hpf']!;
+    final mb = kApoNumParamIndex['comp.mb_enable']!;
+    final last = kApoNumParamIndex['comp.band7.mute']!;
+    expect(mb, sc + 1);
+    expect(last, mb + 49);
+    expect(kApoNumParamCount, greaterThanOrEqualTo(last + 1));
   });
 
   test('Dart registry exposes exactly 49 band specs plus mb switch', () {

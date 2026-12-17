@@ -539,7 +539,12 @@ void main() {
       if (pruned.isNotEmpty) {
         debugPrintS('gen ${factory.name}: pruned orphan keys $pruned');
       }
-      merged['comp'] = factory.comp;
+      // P2：comp 基线含 mb_enable/7 段参数；出厂 override 只覆盖它显式
+      // 声明的键，不能整段替换而丢掉新键。
+      merged['comp'] = _deepMerge(
+        base['comp'] as Map<String, dynamic>,
+        factory.comp,
+      );
       if (factory.extra.isNotEmpty) {
         final withExtra = _deepMerge(merged, factory.extra);
         merged
