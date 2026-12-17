@@ -2233,3 +2233,7 @@ attack/release/enable/solo/mute。
 **验收**：`dsp_boundary_compressor` 逐段 threshold/ratio、mute/disable/solo
 断言；`smoke_comp` MB 默认/roundtrip；`smoke_apo_param_layout` v13/400；
 `param_contract` 25 项全绿。
+
+**残留风险**：真实音频 smoke 中 MB 开关置 1 后 60Hz/1kHz 仍输出 0.5，
+与 detector 级 `CompressorDetectorGainDb` 断言不一致——MB 音频路径激活
+仍未证实；P2 不得视为可发布完成。

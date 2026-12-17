@@ -1085,6 +1085,22 @@ void test_compressor() {
     apply_comp(identity.get());
     Check(std::fabs(identity->jdsp.compActive[0]->scHpf - 120.0f) < 1e-6f,
           "compressor commit must publish sidechain HPF");
+    identity->p.comp_mb_enable.store(1);
+    identity->p.comp_band_thr[0].store(-48.0f);
+    identity->p.comp_band_ratio[0].store(20.0f);
+    identity->p.comp_band_enable[0].store(1);
+    apply_comp(identity.get());
+    Check(identity->jdsp.compActive[0]->mbEnabled == 1 &&
+          std::fabs(identity->jdsp.compActive[0]->bands[0].thresholdDb + 48.0f) < 1e-6f,
+          "compressor commit must publish MB enable and band threshold");
+    Check(identity->jdsp.compActive[0]->bands[0].enable == 1,
+          "MB band must be enabled by default");
+    Check(CompressorBandIndex(identity->jdsp.compActive[0], 1) == 0,
+          "MB detector bin 1 must map to band 0");
+    Check(identity->jdsp.compActive[0]->bandAnySolo == 0,
+          "MB default must have no solo band");
+    Check(std::fabs(CompressorDetectorGainDb(identity->jdsp.compActive[0], 1, -6.0f)) > 0.0f,
+          "MB active band must compress at 100Hz detector");
     JamesDSPFree(&identity->jdsp);
     JamesDSPGlobalMemoryDeallocation();
 }
