@@ -180,18 +180,43 @@ extension StateSession on AppModel {
 
   void scheduleAutoSave() {
     if (_testing || _isReplayingSession) return;
+    // 清除会话/恢复默认之后的第一次真实编辑恢复持久化；在此之前
+    // 退出保存被抑制，保证「下次启动使用默认设置」。
+    _sessionSaveSuppressed = false;
     _lastEditAt = DateTime.now().millisecondsSinceEpoch;
     _debounceSaveTimer?.cancel();
     _debounceSaveTimer = Timer(
       Duration(milliseconds: config.autoSaveDebounceMs),
       () {
-        SessionMemory.save(this);
+        saveSessionNow();
         // 决策 #4：参数风暴平息后防抖回读引擎，全量 getParams 对账。
         // 与 setParam 同端口 FIFO —— 读到的必含此前全部改动，无同端竞态。
         scheduleReadback();
       },
     );
   }
+
+  /// 会话落盘统一入口：失败不再静默（磁盘满/只读时调试流可见）。
+  bool saveSessionNow() {
+    final ok = SessionMemory.save(this);
+    if (!ok && !_testing) {
+      dbgLog('[session] save failed: $SessionMemory.sessionPath');
+    }
+    return ok;
+  }
+
+  /// 清除会话记忆（UI 入口）：取消防抖写盘并抑制退出保存，直到用户
+  /// 下一次真实编辑。仅清静态记忆文件不够——dispose 会把当前状态写回。
+  void clearSessionMemory() {
+    _debounceSaveTimer?.cancel();
+    _debounceSaveTimer = null;
+    _sessionSaveSuppressed = true;
+    SessionMemory.clear();
+    _notifyUi();
+  }
+
+  /// 测试探针：清除/恢复默认后的退出保存抑制状态。
+  bool get sessionSaveSuppressedForTesting => _sessionSaveSuppressed;
 
   /// 模式/管线类变更的统一落盘（第五轮 S1）：config + 会话快照同刷。
   ///
@@ -233,8 +258,8 @@ extension StateSession on AppModel {
   /// 测试（_testing）可直呼。
   bool evaluatePresetDirty() {
     final fp = PresetLibrary.fingerprintOf(this);
-    final dirty =
-        appliedPresetFingerprint != null && fp != appliedPresetFingerprint;
+    final dirty = presetPartiallyApplied ||
+        (appliedPresetFingerprint != null && fp != appliedPresetFingerprint);
     if (dirty != presetDirty) {
       presetDirty = dirty;
       _notifyUi();
@@ -247,6 +272,9 @@ extension StateSession on AppModel {
   Future<void> replaySessionToEngine() async {
     _isReplayingSession = true;
     try {
+      // 非 setParam 命令与一次性资源：新 isolate/新 HAL 实例都必须重放。
+      send({'cmd': 'source51', 'value': source51Mode});
+
       // 0. 输入门控（总增益与声道平衡）
       setFloat(ParamId.inputGain, inputGain);
       setFloat(ParamId.inputBalance(1), inputBalanceL);
@@ -258,9 +286,11 @@ extension StateSession on AppModel {
       setInt('channels.mode', channelsMode);
       setInt('channels.upmix_fill', channelsUpmixFill);
       setInt('channels.countMode', channelsCountMode);
-      if (channelsCountMode == 1) {
+      // layout=1 需要 8ch + 离散；也保证 layout 在 count/mode 之后下发。
+      if (channelsCountMode == 1 || channelsLayout == 1) {
         setInt('channels.count', channelsCount);
       }
+      setInt(ParamId.channelsLayout, channelsLayout);
 
       // 1. 下发全量基础开关与数值
       setInt('bass.enable', bassOn ? 1 : 0);
@@ -271,31 +301,12 @@ extension StateSession on AppModel {
       // 用 setInt 而非 setBassMode：引擎 hook 会先应用模式配方，本方法
       // 随后恢复显式 harmonics/harmonicblend，保存的显式值最终获胜。
       setInt('bass.mode', bassMode);
-      // 声场（v1.2）：开关位独立后，直发 bypass _mirror（旧 setFloat 会把
-      // UI 的 mix/band 回写冲掉）；关闭时下发 0，UI 值保留。开时与旧行为一致。
-      final stereoK = stereoOn ? 1.0 : 0.0;
-      _markSent('stereo.mix');
-      send({
-        'cmd': 'setParam',
-        'id': 'stereo.mix',
-        'value': stereoMix * stereoWidenMax * stereoK,
-        'isFloat': true,
-      });
+      // 声场走唯一 canonical 写入路径（含 stereo.enable；手写清单此前漏它，
+      // 引擎默认 enable=0，重启后扩展开关静默失效并被回读反写）。
+      _pushStereoChain();
       // APP1-07：bandUsed 关闭态也要显式下发；只在 true 时发会让
       // 引擎停在默认/旧值，与 UI 镜像分叉。
       setInt('stereo.bandUsed', stereoBandUsed ? 1 : 0);
-      if (stereoBandUsed) {
-        for (var i = 0; i < 5; i++) {
-          final bandId = 'stereo.band${i + 1}';
-          _markSent(bandId);
-          send({
-            'cmd': 'setParam',
-            'id': bandId,
-            'value': stereoBands[i] * stereoK,
-            'isFloat': true,
-          });
-        }
-      }
       setInt('tube.enable', tubeOn ? 1 : 0);
       setFloat('tube.gain', tubeGain);
       // P-011：电子管音色/混合/补偿
@@ -340,7 +351,18 @@ extension StateSession on AppModel {
       setFloat(ParamId.spatialMix, spatialMix);
       setFloat(ParamId.spatialElevation, spatialElevation);
       setInt(ParamId.spatialBinaural, spatialBinaural ? 1 : 0);
+      setInt(ParamId.spatialOutput, spatialOutput);
+      setFloat(ParamId.spatialDistance, spatialDistance);
+      setFloat(ParamId.spatialLateSend, spatialLateSend);
+      setFloat(ParamId.spatialMotionSpeed, spatialMotionSpeed);
+      setInt(ParamId.spatialMotion, spatialMotion);
+      // HRIR profile 是引擎实例资源：isolate 重启/新 HAL 实例必须重新上传，
+      // 不能依赖构造期一次性闸门。
+      await restoreSavedHrtfProfile(force: true);
+      setInt(ParamId.spatialHrtf, spatialHrtf ? 1 : 0);
       setFloat(ParamId.spatialHeadAzim, spatialHeadAzim);
+      setFloat(ParamId.spatialHeadPitch, spatialHeadPitch);
+      setFloat(ParamId.spatialHeadRoll, spatialHeadRoll);
       setInt(ParamId.spatialHeadTrack, spatialHeadTrack ? 1 : 0);
       _syncHeadTracker();
       setInt(ParamId.exciterEnable, exciterOn ? 1 : 0);
@@ -509,6 +531,15 @@ extension StateSession on AppModel {
         setGraphOrder(graphOrder!);
       }
 
+      // 每效果通道掩码：此前手写清单全漏，重启后引擎回 0xFF「全通道」，
+      // UI 仍显示用户掩码（无声分叉）。按注册表全量补发，避免再手写漏项。
+      for (final spec in ParamRegistry.byId.values) {
+        if (!spec.id.endsWith('.channels')) continue;
+        if (spec.isSessionOnly) continue;
+        final value = spec.read(this);
+        if (value is int) setInt(spec.id, value);
+      }
+
       if (savedPluginPdc) {
         send({'cmd': 'pluginSetPdc', 'pdc': true});
       }
@@ -588,31 +619,53 @@ extension StateSession on AppModel {
 
   // ---- 用户预设 / 主题 / 本地化 / 采样率 ----
 
-  bool saveAsUserPreset(
+  /// 返回实际落盘名（与出厂同名时会自动加 `(2)`/`(3)`）；失败返回 null。
+  String? saveAsUserPreset(
     String name, {
     String category = 'Custom',
     String description = '',
   }) {
+    final resolved = PresetLibrary.resolveSaveName(name);
     final preset = PresetLibrary.snapshot(
       this,
-      name: name,
+      name: resolved,
       category: category,
       description: description,
     );
     final ok = PresetLibrary.saveUserPreset(preset);
     if (ok) {
-      activePresetName = name;
+      activePresetName = resolved;
       // 保存即锚定（决策 #3）：当前状态 = 该预设内容，脏标记归零。
       appliedPresetFingerprint = PresetLibrary.fingerprintOf(this);
       presetDirty = false;
+      presetPartiallyApplied = false;
     }
     _notifyUi();
     scheduleAutoSave();
-    return ok;
+    return ok ? resolved : null;
   }
 
-  void loadPreset(AuraPreset preset) {
-    PresetLibrary.apply(this, preset);
+  /// 返回被跳过（部分应用）的节数；>0 时面板必须提示而非谎报「已载入」。
+  int loadPreset(AuraPreset preset) {
+    final skipped = PresetLibrary.apply(this, preset);
+    if (skipped > 0) {
+      // 部分应用不是「干净应用」：保留名字但标记脏，预设面板不高亮。
+      presetPartiallyApplied = true;
+      presetDirty = true;
+    }
+    _notifyUi();
+    scheduleAutoSave();
+    return skipped;
+  }
+
+  /// 删除预设成功后清除其活跃身份/锚点；否则会话继续持久化一个已不存在
+  /// 的名字，面板也失去「当前应用」语义。
+  void forgetActivePresetIf(String name) {
+    if (activePresetName != name) return;
+    activePresetName = null;
+    appliedPresetFingerprint = PresetLibrary.fingerprintOf(this);
+    presetDirty = false;
+    presetPartiallyApplied = false;
     _notifyUi();
     scheduleAutoSave();
   }
@@ -666,7 +719,7 @@ extension StateSession on AppModel {
     }
     ConfigManager.save(config);
     if (enable) {
-      SessionMemory.save(this);
+      saveSessionNow();
     } else {
       SessionMemory.clear();
     }

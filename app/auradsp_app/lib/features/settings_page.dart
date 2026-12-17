@@ -21,7 +21,6 @@ import '../core/config.dart';
 import '../core/debug/debug_trace.dart';
 import '../core/design.dart';
 import '../core/path_memory.dart';
-import '../core/session_memory.dart';
 import '../core/notice.dart';
 import '../core/state.dart';
 import '../core/theme.dart';

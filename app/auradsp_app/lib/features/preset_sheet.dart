@@ -317,7 +317,13 @@ class _PresetSheetState extends State<PresetSheet> {
           borderRadius: BorderRadius.circular(AuraRadius.sm),
           hoverColor: p.accent.withValues(alpha: 0.08),
           onTap: () {
-            m.loadPreset(item);
+            final skipped = m.loadPreset(item);
+            if (skipped > 0) {
+              // 部分应用（systemFx 未映射效果/坏节）不得谎报「已载入」：
+              // 留在面板内说明，避免用户以为整套参数已生效。
+              _showFeedback(l.presetPartialApplied(item.name), error: true);
+              return;
+            }
             // UX-SHELL-34：先关面板再发通知，否则通知被面板遮住过期。
             _allowClose = true;
             Navigator.of(context).pop();
@@ -399,6 +405,7 @@ class _PresetSheetState extends State<PresetSheet> {
                           if (!await _confirmDelete(item)) return;
                           final deleted = PresetLibrary.deletePreset(item);
                           if (!context.mounted) return;
+                          if (deleted) m.forgetActivePresetIf(item.name);
                           _reload();
                           _showFeedback(
                             deleted ? l.presetDeleted : l.presetDeleteFail,
@@ -462,17 +469,19 @@ class _PresetSheetState extends State<PresetSheet> {
       );
       if (confirmed != true || !mounted) return;
     }
-    final ok = m.saveAsUserPreset(name);
-    if (!ok) {
+    final saved = m.saveAsUserPreset(name);
+    if (saved == null) {
       _showFeedback(l.presetSaveFail, error: true);
       return;
     }
     _saveNameCtrl.clear();
     _allowClose = true;
     Navigator.of(context).pop();
-    m.postNotice(
-      overwriting ? l.presetOverwritten(name) : l.presetSaved,
-    );
+    if (saved != name) {
+      m.postNotice(l.presetSavedAs(saved));
+    } else {
+      m.postNotice(overwriting ? l.presetOverwritten(name) : l.presetSaved);
+    }
   }
 
   Widget _saveRow(

@@ -462,7 +462,8 @@ extension StateEvents on AppModel {
         // isolate 由引擎自行排队。放在分支末尾以保住「asio 请求先于
         // asiomode」的顺序。队列清空，故 ready 分支的再次调用是空操作。
   _flushPreReadyParams();
-  restoreSavedHrtfProfile();
+  // HRIR profile 在会话回放（新引擎实例）里按 force=true 上传；
+  // 这里不再做一次性上传，避免与 ready 回放重复/时序错位。
       case 'linuxstatus':
         linuxCaptureActive = (raw['active'] as bool?) ?? false;
         linuxVirtualSink = (raw['virtualSink'] as bool?) ?? false;

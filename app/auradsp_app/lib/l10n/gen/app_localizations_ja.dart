@@ -4130,6 +4130,16 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String presetSavedAs(Object name) {
+    return '「$name」として保存しました（工場プリセットと同名のため自動改名）';
+  }
+
+  @override
+  String presetPartialApplied(Object name) {
+    return 'プリセット「$name」は一部のみ適用されました：現在のモードで未対応のエフェクトは変更されていません';
+  }
+
+  @override
   String get plug32BitBadge => '32bit';
 
   @override
@@ -5367,7 +5377,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get setUxConfirmResetBody =>
-      'すべての設定が初期値に戻り、現在の設定は上書きされます。元に戻せません。プリセットとプラグインファイルには影響しません。';
+      'エフェクトパラメータは直ちに初期値へ戻り、オーディオモードとデバイスルーティングは次回起動時に反映されます。現在の設定は上書きされ、元に戻せません。プリセットとプラグインファイルには影響しません。';
 
   @override
   String get setUxConfirmClearTitle => 'セッション記憶を消去しますか？';

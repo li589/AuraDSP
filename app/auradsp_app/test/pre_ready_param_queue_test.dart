@@ -118,7 +118,7 @@ void main() {
     await sink.close();
   });
 
-  test('开启会话恢复时，channels 三项仍只走会话重放、不由队列重复发送', () {
+  test('开启会话恢复时，channels 几何项仍只走会话重放、不由队列重复发送', () {
     final m = AppModel(testing: true);
     addTearDown(m.dispose);
     expect(
@@ -133,10 +133,15 @@ void main() {
       m.isReplayedOnReady('channels.countMode', autoRestoreSession: true),
       isTrue,
     );
+    expect(
+      m.isReplayedOnReady('channels.layout', autoRestoreSession: true),
+      isTrue,
+    );
     for (final id in const [
       'channels.count',
       'channels.upmix_fill',
       'channels.countMode',
+      'channels.layout',
     ]) {
       expect(m.isReplayedOnReady(id, autoRestoreSession: false), isFalse);
     }

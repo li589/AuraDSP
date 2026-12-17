@@ -478,41 +478,27 @@ void main() {
       expect(m.presetDirty, isFalse);
     });
 
-    test('v8 及更早会话丢弃旧锚点，v9 起正常采纳', () {
-      final m = AppModel(testing: true);
-      SessionMemory.restoreMemoryImage(m, {
-        'version': 6,
-        'appliedPresetFingerprint': 'stale-anchor-from-v6',
-        'presetDirty': true,
-      });
-      expect(
-        m.appliedPresetFingerprint,
-        PresetLibrary.fingerprintOf(m),
-        reason: 'v6 旧锚点必须丢弃，并由恢复后的当前状态重新锚定',
-      );
-      expect(m.presetDirty, isFalse);
+    test('非当前 schema 会话一律拒绝；v10 才采纳锚点', () {
+      for (final version in <Object?>[6, 8, 9, 11, null]) {
+        final m = AppModel(testing: true);
+        final ok = SessionMemory.restoreMemoryImage(m, {
+          'version': version,
+          'appliedPresetFingerprint': 'stale-anchor-$version',
+          'presetDirty': true,
+        });
+        expect(ok, isFalse, reason: 'version=$version');
+        expect(m.appliedPresetFingerprint, isNull);
+        expect(m.presetDirty, isFalse);
+      }
 
-      final v8 = AppModel(testing: true);
-      SessionMemory.restoreMemoryImage(v8, {
-        'version': 8,
-        'appliedPresetFingerprint': 'stale-anchor-from-v8',
-        'presetDirty': true,
-      });
-      expect(
-        v8.appliedPresetFingerprint,
-        PresetLibrary.fingerprintOf(v8),
-        reason: 'v8 comp 语义早于真实 threshold/ratio，旧锚点必须丢弃并重锚',
-      );
-      expect(v8.presetDirty, isFalse);
-
-      // v9 起正常采纳
       final m2 = AppModel(testing: true);
-      SessionMemory.restoreMemoryImage(m2, {
-        'version': 9,
-        'appliedPresetFingerprint': 'anchor-v9',
+      final ok2 = SessionMemory.restoreMemoryImage(m2, {
+        'version': SessionMemory.schemaVersion,
+        'appliedPresetFingerprint': 'anchor-v10',
         'presetDirty': true,
       });
-      expect(m2.appliedPresetFingerprint, 'anchor-v9');
+      expect(ok2, isTrue);
+      expect(m2.appliedPresetFingerprint, 'anchor-v10');
       expect(m2.presetDirty, isTrue);
     });
   });

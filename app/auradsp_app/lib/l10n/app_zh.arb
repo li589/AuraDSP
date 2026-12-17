@@ -1999,6 +1999,8 @@
   "presetDeleteBody": "确定删除该预设吗？不可撤销。",
   "presetDeleteAction": "删除",
   "presetOverwritten": "已覆盖同名预设「{name}」",
+  "presetSavedAs": "已保存为「{name}」（与出厂预设同名，已自动改名）",
+  "presetPartialApplied": "预设「{name}」仅部分应用：当前模式下不支持的效果未改动",
   "@presetOverwritten": {
     "placeholders": {
       "name": {
@@ -2885,7 +2887,7 @@
   "vizDisplayGoImmersive": "点击进入仅视效全屏",
   "vizDisplayGoRestore": "点击回到标准布局",
   "setUxConfirmResetTitle": "恢复默认配置？",
-  "setUxConfirmResetBody": "所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。",
+  "setUxConfirmResetBody": "效果参数立即恢复默认；音频模式与设备路由在下次启动生效。当前配置会被覆盖且无法撤销。预设与插件文件不受影响。",
   "setUxConfirmClearTitle": "清除会话记忆？",
   "setUxConfirmClearBody": "下次启动将使用默认设置，不再恢复上次的会话状态。此操作无法撤销。",
   "setUxConfirmApoDetachTitle": "卸载已标记的 APO？",

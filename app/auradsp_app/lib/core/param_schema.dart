@@ -891,6 +891,9 @@ abstract final class ParamRegistry {
   static final channelsLayout = ParamSpec<int>(
     id: 'channels.layout', section: 'spatial', key: 'channelLayout',
     type: ParamType.int32, defaultValue: ParamDefaults.channelsLayout,
+    // 声道几何属会话级配置（与 count/mode 同类），只随 SessionMemory 顶层
+    // 字段持久化；不得被预设全量复写或进入预设指纹/默认基线。
+    flags: ParamFlags.sessionOnly,
     min: 0, max: 1,
     getter: (m) => m.channelsLayout,
     setter: (m, v) => m.setChannelsLayout(v),

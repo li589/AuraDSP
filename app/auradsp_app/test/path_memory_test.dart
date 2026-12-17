@@ -73,6 +73,112 @@ void main() {
       }
     });
 
+    test('整档坏 JSON 时隔离为 .corrupt-* 并按空记忆启动', () {
+      final sandbox = Directory.systemTemp.createTempSync('pm_corrupt_');
+      final rebuilt = Directory.systemTemp.createTempSync('pm_corrupt_ok_');
+      ConfigManager.baseDirOverride = sandbox.path;
+      try {
+        PathMemory.resetForTest();
+        final path = ConfigManager.path(PathMemory.filePathsJson);
+        const corrupted = '{"version": 1, "dirs": {';
+        File(path).writeAsStringSync(corrupted);
+
+        expect(PathMemory.dirFor(PathMemory.slotConvolverIr), isNull);
+        // 坏档改名留证，原路径清空，可供下次正常重建
+        expect(File(path).existsSync(), isFalse);
+        final quarantined = sandbox
+            .listSync()
+            .whereType<File>()
+            .where(
+              (f) => f.path.contains(
+                '${PathMemory.filePathsJson}.corrupt-',
+              ),
+            )
+            .toList();
+        expect(quarantined, hasLength(1));
+        expect(quarantined.single.readAsStringSync(), corrupted);
+
+        expect(
+          PathMemory.setDir(PathMemory.slotDdcVdc, rebuilt.path),
+          isTrue,
+        );
+        expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), rebuilt.path);
+      } finally {
+        ConfigManager.baseDirOverride = null;
+        PathMemory.resetForTest();
+        rebuilt.deleteSync(recursive: true);
+        sandbox.deleteSync(recursive: true);
+      }
+    });
+
+    test('首运行 file_paths.json 缺失时不产生隔离文件', () {
+      final sandbox = Directory.systemTemp.createTempSync('pm_missing_');
+      ConfigManager.baseDirOverride = sandbox.path;
+      try {
+        PathMemory.resetForTest();
+        expect(PathMemory.dirFor(PathMemory.slotConvolverIr), isNull);
+        expect(sandbox.listSync(), isEmpty);
+      } finally {
+        ConfigManager.baseDirOverride = null;
+        PathMemory.resetForTest();
+        sandbox.deleteSync(recursive: true);
+      }
+    });
+
+    test('写盘失败回滚内存旧值并返回 false', () {
+      final sandbox = Directory.systemTemp.createTempSync('pm_write_fail_');
+      final previousDir = Directory.systemTemp.createTempSync('pm_prev_');
+      final nextDir = Directory.systemTemp.createTempSync('pm_next_');
+      ConfigManager.baseDirOverride = sandbox.path;
+      try {
+        PathMemory.resetForTest();
+        expect(
+          PathMemory.setDir(PathMemory.slotArbmag, previousDir.path),
+          isTrue,
+        );
+
+        // 用空目录占住 file_paths.json：临时文件可写，但 rename 覆盖目录必失败
+        //（POSIX EISDIR / Windows 目标为目录）。这样不依赖只读目录权限。
+        final target = File(ConfigManager.path(PathMemory.filePathsJson));
+        expect(target.existsSync(), isTrue);
+        target.deleteSync();
+        Directory(target.path).createSync();
+
+        expect(
+          PathMemory.setDir(PathMemory.slotArbmag, nextDir.path),
+          isFalse,
+        );
+        // 内存回滚到上一份已落盘的值，不保留「内存已改、盘上未落」的假成功
+        expect(
+          PathMemory.rawDirFor(PathMemory.slotArbmag),
+          previousDir.path,
+        );
+        // 同一槽同值再次调用仍会尝试落盘（不能因残留内存值短路成 true）
+        expect(
+          PathMemory.setDir(PathMemory.slotArbmag, nextDir.path),
+          isFalse,
+        );
+        expect(
+          PathMemory.rawDirFor(PathMemory.slotArbmag),
+          previousDir.path,
+        );
+
+        // 占位目录移除后，写入恢复成功
+        Directory(target.path).deleteSync();
+        expect(
+          PathMemory.setDir(PathMemory.slotArbmag, nextDir.path),
+          isTrue,
+        );
+        expect(PathMemory.rawDirFor(PathMemory.slotArbmag), nextDir.path);
+      } finally {
+        ConfigManager.baseDirOverride = null;
+        PathMemory.resetForTest();
+        previousDir.deleteSync(recursive: true);
+        nextDir.deleteSync(recursive: true);
+        sandbox.deleteSync(recursive: true);
+      }
+    });
+
     test('各 slot 相互隔离（convolver 记录不影响 testAudio）', () {
       final a = Directory.systemTemp.createTempSync('pa_');
       final b = Directory.systemTemp.createTempSync('pb_');

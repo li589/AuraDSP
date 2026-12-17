@@ -35,7 +35,12 @@ void main() {
     final dir = Directory(PresetLibrary.userDir);
     if (dir.existsSync()) {
       for (final f in dir.listSync().whereType<File>()) {
-        if (f.path.toLowerCase().endsWith('.json')) f.deleteSync();
+        // 隔离件（.corrupt-*）也必须清掉：否则前序用例的坏档会污染
+        // 「恰好一份隔离件」这类计数断言。
+        if (f.path.toLowerCase().endsWith('.json') ||
+            f.path.contains('.corrupt-')) {
+          f.deleteSync();
+        }
       }
     }
   });
@@ -274,6 +279,15 @@ void main() {
       final names = PresetLibrary.listAll().map((e) => e.name).toSet();
       expect(names.intersection(probes.values.toSet()), isEmpty);
       expect(names.contains('Future User'), isFalse);
+      // 未来版本不得被删除：原文件改名隔离，内容可恢复。
+      expect(future.existsSync(), isFalse);
+      final quarantined = Directory(PresetLibrary.userDir)
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.contains('.corrupt-'))
+          .toList();
+      expect(quarantined, hasLength(1));
+      expect(quarantined.single.readAsStringSync(), contains('Future User'));
     });
 
     test('every scan excludes schema 4.5 and admits a schema 4 control', () {
@@ -322,6 +336,46 @@ void main() {
       final names = PresetLibrary.listAll().map((e) => e.name).toSet();
       expect(names.intersection(probes.values.toSet()), isEmpty);
       expect(names.contains('Schema Four Control'), isTrue);
+    });
+
+    test('isFactory 身份按目录强制：内容标志不再决定分组/可删性', () {
+      final sep = Platform.pathSeparator;
+      final userFile = File(
+          '${PresetLibrary.userDir}${sep}role_user.json')
+        ..writeAsStringSync(jsonEncode({
+          'schemaVersion': 4,
+          'isFactory': true,
+          'name': 'Role User',
+          'parameters': {
+            'gate': {'threshold': 0.2},
+          },
+        }));
+      final factoryFile = File(
+          '${PresetLibrary.factoryDir}${sep}role_factory.json')
+        ..writeAsStringSync(jsonEncode({
+          'schemaVersion': 4,
+          'isFactory': false,
+          'name': 'Role Factory',
+          'parameters': {
+            'gate': {'threshold': 0.2},
+          },
+        }));
+      addTearDown(() {
+        for (final f in [userFile, factoryFile]) {
+          if (f.existsSync()) f.deleteSync();
+        }
+      });
+
+      final presets = PresetLibrary.listAll();
+      final user = presets.singleWhere((p) => p.name == 'Role User');
+      final factory =
+          presets.singleWhere((p) => p.name == 'Role Factory');
+      expect(user.isFactory, isFalse,
+          reason: '用户目录内的 isFactory:true 不得冒充出厂项');
+      expect(factory.isFactory, isTrue,
+          reason: 'factory 目录内的内容标志不得影响身份');
+      expect(PresetLibrary.deletePreset(user), isTrue);
+      expect(PresetLibrary.deletePreset(factory), isFalse);
     });
   });
 

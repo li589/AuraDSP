@@ -162,6 +162,12 @@ extension StateCore on AppModel {
     if (id == 'channels.mode') {
       // X-8：引擎 channels.mode 仅接受 0..1，下发前先 clamp，防非法值下发与淤积
       v = v.clamp(0, 1);
+      // 5.1.2 激活时引擎拒绝 mode=0（layout 必须先回 legacy）。
+      // 任何入口（含 UI 分段控件直接 setInt）都必须先清布局，
+      // 否则会留下 UI=矩阵、引擎=5.1.2 的分叉。
+      if (v == 0 && channelsLayout == 1) {
+        setChannelsLayout(0);
+      }
     } else if (id == 'channels.countMode') {
       v = v.clamp(0, 1);
     }
@@ -347,9 +353,10 @@ extension StateCore on AppModel {
   bool isReplayedOnReady(String id, {required bool autoRestoreSession}) {
     if (id == 'channels.count' ||
         id == 'channels.upmix_fill' ||
-        id == 'channels.countMode') {
+        id == 'channels.countMode' ||
+        id == 'channels.layout') {
       // 自动恢复关闭时 ready 不调用 replaySessionToEngine；若仍跳过，
-      // 这三项在启动窗口内的手动修改就没有任何补发路径。
+      // 这些项在启动窗口内的手动修改就没有任何补发路径。
       return autoRestoreSession;
     }
     return id.startsWith('viz.');
@@ -1493,7 +1500,6 @@ extension StateCore on AppModel {
     final m = mode.clamp(0, 1);
     if (m == 0 && channelsLayout == 1) {
       channelsLayout = 0;
-      config.channelsLayout = 0;
       setInt(ParamId.channelsLayout, 0);
     }
     _displayGen++; // S3：显示合成代际（refresh 覆盖门据此放行）
@@ -1543,7 +1549,6 @@ extension StateCore on AppModel {
     if (count != 2 && count != 4 && count != 6 && count != 8) return;
     if (count != 8 && channelsLayout == 1) {
       channelsLayout = 0;
-      config.channelsLayout = 0;
       setInt(ParamId.channelsLayout, 0);
     }
     _displayGen++; // S3：显示合成代际（与 setChannelsCountMode 同口径）
@@ -1575,11 +1580,7 @@ extension StateCore on AppModel {
       }
     }
     channelsLayout = v;
-    config.channelsLayout = v;
-    ConfigManager.save(config);
     setInt(ParamId.channelsLayout, v);
-    _notifyUi();
-    scheduleAutoSave();
   }
 
   /// 声道宽度唯一写入口：虚拟 ASIO 档位与手动工作声道共用同一套

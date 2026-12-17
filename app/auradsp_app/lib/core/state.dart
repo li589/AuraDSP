@@ -1428,6 +1428,9 @@ class AppModel extends ChangeNotifier {
   /// 「自定义（未保存）」）。由 evaluatePresetDirty()（防抖保存回调内
   /// 统一触发）刷新，随 SessionMemory v5 持久化，重启后不丢。
   bool presetDirty = false;
+  /// 预设只部分应用（systemFx 未映射效果/坏节/待迁移参数）：
+  /// `presetDirty` 之外单独记账，避免下一次 evaluate 指纹自洽时被清掉。
+  bool presetPartiallyApplied = false;
   String? convIrPath;
   String? ddcPath;
 
@@ -1571,6 +1574,9 @@ class AppModel extends ChangeNotifier {
 
   Timer? _debounceSaveTimer;
   bool _isReplayingSession = false;
+  /// 清除会话/恢复默认后置位：阻止退出时的 `SessionMemory.save` 把刚清掉的
+  /// 旧状态重新写回来。用户下一次真实编辑（scheduleAutoSave）自动解除。
+  bool _sessionSaveSuppressed = false;
 
   AuraThemeId themeId = AuraThemeId.auraDark;
   Locale locale = const Locale('zh');
@@ -1951,11 +1957,9 @@ class AppModel extends ChangeNotifier {
     channelsCountMode = config.channelsCountMode.clamp(0, 1);
     final cc = config.channelsCount;
     channelsCount = (cc == 2 || cc == 4 || cc == 6 || cc == 8) ? cc : 2;
-    channelsLayout = config.channelsLayout == 1 &&
-            channelsCount == 8 &&
-            channelsCountMode == 1
-        ? 1
-        : 0;
+    // 8ch 布局只随会话记忆（sessionOnly），config 不持有：
+    // 构造期先归零，restoreMemoryImage 若存在会话快照再恢复。
+    channelsLayout = 0;
     headTrackerPort = config.headTrackerPort >= 1 &&
             config.headTrackerPort <= 65535
         ? config.headTrackerPort
@@ -2053,17 +2057,26 @@ class AppModel extends ChangeNotifier {
         // scheduleAutoSave；不置位则启动 500ms 后必把刚读入的数据
         // 原样写回磁盘（自写），且与引擎异步 getParams 存在竞态窗口。
         _isReplayingSession = true;
+        var restored = false;
         try {
-          SessionMemory.restoreMemoryImage(this, session);
+          restored = SessionMemory.restoreMemoryImage(this, session);
         } finally {
           _isReplayingSession = false;
         }
-        // 第五轮 S1 对齐：恢复中的规范化/派生（audioMode normalize、
-        // 管线输出推导等）只落在内存，磁盘仍是旧快照——立即对齐
-        // 一次，防旧快照里的过期路由字段在后续启动继续回滚派生值。
-        SessionMemory.save(this);
+        // 恢复失败（结构损坏/非当前 schema）时 restoreMemoryImage 已隔离
+        // 原件；此处绝不能再用半恢复状态立刻 save 覆盖证据。
+        if (restored) {
+          // 第五轮 S1 对齐：恢复中的规范化/派生（audioMode normalize、
+          // 管线输出推导等）只落在内存，磁盘仍是旧快照——立即对齐
+          // 一次，防旧快照里的过期路由字段在后续启动继续回滚派生值。
+          saveSessionNow();
+        } else {
+          // 恢复异常/结构不可用：restoreMemoryImage 已隔离原件；本次
+          // 不再保存半恢复状态，避免它成为下一次启动的“新真相”。
+          _sessionSaveSuppressed = true;
+        }
       } else {
-        SessionMemory.save(this);
+        saveSessionNow();
       }
     }
     if (!_testing) {
@@ -2341,16 +2354,95 @@ class AppModel extends ChangeNotifier {
   }
 
   void resetConfig() {
-    config = ConfigManager.resetToDefaults();
-    // 可视化配置同属 config.json：复位必须同步刷新运行时真相源，
-    // 否则界面仍停留在旧风格/旧歌词源。
-    visualizerConfig.value = effectiveVisualizerConfig(config.visualizerConfig);
-    // 「恢复默认」必须连带清除会话记忆：否则 autoRestoreSession 开启时
-    // 下次启动 restoreMemoryImage 把旧参数全部还原（用户心智：全部归零）。
-    // 先取消挂起的防抖保存——否则 500ms 后的 timer 会把文件写回来。
+    // 取消所有待写 timer，避免 reset 后 300/500ms 的 timer 把旧状态写回。
     _debounceSaveTimer?.cancel();
+    _debounceSaveTimer = null;
     _lpCodeReloadTimer?.cancel();
+    _lpCodeReloadTimer = null;
+    _vizConfigSaveTimer?.cancel();
+    _vizConfigSaveTimer = null;
+    _eqCurveTimer?.cancel();
+    _eqResponseTimer?.cancel();
+    _lpResponseTimer?.cancel();
+
+    _isReplayingSession = true;
+    try {
+      config = ConfigManager.resetToDefaults();
+      // 可视化配置同属 config.json：复位必须同步刷新运行时真相源。
+      visualizerConfig.value =
+          effectiveVisualizerConfig(config.visualizerConfig);
+
+      // 全量 DSP 参数回默认基线（含 visualizer/效果/脚本使能）。
+      // apply 内部按节隔离错误；基线来自 assets/defaults.json，未预载
+      // 时 defaultPreset() 退回全默认模型快照。
+      PresetLibrary.apply(
+        this,
+        PresetLibrary.defaultPreset(),
+        respectSystemFx: false,
+      );
+
+      // 会话级/设备字段（不在预设系统里）单独复位。
+      channelsMode = 0;
+      channelsUpmixFill = 0;
+      channelsCountMode = config.channelsCountMode;
+      channelsCount = config.channelsCount;
+      channelsLayout = 0;
+      audioMode = AudioModes.normalize(config.audioMode);
+      vbBusMask = config.vbBusMask & 0xFF;
+      vbPluginGroupMask = config.vbPluginGroupMask & 0xFF;
+      headTrackerPort = config.headTrackerPort;
+      themeId = AuraThemeId.values.firstWhere(
+        (t) => t.name == config.themeId,
+        orElse: () => AuraThemeId.auraDark,
+      );
+      locale = Locale(config.locale);
+      appearanceTick.value++;
+      ambientEnabled.value = config.ambientSpectrum;
+      // 先清布局再下 mode：引擎在 layout=1 时拒绝 mode=0。
+      setInt(ParamId.channelsLayout, 0);
+      setInt('channels.mode', 0);
+      setInt('channels.countMode', config.channelsCountMode);
+      setInt('channels.upmix_fill', 0);
+      setInt('channels.count', config.channelsCount);
+      source51Mode = 0;
+      send({'cmd': 'source51', 'value': 0});
+      _setBypass(false);
+      setGraphOrder(AppModel.normalizeChainOrder(''));
+      _rebuildEqGridForSampleRate(notify: false);
+
+      // 外部资源/脚本/插件运行时状态复位；文件本身不删除（与 UI 文案一致）。
+      clearConvolver();
+      clearVdc();
+      unloadLiveprog();
+      unloadLiveprogMc();
+      setArbmagString('');
+      lpCode = null;
+      lpDraftCode = null;
+      lpMcCode = null;
+      lpMcDraftCode = null;
+      savedPluginSlots.clear();
+      savedPluginPath = null;
+      savedPluginId = '';
+      savedPluginBypass = false;
+      savedPluginPdc = false;
+      for (var s = 0; s < PluginManager.kMaxSlots; s++) {
+        if (pluginManager.isSlotActive(s) ||
+            pluginManager.getSlotPlugin(s) != null) {
+          send({'cmd': 'pluginSlotUnload', 'slot': s});
+        }
+      }
+
+      // 预设身份/锚点归零：不保留旧预设名，也不再用旧指纹判脏。
+      activePresetName = null;
+      presetDirty = false;
+      presetPartiallyApplied = false;
+      appliedPresetFingerprint = PresetLibrary.fingerprintOf(this);
+    } finally {
+      _isReplayingSession = false;
+    }
     SessionMemory.clear();
+    // 退出时不得把旧模型状态写回；第一次用户编辑会自动解除。
+    _sessionSaveSuppressed = true;
     notifyListeners();
   }
 
@@ -2418,7 +2510,9 @@ class AppModel extends ChangeNotifier {
     }
     // 测试隔离：testing 构造不落盘（且 _iso/_fromIso 本来就是 null，?. 本就安全）。
     if (!_testing) {
-      SessionMemory.save(this);
+      // 清除会话/恢复默认后的退出不得把旧状态重新写回，否则 UI
+      // 「下次启动使用默认设置」的承诺会被 dispose 直接违背。
+      if (!_sessionSaveSuppressed) saveSessionNow();
       // 正常退出 = 干净收尾：解除 VAIO 断路器布防（桥还在跑
       // 也不算未净退出——进程是被正常关闭的）。
       VaioBootGuard.disarm(ConfigManager.dataDir);

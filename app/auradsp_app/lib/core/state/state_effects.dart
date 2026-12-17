@@ -447,9 +447,12 @@ extension StateEffects on AppModel {
     });
   }
 
-  /// 启动/引擎 ready 时恢复上次持久化的 HRIR profile（仅一次）。
-  Future<void> restoreSavedHrtfProfile() async {
-    if (_hrtfRestoreTried) return;
+  /// 恢复上次持久化的 HRIR profile。
+  ///
+  /// `force=true` 用于每个新的引擎实例（isolate 重启 / Android Root attach
+  /// 的 HAL 实例）：profile 是引擎句柄内资源，不能只在进程生命周期上传一次。
+  Future<void> restoreSavedHrtfProfile({bool force = false}) async {
+    if (!force && _hrtfRestoreTried) return;
     _hrtfRestoreTried = true;
     final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
     if (!file.existsSync()) return;

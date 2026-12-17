@@ -124,4 +124,16 @@ void main() {
     model.setSpatialMotionSpeed(-1);
     expect(model.spatialMotionSpeed, 0);
   });
+
+  test('5.1.2 下切矩阵走 setInt 也会先清 layout（引擎拒绝顺序）', () {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setChannelsCountMode(1);
+    model.setChannelsCount(8);
+    model.setChannelsLayout(1);
+    expect(model.channelsLayout, 1);
+    model.setInt('channels.mode', 0);
+    expect(model.channelsLayout, 0);
+    expect(model.channelsMode, 0);
+  });
 }

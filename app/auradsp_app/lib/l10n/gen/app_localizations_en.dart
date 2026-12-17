@@ -4296,6 +4296,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String presetSavedAs(Object name) {
+    return 'Saved as \"$name\" (renamed to avoid a factory preset name)';
+  }
+
+  @override
+  String presetPartialApplied(Object name) {
+    return 'Preset \"$name\" was only partially applied: effects unsupported in the current mode were left unchanged';
+  }
+
+  @override
   String get plug32BitBadge => '32-bit';
 
   @override
@@ -5587,7 +5597,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setUxConfirmResetBody =>
-      'All settings return to their defaults and the current configuration is overwritten. This cannot be undone. Presets and plugin files are not affected.';
+      'Effect parameters reset immediately; audio mode and device routing take effect on the next launch. The current configuration is overwritten and cannot be undone. Presets and plugin files are not affected.';
 
   @override
   String get setUxConfirmClearTitle => 'Clear session memory?';

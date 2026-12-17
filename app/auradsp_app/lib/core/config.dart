@@ -74,7 +74,6 @@ class AppConfig {
   double stereoWidenMax;
   int channelsCountMode; // 0=auto, 1=manual
   int channelsCount; // 2, 4, 6, 8
-  int channelsLayout; // 0=legacy 7.1, 1=5.1.2（8ch 槽6/7=顶置）
   int headTrackerPort; // OpenTrack UDP 端口（默认 4242）
 
   // ADR-009 两大交互范式扩展
@@ -164,7 +163,6 @@ class AppConfig {
     this.linuxOutputSink = '',
     this.channelsCountMode = 0,
     this.channelsCount = 2,
-    this.channelsLayout = 0,
     this.headTrackerPort = 4242,
     String? modeCategory,
     String? attachmentMode,
@@ -289,7 +287,6 @@ class AppConfig {
       stereoWidenMax: _cfgDouble(audio['stereoWidenMax']) ?? 0.75,
       channelsCountMode: _cfgInt(audio['channelsCountMode']) ?? 0,
       channelsCount: _cfgInt(audio['channelsCount']) ?? 2,
-      channelsLayout: _cfgInt(audio['channelsLayout']) ?? 0,
       headTrackerPort: _cfgInt(audio['headTrackerPort']) ?? 4242,
       locale: _cfgStr(ui['locale']) ?? 'zh',
       themeId: _cfgStr(ui['themeId']) ?? 'auraDark',
@@ -386,7 +383,6 @@ class AppConfig {
           'alsaCaptureDevice': alsaCaptureDevice,
           'channelsCountMode': channelsCountMode,
           'channelsCount': channelsCount,
-          'channelsLayout': channelsLayout,
           'headTrackerPort': headTrackerPort,
           'modeCategory': modeCategory,
           'attachmentMode': attachmentMode,
@@ -521,8 +517,10 @@ abstract final class ConfigManager {
   ];
 
   /// Linux 一次性迁移：条目在数据根缺失且配置根存在时整体改名迁入。
-  /// 逐条独立 try：单条失败（跨设备等）不阻塞其余条目与启动，旧数据
-  /// 仍留在配置根原处。非 Linux（dataDir == baseDir）直接跳过。
+  /// 逐条独立 try：单条失败不阻塞其余条目与启动，旧数据仍留在配置根原处。
+  /// rename 在跨文件系统（EXDEV）等场景不可用，此时退化为复制 + 校验 +
+  /// 删源：只有目标完整落盘才删源，复制/校验失败清理半成品并保留源。
+  /// 非 Linux（dataDir == baseDir）直接跳过。
   static void _migrateLegacyData() {
     if (_dataDir == null || _dataDir == baseDir) return;
     final sep = Platform.pathSeparator;
@@ -537,15 +535,111 @@ abstract final class ConfigManager {
         final type = FileSystemEntity.typeSync(src);
         if (type == FileSystemEntityType.notFound) continue;
         Directory(_dataDir!).createSync(recursive: true);
-        if (type == FileSystemEntityType.directory) {
-          Directory(src).renameSync(dst);
-        } else {
-          File(src).renameSync(dst);
+        try {
+          if (type == FileSystemEntityType.directory) {
+            Directory(src).renameSync(dst);
+          } else {
+            File(src).renameSync(dst);
+          }
+        } on FileSystemException catch (e, st) {
+          // 同文件系统内 rename 是原子的；失败通常是跨设备（EXDEV）。
+          swallow(e, st);
+          try {
+            _copyLegacyEntry(src, dst, type);
+          } catch (copyError, copyStack) {
+            swallow(copyError, copyStack);
+            // 清掉本轮半成品，避免残缺 dst 占位让下次启动按「已迁移」跳过。
+            _deletePartialCopy(dst);
+          }
         }
       } catch (e, st) {
         // swallow: 迁移失败不阻塞启动：该条目从空开始，旧数据仍在配置根。
         swallow(e, st);
       }
+    }
+  }
+
+  /// rename 回退：把 [src] 复制到 [dst] 并逐项校验（存在 + 文件尺寸），
+  /// 全部通过后才删源。任何一步失败都抛出，源数据保持不动。
+  static void _copyLegacyEntry(
+    String src,
+    String dst,
+    FileSystemEntityType type,
+  ) {
+    if (type == FileSystemEntityType.directory) {
+      _copyDirectoryVerified(Directory(src), Directory(dst));
+      _deleteLegacySource(src);
+      return;
+    }
+    final source = File(src);
+    final copied = source.copySync(dst);
+    if (!copied.existsSync() || copied.lengthSync() != source.lengthSync()) {
+      throw FileSystemException('legacy migration copy size mismatch', dst);
+    }
+    _deleteLegacySource(src);
+  }
+
+  /// 复制 + 校验通过后删源；删不掉（句柄占用/权限）也只吞异常，保留已
+  /// 校验的新副本——下次启动 dst 存在即跳过，不会把已搬好的数据再删掉。
+  static void _deleteLegacySource(String src) {
+    try {
+      final type = FileSystemEntity.typeSync(src, followLinks: false);
+      if (type == FileSystemEntityType.directory) {
+        Directory(src).deleteSync(recursive: true);
+      } else if (type == FileSystemEntityType.link) {
+        Link(src).deleteSync();
+      } else {
+        File(src).deleteSync();
+      }
+    } catch (e, st) {
+      swallow(e, st);
+    }
+  }
+
+  /// 递归复制目录并按源树逐项校验目标（文件比尺寸，链接比类型）。
+  static void _copyDirectoryVerified(Directory src, Directory dst) {
+    dst.createSync(recursive: true);
+    final root = src.path;
+    // 不跟随链接：链接按链接复制，避免复制路径穿越到链接目标、随后删源
+    // 时误伤目录之外的数据。
+    for (final entity in src.listSync(recursive: true, followLinks: false)) {
+      final target =
+          '${dst.path}${entity.path.substring(root.length)}';
+      if (entity is Directory) {
+        Directory(target).createSync(recursive: true);
+      } else if (entity is File) {
+        File(target).parent.createSync(recursive: true);
+        final copied = entity.copySync(target);
+        if (!copied.existsSync() ||
+            copied.lengthSync() != entity.lengthSync()) {
+          throw FileSystemException(
+              'legacy migration copy incomplete', target);
+        }
+      } else if (entity is Link) {
+        File(target).parent.createSync(recursive: true);
+        Link(target).createSync(entity.targetSync());
+        if (FileSystemEntity.typeSync(target, followLinks: false) !=
+            FileSystemEntityType.link) {
+          throw FileSystemException('legacy migration link missing', target);
+        }
+      } else {
+        throw FileSystemException('legacy migration unsupported entry',
+            entity.path);
+      }
+    }
+  }
+
+  /// 复制回退失败后清理目标半成品；目标不存在时无操作。
+  static void _deletePartialCopy(String dst) {
+    try {
+      final type = FileSystemEntity.typeSync(dst);
+      if (type == FileSystemEntityType.directory) {
+        Directory(dst).deleteSync(recursive: true);
+      } else if (type != FileSystemEntityType.notFound) {
+        File(dst).deleteSync();
+      }
+    } catch (e, st) {
+      swallow(e, st);
     }
   }
 

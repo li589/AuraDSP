@@ -4080,6 +4080,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String presetSavedAs(Object name) {
+    return '已保存为「$name」（与出厂预设同名，已自动改名）';
+  }
+
+  @override
+  String presetPartialApplied(Object name) {
+    return '预设「$name」仅部分应用：当前模式下不支持的效果未改动';
+  }
+
+  @override
   String get plug32BitBadge => '32位';
 
   @override
@@ -5284,7 +5294,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get setUxConfirmResetTitle => '恢复默认配置？';
 
   @override
-  String get setUxConfirmResetBody => '所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。';
+  String get setUxConfirmResetBody =>
+      '效果参数立即恢复默认；音频模式与设备路由在下次启动生效。当前配置会被覆盖且无法撤销。预设与插件文件不受影响。';
 
   @override
   String get setUxConfirmClearTitle => '清除会话记忆？';

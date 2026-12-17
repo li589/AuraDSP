@@ -7723,6 +7723,18 @@ abstract class AppLocalizations {
   /// **'已覆盖同名预设「{name}」'**
   String presetOverwritten(String name);
 
+  /// No description provided for @presetSavedAs.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存为「{name}」（与出厂预设同名，已自动改名）'**
+  String presetSavedAs(Object name);
+
+  /// No description provided for @presetPartialApplied.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设「{name}」仅部分应用：当前模式下不支持的效果未改动'**
+  String presetPartialApplied(Object name);
+
   /// No description provided for @plug32BitBadge.
   ///
   /// In zh, this message translates to:
@@ -9814,7 +9826,7 @@ abstract class AppLocalizations {
   /// No description provided for @setUxConfirmResetBody.
   ///
   /// In zh, this message translates to:
-  /// **'所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。'**
+  /// **'效果参数立即恢复默认；音频模式与设备路由在下次启动生效。当前配置会被覆盖且无法撤销。预设与插件文件不受影响。'**
   String get setUxConfirmResetBody;
 
   /// No description provided for @setUxConfirmClearTitle.

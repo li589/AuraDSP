@@ -47,7 +47,10 @@ abstract final class DocumentStore {
     // 再 rename 覆盖目标。直写目标时崩溃/断电会留下截断文件，而读侧
     // 只能整档判废；rename 在同一文件系统内是原子替换，读者永远只
     // 看到旧版或新版全文。失败时清理临时文件并返回 false（不抛）。
-    final tmp = File('$path.tmp');
+    // 临时名必须唯一：固定 `$path.tmp` 在多实例/并发写同一目标时会互相
+    // 截断或把别人的半成品 rename 成目标。PT-01（预设与记忆系统审查
+    // P2-10）改为同目录 `${name}.tmp-${pid}-${微秒戳}-${序号}`。
+    final tmp = File(_tempPath(path));
     try {
       final parent = tmp.parent;
       if (!parent.existsSync()) parent.createSync(recursive: true);
@@ -63,6 +66,24 @@ abstract final class DocumentStore {
       }
       return false;
     }
+  }
+
+  /// 进程内临时名序号：同一进程（含多 isolate）连续写同一路径时靠它区分。
+  static int _tmpSequence = 0;
+
+  /// 目标同目录下的唯一临时文件路径。
+  ///
+  /// 目录取自目标路径本身（保留调用方传入的分隔符风格）；文件名追加
+  /// pid（跨进程）、微秒戳（跨时间）与进程内序号（同一时刻连续调用）。
+  static String _tempPath(String path) {
+    final slash = path.lastIndexOf('/');
+    final backslash = path.lastIndexOf('\\');
+    final cut = slash > backslash ? slash : backslash;
+    final name = cut >= 0 ? path.substring(cut + 1) : path;
+    final dir = cut >= 0 ? path.substring(0, cut) : '.';
+    final seq = ++_tmpSequence;
+    return '$dir${Platform.pathSeparator}$name'
+        '.tmp-$pid-${DateTime.now().microsecondsSinceEpoch}-$seq';
   }
 
   /// 列出目录下的 JSON 文件（目录不存在/不可读返回空表）。
