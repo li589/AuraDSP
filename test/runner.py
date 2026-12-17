@@ -529,6 +529,9 @@ PLATFORM_WINDOWS = {
     "test_editor_topology.py",
     "probe_component.py",
     "test_cross_system_verify.py",
+    # T14（2026-12-17）：引擎守卫（NaN/钳位 + 边界参数）从 VST3 门禁拆出，
+    # 只依赖引擎 DLL，不随插件夹具缺失连带跳过。
+    "smoke_engine_guards.py",
     "bench_scan_c2.py",
     "bench_load_async_c3.py",
     "test_editor_size_c4.py",
@@ -1339,6 +1342,8 @@ smoke_files = [
     "test_editor_topology.py",
     "probe_component.py",
     "test_cross_system_verify.py",
+    # T14：与插件无关的引擎守卫常驻；插件夹具缺失不影响它。
+    "smoke_engine_guards.py",
     # C2：扫描基准（无插件环境自动 SKIP，故可值守）
     "bench_scan_c2.py",
     # C3：异步挂载/卸载（无插件环境自动 SKIP，故可值守）

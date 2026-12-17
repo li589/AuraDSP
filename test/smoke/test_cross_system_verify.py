@@ -1,230 +1,213 @@
-"""test_cross_system_verify.py
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""test_cross_system_verify.py — 插件宿主跨系统契约门禁（VST3 活体）。
 
-"改 X 测 Y" 跨系统交叉与健壮性验证套件：
-1. [改 X: 采样率 44.1k -> 48k -> 96k] -> [测 Y: 插件格式更新、延迟重测与音频处理一致性]
-2. [改 X: 动态 Bypass 开关] -> [测 Y: 音频信号直通 vs 处理态电平与频谱差分]
-3. [改 X: 注入异常样本 (NaN, Inf, +/-100.0f)] -> [测 Y: 引擎防御层自动清洗归零与 [-10, 10] 钳位，防 DAC/FFT 崩溃]
-4. [改 X: 50 轮连续高频 load -> unload 循环] -> [测 Y: Windows 模块句柄释放与内存工作集稳定，无内存与 COM 泄露]
-5. [改 X: 异常/无效参数与越界 index] -> [测 Y: 接口边界返回安全错误码，不崩溃不死锁]
+2026-12-17 测试门禁复审 finding-4 重写：
+  * 与插件无关的引擎守卫（NaN/钳位、越界参数）已拆到
+    `smoke_engine_guards.py`，不再被插件夹具缺失连带跳过；
+  * 本脚本只验证一件事：真实 VST3 插件的采样率重建/延迟上报、旁路位精确
+    直通、50 轮连续 load/unload 返回码。夹具缺失时**在任何断言与 PASS 文案
+    之前**决定结果：
+      - `AURADSP_REQUIRE_VST3=1`（发布门禁/要求产物实跑）→ FAIL（exit 1）；
+      - 否则整脚本 SKIP（exit 2），runner 计 SKIPPED，绝不冒充 PASS；
+  * 夹具解析顺序：`AURADSP_TEST_VST3` 显式覆盖 → 仓内自建探针构建产物 →
+    `%CommonProgramFiles%\\VST3\\ConvologyXT_64.vst3`（仅作为本机可选回退）。
+    商业插件不再被视为“必需依赖”；
+  * 本脚本**不**声称测量模块句柄/内存/COM 泄露：50 轮循环只钉住返回码。
+
+注意：`smoke_engine_guards.py` 才是 NaN/钳位与边界参数的常驻门禁；本文件
+的 PASS 仅覆盖插件宿主的上述三项契约。真实处理差异（rms_proc 与旁路的
+可辨差异）依赖具体夹具，当前不做断言，只在输出中记录实测值。
 """
-
 import ctypes
 import math
 import os
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TEST_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if TEST_DIR not in sys.path:
+    sys.path.insert(0, TEST_DIR)
+from engine_artifact import resolve_engine_lib  # noqa: E402
 from _skip import skip  # noqa: E402
 
-DLL_PATH = os.path.abspath(r"core\desktop\windows\out\Release\auradsp_engine.dll")
-if not os.path.exists(DLL_PATH):
-    DLL_PATH = os.path.abspath(r"app\auradsp_app\build\windows\x64\runner\Release\auradsp_engine.dll")
+ROOT = os.path.dirname(TEST_DIR)
 
-print(f"Loading engine from: {DLL_PATH}")
-lib = ctypes.CDLL(DLL_PATH)
+# 候选夹具：
+#   1) 显式环境变量（测试/CI 注入，必选优先）；
+#   2) 仓内自建 VST3 探针（Windows 构建产物；待 CMake target 接入后生效）；
+#   3) 本机已装的 ConvologyXT（历史夹具，仅作为可选回退）。
+FIXTURE_CANDIDATES = [
+    os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",
+                 "auradsp_test_vst3", "ProbeVST3.vst3"),
+    os.path.join(ROOT, "test", "binaries", "ProbeVST3.vst3"),
+    os.path.join(os.environ.get("CommonProgramFiles",
+                                r"C:\Program Files\Common Files"),
+                 "VST3", "ConvologyXT_64.vst3"),
+]
 
-# Function signatures
-lib.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]
-lib.auradsp_create.restype = ctypes.c_void_p
+REQUIRED = os.environ.get("AURADSP_REQUIRE_VST3") == "1"
 
-lib.auradsp_destroy.argtypes = [ctypes.c_void_p]
-lib.auradsp_destroy.restype = None
 
-lib.auradsp_process.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float), ctypes.c_int]
-lib.auradsp_process.restype = None
+def resolve_fixture():
+    """返回 (path, 已尝试候选列表)；找不到 path 为 None。"""
+    override = os.environ.get("AURADSP_TEST_VST3", "").strip()
+    # 显式覆盖 = 只用该路径：测试缺夹具分支时不会回退到本机商业插件。
+    candidates = [override] if override else FIXTURE_CANDIDATES
+    for cand in candidates:
+        if cand and os.path.isfile(cand):
+            return cand, candidates
+    return None, candidates
 
-lib.auradsp_plugin_scan.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-lib.auradsp_plugin_scan.restype = ctypes.c_int
 
-lib.auradsp_plugin_get_count.argtypes = [ctypes.c_void_p]
-lib.auradsp_plugin_get_count.restype = ctypes.c_int
-
-lib.auradsp_plugin_get_item.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
-lib.auradsp_plugin_get_item.restype = ctypes.c_int
-
-lib.auradsp_plugin_load.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
-lib.auradsp_plugin_load.restype = ctypes.c_int
-
-lib.auradsp_plugin_unload.argtypes = [ctypes.c_void_p]
-lib.auradsp_plugin_unload.restype = ctypes.c_int
-
-lib.auradsp_plugin_set_bypass.argtypes = [ctypes.c_void_p, ctypes.c_int]
-lib.auradsp_plugin_set_bypass.restype = ctypes.c_int
-
-lib.auradsp_plugin_get_bypass.argtypes = [ctypes.c_void_p]
-lib.auradsp_plugin_get_bypass.restype = ctypes.c_int
-
-lib.auradsp_plugin_get_latency.argtypes = [ctypes.c_void_p]
-lib.auradsp_plugin_get_latency.restype = ctypes.c_uint32
-
-lib.auradsp_plugin_get_status.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-lib.auradsp_plugin_get_status.restype = ctypes.c_int
-
-def wait_bypass_settled(handle, expected, timeout=2.0):
+def wait_bypass_settled(lib, handle, expected, timeout=2.0):
     """set_bypass 异步发布（df92e8be/b950f62b）：解旁路的 bypassReady 由
-    控制线程异步置回；set 后立即读状态/处理会把槽当成仍在旁路。"""
+    控制线程异步置回；set 后立即读状态/处理会把槽当成仍在旁路。判定前
+    必须有界轮询到期望态，超时即判红。"""
     deadline = time.time() + timeout
     while lib.auradsp_plugin_get_bypass(handle) != expected:
         if time.time() >= deadline:
             raise AssertionError(
-                "bypass state did not settle to %d within %.1fs" % (expected, timeout))
+                "bypass state did not settle to %d within %.1fs"
+                % (expected, timeout))
         time.sleep(0.002)
 
-TARGET_VST3 = r"C:\Program Files\Common Files\VST3\ConvologyXT_64.vst3"
-has_target = os.path.exists(TARGET_VST3)
+
+def load_signatures(lib):
+    lib.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]
+    lib.auradsp_create.restype = ctypes.c_void_p
+    lib.auradsp_destroy.argtypes = [ctypes.c_void_p]
+    lib.auradsp_destroy.restype = None
+    lib.auradsp_process.argtypes = [ctypes.c_void_p,
+                                    ctypes.POINTER(ctypes.c_float),
+                                    ctypes.POINTER(ctypes.c_float),
+                                    ctypes.c_int]
+    lib.auradsp_process.restype = None
+    lib.auradsp_plugin_load.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
+                                        ctypes.c_char_p]
+    lib.auradsp_plugin_load.restype = ctypes.c_int
+    lib.auradsp_plugin_unload.argtypes = [ctypes.c_void_p]
+    lib.auradsp_plugin_unload.restype = ctypes.c_int
+    lib.auradsp_plugin_set_bypass.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    lib.auradsp_plugin_set_bypass.restype = ctypes.c_int
+    lib.auradsp_plugin_get_bypass.argtypes = [ctypes.c_void_p]
+    lib.auradsp_plugin_get_bypass.restype = ctypes.c_int
+    lib.auradsp_plugin_get_latency.argtypes = [ctypes.c_void_p]
+    lib.auradsp_plugin_get_latency.restype = ctypes.c_uint32
 
 
-def test_cross_sample_rate():
-    print("\n--- [Cross Test 1] 改 X (采样率与块大小) -> 测 Y (插件宿主格式联动与延迟) ---")
-    rates = [44100.0, 48000.0, 96000.0]
-    for rate in rates:
+def test_sample_rate_load_latency(lib, fixture):
+    print("\n--- [1] 采样率重建 -> 插件加载与延迟上报 ---")
+    for rate in (44100.0, 48000.0, 96000.0):
         handle = lib.auradsp_create(ctypes.c_float(rate), 1024)
         assert handle is not None, f"auradsp_create failed for rate={rate}"
-        if has_target:
-            rc = lib.auradsp_plugin_load(handle, TARGET_VST3.encode('utf-8'), b"")
+        try:
+            rc = lib.auradsp_plugin_load(handle, fixture.encode("utf-8"), b"")
             assert rc == 1, f"load plugin failed at rate={rate}"
             lat = lib.auradsp_plugin_get_latency(handle)
-            # ConvologyXT reports 288 samples latency at 44.1k/48k
-            assert lat > 0, f"expected positive latency at rate={rate}, got {lat}"
-            lib.auradsp_plugin_unload(handle)
-        else:
-            print(f"SKIP: 目标 VST3 缺失，rate={rate} 的插件加载/延迟未验证")
-        lib.auradsp_destroy(handle)
-    print("PASS: Cross-sample-rate recreation and plugin lifecycle OK!")
+            # 自建探针当前上报 0；商业 ConvologyXT 上报 288。这里只要求
+            # 返回码成功且延迟为合法无符号值，不对具体插件延迟做臆断。
+            assert lat >= 0, f"latency 非法 at rate={rate}: {lat}"
+            print(f"  rate={int(rate)} load=1 latency={lat}")
+            rc_unload = lib.auradsp_plugin_unload(handle)
+            assert rc_unload == 1, f"unload failed at rate={rate}"
+        finally:
+            lib.auradsp_destroy(handle)
+    print("PASS  三种采样率下加载/延迟读取/卸载均返回成功")
 
 
-def test_cross_bypass_divergence():
-    print("\n--- [Cross Test 2] 改 X (切换 Bypass) -> 测 Y (处理后信号 vs 直通信号电平对比) ---")
+def test_bypass_preserves_input(lib, fixture):
+    print("\n--- [2] 旁路切换 -> 旁路态位精确直通输入 ---")
     handle = lib.auradsp_create(ctypes.c_float(48000.0), 1024)
-    assert handle is not None
-
-    if has_target:
-        rc = lib.auradsp_plugin_load(handle, TARGET_VST3.encode('utf-8'), b"")
-        assert rc == 1
+    assert handle is not None, "auradsp_create failed"
+    try:
+        assert lib.auradsp_plugin_load(
+            handle, fixture.encode("utf-8"), b"") == 1, "plugin load failed"
 
         frames = 512
         in_buf = (ctypes.c_float * (frames * 2))()
         out_buf = (ctypes.c_float * (frames * 2))()
-
         for i in range(frames):
             in_buf[i * 2] = 0.5 * math.sin(2 * math.pi * 440 * i / 48000)
             in_buf[i * 2 + 1] = 0.5 * math.cos(2 * math.pi * 440 * i / 48000)
 
-        # 1. Processing (non-bypassed)
         lib.auradsp_plugin_set_bypass(handle, 0)
-        wait_bypass_settled(handle, 0)
-        assert lib.auradsp_plugin_get_bypass(handle) == 0
+        wait_bypass_settled(lib, handle, 0)
         lib.auradsp_process(handle, in_buf, out_buf, frames)
-        rms_proc = math.sqrt(sum(out_buf[i] ** 2 for i in range(frames * 2)) / (frames * 2))
+        rms_proc = math.sqrt(sum(v ** 2 for v in out_buf) / (frames * 2))
 
-        # 2. Bypassed
         lib.auradsp_plugin_set_bypass(handle, 1)
-        wait_bypass_settled(handle, 1)
-        assert lib.auradsp_plugin_get_bypass(handle) == 1
+        wait_bypass_settled(lib, handle, 1)
         lib.auradsp_process(handle, in_buf, out_buf, frames)
-        rms_bypass = math.sqrt(sum(out_buf[i] ** 2 for i in range(frames * 2)) / (frames * 2))
+        rms_bypass = math.sqrt(sum(v ** 2 for v in out_buf) / (frames * 2))
 
-        rms_in = math.sqrt(sum(in_buf[i] ** 2 for i in range(frames * 2)) / (frames * 2))
+        rms_in = math.sqrt(sum(v ** 2 for v in in_buf) / (frames * 2))
         diff = abs(rms_bypass - rms_in)
-        assert diff < 1e-4, f"Bypass must preserve exact input RMS: diff={diff}"
-        print(f"RMS in: {rms_in:.4f}, RMS bypass: {rms_bypass:.4f}, RMS processed: {rms_proc:.4f}")
-        lib.auradsp_plugin_unload(handle)
-    else:
-        print("SKIP: 目标 VST3 缺失，插件 bypass 对比未执行")
-
-    lib.auradsp_destroy(handle)
-    if has_target:
-        print("PASS: Cross-bypass divergence and input preservation OK!")
-    else:
-        print("PARTIAL PASS: engine handle lifecycle only; plugin bypass NOT verified")
+        assert diff < 1e-4, f"Bypass 必须位精确直通输入：diff={diff}"
+        assert math.isfinite(rms_proc) and rms_proc > 0, \
+            f"处理态输出非法：rms={rms_proc}"
+        print(f"  RMS in={rms_in:.4f} bypass={rms_bypass:.4f} "
+              f"processed={rms_proc:.4f}（processed 仅记录，不判等）")
+        assert lib.auradsp_plugin_unload(handle) == 1, "unload failed"
+    finally:
+        lib.auradsp_destroy(handle)
+    print("PASS  旁路态与输入位精确一致，处理态输出有限非零")
 
 
-def test_cross_nan_and_clamp_guard():
-    print("\n--- [Cross Test 3] 改 X (注入 NaN / Inf / 爆音大样本) -> 测 Y (防线清洗与 [-10, +10] 钳位) ---")
+def test_rapid_mount_unmount(lib, fixture):
+    print("\n--- [3] 50 轮连续 load/unload -> 返回码与耗时 ---")
     handle = lib.auradsp_create(ctypes.c_float(48000.0), 1024)
-    assert handle is not None
-
-    frames = 128
-    in_buf = (ctypes.c_float * (frames * 2))()
-    out_buf = (ctypes.c_float * (frames * 2))()
-
-    # Fill with extreme values
-    for i in range(frames):
-        in_buf[i * 2] = 999.0 if i % 2 == 0 else -999.0
-        in_buf[i * 2 + 1] = float('nan') if i == 10 else (float('inf') if i == 20 else 0.5)
-
-    lib.auradsp_process(handle, in_buf, out_buf, frames)
-
-    for i in range(frames * 2):
-        val = out_buf[i]
-        assert not math.isnan(val), f"Output contains NaN at index {i}!"
-        assert not math.isinf(val), f"Output contains Inf at index {i}!"
-        assert -10.0 <= val <= 10.0, f"Output exceeded clamped range [-10, 10]: val={val} at {i}"
-
-    lib.auradsp_destroy(handle)
-    print("PASS: NaN/Inf sanitized and audio safely clamped without crash!")
-
-
-def test_cross_rapid_mount_unmount():
-    print("\n--- [Cross Test 4] 改 X (50 轮连续加载/卸载) -> 测 Y (句柄与资源泄露检测) ---")
-    handle = lib.auradsp_create(ctypes.c_float(48000.0), 1024)
-    assert handle is not None
-
-    if has_target:
-        t0 = time.time()
+    assert handle is not None, "auradsp_create failed"
+    t0 = time.time()
+    try:
         for i in range(50):
-            rc1 = lib.auradsp_plugin_load(handle, TARGET_VST3.encode('utf-8'), b"")
+            rc1 = lib.auradsp_plugin_load(handle, fixture.encode("utf-8"), b"")
             assert rc1 == 1, f"load failed at iteration {i}"
             rc2 = lib.auradsp_plugin_unload(handle)
             assert rc2 == 1, f"unload failed at iteration {i}"
-        dt = time.time() - t0
-        print(f"50 iterations of load/unload completed in {dt:.3f}s ({dt/50*1000:.2f}ms per cycle)")
-    else:
+    finally:
         lib.auradsp_destroy(handle)
-        skip(f"SKIP: 目标 VST3 缺失，50 轮 load/unload 未执行: {TARGET_VST3}")
+    dt = time.time() - t0
+    print(f"  50 轮完成：{dt:.3f}s（{dt / 50 * 1000:.2f}ms/轮）")
+    print("PASS  50 轮连续装卸返回码全成功（本用例不度量句柄/内存泄露）")
 
-    lib.auradsp_destroy(handle)
-    print("PASS: 50 consecutive load/unload cycles completed cleanly!")
 
+def main():
+    fixture, candidates = resolve_fixture()
+    if fixture is None:
+        detail = "；候选：" + " | ".join(candidates)
+        if REQUIRED:
+            # 主契约（插件活体）未执行：必需模式下判失败，绝不打印 PASS。
+            print("FAIL  [vst3-fixture] required VST3 fixture missing："
+                  "请构建自建探针或设置 AURADSP_TEST_VST3"
+                  + detail)
+            return 1
+        skip("SKIP  [vst3-fixture] 未找到 VST3 夹具，插件活体断言全部未执行"
+             "（整脚本跳过，不计 PASS）"
+             + detail)
+    print(f"VST3 夹具: {fixture}")
 
-def test_cross_boundary_parameters():
-    print("\n--- [Cross Test 5] 改 X (越界 index 与边界参数) -> 测 Y (安全返回错误码，不死锁不崩溃) ---")
-    handle = lib.auradsp_create(ctypes.c_float(48000.0), 1024)
-    assert handle is not None
+    dll_path = resolve_engine_lib()
+    if not dll_path:
+        skip("SKIP  引擎 DLL 不存在（未构建或未解析到），插件活体断言未执行")
+    try:
+        lib = ctypes.CDLL(dll_path)
+    except OSError as e:
+        msg = f"引擎 DLL 加载失败（{dll_path}）：{e}"
+        if REQUIRED:
+            print("FAIL  " + msg)
+            return 1
+        skip("SKIP  " + msg)
+    load_signatures(lib)
 
-    buf = ctypes.create_string_buffer(4096)
-    # 负数 index
-    written = lib.auradsp_plugin_get_item(handle, -1, buf, 4096)
-    assert written == 0, f"negative index should return 0, got {written}"
-
-    # 超大越界 index
-    written2 = lib.auradsp_plugin_get_item(handle, 999999, buf, 4096)
-    assert written2 > 0, "should safely return '{}'"
-    assert b"{}" in buf.value, f"expected '{{}}', got {buf.value}"
-
-    # 极小缓冲区 max_len = 1
-    small_buf = ctypes.create_string_buffer(2)
-    w_small = lib.auradsp_plugin_get_status(handle, small_buf, 1)
-    assert w_small == 0, "max_len <= 1 should return 0 safely"
-
-    # 空指针路径加载
-    rc_null = lib.auradsp_plugin_load(handle, None, None)
-    assert rc_null == 0, "null path should safely return 0"
-
-    lib.auradsp_destroy(handle)
-    print("PASS: Boundary and out-of-bounds guards all validated successfully!")
+    test_sample_rate_load_latency(lib, fixture)
+    test_bypass_preserves_input(lib, fixture)
+    test_rapid_mount_unmount(lib, fixture)
+    print("\n=======================================================")
+    print("  ALL VST3 PLUGIN CONTRACT CHECKS PASSED")
+    print("=======================================================\n")
+    return 0
 
 
 if __name__ == "__main__":
-    test_cross_sample_rate()
-    test_cross_bypass_divergence()
-    test_cross_nan_and_clamp_guard()
-    test_cross_rapid_mount_unmount()
-    test_cross_boundary_parameters()
-    print("\n=======================================================")
-    if has_target:
-        print("  ALL CROSS-SYSTEM TESTS (改X测Y) 100% PASS!          ")
-    else:
-        print("  ENGINE GUARDS PASS; VST3 PLUGIN CHECKS SKIPPED      ")
-    print("=======================================================\n")
+    sys.exit(main())
