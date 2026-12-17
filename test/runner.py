@@ -352,6 +352,8 @@ PLATFORM_WINDOWS = {
     "smoke_convolver_spectrum.py",
     "smoke_chain_meter.py",
     "smoke_convolver.py",
+    # T2（2026-12-17）：convolver.mix/enable 写侧 jdsp_lock 契约（纯源码）。
+    "smoke_convolver_lock_contract.py",
     "smoke_guard_flow.py",
     "smoke_liveprog.py",
     "smoke_liveprog_gmem.py",
@@ -829,6 +831,8 @@ smoke_files = [
     "smoke_convolver_spectrum.py",
     "smoke_chain_meter.py",
     "smoke_convolver.py",
+    # T2（2026-12-17）：convolver.mix/enable 写侧 jdsp_lock 契约（纯源码）。
+    "smoke_convolver_lock_contract.py",
     "smoke_guard_flow.py",
     "smoke_liveprog.py",
     # 2026-10-30：gmem 区从「每 VM 内嵌 64MB」改为按需分配，防止回归

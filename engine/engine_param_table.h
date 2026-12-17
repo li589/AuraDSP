@@ -406,7 +406,15 @@ static auradsp_status set_convolver_enable(auradsp_handle h, const void* value, 
     if (bytes < 4) return AURADSP_E_PARAM;
     const int32_t v = *(const int32_t*)value ? 1 : 0;
     h->p.conv_enable.store(v);
-    if (h->open.load()) apply_convolver(h);
+    if (h->open.load()) {
+        /* T2（2026-12-17，owner 裁定 A）：convolverEnabled 由 RT 在 stage_conv
+         * （lock=1）内读取，控制侧写必须同持 jdsp_lock（AGENT.md §3.1.2）。
+         * apply_convolver 内部不再加锁：create 的 apply_params_locked 路径
+         * 无需锁，且 jdsp_lock 非递归。 */
+        jdsp_lock(&h->jdsp);
+        apply_convolver(h);
+        jdsp_unlock(&h->jdsp);
+    }
     compute_latency(h, &h->latency_ms);
     return AURADSP_OK;
 }
@@ -417,9 +425,12 @@ static auradsp_status set_convolver_mix(auradsp_handle h, const void* value, uin
     if (!std::isfinite(v)) { set_error(h, "convolver.mix: rejected (NaN/Inf input)"); return AURADSP_E_PARAM; }
     if (v < 0.0f) v = 0.0f; if (v > 1.0f) v = 1.0f;
     h->p.conv_mix.store(v);
+    /* T2：mix 三字段由 RT stage_conv 读取（lock=1），写入同持 jdsp_lock。 */
+    jdsp_lock(&h->jdsp);
     h->jdsp.auraConvWet = v;
     h->jdsp.auraConvDry = 1.0f - v;
     h->jdsp.auraConvMixUsed = (v < 0.999f) ? 1 : 0;
+    jdsp_unlock(&h->jdsp);
     return AURADSP_OK;
 }
 
@@ -434,7 +445,12 @@ static void clear_convolver_loaded(auradsp_handle h) {
     h->ir_src_rate.store(0);
     h->ir_peak.store(0.0f);
     memset(h->ir_spectrum, 0, sizeof(h->ir_spectrum));
-    if (h->open.load()) apply_convolver(h);
+    if (h->open.load()) {
+        /* T2：同 set_convolver_enable，apply 前后持锁。 */
+        jdsp_lock(&h->jdsp);
+        apply_convolver(h);
+        jdsp_unlock(&h->jdsp);
+    }
 }
 
 static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value, uint32_t bytes) {
@@ -466,6 +482,8 @@ static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value,
          * - 分配失败（load_ir_file 以 ir_load_failed_oom 标明的
          *   OOM，含 vendor 存储副本的 -2 通道）：旧 IR 未被触碰，
          *   **保留**——输出连续，用户可重试；
+         * - vendor 重建期失败（P-089 的 -3）：旧卷积器已被销毁，
+         *   load_ir_file 返回 E_STATE 并已清零，这里再清无害；
          * - 其余失败（解析/门卫 E_PARAM、打不开等普通 E_IO、
          *   vendor 触碰后失败 E_STATE）：沿用既有诚实口径卸载
          *   （E_STATE 时 load_ir_file 已清零，这里再清无害）。 */
@@ -474,8 +492,13 @@ static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value,
         compute_latency(h, &h->latency_ms);
         return st;
     }
-    if (h->p.conv_enable.load(std::memory_order_relaxed) && h->open.load())
+    if (h->p.conv_enable.load(std::memory_order_relaxed) && h->open.load()) {
+        /* T2：IR 装载完成后仅改 enable 标志，短持锁；load_ir_file/vendor 自锁
+         * 已在调用前结束，避免非递归锁重入。 */
+        jdsp_lock(&h->jdsp);
         apply_convolver(h);
+        jdsp_unlock(&h->jdsp);
+    }
     compute_latency(h, &h->latency_ms);
     return AURADSP_OK;
 }
