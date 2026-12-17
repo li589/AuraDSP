@@ -168,6 +168,18 @@ check('late_send set/get+clamp',
       abs(get_f('spatial.late_send')[1] - 0.0) < 1e-6)
 set_f('spatial.headpitch', 0.0)
 set_f('spatial.headroll', 0.0)
+check('motion set/get+clamp',
+      set_i('spatial.motion', 2) == 0 and get_i('spatial.motion') == (0, 2) and
+      set_i('spatial.motion', 9) == 0 and get_i('spatial.motion') == (0, 2) and
+      set_i('spatial.motion', -1) == 0 and get_i('spatial.motion') == (0, 0))
+check('motion_speed set/get+clamp',
+      set_f('spatial.motion_speed', 30.0) == 0 and
+      abs(get_f('spatial.motion_speed')[1] - 30.0) < 1e-6 and
+      set_f('spatial.motion_speed', 999.0) == 0 and
+      abs(get_f('spatial.motion_speed')[1] - 180.0) < 1e-6 and
+      set_f('spatial.motion_speed', -1.0) == 0 and
+      abs(get_f('spatial.motion_speed')[1] - 0.0) < 1e-6)
+set_i('spatial.motion', 1)
 set_f('spatial.headazim', 0.0)
 set_i('spatial.headtrack', 0)
 
@@ -265,6 +277,7 @@ dll.auradsp_destroy(h)
 # 1b. 头跟踪：headazim 必须改变声像；headtrack 只是外部源标志，不改变 DSP。
 def run_last_block(hh, az, ht):
     dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.motion', ctypes.byref(i32(1)), 4)
     dll.auradsp_set_param(hh, b'spatial.headazim', ctypes.byref(f32(az)), 4)
     dll.auradsp_set_param(hh, b'spatial.headtrack', ctypes.byref(i32(ht)), 4)
     n0 = 0
@@ -316,6 +329,7 @@ def _lr_ratio(out_bytes):
 def _edge_handle():
     hh = dll.auradsp_create(SR, BLOCK)
     dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.motion', ctypes.byref(i32(1)), 4)
     dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(0.0)), 4)
     dll.auradsp_set_param(hh, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
     dll.auradsp_set_param(hh, b'spatial.headazim', ctypes.byref(f32(179.0)), 4)
@@ -373,6 +387,7 @@ def run_fresh(fn, blocks=40, room=None, mix=None, elev=None, fdn=None,
               late=None, pitch=None, roll=None, dist=None):
     hh = dll.auradsp_create(SR, BLOCK)
     dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.motion', ctypes.byref(i32(1)), 4)
     if room is not None:
         dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(room)), 4)
     if mix is not None:

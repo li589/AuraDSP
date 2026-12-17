@@ -75,6 +75,7 @@ class AppConfig {
   int channelsCountMode; // 0=auto, 1=manual
   int channelsCount; // 2, 4, 6, 8
   int channelsLayout; // 0=legacy 7.1, 1=5.1.2（8ch 槽6/7=顶置）
+  int headTrackerPort; // OpenTrack UDP 端口（默认 4242）
 
   // ADR-009 两大交互范式扩展
   String modeCategory; // 'attachment' | 'pipeline'
@@ -164,6 +165,7 @@ class AppConfig {
     this.channelsCountMode = 0,
     this.channelsCount = 2,
     this.channelsLayout = 0,
+    this.headTrackerPort = 4242,
     String? modeCategory,
     String? attachmentMode,
     String? pipelineInput,
@@ -288,6 +290,7 @@ class AppConfig {
       channelsCountMode: _cfgInt(audio['channelsCountMode']) ?? 0,
       channelsCount: _cfgInt(audio['channelsCount']) ?? 2,
       channelsLayout: _cfgInt(audio['channelsLayout']) ?? 0,
+      headTrackerPort: _cfgInt(audio['headTrackerPort']) ?? 4242,
       locale: _cfgStr(ui['locale']) ?? 'zh',
       themeId: _cfgStr(ui['themeId']) ?? 'auraDark',
       autoRestoreSession: _cfgBool(ui['autoRestoreSession']) ?? true,
@@ -384,6 +387,7 @@ class AppConfig {
           'channelsCountMode': channelsCountMode,
           'channelsCount': channelsCount,
           'channelsLayout': channelsLayout,
+          'headTrackerPort': headTrackerPort,
           'modeCategory': modeCategory,
           'attachmentMode': attachmentMode,
           'pipelineInput': pipelineInput,

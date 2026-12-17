@@ -227,6 +227,7 @@ void main() {
       'channelsCountMode': 1,
       'channelsCount': 8,
       'channelsLayout': 0,
+      'headTrackerPort': 4242,
           // audioMode=asio 的构造默认是 pipeline；这里取另一个合法值。
           'modeCategory': 'attachment',
           'attachmentMode': 'voicemeeter_api',

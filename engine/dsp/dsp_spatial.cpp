@@ -149,6 +149,69 @@ static inline void spat_decorrelate(auradsp_handle h, float fs,
     }
 }
 
+struct SpatialHeadPose {
+    float head;
+    float pitch;
+    float roll;
+};
+
+/* 声像运动：0=固定 0°；1=头部跟随（手动/OpenTrack yaw/pitch/roll，块级
+ * 15ms 平滑）；2=3D 环绕（引擎按 °/s 旋转方位，并叠加 ±18° 仰角摆动）。
+ * 3D 环绕不读外部头部参数，避免和跟踪器抢同一姿态。 */
+static inline SpatialHeadPose spat_update_motion_pose(auradsp_handle h,
+                                                      int frames, float fs) {
+    SpatialHeadPose p{0.0f, 0.0f, 0.0f};
+    const int motion = h->p.spatial_motion.load(std::memory_order_relaxed);
+    if (motion == 0) {
+        h->spat_headazim_sm = 0.0f;
+        h->spat_headpitch_sm = 0.0f;
+        h->spat_headroll_sm = 0.0f;
+        return p;
+    }
+    if (motion == 2) {
+        const float speed = spat_clampf(
+            h->p.spatial_motion_speed.load(std::memory_order_relaxed),
+            0.0f, 180.0f);
+        double phase = h->spat_motion_phase +
+                       (double)speed * (double)frames / (double)fs;
+        phase = std::fmod(phase, 360.0);
+        if (phase < 0.0) phase += 360.0;
+        h->spat_motion_phase = phase;
+        p.head = spat_wrap_deg((float)phase);
+        p.pitch = 18.0f * sinf((float)phase * kPiF / 180.0f);
+        p.roll = 0.0f;
+        h->spat_headazim_sm = p.head;
+        h->spat_headpitch_sm = p.pitch;
+        h->spat_headroll_sm = 0.0f;
+        return p;
+    }
+    const float headTarget = spat_clampf(
+        h->p.spatial_headazim.load(std::memory_order_relaxed), -180.0f, 180.0f);
+    const float pitchTarget = spat_clampf(
+        h->p.spatial_headpitch.load(std::memory_order_relaxed), -80.0f, 80.0f);
+    const float rollTarget = spat_clampf(
+        h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
+    const float alpha = expf(-(float)frames / (0.015f * fs));
+    float head = h->spat_headazim_sm;
+    if (!(head == head)) head = headTarget;
+    head = alpha * head +
+           (1.0f - alpha) * spat_shortest_target(head, headTarget);
+    head = spat_wrap_deg(head);
+    float pitch = h->spat_headpitch_sm;
+    if (!(pitch == pitch)) pitch = pitchTarget;
+    pitch = alpha * pitch + (1.0f - alpha) * pitchTarget;
+    float roll = h->spat_headroll_sm;
+    if (!(roll == roll)) roll = rollTarget;
+    roll = alpha * roll + (1.0f - alpha) * rollTarget;
+    h->spat_headazim_sm = head;
+    h->spat_headpitch_sm = pitch;
+    h->spat_headroll_sm = roll;
+    p.head = head;
+    p.pitch = pitch;
+    p.roll = roll;
+    return p;
+}
+
 /* 开关切换 / 拓扑变更时调用：清空全部 RT 状态，避免残留瞬态。
  * [PATCHED-AuraDSP P-047] L-02：改由 **音频线程** 调用（reset_channel_state_rt
  * 在 auradsp_process 入口消费 reset_req 时执行）—— 原先由控制线程直调，
@@ -186,6 +249,7 @@ void spatial_reset(auradsp_handle h) {
     h->spat_headroll_sm = spat_clampf(
         h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
     h->spat_air_lp[0] = h->spat_air_lp[1] = 0.0f;
+    h->spat_motion_phase = 0.0;
     spatial_late_reset(h);
 }
 
@@ -207,10 +271,6 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         h->p.spatial_mix.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float elev = spat_clampf(
         h->p.spatial_elevation.load(std::memory_order_relaxed), -30.0f, 30.0f);
-    const float pitchTarget = spat_clampf(
-        h->p.spatial_headpitch.load(std::memory_order_relaxed), -80.0f, 80.0f);
-    const float rollTarget = spat_clampf(
-        h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
     const float distTarget = spat_clampf(
         h->p.spatial_distance.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float lateSend = spat_clampf(
@@ -219,23 +279,12 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     SpatialLateCtx lateCtx{};
     if (lateOn) spatial_late_prepare(fs, lateSend, &lateCtx);
 
-    // 头跟踪：块级平滑（~15ms），避免参数/传感器跳变造成声像台阶
-    const float headTarget = spat_clampf(
-        h->p.spatial_headazim.load(std::memory_order_relaxed), -180.0f, 180.0f);
-    float head = h->spat_headazim_sm;
-    if (!(head == head)) head = headTarget;
-    const float blockTau = 0.015f;
-    const float blockAlpha = expf(-(float)frames / (blockTau * fs));
-    head = blockAlpha * head +
-           (1.0f - blockAlpha) * spat_shortest_target(head, headTarget);
-    head = spat_wrap_deg(head);
-    if (!(head == head)) head = headTarget;
-    float pitch = h->spat_headpitch_sm;
-    if (!(pitch == pitch)) pitch = pitchTarget;
-    pitch = blockAlpha * pitch + (1.0f - blockAlpha) * pitchTarget;
-    float roll = h->spat_headroll_sm;
-    if (!(roll == roll)) roll = rollTarget;
-    roll = blockAlpha * roll + (1.0f - blockAlpha) * rollTarget;
+    // 声像运动：0=固定 0°、1=头部跟随（手动/外部 yaw/pitch/roll）、
+    // 2=3D 环绕（引擎内按速度旋转，带仰角摆动，不依赖外部跟踪）。
+    const SpatialHeadPose pose = spat_update_motion_pose(h, frames, fs);
+    const float head = pose.head;
+    const float pitch = pose.pitch;
+    const float roll = pose.roll;
 
     // 每源方位（已应用头旋转）
     float srcDeg[5];
@@ -470,19 +519,6 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     const float elev = spat_clampf(
         h->p.spatial_elevation.load(std::memory_order_relaxed), -30.0f, 30.0f);
 
-    const float headTarget = spat_clampf(
-        h->p.spatial_headazim.load(std::memory_order_relaxed), -180.0f, 180.0f);
-    float head = h->spat_headazim_sm;
-    if (!(head == head)) head = headTarget;
-    const float blockAlpha = expf(-(float)frames / (0.015f * fs));
-    head = blockAlpha * head +
-           (1.0f - blockAlpha) * spat_shortest_target(head, headTarget);
-    head = spat_wrap_deg(head);
-    if (!(head == head)) head = headTarget;
-    const float pitchTarget = spat_clampf(
-        h->p.spatial_headpitch.load(std::memory_order_relaxed), -80.0f, 80.0f);
-    const float rollTarget = spat_clampf(
-        h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
     const float distTarget = spat_clampf(
         h->p.spatial_distance.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float lateSend = spat_clampf(
@@ -490,12 +526,10 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     const bool lateOn = lateSend > 0.001f;
     SpatialLateCtx lateCtx{};
     if (lateOn) spatial_late_prepare(fs, lateSend, &lateCtx);
-    float pitch = h->spat_headpitch_sm;
-    if (!(pitch == pitch)) pitch = pitchTarget;
-    pitch = blockAlpha * pitch + (1.0f - blockAlpha) * pitchTarget;
-    float roll = h->spat_headroll_sm;
-    if (!(roll == roll)) roll = rollTarget;
-    roll = blockAlpha * roll + (1.0f - blockAlpha) * rollTarget;
+    const SpatialHeadPose pose = spat_update_motion_pose(h, frames, fs);
+    const float head = pose.head;
+    const float pitch = pose.pitch;
+    const float roll = pose.roll;
 
     const int nsrc = (ch > auradsp_handle_s::kSpatSpk)
                          ? auradsp_handle_s::kSpatSpk : ch;

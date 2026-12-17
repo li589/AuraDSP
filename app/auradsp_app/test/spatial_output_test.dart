@@ -103,4 +103,25 @@ void main() {
     expect(model.channelsLayout, 0,
         reason: '5.1.2 只存在于 8ch，降到 6ch 时布局必须回落');
   });
+
+  test('声像运动 0/2 清零头部；端口可修改并持久化配置', () {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setSpatialHeadAzim(45.0);
+    model.setSpatialMotion(2);
+    expect(model.spatialMotion, 2);
+    expect(model.spatialHeadAzim, 0.0);
+    model.setSpatialMotion(0);
+    expect(model.spatialMotion, 0);
+    expect(model.spatialHeadAzim, 0.0);
+    model.setHeadTrackerPort(4321);
+    expect(model.headTrackerPort, 4321);
+    expect(model.config.headTrackerPort, 4321);
+    model.setHeadTrackerPort(0);
+    expect(model.headTrackerPort, 1, reason: '端口非法值钳到 1');
+    model.setSpatialMotionSpeed(999);
+    expect(model.spatialMotionSpeed, 180);
+    model.setSpatialMotionSpeed(-1);
+    expect(model.spatialMotionSpeed, 0);
+  });
 }

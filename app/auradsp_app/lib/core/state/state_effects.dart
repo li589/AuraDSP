@@ -285,9 +285,66 @@ extension StateEffects on AppModel {
   }
 
   void setSpatialHeadTrack(bool on) {
+    if (on && spatialMotion != 1) {
+      // 兼容旧会话/预设：显式打开“头部跟随”自动进入 motion=1。
+      spatialMotion = 1;
+      setInt(ParamId.spatialMotion, 1);
+    }
+    if (on) {
+      // 自动跟随尚未收到数据时必须保持 0°（用户要求）。
+      spatialHeadAzim = 0.0;
+      spatialHeadPitch = 0.0;
+      setFloat(ParamId.spatialHeadAzim, 0.0);
+      setFloat(ParamId.spatialHeadPitch, 0.0);
+    }
     spatialHeadTrack = on;
     setInt(ParamId.spatialHeadTrack, on ? 1 : 0);
     _syncHeadTracker();
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  /// 声像运动：0=无（固定 0°）、1=头部跟随、2=3D 环绕。
+  void setSpatialMotion(int v) {
+    final mode = v.clamp(0, 2);
+    if (mode == spatialMotion) return;
+    if (mode != 1 && spatialHeadTrack) {
+      spatialHeadTrack = false;
+      setInt(ParamId.spatialHeadTrack, 0);
+      _syncHeadTracker();
+    }
+    if (mode == 0 || mode == 2) {
+      spatialHeadAzim = 0.0;
+      spatialHeadPitch = 0.0;
+      spatialHeadRoll = 0.0;
+      setFloat(ParamId.spatialHeadAzim, 0.0);
+      setFloat(ParamId.spatialHeadPitch, 0.0);
+      setFloat(ParamId.spatialHeadRoll, 0.0);
+    }
+    spatialMotion = mode;
+    setInt(ParamId.spatialMotion, mode);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setSpatialMotionSpeed(double v) {
+    spatialMotionSpeed = v.clamp(0.0, 180.0);
+    setFloat(ParamId.spatialMotionSpeed, spatialMotionSpeed);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  /// OpenTrack UDP 端口；运行中修改会重启监听。App 侧配置，不进引擎参数。
+  void setHeadTrackerPort(int port) {
+    final p = port.clamp(1, 65535);
+    if (p == headTrackerPort) return;
+    headTrackerPort = p;
+    config.headTrackerPort = p;
+    ConfigManager.save(config);
+    if (spatialHeadTrack && _headTracker.isRunning) {
+      _headTracker.stop();
+      _startHeadTracker();
+    }
     _notifyUi();
     scheduleAutoSave();
   }
@@ -441,6 +498,7 @@ extension StateEffects on AppModel {
   void _startHeadTracker() {
       _headTracker
           .start(
+            port: headTrackerPort,
             onYaw: (yaw) {
               setSpatialHeadAzim(yaw, persist: false);
             },

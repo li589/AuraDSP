@@ -137,6 +137,8 @@ abstract class ParamDefaults {
   static const double spatialLateSend = 0.0;  // [0,1] 空间组件自带双耳晚期送量
   static const bool spatialHrtf = false;       // 使用用户导入 HRIR profile
   static const int channelsLayout = 0;         // 0=legacy 7.1, 1=5.1.2
+  static const int spatialMotion = 0;          // 0=无, 1=头部跟随, 2=3D 环绕
+  static const double spatialMotionSpeed = 30.0; // °/s
 
   // 激励器
   static const double exciterAmount = 0.3; // [0,1]

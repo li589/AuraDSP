@@ -110,6 +110,8 @@ abstract final class ParamId {
   static const spatialLateSend = 'spatial.late_send';
   static const spatialHrtf = 'spatial.hrtf';
   static const channelsLayout = 'channels.layout';
+  static const spatialMotion = 'spatial.motion';
+  static const spatialMotionSpeed = 'spatial.motion_speed';
   // 激励器
   static const exciterEnable = 'exciter.enable';
   static const exciterAmount = 'exciter.amount';

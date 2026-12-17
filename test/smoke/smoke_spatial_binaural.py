@@ -79,7 +79,7 @@ def f32(v):
 
 
 def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0,
-         output=0, pitch=0.0, roll=0.0, dist=0.0):
+         output=0, pitch=0.0, roll=0.0, dist=0.0, motion=1, speed=30.0):
     h = dll.auradsp_create(SR, BLOCK)
     assert h, 'create failed'
     dll.auradsp_set_param(h, b'channels.count', ctypes.byref(i32(ch)), 4)
@@ -94,6 +94,9 @@ def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0,
     dll.auradsp_set_param(h, b'spatial.headpitch', ctypes.byref(f32(pitch)), 4)
     dll.auradsp_set_param(h, b'spatial.headroll', ctypes.byref(f32(roll)), 4)
     dll.auradsp_set_param(h, b'spatial.distance', ctypes.byref(f32(dist)), 4)
+    dll.auradsp_set_param(h, b'spatial.motion', ctypes.byref(i32(motion)), 4)
+    dll.auradsp_set_param(h, b'spatial.motion_speed',
+                          ctypes.byref(f32(speed)), 4)
     return h
 
 
@@ -185,6 +188,42 @@ check('binaural headroll tilts gains',
 far_h = run_channel(6, 4, head=0.0, dist=0.8)
 check('binaural distance attenuates', far_h[0] < base_h[0] * 0.95,
       'near=%.4f far=%.4f' % (base_h[0], far_h[0]))
+
+# 5d. Phase 3 声像运动：0=固定（headazim 无效）、1=头部跟随、2=引擎自转。
+_m0a = run_channel(6, 4, head=0.0, motion=0)
+_m0b = run_channel(6, 4, head=90.0, motion=0)
+check('motion=0 ignores headazim', _m0a == _m0b,
+      'head0=%.5f head90=%.5f' % (_m0a[0], _m0b[0]))
+_m1a = run_channel(6, 4, head=0.0, motion=1)
+_m1b = run_channel(6, 4, head=90.0, motion=1)
+check('motion=1 consumes headazim', abs(_m1a[0] - _m1b[0]) > 1e-3,
+      'head0=%.5f head90=%.5f' % (_m1a[0], _m1b[0]))
+def motion_ratio_range(speed, blocks=24):
+    hh = make(6, binaural=1, motion=2, speed=speed, room=0.0, mix=1.0)
+    ratios = []
+    n0 = 0
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 6))()
+        for i in range(BLOCK):
+            s = 0.25 * math.sin(2 * math.pi * 440.0 * (n0 + i) / SR)
+            buf[i * 6 + 4] = s
+        out = (ctypes.c_float * (BLOCK * 6))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        n0 += BLOCK
+        el = sum(out[i * 6] ** 2 for i in range(BLOCK))
+        er = sum(out[i * 6 + 1] ** 2 for i in range(BLOCK))
+        ratios.append(el / max(el + er, 1e-12))
+    dll.auradsp_destroy(hh)
+    return max(ratios) - min(ratios)
+
+
+_static_range = motion_ratio_range(0.0)
+_orbit_range = motion_ratio_range(180.0)
+check('motion=2 speed=0 stays static', _static_range < 0.03,
+      'range=%.4f' % _static_range)
+check('motion=2 180deg/s orbits (image changes over time)',
+      _orbit_range > _static_range * 2.0 and _orbit_range > 0.05,
+      'static=%.4f orbit=%.4f' % (_static_range, _orbit_range))
 
 # 6. 4ch / autogain 有限性
 quad = run_channel(4, 2)

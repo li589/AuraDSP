@@ -1701,6 +1701,12 @@ void _onBackendStatus(Map raw) {
     if (raw['spatialHrtf'] != null) {
       spatialHrtf = (raw['spatialHrtf'] as int) != 0;
     }
+    if (raw['spatialMotion'] != null) {
+      spatialMotion = (raw['spatialMotion'] as int).clamp(0, 2);
+    }
+    if (raw['spatialMotionSpeed'] != null) {
+      spatialMotionSpeed = (raw['spatialMotionSpeed'] as num).toDouble();
+    }
     if (raw['channelsLayout'] != null) {
       channelsLayout = (raw['channelsLayout'] as int).clamp(0, 1);
     }

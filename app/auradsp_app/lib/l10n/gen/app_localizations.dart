@@ -5545,41 +5545,107 @@ abstract class AppLocalizations {
   /// **'矩阵路径：先生成立体声再上混回多声道；本卡作用于折叠后的 L/R。'**
   String get spatialHintMatrixPath;
 
-  /// No description provided for @spatialHeadTrack.
+  /// No description provided for @spatialMotion.
+  ///
+  /// In zh, this message translates to:
+  /// **'声像运动'**
+  String get spatialMotion;
+
+  /// No description provided for @spatialMotionInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'无=固定正前方；头部跟随=按头部朝向/跟踪器旋转声场；3D 环绕=引擎按速度自动旋转声像。'**
+  String get spatialMotionInfo;
+
+  /// No description provided for @spatialMotionNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'无'**
+  String get spatialMotionNone;
+
+  /// No description provided for @spatialMotionHead.
   ///
   /// In zh, this message translates to:
   /// **'头部跟随'**
+  String get spatialMotionHead;
+
+  /// No description provided for @spatialMotionOrbit.
+  ///
+  /// In zh, this message translates to:
+  /// **'3D 环绕'**
+  String get spatialMotionOrbit;
+
+  /// No description provided for @spatialMotionNoneInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'声像固定正前方，不随头部或时间变化。'**
+  String get spatialMotionNoneInfo;
+
+  /// No description provided for @spatialMotionSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'旋转速度'**
+  String get spatialMotionSpeed;
+
+  /// No description provided for @spatialMotionSpeedInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'3D 环绕角速度（°/s）；0 为静止。'**
+  String get spatialMotionSpeedInfo;
+
+  /// No description provided for @spatialMotionOrbitInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎在方位旋转的同时叠加 ±18° 仰角摆动，形成立体环绕（不依赖外部跟踪器）。'**
+  String get spatialMotionOrbitInfo;
+
+  /// No description provided for @spatialHeadTrack.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动跟随'**
   String get spatialHeadTrack;
 
   /// No description provided for @spatialHeadTrackInfo.
   ///
   /// In zh, this message translates to:
-  /// **'开启后接收 OpenTrack UDP（端口 4242）的头部朝向；关闭时使用手动角度'**
+  /// **'开启后接收 OpenTrack UDP 姿态（端口可在输入框修改）；无数据时保持 0°。关闭时使用手动角度。'**
   String get spatialHeadTrackInfo;
 
   /// No description provided for @spatialHeadAzim.
   ///
   /// In zh, this message translates to:
-  /// **'头部朝向'**
+  /// **'水平朝向'**
   String get spatialHeadAzim;
 
   /// No description provided for @spatialHeadAzimInfo.
   ///
   /// In zh, this message translates to:
-  /// **'手动偏航角度；头部跟随时由外部数据覆盖'**
+  /// **'手动水平角；自动跟随时由外部数据覆盖。'**
   String get spatialHeadAzimInfo;
 
   /// No description provided for @spatialHeadPitch.
   ///
   /// In zh, this message translates to:
-  /// **'头部俯仰'**
+  /// **'垂直朝向'**
   String get spatialHeadPitch;
 
   /// No description provided for @spatialHeadPitchInfo.
   ///
   /// In zh, this message translates to:
-  /// **'头部俯仰角；OpenTrack 6DoF 数据会覆盖，手动模式可直接调节。'**
+  /// **'手动垂直角（第二自由度）；自动跟随时由外部数据覆盖。'**
   String get spatialHeadPitchInfo;
+
+  /// No description provided for @spatialHeadPort.
+  ///
+  /// In zh, this message translates to:
+  /// **'端口'**
+  String get spatialHeadPort;
+
+  /// No description provided for @spatialHeadNoData.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。'**
+  String get spatialHeadNoData;
 
   /// No description provided for @spatialHeadRoll.
   ///

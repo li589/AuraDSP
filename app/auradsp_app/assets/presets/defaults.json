@@ -169,6 +169,8 @@
       "lateSend": 0.0,
       "hrtf": false,
       "channelLayout": 0,
+      "motion": 0,
+      "motionSpeed": 30.0,
       "enable": false
     },
     "gate": {

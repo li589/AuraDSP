@@ -895,6 +895,22 @@ abstract final class ParamRegistry {
     getter: (m) => m.channelsLayout,
     setter: (m, v) => m.setChannelsLayout(v),
   );
+  /// 声像运动：0=无、1=头部跟随、2=3D 环绕。
+  static final spatialMotion = ParamSpec<int>(
+    id: 'spatial.motion', section: 'spatial', key: 'motion',
+    type: ParamType.int32, defaultValue: ParamDefaults.spatialMotion,
+    min: 0, max: 2,
+    getter: (m) => m.spatialMotion,
+    setter: (m, v) => m.setSpatialMotion(v),
+  );
+  static final spatialMotionSpeed = ParamSpec<double>(
+    id: 'spatial.motion_speed', section: 'spatial', key: 'motionSpeed',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialMotionSpeed,
+    min: 0.0, max: 180.0, step: 1.0, unit: '°/s',
+    formatter: (v) => v.toStringAsFixed(0),
+    getter: (m) => m.spatialMotionSpeed,
+    setter: (m, v) => m.setSpatialMotionSpeed(v),
+  );
   static final spatialEnable = ParamSpec<bool>(
     id: 'spatial.enable', section: 'spatial', key: 'enable',
     type: ParamType.boolean, defaultValue: false,
@@ -2450,7 +2466,8 @@ abstract final class ParamRegistry {
         spatialBinaural, spatialOutput,
         spatialHeadAzim, spatialHeadTrack,
         spatialHeadPitch, spatialHeadRoll, spatialDistance,
-        spatialLateSend, spatialHrtf, channelsLayout, spatialEnable,
+        spatialLateSend, spatialHrtf, channelsLayout,
+        spatialMotion, spatialMotionSpeed, spatialEnable,
       ],
     ),
     // 10. 噪声门

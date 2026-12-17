@@ -3073,25 +3073,63 @@ class AppLocalizationsEn extends AppLocalizations {
       'Matrix path: folds to stereo first and upmixes back; this card acts on the folded L/R.';
 
   @override
-  String get spatialHeadTrack => 'Head tracking';
+  String get spatialMotion => 'Image motion';
+
+  @override
+  String get spatialMotionInfo =>
+      'None = fixed front; Head follow = rotate the stage with head orientation/tracker; 3D orbit = engine auto-rotates the image at the configured speed.';
+
+  @override
+  String get spatialMotionNone => 'None';
+
+  @override
+  String get spatialMotionHead => 'Head follow';
+
+  @override
+  String get spatialMotionOrbit => '3D orbit';
+
+  @override
+  String get spatialMotionNoneInfo =>
+      'The image stays fixed at front and does not follow the head or time.';
+
+  @override
+  String get spatialMotionSpeed => 'Orbit speed';
+
+  @override
+  String get spatialMotionSpeedInfo =>
+      '3D orbit angular speed (°/s); 0 keeps it static.';
+
+  @override
+  String get spatialMotionOrbitInfo =>
+      'The engine rotates azimuth while adding a ±18° elevation sway, producing 3D motion without an external tracker.';
+
+  @override
+  String get spatialHeadTrack => 'Auto follow';
 
   @override
   String get spatialHeadTrackInfo =>
-      'Receives head yaw from OpenTrack UDP (port 4242); off uses the manual angle';
+      'Receives OpenTrack UDP pose (port editable in the field); without data the head stays at 0°. Off uses the manual angles.';
 
   @override
-  String get spatialHeadAzim => 'Head azimuth';
+  String get spatialHeadAzim => 'Horizontal angle';
 
   @override
   String get spatialHeadAzimInfo =>
-      'Manual yaw; overridden by external data while head tracking is on';
+      'Manual yaw; overridden by external data while auto follow is on.';
 
   @override
-  String get spatialHeadPitch => 'Head pitch';
+  String get spatialHeadPitch => 'Vertical angle';
 
   @override
   String get spatialHeadPitchInfo =>
-      'Head pitch; overridden by OpenTrack 6DoF data, adjustable manually otherwise.';
+      'Manual pitch (second degree of freedom); overridden by external data while auto follow is on.';
+
+  @override
+  String get spatialHeadPort => 'Port';
+
+  @override
+  String get spatialHeadNoData =>
+      'While auto follow is on and no data arrives, the head stays at 0°; the sliders are read-only.';
 
   @override
   String get spatialHeadRoll => 'Head roll';

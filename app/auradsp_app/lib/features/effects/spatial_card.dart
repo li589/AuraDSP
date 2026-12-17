@@ -180,40 +180,88 @@ class _SpatialCard extends StatelessWidget {
                 model.effectiveChannelCount >= 4,
           ),
           const SizedBox(height: AuraSpace.sm),
-          _FxParamSwitchRow(
-            param: ParamRegistry.spatialHeadTrack,
+          ParamLabeledChoiceRow(
+            param: ParamRegistry.spatialMotion,
             model: model,
-            label: l.spatialHeadTrack,
-            infoMessage: l.spatialHeadTrackInfo,
+            label: l.spatialMotion,
+            infoMessage: l.spatialMotionInfo,
+            labels: [
+              l.spatialMotionNone,
+              l.spatialMotionHead,
+              l.spatialMotionOrbit,
+            ],
           ),
-          const SizedBox(height: AuraSpace.sm),
-          ParamSlider(
-            param: ParamRegistry.spatialHeadAzim,
-            model: model,
-            customLabel: l.spatialHeadAzim,
-            infoMessage: l.spatialHeadAzimInfo,
-          ),
-          ParamSlider(
-            param: ParamRegistry.spatialHeadPitch,
-            model: model,
-            customLabel: l.spatialHeadPitch,
-            infoMessage: l.spatialHeadPitchInfo,
-          ),
-          ParamSlider(
-            param: ParamRegistry.spatialHeadRoll,
-            model: model,
-            customLabel: l.spatialHeadRoll,
-            infoMessage: l.spatialHeadRollInfo,
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: model.spatialOn
-                  ? () => model.recenterHeadTracking()
-                  : null,
-              child: Text(l.spatialHeadRecenter),
+          if (model.spatialMotion == 0) ...[
+            const SizedBox(height: 4),
+            Text(l.spatialMotionNoneInfo,
+                style: captionOf(p, color: p.textDim)
+                    .copyWith(fontSize: 11.5)),
+          ],
+          if (model.spatialMotion == 1) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(l.spatialHeadTrack,
+                            style: labelOf(p, color: p.text),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      const SizedBox(width: 4),
+                      InfoBadge(message: l.spatialHeadTrackInfo),
+                    ],
+                  ),
+                ),
+                _HeadPortField(model: model, enabled: model.spatialOn),
+                const SizedBox(width: 4),
+                ParamSwitch(
+                  param: ParamRegistry.spatialHeadTrack,
+                  model: model,
+                  enabled: model.spatialOn,
+                ),
+              ],
             ),
-          ),
+            ParamSlider(
+              param: ParamRegistry.spatialHeadAzim,
+              model: model,
+              customLabel: l.spatialHeadAzim,
+              infoMessage: l.spatialHeadAzimInfo,
+              enabled: model.spatialOn && !model.spatialHeadTrack,
+            ),
+            ParamSlider(
+              param: ParamRegistry.spatialHeadPitch,
+              model: model,
+              customLabel: l.spatialHeadPitch,
+              infoMessage: l.spatialHeadPitchInfo,
+              enabled: model.spatialOn && !model.spatialHeadTrack,
+            ),
+            Text(l.spatialHeadNoData,
+                style: captionOf(p, color: p.textDim).copyWith(fontSize: 11.5)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: model.spatialOn
+                    ? () => model.recenterHeadTracking()
+                    : null,
+                child: Text(l.spatialHeadRecenter),
+              ),
+            ),
+          ],
+          if (model.spatialMotion == 2) ...[
+            ParamSlider(
+              param: ParamRegistry.spatialMotionSpeed,
+              model: model,
+              customLabel: l.spatialMotionSpeed,
+              infoMessage: l.spatialMotionSpeedInfo,
+            ),
+            const SizedBox(height: 2),
+            Text(l.spatialMotionOrbitInfo,
+                style: captionOf(p, color: p.textDim)
+                    .copyWith(fontSize: 11.5)),
+          ],
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
             param: ParamRegistry.spatialOutGain,
@@ -254,6 +302,83 @@ class _SpatialCard extends StatelessWidget {
     );
     if (!context.mounted || selected == null) return;
     await model.importHrtfDirectory(selected);
+  }
+}
+
+/// 头部跟随端口输入框（文字左对齐、输入框在开关左侧；失焦/回车提交）。
+class _HeadPortField extends StatefulWidget {
+  final AppModel model;
+  final bool enabled;
+  const _HeadPortField({required this.model, required this.enabled});
+
+  @override
+  State<_HeadPortField> createState() => _HeadPortFieldState();
+}
+
+class _HeadPortFieldState extends State<_HeadPortField> {
+  late final TextEditingController _controller;
+  late final FocusNode _focus;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: '${widget.model.headTrackerPort}');
+    _focus = FocusNode()..addListener(() {
+      if (!_focus.hasFocus) _commit();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _HeadPortField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.model.headTrackerPort != oldWidget.model.headTrackerPort) {
+      _controller.text = '${widget.model.headTrackerPort}';
+    }
+  }
+
+  void _commit() {
+    final v = int.tryParse(_controller.text.trim());
+    if (v == null || v < 1 || v > 65535) {
+      _controller.text = '${widget.model.headTrackerPort}';
+      return;
+    }
+    widget.model.setHeadTrackerPort(v);
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    return SizedBox(
+      width: 92,
+      child: TextField(
+        controller: _controller,
+        focusNode: _focus,
+        enabled: widget.enabled,
+        keyboardType: TextInputType.number,
+        textAlign: TextAlign.center,
+        style: monoOf(p, size: 11, color: p.text),
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: InputDecoration(
+          isDense: true,
+          labelText: l.spatialHeadPort,
+          labelStyle: captionOf(p, color: p.textDim).copyWith(fontSize: 10),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AuraRadius.xs),
+            borderSide: BorderSide(color: p.hairline),
+          ),
+        ),
+        onSubmitted: (_) => _commit(),
+      ),
+    );
   }
 }
 

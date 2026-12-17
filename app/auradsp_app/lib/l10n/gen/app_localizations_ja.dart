@@ -2944,24 +2944,58 @@ class AppLocalizationsJa extends AppLocalizations {
       'マトリクス経路：ステレオへ折り畳んでからマルチチャンネルへ戻します。本カードは折り畳み後の L/R に作用します。';
 
   @override
-  String get spatialHeadTrack => '頭部追従';
+  String get spatialMotion => '音像モーション';
+
+  @override
+  String get spatialMotionInfo =>
+      'なし=正面固定、頭部追従=頭部姿勢/トラッカーで音場を回転、3D 周回=エンジンが設定速度で音像を自動回転。';
+
+  @override
+  String get spatialMotionNone => 'なし';
+
+  @override
+  String get spatialMotionHead => '頭部追従';
+
+  @override
+  String get spatialMotionOrbit => '3D 周回';
+
+  @override
+  String get spatialMotionNoneInfo => '音像は正面に固定され、頭部や時間に追従しません。';
+
+  @override
+  String get spatialMotionSpeed => '周回速度';
+
+  @override
+  String get spatialMotionSpeedInfo => '3D 周回の角速度（°/s）。0 で静止。';
+
+  @override
+  String get spatialMotionOrbitInfo =>
+      '方位回転に ±18° の仰角揺れを加え、外部トラッカーなしで立体周回を作ります。';
+
+  @override
+  String get spatialHeadTrack => '自動追従';
 
   @override
   String get spatialHeadTrackInfo =>
-      'OpenTrack UDP（ポート 4242）の頭部方位を受信。オフ時は手動角度を使用';
+      'OpenTrack UDP の姿勢を受信（ポートは入力欄で変更可）。データがない間は 0° を保持。オフ時は手動角度。';
 
   @override
-  String get spatialHeadAzim => '頭部方位';
+  String get spatialHeadAzim => '水平角度';
 
   @override
-  String get spatialHeadAzimInfo => '手動のヨー角。頭部追従オン時は外部データで上書き';
+  String get spatialHeadAzimInfo => '手動ヨー角。自動追従オン時は外部データで上書き。';
 
   @override
-  String get spatialHeadPitch => '頭部ピッチ';
+  String get spatialHeadPitch => '垂直角度';
 
   @override
-  String get spatialHeadPitchInfo =>
-      '頭部のピッチ角。OpenTrack 6DoF データで上書きされ、手動でも調整できます。';
+  String get spatialHeadPitchInfo => '手動ピッチ角（2 自由度目）。自動追従オン時は外部データで上書き。';
+
+  @override
+  String get spatialHeadPort => 'ポート';
+
+  @override
+  String get spatialHeadNoData => '自動追従中にデータがない場合、頭部は 0° を保持し、スライダーは操作できません。';
 
   @override
   String get spatialHeadRoll => '頭部ロール';

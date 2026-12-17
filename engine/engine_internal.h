@@ -300,6 +300,8 @@ struct Params {
     std::atomic<float>    spatial_distance{0.0f};  /* [0,1] 虚拟源距离/空气吸收 */
     std::atomic<float>    spatial_late_send{0.0f}; /* [0,1] 双耳晚期混响送量 */
     std::atomic<int32_t>  spatial_hrtf{0};      /* 1=使用用户导入 HRIR profile */
+    std::atomic<int32_t>  spatial_motion{0};    /* 0=无、1=头部跟随、2=3D 环绕 */
+    std::atomic<float>    spatial_motion_speed{30.0f}; /* 3D 环绕角速度 °/s */
     /* 激励器（HPF 取高频 + tanh 谐波混回；drive 固定，只暴露 amount/hifreq） */
     std::atomic<int32_t>  exciter_enable{0};
     std::atomic<float>    exciter_amount{0.3f};  /* [0,1] */
@@ -982,6 +984,7 @@ float  spat_headazim_sm = 0.0f; /* 头跟踪方位角块级平滑状态（~15ms�
 float  spat_headpitch_sm = 0.0f; /* 头跟踪俯仰块级平滑状态 */
 float  spat_headroll_sm = 0.0f;  /* 头跟踪侧倾块级平滑状态 */
 float  spat_air_lp[2] = {};       /* 距离空气吸收低通状态（L/R） */
+double spat_motion_phase = 0.0;   /* 3D 环绕相位（度） */
     /* 激励器 one-pole HP 状态（RT 独占；系数值每块现算；支持 8 声道） */
     float exc_lp[kMxMaxChannels] = {};
     /* 2x 多相半带过采样器实例（RT 独占，静态预分配零分配） */

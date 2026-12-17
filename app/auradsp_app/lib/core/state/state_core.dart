@@ -605,6 +605,14 @@ extension StateCore on AppModel {
           spatialHrtf = v != 0;
           break;
         }
+        if (id == ParamId.spatialMotion) {
+          spatialMotion = v.toInt().clamp(0, 2);
+          break;
+        }
+        if (id == ParamId.spatialMotionSpeed) {
+          spatialMotionSpeed = v;
+          break;
+        }
         if (id == ParamId.channelsLayout) {
           channelsLayout = v.toInt().clamp(0, 1);
           break;

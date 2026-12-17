@@ -308,6 +308,31 @@ static auradsp_status set_spatial_hrtf(auradsp_handle h, const void* value,
     return AURADSP_OK;
 }
 
+/* Phase 3：声像运动（0=无、1=头部跟随、2=3D 环绕）与环绕角速度。 */
+static auradsp_status set_spatial_motion(auradsp_handle h, const void* value,
+                                         uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    int32_t v = *(const int32_t*)value;
+    if (v < 0) v = 0;
+    if (v > 2) v = 2;
+    if (v != h->p.spatial_motion.load(std::memory_order_relaxed)) {
+        h->p.spatial_motion.store(v);
+        h->spat_motion_phase = 0.0;
+    }
+    return AURADSP_OK;
+}
+
+static auradsp_status set_spatial_motion_speed(auradsp_handle h,
+                                               const void* value,
+                                               uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (v < 0.0f) v = 0.0f;
+    if (v > 180.0f) v = 180.0f;
+    h->p.spatial_motion_speed.store(v);
+    return AURADSP_OK;
+}
+
 static void hook_spatial_custom_param(auradsp_handle h) {
     /* WP7：手动修改 room/width/center 时自动切入自定义风格(3) */
     if (!h->spatial_style_applying) {
@@ -877,6 +902,11 @@ static auradsp_status set_channels_mode(auradsp_handle h, const void* value, uin
         set_error(h, "channels.mode: out of range (0=matrix, 1=discrete)");
         return AURADSP_E_PARAM;
     }
+    if (h->p.channels_layout.load(std::memory_order_relaxed) ==
+            kLayout512 && v != 1) {
+        set_error(h, "channels.mode: rejected (5.1.2 layout requires discrete mode)");
+        return AURADSP_E_PARAM;
+    }
     return request_geometry_locked(
         h, h->pending_channels.load(std::memory_order_relaxed), v, nullptr);
 }
@@ -886,6 +916,11 @@ static auradsp_status set_channels_count(auradsp_handle h, const void* value, ui
     const int32_t v = *(const int32_t*)value;
     if (v != 2 && v != 4 && v != 6 && v != 8) {
         set_error(h, "channels.count: out of range (2/4/6/8 only)");
+        return AURADSP_E_PARAM;
+    }
+    if (h->p.channels_layout.load(std::memory_order_relaxed) ==
+            kLayout512 && v != 8) {
+        set_error(h, "channels.count: rejected (5.1.2 layout requires 8 channels)");
         return AURADSP_E_PARAM;
     }
     return request_geometry_locked(
@@ -901,6 +936,30 @@ static auradsp_status get_channels_mode(auradsp_handle h, void* out_value, uint3
 static auradsp_status get_channels_count(auradsp_handle h, void* out_value, uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     *(int32_t*)out_value = h->pending_channels.load(std::memory_order_relaxed);
+    return AURADSP_OK;
+}
+
+/* 高度层 core（2026-12-17）：0=legacy 7.1、1=5.1.2（8ch 槽 6/7=TFL/TFR）。
+ * 5.1.2 必须 8ch + 离散模式；三处 setter 交叉校验。 */
+static auradsp_status set_channels_layout(auradsp_handle h, const void* value,
+                                          uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    const int32_t v = *(const int32_t*)value;
+    if (v < 0 || v > 1) {
+        set_error(h, "channels.layout: out of range (0=legacy, 1=5.1.2)");
+        return AURADSP_E_PARAM;
+    }
+    if (v == kLayout512 &&
+        (h->pending_channels.load(std::memory_order_relaxed) != 8 ||
+         h->pending_mode.load(std::memory_order_relaxed) != 1)) {
+        set_error(h, "channels.layout: unsupported (5.1.2 requires 8 channels in discrete mode)");
+        return AURADSP_E_PARAM;
+    }
+    if (v != h->p.channels_layout.load(std::memory_order_relaxed)) {
+        h->p.channels_layout.store(v);
+        reset_channel_state(h);
+        compute_latency(h, &h->latency_ms);
+    }
     return AURADSP_OK;
 }
 
@@ -1853,6 +1912,12 @@ static const EngineParamDesc kEngineParamTable[] = {
                                   ParamType::kFloat, set_spatial_late_send),
     PARAM_CUSTOM_SET_STANDARD_GET("spatial.hrtf", spatial_hrtf,
                                   ParamType::kBool, set_spatial_hrtf),
+    PARAM_CUSTOM_SET_STANDARD_GET("channels.layout", channels_layout,
+                                  ParamType::kInt32, set_channels_layout),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.motion", spatial_motion,
+                                  ParamType::kInt32, set_spatial_motion),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.motion_speed", spatial_motion_speed,
+                                  ParamType::kFloat, set_spatial_motion_speed),
     PARAM_CUSTOM_SET_ONLY("graph.order", set_graph_order),
     PARAM_CUSTOM_GET_ONLY("graph.effects", get_graph_effects),
 };

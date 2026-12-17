@@ -1209,6 +1209,9 @@ class AppModel extends ChangeNotifier {
   double spatialHeadRoll = 0.0;
   double spatialDistance = 0.0;
   double spatialLateSend = 0.0; // 空间组件自带双耳晚期混响送量
+  int spatialMotion = 0; // 0=无、1=头部跟随、2=3D 环绕
+  double spatialMotionSpeed = 30.0; // 3D 环绕角速度 °/s
+  int headTrackerPort = 4242; // OpenTrack UDP 端口（App 侧配置）
   bool spatialHrtf = false; // 使用用户导入 HRIR（无 profile 时引擎回退参数化）
   // HRIR 导入状态（UI 展示；引擎侧 profile 通过 auradsp_hrtf_* 上传）
   String? hrtfPath;
@@ -1953,6 +1956,10 @@ class AppModel extends ChangeNotifier {
             channelsCountMode == 1
         ? 1
         : 0;
+    headTrackerPort = config.headTrackerPort >= 1 &&
+            config.headTrackerPort <= 65535
+        ? config.headTrackerPort
+        : 4242;
     // 存量 audioMode 归一化到当前平台合法集（未知回平台默认并落盘）。
     audioMode = AudioModes.normalize(config.audioMode);
     final normalizedCat = AudioModes.categoryForMode(audioMode);
