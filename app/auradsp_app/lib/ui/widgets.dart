@@ -604,6 +604,10 @@ class AdvancedSection extends StatefulWidget {
   /// 右侧等宽小字摘要（各效果不同，例如 "120 Hz · 35%"）
   final String summary;
 
+  /// 折叠头标题；null 时沿用通用「Advanced」。压缩器等需要
+  /// 「Expert / 引擎分析」语义时显式传入（2026-12-17）。
+  final String? title;
+
   /// 展开内容的构建函数。签名带 BuildContext，便于内部自行取 palette/l10n。
   final Widget Function(BuildContext context) builder;
 
@@ -629,6 +633,7 @@ class AdvancedSection extends StatefulWidget {
     this.initOpen = false,
     this.helpTooltip,
     this.traceId,
+    this.title,
   });
 
   @override
@@ -642,6 +647,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    final title = widget.title ?? l.advanced;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -649,7 +655,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
           // UX-LIB-22：折叠头语义（按钮+展开态+标题）。
           button: true,
           expanded: _open,
-          label: l.advanced,
+          label: title,
           onTap: () => setState(() => _open = !_open),
           child: MouseRegion(
           cursor: SystemMouseCursors.click,
@@ -694,7 +700,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
                   ),
                 ),
                 const SizedBox(width: AuraSpace.sm),
-                Text(l.advanced, style: labelOf(p, color: p.text)),
+                Text(title, style: labelOf(p, color: p.text)),
                 if (widget.helpTooltip != null) ...[
                   const SizedBox(width: 6),
                   InfoBadge(message: widget.helpTooltip!),

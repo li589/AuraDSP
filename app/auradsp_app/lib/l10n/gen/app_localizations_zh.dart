@@ -364,7 +364,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get compHintRelease => '控制动态压缩与包络跟踪的释放响应时间。较小时瞬态冲击更明显，较大时动态压缩更平顺通透。';
+  String get compHintRelease =>
+      '控制压缩后的恢复/包络跟踪速度。数值越小越敏捷（瞬态更突出），越大越平滑通透。当前引擎使用单一时间参数，Attack/Release 分离将在后续阶段加入。';
 
   @override
   String get compHintBandwidth => '频域分析带宽精细度。粗糙模式响应极快、适合电子流行；精细模式分频更精准、适合人声器乐。';
@@ -3324,13 +3325,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chainVstHint => '支持多插槽并行挂载；可在下方为每个插件单独设定在全局音频链上的插入阶段与处理先后。';
 
   @override
-  String get compTitle => '动态压限器';
+  String get compTitle => '动态压缩器';
 
   @override
   String get compHint => '平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。';
 
   @override
-  String get compTimeconstant => '响应时常数';
+  String get compTimeconstant => '响应/恢复时间';
+
+  @override
+  String get compExpert => 'Expert / 引擎分析';
+
+  @override
+  String get compQuickHint => 'Threshold 决定从哪里开始压，Ratio 决定压多狠，响应时间决定恢复多快。';
 
   @override
   String get compGranularity => '分析颗粒度';
@@ -3393,7 +3400,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compTfresZeroLatency => '零延迟 (全采样率)';
 
   @override
-  String get compMultibandFineTune => '多段微调';
+  String get compMultibandFineTune => '频带权重（频谱压缩）';
+
+  @override
+  String compBandEffectiveRange(
+    String minRatio,
+    String maxRatio,
+    String ratio,
+  ) {
+    return '每段有效比率 $minRatio:1 – $maxRatio:1（全局 $ratio:1 × 各段权重）';
+  }
 
   @override
   String get compFreeFrequency => '频率自由调节';

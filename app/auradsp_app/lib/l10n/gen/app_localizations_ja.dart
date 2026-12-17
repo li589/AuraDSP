@@ -375,7 +375,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compHintRelease =>
-      '圧縮とエンベロープ追従のリリース時間。短いとトランジェントが強調され、長いと滑らかで透明感が出ます。';
+      '圧縮後の回復とエンベロープ追従の速さ。短いほど俊敏でトランジェントが強調され、長いほど滑らかで透明感が出ます。現在のエンジンは単一の時間パラメータを使用し、Attack/Release の分離は後続段階で追加します。';
 
   @override
   String get compHintBandwidth =>
@@ -3370,7 +3370,13 @@ class AppLocalizationsJa extends AppLocalizations {
       '突発的な大音量を抑え、微弱な音のディテールを持ち上げて音圧を均一化します。右側のメーターはリアルタイムのゲインリダクション（GR）を表示します。';
 
   @override
-  String get compTimeconstant => '時定数';
+  String get compTimeconstant => '応答/回復時間';
+
+  @override
+  String get compExpert => 'Expert / エンジン解析';
+
+  @override
+  String get compQuickHint => 'Threshold は圧縮開始点、Ratio は圧縮の強さ、応答時間は回復の速さを決めます。';
 
   @override
   String get compGranularity => '粒度';
@@ -3433,7 +3439,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compTfresZeroLatency => 'ゼロレイテンシ (全サンプルレート)';
 
   @override
-  String get compMultibandFineTune => 'マルチバンド微調整';
+  String get compMultibandFineTune => 'バンド重み（スペクトル圧縮）';
+
+  @override
+  String compBandEffectiveRange(
+    String minRatio,
+    String maxRatio,
+    String ratio,
+  ) {
+    return '各バンドの実効レシオ $minRatio:1 – $maxRatio:1（全体 $ratio:1 × 各バンド重み）';
+  }
 
   @override
   String get compFreeFrequency => '周波数を自由調整';

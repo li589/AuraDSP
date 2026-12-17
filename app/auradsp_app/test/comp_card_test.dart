@@ -45,9 +45,15 @@ void main() {
     expect(compCard, findsOneWidget, reason: '压限卡片必须存在');
     // A：主卡必须把全局 ratio 与 7 段权重缩放后的有效比率讲清楚。
     expect(find.textContaining('Effective ratio'), findsOneWidget);
+    final l = _en(tester);
+    expect(find.text(l.compQuickHint), findsOneWidget, reason: '主卡需一句人话说明');
+    expect(find.text(l.outputGainGate), findsWidgets,
+        reason: '输出补偿已移到主控区');
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compGranularitySlider')), findsOneWidget);
+    expect(find.text(l.compExpert), findsOneWidget, reason: '高级区改名为 Expert');
+    expect(find.textContaining('Per-band effective ratio'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('compTfresolutionSlider')),
       findsOneWidget,

@@ -36,6 +36,20 @@ class _CompressorCardState extends State<_CompressorCard> {
   double get _effectiveRatio =>
       compEffectiveRatio(model.compRatio, _bandWeight);
 
+  double get _minBandEffectiveRatio {
+    if (model.compGains.isEmpty) return _effectiveRatio;
+    return model.compGains
+        .map((g) => compEffectiveRatio(model.compRatio, g))
+        .reduce((a, b) => a < b ? a : b);
+  }
+
+  double get _maxBandEffectiveRatio {
+    if (model.compGains.isEmpty) return _effectiveRatio;
+    return model.compGains
+        .map((g) => compEffectiveRatio(model.compRatio, g))
+        .reduce((a, b) => a > b ? a : b);
+  }
+
   void _restoreDefaultBands() {
     for (
       var i = 0;
@@ -74,6 +88,11 @@ class _CompressorCardState extends State<_CompressorCard> {
         children: [
           // 商业级动态响应传输曲线与 GR 衰减条（Ticker 驱动平滑回弹）
           _CompressorTransferScope(model: model, bandWeight: _bandWeight),
+          const SizedBox(height: AuraSpace.xs),
+          Text(
+            l.compQuickHint,
+            style: captionOf(p, color: p.textDim),
+          ),
           if (model.compOn && _bandsFlat) ...[
             const SizedBox(height: AuraSpace.xs),
             Row(
@@ -151,108 +170,38 @@ class _CompressorCardState extends State<_CompressorCard> {
           ),
           const SizedBox(height: AuraSpace.sm),
 
+          // 主控：输出补偿 / 自动增益
+          OutputGainFrame(
+            child: Column(
+              children: [
+                ParamAutoGainRow(
+                  param: ParamRegistry.compAutoGain,
+                  model: model,
+                  label: l.autoGainCompensation,
+                  tooltip: l.autoGainCompensationTooltip,
+                ),
+                const SizedBox(height: AuraSpace.xs),
+                ParamOutputGainSlider(
+                  param: ParamRegistry.compOutputGain,
+                  model: model,
+                  label: l.outputGainGate,
+                  infoMessage: l.outputGainGateTooltip,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AuraSpace.sm),
           AdvancedSection(
               traceId: 'comp.advanced',
+            title: l.compExpert,
             // 折叠标题的折叠态 key：测试点它展开高级面板，不靠文案。
             key: const ValueKey('effect.comp.advanced'),
             summary:
-                '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${_fxAgc(l, model.compAutoGain)} · ${_fxDb(model.compOutputGain)}',
+                '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${(model.compTimeconstant * 1000).toStringAsFixed(0)} ms',
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // 1. 分析颗粒度模式 (Granularity)
-                Tooltip(
-                  message: [
-                    l.compGranularityCoarse,
-                    l.compGranularityNormal,
-                    l.compGranularityFine,
-                    l.compGranularityUltraFine,
-                    l.compGranularityMaximum,
-                  ][model.compGranularity.clamp(0, 4)],
-                  child: ValueSlider(
-                    key: const ValueKey('compGranularitySlider'),
-                    controlId: 'param.comp.granularity',
-                    controlSection: 'comp',
-                    label: l.compGranularity,
-                    infoMessage: l.compHintBandwidth,
-                    value: model.compGranularity.clamp(0, 4).toDouble(),
-                    defaultValue: ParamRegistry.compGranularity.defaultValue
-                        .toDouble(),
-                    min: 0,
-                    max: 4,
-                    divisions: 4,
-                    unit: '',
-                    enabled: model.compOn,
-                    format: (v) => [
-                      l.compGranularityVeryLow,
-                      l.compGranularityLow,
-                      l.compGranularityMedium,
-                      l.compGranularityHigh,
-                      l.compGranularityVeryHigh,
-                    ][v.round().clamp(0, 4)],
-                    onChanged: (v) => model.setCompGranularity(v.round()),
-                  ),
-                ),
-                // UX-FX-17：档位说明常驻可见，不只靠 Tooltip。
-                Text(
-                  [
-                    l.compGranularityCoarse,
-                    l.compGranularityNormal,
-                    l.compGranularityFine,
-                    l.compGranularityUltraFine,
-                    l.compGranularityMaximum,
-                  ][model.compGranularity.clamp(0, 4)],
-                  style: captionOf(p, color: p.textDim),
-                ),
-                const SizedBox(height: AuraSpace.sm),
-
-                // 2. 时频分辨率 (Time-Frequency Resolution)
-                Tooltip(
-                  message: [
-                    l.compTfresZeroLatency,
-                    l.compTfresTransient,
-                    l.compTfresBalanced,
-                    l.compTfresFine,
-                  ][compTfresEngineToUi(model.compTfresolution)],
-                  child: ValueSlider(
-                    key: const ValueKey('compTfresolutionSlider'),
-                    controlId: 'param.comp.tfresolution',
-                    controlSection: 'comp',
-                    label: l.compTfresolution,
-                    infoMessage: l.compHintTiming,
-                    value: compTfresEngineToUi(model.compTfresolution)
-                        .toDouble(),
-                    defaultValue: compTfresEngineToUi(
-                      ParamRegistry.compTfresolution.defaultValue,
-                    ).toDouble(),
-                    min: 0,
-                    max: 3,
-                    divisions: 3,
-                    unit: '',
-                    enabled: model.compOn,
-                    format: (v) => [
-                      l.compTfresZeroLatencyShort,
-                      l.compTfresTransientShort,
-                      l.compTfresBalancedShort,
-                      l.compTfresFineShort,
-                    ][v.round().clamp(0, 3)],
-                    onChanged: (v) => model.setCompTfresolution(
-                      compTfresUiToEngine(v.round()),
-                    ),
-                  ),
-                ),
-                Text(
-                  [
-                    l.compTfresZeroLatency,
-                    l.compTfresTransient,
-                    l.compTfresBalanced,
-                    l.compTfresFine,
-                  ][compTfresEngineToUi(model.compTfresolution)],
-                  style: captionOf(p, color: p.textDim),
-                ),
-                const SizedBox(height: AuraSpace.md),
-
-                // 3. 七频带图形微调（局部显示，不改变引擎参数）
+                // 1. 频带权重（频谱压缩量；全局 threshold/ratio 的逐段缩放）
                 Row(
                   children: [
                     Expanded(
@@ -322,28 +271,114 @@ class _CompressorCardState extends State<_CompressorCard> {
                     ),
                   ),
                 ],
+                const SizedBox(height: AuraSpace.xs),
+                Text(
+                  l.compBandEffectiveRange(
+                    _minBandEffectiveRatio.isFinite
+                        ? _minBandEffectiveRatio.toStringAsFixed(2)
+                        : '∞',
+                    _maxBandEffectiveRatio.isFinite
+                        ? _maxBandEffectiveRatio.toStringAsFixed(2)
+                        : '∞',
+                    model.compRatio.toStringAsFixed(1),
+                  ),
+                  style: captionOf(p, color: p.textDim),
+                ),
                 const SizedBox(height: AuraSpace.md),
-
-                // 4. 输出级外框（自动增益补偿与输出增益门）
-                OutputGainFrame(
-                  child: Column(
-                    children: [
-                      ParamAutoGainRow(
-                        param: ParamRegistry.compAutoGain,
-                        model: model,
-                        label: l.autoGainCompensation,
-                        tooltip: l.autoGainCompensationTooltip,
-                      ),
-                      const SizedBox(height: AuraSpace.xs),
-                      ParamOutputGainSlider(
-                        param: ParamRegistry.compOutputGain,
-                        model: model,
-                        label: l.outputGainGate,
-                        infoMessage: l.outputGainGateTooltip,
-                      ),
-                    ],
+                // 2. 分析颗粒度模式 (Granularity)
+                Tooltip(
+                  message: [
+                    l.compGranularityCoarse,
+                    l.compGranularityNormal,
+                    l.compGranularityFine,
+                    l.compGranularityUltraFine,
+                    l.compGranularityMaximum,
+                  ][model.compGranularity.clamp(0, 4)],
+                  child: ValueSlider(
+                    key: const ValueKey('compGranularitySlider'),
+                    controlId: 'param.comp.granularity',
+                    controlSection: 'comp',
+                    label: l.compGranularity,
+                    infoMessage: l.compHintBandwidth,
+                    value: model.compGranularity.clamp(0, 4).toDouble(),
+                    defaultValue: ParamRegistry.compGranularity.defaultValue
+                        .toDouble(),
+                    min: 0,
+                    max: 4,
+                    divisions: 4,
+                    unit: '',
+                    enabled: model.compOn,
+                    format: (v) => [
+                      l.compGranularityVeryLow,
+                      l.compGranularityLow,
+                      l.compGranularityMedium,
+                      l.compGranularityHigh,
+                      l.compGranularityVeryHigh,
+                    ][v.round().clamp(0, 4)],
+                    onChanged: (v) => model.setCompGranularity(v.round()),
                   ),
                 ),
+                // UX-FX-17：档位说明常驻可见，不只靠 Tooltip。
+                Text(
+                  [
+                    l.compGranularityCoarse,
+                    l.compGranularityNormal,
+                    l.compGranularityFine,
+                    l.compGranularityUltraFine,
+                    l.compGranularityMaximum,
+                  ][model.compGranularity.clamp(0, 4)],
+                  style: captionOf(p, color: p.textDim),
+                ),
+                const SizedBox(height: AuraSpace.sm),
+
+                // 3. 时频分辨率 (Time-Frequency Resolution)
+                Tooltip(
+                  message: [
+                    l.compTfresZeroLatency,
+                    l.compTfresTransient,
+                    l.compTfresBalanced,
+                    l.compTfresFine,
+                  ][compTfresEngineToUi(model.compTfresolution)],
+                  child: ValueSlider(
+                    key: const ValueKey('compTfresolutionSlider'),
+                    controlId: 'param.comp.tfresolution',
+                    controlSection: 'comp',
+                    label: l.compTfresolution,
+                    infoMessage: l.compHintTiming,
+                    value: compTfresEngineToUi(model.compTfresolution)
+                        .toDouble(),
+                    defaultValue: compTfresEngineToUi(
+                      ParamRegistry.compTfresolution.defaultValue,
+                    ).toDouble(),
+                    min: 0,
+                    max: 3,
+                    divisions: 3,
+                    unit: '',
+                    enabled: model.compOn,
+                    format: (v) => [
+                      l.compTfresZeroLatencyShort,
+                      l.compTfresTransientShort,
+                      l.compTfresBalancedShort,
+                      l.compTfresFineShort,
+                    ][v.round().clamp(0, 3)],
+                    onChanged: (v) => model.setCompTfresolution(
+                      compTfresUiToEngine(v.round()),
+                    ),
+                  ),
+                ),
+                Text(
+                  [
+                    l.compTfresZeroLatency,
+                    l.compTfresTransient,
+                    l.compTfresBalanced,
+                    l.compTfresFine,
+                  ][compTfresEngineToUi(model.compTfresolution)],
+                  style: captionOf(p, color: p.textDim),
+                ),
+                const SizedBox(height: AuraSpace.md),
+
+                const SizedBox(height: AuraSpace.md),
+
                 const SizedBox(height: AuraSpace.sm),
                 ChannelRoutingSelector(model: model, paramKey: 'comp.channels'),
                 if (model.compMode == 1) ...[

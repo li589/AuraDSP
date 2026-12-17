@@ -394,7 +394,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintRelease =>
-      'Release time for compression and envelope tracking. Short = punchier transients; long = smoother, more transparent.';
+      'Recovery/envelope-tracking speed after compression. Short = more agile, punchier transients; long = smoother and more transparent. The engine currently uses one time parameter; separate Attack/Release comes in a later phase.';
 
   @override
   String get compHintBandwidth =>
@@ -3513,7 +3513,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Smooths out loud peaks and lifts subtle details for a cohesive sound. The right meter displays real-time gain reduction (GR).';
 
   @override
-  String get compTimeconstant => 'Time Constant';
+  String get compTimeconstant => 'Response / Recovery Time';
+
+  @override
+  String get compExpert => 'Expert / Engine analysis';
+
+  @override
+  String get compQuickHint =>
+      'Threshold sets where compression starts, Ratio sets how hard it compresses, and Response sets how fast it recovers.';
 
   @override
   String get compGranularity => 'Granularity';
@@ -3576,7 +3583,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compTfresZeroLatency => 'Zero Latency (Full-rate)';
 
   @override
-  String get compMultibandFineTune => 'Multiband fine-tuning';
+  String get compMultibandFineTune => 'Band weights (spectral compression)';
+
+  @override
+  String compBandEffectiveRange(
+    String minRatio,
+    String maxRatio,
+    String ratio,
+  ) {
+    return 'Per-band effective ratio $minRatio:1 – $maxRatio:1 (global $ratio:1 × band weights)';
+  }
 
   @override
   String get compFreeFrequency => 'Free frequency adjustment';

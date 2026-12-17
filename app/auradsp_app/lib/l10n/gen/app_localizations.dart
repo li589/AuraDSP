@@ -748,7 +748,7 @@ abstract class AppLocalizations {
   /// No description provided for @compHintRelease.
   ///
   /// In zh, this message translates to:
-  /// **'控制动态压缩与包络跟踪的释放响应时间。较小时瞬态冲击更明显，较大时动态压缩更平顺通透。'**
+  /// **'控制压缩后的恢复/包络跟踪速度。数值越小越敏捷（瞬态更突出），越大越平滑通透。当前引擎使用单一时间参数，Attack/Release 分离将在后续阶段加入。'**
   String get compHintRelease;
 
   /// No description provided for @compHintBandwidth.
@@ -6292,7 +6292,7 @@ abstract class AppLocalizations {
   /// No description provided for @compTitle.
   ///
   /// In zh, this message translates to:
-  /// **'动态压限器'**
+  /// **'动态压缩器'**
   String get compTitle;
 
   /// No description provided for @compHint.
@@ -6304,8 +6304,20 @@ abstract class AppLocalizations {
   /// No description provided for @compTimeconstant.
   ///
   /// In zh, this message translates to:
-  /// **'响应时常数'**
+  /// **'响应/恢复时间'**
   String get compTimeconstant;
+
+  /// No description provided for @compExpert.
+  ///
+  /// In zh, this message translates to:
+  /// **'Expert / 引擎分析'**
+  String get compExpert;
+
+  /// No description provided for @compQuickHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Threshold 决定从哪里开始压，Ratio 决定压多狠，响应时间决定恢复多快。'**
+  String get compQuickHint;
 
   /// No description provided for @compGranularity.
   ///
@@ -6430,8 +6442,14 @@ abstract class AppLocalizations {
   /// No description provided for @compMultibandFineTune.
   ///
   /// In zh, this message translates to:
-  /// **'多段微调'**
+  /// **'频带权重（频谱压缩）'**
   String get compMultibandFineTune;
+
+  /// No description provided for @compBandEffectiveRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'每段有效比率 {minRatio}:1 – {maxRatio}:1（全局 {ratio}:1 × 各段权重）'**
+  String compBandEffectiveRange(String minRatio, String maxRatio, String ratio);
 
   /// No description provided for @compFreeFrequency.
   ///
