@@ -155,6 +155,10 @@ jobs:
         run: cmake --preset windows-x64 -DAURADSP_BUILD_BRIDGES=OFF
       - name: Build
         run: cmake --build --preset windows-x64-release
+      # T12（2026-12-17）：Windows C++ 测试进 CI。缺 ConvologyXT 夹具时
+      # plugin_chain_consistency 返回 77，CTest 按 SKIP_RETURN_CODE 记跳过。
+      - name: Run plugin host C++ tests
+        run: ctest --test-dir build/windows/x64 -C Release -R '^(plugin_chain_consistency|plugin_host_quarantine|plugin_dll_dirs)$' --output-on-failure --no-tests=error
       # APO 纪律版引擎供 J5b 的进程内冒烟宿主（D1 同目录搜索）；
       # 必须在 DBG-ON 变体覆盖 out/Release 之前上传默认构建产物。
       - name: Upload APO engine artifact (for J5b)

@@ -749,3 +749,18 @@ set_property(TARGET test_dll_dirs PROPERTY CXX_STANDARD 20)
 set_property(TARGET test_dll_dirs PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 # R1：win32_util.h 头内用 <filesystem> → 同样需要 Win7 CreateFile2 回退。
 target_link_libraries(test_dll_dirs PRIVATE auradsp_wincompat version shell32 ole32 user32)
+
+# T12（2026-12-17，owner 裁定 A）：可自足的 Windows C++ 测试进 ctest。
+# - plugin_chain_consistency：缺 ConvologyXT 夹具返回 77 → CTest 记 SKIP；
+# - plugin_host_quarantine：假实例自足；
+# - plugin_dll_dirs：临时目录树自足。
+# test_plugin_host_direct 硬编码真实商业插件，不进 CI（保留本地手动）。
+if(AURADSP_ENABLE_PLUGINS)
+    add_test(NAME plugin_chain_consistency COMMAND test_plugin_chain)
+    set_tests_properties(plugin_chain_consistency PROPERTIES
+        SKIP_RETURN_CODE 77 TIMEOUT 60)
+    add_test(NAME plugin_host_quarantine COMMAND test_host_quarantine)
+    set_tests_properties(plugin_host_quarantine PROPERTIES TIMEOUT 60)
+endif()
+add_test(NAME plugin_dll_dirs COMMAND test_dll_dirs)
+set_tests_properties(plugin_dll_dirs PROPERTIES TIMEOUT 60)
