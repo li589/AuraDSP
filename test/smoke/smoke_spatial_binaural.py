@@ -57,7 +57,8 @@ def f32(v):
     return ctypes.c_float(v)
 
 
-def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0):
+def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0,
+         output=0):
     h = dll.auradsp_create(SR, BLOCK)
     assert h, 'create failed'
     dll.auradsp_set_param(h, b'channels.count', ctypes.byref(i32(ch)), 4)
@@ -68,6 +69,7 @@ def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0):
     dll.auradsp_set_param(h, b'spatial.mix', ctypes.byref(f32(mix)), 4)
     dll.auradsp_set_param(h, b'spatial.headazim', ctypes.byref(f32(head)), 4)
     dll.auradsp_set_param(h, b'spatial.autogain', ctypes.byref(i32(autogain)), 4)
+    dll.auradsp_set_param(h, b'spatial.output', ctypes.byref(i32(output)), 4)
     return h
 
 
@@ -134,6 +136,16 @@ old = run_channel(6, 4, binaural=0, mode=1)
 check('binaural=0 keeps old discrete path',
       old[4] > 0.01 and old[0] < 1e-4 and old[1] < 1e-4,
       'FL=%.4f FR=%.4f SL=%.4f' % (old[0], old[1], old[4]))
+
+# 5b. BUG-S01：扬声器输出目标忽略 binaural 请求，保持物理多声道输出；
+# 耳机目标仍走双耳（FL/FR 输出、其余不单独输出）。
+spk = run_channel(6, 4, binaural=1, mode=1, output=2)
+check('speaker target ignores binaural (SL passthrough)',
+      spk[4] > 0.01 and spk[0] < 1e-4 and spk[1] < 1e-4,
+      'FL=%.4f FR=%.4f SL=%.4f' % (spk[0], spk[1], spk[4]))
+hp = run_channel(6, 4, binaural=1, mode=1, output=1)
+check('headphone target keeps binaural', hp[0] > 0.01 and
+      all(v < 1e-5 for v in hp[2:]))
 
 # 6. 4ch / autogain 有限性
 quad = run_channel(4, 2)

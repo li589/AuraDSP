@@ -1195,6 +1195,9 @@ class AppModel extends ChangeNotifier {
   double spatialMix = 1.0;
   double spatialElevation = 0.0;
   bool spatialBinaural = false;
+  // 输出目标：0=auto（旧行为）、1=耳机、2=扬声器。扬声器目标下引擎
+  // 忽略 binaural 请求，避免把物理 5.1/7.1 端点折叠成仅 FL/FR。
+  int spatialOutput = 0;
   // 头跟预留（Phase 2 stub：透传 + 持久化，无 UI；传感器就绪后 DSP 按
   // azimuth 旋转摆位，详见 engine_internal.h spatial_headazim 注释）。
   double spatialHeadAzim = 0.0;
@@ -1251,17 +1254,22 @@ class AppModel extends ChangeNotifier {
   /// 判定当前是否走立体声/矩阵下混路径（掩码不生效）：
   /// 1. 声道数 == 2
   /// 2. 声道模式 == 0 (矩阵下混)
-  /// 3. 双耳渲染激活 (spatialBinaural && spatialOn && effectiveChannelCount >= 4)
+  /// 3. 双耳渲染激活（引擎同式：binaural && enable && output != 扬声器 &&
+  ///    effectiveChannelCount >= 4）
+  bool get spatialBinauralActive =>
+      spatialBinaural && spatialOn && spatialOutput != 2 &&
+      effectiveChannelCount >= 4;
+
   bool get isStereoPath =>
       effectiveChannelCount == 2 ||
       channelsMode == 0 ||
-      (spatialBinaural && spatialOn && effectiveChannelCount >= 4);
+      spatialBinauralActive;
 
   /// 与 engine_chain.cpp `reverb_path_kind` 对齐的 UI 侧判定：
   /// 矩阵模式或双耳路径 → vendor 立体声；其余（含 mode=1 + 2ch）→ MC FDN。
   bool get reverbStereoPath =>
       channelsMode == 0 ||
-      (spatialBinaural && spatialOn && effectiveChannelCount >= 4);
+      spatialBinauralActive;
   bool get reverbMcPath => !reverbStereoPath;
 
   /// MC FDN 是否真正在跑（路径 + 开关都满足）。

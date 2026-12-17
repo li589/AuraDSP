@@ -900,7 +900,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHintRoom =>
-      'Simulated room reflection volume. Higher = deeper, grander space with fuller tails.';
+      'Early-reflection volume of the simulated room. Higher values place reflections later and widen the space; late reverb stays in the reverb card.';
 
   @override
   String get spatialHintWidth =>
@@ -912,11 +912,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHintGain =>
-      'Output gain trim on top of full auto equal-energy normalization (-12…+6 dB).';
+      'Output gain trim on top of static equal-energy normalization (-12…+6 dB).';
 
   @override
   String get spatialHintLoudness =>
-      'Equal-loudness auto balancing. Cancels the energy gain from multi-speaker upmix so sliders never act as volume knobs.';
+      'Optional auto gain (off by default): slow RMS balancing of this component so spatialization does not change overall loudness; not a measured equal-loudness calibration.';
 
   @override
   String get stereoHintWidth =>
@@ -2974,7 +2974,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      'Recreates a virtual multi-speaker acoustic room with physical early reflections over headphones, delivering a spacious out-of-head listening experience.';
+      'Parametric-HRTF and early-reflection virtual stage that recreates speaker imaging and room feel on headphones (no measured HRIR/personalization; late reverb is handled by the reverb card).';
 
   @override
   String get spatialStyle => 'Style';
@@ -3022,14 +3022,42 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialElevationInfo =>
-      'Virtual stage elevation. Positive lifts the image, negative lowers it';
+      'Height cue of the virtual stage: shifts the pinna-filter elevation hint; discrete height sources/layers come later.';
 
   @override
   String get spatialBinaural => 'Multichannel binaural';
 
   @override
   String get spatialBinauralInfo =>
-      'Renders 4/5.1/7.1 channels to binaural stereo for headphones. Output is FL/FR only; other channels are muted. While it is on, it takes over \'Channel Mode\' from the settings page (that setting has no effect)';
+      'With the headphone output target, renders all 4/5.1/7.1 channels to binaural stereo (FL/FR output; LFE is low-pass mixed in; other channels are not output separately) and takes over \'Channel Mode\'. With the speaker target this switch has no effect and the physical multichannel output is kept.';
+
+  @override
+  String get spatialOutput => 'Output target';
+
+  @override
+  String get spatialOutputInfo =>
+      'Selects the render path. Headphones: allow multichannel binaural virtualization. Speakers: keep the physical multichannel output and ignore the binaural switch. Auto: legacy behavior, routing unchanged.';
+
+  @override
+  String get spatialOutputAuto => 'Auto';
+
+  @override
+  String get spatialOutputHeadphones => 'Headphones';
+
+  @override
+  String get spatialOutputSpeakers => 'Speakers';
+
+  @override
+  String get spatialBinauralUnavailable =>
+      'Multichannel binaural is available only with the headphone target and at least 4 working channels; with speakers the physical output is kept.';
+
+  @override
+  String get spatialHintBinauralAll =>
+      'Binaural render: all input channels are HRTF/room-mixed into FL/FR binaural output (LFE is low-pass mixed in).';
+
+  @override
+  String get spatialHintMatrixPath =>
+      'Matrix path: folds to stereo first and upmixes back; this card acts on the folded L/R.';
 
   @override
   String get spatialHeadTrack => 'Head tracking';
@@ -5280,7 +5308,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get fxSpatialEqLoudness => 'Equal-loudness calibrated';
+  String get fxSpatialEqLoudness => 'Static energy norm';
 
   @override
   String fxTubeTransfer(String style) {

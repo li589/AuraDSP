@@ -27,6 +27,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     const bool binaural_fold =
         h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
     const bool mcIndependent =
         h->pending_mode.load(std::memory_order_relaxed) == 1 &&
@@ -141,6 +142,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     if (mcIndependent &&
         !(h->p.spatial_enable.load(std::memory_order_relaxed) &&
           h->p.spatial_binaural.load(std::memory_order_relaxed) &&
+          h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
           h->channel_count.load(std::memory_order_relaxed) >= 4) &&
         h->p.tube_enable.load(std::memory_order_relaxed) &&
         h->p.tube_oversample.load(std::memory_order_relaxed) &&
@@ -253,6 +255,7 @@ int reverb_path_kind(auradsp_handle h) {
     const bool binaural =
         h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
     return binaural ? 0 : 1;
 }
@@ -751,6 +754,7 @@ void apply_comp(auradsp_handle h) {
         const bool binaural_fold =
             h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
             h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+            h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
             h->pending_channels.load(std::memory_order_relaxed) >= 4;
         const bool discrete_mc =
             h->pending_mode.load(std::memory_order_relaxed) != 0 &&
@@ -1744,6 +1748,12 @@ static inline void final_sample_guard(float* dst, int total_samples) {
             dst[i] = -10.0f;
         }
     }
+}
+
+/* 供矩阵模式在 mx_upmix 之后调用：LFE/环绕不经过立体声链末级，
+ * 必须在出口再做一次全声道安全卫士（BUG-S03 最小安全加固）。 */
+void output_safety_guard(float* dst, int total_samples) {
+    final_sample_guard(dst, total_samples);
 }
 
 

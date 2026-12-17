@@ -573,6 +573,10 @@ extension StateCore on AppModel {
           spatialBinaural = v != 0;
           break;
         }
+        if (id == ParamId.spatialOutput) {
+          spatialOutput = v.toInt().clamp(0, 2);
+          break;
+        }
         if (id == ParamId.spatialHeadAzim) {
           spatialHeadAzim = v;
           break;

@@ -139,6 +139,10 @@ check('headazim set/get+clamp',
       set_f('spatial.headazim', 999.0) == 0 and abs(get_f('spatial.headazim')[1] - 180.0) < 1e-6 and
       set_f('spatial.headazim', -999.0) == 0 and abs(get_f('spatial.headazim')[1] + 180.0) < 1e-6)
 check('headtrack set/get', set_i('spatial.headtrack', 1) == 0 and get_i('spatial.headtrack') == (0, 1))
+check('output set/get+clamp',
+      set_i('spatial.output', 1) == 0 and get_i('spatial.output') == (0, 1) and
+      set_i('spatial.output', 9) == 0 and get_i('spatial.output') == (0, 2) and
+      set_i('spatial.output', -9) == 0 and get_i('spatial.output') == (0, 0))
 set_f('spatial.headazim', 0.0)
 set_i('spatial.headtrack', 0)
 
@@ -268,6 +272,73 @@ dll.auradsp_destroy(h_d)
 check('headazim steers the image (manual)', o_off != o_man)
 check('headtrack flag alone is inert', o_off == o_zero_track)
 check('headtrack=1 consumes same headazim', o_man == o_track)
+
+
+# 1c. ENG-19 / BUG-S06：跨 ±180° 的头追平滑必须走最短弧。
+# 做法：两个句柄先都在 179° 稳定 12 块；句柄 A 跳到 −179° 再跑 1 块，
+# 句柄 B 保持 179° 跑 1 块。修复后 A 只走 2°（1 块后的 L/R 能量比与 B
+# 接近）；旧实现会线性穿过 0°（约 178° 的路径），比例差会明显偏大。
+def _lr_ratio(out_bytes):
+    arr = ctypes.cast(out_bytes, ctypes.POINTER(ctypes.c_float))
+    n = len(out_bytes) // 4
+    el = er = 0.0
+    for i in range(n // 2):
+        el += arr[i * 2] ** 2
+        er += arr[i * 2 + 1] ** 2
+    return el / max(el + er, 1e-12)
+
+
+def _edge_handle():
+    hh = dll.auradsp_create(SR, BLOCK)
+    dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(0.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.headazim', ctypes.byref(f32(179.0)), 4)
+    return hh
+
+
+def _step_once(hh):
+    n0 = 0
+    last = None
+    for _ in range(12):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        for i in range(BLOCK):
+            s = 0.25 * math.sin(2 * math.pi * 440.0 * (n0 + i) / SR)
+            buf[i * 2] = s
+            buf[i * 2 + 1] = 0.0
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        n0 += BLOCK
+        last = bytes(out)
+    return last
+
+
+def _one_block(hh):
+    buf = (ctypes.c_float * (BLOCK * 2))()
+    for i in range(BLOCK):
+        s = 0.25 * math.sin(2 * math.pi * 440.0 * i / SR)
+        buf[i * 2] = s
+        buf[i * 2 + 1] = 0.0
+    out = (ctypes.c_float * (BLOCK * 2))()
+    dll.auradsp_process(hh, buf, out, BLOCK)
+    return bytes(out)
+
+
+h_e1 = _edge_handle()
+_step_once(h_e1)
+dll.auradsp_set_param(h_e1, b'spatial.headazim', ctypes.byref(f32(-179.0)), 4)
+after_jump = _one_block(h_e1)
+dll.auradsp_destroy(h_e1)
+h_e2 = _edge_handle()
+hold_same = _step_once(h_e2)
+stay = _one_block(h_e2)
+dll.auradsp_destroy(h_e2)
+r_jump = _lr_ratio(after_jump)
+r_hold = _lr_ratio(stay)
+check('headazim ±180 crosses the short arc (2° not 358°)',
+      abs(r_jump - r_hold) < 0.02,
+      'jump_ratio=%.4f hold_ratio=%.4f' % (r_jump, r_hold))
+_ = hold_same
 
 # 2/3. 双耳对称 + 差异（影院默认态；每 run 全新句柄——vendor limiter
 # 慢包络跨 run 污染对称测量，与被测 spatial 无关，见 smoke 注释）

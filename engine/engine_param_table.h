@@ -226,6 +226,31 @@ static void hook_spatial_binaural(auradsp_handle h) {
     }
 }
 
+/* BUG-S01：输出目标变化会切换双耳折叠/混响归属/延迟口径，
+ * 与 hook_spatial_binaural 同式做全模块重置与重算。 */
+static void hook_spatial_output(auradsp_handle h) {
+    reset_channel_state(h);
+    compute_latency(h, &h->latency_ms);
+    if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        apply_comp(h);
+    }
+}
+
+/* BUG-S01：spatial.output 自定义 setter（0=auto、1=耳机、2=扬声器）。
+ * 越界按参数表惯例钳制；变化时重走 topology 重置/延迟/混响判定。 */
+static auradsp_status set_spatial_output(auradsp_handle h, const void* value,
+                                         uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    int32_t v = *(const int32_t*)value;
+    if (v < 0) v = 0;
+    if (v > 2) v = 2;
+    if (v != h->p.spatial_output.load(std::memory_order_relaxed)) {
+        h->p.spatial_output.store(v);
+        hook_spatial_output(h);
+    }
+    return AURADSP_OK;
+}
+
 static void hook_spatial_custom_param(auradsp_handle h) {
     /* WP7：手动修改 room/width/center 时自动切入自定义风格(3) */
     if (!h->spatial_style_applying) {
@@ -1589,6 +1614,8 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_FLOAT("spatial.mix", spatial_mix, 0.0f, 1.0f, nullptr),
     PARAM_FLOAT("spatial.elevation", spatial_elevation, -30.0f, 30.0f, nullptr),
     PARAM_BOOL("spatial.binaural", spatial_binaural, hook_spatial_binaural),
+    /* BUG-S01：输出目标（0=auto/旧行为、1=耳机、2=扬声器）定义在自定义
+     * 数值段末尾（mode.latency 之后），以保持 APO 参数块存量序号不移位。 */
     /* WP1：spatial.fdn/spatial.late 已从 UI/语义移除；保留 deprecated 写别名
      * 迁移旧会话（见 set_spatial_fdn_alias / set_spatial_late_alias）。 */
     PARAM_CUSTOM_SET_STANDARD_GET("spatial.fdn", spatial_fdn, ParamType::kBool,
@@ -1695,6 +1722,11 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_CUSTOM("gate.maxFileMb", set_gate_max_file_mb, get_gate_max_file_mb),
     PARAM_CUSTOM("viz.fftSize", set_viz_fft_size, get_viz_fft_size),
     PARAM_CUSTOM("mode.latency", set_mode_latency, get_mode_latency),
+    /* BUG-S01：输出目标（0=auto/旧行为、1=耳机、2=扬声器）追加在自定义
+     * 数值段末尾（全部既有自定义数值项之后），保持 APO 参数块存量序号
+     * 与块偏移不移位。 */
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.output", spatial_output,
+                                  ParamType::kInt32, set_spatial_output),
     PARAM_CUSTOM_SET_ONLY("graph.order", set_graph_order),
     PARAM_CUSTOM_GET_ONLY("graph.effects", get_graph_effects),
 };

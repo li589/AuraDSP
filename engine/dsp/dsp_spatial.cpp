@@ -41,6 +41,13 @@ inline float spat_wrap_deg(float deg) {
     return deg;
 }
 
+/* ENG-19 / BUG-S06：角度平滑必须走最短弧。直接对 ±180° 两侧的目标做线性
+ * 平滑会让 179°→−179° 穿过 0° 扫一整圈（声像短暂乱转）。先把目标折到与
+ * 当前值差最小的等价角，再插值。 */
+inline float spat_shortest_target(float current, float target) {
+    return current + spat_wrap_deg(target - current);
+}
+
 }  // namespace
 
 float spatial_itd_samples(float degrees, float sample_rate) {
@@ -322,7 +329,9 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     if (!(head == head)) head = headTarget;
     const float blockTau = 0.015f;
     const float blockAlpha = expf(-(float)frames / (blockTau * fs));
-    head = blockAlpha * head + (1.0f - blockAlpha) * headTarget;
+    head = blockAlpha * head +
+           (1.0f - blockAlpha) * spat_shortest_target(head, headTarget);
+    head = spat_wrap_deg(head);
     if (!(head == head)) head = headTarget;
 
     // 每源方位（已应用头旋转）
@@ -513,7 +522,9 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     float head = h->spat_headazim_sm;
     if (!(head == head)) head = headTarget;
     const float blockAlpha = expf(-(float)frames / (0.015f * fs));
-    head = blockAlpha * head + (1.0f - blockAlpha) * headTarget;
+    head = blockAlpha * head +
+           (1.0f - blockAlpha) * spat_shortest_target(head, headTarget);
+    head = spat_wrap_deg(head);
     if (!(head == head)) head = headTarget;
 
     const int nsrc = (ch > auradsp_handle_s::kSpatSpk)

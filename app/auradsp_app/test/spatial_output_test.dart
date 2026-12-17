@@ -1,0 +1,77 @@
+// spatial_output_test.dart — 空间输出目标（spatial.output）契约
+//
+// BUG-S01/S12（2026-12-17 空间升级）：输出目标决定 binaural 是否生效。
+// 本测试钉住三件事：
+//  1. ParamSpec/默认值/范围与引擎参数表一致（0=auto、1=耳机、2=扬声器）；
+//  2. 扬声器目标下 spatialBinauralActive 必须为 false（物理多声道不被折叠）；
+//  3. 耳机目标 + 工作声道 ≥ 4 时才激活双耳；开关关闭或声道不足时 false。
+import 'dart:io';
+
+import 'package:auradsp_app/core/config.dart';
+import 'package:auradsp_app/core/param_schema.dart';
+import 'package:auradsp_app/core/state.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Directory? tempDir;
+  setUp(() {
+    tempDir = Directory.systemTemp.createTempSync('spatial_output_');
+    ConfigManager.baseDirOverride = tempDir!.path;
+  });
+  tearDown(() {
+    ConfigManager.baseDirOverride = null;
+    try {
+      tempDir?.deleteSync(recursive: true);
+    } catch (_) {}
+  });
+
+  test('spatial.output ParamSpec 默认与范围', () {
+    final spec = ParamRegistry.spatialOutput;
+    expect(spec.id, 'spatial.output');
+    expect(spec.section, 'spatial');
+    expect(spec.defaultValue, 0);
+    expect(spec.min, 0);
+    expect(spec.max, 2);
+  });
+
+  test('输出目标/声道/开关共同决定 spatialBinauralActive', () {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setChannelsCountMode(1);
+    model.setChannelsCount(6);
+    model.setSpatialEnabled(true);
+    model.setSpatialBinaural(true);
+
+    // auto（0）：旧行为，允许双耳
+    model.setSpatialOutput(0);
+    expect(model.spatialBinauralActive, isTrue);
+
+    // 音箱目标：即使 binaural 开关为开也不激活
+    model.setSpatialOutput(2);
+    expect(model.spatialBinauralActive, isFalse);
+
+    // 耳机目标：6ch 激活
+    model.setSpatialOutput(1);
+    expect(model.spatialBinauralActive, isTrue);
+
+    // 2ch：无多声道可虚拟化
+    model.setChannelsCount(2);
+    expect(model.spatialBinauralActive, isFalse);
+
+    // 总开关关闭：不激活
+    model.setChannelsCount(6);
+    model.setSpatialEnabled(false);
+    expect(model.spatialBinauralActive, isFalse);
+  });
+
+  test('setSpatialOutput 钳制 0..2', () {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setSpatialOutput(9);
+    expect(model.spatialOutput, 2);
+    model.setSpatialOutput(-9);
+    expect(model.spatialOutput, 0);
+  });
+}

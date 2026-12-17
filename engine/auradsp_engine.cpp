@@ -606,9 +606,14 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
          * MC LiveProg 之后（见分发后 tap 块），两分支只登记待写。 */
         bool mcVizTap = false;
         bool mcVizPeak = false;
+        /* BUG-S01：扬声器输出目标下禁止把多声道端点折叠成“仅 FL/FR”。
+         * spatial.output：0=auto/旧行为、1=耳机、2=扬声器。 */
+        const int spatialOutput =
+            h->p.spatial_output.load(std::memory_order_relaxed);
         const bool binaural =
             h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
             h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+            spatialOutput != 2 &&
             h->channel_count.load(std::memory_order_relaxed) >= 4 &&
             h->mx_stereo && h->shelf_scratch;
         if (binaural) {
@@ -636,8 +641,18 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
                     memcpy(out, in, (size_t)frames * ch * sizeof(float));
                     return AURADSP_OK;
                 }
-                process_stereo_chain(h, h->shelf_scratch, h->mx_stereo, frames);
+                /* BUG-S04：真多声道内容在矩阵模式下再跑虚拟器，会把
+                 * 折叠后的 L/R 虚拟化后又上混回环绕（双重声像/串扰）。
+                 * 扬声器目标下直接跳过 spatial；耳机目标保留旧语义，
+                 * 直到 ③ 双耳路径为其提供正确入口。 */
+                const bool skipMatrixSpatial =
+                    ch >= 4 && spatialOutput == 2;
+                process_stereo_chain(h, h->shelf_scratch, h->mx_stereo,
+                                     frames, skipMatrixSpatial);
                 mx_upmix(h, out, h->mx_stereo, frames, ch);
+                /* BUG-S03：LFE/环绕不经过立体声链末级（post gain/限幅/
+                 * 安全卫士），上混后必须在出口补一道全声道卫士。 */
+                output_safety_guard(out, frames * ch);
                 h->frames_since_viz += frames;
                 /* tap 后移至 MC LiveProg 后（L18）；tap 面仍是
                  * mx_upmix 后真实写进设备的 out 全声道——旧口径取

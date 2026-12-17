@@ -827,7 +827,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get spatialHintRoom => '模拟虚拟声学室的物理反射体量。数值越大空间感越深邃宏大，反射余韵越丰满。';
+  String get spatialHintRoom => '模拟虚拟声学室的早期反射体量。数值越大反射越晚、空间感越开阔；晚期混响仍由混响卡独立承担。';
 
   @override
   String get spatialHintWidth => '扩展双耳立体声张角与虚拟环绕音箱间距。拉大可获得脱箱广阔声场，适度调控以保声音饱满。';
@@ -836,11 +836,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spatialHintFocus => '控制中央人声与对白结像实体聚焦感。适度提升可令人声居中清晰且不被环绕声掩盖。';
 
   @override
-  String get spatialHintGain => '在全自动等能量物理归一化基础上的输出增益微调 (-12 ~ +6 dB)。';
+  String get spatialHintGain => '在静态能量归一化基础上的输出增益微调（−12 ~ +6 dB）。';
 
   @override
   String get spatialHintLoudness =>
-      '全站等响度自动平衡算法。自动平抑多扬声器上混带来的能量增益，彻底杜绝滑块变音量调节器的问题。';
+      '可选自动增益（默认关闭）：按本组件输入/输出 RMS 慢速平衡，避免空间化改变整体音量；不是测量级等响度校准。';
 
   @override
   String get stereoHintWidth => '拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱，拉太大可能削弱中央人声聚焦。';
@@ -2809,7 +2809,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      '基于 HRTF 空间声学模型与早期反射算法，在立体声耳机上重现多扬声器真实监听声学室的开阔声场与实体脱箱感。';
+      '基于参数化 HRTF 与早期反射的虚拟声场，在耳机上重建多扬声器声像与房间感（不含实测 HRIR/个性化；晚期混响由混响卡独立承担）。';
 
   @override
   String get spatialStyle => '风格';
@@ -2854,14 +2854,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spatialElevation => '高度';
 
   @override
-  String get spatialElevationInfo => '虚拟舞台的仰角。正值抬升声像，负值下沉；用于强化上方/下方定位';
+  String get spatialElevationInfo =>
+      '虚拟舞台的高度线索：调整耳廓滤波的仰角提示；独立高度声源/高度层将在后续版本加入。';
 
   @override
   String get spatialBinaural => '多声道虚拟环绕';
 
   @override
   String get spatialBinauralInfo =>
-      '输入 4/5.1/7.1 时把全部声道渲染为双耳立体声（耳机）。开启后输出仅 FL/FR，其余声道静音，并接管设置页的「声道模式」（该项此时不生效）';
+      '耳机输出目标下，把 4/5.1/7.1 全部声道渲染为双耳立体声（FL/FR 输出；LFE 低通混入；其余声道不单独输出），并接管设置页的「声道模式」。扬声器输出目标下本开关不生效，保持物理多声道输出。';
+
+  @override
+  String get spatialOutput => '输出目标';
+
+  @override
+  String get spatialOutputInfo =>
+      '引擎按此目标选择渲染路径。耳机：允许多声道双耳虚拟环绕；扬声器：保持物理多声道输出并忽略双耳开关；自动：沿用旧行为（不改变现有路由）。';
+
+  @override
+  String get spatialOutputAuto => '自动';
+
+  @override
+  String get spatialOutputHeadphones => '耳机';
+
+  @override
+  String get spatialOutputSpeakers => '扬声器';
+
+  @override
+  String get spatialBinauralUnavailable =>
+      '多声道虚拟环绕仅在输出目标为耳机、且工作声道 ≥ 4 时可用；扬声器目标下由物理多声道输出。';
+
+  @override
+  String get spatialHintBinauralAll =>
+      '双耳渲染：全部输入声道经 HRTF/房间混成 FL/FR 双耳输出（LFE 低通混入）。';
+
+  @override
+  String get spatialHintMatrixPath => '矩阵路径：先生成立体声再上混回多声道；本卡作用于折叠后的 L/R。';
 
   @override
   String get spatialHeadTrack => '头部跟随';
@@ -4992,7 +5020,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get fxSpatialEqLoudness => '等响度已校准';
+  String get fxSpatialEqLoudness => '静态能量归一';
 
   @override
   String fxTubeTransfer(String style) {

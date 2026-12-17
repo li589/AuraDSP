@@ -28,9 +28,9 @@ void main() {
     final h = _read('../../core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h');
     final shared = _read('../../core/desktop/windows-drivers/03_system_apo/ApoShared.h');
     final dart = _read('lib/engine/apo_param_index.dart');
-    expect(shared, contains('#define APO_PARAMS_VERSION 13u'));
-    expect(h, contains('APO_PARAM_BLOCK_VERSION 13'));
-    expect(dart, contains('const int kApoParamBlockVersion = 13;'));
+    expect(shared, contains('#define APO_PARAMS_VERSION 14u'));
+    expect(h, contains('APO_PARAM_BLOCK_VERSION 14'));
+    expect(dart, contains('const int kApoParamBlockVersion = 14;'));
     // 段参数必须紧跟 sc_hpf 连续追加；不硬编码绝对槽位，避免其它模块
     // 在 comp 之前追加参数时误报。
     final sc = kApoNumParamIndex['comp.sc_hpf']!;

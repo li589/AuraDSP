@@ -1733,6 +1733,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iSpM = idp(ParamId.spatialMix);
             final iSpEl = idp(ParamId.spatialElevation);
             final iSpBi = idp(ParamId.spatialBinaural);
+            final iSpO = idp(ParamId.spatialOutput);
             final iSpH = idp(ParamId.spatialHeadAzim),
                 iSpT = idp(ParamId.spatialHeadTrack);
             final iExE = idp(ParamId.exciterEnable),
@@ -1996,6 +1997,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'spatialMix': rdFloat(iSpM) ?? 1.0,
                 'spatialElevation': rdFloat(iSpEl) ?? 0.0,
                 'spatialBinaural': rdInt(iSpBi) ?? 0,
+                'spatialOutput': rdInt(iSpO) ?? 0,
                 'spatialHeadAzim': rdFloat(iSpH) ?? 0.0,
                 'spatialHeadTrack': rdInt(iSpT) ?? 0,
                 'exciterEnable': rdInt(iExE) ?? 0,
@@ -4437,7 +4439,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 paramMirror[ParamId.channelsCountMode]?.value.toInt() ?? 0;
             final binauralOn =
                 (paramMirror[ParamId.spatialEnable]?.value ?? 0) != 0 &&
-                (paramMirror[ParamId.spatialBinaural]?.value ?? 0) != 0;
+                (paramMirror[ParamId.spatialBinaural]?.value ?? 0) != 0 &&
+                (paramMirror[ParamId.spatialOutput]?.value.toInt() ?? 0) != 2;
             if (countMode == 0 && source is! WindowsCaptureSource) {
               // 自动模式：跟随输入源与设备声道数动态调整引擎 channels.count
               // （仅本地文件源；捕获源在自动档走状态层下发的统一

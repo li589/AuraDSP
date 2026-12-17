@@ -845,7 +845,8 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get spatialHintRoom => '仮想空間の反射量。大きいほど奥深く豊かな空間感になります。';
+  String get spatialHintRoom =>
+      '仮想音響室の早期反射量。大きいほど反射が遅く空間が広がります。後期残響はリバーブカードが担当します。';
 
   @override
   String get spatialHintWidth => 'バイノーラルの広がりと仮想スピーカー間隔を拡大。適度な設定で豊かさを保ちます。';
@@ -854,11 +855,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get spatialHintFocus => 'センターの声の結像を制御。適度に上げるとボーカルが明瞭に中央へ。';
 
   @override
-  String get spatialHintGain => '自動等エネルギー正規化後の出力ゲイン微調整（-12〜+6 dB）。';
+  String get spatialHintGain => '静的等エネルギー正規化に基づく出力ゲイン微調整（-12〜+6 dB）。';
 
   @override
   String get spatialHintLoudness =>
-      '等ラウドネス自動バランス。スピーカー上混のエネルギー増加を打ち消し、スライダーが音量つまみになるのを防ぎます。';
+      '任意の自動ゲイン（既定オフ）：本コンポーネントの入出力 RMS をゆっくり平衡し、空間化で全体音量が変わるのを防ぎます。測定級の等ラウドネス校正ではありません。';
 
   @override
   String get stereoHintWidth => 'ステレオ像の広がり。適度でスピーカーのような抜け、強すぎるとセンターが薄れます。';
@@ -2845,7 +2846,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      'HRTF 空間音響モデルと初期反射アルゴリズムに基づき、ヘッドホン上でリアルなマルチスピーカー試聴室の広大な音場と定位感を再現します。';
+      'パラメトリック HRTF と早期反射による仮想ステージ。ヘッドホン上でスピーカー定位と部屋感を再現します（実測 HRIR/個人化なし、後期残響はリバーブカードが担当）。';
 
   @override
   String get spatialStyle => 'スタイル';
@@ -2891,14 +2892,43 @@ class AppLocalizationsJa extends AppLocalizations {
   String get spatialElevation => '高さ';
 
   @override
-  String get spatialElevationInfo => '仮想ステージの仰角。正で音像が上がり、負で下がる';
+  String get spatialElevationInfo =>
+      '仮想ステージの高さ手がかり：耳介フィルタの仰角ヒントを調整します。独立した高さ音源/レイヤーは後続版で追加。';
 
   @override
   String get spatialBinaural => 'マルチチャンネル両耳';
 
   @override
   String get spatialBinauralInfo =>
-      '4/5.1/7.1 を両耳ステレオへレンダリング（ヘッドホン）。出力は FL/FR のみ、他チャンネルは無音。有効中は設定画面の「チャンネルモード」を接管（当該設定は無効）';
+      'ヘッドホン出力先では 4/5.1/7.1 の全チャンネルを両耳ステレオへレンダリング（出力は FL/FR、LFE はローパスで混合、他は個別出力なし）し、「チャンネルモード」を接管します。スピーカー出力先では本スイッチは無効で、物理マルチチャンネル出力を維持します。';
+
+  @override
+  String get spatialOutput => '出力先';
+
+  @override
+  String get spatialOutputInfo =>
+      'レンダリング経路を選択します。ヘッドホン：マルチチャンネル両耳を許可。スピーカー：物理マルチチャンネル出力を維持し両耳スイッチを無視。自動：従来動作（経路不変）。';
+
+  @override
+  String get spatialOutputAuto => '自動';
+
+  @override
+  String get spatialOutputHeadphones => 'ヘッドホン';
+
+  @override
+  String get spatialOutputSpeakers => 'スピーカー';
+
+  @override
+  String get spatialBinauralUnavailable =>
+      'マルチチャンネル両耳は出力先がヘッドホンかつ動作チャンネルが 4 以上でのみ有効です。スピーカー出力先では物理出力を維持します。';
+
+  @override
+  String get spatialHintBinauralAll =>
+      '両耳レンダリング：全入力チャンネルを HRTF/ルームで FL/FR の両耳出力へ合成（LFE はローパスで混合）。';
+
+  @override
+  String get spatialHintMatrixPath =>
+      'マトリクス経路：ステレオへ折り畳んでからマルチチャンネルへ戻します。本カードは折り畳み後の L/R に作用します。';
 
   @override
   String get spatialHeadTrack => '頭部追従';
@@ -5068,7 +5098,7 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get fxSpatialEqLoudness => '等ラウドネス校正済み';
+  String get fxSpatialEqLoudness => '静的エネルギー正規';
 
   @override
   String fxTubeTransfer(String style) {

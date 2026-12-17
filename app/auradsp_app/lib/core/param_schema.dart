@@ -812,6 +812,15 @@ abstract final class ParamRegistry {
     getter: (m) => m.spatialBinaural,
     setter: (m, v) => m.setSpatialBinaural(v),
   );
+  /// 输出目标：0=auto（旧行为）、1=耳机、2=扬声器。扬声器目标下
+  /// 引擎忽略 binaural 请求，避免物理多声道端点被折叠成仅 FL/FR。
+  static final spatialOutput = ParamSpec<int>(
+    id: 'spatial.output', section: 'spatial', key: 'output',
+    type: ParamType.int32, defaultValue: ParamDefaults.spatialOutput,
+    min: 0, max: 2,
+    getter: (m) => m.spatialOutput,
+    setter: (m, v) => m.setSpatialOutput(v),
+  );
   static final spatialHeadAzim = ParamSpec<double>(
     id: 'spatial.headazim', section: 'spatial', key: 'headAzim',
     type: ParamType.float, defaultValue: ParamDefaults.spatialHeadAzim,
@@ -2388,7 +2397,7 @@ abstract final class ParamRegistry {
       specs: [
         spatialStyle, spatialRoom, spatialWidth, spatialCenter,
         spatialOutGain, spatialAutoGain, spatialMix, spatialElevation,
-        spatialBinaural,
+        spatialBinaural, spatialOutput,
         spatialHeadAzim, spatialHeadTrack, spatialEnable,
       ],
     ),

@@ -98,6 +98,8 @@ abstract final class ParamId {
   static const spatialMix = 'spatial.mix';
   static const spatialElevation = 'spatial.elevation';
   static const spatialBinaural = 'spatial.binaural';
+  /// 输出目标：0=auto（旧行为）、1=耳机、2=扬声器。
+  static const spatialOutput = 'spatial.output';
   // 头跟预留（Phase 2 stub：引擎只存取，DSP 不消费，无 UI）
   static const spatialHeadAzim = 'spatial.headazim';
   static const spatialHeadTrack = 'spatial.headtrack';

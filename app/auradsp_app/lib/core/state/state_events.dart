@@ -1664,6 +1664,9 @@ extension StateEvents on AppModel {
     if (raw['spatialBinaural'] != null) {
       spatialBinaural = (raw['spatialBinaural'] as int) != 0;
     }
+    if (raw['spatialOutput'] != null) {
+      spatialOutput = (raw['spatialOutput'] as int).clamp(0, 2);
+    }
     if (raw['spatialHeadAzim'] != null) {
       spatialHeadAzim = (raw['spatialHeadAzim'] as num).toDouble();
     }
@@ -2140,8 +2143,7 @@ extension StateEvents on AppModel {
         : (isLimiter ? (limiterLookahead ? 1.5 : 0.0) : 0.0);
     final probeChannels = effectiveChannelCount;
     final probeMode = channelsMode;
-    final probeBinaural =
-        spatialBinaural && spatialOn && effectiveChannelCount >= 4;
+    final probeBinaural = spatialBinauralActive;
 
     try {
       final result = await Isolate.run(() {

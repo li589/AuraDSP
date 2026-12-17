@@ -265,6 +265,15 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  /// 输出目标：0=auto（旧行为）、1=耳机、2=扬声器。
+  /// 扬声器目标下引擎忽略 binaural 请求（物理多声道端点不被折叠成 FL/FR）。
+  void setSpatialOutput(int v) {
+    spatialOutput = v.clamp(0, 2);
+    setInt(ParamId.spatialOutput, spatialOutput);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   /// 头部朝向（手动或 OpenTrack 外部数据；引擎按块级 15ms 平滑消费）。
   void setSpatialHeadAzim(double v, {bool persist = true}) {
     final next = v.clamp(-180.0, 180.0);

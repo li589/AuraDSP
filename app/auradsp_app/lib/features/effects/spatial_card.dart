@@ -52,6 +52,18 @@ class _SpatialCard extends StatelessWidget {
               l.spatialStyleCustom,
             ],
           ),
+          // BUG-S01：耳机/扬声器输出目标，决定 binaural 是否允许生效。
+          ParamLabeledChoiceRow(
+            param: ParamRegistry.spatialOutput,
+            model: model,
+            label: l.spatialOutput,
+            infoMessage: l.spatialOutputInfo,
+            labels: [
+              l.spatialOutputAuto,
+              l.spatialOutputHeadphones,
+              l.spatialOutputSpeakers,
+            ],
+          ),
           const SizedBox(height: AuraSpace.sm),
 
           // 极简物理声场渲染视效
@@ -104,7 +116,15 @@ class _SpatialCard extends StatelessWidget {
             param: ParamRegistry.spatialBinaural,
             model: model,
             label: l.spatialBinaural,
-            infoMessage: l.spatialBinauralInfo,
+            infoMessage: (model.spatialOutput == 2 ||
+                    model.effectiveChannelCount < 4)
+                ? l.spatialBinauralUnavailable
+                : l.spatialBinauralInfo,
+            // 扬声器目标或声道不足时双耳无意义：禁用并给出原因，避免
+            // 用户打开一个不生效的开关（BUG-S12）。
+            enabled: model.spatialOn &&
+                model.spatialOutput != 2 &&
+                model.effectiveChannelCount >= 4,
           ),
           const SizedBox(height: AuraSpace.sm),
           _FxParamSwitchRow(
@@ -134,13 +154,15 @@ class _SpatialCard extends StatelessWidget {
             label: l.spatialAutoGain,
             infoMessage: l.spatialHintLoudness,
           ),
-          // [P-031] 诚实标注：本卡效果器在引擎侧只作用于前置 FL/FR 对
-          // （engine_chain.cpp:895-903 在 mx_stereo 上处理），多声道离散
-          // 模式下环绕/LFE 不经过它。此前 UI 无任何说明，用户会以为
-          // "多声道独立处理"覆盖到本卡。
+          // BUG-S10：提示按实际路径条件化（双耳模式作用于全部声道；
+          // 矩阵路径作用于折叠后的 L/R；离散模式仅 FL/FR）。
           const SizedBox(height: AuraSpace.sm),
           Text(
-            l.flfrOnlyHint,
+            model.spatialBinauralActive
+                ? l.spatialHintBinauralAll
+                : (model.channelsMode == 0 && model.effectiveChannelCount > 2
+                    ? l.spatialHintMatrixPath
+                    : l.flfrOnlyHint),
             style: captionOf(p, color: p.textDim).copyWith(fontSize: 11.5),
           ),
         ],
@@ -352,14 +374,9 @@ class _SpatialStagePainter extends CustomPainter {
       final isCenter = (i == 1);
       final isSurround = (i >= 3);
 
-      var deg = baseDeg;
-      if (!isCenter) {
-        if (isSurround) {
-          deg = baseDeg * (0.85 + 0.15 * width);
-        } else {
-          deg = baseDeg * width;
-        }
-      }
+      // 与引擎同式（dsp_spatial.cpp 对前向与环绕统一 base*width），
+      // 不再对环绕用另一套 0.85+0.15w 公式（BUG-S11）。
+      var deg = isCenter ? baseDeg : baseDeg * width;
       final rad = deg * math.pi / 180.0;
       final dist = isCenter ? (soundstageR * 0.92) : soundstageR;
       final sx = cx + dist * math.sin(rad);

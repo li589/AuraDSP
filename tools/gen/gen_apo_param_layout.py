@@ -145,7 +145,8 @@ def sha16(path):
 # v11（P1c）：comp.attack/release 追加为 347/348；旧 0..346 序号不动。
 # v12（P1d）：comp.sc_hpf 追加为 349；旧 0..348 序号不动。
 # v13（P2）：comp.mb_enable + 7×7 band 参数追加为 350..399；旧序号不动。
-PARAMS_VERSION = 13
+# v14（2026-12-17 空间升级 BUG-S01）：spatial.output 追加为 400；旧序号不动。
+PARAMS_VERSION = 14
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -196,6 +197,11 @@ COMPRESSOR_MB_IDS = ('comp.mb_enable',) + tuple(
 # R-G04-1 v8：exciter.even 虽声明在 exciter 分组，也只许追加在
 # 既有 344 槽之后（345 槽起），存量序号永不移位。
 EXCITER_EVEN_IDS = ('exciter.even',)
+
+# 追加在全部既有数值段（含 FILE_EFFECT/COMPRESSOR 系列）之后的尾部名单。
+# 新参数必须登记在此，物理声明位置不影响槽序；保证存量 0..399 序号与
+# 块偏移永不移位（APO worker / Dart 发布端共用同一序号表）。
+TRAILING_NUMERIC_IDS = ('spatial.output',)
 
 # 应用优先级与数值槽序分离：mode hook 先写配方，显式谐波槽随后覆盖。
 # 这是顺序契约，不是新槽；现有索引与块版本保持不变。
@@ -313,6 +319,9 @@ def parse_numeric_params():
             continue
         if pid in EXEMPT or pid in have:
             continue
+        if pid in TRAILING_NUMERIC_IDS:
+            have.add(pid)
+            continue
         if m.group(2):
             extra.append((pid, CSSG_TYPE[m.group(2)]))
         elif pid in CUSTOM_NUMERIC:
@@ -330,6 +339,10 @@ def parse_numeric_params():
         typ = TYPE_CODE['BOOL'] if pid == 'comp.mb_enable' or pid.endswith(
             ('.enable', '.solo', '.mute')) else TYPE_CODE['FLOAT']
         out.append((pid, typ))
+    for pid in TRAILING_NUMERIC_IDS:
+        assert pid in cssg_declared, \
+            f'TRAILING_NUMERIC_IDS 未在引擎参数表以 CSSG 声明: {pid}'
+        out.append((pid, CSSG_TYPE[cssg_declared[pid]]))
     # —— 分类完备性断言 ——
     all_ids = {m.group(1) for m in
                re.finditer(r'PARAM_\w+\(\s*"([^"]+)"', body)}

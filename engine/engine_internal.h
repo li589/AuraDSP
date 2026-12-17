@@ -284,6 +284,10 @@ struct Params {
     std::atomic<float>    spatial_mix{1.0f};       /* [0,1] 空间化干湿比 */
     std::atomic<float>    spatial_elevation{0.0f}; /* 度 [-30,30] 虚拟舞台高度 */
     std::atomic<int32_t>  spatial_binaural{0};     /* 1=6/8ch→2ch 双耳虚拟环绕 */
+    /* 输出目标（2026-12-17 空间升级 BUG-S01）：0=auto(旧行为)、1=耳机、
+     * 2=扬声器。扬声器目标下 binaural 请求被忽略，避免把物理 5.1/7.1
+     * 端点的其余声道置零；耳机目标才允许 ③ 多声道→双耳。 */
+    std::atomic<int32_t>  spatial_output{0};
     std::atomic<int32_t>  spatial_fdn{0};          /* deprecated（WP1 移除）：旧会话写别名 */
     std::atomic<float>    spatial_late{0.25f};     /* deprecated（WP1 移除）：旧会话写别名 */
     /* 头跟踪：headtrack 是宿主 OpenTrack UDP 接收开关的引擎镜像，仅供
@@ -1107,6 +1111,9 @@ void spatial_reset(auradsp_handle h);
 void spatial_process(auradsp_handle h, float* io, int frames);
 void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
                               int frames, int ch);
+/* 全声道输出安全卫士（NaN/Inf 归零 + [-10,+10] 钳位）：矩阵模式上混后
+ * 的 LFE/环绕不经过立体声链末级，必须在出口再扫一遍（BUG-S03）。 */
+void output_safety_guard(float* dst, int total_samples);
 void viz_write(auradsp_handle h, const float* out, int frames, int ch);
 /* [Phase B] 矩阵模式的 per-channel 输出电平实测（不动频谱历史）。 */
 void viz_scan_out_peak(auradsp_handle h, const float* out, int frames, int ch);
