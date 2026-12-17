@@ -321,7 +321,7 @@ struct Params {
     std::atomic<int32_t>  comp_autogain{0};
     std::atomic<float>    reverb_outgain{0.0f};
     std::atomic<int32_t>  reverb_autogain{0};
-    /* 噪声门 + 齿音消除（Deesser）+ 自动增益补偿（链头） */
+    /* 噪声门 + 自动增益补偿（前置整形段；2026-12-18 齿音消除已独立） */
     std::atomic<int32_t>  gate_enable{0};
     std::atomic<float>    gate_threshold{-40.0f}; /* dB [-60,0] */
     std::atomic<float>    gate_attack{10.0f};     /* ms [1,100] */
@@ -330,6 +330,7 @@ struct Params {
     std::atomic<float>    gate_range{-60.0f};     /* dB [-80,0] 关门衰减地板（P-4：对齐 Dart ParamDefaults.gateRange=-60） */
     std::atomic<float>    gate_hold_ms{10.0f};    /* ms [0,500] 跌落后保持时长 */
     std::atomic<int32_t>  gate_autogain{0};
+    /* 齿音消除（独立效果；参数名沿用 ABI 既有 deesser.*） */
     std::atomic<int32_t>  deesser_enable{0};
     std::atomic<float>    deesser_freq{6000.0f};  /* Hz [2000,10000] */
     std::atomic<float>    deesser_amount{0.5f};   /* [0,1] */
@@ -862,13 +863,14 @@ struct auradsp_handle_s {
     /* WP4: BassMono one-pole 状态（RT 独占；支持 8 声道；bm_reinit 为一次性平滑重初始化标志） */
     float bm_lp[8] = {0.0f};
     std::atomic<int> bm_reinit{0};
-    /* 噪声门/Deesser 状态（RT 独占；支持 8 声道） */
+    /* 噪声门状态（RT 独占；支持 8 声道） */
     float gate_gain[kMxMaxChannels] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     float gate_state[kMxMaxChannels] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     int   gate_hold_cnt[kMxMaxChannels] = {};
     float gate_env[kMxMaxChannels] = {};
-    float gate_ds_lp[kMxMaxChannels] = {};
-    float gate_ds_env[kMxMaxChannels] = {};
+    /* 齿音消除状态（独立效果，2026-12-18 从 gate 拆出；RT 独占，支持 8 声道） */
+    float deesser_lp[kMxMaxChannels] = {};
+    float deesser_env[kMxMaxChannels] = {};
     double gate_ag_in = 0.0, gate_ag_out = 0.0, gate_ag_comp = 1.0;
     std::atomic<bool> gate_ag_reset_req{false};
     float  gate_ag_g_sm = 1.0f; /* 门控自动增益补偿一阶平滑状态（2ms 时间常数） */
@@ -1105,6 +1107,7 @@ void exciter_process(auradsp_handle h, float* io, int frames);
 void filter_process(auradsp_handle h, float* io, int frames);
 void filter_recalc(auradsp_handle h);
 void gate_process(auradsp_handle h, float* io, int frames);
+void deesser_process(auradsp_handle h, float* io, int frames);
 void haas_process(auradsp_handle h, float* io, int frames);
 auradsp_status load_ir_file(auradsp_handle h, const char* path);
 /* R-E02 故障注入缝（仅测试用）：>0 时，卷积 IR 装载路径的分配
@@ -1162,6 +1165,7 @@ void viz_write(auradsp_handle h, const float* out, int frames, int ch);
 void viz_scan_out_peak(auradsp_handle h, const float* out, int frames, int ch);
 void viz_write_eq_in(auradsp_handle h, const float* src, int frames, int ch = 2);
 void gate_process_mc(auradsp_handle h, float* io, int frames, int ch);
+void deesser_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void filter_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void shelf_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void dyneq_process_mc(auradsp_handle h, float* io, int frames, int ch);

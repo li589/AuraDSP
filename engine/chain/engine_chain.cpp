@@ -332,14 +332,14 @@ void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
 void reset_channel_state_rt(auradsp_handle h) {
     if (!h) return;
 
-    /* 1. gate */
+    /* 1. gate + deesser（2026-12-18 拆出独立 deesser，状态一并清理） */
     for (int c = 0; c < kMxMaxChannels; ++c) {
         h->gate_gain[c] = 1.0f;
         h->gate_state[c] = 1.0f;
         h->gate_hold_cnt[c] = 0;
         h->gate_env[c] = 0.0f;
-        h->gate_ds_lp[c] = 0.0f;
-        h->gate_ds_env[c] = 0.0f;
+        h->deesser_lp[c] = 0.0f;
+        h->deesser_env[c] = 0.0f;
     }
     h->gate_ag_in = 0.0;
     h->gate_ag_out = 0.0;
@@ -1821,14 +1821,20 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     memcpy(dst, src, (size_t)frames * ch * sizeof(float));
 
     // 2. 前级 Category A 效果器（支持 8 声道独立按掩码处理）
-    if (h->p.gate_enable.load(std::memory_order_relaxed)) {
-        gate_process_mc(h, dst, frames, ch);
-    }
-    sample_stage_peak_mc(h, 13, dst, frames, ch);   /* Stage 13: Gate stage output */
+    /* 2026-12-18 链序：filter → deesser → gate（滤波器先去除隆隆声，
+     * 齿音消除独立后紧跟滤波器，噪声门最后看已被整形/去齿音的侧链）。 */
     if (h->p.filter_enable.load(std::memory_order_relaxed)) {
         filter_process_mc(h, dst, frames, ch);
     }
     sample_stage_peak_mc(h, 15, dst, frames, ch);   /* Stage 15: Filter output */
+    if (h->p.deesser_enable.load(std::memory_order_relaxed)) {
+        deesser_process_mc(h, dst, frames, ch);
+    }
+    sample_stage_peak_mc(h, 21, dst, frames, ch);   /* Stage 21: Deesser output */
+    if (h->p.gate_enable.load(std::memory_order_relaxed)) {
+        gate_process_mc(h, dst, frames, ch);
+    }
+    sample_stage_peak_mc(h, 13, dst, frames, ch);   /* Stage 13: Gate stage output */
     auradsp::plugin_chain_process_n(h, 0, dst, (uint32_t)frames, (uint32_t)ch);
 
     if (h->p.shelf_enable.load(std::memory_order_relaxed) &&
@@ -2026,19 +2032,23 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
      * EQ 卷积器同型的数据竞争。且拖动时目标值每秒跳数十次，每次都是阶跃，
      * 连成「叫叫叫」。此处改为每块按 kBassSlewPerBlock 向目标渐变，
      * 变化足够小时才真正下发，兼顾连续性与 vendor 调用频率。*/
-    /* Gate/Deesser：链头第一道（input 增益之后、bassmono 之前）——
+    /* 2026-12-18 链序：filter → deesser → gate（owner 裁定）。
+     * 滤波器前移到链头：HP 先去隆隆声，避免次声误开噪声门；LP/BP 按需。
+     * 齿音消除独立后紧跟滤波器（只处理高频，低频不动）。 */
+    if (h->p.filter_enable.load(std::memory_order_relaxed)) {
+        filter_process(h, const_cast<float*>(src), frames);
+    }
+    sample_stage_peak(h, 15, src, frames);   /* Stage 15: Filter output */
+    if (h->p.deesser_enable.load(std::memory_order_relaxed)) {
+        deesser_process(h, const_cast<float*>(src), frames);
+    }
+    sample_stage_peak(h, 21, src, frames);   /* Stage 21: Deesser output */
+    /* 噪声门：前置整形段最后一道（input 增益之后、bassmono 之前）——
      * 先降噪再单声道化，避免低频打架放大被门控的噪声。 */
     if (h->p.gate_enable.load(std::memory_order_relaxed)) {
         gate_process(h, const_cast<float*>(src), frames);
     }
     sample_stage_peak(h, 13, src, frames);   /* Stage 13: Gate stage output */
-
-    /* 独立滤波器（gate 之后 / bassmono 之前）：HP 去隆隆声，
-     * 避免次声误开噪声门；LP/BP 按需。 */
-    if (h->p.filter_enable.load(std::memory_order_relaxed)) {
-        filter_process(h, const_cast<float*>(src), frames);
-    }
-    sample_stage_peak(h, 15, src, frames);   /* Stage 15: Filter output */
 
     /* BassMono：在一切之前（Stage 0 插件/搁架/vendor 之前）——
      * 单声道化后再做后续处理，否则低频相位差会被后级放大。

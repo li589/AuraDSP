@@ -136,6 +136,7 @@ typedef struct auradsp_viz_frame {
      * 13: gate 本级输出电平 (gate stage output)
      * 14: dyneq 动态均衡输出电平
      * 15: filter 独立滤波输出电平
+     * 21: deesser 齿音消除输出电平（2026-12-18 独立）
      * 16: bassmono 低频单声道输出电平
      * 17: haas 哈斯环绕输出电平
      * 18: exciter 高频激励输出电平
@@ -170,12 +171,12 @@ typedef struct auradsp_viz_frame {
      *        （第四十七轮 S5 起）——这两级的逐声道峰值在处理入口
      *        按原始输入全宽采集（增益前/后、下混之前），是链首
      *        计量而非链内计量，有效宽 = 本块声道数；
-     *   14 dyneq / 15 filter / 18 exciter / 19 loudness：
+     *   14 dyneq / 15 filter / 21 deesser / 18 exciter / 19 loudness：
      *        **离散模式（channels.mode=1）** 下 [0..ch-1] 有效；
      *        矩阵模式（mode=0）走的是立体声链，仅 [0]/[1] 有效；
      *   16 bassmono / 17 haas / 20 spatial（Category B 仅作用于前置对）：
      *        仅 [0]/[1] 有效，[2..7] 恒 -120；
-     *   21..23、30..31 预留槽与 24..29 GR 槽：全 -120（GR 是全链单值计量，
+     *   22..23、30..31 预留槽与 24..29 GR 槽：全 -120（GR 是全链单值计量，
      *        per-channel 无意义；GR 仍读 stage_levels_l/r 的 L 列）。
      *   即：stereo 模式下 [0]/[1] 与 stage_levels_l/r 逐位一致、[2..7] 恒 -120，
      *        MC 模式下诚实反映各效果器的真实作用域，不复制假装全声道。 */

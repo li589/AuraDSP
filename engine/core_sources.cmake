@@ -34,6 +34,7 @@ set(AURADSP_CORE_CXX_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/dsp/spatial/spatial_hrtf_import.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_exciter.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_gate.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_deesser.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_psycho.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_loudness.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/dsp/dsp_mc_reverb.cpp"

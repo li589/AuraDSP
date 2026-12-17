@@ -154,31 +154,41 @@ int RunGateBoundary() {
     h->p.gate_release.store(10.0f, std::memory_order_relaxed);
     h->p.gate_range.store(0.0f, std::memory_order_relaxed);
     h->p.gate_hold_ms.store(0.0f, std::memory_order_relaxed);
-    h->p.deesser_enable.store(1, std::memory_order_relaxed);
-    h->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
-    h->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
     h->p.gate_autogain.store(0, std::memory_order_relaxed);
     float io[2] = {1.0f, 1.0f};
     gate_process(h.get(), io, 1);
-    Check(h->gate_ds_env[0] > 0.0f && h->gate_ds_env[0] < 0.02f,
+    Check(io[0] == 1.0f && io[1] == 1.0f,
+          "gate at -60 dB threshold with unity input must pass bit-exact");
+    Check(h->gr_gate.load() == 0.0f, "open gate must report 0 dB GR");
+    return failures;
+}
+
+int RunDeesserBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.deesser_enable.store(1, std::memory_order_relaxed);
+    h->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    h->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    float io[2] = {1.0f, 1.0f};
+    deesser_process(h.get(), io, 1);
+    Check(h->deesser_env[0] > 0.0f && h->deesser_env[0] < 0.02f,
           "stereo deesser must use the 2ms smoothing increment");
 
     auto mc = std::make_unique<auradsp_handle_s>();
     mc->sample_rate = 48000.0f;
-    mc->p.gate_threshold.store(-60.0f, std::memory_order_relaxed);
-    mc->p.gate_attack.store(1.0f, std::memory_order_relaxed);
-    mc->p.gate_release.store(10.0f, std::memory_order_relaxed);
-    mc->p.gate_range.store(0.0f, std::memory_order_relaxed);
-    mc->p.gate_hold_ms.store(0.0f, std::memory_order_relaxed);
-    mc->p.gate_channels.store(0x03, std::memory_order_relaxed);
     mc->p.deesser_enable.store(1, std::memory_order_relaxed);
     mc->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
     mc->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
-    mc->p.gate_autogain.store(0, std::memory_order_relaxed);
     float mcIo[2] = {1.0f, 1.0f};
-    gate_process_mc(mc.get(), mcIo, 1, 2);
-    Check(mc->gate_ds_env[0] > 0.0f && mc->gate_ds_env[0] < 0.02f,
+    deesser_process_mc(mc.get(), mcIo, 1, 2);
+    Check(mc->deesser_env[0] > 0.0f && mc->deesser_env[0] < 0.02f,
           "MC deesser must use the 2ms smoothing increment");
+
+    mc->p.deesser_amount.store(0.0f, std::memory_order_relaxed);
+    float dry[2] = {0.25f, -0.5f};
+    deesser_process_mc(mc.get(), dry, 1, 2);
+    Check(dry[0] == 0.25f && dry[1] == -0.5f,
+          "deesser amount=0 must pass bit-exact");
     return failures;
 }
 
@@ -1498,6 +1508,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "pool_first_block") == 0) failures += RunPoolFirstBlock();
     else if (std::strcmp(mode, "limiter_deque") == 0) failures += RunLimiterDequeBoundary();
     else if (std::strcmp(mode, "gate_envelope") == 0) failures += RunGateBoundary();
+    else if (std::strcmp(mode, "deesser_envelope") == 0) failures += RunDeesserBoundary();
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
