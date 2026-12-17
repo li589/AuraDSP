@@ -163,6 +163,7 @@
       "mix": 1.0,
       "elevation": 0.0,
       "binaural": false,
+      "output": 0,
       "headAzim": 0.0,
       "headTrack": false,
       "enable": true
