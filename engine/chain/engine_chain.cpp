@@ -769,6 +769,7 @@ void apply_comp(auradsp_handle h) {
                          h->p.comp_mix.load(std::memory_order_relaxed),
                          h->p.comp_attack.load(std::memory_order_relaxed),
                          h->p.comp_release.load(std::memory_order_relaxed),
+                         h->p.comp_sc_hpf.load(std::memory_order_relaxed),
                          forceRefresh, freqs, gains, 1, 1);
         if (commitResult == 1) {
             h->jdsp.compForceRefresh = 0;

@@ -51,6 +51,7 @@ void main() {
     expect(find.text(l.compMix), findsOneWidget, reason: 'Mix 应在主控区');
     expect(find.text(l.compAttack), findsWidgets, reason: 'Attack 应在主控区');
     expect(find.text(l.compRelease), findsWidgets, reason: 'Release 应在主控区');
+    expect(find.text(l.compScHpf), findsOneWidget, reason: 'Sidechain HPF 应在 Expert');
     expect(find.text(l.outputGainGate), findsWidgets,
         reason: '输出补偿已移到主控区');
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));

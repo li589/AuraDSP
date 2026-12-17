@@ -183,6 +183,8 @@ typedef struct str_dynfreqdomain
 	float kneeDb;
 	/* [PATCHED-AuraDSP P-093] 干湿比；1 = 全湿（旧行为），0 = 保留干声。 */
 	float mix;
+	/* [PATCHED-AuraDSP P-095] 检波侧链高通 Hz；0=off，不改主音频路径。 */
+	float scHpf;
 } FFTCompander;
 /* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（与 B1-a liveprog 影子 VM / B1-b ddc
  * 影子视图同范式）。原实现 `FFTCompander comp` 单体内嵌 + kAuraStages comp
@@ -963,7 +965,7 @@ extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int b
  * 失败不回滚已发布声道；调用方须保留刷新请求并重试，不得假定全事务。 */
 extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
                             int tfresolution, float thresholdDb, float ratio, float kneeDb,
-                            float mix, float attackT, float releaseT,
+                            float mix, float attackT, float releaseT, float scHpfHz,
                             char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);
 // Bass boost

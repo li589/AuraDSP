@@ -172,6 +172,8 @@
   "compAttack": "Attack",
   "compHintAttack": "How fast compression engages. Shorter catches transients; longer can miss impacts.",
   "compRelease": "Release",
+  "compScHpf": "Sidechain HPF",
+  "compHintScHpf": "Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.",
   "compMix": "Mix",
   "compHintMix": "100% is fully wet (compressed output only); lowering it blends in the dry signal for parallel compression.",
   "compHintRatio": "Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression; the main card shows the effective ratio at the average weight.",

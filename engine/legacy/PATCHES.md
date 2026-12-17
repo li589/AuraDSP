@@ -2184,3 +2184,22 @@ v9/346 槽全绿；`apo_engine_test` PASS。
 **验收**：`dsp_boundary_compressor`（布局/提交/双系数方向）、`smoke_comp`
 （默认/roundtrip/clamp/NaN 与既有音频断言）、`smoke_apo_param_layout`
 v11/349 槽、`apo_engine_test` PASS。
+
+## P-095 jdsp/Effects/dynamic.c + jdsp_header.h — 压缩器检波侧链高通（2026-12-17）
+
+**动机**（压缩器 P1d）：低频持续声（低音/房间噪声）不应持续触发压缩；
+主流压缩器提供 detector-only Sidechain HPF，主音频路径不变。
+
+**改动**：
+- `FFTCompander` 新增 `scHpf`（Hz，0=off）；`CompressorCommit` 携带并夹紧。
+- `comp_detector_db` 对检波输入做一阶幅频高通
+  `|H|=f/sqrt(f²+fc²)`：FFT 路径按 bin 间隔换算，Gammatone 路径用
+  `gmtFreq[]` 实际中心频率；只修改检波电平，不改增益/干湿/主音频。
+- 引擎参数 `comp.sc_hpf`（0–1000 Hz，默认 0）；UI Expert 内滑块；
+  APO 数值槽追加 349（v12），旧 0..348 不移位。
+
+**边界（已登记）**：这是频域检波加权近似，不是时域侧链滤波；强低频
+经分析窗泄漏到高频带时仍可能有限触发，未加入低/高频行为断言。
+
+**验收**：`dsp_boundary_compressor`（布局/提交）、`smoke_comp` 默认/
+roundtrip/clamp/NaN、`smoke_apo_param_layout` v12/350 槽、`apo_engine_test` PASS。

@@ -119,6 +119,7 @@ check('mix factory default', get_f('comp.mix') == (0, 1.0))
 check('attack/release factory defaults',
       abs(get_f('comp.attack')[1] - 0.14) < 1e-6 and
       abs(get_f('comp.release')[1] - 0.14) < 1e-6)
+check('sidechain HPF factory default', get_f('comp.sc_hpf') == (0, 0.0))
 
 band_values = [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4]
 for i, value in enumerate(band_values, 1):
@@ -134,6 +135,8 @@ check('mix roundtrip',
 check('attack/release roundtrip',
       set_f('comp.attack', 0.03) == 0 and abs(get_f('comp.attack')[1] - 0.03) < 1e-6 and
       set_f('comp.release', 0.2) == 0 and abs(get_f('comp.release')[1] - 0.2) < 1e-6)
+check('sidechain HPF roundtrip',
+      set_f('comp.sc_hpf', 120.0) == 0 and abs(get_f('comp.sc_hpf')[1] - 120.0) < 1e-6)
 gains_after = [get_f('comp.gain%d' % i) for i in range(1, 8)]
 check('threshold/ratio do not rewrite seven band gains',
       all(a == b for a, b in zip(gains_before, gains_after)))
@@ -153,15 +156,19 @@ check('attack/release clamp',
       set_f('comp.attack', -99.0) == 0 and abs(get_f('comp.attack')[1] - 0.001) < 1e-6 and
       set_f('comp.release', 99.0) == 0 and abs(get_f('comp.release')[1] - 0.5) < 1e-6 and
       set_f('comp.release', -99.0) == 0 and abs(get_f('comp.release')[1] - 0.02) < 1e-6)
+check('sidechain HPF clamp',
+      set_f('comp.sc_hpf', 9999.0) == 0 and abs(get_f('comp.sc_hpf')[1] - 1000.0) < 1e-6 and
+      set_f('comp.sc_hpf', -99.0) == 0 and abs(get_f('comp.sc_hpf')[1]) < 1e-6)
 set_f('comp.threshold', -24.0)
 set_f('comp.ratio', 6.0)
 set_f('comp.knee', 6.0)
 set_f('comp.mix', 0.6)
 set_f('comp.attack', 0.03)
 set_f('comp.release', 0.2)
+set_f('comp.sc_hpf', 120.0)
 nonfinite_ok = True
 for pid in ('comp.threshold', 'comp.ratio', 'comp.knee', 'comp.mix',
-            'comp.attack', 'comp.release'):
+            'comp.attack', 'comp.release', 'comp.sc_hpf'):
     for value in (float('nan'), float('inf'), -float('inf')):
         nonfinite_ok = nonfinite_ok and set_f(pid, value) != 0
 nonfinite_ok = nonfinite_ok and get_f('comp.threshold') == (0, -24.0) \
@@ -169,14 +176,16 @@ nonfinite_ok = nonfinite_ok and get_f('comp.threshold') == (0, -24.0) \
     and get_f('comp.knee') == (0, 6.0) \
     and abs(get_f('comp.mix')[1] - 0.6) < 1e-6 \
     and abs(get_f('comp.attack')[1] - 0.03) < 1e-6 \
-    and abs(get_f('comp.release')[1] - 0.2) < 1e-6
-check('threshold/ratio/knee/mix/attack/release reject NaN/Inf', nonfinite_ok)
+    and abs(get_f('comp.release')[1] - 0.2) < 1e-6 \
+    and abs(get_f('comp.sc_hpf')[1] - 120.0) < 1e-6
+check('threshold/ratio/knee/mix/attack/release/sc_hpf reject NaN/Inf', nonfinite_ok)
 set_f('comp.threshold', -18.0)
 set_f('comp.ratio', 4.0)
 set_f('comp.knee', 0.0)
 set_f('comp.mix', 1.0)
 set_f('comp.attack', 0.14)
 set_f('comp.release', 0.14)
+set_f('comp.sc_hpf', 0.0)
 for i in range(1, 8):
     set_f('comp.gain%d' % i, -0.35)
 check('outgain set/get+clamp',

@@ -405,9 +405,18 @@ class _CompressorCardState extends State<_CompressorCard> {
                 ),
                 const SizedBox(height: AuraSpace.md),
 
+                // 4. 检波侧链高通（只影响检波，不改主音频）
+                ParamSlider(
+                  param: ParamRegistry.compScHpf,
+                  model: model,
+                  customLabel: l.compScHpf,
+                  infoMessage: l.compHintScHpf,
+                  customMin: 0,
+                  customUnit: 'Hz',
+                  customFormat: (v) =>
+                      v <= 0 ? 'Off' : '${v.round()} Hz',
+                ),
                 const SizedBox(height: AuraSpace.md),
-
-                const SizedBox(height: AuraSpace.sm),
                 ChannelRoutingSelector(model: model, paramKey: 'comp.channels'),
                 if (model.compMode == 1) ...[
                   const SizedBox(height: AuraSpace.xs),

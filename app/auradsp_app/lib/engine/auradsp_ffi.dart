@@ -177,6 +177,7 @@ abstract final class ParamId {
   static const compMix = 'comp.mix';
   static const compAttack = 'comp.attack';
   static const compRelease = 'comp.release';
+  static const compScHpf = 'comp.sc_hpf';
   static const compFreq1 = 'comp.freq1';
   static const compFreq2 = 'comp.freq2';
   static const compFreq3 = 'comp.freq3';

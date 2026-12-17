@@ -370,6 +370,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compRelease => 'Release / 释放时间';
 
   @override
+  String get compScHpf => '侧链高通';
+
+  @override
+  String get compHintScHpf => '仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。';
+
+  @override
   String get compMix => '干湿比';
 
   @override

@@ -43,6 +43,7 @@ void main() {
     expect(m.compKnee, 0.0);
     expect(m.compAttack, 0.14);
     expect(m.compRelease, 0.14);
+    expect(m.compScHpf, 0.0);
       expect(m.isStageEnabled('comp'), isFalse);
     });
 
@@ -199,6 +200,7 @@ void main() {
       m1.setCompMix(0.6);
       m1.setCompAttack(0.03);
       m1.setCompRelease(0.2);
+      m1.setCompScHpf(120.0);
       m1.setCompTimeconstant(0.35);
       m1.setCompGranularity(2);
       m1.setCompTfresolution(0);
@@ -216,6 +218,7 @@ void main() {
       expect(compMap['mix'], 0.6);
       expect(compMap['attack'], 0.03);
       expect(compMap['release'], 0.2);
+      expect(compMap['sc_hpf'], 120.0);
       expect(compMap['timeconstant'], 0.35);
       expect(compMap['granularity'], 2);
       expect(compMap['tfresolution'], 0);
@@ -233,6 +236,7 @@ void main() {
       expect(m2.compMix, 0.6);
       expect(m2.compAttack, 0.03);
       expect(m2.compRelease, 0.2);
+      expect(m2.compScHpf, 120.0);
       expect(m2.compTimeconstant, 0.35);
       expect(m2.compGranularity, 2);
       expect(m2.compTfresolution, 0);

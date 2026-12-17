@@ -1910,6 +1910,9 @@ extension StateEvents on AppModel {
     if (raw['compRelease'] != null) {
       compRelease = (raw['compRelease'] as num).toDouble();
     }
+    if (raw['compScHpf'] != null) {
+      compScHpf = (raw['compScHpf'] as num).toDouble();
+    }
     if (raw['compTimeconstant'] != null) {
       compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
     }

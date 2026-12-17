@@ -401,6 +401,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compRelease => 'Release';
 
   @override
+  String get compScHpf => 'Sidechain HPF';
+
+  @override
+  String get compHintScHpf =>
+      'Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.';
+
+  @override
   String get compMix => 'Mix';
 
   @override

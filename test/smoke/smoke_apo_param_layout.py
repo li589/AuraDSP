@@ -200,8 +200,8 @@ def main():
     # 只许追加在既有 340 槽之后，旧索引及全部字符串绝对偏移规则由
     # 生成器统一维护；v5/v6 版本全等门继续让异版宿主安全拒绝。
     # Task 1 v7：threshold/ratio 再追加到 342/343，既有 0..341 序号不动。
-    check('#define APO_NUM_PARAM_COUNT 349' in c_h, 'C 表数值参数计数 349')
-    check('const int kApoNumParamCount = 349;' in dart, 'Dart 表数值参数计数 349')
+    check('#define APO_NUM_PARAM_COUNT 350' in c_h, 'C 表数值参数计数 350')
+    check('const int kApoNumParamCount = 350;' in dart, 'Dart 表数值参数计数 350')
     check("'convolver.enable': 340" in dart and "'ddc.enable': 341" in dart
           and '"convolver.enable"' in c_h and '"ddc.enable"' in c_h,
           'Task18 文件效果 enable 追加槽（convolver@340 / ddc@341）')
@@ -216,10 +216,10 @@ def main():
           and "'channels.mode': 336" in dart
           and "'viz.fftSize': 339" in dart,
           'S3 追加段入块（channels.count@335 … viz.fftSize@339）')
-    check('APO_PARAM_BLOCK_VERSION 11' in c_h
-          and 'const int kApoParamBlockVersion = 11;' in dart
-          and '#define APO_PARAMS_VERSION 11u' in shared,
-          '参数块版本 v11 三方全等')
+    check('APO_PARAM_BLOCK_VERSION 12' in c_h
+          and 'const int kApoParamBlockVersion = 12;' in dart
+          and '#define APO_PARAMS_VERSION 12u' in shared,
+          '参数块版本 v12 三方全等')
     # R-G04-1 v8：exciter.even 追加为数值槽 344，存量 0..343 不动。
     check("'exciter.even': 344" in dart and '"exciter.even"' in c_h,
           'R-G04-1 激励器偶次谐波追加槽（exciter.even@344）')
@@ -231,12 +231,14 @@ def main():
     check("'comp.attack': 347" in dart and '"comp.attack"' in c_h
           and "'comp.release': 348" in dart and '"comp.release"' in c_h,
           'P1c 压缩 Attack/Release 追加槽（347/348）')
+    check("'comp.sc_hpf': 349" in dart and '"comp.sc_hpf"' in c_h,
+          'P1d 压缩侧链高通追加槽（sc_hpf@349）')
     # 第四十一轮：尾段分端点覆写表常量双侧一致。Task 1 v7 在数值
     # 尾段追加两个 float 槽，字符串区与覆写表各后移 8B；旧槽序号不变。
-    check('APO_EP_OVERRIDE_OFFSET 29172' in c_h
-          and 'const int kApoEpOverrideOffset = 29172;' in dart
-          and 'APO_BLOCK_USED_BYTES 29364' in c_h
-          and 'const int kApoBlockUsedBytes = 29364;' in dart,
+    check('APO_EP_OVERRIDE_OFFSET 29176' in c_h
+          and 'const int kApoEpOverrideOffset = 29176;' in dart
+          and 'APO_BLOCK_USED_BYTES 29368' in c_h
+          and 'const int kApoBlockUsedBytes = 29368;' in dart,
           '覆写表尾段常量双侧一致')
     sha_c = re.search(r'sha256\[:16\]=(\w+)', c_h)
     sha_d = re.search(r'sha256\[:16\]=(\w+)', dart)

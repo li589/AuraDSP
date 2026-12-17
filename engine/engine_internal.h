@@ -90,12 +90,15 @@ static_assert(offsetof(FFTCompander, kneeDb) ==
 static_assert(offsetof(FFTCompander, mix) ==
                   offsetof(FFTCompander, kneeDb) + sizeof(float),
               "FFTCompander mix must directly follow kneeDb (P-093)");
-static_assert(offsetof(FFTCompander, mix) + sizeof(float) <=
+static_assert(offsetof(FFTCompander, scHpf) ==
+                  offsetof(FFTCompander, mix) + sizeof(float),
+              "FFTCompander scHpf must directly follow mix (P-095)");
+static_assert(offsetof(FFTCompander, scHpf) + sizeof(float) <=
                   sizeof(FFTCompander) &&
               sizeof(FFTCompander) -
-                  (offsetof(FFTCompander, mix) + sizeof(float)) <
+                  (offsetof(FFTCompander, scHpf) + sizeof(float)) <
                   alignof(FFTCompander),
-              "FFTCompander mix must remain the last field (P-093 append-only)");
+              "FFTCompander scHpf must remain the last field (P-095 append-only)");
 #include "dsp/dsp_mc_liveprog.h" /* 多声道 EEL 脚本级宿主（方案 B） */
 
 /* legacy liveprogWrapper.c 的错误码转文案（未在头文件声明，全局符号） */
@@ -378,6 +381,7 @@ struct Params {
     std::atomic<float>    comp_mix{1.0f};          /* [0, 1] 干湿比，1=全湿 */
     std::atomic<float>    comp_attack{0.14f};      /* 秒 [0.001, 0.5] */
     std::atomic<float>    comp_release{0.14f};     /* 秒 [0.02, 0.5] */
+    std::atomic<float>    comp_sc_hpf{0.0f};       /* Hz [0, 1000]，0=off */
     std::atomic<float>    comp_timeconstant{0.14f};  /* 秒 [0.02, 0.5] */
     std::atomic<int32_t>  comp_granularity{1};       /* [0, 4] 频带颗粒度 */
     std::atomic<int32_t>  comp_tfresolution{1};      /* [0, 3] 时频模式: 1=标准, 3=Gammatone零延迟 */

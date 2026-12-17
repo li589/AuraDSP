@@ -922,6 +922,10 @@ extension StateCore on AppModel {
           compRelease = v;
           break;
         }
+        if (id == ParamId.compScHpf) {
+          compScHpf = v;
+          break;
+        }
         if (id.startsWith('comp.freq')) {
           final idx = int.tryParse(id.replaceFirst('comp.freq', ''));
           if (idx != null && idx >= 1 && idx <= 7) {

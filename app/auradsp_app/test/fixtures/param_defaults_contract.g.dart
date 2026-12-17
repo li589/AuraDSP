@@ -1,7 +1,7 @@
 // GENERATED FILE — DO NOT EDIT.
 // 由 tools/gen/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。
 // 消费方：app/test/param_contract_test.dart（默认值一致性 + 权威对账）。
-// 覆盖引擎参数 242 个（含 29 个 set 分支动态 id）。
+// 覆盖引擎参数 243 个（含 29 个 set 分支动态 id）。
 
 class ParamDefaultRow {
   final String engineId;
@@ -28,6 +28,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('comp.mix', 'comp_mix', 1.0),
   ParamDefaultRow('comp.attack', 'comp_attack', 0.14),
   ParamDefaultRow('comp.release', 'comp_release', 0.14),
+  ParamDefaultRow('comp.sc_hpf', 'comp_sc_hpf', 0.0),
   ParamDefaultRow('comp.timeconstant', 'comp_timeconstant', 0.14),
   ParamDefaultRow('comp.granularity', 'comp_granularity', 1),
   ParamDefaultRow('comp.tfresolution', 'comp_tfresolution', 1),
@@ -314,6 +315,7 @@ const List<ParamRangeRow> kEngineRangeRows = [
   ParamRangeRow('comp.mix', 0.0, 1.0),
   ParamRangeRow('comp.attack', 0.001, 0.5),
   ParamRangeRow('comp.release', 0.02, 0.5),
+  ParamRangeRow('comp.sc_hpf', 0.0, 1000.0),
   ParamRangeRow('comp.timeconstant', 0.02, 0.5),
   ParamRangeRow('comp.granularity', 0.0, 4.0),
   ParamRangeRow('comp.tfresolution', 0.0, 3.0),
@@ -456,11 +458,11 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:1674;internal:1124;create:917';
+const String kContractLineCounts = 'param_table:1675;internal:1128;create:917';
 
 /// 三源内容哈希哨兵（sha256[:16] 拼接，CRLF 归一，
 /// 顺序 param_table/internal/create）。TLS-50/TST2-01：
 /// 同行内容变更（改默认值/range 不增删行）行数哨兵失明，
 /// param_contract_test Part D 按同口径重算比对。
-const String kContractSourceHashes = '47a4d1bd9c6ac805:0f5e8419791c7b6a:3334d7cf23001d5c';
+const String kContractSourceHashes = '08a836a9d9d3a822:4b260660071f4f20:3334d7cf23001d5c';
 

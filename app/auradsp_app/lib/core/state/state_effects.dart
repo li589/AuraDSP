@@ -585,6 +585,14 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void setCompScHpf(double v) {
+    if (v.isNaN) return;
+    compScHpf = v.clamp(0.0, 1000.0);
+    setFloat(ParamId.compScHpf, compScHpf);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void setCompFreq(int band, double freq) {
     if (band < 0 || band >= 7) return;
     final candidate = List<double>.of(compFreqs)..[band] = freq;

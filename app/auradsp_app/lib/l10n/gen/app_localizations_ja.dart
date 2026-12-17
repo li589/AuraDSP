@@ -380,6 +380,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compRelease => 'リリース';
 
   @override
+  String get compScHpf => 'サイドチェーン HPF';
+
+  @override
+  String get compHintScHpf => '検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。';
+
+  @override
   String get compMix => 'ミックス';
 
   @override

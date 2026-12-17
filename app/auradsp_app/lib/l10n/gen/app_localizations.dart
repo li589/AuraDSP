@@ -763,6 +763,18 @@ abstract class AppLocalizations {
   /// **'Release / 释放时间'**
   String get compRelease;
 
+  /// No description provided for @compScHpf.
+  ///
+  /// In zh, this message translates to:
+  /// **'侧链高通'**
+  String get compScHpf;
+
+  /// No description provided for @compHintScHpf.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。'**
+  String get compHintScHpf;
+
   /// No description provided for @compMix.
   ///
   /// In zh, this message translates to:

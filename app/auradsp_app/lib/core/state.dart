@@ -1131,6 +1131,7 @@ class AppModel extends ChangeNotifier {
   double compMix = 1.0;
   double compAttack = 0.14;
   double compRelease = 0.14;
+  double compScHpf = 0.0;
   final List<double> compFreqs = [
     95.0,
     200.0,

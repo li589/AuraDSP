@@ -28,6 +28,7 @@ void main() {
     expect(model.compMix, 1.0);
     expect(model.compAttack, 0.14);
     expect(model.compRelease, 0.14);
+    expect(model.compScHpf, 0.0);
   });
 
   test('effective ratio follows global ratio × band weight', () {

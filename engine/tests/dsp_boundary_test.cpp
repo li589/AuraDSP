@@ -942,6 +942,8 @@ void test_compressor() {
           "compressor attackT must follow headRoomdB");
     Check(offsetof(FFTCompander, releaseT) > offsetof(FFTCompander, attackT),
           "compressor releaseT must follow attackT");
+    Check(offsetof(FFTCompander, scHpf) > offsetof(FFTCompander, mix),
+          "compressor scHpf must follow mix");
 
     // FFTCompander is ~1.25MiB; keep fixtures off the default 1MiB Windows stack.
     auto cm = std::make_unique<FFTCompander>();
@@ -1025,6 +1027,10 @@ void test_compressor() {
     Check(identity->jdsp.compActive[0]->attack_fac >
           identity->jdsp.compActive[0]->release_fac,
           "shorter attack must produce a larger smoothing coefficient");
+    identity->p.comp_sc_hpf.store(120.0f, std::memory_order_relaxed);
+    apply_comp(identity.get());
+    Check(std::fabs(identity->jdsp.compActive[0]->scHpf - 120.0f) < 1e-6f,
+          "compressor commit must publish sidechain HPF");
     JamesDSPFree(&identity->jdsp);
     JamesDSPGlobalMemoryDeallocation();
 }

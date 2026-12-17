@@ -143,7 +143,8 @@ def sha16(path):
 # v9（P1a）：comp.knee 追加为数值槽 345；旧 0..344 序号不动。
 # v10（P1b）：comp.mix 追加为数值槽 346；旧 0..345 序号不动。
 # v11（P1c）：comp.attack/release 追加为 347/348；旧 0..346 序号不动。
-PARAMS_VERSION = 11
+# v12（P1d）：comp.sc_hpf 追加为 349；旧 0..348 序号不动。
+PARAMS_VERSION = 12
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -179,6 +180,9 @@ COMPRESSOR_MIX_IDS = ('comp.mix',)
 
 # P1c：Attack/Release 只许追加在 mix(346) 之后。
 COMPRESSOR_AR_IDS = ('comp.attack', 'comp.release')
+
+# P1d：检波侧链 HPF 只许追加在 release(348) 之后。
+COMPRESSOR_SC_IDS = ('comp.sc_hpf',)
 
 # R-G04-1 v8：exciter.even 虽声明在 exciter 分组，也只许追加在
 # 既有 344 槽之后（345 槽起），存量序号永不移位。
@@ -249,6 +253,12 @@ def parse_numeric_params():
     for pid in COMPRESSOR_AR_IDS:
         assert declared[pid] == TYPE_CODE['FLOAT'], \
             f'COMPRESSOR_AR_IDS 必须为 PARAM_FLOAT: {pid}'
+    missing = set(COMPRESSOR_SC_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_SC_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_SC_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'COMPRESSOR_SC_IDS 必须为 PARAM_FLOAT: {pid}'
     # CI-1（2026-11-30 增量审查）：FILE_EFFECT_ENABLE_IDS 此前只被
     # 扫描跳过 + 硬编码 BOOL 追加，从不断言声明存在/类型——删、
     # 改名或改类型后生成物照常产出幽灵槽。与 COMPRESSOR_LAW_IDS
@@ -268,7 +278,7 @@ def parse_numeric_params():
     out = [(pid, typ) for pid, typ in numeric
     if pid not in COMPRESSOR_LAW_IDS and pid not in EXCITER_EVEN_IDS
     and pid not in COMPRESSOR_KNEE_IDS and pid not in COMPRESSOR_MIX_IDS
-    and pid not in COMPRESSOR_AR_IDS]
+    and pid not in COMPRESSOR_AR_IDS and pid not in COMPRESSOR_SC_IDS]
     ids = [x[0] for x in out]
     for dyn in DYNAMIC_FLOAT_IDS:
         assert dyn not in ids, f'dynamic id collides with static: {dyn}'
@@ -297,6 +307,7 @@ def parse_numeric_params():
     out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_KNEE_IDS)
     out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_MIX_IDS)
     out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_AR_IDS)
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_SC_IDS)
     # —— 分类完备性断言 ——
     all_ids = {m.group(1) for m in
                re.finditer(r'PARAM_\w+\(\s*"([^"]+)"', body)}

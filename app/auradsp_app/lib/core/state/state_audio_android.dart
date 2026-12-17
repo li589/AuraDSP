@@ -130,7 +130,7 @@ String systemFxSignature(Map<String, Object?> p) {
       '${p['bassOn']}|${p['bassGain']}|${p['bassCutoff']}|'
       '${p['compOn']}|${p['compThreshold']}|${p['compRatio']}|'
       '${p['compKnee']}|${p['compMix']}|${p['compAttack']}|${p['compRelease']}|'
-      '${p['compTimeconstant']}|${p['limiterOn']}|'
+      '${p['compScHpf']}|${p['compTimeconstant']}|${p['limiterOn']}|'
       '${p['limiterThreshold']}|${p['limiterReleaseMs']}';
 }
 
@@ -892,6 +892,7 @@ extension AudioAndroidState on AppModel {
       'compMix': compMix,
       'compAttack': compAttack,
       'compRelease': compRelease,
+      'compScHpf': compScHpf,
       'compTimeconstant': compTimeconstant,
       'limiterOn': limiterOn,
       'limiterThreshold': limiterThreshold,
