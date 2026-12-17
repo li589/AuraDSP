@@ -90,6 +90,13 @@ class _SpatialCard extends StatelessWidget {
             customLabel: l.spatialRoom,
             infoMessage: l.spatialHintRoom,
           ),
+          // Phase 1：虚拟源距离/空气吸收（0 = 旧行为）。
+          ParamSlider(
+            param: ParamRegistry.spatialDistance,
+            model: model,
+            customLabel: l.spatialDistance,
+            infoMessage: l.spatialDistanceInfo,
+          ),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
             param: ParamRegistry.spatialWidth,
@@ -139,6 +146,18 @@ class _SpatialCard extends StatelessWidget {
             model: model,
             customLabel: l.spatialHeadAzim,
             infoMessage: l.spatialHeadAzimInfo,
+          ),
+          ParamSlider(
+            param: ParamRegistry.spatialHeadPitch,
+            model: model,
+            customLabel: l.spatialHeadPitch,
+            infoMessage: l.spatialHeadPitchInfo,
+          ),
+          ParamSlider(
+            param: ParamRegistry.spatialHeadRoll,
+            model: model,
+            customLabel: l.spatialHeadRoll,
+            infoMessage: l.spatialHeadRollInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(

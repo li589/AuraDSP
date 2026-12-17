@@ -3074,6 +3074,27 @@ class AppLocalizationsEn extends AppLocalizations {
       'Manual yaw; overridden by external data while head tracking is on';
 
   @override
+  String get spatialHeadPitch => 'Head pitch';
+
+  @override
+  String get spatialHeadPitchInfo =>
+      'Head pitch; overridden by OpenTrack 6DoF data, adjustable manually otherwise.';
+
+  @override
+  String get spatialHeadRoll => 'Head roll';
+
+  @override
+  String get spatialHeadRollInfo =>
+      'Head roll; approximated as a binaural gain tilt and overridden by OpenTrack 6DoF data.';
+
+  @override
+  String get spatialDistance => 'Source distance';
+
+  @override
+  String get spatialDistanceInfo =>
+      'Virtual source distance/air absorption: 0% keeps legacy behavior; higher values attenuate direct sound and darken highs with distance.';
+
+  @override
   String get src51Fold => 'Fold-down';
 
   @override

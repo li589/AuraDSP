@@ -1736,6 +1736,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iSpO = idp(ParamId.spatialOutput);
             final iSpH = idp(ParamId.spatialHeadAzim),
                 iSpT = idp(ParamId.spatialHeadTrack);
+            final iSpPi = idp(ParamId.spatialHeadPitch),
+                iSpRo = idp(ParamId.spatialHeadRoll),
+                iSpDi = idp(ParamId.spatialDistance);
             final iExE = idp(ParamId.exciterEnable),
                 iExA = idp(ParamId.exciterAmount),
                 iExF = idp(ParamId.exciterHifreq);
@@ -2000,6 +2003,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'spatialOutput': rdInt(iSpO) ?? 0,
                 'spatialHeadAzim': rdFloat(iSpH) ?? 0.0,
                 'spatialHeadTrack': rdInt(iSpT) ?? 0,
+                'spatialHeadPitch': rdFloat(iSpPi) ?? 0.0,
+                'spatialHeadRoll': rdFloat(iSpRo) ?? 0.0,
+                'spatialDistance': rdFloat(iSpDi) ?? 0.0,
                 'exciterEnable': rdInt(iExE) ?? 0,
                 'exciterAmount': rdFloat(iExA) ?? 0.3,
                 'exciterHifreq': rdFloat(iExF) ?? 5000.0,

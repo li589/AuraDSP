@@ -1670,6 +1670,15 @@ extension StateEvents on AppModel {
     if (raw['spatialHeadAzim'] != null) {
       spatialHeadAzim = (raw['spatialHeadAzim'] as num).toDouble();
     }
+    if (raw['spatialHeadPitch'] != null) {
+      spatialHeadPitch = (raw['spatialHeadPitch'] as num).toDouble();
+    }
+    if (raw['spatialHeadRoll'] != null) {
+      spatialHeadRoll = (raw['spatialHeadRoll'] as num).toDouble();
+    }
+    if (raw['spatialDistance'] != null) {
+      spatialDistance = (raw['spatialDistance'] as num).toDouble();
+    }
     if (raw['spatialHeadTrack'] != null) {
       final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
       if (nextTrack != spatialHeadTrack) {

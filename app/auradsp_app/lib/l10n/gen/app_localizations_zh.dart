@@ -2905,6 +2905,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spatialHeadAzimInfo => '手动偏航角度；头部跟随时由外部数据覆盖';
 
   @override
+  String get spatialHeadPitch => '头部俯仰';
+
+  @override
+  String get spatialHeadPitchInfo => '头部俯仰角；OpenTrack 6DoF 数据会覆盖，手动模式可直接调节。';
+
+  @override
+  String get spatialHeadRoll => '头部侧倾';
+
+  @override
+  String get spatialHeadRollInfo => '头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。';
+
+  @override
+  String get spatialDistance => '源距离';
+
+  @override
+  String get spatialDistanceInfo => '虚拟声源距离/空气吸收：0% 保持旧行为；增大时直达声衰减、高频随距离变暗。';
+
+  @override
   String get src51Fold => '混缩';
 
   @override

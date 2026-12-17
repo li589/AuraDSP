@@ -251,6 +251,39 @@ static auradsp_status set_spatial_output(auradsp_handle h, const void* value,
     return AURADSP_OK;
 }
 
+/* Phase 1：头部俯仰/侧倾（度）与虚拟源距离/空气吸收。均为纯渲染参数，
+ * 不改拓扑，无需 reset；DSP 侧按块平滑消费。 */
+static auradsp_status set_spatial_headpitch(auradsp_handle h,
+                                            const void* value,
+                                            uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (v < -80.0f) v = -80.0f;
+    if (v > 80.0f) v = 80.0f;
+    h->p.spatial_headpitch.store(v);
+    return AURADSP_OK;
+}
+
+static auradsp_status set_spatial_headroll(auradsp_handle h,
+                                           const void* value, uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (v < -80.0f) v = -80.0f;
+    if (v > 80.0f) v = 80.0f;
+    h->p.spatial_headroll.store(v);
+    return AURADSP_OK;
+}
+
+static auradsp_status set_spatial_distance(auradsp_handle h,
+                                           const void* value, uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    h->p.spatial_distance.store(v);
+    return AURADSP_OK;
+}
+
 static void hook_spatial_custom_param(auradsp_handle h) {
     /* WP7：手动修改 room/width/center 时自动切入自定义风格(3) */
     if (!h->spatial_style_applying) {
@@ -1727,6 +1760,14 @@ static const EngineParamDesc kEngineParamTable[] = {
      * 与块偏移不移位。 */
     PARAM_CUSTOM_SET_STANDARD_GET("spatial.output", spatial_output,
                                   ParamType::kInt32, set_spatial_output),
+    /* Phase 1（2026-12-17）：头部 6DoF 的俯仰/侧倾与虚拟源距离；同样
+     * 追加在数值段末尾，保持存量序号不移位。 */
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.headpitch", spatial_headpitch,
+                                  ParamType::kFloat, set_spatial_headpitch),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.headroll", spatial_headroll,
+                                  ParamType::kFloat, set_spatial_headroll),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.distance", spatial_distance,
+                                  ParamType::kFloat, set_spatial_distance),
     PARAM_CUSTOM_SET_ONLY("graph.order", set_graph_order),
     PARAM_CUSTOM_GET_ONLY("graph.effects", get_graph_effects),
 };

@@ -2944,6 +2944,27 @@ class AppLocalizationsJa extends AppLocalizations {
   String get spatialHeadAzimInfo => '手動のヨー角。頭部追従オン時は外部データで上書き';
 
   @override
+  String get spatialHeadPitch => '頭部ピッチ';
+
+  @override
+  String get spatialHeadPitchInfo =>
+      '頭部のピッチ角。OpenTrack 6DoF データで上書きされ、手動でも調整できます。';
+
+  @override
+  String get spatialHeadRoll => '頭部ロール';
+
+  @override
+  String get spatialHeadRollInfo =>
+      '頭部のロール角。両耳ゲインの傾きとして近似し、OpenTrack 6DoF データで上書きされます。';
+
+  @override
+  String get spatialDistance => '音源距離';
+
+  @override
+  String get spatialDistanceInfo =>
+      '仮想音源の距離/空気吸収：0% で従来動作。値を上げると直接音が減衰し、距離に応じて高域が暗くなります。';
+
+  @override
   String get src51Fold => 'ミックスダウン';
 
   @override

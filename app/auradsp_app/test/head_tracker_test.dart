@@ -47,6 +47,42 @@ void main() {
     });
   });
 
+  group('OpenTrack 6DoF pitch/roll parser', () {
+    test('parses 6-double yaw/pitch/roll', () {
+      final data = ByteData(48);
+      for (var i = 0; i < 6; i++) {
+        data.setFloat64(i * 8, 0.0, Endian.little);
+      }
+      data.setFloat64(0, 12.5, Endian.little);
+      data.setFloat64(8, -7.5, Endian.little);
+      data.setFloat64(16, 3.0, Endian.little);
+      final pose = parseOpenTrackPose(data.buffer.asUint8List());
+      expect(pose, isNotNull);
+      expect(pose!.yaw, 12.5);
+      expect(pose.pitch, -7.5);
+      expect(pose.roll, 3.0);
+    });
+
+    test('parses 6-float packet and clamps pitch/roll to +/-80', () {
+      final data = ByteData(24);
+      data.setFloat32(0, -170.0, Endian.little);
+      data.setFloat32(4, 120.0, Endian.little);
+      data.setFloat32(8, -120.0, Endian.little);
+      final pose = parseOpenTrackPose(data.buffer.asUint8List());
+      expect(pose!.yaw, -170.0);
+      expect(pose.pitch, 80.0);
+      expect(pose.roll, -80.0);
+    });
+
+    test('rejects non-finite pitch/roll', () {
+      final data = ByteData(48);
+      data.setFloat64(0, 10.0, Endian.little);
+      data.setFloat64(8, double.infinity, Endian.little);
+      data.setFloat64(16, 0.0, Endian.little);
+      expect(parseOpenTrackPose(data.buffer.asUint8List()), isNull);
+    });
+  });
+
   group('启停一致性（APP-1 / APP-2，2026-11-30 增量审查）', () {
     test('APP-2: stop() during a pending start() wins', () async {
       final tracker = HeadTracker();

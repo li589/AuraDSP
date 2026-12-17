@@ -845,6 +845,32 @@ abstract final class ParamRegistry {
     getter: (m) => m.spatialHeadTrack,
     setter: (m, v) => m.setSpatialHeadTrack(v),
   );
+  /// Phase 1：头部 6DoF 的俯仰/侧倾（度）；OpenTrack 与手动滑块共用。
+  static final spatialHeadPitch = ParamSpec<double>(
+    id: 'spatial.headpitch', section: 'spatial', key: 'headPitch',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialHeadPitch,
+    min: -80.0, max: 80.0, step: 1.0, unit: '°',
+    formatter: (v) => (v >= 0 ? '+' : '') + v.toStringAsFixed(0),
+    getter: (m) => m.spatialHeadPitch,
+    setter: (m, v) => m.setSpatialHeadPitch(v),
+  );
+  static final spatialHeadRoll = ParamSpec<double>(
+    id: 'spatial.headroll', section: 'spatial', key: 'headRoll',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialHeadRoll,
+    min: -80.0, max: 80.0, step: 1.0, unit: '°',
+    formatter: (v) => (v >= 0 ? '+' : '') + v.toStringAsFixed(0),
+    getter: (m) => m.spatialHeadRoll,
+    setter: (m, v) => m.setSpatialHeadRoll(v),
+  );
+  /// 虚拟源距离/空气吸收（0=旧行为）。
+  static final spatialDistance = ParamSpec<double>(
+    id: 'spatial.distance', section: 'spatial', key: 'distance',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialDistance,
+    min: 0.0, max: 1.0, step: 0.01, unit: '%',
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.spatialDistance,
+    setter: (m, v) => m.setSpatialDistance(v),
+  );
   static final spatialEnable = ParamSpec<bool>(
     id: 'spatial.enable', section: 'spatial', key: 'enable',
     type: ParamType.boolean, defaultValue: false,
@@ -2398,7 +2424,9 @@ abstract final class ParamRegistry {
         spatialStyle, spatialRoom, spatialWidth, spatialCenter,
         spatialOutGain, spatialAutoGain, spatialMix, spatialElevation,
         spatialBinaural, spatialOutput,
-        spatialHeadAzim, spatialHeadTrack, spatialEnable,
+        spatialHeadAzim, spatialHeadTrack,
+        spatialHeadPitch, spatialHeadRoll, spatialDistance,
+        spatialEnable,
       ],
     ),
     // 10. 噪声门

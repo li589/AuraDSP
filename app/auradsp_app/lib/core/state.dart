@@ -1202,6 +1202,10 @@ class AppModel extends ChangeNotifier {
   // azimuth 旋转摆位，详见 engine_internal.h spatial_headazim 注释）。
   double spatialHeadAzim = 0.0;
   bool spatialHeadTrack = false;
+  // Phase 1 头追 6DoF / 距离：引擎块级平滑，手动滑块与 OpenTrack 共用。
+  double spatialHeadPitch = 0.0;
+  double spatialHeadRoll = 0.0;
+  double spatialDistance = 0.0;
   // 5.1 源模式（Phase 2）：0=混缩（默认） 1=直通；fileChannels>2 时设置页露芯片。
   int source51Mode = 0;
   // 当前文件源声道数（isolate playing 事件回填；直通/UI 门控据此判定）。

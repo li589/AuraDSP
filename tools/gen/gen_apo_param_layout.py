@@ -146,7 +146,8 @@ def sha16(path):
 # v12（P1d）：comp.sc_hpf 追加为 349；旧 0..348 序号不动。
 # v13（P2）：comp.mb_enable + 7×7 band 参数追加为 350..399；旧序号不动。
 # v14（2026-12-17 空间升级 BUG-S01）：spatial.output 追加为 400；旧序号不动。
-PARAMS_VERSION = 14
+# v15（Phase 1）：spatial.headpitch/headroll/distance 追加为 401/402/403。
+PARAMS_VERSION = 15
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -201,7 +202,8 @@ EXCITER_EVEN_IDS = ('exciter.even',)
 # 追加在全部既有数值段（含 FILE_EFFECT/COMPRESSOR 系列）之后的尾部名单。
 # 新参数必须登记在此，物理声明位置不影响槽序；保证存量 0..399 序号与
 # 块偏移永不移位（APO worker / Dart 发布端共用同一序号表）。
-TRAILING_NUMERIC_IDS = ('spatial.output',)
+TRAILING_NUMERIC_IDS = ('spatial.output', 'spatial.headpitch',
+                        'spatial.headroll', 'spatial.distance')
 
 # 应用优先级与数值槽序分离：mode hook 先写配方，显式谐波槽随后覆盖。
 # 这是顺序契约，不是新槽；现有索引与块版本保持不变。

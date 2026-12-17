@@ -5545,6 +5545,42 @@ abstract class AppLocalizations {
   /// **'手动偏航角度；头部跟随时由外部数据覆盖'**
   String get spatialHeadAzimInfo;
 
+  /// No description provided for @spatialHeadPitch.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部俯仰'**
+  String get spatialHeadPitch;
+
+  /// No description provided for @spatialHeadPitchInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部俯仰角；OpenTrack 6DoF 数据会覆盖，手动模式可直接调节。'**
+  String get spatialHeadPitchInfo;
+
+  /// No description provided for @spatialHeadRoll.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部侧倾'**
+  String get spatialHeadRoll;
+
+  /// No description provided for @spatialHeadRollInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。'**
+  String get spatialHeadRollInfo;
+
+  /// No description provided for @spatialDistance.
+  ///
+  /// In zh, this message translates to:
+  /// **'源距离'**
+  String get spatialDistance;
+
+  /// No description provided for @spatialDistanceInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟声源距离/空气吸收：0% 保持旧行为；增大时直达声衰减、高频随距离变暗。'**
+  String get spatialDistanceInfo;
+
   /// No description provided for @src51Fold.
   ///
   /// In zh, this message translates to:

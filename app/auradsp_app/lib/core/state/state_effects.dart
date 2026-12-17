@@ -292,6 +292,33 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  /// Phase 1 头追 6DoF：俯仰/侧倾（度）。外部跟踪与手动滑块共用；
+  /// persist=false 用于 30Hz 外部数据流，避免高频落盘。
+  void setSpatialHeadPitch(double v, {bool persist = true}) {
+    final next = v.clamp(-80.0, 80.0);
+    if ((next - spatialHeadPitch).abs() < 0.05) return;
+    spatialHeadPitch = next;
+    setFloat(ParamId.spatialHeadPitch, spatialHeadPitch);
+    _notifyUi();
+    if (persist) scheduleAutoSave();
+  }
+
+  void setSpatialHeadRoll(double v, {bool persist = true}) {
+    final next = v.clamp(-80.0, 80.0);
+    if ((next - spatialHeadRoll).abs() < 0.05) return;
+    spatialHeadRoll = next;
+    setFloat(ParamId.spatialHeadRoll, spatialHeadRoll);
+    _notifyUi();
+    if (persist) scheduleAutoSave();
+  }
+
+  void setSpatialDistance(double v) {
+    spatialDistance = v.clamp(0.0, 1.0);
+    setFloat(ParamId.spatialDistance, spatialDistance);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void _syncHeadTracker() {
     if (spatialHeadTrack) {
       if (!_headTracker.isRunning) _startHeadTracker();
@@ -305,12 +332,18 @@ extension StateEffects on AppModel {
   bool get headTrackerRunningForTesting => _headTracker.isRunning;
 
   void _startHeadTracker() {
-    _headTracker
-        .start(
-          onYaw: (yaw) {
-            setSpatialHeadAzim(yaw, persist: false);
-          },
-        )
+      _headTracker
+          .start(
+            onYaw: (yaw) {
+              setSpatialHeadAzim(yaw, persist: false);
+            },
+            onPitch: (pitch) {
+              setSpatialHeadPitch(pitch, persist: false);
+            },
+            onRoll: (roll) {
+              setSpatialHeadRoll(roll, persist: false);
+            },
+          )
         .then((ok) {
           if (!ok && spatialHeadTrack) {
             spatialHeadTrack = false;

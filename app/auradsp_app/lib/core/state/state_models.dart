@@ -131,6 +131,9 @@ abstract class ParamDefaults {
   static const bool spatialHeadTrack = false;
   static const bool spatialBinaural = false; // 6/8ch→2ch 双耳虚拟环绕
   static const int spatialOutput = 0; // 0=auto 1=耳机 2=扬声器
+  static const double spatialHeadPitch = 0.0; // [-80,80] 度
+  static const double spatialHeadRoll = 0.0;  // [-80,80] 度
+  static const double spatialDistance = 0.0;  // [0,1] 虚拟源距离/空气吸收
 
   // 激励器
   static const double exciterAmount = 0.3; // [0,1]

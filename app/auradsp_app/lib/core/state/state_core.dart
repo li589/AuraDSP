@@ -585,6 +585,18 @@ extension StateCore on AppModel {
           spatialHeadTrack = v != 0;
           break;
         }
+        if (id == ParamId.spatialHeadPitch) {
+          spatialHeadPitch = v;
+          break;
+        }
+        if (id == ParamId.spatialHeadRoll) {
+          spatialHeadRoll = v;
+          break;
+        }
+        if (id == ParamId.spatialDistance) {
+          spatialDistance = v;
+          break;
+        }
         if (id == ParamId.exciterEnable) {
           exciterOn = v != 0;
           break;

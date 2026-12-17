@@ -27,7 +27,6 @@ void main() {
   test('APO ≥v13 slots append contiguously after sc_hpf', () {
     final h = _read('../../core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h');
     final shared = _read('../../core/desktop/windows-drivers/03_system_apo/ApoShared.h');
-    final dart = _read('lib/engine/apo_param_index.dart');
     final sharedVersion = int.parse(
       RegExp(r'#define APO_PARAMS_VERSION (\d+)u').firstMatch(shared)!.group(1)!,
     );

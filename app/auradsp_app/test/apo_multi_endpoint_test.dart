@@ -43,8 +43,8 @@ void main() {
 
   group('第四十一轮立项、第四十七轮升 v4、Task 18 升 v6、Task 1 升 v7、R-G04-1 升 v8、P2 升 v13：参数块布局常量', () {
     test('旧压缩阈值/比率槽保持，P2 追加到 350..399', () {
-      expect(kApoParamBlockVersion, 14);
-      expect(kApoNumParamCount, 401);
+      expect(kApoParamBlockVersion, 15);
+      expect(kApoNumParamCount, 404);
       expect(kApoNumParamIndex['convolver.enable'], 340);
       expect(kApoNumParamIndex['ddc.enable'], 341);
       expect(kApoNumParamIndex['comp.threshold'], 342);
@@ -56,7 +56,10 @@ void main() {
       expect(kApoNumParamIndex['comp.mb_enable'], 350);
       expect(kApoNumParamIndex['comp.band7.mute'], 399);
       expect(kApoNumParamIndex['spatial.output'], 400);
-      expect(kApoEpOverrideOffset, 29380);
+      expect(kApoNumParamIndex['spatial.headpitch'], 401);
+      expect(kApoNumParamIndex['spatial.headroll'], 402);
+      expect(kApoNumParamIndex['spatial.distance'], 403);
+      expect(kApoEpOverrideOffset, 29392);
       expect(kApoEpOverrideCount, 8);
       expect(kApoEpOverrideEntryBytes, 24);
       expect(kApoBlockUsedBytes,

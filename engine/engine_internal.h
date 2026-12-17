@@ -294,6 +294,9 @@ struct Params {
      * 回读/远程状态同步，不是 DSP 处理开关；DSP 只消费有效 headazim。 */
     std::atomic<float>    spatial_headazim{0.0f}; /* 度 [-180,180] 头部偏航 */
     std::atomic<int32_t>  spatial_headtrack{0};  /* 0=关闭 1=跟随 */
+    std::atomic<float>    spatial_headpitch{0.0f}; /* 度 [-80,80] 头部俯仰 */
+    std::atomic<float>    spatial_headroll{0.0f};  /* 度 [-80,80] 头部侧倾 */
+    std::atomic<float>    spatial_distance{0.0f};  /* [0,1] 虚拟源距离/空气吸收 */
     /* 激励器（HPF 取高频 + tanh 谐波混回；drive 固定，只暴露 amount/hifreq） */
     std::atomic<int32_t>  exciter_enable{0};
     std::atomic<float>    exciter_amount{0.3f};  /* [0,1] */
@@ -943,7 +946,10 @@ struct auradsp_handle_s {
     std::atomic<bool> spat_ag_reset_req{false};
     float  spat_g_sm = 1.0f;    /* 空间音效输出增益一阶平滑状态（2ms 时间常数） */
     float  spat_mix_sm = 1.0f;  /* 空间化干湿比平滑状态（2ms 时间常数） */
-    float  spat_headazim_sm = 0.0f; /* 头跟踪方位角块级平滑状态（~15ms） */
+float  spat_headazim_sm = 0.0f; /* 头跟踪方位角块级平滑状态（~15ms） */
+float  spat_headpitch_sm = 0.0f; /* 头跟踪俯仰块级平滑状态 */
+float  spat_headroll_sm = 0.0f;  /* 头跟踪侧倾块级平滑状态 */
+float  spat_air_lp[2] = {};       /* 距离空气吸收低通状态（L/R） */
     /* 激励器 one-pole HP 状态（RT 独占；系数值每块现算；支持 8 声道） */
     float exc_lp[kMxMaxChannels] = {};
     /* 2x 多相半带过采样器实例（RT 独占，静态预分配零分配） */

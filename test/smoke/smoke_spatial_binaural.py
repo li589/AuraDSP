@@ -58,7 +58,7 @@ def f32(v):
 
 
 def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0,
-         output=0):
+         output=0, pitch=0.0, roll=0.0, dist=0.0):
     h = dll.auradsp_create(SR, BLOCK)
     assert h, 'create failed'
     dll.auradsp_set_param(h, b'channels.count', ctypes.byref(i32(ch)), 4)
@@ -70,6 +70,9 @@ def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0,
     dll.auradsp_set_param(h, b'spatial.headazim', ctypes.byref(f32(head)), 4)
     dll.auradsp_set_param(h, b'spatial.autogain', ctypes.byref(i32(autogain)), 4)
     dll.auradsp_set_param(h, b'spatial.output', ctypes.byref(i32(output)), 4)
+    dll.auradsp_set_param(h, b'spatial.headpitch', ctypes.byref(f32(pitch)), 4)
+    dll.auradsp_set_param(h, b'spatial.headroll', ctypes.byref(f32(roll)), 4)
+    dll.auradsp_set_param(h, b'spatial.distance', ctypes.byref(f32(dist)), 4)
     return h
 
 
@@ -146,6 +149,21 @@ check('speaker target ignores binaural (SL passthrough)',
 hp = run_channel(6, 4, binaural=1, mode=1, output=1)
 check('headphone target keeps binaural', hp[0] > 0.01 and
       all(v < 1e-5 for v in hp[2:]))
+
+# 5c. Phase 1：双耳路径也消费俯仰/侧倾/距离。
+base_h = run_channel(6, 4, head=0.0)
+base_hi = run_channel(6, 4, head=0.0, freq=4600.0)
+pitch_h = run_channel(6, 4, head=0.0, pitch=45.0, freq=4600.0)
+check('binaural headpitch steers height cue (>2%)',
+      abs(pitch_h[0] - base_hi[0]) / max(pitch_h[0], base_hi[0], 1e-9) > 0.02,
+      'pitch=%.4f base=%.4f' % (pitch_h[0], base_hi[0]))
+roll_h = run_channel(6, 4, head=0.0, roll=40.0)
+check('binaural headroll tilts gains',
+      abs((roll_h[0] / max(roll_h[1], 1e-9)) -
+          (base_h[0] / max(base_h[1], 1e-9))) > 0.02)
+far_h = run_channel(6, 4, head=0.0, dist=0.8)
+check('binaural distance attenuates', far_h[0] < base_h[0] * 0.95,
+      'near=%.4f far=%.4f' % (base_h[0], far_h[0]))
 
 # 6. 4ch / autogain 有限性
 quad = run_channel(4, 2)

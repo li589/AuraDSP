@@ -143,6 +143,24 @@ check('output set/get+clamp',
       set_i('spatial.output', 1) == 0 and get_i('spatial.output') == (0, 1) and
       set_i('spatial.output', 9) == 0 and get_i('spatial.output') == (0, 2) and
       set_i('spatial.output', -9) == 0 and get_i('spatial.output') == (0, 0))
+check('headpitch/headroll set/get+clamp',
+      set_f('spatial.headpitch', 25.0) == 0 and
+      abs(get_f('spatial.headpitch')[1] - 25.0) < 1e-6 and
+      set_f('spatial.headpitch', 99.0) == 0 and
+      abs(get_f('spatial.headpitch')[1] - 80.0) < 1e-6 and
+      set_f('spatial.headroll', -20.0) == 0 and
+      abs(get_f('spatial.headroll')[1] + 20.0) < 1e-6 and
+      set_f('spatial.headroll', -99.0) == 0 and
+      abs(get_f('spatial.headroll')[1] + 80.0) < 1e-6)
+check('distance set/get+clamp',
+      set_f('spatial.distance', 0.4) == 0 and
+      abs(get_f('spatial.distance')[1] - 0.4) < 1e-6 and
+      set_f('spatial.distance', 9.0) == 0 and
+      abs(get_f('spatial.distance')[1] - 1.0) < 1e-6 and
+      set_f('spatial.distance', -9.0) == 0 and
+      abs(get_f('spatial.distance')[1] - 0.0) < 1e-6)
+set_f('spatial.headpitch', 0.0)
+set_f('spatial.headroll', 0.0)
 set_f('spatial.headazim', 0.0)
 set_i('spatial.headtrack', 0)
 
@@ -345,7 +363,7 @@ _ = hold_same
 # 对称测量在 room=0 纯 HRTF 路径下进行（反射 comb 相位干涉与测量正弦相位
 # 耦合，不适合做镜像相等断言；反射能量均衡由 2b mono 测试覆盖）。
 def run_fresh(fn, blocks=40, room=None, mix=None, elev=None, fdn=None,
-              late=None):
+              late=None, pitch=None, roll=None, dist=None):
     hh = dll.auradsp_create(SR, BLOCK)
     dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
     if room is not None:
@@ -359,6 +377,15 @@ def run_fresh(fn, blocks=40, room=None, mix=None, elev=None, fdn=None,
         dll.auradsp_set_param(hh, b'spatial.fdn', ctypes.byref(i32(fdn)), 4)
     if late is not None:
         dll.auradsp_set_param(hh, b'spatial.late', ctypes.byref(f32(late)), 4)
+    if pitch is not None:
+        dll.auradsp_set_param(hh, b'spatial.headpitch',
+                              ctypes.byref(f32(pitch)), 4)
+    if roll is not None:
+        dll.auradsp_set_param(hh, b'spatial.headroll',
+                              ctypes.byref(f32(roll)), 4)
+    if dist is not None:
+        dll.auradsp_set_param(hh, b'spatial.distance',
+                              ctypes.byref(f32(dist)), 4)
     out = run_blocks(hh, fn, blocks=blocks)
     dll.auradsp_destroy(hh)
     return out
@@ -392,6 +419,30 @@ l_ev_pos, _, _ = run_fresh(sine_l6k, room=0.0, elev=25.0)
 check('elevation moves pinna notch (>2%)',
       abs(l_ev_neg - l_ev_pos) / max(l_ev_neg, l_ev_pos, 1e-9) > 0.02,
       'elev-25=%.4f elev+25=%.4f' % (l_ev_neg, l_ev_pos))
+
+# 2a-2. Phase 1：头部俯仰参与仰角线索；侧倾造成双耳增益倾斜。
+pitch_up, _, _ = run_fresh(sine_l6k, room=0.0, pitch=45.0)
+check('headpitch steers height cue (>2%)',
+      abs(pitch_up - l_ev_pos) / max(pitch_up, l_ev_pos, 1e-9) > 0.02,
+      'pitch+45=%.4f pitch0=%.4f' % (pitch_up, l_ev_pos))
+l_roll, r_roll, _ = run_fresh(sine_l, room=0.0, roll=40.0)
+base_l, base_r, _ = run_fresh(sine_l, room=0.0)
+check('headroll tilts binaural gains',
+      abs((l_roll / max(r_roll, 1e-9)) - (base_l / max(base_r, 1e-9))) > 0.02,
+      'roll L/R=%.3f base L/R=%.3f' % (l_roll / max(r_roll, 1e-9),
+                                       base_l / max(base_r, 1e-9)))
+
+# 2a-3. Phase 1：距离→直达衰减 + 空气吸收低通（高频相对衰减更明显）。
+l_near, _, _ = run_fresh(sine_l, room=0.0, dist=0.0)
+l_far, _, _ = run_fresh(sine_l, room=0.0, dist=0.8)
+hi_near, _, _ = run_fresh(sine_l6k, room=0.0, dist=0.0)
+hi_far, _, _ = run_fresh(sine_l6k, room=0.0, dist=0.8)
+check('distance attenuates direct sound', l_far < l_near * 0.95,
+      'near=%.4f far=%.4f' % (l_near, l_far))
+check('distance air absorption lowers highs more than lows',
+      (hi_far / max(l_far, 1e-9)) < (hi_near / max(l_near, 1e-9)) * 0.95,
+      'hf ratio near=%.3f far=%.3f' %
+      (hi_near / max(l_near, 1e-9), hi_far / max(l_far, 1e-9)))
 
 # 2b. 反射能量均衡：mono 噪声输入 room=0.7 时左右 RMS 近似相等（±配对 tap
 # 设计）。必须用噪声而非正弦：正弦与反射 comb 干涉的相位耦合会让任何

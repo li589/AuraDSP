@@ -103,6 +103,10 @@ abstract final class ParamId {
   // 头跟预留（Phase 2 stub：引擎只存取，DSP 不消费，无 UI）
   static const spatialHeadAzim = 'spatial.headazim';
   static const spatialHeadTrack = 'spatial.headtrack';
+  // Phase 1：头部 6DoF 俯仰/侧倾与虚拟源距离。
+  static const spatialHeadPitch = 'spatial.headpitch';
+  static const spatialHeadRoll = 'spatial.headroll';
+  static const spatialDistance = 'spatial.distance';
   // 激励器
   static const exciterEnable = 'exciter.enable';
   static const exciterAmount = 'exciter.amount';

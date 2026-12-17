@@ -155,6 +155,11 @@ void spatial_reset(auradsp_handle h) {
     h->spat_mix_sm = mix;
     h->spat_headazim_sm = spat_clampf(
         h->p.spatial_headazim.load(std::memory_order_relaxed), -180.0f, 180.0f);
+    h->spat_headpitch_sm = spat_clampf(
+        h->p.spatial_headpitch.load(std::memory_order_relaxed), -80.0f, 80.0f);
+    h->spat_headroll_sm = spat_clampf(
+        h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
+    h->spat_air_lp[0] = h->spat_air_lp[1] = 0.0f;
 }
 
 
@@ -174,6 +179,12 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         h->p.spatial_mix.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float elev = spat_clampf(
         h->p.spatial_elevation.load(std::memory_order_relaxed), -30.0f, 30.0f);
+    const float pitchTarget = spat_clampf(
+        h->p.spatial_headpitch.load(std::memory_order_relaxed), -80.0f, 80.0f);
+    const float rollTarget = spat_clampf(
+        h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
+    const float distTarget = spat_clampf(
+        h->p.spatial_distance.load(std::memory_order_relaxed), 0.0f, 1.0f);
 
     // 头跟踪：块级平滑（~15ms），避免参数/传感器跳变造成声像台阶
     const float headTarget = spat_clampf(
@@ -186,6 +197,12 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
            (1.0f - blockAlpha) * spat_shortest_target(head, headTarget);
     head = spat_wrap_deg(head);
     if (!(head == head)) head = headTarget;
+    float pitch = h->spat_headpitch_sm;
+    if (!(pitch == pitch)) pitch = pitchTarget;
+    pitch = blockAlpha * pitch + (1.0f - blockAlpha) * pitchTarget;
+    float roll = h->spat_headroll_sm;
+    if (!(roll == roll)) roll = rollTarget;
+    roll = blockAlpha * roll + (1.0f - blockAlpha) * rollTarget;
 
     // 每源方位（已应用头旋转）
     float srcDeg[5];
@@ -213,9 +230,11 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     // 每源/每耳方向 pinna：stage0 前后向，stage1 仰角 notch 移动
     float pb0[5][2][2], pb1[5][2][2], pb2[5][2][2];
     float pa1[5][2][2], pa2[5][2][2];
-    const float ev = spat_clampf(elev / 30.0f, -1.0f, 1.0f);
     for (int s = 0; s < 5; ++s) {
         const float deg = srcDeg[s];
+        /* Phase 1：俯仰参与每源仰角线索（elev - head pitch），不再只改
+         * 全局限波；stage1 的 notch 随源仰角移动（幅度仍受 elev 范围约束）。 */
+        const float evS = spat_clampf((elev - pitch) / 30.0f, -1.0f, 1.0f);
         for (int ear = 0; ear < 2; ++ear) {
             /* 远耳权重只落在远耳上：中置时两耳都是"近耳"（权重 0，峰增益回到
              * 2.2dB），硬声像时远耳拿满 1（-1dB）。旧写法用 nearRWeight 直接
@@ -230,8 +249,8 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
                          &pb0[s][ear][0], &pb1[s][ear][0], &pb2[s][ear][0],
                          &pa1[s][ear][0], &pa2[s][ear][0]);
 
-            const float fc1 = 7200.0f + 2600.0f * ev;
-            const float g1 = -2.2f * (0.7f + 0.3f * fabsf(ev));
+            const float fc1 = 7200.0f + 2600.0f * evS;
+            const float g1 = -2.2f * (0.7f + 0.3f * fabsf(evS));
             spat_peaking(fs, fc1, 2.0f, g1,
                          &pb0[s][ear][1], &pb1[s][ear][1], &pb2[s][ear][1],
                          &pa1[s][ear][1], &pa2[s][ear][1]);
@@ -305,8 +324,24 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         spat_decorrelate(h, fs, &eL, &eR);
 
         g_sm = alpha * g_sm + beta * outG;
-        const float wetL = (oL + eL) * spat_norm * g_sm;
-        const float wetR = (oR + eR) * spat_norm * g_sm;
+        float wetL = (oL + eL) * spat_norm * g_sm;
+        float wetR = (oR + eR) * spat_norm * g_sm;
+        /* Phase 1：头部侧倾近似为双耳增益倾斜；虚拟源距离产生 1/d 衰减
+         * 与空气吸收低通（dist=0 时完全旁路，保持旧听感）。 */
+        const float rollTilt = sinf(roll * kPiF / 180.0f) * 0.5f;
+        wetL *= (1.0f - rollTilt);
+        wetR *= (1.0f + rollTilt);
+        if (distTarget > 0.001f) {
+            const float airFc = 8000.0f * (1.0f - 0.75f * distTarget);
+            const float airA = 1.0f - expf(-2.0f * kPiF * airFc / fs);
+            h->spat_air_lp[0] += airA * (wetL - h->spat_air_lp[0]);
+            h->spat_air_lp[1] += airA * (wetR - h->spat_air_lp[1]);
+            wetL = h->spat_air_lp[0];
+            wetR = h->spat_air_lp[1];
+            const float airG = 1.0f / (1.0f + 0.6f * distTarget);
+            wetL *= airG;
+            wetR *= airG;
+        }
 
         mix_sm = alpha * mix_sm + beta * mixTarget;
         io[i * 2] = inL + (wetL - inL) * mix_sm;
@@ -316,6 +351,8 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     h->spat_g_sm = (fabsf(g_sm) < 1e-15f) ? 0.0f : g_sm;
     h->spat_mix_sm = spat_clampf(mix_sm, 0.0f, 1.0f);
     h->spat_headazim_sm = head;
+    h->spat_headpitch_sm = pitch;
+    h->spat_headroll_sm = roll;
 
     /* R-03（2026-12-11）：控制线程请求复位自动增益平滑量，由 RT 消费。 */
     if (h->spat_ag_reset_req.exchange(false, std::memory_order_relaxed)) {
@@ -379,6 +416,18 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
            (1.0f - blockAlpha) * spat_shortest_target(head, headTarget);
     head = spat_wrap_deg(head);
     if (!(head == head)) head = headTarget;
+    const float pitchTarget = spat_clampf(
+        h->p.spatial_headpitch.load(std::memory_order_relaxed), -80.0f, 80.0f);
+    const float rollTarget = spat_clampf(
+        h->p.spatial_headroll.load(std::memory_order_relaxed), -80.0f, 80.0f);
+    const float distTarget = spat_clampf(
+        h->p.spatial_distance.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    float pitch = h->spat_headpitch_sm;
+    if (!(pitch == pitch)) pitch = pitchTarget;
+    pitch = blockAlpha * pitch + (1.0f - blockAlpha) * pitchTarget;
+    float roll = h->spat_headroll_sm;
+    if (!(roll == roll)) roll = rollTarget;
+    roll = blockAlpha * roll + (1.0f - blockAlpha) * rollTarget;
 
     const int nsrc = (ch > auradsp_handle_s::kSpatSpk)
                          ? auradsp_handle_s::kSpatSpk : ch;
@@ -412,9 +461,9 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
 
     float pb0[8][2][2], pb1[8][2][2], pb2[8][2][2];
     float pa1[8][2][2], pa2[8][2][2];
-    const float ev = spat_clampf(elev / 30.0f, -1.0f, 1.0f);
     for (int c = 0; c < nsrc; ++c) {
         const float deg = srcDeg[c];
+        const float evS = spat_clampf((elev - pitch) / 30.0f, -1.0f, 1.0f);
         for (int ear = 0; ear < 2; ++ear) {
             /* 同 stereo 路径：远耳权重只落在远耳上（中置两耳 0，峰增益 2.2dB）。 */
             const float lateral = fabsf(2.0f * nearRWeight[c] - 1.0f);
@@ -426,8 +475,8 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
             spat_peaking(fs, fc0, 1.1f, g0,
                          &pb0[c][ear][0], &pb1[c][ear][0], &pb2[c][ear][0],
                          &pa1[c][ear][0], &pa2[c][ear][0]);
-            const float fc1 = 7200.0f + 2600.0f * ev;
-            const float g1 = -2.2f * (0.7f + 0.3f * fabsf(ev));
+            const float fc1 = 7200.0f + 2600.0f * evS;
+            const float g1 = -2.2f * (0.7f + 0.3f * fabsf(evS));
             spat_peaking(fs, fc1, 2.0f, g1,
                          &pb0[c][ear][1], &pb1[c][ear][1], &pb2[c][ear][1],
                          &pa1[c][ear][1], &pa2[c][ear][1]);
@@ -512,8 +561,22 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         spat_decorrelate(h, fs, &eL, &eR);
 
         g_sm = alpha * g_sm + beta * outG;
-        const float wetL = (oL + eL) * norm * g_sm;
-        const float wetR = (oR + eR) * norm * g_sm;
+        float wetL = (oL + eL) * norm * g_sm;
+        float wetR = (oR + eR) * norm * g_sm;
+        const float rollTilt = sinf(roll * kPiF / 180.0f) * 0.5f;
+        wetL *= (1.0f - rollTilt);
+        wetR *= (1.0f + rollTilt);
+        if (distTarget > 0.001f) {
+            const float airFc = 8000.0f * (1.0f - 0.75f * distTarget);
+            const float airA = 1.0f - expf(-2.0f * kPiF * airFc / fs);
+            h->spat_air_lp[0] += airA * (wetL - h->spat_air_lp[0]);
+            h->spat_air_lp[1] += airA * (wetR - h->spat_air_lp[1]);
+            wetL = h->spat_air_lp[0];
+            wetR = h->spat_air_lp[1];
+            const float airG = 1.0f / (1.0f + 0.6f * distTarget);
+            wetL *= airG;
+            wetR *= airG;
+        }
         mix_sm = alpha * mix_sm + beta * mixTarget;
         stereo[i * 2] = dryL + (wetL - dryL) * mix_sm;
         stereo[i * 2 + 1] = dryR + (wetR - dryR) * mix_sm;
@@ -522,6 +585,8 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     h->spat_g_sm = (fabsf(g_sm) < 1e-15f) ? 0.0f : g_sm;
     h->spat_mix_sm = spat_clampf(mix_sm, 0.0f, 1.0f);
     h->spat_headazim_sm = head;
+    h->spat_headpitch_sm = pitch;
+    h->spat_headroll_sm = roll;
 
     /* R-03（2026-12-11）：同上，双耳路径消费复位请求。 */
     if (h->spat_ag_reset_req.exchange(false, std::memory_order_relaxed)) {
