@@ -2148,3 +2148,20 @@ frozen/race/race_iir/iir_st 全绿；`smoke_iir_shadow_contract` 三集契约全
 **验收**：`dsp_boundary_compressor`（knee=0 旧值、knee=6 边界/阈值/外侧）
 全绿；`smoke_comp` 默认/roundtrip/clamp/NaN 全绿；`smoke_apo_param_layout`
 v9/346 槽全绿；`apo_engine_test` PASS。
+
+## P-093 jdsp/Effects/dynamic.c + jdsp_header.h — 压缩器干湿比（2026-12-17）
+
+**动机**（压缩器 P1b）：主流压缩器提供 Dry/Wet，用于并行压缩。当前
+只有全湿输出，降低压缩量只能靠频带权重或 ratio。
+
+**改动**：
+- `FFTCompander` 新增 `mix`（0..1，1=全湿）；`CompressorCommit` 携带并夹紧。
+- 在 FFT 掩模层混合：`mask = (1-mix) + mix * wetMask`；`processfftCompdB`
+  同理（mix=1 直接返回旧 dB，mix=0 返回 0 dB）。选择频域混合而非未延迟
+  干声叠加，避免 STFT 延迟导致梳状/相位错位。
+- 引擎参数 `comp.mix`（0–1，默认 1），`apply_comp` 提交；APO 数值槽
+  追加为 346（v10），旧 0..345 不移位。
+
+**验收**：`dsp_boundary_compressor`（mix 布局/提交）、`smoke_comp`
+（默认/roundtrip/clamp/NaN、mix=0 干声）、`smoke_apo_param_layout` v10/
+347 槽、`apo_engine_test` PASS。

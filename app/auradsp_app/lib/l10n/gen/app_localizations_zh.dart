@@ -361,6 +361,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHintKnee => '0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。';
 
   @override
+  String get compMix => '干湿比';
+
+  @override
+  String get compHintMix => '100% 为全湿（只输出压缩后的声音）；降低会混入原始干声，用于并行压缩。';
+
+  @override
   String get compHintRatio =>
       '压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。';
 

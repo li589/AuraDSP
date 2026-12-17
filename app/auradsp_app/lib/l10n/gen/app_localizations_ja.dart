@@ -371,6 +371,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compHintKnee => '0 = ハードニー。大きくするとしきい値付近の圧縮が滑らかになります。';
 
   @override
+  String get compMix => 'ミックス';
+
+  @override
+  String get compHintMix => '100% は全ウェット（圧縮後の音のみ）。下げると原音を混ぜてパラレル圧縮になります。';
+
+  @override
   String get compHintRatio =>
       'レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールし、メインカードは平均重みでの実効レシオを表示します。';
 

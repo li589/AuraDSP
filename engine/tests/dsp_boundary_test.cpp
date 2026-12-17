@@ -936,6 +936,8 @@ void test_compressor() {
           "compressor ratio must follow the pre-existing fields");
     Check(offsetof(FFTCompander, kneeDb) > offsetof(FFTCompander, ratio),
           "compressor kneeDb must follow ratio");
+    Check(offsetof(FFTCompander, mix) > offsetof(FFTCompander, kneeDb),
+          "compressor mix must follow kneeDb");
 
     // FFTCompander is ~1.25MiB; keep fixtures off the default 1MiB Windows stack.
     auto cm = std::make_unique<FFTCompander>();
@@ -996,6 +998,7 @@ void test_compressor() {
     }
     identity->p.comp_enable.store(1, std::memory_order_relaxed);
     identity->p.comp_knee.store(6.0f, std::memory_order_relaxed);
+    identity->p.comp_mix.store(0.6f, std::memory_order_relaxed);
     apply_comp(identity.get());
     bool identityPreserved = identity->jdsp.compActive[0] != nullptr;
     for (int i = 0; i < 7; ++i) {
@@ -1007,6 +1010,8 @@ void test_compressor() {
           "compressor frequency clamping must not reorder band gains");
     Check(identity->jdsp.compActive[0]->kneeDb == 6.0f,
           "compressor commit must publish kneeDb");
+    Check(std::fabs(identity->jdsp.compActive[0]->mix - 0.6f) < 1e-6f,
+          "compressor commit must publish mix");
     JamesDSPFree(&identity->jdsp);
     JamesDSPGlobalMemoryDeallocation();
 }

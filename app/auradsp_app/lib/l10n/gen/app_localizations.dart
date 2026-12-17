@@ -745,6 +745,18 @@ abstract class AppLocalizations {
   /// **'0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。'**
   String get compHintKnee;
 
+  /// No description provided for @compMix.
+  ///
+  /// In zh, this message translates to:
+  /// **'干湿比'**
+  String get compMix;
+
+  /// No description provided for @compHintMix.
+  ///
+  /// In zh, this message translates to:
+  /// **'100% 为全湿（只输出压缩后的声音）；降低会混入原始干声，用于并行压缩。'**
+  String get compHintMix;
+
   /// No description provided for @compHintRatio.
   ///
   /// In zh, this message translates to:

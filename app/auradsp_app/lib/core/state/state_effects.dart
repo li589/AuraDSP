@@ -561,6 +561,14 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void setCompMix(double v) {
+    if (v.isNaN) return;
+    compMix = v.clamp(0.0, 1.0);
+    setFloat(ParamId.compMix, compMix);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void setCompFreq(int band, double freq) {
     if (band < 0 || band >= 7) return;
     final candidate = List<double>.of(compFreqs)..[band] = freq;

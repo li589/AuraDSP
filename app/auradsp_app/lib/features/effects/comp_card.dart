@@ -179,6 +179,15 @@ class _CompressorCardState extends State<_CompressorCard> {
           ),
           const SizedBox(height: AuraSpace.sm),
 
+          // 主控：干湿比（并行压缩）
+          ParamSlider(
+            param: ParamRegistry.compMix,
+            model: model,
+            customLabel: l.compMix,
+            infoMessage: l.compHintMix,
+          ),
+          const SizedBox(height: AuraSpace.sm),
+
           // 主控：输出补偿 / 自动增益
           OutputGainFrame(
             child: Column(
@@ -728,6 +737,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
                   threshold: model.compThreshold,
                   ratio: model.compRatio,
                   knee: model.compKnee,
+                  mix: model.compMix,
                   makeup: model.compOutputGain,
                   bandWeight: widget.bandWeight,
                   inDb: _smoothInDb,
@@ -749,6 +759,7 @@ class _CompressorPainter extends CustomPainter {
   final double threshold;
   final double ratio;
   final double knee;
+  final double mix;
   final double makeup;
   final double bandWeight;
   final double inDb;
@@ -761,6 +772,7 @@ class _CompressorPainter extends CustomPainter {
     required this.threshold,
     required this.ratio,
     required this.knee,
+    required this.mix,
     required this.makeup,
     required this.bandWeight,
     required this.inDb,
@@ -786,7 +798,8 @@ class _CompressorPainter extends CustomPainter {
                         (2.0 * knee) *
                         (1.0 - 1.0 / ratio) *
                         bandWeight));
-    return (y + makeup).clamp(-48.0, 6.0);
+    final blended = y * mix + x * (1.0 - mix);
+    return (blended + makeup).clamp(-48.0, 6.0);
   }
 
   @override
@@ -1058,6 +1071,7 @@ class _CompressorPainter extends CustomPainter {
         oldDelegate.threshold != threshold ||
         oldDelegate.ratio != ratio ||
         oldDelegate.knee != knee ||
+        oldDelegate.mix != mix ||
         oldDelegate.makeup != makeup ||
         oldDelegate.bandWeight != bandWeight ||
         oldDelegate.inDb != inDb ||

@@ -194,6 +194,7 @@ void main() {
       m1.setCompThreshold(-24.0, forceFlush: true);
       m1.setCompRatio(6.0);
       m1.setCompKnee(6.0);
+      m1.setCompMix(0.6);
       m1.setCompTimeconstant(0.35);
       m1.setCompGranularity(2);
       m1.setCompTfresolution(0);
@@ -208,6 +209,7 @@ void main() {
       expect(compMap['threshold'], -24.0);
       expect(compMap['ratio'], 6.0);
       expect(compMap['knee'], 6.0);
+      expect(compMap['mix'], 0.6);
       expect(compMap['timeconstant'], 0.35);
       expect(compMap['granularity'], 2);
       expect(compMap['tfresolution'], 0);
@@ -222,6 +224,7 @@ void main() {
       expect(m2.compThreshold, -24.0);
       expect(m2.compRatio, 6.0);
       expect(m2.compKnee, 6.0);
+      expect(m2.compMix, 0.6);
       expect(m2.compTimeconstant, 0.35);
       expect(m2.compGranularity, 2);
       expect(m2.compTfresolution, 0);

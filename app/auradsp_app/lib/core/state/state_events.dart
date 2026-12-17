@@ -1901,6 +1901,9 @@ extension StateEvents on AppModel {
     if (raw['compKnee'] != null) {
       compKnee = (raw['compKnee'] as num).toDouble();
     }
+    if (raw['compMix'] != null) {
+      compMix = (raw['compMix'] as num).toDouble();
+    }
     if (raw['compTimeconstant'] != null) {
       compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
     }

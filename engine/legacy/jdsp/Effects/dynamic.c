@@ -210,11 +210,17 @@ float CompressorDetectorGainDb(const FFTCompander *cm, unsigned int idx,
 }
 static inline float processfftComp(const FFTCompander *comp, unsigned int idx, float detectorDb)
 {
-	return db2mag2(CompressorDetectorGainDb(comp, idx, detectorDb));
+	const float wet = db2mag2(CompressorDetectorGainDb(comp, idx, detectorDb));
+	if (comp->mix >= 1.0f) return wet;
+	return (1.0f - comp->mix) + comp->mix * wet;
 }
 static inline float processfftCompdB(const FFTCompander *comp, unsigned int idx, float detectorDb)
 {
-	return CompressorDetectorGainDb(comp, idx, detectorDb);
+	const float wetDb = CompressorDetectorGainDb(comp, idx, detectorDb);
+	if (comp->mix >= 1.0f) return wetDb;
+	if (comp->mix <= 0.0f) return 0.0f;
+	const float blended = (1.0f - comp->mix) + comp->mix * db2mag2(wetDb);
+	return mag2db(blended);
 }
 void getwndDBL(double *wnd, unsigned int m, unsigned int n, char *mode)
 {
@@ -2159,6 +2165,7 @@ static void CompressorApplyCurve(FFTCompander *cm, float fs)
  * 96k/192k 下整张频段图按率比错位（ENG-1 / C-04 残留）。 */
 int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granularity,
                      int tfresolution, float thresholdDb, float ratio, float kneeDb,
+                     float mix,
                      char forceRefresh, const double *freq, const double *gains,
                      char cpy, char applyCurve)
 {
@@ -2205,6 +2212,7 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granu
 		cm->thresholdDb = thresholdDb;
 		cm->ratio = ratio;
 		cm->kneeDb = kneeDb > 0.0f ? kneeDb : 0.0f;
+		cm->mix = mix < 0.0f ? 0.0f : (mix > 1.0f ? 1.0f : mix);
 		cm->isMono = (ch > 0) ? 1 : 0;
 		/* 逐声道原子换指针（P-085 acquire/release 发布；RT 块首只读一次，
 		 * 数据依赖保证后续字段读取不会重排到指针读取之前）。后续声道失败
@@ -2238,6 +2246,7 @@ void CompressorConstructor(JamesDSPLib *jdsp)
 		cm->thresholdDb = -18.0f;
 		cm->ratio = 4.0f;
 		cm->kneeDb = 0.0f;
+		cm->mix = 1.0f;
 		cm->freq2[NUMPTS_DRS + 1] = 24000.0;
 		cm->isMono = (i > 0) ? 1 : 0;
 	}
@@ -2274,7 +2283,7 @@ void CompressorEnable(JamesDSPLib *jdsp, char enable)
 		 * 而新启用半初始化状态；已启用则保持运行并等待重试。 */
 		FFTCompander *a = comp_active_load(jdsp, 0);
 		if (a && CompressorCommit(jdsp, jdsp->fs, a->fgt_facT, a->granularity,
-		                          a->tfresolution, a->thresholdDb, a->ratio, a->kneeDb,
+		                          a->tfresolution, a->thresholdDb, a->ratio, a->kneeDb, a->mix,
 		                          1, 0, 0, 0, 1) == 1)
 			jdsp->compForceRefresh = 0;
 		else if (enable && !wasEnabled)
@@ -2302,7 +2311,7 @@ void CompressorSetParam(JamesDSPLib *jdsp, float fgt_facT, int granularity, int 
 	if (!a)
 		return;
 	CompressorCommit(jdsp, jdsp->fs, fgt_facT, granularity, tfresolution,
-	                 a->thresholdDb, a->ratio, a->kneeDb, forceRefresh, 0, 0, 0, 1);
+	                 a->thresholdDb, a->ratio, a->kneeDb, a->mix, forceRefresh, 0, 0, 0, 1);
 }
 
 void CompressorSetGain(JamesDSPLib *jdsp, double *freq, double *gains, char cpy)
@@ -2313,7 +2322,7 @@ void CompressorSetGain(JamesDSPLib *jdsp, double *freq, double *gains, char cpy)
 	if (!a)
 		return;
 	CompressorCommit(jdsp, jdsp->fs, a->fgt_facT, a->granularity, a->tfresolution,
-	                 a->thresholdDb, a->ratio, a->kneeDb, 0, freq, gains, cpy, 1);
+	                 a->thresholdDb, a->ratio, a->kneeDb, a->mix, 0, freq, gains, cpy, 1);
 }
 
 /* [PATCHED-AuraDSP P-034] 块处理生命周期与多声道逐通道处理 */

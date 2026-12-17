@@ -391,6 +391,13 @@ class AppLocalizationsEn extends AppLocalizations {
       '0 = hard knee; increasing it softens the compression transition around the threshold.';
 
   @override
+  String get compMix => 'Mix';
+
+  @override
+  String get compHintMix =>
+      '100% is fully wet (compressed output only); lowering it blends in the dry signal for parallel compression.';
+
+  @override
   String get compHintRatio =>
       'Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression; the main card shows the effective ratio at the average weight.';
 
