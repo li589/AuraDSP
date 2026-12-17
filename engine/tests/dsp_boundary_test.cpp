@@ -965,6 +965,35 @@ void test_compressor() {
     Check(CompressorBandIndex(cm.get(), 3) == 2, "300Hz bin is band 2");
     Check(CompressorBandIndex(cm.get(), 75) == 6, "7500Hz+ is band 6");
 
+    // P2：逐段 threshold/ratio + enable/mute/solo 生效。
+    cm->mbEnabled = 1;
+    cm->bandAnySolo = 0;
+    cm->bands[1].thresholdDb = -12.0f;
+    cm->bands[1].ratio = 8.0f;
+    cm->bands[1].enable = 1;
+    cm->bands[1].mute = 0;
+    cm->bands[1].solo = 0;
+    cm->bands[0].thresholdDb = -30.0f;
+    cm->bands[0].ratio = 2.0f;
+    cm->bands[0].enable = 1;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f) - (-5.25f)) < 1e-5f,
+          "band 1 must use its own threshold/ratio");
+    cm->bands[1].mute = 1;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f)) < 1e-6f,
+          "muted band must bypass");
+    cm->bands[1].mute = 0;
+    cm->bands[1].enable = 0;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f)) < 1e-6f,
+          "disabled band must bypass");
+    cm->bands[1].enable = 1;
+    cm->bands[0].solo = 1;
+    cm->bandAnySolo = 1;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f)) < 1e-6f,
+          "non-solo band must bypass when any solo is active");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f)) > 0.0f,
+          "solo band must still compress");
+    cm->mbEnabled = 0;
+
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-3.15f)) < 1e-5f,
           "gain must use threshold and ratio");
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -30.0f)) < 1e-6f,

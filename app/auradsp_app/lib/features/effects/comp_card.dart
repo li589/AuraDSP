@@ -229,6 +229,92 @@ class _CompressorCardState extends State<_CompressorCard> {
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // P2：真多段开关与 7 段独立参数。
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l.compMultiband,
+                        style: labelOf(p, color: p.text),
+                      ),
+                    ),
+                    AuraSwitch(
+                      key: const ValueKey('compMultibandEnableSwitch'),
+                      traceSection: 'comp',
+                      value: model.compMultiband,
+                      onChanged: model.setCompMultiband,
+                    ),
+                  ],
+                ),
+                if (model.compMultiband) ...[
+                  const SizedBox(height: AuraSpace.xs),
+                  for (var b = 0; b < 7; b++) ...[
+                    Text(
+                      l.compBandLabel(b + 1),
+                      style: labelOf(p, color: p.accent),
+                    ),
+                    const SizedBox(height: 2),
+                    ParamSlider(
+                      param: ParamRegistry.compBandSpecs[b * 7] as ParamSpec<double>,
+                      model: model,
+                    ),
+                    ParamSlider(
+                      param: ParamRegistry.compBandSpecs[b * 7 + 1] as ParamSpec<double>,
+                      model: model,
+                    ),
+                    ParamSlider(
+                      param: ParamRegistry.compBandSpecs[b * 7 + 2] as ParamSpec<double>,
+                      model: model,
+                    ),
+                    ParamSlider(
+                      param: ParamRegistry.compBandSpecs[b * 7 + 3] as ParamSpec<double>,
+                      model: model,
+                    ),
+                    Wrap(
+                      spacing: AuraSpace.md,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(l.compBandEnable, style: captionOf(p)),
+                            AuraSwitch(
+                              key: ValueKey('comp.band${b + 1}.enable'),
+                              traceSection: 'comp',
+                              value: model.compBandEnables[b],
+                              onChanged: (v) => model.setCompBandEnabled(b, v),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(l.compBandSolo, style: captionOf(p)),
+                            AuraSwitch(
+                              key: ValueKey('comp.band${b + 1}.solo'),
+                              traceSection: 'comp',
+                              value: model.compBandSolos[b],
+                              onChanged: (v) => model.setCompBandSolo(b, v),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(l.compBandMute, style: captionOf(p)),
+                            AuraSwitch(
+                              key: ValueKey('comp.band${b + 1}.mute'),
+                              traceSection: 'comp',
+                              value: model.compBandMutes[b],
+                              onChanged: (v) => model.setCompBandMute(b, v),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const Divider(height: AuraSpace.md),
+                  ],
+                ],
+                const SizedBox(height: AuraSpace.md),
                 // 1. 频带权重（频谱压缩量；全局 threshold/ratio 的逐段缩放）
                 Row(
                   children: [

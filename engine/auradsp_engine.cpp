@@ -299,6 +299,13 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
     for (int i = 0; i < 7; ++i) {
         h->p.comp_freq[i].store(default_comp_freq[i]);
         h->p.comp_gain[i].store(-0.35f);
+        h->p.comp_band_thr[i].store(-18.0f);
+        h->p.comp_band_ratio[i].store(4.0f);
+        h->p.comp_band_attack[i].store(0.14f);
+        h->p.comp_band_release[i].store(0.14f);
+        h->p.comp_band_enable[i].store(1);
+        h->p.comp_band_solo[i].store(0);
+        h->p.comp_band_mute[i].store(0);
     }
 
     std::unique_lock<std::mutex> lk(h->ctrl_mutex);

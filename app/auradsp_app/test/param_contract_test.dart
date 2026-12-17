@@ -295,6 +295,58 @@ const Set<String> kEngineOnlyIds = {
   'viz.fftSize',
 };
 
+const List<String> kCompBandParamIds = [
+  'comp.band1.threshold',
+  'comp.band1.ratio',
+  'comp.band1.attack',
+  'comp.band1.release',
+  'comp.band1.enable',
+  'comp.band1.solo',
+  'comp.band1.mute',
+  'comp.band2.threshold',
+  'comp.band2.ratio',
+  'comp.band2.attack',
+  'comp.band2.release',
+  'comp.band2.enable',
+  'comp.band2.solo',
+  'comp.band2.mute',
+  'comp.band3.threshold',
+  'comp.band3.ratio',
+  'comp.band3.attack',
+  'comp.band3.release',
+  'comp.band3.enable',
+  'comp.band3.solo',
+  'comp.band3.mute',
+  'comp.band4.threshold',
+  'comp.band4.ratio',
+  'comp.band4.attack',
+  'comp.band4.release',
+  'comp.band4.enable',
+  'comp.band4.solo',
+  'comp.band4.mute',
+  'comp.band5.threshold',
+  'comp.band5.ratio',
+  'comp.band5.attack',
+  'comp.band5.release',
+  'comp.band5.enable',
+  'comp.band5.solo',
+  'comp.band5.mute',
+  'comp.band6.threshold',
+  'comp.band6.ratio',
+  'comp.band6.attack',
+  'comp.band6.release',
+  'comp.band6.enable',
+  'comp.band6.solo',
+  'comp.band6.mute',
+  'comp.band7.threshold',
+  'comp.band7.ratio',
+  'comp.band7.attack',
+  'comp.band7.release',
+  'comp.band7.enable',
+  'comp.band7.solo',
+  'comp.band7.mute',
+];
+
 /// Part E：param_schema 静态解析到、但未挂进 sections（因而不在
 /// ParamRegistry.allParams）的孤儿 spec。与实测差集精确相等；
 /// 将它们接线进 registry 时同步删此条目。
@@ -1155,11 +1207,15 @@ void main() {
       expect(ids.length, specs.length,
           reason: 'param_schema 静态解析出现重复 id');
       final allIds = ParamRegistry.allParams.map((s) => s.id).toSet();
-      expect(allIds.difference(ids), isEmpty,
+      // P2 程序化 compBandSpecs 暂不在静态解析集内，按已知 49 条过滤。
+      expect(allIds.difference(ids).difference(kCompBandParamIds.toSet()), isEmpty,
           reason: 'ParamRegistry.allParams 含静态解析不到的 id'
               '（动态生成未在此登记？）：\n'
               '${allIds.difference(ids).join('\n')}');
-      expect(_sorted(ids.difference(allIds)), _sorted(kOrphanStaticSpecIds),
+      // P2 的 compBandSpecs 是程序化生成，静态解析器暂不识别；先按 id 过滤，
+      // 独立 P2 契约再覆盖这 49 条。
+      final staticDiff = ids.difference(allIds).difference(kCompBandParamIds.toSet());
+      expect(_sorted(staticDiff), _sorted(kOrphanStaticSpecIds),
           reason: '静态 spec 未挂 section（孤儿）集合必须与 '
               'kOrphanStaticSpecIds 精确相等：\n'
               '实测多出: ${_sorted(ids.difference(allIds).difference(kOrphanStaticSpecIds))}\n'
@@ -1540,7 +1596,7 @@ ${hits.join('\n')}''');
       expect(checked, greaterThanOrEqualTo(159),
           reason: '有界参数检查数 <159（解析可能漏行）');
       expect(outOfRange, isEmpty, reason: '默认超界：\n${outOfRange.join('\n')}');
-      expect(missing.toSet(), {
+      expect(missing.toSet().difference(kCompBandParamIds.toSet()), {
         'comp.freq1', 'comp.freq2', 'comp.freq3', 'comp.freq4', 'comp.freq5',
         'comp.freq6', 'comp.freq7', 'comp.gain1', 'comp.gain2', 'comp.gain3',
         'comp.gain4', 'comp.gain5', 'comp.gain6', 'comp.gain7',

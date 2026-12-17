@@ -775,6 +775,36 @@ abstract class AppLocalizations {
   /// **'仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。'**
   String get compHintScHpf;
 
+  /// No description provided for @compMultiband.
+  ///
+  /// In zh, this message translates to:
+  /// **'真多段压缩'**
+  String get compMultiband;
+
+  /// No description provided for @compBandLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'频段 {n}'**
+  String compBandLabel(int n);
+
+  /// No description provided for @compBandEnable.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用'**
+  String get compBandEnable;
+
+  /// No description provided for @compBandSolo.
+  ///
+  /// In zh, this message translates to:
+  /// **'单听'**
+  String get compBandSolo;
+
+  /// No description provided for @compBandMute.
+  ///
+  /// In zh, this message translates to:
+  /// **'静音'**
+  String get compBandMute;
+
   /// No description provided for @compMix.
   ///
   /// In zh, this message translates to:

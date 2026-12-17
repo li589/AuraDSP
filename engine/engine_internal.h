@@ -93,12 +93,19 @@ static_assert(offsetof(FFTCompander, mix) ==
 static_assert(offsetof(FFTCompander, scHpf) ==
                   offsetof(FFTCompander, mix) + sizeof(float),
               "FFTCompander scHpf must directly follow mix (P-095)");
-static_assert(offsetof(FFTCompander, scHpf) + sizeof(float) <=
+static_assert(offsetof(FFTCompander, mbEnabled) ==
+                  offsetof(FFTCompander, scHpf) + sizeof(float),
+              "FFTCompander mbEnabled must directly follow scHpf (P-096)");
+static_assert(offsetof(FFTCompander, bands) >=
+                  offsetof(FFTCompander, mbEnabled) + 2 * sizeof(unsigned char),
+              "FFTCompander bands must follow MB flags (P-096)");
+static_assert(offsetof(FFTCompander, bands) + sizeof(((FFTCompander*)nullptr)->bands) <=
                   sizeof(FFTCompander) &&
               sizeof(FFTCompander) -
-                  (offsetof(FFTCompander, scHpf) + sizeof(float)) <
+                  (offsetof(FFTCompander, bands) +
+                   sizeof(((FFTCompander*)nullptr)->bands)) <
                   alignof(FFTCompander),
-              "FFTCompander scHpf must remain the last field (P-095 append-only)");
+              "FFTCompander bands must remain the last field (P-096 append-only)");
 #include "dsp/dsp_mc_liveprog.h" /* 多声道 EEL 脚本级宿主（方案 B） */
 
 /* legacy liveprogWrapper.c 的错误码转文案（未在头文件声明，全局符号） */
@@ -382,6 +389,15 @@ struct Params {
     std::atomic<float>    comp_attack{0.14f};      /* 秒 [0.001, 0.5] */
     std::atomic<float>    comp_release{0.14f};     /* 秒 [0.02, 0.5] */
     std::atomic<float>    comp_sc_hpf{0.0f};       /* Hz [0, 1000]，0=off */
+    /* [PATCHED-AuraDSP P-096] P2 真多段：7 段独立参数。 */
+    std::atomic<int32_t>  comp_mb_enable{0};
+    std::atomic<float>    comp_band_thr[7]{};
+    std::atomic<float>    comp_band_ratio[7]{};
+    std::atomic<float>    comp_band_attack[7]{};
+    std::atomic<float>    comp_band_release[7]{};
+    std::atomic<int32_t>  comp_band_enable[7]{};
+    std::atomic<int32_t>  comp_band_solo[7]{};
+    std::atomic<int32_t>  comp_band_mute[7]{};
     std::atomic<float>    comp_timeconstant{0.14f};  /* 秒 [0.02, 0.5] */
     std::atomic<int32_t>  comp_granularity{1};       /* [0, 4] 频带颗粒度 */
     std::atomic<int32_t>  comp_tfresolution{1};      /* [0, 3] 时频模式: 1=标准, 3=Gammatone零延迟 */

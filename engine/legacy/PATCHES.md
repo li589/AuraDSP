@@ -2214,3 +2214,22 @@ FFT bin 或 Gammatone 频带稳定映射到 7 段之一。
 `gmtFreq[idx]`（tfresolution>=3）。先只做只读映射，不改变现有单段声音。
 
 **验收**：`dsp_boundary_compressor` 新增 DC/100/200/300/7500Hz 映射断言。
+
+## P-097 jdsp/Effects/dynamic.c + jdsp_header.h — 7 段独立参数（P2 第二阶段，2026-12-17）
+
+**动机**（P2 真多段）：仅映射还不够，需要每段自己的 threshold/ratio/
+attack/release/enable/solo/mute。
+
+**改动**：
+- 新增 `CompBandParams`；`FFTCompander` 加 `mbEnabled/bandAnySolo/bands[7]`。
+- `CompressorCommit` 携带 7 段参数并计算每段 attack/release 系数；
+  `CompressorDetectorGainDb` 在 MB 模式按段 threshold/ratio、`-1` 标准压制，
+  mute/disable/非 solo 段返回 1；`comp_env_step_for` 按段选包络系数。
+- 引擎参数 `comp.mb_enable` + 7×7 band 参数；APO 编号 350..399、版本 13；
+  旧 0..349 不移位。
+- 默认 mb=0，旧声音不变；UI/Dart 已接入开关+7 段滑块，完整 APO/会话镜像
+  与逐段行为 smoke 仍属 P2 后续。
+
+**验收**：`dsp_boundary_compressor` 逐段 threshold/ratio、mute/disable/solo
+断言；`smoke_comp` MB 默认/roundtrip；`smoke_apo_param_layout` v13/400；
+`param_contract` 25 项全绿。

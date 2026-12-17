@@ -593,6 +593,69 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void setCompMultiband(bool v) {
+    compMultiband = v;
+    setInt('comp.mb_enable', v ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandThreshold(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandThresholds[i] = v.clamp(-48.0, 0.0);
+    setFloat('comp.band${i + 1}.threshold', compBandThresholds[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandRatio(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandRatios[i] = v.clamp(1.0, 20.0);
+    setFloat('comp.band${i + 1}.ratio', compBandRatios[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandAttack(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandAttacks[i] = v.clamp(0.001, 0.5);
+    setFloat('comp.band${i + 1}.attack', compBandAttacks[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandRelease(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandReleases[i] = v.clamp(0.02, 0.5);
+    setFloat('comp.band${i + 1}.release', compBandReleases[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandEnabled(int i, bool v) {
+    if (i < 0 || i >= 7) return;
+    compBandEnables[i] = v;
+    setInt('comp.band${i + 1}.enable', v ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandSolo(int i, bool v) {
+    if (i < 0 || i >= 7) return;
+    compBandSolos[i] = v;
+    setInt('comp.band${i + 1}.solo', v ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandMute(int i, bool v) {
+    if (i < 0 || i >= 7) return;
+    compBandMutes[i] = v;
+    setInt('comp.band${i + 1}.mute', v ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void setCompFreq(int band, double freq) {
     if (band < 0 || band >= 7) return;
     final candidate = List<double>.of(compFreqs)..[band] = freq;

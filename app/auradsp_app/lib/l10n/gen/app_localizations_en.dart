@@ -408,6 +408,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.';
 
   @override
+  String get compMultiband => 'Multiband compressor';
+
+  @override
+  String compBandLabel(int n) {
+    return 'Band $n';
+  }
+
+  @override
+  String get compBandEnable => 'Enable';
+
+  @override
+  String get compBandSolo => 'Solo';
+
+  @override
+  String get compBandMute => 'Mute';
+
+  @override
   String get compMix => 'Mix';
 
   @override

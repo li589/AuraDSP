@@ -91,6 +91,20 @@ typedef struct
 {
 	double real, imag;
 } cplxDouble;
+/* [PATCHED-AuraDSP P-096] P2 真多段：每段参数（Commit 计算 attackFac/releaseFac）。 */
+typedef struct
+{
+	float thresholdDb;
+	float ratio;
+	float attackT;
+	float releaseT;
+	float attackFac;
+	float releaseFac;
+	unsigned char enable;
+	unsigned char solo;
+	unsigned char mute;
+} CompBandParams;
+
 typedef struct str_dynfreqdomain
 {
 	// Frequency domain
@@ -185,6 +199,10 @@ typedef struct str_dynfreqdomain
 	float mix;
 	/* [PATCHED-AuraDSP P-095] 检波侧链高通 Hz；0=off，不改主音频路径。 */
 	float scHpf;
+	/* [PATCHED-AuraDSP P-096] P2 真多段模式与 7 段参数。 */
+	unsigned char mbEnabled;
+	unsigned char bandAnySolo;
+	CompBandParams bands[NUMPTS_DRS];
 } FFTCompander;
 /* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（与 B1-a liveprog 影子 VM / B1-b ddc
  * 影子视图同范式）。原实现 `FFTCompander comp` 单体内嵌 + kAuraStages comp
@@ -966,6 +984,7 @@ extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int b
 extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
                             int tfresolution, float thresholdDb, float ratio, float kneeDb,
                             float mix, float attackT, float releaseT, float scHpfHz,
+                            unsigned char mbEnabled, const CompBandParams *bands,
                             char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);
 extern int CompressorBandIndex(const FFTCompander *cm, unsigned int idx);

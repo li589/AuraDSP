@@ -120,6 +120,12 @@ check('attack/release factory defaults',
       abs(get_f('comp.attack')[1] - 0.14) < 1e-6 and
       abs(get_f('comp.release')[1] - 0.14) < 1e-6)
 check('sidechain HPF factory default', get_f('comp.sc_hpf') == (0, 0.0))
+check('multiband factory default off', get_i('comp.mb_enable') == (0, 0))
+check('band1 factory defaults',
+      get_f('comp.band1.threshold') == (0, -18.0) and
+      get_f('comp.band1.ratio') == (0, 4.0) and
+      abs(get_f('comp.band1.attack')[1] - 0.14) < 1e-6 and
+      abs(get_f('comp.band1.release')[1] - 0.14) < 1e-6)
 
 band_values = [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4]
 for i, value in enumerate(band_values, 1):
@@ -137,6 +143,11 @@ check('attack/release roundtrip',
       set_f('comp.release', 0.2) == 0 and abs(get_f('comp.release')[1] - 0.2) < 1e-6)
 check('sidechain HPF roundtrip',
       set_f('comp.sc_hpf', 120.0) == 0 and abs(get_f('comp.sc_hpf')[1] - 120.0) < 1e-6)
+check('multiband band1 roundtrip',
+      set_i('comp.mb_enable', 1) == 0 and get_i('comp.mb_enable') == (0, 1) and
+      set_f('comp.band1.threshold', -30.0) == 0 and
+      get_f('comp.band1.threshold') == (0, -30.0) and
+      set_f('comp.band1.ratio', 2.0) == 0 and get_f('comp.band1.ratio') == (0, 2.0))
 gains_after = [get_f('comp.gain%d' % i) for i in range(1, 8)]
 check('threshold/ratio do not rewrite seven band gains',
       all(a == b for a, b in zip(gains_before, gains_after)))
@@ -166,6 +177,7 @@ set_f('comp.mix', 0.6)
 set_f('comp.attack', 0.03)
 set_f('comp.release', 0.2)
 set_f('comp.sc_hpf', 120.0)
+set_i('comp.mb_enable', 0)
 nonfinite_ok = True
 for pid in ('comp.threshold', 'comp.ratio', 'comp.knee', 'comp.mix',
             'comp.attack', 'comp.release', 'comp.sc_hpf'):
@@ -186,6 +198,7 @@ set_f('comp.mix', 1.0)
 set_f('comp.attack', 0.14)
 set_f('comp.release', 0.14)
 set_f('comp.sc_hpf', 0.0)
+set_i('comp.mb_enable', 0)
 for i in range(1, 8):
     set_f('comp.gain%d' % i, -0.35)
 check('outgain set/get+clamp',

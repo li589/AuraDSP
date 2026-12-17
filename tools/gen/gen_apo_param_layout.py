@@ -144,7 +144,8 @@ def sha16(path):
 # v10（P1b）：comp.mix 追加为数值槽 346；旧 0..345 序号不动。
 # v11（P1c）：comp.attack/release 追加为 347/348；旧 0..346 序号不动。
 # v12（P1d）：comp.sc_hpf 追加为 349；旧 0..348 序号不动。
-PARAMS_VERSION = 12
+# v13（P2）：comp.mb_enable + 7×7 band 参数追加为 350..399；旧序号不动。
+PARAMS_VERSION = 13
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -183,6 +184,14 @@ COMPRESSOR_AR_IDS = ('comp.attack', 'comp.release')
 
 # P1d：检波侧链 HPF 只许追加在 release(348) 之后。
 COMPRESSOR_SC_IDS = ('comp.sc_hpf',)
+
+# P2：真多段参数只许追加在 sc_hpf(349) 之后。
+COMPRESSOR_MB_IDS = ('comp.mb_enable',) + tuple(
+    f'comp.band{b}.{key}'
+    for b in range(1, 8)
+    for key in ('threshold', 'ratio', 'attack', 'release',
+                'enable', 'solo', 'mute')
+)
 
 # R-G04-1 v8：exciter.even 虽声明在 exciter 分组，也只许追加在
 # 既有 344 槽之后（345 槽起），存量序号永不移位。
@@ -259,6 +268,14 @@ def parse_numeric_params():
     for pid in COMPRESSOR_SC_IDS:
         assert declared[pid] == TYPE_CODE['FLOAT'], \
             f'COMPRESSOR_SC_IDS 必须为 PARAM_FLOAT: {pid}'
+    missing = set(COMPRESSOR_MB_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_MB_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_MB_IDS:
+        expected = TYPE_CODE['BOOL'] if pid == 'comp.mb_enable' or pid.endswith(
+            ('.enable', '.solo', '.mute')) else TYPE_CODE['FLOAT']
+        assert declared[pid] == expected, \
+            f'COMPRESSOR_MB_IDS 类型错误: {pid}'
     # CI-1（2026-11-30 增量审查）：FILE_EFFECT_ENABLE_IDS 此前只被
     # 扫描跳过 + 硬编码 BOOL 追加，从不断言声明存在/类型——删、
     # 改名或改类型后生成物照常产出幽灵槽。与 COMPRESSOR_LAW_IDS
@@ -278,7 +295,8 @@ def parse_numeric_params():
     out = [(pid, typ) for pid, typ in numeric
     if pid not in COMPRESSOR_LAW_IDS and pid not in EXCITER_EVEN_IDS
     and pid not in COMPRESSOR_KNEE_IDS and pid not in COMPRESSOR_MIX_IDS
-    and pid not in COMPRESSOR_AR_IDS and pid not in COMPRESSOR_SC_IDS]
+    and pid not in COMPRESSOR_AR_IDS and pid not in COMPRESSOR_SC_IDS
+    and pid not in COMPRESSOR_MB_IDS]
     ids = [x[0] for x in out]
     for dyn in DYNAMIC_FLOAT_IDS:
         assert dyn not in ids, f'dynamic id collides with static: {dyn}'
@@ -308,6 +326,10 @@ def parse_numeric_params():
     out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_MIX_IDS)
     out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_AR_IDS)
     out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_SC_IDS)
+    for pid in COMPRESSOR_MB_IDS:
+        typ = TYPE_CODE['BOOL'] if pid == 'comp.mb_enable' or pid.endswith(
+            ('.enable', '.solo', '.mute')) else TYPE_CODE['FLOAT']
+        out.append((pid, typ))
     # —— 分类完备性断言 ——
     all_ids = {m.group(1) for m in
                re.finditer(r'PARAM_\w+\(\s*"([^"]+)"', body)}

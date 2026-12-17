@@ -386,6 +386,23 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compHintScHpf => '検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。';
 
   @override
+  String get compMultiband => 'マルチバンド圧縮';
+
+  @override
+  String compBandLabel(int n) {
+    return 'バンド $n';
+  }
+
+  @override
+  String get compBandEnable => '有効';
+
+  @override
+  String get compBandSolo => 'ソロ';
+
+  @override
+  String get compBandMute => 'ミュート';
+
+  @override
   String get compMix => 'ミックス';
 
   @override

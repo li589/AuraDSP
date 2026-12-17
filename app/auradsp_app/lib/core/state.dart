@@ -1132,6 +1132,14 @@ class AppModel extends ChangeNotifier {
   double compAttack = 0.14;
   double compRelease = 0.14;
   double compScHpf = 0.0;
+  bool compMultiband = false;
+  final List<double> compBandThresholds = List.filled(7, -18.0);
+  final List<double> compBandRatios = List.filled(7, 4.0);
+  final List<double> compBandAttacks = List.filled(7, 0.14);
+  final List<double> compBandReleases = List.filled(7, 0.14);
+  final List<bool> compBandEnables = List.filled(7, true);
+  final List<bool> compBandSolos = List.filled(7, false);
+  final List<bool> compBandMutes = List.filled(7, false);
   final List<double> compFreqs = [
     95.0,
     200.0,

@@ -376,6 +376,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHintScHpf => '仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。';
 
   @override
+  String get compMultiband => '真多段压缩';
+
+  @override
+  String compBandLabel(int n) {
+    return '频段 $n';
+  }
+
+  @override
+  String get compBandEnable => '启用';
+
+  @override
+  String get compBandSolo => '单听';
+
+  @override
+  String get compBandMute => '静音';
+
+  @override
   String get compMix => '干湿比';
 
   @override

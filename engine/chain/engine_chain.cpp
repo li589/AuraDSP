@@ -758,6 +758,18 @@ void apply_comp(auradsp_handle h) {
         const float table_fs = discrete_mc
             ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
             : (float)h->jdsp.fs;
+        CompBandParams bands[7];
+        for (int b = 0; b < 7; ++b) {
+            bands[b].thresholdDb = h->p.comp_band_thr[b].load(std::memory_order_relaxed);
+            bands[b].ratio = h->p.comp_band_ratio[b].load(std::memory_order_relaxed);
+            bands[b].attackT = h->p.comp_band_attack[b].load(std::memory_order_relaxed);
+            bands[b].releaseT = h->p.comp_band_release[b].load(std::memory_order_relaxed);
+            bands[b].enable = (unsigned char)h->p.comp_band_enable[b].load(std::memory_order_relaxed);
+            bands[b].solo = (unsigned char)h->p.comp_band_solo[b].load(std::memory_order_relaxed);
+            bands[b].mute = (unsigned char)h->p.comp_band_mute[b].load(std::memory_order_relaxed);
+            bands[b].attackFac = 0.0f;
+            bands[b].releaseFac = 0.0f;
+        }
         char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled ||
                             h->jdsp.compTableFs != table_fs;
         const int commitResult = CompressorCommit(&h->jdsp, table_fs,
@@ -770,6 +782,7 @@ void apply_comp(auradsp_handle h) {
                          h->p.comp_attack.load(std::memory_order_relaxed),
                          h->p.comp_release.load(std::memory_order_relaxed),
                          h->p.comp_sc_hpf.load(std::memory_order_relaxed),
+                         (unsigned char)h->p.comp_mb_enable.load(std::memory_order_relaxed), bands,
                          forceRefresh, freqs, gains, 1, 1);
         if (commitResult == 1) {
             h->jdsp.compForceRefresh = 0;
