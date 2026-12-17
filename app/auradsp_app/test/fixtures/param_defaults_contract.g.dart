@@ -1,7 +1,7 @@
 // GENERATED FILE — DO NOT EDIT.
 // 由 tools/gen/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。
 // 消费方：app/test/param_contract_test.dart（默认值一致性 + 权威对账）。
-// 覆盖引擎参数 298 个（含 29 个 set 分支动态 id）。
+// 覆盖引擎参数 299 个（含 29 个 set 分支动态 id）。
 
 class ParamDefaultRow {
   final String engineId;
@@ -269,6 +269,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('spatial.headroll', 'spatial_headroll', 0.0),
   ParamDefaultRow('spatial.distance', 'spatial_distance', 0.0),
   ParamDefaultRow('spatial.late_send', 'spatial_late_send', 0.0),
+  ParamDefaultRow('spatial.hrtf', 'spatial_hrtf', 0),
 ];
 
 /// 表内无 struct member 的 custom 参数 id（无默认可校验）。
@@ -541,11 +542,11 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:1815;internal:1169;create:939';
+const String kContractLineCounts = 'param_table:1826;internal:1190;create:942';
 
 /// 三源内容哈希哨兵（sha256[:16] 拼接，CRLF 归一，
 /// 顺序 param_table/internal/create）。TLS-50/TST2-01：
 /// 同行内容变更（改默认值/range 不增删行）行数哨兵失明，
 /// param_contract_test Part D 按同口径重算比对。
-const String kContractSourceHashes = 'cb5214237e1784cb:5e35ea98d6b6aae3:e5af58a31bebd9e9';
+const String kContractSourceHashes = '6366d97f719698c5:0cf319548209a77b:126d54cae7f8f3d7';
 

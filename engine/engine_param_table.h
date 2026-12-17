@@ -299,6 +299,15 @@ static auradsp_status set_spatial_late_send(auradsp_handle h,
     return AURADSP_OK;
 }
 
+/* Phase 2：是否使用用户导入的 HRIR profile（0=参数化，1=导入）。 */
+static auradsp_status set_spatial_hrtf(auradsp_handle h, const void* value,
+                                       uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    const int32_t v = *(const int32_t*)value ? 1 : 0;
+    h->p.spatial_hrtf.store(v);
+    return AURADSP_OK;
+}
+
 static void hook_spatial_custom_param(auradsp_handle h) {
     /* WP7：手动修改 room/width/center 时自动切入自定义风格(3) */
     if (!h->spatial_style_applying) {
@@ -1785,6 +1794,8 @@ static const EngineParamDesc kEngineParamTable[] = {
                                   ParamType::kFloat, set_spatial_distance),
     PARAM_CUSTOM_SET_STANDARD_GET("spatial.late_send", spatial_late_send,
                                   ParamType::kFloat, set_spatial_late_send),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.hrtf", spatial_hrtf,
+                                  ParamType::kBool, set_spatial_hrtf),
     PARAM_CUSTOM_SET_ONLY("graph.order", set_graph_order),
     PARAM_CUSTOM_GET_ONLY("graph.effects", get_graph_effects),
 };

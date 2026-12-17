@@ -7,6 +7,14 @@
 
 #include "engine_internal.h"
 
-void spatial_late_process(auradsp_handle h, float fs, float send,
+// 每块预计算延迟长度/阻尼/输入增益，避免逐样本 exp 与除法。
+struct SpatialLateCtx {
+    int len[auradsp_handle_s::kSpatLateLines];
+    float damp;
+    float in_gain;
+};
+
+void spatial_late_prepare(float fs, float send, SpatialLateCtx* ctx);
+void spatial_late_process(auradsp_handle h, const SpatialLateCtx& ctx,
                           float* out_l, float* out_r);
 void spatial_late_reset(auradsp_handle h);

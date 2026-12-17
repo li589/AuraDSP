@@ -1739,7 +1739,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iSpPi = idp(ParamId.spatialHeadPitch),
                 iSpRo = idp(ParamId.spatialHeadRoll),
                 iSpDi = idp(ParamId.spatialDistance),
-                iSpLs = idp(ParamId.spatialLateSend);
+                iSpLs = idp(ParamId.spatialLateSend),
+                iSpHt = idp(ParamId.spatialHrtf);
             final iExE = idp(ParamId.exciterEnable),
                 iExA = idp(ParamId.exciterAmount),
                 iExF = idp(ParamId.exciterHifreq);
@@ -2008,6 +2009,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'spatialHeadRoll': rdFloat(iSpRo) ?? 0.0,
                 'spatialDistance': rdFloat(iSpDi) ?? 0.0,
                 'spatialLateSend': rdFloat(iSpLs) ?? 0.0,
+                'spatialHrtf': rdInt(iSpHt) ?? 0,
                 'exciterEnable': rdInt(iExE) ?? 0,
                 'exciterAmount': rdFloat(iExA) ?? 0.3,
                 'exciterHifreq': rdFloat(iExF) ?? 5000.0,
@@ -2155,7 +2157,59 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             break;
           }
-        case 'setParamStr':
+    case 'hrtfUpload':
+    {
+      final localLib = lib;
+      final localHandle = handle;
+      if (localLib == null || localHandle == null) {
+        send({
+          'evt': 'hrtfStatus',
+          'error': 'HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）',
+        });
+        break;
+      }
+      final dirs = m['dirs'] as Float32List;
+      final left = m['left'] as Float32List;
+      final right = m['right'] as Float32List;
+      final count = (m['count'] as num).toInt();
+      final taps = (m['taps'] as num).toInt();
+      final rate = (m['rate'] as num).toInt();
+      final dirsPtr = malloc<Float>(dirs.length);
+      final leftPtr = malloc<Float>(left.length);
+      final rightPtr = malloc<Float>(right.length);
+      try {
+        dirsPtr.asTypedList(dirs.length).setAll(0, dirs);
+        leftPtr.asTypedList(left.length).setAll(0, left);
+        rightPtr.asTypedList(right.length).setAll(0, right);
+        final rc = localLib.hrtfLoad(
+            localHandle, dirsPtr, leftPtr, rightPtr, count, taps, rate);
+        final err =
+            rc == 0 ? '' : localLib.lastError(localHandle).toDartString();
+        send({
+          'evt': 'hrtfStatus',
+          'count': count,
+          'taps': taps,
+          'error': err,
+        });
+      } finally {
+        malloc.free(dirsPtr);
+        malloc.free(leftPtr);
+        malloc.free(rightPtr);
+      }
+      break;
+    }
+    case 'hrtfClear':
+    {
+      final localLib = lib;
+      final localHandle = handle;
+      if (localLib == null || localHandle == null) break;
+      final rc = localLib.hrtfClear(localHandle);
+      final err =
+          rc == 0 ? '' : localLib.lastError(localHandle).toDartString();
+      send({'evt': 'hrtfStatus', 'count': 0, 'taps': 0, 'error': err});
+      break;
+    }
+    case 'setParamStr':
           {
             // 字符串参数（v1.1：liveprog.code）。rc!=0 时 lastError 带编译错误文案。
             final t0 = DateTime.now();

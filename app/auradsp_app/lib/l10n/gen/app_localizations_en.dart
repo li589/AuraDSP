@@ -3105,6 +3105,38 @@ class AppLocalizationsEn extends AppLocalizations {
       'Late binaural reverb send inside the spatial component (independent of the reverb card); 0% is off. Adds out-of-head depth and a tail to headphone rendering.';
 
   @override
+  String get spatialHrtfTitle => 'User HRIR';
+
+  @override
+  String get spatialHrtfImportTitle =>
+      'Select HRIR folder (with manifest.json)';
+
+  @override
+  String get spatialHrtfImport => 'Import HRIR';
+
+  @override
+  String get spatialHrtfClear => 'Remove';
+
+  @override
+  String get spatialHrtfHint =>
+      'Choose a folder containing manifest.json and per-direction WAVs; no third-party HRIR is bundled.';
+
+  @override
+  String spatialHrtfLoaded(String name, int count, int taps) {
+    return '$name · $count directions · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfError => 'HRIR error';
+
+  @override
+  String get spatialHrtfUse => 'Use imported HRIR';
+
+  @override
+  String get spatialHrtfUseInfo =>
+      'Replaces parametric HRTF with the imported profile; falls back automatically when no profile is loaded.';
+
+  @override
   String get src51Fold => 'Fold-down';
 
   @override

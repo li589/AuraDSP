@@ -106,7 +106,9 @@ def parse_table():
     fi = re.compile(
         r'PARAM_(FLOAT|INT)\("([^"]+)",\s*(\w+(?:\[\d+\])?),'
         r'\s*(-?\d+(?:\.\d+)?)f?,\s*(-?\d+(?:\.\d+)?)f?,')
-    bo = re.compile(r'PARAM_BOOL\("([^"]+)",\s*(\w+),')
+    # P2 压缩器段参数用 `comp_band_enable[0]` 这类数组下标成员，旧式
+    # `\w+` 会漏掉 7×3 个布尔行（TST1-34 行数哨兵随即变红）。
+    bo = re.compile(r'PARAM_BOOL\("([^"]+)",\s*(\w+(?:\[\d+\])?),')
     for m in fi.finditer(txt):
         rows.append((m.group(1), m.group(2), fnum(m.group(4)), fnum(m.group(5))))
     for m in bo.finditer(txt):
@@ -137,7 +139,8 @@ def part1_allparams():
     txt = open(TABLE, encoding="utf-8").read()
     member_of = dict(re.findall(
         r'PARAM_(?:FLOAT|INT)\("([^"]+)",\s*(\w+(?:\[\d+\])?),', txt))
-    member_of.update(dict(re.findall(r'PARAM_BOOL\("([^"]+)",\s*(\w+),', txt)))
+    member_of.update(dict(re.findall(
+        r'PARAM_BOOL\("([^"]+)",\s*(\w+(?:\[\d+\])?),', txt)))
 
     # TST1-34 行数哨兵：参数表里每个 PARAM_FLOAT/INT/BOOL 调用都必须
     # 被正则解析到，否则覆盖静默缩水（新增界值形态漏行时在此变红）。

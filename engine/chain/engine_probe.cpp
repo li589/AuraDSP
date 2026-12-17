@@ -244,8 +244,12 @@ static void probe_apply_topology(auradsp_handle p, int channels, int mode, int b
     }
     if (binaural && channels >= 4 &&
         (!p->p.spatial_enable.load(std::memory_order_relaxed) ||
-         !p->p.spatial_binaural.load(std::memory_order_relaxed))) {
+         !p->p.spatial_binaural.load(std::memory_order_relaxed) ||
+         p->p.spatial_output.load(std::memory_order_relaxed) == 2)) {
         const int32_t one = 1;
+        /* BUG-S01 复核：扬声器目标会让 binaural 被忽略；探针要测双耳
+         * 拓扑/延迟，必须临时把输出目标切到耳机，否则测出来是离散路径。 */
+        auradsp_set_param(p, "spatial.output", &one, sizeof(one));
         auradsp_set_param(p, "spatial.enable", &one, sizeof(one));
         auradsp_set_param(p, "spatial.binaural", &one, sizeof(one));
     }

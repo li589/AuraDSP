@@ -87,6 +87,7 @@ extension StateEvents on AppModel {
       case 'linuxstatus': _onIsoLifecycle(raw); break;
       case 'ready': _onIsoLifecycle(raw); break;
       case 'params': _onParams(raw); break;
+      case 'hrtfStatus': _onHrtfStatus(raw); break;
       case 'arbmag': _onMiscEvent(raw); break;
       case 'liveprog': _onMiscEvent(raw); break;
       case 'fatal': _onIsoLifecycle(raw); break;
@@ -460,7 +461,8 @@ extension StateEvents on AppModel {
         // 就绪前被丢的参数在这里补发（2026-12-07）：端口已通，命令能进
         // isolate 由引擎自行排队。放在分支末尾以保住「asio 请求先于
         // asiomode」的顺序。队列清空，故 ready 分支的再次调用是空操作。
-        _flushPreReadyParams();
+  _flushPreReadyParams();
+  restoreSavedHrtfProfile();
       case 'linuxstatus':
         linuxCaptureActive = (raw['active'] as bool?) ?? false;
         linuxVirtualSink = (raw['virtualSink'] as bool?) ?? false;
@@ -760,7 +762,21 @@ extension StateEvents on AppModel {
   }
 
   /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
-  void _onBackendStatus(Map raw) {
+void _onHrtfStatus(Map raw) {
+  final error = raw['error'];
+  if (error is String && error.isNotEmpty) {
+    hrtfError = error;
+  } else {
+    hrtfError = null;
+    final count = raw['count'];
+    if (count is num) hrtfCount = count.toInt();
+    final taps = raw['taps'];
+    if (taps is num) hrtfTaps = taps.toInt();
+  }
+  _notifyUi();
+}
+
+void _onBackendStatus(Map raw) {
     switch (raw['evt'] as String) {
       case 'wasapiLost':
         // 运行中端点被独占（旧 client 在对端释放前永好不了）：只有还在进程内
@@ -1681,6 +1697,9 @@ extension StateEvents on AppModel {
     }
     if (raw['spatialLateSend'] != null) {
       spatialLateSend = (raw['spatialLateSend'] as num).toDouble();
+    }
+    if (raw['spatialHrtf'] != null) {
+      spatialHrtf = (raw['spatialHrtf'] as int) != 0;
     }
     if (raw['spatialHeadTrack'] != null) {
       final nextTrack = (raw['spatialHeadTrack'] as int) != 0;

@@ -5599,6 +5599,60 @@ abstract class AppLocalizations {
   /// **'空间组件自带的双耳晚期混响送量（独立于混响卡）；0% 关闭。用于补齐耳机声场的外化感与尾韵。'**
   String get spatialLateSendInfo;
 
+  /// No description provided for @spatialHrtfTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户 HRIR'**
+  String get spatialHrtfTitle;
+
+  /// No description provided for @spatialHrtfImportTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择 HRIR 目录（含 manifest.json）'**
+  String get spatialHrtfImportTitle;
+
+  /// No description provided for @spatialHrtfImport.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入 HRIR'**
+  String get spatialHrtfImport;
+
+  /// No description provided for @spatialHrtfClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除'**
+  String get spatialHrtfClear;
+
+  /// No description provided for @spatialHrtfHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择包含 manifest.json 与方向 WAV 的目录；仓库不内置任何第三方 HRIR。'**
+  String get spatialHrtfHint;
+
+  /// No description provided for @spatialHrtfLoaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} · {count} 个方向 · {taps} taps'**
+  String spatialHrtfLoaded(String name, int count, int taps);
+
+  /// No description provided for @spatialHrtfError.
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 错误'**
+  String get spatialHrtfError;
+
+  /// No description provided for @spatialHrtfUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用导入 HRIR'**
+  String get spatialHrtfUse;
+
+  /// No description provided for @spatialHrtfUseInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启时用导入 HRIR 替换参数化 HRTF；无 profile 时自动回退。'**
+  String get spatialHrtfUseInfo;
+
   /// No description provided for @src51Fold.
   ///
   /// In zh, this message translates to:

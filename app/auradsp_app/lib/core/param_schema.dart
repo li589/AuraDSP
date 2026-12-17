@@ -880,6 +880,13 @@ abstract final class ParamRegistry {
     getter: (m) => m.spatialLateSend,
     setter: (m, v) => m.setSpatialLateSend(v),
   );
+  /// 是否使用用户导入的 HRIR profile（无 profile 时引擎自动回退参数化）。
+  static final spatialHrtf = ParamSpec<bool>(
+    id: 'spatial.hrtf', section: 'spatial', key: 'hrtf',
+    type: ParamType.boolean, defaultValue: ParamDefaults.spatialHrtf,
+    getter: (m) => m.spatialHrtf,
+    setter: (m, v) => m.setSpatialHrtf(v),
+  );
   static final spatialEnable = ParamSpec<bool>(
     id: 'spatial.enable', section: 'spatial', key: 'enable',
     type: ParamType.boolean, defaultValue: false,
@@ -2435,7 +2442,7 @@ abstract final class ParamRegistry {
         spatialBinaural, spatialOutput,
         spatialHeadAzim, spatialHeadTrack,
         spatialHeadPitch, spatialHeadRoll, spatialDistance,
-        spatialLateSend, spatialEnable,
+        spatialLateSend, spatialHrtf, spatialEnable,
       ],
     ),
     // 10. 噪声门

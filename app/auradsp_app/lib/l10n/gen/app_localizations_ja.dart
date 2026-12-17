@@ -2975,6 +2975,37 @@ class AppLocalizationsJa extends AppLocalizations {
       '空間コンポーネント内蔵の両耳後期リバーブ送量（リバーブカードとは独立）。0% でオフ。ヘッドホンの外化感と余韻を補います。';
 
   @override
+  String get spatialHrtfTitle => 'ユーザー HRIR';
+
+  @override
+  String get spatialHrtfImportTitle => 'HRIR フォルダを選択（manifest.json を含む）';
+
+  @override
+  String get spatialHrtfImport => 'HRIR をインポート';
+
+  @override
+  String get spatialHrtfClear => '削除';
+
+  @override
+  String get spatialHrtfHint =>
+      'manifest.json と方向別 WAV を含むフォルダを選択してください。第三者 HRIR は同梱しません。';
+
+  @override
+  String spatialHrtfLoaded(String name, int count, int taps) {
+    return '$name · $count 方向 · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfError => 'HRIR エラー';
+
+  @override
+  String get spatialHrtfUse => 'インポート HRIR を使用';
+
+  @override
+  String get spatialHrtfUseInfo =>
+      'インポートした HRIR でパラメトリック HRTF を置換します。profile がない場合は自動フォールバックします。';
+
+  @override
   String get src51Fold => 'ミックスダウン';
 
   @override

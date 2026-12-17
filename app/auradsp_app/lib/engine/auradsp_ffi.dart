@@ -108,6 +108,7 @@ abstract final class ParamId {
   static const spatialHeadRoll = 'spatial.headroll';
   static const spatialDistance = 'spatial.distance';
   static const spatialLateSend = 'spatial.late_send';
+  static const spatialHrtf = 'spatial.hrtf';
   // 激励器
   static const exciterEnable = 'exciter.enable';
   static const exciterAmount = 'exciter.amount';
@@ -502,6 +503,31 @@ final class AuraDspLib {
               NativeFunction<
                   Void Function(Pointer<Void>, Pointer<Float>, Pointer<Float>,
                       Int32)>>('auradsp_process')
+          .asFunction();
+
+  /// Phase 2：用户 HRIR 上传/清除/查询（控制线程）。
+  late final int Function(Pointer<Void>, Pointer<Float>, Pointer<Float>,
+              Pointer<Float>, int, int, int)
+      hrtfLoad = dylib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>, Pointer<Float>,
+                      Pointer<Float>, Pointer<Float>, Int32, Int32, Int32)>>(
+            'auradsp_hrtf_load')
+          .asFunction();
+
+  late final int Function(Pointer<Void>) hrtfClear = dylib
+      .lookup<NativeFunction<Int32 Function(Pointer<Void>)>>(
+        'auradsp_hrtf_clear')
+      .asFunction();
+
+  late final int Function(Pointer<Void>, Pointer<Int32>, Pointer<Int32>,
+              Pointer<Int32>)
+      hrtfInfo = dylib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>, Pointer<Int32>,
+                      Pointer<Int32>, Pointer<Int32>)>>('auradsp_hrtf_info')
           .asFunction();
 
   /// 共享 channel_map.h 的宿主重映射；禁止在 Dart 另抄声道布局表。

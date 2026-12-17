@@ -209,6 +209,18 @@ void           auradsp_destroy(auradsp_handle h);
 /* ---- RT 音频（仅音频线程；stereo 或多声道交织，按 channels.count 解释） ---- */
 void auradsp_process(auradsp_handle h, const float* in, float* out, int frames);
 
+/* ---- 用户 HRIR 导入（Phase 2；控制线程）----
+ * dirs: count×2 [az_deg,elev_deg]；left/right: count×taps 单声道 IR。
+ * 要求 1≤count≤32、8≤taps≤128、8k≤sample_rate≤192k；引擎在音频块边界
+ * 按当前采样率线性重采样后换入 active。返回 0 成功；E_STATE 表示上一次
+ * 提交尚未被音频线程消费；E_PARAM 表示数据不合法。不内置第三方数据。 */
+int      auradsp_hrtf_load(auradsp_handle h, const float* dirs,
+                           const float* left, const float* right,
+                           int count, int taps, int sample_rate);
+int      auradsp_hrtf_clear(auradsp_handle h);
+int      auradsp_hrtf_info(auradsp_handle h, int* count, int* taps,
+                           int* sample_rate);
+ 
 /* 流宽 ↔ 引擎宽交织重映射，统一委托 engine/chain/channel_map.h。
  * mode=0：收窄用 chmap_fold，扩展按 chmap_stream_pos 目标槽散布；
  * mode=1：chmap_gather_discrete 保持离散声道身份。

@@ -341,6 +341,91 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void setSpatialHrtf(bool on) {
+    spatialHrtf = on;
+    setInt(ParamId.spatialHrtf, on ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  /// 导入用户 HRIR 目录（manifest.json + WAV）。解析在 UI isolate；成功后
+  /// 持久化 AHR1 字节并发送给音频 isolate 上传到引擎。
+  Future<void> importHrtfDirectory(String path) async {
+    hrtfBusy = true;
+    hrtfError = null;
+    _notifyUi();
+    try {
+      final profile = await HrtfProfile.loadDirectory(path);
+      final saved = File('${ConfigManager.baseDir}/hrtf_profile.bin');
+      try {
+        await saved.writeAsBytes(profile.toBytes(), flush: true);
+      } catch (e) {
+        // 持久化失败不阻塞本次导入，但留痕给 UI。
+        hrtfError = '保存 HRIR profile 失败: $e';
+      }
+      _uploadHrtf(profile);
+      hrtfPath = path;
+      hrtfName = profile.name;
+      hrtfCount = profile.count;
+      hrtfTaps = profile.taps;
+      setSpatialHrtf(true);
+    } catch (e) {
+      hrtfError = e is HrtfProfileException ? e.message : '$e';
+      hrtfCount = 0;
+    } finally {
+      hrtfBusy = false;
+      _notifyUi();
+    }
+  }
+
+  void _uploadHrtf(HrtfProfile profile) {
+    send({
+      'cmd': 'hrtfUpload',
+      'count': profile.count,
+      'taps': profile.taps,
+      'rate': profile.sampleRate,
+      'dirs': profile.dirs,
+      'left': profile.left,
+      'right': profile.right,
+    });
+  }
+
+  /// 启动/引擎 ready 时恢复上次持久化的 HRIR profile（仅一次）。
+  Future<void> restoreSavedHrtfProfile() async {
+    if (_hrtfRestoreTried) return;
+    _hrtfRestoreTried = true;
+    final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
+    if (!file.existsSync()) return;
+    try {
+      final bytes = await file.readAsBytes();
+      final profile = HrtfProfile.fromBytes(bytes);
+      _uploadHrtf(profile);
+      hrtfName = profile.name;
+      hrtfCount = profile.count;
+      hrtfTaps = profile.taps;
+      hrtfError = null;
+      _notifyUi();
+    } catch (e) {
+      hrtfError = '恢复 HRIR profile 失败: $e';
+      _notifyUi();
+    }
+  }
+
+  void clearHrtfProfile() {
+    send({'cmd': 'hrtfClear'});
+    try {
+      final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {}
+    hrtfPath = null;
+    hrtfName = '';
+    hrtfCount = 0;
+    hrtfTaps = 0;
+    hrtfError = null;
+    setSpatialHrtf(false);
+    _notifyUi();
+  }
+
   void _syncHeadTracker() {
     if (spatialHeadTrack) {
       if (!_headTracker.isRunning) _startHeadTracker();

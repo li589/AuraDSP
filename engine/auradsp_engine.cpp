@@ -665,6 +665,9 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
         /* 多声道 EEL 脚本级（方案 B）：模式分发后的母带位——脚本看到
          * 全链处理完成的最终多声道信号。未使能/未编译时逐字节直通。 */
         if (h->mc_lp) mc_liveprog_process(h->mc_lp, out, frames, ch);
+        /* 复核：MC LiveProg 是矩阵/离散路径最后一个可写入者，Stage 4 之后
+         * 可能引入 NaN/Inf；在 viz tap 前再补一道全声道安全卫士。 */
+        output_safety_guard(out, frames * ch);
         /* [审查 L18 2026-11-25] viz tap 本体：频谱历史与逐声道峰值
          * （viz_write 内填 ch_out_peak）须含 MC LiveProg 贡献，与
          * 立体声路径口径一致（其 LiveProg 在链内、tap 在链后）。

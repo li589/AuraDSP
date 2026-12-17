@@ -2933,6 +2933,36 @@ class AppLocalizationsZh extends AppLocalizations {
       '空间组件自带的双耳晚期混响送量（独立于混响卡）；0% 关闭。用于补齐耳机声场的外化感与尾韵。';
 
   @override
+  String get spatialHrtfTitle => '用户 HRIR';
+
+  @override
+  String get spatialHrtfImportTitle => '选择 HRIR 目录（含 manifest.json）';
+
+  @override
+  String get spatialHrtfImport => '导入 HRIR';
+
+  @override
+  String get spatialHrtfClear => '移除';
+
+  @override
+  String get spatialHrtfHint =>
+      '选择包含 manifest.json 与方向 WAV 的目录；仓库不内置任何第三方 HRIR。';
+
+  @override
+  String spatialHrtfLoaded(String name, int count, int taps) {
+    return '$name · $count 个方向 · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfError => 'HRIR 错误';
+
+  @override
+  String get spatialHrtfUse => '使用导入 HRIR';
+
+  @override
+  String get spatialHrtfUseInfo => '开启时用导入 HRIR 替换参数化 HRTF；无 profile 时自动回退。';
+
+  @override
   String get src51Fold => '混缩';
 
   @override

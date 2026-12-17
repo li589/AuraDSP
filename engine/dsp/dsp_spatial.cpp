@@ -17,6 +17,7 @@
 #include "dsp/spatial/spatial_math.h"
 #include "dsp/spatial/spatial_room.h"
 #include "dsp/spatial/spatial_late.h"
+#include "dsp/spatial/spatial_hrtf.h"
 
 // 本文件只保留渲染编排（虚拟 5.0 / 多声道双耳）；数学、HRTF 邻域与房间
 // 镜像源分别拆分到 dsp/spatial/ 下的独立模块（2026-12-17 空间升级 §4）。
@@ -46,7 +47,30 @@ static inline void spat_render_source(auradsp_handle h, int source, float m,
                                       float far_lp_a, const float* b0,
                                       const float* b1, const float* b2,
                                       const float* a1, const float* a2,
+                                      int hrir_index,
                                       float& out_l, float& out_r) {
+    /* Phase 2：导入 HRIR 时，IR 自带 ITD/耳廓/头影，直接卷积并跳过参数化
+     * ITD/pinna；无 profile 时走原参数模型。 */
+    if (hrir_index >= 0) {
+        const int taps =
+            h->hrtf_active_taps.load(std::memory_order_relaxed);
+        const int max_taps = auradsp_handle_s::kHrtfMaxTaps;
+        float* hist = h->hrtf_hist[source];
+        int pos = h->hrtf_hist_pos[source];
+        hist[pos] = m;
+        float l = 0.0f, r = 0.0f;
+        for (int t = 0; t < taps; ++t) {
+            int idx = pos - t;
+            while (idx < 0) idx += max_taps;
+            l += hist[idx] * h->hrtf_l[hrir_index][t];
+            r += hist[idx] * h->hrtf_r[hrir_index][t];
+        }
+        pos = (pos + 1 >= max_taps) ? 0 : pos + 1;
+        h->hrtf_hist_pos[source] = pos;
+        out_l += l;
+        out_r += r;
+        return;
+    }
     float near_l = spat_bq(h->spat_src_pinna[source][0][0],
                            b0[0], b1[0], b2[0], a1[0], a2[0], m);
     near_l = spat_bq(h->spat_src_pinna[source][0][1],
@@ -132,6 +156,7 @@ static inline void spat_decorrelate(auradsp_handle h, float fs,
  * RT 安全（无分配、无锁、无 IO）。 */
 void spatial_reset(auradsp_handle h) {
     if (!h) return;
+    spatial_hrtf_reset_history(h);
     for (int s = 0; s < auradsp_handle_s::kSpatSpk; ++s) {
         memset(h->spat_ring[s], 0, sizeof(h->spat_ring[s]));
         h->spat_ring_pos[s] = 0;
@@ -167,6 +192,7 @@ void spatial_reset(auradsp_handle h) {
 
 void spatial_process(auradsp_handle h, float* io, int frames) {
     if (!h || !io || frames <= 0) return;
+    spatial_hrtf_commit_pending(h);
 
     const float fs = (h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f;
     const float room = spat_clampf(
@@ -189,6 +215,9 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         h->p.spatial_distance.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float lateSend = spat_clampf(
         h->p.spatial_late_send.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const bool lateOn = lateSend > 0.001f;
+    SpatialLateCtx lateCtx{};
+    if (lateOn) spatial_late_prepare(fs, lateSend, &lateCtx);
 
     // 头跟踪：块级平滑（~15ms），避免参数/传感器跳变造成声像台阶
     const float headTarget = spat_clampf(
@@ -214,6 +243,16 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     for (int s = 0; s < 5; ++s) {
         srcDeg[s] = spat_wrap_deg(kSpatDeg[s] * width - head);
         nearRWeight[s] = 0.5f + 0.5f * sinf(srcDeg[s] * kPiF / 180.0f);
+    }
+    const bool hrirOn =
+        h->p.spatial_hrtf.load(std::memory_order_relaxed) != 0 &&
+        h->hrtf_active_count.load(std::memory_order_relaxed) > 0;
+    const float hrirEl = spat_clampf(elev - pitch, -90.0f, 90.0f);
+    int hrirIdx[5];
+    for (int s = 0; s < 5; ++s) {
+        int idx = 0;
+        hrirIdx[s] = (hrirOn && spatial_hrtf_pick(h, srcDeg[s], hrirEl, &idx))
+                         ? idx : -1;
     }
 
     // 每源 ITD / ILD 系数
@@ -312,7 +351,8 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
             spat_render_source(h, s, mSpk[s], srcDeg[s], itdSamp[s],
                                farGain[s], farLpA[s], &pb0[s][0][0],
                                &pb1[s][0][0], &pb2[s][0][0],
-                               &pa1[s][0][0], &pa2[s][0][0], oL, oR);
+                               &pa1[s][0][0], &pa2[s][0][0], hrirIdx[s],
+                               oL, oR);
         }
 
         // B3c 镜像源早期反射（mono 下混历史；tap 由房间几何逐块解出）
@@ -338,10 +378,12 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         eR = spat_bq(h->spat_pinna[1][1], rb0[1], rb1[1], rb2[1],
                      ra1[1], ra2[1], eR);
         spat_decorrelate(h, fs, &eL, &eR);
-        float lateL = 0.0f, lateR = 0.0f;
-        spatial_late_process(h, fs, lateSend, &lateL, &lateR);
-        eL += lateL;
-        eR += lateR;
+        if (lateOn) {
+            float lateL = 0.0f, lateR = 0.0f;
+            spatial_late_process(h, lateCtx, &lateL, &lateR);
+            eL += lateL;
+            eR += lateR;
+        }
 
         g_sm = alpha * g_sm + beta * outG;
         float wetL = (oL + eL) * spat_norm * g_sm;
@@ -408,6 +450,7 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
 void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
                               int frames, int ch) {
     if (!h || !in || !stereo || frames <= 0 || ch < 2) return;
+    spatial_hrtf_commit_pending(h);
     if (ch == 2) {
         for (int i = 0; i < frames * 2; ++i) stereo[i] = in[i];
         return;
@@ -444,6 +487,9 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         h->p.spatial_distance.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float lateSend = spat_clampf(
         h->p.spatial_late_send.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const bool lateOn = lateSend > 0.001f;
+    SpatialLateCtx lateCtx{};
+    if (lateOn) spatial_late_prepare(fs, lateSend, &lateCtx);
     float pitch = h->spat_headpitch_sm;
     if (!(pitch == pitch)) pitch = pitchTarget;
     pitch = blockAlpha * pitch + (1.0f - blockAlpha) * pitchTarget;
@@ -469,6 +515,16 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         else if (c == ly.bc) base = 180.0f;
         srcDeg[c] = spat_wrap_deg((c == ly.c) ? -head : base * width - head);
         nearRWeight[c] = 0.5f + 0.5f * sinf(srcDeg[c] * kPiF / 180.0f);
+    }
+    const bool hrirOn =
+        h->p.spatial_hrtf.load(std::memory_order_relaxed) != 0 &&
+        h->hrtf_active_count.load(std::memory_order_relaxed) > 0;
+    const float hrirEl = spat_clampf(elev - pitch, -90.0f, 90.0f);
+    int hrirIdx[8];
+    for (int c = 0; c < nsrc; ++c) {
+        int idx = 0;
+        hrirIdx[c] = (hrirOn && spatial_hrtf_pick(h, srcDeg[c], hrirEl, &idx))
+                         ? idx : -1;
     }
 
     float itdSamp[8], farGain[8], farLpA[8];
@@ -549,7 +605,8 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
             spat_render_source(h, c, m, srcDeg[c], itdSamp[c],
                                farGain[c], farLpA[c], &pb0[c][0][0],
                                &pb1[c][0][0], &pb2[c][0][0],
-                               &pa1[c][0][0], &pa2[c][0][0], oL, oR);
+                               &pa1[c][0][0], &pa2[c][0][0], hrirIdx[c],
+                               oL, oR);
         }
 
         if (ch >= 6) {
@@ -581,10 +638,12 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         eR = spat_bq(h->spat_pinna[1][1], rb0[1], rb1[1], rb2[1],
                      ra1[1], ra2[1], eR);
         spat_decorrelate(h, fs, &eL, &eR);
-        float lateL = 0.0f, lateR = 0.0f;
-        spatial_late_process(h, fs, lateSend, &lateL, &lateR);
-        eL += lateL;
-        eR += lateR;
+        if (lateOn) {
+            float lateL = 0.0f, lateR = 0.0f;
+            spatial_late_process(h, lateCtx, &lateL, &lateR);
+            eL += lateL;
+            eR += lateR;
+        }
 
         g_sm = alpha * g_sm + beta * outG;
         float wetL = (oL + eL) * norm * g_sm;

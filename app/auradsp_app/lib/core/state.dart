@@ -51,6 +51,7 @@ import 'plugins/plugin_manager.dart';
 import 'error_sink.dart';
 import 'io/resource_gate.dart';
 import 'param_schema.dart';
+import 'hrtf_profile.dart';
 import 'path_memory.dart';
 import 'ports/null_ports.dart';
 import 'presets.dart';
@@ -1207,6 +1208,15 @@ class AppModel extends ChangeNotifier {
   double spatialHeadRoll = 0.0;
   double spatialDistance = 0.0;
   double spatialLateSend = 0.0; // 空间组件自带双耳晚期混响送量
+  bool spatialHrtf = false; // 使用用户导入 HRIR（无 profile 时引擎回退参数化）
+  // HRIR 导入状态（UI 展示；引擎侧 profile 通过 auradsp_hrtf_* 上传）
+  String? hrtfPath;
+  String hrtfName = '';
+  int hrtfCount = 0;
+  int hrtfTaps = 0;
+  String? hrtfError;
+  bool hrtfBusy = false;
+  bool _hrtfRestoreTried = false;
   // 5.1 源模式（Phase 2）：0=混缩（默认） 1=直通；fileChannels>2 时设置页露芯片。
   int source51Mode = 0;
   // 当前文件源声道数（isolate playing 事件回填；直通/UI 门控据此判定）。

@@ -298,6 +298,7 @@ struct Params {
     std::atomic<float>    spatial_headroll{0.0f};  /* 度 [-80,80] 头部侧倾 */
     std::atomic<float>    spatial_distance{0.0f};  /* [0,1] 虚拟源距离/空气吸收 */
     std::atomic<float>    spatial_late_send{0.0f}; /* [0,1] 双耳晚期混响送量 */
+    std::atomic<int32_t>  spatial_hrtf{0};      /* 1=使用用户导入 HRIR profile */
     /* 激励器（HPF 取高频 + tanh 谐波混回；drive 固定，只暴露 amount/hifreq） */
     std::atomic<int32_t>  exciter_enable{0};
     std::atomic<float>    exciter_amount{0.3f};  /* [0,1] */
@@ -937,6 +938,28 @@ float  spat_hist[kSpatHistLen];       // 早期反射历史（输入 mono 下混
 float  spat_late_buf[kSpatLateLines][kSpatLateMax];
 int    spat_late_pos[kSpatLateLines];
 float  spat_late_lp[kSpatLateLines];
+/* Phase 2：用户导入 HRIR（控制线程写 staging，音频块边界换入 active）。
+ * 32 个方向 × 128 tap × 双耳；不内置任何第三方数据。 */
+static constexpr int kHrtfMaxDirections = 32;
+static constexpr int kHrtfMaxTaps = 128;
+float  hrtf_stage_l[kHrtfMaxDirections][kHrtfMaxTaps];
+float  hrtf_stage_r[kHrtfMaxDirections][kHrtfMaxTaps];
+float  hrtf_stage_az[kHrtfMaxDirections];
+float  hrtf_stage_el[kHrtfMaxDirections];
+float  hrtf_dir_az[kHrtfMaxDirections];
+float  hrtf_dir_el[kHrtfMaxDirections];
+float  hrtf_l[kHrtfMaxDirections][kHrtfMaxTaps];
+float  hrtf_r[kHrtfMaxDirections][kHrtfMaxTaps];
+float  hrtf_hist[kSpatSpk][kHrtfMaxTaps];
+int    hrtf_hist_pos[kSpatSpk];
+std::atomic<int32_t> hrtf_active_count{0};
+std::atomic<int32_t> hrtf_active_taps{0};
+std::atomic<int32_t> hrtf_active_rate{0};
+std::atomic<int32_t> hrtf_stage_count{0};
+std::atomic<int32_t> hrtf_stage_taps{0};
+std::atomic<int32_t> hrtf_stage_rate{0};
+std::atomic<bool> hrtf_commit_req{false};
+std::atomic<bool> hrtf_clear_req{false};
     int    spat_hist_pos = 0;
     float  spat_pinna[2][2][4];           // [stage][ch] 反射总线 pinna 双 biquad
     float  spat_src_pinna[kSpatSpk][2][2][4]; // [源][耳][stage] 方向 pinna 状态
@@ -1123,8 +1146,6 @@ int spat_image_taps(float sample_rate, float room, float head,
                     SpatialImageTap* taps, int cap);
 void spatial_reset(auradsp_handle h);
 /* Phase 1c：空间组件自带的双耳晚期 FDN；send=0 时无处理。 */
-void spatial_late_process(auradsp_handle h, float fs, float send,
-                          float* out_l, float* out_r);
 void spatial_late_reset(auradsp_handle h);
 void spatial_process(auradsp_handle h, float* io, int frames);
 void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,

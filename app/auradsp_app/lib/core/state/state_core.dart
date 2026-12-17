@@ -601,6 +601,10 @@ extension StateCore on AppModel {
           spatialLateSend = v;
           break;
         }
+        if (id == ParamId.spatialHrtf) {
+          spatialHrtf = v != 0;
+          break;
+        }
         if (id == ParamId.exciterEnable) {
           exciterOn = v != 0;
           break;

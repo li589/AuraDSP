@@ -104,6 +104,46 @@ class _SpatialCard extends StatelessWidget {
             infoMessage: l.spatialLateSendInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
+          Text(
+            l.spatialHrtfTitle,
+            style: labelOf(p, color: p.text),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed:
+                    model.hrtfBusy ? null : () => _pickHrtf(context),
+                icon: const Icon(Icons.folder_open, size: 16),
+                label: Text(l.spatialHrtfImport),
+              ),
+              if (model.hrtfCount > 0)
+                TextButton(
+                  onPressed: model.clearHrtfProfile,
+                  child: Text(l.spatialHrtfClear),
+                ),
+            ],
+          ),
+          Text(
+            model.hrtfError != null
+                ? '${l.spatialHrtfError}: ${model.hrtfError}'
+                : (model.hrtfCount > 0
+                    ? l.spatialHrtfLoaded(
+                        model.hrtfName, model.hrtfCount, model.hrtfTaps)
+                    : l.spatialHrtfHint),
+            style: captionOf(p,
+                    color: model.hrtfError != null ? p.warning : p.textDim)
+                .copyWith(fontSize: 11.5),
+          ),
+          const SizedBox(height: 4),
+          _FxParamSwitchRow(
+            param: ParamRegistry.spatialHrtf,
+            model: model,
+            label: l.spatialHrtfUse,
+            infoMessage: l.spatialHrtfUseInfo,
+            enabled: model.spatialOn && model.hrtfCount > 0,
+          ),
+          const SizedBox(height: AuraSpace.sm),
           ParamSlider(
             param: ParamRegistry.spatialWidth,
             model: model,
@@ -202,6 +242,18 @@ class _SpatialCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _pickHrtf(BuildContext context) async {
+    final l = l10nOf(context);
+    final selected = await AuraPathPickerDialog.show(
+      context,
+      title: l.spatialHrtfImportTitle,
+      mode: ResourcePickMode.directory,
+      memorySlot: 'spatialHrtf',
+    );
+    if (!context.mounted || selected == null) return;
+    await model.importHrtfDirectory(selected);
   }
 }
 

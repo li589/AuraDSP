@@ -34,22 +34,23 @@ void spatial_late_reset(auradsp_handle h) {
     }
 }
 
-void spatial_late_process(auradsp_handle h, float fs, float send,
-                          float* out_l, float* out_r) {
-    if (!h || !out_l || !out_r) return;
+void spatial_late_prepare(float fs, float send, SpatialLateCtx* ctx) {
+    if (!ctx) return;
     send = spat_clampf(send, 0.0f, 1.0f);
-    if (send <= 0.001f) return;
-
-    int len[auradsp_handle_s::kSpatLateLines];
     for (int i = 0; i < auradsp_handle_s::kSpatLateLines; ++i) {
         int n = (int)(kLateDelayMs[i] * fs / 1000.0f + 0.5f);
         if (n < 8) n = 8;
         if (n >= auradsp_handle_s::kSpatLateMax)
             n = auradsp_handle_s::kSpatLateMax - 1;
-        len[i] = n;
+        ctx->len[i] = n;
     }
-    const float damp = 1.0f - expf(-2.0f * kSpatPi * kLateDampHz / fs);
-    const float in = send * 0.25f;
+    ctx->damp = 1.0f - expf(-2.0f * kSpatPi * kLateDampHz / fs);
+    ctx->in_gain = send * 0.25f;
+}
+
+void spatial_late_process(auradsp_handle h, const SpatialLateCtx& ctx,
+                          float* out_l, float* out_r) {
+    if (!h || !out_l || !out_r || ctx.in_gain <= 0.0f) return;
     const float outGain = 0.5f;
 
     // 每样本只推进一次：先读 4 线，再算双耳输出，最后写回反馈。
@@ -57,7 +58,8 @@ void spatial_late_process(auradsp_handle h, float fs, float send,
     for (int j = 0; j < auradsp_handle_s::kSpatLateLines; ++j) {
         const int p = h->spat_late_pos[j];
         y[j] = h->spat_late_buf[j][p];
-        h->spat_late_lp[j] += damp * (y[j] - h->spat_late_lp[j]);
+        h->spat_late_lp[j] +=
+            ctx.damp * (y[j] - h->spat_late_lp[j]);
         y[j] = h->spat_late_lp[j];
     }
     // 双耳输出：不同 Hadamard 行（第 0 行全正、第 1 行交替）。
@@ -71,10 +73,11 @@ void spatial_late_process(auradsp_handle h, float fs, float send,
         float fb = 0.0f;
         for (int k = 0; k < auradsp_handle_s::kSpatLateLines; ++k)
             fb += hadamard4(j, k) * y[k];
-        fb = fb * 0.5f * kLateFeedback + in;
+        fb = fb * 0.5f * kLateFeedback + ctx.in_gain;
         const int p = h->spat_late_pos[j];
         h->spat_late_buf[j][p] = fb;
-        if (++h->spat_late_pos[j] >= len[j]) h->spat_late_pos[j] = 0;
+        if (++h->spat_late_pos[j] >= ctx.len[j])
+            h->spat_late_pos[j] = 0;
     }
     *out_l += l * outGain;
     *out_r += r * outGain;
