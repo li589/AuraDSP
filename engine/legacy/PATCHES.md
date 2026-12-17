@@ -2247,10 +2247,45 @@ octaveSmooth 的归一化网格位置，不是 `idx*spectralRate`；按线性率
 归一化 FFT bin 位置。60Hz 在 CWT 的 idx≈19，线性换算成 ~1.7kHz，
 band0 参数不生效；1kHz/60Hz 都落入错误段。
 
-**修复**：`comp_bin_freq` 优先用 `octaveSmooth` 的 `lv1[idx] * fs/2`
-（`fs = spectralRate * fftLen / ovpCount`），Gammatone 用 `gmtFreq`；
-`noGridDownsampling` 时回退 `idx*spectralRate/32`。P1d scHpf 与 P2
-段映射共用该函数。
+**修复**：`comp_bin_freq` 优先用 `octaveSmooth` 的
+`lv1[idx] * procUpTo * fs / fftLen`（`fs = spectralRate * fftLen / ovpCount`），
+Gammatone 用 `gmtFreq`；`noGridDownsampling` 时回退 `idx*spectralRate/32`。
+P1d scHpf 与 P2 段映射共用该函数。
 
 **验收**：`dsp_boundary_compressor`（线性回退映射/活动快照）、
 `smoke_comp` 真实音频“60Hz 压缩、1kHz 通过”通过。
+
+## P-099 jdsp/Effects/dynamic.c — CWT 96k 段映射修正（2026-12-17）
+
+**根因**：`lv1[]` 按 `xLim=procUpTo` 归一化，不是按 `fs/2`。48k 下
+`procUpTo≈halfLen` 时原公式近似成立，96k 下 `procUpTo` 只有约一半，
+`lv1*fs/2` 会把 60Hz/1kHz 映射到一半频率，7 段整体错位。
+
+**修复**：`comp_bin_freq` 改为 `lv1*procUpTo*fs/fftLen`；新增 96k API
+音频回归（60Hz 压缩 / 1kHz 通过）。
+
+## P-100 jdsp/Effects/dynamic.c + test/smoke/smoke_comp.py — Sidechain HPF 硬门与音频断言（2026-12-17）
+
+**改动**：检波侧链高通从一阶幅频权重改为“低于 cutoff 的 bin 硬门 +
+高于 cutoff 一阶权重”，仍只作用检波；`smoke_comp` 新增 200Hz 截止下
+60Hz 通过、1kHz 仍压缩的真实音频断言。
+
+**边界**：分析窗泄漏到高频 bin 的能量仍是已知近似边界；硬门不是
+时域滤波，主音频路径不变。
+
+## P-101 engine_param_table.h — ASIO comp.bandpack（2026-12-17）
+
+**根因**：MB 开启且 50 段全部非默认时，逐键 ASIO 载荷会超过固定 cap。
+
+**改动**：新增 set-only `comp.bandpack`，单条
+`thr,ratio,attack,release,enable,solo,mute` ×7 传输；引擎解析并钳制，
+APO 仍使用 49 个标准槽（生成器 EXEMPT），UI/会话不变。新增
+“MB 全非默认无损装下”ASIO 测试。
+
+## P-102 出厂预设 attack/release 迁移（2026-12-17）
+
+**根因**：factory 生成器只写旧 `timeconstant`，深合并默认基线带入
+0.14 覆盖各预设 0.12/0.22/0.30。
+
+**修复**：`_compOverride` 同步写 `attack/release = timeconstant`，重生
+13 个 factory；P2 契约增加迁移断言。
