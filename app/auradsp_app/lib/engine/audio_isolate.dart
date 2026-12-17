@@ -1821,6 +1821,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 iCpA = idp(ParamId.compAttack),
                 iCpRel = idp(ParamId.compRelease),
                 iCpSc = idp(ParamId.compScHpf);
+            final iMb = idp('comp.mb_enable');
+            final iBT = List.generate(7, (i) => idp('comp.band${i + 1}.threshold'));
+            final iBR = List.generate(7, (i) => idp('comp.band${i + 1}.ratio'));
+            final iBA = List.generate(7, (i) => idp('comp.band${i + 1}.attack'));
+            final iBRel = List.generate(7, (i) => idp('comp.band${i + 1}.release'));
+            final iBE = List.generate(7, (i) => idp('comp.band${i + 1}.enable'));
+            final iBS = List.generate(7, (i) => idp('comp.band${i + 1}.solo'));
+            final iBM = List.generate(7, (i) => idp('comp.band${i + 1}.mute'));
             final iCpF = List.generate(7, (i) => idp('comp.freq${i + 1}'));
             final iCpGn = List.generate(7, (i) => idp('comp.gain${i + 1}'));
             final iArbE = idp(ParamId.arbmagEnable),
@@ -2077,6 +2085,28 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'compAttack': rdFloat(iCpA) ?? 0.14,
                 'compRelease': rdFloat(iCpRel) ?? 0.14,
                 'compScHpf': rdFloat(iCpSc) ?? 0.0,
+                'compMultiband': rdInt(iMb) ?? 0,
+                'compBandThresholds': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBT[i]) ?? -18.0,
+                ],
+                'compBandRatios': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBR[i]) ?? 4.0,
+                ],
+                'compBandAttacks': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBA[i]) ?? 0.14,
+                ],
+                'compBandReleases': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBRel[i]) ?? 0.14,
+                ],
+                'compBandEnables': [
+                  for (var i = 0; i < 7; i++) (rdInt(iBE[i]) ?? 1) != 0,
+                ],
+                'compBandSolos': [
+                  for (var i = 0; i < 7; i++) (rdInt(iBS[i]) ?? 0) != 0,
+                ],
+                'compBandMutes': [
+                  for (var i = 0; i < 7; i++) (rdInt(iBM[i]) ?? 0) != 0,
+                ],
                 'compFreqs': [
                   for (var i = 0; i < 7; i++)
                     rdFloat(iCpF[i]) ??

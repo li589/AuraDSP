@@ -411,6 +411,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compMultiband => 'Multiband compressor';
 
   @override
+  String get compMultibandUnsupported =>
+      'True multiband is not available in Android system effects yet; use desktop/Windows.';
+
+  @override
   String compBandLabel(int n) {
     return 'Band $n';
   }
@@ -423,6 +427,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compBandMute => 'Mute';
+
+  @override
+  String get compBandWeightIgnored =>
+      'Multiband mode uses per-band parameters; the single-band spectral weight graph is hidden.';
 
   @override
   String get compMix => 'Mix';

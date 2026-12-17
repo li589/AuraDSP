@@ -379,6 +379,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compMultiband => '真多段压缩';
 
   @override
+  String get compMultibandUnsupported => 'Android 系统音效暂不支持真多段；请在桌面/Windows 使用。';
+
+  @override
   String compBandLabel(int n) {
     return '频段 $n';
   }
@@ -391,6 +394,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compBandMute => '静音';
+
+  @override
+  String get compBandWeightIgnored => '多段模式使用每段独立参数；单段频谱权重图已隐藏。';
 
   @override
   String get compMix => '干湿比';

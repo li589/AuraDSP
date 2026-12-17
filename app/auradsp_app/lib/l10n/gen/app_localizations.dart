@@ -781,6 +781,12 @@ abstract class AppLocalizations {
   /// **'真多段压缩'**
   String get compMultiband;
 
+  /// No description provided for @compMultibandUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 系统音效暂不支持真多段；请在桌面/Windows 使用。'**
+  String get compMultibandUnsupported;
+
   /// No description provided for @compBandLabel.
   ///
   /// In zh, this message translates to:
@@ -804,6 +810,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'静音'**
   String get compBandMute;
+
+  /// No description provided for @compBandWeightIgnored.
+  ///
+  /// In zh, this message translates to:
+  /// **'多段模式使用每段独立参数；单段频谱权重图已隐藏。'**
+  String get compBandWeightIgnored;
 
   /// No description provided for @compMix.
   ///

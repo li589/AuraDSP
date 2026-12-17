@@ -389,6 +389,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compMultiband => 'マルチバンド圧縮';
 
   @override
+  String get compMultibandUnsupported =>
+      'Android のシステム音声では真のマルチバンドは未対応です。デスクトップ/Windows で使用してください。';
+
+  @override
   String compBandLabel(int n) {
     return 'バンド $n';
   }
@@ -401,6 +405,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compBandMute => 'ミュート';
+
+  @override
+  String get compBandWeightIgnored =>
+      'マルチバンドモードは各バンドの独立パラメータを使用し、単段のスペクトル重みグラフは非表示です。';
 
   @override
   String get compMix => 'ミックス';

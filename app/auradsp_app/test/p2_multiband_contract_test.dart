@@ -1,0 +1,65 @@
+// P2 专用契约：50 个多段参数在 engine / APO / Dart registry 三方一致。
+// 旧 param_contract_test 对程序化 compBandSpecs 采用临时过滤，本文件把
+// 49 条段参数和 comp.mb_enable 重新钉死。
+import 'dart:io';
+
+import 'package:auradsp_app/core/param_schema.dart';
+import 'package:auradsp_app/core/state.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+String _read(String rel) => File(rel).readAsStringSync();
+
+void main() {
+  test('engine table exposes 50 multiband ids', () {
+    final engine = _read('../../engine/engine_param_table.h');
+    expect(engine, contains('PARAM_BOOL("comp.mb_enable"'));
+    for (var b = 1; b <= 7; b++) {
+      for (final k in ['threshold', 'ratio', 'attack', 'release']) {
+        expect(engine, contains('"comp.band$b.$k"'));
+      }
+      for (final k in ['enable', 'solo', 'mute']) {
+        expect(engine, contains('"comp.band$b.$k"'));
+      }
+    }
+  });
+
+  test('APO v13 slots 350..399 are present in both generated products', () {
+    final h = _read('../../core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h');
+    final shared = _read('../../core/desktop/windows-drivers/03_system_apo/ApoShared.h');
+    final dart = _read('lib/engine/apo_param_index.dart');
+    expect(shared, contains('#define APO_PARAMS_VERSION 13u'));
+    expect(h, contains('APO_NUM_PARAM_COUNT 400'));
+    expect(dart, contains('const int kApoNumParamCount = 400;'));
+    expect(dart, contains("'comp.mb_enable': 350"));
+    expect(dart, contains("'comp.band7.mute': 399"));
+  });
+
+  test('Dart registry exposes exactly 49 band specs plus mb switch', () {
+    expect(ParamRegistry.compBandSpecs, hasLength(49));
+    expect(ParamRegistry.compMbEnable.id, 'comp.mb_enable');
+    expect(ParamRegistry.compMbEnable.defaultValue, false);
+    for (var b = 1; b <= 7; b++) {
+      final base = (b - 1) * 7;
+      expect(ParamRegistry.compBandSpecs[base].id, 'comp.band$b.threshold');
+      expect(ParamRegistry.compBandSpecs[base + 1].id, 'comp.band$b.ratio');
+      expect(ParamRegistry.compBandSpecs[base + 2].id, 'comp.band$b.attack');
+      expect(ParamRegistry.compBandSpecs[base + 3].id, 'comp.band$b.release');
+      expect(ParamRegistry.compBandSpecs[base + 4].id, 'comp.band$b.enable');
+      expect(ParamRegistry.compBandSpecs[base + 5].id, 'comp.band$b.solo');
+      expect(ParamRegistry.compBandSpecs[base + 6].id, 'comp.band$b.mute');
+    }
+  });
+
+  test('AppModel defaults are MB-off with seven neutral bands', () {
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    expect(m.compMultiband, isFalse);
+    expect(m.compBandThresholds, everyElement(-18.0));
+    expect(m.compBandRatios, everyElement(4.0));
+    expect(m.compBandAttacks, everyElement(0.14));
+    expect(m.compBandReleases, everyElement(0.14));
+    expect(m.compBandEnables, everyElement(true));
+    expect(m.compBandSolos, everyElement(false));
+    expect(m.compBandMutes, everyElement(false));
+  });
+}

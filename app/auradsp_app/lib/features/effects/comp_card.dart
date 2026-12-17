@@ -64,6 +64,9 @@ class _CompressorCardState extends State<_CompressorCard> {
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
+    // Android SystemFxBridge 只有 3 段平台 MBC，P2 真多段不可用；桌面/APO 支持。
+    final supportsMultiband =
+        defaultTargetPlatform != TargetPlatform.android;
 
     return SectionCard(
       // 语义 key（S2）：测试按 key 定位卡片，文案随 l10n 变化不影响。
@@ -230,6 +233,7 @@ class _CompressorCardState extends State<_CompressorCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // P2：真多段开关与 7 段独立参数。
+                if (supportsMultiband) ...[
                 Row(
                   children: [
                     Expanded(
@@ -314,8 +318,14 @@ class _CompressorCardState extends State<_CompressorCard> {
                     const Divider(height: AuraSpace.md),
                   ],
                 ],
+                ] else
+                  Text(
+                    l.compMultibandUnsupported,
+                    style: captionOf(p, color: p.textDim),
+                  ),
                 const SizedBox(height: AuraSpace.md),
                 // 1. 频带权重（频谱压缩量；全局 threshold/ratio 的逐段缩放）
+                if (!model.compMultiband) ...[
                 Row(
                   children: [
                     Expanded(
@@ -399,6 +409,11 @@ class _CompressorCardState extends State<_CompressorCard> {
                   style: captionOf(p, color: p.textDim),
                 ),
                 const SizedBox(height: AuraSpace.md),
+                ] else
+                  Text(
+                    l.compBandWeightIgnored,
+                    style: captionOf(p, color: p.textDim),
+                  ),
                 // 2. 分析颗粒度模式 (Granularity)
                 Tooltip(
                   message: [
