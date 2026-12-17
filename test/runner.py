@@ -69,6 +69,8 @@ _inject_artifacts()
 # PLATFORM_WINDOWS；能在 Linux 跑通的既有 smoke，从 PLATFORM_WINDOWS 摘除即可。
 PLATFORM_ANY = {
     "smoke_platform_isolation.py",
+    # T11（2026-12-17）：整脚本 SKIP=exit 2 与 runner 计数契约。
+    "smoke_skip_contract.py",
     # T8（2026-12-17）：扫描/预检宿主隔离源码契约（跨平台可跑）。
     "smoke_plugin_scan_host_isolation.py",
     # T10（2026-12-17）：链顺序三缓冲源码契约（跨平台可跑）。
@@ -834,6 +836,8 @@ def _run_timed(cmd, timeout_s, cwd=ROOT_DIR):
 smoke_files = [
     # T10（2026-12-17）：链顺序三缓冲/块首一致读取源码契约。
     "smoke_chain_order_atomic.py",
+    # T11（2026-12-17）：整脚本 SKIP=exit 2 与 runner 计数契约。
+    "smoke_skip_contract.py",
     "smoke_convolver_spectrum.py",
     "smoke_chain_meter.py",
     "smoke_convolver.py",
@@ -1412,9 +1416,24 @@ def run_smoke_tests(only=None, timeout_s=None):
         else:
             rc, timed_out = _run_timed(
                 [sys.executable, path], smoke_timeout)
-        if timed_out or rc != 0:
+        if timed_out:
             print(f"[FAIL] {sf} " + ("timeout" if timed_out
                                      else f"returned code {rc}"))
+            failed += 1
+            all_pass = False
+            if ui:
+                ui.advance()
+                ui.log(f"[FAIL] {sf} (rc={rc})")
+        elif rc == 2:
+            # T11（2026-12-17，owner 裁定 B）：整脚本跳过 = exit 2。
+            print(f"[SKIP] {sf} (rc=2)")
+            skipped += 1
+            skipped_files.append(sf)
+            if ui:
+                ui.advance()
+                ui.log(f"[SKIP] {sf} (rc=2)")
+        elif rc != 0:
+            print(f"[FAIL] {sf} returned code {rc}")
             failed += 1
             all_pass = False
             if ui:
@@ -1427,7 +1446,10 @@ def run_smoke_tests(only=None, timeout_s=None):
                 ui.advance()
                 ui.log(f"[PASS] {sf}")
     print("\n========================================")
-    if all_pass:
+    all_skipped = failed == 0 and passed == 0 and skipped > 0
+    if all_skipped:
+        print("  ALL SMOKE TESTS SKIPPED              ")
+    elif all_pass:
         print("  ALL SMOKE TESTS PASSED [100%]        ")
     else:
         print("  SOME SMOKE TESTS FAILED!             ")
@@ -1439,6 +1461,9 @@ def run_smoke_tests(only=None, timeout_s=None):
         ui.done(all_pass and not cancelled_run,
                 "用户取消" if cancelled_run else
                 f"PASS {passed} | SKIP {skipped} | FAIL {failed}")
+    if failed == 0 and passed == 0 and skipped > 0:
+        print("  ALL SMOKE TESTS SKIPPED")
+        return 2
     return 0 if all_pass else 1
 
 

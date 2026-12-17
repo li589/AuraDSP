@@ -427,6 +427,10 @@ def cmd_verify(reg: dict) -> int:
             rc = fn()
         except SystemExit as e:  # 子命令可能 sys.exit
             rc = e.code if isinstance(e.code, int) else 1
+        # T11：smoke 全跳过（rc=2）不是失败；runner 已把每项计入 SKIPPED。
+        if rc == 2 and title == "smoke":
+            print(f"  SKIP {title}（整脚本跳过，见 runner 汇总）")
+            continue
         if rc != 0:
             failed.append(title)
 

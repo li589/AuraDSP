@@ -166,7 +166,7 @@ def main():
 
     if checked == 0:
         print("[SKIP] 本机无可用插件，元数据一致性测试跳过（不视为失败）")
-        return 0
+        return 2
 
     if failures:
         print(f"\n[FAIL] {len(failures)} 项不一致：")

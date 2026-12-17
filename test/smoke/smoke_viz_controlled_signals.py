@@ -115,7 +115,7 @@ def main():
     lib_path = find_engine_lib()
     if not os.path.isfile(lib_path):
         print("SKIP: native engine artifact not found: %s" % lib_path)
-        return 0
+        return 2
 
     dll = ctypes.CDLL(lib_path)
     dll.auradsp_create.restype = ctypes.c_void_p

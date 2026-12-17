@@ -86,7 +86,7 @@ def main():
         simple = ctypes.CDLL("libpulse-simple.so.0")
     except OSError as e:
         print(f"SKIP: libpulse 不可用（{e}）")
-        return 0
+        return 2
     simple.pa_simple_new.restype = ctypes.c_void_p
     simple.pa_simple_new.argtypes = [
         ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int,
@@ -107,7 +107,7 @@ def main():
     module_id = load_null_sink()
     if not module_id:
         print("SKIP: 无法创建私有 null-sink（pactl 不可用或加载失败）")
-        return 0
+        return 2
 
     spec = SampleSpec(PA_SAMPLE_FLOAT32LE, RATE, CHANNELS)
     attr = BufferAttr(0xFFFFFFFF, BUFFER_FRAMES * 4 * CHANNELS,

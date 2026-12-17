@@ -46,11 +46,11 @@ BACKFILL_TIMEOUT_S = 40.0
 bpath = next((p for p in BRIDGE_CANDS if p and os.path.exists(p)), None)
 if not bpath:
     print("SKIP（桥 DLL 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 ppath = next((p for p in PLUGIN_CANDS if os.path.exists(p)), None)
 if not ppath:
     print("SKIP（Ozone 12 未安装）")
-    sys.exit(0)
+    sys.exit(2)
 
 b = ctypes.CDLL(bpath)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -119,7 +119,7 @@ rc = b.vb_detect(buf, 2048)
 det = json.loads(buf.value.decode("utf-8", "replace")) if rc > 0 else {}
 if not det.get("found", False):
     print("SKIP（Voicemeeter 未安装）")
-    sys.exit(0)
+    sys.exit(2)
 
 ENG = EA.resolve_engine_lib()
 if not os.path.exists(ENG):

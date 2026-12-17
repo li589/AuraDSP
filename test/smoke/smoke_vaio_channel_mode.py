@@ -48,7 +48,7 @@ if _env_bridge and not os.path.isfile(_env_bridge):
 path = next((p for p in CANDS if os.path.exists(p)), None)
 if not path:
     print("SKIP（auravaio_bridge.dll 不存在，未构建 windows-drivers）")
-    sys.exit(0)
+    sys.exit(2)
 
 print(f"[SMOKE_VAIO_CHANNEL_MODE] Using bridge: {path}")
 

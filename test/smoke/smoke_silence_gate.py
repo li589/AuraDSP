@@ -234,7 +234,7 @@ def engine_case_env(lib, name, env, probe_amp, expect_nonzero):
 def main():
     if not os.path.isfile(ENGINE):
         print(f'SKIP  engine dll not found: {ENGINE}')
-        return 0
+        return 2
     run_bridge_state_machine()
     lib = load_engine()
     engine_case_default(lib)

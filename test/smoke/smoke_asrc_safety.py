@@ -224,7 +224,7 @@ def main():
     dll_path = os.environ.get("AURADSP_ENGINE_DLL") or find_engine_lib()
     if not os.path.isfile(dll_path):
         print(f"SKIP (engine artifact not found: {dll_path})")
-        return 0
+        return 2
 
     failures = 0
     proc = subprocess.run(

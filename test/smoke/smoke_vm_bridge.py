@@ -27,7 +27,7 @@ path = resolve_artifact_or_fail(
     label="auravm_bridge.dll")
 if not path:
     print("SKIP（桥 DLL 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 b = ctypes.CDLL(path)
 # 2026-10-30 过渡期清理：公共面只导出 ab_*，测试沿用旧名做局部别名。
@@ -75,14 +75,14 @@ det = json.loads(buf.value.decode("utf-8", "replace")) if rc > 0 else {}
 check("detect", det.get("found", False), det.get("editionName", ""))
 if not det.get("found", False):
     print("SKIP（Voicemeeter 未安装）")
-    sys.exit(0)
+    sys.exit(2)
 
 # 引擎走绝对路径（smoke 进程是 python，DLL 搜索序找不到引擎，必须显式给；
 # app 内则由 isolate 传 loadedPath，同样显式）。
 ENG = resolve_engine_lib(platform="windows")
 if not ENG:
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 rc = b.vb_start(ENG.encode("utf-8"), b"")
 if rc == 1:
     print("NOTE out-slot-busy（让路，不断言）")

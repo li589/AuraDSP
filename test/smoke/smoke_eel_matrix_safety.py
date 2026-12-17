@@ -430,7 +430,7 @@ def main():
         return 2
     if not DLL:
         print("SKIP（auradsp_engine.dll 不存在）")
-        return 0
+        return 2
 
     failures = []
     env = os.environ.copy()

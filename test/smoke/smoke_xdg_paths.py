@@ -33,7 +33,7 @@ def check(cond, msg):
 def main():
     if not os.path.isfile(PROFILE) or not os.path.isfile(CONFIG):
         print("SKIP xdg_paths: app sources missing")
-        return 0
+        return 2
     profile = open(PROFILE, encoding="utf-8").read()
     config = open(CONFIG, encoding="utf-8").read()
 

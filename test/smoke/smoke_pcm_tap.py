@@ -48,7 +48,7 @@ def main() -> int:
     lib = resolve_engine_lib()
     if not lib:
         print("  SKIP 引擎产物缺失（未构建），按仓库惯例跳过")
-        return 0
+        return 2
     dll = ctypes.CDLL(lib)
     if not hasattr(dll, "auradsp_pcm_read"):
         check(False, "auradsp_pcm_read 导出存在")

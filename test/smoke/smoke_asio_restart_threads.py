@@ -41,7 +41,7 @@ CANDS = [p for p in CANDS if p]
 path = next((p for p in CANDS if os.path.exists(p)), None)
 if not path:
     print("SKIP（auraasio_bridge.dll 不存在，未构建 windows-drivers）")
-    sys.exit(0)
+    sys.exit(2)
 
 b = ctypes.CDLL(path)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -103,12 +103,12 @@ def run_in_thread(fn):
 drivers = detect()
 if not drivers:
     print("SKIP（本机无 ASIO 驱动注册）")
-    sys.exit(0)
+    sys.exit(2)
 
 ENG = EA.resolve_engine_lib()
 if not os.path.exists(ENG):
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 PREF = ["FL Studio ASIO", "Voicemeeter Virtual ASIO"]
 ordered = [d for name in PREF for d in drivers if d.get("name") == name]

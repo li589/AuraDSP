@@ -29,7 +29,7 @@ path = resolve_artifact_or_fail(
     label="auraasio_bridge.dll")
 if not path:
     print("SKIP（auraasio_bridge.dll 不存在，未构建 windows-drivers）")
-    sys.exit(0)
+    sys.exit(2)
 
 b = ctypes.CDLL(path)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -92,12 +92,12 @@ drivers = detect()
 check("detect 返回非空", len(drivers) > 0, f"n={len(drivers)}")
 if not drivers:
     print("SKIP（本机无 ASIO 驱动注册）")
-    sys.exit(0)
+    sys.exit(2)
 
 ENG = resolve_engine_lib(platform="windows")
 if not ENG:
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 # 多声道需 in/out>=6：优先 VM Virtual ASIO（8ch）；FL Studio（2/2）作反例排在后面。
 PREF = ["Voicemeeter Virtual ASIO", "Voicemeeter Virtual ASIO x64"]
@@ -122,7 +122,7 @@ for d in ordered:
     b.asio_stop()
 if started is None:
     print("SKIP（无 in/out>=6 的 ASIO 驱动，多声道不可测）")
-    sys.exit(0)
+    sys.exit(2)
 
 check("6ch start rc==0", True, f"driver={started['name']}")
 time.sleep(2)

@@ -39,6 +39,7 @@ SMOKE_DIR = os.path.join(ROOT, "test", "smoke")
 # 非门禁的共用 helper（被 smoke import，本身不执行断言）。
 HELPERS = {
     "_tmpcleanup.py",    # 临时目录健壮清理
+    "_skip.py",          # T11 整脚本跳过 helper（不执行断言）
     "bridge_compat.py",  # 桥旧前缀别名兼容层
     "state_source.py",   # AppModel 状态库合并读取器
 }

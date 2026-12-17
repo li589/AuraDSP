@@ -75,7 +75,7 @@ def main() -> int:
         return 0
     if not pathlib.Path(bridge).is_file():
         print(f"SKIP: 找不到桥 {bridge}")
-        return 0
+        return 2
 
     os.add_dll_directory(os.path.abspath(sdk_bin))
     dll = ctypes.CDLL(os.path.abspath(bridge))
@@ -94,7 +94,7 @@ def main() -> int:
     files = sorted(MILK.rglob("*.milk"))
     if not files:
         print(f"SKIP: {MILK} 下没有预设")
-        return 0
+        return 2
 
     fails: list[str] = []
     print(f"[milkdrop-render] 逐个用全新实例加载 {len(files)} 个预设")

@@ -16,7 +16,7 @@ if result.stderr:
 if result.returncode == 77:
     # T12：缺夹具时 exe 用 77 表达整脚本跳过（供 CTest SKIP_RETURN_CODE）。
     print("SKIP  plugin chain fixture absent")
-    sys.exit(0)
+    sys.exit(2)
 if result.returncode != 0:
     print(f"FAIL  test_plugin_chain exited {result.returncode}")
     sys.exit(result.returncode)

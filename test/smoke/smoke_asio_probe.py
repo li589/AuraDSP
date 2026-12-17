@@ -68,7 +68,7 @@ def main():
     if not os.path.exists(EXE):
         print('NOTE  asio_probe.exe 不存在（未构建 windows-drivers），跳过')
         print('asio_probe: SKIPPED (not built)')
-        return 0
+        return 2
     if sys.platform != 'win32':
         print('NOTE  非 Windows，跳过')
         return 0

@@ -85,7 +85,7 @@ def main():
     dll_path = find_engine_dll()
     if not dll_path:
         print('[SKIP] auradsp_engine.dll 未找到（先构建 core/desktop/windows）')
-        return 0
+        return 2
     print(f'Engine DLL: {dll_path}')
     lib = ctypes.CDLL(dll_path)
 
@@ -360,7 +360,7 @@ def main():
         print(f'\nWARNED ({len(warns)}): {warns}')
     if verified == 0:
         print('[SKIP] 本机未安装任何目标插件，跳过（退出 0）')
-        return 0
+        return 2
     if skipped:
         print(f'\nPARTIAL: {verified} target plugin(s) verified; '
               f'not installed: {skipped}')

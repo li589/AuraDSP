@@ -86,7 +86,7 @@ def main():
     lib_path = find_engine_lib()
     if not os.path.isfile(lib_path):
         print(f"SKIP: 引擎产物不存在（{lib_path}），先构建 Linux 引擎")
-        return 0
+        return 2
     expected = parse_def_exports(os.path.join(ROOT, "engine",
                                               "auradsp_engine.def"))
     actual = elf_dynsym_names(lib_path)

@@ -182,7 +182,7 @@ def main():
         print(f"  [SKIP] {fmt} bus test plugin not installed")
     if not present:
         print("[SKIP] no bus test plugin installed")
-        return 0
+        return 2
     if not os.path.exists(DLL_PATH):
         print(f"[FAIL] bus plugin installed but engine DLL missing: {DLL_PATH}")
         return 1

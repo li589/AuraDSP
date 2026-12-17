@@ -38,7 +38,7 @@ if ENV:
 path = next((p for p in CANDS if os.path.exists(p)), None)
 if not path:
     print("SKIP（桥 DLL 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 b = ctypes.CDLL(path)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -97,7 +97,7 @@ rc = b.vb_detect(buf, 2048)
 det = json.loads(buf.value.decode("utf-8", "replace")) if rc > 0 else {}
 if not det.get("found", False):
     print("SKIP（Voicemeeter 未安装）")
-    sys.exit(0)
+    sys.exit(2)
 
 ENG = EA.resolve_engine_lib()
 rc = b.vb_start(ENG.encode("utf-8"), b"")

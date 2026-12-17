@@ -79,7 +79,7 @@ def _bridge_path():
 def main():
     if not os.environ.get("DISPLAY"):
         print("SKIP: DISPLAY 未设置（需 Xvfb 或桌面会话）")
-        return 0
+        return 2
     path = _bridge_path()
     if not path:
         print("SKIP: 未找到 auradsp_projectm_bridge.so"

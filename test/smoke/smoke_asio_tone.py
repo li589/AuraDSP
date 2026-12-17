@@ -60,7 +60,7 @@ def main():
     if not os.path.exists(EXE):
         print('NOTE  asio_tone.exe 不存在（未构建 windows-drivers），跳过')
         print('asio_tone: SKIPPED (not built)')
-        return 0
+        return 2
     if sys.platform != 'win32':
         print('NOTE  非 Windows，跳过')
         return 0
@@ -69,7 +69,7 @@ def main():
     if driver is None:
         print('NOTE  本机无可用 ASIO 驱动，发声断言跳过')
         print('asio_tone: SKIPPED (no openable driver)')
-        return 0
+        return 2
     print('      选定驱动:', driver)
 
     seconds = 3.0

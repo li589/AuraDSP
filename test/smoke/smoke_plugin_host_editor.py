@@ -35,7 +35,7 @@ def check(cond, msg):
 # 插件已安装但引擎 DLL 缺失是已安装失败（FAIL），两者不可混。
 if not os.path.exists(PLUGIN_PATH):
     print(f"[SKIP] Pro-Q 4 not installed: {PLUGIN_PATH}")
-    sys.exit(0)
+    sys.exit(2)
 if not os.path.isfile(DLL_PATH):
     print(f"[FAIL] Pro-Q 4 installed but engine DLL missing: {DLL_PATH}")
     sys.exit(1)
