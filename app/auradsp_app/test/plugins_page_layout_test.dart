@@ -90,5 +90,14 @@ void main() {
     expect(tester.takeException(), isNull,
         reason: '加载插件后 Hero 不得因 Wrap 内 Spacer 抛类型错误');
     expect(find.textContaining('Auto-Tune EFX+'), findsWidgets);
+    // 布局诉求：stage 组在左，A/B 预设条在右（宽屏 Row）。
+    final stageLabel = find.text('Signal-chain insert stage:');
+    expect(stageLabel, findsOneWidget);
+    expect(tester.getTopLeft(stageLabel).dx, lessThan(250),
+        reason: '信号链插入阶段应左对齐');
+    final abA = find.text('A');
+    expect(abA, findsWidgets);
+    expect(tester.getTopLeft(abA.last).dx, greaterThan(800),
+        reason: 'A/B 预设条应右对齐');
   });
 }
