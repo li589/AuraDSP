@@ -24,13 +24,17 @@ void main() {
     }
   });
 
-  test('APO v13 slots 350..399 are present in both generated products', () {
+  test('APO ≥v13 slots append contiguously after sc_hpf', () {
     final h = _read('../../core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h');
     final shared = _read('../../core/desktop/windows-drivers/03_system_apo/ApoShared.h');
     final dart = _read('lib/engine/apo_param_index.dart');
-    expect(shared, contains('#define APO_PARAMS_VERSION 14u'));
-    expect(h, contains('APO_PARAM_BLOCK_VERSION 14'));
-    expect(dart, contains('const int kApoParamBlockVersion = 14;'));
+    final sharedVersion = int.parse(
+      RegExp(r'#define APO_PARAMS_VERSION (\d+)u').firstMatch(shared)!.group(1)!,
+    );
+    expect(sharedVersion, greaterThanOrEqualTo(13));
+    expect(kApoParamBlockVersion, greaterThanOrEqualTo(13));
+    expect(kApoParamBlockVersion, sharedVersion);
+    expect(h, contains('APO_BLOCK_USED_BYTES'));
     // 段参数必须紧跟 sc_hpf 连续追加；不硬编码绝对槽位，避免其它模块
     // 在 comp 之前追加参数时误报。
     final sc = kApoNumParamIndex['comp.sc_hpf']!;

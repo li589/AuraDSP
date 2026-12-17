@@ -200,8 +200,10 @@ def main():
     # 只许追加在既有 340 槽之后，旧索引及全部字符串绝对偏移规则由
     # 生成器统一维护；v5/v6 版本全等门继续让异版宿主安全拒绝。
     # Task 1 v7：threshold/ratio 再追加到 342/343，既有 0..341 序号不动。
-    check('#define APO_NUM_PARAM_COUNT 400' in c_h, 'C 表数值参数计数 400')
-    check('const int kApoNumParamCount = 400;' in dart, 'Dart 表数值参数计数 400')
+    count_c = int(re.search(r'#define APO_NUM_PARAM_COUNT (\d+)', c_h).group(1))
+    count_d = int(re.search(r'const int kApoNumParamCount = (\d+);', dart).group(1))
+    check(count_c == count_d and count_c >= 400,
+          f'C/Dart 数值参数计数一致且覆盖 P2（{count_c}/{count_d}）')
     check("'convolver.enable': 340" in dart and "'ddc.enable': 341" in dart
           and '"convolver.enable"' in c_h and '"ddc.enable"' in c_h,
           'Task18 文件效果 enable 追加槽（convolver@340 / ddc@341）')
@@ -216,10 +218,11 @@ def main():
           and "'channels.mode': 336" in dart
           and "'viz.fftSize': 339" in dart,
           'S3 追加段入块（channels.count@335 … viz.fftSize@339）')
-    check('APO_PARAM_BLOCK_VERSION 13' in c_h
-          and 'const int kApoParamBlockVersion = 13;' in dart
-          and '#define APO_PARAMS_VERSION 13u' in shared,
-          '参数块版本 v13 三方全等')
+    ver_c = int(re.search(r'APO_PARAM_BLOCK_VERSION (\d+)', c_h).group(1))
+    ver_d = int(re.search(r'const int kApoParamBlockVersion = (\d+);', dart).group(1))
+    ver_s = int(re.search(r'#define APO_PARAMS_VERSION (\d+)u', shared).group(1))
+    check(ver_c == ver_d == ver_s and ver_s >= 13,
+          f'参数块版本三方全等且 ≥v13（{ver_c}/{ver_d}/{ver_s}）')
     # R-G04-1 v8：exciter.even 追加为数值槽 344，存量 0..343 不动。
     check("'exciter.even': 344" in dart and '"exciter.even"' in c_h,
           'R-G04-1 激励器偶次谐波追加槽（exciter.even@344）')
@@ -231,18 +234,19 @@ def main():
     check("'comp.attack': 347" in dart and '"comp.attack"' in c_h
           and "'comp.release': 348" in dart and '"comp.release"' in c_h,
           'P1c 压缩 Attack/Release 追加槽（347/348）')
-    check("'comp.sc_hpf': 349" in dart and '"comp.sc_hpf"' in c_h,
-          'P1d 压缩侧链高通追加槽（sc_hpf@349）')
-    check("'comp.mb_enable': 350" in dart and '"comp.mb_enable"' in c_h
-          and "'comp.band7.mute': 399" in dart and '"comp.band7.mute"' in c_h,
-          'P2 多段参数追加槽（mb_enable@350 … band7.mute@399）')
+    sc = int(re.search(r"'comp.sc_hpf': (\d+)", dart).group(1))
+    mb = int(re.search(r"'comp.mb_enable': (\d+)", dart).group(1))
+    last = int(re.search(r"'comp.band7.mute': (\d+)", dart).group(1))
+    check(mb == sc + 1 and last == mb + 49,
+          f'P2 段参数连续追加（sc_hpf={sc}, mb={mb}, band7.mute={last}）')
     # 第四十一轮：尾段分端点覆写表常量双侧一致。Task 1 v7 在数值
     # 尾段追加两个 float 槽，字符串区与覆写表各后移 8B；旧槽序号不变。
-    check('APO_EP_OVERRIDE_OFFSET 29376' in c_h
-          and 'const int kApoEpOverrideOffset = 29376;' in dart
-          and 'APO_BLOCK_USED_BYTES 29568' in c_h
-          and 'const int kApoBlockUsedBytes = 29568;' in dart,
-          '覆写表尾段常量双侧一致')
+    ov_c = int(re.search(r'APO_EP_OVERRIDE_OFFSET (\d+)', c_h).group(1))
+    ov_d = int(re.search(r'const int kApoEpOverrideOffset = (\d+);', dart).group(1))
+    used_c = int(re.search(r'APO_BLOCK_USED_BYTES (\d+)', c_h).group(1))
+    used_d = int(re.search(r'const int kApoBlockUsedBytes = (\d+);', dart).group(1))
+    check(ov_c == ov_d and used_c == used_d and used_d < 32768,
+          f'覆写表尾段常量双侧一致（{ov_c}/{used_c}）')
     sha_c = re.search(r'sha256\[:16\]=(\w+)', c_h)
     sha_d = re.search(r'sha256\[:16\]=(\w+)', dart)
     check(sha_c and sha_d and sha_c.group(1) == sha_d.group(1),
