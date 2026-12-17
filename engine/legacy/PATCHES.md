@@ -2234,6 +2234,23 @@ attack/release/enable/solo/mute。
 断言；`smoke_comp` MB 默认/roundtrip；`smoke_apo_param_layout` v13/400；
 `param_contract` 25 项全绿。
 
-**残留风险**：真实音频 smoke 中 MB 开关置 1 后 60Hz/1kHz 仍输出 0.5，
-与 detector 级 `CompressorDetectorGainDb` 断言不一致——MB 音频路径激活
-仍未证实；P2 不得视为可发布完成。
+**残留风险（已修复）**：真实音频 smoke 发现 CWT 的 `idx` 是
+octaveSmooth 的归一化网格位置，不是 `idx*spectralRate`；按线性率换算会
+把 60Hz 映射到 1.7kHz、整段错位。已由 P-098 修复，60Hz/1kHz 分带 smoke
+通过。
+
+## P-098 jdsp/Effects/dynamic.c — CWT/STFT 段映射频率修复（2026-12-17）
+
+**根因**：CWT/STFT（tfresolution 0..2）的 `CompressorBandIndex` /
+`comp_detector_db` 把 smallGrid `idx` 当成 `idx*spectralRate`；实际
+`smallGridSize` 来自 `ShrinkGridSpectralInterpolator`，其 `lv1[]` 是
+归一化 FFT bin 位置。60Hz 在 CWT 的 idx≈19，线性换算成 ~1.7kHz，
+band0 参数不生效；1kHz/60Hz 都落入错误段。
+
+**修复**：`comp_bin_freq` 优先用 `octaveSmooth` 的 `lv1[idx] * fs/2`
+（`fs = spectralRate * fftLen / ovpCount`），Gammatone 用 `gmtFreq`；
+`noGridDownsampling` 时回退 `idx*spectralRate/32`。P1d scHpf 与 P2
+段映射共用该函数。
+
+**验收**：`dsp_boundary_compressor`（线性回退映射/活动快照）、
+`smoke_comp` 真实音频“60Hz 压缩、1kHz 通过”通过。

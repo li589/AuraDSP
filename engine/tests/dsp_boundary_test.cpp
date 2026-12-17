@@ -958,7 +958,8 @@ void test_compressor() {
     const double bands[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
     for (int i = 0; i < 7; ++i) cm->freq2[i + 1] = bands[i];
     cm->tfresolution = 1;
-    cm->spectralRate = 100.0f;
+    cm->spectralRate = 3200.0f;
+    cm->noGridDownsampling = 1; // 测试用线性网格，避免未初始化的 octaveSmooth
     Check(CompressorBandIndex(cm.get(), 0) == 0, "band index at DC is band 0");
     Check(CompressorBandIndex(cm.get(), 1) == 1, "100Hz bin is band 1");
     Check(CompressorBandIndex(cm.get(), 2) == 1, "200Hz bin stays band 1");

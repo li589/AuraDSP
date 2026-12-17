@@ -261,17 +261,37 @@ static inline float comp_time_fac(float timeSec, float rate)
 	return (float)(1.0 - exp(-1.0 / (timeSec * rate)));
 }
 
+/* CWT/STFT 的 DREmult 网格频率 = idx * fs/fftLen * 0.25；ovpCount=8 时
+ * 恰为 spectralRate/32。不能直接用 spectralRate（那会把 60Hz 映射到
+ * 1.7kHz，P2 真多段会整段错位）。tf=3 的 Gammatone 用 gmtFreq。 */
+static inline float comp_bin_freq(const FFTCompander *cm, unsigned int idx)
+{
+	if (cm->tfresolution >= 3 && idx < DYN_BANDS_GAMMATONE)
+		return cm->gmtFreq[idx];
+	if (!cm->noGridDownsampling && cm->octaveSmooth) {
+		unsigned int lpLen = *((unsigned int *)(cm->octaveSmooth +
+		                     sizeof(unsigned int) + sizeof(float)));
+		const float *lv1 = (const float *)(cm->octaveSmooth +
+		                     sizeof(unsigned int) + sizeof(float) +
+		                     sizeof(unsigned int) + (lpLen << 1) * sizeof(unsigned int) +
+		                     lpLen * sizeof(float));
+		if (idx < lpLen + 3 && cm->ovpCount > 0) {
+			const float fs = cm->spectralRate * (float)cm->fftLen /
+			                 (float)cm->ovpCount;
+			/* lv1 是归一化 FFT bin 位置（0..1），乘 fs/2 得 Hz。 */
+			return lv1[idx] * fs * 0.5f;
+		}
+	}
+	return (float)idx * cm->spectralRate / 32.0f;
+}
+
 /* [PATCHED-AuraDSP P-095] 检波侧链高通：只衰减低频检波电平，
  * 主音频路径不变。一阶幅频 |H(f)| = f / sqrt(f^2 + fc^2)。 */
 static inline float comp_detector_db(const FFTCompander *cm, unsigned int idx,
                                      float detectorDb)
 {
 	if (cm->scHpf <= 0.0f) return detectorDb;
-	/* tfr=3 走 Gammatone 带，idx 是频带号，必须用 gmtFreq[] 的实际中心频率；
-	 * 其余路径是 FFT bin，按 bin 间隔换算。 */
-	const float f = (cm->tfresolution >= 3 && idx < DYN_BANDS_GAMMATONE)
-	                    ? cm->gmtFreq[idx]
-	                    : (float)idx * cm->spectralRate;
+	const float f = comp_bin_freq(cm, idx);
 	const float fc = cm->scHpf;
 	const float w = f / sqrtf(f * f + fc * fc);
 	return detectorDb + mag2db(w);
@@ -282,9 +302,7 @@ static inline float comp_detector_db(const FFTCompander *cm, unsigned int idx,
 int CompressorBandIndex(const FFTCompander *cm, unsigned int idx)
 {
 	if (!cm) return 6;
-	const float f = (cm->tfresolution >= 3 && idx < DYN_BANDS_GAMMATONE)
-	                    ? cm->gmtFreq[idx]
-	                    : (float)idx * cm->spectralRate;
+	const float f = comp_bin_freq(cm, idx);
 	for (int b = 0; b < 7; ++b)
 		if (f <= cm->freq2[b + 1]) return b;
 	return 6;

@@ -227,6 +227,25 @@ _, p_dry = run_sine(1000.0, 0.5, blocks=80)
 check('mix=0 keeps dry signal (+-2%)', abs(p_dry - 0.5) / 0.5 < 0.02,
       'peak=%.4f' % p_dry)
 set_f('comp.mix', 1.0)
+set_i('comp.mb_enable', 1)
+for b in range(1, 8):
+    set_i('comp.band%d.enable' % b, 1)
+    set_i('comp.band%d.solo' % b, 0)
+    set_i('comp.band%d.mute' % b, 0)
+set_f('comp.band1.threshold', -48.0)
+set_f('comp.band1.ratio', 20.0)
+for b in range(2, 8):
+    set_f('comp.band%d.threshold' % b, 0.0)
+    set_f('comp.band%d.ratio' % b, 1.0)
+_, p_mb_low = run_sine(60.0, 0.5, blocks=80)
+_, p_mb_high = run_sine(1000.0, 0.5, blocks=80)
+check('multiband separates 60Hz/1kHz (low compressed, high passes)',
+      p_mb_low < p_mb_high * 0.6 and p_mb_high > 0.4,
+      'low=%.4f high=%.4f' % (p_mb_low, p_mb_high))
+set_i('comp.mb_enable', 0)
+for b in range(1, 8):
+    set_f('comp.band%d.threshold' % b, -18.0)
+    set_f('comp.band%d.ratio' % b, 4.0)
 set_f('comp.ratio', 1.0)
 _, p_unity = run_sine(1000.0, 0.5, blocks=80)
 check('ratio=1 is unity (+-2%)', abs(p_unity - 0.5) / 0.5 < 0.02,
