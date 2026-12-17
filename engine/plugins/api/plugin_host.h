@@ -501,6 +501,13 @@ public:
      * 插件二进制位数在两者间分派，32 位插件优先桥宿主，其余
      * （含位数未知）一律走 x64 客户端，与单宿主时代行为一致。 */
     std::shared_ptr<PluginHostClient> m_remoteClientX86;
+    /* T8（2026-12-17，owner 裁定 A）：扫描/预检专用宿主，与槽宿主分离。
+     * 扫描超时只杀这里 client 的进程，已挂槽的 m_remoteClient(X86) 不受影响。
+     * 懒创建（首次深扫/预检才拉起），同位数复用；进程死亡后下次重建。 */
+    std::shared_ptr<PluginHostClient> m_scanClient;
+    std::shared_ptr<PluginHostClient> m_scanClientX86;
+    std::mutex m_scanClientMutex;
+    std::shared_ptr<PluginHostClient> ensureScanClient(int bits);
     std::shared_ptr<PluginHostClient> remoteClientFor(
         const std::string& path);
     /* 深扫分派（2026-11-04）：按候选二进制位数选出「能加载它的那个宿主」。

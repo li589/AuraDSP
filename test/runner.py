@@ -69,6 +69,8 @@ _inject_artifacts()
 # PLATFORM_WINDOWS；能在 Linux 跑通的既有 smoke，从 PLATFORM_WINDOWS 摘除即可。
 PLATFORM_ANY = {
     "smoke_platform_isolation.py",
+    # T8（2026-12-17）：扫描/预检宿主隔离源码契约（跨平台可跑）。
+    "smoke_plugin_scan_host_isolation.py",
     # PLG-04（2026-12-12）：编辑器隔离时状态推送失败必须拒绝打开，
     # 纯源码扫描（只用 pathlib/sys），跨平台可跑。
     "smoke_plugin_iso_push_contract.py",
@@ -863,6 +865,8 @@ smoke_files = [
     "smoke_plugin_host.py",
     "smoke_plugin_host_process.py",
     "smoke_plugin_host_editor.py",
+    # T8（2026-12-17）：扫描/预检使用独立宿主 client 的源码契约。
+    "smoke_plugin_scan_host_isolation.py",
     # iZotope Ozone/RX 12 加载契约：setProcessing 返回 kNotImplemented 不得致命，
     # 且 process() 音频必须存活；机器上无 iZotope 插件时自动 SKIP
     "smoke_plugin_izotope_setproc.py",
