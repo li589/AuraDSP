@@ -1605,12 +1605,19 @@ bool PluginHostManager::processPendingBypass() {
                 InFlightGuard execGuard(s.execInFlight, s.destroyPending);
                 std::lock_guard<std::mutex> execLock(s.controlExecMutex);
                 instance->setBypass(desired);
+                const bool applied = instance->bypassApplied();
                 {
                     std::lock_guard<std::mutex> stateLock(s.bypassStateMutex);
                     if (s.bypassGeneration.load(std::memory_order_relaxed) == generation)
-                        s.bypassReady.store(true, std::memory_order_release);
+                        s.bypassReady.store(applied, std::memory_order_release);
                 }
                 s.bypassReadyCv.notify_all();
+                /* T6（2026-12-17，owner 裁定 B）：applied=false 时保持
+                 * bypassReady=false（槽直通、状态 JSON 如实显示旁路），
+                 * 不再无条件谎报 ready。这里**不**立即重挂
+                 * bypassSyncPending：泵任务可能刚超时（10s），立刻重试会
+                 * 让控制 worker 再阻塞一轮；下一次 toggle/reactivate 会
+                 * 重新置 pending 并重试。 */
             } else {
                 // PLG-21: no instance / reactivate window -- keep the
                 // sync pending (same generation) instead of dropping

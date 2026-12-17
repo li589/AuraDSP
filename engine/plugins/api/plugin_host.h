@@ -101,6 +101,10 @@ public:
     virtual bool isLoaded() const = 0;
     virtual bool isBypassed() const = 0;
     virtual void setBypass(bool bypass) = 0;
+    /* T6（2026-12-17，owner 裁定 B）：请求态是否已真正落到实例。
+     * VST3/CLAP 比对生命周期 applied 与请求态；VST2 同步写即 applied。
+     * manager 只有 applied 才发布 bypassReady，未应用时槽保持旁路/直通。 */
+    virtual bool bypassApplied() const = 0;
     virtual uint32_t getLatency() const = 0;
     virtual const PluginMetadata& getMetadata() const = 0;
     virtual PluginBusInfo busInfo() const { return {}; }

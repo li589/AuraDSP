@@ -1813,6 +1813,11 @@ public:
         scheduleBypassLifecycle(bypass);
     }
 
+    bool bypassApplied() const override {
+        return m_lifecycleBypassed.load(std::memory_order_acquire) ==
+               m_bypassed.load(std::memory_order_acquire);
+    }
+
     // F-2：把生命周期切换投递到共享泵线程（同模块复用一条 main 线程，
     // 见 module_pump.h）。超时/泵死时不内联重放——任务可能仍在队列，
     // 双线程 setActive 比不切换更糟；链层已直通该槽，音频不受影响，

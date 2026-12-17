@@ -647,6 +647,11 @@ public:
     void setBypass(bool bypass) override {
         m_bypassed.store(bypass, std::memory_order_release);
     }
+
+    bool bypassApplied() const override {
+        // VST2 的旁路是 process 门控的同步标量，store 即已应用。
+        return true;
+    }
     uint32_t getLatency() const override { return m_latency.load(std::memory_order_acquire); }
     const PluginMetadata& getMetadata() const override { return m_meta; }
     PluginBusInfo busInfo() const override { return m_busInfo; }

@@ -677,7 +677,7 @@ set_property(TARGET test_plugin_control_async PROPERTY MSVC_RUNTIME_LIBRARY "Mul
 target_link_libraries(test_plugin_control_async PRIVATE
     auradsp_engine auradsp_wincompat version)
 # pump 用例在测试源码内 #ifndef _WIN32（Win32 泵 API 不同），仅 Linux 注册。
-foreach(case_name bypass status hint reuse fallback generation ready interleaved
+foreach(case_name bypass status hint reuse fallback generation ready applied interleaved
         interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
     add_test(NAME plugin_control_async_${case_name}
         COMMAND test_plugin_control_async ${case_name})
@@ -685,6 +685,7 @@ endforeach()
 set_tests_properties(plugin_control_async_bypass plugin_control_async_status
     plugin_control_async_hint plugin_control_async_reuse plugin_control_async_fallback
     plugin_control_async_generation plugin_control_async_ready
+    plugin_control_async_applied
     plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
     plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
@@ -748,5 +749,4 @@ set_property(TARGET test_dll_dirs PROPERTY CXX_STANDARD 20)
 set_property(TARGET test_dll_dirs PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 # R1：win32_util.h 头内用 <filesystem> → 同样需要 Win7 CreateFile2 回退。
 target_link_libraries(test_dll_dirs PRIVATE auradsp_wincompat version shell32 ole32 user32)
-
 
