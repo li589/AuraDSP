@@ -308,6 +308,7 @@ static auradsp_status set_spatial_headpitch(auradsp_handle h,
                                             uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
     if (v < -80.0f) v = -80.0f;
     if (v > 80.0f) v = 80.0f;
     h->p.spatial_headpitch.store(v);
@@ -318,6 +319,7 @@ static auradsp_status set_spatial_headroll(auradsp_handle h,
                                            const void* value, uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
     if (v < -80.0f) v = -80.0f;
     if (v > 80.0f) v = 80.0f;
     h->p.spatial_headroll.store(v);
@@ -328,6 +330,7 @@ static auradsp_status set_spatial_distance(auradsp_handle h,
                                            const void* value, uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
     if (v < 0.0f) v = 0.0f;
     if (v > 1.0f) v = 1.0f;
     h->p.spatial_distance.store(v);
@@ -340,6 +343,7 @@ static auradsp_status set_spatial_late_send(auradsp_handle h,
                                             uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
     if (v < 0.0f) v = 0.0f;
     if (v > 1.0f) v = 1.0f;
     if (v != h->p.spatial_late_send.load(std::memory_order_relaxed)) {
@@ -381,6 +385,7 @@ static auradsp_status set_spatial_motion_speed(auradsp_handle h,
                                                uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
     /* 2026-12-18（UI 优化）：允许负有符号角速度 = 反向环绕（逆时针），
      * 供「旋转方向」按钮使用；幅度仍封顶 ±180 °/s。 */
     if (v < -180.0f) v = -180.0f;
@@ -1088,8 +1093,24 @@ static auradsp_status set_comp_bandpack(auradsp_handle h, const void* value,
         set_error(h, "comp.bandpack: invalid length (empty)");
         return AURADSP_E_PARAM;
     }
-    const char* p = (const char*)value;
-    const char* end = p + bytes;
+    /* RV18-ENG-03：有界拷贝补 NUL 再解析，strtod 不得越过 bytes 边界；
+     * 内嵌 NUL 之后有非零垃圾同样拒绝。56 值最长约 1.5KB，8KB 封顶。 */
+    if (bytes > 8192) {
+        set_error(h, "comp.bandpack: invalid length (too long)");
+        return AURADSP_E_PARAM;
+    }
+    char buf[8193];
+    memcpy(buf, value, bytes);
+    buf[bytes] = '\0';
+    const size_t eff = strlen(buf);
+    for (size_t i = eff + 1; i < bytes; ++i) {
+        if (buf[i] != '\0') {
+            set_error(h, "comp.bandpack: invalid encoding (trailing data)");
+            return AURADSP_E_PARAM;
+        }
+    }
+    const char* p = buf;
+    const char* end = buf + eff;
     float vals[56];
     int n = 0;
     while (n < 56) {

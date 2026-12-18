@@ -449,14 +449,15 @@ void reset_channel_state_rt(auradsp_handle h) {
     for (int c = 0; c < kMxMaxChannels; ++c) {
         h->upmix_hold[c] = 0;
     }
-    h->front_state_reset_req.store(0, std::memory_order_relaxed);
+    /* RV18-ENG-09：exchange 而非 store(0)，并发 fetch_or 的位不被吞。 */
+    h->front_state_reset_req.exchange(0, std::memory_order_acq_rel);
 }
 
 /* 2026-12-18（F-03/H-3）：RT 独占状态清理（RT 块首消费）。
  * 控制线程在 enable/声道掩码变化时 fetch_or 请求位；这里只清被请求节点的
  * 历史状态，避免整链重置给其他效果带来额外瞬态。空间组件（late_send 归零、
  * motion 切换）同样只经请求位清理，控制线程不得直写其 RT 独占状态。 */
-static void front_state_reset_rt(auradsp_handle h) {
+void front_state_reset_rt(auradsp_handle h) {
     const uint32_t bits = h->front_state_reset_req.exchange(0, std::memory_order_acq_rel);
     if (!bits) return;
     if (bits & kResetFrontGate) {
@@ -1618,7 +1619,12 @@ void tube_process_mc(auradsp_handle h, float* io, int frames, int ch) {
  */
 void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (!h || ch <= 0 || frames <= 0) return;
-    if (!h->p.limiter_enable.load(std::memory_order_relaxed)) return;
+    if (!h->p.limiter_enable.load(std::memory_order_relaxed)) {
+        /* RV18-ENG-10：disable 期间 la_active 必须落回 false，否则
+         * disable→enable 不走上升沿清理、旧延迟线样本被重放。 */
+        h->mc_limiter_la_active = false;
+        return;
+    }
 
     const uint32_t mask = (uint32_t)h->p.limiter_channels.load(std::memory_order_relaxed);
     const int max_c = ch > kMxMaxChannels ? kMxMaxChannels : ch;
@@ -1650,6 +1656,12 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
             h->mc_limiter_dq_head[c] = 0;
             h->mc_limiter_dq_count[c] = 0;
             h->mc_limiter_dq_len[c] = 0;
+            /* RV18-ENG-10：包络/真峰历史一并复位，陈旧 env 会让重开
+             * 首块增益与延迟线内容不一致。 */
+            h->mc_limiter_env[c] = 1.0f;
+            h->mc_limiter_la_env[c] = 1.0f;
+            h->mc_limiter_prev[c][0] = 0.0f;
+            h->mc_limiter_prev[c][1] = 0.0f;
         }
     }
     h->mc_limiter_la_active = use_la;

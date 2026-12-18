@@ -431,6 +431,10 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
      * 不能只放在 spatial 处理路径——否则 spatial.enable=0 时导入永不生效，
      * 且第二次导入恒 E_STATE。无请求时 commit_pending 只做一次原子交换。 */
     spatial_hrtf_commit_pending(h);
+    /* RV18-ENG-09：RT 状态清理请求在块首统一消费——双耳路径先 spatial
+     * 后立体声链时不再晚一块；旁路/门控/下混失败等早退路径也不再
+     * 累积未消费的请求位。 */
+    front_state_reset_rt(h);
     if (expected && !geometry_valid(*expected)) return AURADSP_E_PARAM;
 
     /* [PATCHED-AuraDSP P-059] 两个公共 RT 入口共用此嵌套 guard；编译/
