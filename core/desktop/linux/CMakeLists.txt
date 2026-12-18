@@ -285,9 +285,23 @@ add_test(NAME multimodal_eq_iir_race
     COMMAND multimodal_eq_concurrency_test race_iir)
 add_test(NAME multimodal_eq_iir_control
     COMMAND multimodal_eq_concurrency_test iir_st)
+# RV18-ENG-15：与 Windows 同注册（POSIX 分支此前无 ctest 覆盖）。
+add_test(NAME multimodal_eq_iir_set
+    COMMAND multimodal_eq_concurrency_test race_iir_set)
 set_tests_properties(multimodal_eq_frozen_update multimodal_eq_refresh_race
-    multimodal_eq_iir_race multimodal_eq_iir_control
+    multimodal_eq_iir_race multimodal_eq_iir_control multimodal_eq_iir_set
     PROPERTIES TIMEOUT 20)
+
+# RV18-ENG-15：链序三集竞态与 Windows 同注册。
+add_executable(chain_order_race_test "${API}/tests/chain_order_race_test.cpp")
+target_include_directories(chain_order_race_test PRIVATE "${API}")
+target_link_libraries(chain_order_race_test PRIVATE
+    auradsp_core_static Threads::Threads m)
+target_compile_options(chain_order_race_test PRIVATE
+    -include "${API}/auradsp_gcc_shim.h")
+set_property(TARGET chain_order_race_test PROPERTY CXX_STANDARD 20)
+add_test(NAME chain_order_race COMMAND chain_order_race_test)
+set_tests_properties(chain_order_race PROPERTIES TIMEOUT 20)
 
 # Batch 2 H-06: probe the real discrete MC topology, not a hardcoded stereo chain.
 add_executable(probe_topology_test "${API}/tests/probe_topology_test.cpp")
@@ -331,13 +345,14 @@ endif()
 target_compile_options(dsp_boundary_test PRIVATE
     -include "${API}/auradsp_gcc_shim.h")
 set_property(TARGET dsp_boundary_test PROPERTY CXX_STANDARD 20)
-foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope deesser_envelope harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry conv_alloc_fail)
+foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope deesser_envelope hrtf_staging_handshake harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry conv_alloc_fail)
     add_test(NAME dsp_boundary_${case_name}
         COMMAND dsp_boundary_test ${case_name})
 endforeach()
 set_tests_properties(dsp_boundary_liveprog dsp_boundary_reverb
     dsp_boundary_multimodal_eq dsp_boundary_pool_first_block
     dsp_boundary_limiter_deque dsp_boundary_gate_envelope dsp_boundary_deesser_envelope
+    dsp_boundary_hrtf_staging_handshake
     dsp_boundary_harmonic_alignment dsp_boundary_tube_dc
     dsp_boundary_loudness_state dsp_boundary_spatial_geometry
     dsp_boundary_reverb_state dsp_boundary_compressor
@@ -407,7 +422,7 @@ if(AURADSP_ENABLE_PLUGINS)
         ${CMAKE_DL_LIBS}
         m
     )
-    foreach(case_name pump bypass status hint reuse fallback generation ready interleaved
+    foreach(case_name pump bypass status hint reuse fallback generation ready applied outcome interleaved
         interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
         add_test(NAME plugin_control_async_${case_name}
             COMMAND test_plugin_control_async ${case_name})
@@ -415,6 +430,7 @@ if(AURADSP_ENABLE_PLUGINS)
     set_tests_properties(plugin_control_async_pump plugin_control_async_bypass plugin_control_async_status
         plugin_control_async_hint plugin_control_async_reuse plugin_control_async_fallback
         plugin_control_async_generation plugin_control_async_ready
+        plugin_control_async_applied plugin_control_async_outcome
         plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
     plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
