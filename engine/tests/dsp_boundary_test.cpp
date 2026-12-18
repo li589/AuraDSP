@@ -1176,10 +1176,17 @@ void test_compressor_mb_96k() {
         }
         return peak;
     };
-    const float low = peak_at(60.0f), high = peak_at(1000.0f);
+    const float low = peak_at(60.0f);
+    /* 2026-12-18 审查：comp_gr_band 每块在 CompressorProcessBlockStart 重置，
+     * 必须在“60Hz 这一轮”的最后跨块后立刻快照；原断言放在 peak_at(1000Hz)
+     * 之后，最后一个块是 1kHz、band0/band6 都不压缩，断言恒红（25b95b7d
+     * 新增断言时的位置错误，非遥测 bug）。 */
+    const float grBand0At60 = h->jdsp.comp_gr_band[0];
+    const float grBand6At60 = h->jdsp.comp_gr_band[6];
+    const float high = peak_at(1000.0f);
     Check(low < high * 0.6f && high > 0.4f,
           "96k MB audio must compress 60Hz and pass 1kHz");
-    Check(h->jdsp.comp_gr_band[0] > 0.05f && h->jdsp.comp_gr_band[6] < 0.01f,
+    Check(grBand0At60 > 0.05f && grBand6At60 < 0.01f,
           "per-band GR must report band-0 reduction and leave band-6 at 0");
     auradsp_destroy(h);
 }
