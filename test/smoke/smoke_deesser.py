@@ -18,6 +18,11 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 DLL = EA.resolve_engine_lib()
+if not DLL:
+    # 2026-12-18（审查 M-10）：缺引擎产物时按 T11 惯例整脚本 SKIP（rc=2），
+    # 不得让 ctypes.CDLL(None) 在下一行以 AttributeError 冒充 FAIL。
+    print('SKIP: 引擎产物不存在，跳过 deesser 冒烟')
+    sys.exit(2)
 SR = 48000.0
 BLOCK = 256
 FAIL = []
@@ -162,10 +167,10 @@ sf('deesser.freq', 6000.0)
 si('gate.enable', 0)
 si('deesser.enable', 0)
 off_hf = run_sine(h, 8000.0, 0.3)
+off_lf = run_sine(h, 500.0, 0.3)  # 2026-12-18（M-10）：关闭态基线，勿与开启态自比
 si('deesser.enable', 1)
 sf('deesser.amount', 1.0)
 on_hf = run_sine(h, 8000.0, 0.3)
-off_lf = run_sine(h, 500.0, 0.3)
 on_lf = run_sine(h, 500.0, 0.3)
 check('gate off: deesser attenuates HF', on_hf < off_hf * 0.92,
       'on=%.4f off=%.4f' % (on_hf, off_hf))
@@ -215,6 +220,50 @@ check('MC mask=0 passes all channels',
       all(abs(no_mask[c] - 0.3 / math.sqrt(2)) / (0.3 / math.sqrt(2)) < 0.05
           for c in (0, 1)))
 dll.auradsp_destroy(h)
+
+def deesser_step_levels():
+    """2026-12-18（审查 M-10）：迁移自旧 smoke_gate_deesser 的 2ms 包络阶跃用例。
+    128 帧块（≈2.67ms@48k）：前 16 块低幅 8k 正弦建立小包络，之后阶跃到 0.3；
+    取阶跃后各块 RMS，验证包络不会瞬间跟随（首块后仍低于稳态）。"""
+    hh = dll.auradsp_create(SR, 128)
+    assert hh, 'create failed'
+    def put_i(pid, value):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(i32(value)), 4)
+    def put_f(pid, value):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(f32(value)), 4)
+    for pid in ('limiter.enable', 'comp.enable', 'eq.enable', 'arbmag.enable',
+                'tube.enable', 'crossfeed.enable', 'stereo.enable', 'convolver.enable',
+                'ddc.enable', 'liveprog.enable', 'exciter.enable', 'loudness.enable',
+                'haas.enable', 'spatial.enable', 'shelf.enable', 'filter.enable',
+                'bass.enable', 'bassmono.enable', 'gate.enable'):
+        put_i(pid, 0)
+    put_i('reverb.preset', -1)
+    put_f('post.gain', 0.0)
+    put_i('deesser.enable', 1)
+    put_f('deesser.freq', 6000.0)
+    put_f('deesser.amount', 1.0)
+    levels = []
+    for block in range(40):
+        buf = (ctypes.c_float * (128 * 2))()
+        out = (ctypes.c_float * (128 * 2))()
+        for i in range(128):
+            n = block * 128 + i
+            amp = 0.3 if block >= 16 else 0.01
+            s = amp * math.sin(2.0 * math.pi * 8000.0 * n / SR)
+            buf[i * 2] = s
+            buf[i * 2 + 1] = s
+        dll.auradsp_process(hh, buf, out, 128)
+        if block >= 16:
+            levels.append(math.sqrt(sum(out[i * 2] ** 2 for i in range(128)) / 128))
+    dll.auradsp_destroy(hh)
+    return levels
+
+
+step_levels = deesser_step_levels()
+steady_rms = sum(step_levels[-8:]) / 8.0
+check('deesser 2ms envelope follows amplitude step',
+      step_levels[1] < steady_rms * 1.08 and steady_rms < 0.18,
+      'early=%.4f steady=%.4f' % (step_levels[1], steady_rms))
 
 print()
 if FAIL:
