@@ -1,4 +1,5 @@
 // hrtf_profile_test.dart — 用户 HRIR 目录解析/持久化契约（Phase 2）
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -126,5 +127,99 @@ void main() {
     expect(
         () => HrtfProfile.loadDirectory(dir.path),
         throwsA(isA<HrtfProfileException>()));
+  });
+
+  test('manifest 路径不得越出 HRIR 包（文件真实存在也必须拒绝）', () async {
+    final outside = Directory.systemTemp.createTempSync('hrtf_out_');
+    addTearDown(() {
+      try {
+        outside.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    File('${outside.path}/outside.wav').writeAsBytesSync(_wav(
+      sampleRate: 48000,
+      channels: 2,
+      samples: [0.1, -0.1, 0.2, -0.2],
+    ));
+    final sibling =
+        outside.uri.pathSegments.where((s) => s.isNotEmpty).last;
+    final badPaths = <String>[
+      '${outside.path}${Platform.pathSeparator}outside.wav', // 绝对路径
+      '../$sibling/outside.wav', // 相对越界（修复前会被真实读入）
+      r'C:\Windows\outside.wav', // 盘符
+      r'\\server\share\outside.wav', // UNC
+    ];
+    for (final bad in badPaths) {
+      File('${dir.path}/manifest.json').writeAsStringSync(jsonEncode({
+        'version': 1,
+        'taps': 16,
+        'directions': [
+          {'az': 0, 'el': 0, 'file': bad},
+        ],
+      }));
+      await expectLater(
+          () => HrtfProfile.loadDirectory(dir.path),
+          throwsA(isA<HrtfProfileException>()),
+          reason: 'manifest 路径越界必须拒绝: $bad');
+    }
+  });
+
+  test('拒绝超过 4 MiB 的 WAV（有效 WAV 头 + 超大 data）', () async {
+    const int total = 4 * 1024 * 1024 + 1;
+    final bytes = Uint8List(total);
+    final bd = ByteData.sublistView(bytes);
+    void fourcc(int off, String s) {
+      for (var i = 0; i < 4; i++) {
+        bd.setUint8(off + i, s.codeUnitAt(i));
+      }
+    }
+
+    fourcc(0, 'RIFF');
+    bd.setUint32(4, total - 8, Endian.little);
+    fourcc(8, 'WAVE');
+    fourcc(12, 'fmt ');
+    bd.setUint32(16, 16, Endian.little);
+    bd.setUint16(20, 1, Endian.little); // PCM
+    bd.setUint16(22, 2, Endian.little); // stereo
+    bd.setUint32(24, 48000, Endian.little);
+    bd.setUint32(28, 48000 * 2 * 2, Endian.little);
+    bd.setUint16(32, 4, Endian.little);
+    bd.setUint16(34, 16, Endian.little);
+    fourcc(36, 'data');
+    bd.setUint32(40, total - 44, Endian.little);
+    File('${dir.path}/big.wav').writeAsBytesSync(bytes);
+    File('${dir.path}/manifest.json').writeAsStringSync(jsonEncode({
+      'version': 1,
+      'taps': 128,
+      'directions': [
+        {'az': 0, 'el': 0, 'file': 'big.wav'},
+      ],
+    }));
+    await expectLater(
+        () => HrtfProfile.loadDirectory(dir.path),
+        throwsA(isA<HrtfProfileException>().having(
+            (e) => e.message, 'message', contains('过大'))));
+  });
+
+  test('超过 maxTaps 的 WAV 只取前 128 帧', () async {
+    final samples = List<double>.filled(400, 0.0); // 200 帧立体声
+    samples[0] = 0.5;
+    samples[1] = -0.5;
+    File('${dir.path}/long.wav').writeAsBytesSync(_wav(
+      sampleRate: 48000,
+      channels: 2,
+      samples: samples,
+    ));
+    File('${dir.path}/manifest.json').writeAsStringSync(jsonEncode({
+      'version': 1,
+      'directions': [
+        {'az': 0, 'el': 0, 'file': 'long.wav'},
+      ],
+    }));
+    final p = await HrtfProfile.loadDirectory(dir.path);
+    expect(p.taps, HrtfProfile.maxTaps);
+    expect(p.left.length, HrtfProfile.maxTaps);
+    expect(p.left[0], closeTo(0.5, 1e-4));
+    expect(p.right[0], closeTo(-0.5, 1e-4));
   });
 }

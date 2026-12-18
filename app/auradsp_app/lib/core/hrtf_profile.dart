@@ -270,12 +270,24 @@ class _LoadedDirection {
 }
 
 File _safeChild(Directory dir, String relative) {
-  if (relative.contains('..')) {
-    throw const HrtfProfileException('文件路径不允许包含 ..');
+  // 2026-12-18（审查 M-7）：manifest 是不可信输入——只允许解析包目录内的
+  // 相对路径：拒绝 .. 段、绝对路径、盘符、UNC 与控制字符；并对最终 URI
+  // 再做一次「仍在 dir 内」的前缀校验（第二道闸，防拼接差异）。
+  if (relative.isEmpty ||
+      relative.contains('\u0000') ||
+      relative.startsWith('/') ||
+      relative.startsWith(r'\') ||
+      relative.contains(':') ||
+      relative.split(RegExp(r'[\\/]')).any((seg) => seg == '..')) {
+    throw HrtfProfileException('文件路径必须位于 HRIR 包内: $relative');
   }
-  final f = File(relative.startsWith('/') || relative.contains(':')
-      ? relative
-      : '${dir.path}${Platform.pathSeparator}$relative');
+  final f = File('${dir.path}${Platform.pathSeparator}$relative');
+  var root = dir.absolute.uri.normalizePath().toString();
+  if (!root.endsWith('/')) root = '$root/';
+  final target = f.absolute.uri.normalizePath().toString();
+  if (!target.startsWith(root)) {
+    throw HrtfProfileException('文件路径越出 HRIR 目录: $relative');
+  }
   return f;
 }
 
@@ -290,6 +302,14 @@ class _WavData {
 
 Future<_WavData> _readWav(File file) async {
   if (!file.existsSync()) throw HrtfProfileException('WAV 不存在: ${file.path}');
+  // 2026-12-18（审查 M-7）：HRIR 只取前 maxTaps 帧；先限整文件大小，避免
+  // readAsBytes 一次性吃进超大文件（UI isolate 长卡顿/OOM）。
+  const int maxFileBytes = 4 * 1024 * 1024;
+  final int fileLength = await file.length();
+  if (fileLength > maxFileBytes) {
+    throw HrtfProfileException(
+        'WAV 过大（${fileLength}B > ${maxFileBytes}B）: ${file.path}');
+  }
   final bytes = await file.readAsBytes();
   if (bytes.length < 44) throw HrtfProfileException('WAV 过短: ${file.path}');
   final bd = ByteData.sublistView(bytes);
@@ -329,7 +349,8 @@ Future<_WavData> _readWav(File file) async {
   dataSize = dataSize.clamp(0, bytes.length - dataOffset);
   final frameBytes = (bits ~/ 8) * channels;
   if (frameBytes <= 0) throw HrtfProfileException('WAV 位深非法');
-  final frames = dataSize ~/ frameBytes;
+  // 上层本就只取前 maxTaps(128) 帧，这里不再按巨大 dataSize 分配。
+  final frames = (dataSize ~/ frameBytes).clamp(0, HrtfProfile.maxTaps);
   final left = Float32List(frames);
   final right = Float32List(frames);
   var p = dataOffset;
