@@ -338,6 +338,21 @@ def test_installer_unsigned_test_mode() -> None:
         check("test 显式验签开启",
               "-DAURADSP_SETUP_SIGNATURE_CHECK=ON" in configure)
 
+    # 2026-12-18：production + verify 缺发布者证书须在配置阶段 die 给出
+    # 可执行提示，不得落到 CMake FATAL_ERROR 的裸 CalledProcessError 回溯。
+    prod_nocert = mock.Mock(signature_mode="production",
+                            setup_signature_check="verify",
+                            sign=False, cert_thumbprint="")
+    with mock.patch.object(installer_build, "resolve_signer_thumbprint",
+                           return_value=""), \
+            mock.patch.dict(os.environ, {}, clear=True):
+        try:
+            installer_build.installer_configure_args(prod_nocert)
+            check("production+verify 缺证书配置阶段明确报错", False)
+        except SystemExit as exc:
+            check("production+verify 缺证书配置阶段明确报错",
+                  "未配置证书" in str(exc), str(exc))
+
     bad_env = mock.Mock(signature_mode="production", setup_signature_check="verify",
                         sign=False, cert_thumbprint="")
     with mock.patch.object(installer_build, "resolve_signer_thumbprint",
