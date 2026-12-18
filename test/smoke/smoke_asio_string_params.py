@@ -11,7 +11,8 @@ order set inside the App never reached the DAW-side engine on the ASIO
 path (fixed in 528e435c, generalised here into a list-driven channel).
 
 This smoke pins the three-way contract:
-  1. engine string carrier set   - APO string slots, 03_system_apo/ApoParamIndex.h
+  1. engine string carrier set   - APO string slots, 03_system_apo/ApoParamIndex.h,
+     plus explicitly registered custom text params (comp.bandpack compact channel)
   2. driver loader string id list - 04_asio_driver/AuraAsioEngineLoader.h
   3. App-side string ids mirrored into the ASIO payload
      - app/auradsp_app/lib/engine/audio_isolate_asio.dart
@@ -38,6 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 LOADER = "core/desktop/windows-drivers/04_asio_driver/AuraAsioEngineLoader.h"
 APO_IDX = "core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h"
+ENGINE_PARAM_TABLE = "engine/engine_param_table.h"
 DART_ASIO = "app/auradsp_app/lib/engine/audio_isolate_asio.dart"
 DART_ISO = "app/auradsp_app/lib/engine/audio_isolate.dart"
 DART_VAIO = "app/auradsp_app/lib/engine/audio_vaio_bridge.dart"
@@ -46,6 +48,11 @@ DART_STATE = "app/auradsp_app/lib/core/state/state_events.dart"
 BRIDGE_CLIENT = "core/desktop/windows-drivers/bridge/asio_bridge/AsioBridge.cpp"
 BRIDGE_VAIO = "core/desktop/windows-drivers/bridge/vaio_bridge/VaioBridge.cpp"
 BRIDGE_VM = "core/desktop/windows-drivers/bridge/vm_bridge/VmBridge.cpp"
+
+# 不进 APO 字符串槽、但引擎按字符串解析的 custom 参数。必须同时满足：
+# ① 已登记在引擎参数表（PARAM_CUSTOM*）；② App 确实把它们写进 ASIO payload。
+# 2026-12-18 审查 H-1：comp.bandpack 正是这类盲区（旧抽取只认 strMirror）。
+ENGINE_TEXT_CUSTOM_IDS = ["comp.bandpack"]
 
 fails = []
 
@@ -72,6 +79,7 @@ def quoted_ids(text, array_name):
 
 loader = read(LOADER)
 apo_idx = read(APO_IDX)
+engine_table = read(ENGINE_PARAM_TABLE)
 dart_asio = read(DART_ASIO)
 dart_iso = read(DART_ISO)
 dart_vaio = read(DART_VAIO)
@@ -86,7 +94,13 @@ engine_ids = quoted_ids(apo_idx, "kApoStrSlotIds")
 _start = dart_asio.find("String serializeAsioParamPayload(")
 _end = dart_asio.find("\n}\n", _start)
 _body = dart_asio[_start:_end] if _start >= 0 and _end > _start else ""
-app_ids = re.findall(r"strMirror\?\['([^']+)'\]", _body) if _body else None
+app_ids = None
+if _body:
+    # strMirror 读出的 id + 字面量 payload id（如 comp.bandpack 的紧凑通道）。
+    # 后者不经 strMirror，旧抽取看不见，正是 H-1 的静默盲区。
+    app_ids = re.findall(r"strMirror\?\['([^']+)'\]", _body)
+    app_ids += re.findall(r"parts\.add\('([A-Za-z0-9_.]+)=", _body)
+    app_ids = sorted(set(app_ids))
 
 check("loader declares a string parameter id list",
       loader_ids is not None and len(loader_ids) > 0, f"ids={loader_ids}")
@@ -94,6 +108,15 @@ check("engine exposes a string carrier set (APO string slots)",
       engine_ids is not None and len(engine_ids) > 0, f"ids={engine_ids}")
 check("App ASIO payload mirrors a non-empty string id set",
       app_ids is not None and len(app_ids) > 0, f"ids={app_ids}")
+
+for _pid in ENGINE_TEXT_CUSTOM_IDS:
+    check(f"engine registers textual custom param {_pid}",
+          re.search(r'PARAM_CUSTOM[A-Z_]*\(\s*"%s"' % re.escape(_pid),
+                    engine_table) is not None,
+          f"{_pid} missing in engine_param_table.h")
+
+# 引擎真正接受的文本集合：APO 字符串槽 + 显式登记的 custom 文本参数。
+engine_carrier = sorted(set(engine_ids or []) | set(ENGINE_TEXT_CUSTOM_IDS))
 
 
 def violations(app, loader_list, engine):
@@ -112,8 +135,8 @@ check("id 清单无重复（重复会掩盖缺项计数）",
       and len(set(engine_ids or [])) == len(engine_ids or [])
       and len(set(app_ids or [])) == len(app_ids or []))
 check("contract holds: loader ids superset-of app ids subset-of engine ids",
-      not violations(app_ids, loader_ids, engine_ids),
-      "; ".join(violations(app_ids, loader_ids, engine_ids)))
+      not violations(app_ids, loader_ids, engine_carrier),
+      "; ".join(violations(app_ids, loader_ids, engine_carrier)))
 
 check("loader routes string params through a list-driven branch",
       "IsStringParam(id)" in loader and "kStringParamIds" in loader)
@@ -170,11 +193,17 @@ check("state layer surfaces asioPayloadTruncated as a warning notice",
 # Reverse self-check: synthetic drift must be reported, so the gate above
 # is not vacuous.
 check("reverse self-check: app mirrors an id the loader does not know -> violation",
-      violations(app_ids + ["eq.curve"], loader_ids, engine_ids) != [])
+      violations(app_ids + ["eq.curve"], loader_ids, engine_carrier) != [])
 check("reverse self-check: loader drops a registered id -> violation",
-      violations(app_ids, [i for i in (loader_ids or []) if i != "graph.order"], engine_ids) != [])
+      violations(app_ids, [i for i in (loader_ids or []) if i != "graph.order"],
+                 engine_carrier) != [])
 check("reverse self-check: loader id outside the engine carrier set -> violation",
-      violations(app_ids, (loader_ids or []) + ["not.engine.param"], engine_ids) != [])
+      violations(app_ids, (loader_ids or []) + ["not.engine.param"],
+                 engine_carrier) != [])
+check("reverse self-check: loader drops comp.bandpack -> violation",
+      violations(app_ids,
+                 [i for i in (loader_ids or []) if i != "comp.bandpack"],
+                 engine_carrier) != [])
 check("reverse self-check: graph.order appended after the numeric ids -> not first",
       not order_entry_first("final ids = mirror.keys.toList()..sort();\n"
                             "parts.add('graph.order=$order');"))
