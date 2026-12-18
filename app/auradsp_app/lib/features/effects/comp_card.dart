@@ -454,6 +454,39 @@ class _CompressorCardState extends State<_CompressorCard> {
                 InfoBadge(message: l.compModePairHint),
               ],
             ),
+            Builder(
+              builder: (context) {
+                final v = model.getParamById('comp.channels');
+                final mask = (v is num) ? v.toInt() : 0xFF;
+                var hasSemi = false;
+                for (var i = 0; i < 8; i += 2) {
+                  if (((mask >> i) & 1) != ((mask >> (i + 1)) & 1)) {
+                    hasSemi = true;
+                    break;
+                  }
+                }
+                if (!hasSemi) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 12,
+                        color: p.warning,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          l.compModeSemiSelectedWarning,
+                          style: captionOf(p, color: p.warning),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ],
         ],
       ),
