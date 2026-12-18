@@ -129,8 +129,8 @@ String systemFxSignature(Map<String, Object?> p) {
   return '${nums('freqs')}|${nums('gains')}|${p['preampDb']}|'
       '${p['bassOn']}|${p['bassGain']}|${p['bassCutoff']}|'
       '${p['compOn']}|${p['compThreshold']}|${p['compRatio']}|'
-      '${p['compKnee']}|${p['compMix']}|${p['compAttack']}|${p['compRelease']}|'
-      '${p['compScHpf']}|${p['compTimeconstant']}|${p['limiterOn']}|'
+      '${p['compKnee']}|${p['compAttack']}|${p['compRelease']}|'
+      '${p['compTimeconstant']}|${p['limiterOn']}|'
       '${p['limiterThreshold']}|${p['limiterReleaseMs']}';
 }
 
@@ -890,10 +890,11 @@ extension AudioAndroidState on AppModel {
       'compThreshold': compThreshold,
       'compRatio': compRatio,
       'compKnee': compKnee,
-      'compMix': compMix,
+      // RV18-APP-02：DP 无 mix（平行压缩）/scHpf（侧链高通）对应
+      // 能力，显式豁免——不进快照与签名，改它们不触发无谓同步，
+      // 也不假装系统处理跟随。knee/attack/release 桥侧真消费。
       'compAttack': compAttack,
       'compRelease': compRelease,
-      'compScHpf': compScHpf,
       'compTimeconstant': compTimeconstant,
       'limiterOn': limiterOn,
       'limiterThreshold': limiterThreshold,

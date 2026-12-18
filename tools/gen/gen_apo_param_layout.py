@@ -152,6 +152,8 @@ def sha16(path):
 # v18（高度层 core）：channels.layout 追加为 406。
 # v19（声像运动）：spatial.motion/motion_speed 追加为 407/408。
 # v20（2026-12-18）：deesser.channels 追加为尾部槽（存量 0..408 不移位）。
+# v21（2026-12-18，RV18-TLS-06 补登记）：comp.band1..7.knee 追加为
+# 410..416（deesser.channels@409 之后，存量 0..409 不移位，总槽 417）。
 PARAMS_VERSION = 21
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}

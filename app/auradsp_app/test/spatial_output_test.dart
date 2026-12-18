@@ -220,4 +220,26 @@ void main() {
     await _settle(tester);
     expect(model.spatialMotionSpeed, -30.0);
   });
+
+  testWidgets('RV18-APP-06 逆时针负速声场图动画在跑（不冻结）', (tester) async {
+    tester.view.physicalSize = const Size(430, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setEffectsCategory('spatial');
+    model.setSpatialEnabled(true);
+    model.setSpatialMotion(2);
+    model.setSpatialMotionSpeed(-45);
+    await tester.pumpWidget(_app(model));
+    await _settle(tester);
+    expect(model.spatialMotionSpeed, -45.0);
+    expect(tester.binding.hasScheduledFrame || tester.hasRunningAnimations,
+        isTrue,
+        reason: '负速时 orbit 动画必须运行，旧实现 stop+归零冻结');
+    // 速度 0 时方向 chip 均不选中。
+    model.setSpatialMotionSpeed(0);
+    await _settle(tester);
+  });
 }

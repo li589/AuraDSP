@@ -179,7 +179,14 @@ extension StateSession on AppModel {
   // ---- 防抖自动保存 / 回读对账 / 脏标记 ----
 
   void scheduleAutoSave() {
-    if (_testing || _isReplayingSession) return;
+    if (_testing) return;
+    // RV18-APP-04：回放窗口内的真实编辑 autosave 不得被吞——记账，
+    // 回放结束补存。回放自身的 setter 调用也会记账，补存一次无害
+    // （快照即当前真相）。
+    if (_isReplayingSession) {
+      _autoSavePendingAfterReplay = true;
+      return;
+    }
     // 清除会话/恢复默认之后的第一次真实编辑恢复持久化；在此之前
     // 退出保存被抑制，保证「下次启动使用默认设置」。
     _sessionSaveSuppressed = false;
@@ -270,6 +277,10 @@ extension StateSession on AppModel {
   // ---- 会话回放 ----
 
   Future<void> replaySessionToEngine() async {
+    // RV18-APP-04：代际认领。并发回放时只有最新一代在 await 后
+    // 继续下发并负责收尾；旧一代直接退出，不复活旧 profile、
+    // 不清新一代的回放标志。
+    final gen = ++_replayGeneration;
     _isReplayingSession = true;
     try {
       // 非 setParam 命令与一次性资源：新 isolate/新 HAL 实例都必须重放。
@@ -359,6 +370,7 @@ extension StateSession on AppModel {
       // HRIR profile 是引擎实例资源：isolate 重启/新 HAL 实例必须重新上传，
       // 不能依赖构造期一次性闸门。
       await restoreSavedHrtfProfile(force: true);
+      if (gen != _replayGeneration) return;
       setInt(ParamId.spatialHrtf, spatialHrtf ? 1 : 0);
       setFloat(ParamId.spatialHeadAzim, spatialHeadAzim);
       setFloat(ParamId.spatialHeadPitch, spatialHeadPitch);
@@ -615,8 +627,14 @@ extension StateSession on AppModel {
         send({'cmd': 'pluginSlotSetBypass', 'slot': 0, 'bypass': savedPluginBypass});
       }
     } finally {
-      _isReplayingSession = false;
-      _toIso?.send({'cmd': 'getParams'});
+      if (gen == _replayGeneration) {
+        _isReplayingSession = false;
+        _toIso?.send({'cmd': 'getParams'});
+        if (_autoSavePendingAfterReplay) {
+          _autoSavePendingAfterReplay = false;
+          scheduleAutoSave();
+        }
+      }
     }
   }
 

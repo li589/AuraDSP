@@ -251,6 +251,15 @@ def main():
     sha_d = re.search(r'sha256\[:16\]=(\w+)', dart)
     check(sha_c and sha_d and sha_c.group(1) == sha_d.group(1),
           'C/Dart 两产物同源摘要一致')
+    # RV18-TLS-03：独立复算引擎表摘要与声明比对（口径同生成器 sha16：
+    # CRLF 归一后 sha256[:16]）。只比 C/Dart 两侧相等时，两产物一起
+    # 回退旧版仍绿；独立摘要把「产物与当前引擎表同源」钉死。
+    import hashlib
+    with open(os.path.join(ROOT, 'engine/engine_param_table.h'), 'rb') as f:
+        table_sha = hashlib.sha256(
+            f.read().replace(b'\r\n', b'\n')).hexdigest()[:16]
+    check(sha_c and sha_c.group(1) == table_sha,
+          f'声明摘要与引擎表独立复算一致（{table_sha}）')
     check('liveprog.param64' in c_h and 'liveprogmc.param64' in c_h,
           '动态参数族扩到 param64')
     check("'eq.curve': 0" in dart and "'liveprog.code': 2" in dart,

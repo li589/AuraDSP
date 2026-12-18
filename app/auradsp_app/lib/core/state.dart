@@ -112,6 +112,10 @@ const List<int> kReverbCuratedPresets = [5, 3, 1, 2, 9, 7, 11, 15];
 class AppModel extends ChangeNotifier {
   final HeadTracker _headTracker = HeadTracker();
 
+  /// RV18-APP-05：头追启动代际。start 回调只认领自己那一代的失败，
+  /// 被后发 start 取代的先发者返回 false 不得关掉已成功的头追。
+  int _headTrackerStartGen = 0;
+
   /// 平台端口（组合根在 main.dart 注入；测试/缺省走 core/ports/null_ports）。
   final PluginDirsPort pluginDirs;
   final RegistryPort registry;
@@ -1222,6 +1226,13 @@ class AppModel extends ChangeNotifier {
   String? hrtfError;
   bool hrtfBusy = false;
   bool _hrtfRestoreTried = false;
+
+  /// RV18-APP-03：HRIR 上传代际与待提交导入。导入以 hrtfStatus 成功
+  /// 为提交点（此前先持久化+置字段+开 spatial，引擎拒绝时 UI 谎报
+  /// 已导入且坏 profile 重启复活）。
+  int _hrtfUploadGen = 0;
+  ({HrtfProfile profile, String path})? _pendingHrtfImport;
+  Timer? _hrtfImportTimer;
   // 5.1 源模式（Phase 2）：0=混缩（默认） 1=直通；fileChannels>2 时设置页露芯片。
   int source51Mode = 0;
   // 当前文件源声道数（isolate playing 事件回填；直通/UI 门控据此判定）。
@@ -1575,6 +1586,13 @@ class AppModel extends ChangeNotifier {
 
   Timer? _debounceSaveTimer;
   bool _isReplayingSession = false;
+
+  /// RV18-APP-04：会话回放代际。await 窗口后只有最新一代继续下发，
+  /// 旧一代不得复活旧 profile/清掉新一代的回放标志。
+  int _replayGeneration = 0;
+
+  /// 回放窗口内被吞的 autosave 请求：回放结束补存一次。
+  bool _autoSavePendingAfterReplay = false;
   /// 清除会话/恢复默认后置位：阻止退出时的 `SessionMemory.save` 把刚清掉的
   /// 旧状态重新写回来。用户下一次真实编辑（scheduleAutoSave）自动解除。
   bool _sessionSaveSuppressed = false;
@@ -1751,12 +1769,17 @@ class AppModel extends ChangeNotifier {
     if (text.isEmpty) return;
     final now = debugNowOverride ?? DateTime.now().millisecondsSinceEpoch;
     final key = '${level.name}|$text';
-    if (key == _lastNoticeKey &&
-        now - _lastNoticeAtMs < _kNoticeDedupWindowMs) {
-      return;
+    // RV18-APP-09：带 onAction 的通知（如撤销）每次都是独立可执行
+    // 动作，同文去重会吞掉后一次的撤销入口——绕过去重且不更新锚，
+    // 免得它顺带抑制紧随的同文普通通知。
+    if (onAction == null) {
+      if (key == _lastNoticeKey &&
+          now - _lastNoticeAtMs < _kNoticeDedupWindowMs) {
+        return;
+      }
+      _lastNoticeKey = key;
+      _lastNoticeAtMs = now;
     }
-    _lastNoticeKey = key;
-    _lastNoticeAtMs = now;
     _noticeQueue.add(AppNotice(text, level,
         actionLabel: actionLabel, onAction: onAction));
     eventSeq.value = ++_guardSeq;
@@ -2488,6 +2511,7 @@ class AppModel extends ChangeNotifier {
     visualizerImmersive.dispose();
     visualizerConfig.dispose();
     _headTracker.stop();
+    _hrtfImportTimer?.cancel();
     window.visibleListenable.removeListener(_onWindowVisibilityChanged);
     _trayVisibilitySubscribed = false;
     _debounceSaveTimer?.cancel();

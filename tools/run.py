@@ -346,7 +346,13 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
     tool = find(reg, targets[0])
     if not tool:
         sys.exit(f"[run.py] 未注册的工具：{targets[0]}（先查 run.py list）")
-    rc, _ = run_tool(tool, targets[1:])
+    extra = targets[1:]
+    # RV18-TLS-05：gate 单目标无显式参数时同样注入 check_args——
+    # `gate engine-map` 此前走生成分支改写已跟踪的 .map，门禁写盘
+    # 永不判红。用户显式传参（如 --write 重新生成）时尊重原样。
+    if group == "gate" and not extra:
+        extra = list(tool.get("check_args") or [])
+    rc, _ = run_tool(tool, extra)
     return rc
 
 

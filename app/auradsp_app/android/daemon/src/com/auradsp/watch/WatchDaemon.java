@@ -165,12 +165,17 @@ public final class WatchDaemon {
                                 new InputStreamReader(process.getInputStream()));
                             char[] buf = new char[1024];
                             int n;
-                            // 包查询输出很小；额外限制防止异常 ROM 刷屏。
+                            // 包查询输出很小；保留上限防止异常 ROM 刷屏，
+                            // 但 RV18-APP-10：超限后必须继续排空管道——
+                            // 停读会让 pm 写满管道阻塞、必然超时计失败，
+                            // 三轮后误杀守护进程。
                             int total = 0;
-                            while ((n = br.read(buf)) >= 0 && total < 65536) {
-                                int take = Math.min(n, 65536 - total);
-                                output.append(buf, 0, take);
-                                total += take;
+                            while ((n = br.read(buf)) >= 0) {
+                                if (total < 65536) {
+                                    int take = Math.min(n, 65536 - total);
+                                    output.append(buf, 0, take);
+                                    total += take;
+                                }
                             }
                         } catch (Throwable ignored) {
                             // 由 wait/exitCode 与解析失败计数兜底。

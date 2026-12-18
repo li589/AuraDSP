@@ -62,6 +62,28 @@ def sh_gh(*args, stdin_json=None):
     return json.loads(out.decode("utf-8", "replace"))
 
 
+def gh_http_status(exc):
+    """从 gh api 的 CalledProcessError 里提取 HTTP 状态码（无则 None）。
+
+    RV18-TLS-04：此前任意 gh 失败（401 鉴权/限流/网络）都被当成
+    「远端分支不存在」走建分支路径，掩盖真实错误。只有 404 才是
+    分支不存在。gh 的 stderr 形如 `gh: Not Found (HTTP 404)`。
+    """
+    err = exc.stderr or b""
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
+    import re
+    m = re.search(r"\(HTTP (\d{3})\)", err)
+    return int(m.group(1)) if m else None
+
+
+def gh_error_text(exc):
+    err = exc.stderr or b""
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
+    return err.strip() or ("gh 退出码 %s" % exc.returncode)
+
+
 def ident(raw_commit, key):
     line = [l for l in raw_commit.split("\n") if l.startswith(key + " ")][0]
     body = line.split(" ", 1)[1]
@@ -124,7 +146,13 @@ def main():
         remote_head = sh_gh("repos/%s/git/ref/heads/%s"
                             % (repo, urllib.parse.quote(branch, safe=""))
                             )["object"]["sha"]
-    except subprocess.CalledProcessError:
+    except subprocess.CalledProcessError as exc:
+        # RV18-TLS-04：只有 404 是新分支首次推送；401/限流/网络等
+        # 原样报错退出，不误报「分支不存在」去尝试建分支。
+        if gh_http_status(exc) != 404:
+            print("== 查询远端分支失败（非 404，中止）：%s"
+                  % gh_error_text(exc))
+            return 1
         # 新分支首次推送：以远端 main 为基线，推送完成后再创建 ref。
         remote_branch_missing = True
         remote_head = sh_gh("repos/%s/git/ref/heads/main" % repo)["object"]["sha"]
@@ -256,22 +284,41 @@ def main():
         parent = made["sha"]
         local_parent_sha = c
 
-    # TLS-39：更新 ref 前复核远端头未被他人推进/回退
-    now_remote = sh_gh("repos/%s/git/ref/heads/%s"
-                       % (repo, urllib.parse.quote(branch, safe=""))
-                       )["object"]["sha"]
-    if now_remote != remote_head:
+    # TLS-39：更新 ref 前复核远端头未被他人推进/回退。
+    # RV18-TLS-04：新分支时该 ref 本就不存在（404 是预期），此前未
+    # 捕获会直接崩；若此时 ref 已出现（他人刚建），按远端已变化中止。
+    try:
+        now_remote = sh_gh("repos/%s/git/ref/heads/%s"
+                           % (repo, urllib.parse.quote(branch, safe=""))
+                           )["object"]["sha"]
+    except subprocess.CalledProcessError as exc:
+        if not (remote_branch_missing and gh_http_status(exc) == 404):
+            print("== 更新 ref 前复核远端失败（中止）：%s"
+                  % gh_error_text(exc))
+            return 1
+        now_remote = None
+    if remote_branch_missing:
+        if now_remote is not None:
+            print("== 远端分支 %s 已被他人创建（%s），中止，请重新同步"
+                  % (branch, now_remote[:12]))
+            return 1
+    elif now_remote != remote_head:
         print("== 远端 HEAD 已变化（%s -> %s），中止更新 ref，"
               "请重新同步后再推" % (remote_head[:12], now_remote[:12]))
         return 1
-    # 更新 ref（非强制快进）
-    if remote_branch_missing:
-        sh_gh("repos/%s/git/refs" % repo, "-X", "POST",
-              stdin_json={"ref": "refs/heads/%s" % branch, "sha": parent})
-    else:
-        sh_gh("repos/%s/git/refs/heads/%s"
-              % (repo, urllib.parse.quote(branch, safe="")), "-X", "PATCH",
-              stdin_json={"sha": parent, "force": False})
+    # 更新 ref（非强制快进）。RV18-TLS-04：422 等失败原样报错，
+    # 不以未捕获异常崩出。
+    try:
+        if remote_branch_missing:
+            sh_gh("repos/%s/git/refs" % repo, "-X", "POST",
+                  stdin_json={"ref": "refs/heads/%s" % branch, "sha": parent})
+        else:
+            sh_gh("repos/%s/git/refs/heads/%s"
+                  % (repo, urllib.parse.quote(branch, safe="")), "-X", "PATCH",
+                  stdin_json={"sha": parent, "force": False})
+    except subprocess.CalledProcessError as exc:
+        print("== 更新远端 ref 失败：%s" % gh_error_text(exc))
+        return 1
 
     # 自愈对齐：API 重放产出的提交 SHA 与本地不同（GitHub 归一化 message
     # 尾部换行，见上文 commit 段注释），本地若不 reset 会持续与远端显示分叉。

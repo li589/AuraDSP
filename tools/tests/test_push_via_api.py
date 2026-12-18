@@ -7,6 +7,7 @@ python3 tools/tests/test_push_via_api.py
 """
 import importlib.util
 import pathlib
+import subprocess
 import sys
 import unittest
 
@@ -47,6 +48,29 @@ class SelfHealGuard(unittest.TestCase):
         self.assertFalse(
             mod.self_heal_allowed("feature/linux", "main", ""))
 
+
+class GhHttpStatus(unittest.TestCase):
+    """RV18-TLS-04：只有 404 是分支不存在，401/限流不得误判。"""
+
+    def _exc(self, stderr):
+        return subprocess.CalledProcessError(1, ["gh"], stderr=stderr)
+
+    def test_404(self):
+        self.assertEqual(
+            mod.gh_http_status(self._exc(b"gh: Not Found (HTTP 404)")), 404)
+
+    def test_401_not_404(self):
+        self.assertEqual(
+            mod.gh_http_status(
+                self._exc(b"gh: Bad credentials (HTTP 401)")), 401)
+
+    def test_network_error_no_status(self):
+        self.assertIsNone(
+            mod.gh_http_status(self._exc(b"dial tcp: i/o timeout")))
+
+    def test_error_text_decodes(self):
+        self.assertIn("HTTP 422", mod.gh_error_text(
+            self._exc(b"gh: Validation Failed (HTTP 422)")))
 
 if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
