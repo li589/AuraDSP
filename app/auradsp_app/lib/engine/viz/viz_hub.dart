@@ -401,14 +401,16 @@ class VizHub {
     if (frame.hasGr) {
       grLimiter.value = frame.stageL[24];
       grComp.value = frame.stageL[25];
+      // 后端未填充的预留槽是 -120（无电平），不是 GR。负值/非有限一律归零。
+      double bandGr(double v) => v.isFinite && v > 0 ? v : 0.0;
       grCompBands.value = [
-        frame.stageL[22],
-        frame.stageR[22],
-        frame.stageL[23],
-        frame.stageR[23],
-        frame.stageL[30],
-        frame.stageR[30],
-        frame.stageL[31],
+        bandGr(frame.stageL[22]),
+        bandGr(frame.stageR[22]),
+        bandGr(frame.stageL[23]),
+        bandGr(frame.stageR[23]),
+        bandGr(frame.stageL[30]),
+        bandGr(frame.stageR[30]),
+        bandGr(frame.stageL[31]),
       ];
       grGate.value = frame.stageL[26];
       grDyneqLow.value = frame.stageL[27];

@@ -86,9 +86,12 @@ class _CompressorCardState extends State<_CompressorCard> {
                   visualDensity: VisualDensity.compact,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   padding: WidgetStateProperty.all(
-                    const EdgeInsets.symmetric(horizontal: 10),
+                    const EdgeInsets.symmetric(horizontal: 8),
                   ),
-                  minimumSize: WidgetStateProperty.all(const Size(0, 28)),
+                  minimumSize: WidgetStateProperty.all(const Size(0, 24)),
+                  textStyle: WidgetStateProperty.all(
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
                 ),
                 segments: [
                   ButtonSegment(
@@ -129,8 +132,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             customLabel: l.compScHpf,
             infoMessage: l.compHintScHpf,
             customMin: 0,
-            customUnit: 'Hz',
-            customFormat: (v) => v <= 0 ? 'Off' : '${v.round()} Hz',
+            customFormat: (v) => '${v.round()} Hz',
           ),
           const SizedBox(height: AuraSpace.sm),
           ParamOutputGainSlider(
@@ -159,10 +161,11 @@ class _CompressorCardState extends State<_CompressorCard> {
                   _buildBandGroup(band, l, p),
                 ],
                 const SizedBox(height: AuraSpace.md),
-                _buildAutoGainCard(l, p),
                 _buildGranularity(l, p),
                 const SizedBox(height: AuraSpace.md),
                 _buildTfResolution(l, p),
+                const SizedBox(height: AuraSpace.md),
+                _buildAutoGainCard(l, p),
                 const SizedBox(height: AuraSpace.md),
                 _buildRoutingCard(l, p),
               ],
@@ -369,23 +372,42 @@ class _CompressorCardState extends State<_CompressorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l.compChannelRoutingCard, style: labelOf(p, color: p.accent)),
-          const SizedBox(height: AuraSpace.xs),
-          SegmentedButton<int>(
-            key: const ValueKey('compChannelModeSelector'),
-            segments: [
-              ButtonSegment(
-                value: 0,
-                label: Text(l.compChannelModeChannel),
+          Row(
+            children: [
+              Text(
+                l.compChannelRoutingCard,
+                style: labelOf(p, color: p.accent),
               ),
-              ButtonSegment(
-                value: 1,
-                label: Text(l.compChannelModePair),
+              const Spacer(),
+              SegmentedButton<int>(
+                key: const ValueKey('compChannelModeSelector'),
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: WidgetStateProperty.all(
+                    const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  minimumSize: WidgetStateProperty.all(const Size(0, 24)),
+                  textStyle: WidgetStateProperty.all(
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                segments: [
+                  ButtonSegment(
+                    value: 0,
+                    label: Text(l.compChannelModeChannel),
+                  ),
+                  ButtonSegment(
+                    value: 1,
+                    label: Text(l.compChannelModePair),
+                  ),
+                ],
+                selected: {model.compMode},
+                onSelectionChanged: (values) =>
+                    model.setCompMode(values.first),
+                showSelectedIcon: false,
               ),
             ],
-            selected: {model.compMode},
-            onSelectionChanged: (values) => model.setCompMode(values.first),
-            showSelectedIcon: false,
           ),
           const SizedBox(height: AuraSpace.xs),
           ChannelRoutingSelector(model: model, paramKey: 'comp.channels'),
@@ -714,12 +736,12 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     // 不再按宽带输入阈值清零：引擎是分频带检测器，某些频带在宽带电平
     // 低于阈值时就已触发压缩，清零会把真实衰减抹掉。小球与传输曲线是
     // 宽带近似，允许与 GR 表短暂不一致。
-    final engineGr = (_mb
-            ? (model.grCompBands.value.length > _band
-                ? model.grCompBands.value[_band]
-                : 0.0)
-            : model.grComp.value)
-        .abs()
+    final rawGr = _mb
+        ? (model.grCompBands.value.length > _band
+            ? model.grCompBands.value[_band]
+            : 0.0)
+        : model.grComp.value;
+    final engineGr = (rawGr.isFinite && rawGr > 0 ? rawGr : 0.0)
         .clamp(0.0, _kCompGrFullScaleDb);
     _targetGr = engineGr;
 

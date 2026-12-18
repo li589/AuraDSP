@@ -94,6 +94,26 @@ void main() {
   });
 
   group('VizHub', () {
+    test('sanitizes unfilled per-band GR slots to zero', () {
+      final hub = VizHub();
+      addTearDown(hub.dispose);
+      final stageL = List<double>.filled(kEngineStageCount, -100.0);
+      final stageR = List<double>.filled(kEngineStageCount, -100.0);
+      stageL[22] = 2.0;
+      stageR[30] = 1.5;
+      final frame = VizWire.decode(<String, dynamic>{
+        'spectrum': List<double>.filled(kVizBands, 0.2),
+        'l': -9.0,
+        'r': -11.0,
+        'stageL': stageL,
+        'stageR': stageR,
+        'chCount': 2,
+        'chLevels': <double>[-10.0, -11.0],
+      })!;
+      hub.publish(frame);
+      expect(hub.grCompBands.value, [2.0, 0.0, 0.0, 0.0, 0.0, 1.5, 0.0]);
+    });
+
     test('publishes every surface and derives GR from stageL 24..29', () {
       final hub = VizHub();
       addTearDown(hub.dispose);

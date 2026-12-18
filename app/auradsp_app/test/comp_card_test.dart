@@ -143,6 +143,14 @@ void main() {
     expect(find.text(l.compScHpf), findsOneWidget, reason: 'Sidechain HPF 应在普通区');
     expect(find.text(l.outputGainGate), findsWidgets,
         reason: '输出补偿已移到主控区');
+    expect(
+      find.descendant(of: compCard, matching: find.textContaining('Off Hz')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: compCard, matching: find.text('0 Hz')),
+      findsWidgets,
+    );
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compGranularitySlider')), findsOneWidget);
@@ -152,6 +160,30 @@ void main() {
       reason: '高级区标题',
     );
     expect(find.byKey(const ValueKey('compGlobalGroup')), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('compAutoGainCard'))).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(const ValueKey('compChannelRoutingCard'))).dy,
+      ),
+    );
+    final routingCard = find.byKey(const ValueKey('compChannelRoutingCard'));
+    final routingTitleY = tester
+        .getCenter(
+          find.descendant(
+            of: routingCard,
+            matching: find.text(l.compChannelRoutingCard),
+          ).first,
+        )
+        .dy;
+    final routingSelectorY = tester
+        .getCenter(
+          find.descendant(
+            of: routingCard,
+            matching: find.byKey(const ValueKey('compChannelModeSelector')),
+          ),
+        )
+        .dy;
+    expect((routingTitleY - routingSelectorY).abs(), lessThan(4));
     expect(
       find.descendant(of: compCard, matching: find.text(l.compThreshold)),
       findsOneWidget,
