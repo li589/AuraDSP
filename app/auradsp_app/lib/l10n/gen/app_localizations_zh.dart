@@ -376,6 +376,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compModeClassic => '经典';
 
   @override
+  String get compMode => '模式';
+
+  @override
+  String get compModeHint =>
+      '经典模式使用一组全局参数统一处理；分频模式按 1–7 段分别设置。阈值决定从哪里开始压缩，比率决定压缩强度，起效时间与释放时间决定响应速度。';
+
+  @override
+  String get compBandSection => '频段';
+
+  @override
+  String get compBandFrequency => '频率';
+
+  @override
+  String get compHintBandFrequency => '该频段的频率位置；相邻频段的频率会按顺序约束。';
+
+  @override
   String get compModeCrossover => '分频';
 
   @override
@@ -407,7 +423,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compQuickHintMultiband =>
-      '多段模式：每段独立 threshold/ratio/attack/release；knee/Mix/输出仍全局。';
+      '分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。';
 
   @override
   String compMultibandSummary(int n) {
@@ -415,8 +431,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get compMultibandCardHint =>
-      '多段模式下全局 threshold/ratio/attack/release 不参与；请在 Expert 调每段。';
+  String get compMultibandCardHint => '分频模式下请在高级区的频段组卡中调整每段参数。';
 
   @override
   String get compMultiband => '真多段压缩';
@@ -3565,7 +3580,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compExpert => 'Expert / 引擎分析';
 
   @override
-  String get compQuickHint => 'Threshold 决定从哪里开始压，Ratio 决定压多狠，响应时间决定恢复多快。';
+  String get compQuickHint => '阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。';
 
   @override
   String get compGranularity => '分析颗粒度';

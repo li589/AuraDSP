@@ -775,6 +775,36 @@ abstract class AppLocalizations {
   /// **'经典'**
   String get compModeClassic;
 
+  /// No description provided for @compMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'模式'**
+  String get compMode;
+
+  /// No description provided for @compModeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'经典模式使用一组全局参数统一处理；分频模式按 1–7 段分别设置。阈值决定从哪里开始压缩，比率决定压缩强度，起效时间与释放时间决定响应速度。'**
+  String get compModeHint;
+
+  /// No description provided for @compBandSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'频段'**
+  String get compBandSection;
+
+  /// No description provided for @compBandFrequency.
+  ///
+  /// In zh, this message translates to:
+  /// **'频率'**
+  String get compBandFrequency;
+
+  /// No description provided for @compHintBandFrequency.
+  ///
+  /// In zh, this message translates to:
+  /// **'该频段的频率位置；相邻频段的频率会按顺序约束。'**
+  String get compHintBandFrequency;
+
   /// No description provided for @compModeCrossover.
   ///
   /// In zh, this message translates to:
@@ -838,7 +868,7 @@ abstract class AppLocalizations {
   /// No description provided for @compQuickHintMultiband.
   ///
   /// In zh, this message translates to:
-  /// **'多段模式：每段独立 threshold/ratio/attack/release；knee/Mix/输出仍全局。'**
+  /// **'分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。'**
   String get compQuickHintMultiband;
 
   /// No description provided for @compMultibandSummary.
@@ -850,7 +880,7 @@ abstract class AppLocalizations {
   /// No description provided for @compMultibandCardHint.
   ///
   /// In zh, this message translates to:
-  /// **'多段模式下全局 threshold/ratio/attack/release 不参与；请在 Expert 调每段。'**
+  /// **'分频模式下请在高级区的频段组卡中调整每段参数。'**
   String get compMultibandCardHint;
 
   /// No description provided for @compMultiband.
@@ -6736,7 +6766,7 @@ abstract class AppLocalizations {
   /// No description provided for @compQuickHint.
   ///
   /// In zh, this message translates to:
-  /// **'Threshold 决定从哪里开始压，Ratio 决定压多狠，响应时间决定恢复多快。'**
+  /// **'阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。'**
   String get compQuickHint;
 
   /// No description provided for @compGranularity.

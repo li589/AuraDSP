@@ -125,12 +125,12 @@ void main() {
       expect(convLat.estimated, isTrue);
       expect(convLat.mode, LatencyMode.estimated);
 
-      // Limiter 开启且未开前瞻时为 0.0ms 实时模式；开前瞻后推算 1.5ms
+      // 未实测前统一报未测量（启用后由徽标自动真探针）；开前瞻后先给推算 1.5ms
       model.limiterOn = true;
       final limitZero = model.componentLatency('limiter');
       expect(limitZero.ms, 0.0);
       expect(limitZero.estimated, isFalse);
-      expect(limitZero.mode, LatencyMode.zero);
+      expect(limitZero.mode, LatencyMode.unmeasured);
 
       model.limiterLookahead = true;
       final limitLook = model.componentLatency('limiter');
@@ -138,12 +138,34 @@ void main() {
       expect(limitLook.estimated, isTrue);
       expect(limitLook.mode, LatencyMode.estimated);
 
-      // Spatial 开启时，诚实零算法延迟（近耳直达实时输出）
+      // Spatial 启用未实测前统一未测量
       model.spatialOn = true;
       final spatLat = model.componentLatency('spatial');
       expect(spatLat.ms, 0.0);
-      expect(spatLat.mode, LatencyMode.zero);
+      expect(spatLat.mode, LatencyMode.unmeasured);
+    });
+
+    testWidgets('latency badge auto-probes once 400ms after enable', (tester) async {
+      var calls = 0;
+      Widget badge({required bool enabled}) => _wrap(
+            ComponentLatencyBadge(
+              latencyMs: 0.0,
+              enabled: enabled,
+              onRefresh: () => calls++,
+            ),
+          );
+      await tester.pumpWidget(badge(enabled: true));
+      await tester.pump(const Duration(milliseconds: 399));
+      expect(calls, 0);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(calls, 1);
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(calls, 1, reason: 'only one automatic probe per enable');
+      await tester.pumpWidget(badge(enabled: false));
+      await tester.pump();
+      await tester.pumpWidget(badge(enabled: true));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(calls, 2, reason: 're-enabling schedules a fresh real probe');
     });
   });
 }
-

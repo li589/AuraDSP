@@ -407,6 +407,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compModeClassic => 'Classic';
 
   @override
+  String get compMode => 'Mode';
+
+  @override
+  String get compModeHint =>
+      'Classic applies one global setting; Crossover configures bands 1–7 independently. Threshold sets where compression begins, Ratio sets how strong it is, Attack and Release set how fast it responds.';
+
+  @override
+  String get compBandSection => 'Bands';
+
+  @override
+  String get compBandFrequency => 'Frequency';
+
+  @override
+  String get compHintBandFrequency =>
+      'Frequency position of this band; neighboring band frequencies are kept in order.';
+
+  @override
   String get compModeCrossover => 'Crossover';
 
   @override

@@ -2293,22 +2293,19 @@ class AppModel extends ChangeNotifier {
       // Limiter 只有开前瞻时才有 1.5ms 延迟线；默认 lookahead=0 是
       // 0ms 实时模式。旧实现无条件报 1.5ms，刷新实测后变 0.0ms，
       // 造成「首次 1.5 → 刷新 0.0」的不一致（2026-12-04 真机实报）。
-      final ms = limiterLookahead ? 1.5 : 0.0;
-      return (
-        ms: ms,
-        measured: false,
-        estimated: limiterLookahead,
-        mode: limiterLookahead ? LatencyMode.estimated : LatencyMode.zero,
-      );
-    }
-
-    // 4. 零延迟判断：若该组件已启用但属于零延迟（如纯增益或常规直通），返回 0.0 ms
-    if (isStageEnabled(compId)) {
+      if (limiterLookahead) {
+        return (
+          ms: 1.5,
+          measured: false,
+          estimated: true,
+          mode: LatencyMode.estimated,
+        );
+      }
       return (
         ms: 0.0,
         measured: false,
         estimated: false,
-        mode: LatencyMode.zero,
+        mode: LatencyMode.unmeasured,
       );
     }
 

@@ -17,39 +17,14 @@ class _CompressorCard extends StatefulWidget {
 }
 
 class _CompressorCardState extends State<_CompressorCard> {
-  bool _showMultiband = false;
-  bool _freeFrequency = false;
   int _selectedBand = 0;
 
   AppModel get model => widget.model;
-
-  /// 引擎压缩量 = overDb × (1−1/ratio) × DREmult，DREmult 即 7 段频带权重
-  /// 插值。全段为 0 时压限器不产生任何衰减——这是合法但极易误解的状态
-  ///（如应用「All Effects Off」后单独开启压限），UI 须显式说明。
-  bool get _bandsFlat => model.compGains.every((g) => g.abs() < 0.02);
 
   /// 频带权重的宽带平均，作为传输曲线斜率与小球位置的等效权重。
   double get _bandWeight => model.compGains.isEmpty
       ? 0.0
       : model.compGains.reduce((a, b) => a + b) / model.compGains.length;
-
-  /// 按当前 7 段平均权重换算的有效压缩比率（仅解释 UI，不改引擎参数）。
-  double get _effectiveRatio =>
-      compEffectiveRatio(model.compRatio, _bandWeight);
-
-  double get _minBandEffectiveRatio {
-    if (model.compGains.isEmpty) return _effectiveRatio;
-    return model.compGains
-        .map((g) => compEffectiveRatio(model.compRatio, g))
-        .reduce((a, b) => a < b ? a : b);
-  }
-
-  double get _maxBandEffectiveRatio {
-    if (model.compGains.isEmpty) return _effectiveRatio;
-    return model.compGains
-        .map((g) => compEffectiveRatio(model.compRatio, g))
-        .reduce((a, b) => a > b ? a : b);
-  }
 
   /// MB 主卡摘要：enable + mute/solo 之后的实际参与段数。
   int get _activeBandCount {
@@ -63,16 +38,6 @@ class _CompressorCardState extends State<_CompressorCard> {
       }
     }
     return n;
-  }
-
-  void _restoreDefaultBands() {
-    for (
-      var i = 0;
-      i < model.compGains.length && i < kCompDefaultGains.length;
-      i++
-    ) {
-      model.setCompGain(i, kCompDefaultGains[i]);
-    }
   }
 
   @override
@@ -104,31 +69,45 @@ class _CompressorCardState extends State<_CompressorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SegmentedButton<bool>(
-            key: const ValueKey('compModeSelector'),
-            segments: [
-              ButtonSegment(
-                value: false,
-                label: Text(l.compModeClassic),
+          Row(
+            children: [
+              Text(l.compMode, style: labelOf(p, color: p.text)),
+              const SizedBox(width: AuraSpace.xxs),
+              InfoBadge(
+                key: const ValueKey('compModeInfo'),
+                message: supportsMultiband
+                    ? l.compModeHint
+                    : '${l.compModeHint}\n${l.compMultibandUnsupported}',
               ),
-              ButtonSegment(
-                value: true,
-                label: Text(l.compModeCrossover),
+              const Spacer(),
+              SegmentedButton<bool>(
+                key: const ValueKey('compModeSelector'),
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: WidgetStateProperty.all(
+                    const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  minimumSize: WidgetStateProperty.all(const Size(0, 28)),
+                ),
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    label: Text(l.compModeClassic),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text(l.compModeCrossover),
+                  ),
+                ],
+                selected: {model.compMultiband && supportsMultiband},
+                onSelectionChanged: supportsMultiband
+                    ? (values) => model.setCompMultiband(values.first)
+                    : null,
+                showSelectedIcon: false,
               ),
             ],
-            selected: {model.compMultiband && supportsMultiband},
-            onSelectionChanged: supportsMultiband
-                ? (values) => model.setCompMultiband(values.first)
-                : null,
-            showSelectedIcon: false,
           ),
-          if (!supportsMultiband) ...[
-            const SizedBox(height: AuraSpace.xs),
-            Text(
-              l.compMultibandUnsupported,
-              style: captionOf(p, color: p.textDim),
-            ),
-          ],
           const SizedBox(height: AuraSpace.xs),
           _CompressorTransferScope(
             model: model,
@@ -136,33 +115,6 @@ class _CompressorCardState extends State<_CompressorCard> {
             bandIndex: mb ? band : null,
           ),
           const SizedBox(height: AuraSpace.xs),
-          Text(
-            mb ? l.compQuickHintMultiband : l.compQuickHint,
-            style: captionOf(p, color: p.textDim),
-          ),
-          if (model.compOn && !mb && _bandsFlat) ...[
-            const SizedBox(height: AuraSpace.xs),
-            Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, size: 12, color: p.warning),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    l.compBandsFlatWarning,
-                    style: captionOf(p, color: p.warning).copyWith(fontSize: 10),
-                  ),
-                ),
-                TextButton(
-                  key: const ValueKey('compBandsRestoreButton'),
-                  onPressed: _restoreDefaultBands,
-                  child: Text(
-                    l.compBandsRestoreDefault,
-                    style: captionOf(p, color: p.accent).copyWith(fontSize: 10),
-                  ),
-                ),
-              ],
-            ),
-          ],
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
             param: ParamRegistry.compMix,
@@ -208,16 +160,11 @@ class _CompressorCardState extends State<_CompressorCard> {
                 ],
                 const SizedBox(height: AuraSpace.md),
                 _buildAutoGainCard(l, p),
-                const SizedBox(height: AuraSpace.md),
-                _buildRoutingCard(l, p),
-                const SizedBox(height: AuraSpace.md),
                 _buildGranularity(l, p),
                 const SizedBox(height: AuraSpace.md),
                 _buildTfResolution(l, p),
-                if (!mb) ...[
-                  const SizedBox(height: AuraSpace.md),
-                  _buildWeightEditor(l, p),
-                ],
+                const SizedBox(height: AuraSpace.md),
+                _buildRoutingCard(l, p),
               ],
             ),
           ),
@@ -238,20 +185,6 @@ class _CompressorCardState extends State<_CompressorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l.compGlobalGroup, style: labelOf(p, color: p.accent)),
-          const SizedBox(height: AuraSpace.xs),
-          Row(
-            children: [
-              Expanded(child: Text(l.compBandEnable, style: labelOf(p))),
-              AuraSwitch(
-                key: const ValueKey('compClassicGroupEnable'),
-                traceSection: 'comp',
-                value: model.compOn,
-                onChanged: model.setCompEnabled,
-              ),
-            ],
-          ),
-          const SizedBox(height: AuraSpace.xs),
           ParamSlider(
             param: ParamRegistry.compThreshold,
             model: model,
@@ -295,17 +228,26 @@ class _CompressorCardState extends State<_CompressorCard> {
   }
 
   Widget _buildBandTabs(AppLocalizations l, AuraPalette p) {
-    return Wrap(
-      spacing: AuraSpace.xs,
-      runSpacing: AuraSpace.xs,
+    return Row(
       children: [
-        for (var b = 0; b < 7; b++)
-          ChoiceChip(
-            key: ValueKey('compBandTab${b + 1}'),
-            label: Text('${b + 1}'),
-            selected: _selectedBand == b,
-            onSelected: (_) => setState(() => _selectedBand = b),
-          ),
+        Text(l.compBandSection, style: labelOf(p, color: p.text)),
+        const Spacer(),
+        Wrap(
+          spacing: 4,
+          children: [
+            for (var b = 0; b < 7; b++)
+              ChoiceChip(
+                key: ValueKey('compBandTab${b + 1}'),
+                label: Text('${b + 1}'),
+                selected: _selectedBand == b,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                labelPadding: EdgeInsets.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                onSelected: (_) => setState(() => _selectedBand = b),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -334,15 +276,13 @@ class _CompressorCardState extends State<_CompressorCard> {
       key: const ValueKey('compBandGroup'),
       padding: const EdgeInsets.all(AuraSpace.sm),
       decoration: BoxDecoration(
-        color: p.accent.withValues(alpha: 0.10),
+        color: p.panel.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(AuraRadius.sm),
-        border: Border.all(color: p.accent.withValues(alpha: 0.35)),
+        border: Border.all(color: p.hairline.withValues(alpha: 0.55)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l.compBandLabel(b + 1), style: labelOf(p, color: p.accent)),
-          const SizedBox(height: AuraSpace.xs),
           Row(
             children: [
               Expanded(child: Text(l.compBandEnable, style: labelOf(p))),
@@ -381,6 +321,12 @@ class _CompressorCardState extends State<_CompressorCard> {
                   ? (v) => (v * 1000).toStringAsFixed(0)
                   : null,
             ),
+          ParamSlider(
+            param: ParamRegistry.compFreqs[b],
+            model: model,
+            customLabel: l.compBandFrequency,
+            infoMessage: l.compHintBandFrequency,
+          ),
         ],
       ),
     );
@@ -528,16 +474,6 @@ class _CompressorCardState extends State<_CompressorCard> {
             onChanged: (v) => model.setCompGranularity(v.round()),
           ),
         ),
-        Text(
-          [
-            l.compGranularityCoarse,
-            l.compGranularityNormal,
-            l.compGranularityFine,
-            l.compGranularityUltraFine,
-            l.compGranularityMaximum,
-          ][model.compGranularity.clamp(0, 4)],
-          style: captionOf(p, color: p.textDim),
-        ),
       ],
     );
   }
@@ -578,96 +514,6 @@ class _CompressorCardState extends State<_CompressorCard> {
               compTfresUiToEngine(v.round()),
             ),
           ),
-        ),
-        Text(
-          [
-            l.compTfresZeroLatency,
-            l.compTfresTransient,
-            l.compTfresBalanced,
-            l.compTfresFine,
-          ][compTfresEngineToUi(model.compTfresolution)],
-          style: captionOf(p, color: p.textDim),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildWeightEditor(AppLocalizations l, AuraPalette p) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      l.compMultibandFineTune,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: labelOf(p, color: p.text),
-                    ),
-                  ),
-                  const SizedBox(width: AuraSpace.xxs),
-                  InfoBadge(message: l.compHintBands),
-                ],
-              ),
-            ),
-            AuraSwitch(
-              key: const ValueKey('compMultibandSwitch'),
-              traceSection: 'comp',
-              value: _showMultiband,
-              onChanged: (v) => setState(() => _showMultiband = v),
-            ),
-          ],
-        ),
-        if (_showMultiband) ...[
-          const SizedBox(height: AuraSpace.xs),
-          Row(
-            children: [
-              Expanded(child: Text(l.compFreeFrequency, style: labelOf(p))),
-              const SizedBox(width: AuraSpace.xs),
-              IconButton(
-                key: const ValueKey('compResetFrequenciesButton'),
-                tooltip: l.compResetFrequencies,
-                onPressed: model.resetCompFrequencies,
-                icon: const Icon(Icons.restart_alt_rounded, size: 18),
-              ),
-              const SizedBox(width: AuraSpace.xs),
-              AuraSwitch(
-                key: const ValueKey('compFreeFrequencySwitch'),
-                traceSection: 'comp',
-                value: _freeFrequency,
-                onChanged: (v) => setState(() => _freeFrequency = v),
-              ),
-            ],
-          ),
-          const SizedBox(height: AuraSpace.xs),
-          SizedBox(
-            height: 240,
-            child: CompBandEditor(
-              frequencies: model.compFreqs,
-              gains: model.compGains,
-              freeFrequency: _freeFrequency,
-              onFrequencyChanged: model.setCompFreq,
-              onGainChanged: model.setCompGain,
-            ),
-          ),
-        ],
-        const SizedBox(height: AuraSpace.xs),
-        Text(
-          l.compBandEffectiveRange(
-            _minBandEffectiveRatio.isFinite
-                ? _minBandEffectiveRatio.toStringAsFixed(2)
-                : '∞',
-            _maxBandEffectiveRatio.isFinite
-                ? _maxBandEffectiveRatio.toStringAsFixed(2)
-                : '∞',
-            model.compRatio.toStringAsFixed(1),
-          ),
-          style: captionOf(p, color: p.textDim),
         ),
       ],
     );

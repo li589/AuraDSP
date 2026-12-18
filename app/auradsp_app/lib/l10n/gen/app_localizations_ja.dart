@@ -386,6 +386,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compModeClassic => 'クラシック';
 
   @override
+  String get compMode => 'モード';
+
+  @override
+  String get compModeHint =>
+      'クラシックは全体設定を1組使い、クロスオーバーは1–7バンドを個別に設定します。しきい値は圧縮の開始点、レシオは圧縮の強さ、アタックとリリースは応答速度を決めます。';
+
+  @override
+  String get compBandSection => 'バンド';
+
+  @override
+  String get compBandFrequency => '周波数';
+
+  @override
+  String get compHintBandFrequency => 'このバンドの周波数位置。隣接バンドは順序を保つよう調整されます。';
+
+  @override
   String get compModeCrossover => 'クロスオーバー';
 
   @override

@@ -1,7 +1,6 @@
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
-import 'package:auradsp_app/features/effects/comp_band_editor.dart';
 import 'package:auradsp_app/features/effects_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,7 +62,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compModeSelector')), findsOneWidget);
-    expect(find.text(_en(tester).compMultibandUnsupported), findsOneWidget);
+    expect(find.text(_en(tester).compMultibandUnsupported), findsNothing);
   });
 
   testWidgets('crossover mode exposes 1-7 tabs and per-band group controls', (
@@ -102,6 +101,7 @@ void main() {
       'param.comp.band1.knee',
       'param.comp.band1.attack',
       'param.comp.band1.release',
+      'param.comp.freq1',
     ]) {
       expect(find.byKey(ValueKey(id)), findsOneWidget, reason: id);
     }
@@ -139,7 +139,6 @@ void main() {
     final compCard = find.byKey(const ValueKey('effect.card.comp'));
     expect(compCard, findsOneWidget, reason: '压限卡片必须存在');
     final l = _en(tester);
-    expect(find.text(l.compQuickHint), findsOneWidget, reason: '主卡需一句人话说明');
     expect(find.text(l.compMix), findsOneWidget, reason: 'Mix 应在主控区');
     expect(find.text(l.compScHpf), findsOneWidget, reason: 'Sidechain HPF 应在普通区');
     expect(find.text(l.outputGainGate), findsWidgets,
@@ -173,7 +172,6 @@ void main() {
       find.descendant(of: compCard, matching: find.text(l.compRelease)),
       findsOneWidget,
     );
-    expect(find.textContaining('Per-band effective ratio'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('compTfresolutionSlider')),
       findsOneWidget,
@@ -221,85 +219,10 @@ void main() {
       tester.getSize(readoutSlot).height,
       lessThanOrEqualTo(paragraph.preferredLineHeight + 0.01),
     );
-    expect(find.text(_en(tester).compMultibandFineTune), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('compResetFrequenciesButton')),
-      findsNothing,
-    );
-    expect(find.byType(CompBandEditor), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('compMultibandSwitch')));
-    await tester.pumpAndSettle();
-    expect(find.byType(CompBandEditor), findsOneWidget);
-    final resetButton = find.byKey(
-      const ValueKey('compResetFrequenciesButton'),
-    );
-    final freeFrequencyLabel = find.text(_en(tester).compFreeFrequency);
-    final freeFrequencySwitch = find.byKey(
-      const ValueKey('compFreeFrequencySwitch'),
-    );
-    final resetRect = tester.getRect(resetButton);
-    final labelRect = tester.getRect(freeFrequencyLabel);
-    final switchRect = tester.getRect(freeFrequencySwitch);
-    expect(labelRect.right, lessThan(resetRect.left));
-    expect(resetRect.right, lessThanOrEqualTo(switchRect.left));
-    expect(switchRect.left - resetRect.right, closeTo(AuraSpace.xs, 0.01));
     expect(tfSlider.format!(0), 'Zero');
     expect(tfSlider.format!(1), 'Transient');
     expect(tfSlider.format!(2), 'Balanced');
     expect(tfSlider.format!(3), 'Fine');
   });
 
-  testWidgets('flat band weights show honest warning and can be restored', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1280, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final model = AppModel(testing: true);
-    addTearDown(model.dispose);
-    // 复现「All Effects Off 后单独开压限」的遗留会话：权重全 0。
-    for (var i = 0; i < 7; i++) {
-      model.setCompGain(i, 0.0);
-    }
-    await tester.pumpWidget(_compApp(model));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.textContaining('band weights are 0'),
-      findsOneWidget,
-      reason: '权重全 0 时必须显式提示压限不产生衰减',
-    );
-
-    _CompressorPainterHandle painter() {
-      for (final e in find.byType(CustomPaint).evaluate()) {
-        final w = e.widget as CustomPaint;
-        final p = w.painter;
-        if (p != null &&
-            p.runtimeType.toString().contains('CompressorPainter')) {
-          return _CompressorPainterHandle(p);
-        }
-      }
-      fail('compressor scope painter not found');
-    }
-
-    expect(
-      painter().bandWeight,
-      closeTo(0.0, 1e-9),
-      reason: '传输曲线必须按频带权重退化为 1:1 直线',
-    );
-
-    await tester.tap(find.byKey(const ValueKey('compBandsRestoreButton')));
-    await tester.pumpAndSettle();
-    expect(model.compGains, everyElement(-0.35));
-    expect(find.textContaining('band weights are 0'), findsNothing);
-    expect(painter().bandWeight, closeTo(-0.35, 1e-9));
-  });
-}
-
-/// 只读访问私有 painter 的公开字段（测试内 dynamic 桥）。
-class _CompressorPainterHandle {
-  final dynamic painter;
-  _CompressorPainterHandle(this.painter);
-  double get bandWeight => (painter.bandWeight as num).toDouble();
 }

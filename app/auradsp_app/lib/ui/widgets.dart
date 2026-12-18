@@ -5,6 +5,7 @@
  * - SectionCard 统一「卡片内边距 / 标题→内容间距」，是所有留白一致性的落点
  * - 徽标三态明示（处理中/旁路/失效）+ 等宽延迟读数 + 呼吸点
  */
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -795,6 +796,8 @@ class ComponentLatencyBadge extends StatefulWidget {
 class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     with SingleTickerProviderStateMixin {
   late AnimationController _pulseController;
+  Timer? _autoProbeTimer;
+  bool _autoAttempted = false;
 
   @override
   void initState() {
@@ -803,6 +806,25 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
+    _scheduleAutoProbe();
+  }
+
+  void _scheduleAutoProbe() {
+    _autoProbeTimer?.cancel();
+    if (!widget.enabled ||
+        widget.measured ||
+        widget.onRefresh == null ||
+        _autoAttempted) {
+      return;
+    }
+    _autoProbeTimer = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted || _autoAttempted) return;
+      if (!widget.enabled || widget.probing || widget.onRefresh == null) {
+        return;
+      }
+      _autoAttempted = true;
+      widget.onRefresh!.call();
+    });
   }
 
   @override
@@ -811,11 +833,20 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     if (widget.refreshTick != oldWidget.refreshTick) {
       _pulseController.forward(from: 0.0);
     }
+    if (widget.enabled != oldWidget.enabled) {
+      _autoAttempted = false;
+      if (widget.enabled) {
+        _scheduleAutoProbe();
+      } else {
+        _autoProbeTimer?.cancel();
+      }
+    }
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
+    _autoProbeTimer?.cancel();
     super.dispose();
   }
 
