@@ -169,9 +169,10 @@ static inline SpatialHeadPose spat_update_motion_pose(auradsp_handle h,
         return p;
     }
     if (motion == 2) {
+        /* 2026-12-18：有符号角速度，负值反向环绕（相位累计已兼容负值）。 */
         const float speed = spat_clampf(
             h->p.spatial_motion_speed.load(std::memory_order_relaxed),
-            0.0f, 180.0f);
+            -180.0f, 180.0f);
         double phase = h->spat_motion_phase +
                        (double)speed * (double)frames / (double)fs;
         phase = std::fmod(phase, 360.0);

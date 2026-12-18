@@ -3027,7 +3027,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get spatialMotionSpeed => '周回速度';
 
   @override
-  String get spatialMotionSpeedInfo => '3D 周回の角速度（°/s）。0 で静止。';
+  String get spatialMotionSpeedInfo => '3D 周回の角速度（°/s）。0 で静止、負値で逆回転。';
+
+  @override
+  String get spatialMotionDirection => '回転方向';
+
+  @override
+  String get spatialMotionCw => '時計回り';
+
+  @override
+  String get spatialMotionCcw => '反時計回り';
 
   @override
   String get spatialMotionOrbitInfo =>

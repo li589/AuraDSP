@@ -909,7 +909,8 @@ abstract final class ParamRegistry {
   static final spatialMotionSpeed = ParamSpec<double>(
     id: 'spatial.motion_speed', section: 'spatial', key: 'motionSpeed',
     type: ParamType.float, defaultValue: ParamDefaults.spatialMotionSpeed,
-    min: 0.0, max: 180.0, step: 1.0, unit: '°/s',
+    // 2026-12-18：有符号角速度——负值为逆时针环绕（旋转方向按钮）。
+    min: -180.0, max: 180.0, step: 1.0, unit: '°/s',
     formatter: (v) => v.toStringAsFixed(0),
     getter: (m) => m.spatialMotionSpeed,
     setter: (m, v) => m.setSpatialMotionSpeed(v),

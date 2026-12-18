@@ -8,9 +8,30 @@
 import 'dart:io';
 
 import 'package:auradsp_app/core/config.dart';
+import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/param_schema.dart';
 import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/core/ui_helpers.dart';
+import 'package:auradsp_app/features/effects_page.dart';
+import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+Widget _app(AppModel model) => MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: const Locale('zh'),
+      theme: withAuraExtension(ThemeData.dark(), auraDark),
+      home: Scaffold(body: EffectsPage(model: model)),
+    );
+
+// 3D 环绕模式下声场图带持续动画，pumpAndSettle 永不收敛；用固定时长
+// 推进帧代替（与 spatial_stage_ui_test 的用法同源）。
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -121,8 +142,11 @@ void main() {
     expect(model.headTrackerPort, 1, reason: '端口非法值钳到 1');
     model.setSpatialMotionSpeed(999);
     expect(model.spatialMotionSpeed, 180);
+    // 2026-12-18：有符号角速度——负值 = 逆时针环绕（旋转方向按钮）。
     model.setSpatialMotionSpeed(-1);
-    expect(model.spatialMotionSpeed, 0);
+    expect(model.spatialMotionSpeed, -1);
+    model.setSpatialMotionSpeed(-999);
+    expect(model.spatialMotionSpeed, -180);
   });
 
   test('5.1.2 下切矩阵走 setInt 也会先清 layout（引擎拒绝顺序）', () {
@@ -135,5 +159,65 @@ void main() {
     model.setInt('channels.mode', 0);
     expect(model.channelsLayout, 0);
     expect(model.channelsMode, 0);
+  });
+
+  testWidgets('HRIR 小卡片：标题/导入同行、说明入气泡；3D 环绕方向按钮切换符号',
+      (tester) async {
+    tester.view.physicalSize = const Size(430, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setEffectsCategory('spatial');
+    model.setSpatialEnabled(true);
+    model.setSpatialMotion(2);
+    model.setSpatialMotionSpeed(45);
+    await tester.pumpWidget(_app(model));
+    await _settle(tester);
+
+    final card = find.byKey(const ValueKey('spatialHrtfCard'));
+    expect(card, findsOneWidget);
+    final title = find.descendant(of: card, matching: find.text('用户 HRIR'));
+    final importBtn =
+        find.descendant(of: card, matching: find.text('导入 HRIR'));
+    expect(title, findsOneWidget);
+    expect(importBtn, findsOneWidget);
+    // 标题与导入按钮同一行；标题靠左、按钮靠右。
+    expect((tester.getCenter(title).dy - tester.getCenter(importBtn).dy).abs(),
+        lessThan(8.0));
+    final cardRect = tester.getRect(card);
+    expect(tester.getTopLeft(title).dx - cardRect.left, lessThan(24.0));
+    expect(cardRect.right - tester.getTopRight(importBtn).dx, lessThan(32.0));
+    // 静态说明不直接铺在正文里；点开标题旁的气泡才显示。
+    expect(find.textContaining('仓库不内置任何第三方 HRIR'), findsNothing);
+    final badges =
+        find.descendant(of: card, matching: find.byType(InfoBadge));
+    expect(badges, findsWidgets);
+    // 静态说明已并入标题旁的 InfoBadge（点/悬停才弹出，不占正文行）。
+    final hintBadge = tester
+        .widgetList<InfoBadge>(badges)
+        .firstWhere((b) => b.message.contains('manifest.json'));
+    expect(hintBadge.message, contains('仓库不内置任何第三方 HRIR'));
+
+    // 3D 环绕方向：逆时针 = 负速度（保留幅度），顺时针 = 正速度。
+    final ccw = find.text('逆时针');
+    final cw = find.text('顺时针');
+    expect(ccw, findsOneWidget);
+    expect(cw, findsOneWidget);
+    await tester.ensureVisible(ccw);
+    await _settle(tester);
+    await tester.tap(ccw);
+    await _settle(tester);
+    expect(model.spatialMotionSpeed, -45.0);
+    await tester.tap(cw);
+    await _settle(tester);
+    expect(model.spatialMotionSpeed, 45.0);
+    // 速度为 0 时点方向按钮：取默认 30°/s 并带符号。
+    model.setSpatialMotionSpeed(0);
+    await _settle(tester);
+    await tester.tap(ccw);
+    await _settle(tester);
+    expect(model.spatialMotionSpeed, -30.0);
   });
 }

@@ -5698,8 +5698,26 @@ abstract class AppLocalizations {
   /// No description provided for @spatialMotionSpeedInfo.
   ///
   /// In zh, this message translates to:
-  /// **'3D 环绕角速度（°/s）；0 为静止。'**
+  /// **'3D 环绕角速度（°/s）；0 为静止，负值反向旋转（逆时针）。'**
   String get spatialMotionSpeedInfo;
+
+  /// No description provided for @spatialMotionDirection.
+  ///
+  /// In zh, this message translates to:
+  /// **'旋转方向'**
+  String get spatialMotionDirection;
+
+  /// No description provided for @spatialMotionCw.
+  ///
+  /// In zh, this message translates to:
+  /// **'顺时针'**
+  String get spatialMotionCw;
+
+  /// No description provided for @spatialMotionCcw.
+  ///
+  /// In zh, this message translates to:
+  /// **'逆时针'**
+  String get spatialMotionCcw;
 
   /// No description provided for @spatialMotionOrbitInfo.
   ///

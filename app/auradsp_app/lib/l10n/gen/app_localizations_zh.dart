@@ -2987,7 +2987,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spatialMotionSpeed => '旋转速度';
 
   @override
-  String get spatialMotionSpeedInfo => '3D 环绕角速度（°/s）；0 为静止。';
+  String get spatialMotionSpeedInfo => '3D 环绕角速度（°/s）；0 为静止，负值反向旋转（逆时针）。';
+
+  @override
+  String get spatialMotionDirection => '旋转方向';
+
+  @override
+  String get spatialMotionCw => '顺时针';
+
+  @override
+  String get spatialMotionCcw => '逆时针';
 
   @override
   String get spatialMotionOrbitInfo =>

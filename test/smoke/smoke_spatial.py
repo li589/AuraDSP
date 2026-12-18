@@ -172,13 +172,15 @@ check('motion set/get+clamp',
       set_i('spatial.motion', 2) == 0 and get_i('spatial.motion') == (0, 2) and
       set_i('spatial.motion', 9) == 0 and get_i('spatial.motion') == (0, 2) and
       set_i('spatial.motion', -1) == 0 and get_i('spatial.motion') == (0, 0))
-check('motion_speed set/get+clamp',
+check('motion_speed set/get+clamp (signed: negative = reverse orbit)',
       set_f('spatial.motion_speed', 30.0) == 0 and
       abs(get_f('spatial.motion_speed')[1] - 30.0) < 1e-6 and
       set_f('spatial.motion_speed', 999.0) == 0 and
       abs(get_f('spatial.motion_speed')[1] - 180.0) < 1e-6 and
-      set_f('spatial.motion_speed', -1.0) == 0 and
-      abs(get_f('spatial.motion_speed')[1] - 0.0) < 1e-6)
+      set_f('spatial.motion_speed', -30.0) == 0 and
+      abs(get_f('spatial.motion_speed')[1] + 30.0) < 1e-6 and
+      set_f('spatial.motion_speed', -999.0) == 0 and
+      abs(get_f('spatial.motion_speed')[1] + 180.0) < 1e-6)
 set_i('spatial.motion', 1)
 set_f('spatial.headazim', 0.0)
 set_i('spatial.headtrack', 0)

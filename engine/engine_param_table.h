@@ -381,7 +381,9 @@ static auradsp_status set_spatial_motion_speed(auradsp_handle h,
                                                uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     float v = *(const float*)value;
-    if (v < 0.0f) v = 0.0f;
+    /* 2026-12-18（UI 优化）：允许负有符号角速度 = 反向环绕（逆时针），
+     * 供「旋转方向」按钮使用；幅度仍封顶 ±180 °/s。 */
+    if (v < -180.0f) v = -180.0f;
     if (v > 180.0f) v = 180.0f;
     h->p.spatial_motion_speed.store(v);
     return AURADSP_OK;

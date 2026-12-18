@@ -3157,7 +3157,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialMotionSpeedInfo =>
-      '3D orbit angular speed (°/s); 0 keeps it static.';
+      '3D orbit angular speed (°/s); 0 keeps it static, negative reverses direction.';
+
+  @override
+  String get spatialMotionDirection => 'Orbit direction';
+
+  @override
+  String get spatialMotionCw => 'Clockwise';
+
+  @override
+  String get spatialMotionCcw => 'Counter-clockwise';
 
   @override
   String get spatialMotionOrbitInfo =>

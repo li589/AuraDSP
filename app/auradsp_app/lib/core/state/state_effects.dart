@@ -328,7 +328,8 @@ extension StateEffects on AppModel {
   }
 
   void setSpatialMotionSpeed(double v) {
-    spatialMotionSpeed = v.clamp(0.0, 180.0);
+    // 2026-12-18：有符号角速度（负值 = 逆时针环绕）。
+    spatialMotionSpeed = v.clamp(-180.0, 180.0);
     setFloat(ParamId.spatialMotionSpeed, spatialMotionSpeed);
     _notifyUi();
     scheduleAutoSave();

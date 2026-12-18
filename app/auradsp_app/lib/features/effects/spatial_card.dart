@@ -116,44 +116,76 @@ class _SpatialCard extends StatelessWidget {
             infoMessage: l.spatialLateSendInfo,
           ),
           const SizedBox(height: AuraSpace.sm),
-          Text(
-            l.spatialHrtfTitle,
-            style: labelOf(p, color: p.text),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              TextButton.icon(
-                onPressed:
-                    model.hrtfBusy ? null : () => _pickHrtf(context),
-                icon: const Icon(Icons.folder_open, size: 16),
-                label: Text(l.spatialHrtfImport),
-              ),
-              if (model.hrtfCount > 0)
-                TextButton(
-                  onPressed: model.clearHrtfProfile,
-                  child: Text(l.spatialHrtfClear),
+          // 2026-12-18（UI 优化）：HRIR 区做成淡背景小卡片——标题与导入按钮
+          // 同行（标题+说明气泡靠左、按钮靠右），静态说明并入 InfoBadge，
+          // 只保留动态状态（已加载 profile / 错误）为小字。
+          Container(
+            key: const ValueKey('spatialHrtfCard'),
+            padding: const EdgeInsets.all(AuraSpace.sm),
+            decoration: BoxDecoration(
+              color: p.panel.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(AuraRadius.sm),
+              border: Border.all(color: p.hairline.withValues(alpha: 0.45)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              l.spatialHrtfTitle,
+                              style: labelOf(p, color: p.text),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          InfoBadge(message: l.spatialHrtfHint),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    TextButton.icon(
+                      onPressed:
+                          model.hrtfBusy ? null : () => _pickHrtf(context),
+                      icon: const Icon(Icons.folder_open, size: 16),
+                      label: Text(l.spatialHrtfImport),
+                    ),
+                    if (model.hrtfCount > 0)
+                      TextButton(
+                        onPressed: model.clearHrtfProfile,
+                        child: Text(l.spatialHrtfClear),
+                      ),
+                  ],
                 ),
-            ],
-          ),
-          Text(
-            model.hrtfError != null
-                ? '${l.spatialHrtfError}: ${model.hrtfError}'
-                : (model.hrtfCount > 0
-                    ? l.spatialHrtfLoaded(
-                        model.hrtfName, model.hrtfCount, model.hrtfTaps)
-                    : l.spatialHrtfHint),
-            style: captionOf(p,
-                    color: model.hrtfError != null ? p.warning : p.textDim)
-                .copyWith(fontSize: 11.5),
-          ),
-          const SizedBox(height: 4),
-          _FxParamSwitchRow(
-            param: ParamRegistry.spatialHrtf,
-            model: model,
-            label: l.spatialHrtfUse,
-            infoMessage: l.spatialHrtfUseInfo,
-            enabled: model.spatialOn && model.hrtfCount > 0,
+                if (model.hrtfError != null || model.hrtfCount > 0) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    model.hrtfError != null
+                        ? '${l.spatialHrtfError}: ${model.hrtfError}'
+                        : l.spatialHrtfLoaded(
+                            model.hrtfName, model.hrtfCount, model.hrtfTaps),
+                    style: captionOf(p,
+                            color: model.hrtfError != null
+                                ? p.warning
+                                : p.textDim)
+                        .copyWith(fontSize: 11.5),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                _FxParamSwitchRow(
+                  param: ParamRegistry.spatialHrtf,
+                  model: model,
+                  label: l.spatialHrtfUse,
+                  infoMessage: l.spatialHrtfUseInfo,
+                  enabled: model.spatialOn && model.hrtfCount > 0,
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
@@ -203,12 +235,6 @@ class _SpatialCard extends StatelessWidget {
               l.spatialMotionOrbit,
             ],
           ),
-          if (model.spatialMotion == 0) ...[
-            const SizedBox(height: 4),
-            Text(l.spatialMotionNoneInfo,
-                style: captionOf(p, color: p.textDim)
-                    .copyWith(fontSize: 11.5)),
-          ],
           if (model.spatialMotion == 1) ...[
             const SizedBox(height: 4),
             Row(
@@ -265,16 +291,43 @@ class _SpatialCard extends StatelessWidget {
             ),
           ],
           if (model.spatialMotion == 2) ...[
+            const SizedBox(height: 4),
+            // 2026-12-18（UI 优化）：方向选择（正/负角速度）+ 静态说明入气泡。
+            Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(l.spatialMotionDirection,
+                            style: labelOf(p, color: p.text),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      const SizedBox(width: 4),
+                      InfoBadge(message: l.spatialMotionOrbitInfo),
+                    ],
+                  ),
+                ),
+                _OptionChip(
+                  label: l.spatialMotionCw,
+                  selected: model.spatialMotionSpeed >= 0,
+                  onTap: () => _setOrbitDirection(clockwise: true),
+                ),
+                const SizedBox(width: 6),
+                _OptionChip(
+                  label: l.spatialMotionCcw,
+                  selected: model.spatialMotionSpeed < 0,
+                  onTap: () => _setOrbitDirection(clockwise: false),
+                ),
+              ],
+            ),
             ParamSlider(
               param: ParamRegistry.spatialMotionSpeed,
               model: model,
               customLabel: l.spatialMotionSpeed,
               infoMessage: l.spatialMotionSpeedInfo,
             ),
-            const SizedBox(height: 2),
-            Text(l.spatialMotionOrbitInfo,
-                style: captionOf(p, color: p.textDim)
-                    .copyWith(fontSize: 11.5)),
           ],
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
@@ -304,6 +357,14 @@ class _SpatialCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// 3D 环绕方向：以速度符号表示（正=顺时针，负=逆时针）。
+  /// 速度为 0 时取默认 30°/s，否则只翻转符号、保留幅度。
+  void _setOrbitDirection({required bool clockwise}) {
+    final mag = model.spatialMotionSpeed.abs();
+    final magnitude = mag < 0.5 ? 30.0 : mag;
+    model.setSpatialMotionSpeed(clockwise ? magnitude : -magnitude);
   }
 
   Future<void> _pickHrtf(BuildContext context) async {
