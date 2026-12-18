@@ -983,6 +983,10 @@ std::atomic<int32_t> hrtf_stage_taps{0};
 std::atomic<int32_t> hrtf_stage_rate{0};
 std::atomic<bool> hrtf_commit_req{false};
 std::atomic<bool> hrtf_clear_req{false};
+/* 2026-12-18（审查 H-2）：RT 正在把 staging 拷入 active 时置 1。控制侧
+ * auradsp_hrtf_load 必须同时看到 commit_req==0 且 inflight==0 才能写 staging，
+ * 否则会与 RT 的拷贝竞争同一组非原子 float 数组（数据竞争/UB）。 */
+std::atomic<int32_t> hrtf_commit_inflight{0};
     int    spat_hist_pos = 0;
     float  spat_pinna[2][2][4];           // [stage][ch] 反射总线 pinna 双 biquad
     float  spat_src_pinna[kSpatSpk][2][2][4]; // [源][耳][stage] 方向 pinna 状态

@@ -1,5 +1,6 @@
 #include "engine_internal.h"
 #include "dsp/dsp_mc_liveprog.h"
+#include "dsp/spatial/spatial_hrtf.h"
 #include "legacy/jdsp/jdsp_header.h"
 #include "legacy/jdsp/Effects/aura_eel_ram.h"
 
@@ -1508,6 +1509,49 @@ void test_convolver_alloc_failure() {
     std::remove(ir44);
 }
 
+/* 2026-12-18（审查 H-2）：HRIR staging 的控制↔音频握手契约。
+ * 控制线程只能在（无待消费提交 && RT 未在拷贝）时写 staging；RT 拷贝期间
+ * inflight=1，控制侧 load 必须返回 E_STATE，而不是并发写同一组 float。 */
+int RunHrtfStagingHandshake() {
+    int failures = 0;
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create HRIR handshake engine");
+    if (!h) return failures;
+
+    float dirs[4] = {0.0f, 0.0f, 90.0f, 0.0f};
+    std::vector<float> left(32, 0.0f);
+    std::vector<float> right(32, 0.0f);
+    left[4] = 1.0f;
+    right[4] = 1.0f;
+    auto load = [&]() {
+        return auradsp_hrtf_load(h, dirs, left.data(), right.data(), 2, 16, 48000);
+    };
+
+    Check(load() == AURADSP_OK, "first HRIR load accepted");
+    Check(load() == AURADSP_E_STATE,
+          "second load refused while a commit is pending");
+
+    /* 模拟“RT 已取走提交、正在拷贝 staging”的窗口：控制侧必须拒绝。 */
+    h->hrtf_commit_req.store(false, std::memory_order_relaxed);
+    h->hrtf_commit_inflight.store(1, std::memory_order_relaxed);
+    Check(load() == AURADSP_E_STATE,
+          "load refused while the RT copy is in flight");
+
+    h->hrtf_commit_inflight.store(0, std::memory_order_relaxed);
+    Check(load() == AURADSP_OK, "load accepted after the RT copy finishes");
+
+    spatial_hrtf_commit_pending(h);
+    int count = 0, taps = 0, rate = 0;
+    auradsp_hrtf_info(h, &count, &taps, &rate);
+    Check(count == 2 && taps == 16 && rate == 48000,
+          "imported profile visible via hrtf_info");
+    Check(h->hrtf_commit_inflight.load() == 0,
+          "RT consumer clears the in-flight flag");
+
+    auradsp_destroy(h);
+    return failures;
+}
+
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "liveprog";
     if (std::strcmp(mode, "reverb") == 0) failures += RunReverbBoundary();
@@ -1516,6 +1560,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "limiter_deque") == 0) failures += RunLimiterDequeBoundary();
     else if (std::strcmp(mode, "gate_envelope") == 0) failures += RunGateBoundary();
     else if (std::strcmp(mode, "deesser_envelope") == 0) failures += RunDeesserBoundary();
+    else if (std::strcmp(mode, "hrtf_staging_handshake") == 0) failures += RunHrtfStagingHandshake();
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();

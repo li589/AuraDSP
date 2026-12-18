@@ -341,13 +341,14 @@ endif()
 target_compile_options(dsp_boundary_test PRIVATE
     /utf-8 /EHsc /FI"${API}/auradsp_msvc_shim.h")
 set_property(TARGET dsp_boundary_test PROPERTY CXX_STANDARD 20)
-foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope deesser_envelope harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry conv_alloc_fail)
+foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope deesser_envelope hrtf_staging_handshake harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry conv_alloc_fail)
     add_test(NAME dsp_boundary_${case_name}
         COMMAND dsp_boundary_test ${case_name})
 endforeach()
 set_tests_properties(dsp_boundary_liveprog dsp_boundary_reverb
     dsp_boundary_multimodal_eq dsp_boundary_pool_first_block
     dsp_boundary_limiter_deque dsp_boundary_gate_envelope dsp_boundary_deesser_envelope
+    dsp_boundary_hrtf_staging_handshake
     dsp_boundary_harmonic_alignment dsp_boundary_tube_dc
     dsp_boundary_loudness_state dsp_boundary_spatial_geometry
     dsp_boundary_reverb_state dsp_boundary_compressor

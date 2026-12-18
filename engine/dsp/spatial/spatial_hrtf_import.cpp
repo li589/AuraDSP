@@ -59,7 +59,15 @@ void spatial_hrtf_commit_pending(auradsp_handle h) {
         h->hrtf_active_count.store(0, std::memory_order_release);
         spatial_hrtf_reset_history(h);
     }
-    if (!h->hrtf_commit_req.exchange(false, std::memory_order_acq_rel)) return;
+    if (!h->hrtf_commit_req.load(std::memory_order_acquire)) return;
+    /* 2026-12-18（H-2）：先声明“RT 正在拷贝”，控制侧 load 见 inflight != 0
+     * 即拒绝写 staging；拷贝结束（含全部提前返回路径）再清 0。clear() 可能
+     * 在这两步之间取消提交，故 exchange 结果仍需再判一次。 */
+    h->hrtf_commit_inflight.store(1, std::memory_order_release);
+    if (!h->hrtf_commit_req.exchange(false, std::memory_order_acq_rel)) {
+        h->hrtf_commit_inflight.store(0, std::memory_order_release);
+        return;
+    }
     const int count =
         std::clamp(h->hrtf_stage_count.load(std::memory_order_relaxed), 0,
                    auradsp_handle_s::kHrtfMaxDirections);
@@ -70,6 +78,7 @@ void spatial_hrtf_commit_pending(auradsp_handle h) {
         h->hrtf_stage_rate.load(std::memory_order_relaxed);
     if (count <= 0 || src_taps <= 0 || src_rate <= 0) {
         h->hrtf_active_count.store(0, std::memory_order_release);
+        h->hrtf_commit_inflight.store(0, std::memory_order_release);
         return;
     }
     const float fs = h->sample_rate > 0.0f ? (float)h->sample_rate : 48000.0f;
@@ -94,6 +103,7 @@ void spatial_hrtf_commit_pending(auradsp_handle h) {
     h->hrtf_active_rate.store((int32_t)fs, std::memory_order_relaxed);
     h->hrtf_active_count.store(count, std::memory_order_release);
     spatial_hrtf_reset_history(h);
+    h->hrtf_commit_inflight.store(0, std::memory_order_release);
 }
 
 extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
@@ -107,7 +117,10 @@ extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
         return AURADSP_E_PARAM;
     if (sample_rate < 8000 || sample_rate > 192000)
         return AURADSP_E_PARAM;
-    if (h->hrtf_commit_req.load(std::memory_order_relaxed))
+    /* 2026-12-18（H-2）：提交未消费（commit_req）或 RT 正在拷贝（inflight）
+     * 时都拒绝，避免控制线程与 RT 同时读写 staging。 */
+    if (h->hrtf_commit_req.load(std::memory_order_acquire) ||
+        h->hrtf_commit_inflight.load(std::memory_order_acquire) != 0)
         return AURADSP_E_STATE;
     int total = count * taps;
     const float* l = left;
