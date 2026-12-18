@@ -50,6 +50,20 @@ class _CompressorCardState extends State<_CompressorCard> {
         .reduce((a, b) => a > b ? a : b);
   }
 
+  /// MB 主卡摘要：enable + mute/solo 之后的实际参与段数。
+  int get _activeBandCount {
+    final anySolo = model.compBandSolos.any((v) => v);
+    var n = 0;
+    for (var i = 0; i < 7; i++) {
+      if (model.compBandEnables[i] &&
+          !model.compBandMutes[i] &&
+          (!anySolo || model.compBandSolos[i])) {
+        n++;
+      }
+    }
+    return n;
+  }
+
   void _restoreDefaultBands() {
     for (
       var i = 0;
@@ -244,7 +258,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             summary:
                 mb
                     ? l.compMultibandSummary(
-                        model.compBandEnables.where((v) => v).length,
+                        _activeBandCount,
                       )
                     : '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${(model.compAttack * 1000).toStringAsFixed(0)}/${(model.compRelease * 1000).toStringAsFixed(0)} ms',
             builder: (ctx) => Column(
