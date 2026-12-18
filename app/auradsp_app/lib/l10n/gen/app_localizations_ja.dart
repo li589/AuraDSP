@@ -343,7 +343,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gateHintRelease => 'ホールド後に減衰下限まで滑らかに閉じる時間。長いほど自然なフェードになります。';
 
   @override
-  String get gateHintSidechain => 'サイドチェーンのデエッサーと、ゲート出力のラウドネス自動補正。';
+  String get gateHintSidechain => 'ゲート出力のラウドネス自動補正。';
 
   @override
   String get gateHintDeess => '歯擦音（s/sh/ch）を動的に抑え、低域の豊かさは保ちます。';
@@ -2782,7 +2782,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get stFilter => 'フィルター';
 
   @override
-  String get filterHint => 'ゲート直後の整形：HP でローカット、LP/BP は用途別';
+  String get filterHint => 'チェーン先頭の整形：HP でローカット、LP/BP は用途別';
 
   @override
   String get filterType => '種類';
@@ -2803,7 +2803,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get filterQ => 'Q 値';
 
   @override
-  String get gateHint => 'チェーン先頭：閾値以下の背景ノイズをゲート、attack/release でエッジ整形';
+  String get gateHint =>
+      'フィルターとデエッサーの後の3段目：閾値以下の背景ノイズをゲート、attack/release でエッジ整形';
 
   @override
   String get gateThreshold => '閾値';

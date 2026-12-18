@@ -694,7 +694,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHintSidechain.
   ///
   /// In zh, this message translates to:
-  /// **'侧链动态去齿音与噪声门输出响度自动补偿。'**
+  /// **'噪声门输出响度自动补偿。'**
   String get gateHintSidechain;
 
   /// No description provided for @gateHintDeess.
@@ -5230,7 +5230,7 @@ abstract class AppLocalizations {
   /// No description provided for @filterHint.
   ///
   /// In zh, this message translates to:
-  /// **'gate 之后的第一道整形：HP 去隆隆声，LP/BP 按需'**
+  /// **'链头第一道整形：HP 去隆隆声，LP/BP 按需'**
   String get filterHint;
 
   /// No description provided for @filterType.
@@ -5272,7 +5272,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHint.
   ///
   /// In zh, this message translates to:
-  /// **'链头第一道：低于阈值的背景噪声被压掉，attack/release 控制开关速度'**
+  /// **'滤波器与齿音消除之后的第三道：低于阈值的背景噪声被压掉，attack/release 控制开关速度'**
   String get gateHint;
 
   /// No description provided for @gateThreshold.

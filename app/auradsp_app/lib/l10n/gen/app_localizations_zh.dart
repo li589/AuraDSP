@@ -333,7 +333,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gateHintRelease => '保持时间结束后门平滑关闭到衰减底线所需时间。较长的时间让淡出更自然。';
 
   @override
-  String get gateHintSidechain => '侧链动态去齿音与噪声门输出响度自动补偿。';
+  String get gateHintSidechain => '噪声门输出响度自动补偿。';
 
   @override
   String get gateHintDeess => '针对高频咝咝声、齿音（s/sh/ch）进行动态衰减，保留低频自然丰满度。';
@@ -2745,7 +2745,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stFilter => '滤波器';
 
   @override
-  String get filterHint => 'gate 之后的第一道整形：HP 去隆隆声，LP/BP 按需';
+  String get filterHint => '链头第一道整形：HP 去隆隆声，LP/BP 按需';
 
   @override
   String get filterType => '类型';
@@ -2766,7 +2766,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get filterQ => 'Q 值';
 
   @override
-  String get gateHint => '链头第一道：低于阈值的背景噪声被压掉，attack/release 控制开关速度';
+  String get gateHint => '滤波器与齿音消除之后的第三道：低于阈值的背景噪声被压掉，attack/release 控制开关速度';
 
   @override
   String get gateThreshold => '阈值';

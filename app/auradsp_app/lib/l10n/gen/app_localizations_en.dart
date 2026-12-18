@@ -358,7 +358,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gateHintSidechain =>
-      'Sidechain de-esser plus automatic loudness compensation for the gate output.';
+      'Automatic loudness compensation for the gate output.';
 
   @override
   String get gateHintDeess =>
@@ -2907,7 +2907,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get filterHint =>
-      'First shaper after gate: HP kills rumble, LP/BP as needed';
+      'Chain head shaper: HP kills rumble, LP/BP as needed';
 
   @override
   String get filterType => 'Type';
@@ -2929,7 +2929,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gateHint =>
-      'Chain head: background below threshold is gated, attack/release shape the edges';
+      'Third stage after filter and de-esser: background below threshold is gated, attack/release shape the edges';
 
   @override
   String get gateThreshold => 'Threshold';
