@@ -1548,6 +1548,28 @@ int RunHrtfStagingHandshake() {
     Check(h->hrtf_commit_inflight.load() == 0,
           "RT consumer clears the in-flight flag");
 
+    /* 2026-12-18（审查 M-8）：spatial.enable=0 时导入也必须被块首消费。 */
+    int zero = 0;
+    Check(auradsp_set_param(h, "spatial.enable", &zero, 4) == AURADSP_OK,
+          "spatial.enable=0 accepted");
+    left.assign(32, 0.0f);
+    right.assign(32, 0.0f);
+    left[7] = 1.0f;
+    right[7] = 1.0f;
+    Check(auradsp_hrtf_load(h, dirs, left.data(), right.data(), 1, 16, 48000) ==
+              AURADSP_OK,
+          "load accepted while spatial is disabled");
+    std::vector<float> in(512 * 2, 0.0f);
+    std::vector<float> out(512 * 2, 0.0f);
+    auradsp_process(h, in.data(), out.data(), 512);
+    int count2 = 0, taps2 = 0, rate2 = 0;
+    auradsp_hrtf_info(h, &count2, &taps2, &rate2);
+    Check(count2 == 1 && taps2 == 16 && rate2 == 48000,
+          "process entry consumes the HRIR commit even with spatial off");
+    Check(auradsp_hrtf_load(h, dirs, left.data(), right.data(), 2, 16, 48000) ==
+              AURADSP_OK,
+          "a later load no longer hits a permanent E_STATE");
+
     auradsp_destroy(h);
     return failures;
 }

@@ -18,6 +18,7 @@
  */
 #include "auradsp_engine.h"
 #include "chain/channel_map.h"
+#include "dsp/spatial/spatial_hrtf.h"
 #include "engine_internal.h"
 #include "geometry_snapshot.h"
 #include "platform/port/env.h"
@@ -426,6 +427,10 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
     if (h->destroying.load(std::memory_order_seq_cst))
         return AURADSP_E_STATE;
     if (!h->open.load(std::memory_order_acquire)) return AURADSP_E_STATE;
+    /* 2026-12-18（审查 M-8）：HRIR staging 提交/清除必须在每个音频块入口消费，
+     * 不能只放在 spatial 处理路径——否则 spatial.enable=0 时导入永不生效，
+     * 且第二次导入恒 E_STATE。无请求时 commit_pending 只做一次原子交换。 */
+    spatial_hrtf_commit_pending(h);
     if (expected && !geometry_valid(*expected)) return AURADSP_E_PARAM;
 
     /* [PATCHED-AuraDSP P-059] 两个公共 RT 入口共用此嵌套 guard；编译/

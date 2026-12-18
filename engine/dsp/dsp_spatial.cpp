@@ -256,7 +256,8 @@ void spatial_reset(auradsp_handle h) {
 
 void spatial_process(auradsp_handle h, float* io, int frames) {
     if (!h || !io || frames <= 0) return;
-    spatial_hrtf_commit_pending(h);
+    /* 2026-12-18（审查 M-8）：HRIR 提交/清除统一由 process_impl 块首消费；
+     * 此处不再调用，避免 spatial.enable=0 时导入永不生效或双消费。 */
 
     const float fs = (h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f;
     const float room = spat_clampf(
@@ -499,7 +500,7 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
 void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
                               int frames, int ch) {
     if (!h || !in || !stereo || frames <= 0 || ch < 2) return;
-    spatial_hrtf_commit_pending(h);
+    /* 2026-12-18（审查 M-8）：提交消费已上提到 process_impl 块首。 */
     if (ch == 2) {
         for (int i = 0; i < frames * 2; ++i) stereo[i] = in[i];
         return;
