@@ -186,6 +186,7 @@
     "deesser": {
       "freq": 6000.0,
       "amount": 0.5,
+      "channels": 255,
       "enable": false
     },
     "dyneq": {

@@ -50,6 +50,9 @@ class _DeesserCard extends StatelessWidget {
             customLabel: l.deesserAmount,
             infoMessage: l.gateHintDeessAmount,
           ),
+          // 2026-12-18：独立声道掩码（仅离散 MC 生效；立体声/矩阵路径由
+          // ChannelRoutingSelector 给出“掩码不生效”诚实提示）。
+          ChannelRoutingSelector(model: model, paramKey: 'deesser.channels'),
         ],
       ),
     );

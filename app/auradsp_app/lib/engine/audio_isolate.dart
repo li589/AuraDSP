@@ -1777,7 +1777,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iGtG = idp(ParamId.gateAutoGain);
             final iDsE = idp(ParamId.deesserEnable),
                 iDsF = idp(ParamId.deesserFreq),
-                iDsA = idp(ParamId.deesserAmount);
+                iDsA = idp(ParamId.deesserAmount),
+                iDsC = idp(ParamId.deesserChannels);
             // 全参数动态EQ
             final iDyE = idp(ParamId.dyneqEnable),
                 iDyA = idp(ParamId.dyneqAttack),
@@ -2049,6 +2050,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'deesserEnable': rdInt(iDsE) ?? 0,
                 'deesserFreq': rdFloat(iDsF) ?? 6000.0,
                 'deesserAmount': rdFloat(iDsA) ?? 0.5,
+                'deesserChannels': rdInt(iDsC) ?? 0xFF,
                 'dyneqEnable': rdInt(iDyE) ?? 0,
                 'dyneqAttack': rdFloat(iDyA) ?? 2.0,
                 'dyneqRelease': rdFloat(iDyR) ?? 120.0,

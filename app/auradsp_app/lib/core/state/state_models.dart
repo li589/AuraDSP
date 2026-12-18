@@ -196,6 +196,7 @@ abstract class ParamDefaults {
       10.0; // ms [0,500]；B-3 定案：Dart 对齐引擎（听感无差异→保持出厂值）
   static const double deesserFreq = 6000.0; // Hz [2000,10000]
   static const double deesserAmount = 0.5; // [0,1]
+  static const int deesserChannels = 0xFF; // [0,255] 声道掩码，默认全开
 
   // Modern Lookahead Limiter (自适应前瞻与立体声联动)
   static const double limiterRelease =

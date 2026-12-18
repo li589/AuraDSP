@@ -1014,6 +1014,14 @@ abstract final class ParamRegistry {
     getter: (m) => m.deesserOn,
     setter: (m, v) => m.setDeesserEnabled(v),
   );
+  static final deesserChannels = ParamSpec<int>(
+    id: 'deesser.channels', section: 'deesser', key: 'channels',
+    type: ParamType.int32, defaultValue: ParamDefaults.deesserChannels,
+    min: 0, max: 255,
+    category: ParamCategory.hidden,
+    getter: (m) => m.mirrorInt('deesser.channels', ParamDefaults.deesserChannels),
+    setter: (m, v) => m.setInt('deesser.channels', v),
+  );
 
   /* =========================================================================
    * 12. 动态均衡器 (Dynamic EQ: 3 Bands)
@@ -2485,7 +2493,7 @@ abstract final class ParamRegistry {
     // 11. 齿音消除
     ParamSection(
       name: 'deesser',
-      specs: [deesserFreq, deesserAmount, deesserEnable],
+      specs: [deesserFreq, deesserAmount, deesserEnable, deesserChannels],
     ),
     // 12. 动态均衡
     ParamSection(

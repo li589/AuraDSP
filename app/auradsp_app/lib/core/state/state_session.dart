@@ -394,6 +394,8 @@ extension StateSession on AppModel {
       setInt(ParamId.deesserEnable, deesserOn ? 1 : 0);
       setFloat(ParamId.deesserFreq, deesserFreq);
       setFloat(ParamId.deesserAmount, deesserAmount);
+      setInt(ParamId.deesserChannels,
+          mirrorInt(ParamId.deesserChannels, 0xFF));
       // 全参数动态EQ
       setInt(ParamId.dyneqEnable, dyneqOn ? 1 : 0);
       setFloat(ParamId.dyneqAttack, dyneqAttackMs);
