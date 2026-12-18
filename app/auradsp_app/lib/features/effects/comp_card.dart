@@ -67,6 +67,7 @@ class _CompressorCardState extends State<_CompressorCard> {
     // Android SystemFxBridge 只有 3 段平台 MBC，P2 真多段不可用；桌面/APO 支持。
     final supportsMultiband =
         defaultTargetPlatform != TargetPlatform.android;
+    final mb = model.compMultiband;
 
     return SectionCard(
       // 语义 key（S2）：测试按 key 定位卡片，文案随 l10n 变化不影响。
@@ -89,14 +90,21 @@ class _CompressorCardState extends State<_CompressorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 商业级动态响应传输曲线与 GR 衰减条（Ticker 驱动平滑回弹）
-          _CompressorTransferScope(model: model, bandWeight: _bandWeight),
+          // 商业级动态响应传输曲线与 GR 衰减条（Ticker 驱动平滑回弹）。
+          // MB 模式下全局 threshold/ratio/attack/release 不参与，曲线会误导。
+          if (!mb)
+            _CompressorTransferScope(model: model, bandWeight: _bandWeight)
+          else
+            Text(
+              l.compMultibandCardHint,
+              style: captionOf(p, color: p.textDim),
+            ),
           const SizedBox(height: AuraSpace.xs),
           Text(
-            l.compQuickHint,
+            mb ? l.compQuickHintMultiband : l.compQuickHint,
             style: captionOf(p, color: p.textDim),
           ),
-          if (model.compOn && _bandsFlat) ...[
+          if (model.compOn && !mb && _bandsFlat) ...[
             const SizedBox(height: AuraSpace.xs),
             Row(
               children: [
@@ -131,15 +139,17 @@ class _CompressorCardState extends State<_CompressorCard> {
           ],
           const SizedBox(height: AuraSpace.sm),
 
-          // 核心滑块 1：压缩阈值 (Threshold)
-          ParamSlider(
-            param: ParamRegistry.compThreshold,
-            model: model,
-            customLabel: l.compThreshold,
-            infoMessage: l.compHintThreshold,
-            onChangedEnd: (v) => model.setCompThreshold(v, forceFlush: true),
-          ),
-          const SizedBox(height: AuraSpace.sm),
+          if (!mb) ...[
+            // 核心滑块 1：压缩阈值 (Threshold)
+            ParamSlider(
+              param: ParamRegistry.compThreshold,
+              model: model,
+              customLabel: l.compThreshold,
+              infoMessage: l.compHintThreshold,
+              onChangedEnd: (v) => model.setCompThreshold(v, forceFlush: true),
+            ),
+            const SizedBox(height: AuraSpace.sm),
+          ],
 
           // 核心滑块：软拐点（0 = 旧硬拐点）
           ParamSlider(
@@ -150,47 +160,51 @@ class _CompressorCardState extends State<_CompressorCard> {
           ),
           const SizedBox(height: AuraSpace.sm),
 
-          // 核心滑块 2：压缩比率 (Ratio)
-          ParamSlider(
-            param: ParamRegistry.compRatio,
-            model: model,
-            customLabel: l.compRatio,
-            infoMessage: l.compHintRatio,
-          ),
-          const SizedBox(height: AuraSpace.xs),
-          Text(
-            l.compRatioEffective(
-              _effectiveRatio.isFinite
-                  ? _effectiveRatio.toStringAsFixed(2)
-                  : '∞',
-              model.compRatio.toStringAsFixed(1),
-              _bandWeight.toStringAsFixed(2),
+          if (!mb) ...[
+            // 核心滑块 2：压缩比率 (Ratio)
+            ParamSlider(
+              param: ParamRegistry.compRatio,
+              model: model,
+              customLabel: l.compRatio,
+              infoMessage: l.compHintRatio,
             ),
-            style: captionOf(p, color: p.textDim),
-          ),
-          const SizedBox(height: AuraSpace.sm),
+            const SizedBox(height: AuraSpace.xs),
+            Text(
+              l.compRatioEffective(
+                _effectiveRatio.isFinite
+                    ? _effectiveRatio.toStringAsFixed(2)
+                    : '∞',
+                model.compRatio.toStringAsFixed(1),
+                _bandWeight.toStringAsFixed(2),
+              ),
+              style: captionOf(p, color: p.textDim),
+            ),
+            const SizedBox(height: AuraSpace.sm),
+          ],
 
-          // 核心滑块 3/4：Attack / Release
-          ParamSlider(
-            param: ParamRegistry.compAttack,
-            model: model,
-            customLabel: l.compAttack,
-            infoMessage: l.compHintAttack,
-            customMin: 0.001,
-            customUnit: 'ms',
-            customFormat: (v) => (v * 1000).toStringAsFixed(0),
-          ),
-          const SizedBox(height: AuraSpace.sm),
-          ParamSlider(
-            param: ParamRegistry.compRelease,
-            model: model,
-            customLabel: l.compRelease,
-            infoMessage: l.compHintRelease,
-            customMin: 0.02,
-            customUnit: 'ms',
-            customFormat: (v) => (v * 1000).toStringAsFixed(0),
-          ),
-          const SizedBox(height: AuraSpace.sm),
+          if (!mb) ...[
+            // 核心滑块 3/4：Attack / Release
+            ParamSlider(
+              param: ParamRegistry.compAttack,
+              model: model,
+              customLabel: l.compAttack,
+              infoMessage: l.compHintAttack,
+              customMin: 0.001,
+              customUnit: 'ms',
+              customFormat: (v) => (v * 1000).toStringAsFixed(0),
+            ),
+            const SizedBox(height: AuraSpace.sm),
+            ParamSlider(
+              param: ParamRegistry.compRelease,
+              model: model,
+              customLabel: l.compRelease,
+              infoMessage: l.compHintRelease,
+              customMin: 0.02,
+              customUnit: 'ms',
+              customFormat: (v) => (v * 1000).toStringAsFixed(0),
+            ),
+            const SizedBox(height: AuraSpace.sm),
+          ],
 
           // 主控：干湿比（并行压缩）
           ParamSlider(
@@ -228,7 +242,11 @@ class _CompressorCardState extends State<_CompressorCard> {
             // 折叠标题的折叠态 key：测试点它展开高级面板，不靠文案。
             key: const ValueKey('effect.comp.advanced'),
             summary:
-                '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${(model.compAttack * 1000).toStringAsFixed(0)}/${(model.compRelease * 1000).toStringAsFixed(0)} ms',
+                mb
+                    ? l.compMultibandSummary(
+                        model.compBandEnables.where((v) => v).length,
+                      )
+                    : '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${(model.compAttack * 1000).toStringAsFixed(0)}/${(model.compRelease * 1000).toStringAsFixed(0)} ms',
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -261,18 +279,26 @@ class _CompressorCardState extends State<_CompressorCard> {
                     ParamSlider(
                       param: ParamRegistry.compBandSpecs[b * 7] as ParamSpec<double>,
                       model: model,
+                      customLabel: l.compThreshold,
+                      infoMessage: l.compHintThreshold,
                     ),
                     ParamSlider(
                       param: ParamRegistry.compBandSpecs[b * 7 + 1] as ParamSpec<double>,
                       model: model,
+                      customLabel: l.compRatio,
+                      infoMessage: l.compHintRatio,
                     ),
                     ParamSlider(
                       param: ParamRegistry.compBandSpecs[b * 7 + 2] as ParamSpec<double>,
                       model: model,
+                      customLabel: l.compAttack,
+                      infoMessage: l.compHintAttack,
                     ),
                     ParamSlider(
                       param: ParamRegistry.compBandSpecs[b * 7 + 3] as ParamSpec<double>,
                       model: model,
+                      customLabel: l.compRelease,
+                      infoMessage: l.compHintRelease,
                     ),
                     Wrap(
                       spacing: AuraSpace.md,

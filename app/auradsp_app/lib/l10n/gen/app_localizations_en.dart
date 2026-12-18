@@ -408,6 +408,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.';
 
   @override
+  String get compQuickHintMultiband =>
+      'Multiband: per-band threshold/ratio/attack/release; knee/Mix/output stay global.';
+
+  @override
+  String compMultibandSummary(int n) {
+    return 'Multiband · $n bands enabled';
+  }
+
+  @override
+  String get compMultibandCardHint =>
+      'Global threshold/ratio/attack/release are bypassed in multiband mode; edit per-band values in Expert.';
+
+  @override
   String get compMultiband => 'Multiband compressor';
 
   @override

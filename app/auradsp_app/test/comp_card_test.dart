@@ -28,6 +28,26 @@ AppLocalizations _en(WidgetTester tester) => AppLocalizations.of(
 )!;
 
 void main() {
+  testWidgets('MB mode hides global threshold/ratio/attack/release on card', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setCompMultiband(true);
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('param.comp.threshold')), findsNothing);
+    expect(find.byKey(const ValueKey('param.comp.ratio')), findsNothing);
+    expect(find.byKey(const ValueKey('param.comp.attack')), findsNothing);
+    expect(find.byKey(const ValueKey('param.comp.release')), findsNothing);
+    expect(find.byKey(const ValueKey('param.comp.knee')), findsOneWidget);
+    expect(find.byKey(const ValueKey('param.comp.mix')), findsOneWidget);
+  });
+
   testWidgets('Android hides true-multiband switch and explains why', (
     tester,
   ) async {

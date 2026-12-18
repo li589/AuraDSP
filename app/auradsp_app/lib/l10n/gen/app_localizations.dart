@@ -775,6 +775,24 @@ abstract class AppLocalizations {
   /// **'仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。'**
   String get compHintScHpf;
 
+  /// No description provided for @compQuickHintMultiband.
+  ///
+  /// In zh, this message translates to:
+  /// **'多段模式：每段独立 threshold/ratio/attack/release；knee/Mix/输出仍全局。'**
+  String get compQuickHintMultiband;
+
+  /// No description provided for @compMultibandSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'多段 · {n} 段启用'**
+  String compMultibandSummary(int n);
+
+  /// No description provided for @compMultibandCardHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'多段模式下全局 threshold/ratio/attack/release 不参与；请在 Expert 调每段。'**
+  String get compMultibandCardHint;
+
   /// No description provided for @compMultiband.
   ///
   /// In zh, this message translates to:

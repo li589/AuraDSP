@@ -386,6 +386,19 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compHintScHpf => '検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。';
 
   @override
+  String get compQuickHintMultiband =>
+      'マルチバンド：各バンドの threshold/ratio/attack/release を使用。knee/Mix/出力は全体設定です。';
+
+  @override
+  String compMultibandSummary(int n) {
+    return 'マルチバンド · $n バンド有効';
+  }
+
+  @override
+  String get compMultibandCardHint =>
+      'マルチバンドでは全体の threshold/ratio/attack/release は使用しません。Expert で各バンドを調整してください。';
+
+  @override
   String get compMultiband => 'マルチバンド圧縮';
 
   @override

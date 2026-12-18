@@ -376,6 +376,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHintScHpf => '仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。';
 
   @override
+  String get compQuickHintMultiband =>
+      '多段模式：每段独立 threshold/ratio/attack/release；knee/Mix/输出仍全局。';
+
+  @override
+  String compMultibandSummary(int n) {
+    return '多段 · $n 段启用';
+  }
+
+  @override
+  String get compMultibandCardHint =>
+      '多段模式下全局 threshold/ratio/attack/release 不参与；请在 Expert 调每段。';
+
+  @override
   String get compMultiband => '真多段压缩';
 
   @override

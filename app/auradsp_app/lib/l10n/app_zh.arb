@@ -195,6 +195,12 @@
   "compRelease": "Release / 释放时间",
   "compScHpf": "侧链高通",
   "compHintScHpf": "仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。",
+  "compQuickHintMultiband": "多段模式：每段独立 threshold/ratio/attack/release；knee/Mix/输出仍全局。",
+  "compMultibandSummary": "多段 · {n} 段启用",
+  "@compMultibandSummary": {
+    "placeholders": {"n": {"type": "int"}}
+  },
+  "compMultibandCardHint": "多段模式下全局 threshold/ratio/attack/release 不参与；请在 Expert 调每段。",
   "compMultiband": "真多段压缩",
   "compMultibandUnsupported": "Android 系统音效暂不支持真多段；请在桌面/Windows 使用。",
   "compBandLabel": "频段 {n}",
