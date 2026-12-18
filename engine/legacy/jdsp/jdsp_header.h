@@ -96,6 +96,7 @@ typedef struct
 {
 	float thresholdDb;
 	float ratio;
+	float kneeDb;
 	float attackT;
 	float releaseT;
 	float attackFac;
@@ -775,6 +776,7 @@ typedef struct dspsys
 	uint64_t compProcCount, compSwapProc;
 	long compInFlight;
 	float comp_gr; /* [PATCHED-AuraDSP P-025 P2.4] 实时压缩增益衰减分贝 (dB >= 0) */
+	float comp_gr_band[NUMPTS_DRS]; /* [PATCHED-AuraDSP P-103] 7 段真实 GR */
 	// Bass boost
 	int bassBoostEnabled;
 	DBB dbb;

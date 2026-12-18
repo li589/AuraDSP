@@ -1834,6 +1834,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iMb = idp('comp.mb_enable');
             final iBT = List.generate(7, (i) => idp('comp.band${i + 1}.threshold'));
             final iBR = List.generate(7, (i) => idp('comp.band${i + 1}.ratio'));
+            final iBK = List.generate(7, (i) => idp('comp.band${i + 1}.knee'));
             final iBA = List.generate(7, (i) => idp('comp.band${i + 1}.attack'));
             final iBRel = List.generate(7, (i) => idp('comp.band${i + 1}.release'));
             final iBE = List.generate(7, (i) => idp('comp.band${i + 1}.enable'));
@@ -2111,6 +2112,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 ],
                 'compBandRatios': [
                   for (var i = 0; i < 7; i++) rdFloat(iBR[i]) ?? 4.0,
+                ],
+                'compBandKnees': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBK[i]) ?? 0.0,
                 ],
                 'compBandAttacks': [
                   for (var i = 0; i < 7; i++) rdFloat(iBA[i]) ?? 0.14,

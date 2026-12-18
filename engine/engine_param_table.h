@@ -1068,9 +1068,9 @@ static auradsp_status set_comp_mode(auradsp_handle h, const void* value, uint32_
     return AURADSP_OK;
 }
 
-/* ASIO/参数块容量：MB 开启时 49 条 comp.band* 会挤爆字符串载荷。
- * 用单条 comp.bandpack=thr,ratio,attack,release,enable,solo,mute,... 传输
- * （7 段 × 7 字段）；APO/UI 仍走标准参数，pack 只作为 ASIO 紧凑通道。 */
+/* ASIO/参数块容量：MB 开启时 56 条 comp.band* 会挤爆字符串载荷。
+ * 用单条 comp.bandpack=thr,ratio,knee,attack,release,enable,solo,mute,...
+ * 传输（7 段 × 8 字段）；APO/UI 仍走标准参数，pack 只作为 ASIO 紧凑通道。 */
 static auradsp_status set_comp_bandpack(auradsp_handle h, const void* value,
                                         uint32_t bytes) {
     if (!value || bytes == 0) {
@@ -1079,9 +1079,9 @@ static auradsp_status set_comp_bandpack(auradsp_handle h, const void* value,
     }
     const char* p = (const char*)value;
     const char* end = p + bytes;
-    float vals[49];
+    float vals[56];
     int n = 0;
-    while (n < 49) {
+    while (n < 56) {
         while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) ++p;
         if (p >= end) break;
         char* q = nullptr;
@@ -1092,7 +1092,7 @@ static auradsp_status set_comp_bandpack(auradsp_handle h, const void* value,
         }
         vals[n++] = (float)v;
         p = q;
-        if (n < 49) {
+        if (n < 56) {
             while (p < end && (*p == ' ' || *p == '\t')) ++p;
             if (p >= end || *p != ',') {
                 set_error(h, "comp.bandpack: invalid length (expected comma)");
@@ -1102,22 +1102,24 @@ static auradsp_status set_comp_bandpack(auradsp_handle h, const void* value,
         }
     }
     while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) ++p;
-    if (n != 49 || (p < end && *p != '\0')) {
-        set_error(h, "comp.bandpack: invalid length (expected 49 values)");
+    if (n != 56 || (p < end && *p != '\0')) {
+        set_error(h, "comp.bandpack: invalid length (expected 56 values)");
         return AURADSP_E_PARAM;
     }
-    for (int i = 0; i < 49; ++i) {
-        const int b = i / 7, f = i % 7;
+    for (int i = 0; i < 56; ++i) {
+        const int b = i / 8, f = i % 8;
         if (f == 0) h->p.comp_band_thr[b].store(vals[i] < -48.0f ? -48.0f :
                                              (vals[i] > 0.0f ? 0.0f : vals[i]));
         else if (f == 1) h->p.comp_band_ratio[b].store(vals[i] < 1.0f ? 1.0f :
                                                (vals[i] > 20.0f ? 20.0f : vals[i]));
-        else if (f == 2) h->p.comp_band_attack[b].store(vals[i] < 0.001f ? 0.001f :
+        else if (f == 2) h->p.comp_band_knee[b].store(vals[i] < 0.0f ? 0.0f :
+                                               (vals[i] > 18.0f ? 18.0f : vals[i]));
+        else if (f == 3) h->p.comp_band_attack[b].store(vals[i] < 0.001f ? 0.001f :
                                                 (vals[i] > 0.5f ? 0.5f : vals[i]));
-        else if (f == 3) h->p.comp_band_release[b].store(vals[i] < 0.02f ? 0.02f :
+        else if (f == 4) h->p.comp_band_release[b].store(vals[i] < 0.02f ? 0.02f :
                                                  (vals[i] > 0.5f ? 0.5f : vals[i]));
-        else if (f == 4) h->p.comp_band_enable[b].store(vals[i] != 0.0f ? 1 : 0);
-        else if (f == 5) h->p.comp_band_solo[b].store(vals[i] != 0.0f ? 1 : 0);
+        else if (f == 5) h->p.comp_band_enable[b].store(vals[i] != 0.0f ? 1 : 0);
+        else if (f == 6) h->p.comp_band_solo[b].store(vals[i] != 0.0f ? 1 : 0);
         else h->p.comp_band_mute[b].store(vals[i] != 0.0f ? 1 : 0);
     }
     apply_comp(h);
@@ -1643,6 +1645,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.mb_enable", comp_mb_enable, hook_comp_update),
     PARAM_FLOAT("comp.band1.threshold", comp_band_thr[0], -48.0f, 0.0f, hook_comp_update),
     PARAM_FLOAT("comp.band1.ratio", comp_band_ratio[0], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band1.knee", comp_band_knee[0], 0.0f, 18.0f, hook_comp_update),
     PARAM_FLOAT("comp.band1.attack", comp_band_attack[0], 0.001f, 0.5f, hook_comp_update),
     PARAM_FLOAT("comp.band1.release", comp_band_release[0], 0.02f, 0.5f, hook_comp_update),
     PARAM_BOOL("comp.band1.enable", comp_band_enable[0], hook_comp_update),
@@ -1650,6 +1653,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.band1.mute", comp_band_mute[0], hook_comp_update),
     PARAM_FLOAT("comp.band2.threshold", comp_band_thr[1], -48.0f, 0.0f, hook_comp_update),
     PARAM_FLOAT("comp.band2.ratio", comp_band_ratio[1], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band2.knee", comp_band_knee[1], 0.0f, 18.0f, hook_comp_update),
     PARAM_FLOAT("comp.band2.attack", comp_band_attack[1], 0.001f, 0.5f, hook_comp_update),
     PARAM_FLOAT("comp.band2.release", comp_band_release[1], 0.02f, 0.5f, hook_comp_update),
     PARAM_BOOL("comp.band2.enable", comp_band_enable[1], hook_comp_update),
@@ -1657,6 +1661,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.band2.mute", comp_band_mute[1], hook_comp_update),
     PARAM_FLOAT("comp.band3.threshold", comp_band_thr[2], -48.0f, 0.0f, hook_comp_update),
     PARAM_FLOAT("comp.band3.ratio", comp_band_ratio[2], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band3.knee", comp_band_knee[2], 0.0f, 18.0f, hook_comp_update),
     PARAM_FLOAT("comp.band3.attack", comp_band_attack[2], 0.001f, 0.5f, hook_comp_update),
     PARAM_FLOAT("comp.band3.release", comp_band_release[2], 0.02f, 0.5f, hook_comp_update),
     PARAM_BOOL("comp.band3.enable", comp_band_enable[2], hook_comp_update),
@@ -1664,6 +1669,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.band3.mute", comp_band_mute[2], hook_comp_update),
     PARAM_FLOAT("comp.band4.threshold", comp_band_thr[3], -48.0f, 0.0f, hook_comp_update),
     PARAM_FLOAT("comp.band4.ratio", comp_band_ratio[3], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band4.knee", comp_band_knee[3], 0.0f, 18.0f, hook_comp_update),
     PARAM_FLOAT("comp.band4.attack", comp_band_attack[3], 0.001f, 0.5f, hook_comp_update),
     PARAM_FLOAT("comp.band4.release", comp_band_release[3], 0.02f, 0.5f, hook_comp_update),
     PARAM_BOOL("comp.band4.enable", comp_band_enable[3], hook_comp_update),
@@ -1671,6 +1677,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.band4.mute", comp_band_mute[3], hook_comp_update),
     PARAM_FLOAT("comp.band5.threshold", comp_band_thr[4], -48.0f, 0.0f, hook_comp_update),
     PARAM_FLOAT("comp.band5.ratio", comp_band_ratio[4], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band5.knee", comp_band_knee[4], 0.0f, 18.0f, hook_comp_update),
     PARAM_FLOAT("comp.band5.attack", comp_band_attack[4], 0.001f, 0.5f, hook_comp_update),
     PARAM_FLOAT("comp.band5.release", comp_band_release[4], 0.02f, 0.5f, hook_comp_update),
     PARAM_BOOL("comp.band5.enable", comp_band_enable[4], hook_comp_update),
@@ -1678,6 +1685,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.band5.mute", comp_band_mute[4], hook_comp_update),
     PARAM_FLOAT("comp.band6.threshold", comp_band_thr[5], -48.0f, 0.0f, hook_comp_update),
     PARAM_FLOAT("comp.band6.ratio", comp_band_ratio[5], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band6.knee", comp_band_knee[5], 0.0f, 18.0f, hook_comp_update),
     PARAM_FLOAT("comp.band6.attack", comp_band_attack[5], 0.001f, 0.5f, hook_comp_update),
     PARAM_FLOAT("comp.band6.release", comp_band_release[5], 0.02f, 0.5f, hook_comp_update),
     PARAM_BOOL("comp.band6.enable", comp_band_enable[5], hook_comp_update),
@@ -1685,6 +1693,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.band6.mute", comp_band_mute[5], hook_comp_update),
     PARAM_FLOAT("comp.band7.threshold", comp_band_thr[6], -48.0f, 0.0f, hook_comp_update),
     PARAM_FLOAT("comp.band7.ratio", comp_band_ratio[6], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band7.knee", comp_band_knee[6], 0.0f, 18.0f, hook_comp_update),
     PARAM_FLOAT("comp.band7.attack", comp_band_attack[6], 0.001f, 0.5f, hook_comp_update),
     PARAM_FLOAT("comp.band7.release", comp_band_release[6], 0.02f, 0.5f, hook_comp_update),
     PARAM_BOOL("comp.band7.enable", comp_band_enable[6], hook_comp_update),

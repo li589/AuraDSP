@@ -284,6 +284,14 @@ void emit_viz(auradsp_handle h) {
             const float pr = h->stage_peak_r[i];
             f.stage_levels_l[i] = pl > 1e-6f ? 20.0f * log10f(pl) : -120.0f;
             f.stage_levels_r[i] = pr > 1e-6f ? 20.0f * log10f(pr) : -120.0f;
+        } else if (i == 22 || i == 23 || i == 30 || i == 31) {
+            /* [PATCHED-AuraDSP P-103] 22/23/30/31 槽原本预留：承载 7 段
+             * 真实 GR，避免扩 ABI；22=L0/R1，23=L2/R3，30=L4/R5，31=L6。 */
+            const int pairBase = (i == 22) ? 0 : (i == 23) ? 2 : (i == 30) ? 4 : 6;
+            f.stage_levels_l[i] = h->gr_comp_band[pairBase].load(std::memory_order_relaxed);
+            f.stage_levels_r[i] = pairBase < 6
+                ? h->gr_comp_band[pairBase + 1].load(std::memory_order_relaxed)
+                : 0.0f;
         } else if (i == 24) {
             f.stage_levels_l[i] = f.stage_levels_r[i] = h->gr_limiter.load(std::memory_order_relaxed);
         } else if (i == 25) {

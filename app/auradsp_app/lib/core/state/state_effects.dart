@@ -826,6 +826,14 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void setCompBandKnee(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandKnees[i] = v.clamp(0.0, 18.0);
+    setFloat('comp.band${i + 1}.knee', compBandKnees[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void setCompBandAttack(int i, double v) {
     if (i < 0 || i >= 7 || v.isNaN) return;
     compBandAttacks[i] = v.clamp(0.001, 0.5);

@@ -1,7 +1,7 @@
 // GENERATED FILE — DO NOT EDIT.
 // 由 tools/gen/gen_param_contract.py 从引擎 C++ 源码生成（引擎侧默认快照）。
 // 消费方：app/test/param_contract_test.dart（默认值一致性 + 权威对账）。
-// 覆盖引擎参数 304 个（含 29 个 set 分支动态 id）。
+// 覆盖引擎参数 311 个（含 29 个 set 分支动态 id）。
 
 class ParamDefaultRow {
   final String engineId;
@@ -32,6 +32,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('comp.mb_enable', 'comp_mb_enable', 0),
   ParamDefaultRow('comp.band1.threshold', 'comp_band_thr', -18.0),
   ParamDefaultRow('comp.band1.ratio', 'comp_band_ratio', 4.0),
+  ParamDefaultRow('comp.band1.knee', 'comp_band_knee', 0.0),
   ParamDefaultRow('comp.band1.attack', 'comp_band_attack', 0.14),
   ParamDefaultRow('comp.band1.release', 'comp_band_release', 0.14),
   ParamDefaultRow('comp.band1.enable', 'comp_band_enable', 1),
@@ -39,6 +40,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('comp.band1.mute', 'comp_band_mute', 0),
   ParamDefaultRow('comp.band2.threshold', 'comp_band_thr', -18.0),
   ParamDefaultRow('comp.band2.ratio', 'comp_band_ratio', 4.0),
+  ParamDefaultRow('comp.band2.knee', 'comp_band_knee', 0.0),
   ParamDefaultRow('comp.band2.attack', 'comp_band_attack', 0.14),
   ParamDefaultRow('comp.band2.release', 'comp_band_release', 0.14),
   ParamDefaultRow('comp.band2.enable', 'comp_band_enable', 1),
@@ -46,6 +48,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('comp.band2.mute', 'comp_band_mute', 0),
   ParamDefaultRow('comp.band3.threshold', 'comp_band_thr', -18.0),
   ParamDefaultRow('comp.band3.ratio', 'comp_band_ratio', 4.0),
+  ParamDefaultRow('comp.band3.knee', 'comp_band_knee', 0.0),
   ParamDefaultRow('comp.band3.attack', 'comp_band_attack', 0.14),
   ParamDefaultRow('comp.band3.release', 'comp_band_release', 0.14),
   ParamDefaultRow('comp.band3.enable', 'comp_band_enable', 1),
@@ -53,6 +56,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('comp.band3.mute', 'comp_band_mute', 0),
   ParamDefaultRow('comp.band4.threshold', 'comp_band_thr', -18.0),
   ParamDefaultRow('comp.band4.ratio', 'comp_band_ratio', 4.0),
+  ParamDefaultRow('comp.band4.knee', 'comp_band_knee', 0.0),
   ParamDefaultRow('comp.band4.attack', 'comp_band_attack', 0.14),
   ParamDefaultRow('comp.band4.release', 'comp_band_release', 0.14),
   ParamDefaultRow('comp.band4.enable', 'comp_band_enable', 1),
@@ -60,6 +64,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('comp.band4.mute', 'comp_band_mute', 0),
   ParamDefaultRow('comp.band5.threshold', 'comp_band_thr', -18.0),
   ParamDefaultRow('comp.band5.ratio', 'comp_band_ratio', 4.0),
+  ParamDefaultRow('comp.band5.knee', 'comp_band_knee', 0.0),
   ParamDefaultRow('comp.band5.attack', 'comp_band_attack', 0.14),
   ParamDefaultRow('comp.band5.release', 'comp_band_release', 0.14),
   ParamDefaultRow('comp.band5.enable', 'comp_band_enable', 1),
@@ -67,6 +72,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('comp.band5.mute', 'comp_band_mute', 0),
   ParamDefaultRow('comp.band6.threshold', 'comp_band_thr', -18.0),
   ParamDefaultRow('comp.band6.ratio', 'comp_band_ratio', 4.0),
+  ParamDefaultRow('comp.band6.knee', 'comp_band_knee', 0.0),
   ParamDefaultRow('comp.band6.attack', 'comp_band_attack', 0.14),
   ParamDefaultRow('comp.band6.release', 'comp_band_release', 0.14),
   ParamDefaultRow('comp.band6.enable', 'comp_band_enable', 1),
@@ -74,6 +80,7 @@ const List<ParamDefaultRow> kParamDefaultRows = [
   ParamDefaultRow('comp.band6.mute', 'comp_band_mute', 0),
   ParamDefaultRow('comp.band7.threshold', 'comp_band_thr', -18.0),
   ParamDefaultRow('comp.band7.ratio', 'comp_band_ratio', 4.0),
+  ParamDefaultRow('comp.band7.knee', 'comp_band_knee', 0.0),
   ParamDefaultRow('comp.band7.attack', 'comp_band_attack', 0.14),
   ParamDefaultRow('comp.band7.release', 'comp_band_release', 0.14),
   ParamDefaultRow('comp.band7.enable', 'comp_band_enable', 1),
@@ -379,30 +386,37 @@ const List<ParamRangeRow> kEngineRangeRows = [
   ParamRangeRow('comp.sc_hpf', 0.0, 1000.0),
   ParamRangeRow('comp.band1.threshold', -48.0, 0.0),
   ParamRangeRow('comp.band1.ratio', 1.0, 20.0),
+  ParamRangeRow('comp.band1.knee', 0.0, 18.0),
   ParamRangeRow('comp.band1.attack', 0.001, 0.5),
   ParamRangeRow('comp.band1.release', 0.02, 0.5),
   ParamRangeRow('comp.band2.threshold', -48.0, 0.0),
   ParamRangeRow('comp.band2.ratio', 1.0, 20.0),
+  ParamRangeRow('comp.band2.knee', 0.0, 18.0),
   ParamRangeRow('comp.band2.attack', 0.001, 0.5),
   ParamRangeRow('comp.band2.release', 0.02, 0.5),
   ParamRangeRow('comp.band3.threshold', -48.0, 0.0),
   ParamRangeRow('comp.band3.ratio', 1.0, 20.0),
+  ParamRangeRow('comp.band3.knee', 0.0, 18.0),
   ParamRangeRow('comp.band3.attack', 0.001, 0.5),
   ParamRangeRow('comp.band3.release', 0.02, 0.5),
   ParamRangeRow('comp.band4.threshold', -48.0, 0.0),
   ParamRangeRow('comp.band4.ratio', 1.0, 20.0),
+  ParamRangeRow('comp.band4.knee', 0.0, 18.0),
   ParamRangeRow('comp.band4.attack', 0.001, 0.5),
   ParamRangeRow('comp.band4.release', 0.02, 0.5),
   ParamRangeRow('comp.band5.threshold', -48.0, 0.0),
   ParamRangeRow('comp.band5.ratio', 1.0, 20.0),
+  ParamRangeRow('comp.band5.knee', 0.0, 18.0),
   ParamRangeRow('comp.band5.attack', 0.001, 0.5),
   ParamRangeRow('comp.band5.release', 0.02, 0.5),
   ParamRangeRow('comp.band6.threshold', -48.0, 0.0),
   ParamRangeRow('comp.band6.ratio', 1.0, 20.0),
+  ParamRangeRow('comp.band6.knee', 0.0, 18.0),
   ParamRangeRow('comp.band6.attack', 0.001, 0.5),
   ParamRangeRow('comp.band6.release', 0.02, 0.5),
   ParamRangeRow('comp.band7.threshold', -48.0, 0.0),
   ParamRangeRow('comp.band7.ratio', 1.0, 20.0),
+  ParamRangeRow('comp.band7.knee', 0.0, 18.0),
   ParamRangeRow('comp.band7.attack', 0.001, 0.5),
   ParamRangeRow('comp.band7.release', 0.02, 0.5),
   ParamRangeRow('comp.timeconstant', 0.02, 0.5),
@@ -547,11 +561,11 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:2013;internal:1210;create:947';
+const String kContractLineCounts = 'param_table:2022;internal:1212;create:950';
 
 /// 三源内容哈希哨兵（sha256[:16] 拼接，CRLF 归一，
 /// 顺序 param_table/internal/create）。TLS-50/TST2-01：
 /// 同行内容变更（改默认值/range 不增删行）行数哨兵失明，
 /// param_contract_test Part D 按同口径重算比对。
-const String kContractSourceHashes = '595ab7795e33cb47:97caa3cca1b58cfd:2e32af7379d5bd8b';
+const String kContractSourceHashes = 'b9469791c1788141:a212d0084e0d0707:f95ed08022f8ed82';
 

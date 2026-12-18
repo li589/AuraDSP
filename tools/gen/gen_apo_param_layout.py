@@ -152,7 +152,7 @@ def sha16(path):
 # v18（高度层 core）：channels.layout 追加为 406。
 # v19（声像运动）：spatial.motion/motion_speed 追加为 407/408。
 # v20（2026-12-18）：deesser.channels 追加为尾部槽（存量 0..408 不移位）。
-PARAMS_VERSION = 20
+PARAMS_VERSION = 21
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -199,6 +199,7 @@ COMPRESSOR_MB_IDS = ('comp.mb_enable',) + tuple(
     for key in ('threshold', 'ratio', 'attack', 'release',
                 'enable', 'solo', 'mute')
 )
+COMPRESSOR_BAND_KNEE_IDS = tuple(f'comp.band{b}.knee' for b in range(1, 8))
 
 # R-G04-1 v8：exciter.even 虽声明在 exciter 分组，也只许追加在
 # 既有 344 槽之后（345 槽起），存量序号永不移位。
@@ -293,6 +294,12 @@ def parse_numeric_params():
             ('.enable', '.solo', '.mute')) else TYPE_CODE['FLOAT']
         assert declared[pid] == expected, \
             f'COMPRESSOR_MB_IDS 类型错误: {pid}'
+    missing = set(COMPRESSOR_BAND_KNEE_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_BAND_KNEE_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_BAND_KNEE_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'COMPRESSOR_BAND_KNEE_IDS 必须为 PARAM_FLOAT: {pid}'
     # CI-1（2026-11-30 增量审查）：FILE_EFFECT_ENABLE_IDS 此前只被
     # 扫描跳过 + 硬编码 BOOL 追加，从不断言声明存在/类型——删、
     # 改名或改类型后生成物照常产出幽灵槽。与 COMPRESSOR_LAW_IDS
@@ -313,7 +320,8 @@ def parse_numeric_params():
     if pid not in COMPRESSOR_LAW_IDS and pid not in EXCITER_EVEN_IDS
     and pid not in COMPRESSOR_KNEE_IDS and pid not in COMPRESSOR_MIX_IDS
     and pid not in COMPRESSOR_AR_IDS and pid not in COMPRESSOR_SC_IDS
-    and pid not in COMPRESSOR_MB_IDS]
+    and pid not in COMPRESSOR_MB_IDS
+    and pid not in COMPRESSOR_BAND_KNEE_IDS]
     ids = [x[0] for x in out]
     for dyn in DYNAMIC_FLOAT_IDS:
         assert dyn not in ids, f'dynamic id collides with static: {dyn}'
@@ -354,6 +362,8 @@ def parse_numeric_params():
         assert pid in cssg_declared, \
             f'TRAILING_NUMERIC_IDS 未在引擎参数表以 CSSG 声明: {pid}'
         out.append((pid, CSSG_TYPE[cssg_declared[pid]]))
+    # P-103：每段 knee 追加在既有布局之后，旧槽位全部保持不变。
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_BAND_KNEE_IDS)
     # —— 分类完备性断言 ——
     all_ids = {m.group(1) for m in
                re.finditer(r'PARAM_\w+\(\s*"([^"]+)"', body)}

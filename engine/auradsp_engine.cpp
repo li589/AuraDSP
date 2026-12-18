@@ -301,6 +301,7 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
         h->p.comp_gain[i].store(-0.35f);
         h->p.comp_band_thr[i].store(-18.0f);
         h->p.comp_band_ratio[i].store(4.0f);
+        h->p.comp_band_knee[i].store(0.0f);
         h->p.comp_band_attack[i].store(0.14f);
         h->p.comp_band_release[i].store(0.14f);
         h->p.comp_band_enable[i].store(1);
@@ -529,6 +530,8 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             }
             h->gr_limiter.store(0.0f, std::memory_order_relaxed);
             h->gr_comp.store(0.0f, std::memory_order_relaxed);
+            for (int i = 0; i < 7; ++i)
+                h->gr_comp_band[i].store(0.0f, std::memory_order_relaxed);
             h->gr_gate.store(0.0f, std::memory_order_relaxed);
             for (int i = 0; i < 3; ++i)
                 h->gr_dyneq[i].store(0.0f, std::memory_order_relaxed);

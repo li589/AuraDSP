@@ -353,6 +353,8 @@ class VizHub {
 
   final ValueNotifier<double> grLimiter = ValueNotifier<double>(0.0);
   final ValueNotifier<double> grComp = ValueNotifier<double>(0.0);
+  final ValueNotifier<List<double>> grCompBands =
+      ValueNotifier<List<double>>(List<double>.filled(7, 0.0));
   final ValueNotifier<double> grGate = ValueNotifier<double>(0.0);
   final ValueNotifier<double> grDyneqLow = ValueNotifier<double>(0.0);
   final ValueNotifier<double> grDyneqMid = ValueNotifier<double>(0.0);
@@ -399,6 +401,15 @@ class VizHub {
     if (frame.hasGr) {
       grLimiter.value = frame.stageL[24];
       grComp.value = frame.stageL[25];
+      grCompBands.value = [
+        frame.stageL[22],
+        frame.stageR[22],
+        frame.stageL[23],
+        frame.stageR[23],
+        frame.stageL[30],
+        frame.stageR[30],
+        frame.stageL[31],
+      ];
       grGate.value = frame.stageL[26];
       grDyneqLow.value = frame.stageL[27];
       grDyneqMid.value = frame.stageL[28];
@@ -406,6 +417,7 @@ class VizHub {
     } else {
       grLimiter.value = 0.0;
       grComp.value = 0.0;
+      grCompBands.value = List<double>.filled(7, 0.0);
       grGate.value = 0.0;
       grDyneqLow.value = 0.0;
       grDyneqMid.value = 0.0;
@@ -445,6 +457,7 @@ class VizHub {
     inputOutR.value = kVizFloorDb;
     grLimiter.value = 0.0;
     grComp.value = 0.0;
+    grCompBands.value = List<double>.filled(7, 0.0);
     grGate.value = 0.0;
     grDyneqLow.value = 0.0;
     grDyneqMid.value = 0.0;
@@ -489,6 +502,7 @@ class VizHub {
     stageChLevels.dispose();
     grLimiter.dispose();
     grComp.dispose();
+    grCompBands.dispose();
     grGate.dispose();
     grDyneqLow.dispose();
     grDyneqMid.dispose();

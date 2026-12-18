@@ -31,6 +31,8 @@ void main() {
   testWidgets('MB mode hides global threshold/ratio/attack/release on card', (
     tester,
   ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.physicalSize = const Size(1280, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -44,8 +46,9 @@ void main() {
     expect(find.byKey(const ValueKey('param.comp.ratio')), findsNothing);
     expect(find.byKey(const ValueKey('param.comp.attack')), findsNothing);
     expect(find.byKey(const ValueKey('param.comp.release')), findsNothing);
-    expect(find.byKey(const ValueKey('param.comp.knee')), findsOneWidget);
+    expect(find.byKey(const ValueKey('param.comp.knee')), findsNothing);
     expect(find.byKey(const ValueKey('param.comp.mix')), findsOneWidget);
+    expect(find.byKey(const ValueKey('param.comp.sc_hpf')), findsOneWidget);
   });
 
   testWidgets('Android hides true-multiband switch and explains why', (
@@ -59,14 +62,69 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('compMultibandEnableSwitch')),
-        findsNothing);
+    expect(find.byKey(const ValueKey('compModeSelector')), findsOneWidget);
     expect(find.text(_en(tester).compMultibandUnsupported), findsOneWidget);
+  });
+
+  testWidgets('crossover mode exposes 1-7 tabs and per-band group controls', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('compModeSelector')));
+    await tester.pumpAndSettle();
+    // SegmentedButton 的第二个分段是“分频”。
+    await tester.tap(find.text('Crossover'));
+    await tester.pumpAndSettle();
+    expect(model.compMultiband, isTrue);
+    expect(find.byKey(const ValueKey('compBandTab1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('compBandTab7')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compBandGroup')), findsOneWidget);
+    expect(find.byKey(const ValueKey('compAutoGainCard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('compChannelRoutingCard')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('compChannelModeSelector')),
+      findsOneWidget,
+    );
+    for (final id in [
+      'param.comp.band1.threshold',
+      'param.comp.band1.ratio',
+      'param.comp.band1.knee',
+      'param.comp.band1.attack',
+      'param.comp.band1.release',
+    ]) {
+      expect(find.byKey(ValueKey(id)), findsOneWidget, reason: id);
+    }
+    await tester.tap(find.byKey(const ValueKey('comp.band1.solo')));
+    await tester.pump();
+    expect(model.compBandSolos[0], isTrue);
+    await tester.tap(find.byKey(const ValueKey('compBandTab2')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('param.comp.band2.knee')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('param.comp.band1.knee')),
+      findsNothing,
+    );
   });
 
   testWidgets('advanced panel exposes sliders and gates seven-band editor', (
     tester,
   ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     tester.view.physicalSize = const Size(1280, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -80,21 +138,41 @@ void main() {
     // 而非行为，是这类"测试没红但已无意义"的根源。
     final compCard = find.byKey(const ValueKey('effect.card.comp'));
     expect(compCard, findsOneWidget, reason: '压限卡片必须存在');
-    // A：主卡必须把全局 ratio 与 7 段权重缩放后的有效比率讲清楚。
-    expect(find.textContaining('Effective ratio'), findsOneWidget);
     final l = _en(tester);
     expect(find.text(l.compQuickHint), findsOneWidget, reason: '主卡需一句人话说明');
-    expect(find.text(l.compKnee), findsOneWidget, reason: 'Knee 应在主控区');
     expect(find.text(l.compMix), findsOneWidget, reason: 'Mix 应在主控区');
-    expect(find.text(l.compAttack), findsWidgets, reason: 'Attack 应在主控区');
-    expect(find.text(l.compRelease), findsWidgets, reason: 'Release 应在主控区');
-    expect(find.text(l.compScHpf), findsOneWidget, reason: 'Sidechain HPF 应在 Expert');
+    expect(find.text(l.compScHpf), findsOneWidget, reason: 'Sidechain HPF 应在普通区');
     expect(find.text(l.outputGainGate), findsWidgets,
         reason: '输出补偿已移到主控区');
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compGranularitySlider')), findsOneWidget);
-    expect(find.text(l.compExpert), findsOneWidget, reason: '高级区改名为 Expert');
+    expect(
+      find.descendant(of: compCard, matching: find.text(l.compAdvanced)),
+      findsOneWidget,
+      reason: '高级区标题',
+    );
+    expect(find.byKey(const ValueKey('compGlobalGroup')), findsOneWidget);
+    expect(
+      find.descendant(of: compCard, matching: find.text(l.compThreshold)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: compCard, matching: find.text(l.compRatio)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: compCard, matching: find.text(l.compKnee)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: compCard, matching: find.text(l.compAttack)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: compCard, matching: find.text(l.compRelease)),
+      findsOneWidget,
+    );
     expect(find.textContaining('Per-band effective ratio'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('compTfresolutionSlider')),

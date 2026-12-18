@@ -754,7 +754,7 @@ abstract class AppLocalizations {
   /// No description provided for @compAttack.
   ///
   /// In zh, this message translates to:
-  /// **'Attack / 起效时间'**
+  /// **'起效时间'**
   String get compAttack;
 
   /// No description provided for @compHintAttack.
@@ -766,8 +766,62 @@ abstract class AppLocalizations {
   /// No description provided for @compRelease.
   ///
   /// In zh, this message translates to:
-  /// **'Release / 释放时间'**
+  /// **'释放时间'**
   String get compRelease;
+
+  /// No description provided for @compModeClassic.
+  ///
+  /// In zh, this message translates to:
+  /// **'经典'**
+  String get compModeClassic;
+
+  /// No description provided for @compModeCrossover.
+  ///
+  /// In zh, this message translates to:
+  /// **'分频'**
+  String get compModeCrossover;
+
+  /// No description provided for @compGlobalGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局'**
+  String get compGlobalGroup;
+
+  /// No description provided for @compAdvanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'高级'**
+  String get compAdvanced;
+
+  /// No description provided for @compAutoGainCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动增益'**
+  String get compAutoGainCard;
+
+  /// No description provided for @compChannelRoutingCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'声道路由'**
+  String get compChannelRoutingCard;
+
+  /// No description provided for @compChannelMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'路由模式'**
+  String get compChannelMode;
+
+  /// No description provided for @compChannelModeChannel.
+  ///
+  /// In zh, this message translates to:
+  /// **'逐声道'**
+  String get compChannelModeChannel;
+
+  /// No description provided for @compChannelModePair.
+  ///
+  /// In zh, this message translates to:
+  /// **'逐对'**
+  String get compChannelModePair;
 
   /// No description provided for @compScHpf.
   ///

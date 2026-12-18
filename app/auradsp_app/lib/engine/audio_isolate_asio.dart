@@ -91,14 +91,14 @@ String serializeAsioParamPayload(
 }
 
 String _compBandPack(Map<String, ({bool isFloat, double value})> mirror) {
-  const keys = ['threshold', 'ratio', 'attack', 'release', 'enable', 'solo', 'mute'];
-  const defaults = [-18.0, 4.0, 0.14, 0.14, 1.0, 0.0, 0.0];
+  const keys = ['threshold', 'ratio', 'knee', 'attack', 'release', 'enable', 'solo', 'mute'];
+  const defaults = [-18.0, 4.0, 0.0, 0.14, 0.14, 1.0, 0.0, 0.0];
   final out = <String>[];
   for (var b = 1; b <= 7; b++) {
-    for (var k = 0; k < 7; k++) {
+    for (var k = 0; k < 8; k++) {
       final e = mirror['comp.band$b.${keys[k]}'];
       final v = e?.value ?? defaults[k];
-      if (k == 4 || k == 5 || k == 6) {
+      if (k == 5 || k == 6 || k == 7) {
         out.add(v.toInt().toString());
       } else {
         out.add(v.toStringAsFixed(4));

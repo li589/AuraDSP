@@ -458,6 +458,7 @@ extension StateSession on AppModel {
       for (var b = 0; b < 7; b++) {
         setFloat('comp.band${b + 1}.threshold', compBandThresholds[b]);
         setFloat('comp.band${b + 1}.ratio', compBandRatios[b]);
+        setFloat('comp.band${b + 1}.knee', compBandKnees[b]);
         setFloat('comp.band${b + 1}.attack', compBandAttacks[b]);
         setFloat('comp.band${b + 1}.release', compBandReleases[b]);
         setInt('comp.band${b + 1}.enable', compBandEnables[b] ? 1 : 0);

@@ -383,6 +383,33 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compRelease => 'リリース';
 
   @override
+  String get compModeClassic => 'クラシック';
+
+  @override
+  String get compModeCrossover => 'クロスオーバー';
+
+  @override
+  String get compGlobalGroup => 'グローバル';
+
+  @override
+  String get compAdvanced => '詳細';
+
+  @override
+  String get compAutoGainCard => 'オートゲイン';
+
+  @override
+  String get compChannelRoutingCard => 'チャンネルルーティング';
+
+  @override
+  String get compChannelMode => 'ルーティングモード';
+
+  @override
+  String get compChannelModeChannel => 'チャンネル単位';
+
+  @override
+  String get compChannelModePair => 'ペア単位';
+
+  @override
   String get compScHpf => 'サイドチェーン HPF';
 
   @override

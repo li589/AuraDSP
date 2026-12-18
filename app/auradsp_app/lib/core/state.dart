@@ -1137,6 +1137,7 @@ class AppModel extends ChangeNotifier {
   bool compMultiband = false;
   final List<double> compBandThresholds = List.filled(7, -18.0);
   final List<double> compBandRatios = List.filled(7, 4.0);
+  final List<double> compBandKnees = List.filled(7, 0.0);
   final List<double> compBandAttacks = List.filled(7, 0.14);
   final List<double> compBandReleases = List.filled(7, 0.14);
   final List<bool> compBandEnables = List.filled(7, true);
@@ -1700,6 +1701,7 @@ class AppModel extends ChangeNotifier {
   // 动态衰减量计量 (Gain Reduction, dB, 负值或 0.0)
   ValueNotifier<double> get grLimiter => vizHub.grLimiter;
   ValueNotifier<double> get grComp => vizHub.grComp;
+  ValueNotifier<List<double>> get grCompBands => vizHub.grCompBands;
   ValueNotifier<double> get grGate => vizHub.grGate;
   ValueNotifier<double> get grDyneqLow => vizHub.grDyneqLow;
   ValueNotifier<double> get grDyneqMid => vizHub.grDyneqMid;

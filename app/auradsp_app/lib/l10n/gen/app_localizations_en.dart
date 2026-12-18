@@ -404,6 +404,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compRelease => 'Release';
 
   @override
+  String get compModeClassic => 'Classic';
+
+  @override
+  String get compModeCrossover => 'Crossover';
+
+  @override
+  String get compGlobalGroup => 'Global';
+
+  @override
+  String get compAdvanced => 'Advanced';
+
+  @override
+  String get compAutoGainCard => 'Auto Gain';
+
+  @override
+  String get compChannelRoutingCard => 'Channel Routing';
+
+  @override
+  String get compChannelMode => 'Routing Mode';
+
+  @override
+  String get compChannelModeChannel => 'Per Channel';
+
+  @override
+  String get compChannelModePair => 'Per Pair';
+
+  @override
   String get compScHpf => 'Sidechain HPF';
 
   @override

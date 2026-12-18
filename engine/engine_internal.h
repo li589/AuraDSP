@@ -416,6 +416,7 @@ struct Params {
     std::atomic<int32_t>  comp_mb_enable{0};
     std::atomic<float>    comp_band_thr[7]{};
     std::atomic<float>    comp_band_ratio[7]{};
+    std::atomic<float>    comp_band_knee[7]{};
     std::atomic<float>    comp_band_attack[7]{};
     std::atomic<float>    comp_band_release[7]{};
     std::atomic<int32_t>  comp_band_enable[7]{};
@@ -932,6 +933,7 @@ struct auradsp_handle_s {
     /* GR 计量（Gain Reduction）原子变量：每块更新，UI 线程读取（dB，恒 >= 0） */
     std::atomic<float> gr_limiter{0.0f};
     std::atomic<float> gr_comp{0.0f};
+    std::atomic<float> gr_comp_band[7] = {};
     std::atomic<float> gr_gate{0.0f};
     std::atomic<float> gr_dyneq[3] = {};
     /* Haas 左右独立延迟环（RT 独占；create 时按 25ms 上限分配并清零） */

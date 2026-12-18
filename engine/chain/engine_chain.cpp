@@ -812,6 +812,7 @@ void apply_comp(auradsp_handle h) {
         for (int b = 0; b < 7; ++b) {
             bands[b].thresholdDb = h->p.comp_band_thr[b].load(std::memory_order_relaxed);
             bands[b].ratio = h->p.comp_band_ratio[b].load(std::memory_order_relaxed);
+            bands[b].kneeDb = h->p.comp_band_knee[b].load(std::memory_order_relaxed);
             bands[b].attackT = h->p.comp_band_attack[b].load(std::memory_order_relaxed);
             bands[b].releaseT = h->p.comp_band_release[b].load(std::memory_order_relaxed);
             bands[b].enable = (unsigned char)h->p.comp_band_enable[b].load(std::memory_order_relaxed);
@@ -1311,8 +1312,13 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
      * jdsp.comp_gr 是块内最大值累加器，逐声道/逐对处理后取 max、
      * 块首清零），与 FL/FR 无关；UI 输入球是 FL/FR 电平，两者口径
      * 已在 comp 卡脚注文案中明示。契约：smoke_mc_comp_gr.py。 */
-    h->gr_comp.store(h->p.comp_enable.load(std::memory_order_relaxed) ? h->jdsp.comp_gr : 0.0f,
-                     std::memory_order_relaxed);
+        const bool compOn = h->p.comp_enable.load(std::memory_order_relaxed);
+        h->gr_comp.store(compOn ? h->jdsp.comp_gr : 0.0f,
+                         std::memory_order_relaxed);
+        for (int b = 0; b < 7; ++b) {
+            h->gr_comp_band[b].store(compOn ? h->jdsp.comp_gr_band[b] : 0.0f,
+                                     std::memory_order_relaxed);
+        }
 }
 
 
@@ -2157,8 +2163,13 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
             1, &gates);
     }
     /* P2.4: 提取 Compressor GR 实时计量 */
-    h->gr_comp.store(h->p.comp_enable.load(std::memory_order_relaxed) ? h->jdsp.comp_gr : 0.0f,
-                     std::memory_order_relaxed);
+        const bool compOn2 = h->p.comp_enable.load(std::memory_order_relaxed);
+        h->gr_comp.store(compOn2 ? h->jdsp.comp_gr : 0.0f,
+                         std::memory_order_relaxed);
+        for (int b = 0; b < 7; ++b) {
+            h->gr_comp_band[b].store(compOn2 ? h->jdsp.comp_gr_band[b] : 0.0f,
+                                     std::memory_order_relaxed);
+        }
 
     /* Stage 2: Post-Vendor（主效果后 / 混响前） */
     auradsp::plugin_chain_process(h, 2, dst, (uint32_t)frames);

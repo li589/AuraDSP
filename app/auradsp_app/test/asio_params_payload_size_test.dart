@@ -103,6 +103,7 @@ Map<String, _Entry> _schemaWide() {
   for (var b = 1; b <= 7; b++) {
     out['comp.band$b.threshold'] = (isFloat: true, value: _f32(-17.0));
     out['comp.band$b.ratio'] = (isFloat: true, value: _f32(5.0));
+    out['comp.band$b.knee'] = (isFloat: true, value: _f32(6.0));
     out['comp.band$b.attack'] = (isFloat: true, value: _f32(0.15));
     out['comp.band$b.release'] = (isFloat: true, value: _f32(0.15));
     out['comp.band$b.enable'] = (isFloat: false, value: 0.0);
@@ -324,11 +325,12 @@ void main() {
     expect(run.note(const ['a'])!.started, isTrue, reason: '下一段再报');
   });
 
-  test('P2 MB 全 49 段非默认由 bandpack 无损装下', () {
+  test('P2 MB 全 56 段非默认由 bandpack 无损装下', () {
     final mirror = <String, _Entry>{};
     for (var b = 1; b <= 7; b++) {
       mirror['comp.band$b.threshold'] = (isFloat: true, value: _f32(-30.0));
       mirror['comp.band$b.ratio'] = (isFloat: true, value: _f32(5.0));
+      mirror['comp.band$b.knee'] = (isFloat: true, value: _f32(6.0));
       mirror['comp.band$b.attack'] = (isFloat: true, value: _f32(0.03));
       mirror['comp.band$b.release'] = (isFloat: true, value: _f32(0.2));
       mirror['comp.band$b.enable'] = (isFloat: false, value: 0.0);
@@ -341,6 +343,6 @@ void main() {
     expect(packed.dropped, isEmpty, reason: 'bandpack 必须无损装下');
     expect(payload, contains('comp.bandpack='));
     final value = payload.split(';').firstWhere((p) => p.startsWith('comp.bandpack='));
-    expect(value.substring('comp.bandpack='.length).split(','), hasLength(49));
+    expect(value.substring('comp.bandpack='.length).split(','), hasLength(56));
   });
 }

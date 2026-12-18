@@ -1,6 +1,6 @@
 // P2 专用契约：50 个多段参数在 engine / APO / Dart registry 三方一致。
 // 旧 param_contract_test 对程序化 compBandSpecs 采用临时过滤，本文件把
-// 49 条段参数和 comp.mb_enable 重新钉死。
+// 56 条段参数（含每段 knee）和 comp.mb_enable 重新钉死。
 import 'dart:io';
 import 'dart:convert';
 
@@ -16,7 +16,7 @@ void main() {
     final engine = _read('../../engine/engine_param_table.h');
     expect(engine, contains('PARAM_BOOL("comp.mb_enable"'));
     for (var b = 1; b <= 7; b++) {
-      for (final k in ['threshold', 'ratio', 'attack', 'release']) {
+      for (final k in ['threshold', 'ratio', 'knee', 'attack', 'release']) {
         expect(engine, contains('"comp.band$b.$k"'));
       }
       for (final k in ['enable', 'solo', 'mute']) {
@@ -42,22 +42,27 @@ void main() {
     final last = kApoNumParamIndex['comp.band7.mute']!;
     expect(mb, sc + 1);
     expect(last, mb + 49);
+    final knee1 = kApoNumParamIndex['comp.band1.knee']!;
+    final knee7 = kApoNumParamIndex['comp.band7.knee']!;
+    expect(knee1, greaterThan(last));
+    expect(knee7, knee1 + 6);
     expect(kApoNumParamCount, greaterThanOrEqualTo(last + 1));
   });
 
-  test('Dart registry exposes exactly 49 band specs plus mb switch', () {
-    expect(ParamRegistry.compBandSpecs, hasLength(49));
+  test('Dart registry exposes exactly 56 band specs plus mb switch', () {
+    expect(ParamRegistry.compBandSpecs, hasLength(56));
     expect(ParamRegistry.compMbEnable.id, 'comp.mb_enable');
     expect(ParamRegistry.compMbEnable.defaultValue, false);
     for (var b = 1; b <= 7; b++) {
-      final base = (b - 1) * 7;
+      final base = (b - 1) * 8;
       expect(ParamRegistry.compBandSpecs[base].id, 'comp.band$b.threshold');
       expect(ParamRegistry.compBandSpecs[base + 1].id, 'comp.band$b.ratio');
-      expect(ParamRegistry.compBandSpecs[base + 2].id, 'comp.band$b.attack');
-      expect(ParamRegistry.compBandSpecs[base + 3].id, 'comp.band$b.release');
-      expect(ParamRegistry.compBandSpecs[base + 4].id, 'comp.band$b.enable');
-      expect(ParamRegistry.compBandSpecs[base + 5].id, 'comp.band$b.solo');
-      expect(ParamRegistry.compBandSpecs[base + 6].id, 'comp.band$b.mute');
+      expect(ParamRegistry.compBandSpecs[base + 2].id, 'comp.band$b.knee');
+      expect(ParamRegistry.compBandSpecs[base + 3].id, 'comp.band$b.attack');
+      expect(ParamRegistry.compBandSpecs[base + 4].id, 'comp.band$b.release');
+      expect(ParamRegistry.compBandSpecs[base + 5].id, 'comp.band$b.enable');
+      expect(ParamRegistry.compBandSpecs[base + 6].id, 'comp.band$b.solo');
+      expect(ParamRegistry.compBandSpecs[base + 7].id, 'comp.band$b.mute');
     }
   });
 
@@ -67,6 +72,7 @@ void main() {
     expect(m.compMultiband, isFalse);
     expect(m.compBandThresholds, everyElement(-18.0));
     expect(m.compBandRatios, everyElement(4.0));
+    expect(m.compBandKnees, everyElement(0.0));
     expect(m.compBandAttacks, everyElement(0.14));
     expect(m.compBandReleases, everyElement(0.14));
     expect(m.compBandEnables, everyElement(true));

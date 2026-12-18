@@ -1421,6 +1421,14 @@ abstract final class ParamRegistry {
       setter: (m, v) => m.setCompBandRatio(0, v),
     ),
     ParamSpec<double>(
+      id: 'comp.band1.knee', section: 'comp', key: 'band1.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[0],
+      setter: (m, v) => m.setCompBandKnee(0, v),
+    ),
+    ParamSpec<double>(
       id: 'comp.band1.attack', section: 'comp', key: 'band1.attack',
       type: ParamType.float, defaultValue: 0.14,
       min: 0.001, max: 0.5, step: 0.001, unit: 's',
@@ -1469,6 +1477,14 @@ abstract final class ParamRegistry {
       formatter: (v) => v.toStringAsFixed(1),
       getter: (m) => m.compBandRatios[1],
       setter: (m, v) => m.setCompBandRatio(1, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band2.knee', section: 'comp', key: 'band2.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[1],
+      setter: (m, v) => m.setCompBandKnee(1, v),
     ),
     ParamSpec<double>(
       id: 'comp.band2.attack', section: 'comp', key: 'band2.attack',
@@ -1521,6 +1537,14 @@ abstract final class ParamRegistry {
       setter: (m, v) => m.setCompBandRatio(2, v),
     ),
     ParamSpec<double>(
+      id: 'comp.band3.knee', section: 'comp', key: 'band3.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[2],
+      setter: (m, v) => m.setCompBandKnee(2, v),
+    ),
+    ParamSpec<double>(
       id: 'comp.band3.attack', section: 'comp', key: 'band3.attack',
       type: ParamType.float, defaultValue: 0.14,
       min: 0.001, max: 0.5, step: 0.001, unit: 's',
@@ -1569,6 +1593,14 @@ abstract final class ParamRegistry {
       formatter: (v) => v.toStringAsFixed(1),
       getter: (m) => m.compBandRatios[3],
       setter: (m, v) => m.setCompBandRatio(3, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band4.knee', section: 'comp', key: 'band4.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[3],
+      setter: (m, v) => m.setCompBandKnee(3, v),
     ),
     ParamSpec<double>(
       id: 'comp.band4.attack', section: 'comp', key: 'band4.attack',
@@ -1621,6 +1653,14 @@ abstract final class ParamRegistry {
       setter: (m, v) => m.setCompBandRatio(4, v),
     ),
     ParamSpec<double>(
+      id: 'comp.band5.knee', section: 'comp', key: 'band5.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[4],
+      setter: (m, v) => m.setCompBandKnee(4, v),
+    ),
+    ParamSpec<double>(
       id: 'comp.band5.attack', section: 'comp', key: 'band5.attack',
       type: ParamType.float, defaultValue: 0.14,
       min: 0.001, max: 0.5, step: 0.001, unit: 's',
@@ -1671,6 +1711,14 @@ abstract final class ParamRegistry {
       setter: (m, v) => m.setCompBandRatio(5, v),
     ),
     ParamSpec<double>(
+      id: 'comp.band6.knee', section: 'comp', key: 'band6.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[5],
+      setter: (m, v) => m.setCompBandKnee(5, v),
+    ),
+    ParamSpec<double>(
       id: 'comp.band6.attack', section: 'comp', key: 'band6.attack',
       type: ParamType.float, defaultValue: 0.14,
       min: 0.001, max: 0.5, step: 0.001, unit: 's',
@@ -1719,6 +1767,14 @@ abstract final class ParamRegistry {
       formatter: (v) => v.toStringAsFixed(1),
       getter: (m) => m.compBandRatios[6],
       setter: (m, v) => m.setCompBandRatio(6, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band7.knee', section: 'comp', key: 'band7.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[6],
+      setter: (m, v) => m.setCompBandKnee(6, v),
     ),
     ParamSpec<double>(
       id: 'comp.band7.attack', section: 'comp', key: 'band7.attack',

@@ -2289,3 +2289,16 @@ APO 仍使用 49 个标准槽（生成器 EXEMPT），UI/会话不变。新增
 
 **修复**：`_compOverride` 同步写 `attack/release = timeconstant`，重生
 13 个 factory；P2 契约增加迁移断言。
+
+## P-103 压缩器经典/分频 UI 与每段 knee/GR（2026-12-18）
+
+**改动**：UI 改为“经典/分频”模式；高级区内组卡统一承载经典全局
+Threshold/Ratio/Knee/Attack/Release 与分频 1–7 段（每段 enable/solo/mute
+及五项参数），自动增益、路由（含 comp.mode）、颗粒度/时频分辨率归入
+高级；普通卡保留总开关、Mix、Sidechain HPF、输出增益。分频单听/静音
+为开关左侧点击选项，顶部图形跟随选中段。
+
+**引擎**：`CompBandParams.kneeDb` + `comp.bandN.knee`（0–18 dB，7 个新
+参数，APO v21 追加 410..416，ASIO bandpack 扩为 56 值）；每段真实 GR
+由 `CompressorMeasureGr` 按频带计算，经预留 stage 槽 22/23/30/31 发布
+到 VizHub，经典继续使用全局 GR。出厂预设重生成含每段 knee=0。

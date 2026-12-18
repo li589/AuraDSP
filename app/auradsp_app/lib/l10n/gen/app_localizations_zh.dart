@@ -364,13 +364,40 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHintKnee => '0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。';
 
   @override
-  String get compAttack => 'Attack / 起效时间';
+  String get compAttack => '起效时间';
 
   @override
   String get compHintAttack => '压缩起效速度。越短越能抓住瞬态，太长会漏掉冲击。';
 
   @override
-  String get compRelease => 'Release / 释放时间';
+  String get compRelease => '释放时间';
+
+  @override
+  String get compModeClassic => '经典';
+
+  @override
+  String get compModeCrossover => '分频';
+
+  @override
+  String get compGlobalGroup => '全局';
+
+  @override
+  String get compAdvanced => '高级';
+
+  @override
+  String get compAutoGainCard => '自动增益';
+
+  @override
+  String get compChannelRoutingCard => '声道路由';
+
+  @override
+  String get compChannelMode => '路由模式';
+
+  @override
+  String get compChannelModeChannel => '逐声道';
+
+  @override
+  String get compChannelModePair => '逐对';
 
   @override
   String get compScHpf => '侧链高通';

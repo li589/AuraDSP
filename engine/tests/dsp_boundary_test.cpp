@@ -1125,13 +1125,14 @@ void test_compressor_mb_96k() {
     std::string pack;
     for (int b = 0; b < 7; ++b) {
         if (b) pack += ',';
-        pack += "-30,5.0,0.03,0.20,0,1,1";
+        pack += "-30,5.0,6.0,0.03,0.20,0,1,1";
     }
     Check(auradsp_set_param(h, "comp.bandpack", pack.c_str(),
                             (uint32_t)pack.size() + 1) == AURADSP_OK &&
           h->p.comp_band_thr[0].load() == -30.0f &&
+          h->p.comp_band_knee[0].load() == 6.0f &&
           h->p.comp_band_solo[0].load() == 1,
-          "comp.bandpack must parse 49 band values");
+          "comp.bandpack must parse 56 band values");
     auradsp_set_param(h, "comp.enable", &one, 4);
     auradsp_set_param(h, "comp.mb_enable", &one, 4);
     for (int b = 1; b <= 7; ++b) {
@@ -1146,6 +1147,10 @@ void test_compressor_mb_96k() {
     float thr = -48.0f, ratio = 20.0f, pass = 0.0f, unity = 1.0f;
     auradsp_set_param(h, "comp.band1.threshold", &thr, 4);
     auradsp_set_param(h, "comp.band1.ratio", &ratio, 4);
+    float knee = 6.0f;
+    auradsp_set_param(h, "comp.band1.knee", &knee, 4);
+    Check(h->p.comp_band_knee[0].load() == 6.0f,
+          "comp.band1.knee must roundtrip");
     for (int b = 2; b <= 7; ++b) {
         char id[48];
         snprintf(id, sizeof(id), "comp.band%d.threshold", b);
@@ -1173,6 +1178,8 @@ void test_compressor_mb_96k() {
     const float low = peak_at(60.0f), high = peak_at(1000.0f);
     Check(low < high * 0.6f && high > 0.4f,
           "96k MB audio must compress 60Hz and pass 1kHz");
+    Check(h->jdsp.comp_gr_band[0] > 0.05f && h->jdsp.comp_gr_band[6] < 0.01f,
+          "per-band GR must report band-0 reduction and leave band-6 at 0");
     auradsp_destroy(h);
 }
 

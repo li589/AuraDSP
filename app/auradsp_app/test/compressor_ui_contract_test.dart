@@ -42,10 +42,10 @@ void main() {
     expect(compEffectiveRatio(20.0, -1.2), double.infinity);
   });
 
-  test('multiband parameter registry exposes 7×7 ids with exact defaults', () {
-    expect(ParamRegistry.compBandSpecs, hasLength(49));
+  test('multiband parameter registry exposes 7×8 ids with exact defaults', () {
+    expect(ParamRegistry.compBandSpecs, hasLength(56));
     for (var b = 1; b <= 7; b++) {
-      final base = (b - 1) * 7;
+      final base = (b - 1) * 8;
       expect(ParamRegistry.compBandSpecs[base].id,
           'comp.band$b.threshold');
       expect(ParamRegistry.compBandSpecs[base].defaultValue, -18.0);
@@ -53,20 +53,23 @@ void main() {
           'comp.band$b.ratio');
       expect(ParamRegistry.compBandSpecs[base + 1].defaultValue, 4.0);
       expect(ParamRegistry.compBandSpecs[base + 2].id,
-          'comp.band$b.attack');
-      expect(ParamRegistry.compBandSpecs[base + 2].defaultValue, 0.14);
+          'comp.band$b.knee');
+      expect(ParamRegistry.compBandSpecs[base + 2].defaultValue, 0.0);
       expect(ParamRegistry.compBandSpecs[base + 3].id,
-          'comp.band$b.release');
+          'comp.band$b.attack');
       expect(ParamRegistry.compBandSpecs[base + 3].defaultValue, 0.14);
       expect(ParamRegistry.compBandSpecs[base + 4].id,
-          'comp.band$b.enable');
-      expect(ParamRegistry.compBandSpecs[base + 4].defaultValue, true);
+          'comp.band$b.release');
+      expect(ParamRegistry.compBandSpecs[base + 4].defaultValue, 0.14);
       expect(ParamRegistry.compBandSpecs[base + 5].id,
-          'comp.band$b.solo');
-      expect(ParamRegistry.compBandSpecs[base + 5].defaultValue, false);
+          'comp.band$b.enable');
+      expect(ParamRegistry.compBandSpecs[base + 5].defaultValue, true);
       expect(ParamRegistry.compBandSpecs[base + 6].id,
-          'comp.band$b.mute');
+          'comp.band$b.solo');
       expect(ParamRegistry.compBandSpecs[base + 6].defaultValue, false);
+      expect(ParamRegistry.compBandSpecs[base + 7].id,
+          'comp.band$b.mute');
+      expect(ParamRegistry.compBandSpecs[base + 7].defaultValue, false);
     }
   });
 
