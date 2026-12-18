@@ -96,6 +96,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routingPresetSurround => '仅环绕';
 
   @override
+  String get routingPresetHeight => '仅顶置';
+
+  @override
   String get channelCount => '声道数量';
 
   @override
@@ -843,7 +846,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spatialHintRoom => '模拟虚拟声学室的早期反射体量。数值越大反射越晚、空间感越开阔；晚期混响仍由混响卡独立承担。';
 
   @override
-  String get spatialHintWidth => '扩展双耳立体声张角与虚拟环绕音箱间距。拉大可获得脱箱广阔声场，适度调控以保声音饱满。';
+  String get spatialHintWidth =>
+      '调整虚拟源张角（立体声虚拟与多声道双耳均生效；高度层同样应用）。拉大可获得脱箱广阔声场，适度调控以保声音饱满。';
 
   @override
   String get spatialHintFocus => '控制中央人声与对白结像实体聚焦感。适度提升可令人声居中清晰且不被环绕声掩盖。';
@@ -2835,7 +2839,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      '基于参数化 HRTF 与早期反射的虚拟声场，在耳机上重建多扬声器声像与房间感（不含实测 HRIR/个性化；晚期混响由混响卡独立承担）。';
+      '参数化 HRTF + 早期反射的虚拟声场；支持用户导入 HRIR、5.1.2 顶置声道、头部跟随与 3D 环绕。晚期混响仍由混响卡独立承担。';
 
   @override
   String get spatialStyle => '风格';
@@ -2881,14 +2885,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spatialElevationInfo =>
-      '虚拟舞台的高度线索：调整耳廓滤波的仰角提示；独立高度声源/高度层将在后续版本加入。';
+      '全局高度线索：叠加到各虚拟源（含 5.1.2 的 TFL/TFR）并调整耳廓仰角提示。';
 
   @override
   String get spatialBinaural => '多声道虚拟环绕';
 
   @override
   String get spatialBinauralInfo =>
-      '耳机输出目标下，把 4/5.1/7.1 全部声道渲染为双耳立体声（FL/FR 输出；LFE 低通混入；其余声道不单独输出），并接管设置页的「声道模式」。扬声器输出目标下本开关不生效，保持物理多声道输出。';
+      '耳机输出目标下，把 4/5.1/6.1/7.1/5.1.2 全部声道渲染为双耳立体声（FL/FR 输出；LFE 低通混入；其余声道不单独输出），并接管设置页的「声道模式」。扬声器输出目标下本开关不生效，保持物理多声道输出。';
 
   @override
   String get spatialOutput => '输出目标';
@@ -2915,7 +2919,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '双耳渲染：全部输入声道经 HRTF/房间混成 FL/FR 双耳输出（LFE 低通混入）。';
 
   @override
-  String get spatialHintMatrixPath => '矩阵路径：先生成立体声再上混回多声道；本卡作用于折叠后的 L/R。';
+  String get spatialHintMatrixPath =>
+      '矩阵路径：先折叠为立体声；耳机目标下本卡作用于折叠后的 L/R，扬声器目标下虚拟器被跳过以保持物理多声道。';
 
   @override
   String get spatialMotion => '声像运动';
@@ -5150,6 +5155,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get fxSpatialEqLoudness => '静态能量归一';
+
+  @override
+  String get fxSpatialOnlyFront => '仅 FL/FR';
 
   @override
   String fxTubeTransfer(String style) {

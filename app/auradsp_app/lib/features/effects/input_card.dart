@@ -497,7 +497,9 @@ class _InputStageMeterMatrix extends StatelessWidget {
           ]),
           builder: (context, _) {
             final ch = _meterChannelCount(model);
-            final channels = ChannelRoutingSelector.channelsFor(ch);
+            final channels = ChannelRoutingSelector.channelsFor(
+                ch,
+                layout: model.channelsLayout);
 
             return Container(
               padding: const EdgeInsets.symmetric(
@@ -814,7 +816,9 @@ class _InputBalanceAdvanced extends StatelessWidget {
         if (chCount > 8) chCount = 8;
         if (chCount % 2 != 0) chCount += 1;
 
-        final channels = ChannelRoutingSelector.channelsFor(chCount);
+        final channels = ChannelRoutingSelector.channelsFor(
+            chCount,
+            layout: model.channelsLayout);
 
         double getChBalance(int i) {
           if (i == 0) return model.getParam(ParamRegistry.inputBalanceL);

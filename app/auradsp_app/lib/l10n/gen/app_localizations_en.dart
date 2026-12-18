@@ -98,6 +98,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routingPresetSurround => 'Surround';
 
   @override
+  String get routingPresetHeight => 'Height only';
+
+  @override
   String get channelCount => 'Channel Count';
 
   @override
@@ -917,7 +920,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHintWidth =>
-      'Widens the binaural spread and virtual speaker spacing; moderate settings keep the sound full.';
+      'Virtual source spread (stereo virtual and multichannel binaural; height layer included); moderate settings keep the sound full.';
 
   @override
   String get spatialHintFocus =>
@@ -3000,7 +3003,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      'Parametric-HRTF and early-reflection virtual stage that recreates speaker imaging and room feel on headphones (no measured HRIR/personalization; late reverb is handled by the reverb card).';
+      'Parametric-HRTF and early-reflection virtual stage with optional user HRIR, 5.1.2 height channels, head following and 3D orbit. Late reverb stays in the reverb card.';
 
   @override
   String get spatialStyle => 'Style';
@@ -3048,14 +3051,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialElevationInfo =>
-      'Height cue of the virtual stage: shifts the pinna-filter elevation hint; discrete height sources/layers come later.';
+      'Global height cue applied to virtual sources (including 5.1.2 TFL/TFR) and the pinna elevation hint.';
 
   @override
   String get spatialBinaural => 'Multichannel binaural';
 
   @override
   String get spatialBinauralInfo =>
-      'With the headphone output target, renders all 4/5.1/7.1 channels to binaural stereo (FL/FR output; LFE is low-pass mixed in; other channels are not output separately) and takes over \'Channel Mode\'. With the speaker target this switch has no effect and the physical multichannel output is kept.';
+      'With the headphone output target, renders all 4/5.1/6.1/7.1/5.1.2 channels to binaural stereo (FL/FR output; LFE is low-pass mixed in; other channels are not output separately) and takes over \'Channel Mode\'. With the speaker target this switch has no effect and the physical multichannel output is kept.';
 
   @override
   String get spatialOutput => 'Output target';
@@ -3083,7 +3086,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHintMatrixPath =>
-      'Matrix path: folds to stereo first and upmixes back; this card acts on the folded L/R.';
+      'Matrix path: folds to stereo; with headphones this card acts on the folded L/R, while with speakers the virtualizer is skipped to keep physical multichannel.';
 
   @override
   String get spatialMotion => 'Image motion';
@@ -5446,6 +5449,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fxSpatialEqLoudness => 'Static energy norm';
+
+  @override
+  String get fxSpatialOnlyFront => 'FL/FR only';
 
   @override
   String fxTubeTransfer(String style) {

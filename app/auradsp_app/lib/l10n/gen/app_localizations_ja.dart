@@ -97,6 +97,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get routingPresetSurround => 'サラウンド';
 
   @override
+  String get routingPresetHeight => '高さのみ';
+
+  @override
   String get channelCount => 'チャンネル数';
 
   @override
@@ -862,7 +865,8 @@ class AppLocalizationsJa extends AppLocalizations {
       '仮想音響室の早期反射量。大きいほど反射が遅く空間が広がります。後期残響はリバーブカードが担当します。';
 
   @override
-  String get spatialHintWidth => 'バイノーラルの広がりと仮想スピーカー間隔を拡大。適度な設定で豊かさを保ちます。';
+  String get spatialHintWidth =>
+      '仮想音源の広がり（ステレオ仮想化・マルチチャンネル両耳・高さ層に適用）。中程度が自然です。';
 
   @override
   String get spatialHintFocus => 'センターの声の結像を制御。適度に上げるとボーカルが明瞭に中央へ。';
@@ -2872,7 +2876,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      'パラメトリック HRTF と早期反射による仮想ステージ。ヘッドホン上でスピーカー定位と部屋感を再現します（実測 HRIR/個人化なし、後期残響はリバーブカードが担当）。';
+      'パラメトリック HRTF と早期反射による仮想ステージ。ユーザー HRIR、5.1.2 高さチャンネル、頭部追従、3D 周回に対応。後期残響はリバーブカードが担当します。';
 
   @override
   String get spatialStyle => 'スタイル';
@@ -2919,14 +2923,14 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get spatialElevationInfo =>
-      '仮想ステージの高さ手がかり：耳介フィルタの仰角ヒントを調整します。独立した高さ音源/レイヤーは後続版で追加。';
+      '全仮想音源（5.1.2 の TFL/TFR を含む）と耳介フィルタに適用する高さ手がかり。';
 
   @override
   String get spatialBinaural => 'マルチチャンネル両耳';
 
   @override
   String get spatialBinauralInfo =>
-      'ヘッドホン出力先では 4/5.1/7.1 の全チャンネルを両耳ステレオへレンダリング（出力は FL/FR、LFE はローパスで混合、他は個別出力なし）し、「チャンネルモード」を接管します。スピーカー出力先では本スイッチは無効で、物理マルチチャンネル出力を維持します。';
+      'ヘッドホン出力先では 4/5.1/6.1/7.1/5.1.2 の全チャンネルを両耳ステレオへレンダリング（出力は FL/FR、LFE はローパスで混合、他は個別出力なし）し、「チャンネルモード」を接管します。スピーカー出力先では本スイッチは無効で、物理マルチチャンネル出力を維持します。';
 
   @override
   String get spatialOutput => '出力先';
@@ -2954,7 +2958,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get spatialHintMatrixPath =>
-      'マトリクス経路：ステレオへ折り畳んでからマルチチャンネルへ戻します。本カードは折り畳み後の L/R に作用します。';
+      'マトリクス経路：ステレオへ折り畳みます。ヘッドホン出力先では折り畳み後の L/R に作用し、スピーカー出力先では仮想化をスキップします。';
 
   @override
   String get spatialMotion => '音像モーション';
@@ -5231,6 +5235,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get fxSpatialEqLoudness => '静的エネルギー正規';
+
+  @override
+  String get fxSpatialOnlyFront => 'FL/FR のみ';
 
   @override
   String fxTubeTransfer(String style) {

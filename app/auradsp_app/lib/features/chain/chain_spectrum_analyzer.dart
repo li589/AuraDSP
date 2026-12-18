@@ -1327,7 +1327,8 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
 
   /// 获取当前设置中支持的声道代码列表（布局唯一源见 core/channel_layout.dart）
   List<String> _getAvailableChannels() => [
-    for (final c in channelLayoutFor(widget.model.effectiveChannelCount))
+    for (final c in channelLayoutFor(widget.model.effectiveChannelCount,
+        layout: widget.model.channelsLayout))
       c.code,
   ];
 
