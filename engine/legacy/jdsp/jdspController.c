@@ -28,7 +28,7 @@ static long chain_active_load(JamesDSPLib *jdsp)
 #ifdef _WIN32
 	return _InterlockedCompareExchange(&jdsp->chainActive, 0, 0);
 #else
-	return __atomic_load_n(&jdsp->chainActive, __ATOMIC_ACQUIRE);
+	return __atomic_load_n(&jdsp->chainActive, __ATOMIC_SEQ_CST) /* P-106 */;
 #endif
 }
 static void chain_active_store(JamesDSPLib *jdsp, long set)
@@ -36,7 +36,7 @@ static void chain_active_store(JamesDSPLib *jdsp, long set)
 #ifdef _WIN32
 	_InterlockedExchange(&jdsp->chainActive, set);
 #else
-	__atomic_store_n(&jdsp->chainActive, set, __ATOMIC_RELEASE);
+	__atomic_store_n(&jdsp->chainActive, set, __ATOMIC_SEQ_CST) /* P-106 */;
 #endif
 }
 static long chain_rt_load(JamesDSPLib *jdsp)
@@ -44,7 +44,7 @@ static long chain_rt_load(JamesDSPLib *jdsp)
 #ifdef _WIN32
 	return _InterlockedCompareExchange(&jdsp->chainRtSet, 0, 0);
 #else
-	return __atomic_load_n(&jdsp->chainRtSet, __ATOMIC_ACQUIRE);
+	return __atomic_load_n(&jdsp->chainRtSet, __ATOMIC_SEQ_CST) /* P-106 */;
 #endif
 }
 static void chain_rt_store(JamesDSPLib *jdsp, long set)
@@ -52,7 +52,7 @@ static void chain_rt_store(JamesDSPLib *jdsp, long set)
 #ifdef _WIN32
 	_InterlockedExchange(&jdsp->chainRtSet, set);
 #else
-	__atomic_store_n(&jdsp->chainRtSet, set, __ATOMIC_RELEASE);
+	__atomic_store_n(&jdsp->chainRtSet, set, __ATOMIC_SEQ_CST) /* P-106 */;
 #endif
 }
 
@@ -1038,8 +1038,16 @@ void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 	if (!jdsp_enter_rt_block(jdsp))
 		return;
 	/* P-091：块首一次载入活动集并记录给控制侧；块内只读本集下标表。 */
-	const long chainSet = chain_active_load(jdsp);
-	chain_rt_store(jdsp, chainSet);
+	/* [PATCHED-AuraDSP P-106] RV18-ENG-08：载入→发布→复核（同
+	 * multimodalEQ P-106）；复核通过后控制侧选集必排除本块集。 */
+	long chainSet = chain_active_load(jdsp);
+	for (;;)
+	{
+		chain_rt_store(jdsp, chainSet);
+		const long again = chain_active_load(jdsp);
+		if (again == chainSet) break;
+		chainSet = again;
+	}
 	const int chainN = jdsp->chainLen[chainSet];
 	const unsigned int *ord = jdsp->chainOrder[chainSet];
 	while (auraChainTestGate)
@@ -1078,8 +1086,16 @@ void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 	/* [PATCHED-AuraDSP P-004] 链体表驱动（与 JamesDSPProcess 同表） */
 	if (!jdsp_enter_rt_block(jdsp))
 		return;
-	const long chainSet = chain_active_load(jdsp);
-	chain_rt_store(jdsp, chainSet);
+	/* [PATCHED-AuraDSP P-106] RV18-ENG-08：载入→发布→复核（同
+	 * multimodalEQ P-106）；复核通过后控制侧选集必排除本块集。 */
+	long chainSet = chain_active_load(jdsp);
+	for (;;)
+	{
+		chain_rt_store(jdsp, chainSet);
+		const long again = chain_active_load(jdsp);
+		if (again == chainSet) break;
+		chainSet = again;
+	}
 	const int chainN = jdsp->chainLen[chainSet];
 	const unsigned int *ord = jdsp->chainOrder[chainSet];
 	while (auraChainTestGate)

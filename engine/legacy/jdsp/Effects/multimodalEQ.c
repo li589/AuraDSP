@@ -60,7 +60,7 @@ static long eq_iir_active_load(JamesDSPLib *jdsp)
 #ifdef _WIN32
 	return _InterlockedCompareExchange(&jdsp->mEQ.iirActive, 0, 0);
 #else
-	return __atomic_load_n(&jdsp->mEQ.iirActive, __ATOMIC_ACQUIRE);
+	return __atomic_load_n(&jdsp->mEQ.iirActive, __ATOMIC_SEQ_CST) /* P-106 */;
 #endif
 }
 static void eq_iir_active_store(JamesDSPLib *jdsp, long idx)
@@ -68,7 +68,7 @@ static void eq_iir_active_store(JamesDSPLib *jdsp, long idx)
 #ifdef _WIN32
 	_InterlockedExchange(&jdsp->mEQ.iirActive, idx);
 #else
-	__atomic_store_n(&jdsp->mEQ.iirActive, idx, __ATOMIC_RELEASE);
+	__atomic_store_n(&jdsp->mEQ.iirActive, idx, __ATOMIC_SEQ_CST) /* P-106 */;
 #endif
 }
 
@@ -78,7 +78,7 @@ static void eq_iir_long_store(volatile long *p, long v)
 #ifdef _WIN32
 	_InterlockedExchange(p, v);
 #else
-	__atomic_store_n(p, v, __ATOMIC_RELEASE);
+	__atomic_store_n(p, v, __ATOMIC_SEQ_CST) /* P-106 */;
 #endif
 }
 static long eq_iir_rt_load(JamesDSPLib *jdsp)
@@ -473,8 +473,17 @@ void MultimodalEqualizerProcess(JamesDSPLib *jdsp, size_t n)
 		 * 在非活动影子集，发布经 iirActive 原子翻转在本块首生效。
 		 * z1/z2 状态两集共享、按活动集步长索引（换代不清状态）。 */
 		/* P-090（T9）：块首载入活动集并发布给控制侧；三集中只读本集。 */
-		const long set = eq_iir_active_load(jdsp);
-		eq_iir_rt_store(jdsp, set);
+		/* [PATCHED-AuraDSP P-106] RV18-ENG-08：载入→发布 rtSet→复核。
+		 * 旧序两步之间被抢占时控制侧连发两次更新可改写本块集；复核
+		 * 失败改读新集重发，通过后选集必排除 active+rtSet（seq_cst）。 */
+		long set = eq_iir_active_load(jdsp);
+		for (;;)
+		{
+			eq_iir_rt_store(jdsp, set);
+			const long again = eq_iir_active_load(jdsp);
+			if (again == set) break;
+			set = again;
+		}
 		/* T9 test-only gate（生产恒 0）：让测试在 RT 已载入集合、样本
 		 * 循环尚未开始时插入两次快速控制更新。 */
 		while (auraEqTestGate)

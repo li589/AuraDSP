@@ -291,6 +291,10 @@ static inline float comp_bin_freq(const FFTCompander *cm, unsigned int idx)
 
 /* [PATCHED-AuraDSP P-095] 检波侧链高通：只衰减低频检波电平，
  * 主音频路径不变。一阶幅频 |H(f)| = f / sqrt(f^2 + fc^2)。 */
+/* [PATCHED-AuraDSP P-107] RV18-ENG-11：包络 oldBuf 存真实电平，
+ * scHpf 衰减只作用于读数（processfftComp 入口）。旧写法把衰减后
+ * dB 存进包络，切换 scHpf 后恢复被 attack/release 绑架（最长
+ * 0.5s 欠/多触发）；恒定衰减下新旧轨迹逐值一致。 */
 static inline float comp_detector_db(const FFTCompander *cm, unsigned int idx,
                                      float detectorDb)
 {
@@ -520,9 +524,9 @@ void CWTFrameInversion(FFTCompander *cm)
 		for (i = 0; i < cm->smallGridSize; i++)
 		{
 			float magNormalized = mag2db(cm->aheight[i]);
-				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], comp_detector_db(cm, i, magNormalized));
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			float mask = processfftComp(cm, i, cm->oldBuf[i]);
+			float mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			cm->finalGain[i] = mask;
 		}
 		for (i = 0; i < cm->procUpTo; i++)
@@ -567,9 +571,9 @@ void CWTFrameInversion(FFTCompander *cm)
 			{
 				magNormalized = mag2db(leftMag);
 			}
-				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], comp_detector_db(cm, i, magNormalized));
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			mask = processfftComp(cm, i, cm->oldBuf[i]);
+			mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			for (int c = 0; c < nch; ++c)
 			{
 				cm->specHannReal[c][i] = cm->specHannReal[c][i] * mask;
@@ -762,9 +766,9 @@ void CWTFrameSTFTInversion(FFTCompander *cm)
 		for (i = 0; i < cm->smallGridSize; i++)
 		{
 			float magNormalized = mag2db(cm->aheight[i]);
-				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], comp_detector_db(cm, i, magNormalized));
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			float mask = processfftComp(cm, i, cm->oldBuf[i]);
+			float mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			cm->finalGain[i] = mask;
 		}
 		for (i = 0; i < cm->procUpTo; i++)
@@ -809,9 +813,9 @@ void CWTFrameSTFTInversion(FFTCompander *cm)
 			{
 				magNormalized = mag2db(leftMag);
 			}
-				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], comp_detector_db(cm, i, magNormalized));
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			mask = processfftComp(cm, i, cm->oldBuf[i]);
+			mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			for (int c = 0; c < nch; ++c)
 			{
 				cm->real[c][i] = cm->real[c][i] * mask;
@@ -937,9 +941,9 @@ void regularSTFT(FFTCompander *cm)
 		for (i = 0; i < cm->smallGridSize; i++)
 		{
 			float magNormalized = mag2db(cm->aheight[i]);
-				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], comp_detector_db(cm, i, magNormalized));
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			float mask = processfftComp(cm, i, cm->oldBuf[i]);
+			float mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			cm->finalGain[i] = mask;
 		}
 		for (i = 1; i < cm->procUpTo; i++)
@@ -984,9 +988,9 @@ void regularSTFT(FFTCompander *cm)
 		{
 			magNormalized = mag2db(leftMag);
 		}
-				cm->oldBuf[0] = comp_env_step_for(cm, 0, cm->oldBuf[0], comp_detector_db(cm, 0, magNormalized));
+				cm->oldBuf[0] = comp_env_step_for(cm, 0, cm->oldBuf[0], magNormalized);
 		// Log conversion
-		float mask = processfftComp(cm, 0, cm->oldBuf[0]);
+		float mask = processfftComp(cm, 0, comp_detector_db(cm, 0, cm->oldBuf[0]));
 		cm->timeDomainOut[0][0] = cm->mTempLBuffer[0] * mask;
 		if (nch > 1)
 			cm->timeDomainOut[1][0] = cm->mTempRBuffer[0] * mask;
@@ -1013,9 +1017,9 @@ void regularSTFT(FFTCompander *cm)
 			{
 				magNormalized = mag2db(leftMag);
 			}
-				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], comp_detector_db(cm, i, magNormalized));
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			mask = processfftComp(cm, i, cm->oldBuf[i]);
+			mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			cm->timeDomainOut[0][bitRevFwd] = (lR + lI) * mask;
 			cm->timeDomainOut[0][bitRevSym] = (lR - lI) * mask;
 			if (nch > 1)
@@ -2489,8 +2493,8 @@ static void CompressorProcessGammatoneStereo(FFTCompander *cm,
 			filter2(&ZreR[sb], &ZimR[sb], &cm->bRe[sb], &cm->aRe[sb], &cm->aIm[sb], inRight[smp], &yre, &yim);
 			float rightMag = hypotf(yre, yim);
 			float magNormalized = mag2db((leftMag + rightMag) * 0.5f);
-		cm->oldBuf[sb] = comp_env_step_for(cm, sb, cm->oldBuf[sb], comp_detector_db(cm, sb, magNormalized));
-			cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, cm->oldBuf[sb]);
+		cm->oldBuf[sb] = comp_env_step_for(cm, sb, cm->oldBuf[sb], magNormalized);
+			cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, comp_detector_db(cm, sb, cm->oldBuf[sb]));
 		}
 		cm->interpolatedGain[0] = cm->interpolatedGain[1];
 		cm->interpolatedGain[DYN_BANDS_GAMMATONE + 1] = cm->interpolatedGain[DYN_BANDS_GAMMATONE];
@@ -2664,8 +2668,8 @@ void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float 
 				filter2(&ZreL[sb], &ZimL[sb], &cm->bRe[sb], &cm->aRe[sb], &cm->aIm[sb], in[smp], &yre, &yim);
 				float leftMag = hypotf(yre, yim);
 				float magNormalized = mag2db(leftMag);
-		cm->oldBuf[sb] = comp_env_step_for(cm, sb, cm->oldBuf[sb], comp_detector_db(cm, sb, magNormalized));
-				cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, cm->oldBuf[sb]);
+		cm->oldBuf[sb] = comp_env_step_for(cm, sb, cm->oldBuf[sb], magNormalized);
+				cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, comp_detector_db(cm, sb, cm->oldBuf[sb]));
 			}
 			cm->interpolatedGain[0] = cm->interpolatedGain[1];
 			cm->interpolatedGain[DYN_BANDS_GAMMATONE + 1] = cm->interpolatedGain[DYN_BANDS_GAMMATONE];

@@ -2321,3 +2321,21 @@ Threshold/Ratio/Knee/Attack/Release 与分频 1–7 段（每段 enable/solo/mut
 ±12dB 标注、总静态曲线、动态衰减带、三段贡献曲线与可点选节点；点击
 图中节点/频段选中并高亮对应段。图下由三段平铺改为低/中/高选项卡，
 只显示当前段参数；切换选项卡或点击图示都会同步选中段。未改引擎参数。
+
+## P-106 三集选集 rtSet 陈旧窗口修复（2026-12-18，RV18-ENG-08）
+
+**根因**：multimodalEQ IIR 三集与 chain 顺序三集的 RT 侧先载入活动集、
+再发布 rtSet；两步之间被抢占时，控制侧连发两次更新，第二次可选入
+RT 正要读的集并改写（系数/顺序撕裂）。发布守卫只延后发布、不阻止写入。
+
+**修复**：RT 改为载入→发布 rtSet→复核活动集的循环，复核失败改读新集
+重发；相关原子 POSIX 侧升 seq_cst（Windows Interlocked 本即全序），
+构成 Dekker 保证：复核通过后控制侧选集必排除 active 与 rtSet 两集。
+
+## P-107 检波包络存真实电平（2026-12-18，RV18-ENG-11）
+
+**根因**：dynamic.c 九处把 scHpf 衰减后的 dB 写进包络 oldBuf；切换
+scHpf 后低频包络以 attack 速度爬回（欠触发）或以 release 多触发。
+
+**修复**：oldBuf 存真实电平，comp_detector_db 移到 processfftComp/
+processfftCompdB 读数入口。恒定衰减下轨迹与旧写法逐值一致。
