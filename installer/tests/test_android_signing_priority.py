@@ -229,3 +229,26 @@ def test_post_check_auto_production_when_signing_vars_complete():
     exc, _ = _run_post_check(unavailable, env=full_env)
     assert exc is not None
     assert "工具不可用" in str(exc)
+
+
+def main() -> int:
+    # RV18-TLS-01 附带：本文件此前无 __main__ 入口、CI 亦未接线，
+    # `python <file>` 直跑零执行（假绿）。补直跑入口与同目录口径一致。
+    tests = [(name, fn) for name, fn in sorted(globals().items())
+             if name.startswith("test_") and callable(fn)]
+    failed = []
+    for name, fn in tests:
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001
+            failed.append(name)
+            print(f"FAIL {name}: {type(exc).__name__}: {exc}")
+        else:
+            print(f"PASS {name}")
+    print(f"android signing priority: "
+          f"{len(tests) - len(failed)}/{len(tests)} passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
