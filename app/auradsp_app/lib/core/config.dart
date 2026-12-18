@@ -572,11 +572,20 @@ abstract final class ConfigManager {
       return;
     }
     final source = File(src);
+    File(dst).parent.createSync(recursive: true);
     final copied = source.copySync(dst);
     if (!copied.existsSync() || copied.lengthSync() != source.lengthSync()) {
       throw FileSystemException('legacy migration copy size mismatch', dst);
     }
     _deleteLegacySource(src);
+  }
+
+  /// 测试 seam：直接验证 EXDEV 回退的复制+校验+删源逻辑（无法在单测
+  /// 可靠制造跨文件系统 rename 失败）。
+  @visibleForTesting
+  static void debugCopyLegacyEntryForTesting(String src, String dst) {
+    final type = FileSystemEntity.typeSync(src, followLinks: false);
+    _copyLegacyEntry(src, dst, type);
   }
 
   /// 复制 + 校验通过后删源；删不掉（句柄占用/权限）也只吞异常，保留已

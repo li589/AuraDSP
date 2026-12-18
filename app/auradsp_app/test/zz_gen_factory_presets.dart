@@ -44,11 +44,13 @@ List<String> _pruneToBaseline(
       pruned.add(path);
     } else if (merged[key] is Map<String, dynamic> &&
         base[key] is Map<String, dynamic>) {
-      pruned.addAll(_pruneToBaseline(
-        merged[key] as Map<String, dynamic>,
-        base[key] as Map<String, dynamic>,
-        path,
-      ));
+      pruned.addAll(
+        _pruneToBaseline(
+          merged[key] as Map<String, dynamic>,
+          base[key] as Map<String, dynamic>,
+          path,
+        ),
+      );
     }
   }
   return pruned;
@@ -226,16 +228,34 @@ final List<_FactoryPreset> _factories = [
       'dyneq': {
         'enable': true,
         'low': {
-          'enable': true, 'freq': 120.0, 'q': 0.707, 'gain': 3.0,
-          'range': 6.0, 'threshold': -30.0, 'attack': 20.0, 'release': 120.0,
+          'enable': true,
+          'freq': 120.0,
+          'q': 0.707,
+          'gain': 3.0,
+          'range': 6.0,
+          'threshold': -30.0,
+          'attack': 20.0,
+          'release': 120.0,
         },
         'mid': {
-          'enable': true, 'freq': 1000.0, 'q': 1.0, 'gain': -2.0,
-          'range': 5.0, 'threshold': -28.0, 'attack': 10.0, 'release': 100.0,
+          'enable': true,
+          'freq': 1000.0,
+          'q': 1.0,
+          'gain': -2.0,
+          'range': 5.0,
+          'threshold': -28.0,
+          'attack': 10.0,
+          'release': 100.0,
         },
         'high': {
-          'enable': true, 'freq': 6000.0, 'q': 0.707, 'gain': 2.5,
-          'range': 5.0, 'threshold': -30.0, 'attack': 2.0, 'release': 120.0,
+          'enable': true,
+          'freq': 6000.0,
+          'q': 0.707,
+          'gain': 2.5,
+          'range': 5.0,
+          'threshold': -30.0,
+          'attack': 2.0,
+          'release': 120.0,
         },
       },
     },
@@ -254,12 +274,24 @@ final List<_FactoryPreset> _factories = [
     ),
     extra: const {
       'spatial': {
-        'enable': true, 'style': 0, 'room': 0.8, 'width': 1.3,
-        'center': 0.8, 'mix': 0.8, 'elevation': 0.1, 'binaural': false,
+        'enable': true,
+        'style': 0,
+        'room': 0.8,
+        'width': 1.3,
+        'center': 0.8,
+        'mix': 0.8,
+        'elevation': 0.1,
+        'binaural': false,
       },
       'reverb': {
-        'enable': true, 'preset': -2, 'decay': 0.65, 'damp': 0.45,
-        'wet': 0.35, 'dry': 1.0, 'roomSize': 1.6, 'stereoWidth': 1.2,
+        'enable': true,
+        'preset': -2,
+        'decay': 0.65,
+        'damp': 0.45,
+        'wet': 0.35,
+        'dry': 1.0,
+        'roomSize': 1.6,
+        'stereoWidth': 1.2,
         'predelay': 20.0,
       },
     },
@@ -354,8 +386,21 @@ final List<_FactoryPreset> _factories = [
         'enable': false,
         'channels': 255,
         'gains': [
-          0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-          0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
         ],
       },
       'stereo': {
@@ -505,82 +550,96 @@ Map<String, dynamic>? _readExistingMetadata(String name) {
   return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
 }
 
+/// 只在不同才落盘：正常套件里 zz_gen 与 dry-run 测试可能并行，
+/// 相同内容重写会让后者读到截断中的文件。
+void _writeIfChanged(String path, String content) {
+  final file = File(path);
+  if (file.existsSync() && file.readAsStringSync() == content) return;
+  file.writeAsStringSync(content);
+}
+
+/// 生成到指定目录；可被 CI 的 dry-run 测试调用到临时目录。
+void generateFactoryPresets(String outDir) {
+  expect(_factories.length, 13);
+  expect(
+    _factories.map((factory) => '${factory.name}.json').toSet(),
+    PresetLibrary.factoryAssetFiles.toSet(),
+  );
+
+  // 1. 基线：全新 model 快照
+  final fresh = AppModel(testing: true);
+  final baseSnap = PresetLibrary.snapshot(fresh, name: '__defaults__');
+  expect(baseSnap.schemaVersion, PresetLibrary.schemaVersionCurrent);
+  final base = baseSnap.params;
+
+  // 2. 出厂预设：保留六个既有预设的非 comp 参数；两个新预设从当前基线起步。
+  Directory('$outDir/factory').createSync(recursive: true);
+
+  final enc = JsonEncoder.withIndent('  ');
+  _writeIfChanged(
+    '$outDir/defaults.json',
+    enc.convert({
+      '_comment':
+          'AuraDSP 出厂默认基线（ParamDefaults 的全量展开）。'
+          '由 test/zz_gen_factory_presets.dart 生成，勿手改。',
+      'schemaVersion': PresetLibrary.schemaVersionCurrent,
+      'params': base,
+    }),
+  );
+
+  for (final factory in _factories) {
+    final existing = _readExistingMetadata(factory.name);
+    final merged = _deepMerge(base, _readExistingParams(factory.name));
+    final pruned = _pruneToBaseline(merged, base);
+    if (pruned.isNotEmpty) {
+      debugPrintS('gen ${factory.name}: pruned orphan keys $pruned');
+    }
+    // P2：comp 基线含 mb_enable/7 段参数；出厂 override 只覆盖它显式
+    // 声明的键，不能整段替换而丢掉新键。
+    merged['comp'] = _deepMerge(
+      base['comp'] as Map<String, dynamic>,
+      factory.comp,
+    );
+    if (factory.extra.isNotEmpty) {
+      final withExtra = _deepMerge(merged, factory.extra);
+      merged
+        ..clear()
+        ..addAll(withExtra);
+    }
+    _writeIfChanged(
+      '$outDir/factory/${factory.name}.json',
+      enc.convert({
+        'name': factory.name,
+        'schemaVersion': PresetLibrary.schemaVersionCurrent,
+        'isFactory': true,
+        'category': factory.category ?? existing?['category'] ?? 'General',
+        'description': factory.description ?? existing?['description'] ?? '',
+        'params': merged,
+      }),
+    );
+    debugPrintS(
+      'gen ${factory.name}: sections=${merged.length} '
+      'leaves=${_countLeaves(merged)}',
+    );
+  }
+
+  final generated = Directory('$outDir/factory')
+      .listSync()
+      .whereType<File>()
+      .where((f) => f.path.toLowerCase().endsWith('.json'))
+      .map((f) => f.path.split(RegExp(r'[\\/]')).last)
+      .toSet();
+  expect(
+    generated,
+    _factories.map((factory) => '${factory.name}.json').toSet(),
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('生成 defaults.json 与 13 个出厂预设 JSON', () {
-    expect(_factories.length, 13);
-    expect(
-      _factories.map((factory) => '${factory.name}.json').toSet(),
-      PresetLibrary.factoryAssetFiles.toSet(),
-    );
-
-    // 1. 基线：全新 model 快照
-    final fresh = AppModel(testing: true);
-    final baseSnap = PresetLibrary.snapshot(fresh, name: '__defaults__');
-    expect(baseSnap.schemaVersion, PresetLibrary.schemaVersionCurrent);
-    final base = baseSnap.params;
-
-    // 2. 出厂预设：保留六个既有预设的非 comp 参数；两个新预设从当前基线起步。
-    const outDir = 'assets/presets';
-    Directory('$outDir/factory').createSync(recursive: true);
-
-    final enc = JsonEncoder.withIndent('  ');
-    File('$outDir/defaults.json').writeAsStringSync(
-      enc.convert({
-        '_comment':
-            'AuraDSP 出厂默认基线（ParamDefaults 的全量展开）。'
-            '由 test/zz_gen_factory_presets.dart 生成，勿手改。',
-        'schemaVersion': PresetLibrary.schemaVersionCurrent,
-        'params': base,
-      }),
-    );
-
-    for (final factory in _factories) {
-      final existing = _readExistingMetadata(factory.name);
-      final merged = _deepMerge(base, _readExistingParams(factory.name));
-      final pruned = _pruneToBaseline(merged, base);
-      if (pruned.isNotEmpty) {
-        debugPrintS('gen ${factory.name}: pruned orphan keys $pruned');
-      }
-      // P2：comp 基线含 mb_enable/7 段参数；出厂 override 只覆盖它显式
-      // 声明的键，不能整段替换而丢掉新键。
-      merged['comp'] = _deepMerge(
-        base['comp'] as Map<String, dynamic>,
-        factory.comp,
-      );
-      if (factory.extra.isNotEmpty) {
-        final withExtra = _deepMerge(merged, factory.extra);
-        merged
-          ..clear()
-          ..addAll(withExtra);
-      }
-      File('$outDir/factory/${factory.name}.json').writeAsStringSync(
-        enc.convert({
-          'name': factory.name,
-          'schemaVersion': PresetLibrary.schemaVersionCurrent,
-          'isFactory': true,
-          'category': factory.category ?? existing?['category'] ?? 'General',
-          'description': factory.description ?? existing?['description'] ?? '',
-          'params': merged,
-        }),
-      );
-      debugPrintS(
-        'gen ${factory.name}: sections=${merged.length} '
-        'leaves=${_countLeaves(merged)}',
-      );
-    }
-
-    final generated = Directory('$outDir/factory')
-        .listSync()
-        .whereType<File>()
-        .where((f) => f.path.toLowerCase().endsWith('.json'))
-        .map((f) => f.path.split(RegExp(r'[\\/]')).last)
-        .toSet();
-    expect(
-      generated,
-      _factories.map((factory) => '${factory.name}.json').toSet(),
-    );
+    generateFactoryPresets('assets/presets');
     debugPrintS('DONE');
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

@@ -140,14 +140,14 @@ abstract final class PresetLibrary {
   /// 确保出厂预设目录及文件已初始化。
   /// 版本化写盘：磁盘文件与资产内容**不一致即重写**——修复旧版
   /// 「只在文件不存在时写、出厂预设永远无法热更新」缺陷。
-  static void ensureInitialized() {
+  static void ensureInitialized({bool loadBundledAssets = true}) {
     try {
       final fDir = Directory(factoryDir);
       if (!fDir.existsSync()) fDir.createSync(recursive: true);
       final uDir = Directory(userDir);
       if (!uDir.existsSync()) uDir.createSync(recursive: true);
 
-      if (_factoryAssetCache.isEmpty) {
+      if (loadBundledAssets && _factoryAssetCache.isEmpty) {
         for (final name in _factoryAssetFiles) {
           final diskFile = File('assets/presets/factory/$name');
           if (diskFile.existsSync()) {
