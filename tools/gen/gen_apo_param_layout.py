@@ -151,7 +151,8 @@ def sha16(path):
 # v17（Phase 2）：spatial.hrtf 追加为 405。
 # v18（高度层 core）：channels.layout 追加为 406。
 # v19（声像运动）：spatial.motion/motion_speed 追加为 407/408。
-PARAMS_VERSION = 19
+# v20（2026-12-18）：deesser.channels 追加为尾部槽（存量 0..408 不移位）。
+PARAMS_VERSION = 20
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -210,7 +211,7 @@ TRAILING_NUMERIC_IDS = ('spatial.output', 'spatial.headpitch',
                         'spatial.headroll', 'spatial.distance',
                         'spatial.late_send', 'spatial.hrtf',
                         'channels.layout', 'spatial.motion',
-                        'spatial.motion_speed')
+                        'spatial.motion_speed', 'deesser.channels')
 
 # 应用优先级与数值槽序分离：mode hook 先写配方，显式谐波槽随后覆盖。
 # 这是顺序契约，不是新槽；现有索引与块版本保持不变。

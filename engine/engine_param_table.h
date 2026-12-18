@@ -1026,6 +1026,23 @@ static auradsp_status set_bassmono_pairs(auradsp_handle h, const void* value, ui
     return AURADSP_OK;
 }
 
+/* 2026-12-18：deesser 独立声道掩码。越界拒绝（不静默钳位），变化时请求
+ * RT 清 deesser 状态，避免把被排除声道的旧包络带回来。 */
+static auradsp_status set_deesser_channels(auradsp_handle h, const void* value,
+                                           uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    const int32_t v = *(const int32_t*)value;
+    if (v < 0 || v > 255) {
+        set_error(h, "deesser.channels: out of range (0..255)");
+        return AURADSP_E_PARAM;
+    }
+    if (v != h->p.deesser_channels.load(std::memory_order_relaxed)) {
+        h->p.deesser_channels.store(v);
+        request_front_state_reset(h, kResetFrontDeesser);
+    }
+    return AURADSP_OK;
+}
+
 static auradsp_status set_bassmono_merge(auradsp_handle h, const void* value, uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     const int32_t v = *(const int32_t*)value;
@@ -1884,6 +1901,8 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("deesser.enable", deesser_enable, hook_deesser_enable),
     PARAM_FLOAT("deesser.freq", deesser_freq, 2000.0f, 10000.0f, nullptr),
     PARAM_FLOAT("deesser.amount", deesser_amount, 0.0f, 1.0f, nullptr),
+    PARAM_CUSTOM_SET_STANDARD_GET("deesser.channels", deesser_channels,
+                                  ParamType::kInt32, set_deesser_channels),
     PARAM_BOOL("loudness.enable", loudness_enable, nullptr),
     PARAM_FLOAT("loudness.amount", loudness_amount, 0.0f, 1.0f, nullptr),
     PARAM_INT("loudness.channels", loudness_channels, 0, 255, nullptr),

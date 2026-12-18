@@ -115,6 +115,26 @@ def run_sine(h, freq, amp, blocks=24, channels=2, drive_ch=None, tail=4):
     return rms / tail
 
 
+def run_sine_all(h, freq, amp, blocks, channels, tail=4):
+    """全声道驱动，返回最后 tail 块各声道 RMS 列表。"""
+    n0 = 0
+    acc = [0.0] * channels
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * channels))()
+        out = (ctypes.c_float * (BLOCK * channels))()
+        for i in range(BLOCK):
+            s = amp * math.sin(2 * math.pi * freq * (n0 + i) / SR)
+            for c in range(channels):
+                buf[i * channels + c] = s
+        dll.auradsp_process(h, buf, out, BLOCK)
+        n0 += BLOCK
+        if b >= blocks - tail:
+            for c in range(channels):
+                acc[c] += math.sqrt(
+                    sum(out[i * channels + c] ** 2 for i in range(BLOCK)) / BLOCK)
+    return [v / tail for v in acc]
+
+
 # 0) set/get + 钳位
 h, si, sf = make_handle()
 check('deesser.enable set/get', si('deesser.enable', 1) == 0 and get_i(h, 'deesser.enable') == (0, 1))
@@ -126,6 +146,16 @@ sf('deesser.freq', 99999.0)
 check('deesser.freq clamp high 10000', abs(get_f(h, 'deesser.freq')[1] - 10000.0) < 1e-4)
 sf('deesser.amount', 5.0)
 check('deesser.amount clamp high 1', abs(get_f(h, 'deesser.amount')[1] - 1.0) < 1e-6)
+check('deesser.channels 256 rejected',
+      dll.auradsp_set_param(h, b'deesser.channels', ctypes.byref(i32(256)), 4) != 0)
+check('deesser.channels -1 rejected',
+      dll.auradsp_set_param(h, b'deesser.channels', ctypes.byref(i32(-1)), 4) != 0)
+check('deesser.channels 0 accepted',
+      dll.auradsp_set_param(h, b'deesser.channels', ctypes.byref(i32(0)), 4) == 0 and
+      get_i(h, 'deesser.channels') == (0, 0))
+check('deesser.channels 255 accepted',
+      dll.auradsp_set_param(h, b'deesser.channels', ctypes.byref(i32(255)), 4) == 0 and
+      get_i(h, 'deesser.channels') == (0, 255))
 
 # 1) 独立于 gate：gate.enable=0
 sf('deesser.freq', 6000.0)
@@ -169,6 +199,21 @@ si('deesser.enable', 0)
 mc_off = run_sine(h, 8000.0, 0.3, channels=8, drive_ch=0)
 check('MC deesser attenuates driven channel', mc_on < mc_off * 0.92,
       'on=%.4f off=%.4f' % (mc_on, mc_off))
+
+# 5) MC 掩码：只处理 ch0；ch1 必须直通；mask=0 全直通
+si('deesser.enable', 1)
+si('deesser.channels', 0x01)
+with_mask = run_sine_all(h, 8000.0, 0.3, 20, channels=8)
+si('deesser.channels', 0x00)
+no_mask = run_sine_all(h, 8000.0, 0.3, 20, channels=8)
+check('MC mask processes selected channel only',
+      with_mask[0] < no_mask[0] * 0.92 and
+      abs(with_mask[1] - no_mask[1]) / no_mask[1] < 0.03,
+      'ch0 on=%.4f off=%.4f ch1 on=%.4f off=%.4f'
+      % (with_mask[0], no_mask[0], with_mask[1], no_mask[1]))
+check('MC mask=0 passes all channels',
+      all(abs(no_mask[c] - 0.3 / math.sqrt(2)) / (0.3 / math.sqrt(2)) < 0.05
+          for c in (0, 1)))
 dll.auradsp_destroy(h)
 
 print()

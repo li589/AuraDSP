@@ -63,8 +63,11 @@ void deesser_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     const float bpa = (float)exp(-2.0 * 3.14159265358979323846 * (double)df / (double)fs);
     const float dsBeta = 1.0f - (float)exp(-1.0 / ((double)kDsEnvMs * 0.001 * (double)fs));
 
+    const uint32_t mask = (uint32_t)h->p.deesser_channels.load(std::memory_order_relaxed);
     const int max_c = ch > kMxMaxChannels ? kMxMaxChannels : ch;
+    if ((mask & ((1u << max_c) - 1u)) == 0) return;
     for (int c = 0; c < max_c; ++c) {
+        if (!(mask & (1u << c))) continue;
         float lp = h->deesser_lp[c];
         float dsE = h->deesser_env[c];
         for (int i = 0; i < frames; ++i) {
