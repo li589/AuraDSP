@@ -233,6 +233,21 @@ class GroupDispatch(unittest.TestCase):
                          [("engine-map", ["--check"]), ("plain", [])],
                          "gate 组必须把 check_args 原样转发，否则生成型门禁会写盘")
 
+    def test_gate_single_target_injects_check_args(self):
+        """RV18-TLS-05：gate <name> 无参注入 check_args，显式传参不覆盖。"""
+        self._install()
+        reg = {"tools": [
+            {"name": "engine-map", "path": "gates/gen_engine_map.py",
+             "group": "gate", "check_args": ["--check"], "desc": "map",
+             "platforms": [run.PLATFORM]},
+        ]}
+        self.assertEqual(run.cmd_group(reg, "gate", ["engine-map"]), 0)
+        self.assertEqual(self.calls, [("engine-map", ["--check"])])
+        self.calls.clear()
+        self.assertEqual(
+            run.cmd_group(reg, "gate", ["engine-map", "--write"]), 0)
+        self.assertEqual(self.calls, [("engine-map", ["--write"])])
+
     def test_test_group_dispatches_named_tool(self):
         self._install()
         reg = {"tools": [
