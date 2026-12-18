@@ -15,6 +15,7 @@ struct SpatialLateCtx {
 };
 
 void spatial_late_prepare(float fs, float send, SpatialLateCtx* ctx);
+// input 为本样本 mono send；静音输入必须恒零输出（RV18-ENG-01）。
 void spatial_late_process(auradsp_handle h, const SpatialLateCtx& ctx,
-                          float* out_l, float* out_r);
+                          float input, float* out_l, float* out_r);
 void spatial_late_reset(auradsp_handle h);

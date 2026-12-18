@@ -431,7 +431,7 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         spat_decorrelate(h, fs, &eL, &eR);
         if (lateOn) {
             float lateL = 0.0f, lateR = 0.0f;
-            spatial_late_process(h, lateCtx, &lateL, &lateR);
+            spatial_late_process(h, lateCtx, monoSend, &lateL, &lateR);
             eL += lateL;
             eR += lateR;
         }
@@ -642,6 +642,8 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
             else if (c == ly.sl || c == ly.bl) { dryL += s * 0.70710678f; monoSend += 0.5f * s; }
             else if (c == ly.sr || c == ly.br) { dryR += s * 0.70710678f; monoSend += 0.5f * s; }
             else if (c == ly.bc) { dryL += s * 0.70710678f; dryR += s * 0.70710678f; monoSend += 0.5f * s; }
+            else if (c == ly.tfl) { dryL += s * 0.70710678f; monoSend += 0.5f * s; }
+            else if (c == ly.tfr) { dryR += s * 0.70710678f; monoSend += 0.5f * s; }
 
             const float m = (c == ly.c) ? s * cGain : s;
             spat_render_source(h, c, m, srcDeg[c], itdSamp[c],
@@ -682,7 +684,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         spat_decorrelate(h, fs, &eL, &eR);
         if (lateOn) {
             float lateL = 0.0f, lateR = 0.0f;
-            spatial_late_process(h, lateCtx, &lateL, &lateR);
+            spatial_late_process(h, lateCtx, monoSend, &lateL, &lateR);
             eL += lateL;
             eR += lateR;
         }

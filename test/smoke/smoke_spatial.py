@@ -499,6 +499,57 @@ check('spatial late send adds audible tail',
       tail_on > max(tail_off, 1e-9) * 2.0 and tail_on > 1e-8,
       'off=%.2e on=%.2e' % (tail_off, tail_on))
 
+# RV18-ENG-01：late FDN 必须吃输入——静音输入恒零（旧实现常数注入成直流
+# 发生器），冲激尾必须随时间衰减而非稳态隆隆声。
+def late_silence_peak(send=1.0, blocks=32):
+    hh = dll.auradsp_create(SR, BLOCK)
+    dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(0.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.late_send',
+                          ctypes.byref(f32(send)), 4)
+    peak = 0.0
+    for _ in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        peak = max(peak, max(abs(out[i]) for i in range(BLOCK * 2)))
+    dll.auradsp_destroy(hh)
+    return peak
+
+
+sil_peak = late_silence_peak()
+check('spatial late silence in = silence out (no DC generator)',
+      sil_peak < 1e-6, 'peak=%.3e' % sil_peak)
+
+
+def late_window_energy(t0, t1, blocks=48):
+    hh = dll.auradsp_create(SR, BLOCK)
+    dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(0.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.late_send',
+                          ctypes.byref(f32(1.0)), 4)
+    samples = []
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        if b == 0:
+            buf[0] = 0.5
+            buf[1] = 0.5
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        samples.extend(out[i] for i in range(BLOCK * 2))
+    dll.auradsp_destroy(hh)
+    a, b = int(t0 * SR) * 2, min(len(samples), int(t1 * SR) * 2)
+    return sum(samples[i] ** 2 for i in range(a, b)) / max(1, b - a)
+
+
+e_early = late_window_energy(0.010, 0.080)
+e_late = late_window_energy(0.350, 0.450)
+check('spatial late impulse tail decays',
+      e_early > 1e-8 and e_late < e_early * 0.25,
+      'early=%.2e late=%.2e' % (e_early, e_late))
+
 # 2b. 反射能量均衡：mono 噪声输入 room=0.7 时左右 RMS 近似相等（±配对 tap
 # 设计）。必须用噪声而非正弦：正弦与反射 comb 干涉的相位耦合会让任何
 # 真实房间都量出 L/R 差异，噪声下干涉平均掉，只剩能量对比。

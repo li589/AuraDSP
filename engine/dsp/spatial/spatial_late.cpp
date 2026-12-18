@@ -49,7 +49,7 @@ void spatial_late_prepare(float fs, float send, SpatialLateCtx* ctx) {
 }
 
 void spatial_late_process(auradsp_handle h, const SpatialLateCtx& ctx,
-                          float* out_l, float* out_r) {
+                          float input, float* out_l, float* out_r) {
     if (!h || !out_l || !out_r || ctx.in_gain <= 0.0f) return;
     const float outGain = 0.5f;
 
@@ -73,7 +73,7 @@ void spatial_late_process(auradsp_handle h, const SpatialLateCtx& ctx,
         float fb = 0.0f;
         for (int k = 0; k < auradsp_handle_s::kSpatLateLines; ++k)
             fb += hadamard4(j, k) * y[k];
-        fb = fb * 0.5f * kLateFeedback + ctx.in_gain;
+        fb = fb * 0.5f * kLateFeedback + ctx.in_gain * input;
         const int p = h->spat_late_pos[j];
         h->spat_late_buf[j][p] = fb;
         if (++h->spat_late_pos[j] >= ctx.len[j])
