@@ -549,8 +549,11 @@ std::shared_ptr<PluginHostClient> PluginHostManager::ensureScanClient(int bits) 
     if (slot && slot->alive()) return slot;
     const HostArch arch = (bits == 32) ? HostArch::X86 : HostArch::X64;
     auto client = std::make_shared<PluginHostClient>(arch);
-    /* start(true)：允许仅扫描用途拉起，不改变槽位加载语义。 */
-    if (!client->start(true)) return nullptr;
+    /* RV18-ENG-13：64 位扫描宿主尊重 AURA_PLUGIN_DEEP_SCAN=inproc
+     * 退出口径（用户显式要求进程内深扫时不拉起宿主，调用方回退）；
+     * 32 位桥无进程内替代（位数不符无法加载），保持允许仅扫描拉起。 */
+    const bool allowScanOnly = (bits == 32) || deepScanHostEnabled();
+    if (!client->start(allowScanOnly)) return nullptr;
     slot = std::move(client);
     return slot;
 }

@@ -519,7 +519,11 @@ public:
             outcome == ModulePumpThread::TaskOutcome::RanLate;
         if (!executed &&
             outcome == ModulePumpThread::TaskOutcome::CancelledBeforeStart) {
-            m_active.store(false, std::memory_order_release);
+            /* RV18-ENG-12：任务从未执行，插件状态未变——已激活实例仍在
+             * processing，m_active 必须保持 wasActive，否则 deactivate
+             * 早退、unload 跳过停序列直接 DESTROY、重试 activate 不发
+             * 停序列（DPF/Carla 断言面）。 */
+            m_active.store(wasActive, std::memory_order_release);
             return false;
         }
         if (!executed || !ok) {
@@ -555,6 +559,14 @@ public:
                 (outcome == ModulePumpThread::TaskOutcome::Threw ||
                  m_pump->isAbandoned())) {
                 m_threadAbandoned.store(true, std::memory_order_release);
+            }
+            if (!done &&
+                outcome == ModulePumpThread::TaskOutcome::CancelledBeforeStart &&
+                !m_threadAbandoned.load(std::memory_order_acquire)) {
+                /* M-16/RV18-ENG-12：停序列从未执行，插件仍在 processing；
+                 * 保持 m_active=true，让重试 deactivate 或 unload 的停
+                 * 序列真正发出，而不是谎报已停。 */
+                return;
             }
         }
         m_active.store(false, std::memory_order_release);
