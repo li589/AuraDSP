@@ -342,7 +342,9 @@ extension StateEffects on AppModel {
     headTrackerPort = p;
     config.headTrackerPort = p;
     ConfigManager.save(config);
-    if (spatialHeadTrack && _headTracker.isRunning) {
+    // RV18-APP-05：bind 在途（pending）/已失败时改端口也要重启，
+    // 否则新端口永不生效、旧端口继续监听。
+    if (spatialHeadTrack) {
       _headTracker.stop();
       _startHeadTracker();
     }
@@ -414,31 +416,65 @@ extension StateEffects on AppModel {
     _notifyUi();
     try {
       final profile = await HrtfProfile.loadDirectory(path);
-      final saved = File('${ConfigManager.baseDir}/hrtf_profile.bin');
-      try {
-        await saved.writeAsBytes(profile.toBytes(), flush: true);
-      } catch (e) {
-        // 持久化失败不阻塞本次导入，但留痕给 UI。
-        hrtfError = '保存 HRIR profile 失败: $e';
-      }
+      // RV18-APP-03：以 hrtfStatus 成功为提交点——状态回执前不持久化、
+      // 不置 count/name/path、不开 spatialHrtf。引擎拒绝（含 APO/无
+      // 本地引擎）时旧 profile 与字段原样保留，坏 profile 不落盘复活。
+      _pendingHrtfImport = (profile: profile, path: path);
       _uploadHrtf(profile);
-      hrtfPath = path;
-      hrtfName = profile.name;
-      hrtfCount = profile.count;
-      hrtfTaps = profile.taps;
-      setSpatialHrtf(true);
+      _hrtfImportTimer?.cancel();
+      final gen = _hrtfUploadGen;
+      _hrtfImportTimer = Timer(const Duration(seconds: 10), () {
+        if (_pendingHrtfImport == null || gen != _hrtfUploadGen) return;
+        _pendingHrtfImport = null;
+        hrtfBusy = false;
+        hrtfError = 'HRIR 导入超时：引擎未回执';
+        _notifyUi();
+      });
     } catch (e) {
       hrtfError = e is HrtfProfileException ? e.message : '$e';
-      hrtfCount = 0;
-    } finally {
       hrtfBusy = false;
       _notifyUi();
     }
   }
 
+  /// hrtfStatus 成功回执时提交待导入 profile（state_events 调用）。
+  void commitPendingHrtfImport() {
+    final pending = _pendingHrtfImport;
+    if (pending == null) return;
+    _pendingHrtfImport = null;
+    _hrtfImportTimer?.cancel();
+    _hrtfImportTimer = null;
+    hrtfBusy = false;
+    final profile = pending.profile;
+    try {
+      File('${ConfigManager.baseDir}/hrtf_profile.bin')
+          .writeAsBytesSync(profile.toBytes(), flush: true);
+    } catch (e) {
+      // 持久化失败不阻塞本次导入，但留痕给 UI。
+      hrtfError = '保存 HRIR profile 失败: $e';
+    }
+    hrtfPath = pending.path;
+    hrtfName = profile.name;
+    hrtfCount = profile.count;
+    hrtfTaps = profile.taps;
+    setSpatialHrtf(true);
+    _notifyUi();
+  }
+
+  /// hrtfStatus 失败回执：丢弃待导入，旧字段/profile 不动。
+  void failPendingHrtfImport() {
+    if (_pendingHrtfImport == null) return;
+    _pendingHrtfImport = null;
+    _hrtfImportTimer?.cancel();
+    _hrtfImportTimer = null;
+    hrtfBusy = false;
+  }
+
   void _uploadHrtf(HrtfProfile profile) {
+    final gen = ++_hrtfUploadGen;
     send({
       'cmd': 'hrtfUpload',
+      'gen': gen,
       'count': profile.count,
       'taps': profile.taps,
       'rate': profile.sampleRate,
@@ -457,8 +493,12 @@ extension StateEffects on AppModel {
     _hrtfRestoreTried = true;
     final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
     if (!file.existsSync()) return;
+    // RV18-APP-04：读文件 await 窗口内 clear/import 已推进上传代际
+    // 时，本次恢复作废——不得把已清除的旧 profile 复活上传。
+    final genAtStart = _hrtfUploadGen;
     try {
       final bytes = await file.readAsBytes();
+      if (genAtStart != _hrtfUploadGen) return;
       final profile = HrtfProfile.fromBytes(bytes);
       _uploadHrtf(profile);
       hrtfName = profile.name;
@@ -473,7 +513,13 @@ extension StateEffects on AppModel {
   }
 
   void clearHrtfProfile() {
-    send({'cmd': 'hrtfClear'});
+    // RV18-APP-03/04：作废在途导入与上传回执，清除后旧回执不得复活。
+    _pendingHrtfImport = null;
+    _hrtfImportTimer?.cancel();
+    _hrtfImportTimer = null;
+    hrtfBusy = false;
+    _hrtfUploadGen++;
+    send({'cmd': 'hrtfClear', 'gen': _hrtfUploadGen});
     try {
       final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
       if (file.existsSync()) file.deleteSync();
@@ -499,8 +545,14 @@ extension StateEffects on AppModel {
   @visibleForTesting
   bool get headTrackerRunningForTesting => _headTracker.isRunning;
 
+  /// 测试探针：头追实际绑定端口（RV18-APP-05 改端口重启回归用）。
+  @visibleForTesting
+  int? get headTrackerBoundPortForTesting => _headTracker.boundPort;
+
   void _startHeadTracker() {
-      _headTracker
+    // RV18-APP-05：回调带启动代际，被取代的先发者失败不关后发者。
+    final gen = ++_headTrackerStartGen;
+    _headTracker
           .start(
             port: headTrackerPort,
             onYaw: (yaw) {
@@ -514,7 +566,7 @@ extension StateEffects on AppModel {
             },
           )
         .then((ok) {
-          if (!ok && spatialHeadTrack) {
+          if (!ok && gen == _headTrackerStartGen && spatialHeadTrack) {
             spatialHeadTrack = false;
             setInt(ParamId.spatialHeadTrack, 0);
             _notifyUi();

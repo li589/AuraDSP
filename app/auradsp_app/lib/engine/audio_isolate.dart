@@ -2176,6 +2176,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       if (localLib == null || localHandle == null) {
         send({
           'evt': 'hrtfStatus',
+          'gen': m['gen'],
           'error': 'HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）',
         });
         break;
@@ -2199,6 +2200,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             rc == 0 ? '' : localLib.lastError(localHandle).toDartString();
         send({
           'evt': 'hrtfStatus',
+          'gen': m['gen'],
           'count': count,
           'taps': taps,
           'error': err,
@@ -2218,7 +2220,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       final rc = localLib.hrtfClear(localHandle);
       final err =
           rc == 0 ? '' : localLib.lastError(localHandle).toDartString();
-      send({'evt': 'hrtfStatus', 'count': 0, 'taps': 0, 'error': err});
+      send({'evt': 'hrtfStatus', 'gen': m['gen'], 'count': 0, 'taps': 0, 'error': err});
       break;
     }
     case 'setParamStr':

@@ -764,15 +764,28 @@ extension StateEvents on AppModel {
 
   /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
 void _onHrtfStatus(Map raw) {
+  // RV18-APP-03：回执带上传代际，过期回执（已被 clear/新上传取代）
+  // 不得改字段或提交待导入。无 gen 的旧回执按当前代际处理（兼容）。
+  final gen = raw['gen'];
+  if (gen is num && gen.toInt() != _hrtfUploadGen) return;
   final error = raw['error'];
   if (error is String && error.isNotEmpty) {
     hrtfError = error;
+    if (_pendingHrtfImport != null) {
+      failPendingHrtfImport();
+    } else {
+      // 恢复路径被引擎拒绝：字段不得谎报已生效（保存文件保留，
+      // 切回本地引擎后 replay 仍可恢复）。
+      hrtfCount = 0;
+      hrtfTaps = 0;
+    }
   } else {
     hrtfError = null;
     final count = raw['count'];
     if (count is num) hrtfCount = count.toInt();
     final taps = raw['taps'];
     if (taps is num) hrtfTaps = taps.toInt();
+    commitPendingHrtfImport();
   }
   _notifyUi();
 }

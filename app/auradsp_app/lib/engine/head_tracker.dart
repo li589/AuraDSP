@@ -6,7 +6,8 @@ import '../core/error_sink.dart';
 /// OpenTrack UDP 头部跟踪接收器。
 ///
 /// 协议：OpenTrack 默认向 UDP 4242 发送 6 个 little-endian 值：
-/// - 48 字节：6 × double（yaw, pitch, roll, x, y, z）
+/// - 48 字节：6 × double（x, y, z, yaw, pitch, roll）——OpenTrack
+///   真实布局平移在前、旋转在后（RV18-APP-01，此前读反）
 /// - 24 字节：6 × float
 /// 旋转量为角度（度），平移量为厘米；本类消费 yaw/pitch/roll 三轴姿态，
 /// x/y/z 位置暂不消费。默认只绑定回环地址（OpenTrack 与本机同机运行），
@@ -30,6 +31,9 @@ class HeadTracker {
   ({double yaw, double pitch, double roll})? _lastPose;
 
   bool get isRunning => _socket != null;
+
+  /// 测试探针：实际绑定的 UDP 端口（未运行为 null）。
+  int? get boundPort => _socket?.port;
 
   Future<bool> start({
     int port = defaultPort,
@@ -154,21 +158,23 @@ class HeadTracker {
 }
 
 /// 解析 OpenTrack UDP 包中的 6DoF 姿态（yaw/pitch/roll，度）。
-/// 48 字节 = 6×float64；24 字节 = 6×float32；x/y/z 位置暂不消费。
+/// 布局 x,y,z,yaw,pitch,roll：48 字节 = 6×float64（旋转 offset
+/// 24/32/40）；24 字节 = 6×float32（旋转 offset 12/16/20）；
+/// x/y/z 位置暂不消费。
 /// 返回 null 表示长度/数值非法；yaw 钳到 ±180，pitch/roll 钳到 ±80（与引擎一致）。
 ({double yaw, double pitch, double roll})? parseOpenTrackPose(
     List<int> bytes) {
   double? x, y, z;
   if (bytes.length >= 48) {
     final data = ByteData.sublistView(Uint8List.fromList(bytes));
-    x = data.getFloat64(0, Endian.little);
-    y = data.getFloat64(8, Endian.little);
-    z = data.getFloat64(16, Endian.little);
+    x = data.getFloat64(24, Endian.little);
+    y = data.getFloat64(32, Endian.little);
+    z = data.getFloat64(40, Endian.little);
   } else if (bytes.length >= 24) {
     final data = ByteData.sublistView(Uint8List.fromList(bytes));
-    x = data.getFloat32(0, Endian.little);
-    y = data.getFloat32(4, Endian.little);
-    z = data.getFloat32(8, Endian.little);
+    x = data.getFloat32(12, Endian.little);
+    y = data.getFloat32(16, Endian.little);
+    z = data.getFloat32(20, Endian.little);
   }
   if (x == null || y == null || z == null) return null;
   if (!x.isFinite || !y.isFinite || !z.isFinite) return null;
