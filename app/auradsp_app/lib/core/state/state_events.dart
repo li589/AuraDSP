@@ -1985,6 +1985,39 @@ void _onBackendStatus(Map raw) {
         compGains[i] = list[i];
       }
     }
+    /* 2026-12-18（审查 M-5）：多段压限 9 个键此前只发不收——引擎拒绝/钳位
+     * 后的真值永远回不到模型（Expert 面板与引擎静默分叉）。回读直接写字段
+     * （不经 setter，避免回声下发），区间与 state_effects 的 setter 一致。 */
+    if (raw['compMultiband'] != null) {
+      compMultiband = (raw['compMultiband'] as int) != 0;
+    }
+    void readBandDoubles(Object? source, List<double> target, double min,
+        double max) {
+      if (source is! List) return;
+      for (var i = 0; i < source.length && i < target.length; i++) {
+        final v = source[i];
+        if (v is num) target[i] = v.toDouble().clamp(min, max);
+      }
+    }
+    void readBandBools(Object? source, List<bool> target) {
+      if (source is! List) return;
+      for (var i = 0; i < source.length && i < target.length; i++) {
+        final v = source[i];
+        if (v is bool) {
+          target[i] = v;
+        } else if (v is num) {
+          target[i] = v != 0;
+        }
+      }
+    }
+    readBandDoubles(raw['compBandThresholds'], compBandThresholds, -48.0, 0.0);
+    readBandDoubles(raw['compBandRatios'], compBandRatios, 1.0, 20.0);
+    readBandDoubles(raw['compBandKnees'], compBandKnees, 0.0, 18.0);
+    readBandDoubles(raw['compBandAttacks'], compBandAttacks, 0.001, 0.5);
+    readBandDoubles(raw['compBandReleases'], compBandReleases, 0.02, 0.5);
+    readBandBools(raw['compBandEnables'], compBandEnables);
+    readBandBools(raw['compBandSolos'], compBandSolos);
+    readBandBools(raw['compBandMutes'], compBandMutes);
     if (raw['arbmagReady'] != null) {
       arbmagReady = (raw['arbmagReady'] as int) != 0;
     }
