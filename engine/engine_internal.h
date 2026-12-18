@@ -133,6 +133,10 @@ constexpr uint32_t kResetFrontFilter   = 1u << 1;
 constexpr uint32_t kResetFrontShelf    = 1u << 2;
 constexpr uint32_t kResetFrontDeesser  = 1u << 3;
 constexpr uint32_t kResetFrontPsycho   = 1u << 4;
+/* 2026-12-18（审查 H-3）：空间组件的 RT 独占状态复用同一请求原子。
+ * 控制侧只置位，RT 块首消费——禁止控制线程直写 spat_late_* / spat_motion_phase。 */
+constexpr uint32_t kResetSpatLate      = 1u << 5;
+constexpr uint32_t kResetSpatMotion    = 1u << 6;
 
 /* [WP8 M-8/M-11] 8 声道位掩码与音箱布局定义（SpeakerLayout / layout_for / kChMask*） */
 #include "chain/speaker_layout.h"
@@ -882,7 +886,7 @@ struct auradsp_handle_s {
     /* 齿音消除状态（独立效果，2026-12-18 从 gate 拆出；RT 独占，支持 8 声道） */
     float deesser_lp[kMxMaxChannels] = {};
     float deesser_env[kMxMaxChannels] = {};
-    /* 前置效果器状态清理请求（RT 消费；见 kResetFront* 位）。 */
+    /* RT 独占状态清理请求（RT 消费；见 kResetFront* / kResetSpat* 位）。 */
     std::atomic<uint32_t> front_state_reset_req{0};
     double gate_ag_in = 0.0, gate_ag_out = 0.0, gate_ag_comp = 1.0;
     std::atomic<bool> gate_ag_reset_req{false};

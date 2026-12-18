@@ -452,9 +452,10 @@ void reset_channel_state_rt(auradsp_handle h) {
     h->front_state_reset_req.store(0, std::memory_order_relaxed);
 }
 
-/* 2026-12-18（F-03）：前置效果器状态清理（RT 块首消费）。
+/* 2026-12-18（F-03/H-3）：RT 独占状态清理（RT 块首消费）。
  * 控制线程在 enable/声道掩码变化时 fetch_or 请求位；这里只清被请求节点的
- * 历史状态，避免整链重置给其他效果带来额外瞬态。 */
+ * 历史状态，避免整链重置给其他效果带来额外瞬态。空间组件（late_send 归零、
+ * motion 切换）同样只经请求位清理，控制线程不得直写其 RT 独占状态。 */
 static void front_state_reset_rt(auradsp_handle h) {
     const uint32_t bits = h->front_state_reset_req.exchange(0, std::memory_order_acq_rel);
     if (!bits) return;
@@ -494,6 +495,13 @@ static void front_state_reset_rt(auradsp_handle h) {
             h->psycho_dry_pos[c] = 0;
         }
         h->psycho_zero_active = false;
+    }
+    /* 2026-12-18（H-3）：空间组件的 RT 独占状态只在这里清理。 */
+    if (bits & kResetSpatLate) {
+        spatial_late_reset(h);
+    }
+    if (bits & kResetSpatMotion) {
+        h->spat_motion_phase = 0.0;
     }
 }
 

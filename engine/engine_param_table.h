@@ -48,10 +48,15 @@ struct EngineParamDesc {
 /*                          后置更新钩子 (Set Hooks)                         */
 /* ========================================================================= */
 
-/* 2026-12-18（F-03）：前置效果器状态清理请求。控制线程只置位，RT 块首消费；
+/* 2026-12-18（F-03/H-3）：RT 独占状态清理请求。控制线程只置位，RT 块首消费；
  * 避免控制线程直接清 RT 独占状态（P-047/ADR-011 的竞态教训）。 */
-static inline void request_front_state_reset(auradsp_handle h, uint32_t bits) {
+static inline void request_rt_state_reset(auradsp_handle h, uint32_t bits) {
     if (h) h->front_state_reset_req.fetch_or(bits, std::memory_order_release);
+}
+
+/* 前置效果器别名：F-03 既有调用点保持不变。 */
+static inline void request_front_state_reset(auradsp_handle h, uint32_t bits) {
+    request_rt_state_reset(h, bits);
 }
 
 static void hook_gate_enable(auradsp_handle h) {
@@ -339,7 +344,9 @@ static auradsp_status set_spatial_late_send(auradsp_handle h,
     if (v > 1.0f) v = 1.0f;
     if (v != h->p.spatial_late_send.load(std::memory_order_relaxed)) {
         h->p.spatial_late_send.store(v);
-        if (v <= 0.0001f) spatial_late_reset(h);
+        // 2026-12-18（H-3）：不在控制线程清延迟线（RT 正在读写同一组数据），
+        // 改为请求位，由 RT 块首 spatial_late_reset。
+        if (v <= 0.0001f) request_rt_state_reset(h, kResetSpatLate);
     }
     return AURADSP_OK;
 }
@@ -362,7 +369,9 @@ static auradsp_status set_spatial_motion(auradsp_handle h, const void* value,
     if (v > 2) v = 2;
     if (v != h->p.spatial_motion.load(std::memory_order_relaxed)) {
         h->p.spatial_motion.store(v);
-        h->spat_motion_phase = 0.0;
+        // 2026-12-18（H-3）：spat_motion_phase 是 RT 独占的读-改-写状态，
+        // 控制线程只置请求位，由 RT 块首清零。
+        request_rt_state_reset(h, kResetSpatMotion);
     }
     return AURADSP_OK;
 }

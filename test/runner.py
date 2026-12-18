@@ -75,6 +75,8 @@ PLATFORM_ANY = {
     "smoke_plugin_scan_host_isolation.py",
     # T10（2026-12-17）：链顺序三缓冲源码契约（跨平台可跑）。
     "smoke_chain_order_atomic.py",
+    # H-3（2026-12-18）：控制线程不得直写空间组件 RT 独占状态（纯源码扫描）。
+    "smoke_rt_state_write_contract.py",
     # PLG-04（2026-12-12）：编辑器隔离时状态推送失败必须拒绝打开，
     # 纯源码扫描（只用 pathlib/sys），跨平台可跑。
     "smoke_plugin_iso_push_contract.py",
@@ -848,6 +850,8 @@ def _run_timed(cmd, timeout_s, cwd=ROOT_DIR, env=None):
 smoke_files = [
     # T10（2026-12-17）：链顺序三缓冲/块首一致读取源码契约。
     "smoke_chain_order_atomic.py",
+    # H-3（2026-12-18）：空间 late/motion 状态改请求位、RT 块首消费的源码契约。
+    "smoke_rt_state_write_contract.py",
     # T11（2026-12-17）：整脚本 SKIP=exit 2 与 runner 计数契约。
     "smoke_skip_contract.py",
     "smoke_convolver_spectrum.py",
