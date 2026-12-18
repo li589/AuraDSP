@@ -1535,8 +1535,20 @@ int RunHrtfStagingHandshake() {
     };
 
     Check(load() == AURADSP_OK, "first HRIR load accepted");
+    /* RV18-ENG-07：无音频块在途时 load 同步 drain，info 立即可见，
+     * 第二次导入不再恒 E_STATE（暂停态导入可用）。 */
+    {
+        int c0 = 0, t0 = 0, r0 = 0;
+        auradsp_hrtf_info(h, &c0, &t0, &r0);
+        Check(c0 == 2 && t0 == 16 && r0 == 48000,
+              "idle load drains synchronously (info visible, no process)");
+    }
+    Check(load() == AURADSP_OK,
+          "second idle load accepted after synchronous drain");
+    /* 模拟提交已挂起未消费：控制侧必须拒绝写 staging。 */
+    h->hrtf_commit_req.store(true, std::memory_order_relaxed);
     Check(load() == AURADSP_E_STATE,
-          "second load refused while a commit is pending");
+          "load refused while a commit is pending");
 
     /* 模拟“RT 已取走提交、正在拷贝 staging”的窗口：控制侧必须拒绝。 */
     h->hrtf_commit_req.store(false, std::memory_order_relaxed);

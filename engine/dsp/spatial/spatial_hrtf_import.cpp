@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 
 #include "dsp/spatial/spatial_math.h"
 
@@ -55,19 +56,28 @@ bool spatial_hrtf_pick(auradsp_handle h, float az, float el, int* out_index) {
 
 void spatial_hrtf_commit_pending(auradsp_handle h) {
     if (!h) return;
+    if (!h->hrtf_clear_req.load(std::memory_order_acquire) &&
+        !h->hrtf_commit_req.load(std::memory_order_acquire))
+        return;
+    /* RV18-ENG-07：drain 认领 CAS——RT 块首与控制侧（无音频块时同步
+     * drain）只有一个能拷贝，另一个直接返回。H-2 语义不变：认领期间
+     * inflight != 0，控制侧 load 拒绝写 staging。 */
+    int expected = 0;
+    if (!h->hrtf_commit_inflight.compare_exchange_strong(
+            expected, 1, std::memory_order_acq_rel))
+        return;
+    struct InflightGuard {
+        auradsp_handle h;
+        ~InflightGuard() {
+            h->hrtf_commit_inflight.store(0, std::memory_order_release);
+        }
+    } guard{h};
     if (h->hrtf_clear_req.exchange(false, std::memory_order_acq_rel)) {
         h->hrtf_active_count.store(0, std::memory_order_release);
         spatial_hrtf_reset_history(h);
     }
-    if (!h->hrtf_commit_req.load(std::memory_order_acquire)) return;
-    /* 2026-12-18（H-2）：先声明“RT 正在拷贝”，控制侧 load 见 inflight != 0
-     * 即拒绝写 staging；拷贝结束（含全部提前返回路径）再清 0。clear() 可能
-     * 在这两步之间取消提交，故 exchange 结果仍需再判一次。 */
-    h->hrtf_commit_inflight.store(1, std::memory_order_release);
-    if (!h->hrtf_commit_req.exchange(false, std::memory_order_acq_rel)) {
-        h->hrtf_commit_inflight.store(0, std::memory_order_release);
+    if (!h->hrtf_commit_req.exchange(false, std::memory_order_acq_rel))
         return;
-    }
     const int count =
         std::clamp(h->hrtf_stage_count.load(std::memory_order_relaxed), 0,
                    auradsp_handle_s::kHrtfMaxDirections);
@@ -78,7 +88,6 @@ void spatial_hrtf_commit_pending(auradsp_handle h) {
         h->hrtf_stage_rate.load(std::memory_order_relaxed);
     if (count <= 0 || src_taps <= 0 || src_rate <= 0) {
         h->hrtf_active_count.store(0, std::memory_order_release);
-        h->hrtf_commit_inflight.store(0, std::memory_order_release);
         return;
     }
     const float fs = h->sample_rate > 0.0f ? (float)h->sample_rate : 48000.0f;
@@ -103,14 +112,18 @@ void spatial_hrtf_commit_pending(auradsp_handle h) {
     h->hrtf_active_rate.store((int32_t)fs, std::memory_order_relaxed);
     h->hrtf_active_count.store(count, std::memory_order_release);
     spatial_hrtf_reset_history(h);
-    h->hrtf_commit_inflight.store(0, std::memory_order_release);
 }
 
 extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
                                  const float* left, const float* right,
                                  int count, int taps, int sample_rate) {
     if (!h || !dirs || !left || !right) return AURADSP_E_PARAM;
-    if (!h->open.load(std::memory_order_relaxed)) return AURADSP_E_STATE;
+    /* RV18-ENG-04：与 destroy/并发控制调用串行化（destroy 持 ctrl_mutex
+     * 等在途控制调用后才释放 handle）。 */
+    std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+    if (!h->open.load(std::memory_order_relaxed) ||
+        h->destroying.load(std::memory_order_relaxed))
+        return AURADSP_E_STATE;
     if (count < 1 || count > auradsp_handle_s::kHrtfMaxDirections)
         return AURADSP_E_PARAM;
     if (taps < 8 || taps > auradsp_handle_s::kHrtfMaxTaps)
@@ -126,7 +139,11 @@ extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
     const float* l = left;
     const float* r = right;
     for (int i = 0; i < total; ++i) {
-        if (!std::isfinite(l[i]) || !std::isfinite(r[i]))
+        /* RV18-ENG-05：幅度健全性上限（不做归一化、不改正常数据电平）：
+         * tap=1e30 卷积求和溢出 Inf/NaN 全静音；1e4 已远超任何真实
+         * HRIR（含未归一化测量数据），超限视为坏数据拒绝。 */
+        if (!std::isfinite(l[i]) || !std::isfinite(r[i]) ||
+            std::fabs(l[i]) > 1.0e4f || std::fabs(r[i]) > 1.0e4f)
             return AURADSP_E_PARAM;
     }
     for (int d = 0; d < count; ++d) {
@@ -152,21 +169,29 @@ extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
     h->hrtf_stage_taps.store(taps, std::memory_order_relaxed);
     h->hrtf_stage_rate.store(sample_rate, std::memory_order_relaxed);
     h->hrtf_commit_req.store(true, std::memory_order_release);
+    /* RV18-ENG-07：无音频块在途（暂停态）时同步 drain，否则提交永不
+     * 消费、info 恒 0、二次导入恒 E_STATE。有块在途则留给 RT 块首。 */
+    if (h->rt_in_flight.load(std::memory_order_seq_cst) == 0)
+        spatial_hrtf_commit_pending(h);
     return AURADSP_OK;
 }
 
 extern "C" int auradsp_hrtf_clear(auradsp_handle h) {
     if (!h) return AURADSP_E_PARAM;
+    std::lock_guard<std::mutex> lk(h->ctrl_mutex);  // RV18-ENG-04
     // 取消尚未被音频线程消费的提交，避免“刚 import 又 clear”时旧 profile
     // 在 clear 之后被换入。
     h->hrtf_commit_req.store(false, std::memory_order_release);
     h->hrtf_clear_req.store(true, std::memory_order_release);
+    if (h->rt_in_flight.load(std::memory_order_seq_cst) == 0)
+        spatial_hrtf_commit_pending(h);  // RV18-ENG-07 同 load
     return AURADSP_OK;
 }
 
 extern "C" int auradsp_hrtf_info(auradsp_handle h, int* count, int* taps,
                                  int* sample_rate) {
     if (!h) return AURADSP_E_PARAM;
+    std::lock_guard<std::mutex> lk(h->ctrl_mutex);  // RV18-ENG-04
     if (count) *count = h->hrtf_active_count.load(std::memory_order_acquire);
     if (taps) *taps = h->hrtf_active_taps.load(std::memory_order_acquire);
     if (sample_rate)
