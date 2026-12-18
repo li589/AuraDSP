@@ -311,7 +311,7 @@ class _SpatialCard extends StatelessWidget {
                 ),
                 _OptionChip(
                   label: l.spatialMotionCw,
-                  selected: model.spatialMotionSpeed >= 0,
+                  selected: model.spatialMotionSpeed > 0,
                   onTap: () => _setOrbitDirection(clockwise: true),
                 ),
                 const SizedBox(width: 6),

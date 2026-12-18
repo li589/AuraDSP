@@ -75,8 +75,9 @@ class _SpatialStageViewState extends State<_SpatialStageView>
   void _syncOrbit() {
     if (widget.active &&
         widget.motion == 2 &&
-        widget.motionSpeed > 0.0) {
-      final ms = math.max(300, (360000 / widget.motionSpeed).round()).toInt();
+        widget.motionSpeed != 0.0) {
+      // RV18-APP-06：负速=逆时针，时长取绝对值、方向由 _displayYaw 符号表达。
+      final ms = math.max(300, (360000 / widget.motionSpeed.abs()).round()).toInt();
       _orbit.duration = Duration(milliseconds: ms);
       if (!_orbit.isAnimating) _orbit.repeat();
     } else {
@@ -87,7 +88,7 @@ class _SpatialStageViewState extends State<_SpatialStageView>
 
   double get _displayYaw {
     if (widget.motion == 2) {
-      return _orbit.value * 360.0;
+      return _orbit.value * 360.0 * (widget.motionSpeed < 0 ? -1.0 : 1.0);
     }
     if (widget.motion == 1) return widget.headYaw;
     return 0.0;
@@ -213,7 +214,7 @@ class _SpatialStageViewState extends State<_SpatialStageView>
                       !widget.binauralEffective &&
                       widget.channelCount > 2 &&
                       widget.channelsMode == 1,
-                  showOrbit: widget.motion == 2 && widget.motionSpeed > 0,
+                  showOrbit: widget.motion == 2 && widget.motionSpeed != 0,
                 ),
               ),
             ),

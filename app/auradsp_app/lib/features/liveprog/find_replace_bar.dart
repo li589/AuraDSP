@@ -246,13 +246,18 @@ class FindReplaceBarState extends State<FindReplaceBar> {
     widget.onTextModified?.call();
     _performSearch();
     final l = l10nOf(context);
+    // RV18-APP-09：撤销只在文本仍是本次替换结果时生效——其后已有
+    // 新编辑时旧快照回写会覆盖新编辑；查找栏已关闭（State 释放）
+    // 时不得再碰 _performSearch/setState。
+    final replacedText = updated;
     widget.onNotice?.call(
       l.libReplacedCount(count),
       actionLabel: l.libUndo,
       onAction: () {
+        if (widget.codeController.text != replacedText) return;
         widget.codeController.value = prevValue;
         widget.onTextModified?.call();
-        _performSearch();
+        if (mounted) _performSearch();
       },
     );
   }

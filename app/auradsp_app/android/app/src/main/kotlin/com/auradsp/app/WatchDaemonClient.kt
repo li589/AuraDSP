@@ -63,6 +63,25 @@ object WatchDaemonClient {
                 }
                 if (ping() || !spawnDaemon(context)) return false
             }
+        } else if (pingReply != null) {
+            // RV18-APP-10：有应答但 ok=false = 旧守护进程在位且 owner
+            // uid 不是本进程（卸载重装后新 uid）。它靠 60s 包巡检
+            // 自行退出；此时 spawn 新实例必因 socket 被占自退。
+            // 短暂轮询等它退出再 spawn，而不是一次失败就放弃。
+            var spawned = false
+            for (attempt in 0 until 6) {
+                Thread.sleep(2000)
+                val retry = request(JSONObject().put("cmd", "ping"), PING_TIMEOUT_MS)
+                if (retry?.ok == true) {
+                    spawned = true
+                    break
+                }
+                if (retry == null && spawnDaemon(context)) {
+                    spawned = true
+                    break
+                }
+            }
+            if (!spawned) return false
         } else if (!spawnDaemon(context)) {
             return false
         }
