@@ -17,7 +17,6 @@ DLL 定位顺序：$AURADSP_ENGINE_DLL → core/desktop/windows/out/Release →
 test/ → 脚本同目录（兼容历史拷贝）。修复前硬编码从仓库根加载，单独运行
 必 FileNotFoundError（审查 T-01）。
 """
-import argparse
 import ctypes
 import json
 import math
@@ -31,6 +30,9 @@ _EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _EA_DIR not in sys.path:
     sys.path.insert(0, _EA_DIR)
 import engine_artifact as EA  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _skip import SmokeArgumentParser  # noqa: E402
 
 sys.stdout.reconfigure(line_buffering=True)
 sys.stderr.reconfigure(line_buffering=True)
@@ -73,7 +75,7 @@ def _matches(meta, name_kw):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = SmokeArgumentParser()
     ap.add_argument('--gui', action='store_true',
                     help='加载后打开/关闭插件编辑器（需要桌面会话）')
     args = ap.parse_args()
