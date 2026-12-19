@@ -42,7 +42,7 @@ class SpatialStageLayout {
 /// 仅返回声道布局标签（用于非双耳路径的路径说明，不代表声场图源表）。
 String spatialLayoutLabel(int channelCount, int channelsLayout) {
   if (channelCount == 8) {
-    return channelsLayout == 1 ? '5.1.2' : '7.1';
+    return '7.1'; // 5.1.2 天空声道已移除，只支持 7.1
   }
   if (channelCount == 7) return '6.1';
   if (channelCount == 6) return '5.1';
@@ -140,29 +140,16 @@ SpatialStageLayout buildSpatialStageLayout({
       ]);
       break;
     case 8:
-      if (channelsLayout == 1) {
-        label = '5.1.2';
-        sources.addAll([
-          src('FL', -30.0, elBase, SpatialStageKind.front),
-          src('FR', 30.0, elBase, SpatialStageKind.front),
-          src('C', 0.0, elBase, SpatialStageKind.center, center: true),
-          src('SL', -110.0, elBase, SpatialStageKind.surround),
-          src('SR', 110.0, elBase, SpatialStageKind.surround),
-          src('TFL', -30.0, elHeight, SpatialStageKind.height),
-          src('TFR', 30.0, elHeight, SpatialStageKind.height),
-        ]);
-      } else {
-        label = '7.1';
-        sources.addAll([
-          src('FL', -30.0, elBase, SpatialStageKind.front),
-          src('FR', 30.0, elBase, SpatialStageKind.front),
-          src('C', 0.0, elBase, SpatialStageKind.center, center: true),
-          src('SL', -110.0, elBase, SpatialStageKind.surround),
-          src('SR', 110.0, elBase, SpatialStageKind.surround),
-          src('BL', -150.0, elBase, SpatialStageKind.back),
-          src('BR', 150.0, elBase, SpatialStageKind.back),
-        ]);
-      }
+      label = '7.1'; // 5.1.2 天空声道已移除，只支持 7.1
+      sources.addAll([
+        src('FL', -30.0, elBase, SpatialStageKind.front),
+        src('FR', 30.0, elBase, SpatialStageKind.front),
+        src('C', 0.0, elBase, SpatialStageKind.center, center: true),
+        src('SL', -110.0, elBase, SpatialStageKind.surround),
+        src('SR', 110.0, elBase, SpatialStageKind.surround),
+        src('BL', -150.0, elBase, SpatialStageKind.back),
+        src('BR', 150.0, elBase, SpatialStageKind.back),
+      ]);
       break;
     default:
       // 引擎只接受 4/6/8 多声道双耳；未知宽度回退虚拟 5.0，避免画出

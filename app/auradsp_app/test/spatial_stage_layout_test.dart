@@ -23,7 +23,7 @@ void main() {
     expect(p.heightCount, 0);
   });
 
-  test('多声道双耳 4/6/7/8 布局与 5.1.2 高度层', () {
+  test('多声道双耳 4/6/7/8 布局', () {
     SpatialStageLayout build(int ch, int layout) => buildSpatialStageLayout(
           binauralEffective: true,
           channelCount: ch,
@@ -53,15 +53,6 @@ void main() {
     expect(sevenOne.layoutLabel, '7.1');
     expect(sevenOne.sources.length, 7);
     expect(sevenOne.heightCount, 0);
-
-    final fiveOneTwo = build(8, 1);
-    expect(fiveOneTwo.layoutLabel, '5.1.2');
-    expect(fiveOneTwo.sources.map((s) => s.label),
-        ['FL', 'FR', 'C', 'SL', 'SR', 'TFL', 'TFR']);
-    expect(fiveOneTwo.heightCount, 2);
-    final tfl = fiveOneTwo.sources.firstWhere((s) => s.label == 'TFL');
-    expect(tfl.elevationDeg, 30);
-    expect(tfl.isHeight, isTrue);
   });
 
   test('width/headYaw 旋转与 ±180 环绕', () {
@@ -95,21 +86,7 @@ void main() {
     expect(ls.azimuthDeg, spatialStageWrapDeg(-110 * 1.5 + 179));
   });
 
-  test('headPitch 进入普通/高度源仰角，高度层再叠加 30°', () {
-    final p = buildSpatialStageLayout(
-      binauralEffective: true,
-      channelCount: 8,
-      channelsLayout: 1,
-      width: 1.0,
-      headYaw: 0,
-      headPitch: 10,
-      elevation: 5,
-    );
-    final fl = p.sources.firstWhere((s) => s.label == 'FL');
-    final tfl = p.sources.firstWhere((s) => s.label == 'TFL');
-    expect(fl.elevationDeg, -5); // 5 - 10
-    expect(tfl.elevationDeg, 25); // 30 + 5 - 10
-  });
+
 
   test('非双耳/未知宽度回退虚拟 5.0，布局标签辅助', () {
     final p = buildSpatialStageLayout(
@@ -124,15 +101,11 @@ void main() {
     expect(p.multichannel, isFalse);
     expect(p.sources.length, 5);
 
-    expect(spatialLayoutLabel(8, 1), '5.1.2');
     expect(spatialLayoutLabel(8, 0), '7.1');
     expect(spatialLayoutLabel(6, 0), '5.1');
   });
 
-  test('5.1.2 路由/频谱标签使用 TFL/TFR，legacy 保持 BL/BR', () {
-    expect(channelLayoutFor(8, layout: 1).map((c) => c.code).toList(),
-        ['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'TFL', 'TFR']);
-    expect(channelFullMask(8, layout: 1), 0xFF);
+  test('8 声道路由/频谱标签使用 BL/BR', () {
     expect(channelLayoutFor(8, layout: 0).map((c) => c.code).toList(),
         ['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR']);
   });

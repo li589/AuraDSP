@@ -887,14 +887,14 @@ abstract final class ParamRegistry {
     getter: (m) => m.spatialHrtf,
     setter: (m, v) => m.setSpatialHrtf(v),
   );
-  /// 8ch 的高度布局：0=legacy 7.1、1=5.1.2（槽 6/7=TFL/TFR）。
+  /// 8ch 声道布局：只支持 legacy 7.1 布局，5.1.2 天空声道已移除。
   static final channelsLayout = ParamSpec<int>(
     id: 'channels.layout', section: 'spatial', key: 'channelLayout',
     type: ParamType.int32, defaultValue: ParamDefaults.channelsLayout,
     // 声道几何属会话级配置（与 count/mode 同类），只随 SessionMemory 顶层
     // 字段持久化；不得被预设全量复写或进入预设指纹/默认基线。
     flags: ParamFlags.sessionOnly,
-    min: 0, max: 1,
+    min: 0, max: 0, // 只支持 0 (legacy 7.1)
     getter: (m) => m.channelsLayout,
     setter: (m, v) => m.setChannelsLayout(v),
   );

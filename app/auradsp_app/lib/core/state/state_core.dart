@@ -1566,21 +1566,11 @@ extension StateCore on AppModel {
     if (channelsCount != count) ConfigManager.save(config);
   }
 
-  /// 高度层布局：0=legacy（8ch=7.1）、1=5.1.2（8ch 槽 6/7=TFL/TFR）。
-  /// 5.1.2 需要 8ch + 离散模式；选择时自动落这两个条件，避免引擎拒绝。
+  /// 8ch 声道布局：只支持 legacy 7.1 布局，5.1.2 天空声道已移除
   void setChannelsLayout(int layout) {
-    final v = layout.clamp(0, 1);
-    if (v == 1) {
-      if (channelsCount != 8) {
-        setManualChannelsCount(8);
-      }
-      if (channelsMode != 1) {
-        channelsMode = 1;
-        setInt('channels.mode', 1);
-      }
-    }
-    channelsLayout = v;
-    setInt(ParamId.channelsLayout, v);
+    // 只支持 legacy 布局 (0)，不再支持 5.1.2 (1)
+    channelsLayout = 0;
+    setInt(ParamId.channelsLayout, 0);
   }
 
   /// 声道宽度唯一写入口：虚拟 ASIO 档位与手动工作声道共用同一套

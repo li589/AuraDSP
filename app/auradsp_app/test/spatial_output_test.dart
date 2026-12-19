@@ -108,22 +108,7 @@ void main() {
     expect(model.spatialHeadRoll, 0.0);
   });
 
-  test('setChannelsLayout(1) 强制 8ch+离散；降宽自动回落 legacy', () {
-    final model = AppModel(testing: true);
-    addTearDown(model.dispose);
-    model.setChannelsCountMode(1);
-    model.setChannelsCount(8);
-    model.setChannelsLayout(1);
-    expect(model.channelsLayout, 1);
-    expect(model.channelsCount, 8);
-    expect(model.channelsMode, 1);
-    model.setChannelsLayout(0);
-    expect(model.channelsLayout, 0);
-    model.setChannelsLayout(1);
-    model.setManualChannelsCount(6);
-    expect(model.channelsLayout, 0,
-        reason: '5.1.2 只存在于 8ch，降到 6ch 时布局必须回落');
-  });
+
 
   test('声像运动 0/2 清零头部；端口可修改并持久化配置', () {
     final model = AppModel(testing: true);
@@ -149,17 +134,7 @@ void main() {
     expect(model.spatialMotionSpeed, -180);
   });
 
-  test('5.1.2 下切矩阵走 setInt 也会先清 layout（引擎拒绝顺序）', () {
-    final model = AppModel(testing: true);
-    addTearDown(model.dispose);
-    model.setChannelsCountMode(1);
-    model.setChannelsCount(8);
-    model.setChannelsLayout(1);
-    expect(model.channelsLayout, 1);
-    model.setInt('channels.mode', 0);
-    expect(model.channelsLayout, 0);
-    expect(model.channelsMode, 0);
-  });
+
 
   testWidgets('HRIR 小卡片：标题/导入同行、说明入气泡；3D 环绕方向按钮切换符号',
       (tester) async {

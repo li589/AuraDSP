@@ -2568,34 +2568,7 @@ void main() {
   });
 
   group('预设/记忆修复回归（2026-12-18）', () {
-    test('5.1.2 布局随会话顶层字段往返，不入预设参数', () {
-      final dir = Directory.systemTemp.createTempSync('auradsp_layout_');
-      final prev = ConfigManager.baseDir;
-      ConfigManager.baseDirOverride = dir.path;
-      try {
-        final m = AppModel(testing: true)
-          ..setChannelsCountMode(1)
-          ..setChannelsCount(8)
-          ..setChannelsLayout(1);
-        expect(m.channelsLayout, 1);
-        expect(SessionMemory.save(m), isTrue);
-        final session = SessionMemory.load()!;
-        final spatial =
-            ((session['parameters'] as Map)['spatial'] as Map?) ?? const {};
-        expect(spatial.containsKey('channelLayout'), isFalse,
-            reason: 'channels.layout 已改为 sessionOnly，不得进入预设参数节');
-        final m2 = AppModel(testing: true);
-        expect(SessionMemory.restoreMemoryImage(m2, session), isTrue);
-        expect(m2.channelsLayout, 1);
-        expect(m2.channelsCount, 8);
-        expect(m2.channelsMode, 1);
-      } finally {
-        ConfigManager.baseDirOverride = prev;
-        try {
-          dir.deleteSync(recursive: true);
-        } catch (_) {}
-      }
-    });
+
 
     test('非 v10 会话文件在 load 阶段隔离并返回 null', () {
       final dir = Directory.systemTemp.createTempSync('auradsp_v9_');

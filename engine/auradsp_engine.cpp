@@ -644,10 +644,8 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             const int mode = h->p.channels_mode.load(std::memory_order_relaxed);
             const int layout =
                 h->p.channels_layout.load(std::memory_order_relaxed);
-            /* 5.1.2 的槽 6/7 是 TFL/TFR，矩阵下混会把它们当后环绕
-             * （layout setter 已拒绝这种组合）；这里再兜底走离散，避免
-             * 旧会话/竞态把高度声道折进后环绕。 */
-            if (mode == 1 || layout == 1) {
+            /* 5.1.2 天空声道已移除，只支持 legacy 7.1 布局 */
+            if (mode == 1) {
                 /* 模式 1: 离散多声道独立处理 (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
                 process_multichannel_chain(h, h->mx_scratch, out, frames, ch);
                 h->frames_since_viz += frames;

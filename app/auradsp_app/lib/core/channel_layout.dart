@@ -55,12 +55,12 @@ const List<ChannelSlot> kChannelLayout8Height = [
 ];
 
 /// 按声道数取布局；未知/超界按引擎约定：>=8 用 8ch，其余用 2ch。
-/// [layout] 0=legacy、1=5.1.2；仅 8ch 有区别。
+/// 5.1.2 天空声道已移除，只支持 legacy 7.1 布局。
 List<ChannelSlot> channelLayoutFor(int count, {int layout = 0}) {
   if (count == 4) return kChannelLayout4;
   if (count == 6) return kChannelLayout6;
   if (count >= 8) {
-    return layout == 1 ? kChannelLayout8Height : kChannelLayout8;
+    return kChannelLayout8; // 5.1.2 天空声道已移除，只支持 7.1
   }
   return kChannelLayout2;
 }

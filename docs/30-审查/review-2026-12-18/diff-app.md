@@ -79,7 +79,7 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 - 影响：包管理器短暂不可用即杀 root 守护、后台效果静默停止；重装后立即启用 root 模式失败一次。
 - 建议：放宽上限或与客户端活跃度挂钩；封顶后继续排空；ping 被拒短暂重试 spawn。
 
-### RV18-APP-11 自动声道档选 5.1.2 静默切手动 8 声道
+### RV18-APP-11 自动声道档选 7.1 静默切手动 8 声道
 - 位置：`lib/features/settings/settings_audio_tab.dart:421-441`；`state_core.dart:1571-1584`
 - 证据：布局控件只看 effectiveChannelCount==8；自动档点击调用 setChannelsLayout(1) 内部 setManualChannelsCount(8)，静默改模式；存量手动值恰为 8 时又保留自动档，与 setChannelsCountMode(0) 清布局口径不一致。
 - 建议：布局仅手动 8 时出现，或选择前明示将锁定手动；统一自动档布局保留口径。
