@@ -69,6 +69,7 @@
 
 - **C1 起泵线程按模块共享**（2026-10-12）：`ModulePumpThread`（weak_ptr registry，key=canonical+小写二进制路径）。同 DLL 多槽挂载**绝不能**每实例各建泵线程——LoadLibrary 同模块 → 两条线程互斥 JUCE MessageManager 归属 → 死锁。泵对象 stop 失败必须故意泄漏（PumpDeleter），SEH 任务守卫毒化队列实现单插件崩溃隔离。共享 `once_flag` 不能放进带参的注册函数（只有首个参数生效——2026-10-12 实际踩过，CLAP/VST3 窗口类只注册了一个）。
 - **僵尸进程锁 exe 的绕法**：内核态挂死进程 taskkill/Stop-Process 均无效时，`mv` 改名被锁文件（锁随 inode/文件走），链接器即可产出新文件。LNK1104 排查先 `Get-CimInstance Win32_Process`（Get-Process 可能看不见僵尸）。
+- **audiodg.exe 句柄暴涨先关 Voicemeeter 再查 APO**（2026-12-19 实测）：audiodg 每 ~6.5 秒批量重建 Event+Registry Key+WaitCompletionPacket 监听（约 350/58/32，回收大部分后净漏 ~60–90/轮、约 3.5 万/小时）；Voicemeeter 8 运行时触发，退出即走平（句柄 9,090 冻结 12s、线程 42→10、WS 155.8→43.8 MB）。`AuraAPO EFX`/CLSID/端点 FX 引用清零后仍复发，与 Aura APO 残留无关；已泄漏句柄不自还，需结束 audiodg 回收。背景是强删被占用 APO DLL 善后 + Voicemeeter 双输出端爆红的极端态，疑似 VB 自愈缺陷与 audiodg 交互；卸载 APO 必须先正规卸载再重启，不可强删被占用 DLL。
 - **并行会话工作区交缠拆分提交**：`git diff` 逐 hunk 过滤（含自家标记的 hunk）→ `git apply --cached` 精确暂存 → `git checkout-index -f` 同步工作区 → 重新 gen-l10n → 提交 → 备份恢复合并态 → 再 gen-l10n → 第二笔提交。gen 产物必须与所提交的 arb 同状态，否则编译期不一致。
 
 ## 延迟档已撤销（2026-10-12，ADR-006 取代 ADR-002）
