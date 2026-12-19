@@ -63,6 +63,19 @@ class HrtfProfile {
     if (!manifestFile.existsSync()) {
       throw const HrtfProfileException('缺少 manifest.json');
     }
+    // manifest 是不可信输入：先看文件大小再读取/解码，避免超大文件在 UI
+    // isolate 上一次性吃进内存后才走到方向数校验。
+    const int maxManifestBytes = 64 * 1024;
+    final int manifestSize;
+    try {
+      manifestSize = await manifestFile.length();
+    } on FileSystemException catch (e) {
+      throw HrtfProfileException('manifest.json 读取失败: $e');
+    }
+    if (manifestSize > maxManifestBytes) {
+      throw HrtfProfileException(
+          'manifest.json 过大（$manifestSize B > $maxManifestBytes B）');
+    }
     Map<String, dynamic> manifest;
     try {
       final decoded = jsonDecode(await manifestFile.readAsString());
@@ -140,7 +153,8 @@ class HrtfProfile {
       } else if (commonRate != rate) {
         throw HrtfProfileException('各方向 WAV 采样率必须一致（$commonRate vs $rate）');
       }
-      maxLen = l.length > maxLen ? l.length : maxLen;
+      if (l.length > maxLen) maxLen = l.length;
+      if (r.length > maxLen) maxLen = r.length;
       loaded.add(_LoadedDirection(az.toDouble(), el.toDouble(), l, r));
     }
 
@@ -351,6 +365,11 @@ Future<_WavData> _readWav(File file) async {
   if (frameBytes <= 0) throw HrtfProfileException('WAV 位深非法');
   // 上层本就只取前 maxTaps(128) 帧，这里不再按巨大 dataSize 分配。
   final frames = (dataSize ~/ frameBytes).clamp(0, HrtfProfile.maxTaps);
+  if (frames <= 0) {
+    // 空 data 或不完整帧：若放行会被补零成 min-taps 的全零 HRIR，
+    // 启用后双耳直达声会被整体静音，必须按无效配置拒绝。
+    throw HrtfProfileException('WAV 无完整采样帧: ${file.path}');
+  }
   final left = Float32List(frames);
   final right = Float32List(frames);
   var p = dataOffset;

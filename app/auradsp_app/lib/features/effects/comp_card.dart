@@ -26,6 +26,21 @@ class _CompressorCardState extends State<_CompressorCard> {
       ? 0.0
       : model.compGains.reduce((a, b) => a + b) / model.compGains.length;
 
+  /// 7 段频带权重全为 0：classic 模式引擎按 DREmult=0 不会产生任何衰减。
+  /// 工厂预设「All Effects Off」会把 comp.gain1..7 置 0，之后重新启用
+  /// 压缩器时若没有恢复入口，即使阈值/比率已配置也毫无效果。
+  bool get _bandsFlat => model.compGains.every((g) => g.abs() < 0.02);
+
+  void _restoreDefaultBands() {
+    for (
+      var i = 0;
+      i < model.compGains.length && i < kCompDefaultGains.length;
+      i++
+    ) {
+      model.setCompGain(i, kCompDefaultGains[i]);
+    }
+  }
+
   /// MB 主卡摘要：enable + mute/solo 之后的实际参与段数。
   int get _activeBandCount {
     final anySolo = model.compBandSolos.any((v) => v);
@@ -117,6 +132,30 @@ class _CompressorCardState extends State<_CompressorCard> {
             bandWeight: mb ? -1.0 : _bandWeight,
             bandIndex: mb ? band : null,
           ),
+          if (!mb && model.compOn && _bandsFlat) ...[
+            const SizedBox(height: AuraSpace.xs),
+            Row(
+              key: const ValueKey('compBandsFlatWarningRow'),
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 12, color: p.warning),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    l.compBandsFlatWarning,
+                    style: captionOf(p, color: p.warning).copyWith(fontSize: 10),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('compBandsRestoreButton'),
+                  onPressed: _restoreDefaultBands,
+                  child: Text(
+                    l.compBandsRestoreDefault,
+                    style: captionOf(p, color: p.accent).copyWith(fontSize: 10),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: AuraSpace.xs),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(

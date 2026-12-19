@@ -2,6 +2,7 @@ import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/effects_page.dart';
+import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -257,4 +258,31 @@ void main() {
     expect(tfSlider.format!(3), 'Fine');
   });
 
+  testWidgets(
+    'classic comp with all-zero band weights warns and restores defaults',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(1280, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      for (var i = 0; i < 7; i++) {
+        model.setCompGain(i, 0.0);
+      }
+      await tester.pumpWidget(_compApp(model));
+      await tester.pumpAndSettle();
+      final l = _en(tester);
+      expect(find.text(l.compBandsFlatWarning), findsOneWidget);
+      final restore = find.byKey(const ValueKey('compBandsRestoreButton'));
+      expect(restore, findsOneWidget);
+      await tester.ensureVisible(restore);
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      expect(model.compGains, equals(kCompDefaultGains));
+      expect(find.text(l.compBandsFlatWarning), findsNothing);
+    },
+  );
 }

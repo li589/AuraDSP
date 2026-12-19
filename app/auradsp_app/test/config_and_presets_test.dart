@@ -365,6 +365,41 @@ void main() {
       expect(m.appliedPresetFingerprint, PresetLibrary.fingerprintOf(m));
     });
 
+    test('SES-1b: skipped section leaves no partially written values', () {
+      // preSpecs 中的后置项类型错误：前序合法值不得写入（不能留混合态）。
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      expect(m.xfeedFcut, 700.0);
+      final badPre = AuraPreset(
+        schemaVersion: 4,
+        name: '__ses1b_pre__',
+        createdAt: DateTime.now().toIso8601String(),
+        params: <String, dynamic>{
+          'crossfeed': {'fcut': 1000.0, 'feed': 8.0, 'mode': 'bad'},
+        },
+      );
+      expect(() => PresetLibrary.apply(m, badPre), returnsNormally);
+      expect(m.xfeedFcut, 700.0,
+          reason: '节内后置值类型错误时，前序合法值也不得落盘成混合态');
+      expect(m.presetPartiallyApplied, isTrue);
+      expect(m.presetDirty, isTrue);
+      // postSpecs（开关）类型错误同样必须在任何写入之前拦截。
+      final m2 = AppModel(testing: true);
+      addTearDown(m2.dispose);
+      final badPost = AuraPreset(
+        schemaVersion: 4,
+        name: '__ses1b_post__',
+        createdAt: DateTime.now().toIso8601String(),
+        params: <String, dynamic>{
+          'crossfeed': {'fcut': 1000.0, 'enable': 'bad'},
+        },
+      );
+      expect(() => PresetLibrary.apply(m2, badPost), returnsNormally);
+      expect(m2.xfeedFcut, 700.0);
+      expect(m2.xfeedOn, isFalse);
+      expect(m2.presetPartiallyApplied, isTrue);
+    });
+
     test('Factory presets are auto-initialized and available', () {
       final presets = PresetLibrary.listAll();
       final factoryPresets = presets.where((p) => p.isFactory).toList();

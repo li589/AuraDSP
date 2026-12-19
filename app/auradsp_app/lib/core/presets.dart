@@ -669,17 +669,27 @@ abstract final class PresetLibrary {
         preSpecs.sort((a, b) => a.order.compareTo(b.order));
         postSpecs.sort((a, b) => a.order.compareTo(b.order));
 
-        // 2. 依次应用常规参数
+        // 2. 整节校验先行：任一 spec 的值类型不合法就在写模型前抛出，由节级
+        //    catch 记账并跳过本节——避免前序 spec.write 已生效却把本节记为
+        //    skipped 的混合态（校验包含 preSpecs 与 postSpecs）。
+        for (final spec in preSpecs) {
+          _validateSpec(spec, secData);
+        }
+        for (final spec in postSpecs) {
+          _validateSpec(spec, secData);
+        }
+
+        // 3. 依次应用常规参数
         for (final spec in preSpecs) {
           _applySpec(m, spec, secData);
         }
 
-        // 3. 节级拦截钩子 (如 EQ 曲线重采样、混响预设与自定义参数互斥保护)
+        // 4. 节级拦截钩子 (如 EQ 曲线重采样、混响预设与自定义参数互斥保护)
         if (section.postApply != null) {
           section.postApply!(m, secData, fullRewrite);
         }
 
-        // 4. 依次应用开关参数 (确保模块在所有系数就绪后再激活，防止切预设时爆音)
+        // 5. 依次应用开关参数 (确保模块在所有系数就绪后再激活，防止切预设时爆音)
         for (final spec in postSpecs) {
           _applySpec(m, spec, secData);
         }
@@ -714,8 +724,8 @@ abstract final class PresetLibrary {
   static bool _isSessionOnlySection(ParamSection s) =>
       s.specs.isNotEmpty && s.specs.every((x) => x.isSessionOnly);
 
-  static void _applySpec(
-      AppModel m, ParamSpec spec, Map<String, dynamic> secData) {
+  static dynamic _readSpecValue(
+      ParamSpec spec, Map<String, dynamic> secData) {
     dynamic raw;
     if (spec.subSection != null) {
       final sub = secData[spec.subSection!] as Map<String, dynamic>?;
@@ -723,6 +733,21 @@ abstract final class PresetLibrary {
     } else {
       raw = _readSectionValue(secData, spec.key);
     }
+    return raw;
+  }
+
+  /// 只校验、不写模型；类型不合法时抛出的异常由节级 catch 记账并跳过本节。
+  static void _validateSpec(ParamSpec spec, Map<String, dynamic> secData) {
+    final raw = _readSpecValue(spec, secData);
+    if (raw != null && !_isAcceptableValue(spec, raw)) {
+      throw FormatException(
+          'preset value type mismatch: ${spec.id} (${raw.runtimeType})');
+    }
+  }
+
+  static void _applySpec(
+      AppModel m, ParamSpec spec, Map<String, dynamic> secData) {
+    final raw = _readSpecValue(spec, secData);
     if (raw != null) {
       if (!_isAcceptableValue(spec, raw)) {
         // ParamSpec.cast 对坏类型会静默回落默认值；在预设应用路径上

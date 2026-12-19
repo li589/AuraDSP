@@ -222,4 +222,66 @@ void main() {
     expect(p.left[0], closeTo(0.5, 1e-4));
     expect(p.right[0], closeTo(-0.5, 1e-4));
   });
+
+  test('拒绝无完整采样帧的 WAV（空 data 与不完整帧）', () async {
+    final empty = _wav(sampleRate: 48000, channels: 2, samples: const []);
+    final partial = Uint8List(empty.length + 1)
+      ..setRange(0, empty.length, empty);
+    final pbd = ByteData.sublistView(partial);
+    pbd.setUint32(4, partial.length - 8, Endian.little);
+    // 立体声 16-bit 一帧 4 字节，1 字节凑不成完整帧。
+    pbd.setUint32(40, 1, Endian.little);
+    for (final entry in {'empty.wav': empty, 'partial.wav': partial}.entries) {
+      File('${dir.path}/${entry.key}').writeAsBytesSync(entry.value);
+      File('${dir.path}/manifest.json').writeAsStringSync(jsonEncode({
+        'version': 1,
+        'directions': [
+          {'az': 0, 'el': 0, 'file': entry.key},
+        ],
+      }));
+      await expectLater(
+          () => HrtfProfile.loadDirectory(dir.path),
+          throwsA(isA<HrtfProfileException>().having(
+              (e) => e.message, 'message', contains('无完整采样帧'))),
+          reason: entry.key);
+    }
+  });
+
+  test('默认 taps 取左右耳较长者，不截断右耳', () async {
+    File('${dir.path}/l.wav').writeAsBytesSync(_wav(
+      sampleRate: 48000,
+      channels: 1,
+      samples: [0.1, 0.2],
+    ));
+    final rightSamples = List<double>.filled(20, 0.0);
+    rightSamples[19] = 0.5;
+    File('${dir.path}/r.wav').writeAsBytesSync(_wav(
+      sampleRate: 48000,
+      channels: 1,
+      samples: rightSamples,
+    ));
+    File('${dir.path}/manifest.json').writeAsStringSync(jsonEncode({
+      'version': 1,
+      'directions': [
+        {'az': 0, 'el': 10, 'left': 'l.wav', 'right': 'r.wav'},
+      ],
+    }));
+    final p = await HrtfProfile.loadDirectory(dir.path);
+    expect(p.taps, 20,
+        reason: '缺省 taps 必须由左右耳两者取长，不能只看左耳');
+    expect(p.right[19], closeTo(0.5, 1e-4));
+    expect(p.left[2], 0.0);
+  });
+
+  test('读取前拒绝超大 manifest.json', () async {
+    File('${dir.path}/manifest.json').writeAsStringSync(jsonEncode({
+      'version': 1,
+      'name': 'x' * (64 * 1024),
+      'directions': [],
+    }));
+    await expectLater(
+        () => HrtfProfile.loadDirectory(dir.path),
+        throwsA(isA<HrtfProfileException>().having(
+            (e) => e.message, 'message', contains('manifest.json 过大'))));
+  });
 }
