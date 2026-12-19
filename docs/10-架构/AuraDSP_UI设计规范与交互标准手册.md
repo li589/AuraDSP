@@ -130,13 +130,14 @@ Row(
 
 ## 5. 处理链与卡片命名对齐规范
 
-`chain_page.dart` 中处理链 20 个阶段（`kStageMeta`）展示名函数 `stageLabelOf(l, id)`，必须与 `effects_page.dart` 对应卡片的标题及 Arb 本地化词条严格保持一致：
+`chain_page.dart` 中处理链 21 个阶段（`kStageMeta`，2026-12-18 deesser 独立后 +1）展示名函数 `stageLabelOf(l, id)`，必须与 `effects_page.dart` 对应卡片的标题及 Arb 本地化词条严格保持一致：
 
 | stage ID | l10n 字段 | 中文展示名 | 对应效果器卡片 | 架构归属 |
 |---|---|---|---|---|
 | `gate` | `l.stGate` | 噪声门 | `_GateCard` | 自研 C++20 |
 | `dyneq` | `l.dyneqTitle` | 动态均衡器 | `_DyneCard` | 自研 C++20 |
 | `filter` | `l.stFilter` | 滤波器 | `_FilterCard` | 自研 C++20 |
+| `deesser` | `l.deesserTitle` | 齿音消除 | `_DeesserCard` | 自研 C++20（2026-12-18 独立） |
 | `bassmono` | `l.bassMonoModule` | 低频单声道化 | `BassShapingCard`（BassMono 子模块） | 自研 C++20 |
 | `tube` | `l.tubeTitle` | 电子管模拟器 | `_TubeCard` | Legacy 12 级链 |
 | `comp` | `l.compTitle` | 动态压限器 | `_CompressorCard` | Legacy 12 级链 |
@@ -175,13 +176,13 @@ Row(
   - UI 侧通过 `stageMeterIndex(id)` 绑定固定的逻辑槽位，**拖拽重排节点位置时，电平读数跟随模块自身移动**，绝不随动态位置发生错位；
 - **旁路/直通行为**：当模块被旁路（Bypassed）或未启用时，其输出电平自然退化为其输入信号电平（直通），视觉上清晰反映“信号无衰减穿过”。
 
-### 6.3 全 20 级节点输出电平表实现与槽位规范 (ABI v2)
-- **全 20 级节点全量覆盖**（节点电平占槽位 0..20，共 21 槽；GR 另占 24..29）：
+### 6.3 全 21 节点输出电平表实现与槽位规范 (ABI v2)
+- **全 21 节点全量覆盖**（节点电平占槽位 0..21，共 22 槽；GR 另占 24..29）：
   - **Legacy 12 级链（槽位 0..11）**：`tube`(0), `comp`(1), `bass`(2), `eq`(3), `arbmag`(4), `convolver`(5), `ddc`(6), `liveprog`(7), `crossfeed`(8), `stereo`(9), `reverb`(10), `output`(11)；
   - **Gate 输入门控（槽位 12..13）**：槽位 12 为输入前测点（`input_lvl_in`），槽位 13 为本级真实输出峰值（`input_lvl_out` / `gate`）；
-  - **自研 7 节点（槽位 14..20）**：`dyneq`(14), `filter`(15), `bassmono`(16), `haas`(17), `exciter`(18), `loudness`(19), `spatial`(20)；
+  - **自研 8 节点（槽位 14..21）**：`dyneq`(14), `filter`(15), `bassmono`(16), `haas`(17), `exciter`(18), `loudness`(19), `spatial`(20), `deesser`(21)；
   - **GR 计量（槽位 24..29）**：limiter / comp / gate / dyneq low / mid / high；
-  - **扩展预留（槽位 21..23、30..31）**：供后续三方插件插槽及多通道扩展使用（恒置 -120 dBFS）；
+  - **扩展预留（槽位 22..23、30..31）**：供后续三方插件插槽及多通道扩展使用（恒置 -120 dBFS）；
 - **ABI 容量升级（ABI v2 / 1600 字节）**：`auradsp_viz_frame` 的 `stage_levels_l/r` 物理长度保持 32；v2 在 536B 前缀后追加 `channel_count`、`channel_levels[8]`、`stage_ch_levels[32][8]`，全帧严格锁定在 1600 字节（C ABI、Dart FFI 与 Python 冒烟测试镜像保持强校验）；
 - **静态映射与优雅隐退**：`core/state/state_chain.dart` 中的 `stageMeterIndex` 采用纯静态 ID 匹配，与用户在链页的实时拖拽重排 `graph.order` 彻底解耦；未知或未注册 stage 索引返回 `-1`，UI 采用 `const SizedBox.shrink()` 优雅保护。
 
@@ -208,4 +209,3 @@ Row(
 | **节点电平** | 忠实展示本级模块真实输出峰值，重排不漂移 | 偷换为全链总输出或随拖拽次序错位映射 |
 | **电平保护** | 全 20 节点全量覆盖；未知 stage `meterIndex < 0` 返回 `SizedBox.shrink()` | 硬连越界 slot 导致出现恒灭或电平串位假死 |
 | **多声道点阵** | `channelsDb` 动态下发，UI 自适应多列点阵 | 写死立体声 2 列硬编码，阻断多声道平滑升级 |
-

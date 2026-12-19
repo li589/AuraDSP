@@ -48,6 +48,11 @@ class LiveprogIdeToolbar extends StatelessWidget {
   final VoidCallback onToggleConsole;
   final VoidCallback onToggleEditorExpand;
 
+  /// 2026-12-17：禁用态点按给原因的提示改走 AppModel.postNotice → NoticeHost
+  /// （不再自行 showSnackBar；契约「全仓 showSnackBar 只许出现在 NoticeHost」）。
+  /// 宿主传 model.postNotice 的转发。
+  final void Function(String text)? onNotice;
+
   const LiveprogIdeToolbar({
     super.key,
     required this.isApplied,
@@ -67,6 +72,7 @@ class LiveprogIdeToolbar extends StatelessWidget {
     required this.onOpenManual,
     required this.onToggleConsole,
     required this.onToggleEditorExpand,
+    this.onNotice,
   });
 
   /// UX-LIB-23：禁用态点按给原因（触屏无 hover，Tooltip 不可达）。
@@ -81,12 +87,7 @@ class LiveprogIdeToolbar extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () {
         if (reason.isEmpty) return;
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text(reason),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        onNotice?.call(reason);
       },
       child: IgnorePointer(child: child),
     );

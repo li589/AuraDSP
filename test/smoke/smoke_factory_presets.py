@@ -31,7 +31,7 @@ from engine_artifact import resolve_engine_lib  # noqa: E402
 DLL = resolve_engine_lib(platform="windows")
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 FAIL = []
 
@@ -111,8 +111,12 @@ def spec_map():
     schema = open(os.path.join(app, "core", "param_schema.dart"),
                   encoding="utf-8").read()
     out = {}
+    # P2：压缩器 49 个段参数写成 `List<ParamSpec> [...]` 内的无前缀
+    # ParamSpec 块；旧正则只认 `static final x = ParamSpec<...>`，会
+    # 把整族判成 skipped，使下发覆盖哨兵失真。
     for chunk in re.finditer(
-            r"static final \w+ = ParamSpec<\w+>\((.*?)\);", schema, re.S):
+            r"(?:static final \w+ = )?ParamSpec<\w+>\((.*?)\);",
+            schema, re.S):
         body = chunk.group(1)
         sec = re.search(r"section: '([^']+)'", body)
         key = re.search(r"key: '([^']+)'", body)
@@ -143,6 +147,24 @@ def spec_map():
             target = spec_id.group(1)
         if target:
             out[path] = target
+    # 兜底：压缩器段等 ParamSpec 可能嵌在列表中，块级正则的边界不稳；
+    # 直接按 `id/section/key` 三元组补全，但只收录引擎真实存在的数值 id
+    # （含引擎动态前缀），避免把 visualizer/eq 等 UI-only 键算成拒绝。
+    # 已有映射优先保留 setter 解析结果。
+    engine_txt = open(
+        os.path.join(ROOT, "engine", "engine_param_table.h"),
+        encoding="utf-8").read()
+    engine_numeric = set(re.findall(
+        r'PARAM_(?:FLOAT|INT|BOOL)\("([^"]+)"', engine_txt))
+    dynamic_numeric = re.compile(
+        r'(?:stereo\.band[1-5]|input\.balance[1-8]|'
+        r'liveprog\.param[1-64]|liveprogmc\.param[1-64]|'
+        r'comp\.(?:freq|gain)[1-7])')
+    for m in re.finditer(
+            r"id: '([^']+)', section: '([^']+)', key: '([^']+)'", schema):
+        pid, sec, key = m.group(1), m.group(2), m.group(3)
+        if pid in engine_numeric or dynamic_numeric.fullmatch(pid):
+            out.setdefault(f"{sec}.{key}", pid)
     # reverb.enable 的 setter 语义是开关 -> reverb.preset（-2 自定义
     # / -1 关）：本批预设均为自定义参数组合，True 映射 -2。
     out["reverb.enable"] = "reverb.preset"

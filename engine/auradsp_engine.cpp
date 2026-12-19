@@ -18,6 +18,7 @@
  */
 #include "auradsp_engine.h"
 #include "chain/channel_map.h"
+#include "dsp/spatial/spatial_hrtf.h"
 #include "engine_internal.h"
 #include "geometry_snapshot.h"
 #include "platform/port/env.h"
@@ -299,6 +300,14 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
     for (int i = 0; i < 7; ++i) {
         h->p.comp_freq[i].store(default_comp_freq[i]);
         h->p.comp_gain[i].store(-0.35f);
+        h->p.comp_band_thr[i].store(-18.0f);
+        h->p.comp_band_ratio[i].store(4.0f);
+        h->p.comp_band_knee[i].store(0.0f);
+        h->p.comp_band_attack[i].store(0.14f);
+        h->p.comp_band_release[i].store(0.14f);
+        h->p.comp_band_enable[i].store(1);
+        h->p.comp_band_solo[i].store(0);
+        h->p.comp_band_mute[i].store(0);
     }
 
     std::unique_lock<std::mutex> lk(h->ctrl_mutex);
@@ -346,6 +355,7 @@ auradsp_handle auradsp_create(float sample_rate, int max_block_frames) {
     }
     for (int c = 0; c < kMxMaxChannels; ++c)
         h->mc_limiter_dq_len[c] = 0;
+    h->mc_limiter_la_active = false;   /* T1：前瞻上升沿检测初值 */
     h->open.store(true);
     h->state.store(AURADSP_STATE_PROCESSING);
     ref_guard.armed = false;
@@ -417,6 +427,14 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
     if (h->destroying.load(std::memory_order_seq_cst))
         return AURADSP_E_STATE;
     if (!h->open.load(std::memory_order_acquire)) return AURADSP_E_STATE;
+    /* 2026-12-18（审查 M-8）：HRIR staging 提交/清除必须在每个音频块入口消费，
+     * 不能只放在 spatial 处理路径——否则 spatial.enable=0 时导入永不生效，
+     * 且第二次导入恒 E_STATE。无请求时 commit_pending 只做一次原子交换。 */
+    spatial_hrtf_commit_pending(h);
+    /* RV18-ENG-09：RT 状态清理请求在块首统一消费——双耳路径先 spatial
+     * 后立体声链时不再晚一块；旁路/门控/下混失败等早退路径也不再
+     * 累积未消费的请求位。 */
+    front_state_reset_rt(h);
     if (expected && !geometry_valid(*expected)) return AURADSP_E_PARAM;
 
     /* [PATCHED-AuraDSP P-059] 两个公共 RT 入口共用此嵌套 guard；编译/
@@ -521,6 +539,8 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             }
             h->gr_limiter.store(0.0f, std::memory_order_relaxed);
             h->gr_comp.store(0.0f, std::memory_order_relaxed);
+            for (int i = 0; i < 7; ++i)
+                h->gr_comp_band[i].store(0.0f, std::memory_order_relaxed);
             h->gr_gate.store(0.0f, std::memory_order_relaxed);
             for (int i = 0; i < 3; ++i)
                 h->gr_dyneq[i].store(0.0f, std::memory_order_relaxed);
@@ -598,9 +618,14 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
          * MC LiveProg 之后（见分发后 tap 块），两分支只登记待写。 */
         bool mcVizTap = false;
         bool mcVizPeak = false;
+        /* BUG-S01：扬声器输出目标下禁止把多声道端点折叠成“仅 FL/FR”。
+         * spatial.output：0=auto/旧行为、1=耳机、2=扬声器。 */
+        const int spatialOutput =
+            h->p.spatial_output.load(std::memory_order_relaxed);
         const bool binaural =
             h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
             h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+            spatialOutput != 2 &&
             h->channel_count.load(std::memory_order_relaxed) >= 4 &&
             h->mx_stereo && h->shelf_scratch;
         if (binaural) {
@@ -617,6 +642,9 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             mcVizTap = true;
         } else {
             const int mode = h->p.channels_mode.load(std::memory_order_relaxed);
+            const int layout =
+                h->p.channels_layout.load(std::memory_order_relaxed);
+            /* 5.1.2 天空声道已移除，只支持 legacy 7.1 布局 */
             if (mode == 1) {
                 /* 模式 1: 离散多声道独立处理 (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
                 process_multichannel_chain(h, h->mx_scratch, out, frames, ch);
@@ -628,8 +656,18 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
                     memcpy(out, in, (size_t)frames * ch * sizeof(float));
                     return AURADSP_OK;
                 }
-                process_stereo_chain(h, h->shelf_scratch, h->mx_stereo, frames);
+                /* BUG-S04：真多声道内容在矩阵模式下再跑虚拟器，会把
+                 * 折叠后的 L/R 虚拟化后又上混回环绕（双重声像/串扰）。
+                 * 扬声器目标下直接跳过 spatial；耳机目标保留旧语义，
+                 * 直到 ③ 双耳路径为其提供正确入口。 */
+                const bool skipMatrixSpatial =
+                    ch >= 4 && spatialOutput == 2;
+                process_stereo_chain(h, h->shelf_scratch, h->mx_stereo,
+                                     frames, skipMatrixSpatial);
                 mx_upmix(h, out, h->mx_stereo, frames, ch);
+                /* BUG-S03：LFE/环绕不经过立体声链末级（post gain/限幅/
+                 * 安全卫士），上混后必须在出口补一道全声道卫士。 */
+                output_safety_guard(out, frames * ch);
                 h->frames_since_viz += frames;
                 /* tap 后移至 MC LiveProg 后（L18）；tap 面仍是
                  * mx_upmix 后真实写进设备的 out 全声道——旧口径取
@@ -642,6 +680,9 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
         /* 多声道 EEL 脚本级（方案 B）：模式分发后的母带位——脚本看到
          * 全链处理完成的最终多声道信号。未使能/未编译时逐字节直通。 */
         if (h->mc_lp) mc_liveprog_process(h->mc_lp, out, frames, ch);
+        /* 复核：MC LiveProg 是矩阵/离散路径最后一个可写入者，Stage 4 之后
+         * 可能引入 NaN/Inf；在 viz tap 前再补一道全声道安全卫士。 */
+        output_safety_guard(out, frames * ch);
         /* [审查 L18 2026-11-25] viz tap 本体：频谱历史与逐声道峰值
          * （viz_write 内填 ch_out_peak）须含 MC LiveProg 贡献，与
          * 立体声路径口径一致（其 LiveProg 在链内、tap 在链后）。

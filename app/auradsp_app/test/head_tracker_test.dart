@@ -21,29 +21,72 @@ void main() {
   group('OpenTrack UDP yaw parser', () {
     test('parses 6-double packet', () {
       final data = ByteData(48);
-      data.setFloat64(0, 42.5, Endian.little);
+      data.setFloat64(0, 5.0, Endian.little); // x 平移（cm）不消费
+      data.setFloat64(24, 42.5, Endian.little); // yaw
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), 42.5);
     });
 
     test('parses 6-float packet', () {
       final data = ByteData(24);
-      data.setFloat32(0, -17.25, Endian.little);
+      data.setFloat32(0, -3.0, Endian.little); // x
+      data.setFloat32(12, -17.25, Endian.little); // yaw
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), -17.25);
     });
 
     test('clamps yaw to +/-180', () {
       final data = ByteData(48);
-      data.setFloat64(0, 999.0, Endian.little);
+      data.setFloat64(24, 999.0, Endian.little);
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), 180.0);
-      data.setFloat64(0, -999.0, Endian.little);
+      data.setFloat64(24, -999.0, Endian.little);
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), -180.0);
     });
 
     test('rejects short/invalid packets', () {
       expect(parseOpenTrackYaw(List<int>.filled(8, 0)), isNull);
       final data = ByteData(48);
-      data.setFloat64(0, double.nan, Endian.little);
+      data.setFloat64(24, double.nan, Endian.little);
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), isNull);
+    });
+  });
+
+  group('OpenTrack 6DoF pitch/roll parser', () {
+    test('parses 6-double yaw/pitch/roll', () {
+      final data = ByteData(48);
+      for (var i = 0; i < 6; i++) {
+        data.setFloat64(i * 8, 0.0, Endian.little);
+      }
+      // OpenTrack 真实布局 x,y,z,yaw,pitch,roll（RV18-APP-01）
+      data.setFloat64(0, 10.0, Endian.little); // x cm
+      data.setFloat64(8, -4.0, Endian.little); // y cm
+      data.setFloat64(16, 2.0, Endian.little); // z cm
+      data.setFloat64(24, 12.5, Endian.little); // yaw
+      data.setFloat64(32, -7.5, Endian.little); // pitch
+      data.setFloat64(40, 3.0, Endian.little); // roll
+      final pose = parseOpenTrackPose(data.buffer.asUint8List());
+      expect(pose, isNotNull);
+      expect(pose!.yaw, 12.5);
+      expect(pose.pitch, -7.5);
+      expect(pose.roll, 3.0);
+    });
+
+    test('parses 6-float packet and clamps pitch/roll to +/-80', () {
+      final data = ByteData(24);
+      data.setFloat32(0, 8.0, Endian.little); // x
+      data.setFloat32(12, -170.0, Endian.little); // yaw
+      data.setFloat32(16, 120.0, Endian.little); // pitch
+      data.setFloat32(20, -120.0, Endian.little); // roll
+      final pose = parseOpenTrackPose(data.buffer.asUint8List());
+      expect(pose!.yaw, -170.0);
+      expect(pose.pitch, 80.0);
+      expect(pose.roll, -80.0);
+    });
+
+    test('rejects non-finite pitch/roll', () {
+      final data = ByteData(48);
+      data.setFloat64(24, 10.0, Endian.little);
+      data.setFloat64(32, double.infinity, Endian.little);
+      data.setFloat64(40, 0.0, Endian.little);
+      expect(parseOpenTrackPose(data.buffer.asUint8List()), isNull);
     });
   });
 
@@ -146,6 +189,37 @@ void main() {
       m.setSpatialHeadTrack(false);
       await _until(() => !m.headTrackerRunningForTesting);
       expect(m.headTrackerRunningForTesting, isFalse);
+    });
+  });
+
+  group('RV18-APP-05 并发 start/改端口', () {
+    test('bind 在途时改端口，最终监听新端口且头追保持开', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setHeadTrackerPort(45901);
+      m.setSpatialHeadTrack(true);
+      // bind 尚在途立刻改端口：旧实现只在 isRunning 时重启，
+      // 新端口永不生效。
+      m.setHeadTrackerPort(45902);
+      await _until(() => m.headTrackerBoundPortForTesting == 45902);
+      expect(m.spatialHeadTrack, isTrue,
+          reason: '被取代的先发 start 失败不得关掉后发者');
+      m.setSpatialHeadTrack(false);
+    });
+
+    test('快速开→关→开收尾为开且监听在位', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setHeadTrackerPort(45903);
+      m.setSpatialHeadTrack(true);
+      m.setSpatialHeadTrack(false);
+      m.setSpatialHeadTrack(true);
+      await _until(() => m.headTrackerRunningForTesting);
+      // 给先发 start 的失败回调落定窗口，字段不得被误关。
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(m.spatialHeadTrack, isTrue);
+      expect(m.headTrackerRunningForTesting, isTrue);
+      m.setSpatialHeadTrack(false);
     });
   });
 

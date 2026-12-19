@@ -162,17 +162,18 @@ extension StateCore on AppModel {
     if (id == 'channels.mode') {
       // X-8：引擎 channels.mode 仅接受 0..1，下发前先 clamp，防非法值下发与淤积
       v = v.clamp(0, 1);
+      // 5.1.2 激活时引擎拒绝 mode=0（layout 必须先回 legacy）。
+      // 任何入口（含 UI 分段控件直接 setInt）都必须先清布局，
+      // 否则会留下 UI=矩阵、引擎=5.1.2 的分叉。
+      if (v == 0 && channelsLayout == 1) {
+        setChannelsLayout(0);
+      }
     } else if (id == 'channels.countMode') {
       v = v.clamp(0, 1);
     }
     _mirror(id, v.toDouble());
     _markSent(id);
     _notifyUi();
-    if (id == 'gate.enable' && v == 0) {
-      if (deesserOn) {
-        setDeesserEnabled(false);
-      }
-    }
     send({'cmd': 'setParam', 'id': id, 'value': v, 'isFloat': false});
     scheduleAutoSave();
   }
@@ -352,9 +353,10 @@ extension StateCore on AppModel {
   bool isReplayedOnReady(String id, {required bool autoRestoreSession}) {
     if (id == 'channels.count' ||
         id == 'channels.upmix_fill' ||
-        id == 'channels.countMode') {
+        id == 'channels.countMode' ||
+        id == 'channels.layout') {
       // 自动恢复关闭时 ready 不调用 replaySessionToEngine；若仍跳过，
-      // 这三项在启动窗口内的手动修改就没有任何补发路径。
+      // 这些项在启动窗口内的手动修改就没有任何补发路径。
       return autoRestoreSession;
     }
     return id.startsWith('viz.');
@@ -573,12 +575,48 @@ extension StateCore on AppModel {
           spatialBinaural = v != 0;
           break;
         }
+        if (id == ParamId.spatialOutput) {
+          spatialOutput = v.toInt().clamp(0, 2);
+          break;
+        }
         if (id == ParamId.spatialHeadAzim) {
           spatialHeadAzim = v;
           break;
         }
         if (id == ParamId.spatialHeadTrack) {
           spatialHeadTrack = v != 0;
+          break;
+        }
+        if (id == ParamId.spatialHeadPitch) {
+          spatialHeadPitch = v;
+          break;
+        }
+        if (id == ParamId.spatialHeadRoll) {
+          spatialHeadRoll = v;
+          break;
+        }
+        if (id == ParamId.spatialDistance) {
+          spatialDistance = v;
+          break;
+        }
+        if (id == ParamId.spatialLateSend) {
+          spatialLateSend = v;
+          break;
+        }
+        if (id == ParamId.spatialHrtf) {
+          spatialHrtf = v != 0;
+          break;
+        }
+        if (id == ParamId.spatialMotion) {
+          spatialMotion = v.toInt().clamp(0, 2);
+          break;
+        }
+        if (id == ParamId.spatialMotionSpeed) {
+          spatialMotionSpeed = v;
+          break;
+        }
+        if (id == ParamId.channelsLayout) {
+          channelsLayout = v.toInt().clamp(0, 1);
           break;
         }
         if (id == ParamId.exciterEnable) {
@@ -904,6 +942,26 @@ extension StateCore on AppModel {
         }
         if (id == ParamId.compRatio) {
           compRatio = v;
+          break;
+        }
+        if (id == ParamId.compKnee) {
+          compKnee = v;
+          break;
+        }
+        if (id == ParamId.compMix) {
+          compMix = v;
+          break;
+        }
+        if (id == ParamId.compAttack) {
+          compAttack = v;
+          break;
+        }
+        if (id == ParamId.compRelease) {
+          compRelease = v;
+          break;
+        }
+        if (id == ParamId.compScHpf) {
+          compScHpf = v;
           break;
         }
         if (id.startsWith('comp.freq')) {
@@ -1440,6 +1498,10 @@ extension StateCore on AppModel {
   /// 设置工作声道模式（0=自动, 1=手动）
   void setChannelsCountMode(int mode) {
     final m = mode.clamp(0, 1);
+    if (m == 0 && channelsLayout == 1) {
+      channelsLayout = 0;
+      setInt(ParamId.channelsLayout, 0);
+    }
     _displayGen++; // S3：显示合成代际（refresh 覆盖门据此放行）
     channelsCountMode = m;
     config.channelsCountMode = m;
@@ -1485,6 +1547,10 @@ extension StateCore on AppModel {
   /// 这里档位先落、不重派，直接按目标值走唯一写入口。
   void setManualChannelsCount(int count) {
     if (count != 2 && count != 4 && count != 6 && count != 8) return;
+    if (count != 8 && channelsLayout == 1) {
+      channelsLayout = 0;
+      setInt(ParamId.channelsLayout, 0);
+    }
     _displayGen++; // S3：显示合成代际（与 setChannelsCountMode 同口径）
     channelsCountMode = 1;
     config.channelsCountMode = 1;
@@ -1498,6 +1564,13 @@ extension StateCore on AppModel {
     _applyChannelsCount(count, syncAsioRegistry: true);
     // 注册表写失败时上一步整体不动（数值保持旧值）：档位已切，照旧落盘。
     if (channelsCount != count) ConfigManager.save(config);
+  }
+
+  /// 8ch 声道布局：只支持 legacy 7.1 布局，5.1.2 天空声道已移除
+  void setChannelsLayout(int layout) {
+    // 只支持 legacy 布局 (0)，不再支持 5.1.2 (1)
+    channelsLayout = 0;
+    setInt(ParamId.channelsLayout, 0);
   }
 
   /// 声道宽度唯一写入口：虚拟 ASIO 档位与手动工作声道共用同一套

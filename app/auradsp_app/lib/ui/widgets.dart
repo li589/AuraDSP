@@ -5,6 +5,7 @@
  * - SectionCard 统一「卡片内边距 / 标题→内容间距」，是所有留白一致性的落点
  * - 徽标三态明示（处理中/旁路/失效）+ 等宽延迟读数 + 呼吸点
  */
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -604,6 +605,10 @@ class AdvancedSection extends StatefulWidget {
   /// 右侧等宽小字摘要（各效果不同，例如 "120 Hz · 35%"）
   final String summary;
 
+  /// 折叠头标题；null 时沿用通用「Advanced」。压缩器等需要
+  /// 「Expert / 引擎分析」语义时显式传入（2026-12-17）。
+  final String? title;
+
   /// 展开内容的构建函数。签名带 BuildContext，便于内部自行取 palette/l10n。
   final Widget Function(BuildContext context) builder;
 
@@ -613,12 +618,23 @@ class AdvancedSection extends StatefulWidget {
   /// 高级标题旁的小问号 hover 气泡提示
   final String? helpTooltip;
 
+  /// 录制 id（2026-12-16 补）。
+  ///
+  /// 为什么必须可配：折叠头是「点一下就改变该卡后续所有控件位置」的
+  /// 状态开关。此前它没有 ValueKey 与 controlHit，录制里点了展开但
+  /// **没被录到** —— 回放时后续所有控件的 y 就错位 127px（实测
+  /// input 卡展开后 gate.enable 从 451.6 变成 578.8）。
+  /// 传 null 时不上报（保持向后兼容）。
+  final String? traceId;
+
   const AdvancedSection({
     super.key,
     required this.summary,
     required this.builder,
     this.initOpen = false,
     this.helpTooltip,
+    this.traceId,
+    this.title,
   });
 
   @override
@@ -632,6 +648,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    final title = widget.title ?? l.advanced;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -639,13 +656,33 @@ class _AdvancedSectionState extends State<AdvancedSection> {
           // UX-LIB-22：折叠头语义（按钮+展开态+标题）。
           button: true,
           expanded: _open,
-          label: l.advanced,
+          label: title,
           onTap: () => setState(() => _open = !_open),
           child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(
+          child: Builder(
+            builder: (toggleCtx) => GestureDetector(
+            // 2026-12-16：折叠头必须可录制——它改变后续所有控件的位置。
+            key: widget.traceId == null
+                ? null
+                : ValueKey<String>(widget.traceId!),
             behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _open = !_open),
+            onTap: () {
+              if (widget.traceId != null) {
+                // 注意传 toggleCtx（GestureDetector 自己的上下文），
+                // 传外层 build context 会拿到整个 Column（含展开内容）
+                // 的 box —— 展开后 h 从 23 变 150，后续步骤的
+                // expectRelRect 就会错位 63px（2026-12-16 实测）。
+                DebugTrace.instance.controlHit(
+                  widget.traceId!,
+                  context: toggleCtx,
+                  widget: 'advancedSection',
+                  label: widget.summary,
+                  value: !_open,
+                );
+              }
+              setState(() => _open = !_open);
+            },
             // UX-LIB-18：折叠头触屏命中高抬到 44（视觉行高不变、内容居中）。
             child: Container(
               constraints: BoxConstraints(
@@ -664,7 +701,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
                   ),
                 ),
                 const SizedBox(width: AuraSpace.sm),
-                Text(l.advanced, style: labelOf(p, color: p.text)),
+                Text(title, style: labelOf(p, color: p.text)),
                 if (widget.helpTooltip != null) ...[
                   const SizedBox(width: 6),
                   InfoBadge(message: widget.helpTooltip!),
@@ -686,6 +723,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
               ],
               ),
             ),
+          ),
           ),
           ),
         ),
@@ -758,6 +796,8 @@ class ComponentLatencyBadge extends StatefulWidget {
 class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     with SingleTickerProviderStateMixin {
   late AnimationController _pulseController;
+  Timer? _autoProbeTimer;
+  bool _autoAttempted = false;
 
   @override
   void initState() {
@@ -766,6 +806,25 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
+    _scheduleAutoProbe();
+  }
+
+  void _scheduleAutoProbe() {
+    _autoProbeTimer?.cancel();
+    if (!widget.enabled ||
+        widget.measured ||
+        widget.onRefresh == null ||
+        _autoAttempted) {
+      return;
+    }
+    _autoProbeTimer = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted || _autoAttempted) return;
+      if (!widget.enabled || widget.probing || widget.onRefresh == null) {
+        return;
+      }
+      _autoAttempted = true;
+      widget.onRefresh!.call();
+    });
   }
 
   @override
@@ -774,11 +833,20 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     if (widget.refreshTick != oldWidget.refreshTick) {
       _pulseController.forward(from: 0.0);
     }
+    if (widget.enabled != oldWidget.enabled) {
+      _autoAttempted = false;
+      if (widget.enabled) {
+        _scheduleAutoProbe();
+      } else {
+        _autoProbeTimer?.cancel();
+      }
+    }
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
+    _autoProbeTimer?.cancel();
     super.dispose();
   }
 

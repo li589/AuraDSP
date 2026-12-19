@@ -609,6 +609,11 @@ public:
         scheduleBypassLifecycle(bypass);
     }
 
+    bool bypassApplied() const override {
+        return m_lifecycleBypassed.load(std::memory_order_acquire) ==
+               m_bypassed.load(std::memory_order_acquire);
+    }
+
     // F-2：生命周期切换投递共享泵线程（同模块复用一条 main 线程）。
     // 超时/泵死不内联重放（任务可能仍在队列，双线程 deactivate 更糟）。
     void scheduleBypassLifecycle(bool bypass) {

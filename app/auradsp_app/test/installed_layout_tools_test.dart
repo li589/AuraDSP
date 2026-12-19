@@ -95,13 +95,22 @@ void main() {
     test('isolate ready 后自动触发一次 VAIO 检测', () {
       final events =
           _read('app/auradsp_app/lib/core/state/state_events.dart');
-      final i = events.indexOf("case 'ready':");
+      // E1（2026-12-16）拆分后，`case 'ready':` 在分发器（单行转发）与
+      // `_onIsoLifecycle`（case 体）各出现一次：取「到下一个 case 为止」
+      // 的窗口含 body 的那一处。
+      var i = events.indexOf("case 'ready':");
       expect(i, greaterThanOrEqualTo(0));
-      // 限定在 ready 分支内（到下一个 case 为止），不用固定字符窗口。
-      final next = events.indexOf("\n      case '", i + 1);
-      final window = events.substring(i, next < 0 ? events.length : next);
-      expect(window, contains('PlatformProfile.supportsBridges'));
-      expect(window, contains('refreshVaioDetect()'));
+      while (i >= 0) {
+        final next = events.indexOf("\n      case '", i + 1);
+        final window =
+            events.substring(i, next < 0 ? events.length : next);
+        if (window.contains('PlatformProfile.supportsBridges')) {
+          expect(window, contains('refreshVaioDetect()'));
+          return;
+        }
+        i = events.indexOf("case 'ready':", i + 1);
+      }
+      fail('state_events.dart 里没找到含 body 的 case \'ready\' 分支');
     });
 
     test('驱动行三态：未检测不显示为未安装', () {

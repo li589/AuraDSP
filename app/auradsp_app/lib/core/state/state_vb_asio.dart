@@ -252,6 +252,10 @@ extension VbAsioState on AppModel {
     final gen = ++_deviceScanGen;
     if (!_testing) {
       Future.delayed(const Duration(seconds: 10), () {
+        // 复核（2026-12-17）：延迟回调可能在 model.dispose() 之后落地；
+        // 此处不查 _disposed 会写已释放的 vizChannelCount（Flutter 3.50 抛
+        // StateError）。
+        if (_disposed) return;
         if (_deviceScanGen == gen && deviceScanInFlight) {
           deviceScanInFlight = false;
           _notifyUi();

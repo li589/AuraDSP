@@ -67,7 +67,7 @@ List<Widget> buildSystemTab(BuildContext context, AppModel model) {
                     confirmLabel: l.memClear,
                   );
                   if (!ok) return;
-                  SessionMemory.clear();
+                  model.clearSessionMemory();
                   model.postNotice(l.memCleared);
                 },
               ),

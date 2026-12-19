@@ -86,6 +86,14 @@ def main():
         r = run("--check-archive", str(good_zip))
         check(r.returncode == 0, f"原样 zip（带前缀）校验通过 rc={r.returncode}")
 
+        # 2026-12-17 复核：构建脚本按 TLS-114 先写 .zip.tmp 再验包，
+        # 扩展名不是 .zip；类型必须按魔数嗅探，否则正常打包被拒。
+        good_tmp = td / "good.zip.tmp"
+        good_tmp.write_bytes(good_zip.read_bytes())
+        r = run("--check-archive", str(good_tmp))
+        check(r.returncode == 0,
+              f".zip.tmp 归档（魔数嗅探）校验通过 rc={r.returncode}")
+
         good_tar = td / "good.tar.gz"
         pack_tar(dist, good_tar)
         r = run("--check-archive", str(good_tar))

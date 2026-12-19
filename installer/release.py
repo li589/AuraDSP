@@ -153,7 +153,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="兼容旧入口：Windows 等效 --signature-mode production；"
                          "Android 传此项会被拒绝")
     ap.add_argument("--signature-mode", choices=("test", "production", "unsigned"),
-                    default=None, help="Windows：Setup 签名模式")
+                    default=None,
+                    help="Windows：Setup 签名模式；Android：仅 production"
+                         "（签名变量齐备时未指定也自动升 production）")
     ap.add_argument("--setup-signature-check", choices=("verify", "skip"),
                     default=None, help="Windows：提权续跑时校验或跳过 Setup Authenticode")
     ap.add_argument("--cert-thumbprint", default=None,

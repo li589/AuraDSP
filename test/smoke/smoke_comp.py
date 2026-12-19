@@ -114,6 +114,18 @@ check('tfresolution set/get+clamp',
       set_i('comp.tfresolution', 99) == 0 and get_i('comp.tfresolution') == (0, 3))
 check('threshold/ratio factory defaults',
       get_f('comp.threshold') == (0, -18.0) and get_f('comp.ratio') == (0, 4.0))
+check('knee factory default', get_f('comp.knee') == (0, 0.0))
+check('mix factory default', get_f('comp.mix') == (0, 1.0))
+check('attack/release factory defaults',
+      abs(get_f('comp.attack')[1] - 0.14) < 1e-6 and
+      abs(get_f('comp.release')[1] - 0.14) < 1e-6)
+check('sidechain HPF factory default', get_f('comp.sc_hpf') == (0, 0.0))
+check('multiband factory default off', get_i('comp.mb_enable') == (0, 0))
+check('band1 factory defaults',
+      get_f('comp.band1.threshold') == (0, -18.0) and
+      get_f('comp.band1.ratio') == (0, 4.0) and
+      abs(get_f('comp.band1.attack')[1] - 0.14) < 1e-6 and
+      abs(get_f('comp.band1.release')[1] - 0.14) < 1e-6)
 
 band_values = [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4]
 for i, value in enumerate(band_values, 1):
@@ -122,6 +134,20 @@ gains_before = [get_f('comp.gain%d' % i) for i in range(1, 8)]
 check('threshold/ratio roundtrip',
       set_f('comp.threshold', -24.0) == 0 and get_f('comp.threshold') == (0, -24.0) and
       set_f('comp.ratio', 6.0) == 0 and get_f('comp.ratio') == (0, 6.0))
+check('knee roundtrip',
+      set_f('comp.knee', 6.0) == 0 and get_f('comp.knee') == (0, 6.0))
+check('mix roundtrip',
+      set_f('comp.mix', 0.6) == 0 and abs(get_f('comp.mix')[1] - 0.6) < 1e-6)
+check('attack/release roundtrip',
+      set_f('comp.attack', 0.03) == 0 and abs(get_f('comp.attack')[1] - 0.03) < 1e-6 and
+      set_f('comp.release', 0.2) == 0 and abs(get_f('comp.release')[1] - 0.2) < 1e-6)
+check('sidechain HPF roundtrip',
+      set_f('comp.sc_hpf', 120.0) == 0 and abs(get_f('comp.sc_hpf')[1] - 120.0) < 1e-6)
+check('multiband band1 roundtrip',
+      set_i('comp.mb_enable', 1) == 0 and get_i('comp.mb_enable') == (0, 1) and
+      set_f('comp.band1.threshold', -30.0) == 0 and
+      get_f('comp.band1.threshold') == (0, -30.0) and
+      set_f('comp.band1.ratio', 2.0) == 0 and get_f('comp.band1.ratio') == (0, 2.0))
 gains_after = [get_f('comp.gain%d' % i) for i in range(1, 8)]
 check('threshold/ratio do not rewrite seven band gains',
       all(a == b for a, b in zip(gains_before, gains_after)))
@@ -130,17 +156,49 @@ check('threshold/ratio clamp',
       set_f('comp.threshold', -99.0) == 0 and get_f('comp.threshold') == (0, -48.0) and
       set_f('comp.ratio', 99.0) == 0 and get_f('comp.ratio') == (0, 20.0) and
       set_f('comp.ratio', -99.0) == 0 and get_f('comp.ratio') == (0, 1.0))
+check('knee clamp',
+      set_f('comp.knee', 99.0) == 0 and get_f('comp.knee') == (0, 18.0) and
+      set_f('comp.knee', -99.0) == 0 and get_f('comp.knee') == (0, 0.0))
+check('mix clamp',
+      set_f('comp.mix', 99.0) == 0 and get_f('comp.mix') == (0, 1.0) and
+      set_f('comp.mix', -99.0) == 0 and get_f('comp.mix') == (0, 0.0))
+check('attack/release clamp',
+      set_f('comp.attack', 99.0) == 0 and abs(get_f('comp.attack')[1] - 0.5) < 1e-6 and
+      set_f('comp.attack', -99.0) == 0 and abs(get_f('comp.attack')[1] - 0.001) < 1e-6 and
+      set_f('comp.release', 99.0) == 0 and abs(get_f('comp.release')[1] - 0.5) < 1e-6 and
+      set_f('comp.release', -99.0) == 0 and abs(get_f('comp.release')[1] - 0.02) < 1e-6)
+check('sidechain HPF clamp',
+      set_f('comp.sc_hpf', 9999.0) == 0 and abs(get_f('comp.sc_hpf')[1] - 1000.0) < 1e-6 and
+      set_f('comp.sc_hpf', -99.0) == 0 and abs(get_f('comp.sc_hpf')[1]) < 1e-6)
 set_f('comp.threshold', -24.0)
 set_f('comp.ratio', 6.0)
+set_f('comp.knee', 6.0)
+set_f('comp.mix', 0.6)
+set_f('comp.attack', 0.03)
+set_f('comp.release', 0.2)
+set_f('comp.sc_hpf', 120.0)
+set_i('comp.mb_enable', 0)
 nonfinite_ok = True
-for pid in ('comp.threshold', 'comp.ratio'):
+for pid in ('comp.threshold', 'comp.ratio', 'comp.knee', 'comp.mix',
+            'comp.attack', 'comp.release', 'comp.sc_hpf'):
     for value in (float('nan'), float('inf'), -float('inf')):
         nonfinite_ok = nonfinite_ok and set_f(pid, value) != 0
 nonfinite_ok = nonfinite_ok and get_f('comp.threshold') == (0, -24.0) \
-    and get_f('comp.ratio') == (0, 6.0)
-check('threshold/ratio reject NaN/Inf without state corruption', nonfinite_ok)
+    and get_f('comp.ratio') == (0, 6.0) \
+    and get_f('comp.knee') == (0, 6.0) \
+    and abs(get_f('comp.mix')[1] - 0.6) < 1e-6 \
+    and abs(get_f('comp.attack')[1] - 0.03) < 1e-6 \
+    and abs(get_f('comp.release')[1] - 0.2) < 1e-6 \
+    and abs(get_f('comp.sc_hpf')[1] - 120.0) < 1e-6
+check('threshold/ratio/knee/mix/attack/release/sc_hpf reject NaN/Inf', nonfinite_ok)
 set_f('comp.threshold', -18.0)
 set_f('comp.ratio', 4.0)
+set_f('comp.knee', 0.0)
+set_f('comp.mix', 1.0)
+set_f('comp.attack', 0.14)
+set_f('comp.release', 0.14)
+set_f('comp.sc_hpf', 0.0)
+set_i('comp.mb_enable', 0)
 for i in range(1, 8):
     set_f('comp.gain%d' % i, -0.35)
 check('outgain set/get+clamp',
@@ -164,6 +222,56 @@ set_i('comp.enable', 1)
 _, p_hot = run_sine(1000.0, 0.5, blocks=80)
 check('hot signal compressed (<0.5)', p_hot < 0.5, 'peak=%.4f' % p_hot)
 check('hot signal remains non-zero', p_hot > 0.02, 'peak=%.4f' % p_hot)
+set_f('comp.mix', 0.0)
+_, p_dry = run_sine(1000.0, 0.5, blocks=80)
+check('mix=0 keeps dry signal (+-2%)', abs(p_dry - 0.5) / 0.5 < 0.02,
+      'peak=%.4f' % p_dry)
+set_f('comp.mix', 1.0)
+set_i('comp.mb_enable', 1)
+for b in range(1, 8):
+    set_i('comp.band%d.enable' % b, 1)
+    set_i('comp.band%d.solo' % b, 0)
+    set_i('comp.band%d.mute' % b, 0)
+set_f('comp.band1.threshold', -48.0)
+set_f('comp.band1.ratio', 20.0)
+for b in range(2, 8):
+    set_f('comp.band%d.threshold' % b, 0.0)
+    set_f('comp.band%d.ratio' % b, 1.0)
+_, p_mb_low = run_sine(60.0, 0.5, blocks=80)
+_, p_mb_high = run_sine(1000.0, 0.5, blocks=80)
+check('multiband separates 60Hz/1kHz (low compressed, high passes)',
+      p_mb_low < p_mb_high * 0.6 and p_mb_high > 0.4,
+      'low=%.4f high=%.4f' % (p_mb_low, p_mb_high))
+set_i('comp.mb_enable', 0)
+for b in range(1, 8):
+    set_f('comp.band%d.threshold' % b, -18.0)
+    set_f('comp.band%d.ratio' % b, 4.0)
+set_i('comp.mb_enable', 0)
+set_f('comp.sc_hpf', 200.0)
+_, p_hpf_low = run_sine(60.0, 0.5, blocks=80)
+_, p_hpf_high = run_sine(1000.0, 0.5, blocks=80)
+check('sidechain HPF passes 60Hz and still compresses 1kHz',
+      p_hpf_low > 0.4 and p_hpf_high < p_hpf_low * 0.9,
+      'low=%.4f high=%.4f' % (p_hpf_low, p_hpf_high))
+set_f('comp.sc_hpf', 0.0)
+for tf in (0, 2):
+    set_i('comp.tfresolution', tf)
+    set_i('comp.mb_enable', 1)
+    set_f('comp.band1.threshold', -48.0)
+    set_f('comp.band1.ratio', 20.0)
+    for b in range(2, 8):
+        set_f('comp.band%d.threshold' % b, 0.0)
+        set_f('comp.band%d.ratio' % b, 1.0)
+    _, p_tf_low = run_sine(60.0, 0.5, blocks=80)
+    _, p_tf_high = run_sine(1000.0, 0.5, blocks=80)
+    check('tfresolution=%d MB separates 60Hz/1kHz' % tf,
+          p_tf_low < p_tf_high * 0.6 and p_tf_high > 0.4,
+          'low=%.4f high=%.4f' % (p_tf_low, p_tf_high))
+    set_i('comp.mb_enable', 0)
+set_i('comp.tfresolution', 1)
+for b in range(1, 8):
+    set_f('comp.band%d.threshold' % b, -18.0)
+    set_f('comp.band%d.ratio' % b, 4.0)
 set_f('comp.ratio', 1.0)
 _, p_unity = run_sine(1000.0, 0.5, blocks=80)
 check('ratio=1 is unity (+-2%)', abs(p_unity - 0.5) / 0.5 < 0.02,

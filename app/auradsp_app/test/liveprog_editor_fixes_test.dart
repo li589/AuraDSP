@@ -305,7 +305,36 @@ spl1 = gain * (h2.y1 - h1.y1 + h1.x1);
       expect(sliders[20]!.isHostSlider, isTrue);
     });
 
-    testWidgets('6. LiveprogPage 初始化与重开恢复正在编辑的代码而非默认模板', (tester) async {
+    testWidgets('6. 非 APO 模式下多声道目标立即可用（不残留 APO 禁用态）', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.audioMode = 'sysapo';
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+      expect(find.text(_zh.lpMcApoUnsupported), findsOneWidget);
+
+      // 页面在 IndexedStack 中保活，模式在外部切离 APO 后必须即时刷新。
+      model.audioMode = 'vaio';
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.text(_zh.lpMcApoUnsupported), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('liveprog.target.mc')));
+      await tester.pumpAndSettle();
+      expect(find.text(_zh.lpMcHint), findsOneWidget);
+      expect(find.text(_zh.lpMcApoUnsupported), findsNothing);
+    });
+
+    testWidgets('7. LiveprogPage 初始化与重开恢复正在编辑的代码而非默认模板', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1200, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);

@@ -185,19 +185,138 @@ static float mag2db(float mag)
 float CompressorDetectorGainDb(const FFTCompander *cm, unsigned int idx,
                                float detectorDb)
 {
-	const float overDb = detectorDb - cm->thresholdDb;
-	if (overDb <= 0.0f) return 0.0f;
-	float gainDb = overDb * (1.0f - 1.0f / cm->ratio) * cm->DREmult[idx];
+	float thresholdDb = cm->thresholdDb;
+	float ratio = cm->ratio;
+	float kneeDb = cm->kneeDb;
+	float bandWeight = cm->DREmult[idx];
+	if (cm->mbEnabled) {
+		const int b = CompressorBandIndex(cm, idx);
+		const CompBandParams *bp = &cm->bands[b];
+		if (!bp->enable || bp->mute || (cm->bandAnySolo && !bp->solo)) return 0.0f;
+		thresholdDb = bp->thresholdDb;
+		ratio = bp->ratio;
+		kneeDb = bp->kneeDb;
+		/* 单段权重为负=压缩；P2 每段不使用频谱权重时取 -1 表示标准压制。 */
+		bandWeight = -1.0f;
+	}
+	const float overDb = detectorDb - thresholdDb;
+	/* [PATCHED-AuraDSP P-092] 软拐点：kneeDb=0 时逐值走旧硬拐点路径；
+	 * knee>0 时在 [thr-knee/2, thr+knee/2] 内二次过渡，边界与外侧连续。 */
+	const float knee = kneeDb > 0.0f ? kneeDb : 0.0f;
+	const float k = 1.0f - 1.0f / ratio;
+	float grBase;
+	if (knee <= 0.0f) {
+		if (overDb <= 0.0f) return 0.0f;
+		grBase = overDb * k;
+	} else {
+		const float half = 0.5f * knee;
+		if (overDb <= -half) return 0.0f;
+		if (overDb >= half) {
+			grBase = overDb * k;
+		} else {
+			const float t = overDb + half;
+			grBase = (t * t) / (2.0f * knee) * k;
+		}
+	}
+	float gainDb = grBase * bandWeight;
 	if (gainDb > cm->headRoomdB) gainDb = cm->headRoomdB;
 	return gainDb;
 }
 static inline float processfftComp(const FFTCompander *comp, unsigned int idx, float detectorDb)
 {
-	return db2mag2(CompressorDetectorGainDb(comp, idx, detectorDb));
+	const float wet = db2mag2(CompressorDetectorGainDb(comp, idx, detectorDb));
+	if (comp->mix >= 1.0f) return wet;
+	return (1.0f - comp->mix) + comp->mix * wet;
 }
 static inline float processfftCompdB(const FFTCompander *comp, unsigned int idx, float detectorDb)
 {
-	return CompressorDetectorGainDb(comp, idx, detectorDb);
+	const float wetDb = CompressorDetectorGainDb(comp, idx, detectorDb);
+	if (comp->mix >= 1.0f) return wetDb;
+	if (comp->mix <= 0.0f) return 0.0f;
+	const float blended = (1.0f - comp->mix) + comp->mix * db2mag2(wetDb);
+	return mag2db(blended);
+}
+
+/* [PATCHED-AuraDSP P-094] Attack/Release 双系数包络：上升用 attack，
+ * 下降用 release。Attack/Release 相等时与旧单一 fgt_fac 完全一致。 */
+static inline float comp_env_step(float cur, float target, float attackFac,
+                                  float releaseFac)
+{
+	const float fac = target > cur ? attackFac : releaseFac;
+	return cur + fac * (target - cur);
+}
+
+static inline float comp_env_step_for(const FFTCompander *cm, unsigned int idx,
+                                      float cur, float target)
+{
+	if (cm->mbEnabled) {
+		const int b = CompressorBandIndex(cm, idx);
+		const CompBandParams *bp = &cm->bands[b];
+		return comp_env_step(cur, target, bp->attackFac, bp->releaseFac);
+	}
+	return comp_env_step(cur, target, cm->attack_fac, cm->release_fac);
+}
+
+static inline float comp_time_fac(float timeSec, float rate)
+{
+	if (timeSec <= 0.0f || rate <= 0.0f) return 1.0f;
+	return (float)(1.0 - exp(-1.0 / (timeSec * rate)));
+}
+
+/* CWT/STFT 的 DREmult 网格频率 = idx * fs/fftLen * 0.25；ovpCount=8 时
+ * 恰为 spectralRate/32。不能直接用 spectralRate（那会把 60Hz 映射到
+ * 1.7kHz，P2 真多段会整段错位）。tf=3 的 Gammatone 用 gmtFreq。 */
+static inline float comp_bin_freq(const FFTCompander *cm, unsigned int idx)
+{
+	if (cm->tfresolution >= 3 && idx < DYN_BANDS_GAMMATONE)
+		return cm->gmtFreq[idx];
+	if (!cm->noGridDownsampling && cm->octaveSmooth) {
+		unsigned int lpLen = *((unsigned int *)(cm->octaveSmooth +
+		                     sizeof(unsigned int) + sizeof(float)));
+		const float *lv1 = (const float *)(cm->octaveSmooth +
+		                     sizeof(unsigned int) + sizeof(float) +
+		                     sizeof(unsigned int) + (lpLen << 1) * sizeof(unsigned int) +
+		                     lpLen * sizeof(float));
+		if (idx < lpLen + 3 && cm->ovpCount > 0) {
+			const float fs = cm->spectralRate * (float)cm->fftLen /
+			                 (float)cm->ovpCount;
+			/* lv1 按 xLim=procUpTo 归一化；实际 bin = lv1*procUpTo，
+			 * Hz = bin * fs/fftLen。不能乘 fs/2：96k 下 procUpTo 只有
+			 * halfLen 的一半，会把频段整体折半。 */
+			return lv1[idx] * (float)cm->procUpTo * fs / (float)cm->fftLen;
+		}
+	}
+	return (float)idx * cm->spectralRate / 32.0f;
+}
+
+/* [PATCHED-AuraDSP P-095] 检波侧链高通：只衰减低频检波电平，
+ * 主音频路径不变。一阶幅频 |H(f)| = f / sqrt(f^2 + fc^2)。 */
+/* [PATCHED-AuraDSP P-107] RV18-ENG-11：包络 oldBuf 存真实电平，
+ * scHpf 衰减只作用于读数（processfftComp 入口）。旧写法把衰减后
+ * dB 存进包络，切换 scHpf 后恢复被 attack/release 绑架（最长
+ * 0.5s 欠/多触发）；恒定衰减下新旧轨迹逐值一致。 */
+static inline float comp_detector_db(const FFTCompander *cm, unsigned int idx,
+                                     float detectorDb)
+{
+	if (cm->scHpf <= 0.0f) return detectorDb;
+	const float f = comp_bin_freq(cm, idx);
+	const float fc = cm->scHpf;
+	/* 频谱检波器的段内硬门：低于截止的 bin 不参与触发。比一阶
+	 * f/sqrt(f²+fc²) 更强，仍只作用检波、不改主音频；分析窗泄漏到
+	 * 高频 bin 的部分仍是已知近似边界。 */
+	const float w = f <= fc ? 0.0f : f / sqrtf(f * f + fc * fc);
+	return detectorDb + mag2db(w);
+}
+
+/* [PATCHED-AuraDSP P-096] P2 真多段：把 bin/频带号映射到 7 段之一。
+ * freq2[1..7] 为升序上边界；FFT 路径按 bin 间隔，Gammatone 用 gmtFreq。 */
+int CompressorBandIndex(const FFTCompander *cm, unsigned int idx)
+{
+	if (!cm) return 6;
+	const float f = comp_bin_freq(cm, idx);
+	for (int b = 0; b < 7; ++b)
+		if (f <= cm->freq2[b + 1]) return b;
+	return 6;
 }
 void getwndDBL(double *wnd, unsigned int m, unsigned int n, char *mode)
 {
@@ -405,9 +524,9 @@ void CWTFrameInversion(FFTCompander *cm)
 		for (i = 0; i < cm->smallGridSize; i++)
 		{
 			float magNormalized = mag2db(cm->aheight[i]);
-			cm->oldBuf[i] = cm->oldBuf[i] + cm->fgt_fac * (magNormalized - cm->oldBuf[i]);
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			float mask = processfftComp(cm, i, cm->oldBuf[i]);
+			float mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			cm->finalGain[i] = mask;
 		}
 		for (i = 0; i < cm->procUpTo; i++)
@@ -452,9 +571,9 @@ void CWTFrameInversion(FFTCompander *cm)
 			{
 				magNormalized = mag2db(leftMag);
 			}
-			cm->oldBuf[i] = cm->oldBuf[i] + cm->fgt_fac * (magNormalized - cm->oldBuf[i]);
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			mask = processfftComp(cm, i, cm->oldBuf[i]);
+			mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			for (int c = 0; c < nch; ++c)
 			{
 				cm->specHannReal[c][i] = cm->specHannReal[c][i] * mask;
@@ -647,9 +766,9 @@ void CWTFrameSTFTInversion(FFTCompander *cm)
 		for (i = 0; i < cm->smallGridSize; i++)
 		{
 			float magNormalized = mag2db(cm->aheight[i]);
-			cm->oldBuf[i] = cm->oldBuf[i] + cm->fgt_fac * (magNormalized - cm->oldBuf[i]);
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			float mask = processfftComp(cm, i, cm->oldBuf[i]);
+			float mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			cm->finalGain[i] = mask;
 		}
 		for (i = 0; i < cm->procUpTo; i++)
@@ -694,9 +813,9 @@ void CWTFrameSTFTInversion(FFTCompander *cm)
 			{
 				magNormalized = mag2db(leftMag);
 			}
-			cm->oldBuf[i] = cm->oldBuf[i] + cm->fgt_fac * (magNormalized - cm->oldBuf[i]);
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			mask = processfftComp(cm, i, cm->oldBuf[i]);
+			mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			for (int c = 0; c < nch; ++c)
 			{
 				cm->real[c][i] = cm->real[c][i] * mask;
@@ -822,9 +941,9 @@ void regularSTFT(FFTCompander *cm)
 		for (i = 0; i < cm->smallGridSize; i++)
 		{
 			float magNormalized = mag2db(cm->aheight[i]);
-			cm->oldBuf[i] = cm->oldBuf[i] + cm->fgt_fac * (magNormalized - cm->oldBuf[i]);
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			float mask = processfftComp(cm, i, cm->oldBuf[i]);
+			float mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			cm->finalGain[i] = mask;
 		}
 		for (i = 1; i < cm->procUpTo; i++)
@@ -869,9 +988,9 @@ void regularSTFT(FFTCompander *cm)
 		{
 			magNormalized = mag2db(leftMag);
 		}
-		cm->oldBuf[0] = cm->oldBuf[0] + cm->fgt_fac * (magNormalized - cm->oldBuf[0]);
+				cm->oldBuf[0] = comp_env_step_for(cm, 0, cm->oldBuf[0], magNormalized);
 		// Log conversion
-		float mask = processfftComp(cm, 0, cm->oldBuf[0]);
+		float mask = processfftComp(cm, 0, comp_detector_db(cm, 0, cm->oldBuf[0]));
 		cm->timeDomainOut[0][0] = cm->mTempLBuffer[0] * mask;
 		if (nch > 1)
 			cm->timeDomainOut[1][0] = cm->mTempRBuffer[0] * mask;
@@ -898,9 +1017,9 @@ void regularSTFT(FFTCompander *cm)
 			{
 				magNormalized = mag2db(leftMag);
 			}
-			cm->oldBuf[i] = cm->oldBuf[i] + cm->fgt_fac * (magNormalized - cm->oldBuf[i]);
+				cm->oldBuf[i] = comp_env_step_for(cm, i, cm->oldBuf[i], magNormalized);
 			// Log conversion
-			mask = processfftComp(cm, i, cm->oldBuf[i]);
+			mask = processfftComp(cm, i, comp_detector_db(cm, i, cm->oldBuf[i]));
 			cm->timeDomainOut[0][bitRevFwd] = (lR + lI) * mask;
 			cm->timeDomainOut[0][bitRevSym] = (lR - lI) * mask;
 			if (nch > 1)
@@ -2035,7 +2154,8 @@ static void CompressorApplyParamTail(FFTCompander *cm, float fs)
 {
 	if (cm->tfresolution < 3)
 	{
-		cm->fgt_fac = (float)(1.0 - exp(-1.0 / (cm->fgt_facT * cm->spectralRate)));
+		cm->attack_fac = comp_time_fac(cm->attackT, cm->spectralRate);
+		cm->release_fac = comp_time_fac(cm->releaseT, cm->spectralRate);
 		double avgBW;
 		if (!cm->granularity)
 			avgBW = 1.65;
@@ -2051,7 +2171,8 @@ static void CompressorApplyParamTail(FFTCompander *cm, float fs)
 	}
 	else if (cm->tfresolution == 3)
 	{
-		cm->fgt_fac = (float)(1.0 - exp(-1.0 / (cm->fgt_facT * fs)));
+		cm->attack_fac = comp_time_fac(cm->attackT, fs);
+		cm->release_fac = comp_time_fac(cm->releaseT, fs);
 	}
 }
 /* 增益曲线尾差：端点补齐 + pchip 重绑 + DREmult/headRoomdB 重算
@@ -2140,8 +2261,10 @@ static void CompressorApplyCurve(FFTCompander *cm, float fs)
  * 立体声路径传 jdsp->fs（ASRC 工作率），离散 MC 路径传设备率——
  * comp_process_mc 在设备率上直跑 compander，表若按工作率构建，
  * 96k/192k 下整张频段图按率比错位（ENG-1 / C-04 残留）。 */
-int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granularity,
-                     int tfresolution, float thresholdDb, float ratio,
+int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
+                     int tfresolution, float thresholdDb, float ratio, float kneeDb,
+                     float mix, float attackT, float releaseT, float scHpfHz,
+                     unsigned char mbEnabled, const CompBandParams *bands,
                      char forceRefresh, const double *freq, const double *gains,
                      char cpy, char applyCurve)
 {
@@ -2161,7 +2284,8 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granu
 		/* 变更判定以活动快照当前参数为基线（这三个字段控制侧写、RT 不碰，
 		 * 读取稳定）；判定结果同时决定影子装载范围（Init 会重算全部表/簿记，
 		 * 无需 1.19MB 全量拷贝）。 */
-		const char initWillRun = (fgt_facT != active->fgt_facT ||
+		const char initWillRun = (attackT != active->attackT ||
+		                          releaseT != active->releaseT ||
 		                          tfresolution != active->tfresolution ||
 		                          granularity != active->granularity) || forceRefresh;
 		if (CompressorCopyActive(dst, jdsp, active, deadline, initWillRun) != 1)
@@ -2171,7 +2295,8 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granu
 		if (initWillRun)
 		{
 			FFTCompanderInit(cm, tableFs, tfresolution, 3, 1.0);
-			cm->fgt_facT = fgt_facT;
+			cm->attackT = attackT > 0.0f ? attackT : 0.001f;
+			cm->releaseT = releaseT > 0.0f ? releaseT : 0.001f;
 			cm->tfresolution = tfresolution;
 			cm->granularity = granularity;
 			CompressorApplyParamTail(cm, tableFs);
@@ -2187,6 +2312,31 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granu
 		 * initWillRun，调阈值/比率不重建 OLA、检波器或滤波器状态。 */
 		cm->thresholdDb = thresholdDb;
 		cm->ratio = ratio;
+		cm->kneeDb = kneeDb > 0.0f ? kneeDb : 0.0f;
+		cm->mix = mix < 0.0f ? 0.0f : (mix > 1.0f ? 1.0f : mix);
+		cm->scHpf = scHpfHz < 0.0f ? 0.0f : (scHpfHz > 1000.0f ? 1000.0f : scHpfHz);
+		cm->mbEnabled = mbEnabled;
+		cm->bandAnySolo = 0;
+		const float bandRate = (cm->tfresolution == 3) ? tableFs : cm->spectralRate;
+		for (int b = 0; b < NUMPTS_DRS; ++b) {
+			CompBandParams bp;
+			if (bands) {
+				bp = bands[b];
+			} else {
+				bp.thresholdDb = thresholdDb;
+				bp.ratio = ratio;
+				bp.kneeDb = kneeDb;
+				bp.attackT = attackT;
+				bp.releaseT = releaseT;
+				bp.enable = 1;
+				bp.solo = 0;
+				bp.mute = 0;
+			}
+			bp.attackFac = comp_time_fac(bp.attackT, bandRate);
+			bp.releaseFac = comp_time_fac(bp.releaseT, bandRate);
+			if (bp.solo) cm->bandAnySolo = 1;
+			cm->bands[b] = bp;
+		}
 		cm->isMono = (ch > 0) ? 1 : 0;
 		/* 逐声道原子换指针（P-085 acquire/release 发布；RT 块首只读一次，
 		 * 数据依赖保证后续字段读取不会重排到指针读取之前）。后续声道失败
@@ -2219,6 +2369,13 @@ void CompressorConstructor(JamesDSPLib *jdsp)
 		/* [PATCHED-AuraDSP P-069] 未提交宿主参数时也保持有效压缩比，避免除零。 */
 		cm->thresholdDb = -18.0f;
 		cm->ratio = 4.0f;
+		cm->kneeDb = 0.0f;
+		cm->mix = 1.0f;
+		cm->attackT = 0.14f;
+		cm->releaseT = 0.14f;
+		cm->scHpf = 0.0f;
+		cm->attack_fac = 0.0f;
+		cm->release_fac = 0.0f;
 		cm->freq2[NUMPTS_DRS + 1] = 24000.0;
 		cm->isMono = (i > 0) ? 1 : 0;
 	}
@@ -2231,7 +2388,7 @@ void CompressorConstructor(JamesDSPLib *jdsp)
 	jdsp->compSwapProc = 0;
 	jdsp->compTableFs = 0.0f; /* [PATCHED-AuraDSP P-070] 尚未提交过频段表 */
 	jdsp->compInFlight = 0;
-	jdsp->comp_gr = 0.0f;
+	jdsp->comp_gr = 0.0f; for (int grb = 0; grb < NUMPTS_DRS; ++grb) jdsp->comp_gr_band[grb] = 0.0f;
 }
 
 void CompressorDestructor(JamesDSPLib *jdsp)
@@ -2254,8 +2411,9 @@ void CompressorEnable(JamesDSPLib *jdsp, char enable)
 		 * 丢掉刷新语义。此前停用时，失败的刷新不得因本次 Enable 请求
 		 * 而新启用半初始化状态；已启用则保持运行并等待重试。 */
 		FFTCompander *a = comp_active_load(jdsp, 0);
-		if (a && CompressorCommit(jdsp, jdsp->fs, a->fgt_facT, a->granularity,
-		                          a->tfresolution, a->thresholdDb, a->ratio,
+		if (a && CompressorCommit(jdsp, jdsp->fs, a->granularity,
+		                          a->tfresolution, a->thresholdDb, a->ratio, a->kneeDb, a->mix,
+		                          a->attackT, a->releaseT, a->scHpf, a->mbEnabled, a->bands,
 		                          1, 0, 0, 0, 1) == 1)
 			jdsp->compForceRefresh = 0;
 		else if (enable && !wasEnabled)
@@ -2268,7 +2426,7 @@ void CompressorEnable(JamesDSPLib *jdsp, char enable)
 void CompressorDisable(JamesDSPLib *jdsp)
 {
 	jdsp->compEnabled = 0;
-	jdsp->comp_gr = 0.0f;
+	jdsp->comp_gr = 0.0f; for (int grb = 0; grb < NUMPTS_DRS; ++grb) jdsp->comp_gr_band[grb] = 0.0f;
 }
 
 void CompressorSetParam(JamesDSPLib *jdsp, float fgt_facT, int granularity, int tfresolution, char forceRefresh)
@@ -2282,8 +2440,10 @@ void CompressorSetParam(JamesDSPLib *jdsp, float fgt_facT, int granularity, int 
 	FFTCompander *a = comp_active_load(jdsp, 0);
 	if (!a)
 		return;
-	CompressorCommit(jdsp, jdsp->fs, fgt_facT, granularity, tfresolution,
-	                 a->thresholdDb, a->ratio, forceRefresh, 0, 0, 0, 1);
+	CompressorCommit(jdsp, jdsp->fs, granularity, tfresolution,
+	                 a->thresholdDb, a->ratio, a->kneeDb, a->mix,
+	                 fgt_facT, fgt_facT, a->scHpf, a->mbEnabled, a->bands,
+	                 forceRefresh, 0, 0, 0, 1);
 }
 
 void CompressorSetGain(JamesDSPLib *jdsp, double *freq, double *gains, char cpy)
@@ -2293,8 +2453,10 @@ void CompressorSetGain(JamesDSPLib *jdsp, double *freq, double *gains, char cpy)
 	FFTCompander *a = comp_active_load(jdsp, 0);
 	if (!a)
 		return;
-	CompressorCommit(jdsp, jdsp->fs, a->fgt_facT, a->granularity, a->tfresolution,
-	                 a->thresholdDb, a->ratio, 0, freq, gains, cpy, 1);
+	CompressorCommit(jdsp, jdsp->fs, a->granularity, a->tfresolution,
+	                 a->thresholdDb, a->ratio, a->kneeDb, a->mix,
+	                 a->attackT, a->releaseT, a->scHpf, a->mbEnabled, a->bands,
+	                 0, freq, gains, cpy, 1);
 }
 
 /* [PATCHED-AuraDSP P-034] 块处理生命周期与多声道逐通道处理 */
@@ -2302,7 +2464,7 @@ void CompressorProcessBlockStart(JamesDSPLib *jdsp)
 {
 	jdsp->compProcCount++;
 	comp_inflight_inc(&jdsp->compInFlight);
-	jdsp->comp_gr = 0.0f;
+	jdsp->comp_gr = 0.0f; for (int grb = 0; grb < NUMPTS_DRS; ++grb) jdsp->comp_gr_band[grb] = 0.0f;
 }
 
 void CompressorProcessBlockEnd(JamesDSPLib *jdsp)
@@ -2331,8 +2493,8 @@ static void CompressorProcessGammatoneStereo(FFTCompander *cm,
 			filter2(&ZreR[sb], &ZimR[sb], &cm->bRe[sb], &cm->aRe[sb], &cm->aIm[sb], inRight[smp], &yre, &yim);
 			float rightMag = hypotf(yre, yim);
 			float magNormalized = mag2db((leftMag + rightMag) * 0.5f);
-			cm->oldBuf[sb] = cm->oldBuf[sb] + cm->fgt_fac * (magNormalized - cm->oldBuf[sb]);
-			cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, cm->oldBuf[sb]);
+		cm->oldBuf[sb] = comp_env_step_for(cm, sb, cm->oldBuf[sb], magNormalized);
+			cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, comp_detector_db(cm, sb, cm->oldBuf[sb]));
 		}
 		cm->interpolatedGain[0] = cm->interpolatedGain[1];
 		cm->interpolatedGain[DYN_BANDS_GAMMATONE + 1] = cm->interpolatedGain[DYN_BANDS_GAMMATONE];
@@ -2388,15 +2550,23 @@ static void CompressorProcessGammatoneStereo(FFTCompander *cm,
 	}
 }
 
-static float CompressorMeasureGr(const FFTCompander *cm)
+static float CompressorMeasureGr(const FFTCompander *cm, float *bandGr)
 {
-	float min_g = 1.0f;
+	float minBand[NUMPTS_DRS];
+	for (int b = 0; b < NUMPTS_DRS; ++b) minBand[b] = 1.0f;
 	if (cm->tfresolution < 3)
 	{
 		unsigned int count = cm->smallGridSize > 0 ? cm->smallGridSize : (cm->procUpTo > 0 ? cm->procUpTo : 1);
 		if (count > HALFWNDLEN_DRS) count = HALFWNDLEN_DRS;
 		for (unsigned int i = 0; i < count; ++i)
-			if (cm->finalGain[i] > 0.0f && cm->finalGain[i] < min_g) min_g = cm->finalGain[i];
+		{
+			const float g = cm->finalGain[i];
+			if (g > 0.0f && g < 1.0f)
+			{
+				const int b = CompressorBandIndex(cm, i);
+				if (g < minBand[b]) minBand[b] = g;
+			}
+		}
 	}
 	else
 	{
@@ -2404,10 +2574,22 @@ static float CompressorMeasureGr(const FFTCompander *cm)
 		for (int sb = 0; sb < DYN_BANDS_GAMMATONE; sb++)
 		{
 			float g = cm->interpolatedGain[sb + 1] * og;
-			if (g > 0.0f && g < min_g) min_g = g;
+			if (g > 0.0f && g < 1.0f)
+			{
+				const int b = CompressorBandIndex(cm, sb);
+				if (g < minBand[b]) minBand[b] = g;
+			}
 		}
 	}
-	return (min_g < 0.999f && min_g > 1e-6f) ? -20.0f * log10f(min_g) : 0.0f;
+	float maxGr = 0.0f;
+	for (int b = 0; b < NUMPTS_DRS; ++b)
+	{
+		const float g = minBand[b];
+		const float db = (g < 0.999f && g > 1e-6f) ? -20.0f * log10f(g) : 0.0f;
+		if (bandGr) bandGr[b] = db;
+		if (db > maxGr) maxGr = db;
+	}
+	return maxGr;
 }
 
 void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled)
@@ -2441,7 +2623,10 @@ void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled)
 				                                      (unsigned int)n);
 			}
 			/* [PATCHED-AuraDSP P-025 P2.4] 动态压缩增益衰减实时计量 */
-			jdsp->comp_gr = CompressorMeasureGr(cm);
+			float grBand[NUMPTS_DRS];
+			jdsp->comp_gr = CompressorMeasureGr(cm, grBand);
+			for (int b = 0; b < NUMPTS_DRS; ++b)
+				if (grBand[b] > jdsp->comp_gr_band[b]) jdsp->comp_gr_band[b] = grBand[b];
 		}
 	}
 	CompressorProcessBlockEnd(jdsp);
@@ -2483,8 +2668,8 @@ void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float 
 				filter2(&ZreL[sb], &ZimL[sb], &cm->bRe[sb], &cm->aRe[sb], &cm->aIm[sb], in[smp], &yre, &yim);
 				float leftMag = hypotf(yre, yim);
 				float magNormalized = mag2db(leftMag);
-				cm->oldBuf[sb] = cm->oldBuf[sb] + cm->fgt_fac * (magNormalized - cm->oldBuf[sb]);
-				cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, cm->oldBuf[sb]);
+		cm->oldBuf[sb] = comp_env_step_for(cm, sb, cm->oldBuf[sb], magNormalized);
+				cm->interpolatedGain[sb + 1] = processfftCompdB(cm, sb, comp_detector_db(cm, sb, cm->oldBuf[sb]));
 			}
 			cm->interpolatedGain[0] = cm->interpolatedGain[1];
 			cm->interpolatedGain[DYN_BANDS_GAMMATONE + 1] = cm->interpolatedGain[DYN_BANDS_GAMMATONE];
@@ -2533,8 +2718,11 @@ void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float 
 			out[smp] = x1 * cm->overallGain;
 		}
 	}
-	float gr_db = CompressorMeasureGr(cm);
+	float grBand[NUMPTS_DRS];
+	float gr_db = CompressorMeasureGr(cm, grBand);
 	if (gr_db > jdsp->comp_gr) jdsp->comp_gr = gr_db;
+	for (int b = 0; b < NUMPTS_DRS; ++b)
+		if (grBand[b] > jdsp->comp_gr_band[b]) jdsp->comp_gr_band[b] = grBand[b];
 }
 
 /* [PATCHED-AuraDSP P-066] MC 声道对共享检测器，沿用原生立体声处理内核。 */
@@ -2563,6 +2751,9 @@ void CompressorProcessChannelPair(JamesDSPLib *jdsp, int ch0, int ch1,
 		FFTCompanderProcessSamples(cm, in0, in1, (unsigned int)n, out0, out1);
 	else
 		CompressorProcessGammatoneStereo(cm, in0, in1, out0, out1, (unsigned int)n);
-	float gr_db = CompressorMeasureGr(cm);
+	float grBand[NUMPTS_DRS];
+	float gr_db = CompressorMeasureGr(cm, grBand);
 	if (gr_db > jdsp->comp_gr) jdsp->comp_gr = gr_db;
+	for (int b = 0; b < NUMPTS_DRS; ++b)
+		if (grBand[b] > jdsp->comp_gr_band[b]) jdsp->comp_gr_band[b] = grBand[b];
 }

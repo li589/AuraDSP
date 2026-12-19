@@ -812,6 +812,15 @@ abstract final class ParamRegistry {
     getter: (m) => m.spatialBinaural,
     setter: (m, v) => m.setSpatialBinaural(v),
   );
+  /// 输出目标：0=auto（旧行为）、1=耳机、2=扬声器。扬声器目标下
+  /// 引擎忽略 binaural 请求，避免物理多声道端点被折叠成仅 FL/FR。
+  static final spatialOutput = ParamSpec<int>(
+    id: 'spatial.output', section: 'spatial', key: 'output',
+    type: ParamType.int32, defaultValue: ParamDefaults.spatialOutput,
+    min: 0, max: 2,
+    getter: (m) => m.spatialOutput,
+    setter: (m, v) => m.setSpatialOutput(v),
+  );
   static final spatialHeadAzim = ParamSpec<double>(
     id: 'spatial.headazim', section: 'spatial', key: 'headAzim',
     type: ParamType.float, defaultValue: ParamDefaults.spatialHeadAzim,
@@ -835,6 +844,76 @@ abstract final class ParamRegistry {
         ParamFlags.hostOwned,
     getter: (m) => m.spatialHeadTrack,
     setter: (m, v) => m.setSpatialHeadTrack(v),
+  );
+  /// Phase 1：头部 6DoF 的俯仰/侧倾（度）；OpenTrack 与手动滑块共用。
+  static final spatialHeadPitch = ParamSpec<double>(
+    id: 'spatial.headpitch', section: 'spatial', key: 'headPitch',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialHeadPitch,
+    min: -80.0, max: 80.0, step: 1.0, unit: '°',
+    formatter: (v) => (v >= 0 ? '+' : '') + v.toStringAsFixed(0),
+    getter: (m) => m.spatialHeadPitch,
+    setter: (m, v) => m.setSpatialHeadPitch(v),
+  );
+  static final spatialHeadRoll = ParamSpec<double>(
+    id: 'spatial.headroll', section: 'spatial', key: 'headRoll',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialHeadRoll,
+    min: -80.0, max: 80.0, step: 1.0, unit: '°',
+    formatter: (v) => (v >= 0 ? '+' : '') + v.toStringAsFixed(0),
+    getter: (m) => m.spatialHeadRoll,
+    setter: (m, v) => m.setSpatialHeadRoll(v),
+  );
+  /// 虚拟源距离/空气吸收（0=旧行为）。
+  static final spatialDistance = ParamSpec<double>(
+    id: 'spatial.distance', section: 'spatial', key: 'distance',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialDistance,
+    min: 0.0, max: 1.0, step: 0.01, unit: '%',
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.spatialDistance,
+    setter: (m, v) => m.setSpatialDistance(v),
+  );
+  /// 空间组件自带双耳晚期混响送量（独立于混响卡；0=关）。
+  static final spatialLateSend = ParamSpec<double>(
+    id: 'spatial.late_send', section: 'spatial', key: 'lateSend',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialLateSend,
+    min: 0.0, max: 1.0, step: 0.01, unit: '%',
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.spatialLateSend,
+    setter: (m, v) => m.setSpatialLateSend(v),
+  );
+  /// 是否使用用户导入的 HRIR profile（无 profile 时引擎自动回退参数化）。
+  static final spatialHrtf = ParamSpec<bool>(
+    id: 'spatial.hrtf', section: 'spatial', key: 'hrtf',
+    type: ParamType.boolean, defaultValue: ParamDefaults.spatialHrtf,
+    getter: (m) => m.spatialHrtf,
+    setter: (m, v) => m.setSpatialHrtf(v),
+  );
+  /// 8ch 声道布局：只支持 legacy 7.1 布局，5.1.2 天空声道已移除。
+  static final channelsLayout = ParamSpec<int>(
+    id: 'channels.layout', section: 'spatial', key: 'channelLayout',
+    type: ParamType.int32, defaultValue: ParamDefaults.channelsLayout,
+    // 声道几何属会话级配置（与 count/mode 同类），只随 SessionMemory 顶层
+    // 字段持久化；不得被预设全量复写或进入预设指纹/默认基线。
+    flags: ParamFlags.sessionOnly,
+    min: 0, max: 0, // 只支持 0 (legacy 7.1)
+    getter: (m) => m.channelsLayout,
+    setter: (m, v) => m.setChannelsLayout(v),
+  );
+  /// 声像运动：0=无、1=头部跟随、2=3D 环绕。
+  static final spatialMotion = ParamSpec<int>(
+    id: 'spatial.motion', section: 'spatial', key: 'motion',
+    type: ParamType.int32, defaultValue: ParamDefaults.spatialMotion,
+    min: 0, max: 2,
+    getter: (m) => m.spatialMotion,
+    setter: (m, v) => m.setSpatialMotion(v),
+  );
+  static final spatialMotionSpeed = ParamSpec<double>(
+    id: 'spatial.motion_speed', section: 'spatial', key: 'motionSpeed',
+    type: ParamType.float, defaultValue: ParamDefaults.spatialMotionSpeed,
+    // 2026-12-18：有符号角速度——负值为逆时针环绕（旋转方向按钮）。
+    min: -180.0, max: 180.0, step: 1.0, unit: '°/s',
+    formatter: (v) => v.toStringAsFixed(0),
+    getter: (m) => m.spatialMotionSpeed,
+    setter: (m, v) => m.setSpatialMotionSpeed(v),
   );
   static final spatialEnable = ParamSpec<bool>(
     id: 'spatial.enable', section: 'spatial', key: 'enable',
@@ -935,6 +1014,14 @@ abstract final class ParamRegistry {
     order: 100,
     getter: (m) => m.deesserOn,
     setter: (m, v) => m.setDeesserEnabled(v),
+  );
+  static final deesserChannels = ParamSpec<int>(
+    id: 'deesser.channels', section: 'deesser', key: 'channels',
+    type: ParamType.int32, defaultValue: ParamDefaults.deesserChannels,
+    min: 0, max: 255,
+    category: ParamCategory.hidden,
+    getter: (m) => m.mirrorInt('deesser.channels', ParamDefaults.deesserChannels),
+    setter: (m, v) => m.setInt('deesser.channels', v),
   );
 
   /* =========================================================================
@@ -1266,10 +1353,469 @@ abstract final class ParamRegistry {
     getter: (m) => m.compRatio,
     setter: (m, v) => m.setCompRatio(v),
   );
+
+  static final compKnee = ParamSpec<double>(
+    id: 'comp.knee', section: 'comp', key: 'knee',
+    type: ParamType.float, defaultValue: 0.0,
+    min: 0.0, max: 18.0, step: 0.5, unit: 'dB',
+    formatter: (v) => v.toStringAsFixed(0),
+    getter: (m) => m.compKnee,
+    setter: (m, v) => m.setCompKnee(v),
+  );
+
+  static final compMix = ParamSpec<double>(
+    id: 'comp.mix', section: 'comp', key: 'mix',
+    type: ParamType.float, defaultValue: 1.0,
+    min: 0.0, max: 1.0, step: 0.01, unit: '',
+    formatter: (v) => '${(v * 100).round()}%',
+    getter: (m) => m.compMix,
+    setter: (m, v) => m.setCompMix(v),
+  );
+
+  static final compAttack = ParamSpec<double>(
+    id: 'comp.attack', section: 'comp', key: 'attack',
+    type: ParamType.float, defaultValue: 0.14,
+    min: 0.001, max: 0.5, step: 0.001, unit: 's',
+    formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+    getter: (m) => m.compAttack,
+    setter: (m, v) => m.setCompAttack(v),
+  );
+
+  static final compRelease = ParamSpec<double>(
+    id: 'comp.release', section: 'comp', key: 'release',
+    type: ParamType.float, defaultValue: 0.14,
+    min: 0.02, max: 0.5, step: 0.001, unit: 's',
+    formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+    getter: (m) => m.compRelease,
+    setter: (m, v) => m.setCompRelease(v),
+  );
+
+  static final compScHpf = ParamSpec<double>(
+    id: 'comp.sc_hpf', section: 'comp', key: 'sc_hpf',
+    type: ParamType.float, defaultValue: 0.0,
+    min: 0.0, max: 1000.0, step: 1.0, unit: 'Hz',
+    formatter: (v) => v <= 0 ? 'Off' : '${v.round()} Hz',
+    getter: (m) => m.compScHpf,
+    setter: (m, v) => m.setCompScHpf(v),
+  );
+  static final compMbEnable = ParamSpec<bool>(
+    id: 'comp.mb_enable', section: 'comp', key: 'mb_enable',
+    type: ParamType.boolean, defaultValue: false,
+    getter: (m) => m.compMultiband,
+    setter: (m, v) => m.setCompMultiband(v),
+  );
+  static final List<ParamSpec> compBandSpecs = [
+    ParamSpec<double>(
+      id: 'comp.band1.threshold', section: 'comp', key: 'band1.threshold',
+      type: ParamType.float, defaultValue: -18.0,
+      min: -48.0, max: 0.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandThresholds[0],
+      setter: (m, v) => m.setCompBandThreshold(0, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band1.ratio', section: 'comp', key: 'band1.ratio',
+      type: ParamType.float, defaultValue: 4.0,
+      min: 1.0, max: 20.0, step: 0.1, unit: '',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandRatios[0],
+      setter: (m, v) => m.setCompBandRatio(0, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band1.knee', section: 'comp', key: 'band1.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[0],
+      setter: (m, v) => m.setCompBandKnee(0, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band1.attack', section: 'comp', key: 'band1.attack',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.001, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandAttacks[0],
+      setter: (m, v) => m.setCompBandAttack(0, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band1.release', section: 'comp', key: 'band1.release',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.02, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandReleases[0],
+      setter: (m, v) => m.setCompBandRelease(0, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band1.enable', section: 'comp', key: 'band1.enable',
+      type: ParamType.boolean, defaultValue: true,
+      getter: (m) => m.compBandEnables[0],
+      setter: (m, v) => m.setCompBandEnabled(0, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band1.solo', section: 'comp', key: 'band1.solo',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandSolos[0],
+      setter: (m, v) => m.setCompBandSolo(0, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band1.mute', section: 'comp', key: 'band1.mute',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandMutes[0],
+      setter: (m, v) => m.setCompBandMute(0, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band2.threshold', section: 'comp', key: 'band2.threshold',
+      type: ParamType.float, defaultValue: -18.0,
+      min: -48.0, max: 0.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandThresholds[1],
+      setter: (m, v) => m.setCompBandThreshold(1, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band2.ratio', section: 'comp', key: 'band2.ratio',
+      type: ParamType.float, defaultValue: 4.0,
+      min: 1.0, max: 20.0, step: 0.1, unit: '',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandRatios[1],
+      setter: (m, v) => m.setCompBandRatio(1, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band2.knee', section: 'comp', key: 'band2.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[1],
+      setter: (m, v) => m.setCompBandKnee(1, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band2.attack', section: 'comp', key: 'band2.attack',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.001, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandAttacks[1],
+      setter: (m, v) => m.setCompBandAttack(1, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band2.release', section: 'comp', key: 'band2.release',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.02, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandReleases[1],
+      setter: (m, v) => m.setCompBandRelease(1, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band2.enable', section: 'comp', key: 'band2.enable',
+      type: ParamType.boolean, defaultValue: true,
+      getter: (m) => m.compBandEnables[1],
+      setter: (m, v) => m.setCompBandEnabled(1, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band2.solo', section: 'comp', key: 'band2.solo',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandSolos[1],
+      setter: (m, v) => m.setCompBandSolo(1, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band2.mute', section: 'comp', key: 'band2.mute',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandMutes[1],
+      setter: (m, v) => m.setCompBandMute(1, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band3.threshold', section: 'comp', key: 'band3.threshold',
+      type: ParamType.float, defaultValue: -18.0,
+      min: -48.0, max: 0.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandThresholds[2],
+      setter: (m, v) => m.setCompBandThreshold(2, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band3.ratio', section: 'comp', key: 'band3.ratio',
+      type: ParamType.float, defaultValue: 4.0,
+      min: 1.0, max: 20.0, step: 0.1, unit: '',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandRatios[2],
+      setter: (m, v) => m.setCompBandRatio(2, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band3.knee', section: 'comp', key: 'band3.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[2],
+      setter: (m, v) => m.setCompBandKnee(2, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band3.attack', section: 'comp', key: 'band3.attack',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.001, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandAttacks[2],
+      setter: (m, v) => m.setCompBandAttack(2, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band3.release', section: 'comp', key: 'band3.release',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.02, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandReleases[2],
+      setter: (m, v) => m.setCompBandRelease(2, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band3.enable', section: 'comp', key: 'band3.enable',
+      type: ParamType.boolean, defaultValue: true,
+      getter: (m) => m.compBandEnables[2],
+      setter: (m, v) => m.setCompBandEnabled(2, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band3.solo', section: 'comp', key: 'band3.solo',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandSolos[2],
+      setter: (m, v) => m.setCompBandSolo(2, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band3.mute', section: 'comp', key: 'band3.mute',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandMutes[2],
+      setter: (m, v) => m.setCompBandMute(2, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band4.threshold', section: 'comp', key: 'band4.threshold',
+      type: ParamType.float, defaultValue: -18.0,
+      min: -48.0, max: 0.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandThresholds[3],
+      setter: (m, v) => m.setCompBandThreshold(3, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band4.ratio', section: 'comp', key: 'band4.ratio',
+      type: ParamType.float, defaultValue: 4.0,
+      min: 1.0, max: 20.0, step: 0.1, unit: '',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandRatios[3],
+      setter: (m, v) => m.setCompBandRatio(3, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band4.knee', section: 'comp', key: 'band4.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[3],
+      setter: (m, v) => m.setCompBandKnee(3, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band4.attack', section: 'comp', key: 'band4.attack',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.001, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandAttacks[3],
+      setter: (m, v) => m.setCompBandAttack(3, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band4.release', section: 'comp', key: 'band4.release',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.02, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandReleases[3],
+      setter: (m, v) => m.setCompBandRelease(3, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band4.enable', section: 'comp', key: 'band4.enable',
+      type: ParamType.boolean, defaultValue: true,
+      getter: (m) => m.compBandEnables[3],
+      setter: (m, v) => m.setCompBandEnabled(3, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band4.solo', section: 'comp', key: 'band4.solo',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandSolos[3],
+      setter: (m, v) => m.setCompBandSolo(3, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band4.mute', section: 'comp', key: 'band4.mute',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandMutes[3],
+      setter: (m, v) => m.setCompBandMute(3, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band5.threshold', section: 'comp', key: 'band5.threshold',
+      type: ParamType.float, defaultValue: -18.0,
+      min: -48.0, max: 0.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandThresholds[4],
+      setter: (m, v) => m.setCompBandThreshold(4, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band5.ratio', section: 'comp', key: 'band5.ratio',
+      type: ParamType.float, defaultValue: 4.0,
+      min: 1.0, max: 20.0, step: 0.1, unit: '',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandRatios[4],
+      setter: (m, v) => m.setCompBandRatio(4, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band5.knee', section: 'comp', key: 'band5.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[4],
+      setter: (m, v) => m.setCompBandKnee(4, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band5.attack', section: 'comp', key: 'band5.attack',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.001, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandAttacks[4],
+      setter: (m, v) => m.setCompBandAttack(4, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band5.release', section: 'comp', key: 'band5.release',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.02, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandReleases[4],
+      setter: (m, v) => m.setCompBandRelease(4, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band5.enable', section: 'comp', key: 'band5.enable',
+      type: ParamType.boolean, defaultValue: true,
+      getter: (m) => m.compBandEnables[4],
+      setter: (m, v) => m.setCompBandEnabled(4, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band5.solo', section: 'comp', key: 'band5.solo',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandSolos[4],
+      setter: (m, v) => m.setCompBandSolo(4, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band5.mute', section: 'comp', key: 'band5.mute',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandMutes[4],
+      setter: (m, v) => m.setCompBandMute(4, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band6.threshold', section: 'comp', key: 'band6.threshold',
+      type: ParamType.float, defaultValue: -18.0,
+      min: -48.0, max: 0.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandThresholds[5],
+      setter: (m, v) => m.setCompBandThreshold(5, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band6.ratio', section: 'comp', key: 'band6.ratio',
+      type: ParamType.float, defaultValue: 4.0,
+      min: 1.0, max: 20.0, step: 0.1, unit: '',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandRatios[5],
+      setter: (m, v) => m.setCompBandRatio(5, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band6.knee', section: 'comp', key: 'band6.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[5],
+      setter: (m, v) => m.setCompBandKnee(5, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band6.attack', section: 'comp', key: 'band6.attack',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.001, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandAttacks[5],
+      setter: (m, v) => m.setCompBandAttack(5, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band6.release', section: 'comp', key: 'band6.release',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.02, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandReleases[5],
+      setter: (m, v) => m.setCompBandRelease(5, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band6.enable', section: 'comp', key: 'band6.enable',
+      type: ParamType.boolean, defaultValue: true,
+      getter: (m) => m.compBandEnables[5],
+      setter: (m, v) => m.setCompBandEnabled(5, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band6.solo', section: 'comp', key: 'band6.solo',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandSolos[5],
+      setter: (m, v) => m.setCompBandSolo(5, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band6.mute', section: 'comp', key: 'band6.mute',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandMutes[5],
+      setter: (m, v) => m.setCompBandMute(5, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band7.threshold', section: 'comp', key: 'band7.threshold',
+      type: ParamType.float, defaultValue: -18.0,
+      min: -48.0, max: 0.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandThresholds[6],
+      setter: (m, v) => m.setCompBandThreshold(6, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band7.ratio', section: 'comp', key: 'band7.ratio',
+      type: ParamType.float, defaultValue: 4.0,
+      min: 1.0, max: 20.0, step: 0.1, unit: '',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandRatios[6],
+      setter: (m, v) => m.setCompBandRatio(6, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band7.knee', section: 'comp', key: 'band7.knee',
+      type: ParamType.float, defaultValue: 0.0,
+      min: 0.0, max: 18.0, step: 0.1, unit: 'dB',
+      formatter: (v) => v.toStringAsFixed(1),
+      getter: (m) => m.compBandKnees[6],
+      setter: (m, v) => m.setCompBandKnee(6, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band7.attack', section: 'comp', key: 'band7.attack',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.001, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandAttacks[6],
+      setter: (m, v) => m.setCompBandAttack(6, v),
+    ),
+    ParamSpec<double>(
+      id: 'comp.band7.release', section: 'comp', key: 'band7.release',
+      type: ParamType.float, defaultValue: 0.14,
+      min: 0.02, max: 0.5, step: 0.001, unit: 's',
+      formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
+      getter: (m) => m.compBandReleases[6],
+      setter: (m, v) => m.setCompBandRelease(6, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band7.enable', section: 'comp', key: 'band7.enable',
+      type: ParamType.boolean, defaultValue: true,
+      getter: (m) => m.compBandEnables[6],
+      setter: (m, v) => m.setCompBandEnabled(6, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band7.solo', section: 'comp', key: 'band7.solo',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandSolos[6],
+      setter: (m, v) => m.setCompBandSolo(6, v),
+    ),
+    ParamSpec<bool>(
+      id: 'comp.band7.mute', section: 'comp', key: 'band7.mute',
+      type: ParamType.boolean, defaultValue: false,
+      getter: (m) => m.compBandMutes[6],
+      setter: (m, v) => m.setCompBandMute(6, v),
+    ),
+  ];
   static final compFreq1 = ParamSpec<double>(
     id: 'comp.freq1', section: 'comp', key: 'freq1',
     type: ParamType.float, defaultValue: 95.0,
-    min: 20.0, max: 20000.0, step: 1.0, unit: '',
+    min: 20.0, max: 20000.0, step: 1.0, unit: 'Hz',
     formatter: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : '${v.toStringAsFixed(0)} Hz',
     getter: (m) => m.compFreqs[0],
     setter: (m, v) => m.setCompFreq(0, v),
@@ -1277,7 +1823,7 @@ abstract final class ParamRegistry {
   static final compFreq2 = ParamSpec<double>(
     id: 'comp.freq2', section: 'comp', key: 'freq2',
     type: ParamType.float, defaultValue: 200.0,
-    min: 20.0, max: 20000.0, step: 1.0, unit: '',
+    min: 20.0, max: 20000.0, step: 1.0, unit: 'Hz',
     formatter: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : '${v.toStringAsFixed(0)} Hz',
     getter: (m) => m.compFreqs[1],
     setter: (m, v) => m.setCompFreq(1, v),
@@ -1285,7 +1831,7 @@ abstract final class ParamRegistry {
   static final compFreq3 = ParamSpec<double>(
     id: 'comp.freq3', section: 'comp', key: 'freq3',
     type: ParamType.float, defaultValue: 400.0,
-    min: 20.0, max: 20000.0, step: 1.0, unit: '',
+    min: 20.0, max: 20000.0, step: 1.0, unit: 'Hz',
     formatter: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : '${v.toStringAsFixed(0)} Hz',
     getter: (m) => m.compFreqs[2],
     setter: (m, v) => m.setCompFreq(2, v),
@@ -1293,7 +1839,7 @@ abstract final class ParamRegistry {
   static final compFreq4 = ParamSpec<double>(
     id: 'comp.freq4', section: 'comp', key: 'freq4',
     type: ParamType.float, defaultValue: 800.0,
-    min: 20.0, max: 20000.0, step: 1.0, unit: '',
+    min: 20.0, max: 20000.0, step: 1.0, unit: 'Hz',
     formatter: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : '${v.toStringAsFixed(0)} Hz',
     getter: (m) => m.compFreqs[3],
     setter: (m, v) => m.setCompFreq(3, v),
@@ -1301,7 +1847,7 @@ abstract final class ParamRegistry {
   static final compFreq5 = ParamSpec<double>(
     id: 'comp.freq5', section: 'comp', key: 'freq5',
     type: ParamType.float, defaultValue: 1600.0,
-    min: 20.0, max: 20000.0, step: 1.0, unit: '',
+    min: 20.0, max: 20000.0, step: 1.0, unit: 'Hz',
     formatter: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : '${v.toStringAsFixed(0)} Hz',
     getter: (m) => m.compFreqs[4],
     setter: (m, v) => m.setCompFreq(4, v),
@@ -1309,7 +1855,7 @@ abstract final class ParamRegistry {
   static final compFreq6 = ParamSpec<double>(
     id: 'comp.freq6', section: 'comp', key: 'freq6',
     type: ParamType.float, defaultValue: 3400.0,
-    min: 20.0, max: 20000.0, step: 1.0, unit: '',
+    min: 20.0, max: 20000.0, step: 1.0, unit: 'Hz',
     formatter: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : '${v.toStringAsFixed(0)} Hz',
     getter: (m) => m.compFreqs[5],
     setter: (m, v) => m.setCompFreq(5, v),
@@ -1317,7 +1863,7 @@ abstract final class ParamRegistry {
   static final compFreq7 = ParamSpec<double>(
     id: 'comp.freq7', section: 'comp', key: 'freq7',
     type: ParamType.float, defaultValue: 7500.0,
-    min: 20.0, max: 20000.0, step: 1.0, unit: '',
+    min: 20.0, max: 20000.0, step: 1.0, unit: 'Hz',
     formatter: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : '${v.toStringAsFixed(0)} Hz',
     getter: (m) => m.compFreqs[6],
     setter: (m, v) => m.setCompFreq(6, v),
@@ -1985,8 +2531,11 @@ abstract final class ParamRegistry {
       specs: [
         spatialStyle, spatialRoom, spatialWidth, spatialCenter,
         spatialOutGain, spatialAutoGain, spatialMix, spatialElevation,
-        spatialBinaural,
-        spatialHeadAzim, spatialHeadTrack, spatialEnable,
+        spatialBinaural, spatialOutput,
+        spatialHeadAzim, spatialHeadTrack,
+        spatialHeadPitch, spatialHeadRoll, spatialDistance,
+        spatialLateSend, spatialHrtf, channelsLayout,
+        spatialMotion, spatialMotionSpeed, spatialEnable,
       ],
     ),
     // 10. 噪声门
@@ -2001,7 +2550,7 @@ abstract final class ParamRegistry {
     // 11. 齿音消除
     ParamSection(
       name: 'deesser',
-      specs: [deesserFreq, deesserAmount, deesserEnable],
+      specs: [deesserFreq, deesserAmount, deesserEnable, deesserChannels],
     ),
     // 12. 动态均衡
     ParamSection(
@@ -2041,7 +2590,9 @@ abstract final class ParamRegistry {
     ParamSection(
       name: 'comp',
       specs: [
-        compThreshold, compRatio,
+        compThreshold, compRatio, compKnee, compMix, compAttack, compRelease,
+        compScHpf,
+        compMbEnable, ...compBandSpecs,
         compTimeconstant, compGranularity, compTfresolution,
         compAutoGain, compOutputGain, compMode, compEnable, compChannels,
         ...compFreqs, ...compGains, // B2：14 动态段注册进预设系统（真实驱动引擎）

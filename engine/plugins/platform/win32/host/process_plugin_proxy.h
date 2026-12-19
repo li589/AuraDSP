@@ -32,6 +32,9 @@ public:
         return m_failed.load(std::memory_order_acquire);
     }
     void setBypass(bool bypass) override;
+    /* T6：代理的音频门控就是本地 m_bypassed（store 即生效）；远端生命周期
+     * 是 fire-and-forget、无回执，不在本槽 readiness 里假装已知。 */
+    bool bypassApplied() const override { return true; }
     uint32_t getLatency() const override;
     const PluginMetadata& getMetadata() const override;
     PluginBusInfo busInfo() const override { return m_busInfo; }

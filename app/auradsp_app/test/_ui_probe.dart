@@ -188,12 +188,22 @@ Future<void> ensureAuraTestPage(
 ///
 /// 只比中心点与宽高，不逐边比较：布局的左右留白会随尺寸变化，逐边比
 /// 会过度约束。中心 + 尺寸足以发现「控件挪到别处」或「被压扁」。
+///
+/// [expectedWidthPx] —— 录制当时控件的**绝对像素宽度**（2026-12-16 新增）。
+///
+/// 为什么需要它：控件几何可能随**前序步骤改变的状态**变化。典型例子是
+/// 导航轨折叠（`shell.railToggle`）：折叠前 `railNav.effects` 宽 184px，
+/// 折叠后只有 64px，中心点也随之左移。采集器记录的 `rel` 是「录制那一刻
+/// 的比例值」，回放时如果状态已变，中心点断言会给出「横向偏移超限」这种
+/// 误导性错误。传入 `expectedWidthPx` 后，先比对宽度：宽度明显不符即视为
+/// 「布局状态与录制不同」，改用宽度相符的提示，避免把状态差异报成错位。
 void expectRelRect(
   WidgetTester tester,
   Finder finder,
   Rect expected, {
   double tolerance = 0.02,
   String toleranceKind = 'rel',
+  double? expectedWidthPx,
   String? reason,
 }) {
   expect(finder, findsOneWidget, reason: reason);
@@ -207,6 +217,22 @@ void expectRelRect(
   final expCenter = Offset(expLeft + expW / 2, expTop + expH / 2);
 
   final allowed = toleranceKind == 'px' ? tolerance : tolerance * vp.width;
+
+  // 2026-12-16：先用录制的绝对宽度判断「布局状态是否与录制一致」。
+  // 宽度对不上说明前序步骤把布局改了（如导航轨折叠），此时中心点断言
+  // 报「偏移超限」是误导——按更清晰的理由失败。
+  if (expectedWidthPx != null && expectedWidthPx > 0) {
+    final widthGap = (actual.width - expectedWidthPx).abs();
+    if (widthGap > allowed * 2) {
+      final suffix = reason == null ? '' : '（$reason）';
+      fail('控件宽度与录制不符（布局状态被前序步骤改变）：'
+          '录制宽 ${expectedWidthPx.toStringAsFixed(1)}px / 实测宽 '
+          '${actual.width.toStringAsFixed(1)}px，差 '
+          '${widthGap.toStringAsFixed(1)}px > 容差 '
+          '${(allowed * 2).toStringAsFixed(1)}px。$suffix');
+    }
+  }
+
   final dx = (actual.center.dx - expCenter.dx).abs();
   final dy = (actual.center.dy - expCenter.dy).abs();
   final dw = (actual.width - expW).abs();
@@ -227,6 +253,36 @@ void expectRelRect(
 }
 
 /// 按控件内的相对锚点点击。
+///
+/// 把页面主滚动设到 [offset] 像素（2026-12-16 滚动回放）。
+///
+/// 为什么需要：`DebugTrace.scroll` 记录了每次滚动停止时的 offset——
+/// 滚动后所有控件的 `geo.rect` 都变成「滚动后的坐标」。回放时若不先
+/// 重现这个滚动，后续每个 `expectRelRect` 都会错位那个滚动量。
+///
+/// 找的是 **PageScaffold 的页面主滚动**：垂直、`maxScrollExtent > 0` 的
+/// `Scrollable`（跳过横向的与嵌套的 ScrollTrap 列表）。找不到就静默
+/// 跳过（该页可能内容不足一屏、本来就滚不动）。
+Future<void> applyPageScroll(WidgetTester tester, double offset) async {
+  final scrollables = find.byType(Scrollable);
+  for (final e in scrollables.evaluate()) {
+    final state = (e as StatefulElement).state;
+    if (state is! ScrollableState) continue;
+    final pos = state.position;
+    if (pos.axisDirection != AxisDirection.down &&
+        pos.axisDirection != AxisDirection.up) {
+      continue;
+    }
+    if (pos.maxScrollExtent <= 0) continue;
+    pos.jumpTo(offset.clamp(0.0, pos.maxScrollExtent));
+    await tester.pumpAndSettle();
+    return;
+  }
+  // 页面没有可滚动的 Scrollable：记录说滚了，但当前没得滚（内容变了）。
+  // 不抛错——滚动本身是“附加状态”，不该让整套回放红掉。
+}
+
+/// 按控件内的相对锚点点击（不走 `tapControl` 的中心）。
 ///
 /// 为什么不用 `tester.tap(finder)`：那个点中心。滑块、进度条这类控件，
 /// 点左侧还是右侧得到的值完全不同——录制时点哪就要点哪，否则回放产生

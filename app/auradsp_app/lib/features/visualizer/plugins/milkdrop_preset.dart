@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import '../../../core/error_sink.dart';
 import '../../../core/io/resource_gate.dart';
+import '../../../platform/platform_profile.dart';
 
 /// Structured metadata for a Winamp MilkDrop 2 (.milk) preset
 class MilkdropPreset {
@@ -704,7 +705,7 @@ class MilkdropLibraryScan {
 
 String _comparisonPath(String path) {
   var normalized = path.replaceAll('\\', '/');
-  if (Platform.isWindows) normalized = normalized.toLowerCase();
+  if (PlatformProfile.isWindows) normalized = normalized.toLowerCase();
   while (normalized.length > 1 && normalized.endsWith('/')) {
     normalized = normalized.substring(0, normalized.length - 1);
   }
@@ -750,7 +751,7 @@ Set<String> _findSupersededLegacyCopies(
     final parts = rel.split('/');
     final hasCategory = parts.length > 1;
     var legacyKey = rel;
-    if (Platform.isWindows) legacyKey = legacyKey.toLowerCase();
+    if (PlatformProfile.isWindows) legacyKey = legacyKey.toLowerCase();
     final isManagedLegacy =
         hasCategory &&
         MilkdropPreset._legacyManagedAssetPaths.contains(legacyKey);

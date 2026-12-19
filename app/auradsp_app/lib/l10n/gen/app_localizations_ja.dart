@@ -97,6 +97,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get routingPresetSurround => 'サラウンド';
 
   @override
+  String get routingPresetHeight => '高さのみ';
+
+  @override
   String get channelCount => 'チャンネル数';
 
   @override
@@ -340,7 +343,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gateHintRelease => 'ホールド後に減衰下限まで滑らかに閉じる時間。長いほど自然なフェードになります。';
 
   @override
-  String get gateHintSidechain => 'サイドチェーンのデエッサーと、ゲート出力のラウドネス自動補正。';
+  String get gateHintSidechain => 'ゲート出力のラウドネス自動補正。';
 
   @override
   String get gateHintDeess => '歯擦音（s/sh/ch）を動的に抑え、低域の豊かさは保ちます。';
@@ -365,12 +368,124 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compRatio => 'レシオ';
 
   @override
-  String get compHintRatio =>
-      'レシオ 4.0 は、しきい値を超えた 4 dB ごとに出力が 1 dB しか増えないことを意味します。値が大きいほど強く圧縮され（10 はほぼリミッター）、小さいほどダイナミクスが保たれます。';
+  String get compKnee => 'ニー';
 
   @override
-  String get compHintRelease =>
-      '圧縮とエンベロープ追従のリリース時間。短いとトランジェントが強調され、長いと滑らかで透明感が出ます。';
+  String get compHintKnee => '0 = ハードニー。大きくするとしきい値付近の圧縮が滑らかになります。';
+
+  @override
+  String get compAttack => 'アタック';
+
+  @override
+  String get compHintAttack => '圧縮が効き始める速さ。短いほどトランジェントを捉え、長いと衝撃を逃します。';
+
+  @override
+  String get compRelease => 'リリース';
+
+  @override
+  String get compModeClassic => 'クラシック';
+
+  @override
+  String get compMode => 'モード';
+
+  @override
+  String get compModeHint =>
+      'クラシックは全体設定を1組使い、クロスオーバーは1–7バンドを個別に設定します。しきい値は圧縮の開始点、レシオは圧縮の強さ、アタックとリリースは応答速度を決めます。';
+
+  @override
+  String get compBandSection => 'バンド';
+
+  @override
+  String get compBandFrequency => '周波数';
+
+  @override
+  String get compHintBandFrequency => 'このバンドの周波数位置。隣接バンドは順序を保つよう調整されます。';
+
+  @override
+  String get compModeCrossover => 'クロスオーバー';
+
+  @override
+  String get compGlobalGroup => 'グローバル';
+
+  @override
+  String get compAdvanced => '詳細';
+
+  @override
+  String get compAutoGainCard => 'オートゲイン';
+
+  @override
+  String get compChannelRoutingCard => 'チャンネルルーティング';
+
+  @override
+  String get compChannelMode => 'ルーティングモード';
+
+  @override
+  String get compChannelModeChannel => 'チャンネル単位';
+
+  @override
+  String get compChannelModePair => 'ペア単位';
+
+  @override
+  String get compScHpf => 'サイドチェーン HPF';
+
+  @override
+  String get compHintScHpf => '検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。';
+
+  @override
+  String get compQuickHintMultiband =>
+      'マルチバンド：各バンドの threshold/ratio/attack/release を使用。knee/Mix/出力は全体設定です。';
+
+  @override
+  String compMultibandSummary(int n) {
+    return 'マルチバンド · $n バンド有効';
+  }
+
+  @override
+  String get compMultibandCardHint =>
+      'マルチバンドでは全体の threshold/ratio/attack/release は使用しません。Expert で各バンドを調整してください。';
+
+  @override
+  String get compMultiband => 'マルチバンド圧縮';
+
+  @override
+  String get compMultibandUnsupported =>
+      'Android のシステム音声では真のマルチバンドは未対応です。デスクトップ/Windows で使用してください。';
+
+  @override
+  String compBandLabel(int n) {
+    return 'バンド $n';
+  }
+
+  @override
+  String get compBandEnable => '有効';
+
+  @override
+  String get compBandSolo => 'ソロ';
+
+  @override
+  String get compBandMute => 'ミュート';
+
+  @override
+  String get compBandWeightIgnored =>
+      'マルチバンドモードは各バンドの独立パラメータを使用し、単段のスペクトル重みグラフは非表示です。';
+
+  @override
+  String get compMix => 'ミックス';
+
+  @override
+  String get compHintMix => '100% は全ウェット（圧縮後の音のみ）。下げると原音を混ぜてパラレル圧縮になります。';
+
+  @override
+  String get compHintRatio =>
+      'レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールし、メインカードは平均重みでの実効レシオを表示します。';
+
+  @override
+  String compRatioEffective(String effective, String ratio, String weight) {
+    return '実効レシオ $effective:1（全体 $ratio:1 × 7 バンド平均重み $weight。負は圧縮、正は拡張）';
+  }
+
+  @override
+  String get compHintRelease => '圧縮後の回復速度。短いほど俊敏でトランジェントが強調され、長いほど滑らかで透明感が出ます。';
 
   @override
   String get compHintBandwidth =>
@@ -384,7 +499,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compBandsTitle => '帯域別ダイナミクス微調整（7 バンド）';
 
   @override
-  String get compHintBands => '7 バンドそれぞれの中心周波数と圧縮/拡張量を設定（負＝圧縮、正＝拡張）。';
+  String get compHintBands =>
+      '7 バンドごとに中心周波数と圧縮/拡張の重みを設定できます。重みは全体の threshold/ratio による圧縮量を掛け算し、バンド固有のしきい値は作りません（負は圧縮、正は拡張）。';
 
   @override
   String get compBandsFlatWarning => '全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。';
@@ -788,20 +904,22 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get spatialHintRoom => '仮想空間の反射量。大きいほど奥深く豊かな空間感になります。';
+  String get spatialHintRoom =>
+      '仮想音響室の早期反射量。大きいほど反射が遅く空間が広がります。後期残響はリバーブカードが担当します。';
 
   @override
-  String get spatialHintWidth => 'バイノーラルの広がりと仮想スピーカー間隔を拡大。適度な設定で豊かさを保ちます。';
+  String get spatialHintWidth =>
+      '仮想音源の広がり（ステレオ仮想化・マルチチャンネル両耳・高さ層に適用）。中程度が自然です。';
 
   @override
   String get spatialHintFocus => 'センターの声の結像を制御。適度に上げるとボーカルが明瞭に中央へ。';
 
   @override
-  String get spatialHintGain => '自動等エネルギー正規化後の出力ゲイン微調整（-12〜+6 dB）。';
+  String get spatialHintGain => '静的等エネルギー正規化に基づく出力ゲイン微調整（-12〜+6 dB）。';
 
   @override
   String get spatialHintLoudness =>
-      '等ラウドネス自動バランス。スピーカー上混のエネルギー増加を打ち消し、スライダーが音量つまみになるのを防ぎます。';
+      '任意の自動ゲイン（既定オフ）：本コンポーネントの入出力 RMS をゆっくり平衡し、空間化で全体音量が変わるのを防ぎます。測定級の等ラウドネス校正ではありません。';
 
   @override
   String get stereoHintWidth => 'ステレオ像の広がり。適度でスピーカーのような抜け、強すぎるとセンターが薄れます。';
@@ -1228,6 +1346,19 @@ class AppLocalizationsJa extends AppLocalizations {
   String get channelsDiscrete => 'チャンネル別処理';
 
   @override
+  String get channelLayout => '8ch レイアウト';
+
+  @override
+  String get channelLayoutLegacy => '7.1（従来）';
+
+  @override
+  String get channelLayout512 => '5.1.2（高さ）';
+
+  @override
+  String get channelLayoutHint =>
+      '5.1.2 は 8ch のスロット 6/7 を TFL/TFR 高さチャンネルとして扱います（両耳レンダリングに高さ手がかりを追加）。ディスクリートモード専用。';
+
+  @override
   String get channelPhaseA =>
       'マルチチャンネル処理方針：マトリックス＝ステレオに折り畳んで処理し、アップミックスで復元（LFE はスルー）。ディスクリート＝全チャンネルを独立処理。バイノーラル仮想サラウンド有効時はそちらが優先されます。';
 
@@ -1400,6 +1531,17 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get asioDriverChannelsFailed =>
       'ASIO ドライバーのチャンネル数の保存に失敗しました（レジストリ書き込み失敗）';
+
+  @override
+  String asioVirtualPendingHint(int n) {
+    return 'ドライバの確認待ち：$n ch を要求済み。DAW を再起動するかドライバを再読み込みすると確定します';
+  }
+
+  @override
+  String get asioVirtualRecheck => '再確認';
+
+  @override
+  String get asioVirtualRecheckSent => '要求を再送信しました。ドライバの確認を待っています';
 
   @override
   String get vaioDriverCardTitle => 'AuraVAIO 仮想オーディオドライバ';
@@ -2206,13 +2348,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpApoOpenFile => '.txt ファイルを開く';
 
   @override
+  String get lpApoImportFile => 'APOファイルをインポート';
+
+  @override
   String get lpApoPasteHint => 'ここにEqualizerAPO設定テキストを貼り付けます...';
 
   @override
-  String get lpApoSwapChannels => 'チャンネル入替 (L ↔ R)';
+  String get lpApoSwapChannels => 'チャンネル入替';
 
   @override
-  String get lpApoInvertPolarity => '極性反転 (位相 180°)';
+  String get lpApoInvertPolarity => '極性反転';
 
   @override
   String lpApoFiltersDetected(int n) {
@@ -2637,7 +2782,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get stFilter => 'フィルター';
 
   @override
-  String get filterHint => 'ゲート直後の整形：HP でローカット、LP/BP は用途別';
+  String get filterHint => 'チェーン先頭の整形：HP でローカット、LP/BP は用途別';
 
   @override
   String get filterType => '種類';
@@ -2658,7 +2803,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get filterQ => 'Q 値';
 
   @override
-  String get gateHint => 'チェーン先頭：閾値以下の背景ノイズをゲート、attack/release でエッジ整形';
+  String get gateHint =>
+      'フィルターとデエッサーの後の3段目：閾値以下の背景ノイズをゲート、attack/release でエッジ整形';
 
   @override
   String get gateThreshold => '閾値';
@@ -2774,7 +2920,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      'HRTF 空間音響モデルと初期反射アルゴリズムに基づき、ヘッドホン上でリアルなマルチスピーカー試聴室の広大な音場と定位感を再現します。';
+      'パラメトリック HRTF と早期反射による仮想ステージ。ユーザー HRIR、5.1.2 高さチャンネル、頭部追従、3D 周回に対応。後期残響はリバーブカードが担当します。';
 
   @override
   String get spatialStyle => 'スタイル';
@@ -2820,27 +2966,161 @@ class AppLocalizationsJa extends AppLocalizations {
   String get spatialElevation => '高さ';
 
   @override
-  String get spatialElevationInfo => '仮想ステージの仰角。正で音像が上がり、負で下がる';
+  String get spatialElevationInfo =>
+      '全仮想音源（5.1.2 の TFL/TFR を含む）と耳介フィルタに適用する高さ手がかり。';
 
   @override
   String get spatialBinaural => 'マルチチャンネル両耳';
 
   @override
   String get spatialBinauralInfo =>
-      '4/5.1/7.1 を両耳ステレオへレンダリング（ヘッドホン）。出力は FL/FR のみ、他チャンネルは無音。有効中は設定画面の「チャンネルモード」を接管（当該設定は無効）';
+      'ヘッドホン出力先では 4/5.1/6.1/7.1/5.1.2 の全チャンネルを両耳ステレオへレンダリング（出力は FL/FR、LFE はローパスで混合、他は個別出力なし）し、「チャンネルモード」を接管します。スピーカー出力先では本スイッチは無効で、物理マルチチャンネル出力を維持します。';
 
   @override
-  String get spatialHeadTrack => '頭部追従';
+  String get spatialOutput => '出力先';
+
+  @override
+  String get spatialOutputInfo =>
+      'レンダリング経路を選択します。ヘッドホン：マルチチャンネル両耳を許可。スピーカー：物理マルチチャンネル出力を維持し両耳スイッチを無視。自動：従来動作（経路不変）。';
+
+  @override
+  String get spatialOutputAuto => '自動';
+
+  @override
+  String get spatialOutputHeadphones => 'ヘッドホン';
+
+  @override
+  String get spatialOutputSpeakers => 'スピーカー';
+
+  @override
+  String get spatialBinauralUnavailable =>
+      'マルチチャンネル両耳は出力先がヘッドホンかつ動作チャンネルが 4 以上でのみ有効です。スピーカー出力先では物理出力を維持します。';
+
+  @override
+  String get spatialHintBinauralAll =>
+      '両耳レンダリング：全入力チャンネルを HRTF/ルームで FL/FR の両耳出力へ合成（LFE はローパスで混合）。';
+
+  @override
+  String get spatialHintMatrixPath =>
+      'マトリクス経路：ステレオへ折り畳みます。ヘッドホン出力先では折り畳み後の L/R に作用し、スピーカー出力先では仮想化をスキップします。';
+
+  @override
+  String get spatialMotion => '音像モーション';
+
+  @override
+  String get spatialMotionInfo =>
+      'なし=正面固定、頭部追従=頭部姿勢/トラッカーで音場を回転、3D 周回=エンジンが設定速度で音像を自動回転。';
+
+  @override
+  String get spatialMotionNone => 'なし';
+
+  @override
+  String get spatialMotionHead => '頭部追従';
+
+  @override
+  String get spatialMotionOrbit => '3D 周回';
+
+  @override
+  String get spatialMotionNoneInfo => '音像は正面に固定され、頭部や時間に追従しません。';
+
+  @override
+  String get spatialMotionSpeed => '周回速度';
+
+  @override
+  String get spatialMotionSpeedInfo => '3D 周回の角速度（°/s）。0 で静止、負値で逆回転。';
+
+  @override
+  String get spatialMotionDirection => '回転方向';
+
+  @override
+  String get spatialMotionCw => '時計回り';
+
+  @override
+  String get spatialMotionCcw => '反時計回り';
+
+  @override
+  String get spatialMotionOrbitInfo =>
+      '方位回転に ±18° の仰角揺れを加え、外部トラッカーなしで立体周回を作ります。';
+
+  @override
+  String get spatialHeadTrack => '自動追従';
 
   @override
   String get spatialHeadTrackInfo =>
-      'OpenTrack UDP（ポート 4242）の頭部方位を受信。オフ時は手動角度を使用';
+      'OpenTrack UDP の姿勢を受信（ポートは入力欄で変更可）。データがない間は 0° を保持。オフ時は手動角度。';
 
   @override
-  String get spatialHeadAzim => '頭部方位';
+  String get spatialHeadAzim => '水平角度';
 
   @override
-  String get spatialHeadAzimInfo => '手動のヨー角。頭部追従オン時は外部データで上書き';
+  String get spatialHeadAzimInfo => '手動ヨー角。自動追従オン時は外部データで上書き。';
+
+  @override
+  String get spatialHeadPitch => '垂直角度';
+
+  @override
+  String get spatialHeadPitchInfo => '手動ピッチ角（2 自由度目）。自動追従オン時は外部データで上書き。';
+
+  @override
+  String get spatialHeadPort => 'ポート';
+
+  @override
+  String get spatialHeadNoData => '自動追従中にデータがない場合、頭部は 0° を保持し、スライダーは操作できません。';
+
+  @override
+  String get spatialHeadRoll => '頭部ロール';
+
+  @override
+  String get spatialHeadRollInfo =>
+      '頭部のロール角。両耳ゲインの傾きとして近似し、OpenTrack 6DoF データで上書きされます。';
+
+  @override
+  String get spatialHeadRecenter => '頭部をリセンター';
+
+  @override
+  String get spatialDistance => '音源距離';
+
+  @override
+  String get spatialDistanceInfo =>
+      '仮想音源の距離/空気吸収：0% で従来動作。値を上げると直接音が減衰し、距離に応じて高域が暗くなります。';
+
+  @override
+  String get spatialLateSend => '空間リバーブ送量';
+
+  @override
+  String get spatialLateSendInfo =>
+      '空間コンポーネント内蔵の両耳後期リバーブ送量（リバーブカードとは独立）。0% でオフ。ヘッドホンの外化感と余韻を補います。';
+
+  @override
+  String get spatialHrtfTitle => 'ユーザー HRIR';
+
+  @override
+  String get spatialHrtfImportTitle => 'HRIR フォルダを選択（manifest.json を含む）';
+
+  @override
+  String get spatialHrtfImport => 'HRIR をインポート';
+
+  @override
+  String get spatialHrtfClear => '削除';
+
+  @override
+  String get spatialHrtfHint =>
+      'manifest.json と方向別 WAV を含むフォルダを選択してください。第三者 HRIR は同梱しません。';
+
+  @override
+  String spatialHrtfLoaded(String name, int count, int taps) {
+    return '$name · $count 方向 · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfError => 'HRIR エラー';
+
+  @override
+  String get spatialHrtfUse => 'インポート HRIR を使用';
+
+  @override
+  String get spatialHrtfUseInfo =>
+      'インポートした HRIR でパラメトリック HRTF を置換します。profile がない場合は自動フォールバックします。';
 
   @override
   String get src51Fold => 'ミックスダウン';
@@ -3350,7 +3630,13 @@ class AppLocalizationsJa extends AppLocalizations {
       '突発的な大音量を抑え、微弱な音のディテールを持ち上げて音圧を均一化します。右側のメーターはリアルタイムのゲインリダクション（GR）を表示します。';
 
   @override
-  String get compTimeconstant => '時定数';
+  String get compTimeconstant => '応答/回復時間';
+
+  @override
+  String get compExpert => 'Expert / エンジン解析';
+
+  @override
+  String get compQuickHint => 'Threshold は圧縮開始点、Ratio は圧縮の強さ、応答時間は回復の速さを決めます。';
 
   @override
   String get compGranularity => '粒度';
@@ -3413,7 +3699,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compTfresZeroLatency => 'ゼロレイテンシ (全サンプルレート)';
 
   @override
-  String get compMultibandFineTune => 'マルチバンド微調整';
+  String get compMultibandFineTune => 'バンド重み（スペクトル圧縮）';
+
+  @override
+  String compBandEffectiveRange(
+    String minRatio,
+    String maxRatio,
+    String ratio,
+  ) {
+    return '各バンドの実効レシオ $minRatio:1 – $maxRatio:1（全体 $ratio:1 × 各バンド重み）';
+  }
 
   @override
   String get compFreeFrequency => '周波数を自由調整';
@@ -3882,7 +4177,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get pluginProbeTimeoutBody =>
-      'このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（ホストが応答しなくなる場合がありますが、他のプラグインには影響しません）';
+      'このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（共有プラグインホストが応答しなくなり、そのホスト上の他のプラグインがバイパスされる可能性があります）';
 
   @override
   String get pluginProbeTimeoutRetry => 'それでも試す';
@@ -3902,6 +4197,16 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String presetOverwritten(String name) {
     return '同名のプリセット「$name」を上書きしました';
+  }
+
+  @override
+  String presetSavedAs(Object name) {
+    return '「$name」として保存しました（工場プリセットと同名のため自動改名）';
+  }
+
+  @override
+  String presetPartialApplied(Object name) {
+    return 'プリセット「$name」は一部のみ適用されました：現在のモードで未対応のエフェクトは変更されていません';
   }
 
   @override
@@ -4982,7 +5287,10 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get fxSpatialEqLoudness => '等ラウドネス校正済み';
+  String get fxSpatialEqLoudness => '静的エネルギー正規';
+
+  @override
+  String get fxSpatialOnlyFront => 'FL/FR のみ';
 
   @override
   String fxTubeTransfer(String style) {
@@ -5142,7 +5450,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get setUxConfirmResetBody =>
-      'すべての設定が初期値に戻り、現在の設定は上書きされます。元に戻せません。プリセットとプラグインファイルには影響しません。';
+      'エフェクトパラメータは直ちに初期値へ戻り、オーディオモードとデバイスルーティングは次回起動時に反映されます。現在の設定は上書きされ、元に戻せません。プリセットとプラグインファイルには影響しません。';
 
   @override
   String get setUxConfirmClearTitle => 'セッション記憶を消去しますか？';

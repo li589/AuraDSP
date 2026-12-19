@@ -244,6 +244,10 @@
 - 影响：若确为同进程，一次深扫查询崩溃/超时杀掉宿主，全部活动远程槽陪葬——与「预检崩了只有宿主死」的隔离叙事不符（死的是共享宿主）。
 - 建议：先核 client 侧；若同进程，扫描/预检用独立 client 实例。
 - 需裁定：是（是否接受共享宿主代价）
+- **【2026-12-17 已完成 T8/A】** 扫描/预检改走独立 `ensureScanClient`
+  （`m_scanClient`/`m_scanClientX86`，懒创建、按位数复用、死亡重建）；扫描超时只杀扫描宿主，
+  已挂槽宿主不受影响。源码契约 `smoke_plugin_scan_host_isolation` 钉住分派。残余：
+  无挂起插件夹具，未做真实“超时杀扫描宿主”行为注入。
 
 ### PLG-29 [中] bundle 内二进制挑选不确定/可挑错
 - 位置：engine/plugins/driver/plugin_bundle.cpp:13-17,28-41,43-80；engine/plugins/driver/plugin_bundle.h:8-10（注释仍只写 Windows 目录）

@@ -1686,6 +1686,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iCh = idp('channels.mode');
             final iChCount = idp(ParamId.channelsCount);
             final iChCountMode = idp(ParamId.channelsCountMode);
+            final iChLayout = idp(ParamId.channelsLayout);
             final iLpEn = idp('liveprog.enable'),
                 iLpSt = idp('liveprog.status');
             final iLpMcEn = idp('liveprogmc.enable'),
@@ -1733,8 +1734,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iSpM = idp(ParamId.spatialMix);
             final iSpEl = idp(ParamId.spatialElevation);
             final iSpBi = idp(ParamId.spatialBinaural);
+            final iSpO = idp(ParamId.spatialOutput);
             final iSpH = idp(ParamId.spatialHeadAzim),
                 iSpT = idp(ParamId.spatialHeadTrack);
+            final iSpPi = idp(ParamId.spatialHeadPitch),
+                iSpRo = idp(ParamId.spatialHeadRoll),
+                iSpDi = idp(ParamId.spatialDistance),
+                iSpLs = idp(ParamId.spatialLateSend),
+                iSpHt = idp(ParamId.spatialHrtf),
+                iSpMo = idp(ParamId.spatialMotion),
+                iSpMs = idp(ParamId.spatialMotionSpeed);
             final iExE = idp(ParamId.exciterEnable),
                 iExA = idp(ParamId.exciterAmount),
                 iExF = idp(ParamId.exciterHifreq);
@@ -1768,7 +1777,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iGtG = idp(ParamId.gateAutoGain);
             final iDsE = idp(ParamId.deesserEnable),
                 iDsF = idp(ParamId.deesserFreq),
-                iDsA = idp(ParamId.deesserAmount);
+                iDsA = idp(ParamId.deesserAmount),
+                iDsC = idp(ParamId.deesserChannels);
             // 全参数动态EQ
             final iDyE = idp(ParamId.dyneqEnable),
                 iDyA = idp(ParamId.dyneqAttack),
@@ -1816,6 +1826,20 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 iCpR = idp(ParamId.compTfresolution);
             final iCpTh = idp(ParamId.compThreshold),
                 iCpRa = idp(ParamId.compRatio);
+            final iCpK = idp(ParamId.compKnee),
+                iCpM = idp(ParamId.compMix),
+                iCpA = idp(ParamId.compAttack),
+                iCpRel = idp(ParamId.compRelease),
+                iCpSc = idp(ParamId.compScHpf);
+            final iMb = idp('comp.mb_enable');
+            final iBT = List.generate(7, (i) => idp('comp.band${i + 1}.threshold'));
+            final iBR = List.generate(7, (i) => idp('comp.band${i + 1}.ratio'));
+            final iBK = List.generate(7, (i) => idp('comp.band${i + 1}.knee'));
+            final iBA = List.generate(7, (i) => idp('comp.band${i + 1}.attack'));
+            final iBRel = List.generate(7, (i) => idp('comp.band${i + 1}.release'));
+            final iBE = List.generate(7, (i) => idp('comp.band${i + 1}.enable'));
+            final iBS = List.generate(7, (i) => idp('comp.band${i + 1}.solo'));
+            final iBM = List.generate(7, (i) => idp('comp.band${i + 1}.mute'));
             final iCpF = List.generate(7, (i) => idp('comp.freq${i + 1}'));
             final iCpGn = List.generate(7, (i) => idp('comp.gain${i + 1}'));
             final iArbE = idp(ParamId.arbmagEnable),
@@ -1935,6 +1959,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'channelsMode': rdInt(iCh) ?? 0,
                 'channelsCount': rdInt(iChCount) ?? 2,
                 'channelsCountMode': rdInt(iChCountMode) ?? 0,
+                'channelsLayout': rdInt(iChLayout) ?? 0,
                 'lpEnable': rdInt(iLpEn) ?? 0,
                 'lpStatus': rdInt(iLpSt) ?? 0,
                 'lpMcEnable': rdInt(iLpMcEn) ?? 0,
@@ -1983,8 +2008,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'spatialMix': rdFloat(iSpM) ?? 1.0,
                 'spatialElevation': rdFloat(iSpEl) ?? 0.0,
                 'spatialBinaural': rdInt(iSpBi) ?? 0,
+                'spatialOutput': rdInt(iSpO) ?? 0,
                 'spatialHeadAzim': rdFloat(iSpH) ?? 0.0,
                 'spatialHeadTrack': rdInt(iSpT) ?? 0,
+                'spatialHeadPitch': rdFloat(iSpPi) ?? 0.0,
+                'spatialHeadRoll': rdFloat(iSpRo) ?? 0.0,
+                'spatialDistance': rdFloat(iSpDi) ?? 0.0,
+                'spatialLateSend': rdFloat(iSpLs) ?? 0.0,
+                'spatialHrtf': rdInt(iSpHt) ?? 0,
+                'spatialMotion': rdInt(iSpMo) ?? 0,
+                'spatialMotionSpeed': rdFloat(iSpMs) ?? 30.0,
                 'exciterEnable': rdInt(iExE) ?? 0,
                 'exciterAmount': rdFloat(iExA) ?? 0.3,
                 'exciterHifreq': rdFloat(iExF) ?? 5000.0,
@@ -2018,6 +2051,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'deesserEnable': rdInt(iDsE) ?? 0,
                 'deesserFreq': rdFloat(iDsF) ?? 6000.0,
                 'deesserAmount': rdFloat(iDsA) ?? 0.5,
+                'deesserChannels': rdInt(iDsC) ?? 0xFF,
                 'dyneqEnable': rdInt(iDyE) ?? 0,
                 'dyneqAttack': rdFloat(iDyA) ?? 2.0,
                 'dyneqRelease': rdFloat(iDyR) ?? 120.0,
@@ -2067,6 +2101,36 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'compTfresolution': rdInt(iCpR) ?? 1,
                 'compThreshold': rdFloat(iCpTh) ?? -18.0,
                 'compRatio': rdFloat(iCpRa) ?? 4.0,
+                'compKnee': rdFloat(iCpK) ?? 0.0,
+                'compMix': rdFloat(iCpM) ?? 1.0,
+                'compAttack': rdFloat(iCpA) ?? 0.14,
+                'compRelease': rdFloat(iCpRel) ?? 0.14,
+                'compScHpf': rdFloat(iCpSc) ?? 0.0,
+                'compMultiband': rdInt(iMb) ?? 0,
+                'compBandThresholds': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBT[i]) ?? -18.0,
+                ],
+                'compBandRatios': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBR[i]) ?? 4.0,
+                ],
+                'compBandKnees': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBK[i]) ?? 0.0,
+                ],
+                'compBandAttacks': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBA[i]) ?? 0.14,
+                ],
+                'compBandReleases': [
+                  for (var i = 0; i < 7; i++) rdFloat(iBRel[i]) ?? 0.14,
+                ],
+                'compBandEnables': [
+                  for (var i = 0; i < 7; i++) (rdInt(iBE[i]) ?? 1) != 0,
+                ],
+                'compBandSolos': [
+                  for (var i = 0; i < 7; i++) (rdInt(iBS[i]) ?? 0) != 0,
+                ],
+                'compBandMutes': [
+                  for (var i = 0; i < 7; i++) (rdInt(iBM[i]) ?? 0) != 0,
+                ],
                 'compFreqs': [
                   for (var i = 0; i < 7; i++)
                     rdFloat(iCpF[i]) ??
@@ -2105,7 +2169,61 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             break;
           }
-        case 'setParamStr':
+    case 'hrtfUpload':
+    {
+      final localLib = lib;
+      final localHandle = handle;
+      if (localLib == null || localHandle == null) {
+        send({
+          'evt': 'hrtfStatus',
+          'gen': m['gen'],
+          'error': 'HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）',
+        });
+        break;
+      }
+      final dirs = m['dirs'] as Float32List;
+      final left = m['left'] as Float32List;
+      final right = m['right'] as Float32List;
+      final count = (m['count'] as num).toInt();
+      final taps = (m['taps'] as num).toInt();
+      final rate = (m['rate'] as num).toInt();
+      final dirsPtr = malloc<Float>(dirs.length);
+      final leftPtr = malloc<Float>(left.length);
+      final rightPtr = malloc<Float>(right.length);
+      try {
+        dirsPtr.asTypedList(dirs.length).setAll(0, dirs);
+        leftPtr.asTypedList(left.length).setAll(0, left);
+        rightPtr.asTypedList(right.length).setAll(0, right);
+        final rc = localLib.hrtfLoad(
+            localHandle, dirsPtr, leftPtr, rightPtr, count, taps, rate);
+        final err =
+            rc == 0 ? '' : localLib.lastError(localHandle).toDartString();
+        send({
+          'evt': 'hrtfStatus',
+          'gen': m['gen'],
+          'count': count,
+          'taps': taps,
+          'error': err,
+        });
+      } finally {
+        malloc.free(dirsPtr);
+        malloc.free(leftPtr);
+        malloc.free(rightPtr);
+      }
+      break;
+    }
+    case 'hrtfClear':
+    {
+      final localLib = lib;
+      final localHandle = handle;
+      if (localLib == null || localHandle == null) break;
+      final rc = localLib.hrtfClear(localHandle);
+      final err =
+          rc == 0 ? '' : localLib.lastError(localHandle).toDartString();
+      send({'evt': 'hrtfStatus', 'gen': m['gen'], 'count': 0, 'taps': 0, 'error': err});
+      break;
+    }
+    case 'setParamStr':
           {
             // 字符串参数（v1.1：liveprog.code）。rc!=0 时 lastError 带编译错误文案。
             final t0 = DateTime.now();
@@ -2997,8 +3115,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         // pluginSetBypass/pluginGetStatus/pluginSlotGetInsertStage/
         // probeComponentLatency 已删——全仓零发送方（多槽命令族
         // pluginSlot* 与延迟测定 componentLatency 直查路径为现行
-        // 口径）；事件侧 pluginLoaded 等兼容 shim 在
-        // plugin_manager_events 保留，无害。
+        // 口径）；事件侧 pluginLoaded 等兼容 shim 在 state_events 的
+        // 兼容 case 保留，无害（2026-12-17 复核订正旧注释指向）。
         case 'pluginSetPdc':
           {
             if (lib != null && handle != null) {
@@ -4397,7 +4515,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 paramMirror[ParamId.channelsCountMode]?.value.toInt() ?? 0;
             final binauralOn =
                 (paramMirror[ParamId.spatialEnable]?.value ?? 0) != 0 &&
-                (paramMirror[ParamId.spatialBinaural]?.value ?? 0) != 0;
+                (paramMirror[ParamId.spatialBinaural]?.value ?? 0) != 0 &&
+                (paramMirror[ParamId.spatialOutput]?.value.toInt() ?? 0) != 2;
             if (countMode == 0 && source is! WindowsCaptureSource) {
               // 自动模式：跟随输入源与设备声道数动态调整引擎 channels.count
               // （仅本地文件源；捕获源在自动档走状态层下发的统一

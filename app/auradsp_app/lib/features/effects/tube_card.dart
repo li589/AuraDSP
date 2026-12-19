@@ -71,6 +71,7 @@ class _TubeAdvanced extends StatelessWidget {
     final l = l10nOf(context);
     final m = model;
     return AdvancedSection(
+              traceId: 'tube.advanced',
       summary:
           '${l.fxTubeMixComp((m.tubeMix * 100).toStringAsFixed(0), '${m.tubeCompensation >= 0 ? "+" : ""}${m.tubeCompensation.toStringAsFixed(1)}')} · ${_fxAgc(l, m.tubeAutoGain)} · ${_fxDb(m.tubeOutputGain)}',
       builder: (context) {

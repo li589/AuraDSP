@@ -140,14 +140,14 @@ abstract final class PresetLibrary {
   /// 确保出厂预设目录及文件已初始化。
   /// 版本化写盘：磁盘文件与资产内容**不一致即重写**——修复旧版
   /// 「只在文件不存在时写、出厂预设永远无法热更新」缺陷。
-  static void ensureInitialized() {
+  static void ensureInitialized({bool loadBundledAssets = true}) {
     try {
       final fDir = Directory(factoryDir);
       if (!fDir.existsSync()) fDir.createSync(recursive: true);
       final uDir = Directory(userDir);
       if (!uDir.existsSync()) uDir.createSync(recursive: true);
 
-      if (_factoryAssetCache.isEmpty) {
+      if (loadBundledAssets && _factoryAssetCache.isEmpty) {
         for (final name in _factoryAssetFiles) {
           final diskFile = File('assets/presets/factory/$name');
           if (diskFile.existsSync()) {
@@ -156,17 +156,20 @@ abstract final class PresetLibrary {
           }
         }
       }
-      if (_factoryAssetCache.isEmpty) return; // 资产未预载
-      for (final name in _factoryAssetFiles) {
-        final content = _factoryAssetCache[name];
-        if (content == null) continue;
-        final f = File(
-            '$factoryDir${Platform.pathSeparator}${_safeFileName(name)}');
-        if (f.existsSync()) {
-          final read = ResourceGate.readText(f.path);
-          if (read.ok && read.text == content) continue; // 一致，跳过
+      // 资产未预载只跳过「写入编译资产」这一段，默认层（安装包第二
+      // 分发面）仍必须同步；不能因 rootBundle 失败让两套分发面一起失效。
+      if (_factoryAssetCache.isNotEmpty) {
+        for (final name in _factoryAssetFiles) {
+          final content = _factoryAssetCache[name];
+          if (content == null) continue;
+          final f = File(
+              '$factoryDir${Platform.pathSeparator}${_safeFileName(name)}');
+          if (f.existsSync()) {
+            final read = ResourceGate.readText(f.path);
+            if (read.ok && read.text == content) continue; // 一致，跳过
+          }
+          f.writeAsStringSync(content);
         }
-        f.writeAsStringSync(content);
       }
 
       // 默认层预设（资源计划 Part D）：安装目录 defaults/presets/
@@ -211,37 +214,53 @@ abstract final class PresetLibrary {
   }
 
   /// 名称的稳定短哈希（FNV-1a 32 位 → 8 位十六进制），仅用于文件名去碰撞。
-  static String _nameHash(String name) {
+  static String _fnv1a(String text) {
     var h = 0x811c9dc5;
-    for (final c in name.codeUnits) {
+    for (final c in text.codeUnits) {
       h ^= c;
       h = (h * 0x01000193) & 0xFFFFFFFF;
     }
     return h.toRadixString(16).padLeft(8, '0');
   }
 
-  /// 定位某个预设名对应的落盘文件（不含出厂预设）。
+  static String _nameHash(String name) => _fnv1a(name);
+
+  /// 定位某个预设名对应的全部用户落盘文件（不含 factory 目录）。
   ///
   /// 文件名来自 [_safeFileName]，而它**会碰撞**（`My Song` 与 `My_Song` 都得到
   /// `my_song.json`）——所以不能只凭文件名判断，必须读回 JSON 里的 name 对账。
-  /// 冲突副本的文件名带 [_nameHash] 后缀；另外兼容 v1 落在根目录的历史形态。
+  /// 这里直接扫目录而不是枚举猜测候选名：哈希/序号避让后的文件名仍可命中，
+  /// 也不会因历史形态（根目录 v1）漏找。
+  static List<File> _userPresetFiles(String name) {
+    final out = <File>[];
+    for (final dir in <String>[userDir, baseDir]) {
+      for (final f in DocumentStore.listJsonFiles(dir)) {
+        final read = DocumentStore.readJson(f.path);
+        if (read.ok && read.data!['name'] == name) out.add(f);
+      }
+    }
+    return out;
+  }
+
   static File? _findUserPresetFile(String name) {
+    final files = _userPresetFiles(name);
+    return files.isEmpty ? null : files.first;
+  }
+
+  /// 为新预设分配一个绝不覆盖既有文件的路径：首选归一化名；被占用则
+  /// 加名称哈希；仍被占用则继续加序号（后续靠名字对账定位，文件名不再重要）。
+  static String _uniqueUserPresetPath(String name) {
     final sep = Platform.pathSeparator;
     final base = _safeFileName(name);
-    final hashed = '${base}_${_nameHash(name)}.json';
-    final candidates = <String>[
-      '$userDir$sep$base.json',
-      '$userDir$sep$hashed',
-      '$baseDir$sep$base.json',
-      '$baseDir$sep$hashed',
-    ];
-    for (final p in candidates) {
-      final f = File(p);
-      if (!f.existsSync()) continue;
-      final read = DocumentStore.readJson(p);
-      if (read.ok && (read.data!['name'] as String?) == name) return f;
+    final candidate0 = '$userDir$sep$base.json';
+    if (!File(candidate0).existsSync()) return candidate0;
+    final hash = '${base}_${_nameHash(name)}';
+    final candidate1 = '$userDir$sep$hash.json';
+    if (!File(candidate1).existsSync()) return candidate1;
+    for (var i = 2; ; i++) {
+      final candidate = '$userDir$sep$hash$i.json';
+      if (!File(candidate).existsSync()) return candidate;
     }
-    return null;
   }
 
   /// 同名去重用的可用名称：`Name` → `Name (2)` → `Name (3)` …
@@ -249,7 +268,9 @@ abstract final class PresetLibrary {
   static String _uniqueUserName(String base) {
     final taken = <String>{};
     for (final p in listAll()) {
-      if (!p.isFactory) taken.add(p.name.toLowerCase());
+      // 出厂名也占用同一命名空间：否则用户/导入预设可与出厂同名，
+      // activePresetName 只按名字比较会让两行同时高亮、删除也产生歧义。
+      taken.add(p.name.toLowerCase());
     }
     if (!taken.contains(base.toLowerCase())) return base;
     for (var i = 2; i < 1000; i++) {
@@ -257,6 +278,29 @@ abstract final class PresetLibrary {
       if (!taken.contains(cand.toLowerCase())) return cand;
     }
     return '$base (${DateTime.now().millisecondsSinceEpoch})';
+  }
+
+  /// 保存前解析实际落盘名：已有同名用户预设 → 覆盖语义，保留原名；
+  /// 仅与出厂预设同名 → 自动追加 `(2)`/`(3)`，绝不制造两个同名项。
+  static String resolveSaveName(String name) {
+    if (_findUserPresetFile(name) != null) return name;
+    return _uniqueUserName(name);
+  }
+
+  /// 按目录强制预设阵营身份：文件内容里的 `isFactory` 不可靠（导出/手工
+  /// 拷贝会把工厂标志带进用户目录）。factory 目录恒为 true，其余恒为 false。
+  static AuraPreset _withRole(AuraPreset p, {required bool isFactory}) {
+    if (p.isFactory == isFactory) return p;
+    return AuraPreset(
+      schemaVersion: p.schemaVersion,
+      name: p.name,
+      category: p.category,
+      description: p.description,
+      author: p.author,
+      createdAt: p.createdAt,
+      isFactory: isFactory,
+      params: p.params,
+    );
   }
 
   /// 获取所有预设（出厂预设排在前，用户预设排在后）
@@ -271,7 +315,9 @@ abstract final class PresetLibrary {
           final read = DocumentStore.readJson(f.path);
           if (!read.ok) continue;
           final preset = AuraPreset.fromJson(read.data!);
-          if (preset.schemaVersion == schemaVersionCurrent) list.add(preset);
+          if (preset.schemaVersion == schemaVersionCurrent) {
+            list.add(_withRole(preset, isFactory: true));
+          }
         } catch (e, st) {
           // SES-5：单文件结构畸形只跳过本文件，不中断整目录扫描。
           swallow(e, st);
@@ -285,15 +331,16 @@ abstract final class PresetLibrary {
         try {
           final read = DocumentStore.readJson(f.path);
           if (read.ok) {
-            final preset = AuraPreset.fromJson(read.data!);
-            if (preset.schemaVersion == schemaVersionCurrent) {
-              list.add(preset);
-            } else {
-              // SES-3（用户裁定 2026-11-30）：软件尚未发布、不存在
-              // 存量用户，旧版（v1–v3）用户预设不做迁移也不隔离
-              // 留证，扫描即直接清理——此前 ==4 硬门令其静默不可见、
-              // 不可删、永久留置。结构畸形文件仍走下方隔离口径。
+            final json = read.data!;
+            final rawVersion = _parseIntegralVersion(json['schemaVersion']);
+            if (rawVersion == schemaVersionCurrent) {
+              list.add(_withRole(AuraPreset.fromJson(json), isFactory: false));
+            } else if (rawVersion != null && rawVersion < schemaVersionCurrent) {
+              // 旧版（v1–v3）：无存量用户，直接清理（用户裁定不迁移）。
               _deleteLegacyPresetFile(f);
+            } else {
+              // 未来版本 / 版本字段畸形：不猜语义、不删除数据，改名隔离。
+              _quarantineCorruptUserPreset(f);
             }
           } else {
             // 损坏的用户预设（2026-11-08 审计·预设低4）：旧实现静默
@@ -331,12 +378,15 @@ abstract final class PresetLibrary {
             continue; // 非预设文件（配置文件/会话/路径记忆等）
           }
           final preset = AuraPreset.fromJson(json);
-          if (preset.schemaVersion == schemaVersionCurrent) {
-            list.add(preset);
-          } else {
-            // SES-3：根目录的旧版预设形态文件同口径清理（非预设
-            // 形态文件已在上方形状检查处跳过，不会误删配置）。
+          final rawVersion = _parseIntegralVersion(json['schemaVersion']);
+          if (rawVersion == schemaVersionCurrent) {
+            list.add(_withRole(preset, isFactory: false));
+          } else if (rawVersion != null && rawVersion < schemaVersionCurrent) {
             _deleteLegacyPresetFile(f);
+          } else {
+            // 根目录混住配置文件：只隔离预设形态的未来/畸形版本，
+            // 非预设形态已在上方形状检查处跳过。
+            _quarantineCorruptUserPreset(f);
           }
         } catch (e, st) {
           // SES-5：根目录同口径逐文件隔离（根目录混住配置文件，
@@ -384,18 +434,14 @@ abstract final class PresetLibrary {
   /// 命中即原地覆盖；② 没找到但首选文件名已被别的预设占用 → 追加名称短哈希，
   /// 绝不静默覆盖他人数据。
   static bool saveUserPreset(AuraPreset preset) {
+    if (preset.name.trim().isEmpty) return false;
     try {
       final existing = _findUserPresetFile(preset.name);
       final String path;
       if (existing != null) {
         path = existing.path;
       } else {
-        final base = _safeFileName(preset.name);
-        final preferred = '$userDir${Platform.pathSeparator}$base.json';
-        path = File(preferred).existsSync()
-            ? '$userDir${Platform.pathSeparator}'
-                '${base}_${_nameHash(preset.name)}.json'
-            : preferred;
+        path = _uniqueUserPresetPath(preset.name);
       }
       return ConfigManager.writeJsonFile(path, preset.toJson());
     } catch (e, st) {
@@ -408,10 +454,18 @@ abstract final class PresetLibrary {
   static bool deletePreset(AuraPreset preset) {
     if (preset.isFactory) return false;
     try {
-      final f = _findUserPresetFile(preset.name);
-      if (f == null) return false;
-      f.deleteSync();
-      return true;
+      final files = _userPresetFiles(preset.name);
+      if (files.isEmpty) return false;
+      var deleted = false;
+      for (final f in files) {
+        try {
+          f.deleteSync();
+          deleted = true;
+        } catch (e, st) {
+          swallow(e, st);
+        }
+      }
+      return deleted;
     } catch (e, st) {
       swallow(e, st);
       return false;
@@ -453,8 +507,7 @@ abstract final class PresetLibrary {
         isFactory: false,
         params: preset.params,
       );
-      saveUserPreset(userPreset);
-      return userPreset;
+      return saveUserPreset(userPreset) ? userPreset : null;
     } catch (e, st) {
       swallow(e, st);
       return null;
@@ -526,18 +579,45 @@ abstract final class PresetLibrary {
   /// 返回因节内错误被跳过的节数（SES-1，2026-11-30 增量审查）：单节的
   /// 值类型错误只跳过本节，其余节与末尾 chainOrder/命名/指纹照常执行，
   /// 不再留下半应用状态；调用方（会话恢复）据此决定是否回放旧锚点。
-  static int apply(AppModel m, AuraPreset preset, {bool fullRewrite = true}) {
-    final p = fullRewrite ? _mergeDefaults(preset.params) : preset.params;
+  static int apply(
+    AppModel m,
+    AuraPreset preset, {
+    bool fullRewrite = true,
+    bool respectSystemFx = true,
+  }) {
+    // 始终在副本上应用：迁移/默认合并/节钩子都不得改写调用方持有的
+    // AuraPreset.params（旧实现 fullRewrite=false 会写回 timeconstant）。
+    final src = Map<String, dynamic>.from(preset.params);
+    final p = fullRewrite ? _mergeDefaults(src) : src;
+
+    // P1c：旧 schema 只剩单一 timeconstant 时，把它迁移为 Attack/Release，
+    // 避免 _mergeDefaults 的新默认值（0.14/0.14）覆盖旧的自定义时间常数。
+    final rawComp = src['comp'];
+    if (rawComp is Map &&
+        rawComp['attack'] == null &&
+        rawComp['release'] == null &&
+        rawComp['timeconstant'] is num) {
+      final tc = (rawComp['timeconstant'] as num).toDouble();
+      final migrated = Map<String, dynamic>.from(
+        (p['comp'] as Map?) ?? const <String, dynamic>{},
+      );
+      migrated['attack'] = tc;
+      migrated['release'] = tc;
+      p['comp'] = migrated;
+    }
 
     var skippedSections = 0;
     for (final section in ParamRegistry.sections) {
       if (_isSessionOnlySection(section)) continue;
       // system_fx：未映射的效果节不得被预设重新开启（细审 #13）。
       // visualizer/routing 不在效果链内，仍按原口径应用。
-      if (m.systemFxMode &&
+      if (respectSystemFx &&
+          m.systemFxMode &&
           section.name != 'visualizer' &&
           section.name != 'routing' &&
           !AppModel.systemFxSupportedCards.contains(section.name)) {
+        // 该节没有真正应用：必须计入部分应用，不能静默当作完整成功。
+        skippedSections++;
         continue;
       }
       // 可视化偏好节（2026-10-31）：只在**用户预设显式携带**时应用。
@@ -589,17 +669,27 @@ abstract final class PresetLibrary {
         preSpecs.sort((a, b) => a.order.compareTo(b.order));
         postSpecs.sort((a, b) => a.order.compareTo(b.order));
 
-        // 2. 依次应用常规参数
+        // 2. 整节校验先行：任一 spec 的值类型不合法就在写模型前抛出，由节级
+        //    catch 记账并跳过本节——避免前序 spec.write 已生效却把本节记为
+        //    skipped 的混合态（校验包含 preSpecs 与 postSpecs）。
+        for (final spec in preSpecs) {
+          _validateSpec(spec, secData);
+        }
+        for (final spec in postSpecs) {
+          _validateSpec(spec, secData);
+        }
+
+        // 3. 依次应用常规参数
         for (final spec in preSpecs) {
           _applySpec(m, spec, secData);
         }
 
-        // 3. 节级拦截钩子 (如 EQ 曲线重采样、混响预设与自定义参数互斥保护)
+        // 4. 节级拦截钩子 (如 EQ 曲线重采样、混响预设与自定义参数互斥保护)
         if (section.postApply != null) {
           section.postApply!(m, secData, fullRewrite);
         }
 
-        // 4. 依次应用开关参数 (确保模块在所有系数就绪后再激活，防止切预设时爆音)
+        // 5. 依次应用开关参数 (确保模块在所有系数就绪后再激活，防止切预设时爆音)
         for (final spec in postSpecs) {
           _applySpec(m, spec, secData);
         }
@@ -624,7 +714,9 @@ abstract final class PresetLibrary {
     m.appliedPresetFingerprint = fingerprintOf(m);
     // 应用即归零（2026-10-28）：此前要等下一次防抖 evaluatePresetDirty
     // 才清，界面上「自定义（未保存）」徽标会多挂一个防抖窗口。
-    m.presetDirty = false;
+    // 部分应用（systemFx 未映射效果/坏节）不能伪装成完整干净态。
+    m.presetPartiallyApplied = skippedSections > 0;
+    m.presetDirty = skippedSections > 0;
     return skippedSections;
   }
 
@@ -632,17 +724,83 @@ abstract final class PresetLibrary {
   static bool _isSessionOnlySection(ParamSection s) =>
       s.specs.isNotEmpty && s.specs.every((x) => x.isSessionOnly);
 
-  static void _applySpec(
-      AppModel m, ParamSpec spec, Map<String, dynamic> secData) {
+  static dynamic _readSpecValue(
+      ParamSpec spec, Map<String, dynamic> secData) {
     dynamic raw;
     if (spec.subSection != null) {
       final sub = secData[spec.subSection!] as Map<String, dynamic>?;
-      raw = sub?[spec.key];
+      raw = sub == null ? null : _readSectionValue(sub, spec.key);
     } else {
-      raw = secData[spec.key];
+      raw = _readSectionValue(secData, spec.key);
     }
+    return raw;
+  }
+
+  /// 只校验、不写模型；类型不合法时抛出的异常由节级 catch 记账并跳过本节。
+  static void _validateSpec(ParamSpec spec, Map<String, dynamic> secData) {
+    final raw = _readSpecValue(spec, secData);
+    if (raw != null && !_isAcceptableValue(spec, raw)) {
+      throw FormatException(
+          'preset value type mismatch: ${spec.id} (${raw.runtimeType})');
+    }
+  }
+
+  static void _applySpec(
+      AppModel m, ParamSpec spec, Map<String, dynamic> secData) {
+    final raw = _readSpecValue(spec, secData);
     if (raw != null) {
+      if (!_isAcceptableValue(spec, raw)) {
+        // ParamSpec.cast 对坏类型会静默回落默认值；在预设应用路径上
+        // 这等于悄悄改写用户数据。抛出由节级 catch 记账并跳过本节。
+        throw FormatException(
+            'preset value type mismatch: ${spec.id} (${raw.runtimeType})');
+      }
       spec.write(m, spec.cast(raw));
+    }
+  }
+
+  /// 读取节内值；兼容两种等价 JSON 写法：
+  /// 扁平点号键（`{"band1.attack": 0.2}`）与自然嵌套（`{"band1": {...}}`）。
+  /// 旧实现只认扁平键，嵌套写法会被静默忽略而门禁 `_flatten` 看不出来。
+  static dynamic _readSectionValue(Map<String, dynamic> secData, String key) {
+    final direct = secData[key];
+    if (direct != null) return direct;
+    if (!key.contains('.')) return null;
+    dynamic cur = secData;
+    for (final part in key.split('.')) {
+      if (cur is! Map) return null;
+      cur = cur[part];
+      if (cur == null) return null;
+    }
+    return cur;
+  }
+
+  /// 预设值的可接受类型；与 [ParamSpec.cast] 的宽松转换不同，这里用于
+  /// 在应用前显式拒收「cast 会静默回落默认值」的坏值。
+  static bool _isAcceptableValue(ParamSpec spec, Object raw) {
+    switch (spec.type) {
+      case ParamType.float:
+        if (raw is num) return raw.toDouble().isFinite;
+        if (raw is String) {
+          final v = double.tryParse(raw);
+          return v != null && v.isFinite;
+        }
+        return false;
+      case ParamType.int32:
+        if (raw is num) return raw.toDouble().isFinite;
+        return raw is String && int.tryParse(raw) != null;
+      case ParamType.boolean:
+        if (raw is bool || raw is num) return true;
+        if (raw is String) {
+          final s = raw.trim().toLowerCase();
+          return s == 'true' || s == 'false' || s == '1' || s == '0';
+        }
+        return false;
+      case ParamType.string:
+        return raw is String;
+      case ParamType.blob:
+        return raw is List &&
+            raw.every((e) => e is num && e.toDouble().isFinite);
     }
   }
 
@@ -653,8 +811,52 @@ abstract final class PresetLibrary {
   /// 与 [AppModel.appliedPresetFingerprint] 失配即「偏离预设」。
   /// 开销：一次完整 snapshot（22 节），仅在 apply 与防抖保存回调中调用，
   /// 不在 setter 热路径上（用户快速频繁改动时只花防抖间隔一次的开销）。
-  static String fingerprintOf(AppModel m) =>
-      jsonEncode(snapshot(m, name: '__fingerprint__').params);
+  /// 指纹参数快照：visualizer 是视觉偏好，出厂预设明确不覆盖它，
+  /// 若纳入指纹会让「改配色」误把音效预设标脏（2026-12-18 审查）。
+  static Map<String, dynamic> _fingerprintParams(AppModel m) {
+    final params = snapshot(m, name: '__fingerprint__').params;
+    params.remove('visualizer');
+    return params;
+  }
+
+  static String fingerprintOf(AppModel m) => jsonEncode(_fingerprintParams(m));
+
+  /// 预设键集哈希：只随「参数键集」变化，不随值变化。会话保存/恢复用它
+  /// 判断旧锚点是否仍可采纳，避免新增参数后靠手工升 schema 版本。
+  static String fingerprintKeyHash(Map<String, dynamic> params) {
+    final keys = <String>[];
+    void walk(Map<dynamic, dynamic> m, String prefix) {
+      for (final e in m.entries) {
+        final path = prefix.isEmpty ? '${e.key}' : '$prefix.${e.key}';
+        if (e.value is Map) {
+          walk(e.value as Map, path);
+        } else {
+          keys.add(path);
+        }
+      }
+    }
+    walk(params, '');
+    keys.sort();
+    return _fnv1a(keys.join('\n'));
+  }
+
+  static String fingerprintSchemaHashOf(AppModel m) =>
+      fingerprintKeyHash(_fingerprintParams(m));
+
+  /// 恢复默认用的「出厂基线预设」：优先使用 assets/defaults.json；
+  /// 未预载时退回一个全默认模型快照，保证复位不是空操作。
+  static AuraPreset defaultPreset() {
+    final base = _defaultsParams();
+    final params = base.isNotEmpty
+        ? Map<String, dynamic>.from(base)
+        : snapshot(AppModel(testing: true), name: '__factory_defaults__').params;
+    return AuraPreset(
+      schemaVersion: schemaVersionCurrent,
+      name: '__factory_defaults__',
+      createdAt: DateTime.now().toIso8601String(),
+      params: params,
+    );
+  }
 
   /* ---- 出厂预设内容外置 + 默认基线（2026-10-16）----
    * _builtInPresets 已删除：预设内容全部移至 assets/presets/（JSON 资产）。

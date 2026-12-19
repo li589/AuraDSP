@@ -264,6 +264,10 @@ spl0 = spl0;
 
       expect(tester.takeException(), isNull);
       expect(tester.getSize(find.byType(LiveprogConsolePanel)).width, 360);
+      final metrics = find.textContaining('Hz · ');
+      expect(metrics, findsOneWidget);
+      expect(find.textContaining('VM:'), findsNothing);
+      expect(tester.widget<Text>(metrics).textAlign, TextAlign.right);
     });
 
     testWidgets('EqualizerApoDialog 在 360px 下上下堆叠输入与预览', (tester) async {
@@ -299,15 +303,17 @@ spl0 = spl0;
       expect(find.text('Preamp: -4.5 dB'), findsOneWidget);
 
       // 验证声道互换与极性反转开关存在
-      expect(find.text('Swap Channels (L ↔ R)'), findsOneWidget);
-      expect(find.text('Invert Polarity (Phase 180°)'), findsOneWidget);
+      expect(find.text('Swap Channels'), findsOneWidget);
+      expect(find.text('Invert Polarity'), findsOneWidget);
+      // 导入按钮位于对话框底部左侧（与右下取消/填入分离）
+      expect(find.text('Import APO File'), findsOneWidget);
 
       // 勾选极性反转（TST2-47：不用 warnIfMissed 掩盖落空，
       // 先 ensureVisible 再真实点击，并断言预览真的多了反相代码）
       expect(find.textContaining('spl0 = -spl0;'), findsNothing);
-      await tester.ensureVisible(find.text('Invert Polarity (Phase 180°)'));
+      await tester.ensureVisible(find.text('Invert Polarity'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Invert Polarity (Phase 180°)'));
+      await tester.tap(find.text('Invert Polarity'));
       await tester.pumpAndSettle();
 
       // 预览区域渲染了 EEL2 脚本且含极性反转段
@@ -333,6 +339,37 @@ spl0 = spl0;
       expect(find.textContaining('Syntax issue on line 1'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('EqualizerApoDialog 摘要开关同排且导入按钮贴左下', (tester) async {
+      tester.view.physicalSize = const Size(1000, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        _wrap(const EqualizerApoDialog(), locale: const Locale('zh')),
+      );
+      await tester.pumpAndSettle();
+
+      final filtersRect = tester.getRect(find.text('检测到 4 个滤波器'));
+      final preampRect = tester.getRect(find.text('前级增益: -4.5 dB'));
+      final swapRect = tester.getRect(find.text('声道互换'));
+      final invertRect = tester.getRect(find.text('极性反转'));
+      expect(swapRect.center.dy, closeTo(filtersRect.center.dy, 2));
+      expect(preampRect.center.dy, closeTo(filtersRect.center.dy, 2));
+      expect(invertRect.center.dy, closeTo(filtersRect.center.dy, 2));
+
+      final dialog = tester.getRect(find.byType(AlertDialog));
+      final importBtn = tester.getRect(
+        find.widgetWithText(OutlinedButton, '导入APO文件'),
+      );
+      expect(importBtn.left, lessThan(dialog.center.dx - 80));
+      expect(importBtn.bottom, greaterThan(dialog.center.dy));
+      expect(
+        tester.getRect(find.text('取消')).right,
+        greaterThan(dialog.center.dx),
+      );
     });
 
     testWidgets('EelManualPanel 80+ 函数浏览、搜索过滤与展开卡片', (tester) async {

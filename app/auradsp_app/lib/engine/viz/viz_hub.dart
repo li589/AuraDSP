@@ -353,6 +353,8 @@ class VizHub {
 
   final ValueNotifier<double> grLimiter = ValueNotifier<double>(0.0);
   final ValueNotifier<double> grComp = ValueNotifier<double>(0.0);
+  final ValueNotifier<List<double>> grCompBands =
+      ValueNotifier<List<double>>(List<double>.filled(7, 0.0));
   final ValueNotifier<double> grGate = ValueNotifier<double>(0.0);
   final ValueNotifier<double> grDyneqLow = ValueNotifier<double>(0.0);
   final ValueNotifier<double> grDyneqMid = ValueNotifier<double>(0.0);
@@ -399,6 +401,17 @@ class VizHub {
     if (frame.hasGr) {
       grLimiter.value = frame.stageL[24];
       grComp.value = frame.stageL[25];
+      // 后端未填充的预留槽是 -120（无电平），不是 GR。负值/非有限一律归零。
+      double bandGr(double v) => v.isFinite && v > 0 ? v : 0.0;
+      grCompBands.value = [
+        bandGr(frame.stageL[22]),
+        bandGr(frame.stageR[22]),
+        bandGr(frame.stageL[23]),
+        bandGr(frame.stageR[23]),
+        bandGr(frame.stageL[30]),
+        bandGr(frame.stageR[30]),
+        bandGr(frame.stageL[31]),
+      ];
       grGate.value = frame.stageL[26];
       grDyneqLow.value = frame.stageL[27];
       grDyneqMid.value = frame.stageL[28];
@@ -406,6 +419,7 @@ class VizHub {
     } else {
       grLimiter.value = 0.0;
       grComp.value = 0.0;
+      grCompBands.value = List<double>.filled(7, 0.0);
       grGate.value = 0.0;
       grDyneqLow.value = 0.0;
       grDyneqMid.value = 0.0;
@@ -445,6 +459,7 @@ class VizHub {
     inputOutR.value = kVizFloorDb;
     grLimiter.value = 0.0;
     grComp.value = 0.0;
+    grCompBands.value = List<double>.filled(7, 0.0);
     grGate.value = 0.0;
     grDyneqLow.value = 0.0;
     grDyneqMid.value = 0.0;
@@ -489,6 +504,7 @@ class VizHub {
     stageChLevels.dispose();
     grLimiter.dispose();
     grComp.dispose();
+    grCompBands.dispose();
     grGate.dispose();
     grDyneqLow.dispose();
     grDyneqMid.dispose();

@@ -144,7 +144,7 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                   ),
                 ),
               ),
-              Flexible(
+              Expanded(
                 // UX-SET-14：全选标签可点。
                 child: InkWell(
                   onTap: () {
@@ -185,21 +185,19 @@ class _PluginScanDirsSectionState extends State<PluginScanDirsSection> {
                   ),
                 ),
               ),
-              // 计数贴右：末位固定宽度，文本强制右对齐到卡片右边界。
-              // 2026-12-15 修正：旧写法 Spacer + Flexible(textAlign.end) 只是
-              // 在弹性区间内右对齐，视觉上仍偏左；改为占满剩余宽度并
-              // 显式 right 对齐，与卡片右边缘齐平。
-              Expanded(
-                child: Text(
-                  l.plugScanDirsEnabledCount(
-                    entries.where((e) => e.enabled).length,
-                    entries.length,
-                  ),
-                  style: captionOf(p, color: p.textDim),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
+              const SizedBox(width: AuraSpace.sm),
+              // 计数贴右：左侧全选标签占满剩余宽度，本项不再参与弹性
+              // 分配（此前与左侧 Flexible 同为 flex:1，计数被挤到卡片
+              // 中部，看似居中而非右对齐）。
+              Text(
+                l.plugScanDirsEnabledCount(
+                  entries.where((e) => e.enabled).length,
+                  entries.length,
                 ),
+                style: captionOf(p, color: p.textDim),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
               ),
             ],
           ),

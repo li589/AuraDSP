@@ -186,7 +186,8 @@ void main() {
 
       // 验证控制台展开并显示 VM 信息；初始 lpStatus=0 未加载，
       // APP2-60 后不再冒充编译成功，显示 idle 提示。
-      expect(find.textContaining('VM: EEL2/NSEEL'), findsOneWidget);
+      expect(find.textContaining('Hz · '), findsOneWidget);
+      expect(find.textContaining('VM: EEL2/NSEEL'), findsNothing);
       // 状态栏与控制台各一处 idle 文案（APP2-60 后不再冒充编译成功）。
       expect(find.textContaining('Not loaded'), findsNWidgets(2));
       expect(find.textContaining('Script compiled successfully'), findsNothing);
@@ -194,7 +195,7 @@ void main() {
       // 再次点击关闭控制台
       await tester.tap(consoleBtn);
       await tester.pumpAndSettle();
-      expect(find.textContaining('VM: EEL2/NSEEL'), findsNothing);
+      expect(find.textContaining('Hz · '), findsNothing);
     });
 
     testWidgets('新建向导 (Script Wizard) 从文件菜单打开并填入模板代码', (tester) async {
@@ -339,7 +340,7 @@ void main() {
       // 4. 打开控制台并测试清屏
       await tester.tap(find.widgetWithText(AuraChip, 'Console'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('VM: EEL2/NSEEL'), findsOneWidget);
+      expect(find.textContaining('Hz · '), findsOneWidget);
 
       final clearBtn = find.byTooltip('Clear Output');
       expect(clearBtn, findsOneWidget);

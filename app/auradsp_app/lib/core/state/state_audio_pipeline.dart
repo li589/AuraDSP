@@ -1555,11 +1555,15 @@ extension AudioPipelineState on AppModel {
       _notifyUi();
       return;
     }
+    // T5：区分「驱动确实不在场」与「reg.exe 读失败」——只有前者才失效
+    // 待确认请求，读失败保留用户请求，避免瞬时权限问题抹掉档位。
+    var knownInstalled = false;
     try {
       // 注册表读取统一经 RegistryPort（reg.exe 只在 platform/registry/）。
       asioDriverInstalled = registry.keyExists(
         r'HKLM\SOFTWARE\ASIO\AuraDSP Driver',
       );
+      knownInstalled = true;
       // 声道档位镜像同步（ASIO-4）：非法/缺失与驱动同口径回落 2。
       // 读失败（reg.exe 缺失/瞬时无权限）时保留现有镜像，不回落——
       // 真机 2026-11-21：此处把读失败当「没设过」写过一次 2，用户
@@ -1597,6 +1601,16 @@ extension AudioPipelineState on AppModel {
       swallow(e, st);
       asioDriverInstalled = false;
     }
+    // T5（owner 裁定 B）：驱动确认不在场时主动失效 pending，避免 UI
+    // 永远显示一个已无宿主可确认的档位；不引入超时回落。
+    if (knownInstalled &&
+        !asioDriverInstalled &&
+        audioMode == 'asio' &&
+        config.asioFlavor == AudioModes.asioVirtual &&
+        _pendingAsioVirtualRequestCh != null) {
+      _invalidateAsioVirtualChannelRequest();
+      refreshDisplayChannelCount();
+    }
     _notifyUi();
   }
 
@@ -1617,6 +1631,16 @@ extension AudioPipelineState on AppModel {
     asioDriverChannels = ch;
     _applyChannelsCount(ch, syncAsioRegistry: false);
     return true;
+  }
+
+  /// T5：重发当前待确认的虚拟 ASIO 档位请求（新 token）。
+  ///
+  /// B 方案不自动回落；「重新检测」只重新走一遍注册表写入 + token 派发，
+  /// 驱动仍不确认时 pending 继续如实显示，用户可重开 DAW/重载驱动。
+  void recheckAsioVirtualChannels() {
+    final pending = _pendingAsioVirtualRequestCh;
+    if (pending == null) return;
+    _applyChannelsCount(pending, syncAsioRegistry: true);
   }
 
   /// 设置虚拟 ASIO 汇的后端渲染端点（S3）。[endpointId] 为端点

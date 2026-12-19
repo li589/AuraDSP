@@ -65,9 +65,18 @@ String serializeAsioParamPayload(
       !order.contains('=')) {
     parts.add('graph.order=$order');
   }
+  final mbEnabled = (mirror['comp.mb_enable']?.value ?? 0) != 0;
+  if (mbEnabled) {
+    parts.add('comp.bandpack=${_compBandPack(mirror)}');
+  }
   final ids = mirror.keys.toList()..sort();
   for (final id in ids) {
     final e = mirror[id]!;
+    // P2：50 个 band 键改用单条 comp.bandpack 紧凑通道；APO/UI 仍走标准
+    // 参数。MB 关闭时连 pack 一起省略，避免把图/会话尾部挤出 cap。
+    if (id.startsWith('comp.band') || id == 'comp.bandpack') {
+      continue;
+    }
     if (!e.value.isFinite) continue;
     final value = id == 'channels.count' && effectiveChannels != null
         ? effectiveChannels.toDouble()
@@ -79,6 +88,24 @@ String serializeAsioParamPayload(
     }
   }
   return parts.join(';');
+}
+
+String _compBandPack(Map<String, ({bool isFloat, double value})> mirror) {
+  const keys = ['threshold', 'ratio', 'knee', 'attack', 'release', 'enable', 'solo', 'mute'];
+  const defaults = [-18.0, 4.0, 0.0, 0.14, 0.14, 1.0, 0.0, 0.0];
+  final out = <String>[];
+  for (var b = 1; b <= 7; b++) {
+    for (var k = 0; k < 8; k++) {
+      final e = mirror['comp.band$b.${keys[k]}'];
+      final v = e?.value ?? defaults[k];
+      if (k == 5 || k == 6 || k == 7) {
+        out.add(v.toInt().toString());
+      } else {
+        out.add(v.toStringAsFixed(4));
+      }
+    }
+  }
+  return out.join(',');
 }
 
 /// 载荷装进参数块的结果（APP1-64）：bytes 是真正写进块的字节，dropped

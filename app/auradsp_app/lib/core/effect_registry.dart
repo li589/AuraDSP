@@ -44,28 +44,36 @@ class EffectStageSpec {
   });
 }
 
-/// 全部 stage（顺序与引擎 kAuraStages / 历史 kStageMeta 一致）。
+/// 全部 stage（顺序按引擎前置整形真序 filter → deesser → gate ...，
+/// 其余 stage 的相对序沿用历史 kStageMeta；2026-12-18 齿音消除独立）。
 const List<EffectStageSpec> kEffectRegistry = [
+  EffectStageSpec(
+    id: 'filter',
+    group: 'chInput',
+    meterIndex: 15,
+    probeSupported: true,
+    defaultOrder: 0,
+  ),
+  EffectStageSpec(
+    id: 'deesser',
+    group: 'chInput',
+    meterIndex: 21,
+    // 独立效果但暂不做引擎脉冲探针（零延迟；UI 不显示 ↻）。
+    defaultOrder: 1,
+  ),
   EffectStageSpec(
     id: 'gate',
     group: 'chInput',
     meterIndex: 13,
     probeSupported: true,
-    defaultOrder: 0,
+    defaultOrder: 2,
   ),
   EffectStageSpec(
     id: 'dyneq',
     group: 'chTone',
     meterIndex: 14,
     probeSupported: true,
-    defaultOrder: 2,
-  ),
-  EffectStageSpec(
-    id: 'filter',
-    group: 'chInput',
-    meterIndex: 15,
-    probeSupported: true,
-    defaultOrder: 1,
+    defaultOrder: 3,
   ),
   EffectStageSpec(
     id: 'bassmono',
@@ -73,105 +81,98 @@ const List<EffectStageSpec> kEffectRegistry = [
     meterIndex: 16,
     // bassmono 在引擎侧可探针，但 UI 只通过 bass_shaping 别名刷新，
     // 不单独显示 ↻；保持与原支持集一致。
-    defaultOrder: 3,
+    defaultOrder: 4,
   ),
   EffectStageSpec(
     id: 'tube',
     group: 'chTone',
     meterIndex: 0,
     probeSupported: true,
-    defaultOrder: 4,
+    defaultOrder: 5,
   ),
   EffectStageSpec(
     id: 'comp',
     group: 'chTone',
     meterIndex: 1,
     probeSupported: true,
-    defaultOrder: 5,
+    defaultOrder: 6,
   ),
   EffectStageSpec(
     id: 'bass',
     group: 'chTone',
     meterIndex: 2,
     probeSupported: true,
-    defaultOrder: 6,
+    defaultOrder: 7,
   ),
   EffectStageSpec(
     id: 'eq',
     group: 'chEq',
     meterIndex: 3,
     probeSupported: true,
-    defaultOrder: 7,
+    defaultOrder: 8,
   ),
   EffectStageSpec(
     id: 'arbmag',
     group: 'chEq',
     meterIndex: 4,
     probeSupported: true,
-    defaultOrder: 8,
+    defaultOrder: 9,
   ),
   EffectStageSpec(
     id: 'convolver',
     group: 'chEq',
     meterIndex: 5,
     probeSupported: true,
-    defaultOrder: 9,
+    defaultOrder: 10,
   ),
   EffectStageSpec(
     id: 'ddc',
     group: 'chEq',
     meterIndex: 6,
     probeSupported: true,
-    defaultOrder: 10,
+    defaultOrder: 11,
   ),
   EffectStageSpec(
     id: 'liveprog',
     group: 'chEq',
     meterIndex: 7,
     countInFullChain: false,
-    defaultOrder: 11,
+    defaultOrder: 12,
   ),
   EffectStageSpec(
     id: 'crossfeed',
     group: 'chSound',
     meterIndex: 8,
     probeSupported: true,
-    defaultOrder: 12,
+    defaultOrder: 13,
   ),
   EffectStageSpec(
     id: 'stereo',
     group: 'chSound',
     meterIndex: 9,
     probeSupported: true,
-    defaultOrder: 13,
+    defaultOrder: 14,
   ),
   EffectStageSpec(
     id: 'haas',
     group: 'chSound',
     meterIndex: 17,
     probeSupported: true,
-    defaultOrder: 14,
+    defaultOrder: 15,
   ),
   EffectStageSpec(
     id: 'spatial',
     group: 'chSpatial',
     meterIndex: 20,
     probeSupported: true,
-    defaultOrder: 15,
+    defaultOrder: 16,
   ),
   EffectStageSpec(
     id: 'exciter',
     group: 'chOut',
     meterIndex: 18,
     probeSupported: true,
-    defaultOrder: 16,
-  ),
-  EffectStageSpec(
-    id: 'loudness',
-    group: 'chOut',
-    meterIndex: 19,
-    probeSupported: true,
-    defaultOrder: 18,
+    defaultOrder: 17,
   ),
   EffectStageSpec(
     id: 'reverb',
@@ -180,7 +181,14 @@ const List<EffectStageSpec> kEffectRegistry = [
     group: 'chOut',
     meterIndex: 10,
     probeSupported: true,
-    defaultOrder: 17,
+    defaultOrder: 18,
+  ),
+  EffectStageSpec(
+    id: 'loudness',
+    group: 'chOut',
+    meterIndex: 19,
+    probeSupported: true,
+    defaultOrder: 19,
   ),
   EffectStageSpec(
     id: 'output',
@@ -224,14 +232,14 @@ final Map<String, List<String>> kChainGroups = () {
 /// 链序分类（第七轮 S1，2026-11-11）：引擎 `process_stereo_chain`
 /// （engine/chain/engine_chain.cpp）的真实执行序里，只有 vendor 段的
 /// 相对顺序由 graph.order 决定，其余自研级位置钉死。段位逐行对应：
-///   gate → filter → bassmono → [插件 Stage 0] → shelf（不在链页列表）
+///   filter → deesser → gate → bassmono → [插件 Stage 0] → shelf（不在链页列表）
 ///   → dyneq → [插件 Stage 1] → vendor 段 → [插件 Stage 2]
 ///   → haas → spatial → exciter → [插件 Stage 3] → loudness
 ///   → limiter（不在链页列表） → [插件 Stage 4]
-/// 链页 19 级列表的真序 = 前置段 + dyneq + vendor 段 + 尾段 + loudness。
-/// 此前链页把 19 级呈现为可任意拖拽的线性序、信号流面板又按硬编码
+/// 链页 20 级列表的真序 = 前置段 + dyneq + vendor 段 + 尾段 + loudness。
+/// 此前链页把旧 19 级呈现为可任意拖拽的线性序、信号流面板又按硬编码
 /// 分桶重排，两者与引擎执行序都不一致（第七轮项 1 定罪）。
-const List<String> kChainPinnedHead = ['gate', 'filter', 'bassmono'];
+const List<String> kChainPinnedHead = ['filter', 'deesser', 'gate', 'bassmono'];
 const List<String> kChainPinnedMid = ['dyneq'];
 const List<String> kChainPinnedTail = ['haas', 'spatial', 'exciter'];
 const List<String> kChainPinnedPost = ['loudness'];
@@ -284,7 +292,7 @@ List<String> vendorSubsequenceOf(Iterable<String> order) {
   return result;
 }
 
-/// 把 vendor 子序拼回链页 19 级真序。
+/// 把 vendor 子序拼回链页 20 级真序。
 List<String> composeTrueChainOrder(List<String> vendorOrder) => [
       ...kChainPinnedHead,
       ...kChainPinnedMid,
@@ -302,8 +310,9 @@ final List<String> kTrueChainDefaultOrder =
 
 /// 离散 MC 固定真序：对应 process_multichannel_chain，graph.order 不参与编排。
 const List<String> kTrueChainMcOrder = [
-  'gate',
   'filter',
+  'deesser',
+  'gate',
   'dyneq',
   'tube',
   'bassmono',

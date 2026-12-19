@@ -533,13 +533,29 @@ std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
         if (!resolved.empty()) bin = resolved;
     }
     const int bits = pluginBinaryBitness(utf8ToWide(bin));
-    if (bits == 32) {
-        return m_remoteClientX86;
-    }
-    if (bits == 64) {
-        return m_remoteClient;
-    }
+    if (bits == 32) return ensureScanClient(32);
+    if (bits == 64) return ensureScanClient(64);
     return nullptr;
+}
+
+/* T8（2026-12-17，owner 裁定 A）：扫描/预检使用独立宿主 client。
+ * 与 m_remoteClient/m_remoteClientX86（槽加载）生命周期完全分离：
+ * - 懒创建：首次该位数的深扫/预检才拉起，避免空闲常驻进程；
+ * - 同位数复用：多次扫描不再反复起进程；
+ * - 进程死亡（超时被杀/崩溃）后下次扫描重建，不影响已挂槽宿主。 */
+std::shared_ptr<PluginHostClient> PluginHostManager::ensureScanClient(int bits) {
+    std::lock_guard<std::mutex> lock(m_scanClientMutex);
+    auto& slot = (bits == 32) ? m_scanClientX86 : m_scanClient;
+    if (slot && slot->alive()) return slot;
+    const HostArch arch = (bits == 32) ? HostArch::X86 : HostArch::X64;
+    auto client = std::make_shared<PluginHostClient>(arch);
+    /* RV18-ENG-13：64 位扫描宿主尊重 AURA_PLUGIN_DEEP_SCAN=inproc
+     * 退出口径（用户显式要求进程内深扫时不拉起宿主，调用方回退）；
+     * 32 位桥无进程内替代（位数不符无法加载），保持允许仅扫描拉起。 */
+    const bool allowScanOnly = (bits == 32) || deepScanHostEnabled();
+    if (!client->start(allowScanOnly)) return nullptr;
+    slot = std::move(client);
+    return slot;
 }
 #endif
 

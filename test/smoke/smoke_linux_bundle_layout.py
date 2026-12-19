@@ -30,7 +30,7 @@ def check(cond, msg):
 def main():
     if not os.path.isdir(BUNDLE):
         print(f"SKIP: bundle 不存在（{BUNDLE}），先 flutter build linux")
-        return 0
+        return 2
     def has(*parts):
         return os.path.exists(os.path.join(BUNDLE, *parts))
 

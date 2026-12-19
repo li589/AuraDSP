@@ -33,7 +33,7 @@ FAIL = []
 
 if not os.path.exists(DLL):
     print(f"[SKIP] 引擎 DLL 不存在: {DLL}")
-    sys.exit(0)
+    sys.exit(2)
 
 
 def check(name, cond, detail=''):

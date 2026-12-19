@@ -62,6 +62,7 @@ public:
     bool isLoaded() const override { return true; }
     bool isBypassed() const override { return false; }
     void setBypass(bool) override {}
+    bool bypassApplied() const override { return true; }
     uint32_t getLatency() const override { return 0; }
     const PluginMetadata& getMetadata() const override { return m_meta; }
     bool showEditor(const std::string&) override { return false; }

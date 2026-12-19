@@ -265,6 +265,15 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  /// 输出目标：0=auto（旧行为）、1=耳机、2=扬声器。
+  /// 扬声器目标下引擎忽略 binaural 请求（物理多声道端点不被折叠成 FL/FR）。
+  void setSpatialOutput(int v) {
+    spatialOutput = v.clamp(0, 2);
+    setInt(ParamId.spatialOutput, spatialOutput);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   /// 头部朝向（手动或 OpenTrack 外部数据；引擎按块级 15ms 平滑消费）。
   void setSpatialHeadAzim(double v, {bool persist = true}) {
     final next = v.clamp(-180.0, 180.0);
@@ -276,11 +285,252 @@ extension StateEffects on AppModel {
   }
 
   void setSpatialHeadTrack(bool on) {
+    if (on && spatialMotion != 1) {
+      // 兼容旧会话/预设：显式打开“头部跟随”自动进入 motion=1。
+      spatialMotion = 1;
+      setInt(ParamId.spatialMotion, 1);
+    }
+    if (on) {
+      // 自动跟随尚未收到数据时必须保持 0°（用户要求）。
+      spatialHeadAzim = 0.0;
+      spatialHeadPitch = 0.0;
+      setFloat(ParamId.spatialHeadAzim, 0.0);
+      setFloat(ParamId.spatialHeadPitch, 0.0);
+    }
     spatialHeadTrack = on;
     setInt(ParamId.spatialHeadTrack, on ? 1 : 0);
     _syncHeadTracker();
     _notifyUi();
     scheduleAutoSave();
+  }
+
+  /// 声像运动：0=无（固定 0°）、1=头部跟随、2=3D 环绕。
+  void setSpatialMotion(int v) {
+    final mode = v.clamp(0, 2);
+    if (mode == spatialMotion) return;
+    if (mode != 1 && spatialHeadTrack) {
+      spatialHeadTrack = false;
+      setInt(ParamId.spatialHeadTrack, 0);
+      _syncHeadTracker();
+    }
+    if (mode == 0 || mode == 2) {
+      spatialHeadAzim = 0.0;
+      spatialHeadPitch = 0.0;
+      spatialHeadRoll = 0.0;
+      setFloat(ParamId.spatialHeadAzim, 0.0);
+      setFloat(ParamId.spatialHeadPitch, 0.0);
+      setFloat(ParamId.spatialHeadRoll, 0.0);
+    }
+    spatialMotion = mode;
+    setInt(ParamId.spatialMotion, mode);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setSpatialMotionSpeed(double v) {
+    // 2026-12-18：有符号角速度（负值 = 逆时针环绕）。
+    spatialMotionSpeed = v.clamp(-180.0, 180.0);
+    setFloat(ParamId.spatialMotionSpeed, spatialMotionSpeed);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  /// OpenTrack UDP 端口；运行中修改会重启监听。App 侧配置，不进引擎参数。
+  void setHeadTrackerPort(int port) {
+    final p = port.clamp(1, 65535);
+    if (p == headTrackerPort) return;
+    headTrackerPort = p;
+    config.headTrackerPort = p;
+    ConfigManager.save(config);
+    // RV18-APP-05：bind 在途（pending）/已失败时改端口也要重启，
+    // 否则新端口永不生效、旧端口继续监听。
+    if (spatialHeadTrack) {
+      _headTracker.stop();
+      _startHeadTracker();
+    }
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  /// Phase 1 头追 6DoF：俯仰/侧倾（度）。外部跟踪与手动滑块共用；
+  /// persist=false 用于 30Hz 外部数据流，避免高频落盘。
+  void setSpatialHeadPitch(double v, {bool persist = true}) {
+    final next = v.clamp(-80.0, 80.0);
+    if ((next - spatialHeadPitch).abs() < 0.05) return;
+    spatialHeadPitch = next;
+    setFloat(ParamId.spatialHeadPitch, spatialHeadPitch);
+    _notifyUi();
+    if (persist) scheduleAutoSave();
+  }
+
+  void setSpatialHeadRoll(double v, {bool persist = true}) {
+    final next = v.clamp(-80.0, 80.0);
+    if ((next - spatialHeadRoll).abs() < 0.05) return;
+    spatialHeadRoll = next;
+    setFloat(ParamId.spatialHeadRoll, spatialHeadRoll);
+    _notifyUi();
+    if (persist) scheduleAutoSave();
+  }
+
+  void setSpatialDistance(double v) {
+    spatialDistance = v.clamp(0.0, 1.0);
+    setFloat(ParamId.spatialDistance, spatialDistance);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  /// 头追回中：运行中把当前姿态设为零点；未运行时把三轴清零。
+  void recenterHeadTracking() {
+    if (spatialHeadTrack && _headTracker.isRunning) {
+      _headTracker.recenter();
+    }
+    spatialHeadAzim = 0.0;
+    spatialHeadPitch = 0.0;
+    spatialHeadRoll = 0.0;
+    setFloat(ParamId.spatialHeadAzim, 0.0);
+    setFloat(ParamId.spatialHeadPitch, 0.0);
+    setFloat(ParamId.spatialHeadRoll, 0.0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setSpatialLateSend(double v) {
+    spatialLateSend = v.clamp(0.0, 1.0);
+    setFloat(ParamId.spatialLateSend, spatialLateSend);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setSpatialHrtf(bool on) {
+    spatialHrtf = on;
+    setInt(ParamId.spatialHrtf, on ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  /// 导入用户 HRIR 目录（manifest.json + WAV）。解析在 UI isolate；成功后
+  /// 持久化 AHR1 字节并发送给音频 isolate 上传到引擎。
+  Future<void> importHrtfDirectory(String path) async {
+    hrtfBusy = true;
+    hrtfError = null;
+    _notifyUi();
+    try {
+      final profile = await HrtfProfile.loadDirectory(path);
+      // RV18-APP-03：以 hrtfStatus 成功为提交点——状态回执前不持久化、
+      // 不置 count/name/path、不开 spatialHrtf。引擎拒绝（含 APO/无
+      // 本地引擎）时旧 profile 与字段原样保留，坏 profile 不落盘复活。
+      _pendingHrtfImport = (profile: profile, path: path);
+      _uploadHrtf(profile);
+      _hrtfImportTimer?.cancel();
+      final gen = _hrtfUploadGen;
+      _hrtfImportTimer = Timer(const Duration(seconds: 10), () {
+        if (_pendingHrtfImport == null || gen != _hrtfUploadGen) return;
+        _pendingHrtfImport = null;
+        hrtfBusy = false;
+        hrtfError = 'HRIR 导入超时：引擎未回执';
+        _notifyUi();
+      });
+    } catch (e) {
+      hrtfError = e is HrtfProfileException ? e.message : '$e';
+      hrtfBusy = false;
+      _notifyUi();
+    }
+  }
+
+  /// hrtfStatus 成功回执时提交待导入 profile（state_events 调用）。
+  void commitPendingHrtfImport() {
+    final pending = _pendingHrtfImport;
+    if (pending == null) return;
+    _pendingHrtfImport = null;
+    _hrtfImportTimer?.cancel();
+    _hrtfImportTimer = null;
+    hrtfBusy = false;
+    final profile = pending.profile;
+    try {
+      File('${ConfigManager.baseDir}/hrtf_profile.bin')
+          .writeAsBytesSync(profile.toBytes(), flush: true);
+    } catch (e) {
+      // 持久化失败不阻塞本次导入，但留痕给 UI。
+      hrtfError = '保存 HRIR profile 失败: $e';
+    }
+    hrtfPath = pending.path;
+    hrtfName = profile.name;
+    hrtfCount = profile.count;
+    hrtfTaps = profile.taps;
+    setSpatialHrtf(true);
+    _notifyUi();
+  }
+
+  /// hrtfStatus 失败回执：丢弃待导入，旧字段/profile 不动。
+  void failPendingHrtfImport() {
+    if (_pendingHrtfImport == null) return;
+    _pendingHrtfImport = null;
+    _hrtfImportTimer?.cancel();
+    _hrtfImportTimer = null;
+    hrtfBusy = false;
+  }
+
+  void _uploadHrtf(HrtfProfile profile) {
+    final gen = ++_hrtfUploadGen;
+    send({
+      'cmd': 'hrtfUpload',
+      'gen': gen,
+      'count': profile.count,
+      'taps': profile.taps,
+      'rate': profile.sampleRate,
+      'dirs': profile.dirs,
+      'left': profile.left,
+      'right': profile.right,
+    });
+  }
+
+  /// 恢复上次持久化的 HRIR profile。
+  ///
+  /// `force=true` 用于每个新的引擎实例（isolate 重启 / Android Root attach
+  /// 的 HAL 实例）：profile 是引擎句柄内资源，不能只在进程生命周期上传一次。
+  Future<void> restoreSavedHrtfProfile({bool force = false}) async {
+    if (!force && _hrtfRestoreTried) return;
+    _hrtfRestoreTried = true;
+    final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
+    if (!file.existsSync()) return;
+    // RV18-APP-04：读文件 await 窗口内 clear/import 已推进上传代际
+    // 时，本次恢复作废——不得把已清除的旧 profile 复活上传。
+    final genAtStart = _hrtfUploadGen;
+    try {
+      final bytes = await file.readAsBytes();
+      if (genAtStart != _hrtfUploadGen) return;
+      final profile = HrtfProfile.fromBytes(bytes);
+      _uploadHrtf(profile);
+      hrtfName = profile.name;
+      hrtfCount = profile.count;
+      hrtfTaps = profile.taps;
+      hrtfError = null;
+      _notifyUi();
+    } catch (e) {
+      hrtfError = '恢复 HRIR profile 失败: $e';
+      _notifyUi();
+    }
+  }
+
+  void clearHrtfProfile() {
+    // RV18-APP-03/04：作废在途导入与上传回执，清除后旧回执不得复活。
+    _pendingHrtfImport = null;
+    _hrtfImportTimer?.cancel();
+    _hrtfImportTimer = null;
+    hrtfBusy = false;
+    _hrtfUploadGen++;
+    send({'cmd': 'hrtfClear', 'gen': _hrtfUploadGen});
+    try {
+      final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {}
+    hrtfPath = null;
+    hrtfName = '';
+    hrtfCount = 0;
+    hrtfTaps = 0;
+    hrtfError = null;
+    setSpatialHrtf(false);
+    _notifyUi();
   }
 
   void _syncHeadTracker() {
@@ -295,15 +545,28 @@ extension StateEffects on AppModel {
   @visibleForTesting
   bool get headTrackerRunningForTesting => _headTracker.isRunning;
 
+  /// 测试探针：头追实际绑定端口（RV18-APP-05 改端口重启回归用）。
+  @visibleForTesting
+  int? get headTrackerBoundPortForTesting => _headTracker.boundPort;
+
   void _startHeadTracker() {
+    // RV18-APP-05：回调带启动代际，被取代的先发者失败不关后发者。
+    final gen = ++_headTrackerStartGen;
     _headTracker
-        .start(
-          onYaw: (yaw) {
-            setSpatialHeadAzim(yaw, persist: false);
-          },
-        )
+          .start(
+            port: headTrackerPort,
+            onYaw: (yaw) {
+              setSpatialHeadAzim(yaw, persist: false);
+            },
+            onPitch: (pitch) {
+              setSpatialHeadPitch(pitch, persist: false);
+            },
+            onRoll: (roll) {
+              setSpatialHeadRoll(roll, persist: false);
+            },
+          )
         .then((ok) {
-          if (!ok && spatialHeadTrack) {
+          if (!ok && gen == _headTrackerStartGen && spatialHeadTrack) {
             spatialHeadTrack = false;
             setInt(ParamId.spatialHeadTrack, 0);
             _notifyUi();
@@ -553,6 +816,117 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  void setCompKnee(double v) {
+    if (v.isNaN) return;
+    compKnee = v.clamp(0.0, 18.0);
+    setFloat(ParamId.compKnee, compKnee);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompMix(double v) {
+    if (v.isNaN) return;
+    compMix = v.clamp(0.0, 1.0);
+    setFloat(ParamId.compMix, compMix);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompAttack(double v) {
+    if (v.isNaN) return;
+    compAttack = v.clamp(0.001, 0.5);
+    setFloat(ParamId.compAttack, compAttack);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompRelease(double v) {
+    if (v.isNaN) return;
+    compRelease = v.clamp(0.02, 0.5);
+    setFloat(ParamId.compRelease, compRelease);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompScHpf(double v) {
+    if (v.isNaN) return;
+    compScHpf = v.clamp(0.0, 1000.0);
+    setFloat(ParamId.compScHpf, compScHpf);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompMultiband(bool v) {
+    compMultiband = v;
+    setInt('comp.mb_enable', v ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandThreshold(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandThresholds[i] = v.clamp(-48.0, 0.0);
+    setFloat('comp.band${i + 1}.threshold', compBandThresholds[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandRatio(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandRatios[i] = v.clamp(1.0, 20.0);
+    setFloat('comp.band${i + 1}.ratio', compBandRatios[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandKnee(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandKnees[i] = v.clamp(0.0, 18.0);
+    setFloat('comp.band${i + 1}.knee', compBandKnees[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandAttack(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandAttacks[i] = v.clamp(0.001, 0.5);
+    setFloat('comp.band${i + 1}.attack', compBandAttacks[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandRelease(int i, double v) {
+    if (i < 0 || i >= 7 || v.isNaN) return;
+    compBandReleases[i] = v.clamp(0.02, 0.5);
+    setFloat('comp.band${i + 1}.release', compBandReleases[i]);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandEnabled(int i, bool v) {
+    if (i < 0 || i >= 7) return;
+    compBandEnables[i] = v;
+    setInt('comp.band${i + 1}.enable', v ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandSolo(int i, bool v) {
+    if (i < 0 || i >= 7) return;
+    compBandSolos[i] = v;
+    setInt('comp.band${i + 1}.solo', v ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
+  void setCompBandMute(int i, bool v) {
+    if (i < 0 || i >= 7) return;
+    compBandMutes[i] = v;
+    setInt('comp.band${i + 1}.mute', v ? 1 : 0);
+    _notifyUi();
+    scheduleAutoSave();
+  }
+
   void setCompFreq(int band, double freq) {
     if (band < 0 || band >= 7) return;
     final candidate = List<double>.of(compFreqs)..[band] = freq;
@@ -659,9 +1033,6 @@ extension StateEffects on AppModel {
   /// 噪声门（链头第一道）：阈值/attack/release 全下发；自动增益补偿独立开关。
   void setGateEnabled(bool on) {
     gateOn = on;
-    if (!on) {
-      setDeesserEnabled(false);
-    }
     setInt(ParamId.gateEnable, on ? 1 : 0);
     _notifyUi();
   }

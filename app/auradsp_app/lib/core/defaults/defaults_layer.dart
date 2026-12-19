@@ -29,6 +29,16 @@ abstract final class DefaultsLayer {
   static int defaultsVersion = 0;
   static String appVersion = '';
 
+  /// 仅供测试注入另一个安装根后重新解析；生产只加载一次。
+  static void resetForTesting() {
+    _loaded = false;
+    _configDefaults = const {};
+    _presetFiles = const {};
+    _presetsPresent = false;
+    defaultsVersion = 0;
+    appVersion = '';
+  }
+
   static String get dir {
     final sep = Platform.pathSeparator;
     final over = PlatformProfile.builtinResourcesDirOverride;
@@ -105,7 +115,8 @@ abstract final class DefaultsLayer {
     final out = <String, dynamic>{...base};
     overlay.forEach((key, value) {
       final baseValue = out[key];
-      if (value is Map<String, dynamic> && baseValue is Map<String, dynamic>) {
+      if (value is Map<String, dynamic> &&
+          baseValue is Map<String, dynamic>) {
         out[key] = deepMergeUnder(baseValue, value);
       } else {
         out[key] = value;
@@ -163,8 +174,7 @@ abstract final class DefaultsLayer {
         return;
       }
       final baseValue = baseline[key];
-      if (value is Map<String, dynamic> &&
-          baseValue is Map<String, dynamic>) {
+      if (value is Map<String, dynamic> && baseValue is Map<String, dynamic>) {
         final sub = sparseDiff(baseValue, value);
         if (sub.isNotEmpty) out[key] = sub;
       } else if (!jsonDeepEqual(baseValue, value)) {

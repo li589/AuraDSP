@@ -140,7 +140,21 @@ def sha16(path):
 # 342/343；参数虽声明在 comp 分组，APO 仍须追加末尾以保持全部旧序号。
 # v8（R-G04-1）：exciter.even 追加为数值槽 344；消费端版本全等
 # 校验使旧 DLL 对 v8 块整体拒绝（安全降级）。
-PARAMS_VERSION = 8
+# v9（P1a）：comp.knee 追加为数值槽 345；旧 0..344 序号不动。
+# v10（P1b）：comp.mix 追加为数值槽 346；旧 0..345 序号不动。
+# v11（P1c）：comp.attack/release 追加为 347/348；旧 0..346 序号不动。
+# v12（P1d）：comp.sc_hpf 追加为 349；旧 0..348 序号不动。
+# v13（P2）：comp.mb_enable + 7×7 band 参数追加为 350..399；旧序号不动。
+# v14（2026-12-17 空间升级 BUG-S01）：spatial.output 追加为 400；旧序号不动。
+# v15（Phase 1）：spatial.headpitch/headroll/distance 追加为 401/402/403。
+# v16（Phase 1c）：spatial.late_send 追加为 404。
+# v17（Phase 2）：spatial.hrtf 追加为 405。
+# v18（高度层 core）：channels.layout 追加为 406。
+# v19（声像运动）：spatial.motion/motion_speed 追加为 407/408。
+# v20（2026-12-18）：deesser.channels 追加为尾部槽（存量 0..408 不移位）。
+# v21（2026-12-18，RV18-TLS-06 补登记）：comp.band1..7.knee 追加为
+# 410..416（deesser.channels@409 之后，存量 0..409 不移位，总槽 417）。
+PARAMS_VERSION = 21
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -168,9 +182,39 @@ FILE_EFFECT_ENABLE_IDS = ('convolver.enable', 'ddc.enable')
 # Task 1 v7：真实压缩阈值/比率只许追加在既有 342 槽之后。
 COMPRESSOR_LAW_IDS = ('comp.threshold', 'comp.ratio')
 
+# P1a：软拐点只许追加在 v8 的 exciter.even(344) 之后，避免移动 344。
+COMPRESSOR_KNEE_IDS = ('comp.knee',)
+
+# P1b：干湿比只许追加在 knee(345) 之后。
+COMPRESSOR_MIX_IDS = ('comp.mix',)
+
+# P1c：Attack/Release 只许追加在 mix(346) 之后。
+COMPRESSOR_AR_IDS = ('comp.attack', 'comp.release')
+
+# P1d：检波侧链 HPF 只许追加在 release(348) 之后。
+COMPRESSOR_SC_IDS = ('comp.sc_hpf',)
+
+# P2：真多段参数只许追加在 sc_hpf(349) 之后。
+COMPRESSOR_MB_IDS = ('comp.mb_enable',) + tuple(
+    f'comp.band{b}.{key}'
+    for b in range(1, 8)
+    for key in ('threshold', 'ratio', 'attack', 'release',
+                'enable', 'solo', 'mute')
+)
+COMPRESSOR_BAND_KNEE_IDS = tuple(f'comp.band{b}.knee' for b in range(1, 8))
+
 # R-G04-1 v8：exciter.even 虽声明在 exciter 分组，也只许追加在
 # 既有 344 槽之后（345 槽起），存量序号永不移位。
 EXCITER_EVEN_IDS = ('exciter.even',)
+
+# 追加在全部既有数值段（含 FILE_EFFECT/COMPRESSOR 系列）之后的尾部名单。
+# 新参数必须登记在此，物理声明位置不影响槽序；保证存量 0..399 序号与
+# 块偏移永不移位（APO worker / Dart 发布端共用同一序号表）。
+TRAILING_NUMERIC_IDS = ('spatial.output', 'spatial.headpitch',
+                        'spatial.headroll', 'spatial.distance',
+                        'spatial.late_send', 'spatial.hrtf',
+                        'channels.layout', 'spatial.motion',
+                        'spatial.motion_speed', 'deesser.channels')
 
 # 应用优先级与数值槽序分离：mode hook 先写配方，显式谐波槽随后覆盖。
 # 这是顺序契约，不是新槽；现有索引与块版本保持不变。
@@ -194,6 +238,7 @@ EXEMPT = {
     'convolver.clear': '命令型 set-only，无值语义',
     'liveprog.unload': '命令型 set-only，无值语义',
     'liveprogmc.unload': '命令型 set-only，无值语义',
+    'comp.bandpack': 'ASIO 紧凑段通道（set-only），APO 仍走 49 个标准槽',
 }
 
 
@@ -219,6 +264,44 @@ def parse_numeric_params():
     for pid in EXCITER_EVEN_IDS:
         assert declared[pid] == TYPE_CODE['FLOAT'], \
             f'EXCITER_EVEN_IDS 必须为 PARAM_FLOAT: {pid}'
+    missing = set(COMPRESSOR_KNEE_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_KNEE_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_KNEE_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'COMPRESSOR_KNEE_IDS 必须为 PARAM_FLOAT: {pid}'
+    missing = set(COMPRESSOR_MIX_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_MIX_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_MIX_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'COMPRESSOR_MIX_IDS 必须为 PARAM_FLOAT: {pid}'
+    missing = set(COMPRESSOR_AR_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_AR_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_AR_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'COMPRESSOR_AR_IDS 必须为 PARAM_FLOAT: {pid}'
+    missing = set(COMPRESSOR_SC_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_SC_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_SC_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'COMPRESSOR_SC_IDS 必须为 PARAM_FLOAT: {pid}'
+    missing = set(COMPRESSOR_MB_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_MB_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_MB_IDS:
+        expected = TYPE_CODE['BOOL'] if pid == 'comp.mb_enable' or pid.endswith(
+            ('.enable', '.solo', '.mute')) else TYPE_CODE['FLOAT']
+        assert declared[pid] == expected, \
+            f'COMPRESSOR_MB_IDS 类型错误: {pid}'
+    missing = set(COMPRESSOR_BAND_KNEE_IDS) - declared.keys()
+    assert not missing, \
+        f'COMPRESSOR_BAND_KNEE_IDS 未在引擎参数表声明: {sorted(missing)}'
+    for pid in COMPRESSOR_BAND_KNEE_IDS:
+        assert declared[pid] == TYPE_CODE['FLOAT'], \
+            f'COMPRESSOR_BAND_KNEE_IDS 必须为 PARAM_FLOAT: {pid}'
     # CI-1（2026-11-30 增量审查）：FILE_EFFECT_ENABLE_IDS 此前只被
     # 扫描跳过 + 硬编码 BOOL 追加，从不断言声明存在/类型——删、
     # 改名或改类型后生成物照常产出幽灵槽。与 COMPRESSOR_LAW_IDS
@@ -236,7 +319,11 @@ def parse_numeric_params():
         assert cssg_declared[pid] == 'kBool', \
             f'FILE_EFFECT_ENABLE_IDS 必须为 ParamType::kBool: {pid}'
     out = [(pid, typ) for pid, typ in numeric
-           if pid not in COMPRESSOR_LAW_IDS and pid not in EXCITER_EVEN_IDS]
+    if pid not in COMPRESSOR_LAW_IDS and pid not in EXCITER_EVEN_IDS
+    and pid not in COMPRESSOR_KNEE_IDS and pid not in COMPRESSOR_MIX_IDS
+    and pid not in COMPRESSOR_AR_IDS and pid not in COMPRESSOR_SC_IDS
+    and pid not in COMPRESSOR_MB_IDS
+    and pid not in COMPRESSOR_BAND_KNEE_IDS]
     ids = [x[0] for x in out]
     for dyn in DYNAMIC_FLOAT_IDS:
         assert dyn not in ids, f'dynamic id collides with static: {dyn}'
@@ -253,6 +340,9 @@ def parse_numeric_params():
             continue
         if pid in EXEMPT or pid in have:
             continue
+        if pid in TRAILING_NUMERIC_IDS:
+            have.add(pid)
+            continue
         if m.group(2):
             extra.append((pid, CSSG_TYPE[m.group(2)]))
         elif pid in CUSTOM_NUMERIC:
@@ -262,6 +352,20 @@ def parse_numeric_params():
     out.extend((pid, TYPE_CODE['BOOL']) for pid in FILE_EFFECT_ENABLE_IDS)
     out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_LAW_IDS)
     out.extend((pid, TYPE_CODE['FLOAT']) for pid in EXCITER_EVEN_IDS)
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_KNEE_IDS)
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_MIX_IDS)
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_AR_IDS)
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_SC_IDS)
+    for pid in COMPRESSOR_MB_IDS:
+        typ = TYPE_CODE['BOOL'] if pid == 'comp.mb_enable' or pid.endswith(
+            ('.enable', '.solo', '.mute')) else TYPE_CODE['FLOAT']
+        out.append((pid, typ))
+    for pid in TRAILING_NUMERIC_IDS:
+        assert pid in cssg_declared, \
+            f'TRAILING_NUMERIC_IDS 未在引擎参数表以 CSSG 声明: {pid}'
+        out.append((pid, CSSG_TYPE[cssg_declared[pid]]))
+    # P-103：每段 knee 追加在既有布局之后，旧槽位全部保持不变。
+    out.extend((pid, TYPE_CODE['FLOAT']) for pid in COMPRESSOR_BAND_KNEE_IDS)
     # —— 分类完备性断言 ——
     all_ids = {m.group(1) for m in
                re.finditer(r'PARAM_\w+\(\s*"([^"]+)"', body)}

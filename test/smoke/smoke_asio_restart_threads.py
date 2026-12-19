@@ -41,7 +41,7 @@ CANDS = [p for p in CANDS if p]
 path = next((p for p in CANDS if os.path.exists(p)), None)
 if not path:
     print("SKIP（auraasio_bridge.dll 不存在，未构建 windows-drivers）")
-    sys.exit(0)
+    sys.exit(2)
 
 b = ctypes.CDLL(path)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -103,12 +103,12 @@ def run_in_thread(fn):
 drivers = detect()
 if not drivers:
     print("SKIP（本机无 ASIO 驱动注册）")
-    sys.exit(0)
+    sys.exit(2)
 
 ENG = EA.resolve_engine_lib()
 if not os.path.exists(ENG):
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 PREF = ["FL Studio ASIO", "Voicemeeter Virtual ASIO"]
 ordered = [d for name in PREF for d in drivers if d.get("name") == name]
@@ -123,8 +123,8 @@ for d in ordered:
         break
     print(f"NOTE  {d['name']} 首启 rc={rc} note={get_status().get('note', '')}（换下一个候选）")
 if not chosen:
-    print("NOTE  全部驱动首启失败（驱动多被占或环境异常），跳过不断言")
-    sys.exit(0)
+    print("SKIP  全部驱动首启失败（驱动多被占或环境异常），跳过不断言")
+    sys.exit(2)
 print(f"NOTE  周期1 主线程 start 成功 driver={chosen['name']}")
 time.sleep(1.5)
 st = get_status()

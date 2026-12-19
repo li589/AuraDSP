@@ -30,7 +30,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/design.dart';
 import '../core/theme.dart';
-import '../core/ui_helpers.dart';
 import 'aura_dialog.dart';
 
 /// 一个选择项：label 是按钮文案，value 是选中后返回给调用方的值。
@@ -48,6 +47,11 @@ class AuraChoiceAction<T> {
 
 /// 显示基础选择框，返回用户选中按钮的 value；被屏障/ESC 关闭时返回 null
 /// （非阻塞模式），阻塞模式点背景不关闭。
+///
+/// [onBlockedPop]：UX-LIB-43 拦截返回键时给轻提示——走宿主投递（如
+/// `model.postNotice`，`NoticeHost` 呈现）。2026-12-17：不再在对话框内自行
+/// `ScaffoldMessenger.showSnackBar`（契约「全仓 showSnackBar 只许出现在
+/// NoticeHost」）；未传则静默拦截。
 Future<T?> showAuraChoiceDialog<T>({
   required BuildContext context,
   required String title,
@@ -55,6 +59,7 @@ Future<T?> showAuraChoiceDialog<T>({
   required List<AuraChoiceAction<T>> actions,
   bool blocking = true,
   IconData? icon,
+  void Function()? onBlockedPop,
 }) {
   return showDialog<T>(
     context: context,
@@ -68,12 +73,7 @@ Future<T?> showAuraChoiceDialog<T>({
         // UX-LIB-43：拦截返回时给轻提示，不让用户以为按键失灵。
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && blocking) {
-            ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
-              SnackBar(
-                content: Text(l10nOf(ctx).libChoiceMustPick),
-                duration: const Duration(seconds: 2),
-              ),
-            );
+            onBlockedPop?.call();
           }
         },
         child: AuraDialogConstraints(

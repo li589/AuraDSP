@@ -191,8 +191,18 @@ object SystemFxBridge {
             .coerceIn(-60f, 0f)
         val ratio = SystemFxSanitize.finiteOr(
             (params["compRatio"] as? Number)?.toDouble(), 4.0).toFloat()
+        // RV18-APP-02：knee/attack/release 真消费（Dart 侧秒→ms）。
+        // release 缺失时回退旧 timeconstant；mix/scHpf DP 无对应
+        // 能力，Dart 快照已显式豁免，不在此假装消费。
+        val attackMs = SystemFxSanitize.finiteOr(
+            (params["compAttack"] as? Number)?.toDouble(), 0.02) * 1000.0
         val releaseMs = SystemFxSanitize.finiteOr(
-            (params["compTimeconstant"] as? Number)?.toDouble(), 0.14) * 1000.0
+            (params["compRelease"] as? Number)?.toDouble(),
+            SystemFxSanitize.finiteOr(
+                (params["compTimeconstant"] as? Number)?.toDouble(), 0.14)) * 1000.0
+        val kneeDb = SystemFxSanitize.finiteOr(
+            (params["compKnee"] as? Number)?.toDouble(), 0.0).toFloat()
+            .coerceIn(0f, 18f)
         val mbcCut = floatArrayOf(200f, 2000f, 8000f)
         val mbc = DynamicsProcessing.Mbc(true, compOn, kMbcBands)
         for (i in 0 until kMbcBands) {
@@ -201,11 +211,11 @@ object SystemFxBridge {
                 DynamicsProcessing.MbcBand(
                     true,
                     mbcCut[i],
-                    20f, // attack ms
+                    attackMs.toFloat().coerceIn(1f, 500f),
                     releaseMs.toFloat().coerceIn(20f, 500f),
                     ratio.coerceIn(1f, 20f),
                     threshold,
-                    6f, // knee dB
+                    kneeDb,
                     -80f, // noise gate
                     1f, // expander ratio
                     0f,

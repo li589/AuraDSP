@@ -21,7 +21,6 @@ import '../core/config.dart';
 import '../core/debug/debug_trace.dart';
 import '../core/design.dart';
 import '../core/path_memory.dart';
-import '../core/session_memory.dart';
 import '../core/notice.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
@@ -132,6 +131,9 @@ class _SettingsPageState extends State<SettingsPage> {
             PageScaffold(
               // UX-SET-23：按分类保留滚动位置，切走再回来不从头滑。
               key: PageStorageKey<String>('settings-cat-$_cat'),
+              // 设置页嵌在对话框内，无外壳顶栏；关闭顶部守卫带以免
+              // 标题上方出现一条与面板异色的黑色横线。
+              showTopGuard: false,
               // 去掉“偏好”小字，仅显示页面主标题“设置”
               title: l.pageSettingsTitle,
               children: shown,

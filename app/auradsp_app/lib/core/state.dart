@@ -51,6 +51,7 @@ import 'plugins/plugin_manager.dart';
 import 'error_sink.dart';
 import 'io/resource_gate.dart';
 import 'param_schema.dart';
+import 'hrtf_profile.dart';
 import 'path_memory.dart';
 import 'ports/null_ports.dart';
 import 'presets.dart';
@@ -110,6 +111,10 @@ const List<int> kReverbCuratedPresets = [5, 3, 1, 2, 9, 7, 11, 15];
 
 class AppModel extends ChangeNotifier {
   final HeadTracker _headTracker = HeadTracker();
+
+  /// RV18-APP-05：头追启动代际。start 回调只认领自己那一代的失败，
+  /// 被后发 start 取代的先发者返回 false 不得关掉已成功的头追。
+  int _headTrackerStartGen = 0;
 
   /// 平台端口（组合根在 main.dart 注入；测试/缺省走 core/ports/null_ports）。
   final PluginDirsPort pluginDirs;
@@ -300,6 +305,7 @@ class AppModel extends ChangeNotifier {
   int channelsUpmixFill = 0;
   int channelsCount = 2;
   int channelsCountMode = 0; // 0=自动, 1=手动
+  int channelsLayout = 0; // 0=legacy(7.1), 1=5.1.2（8ch 槽6/7=顶置）
   // 音频处理模式 id（AudioModes.optionsFor(currentOs) 取值；'auto' 表跟随当前引擎）。
   // 引擎接线待后续版本，当前仅持久化 + UI 展示。
   String audioMode = 'auto';
@@ -1127,6 +1133,20 @@ class AppModel extends ChangeNotifier {
   int compTfresolution = 1;
   double compThreshold = -18.0;
   double compRatio = 4.0;
+  double compKnee = 0.0;
+  double compMix = 1.0;
+  double compAttack = 0.14;
+  double compRelease = 0.14;
+  double compScHpf = 0.0;
+  bool compMultiband = false;
+  final List<double> compBandThresholds = List.filled(7, -18.0);
+  final List<double> compBandRatios = List.filled(7, 4.0);
+  final List<double> compBandKnees = List.filled(7, 0.0);
+  final List<double> compBandAttacks = List.filled(7, 0.14);
+  final List<double> compBandReleases = List.filled(7, 0.14);
+  final List<bool> compBandEnables = List.filled(7, true);
+  final List<bool> compBandSolos = List.filled(7, false);
+  final List<bool> compBandMutes = List.filled(7, false);
   final List<double> compFreqs = [
     95.0,
     200.0,
@@ -1182,10 +1202,37 @@ class AppModel extends ChangeNotifier {
   double spatialMix = 1.0;
   double spatialElevation = 0.0;
   bool spatialBinaural = false;
+  // 输出目标：0=auto（旧行为）、1=耳机、2=扬声器。扬声器目标下引擎
+  // 忽略 binaural 请求，避免把物理 5.1/7.1 端点折叠成仅 FL/FR。
+  int spatialOutput = 0;
   // 头跟预留（Phase 2 stub：透传 + 持久化，无 UI；传感器就绪后 DSP 按
   // azimuth 旋转摆位，详见 engine_internal.h spatial_headazim 注释）。
   double spatialHeadAzim = 0.0;
   bool spatialHeadTrack = false;
+  // Phase 1 头追 6DoF / 距离：引擎块级平滑，手动滑块与 OpenTrack 共用。
+  double spatialHeadPitch = 0.0;
+  double spatialHeadRoll = 0.0;
+  double spatialDistance = 0.0;
+  double spatialLateSend = 0.0; // 空间组件自带双耳晚期混响送量
+  int spatialMotion = 0; // 0=无、1=头部跟随、2=3D 环绕
+  double spatialMotionSpeed = 30.0; // 3D 环绕角速度 °/s
+  int headTrackerPort = 4242; // OpenTrack UDP 端口（App 侧配置）
+  bool spatialHrtf = false; // 使用用户导入 HRIR（无 profile 时引擎回退参数化）
+  // HRIR 导入状态（UI 展示；引擎侧 profile 通过 auradsp_hrtf_* 上传）
+  String? hrtfPath;
+  String hrtfName = '';
+  int hrtfCount = 0;
+  int hrtfTaps = 0;
+  String? hrtfError;
+  bool hrtfBusy = false;
+  bool _hrtfRestoreTried = false;
+
+  /// RV18-APP-03：HRIR 上传代际与待提交导入。导入以 hrtfStatus 成功
+  /// 为提交点（此前先持久化+置字段+开 spatial，引擎拒绝时 UI 谎报
+  /// 已导入且坏 profile 重启复活）。
+  int _hrtfUploadGen = 0;
+  ({HrtfProfile profile, String path})? _pendingHrtfImport;
+  Timer? _hrtfImportTimer;
   // 5.1 源模式（Phase 2）：0=混缩（默认） 1=直通；fileChannels>2 时设置页露芯片。
   int source51Mode = 0;
   // 当前文件源声道数（isolate playing 事件回填；直通/UI 门控据此判定）。
@@ -1238,17 +1285,22 @@ class AppModel extends ChangeNotifier {
   /// 判定当前是否走立体声/矩阵下混路径（掩码不生效）：
   /// 1. 声道数 == 2
   /// 2. 声道模式 == 0 (矩阵下混)
-  /// 3. 双耳渲染激活 (spatialBinaural && spatialOn && effectiveChannelCount >= 4)
+  /// 3. 双耳渲染激活（引擎同式：binaural && enable && output != 扬声器 &&
+  ///    effectiveChannelCount >= 4）
+  bool get spatialBinauralActive =>
+      spatialBinaural && spatialOn && spatialOutput != 2 &&
+      effectiveChannelCount >= 4;
+
   bool get isStereoPath =>
       effectiveChannelCount == 2 ||
       channelsMode == 0 ||
-      (spatialBinaural && spatialOn && effectiveChannelCount >= 4);
+      spatialBinauralActive;
 
   /// 与 engine_chain.cpp `reverb_path_kind` 对齐的 UI 侧判定：
   /// 矩阵模式或双耳路径 → vendor 立体声；其余（含 mode=1 + 2ch）→ MC FDN。
   bool get reverbStereoPath =>
       channelsMode == 0 ||
-      (spatialBinaural && spatialOn && effectiveChannelCount >= 4);
+      spatialBinauralActive;
   bool get reverbMcPath => !reverbStereoPath;
 
   /// MC FDN 是否真正在跑（路径 + 开关都满足）。
@@ -1388,6 +1440,9 @@ class AppModel extends ChangeNotifier {
   /// 「自定义（未保存）」）。由 evaluatePresetDirty()（防抖保存回调内
   /// 统一触发）刷新，随 SessionMemory v5 持久化，重启后不丢。
   bool presetDirty = false;
+  /// 预设只部分应用（systemFx 未映射效果/坏节/待迁移参数）：
+  /// `presetDirty` 之外单独记账，避免下一次 evaluate 指纹自洽时被清掉。
+  bool presetPartiallyApplied = false;
   String? convIrPath;
   String? ddcPath;
 
@@ -1532,6 +1587,16 @@ class AppModel extends ChangeNotifier {
   Timer? _debounceSaveTimer;
   bool _isReplayingSession = false;
 
+  /// RV18-APP-04：会话回放代际。await 窗口后只有最新一代继续下发，
+  /// 旧一代不得复活旧 profile/清掉新一代的回放标志。
+  int _replayGeneration = 0;
+
+  /// 回放窗口内被吞的 autosave 请求：回放结束补存一次。
+  bool _autoSavePendingAfterReplay = false;
+  /// 清除会话/恢复默认后置位：阻止退出时的 `SessionMemory.save` 把刚清掉的
+  /// 旧状态重新写回来。用户下一次真实编辑（scheduleAutoSave）自动解除。
+  bool _sessionSaveSuppressed = false;
+
   AuraThemeId themeId = AuraThemeId.auraDark;
   Locale locale = const Locale('zh');
 
@@ -1654,6 +1719,7 @@ class AppModel extends ChangeNotifier {
   // 动态衰减量计量 (Gain Reduction, dB, 负值或 0.0)
   ValueNotifier<double> get grLimiter => vizHub.grLimiter;
   ValueNotifier<double> get grComp => vizHub.grComp;
+  ValueNotifier<List<double>> get grCompBands => vizHub.grCompBands;
   ValueNotifier<double> get grGate => vizHub.grGate;
   ValueNotifier<double> get grDyneqLow => vizHub.grDyneqLow;
   ValueNotifier<double> get grDyneqMid => vizHub.grDyneqMid;
@@ -1694,17 +1760,28 @@ class AppModel extends ChangeNotifier {
   int _lastNoticeAtMs = 0;
   static const int _kNoticeDedupWindowMs = 10000;
 
-  void postNotice(String text, {NoticeLevel level = NoticeLevel.info}) {
+  void postNotice(
+    String text, {
+    NoticeLevel level = NoticeLevel.info,
+    String? actionLabel,
+    void Function()? onAction,
+  }) {
     if (text.isEmpty) return;
     final now = debugNowOverride ?? DateTime.now().millisecondsSinceEpoch;
     final key = '${level.name}|$text';
-    if (key == _lastNoticeKey &&
-        now - _lastNoticeAtMs < _kNoticeDedupWindowMs) {
-      return;
+    // RV18-APP-09：带 onAction 的通知（如撤销）每次都是独立可执行
+    // 动作，同文去重会吞掉后一次的撤销入口——绕过去重且不更新锚，
+    // 免得它顺带抑制紧随的同文普通通知。
+    if (onAction == null) {
+      if (key == _lastNoticeKey &&
+          now - _lastNoticeAtMs < _kNoticeDedupWindowMs) {
+        return;
+      }
+      _lastNoticeKey = key;
+      _lastNoticeAtMs = now;
     }
-    _lastNoticeKey = key;
-    _lastNoticeAtMs = now;
-    _noticeQueue.add(AppNotice(text, level));
+    _noticeQueue.add(AppNotice(text, level,
+        actionLabel: actionLabel, onAction: onAction));
     eventSeq.value = ++_guardSeq;
   }
 
@@ -1840,6 +1917,9 @@ class AppModel extends ChangeNotifier {
   /// 测试模式（AppModel(testing:true)）保持同步通知——既有断言按
   /// 「setParam 调用后立刻可数」编写，合并属生产侧优化。
   void _notifyUi() {
+    // 复核（2026-12-17）：_notifyUi 在 dispose 之后仍可能由延迟回调进入；
+    // 先收敛显示声道数会把值写进已 dispose 的 vizChannelCount。
+    if (_disposed) return;
     // S3：任何状态变更顺带把显示声道数向合成值收敛（流活跃时
     // 内部自跳过），使静默改设置/端点改格式即时反映到主页与
     // 输入门控等只监听 vizChannelCount 的显示面。
@@ -1902,6 +1982,13 @@ class AppModel extends ChangeNotifier {
     channelsCountMode = config.channelsCountMode.clamp(0, 1);
     final cc = config.channelsCount;
     channelsCount = (cc == 2 || cc == 4 || cc == 6 || cc == 8) ? cc : 2;
+    // 8ch 布局只随会话记忆（sessionOnly），config 不持有：
+    // 构造期先归零，restoreMemoryImage 若存在会话快照再恢复。
+    channelsLayout = 0;
+    headTrackerPort = config.headTrackerPort >= 1 &&
+            config.headTrackerPort <= 65535
+        ? config.headTrackerPort
+        : 4242;
     // 存量 audioMode 归一化到当前平台合法集（未知回平台默认并落盘）。
     audioMode = AudioModes.normalize(config.audioMode);
     final normalizedCat = AudioModes.categoryForMode(audioMode);
@@ -1995,17 +2082,26 @@ class AppModel extends ChangeNotifier {
         // scheduleAutoSave；不置位则启动 500ms 后必把刚读入的数据
         // 原样写回磁盘（自写），且与引擎异步 getParams 存在竞态窗口。
         _isReplayingSession = true;
+        var restored = false;
         try {
-          SessionMemory.restoreMemoryImage(this, session);
+          restored = SessionMemory.restoreMemoryImage(this, session);
         } finally {
           _isReplayingSession = false;
         }
-        // 第五轮 S1 对齐：恢复中的规范化/派生（audioMode normalize、
-        // 管线输出推导等）只落在内存，磁盘仍是旧快照——立即对齐
-        // 一次，防旧快照里的过期路由字段在后续启动继续回滚派生值。
-        SessionMemory.save(this);
+        // 恢复失败（结构损坏/非当前 schema）时 restoreMemoryImage 已隔离
+        // 原件；此处绝不能再用半恢复状态立刻 save 覆盖证据。
+        if (restored) {
+          // 第五轮 S1 对齐：恢复中的规范化/派生（audioMode normalize、
+          // 管线输出推导等）只落在内存，磁盘仍是旧快照——立即对齐
+          // 一次，防旧快照里的过期路由字段在后续启动继续回滚派生值。
+          saveSessionNow();
+        } else {
+          // 恢复异常/结构不可用：restoreMemoryImage 已隔离原件；本次
+          // 不再保存半恢复状态，避免它成为下一次启动的“新真相”。
+          _sessionSaveSuppressed = true;
+        }
       } else {
-        SessionMemory.save(this);
+        saveSessionNow();
       }
     }
     if (!_testing) {
@@ -2220,22 +2316,19 @@ class AppModel extends ChangeNotifier {
       // Limiter 只有开前瞻时才有 1.5ms 延迟线；默认 lookahead=0 是
       // 0ms 实时模式。旧实现无条件报 1.5ms，刷新实测后变 0.0ms，
       // 造成「首次 1.5 → 刷新 0.0」的不一致（2026-12-04 真机实报）。
-      final ms = limiterLookahead ? 1.5 : 0.0;
-      return (
-        ms: ms,
-        measured: false,
-        estimated: limiterLookahead,
-        mode: limiterLookahead ? LatencyMode.estimated : LatencyMode.zero,
-      );
-    }
-
-    // 4. 零延迟判断：若该组件已启用但属于零延迟（如纯增益或常规直通），返回 0.0 ms
-    if (isStageEnabled(compId)) {
+      if (limiterLookahead) {
+        return (
+          ms: 1.5,
+          measured: false,
+          estimated: true,
+          mode: LatencyMode.estimated,
+        );
+      }
       return (
         ms: 0.0,
         measured: false,
         estimated: false,
-        mode: LatencyMode.zero,
+        mode: LatencyMode.unmeasured,
       );
     }
 
@@ -2283,16 +2376,95 @@ class AppModel extends ChangeNotifier {
   }
 
   void resetConfig() {
-    config = ConfigManager.resetToDefaults();
-    // 可视化配置同属 config.json：复位必须同步刷新运行时真相源，
-    // 否则界面仍停留在旧风格/旧歌词源。
-    visualizerConfig.value = effectiveVisualizerConfig(config.visualizerConfig);
-    // 「恢复默认」必须连带清除会话记忆：否则 autoRestoreSession 开启时
-    // 下次启动 restoreMemoryImage 把旧参数全部还原（用户心智：全部归零）。
-    // 先取消挂起的防抖保存——否则 500ms 后的 timer 会把文件写回来。
+    // 取消所有待写 timer，避免 reset 后 300/500ms 的 timer 把旧状态写回。
     _debounceSaveTimer?.cancel();
+    _debounceSaveTimer = null;
     _lpCodeReloadTimer?.cancel();
+    _lpCodeReloadTimer = null;
+    _vizConfigSaveTimer?.cancel();
+    _vizConfigSaveTimer = null;
+    _eqCurveTimer?.cancel();
+    _eqResponseTimer?.cancel();
+    _lpResponseTimer?.cancel();
+
+    _isReplayingSession = true;
+    try {
+      config = ConfigManager.resetToDefaults();
+      // 可视化配置同属 config.json：复位必须同步刷新运行时真相源。
+      visualizerConfig.value =
+          effectiveVisualizerConfig(config.visualizerConfig);
+
+      // 全量 DSP 参数回默认基线（含 visualizer/效果/脚本使能）。
+      // apply 内部按节隔离错误；基线来自 assets/defaults.json，未预载
+      // 时 defaultPreset() 退回全默认模型快照。
+      PresetLibrary.apply(
+        this,
+        PresetLibrary.defaultPreset(),
+        respectSystemFx: false,
+      );
+
+      // 会话级/设备字段（不在预设系统里）单独复位。
+      channelsMode = 0;
+      channelsUpmixFill = 0;
+      channelsCountMode = config.channelsCountMode;
+      channelsCount = config.channelsCount;
+      channelsLayout = 0;
+      audioMode = AudioModes.normalize(config.audioMode);
+      vbBusMask = config.vbBusMask & 0xFF;
+      vbPluginGroupMask = config.vbPluginGroupMask & 0xFF;
+      headTrackerPort = config.headTrackerPort;
+      themeId = AuraThemeId.values.firstWhere(
+        (t) => t.name == config.themeId,
+        orElse: () => AuraThemeId.auraDark,
+      );
+      locale = Locale(config.locale);
+      appearanceTick.value++;
+      ambientEnabled.value = config.ambientSpectrum;
+      // 先清布局再下 mode：引擎在 layout=1 时拒绝 mode=0。
+      setInt(ParamId.channelsLayout, 0);
+      setInt('channels.mode', 0);
+      setInt('channels.countMode', config.channelsCountMode);
+      setInt('channels.upmix_fill', 0);
+      setInt('channels.count', config.channelsCount);
+      source51Mode = 0;
+      send({'cmd': 'source51', 'value': 0});
+      _setBypass(false);
+      setGraphOrder(AppModel.normalizeChainOrder(''));
+      _rebuildEqGridForSampleRate(notify: false);
+
+      // 外部资源/脚本/插件运行时状态复位；文件本身不删除（与 UI 文案一致）。
+      clearConvolver();
+      clearVdc();
+      unloadLiveprog();
+      unloadLiveprogMc();
+      setArbmagString('');
+      lpCode = null;
+      lpDraftCode = null;
+      lpMcCode = null;
+      lpMcDraftCode = null;
+      savedPluginSlots.clear();
+      savedPluginPath = null;
+      savedPluginId = '';
+      savedPluginBypass = false;
+      savedPluginPdc = false;
+      for (var s = 0; s < PluginManager.kMaxSlots; s++) {
+        if (pluginManager.isSlotActive(s) ||
+            pluginManager.getSlotPlugin(s) != null) {
+          send({'cmd': 'pluginSlotUnload', 'slot': s});
+        }
+      }
+
+      // 预设身份/锚点归零：不保留旧预设名，也不再用旧指纹判脏。
+      activePresetName = null;
+      presetDirty = false;
+      presetPartiallyApplied = false;
+      appliedPresetFingerprint = PresetLibrary.fingerprintOf(this);
+    } finally {
+      _isReplayingSession = false;
+    }
     SessionMemory.clear();
+    // 退出时不得把旧模型状态写回；第一次用户编辑会自动解除。
+    _sessionSaveSuppressed = true;
     notifyListeners();
   }
 
@@ -2339,6 +2511,7 @@ class AppModel extends ChangeNotifier {
     visualizerImmersive.dispose();
     visualizerConfig.dispose();
     _headTracker.stop();
+    _hrtfImportTimer?.cancel();
     window.visibleListenable.removeListener(_onWindowVisibilityChanged);
     _trayVisibilitySubscribed = false;
     _debounceSaveTimer?.cancel();
@@ -2360,7 +2533,9 @@ class AppModel extends ChangeNotifier {
     }
     // 测试隔离：testing 构造不落盘（且 _iso/_fromIso 本来就是 null，?. 本就安全）。
     if (!_testing) {
-      SessionMemory.save(this);
+      // 清除会话/恢复默认后的退出不得把旧状态重新写回，否则 UI
+      // 「下次启动使用默认设置」的承诺会被 dispose 直接违背。
+      if (!_sessionSaveSuppressed) saveSessionNow();
       // 正常退出 = 干净收尾：解除 VAIO 断路器布防（桥还在跑
       // 也不算未净退出——进程是被正常关闭的）。
       VaioBootGuard.disarm(ConfigManager.dataDir);

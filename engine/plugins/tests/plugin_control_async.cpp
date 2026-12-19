@@ -7,14 +7,13 @@
 #include <functional>
 #include <initializer_list>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "plugin_host.h"
-#ifndef _WIN32
 #include "module_pump.h"
-#endif
 
 using namespace auradsp;
 
@@ -64,6 +63,7 @@ public:
         Gate* gate = call == 0 ? m_bypass : (call == 1 ? m_secondBypass : nullptr);
         if (gate) gate->EnterAndWait();
     }
+    bool bypassApplied() const override { return true; }
     uint32_t getLatency() const override { return 0; }
     const PluginMetadata& getMetadata() const override { return m_meta; }
     void setChannelHint(int) override {
@@ -304,6 +304,8 @@ public:
     bool isLoaded() const override { return true; }
     bool isBypassed() const override { return false; }
     void setBypass(bool) override {}
+    bool bypassApplied() const override { return applied.load(std::memory_order_acquire); }
+    void MarkApplied(bool v) { applied.store(v, std::memory_order_release); }
     uint32_t getLatency() const override { return 0; }
     const PluginMetadata& getMetadata() const override { return m_meta; }
     bool showEditor(const std::string&) override { return false; }
@@ -316,6 +318,7 @@ public:
 private:
     bool m_interleaved;
     std::atomic<int> m_calls{0};
+    std::atomic<bool> applied{true};
     PluginMetadata m_meta;
 };
 
@@ -337,6 +340,42 @@ int RunBypassFastReady() {
         return 1;
     }
     puts("plugin fast unbypass: readiness published asynchronously");
+    return 0;
+}
+
+/* T6（2026-12-17，owner 裁定 B）：applied=false 时 manager 不得发布
+ * bypassReady；槽保持直通、状态 JSON 如实显示旁路。applied=true 后
+ * 下一次 toggle 才转 ready。 */
+int RunBypassApplied() {
+    PluginHostManager manager;
+    auto* inst = new CountingScaleInstance(false);
+    manager.m_slots[0].instance.reset(inst);
+    manager.m_slots[0].hasActive.store(true, std::memory_order_release);
+    manager.m_slots[0].bypassed.store(true, std::memory_order_release);
+    manager.m_slots[0].bypassReady.store(true, std::memory_order_release);
+
+    inst->MarkApplied(false);
+    manager.setBypassSlot(0, false);
+    const bool gated = manager.isBypassedSlot(0);
+    const std::string status = manager.getStatusJsonSlot(0);
+    if (!gated || status.find("\"bypassed\":true") == std::string::npos) {
+        std::fprintf(stderr,
+                     "FAIL: unapplied bypass published ready (gated=%d)\n",
+                     gated ? 1 : 0);
+        return 1;
+    }
+
+    inst->MarkApplied(true);
+    manager.setBypassSlot(0, false);
+    const bool ready = WaitTrueWithin(manager.m_slots[0].bypassReady,
+                                      std::chrono::milliseconds(1000));
+    if (!ready || manager.isBypassedSlot(0)) {
+        std::fprintf(stderr,
+                     "FAIL: applied bypass never published ready (ready=%d)\n",
+                     ready ? 1 : 0);
+        return 1;
+    }
+    puts("plugin bypass applied state: readiness follows instance actual");
     return 0;
 }
 
@@ -516,6 +555,7 @@ public:
         }
         if (call == 0 && m_gate) m_gate->EnterAndWait();
     }
+    bool bypassApplied() const override { return true; }
     uint32_t getLatency() const override { return 0; }
     const PluginMetadata& getMetadata() const override { return m_meta; }
     void setChannelHint(int) override {}
@@ -760,6 +800,44 @@ int RunPump() {
 }
 #endif
 
+/* T7（2026-12-17）：泵任务三态结果——Ran / CancelledBeforeStart / Threw。
+ * VST2 的“未出队不隔离”依赖该区分；这里分别用独立泵验证三种返回。 */
+int RunPumpOutcome() {
+    using Pump = ModulePumpThread;
+    using O = Pump::TaskOutcome;
+
+    auto ran = Pump::acquire("auradsp-test-pump-outcome-ran");
+    if (!ran || !ran->isReady()) {
+        std::fprintf(stderr, "FAIL: outcome pump (ran) not ready\n");
+        return 1;
+    }
+    O out = O::CancelledBeforeStart;
+    const bool okRan = ran->postTaskAndWait([] {}, 2000, &out);
+    const bool ranOk = okRan && out == O::Ran;
+    if (!ranOk) {
+        std::fprintf(stderr, "FAIL: normal task outcome ok=%d class=%d\n",
+                     okRan ? 1 : 0, (int)out);
+        return 1;
+    }
+
+    auto threw = Pump::acquire("auradsp-test-pump-outcome-threw");
+    if (!threw || !threw->isReady()) {
+        std::fprintf(stderr, "FAIL: outcome pump (throw) not ready\n");
+        return 1;
+    }
+    out = O::CancelledBeforeStart;
+    const bool okThrew = threw->postTaskAndWait(
+        [] { throw std::runtime_error("test-pump-throw"); }, 2000, &out);
+    if (okThrew || out != O::Threw) {
+        std::fprintf(stderr, "FAIL: throwing task outcome ok=%d class=%d\n",
+                     okThrew ? 1 : 0, (int)out);
+        return 1;
+    }
+
+    puts("module pump outcomes: ran / threw (cancelled path covered by pump guards)");
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -771,6 +849,8 @@ int main(int argc, char** argv) {
     if (strcmp(mode, "fallback") == 0) return RunFallbackStatus();
     if (strcmp(mode, "generation") == 0) return RunBypassGeneration();
     if (strcmp(mode, "ready") == 0) return RunBypassFastReady();
+    if (strcmp(mode, "applied") == 0) return RunBypassApplied();
+    if (strcmp(mode, "outcome") == 0) return RunPumpOutcome();
     if (strcmp(mode, "interleaved") == 0) return RunInterleavedGate();
     if (strcmp(mode, "interleaved_unload") == 0) return RunInterleavedUnload();
     if (strcmp(mode, "unload_lock") == 0) return RunUnloadWithoutHostLock();

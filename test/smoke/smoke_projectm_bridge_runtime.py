@@ -152,10 +152,10 @@ def main() -> int:
             print(f"  (自动解析产物: {bridge_path})")
     if not bridge_path or not os.path.isfile(bridge_path):
         print("  SKIP AURADSP_PM_BRIDGE_DLL 未设置或不存在，按惯例跳过")
-        return 0
+        return 2
     if os.name != "nt":
         print("  SKIP 仅 Windows")
-        return 0
+        return 2
     if sdk_bin and os.path.isdir(sdk_bin):
         os.add_dll_directory(sdk_bin)
     os.add_dll_directory(os.path.dirname(os.path.abspath(bridge_path)))

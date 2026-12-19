@@ -39,7 +39,7 @@ CANDS = [p for p in CANDS if p]
 DLL = next((p for p in CANDS if os.path.exists(p)), None)
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 FAIL = []
 

@@ -1028,6 +1028,10 @@ dbg = 0;
                           codeController: _code,
                           onTextModified: () => _onCodeChanged(_code.text),
                           onRevealOffset: _revealOffset,
+                          onNotice: (t, {actionLabel, onAction}) =>
+                              widget.model.postNotice(t,
+                                  actionLabel: actionLabel,
+                                  onAction: onAction),
                           onClose: () {
                             setDialogState(() => showFindReplace = false);
                             setState(() => _showFindReplace = false);
@@ -1214,22 +1218,17 @@ child: TextField(
   }
 
   /// UX-LIB-41：插入片段后给撤销入口（选区被替换时尤其重要）。
+  /// 2026-12-17：走 AppModel.postNotice → NoticeHost（不再自行 showSnackBar；
+  /// 契约「全仓 showSnackBar 只许出现在 NoticeHost」）。
   void _showSnippetUndo(TextEditingValue prevValue) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger == null) return;
     final l = l10nOf(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(l.libSnippetInserted),
-        action: SnackBarAction(
-          label: l.libUndo,
-          onPressed: () {
-            _code.value = prevValue;
-            _onCodeChanged(prevValue.text);
-          },
-        ),
-      ),
+    widget.model.postNotice(
+      l.libSnippetInserted,
+      actionLabel: l.libUndo,
+      onAction: () {
+        _code.value = prevValue;
+        _onCodeChanged(prevValue.text);
+      },
     );
   }
 
@@ -1698,7 +1697,13 @@ child: TextField(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // 0. 编辑目标切换（方案 B）：立体声脚本 / 多声道脚本
-              _buildTargetToggle(p, l),
+              // 监听模型：页面在 IndexedStack 中保活，切换音频模式后
+              // modeCaps.mcScript 变化必须立即刷新禁用态与提示，不能
+              // 停留在首次构建时的 APO 判定。
+              ListenableBuilder(
+                listenable: m,
+                builder: (_, _) => _buildTargetToggle(p, l),
+              ),
               const SizedBox(height: 6),
               // 1. 顶栏工具行
               ListenableBuilder(
@@ -1722,6 +1727,7 @@ child: TextField(
                   onOpenManual: _openManual,
                   onToggleConsole: () =>
                       setState(() => _showConsole = !_showConsole),
+                  onNotice: (t) => widget.model.postNotice(t),
                   onToggleEditorExpand: () {
                     if (context.isMobile) {
                       _showCompactFullscreenEditor();
@@ -1760,6 +1766,9 @@ child: TextField(
                   codeController: _code,
                   onTextModified: () => _onCodeChanged(_code.text),
                   onRevealOffset: _revealOffset,
+                  onNotice: (t, {actionLabel, onAction}) =>
+                      widget.model.postNotice(t,
+                          actionLabel: actionLabel, onAction: onAction),
                   onClose: () => setState(() => _showFindReplace = false),
                 ),
                 const SizedBox(height: 4),

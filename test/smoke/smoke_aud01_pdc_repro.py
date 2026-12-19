@@ -50,10 +50,10 @@ def check(cond, msg):
 def main():
     if sys.platform != "win32":
         print("SKIP (windows only)")
-        return 0
+        return 2
     if not os.path.exists(ENGINE_DLL) or not os.path.exists(FIXTURE):
         print("SKIP (engine/fixture artifact missing)")
-        return 0
+        return 2
     os.environ["AURA_PLUGIN_HOST_MODE"] = "process"
 
     dll = ctypes.CDLL(ENGINE_DLL)

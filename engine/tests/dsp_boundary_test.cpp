@@ -1,5 +1,6 @@
 #include "engine_internal.h"
 #include "dsp/dsp_mc_liveprog.h"
+#include "dsp/spatial/spatial_hrtf.h"
 #include "legacy/jdsp/jdsp_header.h"
 #include "legacy/jdsp/Effects/aura_eel_ram.h"
 
@@ -21,6 +22,8 @@
 #endif
 
 extern "C" void VTInit(VacuumTube* tube, double fs);
+/* P-089 test hook (defined in legacy convolver1D.c with C linkage). */
+extern "C" int auraConvolverTestFailAfterDestructor;
 extern "C" void VTProcess(VacuumTube* tube, float* left, float* right,
                           float* outLeft, float* outRight, size_t frames);
 extern "C" void sf_presetreverb(sf_reverb_state_st* reverb, int rate,
@@ -152,31 +155,41 @@ int RunGateBoundary() {
     h->p.gate_release.store(10.0f, std::memory_order_relaxed);
     h->p.gate_range.store(0.0f, std::memory_order_relaxed);
     h->p.gate_hold_ms.store(0.0f, std::memory_order_relaxed);
-    h->p.deesser_enable.store(1, std::memory_order_relaxed);
-    h->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
-    h->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
     h->p.gate_autogain.store(0, std::memory_order_relaxed);
     float io[2] = {1.0f, 1.0f};
     gate_process(h.get(), io, 1);
-    Check(h->gate_ds_env[0] > 0.0f && h->gate_ds_env[0] < 0.02f,
+    Check(io[0] == 1.0f && io[1] == 1.0f,
+          "gate at -60 dB threshold with unity input must pass bit-exact");
+    Check(h->gr_gate.load() == 0.0f, "open gate must report 0 dB GR");
+    return failures;
+}
+
+int RunDeesserBoundary() {
+    auto h = std::make_unique<auradsp_handle_s>();
+    h->sample_rate = 48000.0f;
+    h->p.deesser_enable.store(1, std::memory_order_relaxed);
+    h->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    h->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    float io[2] = {1.0f, 1.0f};
+    deesser_process(h.get(), io, 1);
+    Check(h->deesser_env[0] > 0.0f && h->deesser_env[0] < 0.02f,
           "stereo deesser must use the 2ms smoothing increment");
 
     auto mc = std::make_unique<auradsp_handle_s>();
     mc->sample_rate = 48000.0f;
-    mc->p.gate_threshold.store(-60.0f, std::memory_order_relaxed);
-    mc->p.gate_attack.store(1.0f, std::memory_order_relaxed);
-    mc->p.gate_release.store(10.0f, std::memory_order_relaxed);
-    mc->p.gate_range.store(0.0f, std::memory_order_relaxed);
-    mc->p.gate_hold_ms.store(0.0f, std::memory_order_relaxed);
-    mc->p.gate_channels.store(0x03, std::memory_order_relaxed);
     mc->p.deesser_enable.store(1, std::memory_order_relaxed);
     mc->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
     mc->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
-    mc->p.gate_autogain.store(0, std::memory_order_relaxed);
     float mcIo[2] = {1.0f, 1.0f};
-    gate_process_mc(mc.get(), mcIo, 1, 2);
-    Check(mc->gate_ds_env[0] > 0.0f && mc->gate_ds_env[0] < 0.02f,
+    deesser_process_mc(mc.get(), mcIo, 1, 2);
+    Check(mc->deesser_env[0] > 0.0f && mc->deesser_env[0] < 0.02f,
           "MC deesser must use the 2ms smoothing increment");
+
+    mc->p.deesser_amount.store(0.0f, std::memory_order_relaxed);
+    float dry[2] = {0.25f, -0.5f};
+    deesser_process_mc(mc.get(), dry, 1, 2);
+    Check(dry[0] == 0.25f && dry[1] == -0.5f,
+          "deesser amount=0 must pass bit-exact");
     return failures;
 }
 
@@ -932,14 +945,80 @@ void test_compressor() {
           "compressor thresholdDb must follow the pre-existing fields");
     Check(offsetof(FFTCompander, ratio) > offsetof(FFTCompander, isMono),
           "compressor ratio must follow the pre-existing fields");
+    Check(offsetof(FFTCompander, kneeDb) > offsetof(FFTCompander, ratio),
+          "compressor kneeDb must follow ratio");
+    Check(offsetof(FFTCompander, mix) > offsetof(FFTCompander, kneeDb),
+          "compressor mix must follow kneeDb");
+    Check(offsetof(FFTCompander, attackT) > offsetof(FFTCompander, headRoomdB),
+          "compressor attackT must follow headRoomdB");
+    Check(offsetof(FFTCompander, releaseT) > offsetof(FFTCompander, attackT),
+          "compressor releaseT must follow attackT");
+    Check(offsetof(FFTCompander, scHpf) > offsetof(FFTCompander, mix),
+          "compressor scHpf must follow mix");
 
     // FFTCompander is ~1.25MiB; keep fixtures off the default 1MiB Windows stack.
     auto cm = std::make_unique<FFTCompander>();
     cm->thresholdDb = -18.0f;
     cm->ratio = 4.0f;
+    cm->kneeDb = 0.0f;
     cm->oldBuf[0] = -18.0f;
     cm->DREmult[0] = -0.35f;
     cm->headRoomdB = 10.0f;
+
+    // P2：7 段上边界映射（FFT bin 频率 = idx * spectralRate）。
+    const double bands[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
+    for (int i = 0; i < 7; ++i) cm->freq2[i + 1] = bands[i];
+    cm->tfresolution = 1;
+    cm->spectralRate = 3200.0f;
+    cm->noGridDownsampling = 1; // 测试用线性网格，避免未初始化的 octaveSmooth
+    Check(CompressorBandIndex(cm.get(), 0) == 0, "band index at DC is band 0");
+    Check(CompressorBandIndex(cm.get(), 1) == 1, "100Hz bin is band 1");
+    Check(CompressorBandIndex(cm.get(), 2) == 1, "200Hz bin stays band 1");
+    Check(CompressorBandIndex(cm.get(), 3) == 2, "300Hz bin is band 2");
+    Check(CompressorBandIndex(cm.get(), 75) == 6, "7500Hz+ is band 6");
+
+    // P2：逐段 threshold/ratio + enable/mute/solo 生效。
+    cm->mbEnabled = 1;
+    cm->bandAnySolo = 0;
+    cm->bands[1].thresholdDb = -12.0f;
+    cm->bands[1].ratio = 8.0f;
+    cm->bands[1].enable = 1;
+    cm->bands[1].mute = 0;
+    cm->bands[1].solo = 0;
+    cm->bands[0].thresholdDb = -30.0f;
+    cm->bands[0].ratio = 2.0f;
+    cm->bands[0].enable = 1;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f) - (-5.25f)) < 1e-5f,
+          "band 1 must use its own threshold/ratio");
+    cm->bands[1].mute = 1;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f)) < 1e-6f,
+          "muted band must bypass");
+    cm->bands[1].mute = 0;
+    cm->bands[1].enable = 0;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f)) < 1e-6f,
+          "disabled band must bypass");
+    cm->bands[1].enable = 1;
+    cm->bands[0].solo = 1;
+    cm->bandAnySolo = 1;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f)) < 1e-6f,
+          "non-solo band must bypass when any solo is active");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f)) > 0.0f,
+          "solo band must still compress");
+    // 不同段同一检测电平应得到不同 GR：100Hz / 900Hz / 8kHz。
+    cm->bandAnySolo = 0;
+    cm->bands[0].solo = 0;
+    cm->bands[3].thresholdDb = -30.0f;
+    cm->bands[3].ratio = 2.0f;
+    cm->bands[3].enable = 1;
+    cm->bands[6].thresholdDb = -6.0f;
+    cm->bands[6].ratio = 20.0f;
+    cm->bands[6].enable = 1;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 1, -6.0f) -
+                    CompressorDetectorGainDb(cm.get(), 5, -6.0f)) > 0.1f &&
+          std::fabs(CompressorDetectorGainDb(cm.get(), 5, -6.0f) -
+                    CompressorDetectorGainDb(cm.get(), 80, -6.0f)) > 0.1f,
+          "different bands must produce different GR at 100/900/8000Hz");
+    cm->mbEnabled = 0;
 
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-3.15f)) < 1e-5f,
           "gain must use threshold and ratio");
@@ -954,6 +1033,20 @@ void test_compressor() {
     cm->DREmult[0] = 0.35f;
     Check(CompressorDetectorGainDb(cm.get(), 0, -6.0f) > 0.0f,
           "positive band coefficient must still expand");
+
+    // P1a：knee=6 dB 的二次过渡；knee=0 仍逐值走旧硬拐点。
+    cm->kneeDb = 6.0f;
+    cm->DREmult[0] = -0.35f;
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -24.0f)) < 1e-6f,
+          "soft knee below threshold-knee/2 must be unity");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -21.0f)) < 1e-6f,
+          "soft knee lower edge must be unity");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -18.0f) - (-0.196875f)) < 1e-5f,
+          "soft knee at threshold must be half-strength");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -15.0f) - (-0.7875f)) < 1e-5f,
+          "soft knee upper edge must match hard slope");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -12.0f) - (-1.575f)) < 1e-5f,
+          "soft knee above upper edge must match hard slope");
 
     auto initialized = std::make_unique<FFTCompander>();
     FFTCompanderInit(initialized.get(), 48000.0f, 0, 3, 1.0);
@@ -976,6 +1069,8 @@ void test_compressor() {
         identity->p.comp_gain[i].store((float)identityGains[i], std::memory_order_relaxed);
     }
     identity->p.comp_enable.store(1, std::memory_order_relaxed);
+    identity->p.comp_knee.store(6.0f, std::memory_order_relaxed);
+    identity->p.comp_mix.store(0.6f, std::memory_order_relaxed);
     apply_comp(identity.get());
     bool identityPreserved = identity->jdsp.compActive[0] != nullptr;
     for (int i = 0; i < 7; ++i) {
@@ -985,8 +1080,115 @@ void test_compressor() {
     }
     Check(identityPreserved,
           "compressor frequency clamping must not reorder band gains");
+    Check(identity->jdsp.compActive[0]->kneeDb == 6.0f,
+          "compressor commit must publish kneeDb");
+    Check(std::fabs(identity->jdsp.compActive[0]->mix - 0.6f) < 1e-6f,
+          "compressor commit must publish mix");
+    identity->p.comp_attack.store(0.001f, std::memory_order_relaxed);
+    identity->p.comp_release.store(0.5f, std::memory_order_relaxed);
+    apply_comp(identity.get());
+    Check(std::fabs(identity->jdsp.compActive[0]->attackT - 0.001f) < 1e-6f &&
+          std::fabs(identity->jdsp.compActive[0]->releaseT - 0.5f) < 1e-6f,
+          "compressor commit must publish attack/release times");
+    Check(identity->jdsp.compActive[0]->attack_fac >
+          identity->jdsp.compActive[0]->release_fac,
+          "shorter attack must produce a larger smoothing coefficient");
+    identity->p.comp_sc_hpf.store(120.0f, std::memory_order_relaxed);
+    apply_comp(identity.get());
+    Check(std::fabs(identity->jdsp.compActive[0]->scHpf - 120.0f) < 1e-6f,
+          "compressor commit must publish sidechain HPF");
+    identity->p.comp_mb_enable.store(1);
+    identity->p.comp_band_thr[0].store(-48.0f);
+    identity->p.comp_band_ratio[0].store(20.0f);
+    identity->p.comp_band_enable[0].store(1);
+    apply_comp(identity.get());
+    Check(identity->jdsp.compActive[0]->mbEnabled == 1 &&
+          std::fabs(identity->jdsp.compActive[0]->bands[0].thresholdDb + 48.0f) < 1e-6f,
+          "compressor commit must publish MB enable and band threshold");
+    Check(identity->jdsp.compActive[0]->bands[0].enable == 1,
+          "MB band must be enabled by default");
+    Check(CompressorBandIndex(identity->jdsp.compActive[0], 1) == 0,
+          "MB detector bin 1 must map to band 0");
+    Check(identity->jdsp.compActive[0]->bandAnySolo == 0,
+          "MB default must have no solo band");
+    Check(std::fabs(CompressorDetectorGainDb(identity->jdsp.compActive[0], 1, -6.0f)) > 0.0f,
+          "MB active band must compress at 100Hz detector");
     JamesDSPFree(&identity->jdsp);
     JamesDSPGlobalMemoryDeallocation();
+}
+
+void test_compressor_mb_96k() {
+    auto h = auradsp_create(96000.0f, 512);
+    Check(h != nullptr, "create 96k MB compressor");
+    if (!h) return;
+    int one = 1, zero = 0;
+    // ASIO 紧凑通道：49 个段值必须被解析并钳制。
+    std::string pack;
+    for (int b = 0; b < 7; ++b) {
+        if (b) pack += ',';
+        pack += "-30,5.0,6.0,0.03,0.20,0,1,1";
+    }
+    Check(auradsp_set_param(h, "comp.bandpack", pack.c_str(),
+                            (uint32_t)pack.size() + 1) == AURADSP_OK &&
+          h->p.comp_band_thr[0].load() == -30.0f &&
+          h->p.comp_band_knee[0].load() == 6.0f &&
+          h->p.comp_band_solo[0].load() == 1,
+          "comp.bandpack must parse 56 band values");
+    auradsp_set_param(h, "comp.enable", &one, 4);
+    auradsp_set_param(h, "comp.mb_enable", &one, 4);
+    for (int b = 1; b <= 7; ++b) {
+        char id[48];
+        snprintf(id, sizeof(id), "comp.band%d.enable", b);
+        auradsp_set_param(h, id, &one, 4);
+        snprintf(id, sizeof(id), "comp.band%d.solo", b);
+        auradsp_set_param(h, id, &zero, 4);
+        snprintf(id, sizeof(id), "comp.band%d.mute", b);
+        auradsp_set_param(h, id, &zero, 4);
+    }
+    float thr = -48.0f, ratio = 20.0f, pass = 0.0f, unity = 1.0f;
+    auradsp_set_param(h, "comp.band1.threshold", &thr, 4);
+    auradsp_set_param(h, "comp.band1.ratio", &ratio, 4);
+    float knee = 6.0f;
+    auradsp_set_param(h, "comp.band1.knee", &knee, 4);
+    Check(h->p.comp_band_knee[0].load() == 6.0f,
+          "comp.band1.knee must roundtrip");
+    for (int b = 2; b <= 7; ++b) {
+        char id[48];
+        snprintf(id, sizeof(id), "comp.band%d.threshold", b);
+        auradsp_set_param(h, id, &pass, 4);
+        snprintf(id, sizeof(id), "comp.band%d.ratio", b);
+        auradsp_set_param(h, id, &unity, 4);
+    }
+    auto peak_at = [&](float freq) {
+        float in[512 * 2], out[512 * 2];
+        double phase = 0.0;
+        float peak = 0.0f;
+        for (int b = 0; b < 80; ++b) {
+            for (int i = 0; i < 512; ++i) {
+                in[i * 2] = in[i * 2 + 1] = (float)(0.5 * std::sin(phase));
+                phase += 2.0 * 3.141592653589793 * freq / 96000.0;
+            }
+            auradsp_process(h, in, out, 512);
+            if (b >= 76) {
+                for (int i = 0; i < 512; ++i)
+                    peak = (std::max)(peak, std::fabs(out[i * 2]));
+            }
+        }
+        return peak;
+    };
+    const float low = peak_at(60.0f);
+    /* 2026-12-18 审查：comp_gr_band 每块在 CompressorProcessBlockStart 重置，
+     * 必须在“60Hz 这一轮”的最后跨块后立刻快照；原断言放在 peak_at(1000Hz)
+     * 之后，最后一个块是 1kHz、band0/band6 都不压缩，断言恒红（25b95b7d
+     * 新增断言时的位置错误，非遥测 bug）。 */
+    const float grBand0At60 = h->jdsp.comp_gr_band[0];
+    const float grBand6At60 = h->jdsp.comp_gr_band[6];
+    const float high = peak_at(1000.0f);
+    Check(low < high * 0.6f && high > 0.4f,
+          "96k MB audio must compress 60Hz and pass 1kHz");
+    Check(grBand0At60 > 0.05f && grBand6At60 < 0.01f,
+          "per-band GR must report band-0 reduction and leave band-6 at 0");
+    auradsp_destroy(h);
 }
 
 void test_compressor_commit_retry() {
@@ -1224,6 +1426,33 @@ void test_convolver_alloc_failure() {
         auradsp_destroy(h);
     }
 
+    /* P-089（T3，2026-12-17）：post-destructor rebuild failure must be
+     * reported as E_STATE and clear metadata (not "old IR retained"). */
+    {
+        auradsp_handle h = load_and_enable(ir48);
+        Check(h != nullptr, "create post-destructor victim engine");
+        if (h) {
+            auraConvolverTestFailAfterDestructor = 1;
+            const auradsp_status st = set_path(h, ir48);
+            Check(st == AURADSP_E_STATE,
+                  "post-destructor failure returns E_STATE");
+            Check(auraConvolverTestFailAfterDestructor == 0,
+                  "post-destructor failure hook consumed");
+            Check(get_i(h, "convolver.ready") == 0,
+                  "convolver.ready cleared after post-destructor failure");
+            Check(get_i(h, "convolver.ir.frames") == 0,
+                  "convolver.ir.frames cleared after post-destructor failure");
+            Check(get_i(h, "convolver.ir.channels") == 0,
+                  "convolver.ir.channels cleared after post-destructor failure");
+            std::vector<float> out;
+            run_sequence(h, out);
+            bool finite = !out.empty();
+            for (float v : out) finite = finite && std::isfinite(v);
+            Check(finite, "output finite after post-destructor failure");
+            auradsp_destroy(h);
+        }
+    }
+
     /* Resample-buffer failure (44.1k file on a 48k engine, arm=4:
      * pbuf / file bytes / decode / resample) also retains. */
     {
@@ -1287,6 +1516,83 @@ void test_convolver_alloc_failure() {
     std::remove(ir44);
 }
 
+/* 2026-12-18（审查 H-2）：HRIR staging 的控制↔音频握手契约。
+ * 控制线程只能在（无待消费提交 && RT 未在拷贝）时写 staging；RT 拷贝期间
+ * inflight=1，控制侧 load 必须返回 E_STATE，而不是并发写同一组 float。 */
+int RunHrtfStagingHandshake() {
+    int failures = 0;
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create HRIR handshake engine");
+    if (!h) return failures;
+
+    float dirs[4] = {0.0f, 0.0f, 90.0f, 0.0f};
+    std::vector<float> left(32, 0.0f);
+    std::vector<float> right(32, 0.0f);
+    left[4] = 1.0f;
+    right[4] = 1.0f;
+    auto load = [&]() {
+        return auradsp_hrtf_load(h, dirs, left.data(), right.data(), 2, 16, 48000);
+    };
+
+    Check(load() == AURADSP_OK, "first HRIR load accepted");
+    /* RV18-ENG-07：无音频块在途时 load 同步 drain，info 立即可见，
+     * 第二次导入不再恒 E_STATE（暂停态导入可用）。 */
+    {
+        int c0 = 0, t0 = 0, r0 = 0;
+        auradsp_hrtf_info(h, &c0, &t0, &r0);
+        Check(c0 == 2 && t0 == 16 && r0 == 48000,
+              "idle load drains synchronously (info visible, no process)");
+    }
+    Check(load() == AURADSP_OK,
+          "second idle load accepted after synchronous drain");
+    /* 模拟提交已挂起未消费：控制侧必须拒绝写 staging。 */
+    h->hrtf_commit_req.store(true, std::memory_order_relaxed);
+    Check(load() == AURADSP_E_STATE,
+          "load refused while a commit is pending");
+
+    /* 模拟“RT 已取走提交、正在拷贝 staging”的窗口：控制侧必须拒绝。 */
+    h->hrtf_commit_req.store(false, std::memory_order_relaxed);
+    h->hrtf_commit_inflight.store(1, std::memory_order_relaxed);
+    Check(load() == AURADSP_E_STATE,
+          "load refused while the RT copy is in flight");
+
+    h->hrtf_commit_inflight.store(0, std::memory_order_relaxed);
+    Check(load() == AURADSP_OK, "load accepted after the RT copy finishes");
+
+    spatial_hrtf_commit_pending(h);
+    int count = 0, taps = 0, rate = 0;
+    auradsp_hrtf_info(h, &count, &taps, &rate);
+    Check(count == 2 && taps == 16 && rate == 48000,
+          "imported profile visible via hrtf_info");
+    Check(h->hrtf_commit_inflight.load() == 0,
+          "RT consumer clears the in-flight flag");
+
+    /* 2026-12-18（审查 M-8）：spatial.enable=0 时导入也必须被块首消费。 */
+    int zero = 0;
+    Check(auradsp_set_param(h, "spatial.enable", &zero, 4) == AURADSP_OK,
+          "spatial.enable=0 accepted");
+    left.assign(32, 0.0f);
+    right.assign(32, 0.0f);
+    left[7] = 1.0f;
+    right[7] = 1.0f;
+    Check(auradsp_hrtf_load(h, dirs, left.data(), right.data(), 1, 16, 48000) ==
+              AURADSP_OK,
+          "load accepted while spatial is disabled");
+    std::vector<float> in(512 * 2, 0.0f);
+    std::vector<float> out(512 * 2, 0.0f);
+    auradsp_process(h, in.data(), out.data(), 512);
+    int count2 = 0, taps2 = 0, rate2 = 0;
+    auradsp_hrtf_info(h, &count2, &taps2, &rate2);
+    Check(count2 == 1 && taps2 == 16 && rate2 == 48000,
+          "process entry consumes the HRIR commit even with spatial off");
+    Check(auradsp_hrtf_load(h, dirs, left.data(), right.data(), 2, 16, 48000) ==
+              AURADSP_OK,
+          "a later load no longer hits a permanent E_STATE");
+
+    auradsp_destroy(h);
+    return failures;
+}
+
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "liveprog";
     if (std::strcmp(mode, "reverb") == 0) failures += RunReverbBoundary();
@@ -1294,13 +1600,18 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "pool_first_block") == 0) failures += RunPoolFirstBlock();
     else if (std::strcmp(mode, "limiter_deque") == 0) failures += RunLimiterDequeBoundary();
     else if (std::strcmp(mode, "gate_envelope") == 0) failures += RunGateBoundary();
+    else if (std::strcmp(mode, "deesser_envelope") == 0) failures += RunDeesserBoundary();
+    else if (std::strcmp(mode, "hrtf_staging_handshake") == 0) failures += RunHrtfStagingHandshake();
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
     else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
-    else if (std::strcmp(mode, "compressor") == 0) test_compressor();
+    else if (std::strcmp(mode, "compressor") == 0) {
+        test_compressor();
+        test_compressor_mb_96k();
+    }
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
     else if (std::strcmp(mode, "liveprog") == 0) failures += RunLiveProgBoundary();
     else {

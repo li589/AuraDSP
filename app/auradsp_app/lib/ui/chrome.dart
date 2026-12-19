@@ -47,6 +47,11 @@ class PageScaffold extends StatefulWidget {
   /// 窄屏是否隐藏页面标题区；宽屏始终保留标题区。
   final bool hideHeaderOnCompact;
 
+  /// 顶部守卫带（用页面底色覆盖 pageTop 高度带区，防页眉滚出时残片
+  /// 贴住外壳顶栏）：仅独立页面需要；对话框内嵌无外壳顶栏，关闭可避免
+  /// 抬头之上出现一条与面板异色的横向暗带。
+  final bool showTopGuard;
+
   /// 内容区最大宽度（null 时按断点自适应：mobile 480 / tablet 720 / desktop 1080）
   final double? maxWidth;
 
@@ -58,6 +63,7 @@ class PageScaffold extends StatefulWidget {
     this.trailing,
     this.ambient,
     this.hideHeaderOnCompact = false,
+    this.showTopGuard = true,
     this.maxWidth,
   });
 
@@ -160,6 +166,21 @@ class _PageScaffoldState extends State<PageScaffold>
                     notification is ScrollStartNotification) {
                   _helpController.recordScroll();
                 }
+                // 2026-12-16：页面主滚动的录制。只在**滚动停止**时记一条
+                //（滚动过程每帧一条会写爆 trace）。这是 PageScaffold 的
+                // 主滚动（其它嵌套 Scrollable 另有自己的 key，不在此处）。
+                // 不记的话：滚动后所有控件坐标都变了，回放时会逐条错位。
+                if (notification is ScrollEndNotification) {
+                  final m = notification.metrics;
+                  if (m.pixels > 0.5) {
+                    DebugTrace.instance.scroll(
+                      'page.scroll',
+                      context: context,
+                      offset: m.pixels,
+                      maxExtent: m.maxScrollExtent,
+                    );
+                  }
+                }
                 return false;
               },
               child: ValueListenableBuilder<int>(
@@ -218,7 +239,7 @@ class _PageScaffoldState extends State<PageScaffold>
             // 灰框伪影。以页面底色覆盖 pageTop 高度带区，让残片在
             // 带区内干净滑出。有氛围层的页面（主页）不加，避免压平
             // 氛围渐变。
-            if (widget.ambient == null)
+            if (widget.showTopGuard && widget.ambient == null)
               Positioned(
                 top: 0,
                 left: 0,

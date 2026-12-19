@@ -664,15 +664,15 @@ def main():
     platform = current_platform()
     if platform not in ("windows", "linux"):
         print("SKIP（主机夹具只验证过 Windows 与 Linux，当前 %s）" % platform)
-        return 0
+        return 2
     engine_lib = os.environ.get("AURADSP_ENGINE_DLL") or find_engine_lib(platform=platform)
     if not os.path.isfile(engine_lib):
         print("SKIP（引擎产物不存在：%s）" % engine_lib)
-        return 0
+        return 2
     compiler = find_compiler()
     if not compiler:
         print("SKIP（找不到 C++ 编译器）")
-        return 0
+        return 2
     if not os.path.isfile(WRAPPER_SOURCE):
         print("FAIL  被测源码不存在：%s" % WRAPPER_SOURCE)
         return 1

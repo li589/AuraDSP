@@ -308,5 +308,9 @@ print()
 if fails:
     print(f"EDITOR SIZE TEST FAILED（{len(fails)} 项失败，{len(skips)} 项跳过）")
     sys.exit(1)
-print(f"EDITOR SIZE TEST PASSED（{len(skips)} 项跳过）")
+if skips:
+    # 有插件/环境未验证 → 主契约未完成，整脚本 SKIP（T14），不写 PASSED。
+    print(f"EDITOR SIZE TEST SKIPPED（{len(skips)} 项无法验证，主契约未全部执行）")
+    sys.exit(2)
+print("EDITOR SIZE TEST PASSED")
 sys.exit(0)

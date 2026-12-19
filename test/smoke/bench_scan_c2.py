@@ -30,7 +30,7 @@ def load_engine():
     if p:
         return ctypes.CDLL(p), p
     print("SKIP: auradsp_engine.dll not found")
-    sys.exit(0)
+    sys.exit(2)
 
 
 def main():
@@ -124,7 +124,7 @@ def main():
 
         if n1 <= 0:
             print("SKIP: 本机无插件可扫（快扫 0 个）——基准不适用")
-            sys.exit(0)
+            sys.exit(2)
 
         ok = True
         if n1 != n2:

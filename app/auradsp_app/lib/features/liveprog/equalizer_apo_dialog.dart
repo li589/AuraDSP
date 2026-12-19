@@ -152,6 +152,37 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
     final p = paletteOf(context);
     final l = l10nOf(context);
 
+    Widget optionToggle({
+      required bool value,
+      required String label,
+      required VoidCallback onTap,
+    }) {
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(19),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                value
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                size: 15,
+                color: value ? p.accent : p.textDim,
+              ),
+              const SizedBox(width: 4),
+              Text(label, style: captionOf(p)),
+            ],
+          ),
+        ),
+      );
+    }
+
     return AlertDialog(
       insetPadding: auraDialogInset(context),
       backgroundColor: p.panel,
@@ -209,7 +240,8 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
             height: dialogHeight,
             child: Column(
               children: [
-                // 状态条：左右拉伸占满一行，与下方编辑器等宽，并集成打开 .txt 文件按钮
+                // 状态条：左右拉伸占满一行，与下方编辑器等宽。
+                // 摘要与两个开关同排 Wrap 排布，窄屏自动换行不挤压。
                 Container(
                   width: double.infinity,
                   margin: const EdgeInsets.symmetric(vertical: AuraSpace.xs),
@@ -225,13 +257,19 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // UX-LIB-33：状态行改 Wrap 折行，开关不再被横滚藏住。
                       Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 6,
-                          runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AuraSpace.md,
+                        runSpacing: 4,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                            Icon(Icons.tune_rounded, size: 14, color: p.accent),
+                              Icon(
+                                Icons.tune_rounded,
+                                size: 14,
+                                color: p.accent,
+                              ),
                               const SizedBox(width: 6),
                               Text(
                                 l.lpApoFiltersDetected(
@@ -239,11 +277,15 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                                 ),
                                 style: monoOf(p, size: 11, color: p.text),
                               ),
-                              const SizedBox(width: AuraSpace.md),
-                              Icon(
+                            ],
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
                                 Icons.volume_up_rounded,
                                 size: 14,
-                                color: const Color(0xFF79C0FF),
+                                color: Color(0xFF79C0FF),
                               ),
                               const SizedBox(width: 6),
                               Text(
@@ -252,87 +294,29 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                                 ),
                                 style: monoOf(p, size: 11, color: p.text),
                               ),
-                              const SizedBox(width: AuraSpace.lg),
-                              // 声道互换开关
-                              InkWell(
-                                onTap: () {
-                                setState(() => _swapChannels = !_swapChannels);
-                                  _recompute();
-                                },
-                                borderRadius: BorderRadius.circular(4),
-                                child: Container(
-                                  constraints: BoxConstraints(
-                                  minHeight: context.touchTargetAtLeast(19),
-                                  ),
-                                  alignment: Alignment.center,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        _swapChannels
-                                            ? Icons.check_box_rounded
-                                            : Icons
-                                                  .check_box_outline_blank_rounded,
-                                        size: 15,
-                                        color: _swapChannels
-                                            ? p.accent
-                                            : p.textDim,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        l.lpApoSwapChannels,
-                                        style: captionOf(p),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: AuraSpace.sm),
-                              // 极性反转开关
-                              InkWell(
-                                onTap: () {
-                                  setState(
-                                    () => _invertPolarity = !_invertPolarity,
-                                  );
-                                  _recompute();
-                                },
-                                borderRadius: BorderRadius.circular(4),
-                                child: Container(
-                                  constraints: BoxConstraints(
-                                  minHeight: context.touchTargetAtLeast(19),
-                                  ),
-                                  alignment: Alignment.center,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        _invertPolarity
-                                            ? Icons.check_box_rounded
-                                            : Icons
-                                                  .check_box_outline_blank_rounded,
-                                        size: 15,
-                                        color: _invertPolarity
-                                            ? p.accent
-                                            : p.textDim,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        l.lpApoInvertPolarity,
-                                        style: captionOf(p),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
                             ],
+                          ),
+                          // 声道互换开关
+                          optionToggle(
+                            value: _swapChannels,
+                            label: l.lpApoSwapChannels,
+                            onTap: () {
+                              setState(() => _swapChannels = !_swapChannels);
+                              _recompute();
+                            },
+                          ),
+                          // 极性反转开关
+                          optionToggle(
+                            value: _invertPolarity,
+                            label: l.lpApoInvertPolarity,
+                            onTap: () {
+                              setState(
+                                () => _invertPolarity = !_invertPolarity,
+                              );
+                              _recompute();
+                            },
+                          ),
+                        ],
                       ),
                       Wrap(
                         alignment: WrapAlignment.end,
@@ -345,32 +329,16 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                               visualDensity: VisualDensity.compact,
                             ),
                           IconButton(
-                        tooltip: l.libClear,
-                        icon: const Icon(Icons.clear_rounded, size: 16),
-                        constraints: BoxConstraints.tightFor(
-                          width: context.touchTargetAtLeast(32),
-                          height: context.touchTargetAtLeast(32),
-                        ),
-                        onPressed: () {
-                          _inputCtrl.clear();
-                          _recompute();
-                        },
-                      ),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.file_open_rounded, size: 14),
-                        label: Text(l.lpApoOpenFile),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: p.accent,
-                          side: BorderSide(
-                            color: p.accent.withValues(alpha: 0.4),
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                        ),
-                        onPressed: _pickFile,
+                            tooltip: l.libClear,
+                            icon: const Icon(Icons.clear_rounded, size: 16),
+                            constraints: BoxConstraints.tightFor(
+                              width: context.touchTargetAtLeast(32),
+                              height: context.touchTargetAtLeast(32),
+                            ),
+                            onPressed: () {
+                              _inputCtrl.clear();
+                              _recompute();
+                            },
                           ),
                         ],
                       ),
@@ -527,25 +495,46 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
           );
         },
       ),
+      actionsAlignment: MainAxisAlignment.spaceBetween,
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l.dlgCancel, style: labelOf(p)),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: p.accent,
-            foregroundColor: p.accentContrast,
+        OutlinedButton.icon(
+          icon: const Icon(Icons.file_open_rounded, size: 14),
+          label: Text(l.lpApoImportFile),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: p.accent,
+            side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(
               horizontal: AuraSpace.md,
               vertical: AuraSpace.xs,
             ),
           ),
-          onPressed: _generatedCode.trim().isEmpty
-              ? null
-              : () => Navigator.of(context).pop(_generatedCode),
-          child: Text(l.lpApoApply),
+          onPressed: _pickFile,
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(l.dlgCancel, style: labelOf(p)),
+            ),
+            const SizedBox(width: AuraSpace.xs),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: p.accent,
+                foregroundColor: p.accentContrast,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AuraSpace.md,
+                  vertical: AuraSpace.xs,
+                ),
+              ),
+              onPressed: _generatedCode.trim().isEmpty
+                  ? null
+                  : () => Navigator.of(context).pop(_generatedCode),
+              child: Text(l.lpApoApply),
+            ),
+          ],
         ),
       ],
     );

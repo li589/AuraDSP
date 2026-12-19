@@ -116,8 +116,10 @@ installer/
     产物名不含档位后缀，两档会互相覆盖（`release.py` 直接拒绝）；
   - Android：**单档位 `release`**，一次出 split APK（arm64-v8a / armeabi-v7a）
     + universal APK + AAB + 可选 KSU 模块；`--android-ksu auto|require|skip`
-    控制 KSU（默认有 HAL 效果库就打包）；签名走 `AURADSP_KEYSTORE*` 四环境变量，
-    缺一即回退 debug 并只告警，`--sign` 在 Android 上会被明确拒绝。
+    控制 KSU（默认有 HAL 效果库就打包）；签名走 `AURADSP_KEYSTORE*` 四环境变量
+    （或 `toolchain.local.json` 的 `signing.android` 段，支持 `*_password_cmd`），
+    缺一即回退 debug 并只告警；加 `--signature-mode production` 则把缺签名升级为硬失败
+    （防 debug 签名溜进发布产物；2026-12-16 起 Android 也接受该开关）。`--sign` 在 Android 上会被明确拒绝。
 - **发布未接线**：`--publish` 会明确失败。本轮（2026-11-20）只落工具，不产出、不上传、不投放。
 - **进度小窗**：`release.py` 与单平台 pack、测试 runner 默认打开进度小窗（`tools/build/progress_ui.py`），`--no-progress-ui` 或环境变量 `AURADSP_NO_UI=1` 可关；只读调用（`--help`/`--plan`/`--verify`）不开窗。
 - 分层、命名规范与驱动门禁细则见 `docs/07_打包工具链分层与发布编排-2026-11-20.md`。

@@ -75,6 +75,20 @@ abstract final class PathMemory {
     _loaded = true;
     final read = DocumentStore.readJson(_path);
     if (!read.ok) {
+      // 整档损坏（badJson/unreadable/tooLarge 等）与 config.json 同口径：
+      // 先改名隔离留证再以空记忆启动，避免下次启动继续拿坏档当「无记忆」；
+      // 首次运行（missing）不产生隔离文件。隔离失败不阻塞（swallow 后继续）。
+      if (read.issue != ResourceIssue.missing) {
+        try {
+          final bad = File(_path);
+          if (bad.existsSync()) {
+            bad.renameSync('$_path.corrupt-'
+                '${DateTime.now().millisecondsSinceEpoch}');
+          }
+        } catch (e, st) {
+          swallow(e, st);
+        }
+      }
       _dirs = {};
       return;
     }
@@ -111,8 +125,17 @@ abstract final class PathMemory {
     if (dir.isEmpty) return false;
     _ensureLoaded();
     if (_dirs[slot] == dir) return true; // 无变化不写盘
+    final previous = _dirs[slot];
     _dirs[slot] = dir;
-    return _flush();
+    if (_flush()) return true;
+    // 落盘失败：回滚内存，避免「内存已改、盘上未落」的假成功。回滚后
+    // 同一槽同值再次调用会重新尝试写盘，而不是在无变化短路里返回 true。
+    if (previous == null) {
+      _dirs.remove(slot);
+    } else {
+      _dirs[slot] = previous;
+    }
+    return false;
   }
 
   /// 用户添加的 MilkDrop 目录列表；损坏/缺失一律当空表。

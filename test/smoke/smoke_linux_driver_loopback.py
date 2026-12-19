@@ -36,7 +36,7 @@ RMS_MIN = 0.03
 
 def skip(msg):
     print(f"SKIP smoke_linux_driver_loopback: {msg}")
-    sys.exit(0)
+    sys.exit(2)
 
 
 def pactl(*args):

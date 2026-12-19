@@ -24,7 +24,7 @@ EXE = os.path.join(OUT, 'apo_plan_test.exe')
 def main():
     if not os.path.exists(EXE):
         print('smoke_apo_plan: SKIP (missing apo_plan_test.exe)')
-        return 0
+        return 2
     r = subprocess.run([EXE], capture_output=True, text=True, errors="replace", timeout=120)
     sys.stdout.write(r.stdout)
     if r.stderr:

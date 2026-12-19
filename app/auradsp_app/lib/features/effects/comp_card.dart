@@ -17,20 +17,19 @@ class _CompressorCard extends StatefulWidget {
 }
 
 class _CompressorCardState extends State<_CompressorCard> {
-  bool _showMultiband = false;
-  bool _freeFrequency = false;
+  int _selectedBand = 0;
 
   AppModel get model => widget.model;
-
-  /// 引擎压缩量 = overDb × (1−1/ratio) × DREmult，DREmult 即 7 段频带权重
-  /// 插值。全段为 0 时压限器不产生任何衰减——这是合法但极易误解的状态
-  ///（如应用「All Effects Off」后单独开启压限），UI 须显式说明。
-  bool get _bandsFlat => model.compGains.every((g) => g.abs() < 0.02);
 
   /// 频带权重的宽带平均，作为传输曲线斜率与小球位置的等效权重。
   double get _bandWeight => model.compGains.isEmpty
       ? 0.0
       : model.compGains.reduce((a, b) => a + b) / model.compGains.length;
+
+  /// 7 段频带权重全为 0：classic 模式引擎按 DREmult=0 不会产生任何衰减。
+  /// 工厂预设「All Effects Off」会把 comp.gain1..7 置 0，之后重新启用
+  /// 压缩器时若没有恢复入口，即使阈值/比率已配置也毫无效果。
+  bool get _bandsFlat => model.compGains.every((g) => g.abs() < 0.02);
 
   void _restoreDefaultBands() {
     for (
@@ -42,13 +41,30 @@ class _CompressorCardState extends State<_CompressorCard> {
     }
   }
 
+  /// MB 主卡摘要：enable + mute/solo 之后的实际参与段数。
+  int get _activeBandCount {
+    final anySolo = model.compBandSolos.any((v) => v);
+    var n = 0;
+    for (var i = 0; i < 7; i++) {
+      if (model.compBandEnables[i] &&
+          !model.compBandMutes[i] &&
+          (!anySolo || model.compBandSolos[i])) {
+        n++;
+      }
+    }
+    return n;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
+    final supportsMultiband =
+        defaultTargetPlatform != TargetPlatform.android;
+    final mb = model.compMultiband && supportsMultiband;
+    final band = _selectedBand.clamp(0, 6);
 
     return SectionCard(
-      // 语义 key（S2）：测试按 key 定位卡片，文案随 l10n 变化不影响。
       key: const ValueKey('effect.card.comp'),
       index: kEffectCardIndex['comp'],
       title: l.compTitle,
@@ -68,33 +84,70 @@ class _CompressorCardState extends State<_CompressorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 商业级动态响应传输曲线与 GR 衰减条（Ticker 驱动平滑回弹）
-          _CompressorTransferScope(model: model, bandWeight: _bandWeight),
-          if (model.compOn && _bandsFlat) ...[
+          Row(
+            children: [
+              Text(l.compMode, style: labelOf(p, color: p.text)),
+              const SizedBox(width: AuraSpace.xxs),
+              InfoBadge(
+                key: const ValueKey('compModeInfo'),
+                message: supportsMultiband
+                    ? l.compModeHint
+                    : '${l.compModeHint}\n${l.compMultibandUnsupported}',
+              ),
+              const Spacer(),
+              SegmentedButton<bool>(
+                key: const ValueKey('compModeSelector'),
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: WidgetStateProperty.all(
+                    const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  minimumSize: WidgetStateProperty.all(const Size(0, 24)),
+                  textStyle: WidgetStateProperty.all(
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    label: Text(l.compModeClassic),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text(l.compModeCrossover),
+                  ),
+                ],
+                selected: {model.compMultiband && supportsMultiband},
+                onSelectionChanged: supportsMultiband
+                    ? (values) => model.setCompMultiband(values.first)
+                    : null,
+                showSelectedIcon: false,
+              ),
+            ],
+          ),
+          const SizedBox(height: AuraSpace.xs),
+          _CompressorTransferScope(
+            model: model,
+            bandWeight: mb ? -1.0 : _bandWeight,
+            bandIndex: mb ? band : null,
+          ),
+          if (!mb && model.compOn && _bandsFlat) ...[
             const SizedBox(height: AuraSpace.xs),
             Row(
+              key: const ValueKey('compBandsFlatWarningRow'),
               children: [
                 Icon(Icons.warning_amber_rounded, size: 12, color: p.warning),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     l.compBandsFlatWarning,
-                    style: captionOf(
-                      p,
-                      color: p.warning,
-                    ).copyWith(fontSize: 10),
+                    style: captionOf(p, color: p.warning).copyWith(fontSize: 10),
                   ),
                 ),
                 TextButton(
                   key: const ValueKey('compBandsRestoreButton'),
                   onPressed: _restoreDefaultBands,
-                  style: TextButton.styleFrom(
-                    minimumSize: Size(0, context.touchTargetAtLeast(24)),
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    tapTargetSize: context.usesTouchInput
-                        ? MaterialTapTargetSize.padded
-                        : MaterialTapTargetSize.shrinkWrap,
-                  ),
                   child: Text(
                     l.compBandsRestoreDefault,
                     style: captionOf(p, color: p.accent).copyWith(fontSize: 10),
@@ -103,9 +156,77 @@ class _CompressorCardState extends State<_CompressorCard> {
               ],
             ),
           ],
+          const SizedBox(height: AuraSpace.xs),
           const SizedBox(height: AuraSpace.sm),
+          ParamSlider(
+            param: ParamRegistry.compMix,
+            model: model,
+            customLabel: l.compMix,
+            infoMessage: l.compHintMix,
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          ParamSlider(
+            param: ParamRegistry.compScHpf,
+            model: model,
+            customLabel: l.compScHpf,
+            infoMessage: l.compHintScHpf,
+            customMin: 0,
+            customFormat: (v) => '${v.round()} Hz',
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          ParamOutputGainSlider(
+            param: ParamRegistry.compOutputGain,
+            model: model,
+            label: l.outputGainGate,
+            infoMessage: l.outputGainGateTooltip,
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          AdvancedSection(
+            traceId: 'comp.advanced',
+            title: l.compAdvanced,
+            key: const ValueKey('effect.comp.advanced'),
+            summary: mb
+                ? l.compMultibandSummary(_activeBandCount)
+                : '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${(model.compAttack * 1000).toStringAsFixed(0)}/${(model.compRelease * 1000).toStringAsFixed(0)} ms',
+            builder: (ctx) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (mb)
+                  _buildBandTabs(l, p)
+                else
+                  _buildClassicGroup(l, p),
+                if (mb) ...[
+                  const SizedBox(height: AuraSpace.xs),
+                  _buildBandGroup(band, l, p),
+                ],
+                const SizedBox(height: AuraSpace.md),
+                _buildGranularity(l, p),
+                const SizedBox(height: AuraSpace.md),
+                _buildTfResolution(l, p),
+                const SizedBox(height: AuraSpace.md),
+                _buildAutoGainCard(l, p),
+                const SizedBox(height: AuraSpace.md),
+                _buildRoutingCard(l, p),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-          // 核心滑块 1：压缩阈值 (Threshold)
+  Widget _buildClassicGroup(AppLocalizations l, AuraPalette p) {
+    return Container(
+      key: const ValueKey('compGlobalGroup'),
+      padding: const EdgeInsets.all(AuraSpace.sm),
+      decoration: BoxDecoration(
+        color: p.panel.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        border: Border.all(color: p.hairline.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           ParamSlider(
             param: ParamRegistry.compThreshold,
             model: model,
@@ -113,315 +234,388 @@ class _CompressorCardState extends State<_CompressorCard> {
             infoMessage: l.compHintThreshold,
             onChangedEnd: (v) => model.setCompThreshold(v, forceFlush: true),
           ),
-          const SizedBox(height: AuraSpace.sm),
-
-          // 核心滑块 2：压缩比率 (Ratio)
           ParamSlider(
             param: ParamRegistry.compRatio,
             model: model,
             customLabel: l.compRatio,
             infoMessage: l.compHintRatio,
           ),
-          const SizedBox(height: AuraSpace.sm),
-
-          // 核心滑块 3：响应时常数（Time Constant）
           ParamSlider(
-            param: ParamRegistry.compTimeconstant,
+            param: ParamRegistry.compKnee,
             model: model,
-            customLabel: l.compTimeconstant,
+            customLabel: l.compKnee,
+            infoMessage: l.compHintKnee,
+          ),
+          ParamSlider(
+            param: ParamRegistry.compAttack,
+            model: model,
+            customLabel: l.compAttack,
+            infoMessage: l.compHintAttack,
+            customMin: 0.001,
+            customUnit: 'ms',
+            customFormat: (v) => (v * 1000).toStringAsFixed(0),
+          ),
+          ParamSlider(
+            param: ParamRegistry.compRelease,
+            model: model,
+            customLabel: l.compRelease,
             infoMessage: l.compHintRelease,
             customMin: 0.02,
             customUnit: 'ms',
             customFormat: (v) => (v * 1000).toStringAsFixed(0),
           ),
-          const SizedBox(height: AuraSpace.sm),
+        ],
+      ),
+    );
+  }
 
-          AdvancedSection(
-            // 折叠标题的折叠态 key：测试点它展开高级面板，不靠文案。
-            key: const ValueKey('effect.comp.advanced'),
-            summary:
-                '${model.compThreshold.toStringAsFixed(0)} dB · ${model.compRatio.toStringAsFixed(1)}:1 · ${_fxAgc(l, model.compAutoGain)} · ${_fxDb(model.compOutputGain)}',
-            builder: (ctx) => Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 1. 分析颗粒度模式 (Granularity)
-                Tooltip(
-                  message: [
-                    l.compGranularityCoarse,
-                    l.compGranularityNormal,
-                    l.compGranularityFine,
-                    l.compGranularityUltraFine,
-                    l.compGranularityMaximum,
-                  ][model.compGranularity.clamp(0, 4)],
-                  child: ValueSlider(
-                    key: const ValueKey('compGranularitySlider'),
-                    controlId: 'param.comp.granularity',
-                    controlSection: 'comp',
-                    label: l.compGranularity,
-                    infoMessage: l.compHintBandwidth,
-                    value: model.compGranularity.clamp(0, 4).toDouble(),
-                    defaultValue: ParamRegistry.compGranularity.defaultValue
-                        .toDouble(),
-                    min: 0,
-                    max: 4,
-                    divisions: 4,
-                    unit: '',
-                    enabled: model.compOn,
-                    format: (v) => [
-                      l.compGranularityVeryLow,
-                      l.compGranularityLow,
-                      l.compGranularityMedium,
-                      l.compGranularityHigh,
-                      l.compGranularityVeryHigh,
-                    ][v.round().clamp(0, 4)],
-                    onChanged: (v) => model.setCompGranularity(v.round()),
-                  ),
-                ),
-                // UX-FX-17：档位说明常驻可见，不只靠 Tooltip。
-                Text(
-                  [
-                    l.compGranularityCoarse,
-                    l.compGranularityNormal,
-                    l.compGranularityFine,
-                    l.compGranularityUltraFine,
-                    l.compGranularityMaximum,
-                  ][model.compGranularity.clamp(0, 4)],
-                  style: captionOf(p, color: p.textDim),
-                ),
-                const SizedBox(height: AuraSpace.sm),
+  Widget _buildBandTabs(AppLocalizations l, AuraPalette p) {
+    return Row(
+      children: [
+        Text(l.compBandSection, style: labelOf(p, color: p.text)),
+        const Spacer(),
+        Wrap(
+          spacing: 4,
+          children: [
+            for (var b = 0; b < 7; b++)
+              ChoiceChip(
+                key: ValueKey('compBandTab${b + 1}'),
+                label: Text('${b + 1}'),
+                selected: _selectedBand == b,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                labelPadding: EdgeInsets.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                onSelected: (_) => setState(() => _selectedBand = b),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 
-                // 2. 时频分辨率 (Time-Frequency Resolution)
-                Tooltip(
-                  message: [
-                    l.compTfresZeroLatency,
-                    l.compTfresTransient,
-                    l.compTfresBalanced,
-                    l.compTfresFine,
-                  ][compTfresEngineToUi(model.compTfresolution)],
-                  child: ValueSlider(
-                    key: const ValueKey('compTfresolutionSlider'),
-                    controlId: 'param.comp.tfresolution',
-                    controlSection: 'comp',
-                    label: l.compTfresolution,
-                    infoMessage: l.compHintTiming,
-                    value: compTfresEngineToUi(model.compTfresolution)
-                        .toDouble(),
-                    defaultValue: compTfresEngineToUi(
-                      ParamRegistry.compTfresolution.defaultValue,
-                    ).toDouble(),
-                    min: 0,
-                    max: 3,
-                    divisions: 3,
-                    unit: '',
-                    enabled: model.compOn,
-                    format: (v) => [
-                      l.compTfresZeroLatencyShort,
-                      l.compTfresTransientShort,
-                      l.compTfresBalancedShort,
-                      l.compTfresFineShort,
-                    ][v.round().clamp(0, 3)],
-                    onChanged: (v) => model.setCompTfresolution(
-                      compTfresUiToEngine(v.round()),
-                    ),
-                  ),
-                ),
-                Text(
-                  [
-                    l.compTfresZeroLatency,
-                    l.compTfresTransient,
-                    l.compTfresBalanced,
-                    l.compTfresFine,
-                  ][compTfresEngineToUi(model.compTfresolution)],
-                  style: captionOf(p, color: p.textDim),
-                ),
-                const SizedBox(height: AuraSpace.md),
-
-                // 3. 七频带图形微调（局部显示，不改变引擎参数）
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              l.compMultibandFineTune,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: labelOf(p, color: p.text),
-                            ),
-                          ),
-                          const SizedBox(width: AuraSpace.xxs),
-                          InfoBadge(message: l.compHintBands),
-                        ],
-                      ),
-                    ),
-                    AuraSwitch(
-                      key: const ValueKey('compMultibandSwitch'),
-                      traceSection: 'comp',
-                      value: _showMultiband,
-                      onChanged: (v) => setState(() => _showMultiband = v),
-                    ),
-                  ],
-                ),
-                if (_showMultiband) ...[
-                  const SizedBox(height: AuraSpace.xs),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          l.compFreeFrequency,
-                          style: labelOf(p, color: p.text),
-                        ),
-                      ),
-                      const SizedBox(width: AuraSpace.xs),
-                      Semantics(
-                        button: true,
-                        label: l.compResetFrequencies,
-                        child: IconButton(
-                          key: const ValueKey('compResetFrequenciesButton'),
-                          tooltip: l.compResetFrequencies,
-                          onPressed: model.resetCompFrequencies,
-                          icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                        ),
-                      ),
-                      const SizedBox(width: AuraSpace.xs),
-                      AuraSwitch(
-                        key: const ValueKey('compFreeFrequencySwitch'),
-                        traceSection: 'comp',
-                        value: _freeFrequency,
-                        onChanged: (v) => setState(() => _freeFrequency = v),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AuraSpace.xs),
-                  SizedBox(
-                    height: 240,
-                    child: CompBandEditor(
-                      frequencies: model.compFreqs,
-                      gains: model.compGains,
-                      freeFrequency: _freeFrequency,
-                      onFrequencyChanged: model.setCompFreq,
-                      onGainChanged: model.setCompGain,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: AuraSpace.md),
-
-                // 4. 输出级外框（自动增益补偿与输出增益门）
-                OutputGainFrame(
-                  child: Column(
-                    children: [
-                      ParamAutoGainRow(
-                        param: ParamRegistry.compAutoGain,
-                        model: model,
-                        label: l.autoGainCompensation,
-                        tooltip: l.autoGainCompensationTooltip,
-                      ),
-                      const SizedBox(height: AuraSpace.xs),
-                      ParamOutputGainSlider(
-                        param: ParamRegistry.compOutputGain,
-                        model: model,
-                        label: l.outputGainGate,
-                        infoMessage: l.outputGainGateTooltip,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AuraSpace.sm),
-                ChannelRoutingSelector(model: model, paramKey: 'comp.channels'),
-                if (model.compMode == 1) ...[
-                  const SizedBox(height: AuraSpace.xs),
-                  Builder(
-                    builder: (context) {
-                      final v = model.getParamById('comp.channels');
-                      final mask = (v is num) ? v.toInt() : 0xFF;
-                      const pairs = [
-                        [0, 1],
-                        [2, 3],
-                        [4, 5],
-                        [6, 7],
-                      ];
-                      var hasSemi = false;
-                      for (final pair in pairs) {
-                        final a = (mask & (1 << pair[0])) != 0;
-                        final b = (mask & (1 << pair[1])) != 0;
-                        if (a != b) {
-                          hasSemi = true;
-                          break;
-                        }
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: p.accent2.withValues(alpha: 0.15),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(
-                                    color: p.accent2.withValues(alpha: 0.4),
-                                    width: 0.5,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.speed_rounded,
-                                      size: 12,
-                                      color: p.accent2,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      l.compModePairBadge,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                        color: p.accent2,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              InfoBadge(message: l.compModePairHint),
-                            ],
-                          ),
-                          if (hasSemi) ...[
-                            const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.warning_amber_rounded,
-                                  size: 12,
-                                  color: p.warning,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  l.compModeSemiSelectedWarning,
-                                  style: captionOf(
-                                    p,
-                                    color: p.warning,
-                                  ).copyWith(fontSize: 10),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      );
-                    },
-                  ),
-                ],
-              ],
+  Widget _buildBandGroup(int b, AppLocalizations l, AuraPalette p) {
+    final base = b * 8;
+    List<ParamSpec<double>> specs = [
+      for (var i = 0; i < 5; i++)
+        ParamRegistry.compBandSpecs[base + i] as ParamSpec<double>,
+    ];
+    final labels = [
+      l.compThreshold,
+      l.compRatio,
+      l.compKnee,
+      l.compAttack,
+      l.compRelease,
+    ];
+    final hints = [
+      l.compHintThreshold,
+      l.compHintRatio,
+      l.compHintKnee,
+      l.compHintAttack,
+      l.compHintRelease,
+    ];
+    return Container(
+      key: const ValueKey('compBandGroup'),
+      padding: const EdgeInsets.all(AuraSpace.sm),
+      decoration: BoxDecoration(
+        color: p.panel.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        border: Border.all(color: p.hairline.withValues(alpha: 0.55)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(l.compBandEnable, style: labelOf(p))),
+              _OptionChip(
+                key: ValueKey('comp.band${b + 1}.solo'),
+                label: l.compBandSolo,
+                selected: model.compBandSolos[b],
+                onTap: () => model.setCompBandSolo(b, !model.compBandSolos[b]),
+              ),
+              const SizedBox(width: AuraSpace.xs),
+              _OptionChip(
+                key: ValueKey('comp.band${b + 1}.mute'),
+                label: l.compBandMute,
+                selected: model.compBandMutes[b],
+                onTap: () => model.setCompBandMute(b, !model.compBandMutes[b]),
+              ),
+              const SizedBox(width: AuraSpace.xs),
+              AuraSwitch(
+                key: ValueKey('comp.band${b + 1}.enable'),
+                traceSection: 'comp',
+                value: model.compBandEnables[b],
+                onChanged: (v) => model.setCompBandEnabled(b, v),
+              ),
+            ],
+          ),
+          const SizedBox(height: AuraSpace.xs),
+          for (var i = 0; i < 5; i++)
+            ParamSlider(
+              param: specs[i],
+              model: model,
+              customLabel: labels[i],
+              infoMessage: hints[i],
+              customMin: i == 3 ? 0.001 : (i == 4 ? 0.02 : null),
+              customUnit: (i == 3 || i == 4) ? 'ms' : null,
+              customFormat: (i == 3 || i == 4)
+                  ? (v) => (v * 1000).toStringAsFixed(0)
+                  : null,
             ),
+          ParamSlider(
+            param: ParamRegistry.compFreqs[b],
+            model: model,
+            customLabel: l.compBandFrequency,
+            infoMessage: l.compHintBandFrequency,
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildAutoGainCard(AppLocalizations l, AuraPalette p) {
+    return Container(
+      key: const ValueKey('compAutoGainCard'),
+      padding: const EdgeInsets.all(AuraSpace.sm),
+      decoration: BoxDecoration(
+        color: p.panel.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        border: Border.all(color: p.hairline.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(l.compAutoGainCard, style: labelOf(p, color: p.accent)),
+          const SizedBox(height: AuraSpace.xs),
+          ParamAutoGainRow(
+            param: ParamRegistry.compAutoGain,
+            model: model,
+            label: l.autoGainCompensation,
+            tooltip: l.autoGainCompensationTooltip,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRoutingCard(AppLocalizations l, AuraPalette p) {
+    return Container(
+      key: const ValueKey('compChannelRoutingCard'),
+      padding: const EdgeInsets.all(AuraSpace.sm),
+      decoration: BoxDecoration(
+        color: p.panel.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        border: Border.all(color: p.hairline.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                l.compChannelRoutingCard,
+                style: labelOf(p, color: p.accent),
+              ),
+              const Spacer(),
+              SegmentedButton<int>(
+                key: const ValueKey('compChannelModeSelector'),
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: WidgetStateProperty.all(
+                    const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  minimumSize: WidgetStateProperty.all(const Size(0, 24)),
+                  textStyle: WidgetStateProperty.all(
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                segments: [
+                  ButtonSegment(
+                    value: 0,
+                    label: Text(l.compChannelModeChannel),
+                  ),
+                  ButtonSegment(
+                    value: 1,
+                    label: Text(l.compChannelModePair),
+                  ),
+                ],
+                selected: {model.compMode},
+                onSelectionChanged: (values) =>
+                    model.setCompMode(values.first),
+                showSelectedIcon: false,
+              ),
+            ],
+          ),
+          const SizedBox(height: AuraSpace.xs),
+          ChannelRoutingSelector(model: model, paramKey: 'comp.channels'),
+          if (model.compMode == 1) ...[
+            const SizedBox(height: AuraSpace.xs),
+            Row(
+              children: [
+                Icon(Icons.speed_rounded, size: 12, color: p.accent2),
+                const SizedBox(width: 4),
+                Text(l.compModePairBadge, style: captionOf(p, color: p.accent2)),
+                const SizedBox(width: 6),
+                InfoBadge(message: l.compModePairHint),
+              ],
+            ),
+            Builder(
+              builder: (context) {
+                final v = model.getParamById('comp.channels');
+                final mask = (v is num) ? v.toInt() : 0xFF;
+                var hasSemi = false;
+                for (var i = 0; i < 8; i += 2) {
+                  if (((mask >> i) & 1) != ((mask >> (i + 1)) & 1)) {
+                    hasSemi = true;
+                    break;
+                  }
+                }
+                if (!hasSemi) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 12,
+                        color: p.warning,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          l.compModeSemiSelectedWarning,
+                          style: captionOf(p, color: p.warning),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGranularity(AppLocalizations l, AuraPalette p) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Tooltip(
+          message: [
+            l.compGranularityCoarse,
+            l.compGranularityNormal,
+            l.compGranularityFine,
+            l.compGranularityUltraFine,
+            l.compGranularityMaximum,
+          ][model.compGranularity.clamp(0, 4)],
+          child: ValueSlider(
+            key: const ValueKey('compGranularitySlider'),
+            controlId: 'param.comp.granularity',
+            controlSection: 'comp',
+            label: l.compGranularity,
+            infoMessage: l.compHintBandwidth,
+            value: model.compGranularity.clamp(0, 4).toDouble(),
+            defaultValue: ParamRegistry.compGranularity.defaultValue.toDouble(),
+            min: 0,
+            max: 4,
+            divisions: 4,
+            unit: '',
+            enabled: model.compOn,
+            format: (v) => [
+              l.compGranularityVeryLow,
+              l.compGranularityLow,
+              l.compGranularityMedium,
+              l.compGranularityHigh,
+              l.compGranularityVeryHigh,
+            ][v.round().clamp(0, 4)],
+            onChanged: (v) => model.setCompGranularity(v.round()),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTfResolution(AppLocalizations l, AuraPalette p) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Tooltip(
+          message: [
+            l.compTfresZeroLatency,
+            l.compTfresTransient,
+            l.compTfresBalanced,
+            l.compTfresFine,
+          ][compTfresEngineToUi(model.compTfresolution)],
+          child: ValueSlider(
+            key: const ValueKey('compTfresolutionSlider'),
+            controlId: 'param.comp.tfresolution',
+            controlSection: 'comp',
+            label: l.compTfresolution,
+            infoMessage: l.compHintTiming,
+            value: compTfresEngineToUi(model.compTfresolution).toDouble(),
+            defaultValue: compTfresEngineToUi(
+              ParamRegistry.compTfresolution.defaultValue,
+            ).toDouble(),
+            min: 0,
+            max: 3,
+            divisions: 3,
+            unit: '',
+            enabled: model.compOn,
+            format: (v) => [
+              l.compTfresZeroLatencyShort,
+              l.compTfresTransientShort,
+              l.compTfresBalancedShort,
+              l.compTfresFineShort,
+            ][v.round().clamp(0, 3)],
+            onChanged: (v) => model.setCompTfresolution(
+              compTfresUiToEngine(v.round()),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+}
+
+class _OptionChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _OptionChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected
+              ? p.accent.withValues(alpha: 0.22)
+              : p.panel.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: selected
+                ? p.accent.withValues(alpha: 0.65)
+                : p.hairline.withValues(alpha: 0.45),
+          ),
+        ),
+        child: Text(
+          label,
+          style: captionOf(p, color: selected ? p.accent : p.textDim),
+        ),
       ),
     );
   }
@@ -433,10 +627,12 @@ class _CompressorTransferScope extends StatefulWidget {
 
   /// 7 段频带权重的宽带平均（DREmult），决定传输曲线实际斜率。
   final double bandWeight;
+  final int? bandIndex;
 
   const _CompressorTransferScope({
     required this.model,
     required this.bandWeight,
+    this.bandIndex,
   });
 
   @override
@@ -462,6 +658,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     widget.model.stageLevelsL.addListener(_updateTarget);
     widget.model.stageLevelsR.addListener(_updateTarget);
     widget.model.grComp.addListener(_updateTarget);
+    widget.model.grCompBands.addListener(_updateTarget);
     widget.model.addListener(_onModelChanged);
     PlatformAdapters.instance.window.visibleListenable.addListener(
       _onVisibilityChanged,
@@ -491,6 +688,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     widget.model.stageLevelsL.removeListener(_updateTarget);
     widget.model.stageLevelsR.removeListener(_updateTarget);
     widget.model.grComp.removeListener(_updateTarget);
+    widget.model.grCompBands.removeListener(_updateTarget);
     widget.model.removeListener(_onModelChanged);
     super.dispose();
   }
@@ -503,6 +701,24 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
       setState(() {});
     }
   }
+
+  @override
+  void didUpdateWidget(covariant _CompressorTransferScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bandIndex != widget.bandIndex) _updateTarget();
+  }
+
+  bool get _mb => widget.bandIndex != null;
+  int get _band => (widget.bandIndex ?? 0).clamp(0, 6);
+  double get _threshold =>
+      _mb ? widget.model.compBandThresholds[_band] : widget.model.compThreshold;
+  double get _ratio =>
+      _mb ? widget.model.compBandRatios[_band] : widget.model.compRatio;
+  double get _knee =>
+      _mb ? widget.model.compBandKnees[_band] : widget.model.compKnee;
+  double get _release => _mb
+      ? widget.model.compBandReleases[_band]
+      : widget.model.compRelease;
 
   /// 压缩器输入 tap 的 stage 槽位。
   ///
@@ -559,7 +775,13 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     // 不再按宽带输入阈值清零：引擎是分频带检测器，某些频带在宽带电平
     // 低于阈值时就已触发压缩，清零会把真实衰减抹掉。小球与传输曲线是
     // 宽带近似，允许与 GR 表短暂不一致。
-    final engineGr = model.grComp.value.abs().clamp(0.0, _kCompGrFullScaleDb);
+    final rawGr = _mb
+        ? (model.grCompBands.value.length > _band
+            ? model.grCompBands.value[_band]
+            : 0.0)
+        : model.grComp.value;
+    final engineGr = (rawGr.isFinite && rawGr > 0 ? rawGr : 0.0)
+        .clamp(0.0, _kCompGrFullScaleDb);
     _targetGr = engineGr;
 
     // 瞬态响应 (Attack)
@@ -609,7 +831,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     }
 
     // 2. 衰减表 Gain Reduction 物理平滑跟踪
-    final tc = widget.model.compTimeconstant.clamp(0.02, 0.5);
+    final tc = _release.clamp(0.02, 0.5);
     final grDecay = math.exp(-dt / tc);
     if (_targetGr >= _smoothGr) {
       _smoothGr = _targetGr;
@@ -665,8 +887,10 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
               textScale: MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6),
                   palette: p,
                   active: model.compOn,
-                  threshold: model.compThreshold,
-                  ratio: model.compRatio,
+                  threshold: _threshold,
+                  ratio: _ratio,
+                  knee: _knee,
+                  mix: model.compMix,
                   makeup: model.compOutputGain,
                   bandWeight: widget.bandWeight,
                   inDb: _smoothInDb,
@@ -687,6 +911,8 @@ class _CompressorPainter extends CustomPainter {
   final bool active;
   final double threshold;
   final double ratio;
+  final double knee;
+  final double mix;
   final double makeup;
   final double bandWeight;
   final double inDb;
@@ -698,6 +924,8 @@ class _CompressorPainter extends CustomPainter {
     required this.active,
     required this.threshold,
     required this.ratio,
+    required this.knee,
+    required this.mix,
     required this.makeup,
     required this.bandWeight,
     required this.inDb,
@@ -710,8 +938,21 @@ class _CompressorPainter extends CustomPainter {
   /// 不再画出并不存在的压缩。
   double _computeOutput(double x) {
     final slope = 1.0 + (1.0 - 1.0 / ratio) * bandWeight;
-    final y = x <= threshold ? x : threshold + (x - threshold) * slope;
-    return (y + makeup).clamp(-48.0, 6.0);
+    final half = knee / 2.0;
+    final y = knee <= 0.0
+        ? (x <= threshold ? x : threshold + (x - threshold) * slope)
+        : (x <= threshold - half
+            ? x
+            : (x >= threshold + half
+                ? threshold + (x - threshold) * slope
+                : x +
+                    (x - (threshold - half)) *
+                        (x - (threshold - half)) /
+                        (2.0 * knee) *
+                        (1.0 - 1.0 / ratio) *
+                        bandWeight));
+    final blended = y * mix + x * (1.0 - mix);
+    return (blended + makeup).clamp(-48.0, 6.0);
   }
 
   @override
@@ -982,6 +1223,8 @@ class _CompressorPainter extends CustomPainter {
     return oldDelegate.active != active ||
         oldDelegate.threshold != threshold ||
         oldDelegate.ratio != ratio ||
+        oldDelegate.knee != knee ||
+        oldDelegate.mix != mix ||
         oldDelegate.makeup != makeup ||
         oldDelegate.bandWeight != bandWeight ||
         oldDelegate.inDb != inDb ||

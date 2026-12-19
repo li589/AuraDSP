@@ -359,7 +359,11 @@ const float maxIrSec = h->gate_max_ir_seconds.load(std::memory_order_relaxed);
         h->ir_channels.store(0);
         h->ir_src_rate.store(0);
         h->ir_peak.store(0.0f);
-        set_error(h, "convolver.ir: internal (vendor load failed, partition select?)");
+        /* P-089：-3 = 重建期失败（已销毁旧卷积器）；与 -2（未触碰）
+         * 分开后，这里只负责诚实清零，不再被 OOM 保留分支误拦。 */
+        set_error(h, rc == -3
+            ? "convolver.ir: internal (vendor rebuild failed after teardown)"
+            : "convolver.ir: internal (vendor load failed, partition select?)");
         return AURADSP_E_STATE;
     }
     compute_ir_spectrum(h, proc, out_frames, (int)ch);

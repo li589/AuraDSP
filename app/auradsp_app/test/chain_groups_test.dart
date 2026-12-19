@@ -125,8 +125,10 @@ void main() {
     model.setChainGroup('chInput', true);
     expect(model.gateOn, isTrue);
     expect(model.filterOn, isTrue);
+    expect(model.deesserOn, isTrue);
     model.setChainGroup('chInput', false);
     expect(model.gateOn, isFalse);
     expect(model.filterOn, isFalse);
+    expect(model.deesserOn, isFalse);
   });
 }

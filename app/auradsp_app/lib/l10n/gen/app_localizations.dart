@@ -265,6 +265,12 @@ abstract class AppLocalizations {
   /// **'仅环绕'**
   String get routingPresetSurround;
 
+  /// No description provided for @routingPresetHeight.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅顶置'**
+  String get routingPresetHeight;
+
   /// No description provided for @channelCount.
   ///
   /// In zh, this message translates to:
@@ -688,7 +694,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHintSidechain.
   ///
   /// In zh, this message translates to:
-  /// **'侧链动态去齿音与噪声门输出响度自动补偿。'**
+  /// **'噪声门输出响度自动补偿。'**
   String get gateHintSidechain;
 
   /// No description provided for @gateHintDeess.
@@ -733,16 +739,220 @@ abstract class AppLocalizations {
   /// **'压缩比率'**
   String get compRatio;
 
+  /// No description provided for @compKnee.
+  ///
+  /// In zh, this message translates to:
+  /// **'软拐点'**
+  String get compKnee;
+
+  /// No description provided for @compHintKnee.
+  ///
+  /// In zh, this message translates to:
+  /// **'0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。'**
+  String get compHintKnee;
+
+  /// No description provided for @compAttack.
+  ///
+  /// In zh, this message translates to:
+  /// **'起效时间'**
+  String get compAttack;
+
+  /// No description provided for @compHintAttack.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩起效速度。越短越能抓住瞬态，太长会漏掉冲击。'**
+  String get compHintAttack;
+
+  /// No description provided for @compRelease.
+  ///
+  /// In zh, this message translates to:
+  /// **'释放时间'**
+  String get compRelease;
+
+  /// No description provided for @compModeClassic.
+  ///
+  /// In zh, this message translates to:
+  /// **'经典'**
+  String get compModeClassic;
+
+  /// No description provided for @compMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'模式'**
+  String get compMode;
+
+  /// No description provided for @compModeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'经典模式使用一组全局参数统一处理；分频模式按 1–7 段分别设置。阈值决定从哪里开始压缩，比率决定压缩强度，起效时间与释放时间决定响应速度。'**
+  String get compModeHint;
+
+  /// No description provided for @compBandSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'频段'**
+  String get compBandSection;
+
+  /// No description provided for @compBandFrequency.
+  ///
+  /// In zh, this message translates to:
+  /// **'频率'**
+  String get compBandFrequency;
+
+  /// No description provided for @compHintBandFrequency.
+  ///
+  /// In zh, this message translates to:
+  /// **'该频段的频率位置；相邻频段的频率会按顺序约束。'**
+  String get compHintBandFrequency;
+
+  /// No description provided for @compModeCrossover.
+  ///
+  /// In zh, this message translates to:
+  /// **'分频'**
+  String get compModeCrossover;
+
+  /// No description provided for @compGlobalGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局'**
+  String get compGlobalGroup;
+
+  /// No description provided for @compAdvanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'高级'**
+  String get compAdvanced;
+
+  /// No description provided for @compAutoGainCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动增益'**
+  String get compAutoGainCard;
+
+  /// No description provided for @compChannelRoutingCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'声道路由'**
+  String get compChannelRoutingCard;
+
+  /// No description provided for @compChannelMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'路由模式'**
+  String get compChannelMode;
+
+  /// No description provided for @compChannelModeChannel.
+  ///
+  /// In zh, this message translates to:
+  /// **'逐声道'**
+  String get compChannelModeChannel;
+
+  /// No description provided for @compChannelModePair.
+  ///
+  /// In zh, this message translates to:
+  /// **'逐对'**
+  String get compChannelModePair;
+
+  /// No description provided for @compScHpf.
+  ///
+  /// In zh, this message translates to:
+  /// **'侧链高通'**
+  String get compScHpf;
+
+  /// No description provided for @compHintScHpf.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。'**
+  String get compHintScHpf;
+
+  /// No description provided for @compQuickHintMultiband.
+  ///
+  /// In zh, this message translates to:
+  /// **'分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。'**
+  String get compQuickHintMultiband;
+
+  /// No description provided for @compMultibandSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'多段 · {n} 段启用'**
+  String compMultibandSummary(int n);
+
+  /// No description provided for @compMultibandCardHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'分频模式下请在高级区的频段组卡中调整每段参数。'**
+  String get compMultibandCardHint;
+
+  /// No description provided for @compMultiband.
+  ///
+  /// In zh, this message translates to:
+  /// **'真多段压缩'**
+  String get compMultiband;
+
+  /// No description provided for @compMultibandUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 系统音效暂不支持真多段；请在桌面/Windows 使用。'**
+  String get compMultibandUnsupported;
+
+  /// No description provided for @compBandLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'频段 {n}'**
+  String compBandLabel(int n);
+
+  /// No description provided for @compBandEnable.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用'**
+  String get compBandEnable;
+
+  /// No description provided for @compBandSolo.
+  ///
+  /// In zh, this message translates to:
+  /// **'单听'**
+  String get compBandSolo;
+
+  /// No description provided for @compBandMute.
+  ///
+  /// In zh, this message translates to:
+  /// **'静音'**
+  String get compBandMute;
+
+  /// No description provided for @compBandWeightIgnored.
+  ///
+  /// In zh, this message translates to:
+  /// **'多段模式使用每段独立参数；单段频谱权重图已隐藏。'**
+  String get compBandWeightIgnored;
+
+  /// No description provided for @compMix.
+  ///
+  /// In zh, this message translates to:
+  /// **'干湿比'**
+  String get compMix;
+
+  /// No description provided for @compHintMix.
+  ///
+  /// In zh, this message translates to:
+  /// **'100% 为全湿（只输出压缩后的声音）；降低会混入原始干声，用于并行压缩。'**
+  String get compHintMix;
+
   /// No description provided for @compHintRatio.
   ///
   /// In zh, this message translates to:
-  /// **'压缩比率 4.0 表示：超过阈值的每 4 dB 输入，输出只增加 1 dB。数值越高压制越强（如 10 已接近限幅），数值越低声音动态越温和通透。'**
+  /// **'压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。'**
   String get compHintRatio;
+
+  /// No description provided for @compRatioEffective.
+  ///
+  /// In zh, this message translates to:
+  /// **'有效比率 {effective}:1（全局 {ratio}:1 × 7 段平均权重 {weight}；负权重压缩、正权重扩展）'**
+  String compRatioEffective(String effective, String ratio, String weight);
 
   /// No description provided for @compHintRelease.
   ///
   /// In zh, this message translates to:
-  /// **'控制动态压缩与包络跟踪的释放响应时间。较小时瞬态冲击更明显，较大时动态压缩更平顺通透。'**
+  /// **'压缩后的恢复速度。越短越敏捷、瞬态更突出；越长越平滑通透。'**
   String get compHintRelease;
 
   /// No description provided for @compHintBandwidth.
@@ -766,7 +976,7 @@ abstract class AppLocalizations {
   /// No description provided for @compHintBands.
   ///
   /// In zh, this message translates to:
-  /// **'可对 7 个频带分别自定义分频中心频率与压限/扩展数值（负值为动态压制，正值为动态扩展）。'**
+  /// **'7 段可分别设置分频中心与压限/扩展权重；权重乘以全局 threshold/ratio 的压缩量（负值压缩、正值扩展），不另设每段阈值。'**
   String get compHintBands;
 
   /// No description provided for @compBandsFlatWarning.
@@ -1492,13 +1702,13 @@ abstract class AppLocalizations {
   /// No description provided for @spatialHintRoom.
   ///
   /// In zh, this message translates to:
-  /// **'模拟虚拟声学室的物理反射体量。数值越大空间感越深邃宏大，反射余韵越丰满。'**
+  /// **'模拟虚拟声学室的早期反射体量。数值越大反射越晚、空间感越开阔；晚期混响仍由混响卡独立承担。'**
   String get spatialHintRoom;
 
   /// No description provided for @spatialHintWidth.
   ///
   /// In zh, this message translates to:
-  /// **'扩展双耳立体声张角与虚拟环绕音箱间距。拉大可获得脱箱广阔声场，适度调控以保声音饱满。'**
+  /// **'调整虚拟源张角（立体声虚拟与多声道双耳均生效；高度层同样应用）。拉大可获得脱箱广阔声场，适度调控以保声音饱满。'**
   String get spatialHintWidth;
 
   /// No description provided for @spatialHintFocus.
@@ -1510,13 +1720,13 @@ abstract class AppLocalizations {
   /// No description provided for @spatialHintGain.
   ///
   /// In zh, this message translates to:
-  /// **'在全自动等能量物理归一化基础上的输出增益微调 (-12 ~ +6 dB)。'**
+  /// **'在静态能量归一化基础上的输出增益微调（−12 ~ +6 dB）。'**
   String get spatialHintGain;
 
   /// No description provided for @spatialHintLoudness.
   ///
   /// In zh, this message translates to:
-  /// **'全站等响度自动平衡算法。自动平抑多扬声器上混带来的能量增益，彻底杜绝滑块变音量调节器的问题。'**
+  /// **'可选自动增益（默认关闭）：按本组件输入/输出 RMS 慢速平衡，避免空间化改变整体音量；不是测量级等响度校准。'**
   String get spatialHintLoudness;
 
   /// No description provided for @stereoHintWidth.
@@ -2293,6 +2503,30 @@ abstract class AppLocalizations {
   /// **'离散逐声道'**
   String get channelsDiscrete;
 
+  /// No description provided for @channelLayout.
+  ///
+  /// In zh, this message translates to:
+  /// **'8 声道布局'**
+  String get channelLayout;
+
+  /// No description provided for @channelLayoutLegacy.
+  ///
+  /// In zh, this message translates to:
+  /// **'7.1（旧）'**
+  String get channelLayoutLegacy;
+
+  /// No description provided for @channelLayout512.
+  ///
+  /// In zh, this message translates to:
+  /// **'5.1.2（顶置）'**
+  String get channelLayout512;
+
+  /// No description provided for @channelLayoutHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'5.1.2 把 8ch 的槽 6/7 作为 TFL/TFR 顶置声道（双耳渲染会带高度线索）；仅离散模式可用。'**
+  String get channelLayoutHint;
+
   /// No description provided for @channelPhaseA.
   ///
   /// In zh, this message translates to:
@@ -2604,6 +2838,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'保存失败（注册表没写进去）'**
   String get asioDriverChannelsFailed;
+
+  /// No description provided for @asioVirtualPendingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待驱动确认：已请求 {n} ch；重开 DAW 或重载驱动后生效'**
+  String asioVirtualPendingHint(int n);
+
+  /// No description provided for @asioVirtualRecheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新检测'**
+  String get asioVirtualRecheck;
+
+  /// No description provided for @asioVirtualRecheckSent.
+  ///
+  /// In zh, this message translates to:
+  /// **'请求已重发，等待驱动确认'**
+  String get asioVirtualRecheckSent;
 
   /// No description provided for @vaioDriverCardTitle.
   ///
@@ -4147,6 +4399,12 @@ abstract class AppLocalizations {
   /// **'打开 .txt 文件'**
   String get lpApoOpenFile;
 
+  /// No description provided for @lpApoImportFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入APO文件'**
+  String get lpApoImportFile;
+
   /// No description provided for @lpApoPasteHint.
   ///
   /// In zh, this message translates to:
@@ -4156,19 +4414,19 @@ abstract class AppLocalizations {
   /// No description provided for @lpApoSwapChannels.
   ///
   /// In zh, this message translates to:
-  /// **'声道互换 (L ↔ R)'**
+  /// **'声道互换'**
   String get lpApoSwapChannels;
 
   /// No description provided for @lpApoInvertPolarity.
   ///
   /// In zh, this message translates to:
-  /// **'极性反转 (相位 180°)'**
+  /// **'极性反转'**
   String get lpApoInvertPolarity;
 
   /// No description provided for @lpApoFiltersDetected.
   ///
   /// In zh, this message translates to:
-  /// **'已解析出 {n} 个滤波器'**
+  /// **'检测到 {n} 个滤波器'**
   String lpApoFiltersDetected(int n);
 
   /// No description provided for @lpApoPreampDetected.
@@ -4972,7 +5230,7 @@ abstract class AppLocalizations {
   /// No description provided for @filterHint.
   ///
   /// In zh, this message translates to:
-  /// **'gate 之后的第一道整形：HP 去隆隆声，LP/BP 按需'**
+  /// **'链头第一道整形：HP 去隆隆声，LP/BP 按需'**
   String get filterHint;
 
   /// No description provided for @filterType.
@@ -5014,7 +5272,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHint.
   ///
   /// In zh, this message translates to:
-  /// **'链头第一道：低于阈值的背景噪声被压掉，attack/release 控制开关速度'**
+  /// **'滤波器与齿音消除之后的第三道：低于阈值的背景噪声被压掉，attack/release 控制开关速度'**
   String get gateHint;
 
   /// No description provided for @gateThreshold.
@@ -5242,7 +5500,7 @@ abstract class AppLocalizations {
   /// No description provided for @spatialHint.
   ///
   /// In zh, this message translates to:
-  /// **'基于 HRTF 空间声学模型与早期反射算法，在立体声耳机上重现多扬声器真实监听声学室的开阔声场与实体脱箱感。'**
+  /// **'参数化 HRTF + 早期反射的虚拟声场；支持用户导入 HRIR、5.1.2 顶置声道、头部跟随与 3D 环绕。晚期混响仍由混响卡独立承担。'**
   String get spatialHint;
 
   /// No description provided for @spatialStyle.
@@ -5332,7 +5590,7 @@ abstract class AppLocalizations {
   /// No description provided for @spatialElevationInfo.
   ///
   /// In zh, this message translates to:
-  /// **'虚拟舞台的仰角。正值抬升声像，负值下沉；用于强化上方/下方定位'**
+  /// **'全局高度线索：叠加到各虚拟源（含 5.1.2 的 TFL/TFR）并调整耳廓仰角提示。'**
   String get spatialElevationInfo;
 
   /// No description provided for @spatialBinaural.
@@ -5344,32 +5602,272 @@ abstract class AppLocalizations {
   /// No description provided for @spatialBinauralInfo.
   ///
   /// In zh, this message translates to:
-  /// **'输入 4/5.1/7.1 时把全部声道渲染为双耳立体声（耳机）。开启后输出仅 FL/FR，其余声道静音，并接管设置页的「声道模式」（该项此时不生效）'**
+  /// **'耳机输出目标下，把 4/5.1/6.1/7.1/5.1.2 全部声道渲染为双耳立体声（FL/FR 输出；LFE 低通混入；其余声道不单独输出），并接管设置页的「声道模式」。扬声器输出目标下本开关不生效，保持物理多声道输出。'**
   String get spatialBinauralInfo;
+
+  /// No description provided for @spatialOutput.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出目标'**
+  String get spatialOutput;
+
+  /// No description provided for @spatialOutputInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎按此目标选择渲染路径。耳机：允许多声道双耳虚拟环绕；扬声器：保持物理多声道输出并忽略双耳开关；自动：沿用旧行为（不改变现有路由）。'**
+  String get spatialOutputInfo;
+
+  /// No description provided for @spatialOutputAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get spatialOutputAuto;
+
+  /// No description provided for @spatialOutputHeadphones.
+  ///
+  /// In zh, this message translates to:
+  /// **'耳机'**
+  String get spatialOutputHeadphones;
+
+  /// No description provided for @spatialOutputSpeakers.
+  ///
+  /// In zh, this message translates to:
+  /// **'扬声器'**
+  String get spatialOutputSpeakers;
+
+  /// No description provided for @spatialBinauralUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'多声道虚拟环绕仅在输出目标为耳机、且工作声道 ≥ 4 时可用；扬声器目标下由物理多声道输出。'**
+  String get spatialBinauralUnavailable;
+
+  /// No description provided for @spatialHintBinauralAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'双耳渲染：全部输入声道经 HRTF/房间混成 FL/FR 双耳输出（LFE 低通混入）。'**
+  String get spatialHintBinauralAll;
+
+  /// No description provided for @spatialHintMatrixPath.
+  ///
+  /// In zh, this message translates to:
+  /// **'矩阵路径：先折叠为立体声；耳机目标下本卡作用于折叠后的 L/R，扬声器目标下虚拟器被跳过以保持物理多声道。'**
+  String get spatialHintMatrixPath;
+
+  /// No description provided for @spatialMotion.
+  ///
+  /// In zh, this message translates to:
+  /// **'声像运动'**
+  String get spatialMotion;
+
+  /// No description provided for @spatialMotionInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'无=固定正前方；头部跟随=按头部朝向/跟踪器旋转声场；3D 环绕=引擎按速度自动旋转声像。'**
+  String get spatialMotionInfo;
+
+  /// No description provided for @spatialMotionNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'无'**
+  String get spatialMotionNone;
+
+  /// No description provided for @spatialMotionHead.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部跟随'**
+  String get spatialMotionHead;
+
+  /// No description provided for @spatialMotionOrbit.
+  ///
+  /// In zh, this message translates to:
+  /// **'3D 环绕'**
+  String get spatialMotionOrbit;
+
+  /// No description provided for @spatialMotionNoneInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'声像固定正前方，不随头部或时间变化。'**
+  String get spatialMotionNoneInfo;
+
+  /// No description provided for @spatialMotionSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'旋转速度'**
+  String get spatialMotionSpeed;
+
+  /// No description provided for @spatialMotionSpeedInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'3D 环绕角速度（°/s）；0 为静止，负值反向旋转（逆时针）。'**
+  String get spatialMotionSpeedInfo;
+
+  /// No description provided for @spatialMotionDirection.
+  ///
+  /// In zh, this message translates to:
+  /// **'旋转方向'**
+  String get spatialMotionDirection;
+
+  /// No description provided for @spatialMotionCw.
+  ///
+  /// In zh, this message translates to:
+  /// **'顺时针'**
+  String get spatialMotionCw;
+
+  /// No description provided for @spatialMotionCcw.
+  ///
+  /// In zh, this message translates to:
+  /// **'逆时针'**
+  String get spatialMotionCcw;
+
+  /// No description provided for @spatialMotionOrbitInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎在方位旋转的同时叠加 ±18° 仰角摆动，形成立体环绕（不依赖外部跟踪器）。'**
+  String get spatialMotionOrbitInfo;
 
   /// No description provided for @spatialHeadTrack.
   ///
   /// In zh, this message translates to:
-  /// **'头部跟随'**
+  /// **'自动跟随'**
   String get spatialHeadTrack;
 
   /// No description provided for @spatialHeadTrackInfo.
   ///
   /// In zh, this message translates to:
-  /// **'开启后接收 OpenTrack UDP（端口 4242）的头部朝向；关闭时使用手动角度'**
+  /// **'开启后接收 OpenTrack UDP 姿态（端口可在输入框修改）；无数据时保持 0°。关闭时使用手动角度。'**
   String get spatialHeadTrackInfo;
 
   /// No description provided for @spatialHeadAzim.
   ///
   /// In zh, this message translates to:
-  /// **'头部朝向'**
+  /// **'水平朝向'**
   String get spatialHeadAzim;
 
   /// No description provided for @spatialHeadAzimInfo.
   ///
   /// In zh, this message translates to:
-  /// **'手动偏航角度；头部跟随时由外部数据覆盖'**
+  /// **'手动水平角；自动跟随时由外部数据覆盖。'**
   String get spatialHeadAzimInfo;
+
+  /// No description provided for @spatialHeadPitch.
+  ///
+  /// In zh, this message translates to:
+  /// **'垂直朝向'**
+  String get spatialHeadPitch;
+
+  /// No description provided for @spatialHeadPitchInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'手动垂直角（第二自由度）；自动跟随时由外部数据覆盖。'**
+  String get spatialHeadPitchInfo;
+
+  /// No description provided for @spatialHeadPort.
+  ///
+  /// In zh, this message translates to:
+  /// **'端口'**
+  String get spatialHeadPort;
+
+  /// No description provided for @spatialHeadNoData.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。'**
+  String get spatialHeadNoData;
+
+  /// No description provided for @spatialHeadRoll.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部侧倾'**
+  String get spatialHeadRoll;
+
+  /// No description provided for @spatialHeadRollInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。'**
+  String get spatialHeadRollInfo;
+
+  /// No description provided for @spatialHeadRecenter.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部回中'**
+  String get spatialHeadRecenter;
+
+  /// No description provided for @spatialDistance.
+  ///
+  /// In zh, this message translates to:
+  /// **'源距离'**
+  String get spatialDistance;
+
+  /// No description provided for @spatialDistanceInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟声源距离/空气吸收：0% 保持旧行为；增大时直达声衰减、高频随距离变暗。'**
+  String get spatialDistanceInfo;
+
+  /// No description provided for @spatialLateSend.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间混响送量'**
+  String get spatialLateSend;
+
+  /// No description provided for @spatialLateSendInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间组件自带的双耳晚期混响送量（独立于混响卡）；0% 关闭。用于补齐耳机声场的外化感与尾韵。'**
+  String get spatialLateSendInfo;
+
+  /// No description provided for @spatialHrtfTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户 HRIR'**
+  String get spatialHrtfTitle;
+
+  /// No description provided for @spatialHrtfImportTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择 HRIR 目录（含 manifest.json）'**
+  String get spatialHrtfImportTitle;
+
+  /// No description provided for @spatialHrtfImport.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入 HRIR'**
+  String get spatialHrtfImport;
+
+  /// No description provided for @spatialHrtfClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除'**
+  String get spatialHrtfClear;
+
+  /// No description provided for @spatialHrtfHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择包含 manifest.json 与方向 WAV 的目录；仓库不内置任何第三方 HRIR。'**
+  String get spatialHrtfHint;
+
+  /// No description provided for @spatialHrtfLoaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} · {count} 个方向 · {taps} taps'**
+  String spatialHrtfLoaded(String name, int count, int taps);
+
+  /// No description provided for @spatialHrtfError.
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 错误'**
+  String get spatialHrtfError;
+
+  /// No description provided for @spatialHrtfUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用导入 HRIR'**
+  String get spatialHrtfUse;
+
+  /// No description provided for @spatialHrtfUseInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启时用导入 HRIR 替换参数化 HRTF；无 profile 时自动回退。'**
+  String get spatialHrtfUseInfo;
 
   /// No description provided for @src51Fold.
   ///
@@ -6262,7 +6760,7 @@ abstract class AppLocalizations {
   /// No description provided for @compTitle.
   ///
   /// In zh, this message translates to:
-  /// **'动态压限器'**
+  /// **'动态压缩器'**
   String get compTitle;
 
   /// No description provided for @compHint.
@@ -6274,8 +6772,20 @@ abstract class AppLocalizations {
   /// No description provided for @compTimeconstant.
   ///
   /// In zh, this message translates to:
-  /// **'响应时常数'**
+  /// **'响应/恢复时间'**
   String get compTimeconstant;
+
+  /// No description provided for @compExpert.
+  ///
+  /// In zh, this message translates to:
+  /// **'Expert / 引擎分析'**
+  String get compExpert;
+
+  /// No description provided for @compQuickHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。'**
+  String get compQuickHint;
 
   /// No description provided for @compGranularity.
   ///
@@ -6400,8 +6910,14 @@ abstract class AppLocalizations {
   /// No description provided for @compMultibandFineTune.
   ///
   /// In zh, this message translates to:
-  /// **'多段微调'**
+  /// **'频带权重（频谱压缩）'**
   String get compMultibandFineTune;
+
+  /// No description provided for @compBandEffectiveRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'每段有效比率 {minRatio}:1 – {maxRatio}:1（全局 {ratio}:1 × 各段权重）'**
+  String compBandEffectiveRange(String minRatio, String maxRatio, String ratio);
 
   /// No description provided for @compFreeFrequency.
   ///
@@ -7294,7 +7810,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginProbeTimeoutBody.
   ///
   /// In zh, this message translates to:
-  /// **'该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（可能让宿主失去响应，但不影响其他插件）'**
+  /// **'该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（共享插件宿主可能失去响应，其上已挂的其他插件可能被旁路）'**
   String get pluginProbeTimeoutBody;
 
   /// No description provided for @pluginProbeTimeoutRetry.
@@ -7332,6 +7848,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已覆盖同名预设「{name}」'**
   String presetOverwritten(String name);
+
+  /// No description provided for @presetSavedAs.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存为「{name}」（与出厂预设同名，已自动改名）'**
+  String presetSavedAs(Object name);
+
+  /// No description provided for @presetPartialApplied.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设「{name}」仅部分应用：当前模式下不支持的效果未改动'**
+  String presetPartialApplied(Object name);
 
   /// No description provided for @plug32BitBadge.
   ///
@@ -9148,8 +9676,14 @@ abstract class AppLocalizations {
   /// No description provided for @fxSpatialEqLoudness.
   ///
   /// In zh, this message translates to:
-  /// **'等响度已校准'**
+  /// **'静态能量归一'**
   String get fxSpatialEqLoudness;
+
+  /// No description provided for @fxSpatialOnlyFront.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅 FL/FR'**
+  String get fxSpatialOnlyFront;
 
   /// No description provided for @fxTubeTransfer.
   ///
@@ -9424,7 +9958,7 @@ abstract class AppLocalizations {
   /// No description provided for @setUxConfirmResetBody.
   ///
   /// In zh, this message translates to:
-  /// **'所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。'**
+  /// **'效果参数立即恢复默认；音频模式与设备路由在下次启动生效。当前配置会被覆盖且无法撤销。预设与插件文件不受影响。'**
   String get setUxConfirmResetBody;
 
   /// No description provided for @setUxConfirmClearTitle.

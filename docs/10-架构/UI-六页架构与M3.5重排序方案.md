@@ -132,13 +132,13 @@
   - **不变式**：无论用户如何在处理链中拖拽重排各阶段顺序（`graph.order`），各模块卡片内部绑定的电平表读数永远跟随该模块本身，绝不会因为拖拽重排序发生槽位错位或电平漂移。
 
 #### 2. 部分效果器无电平显示的根本原因与现状约定
-- **全 21 个已用槽位输出电平表覆盖（ABI v2）**：
-  - 处理链当前展示 21 个效果器（12 个 Legacy Vendor 节点 + 8 个自研 C++20 节点 + 输入门控测点）。
-  - **全 21 个已用槽位（0..20）均具备真实硬件级输出电平采样**：
+- **全 22 个已用槽位输出电平表覆盖（ABI v2）**：
+  - 处理链当前展示 22 个效果器（12 个 Legacy Vendor 节点 + 9 个自研 C++20 节点 + 输入门控测点；2026-12-18 新增独立齿音消除）。
+  - **全 22 个已用槽位（0..21）均具备真实硬件级输出电平采样**：
     - Legacy 12 级链：`tube` (0), `comp` (1), `bass` (2), `eq` (3), `arbmag` (4), `convolver` (5), `ddc` (6), `liveprog` (7), `crossfeed` (8), `stereo` (9), `reverb` (10), `output` (11)。
     - Gate 输入门控：`gate` (13) 拥有自身处理后真实输出电平采样；槽位 12 维持输入前测点（`input_lvl_in`），兼顾卡片内门限对比与链视图表头。
-    - 自研 7 节点：`dyneq` (14), `filter` (15), `bassmono` (16), `haas` (17), `exciter` (18), `loudness` (19), `spatial` (20)。
-    - 槽位 21..23、30..31：预留位（恒置 -120 dBFS）；槽位 24..29 为 GR 计量。
+    - 自研 8 节点：`dyneq` (14), `filter` (15), `bassmono` (16), `haas` (17), `exciter` (18), `loudness` (19), `spatial` (20), `deesser` (21)。
+    - 槽位 22..23、30..31：预留位（恒置 -120 dBFS）；槽位 24..29 为 GR 计量。
 - **ABI 容量升级（ABI v2 / 536 字节）**：
   1. **536 字节 ABI 严格保护**：`auradsp_viz_frame` 定义的 `stage_levels_l/r` 物理长度受宏 `AURADSP_STAGE_MAX = 32` 约束。全帧尺寸严格守护在 536 字节（Dart FFI 与 Python 烟囱镜像均有 `sizeof == 536` 强校验）。
   2. **自研节点外部采样全量注入**：在 `engine/chain/engine_chain.cpp` 的 `process_stereo_chain` 中，各效果器计算后立即由内联 RT-Safe 函数 `sample_stage_peak` 进行 $O(N)$ 零锁、零分配线性峰值扫描，并在 `emit_viz` 中转为 dBFS 写入对应的物理槽位。

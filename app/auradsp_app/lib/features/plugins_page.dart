@@ -100,6 +100,7 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
             primary: true,
           ),
         ],
+        onBlockedPop: () => widget.model.postNotice(l.libChoiceMustPick),
       );
       final mgr = widget.model.pluginManager;
       // APP2-12: 只清自己这条，弹框期间到达的新请求保留并接着弹。

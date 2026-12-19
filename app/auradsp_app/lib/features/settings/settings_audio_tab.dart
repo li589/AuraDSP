@@ -419,6 +419,7 @@ Widget _channelCard(BuildContext context, AppModel model,
           selected: shownMode.clamp(0, 1),
           onChanged: pinned ? null : (v) => model.setInt('channels.mode', v),
         ),
+
         if (pinned) ...[
           const SizedBox(height: AuraSpace.xs),
           Text(l.channelModePendingHal, style: caption),
@@ -1289,4 +1290,3 @@ class _FlowLinkPainter extends CustomPainter {
   bool shouldRepaint(covariant _FlowLinkPainter oldDelegate) =>
       oldDelegate.progress != progress || oldDelegate.color != color;
 }
-

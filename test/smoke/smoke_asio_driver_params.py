@@ -235,7 +235,9 @@ check("isolate routes channel request token command",
 check("AppModel exposes pending-token replay for a fresh isolate",
       "void _replayAsioVirtualChannelRequest()" in dart_modes and
       "_pendingAsioVirtualRequestCh" in dart_modes)
-i_iso_ready = dart_events.find("case 'isoReady':")
+# 复核 2026-12-17：E1 拆分后 `case 'isoReady':` 在分发器（单行转发）与
+# `_onIsoLifecycle`（case 体）各一次；取后者（rfind）才是真 body。
+i_iso_ready = dart_events.rfind("case 'isoReady':")
 i_ready = dart_events.find("case 'ready':", i_iso_ready)
 iso_ready_body = dart_events[i_iso_ready:i_ready]
 i_replay = iso_ready_body.find("_replayAsioVirtualChannelRequest();")

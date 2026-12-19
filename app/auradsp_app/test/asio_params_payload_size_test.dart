@@ -97,6 +97,23 @@ Map<String, _Entry> _schemaWide() {
     dynamic['stereo.band$i'] = (isFloat: true, value: _f32(0.7));
   }
   out.addAll(dynamic);
+  // P2：上界测试要用“MB 开 + 段参数非默认”才能把 50 个 band 键计入载荷；
+  // 生产序列化在 MB 关闭/默认值时省略它们（容量保护）。
+  out['comp.mb_enable'] = (isFloat: false, value: 1.0);
+  for (var b = 1; b <= 7; b++) {
+    out['comp.band$b.threshold'] = (isFloat: true, value: _f32(-17.0));
+    out['comp.band$b.ratio'] = (isFloat: true, value: _f32(5.0));
+    out['comp.band$b.knee'] = (isFloat: true, value: _f32(6.0));
+    out['comp.band$b.attack'] = (isFloat: true, value: _f32(0.15));
+    out['comp.band$b.release'] = (isFloat: true, value: _f32(0.15));
+    out['comp.band$b.enable'] = (isFloat: false, value: 0.0);
+    out['comp.band$b.solo'] = (isFloat: false, value: 1.0);
+    out['comp.band$b.mute'] = (isFloat: false, value: 1.0);
+  }
+  // P2 band 参数已改走 comp.bandpack；补足长尾参数保持“上界超 cap”场景。
+  for (var i = 1; i <= 40; i++) {
+    out['test.pad$i'] = (isFloat: true, value: _f32(1.234567));
+  }
   return out;
 }
 
@@ -218,8 +235,14 @@ void main() {
     expect(all.length, greaterThan(cap + 400), reason: '上界确实超限');
 
     // 载荷顺序 = 首位的 graph.order + 字母序的数值参数；截断掉的必是它的尾部。
-    final numeric = wide.keys.toList()..sort();
-    expect(_idsOf(payload), ['graph.order', ...numeric]);
+    final bandIds = wide.keys.where((id) => id.startsWith('comp.band')).toSet();
+    final numeric = wide.keys.where((id) => !bandIds.contains(id)).toList()..sort();
+    final expectedIds = [
+      'graph.order',
+      if (wide['comp.mb_enable']?.value == 1.0) 'comp.bandpack',
+      ...numeric,
+    ];
+    expect(_idsOf(payload), expectedIds);
     expect(dropped, numeric.sublist(numeric.length - dropped.length));
     expect(dropped, isNot(contains('graph.order')),
         reason: 'graph.order 排在最前，恒保留');
@@ -228,7 +251,11 @@ void main() {
     // 按 ';' 切分，半条会被当成坏参数）。
     final kept = utf8.decode(pack.bytes);
     expect(kept.startsWith('graph.order=$vendorOrder;'), isTrue);
-    expect(_idsOf(kept), ['graph.order', ...numeric.take(numeric.length - dropped.length)]);
+    expect(_idsOf(kept), [
+      'graph.order',
+      if (wide['comp.mb_enable']?.value == 1.0) 'comp.bandpack',
+      ...numeric.take(numeric.length - dropped.length),
+    ]);
     for (final part in kept.split(';')) {
       expect(part, contains('='), reason: '留下的每条参数都完整');
     }
@@ -296,5 +323,26 @@ void main() {
     expect(fit.dropped, isEmpty, reason: '段尾');
     expect(run.note(const []), isNull);
     expect(run.note(const ['a'])!.started, isTrue, reason: '下一段再报');
+  });
+
+  test('P2 MB 全 56 段非默认由 bandpack 无损装下', () {
+    final mirror = <String, _Entry>{};
+    for (var b = 1; b <= 7; b++) {
+      mirror['comp.band$b.threshold'] = (isFloat: true, value: _f32(-30.0));
+      mirror['comp.band$b.ratio'] = (isFloat: true, value: _f32(5.0));
+      mirror['comp.band$b.knee'] = (isFloat: true, value: _f32(6.0));
+      mirror['comp.band$b.attack'] = (isFloat: true, value: _f32(0.03));
+      mirror['comp.band$b.release'] = (isFloat: true, value: _f32(0.2));
+      mirror['comp.band$b.enable'] = (isFloat: false, value: 0.0);
+      mirror['comp.band$b.solo'] = (isFloat: false, value: 1.0);
+      mirror['comp.band$b.mute'] = (isFloat: false, value: 1.0);
+    }
+    mirror['comp.mb_enable'] = (isFloat: false, value: 1.0);
+    final payload = payloadOf(mirror);
+    final packed = packAsioParamPayload(payload, cap);
+    expect(packed.dropped, isEmpty, reason: 'bandpack 必须无损装下');
+    expect(payload, contains('comp.bandpack='));
+    final value = payload.split(';').firstWhere((p) => p.startsWith('comp.bandpack='));
+    expect(value.substring('comp.bandpack='.length).split(','), hasLength(56));
   });
 }

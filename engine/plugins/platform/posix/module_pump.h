@@ -37,6 +37,14 @@ namespace auradsp {
 class ModulePumpThread {
 public:
     using Task = std::function<void()>;
+    /* T7（2026-12-17）：与 Win32 同口径的三态结果；既有 bool 语义不变
+     * （只有 Ran 为 true）。 */
+    enum class TaskOutcome {
+        Ran,
+        CancelledBeforeStart,
+        RanLate,
+        Threw,
+    };
 
     // 按规范化二进制路径取得（必要时新建）该模块的共享泵线程。
     // 返回 nullptr = 线程起不来（调用方按加载失败处理）。
@@ -93,21 +101,25 @@ public:
     // task already running at the deadline is waited out -- the
     // deadline is reported as failure, but returning while it still
     // touches caller state would be a use-after-free.
-    bool postTaskAndWait(Task fn, DWORD timeoutMs) {
+    bool postTaskAndWait(Task fn, DWORD timeoutMs,
+                         TaskOutcome* outcome = nullptr) {
         if (m_pumpThreadId.load(std::memory_order_acquire) ==
             std::this_thread::get_id()) {
             // Self-call (PLG-37): queueing would deadlock until the
             // timeout; run inline on the pump thread instead.
             try {
                 fn();
+                if (outcome) *outcome = TaskOutcome::Ran;
                 return true;
             } catch (...) {
                 m_abandoned.store(true, std::memory_order_release);
+                if (outcome) *outcome = TaskOutcome::Threw;
                 return false;
             }
         }
         if (m_stopRequested.load(std::memory_order_acquire) ||
             m_abandoned.load(std::memory_order_acquire)) {
+            if (outcome) *outcome = TaskOutcome::CancelledBeforeStart;
             return false;
         }
         // state: 0=queued 1=running 2=cancelled
@@ -124,7 +136,10 @@ public:
         auto fut = task->get_future();
         {
             std::lock_guard<std::mutex> lock(m_taskMutex);
-            if (m_tasks.size() >= kMaxQueuedTasks) return false;
+            if (m_tasks.size() >= kMaxQueuedTasks) {
+                if (outcome) *outcome = TaskOutcome::CancelledBeforeStart;
+                return false;
+            }
             // packaged_task moves into the queue: if the queue is
             // cleared (poisoning), it is destroyed and the future
             // completes with broken_promise instead of hanging.
@@ -136,19 +151,31 @@ public:
             std::future_status::ready) {
             try {
                 fut.get();  // rethrows task exception / broken_promise
-                return state->load(std::memory_order_acquire) == 1;
+                const bool ran = state->load(std::memory_order_acquire) == 1;
+                if (outcome)
+                    *outcome = ran ? TaskOutcome::Ran
+                                   : TaskOutcome::CancelledBeforeStart;
+                return ran;
             } catch (...) {
+                if (outcome) *outcome = TaskOutcome::Threw;
                 return false;
             }
         }
         int expected = 0;
         if (state->compare_exchange_strong(expected, 2,
                                            std::memory_order_acq_rel)) {
+            if (outcome) *outcome = TaskOutcome::CancelledBeforeStart;
             return false;  // cancelled before start; will never run
         }
         // Already running: wait it out (see header comment), but
         // still report the missed deadline as failure.
         fut.wait();
+        try {
+            fut.get();
+            if (outcome) *outcome = TaskOutcome::RanLate;
+        } catch (...) {
+            if (outcome) *outcome = TaskOutcome::Threw;
+        }
         return false;
     }
 

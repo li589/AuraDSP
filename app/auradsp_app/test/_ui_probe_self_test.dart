@@ -94,6 +94,52 @@ void main() {
     );
   });
 
+  testWidgets('expectRelRect 宽度不符时给出「布局状态改变」提示', (tester) async {
+    // 2026-12-16：控件几何随前序步骤改变状态时（如导航轨折叠
+    // 184px -> 48px），中心点断言会报「横向偏移超限」误导。
+    // 传入录制时的绝对宽度后，应报明确的「控件宽度与录制不符」。
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1280, 860);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned(
+                left: 100,
+                top: 60,
+                child: SizedBox(
+                  key: const ValueKey('probe.box'),
+                  width: 48,
+                  height: 40,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final box = find.byKey(const ValueKey('probe.box'));
+    // 录制的相对矩形是宽度 184px 的展开态；实测宽度 48px。
+    expect(
+      () => expectRelRect(
+        tester,
+        box,
+        const Rect.fromLTWH(100 / 1280, 60 / 860, 184 / 1280, 40 / 860),
+        tolerance: 0.02,
+        expectedWidthPx: 184.0,
+      ),
+      throwsA(isA<TestFailure>().having(
+        (e) => e.message,
+        'message',
+        contains('控件宽度与录制不符'),
+      )),
+    );
+  });
+
   testWidgets('expectRelRect 能检出 20px 偏移（负向验证）', (tester) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = const Size(1280, 860);

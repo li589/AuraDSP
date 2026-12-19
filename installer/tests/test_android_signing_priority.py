@@ -146,7 +146,7 @@ def test_prepare_forwards_toolchain_env_to_build():
     build.assert_called_once_with(ksu="skip", env=expected)
 
 
-def _run_post_check(info, signature_mode=None, production=False):
+def _run_post_check(info, signature_mode=None, production=False, env=None):
     plan = release_plan.AndroidPlan(ksu="skip")
     ver = {"AURADSP_VERSION": "0.1.0", "AURADSP_TAG": "v0.1.0"}
     prop = {"version": "0.1.0", "versionCode": "1"}
@@ -155,7 +155,8 @@ def _run_post_check(info, signature_mode=None, production=False):
                            return_value=prop), \
             mock.patch.object(release_plan.artifacts, "validate_files",
                               return_value=[]), \
-            mock.patch.object(signing, "child_signing_env", return_value={}), \
+            mock.patch.object(signing, "child_signing_env",
+                              return_value=env or {}), \
             mock.patch.object(signing, "verify_artifact", return_value=info), \
             mock.patch.object(release_plan, "warn") as warn_mock, \
             mock.patch.object(release_plan, "log"):
@@ -207,3 +208,47 @@ def test_post_check_formal_signature_passes_production():
     exc, warn_mock = _run_post_check(formal, "production")
     assert exc is None
     assert warn_mock.call_count == 0
+
+
+def test_post_check_auto_production_when_signing_vars_complete():
+    """RV18-TLS-01：未显式指定模式但签名四变量齐备 → 自动 production，
+    debug 签名 fail-closed；变量不齐维持只告警（2026-12-04 裁定）。"""
+    debug = signing.SignatureInfo(True, True, debug=True,
+                                  dn="CN=Android Debug")
+    full_env = {v: "configured" for v in ALL_VARS}
+    exc, _ = _run_post_check(debug, env=full_env)
+    assert exc is not None
+    assert "debug" in str(exc)
+
+    partial_env = {ALL_VARS[0]: "configured"}
+    exc, warn_mock = _run_post_check(debug, env=partial_env)
+    assert exc is None
+    assert warn_mock.call_count == 1
+
+    unavailable = signing.SignatureInfo(False, False, detail="no signer")
+    exc, _ = _run_post_check(unavailable, env=full_env)
+    assert exc is not None
+    assert "工具不可用" in str(exc)
+
+
+def main() -> int:
+    # RV18-TLS-01 附带：本文件此前无 __main__ 入口、CI 亦未接线，
+    # `python <file>` 直跑零执行（假绿）。补直跑入口与同目录口径一致。
+    tests = [(name, fn) for name, fn in sorted(globals().items())
+             if name.startswith("test_") and callable(fn)]
+    failed = []
+    for name, fn in tests:
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001
+            failed.append(name)
+            print(f"FAIL {name}: {type(exc).__name__}: {exc}")
+        else:
+            print(f"PASS {name}")
+    print(f"android signing priority: "
+          f"{len(tests) - len(failed)}/{len(tests)} passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

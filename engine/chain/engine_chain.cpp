@@ -27,6 +27,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     const bool binaural_fold =
         h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
     const bool mcIndependent =
         h->pending_mode.load(std::memory_order_relaxed) == 1 &&
@@ -141,6 +142,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     if (mcIndependent &&
         !(h->p.spatial_enable.load(std::memory_order_relaxed) &&
           h->p.spatial_binaural.load(std::memory_order_relaxed) &&
+          h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
           h->channel_count.load(std::memory_order_relaxed) >= 4) &&
         h->p.tube_enable.load(std::memory_order_relaxed) &&
         h->p.tube_oversample.load(std::memory_order_relaxed) &&
@@ -253,6 +255,7 @@ int reverb_path_kind(auradsp_handle h) {
     const bool binaural =
         h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
     return binaural ? 0 : 1;
 }
@@ -329,14 +332,14 @@ void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
 void reset_channel_state_rt(auradsp_handle h) {
     if (!h) return;
 
-    /* 1. gate */
+    /* 1. gate + deesser（2026-12-18 拆出独立 deesser，状态一并清理） */
     for (int c = 0; c < kMxMaxChannels; ++c) {
         h->gate_gain[c] = 1.0f;
         h->gate_state[c] = 1.0f;
         h->gate_hold_cnt[c] = 0;
         h->gate_env[c] = 0.0f;
-        h->gate_ds_lp[c] = 0.0f;
-        h->gate_ds_env[c] = 0.0f;
+        h->deesser_lp[c] = 0.0f;
+        h->deesser_env[c] = 0.0f;
     }
     h->gate_ag_in = 0.0;
     h->gate_ag_out = 0.0;
@@ -377,6 +380,9 @@ void reset_channel_state_rt(auradsp_handle h) {
         h->exc_os[c].reset();
         for (int i = 0; i < 32; ++i) h->exc_dry[c][i] = 0.0f;
         h->exc_dry_pos[c] = 0;
+        /* 复核（2026-12-17）：偶次谐波 DC 跟踪也是 exciter 的 RT 独占状态，
+         * 此前漏清——拓扑切换后首块会用陈旧 DC 去直流，产生低频瞬态。 */
+        h->exc_even_dc[c] = 0.0f;
         h->loud_lp[c] = 0.0f;
         h->loud_hp[c] = 0.0f;
     }
@@ -399,6 +405,7 @@ void reset_channel_state_rt(auradsp_handle h) {
     }
     for (int c = 0; c < kMxMaxChannels; ++c)
         h->mc_limiter_dq_len[c] = 0;
+    h->mc_limiter_la_active = false;   /* T1：拓扑复位后重新开始上升沿检测 */
 
     /* 7. bassmono / basspsycho */
     for (int c = 0; c < 8; ++c) {
@@ -441,6 +448,61 @@ void reset_channel_state_rt(auradsp_handle h) {
     /* 12. [channels.upmix_fill] 源活动保持窗（拓扑变化后不得跨块残留） */
     for (int c = 0; c < kMxMaxChannels; ++c) {
         h->upmix_hold[c] = 0;
+    }
+    /* RV18-ENG-09：exchange 而非 store(0)，并发 fetch_or 的位不被吞。 */
+    h->front_state_reset_req.exchange(0, std::memory_order_acq_rel);
+}
+
+/* 2026-12-18（F-03/H-3）：RT 独占状态清理（RT 块首消费）。
+ * 控制线程在 enable/声道掩码变化时 fetch_or 请求位；这里只清被请求节点的
+ * 历史状态，避免整链重置给其他效果带来额外瞬态。空间组件（late_send 归零、
+ * motion 切换）同样只经请求位清理，控制线程不得直写其 RT 独占状态。 */
+void front_state_reset_rt(auradsp_handle h) {
+    const uint32_t bits = h->front_state_reset_req.exchange(0, std::memory_order_acq_rel);
+    if (!bits) return;
+    if (bits & kResetFrontGate) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->gate_gain[c] = 1.0f;
+            h->gate_state[c] = 1.0f;
+            h->gate_hold_cnt[c] = 0;
+            h->gate_env[c] = 0.0f;
+        }
+        h->gr_gate.store(0.0f, std::memory_order_relaxed);
+    }
+    if (bits & kResetFrontFilter) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->filter.z1[c] = 0.0;
+            h->filter.z2[c] = 0.0;
+        }
+    }
+    if (bits & kResetFrontShelf) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->shelf.z1[c] = 0.0;
+            h->shelf.z2[c] = 0.0;
+        }
+    }
+    if (bits & kResetFrontDeesser) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->deesser_lp[c] = 0.0f;
+            h->deesser_env[c] = 0.0f;
+        }
+    }
+    if (bits & kResetFrontPsycho) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            h->psy_lp[c] = 0.0f;
+            h->psy_sub[c] = 0.0f;
+            h->psycho_os[c].reset();
+            for (int i = 0; i < 32; ++i) h->psycho_dry[c][i] = 0.0f;
+            h->psycho_dry_pos[c] = 0;
+        }
+        h->psycho_zero_active = false;
+    }
+    /* 2026-12-18（H-3）：空间组件的 RT 独占状态只在这里清理。 */
+    if (bits & kResetSpatLate) {
+        spatial_late_reset(h);
+    }
+    if (bits & kResetSpatMotion) {
+        h->spat_motion_phase = 0.0;
     }
 }
 
@@ -747,6 +809,7 @@ void apply_comp(auradsp_handle h) {
         const bool binaural_fold =
             h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
             h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+            h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
             h->pending_channels.load(std::memory_order_relaxed) >= 4;
         const bool discrete_mc =
             h->pending_mode.load(std::memory_order_relaxed) != 0 &&
@@ -754,14 +817,32 @@ void apply_comp(auradsp_handle h) {
         const float table_fs = discrete_mc
             ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
             : (float)h->jdsp.fs;
+        CompBandParams bands[7];
+        for (int b = 0; b < 7; ++b) {
+            bands[b].thresholdDb = h->p.comp_band_thr[b].load(std::memory_order_relaxed);
+            bands[b].ratio = h->p.comp_band_ratio[b].load(std::memory_order_relaxed);
+            bands[b].kneeDb = h->p.comp_band_knee[b].load(std::memory_order_relaxed);
+            bands[b].attackT = h->p.comp_band_attack[b].load(std::memory_order_relaxed);
+            bands[b].releaseT = h->p.comp_band_release[b].load(std::memory_order_relaxed);
+            bands[b].enable = (unsigned char)h->p.comp_band_enable[b].load(std::memory_order_relaxed);
+            bands[b].solo = (unsigned char)h->p.comp_band_solo[b].load(std::memory_order_relaxed);
+            bands[b].mute = (unsigned char)h->p.comp_band_mute[b].load(std::memory_order_relaxed);
+            bands[b].attackFac = 0.0f;
+            bands[b].releaseFac = 0.0f;
+        }
         char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled ||
                             h->jdsp.compTableFs != table_fs;
         const int commitResult = CompressorCommit(&h->jdsp, table_fs,
-                         h->p.comp_timeconstant.load(std::memory_order_relaxed),
                          h->p.comp_granularity.load(std::memory_order_relaxed),
                          h->p.comp_tfresolution.load(std::memory_order_relaxed),
                          h->p.comp_threshold.load(std::memory_order_relaxed),
                          h->p.comp_ratio.load(std::memory_order_relaxed),
+                         h->p.comp_knee.load(std::memory_order_relaxed),
+                         h->p.comp_mix.load(std::memory_order_relaxed),
+                         h->p.comp_attack.load(std::memory_order_relaxed),
+                         h->p.comp_release.load(std::memory_order_relaxed),
+                         h->p.comp_sc_hpf.load(std::memory_order_relaxed),
+                         (unsigned char)h->p.comp_mb_enable.load(std::memory_order_relaxed), bands,
                          forceRefresh, freqs, gains, 1, 1);
         if (commitResult == 1) {
             h->jdsp.compForceRefresh = 0;
@@ -1240,8 +1321,13 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
      * jdsp.comp_gr 是块内最大值累加器，逐声道/逐对处理后取 max、
      * 块首清零），与 FL/FR 无关；UI 输入球是 FL/FR 电平，两者口径
      * 已在 comp 卡脚注文案中明示。契约：smoke_mc_comp_gr.py。 */
-    h->gr_comp.store(h->p.comp_enable.load(std::memory_order_relaxed) ? h->jdsp.comp_gr : 0.0f,
-                     std::memory_order_relaxed);
+        const bool compOn = h->p.comp_enable.load(std::memory_order_relaxed);
+        h->gr_comp.store(compOn ? h->jdsp.comp_gr : 0.0f,
+                         std::memory_order_relaxed);
+        for (int b = 0; b < 7; ++b) {
+            h->gr_comp_band[b].store(compOn ? h->jdsp.comp_gr_band[b] : 0.0f,
+                                     std::memory_order_relaxed);
+        }
 }
 
 
@@ -1433,7 +1519,7 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         dp[ly.fr] = r;
         if (ly.c >= 0) {
             dp[ly.c] = (!gated || fill[ly.c])
-                           ? (l + r) * 0.5f * kMxSqrtHalf
+                           ? (l + r) * kMxSqrtHalf
                            : 0.0f; // Center: 居中单声道和（门控关则留空）
         }
         if (ly.lfe >= 0) {
@@ -1533,7 +1619,12 @@ void tube_process_mc(auradsp_handle h, float* io, int frames, int ch) {
  */
 void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (!h || ch <= 0 || frames <= 0) return;
-    if (!h->p.limiter_enable.load(std::memory_order_relaxed)) return;
+    if (!h->p.limiter_enable.load(std::memory_order_relaxed)) {
+        /* RV18-ENG-10：disable 期间 la_active 必须落回 false，否则
+         * disable→enable 不走上升沿清理、旧延迟线样本被重放。 */
+        h->mc_limiter_la_active = false;
+        return;
+    }
 
     const uint32_t mask = (uint32_t)h->p.limiter_channels.load(std::memory_order_relaxed);
     const int max_c = ch > kMxMaxChannels ? kMxMaxChannels : ch;
@@ -1551,6 +1642,29 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     float min_block_gain = 1.0f;
 
     const bool use_la = (h->p.limiter_lookahead.load(std::memory_order_relaxed) != 0);
+
+    /* T1（2026-12-17，owner 裁定 A）：前瞻模式上升沿清延迟线/增益队列。
+     * 此前 关→开 会把上次会话写进 la_buf 的旧样本原样重放，旧 dq 增益还会
+     * 瞬时过压；清零后首次开启的前 la_len-1 帧为如实静音（1.5ms）。 */
+    if (use_la && !h->mc_limiter_la_active) {
+        for (int c = 0; c < kMxMaxChannels; ++c) {
+            for (int k = 0; k < auradsp_handle_s::kLimLookaheadMax; ++k) {
+                h->mc_limiter_la_buf[c][k] = 0.0f;
+                h->mc_limiter_gain_buf[c][k] = 1.0f;
+            }
+            h->mc_limiter_la_pos[c] = 0;
+            h->mc_limiter_dq_head[c] = 0;
+            h->mc_limiter_dq_count[c] = 0;
+            h->mc_limiter_dq_len[c] = 0;
+            /* RV18-ENG-10：包络/真峰历史一并复位，陈旧 env 会让重开
+             * 首块增益与延迟线内容不一致。 */
+            h->mc_limiter_env[c] = 1.0f;
+            h->mc_limiter_la_env[c] = 1.0f;
+            h->mc_limiter_prev[c][0] = 0.0f;
+            h->mc_limiter_prev[c][1] = 0.0f;
+        }
+    }
+    h->mc_limiter_la_active = use_la;
 
     for (int i = 0; i < frames; ++i) {
         float step_targets[kMxMaxChannels];
@@ -1708,6 +1822,12 @@ static inline void final_sample_guard(float* dst, int total_samples) {
     }
 }
 
+/* 供矩阵模式在 mx_upmix 之后调用：LFE/环绕不经过立体声链末级，
+ * 必须在出口再做一次全声道安全卫士（BUG-S03 最小安全加固）。 */
+void output_safety_guard(float* dst, int total_samples) {
+    final_sample_guard(dst, total_samples);
+}
+
 
 /* 离散 MC 里所有只作用于前置 FL/FR 对的 vendor 级，合成一次调用。
  *
@@ -1752,6 +1872,7 @@ static inline void sample_vendor_tail_grid(auradsp_handle h, const float* dst,
 /* 离散多声道处理链本体 (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
 void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, int frames, int ch) {
     if (!h || !src || !dst || frames <= 0 || ch <= 0) return;
+    front_state_reset_rt(h);
     h->stage_ch_active = ch;   /* [Phase B] stage 级 per-channel 数据全声道有效 */
 
     /* [PATCHED-AuraDSP P-047] 池在途守卫的块级计数 + 活动 bank 快照。
@@ -1773,18 +1894,25 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     memcpy(dst, src, (size_t)frames * ch * sizeof(float));
 
     // 2. 前级 Category A 效果器（支持 8 声道独立按掩码处理）
-    if (h->p.gate_enable.load(std::memory_order_relaxed)) {
-        gate_process_mc(h, dst, frames, ch);
-    }
-    sample_stage_peak_mc(h, 13, dst, frames, ch);   /* Stage 13: Gate stage output */
+    /* 2026-12-18 链序：filter → deesser → gate（滤波器先去除隆隆声，
+     * 齿音消除独立后紧跟滤波器，噪声门最后看已被整形/去齿音的侧链）。 */
     if (h->p.filter_enable.load(std::memory_order_relaxed)) {
         filter_process_mc(h, dst, frames, ch);
     }
     sample_stage_peak_mc(h, 15, dst, frames, ch);   /* Stage 15: Filter output */
+    if (h->p.deesser_enable.load(std::memory_order_relaxed)) {
+        deesser_process_mc(h, dst, frames, ch);
+    }
+    sample_stage_peak_mc(h, 21, dst, frames, ch);   /* Stage 21: Deesser output */
+    if (h->p.gate_enable.load(std::memory_order_relaxed)) {
+        gate_process_mc(h, dst, frames, ch);
+    }
+    sample_stage_peak_mc(h, 13, dst, frames, ch);   /* Stage 13: Gate stage output */
     auradsp::plugin_chain_process_n(h, 0, dst, (uint32_t)frames, (uint32_t)ch);
 
-    if (h->p.shelf_enable.load(std::memory_order_relaxed) &&
-        h->p.shelf_gain.load(std::memory_order_relaxed) != 0.0f) {
+    /* 2026-12-18：shelf 就算 gain==0 也恒处理（单位滤波），保持 IIR 状态
+     * 与输入同步——避免 gain 0→非 0 时用陈旧状态产生首块瞬态。 */
+    if (h->p.shelf_enable.load(std::memory_order_relaxed)) {
         shelf_process_mc(h, dst, frames, ch);
     }
     if (h->p.dyneq_enable.load(std::memory_order_relaxed)) {
@@ -1966,6 +2094,7 @@ static inline void sample_stage_peak(auradsp_handle h, int stage_idx, const floa
  */
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
                                  int frames, bool skip_spatial) {
+    front_state_reset_rt(h);
     /* ENG-09: publish pending slider values into the VM registers
      * on the RT thread before the vendor chain executes the script. */
     lp_sync_sliders_rt(h);
@@ -1978,19 +2107,23 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
      * EQ 卷积器同型的数据竞争。且拖动时目标值每秒跳数十次，每次都是阶跃，
      * 连成「叫叫叫」。此处改为每块按 kBassSlewPerBlock 向目标渐变，
      * 变化足够小时才真正下发，兼顾连续性与 vendor 调用频率。*/
-    /* Gate/Deesser：链头第一道（input 增益之后、bassmono 之前）——
+    /* 2026-12-18 链序：filter → deesser → gate（owner 裁定）。
+     * 滤波器前移到链头：HP 先去隆隆声，避免次声误开噪声门；LP/BP 按需。
+     * 齿音消除独立后紧跟滤波器（只处理高频，低频不动）。 */
+    if (h->p.filter_enable.load(std::memory_order_relaxed)) {
+        filter_process(h, const_cast<float*>(src), frames);
+    }
+    sample_stage_peak(h, 15, src, frames);   /* Stage 15: Filter output */
+    if (h->p.deesser_enable.load(std::memory_order_relaxed)) {
+        deesser_process(h, const_cast<float*>(src), frames);
+    }
+    sample_stage_peak(h, 21, src, frames);   /* Stage 21: Deesser output */
+    /* 噪声门：前置整形段最后一道（input 增益之后、bassmono 之前）——
      * 先降噪再单声道化，避免低频打架放大被门控的噪声。 */
     if (h->p.gate_enable.load(std::memory_order_relaxed)) {
         gate_process(h, const_cast<float*>(src), frames);
     }
     sample_stage_peak(h, 13, src, frames);   /* Stage 13: Gate stage output */
-
-    /* 独立滤波器（gate 之后 / bassmono 之前）：HP 去隆隆声，
-     * 避免次声误开噪声门；LP/BP 按需。 */
-    if (h->p.filter_enable.load(std::memory_order_relaxed)) {
-        filter_process(h, const_cast<float*>(src), frames);
-    }
-    sample_stage_peak(h, 15, src, frames);   /* Stage 15: Filter output */
 
     /* BassMono：在一切之前（Stage 0 插件/搁架/vendor 之前）——
      * 单声道化后再做后续处理，否则低频相位差会被后级放大。
@@ -2000,17 +2133,18 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
     }
     sample_stage_peak(h, 16, src, frames);   /* Stage 16: BassMono output */
 
-    /* 心理声学低音：跟 bass 卡开关走；amount=0 时恒等直通，
-     * 状态持续跟踪以免开量瞬间抽吸。 */
+    /* 心理声学低音：跟 bass 卡开关走。dsp_psycho 在 amount/blend=0 时
+     * 清零自身状态并直通（重开首 21 样本是 ramp，不是旧音频）；bass.enable
+     * 关闭→重开时由 kResetFrontPsycho 再清一次干声环/过采样器。 */
     if (h->p.bass_enable.load(std::memory_order_relaxed)) {
         basspsycho_process(h, const_cast<float*>(src), frames);
     }
     /* Stage 0: Pre-DSP（链头，最前置） */
     auradsp::plugin_chain_process(h, 0, const_cast<float*>(src), (uint32_t)frames);
 
-    /* M5-b：低频搁架在 vendor 链前（就地改 src） */
-    if (h->p.shelf_enable.load(std::memory_order_relaxed) &&
-        h->p.shelf_gain.load(std::memory_order_relaxed) != 0.0f) {
+    /* M5-b：低频搁架在 vendor 链前（就地改 src）。
+     * 2026-12-18：gain==0 不再跳过，保持 IIR 状态与输入同步。 */
+    if (h->p.shelf_enable.load(std::memory_order_relaxed)) {
         shelf_process(h, const_cast<float*>(src), frames);
     }
 
@@ -2049,8 +2183,13 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
             1, &gates);
     }
     /* P2.4: 提取 Compressor GR 实时计量 */
-    h->gr_comp.store(h->p.comp_enable.load(std::memory_order_relaxed) ? h->jdsp.comp_gr : 0.0f,
-                     std::memory_order_relaxed);
+        const bool compOn2 = h->p.comp_enable.load(std::memory_order_relaxed);
+        h->gr_comp.store(compOn2 ? h->jdsp.comp_gr : 0.0f,
+                         std::memory_order_relaxed);
+        for (int b = 0; b < 7; ++b) {
+            h->gr_comp_band[b].store(compOn2 ? h->jdsp.comp_gr_band[b] : 0.0f,
+                                     std::memory_order_relaxed);
+        }
 
     /* Stage 2: Post-Vendor（主效果后 / 混响前） */
     auradsp::plugin_chain_process(h, 2, dst, (uint32_t)frames);

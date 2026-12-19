@@ -61,6 +61,19 @@ def main():
     for job in ("build-apo-windows", "dart-tests-windows"):
         check("needs: build-engine-windows" in job_block(text, job),
               f"{job} needs build-engine-windows")
+    # T15（2026-12-17 复审 finding-7）：CI 曾只在 workflow 里隐式依赖引擎，
+    # 测试端默认 probeSkip、Dart runner 又只看退出码——产物损坏/ABI 不符会
+    # 静默 skip 后全绿。两个 Dart job 必须显式强制（变量名与测试内一致），
+    # 并下载对应引擎产物到解析候选路径。
+    for job, art in (("dart-tests", "libauradsp_engine-linux"),
+                     ("dart-tests-windows", "libauradsp_engine-windows")):
+        block = job_block(text, job)
+        check("AURADSP_REQUIRE_ENGINE_LIB: '1'" in block,
+              f"{job} 设置 AURADSP_REQUIRE_ENGINE_LIB=1")
+        check("AURADSP_CI: '1'" in block,
+              f"{job} 设置 AURADSP_CI=1（workflow 漏接变量时的兜底）")
+        check("actions/download-artifact" in block and art in block,
+              f"{job} 下载引擎产物 {art}")
     # CI-2：geometry atomic 步零匹配必须报错——ctest 默认零用例
     # 退出 0，J2 又是下游 needs 根，假绿会向全链传播。
     geo = [ln for ln in text.splitlines() if "geometry_atomic_test" in ln]

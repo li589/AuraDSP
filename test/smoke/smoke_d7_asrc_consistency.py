@@ -39,7 +39,7 @@ from engine_artifact import resolve_engine_lib  # noqa: E402
 DLL = resolve_engine_lib(platform="windows")
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 INTERNAL_H = os.path.join(ROOT, "engine", "engine_internal.h")
 CHAIN_CPP = os.path.join(ROOT, "engine", "chain", "engine_chain.cpp")

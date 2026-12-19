@@ -205,7 +205,7 @@ def main():
         check(not rules[R_ALLOWLIST], f'[control] /MD 样本被判「{R_ALLOWLIST}」')
     elif audited == 0:
         print(f'smoke_apo_engine_binary: SKIP (no target; {engine})')
-        return 0
+        return 2
     else:
         print(f'  SKIP [control] (missing {control})')
 

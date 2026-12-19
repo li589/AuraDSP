@@ -804,6 +804,8 @@ class _VisualizerPageState extends State<VisualizerPage> {
                 scopePreset: _vizScopePreset,
                 onScopeChanged: (v) => setState(() => _vizScopePreset = v),
                 hasStyleOverride: widget.model.visualizerHasStyleOverride,
+                onBlockedPop: () =>
+                    widget.model.postNotice(l.libChoiceMustPick),
               ),
             ],
           ),

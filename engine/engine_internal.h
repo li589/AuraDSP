@@ -71,8 +71,8 @@ static_assert(offsetof(FFTCompander, headRoomdB) ==
                 alignof(float) - 1) / alignof(float)) * alignof(float),
               "FFTCompander headRoomdB must directly follow pch");
 static_assert(offsetof(FFTCompander, spectralRate) ==
-              offsetof(FFTCompander, headRoomdB) + 3 * sizeof(float),
-              "FFTCompander spectralRate must follow headRoomdB/fgt_fac/fgt_facT");
+              offsetof(FFTCompander, headRoomdB) + 5 * sizeof(float),
+              "FFTCompander spectralRate must follow headRoomdB/attack-release fields");
 static_assert(offsetof(FFTCompander, isMono) ==
               ((offsetof(FFTCompander, tmp) +
                 sizeof(((FFTCompander*)nullptr)->tmp) +
@@ -84,12 +84,28 @@ static_assert(offsetof(FFTCompander, thresholdDb) ==
 static_assert(offsetof(FFTCompander, ratio) ==
               offsetof(FFTCompander, thresholdDb) + sizeof(float),
               "FFTCompander ratio must directly follow thresholdDb");
-static_assert(offsetof(FFTCompander, ratio) + sizeof(float) <=
+static_assert(offsetof(FFTCompander, kneeDb) ==
+                  offsetof(FFTCompander, ratio) + sizeof(float),
+              "FFTCompander kneeDb must directly follow ratio (P-092)");
+static_assert(offsetof(FFTCompander, mix) ==
+                  offsetof(FFTCompander, kneeDb) + sizeof(float),
+              "FFTCompander mix must directly follow kneeDb (P-093)");
+static_assert(offsetof(FFTCompander, scHpf) ==
+                  offsetof(FFTCompander, mix) + sizeof(float),
+              "FFTCompander scHpf must directly follow mix (P-095)");
+static_assert(offsetof(FFTCompander, mbEnabled) ==
+                  offsetof(FFTCompander, scHpf) + sizeof(float),
+              "FFTCompander mbEnabled must directly follow scHpf (P-096)");
+static_assert(offsetof(FFTCompander, bands) >=
+                  offsetof(FFTCompander, mbEnabled) + 2 * sizeof(unsigned char),
+              "FFTCompander bands must follow MB flags (P-096)");
+static_assert(offsetof(FFTCompander, bands) + sizeof(((FFTCompander*)nullptr)->bands) <=
                   sizeof(FFTCompander) &&
               sizeof(FFTCompander) -
-                  (offsetof(FFTCompander, ratio) + sizeof(float)) <
+                  (offsetof(FFTCompander, bands) +
+                   sizeof(((FFTCompander*)nullptr)->bands)) <
                   alignof(FFTCompander),
-              "FFTCompander ratio must remain the last field (P-069 append-only)");
+              "FFTCompander bands must remain the last field (P-096 append-only)");
 #include "dsp/dsp_mc_liveprog.h" /* 多声道 EEL 脚本级宿主（方案 B） */
 
 /* legacy liveprogWrapper.c 的错误码转文案（未在头文件声明，全局符号） */
@@ -109,6 +125,18 @@ constexpr int kVizRingCap = 64;   /* 2 的幂 */
  * 不需要在控制线程重分配缓冲区（那会与 RT 线程的 emit_viz 竞争）。 */
 /* [ADR-003] 多声道矩阵支持的最大声道数 */
 constexpr int kMxMaxChannels = 8;
+
+/* 2026-12-18 前置效果器状态清理请求位（控制线程 fetch_or，RT 块首 exchange 消费）。
+ * 只清对应节点的历史状态，避免一个开关把所有效果的状态一起清掉。 */
+constexpr uint32_t kResetFrontGate     = 1u << 0;
+constexpr uint32_t kResetFrontFilter   = 1u << 1;
+constexpr uint32_t kResetFrontShelf    = 1u << 2;
+constexpr uint32_t kResetFrontDeesser  = 1u << 3;
+constexpr uint32_t kResetFrontPsycho   = 1u << 4;
+/* 2026-12-18（审查 H-3）：空间组件的 RT 独占状态复用同一请求原子。
+ * 控制侧只置位，RT 块首消费——禁止控制线程直写 spat_late_* / spat_motion_phase。 */
+constexpr uint32_t kResetSpatLate      = 1u << 5;
+constexpr uint32_t kResetSpatMotion    = 1u << 6;
 
 /* [WP8 M-8/M-11] 8 声道位掩码与音箱布局定义（SpeakerLayout / layout_for / kChMask*） */
 #include "chain/speaker_layout.h"
@@ -214,6 +242,7 @@ struct Params {
     /* WP0 脚手架：channels.count 的自动/手动模式状态载体（0=自动/1=手动），
      * 不参与 DSP 计算，仅保证 UI 选择可回读。 */
     std::atomic<int32_t>  channels_count_mode{0};
+    std::atomic<int32_t>  channels_layout{0}; /* 0=legacy、1=5.1.2（8ch 6/7=顶置） */
     /* Liveprog（EEL2 实时可编程 DSP；vendor 补丁 P-001 提供 slider1..8） */
     std::atomic<int32_t>  lp_enable{0};
     std::atomic<float>    lp_param[64];         /* slider1..64（C++20 值初始化 = 0） */
@@ -268,12 +297,23 @@ struct Params {
     std::atomic<float>    spatial_mix{1.0f};       /* [0,1] 空间化干湿比 */
     std::atomic<float>    spatial_elevation{0.0f}; /* 度 [-30,30] 虚拟舞台高度 */
     std::atomic<int32_t>  spatial_binaural{0};     /* 1=6/8ch→2ch 双耳虚拟环绕 */
+    /* 输出目标（2026-12-17 空间升级 BUG-S01）：0=auto(旧行为)、1=耳机、
+     * 2=扬声器。扬声器目标下 binaural 请求被忽略，避免把物理 5.1/7.1
+     * 端点的其余声道置零；耳机目标才允许 ③ 多声道→双耳。 */
+    std::atomic<int32_t>  spatial_output{0};
     std::atomic<int32_t>  spatial_fdn{0};          /* deprecated（WP1 移除）：旧会话写别名 */
     std::atomic<float>    spatial_late{0.25f};     /* deprecated（WP1 移除）：旧会话写别名 */
     /* 头跟踪：headtrack 是宿主 OpenTrack UDP 接收开关的引擎镜像，仅供
      * 回读/远程状态同步，不是 DSP 处理开关；DSP 只消费有效 headazim。 */
     std::atomic<float>    spatial_headazim{0.0f}; /* 度 [-180,180] 头部偏航 */
     std::atomic<int32_t>  spatial_headtrack{0};  /* 0=关闭 1=跟随 */
+    std::atomic<float>    spatial_headpitch{0.0f}; /* 度 [-80,80] 头部俯仰 */
+    std::atomic<float>    spatial_headroll{0.0f};  /* 度 [-80,80] 头部侧倾 */
+    std::atomic<float>    spatial_distance{0.0f};  /* [0,1] 虚拟源距离/空气吸收 */
+    std::atomic<float>    spatial_late_send{0.0f}; /* [0,1] 双耳晚期混响送量 */
+    std::atomic<int32_t>  spatial_hrtf{0};      /* 1=使用用户导入 HRIR profile */
+    std::atomic<int32_t>  spatial_motion{0};    /* 0=无、1=头部跟随、2=3D 环绕 */
+    std::atomic<float>    spatial_motion_speed{30.0f}; /* 3D 环绕角速度 °/s */
     /* 激励器（HPF 取高频 + tanh 谐波混回；drive 固定，只暴露 amount/hifreq） */
     std::atomic<int32_t>  exciter_enable{0};
     std::atomic<float>    exciter_amount{0.3f};  /* [0,1] */
@@ -293,7 +333,7 @@ struct Params {
     std::atomic<int32_t>  comp_autogain{0};
     std::atomic<float>    reverb_outgain{0.0f};
     std::atomic<int32_t>  reverb_autogain{0};
-    /* 噪声门 + 齿音消除（Deesser）+ 自动增益补偿（链头） */
+    /* 噪声门 + 自动增益补偿（前置整形段；2026-12-18 齿音消除已独立） */
     std::atomic<int32_t>  gate_enable{0};
     std::atomic<float>    gate_threshold{-40.0f}; /* dB [-60,0] */
     std::atomic<float>    gate_attack{10.0f};     /* ms [1,100] */
@@ -302,9 +342,12 @@ struct Params {
     std::atomic<float>    gate_range{-60.0f};     /* dB [-80,0] 关门衰减地板（P-4：对齐 Dart ParamDefaults.gateRange=-60） */
     std::atomic<float>    gate_hold_ms{10.0f};    /* ms [0,500] 跌落后保持时长 */
     std::atomic<int32_t>  gate_autogain{0};
+    /* 齿音消除（独立效果；参数名沿用 ABI 既有 deesser.*） */
     std::atomic<int32_t>  deesser_enable{0};
     std::atomic<float>    deesser_freq{6000.0f};  /* Hz [2000,10000] */
     std::atomic<float>    deesser_amount{0.5f};   /* [0,1] */
+    /* 2026-12-18：独立声道掩码（[0,255]，默认全开；仅离散 MC 按掩码处理） */
+    std::atomic<int32_t>  deesser_channels{(int32_t)kChMaskAll};
     /* 响度补偿（信号自适应等响度：静音段按简化 ISO226 补低+高） */
     std::atomic<int32_t>  loudness_enable{0};
     std::atomic<float>    loudness_amount{0.5f};  /* [0,1] */
@@ -368,6 +411,21 @@ struct Params {
     std::atomic<int32_t>  comp_enable{0};
     std::atomic<float>    comp_threshold{-18.0f}; /* dBFS [-48, 0] 全局阈值 */
     std::atomic<float>    comp_ratio{4.0f};        /* [1, 20] 全局压缩比 */
+    std::atomic<float>    comp_knee{0.0f};         /* [0, 18] 软拐点 dB，0=硬拐点 */
+    std::atomic<float>    comp_mix{1.0f};          /* [0, 1] 干湿比，1=全湿 */
+    std::atomic<float>    comp_attack{0.14f};      /* 秒 [0.001, 0.5] */
+    std::atomic<float>    comp_release{0.14f};     /* 秒 [0.02, 0.5] */
+    std::atomic<float>    comp_sc_hpf{0.0f};       /* Hz [0, 1000]，0=off */
+    /* [PATCHED-AuraDSP P-096] P2 真多段：7 段独立参数。 */
+    std::atomic<int32_t>  comp_mb_enable{0};
+    std::atomic<float>    comp_band_thr[7]{};
+    std::atomic<float>    comp_band_ratio[7]{};
+    std::atomic<float>    comp_band_knee[7]{};
+    std::atomic<float>    comp_band_attack[7]{};
+    std::atomic<float>    comp_band_release[7]{};
+    std::atomic<int32_t>  comp_band_enable[7]{};
+    std::atomic<int32_t>  comp_band_solo[7]{};
+    std::atomic<int32_t>  comp_band_mute[7]{};
     std::atomic<float>    comp_timeconstant{0.14f};  /* 秒 [0.02, 0.5] */
     std::atomic<int32_t>  comp_granularity{1};       /* [0, 4] 频带颗粒度 */
     std::atomic<int32_t>  comp_tfresolution{1};      /* [0, 3] 时频模式: 1=标准, 3=Gammatone零延迟 */
@@ -820,13 +878,16 @@ struct auradsp_handle_s {
     /* WP4: BassMono one-pole 状态（RT 独占；支持 8 声道；bm_reinit 为一次性平滑重初始化标志） */
     float bm_lp[8] = {0.0f};
     std::atomic<int> bm_reinit{0};
-    /* 噪声门/Deesser 状态（RT 独占；支持 8 声道） */
+    /* 噪声门状态（RT 独占；支持 8 声道） */
     float gate_gain[kMxMaxChannels] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     float gate_state[kMxMaxChannels] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     int   gate_hold_cnt[kMxMaxChannels] = {};
     float gate_env[kMxMaxChannels] = {};
-    float gate_ds_lp[kMxMaxChannels] = {};
-    float gate_ds_env[kMxMaxChannels] = {};
+    /* 齿音消除状态（独立效果，2026-12-18 从 gate 拆出；RT 独占，支持 8 声道） */
+    float deesser_lp[kMxMaxChannels] = {};
+    float deesser_env[kMxMaxChannels] = {};
+    /* RT 独占状态清理请求（RT 消费；见 kResetFront* / kResetSpat* 位）。 */
+    std::atomic<uint32_t> front_state_reset_req{0};
     double gate_ag_in = 0.0, gate_ag_out = 0.0, gate_ag_comp = 1.0;
     std::atomic<bool> gate_ag_reset_req{false};
     float  gate_ag_g_sm = 1.0f; /* 门控自动增益补偿一阶平滑状态（2ms 时间常数） */
@@ -866,6 +927,9 @@ struct auradsp_handle_s {
     int   mc_limiter_dq_head[kMxMaxChannels] = {};
     int   mc_limiter_dq_count[kMxMaxChannels] = {};
     int   mc_limiter_dq_len[kMxMaxChannels] = {};  /* 每声道 deque 生效的 la_len */
+    /* T1（2026-12-17）：上一块的 use_la。仅 RT 线程读写；用于检测前瞻模式
+     * 上升沿并清延迟线，避免关→开时重放上一次会话的陈旧样本。 */
+    bool  mc_limiter_la_active = false;
     /* 释放包络平滑增益（每声道；初始 1.0 = 无压限） */
     float mc_limiter_env[kMxMaxChannels] = {};
     /* 历史输入样本，用于 4x ISP Cubic Hermite 插值（每声道保留上 2 个样本） */
@@ -873,6 +937,7 @@ struct auradsp_handle_s {
     /* GR 计量（Gain Reduction）原子变量：每块更新，UI 线程读取（dB，恒 >= 0） */
     std::atomic<float> gr_limiter{0.0f};
     std::atomic<float> gr_comp{0.0f};
+    std::atomic<float> gr_comp_band[7] = {};
     std::atomic<float> gr_gate{0.0f};
     std::atomic<float> gr_dyneq[3] = {};
     /* Haas 左右独立延迟环（RT 独占；create 时按 25ms 上限分配并清零） */
@@ -882,13 +947,46 @@ struct auradsp_handle_s {
     float  haas_delay_sm = 0.0f;
     bool   haas_delay_init = false;
     /* 空间音效 RT 状态（全固定数组，handle 随体分配，RT 零分配） */
-    static constexpr int kSpatSpk = 8;      // 立体声 5 + 多声道 8 的上限
+static constexpr int kSpatSpk = 8;      // 立体声 5 + 多声道 8 的上限
+static constexpr int kSpatLateLines = 4;  // 双耳晚期 FDN（独立于混响卡）
+static constexpr int kSpatLateMax = 8192; // 43ms@192k=8256 → 截到 8191
     static constexpr int kSpatItdLen = 256; // 远耳 ITD 线（0.8ms@192k=154 < 256）
     static constexpr int kSpatHistLen = 32768; // 早期反射历史（110ms@192k=21120 < 32768）
     float  spat_ring[kSpatSpk][kSpatItdLen]; // 各扬声器远耳延迟线（mono）
     int    spat_ring_pos[kSpatSpk];
     float  spat_lp[kSpatSpk];             // 各扬声器远耳头影低通状态
-    float  spat_hist[kSpatHistLen];       // 早期反射历史（输入 mono 下混）
+float  spat_hist[kSpatHistLen];       // 早期反射历史（输入 mono 下混）
+/* Phase 1c：空间组件自带的双耳晚期 FDN（spatial.late_send=0 时不用）。
+ * 只服务空间渲染器，不接管混响卡的晚期混响；独立于 MC FDN。 */
+float  spat_late_buf[kSpatLateLines][kSpatLateMax];
+int    spat_late_pos[kSpatLateLines];
+float  spat_late_lp[kSpatLateLines];
+/* Phase 2：用户导入 HRIR（控制线程写 staging，音频块边界换入 active）。
+ * 32 个方向 × 128 tap × 双耳；不内置任何第三方数据。 */
+static constexpr int kHrtfMaxDirections = 32;
+static constexpr int kHrtfMaxTaps = 128;
+float  hrtf_stage_l[kHrtfMaxDirections][kHrtfMaxTaps];
+float  hrtf_stage_r[kHrtfMaxDirections][kHrtfMaxTaps];
+float  hrtf_stage_az[kHrtfMaxDirections];
+float  hrtf_stage_el[kHrtfMaxDirections];
+float  hrtf_dir_az[kHrtfMaxDirections];
+float  hrtf_dir_el[kHrtfMaxDirections];
+float  hrtf_l[kHrtfMaxDirections][kHrtfMaxTaps];
+float  hrtf_r[kHrtfMaxDirections][kHrtfMaxTaps];
+float  hrtf_hist[kSpatSpk][kHrtfMaxTaps];
+int    hrtf_hist_pos[kSpatSpk];
+std::atomic<int32_t> hrtf_active_count{0};
+std::atomic<int32_t> hrtf_active_taps{0};
+std::atomic<int32_t> hrtf_active_rate{0};
+std::atomic<int32_t> hrtf_stage_count{0};
+std::atomic<int32_t> hrtf_stage_taps{0};
+std::atomic<int32_t> hrtf_stage_rate{0};
+std::atomic<bool> hrtf_commit_req{false};
+std::atomic<bool> hrtf_clear_req{false};
+/* 2026-12-18（审查 H-2）：RT 正在把 staging 拷入 active 时置 1。控制侧
+ * auradsp_hrtf_load 必须同时看到 commit_req==0 且 inflight==0 才能写 staging，
+ * 否则会与 RT 的拷贝竞争同一组非原子 float 数组（数据竞争/UB）。 */
+std::atomic<int32_t> hrtf_commit_inflight{0};
     int    spat_hist_pos = 0;
     float  spat_pinna[2][2][4];           // [stage][ch] 反射总线 pinna 双 biquad
     float  spat_src_pinna[kSpatSpk][2][2][4]; // [源][耳][stage] 方向 pinna 状态
@@ -906,7 +1004,11 @@ struct auradsp_handle_s {
     std::atomic<bool> spat_ag_reset_req{false};
     float  spat_g_sm = 1.0f;    /* 空间音效输出增益一阶平滑状态（2ms 时间常数） */
     float  spat_mix_sm = 1.0f;  /* 空间化干湿比平滑状态（2ms 时间常数） */
-    float  spat_headazim_sm = 0.0f; /* 头跟踪方位角块级平滑状态（~15ms） */
+float  spat_headazim_sm = 0.0f; /* 头跟踪方位角块级平滑状态（~15ms） */
+float  spat_headpitch_sm = 0.0f; /* 头跟踪俯仰块级平滑状态 */
+float  spat_headroll_sm = 0.0f;  /* 头跟踪侧倾块级平滑状态 */
+float  spat_air_lp[2] = {};       /* 距离空气吸收低通状态（L/R） */
+double spat_motion_phase = 0.0;   /* 3D 环绕相位（度） */
     /* 激励器 one-pole HP 状态（RT 独占；系数值每块现算；支持 8 声道） */
     float exc_lp[kMxMaxChannels] = {};
     /* 2x 多相半带过采样器实例（RT 独占，静态预分配零分配） */
@@ -1027,6 +1129,7 @@ void exciter_process(auradsp_handle h, float* io, int frames);
 void filter_process(auradsp_handle h, float* io, int frames);
 void filter_recalc(auradsp_handle h);
 void gate_process(auradsp_handle h, float* io, int frames);
+void deesser_process(auradsp_handle h, float* io, int frames);
 void haas_process(auradsp_handle h, float* io, int frames);
 auradsp_status load_ir_file(auradsp_handle h, const char* path);
 /* R-E02 故障注入缝（仅测试用）：>0 时，卷积 IR 装载路径的分配
@@ -1041,6 +1144,7 @@ void lp_refresh_sliders(auradsp_handle h);
 void lp_sync_sliders_rt(auradsp_handle h);  /* RT thread only (ENG-09) */
 bool mx_downmix(auradsp_handle h, const float* in, float* stereo, int frames, int ch);
 void mx_upmix(auradsp_handle h, float* out, const float* stereo, int frames, int ch);
+void front_state_reset_rt(auradsp_handle h);  /* RV18-ENG-09：process_impl 块首统一消费 */
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
                           int frames, bool skip_spatial = false);
 char* read_text_file(auradsp_handle h, const char* path, long max_bytes, auradsp_status* st);
@@ -1071,14 +1175,20 @@ void spatial_pinna_peak(float degrees, float far_weight,
 int spat_image_taps(float sample_rate, float room, float head,
                     SpatialImageTap* taps, int cap);
 void spatial_reset(auradsp_handle h);
+/* Phase 1c：空间组件自带的双耳晚期 FDN；send=0 时无处理。 */
+void spatial_late_reset(auradsp_handle h);
 void spatial_process(auradsp_handle h, float* io, int frames);
 void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
                               int frames, int ch);
+/* 全声道输出安全卫士（NaN/Inf 归零 + [-10,+10] 钳位）：矩阵模式上混后
+ * 的 LFE/环绕不经过立体声链末级，必须在出口再扫一遍（BUG-S03）。 */
+void output_safety_guard(float* dst, int total_samples);
 void viz_write(auradsp_handle h, const float* out, int frames, int ch);
 /* [Phase B] 矩阵模式的 per-channel 输出电平实测（不动频谱历史）。 */
 void viz_scan_out_peak(auradsp_handle h, const float* out, int frames, int ch);
 void viz_write_eq_in(auradsp_handle h, const float* src, int frames, int ch = 2);
 void gate_process_mc(auradsp_handle h, float* io, int frames, int ch);
+void deesser_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void filter_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void shelf_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void dyneq_process_mc(auradsp_handle h, float* io, int frames, int ch);
@@ -1109,4 +1219,3 @@ void eq_process_mc(auradsp_handle h, float* dst, int frames, int ch);
 /* [PATCHED-AuraDSP P-034] 动态范围压缩器离散多声道处理（支持 8 声道独立与成对模式） */
 void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch);
 void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, int frames, int ch);
-

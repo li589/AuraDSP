@@ -210,5 +210,9 @@ print()
 if fails:
     print(f"TOPOLOGY TEST FAILED（{len(fails)} 项，{len(skips)} 项跳过）")
     sys.exit(1)
-print(f"TOPOLOGY TEST PASSED（{len(skips)} 项跳过）")
+if skips:
+    # 有插件/环境未验证 → 主契约未完成，整脚本 SKIP（T14），不写 PASSED。
+    print(f"TOPOLOGY TEST SKIPPED（{len(skips)} 项无法验证，主契约未全部执行）")
+    sys.exit(2)
+print("TOPOLOGY TEST PASSED")
 sys.exit(0)

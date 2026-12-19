@@ -48,7 +48,13 @@ inline void rbj_lshelf(double f0, double fs, double s, double gdb,
     const double A = pow(10.0, gdb / 40.0);
     const double w0 = 2.0 * kDyneqPi * f0 / fs;
     const double cw = cos(w0), sw = sin(w0);
-    const double alpha = sw / 2.0 * sqrt((A + 1.0 / A) * (1.0 / s - 1.0) + 2.0);
+    /* 复核（2026-12-17）：RBJ 斜率的被开方数在 A 远离 1 且 s>1 时可为负
+     * （q=2.0、range=24、gain=0 → -0.116），sqrt(负) 产生 NaN，整条链输出
+     * 变 NaN 后被链尾 safety guard 清零成全静音，且 dyn_z 状态被污染不可
+     * 自愈。这里把被开方数钳到非负：alpha=0 时系数退化为有限值，链路保持
+     * 有限输出。 */
+    const double alphaArg = (A + 1.0 / A) * (1.0 / s - 1.0) + 2.0;
+    const double alpha = sw / 2.0 * sqrt(alphaArg > 0.0 ? alphaArg : 0.0);
     const double sq = 2.0 * sqrt(A) * alpha;
     const double a0 = (A + 1.0) + (A - 1.0) * cw + sq;
     b0 = (A * ((A + 1.0) - (A - 1.0) * cw + sq)) / a0;
@@ -64,7 +70,9 @@ inline void rbj_hshelf(double f0, double fs, double s, double gdb,
     const double A = pow(10.0, gdb / 40.0);
     const double w0 = 2.0 * kDyneqPi * f0 / fs;
     const double cw = cos(w0), sw = sin(w0);
-    const double alpha = sw / 2.0 * sqrt((A + 1.0 / A) * (1.0 / s - 1.0) + 2.0);
+    /* 复核（2026-12-17）：同一域缺陷，见 rbj_lshelf 处注释。 */
+    const double alphaArg = (A + 1.0 / A) * (1.0 / s - 1.0) + 2.0;
+    const double alpha = sw / 2.0 * sqrt(alphaArg > 0.0 ? alphaArg : 0.0);
     const double sq = 2.0 * sqrt(A) * alpha;
     const double a0 = (A + 1.0) - (A - 1.0) * cw + sq;
     b0 = (A * ((A + 1.0) + (A - 1.0) * cw + sq)) / a0;

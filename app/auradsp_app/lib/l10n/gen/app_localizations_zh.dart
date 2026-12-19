@@ -96,6 +96,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routingPresetSurround => '仅环绕';
 
   @override
+  String get routingPresetHeight => '仅顶置';
+
+  @override
   String get channelCount => '声道数量';
 
   @override
@@ -330,7 +333,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gateHintRelease => '保持时间结束后门平滑关闭到衰减底线所需时间。较长的时间让淡出更自然。';
 
   @override
-  String get gateHintSidechain => '侧链动态去齿音与噪声门输出响度自动补偿。';
+  String get gateHintSidechain => '噪声门输出响度自动补偿。';
 
   @override
   String get gateHintDeess => '针对高频咝咝声、齿音（s/sh/ch）进行动态衰减，保留低频自然丰满度。';
@@ -355,11 +358,121 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compRatio => '压缩比率';
 
   @override
-  String get compHintRatio =>
-      '压缩比率 4.0 表示：超过阈值的每 4 dB 输入，输出只增加 1 dB。数值越高压制越强（如 10 已接近限幅），数值越低声音动态越温和通透。';
+  String get compKnee => '软拐点';
 
   @override
-  String get compHintRelease => '控制动态压缩与包络跟踪的释放响应时间。较小时瞬态冲击更明显，较大时动态压缩更平顺通透。';
+  String get compHintKnee => '0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。';
+
+  @override
+  String get compAttack => '起效时间';
+
+  @override
+  String get compHintAttack => '压缩起效速度。越短越能抓住瞬态，太长会漏掉冲击。';
+
+  @override
+  String get compRelease => '释放时间';
+
+  @override
+  String get compModeClassic => '经典';
+
+  @override
+  String get compMode => '模式';
+
+  @override
+  String get compModeHint =>
+      '经典模式使用一组全局参数统一处理；分频模式按 1–7 段分别设置。阈值决定从哪里开始压缩，比率决定压缩强度，起效时间与释放时间决定响应速度。';
+
+  @override
+  String get compBandSection => '频段';
+
+  @override
+  String get compBandFrequency => '频率';
+
+  @override
+  String get compHintBandFrequency => '该频段的频率位置；相邻频段的频率会按顺序约束。';
+
+  @override
+  String get compModeCrossover => '分频';
+
+  @override
+  String get compGlobalGroup => '全局';
+
+  @override
+  String get compAdvanced => '高级';
+
+  @override
+  String get compAutoGainCard => '自动增益';
+
+  @override
+  String get compChannelRoutingCard => '声道路由';
+
+  @override
+  String get compChannelMode => '路由模式';
+
+  @override
+  String get compChannelModeChannel => '逐声道';
+
+  @override
+  String get compChannelModePair => '逐对';
+
+  @override
+  String get compScHpf => '侧链高通';
+
+  @override
+  String get compHintScHpf => '仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。';
+
+  @override
+  String get compQuickHintMultiband =>
+      '分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。';
+
+  @override
+  String compMultibandSummary(int n) {
+    return '多段 · $n 段启用';
+  }
+
+  @override
+  String get compMultibandCardHint => '分频模式下请在高级区的频段组卡中调整每段参数。';
+
+  @override
+  String get compMultiband => '真多段压缩';
+
+  @override
+  String get compMultibandUnsupported => 'Android 系统音效暂不支持真多段；请在桌面/Windows 使用。';
+
+  @override
+  String compBandLabel(int n) {
+    return '频段 $n';
+  }
+
+  @override
+  String get compBandEnable => '启用';
+
+  @override
+  String get compBandSolo => '单听';
+
+  @override
+  String get compBandMute => '静音';
+
+  @override
+  String get compBandWeightIgnored => '多段模式使用每段独立参数；单段频谱权重图已隐藏。';
+
+  @override
+  String get compMix => '干湿比';
+
+  @override
+  String get compHintMix => '100% 为全湿（只输出压缩后的声音）；降低会混入原始干声，用于并行压缩。';
+
+  @override
+  String get compHintRatio =>
+      '压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。';
+
+  @override
+  String compRatioEffective(String effective, String ratio, String weight) {
+    return '有效比率 $effective:1（全局 $ratio:1 × 7 段平均权重 $weight；负权重压缩、正权重扩展）';
+  }
+
+  @override
+  String get compHintRelease => '压缩后的恢复速度。越短越敏捷、瞬态更突出；越长越平滑通透。';
 
   @override
   String get compHintBandwidth => '频域分析带宽精细度。粗糙模式响应极快、适合电子流行；精细模式分频更精准、适合人声器乐。';
@@ -371,7 +484,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compBandsTitle => '分频段动态压限微调 (7 Bands)';
 
   @override
-  String get compHintBands => '可对 7 个频带分别自定义分频中心频率与压限/扩展数值（负值为动态压制，正值为动态扩展）。';
+  String get compHintBands =>
+      '7 段可分别设置分频中心与压限/扩展权重；权重乘以全局 threshold/ratio 的压缩量（负值压缩、正值扩展），不另设每段阈值。';
 
   @override
   String get compBandsFlatWarning => '频带压限权重全为 0：压限器不会产生任何增益衰减。';
@@ -771,20 +885,21 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get spatialHintRoom => '模拟虚拟声学室的物理反射体量。数值越大空间感越深邃宏大，反射余韵越丰满。';
+  String get spatialHintRoom => '模拟虚拟声学室的早期反射体量。数值越大反射越晚、空间感越开阔；晚期混响仍由混响卡独立承担。';
 
   @override
-  String get spatialHintWidth => '扩展双耳立体声张角与虚拟环绕音箱间距。拉大可获得脱箱广阔声场，适度调控以保声音饱满。';
+  String get spatialHintWidth =>
+      '调整虚拟源张角（立体声虚拟与多声道双耳均生效；高度层同样应用）。拉大可获得脱箱广阔声场，适度调控以保声音饱满。';
 
   @override
   String get spatialHintFocus => '控制中央人声与对白结像实体聚焦感。适度提升可令人声居中清晰且不被环绕声掩盖。';
 
   @override
-  String get spatialHintGain => '在全自动等能量物理归一化基础上的输出增益微调 (-12 ~ +6 dB)。';
+  String get spatialHintGain => '在静态能量归一化基础上的输出增益微调（−12 ~ +6 dB）。';
 
   @override
   String get spatialHintLoudness =>
-      '全站等响度自动平衡算法。自动平抑多扬声器上混带来的能量增益，彻底杜绝滑块变音量调节器的问题。';
+      '可选自动增益（默认关闭）：按本组件输入/输出 RMS 慢速平衡，避免空间化改变整体音量；不是测量级等响度校准。';
 
   @override
   String get stereoHintWidth => '拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱，拉太大可能削弱中央人声聚焦。';
@@ -1208,6 +1323,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get channelsDiscrete => '离散逐声道';
 
   @override
+  String get channelLayout => '8 声道布局';
+
+  @override
+  String get channelLayoutLegacy => '7.1（旧）';
+
+  @override
+  String get channelLayout512 => '5.1.2（顶置）';
+
+  @override
+  String get channelLayoutHint =>
+      '5.1.2 把 8ch 的槽 6/7 作为 TFL/TFR 顶置声道（双耳渲染会带高度线索）；仅离散模式可用。';
+
+  @override
   String get channelPhaseA =>
       '多声道怎么处理：矩阵 = 先合成立体声处理，再还原回多声道（低音声道直通）；离散 = 每个声道单独处理。开了双耳虚拟环绕时以它为准。';
 
@@ -1372,6 +1500,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get asioDriverChannelsFailed => '保存失败（注册表没写进去）';
+
+  @override
+  String asioVirtualPendingHint(int n) {
+    return '等待驱动确认：已请求 $n ch；重开 DAW 或重载驱动后生效';
+  }
+
+  @override
+  String get asioVirtualRecheck => '重新检测';
+
+  @override
+  String get asioVirtualRecheckSent => '请求已重发，等待驱动确认';
 
   @override
   String get vaioDriverCardTitle => 'AuraVAIO 虚拟声卡驱动';
@@ -2171,18 +2310,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpApoOpenFile => '打开 .txt 文件';
 
   @override
+  String get lpApoImportFile => '导入APO文件';
+
+  @override
   String get lpApoPasteHint =>
       '在此粘贴 EqualizerAPO 配置文本（例如 Filter: ON PK Fc 1000 Hz Gain -3.0 dB Q 1.41）...';
 
   @override
-  String get lpApoSwapChannels => '声道互换 (L ↔ R)';
+  String get lpApoSwapChannels => '声道互换';
 
   @override
-  String get lpApoInvertPolarity => '极性反转 (相位 180°)';
+  String get lpApoInvertPolarity => '极性反转';
 
   @override
   String lpApoFiltersDetected(int n) {
-    return '已解析出 $n 个滤波器';
+    return '检测到 $n 个滤波器';
   }
 
   @override
@@ -2603,7 +2745,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stFilter => '滤波器';
 
   @override
-  String get filterHint => 'gate 之后的第一道整形：HP 去隆隆声，LP/BP 按需';
+  String get filterHint => '链头第一道整形：HP 去隆隆声，LP/BP 按需';
 
   @override
   String get filterType => '类型';
@@ -2624,7 +2766,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get filterQ => 'Q 值';
 
   @override
-  String get gateHint => '链头第一道：低于阈值的背景噪声被压掉，attack/release 控制开关速度';
+  String get gateHint => '滤波器与齿音消除之后的第三道：低于阈值的背景噪声被压掉，attack/release 控制开关速度';
 
   @override
   String get gateThreshold => '阈值';
@@ -2739,7 +2881,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      '基于 HRTF 空间声学模型与早期反射算法，在立体声耳机上重现多扬声器真实监听声学室的开阔声场与实体脱箱感。';
+      '参数化 HRTF + 早期反射的虚拟声场；支持用户导入 HRIR、5.1.2 顶置声道、头部跟随与 3D 环绕。晚期混响仍由混响卡独立承担。';
 
   @override
   String get spatialStyle => '风格';
@@ -2784,27 +2926,158 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spatialElevation => '高度';
 
   @override
-  String get spatialElevationInfo => '虚拟舞台的仰角。正值抬升声像，负值下沉；用于强化上方/下方定位';
+  String get spatialElevationInfo =>
+      '全局高度线索：叠加到各虚拟源（含 5.1.2 的 TFL/TFR）并调整耳廓仰角提示。';
 
   @override
   String get spatialBinaural => '多声道虚拟环绕';
 
   @override
   String get spatialBinauralInfo =>
-      '输入 4/5.1/7.1 时把全部声道渲染为双耳立体声（耳机）。开启后输出仅 FL/FR，其余声道静音，并接管设置页的「声道模式」（该项此时不生效）';
+      '耳机输出目标下，把 4/5.1/6.1/7.1/5.1.2 全部声道渲染为双耳立体声（FL/FR 输出；LFE 低通混入；其余声道不单独输出），并接管设置页的「声道模式」。扬声器输出目标下本开关不生效，保持物理多声道输出。';
 
   @override
-  String get spatialHeadTrack => '头部跟随';
+  String get spatialOutput => '输出目标';
+
+  @override
+  String get spatialOutputInfo =>
+      '引擎按此目标选择渲染路径。耳机：允许多声道双耳虚拟环绕；扬声器：保持物理多声道输出并忽略双耳开关；自动：沿用旧行为（不改变现有路由）。';
+
+  @override
+  String get spatialOutputAuto => '自动';
+
+  @override
+  String get spatialOutputHeadphones => '耳机';
+
+  @override
+  String get spatialOutputSpeakers => '扬声器';
+
+  @override
+  String get spatialBinauralUnavailable =>
+      '多声道虚拟环绕仅在输出目标为耳机、且工作声道 ≥ 4 时可用；扬声器目标下由物理多声道输出。';
+
+  @override
+  String get spatialHintBinauralAll =>
+      '双耳渲染：全部输入声道经 HRTF/房间混成 FL/FR 双耳输出（LFE 低通混入）。';
+
+  @override
+  String get spatialHintMatrixPath =>
+      '矩阵路径：先折叠为立体声；耳机目标下本卡作用于折叠后的 L/R，扬声器目标下虚拟器被跳过以保持物理多声道。';
+
+  @override
+  String get spatialMotion => '声像运动';
+
+  @override
+  String get spatialMotionInfo =>
+      '无=固定正前方；头部跟随=按头部朝向/跟踪器旋转声场；3D 环绕=引擎按速度自动旋转声像。';
+
+  @override
+  String get spatialMotionNone => '无';
+
+  @override
+  String get spatialMotionHead => '头部跟随';
+
+  @override
+  String get spatialMotionOrbit => '3D 环绕';
+
+  @override
+  String get spatialMotionNoneInfo => '声像固定正前方，不随头部或时间变化。';
+
+  @override
+  String get spatialMotionSpeed => '旋转速度';
+
+  @override
+  String get spatialMotionSpeedInfo => '3D 环绕角速度（°/s）；0 为静止，负值反向旋转（逆时针）。';
+
+  @override
+  String get spatialMotionDirection => '旋转方向';
+
+  @override
+  String get spatialMotionCw => '顺时针';
+
+  @override
+  String get spatialMotionCcw => '逆时针';
+
+  @override
+  String get spatialMotionOrbitInfo =>
+      '引擎在方位旋转的同时叠加 ±18° 仰角摆动，形成立体环绕（不依赖外部跟踪器）。';
+
+  @override
+  String get spatialHeadTrack => '自动跟随';
 
   @override
   String get spatialHeadTrackInfo =>
-      '开启后接收 OpenTrack UDP（端口 4242）的头部朝向；关闭时使用手动角度';
+      '开启后接收 OpenTrack UDP 姿态（端口可在输入框修改）；无数据时保持 0°。关闭时使用手动角度。';
 
   @override
-  String get spatialHeadAzim => '头部朝向';
+  String get spatialHeadAzim => '水平朝向';
 
   @override
-  String get spatialHeadAzimInfo => '手动偏航角度；头部跟随时由外部数据覆盖';
+  String get spatialHeadAzimInfo => '手动水平角；自动跟随时由外部数据覆盖。';
+
+  @override
+  String get spatialHeadPitch => '垂直朝向';
+
+  @override
+  String get spatialHeadPitchInfo => '手动垂直角（第二自由度）；自动跟随时由外部数据覆盖。';
+
+  @override
+  String get spatialHeadPort => '端口';
+
+  @override
+  String get spatialHeadNoData => '自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。';
+
+  @override
+  String get spatialHeadRoll => '头部侧倾';
+
+  @override
+  String get spatialHeadRollInfo => '头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。';
+
+  @override
+  String get spatialHeadRecenter => '头部回中';
+
+  @override
+  String get spatialDistance => '源距离';
+
+  @override
+  String get spatialDistanceInfo => '虚拟声源距离/空气吸收：0% 保持旧行为；增大时直达声衰减、高频随距离变暗。';
+
+  @override
+  String get spatialLateSend => '空间混响送量';
+
+  @override
+  String get spatialLateSendInfo =>
+      '空间组件自带的双耳晚期混响送量（独立于混响卡）；0% 关闭。用于补齐耳机声场的外化感与尾韵。';
+
+  @override
+  String get spatialHrtfTitle => '用户 HRIR';
+
+  @override
+  String get spatialHrtfImportTitle => '选择 HRIR 目录（含 manifest.json）';
+
+  @override
+  String get spatialHrtfImport => '导入 HRIR';
+
+  @override
+  String get spatialHrtfClear => '移除';
+
+  @override
+  String get spatialHrtfHint =>
+      '选择包含 manifest.json 与方向 WAV 的目录；仓库不内置任何第三方 HRIR。';
+
+  @override
+  String spatialHrtfLoaded(String name, int count, int taps) {
+    return '$name · $count 个方向 · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfError => 'HRIR 错误';
+
+  @override
+  String get spatialHrtfUse => '使用导入 HRIR';
+
+  @override
+  String get spatialHrtfUseInfo => '开启时用导入 HRIR 替换参数化 HRTF；无 profile 时自动回退。';
 
   @override
   String get src51Fold => '混缩';
@@ -3304,13 +3577,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chainVstHint => '支持多插槽并行挂载；可在下方为每个插件单独设定在全局音频链上的插入阶段与处理先后。';
 
   @override
-  String get compTitle => '动态压限器';
+  String get compTitle => '动态压缩器';
 
   @override
   String get compHint => '平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。';
 
   @override
-  String get compTimeconstant => '响应时常数';
+  String get compTimeconstant => '响应/恢复时间';
+
+  @override
+  String get compExpert => 'Expert / 引擎分析';
+
+  @override
+  String get compQuickHint => '阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。';
 
   @override
   String get compGranularity => '分析颗粒度';
@@ -3373,7 +3652,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compTfresZeroLatency => '零延迟 (全采样率)';
 
   @override
-  String get compMultibandFineTune => '多段微调';
+  String get compMultibandFineTune => '频带权重（频谱压缩）';
+
+  @override
+  String compBandEffectiveRange(
+    String minRatio,
+    String maxRatio,
+    String ratio,
+  ) {
+    return '每段有效比率 $minRatio:1 – $maxRatio:1（全局 $ratio:1 × 各段权重）';
+  }
 
   @override
   String get compFreeFrequency => '频率自由调节';
@@ -3838,7 +4126,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pluginProbeTimeoutBody =>
-      '该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（可能让宿主失去响应，但不影响其他插件）';
+      '该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（共享插件宿主可能失去响应，其上已挂的其他插件可能被旁路）';
 
   @override
   String get pluginProbeTimeoutRetry => '仍要尝试';
@@ -3858,6 +4146,16 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String presetOverwritten(String name) {
     return '已覆盖同名预设「$name」';
+  }
+
+  @override
+  String presetSavedAs(Object name) {
+    return '已保存为「$name」（与出厂预设同名，已自动改名）';
+  }
+
+  @override
+  String presetPartialApplied(Object name) {
+    return '预设「$name」仅部分应用：当前模式下不支持的效果未改动';
   }
 
   @override
@@ -4907,7 +5205,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get fxSpatialEqLoudness => '等响度已校准';
+  String get fxSpatialEqLoudness => '静态能量归一';
+
+  @override
+  String get fxSpatialOnlyFront => '仅 FL/FR';
 
   @override
   String fxTubeTransfer(String style) {
@@ -5065,7 +5366,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get setUxConfirmResetTitle => '恢复默认配置？';
 
   @override
-  String get setUxConfirmResetBody => '所有设置将恢复为默认值，当前配置会被覆盖且无法撤销。预设与插件文件不受影响。';
+  String get setUxConfirmResetBody =>
+      '效果参数立即恢复默认；音频模式与设备路由在下次启动生效。当前配置会被覆盖且无法撤销。预设与插件文件不受影响。';
 
   @override
   String get setUxConfirmClearTitle => '清除会话记忆？';

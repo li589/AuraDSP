@@ -17,6 +17,45 @@
 #include "jdsp_header.h"
 #define TAG "EffectDSPMain"
 
+/* [PATCHED-AuraDSP P-091] T10 test-only gate: hold the RT block after it
+ * loaded its chain set, then let the test perform two rapid graph.order
+ * rebuilds and inspect that set. Production always 0. */
+volatile long auraChainTestGate = 0;
+volatile long auraChainTestGateEntered = 0;
+
+static long chain_active_load(JamesDSPLib *jdsp)
+{
+#ifdef _WIN32
+	return _InterlockedCompareExchange(&jdsp->chainActive, 0, 0);
+#else
+	return __atomic_load_n(&jdsp->chainActive, __ATOMIC_SEQ_CST) /* P-106 */;
+#endif
+}
+static void chain_active_store(JamesDSPLib *jdsp, long set)
+{
+#ifdef _WIN32
+	_InterlockedExchange(&jdsp->chainActive, set);
+#else
+	__atomic_store_n(&jdsp->chainActive, set, __ATOMIC_SEQ_CST) /* P-106 */;
+#endif
+}
+static long chain_rt_load(JamesDSPLib *jdsp)
+{
+#ifdef _WIN32
+	return _InterlockedCompareExchange(&jdsp->chainRtSet, 0, 0);
+#else
+	return __atomic_load_n(&jdsp->chainRtSet, __ATOMIC_SEQ_CST) /* P-106 */;
+#endif
+}
+static void chain_rt_store(JamesDSPLib *jdsp, long set)
+{
+#ifdef _WIN32
+	_InterlockedExchange(&jdsp->chainRtSet, set);
+#else
+	__atomic_store_n(&jdsp->chainRtSet, set, __ATOMIC_SEQ_CST) /* P-106 */;
+#endif
+}
+
 /* [PATCHED-AuraDSP P-022 D7] ASRC 多相 FIR 抽头数——两条初始化路径必须一致。
  *
  * 原来 JamesDSPInit 用 64、JamesDSPSetSampleRate（热切）用 32，两处都是函数内
@@ -857,15 +896,11 @@ int JamesDSPRebuildChain(JamesDSPLib *jdsp, const char *ids)
 	for (unsigned int i = 0; i < kAuraStageCount; ++i)
 		used[i] = 0;
 	int len = 0;
-	JDSPChainItem tmp[64];
+	unsigned int order[64];
 	if (!ids)
 	{
 		for (unsigned int i = 0; i < kAuraStageCount; ++i)
-		{
-			tmp[i].fn = kAuraStages[i].fn;
-			tmp[i].lock = kAuraStages[i].lock;
-			tmp[i].stageIdx = (unsigned char)i;
-		}
+			order[i] = i;
 		len = (int)kAuraStageCount;
 	}
 	else
@@ -896,9 +931,7 @@ int JamesDSPRebuildChain(JamesDSPLib *jdsp, const char *ids)
 				return -1;
 			}
 			used[found] = 1;
-			tmp[len].fn = kAuraStages[found].fn;
-			tmp[len].lock = kAuraStages[found].lock;
-			tmp[len].stageIdx = (unsigned char)found;
+			order[len] = (unsigned int)found;
 			++len;
 			cur = comma ? comma + 1 : ((void *)0);
 		}
@@ -909,9 +942,25 @@ int JamesDSPRebuildChain(JamesDSPLib *jdsp, const char *ids)
 			if (!used[i])
 				return -1;
 	}
+	if (len > 16)
+		return -1;
+	/* P-091：三集安全选集——排除活动集与 RT 本块在途集，写入后原子发布。
+	 * 只写 stage 下标；fn/lock/stageIdx 由 RT 从不可变 kAuraStages 解析。 */
+	const long active = chain_active_load(jdsp);
+	const long rt = chain_rt_load(jdsp);
+	long target = -1;
+	for (long s = 0; s < 3; ++s)
+	{
+		if (s == active || s == rt) continue;
+		target = s;
+		break;
+	}
+	if (target < 0)
+		target = (active + 1) % 3;   /* 结构上不可达（3 集）；防御性兜底 */
 	for (int i = 0; i < len; ++i)
-		jdsp->chain[i] = tmp[i];
-	jdsp->chainLen = len;
+		jdsp->chainOrder[target][i] = order[i];
+	jdsp->chainLen[target] = len;
+	chain_active_store(jdsp, target);
 	return 0;
 }
 
@@ -988,12 +1037,32 @@ void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 {
 	if (!jdsp_enter_rt_block(jdsp))
 		return;
-	for (int i = 0; i < jdsp->chainLen; ++i)
+	/* P-091：块首一次载入活动集并记录给控制侧；块内只读本集下标表。 */
+	/* [PATCHED-AuraDSP P-106] RV18-ENG-08：载入→发布→复核（同
+	 * multimodalEQ P-106）；复核通过后控制侧选集必排除本块集。 */
+	long chainSet = chain_active_load(jdsp);
+	for (;;)
 	{
-		if (jdsp->chain[i].lock)
+		chain_rt_store(jdsp, chainSet);
+		const long again = chain_active_load(jdsp);
+		if (again == chainSet) break;
+		chainSet = again;
+	}
+	const int chainN = jdsp->chainLen[chainSet];
+	const unsigned int *ord = jdsp->chainOrder[chainSet];
+	while (auraChainTestGate)
+		auraChainTestGateEntered = 1;
+	auraChainTestGateEntered = 0;
+	for (int i = 0; i < chainN; ++i)
+	{
+		const unsigned int sidx = ord[i];
+		if (sidx >= kAuraStageCount) continue;
+		const JDSPStageFn fn = kAuraStages[sidx].fn;
+		const char stageLock = kAuraStages[sidx].lock;
+		if (stageLock)
 			jdsp_lock(jdsp);
-		jdsp->chain[i].fn(jdsp, n, (const AuraStageGates *)0); /* B4：全链一律用全局开关 */
-		if (jdsp->chain[i].lock)
+		fn(jdsp, n, (const AuraStageGates *)0); /* B4：全链一律用全局开关 */
+		if (stageLock)
 			jdsp_unlock(jdsp);
 		/* [PATCHED-AuraDSP P-023 M3.5-c] 采样 stage 输出峰值 */
 		float maxL = 0.0f, maxR = 0.0f;
@@ -1004,7 +1073,6 @@ void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 			if (aL > maxL) maxL = aL;
 			if (aR > maxR) maxR = aR;
 		}
-		unsigned char sidx = jdsp->chain[i].stageIdx;
 		if (sidx < 16)
 		{
 			jdsp->stagePeakL[sidx] = maxL;
@@ -1018,12 +1086,31 @@ void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 	/* [PATCHED-AuraDSP P-004] 链体表驱动（与 JamesDSPProcess 同表） */
 	if (!jdsp_enter_rt_block(jdsp))
 		return;
-	for (int i = 0; i < jdsp->chainLen; ++i)
+	/* [PATCHED-AuraDSP P-106] RV18-ENG-08：载入→发布→复核（同
+	 * multimodalEQ P-106）；复核通过后控制侧选集必排除本块集。 */
+	long chainSet = chain_active_load(jdsp);
+	for (;;)
 	{
-		if (jdsp->chain[i].lock)
+		chain_rt_store(jdsp, chainSet);
+		const long again = chain_active_load(jdsp);
+		if (again == chainSet) break;
+		chainSet = again;
+	}
+	const int chainN = jdsp->chainLen[chainSet];
+	const unsigned int *ord = jdsp->chainOrder[chainSet];
+	while (auraChainTestGate)
+		auraChainTestGateEntered = 1;
+	auraChainTestGateEntered = 0;
+	for (int i = 0; i < chainN; ++i)
+	{
+		const unsigned int sidx = ord[i];
+		if (sidx >= kAuraStageCount) continue;
+		const JDSPStageFn fn = kAuraStages[sidx].fn;
+		const char stageLock = kAuraStages[sidx].lock;
+		if (stageLock)
 			jdsp_lock(jdsp);
-		jdsp->chain[i].fn(jdsp, n, (const AuraStageGates *)0); /* B4：全链一律用全局开关 */
-		if (jdsp->chain[i].lock)
+		fn(jdsp, n, (const AuraStageGates *)0); /* B4：全链一律用全局开关 */
+		if (stageLock)
 			jdsp_unlock(jdsp);
 		/* [PATCHED-AuraDSP P-023 M3.5-c] 采样 stage 输出峰值 */
 		float maxL = 0.0f, maxR = 0.0f;
@@ -1034,7 +1121,6 @@ void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 			if (aL > maxL) maxL = aL;
 			if (aR > maxR) maxR = aR;
 		}
-		unsigned char sidx = jdsp->chain[i].stageIdx;
 		if (sidx < 16)
 		{
 			jdsp->stagePeakL[sidx] = maxL;
@@ -1809,19 +1895,27 @@ void JamesDSPProcessMultiplexedStageSet(JamesDSPLib *jdsp, float *x, float *y,
 	if (jdsp->enableASRC)
 	{
 		unsigned int curDecimatedLen = DoASRC_fwd(jdsp, n);
-		for (int ci = 0; ci < jdsp->chainLen; ++ci)
+		const long chainSet = chain_active_load(jdsp);
+		chain_rt_store(jdsp, chainSet);
+		const int chainN = jdsp->chainLen[chainSet];
+		const unsigned int *ord = jdsp->chainOrder[chainSet];
+		while (auraChainTestGate)
+			auraChainTestGateEntered = 1;
+		auraChainTestGateEntered = 0;
+		for (int ci = 0; ci < chainN; ++ci)
 		{
-			const unsigned int sidx = jdsp->chain[ci].stageIdx;
+			const unsigned int sidx = ord[ci];
 			if (sidx >= kAuraStageCount || !stage_selected(ids, kAuraStages[sidx].id))
 				continue;
 			/* [PATCHED-AuraDSP P-024 Z13] honoring per-stage lock 标志：
 			 * 与 JamesDSPProcess 的 chain 表锁语义对齐。此前本路径
 			 * （引擎唯一 RT 入口）完全忽略该标志，comp/convolver/ddc/
 			 * liveprog 的控制侧重置与 RT 处理零互斥。 */
-			const char stageLock = jdsp->chain[ci].lock;
+			const char stageLock = kAuraStages[sidx].lock;
+			const JDSPStageFn fn = kAuraStages[sidx].fn;
 			if (stageLock)
 				jdsp_lock(jdsp);
-			jdsp->chain[ci].fn(jdsp, curDecimatedLen, gates); /* B4 */
+			fn(jdsp, curDecimatedLen, gates); /* B4 */
 			if (stageLock)
 				jdsp_unlock(jdsp);
 			if (samplePeaks && sidx < 16)
@@ -1842,16 +1936,24 @@ void JamesDSPProcessMultiplexedStageSet(JamesDSPLib *jdsp, float *x, float *y,
 	}
 	else
 	{
-		for (int ci = 0; ci < jdsp->chainLen; ++ci)
+		const long chainSet = chain_active_load(jdsp);
+		chain_rt_store(jdsp, chainSet);
+		const int chainN = jdsp->chainLen[chainSet];
+		const unsigned int *ord = jdsp->chainOrder[chainSet];
+		while (auraChainTestGate)
+			auraChainTestGateEntered = 1;
+		auraChainTestGateEntered = 0;
+		for (int ci = 0; ci < chainN; ++ci)
 		{
-			const unsigned int sidx = jdsp->chain[ci].stageIdx;
+			const unsigned int sidx = ord[ci];
 			if (sidx >= kAuraStageCount || !stage_selected(ids, kAuraStages[sidx].id))
 				continue;
 			/* [PATCHED-AuraDSP P-024 Z13] 同 ASRC 分支：honoring per-stage lock */
-			const char stageLock = jdsp->chain[ci].lock;
+			const char stageLock = kAuraStages[sidx].lock;
+			const JDSPStageFn fn = kAuraStages[sidx].fn;
 			if (stageLock)
 				jdsp_lock(jdsp);
-			jdsp->chain[ci].fn(jdsp, n, gates); /* B4：调用级门控覆盖 */
+			fn(jdsp, n, gates); /* B4：调用级门控覆盖 */
 			if (stageLock)
 				jdsp_unlock(jdsp);
 			if (samplePeaks && sidx < 16)

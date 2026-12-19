@@ -56,7 +56,7 @@ def check(name, cond, detail=""):
 
 if not os.path.exists(DLL):
     print("SKIP（auradsp_engine.dll 不存在：%s）" % DLL)
-    sys.exit(0)
+    sys.exit(2)
 
 dll = ctypes.CDLL(DLL)
 dll.auradsp_create.restype = ctypes.c_void_p

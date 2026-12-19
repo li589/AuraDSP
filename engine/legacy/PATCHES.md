@@ -2071,4 +2071,271 @@ yquist * 0.999，
 - 本构建无 JIT/原生后端，守卫只覆盖字节码解释器路径；如未来接入
   JIT，需在代码生成层复用同一跨度契约。
 
+## P-089 jdsp/Effects/convolver1D.c — IR 重建期失败错误码区分（2026-12-17）
 
+**动机**（T3，owner 裁定 A）：`Convolver1DLoadImpulseResponse` 只返回 `-2`，
+但 `-2` 同时代表「存储副本预分配失败（旧卷积器未触碰）」和「旧卷积器已
+销毁后的重建失败（finalImpulse/分通道/FFT 装载 OOM）」。引擎把 `-2` 当
+未触碰而保留 `ir_ready`/元数据，后一种情况实际已无卷积可用却仍显示就绪。
+
+**改动**：
+- `Convolver1DDestructor` 之后所有 `goto bufDeleteAndUnlock` 失败路径统一
+  返回 **-3**；Destructor 之前的校验/`replacementImpulse` 分配仍返回 **-2**。
+- `engine_convolver.cpp` 对 `-3` 走既有 `rc != 1` 诚实清零并返回
+  `AURADSP_E_STATE`；`-2` 仍按存储副本 OOM 保留旧 IR（`ir_load_failed_oom`）。
+- 测试钩子 `auraConvolverTestFailAfterDestructor`：在 finalImpulse 清空后
+  one-shot 失败，供 `dsp_boundary_test` 注入重建期 OOM；生产恒 0。
+
+**验收**：`dsp_boundary_test` 的 post-destructor 用例断言 `E_STATE`、
+`convolver.ready/ir.frames/ir.channels` 清零、输出有限；旧 arm 1–3 用例
+（未触碰保留）继续全绿。
+
+## P-090 jdsp/Effects/multimodalEQ.c + jdsp_header.h — IIR 系数三集与安全选集（2026-12-17）
+
+**动机**（T9，owner 裁定 B）：P-072 的双集发布在同一音频块内连续两次改曲线时，
+第二次写侧按 `1 - active` 选目标，可能命中 RT 正在读的退役集——系数撕裂/瞬态
+尖峰。单靠「发布后跑满 1 块」的时间守卫无法覆盖同块内两次写。
+
+**改动**：
+- `MultimodalEQ` 扩为三套 IIR 系数集（A 原生 / B `*S` / T `*T`），新增
+  `iirPendingSet`（写侧显式待发布集）与 `iirRtSet`（RT 块首记录的实载集）。
+- 写侧选集排除活动集；`convInFlight != 0` 时再排除 `iirRtSet`。三集至多排除
+  两个，必有安全目标；写满后 `iirPendingSet=target` 并 `iirPending=1`。
+- `eq_publish_iir` 发布 `iirPendingSet`（不再由 `1-active` 推断）。
+- RT 块首一次性载入活动集并记录 `iirRtSet`，块内只读。
+- 测试门 `auraEqTestGate`/`auraEqTestGateEntered`（生产恒 0）供确定性回归：
+  持住已载入集的 RT 块，连续两次控制更新，断言在途集字节未变。
+
+**验收**：`multimodal_eq_concurrency_test race_iir_set` 全绿；既有
+frozen/race/race_iir/iir_st 全绿；`smoke_iir_shadow_contract` 三集契约全绿。
+
+## P-091 jdsp/jdspController.c + jdsp_header.h — 链顺序三缓冲与原子发布（2026-12-17）
+
+**动机**（T10，owner 裁定 B）：`graph.order` 重建此前逐项写 `JDSPChainItem`
+（16B 的 `{fn,lock,stageIdx}`），RT 同时在锁外逐项读；播放中重排会出现
+「新 fn + 旧 lock」组合，窄窗口可让主卷积在无 `jdsp_lock` 下与控制侧原位刷新
+竞争（重开 L-03 UAF 面）。
+
+**改动**：
+- 链只存 `kAuraStages` 下标：`chainOrder[3][16]` + `chainLen[3]`；fn/lock/stageIdx
+  改由 RT 从不可变表解析，{fn,lock} 不再可能撕裂。
+- 新增 `chainActive`（0..2）与 `chainRtSet`（RT 块首实载集）；控制侧重排排除
+  活动集与 RT 在途集后写安全集，release 发布；RT 块首 acquire 读一次活动集。
+- 4 个 RT 入口/循环（`JamesDSPProcess`、benchmark 路径、多声道 ASRC 两分支）
+  全部改为块首一致读取；`stagePeak` 仍用 stageIdx。
+- 测试门 `auraChainTestGate`/`auraChainTestGateEntered`（生产恒 0）供
+  `chain_order_race_test` 确定性回归：持住已载入集的 RT 块后连续两次重排，
+  断言在途集顺序未变。
+
+**验收**：`chain_order_race_test` 全绿；`smoke_graph_order` 全绿；
+`smoke_chain_order_atomic` 源码契约全绿。
+
+## P-092 jdsp/Effects/dynamic.c + jdsp_header.h — 压缩器软拐点（2026-12-17）
+
+**动机**（压缩器 P1a）：阈值附近从硬拐点直接进入斜率变化，听感突兀；
+主流压缩器普遍提供 Knee（软拐点）。P1a 保持 knee=0 时旧声音逐值不变，
+只增加可选软过渡。
+
+**改动**：
+- `FFTCompander` 新增 `kneeDb`；`CompressorCommit` 增加 `kneeDb` 参数，
+  `CompressorSetParam/Gain` 调用沿用活动快照的 knee；构造默认 0。
+- `CompressorDetectorGainDb`：knee=0 走原 `overDb * (1 - 1/ratio) * DREmult`；
+  knee>0 在 `[thr-knee/2, thr+knee/2]` 用
+  `(over + knee/2)^2 / (2*knee) * (1 - 1/ratio)`，外侧与硬斜率连续。
+- 引擎参数 `comp.knee`（0–18 dB，默认 0），`apply_comp` 提交；
+  APO 数值槽追加为 345（v9），旧 0..344 不移位。
+
+**验收**：`dsp_boundary_compressor`（knee=0 旧值、knee=6 边界/阈值/外侧）
+全绿；`smoke_comp` 默认/roundtrip/clamp/NaN 全绿；`smoke_apo_param_layout`
+v9/346 槽全绿；`apo_engine_test` PASS。
+
+## P-093 jdsp/Effects/dynamic.c + jdsp_header.h — 压缩器干湿比（2026-12-17）
+
+**动机**（压缩器 P1b）：主流压缩器提供 Dry/Wet，用于并行压缩。当前
+只有全湿输出，降低压缩量只能靠频带权重或 ratio。
+
+**改动**：
+- `FFTCompander` 新增 `mix`（0..1，1=全湿）；`CompressorCommit` 携带并夹紧。
+- 在 FFT 掩模层混合：`mask = (1-mix) + mix * wetMask`；`processfftCompdB`
+  同理（mix=1 直接返回旧 dB，mix=0 返回 0 dB）。选择频域混合而非未延迟
+  干声叠加，避免 STFT 延迟导致梳状/相位错位。
+- 引擎参数 `comp.mix`（0–1，默认 1），`apply_comp` 提交；APO 数值槽
+  追加为 346（v10），旧 0..345 不移位。
+
+**验收**：`dsp_boundary_compressor`（mix 布局/提交）、`smoke_comp`
+（默认/roundtrip/clamp/NaN、mix=0 干声）、`smoke_apo_param_layout` v10/
+347 槽、`apo_engine_test` PASS。
+
+## P-094 jdsp/Effects/dynamic.c + jdsp_header.h — 压缩器 Attack/Release 分离（2026-12-17）
+
+**动机**（压缩器 P1c）：单一 `fgt_facT` 同时控制包络上升/下降，用户无法
+分别设置起效与释放；主流压缩器 Attack/Release 分离。
+
+**改动**：
+- `FFTCompander` 的 `fgt_fac/fgt_facT` 改为
+  `attack_fac/release_fac/attackT/releaseT`；9 处检波包络平滑统一走
+  `comp_env_step`（上升 attack、下降 release），Attack=Release 时与旧式等价。
+- `CompressorCommit` 改携带 attack/release；`CompressorApplyParamTail`
+  按工作率/设备率分别计算两个系数；legacy `CompressorSetParam(fgt_facT)`
+  仍把单一值复制到两者，保持旧 API 行为。
+- 引擎参数 `comp.attack`（0.001–0.5s，默认 0.14）/`comp.release`
+  （0.02–0.5s，默认 0.14）；APO 数值槽追加 347/348（v11），旧 0..346 不移位。
+
+**验收**：`dsp_boundary_compressor`（布局/提交/双系数方向）、`smoke_comp`
+（默认/roundtrip/clamp/NaN 与既有音频断言）、`smoke_apo_param_layout`
+v11/349 槽、`apo_engine_test` PASS。
+
+## P-095 jdsp/Effects/dynamic.c + jdsp_header.h — 压缩器检波侧链高通（2026-12-17）
+
+**动机**（压缩器 P1d）：低频持续声（低音/房间噪声）不应持续触发压缩；
+主流压缩器提供 detector-only Sidechain HPF，主音频路径不变。
+
+**改动**：
+- `FFTCompander` 新增 `scHpf`（Hz，0=off）；`CompressorCommit` 携带并夹紧。
+- `comp_detector_db` 对检波输入做一阶幅频高通
+  `|H|=f/sqrt(f²+fc²)`：FFT 路径按 bin 间隔换算，Gammatone 路径用
+  `gmtFreq[]` 实际中心频率；只修改检波电平，不改增益/干湿/主音频。
+- 引擎参数 `comp.sc_hpf`（0–1000 Hz，默认 0）；UI Expert 内滑块；
+  APO 数值槽追加 349（v12），旧 0..348 不移位。
+
+**边界（已登记）**：这是频域检波加权近似，不是时域侧链滤波；强低频
+经分析窗泄漏到高频带时仍可能有限触发，未加入低/高频行为断言。
+
+**验收**：`dsp_boundary_compressor`（布局/提交）、`smoke_comp` 默认/
+roundtrip/clamp/NaN、`smoke_apo_param_layout` v12/350 槽、`apo_engine_test` PASS。
+
+## P-096 jdsp/Effects/dynamic.c — 7 段频带映射（P2 起步，2026-12-17）
+
+**动机**（P2 真多段）：逐段 threshold/ratio/attack/release 需要先把
+FFT bin 或 Gammatone 频带稳定映射到 7 段之一。
+
+**改动**：新增 `CompressorBandIndex(cm, idx)`，以 `freq2[1..7]` 升序上
+边界划分 band0..6；FFT 路径用 `idx * spectralRate`，Gammatone 路径用
+`gmtFreq[idx]`（tfresolution>=3）。先只做只读映射，不改变现有单段声音。
+
+**验收**：`dsp_boundary_compressor` 新增 DC/100/200/300/7500Hz 映射断言。
+
+## P-097 jdsp/Effects/dynamic.c + jdsp_header.h — 7 段独立参数（P2 第二阶段，2026-12-17）
+
+**动机**（P2 真多段）：仅映射还不够，需要每段自己的 threshold/ratio/
+attack/release/enable/solo/mute。
+
+**改动**：
+- 新增 `CompBandParams`；`FFTCompander` 加 `mbEnabled/bandAnySolo/bands[7]`。
+- `CompressorCommit` 携带 7 段参数并计算每段 attack/release 系数；
+  `CompressorDetectorGainDb` 在 MB 模式按段 threshold/ratio、`-1` 标准压制，
+  mute/disable/非 solo 段返回 1；`comp_env_step_for` 按段选包络系数。
+- 引擎参数 `comp.mb_enable` + 7×7 band 参数；APO 编号 350..399、版本 13；
+  旧 0..349 不移位。
+- 默认 mb=0，旧声音不变；UI/Dart 已接入开关+7 段滑块，完整 APO/会话镜像
+  与逐段行为 smoke 仍属 P2 后续。
+
+**验收**：`dsp_boundary_compressor` 逐段 threshold/ratio、mute/disable/solo
+断言；`smoke_comp` MB 默认/roundtrip；`smoke_apo_param_layout` v13/400；
+`param_contract` 25 项全绿。
+
+**残留风险（已修复）**：真实音频 smoke 发现 CWT 的 `idx` 是
+octaveSmooth 的归一化网格位置，不是 `idx*spectralRate`；按线性率换算会
+把 60Hz 映射到 1.7kHz、整段错位。已由 P-098 修复，60Hz/1kHz 分带 smoke
+通过。
+
+## P-098 jdsp/Effects/dynamic.c — CWT/STFT 段映射频率修复（2026-12-17）
+
+**根因**：CWT/STFT（tfresolution 0..2）的 `CompressorBandIndex` /
+`comp_detector_db` 把 smallGrid `idx` 当成 `idx*spectralRate`；实际
+`smallGridSize` 来自 `ShrinkGridSpectralInterpolator`，其 `lv1[]` 是
+归一化 FFT bin 位置。60Hz 在 CWT 的 idx≈19，线性换算成 ~1.7kHz，
+band0 参数不生效；1kHz/60Hz 都落入错误段。
+
+**修复**：`comp_bin_freq` 优先用 `octaveSmooth` 的
+`lv1[idx] * procUpTo * fs / fftLen`（`fs = spectralRate * fftLen / ovpCount`），
+Gammatone 用 `gmtFreq`；`noGridDownsampling` 时回退 `idx*spectralRate/32`。
+P1d scHpf 与 P2 段映射共用该函数。
+
+**验收**：`dsp_boundary_compressor`（线性回退映射/活动快照）、
+`smoke_comp` 真实音频“60Hz 压缩、1kHz 通过”通过。
+
+## P-099 jdsp/Effects/dynamic.c — CWT 96k 段映射修正（2026-12-17）
+
+**根因**：`lv1[]` 按 `xLim=procUpTo` 归一化，不是按 `fs/2`。48k 下
+`procUpTo≈halfLen` 时原公式近似成立，96k 下 `procUpTo` 只有约一半，
+`lv1*fs/2` 会把 60Hz/1kHz 映射到一半频率，7 段整体错位。
+
+**修复**：`comp_bin_freq` 改为 `lv1*procUpTo*fs/fftLen`；新增 96k API
+音频回归（60Hz 压缩 / 1kHz 通过）。
+
+## P-100 jdsp/Effects/dynamic.c + test/smoke/smoke_comp.py — Sidechain HPF 硬门与音频断言（2026-12-17）
+
+**改动**：检波侧链高通从一阶幅频权重改为“低于 cutoff 的 bin 硬门 +
+高于 cutoff 一阶权重”，仍只作用检波；`smoke_comp` 新增 200Hz 截止下
+60Hz 通过、1kHz 仍压缩的真实音频断言。
+
+**边界**：分析窗泄漏到高频 bin 的能量仍是已知近似边界；硬门不是
+时域滤波，主音频路径不变。
+
+## P-101 engine_param_table.h — ASIO comp.bandpack（2026-12-17）
+
+**根因**：MB 开启且 50 段全部非默认时，逐键 ASIO 载荷会超过固定 cap。
+
+**改动**：新增 set-only `comp.bandpack`，单条
+`thr,ratio,attack,release,enable,solo,mute` ×7 传输；引擎解析并钳制，
+APO 仍使用 49 个标准槽（生成器 EXEMPT），UI/会话不变。新增
+“MB 全非默认无损装下”ASIO 测试。
+
+## P-102 出厂预设 attack/release 迁移（2026-12-17）
+
+**根因**：factory 生成器只写旧 `timeconstant`，深合并默认基线带入
+0.14 覆盖各预设 0.12/0.22/0.30。
+
+**修复**：`_compOverride` 同步写 `attack/release = timeconstant`，重生
+13 个 factory；P2 契约增加迁移断言。
+
+## P-103 压缩器经典/分频 UI 与每段 knee/GR（2026-12-18）
+
+**改动**：UI 改为“经典/分频”模式；高级区内组卡统一承载经典全局
+Threshold/Ratio/Knee/Attack/Release 与分频 1–7 段（每段 enable/solo/mute
+及五项参数），自动增益、路由（含 comp.mode）、颗粒度/时频分辨率归入
+高级；普通卡保留总开关、Mix、Sidechain HPF、输出增益。分频单听/静音
+为开关左侧点击选项，顶部图形跟随选中段。
+
+**引擎**：`CompBandParams.kneeDb` + `comp.bandN.knee`（0–18 dB，7 个新
+参数，APO v21 追加 410..416，ASIO bandpack 扩为 56 值）；每段真实 GR
+由 `CompressorMeasureGr` 按频带计算，经预留 stage 槽 22/23/30/31 发布
+到 VizHub，经典继续使用全局 GR。出厂预设重生成含每段 knee=0。
+
+## P-104 压缩器 UI 二次整理 + 全效果器真实延迟自测（2026-12-18）
+
+**UI**：模式改为“模式”左字 + 右侧紧凑经典/分频；高级区移除“全局”与
+冗余启用开关，分频首行“频段”左对齐 + 1–7 右对齐，每段新增频率滑块
+（复用 `comp.freqN`）；移除经典频带权重编辑器及全零权重警告；静态
+提示收进模式/参数小问号，移除粒度/时频下的重复说明；路由卡移至
+高级最底部；分频组背景改主题中性。
+
+**延迟**：`ComponentLatencyBadge` 在效果器启用后约 400ms 自动调用
+真实引擎探针（每个启用周期一次，重启用重新测量）；`componentLatency`
+未实测统一返回“未测量”，不再把已启用组件显示为 0.0ms 假零延迟。
+
+## P-105 动态均衡器图示与频段选项卡（2026-12-18）
+
+**UI**：`dyneq_card.dart` 改为深色主题频响图：20Hz–20kHz 对数网格、
+±12dB 标注、总静态曲线、动态衰减带、三段贡献曲线与可点选节点；点击
+图中节点/频段选中并高亮对应段。图下由三段平铺改为低/中/高选项卡，
+只显示当前段参数；切换选项卡或点击图示都会同步选中段。未改引擎参数。
+
+## P-106 三集选集 rtSet 陈旧窗口修复（2026-12-18，RV18-ENG-08）
+
+**根因**：multimodalEQ IIR 三集与 chain 顺序三集的 RT 侧先载入活动集、
+再发布 rtSet；两步之间被抢占时，控制侧连发两次更新，第二次可选入
+RT 正要读的集并改写（系数/顺序撕裂）。发布守卫只延后发布、不阻止写入。
+
+**修复**：RT 改为载入→发布 rtSet→复核活动集的循环，复核失败改读新集
+重发；相关原子 POSIX 侧升 seq_cst（Windows Interlocked 本即全序），
+构成 Dekker 保证：复核通过后控制侧选集必排除 active 与 rtSet 两集。
+
+## P-107 检波包络存真实电平（2026-12-18，RV18-ENG-11）
+
+**根因**：dynamic.c 九处把 scHpf 衰减后的 dB 写进包络 oldBuf；切换
+scHpf 后低频包络以 attack 速度爬回（欠触发）或以 release 多触发。
+
+**修复**：oldBuf 存真实电平，comp_detector_db 移到 processfftComp/
+processfftCompdB 读数入口。恒定衰减下轨迹与旧写法逐值一致。

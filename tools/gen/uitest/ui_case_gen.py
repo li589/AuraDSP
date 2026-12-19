@@ -73,10 +73,12 @@ CARD_CATEGORY = {
     'arbmag': 'core',
     'bass': 'core',
     'bass_shaping': 'front',
+    'bassmono': 'front',
     'comp': 'core',
     'convolver': 'stereo_only',
     'crossfeed': 'stereo_only',
     'ddc': 'stereo_only',
+    'deesser': 'front',
     'dyneq': 'core',
     'eq': 'core',
     'exciter': 'late',
@@ -88,6 +90,7 @@ CARD_CATEGORY = {
     'post': 'late',
     'reverb': 'spatial',
     'spatial': 'spatial',
+    'shelf': 'front',
     'stereo': 'stereo_only',
     'tube': 'late',
 }
@@ -258,6 +261,29 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
     key = step.get('id')
     if not isinstance(key, str) or not key:
         raise ValueError('id 必须是非空字符串')
+
+    # 2026-12-16：滚动 step（DebugTrace.scroll）——没有 rel/控件，
+    # 只需「滚到某个 offset」。生成前先回到该页（ensureAuraTestPage），
+    # 再用 applyPageScroll 设该页面主滚动的像素位置。
+    if str(step.get('kind', '')) == 'scroll':
+        off = step.get('offset')
+        if not isinstance(off, (int, float)):
+            raise ValueError(f'步骤 {idx + 1} scroll 缺 offset')
+        page = page_of(step)
+        category = dart_str(category_of(step) or 'front')
+        return ''.join([
+            '      await ensureAuraTestPage(\n',
+            '        tester,\n',
+            '        model,\n',
+            f'        page: AuraTestPage.{page},\n',
+            f'        effectsCategory: {category},\n',
+            '      );\n',
+            f'      // 步骤 {idx + 1}: 滚动 {dart_str(key)} → '
+            f'{float(off):.1f}px\n',
+            '      await applyPageScroll(tester, '
+            f'{float(off):.1f});\n',
+        ])
+
     widget = str(step.get('widget') or 'param')
     label = step.get('label') or key
     rel = rel_literal(step['rel'])
@@ -316,6 +342,13 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
     lines.append(f'        {rel},\n')
     lines.append(f'        tolerance: {tol},\n')
     lines.append(f'        toleranceKind: {dart_str(tol_kind)},\n')
+    # 2026-12-16：录制当时控件的绝对像素宽度。控件几何可能随前序步骤
+    # 改变的状态变化（如导航轨折叠 184px -> 64px），回放时中心点会偏。
+    # 传入宽度后，expectRelRect 先比宽度，给出「布局状态与录制不同」的
+    # 清晰理由而不是误导性的「横向偏移超限」。
+    wpx = step.get('wpx')
+    if isinstance(wpx, (int, float)) and wpx > 0:
+        lines.append(f'        expectedWidthPx: {float(wpx):.1f},\n')
     lines.append(f'        reason: {dart_str(key + " 位置偏离录制位置")},\n')
     lines.append('      );\n')
 

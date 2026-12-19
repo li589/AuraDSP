@@ -166,7 +166,7 @@ def main():
     print(f"=== smoke_plugin_pdc ({mode} mode) ===")
     if not os.path.exists(PLUGIN_PATH):
         print(f"[SKIP] PDC test plugin not installed: {PLUGIN_PATH}")
-        return 0
+        return 2
     if not os.path.exists(DLL_PATH):
         print(f"[FAIL] PDC plugin installed but engine DLL missing: {DLL_PATH}")
         return 1

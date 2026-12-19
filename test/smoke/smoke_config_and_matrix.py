@@ -377,6 +377,68 @@ check(sl_rms > 1e-4, f"微弱真实信号（2e-3）仍判有源：SL 回填出�
 check(fl_rms > 1e-4, f"微弱真实信号（2e-3）仍判有源：FL 折入出现 (rms={fl_rms:.2e})")
 lib.auradsp_destroy(e)
 
+# ---------------------------------------------------------------- [4c] 输出目标
+print("\n=== [4c] spatial.output / 矩阵安全 ===")
+
+# C-only 回填电平：下混 C→L/R 各 0.7071，上混必须恢复约 1.0×（BUG-S02
+# 的 C 半量问题）。前置泄漏是矩阵法的已知限制，由真多声道走离散覆盖。
+e = new_engine()
+set_i32(e, "channels.count", 6)
+set_i32(e, "channels.mode", 0)
+s, d, sp_, dp_ = process(e, F3, 6)
+for i in range(F3):
+    for c in range(6):
+        s[i * 6 + c] = 0.0
+    s[i * 6 + 2] = 0.25 * math.sin(2 * math.pi * 440.0 * i / 48000.0)
+lib.auradsp_process(e, sp_, dp_, F3)
+c_rms = math.sqrt(sum(d[i * 6 + 2] ** 2 for i in range(F3)) / F3)
+check(c_rms > 0.8 * (0.25 / math.sqrt(2.0)) and
+      c_rms < 1.2 * (0.25 / math.sqrt(2.0)),
+      f"C-only 回填恢复约 1.0× (rms={c_rms:.4f})")
+lib.auradsp_destroy(e)
+
+
+def run_matrix_spatial(output, enable):
+    e = new_engine()
+    set_i32(e, "channels.count", 6)
+    set_i32(e, "channels.mode", 0)
+    set_i32(e, "spatial.enable", enable)
+    set_i32(e, "spatial.binaural", 0)
+    set_i32(e, "spatial.output", output)
+    set_f32(e, "spatial.room", 0.0)
+    s, d, sp_, dp_ = process(e, F3, 6)
+    for i in range(F3):
+        v = 0.25 * math.sin(2 * math.pi * 440.0 * i / 48000.0)
+        for c in range(6):
+            s[i * 6 + c] = v
+    lib.auradsp_process(e, sp_, dp_, F3)
+    return e, bytes(d)
+
+
+# 扬声器目标下，矩阵模式必须跳过虚拟器（BUG-S04）：与 spatial 关闭逐字节一致。
+ea, da = run_matrix_spatial(2, 1)
+eb, db = run_matrix_spatial(2, 0)
+check(da == db,
+      "扬声器目标下矩阵模式跳过虚拟器（与 spatial off 逐字节一致）")
+lib.auradsp_destroy(ea)
+lib.auradsp_destroy(eb)
+
+# LFE 在矩阵模式绕过 post gain/限幅（BUG-S03 部分风险），出口安全卫士必须
+# 至少把爆音 LFE 钳到 ±10、NaN 归零。
+e = new_engine()
+set_i32(e, "channels.count", 6)
+set_i32(e, "channels.mode", 0)
+s, d, sp_, dp_ = process(e, 64, 6)
+for i in range(64):
+    for c in range(6):
+        s[i * 6 + c] = 0.0
+    s[i * 6 + 3] = 999.0 if i % 2 == 0 else float('nan')
+lib.auradsp_process(e, sp_, dp_, 64)
+lfe_vals = [d[i * 6 + 3] for i in range(64)]
+check(all((v == v) and abs(v) <= 10.0 for v in lfe_vals),
+      "矩阵 LFE 出口安全卫士钳位/清洗")
+lib.auradsp_destroy(e)
+
 
 def run_matrix51(fill):
     """5.1 全声道有源：用于逐样本回归。"""

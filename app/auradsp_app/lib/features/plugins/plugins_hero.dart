@@ -944,40 +944,46 @@ class _ActivePluginHero extends StatelessWidget {
             const SizedBox(height: AuraSpace.sm),
 
             // 处理链插入阶段选择栏（UX-SET-26：窄屏换行不溢出）
-            Wrap(
-              spacing: AuraSpace.sm,
-              runSpacing: AuraSpace.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Icon(Icons.alt_route_rounded, size: 16, color: p.accent),
-                const SizedBox(width: AuraSpace.xs),
-                Text(l10nOf(context).plugStageLabel, style: labelOf(p)),
-                const SizedBox(width: AuraSpace.sm),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.panel,
-                    borderRadius: BorderRadius.circular(AuraRadius.sm),
-                    border: Border.all(color: p.hairline),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: _PlugTraced(
-                      id: 'plug.hero.stage',
-                      widget: 'dropdown',
-                      builder: (_, report) => DropdownButton<int>(
-                        isExpanded: true,
-                          value: currentStage,
-                          isDense: true,
-                          dropdownColor: p.panelRaised,
-                          style: labelOf(p),
-                          icon: Icon(
-                            Icons.arrow_drop_down_rounded,
-                            color: p.accent,
-                          ),
-                          items: PluginInsertStage.values.map((stg) {
+            // 宽屏：stage 组左对齐、A/B 预设条右对齐；窄屏：上下两行。
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final stageSelector = Wrap(
+                  spacing: AuraSpace.sm,
+                  runSpacing: AuraSpace.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Icon(Icons.alt_route_rounded, size: 16, color: p.accent),
+                    const SizedBox(width: AuraSpace.xs),
+                    Text(l10nOf(context).plugStageLabel, style: labelOf(p)),
+                    const SizedBox(width: AuraSpace.sm),
+                    SizedBox(
+                      width: 190,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.panel,
+                          borderRadius: BorderRadius.circular(AuraRadius.sm),
+                          border: Border.all(color: p.hairline),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: _PlugTraced(
+                            id: 'plug.hero.stage',
+                            widget: 'dropdown',
+                            builder: (_, report) => DropdownButton<int>(
+                              isExpanded: true,
+                              value: currentStage,
+                              isDense: true,
+                              dropdownColor: p.panelRaised,
+                              menuMaxHeight: 260,
+                              style: labelOf(p),
+                              icon: Icon(
+                                Icons.arrow_drop_down_rounded,
+                                color: p.accent,
+                              ),
+                              items: PluginInsertStage.values.map((stg) {
                                 return DropdownMenuItem<int>(
                                   value: stg,
                                   child: Text(
@@ -994,19 +1000,20 @@ class _ActivePluginHero extends StatelessWidget {
                                   ),
                                 );
                               }).toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              report(val);
-                              manager.setInsertStage(val, slot: slot);
-                            }
-                          },
+                              onChanged: (val) {
+                                if (val != null) {
+                                  report(val);
+                                  manager.setInsertStage(val, slot: slot);
+                                }
+                              },
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-                const Spacer(),
-                // v3.3 A/B 预设条（所有驱动模式显示；VB 点击展开继承下拉）。
-                _AbPresetBar(
+                  ],
+                );
+                final abBar = _AbPresetBar(
                   model: model,
                   manager: manager,
                   slot: slot,
@@ -1014,8 +1021,29 @@ class _ActivePluginHero extends StatelessWidget {
                   isVb: isVb,
                   locked: locked || isBusy,
                   routeNames: routeNames,
-                ),
-              ],
+                );
+                if (constraints.maxWidth < 720) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      stageSelector,
+                      const SizedBox(height: AuraSpace.xs),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: abBar,
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: stageSelector),
+                    const SizedBox(width: AuraSpace.sm),
+                    abBar,
+                  ],
+                );
+              },
             ),
             const SizedBox(height: AuraSpace.sm),
             _PluginChannelStrip(

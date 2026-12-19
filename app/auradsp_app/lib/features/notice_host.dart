@@ -105,7 +105,8 @@ class _NoticeHostState extends State<NoticeHost> {
           NoticeLevel.warning => (Icons.report_outlined, p.warning),
           NoticeLevel.info => (Icons.info_outline, p.accent),
         };
-        _show(messenger, p, notice.text, icon, tint, notice.level);
+        _show(messenger, p, notice.text, icon, tint, notice.level,
+            actionLabel: notice.actionLabel, onAction: notice.onAction);
       }
     }
 
@@ -119,7 +120,8 @@ class _NoticeHostState extends State<NoticeHost> {
   }
 
   void _show(ScaffoldMessengerState messenger, AuraPalette p, String text,
-      IconData icon, Color tint, NoticeLevel level) {
+      IconData icon, Color tint, NoticeLevel level,
+      {String? actionLabel, void Function()? onAction}) {
     // UX-SHELL-35：时长按级别与长度（长错误读得完）；floating + 底部
     // 留白避开窄屏底栏电源开关；宽屏限宽居中不横贯整窗。
     final seconds = switch (level) {
@@ -154,6 +156,15 @@ class _NoticeHostState extends State<NoticeHost> {
           ),
         ],
       ),
+      // 2026-12-17：可选动作（如「撤销」）——投递方仍只走 postNotice，
+      // 动作按钮由 NoticeHost 统一渲染（SnackBarAction）。
+      action: (actionLabel != null && onAction != null)
+          ? SnackBarAction(
+              label: actionLabel,
+              textColor: tint,
+              onPressed: onAction,
+            )
+          : null,
       duration: Duration(seconds: seconds),
     ));
   }

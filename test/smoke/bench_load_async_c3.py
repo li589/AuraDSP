@@ -53,7 +53,7 @@ for i in range(n):
     except Exception: pass
 
 if not items:
-    print("SKIP: 本机无插件可扫"); lib.auradsp_destroy(ctypes.c_void_p(h)); sys.exit(0)
+    print("SKIP: 本机无插件可扫"); lib.auradsp_destroy(ctypes.c_void_p(h)); sys.exit(2)
 
 def pathsize(p):
     try:

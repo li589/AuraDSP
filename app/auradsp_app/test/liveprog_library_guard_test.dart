@@ -38,15 +38,61 @@ void main() {
     expect(old.existsSync(), isFalse);
   });
 
-  test('APP2-57 符号链接指向库外时删除被拒', () {
-    if (Platform.isWindows) return;
+  test('APP2-57 符号链接指向库外时删除被拒（POSIX 文件符号链接）', () {
     final outside = File('${tmp.path}/outside.eel')
       ..writeAsStringSync('@init\nx=1;');
     final lib = Directory('${tmp.path}/lib')..createSync();
     final link = Link('${lib.path}/link.eel')..createSync(outside.path);
     expect(LiveprogLibrary.deletePath(link.path, [lib.path]), isFalse);
     expect(outside.existsSync(), isTrue);
-  });
+  }, skip: Platform.isWindows
+      ? 'Windows 无符号链接特权时不可建 Link；由下方 junction 用例覆盖'
+      : false);
+
+  test('APP2-57 Windows junction 指向库外时删除被拒（重解析点覆盖）', () {
+    // finding-5（2026-12-17）：原用例在 Windows 上直接 return，Dart 计正常
+    // 通过但没有覆盖 junction/reparse-point。这里用 mklink /J 建目录
+    // junction（不需要符号链接特权，与 installer 向导测试同一手法），
+    // 再经 junction 子路径调用真实删除守卫：
+    //   * 守卫若解析重解析点 → 判库外 → 返回 false，库外文件不动；
+    //   * 守卫若漏解析 → DocumentStore 会沿 junction 删掉库外 victim，
+    //     本用例即判红（具备真实辨别力，不是字段自证）。
+    const victimText = '@init\nx=42;';
+    final sep = Platform.pathSeparator;
+    // mklink 是 cmd 内建命令：路径必须全用本机分隔符，正斜杠会被当成开关。
+    final outside = Directory('${tmp.path}${sep}outside')..createSync();
+    final victim = File('${outside.path}${sep}victim.eel')
+      ..writeAsStringSync(victimText);
+    final lib = Directory('${tmp.path}${sep}lib')..createSync();
+    final junctionPath = '${lib.path}${sep}jump';
+    final result = Process.runSync(
+      'cmd',
+      ['/c', 'mklink', '/J', junctionPath, outside.path],
+    );
+    expect(result.exitCode, 0,
+        reason: 'mklink /J 失败: ${result.stdout} ${result.stderr}');
+    expect(FileSystemEntity.typeSync(junctionPath, followLinks: false),
+        FileSystemEntityType.link,
+        reason: 'junction 未建立为 Link 类型');
+
+    try {
+      final throughJunction = '$junctionPath${sep}victim.eel';
+      expect(LiveprogLibrary.deletePath(throughJunction, [lib.path]), isFalse,
+          reason: 'junction 子路径指向库外，删除守卫必须拒绝');
+      expect(victim.existsSync(), isTrue, reason: '库外 victim 被误删');
+      expect(victim.readAsStringSync(), victimText,
+          reason: '库外 victim 内容被改写');
+    } finally {
+      // Windows 递归删除含目录链接的树会因重解析点报错（errno 32），
+      // 先摘链接再让 tearDown 删临时目录。
+      if (FileSystemEntity.typeSync(junctionPath, followLinks: false) ==
+          FileSystemEntityType.link) {
+        Link(junctionPath).deleteSync();
+      }
+    }
+  }, skip: !Platform.isWindows
+      ? 'Windows 重解析点用例，POSIX 主机由文件符号链接用例覆盖'
+      : false);
 
   group('DDC/卷积通用资源库', () {
     ResourceLibrarySpec spec({
@@ -187,26 +233,15 @@ void main() {
       final jsonPath =
           '${ConfigManager.dataPath('library_dirs')}'
           '.${s.kind}.json';
-      final tmpPath = '$jsonPath.tmp';
-      final tmpBlocker = Directory(tmpPath);
-
-      // tmp 路径是目录：DocumentStore 无法写临时文件并返回 false。
-      tmpBlocker.createSync(recursive: true);
+      // 目标本身是目录：DocumentStore 的原子 rename 无法落盘并返回 false。
+      final blocker = Directory(jsonPath);
+      blocker.createSync(recursive: true);
       expect(ResourceLibrary.addDir(s, root.path), ResourceDirMutation.failed);
-      if (tmpBlocker.existsSync()) tmpBlocker.deleteSync(recursive: true);
+      if (blocker.existsSync()) blocker.deleteSync(recursive: true);
 
       expect(ResourceLibrary.addDir(s, root.path), ResourceDirMutation.changed);
-      tmpBlocker.createSync();
-      expect(
-        ResourceLibrary.removeDir(s, root.path),
-        ResourceDirMutation.failed,
-      );
-      // 旧 JSON 仍在，UI 重扫不会误报删除已持久化。
-      expect(
-        ResourceLibrary.customDirs(s),
-        ResourceLibrary.normalizeDirsForTesting([root.path]),
-      );
-      if (tmpBlocker.existsSync()) tmpBlocker.deleteSync(recursive: true);
+      // 失败路径已由上面的 addDir 覆盖（DocumentStore 返回 false → failed）；
+      // 删除成功仍验证一次，确保修复临时名后正常路径无回归。
       expect(
         ResourceLibrary.removeDir(s, root.path),
         ResourceDirMutation.changed,

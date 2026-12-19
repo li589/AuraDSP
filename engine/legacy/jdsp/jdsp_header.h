@@ -91,6 +91,21 @@ typedef struct
 {
 	double real, imag;
 } cplxDouble;
+/* [PATCHED-AuraDSP P-096] P2 真多段：每段参数（Commit 计算 attackFac/releaseFac）。 */
+typedef struct
+{
+	float thresholdDb;
+	float ratio;
+	float kneeDb;
+	float attackT;
+	float releaseT;
+	float attackFac;
+	float releaseFac;
+	unsigned char enable;
+	unsigned char solo;
+	unsigned char mute;
+} CompBandParams;
+
 typedef struct str_dynfreqdomain
 {
 	// Frequency domain
@@ -129,7 +144,9 @@ typedef struct str_dynfreqdomain
 	float oldBuf[HALFWNDLEN_DRS];
 	ierper pch;
 	float headRoomdB;
-	float fgt_fac, fgt_facT;
+	/* [PATCHED-AuraDSP P-094] 检波包络 Attack/Release 双系数（秒）与平滑系数。 */
+	float attack_fac, release_fac;
+	float attackT, releaseT;
 	float spectralRate;
 	// Time domain
 	float bRe[DYN_BANDS_GAMMATONE];
@@ -177,6 +194,16 @@ typedef struct str_dynfreqdomain
 	/* [PATCHED-AuraDSP P-069] 全局阈值/压缩比；只改检波工作点，不触发 Init。 */
 	float thresholdDb;
 	float ratio;
+	/* [PATCHED-AuraDSP P-092] 软拐点宽度 dB；0 = 旧硬拐点（逐值不变）。 */
+	float kneeDb;
+	/* [PATCHED-AuraDSP P-093] 干湿比；1 = 全湿（旧行为），0 = 保留干声。 */
+	float mix;
+	/* [PATCHED-AuraDSP P-095] 检波侧链高通 Hz；0=off，不改主音频路径。 */
+	float scHpf;
+	/* [PATCHED-AuraDSP P-096] P2 真多段模式与 7 段参数。 */
+	unsigned char mbEnabled;
+	unsigned char bandAnySolo;
+	CompBandParams bands[NUMPTS_DRS];
 } FFTCompander;
 /* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（与 B1-a liveprog 影子 VM / B1-b ddc
  * 影子视图同范式）。原实现 `FFTCompander comp` 单体内嵌 + kAuraStages comp
@@ -654,11 +681,13 @@ typedef struct
 	float z2_AR[(NUMPTS - 1) * MAXSECTIONS];
 	float overallGain;
 	char sec[NUMPTS - 1];
-	/* [PATCHED-AuraDSP P-072] IIR 系数影子集（B 集；A 集即上方原生
-	 * 字段）。控制线程只写非活动集，写满后由 eq_publish_iir 在
-	 * P-064 同款守卫满足时原子翻转 iirActive 发布；RT 在块首一次
-	 * 性载入活动集指针/步长、块内只读，杜绝系数撕裂。z1/z2 状态
-	 * 两集共享（换代不清状态，与既有系数更新语义一致）。 */
+	/* [PATCHED-AuraDSP P-090] IIR 系数三集（A 集 = 上方原生字段，
+	 * B = S 后缀，T = T 后缀）。T9（2026-12-17）把 P-072 的双集扩为
+	 * 三集：RT 块首记录本块实际载入的集（iirRtSet），控制侧只写
+	 * 「非活动且非 RT 在途集」的安全集；这样同一块内连续两次改曲线
+	 * 也不会改写 RT 正在读的退役集。写满后由 eq_publish_iir 在
+	 * P-064 同款守卫满足时原子发布 iirPendingSet；RT 块首一次性
+	 * 载入活动集，块内只读。z1/z2 状态三集共享（换代不清状态）。 */
 	float c1S[(NUMPTS - 1) * MAXSECTIONS];
 	float c2S[(NUMPTS - 1) * MAXSECTIONS];
 	float d0S[(NUMPTS - 1) * MAXSECTIONS];
@@ -666,7 +695,16 @@ typedef struct
 	float overallGainS;
 	int nSecS;
 	char secS[NUMPTS - 1];
-	volatile long iirActive;	/* 0 = A 集，1 = B 集 */
+	float c1T[(NUMPTS - 1) * MAXSECTIONS];
+	float c2T[(NUMPTS - 1) * MAXSECTIONS];
+	float d0T[(NUMPTS - 1) * MAXSECTIONS];
+	float d1T[(NUMPTS - 1) * MAXSECTIONS];
+	float overallGainT;
+	int nSecT;
+	char secT[NUMPTS - 1];
+	volatile long iirActive;	/* 0 = A 集，1 = B 集，2 = T 集 */
+	volatile long iirPendingSet;	/* 已写满、待发布的集索引 */
+	volatile long iirRtSet;		/* RT 本块实际载入的集（控制侧安全选集用） */
 	volatile long iirSwapProc;	/* 上次发布时的 convProcCount 快照 */
 	char iirPending;		/* 影子集已写满、待发布 */
 } MultimodalEQ;
@@ -738,6 +776,7 @@ typedef struct dspsys
 	uint64_t compProcCount, compSwapProc;
 	long compInFlight;
 	float comp_gr; /* [PATCHED-AuraDSP P-025 P2.4] 实时压缩增益衰减分贝 (dB >= 0) */
+	float comp_gr_band[NUMPTS_DRS]; /* [PATCHED-AuraDSP P-103] 7 段真实 GR */
 	// Bass boost
 	int bassBoostEnabled;
 	DBB dbb;
@@ -827,8 +866,14 @@ typedef struct dspsys
 	// Internal function pointer
 	void(*processInternal)(struct dspsys *, size_t);
 	/* [PATCHED-AuraDSP P-004 / M3.5-c] */
-	JDSPChainItem chain[16];
-	int chainLen;
+	/* [PATCHED-AuraDSP P-091] T10（2026-12-17）：链顺序双缓冲 + 原子活动索引。
+	 * 只存 kAuraStages 下标（fn/lock/stageIdx 从不可变表解析），控制侧写
+	 * 「非活动且非 RT 在途集」后 release 发布 chainActive；RT 块首 acquire
+	 * 读一次活动集并记录 chainRtSet，块内只读该集顺序，杜绝 {fn,lock} 撕裂。 */
+	unsigned int chainOrder[3][16];
+	int chainLen[3];
+	volatile long chainActive;	/* 0..2 */
+	volatile long chainRtSet;	/* RT 块首实际载入的集 */
 	float stagePeakL[16];
 	float stagePeakR[16];
 	/* [PATCHED-AuraDSP P-010] 每效果输出增益门 + 自动增益补偿（leveler）。
@@ -938,10 +983,13 @@ extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int b
  * 返回 1=八声道均已换入活动视图；<0=失败（-4 引擎忙：500ms 墙钟内
  * 无可用影子槽、活动快照缺失或始终被 RT 占用）。提交按声道立即发布，
  * 失败不回滚已发布声道；调用方须保留刷新请求并重试，不得假定全事务。 */
-extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, float fgt_facT, int granularity,
-                            int tfresolution, float thresholdDb, float ratio,
+extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
+                            int tfresolution, float thresholdDb, float ratio, float kneeDb,
+                            float mix, float attackT, float releaseT, float scHpfHz,
+                            unsigned char mbEnabled, const CompBandParams *bands,
                             char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);
+extern int CompressorBandIndex(const FFTCompander *cm, unsigned int idx);
 // Bass boost
 extern void BassBoostEnable(JamesDSPLib *jdsp);
 extern void BassBoostDisable(JamesDSPLib *jdsp);

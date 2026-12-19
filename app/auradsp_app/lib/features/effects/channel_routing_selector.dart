@@ -24,9 +24,11 @@ class ChannelRoutingSelector extends StatefulWidget {
   /// 4ch: FL(0), FR(1), BL(2), BR(3)
   /// 6ch: FL(0), FR(1), C(2), LFE(3), SL(4), SR(5)
   /// 8ch: FL(0), FR(1), C(2), LFE(3), SL(4), SR(5), BL(6), BR(7)
-  static List<ChannelSlot> channelsFor(int ch) => channelLayoutFor(ch);
+  static List<ChannelSlot> channelsFor(int ch, {int layout = 0}) =>
+      channelLayoutFor(ch, layout: layout);
 
-  static int fullMaskFor(int ch) => channelFullMask(ch);
+  static int fullMaskFor(int ch, {int layout = 0}) =>
+      channelFullMask(ch, layout: layout);
 
   /// APP2-36: 预设只改当前布局位，布局外路由保留（缩宽切回不丢）。
   static int applyPreset(
@@ -100,7 +102,8 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
     if (isStereoPath) {
       return l.routingStereoPathSummary;
     }
-    final activeChannels = channelLayoutFor(ch);
+    final layout = widget.model.channelsLayout;
+    final activeChannels = channelLayoutFor(ch, layout: layout);
     int selected = 0;
     for (final c in activeChannels) {
       if ((mask & (1 << c.bit)) != 0) selected++;
@@ -117,10 +120,11 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
         final l = l10nOf(context);
         final compact = context.isMobile;
         final ch = widget.model.effectiveChannelCount;
+        final layout = widget.model.channelsLayout;
         final isStereo = widget.model.isStereoPath;
         final mask = _mask;
         final summary = _getSummaryText(l, mask, ch, isStereo);
-        final activeChannels = channelLayoutFor(ch);
+        final activeChannels = channelLayoutFor(ch, layout: layout);
         int selected = 0;
         for (final c in activeChannels) {
           if ((mask & (1 << c.bit)) != 0) selected++;
@@ -267,24 +271,38 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 _buildPresetChip(
-                                    context, p, l.routingPresetAll, channelFullMask(ch), mask, channelFullMask(ch)),
+                                    context, p, l.routingPresetAll,
+                                    channelFullMask(ch, layout: layout), mask,
+                                    channelFullMask(ch, layout: layout)),
                                 if (ch == 4) ...[
                                   _buildPresetChip(
-                                      context, p, l.routingPresetFront, 0x03, mask, channelFullMask(ch)),
+                                      context, p, l.routingPresetFront, 0x03,
+                                      mask, channelFullMask(ch, layout: layout)),
                                   _buildPresetChip(
-                                      context, p, l.routingPresetBack, 0x0C, mask, channelFullMask(ch)),
+                                      context, p, l.routingPresetBack, 0x0C,
+                                      mask, channelFullMask(ch, layout: layout)),
                                 ] else ...[
                                   _buildPresetChip(
-                                      context, p, l.routingPresetStereo, 0x03, mask, channelFullMask(ch)),
+                                      context, p, l.routingPresetStereo, 0x03,
+                                      mask, channelFullMask(ch, layout: layout)),
                                   if (ch >= 6)
                                     _buildPresetChip(context, p, l.routingPresetNoLfe,
-                                        channelFullMask(ch) & ~0x08, mask, channelFullMask(ch)),
+                                        channelFullMask(ch, layout: layout) & ~0x08,
+                                        mask,
+                                        channelFullMask(ch, layout: layout)),
                                   if (ch == 6)
                                     _buildPresetChip(
-                                        context, p, l.routingPresetSurround, 0x30, mask, channelFullMask(ch)),
+                                        context, p, l.routingPresetSurround, 0x30,
+                                        mask, channelFullMask(ch, layout: layout)),
                                   if (ch >= 8)
                                     _buildPresetChip(
-                                        context, p, l.routingPresetSurround, 0xF0, mask, channelFullMask(ch)),
+                                        context, p, l.routingPresetSurround,
+                                        layout == 1 ? 0x30 : 0xF0,
+                                        mask, channelFullMask(ch, layout: layout)),
+                                  if (ch >= 8 && layout == 1)
+                                    _buildPresetChip(
+                                        context, p, l.routingPresetHeight, 0xC0,
+                                        mask, channelFullMask(ch, layout: layout)),
                                 ],
                               ],
                             ),

@@ -271,7 +271,7 @@ def test_bad_and_filter(lib, handle):
 def main():
     if not os.path.isdir(FIXTURE_X64):
         print(f"[SKIP] 缺少 VST2 探针目录: {FIXTURE_X64}")
-        return 0
+        return 2
     lib = load_lib()
     handle = lib.auradsp_create(48000.0, 1024)
     assert handle, "auradsp_create failed"

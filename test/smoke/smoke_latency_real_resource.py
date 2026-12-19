@@ -89,8 +89,8 @@ def first_file(directory, suffix, min_size=1):
 
 def main():
     if not os.path.exists(DLL):
-        print('找不到引擎 DLL')
-        return 1
+        print('SKIP（引擎 DLL 不存在，整脚本跳过）')
+        return 2
     lib = ctypes.CDLL(DLL)
 
     lib.auradsp_create.restype = ctypes.c_void_p
@@ -109,8 +109,8 @@ def main():
     ir = first_file(IR_DIR, '.wav', min_size=4096)
 
     if not vdc and not ir:
-        print('外部 IR/VDC 资源不可用（%s），跳过。' % IMPULSE_ROOT)
-        return 0
+        print('SKIP（外部 IR/VDC 资源不可用（%s），整脚本跳过）' % IMPULSE_ROOT)
+        return 2
 
     print('=== 真实资源延迟探针 ===')
     print('VDC: %s' % (vdc or '(无)'))

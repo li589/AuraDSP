@@ -320,7 +320,7 @@ def main():
         return run_case(int(sys.argv[2]), "--reverse" in sys.argv[3:])
     if not DLL or not os.path.isfile(DLL):
         print("SKIP（引擎产物不存在：%s）" % DLL)
-        return 0
+        return 2
 
     failures = []
     print("引擎产物：%s" % DLL)

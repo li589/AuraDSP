@@ -254,12 +254,13 @@ void emit_viz(auradsp_handle h) {
      * 13: gate 本级输出电平
      * 14: dyneq 动态均衡
      * 15: filter 独立滤波
+     * 21: deesser 齿音消除（2026-12-18 独立）
      * 16: bassmono 低频单声道
      * 17: haas 差分环绕
      * 18: exciter 高频激励
      * 19: loudness 响度补偿
      * 20: spatial 空间音效
-     * 21..23: 预留槽位（恒 -120 dBFS）
+     * 22..23: 预留槽位（恒 -120 dBFS）
      * 24: Limiter GR (dB)
      * 25: Compressor GR (dB)
      * 26: Noise Gate GR (dB)
@@ -277,12 +278,20 @@ void emit_viz(auradsp_handle h) {
             /* [Input Gate Tap] 输入门控本级 IN 电平 (L/R) */
             f.stage_levels_l[i] = h->input_lvl_in_l;
             f.stage_levels_r[i] = h->input_lvl_in_r;
-        } else if (i >= 13 && i <= 20) {
-            /* 自研 8 级 stage 输出峰值转 dBFS */
+        } else if (i >= 13 && i <= 21) {
+            /* 自研 9 级 stage 输出峰值转 dBFS（21=deesser，2026-12-18） */
             const float pl = h->stage_peak_l[i];
             const float pr = h->stage_peak_r[i];
             f.stage_levels_l[i] = pl > 1e-6f ? 20.0f * log10f(pl) : -120.0f;
             f.stage_levels_r[i] = pr > 1e-6f ? 20.0f * log10f(pr) : -120.0f;
+        } else if (i == 22 || i == 23 || i == 30 || i == 31) {
+            /* [PATCHED-AuraDSP P-103] 22/23/30/31 槽原本预留：承载 7 段
+             * 真实 GR，避免扩 ABI；22=L0/R1，23=L2/R3，30=L4/R5，31=L6。 */
+            const int pairBase = (i == 22) ? 0 : (i == 23) ? 2 : (i == 30) ? 4 : 6;
+            f.stage_levels_l[i] = h->gr_comp_band[pairBase].load(std::memory_order_relaxed);
+            f.stage_levels_r[i] = pairBase < 6
+                ? h->gr_comp_band[pairBase + 1].load(std::memory_order_relaxed)
+                : 0.0f;
         } else if (i == 24) {
             f.stage_levels_l[i] = f.stage_levels_r[i] = h->gr_limiter.load(std::memory_order_relaxed);
         } else if (i == 25) {

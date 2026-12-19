@@ -175,7 +175,10 @@ throttled = sum(1 for s in all_sites if "swallowThrottled(" in s["logged"])
 # 2026-12-13 构成修订（87ed4b7f，WIN-21 后续）：泵循环里捕获端点格式跟随
 # 新增 2 处限流出口（tag 'vaio-sync'），都落在 audio_isolate——
 # 14 = 12 + 2(audio_isolate: vaio-sync)。
-check("热路径限流出口 14 处", throttled == 14, f"实际 {throttled}")
+# 2026-12-17 复核：e651fc33（21 项审查修复）在
+# stopBridgeAfterStartFailure 新增 tag 'bridge-test-start-rollback'，
+# 本覆盖钉未同步 → 15 = 14 + 1(audio_isolate: bridge-test-start-rollback)。
+check("热路径限流出口 15 处", throttled == 15, f"实际 {throttled}")
 
 plain = sum(1 for s in all_sites if "swallow(" in s["logged"])
 check("普通留痕出口 >= 70 处", plain >= 70, f"实际 {plain}")
@@ -191,8 +194,9 @@ for p in iter_dart(LIB):
         r"swallowThrottled\(e, st, '([^']+)'\)", src) if '$' not in t)
     tags.update(re.findall(r"logTag:\s*'([^']+)'", src))
 # 2026-12-13：'vaio-sync' = 泵循环里 VAIO 捕获端点格式跟随（87ed4b7f）。
+# 2026-12-17：'bridge-test-start-rollback' = 桥启动失败回滚 stop（e651fc33）。
 WANT_TAGS = {"vb-ffi", "ab-ffi", "vaio-ffi", "bridge-plugin-ffi", "eq-probe",
-             "vaio-sync"}
+             "vaio-sync", "bridge-test-start-rollback"}
 check("限流 tag 覆盖各自独立来源（多余或缺失都不行）",
       tags == WANT_TAGS,
       f"缺={sorted(WANT_TAGS - tags)} 多={sorted(tags - WANT_TAGS)}")

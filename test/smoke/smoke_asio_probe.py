@@ -68,10 +68,10 @@ def main():
     if not os.path.exists(EXE):
         print('NOTE  asio_probe.exe 不存在（未构建 windows-drivers），跳过')
         print('asio_probe: SKIPPED (not built)')
-        return 0
+        return 2
     if sys.platform != 'win32':
         print('NOTE  非 Windows，跳过')
-        return 0
+        return 2
 
     try:
         r = subprocess.run([EXE], capture_output=True, timeout=120)
@@ -124,9 +124,13 @@ def main():
           % (ok_count, len(drivers) - ok_count))
 
     if ok_count == 0:
-        print('NOTE  本机无可用 ASIO 驱动（全部 open 失败），能力断言跳过')
-        print('asio_probe: all checks passed (no openable driver on this machine)')
-        return 0
+        # T14：能力断言（本脚本主契约）完全未执行 → 整脚本 SKIP（exit 2）。
+        # 但前面已执行的枚举/JSON 检查若已判失败，绝不能被这里吞掉。
+        print('SKIP  本机无可用 ASIO 驱动（全部 open 失败），能力断言未执行')
+        if FAIL:
+            print('ASIO_PROBE FAILURES:', FAIL)
+            return 1
+        return 2
 
     print()
     if FAIL:

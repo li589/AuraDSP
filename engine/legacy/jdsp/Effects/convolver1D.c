@@ -4,6 +4,13 @@
 #include <math.h>
 #include <float.h>
 #include "../jdsp_header.h"
+
+/* [PATCHED-AuraDSP P-089] Test-only injection: force a failure **after** the
+ * old convolver has been destroyed, so engine tests can prove that the
+ * already-touched path returns -3 (not -2, which promises the old IR is
+ * intact). Compiled in all builds; stays 0 in production. */
+int auraConvolverTestFailAfterDestructor = 0;
+
 void Convolver1DEnable(JamesDSPLib *jdsp)
 {
 	if (jdsp->conv.process)
@@ -107,6 +114,12 @@ int Convolver1DLoadImpulseResponse(JamesDSPLib *jdsp, float *tempImpulseFloat, u
 		goto bufDeleteAndUnlock;
 	}
 	memset(finalImpulse, 0, impChannels * sizeof(float*));
+	if (auraConvolverTestFailAfterDestructor)
+	{
+		auraConvolverTestFailAfterDestructor = 0;   /* one-shot */
+		ret = 0;
+		goto bufDeleteAndUnlock;
+	}
 	for (unsigned int i = 0; i < impChannels; i++)
 	{
 		float* channelbuf = (float*)malloc(impulseLengthActual * sizeof(float));
@@ -248,8 +261,12 @@ bufDeleteAndUnlock:
 	if (finalImpulse)
 		free(finalImpulse);
 	jdsp_unlock(jdsp);
+	/* [PATCHED-AuraDSP P-089] All gotos reaching this label are **after**
+	 * Convolver1DDestructor/Constructor: the old convolver is gone. Return
+	 * -3 so the engine can honestly clear metadata instead of treating it as
+	 * the pre-touch -2 (storage-copy OOM, old IR still intact). */
 	if (!ret)
-		return -2;
+		return -3;
 	else
 		return 1;
 }

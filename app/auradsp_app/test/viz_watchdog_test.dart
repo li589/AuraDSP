@@ -63,6 +63,22 @@ void main() {
       expect(m.levelL.value, -10);
     });
 
+    test('decode-null 帧不刷新看门狗到达时刻', () {
+      // 复核 2026-12-17：_vizLastFrameAt 曾在 VizWire.decode 之前刷新，
+      // 缺 l/r 的帧虽被拒仍把 stale 计时清零 → 看门狗永久失明、旧画面冻结。
+      final m = _model();
+      m.handleMessageForTesting(_vizFrame(level: -10, spec: 0.5));
+      expect(m.levelL.value, -10);
+      // 代际/来源合法但缺 l/r：VizWire.decode 返回 null。
+      m.handleMessageForTesting(<String, dynamic>{
+        'evt': 'viz',
+        'spectrum': List<double>.filled(32, 0.5),
+      });
+      m.vizWatchdogTick(DateTime.now().add(const Duration(seconds: 4)));
+      expect(m.levelL.value, -90,
+          reason: '被拒帧不得刷新到达时刻，断流超 3s 必须清屏');
+    });
+
     test('链路重组（applyPipelineChain）即清屏', () {
       final m = _model();
       m.handleMessageForTesting(_vizFrame(level: -10, spec: 0.5));

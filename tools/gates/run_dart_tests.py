@@ -44,7 +44,32 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = os.path.join(ROOT, "app", "auradsp_app")
 TEST_DIR = os.path.join(APP, "test")
-FLUTTER = shutil.which("flutter") or shutil.which("flutter.bat")
+
+
+def _resolve_flutter():
+    """优先用 toolchain 钉版（toolchain.local.json 的 flutter 路径），再退回 PATH。
+
+    复核（2026-12-17）：`run.py` 的 `overlay_env` 只叠加 env 段、不改 PATH，
+    本门禁此前用 `shutil.which` 解析到系统 PATH 的旧版 Flutter（实测 3.47.9，
+    不满足仓库 `sdk: ^3.14.0`），CI 外运行会静默换 SDK。这里直接读
+    tools/lib/toolchain.py 的解析结果，与 AGENT.md 的 3.50.3 钉版一致。
+    """
+    try:
+        import importlib.util
+        tc_path = os.path.join(ROOT, "tools", "lib", "toolchain.py")
+        if os.path.isfile(tc_path):
+            spec = importlib.util.spec_from_file_location("aura_dart_tc", tc_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            p = mod.tool("flutter")
+            if p and (shutil.which(p) or os.path.exists(p)):
+                return p
+    except Exception:  # noqa: BLE001 —— 配置问题不得让调用器本身失败
+        pass
+    return shutil.which("flutter") or shutil.which("flutter.bat")
+
+
+FLUTTER = _resolve_flutter()
 
 # S4（2026-11-01）：Windows 范式专属的 Dart 测试。它们渲染的是
 # ASIO/VAIO 驱动范式与 Windows 插件宿主 UI（ADR-012：Linux 一期

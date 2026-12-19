@@ -125,7 +125,9 @@ class BassShapingCard extends StatelessWidget {
         // viz 监听仅作重建触发。
         final chCount = model.effectiveChannelCount;
 
-        final channels = ChannelRoutingSelector.channelsFor(chCount);
+        final channels = ChannelRoutingSelector.channelsFor(
+            chCount,
+            layout: model.channelsLayout);
         final rawVal = model.getParamById('shelf.channels');
         final int currentMask = (rawVal is int)
             ? rawVal

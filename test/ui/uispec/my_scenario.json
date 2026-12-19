@@ -1,0 +1,495 @@
+{
+  "scenario": "my_scenario",
+  "session": "2026-12-16T19:08:51.066015",
+  "collectedAt": "2026-12-16T11:09:47+00:00",
+  "env": {
+    "session": "2026-12-16T19:08:51.066015",
+    "dpr": 1.5,
+    "logicalSize": {
+      "w": 1361.3,
+      "h": 862.7
+    },
+    "viewport": {
+      "w": 1361.3,
+      "h": 862.7
+    },
+    "physicalSize": {
+      "w": 2042,
+      "h": 1294
+    },
+    "screen": {
+      "w": 2560,
+      "h": 1440
+    },
+    "locale": "zh",
+    "themeId": "auraDark",
+    "buildType": "release",
+    "os": "Windows 10 Pro for Workstations 10.0 (Build 26300)"
+  },
+  "stats": {
+    "skipped_no_id": 0,
+    "skipped_no_geo": 0,
+    "skipped_bad_rect": 0,
+    "merged_repeats": 0,
+    "merged_drags": 0,
+    "has_header": true
+  },
+  "steps": [
+    {
+      "kind": "tap",
+      "id": "shell.railNav.effects",
+      "widget": "navRail",
+      "section": "shell",
+      "label": "效果",
+      "rel": {
+        "x": 0.0118,
+        "y": 0.1484,
+        "w": 0.1352,
+        "h": 0.0464
+      },
+      "wpx": 184.0,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": null
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.936,
+        "y": 0.5003,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.5072,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "input.advanced",
+      "widget": "advancedSection",
+      "label": "L: 100% · R: 100%",
+      "rel": {
+        "x": 0.1985,
+        "y": 0.418,
+        "w": 0.7625,
+        "h": 0.0267
+      },
+      "wpx": 1038.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.936,
+        "y": 0.6477,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.6547,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "input.advanced",
+      "widget": "advancedSection",
+      "label": "L: 100% · R: 100%",
+      "rel": {
+        "x": 0.1985,
+        "y": 0.418,
+        "w": 0.7625,
+        "h": 0.0267
+      },
+      "wpx": 1038.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.936,
+        "y": 0.5003,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.5072,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "effects.category",
+      "widget": "dropdown",
+      "section": "effects",
+      "rel": {
+        "x": 0.853,
+        "y": 0.1124,
+        "w": 0.1234,
+        "h": 0.0371
+      },
+      "wpx": 168.0,
+      "valueFrom": "core",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": "core"
+    },
+    {
+      "kind": "tap",
+      "id": "effects.category",
+      "widget": "dropdown",
+      "section": "effects",
+      "rel": {
+        "x": 0.853,
+        "y": 0.1124,
+        "w": 0.1234,
+        "h": 0.0371
+      },
+      "wpx": 168.0,
+      "valueFrom": "front",
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": "front"
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.936,
+        "y": 0.5003,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.5072,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "input.advanced",
+      "widget": "advancedSection",
+      "label": "L: 100% · R: 100%",
+      "rel": {
+        "x": 0.1985,
+        "y": 0.418,
+        "w": 0.7625,
+        "h": 0.0267
+      },
+      "wpx": 1038.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.936,
+        "y": 0.6477,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.6547,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "input.advanced",
+      "widget": "advancedSection",
+      "label": "L: 100% · R: 100%",
+      "rel": {
+        "x": 0.1985,
+        "y": 0.418,
+        "w": 0.7625,
+        "h": 0.0267
+      },
+      "wpx": 1038.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.936,
+        "y": 0.5003,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": true,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": true
+    },
+    {
+      "kind": "tap",
+      "id": "param.gate.enable",
+      "widget": "auraSwitch",
+      "section": "gate",
+      "rel": {
+        "x": 0.9316,
+        "y": 0.5072,
+        "w": 0.0294,
+        "h": 0.0464
+      },
+      "wpx": 40.0,
+      "valueFrom": false,
+      "anchor": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "dpr": 1.5,
+      "screen": {
+        "w": 2560,
+        "h": 1440
+      },
+      "lastValue": false
+    }
+  ]
+}

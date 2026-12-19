@@ -98,6 +98,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routingPresetSurround => 'Surround';
 
   @override
+  String get routingPresetHeight => 'Height only';
+
+  @override
   String get channelCount => 'Channel Count';
 
   @override
@@ -355,7 +358,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gateHintSidechain =>
-      'Sidechain de-esser plus automatic loudness compensation for the gate output.';
+      'Automatic loudness compensation for the gate output.';
 
   @override
   String get gateHintDeess =>
@@ -384,12 +387,130 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compRatio => 'Ratio';
 
   @override
+  String get compKnee => 'Knee';
+
+  @override
+  String get compHintKnee =>
+      '0 = hard knee; increasing it softens the compression transition around the threshold.';
+
+  @override
+  String get compAttack => 'Attack';
+
+  @override
+  String get compHintAttack =>
+      'How fast compression engages. Shorter catches transients; longer can miss impacts.';
+
+  @override
+  String get compRelease => 'Release';
+
+  @override
+  String get compModeClassic => 'Classic';
+
+  @override
+  String get compMode => 'Mode';
+
+  @override
+  String get compModeHint =>
+      'Classic applies one global setting; Crossover configures bands 1–7 independently. Threshold sets where compression begins, Ratio sets how strong it is, Attack and Release set how fast it responds.';
+
+  @override
+  String get compBandSection => 'Bands';
+
+  @override
+  String get compBandFrequency => 'Frequency';
+
+  @override
+  String get compHintBandFrequency =>
+      'Frequency position of this band; neighboring band frequencies are kept in order.';
+
+  @override
+  String get compModeCrossover => 'Crossover';
+
+  @override
+  String get compGlobalGroup => 'Global';
+
+  @override
+  String get compAdvanced => 'Advanced';
+
+  @override
+  String get compAutoGainCard => 'Auto Gain';
+
+  @override
+  String get compChannelRoutingCard => 'Channel Routing';
+
+  @override
+  String get compChannelMode => 'Routing Mode';
+
+  @override
+  String get compChannelModeChannel => 'Per Channel';
+
+  @override
+  String get compChannelModePair => 'Per Pair';
+
+  @override
+  String get compScHpf => 'Sidechain HPF';
+
+  @override
+  String get compHintScHpf =>
+      'Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.';
+
+  @override
+  String get compQuickHintMultiband =>
+      'Multiband: per-band threshold/ratio/attack/release; knee/Mix/output stay global.';
+
+  @override
+  String compMultibandSummary(int n) {
+    return 'Multiband · $n bands enabled';
+  }
+
+  @override
+  String get compMultibandCardHint =>
+      'Global threshold/ratio/attack/release are bypassed in multiband mode; edit per-band values in Expert.';
+
+  @override
+  String get compMultiband => 'Multiband compressor';
+
+  @override
+  String get compMultibandUnsupported =>
+      'True multiband is not available in Android system effects yet; use desktop/Windows.';
+
+  @override
+  String compBandLabel(int n) {
+    return 'Band $n';
+  }
+
+  @override
+  String get compBandEnable => 'Enable';
+
+  @override
+  String get compBandSolo => 'Solo';
+
+  @override
+  String get compBandMute => 'Mute';
+
+  @override
+  String get compBandWeightIgnored =>
+      'Multiband mode uses per-band parameters; the single-band spectral weight graph is hidden.';
+
+  @override
+  String get compMix => 'Mix';
+
+  @override
+  String get compHintMix =>
+      '100% is fully wet (compressed output only); lowering it blends in the dry signal for parallel compression.';
+
+  @override
   String get compHintRatio =>
-      'Ratio 4.0 means: for every 4 dB above the threshold, the output only rises 1 dB. Higher values compress harder (10 approaches limiting); lower values keep more dynamics.';
+      'Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression; the main card shows the effective ratio at the average weight.';
+
+  @override
+  String compRatioEffective(String effective, String ratio, String weight) {
+    return 'Effective ratio $effective:1 (global $ratio:1 × average band weight $weight; negative compresses, positive expands)';
+  }
 
   @override
   String get compHintRelease =>
-      'Release time for compression and envelope tracking. Short = punchier transients; long = smoother, more transparent.';
+      'Recovery speed after compression. Short = more agile, punchier transients; long = smoother and more transparent.';
 
   @override
   String get compHintBandwidth =>
@@ -404,7 +525,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintBands =>
-      'Customize center frequency and compression/expansion per band (negative = compress, positive = expand).';
+      'Customize center frequency and compression/expansion weight per band. The weight multiplies the global threshold/ratio amount; there is no per-band threshold (negative = compress, positive = expand).';
 
   @override
   String get compBandsFlatWarning =>
@@ -839,11 +960,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHintRoom =>
-      'Simulated room reflection volume. Higher = deeper, grander space with fuller tails.';
+      'Early-reflection volume of the simulated room. Higher values place reflections later and widen the space; late reverb stays in the reverb card.';
 
   @override
   String get spatialHintWidth =>
-      'Widens the binaural spread and virtual speaker spacing; moderate settings keep the sound full.';
+      'Virtual source spread (stereo virtual and multichannel binaural; height layer included); moderate settings keep the sound full.';
 
   @override
   String get spatialHintFocus =>
@@ -851,11 +972,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHintGain =>
-      'Output gain trim on top of full auto equal-energy normalization (-12…+6 dB).';
+      'Output gain trim on top of static equal-energy normalization (-12…+6 dB).';
 
   @override
   String get spatialHintLoudness =>
-      'Equal-loudness auto balancing. Cancels the energy gain from multi-speaker upmix so sliders never act as volume knobs.';
+      'Optional auto gain (off by default): slow RMS balancing of this component so spatialization does not change overall loudness; not a measured equal-loudness calibration.';
 
   @override
   String get stereoHintWidth =>
@@ -1303,6 +1424,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get channelsDiscrete => 'Discrete per-channel';
 
   @override
+  String get channelLayout => '8-channel layout';
+
+  @override
+  String get channelLayoutLegacy => '7.1 (legacy)';
+
+  @override
+  String get channelLayout512 => '5.1.2 (height)';
+
+  @override
+  String get channelLayoutHint =>
+      '5.1.2 uses slots 6/7 of 8ch as TFL/TFR height channels (binaural rendering adds height cues); discrete mode only.';
+
+  @override
   String get channelPhaseA =>
       'How multichannel is handled: Matrix folds everything to stereo for processing, then spreads it back (the LFE channel passes through); Discrete processes every channel on its own. Binaural virtual surround wins when it\'s on.';
 
@@ -1475,6 +1609,18 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get asioDriverChannelsFailed =>
       'Couldn\'t save (registry write failed)';
+
+  @override
+  String asioVirtualPendingHint(int n) {
+    return 'Waiting for driver confirmation: requested $n ch. Reopen the DAW or reload the driver to apply';
+  }
+
+  @override
+  String get asioVirtualRecheck => 'Recheck';
+
+  @override
+  String get asioVirtualRecheckSent =>
+      'Request re-sent; waiting for driver confirmation';
 
   @override
   String get vaioDriverCardTitle => 'AuraVAIO Virtual Audio Driver';
@@ -2316,14 +2462,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpApoOpenFile => 'Open .txt file';
 
   @override
+  String get lpApoImportFile => 'Import APO File';
+
+  @override
   String get lpApoPasteHint =>
       'Paste EqualizerAPO configuration text here (e.g. Filter: ON PK Fc 1000 Hz Gain -3.0 dB Q 1.41)...';
 
   @override
-  String get lpApoSwapChannels => 'Swap Channels (L ↔ R)';
+  String get lpApoSwapChannels => 'Swap Channels';
 
   @override
-  String get lpApoInvertPolarity => 'Invert Polarity (Phase 180°)';
+  String get lpApoInvertPolarity => 'Invert Polarity';
 
   @override
   String lpApoFiltersDetected(int n) {
@@ -2758,7 +2907,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get filterHint =>
-      'First shaper after gate: HP kills rumble, LP/BP as needed';
+      'Chain head shaper: HP kills rumble, LP/BP as needed';
 
   @override
   String get filterType => 'Type';
@@ -2780,7 +2929,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gateHint =>
-      'Chain head: background below threshold is gated, attack/release shape the edges';
+      'Third stage after filter and de-esser: background below threshold is gated, attack/release shape the edges';
 
   @override
   String get gateThreshold => 'Threshold';
@@ -2898,7 +3047,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      'Recreates a virtual multi-speaker acoustic room with physical early reflections over headphones, delivering a spacious out-of-head listening experience.';
+      'Parametric-HRTF and early-reflection virtual stage with optional user HRIR, 5.1.2 height channels, head following and 3D orbit. Late reverb stays in the reverb card.';
 
   @override
   String get spatialStyle => 'Style';
@@ -2946,28 +3095,166 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialElevationInfo =>
-      'Virtual stage elevation. Positive lifts the image, negative lowers it';
+      'Global height cue applied to virtual sources (including 5.1.2 TFL/TFR) and the pinna elevation hint.';
 
   @override
   String get spatialBinaural => 'Multichannel binaural';
 
   @override
   String get spatialBinauralInfo =>
-      'Renders 4/5.1/7.1 channels to binaural stereo for headphones. Output is FL/FR only; other channels are muted. While it is on, it takes over \'Channel Mode\' from the settings page (that setting has no effect)';
+      'With the headphone output target, renders all 4/5.1/6.1/7.1/5.1.2 channels to binaural stereo (FL/FR output; LFE is low-pass mixed in; other channels are not output separately) and takes over \'Channel Mode\'. With the speaker target this switch has no effect and the physical multichannel output is kept.';
 
   @override
-  String get spatialHeadTrack => 'Head tracking';
+  String get spatialOutput => 'Output target';
+
+  @override
+  String get spatialOutputInfo =>
+      'Selects the render path. Headphones: allow multichannel binaural virtualization. Speakers: keep the physical multichannel output and ignore the binaural switch. Auto: legacy behavior, routing unchanged.';
+
+  @override
+  String get spatialOutputAuto => 'Auto';
+
+  @override
+  String get spatialOutputHeadphones => 'Headphones';
+
+  @override
+  String get spatialOutputSpeakers => 'Speakers';
+
+  @override
+  String get spatialBinauralUnavailable =>
+      'Multichannel binaural is available only with the headphone target and at least 4 working channels; with speakers the physical output is kept.';
+
+  @override
+  String get spatialHintBinauralAll =>
+      'Binaural render: all input channels are HRTF/room-mixed into FL/FR binaural output (LFE is low-pass mixed in).';
+
+  @override
+  String get spatialHintMatrixPath =>
+      'Matrix path: folds to stereo; with headphones this card acts on the folded L/R, while with speakers the virtualizer is skipped to keep physical multichannel.';
+
+  @override
+  String get spatialMotion => 'Image motion';
+
+  @override
+  String get spatialMotionInfo =>
+      'None = fixed front; Head follow = rotate the stage with head orientation/tracker; 3D orbit = engine auto-rotates the image at the configured speed.';
+
+  @override
+  String get spatialMotionNone => 'None';
+
+  @override
+  String get spatialMotionHead => 'Head follow';
+
+  @override
+  String get spatialMotionOrbit => '3D orbit';
+
+  @override
+  String get spatialMotionNoneInfo =>
+      'The image stays fixed at front and does not follow the head or time.';
+
+  @override
+  String get spatialMotionSpeed => 'Orbit speed';
+
+  @override
+  String get spatialMotionSpeedInfo =>
+      '3D orbit angular speed (°/s); 0 keeps it static, negative reverses direction.';
+
+  @override
+  String get spatialMotionDirection => 'Orbit direction';
+
+  @override
+  String get spatialMotionCw => 'Clockwise';
+
+  @override
+  String get spatialMotionCcw => 'Counter-clockwise';
+
+  @override
+  String get spatialMotionOrbitInfo =>
+      'The engine rotates azimuth while adding a ±18° elevation sway, producing 3D motion without an external tracker.';
+
+  @override
+  String get spatialHeadTrack => 'Auto follow';
 
   @override
   String get spatialHeadTrackInfo =>
-      'Receives head yaw from OpenTrack UDP (port 4242); off uses the manual angle';
+      'Receives OpenTrack UDP pose (port editable in the field); without data the head stays at 0°. Off uses the manual angles.';
 
   @override
-  String get spatialHeadAzim => 'Head azimuth';
+  String get spatialHeadAzim => 'Horizontal angle';
 
   @override
   String get spatialHeadAzimInfo =>
-      'Manual yaw; overridden by external data while head tracking is on';
+      'Manual yaw; overridden by external data while auto follow is on.';
+
+  @override
+  String get spatialHeadPitch => 'Vertical angle';
+
+  @override
+  String get spatialHeadPitchInfo =>
+      'Manual pitch (second degree of freedom); overridden by external data while auto follow is on.';
+
+  @override
+  String get spatialHeadPort => 'Port';
+
+  @override
+  String get spatialHeadNoData =>
+      'While auto follow is on and no data arrives, the head stays at 0°; the sliders are read-only.';
+
+  @override
+  String get spatialHeadRoll => 'Head roll';
+
+  @override
+  String get spatialHeadRollInfo =>
+      'Head roll; approximated as a binaural gain tilt and overridden by OpenTrack 6DoF data.';
+
+  @override
+  String get spatialHeadRecenter => 'Recenter head';
+
+  @override
+  String get spatialDistance => 'Source distance';
+
+  @override
+  String get spatialDistanceInfo =>
+      'Virtual source distance/air absorption: 0% keeps legacy behavior; higher values attenuate direct sound and darken highs with distance.';
+
+  @override
+  String get spatialLateSend => 'Spatial reverb send';
+
+  @override
+  String get spatialLateSendInfo =>
+      'Late binaural reverb send inside the spatial component (independent of the reverb card); 0% is off. Adds out-of-head depth and a tail to headphone rendering.';
+
+  @override
+  String get spatialHrtfTitle => 'User HRIR';
+
+  @override
+  String get spatialHrtfImportTitle =>
+      'Select HRIR folder (with manifest.json)';
+
+  @override
+  String get spatialHrtfImport => 'Import HRIR';
+
+  @override
+  String get spatialHrtfClear => 'Remove';
+
+  @override
+  String get spatialHrtfHint =>
+      'Choose a folder containing manifest.json and per-direction WAVs; no third-party HRIR is bundled.';
+
+  @override
+  String spatialHrtfLoaded(String name, int count, int taps) {
+    return '$name · $count directions · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfError => 'HRIR error';
+
+  @override
+  String get spatialHrtfUse => 'Use imported HRIR';
+
+  @override
+  String get spatialHrtfUseInfo =>
+      'Replaces parametric HRTF with the imported profile; falls back automatically when no profile is loaded.';
 
   @override
   String get src51Fold => 'Fold-down';
@@ -3493,7 +3780,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Smooths out loud peaks and lifts subtle details for a cohesive sound. The right meter displays real-time gain reduction (GR).';
 
   @override
-  String get compTimeconstant => 'Time Constant';
+  String get compTimeconstant => 'Response / Recovery Time';
+
+  @override
+  String get compExpert => 'Expert / Engine analysis';
+
+  @override
+  String get compQuickHint =>
+      'Threshold sets where compression starts, Ratio sets how hard it compresses, and Response sets how fast it recovers.';
 
   @override
   String get compGranularity => 'Granularity';
@@ -3556,7 +3850,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compTfresZeroLatency => 'Zero Latency (Full-rate)';
 
   @override
-  String get compMultibandFineTune => 'Multiband fine-tuning';
+  String get compMultibandFineTune => 'Band weights (spectral compression)';
+
+  @override
+  String compBandEffectiveRange(
+    String minRatio,
+    String maxRatio,
+    String ratio,
+  ) {
+    return 'Per-band effective ratio $minRatio:1 – $maxRatio:1 (global $ratio:1 × band weights)';
+  }
 
   @override
   String get compFreeFrequency => 'Free frequency adjustment';
@@ -4039,7 +4342,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pluginProbeTimeoutBody =>
-      'This plugin did not respond within 3 seconds and may be stuck during initialization. Try loading it anyway? (The host may become unresponsive, but other plugins are unaffected.)';
+      'This plugin did not respond within 3 seconds and may be stuck during initialization. Try loading it anyway? (The shared plugin host may become unresponsive; other plugins loaded on that host can be bypassed.)';
 
   @override
   String get pluginProbeTimeoutRetry => 'Try anyway';
@@ -4059,6 +4362,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String presetOverwritten(String name) {
     return 'Overwrote the existing preset \"$name\"';
+  }
+
+  @override
+  String presetSavedAs(Object name) {
+    return 'Saved as \"$name\" (renamed to avoid a factory preset name)';
+  }
+
+  @override
+  String presetPartialApplied(Object name) {
+    return 'Preset \"$name\" was only partially applied: effects unsupported in the current mode were left unchanged';
   }
 
   @override
@@ -5188,7 +5501,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get fxSpatialEqLoudness => 'Equal-loudness calibrated';
+  String get fxSpatialEqLoudness => 'Static energy norm';
+
+  @override
+  String get fxSpatialOnlyFront => 'FL/FR only';
 
   @override
   String fxTubeTransfer(String style) {
@@ -5353,7 +5669,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setUxConfirmResetBody =>
-      'All settings return to their defaults and the current configuration is overwritten. This cannot be undone. Presets and plugin files are not affected.';
+      'Effect parameters reset immediately; audio mode and device routing take effect on the next launch. The current configuration is overwritten and cannot be undone. Presets and plugin files are not affected.';
 
   @override
   String get setUxConfirmClearTitle => 'Clear session memory?';

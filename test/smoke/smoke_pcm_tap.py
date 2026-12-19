@@ -15,7 +15,7 @@ auradsp_pcm_read 附加导出（ABI 号不变，宿主按符号在场性降级�
   3. 请求超过已写入总量时返回实际总量（钳制语义），环长上限
      8192 帧同理。
 
-引擎产物缺失时自 SKIP 退出 0（仓库惯例，同 smoke_linux_engine_exports）。
+引擎产物缺失时自 SKIP 退出 2（T11/T14：runner 计 SKIPPED，不计 PASS）。
 """
 import ctypes
 import math
@@ -48,7 +48,7 @@ def main() -> int:
     lib = resolve_engine_lib()
     if not lib:
         print("  SKIP 引擎产物缺失（未构建），按仓库惯例跳过")
-        return 0
+        return 2
     dll = ctypes.CDLL(lib)
     if not hasattr(dll, "auradsp_pcm_read"):
         check(False, "auradsp_pcm_read 导出存在")
