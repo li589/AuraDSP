@@ -1253,7 +1253,9 @@ class AppModel extends ChangeNotifier {
   /// 为提交点（此前先持久化+置字段+开 spatial，引擎拒绝时 UI 谎报
   /// 已导入且坏 profile 重启复活）。
   int _hrtfUploadGen = 0;
-  ({HrtfProfile profile, String path})? _pendingHrtfImport;
+  /// 导入代际：clear/新导入/dispose 推进；await 解析完成后据此作废旧导入。
+  int _hrtfImportGen = 0;
+  ({HrtfProfile profile, String path, int uploadGen})? _pendingHrtfImport;
   Timer? _hrtfImportTimer;
   // 5.1 源模式（Phase 2）：0=混缩（默认） 1=直通；fileChannels>2 时设置页露芯片。
   int source51Mode = 0;
@@ -2315,7 +2317,28 @@ class AppModel extends ChangeNotifier {
     // 2026-12-21：post 是 limiter 的 UI 别名，统一读同一份实测/估算。
     if (compId == 'post') compId = 'limiter';
 
-    // A 路线：引擎分组件表优先。探针值只作独立校验，不覆盖这里的单源。
+    // 实测优先：脉冲探针成功后，measured 覆盖引擎表的 formula 值。
+    final m = _measuredLatencyMs[compId];
+    if (m != null) {
+      return (
+        ms: m,
+        measured: true,
+        estimated: false,
+        mode: LatencyMode.measured,
+      );
+    }
+
+    // 探测中优先于引擎表，给徽标真实的“测定中”反馈。
+    if (_probing.contains(compId)) {
+      return (
+        ms: 0.0,
+        measured: false,
+        estimated: false,
+        mode: LatencyMode.probing,
+      );
+    }
+
+    // 无实测时使用引擎分组件表（estimated fallback）。
     if (compId == 'bass_shaping') {
       final shelf = engineComponentLatencyMs['shelf'];
       final mono = engineComponentLatencyMs['bassmono'];
@@ -2337,27 +2360,6 @@ class AppModel extends ChangeNotifier {
         mode: LatencyMode.estimated,
       );
     }
-    // 1. 实测优先：若已真实完成脉冲探测，返回实测数据
-    final m = _measuredLatencyMs[compId];
-    if (m != null) {
-      return (
-        ms: m,
-        measured: true,
-        estimated: false,
-        mode: LatencyMode.measured,
-      );
-    }
-
-    // 2. 探测中
-    if (_probing.contains(compId)) {
-      return (
-        ms: 0.0,
-        measured: false,
-        estimated: false,
-        mode: LatencyMode.probing,
-      );
-    }
-
     // 3. 算法与参数实时精确推算（非硬编码常数，基于当前滑块/资源/模型计算）
     if (compId == 'convolver' &&
         convEnabled &&
@@ -2404,6 +2406,17 @@ class AppModel extends ChangeNotifier {
       estimated: false,
       mode: LatencyMode.unmeasured,
     );
+  }
+
+  /// 采样率/延迟相关配置变化后丢弃实测值，迫使下一次 UI 自动探针重测。
+  void invalidateMeasuredLatency(String compId) {
+    if (_measuredLatencyMs.remove(compId) != null) _notifyUi();
+  }
+
+  void invalidateAllMeasuredLatencies() {
+    if (_measuredLatencyMs.isEmpty) return;
+    _measuredLatencyMs.clear();
+    _notifyUi();
   }
 
   /// 该组件是否支持实测。
@@ -2581,6 +2594,7 @@ class AppModel extends ChangeNotifier {
     visualizerInnerBack.dispose();
     visualizerConfig.dispose();
     _headTracker.stop();
+    _hrtfImportGen++;
     _hrtfImportTimer?.cancel();
     window.visibleListenable.removeListener(_onWindowVisibilityChanged);
     _trayVisibilitySubscribed = false;

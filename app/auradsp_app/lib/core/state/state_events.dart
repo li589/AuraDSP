@@ -806,11 +806,12 @@ extension StateEvents on AppModel {
     // 不得改字段或提交待导入。无 gen 的旧回执按当前代际处理（兼容）。
     final gen = raw['gen'];
     if (gen is num && gen.toInt() != _hrtfUploadGen) return;
+    final ackGen = gen is num ? gen.toInt() : _hrtfUploadGen;
     final error = _hrtfErrorText(raw);
     if (error != null) {
       hrtfError = error;
       if (_pendingHrtfImport != null) {
-        failPendingHrtfImport();
+        failPendingHrtfImport(ackGen);
       } else {
         // 恢复路径被引擎拒绝：字段不得谎报已生效（保存文件保留，
         // 切回本地引擎后 replay 仍可恢复）。
@@ -823,7 +824,7 @@ extension StateEvents on AppModel {
       if (count is num) hrtfCount = count.toInt();
       final taps = raw['taps'];
       if (taps is num) hrtfTaps = taps.toInt();
-      commitPendingHrtfImport();
+      commitPendingHrtfImport(ackGen);
     }
     _notifyUi();
   }
@@ -2268,18 +2269,7 @@ void _onBackendStatus(Map raw) {
   /// 同组件重复请求重排到队尾；失败按有界次数重排。
   static const int _kLatencyProbeMaxRetries = 2;
 
-  /// 2026-12-21（A 路线）：手动刷新引擎分组件表（不跑脉冲探针）。
-  void requestEngineLatencyRefresh() {
-    send({'cmd': 'latencyRefresh'});
-  }
-
   Future<void> refreshComponentLatency(String compId) async {
-    if (hasEngineComponentLatency) {
-      _latencyRefreshTicks[compId] = DateTime.now().millisecondsSinceEpoch;
-      _notifyUi();
-      requestEngineLatencyRefresh();
-      return;
-    }
     // 同组件去重并重排到队尾（相撞的请求不丢，等当前这轮跑完一起收敛）。
     _latencyProbeQueue.removeWhere((e) => e.compId == compId);
     _latencyProbeQueue.add((compId: compId, attempt: 0));
@@ -2330,9 +2320,12 @@ void _onBackendStatus(Map raw) {
     // 开关设置（2026-12-04：否则刷新实测恒 0.0ms，与标称 1.5ms 打架）。
     final isHaas = compId == 'haas';
     final isLimiter = compId == 'limiter' || compId == 'post';
+    final isComp = compId == 'comp';
     final probeArg = isHaas
         ? haasDelayMs
-        : (isLimiter ? (limiterLookahead ? 1.5 : 0.0) : 0.0);
+        : (isLimiter
+            ? (limiterLookahead ? 1.5 : 0.0)
+            : (isComp ? compTfresolution.toDouble() : 0.0));
     final probeChannels = effectiveChannelCount;
     final probeMode = channelsMode;
     final probeBinaural = spatialBinauralActive;
@@ -2413,10 +2406,6 @@ void _onBackendStatus(Map raw) {
 
   /// 统一延迟测量主干路径：异步测试所有已启用的效果器组件并反哺刷新全链路总延迟
   Future<void> refreshAllComponentLatencies() async {
-    if (hasEngineComponentLatency) {
-      requestEngineLatencyRefresh();
-      return;
-    }
     final activeTargets = <String>[];
     for (final id in kLatencyProbeIds) {
       if (isStageEnabled(id) ||
