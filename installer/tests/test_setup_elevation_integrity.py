@@ -543,13 +543,20 @@ def run_case(harness: Path, root: Path, expected: str,
 
 
 def _run_uninstall_argument_matrix(harness: Path, work: Path) -> None:
-    """finding-21：非 uninstall.exe 文件名也必须识别全部卸载入口。"""
+    """finding-21：非 uninstall.exe 文件名也必须识别全部卸载入口。
+
+    L-15（2026-12-20）：本地判定为卸载时，交给向导的命令行必须含且仅含一对
+    精确的 `--mode uninstall`——旧实现「命令行已有 --mode 就不补」留下两处
+    分脑（uninstall.exe 配 --mode install；`--mode --uninstall` 被向导当作
+    --mode 的值吞掉），bootstrapper 走卸载保护清单而向导进安装流程。
+    """
     print("== bootstrapper 卸载参数矩阵（direct / elevated-resume）==")
     cases = [
         ("--uninstall", "uninstall 开关"),
         ("--mode uninstall", "--mode uninstall"),
         ("--auto-uninstall", "--auto-uninstall"),
         ("--uninstall --mode install", "卸载信号 + 显式 install mode"),
+        ("--mode --uninstall", "--mode 后紧跟 --uninstall（向导解析会吞掉它）"),
     ]
     for channel in ("direct", "resume"):
         for argument, label in cases:
@@ -563,18 +570,43 @@ def _run_uninstall_argument_matrix(harness: Path, work: Path) -> None:
                     harness, root, sha,
                     direct="install" if channel == "direct" else None,
                     extra_args=argument)
-                expected_mode_count = (
-                    0 if "--mode install" in argument else 1)
                 valid = (
                     r.returncode == 0 and "LAUNCHED=1" in r.stdout
-                    and r.stdout.count("--mode uninstall") == expected_mode_count
+                    and r.stdout.count("--mode uninstall") == 1
                     and "--uninstall-dir" in r.stdout
                     and f'--uninstall-dir "{root}"' in r.stdout
                     and "Cannot protect the elevated uninstall manifest"
                     not in r.stdout
                 )
-                check(f"{channel}: {label} -> 卸载/保护清单", valid,
-                      r.stdout.strip())
+                check(f"{channel}: {label} -> 卸载/保护清单 + 向导侧同一结论",
+                      valid, r.stdout.strip())
+
+        # L-15 冲突组合：uninstall.exe 基名 + 显式 `--mode install`。
+        # 旧实现因 modeArgumentPresent 不补 --mode uninstall，向导会进安装。
+        with tempfile.TemporaryDirectory(dir=work) as td:
+            root = Path(td)
+            setup, sha, _off, _len = make_case(root)
+            uninstall = root / "uninstall.exe"
+            setup.rename(uninstall)
+            (root / "install_manifest.json").write_text(
+                '{"version":"1.0.0","installDir":"C:\\\\AuraDSP"}',
+                encoding="utf-8")
+            r = run_case(
+                harness, root, sha, setup_path=uninstall,
+                direct="install" if channel == "direct" else None,
+                extra_args="--mode install")
+            # resume 通道只转发允许清单，`--mode install` 本就不会到达向导。
+            raw_mode_kept = ("--mode install" in r.stdout
+                             if channel == "direct"
+                             else "--mode install" not in r.stdout)
+            valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
+                     and r.stdout.count("--mode uninstall") == 1
+                     and raw_mode_kept
+                     and f'--uninstall-dir "{root}"' in r.stdout
+                     and "Cannot protect the elevated uninstall manifest"
+                     not in r.stdout)
+            check(f"{channel}: uninstall.exe --mode install -> 仍按卸载并强制 "
+                  "--mode uninstall", valid, r.stdout.strip())
 
         with tempfile.TemporaryDirectory(dir=work) as td:
             root = Path(td)
