@@ -104,6 +104,8 @@ double _magAt(double b0, double b1, double b2, double a1, double a2, double w) {
 }
 
 /// 一段滤波器在频率 [f] 处的幅值（线性）。参数钳位与引擎 dyneq_process 同域。
+///
+/// 静态路径传 gain（钳 [-12, 12]）；动态路径传 gain - range（钳 [-36, 12]）。
 double _bandMag(
     DyneqBandKind kind, double freq, double q, double gdb, double f, double fs) {
   final fMin = kind == DyneqBandKind.lowShelf
@@ -116,7 +118,12 @@ double _bandMag(
   if (f0 > fs * 0.49) f0 = fs * 0.49;
   final isBell = kind == DyneqBandKind.bell;
   final qq = _clamp(q, isBell ? 0.3 : 0.5, isBell ? 10.0 : 2.0);
-  final g = _clamp(gdb, -12.0, 12.0);
+  // 系数输入域与引擎 dyneq_process 同域（Codex 评审 P2 订正：旧实现把动态分支
+  // 也钳到 [-12, 12]，大 range 时画出的动态曲线比引擎实际衰减浅）：
+  //   引擎先钳 gain ∈ [-12, 12]、range ∈ [0, 24]，再用 g - range 算动态路径系数
+  //   （→ 可低至 -36 dB，不再二次钳位）。调用方负责先把 gain 钳到 [-12, 12]；
+  //   这里只守系数输入的绝对边界 [-36, 12]。
+  final g = _clamp(gdb, -36.0, 12.0);
   final (b0, b1, b2, a1, a2) = _coeffs(kind, f0, fs, qq, g);
   return _magAt(b0, b1, b2, a1, a2, 2.0 * math.pi * f / fs);
 }
@@ -126,7 +133,8 @@ double _db(double mag) => 20.0 * math.log(mag) / math.ln10;
 /// 静态响应（over = 0）：该段在 [gain] 下的幅频，dB。关闭的段恒为 0 dB。
 double dyneqBandStaticDb(DyneqBand band, double f, double fs) {
   if (!band.on) return 0.0;
-  return _db(_bandMag(band.kind, band.freq, band.q, band.gain, f, fs));
+  return _db(_bandMag(
+      band.kind, band.freq, band.q, _clamp(band.gain, -12.0, 12.0), f, fs));
 }
 
 /// 动态响应：满刻度信号下该段的输出幅频，dB。关闭的段恒为 0 dB。
@@ -134,8 +142,10 @@ double dyneqBandDynamicDb(DyneqBand band, double f, double fs) {
   if (!band.on) return 0.0;
   final over = dyneqEngagementOver(band.threshold);
   if (over <= 0.0) return dyneqBandStaticDb(band, f, fs);
-  final base = _bandMag(band.kind, band.freq, band.q, band.gain, f, fs);
+  final g = _clamp(band.gain, -12.0, 12.0);
+  final base = _bandMag(band.kind, band.freq, band.q, g, f, fs);
+  // 引擎动态路径：g（已钳）− range（已钳 [0,24]），不再对差值二次钳位。
   final dyn = _bandMag(
-      band.kind, band.freq, band.q, band.gain - _clamp(band.range, 0.0, 24.0), f, fs);
+      band.kind, band.freq, band.q, g - _clamp(band.range, 0.0, 24.0), f, fs);
   return _db(base + over * (dyn - base));
 }

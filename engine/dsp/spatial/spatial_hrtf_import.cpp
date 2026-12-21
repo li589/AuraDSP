@@ -34,7 +34,17 @@ inline uint64_t pack_hrtf_meta(int count, int taps, int rate) {
            (static_cast<uint64_t>(rate) << 16);
 }
 
-/* RV18-ENG-19：inflight 自愈出口（只由控制线程在 ctrl_mutex 下调用）。
+/* RV18-ENG-19（2026-12-21）+ Codex 评审 P2 订正（2026-12-21）：
+ * inflight 是**拷贝者的所有权标志**，超时不得撤销在途拷贝者的所有权。
+ *
+ * 旧实现在超过 kHrtfInflightStuckMs 后 CAS 归零「自愈」。但若 RT 线程在拷贝
+ * 期间被挂起超过阈值，控制侧会以为「没人拷贝」而写 staging（hrtf_stage_* 是
+ * 普通 float 数组，非原子），与仍在读的拷贝者构成数据竞争 → HRTF 可能被写坏。
+ * 超时无法证明拷贝者已退出，因此**只留痕、继续拒绝写 staging**。
+ *
+ * 拷贝者的作用域守卫（InflightGuard）保证正常退出必然归零，故「卡死」只可能
+ * 意味着 RT 线程仍停在拷贝里——此时引擎本身已停摆，继续拒绝是正确行为；
+ * 拷贝者退出后标志自然归零，下一次导入即可通过。
  * 返回 true = 仍在拷贝、调用方按 E_STATE 处理。 */
 bool hrtf_inflight_busy(auradsp_handle h) {
     if (h->hrtf_commit_inflight.load(std::memory_order_acquire) == 0) {
@@ -48,15 +58,13 @@ bool hrtf_inflight_busy(auradsp_handle h) {
         return true;
     }
     if (now >= since && now - since < auradsp_handle_s::kHrtfInflightStuckMs) return true;
-    int expected = 1;
-    if (h->hrtf_commit_inflight.compare_exchange_strong(
-            expected, 0, std::memory_order_acq_rel)) {
-        /* R4 登记纪律：token 必须在 kEngineReasonTokens 白名单内（三方同源）。
-         * 自愈留痕属内部诊断，复用既有 'internal'，不再新增 token。 */
-        set_error(h, "hrtf: internal (stuck commit-inflight cleared)");
-    }
-    h->hrtf_inflight_since_ms.store(0, std::memory_order_relaxed);
-    return h->hrtf_commit_inflight.load(std::memory_order_acquire) != 0;
+    /* 超时：只留痕，不撤销所有权（见上方注释）。
+     * R4 登记纪律：token 必须在 kEngineReasonTokens 白名单内（三方同源）。
+     * 自愈留痕属内部诊断，复用既有 'internal'，不再新增 token。
+     * 起点重置 → 诊断按阈值周期节流，不逐次刷屏。 */
+    set_error(h, "hrtf: internal (stuck commit-inflight; staging write refused)");
+    h->hrtf_inflight_since_ms.store(now != 0 ? now : 1, std::memory_order_relaxed);
+    return true;
 }
 }  // namespace
 
@@ -173,7 +181,8 @@ extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
         return AURADSP_E_PARAM;
     /* 2026-12-18（H-2）：提交未消费（commit_req）或 RT 正在拷贝（inflight）
      * 时都拒绝，避免控制线程与 RT 同时读写 staging。
-     * RV18-ENG-19：inflight 另有自愈出口（见 hrtf_inflight_busy）。 */
+     * RV18-ENG-19 + 评审订正：inflight 超时只记诊断、继续拒绝写 staging（不撤销
+     * 拷贝者所有权，见 hrtf_inflight_busy）。 */
     if (h->hrtf_commit_req.load(std::memory_order_acquire) ||
         hrtf_inflight_busy(h))
         return AURADSP_E_STATE;
@@ -221,7 +230,7 @@ extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
 extern "C" int auradsp_hrtf_clear(auradsp_handle h) {
     if (!h) return AURADSP_E_PARAM;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);  // RV18-ENG-04
-    /* RV18-ENG-19：clear 也走自愈出口，卡死的 inflight 不至于连清除都做不了。 */
+    /* RV18-ENG-19：clear 也观测 inflight 起点（供诊断计时）；超时不撤销所有权。 */
     hrtf_inflight_busy(h);
     // 取消尚未被音频线程消费的提交，避免“刚 import 又 clear”时旧 profile
     // 在 clear 之后被换入。

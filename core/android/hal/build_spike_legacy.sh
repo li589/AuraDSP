@@ -35,7 +35,9 @@ REG="$(cygpath -u "$REG_W")"
 CORE="$(cygpath -u "$CORE_W")"
 
 # 工具链路径来自仓库根 toolchain.json（ENVCFG-1：换机器只改那一个文件）
-REPO_ROOT="$(cd "$CORE/.." && pwd)"
+# CORE 是 <repo>/core/android，仓库根在它的上两级（Codex 评审 P2：原写 $CORE/..
+# 只到 <repo>/core，找不到 tools/lib/toolchain.py，配了 android.ndk_root 也会报未配置）
+REPO_ROOT="$(cd "$CORE/../.." && pwd)"
 if [ -f "$REPO_ROOT/tools/lib/toolchain.py" ]; then
     for _py in python3 python; do
         if command -v "$_py" >/dev/null 2>&1; then

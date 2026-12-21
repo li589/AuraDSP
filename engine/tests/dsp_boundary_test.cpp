@@ -1663,8 +1663,10 @@ int RunBatchFGuards() {
                   "ENG-19 info is served from the atomic meta triple");
             h->hrtf_active_count.store(2, std::memory_order_relaxed);
 
-            /* inflight 卡死：第一次看到只记起点（仍拒绝），超过阈值后强制
-             * 归零自愈并留痕；此前没有出口，二次导入恒 E_STATE。 */
+            /* inflight 卡死：**所有权不得被超时撤销**——撤销会让控制侧与仍在
+             * 拷贝的 RT 线程并发写/读同一组 staging float（Codex 评审 P2，
+             * 2026-12-21）。超时只留痕并继续拒绝写 staging；拷贝者退出后
+             * 作用域守卫自然归零，导入即可恢复。 */
             h->hrtf_commit_inflight.store(1, std::memory_order_relaxed);
             h->hrtf_inflight_since_ms.store(0, std::memory_order_relaxed);
             Check(load() == AURADSP_E_STATE,
@@ -1674,12 +1676,12 @@ int RunBatchFGuards() {
             const uint64_t now = auradsp::platform::now_ms();
             h->hrtf_inflight_since_ms.store(
                 now > 6000 ? now - 6000 : 1, std::memory_order_relaxed);
-            Check(load() == AURADSP_OK,
-                  "ENG-19 stuck inflight self-heals after the threshold");
-            Check(h->hrtf_commit_inflight.load(std::memory_order_relaxed) == 0,
-                  "ENG-19 inflight cleared after self-heal");
+            Check(load() == AURADSP_E_STATE,
+                  "ENG-19 stuck inflight keeps refusing (ownership not revoked)");
+            Check(h->hrtf_commit_inflight.load(std::memory_order_relaxed) == 1,
+                  "ENG-19 stuck inflight ownership stays with the copier");
             Check(std::strstr(h->last_error, "stuck commit-inflight") != nullptr,
-                  "ENG-19 self-heal leaves a diagnostic");
+                  "ENG-19 stuck inflight leaves a diagnostic");
 
             /* 正常 inflight 窗口内（刚置位）不会误伤。 */
             h->hrtf_commit_inflight.store(1, std::memory_order_relaxed);

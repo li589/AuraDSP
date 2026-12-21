@@ -157,6 +157,24 @@ void main() {
       }
     });
 
+    test('大 range 的动态曲线不被 -12 dB 截断（与引擎 g - range 一致，Codex 评审 P2）', () {
+      // 引擎：g=0、range=24 → 动态路径系数按 -24 dB 算；threshold=-60 → over=0.999。
+      final b = _band(DyneqBandKind.bell,
+          freq: 1000, q: 1, gain: 0, range: 24, threshold: -60);
+      final dyn = dyneqBandDynamicDb(b, 1000, _fs);
+      expect(dyn, lessThan(-20.0),
+          reason: '旧实现钳到 -12 dB 会画出 -12（比引擎实际衰减浅一倍）');
+      // 线性幅度交叉：1 + 0.999 * (10^(-24/20) - 1) → 约 -23.87 dB
+      expect(dyn, closeTo(-23.87, 0.05));
+      // 同样输入下静态路径仍是 gain（0 dB）。
+      expect(dyneqBandStaticDb(b, 1000, _fs), closeTo(0, 1e-6));
+    });
+
+    test('静态路径的 gain 仍按引擎参数域钳到 [-12, 12]', () {
+      final b = _band(DyneqBandKind.bell, freq: 1000, q: 1, gain: -24);
+      expect(dyneqBandStaticDb(b, 1000, _fs), closeTo(-12, 1e-3));
+    });
+
     test('range = 0 时动态曲线与静态曲线重合，与阈值无关', () {
       for (final thr in [-60.0, -6.0, 0.0]) {
         final b = _band(DyneqBandKind.lowShelf,
