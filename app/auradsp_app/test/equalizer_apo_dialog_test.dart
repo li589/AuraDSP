@@ -110,11 +110,13 @@ void main() {
   });
 
   testWidgets('多条错误先展开全部，再点一次才定位', (tester) async {
+    // 两条独立的坏行（第 2、3 行）——作用域指令在 2026-12-21 新口径下只记一条
+    // issue（丢弃区间另行登记），故此处用两条坏行验证「展开全部」。
     await _openDialog(
       tester,
       'Filter 1: ON PK Fc 100 Hz Gain 1 dB Q 1.41\n'
-      'Device: X\n'
-      'Filter 2: ON PK Fc 200 Hz Gain 1 dB Q 1.41\n',
+      'Filter 2: ON PK Fc abc Hz Gain 1 dB Q 1.41\n'
+      'Filter 3: ON PK Fc 200 Hz Gain 1 dB Q xyz\n',
     );
     expect(find.textContaining('第 3 行'), findsNothing,
         reason: '折叠时只显示第一条（第 2 行）');

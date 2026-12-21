@@ -2,14 +2,15 @@
  * equalizer_apo_parser.dart — EqualizerAPO / Peace TXT 纯 Dart 规范解析器
  *
  * 遵循 Clean-Room 原则自研实现，解析 Equalizer APO / Peace 生成的 .txt 均衡配置文件：
- * - Channel: all / L / R 路由指令（其余声道段整段跳过，不回退成 all）
- * - Preamp: -X.X dB 前级增益（支持全局与单通道）
+ * - Channel: all / L / R / C / LFE / RL / RR / SL / SR 路由指令（未知标识符整段跳过）
+ * - Preamp: -X.X dB 前级增益（全局 all + 单声道）
  * - Filter [N]: ON/OFF [PK|LSC|HSC|LP|HP|BP|NO] Fc [Freq] Hz [Gain [Gain] dB] [Q [Q]]
- *   滤波器参数按键值对解析（顺序无关，按类型取缺省值）
- * - Device: / Include: / Copy: 在此无法求值 → 其后内容不导入
+ * - Device: / Include: / Copy: 不受支持 → 处置策略由 [ApoDirectivePolicy] 决定
  *
- * 导入口径是失败关闭（2026-12-19，APP1-12 / 13 / 41）：拿不准的行宁可跳过并
- * 逐条记 issue，不把不确定的滤波器串到 L/R 上。数值合法域见 [EqualizerApoParser]。
+ * 导入口径（2026-12-21 owner 裁定，ADR-016）：拿不准的行宁可跳过并逐条记 issue；
+ * 作用域指令由调用方选策略（丢弃之后内容 / 丢弃作用域内容 / 无视限定词）；
+ * 多声道配置由生成器转成多声道脚本（`liveprog.mc`）。
+ * 数值合法域见 [EqualizerApoParser]。
  */
 
 /// 滤波器类型
@@ -50,58 +51,153 @@ enum ApoFilterType {
       };
 }
 
-/// 声道目标
-enum ApoTargetChannel {
-  all('all', 'L + R (All Channels)'),
-  left('L', 'Left Channel'),
-  right('R', 'Right Channel');
+/// APO 声道标识符 → 引擎多声道槽的语义集合。
+///
+/// 缓冲序映射见《EEL 多声道脚本级实施方案》§2.2：2ch FL/FR；4ch FL/FR/BL/BR；
+/// 6ch FL/FR/C/LFE/SL/SR；8ch FL/FR/C/LFE/SL/SR/BL/BR。
+enum ApoChannel {
+  left('L', 'Left'),
+  right('R', 'Right'),
+  center('C', 'Center'),
+  lfe('LFE', 'Subwoofer'),
+  rearLeft('RL', 'Rear Left'),
+  rearRight('RR', 'Rear Right'),
+  sideLeft('SL', 'Side Left'),
+  sideRight('SR', 'Side Right');
 
-  final String id;
-  final String label;
-  const ApoTargetChannel(this.id, this.label);
+  /// APO 配置文件里的标识符（官方大小写）。
+  final String code;
 
-  /// 解析单个声道 token；L / R / ALL 之外返回 null。
-  static ApoTargetChannel? fromString(String raw) {
-    final s = raw.trim().toUpperCase();
-    if (s == 'L' || s == 'LEFT') return ApoTargetChannel.left;
-    if (s == 'R' || s == 'RIGHT') return ApoTargetChannel.right;
-    if (s == 'ALL') return ApoTargetChannel.all;
-    return null;
-  }
+  /// 界面显示名。
+  final String displayName;
 
-  /// 解析 `Channel:` 的目标集合（空白或逗号分隔）。
+  const ApoChannel(this.code, this.displayName);
+
+  /// 解析单个标识符；不认识返回 null（调用方必须跳过该段，不得猜测）。
   ///
-  /// 仅当集合是 ALL 或 ⊆ {L, R} 时返回目标（同时含 L 与 R 等价 all）；
-  /// 含其它声道（C / SUB / RL / SL …）或为空时返回 null——调用方必须跳过
-  /// 该段，不得归入 all（APP1-12：`RL RR` 曾因同时含 L、R 被判成 all）。
-  static ApoTargetChannel? parseTargets(String raw) {
-    final tokens = raw.split(RegExp(r'[\s,]+')).where((t) => t.isNotEmpty);
-    var sawAll = false;
-    var sawLeft = false;
-    var sawRight = false;
-    for (final token in tokens) {
-      switch (fromString(token)) {
-        case ApoTargetChannel.all:
-          sawAll = true;
-        case ApoTargetChannel.left:
-          sawLeft = true;
-        case ApoTargetChannel.right:
-          sawRight = true;
-        case null:
-          return null;
-      }
+  /// 官方标识符见 Equalizer APO 配置参考的 Channel 表：L / R / C / LFE / RL / RR /
+  /// RC / SL / SR。RC（后中置）在本仓引擎布局里没有对应槽位 → 不支持。
+  static ApoChannel? fromToken(String raw) {
+    switch (raw.trim().toUpperCase()) {
+      case 'L':
+      case 'LEFT':
+        return ApoChannel.left;
+      case 'R':
+      case 'RIGHT':
+        return ApoChannel.right;
+      case 'C':
+      case 'CENTER':
+        return ApoChannel.center;
+      case 'LFE':
+        return ApoChannel.lfe;
+      case 'RL':
+        return ApoChannel.rearLeft;
+      case 'RR':
+        return ApoChannel.rearRight;
+      case 'SL':
+        return ApoChannel.sideLeft;
+      case 'SR':
+        return ApoChannel.sideRight;
+      default:
+        return null;
     }
-    if (sawAll) {
-      return (sawLeft || sawRight) ? null : ApoTargetChannel.all;
-    }
-    if (sawLeft && sawRight) return ApoTargetChannel.all;
-    if (sawLeft) return ApoTargetChannel.left;
-    if (sawRight) return ApoTargetChannel.right;
-    return null;
   }
+
+  /// 是否为立体声脚本级可表达的声道（L / R）。
+  bool get isStereo => this == ApoChannel.left || this == ApoChannel.right;
 }
 
-/// 单个解析出的滤波器定义
+/// 不受支持的作用域指令的处置策略（2026-12-21 owner 裁定，ADR-016 §决策 2）。
+enum ApoDirectivePolicy {
+  /// 丢弃之后内容：从第一条不受支持指令起，到文件末尾全部不导入（失败关闭默认）。
+  dropAfter,
+
+  /// 丢弃作用域内容：只丢弃该指令自身作用域内的内容，其余照常导入。
+  ///
+  /// `Device:` 的作用域延伸到下一条 `Device:`（或文件末尾）——APO 的设备作用域
+  /// 是顺序的、不可求值，故设备作用域内的内容整体丢弃；`Include:` / `Copy:` 的
+  /// 作用域只剩本行（被引用文件不可得 / 拷贝运算不可求值），等价于跳过该行。
+  dropScope,
+
+  /// 无视限定词：该指令行忽略，后续内容继续导入。
+  ignore,
+}
+
+/// 解析问题的类别（供界面区分「拒收」与「跳过」，以及行内着色分级）。
+enum ApoIssueKind {
+  /// 语法不合法（Channel 空值、Filter 畸形、参数值读不出等）。
+  malformedSyntax,
+
+  /// 数值超出合法域（Fc / Q / Gain）——该行被拒收。
+  outOfRange,
+
+  /// 不认识的滤波器类型——该行被拒收（不默认成 PK）。
+  unknownFilterType,
+
+  /// 不认识的滤波器参数——该行被拒收。
+  unknownParameter,
+
+  /// 不支持的声道标识符 / 声道号——该段被跳过。
+  unsupportedChannel,
+
+  /// 不受支持的指令（Device / Include / Copy）——按策略处置。
+  unsupportedDirective,
+
+  /// 因策略或作用域被跳过。
+  skippedByPolicy,
+
+  /// 完全不认识的指令。
+  unknownDirective,
+}
+
+/// 一条解析问题（带行号，可回跳定位）。
+class ApoParseIssue {
+  final int line;
+  final String rawText;
+  final String message;
+  final ApoIssueKind kind;
+
+  const ApoParseIssue({
+    required this.line,
+    required this.rawText,
+    required this.message,
+    required this.kind,
+  });
+
+  @override
+  String toString() => 'Line $line: $message ("$rawText")';
+}
+
+/// 一条不受支持的指令的命中位置（供界面列出）。
+class ApoDirectiveHit {
+  final int line;
+  final String name;
+  final String rawText;
+
+  const ApoDirectiveHit({
+    required this.line,
+    required this.name,
+    required this.rawText,
+  });
+
+  @override
+  String toString() => 'Line $line: $name';
+}
+
+/// 一段被丢弃的行区间（1-based，闭区间），供界面显示策略后果。
+class ApoLineRange {
+  final int start;
+  final int end;
+
+  const ApoLineRange(this.start, this.end);
+
+  bool get isSingle => start == end;
+
+  @override
+  String toString() => isSingle ? '$start' : '$start-$end';
+}
+
+/// 单个解析出的滤波器定义。
 class ApoFilter {
   final int index;
   final bool enabled;
@@ -109,7 +205,14 @@ class ApoFilter {
   final double freq;
   final double gainDb;
   final double q;
-  final ApoTargetChannel channel;
+
+  /// 是否来自 `Channel: all`——语义是「当前布局的全部声道」（立体声 = L/R，
+  /// 多声道 = 8 槽），与显式列出的声道集合不同。
+  final bool allChannels;
+
+  /// 显式声道集合（`allChannels` 为真时为空集）。
+  final Set<ApoChannel> channels;
+
   final String rawText;
 
   const ApoFilter({
@@ -119,9 +222,17 @@ class ApoFilter {
     required this.freq,
     required this.gainDb,
     required this.q,
-    required this.channel,
+    required this.allChannels,
+    required this.channels,
     required this.rawText,
   });
+
+  /// 该滤波器是否作用于声道 [c]。
+  bool appliesTo(ApoChannel c) => allChannels || channels.contains(c);
+
+  /// 是否为立体声脚本级可表达（只涉及 L / R）。
+  bool get isStereoOnly =>
+      allChannels || channels.every((c) => c.isStereo);
 
   /// 数值可用于生成 RBJ 系数：全部有限且 Fc > 0、Q > 0。
   ///
@@ -132,78 +243,113 @@ class ApoFilter {
 
   @override
   String toString() =>
-      'ApoFilter#$index[$channel, $type, Fc=${freq}Hz, Gain=${gainDb}dB, Q=$q, on=$enabled]';
+      'ApoFilter#$index[$channels, $type, Fc=${freq}Hz, Gain=${gainDb}dB, Q=$q, on=$enabled]';
 }
 
-/// 解析异常或警告
-class ApoParseIssue {
-  final int line;
-  final String rawText;
-  final String message;
-
-  const ApoParseIssue({
-    required this.line,
-    required this.rawText,
-    required this.message,
-  });
-
-  @override
-  String toString() => 'Line $line: $message ("$rawText")';
-}
-
-/// 完整解析结果
+/// 完整解析结果。
 class ApoConfiguration {
+  /// `Channel: all` 段的前级增益（dB 和）。
   final double globalPreamp;
-  final double leftPreamp;
-  final double rightPreamp;
+
+  /// 单声道段的前级增益（dB 和，按声道）。
+  final Map<ApoChannel, double> channelPreamp;
+
   final List<ApoFilter> filters;
   final List<ApoParseIssue> issues;
 
+  /// 因策略 / 作用域被丢弃的行区间。
+  final List<ApoLineRange> droppedRanges;
+
   const ApoConfiguration({
     this.globalPreamp = 0.0,
-    this.leftPreamp = 0.0,
-    this.rightPreamp = 0.0,
+    this.channelPreamp = const {},
     this.filters = const [],
     this.issues = const [],
+    this.droppedRanges = const [],
   });
 
   /// 是否包含解析异常
   bool get hasIssues => issues.isNotEmpty;
 
-  /// 左右声道是否包含独立的非全声道配置
+  /// 是否有单声道差异（单声道前级或单声道滤波器）。
   bool get hasStereoDifference {
-    if (leftPreamp != rightPreamp) return true;
-    for (final f in filters) {
-      if (f.channel != ApoTargetChannel.all) return true;
+    if (channelPreamp.isNotEmpty) return true;
+    for (final f in activeFilters) {
+      if (!f.allChannels) return true;
     }
     return false;
   }
 
-  /// 有效激活的全局/立体声滤波器
-  List<ApoFilter> get activeFilters => filters.where((f) => f.enabled).toList();
+  /// 有效激活的滤波器
+  List<ApoFilter> get activeFilters =>
+      filters.where((f) => f.enabled).toList();
 
-  List<ApoFilter> get globalFilters =>
-      filters.where((f) => f.enabled && f.channel == ApoTargetChannel.all).toList();
+  /// 是否需要多声道脚本（出现 L / R 之外的声道）。
+  ///
+  /// 多声道脚本级由 `liveprog.mc` 承载（spl0..spl7 + num_ch）；
+  /// 只要出现 C / LFE / RL / RR / SL / SR，就必须走那条路。
+  bool get requiresMultichannel {
+    for (final f in activeFilters) {
+      if (!f.isStereoOnly) return true;
+    }
+    for (final c in channelPreamp.keys) {
+      if (!c.isStereo) return true;
+    }
+    return false;
+  }
 
-  List<ApoFilter> get leftFilters =>
-      filters.where((f) => f.enabled && f.channel == ApoTargetChannel.left).toList();
+  /// 声道 [c] 的总前级增益（dB）：全局 + 该声道专属。
+  double preampFor(ApoChannel c) =>
+      globalPreamp + (channelPreamp[c] ?? 0.0);
 
-  List<ApoFilter> get rightFilters =>
-      filters.where((f) => f.enabled && f.channel == ApoTargetChannel.right).toList();
+  /// 兼容 getter：左声道专属前级（不含全局部分）。
+  double get leftPreamp => channelPreamp[ApoChannel.left] ?? 0.0;
+
+  /// 兼容 getter：右声道专属前级（不含全局部分）。
+  double get rightPreamp => channelPreamp[ApoChannel.right] ?? 0.0;
+
+  /// 兼容 getter：`Channel: all` 的滤波器（立体声路径按「全部声道」处理）。
+  List<ApoFilter> get globalFilters => filters
+      .where((f) => f.enabled && f.allChannels)
+      .toList();
+
+  /// 兼容 getter：只作用于左声道的滤波器。
+  List<ApoFilter> get leftFilters => filters
+      .where(
+        (f) =>
+            f.enabled &&
+            !f.allChannels &&
+            f.channels.length == 1 &&
+            f.channels.contains(ApoChannel.left),
+      )
+      .toList();
+
+  /// 兼容 getter：只作用于右声道的滤波器。
+  List<ApoFilter> get rightFilters => filters
+      .where(
+        (f) =>
+            f.enabled &&
+            !f.allChannels &&
+            f.channels.length == 1 &&
+            f.channels.contains(ApoChannel.right),
+      )
+      .toList();
 }
 
-/// 作用域状态（失败关闭）。
+/// 解析作用域状态（失败关闭的内部状态机）。
 enum _Scope {
   /// 正常导入。
   open,
 
-  /// 当前 `Channel:` 段含 L/R 以外的声道：段内 Preamp / Filter 跳过，
+  /// 当前 `Channel:` 段含不认识的声道标识符：段内 Preamp / Filter 跳过，
   /// 直到下一条 `Channel:`。
   unsupportedChannels,
 
-  /// 遇到无法求值的 `Device:` / `Include:` / `Copy:`：其后全部跳过到文件
-  /// 末尾。`Channel:` 不能解除——这些指令的作用域跨越声道段。
-  unevaluable,
+  /// dropAfter：其后全部内容丢弃到文件末尾。
+  dropRest,
+
+  /// dropScope：处于被丢弃的 `Device:` 作用域内。
+  dropDeviceScope,
 }
 
 /// EqualizerAPO 纯 Dart 语法解析引擎
@@ -221,8 +367,8 @@ class EqualizerApoParser {
   /// 省略 Q 时的取值（RBJ Cookbook 的 Butterworth 值）。
   static const double defaultQ = 0.707;
 
-  // 正则：Channel: all / Channel: L / Channel: R / Channel: L R
-  // 目标集合原样取出，由 ApoTargetChannel.parseTargets 判定。
+  // 正则：Channel: all / Channel: L / Channel: L C / Channel: 1 2
+  // 目标集合原样取出，由 [_parseChannelSet] 判定。
   static final RegExp _channelRegex = RegExp(
     r'^Channel:\s*(.*)$',
     caseSensitive: false,
@@ -267,22 +413,68 @@ class EqualizerApoParser {
     'Trigger',
   ];
 
+  /// 扫描文本里全部不受支持的作用域指令（不论当前策略）——界面据此列出
+  /// 「Device:（第 3 行）」之类的清单。
+  static List<ApoDirectiveHit> scanDirectives(String content) {
+    final hits = <ApoDirectiveHit>[];
+    final lines = content.split(RegExp(r'\r?\n'));
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i].trim();
+      if (line.isEmpty || line.startsWith('#') || line.startsWith(';')) {
+        continue;
+      }
+      final name = _directiveOf(line, _scopeDirectives);
+      if (name != null) {
+        hits.add(
+          ApoDirectiveHit(line: i + 1, name: name, rawText: line),
+        );
+      }
+    }
+    return hits;
+  }
+
   /// 解析 EqualizerAPO 配置字符串
-  static ApoConfiguration parse(String content) {
+  static ApoConfiguration parse(
+    String content, {
+    ApoDirectivePolicy directivePolicy = ApoDirectivePolicy.dropAfter,
+  }) {
     var globalPreamp = 0.0;
-    var leftPreamp = 0.0;
-    var rightPreamp = 0.0;
+    final channelPreamp = <ApoChannel, double>{};
     final filters = <ApoFilter>[];
     final issues = <ApoParseIssue>[];
+    final dropped = <ApoLineRange>[];
 
-    var currentChannel = ApoTargetChannel.all;
+    var allChannels = true;
+    var currentChannels = <ApoChannel>{};
     var scope = _Scope.open;
+    var dropStart = 0;
+
     final lines = content.split(RegExp(r'\r?\n'));
     var autoIndex = 1;
 
-    void addIssue(int lineNum, String line, String message) => issues.add(
-          ApoParseIssue(line: lineNum, rawText: line, message: message),
-        );
+    void addIssue(
+      int lineNum,
+      String line,
+      String message, [
+      ApoIssueKind kind = ApoIssueKind.malformedSyntax,
+    ]) {
+      issues.add(
+        ApoParseIssue(
+          line: lineNum,
+          rawText: line,
+          message: message,
+          kind: kind,
+        ),
+      );
+    }
+
+    /// 结束当前被丢弃的行区间（[start, end] 闭区间）。
+    void closeDrop(int end) {
+      if (dropStart > 0 && end >= dropStart) {
+        dropped.add(ApoLineRange(dropStart, end));
+      }
+      dropStart = 0;
+    }
 
     for (var i = 0; i < lines.length; i++) {
       final lineNum = i + 1;
@@ -292,39 +484,103 @@ class EqualizerApoParser {
         continue;
       }
 
+      // 0. dropAfter：已整段丢弃，后续行不再逐条记 issue（否则长文件刷屏）。
+      if (scope == _Scope.dropRest) {
+        continue;
+      }
+
       // 1. 声道路由行
       final chMatch = _channelRegex.firstMatch(line);
       if (chMatch != null) {
         final raw = chMatch.group(1)!.trim();
-        final target = ApoTargetChannel.parseTargets(raw);
+        if (scope == _Scope.dropDeviceScope) {
+          // 设备作用域内的 Channel: 行随作用域一起丢弃。
+          continue;
+        }
+        final parsed = _parseChannelSet(raw);
         if (raw.isEmpty) {
           addIssue(lineNum, line, 'Malformed channel syntax');
-        } else if (target == null) {
+        } else if (parsed == null) {
           scope = _Scope.unsupportedChannels;
           addIssue(
             lineNum,
             line,
             'Unsupported channel target "$raw" '
-            '(only all / L / R are imported): this section was skipped',
+            '(only L / R / C / LFE / RL / RR / SL / SR / all are imported): '
+            'this section was skipped',
+            ApoIssueKind.unsupportedChannel,
           );
-        } else if (scope != _Scope.unevaluable) {
-          currentChannel = target;
+        } else {
+          allChannels = parsed.allChannels;
+          currentChannels = parsed.channels;
           scope = _Scope.open;
         }
         continue;
       }
 
-      // 2. 无法求值的作用域指令（APP1-12）
+      // 2. 不受支持的作用域指令（Device / Include / Copy）
       final directive = _directiveOf(line, _scopeDirectives);
       if (directive != null) {
-        scope = _Scope.unevaluable;
-        addIssue(
-          lineNum,
-          line,
-          'Unsupported scope directive "$directive:" '
-          '(its effect cannot be evaluated here): '
-          'everything after it was skipped',
-        );
+        if (scope == _Scope.dropDeviceScope) {
+          // 仍在被丢弃的设备作用域内。
+          if (directive == 'Device') {
+            // 下一条 Device: 结束旧作用域，同时开启新的（同样不可求值 → 丢弃）。
+            closeDrop(lineNum - 1);
+            dropStart = lineNum;
+          } else {
+            addIssue(
+              lineNum,
+              line,
+              'Skipped: inside a skipped device scope',
+              ApoIssueKind.skippedByPolicy,
+            );
+          }
+          continue;
+        }
+        switch (directivePolicy) {
+          case ApoDirectivePolicy.dropAfter:
+            scope = _Scope.dropRest;
+            dropStart = lineNum;
+            addIssue(
+              lineNum,
+              line,
+              'Unsupported directive "$directive:" '
+              '(its effect cannot be evaluated here): '
+              'everything after it was skipped',
+              ApoIssueKind.unsupportedDirective,
+            );
+          case ApoDirectivePolicy.dropScope:
+            if (directive == 'Device') {
+              scope = _Scope.dropDeviceScope;
+              dropStart = lineNum;
+              addIssue(
+                lineNum,
+                line,
+                'Unsupported directive "Device:" '
+                '(its device scope cannot be evaluated here): '
+                'this device scope was skipped',
+                ApoIssueKind.unsupportedDirective,
+              );
+            } else {
+              addIssue(
+                lineNum,
+                line,
+                'Unsupported directive "$directive:" '
+                '(its effect cannot be evaluated here): '
+                'the line was skipped, following lines are imported',
+                ApoIssueKind.unsupportedDirective,
+              );
+            }
+          case ApoDirectivePolicy.ignore:
+            addIssue(
+              lineNum,
+              line,
+              'Unsupported directive "$directive:" '
+              '(its effect cannot be evaluated here): '
+              'ignored, following lines are imported',
+              ApoIssueKind.unsupportedDirective,
+            );
+        }
         continue;
       }
 
@@ -332,17 +588,21 @@ class EqualizerApoParser {
       final preMatch = _preampRegex.firstMatch(line);
       if (preMatch != null) {
         if (scope != _Scope.open) {
-          addIssue(lineNum, line, _skippedMessage(scope));
+          addIssue(
+            lineNum,
+            line,
+            _skippedMessage(scope),
+            ApoIssueKind.skippedByPolicy,
+          );
           continue;
         }
         final val = double.parse(preMatch.group(1)!);
-        switch (currentChannel) {
-          case ApoTargetChannel.all:
-            globalPreamp += val; // APP1-40 APO 顺序执行累加
-          case ApoTargetChannel.left:
-            leftPreamp += val;
-          case ApoTargetChannel.right:
-            rightPreamp += val;
+        if (allChannels) {
+          globalPreamp += val; // APP1-40 APO 顺序执行累加
+        } else {
+          for (final c in currentChannels) {
+            channelPreamp[c] = (channelPreamp[c] ?? 0.0) + val;
+          }
         }
         continue;
       }
@@ -356,14 +616,20 @@ class EqualizerApoParser {
         autoIndex = index + 1;
 
         if (scope != _Scope.open) {
-          addIssue(lineNum, line, _skippedMessage(scope));
+          addIssue(
+            lineNum,
+            line,
+            _skippedMessage(scope),
+            ApoIssueKind.skippedByPolicy,
+          );
           continue;
         }
         final filter = _parseFilter(
           params: fMatch.group(3)!,
           index: index,
           enabled: fMatch.group(2)!.toUpperCase() == 'ON',
-          channel: currentChannel,
+          allChannels: allChannels,
+          channels: currentChannels,
           rawText: line,
           lineNum: lineNum,
           addIssue: addIssue,
@@ -373,6 +639,15 @@ class EqualizerApoParser {
       }
 
       // 5. 未识别或格式异常的行
+      if (scope != _Scope.open) {
+        addIssue(
+          lineNum,
+          line,
+          _skippedMessage(scope),
+          ApoIssueKind.skippedByPolicy,
+        );
+        continue;
+      }
       final lower = line.toLowerCase();
       final effect = _directiveOf(line, _effectDirectives);
       if (lower.startsWith('filter')) {
@@ -386,18 +661,29 @@ class EqualizerApoParser {
           lineNum,
           line,
           'Unsupported directive "$effect:" (this effect is not imported)',
+          ApoIssueKind.unsupportedDirective,
         );
       } else {
-        addIssue(lineNum, line, 'Unrecognized directive');
+        addIssue(
+          lineNum,
+          line,
+          'Unrecognized directive',
+          ApoIssueKind.unknownDirective,
+        );
       }
+    }
+
+    // 收尾：未闭合的丢弃区间（一直丢到文件末尾）。
+    if (dropStart > 0) {
+      closeDrop(lines.length);
     }
 
     return ApoConfiguration(
       globalPreamp: globalPreamp,
-      leftPreamp: leftPreamp,
-      rightPreamp: rightPreamp,
+      channelPreamp: channelPreamp,
       filters: filters,
       issues: issues,
+      droppedRanges: dropped,
     );
   }
 
@@ -412,10 +698,39 @@ class EqualizerApoParser {
     return null;
   }
 
+  /// 解析 `Channel:` 的目标：全声道 or 显式集合；不认识返回 null。
+  ///
+  /// 数字声道号（`Channel: 1 2 3`）不解析：APO 的数字序随布局变（5.1 有两种、
+  /// 7.1 与本仓引擎槽序不同），按序号猜会串错声道 → 记 issue 跳过该段。
+  static ({bool allChannels, Set<ApoChannel> channels})? _parseChannelSet(
+    String raw,
+  ) {
+    final tokens = raw
+        .split(RegExp(r'[\s,]+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return null;
+    final out = <ApoChannel>{};
+    for (final t in tokens) {
+      if (t.toUpperCase() == 'ALL') {
+        out.addAll(ApoChannel.values);
+        continue;
+      }
+      final ch = ApoChannel.fromToken(t);
+      if (ch == null) return null;
+      out.add(ch);
+    }
+    return (allChannels: out.length == ApoChannel.values.length, channels: out);
+  }
+
   static String _skippedMessage(_Scope scope) => switch (scope) {
         _Scope.unsupportedChannels =>
           'Skipped: inside a channel section that is not imported',
-        _ => 'Skipped: after an unsupported scope directive',
+        _Scope.dropDeviceScope =>
+          'Skipped: inside a skipped device scope',
+        _Scope.dropRest =>
+          'Skipped: after an unsupported directive',
+        _Scope.open => 'Skipped',
       };
 
   /// 解析一条 Filter 行的参数串；失败时记一条 issue 并返回 null（不猜测）。
@@ -423,12 +738,15 @@ class EqualizerApoParser {
     required String params,
     required int index,
     required bool enabled,
-    required ApoTargetChannel channel,
+    required bool allChannels,
+    required Set<ApoChannel> channels,
     required String rawText,
     required int lineNum,
-    required void Function(int lineNum, String line, String message) addIssue,
+    required void Function(int lineNum, String line, String message, [ApoIssueKind kind])
+    addIssue,
   }) {
-    void reject(String message) => addIssue(lineNum, rawText, message);
+    void reject(String message, [ApoIssueKind kind = ApoIssueKind.malformedSyntax]) =>
+        addIssue(lineNum, rawText, message, kind);
 
     final typeMatch = _typeToken.firstMatch(params);
     if (typeMatch == null) {
@@ -438,7 +756,10 @@ class EqualizerApoParser {
     // 旧实现对未知类型回退成 PK：不认识的滤波器被当成峰值均衡进了链。
     final type = ApoFilterType.fromCode(typeMatch.group(1)!);
     if (type == null) {
-      reject('Unknown filter type "${typeMatch.group(1)}": filter skipped');
+      reject(
+        'Unknown filter type "${typeMatch.group(1)}": filter skipped',
+        ApoIssueKind.unknownFilterType,
+      );
       return null;
     }
 
@@ -452,9 +773,14 @@ class EqualizerApoParser {
         final upperHead = head.toUpperCase();
         final knownKey =
             upperHead == 'FC' || upperHead == 'GAIN' || upperHead == 'Q';
-        reject(_word.hasMatch(head) && !knownKey
-            ? 'Unknown filter parameter "$head": filter skipped'
-            : 'Malformed filter syntax');
+        reject(
+          _word.hasMatch(head) && !knownKey
+              ? 'Unknown filter parameter "$head": filter skipped'
+              : 'Malformed filter syntax',
+          _word.hasMatch(head) && !knownKey
+              ? ApoIssueKind.unknownParameter
+              : ApoIssueKind.malformedSyntax,
+        );
         return null;
       }
       final key = kv.group(1)!.toUpperCase();
@@ -477,17 +803,26 @@ class EqualizerApoParser {
     final gain = type.usesGain ? (values['GAIN'] ?? 0.0) : 0.0;
 
     if (freq <= 0 || freq > maxFreqHz) {
-      reject('Fc out of range (0 < Fc <= ${maxFreqHz.toInt()} Hz): '
-          'filter skipped');
+      reject(
+        'Fc out of range (0 < Fc <= ${maxFreqHz.toInt()} Hz): '
+        'filter skipped',
+        ApoIssueKind.outOfRange,
+      );
       return null;
     }
     if (q <= 0 || q > maxQ) {
-      reject('Q out of range (0 < Q <= ${maxQ.toInt()}): filter skipped');
+      reject(
+        'Q out of range (0 < Q <= ${maxQ.toInt()}): filter skipped',
+        ApoIssueKind.outOfRange,
+      );
       return null;
     }
     if (gain < minGainDb || gain > maxGainDb) {
-      reject('Gain out of range '
-          '($minGainDb <= Gain <= $maxGainDb dB): filter skipped');
+      reject(
+        'Gain out of range '
+        '($minGainDb <= Gain <= $maxGainDb dB): filter skipped',
+        ApoIssueKind.outOfRange,
+      );
       return null;
     }
 
@@ -498,7 +833,8 @@ class EqualizerApoParser {
       freq: freq,
       gainDb: gain,
       q: q,
-      channel: channel,
+      allChannels: allChannels,
+      channels: channels,
       rawText: rawText,
     );
   }
