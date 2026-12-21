@@ -214,6 +214,12 @@ class AppModel extends ChangeNotifier {
   /// 由 ready/state 事件写入；**是总延迟的核心部分**，不是“音频路径”。
   double engineCoreLatencyMs = 0;
 
+  /// 引擎分组件延迟（ms）：`auradsp_get_component_latency_ms()` 的单源表。
+  /// 卡片直接读本表；脉冲探针仅保留为独立校验工具。
+  final Map<String, double> engineComponentLatencyMs = {};
+
+  bool get hasEngineComponentLatency => engineComponentLatencyMs.isNotEmpty;
+
   /// 设备缓冲段毫秒值（一个 endpoint buffer 的上界）。没有真实设备时 0。
   double get deviceBufferLatencyMs {
     final frames = info?.bufferFrames ?? 0;
@@ -2308,6 +2314,29 @@ class AppModel extends ChangeNotifier {
   componentLatency(String compId) {
     // 2026-12-21：post 是 limiter 的 UI 别名，统一读同一份实测/估算。
     if (compId == 'post') compId = 'limiter';
+
+    // A 路线：引擎分组件表优先。探针值只作独立校验，不覆盖这里的单源。
+    if (compId == 'bass_shaping') {
+      final shelf = engineComponentLatencyMs['shelf'];
+      final mono = engineComponentLatencyMs['bassmono'];
+      if (shelf != null || mono != null) {
+        return (
+          ms: (shelf ?? 0.0) + (mono ?? 0.0),
+          measured: false,
+          estimated: true,
+          mode: LatencyMode.estimated,
+        );
+      }
+    }
+    final engineLatency = engineComponentLatencyMs[compId];
+    if (engineLatency != null) {
+      return (
+        ms: engineLatency,
+        measured: false,
+        estimated: true,
+        mode: LatencyMode.estimated,
+      );
+    }
     // 1. 实测优先：若已真实完成脉冲探测，返回实测数据
     final m = _measuredLatencyMs[compId];
     if (m != null) {

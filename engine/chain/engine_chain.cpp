@@ -7,6 +7,164 @@
 
 
 
+/* 2026-12-21（A 路线）：单组件延迟 —— 与 compute_latency 同一组常量/条件。
+ * 供 auradsp_get_component_latency_ms 与音频 isolate 的组件表使用；总延迟仍由
+ * compute_latency 汇总。compute_latency 保持原有顺序，二者由测试交叉校验。 */
+namespace {
+struct ComponentLatencyCtx {
+    double sr;
+    double lat_sr;
+    double comp_lat_sr;
+    double comp_block_ratio;
+    bool mc_independent;
+};
+
+ComponentLatencyCtx component_latency_ctx(auradsp_handle h) {
+    ComponentLatencyCtx c{};
+    c.sr = (double)h->sample_rate;
+    const double wsr = (double)h->jdsp.fs;
+    c.lat_sr = (wsr > 0.0) ? wsr : c.sr;
+    const bool binaural_fold =
+        h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
+        h->pending_channels.load(std::memory_order_relaxed) >= 4;
+    c.mc_independent =
+        h->pending_mode.load(std::memory_order_relaxed) == 1 &&
+        !binaural_fold;
+    c.comp_lat_sr = c.mc_independent ? c.sr : c.lat_sr;
+    c.comp_block_ratio = c.mc_independent
+        ? 1.0
+        : (c.sr > 0.0 ? c.lat_sr / c.sr : 1.0);
+    return c;
+}
+}  // namespace
+
+bool latency_component_known(const char* comp) {
+    static const char* kIds[] = {
+        "bass", "limiter", "reverb", "convolver", "crossfeed", "ddc",
+        "comp", "arbmag", "haas", "spatial", "exciter", "tube",
+        "filter", "deesser", "gate", "bassmono", "shelf", "dyneq",
+        "eq", "stereo", "loudness", "liveprog", "output"
+    };
+    if (!comp) return false;
+    for (const char* id : kIds)
+        if (strcmp(comp, id) == 0) return true;
+    return false;
+}
+
+double component_latency_ms(auradsp_handle h, const char* comp) {
+    if (!h || !comp) return 0.0;
+    if (!latency_component_known(comp)) return 0.0;
+    const ComponentLatencyCtx c = component_latency_ctx(h);
+    double ms = 0.0;
+
+    if (strcmp(comp, "bass") == 0) {
+        if (h->p.bass_enable.load(std::memory_order_relaxed))
+            ms += LatencyMs(kLatBass, c.lat_sr);
+        if (h->p.bass_enable.load(std::memory_order_relaxed) &&
+            h->p.bass_oversample.load(std::memory_order_relaxed) &&
+            h->p.bass_harmonics.load(std::memory_order_relaxed) > 0.0f &&
+            h->p.bass_harmonicblend.load(std::memory_order_relaxed) > 0.0f) {
+            ms += FramesToMs(
+                (double)auradsp::HalfbandOversampler2x::kLatencySamples, c.sr);
+        }
+        return ms;
+    }
+    if (strcmp(comp, "limiter") == 0) {
+        if (!h->p.limiter_enable.load(std::memory_order_relaxed)) return 0.0;
+        if (h->p.limiter_lookahead.load(std::memory_order_relaxed) == 0) return 0.0;
+        int la_len = (int)(0.0015 * c.sr + 0.5);
+        if (la_len < 1) la_len = 1;
+        if (la_len > auradsp_handle_s::kLimLookaheadMax)
+            la_len = auradsp_handle_s::kLimLookaheadMax;
+        return FramesToMs((double)(la_len - 1), c.sr);
+    }
+    if (strcmp(comp, "reverb") == 0) {
+        if (h->p.reverb_preset.load(std::memory_order_relaxed) == -1 ||
+            reverb_path_kind(h) != 0) return 0.0;
+        return LatencyMs(kLatReverb, c.lat_sr);
+    }
+    if (strcmp(comp, "convolver") == 0) {
+        if (!h->p.conv_enable.load(std::memory_order_relaxed) ||
+            !h->ir_ready.load(std::memory_order_relaxed)) return 0.0;
+        return LatencyMs(kLatConvolver, c.lat_sr);
+    }
+    if (strcmp(comp, "crossfeed") == 0) {
+        if (!h->p.xfeed_enable.load(std::memory_order_relaxed)) return 0.0;
+        return LatencyMs(kLatCrossfeed, c.lat_sr);
+    }
+    if (strcmp(comp, "ddc") == 0) {
+        if (!h->p.ddc_enable.load(std::memory_order_relaxed) ||
+            !h->p.ddc_ready.load(std::memory_order_relaxed)) return 0.0;
+        return LatencyMs(kLatDdc, c.lat_sr);
+    }
+    if (strcmp(comp, "comp") == 0) {
+        if (!h->p.comp_enable.load(std::memory_order_relaxed)) return 0.0;
+        const int tf = h->p.comp_tfresolution.load(std::memory_order_relaxed);
+        const CompLatencyProfile& cp =
+            kCompLatProfile[(tf >= 0 && tf <= 3) ? tf : 1];
+        if (cp.frames <= 0 || cp.ovpLen <= 0) return 0.0;
+        size_t devBlk =
+            (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
+        if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
+        const size_t workBlk =
+            (size_t)((double)devBlk * c.comp_block_ratio + 0.5);
+        const unsigned int deficit = CompressorStartupDeficit(
+            (unsigned int)cp.ovpLen, (unsigned int)workBlk);
+        return FramesToMs((double)(cp.frames + (int)deficit), c.comp_lat_sr);
+    }
+    if (strcmp(comp, "arbmag") == 0) {
+        if (!h->p.arbmag_enable.load(std::memory_order_relaxed) ||
+            !h->p.arbmag_ready.load(std::memory_order_relaxed)) return 0.0;
+        size_t devBlk =
+            (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
+        if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
+        const size_t workBlk =
+            (size_t)((double)devBlk * c.comp_block_ratio + 0.5);
+        return FramesToMs((double)workBlk, c.comp_lat_sr);
+    }
+    if (strcmp(comp, "haas") == 0) {
+        if (!h->p.haas_enable.load(std::memory_order_relaxed)) return 0.0;
+        float dms = h->p.haas_delay_ms.load(std::memory_order_relaxed);
+        if (dms < 0.0f) dms = 0.0f;
+        if (dms > 25.0f) dms = 25.0f;
+        return (double)dms;
+    }
+    if (strcmp(comp, "spatial") == 0) {
+        if (!h->p.spatial_enable.load(std::memory_order_relaxed)) return 0.0;
+        return LatencyMs(kLatSpatial, c.lat_sr);
+    }
+    if (strcmp(comp, "exciter") == 0) {
+        if (!h->p.exciter_enable.load(std::memory_order_relaxed) ||
+            !h->p.exciter_oversample.load(std::memory_order_relaxed) ||
+            h->p.exciter_amount.load(std::memory_order_relaxed) <= 0.0f) return 0.0;
+        return FramesToMs(
+            (double)auradsp::HalfbandOversampler2x::kLatencySamples, c.sr);
+    }
+    if (strcmp(comp, "tube") == 0) {
+        if (!c.mc_independent) return 0.0;
+        if (h->p.spatial_enable.load(std::memory_order_relaxed) &&
+            h->p.spatial_binaural.load(std::memory_order_relaxed) &&
+            h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
+            h->channel_count.load(std::memory_order_relaxed) >= 4) return 0.0;
+        if (!h->p.tube_enable.load(std::memory_order_relaxed) ||
+            !h->p.tube_oversample.load(std::memory_order_relaxed) ||
+            h->p.tube_mix.load(std::memory_order_relaxed) <= 0.0f) return 0.0;
+        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const uint32_t tmask =
+            (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
+        if (lat_ch > 0 && lat_ch <= 8 &&
+            (tmask & ((1u << lat_ch) - 1u)) != 0) {
+            return FramesToMs(
+                (double)auradsp::HalfbandOversampler2x::kLatencySamples, c.sr);
+        }
+        return 0.0;
+    }
+    return 0.0;
+}
+
+
 /* 计算当前启用组合的附加延迟（ms）——纯测量。
  * ADR-006：延迟档硬约束已撤销，此函数只累加并上报，
  * 永远不返回「超档」，也不再导致任何使能请求被拒绝。

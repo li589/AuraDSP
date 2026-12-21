@@ -33,6 +33,7 @@ import 'audio_vbridge.dart';
 import 'audio_abridge.dart';
 import 'audio_vaio_bridge.dart';
 import 'backend_switch.dart';
+
 import 'bridge_manager.dart';
 import 'bridge_death_gate.dart';
 import 'bridge_plugin_ffi.dart';
@@ -60,6 +61,32 @@ part 'audio_isolate_linux.dart';
 part 'audio_isolate_windows.dart';
 part 'audio_isolate_apo.dart';
 part 'audio_isolate_asio.dart';
+
+/// 2026-12-21（A 路线）：从引擎读取分组件延迟表（固定 id 顺序见 auradsp_ffi）。
+/// 只在 ready/state 变化或手动刷新时调用，不在逐样本路径。
+Map<String, double> readEngineComponentLatencies(
+    AuraDspLib lib, Pointer<Void> handle) {
+  final out = calloc<Double>();
+  final result = <String, double>{};
+  try {
+    for (final id in kEngineLatencyComponents) {
+      final idPtr = id.toNativeUtf8();
+      try {
+        if (lib.getComponentLatencyMs(handle, idPtr, out) == 0) {
+          result[id] = out.value;
+        }
+      } finally {
+        malloc.free(idPtr);
+      }
+    }
+  } catch (_) {
+    // 旧引擎无该导出（A 路线增量符号）时安静降级为空表，UI 回退探针。
+    return <String, double>{};
+  } finally {
+    malloc.free(out);
+  }
+  return result;
+}
 
 /* ---------------- 消息协议 ---------------- */
 
@@ -1644,8 +1671,22 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (st != lastSentState || lat != lastSentLatency) {
               lastSentState = st;
               lastSentLatency = lat;
-              send({'evt': 'state', 'state': st, 'latencyMs': lat});
+              send({
+                'evt': 'state',
+                'state': st,
+                'latencyMs': lat,
+                'componentLatencyMs': readEngineComponentLatencies(lib, handle),
+              });
             }
+          }
+          break;
+        case 'latencyRefresh':
+          if (handle != null && lib != null) {
+            send({
+              'evt': 'latencyTable',
+              'componentLatencyMs':
+                  readEngineComponentLatencies(lib, handle),
+            });
           }
           break;
         case 'getParams':
@@ -3994,6 +4035,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'deviceCh': audioOut?.channels ?? 0,
       'bufferFrames': audioOut?.bufferFrames ?? 0,
       'latencyMs': lib.getLatencyMs(handle),
+      // 引擎分组件单源表（A 路线）；UI 卡片直接读，不再用脉冲探针。
+      'componentLatencyMs': readEngineComponentLatencies(lib, handle),
       // Android 捕获用（M-A3）：引擎地址借给 Kotlin 泵，参数/生命周期仍在本侧。
       // 指针只是整数，跨 isolate 传值不会影响所有权。
       'handle': handle.address,

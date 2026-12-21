@@ -1137,6 +1137,10 @@ void bassmono_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void basspsycho_process(auradsp_handle h, float* io, int frames);
 void basspsycho_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void compute_latency(auradsp_handle h, double* out_ms);
+/* 2026-12-21：单组件延迟（与 compute_latency 同常量/条件）；未知 id 返回 0，
+ * latency_component_known 用于区分“未知”和“已知零延迟”。 */
+bool latency_component_known(const char* comp);
+double component_latency_ms(auradsp_handle h, const char* comp);
 void dyneq_process(auradsp_handle h, float* io, int frames);
 /* ENG-16 测试钩子：与 dsp_dyneq.cpp 内 RT 用的同一套 RBJ 搁架系数函数
  * （含 S 合法域钳位），供 dsp_boundary_test 直接链接断言极点在单位圆内。 */

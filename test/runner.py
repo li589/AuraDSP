@@ -384,6 +384,7 @@ PLATFORM_WINDOWS = {
     "smoke_viz_lowfreq.py",
     "smoke_viz_multichannel.py",
     "smoke_latency_probe.py",
+    "smoke_latency_components.py",
     "smoke_block1056.py",
     "smoke_plugin_host.py",
     "smoke_plugin_host_process.py",
@@ -887,7 +888,8 @@ smoke_files = [
     "smoke_viz_multichannel.py",
     # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
     "smoke_viz_controlled_signals.py",
-    "smoke_latency_probe.py",
+"smoke_latency_probe.py",
+"smoke_latency_components.py",
     "smoke_block1056.py",
     "smoke_plugin_host.py",
     "smoke_plugin_host_process.py",

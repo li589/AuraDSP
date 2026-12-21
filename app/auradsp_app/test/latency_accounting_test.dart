@@ -94,5 +94,30 @@ void main() {
       expect(limiter.ms, closeTo(post.ms, 0.001));
       expect(post.mode, limiter.mode);
     });
+
+    test('引擎分组件表优先于探针/IR 估算（A 路线单源）', () {
+      final m = AppModel(testing: true);
+      m.engineComponentLatencyMs.addAll({
+        'comp': 74.6667,
+        'reverb': 30.0,
+        'convolver': 10.0,
+        'limiter': 1.4792,
+        'shelf': 0.0,
+        'bassmono': 0.0,
+      });
+      m.compOn = true;
+      // 探针旧值/IR 估算不得覆盖引擎值
+      m.debugSetMeasuredLatency('comp', 33.5208);
+      expect(m.componentLatency('comp').ms, closeTo(74.6667, 0.001));
+      expect(m.componentLatency('comp').estimated, isTrue);
+      expect(m.componentLatency('comp').measured, isFalse);
+      expect(m.componentLatency('reverb').ms, closeTo(30.0, 0.001));
+      expect(m.componentLatency('convolver').ms, closeTo(10.0, 0.001));
+      expect(m.componentLatency('limiter').ms, closeTo(1.4792, 0.001));
+      expect(m.componentLatency('post').ms, closeTo(1.4792, 0.001));
+      expect(m.componentLatency('bass_shaping').ms, 0.0);
+      // 总延迟仍只由引擎核心 + 插件决定
+      expect(m.fullChainLatencyMs, m.engineCoreLatencyMs + m.pluginChainLatencyMs);
+    });
   });
 }

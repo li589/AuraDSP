@@ -299,6 +299,16 @@ auradsp_state  auradsp_get_state(auradsp_handle h);
  *     convolver 10 下限），不随采样率变。
  * 该函数在控制线程读参数快照，无锁、无 RT 依赖，可在任意控制线程调用。 */
 double         auradsp_get_latency_ms(auradsp_handle h);
+
+/* 2026-12-21（A 路线）：单组件延迟（ms），与 auradsp_get_latency_ms 同源
+ * （同一组常量/条件）。用于 UI 组件徽标与总延迟对账；不参与任何准入判定。
+ * component 支持：bass/limiter/reverb/convolver/crossfeed/ddc/comp/arbmag/
+ * haas/spatial/exciter/tube，以及已知零延迟 id：filter/deesser/gate/
+ * bassmono/shelf/dyneq/eq/stereo/loudness/liveprog/output。
+ * 返回 0 成功；-1 未知组件/空参。控制线程调用；内部读参数快照。 */
+int            auradsp_get_component_latency_ms(auradsp_handle h,
+                                                const char* component,
+                                                double* out_ms);
 const char*    auradsp_last_error(auradsp_handle h);
 
 /* ---- 可视化（UI 线程；返回实际读取帧数） ---- */

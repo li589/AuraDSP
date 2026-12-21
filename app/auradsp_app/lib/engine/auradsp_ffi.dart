@@ -15,6 +15,14 @@ import 'package:ffi/ffi.dart';
 import '../platform/platform_profile.dart';
 import 'native_library_loader.dart';
 
+/// 引擎分组件延迟表的固定 id 顺序（与 C++ latency_component_known 同步）。
+const List<String> kEngineLatencyComponents = [
+  'bass', 'limiter', 'reverb', 'convolver', 'crossfeed', 'ddc',
+  'comp', 'arbmag', 'haas', 'spatial', 'exciter', 'tube',
+  'filter', 'deesser', 'gate', 'bassmono', 'shelf', 'dyneq',
+  'eq', 'stereo', 'loudness', 'liveprog', 'output',
+];
+
 /// 参数 ID 常量（engine_api 参数模型 v1 + v1.1 liveprog 增量）
 abstract final class ParamId {
   static const bassEnable = 'bass.enable';
@@ -593,6 +601,14 @@ final class AuraDspLib {
       .lookup<NativeFunction<Double Function(Pointer<Void>)>>(
           'auradsp_get_latency_ms')
       .asFunction();
+
+  /// 2026-12-21（A 路线）：单组件延迟；返回 0 成功、-1 未知。
+  late final int Function(Pointer<Void>, Pointer<Utf8>, Pointer<Double>)
+      getComponentLatencyMs = dylib.lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>, Pointer<Utf8>,
+                      Pointer<Double>)>>('auradsp_get_component_latency_ms')
+          .asFunction();
 
   late final Pointer<Utf8> Function(Pointer<Void>) lastError = dylib
       .lookup<NativeFunction<Pointer<Utf8> Function(Pointer<Void>)>>(

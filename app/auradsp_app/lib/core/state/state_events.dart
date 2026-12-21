@@ -134,6 +134,7 @@ extension StateEvents on AppModel {
       case 'pluginSlotChannels': _onPluginEvent(raw); break;
       case 'pluginSlotEditorResult': _onPluginEvent(raw); break;
       case 'componentLatency': _onPluginEvent(raw); break;
+      case 'latencyTable': _onLatencyTable(raw); break;
       case 'pluginSlotPresetSaved': _onPluginEvent(raw); break;
       case 'pluginSlotPresetLoaded': _onPluginEvent(raw); break;
       case 'outRecovering': _onBackendStatus(raw); break;
@@ -561,6 +562,7 @@ extension StateEvents on AppModel {
         // 否则曲线、响应和生产链使用三套不同的频率假设。
         _rebuildEqGridForSampleRate(notify: false);
         engineCoreLatencyMs = (raw['latencyMs'] as num).toDouble();
+        _mergeEngineComponentLatency(raw['componentLatencyMs']);
         // 真实设备缓冲段（一个 endpoint buffer 的上界）；引擎值不再冒充路径。
         pathLatencyMs = deviceBufferLatencyMs;
         setConn(EngineConn.ready);
@@ -718,6 +720,7 @@ extension StateEvents on AppModel {
         }
       case 'fatal':
         engineCoreLatencyMs = 0.0;
+        engineComponentLatencyMs.clear();
         setConn(EngineConn.fatal);
         fatalMsg = raw['msg'] as String;
         _notifyUi();
@@ -735,6 +738,7 @@ extension StateEvents on AppModel {
         engineState = raw['state'] as int;
         // 引擎核心链延迟；不覆写设备缓冲路径。
         engineCoreLatencyMs = (raw['latencyMs'] as num).toDouble();
+        _mergeEngineComponentLatency(raw['componentLatencyMs']);
         _notifyUi();
       case 'playing':
         if (!sourceEventIsCurrent(raw)) return;
@@ -2218,6 +2222,23 @@ void _onBackendStatus(Map raw) {
 
   // ---- 组件延迟实测 ----
 
+  /// 2026-12-21（A 路线）：引擎分组件延迟表（ready/state/手动刷新）。
+  void _onLatencyTable(Map raw) {
+    _mergeEngineComponentLatency(raw['componentLatencyMs']);
+    _notifyUi();
+  }
+
+  void _mergeEngineComponentLatency(Object? raw) {
+    if (raw is! Map) return;
+    engineComponentLatencyMs
+      ..clear()
+      ..addEntries(
+        raw.entries
+            .where((e) => e.key is String && e.value is num)
+            .map((e) => MapEntry(e.key as String, (e.value as num).toDouble())),
+      );
+  }
+
   void _onComponentLatencyResult(String comp, int rc, int samples) {
     _probing.remove(comp);
     // deviceRate 守卫：采样率未知/为 0 时 samples/deviceRate → NaN/Inf，
@@ -2247,7 +2268,16 @@ void _onBackendStatus(Map raw) {
   /// 同组件重复请求重排到队尾；失败按有界次数重排。
   static const int _kLatencyProbeMaxRetries = 2;
 
+  /// 2026-12-21（A 路线）：手动刷新引擎分组件表（不跑脉冲探针）。
+  void requestEngineLatencyRefresh() {
+    send({'cmd': 'latencyRefresh'});
+  }
+
   Future<void> refreshComponentLatency(String compId) async {
+    if (hasEngineComponentLatency) {
+      requestEngineLatencyRefresh();
+      return;
+    }
     // 同组件去重并重排到队尾（相撞的请求不丢，等当前这轮跑完一起收敛）。
     _latencyProbeQueue.removeWhere((e) => e.compId == compId);
     _latencyProbeQueue.add((compId: compId, attempt: 0));
@@ -2381,6 +2411,10 @@ void _onBackendStatus(Map raw) {
 
   /// 统一延迟测量主干路径：异步测试所有已启用的效果器组件并反哺刷新全链路总延迟
   Future<void> refreshAllComponentLatencies() async {
+    if (hasEngineComponentLatency) {
+      requestEngineLatencyRefresh();
+      return;
+    }
     final activeTargets = <String>[];
     for (final id in kLatencyProbeIds) {
       if (isStageEnabled(id) ||

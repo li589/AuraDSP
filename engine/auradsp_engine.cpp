@@ -912,6 +912,15 @@ double auradsp_get_latency_ms(auradsp_handle h) {
     return ms;
 }
 
+int auradsp_get_component_latency_ms(auradsp_handle h, const char* component,
+                                     double* out_ms) {
+    if (!h || !component || !out_ms) return -1;
+    std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+    if (!latency_component_known(component)) return -1;
+    *out_ms = component_latency_ms(h, component);
+    return 0;
+}
+
 const char* auradsp_last_error(auradsp_handle h) {
     if (!h) return "null handle";
     /* ENG-08: return a thread-local snapshot taken under the same
