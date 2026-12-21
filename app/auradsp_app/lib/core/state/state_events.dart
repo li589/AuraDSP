@@ -548,7 +548,9 @@ extension StateEvents on AppModel {
         // 协商采样率可能与请求值不同：EQ 网格必须按实际引擎采样率重建，
         // 否则曲线、响应和生产链使用三套不同的频率假设。
         _rebuildEqGridForSampleRate(notify: false);
-        pathLatencyMs = (raw['latencyMs'] as num).toDouble();
+        engineCoreLatencyMs = (raw['latencyMs'] as num).toDouble();
+        // 真实设备缓冲段（一个 endpoint buffer 的上界）；引擎值不再冒充路径。
+        pathLatencyMs = deviceBufferLatencyMs;
         setConn(EngineConn.ready);
         // 第四十五轮 S2：新 isolate 的钳制器从缺省 8 起步——把
         // 当前分模式能力补发一遍（重启恢复口径，幂等）。
@@ -703,6 +705,7 @@ extension StateEvents on AppModel {
           _notifyUi();
         }
       case 'fatal':
+        engineCoreLatencyMs = 0.0;
         setConn(EngineConn.fatal);
         fatalMsg = raw['msg'] as String;
         _notifyUi();
@@ -718,7 +721,8 @@ extension StateEvents on AppModel {
         _notifyUi();
       case 'state':
         engineState = raw['state'] as int;
-        pathLatencyMs = (raw['latencyMs'] as num).toDouble();
+        // 引擎核心链延迟；不覆写设备缓冲路径。
+        engineCoreLatencyMs = (raw['latencyMs'] as num).toDouble();
         _notifyUi();
       case 'playing':
         if (!sourceEventIsCurrent(raw)) return;

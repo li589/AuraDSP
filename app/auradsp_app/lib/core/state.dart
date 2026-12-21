@@ -205,16 +205,25 @@ class AppModel extends ChangeNotifier {
 
   int engineState = 0; // 0=bypass 1=processing 2=error
 
-  /// 音频路径延迟（ms）：设备/缓冲段。唯一来源 = isolate 的
-  /// ready/state 事件上报（第四十四轮 S3 定源）；DSP 链路的
-  /// 算法延迟走 fullChainLatencyMs，两者不得互相覆写。
+  /// 音频路径延迟（ms）：输出设备缓冲段。唯一来源 = ready 事件的
+  /// `bufferFrames / deviceRate`（2026-12-21 拆分）；**不再**存引擎链路值。
+  /// DSP 核心链延迟走 engineCoreLatencyMs，插件走 pluginChainLatencyMs。
   double pathLatencyMs = 0;
 
-  /// 端到端总延迟（ms）= 路径延迟 + 链路算法延迟（派生，无
-  /// 独立写入方）。一切状态面（系统卡/首页/状态徽标）只读
-  /// 本值——单一口径恒同源。此前 latencyMs 是普通字段、被
-  /// 路径上报与链路测定双写，显示值随最后到达的事件漂移
-  /// （user 第四十四轮质疑「延迟是诚实值吗」即此）。
+  /// 引擎核心链延迟（ms）：`auradsp_get_latency_ms()` 的唯一镜像。
+  /// 由 ready/state 事件写入；**是总延迟的核心部分**，不是“音频路径”。
+  double engineCoreLatencyMs = 0;
+
+  /// 设备缓冲段毫秒值（一个 endpoint buffer 的上界）。没有真实设备时 0。
+  double get deviceBufferLatencyMs {
+    final frames = info?.bufferFrames ?? 0;
+    final rate = info?.deviceRate ?? 0;
+    if (frames <= 0 || rate <= 0) return 0.0;
+    return frames / rate * 1000.0;
+  }
+
+  /// 端到端总延迟（ms）= 设备缓冲路径 + (引擎核心 + 插件)。
+  /// 旁路/电源关闭时算法链不参与输出，fullChainLatencyMs 归零，只余路径。
   double get latencyMs => pathLatencyMs + fullChainLatencyMs;
   bool playing = false;
   // 频谱门：进程内 playing 或 VB/ASIO/VAIO 桥活着都算 live。
@@ -2249,6 +2258,13 @@ class AppModel extends ChangeNotifier {
   /// UI 必须显示"未测量"而不是编一个数字。
   final Map<String, double> _measuredLatencyMs = {};
 
+  /// 测试专用：注入一个“已实测”值，验证它只影响卡片展示、不进总延迟。
+  @visibleForTesting
+  void debugSetMeasuredLatency(String compId, double ms) {
+    _measuredLatencyMs[compId] = ms;
+    _notifyUi();
+  }
+
   /// 正在探测中的组件（UI 据此显示进度并禁用重复点击）。
   final Set<String> _probing = {};
 
@@ -2272,27 +2288,19 @@ class AppModel extends ChangeNotifier {
     return totalMs;
   }
 
-  /// 核心效果器链累计延迟（ms）= 全链路总延迟 − 插件部分。
+  /// 核心效果器链累计延迟（ms）= 引擎聚合唯一值；旁路时为 0。
+  /// 不再用 fullChain − plugin 反推（那会把插件误差/路径误算进核心）。
   double get coreChainLatencyMs {
-    final total = fullChainLatencyMs;
-    return (total - pluginChainLatencyMs).clamp(0.0, total);
+    if (!powerOn) return 0.0;
+    return engineCoreLatencyMs;
   }
 
-  /// 全链路端到端总延迟（ms）：统揽所有启用核心效果器 + 第三方插件槽位延迟
+  /// 全链路算法延迟（ms）：引擎核心聚合 + 第三方插件槽位延迟。
+  /// 2026-12-21 起不再逐组件实测求和——探针只用于卡片展示，不能决定总延迟。
   double get fullChainLatencyMs {
-    double totalMs = 0.0;
-    for (final id in kFullChainStageIds) {
-      if (isStageEnabled(id)) {
-        totalMs += componentLatency(id).ms;
-      }
-    }
-    // 前后级门控与 Limiter
-    if (limiterOn) {
-      totalMs += componentLatency('limiter').ms;
-    }
-    // 第三方插件槽位延迟（统一走 pluginChainLatencyMs）
-    totalMs += pluginChainLatencyMs;
-    return totalMs;
+    // 旁路/电源关闭：算法链不参与输出，只有设备缓冲路径仍在。
+    if (!powerOn) return 0.0;
+    return engineCoreLatencyMs + pluginChainLatencyMs;
   }
 
   /// 该组件当前可显示的延迟，带来源与模式（实测 / 实时推算 / 零延迟 / 未测定）。
