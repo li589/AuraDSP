@@ -148,6 +148,31 @@ void main() {
     );
   });
 
+  testWidgets('switching band resets stale GR meter', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setCompMultiband(true);
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
+    await tester.pumpAndSettle();
+
+    model.grCompBands.value = <double>[8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    await tester.pump();
+    expect(_compPainter(tester).grDb, closeTo(8.0, 0.01));
+
+    await tester.tap(find.byKey(const ValueKey('compBandTab2')));
+    await tester.pumpAndSettle();
+    expect(_compPainter(tester).grDb, 0.0,
+        reason: '新选中段不能继承上一段的 GR 平滑尾巴');
+  });
+
   testWidgets('advanced panel exposes sliders and gates seven-band editor', (
     tester,
   ) async {
@@ -312,4 +337,15 @@ void main() {
       expect(find.text(l.compBandsFlatWarning), findsNothing);
     },
   );
+}
+
+dynamic _compPainter(WidgetTester tester) {
+  for (final e in find.byType(CustomPaint).evaluate()) {
+    final w = e.widget as CustomPaint;
+    final p = w.painter;
+    if (p != null && p.runtimeType.toString().contains('CompressorPainter')) {
+      return p;
+    }
+  }
+  fail('compressor painter not found');
 }

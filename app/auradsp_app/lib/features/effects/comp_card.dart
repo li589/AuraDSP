@@ -749,10 +749,26 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     }
   }
 
+  /// 切段/切模式/重新启用时必须丢弃上一段的 GR 平滑值，
+  /// 否则新段没有过阈值也会显示旧段的衰减尾巴。
+  void _resetMeter() {
+    _smoothGr = 0.0;
+    _targetGr = 0.0;
+    _smoothInDb = -48.0;
+    _targetInDb = -48.0;
+    if (_ticker.isActive) {
+      _ticker.stop();
+    }
+    _lastElapsed = Duration.zero;
+  }
+
   @override
   void didUpdateWidget(covariant _CompressorTransferScope oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.bandIndex != widget.bandIndex) _updateTarget();
+    if (oldWidget.bandIndex != widget.bandIndex) {
+      _resetMeter();
+      _updateTarget();
+    }
   }
 
   bool get _mb => widget.bandIndex != null;
@@ -792,7 +808,11 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
 
   void _updateTarget() {
     final model = widget.model;
-    if (!model.compOn || !PlatformAdapters.instance.window.isVisible) {
+    if (!model.compOn) {
+      _resetMeter();
+      return;
+    }
+    if (!PlatformAdapters.instance.window.isVisible) {
       if (_ticker.isActive) {
         _ticker.stop();
         _lastElapsed = Duration.zero;

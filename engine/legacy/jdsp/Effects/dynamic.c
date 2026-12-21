@@ -2577,8 +2577,8 @@ static void CompressorProcessGammatoneStereo(FFTCompander *cm,
 
 static float CompressorMeasureGr(const FFTCompander *cm, float *bandGr)
 {
-	float minBand[NUMPTS_DRS];
-	for (int b = 0; b < NUMPTS_DRS; ++b) minBand[b] = 1.0f;
+	float maxBand[NUMPTS_DRS];
+	for (int b = 0; b < NUMPTS_DRS; ++b) maxBand[b] = 0.0f;
 	if (cm->tfresolution < 3)
 	{
 		unsigned int count = cm->smallGridSize > 0 ? cm->smallGridSize : (cm->procUpTo > 0 ? cm->procUpTo : 1);
@@ -2586,31 +2586,35 @@ static float CompressorMeasureGr(const FFTCompander *cm, float *bandGr)
 		for (unsigned int i = 0; i < count; ++i)
 		{
 			const float g = cm->finalGain[i];
-			if (g > 0.0f && g < 1.0f)
+			if (g > 1e-6f && g < 0.999f)
 			{
 				const int b = CompressorBandIndex(cm, i);
-				if (g < minBand[b]) minBand[b] = g;
+				const float db = -20.0f * log10f(g);
+				if (db > maxBand[b]) maxBand[b] = db;
 			}
 		}
 	}
 	else
 	{
-		float og = cm->overallGain > 0.0f ? cm->overallGain : 1.0f;
+		/* [PATCHED-AuraDSP P-106] interpolatedGain 存的是 dB，
+		 * 不能再乘 overallGain（线性）后当幅度比较：
+		 * 压缩的负 dB 会被 g>0 过滤成 0，扩展的正 dB 会伪装成压缩。
+		 * overallGain 是滤波器组输出缩放，不属于压缩增益，故不计入 GR。 */
 		for (int sb = 0; sb < DYN_BANDS_GAMMATONE; sb++)
 		{
-			float g = cm->interpolatedGain[sb + 1] * og;
-			if (g > 0.0f && g < 1.0f)
+			const float gainDb = cm->interpolatedGain[sb + 1];
+			if (fabsf(gainDb) < 1e6f && gainDb < -0.001f)
 			{
 				const int b = CompressorBandIndex(cm, sb);
-				if (g < minBand[b]) minBand[b] = g;
+				const float db = -gainDb;
+				if (db > maxBand[b]) maxBand[b] = db;
 			}
 		}
 	}
 	float maxGr = 0.0f;
 	for (int b = 0; b < NUMPTS_DRS; ++b)
 	{
-		const float g = minBand[b];
-		const float db = (g < 0.999f && g > 1e-6f) ? -20.0f * log10f(g) : 0.0f;
+		const float db = maxBand[b];
 		if (bandGr) bandGr[b] = db;
 		if (db > maxGr) maxGr = db;
 	}

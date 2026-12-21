@@ -2394,3 +2394,18 @@ processfftCompdB 读数入口。恒定衰减下轨迹与旧写法逐值一致。
 kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 
 **内容**：两处注释更正/注记，无代码变更。
+
+## P-106 压缩器 GR 单位与切段残留修复（2026-12-21）
+
+**根因**：`CompressorMeasureGr` 的 tfresolution=3 分支把
+`interpolatedGain`（dB）当线性幅度，乘 `overallGain` 后按 `0<g<1`
+过滤；压缩的负 dB 被过滤成 0，扩展的小正 dB 反而被算成压缩。
+
+**修复**：tfresolution=3 直接取 `-interpolatedGain` 作为 GR；
+不把滤波器组输出 `overallGain` 计入压缩 GR。tfresolution<3 同样
+改为按幅度换 dB 后取每段最大值。UI `_CompressorTransferScope` 在
+切段、经典/分频切换、压缩器关闭/重启时重置 `_smoothGr`，避免上一段
+衰减尾巴串到新段。
+
+**测试**：`dsp_boundary_test compressor` 增加 tf3 压缩、tf3 扩展、
+低于阈值稳态三条断言；`comp_card_test` 增加切段后 GR 归零回归。

@@ -1200,6 +1200,59 @@ void test_compressor_mb_96k() {
     auradsp_destroy(h);
 }
 
+void test_compressor_gr_units() {
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create compressor GR units engine");
+    if (!h) return;
+    auto set_i = [&](const char* id, int v) {
+        return auradsp_set_param(h, id, &v, 4) == AURADSP_OK;
+    };
+    auto set_f = [&](const char* id, float v) {
+        return auradsp_set_param(h, id, &v, 4) == AURADSP_OK;
+    };
+    Check(set_i("comp.enable", 1) && set_i("comp.mb_enable", 0) &&
+              set_i("comp.tfresolution", 3) && set_i("comp.granularity", 0),
+          "compressor tf-resolution=3 setup");
+    Check(set_f("comp.threshold", -18.0f) && set_f("comp.ratio", 4.0f) &&
+              set_f("comp.knee", 0.0f) && set_f("comp.mix", 1.0f),
+          "compressor GR threshold/ratio setup");
+    auto set_gains = [&](float gain) {
+        for (int b = 1; b <= 7; ++b) {
+            char id[32];
+            snprintf(id, sizeof(id), "comp.gain%d", b);
+            set_f(id, gain);
+        }
+    };
+    auto run_tone = [&](float amp, int blocks) {
+        std::vector<float> in(512 * 2), out(512 * 2);
+        double phase = 0.0;
+        for (int b = 0; b < blocks; ++b) {
+            for (int i = 0; i < 512; ++i) {
+                const float v = amp * (float)std::sin(phase);
+                in[i * 2] = in[i * 2 + 1] = v;
+                phase += 2.0 * 3.141592653589793 * 1000.0 / 48000.0;
+            }
+            auradsp_process(h, in.data(), out.data(), 512);
+        }
+    };
+
+    set_gains(-0.35f);
+    run_tone(0.5f, 40);
+    Check(h->jdsp.comp_gr > 0.1f,
+          "tf-resolution=3 compression must publish positive GR");
+
+    set_gains(0.35f);
+    run_tone(0.5f, 40);
+    Check(h->jdsp.comp_gr < 0.01f,
+          "tf-resolution=3 expansion must not masquerade as compression");
+
+    set_gains(-0.35f);
+    run_tone(0.01f, 60);
+    Check(h->jdsp.comp_gr < 0.01f,
+          "below-threshold steady tone must publish zero GR");
+    auradsp_destroy(h);
+}
+
 void test_compressor_commit_retry() {
     auto h = std::make_unique<auradsp_handle_s>();
     h->sample_rate = 48000.0f;
@@ -1946,6 +1999,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "compressor") == 0) {
         test_compressor();
         test_compressor_mb_96k();
+        test_compressor_gr_units();
     }
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
     else if (std::strcmp(mode, "batch_f_guards") == 0) failures += RunBatchFGuards();
