@@ -82,4 +82,47 @@ void main() {
       expect(kApoBlockUsedBytes, lessThan(kApoBlockMappingBytes));
     });
   });
+
+  group('v22 参数块陈旧判定（publisher 纯函数）', () {
+    test('版本不符 / 旧 count 重铺；相同或更大 count 保留', () {
+      const localVersion = 22;
+      const localCount = 417;
+      expect(
+        apoParamBlockStale(
+          blockVersion: 21,
+          blockCount: 417,
+          localVersion: localVersion,
+          localCount: localCount,
+        ),
+        isTrue,
+      );
+      expect(
+        apoParamBlockStale(
+          blockVersion: 22,
+          blockCount: 416,
+          localVersion: localVersion,
+          localCount: localCount,
+        ),
+        isTrue,
+      );
+      expect(
+        apoParamBlockStale(
+          blockVersion: 22,
+          blockCount: 417,
+          localVersion: localVersion,
+          localCount: localCount,
+        ),
+        isFalse,
+      );
+      expect(
+        apoParamBlockStale(
+          blockVersion: 22,
+          blockCount: 418,
+          localVersion: localVersion,
+          localCount: localCount,
+        ),
+        isFalse,
+      );
+    });
+  });
 }

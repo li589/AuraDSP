@@ -15,6 +15,17 @@ part of 'audio_isolate.dart';
 // 惰性口径一致）。任何 FFI 失败都不得波及音频路径：全部吞掉并
 // 只记一条日志。
 
+/// v22：参数块陈旧判定（纯函数；发布器与测试共用）。
+/// 只有「协议版本不符」或「块 count 比本端已分配数更小」才清位图并重盖；
+/// 块 count 更大（更新版 App 写过新槽）保留头部，本端只写已知槽。
+bool apoParamBlockStale({
+  required int blockVersion,
+  required int blockCount,
+  required int localVersion,
+  required int localCount,
+}) =>
+    blockVersion != localVersion || blockCount < localCount;
+
 /// kernel32/advapi32 的惰性绑定（映射与安全描述符 API）。
 class _ApoWin32 {
   _ApoWin32() {
@@ -312,8 +323,11 @@ class ApoParamPublisher {
         // v22：count 可随新参数增长而不升版本；只有「版本不符」或
         // 「旧块 count 更小」才视为陈旧块并重铺位图。块 count 更大
         // （更新版 App 写过新槽）保留头部，本端只写自己认识的槽。
-        if (_u32![1] != kApoParamBlockVersion ||
-            _u32![4] < kApoNumParamCount) {
+        if (apoParamBlockStale(
+            blockVersion: _u32![1],
+            blockCount: _u32![4],
+            localVersion: kApoParamBlockVersion,
+            localCount: kApoNumParamCount)) {
           // 存量旧版块（布局版本不符）：字符串槽的有效位随数值槽
           // 总数移位，旧位图不可平移解读——整表清位图，由下方
           // flushAll 以本发布者镜像真值重铺，再盖新版戳。worker

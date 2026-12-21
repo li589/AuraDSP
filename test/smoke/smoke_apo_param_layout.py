@@ -236,17 +236,18 @@ def check_manifest_slot_mutations(generator):
         generator.PARAM_TABLE = original_table
 
 
-def check_host_stable_slot_contract(host_cpp):
+def check_host_stable_slot_contract(host_cpp, rules_h):
     """host 必须按 numCount 读取、跳过空/退役槽、用容量位基址。"""
-    check('uint32_t numLimit = hdr[4];' in host_cpp,
-          'host 从块头 numCount 读取上界')
-    check('if (numLimit > APO_VALUES_CAPACITY)' in host_cpp,
-          'host 对 numCount 做容量钳制')
+    check('apo_slot_rules::ClampNumCount(hdr[4])' in host_cpp,
+          'host 从块头 numCount 读取并经纯规则钳制')
+    check('count > kCapacity ? kCapacity : count' in rules_h,
+          '规则头实现容量钳制')
     check('i < numLimit' in host_cpp,
           'host 数值循环按动态 numCount 收敛')
-    check('if (!id || strncmp(id, "__retired_", 10) == 0) return false;'
-          in host_cpp,
-          'host 跳过空闲/退役占位槽')
+    check('apo_slot_rules::IsApplicableSlot(i, numLimit)' in host_cpp,
+          'host 用纯规则跳过空闲/退役占位槽')
+    check('std::strncmp(id, "__retired_", 10) != 0' in rules_h,
+          '规则头识别退役占位前缀')
     check('bitSet(APO_STR_MASK_BASE + s)' in host_cpp,
           'host 字符串位基址=容量')
 
@@ -373,7 +374,9 @@ def main():
           'v5 文件中转槽入块（convolver.ir.path@4 / ddc.load@5）')
     check_apply_priority_plan(c_h, dart)
     check_host_stable_slot_contract(read(
-        'core/desktop/windows-drivers/03_system_apo/ApoEngineHost.cpp'))
+        'core/desktop/windows-drivers/03_system_apo/ApoEngineHost.cpp'),
+        read('core/desktop/windows-drivers/03_system_apo/'
+             'ApoNumericSlotRules.h'))
 
     # ② ApoShared.h 与生成布局的常量交叉断言
     m = re.search(r'struct ApoParamBlockHeader \{([^}]*)\}', shared)

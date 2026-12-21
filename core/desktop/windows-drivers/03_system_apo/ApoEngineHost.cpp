@@ -4,6 +4,7 @@
 #include "chain/channel_map.h"  // 声道适配统一表（第五十五轮）
 
 #include "ApoEndpointProps.h"
+#include "ApoNumericSlotRules.h"
 #include <sddl.h>
 #include <cmath>
 #include <cstdio>
@@ -1066,8 +1067,7 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
     const uint8_t* mask = snap + APO_BLOCK_MASK_OFFSET;
     // 稳定槽位 B2：numCount 由 publisher 写（≤ APO_VALUES_CAPACITY）。
     // 旧/新块由版本全等门控拦截；此处只做上界防御，循环不越过预留容量。
-    uint32_t numLimit = hdr[4];
-    if (numLimit > APO_VALUES_CAPACITY) numLimit = APO_VALUES_CAPACITY;
+    uint32_t numLimit = apo_slot_rules::ClampNumCount(hdr[4]);
     // 有效覆写（第四十一轮）：参数块 v3 分端点覆写表（实时）优先，
     // FX 属性集覆写（Initialize 时读到）兜底；两者皆无则跟随参数块。
     bool modeOvr = epModeValid_;
@@ -1179,7 +1179,7 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
     }
     PublishFileErrors();
     auto applyNumericSlot = [&](uint32_t i, bool force) -> bool {
-        if (i >= numLimit) return false;
+        if (!apo_slot_rules::IsApplicableSlot(i, numLimit)) return false;
         // 有效位未置：App 从未写过此参数——保持引擎默认值，
         // 严禁用块内零值覆盖（位图语义见 ApoShared.h）。
         if (!bitSet(i)) return false;
@@ -1187,9 +1187,6 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
         // APO-2：上轮真实下发失败的槽不被 diff 抑制，后续快照自动重试。
         if (!force && snapshotValid_ && !numFailed_[i] && appliedNum_[i] == values[i]) return false;
         const char* id = kApoNumParamIds[i];
-        // 空闲槽（nullptr）与退役占位（__retired_<i>）永不应用；
-        // 参数被退役后槽号保留，publisher 也不会再置对应 valid 位。
-        if (!id || strncmp(id, "__retired_", 10) == 0) return false;
         // channels.count（第四十六轮 S2）：不再跳过——记账后
         // 由循环后 ApplyEngChResolution 与流宽合成生效宽并
         // 统一对引擎下发（引擎侧的 count 只经决议路径变更）。

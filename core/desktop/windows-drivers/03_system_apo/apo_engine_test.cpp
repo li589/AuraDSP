@@ -43,6 +43,7 @@ DEFINE_GUID(IID_IAudioSystemEffects,
 
 #include "ApoEndpointProps.h"
 #include "ApoParamIndex.h"
+#include "ApoNumericSlotRules.h"
 #include "ApoShared.h"
 #include "AuraApoGuid.h"
 
@@ -298,6 +299,36 @@ void CheckGeneratedApoApplyPlan() {
           coversEverySlotOnce && modeBeforeHarmonics);
 }
 
+void CheckNumericSlotRules() {
+    using namespace apo_slot_rules;
+    check("v22 numCount clamp: in-range unchanged",
+          ClampNumCount(0) == 0 && ClampNumCount(417) == 417 &&
+              ClampNumCount(kCapacity) == kCapacity);
+    check("v22 numCount clamp: over capacity clamped",
+          ClampNumCount(kCapacity + 1) == kCapacity &&
+              ClampNumCount(UINT32_MAX) == kCapacity);
+    uint32_t retiredSlot = UINT32_MAX;
+    uint32_t freeSlot = UINT32_MAX;
+    for (uint32_t i = 0; i < kCapacity; ++i) {
+        const char* id = kApoNumParamIds[i];
+        if (!id) {
+            if (freeSlot == UINT32_MAX) freeSlot = i;
+        } else if (strncmp(id, "__retired_", 10) == 0 &&
+                   retiredSlot == UINT32_MAX) {
+            retiredSlot = i;
+        }
+    }
+    check("v22 retired placeholder slot not applicable",
+          retiredSlot != UINT32_MAX && !IsApplicableSlot(retiredSlot, kCapacity));
+    check("v22 free slot not applicable",
+          freeSlot != UINT32_MAX && !IsApplicableSlot(freeSlot, kCapacity));
+    const uint32_t active = FindNumericParamIndex("comp.enable");
+    check("v22 active slot applicable",
+          active != UINT32_MAX && IsApplicableSlot(active, kCapacity));
+    check("v22 slot beyond numCount not applicable",
+          active != UINT32_MAX && !IsApplicableSlot(active, active));
+}
+
 // Task 18 is deliberately read through a local projection so these regression
 // tests compile and run against the v7 host for genuine RED evidence.
 struct Task18TelemetryTail {
@@ -481,6 +512,7 @@ int RunApoEngineSuite(bool trustedFixture) {
     printf("apo_engine_test mode: %s\n",
            trustedFixture ? "trusted-fixture" : "production");
     CheckGeneratedApoApplyPlan();
+    CheckNumericSlotRules();
     CheckProductionPluginAcl();
     const bool local = !HasGlobalPrivilege();
     if (local) {
@@ -1071,6 +1103,27 @@ int RunApoEngineSuite(bool trustedFixture) {
             }
             uint32_t seq = hdr->writeSeq;
             hdr->writeSeq = seq + 1;  // 奇：写入中
+            // v22 运行时契约：块头 numCount 超容必须被 host 钳制；退役/空闲
+            // 槽即使被置 valid 位也不得被应用（否则会越界读 id / 误下发）。
+            hdr->numCount = APO_VALUES_CAPACITY + 64;
+            uint32_t retiredSlot = UINT32_MAX;
+            uint32_t freeSlot = UINT32_MAX;
+            for (uint32_t s = 0; s < APO_VALUES_CAPACITY; ++s) {
+                const char* sid = kApoNumParamIds[s];
+                if (!sid) {
+                    if (freeSlot == UINT32_MAX) freeSlot = s;
+                } else if (strncmp(sid, "__retired_", 10) == 0 &&
+                           retiredSlot == UINT32_MAX) {
+                    retiredSlot = s;
+                }
+            }
+            uint32_t junk = 0x7f7f7f7fu;
+            for (uint32_t slot : {retiredSlot, freeSlot}) {
+                if (slot == UINT32_MAX) continue;
+                blk[APO_BLOCK_MASK_OFFSET + slot / 8] |=
+                    (uint8_t)(1u << (slot % 8));
+                memcpy(blk + APO_BLOCK_VALUES_OFFSET + 4 * slot, &junk, 4);
+            }
             blk[APO_BLOCK_MASK_OFFSET + gainIdx / 8] |=
                 (uint8_t)(1u << (gainIdx % 8));
             float g = -12.0f;
@@ -1083,6 +1136,26 @@ int RunApoEngineSuite(bool trustedFixture) {
     }
     Sleep(500);  // worker 50ms 轮询：应用 + viz 泵均须在此窗内发生
 
+    // 恢复块头 count，后续用例按正常发布者语义继续。
+    {
+        HANDLE hFix = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE,
+                                       AuraApoParamsName());
+        if (hFix) {
+            auto* fix = (uint8_t*)MapViewOfFile(hFix, FILE_MAP_ALL_ACCESS, 0, 0,
+                                                APO_BLOCK_MAPPING_BYTES);
+            if (fix) {
+                auto* fh = (ApoParamBlockHeader*)fix;
+                uint32_t fs = fh->writeSeq;
+                fh->writeSeq = fs + 1;
+                fh->numCount = APO_NUM_PARAM_COUNT;
+                MemoryBarrier();
+                fh->writeSeq = fs + 2;
+                UnmapViewOfFile(fix);
+            }
+            CloseHandle(hFix);
+        }
+    }
+
     double gainRms = 0;
     runBlocks(kBlocks, gainRms);
     {
@@ -1091,6 +1164,10 @@ int RunApoEngineSuite(bool trustedFixture) {
                  baseRms, gainRms / baseRms);
         check("DECISIVE: input.gain -12dB applied via param channel",
               gainRms / baseRms > 0.19 && gainRms / baseRms < 0.31, d);
+        if (tele) {
+            check("v22: over-capacity numCount clamped (no fault)",
+                  tele->fault == 0);
+        }
     }
     if (tele) {
         double specSum = 0;
