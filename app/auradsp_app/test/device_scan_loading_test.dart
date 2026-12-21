@@ -32,7 +32,13 @@ void main() {
       final src =
           readRepoSource('lib/features/settings/panels/sections.dart');
       expect(src.contains('class _ApoEndpointList'), isTrue);
-      expect(src.contains('BoxConstraints(maxHeight: 164)'), isTrue);
+      // UX-SET-22：窄屏不限高随页展开（防内层列表黏住整页滚动），
+      // 宽屏仍限高 164 滚动。
+      expect(
+        src.contains(
+            'maxHeight: context.isCompactWidth ? double.infinity : 164'),
+        isTrue,
+      );
       expect(src.contains('model.deviceScanInFlight'), isTrue);
       final stateSrc = readRepoSource('lib/core/state/state_events.dart');
       expect(stateSrc.contains('deviceScanInFlight = false'), isTrue);

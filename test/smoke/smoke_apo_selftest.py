@@ -25,7 +25,7 @@ def check(name, cond, detail=''):
 if not os.path.exists(EXE):
     print('NOTE  apo_selftest.exe 不存在（未构建 Release 产物），跳过')
     print('apo_selftest: SKIPPED (not built)')
-    sys.exit(0)
+    sys.exit(2)
 
 r = subprocess.run([EXE], capture_output=True, text=True, errors='replace', timeout=120)
 check('exit code 0', r.returncode == 0, 'rc=%d' % r.returncode)

@@ -27,7 +27,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 
 SR = 48000.0
 BLOCK = 512
@@ -139,6 +139,49 @@ check('headazim set/get+clamp',
       set_f('spatial.headazim', 999.0) == 0 and abs(get_f('spatial.headazim')[1] - 180.0) < 1e-6 and
       set_f('spatial.headazim', -999.0) == 0 and abs(get_f('spatial.headazim')[1] + 180.0) < 1e-6)
 check('headtrack set/get', set_i('spatial.headtrack', 1) == 0 and get_i('spatial.headtrack') == (0, 1))
+check('output set/get+clamp',
+      set_i('spatial.output', 1) == 0 and get_i('spatial.output') == (0, 1) and
+      set_i('spatial.output', 9) == 0 and get_i('spatial.output') == (0, 2) and
+      set_i('spatial.output', -9) == 0 and get_i('spatial.output') == (0, 0))
+check('headpitch/headroll set/get+clamp',
+      set_f('spatial.headpitch', 25.0) == 0 and
+      abs(get_f('spatial.headpitch')[1] - 25.0) < 1e-6 and
+      set_f('spatial.headpitch', 99.0) == 0 and
+      abs(get_f('spatial.headpitch')[1] - 80.0) < 1e-6 and
+      set_f('spatial.headroll', -20.0) == 0 and
+      abs(get_f('spatial.headroll')[1] + 20.0) < 1e-6 and
+      set_f('spatial.headroll', -99.0) == 0 and
+      abs(get_f('spatial.headroll')[1] + 80.0) < 1e-6)
+check('distance set/get+clamp',
+      set_f('spatial.distance', 0.4) == 0 and
+      abs(get_f('spatial.distance')[1] - 0.4) < 1e-6 and
+      set_f('spatial.distance', 9.0) == 0 and
+      abs(get_f('spatial.distance')[1] - 1.0) < 1e-6 and
+      set_f('spatial.distance', -9.0) == 0 and
+      abs(get_f('spatial.distance')[1] - 0.0) < 1e-6)
+check('late_send set/get+clamp',
+      set_f('spatial.late_send', 0.35) == 0 and
+      abs(get_f('spatial.late_send')[1] - 0.35) < 1e-6 and
+      set_f('spatial.late_send', 9.0) == 0 and
+      abs(get_f('spatial.late_send')[1] - 1.0) < 1e-6 and
+      set_f('spatial.late_send', -9.0) == 0 and
+      abs(get_f('spatial.late_send')[1] - 0.0) < 1e-6)
+set_f('spatial.headpitch', 0.0)
+set_f('spatial.headroll', 0.0)
+check('motion set/get+clamp',
+      set_i('spatial.motion', 2) == 0 and get_i('spatial.motion') == (0, 2) and
+      set_i('spatial.motion', 9) == 0 and get_i('spatial.motion') == (0, 2) and
+      set_i('spatial.motion', -1) == 0 and get_i('spatial.motion') == (0, 0))
+check('motion_speed set/get+clamp (signed: negative = reverse orbit)',
+      set_f('spatial.motion_speed', 30.0) == 0 and
+      abs(get_f('spatial.motion_speed')[1] - 30.0) < 1e-6 and
+      set_f('spatial.motion_speed', 999.0) == 0 and
+      abs(get_f('spatial.motion_speed')[1] - 180.0) < 1e-6 and
+      set_f('spatial.motion_speed', -30.0) == 0 and
+      abs(get_f('spatial.motion_speed')[1] + 30.0) < 1e-6 and
+      set_f('spatial.motion_speed', -999.0) == 0 and
+      abs(get_f('spatial.motion_speed')[1] + 180.0) < 1e-6)
+set_i('spatial.motion', 1)
 set_f('spatial.headazim', 0.0)
 set_i('spatial.headtrack', 0)
 
@@ -236,6 +279,7 @@ dll.auradsp_destroy(h)
 # 1b. 头跟踪：headazim 必须改变声像；headtrack 只是外部源标志，不改变 DSP。
 def run_last_block(hh, az, ht):
     dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.motion', ctypes.byref(i32(1)), 4)
     dll.auradsp_set_param(hh, b'spatial.headazim', ctypes.byref(f32(az)), 4)
     dll.auradsp_set_param(hh, b'spatial.headtrack', ctypes.byref(i32(ht)), 4)
     n0 = 0
@@ -269,14 +313,83 @@ check('headazim steers the image (manual)', o_off != o_man)
 check('headtrack flag alone is inert', o_off == o_zero_track)
 check('headtrack=1 consumes same headazim', o_man == o_track)
 
+
+# 1c. ENG-19 / BUG-S06：跨 ±180° 的头追平滑必须走最短弧。
+# 做法：两个句柄先都在 179° 稳定 12 块；句柄 A 跳到 −179° 再跑 1 块，
+# 句柄 B 保持 179° 跑 1 块。修复后 A 只走 2°（1 块后的 L/R 能量比与 B
+# 接近）；旧实现会线性穿过 0°（约 178° 的路径），比例差会明显偏大。
+def _lr_ratio(out_bytes):
+    arr = ctypes.cast(out_bytes, ctypes.POINTER(ctypes.c_float))
+    n = len(out_bytes) // 4
+    el = er = 0.0
+    for i in range(n // 2):
+        el += arr[i * 2] ** 2
+        er += arr[i * 2 + 1] ** 2
+    return el / max(el + er, 1e-12)
+
+
+def _edge_handle():
+    hh = dll.auradsp_create(SR, BLOCK)
+    dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.motion', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(0.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.headazim', ctypes.byref(f32(179.0)), 4)
+    return hh
+
+
+def _step_once(hh):
+    n0 = 0
+    last = None
+    for _ in range(12):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        for i in range(BLOCK):
+            s = 0.25 * math.sin(2 * math.pi * 440.0 * (n0 + i) / SR)
+            buf[i * 2] = s
+            buf[i * 2 + 1] = 0.0
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        n0 += BLOCK
+        last = bytes(out)
+    return last
+
+
+def _one_block(hh):
+    buf = (ctypes.c_float * (BLOCK * 2))()
+    for i in range(BLOCK):
+        s = 0.25 * math.sin(2 * math.pi * 440.0 * i / SR)
+        buf[i * 2] = s
+        buf[i * 2 + 1] = 0.0
+    out = (ctypes.c_float * (BLOCK * 2))()
+    dll.auradsp_process(hh, buf, out, BLOCK)
+    return bytes(out)
+
+
+h_e1 = _edge_handle()
+_step_once(h_e1)
+dll.auradsp_set_param(h_e1, b'spatial.headazim', ctypes.byref(f32(-179.0)), 4)
+after_jump = _one_block(h_e1)
+dll.auradsp_destroy(h_e1)
+h_e2 = _edge_handle()
+hold_same = _step_once(h_e2)
+stay = _one_block(h_e2)
+dll.auradsp_destroy(h_e2)
+r_jump = _lr_ratio(after_jump)
+r_hold = _lr_ratio(stay)
+check('headazim ±180 crosses the short arc (2° not 358°)',
+      abs(r_jump - r_hold) < 0.02,
+      'jump_ratio=%.4f hold_ratio=%.4f' % (r_jump, r_hold))
+_ = hold_same
+
 # 2/3. 双耳对称 + 差异（影院默认态；每 run 全新句柄——vendor limiter
 # 慢包络跨 run 污染对称测量，与被测 spatial 无关，见 smoke 注释）
 # 对称测量在 room=0 纯 HRTF 路径下进行（反射 comb 相位干涉与测量正弦相位
 # 耦合，不适合做镜像相等断言；反射能量均衡由 2b mono 测试覆盖）。
 def run_fresh(fn, blocks=40, room=None, mix=None, elev=None, fdn=None,
-              late=None):
+              late=None, pitch=None, roll=None, dist=None):
     hh = dll.auradsp_create(SR, BLOCK)
     dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.motion', ctypes.byref(i32(1)), 4)
     if room is not None:
         dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(room)), 4)
     if mix is not None:
@@ -288,6 +401,15 @@ def run_fresh(fn, blocks=40, room=None, mix=None, elev=None, fdn=None,
         dll.auradsp_set_param(hh, b'spatial.fdn', ctypes.byref(i32(fdn)), 4)
     if late is not None:
         dll.auradsp_set_param(hh, b'spatial.late', ctypes.byref(f32(late)), 4)
+    if pitch is not None:
+        dll.auradsp_set_param(hh, b'spatial.headpitch',
+                              ctypes.byref(f32(pitch)), 4)
+    if roll is not None:
+        dll.auradsp_set_param(hh, b'spatial.headroll',
+                              ctypes.byref(f32(roll)), 4)
+    if dist is not None:
+        dll.auradsp_set_param(hh, b'spatial.distance',
+                              ctypes.byref(f32(dist)), 4)
     out = run_blocks(hh, fn, blocks=blocks)
     dll.auradsp_destroy(hh)
     return out
@@ -321,6 +443,112 @@ l_ev_pos, _, _ = run_fresh(sine_l6k, room=0.0, elev=25.0)
 check('elevation moves pinna notch (>2%)',
       abs(l_ev_neg - l_ev_pos) / max(l_ev_neg, l_ev_pos, 1e-9) > 0.02,
       'elev-25=%.4f elev+25=%.4f' % (l_ev_neg, l_ev_pos))
+
+# 2a-2. Phase 1：头部俯仰参与仰角线索；侧倾造成双耳增益倾斜。
+pitch_up, _, _ = run_fresh(sine_l6k, room=0.0, pitch=45.0)
+check('headpitch steers height cue (>2%)',
+      abs(pitch_up - l_ev_pos) / max(pitch_up, l_ev_pos, 1e-9) > 0.02,
+      'pitch+45=%.4f pitch0=%.4f' % (pitch_up, l_ev_pos))
+l_roll, r_roll, _ = run_fresh(sine_l, room=0.0, roll=40.0)
+base_l, base_r, _ = run_fresh(sine_l, room=0.0)
+check('headroll tilts binaural gains',
+      abs((l_roll / max(r_roll, 1e-9)) - (base_l / max(base_r, 1e-9))) > 0.02,
+      'roll L/R=%.3f base L/R=%.3f' % (l_roll / max(r_roll, 1e-9),
+                                       base_l / max(base_r, 1e-9)))
+
+# 2a-3. Phase 1：距离→直达衰减 + 空气吸收低通（高频相对衰减更明显）。
+l_near, _, _ = run_fresh(sine_l, room=0.0, dist=0.0)
+l_far, _, _ = run_fresh(sine_l, room=0.0, dist=0.8)
+hi_near, _, _ = run_fresh(sine_l6k, room=0.0, dist=0.0)
+hi_far, _, _ = run_fresh(sine_l6k, room=0.0, dist=0.8)
+check('distance attenuates direct sound', l_far < l_near * 0.95,
+      'near=%.4f far=%.4f' % (l_near, l_far))
+check('distance air absorption lowers highs more than lows',
+      (hi_far / max(l_far, 1e-9)) < (hi_near / max(l_near, 1e-9)) * 0.95,
+      'hf ratio near=%.3f far=%.3f' %
+      (hi_near / max(l_near, 1e-9), hi_far / max(l_far, 1e-9)))
+
+# 2a-4. Phase 1c：空间组件自带的双耳晚期 FDN（late_send=0 默认关闭）。
+def late_tail_energy(send, blocks=16):
+    hh = dll.auradsp_create(SR, BLOCK)
+    dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(0.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.late_send',
+                          ctypes.byref(f32(send)), 4)
+    samples = []
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        if b == 0:
+            buf[0] = 0.5
+            buf[1] = 0.5
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        samples.extend(out[i] for i in range(BLOCK * 2))
+    dll.auradsp_destroy(hh)
+    # 10–80ms 窗口（跳过直达/早期，只看晚期尾）
+    a = int(0.010 * SR) * 2
+    b = min(len(samples), int(0.080 * SR) * 2)
+    n = max(1, b - a)
+    return sum(samples[i] ** 2 for i in range(a, b)) / n
+
+
+tail_off = late_tail_energy(0.0)
+tail_on = late_tail_energy(1.0)
+check('spatial late send adds audible tail',
+      tail_on > max(tail_off, 1e-9) * 2.0 and tail_on > 1e-8,
+      'off=%.2e on=%.2e' % (tail_off, tail_on))
+
+# RV18-ENG-01：late FDN 必须吃输入——静音输入恒零（旧实现常数注入成直流
+# 发生器），冲激尾必须随时间衰减而非稳态隆隆声。
+def late_silence_peak(send=1.0, blocks=32):
+    hh = dll.auradsp_create(SR, BLOCK)
+    dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(0.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.late_send',
+                          ctypes.byref(f32(send)), 4)
+    peak = 0.0
+    for _ in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        peak = max(peak, max(abs(out[i]) for i in range(BLOCK * 2)))
+    dll.auradsp_destroy(hh)
+    return peak
+
+
+sil_peak = late_silence_peak()
+check('spatial late silence in = silence out (no DC generator)',
+      sil_peak < 1e-6, 'peak=%.3e' % sil_peak)
+
+
+def late_window_energy(t0, t1, blocks=48):
+    hh = dll.auradsp_create(SR, BLOCK)
+    dll.auradsp_set_param(hh, b'spatial.enable', ctypes.byref(i32(1)), 4)
+    dll.auradsp_set_param(hh, b'spatial.room', ctypes.byref(f32(0.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.mix', ctypes.byref(f32(1.0)), 4)
+    dll.auradsp_set_param(hh, b'spatial.late_send',
+                          ctypes.byref(f32(1.0)), 4)
+    samples = []
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        if b == 0:
+            buf[0] = 0.5
+            buf[1] = 0.5
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        samples.extend(out[i] for i in range(BLOCK * 2))
+    dll.auradsp_destroy(hh)
+    a, b = int(t0 * SR) * 2, min(len(samples), int(t1 * SR) * 2)
+    return sum(samples[i] ** 2 for i in range(a, b)) / max(1, b - a)
+
+
+e_early = late_window_energy(0.010, 0.080)
+e_late = late_window_energy(0.350, 0.450)
+check('spatial late impulse tail decays',
+      e_early > 1e-8 and e_late < e_early * 0.25,
+      'early=%.2e late=%.2e' % (e_early, e_late))
 
 # 2b. 反射能量均衡：mono 噪声输入 room=0.7 时左右 RMS 近似相等（±配对 tap
 # 设计）。必须用噪声而非正弦：正弦与反射 comb 干涉的相位耦合会让任何

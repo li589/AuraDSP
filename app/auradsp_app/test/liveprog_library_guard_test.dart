@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:auradsp_app/core/config.dart';
+import 'package:auradsp_app/core/selection/resource_library.dart';
 import 'package:auradsp_app/features/liveprog/liveprog_library.dart';
+import 'package:auradsp_app/platform/platform_profile.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -36,13 +38,238 @@ void main() {
     expect(old.existsSync(), isFalse);
   });
 
-  test('APP2-57 符号链接指向库外时删除被拒', () {
-    if (Platform.isWindows) return;
+  test('APP2-57 符号链接指向库外时删除被拒（POSIX 文件符号链接）', () {
     final outside = File('${tmp.path}/outside.eel')
       ..writeAsStringSync('@init\nx=1;');
     final lib = Directory('${tmp.path}/lib')..createSync();
     final link = Link('${lib.path}/link.eel')..createSync(outside.path);
     expect(LiveprogLibrary.deletePath(link.path, [lib.path]), isFalse);
     expect(outside.existsSync(), isTrue);
+  }, skip: Platform.isWindows
+      ? 'Windows 无符号链接特权时不可建 Link；由下方 junction 用例覆盖'
+      : false);
+
+  test('APP2-57 Windows junction 指向库外时删除被拒（重解析点覆盖）', () {
+    // finding-5（2026-12-17）：原用例在 Windows 上直接 return，Dart 计正常
+    // 通过但没有覆盖 junction/reparse-point。这里用 mklink /J 建目录
+    // junction（不需要符号链接特权，与 installer 向导测试同一手法），
+    // 再经 junction 子路径调用真实删除守卫：
+    //   * 守卫若解析重解析点 → 判库外 → 返回 false，库外文件不动；
+    //   * 守卫若漏解析 → DocumentStore 会沿 junction 删掉库外 victim，
+    //     本用例即判红（具备真实辨别力，不是字段自证）。
+    const victimText = '@init\nx=42;';
+    final sep = Platform.pathSeparator;
+    // mklink 是 cmd 内建命令：路径必须全用本机分隔符，正斜杠会被当成开关。
+    final outside = Directory('${tmp.path}${sep}outside')..createSync();
+    final victim = File('${outside.path}${sep}victim.eel')
+      ..writeAsStringSync(victimText);
+    final lib = Directory('${tmp.path}${sep}lib')..createSync();
+    final junctionPath = '${lib.path}${sep}jump';
+    final result = Process.runSync(
+      'cmd',
+      ['/c', 'mklink', '/J', junctionPath, outside.path],
+    );
+    expect(result.exitCode, 0,
+        reason: 'mklink /J 失败: ${result.stdout} ${result.stderr}');
+    expect(FileSystemEntity.typeSync(junctionPath, followLinks: false),
+        FileSystemEntityType.link,
+        reason: 'junction 未建立为 Link 类型');
+
+    try {
+      final throughJunction = '$junctionPath${sep}victim.eel';
+      expect(LiveprogLibrary.deletePath(throughJunction, [lib.path]), isFalse,
+          reason: 'junction 子路径指向库外，删除守卫必须拒绝');
+      expect(victim.existsSync(), isTrue, reason: '库外 victim 被误删');
+      expect(victim.readAsStringSync(), victimText,
+          reason: '库外 victim 内容被改写');
+    } finally {
+      // Windows 递归删除含目录链接的树会因重解析点报错（errno 32），
+      // 先摘链接再让 tearDown 删临时目录。
+      if (FileSystemEntity.typeSync(junctionPath, followLinks: false) ==
+          FileSystemEntityType.link) {
+        Link(junctionPath).deleteSync();
+      }
+    }
+  }, skip: !Platform.isWindows
+      ? 'Windows 重解析点用例，POSIX 主机由文件符号链接用例覆盖'
+      : false);
+
+  group('DDC/卷积通用资源库', () {
+    ResourceLibrarySpec spec({
+      String? builtinDir,
+      List<String> fallbackDirs = const [],
+      int maxFileBytes = 64 * 1024 * 1024,
+    }) => ResourceLibrarySpec(
+      kind: 'ddc_test',
+      extensions: const ['.vdc'],
+      builtinDir: builtinDir,
+      fallbackDirs: fallbackDirs,
+      maxFileBytes: maxFileBytes,
+    );
+
+    test('扫描根目录文件与一级品牌/分类子目录（不只看根层）', () {
+      final root = Directory('${tmp.path}/ddc')..createSync();
+      File('${root.path}/root.vdc').writeAsBytesSync([1]);
+      File('${root.path}/MOONDROP/brand.vdc').createSync(recursive: true);
+      File('${root.path}/MOONDROP/brand.vdc').writeAsBytesSync([1]);
+      File('${root.path}/MOONDROP/deep/nested.vdc').createSync(recursive: true);
+      File('${root.path}/MOONDROP/deep/nested.vdc').writeAsBytesSync([1]);
+
+      final entries = ResourceLibrary.scan(spec(builtinDir: root.path));
+      expect(
+        entries.map((e) => e.path),
+        containsAll([endsWith('root.vdc'), endsWith('brand.vdc')]),
+      );
+      expect(entries.any((e) => e.path.endsWith('nested.vdc')), isFalse);
+      expect(
+        entries.firstWhere((e) => e.path.endsWith('brand.vdc')).group,
+        'MOONDROP',
+      );
+    });
+
+    test('上限使用 FileGate 配置换算，不再固定 4MiB', () {
+      expect(ResourceLimits.fileGateBytes(64), 64 * 1024 * 1024);
+      expect(ResourceLimits.fileGateBytes(8), 8 * 1024 * 1024);
+      expect(ResourceLimits.fileGateBytes(0), 1024 * 1024);
+      expect(ResourceLimits.fileGateBytes(99999), 4096 * 1024 * 1024);
+      expect(ResourceLimits.fileGateBytes(null), 64 * 1024 * 1024);
+      expect(ResourceLimits.fileGateBytes(double.nan), 64 * 1024 * 1024);
+
+      final root = Directory('${tmp.path}/big')..createSync();
+      final f = File('${root.path}/big.vdc')
+        ..writeAsBytesSync(List<int>.filled(5 * 1024 * 1024, 1));
+      expect(f.lengthSync(), greaterThan(4 * 1024 * 1024));
+      final entries = ResourceLibrary.scan(
+        spec(
+          builtinDir: root.path,
+          maxFileBytes: ResourceLimits.fileGateBytes(64),
+        ),
+      );
+      expect(
+        entries.single.path,
+        ResourceLibrary.normalizeDirsForTesting([f.path]).single,
+      );
+    });
+
+    test('盘符根与 UNC 根保留，普通目录只去尾分隔符', () {
+      final sep = Platform.pathSeparator;
+      if (Platform.isWindows) {
+        final normalized = ResourceLibrary.normalizeDirsForTesting([
+          'C:\\',
+          'D:/',
+          '\\\\server\\share\\',
+          'C:\\models\\ddc\\',
+        ]);
+        expect(normalized, contains('C:\\'));
+        expect(normalized, contains('D:\\'));
+        expect(normalized, contains('\\\\server\\share\\'));
+        expect(normalized, contains('C:\\models\\ddc'));
+      } else {
+        final normalized = ResourceLibrary.normalizeDirsForTesting([
+          '/',
+          '/srv/IR$sep',
+        ]);
+        expect(normalized, contains('/'));
+        expect(normalized, contains('/srv/IR'));
+      }
+    });
+
+    test('路径去重与删除复用平台大小写键，Linux 不误删仅大小写不同目录', () {
+      if (!Platform.isWindows) {
+        final normalized = ResourceLibrary.normalizeDirsForTesting(const [
+          '/srv/IR',
+          '/srv/ir',
+        ]);
+        expect(normalized, ['/srv/IR', '/srv/ir']);
+      } else {
+        final normalized = ResourceLibrary.normalizeDirsForTesting([
+          'C:\\IR',
+          'c:\\ir\\',
+        ]);
+        expect(normalized, hasLength(1));
+      }
+      expect(
+        PlatformProfile.pathKey('/IR'),
+        Platform.isWindows ? '/ir' : '/IR',
+      );
+
+      if (!Platform.isWindows) {
+        final s = spec();
+        final file = File(
+          '${ConfigManager.dataPath('library_dirs')}.${s.kind}.json',
+        );
+        file.parent.createSync(recursive: true);
+        file.writeAsStringSync('["/srv/IR","/srv/ir"]');
+        expect(
+          ResourceLibrary.removeDir(s, '/srv/IR'),
+          ResourceDirMutation.changed,
+        );
+        expect(ResourceLibrary.customDirs(s), ['/srv/ir']);
+      }
+    });
+
+    test('添加/删除只有落盘成功才返回 changed', () {
+      final root = Directory('${tmp.path}/user')..createSync();
+      final s = spec();
+      expect(ResourceLibrary.addDir(s, root.path), ResourceDirMutation.changed);
+      expect(
+        ResourceLibrary.addDir(s, root.path),
+        ResourceDirMutation.unchanged,
+      );
+      final normalizedRoot = ResourceLibrary.normalizeDirsForTesting([
+        root.path,
+      ]).single;
+      expect(ResourceLibrary.customDirs(s), [normalizedRoot]);
+      expect(
+        ResourceLibrary.removeDir(s, root.path),
+        ResourceDirMutation.changed,
+      );
+      expect(ResourceLibrary.customDirs(s), isEmpty);
+    });
+
+    test('写盘失败返回 failed，不伪报添加/删除成功', () {
+      final root = Directory('${tmp.path}/user2')..createSync();
+      final s = spec();
+      final jsonPath =
+          '${ConfigManager.dataPath('library_dirs')}'
+          '.${s.kind}.json';
+      // 目标本身是目录：DocumentStore 的原子 rename 无法落盘并返回 false。
+      final blocker = Directory(jsonPath);
+      blocker.createSync(recursive: true);
+      expect(ResourceLibrary.addDir(s, root.path), ResourceDirMutation.failed);
+      if (blocker.existsSync()) blocker.deleteSync(recursive: true);
+
+      expect(ResourceLibrary.addDir(s, root.path), ResourceDirMutation.changed);
+      // 失败路径已由上面的 addDir 覆盖（DocumentStore 返回 false → failed）；
+      // 删除成功仍验证一次，确保修复临时名后正常路径无回归。
+      expect(
+        ResourceLibrary.removeDir(s, root.path),
+        ResourceDirMutation.changed,
+      );
+    });
+
+    test('定位器回退目录只读且不重复扫描', () {
+      final registered = Directory('${tmp.path}/registered')..createSync();
+      final fallback = Directory('${tmp.path}/fallback')..createSync();
+      File('${fallback.path}/old.vdc').writeAsBytesSync([1]);
+      final s = spec(
+        builtinDir: registered.path,
+        fallbackDirs: [fallback.path],
+      );
+      expect(
+        ResourceLibrary.readonlyDirs(s),
+        ResourceLibrary.normalizeDirsForTesting([
+          registered.path,
+          fallback.path,
+        ]),
+      );
+      expect(
+        ResourceLibrary.removeDir(s, fallback.path),
+        ResourceDirMutation.builtin,
+      );
+      final entries = ResourceLibrary.scan(s);
+      expect(entries.single.isFallback, isTrue);
+      expect(entries.single.isBuiltin, isFalse);
+    });
   });
 }

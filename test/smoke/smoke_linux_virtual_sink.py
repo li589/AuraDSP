@@ -31,7 +31,7 @@ RATE = 48000
 
 def skip(msg):
     print(f"SKIP smoke_linux_virtual_sink: {msg}")
-    sys.exit(0)
+    sys.exit(2)
 
 
 def pactl(*args):

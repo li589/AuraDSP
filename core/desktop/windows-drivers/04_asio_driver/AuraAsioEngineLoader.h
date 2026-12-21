@@ -241,8 +241,15 @@ private:
     // with an in-class initializer (C2864/C2070) on this project's
     // language level.
     static bool IsStringParam(const char* id) {
+        // P2 真多段：56 段压限参数压成一条逗号分隔的紧凑文本通道。若落到下面
+        // 的数值启发式，atof 只会取到第一个数并以 4 字节 float 下发，引擎
+        // set_comp_bandpack 必然判 E_PARAM，ASIO 后端的多段参数全部静默丢失
+        // （2026-12-18 审查 H-1）。
+        // 注意：本表由 smoke_asio_string_params.py 的 quoted_ids 逐字解析，
+        // 数组体内不要再写带双引号的说明文字（会被当成 id）。
         static const char* const kStringParamIds[] = {
             "graph.order",
+            "comp.bandpack",
         };
         for (size_t i = 0;
              i < sizeof(kStringParamIds) / sizeof(kStringParamIds[0]); ++i) {

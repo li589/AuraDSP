@@ -3,7 +3,7 @@
  * 1. 卡片命名：「处理顺序」（去过度修饰）
  * 2. 拖拽自动应用：移动节点顺序即刻实时同步下发引擎，无需手动点击「应用」
  * 3. 智能重置：仅在当前顺序偏离默认顺序时显现「恢复默认」按钮，默认顺序下自动隐藏
- * 4. 全链路 19 级节点逐级独立实时双声道微型电平表与旁路控制
+ * 4. 全链路 20 级节点逐级独立实时双声道微型电平表与旁路控制（2026-12-18 起含 deesser）
  * 5. 内嵌科幻全局信号流全景展开面板
  */
 
@@ -142,7 +142,8 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
     final p = paletteOf(context);
     final l = l10nOf(context);
     final compactRow = MediaQuery.sizeOf(context).width < 380;
-    final hideRowMeters = MediaQuery.sizeOf(context).width < 340;
+    // UX-SHELL-29：360 档电平表让位保名称（阈值 340→400）。
+    final hideRowMeters = MediaQuery.sizeOf(context).width < 400;
 
     return SectionCard(
       title: l.chainOrderTitle, // 「处理顺序」
@@ -152,13 +153,17 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
         spacing: AuraSpace.xs,
         children: [
           // 仅在非默认顺序下才显示复位图标；拖动即刻自动应用。
-          if (_isNonDefaultOrder)
+          // UX-SHELL-16：离散 MC 下复位不下发引擎，是假动作——隐藏。
+          if (_isNonDefaultOrder && !_discreteMc)
             IconButton(
               icon: const Icon(Icons.restart_alt_rounded, size: 17),
               tooltip: l.chainReset,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              constraints: BoxConstraints(
+                minWidth: context.touchTargetAtLeast(32, 48),
+                minHeight: context.touchTargetAtLeast(32, 48),
+              ),
               color: p.textDim,
               onPressed: _resetToDefault,
             ),
@@ -167,18 +172,26 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // UX-SHELL-21：触屏下列表全高展开随页滚动，不形成内滚陷阱；
+          // 桌面指针保留定高内滚。
           SizedBox(
-            height: (54.0 * _order.length + 8).clamp(
-              0.0,
-              (MediaQuery.sizeOf(context).height * 0.6).clamp(320.0, 900.0),
-            ),
+            height: context.usesTouchInput
+                ? null
+                : (54.0 * _order.length + 8).clamp(
+                    0.0,
+                    (MediaQuery.sizeOf(context).height * 0.6)
+                        .clamp(320.0, 900.0),
+                  ),
             child: ScrollTrap(
               child: Scrollbar(
                 controller: _chainScrollCtrl,
                 // 滚动时出现、停手延时淡出（系统原控件行为），不再常显。
                 child: ReorderableListView.builder(
                   scrollController: _chainScrollCtrl,
-                  physics: const AuraListScrollPhysics(),
+                  shrinkWrap: context.usesTouchInput,
+                  physics: context.usesTouchInput
+                      ? const NeverScrollableScrollPhysics()
+                      : const AuraListScrollPhysics(),
                   buildDefaultDragHandles: false,
                   itemCount: _order.length,
                   // ignore: deprecated_member_use
@@ -247,14 +260,21 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                       child: Row(
                         children: [
                           pinned
-                              ? Icon(
-                                  Icons.lock_outline_rounded,
-                                  size: 15,
-                                  color: p.textDim,
+                              ? Tooltip(
+                                  message: l.shellChainPinned,
+                                  child: SizedBox(
+                                    width: context.touchTargetAtLeast(32),
+                                    height: context.touchTargetAtLeast(40),
+                                    child: Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 15,
+                                      color: p.textDim,
+                                    ),
+                                  ),
                                 )
                               : SizedBox(
-                                  width: 32,
-                                  height: 40,
+                                  width: context.touchTargetAtLeast(32),
+                                  height: context.touchTargetAtLeast(40),
                                   child: ReorderableDragStartListener(
                                     index: i,
                                     child: Icon(
@@ -281,7 +301,9 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                           // P3：舞台名 + 分类标记合成一个弹性组。窄屏下先截断
                           // 名称、再截断分类，右侧旁路/电平/箭头始终可达。
                           Expanded(
-                            child: Row(
+                            child: InkWell(
+                              onTap: () => _navigateToStage(id),
+                              child: Row(
                               children: [
                                 Flexible(
                                   child: Text(
@@ -334,6 +356,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                                   ),
                                 ],
                               ],
+                              ),
                             ),
                           ),
 
@@ -375,7 +398,9 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                             ),
                             const SizedBox(width: AuraSpace.sm),
                           ],
-                          Builder(
+                          Tooltip(
+                            message: l.shellChainOpenStage,
+                            child: Builder(
                             builder: (chevronContext) => InkWell(
                               key: ValueKey<String>('chain.open.$id'),
                               borderRadius: BorderRadius.circular(
@@ -391,17 +416,18 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                                 );
                                 _navigateToStage(id);
                               },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2.0,
-                                  vertical: 4.0,
-                                ),
-                                child: Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 16,
-                                  color: p.textDim.withValues(alpha: 0.6),
+                              child: SizedBox(
+                                width: context.touchTargetAtLeast(20),
+                                height: context.touchTargetAtLeast(24),
+                                child: Center(
+                                  child: Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 16,
+                                    color: p.textDim.withValues(alpha: 0.6),
+                                  ),
                                 ),
                               ),
+                            ),
                             ),
                           ),
                         ],

@@ -47,6 +47,11 @@ class AuraChoiceAction<T> {
 
 /// 显示基础选择框，返回用户选中按钮的 value；被屏障/ESC 关闭时返回 null
 /// （非阻塞模式），阻塞模式点背景不关闭。
+///
+/// [onBlockedPop]：UX-LIB-43 拦截返回键时给轻提示——走宿主投递（如
+/// `model.postNotice`，`NoticeHost` 呈现）。2026-12-17：不再在对话框内自行
+/// `ScaffoldMessenger.showSnackBar`（契约「全仓 showSnackBar 只许出现在
+/// NoticeHost」）；未传则静默拦截。
 Future<T?> showAuraChoiceDialog<T>({
   required BuildContext context,
   required String title,
@@ -54,6 +59,7 @@ Future<T?> showAuraChoiceDialog<T>({
   required List<AuraChoiceAction<T>> actions,
   bool blocking = true,
   IconData? icon,
+  void Function()? onBlockedPop,
 }) {
   return showDialog<T>(
     context: context,
@@ -64,6 +70,12 @@ Future<T?> showAuraChoiceDialog<T>({
       return PopScope(
         // 阻塞模式下连系统返回键也拦下，确保「不自动消失」。
         canPop: !blocking,
+        // UX-LIB-43：拦截返回时给轻提示，不让用户以为按键失灵。
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && blocking) {
+            onBlockedPop?.call();
+          }
+        },
         child: AuraDialogConstraints(
           maxWidth: 440,
           maxHeight: 320,
@@ -100,6 +112,8 @@ Future<T?> showAuraChoiceDialog<T>({
                     message,
                     style: TextStyle(color: p.textDim, fontSize: 13, height: 1.5),
                   ),
+            // UX-LIB-43：窄屏/多按钮时 actions 竖排，避免长 label 溢出。
+            actionsOverflowDirection: VerticalDirection.down,
             actions: [
               for (final a in actions)
                 TextButton(

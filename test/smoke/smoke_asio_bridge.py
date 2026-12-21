@@ -31,7 +31,7 @@ path = resolve_artifact_or_fail(
     label="auraasio_bridge.dll")
 if not path:
     print("SKIP（auraasio_bridge.dll 不存在，未构建 windows-drivers）")
-    sys.exit(0)
+    sys.exit(2)
 
 b = ctypes.CDLL(path)
 # 2026-10-30 过渡期清理：公共面只导出 ab_*，测试沿用旧名做局部别名。
@@ -92,12 +92,12 @@ drivers = detect()
 check("detect 返回非空", len(drivers) > 0, f"n={len(drivers)}")
 if not drivers:
     print("SKIP（本机无 ASIO 驱动注册）")
-    sys.exit(0)
+    sys.exit(2)
 
 ENG = resolve_engine_lib(platform="windows")
 if not ENG:
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 # 驱动优先级：FL Studio ASIO（2ch/44100/512）→ VM Virtual（8ch/48000/2048）
 # → 其余任一。被占（另一个客户端正用）时让路下一个。
@@ -117,8 +117,8 @@ for d in ordered:
     note = st.get("note", "")
     print(f"NOTE  {d['name']} start rc={rc} note={note}（换下一个候选）")
 if not started:
-    print("NOTE  全部驱动 start 失败（驱动多被占或环境异常），跳过不断言")
-    sys.exit(0)
+    print("SKIP  全部驱动 start 失败（驱动多被占或环境异常），跳过不断言")
+    sys.exit(2)
 check("start rc==0", True, f"driver={chosen['name']}")
 
 time.sleep(3)

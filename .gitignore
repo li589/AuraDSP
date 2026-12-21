@@ -78,6 +78,17 @@ dist/
 *.keystore
 *.jks
 key.properties
+# 2026-12-16：发布 keystore 的密码文件（明文密码，更不能入库）。
+certs/*.pw
+certs/*.password
+# L-17（2026-12-20）：此前写 `certs/*.txt`，会吞掉 certs/ 下任意合法 txt
+# （公钥证书说明、指纹清单等）。密码类文本按文件名收窄。
+certs/*password*.txt
+certs/*passwd*.txt
+certs/*passphrase*.txt
+certs/*pwd*.txt
+certs/*secret*.txt
+!certs/README.md
 # tools/ 诊断过程产物归档（P0：csv/截图/wav 一律进 archive，不入库）
 tools/archive/
 # tools/run.py 统一调用器的运行日志与运行数据（2026-12-12 重构）
@@ -136,6 +147,9 @@ test/smoke/*.clap
 # 由 tools/build/sync_artifacts.py 与 build_engine.sh 写入
 test/binaries/*
 !test/binaries/README.md
+# test/vst2/：VST2 探针插件构建产物（x64/x86/bad，由 core/desktop/windows
+# 的 CMake target 产出；smoke_plugin_vst2.py 依赖它，缺失即 SKIP）
+test/vst2/*
 # 插件宿主二进制：Linux 测试运行时同步到 test/ 根（与被 *.so 规则覆盖的
 # test/libauradsp_engine.so 同为引擎工件旁置产物），构建产物勿入库
 /test/plugin_host_x64

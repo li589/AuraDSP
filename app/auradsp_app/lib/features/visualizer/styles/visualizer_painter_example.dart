@@ -8,7 +8,7 @@ import 'visualizer_painter_base.dart';
 /// 示例风格：环形频谱（**模板实现，暂未接入风格枚举**）。
 ///
 /// 这个类的作用是给「以后新增原生视效」提供一个可直接照抄的骨架，
-/// 同时把 docs/visualizer-style-guide.md 里的每条约束演示一遍：
+/// 同时把 docs/10-架构/原生可视化画笔创建规范-2026-12-08.md 里的每条约束演示一遍：
 ///
 /// - 所有 Paint / Path / 坐标缓冲都在**构造期**建好（第 1 条）；
 /// - 每帧只原地覆写 [Float32List] 与 [Path]，不做任何 new（第 2 条）；
@@ -22,7 +22,7 @@ class RingSpectrumPainter extends VisualizerPainterBase {
   /// 频谱数据。由视口每帧原地更新，**不要**在这里拷贝。
   final List<double> bands;
 
-  /// 环形分段数（与 bars.length 解耦，便于做插值）。
+  /// 环形分段数（与 bars.length 解耦，便于做插值）。负值在构造期按 0 处理。
   final int segments;
 
   /// 半径缩放（0..1）。
@@ -31,12 +31,15 @@ class RingSpectrumPainter extends VisualizerPainterBase {
   RingSpectrumPainter({
     required this.bands,
     required super.palette,
-    this.segments = 96,
+    int segments = 96,
     this.radiusScale = 0.62,
     super.bloom,
     super.sensitivity,
     super.time,
-  }) {
+  }) : segments = segments < 0 ? 0 : segments {
+    // APP2-121（2026-12-20）：此前负的 segments 在 buildPaint 里
+    // `Float32List(segments * 2)` 先抛 RangeError，paint 里的 `segments <= 0`
+    // 守卫够不着——照抄这个模板的人一传负数就崩在构造期。
     buildPaint();
   }
 

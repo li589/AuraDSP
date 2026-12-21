@@ -2,8 +2,10 @@
 // 用法：flutter test test/zz_gen_factory_presets.dart
 // 产物：
 //   assets/presets/defaults.json        —— 全新 AppModel 的全量基线
-//   assets/presets/factory/<name>.json   —— 基线深合并各出厂预设原文（preset 键优先）
+//   assets/presets/factory/<name>.json   —— 基线深合并各出厂预设的显式声明
 // 生成后本文件即完成使命（保留作溯源证据，不进 *_test.dart 门禁）。
+// 生成只读源码声明、不读已提交产物（APP-35，2026-12-20）：dry-run 门禁
+// （factory_assets_repro_test.dart）据此逐字节比对。
 import 'dart:convert';
 import 'dart:io';
 
@@ -44,11 +46,13 @@ List<String> _pruneToBaseline(
       pruned.add(path);
     } else if (merged[key] is Map<String, dynamic> &&
         base[key] is Map<String, dynamic>) {
-      pruned.addAll(_pruneToBaseline(
-        merged[key] as Map<String, dynamic>,
-        base[key] as Map<String, dynamic>,
-        path,
-      ));
+      pruned.addAll(
+        _pruneToBaseline(
+          merged[key] as Map<String, dynamic>,
+          base[key] as Map<String, dynamic>,
+          path,
+        ),
+      );
     }
   }
   return pruned;
@@ -67,6 +71,10 @@ Map<String, dynamic> _compOverride({
     'threshold': threshold,
     'ratio': ratio,
     'timeconstant': timeconstant,
+    // P1c：旧 timeconstant 语义已拆为 attack/release；出厂预设必须同步，
+    // 否则深合并基线会带入默认 0.14，覆盖掉各预设的 0.12/0.22/0.30 等。
+    'attack': timeconstant,
+    'release': timeconstant,
     'granularity': granularity,
     'tfresolution': tfresolution,
     'autoGain': false,
@@ -93,19 +101,29 @@ Map<String, dynamic> _compOverride({
 
 class _FactoryPreset {
   final String name;
-  final String? category;
-  final String? description;
+  final String category;
+  final String description;
   final Map<String, dynamic> comp;
 
+  /// APP-35（2026-12-20）：非 comp 段的既有参数覆盖（相对基线的差异；深合并
+  /// 基线之后、comp 覆盖之前应用）。
+  ///
+  /// 此前「既有」六份预设的非 comp 参数与分类/描述不在本文件里，而是每次
+  /// 从已提交的出厂预设 JSON **读回自己的产物**再合并——生成不是从源码可
+  /// 复现的，factory_assets_repro_test 对这六份的非 comp 部分恒真（资产被
+  /// 改坏也会被原样再生）。现在差异显式写在这里，生成全程不读产物。
+  final Map<String, dynamic> params;
+
   /// R-G04-4：非 comp 段的显式覆盖（深合并，comp 替换之后应用，
-  /// 故也可改 comp 段的个别键）。既有 8 份为空，保持原行为。
+  /// 故也可改 comp 段的个别键）。
   final Map<String, dynamic> extra;
 
   const _FactoryPreset({
     required this.name,
+    required this.category,
+    required this.description,
     required this.comp,
-    this.category,
-    this.description,
+    this.params = const {},
     this.extra = const {},
   });
 }
@@ -113,6 +131,29 @@ class _FactoryPreset {
 final List<_FactoryPreset> _factories = [
   _FactoryPreset(
     name: 'Pop Vocal Clarity',
+    category: '流行人声',
+    description: '突出人声泛音与透亮度，注入适度三极管暖声与精致短混响',
+    params: const {
+      'bass': {'intensity': 0.0, 'cutoff': 110.0, 'harmonics': 0.2, 'subFloor': 30.0},
+      'reverb': {
+        'preset': -2,
+        'decay': 0.3,
+        'wet': 0.07,
+        'roomSize': 1.0,
+        'predelay': 20.0,
+        'enable': true,
+      },
+      'tube': {'gain': 2.0, 'enable': true},
+      'eq': {
+        'presetName': 'vocal',
+        'enable': true,
+        'gains': [
+          -2.0, -1.0, -1.5, -2.5, -3.0, -4.2, -2.3, -1.8, -2.6, -3.0, -2.9,
+          -3.1, -3.9, -3.0, -3.0,
+        ],
+      },
+      'stereo': {'mix': 0.0},
+    },
     comp: _compOverride(
       threshold: -20.0,
       ratio: 3.0,
@@ -124,6 +165,30 @@ final List<_FactoryPreset> _factories = [
   ),
   _FactoryPreset(
     name: 'Rock Bass Impact',
+    category: '重低音',
+    description: '心理声学谐波强化，低频下潜强劲下沉，配合现代五极管动态饱和',
+    params: const {
+      'bass': {
+        'intensity': 0.46,
+        'mode': 1,
+        'cutoff': 140.0,
+        'harmonics': 0.2,
+        'subFloor': 20.0,
+        'gain': 6.9,
+        'enable': true,
+      },
+      'tube': {'gain': 3.5, 'style': 1, 'enable': true},
+      'eq': {
+        'presetName': 'rock',
+        'enable': true,
+        'gains': [
+          -0.5, 1.0, 1.0, 0.0, -0.8, -0.9, 0.2, 0.6, 0.2, 0.7, 1.6, 2.1, 2.1,
+          2.3, 3.2,
+        ],
+      },
+      'stereo': {'mix': 0.0},
+      'post': {'gain': -1.5},
+    },
     comp: _compOverride(
       threshold: -16.0,
       ratio: 4.0,
@@ -135,6 +200,34 @@ final List<_FactoryPreset> _factories = [
   ),
   _FactoryPreset(
     name: 'Symphonic Concert Hall',
+    category: '空间声学',
+    description: '大动态 3D 声学室模拟，深度去相关声场展宽，带来身临其境的音乐厅听感',
+    params: const {
+      'bass': {'intensity': 0.0, 'cutoff': 100.0, 'harmonics': 0.1},
+      'reverb': {
+        'preset': -2,
+        'damp': 0.45,
+        'wet': 0.15,
+        'dry': 0.9,
+        'roomSize': 1.8,
+        'stereoWidth': 1.6,
+        'predelay': 25.0,
+        'outputGain': -6.0,
+        'enable': true,
+      },
+      'tube': {'gain': 0.0},
+      'eq': {
+        'presetName': 'classical',
+        'enable': true,
+        'gains': [
+          -1.0, 0.0, 0.0, 0.0, 0.626, -0.752, -1.638, -1.082, -0.578, -2.0,
+          -2.0, -1.5, -1.336, -1.082, 1.315,
+        ],
+      },
+      'stereo': {'mix': 0.65, 'on': true},
+      'spatial': {'enable': true},
+      'post': {'gain': 5.0},
+    },
     comp: _compOverride(
       threshold: -22.0,
       ratio: 2.5,
@@ -146,6 +239,28 @@ final List<_FactoryPreset> _factories = [
   ),
   _FactoryPreset(
     name: 'Vintage Vinyl Tube',
+    category: '模拟复古',
+    description: '模拟磁带温润饱和与电子管轻微二阶谐波染色，抚平数码生硬感',
+    params: const {
+      'bass': {
+        'intensity': 0.25,
+        'harmonics': 0.3,
+        'subFloor': 30.0,
+        'gain': 3.75,
+        'enable': true,
+      },
+      'tube': {'gain': 4.0, 'style': 2, 'compensation': 0.5, 'enable': true},
+      'eq': {
+        'presetName': 'warm',
+        'enable': true,
+        'gains': [
+          -1.1, -0.7, -0.8, -1.0, -1.0, -0.6, 0.1, 0.2, -0.3, -0.3, -0.2,
+          -0.1, 0.5, 1.8, 5.0,
+        ],
+      },
+      'stereo': {'mix': 0.0},
+      'post': {'gain': -0.28},
+    },
     comp: _compOverride(
       threshold: -24.0,
       ratio: 2.0,
@@ -157,6 +272,28 @@ final List<_FactoryPreset> _factories = [
   ),
   _FactoryPreset(
     name: 'V-Shape Smile Hi-Fi',
+    category: '流行',
+    description: '两端提升中间平缓的经典 Smile 调音，能量充沛，明快抓耳',
+    params: const {
+      'bass': {
+        'intensity': 0.35,
+        'cutoff': 130.0,
+        'harmonics': 0.2,
+        'gain': 5.25,
+        'enable': true,
+      },
+      'tube': {'gain': 3.0, 'enable': true},
+      'eq': {
+        'presetName': 'smile',
+        'enable': true,
+        'gains': [
+          1.4, 0.9, -0.1, -1.2, -2.5, -2.6, -1.0, 0.1, 0.2, 0.4, 1.1, 2.0,
+          2.8, 3.8, 7.0,
+        ],
+      },
+      'stereo': {'mix': 0.0},
+      'post': {'gain': -1.5},
+    },
     comp: _compOverride(
       threshold: -18.0,
       ratio: 3.5,
@@ -168,6 +305,14 @@ final List<_FactoryPreset> _factories = [
   ),
   _FactoryPreset(
     name: 'Studio Flat Monitor',
+    category: '专业监听',
+    description: '全频带线性直通，零额外染色与平直响应，供母带与录音回放基准对比',
+    params: const {
+      'bass': {'intensity': 0.0},
+      'tube': {'gain': 0.0},
+      'stereo': {'mix': 0.0},
+      'post': {'gain': 0.01},
+    },
     comp: _compOverride(
       threshold: -30.0,
       ratio: 1.5,
@@ -222,16 +367,34 @@ final List<_FactoryPreset> _factories = [
       'dyneq': {
         'enable': true,
         'low': {
-          'enable': true, 'freq': 120.0, 'q': 0.707, 'gain': 3.0,
-          'range': 6.0, 'threshold': -30.0, 'attack': 20.0, 'release': 120.0,
+          'enable': true,
+          'freq': 120.0,
+          'q': 0.707,
+          'gain': 3.0,
+          'range': 6.0,
+          'threshold': -30.0,
+          'attack': 20.0,
+          'release': 120.0,
         },
         'mid': {
-          'enable': true, 'freq': 1000.0, 'q': 1.0, 'gain': -2.0,
-          'range': 5.0, 'threshold': -28.0, 'attack': 10.0, 'release': 100.0,
+          'enable': true,
+          'freq': 1000.0,
+          'q': 1.0,
+          'gain': -2.0,
+          'range': 5.0,
+          'threshold': -28.0,
+          'attack': 10.0,
+          'release': 100.0,
         },
         'high': {
-          'enable': true, 'freq': 6000.0, 'q': 0.707, 'gain': 2.5,
-          'range': 5.0, 'threshold': -30.0, 'attack': 2.0, 'release': 120.0,
+          'enable': true,
+          'freq': 6000.0,
+          'q': 0.707,
+          'gain': 2.5,
+          'range': 5.0,
+          'threshold': -30.0,
+          'attack': 2.0,
+          'release': 120.0,
         },
       },
     },
@@ -250,12 +413,24 @@ final List<_FactoryPreset> _factories = [
     ),
     extra: const {
       'spatial': {
-        'enable': true, 'style': 0, 'room': 0.8, 'width': 1.3,
-        'center': 0.8, 'mix': 0.8, 'elevation': 0.1, 'binaural': false,
+        'enable': true,
+        'style': 0,
+        'room': 0.8,
+        'width': 1.3,
+        'center': 0.8,
+        'mix': 0.8,
+        'elevation': 0.1,
+        'binaural': false,
       },
       'reverb': {
-        'enable': true, 'preset': -2, 'decay': 0.65, 'damp': 0.45,
-        'wet': 0.35, 'dry': 1.0, 'roomSize': 1.6, 'stereoWidth': 1.2,
+        'enable': true,
+        'preset': -2,
+        'decay': 0.65,
+        'damp': 0.45,
+        'wet': 0.35,
+        'dry': 1.0,
+        'roomSize': 1.6,
+        'stereoWidth': 1.2,
         'predelay': 20.0,
       },
     },
@@ -350,8 +525,21 @@ final List<_FactoryPreset> _factories = [
         'enable': false,
         'channels': 255,
         'gains': [
-          0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-          0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
         ],
       },
       'stereo': {
@@ -482,96 +670,99 @@ final List<_FactoryPreset> _factories = [
   ),
 ];
 
-Map<String, dynamic> _readExistingParams(String name) {
-  final file = File('assets/presets/factory/$name.json');
-  if (!file.existsSync()) return <String, dynamic>{};
-  final obj = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
-  final raw = obj['params'] ?? obj['parameters'];
-  if (raw is! Map) return <String, dynamic>{};
-  final params = Map<String, dynamic>.from(raw);
-  // 旧 comp 段可能含宏派生值；生成只保留其他效果参数，comp 始终由上面的
-  // 完整显式 override 替换，绝不读取旧 comp 值覆盖新基线。
-  params.remove('comp');
-  return params;
+/// 只在不同才落盘：正常套件里 zz_gen 与 dry-run 测试可能并行，
+/// 相同内容重写会让后者读到截断中的文件。
+void _writeIfChanged(String path, String content) {
+  final file = File(path);
+  if (file.existsSync() && file.readAsStringSync() == content) return;
+  file.writeAsStringSync(content);
 }
 
-Map<String, dynamic>? _readExistingMetadata(String name) {
-  final file = File('assets/presets/factory/$name.json');
-  if (!file.existsSync()) return null;
-  return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+/// 生成到指定目录；可被 CI 的 dry-run 测试调用到临时目录。
+///
+/// APP-35（2026-12-20）：全程只读源码里的声明（基线快照 + `_factories`），
+/// 不读任何已提交的出厂预设产物——生成是从源码可复现的，
+/// factory_assets_repro_test 的逐字节比对因此才对全部 13 份有效。
+void generateFactoryPresets(String outDir) {
+  expect(_factories.length, 13);
+  expect(
+    _factories.map((factory) => '${factory.name}.json').toSet(),
+    PresetLibrary.factoryAssetFiles.toSet(),
+  );
+
+  // 1. 基线：全新 model 快照
+  final fresh = AppModel(testing: true);
+  final baseSnap = PresetLibrary.snapshot(fresh, name: '__defaults__');
+  expect(baseSnap.schemaVersion, PresetLibrary.schemaVersionCurrent);
+  final base = baseSnap.params;
+
+  // 2. 出厂预设：基线 + 显式声明（params → comp → extra）。
+  Directory('$outDir/factory').createSync(recursive: true);
+
+  final enc = JsonEncoder.withIndent('  ');
+  _writeIfChanged(
+    '$outDir/defaults.json',
+    enc.convert({
+      '_comment':
+          'AuraDSP 出厂默认基线（ParamDefaults 的全量展开）。'
+          '由 test/zz_gen_factory_presets.dart 生成，勿手改。',
+      'schemaVersion': PresetLibrary.schemaVersionCurrent,
+      'params': base,
+    }),
+  );
+
+  for (final factory in _factories) {
+    final merged = _deepMerge(base, factory.params);
+    final pruned = _pruneToBaseline(merged, base);
+    if (pruned.isNotEmpty) {
+      debugPrintS('gen ${factory.name}: pruned orphan keys $pruned');
+    }
+    // P2：comp 基线含 mb_enable/7 段参数；出厂 override 只覆盖它显式
+    // 声明的键，不能整段替换而丢掉新键。
+    merged['comp'] = _deepMerge(
+      base['comp'] as Map<String, dynamic>,
+      factory.comp,
+    );
+    if (factory.extra.isNotEmpty) {
+      final withExtra = _deepMerge(merged, factory.extra);
+      merged
+        ..clear()
+        ..addAll(withExtra);
+    }
+    _writeIfChanged(
+      '$outDir/factory/${factory.name}.json',
+      enc.convert({
+        'name': factory.name,
+        'schemaVersion': PresetLibrary.schemaVersionCurrent,
+        'isFactory': true,
+        'category': factory.category,
+        'description': factory.description,
+        'params': merged,
+      }),
+    );
+    debugPrintS(
+      'gen ${factory.name}: sections=${merged.length} '
+      'leaves=${_countLeaves(merged)}',
+    );
+  }
+
+  final generated = Directory('$outDir/factory')
+      .listSync()
+      .whereType<File>()
+      .where((f) => f.path.toLowerCase().endsWith('.json'))
+      .map((f) => f.path.split(RegExp(r'[\\/]')).last)
+      .toSet();
+  expect(
+    generated,
+    _factories.map((factory) => '${factory.name}.json').toSet(),
+  );
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('生成 defaults.json 与 13 个出厂预设 JSON', () {
-    expect(_factories.length, 13);
-    expect(
-      _factories.map((factory) => '${factory.name}.json').toSet(),
-      PresetLibrary.factoryAssetFiles.toSet(),
-    );
-
-    // 1. 基线：全新 model 快照
-    final fresh = AppModel(testing: true);
-    final baseSnap = PresetLibrary.snapshot(fresh, name: '__defaults__');
-    expect(baseSnap.schemaVersion, PresetLibrary.schemaVersionCurrent);
-    final base = baseSnap.params;
-
-    // 2. 出厂预设：保留六个既有预设的非 comp 参数；两个新预设从当前基线起步。
-    const outDir = 'assets/presets';
-    Directory('$outDir/factory').createSync(recursive: true);
-
-    final enc = JsonEncoder.withIndent('  ');
-    File('$outDir/defaults.json').writeAsStringSync(
-      enc.convert({
-        '_comment':
-            'AuraDSP 出厂默认基线（ParamDefaults 的全量展开）。'
-            '由 test/zz_gen_factory_presets.dart 生成，勿手改。',
-        'schemaVersion': PresetLibrary.schemaVersionCurrent,
-        'params': base,
-      }),
-    );
-
-    for (final factory in _factories) {
-      final existing = _readExistingMetadata(factory.name);
-      final merged = _deepMerge(base, _readExistingParams(factory.name));
-      final pruned = _pruneToBaseline(merged, base);
-      if (pruned.isNotEmpty) {
-        debugPrintS('gen ${factory.name}: pruned orphan keys $pruned');
-      }
-      merged['comp'] = factory.comp;
-      if (factory.extra.isNotEmpty) {
-        final withExtra = _deepMerge(merged, factory.extra);
-        merged
-          ..clear()
-          ..addAll(withExtra);
-      }
-      File('$outDir/factory/${factory.name}.json').writeAsStringSync(
-        enc.convert({
-          'name': factory.name,
-          'schemaVersion': PresetLibrary.schemaVersionCurrent,
-          'isFactory': true,
-          'category': factory.category ?? existing?['category'] ?? 'General',
-          'description': factory.description ?? existing?['description'] ?? '',
-          'params': merged,
-        }),
-      );
-      debugPrintS(
-        'gen ${factory.name}: sections=${merged.length} '
-        'leaves=${_countLeaves(merged)}',
-      );
-    }
-
-    final generated = Directory('$outDir/factory')
-        .listSync()
-        .whereType<File>()
-        .where((f) => f.path.toLowerCase().endsWith('.json'))
-        .map((f) => f.path.split(RegExp(r'[\\/]')).last)
-        .toSet();
-    expect(
-      generated,
-      _factories.map((factory) => '${factory.name}.json').toSet(),
-    );
+    generateFactoryPresets('assets/presets');
     debugPrintS('DONE');
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

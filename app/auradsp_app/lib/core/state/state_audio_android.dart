@@ -129,6 +129,7 @@ String systemFxSignature(Map<String, Object?> p) {
   return '${nums('freqs')}|${nums('gains')}|${p['preampDb']}|'
       '${p['bassOn']}|${p['bassGain']}|${p['bassCutoff']}|'
       '${p['compOn']}|${p['compThreshold']}|${p['compRatio']}|'
+      '${p['compKnee']}|${p['compAttack']}|${p['compRelease']}|'
       '${p['compTimeconstant']}|${p['limiterOn']}|'
       '${p['limiterThreshold']}|${p['limiterReleaseMs']}';
 }
@@ -176,7 +177,7 @@ extension AudioAndroidState on AppModel {
       return;
     }
     if (engineHandle == 0) {
-      postNotice('引擎尚未就绪，稍候再试', level: NoticeLevel.warning);
+      postNotice(l10n.noticeEngineNotReady, level: NoticeLevel.warning);
       return;
     }
     final op = ++_captureOpGen;
@@ -198,8 +199,7 @@ extension AudioAndroidState on AppModel {
         // 不再静默回退混音——那等于原声+处理声重叠（双重音频）。
         // 明确阻止启动并给出可执行的修复指引。
         postNotice(
-          '独占不可用：媒体音量为 0，或通知/闹钟流均被系统静音。'
-          '请确认媒体音量>0、关闭静音/振动后重试',
+          l10n.noticeExclusiveUnavailableVolume,
           level: NoticeLevel.warning,
         );
         return;
@@ -210,7 +210,7 @@ extension AudioAndroidState on AppModel {
       if (ready) {
         captureUids = List<int>.from(config.androidCaptureUids);
       } else {
-        exclusiveFallback = 'Shizuku 未就绪，已按普通 Rootless 处理全部应用';
+        exclusiveFallback = l10n.noticeExclusiveFallbackShizuku;
       }
     }
     // 授权框一开 App 就进 paused，生命周期侧会去停保活服务；先置位让那边
@@ -241,17 +241,19 @@ extension AudioAndroidState on AppModel {
       postNotice(
           mute
               ? (output == 'alarm'
-                  ? '已开始独占处理（通知流受 DND/静音限制，处理音走闹钟流）'
-                  : '已开始独占处理系统音频')
+                  ? l10n.noticeExclusiveStartedAlarm
+                  : l10n.noticeExclusiveStarted)
               : (exclusiveFallback ??
-                  (captureUids.isNotEmpty ? '已开始处理选中应用（Shizuku）' : '已开始处理系统音频')),
+                  (captureUids.isNotEmpty
+                      ? l10n.noticeCaptureSelectedApps
+                      : l10n.noticeCaptureSystemAudio)),
           level: exclusiveFallback != null ? NoticeLevel.warning : NoticeLevel.info);
     } else if (r.error == 'denied') {
-      postNotice('未授予捕获权限，保持旁路', level: NoticeLevel.warning);
+      postNotice(l10n.noticeCapturePermissionDenied, level: NoticeLevel.warning);
     } else if (r.error == 'superseded') {
       // 连点电源开关：后一次接管，前一次静默退出，不打扰用户
     } else {
-      postNotice('无法开始捕获：${r.error}', level: NoticeLevel.warning);
+      postNotice(l10n.noticeCaptureStartFailed(r.error ?? ''), level: NoticeLevel.warning);
     }
     _notifyUi();
   }
@@ -270,7 +272,7 @@ extension AudioAndroidState on AppModel {
       _notifyUi();
       await rootEffect.detach();
       if (_disposed || op != _rootEffectOpGen) return;
-      postNotice('已停止系统级处理，恢复原声', level: NoticeLevel.info);
+      postNotice(l10n.noticeSystemProcessingStopped, level: NoticeLevel.info);
       return;
     }
     if (mode == AndroidProcessingMode.rootEnhanced) {
@@ -301,7 +303,7 @@ extension AudioAndroidState on AppModel {
       // 回放走的 setParam 会经 send() 路由到本效果实例。
       unawaited(replaySessionToEngine());
       _startRootVizPolling();
-      postNotice('已接管系统全局音频（Root 经典模式）', level: NoticeLevel.info);
+      postNotice(l10n.noticeRootClassicAttached, level: NoticeLevel.info);
     } else {
       _stopRootVizPolling();
       postNotice(_rootEffectErrorText(r.error), level: NoticeLevel.warning);
@@ -360,8 +362,8 @@ extension AudioAndroidState on AppModel {
     _notifyUi();
     postNotice(
       config.androidCaptureUids.isEmpty
-          ? '增强模式已开启：未设置名单，将处理全部应用；勾选应用可只处理名单内'
-          : '增强模式已开启：等待名单内应用播放',
+          ? l10n.noticeEnhancedOnAllApps
+          : l10n.noticeEnhancedOnWaiting,
       level: NoticeLevel.info,
     );
   }
@@ -403,7 +405,7 @@ extension AudioAndroidState on AppModel {
     _setBypass(_rootEnhancedSessions.isEmpty);
     _startRootEnhancedUiRefresh();
     _startRootVizPolling();
-    postNotice('增强模式仍在运行（守护进程）', level: NoticeLevel.info);
+    postNotice(l10n.noticeEnhancedStillRunning, level: NoticeLevel.info);
     _notifyUi();
   }
 
@@ -444,7 +446,7 @@ extension AudioAndroidState on AppModel {
     rootSessions = st.sessions;
     _setBypass(_rootEnhancedSessions.isEmpty);
     if (hadNone && _rootEnhancedSessions.isNotEmpty) {
-      postNotice('增强模式：已接入 ${_rootEnhancedSessions.length} 个应用会话',
+      postNotice(l10n.noticeEnhancedSessionsJoined(_rootEnhancedSessions.length),
           level: NoticeLevel.info);
     }
     _notifyUi();
@@ -455,7 +457,7 @@ extension AudioAndroidState on AppModel {
     final list = await rootEffect.sessions();
     if (_disposed) return;
     if (list == null) {
-      postNotice('获取会话列表失败（su 无响应）', level: NoticeLevel.warning);
+      postNotice(l10n.noticeSessionListFailed, level: NoticeLevel.warning);
       return;
     }
     rootSessions = list;
@@ -465,11 +467,11 @@ extension AudioAndroidState on AppModel {
   String _modeUnavailableText(ModeUnavailableReason reason) {
     switch (reason) {
       case ModeUnavailableReason.rootMissing:
-        return '未检测到 Root 授权：请先在 Root 管理器中允许 AuraDSP 获得 su';
+        return l10n.noticeModeRootMissing;
       case ModeUnavailableReason.moduleMissing:
-        return '未检测到系统效果模块：请安装 AuraDSP Engine（Magisk / KSU）模块';
+        return l10n.noticeModeModuleMissing;
       case ModeUnavailableReason.shizukuMissing:
-        return 'Shizuku 未就绪，Shizuku 模式不可用';
+        return l10n.noticeModeShizukuMissing;
       case ModeUnavailableReason.none:
         return '';
     }
@@ -478,13 +480,13 @@ extension AudioAndroidState on AppModel {
   String _rootEffectErrorText(String? code) {
     switch (code) {
       case 'no_module':
-        return '未检测到系统效果模块：请安装 AuraDSP Engine（Magisk / KSU）模块';
+        return l10n.noticeModeModuleMissing;
       case 'denied':
-        return '系统拒绝了效果挂载请求，保持原声';
+        return l10n.noticeRootEffectDenied;
       case 'unsupported':
-        return '当前系统不支持该效果挂载方式，保持原声';
+        return l10n.noticeRootEffectUnsupported;
       default:
-        return '无法挂载系统效果（${code ?? 'unknown'}），保持原声';
+        return l10n.noticeRootEffectFailed(code ?? 'unknown');
     }
   }
 
@@ -728,25 +730,25 @@ extension AudioAndroidState on AppModel {
   }
 
   String _captureErrorText(String code) {
-    if (code == 'projection_stopped') return '系统已撤销捕获，处理已停止';
-    if (code == 'mic_denied') return '未授予录音权限，无法捕获系统音频';
-    if (code == 'unsupported_api') return '系统版本过低，不支持应用内捕获（需 Android 10 及以上）';
-    if (code == 'bad_args') return '捕获参数异常，已中止';
+    if (code == 'projection_stopped') return l10n.noticeCaptureProjectionStopped;
+    if (code == 'mic_denied') return l10n.noticeCaptureMicDenied;
+    if (code == 'unsupported_api') return l10n.noticeCaptureUnsupportedApi;
+    if (code == 'bad_args') return l10n.noticeCaptureBadArgs;
     if (code == 'exclusive_mute_failed') {
-      return '独占失败：无法压零媒体音量，已停止（避免双重音频）';
+      return l10n.noticeExclusiveMuteFailed;
     }
     if (code == 'exclusive_unavailable') {
-      return '独占不可用（通知/闹钟流被系统静音），已停止以避免双重音频';
+      return l10n.noticeExclusiveUnavailableMuted;
     }
     if (code == 'exclusive_lost') {
-      return '独占已失效（输出流被系统静音），已停止处理并恢复原声（避免双重音频）';
+      return l10n.noticeExclusiveLost;
     }
     if (code.startsWith('engine_channels_')) {
-      return '引擎声道数不是立体声（$code），无法接入捕获';
+      return l10n.noticeCaptureEngineChannels(code);
     }
-    if (code.startsWith('audio_device')) return '无法打开系统音频设备：$code';
-    if (code.startsWith('pump_failed')) return '音频泵异常，已停止：$code';
-    return '捕获失败：$code';
+    if (code.startsWith('audio_device')) return l10n.noticeCaptureAudioDevice(code);
+    if (code.startsWith('pump_failed')) return l10n.noticeCapturePumpFailed(code);
+    return l10n.noticeCaptureFailed(code);
   }
 
   // ---- 系统全局效果（session 0 DynamicsProcessing，2026-12-04） ----
@@ -763,6 +765,7 @@ extension AudioAndroidState on AppModel {
   /// shelf/bassmono 两个底层开关分别快照与恢复。
   static const List<String> _systemFxBlockedStages = [
     'gate',
+    'deesser',
     'filter',
     'shelf',
     'bassmono',
@@ -821,7 +824,7 @@ extension AudioAndroidState on AppModel {
       final r = await systemFx.detach();
       if (_disposed || op != _systemFxOpGen) return;
       postNotice(
-        r.ok ? '已停止系统全局效果，恢复原声' : '已停止系统全局效果（释放异常已忽略）',
+        r.ok ? l10n.noticeSystemFxStopped : l10n.noticeSystemFxStoppedIgnored,
         level: NoticeLevel.info,
       );
       return;
@@ -832,7 +835,7 @@ extension AudioAndroidState on AppModel {
       if (_disposed || op != _systemFxOpGen || audioMode != targetModeId) {
         return;
       }
-      postNotice('系统全局模式不可用：需要 Android 9（API 28）及以上',
+      postNotice(l10n.noticeSystemFxNeedsApi28,
           level: NoticeLevel.warning);
       return;
     }
@@ -853,22 +856,21 @@ extension AudioAndroidState on AppModel {
       _startSystemFxSync();
       _notifyUi();
       postNotice(
-        '已启用系统全局效果（就地处理，无双重音频）。'
-        '仅均衡/低音/压限/限制器生效；与 Poweramp EQ、Wavelet 等全局效果应用互斥',
+        l10n.noticeSystemFxEnabled,
         level: NoticeLevel.info,
       );
     } else {
-      postNotice('无法挂载系统全局效果：${_systemFxErrorText(r.error)}',
+      postNotice(l10n.noticeSystemFxAttachFailed(_systemFxErrorText(r.error)),
           level: NoticeLevel.warning);
     }
   }
 
   String _systemFxErrorText(String? code) {
-    if (code == null || code.isEmpty) return '未知错误';
-    if (code == 'unsupported_api') return '系统版本过低（需 Android 9+）';
-    if (code == 'no_control') return '系统未授予效果控制权（可能被其他效果应用占用）';
-    if (code.startsWith('config_invalid')) return '参数配置被系统拒绝：$code';
-    if (code.contains('PERMISSION')) return '系统拒绝挂载（该机型不允许普通应用挂全局效果）';
+    if (code == null || code.isEmpty) return l10n.noticeSystemFxUnknownError;
+    if (code == 'unsupported_api') return l10n.noticeSystemFxUnsupportedApi;
+    if (code == 'no_control') return l10n.noticeSystemFxNoControl;
+    if (code.startsWith('config_invalid')) return l10n.noticeSystemFxConfigInvalid(code);
+    if (code.contains('PERMISSION')) return l10n.noticeSystemFxPermission;
     return code;
   }
 
@@ -887,6 +889,12 @@ extension AudioAndroidState on AppModel {
       'compOn': compOn,
       'compThreshold': compThreshold,
       'compRatio': compRatio,
+      'compKnee': compKnee,
+      // RV18-APP-02：DP 无 mix（平行压缩）/scHpf（侧链高通）对应
+      // 能力，显式豁免——不进快照与签名，改它们不触发无谓同步，
+      // 也不假装系统处理跟随。knee/attack/release 桥侧真消费。
+      'compAttack': compAttack,
+      'compRelease': compRelease,
       'compTimeconstant': compTimeconstant,
       'limiterOn': limiterOn,
       'limiterThreshold': limiterThreshold,
@@ -924,7 +932,7 @@ extension AudioAndroidState on AppModel {
       systemFxAttached = false;
       _setBypass(true);
       _notifyUi();
-      postNotice('系统全局效果已失效：${_systemFxErrorText(r.error)}',
+      postNotice(l10n.noticeSystemFxLost(_systemFxErrorText(r.error)),
           level: NoticeLevel.warning);
     }
   }
@@ -947,9 +955,15 @@ extension AudioAndroidState on AppModel {
 
   /// 刷新四模式探测（root 可用 / 模块安装 / Shizuku 三态）。
   /// 失败保持旧值——探测是辅助信息，不该把 UI 打回"全不可用"。
+  ///
+  /// APP-29（2026-12-20）：设置页多处会并发触发（进页、改模式、授权返回），探测
+  /// 耗时不定。按代际（`_androidProbeGen`，声明在 AppModel 本体）只采纳**最新一次**
+  /// 的结果——先发慢的那次迟到的旧快照不得覆盖后发快的结果（此前无守卫，
+  /// 回写顺序 = 完成顺序）。
   Future<void> refreshAndroidModeProbe() async {
+    final gen = ++_androidProbeGen;
     final p = await shizuku.probe();
-    if (_disposed || p == null) return;
+    if (_disposed || p == null || gen != _androidProbeGen) return;
     androidModeProbe = ModeProbeResult(
       rootAvailable: p.rootAvailable,
       moduleInstalled: p.moduleInstalled,
@@ -975,9 +989,9 @@ extension AudioAndroidState on AppModel {
     await refreshAndroidModeProbe();
     if (_disposed) return false;
     if (ok) {
-      postNotice('Shizuku 已授权', level: NoticeLevel.info);
+      postNotice(l10n.noticeShizukuGranted, level: NoticeLevel.info);
     } else {
-      postNotice('Shizuku 授权未通过，Shizuku 模式不可用', level: NoticeLevel.warning);
+      postNotice(l10n.noticeShizukuDenied, level: NoticeLevel.warning);
     }
     return ok;
   }

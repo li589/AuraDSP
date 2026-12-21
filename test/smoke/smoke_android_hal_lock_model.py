@@ -3017,11 +3017,11 @@ def main():
     host = current_platform()
     if host not in ("windows", "linux"):
         print("SKIP（主机夹具只验证过 Windows 与 Linux，当前 %s）" % host)
-        return 0
+        return 2
     compiler = find_compiler(host)
     if not compiler:
         print("SKIP（找不到 C++ 编译器）")
-        return 0
+        return 2
     for rel in (REGISTRAR_SOURCE_REL, REGISTRAR_HEADER_REL):
         if not os.path.isfile(os.path.join(ROOT, *rel.split("/"))):
             print("FAIL  被测源码不存在：%s" % rel)

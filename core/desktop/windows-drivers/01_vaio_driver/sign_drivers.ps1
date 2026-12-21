@@ -17,13 +17,21 @@
 $thumbModern = "F999F91D3A55AA507C512CB5B0AE89B7E4D23D2E"
 $thumbLegacy = "0C46E21397FBA2D75BFADA8DE4D7D52FF0B8B645"
 
-$signtool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64\signtool.exe"
-if (-not (Test-Path $signtool)) {
-    $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "signtool.exe" -Recurse |
+# signtool 路径来自 Windows SDK 根（WindowsSdkDir 优先，其次 %ProgramFiles(x86)%），
+# 不写死盘符与版本目录——换 SDK 版本不用改脚本（ENVCFG-1）。
+$sdkRoot = $env:WindowsSdkDir
+if (-not $sdkRoot) {
+    $pf86 = ${env:ProgramFiles(x86)}
+    if (-not $pf86) { $pf86 = $env:ProgramFiles }
+    if ($pf86) { $sdkRoot = Join-Path $pf86 "Windows Kits\10" }
+}
+$signtool = ""
+if ($sdkRoot) {
+    $signtool = (Get-ChildItem (Join-Path $sdkRoot "bin") -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -like "*x64*" } | Select-Object -First 1).FullName
 }
 if (-not $signtool -or -not (Test-Path $signtool)) {
-    Write-Error "signtool.exe not found"
+    Write-Error "signtool.exe not found（WindowsSdkDir / %ProgramFiles(x86)% 下均未找到）"
     exit 1
 }
 Write-Host "Using SignTool: $signtool"

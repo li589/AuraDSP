@@ -9,16 +9,24 @@ part of '../effects_page.dart';
 // 三段频带在录制 id 里的名字（低架 / 中钟 / 高架），下标同 _DyneBand.band。
 const _kDyneqBandNames = ['low', 'mid', 'high'];
 
-class _DyneCard extends StatelessWidget {
+class _DyneCard extends StatefulWidget {
   final AppModel model;
   const _DyneCard({required this.model});
+
+  @override
+  State<_DyneCard> createState() => _DyneCardState();
+}
+
+class _DyneCardState extends State<_DyneCard> {
+  int _selectedBand = 0;
 
   @override
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
-    final m = model;
+    final m = widget.model;
     return SectionCard(
+      key: const ValueKey('effect.card.dyneq'),
       index: kEffectCardIndex['dyneq'],
       title: l.dyneqTitle,
       titleTooltip: l.dyneqHint,
@@ -47,7 +55,12 @@ class _DyneCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 商业级动态均衡频响图示（对数频率网格 + 3段频响叠加曲线 + 动态受控衰减带）
-          _DynamicEqScope(model: m, palette: p),
+          _DynamicEqScope(
+            model: m,
+            palette: p,
+            selectedBand: _selectedBand,
+            onSelectBand: (b) => setState(() => _selectedBand = b),
+          ),
           const SizedBox(height: AuraSpace.sm),
           // 包络时间（全局共用）
           ValueSlider(
@@ -62,6 +75,7 @@ class _DyneCard extends StatelessWidget {
             min: 0.1,
             max: 100,
             unit: 'ms',
+            step: 0.1, // UX-FX-11
             enabled: m.dyneqOn,
             format: (v) => v.toStringAsFixed(1),
             onChanged: m.setDyneqAttack,
@@ -80,17 +94,20 @@ class _DyneCard extends StatelessWidget {
             min: 10,
             max: 1000,
             unit: 'ms',
+            step: 1, // UX-FX-11
             enabled: m.dyneqOn,
             format: (v) => v.toStringAsFixed(0),
             onChanged: m.setDyneqRelease,
             onChangedEnd: m.setDyneqRelease,
           ),
           const SizedBox(height: AuraSpace.md),
-          _DyneBand(model: m, band: 0),
-          const SizedBox(height: AuraSpace.md),
-          _DyneBand(model: m, band: 1),
-          const SizedBox(height: AuraSpace.md),
-          _DyneBand(model: m, band: 2),
+          _buildBandTabs(l, p, m),
+          const SizedBox(height: AuraSpace.sm),
+          _DyneBand(
+            key: ValueKey('dyneq.band.$_selectedBand'),
+            model: m,
+            band: _selectedBand,
+          ),
           const SizedBox(height: AuraSpace.sm),
           ChannelRoutingSelector(
             model: m,
@@ -100,12 +117,80 @@ class _DyneCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildBandTabs(AppLocalizations l, AuraPalette p, AppModel m) {
+    final labels = [l.dyneqBandLow, l.dyneqBandMid, l.dyneqBandHigh];
+    final colors = [p.accent, p.warning, p.accent2];
+    final on = [m.dyneqLowOn, m.dyneqMidOn, m.dyneqHighOn];
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: p.panel.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        border: Border.all(color: p.hairline.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: [
+          for (var b = 0; b < 3; b++)
+            Expanded(
+              // APP-13（2026-12-21）：补选中语义 + 触屏命中盒 44（InkWell 在外侧）。
+              child: Semantics(
+                button: true,
+                selected: _selectedBand == b,
+                child: InkWell(
+                key: ValueKey('dyneqBandTab$b'),
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => setState(() => _selectedBand = b),
+                child: AuraTouchTarget(
+                  child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _selectedBand == b
+                        ? p.accent.withValues(alpha: 0.16)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(6),
+                    border: _selectedBand == b
+                        ? Border.all(color: p.accent.withValues(alpha: 0.45))
+                        : null,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: on[b]
+                              ? colors[b]
+                              : p.textDim.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        labels[b],
+                        style: labelOf(
+                          p,
+                          color: _selectedBand == b ? p.accent : p.textDim,
+                        ).copyWith(fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                ),
+              ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _DyneBand extends StatelessWidget {
   final AppModel model;
   final int band; // 0=Low shelf / 1=Mid bell / 2=High shelf
-  const _DyneBand({required this.model, required this.band});
+  const _DyneBand({super.key, required this.model, required this.band});
 
   @override
   Widget build(BuildContext context) {
@@ -166,7 +251,13 @@ class _DyneBand extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text(bandLabel, style: labelOf(p, color: p.text)),
+            // APP-14（2026-12-21）：ja 窄屏频段行溢出——标题可收缩省略。
+            Flexible(
+              child: Text(bandLabel,
+                  style: labelOf(p, color: p.text),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
             const Spacer(),
             if (m.dyneqOn && bandOn) ...[
               MiniGainReductionBar(
@@ -197,6 +288,7 @@ class _DyneBand extends StatelessWidget {
           min: freqMin,
           max: freqMax,
           unit: 'Hz',
+            step: 1, // UX-FX-11
           enabled: en,
           format: (v) => v >= 1000 ? '${(v / 1000).toStringAsFixed(1)} kHz' : v.toStringAsFixed(0),
           onChanged: setFreq,
@@ -214,6 +306,7 @@ class _DyneBand extends StatelessWidget {
           min: qMin,
           max: qMax,
           unit: '',
+            step: 0.01, // UX-FX-11
           enabled: en,
           format: (v) => v.toStringAsFixed(2),
           onChanged: setQ,
@@ -231,6 +324,7 @@ class _DyneBand extends StatelessWidget {
           min: -12,
           max: 12,
           unit: 'dB',
+            step: 0.1, // UX-FX-11
           enabled: en,
           format: (v) => (v >= 0 ? '+' : '') + v.toStringAsFixed(1),
           onChanged: setGain,
@@ -248,6 +342,7 @@ class _DyneBand extends StatelessWidget {
           min: 0,
           max: 24,
           unit: 'dB',
+            step: 0.1, // UX-FX-11
           enabled: en,
           format: (v) => v.toStringAsFixed(1),
           onChanged: setRange,
@@ -265,6 +360,7 @@ class _DyneBand extends StatelessWidget {
           min: -60,
           max: 0,
           unit: 'dB',
+            step: 1, // UX-FX-11
           enabled: en,
           format: (v) => v.toStringAsFixed(0),
           onChanged: setThreshold,
@@ -272,6 +368,7 @@ class _DyneBand extends StatelessWidget {
         ),
         const SizedBox(height: AuraSpace.xs),
         _DyneqTimingExpander(
+          key: ValueKey('dyneq.timing.$bandName'),
           bandLabel: bandLabel,
           band: band,
           model: m,
@@ -289,6 +386,7 @@ class _DyneqTimingExpander extends StatefulWidget {
   final bool enabled;
 
   const _DyneqTimingExpander({
+    super.key,
     required this.bandLabel,
     required this.band,
     required this.model,
@@ -315,11 +413,15 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
+        Semantics(
+          button: true,
+          child: InkWell(
           onTap: () => setState(() => _expanded = !_expanded),
           borderRadius: BorderRadius.circular(4),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            // UX-FX-15：触屏展开行命中高 ≥44。
+            padding: EdgeInsets.symmetric(
+                vertical: context.usesTouchInput ? 14 : 4),
             child: Row(
               children: [
                 Icon(
@@ -333,12 +435,13 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
             ),
           ),
         ),
+        ),
         if (_expanded) ...[
           const SizedBox(height: AuraSpace.xs),
           ValueSlider(
             controlId: 'param.dyneq.$bandName.attack',
             controlSection: 'dyneq',
-            label: '$bandLabel Attack',
+            label: l.fxDyneqAttackLabel(bandLabel),
             infoMessage: l.dqHintBandAttack,
             value: band == 0 ? m.dyneqB1Attack : (band == 1 ? m.dyneqB2Attack : m.dyneqB3Attack),
             defaultValue: band == 0
@@ -358,6 +461,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
             min: 0.1,
             max: 100,
             unit: 'ms',
+            step: 0.1, // UX-FX-11
             enabled: en,
             format: (v) => v.toStringAsFixed(1),
             onChanged: (v) {
@@ -374,7 +478,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
           ValueSlider(
             controlId: 'param.dyneq.$bandName.release',
             controlSection: 'dyneq',
-            label: '$bandLabel Release',
+            label: l.fxDyneqReleaseLabel(bandLabel),
             infoMessage: l.dqHintBandRelease,
             value: band == 0 ? m.dyneqB1Release : (band == 1 ? m.dyneqB2Release : m.dyneqB3Release),
             defaultValue: band == 0
@@ -394,6 +498,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
             min: 10,
             max: 1000,
             unit: 'ms',
+            step: 1, // UX-FX-11
             enabled: en,
             format: (v) => v.toStringAsFixed(0),
             onChanged: (v) {
@@ -413,49 +518,123 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
 }
 
 
-/// 商业级动态均衡器频响特性图（FabFilter / Ozone 风格）
+/// 深色主题动态均衡器频响图：三段独立曲线 + 总静态响应 + 动态范围阴影 + 可点选节点。
 class _DynamicEqScope extends StatelessWidget {
   final AppModel model;
   final AuraPalette palette;
+  final int selectedBand;
+  final ValueChanged<int> onSelectBand;
 
   const _DynamicEqScope({
     required this.model,
     required this.palette,
+    required this.selectedBand,
+    required this.onSelectBand,
   });
 
   @override
   Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final labels = [l.dyneqBandLow, l.dyneqBandMid, l.dyneqBandHigh];
     return Container(
+      key: const ValueKey('dyneqGraph'),
       width: double.infinity,
-      height: 124,
+      height: 156,
       decoration: BoxDecoration(
         color: palette.panel.withValues(alpha: 0.75),
         borderRadius: BorderRadius.circular(AuraRadius.sm),
-        border: Border.all(color: palette.hairline.withValues(alpha: 0.4), width: 1.0),
+        border: Border.all(
+          color: palette.hairline.withValues(alpha: 0.45),
+          width: 1.0,
+        ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AuraRadius.sm),
-        child: RepaintBoundary(
-          child: CustomPaint(
-            size: const Size(double.infinity, 124),
-            painter: _DynamicEqPainter(
-              active: model.dyneqOn,
-              palette: palette,
-              lowOn: model.dyneqLowOn,
-              lowFreq: model.dyneqLowFreq,
-              lowGain: model.dyneqLowGain,
-              lowRange: model.dyneqLowRange,
-              midOn: model.dyneqMidOn,
-              midFreq: model.dyneqMidFreq,
-              midQ: model.dyneqMidQ,
-              midGain: model.dyneqMidGain,
-              midRange: model.dyneqMidRange,
-              highOn: model.dyneqHighOn,
-              highFreq: model.dyneqHighFreq,
-              highGain: model.dyneqHighGain,
-              highRange: model.dyneqHighRange,
-            ),
-          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (details) {
+                // APP-15（2026-12-21）：节点画在 (freq, gain)，命中按二维距离
+                // 判定（旧实现只比 x 距离——点在图下部高频节点正下方也会选中
+                // 一个 x 最近但 y 很远的节点）。
+                const left = 28.0;
+                const right = 16.0;
+                const top = 12.0;
+                const bottom = 24.0;
+                const maxGain = 18.0;
+                final plotW = (width - left - right).clamp(1.0, 100000.0);
+                final plotH = (156.0 - top - bottom).clamp(1.0, 100000.0);
+                final cy = top + plotH / 2.0;
+                final halfH = plotH / 2.0;
+                final px = details.localPosition.dx;
+                final py = details.localPosition.dy;
+                final logMin = math.log(20.0);
+                final logMax = math.log(20000.0);
+                final freqs = [
+                  model.dyneqLowFreq,
+                  model.dyneqMidFreq,
+                  model.dyneqHighFreq,
+                ];
+                final gains = [
+                  model.dyneqLowGain,
+                  model.dyneqMidGain,
+                  model.dyneqHighGain,
+                ];
+                var best = 0;
+                var bestDist = double.infinity;
+                for (var b = 0; b < 3; b++) {
+                  final f = freqs[b].clamp(20.0, 20000.0);
+                  final xb = left +
+                      plotW * (math.log(f) - logMin) / (logMax - logMin);
+                  final g = gains[b].clamp(-maxGain, maxGain);
+                  final yb = cy - (g / maxGain) * halfH;
+                  final dx = xb - px;
+                  final dy = yb - py;
+                  final d = dx * dx + dy * dy;
+                  if (d < bestDist) {
+                    bestDist = d;
+                    best = b;
+                  }
+                }
+                onSelectBand(best);
+              },
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: Size(width, 156),
+                  painter: _DynamicEqPainter(
+                    textScale: MediaQuery.textScalerOf(context)
+                        .scale(1)
+                        .clamp(1.0, 1.6),
+                    active: model.dyneqOn,
+                    palette: palette,
+                    selectedBand: selectedBand,
+                    bandLabels: labels,
+                    lowOn: model.dyneqLowOn,
+                    lowFreq: model.dyneqLowFreq,
+                    lowQ: model.dyneqLowQ,
+                    lowGain: model.dyneqLowGain,
+                    lowRange: model.dyneqLowRange,
+                    lowThreshold: model.dyneqLowThreshold,
+                    midOn: model.dyneqMidOn,
+                    midFreq: model.dyneqMidFreq,
+                    midQ: model.dyneqMidQ,
+                    midGain: model.dyneqMidGain,
+                    midRange: model.dyneqMidRange,
+                    midThreshold: model.dyneqMidThreshold,
+                    highOn: model.dyneqHighOn,
+                    highFreq: model.dyneqHighFreq,
+                    highQ: model.dyneqHighQ,
+                    highGain: model.dyneqHighGain,
+                    highRange: model.dyneqHighRange,
+                    highThreshold: model.dyneqHighThreshold,
+                    sampleRate: model.engineRate,
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -463,38 +642,60 @@ class _DynamicEqScope extends StatelessWidget {
 }
 
 class _DynamicEqPainter extends CustomPainter {
+  final double textScale;
   final bool active;
   final AuraPalette palette;
+  final int selectedBand;
+  final List<String> bandLabels;
   final bool lowOn;
   final double lowFreq;
+
+  /// shelf 斜率 S（APP2-53：此前不接入画笔，调 Q 曲线不动）。
+  final double lowQ;
   final double lowGain;
   final double lowRange;
+  final double lowThreshold;
   final bool midOn;
   final double midFreq;
   final double midQ;
   final double midGain;
   final double midRange;
+  final double midThreshold;
   final bool highOn;
   final double highFreq;
+  final double highQ;
   final double highGain;
   final double highRange;
+  final double highThreshold;
+
+  /// 引擎实际采样率（RBJ 系数用它做双线性预畸变）。
+  final int sampleRate;
 
   _DynamicEqPainter({
+    this.textScale = 1,
     required this.active,
     required this.palette,
+    required this.selectedBand,
+    required this.bandLabels,
     required this.lowOn,
     required this.lowFreq,
+    this.lowQ = 0.707,
     required this.lowGain,
     required this.lowRange,
+    this.lowThreshold = -30.0,
     required this.midOn,
     required this.midFreq,
     required this.midQ,
     required this.midGain,
     required this.midRange,
+    this.midThreshold = -30.0,
     required this.highOn,
     required this.highFreq,
+    this.highQ = 0.707,
     required this.highGain,
     required this.highRange,
+    this.highThreshold = -30.0,
+    this.sampleRate = 0,
   });
 
   static const double _minF = 20.0;
@@ -502,15 +703,16 @@ class _DynamicEqPainter extends CustomPainter {
   static const double _maxGain = 18.0;
 
   double _freqToX(double f, double left, double width) {
-    final logMin = math.log(_minF);
-    final logMax = math.log(_maxF);
-    final clampedF = f.clamp(_minF, _maxF);
-    return left + width * ((math.log(clampedF) - logMin) / (logMax - logMin));
+    final clamped = f.clamp(_minF, _maxF);
+    return left +
+        width *
+            ((math.log(clamped) - math.log(_minF)) /
+                (math.log(_maxF) - math.log(_minF)));
   }
 
   double _gainToY(double g, double cy, double halfH) {
-    final clampedG = g.clamp(-_maxGain, _maxGain);
-    return cy - (clampedG / _maxGain) * halfH;
+    final clamped = g.clamp(-_maxGain, _maxGain);
+    return cy - (clamped / _maxGain) * halfH;
   }
 
   @override
@@ -519,236 +721,269 @@ class _DynamicEqPainter extends CustomPainter {
     final h = size.height;
     if (w <= 0 || h <= 0) return;
 
-    const leftPad = 26.0;
-    const rightPad = 14.0;
-    const topPad = 12.0;
-    const botPad = 18.0;
-    final plotW = w - leftPad - rightPad;
-    final plotH = h - topPad - botPad;
-    final cy = topPad + plotH / 2.0;
+    const left = 28.0;
+    const right = 16.0;
+    const top = 12.0;
+    const bottom = 24.0;
+    final plotW = w - left - right;
+    final plotH = h - top - bottom;
+    if (plotW <= 0 || plotH <= 0) return;
+    final cy = top + plotH / 2.0;
     final halfH = plotH / 2.0;
 
-    // ── 1. 对数频率网格与标尺 ──
-    final gridPaint = Paint()
-      ..color = palette.hairline.withValues(alpha: 0.18)
+    final grid = Paint()
+      ..color = palette.hairline.withValues(alpha: 0.16)
       ..strokeWidth = 0.8;
 
-    final freqs = [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
-    for (final f in freqs) {
-      final x = _freqToX(f, leftPad, plotW);
-      canvas.drawLine(Offset(x, topPad), Offset(x, topPad + plotH), gridPaint);
-    }
-
-    // Horizontal gain lines (+12dB, -12dB)
-    for (final g in [12.0, -12.0]) {
-      final y = _gainToY(g, cy, halfH);
-      canvas.drawLine(Offset(leftPad, y), Offset(w - rightPad, y), gridPaint);
-    }
-
-    // 0dB Center reference line (subtle dash / accent)
-    final zeroLinePaint = Paint()
-      ..color = palette.hairline.withValues(alpha: 0.35)
-      ..strokeWidth = 1.0;
-    canvas.drawLine(Offset(leftPad, cy), Offset(w - rightPad, cy), zeroLinePaint);
-
-    // Labels at left (+12, 0, -12)
-    void drawGainLabel(String text, double g) {
-      final y = _gainToY(g, cy, halfH);
+    const gridFreqs = [20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0];
+    const gridLabels = ['20', '50', '100', '200', '500', '1k', '2k', '5k', '10k', '20k'];
+    for (var i = 0; i < gridFreqs.length; i++) {
+      final x = _freqToX(gridFreqs[i], left, plotW);
+      canvas.drawLine(Offset(x, top), Offset(x, top + plotH), grid);
       final tp = TextPainter(
         text: TextSpan(
-          text: text,
-          style: monoOf(palette, size: 7.5, color: palette.textDim.withValues(alpha: 0.6)),
+          text: gridLabels[i],
+          style: monoOf(
+            palette,
+            size: 8.5 * textScale,
+            color: palette.textDim.withValues(alpha: 0.55),
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, Offset(leftPad - tp.width - 4.0, y - tp.height / 2.0));
+      tp.paint(canvas, Offset(x - tp.width / 2.0, top + plotH + 5.0));
     }
 
-    drawGainLabel('+12', 12.0);
-    drawGainLabel('0', 0.0);
-    drawGainLabel('-12', -12.0);
-
-    // Freq Labels along bottom
-    void drawFreqLabel(String text, double f) {
-      final x = _freqToX(f, leftPad, plotW);
-      final tp = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: monoOf(palette, size: 7.5, color: palette.textDim.withValues(alpha: 0.6)),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(canvas, Offset(x - tp.width / 2.0, topPad + plotH + 4.0));
+    for (final g in [12.0, 6.0, 0.0, -6.0, -12.0]) {
+      final y = _gainToY(g, cy, halfH);
+      final isZero = g == 0.0;
+      canvas.drawLine(
+        Offset(left, y),
+        Offset(left + plotW, y),
+        Paint()
+          ..color = isZero
+              ? palette.hairline.withValues(alpha: 0.45)
+              : palette.hairline.withValues(alpha: 0.14)
+          ..strokeWidth = isZero ? 1.0 : 0.8,
+      );
+      if (g == 12.0 || g == 0.0 || g == -12.0) {
+        final tp = TextPainter(
+          text: TextSpan(
+            text: '${g > 0 ? '+' : ''}${g.toInt()}',
+            style: monoOf(
+              palette,
+              size: 8.5 * textScale,
+              color: palette.textDim.withValues(alpha: 0.55),
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(canvas, Offset(left - tp.width - 5.0, y - tp.height / 2.0));
+      }
     }
 
-    drawFreqLabel('100', 100.0);
-    drawFreqLabel('1k', 1000.0);
-    drawFreqLabel('10k', 10000.0);
-
-    // ── 2. 计算动态 EQ 静态曲线与动态受控衰减带 ──
-    const steps = 100;
-    final staticPoints = <Offset>[];
-    final dynPoints = <Offset>[];
-
+    // APP2-53（2026-12-20）：曲线改用引擎的 RBJ 真实幅频（shelf 带 Q），
+    // 动态曲线按 threshold 折算满刻度交叉淡化权重——见 dyneq_curve.dart。
+    // 三段级联，dB 相加；段级交叉淡化在幅度域做（与引擎同式）。
+    final fs = sampleRate > 0 ? sampleRate.toDouble() : kDyneqCurveNominalRate;
+    final bands = [
+      DyneqBand(
+          kind: DyneqBandKind.lowShelf,
+          on: lowOn,
+          freq: lowFreq,
+          q: lowQ,
+          gain: lowGain,
+          range: lowRange,
+          threshold: lowThreshold),
+      DyneqBand(
+          kind: DyneqBandKind.bell,
+          on: midOn,
+          freq: midFreq,
+          q: midQ,
+          gain: midGain,
+          range: midRange,
+          threshold: midThreshold),
+      DyneqBand(
+          kind: DyneqBandKind.highShelf,
+          on: highOn,
+          freq: highFreq,
+          q: highQ,
+          gain: highGain,
+          range: highRange,
+          threshold: highThreshold),
+    ];
+    const steps = 120;
+    final bandPts = <List<Offset>>[<Offset>[], <Offset>[], <Offset>[]];
+    final lowPts = bandPts[0];
+    final midPts = bandPts[1];
+    final highPts = bandPts[2];
+    final staticPts = <Offset>[];
+    final dynPts = <Offset>[];
     for (var i = 0; i <= steps; i++) {
-      final t = i / steps.toDouble();
+      final t = i / steps;
       final f = _minF * math.pow(_maxF / _minF, t);
-      final x = leftPad + plotW * t;
-
-      // Low shelf
-      final gl = lowOn ? (lowGain / (1.0 + math.pow(f / lowFreq, 2.0))) : 0.0;
-      final dl = lowOn ? ((lowGain - lowRange) / (1.0 + math.pow(f / lowFreq, 2.0))) : 0.0;
-
-      // Mid bell
-      final u = math.log(f / midFreq) * midQ;
-      final gm = midOn ? (midGain / (1.0 + u * u)) : 0.0;
-      final dm = midOn ? ((midGain - midRange) / (1.0 + u * u)) : 0.0;
-
-      // High shelf
-      final gh = highOn ? (highGain / (1.0 + math.pow(highFreq / f, 2.0))) : 0.0;
-      final dh = highOn ? ((highGain - highRange) / (1.0 + math.pow(highFreq / f, 2.0))) : 0.0;
-
-      final totalStatic = gl + gm + gh;
-      final totalDyn = dl + dm + dh;
-
-      final ys = _gainToY(totalStatic, cy, halfH);
-      final yd = _gainToY(totalDyn, cy, halfH);
-
-      staticPoints.add(Offset(x, ys));
-      dynPoints.add(Offset(x, yd));
+      final x = left + plotW * t;
+      var staticDb = 0.0;
+      var dynDb = 0.0;
+      for (var b = 0; b < 3; b++) {
+        final s = dyneqBandStaticDb(bands[b], f, fs);
+        bandPts[b].add(Offset(x, _gainToY(s, cy, halfH)));
+        staticDb += s;
+        dynDb += dyneqBandDynamicDb(bands[b], f, fs);
+      }
+      staticPts.add(Offset(x, _gainToY(staticDb, cy, halfH)));
+      dynPts.add(Offset(x, _gainToY(dynDb, cy, halfH)));
     }
 
-    // Draw dynamic range shading band
     if (active) {
-      final bandPath = Path();
-      bandPath.moveTo(staticPoints.first.dx, staticPoints.first.dy);
-      for (final pt in staticPoints) {
+      final bandPath = Path()..moveTo(staticPts.first.dx, staticPts.first.dy);
+      for (final pt in staticPts) {
         bandPath.lineTo(pt.dx, pt.dy);
       }
-      for (var i = dynPoints.length - 1; i >= 0; i--) {
-        bandPath.lineTo(dynPoints[i].dx, dynPoints[i].dy);
+      for (var i = dynPts.length - 1; i >= 0; i--) {
+        bandPath.lineTo(dynPts[i].dx, dynPts[i].dy);
       }
       bandPath.close();
-
-      final bandPaint = Paint()
-        ..color = palette.warning.withValues(alpha: 0.16)
-        ..style = PaintingStyle.fill;
-      canvas.drawPath(bandPath, bandPaint);
-
-      // Dyn curve bottom boundary dashed line
-      final dynLinePaint = Paint()
-        ..color = palette.warning.withValues(alpha: 0.4)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0;
-      final dynPath = Path()..moveTo(dynPoints.first.dx, dynPoints.first.dy);
-      for (final pt in dynPoints) {
+      canvas.drawPath(
+        bandPath,
+        Paint()
+          ..color = palette.warning.withValues(alpha: 0.12)
+          ..style = PaintingStyle.fill,
+      );
+      final dynPath = Path()..moveTo(dynPts.first.dx, dynPts.first.dy);
+      for (final pt in dynPts) {
         dynPath.lineTo(pt.dx, pt.dy);
       }
-      canvas.drawPath(dynPath, dynLinePaint);
+      canvas.drawPath(
+        dynPath,
+        Paint()
+          ..color = palette.warning.withValues(alpha: 0.55)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
+      );
     }
 
-    // Draw main static EQ response curve
-    final curvePath = Path()..moveTo(staticPoints.first.dx, staticPoints.first.dy);
-    for (final pt in staticPoints) {
-      curvePath.lineTo(pt.dx, pt.dy);
-    }
-    final curvePaint = Paint()
-      ..color = active ? palette.accent : palette.textDim
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(curvePath, curvePaint);
-
-    // ── 3. 绘制 3 段频点控制锚点 ──
-    void drawAnchor(bool on, double freq, double gain, String label, Color color) {
-      final ax = _freqToX(freq, leftPad, plotW);
-      final ay = _gainToY(gain, cy, halfH);
-
-      // Faint vertical guide to 0dB line
-      final guidePaint = Paint()
-        ..color = (on && active ? color : palette.textDim).withValues(alpha: 0.25)
-        ..strokeWidth = 0.8;
-      canvas.drawLine(Offset(ax, cy), Offset(ax, ay), guidePaint);
-
-      // Glow halo
-      if (on && active) {
-        final glow = Paint()
-          ..color = color.withValues(alpha: 0.4)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0);
-        canvas.drawCircle(Offset(ax, ay), 5.5, glow);
+    final colors = [palette.accent, palette.warning, palette.accent2];
+    final bandPaths = [lowPts, midPts, highPts];
+    for (var b = 0; b < 3; b++) {
+      final on = b == 0 ? lowOn : (b == 1 ? midOn : highOn);
+      final path = Path()..moveTo(bandPaths[b].first.dx, bandPaths[b].first.dy);
+      for (final pt in bandPaths[b]) {
+        path.lineTo(pt.dx, pt.dy);
       }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = colors[b].withValues(
+            alpha: on && active ? (selectedBand == b ? 0.85 : 0.28) : 0.12,
+          )
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = selectedBand == b ? 1.8 : 1.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
 
-      // Outer node
-      final nodePaint = Paint()
-        ..color = palette.panelRaised
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(Offset(ax, ay), 3.5, nodePaint);
-
-      final strokePaint = Paint()
-        ..color = (on && active) ? color : palette.textDim
+    final staticPath = Path()..moveTo(staticPts.first.dx, staticPts.first.dy);
+    for (final pt in staticPts) {
+      staticPath.lineTo(pt.dx, pt.dy);
+    }
+    canvas.drawPath(
+      staticPath,
+      Paint()
+        ..color = active ? palette.text : palette.textDim
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5;
-      canvas.drawCircle(Offset(ax, ay), 3.5, strokePaint);
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
 
-      // Inner dot
-      final innerDot = Paint()
-        ..color = (on && active) ? color : palette.textDim
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(Offset(ax, ay), 1.5, innerDot);
+    final freqs = [lowFreq, midFreq, highFreq];
+    final gains = [lowGain, midGain, highGain];
+    final ons = [lowOn, midOn, highOn];
+    for (var b = 0; b < 3; b++) {
+      final on = ons[b];
+      final ax = _freqToX(freqs[b], left, plotW);
+      final ay = _gainToY(gains[b], cy, halfH);
+      final c = colors[b];
+      final color = on && active ? c : palette.textDim.withValues(alpha: 0.55);
+      if (selectedBand == b) {
+        canvas.drawCircle(
+          Offset(ax, ay),
+          9.0,
+          Paint()..color = c.withValues(alpha: 0.16),
+        );
+        canvas.drawCircle(
+          Offset(ax, ay),
+          9.0,
+          Paint()
+            ..color = c.withValues(alpha: 0.6)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0,
+        );
+      }
+      canvas.drawCircle(Offset(ax, ay), selectedBand == b ? 4.6 : 3.6, Paint()..color = color);
+      canvas.drawCircle(
+        Offset(ax, ay),
+        selectedBand == b ? 4.6 : 3.6,
+        Paint()
+          ..color = palette.panel
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+      canvas.drawCircle(
+        Offset(ax, ay),
+        selectedBand == b ? 2.0 : 1.6,
+        Paint()..color = palette.panel,
+      );
 
-      // Pill label badge
       final tp = TextPainter(
         text: TextSpan(
-          text: label,
-          style: monoOf(palette, size: 7.5, color: (on && active) ? color : palette.textDim)
-              .copyWith(fontWeight: FontWeight.w600),
+          text: bandLabels[b],
+          style: labelOf(palette, color: color).copyWith(
+            fontSize: (9.0 * textScale).clamp(9.0, 14.0),
+            fontWeight: selectedBand == b ? FontWeight.w700 : FontWeight.w500,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final labelY = (gain >= 0) ? (ay - tp.height - 4.0) : (ay + 4.0);
-      tp.paint(canvas, Offset(ax - tp.width / 2.0, labelY));
+      final labelY = (gains[b] >= 0) ? ay - tp.height - 5.0 : ay + 5.0;
+      final labelX = (ax - tp.width / 2.0).clamp(left, left + plotW - tp.width);
+      if (selectedBand == b) {
+        final rect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(labelX - 4, labelY - 1, tp.width + 8, tp.height + 2),
+          const Radius.circular(4),
+        );
+        canvas.drawRRect(rect, Paint()..color = c.withValues(alpha: 0.16));
+      }
+      tp.paint(canvas, Offset(labelX, labelY));
     }
-
-    drawAnchor(
-      lowOn,
-      lowFreq,
-      lowGain,
-      'L · ${lowFreq.toInt()}Hz',
-      palette.accent,
-    );
-    drawAnchor(
-      midOn,
-      midFreq,
-      midGain,
-      'M · ${(midFreq >= 1000 ? "${(midFreq / 1000).toStringAsFixed(1)}k" : midFreq.toInt().toString())}Hz',
-      palette.warning,
-    );
-    drawAnchor(
-      highOn,
-      highFreq,
-      highGain,
-      'H · ${(highFreq / 1000).toStringAsFixed(1)}k',
-      palette.accent2,
-    );
   }
 
   @override
   bool shouldRepaint(_DynamicEqPainter old) =>
       old.active != active ||
       old.palette != palette ||
+      old.selectedBand != selectedBand ||
+      old.bandLabels.join('|') != bandLabels.join('|') ||
       old.lowOn != lowOn ||
       old.lowFreq != lowFreq ||
+      old.lowQ != lowQ ||
       old.lowGain != lowGain ||
       old.lowRange != lowRange ||
+      old.lowThreshold != lowThreshold ||
       old.midOn != midOn ||
       old.midFreq != midFreq ||
       old.midQ != midQ ||
       old.midGain != midGain ||
       old.midRange != midRange ||
+      old.midThreshold != midThreshold ||
       old.highOn != highOn ||
       old.highFreq != highFreq ||
+      old.highQ != highQ ||
       old.highGain != highGain ||
-      old.highRange != highRange;
+      old.highRange != highRange ||
+      old.highThreshold != highThreshold ||
+      old.sampleRate != sampleRate ||
+      old.textScale != textScale;
 }
-

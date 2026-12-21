@@ -36,7 +36,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.environ.get("AURADSP_DLL", EA.resolve_engine_lib())
+DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
 
 SR = 48000.0
 BLOCK = 512
@@ -52,7 +52,7 @@ def check(name, cond, detail=""):
 
 if not os.path.exists(DLL):
     print("SKIP（auradsp_engine.dll 不存在：%s）" % DLL)
-    sys.exit(0)
+    sys.exit(2)
 
 dll = ctypes.CDLL(DLL)
 dll.auradsp_create.restype = ctypes.c_void_p
@@ -232,6 +232,30 @@ dart_scanned = 0
 # deprecated 别名以便旧会话经参数块写达迁移别名；其正确性由下方
 # Dart↔C 全序相等断言正向守住，不走本 UI token 扫描。
 ABI_INDEX_DART = os.path.join(lib_dir, "engine", "apo_param_index.dart")
+import re as _re
+# 2026-12-19：按整词匹配。旧子串判定把 Phase 1b/1c 新增的 spatial.late_send
+# （Dart 标识 spatialLateSend）误判成已退役的 spatial.late / spatialLate，
+# 本门禁自 c9e1ba62 起在 HEAD 上恒红。
+_DEAD_TOKEN_RES = [
+    ("spatialFdn", _re.compile(r"\bspatialFdn\b")),
+    ("spatialLate", _re.compile(r"\bspatialLate\b")),
+    ("spatial.fdn", _re.compile(r"spatial\.fdn\b")),
+    ("spatial.late", _re.compile(r"spatial\.late\b")),
+]
+
+
+def dead_token_hits(text):
+    """返回 text 中命中的已退役 token 名列表（整词匹配）。"""
+    return [name for name, rx in _DEAD_TOKEN_RES if rx.search(text)]
+
+
+# 反向自检：判别器必须认得出真违规、且不被同名前缀的新参数误触发。
+check("反向自检：spatialLateSend / spatial.late_send 不算违规",
+      dead_token_hits("x = spatialLateSend; id = 'spatial.late_send';") == [],
+      repr(dead_token_hits("x = spatialLateSend; id = 'spatial.late_send';")))
+check("反向自检：spatialLate / 'spatial.late' 判为违规",
+      dead_token_hits("a = spatialLate; b = 'spatial.late';") ==
+      ["spatialLate", "spatial.late"])
 for root, _dirs, files in os.walk(lib_dir):
     for name in files:
         if not name.endswith(".dart"):
@@ -241,9 +265,8 @@ for root, _dirs, files in os.walk(lib_dir):
             continue
         dart_scanned += 1
         text = open(path, encoding="utf-8", errors="replace").read()
-        for token in ("spatialFdn", "spatialLate", "spatial.fdn", "spatial.late"):
-            if token in text:
-                dart_hits.append("%s: %s" % (os.path.relpath(path, ROOT), token))
+        for token in dead_token_hits(text):
+            dart_hits.append("%s: %s" % (os.path.relpath(path, ROOT), token))
 check("Dart 扫描面非空（扫 0 文件不得 PASS）", dart_scanned >= 50,
       "共 %d 个" % dart_scanned)
 check("Dart UI has no spatialFdn/spatialLate identifiers", not dart_hits,
@@ -293,9 +316,10 @@ if os.path.isfile(reverb_card):
     check("reverb card no longer claims FL/FR-only", "flfrOnlyHint" not in card)
 check("audio_isolate.dart 存在（缺失不得跳过断言）", os.path.isfile(audio_isolate))
 if os.path.isfile(audio_isolate):
-    iso = open(audio_isolate, encoding="utf-8").read()
+    iso = open(audio_isolate, encoding="utf-8", errors="replace").read()
+    iso_hits = dead_token_hits(iso)
     check("audio isolate no longer reads back spatial fdn/late",
-          "spatialFdn" not in iso and "spatialLate" not in iso)
+          not iso_hits, "; ".join(iso_hits))
 
 # 引擎仍注册两个 deprecated 写别名（否则旧会话加载直接报错）
 e4 = new_engine(8, 1)

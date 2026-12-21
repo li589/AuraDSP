@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:auradsp_app/core/android_processing_mode.dart';
 import 'package:auradsp_app/core/audio_modes.dart';
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/core/param_schema.dart';
@@ -60,6 +61,68 @@ const _seededCompressor = <String, dynamic>{
   'gain4': -1.0,
   'gain5': -1.0,
   'gain6': -1.0,
+  'knee': 6.0,
+  'mix': 0.5,
+  'attack': 0.05,
+  'release': 0.2,
+  'sc_hpf': 120.0,
+  'mb_enable': true,
+  'band1.threshold': -30.0,
+  'band1.ratio': 9.0,
+  'band1.knee': 3.0,
+  'band1.attack': 0.05,
+  'band1.release': 0.2,
+  'band1.enable': true,
+  'band1.solo': false,
+  'band1.mute': false,
+  'band2.threshold': -30.0,
+  'band2.ratio': 9.0,
+  'band2.knee': 3.0,
+  'band2.attack': 0.05,
+  'band2.release': 0.2,
+  'band2.enable': true,
+  'band2.solo': false,
+  'band2.mute': false,
+  'band3.threshold': -30.0,
+  'band3.ratio': 9.0,
+  'band3.knee': 3.0,
+  'band3.attack': 0.05,
+  'band3.release': 0.2,
+  'band3.enable': true,
+  'band3.solo': false,
+  'band3.mute': false,
+  'band4.threshold': -30.0,
+  'band4.ratio': 9.0,
+  'band4.knee': 3.0,
+  'band4.attack': 0.05,
+  'band4.release': 0.2,
+  'band4.enable': true,
+  'band4.solo': false,
+  'band4.mute': false,
+  'band5.threshold': -30.0,
+  'band5.ratio': 9.0,
+  'band5.knee': 3.0,
+  'band5.attack': 0.05,
+  'band5.release': 0.2,
+  'band5.enable': true,
+  'band5.solo': false,
+  'band5.mute': false,
+  'band6.threshold': -30.0,
+  'band6.ratio': 9.0,
+  'band6.knee': 3.0,
+  'band6.attack': 0.05,
+  'band6.release': 0.2,
+  'band6.enable': true,
+  'band6.solo': false,
+  'band6.mute': false,
+  'band7.threshold': -30.0,
+  'band7.ratio': 9.0,
+  'band7.knee': 3.0,
+  'band7.attack': 0.05,
+  'band7.release': 0.2,
+  'band7.enable': true,
+  'band7.solo': false,
+  'band7.mute': false,
   'gain7': -1.0,
 };
 
@@ -80,17 +143,13 @@ void _expectCompressorValues(AppModel model, Map<String, dynamic> expected) {
   }
 }
 
-void _expectCompressorDefaults(AppModel model) {
-  _expectCompressorValues(model, {
-    for (final spec in _compressorSection.specs) spec.key: spec.defaultValue,
-  });
-}
-
 void _expectReanchored(AppModel model, String staleAnchor) {
   expect(model.appliedPresetFingerprint, isNot(staleAnchor));
   expect(model.appliedPresetFingerprint, PresetLibrary.fingerprintOf(model));
-  expect(model.presetDirty, isFalse);
-  expect(model.evaluatePresetDirty(), isFalse);
+  expect(model.presetPartiallyApplied, isTrue,
+      reason: '结构损坏/坏节恢复属于部分应用');
+  expect(model.presetDirty, isTrue);
+  expect(model.evaluatePresetDirty(), isTrue);
 }
 
 void main() {
@@ -169,8 +228,9 @@ void main() {
           // LNX-REV-02 新增键：默认 ''（跟随系统默认），哨兵取
           // 一个 sink 名形态值。
           'linuxOutputSink': 'sentinel-sink',
-          'channelsCountMode': 1,
-          'channelsCount': 8,
+      'channelsCountMode': 1,
+      'channelsCount': 8,
+      'headTrackerPort': 4242,
           // audioMode=asio 的构造默认是 pipeline；这里取另一个合法值。
           'modeCategory': 'attachment',
           'attachmentMode': 'voicemeeter_api',
@@ -202,6 +262,8 @@ void main() {
           'themeId': 'aurora',
           'autoRestoreSession': false,
           'ambientSpectrum': false,
+          // UX-LIB-26 新增键：默认 12.5，哨兵取非默认 16.0。
+          'liveprogEditorFontSize': 16.0,
           // 第十二轮 A1 新增键：默认 true，哨兵取非默认 false，
           // 同时防漏读（回落默认）与漏写（键缺失）。
           'closeToTray': false,
@@ -297,8 +359,45 @@ void main() {
       expect(m.graphOrder,
           'tube,comp,bass,eq,arbmag,convolver,ddc,liveprog,crossfeed,stereo,reverb,output');
       expect(m.activePresetName, '__ses1__');
-      expect(m.presetDirty, isFalse);
+      expect(m.presetDirty, isTrue,
+          reason: '坏节被跳过属于部分应用，必须标脏而不是伪装完整成功');
+      expect(m.presetPartiallyApplied, isTrue);
       expect(m.appliedPresetFingerprint, PresetLibrary.fingerprintOf(m));
+    });
+
+    test('SES-1b: skipped section leaves no partially written values', () {
+      // preSpecs 中的后置项类型错误：前序合法值不得写入（不能留混合态）。
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      expect(m.xfeedFcut, 700.0);
+      final badPre = AuraPreset(
+        schemaVersion: 4,
+        name: '__ses1b_pre__',
+        createdAt: DateTime.now().toIso8601String(),
+        params: <String, dynamic>{
+          'crossfeed': {'fcut': 1000.0, 'feed': 8.0, 'mode': 'bad'},
+        },
+      );
+      expect(() => PresetLibrary.apply(m, badPre), returnsNormally);
+      expect(m.xfeedFcut, 700.0,
+          reason: '节内后置值类型错误时，前序合法值也不得落盘成混合态');
+      expect(m.presetPartiallyApplied, isTrue);
+      expect(m.presetDirty, isTrue);
+      // postSpecs（开关）类型错误同样必须在任何写入之前拦截。
+      final m2 = AppModel(testing: true);
+      addTearDown(m2.dispose);
+      final badPost = AuraPreset(
+        schemaVersion: 4,
+        name: '__ses1b_post__',
+        createdAt: DateTime.now().toIso8601String(),
+        params: <String, dynamic>{
+          'crossfeed': {'fcut': 1000.0, 'enable': 'bad'},
+        },
+      );
+      expect(() => PresetLibrary.apply(m2, badPost), returnsNormally);
+      expect(m2.xfeedFcut, 700.0);
+      expect(m2.xfeedOn, isFalse);
+      expect(m2.presetPartiallyApplied, isTrue);
     });
 
     test('Factory presets are auto-initialized and available', () {
@@ -547,7 +646,7 @@ void main() {
 
         expect(SessionMemory.save(source), isTrue);
         final session = SessionMemory.load()!;
-        expect(session['version'], 9);
+        expect(session['version'], SessionMemory.schemaVersion);
         expect(session['presetDirty'], isTrue);
         expect(session['appliedPresetFingerprint'], anchor);
         final comp = ((session['parameters'] as Map)['comp'] as Map);
@@ -582,81 +681,85 @@ void main() {
       }
     });
 
-    test('explicit null session version replays no parameters or anchors', () {
-      final restored = _modelWithSeededCompressor();
-      restored.setFloat('post.gain', 2.75);
-      restored.appliedPresetFingerprint = 'stale-null-anchor';
-      restored.presetDirty = true;
+    test('非当前 schema / 缺版本会话一律拒绝，不应用字段/参数/锚点', () {
+      for (final version in <Object?>[
+        -1,
+        8,
+        9,
+        11,
+        9.5,
+        double.nan,
+        double.infinity,
+        '10',
+        null,
+      ]) {
+        final restored = AppModel(testing: true)
+          ..setCompEnabled(true)
+          ..setCompThreshold(-31.0)
+          ..setCompRatio(9.0);
+        restored.setFloat('post.gain', 2.75);
+        restored.config.asioOutPair = 5;
+        restored.activePresetName = 'keep';
+        restored.appliedPresetFingerprint = 'stale-anchor';
+        restored.presetDirty = true;
 
-      SessionMemory.restoreMemoryImage(restored, {
-        'version': null,
-        'appliedPresetFingerprint': 'stale-null-anchor',
-        'presetDirty': true,
+        final ok = SessionMemory.restoreMemoryImage(restored, {
+          'version': version,
+          'activePresetName': 'Rejected',
+          'asioOutPair': 1,
+          'appliedPresetFingerprint': 'stale-anchor',
+          'presetDirty': true,
+          'parameters': {
+            'post': {'gain': 1.25},
+          },
+        });
+        expect(ok, isFalse, reason: 'version=$version');
+        expect(restored.postGain, 2.75);
+        expect(restored.compOn, isTrue);
+        expect(restored.compThreshold, -31.0);
+        expect(restored.compRatio, 9.0);
+        expect(restored.config.asioOutPair, 5);
+        expect(restored.activePresetName, 'keep');
+        expect(restored.appliedPresetFingerprint, 'stale-anchor');
+        expect(restored.presetDirty, isTrue);
+      }
+    });
+
+    test('缺 version 字段的会话同样拒绝（不再做无版本兼容回放）', () {
+      final restored = AppModel(testing: true)..setFloat('post.gain', 2.75);
+      final ok = SessionMemory.restoreMemoryImage(restored, {
+        'activePresetName': 'Rejected',
         'parameters': {
           'post': {'gain': 1.25},
-          'comp': _seededCompressor,
         },
       });
-
+      expect(ok, isFalse);
       expect(restored.postGain, 2.75);
-      _expectCompressorValues(restored, _seededCompressor);
-      expect(restored.appliedPresetFingerprint,
-          isNot('stale-null-anchor'));
-      expect(restored.appliedPresetFingerprint,
-          PresetLibrary.fingerprintOf(restored));
-      expect(restored.presetDirty, isFalse);
-      expect(restored.evaluatePresetDirty(), isFalse);
+      expect(restored.activePresetName, isNull);
     });
 
-    test('SES-1: v9 restore with a bad-typed section still re-anchors', () {
-      final restored = AppModel(testing: true);
-      SessionMemory.restoreMemoryImage(restored, {
-        'version': 9,
-        'activePresetName': 'Ses1',
-        'appliedPresetFingerprint': 'saved-anchor',
-        'presetDirty': true,
-        'parameters': {
-          'eq': {'gains': ['loud']},
-          'post': {'gain': 1.25},
-        },
-      });
-      // 好节照常生效
-      expect(restored.postGain, 1.25);
-      // 坏节被跳过 → 不得回放旧锚点，必须按当前状态重锚
-      expect(restored.appliedPresetFingerprint,
-          PresetLibrary.fingerprintOf(restored));
-      expect(restored.presetDirty, isFalse);
-      expect(restored.evaluatePresetDirty(), isFalse);
-    });
-
-    test('SES-2: future-version session file is quarantined, not overwritten',
-        () {
+    test('v10 参数/fingerprintSchema 匹配时采纳保存的锚点与脏标记', () {
       final prev = ConfigManager.baseDir;
-      final dir = Directory.systemTemp.createTempSync('auradsp_ses2_');
+      final dir = Directory.systemTemp.createTempSync('auradsp_v10_anchor_');
       ConfigManager.baseDirOverride = dir.path;
       try {
-        final path = SessionMemory.sessionPath;
-        Directory(File(path).parent.path).createSync(recursive: true);
-        File(path).writeAsStringSync('{"version":10,'
-            '"activePresetName":"Future",'
-            '"parameters":{"post":{"gain":9.9}}}');
-        final loaded = SessionMemory.load();
-        expect(loaded, isNotNull);
-        // 原文件必须在被默认态覆盖前隔离备份（与预设/config 同口径）
-        final quarantined = Directory(File(path).parent.path)
-            .listSync()
-            .whereType<File>()
-            .where((f) => f.path.contains('session_state.json.corrupt-'))
-            .toList();
-        expect(quarantined.length, 1,
-            reason: '未来版本会话文件应先隔离留证，不得无备份覆盖');
-        expect(quarantined.single.readAsStringSync(),
-            contains('"version":10'));
-        // 启动序列随后保存默认态：新文件为 v9，隔离件仍在
-        final m = AppModel(testing: true);
-        expect(SessionMemory.save(m), isTrue);
-        expect(SessionMemory.load()!['version'], 9);
-        expect(quarantined.single.existsSync(), isTrue);
+        final source = AppModel(testing: true)
+          ..setBassIntensity(0.6)
+          ..setFloat('post.gain', 1.25);
+        source.appliedPresetFingerprint = PresetLibrary.fingerprintOf(source);
+        source.presetDirty = false;
+        expect(SessionMemory.save(source), isTrue);
+        final session = SessionMemory.load()!;
+        final anchor = session['appliedPresetFingerprint'] as String;
+
+        final restored = AppModel(testing: true);
+        final ok = SessionMemory.restoreMemoryImage(restored, session);
+        expect(ok, isTrue);
+        expect(restored.activePresetName, isNull);
+        expect(restored.postGain, 1.25);
+        expect(restored.appliedPresetFingerprint, anchor);
+        expect(restored.presetDirty, isFalse);
+        expect(restored.evaluatePresetDirty(), isFalse);
       } finally {
         ConfigManager.baseDirOverride = prev;
         try {
@@ -665,339 +768,161 @@ void main() {
       }
     });
 
-    test('SES-4: chainOrder is canonicalized on setGraphOrder and restore',
+    test('v10 fingerprintSchema 不匹配（预设键集变了）时重锚，不回放旧锚点', () {
+      final restored = AppModel(testing: true)..setFloat('post.gain', 2.75);
+      restored.appliedPresetFingerprint = 'stale-schema-anchor';
+      restored.presetDirty = true;
+
+      final ok = SessionMemory.restoreMemoryImage(restored, {
+        'version': SessionMemory.schemaVersion,
+        'fingerprintSchema': 'schema-from-an-older-key-set',
+        'appliedPresetFingerprint': 'stale-schema-anchor',
+        'presetDirty': true,
+        'parameters': {
+          'post': {'gain': 1.25},
+        },
+      });
+
+      expect(ok, isTrue);
+      expect(restored.postGain, 1.25);
+      expect(restored.appliedPresetFingerprint,
+          PresetLibrary.fingerprintOf(restored));
+      expect(restored.presetDirty, isFalse);
+      expect(restored.presetPartiallyApplied, isFalse);
+      expect(restored.evaluatePresetDirty(), isFalse);
+    });
+
+    test('SES-1: v10 restore with a bad-typed section still re-anchors', () {
+      final restored = AppModel(testing: true);
+      final ok = SessionMemory.restoreMemoryImage(restored, {
+        'version': SessionMemory.schemaVersion,
+        'activePresetName': 'Ses1',
+        'appliedPresetFingerprint': 'saved-anchor',
+        'presetDirty': true,
+        'parameters': {
+          'eq': {'gains': ['loud']},
+          'post': {'gain': 1.25},
+        },
+      });
+      expect(ok, isTrue);
+      expect(restored.postGain, 1.25);
+      expect(restored.appliedPresetFingerprint,
+          PresetLibrary.fingerprintOf(restored));
+      expect(restored.presetDirty, isTrue,
+          reason: '坏节恢复属于部分应用，必须保留可见的脏状态');
+      expect(restored.presetPartiallyApplied, isTrue);
+      expect(restored.evaluatePresetDirty(), isTrue);
+    });
+
+    for (final entry in <String, Object?>{
+      'string': 'not-a-map',
+      'list': <Object?>[],
+      'null': null,
+    }.entries) {
+      test('v10 malformed ${entry.key} parameters replay nothing and reanchor',
+          () {
+        final restored = _modelWithSeededCompressor();
+        restored.appliedPresetFingerprint = 'stale-v10-non-map-anchor';
+        restored.presetDirty = true;
+
+        final ok = SessionMemory.restoreMemoryImage(restored, {
+          'version': SessionMemory.schemaVersion,
+          'appliedPresetFingerprint': 'stale-v10-non-map-anchor',
+          'presetDirty': true,
+          'parameters': entry.value,
+        });
+        expect(ok, isTrue);
+        _expectCompressorValues(restored, _seededCompressor);
+        _expectReanchored(restored, 'stale-v10-non-map-anchor');
+      });
+
+      test('v10 applies valid sections and reanchors after a malformed '
+          '${entry.key} section', () {
+        final restored = _modelWithSeededCompressor();
+        restored.appliedPresetFingerprint = 'stale-v10-section-anchor';
+        restored.presetDirty = true;
+
+        final ok = SessionMemory.restoreMemoryImage(restored, {
+          'version': SessionMemory.schemaVersion,
+          'appliedPresetFingerprint': 'stale-v10-section-anchor',
+          'presetDirty': true,
+          'parameters': {
+            'bass': entry.value,
+            'post': {'gain': 1.25},
+            'comp': {'enable': false, 'threshold': -24.0, 'ratio': 6.0},
+          },
+        });
+        expect(ok, isTrue);
+        expect(restored.postGain, 1.25);
+        expect(restored.compOn, isFalse);
+        expect(restored.compThreshold, -24.0);
+        expect(restored.compRatio, 6.0);
+        _expectReanchored(restored, 'stale-v10-section-anchor');
+      });
+    }
+
+    test('v10 rejects map-valued chainOrder and reanchors valid sections', () {
+      final restored = _modelWithSeededCompressor();
+      restored.setGraphOrder('output,eq,comp');
+      restored.setFloat('post.gain', 2.75);
+      restored.appliedPresetFingerprint = 'stale-v10-chain-order-anchor';
+      restored.presetDirty = true;
+
+      final ok = SessionMemory.restoreMemoryImage(restored, {
+        'version': SessionMemory.schemaVersion,
+        'appliedPresetFingerprint': 'stale-v10-chain-order-anchor',
+        'presetDirty': true,
+        'parameters': {
+          'chainOrder': {'invalid': true},
+          'post': {'gain': 1.25},
+        },
+      });
+      expect(ok, isTrue);
+      expect(restored.postGain, 1.25);
+      expect(restored.graphOrder,
+          'tube,bass,eq,comp,arbmag,convolver,ddc,liveprog,crossfeed,stereo,reverb,output',
+          reason: 'map-valued chainOrder must not be replayed as a section');
+      _expectReanchored(restored, 'stale-v10-chain-order-anchor');
+    });
+
+    test('SES-4: chainOrder 重复/未知/残缺/超长串在 setGraphOrder 与会话回放两处都规范化',
         () {
+      // APP-35（2026-12-20）恢复：c33afb3b 的 SES-4 红测在后续预设改造中被
+      // 删掉，只剩「规范化后的值往返不变」的间接断言——规范化本身失效
+      //（引擎拒收、链保持旧序）不会再有测试变红。
+      //
       // 'eq,eq,bogus,comp'：重复 eq、未知 bogus、残缺其余 9 级。
-      // 规范形 = 展示侧 vendorSubsequenceOf 收敛序 + ',output'：
-      // 保序去重、丢未知、缺失按默认相对序回插。
+      // 规范形 = vendorSubsequenceOf 的收敛序 + ',output'：
+      // 保序去重、丢未知、缺失按默认相对序回插（tube/bass 插在 eq 前，
+      // comp 按 want=1 落在 bass 之后）。
       const canonical = 'tube,bass,eq,comp,arbmag,convolver,ddc,'
           'liveprog,crossfeed,stereo,reverb,output';
       final direct = AppModel(testing: true);
+      addTearDown(direct.dispose);
       direct.setGraphOrder('eq,eq,bogus,comp');
       expect(direct.graphOrder, canonical);
 
-      // 超长垃圾串同样收敛到有界规范形（默认序）。
+      // 超长垃圾串同样收敛到有界规范形（默认序），不得无界落盘。
       const defaultCanonical = 'tube,comp,bass,eq,arbmag,convolver,ddc,'
           'liveprog,crossfeed,stereo,reverb,output';
-      direct.setGraphOrder('eq,${'x' * 5000}');
+      final garbage = 'eq,${'x' * 5000}';
+      direct.setGraphOrder(garbage);
       expect(direct.graphOrder, defaultCanonical);
+      expect(direct.graphOrder!.length, lessThan(200));
 
+      // 会话回放走同一入口：存档里的脏 chainOrder 不得原样进模型。
       final restored = AppModel(testing: true);
-      SessionMemory.restoreMemoryImage(restored, {
-        'version': 9,
+      addTearDown(restored.dispose);
+      final ok = SessionMemory.restoreMemoryImage(restored, {
+        'version': SessionMemory.schemaVersion,
         'parameters': {
           'chainOrder': 'eq,eq,bogus,comp',
           'post': {'gain': 0.5},
         },
       });
+      expect(ok, isTrue);
       expect(restored.graphOrder, canonical);
-    });
-
-    test(
-      'missing session version replays legacy non-compressor state and resets comp',
-      () {
-        final restored = _modelWithSeededCompressor();
-        restored.setFloat('post.gain', 2.75);
-        restored.appliedPresetFingerprint = 'stale-missing-version-anchor';
-        restored.presetDirty = true;
-
-        SessionMemory.restoreMemoryImage(restored, {
-          'appliedPresetFingerprint': 'stale-missing-version-anchor',
-          'presetDirty': true,
-          'parameters': {
-            'post': {'gain': 1.25},
-            'comp': _seededCompressor,
-          },
-        });
-
-        expect(restored.postGain, 1.25);
-        _expectCompressorDefaults(restored);
-        expect(restored.appliedPresetFingerprint,
-            isNot('stale-missing-version-anchor'));
-        expect(restored.appliedPresetFingerprint,
-            PresetLibrary.fingerprintOf(restored));
-        expect(restored.presetDirty, isFalse);
-        expect(restored.evaluatePresetDirty(), isFalse);
-      },
-    );
-
-    for (final version in <Object>[
-      -1,
-      10,
-      9.5,
-      double.nan,
-      double.infinity,
-      '9',
-    ]) {
-      test('session version $version does not replay state or stale anchors', () {
-        final restored = AppModel(testing: true)
-          ..setCompEnabled(true)
-          ..setCompThreshold(-31.0)
-          ..setCompRatio(9.0);
-        restored.setFloat('post.gain', 2.75);
-        restored.config.asioOutPair = 5;
-        restored.appliedPresetFingerprint = 'stale-unsupported-anchor';
-        restored.presetDirty = true;
-
-        SessionMemory.restoreMemoryImage(restored, {
-          'version': version,
-          'asioOutPair': 1,
-          'appliedPresetFingerprint': 'stale-unsupported-anchor',
-          'presetDirty': true,
-          'parameters': {
-            'post': {'gain': 1.25},
-            'comp': {
-              'enable': false,
-              'threshold': -30.0,
-              'ratio': 8.0,
-            },
-          },
-        });
-
-        expect(
-          {
-            'postGain': restored.postGain,
-            'compOn': restored.compOn,
-            'compThreshold': restored.compThreshold,
-            'compRatio': restored.compRatio,
-            'asioOutPair': restored.config.asioOutPair,
-          },
-          {
-            'postGain': 2.75,
-            'compOn': true,
-            'compThreshold': -31.0,
-            'compRatio': 9.0,
-            'asioOutPair': 1,
-          },
-          reason:
-              'unsupported versions must not replay parameters or migrate ASIO pairs',
-        );
-        expect(restored.appliedPresetFingerprint,
-            isNot('stale-unsupported-anchor'));
-        expect(restored.appliedPresetFingerprint,
-            PresetLibrary.fingerprintOf(restored));
-        expect(restored.presetDirty, isFalse);
-        expect(restored.evaluatePresetDirty(), isFalse);
-      });
-    }
-
-    test(
-      'v8 sessions restore non-compressor state and reanchor without comp',
-      () {
-        final restored = AppModel(testing: true)
-          ..setCompThreshold(-31.0)
-          ..setCompRatio(9.0);
-        SessionMemory.restoreMemoryImage(restored, {
-          'version': 8,
-          'activePresetName': 'Legacy Session',
-          'appliedPresetFingerprint': 'stale-v8-anchor',
-          'presetDirty': true,
-          'parameters': {
-            'post': {'gain': 1.25},
-            'comp': {
-              'enable': true,
-              'threshold': -30.0,
-              'ratio': 8.0,
-              'timeconstant': 0.4,
-              'granularity': 4,
-              'tfresolution': 3,
-              'autoGain': true,
-              'outputGain': 5.0,
-              'mode': 1,
-              'channels': 1,
-              'freq1': 111.0,
-              'freq2': 222.0,
-              'freq3': 333.0,
-              'freq4': 444.0,
-              'freq5': 555.0,
-              'freq6': 666.0,
-              'freq7': 777.0,
-              'gain1': -1.0,
-              'gain2': -1.0,
-              'gain3': -1.0,
-              'gain4': -1.0,
-              'gain5': -1.0,
-              'gain6': -1.0,
-              'gain7': -1.0,
-            },
-          },
-        });
-
-        expect(restored.postGain, 1.25);
-        expect(restored.activePresetName, 'Legacy Session');
-        expect(restored.compOn, isFalse);
-        expect(restored.compThreshold, -18.0);
-        expect(restored.compRatio, 4.0);
-        expect(restored.compTimeconstant, 0.14);
-        expect(restored.compGranularity, 1);
-        expect(restored.compTfresolution, 1);
-        expect(restored.compFreqs, [
-          95.0,
-          200.0,
-          400.0,
-          800.0,
-          1600.0,
-          3400.0,
-          7500.0,
-        ]);
-        expect(restored.compGains, List<double>.filled(7, -0.35));
-        expect(restored.appliedPresetFingerprint, isNot('stale-v8-anchor'));
-        expect(
-          restored.appliedPresetFingerprint,
-          PresetLibrary.fingerprintOf(restored),
-        );
-        expect(restored.presetDirty, isFalse);
-        expect(restored.evaluatePresetDirty(), isFalse);
-      },
-    );
-
-    for (final entry in <String, Map<String, dynamic>>{
-      'v8 session with empty parameters': {
-        'version': 8,
-        'parameters': <String, dynamic>{},
-      },
-      'missing-version session with empty parameters': {
-        'parameters': <String, dynamic>{},
-      },
-      'v8 session with comp-only parameters': {
-        'version': 8,
-        'parameters': {'comp': _seededCompressor},
-      },
-      'missing-version session with comp-only parameters': {
-        'parameters': {'comp': _seededCompressor},
-      },
-    }.entries) {
-      test('${entry.key} resets every compressor field to registry defaults',
-          () {
-        final restored = _modelWithSeededCompressor();
-        SessionMemory.restoreMemoryImage(restored, entry.value);
-        _expectCompressorDefaults(restored);
-      });
-    }
-
-    final malformedParameterPayloads = <String, Object?>{
-      'string': 'not-a-map',
-      'list': <Object?>[],
-      'null': null,
-    };
-    for (final entry in malformedParameterPayloads.entries) {
-      test('v8 ${entry.key} parameters still reset every compressor field', () {
-        final restored = _modelWithSeededCompressor();
-        restored.appliedPresetFingerprint = 'stale-v8-non-map-anchor';
-        restored.presetDirty = true;
-
-        expect(
-          () => SessionMemory.restoreMemoryImage(restored, {
-            'version': 8,
-            'appliedPresetFingerprint': 'stale-v8-non-map-anchor',
-            'presetDirty': true,
-            'parameters': entry.value,
-          }),
-          returnsNormally,
-        );
-
-        _expectCompressorDefaults(restored);
-        _expectReanchored(restored, 'stale-v8-non-map-anchor');
-      });
-
-      test('v9 ${entry.key} parameters replay nothing and reanchor', () {
-        final restored = _modelWithSeededCompressor();
-        restored.appliedPresetFingerprint = 'stale-v9-non-map-anchor';
-        restored.presetDirty = true;
-
-        expect(
-          () => SessionMemory.restoreMemoryImage(restored, {
-            'version': 9,
-            'appliedPresetFingerprint': 'stale-v9-non-map-anchor',
-            'presetDirty': true,
-            'parameters': entry.value,
-          }),
-          returnsNormally,
-        );
-
-        _expectCompressorValues(restored, _seededCompressor);
-        _expectReanchored(restored, 'stale-v9-non-map-anchor');
-      });
-
-      test('v8 filters a malformed ${entry.key} section and resets comp', () {
-        final restored = _modelWithSeededCompressor();
-        restored.appliedPresetFingerprint = 'stale-v8-section-anchor';
-        restored.presetDirty = true;
-
-        expect(
-          () => SessionMemory.restoreMemoryImage(restored, {
-            'version': 8,
-            'appliedPresetFingerprint': 'stale-v8-section-anchor',
-            'presetDirty': true,
-            'parameters': {
-              'bass': entry.value,
-              'post': {'gain': 1.25},
-              'comp': _seededCompressor,
-            },
-          }),
-          returnsNormally,
-        );
-
-        expect(restored.postGain, 1.25);
-        _expectCompressorDefaults(restored);
-        _expectReanchored(restored, 'stale-v8-section-anchor');
-      });
-
-      test('v9 applies valid sections and reanchors after a malformed '
-          '${entry.key} section', () {
-        final restored = _modelWithSeededCompressor();
-        restored.appliedPresetFingerprint = 'stale-v9-section-anchor';
-        restored.presetDirty = true;
-
-        expect(
-          () => SessionMemory.restoreMemoryImage(restored, {
-            'version': 9,
-            'appliedPresetFingerprint': 'stale-v9-section-anchor',
-            'presetDirty': true,
-            'parameters': {
-              'bass': entry.value,
-              'post': {'gain': 1.25},
-              'comp': {'enable': false, 'threshold': -24.0, 'ratio': 6.0},
-            },
-          }),
-          returnsNormally,
-        );
-
-        expect(restored.postGain, 1.25);
-        expect(restored.compOn, isFalse);
-        expect(restored.compThreshold, -24.0);
-        expect(restored.compRatio, 6.0);
-        _expectReanchored(restored, 'stale-v9-section-anchor');
-      });
-    }
-
-    test('v9 rejects map-valued chainOrder and reanchors valid sections', () {
-      final restored = _modelWithSeededCompressor();
-      restored.setGraphOrder('output,eq,comp');
-      restored.setFloat('post.gain', 2.75);
-      restored.appliedPresetFingerprint = 'stale-v9-chain-order-anchor';
-      restored.presetDirty = true;
-
-      expect(
-        () => SessionMemory.restoreMemoryImage(restored, {
-          'version': 9,
-          'appliedPresetFingerprint': 'stale-v9-chain-order-anchor',
-          'presetDirty': true,
-          'parameters': {
-            'chainOrder': {'invalid': true},
-            'post': {'gain': 1.25},
-          },
-        }),
-        returnsNormally,
-      );
-
-      expect(restored.postGain, 1.25);
-      // SES-4：种子值经 setGraphOrder 已规范化（output 归末位、
-      // 缺失回插）；本断言的本意不变——map 型 chainOrder 不得被回放。
-      expect(restored.graphOrder,
-          'tube,bass,eq,comp,arbmag,convolver,ddc,liveprog,crossfeed,stereo,reverb,output',
-          reason: 'map-valued chainOrder must not be replayed as a section');
-      _expectReanchored(restored, 'stale-v9-chain-order-anchor');
+      expect(restored.postGain, 0.5, reason: '同批的普通参数照常回放');
     });
 
     test('守护：apply() 写 activePresetName（预设高亮依赖），会话回放不得污染成 __restored__', () {
@@ -1167,7 +1092,7 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('auradsp_dirty_');
       ConfigManager.baseDirOverride = dir.path;
       try {
-        expect(m.saveAsUserPreset('My_Custom_1'), isTrue);
+        expect(m.saveAsUserPreset('My_Custom_1'), 'My_Custom_1');
       } finally {
         ConfigManager.baseDirOverride = prev;
       }
@@ -1200,7 +1125,7 @@ void main() {
         // 恢复端据此丢弃 v6 及更早的锚点（否则升级后误显「自定义（未保存）」）。
         // v8（全面复审 S3，2026-11-11）：asioOutPair 语义迁移 → 恢复端对
         // v7 及更早会话中的该值做一次性映射，故落盘版本为 8。
-        expect(session['version'], 9);
+        expect(session['version'], SessionMemory.schemaVersion);
         expect(session['presetDirty'], isTrue);
         expect(session['appliedPresetFingerprint'], anchor);
 
@@ -1259,7 +1184,8 @@ void main() {
       final body = extractBodyAfter(src, 'void scheduleAutoSave()');
       expect(body.contains('_lastEditAt'), isTrue,
           reason: '编辑即盖时间戳，回读过期判定的依据');
-      expect(body.contains('SessionMemory.save'), isTrue);
+      expect(body.contains('saveSessionNow()'), isTrue,
+          reason: '防抖回调必须经统一保存入口（失败可留痕）');
       expect(body.contains('scheduleReadback()'), isTrue,
           reason: '风暴平息后必须回读对账（决策 #4）');
     });
@@ -1274,16 +1200,20 @@ void main() {
     });
 
     test("'params' 分支顶部有过期守卫：编辑晚于回读发出 → 丢弃该轮", () {
+      // 复核 2026-12-17：E1 拆分后 `case 'params':` 在分发器与族方法各出现
+      // 一次，indexOf 会命中分发器单行，窗口横跨 8 个事件族方法（实测
+      // 41.8k 字符 / 1363 行），断言退化为"窗口内存在"。改为直接取
+      // `_onParams` 方法体，恢复"守卫在分支顶部"的可证伪性。
       final src = _readStateLibrary();
-      final i = src.indexOf("case 'params':");
-      expect(i, greaterThan(-1));
-      // 顺序断言限定在 case 头到首次采用之间，不用固定字符窗口。
-      final bassAt = src.indexOf('bassOn =', i);
-      expect(bassAt, greaterThan(i), reason: 'params 分支应有 bassOn 采用点');
-      final head = src.substring(i, bassAt);
-      expect(head.contains('_readbackPending'), isTrue,
-          reason: '守卫必须位于分支顶部（采用任何引擎值之前）');
-      expect(head.contains('_lastEditAt > _readbackRequestedAt'), isTrue);
+      final body = extractBodyAfter(src, 'void _onParams(Map raw)');
+      expect(body.contains("_readbackPending"), isTrue,
+          reason: '守卫必须位于 _onParams 方法内');
+      expect(body.contains('_lastEditAt > _readbackRequestedAt'), isTrue);
+      final guardAt = body.indexOf('_readbackPending');
+      final bassAt = body.indexOf('bassOn =');
+      expect(bassAt, greaterThan(0), reason: '_onParams 应有 bassOn 采用点');
+      expect(guardAt, lessThan(bassAt),
+          reason: '守卫必须位于采用任何引擎值之前（方法体内顺序断言）');
     });
   });
 
@@ -1438,6 +1368,21 @@ void main() {
       m.resetConfig();
       expect(File(SessionMemory.sessionPath).existsSync(), isFalse,
           reason: 'resetConfig 后会话文件必须删除，否则下次启动旧参数全回来');
+      // 2026-12-18：只删文件不够——dispose 曾把旧状态重新写回。
+      expect(m.sessionSaveSuppressedForTesting, isTrue);
+      expect(m.gateOn, isFalse, reason: 'reset 必须复位模型 DSP 参数');
+      expect(m.postGain, 0.0);
+      expect(m.activePresetName, isNull);
+      expect(m.presetDirty, isFalse);
+    });
+
+    test('clearSessionMemory 取消防抖并抑制退出保存，直到下一次编辑', () {
+      final m = AppModel(testing: true);
+      expect(SessionMemory.save(m), isTrue);
+      expect(File(SessionMemory.sessionPath).existsSync(), isTrue);
+      m.clearSessionMemory();
+      expect(File(SessionMemory.sessionPath).existsSync(), isFalse);
+      expect(m.sessionSaveSuppressedForTesting, isTrue);
     });
 
     test('不变量：setGraphOrder 挂自动保存、两处回放均有守卫（_testing 短路 → 源码审计）', () {
@@ -1455,9 +1400,9 @@ void main() {
 
       final guardCount =
           RegExp(r'_isReplayingSession = true').allMatches(src).length;
-      expect(guardCount, 2,
-          reason: 'replaySessionToEngine 与构造期 restoreMemoryImage '
-              '两处回放都必须置守卫，缺一即启动自写');
+      expect(guardCount, 3,
+          reason: 'replaySessionToEngine、构造期 restoreMemoryImage 与 '
+              'resetConfig 三处都必须置守卫，缺一即启动/复位自写');
     });
   });
 
@@ -2693,6 +2638,105 @@ void main() {
             reason: '出厂预设 ${p.name} 不得重置可视化配色');
         expect(m.visualizerConfig.value.showLyrics, isTrue,
             reason: '出厂预设 ${p.name} 不得关闭歌词');
+      }
+    });
+  });
+
+  group('预设/记忆修复回归（2026-12-18）', () {
+
+
+    test('非 v10 会话文件在 load 阶段隔离并返回 null', () {
+      final dir = Directory.systemTemp.createTempSync('auradsp_v9_');
+      final prev = ConfigManager.baseDir;
+      ConfigManager.baseDirOverride = dir.path;
+      try {
+        Directory(File(SessionMemory.sessionPath).parent.path)
+            .createSync(recursive: true);
+        File(SessionMemory.sessionPath).writeAsStringSync(
+            '{"version":9,"parameters":{"post":{"gain":1.25}}}');
+        expect(SessionMemory.load(), isNull);
+        final quarantined = dir
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.contains('session_state.json.corrupt-'))
+            .toList();
+        expect(quarantined, hasLength(1));
+        expect(quarantined.single.readAsStringSync(), contains('"version":9'));
+      } finally {
+        ConfigManager.baseDirOverride = prev;
+        try {
+          dir.deleteSync(recursive: true);
+        } catch (_) {}
+      }
+    });
+
+    test('可视化编辑不会把已载入的工厂预设标脏（指纹不含 visualizer）', () {
+      final m = AppModel(testing: true);
+      final factory = PresetLibrary.listAll().where((p) => p.isFactory).first;
+      m.loadPreset(factory);
+      expect(m.presetDirty, isFalse);
+      m.setVisualizerConfig(
+        m.config.visualizerConfig.copyWith(
+          style: VisualizerStyle.tornado,
+          colorTheme: VisualizerColorTheme.aurora,
+        ),
+      );
+      expect(m.evaluatePresetDirty(), isFalse);
+    });
+
+    test('systemFx 模式部分应用会记账并阻止「干净已载入」高亮', () {
+      final m = AppModel(testing: true)
+        ..audioMode = AndroidProcessingMode.systemFx.id;
+      final factory = PresetLibrary.listAll().where((p) => p.isFactory).first;
+      final skipped = m.loadPreset(factory);
+      expect(skipped, greaterThan(0));
+      expect(m.presetDirty, isTrue,
+          reason: '部分应用不得再按名字高亮为当前预设');
+    });
+
+    test('点号键兼容嵌套写法；应用不修改调用方 params', () {
+      final nested = AuraPreset(
+        name: '__nested_comp__',
+        createdAt: DateTime.now().toIso8601String(),
+        params: {
+          'comp': {
+            'band1': {'threshold': -20.0},
+          },
+        },
+      );
+      final m = AppModel(testing: true);
+      PresetLibrary.apply(m, nested, fullRewrite: false);
+      expect(m.compBandThresholds[0], closeTo(-20.0, 1e-9));
+
+      final legacy = AuraPreset(
+        name: '__tc__',
+        createdAt: DateTime.now().toIso8601String(),
+        params: {
+          'comp': {'timeconstant': 0.25},
+        },
+      );
+      PresetLibrary.apply(m, legacy, fullRewrite: false);
+      expect((legacy.params['comp'] as Map).containsKey('attack'), isFalse,
+          reason: '迁移只能写副本，不得改写调用方预设对象');
+    });
+
+    test('与出厂同名的保存自动改名，避免两个同名项', () {
+      final dir = Directory.systemTemp.createTempSync('auradsp_shadow_');
+      final prev = ConfigManager.baseDir;
+      ConfigManager.baseDirOverride = dir.path;
+      try {
+        final m = AppModel(testing: true);
+        final saved = m.saveAsUserPreset('Pop Vocal Clarity');
+        expect(saved, 'Pop Vocal Clarity (2)');
+        final all = PresetLibrary.listAll();
+        expect(all.where((p) => p.name == saved), hasLength(1));
+        expect(all.where((p) => p.name == 'Pop Vocal Clarity'), hasLength(1),
+            reason: '原出厂项只能有一份');
+      } finally {
+        ConfigManager.baseDirOverride = prev;
+        try {
+          dir.deleteSync(recursive: true);
+        } catch (_) {}
       }
     });
   });

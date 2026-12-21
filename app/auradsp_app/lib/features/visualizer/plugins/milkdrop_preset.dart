@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import '../../../core/error_sink.dart';
 import '../../../core/io/resource_gate.dart';
+import '../../../platform/platform_profile.dart';
 
 /// Structured metadata for a Winamp MilkDrop 2 (.milk) preset
 class MilkdropPreset {
@@ -85,17 +86,242 @@ class MilkdropPreset {
   /// 真实文件路径，'builtin:' 伪路径在任何文件用途前必须先经
   /// [resolveFilePath] 解析——r64 验收定罪：三只内置预设此前恒
   /// 被桥拒绝、且 parseFile 不认 builtin id 全塌成默认参数。
-  static String? builtinDir;
+  static String? _builtinDir;
+
+  /// L-19（2026-12-21）：解析缓存与 builtinDir 绑定——根目录变化（首次落盘 /
+  /// 测试换目录）即全部作废，避免把旧根下的负结果带给新根。
+  static String? get builtinDir => _builtinDir;
+  static set builtinDir(String? dir) {
+    if (dir == _builtinDir) return;
+    _builtinDir = dir;
+    _legacyMigrationCache.clear();
+    _uniqueMigrationCache.clear();
+    _uniqueMigrationCacheStamp.clear();
+    _stemSearchCache.clear();
+    _stemSearchCacheStamp.clear();
+  }
+
   static final Map<String, MilkdropPreset> _metadataCache = {};
+  static final Map<String, String> _legacyMigrationCache = {};
+
+  /// L-19：唯一迁移目标查表缓存（键 = 根 + stem；null 也缓存——失效引用
+  /// 每帧都会被 HUD 解析，旧实现每次 listSync(recursive)）。命中前核对
+  /// 根目录 mtime 哑印：目录内容变化（新文件出现）即作废重查。
+  static final Map<String, String?> _uniqueMigrationCache = {};
+  static final Map<String, String> _uniqueMigrationCacheStamp = {};
+
+  /// L-19：末段 stem 兜底搜索缓存（同上；值为唯一命中路径或 null）。
+  static final Map<String, String?> _stemSearchCache = {};
+  static final Map<String, String> _stemSearchCacheStamp = {};
+
+  /// 目录哑印：mtime 微秒——目录内增删文件会更新 mtime，用来作废缓存。
+  static String _dirStamp(String dir) {
+    try {
+      return '${Directory(dir).statSync().modified.microsecondsSinceEpoch}';
+    } catch (e, st) {
+      swallow(e, st);
+      return 'x';
+    }
+  }
+
+  static String? _cachedLookup(
+    Map<String, String?> cache,
+    Map<String, String> stamps,
+    String dir,
+    String key,
+    String? Function() compute,
+  ) {
+    final fullKey = '$dir\n$key';
+    final stamp = _dirStamp(dir);
+    if (cache.containsKey(fullKey) && stamps[fullKey] == stamp) {
+      return cache[fullKey];
+    }
+    final value = compute();
+    cache[fullKey] = value;
+    stamps[fullKey] = stamp;
+    return value;
+  }
 
   /// 三只历史内置 id 在分类库中的相对位置（不含扩展名）。
   /// 2026-12-12：分类按视觉形态重建，这三只随之落到新分类下
   /// （由 tools/gen/gen_milkdrop_presets.py 生成，改分类请重跑生成器）。
   static const Map<String, String> _legacyBuiltinRelPaths = {
-    'cosmic_warp': '06_particles/cosmic_warp',
-    'bio_pulsar': '10_minimal/bio_pulsar',
-    'neon_vortex': '09_sunset/neon_vortex',
+    'cosmic_warp': '07_particles/cosmic_warp',
+    'bio_pulsar': '11_minimal/bio_pulsar',
+    'neon_vortex': '10_sunset/neon_vortex',
   };
+
+  /// 重分类前的顶层目录。仅用于识别旧引用并寻找迁移目标，**不用于删除**：
+  /// 这些目录可能仍含已下架预设或用户手工放入的脚本。
+  static const Set<String> _obsoleteBuiltinCategories = {
+    '01_cosmic',
+    '02_beat',
+    '03_neon',
+    '04_geometry',
+    '05_fluid',
+    '06_aurora',
+    '07_fractal',
+    '08_minimal',
+    '09_particles',
+    '10_retro',
+    '11_dream',
+    '12_mono',
+    // 2026-12-12 至 2026-12-15 的中间分类名（其中 07_fractal 已在上方）。
+    '05_grid',
+    '06_particles',
+    '08_curtain',
+    '09_sunset',
+    '10_minimal',
+  };
+
+  /// 当前发布资产的顶层分类（与 tools/gen/milkdrop_spec.json 的
+  /// CATEGORY_OF 对应）。只有这些目录中的同名文件才作为迁移/去重目标；
+  /// 用户在受控根中新建的其它目录不参与，避免隐藏两个不同的同名脚本。
+  static const Set<String> _currentBuiltinCategories = {
+    '01_flow',
+    '02_ripple',
+    '03_ring',
+    '04_spectrum',
+    '05_radial',
+    '06_grid',
+    '07_particles',
+    '08_fractal',
+    '09_curtain',
+    '10_sunset',
+    '11_minimal',
+    '12_mandala',
+    '13_tunnel',
+    '14_moire',
+    '15_crystal',
+    '16_vortex',
+    '17_glyph',
+    '18_bokeh',
+    '19_lattice',
+    '20_strata',
+    '21_pulse',
+    '22_weave',
+  };
+
+  /// tools/gen/milkdrop_spec.json 中 `old_category` 明确登记的历史路径。
+  /// 只有这些相对路径可能是升级残留；旧目录里未登记的新文件（即使与
+  /// 当前内置脚本同名）一律按用户文件保留，不参与扫描去重。
+  static const Set<String> _legacyManagedAssetPaths = {
+    '01_cosmic/andromeda_drift.milk',
+    '01_cosmic/asteroid_belt.milk',
+    '01_cosmic/cosmic_warp.milk',
+    '01_cosmic/nebula_ring.milk',
+    '01_cosmic/quasar_jet.milk',
+    '02_beat/bass_heartbeat.milk',
+    '02_beat/bio_pulsar.milk',
+    '02_beat/drop_vortex.milk',
+    '02_beat/snare_fracture.milk',
+    '02_beat/tempo_pulses.milk',
+    '03_neon/chrome_pulse.milk',
+    '03_neon/electric_bloom.milk',
+    '03_neon/neon_vortex.milk',
+    '04_geometry/crystal_lattice.milk',
+    '04_geometry/kaleidoscope.milk',
+    '05_fluid/deep_currents.milk',
+    '05_fluid/ink_current.milk',
+    '05_fluid/silk_waves.milk',
+    '06_aurora/aurora_curtain.milk',
+    '06_aurora/moonlight_tide.milk',
+    '06_aurora/polar_dawn.milk',
+    '07_fractal/dragon_spiral.milk',
+    '07_fractal/fractal_lace.milk',
+    '07_fractal/hyperbolic_web.milk',
+    '07_fractal/infinite_corridor.milk',
+    '07_fractal/julia_echo.milk',
+    '07_fractal/julia_web.milk',
+    '07_fractal/mandelbrot_lace.milk',
+    '07_fractal/recursive_bloom.milk',
+    '08_minimal/horizon.milk',
+    '08_minimal/monochrome_line.milk',
+    '09_particles/confetti_burst.milk',
+    '09_particles/cosmic_rays.milk',
+    '09_particles/ember_field.milk',
+    '09_particles/firefly_dance.milk',
+    '10_retro/analog_sunset.milk',
+    '10_retro/canyon_sunset.milk',
+    '10_retro/crt_dreams.milk',
+    '10_retro/dune_horizon.milk',
+    '10_retro/harbor_dusk.milk',
+    '11_dream/floating_city.milk',
+    '11_dream/hypnos.milk',
+    '11_dream/liquid_dream.milk',
+    '11_dream/lucid_tunnel.milk',
+    '12_mono/chalk_dust.milk',
+    '12_mono/graphite.milk',
+    '12_mono/lunar_eclipse.milk',
+    '12_mono/mono_ink.milk',
+  };
+
+  static String _presetStem(String name) =>
+      name.replaceAll(RegExp(r'\.(milk|milkdrop)$', caseSensitive: false), '');
+
+  static String _localRelPath(String rel) =>
+      rel.replaceAll('\\', '/').replaceAll('/', Platform.pathSeparator);
+
+  /// `builtin:` 之后的 id 是否可能越出落盘根（APP-28，2026-12-21）：内置引用
+  /// 只认根内的相对路径。含 `..` / `.` 段、绝对、盘符或 UNC 形态的引用来自
+  /// 可被手改的持久化配置与他人分享的预设，不参与解析——否则
+  /// `builtin:../x` 会被拼成根外路径并交给桥去加载。
+  static bool escapesBuiltinRoot(String id) {
+    final norm = id.replaceAll('\\', '/');
+    if (norm.startsWith('/')) return true;
+    if (RegExp(r'^[A-Za-z]:').hasMatch(norm)) return true;
+    for (final part in norm.split('/')) {
+      if (part == '..' || part == '.') return true;
+    }
+    return false;
+  }
+
+  /// 是否为历次重分类使用过的旧顶层目录。只用于识别/迁移引用，
+  /// 不代表目录中的每个文件都是受管资产。
+  static bool _isObsoleteBuiltinCategory(String category) =>
+      _obsoleteBuiltinCategories.contains(category);
+
+  static bool _isObsoleteCategorizedRef(String rel) {
+    final parts = rel.replaceAll('\\', '/').split('/');
+    return parts.length > 1 && _isObsoleteBuiltinCategory(parts.first);
+  }
+
+  /// 在当前分类树中按文件名寻找唯一迁移目标。旧目录与扁平副本不参与
+  /// 候选；若还有其它同名分类（可能是用户自建），宁可保持旧引用，也不
+  /// 猜测或覆盖用户选择。
+  static String? _findUniqueCurrentMigration(String rel) {
+    final dir = builtinDir;
+    if (dir == null || !Directory(dir).existsSync()) return null;
+    final normalizedRel = rel.replaceAll('\\', '/');
+    final wantStem = _presetStem(normalizedRel.split('/').last).toLowerCase();
+    // L-19（2026-12-21）：结果（含 null）缓存，根变化或目录 mtime 变化即重查。
+    return _cachedLookup(
+      _uniqueMigrationCache,
+      _uniqueMigrationCacheStamp,
+      dir,
+      wantStem,
+      () {
+        final matches = <File>[];
+        for (final entity in Directory(dir).listSync(recursive: true)) {
+          if (entity is! File) continue;
+          final candidateRel = _relativeToRoot(entity.path, dir);
+          if (candidateRel == null) continue;
+          final fileName = entity.uri.pathSegments.lastWhere(
+            (s) => s.isNotEmpty,
+            orElse: () => '',
+          );
+          if (_presetStem(fileName).toLowerCase() != wantStem) continue;
+          final parts = candidateRel.split('/');
+          if (parts.length < 2 ||
+              !_currentBuiltinCategories.contains(parts.first)) {
+            continue;
+          }
+          matches.add(entity);
+        }
+        return matches.length == 1 ? matches.single.path : null;
+      },
+    );
+  }
 
   static void remember(MilkdropPreset preset) {
     _metadataCache[preset.filePath] = preset;
@@ -104,8 +330,12 @@ class MilkdropPreset {
   }
 
   static MilkdropPreset lightweight(String path) {
+    // L-19（2026-12-21）：先查直接键再解析——此前先 resolveFilePath（失效
+    // builtin 引用会触发目录递归扫描）再查缓存。
+    final direct = _metadataCache[path];
+    if (direct != null) return direct;
     final resolved = resolveFilePath(path);
-    final cached = _metadataCache[path] ?? _metadataCache[resolved];
+    final cached = _metadataCache[resolved];
     if (cached != null) return cached;
     if (isBuiltinPath(path)) {
       for (final declared in builtInPresets) {
@@ -221,41 +451,79 @@ class MilkdropPreset {
     final dir = builtinDir;
     if (dir == null) return path;
     final id = path.substring('builtin:'.length);
+    // APP-28（2026-12-21）：越根引用原样返回伪路径——调用方对「解析结果仍是
+    // builtin: 伪路径」已有延后/跳过处理，不会拿它去撞原生层。
+    if (escapesBuiltinRoot(id)) return path;
     final sep = Platform.pathSeparator;
-    // 可移植引用形态（portableRefFor 产出）：id 是分类相对路径且含
-    // 扩展名，直接探落盘根下的对应文件。
-    if (id.contains('/') ||
+    final hasExtension =
         id.toLowerCase().endsWith('.milk') ||
-        id.toLowerCase().endsWith('.milkdrop')) {
-      final direct = '$dir$sep${id.replaceAll('/', sep)}';
+        id.toLowerCase().endsWith('.milkdrop');
+    // 可移植引用形态（portableRefFor 产出）：id 是分类相对路径且含
+    // 扩展名，直接探落盘根下的对应文件。**已知旧分类除外**：旧目录可能
+    // 残留同名脚本，直接路径存在并不代表它是当前内置版本，必须优先迁移
+    // 到当前分类中的唯一同名资产。
+    final categorized = id.contains('/') || id.contains('\\');
+    final obsoleteRef = _isObsoleteCategorizedRef(id);
+    if ((categorized || hasExtension) && !obsoleteRef) {
+      final direct = '$dir$sep${_localRelPath(id)}';
       if (File(direct).existsSync()) return direct;
+    }
+    if (obsoleteRef) {
+      final cacheKey = '$dir\n$id';
+      final cached = _legacyMigrationCache[cacheKey];
+      if (cached != null && File(cached).existsSync()) return cached;
+      final migrated = _findUniqueCurrentMigration(id);
+      if (migrated != null) {
+        _legacyMigrationCache[cacheKey] = migrated;
+        return migrated;
+      }
+      // 找不到唯一当前目标时保留原路径；不删除、不改写旧脚本。
+      final legacyDirect = '$dir$sep${_localRelPath(id)}';
+      if (File(legacyDirect).existsSync()) return legacyDirect;
+      return legacyDirect;
     }
     // 旧版本把三只预设放在内置根的平铺位置；分类化后实际文件位于
     // 子目录。先查平铺路径，再按文件名在分类目录中定位，使旧会话
     // 恢复的 builtin:cosmic_warp 仍能解析到迁移后的真文件。
-    final flat = '$dir$sep$id.milk';
-    if (File(flat).existsSync()) return flat;
-    final legacyRel = _legacyBuiltinRelPaths[id];
+    final fileName = id.split(RegExp(r'[\\/]')).last;
+    final bareId = _presetStem(fileName);
+    final flat = '$dir$sep${hasExtension ? fileName : '$bareId.milk'}';
+    final legacyRel = _legacyBuiltinRelPaths[bareId];
     if (legacyRel != null) {
       final migrated = '$dir$sep${legacyRel.replaceAll('/', sep)}.milk';
       if (File(migrated).existsSync()) return migrated;
     }
-    if (Directory(dir).existsSync()) {
-      // 相对路径形态再按末段 stem 兜底搜索（分类改名后仍可命中）。
-      final wantStem = id
-          .split('/')
-          .last
-          .replaceAll(RegExp(r'\.(milk|milkdrop)$', caseSensitive: false), '');
-      for (final entity in Directory(dir).listSync(recursive: true)) {
-        if (entity is! File) continue;
-        final stem = entity.uri.pathSegments.last.replaceAll(
-          RegExp(r'\.(milk|milkdrop)$', caseSensitive: false),
-          '',
-        );
-        if (stem == id || stem == wantStem) return entity.path;
-      }
+    if (!categorized) {
+      final current = _findUniqueCurrentMigration(fileName);
+      if (current != null) return current;
     }
-    return flat;
+    if (!categorized && File(flat).existsSync()) return flat;
+    if (Directory(dir).existsSync()) {
+      // 裸 id 或当前分类引用失效时按末段 stem 兜底搜索；旧分类引用已在
+      // 上面用「唯一当前目标」处理，不能让旧目录再次赢得先到先得。
+      // L-19（2026-12-21）：负结果缓存（HUD 每帧对失效引用都走这里）。
+      final wantStem = _presetStem(id.split(RegExp(r'[\\/]')).last);
+      final stemHit = _cachedLookup(
+        _stemSearchCache,
+        _stemSearchCacheStamp,
+        dir,
+        wantStem,
+        () {
+          final matches = <String>[];
+          for (final entity in Directory(dir).listSync(recursive: true)) {
+            if (entity is! File) continue;
+            final fileName = entity.uri.pathSegments.lastWhere(
+              (s) => s.isNotEmpty,
+              orElse: () => '',
+            );
+            if (_presetStem(fileName) == wantStem) matches.add(entity.path);
+          }
+          return matches.length == 1 ? matches.single : null;
+        },
+      );
+      if (stemHit != null) return stemHit;
+    }
+    return categorized ? '$dir$sep${_localRelPath(id)}' : flat;
   }
 
   /// Parse a MilkDrop .milk file
@@ -511,12 +779,93 @@ abstract final class MilkdropPresetScanner {
 
 /// MilkDrop 库合并扫描结果。
 class MilkdropLibraryScan {
-  const MilkdropLibraryScan({required this.presets, required this.aliveFiles});
+  const MilkdropLibraryScan({
+    required this.presets,
+    required this.aliveFiles,
+    this.supersededFiles = const <String>{},
+  });
 
   final List<MilkdropPreset> presets;
 
   /// 仍存在于磁盘的单文件登记；调用方据此清理已消失的记忆项。
   final List<String> aliveFiles;
+
+  /// 可唯一映射到当前内置资产、因而不再重复展示的旧分类物理副本。
+  /// 仅用于 UI 合并去重；文件本身仍保留在磁盘上。
+  final Set<String> supersededFiles;
+}
+
+String _comparisonPath(String path) {
+  var normalized = path.replaceAll('\\', '/');
+  if (PlatformProfile.isWindows) normalized = normalized.toLowerCase();
+  while (normalized.length > 1 && normalized.endsWith('/')) {
+    normalized = normalized.substring(0, normalized.length - 1);
+  }
+  return normalized;
+}
+
+bool _isWithinRoot(String path, String root) {
+  final candidate = _comparisonPath(path);
+  final base = _comparisonPath(root);
+  final prefix = base.endsWith('/') ? base : '$base/';
+  return candidate.startsWith(prefix);
+}
+
+String? _relativeToRoot(String path, String root) {
+  if (!_isWithinRoot(path, root)) return null;
+  final normalizedPath = path.replaceAll('\\', '/');
+  final normalizedRoot = root.replaceAll('\\', '/');
+  final isFilesystemRoot =
+      normalizedRoot == '/' || RegExp(r'^[A-Za-z]:/$').hasMatch(normalizedRoot);
+  var rootLength = normalizedRoot.length;
+  if (rootLength > 1 && normalizedRoot.endsWith('/') && !isFilesystemRoot) {
+    rootLength--;
+  }
+  final prefixLength = rootLength + (isFilesystemRoot ? 0 : 1);
+  if (normalizedPath.length <= prefixLength) return null;
+  return normalizedPath.substring(prefixLength);
+}
+
+/// 返回内置根中可唯一映射到当前同名资产的旧分类副本。
+///
+/// 只比较本次内置扫描实际看到的当前文件，不依赖另一运行时的
+/// `builtinDir`，因此 isolate 与 resources/落盘根都适用。旧目录中的
+/// 未知名称、已下架脚本、多个同名候选以及根外用户文件均不标记。
+Set<String> _findSupersededLegacyCopies(
+  String root,
+  List<MilkdropPreset> builtin,
+) {
+  final currentByName = <String, List<MilkdropPreset>>{};
+  final legacyByName = <String, List<MilkdropPreset>>{};
+  for (final preset in builtin) {
+    final rel = _relativeToRoot(preset.filePath, root);
+    if (rel == null) continue;
+    final parts = rel.split('/');
+    final hasCategory = parts.length > 1;
+    var legacyKey = rel;
+    if (PlatformProfile.isWindows) legacyKey = legacyKey.toLowerCase();
+    final isManagedLegacy =
+        hasCategory &&
+        MilkdropPreset._legacyManagedAssetPaths.contains(legacyKey);
+    final isCurrentCategory =
+        hasCategory &&
+        MilkdropPreset._currentBuiltinCategories.contains(parts.first);
+    if (!isManagedLegacy && !isCurrentCategory) continue;
+    final byName = isManagedLegacy ? legacyByName : currentByName;
+    final stem = MilkdropPreset.presetStem(preset.filePath).toLowerCase();
+    byName.putIfAbsent(stem, () => []).add(preset);
+  }
+
+  final superseded = <String>{};
+  for (final entry in legacyByName.entries) {
+    final current = currentByName[entry.key] ?? const [];
+    // 当前目标与旧来源都必须唯一：多个旧同名文件可能是用户自己的
+    // 不同脚本，不能因为它们都叫某个内置名就全部隐藏。
+    if (entry.value.length == 1 && current.length == 1) {
+      superseded.add(entry.value.single.filePath);
+    }
+  }
+  return superseded;
 }
 
 /// 合并扫描 MilkDrop 库：内置根 + 用户导入根 + 单文件登记。
@@ -533,8 +882,14 @@ MilkdropLibraryScan scanMilkdropLibrary({
   List<String> looseFiles = const [],
 }) {
   final merged = <String, MilkdropPreset>{};
+  var superseded = const <String>{};
   if (builtin != null) {
-    for (final preset in MilkdropPresetScanner.scanDirectory(builtin)) {
+    final builtinPresets = MilkdropPresetScanner.scanDirectory(builtin);
+    final legacyCopies = _findSupersededLegacyCopies(builtin, builtinPresets);
+    superseded = Set.unmodifiable(legacyCopies);
+    for (final preset in builtinPresets) {
+      // 旧分类中能唯一映射到当前资产的物理副本不再重复展示；不删文件。
+      if (legacyCopies.contains(preset.filePath)) continue;
       // 内置根命中的预设打标：持久化时须换成可移植引用（绝对路径
       // 随安装位置/打包形态变化），见 MilkdropPreset.portableRefFor。
       merged.putIfAbsent(
@@ -559,6 +914,7 @@ MilkdropLibraryScan scanMilkdropLibrary({
   return MilkdropLibraryScan(
     presets: merged.values.toList(growable: false),
     aliveFiles: List<String>.unmodifiable(alive),
+    supersededFiles: superseded,
   );
 }
 

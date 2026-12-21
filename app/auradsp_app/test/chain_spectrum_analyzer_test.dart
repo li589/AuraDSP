@@ -220,7 +220,7 @@ void main() {
   });
 
   group('ChainSpectrumAnalyzer 组件渲染与交互测试', () {
-    testWidgets('渲染标题、静音提示、声道切换与曲线图', (tester) async {
+    testWidgets('渲染标题、声道下拉框、延迟右对齐与曲线图', (tester) async {
       tester.view.physicalSize = const Size(1280, 1600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -231,18 +231,54 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('最终频响'), findsOneWidget);
-      expect(find.text('全部'), findsOneWidget);
-      expect(find.text('FL'), findsOneWidget);
-      expect(find.text('FR'), findsOneWidget);
+      // 声道选择为下拉框（不再使用胶囊组）
+      final channelDropdown = find.byType(DropdownButton<String>);
+      expect(channelDropdown, findsOneWidget);
+      expect(
+        tester.widget<DropdownButton<String>>(channelDropdown).value,
+        'FL',
+      );
 
-      // 点击切换至 FL 声道
-      await tester.tap(find.text('FL'));
+      // 打开下拉菜单切换至 FR 声道
+      await tester.tap(channelDropdown);
       await tester.pumpAndSettle();
+      expect(find.text('全部'), findsWidgets);
+      await tester.tap(find.text('FR').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<DropdownButton<String>>(channelDropdown).value,
+        'FR',
+      );
+
+      // 延迟 chip 文案不再含 PDC，使用「延迟：」且贴卡片右缘
+      expect(find.textContaining('延迟：'), findsOneWidget);
+      expect(find.textContaining('PDC'), findsNothing);
+      final cardRight = tester.getRect(find.byType(ChainSpectrumAnalyzer)).right;
+      // 延迟 chip 右缘 = 文本右缘 + chip 右内边距 8，贴卡片右缘（内边距 12）。
+      final latencyRight = tester.getRect(find.textContaining('延迟：')).right + 8;
+      expect((cardRight - latencyRight - 12).abs(), lessThan(2.5));
 
       // 点击切换至几何折线模式
       await tester.tap(find.byIcon(Icons.show_chart_rounded));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.timeline_rounded), findsOneWidget);
+    });
+
+    testWidgets('窄屏下声道下拉与延迟 chip 不溢出且延迟仍贴右缘', (tester) async {
+      tester.view.physicalSize = const Size(360, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      await tester.pumpWidget(_wrap(ChainSpectrumAnalyzer(model: model)));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DropdownButton<String>), findsOneWidget);
+      expect(find.textContaining('延迟：'), findsOneWidget);
+      final cardRight = tester.getRect(find.byType(ChainSpectrumAnalyzer)).right;
+      final latencyRight = tester.getRect(find.textContaining('延迟：')).right + 8;
+      expect((cardRight - latencyRight - 12).abs(), lessThan(2.5));
     });
 
     testWidgets('最终频响标题行：模式/刷新按钮贴卡片右缘', (tester) async {

@@ -70,8 +70,11 @@ void main() {
         reason: 'flutter test dispose 不得卸真 App 虚拟声卡');
     final events =
         File('lib/core/state/state_events.dart').readAsStringSync();
-    final vaio = events.substring(events.indexOf("case 'vaiostatus':"),
-        events.indexOf("case 'vaiodetect':"));
+    // E1（2026-12-16）拆分后 `case 'vaiostatus':` 在分发器（单行转发）与
+    // `_onBackendStatus`（case 体）各出现一次 —— 取后者（lastIndexOf）看
+    // 真 body 窗口。两者之间（vaiostatus → vaiodetect）是同一级别的 case。
+    final vaio = events.substring(events.lastIndexOf("case 'vaiostatus':"),
+        events.lastIndexOf("case 'vaiodetect':"));
     expect(vaio.contains('channelsCount = c;'), isFalse,
         reason: '自动档桥宽不得写回手动镜像');
     final eq = File('lib/core/state/state_eq.dart').readAsStringSync();

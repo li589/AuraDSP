@@ -77,6 +77,112 @@ void main() {
       expect(m.config.debugMode, isFalse);
     });
 
+    test('14: source 命令携带独立请求 id，pause/seek 沿用当前 id', () {
+      final m = AppModel(testing: true);
+      m.setSource('file', path: '/x/request.wav');
+      final first = m.sentSourceCommandsForTesting.single;
+      final id = first['sourceReqId'] as int;
+      expect(id, greaterThan(0));
+      expect(first['generation'], isNotNull, reason: 'viz 代际仍独立保留');
+
+      m.setSourcePaused(true);
+      m.seekSource(0.25);
+      expect(
+        m.sentSourceCommandsForTesting[1]['sourceReqId'],
+        id,
+      );
+      expect(
+        m.sentSourceCommandsForTesting[2]['sourceReqId'],
+        id,
+      );
+
+      m.setSource('tone');
+      final second = m.sentSourceCommandsForTesting.last;
+      expect(second['sourceReqId'], greaterThan(id));
+      expect(m.debugSourceReqId, second['sourceReqId']);
+    });
+
+    test('14: 旧 source 启动失败/成功回执均不能回滚或覆盖新源', () {
+      final m = AppModel(testing: true);
+      m.setSource('tone');
+      final oldId = m.debugSourceReqId;
+      m.setSource('file', path: '/x/new.wav');
+      final newId = m.debugSourceReqId;
+      expect(m.playing, isTrue);
+      expect(m.sourceKind, 'file');
+
+      m.handleMessageForTesting({
+        'evt': 'sourceStartFailed',
+        'sourceReqId': oldId,
+      });
+      expect(m.playing, isTrue, reason: '旧源失败不得停掉新源');
+      expect(m.sourceKind, 'file');
+
+      m.handleMessageForTesting({
+        'evt': 'playing',
+        'playing': false,
+        'sourceReqId': oldId,
+      });
+      expect(m.playing, isTrue);
+
+      m.handleMessageForTesting({
+        'evt': 'sourcepos',
+        'sourceReqId': oldId,
+        'ratio': 0.9,
+        'paused': true,
+      });
+      expect(m.sourcePosRatio, 0);
+      expect(m.sourcePaused, isFalse);
+
+      m.handleMessageForTesting({
+        'evt': 'sourceStartFailed',
+        'sourceReqId': newId,
+      });
+      expect(m.playing, isFalse, reason: '当前请求失败必须回滚乐观播放态');
+      expect(m.sourceKind, isEmpty);
+      expect(m.sourcePath, '/x/new.wav', reason: '失败不清空已选文件路径');
+    });
+
+    test('14: 新停止请求之后的旧启动成功不能恢复 playing', () {
+      final m = AppModel(testing: true);
+      m.setSource('pink');
+      final oldId = m.debugSourceReqId;
+      m.setSource('stop');
+      expect(m.playing, isFalse);
+
+      m.handleMessageForTesting({
+        'evt': 'playing',
+        'playing': true,
+        'sourceReqId': oldId,
+      });
+      expect(m.playing, isFalse);
+      expect(m.sourceKind, isEmpty);
+    });
+
+    test('15: 当前 sourcepos 可纠正 pause/seek 的乐观状态', () {
+      final m = AppModel(testing: true);
+      m.setSource('file', path: '/x/pos.wav');
+      final id = m.debugSourceReqId;
+      m.setSourcePaused(true);
+      expect(m.sourcePaused, isTrue);
+
+      m.handleMessageForTesting({
+        'evt': 'sourcepos',
+        'sourceReqId': id,
+        'ratio': 0.42,
+        'paused': false,
+      });
+      expect(m.sourcePaused, isFalse, reason: 'pause 失败后 isolate 回传真实态');
+      expect(m.sourcePosRatio, closeTo(0.42, 1e-9));
+    });
+
+    test('14/15: 无 id 的旧事件保持兼容', () {
+      final m = AppModel(testing: true);
+      m.playing = true;
+      m.handleMessageForTesting({'evt': 'playing', 'playing': false});
+      expect(m.playing, isFalse);
+    });
+
     test('ASIO 链路下测试源一律无效：输入/输出任一端 ASIO（第五十轮 S2 订正）',
         () {
       final m = AppModel(testing: true);

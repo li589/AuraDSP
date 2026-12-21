@@ -167,17 +167,11 @@ class _SpatialReverbCardState extends State<_SpatialReverbCard> {
           // 5. LFE 入混响（仅 MC 路径且拓扑带 LFE 时显示）
           if (m.reverbMcPath && m.effectiveChannelCount >= 6) ...[
             const SizedBox(height: AuraSpace.sm),
-            Row(
-              children: [
-                Text(l.reverbLfe, style: labelOf(p, color: p.text)),
-                const SizedBox(width: 4),
-                InfoBadge(message: l.reverbLfeInfo),
-                const Spacer(),
-                ParamSwitch(
-                  param: ParamRegistry.reverbLfe,
-                  model: m,
-                ),
-              ],
+            _FxParamSwitchRow(
+              param: ParamRegistry.reverbLfe,
+              model: m,
+              label: l.reverbLfe,
+              infoMessage: l.reverbLfeInfo,
             ),
           ],
           const SizedBox(height: AuraSpace.md),
@@ -199,7 +193,7 @@ class _SpatialReverbAdvanced extends StatelessWidget {
     final l = l10nOf(context);
     final m = model;
     final isEnabled = m.isSpatialReverbOn;
-    final agcStr = 'AGC: ${m.reverbAutoGain ? "ON" : "OFF"}';
+    final agcStr = _fxAgc(l, m.reverbAutoGain);
     final trimStr =
         '${(m.reverbOutputGain >= 0 ? "+" : "")}${m.reverbOutputGain.toStringAsFixed(1)} dB';
     final roomStr =
@@ -209,6 +203,7 @@ class _SpatialReverbAdvanced extends StatelessWidget {
     const maxWidth = 2.0;
 
     return AdvancedSection(
+              traceId: 'reverb.advanced',
       summary: '$roomStr · $agcStr · $trimStr',
       builder: (ctx) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,

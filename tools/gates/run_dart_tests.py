@@ -15,10 +15,11 @@
     python tools/gates/run_dart_tests.py --android    # 只跑 Android 相关文件
     python tools/gates/run_dart_tests.py --list
     python tools/gates/run_dart_tests.py --self-check  # 形态识别自检（不跑测试）
+    python tools/gates/run_dart_tests.py --no-l10n-fresh  # 跳过 l10n 新鲜度校验（单文件迭代提速）
 
-退出码：0 = 全部通过；1 = 真实失败（断言/退出码异常）；2 = 仅环境性失败
-（"did not complete" 形态：三次重试该文件都没跑完，实际未被验证——与
-产品回归分列，不混计；见 B13 登记）。
+退出码：0 = 全部通过；1 = 真实失败（断言/退出码异常，或 l10n 生成物与 arb
+不同步）；2 = 仅环境性失败（"did not complete" 形态：三次重试该文件都没跑完，
+或 l10n 重生校验本身没跑成——实际未被验证，与产品回归分列，不混计；见 B13 登记）。
 """
 
 import argparse
@@ -44,7 +45,42 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = os.path.join(ROOT, "app", "auradsp_app")
 TEST_DIR = os.path.join(APP, "test")
-FLUTTER = shutil.which("flutter") or shutil.which("flutter.bat")
+
+
+def _resolve_flutter():
+    """优先用 toolchain 钉版（toolchain.local.json 的 flutter 路径），再退回 PATH。
+
+    复核（2026-12-17）：`run.py` 的 `overlay_env` 只叠加 env 段、不改 PATH，
+    本门禁此前用 `shutil.which` 解析到系统 PATH 的旧版 Flutter（实测 3.47.9，
+    不满足仓库 `sdk: ^3.14.0`），CI 外运行会静默换 SDK。这里直接读
+    tools/lib/toolchain.py 的解析结果，与 AGENT.md 的 3.50.3 钉版一致。
+
+    C9 / §6.5（2026-12-20）：降级到 PATH 不再静默——钉版没解析到、读钉版
+    抛错、或 toolchain.py 不在位，都在 stderr 打 WARN 并带上原因。CI 把钉版
+    SDK 装在 PATH 上、本机没有 toolchain.local.json 时同样会看到这行，
+    这是预期的（看一眼版本即可），不判失败。
+    """
+    reason = "tools/lib/toolchain.py 不在位"
+    try:
+        import importlib.util
+        tc_path = os.path.join(ROOT, "tools", "lib", "toolchain.py")
+        if os.path.isfile(tc_path):
+            spec = importlib.util.spec_from_file_location("aura_dart_tc", tc_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            p = mod.tool("flutter")
+            if p and (shutil.which(p) or os.path.exists(p)):
+                return p
+            reason = "钉版未解析到可用的 flutter（tool('flutter')=%r）" % (p,)
+    except Exception as exc:  # noqa: BLE001 —— 配置问题不得让调用器本身失败
+        reason = "读取钉版失败（%s: %s）" % (type(exc).__name__, exc)
+    found = shutil.which("flutter") or shutil.which("flutter.bat")
+    print("[dart-tests] WARN 未走 toolchain 钉版，降级到 PATH 的 flutter=%s；原因：%s"
+          "——请确认版本与 AGENT.md 的钉版一致" % (found, reason), file=sys.stderr)
+    return found
+
+
+FLUTTER = _resolve_flutter()
 
 # S4（2026-11-01）：Windows 范式专属的 Dart 测试。它们渲染的是
 # ASIO/VAIO 驱动范式与 Windows 插件宿主 UI（ADR-012：Linux 一期
@@ -86,6 +122,14 @@ QUARANTINED = {
     # 恢复路径：在受控环境重新录制会话并经生成器再生基线
     # （uitest 跨平台基线课题），在此之前全平台隔离。
     "test/generated/recorded_2026_12_07_test.dart",
+    # 录制陈旧（2026-12-19 基线门禁定罪登记）：本场景录于 2026-12-16，
+    # 其后前置卡重排（deesser 插到 gate 之前），步骤 2 `param.gate.enable`
+    # 纵向下移 164px（期望中心 y=451.6 / 实测 615.6，容差 27.2px）。
+    # 录制坐标是当时的真值，生成器只能原样转写，重生无法改变坐标——
+    # 红因是录制过期而非产品回归（步骤语义、控件与顺序均未变）。
+    # 恢复路径：owner 在 debug 模式重录同一会话（ui-collect → ui-gen），
+    # 重录通过后从本集合移除；禁止手改 spec 坐标「修绿」。
+    "test/generated/my_scenario_test.dart",
 }
 
 # Android 相关 Dart 测试（2026-12-04，M-A5）：全部走主机假实现/契约端口，
@@ -327,6 +371,23 @@ def run_one(rel, timeout_s=90, wall_limit_s=_WALL_LIMIT_S):
     return rc, time.perf_counter() - t0, text
 
 
+def _check_l10n_freshness():
+    """l10n 生成物新鲜度（C14 / L-10，2026-12-20）。返回 (status, lines)。
+
+    status ∈ {"ok", "stale", "error"}：stale = 入库的 lib/l10n/gen/* 与 arb
+    重生结果不一致（真实失败）；error = 重生校验本身没跑成（未验证）。
+    校验模块不在位按 error——门禁缺件不得静默变成通过。
+    """
+    import importlib.util
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "l10n_freshness.py")
+    if not os.path.isfile(p):
+        return "error", ["[L10N-FRESH] ERROR tools/gates/l10n_freshness.py 不在位"]
+    spec = importlib.util.spec_from_file_location("aura_l10n_freshness", p)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.check(APP, FLUTTER)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--filter", default="",
@@ -340,6 +401,8 @@ def main():
                     help="只跑形态识别自检（DNC 正例 + 断言失败反例）")
     ap.add_argument("--wall-timeout", type=int, default=_WALL_LIMIT_S,
                     help="单文件墙钟上限秒数（防工具侧失联无限挂，默认 1800）")
+    ap.add_argument("--no-l10n-fresh", action="store_true",
+                    help="跳过 l10n 生成物新鲜度校验（单文件迭代提速；会打印 SKIP，不算已验证）")
     args = ap.parse_args()
     if args.self_check:
         return run_self_check()
@@ -385,6 +448,22 @@ def main():
     if not FLUTTER:
         print("[ERROR] 找不到 flutter 可执行文件（检查 PATH）")
         return 2
+
+    # C14 / L-10（2026-12-20）：改了 arb 忘了 `flutter gen-l10n` 在这里判红，
+    # 不再等编译报错、或更糟——文案悄悄停在旧版本。重生校验没跑成按「未验证」
+    # 处理（退出码 2），不冒充通过。
+    if args.no_l10n_fresh:
+        print("[L10N-FRESH] SKIP（--no-l10n-fresh：l10n 生成物本轮未验证）")
+    else:
+        fresh_status, fresh_lines = _check_l10n_freshness()
+        for line in fresh_lines:
+            print(line)
+        if fresh_status != "ok":
+            print("=" * 56)
+            if fresh_status == "stale":
+                return 1
+            print("  退出码 2 = l10n 生成物未被验证（重生校验没跑成，先排除环境问题）")
+            return 2
 
     t_start = time.perf_counter()
     for i, rel in enumerate(files, 1):

@@ -17,8 +17,12 @@ import '../../core/design.dart';
 import '../../core/io/resource_gate.dart';
 import '../../core/liveprog/equalizer_apo_parser.dart';
 import '../../core/liveprog/rbj_biquad_generator.dart';
+import '../../core/notice.dart';
 import '../../core/path_memory.dart';
 import '../../core/theme.dart';
+import '../../core/ui_helpers.dart';
+import '../../l10n/gen/app_localizations.dart';
+import '../../ui/aura_dialog.dart';
 import '../widgets.dart';
 
 class EqualizerApoDialog extends StatefulWidget {
@@ -28,19 +32,38 @@ class EqualizerApoDialog extends StatefulWidget {
   /// 无 AppModel 引用，失败反馈由调用方接线，避免静默无反应。
   final VoidCallback? onReadError;
 
-  const EqualizerApoDialog({super.key, this.initialText, this.onReadError});
+  /// 提示消息回调（APO-IMP-1 S4）：数值超限拒收等事件经调用方投进
+  /// AppModel.postNotice → NoticeHost（app 唯一瞬时通知呈现点，
+  /// 见 features/notice_host.dart 的契约：投递方禁止再自行 SnackBar）。
+  final void Function(String message, NoticeLevel level)? onNotice;
 
-  static Future<String?> show(
+  /// 是否允许产出多声道脚本（APO-IMP-1 S4）：由调用方按
+  /// AppModel.modeCaps.mcScript 传入——sysapo 下 MC 脚本不入参数块。
+  final bool allowMultichannel;
+
+  const EqualizerApoDialog({
+    super.key,
+    this.initialText,
+    this.onReadError,
+    this.onNotice,
+    this.allowMultichannel = true,
+  });
+
+  static Future<ApoDialogResult?> show(
     BuildContext context, {
     String? initialText,
     VoidCallback? onReadError,
+    void Function(String message, NoticeLevel level)? onNotice,
+    bool allowMultichannel = true,
   }) {
-    return showDialog<String>(
+    return showDialog<ApoDialogResult?>(
       context: context,
       barrierDismissible: true,
       builder: (ctx) => EqualizerApoDialog(
         initialText: initialText,
         onReadError: onReadError,
+        onNotice: onNotice,
+        allowMultichannel: allowMultichannel,
       ),
     );
   }
@@ -50,18 +73,35 @@ class EqualizerApoDialog extends StatefulWidget {
 }
 
 class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
-  late final TextEditingController _inputCtrl;
+  late final ApoInputEditingController _inputCtrl;
+  final FocusNode _inputFocus = FocusNode(debugLabel: 'equalizer_apo.input');
+  final GlobalKey _inputKey = GlobalKey(debugLabel: 'equalizer_apo.inputField');
+  // 错误行定位要驱动输入框自己的滚动（见 _revealInputOffset）。
+  final ScrollController _inputScroll = ScrollController();
   Timer? _debounceTimer;
   bool _swapChannels = false;
   bool _invertPolarity = false;
 
   ApoConfiguration _parsedConfig = const ApoConfiguration();
   String _generatedCode = '';
+  bool _showAllIssues = false;
+
+  /// 不受支持的作用域指令的处理策略（APO-IMP-1 S4）——默认丢弃之后内容。
+  ApoDirectivePolicy _policy = ApoDirectivePolicy.dropAfter;
+
+  /// 文本里全部不受支持的指令（与当前策略无关，界面据此列清单）。
+  List<ApoDirectiveHit> _directives = const [];
+
+  /// 当前配置是否需要多声道脚本（liveprog.mc）。
+  bool _multichannel = false;
+
+  /// 上次弹过的超限提示指纹（避免同一批行反复弹）。
+  String _lastOutOfRangeKey = '';
 
   @override
   void initState() {
     super.initState();
-    _inputCtrl = TextEditingController(
+    _inputCtrl = ApoInputEditingController(
       text: widget.initialText ?? _defaultExample,
     );
     _inputCtrl.addListener(_onInputChanged);
@@ -73,6 +113,8 @@ class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
     _debounceTimer?.cancel();
     _inputCtrl.removeListener(_onInputChanged);
     _inputCtrl.dispose();
+    _inputFocus.dispose();
+    _inputScroll.dispose();
     super.dispose();
   }
 
@@ -92,18 +134,200 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
 
   void _recompute() {
     final text = _inputCtrl.text;
-    final config = EqualizerApoParser.parse(text);
+    final config = EqualizerApoParser.parse(
+      text,
+      directivePolicy: _policy,
+    );
     final generated = RbjBiquadGenerator.generate(
       config: config,
       channelSwap: _swapChannels,
       invertPolarity: _invertPolarity,
     );
 
+    // 行内着色分层：拒收（红）与被策略跳过（琥珀）。
+    final rejected = <int>{};
+    final skipped = <int>{};
+    for (final issue in config.issues) {
+      switch (issue.kind) {
+        case ApoIssueKind.outOfRange:
+        case ApoIssueKind.malformedSyntax:
+        case ApoIssueKind.unknownFilterType:
+        case ApoIssueKind.unknownParameter:
+          rejected.add(issue.line);
+        case ApoIssueKind.unsupportedChannel:
+        case ApoIssueKind.skippedByPolicy:
+          skipped.add(issue.line);
+        case ApoIssueKind.unsupportedDirective:
+        case ApoIssueKind.unknownDirective:
+          break;
+      }
+    }
+
     setState(() {
       _parsedConfig = config;
       _generatedCode = generated;
+      _directives = EqualizerApoParser.scanDirectives(text);
+      _multichannel = config.requiresMultichannel;
+      _inputCtrl.errorLines = rejected;
+      _inputCtrl.skippedLines = skipped;
+    });
+
+    _notifyOutOfRange(rejected);
+  }
+
+  /// 数值超限拒收 → 弹一次提示（同一批行不重复弹）。
+  void _notifyOutOfRange(Set<int> rejectedLines) {
+    final outOfRange = _parsedConfig.issues
+        .where((i) => i.kind == ApoIssueKind.outOfRange)
+        .map((i) => i.line)
+        .toList()
+      ..sort();
+    if (outOfRange.isEmpty) {
+      _lastOutOfRangeKey = '';
+      return;
+    }
+    final key = outOfRange.join(',');
+    if (key == _lastOutOfRangeKey) return;
+    _lastOutOfRangeKey = key;
+    // 延后到帧后：initState 阶段 context 尚不能用于 inherited 查找（l10n）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final l = l10nOf(context);
+      widget.onNotice?.call(
+        l.lpApoOutOfRangeNotice(outOfRange.length, outOfRange.join('、')),
+        NoticeLevel.warning,
+      );
     });
   }
+
+  void _selectInputLine(int line) {
+    final text = _inputCtrl.text;
+    var offset = 0;
+    for (var i = 1; i < line; i++) {
+      final nl = text.indexOf('\n', offset);
+      if (nl < 0) {
+        offset = text.length;
+        break;
+      }
+      offset = nl + 1;
+    }
+    final end = text.indexOf('\n', offset);
+    _inputCtrl.selection = TextSelection(
+      baseOffset: offset,
+      extentOffset: end < 0 ? text.length : end,
+    );
+    // L-40：只设选区既不获焦也不滚动，长文件里错误行仍在视口外——点了
+    // 看起来「没反应」。先获焦，再把该行滚进输入框视口。
+    _inputFocus.requestFocus();
+    // 滚动延后到下一帧：多条错误时首次点击会先展开全部（底部行变高、
+    // 输入框变矮），按新布局算位置才准。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _revealInputOffset(offset);
+    });
+  }
+
+  /// 把输入框里 [offset] 处的那一行滚进视口（已在视口内则不动）。
+  ///
+  /// 直接驱动输入框自己的 [_inputScroll]，不走两条看似可行的近路
+  /// （2026-12-19 实测都不动）：`RenderObject.showOnScreen` 经
+  /// `RenderViewport.showOnScreen` 时尊重 `allowImplicitScrolling`，而
+  /// TextField 内部滚动默认不允许隐式滚动，调用一路冒泡到外层；错误行的
+  /// InkWell 不抢焦点，输入框原本已获焦时 requestFocus 是空操作，框架也
+  /// 不会因焦点变化而滚。Flutter 3.50 的 EditableText 上方没有 Scrollable
+  /// 元素，所以滚动控制器必须显式挂到 TextField 上。
+  void _revealInputOffset(int offset) {
+    final editableElement = _findEditableText();
+    if (editableElement == null) return;
+    final state = (editableElement as StatefulElement).state;
+    if (state is! EditableTextState || !_inputScroll.hasClients) return;
+    final renderEditable = state.renderEditable;
+    if (renderEditable == null || !renderEditable.attached) return;
+    final caret =
+        renderEditable.getLocalRectForCaret(TextPosition(offset: offset));
+    // 光标矩形与滚动位置同属输入框的内容坐标系（Flutter 3.50 实测：
+    // RenderEditable 上方既无 Scrollable 也无 RenderAbstractViewport，
+    // 视口高度只能取 position.viewportDimension）。
+    final position = _inputScroll.position;
+    final top = caret.top - position.pixels;
+    final bottom = caret.bottom - position.pixels;
+    final extent = position.viewportDimension;
+    const margin = 8.0;
+    double? target;
+    if (top < margin) {
+      target = position.pixels + top - margin;
+    } else if (bottom > extent - margin) {
+      target = position.pixels + bottom - extent + margin;
+    }
+    if (target == null) return;
+    target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
+    position.animateTo(
+      target,
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
+    );
+  }
+
+  /// 输入框内部的 [EditableText] 元素（TextField 不对外暴露其滚动与光标）。
+  Element? _findEditableText() {
+    final root = _inputKey.currentContext;
+    if (root is! Element) return null;
+    Element? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget is EditableText) {
+        found = element;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    visit(root);
+    return found;
+  }
+
+  /// 策略选项（互斥单选）。
+  Widget _policyChoice(
+    AuraPalette p,
+    ApoDirectivePolicy policy,
+    String label,
+  ) {
+    final selected = _policy == policy;
+    return InkWell(
+      onTap: () {
+        if (_policy == policy) return;
+        setState(() => _policy = policy);
+        _recompute();
+      },
+      borderRadius: BorderRadius.circular(4),
+      child: Container(
+        constraints: BoxConstraints(
+          minHeight: context.touchTargetAtLeast(19),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              selected
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_unchecked_rounded,
+              size: 15,
+              color: selected ? p.accent : p.textDim,
+            ),
+            const SizedBox(width: 4),
+            Text(label, style: captionOf(p)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 当前策略的后果说明。
+  String _policyHint(AppLocalizations l) => switch (_policy) {
+        ApoDirectivePolicy.dropAfter => l.lpApoPolicyDropAfterHint,
+        ApoDirectivePolicy.dropScope => l.lpApoPolicyDropScopeHint,
+        ApoDirectivePolicy.ignore => l.lpApoPolicyIgnoreHint,
+      };
 
   Future<void> _pickFile() async {
     final l = l10nOf(context);
@@ -131,7 +355,39 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
     final p = paletteOf(context);
     final l = l10nOf(context);
 
+    Widget optionToggle({
+      required bool value,
+      required String label,
+      required VoidCallback onTap,
+    }) {
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Container(
+          constraints: BoxConstraints(
+            minHeight: context.touchTargetAtLeast(19),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                value
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                size: 15,
+                color: value ? p.accent : p.textDim,
+              ),
+              const SizedBox(width: 4),
+              Text(label, style: captionOf(p)),
+            ],
+          ),
+        ),
+      );
+    }
+
     return AlertDialog(
+      insetPadding: auraDialogInset(context),
       backgroundColor: p.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AuraRadius.md),
@@ -167,7 +423,10 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
           IconButton(
             icon: const Icon(Icons.close_rounded, size: 16),
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+            constraints: BoxConstraints.tightFor(
+              width: context.touchTargetAtLeast(28),
+              height: context.touchTargetAtLeast(28),
+            ),
             tooltip: l.dlgClose,
             onPressed: () => Navigator.of(context).pop(),
           ),
@@ -176,14 +435,16 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       content: Builder(
         builder: (dialogCtx) {
           final size = MediaQuery.sizeOf(dialogCtx);
-          final dialogWidth = (size.width - 64).clamp(320.0, 880.0);
-          final dialogHeight = (size.height - 120).clamp(360.0, 520.0);
+          // UX-LIB-33：下限随视口收缩，横屏矮高不溢出。
+          final dialogWidth = (size.width - 24).clamp(240.0, 880.0);
+          final dialogHeight = (size.height - 160).clamp(220.0, 520.0);
           return SizedBox(
             width: dialogWidth,
             height: dialogHeight,
             child: Column(
               children: [
-                // 状态条：左右拉伸占满一行，与下方编辑器等宽，并集成打开 .txt 文件按钮
+                // 状态条：左右拉伸占满一行，与下方编辑器等宽。
+                // 摘要与两个开关同排 Wrap 排布，窄屏自动换行不挤压。
                 Container(
                   width: double.infinity,
                   margin: const EdgeInsets.symmetric(vertical: AuraSpace.xs),
@@ -196,12 +457,16 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                     borderRadius: BorderRadius.circular(AuraRadius.sm),
                     border: Border.all(color: p.hairline),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AuraSpace.md,
+                        runSpacing: 4,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
                                 Icons.tune_rounded,
@@ -215,11 +480,15 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                                 ),
                                 style: monoOf(p, size: 11, color: p.text),
                               ),
-                              const SizedBox(width: AuraSpace.md),
-                              Icon(
+                            ],
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
                                 Icons.volume_up_rounded,
                                 size: 14,
-                                color: const Color(0xFF79C0FF),
+                                color: Color(0xFF79C0FF),
                               ),
                               const SizedBox(width: 6),
                               Text(
@@ -228,104 +497,189 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                                 ),
                                 style: monoOf(p, size: 11, color: p.text),
                               ),
-                              const SizedBox(width: AuraSpace.lg),
-                              // 声道互换开关
-                              InkWell(
-                                onTap: () {
-                                  setState(
-                                    () => _swapChannels = !_swapChannels,
-                                  );
-                                  _recompute();
-                                },
-                                borderRadius: BorderRadius.circular(4),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        _swapChannels
-                                            ? Icons.check_box_rounded
-                                            : Icons
-                                                  .check_box_outline_blank_rounded,
-                                        size: 15,
-                                        color: _swapChannels
-                                            ? p.accent
-                                            : p.textDim,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        l.lpApoSwapChannels,
-                                        style: captionOf(p),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                            ],
+                          ),
+                          // 输出目标徽标（APO-IMP-1 S4）：多声道配置 → 多声道脚本
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _multichannel
+                                    ? Icons.surround_sound_rounded
+                                    : Icons.speaker_rounded,
+                                size: 14,
+                                color: _multichannel ? p.accent : p.textDim,
                               ),
-                              const SizedBox(width: AuraSpace.sm),
-                              // 极性反转开关
-                              InkWell(
-                                onTap: () {
-                                  setState(
-                                    () => _invertPolarity = !_invertPolarity,
-                                  );
-                                  _recompute();
-                                },
-                                borderRadius: BorderRadius.circular(4),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        _invertPolarity
-                                            ? Icons.check_box_rounded
-                                            : Icons
-                                                  .check_box_outline_blank_rounded,
-                                        size: 15,
-                                        color: _invertPolarity
-                                            ? p.accent
-                                            : p.textDim,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        l.lpApoInvertPolarity,
-                                        style: captionOf(p),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _multichannel
+                                    ? l.lpApoTargetMultichannel
+                                    : l.lpApoTargetStereo,
+                                style: monoOf(p, size: 11, color: p.text),
                               ),
                             ],
                           ),
-                        ),
+                          // 声道互换开关
+                          optionToggle(
+                            value: _swapChannels,
+                            label: l.lpApoSwapChannels,
+                            onTap: () {
+                              setState(() => _swapChannels = !_swapChannels);
+                              _recompute();
+                            },
+                          ),
+                          // 极性反转开关
+                          optionToggle(
+                            value: _invertPolarity,
+                            label: l.lpApoInvertPolarity,
+                            onTap: () {
+                              setState(
+                                () => _invertPolarity = !_invertPolarity,
+                              );
+                              _recompute();
+                            },
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: AuraSpace.sm),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.file_open_rounded, size: 14),
-                        label: Text(l.lpApoOpenFile),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: p.accent,
-                          side: BorderSide(
-                            color: p.accent.withValues(alpha: 0.4),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AuraSpace.sm,
+                        children: [
+                          if (_inputCtrl.text == _defaultExample)
+                            Chip(
+                              label: Text(l.libApoExample),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          IconButton(
+                            tooltip: l.libClear,
+                            icon: const Icon(Icons.clear_rounded, size: 16),
+                            constraints: BoxConstraints.tightFor(
+                              width: context.touchTargetAtLeast(32),
+                              height: context.touchTargetAtLeast(32),
+                            ),
+                            onPressed: () {
+                              _inputCtrl.clear();
+                              _recompute();
+                            },
                           ),
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                        ),
-                        onPressed: _pickFile,
+                        ],
                       ),
                     ],
                   ),
                 ),
+
+                // 多声道提示（APO-IMP-1 S4）：徽标旁说明将产出多声道脚本。
+                if (_multichannel)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AuraSpace.xs),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.surround_sound_rounded,
+                          size: 14,
+                          color: p.accent,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            l.lpApoMultichannelDetectedHint,
+                            style: captionOf(p).copyWith(color: p.accent),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                // 不受支持的作用域指令：提示 + 三选一策略（APO-IMP-1 S4）
+                if (_directives.isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: AuraSpace.xs),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.panelRaised,
+                      borderRadius: BorderRadius.circular(AuraRadius.sm),
+                      border: Border.all(
+                        color: p.warning.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 14,
+                              color: p.warning,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                l.lpApoUnsupportedDirectiveTitle,
+                                style: captionOf(p).copyWith(color: p.warning),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          l.lpApoUnsupportedDirectiveHint,
+                          style: captionOf(p).copyWith(color: p.textDim),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _directives
+                              .map((d) => '${d.name}: (line ${d.line})')
+                              .join('   '),
+                          style: monoOf(p, size: 10.5, color: p.textDim),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: AuraSpace.sm,
+                          runSpacing: 4,
+                          children: [
+                            _policyChoice(
+                              p,
+                              ApoDirectivePolicy.dropAfter,
+                              l.lpApoPolicyDropAfter,
+                            ),
+                            _policyChoice(
+                              p,
+                              ApoDirectivePolicy.dropScope,
+                              l.lpApoPolicyDropScope,
+                            ),
+                            _policyChoice(
+                              p,
+                              ApoDirectivePolicy.ignore,
+                              l.lpApoPolicyIgnore,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _policyHint(l),
+                          style: captionOf(p).copyWith(color: p.textDim),
+                        ),
+                        if (_parsedConfig.droppedRanges.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            l.lpApoDroppedSummary(
+                              _parsedConfig.droppedRanges
+                                  .map((r) => r.toString())
+                                  .join(', '),
+                            ),
+                            style: captionOf(p).copyWith(color: p.textDim),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
 
                 // Narrow viewports stack input and generated preview vertically.
                 Expanded(
@@ -339,6 +693,13 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                           border: Border.all(color: p.hairline),
                         ),
                         child: TextField(
+                          key: _inputKey,
+                          focusNode: _inputFocus,
+                          scrollController: _inputScroll,
+                          autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                           controller: _inputCtrl,
                           maxLines: null,
                           expands: true,
@@ -411,7 +772,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                 const SizedBox(height: AuraSpace.xs),
                 Row(
                   children: [
-                    if (_parsedConfig.hasIssues) ...[
+                    if (_multichannel && !widget.allowMultichannel) ...[
                       Icon(
                         Icons.warning_amber_rounded,
                         size: 14,
@@ -420,12 +781,47 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          '${l.lpApoParseError(_parsedConfig.issues.first.line, _parsedConfig.issues.first.message)}'
-                          '${_parsedConfig.issues.length > 1 ? " (+${_parsedConfig.issues.length - 1})" : ""}',
+                          l.lpApoMcUnsupported,
                           style: captionOf(p).copyWith(color: p.warning),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
+                      ),
+                    ] else if (_parsedConfig.hasIssues) ...[
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 14,
+                        color: p.warning,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: InkWell(
+                          // UX-LIB-10：点错误行定位到输入对应行；
+                          // 多条时点开看全部。
+                          onTap: () {
+                            if (_parsedConfig.issues.length > 1 &&
+                                !_showAllIssues) {
+                              setState(() => _showAllIssues = true);
+                            }
+                            _selectInputLine(_parsedConfig.issues.first.line);
+                          },
+                        child: Text(
+                            _showAllIssues
+                                ? _parsedConfig.issues
+                                      .map(
+                                        (i) => l.lpApoParseError(
+                                          i.line,
+                                          i.message,
+                                        ),
+                                      )
+                                      .join('\n')
+                                : '${l.lpApoParseError(_parsedConfig.issues.first.line, _parsedConfig.issues.first.message)}'
+                          '${_parsedConfig.issues.length > 1 ? " (+${_parsedConfig.issues.length - 1})" : ""}',
+                          style: captionOf(p).copyWith(color: p.warning),
+                            maxLines: _showAllIssues ? 6 : 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                       ),
                     ] else if (_parsedConfig.activeFilters.isEmpty) ...[
                       Icon(
@@ -452,27 +848,126 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
           );
         },
       ),
+      actionsAlignment: MainAxisAlignment.spaceBetween,
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l.dlgCancel, style: labelOf(p)),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: p.accent,
-            foregroundColor: p.accentContrast,
+        OutlinedButton.icon(
+          icon: const Icon(Icons.file_open_rounded, size: 14),
+          label: Text(l.lpApoImportFile),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: p.accent,
+            side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(
               horizontal: AuraSpace.md,
               vertical: AuraSpace.xs,
             ),
           ),
-          onPressed: _generatedCode.trim().isEmpty
-              ? null
-              : () => Navigator.of(context).pop(_generatedCode),
-          child: Text(l.lpApoApply),
+          onPressed: _pickFile,
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(l.dlgCancel, style: labelOf(p)),
+            ),
+            const SizedBox(width: AuraSpace.xs),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: p.accent,
+                foregroundColor: p.accentContrast,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AuraSpace.md,
+                  vertical: AuraSpace.xs,
+                ),
+              ),
+              onPressed:
+                  (_generatedCode.trim().isEmpty ||
+                          (_multichannel && !widget.allowMultichannel))
+                  ? null
+                  : () => Navigator.of(context).pop(
+                        ApoDialogResult(_generatedCode, _multichannel),
+                      ),
+              child: Text(l.lpApoApply),
+            ),
+          ],
         ),
       ],
     );
+  }
+}
+
+/// 对话框返回值：生成的脚本 + 输出目标（true = 多声道 liveprog.mc）。
+class ApoDialogResult {
+  final String code;
+  final bool multichannel;
+
+  const ApoDialogResult(this.code, this.multichannel);
+}
+
+/// APO 输入框控制器：按行着色。
+///
+/// 拒收行（数值超界 / 语法错 / 未知类型）红底 + 波浪下划线；被策略跳过的行
+/// 琥珀底（用户在输入过程中就能看出哪些行没被导入）。样式对齐 EEL 编辑器的
+/// `EelSyntaxTextEditingController.errorLines`（见 features/liveprog/
+/// eel_editor_support.dart）。
+class ApoInputEditingController extends TextEditingController {
+  ApoInputEditingController({super.text});
+
+  Set<int> _errorLines = const {};
+  Set<int> _skippedLines = const {};
+
+  Set<int> get errorLines => _errorLines;
+
+  set errorLines(Set<int> value) {
+    if (_errorLines != value) {
+      _errorLines = value;
+      notifyListeners();
+    }
+  }
+
+  Set<int> get skippedLines => _skippedLines;
+
+  set skippedLines(Set<int> value) {
+    if (_skippedLines != value) {
+      _skippedLines = value;
+      notifyListeners();
+    }
+  }
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final textVal = text;
+    if (textVal.isEmpty) {
+      return TextSpan(style: style, text: '');
+    }
+    const errorDecoration = TextStyle(
+      backgroundColor: Color(0x38FF4D4D),
+      decoration: TextDecoration.underline,
+      decorationColor: Color(0xFFFF4D4D),
+      decorationStyle: TextDecorationStyle.wavy,
+    );
+    const skippedDecoration = TextStyle(backgroundColor: Color(0x2EFFB74D));
+
+    final spans = <TextSpan>[];
+    var line = 1;
+    for (final m in RegExp(r'[^\n]*\n|[^\n]+$').allMatches(textVal)) {
+      final piece = m.group(0)!;
+      var s = style;
+      if (_errorLines.contains(line)) {
+        s = (s ?? const TextStyle()).merge(errorDecoration);
+      }
+      if (_skippedLines.contains(line)) {
+        s = (s ?? const TextStyle()).merge(skippedDecoration);
+      }
+      spans.add(TextSpan(text: piece, style: s));
+      line++;
+    }
+    return TextSpan(style: style, children: spans);
   }
 }

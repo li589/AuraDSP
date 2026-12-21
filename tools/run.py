@@ -300,12 +300,15 @@ def cmd_list(reg: dict, group: str | None) -> int:
 
 def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
     """gate all / test tools 这类分组批量执行。"""
+    # 复核（2026-12-17）：`test <name>` 此前被无条件短路成工具单测，
+    # `test smoke` / `test dart-tests` 静默跑错对象。这里只把 `test tools`
+    # （及无参）留给工具单测，其余交给下方通用的「all / 单个注册项」分派。
+    if group == "test" and (not targets or targets == ["tools"]):
+        # test 组按需跑：test tools => tools/tests 下的 unittest
+        return run_tool_tests()
     members = [t for t in reg["tools"]
                if t["group"] == group and not t.get("manual_only")]
     members = [t for t in members if PLATFORM in t["platforms"]]
-    if group == "test":
-        # test 组按需跑：test tools => tools/tests 下的 unittest
-        return run_tool_tests()
 
     if targets == ["all"] or not targets:
         if not members:
@@ -320,7 +323,12 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
                 skipped.append(t["name"])
                 print()
                 continue
-            rc, sec = run_tool(t, [], log=True)
+            # 复核（2026-12-17）：gate 组此前一律无参执行，engine-map /
+            # dist-manifest 会走到「生成」分支写盘（前者改已跟踪的
+            # engine/auradsp_engine.map），门禁永远无法判红。注册表用
+            # check_args 声明各门禁的只校验参数。
+            extra = list(t.get("check_args") or []) if group == "gate" else []
+            rc, sec = run_tool(t, extra, log=True)
             status = "PASS" if rc == 0 else f"FAIL(rc={rc})"
             print(f"   {status}  {sec:.1f}s\n")
             results.append((t["name"], rc))
@@ -338,7 +346,13 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
     tool = find(reg, targets[0])
     if not tool:
         sys.exit(f"[run.py] 未注册的工具：{targets[0]}（先查 run.py list）")
-    rc, _ = run_tool(tool, targets[1:])
+    extra = targets[1:]
+    # RV18-TLS-05：gate 单目标无显式参数时同样注入 check_args——
+    # `gate engine-map` 此前走生成分支改写已跟踪的 .map，门禁写盘
+    # 永不判红。用户显式传参（如 --write 重新生成）时尊重原样。
+    if group == "gate" and not extra:
+        extra = list(tool.get("check_args") or [])
+    rc, _ = run_tool(tool, extra)
     return rc
 
 
@@ -376,7 +390,9 @@ def cmd_verify(reg: dict) -> int:
 
     业主口径（2026-12-15）：构建/测试/打包要能从根目录 json 自动跑起来。
     本命令依次执行：
-        gate all  →  test tools  →  test/runner.py（冒烟全套）
+        gate all  →  test tools  →  smoke  →  dart-tests
+    步骤名与注册工具/分组名对偶（2026-12-17 T13）；dart-tests 在
+    test 组注册，缺失时 verify 明确失败而不是静默跳过。
     并在开头打印本次自动解析到的构建产物清单——让人一眼看出哪些走了
     toolchain 配置、哪些走了系统 PATH、哪些缺失（缺失只会让相应用例
     SKIP，不会误报 FAIL）。
@@ -409,11 +425,7 @@ def cmd_verify(reg: dict) -> int:
             print(f"  {m}")
     print()
 
-    steps = [
-        ("静态门禁", lambda: cmd_group(reg, "gate", ["all"])),
-        ("工具单元测试", lambda: run_tool_tests()),
-        ("冒烟全套", lambda: _run_smoke_suite()),
-    ]
+    steps = verify_steps(reg)
     failed: list[str] = []
     for title, fn in steps:
         print(f"\n── {title} " + "─" * max(0, 50 - len(title)))
@@ -421,6 +433,10 @@ def cmd_verify(reg: dict) -> int:
             rc = fn()
         except SystemExit as e:  # 子命令可能 sys.exit
             rc = e.code if isinstance(e.code, int) else 1
+        # T11：smoke 全跳过（rc=2）不是失败；runner 已把每项计入 SKIPPED。
+        if rc == 2 and title == "smoke":
+            print(f"  SKIP {title}（整脚本跳过，见 runner 汇总）")
+            continue
         if rc != 0:
             failed.append(title)
 
@@ -430,6 +446,25 @@ def cmd_verify(reg: dict) -> int:
         return 1
     print("verify 结论：全部通过")
     return 0
+
+
+def _run_registered_tool(reg: dict, name: str) -> int:
+    """按注册名跑单个工具；缺失时返回 1（verify 不静默跳过）。"""
+    tool = find(reg, name)
+    if tool is None:
+        print(f"  verify: 未注册 {name}（检查 registry/platforms）")
+        return 1
+    return run_tool(tool, [])[0]
+
+
+def verify_steps(reg: dict) -> list[tuple[str, object]]:
+    """verify 的四段步骤；名称与工具/分组名对偶，供测试钉住顺序。"""
+    return [
+        ("gate all", lambda: cmd_group(reg, "gate", ["all"])),
+        ("test tools", lambda: run_tool_tests()),
+        ("smoke", lambda: _run_smoke_suite()),
+        ("dart-tests", lambda: _run_registered_tool(reg, "dart-tests")),
+    ]
 
 
 def _run_smoke_suite() -> int:
@@ -471,8 +506,21 @@ def main() -> int:
     if not tool:
         sys.exit(f"[run.py] 未注册的工具：{first}\n"
                  f"        可用：python tools/run.py list")
-    rc, _ = run_tool(tool, rest)
+    rc, _ = run_tool(tool, direct_args(tool, rest))
     return rc
+
+
+def direct_args(tool: dict, rest: list[str]) -> list[str]:
+    """直接调用 `run.py <name>` 的实参。
+
+    与 cmd_group 的 gate 单目标同口径（RV18-TLS-05）：gate 组工具被无参
+    直接调用时注入 check_args。2026-12-19 实测：`run.py param-contract-fresh`
+    此前走生成分支把 fixture 就地重生并返回 0——门禁写盘、永不判红。
+    用户显式传参（如 --write 重新生成）时尊重原样。
+    """
+    if tool.get("group") == "gate" and not rest:
+        return list(tool.get("check_args") or [])
+    return rest
 
 
 if __name__ == "__main__":

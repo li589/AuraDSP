@@ -83,11 +83,15 @@ class BassShapingCard extends StatelessWidget {
                 ],
               ),
             ),
-            AuraSwitch(
-              key: const ValueKey('param.shelf.enable'),
-              traceSection: 'bass_shaping',
-              value: model.shelfOn,
-              onChanged: (v) => model.setShelfEnabled(v),
+            Semantics(
+              toggled: model.shelfOn,
+              label: l.bassShelfModule,
+              child: AuraSwitch(
+                key: const ValueKey('param.shelf.enable'),
+                traceSection: 'bass_shaping',
+                value: model.shelfOn,
+                onChanged: (v) => model.setShelfEnabled(v),
+              ),
             ),
           ],
         ),
@@ -121,7 +125,9 @@ class BassShapingCard extends StatelessWidget {
         // viz 监听仅作重建触发。
         final chCount = model.effectiveChannelCount;
 
-        final channels = ChannelRoutingSelector.channelsFor(chCount);
+        final channels = ChannelRoutingSelector.channelsFor(
+            chCount,
+            layout: model.channelsLayout);
         final rawVal = model.getParamById('shelf.channels');
         final int currentMask = (rawVal is int)
             ? rawVal
@@ -139,6 +145,7 @@ class BassShapingCard extends StatelessWidget {
           options: [
             for (var i = 0; i < channels.length; i++)
               _buildShelfChannelChip(
+                context,
                 p,
                 channels[i].bit,
                 channels[i].code,
@@ -153,6 +160,7 @@ class BassShapingCard extends StatelessWidget {
   }
 
   Widget _buildShelfChannelChip(
+    BuildContext context,
     AuraPalette p,
     int bit,
     String code,
@@ -179,7 +187,7 @@ class BassShapingCard extends StatelessWidget {
               ? () => model.setParamById('shelf.channels', currentMask ^ (1 << bit))
               : null,
           child: Container(
-            height: 24,
+            height: context.touchTargetAtLeast(24),
             padding: const EdgeInsets.symmetric(horizontal: 8),
             alignment: Alignment.center,
             decoration: BoxDecoration(
@@ -263,11 +271,15 @@ class BassShapingCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                AuraSwitch(
-                  key: const ValueKey('param.bassmono.enable'),
-                  traceSection: 'bass_shaping',
-                  value: model.bassmonoOn,
-                  onChanged: (v) => model.setBassmonoEnabled(v),
+                Semantics(
+                  toggled: model.bassmonoOn,
+                  label: l.bassMonoModule,
+                  child: AuraSwitch(
+                    key: const ValueKey('param.bassmono.enable'),
+                    traceSection: 'bass_shaping',
+                    value: model.bassmonoOn,
+                    onChanged: (v) => model.setBassmonoEnabled(v),
+                  ),
                 ),
               ],
             ),
@@ -310,7 +322,9 @@ class BassShapingCard extends StatelessWidget {
                   child: AuraSegmented<int>(
                     key: const ValueKey('bass_shaping.bassmonoMerge'),
                     traceSection: 'bass_shaping',
-                    dense: context.isMobile,
+                    // UX-FX-36：触屏不用 dense（30 高），走 44 抬升；
+                    // 指针窄屏仍 dense。
+                    dense: context.isMobile && !context.usesTouchInput,
                     segments: [
                       AuraSegment(0, l.bassMonoMergePerPair),
                       AuraSegment(1, l.bassMonoMergeGlobal),

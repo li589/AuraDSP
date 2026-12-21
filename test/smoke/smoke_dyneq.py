@@ -6,7 +6,7 @@
   3. 动态：range=12/threshold=-30，大声 1kHz 被压（<-1dB），小声不压，错频段不压。
   4. Low/High shelf 静态增益方向正确。
   5. set/get 回读对称 + 钳位。
-  6. graph.effects 注册表含 dyneq（21 项，2048 缓冲不断尾）。
+  6. graph.effects 注册表含 dyneq（22 项，2048 缓冲不断尾；2026-12-18 新增 deesser）。
 """
 import ctypes
 import json
@@ -21,7 +21,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 
 SR = 48000.0
 BLOCK = 512
@@ -206,9 +206,10 @@ check('graph.effects rc', rc == 0, 'rc=%d' % rc)
 try:
     reg = json.loads(buf.value.decode('utf-8'))
     ids = [e['id'] for e in reg]
-    check('graph.effects 21 entries', len(reg) == 21, 'n=%d' % len(reg))
+    check('graph.effects 22 entries', len(reg) == 22, 'n=%d' % len(reg))
     check('graph.effects has dyneq', 'dyneq' in ids)
     check('graph.effects has spatial', 'spatial' in ids)
+    check('graph.effects has deesser', 'deesser' in ids)
     check('graph.effects no dead vdc', 'vdc' not in ids)
     dy = [e for e in reg if e['id'] == 'dyneq'][0]
     check('dyneq exposed tier1', dy.get('exposed') is True and dy.get('tier') == 1, str(dy))
@@ -395,6 +396,39 @@ pair_link_dev = math.sqrt(sum((a - b) ** 2 for a, b in zip(pair_quiet, pair_hot)
                           len(pair_quiet))
 check('MC dyneq standard pairs share detection', pair_link_dev > 1e-4,
       'rms_dev=%.6g' % pair_link_dev)
+
+
+def extreme_shelf_output():
+    """复核（2026-12-17）：q=2.0 + range=24 + gain=0 曾使 RBJ 被开方数为负，
+    sqrt(NaN) 污染 dyn_z 后被链尾守卫清零 → 全静音。修复后必须保持有限输出。"""
+    handle, put_i, put_f = fresh_dyneq_handle()
+    put_i('dyneq.low.enable', 1)
+    put_f('dyneq.low.freq', 120.0)
+    put_f('dyneq.low.q', 2.0)
+    put_f('dyneq.low.range', 24.0)
+    put_f('dyneq.low.gain', 0.0)
+    put_f('dyneq.low.threshold', -30.0)
+    ys = []
+    n0 = 0
+    for _ in range(20):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        out = (ctypes.c_float * (BLOCK * 2))()
+        for i in range(BLOCK):
+            s = 0.3 * math.sin(2.0 * math.pi * 120.0 * (n0 + i) / SR)
+            buf[i * 2] = s
+            buf[i * 2 + 1] = s
+        dll.auradsp_process(handle, buf, out, BLOCK)
+        n0 += BLOCK
+        ys.extend(out[i * 2] for i in range(BLOCK))
+    dll.auradsp_destroy(handle)
+    return ys
+
+
+extreme_ys = extreme_shelf_output()
+extreme_peak = max(abs(v) for v in extreme_ys)
+check('extreme shelf params keep output finite (no NaN silence)',
+      all(math.isfinite(v) for v in extreme_ys) and extreme_peak > 0.01,
+      'peak=%.4g' % extreme_peak)
 
 dll.auradsp_destroy(h)
 

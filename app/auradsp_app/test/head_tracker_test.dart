@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -21,29 +22,72 @@ void main() {
   group('OpenTrack UDP yaw parser', () {
     test('parses 6-double packet', () {
       final data = ByteData(48);
-      data.setFloat64(0, 42.5, Endian.little);
+      data.setFloat64(0, 5.0, Endian.little); // x 平移（cm）不消费
+      data.setFloat64(24, 42.5, Endian.little); // yaw
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), 42.5);
     });
 
     test('parses 6-float packet', () {
       final data = ByteData(24);
-      data.setFloat32(0, -17.25, Endian.little);
+      data.setFloat32(0, -3.0, Endian.little); // x
+      data.setFloat32(12, -17.25, Endian.little); // yaw
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), -17.25);
     });
 
     test('clamps yaw to +/-180', () {
       final data = ByteData(48);
-      data.setFloat64(0, 999.0, Endian.little);
+      data.setFloat64(24, 999.0, Endian.little);
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), 180.0);
-      data.setFloat64(0, -999.0, Endian.little);
+      data.setFloat64(24, -999.0, Endian.little);
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), -180.0);
     });
 
     test('rejects short/invalid packets', () {
       expect(parseOpenTrackYaw(List<int>.filled(8, 0)), isNull);
       final data = ByteData(48);
-      data.setFloat64(0, double.nan, Endian.little);
+      data.setFloat64(24, double.nan, Endian.little);
       expect(parseOpenTrackYaw(data.buffer.asUint8List()), isNull);
+    });
+  });
+
+  group('OpenTrack 6DoF pitch/roll parser', () {
+    test('parses 6-double yaw/pitch/roll', () {
+      final data = ByteData(48);
+      for (var i = 0; i < 6; i++) {
+        data.setFloat64(i * 8, 0.0, Endian.little);
+      }
+      // OpenTrack 真实布局 x,y,z,yaw,pitch,roll（RV18-APP-01）
+      data.setFloat64(0, 10.0, Endian.little); // x cm
+      data.setFloat64(8, -4.0, Endian.little); // y cm
+      data.setFloat64(16, 2.0, Endian.little); // z cm
+      data.setFloat64(24, 12.5, Endian.little); // yaw
+      data.setFloat64(32, -7.5, Endian.little); // pitch
+      data.setFloat64(40, 3.0, Endian.little); // roll
+      final pose = parseOpenTrackPose(data.buffer.asUint8List());
+      expect(pose, isNotNull);
+      expect(pose!.yaw, 12.5);
+      expect(pose.pitch, -7.5);
+      expect(pose.roll, 3.0);
+    });
+
+    test('parses 6-float packet and clamps pitch/roll to +/-80', () {
+      final data = ByteData(24);
+      data.setFloat32(0, 8.0, Endian.little); // x
+      data.setFloat32(12, -170.0, Endian.little); // yaw
+      data.setFloat32(16, 120.0, Endian.little); // pitch
+      data.setFloat32(20, -120.0, Endian.little); // roll
+      final pose = parseOpenTrackPose(data.buffer.asUint8List());
+      expect(pose!.yaw, -170.0);
+      expect(pose.pitch, 80.0);
+      expect(pose.roll, -80.0);
+    });
+
+    test('rejects non-finite pitch/roll', () {
+      final data = ByteData(48);
+      data.setFloat64(24, 10.0, Endian.little);
+      data.setFloat64(32, double.infinity, Endian.little);
+      data.setFloat64(40, 0.0, Endian.little);
+      expect(parseOpenTrackPose(data.buffer.asUint8List()), isNull);
     });
   });
 
@@ -146,6 +190,37 @@ void main() {
       m.setSpatialHeadTrack(false);
       await _until(() => !m.headTrackerRunningForTesting);
       expect(m.headTrackerRunningForTesting, isFalse);
+    });
+  });
+
+  group('RV18-APP-05 并发 start/改端口', () {
+    test('bind 在途时改端口，最终监听新端口且头追保持开', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setHeadTrackerPort(45901);
+      m.setSpatialHeadTrack(true);
+      // bind 尚在途立刻改端口：旧实现只在 isRunning 时重启，
+      // 新端口永不生效。
+      m.setHeadTrackerPort(45902);
+      await _until(() => m.headTrackerBoundPortForTesting == 45902);
+      expect(m.spatialHeadTrack, isTrue,
+          reason: '被取代的先发 start 失败不得关掉后发者');
+      m.setSpatialHeadTrack(false);
+    });
+
+    test('快速开→关→开收尾为开且监听在位', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setHeadTrackerPort(45903);
+      m.setSpatialHeadTrack(true);
+      m.setSpatialHeadTrack(false);
+      m.setSpatialHeadTrack(true);
+      await _until(() => m.headTrackerRunningForTesting);
+      // 给先发 start 的失败回调落定窗口，字段不得被误关。
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(m.spatialHeadTrack, isTrue);
+      expect(m.headTrackerRunningForTesting, isTrue);
+      m.setSpatialHeadTrack(false);
     });
   });
 
@@ -289,6 +364,101 @@ void main() {
       m.setSpatialHeadTrack(false);
       await _until(() => !m.headTrackerRunningForTesting);
       expect(m.headTrackerRunningForTesting, isFalse);
+    });
+  });
+
+  group('L-33 关闭/开启自动跟随一并清侧倾（2026-12-20）', () {
+    test('关闭后侧倾归零；方位/俯仰（有手动滑块）保持原值', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setHeadTrackerPort(45905);
+      m.setSpatialHeadRoll(-37.5);
+      m.setSpatialHeadAzim(15.0);
+      m.setSpatialHeadPitch(-6.0);
+      expect(m.spatialHeadRoll, -37.5, reason: '前提：侧倾非零');
+
+      m.setSpatialHeadTrack(false);
+      // 侧倾没有手动控件：保留上次值 = 引擎持续应用一个用户无从修正的倾斜。
+      expect(m.spatialHeadRoll, 0.0, reason: '关闭自动跟随后侧倾必须清零');
+      expect(m.spatialHeadAzim, 15.0, reason: '方位有滑块，不受影响');
+      expect(m.spatialHeadPitch, -6.0, reason: '俯仰有滑块，不受影响');
+      expect(m.debugPendingSentIds, contains('spatial.headroll'),
+          reason: '清零必须真实下发引擎');
+    });
+
+    test('开启时三轴都归零（收到跟踪数据前保持 0°）', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setHeadTrackerPort(45906);
+      m.setSpatialHeadRoll(22.0);
+      m.setSpatialHeadAzim(15.0);
+      m.setSpatialHeadPitch(-6.0);
+
+      m.setSpatialHeadTrack(true);
+      expect(m.spatialHeadRoll, 0.0);
+      expect(m.spatialHeadAzim, 0.0);
+      expect(m.spatialHeadPitch, 0.0);
+      m.setSpatialHeadTrack(false);
+      await _until(() => !m.headTrackerRunningForTesting);
+    });
+  });
+
+  group('APP-37 回中丢弃节流队列里的旧姿态（批 D17，2026-12-21）', () {
+    test('回中前已排队的那一帧不再派发', () async {
+      final tracker = HeadTracker();
+      final yaws = <double>[];
+      expect(await tracker.start(port: 45907, onYaw: yaws.add), isTrue);
+      addTearDown(tracker.stop);
+      final sender =
+          await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(sender.close);
+      Uint8List packet(double yaw) {
+        final data = ByteData(48);
+        for (var i = 0; i < 6; i++) {
+          data.setFloat64(i * 8, 0.0, Endian.little);
+        }
+        data.setFloat64(24, yaw, Endian.little);
+        return data.buffer.asUint8List();
+      }
+
+      void send(double yaw) {
+        sender.send(packet(yaw), InternetAddress.loopbackIPv4, tracker.boundPort!);
+      }
+
+      // 回环 UDP 偶发丢包（实测 3 次里有 1 次整秒收不到）：每一步都重发到
+      // 前提成立，不赌「一发必到」。
+      Future<void> sendUntil(bool Function() ready, double yaw) async {
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (!ready()) {
+          if (DateTime.now().isAfter(deadline)) {
+            fail('收包异常：5s 内前提未成立');
+          }
+          send(yaw);
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      }
+
+      // 1. 首包立即派发。
+      await sendUntil(() => yaws.isNotEmpty, 10.0);
+      // 2. 等节流窗口过去，下一包又能立即派发。
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      // 3. 连发 20°：落在窗口里的那包被压进节流队列——用探针确认「确有
+      // 排队帧」，不靠 sleep 猜收包时机。
+      await sendUntil(
+          () => yaws.length >= 2 && tracker.hasPendingPoseForTesting, 20.0);
+      final dispatchedBefore = yaws.length;
+      tracker.recenter();
+      expect(tracker.hasPendingPoseForTesting, isFalse,
+          reason: '回中必须丢弃队列里按旧偏移算好的那一帧');
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(yaws.length, dispatchedBefore,
+          reason: '回中前排队的 20°（按旧偏移算好）不得在新零点后再派发');
+
+      // 4. 回中之后的新包照常派发，且按新零点（20°）归零。
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      final before = yaws.length;
+      await sendUntil(() => yaws.length > before, 20.0);
+      expect(yaws.last, closeTo(0.0, 1e-9));
     });
   });
 }

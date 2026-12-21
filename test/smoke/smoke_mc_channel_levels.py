@@ -32,7 +32,7 @@ import engine_artifact as EA  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DLL = os.environ.get(
     "AURADSP_DLL",
-    EA.resolve_engine_lib())
+    EA.require_engine_lib())
 if not os.path.exists(DLL):
     print(f"Error: DLL not found at {DLL}")
     sys.exit(1)
@@ -360,8 +360,9 @@ if f:
     check(abs(f.channel_levels[3] - db(amps8[3])) <= TOL,
           "channel_levels[3]（LFE 逐样本直通契约）== 输入幅值",
           f"got {f.channel_levels[3]:.2f} want {db(amps8[3]):.2f}")
-    # C = (L+R)*0.5*kS，其中 L/R 为下混后链输出
-    exp_c = db((exp_l_lin + exp_r_lin) * 0.5 * kS)
+    # C = (L+R)*kS，其中 L/R 为下混后链输出（2026-12-17 Phase 1b：
+    # C 回填从半量恢复到约 1.0×，与 mx_upmix 的 (l+r)*kMxSqrtHalf 同式）。
+    exp_c = db((exp_l_lin + exp_r_lin) * kS)
     check(abs(f.channel_levels[2] - exp_c) <= 1.0,
           "channel_levels[2]（C 矩阵回填）== 矩阵系数预期",
           f"got {f.channel_levels[2]:.2f} want {exp_c:.2f}")

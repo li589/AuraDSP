@@ -120,4 +120,3 @@ class VisualizerPeakReadout extends StatelessWidget {
     );
   }
 }
-

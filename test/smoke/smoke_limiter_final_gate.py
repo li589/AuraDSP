@@ -25,6 +25,11 @@
     C. 限幅器 OFF 时输出峰值 == 输入峰值 × 10^(post.gain/20)（误差 < 0.1 dB）
     D. 限幅器 ON 时 gr.limiter > 0（限幅器确实动手了，不是直通）
 
+[7] 补遗（2026-12-19，c9e1ba62 回归）：矩阵路径的中置由上混按 C=0.7071×(L+R)
+    回填，链尾限幅器须按「本块是否回填中置」做上混感知检波——回填时中置 ≤ 门限
+    （P1：源中置有源 / 保持窗内 / upmix_fill=1 / 重新出现的瞬态）；不回填时
+    L/R 与立体声路径同一检波结果、不得多压（P2）。
+
 门禁不变量本身此前**只写在代码注释里，无任何测试执行**——与本仓反复出现的
 「契约写在标志/注释里但无人执行」同型（见 10-28 预设系统复检 P1）。
 """
@@ -40,7 +45,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.environ.get("AURADSP_DLL", EA.resolve_engine_lib())
+DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
 
 SR = 48000.0
 BLOCK = 512
@@ -63,7 +68,7 @@ def check(name, cond, detail=""):
 
 if not os.path.exists(DLL):
     print("SKIP（auradsp_engine.dll 不存在：%s）" % DLL)
-    sys.exit(0)
+    sys.exit(2)
 
 dll = ctypes.CDLL(DLL)
 dll.auradsp_create.restype = ctypes.c_void_p
@@ -247,6 +252,150 @@ peak_on, _ = settle_and_measure(e, sig, BLOCK, 2)
 e.close()
 check("输入超门限时输出被压到门限 (%.4f ≤ %.4f)" % (peak_on, CEILING),
       peak_on <= CEILING * 1.02, "peak_on=%.6f" % peak_on)
+
+
+# ===========================================================================
+# [7] ADR-010 补遗（2026-12-19）：矩阵路径的上混感知检波
+#
+# 回归背景：c9e1ba62 把中置回填定成 C = 0.7071×(L+R)，而矩阵路径只对下混
+# 立体声 L/R 做真峰限幅——L/R 各自刚好压到门限时，上混出来的中置仍到门限的
+# 1.414 倍（上方 [2] 因此常红，实测 0.698 > 0.501：限幅器不再是链尾最后一道门）。
+# 修复：链尾限幅器按「本块上混是否回填中置」把中置真峰一并算进检波
+# （engine_chain.cpp limiter_process_mc 的 center_follows）。
+#
+# 两条方向相反的性质都要钉住：
+#   P1 中置会回填（源中置有源 / 保持窗内 / upmix_fill=1 / 重新出现的瞬态）
+#      → 中置 ≤ 门限；
+#   P2 中置不回填（纯立体声内容走矩阵）→ L/R 与立体声路径同一套检波结果，
+#      不得因「也许要回填」而多压（否则 5.1 容器里的立体声比 2.0 输出小 3dB）。
+#
+# 布局：FL FR C LFE SL SR（WAVEFORMATEX 序）；upmix_fill 出厂默认 0（源活动门控）。
+# ===========================================================================
+CH_FL, CH_FR, CH_C, CH_LFE, CH_SL, CH_SR = range(6)
+MX_AMP = 0.5
+SETTLE = 14
+CENTER_ON = [MX_AMP, MX_AMP, MX_AMP, 0.0, 0.0, 0.0]
+CENTER_OFF = [MX_AMP, MX_AMP, 0.0, 0.0, 0.0, 0.0]
+ASYM_ON = [0.5, 0.2, 0.5, 0.0, 0.0, 0.0]
+ASYM_OFF = [0.5, 0.2, 0.0, 0.0, 0.0, 0.0]
+LINK_NAME = {1: "联动", 0: "独立增益"}
+
+
+def interleave(amps, frames=BLOCK):
+    """逐帧交织各声道恒定直流（dc_signal 只能全声道同幅）。"""
+    return [a for _ in range(frames) for a in amps]
+
+
+def chan_peaks(out, ch, frames=BLOCK):
+    """逐声道峰值（out 为 frames×ch 交织）。"""
+    return [max(abs(out[i * ch + c]) for i in range(frames)) for c in range(ch)]
+
+
+def run_limited(block_amps, ch, link=1, fill=None):
+    """限幅器 ON + post.gain=+POST_DB；逐块喂入 block_amps（每项 = 一个块的
+    各声道幅度），返回每块的逐声道峰值。ch>2 走矩阵路径（channels.mode=0）。"""
+    e = Engine()
+    if ch > 2:
+        assert e.set_i("channels.count", ch) == 0
+        assert e.set_i("channels.mode", 0) == 0
+    assert e.set_i("limiter.link", link) == 0
+    if fill is not None:
+        assert e.set_i("channels.upmix_fill", fill) == 0
+    assert e.set_i("limiter.enable", 1) == 0
+    assert e.set_f("limiter.threshold", THRESH_DB) == 0
+    assert e.set_f("post.gain", POST_DB) == 0
+    res = []
+    for amps in block_amps:
+        out = e.process(interleave(amps), BLOCK, ch)
+        res.append(chan_peaks(out, ch))
+    e.close()
+    return res
+
+
+def same_path(label, mx, st):
+    """矩阵路径的 FL/FR 与立体声路径基准逐路比对（同一路信号、同一套检波，
+    差值应只在浮点尾数；判据 < 0.05 dB）。"""
+    err_l = abs(db(mx[CH_FL]) - db(st[0]))
+    err_r = abs(db(mx[CH_FR]) - db(st[1]))
+    check("%s：FL/FR 与立体声路径同一检波结果 (ΔL=%.3f dB, ΔR=%.3f dB < 0.05)" %
+          (label, err_l, err_r),
+          err_l < 0.05 and err_r < 0.05,
+          "matrix FL/FR=%.6f/%.6f, stereo=%.6f/%.6f" %
+          (mx[CH_FL], mx[CH_FR], st[0], st[1]))
+
+
+def center_bounded(label, mx):
+    """回填的中置必须被门限兜住，且确实被压到门限附近（不是没回填）。"""
+    c = mx[CH_C]
+    check("%s：回填的中置 ≤ 门限 (%.6f ≤ %.6f)" % (label, c, CEILING),
+          c <= CEILING * 1.02, "C=%.6f" % c)
+    check("%s：中置确实被压到门限附近 (≥ 门限×0.85)" % label,
+          c >= CEILING * 0.85, "C=%.6f" % c)
+
+
+print("\n=== [7] ADR-010 补遗：矩阵路径上混感知检波（中置回填 vs 不回填） ===")
+
+# ---- P2：中置不回填 → 与立体声路径同路，不得多压 ----
+stereo_ref = run_limited([CENTER_OFF[:2]] * SETTLE, 2)[-1]
+mx_off = run_limited([CENTER_OFF] * SETTLE, 6)[-1]
+print("    立体声基准 FL/FR=%.6f/%.6f；矩阵·中置无源 FL/FR=%.6f/%.6f C=%.6f" %
+      (stereo_ref[0], stereo_ref[1], mx_off[CH_FL], mx_off[CH_FR], mx_off[CH_C]))
+check("[P2] 矩阵·中置无源：源活动门控下中置不回填 (C == 0)",
+      mx_off[CH_C] == 0.0, "C=%.6f" % mx_off[CH_C])
+same_path("[P2] 矩阵·中置无源", mx_off, stereo_ref)
+check("[P2] 矩阵·中置无源：FL/FR 仍被压到门限附近 (≥ 门限×0.85)",
+      mx_off[CH_FL] >= CEILING * 0.85 and mx_off[CH_FR] >= CEILING * 0.85,
+      "FL/FR=%.6f/%.6f" % (mx_off[CH_FL], mx_off[CH_FR]))
+
+for link in (1, 0):
+    tag = LINK_NAME[link]
+    same_path("[P2] 矩阵·中置无源·L≠R·%s" % tag,
+              run_limited([ASYM_OFF] * SETTLE, 6, link=link)[-1],
+              run_limited([ASYM_OFF[:2]] * SETTLE, 2, link=link)[-1])
+
+# ---- P1：中置回填 → 中置 ≤ 门限 ----
+center_bounded("[P1] 矩阵·中置有源", run_limited([CENTER_ON] * SETTLE, 6)[-1])
+center_bounded("[P1] 矩阵·中置有源·独立增益",
+               run_limited([CENTER_ON] * SETTLE, 6, link=0)[-1])
+for link in (1, 0):
+    center_bounded("[P1] 矩阵·中置有源·L≠R·%s" % LINK_NAME[link],
+                   run_limited([ASYM_ON] * SETTLE, 6, link=link)[-1])
+
+mx_fill = run_limited([CENTER_OFF] * SETTLE, 6, fill=1)[-1]
+check("[P1] 矩阵·upmix_fill=1·中置无源：前提——无条件回填生效 (C > 0)",
+      mx_fill[CH_C] > 0.0, "C=%.6f" % mx_fill[CH_C])
+center_bounded("[P1] 矩阵·upmix_fill=1·中置无源", mx_fill)
+
+# ---- 保持窗与瞬态：中置 有源 → 无源 → 重新出现 ----
+# 保持窗 = 0.25s × 48000 = 12000 帧 ≈ 23.4 块（512 帧/块）：「窗内」取前 20 块
+# （10240 帧 < 12000），「窗外」取第 30 块起（≥ 15360 帧），两端各留余量。
+OFF_BLOCKS = 70
+seq = run_limited([CENTER_ON] * SETTLE + [CENTER_OFF] * OFF_BLOCKS +
+                  [CENTER_ON] * SETTLE, 6)
+tr = seq[SETTLE:SETTLE + OFF_BLOCKS]
+tr_c = [m[CH_C] for m in tr]
+re_on = seq[SETTLE + OFF_BLOCKS:]
+print("    转无源：窗内 max C=%.6f；第 30 块起 C=%s；末块 FL/FR=%.6f/%.6f" %
+      (max(tr_c[:20]), tr_c[29], tr[-1][CH_FL], tr[-1][CH_FR]))
+print("    重新出现：max C=%.6f（首块 C=%.6f）" %
+      (max(m[CH_C] for m in re_on), re_on[0][CH_C]))
+
+check("[P1] 矩阵·中置转无源：前提——保持窗内（前 20 块）中置仍在回填 (C > 0)",
+      all(v > 0.0 for v in tr_c[:20]))
+check("[P1] 矩阵·中置转无源：保持窗内逐块回填的中置 ≤ 门限",
+      all(v <= CEILING * 1.02 for v in tr_c[:20]),
+      "max C=%.6f" % max(tr_c[:20]))
+check("[P1] 矩阵·中置转无源：窗内/窗外交界各块中置 ≤ 门限",
+      all(v <= CEILING * 1.02 for v in tr_c),
+      "max C=%.6f" % max(tr_c))
+check("[P1] 矩阵·中置转无源：保持窗过后中置归零（第 30 块起）",
+      all(v == 0.0 for v in tr_c[29:]))
+check("[P2] 矩阵·中置转无源：保持窗过后 L/R 的额外让位解除 (FL/FR ≥ 门限×0.85)",
+      tr[-1][CH_FL] >= CEILING * 0.85 and tr[-1][CH_FR] >= CEILING * 0.85,
+      "FL/FR=%.6f/%.6f" % (tr[-1][CH_FL], tr[-1][CH_FR]))
+check("[P1] 矩阵·中置重新出现：瞬态各块中置 ≤ 门限",
+      all(m[CH_C] <= CEILING * 1.02 for m in re_on),
+      "max C=%.6f" % max(m[CH_C] for m in re_on))
 
 
 if FAIL:

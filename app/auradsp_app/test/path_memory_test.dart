@@ -1,8 +1,11 @@
 // PathMemory 统一路径记忆 JSON —— 分槽读写 / 失效目录 / 无变化不写盘
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/core/path_memory.dart';
+import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -57,17 +60,131 @@ void main() {
       try {
         final file = File(ConfigManager.path(PathMemory.filePathsJson));
         expect(PathMemory.setDir(PathMemory.slotArbmag, tmp.path), isTrue);
-        final mtime1 = file.lastModifiedSync();
+        // L-16（2026-12-20）：不再用 lastModifiedSync() 判「是否写盘」——那依赖
+        // 文件系统时间戳粒度（同一 tick 内两次写会假绿/假红）。改看盘上内容：
+        // 首写后钉住内容并删掉文件；同值调用若真的写盘，文件会被重建。
+        final first = jsonDecode(file.readAsStringSync()) as Map;
+        expect((first['dirs'] as Map)[PathMemory.slotArbmag], tmp.path);
+        file.deleteSync();
         // 同值再写：直接返回 true 但不碰盘
         expect(PathMemory.setDir(PathMemory.slotArbmag, tmp.path), isTrue);
-        expect(file.lastModifiedSync(), mtime1);
-        // 换值才写
+        expect(file.existsSync(), isFalse,
+            reason: '同值调用不得重建已删除的配置文件（无变化短路失效）');
+        // 换值才写：文件回来，且内容是新值
         final tmp2 = Directory.systemTemp.createTempSync('pm3_');
         expect(PathMemory.setDir(PathMemory.slotArbmag, tmp2.path), isTrue);
-        expect(file.lastModifiedSync(), isNot(mtime1));
+        expect(file.existsSync(), isTrue);
+        final second = jsonDecode(file.readAsStringSync()) as Map;
+        expect((second['dirs'] as Map)[PathMemory.slotArbmag], tmp2.path);
         tmp2.deleteSync(recursive: true);
       } finally {
         tmp.deleteSync(recursive: true);
+      }
+    });
+
+    test('整档坏 JSON 时隔离为 .corrupt-* 并按空记忆启动', () {
+      final sandbox = Directory.systemTemp.createTempSync('pm_corrupt_');
+      final rebuilt = Directory.systemTemp.createTempSync('pm_corrupt_ok_');
+      ConfigManager.baseDirOverride = sandbox.path;
+      try {
+        PathMemory.resetForTest();
+        final path = ConfigManager.path(PathMemory.filePathsJson);
+        const corrupted = '{"version": 1, "dirs": {';
+        File(path).writeAsStringSync(corrupted);
+
+        expect(PathMemory.dirFor(PathMemory.slotConvolverIr), isNull);
+        // 坏档改名留证，原路径清空，可供下次正常重建
+        expect(File(path).existsSync(), isFalse);
+        final quarantined = sandbox
+            .listSync()
+            .whereType<File>()
+            .where(
+              (f) => f.path.contains(
+                '${PathMemory.filePathsJson}.corrupt-',
+              ),
+            )
+            .toList();
+        expect(quarantined, hasLength(1));
+        expect(quarantined.single.readAsStringSync(), corrupted);
+
+        expect(
+          PathMemory.setDir(PathMemory.slotDdcVdc, rebuilt.path),
+          isTrue,
+        );
+        expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), rebuilt.path);
+      } finally {
+        ConfigManager.baseDirOverride = null;
+        PathMemory.resetForTest();
+        rebuilt.deleteSync(recursive: true);
+        sandbox.deleteSync(recursive: true);
+      }
+    });
+
+    test('首运行 file_paths.json 缺失时不产生隔离文件', () {
+      final sandbox = Directory.systemTemp.createTempSync('pm_missing_');
+      ConfigManager.baseDirOverride = sandbox.path;
+      try {
+        PathMemory.resetForTest();
+        expect(PathMemory.dirFor(PathMemory.slotConvolverIr), isNull);
+        expect(sandbox.listSync(), isEmpty);
+      } finally {
+        ConfigManager.baseDirOverride = null;
+        PathMemory.resetForTest();
+        sandbox.deleteSync(recursive: true);
+      }
+    });
+
+    test('写盘失败回滚内存旧值并返回 false', () {
+      final sandbox = Directory.systemTemp.createTempSync('pm_write_fail_');
+      final previousDir = Directory.systemTemp.createTempSync('pm_prev_');
+      final nextDir = Directory.systemTemp.createTempSync('pm_next_');
+      ConfigManager.baseDirOverride = sandbox.path;
+      try {
+        PathMemory.resetForTest();
+        expect(
+          PathMemory.setDir(PathMemory.slotArbmag, previousDir.path),
+          isTrue,
+        );
+
+        // 用空目录占住 file_paths.json：临时文件可写，但 rename 覆盖目录必失败
+        //（POSIX EISDIR / Windows 目标为目录）。这样不依赖只读目录权限。
+        final target = File(ConfigManager.path(PathMemory.filePathsJson));
+        expect(target.existsSync(), isTrue);
+        target.deleteSync();
+        Directory(target.path).createSync();
+
+        expect(
+          PathMemory.setDir(PathMemory.slotArbmag, nextDir.path),
+          isFalse,
+        );
+        // 内存回滚到上一份已落盘的值，不保留「内存已改、盘上未落」的假成功
+        expect(
+          PathMemory.rawDirFor(PathMemory.slotArbmag),
+          previousDir.path,
+        );
+        // 同一槽同值再次调用仍会尝试落盘（不能因残留内存值短路成 true）
+        expect(
+          PathMemory.setDir(PathMemory.slotArbmag, nextDir.path),
+          isFalse,
+        );
+        expect(
+          PathMemory.rawDirFor(PathMemory.slotArbmag),
+          previousDir.path,
+        );
+
+        // 占位目录移除后，写入恢复成功
+        Directory(target.path).deleteSync();
+        expect(
+          PathMemory.setDir(PathMemory.slotArbmag, nextDir.path),
+          isTrue,
+        );
+        expect(PathMemory.rawDirFor(PathMemory.slotArbmag), nextDir.path);
+      } finally {
+        ConfigManager.baseDirOverride = null;
+        PathMemory.resetForTest();
+        previousDir.deleteSync(recursive: true);
+        nextDir.deleteSync(recursive: true);
+        sandbox.deleteSync(recursive: true);
       }
     });
 
@@ -93,6 +210,105 @@ void main() {
 
       expect(PathMemory.fallbackDir(PathMemory.slotConvolverIr), isNotNull);
       expect(PathMemory.fallbackDir(PathMemory.slotConvolverIr), contains('convolver'));
+    });
+  });
+
+  group('资源库加载成功后才更新 PathMemory', () {
+    late AppModel model;
+    late Directory tmp;
+
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('pm_resource_load_');
+      ConfigManager.baseDirOverride = '${tmp.path}/config';
+      PathMemory.resetForTest();
+      model = AppModel(testing: true);
+      // ConfigManager.load 的全局配置路径不受 baseDirOverride 影响；
+      // 这组用例验证本地/桥 paramResult + ready 链路，不能继承开发机的
+      // sysapo/root 模式（那两条路径刻意不登记文件记忆）。
+      model.audioMode = 'auto';
+      model.rootEffectAttached = false;
+    });
+
+    tearDown(() {
+      model.dispose();
+      ConfigManager.baseDirOverride = null;
+      PathMemory.resetForTest();
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    });
+
+    File makeFile(String name) {
+      final f = File('${tmp.path}/$name')..writeAsBytesSync([1, 2, 3]);
+      return f;
+    }
+
+    test('卷积成功回执记录文件目录，失败回执不记录', () {
+      final good = makeFile('good.irs');
+      final bad = makeFile('bad.irs');
+
+      model.loadConvolverIr(bad.path, rememberOnSuccess: true);
+      model.handleMessageForTesting({
+        'evt': 'paramResult',
+        'id': ParamId.convIrPath,
+        'rc': -1,
+      });
+      model.confirmResourcePathReady(ParamId.convIrPath, true);
+      expect(PathMemory.rawDirFor(PathMemory.slotConvolverIr), isNull);
+
+      model.loadConvolverIr(good.path, rememberOnSuccess: true);
+      model.handleMessageForTesting({
+        'evt': 'paramResult',
+        'id': ParamId.convIrPath,
+        'rc': 0,
+      });
+      // 仅接收成功/本地调用成功还不够，必须等 ready 确认。
+      expect(PathMemory.rawDirFor(PathMemory.slotConvolverIr), isNull);
+      model.confirmResourcePathReady(ParamId.convIrPath, true);
+      expect(PathMemory.rawDirFor(PathMemory.slotConvolverIr), tmp.path);
+      PathMemory.resetForTest();
+      expect(PathMemory.rawDirFor(PathMemory.slotConvolverIr), tmp.path);
+      expect(PathMemory.dirFor(PathMemory.slotConvolverIr), tmp.path);
+    });
+
+    test('DDC 成功回执记录；普通恢复加载不记录', () {
+      final selected = makeFile('selected.vdc');
+      final restored = makeFile('restored.vdc');
+
+      // 未显式要求记忆（会话恢复/重新启用）不写旧槽。
+      model.loadVdc(restored.path);
+      model.handleMessageForTesting({
+        'evt': 'paramResult',
+        'id': ParamId.ddcLoad,
+        'rc': 0,
+      });
+      model.confirmResourcePathReady(ParamId.ddcLoad, true);
+      expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), isNull);
+
+      model.loadVdc(selected.path, rememberOnSuccess: true);
+      model.handleMessageForTesting({
+        'evt': 'paramResult',
+        'id': ParamId.ddcLoad,
+        'rc': 0,
+      });
+      model.confirmResourcePathReady(ParamId.ddcLoad, true);
+      expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), tmp.path);
+      PathMemory.resetForTest();
+      expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), tmp.path);
+      expect(PathMemory.dirFor(PathMemory.slotDdcVdc), tmp.path);
+    });
+
+    test('未连接 isolate 时后一条普通加载合并掉待确认选择，不写记忆', () {
+      final selected = makeFile('selected2.vdc');
+      final restored = makeFile('restored2.vdc');
+      model.loadVdc(selected.path, rememberOnSuccess: true);
+      model.loadVdc(restored.path);
+      for (var i = 0; i < 2; i++) {
+        model.handleMessageForTesting({
+          'evt': 'paramResult',
+          'id': ParamId.ddcLoad,
+          'rc': 0,
+        });
+      }
+      expect(PathMemory.rawDirFor(PathMemory.slotDdcVdc), isNull);
     });
   });
 }

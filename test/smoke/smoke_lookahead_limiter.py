@@ -20,7 +20,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 SR = 48000.0
 BLOCK = 512
 FAIL = []
@@ -175,6 +175,51 @@ set_f(h_rel, 'limiter.release', 200.0) # 200ms
 _, rel_val = get_f(h_rel, 'limiter.release')
 check('release set/get', abs(rel_val - 200.0) < 1e-3)
 dll.auradsp_destroy(h_rel)
+
+# -------------------------------------------------------------------------
+# 5. 前瞻关→开：不得重放陈旧延迟线（T1，2026-12-17）
+# -------------------------------------------------------------------------
+print("\n=== [5] 前瞻关→开清态（不重放旧样本） ===")
+h_re = dll.auradsp_create(SR, BLOCK)
+set_i(h_re, 'limiter.enable', 1)
+set_i(h_re, 'limiter.lookahead', 1)
+set_f(h_re, 'limiter.threshold', 0.0)
+
+
+def _feed_const(hh, value, blocks):
+    b = (ctypes.c_float * (BLOCK * 2))()
+    o = (ctypes.c_float * (BLOCK * 2))()
+    for _ in range(blocks):
+        for i in range(BLOCK):
+            b[2 * i] = value
+            b[2 * i + 1] = value
+        dll.auradsp_process(hh, b, o, BLOCK)
+    return o
+
+
+# Fill lookahead ring with +0.5
+_feed_const(h_re, 0.5, 20)
+# Turn lookahead off, feed -0.3 (ring frozen with +0.5)
+set_i(h_re, 'limiter.lookahead', 0)
+_feed_const(h_re, -0.3, 20)
+# Re-enable and capture the first block
+set_i(h_re, 'limiter.lookahead', 1)
+b_re = (ctypes.c_float * (BLOCK * 2))()
+for i in range(BLOCK):
+    b_re[2 * i] = -0.3
+    b_re[2 * i + 1] = -0.3
+o_first = (ctypes.c_float * (BLOCK * 2))()
+dll.auradsp_process(h_re, b_re, o_first, BLOCK)
+la_len = int(0.0015 * SR + 0.5)
+first = [o_first[2 * i] for i in range(la_len - 1)]
+max_first = max(abs(v) for v in first)
+after = [o_first[2 * i] for i in range(la_len + 8, BLOCK)]
+max_after_err = max(abs(v - (-0.3)) for v in after) if after else 99.0
+check('lookahead 0→1 does not replay stale samples', max_first < 0.02,
+      f'max first {la_len-1} = {max_first:.4f} (old impl replays +0.5)')
+check('lookahead 0→1 resumes current signal after ring latency',
+      max_after_err < 0.01, f'max err={max_after_err:.4f}')
+dll.auradsp_destroy(h_re)
 
 print()
 if FAIL:

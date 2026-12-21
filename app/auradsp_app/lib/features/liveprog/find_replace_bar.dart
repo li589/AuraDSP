@@ -31,11 +31,22 @@ class FindReplaceBar extends StatefulWidget {
   final VoidCallback? onTextModified;
   final VoidCallback? onClose;
 
+  /// UX-LIB-27：跳转到匹配时请宿主把该偏移滚进编辑器视口。
+  final void Function(int offset)? onRevealOffset;
+
+  /// 2026-12-17：撤销通知改走 AppModel.postNotice → NoticeHost（不再自行
+  /// showSnackBar；契约「全仓 showSnackBar 只许出现在 NoticeHost」）。
+  /// 宿主传入 model.postNotice 的转发；null 时不提示。
+  final void Function(String text,
+      {String? actionLabel, void Function()? onAction})? onNotice;
+
   const FindReplaceBar({
     super.key,
     required this.codeController,
     this.onTextModified,
     this.onClose,
+    this.onRevealOffset,
+    this.onNotice,
   });
 
   @override
@@ -157,6 +168,7 @@ class FindReplaceBarState extends State<FindReplaceBar> {
       baseOffset: m.$1,
       extentOffset: m.$2,
     );
+    widget.onRevealOffset?.call(m.$1);
   }
 
   void nextMatch() {
@@ -221,12 +233,33 @@ class FindReplaceBarState extends State<FindReplaceBar> {
       updated = fullText.replaceAll(RegExp(RegExp.escape(query), caseSensitive: false), replacement);
     }
 
+    // UX-LIB-41：全部替换保留光标附近位置（不再跳回开头），并给撤销入口。
+    final prevValue = widget.codeController.value;
+    final count = _matches.length;
+    final anchor = _matches.isEmpty ? 0 : _matches.first.$1;
     widget.codeController.value = TextEditingValue(
       text: updated,
-      selection: const TextSelection.collapsed(offset: 0),
+      selection: TextSelection.collapsed(
+        offset: (anchor + replacement.length).clamp(0, updated.length),
+      ),
     );
     widget.onTextModified?.call();
     _performSearch();
+    final l = l10nOf(context);
+    // RV18-APP-09：撤销只在文本仍是本次替换结果时生效——其后已有
+    // 新编辑时旧快照回写会覆盖新编辑；查找栏已关闭（State 释放）
+    // 时不得再碰 _performSearch/setState。
+    final replacedText = updated;
+    widget.onNotice?.call(
+      l.libReplacedCount(count),
+      actionLabel: l.libUndo,
+      onAction: () {
+        if (widget.codeController.text != replacedText) return;
+        widget.codeController.value = prevValue;
+        widget.onTextModified?.call();
+        if (mounted) _performSearch();
+      },
+    );
   }
 
   @override
@@ -258,9 +291,11 @@ class FindReplaceBarState extends State<FindReplaceBar> {
         iconSize: compact ? 15 : 16,
         color: color,
         padding: compact ? EdgeInsets.zero : null,
-        constraints: compact
-            ? BoxConstraints.tightFor(width: width ?? 28, height: 30)
-            : null,
+        // UX-LIB-15：触屏命中抬到 44（视觉图标不变）；指针保持紧凑盒。
+        constraints: BoxConstraints.tightFor(
+          width: context.touchTargetAtLeast(width ?? 28),
+          height: context.touchTargetAtLeast(30),
+        ),
         icon: iconWidget ?? Icon(icon),
         onPressed: onPressed,
       );
@@ -298,27 +333,40 @@ class FindReplaceBarState extends State<FindReplaceBar> {
                 Expanded(
                   child: SizedBox(
                     height: compact ? 30 : 28,
-                    child: TextField(
-                      controller: _findCtrl,
-                      focusNode: _findFocus,
-                      style: monoOf(p, size: 12),
-                      cursorWidth: 2,
-                      cursorOpacityAnimates: false,
-                      decoration: InputDecoration(
-                        hintText: l.lpFind,
-                        hintStyle: monoOf(p, size: 12, color: p.textDim),
-                        isDense: true,
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                    // 固定行高内用 Center 让输入框按自身自然高度垂直居中，
+                    // 与左侧搜索图标及 Row 中线一致（窄/宽屏都不偏移）。
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
+                        controller: _findCtrl,
+                        focusNode: _findFocus,
+                        style: monoOf(p, size: 12),
+                        textAlignVertical: TextAlignVertical.center,
+                        cursorWidth: 2,
+                        cursorOpacityAnimates: false,
+                        decoration: InputDecoration(
+                          hintText: l.lpFind,
+                          // hint 与 UI 标签同口径（非 mono），输入文本保持 mono。
+                          hintStyle: labelOf(p, color: p.textDim),
+                          isDense: true,
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 4,
+                          ),
+                        ),
+                        onSubmitted: (_) {
+                          if (HardwareKeyboard.instance.isShiftPressed) {
+                            previousMatch();
+                          } else {
+                            nextMatch();
+                          }
+                          _findFocus.requestFocus();
+                        },
                       ),
-                      onSubmitted: (_) {
-                        if (HardwareKeyboard.instance.isShiftPressed) {
-                          previousMatch();
-                        } else {
-                          nextMatch();
-                        }
-                        _findFocus.requestFocus();
-                      },
                     ),
                   ),
                 ),
@@ -341,12 +389,19 @@ class FindReplaceBarState extends State<FindReplaceBar> {
                   tooltip: l.lpMatchCase,
                   icon: Icons.text_fields_rounded,
                   color: _matchCase ? p.accent : p.textDim,
-                  iconWidget: Text(
-                    'Aa',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: compact ? 11 : 12,
-                      color: _matchCase ? p.accent : p.textDim,
+                  // IconButton 会把 icon 约束成 iconSize 见方，直接放 Text('Aa')
+                  // 会被挤成 A/a 两行；FittedBox 以不受限宽度排成单行再缩放适配。
+                  iconWidget: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Aa',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: compact ? 11 : 12,
+                        color: _matchCase ? p.accent : p.textDim,
+                      ),
                     ),
                   ),
                   onPressed: () {
@@ -405,21 +460,30 @@ class FindReplaceBarState extends State<FindReplaceBar> {
                   Expanded(
                     child: SizedBox(
                       height: compact ? 30 : 28,
-                      child: TextField(
-                        controller: _replaceCtrl,
-                        focusNode: _replaceFocus,
-                        style: monoOf(p, size: 12),
-                        cursorWidth: 2,
-                        cursorOpacityAnimates: false,
-                        decoration: InputDecoration(
-                          hintText: l.lpReplace,
-                          hintStyle: monoOf(p, size: 12, color: p.textDim),
-                          isDense: true,
-                          border: InputBorder.none,
-                          contentPadding:
-                              const EdgeInsets.symmetric(vertical: 6),
+                      child: Align(
+                        alignment: Alignment.center,
+                        child: TextField(
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          smartDashesType: SmartDashesType.disabled,
+                          smartQuotesType: SmartQuotesType.disabled,
+                          controller: _replaceCtrl,
+                          focusNode: _replaceFocus,
+                          style: monoOf(p, size: 12),
+                          textAlignVertical: TextAlignVertical.center,
+                          cursorWidth: 2,
+                          cursorOpacityAnimates: false,
+                          decoration: InputDecoration(
+                            hintText: l.lpReplace,
+                            hintStyle: labelOf(p, color: p.textDim),
+                            isDense: true,
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 4,
+                            ),
+                          ),
+                          onSubmitted: (_) => replaceCurrent(),
                         ),
-                        onSubmitted: (_) => replaceCurrent(),
                       ),
                     ),
                   ),

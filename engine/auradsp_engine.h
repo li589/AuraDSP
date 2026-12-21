@@ -99,7 +99,10 @@ typedef enum auradsp_state {
 #define AURADSP_STAGE_MAX 32   /* ABI 容量：per-stage 电平数组的物理长度（预留 32 槽） */
 /* 实际在用的 vendor 处理链节点数（graph.order 的合法集合大小）。
  * AURADSP_STAGE_MAX 是 ABI 容量，本值是真实 stage 数——两者不要混用。
- * 改动 vendor 链长度时必须同步：此处 + Dart 的 kEngineStageCount。 */
+ * 改动 vendor 链长度会改变 VizFrame 的 stage 槽位分配（0..11 vendor、
+ * 12/13 gate、14..20 自研、24..29 GR）：除本宏与 kAuraStages 外，须同步
+ * engine/chain/engine_viz.cpp 的槽位映射与 Dart 侧 kVizStageTelemetry/注释。
+ * Dart 的 kEngineStageCount 是 ABI 容量 32，不得改为 vendor 链长。 */
 #define AURADSP_VENDOR_STAGES 12
 #if AURADSP_VENDOR_STAGES > AURADSP_STAGE_MAX
 #error "AURADSP_VENDOR_STAGES exceeds AURADSP_STAGE_MAX (ABI capacity)"
@@ -132,13 +135,19 @@ typedef struct auradsp_viz_frame {
      * 12: gate 输入电平 (input_lvl_in)
      * 13: gate 本级输出电平 (gate stage output)
      * 14: dyneq 动态均衡输出电平
+     * 13: gate 本级输出 / 12: gate 输入（见上）
      * 15: filter 独立滤波输出电平
      * 16: bassmono 低频单声道输出电平
      * 17: haas 哈斯环绕输出电平
      * 18: exciter 高频激励输出电平
      * 19: loudness 响度补偿输出电平
      * 20: spatial 空间音效输出电平
-     * 21..31: 预留槽位（插件插槽 / 未来扩展，恒为 -120.0f） */
+     * 21: deesser 齿音消除输出电平（2026-12-18 独立）
+     * 22..23、30..31: 分频压缩逐段 GR 对（P-103：22=L0/R1，23=L2/R3，
+     *                 30=L4/R5，31=L6）
+     * 24..29: 单值 GR 计量（24 limiter / 25 comp / 26 gate /
+     *          27..29 dyneq low/mid/high）；两列同值
+     * 本表 0..31 已全部占用，无预留槽 */
     float    stage_levels_l[AURADSP_STAGE_MAX];
     float    stage_levels_r[AURADSP_STAGE_MAX];
     /* [Phase B 多声道电平 / ADR-003] 追加式扩展（2026-10-24，ABI 1→2）。
@@ -167,13 +176,15 @@ typedef struct auradsp_viz_frame {
      *        （第四十七轮 S5 起）——这两级的逐声道峰值在处理入口
      *        按原始输入全宽采集（增益前/后、下混之前），是链首
      *        计量而非链内计量，有效宽 = 本块声道数；
-     *   14 dyneq / 15 filter / 18 exciter / 19 loudness：
+     *   14 dyneq / 15 filter / 21 deesser / 18 exciter / 19 loudness：
      *        **离散模式（channels.mode=1）** 下 [0..ch-1] 有效；
      *        矩阵模式（mode=0）走的是立体声链，仅 [0]/[1] 有效；
      *   16 bassmono / 17 haas / 20 spatial（Category B 仅作用于前置对）：
      *        仅 [0]/[1] 有效，[2..7] 恒 -120；
-     *   21..23、30..31 预留槽与 24..29 GR 槽：全 -120（GR 是全链单值计量，
-     *        per-channel 无意义；GR 仍读 stage_levels_l/r 的 L 列）。
+     *   22..23、30..31（分频压缩 GR 对）：仅 [0]/[1] 列与 stage_levels_l/r
+     *        同源（承载 L/R 两个 band 的 GR），[2..7] 恒 -120；
+     *   24..29（单值 GR）：全 -120（per-channel 无意义，GR 仍读
+     *        stage_levels_l/r 的 L 列）。
      *   即：stereo 模式下 [0]/[1] 与 stage_levels_l/r 逐位一致、[2..7] 恒 -120，
      *        MC 模式下诚实反映各效果器的真实作用域，不复制假装全声道。 */
     uint32_t channel_count;
@@ -206,6 +217,18 @@ void           auradsp_destroy(auradsp_handle h);
 /* ---- RT 音频（仅音频线程；stereo 或多声道交织，按 channels.count 解释） ---- */
 void auradsp_process(auradsp_handle h, const float* in, float* out, int frames);
 
+/* ---- 用户 HRIR 导入（Phase 2；控制线程）----
+ * dirs: count×2 [az_deg,elev_deg]；left/right: count×taps 单声道 IR。
+ * 要求 1≤count≤32、8≤taps≤128、8k≤sample_rate≤192k；引擎在音频块边界
+ * 按当前采样率线性重采样后换入 active。返回 0 成功；E_STATE 表示上一次
+ * 提交尚未被音频线程消费；E_PARAM 表示数据不合法。不内置第三方数据。 */
+int      auradsp_hrtf_load(auradsp_handle h, const float* dirs,
+                           const float* left, const float* right,
+                           int count, int taps, int sample_rate);
+int      auradsp_hrtf_clear(auradsp_handle h);
+int      auradsp_hrtf_info(auradsp_handle h, int* count, int* taps,
+                           int* sample_rate);
+ 
 /* 流宽 ↔ 引擎宽交织重映射，统一委托 engine/chain/channel_map.h。
  * mode=0：收窄用 chmap_fold，扩展按 chmap_stream_pos 目标槽散布；
  * mode=1：chmap_gather_discrete 保持离散声道身份。

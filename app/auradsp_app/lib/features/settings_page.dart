@@ -21,12 +21,12 @@ import '../core/config.dart';
 import '../core/debug/debug_trace.dart';
 import '../core/design.dart';
 import '../core/path_memory.dart';
-import '../core/session_memory.dart';
 import '../core/notice.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
 import '../engine/local_channel_policy.dart';
+import '../ui/aura_choice_dialog.dart';
 import '../ui/wheel_scroll.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../platform/adapters.dart';
@@ -48,6 +48,29 @@ part 'settings/panels/hardware_io_input.dart';
 part 'settings/panels/hardware_io_output.dart';
 part 'settings/panels/hardware_io_asio.dart';
 part 'settings/panels/vb_theme.dart';
+
+/// UX-SET-07/08/09：危险操作统一确认（后果写明、取消为默认落点）。
+/// 返回 true 才执行；点背景/返回键关闭视为取消。
+Future<bool> _confirmDanger(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String confirmLabel,
+}) async {
+  final l = l10nOf(context);
+  final choice = await showAuraChoiceDialog<bool>(
+    context: context,
+    icon: Icons.warning_amber_rounded,
+    title: title,
+    message: body,
+    blocking: false,
+    actions: [
+      AuraChoiceAction(label: l.dlgCancel, value: false),
+      AuraChoiceAction(label: confirmLabel, value: true, primary: true),
+    ],
+  );
+  return choice == true;
+}
 
 class SettingsPage extends StatefulWidget {
   final AppModel model;
@@ -101,11 +124,21 @@ class _SettingsPageState extends State<SettingsPage> {
         // 点不动也滚不动；分类栏保留可用（切走再回来盖层仍在）。
         final detachCover = _cat == 1 && model.apoDetachBlocking;
 
+        // 点击模态遮罩即直接退出设置（不再拦截一次切回音频分类）：
+        // 历史上这里曾有 PopScope 拦截，而它同时拦截了 barrier tap 导致
+        // 需要点两次外部才关闭；拦截已移除，遮罩点击按默认语义直接 pop
+        //（L-21，2026-12-21：删去滞后的 PopScope 提及）。
         return Stack(
           children: [
             PageScaffold(
+              // UX-SET-23：按分类保留滚动位置，切走再回来不从头滑。
+              key: PageStorageKey<String>('settings-cat-$_cat'),
+              // 设置页嵌在对话框内，无外壳顶栏；关闭顶部守卫带以免
+              // 标题上方出现一条与面板异色的黑色横线。
+              showTopGuard: false,
               // 去掉“偏好”小字，仅显示页面主标题“设置”
               title: l.pageSettingsTitle,
+              pageId: 'settings.$_cat',
               children: shown,
             ),
             if (detachCover)

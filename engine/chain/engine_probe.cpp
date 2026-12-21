@@ -244,8 +244,12 @@ static void probe_apply_topology(auradsp_handle p, int channels, int mode, int b
     }
     if (binaural && channels >= 4 &&
         (!p->p.spatial_enable.load(std::memory_order_relaxed) ||
-         !p->p.spatial_binaural.load(std::memory_order_relaxed))) {
+         !p->p.spatial_binaural.load(std::memory_order_relaxed) ||
+         p->p.spatial_output.load(std::memory_order_relaxed) == 2)) {
         const int32_t one = 1;
+        /* BUG-S01 复核：扬声器目标会让 binaural 被忽略；探针要测双耳
+         * 拓扑/延迟，必须临时把输出目标切到耳机，否则测出来是离散路径。 */
+        auradsp_set_param(p, "spatial.output", &one, sizeof(one));
         auradsp_set_param(p, "spatial.enable", &one, sizeof(one));
         auradsp_set_param(p, "spatial.binaural", &one, sizeof(one));
     }
@@ -425,7 +429,10 @@ int auradsp_probe_component_topology(const char* component,
  * 无句柄纯函数，调用方可在任意线程（含 UI isolate）调用。 */
 int auradsp_probe_eq_response(int sample_rate, const char* curve, int n_points,
                               double f_max, float* out_db) {
-    if (sample_rate < 8000 || sample_rate > 384000) return AURADSP_E_PARAM;
+    /* 复核（2026-12-17）：探针允许到 384k，但 JamesDSPInit 只接受到 192k；
+     * 传入 >192k 时 init 失败返回 0，随后的 AxisInterpolation 在 NULL
+     * freqData 上写入直接崩宿主。范围与 auradsp_create 对齐。 */
+    if (sample_rate < 8000 || sample_rate > 192000) return AURADSP_E_PARAM;
     if (!curve || !out_db || n_points < 2 || n_points > 1024) return AURADSP_E_PARAM;
     const int bytes = (int)strlen(curve);
     if (bytes == 0 || bytes > 4096) return AURADSP_E_PARAM;
@@ -467,7 +474,14 @@ int auradsp_probe_eq_response(int sample_rate, const char* curve, int n_points,
      * 全局表，跳过它就是在野指针上跑 —— 实测崩在 0x14A2D8。
      * global_init 自带引用计数，多个探针/多个实例都能安全共用。 */
     global_init();
-    JamesDSPInit(jd, kImp, sample_rate);
+    if (!JamesDSPInit(jd, kImp, sample_rate)) {
+        /* init 失败（OOM 等）：不得在未初始化的实例上继续；按已分配资源回收。 */
+        JamesDSPFree(jd);
+        free(re);
+        free(jd);
+        global_unref();
+        return AURADSP_E_IO;
+    }
     /* JamesDSPInit 只在采样率 **不在** [44.1k,48k] 时才分配 tmpBuffer[]
      * （vendor 靠 ASRC 分支顺带分配的副作用）。走 else 分支时 tmpBuffer 全为
      * NULL，直接 MultimodalEqualizerProcess 就是访问违例。
@@ -567,7 +581,14 @@ int lp_run_stereo_pass(int sample_rate, const char* code,
         return AURADSP_E_IO;
     }
 
-    JamesDSPInit(jd, kLpProbeBlock, (float)sample_rate);
+    /* 复核（2026-12-17）：init 返回值此前未检查；失败时后续会落到未初始化
+     * 的 EEL/FFT 结构。范围已由上层限制在 192k 内，失败只剩 OOM 一类。 */
+    if (!JamesDSPInit(jd, kLpProbeBlock, (float)sample_rate)) {
+        free(mutable_code);
+        JamesDSPFree(jd);
+        free(jd);
+        return AURADSP_E_IO;
+    }
     LiveProgSetChannels(jd, 2);
 
     if (!jd->tmpBuffer[0]) {
@@ -693,7 +714,8 @@ int auradsp_probe_liveprog_response(int sample_rate, const char* code,
                                     const float* params, int n_params,
                                     int channel, int multichannel,
                                     int n_points, double f_max, float* out_db) {
-    if (sample_rate < 8000 || sample_rate > 384000) return AURADSP_E_PARAM;
+    /* 复核（2026-12-17）：与 eq 探针同口径，JamesDSPInit 仅接受到 192k。 */
+    if (sample_rate < 8000 || sample_rate > 192000) return AURADSP_E_PARAM;
     if (!code || !out_db || n_points < 2 || n_points > 1024)
         return AURADSP_E_PARAM;
     if (n_params < 0 || n_params > 64) return AURADSP_E_PARAM;

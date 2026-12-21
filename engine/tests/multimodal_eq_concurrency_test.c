@@ -12,6 +12,10 @@
 #include "legacy/cpthread.h"
 #include "legacy/jdsp/jdsp_header.h"
 
+/* P-090 / T9 test gate (defined in multimodalEQ.c; production 0). */
+extern volatile long auraEqTestGate;
+extern volatile long auraEqTestGateEntered;
+
 static void FillAxis(double* freq, double* gain) {
     for (int i = 0; i < NUMPTS; ++i) {
         freq[i] = 20.0 * pow(1000.0, (double)i / (NUMPTS - 1));
@@ -289,6 +293,127 @@ static int RunIirRace(void) {
     return 0;
 }
 
+/* T9/P-090 deterministic regression: hold the RT block after it has loaded
+ * its IIR set, perform two rapid control updates, and prove the set the RT
+ * is reading was not rewritten. With the old two-set design the second
+ * update targeted 1-active == the in-flight retired set. */
+static void* IirSetHoldProcess(void* arg) {
+    JamesDSPLib* jdsp = (JamesDSPLib*)arg;
+    MultimodalEqualizerProcess(jdsp, 256);
+    return NULL;
+}
+
+static int RunIirSetRace(void) {
+    JamesDSPGlobalMemoryAllocation();
+    JamesDSPLib* jdsp = (JamesDSPLib*)calloc(1, sizeof(JamesDSPLib));
+    if (!jdsp) return 1;
+    const int rc = JamesDSPInit(jdsp, 256, 48000.0f);
+    if (rc != 1) {
+        free(jdsp);
+        JamesDSPGlobalMemoryDeallocation();
+        return 1;
+    }
+    double freq[NUMPTS], gainA[NUMPTS], gainB[NUMPTS], gainC[NUMPTS];
+    FillAxis(freq, gainA);
+    for (int i = 0; i < NUMPTS; ++i) {
+        gainB[i] = (i & 1) ? -6.0 : 6.0;
+        gainC[i] = (i & 1) ? 9.0 : -9.0;
+    }
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 1, freq, gainA);
+    MultimodalEqualizerEnable(jdsp, 1);
+    /* Warm procCount past the initial publish so the next control update
+     * may publish while the RT block is in-flight. */
+    for (int b = 0; b < 5; ++b) {
+        for (int i = 0; i < 256; ++i) {
+            jdsp->tmpBuffer[0][i] = 0.25f;
+            jdsp->tmpBuffer[1][i] = 0.25f;
+        }
+        MultimodalEqualizerProcess(jdsp, 256);
+    }
+
+    auraEqTestGate = 1;
+    auraEqTestGateEntered = 0;
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, IirSetHoldProcess, jdsp) != 0) {
+        auraEqTestGate = 0;
+        JamesDSPFree(jdsp);
+        free(jdsp);
+        JamesDSPGlobalMemoryDeallocation();
+        return 1;
+    }
+    int waited = 0;
+    while (!auraEqTestGateEntered && waited < 4000) {
+#ifdef _WIN32
+        Sleep(1);
+#else
+        sched_yield();
+#endif
+        ++waited;
+    }
+    if (!auraEqTestGateEntered) {
+        auraEqTestGate = 0;
+        pthread_join(thread, NULL);
+        JamesDSPFree(jdsp);
+        free(jdsp);
+        JamesDSPGlobalMemoryDeallocation();
+        fprintf(stderr, "FAIL: RT never entered the T9 set-hold gate\n");
+        return 1;
+    }
+
+    const long rtSet = jdsp->mEQ.iirRtSet;
+    const float *rc1 = rtSet == 0 ? jdsp->mEQ.c1
+                      : rtSet == 1 ? jdsp->mEQ.c1S : jdsp->mEQ.c1T;
+    const float *rc2 = rtSet == 0 ? jdsp->mEQ.c2
+                      : rtSet == 1 ? jdsp->mEQ.c2S : jdsp->mEQ.c2T;
+    const float *rd0 = rtSet == 0 ? jdsp->mEQ.d0
+                      : rtSet == 1 ? jdsp->mEQ.d0S : jdsp->mEQ.d0T;
+    const float *rd1 = rtSet == 0 ? jdsp->mEQ.d1
+                      : rtSet == 1 ? jdsp->mEQ.d1S : jdsp->mEQ.d1T;
+    const char *rsec = rtSet == 0 ? jdsp->mEQ.sec
+                      : rtSet == 1 ? jdsp->mEQ.secS : jdsp->mEQ.secT;
+    const int rnSec = rtSet == 0 ? jdsp->mEQ.nSec
+                     : rtSet == 1 ? jdsp->mEQ.nSecS : jdsp->mEQ.nSecT;
+    const float rGain = rtSet == 0 ? jdsp->mEQ.overallGain
+                       : rtSet == 1 ? jdsp->mEQ.overallGainS
+                                    : jdsp->mEQ.overallGainT;
+    float c1[(NUMPTS - 1) * MAXSECTIONS], c2[(NUMPTS - 1) * MAXSECTIONS];
+    float d0[(NUMPTS - 1) * MAXSECTIONS], d1[(NUMPTS - 1) * MAXSECTIONS];
+    char sec[NUMPTS - 1];
+    memcpy(c1, rc1, sizeof(c1));
+    memcpy(c2, rc2, sizeof(c2));
+    memcpy(d0, rd0, sizeof(d0));
+    memcpy(d1, rd1, sizeof(d1));
+    memcpy(sec, rsec, sizeof(sec));
+
+    /* Two rapid updates while the RT is still inside the old set. */
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 1, freq, gainB);
+    MultimodalEqualizerAxisInterpolation(jdsp, 0, 3, freq, gainC);
+
+    const int changed =
+        memcmp(c1, rc1, sizeof(c1)) != 0 ||
+        memcmp(c2, rc2, sizeof(c2)) != 0 ||
+        memcmp(d0, rd0, sizeof(d0)) != 0 ||
+        memcmp(d1, rd1, sizeof(d1)) != 0 ||
+        memcmp(sec, rsec, sizeof(sec)) != 0 ||
+        rnSec != (rtSet == 0 ? jdsp->mEQ.nSec
+                 : rtSet == 1 ? jdsp->mEQ.nSecS : jdsp->mEQ.nSecT) ||
+        rGain != (rtSet == 0 ? jdsp->mEQ.overallGain
+                  : rtSet == 1 ? jdsp->mEQ.overallGainS : jdsp->mEQ.overallGainT);
+
+    auraEqTestGate = 0;
+    pthread_join(thread, NULL);
+    JamesDSPFree(jdsp);
+    free(jdsp);
+    JamesDSPGlobalMemoryDeallocation();
+    if (changed) {
+        fprintf(stderr, "FAIL: control rewrote RT in-flight IIR set %ld\n", rtSet);
+        return 1;
+    }
+    printf("multimodal EQ IIR triple-set: RT set %ld untouched across two rapid updates\n",
+           rtSet);
+    return 0;
+}
+
 /* Control case for race_iir: identical zigzag designs and signal,
  * but updates land strictly between blocks on one thread (the
  * strongest semantics any publish discipline can guarantee). If
@@ -354,6 +479,7 @@ int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "frozen";
     if (strcmp(mode, "race") == 0) return RunRefreshRace();
     if (strcmp(mode, "race_iir") == 0) return RunIirRace();
+    if (strcmp(mode, "race_iir_set") == 0) return RunIirSetRace();
     if (strcmp(mode, "iir_st") == 0) return RunIirSingleThread();
     if (strcmp(mode, "frozen") == 0) return RunFrozenUpdate();
     /* PLT-06: unknown mode must not silently run the default case. */

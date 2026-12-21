@@ -483,6 +483,43 @@ class DebugTrace {
     );
   }
 
+  /// 滚动事件（2026-12-16 补）。
+  ///
+  /// 为什么必须录：滚动后所有控件的 `geo.rect` 都是「滚动后的坐标」。
+  /// 回放时若不知道「此时滚到了哪」，后续每个 `expectRelRect` 都会错位
+  /// 那个滚动量（与上一轮 127px 错位同一类问题）。
+  ///
+  /// 只在**滚动停止**（`ScrollEndNotification`）时记一条，避免滚动过程
+  /// 每帧一条把 trace 写爆。字段与 `control.hit` 的 `geo` 同口径。
+  ///
+  /// [id] 用来回放时定位同一个可滚控件（如 `page.scroll`）。
+  void scroll(
+    String id, {
+    required BuildContext context,
+    required double offset,
+    double? maxExtent,
+    String axis = 'vertical',
+  }) {
+    if (!enabled || id.isEmpty) return;
+    try {
+      final vp = _viewportOf(context);
+      event(
+        'ui',
+        'scroll',
+        data: {
+          'id': id,
+          'offset': _r(offset),
+          if (maxExtent != null) 'maxExtent': _r(maxExtent),
+          'axis': axis,
+          'viewport': {'w': _r(vp.width), 'h': _r(vp.height)},
+          'dpr': _dprOf(context),
+        },
+      );
+    } catch (e) {
+      // swallow: 滚动录制失败不得影响滚动本身（仅诊断数据丢失）
+    }
+  }
+
   /// 交互延迟：指针按下 → 该控件发出参数命令（→ 引擎回执）的耗时。
   void interactionLatency({
     required String id,

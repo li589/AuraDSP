@@ -39,7 +39,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.environ.get("AURADSP_DLL", EA.resolve_engine_lib())
+DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
 
 BLOCK = 512
 CH = 8
@@ -56,7 +56,7 @@ def check(name, cond, detail=""):
 
 if not os.path.exists(DLL):
     print("SKIP（auradsp_engine.dll 不存在：%s）" % DLL)
-    sys.exit(0)
+    sys.exit(2)
 
 dll = ctypes.CDLL(DLL)
 dll.auradsp_create.restype = ctypes.c_void_p

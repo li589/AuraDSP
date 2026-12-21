@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:auradsp_app/core/effect_registry.dart';
 import 'package:auradsp_app/core/param_schema.dart';
 import 'package:auradsp_app/core/state.dart';
@@ -44,6 +46,26 @@ Map<String, dynamic> _paramsEvt({double stereoMix = 0.0, int stereoBandUsed = 0}
 
 void main() {
   group('立体声恢复链回归（2026-10-19）', () {
+    test('主滑块专用复位联动清空 5 子带（复核 2026-12-17）', () {
+      final m = AppModel(testing: true);
+      m.setStereoMix(0.3);
+      m.setStereoBand(0, 1.0);
+      expect(m.stereoBandUsed, isTrue);
+      m.resetStereoWiden();
+      expect(m.stereoBands.every((v) => v == 0.5), isTrue,
+          reason: '归位必须把 5 个子带恢复中性 0.5');
+      expect(m.stereoBandUsed, isFalse,
+          reason: '归位必须退出分带覆盖，否则声音继续按旧子带处理');
+      expect(m.stereoMix, 0.5);
+    });
+
+    test('立体声卡片主滑块绑定 resetStereoWiden', () {
+      final card =
+          File('lib/features/effects/stereo_card.dart').readAsStringSync();
+      expect(card.contains('onResetToDefault: model.resetStereoWiden'), isTrue,
+          reason: '复位图标必须走联动入口，不得回落 setParam');
+    });
+
     test('getParam 以字段真相为准：字段直写立即可见', () {
       final m = AppModel(testing: true);
       // UI 先读一次（旧实现此时把默认值自填充进缓存）

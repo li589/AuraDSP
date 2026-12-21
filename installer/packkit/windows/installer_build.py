@@ -38,6 +38,14 @@ def installer_configure_args(args) -> list[str]:
     # 再解析指纹——校验失败不触发证书库查询。
     check = resolve_setup_signature_check(args, signature_mode)
     publisher_thumb = resolve_signer_thumbprint(args)
+    # 2026-12-18：verify 必须有发布者指纹，否则 CMake 在 configure 期
+    # FATAL_ERROR「AURADSP_SETUP_SIGNATURE_CHECK requires
+    # AURADSP_PUBLISHER_THUMBPRINT」，调用方只看到裸 CalledProcessError。
+    # 提前按 sign_file 同口径 die，给出可执行的配置提示（production 缺
+    # 正式证书是本机常见配置缺口，不得落到 CMake 报错里）。
+    if check == "verify" and not publisher_thumb:
+        raise die(f"{signature_mode} 签名未配置证书"
+                  "（--cert-thumbprint 或 AURADSP_SIGN_PFX）")
     if check == "skip":
         log("警告: Setup 提权续跑关闭 Authenticode 校验；仅供明确选择的测试包使用")
     if publisher_thumb:

@@ -69,6 +69,14 @@ _inject_artifacts()
 # PLATFORM_WINDOWS；能在 Linux 跑通的既有 smoke，从 PLATFORM_WINDOWS 摘除即可。
 PLATFORM_ANY = {
     "smoke_platform_isolation.py",
+    # T11（2026-12-17）：整脚本 SKIP=exit 2 与 runner 计数契约。
+    "smoke_skip_contract.py",
+    # T8（2026-12-17）：扫描/预检宿主隔离源码契约（跨平台可跑）。
+    "smoke_plugin_scan_host_isolation.py",
+    # T10（2026-12-17）：链顺序三缓冲源码契约（跨平台可跑）。
+    "smoke_chain_order_atomic.py",
+    # H-3（2026-12-18）：控制线程不得直写空间组件 RT 独占状态（纯源码扫描）。
+    "smoke_rt_state_write_contract.py",
     # PLG-04（2026-12-12）：编辑器隔离时状态推送失败必须拒绝打开，
     # 纯源码扫描（只用 pathlib/sys），跨平台可跑。
     "smoke_plugin_iso_push_contract.py",
@@ -76,6 +84,11 @@ PLATFORM_ANY = {
     # 只依赖 git 与标准库，跨平台可跑。
     "smoke_assets_gate_reverse.py",
     "smoke_layout_contract.py",
+    # T15（2026-12-17 复审 finding-2/3）：UI 自动化隔离/所有权源码契约
+    # （纯源码扫描，跨平台可跑；运行期证据需 Windows UI 实跑）。
+    "smoke_ui_isolation_contract.py",
+    # finding-8 回归：帧统计纯函数契约（跨平台，不依赖 projectM/GPU）。
+    "smoke_milkdrop_frame_stats_contract.py",
     # runner 资源锁行为回归（2026-12-12）：独占锁互斥、陈旧清理、CPU 空载等待
     "smoke_runner_lock.py",
     # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
@@ -273,6 +286,9 @@ PLATFORM_ANY = {
     "smoke_liveprog_mc.py",
     "smoke_liveprog_mc_stress.py",
     "smoke_liveprog_mc_examples.py",
+    # APO 导入多声道脚本实测（2026-12-21，APO-IMP-1 S3）：加载 Dart 生成器
+    # 产出的多声道夹具，断言 8ch/6ch/4ch 的槽位映射与 APO 语义一致。
+    "smoke_apo_multichannel.py",
     # DDC 解析/文件门回归（2026-11-20，V-02/V-03/V-04）：引擎 ctypes
     # 活体 + 内嵌 C 直测，两平台可跑（产物/编译器缺失时内部 SKIP）。
     "smoke_ddc_parser_guard.py",
@@ -352,6 +368,8 @@ PLATFORM_WINDOWS = {
     "smoke_convolver_spectrum.py",
     "smoke_chain_meter.py",
     "smoke_convolver.py",
+    # T2（2026-12-17）：convolver.mix/enable 写侧 jdsp_lock 契约（纯源码）。
+    "smoke_convolver_lock_contract.py",
     "smoke_guard_flow.py",
     "smoke_liveprog.py",
     "smoke_liveprog_gmem.py",
@@ -446,6 +464,8 @@ PLATFORM_WINDOWS = {
     "smoke_post_trim_scope.py",
     "smoke_string_readback.py",
     "smoke_gate_deesser.py",
+    "smoke_deesser.py",
+    "smoke_front_state_reset.py",
     "smoke_dyneq.py",
     "smoke_mp3.py",
     "smoke_vm_detect.py",
@@ -518,6 +538,9 @@ PLATFORM_WINDOWS = {
     "test_editor_topology.py",
     "probe_component.py",
     "test_cross_system_verify.py",
+    # T14（2026-12-17）：引擎守卫（NaN/钳位 + 边界参数）从 VST3 门禁拆出，
+    # 只依赖引擎 DLL，不随插件夹具缺失连带跳过。
+    "smoke_engine_guards.py",
     "bench_scan_c2.py",
     "bench_load_async_c3.py",
     "test_editor_size_c4.py",
@@ -807,10 +830,12 @@ def _kill_process_tree(proc):
         pass
 
 
-def _run_timed(cmd, timeout_s, cwd=ROOT_DIR):
+def _run_timed(cmd, timeout_s, cwd=ROOT_DIR, env=None):
     """跑子进程并返回 (returncode, timed_out)。TST1-26：无超时时
     单点挂死拖死整批且 CI 外层整杀丢汇总定位。"""
     kwargs = {"cwd": cwd}
+    if env is not None:
+        kwargs["env"] = env
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
@@ -826,9 +851,17 @@ def _run_timed(cmd, timeout_s, cwd=ROOT_DIR):
 
 # T3（2026-12-12）：smoke 清单提升到模块级，供 --list / --only 复用
 smoke_files = [
+    # T10（2026-12-17）：链顺序三缓冲/块首一致读取源码契约。
+    "smoke_chain_order_atomic.py",
+    # H-3（2026-12-18）：空间 late/motion 状态改请求位、RT 块首消费的源码契约。
+    "smoke_rt_state_write_contract.py",
+    # T11（2026-12-17）：整脚本 SKIP=exit 2 与 runner 计数契约。
+    "smoke_skip_contract.py",
     "smoke_convolver_spectrum.py",
     "smoke_chain_meter.py",
     "smoke_convolver.py",
+    # T2（2026-12-17）：convolver.mix/enable 写侧 jdsp_lock 契约（纯源码）。
+    "smoke_convolver_lock_contract.py",
     "smoke_guard_flow.py",
     "smoke_liveprog.py",
     # 2026-10-30：gmem 区从「每 VM 内嵌 64MB」改为按需分配，防止回归
@@ -859,6 +892,8 @@ smoke_files = [
     "smoke_plugin_host.py",
     "smoke_plugin_host_process.py",
     "smoke_plugin_host_editor.py",
+    # T8（2026-12-17）：扫描/预检使用独立宿主 client 的源码契约。
+    "smoke_plugin_scan_host_isolation.py",
     # iZotope Ozone/RX 12 加载契约：setProcessing 返回 kNotImplemented 不得致命，
     # 且 process() 音频必须存活；机器上无 iZotope 插件时自动 SKIP
     "smoke_plugin_izotope_setproc.py",
@@ -993,6 +1028,11 @@ smoke_files = [
     # 多声道 EEL 范例实测（2026-11-09，方案 B）：增益矩阵/环绕
     # 延迟填充/中置增强/LFE 保护四个可投产脚本逐个加载断言。
     "smoke_liveprog_mc_examples.py",
+    # APO 导入多声道脚本实测（2026-12-21，APO-IMP-1 S3）：夹具由 Dart
+    # 生成器产出（app/auradsp_app/test/fixtures/apo_multichannel_generated.eel），
+    # 断言 8ch/6ch/4ch 各槽相对增益与 APO 语义一致（C → spl2、RL → 8ch spl6
+    # / 4ch spl2、6ch 无后环绕）。
+    "smoke_apo_multichannel.py",
     # D6 门禁（2026-10-24）：补丁编号单点化。77 处 PATCHED 标记里 45 处不带
     # P-NNN，PATCHES.md 号称唯一真相源却九套编号并存（拿代码里的 B5 去查表
     # 查不到；P2.4 全仓只命中一处 PDF）。P-NNN 成为唯一权威标识，专项代号
@@ -1181,6 +1221,8 @@ smoke_files = [
 "smoke_post_trim_scope.py",
 "smoke_string_readback.py",
 "smoke_gate_deesser.py",
+"smoke_deesser.py",
+"smoke_front_state_reset.py",
 "smoke_dyneq.py",
 "smoke_mp3.py",
     "smoke_vm_detect.py",
@@ -1318,6 +1360,8 @@ smoke_files = [
     "test_editor_topology.py",
     "probe_component.py",
     "test_cross_system_verify.py",
+    # T14：与插件无关的引擎守卫常驻；插件夹具缺失不影响它。
+    "smoke_engine_guards.py",
     # C2：扫描基准（无插件环境自动 SKIP，故可值守）
     "bench_scan_c2.py",
     # C3：异步挂载/卸载（无插件环境自动 SKIP，故可值守）
@@ -1337,6 +1381,10 @@ smoke_files = [
     "smoke_plugin_probe_api.py",
     # tools/ 与 test/ 顶层结构契约（2026-12-12）：防止散落文件回潮
     "smoke_layout_contract.py",
+    # T15：UI 隔离/所有权源码契约（跨平台源码扫描）。
+    "smoke_ui_isolation_contract.py",
+    # finding-8 回归：帧统计纯函数契约（跨平台，不依赖 projectM/GPU）。
+    "smoke_milkdrop_frame_stats_contract.py",
     # 三产品线版本一致性（2026-12-12）：versionCode 可计算、模块版本跟随 App、模块 ID 不可变
     "smoke_version_lines.py",
     # MilkDrop 预设运行时实证（2026-12-14）：每个预设用全新实例
@@ -1345,7 +1393,16 @@ smoke_files = [
 ]
 
 
-def run_smoke_tests(only=None, timeout_s=None):
+def run_smoke_tests(only=None, timeout_s=None, strict_env_skip=False):
+    """跑 smoke 清单。
+
+    T14（2026-12-17，测试门禁复审 finding-1）：结果语义分层——
+      * 0 = 本脚本主契约断言全部执行并通过；
+      * 2 = 整脚本未执行主契约（缺产物/缺环境），计 SKIPPED，绝不冒充 PASS；
+      * 其它非零/崩溃/超时 = FAIL。
+    strict_env_skip=True 时把 rc=2 的「整脚本跳过」判为 FAIL（用于要求
+    产物必须实跑的发布门禁）；平台不支持造成的跳过不受 strict 影响。
+    """
     print("========================================")
     print("  Running AuraDSP Engine Smoke Tests   ")
     print("========================================")
@@ -1354,9 +1411,15 @@ def run_smoke_tests(only=None, timeout_s=None):
     selected = smoke_files
     if only is not None:
         selected = [sf for sf in smoke_files if sf in only]
+    if not selected:
+        # T14：显式选择为空时不得打印 ALL PASSED / 返回 0（空跑不是全绿）。
+        print("  NO SMOKE TESTS SELECTED")
+        print("========================================")
+        return 1
     all_pass = True
     passed = skipped = failed = 0
-    skipped_files = []
+    skipped_platform_files = []
+    skipped_env_files = []
     ui = _progress_ui("AuraDSP Smoke Tests", total=len(selected))
     cancelled_run = False
     for sf in selected:
@@ -1380,7 +1443,7 @@ def run_smoke_tests(only=None, timeout_s=None):
         if not platform_supported(req):
             print(f"[SKIP] {sf} (requires {req}, current {CURRENT_PLATFORM})")
             skipped += 1
-            skipped_files.append(sf)
+            skipped_platform_files.append(sf)
             if ui:
                 ui.advance()
                 ui.log(f"[SKIP] {sf}")
@@ -1400,9 +1463,33 @@ def run_smoke_tests(only=None, timeout_s=None):
         else:
             rc, timed_out = _run_timed(
                 [sys.executable, path], smoke_timeout)
-        if timed_out or rc != 0:
+        if timed_out:
             print(f"[FAIL] {sf} " + ("timeout" if timed_out
                                      else f"returned code {rc}"))
+            failed += 1
+            all_pass = False
+            if ui:
+                ui.advance()
+                ui.log(f"[FAIL] {sf} (rc={rc})")
+        elif rc == 2:
+            # T11（2026-12-17，owner 裁定 B）：整脚本跳过 = exit 2。
+            # T14：strict 模式下「整脚本未执行」= FAIL，不是 SKIPPED。
+            if strict_env_skip:
+                print(f"[FAIL] {sf} (rc=2, strict: 整脚本跳过按未执行判失败)")
+                failed += 1
+                all_pass = False
+                if ui:
+                    ui.advance()
+                    ui.log(f"[FAIL] {sf} (rc=2, strict)")
+            else:
+                print(f"[SKIP] {sf} (rc=2)")
+                skipped += 1
+                skipped_env_files.append(sf)
+                if ui:
+                    ui.advance()
+                    ui.log(f"[SKIP] {sf} (rc=2)")
+        elif rc != 0:
+            print(f"[FAIL] {sf} returned code {rc}")
             failed += 1
             all_pass = False
             if ui:
@@ -1415,19 +1502,37 @@ def run_smoke_tests(only=None, timeout_s=None):
                 ui.advance()
                 ui.log(f"[PASS] {sf}")
     print("\n========================================")
-    if all_pass:
+    all_skipped = failed == 0 and passed == 0 and skipped > 0
+    if all_skipped:
+        print("  ALL SMOKE TESTS SKIPPED              ")
+    elif failed == 0 and passed > 0 and skipped > 0:
+        # T14：PASS+SKIP 混合绝不写 [100%]——跳过项没有被验证。
+        print("  ALL SMOKE TESTS PASSED WITH SKIPS    ")
+        print(f"    PASS {passed} | SKIP {skipped}（其中平台 {len(skipped_platform_files)}"
+              f" / 环境 {len(skipped_env_files)}）")
+    elif failed == 0 and passed > 0:
         print("  ALL SMOKE TESTS PASSED [100%]        ")
     else:
         print("  SOME SMOKE TESTS FAILED!             ")
     print(f"  PASS {passed} | SKIP {skipped} | FAIL {failed}   ")
-    if skipped_files:
-        print("  SKIPPED: " + ", ".join(skipped_files))
+    if skipped_platform_files:
+        print("  SKIPPED (platform): "
+              + ", ".join(skipped_platform_files))
+    if skipped_env_files:
+        print("  SKIPPED (env): " + ", ".join(skipped_env_files))
     print("========================================")
+    run_ok = (failed == 0 and not cancelled_run and passed > 0)
     if ui:
-        ui.done(all_pass and not cancelled_run,
+        ui.done(run_ok,
                 "用户取消" if cancelled_run else
                 f"PASS {passed} | SKIP {skipped} | FAIL {failed}")
-    return 0 if all_pass else 1
+    if cancelled_run:
+        return 1
+    if failed == 0 and passed == 0 and skipped > 0:
+        return 2
+    if failed > 0 or passed == 0:
+        return 1
+    return 0
 
 
 def run_ui_tests(target=None, timeout_s=None):
@@ -1454,43 +1559,44 @@ def run_ui_tests(target=None, timeout_s=None):
             # screenshots and now exits nonzero on failure.
             os.path.join(UI_DIR, "ui_assert.py"),
             os.path.join(UI_DIR, "ui_verify_slider_reset.py"),
-            os.path.join(UI_DIR, "ui_verify_chain_meter.py"),
-            os.path.join(UI_DIR, "ui_verify_effects_3d.py"),
             os.path.join(UI_DIR, "ui_verify_preset_and_memory.py"),
             os.path.join(UI_DIR, "ui_verify_plugins.py"),
             os.path.join(UI_DIR, "ui_verify_vst_and_eel.py"),
             os.path.join(UI_DIR, "ui_verify_advanced_sections.py"),
+            # T15（2026-12-17 复审 finding-3）：chain_meter / effects_3d 仍是
+            # 未迁移的裸 Win32 脚本（按映像名全局杀进程、复用用户已有窗口，
+            # 且坐标以最大化窗口为基准）。在按新 kit 重新标定前从默认
+            # --ui 清单移除；两脚本自身也加了 AURADSP_UI_ALLOW_LEGACY 守卫。
         ]
     all_pass = True
-    for tp in targets:
-        name = os.path.basename(tp)
-        # 每个用例前统一保证 APP 在运行。各测试文件对生命周期的管理并不一致：
-        # 有的用 AuraAppSession（__enter__ 杀+重启、__exit__ 关闭），
-        # 有的用裸 Win32 并在收尾自行 kill，而 ui_verify_effects_3d 这类
-        # 只做 find_auradsp()、**要求 APP 已在运行**，否则直接 FATAL。
-        # 于是「前一个用例收尾把 APP 杀掉」会让后一个用例莫名失败。
-        if sys.path and UI_DIR not in sys.path:
-            sys.path.insert(0, UI_DIR)
-        try:
-            import ui_test_kit
-            if ui_test_kit.ensure_running() is None:
-                print(f"[FAIL] {name} 无法启动 APP，前置条件不满足")
+    # T15：本轮所有 UI 子进程共享一个隔离运行根（APPDATA/LOCALAPPDATA/
+    # TEMP/TMP 全量重定向），子进程环境显式传入；结束后统一清理。
+    if sys.path and UI_DIR not in sys.path:
+        sys.path.insert(0, UI_DIR)
+    try:
+        import ui_test_kit
+    except Exception as e:  # noqa: BLE001
+        print(f"[FAIL] 无法导入 ui_test_kit: {e}")
+        return 1
+    run_env = ui_test_kit.child_env()
+    run_root = ui_test_kit.run_root()
+    try:
+        for tp in targets:
+            name = os.path.basename(tp)
+            print(f"\n---> Running UI verification: {name} "
+                  "(isolated profile)...")
+            rc, timed_out = _run_timed(
+                [sys.executable, tp],
+                _resolve_timeout("AURADSP_UI_TIMEOUT_S", 1800, timeout_s),
+                env=run_env)
+            if timed_out or rc != 0:
+                print(f"[FAIL] {name} " + ("timeout" if timed_out
+                                            else f"failed with code {rc}"))
                 all_pass = False
-                continue
-        except Exception as e:  # noqa: BLE001
-            print(f"[FAIL] {name} 前置检查异常: {e}")
-            all_pass = False
-            continue
-        print(f"\n---> Running UI verification: {name} (Top-most & Activated)...")
-        rc, timed_out = _run_timed(
-            [sys.executable, tp],
-            _resolve_timeout("AURADSP_UI_TIMEOUT_S", 1800, timeout_s))
-        if timed_out or rc != 0:
-            print(f"[FAIL] {name} " + ("timeout" if timed_out
-                                        else f"failed with code {rc}"))
-            all_pass = False
-        else:
-            print(f"[PASS] {name}")
+            else:
+                print(f"[PASS] {name}")
+    finally:
+        ui_test_kit.cleanup_run_root(run_root)
     return 0 if all_pass else 1
 
 
@@ -1552,6 +1658,9 @@ def main():
     parser.add_argument("--timeout", type=float, default=None,
                         help="单文件超时秒数（覆盖各类别默认与环境变量；"
                              "<=0 关闭，仅人工调试）")
+    parser.add_argument("--strict-env-skip", action="store_true",
+                        help="把 rc=2 的整脚本跳过判为失败（要求产物必须实跑"
+                              "的发布门禁用；平台不支持造成的跳过不受影响）")
     parser.add_argument("--no-progress-ui", action="store_true",
                         help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     # T3（2026-12-12 test 整理）：多平台与定向执行
@@ -1566,6 +1675,8 @@ def main():
     args = parser.parse_args()
     if args.no_progress_ui:
         os.environ["AURADSP_NO_UI"] = "1"
+    strict_env_skip = bool(args.strict_env_skip
+                           or os.environ.get("AURADSP_SMOKE_STRICT") == "1")
 
     # 平台覆盖必须先于任何 platform_supported() 调用生效
     global CURRENT_PLATFORM
@@ -1579,7 +1690,8 @@ def main():
         return run_perf_regression(args.perf, args.perf_mode, args.perf_strict,
                                    timeout_s=args.timeout)
     if args.android:
-        return run_smoke_tests(only=ANDROID_SMOKES, timeout_s=args.timeout)
+        return run_smoke_tests(only=ANDROID_SMOKES, timeout_s=args.timeout,
+                               strict_env_skip=strict_env_skip)
     if args.ui:
         target = None if args.ui == "all" else args.ui
         return run_ui_tests(target, timeout_s=args.timeout)
@@ -1591,7 +1703,8 @@ def main():
             if not only:
                 print(f"[ERROR] --only {args.only!r} 没匹配到任何 smoke")
                 return 1
-        return run_smoke_tests(only=only, timeout_s=args.timeout)
+        return run_smoke_tests(only=only, timeout_s=args.timeout,
+                               strict_env_skip=strict_env_skip)
 
 
 if __name__ == "__main__":

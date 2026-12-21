@@ -5,6 +5,7 @@
  * - SectionCard 统一「卡片内边距 / 标题→内容间距」，是所有留白一致性的落点
  * - 徽标三态明示（处理中/旁路/失效）+ 等宽延迟读数 + 呼吸点
  */
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -383,17 +384,18 @@ class MasterStatusConsole extends StatelessWidget {
 
     // 引擎硬件状态与固态 LED 色彩
     final (statusText, ledColor) = switch (engineState) {
-      2 => ('DSP FAULT', p.error),
-      _ when bypass => ('DSP BYPASS', p.warning),
+      2 => (l.libDspFault, p.error),
+      _ when bypass => (l.libDspBypass, p.warning),
       // 活体信号优先于 engineState==0（Android system_fx / root_classic 本地引擎不接线）。
-      _ when live => ('DSP ACTIVE', p.success),
-      _ => ('DSP STANDBY', p.textDim),
+      _ when live => (l.libDspActive, p.success),
+      _ => (l.libDspStandby, p.textDim),
     };
 
     final latColor = LatencyPresenter.color(latencyMs, p);
 
     return Container(
-      height: 28,
+      // UX-LIB-18：两半均可点，触屏整舱抬到 44（指针保持 28 视觉高）。
+      height: context.touchTargetAtLeast(28),
       decoration: BoxDecoration(
         color: p.panelRaised,
         borderRadius: BorderRadius.circular(AuraRadius.xs),
@@ -401,7 +403,7 @@ class MasterStatusConsole extends StatelessWidget {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 左半部分：DSP 引擎固态微型 LED 与状态文字（支持点击切换全局旁路）
           Tooltip(
@@ -468,7 +470,7 @@ class MasterStatusConsole extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'PDC',
+                      l.libPdcLabel,
                       style: monoOf(
                         p,
                         size: 9.0,
@@ -603,6 +605,10 @@ class AdvancedSection extends StatefulWidget {
   /// 右侧等宽小字摘要（各效果不同，例如 "120 Hz · 35%"）
   final String summary;
 
+  /// 折叠头标题；null 时沿用通用「Advanced」。压缩器等需要
+  /// 「Expert / 引擎分析」语义时显式传入（2026-12-17）。
+  final String? title;
+
   /// 展开内容的构建函数。签名带 BuildContext，便于内部自行取 palette/l10n。
   final Widget Function(BuildContext context) builder;
 
@@ -612,12 +618,23 @@ class AdvancedSection extends StatefulWidget {
   /// 高级标题旁的小问号 hover 气泡提示
   final String? helpTooltip;
 
+  /// 录制 id（2026-12-16 补）。
+  ///
+  /// 为什么必须可配：折叠头是「点一下就改变该卡后续所有控件位置」的
+  /// 状态开关。此前它没有 ValueKey 与 controlHit，录制里点了展开但
+  /// **没被录到** —— 回放时后续所有控件的 y 就错位 127px（实测
+  /// input 卡展开后 gate.enable 从 451.6 变成 578.8）。
+  /// 传 null 时不上报（保持向后兼容）。
+  final String? traceId;
+
   const AdvancedSection({
     super.key,
     required this.summary,
     required this.builder,
     this.initOpen = false,
     this.helpTooltip,
+    this.traceId,
+    this.title,
   });
 
   @override
@@ -631,15 +648,48 @@ class _AdvancedSectionState extends State<AdvancedSection> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    final title = widget.title ?? l.advanced;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        MouseRegion(
+        Semantics(
+          // UX-LIB-22：折叠头语义（按钮+展开态+标题）。
+          button: true,
+          expanded: _open,
+          label: title,
+          onTap: () => setState(() => _open = !_open),
+          child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(
+          child: Builder(
+            builder: (toggleCtx) => GestureDetector(
+            // 2026-12-16：折叠头必须可录制——它改变后续所有控件的位置。
+            key: widget.traceId == null
+                ? null
+                : ValueKey<String>(widget.traceId!),
             behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _open = !_open),
-            child: Row(
+            onTap: () {
+              if (widget.traceId != null) {
+                // 注意传 toggleCtx（GestureDetector 自己的上下文），
+                // 传外层 build context 会拿到整个 Column（含展开内容）
+                // 的 box —— 展开后 h 从 23 变 150，后续步骤的
+                // expectRelRect 就会错位 63px（2026-12-16 实测）。
+                DebugTrace.instance.controlHit(
+                  widget.traceId!,
+                  context: toggleCtx,
+                  widget: 'advancedSection',
+                  label: widget.summary,
+                  value: !_open,
+                );
+              }
+              setState(() => _open = !_open);
+            },
+            // UX-LIB-18：折叠头触屏命中高抬到 44（视觉行高不变、内容居中）。
+            child: Container(
+              constraints: BoxConstraints(
+                minHeight: context.touchTargetAtLeast(20),
+              ),
+              alignment: Alignment.centerLeft,
+              child: Row(
               children: [
                 AnimatedRotation(
                   duration: AuraDur.fast,
@@ -651,7 +701,7 @@ class _AdvancedSectionState extends State<AdvancedSection> {
                   ),
                 ),
                 const SizedBox(width: AuraSpace.sm),
-                Text(l.advanced, style: labelOf(p, color: p.text)),
+                Text(title, style: labelOf(p, color: p.text)),
                 if (widget.helpTooltip != null) ...[
                   const SizedBox(width: 6),
                   InfoBadge(message: widget.helpTooltip!),
@@ -671,7 +721,10 @@ class _AdvancedSectionState extends State<AdvancedSection> {
                   ),
                 ],
               ],
+              ),
             ),
+          ),
+          ),
           ),
         ),
         AnimatedCrossFade(
@@ -743,6 +796,14 @@ class ComponentLatencyBadge extends StatefulWidget {
 class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     with SingleTickerProviderStateMixin {
   late AnimationController _pulseController;
+  Timer? _autoProbeTimer;
+  bool _autoAttempted = false;
+
+  /// APP-12（2026-12-21）：自动探测次数上限。相撞 / 失败会重排，但不无限重试。
+  int _autoProbeAttempts = 0;
+  int _autoProbeWaits = 0;
+  static const int _kAutoProbeMaxAttempts = 3;
+  static const int _kAutoProbeMaxWaits = 30;
 
   @override
   void initState() {
@@ -751,6 +812,36 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
+    _scheduleAutoProbe();
+  }
+
+  void _scheduleAutoProbe([Duration delay = const Duration(milliseconds: 400)]) {
+    _autoProbeTimer?.cancel();
+    if (!widget.enabled ||
+        widget.measured ||
+        widget.onRefresh == null ||
+        _autoAttempted ||
+        _autoProbeAttempts >= _kAutoProbeMaxAttempts) {
+      return;
+    }
+    _autoProbeTimer = Timer(delay, _onAutoProbeTimer);
+  }
+
+  void _onAutoProbeTimer() {
+    if (!mounted || _autoAttempted) return;
+    if (!widget.enabled || widget.measured || widget.onRefresh == null) return;
+    if (widget.probing) {
+      // APP-12：模型侧队列正忙 / 正在测同一组件——重排，不再直接丢这一轮
+      //（等待次数有界，避免探测状态异常时定时器自我续命）。
+      if (_autoProbeWaits++ < _kAutoProbeMaxWaits) {
+        _scheduleAutoProbe(const Duration(milliseconds: 300));
+      }
+      return;
+    }
+    _autoAttempted = true;
+    _autoProbeAttempts++;
+    _autoProbeWaits = 0;
+    widget.onRefresh!.call();
   }
 
   @override
@@ -759,11 +850,27 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     if (widget.refreshTick != oldWidget.refreshTick) {
       _pulseController.forward(from: 0.0);
     }
+    if (widget.enabled != oldWidget.enabled) {
+      _autoAttempted = false;
+      _autoProbeAttempts = 0;
+      _autoProbeWaits = 0;
+      if (widget.enabled) {
+        _scheduleAutoProbe();
+      } else {
+        _autoProbeTimer?.cancel();
+      }
+    } else if (oldWidget.probing && !widget.probing &&
+        !widget.measured && widget.enabled) {
+      // APP-12：上一轮探测结束仍未测到（失败或相撞丢结果）→ 重排重试。
+      _autoAttempted = false;
+      _scheduleAutoProbe(const Duration(milliseconds: 600));
+    }
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
+    _autoProbeTimer?.cancel();
     super.dispose();
   }
 
@@ -793,7 +900,7 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     );
 
     final String text = switch (effMode) {
-      LatencyMode.probing => '↻ 测定中',
+      LatencyMode.probing => l.libLatProbing,
       LatencyMode.measured => LatencyPresenter.format(widget.latencyMs),
       LatencyMode.estimated => LatencyPresenter.format(widget.latencyMs),
       LatencyMode.zero => LatencyPresenter.format(0.0),
@@ -804,7 +911,7 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
       LatencyMode.probing => l.latTipProbing,
       LatencyMode.measured => l.latTipMeasured(text),
       LatencyMode.estimated => l.latTipEstimated(text),
-      LatencyMode.zero => '零算法延迟（直通 / 实时）',
+      LatencyMode.zero => l.libLatZeroTip,
       LatencyMode.unmeasured => l.latTipUnmeasured,
     };
 
@@ -834,7 +941,8 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
                     widget.onRefresh?.call();
                   },
             borderRadius: BorderRadius.circular(AuraRadius.xs),
-            child: Container(
+            child: AuraTouchTarget(
+              child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: c == p.textDim
@@ -844,6 +952,7 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
                 border: Border.all(color: borderColor, width: 1.0),
               ),
               child: Text(text, style: monoOf(p, size: 10, color: c)),
+              ),
             ),
           ),
         );
@@ -1204,7 +1313,13 @@ class AuraChoiceChip extends StatelessWidget {
     // 录制接入约定见 debug_trace.dart 的 baseControlTraceId：带 key 才自报。
     final traceId = baseControlTraceId(key);
     registerBaseControl(traceId, widget: 'choice');
-    return InkWell(
+    return Semantics(
+      // UX-LIB-21：选择 chip 语义（按钮+选中态+标签）。
+      button: onTap != null,
+      selected: selected,
+      enabled: onTap != null,
+      label: label,
+      child: InkWell(
       // 未接 key 才退化为 tap（只留可读 label）；接了 key 的只出 control.hit。
       onTap: onTap == null
           ? null
@@ -1221,7 +1336,9 @@ class AuraChoiceChip extends StatelessWidget {
               onTap!();
             },
       borderRadius: BorderRadius.circular(AuraRadius.xs),
-      child: Container(
+      // UX-LIB-18：触屏命中盒抬到 44，视觉药丸居中不变。
+      child: AuraTouchTarget(
+        child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
           color: selected
@@ -1234,6 +1351,8 @@ class AuraChoiceChip extends StatelessWidget {
           label,
           style: monoOf(p, size: 11, color: selected ? p.accent : p.textDim),
         ),
+        ),
+      ),
       ),
     );
   }

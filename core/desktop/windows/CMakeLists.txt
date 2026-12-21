@@ -280,8 +280,10 @@ add_test(NAME multimodal_eq_iir_race
     COMMAND multimodal_eq_concurrency_test race_iir)
 add_test(NAME multimodal_eq_iir_control
     COMMAND multimodal_eq_concurrency_test iir_st)
+add_test(NAME multimodal_eq_iir_set
+    COMMAND multimodal_eq_concurrency_test race_iir_set)
 set_tests_properties(multimodal_eq_frozen_update multimodal_eq_refresh_race
-    multimodal_eq_iir_race multimodal_eq_iir_control
+    multimodal_eq_iir_race multimodal_eq_iir_control multimodal_eq_iir_set
     PROPERTIES TIMEOUT 20)
 
 # Batch 2 H-06: probe the real discrete MC topology, not a hardcoded stereo chain.
@@ -292,6 +294,17 @@ set_property(TARGET probe_topology_test PROPERTY CXX_STANDARD 20)
 set_property(TARGET probe_topology_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 add_test(NAME probe_topology_test COMMAND probe_topology_test)
 set_tests_properties(probe_topology_test PROPERTIES TIMEOUT 10)
+
+# T10（2026-12-17）：链路顺序三缓冲 + 原子发布的确定性回归。
+add_executable(chain_order_race_test "${API}/tests/chain_order_race_test.cpp")
+target_include_directories(chain_order_race_test PRIVATE "${API}")
+target_link_libraries(chain_order_race_test PRIVATE auradsp_core auradsp_wincompat)
+target_compile_options(chain_order_race_test PRIVATE
+    /utf-8 /EHsc /FI"${API}/auradsp_msvc_shim.h")
+set_property(TARGET chain_order_race_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET chain_order_race_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+add_test(NAME chain_order_race COMMAND chain_order_race_test)
+set_tests_properties(chain_order_race PROPERTIES TIMEOUT 20)
 
 # Batch 1 C-05/E-03: direct low-level DSP boundary calls. Reverb is compiled
 # here so its handle view matches the test's AURADSP_NO_PLUGINS definition.
@@ -328,18 +341,20 @@ endif()
 target_compile_options(dsp_boundary_test PRIVATE
     /utf-8 /EHsc /FI"${API}/auradsp_msvc_shim.h")
 set_property(TARGET dsp_boundary_test PROPERTY CXX_STANDARD 20)
-foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry conv_alloc_fail)
+foreach(case_name liveprog reverb multimodal_eq pool_first_block limiter_deque gate_envelope deesser_envelope hrtf_staging_handshake harmonic_alignment tube_dc loudness_state spatial_geometry reverb_state compressor compressor_commit_retry conv_alloc_fail batch_f_guards)
     add_test(NAME dsp_boundary_${case_name}
         COMMAND dsp_boundary_test ${case_name})
 endforeach()
 set_tests_properties(dsp_boundary_liveprog dsp_boundary_reverb
     dsp_boundary_multimodal_eq dsp_boundary_pool_first_block
-    dsp_boundary_limiter_deque dsp_boundary_gate_envelope
+    dsp_boundary_limiter_deque dsp_boundary_gate_envelope dsp_boundary_deesser_envelope
+    dsp_boundary_hrtf_staging_handshake
     dsp_boundary_harmonic_alignment dsp_boundary_tube_dc
     dsp_boundary_loudness_state dsp_boundary_spatial_geometry
     dsp_boundary_reverb_state dsp_boundary_compressor
     dsp_boundary_compressor_commit_retry
     dsp_boundary_conv_alloc_fail PROPERTIES TIMEOUT 10)
+set_tests_properties(dsp_boundary_batch_f_guards PROPERTIES TIMEOUT 30)
 
 target_include_directories(auradsp_engine PRIVATE
     "${API}"
@@ -677,7 +692,7 @@ set_property(TARGET test_plugin_control_async PROPERTY MSVC_RUNTIME_LIBRARY "Mul
 target_link_libraries(test_plugin_control_async PRIVATE
     auradsp_engine auradsp_wincompat version)
 # pump 用例在测试源码内 #ifndef _WIN32（Win32 泵 API 不同），仅 Linux 注册。
-foreach(case_name bypass status hint reuse fallback generation ready interleaved
+foreach(case_name bypass status hint reuse fallback generation ready applied outcome interleaved
         interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
     add_test(NAME plugin_control_async_${case_name}
         COMMAND test_plugin_control_async ${case_name})
@@ -685,6 +700,7 @@ endforeach()
 set_tests_properties(plugin_control_async_bypass plugin_control_async_status
     plugin_control_async_hint plugin_control_async_reuse plugin_control_async_fallback
     plugin_control_async_generation plugin_control_async_ready
+    plugin_control_async_applied plugin_control_async_outcome
     plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
     plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
@@ -749,4 +765,17 @@ set_property(TARGET test_dll_dirs PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDL
 # R1：win32_util.h 头内用 <filesystem> → 同样需要 Win7 CreateFile2 回退。
 target_link_libraries(test_dll_dirs PRIVATE auradsp_wincompat version shell32 ole32 user32)
 
-
+# T12（2026-12-17，owner 裁定 A）：可自足的 Windows C++ 测试进 ctest。
+# - plugin_chain_consistency：缺 ConvologyXT 夹具返回 77 → CTest 记 SKIP；
+# - plugin_host_quarantine：假实例自足；
+# - plugin_dll_dirs：临时目录树自足。
+# test_plugin_host_direct 硬编码真实商业插件，不进 CI（保留本地手动）。
+if(AURADSP_ENABLE_PLUGINS)
+    add_test(NAME plugin_chain_consistency COMMAND test_plugin_chain)
+    set_tests_properties(plugin_chain_consistency PROPERTIES
+        SKIP_RETURN_CODE 77 TIMEOUT 60)
+    add_test(NAME plugin_host_quarantine COMMAND test_host_quarantine)
+    set_tests_properties(plugin_host_quarantine PROPERTIES TIMEOUT 60)
+endif()
+add_test(NAME plugin_dll_dirs COMMAND test_dll_dirs)
+set_tests_properties(plugin_dll_dirs PROPERTIES TIMEOUT 60)

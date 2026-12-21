@@ -285,7 +285,7 @@ def main():
                 results[mode] = json.load(f)
             if results[mode].get("skipped"):
                 print(f"[SKIP] cross-mode consistency: {results[mode].get('reason')}")
-                return 0
+                return 2
 
         a = results["inproc"]
         b = results["process"]

@@ -95,13 +95,22 @@ void main() {
     test('isolate ready 后自动触发一次 VAIO 检测', () {
       final events =
           _read('app/auradsp_app/lib/core/state/state_events.dart');
-      final i = events.indexOf("case 'ready':");
+      // E1（2026-12-16）拆分后，`case 'ready':` 在分发器（单行转发）与
+      // `_onIsoLifecycle`（case 体）各出现一次：取「到下一个 case 为止」
+      // 的窗口含 body 的那一处。
+      var i = events.indexOf("case 'ready':");
       expect(i, greaterThanOrEqualTo(0));
-      // 限定在 ready 分支内（到下一个 case 为止），不用固定字符窗口。
-      final next = events.indexOf("\n      case '", i + 1);
-      final window = events.substring(i, next < 0 ? events.length : next);
-      expect(window, contains('PlatformProfile.supportsBridges'));
-      expect(window, contains('refreshVaioDetect()'));
+      while (i >= 0) {
+        final next = events.indexOf("\n      case '", i + 1);
+        final window =
+            events.substring(i, next < 0 ? events.length : next);
+        if (window.contains('PlatformProfile.supportsBridges')) {
+          expect(window, contains('refreshVaioDetect()'));
+          return;
+        }
+        i = events.indexOf("case 'ready':", i + 1);
+      }
+      fail('state_events.dart 里没找到含 body 的 case \'ready\' 分支');
     });
 
     test('驱动行三态：未检测不显示为未安装', () {
@@ -149,9 +158,10 @@ void main() {
     });
 
     test('静默失败清零：状态查询与 ASIO 注册缺脚本均置错', () {
-      expect(state, contains('APO 状态查询失败（脚本无有效输出）'));
+      // UX 横切批：APO 错误文案入 l10n，钉键名（zh 文案不变）。
+      expect(state, contains('lastApoError = l10n.noticeApoStatusQueryFailed'));
       expect(state, contains('未找到 ASIO 注册脚本'));
-      expect(state, contains("lastApoError = '未找到 apo_config.exe 驱动管理工具'"));
+      expect(state, contains('lastApoError = l10n.noticeApoToolMissing'));
       // 初始化后台探测保持静默，不攒陈旧报错
       expect(coreState, contains('checkApoStatus(silent: true)'));
     });

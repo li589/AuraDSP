@@ -12,7 +12,6 @@ import 'config.dart';
 import 'audio_modes.dart';
 import '../platform/platform_profile.dart';
 import 'io/document_store.dart';
-import 'param_schema.dart';
 import 'plugins/plugin_manager.dart';
 import 'presets.dart';
 import 'state.dart';
@@ -62,6 +61,10 @@ List<SavedPluginSlot> parseSavedPluginSlots(Object? raw) {
 }
 
 abstract final class SessionMemory {
+  /// 会话快照 schema（2026-12-18：预设键集/回放/清除语义调整后的唯一版本）。
+  /// 不做旧版本迁移；`load()` 对任何非本版本文件先隔离留证再放弃。
+  static const int schemaVersion = 10;
+
   static String get sessionPath =>
       '${ConfigManager.dataDir}${Platform.pathSeparator}session_state.json';
 
@@ -92,25 +95,20 @@ abstract final class SessionMemory {
       m.evaluatePresetDirty();
 
       final payload = {
-        // v5：+ appliedPresetFingerprint / presetDirty —— 未保存的自定义态
-        // 随会话记忆，重启后仍显示「自定义（未保存）」（决策 #3）。
-        // v7（2026-10-28）：指纹不再包含 routing（sessionOnly 移出预设系统）
-        // → 恢复端按版本丢弃 v6 及更早的锚点，见 restoreMemoryImage。
-        // v8（全面复审 S3 / ASIO-1）：asioOutPair 语义统一为起始声道
-        // 偏移 → 恢复端对 v7 及更早的存量值做一次性换算。
-        // v9（动态压缩器重构 Task 5）：comp 使用真实 threshold/ratio 与
-        // 七段频率/增益；v8 及更早会话不得回放旧 comp 参数组或旧指纹。
-        'version': 9,
-        'savedAt': DateTime.now().toIso8601String(),
+        // v10（2026-12-18）：预设键集变化改用 fingerprintSchema 判断，
+        // 不再靠版本号猜锚点；旧版本会话一律隔离、不回放。
+        'version': schemaVersion,
+        'fingerprintSchema': PresetLibrary.fingerprintSchemaHashOf(m),
         'activePresetName': m.activePresetName,
+        'activePresetIsFactory': m.activePresetIsFactory,
         'appliedPresetFingerprint': m.appliedPresetFingerprint,
         'presetDirty': m.presetDirty,
-        'locale': m.locale.languageCode,
-        'themeId': m.themeId.name,
+        'presetPartial': m.presetPartiallyApplied,
         'channelsMode': m.channelsMode,
         'channelsUpmixFill': m.channelsUpmixFill,
-        'channelsCountMode': m.channelsCountMode,
-        'channelsCount': m.channelsCount,
+      'channelsCountMode': m.channelsCountMode,
+      'channelsCount': m.channelsCount,
+      'channelsLayout': m.channelsLayout,
         'audioMode': m.audioMode,
         'modeCategory': m.modeCategory,
         'attachmentMode': m.attachmentMode,
@@ -162,59 +160,86 @@ abstract final class SessionMemory {
     }
   }
 
+  /// 最近一次 [load] 是否把原件留在了原地：文件读不出 / 非当前 schema，且隔离
+  /// （改名留证）失败。为 true 时调用方**不得**在启动时保存默认态——那会直接把
+  /// 原件（可能是未来版本写的数据）覆盖掉（APP-27，2026-12-20）。
+  static bool originalLeftInPlace = false;
+
+  /// 测试注入：隔离改名替身（默认真实 renameSync）。参数 (源, 目标)。
+  static void Function(String from, String to)? quarantineRenameForTesting;
+
   /// 读取会话快照
   static Map<String, dynamic>? load() {
+    originalLeftInPlace = false;
     final read = DocumentStore.readJson(sessionPath);
     if (!read.ok) {
       // SES-2：语法损坏的会话文件先隔离留证——否则启动随后的
       // 无条件 save 会以默认态无备份覆盖（文件不存在时为空操作）。
-      _quarantineSessionFile();
-      return null;
+      return _abandonOriginal();
     }
     final data = read.data!;
-    if (_hasUnsupportedVersion(data)) {
-      // SES-2：版本字段畸形（字符串等不可解析）或未来版本（> 9，
-      // 与 save() 写出的当前版本对应）的 parameters 按设计不回放，
-      // 但原文件可能是新版本写下的完整状态——先隔离留证再返回，
-      // 启动保存默认态时不丢原件。缺失/null 版本走旧版兼容回放
-      // 口径（既有测试钉死），不在此列。
-      _quarantineSessionFile();
+    // 2026-12-18：不再做旧版本兼容/部分回放。非当前 schema（未来版本、
+    // 畸形版本、缺失版本）先隔离留证，再当不存在处理；启动随后的默认
+    // 快照不会覆盖原件。
+    final version = _parseIntegralVersion(data['version']);
+    if (version != schemaVersion) {
+      return _abandonOriginal();
     }
     return data;
   }
 
-  static bool _hasUnsupportedVersion(Map<String, dynamic> session) {
-    final raw = session['version'];
-    if (raw == null) return false;
-    final v = _parseIntegralVersion(raw);
-    return v == null || v > 9;
+  /// 隔离原件并放弃读取。隔离失败且原件仍在时置 [originalLeftInPlace]。
+  static Map<String, dynamic>? _abandonOriginal() {
+    if (!_quarantineSessionFile() && File(sessionPath).existsSync()) {
+      originalLeftInPlace = true;
+    }
+    return null;
   }
 
   /// 把当前 session_state.json 改名隔离为 `.corrupt-<毫秒戳>` 留证
   /// （与预设 _quarantineCorruptUserPreset / config 的 APP-01 口径
-  /// 一致）。失败只记账，不阻塞启动。
-  static void _quarantineSessionFile() {
+  /// 一致）。
+  ///
+  /// 返回 true = 原件已不在原位（改名成功，或本来就没有文件）；
+  /// false = 改名失败（原件仍在，调用方不得覆盖）。失败只记账，不阻塞启动。
+  static bool _quarantineSessionFile() {
     try {
       final file = File(sessionPath);
       if (file.existsSync()) {
-        file.renameSync('$sessionPath.corrupt-'
-            '${DateTime.now().millisecondsSinceEpoch}');
+        final to = '$sessionPath.corrupt-'
+            '${DateTime.now().millisecondsSinceEpoch}';
+        final rename = quarantineRenameForTesting;
+        if (rename != null) {
+          rename(sessionPath, to);
+        } else {
+          file.renameSync(to);
+        }
       }
+      return true;
     } catch (e, st) {
       swallow(e, st);
+      return false;
     }
   }
 
-  /// 恢复内存镜像（UI 启动初期，引擎未连接前）
-  static void restoreMemoryImage(AppModel m, Map<String, dynamic> session) {
+  /// 恢复内存镜像（UI 启动初期，引擎未连接前）。
+  ///
+  /// 返回 false 表示快照不适用/结构不可恢复；此时调用方必须跳过
+  /// 「恢复后立即 save」的对齐写盘，避免用半恢复状态覆盖原件。
+  static bool restoreMemoryImage(AppModel m, Map<String, dynamic> session) {
+    if (_parseIntegralVersion(session['version']) != schemaVersion) {
+      return false;
+    }
     try {
-      final rawVersion = session['version'];
-      final sessionVersion = session.containsKey('version')
-          ? _parseIntegralVersion(rawVersion)
-          : 0;
       if (session['activePresetName'] is String) {
         m.activePresetName = session['activePresetName'] as String;
       }
+      // 阵营（APP2-24 残余）：旧会话没有这个字段 → 保持未知，面板退回只按
+      // 名字高亮。
+      final storedFactory = session['activePresetIsFactory'];
+      m.activePresetIsFactory = storedFactory is bool ? storedFactory : null;
+      final storedPartial = session['presetPartial'] is bool &&
+          session['presetPartial'] as bool;
       if (session['channelsMode'] is num) {
         // clamp 同 state_core 镜像路径：历史 UI 的非法 2（"7.1"）不得复苏
         m.channelsMode = (session['channelsMode'] as num).toInt().clamp(0, 1);
@@ -229,6 +254,9 @@ abstract final class SessionMemory {
         final c = (session['channelsCount'] as num).toInt();
         m.channelsCount = (c == 2 || c == 4 || c == 6 || c == 8) ? c : 2;
       }
+      // 5.1.2 已移除：旧会话里的 layout=1 一律回退 legacy 7.1（字段保留
+      // 仅为会话/配置兼容，取值恒为 0）。
+      m.channelsLayout = 0;
       if (session['audioMode'] is String) {
         m.audioMode = AudioModes.normalize(session['audioMode'] as String);
         m.config.audioMode = m.audioMode;
@@ -302,10 +330,7 @@ abstract final class SessionMemory {
         m.config.asioBufSize = (session['asioBufSize'] as num).toInt();
       }
       if (session['asioOutPair'] is num) {
-        final pairRaw = (session['asioOutPair'] as num).toInt();
-        m.config.asioOutPair = sessionVersion != null && sessionVersion < 8
-            ? AppConfig.migrateAsioOutPairV4(pairRaw)
-            : pairRaw;
+        m.config.asioOutPair = (session['asioOutPair'] as num).toInt();
       }
       if (session['vaioOutputEndpoint'] is String) {
         m.config.vaioOutputEndpoint = session['vaioOutputEndpoint'] as String;
@@ -413,43 +438,29 @@ abstract final class SessionMemory {
 
       final params = <String, dynamic>{};
       var parametersMalformed = false;
-      if (sessionVersion != null && sessionVersion <= 9) {
-        if (session.containsKey('parameters')) {
-          final rawParameters = session['parameters'];
-          if (rawParameters is Map) {
-            for (final entry in rawParameters.entries) {
-              final key = entry.key;
-              final value = entry.value;
-              if (key == 'chainOrder') {
-                // chainOrder 是标量字符串，不能按通用 Map 节处理。
-                if (value is String) {
-                  params[key] = value;
-                } else {
-                  parametersMalformed = true;
-                }
-              } else if (key is String && value is Map) {
-                params[key] = Map<String, dynamic>.from(value);
+      if (session.containsKey('parameters')) {
+        final rawParameters = session['parameters'];
+        if (rawParameters is Map) {
+          for (final entry in rawParameters.entries) {
+            final key = entry.key;
+            final value = entry.value;
+            if (key == 'chainOrder') {
+              // chainOrder 是标量字符串，不能按通用 Map 节处理。
+              if (value is String) {
+                params[key] = value;
               } else {
-                // 非 map 的节会在 apply 的类型转换处中断整个恢复；丢弃坏节，
-                // 保留其它有效节，并让 v9 据此放弃旧锚点。
                 parametersMalformed = true;
               }
+            } else if (key is String && value is Map) {
+              params[key] = Map<String, dynamic>.from(value);
+            } else {
+              // 非 map 的节会在 apply 的类型转换处中断整个恢复；丢弃坏节，
+              // 保留其它有效节，并据此放弃旧锚点。
+              parametersMalformed = true;
             }
-          } else {
-            parametersMalformed = true;
           }
-        }
-        if (sessionVersion < 9) {
-          // v8 及更早的 comp 段来自旧宏派生语义，不能回放到新压缩器。
-          // 显式补 ParamRegistry 默认节，确保空会话/仅 comp 会话也重置
-          // 全部压缩器字段，同时保留其它节的旧参数回放。
-          params.remove('comp');
-          final compSection = ParamRegistry.sections
-              .singleWhere((section) => section.name == 'comp');
-          params['comp'] = {
-            for (final spec in compSection.specs)
-              spec.key: spec.defaultValue,
-          };
+        } else {
+          parametersMalformed = true;
         }
       }
       var applyIncomplete = false;
@@ -460,6 +471,8 @@ abstract final class SessionMemory {
         // 否则每次启动 activePresetName 都会被覆盖成 '__restored__'，
         // 效果页的预设高亮（比较 m.activePresetName == item.name）永远不命中。
         final restoredPresetName = m.activePresetName;
+        // 阵营同理：apply 会把身份改成 __restored__ 的（用户）阵营。
+        final restoredPresetFactory = m.activePresetIsFactory;
         final dummyPreset = AuraPreset(
           schemaVersion: PresetLibrary.schemaVersionCurrent,
           name: '__restored__',
@@ -471,24 +484,40 @@ abstract final class SessionMemory {
         // 回放据此否决（与结构损坏同口径，按当前状态重锚）。
         applyIncomplete = PresetLibrary.apply(m, dummyPreset) > 0;
         m.activePresetName = restoredPresetName;
+        m.activePresetIsFactory = restoredPresetFactory;
       }
 
-      // 仅精确 v9 且参数结构完整时恢复会话保存的锚点/脏标记。v8 及更早、
-      // 不支持的分数/非有限/未来版本、以及结构损坏的 v9 均不得回放旧锚点；
-      // 统一以当前状态重锚。
-      if (sessionVersion == 9 && !parametersMalformed && !applyIncomplete) {
+      // 只有参数结构完整且「预设指纹键集」与当前注册表一致时，才回放
+      // 会话保存的锚点/脏标记。键集加入/删除（如新增效果参数）会自动
+      // 重锚，不再依赖手工升版本号。
+      final fingerprintSchema = session['fingerprintSchema'];
+      // 手工会话/测试夹具可能不带这个键；生产 save() 恒带。缺失时按
+      // 「版本已匹配」接受锚点；带键时必须与当前参数键集一致。
+      final schemaMatches = fingerprintSchema is! String ||
+          fingerprintSchema == PresetLibrary.fingerprintSchemaHashOf(m);
+      if (!parametersMalformed && !applyIncomplete && schemaMatches) {
         if (session['appliedPresetFingerprint'] is String) {
           m.appliedPresetFingerprint =
               session['appliedPresetFingerprint'] as String;
         }
-        if (session['presetDirty'] is bool) {
-          m.presetDirty = session['presetDirty'] as bool;
-        }
+        final storedDirty = session['presetDirty'] is bool
+            ? session['presetDirty'] as bool
+            : false;
+        m.presetDirty = storedDirty || storedPartial;
+        m.presetPartiallyApplied = storedPartial;
       } else {
         m.appliedPresetFingerprint = PresetLibrary.fingerprintOf(m);
-        m.presetDirty = false;
+        m.presetPartiallyApplied = applyIncomplete || parametersMalformed ||
+            storedPartial;
+        m.presetDirty = m.presetPartiallyApplied;
       }
-    } catch (e, st) { swallow(e, st); }
+      return true;
+    } catch (e, st) {
+      // 恢复中途异常：隔离原件，调用方据此跳过紧接着的对齐保存。
+      swallow(e, st);
+      _quarantineSessionFile();
+      return false;
+    }
   }
 
   /// 清除会话记忆

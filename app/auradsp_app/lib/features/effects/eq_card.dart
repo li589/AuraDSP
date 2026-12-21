@@ -53,13 +53,14 @@ class _EqualizerAdvanced extends StatelessWidget {
     final m = model;
     final compact = context.isMobile;
     final filterStr = m.eqFilter == 0
-        ? (m.eqInterp == 1 ? 'FIR · Makima' : 'FIR · PCHIP')
+        ? l.fxEqFirInterp(m.eqInterp == 1 ? 'Makima' : 'PCHIP')
         : (m.eqFilter == 1 ? 'IIR6' : 'IIR12');
-    final agcStr = 'AGC: ${m.eqAutoGain ? "ON" : "OFF"}';
+    final agcStr = _fxAgc(l, m.eqAutoGain);
     final trimStr =
         '${(m.eqOutputGain >= 0 ? "+" : "")}${m.eqOutputGain.toStringAsFixed(1)} dB';
 
     return AdvancedSection(
+              traceId: 'eq.advanced',
       summary: '$filterStr · $agcStr · $trimStr',
       builder: (ctx) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,6 +154,11 @@ class _EqualizerAdvanced extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Text(l.eqInterpolation, style: labelOf(p, color: p.text)),
+                if (m.eqFilter != 0) ...[
+                  const SizedBox(width: AuraSpace.xs),
+                  Text(l.fxEqInterpFirOnly,
+                      style: captionOf(p, color: p.warning)),
+                ],
                 const SizedBox(width: AuraSpace.md),
                 Expanded(
                   child: Align(

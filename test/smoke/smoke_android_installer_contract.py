@@ -281,9 +281,19 @@ def main():
           signing.SIGNING_ENV_VARS == (
               "AURADSP_KEYSTORE", "AURADSP_KEYSTORE_PASSWORD",
               "AURADSP_KEY_ALIAS", "AURADSP_KEY_PASSWORD"))
+    # 2026-12-15 设计：环境变量优先、toolchain.json 的 signing.android
+    # 兜底（含 *_password_cmd）。本机若已配置，空环境应判为「正式签名」；
+    # 未配置才回退 debug。2026-12-17 复核：原断言未考虑配置兜底，属既有红。
+    merged0, origins0 = signing.effective_signing_env({})
+    from_cfg = any(v in ("toolchain", "toolchain_cmd")
+                   for v in origins0.values())
     complete, missing = signing.signing_env_status({})
-    check("空环境判定为缺密钥（回退 debug，不阻塞）",
-          not complete and missing == list(signing.SIGNING_ENV_VARS))
+    if from_cfg:
+        check("toolchain 签名配置兜底（空环境）→ 正式签名",
+              complete and not missing)
+    else:
+        check("空环境判定为缺密钥（回退 debug，不阻塞）",
+              not complete and missing == list(signing.SIGNING_ENV_VARS))
     complete, missing = signing.signing_env_status({
         "AURADSP_KEYSTORE": "x", "AURADSP_KEYSTORE_PASSWORD": "x",
         "AURADSP_KEY_ALIAS": "x", "AURADSP_KEY_PASSWORD": "x"})

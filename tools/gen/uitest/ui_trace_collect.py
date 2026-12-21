@@ -169,6 +169,21 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
             if data.get('label'):
                 step['label'] = data['label']
             step['rel'] = rel
+            # 2026-12-16：记录录制当时控件的**绝对像素宽度**。
+            #
+            # 为什么需要：控件几何可能随前序步骤改变的状态变化（典型是
+            # 导航轨折叠 shell.railToggle：折叠前 railNav.* 宽 184px，
+            # 折叠后 64px，中心点随之左移）。rel 是「录制那一刻的比例
+            # 值」，回放时若状态已变，中心点断言报「偏移超限」属于误导。
+            # 生成器据此在断言前先比宽度，给出「布局状态与录制不同」的
+            # 清晰理由（见 test/_ui_probe.dart 的 expectRelRect）。
+            rect = geo.get('rect') or {}
+            try:
+                wpx = float(rect['w'])
+                if wpx > 0:
+                    step['wpx'] = round(wpx, 1)
+            except (KeyError, TypeError, ValueError):
+                pass
             # 起始值：拖动判据要比对 value 是否变化，点击则用不上。
             if data.get('value') is not None:
                 step['valueFrom'] = data['value']
@@ -217,6 +232,30 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
             steps.append(step)
             last_id = cid
             last_ts = ts
+
+        elif action == 'scroll':
+            # 2026-12-16：滚动事件（DebugTrace.scroll）。滚动后所有控件的
+            # geo.rect 都是「滚动后的坐标」——回放时要先重现这个滚动，
+            # 否则后续 expectRelRect 会逐条错位那个滚动量。
+            sid_id = data.get('id') or ''
+            off = data.get('offset')
+            if sid_id and isinstance(off, (int, float)):
+                step = OrderedDict()
+                step['kind'] = 'scroll'
+                step['id'] = sid_id
+                step['offset'] = round(float(off), 1)
+                if isinstance(data.get('maxExtent'), (int, float)):
+                    step['maxExtent'] = round(float(data['maxExtent']), 1)
+                if data.get('axis'):
+                    step['axis'] = data['axis']
+                if isinstance(data.get('viewport'), dict):
+                    step['viewport'] = data['viewport']
+                if data.get('dpr') is not None:
+                    step['dpr'] = data['dpr']
+                steps.append(step)
+                stats['scrolls'] = stats.get('scrolls', 0) + 1
+                last_id = ''
+                last_ts = None
 
         elif action == 'session.header':
             # 会话头作为 env 记录，不进 steps。

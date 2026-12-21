@@ -268,7 +268,7 @@ else:
         if not drivers:
             print("SKIP（未检测到 ASIO 驱动）")
         else:
-            eng = EA.resolve_engine_lib()
+            eng = EA.require_engine_lib()
             # 不是所有枚举到的驱动都能用：例如 "DSD 转码器" 报
             # buffers-failed: driver has 0 input channels (<2) → rc=-4。
             # 逐个试，取第一个能起来的（与 smoke_asio_bridge.py 的口径一致）。

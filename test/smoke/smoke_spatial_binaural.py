@@ -21,7 +21,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 SR = 48000.0
 BLOCK = 512
 FAIL = []
@@ -46,7 +46,28 @@ dll.auradsp_set_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
 dll.auradsp_get_param.restype = ctypes.c_int
 dll.auradsp_get_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
                                   ctypes.c_void_p, ctypes.c_uint32]
+dll.auradsp_hrtf_load.argtypes = [ctypes.c_void_p,
+                                  ctypes.POINTER(ctypes.c_float),
+                                  ctypes.POINTER(ctypes.c_float),
+                                  ctypes.POINTER(ctypes.c_float),
+                                  ctypes.c_int, ctypes.c_int, ctypes.c_int]
+dll.auradsp_hrtf_clear.argtypes = [ctypes.c_void_p]
+dll.auradsp_hrtf_info.argtypes = [ctypes.c_void_p,
+                                  ctypes.POINTER(ctypes.c_int),
+                                  ctypes.POINTER(ctypes.c_int),
+                                  ctypes.POINTER(ctypes.c_int)]
 dll.auradsp_destroy.argtypes = [ctypes.c_void_p]
+
+
+def load_hrir(h, dirs, left, right, taps, rate=48000):
+    d = (ctypes.c_float * (len(dirs) * 2))(*dirs)
+    l = (ctypes.c_float * (len(left)))()
+    r = (ctypes.c_float * (len(right)))()
+    for i in range(len(left)):
+        l[i] = left[i]
+        r[i] = right[i]
+    return dll.auradsp_hrtf_load(
+        h, d, l, r, len(dirs) // 2, int(taps), int(rate))
 
 
 def i32(v):
@@ -57,7 +78,8 @@ def f32(v):
     return ctypes.c_float(v)
 
 
-def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0):
+def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0,
+         output=0, pitch=0.0, roll=0.0, dist=0.0, motion=1, speed=30.0):
     h = dll.auradsp_create(SR, BLOCK)
     assert h, 'create failed'
     dll.auradsp_set_param(h, b'channels.count', ctypes.byref(i32(ch)), 4)
@@ -68,6 +90,13 @@ def make(ch, binaural=1, head=0.0, mix=1.0, mode=0, autogain=0, room=0.0):
     dll.auradsp_set_param(h, b'spatial.mix', ctypes.byref(f32(mix)), 4)
     dll.auradsp_set_param(h, b'spatial.headazim', ctypes.byref(f32(head)), 4)
     dll.auradsp_set_param(h, b'spatial.autogain', ctypes.byref(i32(autogain)), 4)
+    dll.auradsp_set_param(h, b'spatial.output', ctypes.byref(i32(output)), 4)
+    dll.auradsp_set_param(h, b'spatial.headpitch', ctypes.byref(f32(pitch)), 4)
+    dll.auradsp_set_param(h, b'spatial.headroll', ctypes.byref(f32(roll)), 4)
+    dll.auradsp_set_param(h, b'spatial.distance', ctypes.byref(f32(dist)), 4)
+    dll.auradsp_set_param(h, b'spatial.motion', ctypes.byref(i32(motion)), 4)
+    dll.auradsp_set_param(h, b'spatial.motion_speed',
+                          ctypes.byref(f32(speed)), 4)
     return h
 
 
@@ -134,6 +163,67 @@ old = run_channel(6, 4, binaural=0, mode=1)
 check('binaural=0 keeps old discrete path',
       old[4] > 0.01 and old[0] < 1e-4 and old[1] < 1e-4,
       'FL=%.4f FR=%.4f SL=%.4f' % (old[0], old[1], old[4]))
+
+# 5b. BUG-S01：扬声器输出目标忽略 binaural 请求，保持物理多声道输出；
+# 耳机目标仍走双耳（FL/FR 输出、其余不单独输出）。
+spk = run_channel(6, 4, binaural=1, mode=1, output=2)
+check('speaker target ignores binaural (SL passthrough)',
+      spk[4] > 0.01 and spk[0] < 1e-4 and spk[1] < 1e-4,
+      'FL=%.4f FR=%.4f SL=%.4f' % (spk[0], spk[1], spk[4]))
+hp = run_channel(6, 4, binaural=1, mode=1, output=1)
+check('headphone target keeps binaural', hp[0] > 0.01 and
+      all(v < 1e-5 for v in hp[2:]))
+
+# 5c. Phase 1：双耳路径也消费俯仰/侧倾/距离。
+base_h = run_channel(6, 4, head=0.0)
+base_hi = run_channel(6, 4, head=0.0, freq=4600.0)
+pitch_h = run_channel(6, 4, head=0.0, pitch=45.0, freq=4600.0)
+check('binaural headpitch steers height cue (>2%)',
+      abs(pitch_h[0] - base_hi[0]) / max(pitch_h[0], base_hi[0], 1e-9) > 0.02,
+      'pitch=%.4f base=%.4f' % (pitch_h[0], base_hi[0]))
+roll_h = run_channel(6, 4, head=0.0, roll=40.0)
+check('binaural headroll tilts gains',
+      abs((roll_h[0] / max(roll_h[1], 1e-9)) -
+          (base_h[0] / max(base_h[1], 1e-9))) > 0.02)
+far_h = run_channel(6, 4, head=0.0, dist=0.8)
+check('binaural distance attenuates', far_h[0] < base_h[0] * 0.95,
+      'near=%.4f far=%.4f' % (base_h[0], far_h[0]))
+
+# 5d. Phase 3 声像运动：0=固定（headazim 无效）、1=头部跟随、2=引擎自转。
+_m0a = run_channel(6, 4, head=0.0, motion=0)
+_m0b = run_channel(6, 4, head=90.0, motion=0)
+check('motion=0 ignores headazim', _m0a == _m0b,
+      'head0=%.5f head90=%.5f' % (_m0a[0], _m0b[0]))
+_m1a = run_channel(6, 4, head=0.0, motion=1)
+_m1b = run_channel(6, 4, head=90.0, motion=1)
+check('motion=1 consumes headazim', abs(_m1a[0] - _m1b[0]) > 1e-3,
+      'head0=%.5f head90=%.5f' % (_m1a[0], _m1b[0]))
+def motion_ratio_range(speed, blocks=24):
+    hh = make(6, binaural=1, motion=2, speed=speed, room=0.0, mix=1.0)
+    ratios = []
+    n0 = 0
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 6))()
+        for i in range(BLOCK):
+            s = 0.25 * math.sin(2 * math.pi * 440.0 * (n0 + i) / SR)
+            buf[i * 6 + 4] = s
+        out = (ctypes.c_float * (BLOCK * 6))()
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        n0 += BLOCK
+        el = sum(out[i * 6] ** 2 for i in range(BLOCK))
+        er = sum(out[i * 6 + 1] ** 2 for i in range(BLOCK))
+        ratios.append(el / max(el + er, 1e-12))
+    dll.auradsp_destroy(hh)
+    return max(ratios) - min(ratios)
+
+
+_static_range = motion_ratio_range(0.0)
+_orbit_range = motion_ratio_range(180.0)
+check('motion=2 speed=0 stays static', _static_range < 0.03,
+      'range=%.4f' % _static_range)
+check('motion=2 180deg/s orbits (image changes over time)',
+      _orbit_range > _static_range * 2.0 and _orbit_range > 0.05,
+      'static=%.4f orbit=%.4f' % (_static_range, _orbit_range))
 
 # 6. 4ch / autogain 有限性
 quad = run_channel(4, 2)
@@ -272,6 +362,155 @@ average_ms, spatial_finite = spatial_runtime_and_high_rate_sweep()
 check('8ch 48k spatial chain averages <1ms', average_ms < 1.0,
       'average=%.4fms' % average_ms)
 check('192k full spatial parameter sweep stays finite', spatial_finite)
+
+# ---- Phase 2：用户 HRIR 导入（不依赖第三方数据，合成 impulse profile）----
+print("\n=== user HRIR import ===")
+
+
+def hrtf_impulse_handle(tap, dirs, left_taps, right_taps, taps=16):
+    h = make(6, binaural=1, room=0.0, mix=1.0)
+    rc = load_hrir(h, dirs, left_taps, right_taps, taps, SR)
+    check('hrtf_load accepted synthetic profile', rc == 0, 'rc=%d' % rc)
+    dll.auradsp_set_param(h, b'spatial.hrtf', ctypes.byref(i32(1)), 4)
+    return h
+
+
+def hrtf_first_nonzero(h, ch, idx, frames=BLOCK):
+    left, right = [], []
+    buf = (ctypes.c_float * (frames * ch))()
+    buf[idx] = 0.5
+    out = (ctypes.c_float * (frames * ch))()
+    dll.auradsp_process(h, buf, out, frames)
+    for i in range(frames):
+        left.append(out[i * ch + 0])
+        right.append(out[i * ch + 1])
+
+    def first(xs):
+        for i, v in enumerate(xs):
+            if abs(v) > 1e-5:
+                return i
+        return -1
+
+    return first(left), first(right)
+
+
+# C 中置方向：参数化路径首达在 0 采样；导入 tap10 后应整体延迟到 10。
+h_par = make(6, binaural=1, room=0.0, mix=1.0)
+p_l, p_r = hrtf_first_nonzero(h_par, 6, 2)
+dll.auradsp_destroy(h_par)
+taps = 16
+left = [0.0] * taps
+right = [0.0] * taps
+left[10] = 1.0
+right[10] = 1.0
+h_h = hrtf_impulse_handle(10, [0.0, 0.0], left, right, taps)
+h_l, h_r = hrtf_first_nonzero(h_h, 6, 2)
+check('parametric path first arrival at 0', p_l == 0 and p_r == 0,
+      'L=%d R=%d' % (p_l, p_r))
+check('imported HRIR replaces parametric delay (first arrival 10)',
+      h_l == 10 and h_r == 10, 'L=%d R=%d' % (h_l, h_r))
+
+# 方向选择：只有 -110 方向，L 有 impulse、R 全零；SL 必须只进左耳。
+dirs2 = [-110.0, 0.0]
+l2 = [0.0] * taps
+r2 = [0.0] * taps
+l2[2] = 1.0
+h_dir = hrtf_impulse_handle(2, dirs2, l2, r2, taps)
+
+
+def hrtf_channel_energy(h, ch, idx, frames=BLOCK * 8):
+    el = er = 0.0
+    buf = (ctypes.c_float * (frames * ch))()
+    buf[idx] = 0.5
+    out = (ctypes.c_float * (frames * ch))()
+    dll.auradsp_process(h, buf, out, frames)
+    for i in range(frames):
+        el += out[i * ch + 0] ** 2
+        er += out[i * ch + 1] ** 2
+    return el, er
+
+
+sl_l, sl_r = hrtf_channel_energy(h_dir, 6, 4)
+check('HRIR direction selection steers SL to left',
+      sl_l > sl_r * 2.0, 'L=%.3e R=%.3e' % (sl_l, sl_r))
+dll.auradsp_destroy(h_dir)
+
+# clear 在下一次 process 生效；之后回退参数化首达。
+dll.auradsp_hrtf_clear(h_h)
+h_l2, h_r2 = hrtf_first_nonzero(h_h, 6, 2)
+check('hrtf_clear falls back to parametric', h_l2 == 0 and h_r2 == 0,
+      'L=%d R=%d' % (h_l2, h_r2))
+dll.auradsp_destroy(h_h)
+
+h_bad = make(6, binaural=1)
+bad_rc = load_hrir(h_bad, [0.0, 0.0], [0.0] * 4, [0.0] * 4, 4)
+dll.auradsp_destroy(h_bad)
+check('hrtf_load rejects invalid taps', bad_rc != 0, 'rc=%d' % bad_rc)
+
+# ---- Phase 2 高度层 core：channels.layout=1（8ch 的 6/7 = TFL/TFR）----
+print("\n=== 5.1.2 height layout ===")
+
+
+def set_param_i(h, name, value):
+    return dll.auradsp_set_param(
+        h, name.encode(), ctypes.byref(i32(value)), 4)
+
+
+def height_energy(h, idx):
+    buf = (ctypes.c_float * (BLOCK * 8))()
+    out = (ctypes.c_float * (BLOCK * 8))()
+    buf[idx] = 0.5
+    dll.auradsp_process(h, buf, out, BLOCK)
+    el = er = 0.0
+    for i in range(BLOCK):
+        el += out[i * 8] ** 2
+        er += out[i * 8 + 1] ** 2
+    return el, er
+
+
+h512 = make(8, binaural=1, mode=1, room=0.0, mix=1.0)
+check('channels.layout=1 accepted with 8ch discrete',
+      set_param_i(h512, 'channels.layout', 1) == 0)
+tfl_l, tfl_r = height_energy(h512, 6)
+tfr_l, tfr_r = height_energy(h512, 7)
+check('5.1.2 TFL/TFR render to both ears',
+      tfl_l > 1e-6 and tfl_r > 1e-6 and tfr_l > 1e-6 and tfr_r > 1e-6,
+      'TFL=%.2e/%.2e TFR=%.2e/%.2e' % (tfl_l, tfl_r, tfr_l, tfr_r))
+dll.auradsp_destroy(h512)
+
+h6 = make(6, binaural=1, mode=1)
+check('channels.layout=1 rejected with 6ch',
+      set_param_i(h6, 'channels.layout', 1) != 0)
+dll.auradsp_destroy(h6)
+h_mx = make(8, binaural=1, mode=0)
+check('channels.layout=1 rejected in matrix mode',
+      set_param_i(h_mx, 'channels.layout', 1) != 0)
+dll.auradsp_destroy(h_mx)
+
+# HRIR 高度方向映射：布局 1 的 TFL(-30,+30) 应选 (0,+40) profile；
+# 布局 0 的 BL(-150,0) 应选 (-150,0) profile。
+def hrtf_height_choice(layout):
+    hh = make(8, binaural=1, mode=1, room=0.0, mix=1.0)
+    set_param_i(hh, 'channels.layout', layout)
+    taps2 = 16
+    dirs = [0.0, 40.0, -150.0, 0.0]
+    ll = [0.0] * (2 * taps2)
+    rr = [0.0] * (2 * taps2)
+    ll[2] = 1.0
+    rr[taps2 + 2] = 1.0
+    load_hrir(hh, dirs, ll, rr, taps2, SR)
+    set_param_i(hh, 'spatial.hrtf', 1)
+    el, er = height_energy(hh, 6)
+    dll.auradsp_destroy(hh)
+    return el, er
+
+
+h512_l, h512_r = hrtf_height_choice(1)
+hlegacy_l, hlegacy_r = hrtf_height_choice(0)
+check('HRIR picks height direction for 5.1.2 TFL',
+      h512_l > h512_r * 2.0, 'L=%.2e R=%.2e' % (h512_l, h512_r))
+check('legacy 7.1 keeps BL direction',
+      hlegacy_r > hlegacy_l * 2.0, 'L=%.2e R=%.2e' % (hlegacy_l, hlegacy_r))
 
 print('\n' + ('SPATIAL BINAURAL FAILURES: ' + str(FAIL) if FAIL
              else 'spatial binaural: all checks passed'))

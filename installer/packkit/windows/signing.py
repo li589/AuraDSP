@@ -365,7 +365,7 @@ def _resolve_signtool(raw: str) -> str:
       2. `raw` 若本身是可用路径 / 能在 PATH 找到
       3. Windows Kits 根目录下按版本扫描（toolchain 登记为空时的兜底）
 
-    第 3 步原来硬编码 `C:\\Program Files (x86)\\Windows Kits`，换 SDK 安装
+    第 3 步原来硬编码 `Windows Kits 安装目录`，换 SDK 安装
     位置或非系统盘时就断；现在根目录也优先取 toolchain 的
     sdk.windows_sdk_root / 环境变量 WindowsSdkDir。
     """
@@ -402,7 +402,10 @@ def _resolve_signtool(raw: str) -> str:
     env_root = os.environ.get("WindowsSdkDir")
     if env_root:
         roots.append(Path(env_root))
-    roots.append(Path(r"C:\Program Files (x86)\Windows Kits\10"))
+    # 兜底：%ProgramFiles(x86)% 下的默认安装位置（不写死盘符与版本目录）
+    pf86 = os.environ.get("ProgramFiles(x86)") or os.environ.get("ProgramFiles")
+    if pf86:
+        roots.append(Path(pf86) / "Windows Kits" / "10")
 
     for root in roots:
         base = root if root.name == "10" else root / "10"

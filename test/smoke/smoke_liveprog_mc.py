@@ -6,7 +6,8 @@ import ctypes, sys
 
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from engine_artifact import engine_lib_path as _elp  # noqa: E402
+# C3（2026-12-20）：缺引擎产物 → 整脚本 SKIP(rc=2)
+from engine_artifact import require_engine_lib as _elp  # noqa: E402
 
 dll = ctypes.CDLL(_elp())
 dll.auradsp_create.restype = ctypes.c_void_p

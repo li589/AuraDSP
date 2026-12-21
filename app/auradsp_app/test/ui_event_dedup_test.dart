@@ -213,10 +213,11 @@ void main() {
           _guardMsg('arbmag.string', 'second problem'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      // 第一个还在 4s 展示期内，第二个进入队列（不丢不吞）
+      // 第一个还在展示期内（UX-SHELL-35：warning 级 6s），第二个
+      // 进入队列（不丢不吞）
       expect(find.byType(SnackBar), findsOneWidget);
-      // 逐帧推进：第一个到期退场后，第二个接着显示
-      for (var i = 0; i < 12; i++) {
+      // 逐帧推进：第一个到期退场后，第二个接着显示（6s+退场动画）
+      for (var i = 0; i < 16; i++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
       expect(find.text('second problem'), findsOneWidget);

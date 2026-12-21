@@ -98,9 +98,20 @@ abstract final class ParamId {
   static const spatialMix = 'spatial.mix';
   static const spatialElevation = 'spatial.elevation';
   static const spatialBinaural = 'spatial.binaural';
+  /// 输出目标：0=auto（旧行为）、1=耳机、2=扬声器。
+  static const spatialOutput = 'spatial.output';
   // 头跟预留（Phase 2 stub：引擎只存取，DSP 不消费，无 UI）
   static const spatialHeadAzim = 'spatial.headazim';
   static const spatialHeadTrack = 'spatial.headtrack';
+  // Phase 1：头部 6DoF 俯仰/侧倾与虚拟源距离。
+  static const spatialHeadPitch = 'spatial.headpitch';
+  static const spatialHeadRoll = 'spatial.headroll';
+  static const spatialDistance = 'spatial.distance';
+  static const spatialLateSend = 'spatial.late_send';
+  static const spatialHrtf = 'spatial.hrtf';
+  static const channelsLayout = 'channels.layout';
+  static const spatialMotion = 'spatial.motion';
+  static const spatialMotionSpeed = 'spatial.motion_speed';
   // 激励器
   static const exciterEnable = 'exciter.enable';
   static const exciterAmount = 'exciter.amount';
@@ -126,6 +137,7 @@ abstract final class ParamId {
   static const deesserEnable = 'deesser.enable';
   static const deesserFreq = 'deesser.freq';
   static const deesserAmount = 'deesser.amount';
+  static const deesserChannels = 'deesser.channels';
   // 全参数动态EQ（3 段 Low shelf / Mid bell / High shelf）
   static const dyneqEnable = 'dyneq.enable';
   static const dyneqAttack = 'dyneq.attack';
@@ -173,6 +185,11 @@ abstract final class ParamId {
   static const compTfresolution = 'comp.tfresolution';
   static const compThreshold = 'comp.threshold';
   static const compRatio = 'comp.ratio';
+  static const compKnee = 'comp.knee';
+  static const compMix = 'comp.mix';
+  static const compAttack = 'comp.attack';
+  static const compRelease = 'comp.release';
+  static const compScHpf = 'comp.sc_hpf';
   static const compFreq1 = 'comp.freq1';
   static const compFreq2 = 'comp.freq2';
   static const compFreq3 = 'comp.freq3';
@@ -490,6 +507,31 @@ final class AuraDspLib {
               NativeFunction<
                   Void Function(Pointer<Void>, Pointer<Float>, Pointer<Float>,
                       Int32)>>('auradsp_process')
+          .asFunction();
+
+  /// Phase 2：用户 HRIR 上传/清除/查询（控制线程）。
+  late final int Function(Pointer<Void>, Pointer<Float>, Pointer<Float>,
+              Pointer<Float>, int, int, int)
+      hrtfLoad = dylib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>, Pointer<Float>,
+                      Pointer<Float>, Pointer<Float>, Int32, Int32, Int32)>>(
+            'auradsp_hrtf_load')
+          .asFunction();
+
+  late final int Function(Pointer<Void>) hrtfClear = dylib
+      .lookup<NativeFunction<Int32 Function(Pointer<Void>)>>(
+        'auradsp_hrtf_clear')
+      .asFunction();
+
+  late final int Function(Pointer<Void>, Pointer<Int32>, Pointer<Int32>,
+              Pointer<Int32>)
+      hrtfInfo = dylib
+          .lookup<
+              NativeFunction<
+                  Int32 Function(Pointer<Void>, Pointer<Int32>,
+                      Pointer<Int32>, Pointer<Int32>)>>('auradsp_hrtf_info')
           .asFunction();
 
   /// 共享 channel_map.h 的宿主重映射；禁止在 Dart 另抄声道布局表。

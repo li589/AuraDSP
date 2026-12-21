@@ -61,7 +61,7 @@ class _BassCard extends StatelessWidget {
           const SizedBox(height: AuraSpace.sm),
           Text(
             l.flfrOnlyHint,
-            style: captionOf(p, color: p.textDim).copyWith(fontSize: 10),
+            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11.5),
           ),
         ],
       ),
@@ -78,7 +78,8 @@ class _BassAdvanced extends StatelessWidget {
     final l = l10nOf(context);
     final m = model;
     return AdvancedSection(
-      summary: '${m.bassCutoff.toStringAsFixed(0)} Hz · AGC: ${m.bassAutoGain ? "ON" : "OFF"} · ${(m.bassOutputGain >= 0 ? "+" : "")}${m.bassOutputGain.toStringAsFixed(1)} dB',
+              traceId: 'bass.advanced',
+      summary: '${_fxFreq(m.bassCutoff)} · ${_fxAgc(l, m.bassAutoGain)} · ${_fxDb(m.bassOutputGain)}',
       builder: (context) => Column(
         children: [
           ParamSlider(

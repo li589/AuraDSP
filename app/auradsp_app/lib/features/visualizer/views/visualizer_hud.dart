@@ -3,12 +3,12 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/design.dart';
+import '../../../l10n/gen/app_localizations.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui_helpers.dart';
 import '../models/visualizer_types.dart';
 import '../plugins/milkdrop_library.dart';
 import '../plugins/milkdrop_preset.dart';
-import '../plugins/milkdrop_roots.dart';
 import 'visualizer_hud_buttons.dart';
 
 /// 视效舞台悬浮控制岛 (Floating HUD Dock)
@@ -32,6 +32,11 @@ class VisualizerHud extends StatefulWidget {
   final VoidCallback? onPrevPreset;
   final VoidCallback? onNextPreset;
 
+  /// 模式菜单开合（页面级受控，UX-VIZ-01/02/08）：返回键、点外关闭、
+  /// 底栏隐退暂停都由页面/舞台协调，HUD 不再自持一份。
+  final bool menuOpen;
+  final ValueChanged<bool>? onMenuOpenChanged;
+
   const VisualizerHud({
     super.key,
     required this.config,
@@ -47,6 +52,8 @@ class VisualizerHud extends StatefulWidget {
     this.onSelectMilkdropPreset,
     this.onPrevPreset,
     this.onNextPreset,
+    this.menuOpen = false,
+    this.onMenuOpenChanged,
   });
 
   @override
@@ -54,8 +61,23 @@ class VisualizerHud extends StatefulWidget {
 }
 
 class _VisualizerHudState extends State<VisualizerHud> {
-  bool _menuOpen = false;
   int _categoryTab = 0;
+
+  /// 非受控回退：页面未接 onMenuOpenChanged 时 HUD 自持开合
+  /// （单独使用/测试直挂仍可开菜单）；页面接线后以 widget.menuOpen 为准。
+  bool? _internalMenuOpen;
+
+  bool get _menuOpen => widget.onMenuOpenChanged == null
+      ? (_internalMenuOpen ?? widget.menuOpen)
+      : widget.menuOpen;
+
+  void _setMenuOpen(bool open) {
+    if (widget.onMenuOpenChanged == null) {
+      setState(() => _internalMenuOpen = open);
+    } else {
+      widget.onMenuOpenChanged!.call(open);
+    }
+  }
 
   /// MilkDrop 二级列表当前进入的分类键；null = 显示分类列表。
   /// 键由「来源 + 分类名」组成，避免直接导入的 Common 文件分类与
@@ -65,9 +87,11 @@ class _VisualizerHudState extends State<VisualizerHud> {
   @override
   void didUpdateWidget(VisualizerHud oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 当底栏自动隐退时，模式菜单同步自动收起
+    // 菜单打开期间舞台暂停底栏隐退（UX-VIZ-02），正常路径不会出现
+    // 「不可见且菜单开」；但外部强制隐藏时仍须关菜单，避免透明菜单
+    // 残留在树上拦截/被读屏发现。
     if (!widget.visible && _menuOpen) {
-      _menuOpen = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _closeMenu());
     }
     // 预设库变化后当前分类可能已消失（换了导入目录/清了单文件），
     // 回到分类列表而不是停在空白二级页。
@@ -78,17 +102,18 @@ class _VisualizerHudState extends State<VisualizerHud> {
   }
 
   void _toggleMenu() {
-    setState(() {
-      _menuOpen = !_menuOpen;
-      if (_menuOpen) {
+    final open = !_menuOpen;
+    if (open) {
+      setState(() {
         _categoryTab = widget.config.style == VisualizerStyle.projectM ? 1 : 0;
         _milkdropGroupKey = null;
-      }
-    });
+      });
+    }
+    _setMenuOpen(open);
   }
 
   void _closeMenu() {
-    if (_menuOpen) setState(() => _menuOpen = false);
+    if (_menuOpen) _setMenuOpen(false);
   }
 
   String? get _activeMilkdropPresetName {
@@ -118,12 +143,12 @@ class _VisualizerHudState extends State<VisualizerHud> {
         () => _MilkdropGroup(
           key: key,
           // 空分类只属于内置声明项兜底：不得伪装成 Common（Common 仅
-          // 表示「直接导入的单文件」，2026-12-06 用户裁定）。
-          label: category.isEmpty
-              ? MilkdropRoots.builtinLabel
-              : (preset.isLooseFile
-                    ? category
-                    : MilkdropLibrary.prettyFolderLabel(category)),
+          // 表示「直接导入的单文件」，2026-12-06 用户裁定）。显示名在
+          // 呈现层走 l10n（UX-VIZ-11），此处只存原始分类。
+          category: category,
+          label: preset.isLooseFile
+              ? category
+              : MilkdropLibrary.prettyFolderLabel(category),
           loose: preset.isLooseFile,
         ),
       );
@@ -168,12 +193,37 @@ class _VisualizerHudState extends State<VisualizerHud> {
     }
     if (active == null) {
       // 一级菜单（分类列表）：当前预设所属的分类要加底色——与二级菜单
-      // 的选中态同口径（2026-12-16 业主裁定）。
-      final currentKey = _milkdropGroupKey;
+      // 的选中态同口径（2026-12-16 业主裁定）。UX-VIZ-03：按当前预设
+      // 反查所属分类，导航键 _milkdropGroupKey 在一级列表恒为 null，
+      // 拿它比对高亮永远不亮。
+      String? currentKey;
+      if (widget.config.style == VisualizerStyle.projectM) {
+        final path = widget.config.milkdropPresetPath;
+        final presets = widget.milkdropPresets ?? const <MilkdropPreset>[];
+        MilkdropPreset? current;
+        if (path != null && path.isNotEmpty) {
+          for (final p in presets) {
+            if (p.matchesReference(path)) {
+              current = p;
+              break;
+            }
+          }
+        } else if (presets.isNotEmpty) {
+          current = presets.first;
+        }
+        if (current != null) {
+          for (final group in groups) {
+            if (group.presets.contains(current)) {
+              currentKey = group.key;
+              break;
+            }
+          }
+        }
+      }
       return [
         for (final group in groups)
           MilkdropCategoryMenuItem(
-            label: group.label,
+            label: group.displayLabel(l10nOf(context)),
             count: group.presets.length,
             loose: group.loose,
             isSelected: group.key == currentKey,
@@ -200,7 +250,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  active.label,
+                  active.displayLabel(l10nOf(context)),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -254,7 +304,19 @@ class _VisualizerHudState extends State<VisualizerHud> {
         curve: Curves.easeOutCubic,
         child: IgnorePointer(
           ignoring: !widget.visible,
-          child: Column(
+          child: LayoutBuilder(
+            builder: (context, hudConstraints) {
+              // 菜单高上限同时受舞台可用高约束：底栏触屏抬高后，
+              // 仅按屏高比例取高会在矮舞台溢出（UX 整合复跑实证）。
+              final screenH = MediaQuery.sizeOf(context).height;
+              final fracCap = screenH * (screenH < 500 ? 0.7 : 0.44);
+              final menuCap = hudConstraints.hasBoundedHeight
+                  ? math.min(
+                      fracCap,
+                      math.max(96.0, hudConstraints.maxHeight - 176),
+                    )
+                  : fracCap;
+              return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -273,13 +335,19 @@ class _VisualizerHudState extends State<VisualizerHud> {
                     child: FadeTransition(opacity: animation, child: child),
                   ),
                   child: _menuOpen
-                      ? Padding(
+                      ? GestureDetector(
                           key: const ValueKey('visualizer-style-menu'),
+                          behavior: HitTestBehavior.opaque,
+                          // L-20（2026-12-21）：菜单面板吸收手势——点菜单空白
+                          // 不再穿透到舞台 GestureDetector（那会顺手关菜单）。
+                          onTap: () {},
+                          child: Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
-                              maxHeight:
-                                  MediaQuery.sizeOf(context).height * 0.44,
+                              // UX-VIZ-10：横屏矮高时 44% 只剩 1-2 行，
+                              // 矮屏放宽到 70%（Flexible 仍兜底不溢出）。
+                              maxHeight: menuCap,
                             ),
                             child: _GlassSurface(
                               borderRadius: BorderRadius.circular(
@@ -429,16 +497,8 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                         ),
                                         child: Row(
                                           children: [
-                                            // ◀ 上一个（2026-12-16 业主裁定）：
-                                            // MilkDrop 页跨分类循环；原生页在
-                                            // VisualizerStyle 内循环。绝不跨库。
-                                            VisualizerStepButton(
-                                              icon: Icons.chevron_left_rounded,
-                                              tooltip:
-                                                  l.visualizerPrevPreset,
-                                              onPressed: widget.onPrevPreset,
-                                            ),
-                                            const SizedBox(width: 4),
+                                            // 上一/下一已常驻主底栏，预设面板内
+                                            // 不再重复放置步进按钮。
                                             Expanded(
                                               child: OutlinedButton.icon(
                                                 icon: const Icon(
@@ -510,14 +570,6 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                                 },
                                               ),
                                             ),
-                                            const SizedBox(width: 4),
-                                            // ▶ 下一个
-                                            VisualizerStepButton(
-                                              icon: Icons.chevron_right_rounded,
-                                              tooltip:
-                                                  l.visualizerNextPreset,
-                                              onPressed: widget.onNextPreset,
-                                            ),
                                           ],
                                         ),
                                       ),
@@ -526,7 +578,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                               ),
                             ),
                           ),
-                        )
+                        ))
                       : const SizedBox.shrink(
                           key: ValueKey('visualizer-style-menu-closed'),
                         ),
@@ -570,12 +622,27 @@ class _VisualizerHudState extends State<VisualizerHud> {
                         color: p.hairline,
                       );
                       final items = <Widget>[
+                        // ◀ ▶ 常驻步进（UX-VIZ-16）：原生/MilkDrop
+                        // 都可不打开菜单连切，作用域仍是当前库不跨库；
+                        // 预设面板内不再重复放置步进。
+                        VisualizerStepButton(
+                          icon: Icons.chevron_left_rounded,
+                          tooltip: l.visualizerPrevPreset,
+                          onPressed: widget.onPrevPreset,
+                        ),
+                        const SizedBox(width: 4),
                         // 模式下拉激活按钮
                         VisualizerStyleDropdownButton(
                           selectedStyle: widget.config.style,
                           activeMilkdropPresetName: _activeMilkdropPresetName,
                           isOpen: _menuOpen,
                           onTap: _toggleMenu,
+                        ),
+                        const SizedBox(width: 4),
+                        VisualizerStepButton(
+                          icon: Icons.chevron_right_rounded,
+                          tooltip: l.visualizerNextPreset,
+                          onPressed: widget.onNextPreset,
                         ),
                         if (!compact) sep,
                         // 歌词显示开关
@@ -605,13 +672,15 @@ class _VisualizerHudState extends State<VisualizerHud> {
                         // 不点选中色，只用图标表达当前档位（2026-12-04 user 裁定）。
                         VisualizerActionButton(
                           icon: widget.displayMode.icon,
+                          // UX-VIZ-14：图标按 user 裁定表当前档，tooltip
+                          // 同时说清点击将进入的下一档，消除反语义猜测。
                           tooltip: switch (widget.displayMode) {
                             VisualizerDisplayMode.restore =>
-                              l.visualizerDisplayRestoreTip,
+                              '${l.visualizerDisplayRestoreTip} · ${l.vizDisplayGoStage}',
                             VisualizerDisplayMode.stage =>
-                              l.visualizerDisplayStageTip,
+                              '${l.visualizerDisplayStageTip} · ${l.vizDisplayGoImmersive}',
                             VisualizerDisplayMode.immersive =>
-                              l.visualizerDisplayImmersiveTip,
+                              '${l.visualizerDisplayImmersiveTip} · ${l.vizDisplayGoRestore}',
                           },
                           onTap: () {
                             _closeMenu();
@@ -646,6 +715,8 @@ class _VisualizerHudState extends State<VisualizerHud> {
                 ),
               ),
             ],
+              );
+            },
           ),
         ),
       ),
@@ -655,12 +726,28 @@ class _VisualizerHudState extends State<VisualizerHud> {
 
 /// 底栏 MilkDrop 页的一个分类组（一级列表项）。
 class _MilkdropGroup {
-  _MilkdropGroup({required this.key, required this.label, required this.loose});
+  _MilkdropGroup({
+    required this.key,
+    required this.category,
+    required this.label,
+    required this.loose,
+  });
 
   /// 分组键：`file:` 前缀 = 直接导入的单文件 Common，`dir:` = 文件夹分类。
   final String key;
+
+  /// 原始分类名（空 = 内置兜底声明项）。
+  final String category;
+
+  /// 文件夹分类的显示名（真实文件夹名，不本地化）。
   final String label;
   final bool loose;
+
+  /// 呈现层显示名：内置兜底与直接导入走 l10n（UX-VIZ-11），
+  /// 真实文件夹名原样显示。
+  String displayLabel(AppLocalizations l) => category.isEmpty
+      ? l.visualizerMilkdropPresetBuiltin
+      : (loose ? l.vizMilkdropLooseCategory : label);
   final List<MilkdropPreset> presets = <MilkdropPreset>[];
 }
 

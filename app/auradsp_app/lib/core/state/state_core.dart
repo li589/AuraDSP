@@ -25,6 +25,12 @@ extension StateCore on AppModel {
         'len': (m['text'] as String?)?.length ?? 0,
       });
     }
+    if (_testing &&
+        (m['cmd'] == 'source' ||
+            m['cmd'] == 'sourcepause' ||
+            m['cmd'] == 'sourceseek')) {
+      sentSourceCommandsForTesting.add(Map<String, dynamic>.from(m));
+    }
     // 调试总线：所有真正发往音频 isolate 的命令都留痕。setParam 单独成类，
     // 便于和 state_events 的 paramResult 回执按 id 对齐；长文本已截断。
     final cmd = m['cmd'];
@@ -156,17 +162,17 @@ extension StateCore on AppModel {
     if (id == 'channels.mode') {
       // X-8：引擎 channels.mode 仅接受 0..1，下发前先 clamp，防非法值下发与淤积
       v = v.clamp(0, 1);
+      // 布局恒为 0（5.1.2 已移除）：任何入口（含 UI 分段控件直接 setInt）
+      // 都不得让 layout 停在非 0，否则会留下 UI 与引擎的布局分叉。
+      if (channelsLayout != 0) {
+        setChannelsLayout(0);
+      }
     } else if (id == 'channels.countMode') {
       v = v.clamp(0, 1);
     }
     _mirror(id, v.toDouble());
     _markSent(id);
     _notifyUi();
-    if (id == 'gate.enable' && v == 0) {
-      if (deesserOn) {
-        setDeesserEnabled(false);
-      }
-    }
     send({'cmd': 'setParam', 'id': id, 'value': v, 'isFloat': false});
     scheduleAutoSave();
   }
@@ -216,8 +222,7 @@ extension StateCore on AppModel {
     if (modeCaps.fileEffects) return false;
     if (!kApoFileEffectEnables.contains(id)) return false;
     postNotice(
-      '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
-      '模式下不可用',
+      l10n.noticeFileEffectUnavailableApo,
       level: NoticeLevel.warning,
     );
     return true;
@@ -229,8 +234,7 @@ extension StateCore on AppModel {
         kApoFileEffectEnables.contains(spec.id) &&
         (value == true || (value is num && value != 0))) {
       postNotice(
-        '该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO '
-        '模式下不可用',
+        l10n.noticeFileEffectUnavailableApo,
         level: NoticeLevel.warning,
       );
       if (notify) _notifyUi();
@@ -348,9 +352,10 @@ extension StateCore on AppModel {
   bool isReplayedOnReady(String id, {required bool autoRestoreSession}) {
     if (id == 'channels.count' ||
         id == 'channels.upmix_fill' ||
-        id == 'channels.countMode') {
+        id == 'channels.countMode' ||
+        id == 'channels.layout') {
       // 自动恢复关闭时 ready 不调用 replaySessionToEngine；若仍跳过，
-      // 这三项在启动窗口内的手动修改就没有任何补发路径。
+      // 这些项在启动窗口内的手动修改就没有任何补发路径。
       return autoRestoreSession;
     }
     return id.startsWith('viz.');
@@ -569,12 +574,49 @@ extension StateCore on AppModel {
           spatialBinaural = v != 0;
           break;
         }
+        if (id == ParamId.spatialOutput) {
+          spatialOutput = v.toInt().clamp(0, 2);
+          break;
+        }
         if (id == ParamId.spatialHeadAzim) {
           spatialHeadAzim = v;
           break;
         }
         if (id == ParamId.spatialHeadTrack) {
           spatialHeadTrack = v != 0;
+          break;
+        }
+        if (id == ParamId.spatialHeadPitch) {
+          spatialHeadPitch = v;
+          break;
+        }
+        if (id == ParamId.spatialHeadRoll) {
+          spatialHeadRoll = v;
+          break;
+        }
+        if (id == ParamId.spatialDistance) {
+          spatialDistance = v;
+          break;
+        }
+        if (id == ParamId.spatialLateSend) {
+          spatialLateSend = v;
+          break;
+        }
+        if (id == ParamId.spatialHrtf) {
+          spatialHrtf = v != 0;
+          break;
+        }
+        if (id == ParamId.spatialMotion) {
+          spatialMotion = v.toInt().clamp(0, 2);
+          break;
+        }
+        if (id == ParamId.spatialMotionSpeed) {
+          spatialMotionSpeed = v;
+          break;
+        }
+        if (id == ParamId.channelsLayout) {
+          // 5.1.2 已移除：任何写入都归一到 legacy 7.1。
+          channelsLayout = 0;
           break;
         }
         if (id == ParamId.exciterEnable) {
@@ -902,6 +944,26 @@ extension StateCore on AppModel {
           compRatio = v;
           break;
         }
+        if (id == ParamId.compKnee) {
+          compKnee = v;
+          break;
+        }
+        if (id == ParamId.compMix) {
+          compMix = v;
+          break;
+        }
+        if (id == ParamId.compAttack) {
+          compAttack = v;
+          break;
+        }
+        if (id == ParamId.compRelease) {
+          compRelease = v;
+          break;
+        }
+        if (id == ParamId.compScHpf) {
+          compScHpf = v;
+          break;
+        }
         if (id.startsWith('comp.freq')) {
           final idx = int.tryParse(id.replaceFirst('comp.freq', ''));
           if (idx != null && idx >= 1 && idx <= 7) {
@@ -1022,6 +1084,9 @@ extension StateCore on AppModel {
 
   void _restartIsolate() {
     _advanceVizGeneration();
+    // 立即作废旧 isolate 的 source 回执；不能等到 ready 再递增，否则
+    // 停止/重启等待窗口里的旧失败仍可能回滚当前主状态。
+    _sourceReqId++;
     final token = ++_restartToken;
     unawaited(_restartIsolateAsync(token));
   }
@@ -1042,7 +1107,7 @@ extension StateCore on AppModel {
       if (_disposed || token != _restartToken) return;
       captureOn = false;
       _setBypass(true);
-      postNotice('引擎已重启，系统音频处理已停止，请重新开启', level: NoticeLevel.warning);
+      postNotice(l10n.noticeEngineRestarted, level: NoticeLevel.warning);
     }
     // R8：spawn 可能尚在途（首启或连接期重启）。先等它落定再决定停谁——
     // 旧实现此时读到 _iso==null 就直接再 spawn，迟到的首实例从此无人回收，
@@ -1152,7 +1217,7 @@ extension StateCore on AppModel {
     // 扑下合成模式仍为 vaio、拦截落空）。
     if (kind != 'stop' && asioInChain) {
       postNotice(
-        'ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入',
+        l10n.noticeAsioTestSignalInvalid,
         level: NoticeLevel.warning,
       );
       return;
@@ -1165,6 +1230,7 @@ extension StateCore on AppModel {
     }
     // 停止/换源与后端切换同口径：source 命令携带新代际，isolate 在
     // 拆装源时同步更新；旧泵已经入队的迟到帧不得恢复频谱、PCM 或电平。
+    final requestId = ++_sourceReqId;
     sourceKind = kind == 'stop' ? '' : kind;
     // 文件源记住扩展名（isolate 侧按扩展名选解码器）。
     // 第四十四轮 S4：路径跨源保留——切到波形源/停止不卸载
@@ -1185,6 +1251,7 @@ extension StateCore on AppModel {
       'cmd': 'source',
       'kind': kind,
       'path': path,
+      'sourceReqId': requestId,
       if (kind == 'tone') 'wave': waveShape,
       if (kind == 'tone') 'freq': waveFreq,
       if (kind == 'tone') 'sweep': waveSweep,
@@ -1246,7 +1313,7 @@ extension StateCore on AppModel {
       sourceKind = '';
       playing = false;
       _notifyUi();
-      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning);
     }
   }
 
@@ -1257,7 +1324,7 @@ extension StateCore on AppModel {
       sourceKind = '';
       playing = false;
       _notifyUi();
-      postNotice('Android 试听启动失败：$err', level: NoticeLevel.warning);
+      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning);
       return;
     }
     _startAndroidTestPoll();
@@ -1390,7 +1457,11 @@ extension StateCore on AppModel {
       unawaited(testSource.setPaused(paused));
       if (!paused) _startAndroidTestPoll();
     } else {
-      send({'cmd': 'sourcepause', 'paused': paused});
+      send({
+        'cmd': 'sourcepause',
+        'paused': paused,
+        'sourceReqId': _sourceReqId,
+      });
     }
     _notifyUi();
   }
@@ -1403,7 +1474,11 @@ extension StateCore on AppModel {
       unawaited(testSource.seek(sourcePosRatio));
       return;
     }
-    send({'cmd': 'sourceseek', 'ratio': sourcePosRatio});
+    send({
+      'cmd': 'sourceseek',
+      'ratio': sourcePosRatio,
+      'sourceReqId': _sourceReqId,
+    });
     _notifyUi();
   }
 
@@ -1481,6 +1556,14 @@ extension StateCore on AppModel {
     _applyChannelsCount(count, syncAsioRegistry: true);
     // 注册表写失败时上一步整体不动（数值保持旧值）：档位已切，照旧落盘。
     if (channelsCount != count) ConfigManager.save(config);
+  }
+
+  /// 8ch 声道布局：只支持 legacy 7.1。5.1.2 天空声道已移除，本入口保留
+  /// 仅为 `channels.layout` 的 ParamSpec setter 兼容——实参被忽略，
+  /// 顺带把引擎侧可能残留的旧布局压回 0。
+  void setChannelsLayout(int layout) {
+    channelsLayout = 0;
+    setInt(ParamId.channelsLayout, 0);
   }
 
   /// 声道宽度唯一写入口：虚拟 ASIO 档位与手动工作声道共用同一套

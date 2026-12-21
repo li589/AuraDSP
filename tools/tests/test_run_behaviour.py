@@ -198,5 +198,111 @@ class ResolveErrors(unittest.TestCase):
         self.assertIsNone(run.find(reg, "no-such-tool-name"))
 
 
+class GroupDispatch(unittest.TestCase):
+    """复核 2026-12-17：gate 的 check_args 与 test <name> 分派必须生效。
+
+    这两条是「门禁自欺」的根因：gate all 曾以生成模式跑 engine-map（写盘、
+    永不判红），test smoke 曾被短路成工具单测。这里用替身捕获真实调用参数。
+    """
+
+    def setUp(self):
+        self._orig = (run.run_tool, run.run_tool_tests, run.check_requirements)
+        self.calls = []
+
+    def tearDown(self):
+        run.run_tool, run.run_tool_tests, run.check_requirements = self._orig
+
+    def _install(self):
+        def fake(tool, extra, log=False, quiet=False):
+            self.calls.append((tool["name"], list(extra)))
+            return (0, 0.0)
+        run.run_tool = fake
+        run.check_requirements = lambda t: True
+
+    def test_gate_check_args_forwarded(self):
+        self._install()
+        reg = {"tools": [
+            {"name": "engine-map", "path": "gates/gen_engine_map.py",
+             "group": "gate", "check_args": ["--check"], "desc": "map",
+             "platforms": [run.PLATFORM]},
+            {"name": "plain", "path": "x", "group": "gate", "desc": "plain",
+             "platforms": [run.PLATFORM]},
+        ]}
+        self.assertEqual(run.cmd_group(reg, "gate", ["all"]), 0)
+        self.assertEqual(self.calls,
+                         [("engine-map", ["--check"]), ("plain", [])],
+                         "gate 组必须把 check_args 原样转发，否则生成型门禁会写盘")
+
+    def test_gate_single_target_injects_check_args(self):
+        """RV18-TLS-05：gate <name> 无参注入 check_args，显式传参不覆盖。"""
+        self._install()
+        reg = {"tools": [
+            {"name": "engine-map", "path": "gates/gen_engine_map.py",
+             "group": "gate", "check_args": ["--check"], "desc": "map",
+             "platforms": [run.PLATFORM]},
+        ]}
+        self.assertEqual(run.cmd_group(reg, "gate", ["engine-map"]), 0)
+        self.assertEqual(self.calls, [("engine-map", ["--check"])])
+        self.calls.clear()
+        self.assertEqual(
+            run.cmd_group(reg, "gate", ["engine-map", "--write"]), 0)
+        self.assertEqual(self.calls, [("engine-map", ["--write"])])
+
+    def test_direct_gate_target_injects_check_args(self):
+        """2026-12-19：`run.py <gate 工具名>` 无参直接调用同样注入 check_args。
+
+        此前只有 `gate <name>` 路径注入；直接调用走生成分支写盘并返回 0
+        （param-contract-fresh 接入 J1 时实测：fixture 被就地重生）。
+        """
+        self._install()
+        reg = {"tools": [
+            {"name": "engine-map", "path": "gates/gen_engine_map.py",
+             "group": "gate", "check_args": ["--check"], "desc": "map",
+             "platforms": [run.PLATFORM]},
+        ]}
+        orig_argv, orig_load = sys.argv, run.load_registry
+        try:
+            run.load_registry = lambda: reg
+            sys.argv = ["run.py", "engine-map"]
+            self.assertEqual(run.main(), 0)
+            self.assertEqual(
+                self.calls, [("engine-map", ["--check"])],
+                "直接调用 gate 工具不注入 check_args 会写盘且永不判红")
+            self.calls.clear()
+            sys.argv = ["run.py", "engine-map", "--write"]
+            self.assertEqual(run.main(), 0)
+            self.assertEqual(self.calls, [("engine-map", ["--write"])])
+        finally:
+            sys.argv, run.load_registry = orig_argv, orig_load
+
+    def test_test_group_dispatches_named_tool(self):
+        self._install()
+        reg = {"tools": [
+            {"name": "dart-tests", "path": "gates/run_dart_tests.py",
+             "group": "test", "desc": "dart", "platforms": [run.PLATFORM]},
+        ]}
+        self.assertEqual(run.cmd_group(reg, "test", ["dart-tests"]), 0)
+        self.assertEqual(self.calls, [("dart-tests", [])],
+                         "test <name> 必须分派到对应注册项，不能静默跑工具单测")
+
+    def test_test_group_tools_still_runs_unittests(self):
+        self._install()
+        ran = []
+        run.run_tool_tests = lambda: (ran.append(True) or 0)
+        self.assertEqual(run.cmd_group({"tools": []}, "test", ["tools"]), 0)
+        self.assertTrue(ran)
+
+
+class VerifySteps(unittest.TestCase):
+    """T13：verify 必须与工具名对偶，并包含 dart-tests。"""
+
+    def test_step_names_and_dart_tests(self):
+        names = [name for name, _ in run.verify_steps(run.load_registry())]
+        self.assertEqual(names, ["gate all", "test tools", "smoke", "dart-tests"])
+
+    def test_missing_dart_tests_fails_loudly(self):
+        self.assertEqual(run._run_registered_tool({"tools": []}, "dart-tests"), 1)
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

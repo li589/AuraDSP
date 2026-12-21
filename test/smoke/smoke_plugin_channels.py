@@ -18,12 +18,12 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 PLUGIN = r"C:\Program Files\Common Files\VST3\ConvologyXT_64.vst3"
 
 if not os.path.isfile(PLUGIN):
     print(f"[SKIP] ConvologyXT_64 not installed: {PLUGIN}")
-    sys.exit(0)
+    sys.exit(2)
 if not os.path.isfile(DLL):
     print(f"[FAIL] engine DLL missing: {DLL}")
     sys.exit(1)

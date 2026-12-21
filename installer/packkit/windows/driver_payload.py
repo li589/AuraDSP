@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from ..common import die, log
@@ -94,11 +95,35 @@ def find_wdk_devcon() -> Path | None:
     随包 driver/ 创建 VAIO 设备节点的必需工具。找不到返回 None，由调用方
     die——不许产出装不了 VAIO 的包。
     """
-    kits = Path(r"C:\Program Files (x86)\Windows Kits\10\Tools")
-    if not kits.is_dir():
+    kits = _windows_kits_tools_dir()
+    if kits is None or not kits.is_dir():
         return None
     candidates = sorted(kits.glob("*/x64/devcon.exe"), reverse=True)
     return candidates[0] if candidates else None
+
+
+def _windows_kits_tools_dir() -> Path | None:
+    """Windows Kits 的 Tools 目录（devcon 所在）。
+
+    位置只从 toolchain 登记 / WindowsSdkDir 环境变量 / %ProgramFiles(x86)%
+    推导——不写死盘符与版本目录（ENVCFG-1：工具链信息只在 toolchain.json）。
+    """
+    try:
+        from .. import toolchain_bridge as _tb
+        tc = _tb._load_toolchain()
+        if tc is not None:
+            sdk_root = tc.sdk("windows_sdk_root")
+            if sdk_root:
+                return Path(sdk_root) / "Tools"
+    except Exception:  # noqa: BLE001 —— 配置问题不阻断打包
+        pass
+    env_root = os.environ.get("WindowsSdkDir")
+    if env_root:
+        return Path(env_root) / "Tools"
+    pf86 = os.environ.get("ProgramFiles(x86)") or os.environ.get("ProgramFiles")
+    if pf86:
+        return Path(pf86) / "Windows Kits" / "10" / "Tools"
+    return None
 
 
 def _copy_driver_binaries(dest: Path, driver_dir: Path) -> int:

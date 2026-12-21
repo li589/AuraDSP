@@ -130,6 +130,15 @@ abstract class ParamDefaults {
   static const double spatialHeadAzim = 0.0; // [-180,180] 度
   static const bool spatialHeadTrack = false;
   static const bool spatialBinaural = false; // 6/8ch→2ch 双耳虚拟环绕
+  static const int spatialOutput = 0; // 0=auto 1=耳机 2=扬声器
+  static const double spatialHeadPitch = 0.0; // [-80,80] 度
+  static const double spatialHeadRoll = 0.0;  // [-80,80] 度
+  static const double spatialDistance = 0.0;  // [0,1] 虚拟源距离/空气吸收
+  static const double spatialLateSend = 0.0;  // [0,1] 空间组件自带双耳晚期送量
+  static const bool spatialHrtf = false;       // 使用用户导入 HRIR profile
+  static const int channelsLayout = 0;         // 恒 0 = legacy 7.1（5.1.2 已移除）
+  static const int spatialMotion = 0;          // 0=无, 1=头部跟随, 2=3D 环绕
+  static const double spatialMotionSpeed = 30.0; // °/s
 
   // 激励器
   static const double exciterAmount = 0.3; // [0,1]
@@ -176,6 +185,15 @@ abstract class ParamDefaults {
   static const bool compAutoGain = false;
   static const double compOutputGain = 0.0; // [-12, 6] dB
   static const int compMode = 0; // 0=per-channel, 1=per-pair
+  // L-24（2026-12-21）：压缩器默认值常量——ParamSpec.defaultValue 与模型字段
+  // 初始化同源，改默认只改一处。
+  static const double compThreshold = -18.0; // dB [-48,0]
+  static const double compRatio = 4.0; // [1,20]
+  static const double compKnee = 0.0; // dB [0,18]
+  static const double compMix = 1.0; // [0,1]
+  static const double compAttack = 0.14; // s
+  static const double compRelease = 0.14; // s
+  static const double compScHpf = 0.0; // Hz [0,1000]
 
   // 噪声门 + Deesser + 迟滞/底线/保持
   static const double gateThreshold = -40.0; // dB [-60,0]
@@ -187,6 +205,7 @@ abstract class ParamDefaults {
       10.0; // ms [0,500]；B-3 定案：Dart 对齐引擎（听感无差异→保持出厂值）
   static const double deesserFreq = 6000.0; // Hz [2000,10000]
   static const double deesserAmount = 0.5; // [0,1]
+  static const int deesserChannels = 0xFF; // [0,255] 声道掩码，默认全开
 
   // Modern Lookahead Limiter (自适应前瞻与立体声联动)
   static const double limiterRelease =

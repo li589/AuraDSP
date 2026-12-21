@@ -29,6 +29,7 @@ import '../core/error_sink.dart';
 import '../core/io/builtin_dirs.dart';
 import '../core/io/resource_gate.dart';
 import '../core/nav.dart';
+import '../core/notice.dart';
 import '../core/path_memory.dart';
 import '../core/state.dart';
 import '../core/ui_helpers.dart';
@@ -61,6 +62,11 @@ class _VisualizerPageState extends State<VisualizerPage> {
   late final MediaSyncService _mediaSync =
       widget.mediaSync ?? MediaSyncService.instance;
   bool _drawerOpen = false;
+
+  /// 底栏模式菜单开合（UX-VIZ-01/02/08）：状态上提到页面级，
+  /// 返回键/Esc 逐级回退、菜单打开暂停底栏隐退、点舞台空白关菜单
+  /// 三处共用同一真相；舞台/HUD 只读监听并经回调改写。
+  final ValueNotifier<bool> _menuOpen = ValueNotifier<bool>(false);
 
   /// 可视化设置范围（2026-11-23）：false = 全局设置档，
   /// true = 当前预设档（当前风格单独覆盖）。页面级状态，
@@ -98,6 +104,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     super.initState();
     // 页面保活在 IndexedStack 中：切到其它页时兜底复位，避免整应用停留在沉浸态。
     widget.model.visiblePage.addListener(_onVisiblePageChanged);
+    _menuOpen.addListener(_updateInnerBack);
     _playing.value = widget.model.liveSpectrum;
     widget.model.addListener(_onModelChanged);
     final cfg = widget.model.visualizerConfig.value;
@@ -119,6 +126,12 @@ class _VisualizerPageState extends State<VisualizerPage> {
     widget.model.removeListener(_onModelChanged);
     widget.model.visualizerConfig.removeListener(_onVisualizerConfigChanged);
     _playing.dispose();
+    _menuOpen.removeListener(_updateInnerBack);
+    _menuOpen.dispose();
+    // M-14：页面销毁后不得再声称「有内层可退」——否则外壳永久不接管返回键。
+    if (widget.model.visualizerInnerBack.value) {
+      widget.model.visualizerInnerBack.value = false;
+    }
     if (_displayMode == VisualizerDisplayMode.immersive) {
       widget.model.visualizerImmersive.value = false;
       _queueSystemFullscreen(false);
@@ -157,6 +170,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
       _mediaSync.startAutoSync();
       // 回到页面时恢复键盘焦点，F11 / Esc 立即可用
       _focusNode.requestFocus();
+      _updateInnerBack();
       return;
     }
     // 离开页面时保持后台媒体与时间轴追踪不中断，以便随时切回时已同步进度
@@ -166,6 +180,20 @@ class _VisualizerPageState extends State<VisualizerPage> {
     if (_drawerOpen) {
       setState(() => _drawerOpen = false);
     }
+    _menuOpen.value = false;
+    _updateInnerBack();
+  }
+
+  /// M-14（2026-12-21）：把「本页当前是否仍有内层可退」暴露给外壳的
+  /// PopScope。同根路由上两个 PopScope 会一起收到 didPop=false 回调，
+  /// 外壳必须先看这里再决定是否接管（抽屉/菜单/显示档已由本页消费）。
+  void _updateInnerBack() {
+    final owns = widget.model.visiblePage.value == AppPage.visualizer &&
+        (_drawerOpen ||
+            _menuOpen.value ||
+            _displayMode != VisualizerDisplayMode.restore);
+    final notifier = widget.model.visualizerInnerBack;
+    if (notifier.value != owns) notifier.value = owns;
   }
 
   /// 应用一个 MilkDrop 预设（原内联 lambda 抽出，供点击与上/下切换共用）。
@@ -178,7 +206,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     final root = _builtinRoot;
     final persistPath = preset.isBuiltin && root != null
         ? (MilkdropPreset.portableRefFor(preset.filePath, root) ??
-            preset.filePath)
+              preset.filePath)
         : preset.filePath;
     widget.model.applyVisualizerEdit(
       cfg.copyWith(
@@ -291,10 +319,16 @@ class _VisualizerPageState extends State<VisualizerPage> {
 
     // 读取统一经 ResourceGate（大小/编码/坏文件策略单点）。
     final read = ResourceGate.readText(path);
-    if (!read.ok) return;
+    if (!read.ok) {
+      // UX-VIZ-13：读失败不再静默，用户能区分没点上与文件有问题。
+      widget.model.postNotice(l.vizLrcLoadFailed, level: NoticeLevel.warning);
+      return;
+    }
     final doc = LrcParser.parse(read.text!);
     if (doc.isNotEmpty) {
       _mediaSync.loadLyricDocument(doc);
+    } else {
+      widget.model.postNotice(l.vizLrcLoadFailed, level: NoticeLevel.warning);
     }
   }
 
@@ -324,6 +358,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
 
       List<MilkdropPreset> presets;
       List<String> aliveFiles;
+      Set<String> supersededFiles = const <String>{};
       try {
         // 顶层函数 + 显式形参：不得改回实例内闭包，否则 Release AOT
         // 会把 State（含 Future 字段）捕获进 isolate 消息而整体失败。
@@ -334,6 +369,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
         );
         presets = scanned.presets;
         aliveFiles = scanned.aliveFiles;
+        supersededFiles = scanned.supersededFiles;
       } catch (e, st) {
         swallow(e, st);
         presets = const [];
@@ -372,7 +408,11 @@ class _VisualizerPageState extends State<VisualizerPage> {
       final scannedPaths = presets.map((p) => p.filePath).toSet();
       final merged = [
         ...presets,
-        ..._milkdropPresets.where((p) => !scannedPaths.contains(p.filePath)),
+        ..._milkdropPresets.where(
+          (p) =>
+              !scannedPaths.contains(p.filePath) &&
+              !supersededFiles.contains(p.filePath),
+        ),
       ];
       setState(() => _milkdropPresets = merged);
       _healStaleBuiltinPresetPath(presets, builtin);
@@ -414,7 +454,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     }
   }
 
-  /// 打开单个 Winamp MilkDrop 预设文件 (.milk)
+  /// 打开单个 Winamp MilkDrop 预设文件（.milk / .milkdrop）。
   Future<void> _pickMilkdropPreset() async {
     final generation = ++_milkdropPickGeneration;
     final l = l10nOf(context);
@@ -422,7 +462,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
       context,
       title: l.visualizerPickMilkdropFile,
       prompt: l.visualizerPickMilkdropFile,
-      allowedExtensions: const ['milk'],
+      // APP2-160①（2026-12-20）：扫描器一直认 .milkdrop（MilkdropLibrary.extensions），
+      // 单文件选择器却只放行 .milk——与库扫描同源，避免再漂移。
+      allowedExtensions: const ['milk', 'milkdrop'],
       memorySlot: PathMemory.slotMilkdropPreset,
       confirmLabel: l.visualizerOpenPresetAction,
     );
@@ -476,7 +518,14 @@ class _VisualizerPageState extends State<VisualizerPage> {
     for (final preset in presets) {
       MilkdropPreset.remember(preset);
     }
-    if (presets.isEmpty) return;
+    if (presets.isEmpty) {
+      // UX-VIZ-13：导入目录 0 预设不再静默。
+      widget.model.postNotice(
+        l.vizMilkdropImportEmpty,
+        level: NoticeLevel.warning,
+      );
+      return;
+    }
 
     // 导入目录同时登记为用户库根：预设库级联菜单按分类重新展示它，
     // 会话重启后仍可浏览（只登记，不复制磁盘文件）。
@@ -515,6 +564,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
       widget.model.visualizerImmersive.value = isImmersive;
       _queueSystemFullscreen(isImmersive);
     }
+    _updateInnerBack();
   }
 
   void _cycleDisplayMode() {
@@ -551,10 +601,12 @@ class _VisualizerPageState extends State<VisualizerPage> {
   void _openDrawer() {
     _focusNode.requestFocus();
     setState(() => _drawerOpen = true);
+    _updateInnerBack();
   }
 
   void _closeDrawer() {
     setState(() => _drawerOpen = false);
+    _updateInnerBack();
   }
 
   void _handleKeyEvent(KeyEvent event) {
@@ -565,6 +617,8 @@ class _VisualizerPageState extends State<VisualizerPage> {
     } else if (key == LogicalKeyboardKey.escape) {
       if (_drawerOpen) {
         _closeDrawer();
+      } else if (_menuOpen.value) {
+        _menuOpen.value = false;
       } else if (_displayMode == VisualizerDisplayMode.immersive) {
         _applyDisplayMode(VisualizerDisplayMode.stage);
       } else if (_displayMode == VisualizerDisplayMode.stage) {
@@ -598,7 +652,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     final expanded = _displayMode.isExpanded;
     final projectMBridge = ProjectMBridgeFactory.instance;
 
-    return HelpVisibilityScope(
+    final body = HelpVisibilityScope(
       controller: _helpController,
       child: NotificationListener<ScrollNotification>(
         // 移动端：滚动会话内让 InfoBadge 短暂可见（桌面端恒可见，无副作用）
@@ -697,6 +751,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
                                 onPrevPreset: _prevPreset,
                                 onNextPreset: _nextPreset,
                                 mediaSync: _mediaSync,
+                                menuOpenListenable: _menuOpen,
+                                onMenuOpenChanged: (open) =>
+                                    _menuOpen.value = open,
                                 emptyText: l.noAudio,
                                 active: active,
                               ),
@@ -772,11 +829,42 @@ class _VisualizerPageState extends State<VisualizerPage> {
                 scopePreset: _vizScopePreset,
                 onScopeChanged: (v) => setState(() => _vizScopePreset = v),
                 hasStyleOverride: widget.model.visualizerHasStyleOverride,
+                onBlockedPop: () =>
+                    widget.model.postNotice(l.libChoiceMustPick),
               ),
             ],
           ),
         ),
       ),
+    );
+    // UX-VIZ-01：Android 返回键逐级回退（抽屉 → 菜单 → 沉浸 → 软件
+    // 全屏），都无才放行给外壳根层（回主页/退出由 shell 分区决定）。
+    // 页面不在前台时不拦截，避免 IndexedStack 保活页吞掉别页的返回。
+    return ValueListenableBuilder<bool>(
+      valueListenable: _menuOpen,
+      builder: (_, menuOpen, child) => PopScope(
+        canPop:
+            !active ||
+            (!_drawerOpen &&
+                !menuOpen &&
+                _displayMode == VisualizerDisplayMode.restore),
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) return;
+          // M-14：不在前台（IndexedStack 保活）时不消费别页的返回。
+          if (widget.model.visiblePage.value != AppPage.visualizer) return;
+          if (_drawerOpen) {
+            _closeDrawer();
+          } else if (_menuOpen.value) {
+            _menuOpen.value = false;
+          } else if (_displayMode == VisualizerDisplayMode.immersive) {
+            _applyDisplayMode(VisualizerDisplayMode.stage);
+          } else if (_displayMode == VisualizerDisplayMode.stage) {
+            _applyDisplayMode(VisualizerDisplayMode.restore);
+          }
+        },
+        child: child!,
+      ),
+      child: body,
     );
   }
 }

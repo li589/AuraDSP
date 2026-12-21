@@ -33,9 +33,11 @@ bool WaitBypassSettled(auradsp::PluginHostManager& host, size_t slot) {
 int main() {
     const char* path = "C:\\Program Files\\Common Files\\VST3\\ConvologyXT_64.vst3";
     // PLG-17: absent fixture plugin is a SKIP, not a failure.
+    // T12（2026-12-17）：返回 77 供 CTest SKIP_RETURN_CODE 识别（不再用 0
+    // 让 CI 把"跳过"计成通过）。
     if (!std::filesystem::exists(path)) {
         std::printf("SKIP ConvologyXT not installed\n");
-        return 0;
+        return 77;
     }
     int failures = 0;
     auto check = [&](bool ok, const char* what) {

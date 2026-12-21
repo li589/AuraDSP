@@ -36,8 +36,9 @@ object WatchDaemonClient {
     private const val CMD_TIMEOUT_MS = 5000
 
     /** 与守护进程 WatchDaemon.PROTO_VERSION 同步递增（AND-22）。
-     *  2 = 对端 uid 鉴权（AND-01）：守护进程启动参数带本进程 uid，且只认这个 uid 的连接。 */
-    private const val DAEMON_PROTO = 2
+     *  2 = 对端 uid 鉴权（AND-01）：守护进程启动参数带本进程 uid，且只认这个 uid 的连接。
+     *  3 = 包巡检比较完整 UID，卸载重装后的旧守护进程自行退出（finding-20）。 */
+    private const val DAEMON_PROTO = 3
 
     data class Reply(val ok: Boolean, val json: JSONObject?)
 
@@ -62,6 +63,25 @@ object WatchDaemonClient {
                 }
                 if (ping() || !spawnDaemon(context)) return false
             }
+        } else if (pingReply != null) {
+            // RV18-APP-10：有应答但 ok=false = 旧守护进程在位且 owner
+            // uid 不是本进程（卸载重装后新 uid）。它靠 60s 包巡检
+            // 自行退出；此时 spawn 新实例必因 socket 被占自退。
+            // 短暂轮询等它退出再 spawn，而不是一次失败就放弃。
+            var spawned = false
+            for (attempt in 0 until 6) {
+                Thread.sleep(2000)
+                val retry = request(JSONObject().put("cmd", "ping"), PING_TIMEOUT_MS)
+                if (retry?.ok == true) {
+                    spawned = true
+                    break
+                }
+                if (retry == null && spawnDaemon(context)) {
+                    spawned = true
+                    break
+                }
+            }
+            if (!spawned) return false
         } else if (!spawnDaemon(context)) {
             return false
         }

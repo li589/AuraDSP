@@ -20,7 +20,7 @@
   * 判据用「独特色彩数 + 平均亮度」，而不是「非黑像素比例」——
     projectM 的 idle 过渡本身就很亮，比例判据会把过渡误判成预设生效。
 
-产物经环境变量定位；未设置时 SKIP 退出 0（仓库惯例）。
+产物经环境变量定位；未设置时整脚本 SKIP 退出 2（T11/T14）。
   AURADSP_PM_BRIDGE_DLL  桥 DLL 路径
   AURADSP_PM_SDK_BIN     projectM-4.dll 所在目录
 仅 Windows 有意义。
@@ -60,6 +60,24 @@ def _resolve_from_toolchain() -> tuple[str, str]:
         return "", ""
 
 
+def frame_stats(px: bytes) -> tuple[int, float]:
+    """返回 RGB 独特色数与不含 alpha 的平均亮度。
+
+    回读格式固定为 RGBA8；把 alpha=255 计入均值会给每像素增加约
+    63.75，导致很暗但颜色数较多的帧绕过 mean<18 的黑屏判据。
+    """
+    if not px or len(px) % 4:
+        return 0, 0.0
+    rgb_sum = 0
+    uniq: set[bytes] = set()
+    for i in range(0, len(px), 4):
+        rgb = px[i:i + 3]
+        uniq.add(rgb)
+        rgb_sum += rgb[0] + rgb[1] + rgb[2]
+    pixel_count = len(px) // 4
+    return len(uniq), rgb_sum / (pixel_count * 3)
+
+
 def main() -> int:
     bridge = os.environ.get("AURADSP_PM_BRIDGE_DLL", "")
     sdk_bin = os.environ.get("AURADSP_PM_SDK_BIN", "")
@@ -71,30 +89,32 @@ def main() -> int:
             print(f"[milkdrop-render] 自动解析产物：{bridge}")
     if not bridge or not sdk_bin:
         print("SKIP: 未设置 AURADSP_PM_BRIDGE_DLL / AURADSP_PM_SDK_BIN，"
-              "且 toolchain.json 未解析到")
-        return 0
+              "且 toolchain.json 未解析到（整脚本跳过，未执行渲染断言）")
+        return 2
     if not pathlib.Path(bridge).is_file():
         print(f"SKIP: 找不到桥 {bridge}")
-        return 0
+        return 2
 
     os.add_dll_directory(os.path.abspath(sdk_bin))
     dll = ctypes.CDLL(os.path.abspath(bridge))
+    # ABI（2026-12-17 复审修正）：按 projectm_bridge_api.h 现行签名声明，
+    # 此前漏传 create 的第三个参数 fps、render_pixels 多传 4 个整型。
     dll.auradsp_projectm_create.restype = ctypes.c_void_p
-    dll.auradsp_projectm_create.argtypes = [ctypes.c_int, ctypes.c_int]
+    dll.auradsp_projectm_create.argtypes = [ctypes.c_int, ctypes.c_int,
+                                            ctypes.c_float]
     dll.auradsp_projectm_load_preset.restype = ctypes.c_int
     dll.auradsp_projectm_load_preset.argtypes = [ctypes.c_void_p,
                                                  ctypes.c_char_p]
     dll.auradsp_projectm_render_pixels.restype = ctypes.c_int
     dll.auradsp_projectm_render_pixels.argtypes = [
-        ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8),
-        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8)]
     dll.auradsp_projectm_destroy.restype = ctypes.c_int
     dll.auradsp_projectm_destroy.argtypes = [ctypes.c_void_p]
 
     files = sorted(MILK.rglob("*.milk"))
     if not files:
         print(f"SKIP: {MILK} 下没有预设")
-        return 0
+        return 2
 
     fails: list[str] = []
     print(f"[milkdrop-render] 逐个用全新实例加载 {len(files)} 个预设")
@@ -102,7 +122,7 @@ def main() -> int:
     print("-" * 68)
 
     for f in files:
-        handle = dll.auradsp_projectm_create(W, H)
+        handle = dll.auradsp_projectm_create(W, H, 60.0)
         if not handle:
             fails.append(f"{f.name}: create 失败")
             continue
@@ -116,9 +136,9 @@ def main() -> int:
             stable = 0
             px = b""
             while time.time() - t0 < SETTLE_MAX_S:
-                dll.auradsp_projectm_render_pixels(handle, buf, W * 4, W, H, 0)
+                dll.auradsp_projectm_render_pixels(handle, buf)
                 px = bytes(buf)
-                uniq = len({px[i:i + 3] for i in range(0, len(px), 4)})
+                uniq, _mean = frame_stats(px)
                 if prev is not None and abs(uniq - prev) <= max(2, uniq // 50):
                     stable += 1
                     if stable >= SETTLE_SAMPLES:
@@ -130,8 +150,7 @@ def main() -> int:
         finally:
             dll.auradsp_projectm_destroy(handle)
 
-        uniq = len({px[i:i + 3] for i in range(0, len(px), 4)})
-        mean = sum(px) / len(px) if px else 0.0
+        uniq, mean = frame_stats(px)
         # 判据：颜色太少 = 纯色/黑屏；太暗 = 视觉上等同黑屏
         bad = uniq <= 3 or mean < 18.0
         verdict = "黑屏" if uniq <= 3 else ("过暗" if mean < 18.0 else "OK")

@@ -39,13 +39,14 @@ class _ExciterCard extends StatelessWidget {
           LabeledChoiceRow(
             label: l.exciterMode,
             infoMessage: l.exciterModeTooltip,
-            optionLabels: const ['2x HQ Oversampling', 'tanh'], // APP2-38 按徽标实宽测宽
+            optionLabels: [l.fxHqOversampling, l.fxExciterModeTanh],
             options: [
               HqOversampleBadge(
                 active: model.exciterOversample,
                 onChanged: model.setExciterOversample,
               ),
-              Text('tanh', style: monoOf(p, size: 12, color: p.textDim)),
+              Text(l.fxExciterModeTanh,
+                  style: monoOf(p, size: 12, color: p.textDim)),
             ],
           ),
           const SizedBox(height: AuraSpace.sm),
@@ -71,7 +72,7 @@ class _ExciterCard extends StatelessWidget {
             model: model,
             customLabel: l.exciterHifreq,
             infoMessage: l.exciterHifreqInfo,
-            customFormat: (v) => '${(v / 1000).toStringAsFixed(1)} kHz',
+            customFormat: _fxFreq,
           ),
           ChannelRoutingSelector(
             model: model,

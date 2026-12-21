@@ -60,6 +60,7 @@ class _HomePageState extends State<HomePage> {
           builder: (_, ambientOn, _) => PageScaffold(
             eyebrow: l.pageHomeEyebrow,
             title: l.pageHomeTitle,
+            pageId: 'home',
             // 关掉氛围背景 → 直接不传数据源，整层不构造（零绘制/零订阅）
             ambient: !ambientOn
                 ? null
@@ -192,7 +193,12 @@ class _Hero extends StatelessWidget {
               duration: AuraDur.base,
               curve: AuraCurve.standard,
               style: displayOf(p, size: 40, color: color),
-              child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+              // UX-SHELL-30：长词缩字显示全，不省略号截断主状态。
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(text, maxLines: 1),
+              ),
             ),
           ],
         );
@@ -286,8 +292,13 @@ class _PowerButtonState extends State<_PowerButton> {
             _down = false;
           }),
           child: Tooltip(
-            message: processing ? l.stateProcessing : l.stateBypass,
-            child: GestureDetector(
+            message:
+                processing ? l.shellPowerToBypass : l.shellPowerToStart,
+            child: Semantics(
+              button: true,
+              toggled: processing,
+              label: processing ? l.stateProcessing : l.stateBypass,
+              child: GestureDetector(
               onTapDown: (_) => setState(() => _down = true),
               onTapUp: (_) => setState(() => _down = false),
               onTapCancel: () => setState(() => _down = false),
@@ -314,6 +325,7 @@ class _PowerButtonState extends State<_PowerButton> {
                   ),
                   child: Icon(Icons.power_settings_new, size: 20, color: fg),
                 ),
+              ),
               ),
             ),
           ),
@@ -527,9 +539,12 @@ class _OutputLevelRow extends StatelessWidget {
             Widget cell(int c) => Row(
               children: [
                 SizedBox(
-                  width: 22,
+                  width: 22 *
+                      MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.6),
                   child: Text(
                     labels[c],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: monoOf(p, size: 9, color: p.textDim),
                   ),
                 ),
@@ -626,7 +641,7 @@ class _DbScaleMini extends StatelessWidget {
     final p = paletteOf(context);
     const marks = ['0', '-15', '-30', '-45', '-60'];
     return SizedBox(
-      width: 26,
+      width: 26 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 1.6),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -656,20 +671,19 @@ class _StateHint extends StatelessWidget {
     final l = l10nOf(context);
     return ListenableBuilder(
       listenable: model,
-      builder: (_, _) => Text(
-        model.engineDisplay == EngineDisplay.processing
-            ? '● live'
-            : model.engineDisplay == EngineDisplay.bypass
-            ? l.stateBypass
-            : l.stateIdle,
-        style: monoOf(
-          p,
-          size: 10,
-          color: model.engineDisplay == EngineDisplay.processing
-              ? p.success
-              : p.textDim.withValues(alpha: 0.7),
-        ),
-      ),
+      builder: (_, _) {
+        // UX-SHELL-02：四态与 engineDisplay 一一对应，错误态不再误报空闲。
+        final (text, color) = switch (model.engineDisplay) {
+          EngineDisplay.processing => ('● ${l.stateProcessing}', p.success),
+          EngineDisplay.bypass => (l.stateBypass, p.textDim),
+          EngineDisplay.idle => (l.stateIdle, p.textDim),
+          EngineDisplay.error => (l.stateError, p.error),
+        };
+        return Text(
+          text,
+          style: monoOf(p, size: 10, color: color.withValues(alpha: 0.85)),
+        );
+      },
     );
   }
 }

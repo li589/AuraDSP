@@ -7,7 +7,6 @@ cannot take down the runner. The worker exercises the real engine ABI from
 create through process to destroy, checks finite/non-silent audio, and records peak working set/commit plus wall
 time. No source-string assertions are used.
 """
-import argparse
 import ctypes
 import json
 import math
@@ -18,6 +17,8 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "test"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _skip import SmokeArgumentParser  # noqa: E402
 from engine_artifact import find_engine_lib  # noqa: E402
 
 RATES = (
@@ -194,7 +195,7 @@ def function_body(source, name):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = SmokeArgumentParser()
     parser.add_argument("--worker", type=int, metavar="RATE")
     parser.add_argument("--invalid-rate", metavar="RATE")
     parser.add_argument("--block-one", action="store_true")
@@ -205,26 +206,26 @@ def main():
         except Exception as exc:
             print(f"ASRC_ERROR rate={args.worker}: {type(exc).__name__}: {exc}",
                   file=sys.stderr, flush=True)
-            return 2
+            return 1  # RV18-TLS-02：worker 失败不是跳过，rc=2 只留 SKIP
     if args.invalid_rate is not None:
         try:
             return invalid_rate_worker(args.invalid_rate)
         except Exception as exc:
             print(f"ASRC_INVALID_ERROR rate={args.invalid_rate}: "
                   f"{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
-            return 2
+            return 1  # RV18-TLS-02
     if args.block_one:
         try:
             return block_one_worker()
         except Exception as exc:
             print(f"ASRC_BLOCK_ONE_ERROR: {type(exc).__name__}: {exc}",
                   file=sys.stderr, flush=True)
-            return 2
+            return 1  # RV18-TLS-02
 
     dll_path = os.environ.get("AURADSP_ENGINE_DLL") or find_engine_lib()
     if not os.path.isfile(dll_path):
         print(f"SKIP (engine artifact not found: {dll_path})")
-        return 0
+        return 2
 
     failures = 0
     proc = subprocess.run(

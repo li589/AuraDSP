@@ -97,6 +97,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get routingPresetSurround => 'サラウンド';
 
   @override
+  String get routingPresetHeight => '高さのみ';
+
+  @override
   String get channelCount => 'チャンネル数';
 
   @override
@@ -340,7 +343,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gateHintRelease => 'ホールド後に減衰下限まで滑らかに閉じる時間。長いほど自然なフェードになります。';
 
   @override
-  String get gateHintSidechain => 'サイドチェーンのデエッサーと、ゲート出力のラウドネス自動補正。';
+  String get gateHintSidechain => 'ゲート出力のラウドネス自動補正。';
 
   @override
   String get gateHintDeess => '歯擦音（s/sh/ch）を動的に抑え、低域の豊かさは保ちます。';
@@ -365,12 +368,124 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compRatio => 'レシオ';
 
   @override
-  String get compHintRatio =>
-      'レシオ 4.0 は、しきい値を超えた 4 dB ごとに出力が 1 dB しか増えないことを意味します。値が大きいほど強く圧縮され（10 はほぼリミッター）、小さいほどダイナミクスが保たれます。';
+  String get compKnee => 'ニー';
 
   @override
-  String get compHintRelease =>
-      '圧縮とエンベロープ追従のリリース時間。短いとトランジェントが強調され、長いと滑らかで透明感が出ます。';
+  String get compHintKnee => '0 = ハードニー。大きくするとしきい値付近の圧縮が滑らかになります。';
+
+  @override
+  String get compAttack => 'アタック';
+
+  @override
+  String get compHintAttack => '圧縮が効き始める速さ。短いほどトランジェントを捉え、長いと衝撃を逃します。';
+
+  @override
+  String get compRelease => 'リリース';
+
+  @override
+  String get compModeClassic => 'クラシック';
+
+  @override
+  String get compMode => 'モード';
+
+  @override
+  String get compModeHint =>
+      'クラシックは全体設定を1組使い、クロスオーバーは1–7バンドを個別に設定します。しきい値は圧縮の開始点、レシオは圧縮の強さ、アタックとリリースは応答速度を決めます。';
+
+  @override
+  String get compBandSection => 'バンド';
+
+  @override
+  String get compBandFrequency => '周波数';
+
+  @override
+  String get compHintBandFrequency => 'このバンドの周波数位置。隣接バンドは順序を保つよう調整されます。';
+
+  @override
+  String get compModeCrossover => 'クロスオーバー';
+
+  @override
+  String get compGlobalGroup => 'グローバル';
+
+  @override
+  String get compAdvanced => '詳細';
+
+  @override
+  String get compAutoGainCard => 'オートゲイン';
+
+  @override
+  String get compChannelRoutingCard => 'チャンネルルーティング';
+
+  @override
+  String get compChannelMode => 'ルーティングモード';
+
+  @override
+  String get compChannelModeChannel => 'チャンネル単位';
+
+  @override
+  String get compChannelModePair => 'ペア単位';
+
+  @override
+  String get compScHpf => 'サイドチェーン HPF';
+
+  @override
+  String get compHintScHpf => '検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。';
+
+  @override
+  String get compQuickHintMultiband =>
+      'マルチバンド：各バンドの threshold/ratio/attack/release を使用。knee/Mix/出力は全体設定です。';
+
+  @override
+  String compMultibandSummary(int n) {
+    return 'マルチバンド · $n バンド有効';
+  }
+
+  @override
+  String get compMultibandCardHint =>
+      'マルチバンドでは全体の threshold/ratio/attack/release は使用しません。Expert で各バンドを調整してください。';
+
+  @override
+  String get compMultiband => 'マルチバンド圧縮';
+
+  @override
+  String get compMultibandUnsupported =>
+      'Android のシステム音声では真のマルチバンドは未対応です。デスクトップ/Windows で使用してください。';
+
+  @override
+  String compBandLabel(int n) {
+    return 'バンド $n';
+  }
+
+  @override
+  String get compBandEnable => '有効';
+
+  @override
+  String get compBandSolo => 'ソロ';
+
+  @override
+  String get compBandMute => 'ミュート';
+
+  @override
+  String get compBandWeightIgnored =>
+      'マルチバンドモードは各バンドの独立パラメータを使用し、単段のスペクトル重みグラフは非表示です。';
+
+  @override
+  String get compMix => 'ミックス';
+
+  @override
+  String get compHintMix => '100% は全ウェット（圧縮後の音のみ）。下げると原音を混ぜてパラレル圧縮になります。';
+
+  @override
+  String get compHintRatio =>
+      'レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールし、メインカードは平均重みでの実効レシオを表示します。';
+
+  @override
+  String compRatioEffective(String effective, String ratio, String weight) {
+    return '実効レシオ $effective:1（全体 $ratio:1 × 7 バンド平均重み $weight。負は圧縮、正は拡張）';
+  }
+
+  @override
+  String get compHintRelease => '圧縮後の回復速度。短いほど俊敏でトランジェントが強調され、長いほど滑らかで透明感が出ます。';
 
   @override
   String get compHintBandwidth =>
@@ -384,7 +499,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compBandsTitle => '帯域別ダイナミクス微調整（7 バンド）';
 
   @override
-  String get compHintBands => '7 バンドそれぞれの中心周波数と圧縮/拡張量を設定（負＝圧縮、正＝拡張）。';
+  String get compHintBands =>
+      '7 バンドごとに中心周波数と圧縮/拡張の重みを設定できます。重みは全体の threshold/ratio による圧縮量を掛け算し、バンド固有のしきい値は作りません（負は圧縮、正は拡張）。';
 
   @override
   String get compBandsFlatWarning => '全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。';
@@ -788,20 +904,22 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get spatialHintRoom => '仮想空間の反射量。大きいほど奥深く豊かな空間感になります。';
+  String get spatialHintRoom =>
+      '仮想音響室の早期反射量。大きいほど反射が遅く空間が広がります。後期残響はリバーブカードが担当します。';
 
   @override
-  String get spatialHintWidth => 'バイノーラルの広がりと仮想スピーカー間隔を拡大。適度な設定で豊かさを保ちます。';
+  String get spatialHintWidth =>
+      '仮想音源の広がり（ステレオ仮想化・マルチチャンネル両耳・高さ層に適用）。中程度が自然です。';
 
   @override
   String get spatialHintFocus => 'センターの声の結像を制御。適度に上げるとボーカルが明瞭に中央へ。';
 
   @override
-  String get spatialHintGain => '自動等エネルギー正規化後の出力ゲイン微調整（-12〜+6 dB）。';
+  String get spatialHintGain => '静的等エネルギー正規化に基づく出力ゲイン微調整（-12〜+6 dB）。';
 
   @override
   String get spatialHintLoudness =>
-      '等ラウドネス自動バランス。スピーカー上混のエネルギー増加を打ち消し、スライダーが音量つまみになるのを防ぎます。';
+      '任意の自動ゲイン（既定オフ）：本コンポーネントの入出力 RMS をゆっくり平衡し、空間化で全体音量が変わるのを防ぎます。測定級の等ラウドネス校正ではありません。';
 
   @override
   String get stereoHintWidth => 'ステレオ像の広がり。適度でスピーカーのような抜け、強すぎるとセンターが薄れます。';
@@ -1031,6 +1149,35 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String pdcLatencyTooltip(String ms) {
     return 'DSPチェーン総遅延: $ms ms\nクリックでチェーン測定とクロック同期を実行';
+  }
+
+  @override
+  String get chainFlowDescInput => 'システム音声入力';
+
+  @override
+  String get chainFlowDescInputGate => '入力物理ゲート';
+
+  @override
+  String get chainFlowDescOutputGate => '出力物理ゲート';
+
+  @override
+  String get chainFlowDescLimiter => '1.5ms 先読みリミッター';
+
+  @override
+  String get chainFlowDescOutput => '後段音声出力';
+
+  @override
+  String get chainFlowActive => 'アクティブ';
+
+  @override
+  String get chainFlowBypass => 'バイパス';
+
+  @override
+  String get chainFlowSlotBypass => 'スロットバイパス';
+
+  @override
+  String chainFlowLatencySpl(int latency) {
+    return '${latency}spl レイテンシ';
   }
 
   @override
@@ -1402,6 +1549,17 @@ class AppLocalizationsJa extends AppLocalizations {
       'ASIO ドライバーのチャンネル数の保存に失敗しました（レジストリ書き込み失敗）';
 
   @override
+  String asioVirtualPendingHint(int n) {
+    return 'ドライバの確認待ち：$n ch を要求済み。DAW を再起動するかドライバを再読み込みすると確定します';
+  }
+
+  @override
+  String get asioVirtualRecheck => '再確認';
+
+  @override
+  String get asioVirtualRecheckSent => '要求を再送信しました。ドライバの確認を待っています';
+
+  @override
   String get vaioDriverCardTitle => 'AuraVAIO 仮想オーディオドライバ';
 
   @override
@@ -1730,9 +1888,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get aboutUsageAndroid => 'Android実装';
 
   @override
-  String get aboutUsageRewrite => 'モダン書き換え';
-
-  @override
   String get aboutUsagePluginHost => 'プラグイン宿主';
 
   @override
@@ -2038,7 +2193,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerStyleHarmonicWarp => 'ハーモニック・ワープ';
 
   @override
-  String get visualizerStyleMilkdrop => 'MilkDrop';
+  String get visualizerStyleMilkdrop => 'MilkDrop（シミュレーション）';
 
   @override
   String get visualizerStyleFluid => '流体力学';
@@ -2059,7 +2214,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerPickMilkdropFile => 'プリセットファイルを開く (.milk)';
 
   @override
-  String get visualizerPresetLoadFailed => '这个预设没能加载出来，先用备用效果显示，换个预设试试';
+  String get visualizerPresetLoadFailed =>
+      'このプリセットを読み込めませんでした。代わりのエフェクトで表示しています。別のプリセットを試してください';
 
   @override
   String get visualizerPickMilkdropFolder => 'プリセットフォルダをインポート';
@@ -2086,7 +2242,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get visualizerDrawerSectionStyle => 'ビジュアライザスタイル＆プリセット';
 
   @override
-  String get visualizerMilkdropPresetEmpty => '上のボタンから .milk プリセットやフォルダをインポート';
+  String get visualizerMilkdropPresetEmpty => '下のボタンから .milk プリセットやフォルダをインポート';
 
   @override
   String get visualizerMilkdropPresetBuiltin => '内蔵';
@@ -2155,7 +2311,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpErrSampleSyntax => '@sample セクションの構文エラー';
 
   @override
-  String get lpBlockedByLint => '構造上の問題を修正してから適用してください';
+  String get lpBlockedByLint => '赤く表示された構造上の問題を修正してからコンパイルしてください';
 
   @override
   String get lpCodeMismatch => 'プリセット保存時とスクリプトが異なります。スライダー値が対応しない可能性があります';
@@ -2195,7 +2351,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpLibraryEmpty => 'ライブラリは空です — 下の名前欄から保存できます';
 
   @override
-  String get lpSave => 'ライブラリに保存';
+  String get lpSave => 'ライブラリに保存しました';
 
   @override
   String get lpApoDialogTitle => 'EqualizerAPO プリセットをインポート (.txt)';
@@ -2208,13 +2364,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpApoOpenFile => '.txt ファイルを開く';
 
   @override
+  String get lpApoImportFile => 'APOファイルをインポート';
+
+  @override
   String get lpApoPasteHint => 'ここにEqualizerAPO設定テキストを貼り付けます...';
 
   @override
-  String get lpApoSwapChannels => 'チャンネル入替 (L ↔ R)';
+  String get lpApoSwapChannels => 'チャンネル入替';
 
   @override
-  String get lpApoInvertPolarity => '極性反転 (位相 180°)';
+  String get lpApoInvertPolarity => '極性反転';
 
   @override
   String lpApoFiltersDetected(int n) {
@@ -2397,7 +2556,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String eqBands(int n) {
-    return '$n段';
+    return '$nバンド';
   }
 
   @override
@@ -2639,7 +2798,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get stFilter => 'フィルター';
 
   @override
-  String get filterHint => 'ゲート直後の整形：HP でローカット、LP/BP は用途別';
+  String get filterHint => 'チェーン先頭の整形：HP でローカット、LP/BP は用途別';
 
   @override
   String get filterType => '種類';
@@ -2660,7 +2819,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get filterQ => 'Q 値';
 
   @override
-  String get gateHint => 'チェーン先頭：閾値以下の背景ノイズをゲート、attack/release でエッジ整形';
+  String get gateHint =>
+      'フィルターとデエッサーの後の3段目：閾値以下の背景ノイズをゲート、attack/release でエッジ整形';
 
   @override
   String get gateThreshold => '閾値';
@@ -2776,7 +2936,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      'HRTF 空間音響モデルと初期反射アルゴリズムに基づき、ヘッドホン上でリアルなマルチスピーカー試聴室の広大な音場と定位感を再現します。';
+      'パラメトリック HRTF と早期反射による仮想ステージ。ユーザー HRIR、5.1.2 高さチャンネル、頭部追従、3D 周回に対応。後期残響はリバーブカードが担当します。';
 
   @override
   String get spatialStyle => 'スタイル';
@@ -2822,27 +2982,363 @@ class AppLocalizationsJa extends AppLocalizations {
   String get spatialElevation => '高さ';
 
   @override
-  String get spatialElevationInfo => '仮想ステージの仰角。正で音像が上がり、負で下がる';
+  String get spatialElevationInfo =>
+      '全仮想音源（5.1.2 の TFL/TFR を含む）と耳介フィルタに適用する高さ手がかり。';
 
   @override
   String get spatialBinaural => 'マルチチャンネル両耳';
 
   @override
   String get spatialBinauralInfo =>
-      '4/5.1/7.1 を両耳ステレオへレンダリング（ヘッドホン）。出力は FL/FR のみ、他チャンネルは無音。有効中は設定画面の「チャンネルモード」を接管（当該設定は無効）';
+      'ヘッドホン出力先では 4/5.1/6.1/7.1/5.1.2 の全チャンネルを両耳ステレオへレンダリング（出力は FL/FR、LFE はローパスで混合、他は個別出力なし）し、「チャンネルモード」を接管します。スピーカー出力先では本スイッチは無効で、物理マルチチャンネル出力を維持します。';
 
   @override
-  String get spatialHeadTrack => '頭部追従';
+  String get spatialOutput => '出力先';
+
+  @override
+  String get spatialOutputInfo =>
+      'レンダリング経路を選択します。ヘッドホン：マルチチャンネル両耳を許可。スピーカー：物理マルチチャンネル出力を維持し両耳スイッチを無視。自動：従来動作（経路不変）。';
+
+  @override
+  String get spatialOutputAuto => '自動';
+
+  @override
+  String get spatialOutputHeadphones => 'ヘッドホン';
+
+  @override
+  String get spatialOutputSpeakers => 'スピーカー';
+
+  @override
+  String get spatialBinauralUnavailable =>
+      'マルチチャンネル両耳は出力先がヘッドホンかつ動作チャンネルが 4 以上でのみ有効です。スピーカー出力先では物理出力を維持します。';
+
+  @override
+  String get spatialHintBinauralAll =>
+      '両耳レンダリング：全入力チャンネルを HRTF/ルームで FL/FR の両耳出力へ合成（LFE はローパスで混合）。';
+
+  @override
+  String get spatialHintMatrixPath =>
+      'マトリクス経路：ステレオへ折り畳みます。ヘッドホン出力先では折り畳み後の L/R に作用し、スピーカー出力先では仮想化をスキップします。';
+
+  @override
+  String get spatialMotion => '音像モーション';
+
+  @override
+  String get spatialMotionInfo =>
+      'なし=正面固定、頭部追従=頭部姿勢/トラッカーで音場を回転、3D 周回=エンジンが設定速度で音像を自動回転。';
+
+  @override
+  String get spatialMotionNone => 'なし';
+
+  @override
+  String get spatialMotionHead => '頭部追従';
+
+  @override
+  String get spatialMotionOrbit => '3D 周回';
+
+  @override
+  String get spatialMotionNoneInfo => '音像は正面に固定され、頭部や時間に追従しません。';
+
+  @override
+  String get spatialMotionSpeed => '周回速度';
+
+  @override
+  String get spatialMotionSpeedInfo => '3D 周回の角速度（°/s）。0 で静止、負値で逆回転。';
+
+  @override
+  String get spatialMotionDirection => '回転方向';
+
+  @override
+  String get spatialMotionCw => '時計回り';
+
+  @override
+  String get spatialMotionCcw => '反時計回り';
+
+  @override
+  String get spatialMotionOrbitInfo =>
+      '方位回転に ±18° の仰角揺れを加え、外部トラッカーなしで立体周回を作ります。';
+
+  @override
+  String get spatialHeadTrack => '自動追従';
 
   @override
   String get spatialHeadTrackInfo =>
-      'OpenTrack UDP（ポート 4242）の頭部方位を受信。オフ時は手動角度を使用';
+      'OpenTrack UDP の姿勢を受信（ポートは入力欄で変更可。このマシンのループバックアドレスのみ待ち受けるため、OpenTrack は同じ PC で動かす必要があります）。データがない間は 0° を保持。オフ時は手動角度。';
 
   @override
-  String get spatialHeadAzim => '頭部方位';
+  String get spatialHeadAzim => '水平角度';
 
   @override
-  String get spatialHeadAzimInfo => '手動のヨー角。頭部追従オン時は外部データで上書き';
+  String get spatialHeadAzimInfo => '手動ヨー角。自動追従オン時は外部データで上書き。';
+
+  @override
+  String get spatialHeadPitch => '垂直角度';
+
+  @override
+  String get spatialHeadPitchInfo => '手動ピッチ角（2 自由度目）。自動追従オン時は外部データで上書き。';
+
+  @override
+  String get spatialHeadPort => 'ポート';
+
+  @override
+  String get spatialHeadNoData => '自動追従中にデータがない場合、頭部は 0° を保持し、スライダーは操作できません。';
+
+  @override
+  String get spatialHeadRoll => '頭部ロール';
+
+  @override
+  String get spatialHeadRollInfo =>
+      '頭部のロール角。両耳ゲインの傾きとして近似し、OpenTrack 6DoF データで上書きされます。';
+
+  @override
+  String get spatialHeadPortInvalid => 'ポートは 1〜65535 の整数で入力してください';
+
+  @override
+  String get spatialHeadRecenter => '頭部をリセンター';
+
+  @override
+  String get spatialDistance => '音源距離';
+
+  @override
+  String get spatialDistanceInfo =>
+      '仮想音源の距離/空気吸収：0% で従来動作。値を上げると直接音が減衰し、距離に応じて高域が暗くなります。';
+
+  @override
+  String get spatialLateSend => '空間リバーブ送量';
+
+  @override
+  String get spatialLateSendInfo =>
+      '空間コンポーネント内蔵の両耳後期リバーブ送量（リバーブカードとは独立）。0% でオフ。ヘッドホンの外化感と余韻を補います。';
+
+  @override
+  String get spatialHrtfTitle => 'ユーザー HRIR';
+
+  @override
+  String get spatialHrtfImportTitle => 'HRIR フォルダを選択（manifest.json を含む）';
+
+  @override
+  String get spatialHrtfImport => 'HRIR をインポート';
+
+  @override
+  String get spatialHrtfClear => '削除';
+
+  @override
+  String get spatialHrtfHint =>
+      'manifest.json と方向別 WAV を含むフォルダを選択してください。第三者 HRIR は同梱しません。';
+
+  @override
+  String spatialHrtfLoaded(String name, int count, int taps) {
+    return '$name · $count 方向 · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfLocalOnly =>
+      'HRIR のインポートはローカルエンジンモードのみ対応です（System APO はローカルエンジンに切り替えてください）';
+
+  @override
+  String spatialHrtfShapeError(String detail) {
+    return 'HRIR データの形状が一致しないため拒否しました: $detail';
+  }
+
+  @override
+  String get hrtfErrDirMissing => 'フォルダーが存在しません';
+
+  @override
+  String get hrtfErrManifestMissing => 'manifest.json がありません';
+
+  @override
+  String hrtfErrManifestReadFailed(String detail) {
+    return 'manifest.json の読み込みに失敗しました: $detail';
+  }
+
+  @override
+  String hrtfErrManifestTooLarge(String size, String max) {
+    return 'manifest.json が大きすぎます（$size B > $max B）';
+  }
+
+  @override
+  String get hrtfErrManifestNotObject => 'manifest.json はオブジェクトである必要があります';
+
+  @override
+  String hrtfErrManifestParseFailed(String detail) {
+    return 'manifest.json の解析に失敗しました: $detail';
+  }
+
+  @override
+  String get hrtfErrVersionUnsupported => 'manifest.version は 1 である必要があります';
+
+  @override
+  String get hrtfErrDirectionsEmpty => 'directions は空にできません';
+
+  @override
+  String hrtfErrDirectionsTooMany(String count, String max) {
+    return '方向数 $count が上限 $max を超えています';
+  }
+
+  @override
+  String hrtfErrDirectionNotObject(String index) {
+    return 'directions[$index] はオブジェクトではありません';
+  }
+
+  @override
+  String hrtfErrDirectionAngleType(String index) {
+    return 'directions[$index].az/el は数値である必要があります';
+  }
+
+  @override
+  String hrtfErrDirectionAngleRange(String index) {
+    return 'directions[$index] の角度が範囲外です';
+  }
+
+  @override
+  String hrtfErrDirectionFileChannels(String index, String channels) {
+    return 'directions[$index].file はステレオ WAV（L/R）である必要があります（現在 ${channels}ch）';
+  }
+
+  @override
+  String hrtfErrDirectionPairMissing(String index) {
+    return 'directions[$index] には file または left+right が必要です';
+  }
+
+  @override
+  String hrtfErrDirectionPairRateMismatch(String index) {
+    return 'directions[$index] の L/R サンプルレートが一致しません';
+  }
+
+  @override
+  String hrtfErrSampleRateMismatch(String a, String b) {
+    return '各方向の WAV のサンプルレートは一致する必要があります（$a vs $b）';
+  }
+
+  @override
+  String get hrtfErrTapsInvalid => 'taps が不正です';
+
+  @override
+  String hrtfErrTapsTooLarge(String max) {
+    return 'taps は $max 以下である必要があります';
+  }
+
+  @override
+  String get hrtfErrFileTooShort => 'HRIR ファイルが短すぎます';
+
+  @override
+  String get hrtfErrFileMagicMismatch => 'HRIR ファイルのマジックが一致しません';
+
+  @override
+  String get hrtfErrFileVersionUnsupported => 'HRIR ファイルのバージョンは未対応です';
+
+  @override
+  String get hrtfErrFileDirectionsInvalid => 'HRIR の方向数が不正です';
+
+  @override
+  String get hrtfErrFileTapsInvalid => 'HRIR の taps が不正です';
+
+  @override
+  String get hrtfErrFileTruncated => 'HRIR ファイルのデータが不完全です';
+
+  @override
+  String hrtfErrPathOutsidePackage(String path) {
+    return 'ファイルパスは HRIR パッケージ内である必要があります: $path';
+  }
+
+  @override
+  String hrtfErrPathEscapesDir(String path) {
+    return 'ファイルパスが HRIR フォルダー外を指しています: $path';
+  }
+
+  @override
+  String hrtfErrWavMissing(String path) {
+    return 'WAV が見つかりません: $path';
+  }
+
+  @override
+  String hrtfErrWavUnreadable(String path, String detail) {
+    return 'WAV にアクセスできません: $path ($detail)';
+  }
+
+  @override
+  String hrtfErrWavTooLarge(String size, String max, String path) {
+    return 'WAV が大きすぎます（${size}B > ${max}B）: $path';
+  }
+
+  @override
+  String hrtfErrWavTooShort(String path) {
+    return 'WAV が短すぎます: $path';
+  }
+
+  @override
+  String hrtfErrNotWav(String path) {
+    return 'WAV ファイルではありません: $path';
+  }
+
+  @override
+  String hrtfErrWavMissingChunks(String path) {
+    return 'WAV に fmt/data チャンクがありません: $path';
+  }
+
+  @override
+  String hrtfErrWavChannelsUnsupported(String path) {
+    return 'モノラル/ステレオ WAV のみ対応しています: $path';
+  }
+
+  @override
+  String hrtfErrWavFormatUnsupported(String path) {
+    return 'PCM/float WAV のみ対応しています: $path';
+  }
+
+  @override
+  String hrtfErrWavSampleRateInvalid(String rate, String path) {
+    return 'WAV のサンプルレートが不正です（$rate、8000–192000 が必要）: $path';
+  }
+
+  @override
+  String get hrtfErrWavBitDepthInvalid => 'WAV のビット深度が不正です';
+
+  @override
+  String hrtfErrWavNoFrames(String path) {
+    return 'WAV に完全なサンプルフレームがありません: $path';
+  }
+
+  @override
+  String hrtfErrWavNonFinite(String path) {
+    return 'WAV に非有限のサンプル（NaN/Inf）が含まれています: $path';
+  }
+
+  @override
+  String get hrtfErrFloatWavBitsUnsupported => 'float WAV は 32/64 ビットのみ対応しています';
+
+  @override
+  String hrtfErrPcmBitsUnsupported(String bits) {
+    return '$bits ビット PCM は未対応です';
+  }
+
+  @override
+  String get hrtfErrImportTimeout => 'HRIR のインポートがタイムアウトしました：エンジンから応答がありません';
+
+  @override
+  String hrtfErrSaveFailed(String detail) {
+    return 'HRIR プロファイルの保存に失敗しました: $detail';
+  }
+
+  @override
+  String hrtfErrRestoreFailed(String detail) {
+    return 'HRIR プロファイルの復元に失敗しました: $detail';
+  }
+
+  @override
+  String hrtfErrDeleteFailed(String detail) {
+    return 'HRIR プロファイルファイルの削除に失敗しました（再起動後に復元される可能性があります）: $detail';
+  }
+
+  @override
+  String get spatialHrtfError => 'HRIR エラー';
+
+  @override
+  String get spatialHrtfUse => 'インポート HRIR を使用';
+
+  @override
+  String get spatialHrtfUseInfo =>
+      'インポートした HRIR でパラメトリック HRTF を置換します。profile がない場合は自動フォールバックします。';
 
   @override
   String get src51Fold => 'ミックスダウン';
@@ -3157,7 +3653,8 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get plugMountEmptyHint => '下のライブラリからインストール済みVST3 / CLAPを選んでロード';
+  String get plugMountEmptyHint =>
+      '下のライブラリからインストール済み VST3 / CLAP / VST2 を選んでロード';
 
   @override
   String plugMountedTitleNamed(int n, String name) {
@@ -3351,7 +3848,13 @@ class AppLocalizationsJa extends AppLocalizations {
       '突発的な大音量を抑え、微弱な音のディテールを持ち上げて音圧を均一化します。右側のメーターはリアルタイムのゲインリダクション（GR）を表示します。';
 
   @override
-  String get compTimeconstant => '時定数';
+  String get compTimeconstant => '応答/回復時間';
+
+  @override
+  String get compExpert => 'Expert / エンジン解析';
+
+  @override
+  String get compQuickHint => 'Threshold は圧縮開始点、Ratio は圧縮の強さ、応答時間は回復の速さを決めます。';
 
   @override
   String get compGranularity => '粒度';
@@ -3414,7 +3917,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compTfresZeroLatency => 'ゼロレイテンシ (全サンプルレート)';
 
   @override
-  String get compMultibandFineTune => 'マルチバンド微調整';
+  String get compMultibandFineTune => 'バンド重み（スペクトル圧縮）';
+
+  @override
+  String compBandEffectiveRange(
+    String minRatio,
+    String maxRatio,
+    String ratio,
+  ) {
+    return '各バンドの実効レシオ $minRatio:1 – $maxRatio:1（全体 $ratio:1 × 各バンド重み）';
+  }
 
   @override
   String get compFreeFrequency => '周波数を自由調整';
@@ -3509,7 +4021,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get crossfeedFeed => 'クロスフィード量';
 
   @override
-  String get fxCatFront => '前置整形';
+  String get fxCatFront => '前段整形';
 
   @override
   String get fxCatCore => 'コア処理';
@@ -3686,7 +4198,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpConsoleClear => '出力をクリア';
 
   @override
-  String get lpExpandEditor => '拡大';
+  String get lpExpandEditor => '全画面編集';
 
   @override
   String get lpCollapseEditor => '折りたたむ';
@@ -3716,8 +4228,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpTargetMultichannel => 'マルチチャンネルスクリプト';
 
   @override
-  String get lpMcApoUnsupported =>
-      'System APO モードではマルチチャンネルスクリプトは利用できません（スクリプトは APO パラメータブロックに含まれません）';
+  String get lpMcApoUnsupported => 'System APO モードではマルチチャンネルスクリプトは使用できません';
 
   @override
   String get lpMcHint =>
@@ -3727,7 +4238,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpBtnApplied => '適用中';
 
   @override
-  String get lpBtnUnapplied => '未適用';
+  String get lpBtnUnapplied => '適用';
 
   @override
   String get lpBtnCompile => 'コンパイル';
@@ -3789,7 +4300,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpBtnLibrary => 'スクリプトライブラリ';
 
   @override
-  String get lpLibDialogTitle => 'EEL2 スクリプトライブラリと外部ディレクトリ管理';
+  String get lpLibDialogTitle => 'EEL2 スクリプトライブラリ';
 
   @override
   String get lpLibOpenInExplorer => 'ファイルマネージャーで開く';
@@ -3798,7 +4309,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpLibDirInvalid => 'ディレクトリが存在しないか無効です';
 
   @override
-  String get lpLibSaveCurrent => '現在のスクリプトを保存';
+  String get lpLibSaveCurrent => '現在を保存';
 
   @override
   String get lpSlidersCollapse => 'パネルを折りたたむ';
@@ -3810,10 +4321,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpTabScriptSliders => 'スクリプトパラメータ';
 
   @override
-  String get lpTabInputChannels => '入力チャンネル (8)';
+  String get lpTabInputChannels => '入力チャンネル';
 
   @override
-  String get lpTabOutputChannels => '出力チャンネル (8)';
+  String get lpTabOutputChannels => '出力チャンネル';
 
   @override
   String get lpInputTrimHint => '8チャンネル統一アーキテクチャの入力トリムとマスターゲイン';
@@ -3854,6 +4365,54 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpApoNoFiltersPreampOnly => 'プリアンプのみモード (フィルタなし)';
 
   @override
+  String get lpApoUnsupportedDirectiveTitle => 'サポートされていない命令を検出しました';
+
+  @override
+  String get lpApoUnsupportedDirectiveHint =>
+      'Device: / Include: / Copy の修飾詞はここでは評価できません。処理方法を選択してください：';
+
+  @override
+  String get lpApoPolicyDropAfter => '以降の内容を破棄';
+
+  @override
+  String get lpApoPolicyDropScope => 'スコープの内容を破棄';
+
+  @override
+  String get lpApoPolicyIgnore => '修飾詞を無視して取り込み続ける';
+
+  @override
+  String get lpApoPolicyDropAfterHint => '最初の未対応命令からファイル末尾までを取り込みません';
+
+  @override
+  String get lpApoPolicyDropScopeHint => 'その命令のスコープ内の内容だけを取り込みません';
+
+  @override
+  String get lpApoPolicyIgnoreHint => '修飾詞を無視し、後続の行は通常どおり取り込みます';
+
+  @override
+  String lpApoDroppedSummary(String range) {
+    return '$range 行目をスキップします';
+  }
+
+  @override
+  String get lpApoTargetMultichannel => 'マルチチャネルスクリプト (liveprog.mc)';
+
+  @override
+  String get lpApoTargetStereo => 'ステレオスクリプト';
+
+  @override
+  String get lpApoMultichannelDetectedHint =>
+      'マルチチャネル設定を検出しました — マルチチャネルスクリプトを生成します';
+
+  @override
+  String lpApoOutOfRangeNotice(int count, String lines) {
+    return '値が範囲外で $count 行を却下しました（$lines 行目）';
+  }
+
+  @override
+  String get lpApoMcUnsupported => '現在のモードではマルチチャネルスクリプトを使用できないため、この設定は取り込めません';
+
+  @override
   String get plugScanDirsSelectAll => 'すべて選択';
 
   @override
@@ -3884,7 +4443,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get pluginProbeTimeoutBody =>
-      'このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（ホストが応答しなくなる場合がありますが、他のプラグインには影響しません）';
+      'このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（共有プラグインホストが応答しなくなり、そのホスト上の他のプラグインがバイパスされる可能性があります）';
 
   @override
   String get pluginProbeTimeoutRetry => 'それでも試す';
@@ -3904,6 +4463,16 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String presetOverwritten(String name) {
     return '同名のプリセット「$name」を上書きしました';
+  }
+
+  @override
+  String presetSavedAs(Object name) {
+    return '「$name」として保存しました（工場プリセットと同名のため自動改名）';
+  }
+
+  @override
+  String presetPartialApplied(Object name) {
+    return 'プリセット「$name」は一部のみ適用されました：現在のモードで未対応のエフェクトは変更されていません';
   }
 
   @override
@@ -4149,4 +4718,1088 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get visualizerNextPreset => '次のプリセット';
+
+  @override
+  String get libShellSectionDir => 'ディレクトリ';
+
+  @override
+  String get libShellSectionItems => '一覧';
+
+  @override
+  String get libShellImportDir => 'フォルダを追加';
+
+  @override
+  String get libShellNoDir => 'ディレクトリが未設定です';
+
+  @override
+  String get libShellNoEntry => '利用できるリソースがありません';
+
+  @override
+  String get libShellNoMatch => '一致するリソースがありません';
+
+  @override
+  String get libShellSearchHint => '検索';
+
+  @override
+  String get libShellRemoveDir => 'このディレクトリを削除';
+
+  @override
+  String get libShellOpenDir => 'ファイルマネージャーで開く';
+
+  @override
+  String get libShellDirInvalid => 'ディレクトリが存在しないか無効です';
+
+  @override
+  String get libShellDirAlreadyAdded => 'このディレクトリは既に追加されています';
+
+  @override
+  String get libShellBuiltinTag => '内蔵';
+
+  @override
+  String get libShellUserTag => 'ユーザー';
+
+  @override
+  String get libShellSourceBuiltin => '内蔵';
+
+  @override
+  String get libShellSourceUser => 'ユーザー';
+
+  @override
+  String libShellSkipped(int n) {
+    return '$n 個のサイズ超過または破損ファイルをスキップしました';
+  }
+
+  @override
+  String get libShellAddDirTitle => 'フォルダを追加';
+
+  @override
+  String get libResKindDdc => 'VDC フィルター';
+
+  @override
+  String get libResKindIr => 'インパルス応答 (IR)';
+
+  @override
+  String get libResKindGeneric => 'リソースライブラリ';
+
+  @override
+  String get lpLibUserDir => '外部ディレクトリ';
+
+  @override
+  String get lpLibLocalDir => 'ローカルライブラリ';
+
+  @override
+  String get noticeEngineNotReady => 'エンジンの準備がまだできていません。少し待ってからもう一度お試しください';
+
+  @override
+  String get noticeExclusiveUnavailableVolume =>
+      '排他モードは使えません：メディア音量が0か、通知/アラームがミュートされています。メディア音量を上げ、ミュート/バイブを切ってから再試行してください';
+
+  @override
+  String get noticeExclusiveStartedAlarm =>
+      '排他処理を開始しました（通知ストリームはDND/ミュート制限のため、処理音はアラームストリーム経由）';
+
+  @override
+  String get noticeExclusiveStarted => 'システム音声の排他処理を開始しました';
+
+  @override
+  String get noticeCaptureSelectedApps => '選択したアプリの処理を開始しました（Shizuku）';
+
+  @override
+  String get noticeCaptureSystemAudio => 'システム音声の処理を開始しました';
+
+  @override
+  String get noticeCapturePermissionDenied => 'キャプチャ権限が許可されていません。バイパスのままです';
+
+  @override
+  String noticeCaptureStartFailed(String error) {
+    return 'キャプチャを開始できません：$error';
+  }
+
+  @override
+  String get noticeSystemProcessingStopped => 'システムレベルの処理を停止しました。元の音声に戻ります';
+
+  @override
+  String get noticeRootClassicAttached => 'システム全体の音声を引き継ぎました（Rootクラシックモード）';
+
+  @override
+  String get noticeEnhancedOnAllApps =>
+      '拡張モードON：リスト未設定のため全アプリを処理します。アプリにチェックすると対象を絞れます';
+
+  @override
+  String get noticeEnhancedOnWaiting => '拡張モードON：リスト内のアプリの再生を待っています';
+
+  @override
+  String get noticeEnhancedStillRunning => '拡張モードはまだ動作中です（デーモン）';
+
+  @override
+  String noticeEnhancedSessionsJoined(int n) {
+    return '拡張モード：$n 個のアプリセッションに接続しました';
+  }
+
+  @override
+  String get noticeSessionListFailed => 'セッション一覧の取得に失敗しました（su無応答）';
+
+  @override
+  String get noticeModeRootMissing =>
+      'Root権限が検出されません：RootマネージャーでAuraDSPにsuを許可してください';
+
+  @override
+  String get noticeModeModuleMissing =>
+      'システムエフェクトモジュールが見つかりません：AuraDSP Engine（Magisk / KSU）モジュールをインストールしてください';
+
+  @override
+  String get noticeModeShizukuMissing => 'Shizukuの準備ができていません。Shizukuモードは使えません';
+
+  @override
+  String get noticeRootEffectDenied => 'システムがエフェクト装着を拒否しました。元の音声のままです';
+
+  @override
+  String get noticeRootEffectUnsupported =>
+      'このシステムはそのエフェクト装着方式に対応していません。元の音声のままです';
+
+  @override
+  String noticeRootEffectFailed(String code) {
+    return 'システムエフェクトを装着できません（$code）。元の音声のままです';
+  }
+
+  @override
+  String get noticeCaptureProjectionStopped => 'システムがキャプチャを取り消しました。処理を停止しました';
+
+  @override
+  String get noticeCaptureMicDenied => 'マイク権限が許可されていません。システム音声をキャプチャできません';
+
+  @override
+  String get noticeCaptureUnsupportedApi =>
+      'システムバージョンが古く、アプリ内キャプチャに対応していません（Android 10以上が必要）';
+
+  @override
+  String get noticeCaptureBadArgs => 'キャプチャパラメータが異常なため中止しました';
+
+  @override
+  String get noticeExclusiveMuteFailed => '排他モード失敗：メディア音量をゼロにできず停止しました（二重音声回避）';
+
+  @override
+  String get noticeExclusiveUnavailableMuted =>
+      '排他モードは使えません（通知/アラームがミュート）。二重音声を避けるため停止しました';
+
+  @override
+  String get noticeExclusiveLost =>
+      '排他モードが失われました（出力がミュート）。処理を停止し元の音声に戻しました（二重音声回避）';
+
+  @override
+  String noticeCaptureEngineChannels(String code) {
+    return 'エンジンのチャンネル数がステレオではありません（$code）。キャプチャに接続できません';
+  }
+
+  @override
+  String noticeCaptureAudioDevice(String code) {
+    return 'システム音声デバイスを開けません：$code';
+  }
+
+  @override
+  String noticeCapturePumpFailed(String code) {
+    return 'オーディオポンプ異常のため停止しました：$code';
+  }
+
+  @override
+  String noticeCaptureFailed(String code) {
+    return 'キャプチャ失敗：$code';
+  }
+
+  @override
+  String get noticeSystemFxStopped => 'システム全体のエフェクトを停止しました。元の音声に戻ります';
+
+  @override
+  String get noticeSystemFxStoppedIgnored => 'システム全体のエフェクトを停止しました（解放エラーは無視）';
+
+  @override
+  String get noticeSystemFxNeedsApi28 =>
+      'システム全体モードは使えません：Android 9（API 28）以上が必要です';
+
+  @override
+  String get noticeSystemFxEnabled =>
+      'システム全体のエフェクトを有効化しました（その場処理、二重音声なし）。EQ/低音/コンプ/リミッターのみ有効。Poweramp EQやWaveletなど他の全体エフェクトアプリとは競合します';
+
+  @override
+  String noticeSystemFxAttachFailed(String error) {
+    return 'システム全体のエフェクトを装着できません：$error';
+  }
+
+  @override
+  String noticeSystemFxLost(String error) {
+    return 'システム全体のエフェクトが無効になりました：$error';
+  }
+
+  @override
+  String get noticeSystemFxUnknownError => '不明なエラー';
+
+  @override
+  String get noticeSystemFxUnsupportedApi => 'システムバージョンが古すぎます（Android 9以上が必要）';
+
+  @override
+  String get noticeSystemFxNoControl =>
+      'システムがエフェクト制御権を許可しませんでした（他のエフェクトアプリが占有している可能性）';
+
+  @override
+  String noticeSystemFxConfigInvalid(String code) {
+    return 'パラメータ設定がシステムに拒否されました：$code';
+  }
+
+  @override
+  String get noticeSystemFxPermission =>
+      'システムが装着を拒否しました（この機種は通常アプリの全体エフェクト装着を許可しません）';
+
+  @override
+  String get noticeShizukuGranted => 'Shizukuが許可されました';
+
+  @override
+  String get noticeShizukuDenied => 'Shizukuの許可が通りませんでした。Shizukuモードは使えません';
+
+  @override
+  String get noticeExclusiveFallbackShizuku =>
+      'Shizukuの準備ができていないため、通常のRootlessで全アプリを処理します';
+
+  @override
+  String get noticeApoFileEffectsOff =>
+      'System APOモードに入りました：畳み込みリバーブとDDCは外部ファイルが必要でこのモードでは読み込めないため、自動でオフにしました';
+
+  @override
+  String get noticeApoDetachBeforeSwitchFailed =>
+      'モード切替前のSystem APO解除に失敗しました。System APOモードのままです';
+
+  @override
+  String noticeApoDetachBeforeSwitchFailedDetail(String error) {
+    return 'モード切替前のSystem APO解除に失敗しました。System APOモードのままです：$error';
+  }
+
+  @override
+  String get noticeMonitorOverlapBlocked =>
+      'モニターデバイスと入力デバイスが重なっています。ハウリング防止のためミラーリングを止めました';
+
+  @override
+  String get noticeVaioMissingOutput =>
+      'AuraVAIO仮想サウンドカードのエンドポイントが見つかりません。VAIO出力できません。ドライバーのインストールを確認してください';
+
+  @override
+  String get noticeSameEndpointBlocked =>
+      '入力と出力が同じエンドポイントです。ループバックはハウリングするため、キャプチャチェーンの開始を止めました';
+
+  @override
+  String get noticeSameEndpointStopped =>
+      '入力と出力が同じエンドポイントです。ループバックはハウリングするため、キャプチャチェーンを停止しました';
+
+  @override
+  String get noticeDefaultDeviceSameEndpoint =>
+      'システムの既定デバイスが変わり、入力と出力が同じエンドポイントになりました。フィードバック防止のためキャプチャチェーンを停止しました';
+
+  @override
+  String noticeRemovedDevicesReset(String names) {
+    return '削除されたデバイス（$names）を既定デバイスに戻しました';
+  }
+
+  @override
+  String get noticeVaioDriverRestart =>
+      'AuraVAIOドライバーをインストールしました。旧ドライバーがメモリに残っているため、PCを再起動して新ドライバーを完全に有効化してください';
+
+  @override
+  String get noticeApoAutoAttached => 'System APOを前回使用したデバイスに自動で装着しました';
+
+  @override
+  String get noticeApoAutoAttachIncomplete =>
+      'System APOの自動装着が完了しませんでした。設定ページで手動装着してください';
+
+  @override
+  String noticeApoEndpointFallback(String name) {
+    return '選択したAPOエンドポイントが消えたため、装着済みエンドポイント「$name」に戻しました';
+  }
+
+  @override
+  String get noticeApoAllAttached => 'チェックしたエンドポイントはすべて装着済みです';
+
+  @override
+  String noticeApoAttachedCount(int n) {
+    return '$n 個のエンドポイントを装着しました';
+  }
+
+  @override
+  String noticeApoAttachSummary(int ok, int fail) {
+    return '一括装着完了：成功 $ok 件、失敗 $fail 件';
+  }
+
+  @override
+  String noticeApoAttachSummaryShort(int ok, int fail) {
+    return '一括装着：成功 $ok 件、失敗 $fail 件';
+  }
+
+  @override
+  String get noticeApoNoCrossedToDetach =>
+      '解除できる×印のエンドポイントがありません：まず解除したい装着済みエンドポイントを×にしてください';
+
+  @override
+  String noticeApoDetachedCount(int n) {
+    return '$n 個のエンドポイントを解除しました';
+  }
+
+  @override
+  String noticeApoDetachSummary(int ok, int fail) {
+    return '一括解除完了：成功 $ok 件、失敗 $fail 件';
+  }
+
+  @override
+  String get noticeApoToolMissing => 'apo_config.exe ドライバーツールが見つかりません';
+
+  @override
+  String get noticeApoStatusQueryFailed => 'APO状態の照会に失敗しました（スクリプトの有効な出力なし）';
+
+  @override
+  String get noticeApoSelectEndpointFirst => 'まず装着するオーディオエンドポイントを選択してください';
+
+  @override
+  String noticeApoAttachException(String error) {
+    return 'System APO装着エラー：$error';
+  }
+
+  @override
+  String noticeApoDetachException(String error) {
+    return 'System APO解除エラー：$error';
+  }
+
+  @override
+  String get noticeLiveProgUnsupportedSystemFx =>
+      'システム全体モードではLiveProgに対応していません。オフのままです';
+
+  @override
+  String get noticeLiveProgMcUnsupportedSystemFx =>
+      'システム全体モードではマルチチャンネルLiveProgに対応していません。オフのままです';
+
+  @override
+  String get noticeFileEffectUnavailableApo =>
+      'このエフェクトは外部ファイル（畳み込みIR / DDCファイル）が必要で、System APOモードでは使えません';
+
+  @override
+  String get noticeEngineRestarted => 'エンジンが再起動し、システム音声処理が停止しました。もう一度オンにしてください';
+
+  @override
+  String get noticeAsioTestSignalInvalid =>
+      'ASIO経路ではテスト信号は無効です：入力または出力がASIO経由のとき、ソフトウェア注入は受け付けません';
+
+  @override
+  String noticeAndroidPreviewFailed(String error) {
+    return 'Android試聴の開始に失敗しました：$error';
+  }
+
+  @override
+  String get noticeVaioGuardSkipped =>
+      '前回セッションはVAIOブリッジ動作中に異常終了したため、クラッシュループ回避のため今回はVAIOブリッジの自動起動をスキップしました。必要な場合はVAIOモードを手動で選び直してください。';
+
+  @override
+  String noticeApoFileTransitFailed(String error) {
+    return 'System APOのファイルエフェクト中継に失敗しました：$error';
+  }
+
+  @override
+  String get noticeApoTelemetryAbsent =>
+      'System APOは装着済みですが、エンジンテレメトリが届きません：再生中でも処理が効いていない場合は、再装着するかドライバーを確認してください（設定のAPOパネル）';
+
+  @override
+  String get noticeApoEngineFaultPassthrough =>
+      'System APOエンジン故障のためパススルーに戻しました（現在音声処理なし）';
+
+  @override
+  String noticeApoEngineLoadFailed(int stage, int error) {
+    return 'System APOエンジンの読み込みに失敗しました（段階 $stage、エラー $error）。現在音声処理なし';
+  }
+
+  @override
+  String noticeApoFileEffectLoadFailed(String error) {
+    return 'System APOのファイルエフェクト読み込みに失敗しました：$error';
+  }
+
+  @override
+  String get noticeApoWorkerStuck =>
+      'System APOワーカーが時間内に終了しませんでした。安全な後始末のためリソースを保持しています';
+
+  @override
+  String noticeAsioBridgeStopped(String note) {
+    return 'ASIOブリッジが停止しました：$note';
+  }
+
+  @override
+  String noticeAsioBridgeStartFailed(String note) {
+    return 'ASIOブリッジの開始に失敗しました：$note';
+  }
+
+  @override
+  String noticeVaioBridgeStopped(String note) {
+    return 'VAIOブリッジが停止しました：$note';
+  }
+
+  @override
+  String noticeVaioBridgeStartFailed(String note) {
+    return 'VAIOブリッジの開始に失敗しました：$note';
+  }
+
+  @override
+  String get noticeCaptureInterrupted =>
+      '音声キャプチャが中断されました（デバイス切断または使用中）。キャプチャチェーンを停止しました';
+
+  @override
+  String get noticeCaptureRateMismatch =>
+      '出力デバイスが現在のエンジンサンプリングレートを拒否しました。キャプチャチェーンは開始していません';
+
+  @override
+  String get noticeOutputOpenFailed => '出力デバイスを開けませんでした。キャプチャチェーンは開始していません';
+
+  @override
+  String get noticeCaptureDeviceOpenFailed =>
+      'キャプチャデバイスを開けませんでした。キャプチャチェーンは開始していません';
+
+  @override
+  String get noticePdcAutoOff => 'プラグイン遅延補償（PDC）を自動でオフにしました：遅延ラインの確保に失敗';
+
+  @override
+  String noticePluginFaultBypassed(int slot, String category) {
+    return 'プラグイン故障（スロット $slot：$category）。自動でバイパスしました。スロットのバイパスをタップすると再読み込みを試せます';
+  }
+
+  @override
+  String noticeIsolatedEditorFailed(int slot) {
+    return '分離エディタを開けませんでした（スロット $slot）：状態同期に失敗し、パラメータは変更されていません。再試行するか、他のエディタを閉じて開き直してください';
+  }
+
+  @override
+  String get noticePluginStateTooLargeApo =>
+      'プラグイン状態が512KB上限を超えたため、System APOに同期できませんでした';
+
+  @override
+  String noticePluginPresetSaveFailed(int slot) {
+    return 'プラグインプリセットの保存に失敗しました（スロット $slot）';
+  }
+
+  @override
+  String noticePluginPresetLoadFailed(int slot) {
+    return 'プラグインプリセットの読み込みに失敗しました（スロット $slot）';
+  }
+
+  @override
+  String get noticeOutputDeviceRecovering => '出力デバイスが失われました。自動復旧を試みています…';
+
+  @override
+  String get noticeOutputDeviceRecovered => '出力デバイスが復旧しました';
+
+  @override
+  String noticeAsioParamsTruncated(int n) {
+    return 'ASIOパラメータが上限を超えました：$n 件がDAWに送られていません。Liveprogスライダーを減らしてください';
+  }
+
+  @override
+  String get noticePluginOpTimeout =>
+      'プラグイン操作がタイムアウトし応答がありません。スロットを解除したので再試行できます。';
+
+  @override
+  String noticePluginQuarantineBlocked(String name) {
+    return '$name は以前読み込み時にクラッシュしたため、安全のため隔離されています。もう一度「読み込み」をタップすると強制的に1回試します（再びクラッシュする可能性）。';
+  }
+
+  @override
+  String noticePluginIncompatible(String name) {
+    return '$name は現在のAuraDSPバージョンと互換性がなく、読み込めません。';
+  }
+
+  @override
+  String noticePluginProbeCrashQuarantine(String error) {
+    return 'プラグインが読み込み前チェックでホストをクラッシュさせたため（$error）、隔離リストに入れました。もう一度「読み込み」をタップすると強制的に1回試します（再びクラッシュする可能性）。';
+  }
+
+  @override
+  String noticePluginPackageExpanded(String name, int n) {
+    return '「$name」を展開しました：パッケージ内 $n 個のプラグイン。今回は最初のものを読み込みます。';
+  }
+
+  @override
+  String get noticePluginCrashQuarantined =>
+      '前回読み込み時にクラッシュしたプラグインを検出し、再クラッシュ防止のため自動で隔離リストに入れました。';
+
+  @override
+  String noticePluginEditorCrashQuarantined(int n) {
+    return '前回エディタを開いた後にクラッシュしたプラグイン $n 個を隔離リストに記録しました。読み込みは可能で、閉じるときは安全なteardownを使います。';
+  }
+
+  @override
+  String noticePluginUnloadCrashQuarantined(int n) {
+    return '前回アンロード時にクラッシュしたプラグイン $n 個を隔離リストに記録しました。読み込みは可能で、アンロード時は自身のteardownをスキップします。';
+  }
+
+  @override
+  String noticePluginFileMissing(String name) {
+    return 'プラグインファイルが存在しないか移動されています：$name。プラグインを再スキャンするか、「カスタム検索フォルダ」に場所を追加し直してください。';
+  }
+
+  @override
+  String noticePluginLoadFailedDetail(String name) {
+    return 'プラグインの読み込みに失敗しました：$name。ファイルはありますがエンジンが初期化できませんでした。形式の非互換、ビット数の不一致、ファイル破損の可能性があります。';
+  }
+
+  @override
+  String get noticePluginScanAborted =>
+      'スキャン中断：メタデータ読み取り中に応答しないプラグインがありました（タイムアウトでスキップ）。前回のスキャン結果を保持しています。「詳細スキャン」をオフにして再試行できます。';
+
+  @override
+  String get noticePluginFaultNotFound => 'プラグインファイルが見つかりません';
+
+  @override
+  String get noticePluginFaultUnreadable => 'プラグインファイルが読めません';
+
+  @override
+  String get noticePluginFaultArchMismatch => 'プラグインのアーキテクチャが一致しません';
+
+  @override
+  String get noticePluginFaultInitCrash => 'プラグインが初期化中にクラッシュしました';
+
+  @override
+  String get noticePluginFaultProcessCrash => 'プラグインが処理中にクラッシュしました';
+
+  @override
+  String get noticePluginFaultEntryMissing => 'プラグインのエントリポイントがありません';
+
+  @override
+  String get noticePluginFaultLoadFailed => 'プラグインの読み込みに失敗しました';
+
+  @override
+  String noticeAudioEndpointFallback(String suffix) {
+    return 'オーディオエンドポイント ($suffix)';
+  }
+
+  @override
+  String get noticeDdcLoaded => 'キャリブレーションファイルを読み込みました';
+
+  @override
+  String get libShellRemoveDirConfirmTitle => 'このフォルダを削除しますか？';
+
+  @override
+  String get libShellRemoveDirConfirmBody => 'リストから外すだけで、ディスク上のファイルは削除されません。';
+
+  @override
+  String get libRemove => '削除';
+
+  @override
+  String get libResetAllConfirmBody => 'このタブのすべての値が既定値に戻ります。';
+
+  @override
+  String get libUndo => '元に戻す';
+
+  @override
+  String libReplacedCount(int n) {
+    return '$n 件を置換しました';
+  }
+
+  @override
+  String get libSnippetInserted => 'スニペットを挿入しました';
+
+  @override
+  String get libEditorFontSmaller => '文字を小さく';
+
+  @override
+  String get libEditorFontBigger => '文字を大きく';
+
+  @override
+  String libLnCol(int line, int col) {
+    return '[$line, $col]';
+  }
+
+  @override
+  String get libSliderValueInput => '値を入力';
+
+  @override
+  String libSliderValueRange(String min, String max) {
+    return '範囲 $min – $max';
+  }
+
+  @override
+  String get libConsoleCleared => '出力をクリアしました。';
+
+  @override
+  String libConsoleErrorExit(int code) {
+    return '[エラー] 終了コード: $code';
+  }
+
+  @override
+  String get libConsoleOk => '[OK] スクリプトのコンパイルに成功しました。';
+
+  @override
+  String libConsoleSlidersBound(String list) {
+    return 'バインド済みスライダー: $list';
+  }
+
+  @override
+  String get libDspFault => 'DSP 故障';
+
+  @override
+  String get libDspBypass => 'DSP バイパス';
+
+  @override
+  String get libDspActive => 'DSP 処理中';
+
+  @override
+  String get libDspStandby => 'DSP 待機';
+
+  @override
+  String get libPdcLabel => 'PDC';
+
+  @override
+  String get libLatProbing => '↻ 測定中';
+
+  @override
+  String get libLatZeroTip => 'アルゴリズム遅延ゼロ（パススルー / リアルタイム）';
+
+  @override
+  String get libShellCommonGroup => 'ルートフォルダ';
+
+  @override
+  String get libShellSaveNameHint => 'my-script';
+
+  @override
+  String get libShellLoadFailed => 'リストの読み込みに失敗しました';
+
+  @override
+  String get libRetry => '再試行';
+
+  @override
+  String get libClear => 'クリア';
+
+  @override
+  String get libApoExample => 'サンプル';
+
+  @override
+  String get libEditorExpandHeight => 'エディタを展開';
+
+  @override
+  String get libManualCatLanguage => '言語構造とセクション';
+
+  @override
+  String get libManualCatRegisters => 'レジスタと定数';
+
+  @override
+  String get libManualCatMath => '数学関数';
+
+  @override
+  String get libManualCatMemory => 'ベクトルとメモリ';
+
+  @override
+  String get libManualCatSpectral => 'FFT とスペクトル解析';
+
+  @override
+  String get libManualCatFilter => 'フィルタと DSP';
+
+  @override
+  String get libManualCatMatrix => '線形代数';
+
+  @override
+  String get libManualCatAudioIo => '音声ファイル I/O';
+
+  @override
+  String get libManualCatSystem => '文字列とシステム';
+
+  @override
+  String get libManualEnglishNote => 'マニュアル本文は現在英語です';
+
+  @override
+  String get libPathBrowseFailed => 'システムピッカーを開けませんでした。パスを手入力してください';
+
+  @override
+  String get libChoiceMustPick => 'まず選択してください';
+
+  @override
+  String get libCompileEmpty => 'スクリプトが空です。コードを書いてからコンパイルしてください';
+
+  @override
+  String get libScrollLeft => 'カテゴリを左へスクロール';
+
+  @override
+  String get libScrollRight => 'カテゴリを右へスクロール';
+
+  @override
+  String get libDropdownSelect => '選択してください';
+
+  @override
+  String get libShellLockedTip => '内蔵（読み取り専用）';
+
+  @override
+  String get libChannelFL => 'フロント左';
+
+  @override
+  String get libChannelFR => 'フロント右';
+
+  @override
+  String get libChannelC => 'センター';
+
+  @override
+  String get libChannelLFE => 'LFE';
+
+  @override
+  String get libChannelSL => 'サラウンド左';
+
+  @override
+  String get libChannelSR => 'サラウンド右';
+
+  @override
+  String get libChannelBL => 'リア左';
+
+  @override
+  String get libChannelBR => 'リア右';
+
+  @override
+  String get shellPresetOverwriteTitle => '同名プリセットを上書きしますか？';
+
+  @override
+  String shellPresetOverwriteBody(String name) {
+    return '「$name」というユーザープリセットが既に存在し、上書きされます。続行しますか？';
+  }
+
+  @override
+  String get shellPresetOverwriteAction => '上書き';
+
+  @override
+  String get shellPresetDiscardTitle => '入力した名前を破棄しますか？';
+
+  @override
+  String get shellPresetDiscardBody =>
+      '保存ボックスに未保存のプリセット名があります。閉じると失われます。続行しますか？';
+
+  @override
+  String get shellPresetDiscardAction => '破棄';
+
+  @override
+  String get shellChainOpenStage => 'このエフェクトを開く';
+
+  @override
+  String get shellSpectrumRange => '範囲';
+
+  @override
+  String get shellSpectrumToPolyline => '折れ線モードに切替';
+
+  @override
+  String get shellSpectrumToSmooth => '滑らかな曲線モードに切替';
+
+  @override
+  String get shellChannelAll => 'すべて';
+
+  @override
+  String get shellVbBus => 'VB バス:';
+
+  @override
+  String shellPdcLatency(String value) {
+    return '遅延: $value ms';
+  }
+
+  @override
+  String get shellFlowTitle => '全体の信号フロー順序';
+
+  @override
+  String shellFlowActive(int count) {
+    return '$count 有効';
+  }
+
+  @override
+  String shellFlowPlugins(int count) {
+    return '$count プラグイン';
+  }
+
+  @override
+  String shellFlowBypassed(int count) {
+    return '$count バイパス';
+  }
+
+  @override
+  String get shellFlowCollapse => 'パネルを閉じる';
+
+  @override
+  String get shellFlowExpand => '全景を表示';
+
+  @override
+  String shellFlowReset(int count) {
+    return '$count% リセット';
+  }
+
+  @override
+  String get shellFlowGestureHint => 'ドラッグで移動 · スクロールでズーム · ダブルタップでリセット';
+
+  @override
+  String get shellPowerToBypass => 'タップでバイパス（現在処理中）';
+
+  @override
+  String get shellPowerToStart => 'タップで処理開始（現在バイパス）';
+
+  @override
+  String get shellChainPinned => '位置はエンジンで固定';
+
+  @override
+  String get fxUndo => '元に戻す';
+
+  @override
+  String get fxApply => '適用';
+
+  @override
+  String fxValueRangeHint(String min, String max) {
+    return '範囲 $min – $max';
+  }
+
+  @override
+  String get fxSpatialStageTitle => 'バーチャル 5.0 音場';
+
+  @override
+  String fxSpatialWidthRoom(String w, String r) {
+    return '幅 $w% · 部屋 $r%';
+  }
+
+  @override
+  String get fxSpatialEqLoudness => '静的エネルギー正規';
+
+  @override
+  String get fxSpatialOnlyFront => 'FL/FR のみ';
+
+  @override
+  String fxTubeTransfer(String style) {
+    return '伝達曲線：$style';
+  }
+
+  @override
+  String get fxTubeHarmonic => '高調波スペクトル';
+
+  @override
+  String get fxTubeStyleTriode => '三極管';
+
+  @override
+  String get fxTubeStylePentode => '五極管';
+
+  @override
+  String get fxTubeStyleTape => 'テープ';
+
+  @override
+  String get fxCavityModel => '音響キャビティモデル · ';
+
+  @override
+  String get fxCavityActive => 'シミュレーション中';
+
+  @override
+  String get fxCavityStandby => '待機';
+
+  @override
+  String fxCavityHud(String rt, String diff, String damp) {
+    return 'RT60 ~${rt}s · 拡散 $diff% · 減衰 $damp%';
+  }
+
+  @override
+  String fxCavityHudCompact(String rt, String damp) {
+    return 'RT60 ~${rt}s · 減衰 $damp%';
+  }
+
+  @override
+  String fxCavityRoom(String room) {
+    return '部屋 ${room}x';
+  }
+
+  @override
+  String fxCavityVol(String vol, String spread) {
+    return '体積 ~${vol}m³ · 広がり $spread%';
+  }
+
+  @override
+  String get fxIrLinear => 'リニア';
+
+  @override
+  String get fxIrLogDb => '対数 dB';
+
+  @override
+  String get fxGateLabel => 'ゲート';
+
+  @override
+  String get fxLimitLabel => 'リミット';
+
+  @override
+  String get fxOn => 'オン';
+
+  @override
+  String get fxOff => 'オフ';
+
+  @override
+  String fxAgcState(String state) {
+    return 'AGC：$state';
+  }
+
+  @override
+  String fxEqFirInterp(String interp) {
+    return 'FIR · $interp';
+  }
+
+  @override
+  String fxTubeMixComp(String mix, String comp) {
+    return 'ミックス $mix% · 補償 $comp dB';
+  }
+
+  @override
+  String get fxHqOversampling => '2x HQ オーバーサンプリング';
+
+  @override
+  String fxDyneqAttackLabel(String band) {
+    return '$band アタック';
+  }
+
+  @override
+  String fxDyneqReleaseLabel(String band) {
+    return '$band リリース';
+  }
+
+  @override
+  String get fxSelectedSuffix => '（選択中）';
+
+  @override
+  String get fxArbmagCustomHint => 'カスタム曲線は詳細セクションで編集';
+
+  @override
+  String get fxClipboardEmpty => 'クリップボードが空です';
+
+  @override
+  String get fxSystemFxBlocked => 'システム音響モードでは使用できません。設定は保持されます';
+
+  @override
+  String get fxCompWeight => '重み';
+
+  @override
+  String get fxEqInterpFirOnly => 'FIR モードのみ';
+
+  @override
+  String get fxExciterModeTanh => 'モード：tanh（固定）';
+
+  @override
+  String get vizResetConfirmTitle => 'リセットしますか？';
+
+  @override
+  String get vizResetConfirmBody => '調整パラメーターが出荷時設定に戻ります。この操作は取り消せません。';
+
+  @override
+  String get vizResetFollowGlobalBody =>
+      'このスタイルの個別設定が消去され、グローバル設定に従うようになります。この操作は取り消せません。';
+
+  @override
+  String get vizLyricsBackToCurrent => '現在の行に戻る';
+
+  @override
+  String get vizMilkdropLooseCategory => '直接インポート';
+
+  @override
+  String get vizUnknownPreset => '無題のプリセット';
+
+  @override
+  String get vizNoLyricsLoaded => '歌詞が読み込まれていません';
+
+  @override
+  String get vizLrcLoadFailed => 'この歌詞ファイルを読み込めませんでした。別の .lrc ファイルをお試しください';
+
+  @override
+  String get vizMilkdropImportEmpty => 'このフォルダに .milk プリセットが見つかりません';
+
+  @override
+  String get vizNoAudioHint => '音楽を再生すると動き出します。静かなままならエンジンがオンか確認してください';
+
+  @override
+  String get vizDisplayGoStage => 'タップでアプリ内全画面';
+
+  @override
+  String get vizDisplayGoImmersive => 'タップでビジュアライザーのみ全画面';
+
+  @override
+  String get vizDisplayGoRestore => 'タップで標準レイアウトに戻る';
+
+  @override
+  String get setUxConfirmResetTitle => '設定を初期状態に戻しますか？';
+
+  @override
+  String get setUxConfirmResetBody =>
+      'エフェクトパラメータは直ちに初期値へ戻り、オーディオモードとデバイスルーティングは次回起動時に反映されます。現在の設定は上書きされ、元に戻せません。プリセットとプラグインファイルには影響しません。';
+
+  @override
+  String get setUxConfirmClearTitle => 'セッション記憶を消去しますか？';
+
+  @override
+  String get setUxConfirmClearBody => '次回起動時は前回のセッションを復元せず、初期設定で起動します。元に戻せません。';
+
+  @override
+  String get setUxConfirmApoDetachTitle => 'マークした APO を解除しますか？';
+
+  @override
+  String get setUxConfirmApoDetachBody =>
+      '×マークの付いたエンドポイントはシステム効果フックが解除され、元のドライバ設定に戻ります。以後そのデバイスに全体効果はかかりません。';
+
+  @override
+  String get setUxConfirmDriverTitle => '仮想サウンドカードドライバをアンインストールしますか？';
+
+  @override
+  String get setUxConfirmDriverBody =>
+      'アンインストール後は仮想サウンドカードモードが使えなくなります。必要なら再インストールできます。続いてシステムの昇格確認が表示されます。';
+
+  @override
+  String get setUxConfirmAsioTitle => 'ASIO ドライバの登録を解除しますか？';
+
+  @override
+  String get setUxConfirmAsioBody =>
+      '解除後はホストアプリから AuraDSP ASIO デバイスが見えなくなります。必要なら再登録できます。続いてシステムの昇格確認が表示されます。';
+
+  @override
+  String get setUxConfirmRemoveDirTitle => 'スキャンフォルダを削除しますか？';
+
+  @override
+  String setUxConfirmRemoveDirBody(String path) {
+    return '$path 内のプラグインはスキャンされなくなります。フォルダとファイル自体は削除されません。';
+  }
+
+  @override
+  String get setUxClearSearch => '検索をクリア';
+
+  @override
+  String get setUxClose => '閉じる';
+
+  @override
+  String get setUxOk => '了解';
+
+  @override
+  String get setUxPathCopied => 'パスをコピーしました';
+
+  @override
+  String get setUxCopyPath => 'パスをコピー';
+
+  @override
+  String get setUxDiagFmtResyncs => 'フォーマット再同期回数';
+
+  @override
+  String get setUxDiagPhaseResyncs => '位相補正回数';
+
+  @override
+  String get setUxDiagParamsFailed => 'パラメータ適用失敗回数';
+
+  @override
+  String setUxDiagProc(String proc, String input, String output, String diff) {
+    return '処理呼び出し $proc 回 · 入力 $input · 出力 $output · 最大差 $diff';
+  }
+
+  @override
+  String get setUxApoStateNone => '未接続。タップで接続待ちに追加';
+
+  @override
+  String get setUxApoStateQueued => '接続待ち。タップで取消';
+
+  @override
+  String get setUxApoStateAttached => '接続済みで有効。タップで解除マーク';
+
+  @override
+  String get setUxApoStateLocked => '解除マーク済み。タップで取消';
+
+  @override
+  String get setUxModeUnavailableRoot => 'このモードには Root が必要ですが、検出されませんでした。';
+
+  @override
+  String get setUxModeUnavailableModule => 'このモードには専用モジュールのインストールが必要です。';
+
+  @override
+  String get setUxModeUnavailableShizuku => 'このモードには Shizuku の起動と許可が必要です。';
 }

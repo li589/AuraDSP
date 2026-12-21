@@ -55,17 +55,14 @@ def check_differ(img_a, img_b, label, min_diff=200):
 
 
 def main():
-    appdata = os.environ.get("APPDATA", "")
-    if not appdata:
-        check(False, "APPDATA 未设置，无法定位插件缓存/会话文件")
-        return 1
     out_dir = os.path.abspath("docs/ui-redesign")
-    plugin_cache = os.path.join(appdata, "AuraDSP", "plugins", "plugin_cache.json")
-    session_file = os.path.join(appdata, "AuraDSP", "session_state.json")
     cached_count = None
 
     with AuraAppSession(width=1400, height=900, title="Plugin Center UI Verify") as app:
-        # 1. 语义化导航到“插件中心”
+        # T15：缓存/会话都在本会话隔离数据根内，不碰真实用户目录。
+        plugin_cache = os.path.join(
+            app.appdata_dir(), "plugins", "plugin_cache.json")
+        # 1. 语义化导航到"插件中心"
         print("[*] Navigating to Plugins Center...")
         app.navigate_to("plugins")
         time.sleep(1.0)
@@ -124,12 +121,12 @@ def main():
             "处理链页")
         check_differ(img1, img5, "插件中心 vs 处理链页")
 
-    # 退出上下文管理器后，验证会话记忆落盘
-    if check(os.path.isfile(session_file),
-             "会话文件存在: %s" % session_file):
-        try:
-            with open(session_file, "r", encoding="utf-8") as f:
-                sess = json.load(f)
+    # 退出后读本次运行产物快照（不恢复旧备份；缺失/不可解析必须判红）
+    sess_item = app.snapshot_state()["session_state.json"]
+    if check(sess_item["exists"],
+             "本次会话文件落盘: %s" % sess_item["path"]):
+        if check("json" in sess_item, "会话文件可解析"):
+            sess = sess_item["json"]
             check(isinstance(sess, dict), "会话文件为 JSON 对象")
             if cached_count:
                 check(bool(sess.get("pluginPath")),
@@ -138,8 +135,11 @@ def main():
                 check("pluginBypass" in sess,
                       "会话落盘带 pluginBypass（got %r）"
                       % sess.get("pluginBypass"))
-        except (OSError, ValueError) as e:
-            check(False, "会话文件可解析: %s" % e)
+        else:
+            check(False, "会话文件解析失败: %s"
+                  % sess_item.get("error"))
+    check(app.graceful,
+          f"App 优雅退出（exit_code={app.exit_code}）")
 
     print("\n=======================================================")
     if FAILURES:

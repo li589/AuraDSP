@@ -39,9 +39,9 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.environ.get("AURADSP_DLL") or EA.resolve_engine_lib()
+DLL = os.environ.get("AURADSP_DLL") or EA.require_engine_lib()
 if not os.path.exists(DLL):
-    DLL = EA.resolve_engine_lib()
+    DLL = EA.require_engine_lib()
 
 CPF = os.environ.get("CommonProgramFiles", r"C:\Program Files\Common Files")
 VST3_DIR = os.path.join(CPF, "VST3")
@@ -308,5 +308,9 @@ print()
 if fails:
     print(f"EDITOR SIZE TEST FAILED（{len(fails)} 项失败，{len(skips)} 项跳过）")
     sys.exit(1)
-print(f"EDITOR SIZE TEST PASSED（{len(skips)} 项跳过）")
+if skips:
+    # 有插件/环境未验证 → 主契约未完成，整脚本 SKIP（T14），不写 PASSED。
+    print(f"EDITOR SIZE TEST SKIPPED（{len(skips)} 项无法验证，主契约未全部执行）")
+    sys.exit(2)
+print("EDITOR SIZE TEST PASSED")
 sys.exit(0)

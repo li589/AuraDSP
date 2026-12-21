@@ -46,11 +46,11 @@ BACKFILL_TIMEOUT_S = 40.0
 bpath = next((p for p in BRIDGE_CANDS if p and os.path.exists(p)), None)
 if not bpath:
     print("SKIP（桥 DLL 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 ppath = next((p for p in PLUGIN_CANDS if os.path.exists(p)), None)
 if not ppath:
     print("SKIP（Ozone 12 未安装）")
-    sys.exit(0)
+    sys.exit(2)
 
 b = ctypes.CDLL(bpath)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -119,21 +119,22 @@ rc = b.vb_detect(buf, 2048)
 det = json.loads(buf.value.decode("utf-8", "replace")) if rc > 0 else {}
 if not det.get("found", False):
     print("SKIP（Voicemeeter 未安装）")
-    sys.exit(0)
+    sys.exit(2)
 
 ENG = EA.resolve_engine_lib()
-if not os.path.exists(ENG):
-    ENG = EA.resolve_engine_lib()
+if not ENG or not os.path.exists(ENG):
+    print("SKIP（auradsp_engine.dll 不存在，整脚本跳过）")
+    sys.exit(2)
 rc = b.vb_start(ENG.encode("utf-8"), b"")
 if rc == 1:
     print("NOTE out-slot-busy（让路，不断言）")
-    sys.exit(0)
+    sys.exit(2)
 if rc != 0:
     st = status()
     note = st.get("note", "")
     if "out-slot-busy" in note or "register-failed" in note:
-        print(f"NOTE Voicemeeter 注册让路（rc={rc}, note={note}），跳过")
-        sys.exit(0)
+        print(f"SKIP Voicemeeter 注册让路（rc={rc}, note={note}），跳过")
+        sys.exit(2)
     check("start rc==0", False, f"rc={rc}")
     print("VMBRIDGE FAILURES:", fails)
     sys.exit(1)
@@ -145,7 +146,7 @@ try:
     if n <= 1:
         print("SKIP（单组版面，无后台补齐可验）")
         b.vb_stop()
-        sys.exit(0)
+        sys.exit(2)
 
     # 测试音注入（2026-10-27）：无声时组被判 idle 而跳过 process，
     # 下面的 processCalls 恢复断言会误判。先注入 tone 再挂载。

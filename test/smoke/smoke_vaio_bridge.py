@@ -31,7 +31,7 @@ path = resolve_artifact_or_fail(
     label="auravaio_bridge.dll")
 if not path:
     print("SKIP（auravaio_bridge.dll 不存在，未构建 windows-drivers）")
-    sys.exit(0)
+    sys.exit(2)
 
 print(f"[SMOKE_VAIO] Using bridge: {path}")
 

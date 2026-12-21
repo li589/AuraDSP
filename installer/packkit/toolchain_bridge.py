@@ -7,7 +7,7 @@
 installer / packkit 里共 49 处外部工具调用（cmake / flutter / powershell /
 signtool / java / adb / apksigner …），全部写的是裸命令名，靠系统 PATH
 解析。把工具装在非 PATH 位置、或机器上有多个版本时，行为就不可预期；
-`signing.py` 更曾硬编码 `C:\\Program Files (x86)\\Windows Kits`。
+`signing.py` 更曾硬编码 `Windows Kits 安装目录`。
 
 逐个改 49 个调用点风险高、收益低。这里采用与 `tools/build/windows/
 build_windows.ps1` 相同的做法：**在包入口前置 PATH**，让裸名自动命中

@@ -11,6 +11,7 @@ import '../core/effect_registry.dart';
 import '../core/nav.dart';
 import '../core/state.dart';
 import '../core/ui_helpers.dart';
+import '../platform/platform_profile.dart';
 import '../l10n/gen/app_localizations.dart';
 import 'chrome.dart';
 import 'chain/chain_order_card.dart';
@@ -27,6 +28,7 @@ String stageLabelOf(AppLocalizations l, String id) => switch (id) {
   'gate' => l.stGate,
   'dyneq' => l.dyneqTitle,
   'filter' => l.stFilter,
+  'deesser' => l.deesserTitle,
   'bass_shaping' => l.bassShapingTitle,
   'bassmono' => l.bassMonoModule,
   'shelf' => l.bassShelfModule,
@@ -111,16 +113,19 @@ class ChainPage extends StatelessWidget {
       listenable: model,
       builder: (context, _) => PageScaffold(
         title: l10nOf(context).chainTitle,
+        pageId: 'chain',
         hideHeaderOnCompact: true,
         children: [
           // 1. 卡片一：「最终频响」（EqualizerAPO 风格全流程复合频响测量）
           ChainSpectrumAnalyzer(model: model),
 
-          // 2. 卡片二：「处理顺序」（拖拽自动应用、智能重置、全 19 级电平、内嵌科幻流全景）
+          // 2. 卡片二：「处理顺序」（拖拽自动应用、智能重置、全 20 级电平、内嵌科幻流全景）
           ChainOrderCard(model: model, onOpenPage: onOpenPage),
 
-          // 3. 卡片三：「第三方插件挂载顺序」（4 槽位管理、灵活阶段插入、PDC）
-          ChainPluginSlotsCard(model: model),
+          // 3. 卡片三：「第三方插件挂载顺序」。UX-SHELL-26：无插件宿主
+          // 平台（Android 等）整卡不渲染，与导航同口径。
+          if (PlatformProfile.supportsPlugins)
+            ChainPluginSlotsCard(model: model),
         ],
       ),
     );

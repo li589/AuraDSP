@@ -28,7 +28,7 @@ from engine_artifact import resolve_engine_lib  # noqa: E402
 DLL = resolve_engine_lib(platform="windows")
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 N = 480
 RATES = [44100.0, 48000.0, 96000.0, 192000.0]

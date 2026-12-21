@@ -419,6 +419,7 @@ Widget _channelCard(BuildContext context, AppModel model,
           selected: shownMode.clamp(0, 1),
           onChanged: pinned ? null : (v) => model.setInt('channels.mode', v),
         ),
+
         if (pinned) ...[
           const SizedBox(height: AuraSpace.xs),
           Text(l.channelModePendingHal, style: caption),
@@ -524,7 +525,8 @@ class _AndroidModeCard extends StatefulWidget {
   State<_AndroidModeCard> createState() => _AndroidModeCardState();
 }
 
-class _AndroidModeCardState extends State<_AndroidModeCard> {
+class _AndroidModeCardState extends State<_AndroidModeCard>
+    with WidgetsBindingObserver {
   late String _family;
   late String _lastAudioMode;
 
@@ -533,10 +535,21 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _lastAudioMode = model.audioMode;
     _family = AndroidProcessingMode.fromId(_lastAudioMode)?.family ??
         AndroidProcessingMode.familyRootless;
     model.addListener(_onModelChanged);
+    // 进入设置页时刷新探测：用户可能刚安装/启动 Shizuku 后回来。
+    unawaited(model.refreshAndroidModeProbe());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 从 Shizuku / 授权框返回前台：重新探测，避免运行/授权状态陈旧。
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(model.refreshAndroidModeProbe());
+    }
   }
 
   @override
@@ -551,6 +564,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     model.removeListener(_onModelChanged);
     super.dispose();
   }
@@ -574,10 +588,9 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
   void _pickFamily(String family) {
     if (family == _family) return;
     setState(() => _family = family);
-    // 进入 Root 分组时刷新探测：root/模块状态可能刚刚变化（装模块/授权）。
-    if (family == AndroidProcessingMode.familyRoot) {
-      model.refreshAndroidModeProbe();
-    }
+    // 切换分组时刷新探测：root/模块/Shizuku 状态可能刚刚变化
+    //（装模块 / 安装或启动 Shizuku / 授权）。
+    unawaited(model.refreshAndroidModeProbe());
   }
 
   Future<void> _pickMode(AndroidProcessingMode mode) async {
@@ -668,6 +681,17 @@ class _AndroidModeCardState extends State<_AndroidModeCard> {
                         subtitle: _subtitle(l, mode),
                         selected: current == mode,
                         enabled: _enabled(resolver, mode),
+                        // UX-SET-21：禁用磁贴点按说明原因。
+                        disabledReason: switch (
+                            resolver.availability(mode).reason) {
+                          ModeUnavailableReason.rootMissing =>
+                            l.setUxModeUnavailableRoot,
+                          ModeUnavailableReason.moduleMissing =>
+                            l.setUxModeUnavailableModule,
+                          ModeUnavailableReason.shizukuMissing =>
+                            l.androidShizukuNotInstalled,
+                          ModeUnavailableReason.none => null,
+                        },
                         onTap: () => _pickMode(mode),
                       ),
                     ),
@@ -708,6 +732,7 @@ class _AndroidModeTile extends StatelessWidget {
     required this.subtitle,
     required this.selected,
     required this.enabled,
+    this.disabledReason,
     required this.onTap,
   });
 
@@ -715,16 +740,39 @@ class _AndroidModeTile extends StatelessWidget {
   final String subtitle;
   final bool selected;
   final bool enabled;
+  final String? disabledReason;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    return Opacity(
+    // UX-SET-21：选中语义+勾标；禁用可点出原因。
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      label: title,
+      child: Opacity(
       opacity: enabled ? 1 : 0.45,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: enabled ? onTap : null,
+        onTap: enabled
+            ? onTap
+            : (disabledReason == null
+                ? null
+                : () => showAuraChoiceDialog<bool>(
+                      context: context,
+                      title: title,
+                      message: disabledReason,
+                      blocking: false,
+                      actions: [
+                        AuraChoiceAction(
+                          label: l10nOf(context).setUxOk,
+                          value: true,
+                          primary: true,
+                        ),
+                      ],
+                    )),
         child: Container(
           padding: const EdgeInsets.symmetric(
               horizontal: AuraSpace.sm, vertical: AuraSpace.xs),
@@ -739,10 +787,22 @@ class _AndroidModeTile extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title,
-                  style: labelOf(p,
-                      size: 12,
-                      color: selected ? p.accent : p.text)),
+              Row(
+                children: [
+                  if (selected) ...[
+                    Icon(Icons.check_rounded, size: 13, color: p.accent),
+                    const SizedBox(width: 3),
+                  ],
+                  Expanded(
+                    child: Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: labelOf(p,
+                            size: 12,
+                            color: selected ? p.accent : p.text)),
+                  ),
+                ],
+              ),
               const SizedBox(height: 2),
               Text(
                 subtitle,
@@ -753,6 +813,7 @@ class _AndroidModeTile extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -828,7 +889,7 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
                 ? () => model.toggleShizukuUid(s.uid)
                 : null,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
+              padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
                 children: [
                   Checkbox(
@@ -839,15 +900,29 @@ Widget _shizukuStatusBlock(BuildContext context, AppModel model) {
                     visualDensity: VisualDensity.compact,
                   ),
                   Expanded(
-                    child: Text(
-                      s.captureAllowed
-                          ? s.packageName
-                          : '${s.packageName}（${l.androidSessionBlocked}）',
+                    // UX-SET-30：末段名作标题、完整包名作副行，便于认应用。
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.packageName.split('.').last,
+                          style: caption.copyWith(
+                            fontSize: 12.5,
+                            color: s.captureAllowed ? p.text : p.textDim,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          s.captureAllowed
+                              ? s.packageName
+                              : '${s.packageName}（${l.androidSessionBlocked}）',
                       style: caption.copyWith(
                         fontSize: 12,
                         color: s.captureAllowed ? p.text : p.textDim,
                       ),
-                      overflow: TextOverflow.ellipsis,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -902,7 +977,7 @@ Widget _rootEnhancedListBlock(BuildContext context, AppModel model) {
         InkWell(
           onTap: () => model.toggleProcessingUid(s.uid),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
               children: [
                 Checkbox(
@@ -911,10 +986,20 @@ Widget _rootEnhancedListBlock(BuildContext context, AppModel model) {
                   visualDensity: VisualDensity.compact,
                 ),
                 Expanded(
-                  child: Text(
-                    s.packageName,
-                    style: caption.copyWith(fontSize: 12, color: p.text),
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.packageName.split('.').last,
+                        style: caption.copyWith(fontSize: 12.5, color: p.text),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        s.packageName,
+                        style: caption,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1013,7 +1098,11 @@ class _RootlessExclusiveNoticeDialogState
     // AlertDialog 默认左右各 40 内缩：内容宽度必须再留出这部分，否则窄屏
     // （360dp）会超出对话框内容区 8px。
     final width = math.min(380.0, MediaQuery.sizeOf(context).width - 96);
-    return AlertDialog(
+    // UX-SET-32：首次锁定期间返回键与点框外同口径拦截，读满才放行；
+    // 非首次可返回取消（与取消钮一致）。
+    return PopScope(
+      canPop: !_locked,
+      child: AlertDialog(
       backgroundColor: p.panel,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
@@ -1072,6 +1161,7 @@ class _RootlessExclusiveNoticeDialogState
           ),
         ),
       ],
+      ),
     );
   }
 
@@ -1200,4 +1290,3 @@ class _FlowLinkPainter extends CustomPainter {
   bool shouldRepaint(covariant _FlowLinkPainter oldDelegate) =>
       oldDelegate.progress != progress || oldDelegate.color != color;
 }
-

@@ -782,12 +782,16 @@
 - 需裁定：否
 
 ### WIN-93 [低] ASIO 汇 FIFO 无时钟漂移校正、格式边角未设防
+**【2026-12-16 复核已完成】** 实现已在 `381e6492` 批次先行落地（`AuraAsioWasapiSink.cpp:193-203` 的 `TrimFifoDrift()`：
+`m_fifoCount > kFifoCapacity * 3 / 4` 时丢最旧帧回落到 `kFifoCapacity / 2`——保守伺服；`m_isFloat && m_bitsPerSample != 32`
+降整数路径；`m_validBitsPerSample` 按 ValidBits 处理）。**2026-12-16 业主确认：`WIN-21 §6` 遗留的「重采样那件事」即指本项 WIN-93
+（APP1-62 / 驱动侧 A4 已做，非第三件事），本项登记闭合。**
 - 位置：windows-drivers/04_asio_driver/AuraAsioWasapiSink.cpp:190-368
 - 类别：正确性
 - 证据：泵按标称率推流、端点真实时钟消费，FIFO（16384 帧≈341ms）只丢新帧不做漂移校正，长运行延迟单调爬升至满后周期丢块；m_isFloat 不验位深，Float64 混音格式按 float32 写半个缓冲余半未初始化；8 位整数落静音兜底。
 - 影响：长会话延迟/丢音；异常格式垃圾声或无声。
 - 建议：按 padding/FIFO 水位微调重采样或丢/补帧；格式判定加位深校验不支持明确回落。
-- 需裁定：是（漂移策略）
+- 需裁定：是（漂移策略）— **已裁定 2026-12-16：保守伺服方向 OK，以后出问题再改**
 
 ### WIN-94 [低] ASIO 客户端 RT 信任面：doubleBufferIndex 未验、sink 热换竞态
 - 位置：windows-drivers/04_asio_client/AsioHost.cpp:419-422,630-640,663-672；AsioHost.h:118

@@ -13,6 +13,13 @@ part of '../state.dart';
 const int _kEventDedupWindowMs = 5000;
 
 extension StateEvents on AppModel {
+  /// 旧 isolate/旧 source 的回执不得覆盖当前源。缺 id 的事件来自旧
+  /// isolate 或既有测试夹具，保持兼容；带 id 的事件严格匹配。
+  bool sourceEventIsCurrent(Map<dynamic, dynamic> raw) {
+    final id = (raw['sourceReqId'] as num?)?.toInt();
+    return id == null || id == _sourceReqId;
+  }
+
   /// viz 显示面全清零：频谱/输入谱/双声道电平/分级电平/GR 四表/
   /// 输入门控四表/逐声道规范形一并回落。第二十三轮抽出统一实现
   /// ——桥上升沿清零与数据源切换清零共用；旧实现三处上升沿口径
@@ -70,6 +77,371 @@ extension StateEvents on AppModel {
 
   void _onMessage(dynamic raw) {
     if (_disposed || raw is! Map) return;
+    /* 复核（2026-12-17）：事件体逐字段硬转换；单条坏事件（字段缺失/类型
+     * 漂移）此前会抛出监听回调，被 runZonedGuarded 只记日志，且异常点之前
+     * 的字段已被写入、之后的 _paramValues 同步与 _notifyUi 全部跳过——UI
+     * 静默停在半更新态。这里在分发器兜底：留痕后丢弃该事件，监听不中断。 */
+    try {
+    switch (raw['evt'] as String) {
+      case 'isoReady': _onIsoLifecycle(raw); break;
+      case 'linuxstatus': _onIsoLifecycle(raw); break;
+      case 'ready': _onIsoLifecycle(raw); break;
+      case 'params': _onParams(raw); break;
+      case 'hrtfStatus': _onHrtfStatus(raw); break;
+      case 'arbmag': _onMiscEvent(raw); break;
+      case 'liveprog': _onMiscEvent(raw); break;
+      case 'fatal': _onIsoLifecycle(raw); break;
+      case 'wasapiLost': _onBackendStatus(raw); break;
+      case 'wasapiError': _onBackendStatus(raw); break;
+      case 'localBackendState': _onIsoLifecycle(raw); break;
+      case 'state': _onIsoLifecycle(raw); break;
+      case 'playing': _onIsoLifecycle(raw); break;
+      case 'sourceStartFailed': _onIsoLifecycle(raw); break;
+      case 'sourcepos': _onIsoLifecycle(raw); break;
+      case 'paramResult': _onParamResult(raw); break;
+      case 'apotelemetry': _onTelemetry(raw); break;
+      case 'enginevalues': _onTelemetry(raw); break;
+      case 'viz': _onViz(raw); break;
+      case 'error': _onIsoLifecycle(raw); break;
+      case 'vbstatus': _onBackendStatus(raw); break;
+      case 'asiostatus': _onBackendStatus(raw); break;
+      case 'capturestatus': _onBackendStatus(raw); break;
+      case 'vaiostatus': _onBackendStatus(raw); break;
+      case 'vaiodetect': _onBackendStatus(raw); break;
+      case 'asiodrivers': _onBackendStatus(raw); break;
+      case 'pluginScanProgress': _onPluginEvent(raw); break;
+      case 'pluginScanned': _onPluginEvent(raw); break;
+      case 'pluginList': _onPluginEvent(raw); break;
+      case 'pluginLoaded': _onPluginEvent(raw); break;
+      case 'pluginUnloaded': _onPluginEvent(raw); break;
+      case 'pluginBypass': _onPluginEvent(raw); break;
+      case 'pluginPdc': _onPluginEvent(raw); break;
+      case 'pluginPdcSync': _onPluginEvent(raw); break;
+      case 'pluginStatus': _onPluginEvent(raw); break;
+      case 'pluginSlotLoaded': _onPluginEvent(raw); break;
+      case 'pluginSlotBusy': _onPluginEvent(raw); break;
+      case 'pluginProbeCrashed': _onPluginEvent(raw); break;
+      case 'pluginProbeTimeout': _onPluginEvent(raw); break;
+      case 'pluginProbeExpanded': _onPluginEvent(raw); break;
+      case 'pluginSlotUnloaded': _onPluginEvent(raw); break;
+      case 'pluginSlotBypass': _onPluginEvent(raw); break;
+      case 'pluginSlotStatus': _onPluginEvent(raw); break;
+      case 'apoPluginStatus': _onPluginEvent(raw); break;
+      case 'apoPluginStateResult': _onPluginEvent(raw); break;
+      case 'apoBaselineResult': _onPluginEvent(raw); break;
+      case 'apoRestoreResult': _onPluginEvent(raw); break;
+      case 'pluginSlotInsertStage': _onPluginEvent(raw); break;
+      case 'pluginSlotChannels': _onPluginEvent(raw); break;
+      case 'pluginSlotEditorResult': _onPluginEvent(raw); break;
+      case 'componentLatency': _onPluginEvent(raw); break;
+      case 'pluginSlotPresetSaved': _onPluginEvent(raw); break;
+      case 'pluginSlotPresetLoaded': _onPluginEvent(raw); break;
+      case 'outRecovering': _onBackendStatus(raw); break;
+      case 'outRecovered': _onBackendStatus(raw); break;
+      case 'asioPayloadTruncated': _onBackendStatus(raw); break;
+      default:
+        // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
+        // 绝不 notifyListeners()，未知事件不应引发 UI 重建。
+        dbgLog('state_events: unhandled evt=${raw['evt']}');
+        break;
+    }
+    } catch (e, st) {
+      dbgLog('state_events: dispatch failed evt=${raw['evt']}: $e\n$st');
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onMiscEvent(Map raw) {
+    switch (raw['evt'] as String) {
+      case 'arbmag':
+        arbmagNodeCount = (raw['nodes'] as int?) ?? 0;
+        arbmagReady = (raw['ready'] as int?) == 1;
+        if (arbmagReady && arbmagOn) {
+          _markSent(ParamId.arbmagEnable);
+          send({
+            'cmd': 'setParam',
+            'id': ParamId.arbmagEnable,
+            'value': 1,
+            'isFloat': false,
+          });
+        }
+        _notifyUi();
+      case 'liveprog':
+        lpStatus = raw['status'] as int;
+        if (lpStatus == 1) lpError = null;
+        if (lpEnabled && lpStatus == 1) {
+          scheduleLiveprogProbe(multichannel: false, immediate: true);
+        }
+        _notifyUi();
+      default:
+        break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onParamResult(Map raw) {
+    switch (raw['evt'] as String) {
+      case 'paramResult':
+        final rc = raw['rc'] as int;
+        final id = raw['id'] as String;
+        final t0 = _pendingSentAt.remove(id);
+        final tookMs = t0 == null
+            ? -1
+            : DateTime.now().millisecondsSinceEpoch - t0;
+        if (t0 != null) {
+          // 点击 → 引擎确认 的回环耗时（定位"生效慢"到底慢在哪一段）
+          dbgLog('rt $id = ${tookMs}ms rc=$rc');
+        }
+        // 调试总线：DSP 层实际接收/拒绝的回执，与 ui/param 事件按 id 对齐。
+        // value 是音频 isolate 回显的“已接收值”（字符串回长度），
+        // 让 HUD 能直接对照“发出去的值 / DSP 收到的值 / rc”。
+        DebugTrace.instance.paramAck(
+          id,
+          rc,
+          tookMs,
+          value: raw['value'],
+          msg: (raw['msg'] as String?) ?? '',
+        );
+        // v3：脚本编译耗时回传（成功失败都记，供胶囊展示）
+        if (id == ParamId.lpCode && raw['tookMs'] is int) {
+          lpCompileMs = raw['tookMs'] as int;
+        }
+        final pendingLoads = _pendingResourcePathLoads[id];
+        if (pendingLoads != null && pendingLoads.isNotEmpty) {
+          if (rc != 0) {
+            pendingLoads.removeAt(0);
+          } else {
+            final request = pendingLoads.first;
+            pendingLoads.first = (
+              path: request.path,
+              remember: request.remember,
+              acked: true,
+            );
+          }
+          if (pendingLoads.isEmpty) _pendingResourcePathLoads.remove(id);
+        }
+        if (rc != 0) {
+          final msg = (raw['msg'] as String?) ?? 'engine rc=$rc';
+          dbgLog('engine reject id=$id rc=$rc raw=$msg'); // B-2：原始串只进 dbgLog
+          // 引擎拒绝 → 回读引擎真相，抹掉 _mirror 的乐观假象
+          // （否则界面会一直显示"已选中"，但引擎里根本没生效）。
+          // 回写与提示解耦：被同因抑制时依然要回读。
+          _toIso?.send({'cmd': 'getParams'});
+          // Liveprog 脚本编译报错必须直达状态模型与 IDE，不能被 SnackBar 同因抑制吞掉
+          if (id == ParamId.lpCode || id.startsWith('liveprog.')) {
+            lastGuard = GuardRejection(id, msg, rc);
+            lpError = lastGuard!.message;
+            eventSeq.value = ++_guardSeq;
+            _notifyUi();
+            return;
+          }
+          // 同因抑制（见 _admitEngineEvent）：批量路径下同一拒绝会连成
+          // 串 SnackBar；窗口内只提示第一次。
+          if (!_admitEngineEvent('guard|$id|$msg')) return;
+          lastGuard = GuardRejection(id, msg, rc);
+          eventSeq.value = ++_guardSeq;
+          _notifyUi();
+        } else if (id == ParamId.convIrPath) {
+          // IR 加载成功 → 回读 meta（frames/channels/srcRate/peak）
+          _toIso?.send({'cmd': 'getParams'});
+        }
+      default:
+        break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onTelemetry(Map raw) {
+    switch (raw['evt'] as String) {
+      case 'apotelemetry':
+        // 分端点过滤（第四十一轮）：只消费当前选中端点的事件；
+        // 切换跟随后旧端点的迟到事件（含缺席上报）一律丢弃。
+        if ((raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
+          return;
+        }
+        if (raw['transitFileError'] == true) {
+          // Partial publisher patch on the existing telemetry route. Transit
+          // failures happen before the host has an engine error (its explicit
+          // empty unload succeeds), so they must not be erased by that empty
+          // host error or overwrite unrelated seat/rate/geometry state.
+          final previous = raw['previousTransitFileError']?.toString() ?? '';
+          final error = raw['lastFileError']?.toString() ?? '';
+          var changed = false;
+          if (error.isNotEmpty && error != apoLastFileError) {
+            postNotice(l10n.noticeApoFileTransitFailed(error), level: NoticeLevel.error);
+            apoLastFileError = error;
+            lastApoError = error;
+            changed = true;
+          } else if (error.isEmpty &&
+              previous.isNotEmpty &&
+              apoLastFileError == previous) {
+            apoLastFileError = '';
+            if (lastApoError == previous) lastApoError = null;
+            changed = true;
+          }
+          if (!apoFileStatusValid && raw['fileStatusValid'] == true) {
+            apoFileStatusValid = true;
+            changed = true;
+          }
+          if (raw['convReady'] is bool) {
+            final ready = raw['convReady'] as bool;
+            if (convReady != ready) {
+              convReady = ready;
+              changed = true;
+            }
+          }
+          if (raw['ddcReady'] is bool) {
+            final ready = raw['ddcReady'] as bool;
+            if (ddcReady != ready) {
+              ddcReady = ready;
+              changed = true;
+            }
+          }
+          if (changed) _notifyUi();
+          return;
+        }
+        // 遥测缺席监督（第十二轮 B2）：读者侧块缺席满 30s 上报。
+        // 已附加却无遥测 = audiodg 内 APO 未在运行（静默无处理），
+        // 每缺席周期通知一次；措辞带条件（若未播放，块本就不会
+        // 创建），避免把「没放声音」误报成故障。
+        if (raw['absent'] == true) {
+          if (!_apoAbsentNotified && audioMode == 'sysapo' && apoAnyAttached) {
+            _apoAbsentNotified = true;
+            postNotice(
+              l10n.noticeApoTelemetryAbsent,
+              level: NoticeLevel.warning,
+            );
+          }
+          return;
+        }
+        _apoAbsentNotified = false;
+        // APO 真处理回传（立项 P3）：座位在位/故障闩锁/引擎率与
+        // 声道/已应用参数数——变化才刷新 UI（读者侧已节流）。
+        final seatOn = raw['seat'] == true;
+        final faultOn = raw['fault'] == true;
+        final appliedN = (raw['applied'] as num?)?.toInt() ?? 0;
+        final loadStageN = (raw['loadStage'] as num?)?.toInt() ?? 0;
+        final loadErrN = (raw['loadErr'] as num?)?.toInt() ?? 0;
+        final fileStatusValidN = raw['fileStatusValid'] == true;
+        final enginePathHashN = (raw['enginePathHash'] as num?)?.toInt() ?? 0;
+        final engineLoadGenN = (raw['engineLoadGen'] as num?)?.toInt() ?? 0;
+        final stopStatusN = (raw['stopStatus'] as num?)?.toInt() ?? 0;
+        final fileErrorN = raw['lastFileError']?.toString() ?? '';
+        final convReadyN = fileStatusValidN
+            ? raw['convReady'] == true
+            : convReady;
+        final ddcReadyN = fileStatusValidN ? raw['ddcReady'] == true : ddcReady;
+        final effModeN = (raw['effMode'] as num?)?.toInt() ?? -1;
+        final effFillN = (raw['effFill'] as num?)?.toInt() ?? -1;
+        // 声道决议回显（第四十七轮 S3）：引擎回读优先、宿主
+        // 决议兜底；参数块所见 count 单独留痕（断链定位）。
+        final engChEngineN = (raw['engChEngine'] as num?)?.toInt() ?? 0;
+        final engChHostN = (raw['engChHost'] as num?)?.toInt() ?? 0;
+        final effCountN = engChEngineN > 0 ? engChEngineN : engChHostN;
+        final userChSeenN = (raw['userChSeen'] as num?)?.toInt() ?? 0;
+        if (apoEngineActive != seatOn ||
+            apoEngineFault != faultOn ||
+            apoParamsApplied != appliedN ||
+            apoLoadStage != loadStageN ||
+            apoEffMode != effModeN ||
+            apoEffFill != effFillN ||
+            apoEffCount != effCountN ||
+            apoUserChSeen != userChSeenN ||
+            apoLoadErr != loadErrN ||
+            apoFileStatusValid != fileStatusValidN ||
+            apoEnginePathHash != enginePathHashN ||
+            apoEngineLoadGen != engineLoadGenN ||
+            apoStopStatus != stopStatusN ||
+            apoLastFileError != fileErrorN ||
+            convReady != convReadyN ||
+            ddcReady != ddcReadyN) {
+          // 全面复审 S1（APO-4）：引擎故障闩锁/加载失败此前只有设
+          // 置面板一行小字，不在设置页完全无感——边沿各通知一次
+          // （与 APO 插件故障通知同口径）。
+          if (faultOn && !apoEngineFault) {
+            postNotice(
+              l10n.noticeApoEngineFaultPassthrough,
+              level: NoticeLevel.warning,
+            );
+          }
+          if (loadStageN >= 1 &&
+              loadStageN <= 4 &&
+              loadStageN != apoLoadStage) {
+            postNotice(
+              l10n.noticeApoEngineLoadFailed(loadStageN, loadErrN),
+              level: NoticeLevel.error,
+            );
+          }
+          if (fileStatusValidN &&
+              fileErrorN.isNotEmpty &&
+              fileErrorN != apoLastFileError) {
+            postNotice(
+              l10n.noticeApoFileEffectLoadFailed(fileErrorN),
+              level: NoticeLevel.error,
+            );
+          }
+          if (fileStatusValidN && stopStatusN != 0 && apoStopStatus == 0) {
+            postNotice(
+              l10n.noticeApoWorkerStuck,
+              level: NoticeLevel.warning,
+            );
+          }
+          // The existing inline APO error row is shared with attach/detach
+          // failures. Clear only the exact file error this telemetry wrote;
+          // never erase an unrelated operation failure.
+          if (fileStatusValidN && fileErrorN.isNotEmpty) {
+            lastApoError = fileErrorN;
+          } else if (fileStatusValidN &&
+              fileErrorN.isEmpty &&
+              lastApoError == apoLastFileError) {
+            lastApoError = null;
+          }
+          apoEngineActive = seatOn;
+          apoEngineFault = faultOn;
+          apoEngineRate = (raw['rate'] as num?)?.toInt() ?? 0;
+          apoEngineChannels = (raw['channels'] as num?)?.toInt() ?? 0;
+          apoParamsApplied = appliedN;
+          apoLoadStage = loadStageN;
+          apoLoadErr = loadErrN;
+          apoFileStatusValid = fileStatusValidN;
+          apoEnginePathHash = enginePathHashN;
+          apoEngineLoadGen = engineLoadGenN;
+          apoStopStatus = stopStatusN;
+          apoLastFileError = fileErrorN;
+          convReady = convReadyN;
+          ddcReady = ddcReadyN;
+          apoEffMode = effModeN;
+          apoEffFill = effFillN;
+          apoEffCount = effCountN;
+          apoUserChSeen = userChSeenN;
+          _notifyUi();
+        }
+      case 'enginevalues':
+        // 本机/桥引擎生效值应答（第三十五轮）：面板展开时由
+        // requestEngineValues 触发，值经 isolate 回读引擎。
+        Map<String, int>? pick(String key) {
+          final m = raw[key];
+          if (m is! Map) return null;
+          // 值由本机 isolate 自产（恒为 int），仍按防御口径取：
+          // 非 num 一律记 -1（未知），不让一条坏值打断事件分发
+          // （第三十六轮代码审查 F2）。
+          return {
+            for (final e in m.entries)
+              e.key.toString(): e.value is num ? (e.value as num).toInt() : -1,
+          };
+        }
+
+        localEffValues = pick('local');
+        bridgeEffValues = pick('bridge');
+        effValuesAt = DateTime.now();
+        _notifyUi();
+      default:
+        break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onIsoLifecycle(Map raw) {
     switch (raw['evt'] as String) {
       case 'isoReady':
         _toIso = raw['port'] as SendPort;
@@ -89,8 +461,9 @@ extension StateEvents on AppModel {
         // 就绪前被丢的参数在这里补发（2026-12-07）：端口已通，命令能进
         // isolate 由引擎自行排队。放在分支末尾以保住「asio 请求先于
         // asiomode」的顺序。队列清空，故 ready 分支的再次调用是空操作。
-        _flushPreReadyParams();
-        break;
+  _flushPreReadyParams();
+  // HRIR profile 在会话回放（新引擎实例）里按 force=true 上传；
+  // 这里不再做一次性上传，避免与 ready 回放重复/时序错位。
       case 'linuxstatus':
         linuxCaptureActive = (raw['active'] as bool?) ?? false;
         linuxVirtualSink = (raw['virtualSink'] as bool?) ?? false;
@@ -164,7 +537,6 @@ extension StateEvents on AppModel {
           ),
         );
         _notifyUi();
-        break;
       case 'ready':
         info = EngineInfo(
           raw['abi'] as int,
@@ -231,9 +603,7 @@ extension StateEvents on AppModel {
             if (!_vaioGuardNoticeShown) {
               _vaioGuardNoticeShown = true;
               postNotice(
-                '上次会话在 VAIO 桥运行期间异常结束，本次已跳过 VAIO '
-                '桥自动启动以防崩溃循环；如需使用，请手动重新选择 '
-                'VAIO 模式。',
+                l10n.noticeVaioGuardSkipped,
                 level: NoticeLevel.warning,
               );
             }
@@ -315,10 +685,13 @@ extension StateEvents on AppModel {
           _pendingRestartPush = false;
           send({'cmd': 'source51', 'value': source51Mode});
           if (sourceKind.isNotEmpty) {
+            // _restartIsolate 开始时已推进 id 并作废旧 isolate 回执；
+            // 这里沿用同一 id 重推，新 isolate 以此初始化。
             _sendVizProducerCommand({
               'cmd': 'source',
               'kind': sourceKind,
               'path': sourcePath.isEmpty ? null : sourcePath,
+              'sourceReqId': _sourceReqId,
               if (sourceKind == 'tone') 'wave': waveShape,
               if (sourceKind == 'tone') 'freq': waveFreq,
               if (sourceKind == 'tone') 'sweep': waveSweep,
@@ -329,617 +702,6 @@ extension StateEvents on AppModel {
           }
           _notifyUi();
         }
-        break;
-      case 'params':
-        // Root 经典模式：参数全走效果 HAL，本地 isolate 引擎停在缺省链；
-        // 采纳它的回读会把 UI 的效果/脚本冲刷回关闭（2026-12-04 真机
-        // 实报「打开约 0.5s 后自动关闭」）。attach 期间模型即真相源，
-        // 连同 attach 前在途的 getParams 回包一并丢弃。
-        if (rootEffectAttached) break;
-        // 决策 #4 对账守卫：用户触发（防抖）的回读若在发出后又有新编辑，
-        // 则该轮回读已过期——采用会把最新改动回滚成旧值，直接丢弃。
-        // 连接期/重放期回读（_readbackPending=false）不设防，照常全量采用。
-        if (_readbackPending) {
-          _readbackPending = false;
-          if (_lastEditAt > _readbackRequestedAt) break;
-        }
-        bassOn = (raw['bassEnable'] as int) != 0;
-        bassGain = (raw['bassGain'] as num).toDouble();
-        // [PATCHED-AuraDSP P-032] 自定义态(-2) 是设计内的合法值
-        // （拖滑块后 setReverbCustomParam 置 -2；引擎只认 0..18，故 -2
-        // 从不下发）。此前无条件覆盖 → 回读把 -2 改回引擎旧 preset，
-        // "自定义"芯片跳回预设芯片。现在本地已是自定义态时保持不动；
-        // 本地为显式选择时仍采纳引擎真值（两者本应一致）。
-        final rbPreset = raw['reverbPreset'] as int;
-        if (reverbPreset != -2) {
-          reverbPreset = (rbPreset == 0)
-              ? kReverbCuratedPresets.first
-              : rbPreset;
-        }
-        if (raw['reverbEngine'] != null) {
-          reverbEngine = (raw['reverbEngine'] as int).clamp(-1, 1);
-        }
-        if (raw['reverbPredelay'] != null) {
-          reverbPredelay = (raw['reverbPredelay'] as num).toDouble().clamp(
-            0.0,
-            100.0,
-          );
-        }
-        if (raw['reverbLfe'] != null) {
-          reverbLfe = (raw['reverbLfe'] as int) != 0;
-        }
-        // 引擎真相是 0..stereoWidenMax，换算回 UI 显示刻度 0..1。
-        // 开关关闭时引擎侧是"静音语义"的 0（_pushStereoChain 的 k=0 直发），
-        // 不代表用户滑块记忆——2026-10-19 修复：旧实现无条件回写，用户
-        // 关着开关退出后，下次启动回放推 0 → readback 把 UI 滑块清零 →
-        // autoSave 再把 0 存回会话（会话记忆被静默销毁；用户打开开关时
-        // 又被 setStereoEnabled 的兜底拉回 0.5，表现为"滑块自己跑到 50%"）。
-        if (raw['stereoEnable'] != null) {
-          stereoOn = (raw['stereoEnable'] as int) != 0;
-        }
-        if (stereoOn && raw['stereoMix'] != null) {
-          stereoMix = ((raw['stereoMix'] as num).toDouble() / stereoWidenMax)
-              .clamp(0.0, 1.0);
-        }
-        eqOn = (raw['eqEnable'] as int) != 0;
-        // [P-031] 声道模式回读此前无人消费：引擎已回读 channelsMode
-        // （audio_isolate.dart:931），但 params 事件里没有这一行 → 镜像与
-        // 引擎真值永久失联，UI 显示的永远是本地乐观值。此处补上，使
-        // "镜像即引擎真相"的注释成立。
-        if (raw['channelsMode'] != null) {
-          channelsMode = (raw['channelsMode'] as int).clamp(0, 1);
-        }
-        if (raw['channelsCountMode'] != null) {
-          channelsCountMode = (raw['channelsCountMode'] as int).clamp(0, 1);
-        }
-        if (raw['channelsCount'] != null) {
-          final c = raw['channelsCount'] as int;
-          if (c == 2 || c == 4 || c == 6 || c == 8) {
-            // 虚拟 ASIO 的新档位请求确认前，旧引擎的 2ch 基线回读
-            // 不得把两个 UI 控件拉回旧宽度。
-            if (_pendingAsioVirtualRequestCh == null) channelsCount = c;
-          }
-        }
-        // X-6 修复配套：dyneq/exciter 的 no-LFE 默认掩码随 channels.count
-        // 按布局平移（引擎侧 set_channels_count 完成）。UI 无本地乐观写入
-        // 时镜像一直是 fallback 0xF7，必须采纳引擎回读，否则 4ch 下选择器
-        // 显示 BR 未选而引擎实际已处理。
-        if (raw['dyneqChannels'] != null) {
-          _paramValues['dyneq.channels'] = raw['dyneqChannels'];
-        }
-        if (raw['exciterChannels'] != null) {
-          _paramValues['exciter.channels'] = raw['exciterChannels'];
-        }
-        postGain = (raw['postGain'] as num).toDouble();
-        limiterOn = (raw['limiterEnable'] as int) != 0;
-        lpEnabled = (raw['lpEnable'] as int) != 0;
-        lpStatus = raw['lpStatus'] as int;
-        if (raw['lpMcEnable'] != null) {
-          lpMcEnabled = (raw['lpMcEnable'] as int) != 0;
-        }
-        if (raw['lpMcStatus'] != null) {
-          lpMcStatus = raw['lpMcStatus'] as int;
-          if (lpMcStatus == 1) lpMcError = null;
-        }
-        if ((lpEnabled && lpStatus == 1) || (lpMcEnabled && lpMcStatus == 1)) {
-          scheduleLiveprogProbe(immediate: true);
-        }
-        convEnabled = (raw['convEnable'] as int) != 0;
-        convReady = (raw['convReady'] as int) != 0;
-        // auto-bypass 的另一半：资源在此刻就绪且用户开关为开 → 立即生效，
-        // 无需用户再拨一次开关。
-        if (convReady && convEnabled) {
-          _markSent(ParamId.convEnable);
-          send({
-            'cmd': 'setParam',
-            'id': ParamId.convEnable,
-            'value': 1,
-            'isFloat': false,
-          });
-        }
-        convFrames = raw['convFrames'] as int;
-        convChannels = raw['convChannels'] as int;
-        convSrcRate = raw['convSrcRate'] as int;
-        convPeak = (raw['convPeak'] as num).toDouble();
-        if (raw['convSpectrum'] != null) {
-          convSpectrum = (raw['convSpectrum'] as List)
-              .map((e) => (e as List).cast<double>().toList())
-              .toList();
-        } else if (!convReady) {
-          convSpectrum = [];
-        }
-        tubeOn = (raw['tubeEnable'] as int) != 0;
-        // P-011：电子管音色/混合/补偿回读
-        if (raw['tubeStyle'] != null) {
-          tubeStyle = (raw['tubeStyle'] as int).clamp(0, 2);
-        }
-        if (raw['tubeMix'] != null) {
-          tubeMix = (raw['tubeMix'] as num).toDouble().clamp(0.0, 1.0);
-        }
-        if (raw['tubeCompensation'] != null) {
-          tubeCompensation = (raw['tubeCompensation'] as num).toDouble().clamp(
-            -12.0,
-            12.0,
-          );
-        }
-        xfeedOn = (raw['xfeedEnable'] as int) != 0;
-        if (raw['xfeedMode'] != null) xfeedMode = raw['xfeedMode'] as int;
-        if (raw['xfeedFcut'] != null) {
-          xfeedFcut = (raw['xfeedFcut'] as num).toDouble();
-        }
-        if (raw['xfeedFeed'] != null) {
-          xfeedFeed = (raw['xfeedFeed'] as num).toDouble();
-        }
-        stereoBandUsed = (raw['stereoBandUsed'] as int) != 0;
-        convMix = (raw['convMix'] as num).toDouble();
-        // APP1-05：params 回读必须采纳 ddcReady（isolate 已下发），
-        // 否则本地/桥模式恒为旧值、自动重开永不触发（仅 APO
-        // telemetry 能置位）。与 convReady 同口径。
-        final ddcReadyRaw = raw['ddcReady'];
-        if (ddcReadyRaw is num) {
-          ddcReady = ddcReadyRaw != 0;
-        } else if (ddcReadyRaw is bool) {
-          ddcReady = ddcReadyRaw;
-        }
-        // auto-bypass 的另一半：资源此刻就绪且用户开关为开 → 立即生效。
-        // 同样必须直接 send，绕开 _mirror 对 ddcOn 的回写（否则开关被翻回）。
-        if (ddcReady && ddcOn && (raw['ddcEnable'] as int) == 0) {
-          _markSent(ParamId.ddcEnable);
-          send({
-            'cmd': 'setParam',
-            'id': ParamId.ddcEnable,
-            'value': 1,
-            'isFloat': false,
-          });
-        }
-        shelfOn = (raw['shelfEnable'] as int) != 0;
-        shelfFreq = (raw['shelfFreq'] as num).toDouble().clamp(40.0, 400.0);
-        shelfGain = (raw['shelfGain'] as num).toDouble();
-        if (raw['bassmonoEnable'] != null) {
-          bassmonoOn = (raw['bassmonoEnable'] as int) != 0;
-        }
-        if (raw['bassmonoFreq'] != null) {
-          bassmonoFreq = (raw['bassmonoFreq'] as num).toDouble();
-        }
-        if (raw['bassmonoPairs'] != null) {
-          bassmonoPairs = (raw['bassmonoPairs'] as int).clamp(0, 15);
-        }
-        if (raw['bassmonoMerge'] != null) {
-          bassmonoMerge = (raw['bassmonoMerge'] as int).clamp(0, 1);
-        }
-        if (raw['haasEnable'] != null) {
-          haasOn = (raw['haasEnable'] as int) != 0;
-        }
-        if (raw['haasDelay'] != null) {
-          haasDelayMs = (raw['haasDelay'] as num).toDouble();
-        }
-        if (raw['haasMix'] != null) {
-          haasMix = (raw['haasMix'] as num).toDouble();
-        }
-        if (raw['haasSide'] != null) {
-          haasSide = (raw['haasSide'] as int) != 0 ? 1 : 0;
-        }
-        if (raw['spatialEnable'] != null) {
-          spatialOn = (raw['spatialEnable'] as int) != 0;
-        }
-        if (raw['spatialStyle'] != null) {
-          spatialStyle = (raw['spatialStyle'] as int).clamp(0, 3);
-        }
-        if (raw['spatialRoom'] != null) {
-          final v = (raw['spatialRoom'] as num).toDouble();
-          spatialRoom = (v * 10000.0).round() / 10000.0;
-        }
-        if (raw['spatialWidth'] != null) {
-          final v = (raw['spatialWidth'] as num).toDouble();
-          spatialWidth = (v * 10000.0).round() / 10000.0;
-        }
-        if (raw['spatialCenter'] != null) {
-          final v = (raw['spatialCenter'] as num).toDouble();
-          spatialCenter = (v * 10000.0).round() / 10000.0;
-        }
-        if (raw['spatialOutGain'] != null) {
-          spatialOutGain = (raw['spatialOutGain'] as num).toDouble();
-        }
-        if (raw['spatialAutoGain'] != null) {
-          spatialAutoGain = (raw['spatialAutoGain'] as int) != 0;
-        }
-        if (raw['spatialMix'] != null) {
-          spatialMix = (raw['spatialMix'] as num).toDouble();
-        }
-        if (raw['spatialElevation'] != null) {
-          spatialElevation = (raw['spatialElevation'] as num).toDouble();
-        }
-        if (raw['spatialBinaural'] != null) {
-          spatialBinaural = (raw['spatialBinaural'] as int) != 0;
-        }
-        if (raw['spatialHeadAzim'] != null) {
-          spatialHeadAzim = (raw['spatialHeadAzim'] as num).toDouble();
-        }
-        if (raw['spatialHeadTrack'] != null) {
-          final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
-          if (nextTrack != spatialHeadTrack) {
-            spatialHeadTrack = nextTrack;
-            // APP-1（2026-11-30 增量审查）：回读翻转必须同步跟踪器
-            // 启停——此前只写字段，出现 UI 显示关而 UDP 4242 仍在
-            // 监听回写方位（或反之）。只同步不回发 setInt：这是
-            // 引擎实况的镜像，不是用户指令。
-            _syncHeadTracker();
-          }
-        }
-        if (raw['exciterEnable'] != null) {
-          exciterOn = (raw['exciterEnable'] as int) != 0;
-        }
-        if (raw['exciterAmount'] != null) {
-          exciterAmount = (raw['exciterAmount'] as num).toDouble();
-        }
-        if (raw['exciterHifreq'] != null) {
-          exciterHifreq = (raw['exciterHifreq'] as num).toDouble();
-        }
-        if (raw['exciterEven'] != null) {
-          exciterEven = (raw['exciterEven'] as num).toDouble();
-        }
-        // P-010：每效果输出增益门 + 自动补偿
-        if (raw['bassOutGain'] != null) {
-          bassOutputGain = (raw['bassOutGain'] as num).toDouble();
-        }
-        if (raw['bassAutoGain'] != null) {
-          bassAutoGain = (raw['bassAutoGain'] as int) != 0;
-        }
-        if (raw['eqOutGain'] != null) {
-          eqOutputGain = (raw['eqOutGain'] as num).toDouble();
-        }
-        if (raw['eqAutoGain'] != null) {
-          eqAutoGain = (raw['eqAutoGain'] as int) != 0;
-        }
-        if (raw['tubeOutGain'] != null) {
-          tubeOutputGain = (raw['tubeOutGain'] as num).toDouble();
-        }
-        if (raw['tubeAutoGain'] != null) {
-          tubeAutoGain = (raw['tubeAutoGain'] as int) != 0;
-        }
-        if (raw['compOutGain'] != null) {
-          compOutputGain = (raw['compOutGain'] as num).toDouble();
-        }
-        if (raw['compAutoGain'] != null) {
-          compAutoGain = (raw['compAutoGain'] as int) != 0;
-        }
-        if (raw['reverbOutGain'] != null) {
-          reverbOutputGain = (raw['reverbOutGain'] as num).toDouble();
-        }
-        if (raw['reverbAutoGain'] != null) {
-          reverbAutoGain = (raw['reverbAutoGain'] as int) != 0;
-        }
-        if (raw['exciterOversample'] != null) {
-          exciterOversample = (raw['exciterOversample'] as int) != 0;
-        }
-        if (raw['tubeOversample'] != null) {
-          tubeOversample = (raw['tubeOversample'] as int) != 0;
-        }
-        if (raw['limiterRelease'] != null) {
-          limiterReleaseMs = (raw['limiterRelease'] as num).toDouble();
-        }
-        if (raw['limiterThreshold'] != null) {
-          limiterThreshold = (raw['limiterThreshold'] as num).toDouble();
-        }
-        if (raw['limiterLink'] != null) {
-          limiterLink = (raw['limiterLink'] as int) != 0;
-        }
-        if (raw['limiterLookahead'] != null) {
-          limiterLookahead = (raw['limiterLookahead'] as int) != 0;
-        }
-        if (raw['gateHysteresis'] != null) {
-          gateHysteresis = (raw['gateHysteresis'] as num).toDouble();
-        }
-        if (raw['gateRange'] != null) {
-          gateRange = (raw['gateRange'] as num).toDouble();
-        }
-        if (raw['gateHoldMs'] != null) {
-          gateHoldMs = (raw['gateHoldMs'] as num).toDouble();
-        }
-        if (raw['gateEnable'] != null) gateOn = (raw['gateEnable'] as int) != 0;
-        if (raw['gateThreshold'] != null) {
-          gateThreshold = (raw['gateThreshold'] as num).toDouble();
-        }
-        if (raw['gateAttack'] != null) {
-          gateAttackMs = (raw['gateAttack'] as num).toDouble();
-        }
-        if (raw['gateRelease'] != null) {
-          gateReleaseMs = (raw['gateRelease'] as num).toDouble();
-        }
-        if (raw['gateAutoGain'] != null) {
-          gateAutoGain = (raw['gateAutoGain'] as int) != 0;
-        }
-        if (raw['deesserEnable'] != null) {
-          deesserOn = (raw['deesserEnable'] as int) != 0;
-        }
-        if (raw['deesserFreq'] != null) {
-          deesserFreq = (raw['deesserFreq'] as num).toDouble();
-        }
-        if (raw['deesserAmount'] != null) {
-          deesserAmount = (raw['deesserAmount'] as num).toDouble();
-        }
-        if (raw['dyneqEnable'] != null) {
-          dyneqOn = (raw['dyneqEnable'] as int) != 0;
-        }
-        if (raw['dyneqAttack'] != null) {
-          dyneqAttackMs = (raw['dyneqAttack'] as num).toDouble();
-        }
-        if (raw['dyneqRelease'] != null) {
-          dyneqReleaseMs = (raw['dyneqRelease'] as num).toDouble();
-        }
-        if (raw['dyneqB1Attack'] != null) {
-          dyneqB1Attack = (raw['dyneqB1Attack'] as num).toDouble();
-        }
-        if (raw['dyneqB1Release'] != null) {
-          dyneqB1Release = (raw['dyneqB1Release'] as num).toDouble();
-        }
-        if (raw['dyneqB2Attack'] != null) {
-          dyneqB2Attack = (raw['dyneqB2Attack'] as num).toDouble();
-        }
-        if (raw['dyneqB2Release'] != null) {
-          dyneqB2Release = (raw['dyneqB2Release'] as num).toDouble();
-        }
-        if (raw['dyneqB3Attack'] != null) {
-          dyneqB3Attack = (raw['dyneqB3Attack'] as num).toDouble();
-        }
-        if (raw['dyneqB3Release'] != null) {
-          dyneqB3Release = (raw['dyneqB3Release'] as num).toDouble();
-        }
-        if (raw['dyneqLowEnable'] != null) {
-          dyneqLowOn = (raw['dyneqLowEnable'] as int) != 0;
-        }
-        if (raw['dyneqLowFreq'] != null) {
-          dyneqLowFreq = (raw['dyneqLowFreq'] as num).toDouble();
-        }
-        if (raw['dyneqLowQ'] != null) {
-          dyneqLowQ = (raw['dyneqLowQ'] as num).toDouble();
-        }
-        if (raw['dyneqLowGain'] != null) {
-          dyneqLowGain = (raw['dyneqLowGain'] as num).toDouble();
-        }
-        if (raw['dyneqLowRange'] != null) {
-          dyneqLowRange = (raw['dyneqLowRange'] as num).toDouble();
-        }
-        if (raw['dyneqLowThreshold'] != null) {
-          dyneqLowThreshold = (raw['dyneqLowThreshold'] as num).toDouble();
-        }
-        if (raw['dyneqMidEnable'] != null) {
-          dyneqMidOn = (raw['dyneqMidEnable'] as int) != 0;
-        }
-        if (raw['dyneqMidFreq'] != null) {
-          dyneqMidFreq = (raw['dyneqMidFreq'] as num).toDouble();
-        }
-        if (raw['dyneqMidQ'] != null) {
-          dyneqMidQ = (raw['dyneqMidQ'] as num).toDouble();
-        }
-        if (raw['dyneqMidGain'] != null) {
-          dyneqMidGain = (raw['dyneqMidGain'] as num).toDouble();
-        }
-        if (raw['dyneqMidRange'] != null) {
-          dyneqMidRange = (raw['dyneqMidRange'] as num).toDouble();
-        }
-        if (raw['dyneqMidThreshold'] != null) {
-          dyneqMidThreshold = (raw['dyneqMidThreshold'] as num).toDouble();
-        }
-        if (raw['dyneqHighEnable'] != null) {
-          dyneqHighOn = (raw['dyneqHighEnable'] as int) != 0;
-        }
-        if (raw['dyneqHighFreq'] != null) {
-          dyneqHighFreq = (raw['dyneqHighFreq'] as num).toDouble();
-        }
-        if (raw['dyneqHighQ'] != null) {
-          dyneqHighQ = (raw['dyneqHighQ'] as num).toDouble();
-        }
-        if (raw['dyneqHighGain'] != null) {
-          dyneqHighGain = (raw['dyneqHighGain'] as num).toDouble();
-        }
-        if (raw['dyneqHighRange'] != null) {
-          dyneqHighRange = (raw['dyneqHighRange'] as num).toDouble();
-        }
-        if (raw['dyneqHighThreshold'] != null) {
-          dyneqHighThreshold = (raw['dyneqHighThreshold'] as num).toDouble();
-        }
-        if (raw['loudnessEnable'] != null) {
-          loudnessOn = (raw['loudnessEnable'] as int) != 0;
-        }
-        if (raw['loudnessAmount'] != null) {
-          loudnessAmount = (raw['loudnessAmount'] as num).toDouble();
-        }
-        if (raw['bassHarmonics'] != null) {
-          bassHarmonics = (raw['bassHarmonics'] as num).toDouble();
-        }
-        if (raw['bassHarmonicBlend'] != null) {
-          bassHarmonicBlend = (raw['bassHarmonicBlend'] as num).toDouble();
-        }
-        if (raw['bassSubFreq'] != null) {
-          bassSubFloor = (raw['bassSubFreq'] as num).toDouble();
-        }
-        if (raw['bassCutoffF'] != null) {
-          bassCutoff = (raw['bassCutoffF'] as num).toDouble();
-        }
-        if (raw['filterEnable'] != null) {
-          filterOn = (raw['filterEnable'] as int) != 0;
-        }
-        if (raw['filterType'] != null) {
-          filterType = (raw['filterType'] as int).clamp(0, 2);
-        }
-        if (raw['filterFreq'] != null) {
-          filterFreq = (raw['filterFreq'] as num).toDouble();
-        }
-        if (raw['filterQ'] != null) {
-          filterQ = (raw['filterQ'] as num).toDouble();
-        }
-        // 预设模式下 fv* 只是 3D 可视化本地值，引擎保留的是自定义参数；
-        // 无条件回读会让预设切完后 3D 图“跳两次”，故仅自定义态对账。
-        if (reverbPreset == -2) {
-          if (raw['fvDecay'] != null) {
-            fvDecay = (raw['fvDecay'] as num).toDouble();
-          }
-          if (raw['fvDamp'] != null) fvDamp = (raw['fvDamp'] as num).toDouble();
-          if (raw['fvWet'] != null) fvWet = (raw['fvWet'] as num).toDouble();
-          if (raw['fvDry'] != null) fvDry = (raw['fvDry'] as num).toDouble();
-        }
-        if (raw['compEnable'] != null) compOn = (raw['compEnable'] as int) != 0;
-        if (raw['compThreshold'] != null) {
-          compThreshold = (raw['compThreshold'] as num).toDouble();
-        }
-        if (raw['compRatio'] != null) {
-          compRatio = (raw['compRatio'] as num).toDouble();
-        }
-        if (raw['compTimeconstant'] != null) {
-          compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
-        }
-        if (raw['compGranularity'] != null) {
-          compGranularity = raw['compGranularity'] as int;
-        }
-        if (raw['compTfresolution'] != null) {
-          compTfresolution = raw['compTfresolution'] as int;
-        }
-        if (raw['compFreqs'] is List) {
-          final list = (raw['compFreqs'] as List)
-              .map((e) => (e as num).toDouble())
-              .toList();
-          for (var i = 0; i < math.min(list.length, compFreqs.length); i++) {
-            compFreqs[i] = list[i];
-          }
-        }
-        if (raw['compGains'] is List) {
-          final list = (raw['compGains'] as List)
-              .map((e) => (e as num).toDouble())
-              .toList();
-          for (var i = 0; i < math.min(list.length, compGains.length); i++) {
-            compGains[i] = list[i];
-          }
-        }
-        if (raw['arbmagReady'] != null) {
-          arbmagReady = (raw['arbmagReady'] as int) != 0;
-        }
-        if (raw['arbmagNodeCount'] != null) {
-          arbmagNodeCount = raw['arbmagNodeCount'] as int;
-        }
-        /* 字符串回读对账（预设 §8.1 / 调研 §1.2-1.3；null=引擎无副本或超 cap）：
-         * - lpCode：编辑器内容即真相（v2 铁律）——只在本地为空时补位，
-         *   绝不覆盖用户正在编辑的文本；用于引擎重起后回填与分叉检测。
-         * - arbmagString：引擎是已应用曲线的真相源（可能被解析器钳位/规范化），
-         *   非空即采纳，m 副本与之对齐。
-         * - eqCurve：引擎回显的是下发原串（引擎存原串副本，不重序列化）——
-         *   存独立对账字段，不回灌 eqGains/eqFreqs（避免 toStringAsFixed(1)
-         *   舍入漂移与用户拖拽打架）。 */
-        final rbLp = raw['lpCode'];
-        if (rbLp is String &&
-            rbLp.isNotEmpty &&
-            (lpCode == null || lpCode!.isEmpty)) {
-          lpCode = rbLp;
-          if (lpEnabled) {
-            scheduleLiveprogProbe(multichannel: false, immediate: true);
-          }
-        }
-        final rbArb = raw['arbmagString'];
-        if (rbArb is String && rbArb.isNotEmpty && rbArb != arbmagString) {
-          arbmagString = rbArb;
-        }
-        final rbEq = raw['eqCurve'];
-        if (rbEq is String) engineEqCurve = rbEq.isEmpty ? null : rbEq;
-        if (raw['arbmagEnable'] != null) {
-          final en = (raw['arbmagEnable'] as int) != 0;
-          if (arbmagReady && arbmagOn && !en) {
-            _markSent(ParamId.arbmagEnable);
-            send({
-              'cmd': 'setParam',
-              'id': ParamId.arbmagEnable,
-              'value': 1,
-              'isFloat': false,
-            });
-          } else if (!arbmagOn || arbmagReady) {
-            arbmagOn = en;
-          }
-        }
-
-        // P3: 全量回读补齐此前遗漏的 14 类参数（输入/增益/分带/混响/EQ/EEL2/链顺序等）
-        if (raw['inputGain'] != null) {
-          inputGain = (raw['inputGain'] as num).toDouble();
-        }
-        if (raw['inputBalanceL'] != null) {
-          inputBalanceL = (raw['inputBalanceL'] as num).toDouble();
-        }
-        if (raw['inputBalanceR'] != null) {
-          inputBalanceR = (raw['inputBalanceR'] as num).toDouble();
-        }
-        if (raw['tubeGain'] != null) {
-          tubeGain = (raw['tubeGain'] as num).toDouble();
-        }
-        if (raw['stereoEnable'] != null) {
-          stereoOn = (raw['stereoEnable'] as int) != 0;
-        }
-        if (raw['stereoBands'] is List) {
-          final bands = (raw['stereoBands'] as List);
-          // B4 对账（D-2）：引擎 raw 值 = (band*stereoMix*2).clamp(0,1)*stereoWidenMax*k，
-          // 逆换算回 UI 刻度；stereo 关闭（k=0）或 mix=0 时引擎侧恒 0，跳过对账保留 UI 记忆值。
-          if (stereoOn && stereoMix > 0.0 && stereoWidenMax > 0.0) {
-            final denom = stereoMix * 2.0;
-            for (var i = 0; i < bands.length && i < 5; i++) {
-              final eff = (bands[i] as num).toDouble();
-              final norm = (eff / stereoWidenMax).clamp(0.0, 1.0);
-              stereoBands[i] = (norm / denom).clamp(0.0, 1.0);
-            }
-          }
-        }
-        if (reverbPreset == -2 && raw['fvRoomSize'] != null) {
-          fvRoomSize = (raw['fvRoomSize'] as num).toDouble();
-        }
-        if (reverbPreset == -2 && raw['fvWidth'] != null) {
-          fvWidth = (raw['fvWidth'] as num).toDouble();
-        }
-        if (raw['eqBandsCount'] != null) {
-          eqBandsCount = raw['eqBandsCount'] as int;
-        }
-        if (raw['eqFilter'] != null) eqFilter = raw['eqFilter'] as int;
-        if (raw['eqInterp'] != null) eqInterp = raw['eqInterp'] as int;
-        if (raw['eqQ'] != null) eqQ = (raw['eqQ'] as num).toDouble();
-        if (raw['bassMode'] != null) bassMode = raw['bassMode'] as int;
-        if (raw['bassIntensity'] != null) {
-          bassIntensity = (raw['bassIntensity'] as num).toDouble();
-        }
-        if (raw['lpParams'] is List) {
-          final lpp = (raw['lpParams'] as List);
-          for (var i = 0; i < lpp.length && i < 8; i++) {
-            lpParams[i] = (lpp[i] as num).toDouble();
-          }
-        }
-        if (raw['chainOrder'] is String &&
-            (raw['chainOrder'] as String).isNotEmpty) {
-          graphOrder = raw['chainOrder'] as String;
-        }
-
-        // P3: 全量同步至通用字典 _paramValues，保证 SSOT 与引擎状态绝对一致
-        for (final spec in ParamRegistry.allParams) {
-          _paramValues[spec.id] = spec.read(this);
-        }
-
-        _notifyUi();
-        break;
-      case 'arbmag':
-        arbmagNodeCount = (raw['nodes'] as int?) ?? 0;
-        arbmagReady = (raw['ready'] as int?) == 1;
-        if (arbmagReady && arbmagOn) {
-          _markSent(ParamId.arbmagEnable);
-          send({
-            'cmd': 'setParam',
-            'id': ParamId.arbmagEnable,
-            'value': 1,
-            'isFloat': false,
-          });
-        }
-        _notifyUi();
-        break;
-      case 'liveprog':
-        lpStatus = raw['status'] as int;
-        if (lpStatus == 1) lpError = null;
-        if (lpEnabled && lpStatus == 1) {
-          scheduleLiveprogProbe(multichannel: false, immediate: true);
-        }
-        _notifyUi();
-        break;
       case 'fatal':
         setConn(EngineConn.fatal);
         fatalMsg = raw['msg'] as String;
@@ -950,7 +712,104 @@ extension StateEvents on AppModel {
             fatalMsg?.contains('0x88890004') == true) {
           _scheduleFatalRetry();
         }
+      case 'localBackendState':
+        // 非桌面输出平台（Android Batch 1 等）仅记录引擎本地状态，不写 wasapiError。
+        androidBackendState = (raw['state'] as String?) ?? '';
+        _notifyUi();
+      case 'state':
+        engineState = raw['state'] as int;
+        pathLatencyMs = (raw['latencyMs'] as num).toDouble();
+        _notifyUi();
+      case 'playing':
+        if (!sourceEventIsCurrent(raw)) return;
+        playing = raw['playing'] as bool;
+        if (raw['srcCh'] is int) {
+          fileChannels = (raw['srcCh'] as int).clamp(1, 8);
+        }
+        _notifyUi();
+      case 'sourceStartFailed':
+        // 只回滚仍属于该请求的乐观状态。用户已切到新源/停止时，
+        // 旧请求失败既不能清 sourceKind，也不能改 playing。
+        if (!sourceEventIsCurrent(raw)) return;
+        playing = false;
+        sourceKind = '';
+        sourcePaused = false;
+        sourcePosRatio = (raw['ratio'] as num?)?.toDouble() ?? 0;
+        _notifyUi();
+      case 'sourcepos':
+        // 测试源位置回执（第四十四轮 S4）：驱动文件进度条与
+        // 暂停态呈现（本地真游标/桥墙钟估算，isolate 侧节流）。
+        if (!sourceEventIsCurrent(raw)) return;
+        if (raw['ratio'] is num) {
+          sourcePosRatio = (raw['ratio'] as num)
+              .toDouble()
+              .clamp(0.0, 1.0)
+              .toDouble();
+        }
+        if (raw['paused'] is bool) sourcePaused = raw['paused'] as bool;
+        _notifyUi();
+      case 'error':
+        final msg = raw['msg'] as String;
+        dbgLog('engine error raw=$msg'); // B-2：原始串只进 dbgLog
+        // 同因抑制：与 guard 拒绝共用一套窗口（isolate 侧 pump 错误已有
+        // 3s 节流，但 paramResult 拒绝没有任何节流，UI 侧必须兜底）。
+        if (!_admitEngineEvent('error|$msg')) return;
+        lastEngineError = msg;
+        eventSeq.value = ++_guardSeq;
+        _notifyUi();
+      default:
         break;
+    }
+  }
+
+  /// isolate 回执里的机器码 → 本地化文案（M-17，2026-12-20）：isolate 没有文案
+  /// 上下文，只回 `hrtf_*` 码；其余 error（引擎原文）原样透出。
+  /// 返回 null = 没有错误（非字符串 / 空串）。
+  String? _hrtfErrorText(Map raw) {
+    final error = raw['error'];
+    if (error is! String || error.isEmpty) return null;
+    switch (error) {
+      case 'hrtf_local_only':
+        return l10n.spatialHrtfLocalOnly;
+      case 'hrtf_shape':
+        final detail = raw['detail'];
+        return l10n.spatialHrtfShapeError(
+            detail is String && detail.isNotEmpty ? detail : l10n.spatialHrtfError);
+      default:
+        return error;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onHrtfStatus(Map raw) {
+    // RV18-APP-03：回执带上传代际，过期回执（已被 clear/新上传取代）
+    // 不得改字段或提交待导入。无 gen 的旧回执按当前代际处理（兼容）。
+    final gen = raw['gen'];
+    if (gen is num && gen.toInt() != _hrtfUploadGen) return;
+    final error = _hrtfErrorText(raw);
+    if (error != null) {
+      hrtfError = error;
+      if (_pendingHrtfImport != null) {
+        failPendingHrtfImport();
+      } else {
+        // 恢复路径被引擎拒绝：字段不得谎报已生效（保存文件保留，
+        // 切回本地引擎后 replay 仍可恢复）。
+        hrtfCount = 0;
+        hrtfTaps = 0;
+      }
+    } else {
+      hrtfError = null;
+      final count = raw['count'];
+      if (count is num) hrtfCount = count.toInt();
+      final taps = raw['taps'];
+      if (taps is num) hrtfTaps = taps.toInt();
+      commitPendingHrtfImport();
+    }
+    _notifyUi();
+  }
+
+void _onBackendStatus(Map raw) {
+    switch (raw['evt'] as String) {
       case 'wasapiLost':
         // 运行中端点被独占（旧 client 在对端释放前永好不了）：只有还在进程内
         // 模式才重起；用户若已切走（桥模式），忽略（桥侧自有重建/状态）。
@@ -964,448 +823,10 @@ extension StateEvents on AppModel {
           _restartIsolate();
           _notifyUi();
         }
-        break;
       case 'wasapiError':
         // 输出缺失但引擎正常：不清 fatal、不红屏，设备卡展示原因 + 重试。
         wasapiError = (raw['msg'] as String?) ?? 'output unavailable';
         _notifyUi();
-        break;
-      case 'localBackendState':
-        // 非桌面输出平台（Android Batch 1 等）仅记录引擎本地状态，不写 wasapiError。
-        androidBackendState = (raw['state'] as String?) ?? '';
-        _notifyUi();
-        break;
-      case 'state':
-        engineState = raw['state'] as int;
-        pathLatencyMs = (raw['latencyMs'] as num).toDouble();
-        _notifyUi();
-        break;
-      case 'playing':
-        playing = raw['playing'] as bool;
-        if (raw['srcCh'] is int) {
-          fileChannels = (raw['srcCh'] as int).clamp(1, 8);
-        }
-        _notifyUi();
-        break;
-      case 'sourcepos':
-        // 测试源位置回执（第四十四轮 S4）：驱动文件进度条与
-        // 暂停态呈现（本地真游标/桥墙钟估算，isolate 侧节流）。
-        if (raw['ratio'] is num) {
-          sourcePosRatio = (raw['ratio'] as num)
-              .toDouble()
-              .clamp(0.0, 1.0)
-              .toDouble();
-        }
-        if (raw['paused'] is bool) sourcePaused = raw['paused'] as bool;
-        _notifyUi();
-        break;
-      case 'paramResult':
-        final rc = raw['rc'] as int;
-        final id = raw['id'] as String;
-        final t0 = _pendingSentAt.remove(id);
-        final tookMs = t0 == null
-            ? -1
-            : DateTime.now().millisecondsSinceEpoch - t0;
-        if (t0 != null) {
-          // 点击 → 引擎确认 的回环耗时（定位"生效慢"到底慢在哪一段）
-          dbgLog('rt $id = ${tookMs}ms rc=$rc');
-        }
-        // 调试总线：DSP 层实际接收/拒绝的回执，与 ui/param 事件按 id 对齐。
-        // value 是音频 isolate 回显的“已接收值”（字符串回长度），
-        // 让 HUD 能直接对照“发出去的值 / DSP 收到的值 / rc”。
-        DebugTrace.instance.paramAck(
-          id,
-          rc,
-          tookMs,
-          value: raw['value'],
-          msg: (raw['msg'] as String?) ?? '',
-        );
-        // v3：脚本编译耗时回传（成功失败都记，供胶囊展示）
-        if (id == ParamId.lpCode && raw['tookMs'] is int) {
-          lpCompileMs = raw['tookMs'] as int;
-        }
-        if (rc != 0) {
-          final msg = (raw['msg'] as String?) ?? 'engine rc=$rc';
-          dbgLog('engine reject id=$id rc=$rc raw=$msg'); // B-2：原始串只进 dbgLog
-          // 引擎拒绝 → 回读引擎真相，抹掉 _mirror 的乐观假象
-          // （否则界面会一直显示"已选中"，但引擎里根本没生效）。
-          // 回写与提示解耦：被同因抑制时依然要回读。
-          _toIso?.send({'cmd': 'getParams'});
-          // Liveprog 脚本编译报错必须直达状态模型与 IDE，不能被 SnackBar 同因抑制吞掉
-          if (id == ParamId.lpCode || id.startsWith('liveprog.')) {
-            lastGuard = GuardRejection(id, msg, rc);
-            lpError = lastGuard!.message;
-            eventSeq.value = ++_guardSeq;
-            _notifyUi();
-            break;
-          }
-          // 同因抑制（见 _admitEngineEvent）：批量路径下同一拒绝会连成
-          // 串 SnackBar；窗口内只提示第一次。
-          if (!_admitEngineEvent('guard|$id|$msg')) break;
-          lastGuard = GuardRejection(id, msg, rc);
-          eventSeq.value = ++_guardSeq;
-          _notifyUi();
-        } else if (id == ParamId.convIrPath) {
-          // IR 加载成功 → 回读 meta（frames/channels/srcRate/peak）
-          _toIso?.send({'cmd': 'getParams'});
-        }
-        break;
-      case 'apotelemetry':
-        // 分端点过滤（第四十一轮）：只消费当前选中端点的事件；
-        // 切换跟随后旧端点的迟到事件（含缺席上报）一律丢弃。
-        if ((raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
-          break;
-        }
-        if (raw['transitFileError'] == true) {
-          // Partial publisher patch on the existing telemetry route. Transit
-          // failures happen before the host has an engine error (its explicit
-          // empty unload succeeds), so they must not be erased by that empty
-          // host error or overwrite unrelated seat/rate/geometry state.
-          final previous = raw['previousTransitFileError']?.toString() ?? '';
-          final error = raw['lastFileError']?.toString() ?? '';
-          var changed = false;
-          if (error.isNotEmpty && error != apoLastFileError) {
-            postNotice('System APO 文件效果中转失败：$error', level: NoticeLevel.error);
-            apoLastFileError = error;
-            lastApoError = error;
-            changed = true;
-          } else if (error.isEmpty &&
-              previous.isNotEmpty &&
-              apoLastFileError == previous) {
-            apoLastFileError = '';
-            if (lastApoError == previous) lastApoError = null;
-            changed = true;
-          }
-          if (!apoFileStatusValid && raw['fileStatusValid'] == true) {
-            apoFileStatusValid = true;
-            changed = true;
-          }
-          if (raw['convReady'] is bool && convReady != raw['convReady']) {
-            convReady = raw['convReady'] as bool;
-            changed = true;
-          }
-          if (raw['ddcReady'] is bool && ddcReady != raw['ddcReady']) {
-            ddcReady = raw['ddcReady'] as bool;
-            changed = true;
-          }
-          if (changed) _notifyUi();
-          break;
-        }
-        // 遥测缺席监督（第十二轮 B2）：读者侧块缺席满 30s 上报。
-        // 已附加却无遥测 = audiodg 内 APO 未在运行（静默无处理），
-        // 每缺席周期通知一次；措辞带条件（若未播放，块本就不会
-        // 创建），避免把「没放声音」误报成故障。
-        if (raw['absent'] == true) {
-          if (!_apoAbsentNotified && audioMode == 'sysapo' && apoAnyAttached) {
-            _apoAbsentNotified = true;
-            postNotice(
-              'System APO 已附加，但引擎遥测持续缺席：若正在播放仍无音效处理，'
-              '请重新附加或检查驱动（设置页 APO 面板）',
-              level: NoticeLevel.warning,
-            );
-          }
-          break;
-        }
-        _apoAbsentNotified = false;
-        // APO 真处理回传（立项 P3）：座位在位/故障闩锁/引擎率与
-        // 声道/已应用参数数——变化才刷新 UI（读者侧已节流）。
-        final seatOn = raw['seat'] == true;
-        final faultOn = raw['fault'] == true;
-        final appliedN = (raw['applied'] as num?)?.toInt() ?? 0;
-        final loadStageN = (raw['loadStage'] as num?)?.toInt() ?? 0;
-        final loadErrN = (raw['loadErr'] as num?)?.toInt() ?? 0;
-        final fileStatusValidN = raw['fileStatusValid'] == true;
-        final enginePathHashN = (raw['enginePathHash'] as num?)?.toInt() ?? 0;
-        final engineLoadGenN = (raw['engineLoadGen'] as num?)?.toInt() ?? 0;
-        final stopStatusN = (raw['stopStatus'] as num?)?.toInt() ?? 0;
-        final fileErrorN = raw['lastFileError']?.toString() ?? '';
-        final convReadyN = fileStatusValidN
-            ? raw['convReady'] == true
-            : convReady;
-        final ddcReadyN = fileStatusValidN ? raw['ddcReady'] == true : ddcReady;
-        final effModeN = (raw['effMode'] as num?)?.toInt() ?? -1;
-        final effFillN = (raw['effFill'] as num?)?.toInt() ?? -1;
-        // 声道决议回显（第四十七轮 S3）：引擎回读优先、宿主
-        // 决议兜底；参数块所见 count 单独留痕（断链定位）。
-        final engChEngineN = (raw['engChEngine'] as num?)?.toInt() ?? 0;
-        final engChHostN = (raw['engChHost'] as num?)?.toInt() ?? 0;
-        final effCountN = engChEngineN > 0 ? engChEngineN : engChHostN;
-        final userChSeenN = (raw['userChSeen'] as num?)?.toInt() ?? 0;
-        if (apoEngineActive != seatOn ||
-            apoEngineFault != faultOn ||
-            apoParamsApplied != appliedN ||
-            apoLoadStage != loadStageN ||
-            apoEffMode != effModeN ||
-            apoEffFill != effFillN ||
-            apoEffCount != effCountN ||
-            apoUserChSeen != userChSeenN ||
-            apoLoadErr != loadErrN ||
-            apoFileStatusValid != fileStatusValidN ||
-            apoEnginePathHash != enginePathHashN ||
-            apoEngineLoadGen != engineLoadGenN ||
-            apoStopStatus != stopStatusN ||
-            apoLastFileError != fileErrorN ||
-            convReady != convReadyN ||
-            ddcReady != ddcReadyN) {
-          // 全面复审 S1（APO-4）：引擎故障闩锁/加载失败此前只有设
-          // 置面板一行小字，不在设置页完全无感——边沿各通知一次
-          // （与 APO 插件故障通知同口径）。
-          if (faultOn && !apoEngineFault) {
-            postNotice(
-              'System APO 引擎故障，已自动退回直通（当前无音频处理）',
-              level: NoticeLevel.warning,
-            );
-          }
-          if (loadStageN >= 1 &&
-              loadStageN <= 4 &&
-              loadStageN != apoLoadStage) {
-            postNotice(
-              'System APO 引擎加载失败（阶段 $loadStageN，错误 $loadErrN），'
-              '当前无音频处理',
-              level: NoticeLevel.error,
-            );
-          }
-          if (fileStatusValidN &&
-              fileErrorN.isNotEmpty &&
-              fileErrorN != apoLastFileError) {
-            postNotice(
-              'System APO 文件效果加载失败：$fileErrorN',
-              level: NoticeLevel.error,
-            );
-          }
-          if (fileStatusValidN && stopStatusN != 0 && apoStopStatus == 0) {
-            postNotice(
-              'System APO worker 未及时退出，资源已保留等待安全清理',
-              level: NoticeLevel.warning,
-            );
-          }
-          // The existing inline APO error row is shared with attach/detach
-          // failures. Clear only the exact file error this telemetry wrote;
-          // never erase an unrelated operation failure.
-          if (fileStatusValidN && fileErrorN.isNotEmpty) {
-            lastApoError = fileErrorN;
-          } else if (fileStatusValidN &&
-              fileErrorN.isEmpty &&
-              lastApoError == apoLastFileError) {
-            lastApoError = null;
-          }
-          apoEngineActive = seatOn;
-          apoEngineFault = faultOn;
-          apoEngineRate = (raw['rate'] as num?)?.toInt() ?? 0;
-          apoEngineChannels = (raw['channels'] as num?)?.toInt() ?? 0;
-          apoParamsApplied = appliedN;
-          apoLoadStage = loadStageN;
-          apoLoadErr = loadErrN;
-          apoFileStatusValid = fileStatusValidN;
-          apoEnginePathHash = enginePathHashN;
-          apoEngineLoadGen = engineLoadGenN;
-          apoStopStatus = stopStatusN;
-          apoLastFileError = fileErrorN;
-          convReady = convReadyN;
-          ddcReady = ddcReadyN;
-          apoEffMode = effModeN;
-          apoEffFill = effFillN;
-          apoEffCount = effCountN;
-          apoUserChSeen = userChSeenN;
-          _notifyUi();
-        }
-        break;
-      case 'enginevalues':
-        // 本机/桥引擎生效值应答（第三十五轮）：面板展开时由
-        // requestEngineValues 触发，值经 isolate 回读引擎。
-        Map<String, int>? pick(String key) {
-          final m = raw[key];
-          if (m is! Map) return null;
-          // 值由本机 isolate 自产（恒为 int），仍按防御口径取：
-          // 非 num 一律记 -1（未知），不让一条坏值打断事件分发
-          // （第三十六轮代码审查 F2）。
-          return {
-            for (final e in m.entries)
-              e.key.toString(): e.value is num ? (e.value as num).toInt() : -1,
-          };
-        }
-
-        localEffValues = pick('local');
-        bridgeEffValues = pick('bridge');
-        effValuesAt = DateTime.now();
-        _notifyUi();
-        break;
-      case 'viz':
-        if (!window.isVisible) {
-          // 不可见丢弃此前完全静默，排「帧已发出但界面全黑」时没有
-          // 任何证据（2026-12-03 Android 真机复现即卡在这一层没有
-          // 日志可看）。按被拒帧计数采样，不以帧率刷屏。
-          vizHub.noteFrameRejected();
-          if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
-            dbgLog(
-              'viz: skip (window invisible) '
-              'rejected=${vizHub.rejectedFrames}',
-            );
-          }
-          break;
-        }
-        // active pipeline 代际是主过滤键；来源标签仍负责拒绝同代际的
-        // 非预期后端。旧代际必须再清一次，覆盖「清屏通知之后才落地
-        // 的旧帧」以及 stop/dispose 边界；未来代际只丢弃，等待控制面对账。
-        final rawGeneration = raw['generation'];
-        if (rawGeneration is! num) break;
-        final frameGeneration = rawGeneration.toInt();
-        if (frameGeneration != _vizGeneration) {
-          // VIZ-8（2026-11-30 增量审查）：防御性清屏加幂等与
-          // 已发布守卫——显示已清零（_vizDisplayCleared）时不
-          // 重复清；当前代际已有帧被接受（_vizLastFrameAt 非空，
-          // 仅在代际推进/来源对账时置空）时不得擦掉刚 publish
-          // 的新帧。此前无条件清屏：迟到旧帧连发会把新帧擦掉
-          // 并逐帧重复整套清零+通道数刷新。
-          if (frameGeneration < _vizGeneration &&
-              !_vizDisplayCleared &&
-              _vizLastFrameAt == null) {
-            _clearVizState();
-          }
-          vizHub.noteFrameRejected();
-          dbgLog(
-            'viz: dropped generation $frameGeneration '
-            '(active $_vizGeneration)',
-          );
-          break;
-        }
-        // 第二十三轮（按数据来源治理）：只收当前模式预期来源的
-        // 帧。切换后旧源的迟到帧（含其断流补帧）不得把已清零的
-        // 显示面重新涂回；进程内泵帧无 backend 键，按 'local'。
-        final vizBackend = raw['backend'] as String? ?? 'local';
-        if (vizBackend != expectedVizBackend) {
-          if (_lastDroppedVizBackend != vizBackend) {
-            _lastDroppedVizBackend = vizBackend;
-            dbgLog(
-              'viz: dropped $vizBackend frame '
-              '(expected $expectedVizBackend)',
-            );
-          }
-          vizHub.noteFrameRejected();
-          break;
-        }
-        // 分端点过滤（第四十一轮）：sysapo 帧只收当前选中端点
-        // 的（主页声道/频谱跟随选中端点）；切换后的迟到帧丢弃。
-        if (vizBackend == 'sysapo' &&
-            (raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
-          vizHub.noteFrameRejected();
-          break;
-        }
-        vizSource = vizBackend;
-        // S4 看门狗记账：被接受帧的到达时刻与全静默连续段
-        // （电平双表低于 -89 且频谱近零 = 无声帧）。
-        _vizLastFrameAt = DateTime.now();
-        // 解析统一走 VizWire（唯一解码点）：缺列补地板值、短列补零、
-        // 非数值丢弃，四套后端共用同一口径。解析失败即丢帧，绝不用
-        // 空帧污染显示面。
-        final frame = VizWire.decode(raw);
-        if (frame == null) {
-          vizHub.noteFrameRejected();
-          if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
-            dbgLog(
-              'viz: decode-null backend=$vizBackend '
-              'keys=${raw.keys.join(",")} '
-              'rejected=${vizHub.rejectedFrames}',
-            );
-          }
-          break;
-        }
-        vizHub.noteFrameAccepted();
-        if (vizHub.acceptedFrames <= 5 || vizHub.acceptedFrames % 300 == 0) {
-          dbgLog(
-            'viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '
-            'l=${frame.levelL.toStringAsFixed(1)} '
-            'r=${frame.levelR.toStringAsFixed(1)} '
-            'gr=${frame.hasGr ? frame.stageL[25].toStringAsFixed(2) : "-"} '
-            'sp0=${frame.spectrum.isEmpty ? "-" : frame.spectrum[0].toStringAsFixed(3)}',
-          );
-        }
-        final frameSilent = frame.silent;
-        if (frameSilent) {
-          _vizSilentSince ??= _vizLastFrameAt;
-        } else {
-          _vizSilentSince = null;
-          _vizDisplayCleared = false;
-        }
-        final pcm = raw['pcm'];
-        // [W5 ASIO PCM tap] 'engine' 是引擎处理后 PCM 的逐字抽头：
-        // local 泵与 ASIO 桥（Client 形态，引擎在 DAW 进程内）都产
-        // 这种来源，故不按 vizBackend 限死。'source' 仍是本地输入
-        // 原始快照，只允许 local——桥模式没有真实源输入，放行等于
-        // 给 projectM 喂伪造 PCM。
-        final pcmFromEngine = raw['pcmSource'] == 'engine';
-        final pcmFromLocalSource =
-            vizBackend == 'local' && raw['pcmSource'] == 'source';
-        if ((pcmFromEngine || pcmFromLocalSource) && pcm is List) {
-          if (pcm.length <= 1024 && pcm.length.isEven) {
-            final samples = <double>[];
-            var valid = true;
-            // 'engine' snapshots are post-processing PCM tapped
-            // verbatim: a hot chain can legitimately exceed +-1.0,
-            // and discarding the whole snapshot for one hot sample
-            // would keep the projectM session dark forever. Clamp
-            // per sample instead (visualization data; the bridge
-            // contract range is [-1, 1]). 'source' snapshots keep
-            // the strict whole-snapshot validation.
-            final fromEngine = raw['pcmSource'] == 'engine';
-            for (final value in pcm) {
-              if (value is! num) {
-                valid = false;
-                break;
-              }
-              var sample = value.toDouble();
-              if (fromEngine) {
-                if (!sample.isFinite) sample = 0.0;
-                if (sample > 1.0) sample = 1.0;
-                if (sample < -1.0) sample = -1.0;
-              } else if (!sample.isFinite || sample < -1.0 || sample > 1.0) {
-                valid = false;
-                break;
-              }
-              samples.add(sample);
-            }
-            projectmPcmSnapshot.value = valid ? samples : <double>[];
-          } else {
-            projectmPcmSnapshot.value = <double>[];
-          }
-        } else {
-          projectmPcmSnapshot.value = <double>[];
-        }
-        // [Phase B 多声道电平] 声道数准入：S3 登记流真值与到达时刻，
-        // 显示宽按生效宽钳制；形态切换前生成的迟到帧只更新电平，
-        // 不重建已失效的流宽 epoch，因此显示宽沿用现值。
-        var displayCh = vizChannelCount.value;
-        if (raw['chCount'] != null) {
-          final streamAccepted = noteStreamChannelCount(
-            frame.channelCount,
-            eventTimestampMs: raw['ts'] is num
-                ? (raw['ts'] as num).toInt()
-                : null,
-          );
-          if (streamAccepted) {
-            displayCh = clampStreamChForDisplay(frame.channelCount);
-          }
-        }
-        // VB 多总线：桥在原生侧把各总线组的逐声道峰值跨组取最大，
-        // 并置 vizMerge 标记——此时这组柱描述"系统全声道"，不再
-        // 只描述当前最热那条总线的声道。
-        final merged = raw['vizMerge'] == true || raw['vizMerge'] == 1;
-        vizHub.publish(
-          frame,
-          displayChannelCount: displayCh,
-          mergedChannels: merged,
-        );
-        break;
-      case 'error':
-        final msg = raw['msg'] as String;
-        dbgLog('engine error raw=$msg'); // B-2：原始串只进 dbgLog
-        // 同因抑制：与 guard 拒绝共用一套窗口（isolate 侧 pump 错误已有
-        // 3s 节流，但 paramResult 拒绝没有任何节流，UI 侧必须兜底）。
-        if (!_admitEngineEvent('error|$msg')) break;
-        lastEngineError = msg;
-        eventSeq.value = ++_guardSeq;
-        _notifyUi();
-        break;
       case 'vbstatus':
         final was = vbActive;
         vbActive = (raw['running'] as bool?) ?? false;
@@ -1443,7 +864,6 @@ extension StateEvents on AppModel {
         // 翻转等结构变化时发——避免 IndexedStack 保活后离屏页每秒重建。
         hbTick.value++;
         if (was != vbActive) _notifyUi();
-        break;
       case 'asiostatus':
         final wasA = asioActive;
         final prevSink = (asioInfo['dawSinkEndpoint'] as String?) ?? '';
@@ -1475,7 +895,9 @@ extension StateEvents on AppModel {
           if (asioNote != lastAsioFailNote) {
             lastAsioFailNote = asioNote;
             postNotice(
-              wasA ? 'ASIO 桥已停止：$asioNote' : 'ASIO 桥启动失败：$asioNote',
+              wasA
+                  ? l10n.noticeAsioBridgeStopped(asioNote)
+                  : l10n.noticeAsioBridgeStartFailed(asioNote),
               level: NoticeLevel.error,
             );
           }
@@ -1520,7 +942,6 @@ extension StateEvents on AppModel {
         }
         hbTick.value++;
         if (wasA != asioActive) _notifyUi();
-        break;
       case 'capturestatus':
         final wasCap = captureActive;
         captureActive = (raw['active'] as bool?) ?? false;
@@ -1528,18 +949,17 @@ extension StateEvents on AppModel {
         captureNote = (raw['note'] as String?) ?? '';
         if (!captureActive) {
           if (captureNote == 'capture-lost') {
-            postNotice('音频捕获中断（设备断开或被占用），捕获链已停止', level: NoticeLevel.warning);
+            postNotice(l10n.noticeCaptureInterrupted, level: NoticeLevel.warning);
           } else if (captureNote == 'rate-mismatch') {
-            postNotice('输出设备拒绝以当前引擎采样率运行，捕获链未启动', level: NoticeLevel.warning);
+            postNotice(l10n.noticeCaptureRateMismatch, level: NoticeLevel.warning);
           } else if (captureNote == 'output-init-failed') {
-            postNotice('输出设备打开失败，捕获链未启动', level: NoticeLevel.error);
+            postNotice(l10n.noticeOutputOpenFailed, level: NoticeLevel.error);
           } else if (captureNote == 'capture-init-failed') {
-            postNotice('捕获设备打开失败，捕获链未启动', level: NoticeLevel.error);
+            postNotice(l10n.noticeCaptureDeviceOpenFailed, level: NoticeLevel.error);
           }
         }
         hbTick.value++;
         if (wasCap != captureActive) _notifyUi();
-        break;
       case 'vaiostatus':
         final wasV = vaioActive;
         vaioActive = (raw['running'] as bool?) ?? false;
@@ -1559,7 +979,9 @@ extension StateEvents on AppModel {
                 ? '该设备正在被另一个人使用'
                 : vaioNote;
             postNotice(
-              wasV ? 'VAIO 桥已停止：$shownNote' : 'VAIO 桥启动失败：$shownNote',
+              wasV
+                  ? l10n.noticeVaioBridgeStopped(shownNote)
+                  : l10n.noticeVaioBridgeStartFailed(shownNote),
               level: NoticeLevel.error,
             );
           }
@@ -1581,7 +1003,6 @@ extension StateEvents on AppModel {
         }
         hbTick.value++;
         if (wasV != vaioActive) _notifyUi();
-        break;
       case 'vaiodetect':
         // 回程面包屑（第四轮项 5）：detect 的 send/begin/done 三点
         // 已钉，补 UI 收到事件这一点，往返链才闭合——下次闪退若
@@ -1607,7 +1028,6 @@ extension StateEvents on AppModel {
         SchedulerBinding.instance.addPostFrameCallback((_) {
           dbgLog('vaiodetect: frame settled', sync: true);
         });
-        break;
       case 'asiodrivers':
         // 驱动清单（isolate 内 asio_detect 的结果；桥缺失/无驱动时 note 有原因）。
         asioDrivers = [
@@ -1616,7 +1036,28 @@ extension StateEvents on AppModel {
         ];
         asioDriversNote = (raw['note'] as String?) ?? '';
         _notifyUi();
+      case 'outRecovering':
+        // 全面复审 S1（ENG-9）：WASAPI 失效进 30s 恢复窗此前全
+        // 静默（界面仍显正常播放）——进窗通知一次。
+        postNotice(l10n.noticeOutputDeviceRecovering, level: NoticeLevel.warning);
+      case 'outRecovered':
+        postNotice(l10n.noticeOutputDeviceRecovered, level: NoticeLevel.info);
+      case 'asioPayloadTruncated':
+        // APP1-64：虚拟 ASIO 参数块装不下，载荷尾部的参数没下发到 DAW
+        // 侧引擎（DAW 侧停在旧值）。isolate 每段超限只报一次。
+        postNotice(
+          l10n.noticeAsioParamsTruncated(
+              (raw['count'] as num?)?.toInt() ?? 0),
+          level: NoticeLevel.warning,
+        );
+      default:
         break;
+    }
+  }
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onPluginEvent(Map raw) {
+    switch (raw['evt'] as String) {
       case 'pluginScanProgress':
         // C2：扫描分块推进中的进度回执（已处理候选 / 候选总数 / 已发现插件）。
         pluginManager.onPluginScanProgress(
@@ -1627,7 +1068,6 @@ extension StateEvents on AppModel {
         // 不 notifyListeners 由被监听对象自身触发（见 onPluginScanProgress），
         // 这里仅保证 UI 至少刷新一次。
         _notifyUi();
-        break;
       case 'pluginScanned':
         pluginManager.onPluginScanned(
           raw['count'] as int,
@@ -1635,11 +1075,9 @@ extension StateEvents on AppModel {
           aborted: raw['aborted'] == true,
         );
         _notifyUi();
-        break;
       case 'pluginList':
         pluginManager.onPluginList(raw['json']);
         _notifyUi();
-        break;
       case 'pluginLoaded':
         pluginManager.onPluginLoaded(
           raw['path'] as String,
@@ -1648,22 +1086,18 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginUnloaded':
         pluginManager.onPluginUnloaded(raw['rc'] as int, raw['status']);
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginBypass':
         pluginManager.onPluginBypass(raw['bypass'] as bool, raw['status']);
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginPdc':
         pluginManager.onPluginPdc(raw['pdc'] as bool, raw['rc'] as int);
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginPdcSync':
         // F2：加载后引擎 PDC 真值同步。引擎侧 setPdc(false) 只有两类
         // 触发：用户命令（走 pluginPdc 回执）与延迟线分配失败的自动
@@ -1674,14 +1108,12 @@ extension StateEvents on AppModel {
         pluginManager.syncPdcFromEngine(pdcActual);
         if (pdcWas != pdcActual) scheduleAutoSave();
         if (pdcWas && !pdcActual) {
-          postNotice('插件延迟补偿（PDC）已自动关闭：延迟线分配失败', level: NoticeLevel.warning);
+          postNotice(l10n.noticePdcAutoOff, level: NoticeLevel.warning);
         }
         _notifyUi();
-        break;
       case 'pluginStatus':
         pluginManager.onPluginStatus(raw['status']);
         _notifyUi();
-        break;
       case 'pluginSlotLoaded':
         pluginManager.onPluginSlotLoaded(
           raw['slot'] as int,
@@ -1693,10 +1125,8 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotBusy':
         pluginManager.onPluginSlotBusy(raw['slot'] as int, raw['busy'] as bool);
-        break;
       case 'pluginProbeCrashed':
         // P1（2026-12-07）：挂载前预检期间宿主崩溃。本次加载已被隔离区拦下，
         // 这里登记名单并给出可读原因（下次挂载前直接拦住，不再撞同一个崩溃）。
@@ -1707,7 +1137,6 @@ extension StateEvents on AppModel {
           (raw['exitCode'] as num?)?.toInt() ?? 0,
         );
         _notifyUi();
-        break;
       case 'pluginProbeTimeout':
         // 2026-12-10：预检超时（宿主仍存活、查询 3s 没回）。不登记崩溃隔离，
         // 记作待决请求，由 UI 页（plugins_page）弹基础选择框问「仍要尝试/取消」。
@@ -1718,7 +1147,6 @@ extension StateEvents on AppModel {
           raw['id'] as String? ?? '',
         );
         _notifyUi();
-        break;
       case 'pluginProbeExpanded':
         // P1：预检展开出一包多插件的全部条目（P2 据此替换成包裹）。
         // loadedId 是本次实际加载的那一条：状态层要把插槽元数据同步过去，
@@ -1729,7 +1157,6 @@ extension StateEvents on AppModel {
           loadedId: raw['loadedId'] as String? ?? '',
         );
         _notifyUi();
-        break;
       case 'pluginSlotUnloaded':
         pluginManager.onPluginSlotUnloaded(
           raw['slot'] as int,
@@ -1738,7 +1165,6 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotBypass':
         pluginManager.onPluginSlotBypass(
           raw['slot'] as int,
@@ -1747,7 +1173,6 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotStatus':
         // sysapo 下本地句柄只是影子：其处理状态不作数（APO
         // telemetry 才是真相，见 apoPluginStatus）；编辑器打开
@@ -1762,9 +1187,8 @@ extension StateEvents on AppModel {
           // 离开插件页的呈现——与 apoPluginStatus 同口径通知。
           for (final e in pluginManager.takeLocalFaultEdges()) {
             postNotice(
-              '插件故障（槽 ${e.slot + 1}：'
-              '${pluginFaultCategoryZh(e.category)}），已自动旁路；'
-              '点击该槽的旁路可重试加载',
+              l10n.noticePluginFaultBypassed(
+                  e.slot + 1, pluginFaultCategoryText(l10n, e.category)),
               level: NoticeLevel.warning,
             );
           }
@@ -1782,13 +1206,11 @@ extension StateEvents on AppModel {
         // 避免用户以为打开失败是因为插件坏了。
         if (raw['editorPushFailed'] == true) {
           postNotice(
-            '隔离编辑器打开失败（槽 ${eoSlot + 1}）：状态同步失败，'
-            '参数未改动；请重试或关闭其它编辑器后重开',
+            l10n.noticeIsolatedEditorFailed(eoSlot + 1),
             level: NoticeLevel.warning,
           );
         }
         _notifyUi();
-        break;
       case 'apoPluginStatus':
         {
           // Part I Q2/Q3（D5）：APO 侧槽状态（telemetry 合成）——
@@ -1799,32 +1221,28 @@ extension StateEvents on AppModel {
           );
           for (final e in edges) {
             postNotice(
-              '插件故障（槽 ${e.slot + 1}：'
-              '${pluginFaultCategoryZh(e.category)}），已自动旁路；'
-              '点击该槽的旁路可重试加载',
+              l10n.noticePluginFaultBypassed(
+                  e.slot + 1, pluginFaultCategoryText(l10n, e.category)),
               level: NoticeLevel.warning,
             );
           }
           _notifyUi();
         }
-        break;
       case 'apoPluginStateResult':
         // 影子状态收获结果：仅超限值得打扰用户（其余失败已在
         // isolate 日志留痕，状态保持 APO 侧旧值不致命）。
         if (raw['tooLarge'] == true) {
           postNotice(
-            '插件状态超过 512KB 上限，未能同步到 System APO',
+            l10n.noticePluginStateTooLargeApo,
             level: NoticeLevel.warning,
           );
         }
-        break;
       case 'apoBaselineResult':
         // 三动作引擎：基线快照就绪回执（恢复动作可用性）。
         pluginManager.onApoBaselineResult(
           (raw['slot'] as num).toInt(),
           raw['ok'] == true,
         );
-        break;
       case 'apoRestoreResult':
         // 三动作引擎：恢复回执（失败由管理器出提示）。
         pluginManager.onApoRestoreResult(
@@ -1832,7 +1250,6 @@ extension StateEvents on AppModel {
           raw['ok'] == true,
           raw['noBaseline'] == true,
         );
-        break;
       case 'pluginSlotInsertStage':
         pluginManager.onPluginSlotInsertStage(
           raw['slot'] as int,
@@ -1841,7 +1258,6 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotChannels':
         pluginManager.onPluginSlotChannels(
           raw['slot'] as int,
@@ -1853,7 +1269,6 @@ extension StateEvents on AppModel {
         );
         scheduleAutoSave();
         _notifyUi();
-        break;
       case 'pluginSlotEditorResult':
         // 此前该事件被发出却无人处理：插件原生 GUI 打开失败对用户完全静默。
         final slot = (raw['slot'] as num?)?.toInt() ?? 0;
@@ -1874,54 +1289,873 @@ extension StateEvents on AppModel {
         }
         eventSeq.value = ++_guardSeq;
         _notifyUi();
-        break;
       case 'componentLatency':
         final comp = raw['comp'] as String? ?? '';
         final rc = (raw['rc'] as num?)?.toInt() ?? -2;
         final samples = (raw['samples'] as num?)?.toInt() ?? 0;
         _onComponentLatencyResult(comp, rc, samples);
-        break;
       case 'pluginSlotPresetSaved':
         // 全面复审 S1（ENG-3）：预置保存/加载回执此前无消费者，
         // 失败被静默丢弃。rc 契约 1=成功 0=失败（引擎 ABI）。
         if (((raw['rc'] as num?)?.toInt() ?? 0) != 1) {
           postNotice(
-            '插件预设保存失败（槽 ${((raw['slot'] as num?)?.toInt() ?? 0) + 1}）',
+            l10n.noticePluginPresetSaveFailed(
+                  ((raw['slot'] as num?)?.toInt() ?? 0) + 1),
             level: NoticeLevel.error,
           );
         }
-        break;
       case 'pluginSlotPresetLoaded':
         if (((raw['rc'] as num?)?.toInt() ?? 0) != 1) {
           postNotice(
-            '插件预设加载失败（槽 ${((raw['slot'] as num?)?.toInt() ?? 0) + 1}）',
+            l10n.noticePluginPresetLoadFailed(
+                  ((raw['slot'] as num?)?.toInt() ?? 0) + 1),
             level: NoticeLevel.error,
           );
         }
-        break;
-      case 'outRecovering':
-        // 全面复审 S1（ENG-9）：WASAPI 失效进 30s 恢复窗此前全
-        // 静默（界面仍显正常播放）——进窗通知一次。
-        postNotice('输出设备失效，正在尝试自动恢复…', level: NoticeLevel.warning);
-        break;
-      case 'outRecovered':
-        postNotice('输出设备已恢复', level: NoticeLevel.info);
-        break;
-      case 'asioPayloadTruncated':
-        // APP1-64：虚拟 ASIO 参数块装不下，载荷尾部的参数没下发到 DAW
-        // 侧引擎（DAW 侧停在旧值）。isolate 每段超限只报一次。
-        postNotice(
-          'ASIO 参数超限：${(raw['count'] as num?)?.toInt() ?? 0} 项未下发到 DAW，'
-          '请减少 Liveprog 滑块',
-          level: NoticeLevel.warning,
-        );
-        break;
       default:
-        // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
-        // 绝不 notifyListeners()，未知事件不应引发 UI 重建。
-        dbgLog('state_events: unhandled evt=${raw['evt']}');
         break;
     }
+  }
+
+  /// E1（2026-12-16）拆分：原 `case 'viz':` 分支，逐字搬运。
+  void _onViz(Map raw) {
+    if (!window.isVisible) {
+      // 不可见丢弃此前完全静默，排「帧已发出但界面全黑」时没有
+      // 任何证据（2026-12-03 Android 真机复现即卡在这一层没有
+      // 日志可看）。按被拒帧计数采样，不以帧率刷屏。
+      vizHub.noteFrameRejected();
+      if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
+        dbgLog(
+          'viz: skip (window invisible) '
+          'rejected=${vizHub.rejectedFrames}',
+        );
+      }
+      return;
+    }
+    // active pipeline 代际是主过滤键；来源标签仍负责拒绝同代际的
+    // 非预期后端。旧代际必须再清一次，覆盖「清屏通知之后才落地
+    // 的旧帧」以及 stop/dispose 边界；未来代际只丢弃，等待控制面对账。
+    final rawGeneration = raw['generation'];
+    if (rawGeneration is! num) return;
+    final frameGeneration = rawGeneration.toInt();
+    if (frameGeneration != _vizGeneration) {
+      // VIZ-8（2026-11-30 增量审查）：防御性清屏加幂等与
+      // 已发布守卫——显示已清零（_vizDisplayCleared）时不
+      // 重复清；当前代际已有帧被接受（_vizLastFrameAt 非空，
+      // 仅在代际推进/来源对账时置空）时不得擦掉刚 publish
+      // 的新帧。此前无条件清屏：迟到旧帧连发会把新帧擦掉
+      // 并逐帧重复整套清零+通道数刷新。
+      if (frameGeneration < _vizGeneration &&
+          !_vizDisplayCleared &&
+          _vizLastFrameAt == null) {
+        _clearVizState();
+      }
+      vizHub.noteFrameRejected();
+      dbgLog(
+        'viz: dropped generation $frameGeneration '
+        '(active $_vizGeneration)',
+      );
+      return;
+    }
+    // 第二十三轮（按数据来源治理）：只收当前模式预期来源的
+    // 帧。切换后旧源的迟到帧（含其断流补帧）不得把已清零的
+    // 显示面重新涂回；进程内泵帧无 backend 键，按 'local'。
+    final vizBackend = raw['backend'] as String? ?? 'local';
+    if (vizBackend != expectedVizBackend) {
+      if (_lastDroppedVizBackend != vizBackend) {
+        _lastDroppedVizBackend = vizBackend;
+        dbgLog(
+          'viz: dropped $vizBackend frame '
+          '(expected $expectedVizBackend)',
+        );
+      }
+      vizHub.noteFrameRejected();
+      return;
+    }
+    // 分端点过滤（第四十一轮）：sysapo 帧只收当前选中端点
+    // 的（主页声道/频谱跟随选中端点）；切换后的迟到帧丢弃。
+    if (vizBackend == 'sysapo' &&
+        (raw['endpointId']?.toString() ?? '') != selectedApoEndpointId) {
+      vizHub.noteFrameRejected();
+      return;
+    }
+    vizSource = vizBackend;
+    // S4 看门狗记账：被接受帧的到达时刻与全静默连续段
+    // （电平双表低于 -89 且频谱近零 = 无声帧）。
+    // 解析统一走 VizWire（唯一解码点）：缺列补地板值、短列补零、
+    // 非数值丢弃，四套后端共用同一口径。解析失败即丢帧，绝不用
+    // 空帧污染显示面。
+    final frame = VizWire.decode(raw);
+    if (frame == null) {
+      vizHub.noteFrameRejected();
+      if (vizHub.rejectedFrames <= 3 || vizHub.rejectedFrames % 300 == 0) {
+        dbgLog(
+          'viz: decode-null backend=$vizBackend '
+          'keys=${raw.keys.join(",")} '
+          'rejected=${vizHub.rejectedFrames}',
+        );
+      }
+      return;
+    }
+    vizHub.noteFrameAccepted();
+    /* 复核（2026-12-17）：S4 看门狗只认「被接受帧」的到达时刻；此前在
+     * decode 之前刷新，解码失败帧也会把 stale 计时清零，看门狗永久失明。 */
+    _vizLastFrameAt = DateTime.now();
+    if (vizHub.acceptedFrames <= 5 || vizHub.acceptedFrames % 300 == 0) {
+      dbgLog(
+        'viz: ok #${vizHub.acceptedFrames} backend=$vizBackend '
+        'l=${frame.levelL.toStringAsFixed(1)} '
+        'r=${frame.levelR.toStringAsFixed(1)} '
+        'gr=${frame.hasGr ? frame.stageL[25].toStringAsFixed(2) : "-"} '
+        'sp0=${frame.spectrum.isEmpty ? "-" : frame.spectrum[0].toStringAsFixed(3)}',
+      );
+    }
+    final frameSilent = frame.silent;
+    if (frameSilent) {
+      _vizSilentSince ??= _vizLastFrameAt;
+    } else {
+      _vizSilentSince = null;
+      _vizDisplayCleared = false;
+    }
+    final pcm = raw['pcm'];
+    // [W5 ASIO PCM tap] 'engine' 是引擎处理后 PCM 的逐字抽头：
+    // local 泵与 ASIO 桥（Client 形态，引擎在 DAW 进程内）都产
+    // 这种来源，故不按 vizBackend 限死。'source' 仍是本地输入
+    // 原始快照，只允许 local——桥模式没有真实源输入，放行等于
+    // 给 projectM 喂伪造 PCM。
+    final pcmFromEngine = raw['pcmSource'] == 'engine';
+    final pcmFromLocalSource =
+        vizBackend == 'local' && raw['pcmSource'] == 'source';
+    if ((pcmFromEngine || pcmFromLocalSource) && pcm is List) {
+      if (pcm.length <= 1024 && pcm.length.isEven) {
+        final samples = <double>[];
+        var valid = true;
+        // 'engine' snapshots are post-processing PCM tapped
+        // verbatim: a hot chain can legitimately exceed +-1.0,
+        // and discarding the whole snapshot for one hot sample
+        // would keep the projectM session dark forever. Clamp
+        // per sample instead (visualization data; the bridge
+        // contract range is [-1, 1]). 'source' snapshots keep
+        // the strict whole-snapshot validation.
+        final fromEngine = raw['pcmSource'] == 'engine';
+        for (final value in pcm) {
+          if (value is! num) {
+            valid = false;
+            break;
+          }
+          var sample = value.toDouble();
+          if (fromEngine) {
+            if (!sample.isFinite) sample = 0.0;
+            if (sample > 1.0) sample = 1.0;
+            if (sample < -1.0) sample = -1.0;
+          } else if (!sample.isFinite || sample < -1.0 || sample > 1.0) {
+            valid = false;
+            break;
+          }
+          samples.add(sample);
+        }
+        projectmPcmSnapshot.value = valid ? samples : <double>[];
+      } else {
+        projectmPcmSnapshot.value = <double>[];
+      }
+    } else {
+      projectmPcmSnapshot.value = <double>[];
+    }
+    // [Phase B 多声道电平] 声道数准入：S3 登记流真值与到达时刻，
+    // 显示宽按生效宽钳制；形态切换前生成的迟到帧只更新电平，
+    // 不重建已失效的流宽 epoch，因此显示宽沿用现值。
+    var displayCh = vizChannelCount.value;
+    if (raw['chCount'] != null) {
+      final streamAccepted = noteStreamChannelCount(
+        frame.channelCount,
+        eventTimestampMs: raw['ts'] is num
+            ? (raw['ts'] as num).toInt()
+            : null,
+      );
+      if (streamAccepted) {
+        displayCh = clampStreamChForDisplay(frame.channelCount);
+      }
+    }
+    // VB 多总线：桥在原生侧把各总线组的逐声道峰值跨组取最大，
+    // 并置 vizMerge 标记——此时这组柱描述"系统全声道"，不再
+    // 只描述当前最热那条总线的声道。
+    final merged = raw['vizMerge'] == true || raw['vizMerge'] == 1;
+    vizHub.publish(
+      frame,
+      displayChannelCount: displayCh,
+      mergedChannels: merged,
+    );
+  }
+
+  /// E1（2026-12-16）拆分：原 `case 'params':` 分支，逐字搬运。
+  void _onParams(Map raw) {
+    // Root 经典模式：参数全走效果 HAL，本地 isolate 引擎停在缺省链；
+    // 采纳它的回读会把 UI 的效果/脚本冲刷回关闭（2026-12-04 真机
+    // 实报「打开约 0.5s 后自动关闭」）。attach 期间模型即真相源，
+    // 连同 attach 前在途的 getParams 回包一并丢弃。
+    if (rootEffectAttached) return;
+    // 决策 #4 对账守卫：用户触发（防抖）的回读若在发出后又有新编辑，
+    // 则该轮回读已过期——采用会把最新改动回滚成旧值，直接丢弃。
+    // 连接期/重放期回读（_readbackPending=false）不设防，照常全量采用。
+    if (_readbackPending) {
+      _readbackPending = false;
+      if (_lastEditAt > _readbackRequestedAt) return;
+    }
+    bassOn = (raw['bassEnable'] as int) != 0;
+    bassGain = (raw['bassGain'] as num).toDouble();
+    // [PATCHED-AuraDSP P-032] 自定义态(-2) 是设计内的合法值
+    // （拖滑块后 setReverbCustomParam 置 -2；引擎只认 0..18，故 -2
+    // 从不下发）。此前无条件覆盖 → 回读把 -2 改回引擎旧 preset，
+    // "自定义"芯片跳回预设芯片。现在本地已是自定义态时保持不动；
+    // 本地为显式选择时仍采纳引擎真值（两者本应一致）。
+    final rbPreset = raw['reverbPreset'] as int;
+    if (reverbPreset != -2) {
+      reverbPreset = (rbPreset == 0)
+          ? kReverbCuratedPresets.first
+          : rbPreset;
+    }
+    if (raw['reverbEngine'] != null) {
+      reverbEngine = (raw['reverbEngine'] as int).clamp(-1, 1);
+    }
+    if (raw['reverbPredelay'] != null) {
+      reverbPredelay = (raw['reverbPredelay'] as num).toDouble().clamp(
+        0.0,
+        100.0,
+      );
+    }
+    if (raw['reverbLfe'] != null) {
+      reverbLfe = (raw['reverbLfe'] as int) != 0;
+    }
+    // 引擎真相是 0..stereoWidenMax，换算回 UI 显示刻度 0..1。
+    // 开关关闭时引擎侧是"静音语义"的 0（_pushStereoChain 的 k=0 直发），
+    // 不代表用户滑块记忆——2026-10-19 修复：旧实现无条件回写，用户
+    // 关着开关退出后，下次启动回放推 0 → readback 把 UI 滑块清零 →
+    // autoSave 再把 0 存回会话（会话记忆被静默销毁；用户打开开关时
+    // 又被 setStereoEnabled 的兜底拉回 0.5，表现为"滑块自己跑到 50%"）。
+    if (raw['stereoEnable'] != null) {
+      stereoOn = (raw['stereoEnable'] as int) != 0;
+    }
+    if (stereoOn && raw['stereoMix'] != null) {
+      stereoMix = ((raw['stereoMix'] as num).toDouble() / stereoWidenMax)
+          .clamp(0.0, 1.0);
+    }
+    eqOn = (raw['eqEnable'] as int) != 0;
+    // [P-031] 声道模式回读此前无人消费：引擎已回读 channelsMode
+    // （audio_isolate.dart:931），但 params 事件里没有这一行 → 镜像与
+    // 引擎真值永久失联，UI 显示的永远是本地乐观值。此处补上，使
+    // "镜像即引擎真相"的注释成立。
+    if (raw['channelsMode'] != null) {
+      channelsMode = (raw['channelsMode'] as int).clamp(0, 1);
+    }
+    if (raw['channelsCountMode'] != null) {
+      channelsCountMode = (raw['channelsCountMode'] as int).clamp(0, 1);
+    }
+    if (raw['channelsCount'] != null) {
+      final c = raw['channelsCount'] as int;
+      if (c == 2 || c == 4 || c == 6 || c == 8) {
+        // 虚拟 ASIO 的新档位请求确认前，旧引擎的 2ch 基线回读
+        // 不得把两个 UI 控件拉回旧宽度。
+        if (_pendingAsioVirtualRequestCh == null) channelsCount = c;
+      }
+    }
+    // X-6 修复配套：dyneq/exciter 的 no-LFE 默认掩码随 channels.count
+    // 按布局平移（引擎侧 set_channels_count 完成）。UI 无本地乐观写入
+    // 时镜像一直是 fallback 0xF7，必须采纳引擎回读，否则 4ch 下选择器
+    // 显示 BR 未选而引擎实际已处理。
+    if (raw['dyneqChannels'] != null) {
+      _paramValues['dyneq.channels'] = raw['dyneqChannels'];
+    }
+    if (raw['exciterChannels'] != null) {
+      _paramValues['exciter.channels'] = raw['exciterChannels'];
+    }
+    postGain = (raw['postGain'] as num).toDouble();
+    limiterOn = (raw['limiterEnable'] as int) != 0;
+    lpEnabled = (raw['lpEnable'] as int) != 0;
+    lpStatus = raw['lpStatus'] as int;
+    if (raw['lpMcEnable'] != null) {
+      lpMcEnabled = (raw['lpMcEnable'] as int) != 0;
+    }
+    if (raw['lpMcStatus'] != null) {
+      lpMcStatus = raw['lpMcStatus'] as int;
+      if (lpMcStatus == 1) lpMcError = null;
+    }
+    if ((lpEnabled && lpStatus == 1) || (lpMcEnabled && lpMcStatus == 1)) {
+      scheduleLiveprogProbe(immediate: true);
+    }
+    convEnabled = (raw['convEnable'] as int) != 0;
+    convReady = (raw['convReady'] as int) != 0;
+    confirmResourcePathReady(ParamId.convIrPath, convReady);
+    // auto-bypass 的另一半：资源在此刻就绪且用户开关为开 → 立即生效，
+    // 无需用户再拨一次开关。
+    if (convReady && convEnabled) {
+      _markSent(ParamId.convEnable);
+      send({
+        'cmd': 'setParam',
+        'id': ParamId.convEnable,
+        'value': 1,
+        'isFloat': false,
+      });
+    }
+    convFrames = raw['convFrames'] as int;
+    convChannels = raw['convChannels'] as int;
+    convSrcRate = raw['convSrcRate'] as int;
+    convPeak = (raw['convPeak'] as num).toDouble();
+    if (raw['convSpectrum'] != null) {
+      convSpectrum = (raw['convSpectrum'] as List)
+          .map((e) => (e as List).cast<double>().toList())
+          .toList();
+    } else if (!convReady) {
+      convSpectrum = [];
+    }
+    tubeOn = (raw['tubeEnable'] as int) != 0;
+    // P-011：电子管音色/混合/补偿回读
+    if (raw['tubeStyle'] != null) {
+      tubeStyle = (raw['tubeStyle'] as int).clamp(0, 2);
+    }
+    if (raw['tubeMix'] != null) {
+      tubeMix = (raw['tubeMix'] as num).toDouble().clamp(0.0, 1.0);
+    }
+    if (raw['tubeCompensation'] != null) {
+      tubeCompensation = (raw['tubeCompensation'] as num).toDouble().clamp(
+        -12.0,
+        12.0,
+      );
+    }
+    xfeedOn = (raw['xfeedEnable'] as int) != 0;
+    if (raw['xfeedMode'] != null) xfeedMode = raw['xfeedMode'] as int;
+    if (raw['xfeedFcut'] != null) {
+      xfeedFcut = (raw['xfeedFcut'] as num).toDouble();
+    }
+    if (raw['xfeedFeed'] != null) {
+      xfeedFeed = (raw['xfeedFeed'] as num).toDouble();
+    }
+    stereoBandUsed = (raw['stereoBandUsed'] as int) != 0;
+    convMix = (raw['convMix'] as num).toDouble();
+    // APP1-05：params 回读必须采纳 ddcReady（isolate 已下发），
+    // 否则本地/桥模式恒为旧值、自动重开永不触发（仅 APO
+    // telemetry 能置位）。与 convReady 同口径。
+    final ddcReadyRaw = raw['ddcReady'];
+    if (ddcReadyRaw is num) {
+      ddcReady = ddcReadyRaw != 0;
+    } else if (ddcReadyRaw is bool) {
+      ddcReady = ddcReadyRaw;
+    }
+    confirmResourcePathReady(ParamId.ddcLoad, ddcReady);
+    // auto-bypass 的另一半：资源此刻就绪且用户开关为开 → 立即生效。
+    // 同样必须直接 send，绕开 _mirror 对 ddcOn 的回写（否则开关被翻回）。
+    if (ddcReady && ddcOn && (raw['ddcEnable'] as int) == 0) {
+      _markSent(ParamId.ddcEnable);
+      send({
+        'cmd': 'setParam',
+        'id': ParamId.ddcEnable,
+        'value': 1,
+        'isFloat': false,
+      });
+    }
+    shelfOn = (raw['shelfEnable'] as int) != 0;
+    shelfFreq = (raw['shelfFreq'] as num).toDouble().clamp(40.0, 400.0);
+    shelfGain = (raw['shelfGain'] as num).toDouble();
+    if (raw['bassmonoEnable'] != null) {
+      bassmonoOn = (raw['bassmonoEnable'] as int) != 0;
+    }
+    if (raw['bassmonoFreq'] != null) {
+      bassmonoFreq = (raw['bassmonoFreq'] as num).toDouble();
+    }
+    if (raw['bassmonoPairs'] != null) {
+      bassmonoPairs = (raw['bassmonoPairs'] as int).clamp(0, 15);
+    }
+    if (raw['bassmonoMerge'] != null) {
+      bassmonoMerge = (raw['bassmonoMerge'] as int).clamp(0, 1);
+    }
+    if (raw['haasEnable'] != null) {
+      haasOn = (raw['haasEnable'] as int) != 0;
+    }
+    if (raw['haasDelay'] != null) {
+      haasDelayMs = (raw['haasDelay'] as num).toDouble();
+    }
+    if (raw['haasMix'] != null) {
+      haasMix = (raw['haasMix'] as num).toDouble();
+    }
+    if (raw['haasSide'] != null) {
+      haasSide = (raw['haasSide'] as int) != 0 ? 1 : 0;
+    }
+    if (raw['spatialEnable'] != null) {
+      spatialOn = (raw['spatialEnable'] as int) != 0;
+    }
+    if (raw['spatialStyle'] != null) {
+      spatialStyle = (raw['spatialStyle'] as int).clamp(0, 3);
+    }
+    if (raw['spatialRoom'] != null) {
+      final v = (raw['spatialRoom'] as num).toDouble();
+      spatialRoom = (v * 10000.0).round() / 10000.0;
+    }
+    if (raw['spatialWidth'] != null) {
+      final v = (raw['spatialWidth'] as num).toDouble();
+      spatialWidth = (v * 10000.0).round() / 10000.0;
+    }
+    if (raw['spatialCenter'] != null) {
+      final v = (raw['spatialCenter'] as num).toDouble();
+      spatialCenter = (v * 10000.0).round() / 10000.0;
+    }
+    if (raw['spatialOutGain'] != null) {
+      spatialOutGain = (raw['spatialOutGain'] as num).toDouble();
+    }
+    if (raw['spatialAutoGain'] != null) {
+      spatialAutoGain = (raw['spatialAutoGain'] as int) != 0;
+    }
+    if (raw['spatialMix'] != null) {
+      spatialMix = (raw['spatialMix'] as num).toDouble();
+    }
+    if (raw['spatialElevation'] != null) {
+      spatialElevation = (raw['spatialElevation'] as num).toDouble();
+    }
+    if (raw['spatialBinaural'] != null) {
+      spatialBinaural = (raw['spatialBinaural'] as int) != 0;
+    }
+    if (raw['spatialOutput'] != null) {
+      spatialOutput = (raw['spatialOutput'] as int).clamp(0, 2);
+    }
+    if (raw['spatialHeadAzim'] != null) {
+      spatialHeadAzim = (raw['spatialHeadAzim'] as num).toDouble();
+    }
+    if (raw['spatialHeadPitch'] != null) {
+      spatialHeadPitch = (raw['spatialHeadPitch'] as num).toDouble();
+    }
+    if (raw['spatialHeadRoll'] != null) {
+      spatialHeadRoll = (raw['spatialHeadRoll'] as num).toDouble();
+    }
+    if (raw['spatialDistance'] != null) {
+      spatialDistance = (raw['spatialDistance'] as num).toDouble();
+    }
+    if (raw['spatialLateSend'] != null) {
+      spatialLateSend = (raw['spatialLateSend'] as num).toDouble();
+    }
+    if (raw['spatialHrtf'] != null) {
+      spatialHrtf = (raw['spatialHrtf'] as int) != 0;
+    }
+    if (raw['spatialMotion'] != null) {
+      spatialMotion = (raw['spatialMotion'] as int).clamp(0, 2);
+    }
+    if (raw['spatialMotionSpeed'] != null) {
+      spatialMotionSpeed = (raw['spatialMotionSpeed'] as num).toDouble();
+    }
+    if (raw['channelsLayout'] != null) {
+      // 5.1.2 已移除：旧引擎回报的 layout=1 不得把 UI 拉回已下线的布局。
+      channelsLayout = 0;
+    }
+    if (raw['spatialHeadTrack'] != null) {
+      final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
+      if (nextTrack != spatialHeadTrack) {
+        spatialHeadTrack = nextTrack;
+        // APP-1（2026-11-30 增量审查）：回读翻转必须同步跟踪器
+        // 启停——此前只写字段，出现 UI 显示关而 UDP 4242 仍在
+        // 监听回写方位（或反之）。只同步不回发 setInt：这是
+        // 引擎实况的镜像，不是用户指令。
+        _syncHeadTracker();
+      }
+    }
+    if (raw['exciterEnable'] != null) {
+      exciterOn = (raw['exciterEnable'] as int) != 0;
+    }
+    if (raw['exciterAmount'] != null) {
+      exciterAmount = (raw['exciterAmount'] as num).toDouble();
+    }
+    if (raw['exciterHifreq'] != null) {
+      exciterHifreq = (raw['exciterHifreq'] as num).toDouble();
+    }
+    if (raw['exciterEven'] != null) {
+      exciterEven = (raw['exciterEven'] as num).toDouble();
+    }
+    // P-010：每效果输出增益门 + 自动补偿
+    if (raw['bassOutGain'] != null) {
+      bassOutputGain = (raw['bassOutGain'] as num).toDouble();
+    }
+    if (raw['bassAutoGain'] != null) {
+      bassAutoGain = (raw['bassAutoGain'] as int) != 0;
+    }
+    if (raw['eqOutGain'] != null) {
+      eqOutputGain = (raw['eqOutGain'] as num).toDouble();
+    }
+    if (raw['eqAutoGain'] != null) {
+      eqAutoGain = (raw['eqAutoGain'] as int) != 0;
+    }
+    if (raw['tubeOutGain'] != null) {
+      tubeOutputGain = (raw['tubeOutGain'] as num).toDouble();
+    }
+    if (raw['tubeAutoGain'] != null) {
+      tubeAutoGain = (raw['tubeAutoGain'] as int) != 0;
+    }
+    if (raw['compOutGain'] != null) {
+      compOutputGain = (raw['compOutGain'] as num).toDouble();
+    }
+    if (raw['compAutoGain'] != null) {
+      compAutoGain = (raw['compAutoGain'] as int) != 0;
+    }
+    if (raw['reverbOutGain'] != null) {
+      reverbOutputGain = (raw['reverbOutGain'] as num).toDouble();
+    }
+    if (raw['reverbAutoGain'] != null) {
+      reverbAutoGain = (raw['reverbAutoGain'] as int) != 0;
+    }
+    if (raw['exciterOversample'] != null) {
+      exciterOversample = (raw['exciterOversample'] as int) != 0;
+    }
+    if (raw['tubeOversample'] != null) {
+      tubeOversample = (raw['tubeOversample'] as int) != 0;
+    }
+    if (raw['limiterRelease'] != null) {
+      limiterReleaseMs = (raw['limiterRelease'] as num).toDouble();
+    }
+    if (raw['limiterThreshold'] != null) {
+      limiterThreshold = (raw['limiterThreshold'] as num).toDouble();
+    }
+    if (raw['limiterLink'] != null) {
+      limiterLink = (raw['limiterLink'] as int) != 0;
+    }
+    if (raw['limiterLookahead'] != null) {
+      limiterLookahead = (raw['limiterLookahead'] as int) != 0;
+    }
+    if (raw['gateHysteresis'] != null) {
+      gateHysteresis = (raw['gateHysteresis'] as num).toDouble();
+    }
+    if (raw['gateRange'] != null) {
+      gateRange = (raw['gateRange'] as num).toDouble();
+    }
+    if (raw['gateHoldMs'] != null) {
+      gateHoldMs = (raw['gateHoldMs'] as num).toDouble();
+    }
+    if (raw['gateEnable'] != null) gateOn = (raw['gateEnable'] as int) != 0;
+    if (raw['gateThreshold'] != null) {
+      gateThreshold = (raw['gateThreshold'] as num).toDouble();
+    }
+    if (raw['gateAttack'] != null) {
+      gateAttackMs = (raw['gateAttack'] as num).toDouble();
+    }
+    if (raw['gateRelease'] != null) {
+      gateReleaseMs = (raw['gateRelease'] as num).toDouble();
+    }
+    if (raw['gateAutoGain'] != null) {
+      gateAutoGain = (raw['gateAutoGain'] as int) != 0;
+    }
+    if (raw['deesserEnable'] != null) {
+      deesserOn = (raw['deesserEnable'] as int) != 0;
+    }
+    if (raw['deesserFreq'] != null) {
+      deesserFreq = (raw['deesserFreq'] as num).toDouble();
+    }
+    if (raw['deesserAmount'] != null) {
+      deesserAmount = (raw['deesserAmount'] as num).toDouble();
+    }
+    if (raw['deesserChannels'] != null) {
+      _paramValues['deesser.channels'] = raw['deesserChannels'] as int;
+    }
+    if (raw['dyneqEnable'] != null) {
+      dyneqOn = (raw['dyneqEnable'] as int) != 0;
+    }
+    if (raw['dyneqAttack'] != null) {
+      dyneqAttackMs = (raw['dyneqAttack'] as num).toDouble();
+    }
+    if (raw['dyneqRelease'] != null) {
+      dyneqReleaseMs = (raw['dyneqRelease'] as num).toDouble();
+    }
+    if (raw['dyneqB1Attack'] != null) {
+      dyneqB1Attack = (raw['dyneqB1Attack'] as num).toDouble();
+    }
+    if (raw['dyneqB1Release'] != null) {
+      dyneqB1Release = (raw['dyneqB1Release'] as num).toDouble();
+    }
+    if (raw['dyneqB2Attack'] != null) {
+      dyneqB2Attack = (raw['dyneqB2Attack'] as num).toDouble();
+    }
+    if (raw['dyneqB2Release'] != null) {
+      dyneqB2Release = (raw['dyneqB2Release'] as num).toDouble();
+    }
+    if (raw['dyneqB3Attack'] != null) {
+      dyneqB3Attack = (raw['dyneqB3Attack'] as num).toDouble();
+    }
+    if (raw['dyneqB3Release'] != null) {
+      dyneqB3Release = (raw['dyneqB3Release'] as num).toDouble();
+    }
+    if (raw['dyneqLowEnable'] != null) {
+      dyneqLowOn = (raw['dyneqLowEnable'] as int) != 0;
+    }
+    if (raw['dyneqLowFreq'] != null) {
+      dyneqLowFreq = (raw['dyneqLowFreq'] as num).toDouble();
+    }
+    if (raw['dyneqLowQ'] != null) {
+      dyneqLowQ = (raw['dyneqLowQ'] as num).toDouble();
+    }
+    if (raw['dyneqLowGain'] != null) {
+      dyneqLowGain = (raw['dyneqLowGain'] as num).toDouble();
+    }
+    if (raw['dyneqLowRange'] != null) {
+      dyneqLowRange = (raw['dyneqLowRange'] as num).toDouble();
+    }
+    if (raw['dyneqLowThreshold'] != null) {
+      dyneqLowThreshold = (raw['dyneqLowThreshold'] as num).toDouble();
+    }
+    if (raw['dyneqMidEnable'] != null) {
+      dyneqMidOn = (raw['dyneqMidEnable'] as int) != 0;
+    }
+    if (raw['dyneqMidFreq'] != null) {
+      dyneqMidFreq = (raw['dyneqMidFreq'] as num).toDouble();
+    }
+    if (raw['dyneqMidQ'] != null) {
+      dyneqMidQ = (raw['dyneqMidQ'] as num).toDouble();
+    }
+    if (raw['dyneqMidGain'] != null) {
+      dyneqMidGain = (raw['dyneqMidGain'] as num).toDouble();
+    }
+    if (raw['dyneqMidRange'] != null) {
+      dyneqMidRange = (raw['dyneqMidRange'] as num).toDouble();
+    }
+    if (raw['dyneqMidThreshold'] != null) {
+      dyneqMidThreshold = (raw['dyneqMidThreshold'] as num).toDouble();
+    }
+    if (raw['dyneqHighEnable'] != null) {
+      dyneqHighOn = (raw['dyneqHighEnable'] as int) != 0;
+    }
+    if (raw['dyneqHighFreq'] != null) {
+      dyneqHighFreq = (raw['dyneqHighFreq'] as num).toDouble();
+    }
+    if (raw['dyneqHighQ'] != null) {
+      dyneqHighQ = (raw['dyneqHighQ'] as num).toDouble();
+    }
+    if (raw['dyneqHighGain'] != null) {
+      dyneqHighGain = (raw['dyneqHighGain'] as num).toDouble();
+    }
+    if (raw['dyneqHighRange'] != null) {
+      dyneqHighRange = (raw['dyneqHighRange'] as num).toDouble();
+    }
+    if (raw['dyneqHighThreshold'] != null) {
+      dyneqHighThreshold = (raw['dyneqHighThreshold'] as num).toDouble();
+    }
+    if (raw['loudnessEnable'] != null) {
+      loudnessOn = (raw['loudnessEnable'] as int) != 0;
+    }
+    if (raw['loudnessAmount'] != null) {
+      loudnessAmount = (raw['loudnessAmount'] as num).toDouble();
+    }
+    if (raw['bassHarmonics'] != null) {
+      bassHarmonics = (raw['bassHarmonics'] as num).toDouble();
+    }
+    if (raw['bassHarmonicBlend'] != null) {
+      bassHarmonicBlend = (raw['bassHarmonicBlend'] as num).toDouble();
+    }
+    if (raw['bassSubFreq'] != null) {
+      bassSubFloor = (raw['bassSubFreq'] as num).toDouble();
+    }
+    if (raw['bassCutoffF'] != null) {
+      bassCutoff = (raw['bassCutoffF'] as num).toDouble();
+    }
+    if (raw['filterEnable'] != null) {
+      filterOn = (raw['filterEnable'] as int) != 0;
+    }
+    if (raw['filterType'] != null) {
+      filterType = (raw['filterType'] as int).clamp(0, 2);
+    }
+    if (raw['filterFreq'] != null) {
+      filterFreq = (raw['filterFreq'] as num).toDouble();
+    }
+    if (raw['filterQ'] != null) {
+      filterQ = (raw['filterQ'] as num).toDouble();
+    }
+    // 预设模式下 fv* 只是 3D 可视化本地值，引擎保留的是自定义参数；
+    // 无条件回读会让预设切完后 3D 图“跳两次”，故仅自定义态对账。
+    if (reverbPreset == -2) {
+      if (raw['fvDecay'] != null) {
+        fvDecay = (raw['fvDecay'] as num).toDouble();
+      }
+      if (raw['fvDamp'] != null) fvDamp = (raw['fvDamp'] as num).toDouble();
+      if (raw['fvWet'] != null) fvWet = (raw['fvWet'] as num).toDouble();
+      if (raw['fvDry'] != null) fvDry = (raw['fvDry'] as num).toDouble();
+    }
+    if (raw['compEnable'] != null) compOn = (raw['compEnable'] as int) != 0;
+    if (raw['compThreshold'] != null) {
+      compThreshold = (raw['compThreshold'] as num).toDouble();
+    }
+    if (raw['compRatio'] != null) {
+      compRatio = (raw['compRatio'] as num).toDouble();
+    }
+    if (raw['compKnee'] != null) {
+      compKnee = (raw['compKnee'] as num).toDouble();
+    }
+    if (raw['compMix'] != null) {
+      compMix = (raw['compMix'] as num).toDouble();
+    }
+    if (raw['compAttack'] != null) {
+      compAttack = (raw['compAttack'] as num).toDouble();
+    }
+    if (raw['compRelease'] != null) {
+      compRelease = (raw['compRelease'] as num).toDouble();
+    }
+    if (raw['compScHpf'] != null) {
+      compScHpf = (raw['compScHpf'] as num).toDouble();
+    }
+    if (raw['compTimeconstant'] != null) {
+      compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
+    }
+    if (raw['compGranularity'] != null) {
+      compGranularity = raw['compGranularity'] as int;
+    }
+    if (raw['compTfresolution'] != null) {
+      compTfresolution = raw['compTfresolution'] as int;
+    }
+    if (raw['compFreqs'] is List) {
+      final list = (raw['compFreqs'] as List)
+          .map((e) => (e as num).toDouble())
+          .toList();
+      for (var i = 0; i < math.min(list.length, compFreqs.length); i++) {
+        compFreqs[i] = list[i];
+      }
+    }
+    if (raw['compGains'] is List) {
+      final list = (raw['compGains'] as List)
+          .map((e) => (e as num).toDouble())
+          .toList();
+      for (var i = 0; i < math.min(list.length, compGains.length); i++) {
+        compGains[i] = list[i];
+      }
+    }
+    /* 2026-12-18（审查 M-5）：多段压限 9 个键此前只发不收——引擎拒绝/钳位
+     * 后的真值永远回不到模型（Expert 面板与引擎静默分叉）。回读直接写字段
+     * （不经 setter，避免回声下发），区间与 state_effects 的 setter 一致。 */
+    if (raw['compMultiband'] != null) {
+      compMultiband = (raw['compMultiband'] as int) != 0;
+    }
+    void readBandDoubles(Object? source, List<double> target, double min,
+        double max) {
+      if (source is! List) return;
+      for (var i = 0; i < source.length && i < target.length; i++) {
+        final v = source[i];
+        if (v is num) target[i] = v.toDouble().clamp(min, max);
+      }
+    }
+    void readBandBools(Object? source, List<bool> target) {
+      if (source is! List) return;
+      for (var i = 0; i < source.length && i < target.length; i++) {
+        final v = source[i];
+        if (v is bool) {
+          target[i] = v;
+        } else if (v is num) {
+          target[i] = v != 0;
+        }
+      }
+    }
+    readBandDoubles(raw['compBandThresholds'], compBandThresholds, -48.0, 0.0);
+    readBandDoubles(raw['compBandRatios'], compBandRatios, 1.0, 20.0);
+    readBandDoubles(raw['compBandKnees'], compBandKnees, 0.0, 18.0);
+    readBandDoubles(raw['compBandAttacks'], compBandAttacks, 0.001, 0.5);
+    readBandDoubles(raw['compBandReleases'], compBandReleases, 0.02, 0.5);
+    readBandBools(raw['compBandEnables'], compBandEnables);
+    readBandBools(raw['compBandSolos'], compBandSolos);
+    readBandBools(raw['compBandMutes'], compBandMutes);
+    if (raw['arbmagReady'] != null) {
+      arbmagReady = (raw['arbmagReady'] as int) != 0;
+    }
+    if (raw['arbmagNodeCount'] != null) {
+      arbmagNodeCount = raw['arbmagNodeCount'] as int;
+    }
+    /* 字符串回读对账（预设 §8.1 / 调研 §1.2-1.3；null=引擎无副本或超 cap）：
+     * - lpCode：编辑器内容即真相（v2 铁律）——只在本地为空时补位，
+     *   绝不覆盖用户正在编辑的文本；用于引擎重起后回填与分叉检测。
+     * - arbmagString：引擎是已应用曲线的真相源（可能被解析器钳位/规范化），
+     *   非空即采纳，m 副本与之对齐。
+     * - eqCurve：引擎回显的是下发原串（引擎存原串副本，不重序列化）——
+     *   存独立对账字段，不回灌 eqGains/eqFreqs（避免 toStringAsFixed(1)
+     *   舍入漂移与用户拖拽打架）。 */
+    final rbLp = raw['lpCode'];
+    if (rbLp is String &&
+        rbLp.isNotEmpty &&
+        (lpCode == null || lpCode!.isEmpty)) {
+      lpCode = rbLp;
+      if (lpEnabled) {
+        scheduleLiveprogProbe(multichannel: false, immediate: true);
+      }
+    }
+    final rbArb = raw['arbmagString'];
+    if (rbArb is String && rbArb.isNotEmpty && rbArb != arbmagString) {
+      arbmagString = rbArb;
+    }
+    final rbEq = raw['eqCurve'];
+    if (rbEq is String) engineEqCurve = rbEq.isEmpty ? null : rbEq;
+    if (raw['arbmagEnable'] != null) {
+      final en = (raw['arbmagEnable'] as int) != 0;
+      if (arbmagReady && arbmagOn && !en) {
+        _markSent(ParamId.arbmagEnable);
+        send({
+          'cmd': 'setParam',
+          'id': ParamId.arbmagEnable,
+          'value': 1,
+          'isFloat': false,
+        });
+      } else if (!arbmagOn || arbmagReady) {
+        arbmagOn = en;
+      }
+    }
+
+    // P3: 全量回读补齐此前遗漏的 14 类参数（输入/增益/分带/混响/EQ/EEL2/链顺序等）
+    if (raw['inputGain'] != null) {
+      inputGain = (raw['inputGain'] as num).toDouble();
+    }
+    if (raw['inputBalanceL'] != null) {
+      inputBalanceL = (raw['inputBalanceL'] as num).toDouble();
+    }
+    if (raw['inputBalanceR'] != null) {
+      inputBalanceR = (raw['inputBalanceR'] as num).toDouble();
+    }
+    if (raw['tubeGain'] != null) {
+      tubeGain = (raw['tubeGain'] as num).toDouble();
+    }
+    if (raw['stereoEnable'] != null) {
+      stereoOn = (raw['stereoEnable'] as int) != 0;
+    }
+    if (raw['stereoBands'] is List) {
+      final bands = (raw['stereoBands'] as List);
+      // B4 对账（D-2）：引擎 raw 值 = (band*stereoMix*2).clamp(0,1)*stereoWidenMax*k，
+      // 逆换算回 UI 刻度；stereo 关闭（k=0）或 mix=0 时引擎侧恒 0，跳过对账保留 UI 记忆值。
+      if (stereoOn && stereoMix > 0.0 && stereoWidenMax > 0.0) {
+        final denom = stereoMix * 2.0;
+        for (var i = 0; i < bands.length && i < 5; i++) {
+          final eff = (bands[i] as num).toDouble();
+          final norm = (eff / stereoWidenMax).clamp(0.0, 1.0);
+          stereoBands[i] = (norm / denom).clamp(0.0, 1.0);
+        }
+      }
+    }
+    if (reverbPreset == -2 && raw['fvRoomSize'] != null) {
+      fvRoomSize = (raw['fvRoomSize'] as num).toDouble();
+    }
+    if (reverbPreset == -2 && raw['fvWidth'] != null) {
+      fvWidth = (raw['fvWidth'] as num).toDouble();
+    }
+    if (raw['eqBandsCount'] != null) {
+      eqBandsCount = raw['eqBandsCount'] as int;
+    }
+    if (raw['eqFilter'] != null) eqFilter = raw['eqFilter'] as int;
+    if (raw['eqInterp'] != null) eqInterp = raw['eqInterp'] as int;
+    if (raw['eqQ'] != null) eqQ = (raw['eqQ'] as num).toDouble();
+    if (raw['bassMode'] != null) bassMode = raw['bassMode'] as int;
+    if (raw['bassIntensity'] != null) {
+      bassIntensity = (raw['bassIntensity'] as num).toDouble();
+    }
+    if (raw['lpParams'] is List) {
+      final lpp = (raw['lpParams'] as List);
+      for (var i = 0; i < lpp.length && i < 8; i++) {
+        lpParams[i] = (lpp[i] as num).toDouble();
+      }
+    }
+    if (raw['chainOrder'] is String &&
+        (raw['chainOrder'] as String).isNotEmpty) {
+      graphOrder = raw['chainOrder'] as String;
+    }
+
+    // P3: 全量同步至通用字典 _paramValues，保证 SSOT 与引擎状态绝对一致
+    for (final spec in ParamRegistry.allParams) {
+      _paramValues[spec.id] = spec.read(this);
+    }
+
+    _notifyUi();
   }
 
   // ---- 同因事件去重 ----
@@ -1985,16 +2219,46 @@ extension StateEvents on AppModel {
   /// 明确不支持这两者（haas 探针结构性失明，必测出 0ms；bass_shaping 在引擎
   /// 侧的探针名是 shelf，无此 id）。伪造「实测」比报「不可测」更危险，
   /// 现统一由 componentLatency 的 ≈ 标称态如实展示。
-  Future<void> refreshComponentLatency(String compId) async {
-    if (_probing.contains(compId)) return;
+  /// APP-12（2026-12-21）：串行队列状态。旧实现每个徽标各自起 400ms 定时器、
+  /// 模型侧只有 `_probing.contains(compId)` 去重：不同组件的 Isolate.run+FFI
+  /// 探针并发跑，同组件相撞时后发请求直接 return（徽标 `_autoAttempted` 已置位，
+  /// 那一轮自动探测就此丢失）。现在所有请求入一条队列，单一 drain 串行执行；
+  /// 同组件重复请求重排到队尾；失败按有界次数重排。
+  static const int _kLatencyProbeMaxRetries = 2;
 
+  Future<void> refreshComponentLatency(String compId) async {
+    // 同组件去重并重排到队尾（相撞的请求不丢，等当前这轮跑完一起收敛）。
+    _latencyProbeQueue.removeWhere((e) => e.compId == compId);
+    _latencyProbeQueue.add((compId: compId, attempt: 0));
+    await _drainLatencyProbeQueue();
+  }
+
+  Future<void> _drainLatencyProbeQueue() async {
+    if (_latencyProbeRunning) return;
+    _latencyProbeRunning = true;
+    try {
+      while (_latencyProbeQueue.isNotEmpty) {
+        final job = _latencyProbeQueue.removeAt(0);
+        final ok = await _runComponentLatencyProbe(job.compId);
+        if (!ok && job.attempt < _kLatencyProbeMaxRetries) {
+          // 失败重排：排到队尾再试（有界，避免引擎故障时死循环）。
+          _latencyProbeQueue.add((compId: job.compId, attempt: job.attempt + 1));
+        }
+      }
+    } finally {
+      _latencyProbeRunning = false;
+    }
+  }
+
+  /// 单次探针（队列 drain 内串行调用）；返回 false 表示失败、由队列重排。
+  Future<bool> _runComponentLatencyProbe(String compId) async {
     // 2026-10-19：haas / spatial 探针已支持，全部组件均可真实测——「三档
     // 口径」的档位 3（结构性不可测）已不存在，全部走引擎脉冲实测。
     if (!AppModel.isLatencyProbeSupported(compId) &&
         !kLatencyProbeAliases.containsKey(compId)) {
       _latencyRefreshTicks[compId] = DateTime.now().millisecondsSinceEpoch;
       _notifyUi();
-      return;
+      return true;
     }
 
     _probing.add(compId);
@@ -2018,8 +2282,7 @@ extension StateEvents on AppModel {
         : (isLimiter ? (limiterLookahead ? 1.5 : 0.0) : 0.0);
     final probeChannels = effectiveChannelCount;
     final probeMode = channelsMode;
-    final probeBinaural =
-        spatialBinaural && spatialOn && effectiveChannelCount >= 4;
+    final probeBinaural = spatialBinauralActive;
 
     try {
       final result = await Isolate.run(() {
@@ -2064,14 +2327,15 @@ extension StateEvents on AppModel {
         }
         return {'rc': 0, 'samples': total};
       });
-      _onComponentLatencyResult(
-        compId,
-        result['rc'] as int,
-        result['samples'] as int,
-      );
+      final rc = result['rc'] as int;
+      final samples = result['samples'] as int;
+      _onComponentLatencyResult(compId, rc, samples);
+      // rc!=0 或采样率未知（deviceRate<=0 时结果被丢弃）都算失败：重排重试。
+      return rc == 0 && deviceRate > 0;
     } catch (e, st) {
       swallow(e, st);
       _onComponentLatencyResult(compId, -2, 0);
+      return false;
     }
   }
 

@@ -68,6 +68,7 @@ TEST_TOP_DIRS = {
     "smoke",      # 引擎冒烟
     "ui",         # UI 自动化（含 uispec/）
     "vm",         # 虚拟机执行器
+    "vst2",       # VST2 探针插件构建产物（gitignore；x64/x86/bad）
     "__pycache__",
 }
 

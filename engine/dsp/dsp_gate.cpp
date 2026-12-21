@@ -3,10 +3,9 @@
 
 
 
-/* 噪声门 + Deesser + 自动增益补偿（链头第一道，input 增益之后）。
+/* 噪声门 + 自动增益补偿（前置整形段；2026-12-18 起齿音消除已拆为
+ * 独立效果器 engine/dsp/dsp_deesser.cpp，本文件只保留噪声门）。
  * gate：逐采样峰值包络，支持 Hysteresis 双门限迟滞防抖、Range 衰减底线、Hold 保持时长；
- * deesser：one-pole HP（deesser.freq）取 s 音高频，包络平滑后超阈值
- * 只对高频成分动态衰减（低频不动）；
  * autogain：P-010 leveler 模式（块前后 RMS 平滑，±12dB 限幅）。
  * RT 安全：纯乘加/expf 每块一次，无分配无锁；状态 RT 独占。 */
 void gate_process(auradsp_handle h, float* io, int frames) {
@@ -41,11 +40,6 @@ void gate_process(auradsp_handle h, float* io, int frames) {
     if (hold_ms < 0.0f) hold_ms = 0.0f; if (hold_ms > 500.0f) hold_ms = 500.0f;
     const int hold_samples = (int)(hold_ms * 0.001f * fs + 0.5f);
 
-    const int de = h->p.deesser_enable.load(std::memory_order_relaxed);
-    float df = h->p.deesser_freq.load(std::memory_order_relaxed);
-    if (df < 2000.0f) df = 2000.0f; if (df > 10000.0f) df = 10000.0f;
-    float da = h->p.deesser_amount.load(std::memory_order_relaxed);
-    if (da < 0.0f) da = 0.0f; if (da > 1.0f) da = 1.0f;
     const bool ag = h->p.gate_autogain.load(std::memory_order_relaxed) != 0;
     if (h->gate_ag_reset_req.exchange(false, std::memory_order_relaxed)) {
         h->gate_ag_in = h->gate_ag_out = 0.0;
@@ -56,15 +50,11 @@ void gate_process(auradsp_handle h, float* io, int frames) {
     double rin = 0.0;
     if (ag) rin = stereo_block_rms(io, frames);
 
-    const float bpa = (float)exp(-2.0 * 3.14159265358979323846 * (double)df / fs_d);
-    const float dsBeta = 1.0f - (float)exp(-1.0 / (0.002 * fs_d)); /* 侧链包络 ~2ms */
-    const float dsThr = 0.05f;                            /* 归一化阈值（≈-26dBFS 齿音触发） */
     const float det_rel_coef = (float)exp(-1.0 / (0.010 * fs_d)); /* 门控侧链检波 ~10ms 释放 */
     float g = h->gate_gain[0];
     float state = h->gate_state[0];
     int hold_cnt = h->gate_hold_cnt[0];
     float env = h->gate_env[0];
-    float hpL = h->gate_ds_lp[0], hpR = h->gate_ds_lp[1], dsE = h->gate_ds_env[0];
     float min_ga = 1.0f;
 
     for (int i = 0; i < frames; ++i) {
@@ -93,22 +83,8 @@ void gate_process(auradsp_handle h, float* io, int frames) {
         const float ga = g_floor + (1.0f - g_floor) * g;
         if (ga < min_ga) min_ga = ga;
 
-        /* 2. Deesser（只衰减高频成分，低频直通） */
-        float outL = xL, outR = xR;
-        if (de) {
-            hpL += (1.0f - bpa) * (xL - hpL);
-            hpR += (1.0f - bpa) * (xR - hpR);
-            const float hiL = xL - hpL, hiR = xR - hpR;
-            const float ds_in = 0.5f * (fabsf(hiL) + fabsf(hiR));
-            dsE += (ds_in - dsE) * dsBeta;
-            float over = (dsE > dsThr) ? (dsE - dsThr) / (dsE + 1e-6f) : 0.0f;
-            if (over > 1.0f) over = 1.0f;
-            const float dg = 1.0f - da * over;
-            outL = (xL - hiL) + dg * hiL;
-            outR = (xR - hiR) + dg * hiR;
-        }
-        io[i * 2] = outL * ga;
-        io[i * 2 + 1] = outR * ga;
+        io[i * 2] = xL * ga;
+        io[i * 2 + 1] = xR * ga;
     }
     h->gate_gain[0] = (fabsf(g) < 1e-15f) ? 0.0f : g;
     h->gate_gain[1] = h->gate_gain[0];
@@ -118,10 +94,6 @@ void gate_process(auradsp_handle h, float* io, int frames) {
     h->gate_hold_cnt[1] = hold_cnt;
     h->gate_env[0] = (fabsf(env) < 1e-15f) ? 0.0f : env;
     h->gate_env[1] = h->gate_env[0];
-    h->gate_ds_lp[0] = (fabsf(hpL) < 1e-18f) ? 0.0f : hpL;
-    h->gate_ds_lp[1] = (fabsf(hpR) < 1e-18f) ? 0.0f : hpR;
-    h->gate_ds_env[0] = (fabsf(dsE) < 1e-18f) ? 0.0f : dsE;
-
     float gr_db = 0.0f;
     if (min_ga < 0.999f && min_ga > 1e-6f) {
         gr_db = -20.0f * log10f(min_ga);
@@ -214,15 +186,6 @@ void gate_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     if (hold_ms < 0.0f) hold_ms = 0.0f; if (hold_ms > 500.0f) hold_ms = 500.0f;
     const int hold_samples = (int)(hold_ms * 0.001f * fs + 0.5f);
 
-    const int de = h->p.deesser_enable.load(std::memory_order_relaxed);
-    float df = h->p.deesser_freq.load(std::memory_order_relaxed);
-    if (df < 2000.0f) df = 2000.0f; if (df > 10000.0f) df = 10000.0f;
-    float da = h->p.deesser_amount.load(std::memory_order_relaxed);
-    if (da < 0.0f) da = 0.0f; if (da > 1.0f) da = 1.0f;
-
-    const float bpa = (float)exp(-2.0 * 3.14159265358979323846 * (double)df / fs_d);
-    const float dsBeta = 1.0f - (float)exp(-1.0 / (0.002 * fs_d));
-    const float dsThr = 0.05f;
     const float det_rel_coef = (float)exp(-1.0 / (0.010 * fs_d));
 
     float min_ga = 1.0f;
@@ -232,9 +195,6 @@ void gate_process_mc(auradsp_handle h, float* io, int frames, int ch) {
         float state = h->gate_state[c];
         int hold_cnt = h->gate_hold_cnt[c];
         float env = h->gate_env[c];
-        float hp = h->gate_ds_lp[c];
-        float dsE = h->gate_ds_env[c];
-
         for (int i = 0; i < frames; ++i) {
             const float x = io[i * ch + c];
             const float pk = fabsf(x);
@@ -260,25 +220,12 @@ void gate_process_mc(auradsp_handle h, float* io, int frames, int ch) {
             const float ga = g_floor + (1.0f - g_floor) * g;
             if (ga < min_ga) min_ga = ga;
 
-            float out = x;
-            if (de) {
-                hp += (1.0f - bpa) * (x - hp);
-                const float hi = x - hp;
-                const float ds_in = fabsf(hi);
-                dsE += (ds_in - dsE) * dsBeta;
-                float over = (dsE > dsThr) ? (dsE - dsThr) / (dsE + 1e-6f) : 0.0f;
-                if (over > 1.0f) over = 1.0f;
-                const float dg = 1.0f - da * over;
-                out = (x - hi) + dg * hi;
-            }
-            io[i * ch + c] = out * ga;
+            io[i * ch + c] = x * ga;
         }
         h->gate_gain[c] = (fabsf(g) < 1e-15f) ? 0.0f : g;
         h->gate_state[c] = state;
         h->gate_hold_cnt[c] = hold_cnt;
         h->gate_env[c] = (fabsf(env) < 1e-15f) ? 0.0f : env;
-        h->gate_ds_lp[c] = (fabsf(hp) < 1e-18f) ? 0.0f : hp;
-        h->gate_ds_env[c] = (fabsf(dsE) < 1e-18f) ? 0.0f : dsE;
     }
 
     float gr_db = 0.0f;
@@ -317,4 +264,3 @@ void gate_process_mc(auradsp_handle h, float* io, int frames, int ch) {
         h->gate_ag_g_sm = (fabsf(g_sm) < 1e-15f) ? 0.0f : g_sm;
     }
 }
-

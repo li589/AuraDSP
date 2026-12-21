@@ -55,6 +55,18 @@ class RegistryIntegrity(unittest.TestCase):
         gates = [t for t in self.reg["tools"] if t["group"] == "gate"]
         self.assertGreater(len(gates), 0, "gate 组为空会让 gate all 形同虚设")
 
+    def test_generated_artifact_freshness_gates_registered(self):
+        """缺口#17：gen 组的生成器各自已有 --check，但 `gate all` 只跑 gate 组。
+        生成器若不同时以 gate 身份登记，改引擎源码后忘重生不会在任何静态
+        门禁判红（param_defaults_contract.g.dart 已三次陈旧）。"""
+        for path in ("gen/gen_param_contract.py", "gen/gen_apo_param_layout.py"):
+            gates = [t for t in self.reg["tools"]
+                     if t["path"] == path and t["group"] == "gate"]
+            self.assertTrue(gates, f"{path} 没有 gate 组登记，生成物陈旧不会判红")
+            for t in gates:
+                self.assertEqual(t.get("check_args"), ["--check"],
+                                 f"{t['name']} 缺 check_args：gate 会走生成分支写盘")
+
 
 class CommandAssembly(unittest.TestCase):
     def test_pwsh_dispatch(self):

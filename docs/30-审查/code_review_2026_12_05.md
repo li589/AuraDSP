@@ -16,7 +16,7 @@
 - **确定性 CI 红灯（Windows 本机复现与 CI J6/J6b 吻合）**：
   - [master_status_console_test.dart](file:///d:/temp_desktop/Proj/JamesDSP/app/auradsp_app/test/master_status_console_test.dart#L129-L133)：`Expected: <1.5> Actual: <0.0>`（L131）。
   - [ui_helpers_test.dart](file:///d:/temp_desktop/Proj/JamesDSP/app/auradsp_app/test/ui_helpers_test.dart#L357-L363)：`Expected: within <0.01> of <10.0> Actual: <18.0>`（L359，「翻上/翻下间距不对称」）。
-  - 注：直接全量并发运行 `flutter test` 会因官方已知的全局资源/isolate 并发串扰触发 `Connection closed` / `did not complete`（见 [run_dart_tests.py](file:///d:/temp_desktop/Proj/JamesDSP/tools/bin/run_dart_tests.py#L4-L10)）；串行复跑 `comp_and_ddc_chain_test.dart`、`milkdrop_builtins_test.dart`、`milkdrop_library_test.dart`、`milkdrop_library_dialog_test.dart`、`nebula_style_regression_test.dart`、`shell_layout_test.dart` 共 **58/58 通过**；`python tools/bin/run_dart_tests.py --android` **6/6 文件全通过**。
+  - 注：直接全量并发运行 `flutter test` 会因官方已知的全局资源/isolate 并发串扰触发 `Connection closed` / `did not complete`（见 [run_dart_tests.py](file:///d:/temp_desktop/Proj/JamesDSP/tools/gates/run_dart_tests.py#L4-L10)）；串行复跑 `comp_and_ddc_chain_test.dart`、`milkdrop_builtins_test.dart`、`milkdrop_library_test.dart`、`milkdrop_library_dialog_test.dart`、`nebula_style_regression_test.dart`、`shell_layout_test.dart` 共 **58/58 通过**；`python tools/bin/run_dart_tests.py --android` **6/6 文件全通过**。
 - **通过的 Python / Node 门禁与单测**：
   - `python test/runner.py --android`：**PASS 8 | SKIP 0 | FAIL 0**（含 P0 新增的 `smoke_android_hal_contract.py` 57 项、`smoke_android_hal_engine_host.py`、`smoke_android_hal_lock_model.py`；Windows 本机未跑 `ThreadSanitizer`）。
   - `python tools/bin/abi_consistency.py`：**PASS**（64 引擎符号 + 107 桥导出 + 1600B viz 布局对齐）。

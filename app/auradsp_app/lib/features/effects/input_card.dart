@@ -93,6 +93,7 @@ class _InputCard extends StatelessWidget {
               }
 
               return AdvancedSection(
+              traceId: 'input.advanced',
                 summary: summary,
                 helpTooltip: l.channelBalanceHint,
                 builder: (ctx) =>
@@ -126,7 +127,7 @@ class _InputMasterGainKnob extends StatefulWidget {
 }
 
 class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
-  double? _dragStartY;
+  Offset? _dragStart;
   double? _dragStartGain;
 
   @override
@@ -136,22 +137,36 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
     final gainText =
         (widget.gain >= 0 ? '+' : '') + widget.gain.toStringAsFixed(1);
 
-    return GestureDetector(
+    // UX-FX-16：竖拖+横拖、滚轮步进、双击旋钮复位。
+    return Listener(
+      onPointerSignal: (signal) {
+        if (signal is PointerScrollEvent) {
+          final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+          final v = (widget.gain + dir * 0.5).clamp(-15.0, 15.0);
+          widget.onChanged((v * 10).round() / 10.0);
+        }
+      },
+      child: GestureDetector(
       onDoubleTap: widget.onReset,
-      onVerticalDragStart: (details) {
-        _dragStartY = details.localPosition.dy;
+      onPanStart: (details) {
+        _dragStart = details.localPosition;
         _dragStartGain = widget.gain;
       },
-      onVerticalDragUpdate: (details) {
-        if (_dragStartY != null && _dragStartGain != null) {
-          final dy = _dragStartY! - details.localPosition.dy;
-          final newGain = (_dragStartGain! + dy * 0.1).clamp(-15.0, 15.0);
+      onPanUpdate: (details) {
+        if (_dragStart != null && _dragStartGain != null) {
+          final d = (_dragStart!.dy - details.localPosition.dy) +
+              (details.localPosition.dx - _dragStart!.dx);
+          final newGain = (_dragStartGain! + d * 0.1).clamp(-15.0, 15.0);
           final snapped = (newGain * 10).round() / 10.0;
           widget.onChanged(snapped);
         }
       },
-      onVerticalDragEnd: (_) {
-        _dragStartY = null;
+      onPanEnd: (_) {
+        _dragStart = null;
+        _dragStartGain = null;
+      },
+      onPanCancel: () {
+        _dragStart = null;
         _dragStartGain = null;
       },
       child: Tooltip(
@@ -169,19 +184,47 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
               const SizedBox(height: 4),
               Row(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(
-                    gainText,
-                    style: monoOf(
-                      p,
-                      size: 13,
-                      color: p.accent,
-                    ).copyWith(fontWeight: FontWeight.bold),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        gainText,
+                        style: monoOf(
+                          p,
+                          size: 13,
+                          color: p.accent,
+                        ).copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 2),
+                      Text('dB', style: monoOf(p, size: 9.5, color: p.textDim)),
+                    ],
                   ),
-                  const SizedBox(width: 2),
-                  Text('dB', style: monoOf(p, size: 9.5, color: p.textDim)),
+                  // APP-17（2026-12-21）：非零增益时显示可见复位钮（此前只剩
+                  // 双击旋钮的隐藏手势）；双击仍保留。
+                  if (widget.gain.abs() > 0.0001) ...[
+                    const SizedBox(width: 2),
+                    Tooltip(
+                      message: l.inputResetHint,
+                      child: Semantics(
+                        button: true,
+                        label: l.inputResetHint,
+                        child: InkWell(
+                          onTap: widget.onReset,
+                          borderRadius: BorderRadius.circular(AuraRadius.xs),
+                          child: _fxHitBox(
+                            context,
+                            Icon(Icons.refresh_rounded,
+                                size: 11, color: p.accent),
+                            base: 16,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 2),
@@ -193,6 +236,7 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -481,7 +525,9 @@ class _InputStageMeterMatrix extends StatelessWidget {
           ]),
           builder: (context, _) {
             final ch = _meterChannelCount(model);
-            final channels = ChannelRoutingSelector.channelsFor(ch);
+            final channels = ChannelRoutingSelector.channelsFor(
+                ch,
+                layout: model.channelsLayout);
 
             return Container(
               padding: const EdgeInsets.symmetric(
@@ -625,7 +671,7 @@ class _MeterScaleRuler extends StatelessWidget {
               t,
               style: monoOf(
                 palette,
-                size: 7.5,
+                size: 9,
                 color: palette.textDim.withValues(alpha: 0.7),
               ),
             ),
@@ -701,7 +747,7 @@ class _MeterChannelBar extends StatelessWidget {
               overflow: TextOverflow.clip,
               style: monoOf(
                 palette,
-                size: 7.5,
+                size: 9,
                 color: isClip ? const Color(0xFFEF4444) : palette.textDim,
               ),
             ),
@@ -798,7 +844,9 @@ class _InputBalanceAdvanced extends StatelessWidget {
         if (chCount > 8) chCount = 8;
         if (chCount % 2 != 0) chCount += 1;
 
-        final channels = ChannelRoutingSelector.channelsFor(chCount);
+        final channels = ChannelRoutingSelector.channelsFor(
+            chCount,
+            layout: model.channelsLayout);
 
         double getChBalance(int i) {
           if (i == 0) return model.getParam(ParamRegistry.inputBalanceL);
@@ -950,15 +998,20 @@ class _ChannelBalanceBar extends StatelessWidget {
                 const SizedBox(width: AuraSpace.xs),
                 Tooltip(
                   message: l.inputResetHint,
-                  child: InkWell(
-                    onTap: onReset,
-                    borderRadius: BorderRadius.circular(AuraRadius.xs),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        Icons.refresh_rounded,
-                        size: 13,
-                        color: p.accent,
+                  child: Semantics(
+                    button: true,
+                    label: l.inputResetHint,
+                    child: InkWell(
+                      onTap: onReset,
+                      borderRadius: BorderRadius.circular(AuraRadius.xs),
+                      child: _fxHitBox(
+                        context,
+                        Icon(
+                          Icons.refresh_rounded,
+                          size: 13,
+                          color: p.accent,
+                        ),
+                        base: 17,
                       ),
                     ),
                   ),

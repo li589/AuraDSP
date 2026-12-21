@@ -801,19 +801,12 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
             ],
           );
         }
-        // 视效风格切换过渡动效：280ms 交叉平滑淡入淡出，彻底消除突变跳跃感
-        return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 280),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          layoutBuilder: (currentChild, previousChildren) => Stack(
-            fit: StackFit.expand,
-            children: [...previousChildren, ?currentChild],
-          ),
-          child: KeyedSubtree(
-            key: ValueKey(widget.config.style),
-            child: content,
-          ),
+        // 直接替换视效画笔，不再用 AnimatedSwitcher 交叉淡出：
+        // 快速连续切换风格时旧内容会多份堆叠在 Stack 中继续绘制全屏
+        // CustomPaint，造成 GPU/内存积压，随后切左侧页面明显卡顿。
+        return KeyedSubtree(
+          key: ValueKey(widget.config.style),
+          child: content,
         );
       },
     );
@@ -836,7 +829,17 @@ class VisualizerIdlePlaceholder extends StatelessWidget {
         children: [
           Icon(Icons.graphic_eq_outlined, size: 40, color: p.textDim),
           const SizedBox(height: AuraSpace.md),
-          Text(emptyText, style: captionOf(p)),
+          Text(emptyText, style: captionOf(p), textAlign: TextAlign.center),
+          const SizedBox(height: 6),
+          // UX-VIZ-23：空占位给下一步引导，不只报状态。
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text(
+              l10nOf(context).vizNoAudioHint,
+              style: captionOf(p),
+              textAlign: TextAlign.center,
+            ),
+          ),
         ],
       ),
     );

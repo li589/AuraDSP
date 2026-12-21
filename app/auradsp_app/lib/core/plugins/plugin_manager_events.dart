@@ -9,11 +9,9 @@ extension PluginManagerEvents on PluginManager {
   String _describeLoadFailure(String path) {
     final name = path.split(RegExp(r'[\\/]')).last;
     if (!pluginPathExists(path)) {
-      return '插件文件不存在或已被移动：$name。'
-          '请重新扫描插件，或在「自定义检索目录」中重新添加其所在位置。';
+      return l10n.noticePluginFileMissing(name);
     }
-    return '插件加载失败：$name。文件存在但引擎无法完成初始化，'
-        '可能是格式不兼容、位数不符或文件已损坏。';
+    return l10n.noticePluginLoadFailedDetail(name);
   }
 
   /// 扫描完成。`aborted` = 中途失败（深扫插件挂死/IPC 超时等）：此时
@@ -24,8 +22,7 @@ extension PluginManagerEvents on PluginManager {
     _scanDone = _scanTotal; // 收尾：进度条走满（避免停在 99% 的观感）
     if (aborted) {
       _lastScanCount = _plugins.length;
-      _lastNotice = '扫描中断：有插件在读取元数据时无响应（已超时跳过），'
-          '已保留上次扫描结果。可取消「深度遍历」后重试。';
+      _lastNotice = l10n.noticePluginScanAborted;
       _notify();
       return;
     }

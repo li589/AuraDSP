@@ -47,6 +47,14 @@ constexpr UINT WM_APP_PUMP_TASK = WM_APP + 0x1A2;
 class ModulePumpThread {
 public:
     using Task = std::function<void()>;
+    /* T7（2026-12-17）：VST2 误隔离修复需要区分「没执行」与「执行了但
+     * 迟到/抛异常」。既有 bool 语义保持不变（只有 Ran 为 true）。 */
+    enum class TaskOutcome {
+        Ran,                    // 执行且正常返回
+        CancelledBeforeStart,   // 队列满/泵停/超时前被取消：捕获栈从未被触碰
+        RanLate,                // 已开始但超过截止时间；等待其结束后如实报告
+        Threw,                  // 任务抛异常/泵毒化
+    };
 
     // 按规范化二进制路径取得（必要时新建）该模块的共享泵线程。
     // 返回 nullptr = 线程起不来（调用方按加载失败处理并释放模块）。
@@ -118,19 +126,23 @@ public:
     // execute -- callers capture stack state by reference. A task
     // already running at the deadline is waited out and reported
     // as failure; returning while it touches caller state is UAF.
-    bool postTaskAndWait(Task fn, DWORD timeoutMs) {
+    bool postTaskAndWait(Task fn, DWORD timeoutMs,
+                         TaskOutcome* outcome = nullptr) {
         if (m_ready.load(std::memory_order_acquire) &&
             GetCurrentThreadId() == m_threadId) {
             try {
                 fn();
+                if (outcome) *outcome = TaskOutcome::Ran;
                 return true;
             } catch (...) {
                 m_abandoned.store(true, std::memory_order_release);
+                if (outcome) *outcome = TaskOutcome::Threw;
                 return false;
             }
         }
         if (m_stopRequested.load(std::memory_order_acquire) ||
             m_abandoned.load(std::memory_order_acquire)) {
+            if (outcome) *outcome = TaskOutcome::CancelledBeforeStart;
             return false;
         }
         // state: 0=queued 1=running 2=cancelled
@@ -147,7 +159,10 @@ public:
         auto fut = task->get_future();
         {
             std::lock_guard<std::mutex> lock(m_taskMutex);
-            if (m_tasks.size() >= kMaxQueuedTasks) return false;
+            if (m_tasks.size() >= kMaxQueuedTasks) {
+                if (outcome) *outcome = TaskOutcome::CancelledBeforeStart;
+                return false;
+            }
             m_tasks.emplace_back([task]() { (*task)(); });
             task.reset();  // queue owns the only reference now
         }
@@ -158,9 +173,16 @@ public:
                 int expected = 0;
                 if (state->compare_exchange_strong(
                         expected, 2, std::memory_order_acq_rel)) {
+                    if (outcome) *outcome = TaskOutcome::CancelledBeforeStart;
                     return false;
                 }
                 fut.wait();  // started anyway; wait it out
+                try {
+                    fut.get();
+                    if (outcome) *outcome = TaskOutcome::RanLate;
+                } catch (...) {
+                    if (outcome) *outcome = TaskOutcome::Threw;
+                }
                 return false;
             }
         }
@@ -168,17 +190,29 @@ public:
             std::future_status::ready) {
             try {
                 fut.get();
-                return state->load(std::memory_order_acquire) == 1;
+                const bool ran = state->load(std::memory_order_acquire) == 1;
+                if (outcome)
+                    *outcome = ran ? TaskOutcome::Ran
+                                   : TaskOutcome::CancelledBeforeStart;
+                return ran;
             } catch (...) {
+                if (outcome) *outcome = TaskOutcome::Threw;
                 return false;
             }
         }
         int expected = 0;
         if (state->compare_exchange_strong(expected, 2,
                                            std::memory_order_acq_rel)) {
+            if (outcome) *outcome = TaskOutcome::CancelledBeforeStart;
             return false;
         }
         fut.wait();
+        try {
+            fut.get();
+            if (outcome) *outcome = TaskOutcome::RanLate;
+        } catch (...) {
+            if (outcome) *outcome = TaskOutcome::Threw;
+        }
         return false;
     }
 

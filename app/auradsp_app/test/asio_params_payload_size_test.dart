@@ -97,6 +97,23 @@ Map<String, _Entry> _schemaWide() {
     dynamic['stereo.band$i'] = (isFloat: true, value: _f32(0.7));
   }
   out.addAll(dynamic);
+  // P2：上界测试要用“MB 开 + 段参数非默认”才能把 50 个 band 键计入载荷；
+  // 生产序列化在 MB 关闭/默认值时省略它们（容量保护）。
+  out['comp.mb_enable'] = (isFloat: false, value: 1.0);
+  for (var b = 1; b <= 7; b++) {
+    out['comp.band$b.threshold'] = (isFloat: true, value: _f32(-17.0));
+    out['comp.band$b.ratio'] = (isFloat: true, value: _f32(5.0));
+    out['comp.band$b.knee'] = (isFloat: true, value: _f32(6.0));
+    out['comp.band$b.attack'] = (isFloat: true, value: _f32(0.15));
+    out['comp.band$b.release'] = (isFloat: true, value: _f32(0.15));
+    out['comp.band$b.enable'] = (isFloat: false, value: 0.0);
+    out['comp.band$b.solo'] = (isFloat: false, value: 1.0);
+    out['comp.band$b.mute'] = (isFloat: false, value: 1.0);
+  }
+  // P2 band 参数已改走 comp.bandpack；补足长尾参数保持“上界超 cap”场景。
+  for (var i = 1; i <= 40; i++) {
+    out['test.pad$i'] = (isFloat: true, value: _f32(1.234567));
+  }
   return out;
 }
 
@@ -218,8 +235,14 @@ void main() {
     expect(all.length, greaterThan(cap + 400), reason: '上界确实超限');
 
     // 载荷顺序 = 首位的 graph.order + 字母序的数值参数；截断掉的必是它的尾部。
-    final numeric = wide.keys.toList()..sort();
-    expect(_idsOf(payload), ['graph.order', ...numeric]);
+    final bandIds = wide.keys.where((id) => id.startsWith('comp.band')).toSet();
+    final numeric = wide.keys.where((id) => !bandIds.contains(id)).toList()..sort();
+    final expectedIds = [
+      'graph.order',
+      if (wide['comp.mb_enable']?.value == 1.0) 'comp.bandpack',
+      ...numeric,
+    ];
+    expect(_idsOf(payload), expectedIds);
     expect(dropped, numeric.sublist(numeric.length - dropped.length));
     expect(dropped, isNot(contains('graph.order')),
         reason: 'graph.order 排在最前，恒保留');
@@ -228,7 +251,11 @@ void main() {
     // 按 ';' 切分，半条会被当成坏参数）。
     final kept = utf8.decode(pack.bytes);
     expect(kept.startsWith('graph.order=$vendorOrder;'), isTrue);
-    expect(_idsOf(kept), ['graph.order', ...numeric.take(numeric.length - dropped.length)]);
+    expect(_idsOf(kept), [
+      'graph.order',
+      if (wide['comp.mb_enable']?.value == 1.0) 'comp.bandpack',
+      ...numeric.take(numeric.length - dropped.length),
+    ]);
     for (final part in kept.split(';')) {
       expect(part, contains('='), reason: '留下的每条参数都完整');
     }
@@ -296,5 +323,91 @@ void main() {
     expect(fit.dropped, isEmpty, reason: '段尾');
     expect(run.note(const []), isNull);
     expect(run.note(const ['a'])!.started, isTrue, reason: '下一段再报');
+  });
+
+  test('P2 MB 全 56 段非默认由 bandpack 无损装下', () {
+    final mirror = <String, _Entry>{};
+    for (var b = 1; b <= 7; b++) {
+      mirror['comp.band$b.threshold'] = (isFloat: true, value: _f32(-30.0));
+      mirror['comp.band$b.ratio'] = (isFloat: true, value: _f32(5.0));
+      mirror['comp.band$b.knee'] = (isFloat: true, value: _f32(6.0));
+      mirror['comp.band$b.attack'] = (isFloat: true, value: _f32(0.03));
+      mirror['comp.band$b.release'] = (isFloat: true, value: _f32(0.2));
+      mirror['comp.band$b.enable'] = (isFloat: false, value: 0.0);
+      mirror['comp.band$b.solo'] = (isFloat: false, value: 1.0);
+      mirror['comp.band$b.mute'] = (isFloat: false, value: 1.0);
+    }
+    mirror['comp.mb_enable'] = (isFloat: false, value: 1.0);
+    final payload = payloadOf(mirror);
+    final packed = packAsioParamPayload(payload, cap);
+    expect(packed.dropped, isEmpty, reason: 'bandpack 必须无损装下');
+    expect(payload, contains('comp.bandpack='));
+    final value = payload.split(';').firstWhere((p) => p.startsWith('comp.bandpack='));
+    final fields = value.substring('comp.bandpack='.length).split(',');
+    expect(fields, hasLength(56));
+    // APP-35（2026-12-20）：此前只数 56 个字段。逐槽核对 band1：阈值/比例/
+    // 膝/起始/释放按 4 位小数，使能/独奏/静音按整数——错位或格式漂移会红。
+    expect(fields.sublist(0, 8), [
+      '-30.0000', '5.0000', '6.0000', '0.0300', '0.2000', '0', '1', '1',
+    ]);
+  });
+
+  test('P2 bandpack 断言值：段优先、键序固定、缺键补默认（APP-35）', () {
+    final mirror = <String, _Entry>{
+      'comp.mb_enable': (isFloat: false, value: 1.0),
+      'comp.band1.threshold': (isFloat: true, value: _f32(-25.5)),
+      'comp.band1.ratio': (isFloat: true, value: 3.0),
+      'comp.band3.solo': (isFloat: false, value: 1.0),
+      'comp.band7.release': (isFloat: true, value: _f32(0.2)),
+    };
+    final payload = payloadOf(mirror);
+    final pack = payload
+        .split(';')
+        .firstWhere((p) => p.startsWith('comp.bandpack='));
+    final fields = pack.substring('comp.bandpack='.length).split(',');
+    const defaults = [
+      '-18.0000', '4.0000', '0.0000', '0.1400', '0.1400', '1', '0', '0',
+    ];
+    List<String> band([Map<int, String> over = const {}]) => [
+          for (var k = 0; k < 8; k++) over[k] ?? defaults[k],
+        ];
+    expect(fields, [
+      ...band({0: '-25.5000', 1: '3.0000'}),
+      ...band(),
+      ...band({6: '1'}),
+      ...band(),
+      ...band(),
+      ...band(),
+      ...band({4: '0.2000'}),
+    ]);
+    // 段优先而非键优先：第 9 个字段是 band2 的阈值默认值，不是 band1 的比例。
+    expect(fields[8], '-18.0000');
+    // 载荷里只有打包通道；50 个独立 band 键不得再单独出现。
+    expect(payload, isNot(contains('comp.band1.threshold=')));
+    expect(_idsOf(payload), ['graph.order', 'comp.bandpack', 'comp.mb_enable']);
+  });
+
+  test('bandpack 里的非有限值落回默认（APP-37，批 D17）', () {
+    // NaN.toInt() 会抛；Infinity 会被写成 "Infinity" 交给驱动当坏参数。
+    final mirror = <String, _Entry>{
+      'comp.mb_enable': (isFloat: false, value: 1.0),
+      'comp.band1.threshold': (isFloat: true, value: double.nan),
+      'comp.band1.ratio': (isFloat: true, value: double.infinity),
+      'comp.band1.attack': (isFloat: true, value: double.negativeInfinity),
+      'comp.band1.enable': (isFloat: false, value: double.nan),
+      'comp.band1.solo': (isFloat: false, value: double.infinity),
+    };
+    final payload = payloadOf(mirror);
+    final pack = payload
+        .split(';')
+        .firstWhere((p) => p.startsWith('comp.bandpack='));
+    final fields = pack.substring('comp.bandpack='.length).split(',');
+    expect(fields, hasLength(56));
+    // band1：阈值 -18、比例 4、膝 0、起始/释放 0.14、使能 1、独奏 0、静音 0。
+    expect(fields.sublist(0, 8), [
+      '-18.0000', '4.0000', '0.0000', '0.1400', '0.1400', '1', '0', '0',
+    ]);
+    expect(payload, isNot(contains('NaN')));
+    expect(payload, isNot(contains('Infinity')));
   });
 }

@@ -35,7 +35,8 @@ import 'visualizer_time_aware.dart';
 ///    [VisualizerTimeAware]；只随频谱帧变化的风格不要实现它，否则视口会
 ///    为它挂时间轴、按帧率空转重绘。
 ///
-/// 使用方式见 docs/visualizer-style-guide.md。
+/// 使用方式见 docs/10-架构/原生可视化画笔创建规范-2026-12-08.md
+/// （骨架示例：[visualizer_painter_example.dart] 里的 RingSpectrumPainter）。
 abstract class VisualizerPainterBase extends CustomPainter
     implements VisualizerTimeAware {
   /// 调色板。构造期传入并保持，切换配色时视口会重建画笔实例。

@@ -83,29 +83,46 @@ def main():
     # 2b. testStart 返回值必须被接住（2026-12-14）：三处调用此前丢弃返回值，
     #     -1…-5 全静默，失败后仍发 playing: true（界面显示在播、实际无声）。
     def discarded_test_start(text):
-        """行首即接收者的 testStart 调用 = 返回值被当语句丢弃。"""
-        return re.findall(r"(?m)^\s*(?:srcBridge|b)\.testStart\(", text)
+        """testStart 调用前不是赋值/return/参数包裹，才算语句丢弃。
+
+        允许 ``rc = srcBridge.testStart(`` 这类合法换行赋值；旧正则只看
+        行首，会把已接住返回值的文件注入误判为裸调用。
+        """
+        return re.findall(
+            r"(?m)(?:^|[;{]\s*)(?:srcBridge|b)\.testStart\(", text
+        )
 
     check("testStart 返回值无丢弃（三处调用点全部接住）",
           not discarded_test_start(isolate))
-    check("失败上报 helper 在册且发出 error 事件",
-          "bool reportBridgeTestStart(String what, int? rc)" in isolate
-          and "'测试音启动失败（$what，桥返回 $rc）'" in isolate)
+    check("失败上报 helper 在册且发出 error/sourceStartFailed",
+          re.search(r"bool\s+reportBridgeTestStart\s*\(", isolate) is not None
+          and "bool sourceStartFailure = false" in isolate
+          and "'测试音启动失败（$what，桥返回 $rc）'" in isolate
+          and "'evt': 'sourceStartFailed'" in isolate)
     for needle in (
-        "if (reportBridgeTestStart('文件', rc)) break;",
-        "if (reportBridgeTestStart('波形', injectBridgeWave())) break;",
-        "if (reportBridgeTestStart('测试音', srcBridge.testStart(tk))) {",
-        "() => reportBridgeTestStart('波形', injectBridgeWave()),",
+        "if (reportBridgeTestStart(",
+        "'文件',\n                  rc,",
+        "'波形',\n                injectBridgeWave(),",
+        "'测试音',\n                srcBridge.testStart(tk),",
+        "if (waveRequestId != sourceRequestId ||",
     ):
         check("接线 " + needle[:56].replace("\n", " "), needle in isolate)
-    check("暂停恢复/定位两处重注入都经上报",
-          isolate.count(
-              "reportBridgeTestStart(\n                  '文件',\n"
-              "                  injectBridgeFileAt(bridgeFileBaseFrame),\n") == 2)
+    transport = read(os.path.join(LIB, "engine", "isolate", "bridge_file_transport.dart"))
+    check("暂停/恢复/定位仅在原生成功后提交传输状态",
+          "bool completeStart(int? rc, int frame, int nowMs)" in transport
+          and "bool completePause(int? rc, int frame)" in transport
+          and "bridgeTransport.completePause(rc, frame)" in isolate
+          and isolate.count("bridgeTransport.completeStart(\n") >= 2)
+    check("source 请求 id 接入启动回执与主状态回滚",
+          "'sourceReqId': sourceRequestId" in isolate
+          and "case 'sourceStartFailed':" in events
+          and "sourceEventIsCurrent(raw)" in events
+          and "'sourceReqId': requestId" in core)
     # 反向自检：裸 testStart 语句可判红（扫描器非恒真）。
     check("反向自检（裸 testStart 语句可判红）",
-          bool(discarded_test_start("  srcBridge.testStart(tk);")) and
-          bool(discarded_test_start("      b.testStart(3, pcm: p);")))
+          bool(discarded_test_start("if (ok) { srcBridge.testStart(tk); }")) and
+          bool(discarded_test_start("init(); b.testStart(3, pcm: p);")) and
+          not discarded_test_start("rc = srcBridge.testStart(\n  3,\n);"))
 
     # 3. 状态层
     check("setSource 不再清空路径",

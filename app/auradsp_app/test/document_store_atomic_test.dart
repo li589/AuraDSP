@@ -32,6 +32,46 @@ void main() {
       expect(text, isNot(contains('xxx')));
       expect(DocumentStore.readJson(path).ok, isTrue);
     });
+
+    test('写失败清理本次唯一临时文件，不留 *.tmp-* 残留', () {
+      final path = '${dir.path}/blocked.json';
+      // 用空目录占住目标：临时文件可写，但 rename 覆盖目录必失败
+      //（POSIX EISDIR / Windows 目标为目录）。不依赖只读目录权限。
+      Directory(path).createSync();
+      expect(DocumentStore.writeText(path, '{"x":1}'), isFalse);
+      expect(Directory(path).existsSync(), isTrue);
+      final leftovers = dir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.contains('.tmp-'))
+          .toList();
+      expect(leftovers, isEmpty);
+    });
+
+    test('唯一临时名不抢占其它写者遗留的固定 .tmp', () {
+      final path = '${dir.path}/legacy.json';
+      // 旧实现用固定 `$path.tmp`：这里预置一条半成品，新实现写同名目标
+      // 时应使用自己的唯一临时名，不把别人的半成品改名成目标。
+      final legacyTmp = File('$path.tmp')..writeAsStringSync('half-written');
+      expect(DocumentStore.writeText(path, '{"ok":true}'), isTrue);
+      expect(DocumentStore.readJson(path).data!['ok'], isTrue);
+      expect(legacyTmp.existsSync(), isTrue);
+      expect(legacyTmp.readAsStringSync(), 'half-written');
+    });
+
+    test('连续多次覆盖写同一路径内容完整且无临时文件残留', () {
+      final path = '${dir.path}/many.json';
+      for (var i = 0; i < 20; i++) {
+        expect(DocumentStore.writeText(path, '{"i":$i}'), isTrue);
+      }
+      expect(DocumentStore.readJson(path).data!['i'], 19);
+      final leftovers = dir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.contains('.tmp-'))
+          .toList();
+      expect(leftovers, isEmpty);
+    });
   });
 
   group('AppConfig 坏档隔离', () {

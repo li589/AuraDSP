@@ -33,7 +33,7 @@ import engine_artifact as EA  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 
 STRICT_FIELDS = ("name", "vendor", "version", "category", "bundleName",
                  "description")
@@ -166,7 +166,7 @@ def main():
 
     if checked == 0:
         print("[SKIP] 本机无可用插件，元数据一致性测试跳过（不视为失败）")
-        return 0
+        return 2
 
     if failures:
         print(f"\n[FAIL] {len(failures)} 项不一致：")

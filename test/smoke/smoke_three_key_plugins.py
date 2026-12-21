@@ -17,7 +17,6 @@ DLL 定位顺序：$AURADSP_ENGINE_DLL → core/desktop/windows/out/Release →
 test/ → 脚本同目录（兼容历史拷贝）。修复前硬编码从仓库根加载，单独运行
 必 FileNotFoundError（审查 T-01）。
 """
-import argparse
 import ctypes
 import json
 import math
@@ -31,6 +30,9 @@ _EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _EA_DIR not in sys.path:
     sys.path.insert(0, _EA_DIR)
 import engine_artifact as EA  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _skip import SmokeArgumentParser  # noqa: E402
 
 sys.stdout.reconfigure(line_buffering=True)
 sys.stderr.reconfigure(line_buffering=True)
@@ -73,7 +75,7 @@ def _matches(meta, name_kw):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = SmokeArgumentParser()
     ap.add_argument('--gui', action='store_true',
                     help='加载后打开/关闭插件编辑器（需要桌面会话）')
     args = ap.parse_args()
@@ -85,7 +87,7 @@ def main():
     dll_path = find_engine_dll()
     if not dll_path:
         print('[SKIP] auradsp_engine.dll 未找到（先构建 core/desktop/windows）')
-        return 0
+        return 2
     print(f'Engine DLL: {dll_path}')
     lib = ctypes.CDLL(dll_path)
 
@@ -359,13 +361,14 @@ def main():
     if warns:
         print(f'\nWARNED ({len(warns)}): {warns}')
     if verified == 0:
-        print('[SKIP] 本机未安装任何目标插件，跳过（退出 0）')
-        return 0
+        print('[SKIP] 本机未安装任何目标插件，整脚本跳过（退出 2）')
+        return 2
     if skipped:
         print(f'\nPARTIAL: {verified} target plugin(s) verified; '
               f'not installed: {skipped}')
-    else:
-        print(f'\nALL {verified} TARGET PLUGIN(S) VERIFIED SUCCESSFULLY!')
+        # 目标插件清单未覆盖全 → 主契约未完成，计整脚本 SKIP（T14）。
+        return 2
+    print(f'\nALL {verified} TARGET PLUGIN(S) VERIFIED SUCCESSFULLY!')
     return 0
 
 if __name__ == '__main__':

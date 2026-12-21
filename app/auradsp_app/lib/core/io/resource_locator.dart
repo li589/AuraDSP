@@ -47,16 +47,23 @@ abstract final class ResourceLocator {
     ];
   }
 
-  /// 第一个真实存在的目录；都不存在返回 null。
-  static String? firstExistingDirectory(Iterable<String> candidates) {
+  /// 所有真实存在的目录（按候选顺序，不做路径键去重）。
+  static List<String> existingDirectories(Iterable<String> candidates) {
+    final out = <String>[];
     for (final p in candidates) {
       try {
         final d = Directory(p);
-        if (d.existsSync()) return d.path;
+        if (d.existsSync()) out.add(d.path);
       } catch (e, st) {
         swallow(e, st);
       }
     }
-    return null;
+    return out;
+  }
+
+  /// 第一个真实存在的目录；都不存在返回 null。
+  static String? firstExistingDirectory(Iterable<String> candidates) {
+    final dirs = existingDirectories(candidates);
+    return dirs.isEmpty ? null : dirs.first;
   }
 }

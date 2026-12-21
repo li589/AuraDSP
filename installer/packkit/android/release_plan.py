@@ -4,8 +4,10 @@
 
 - **单档位 `release`**：Android 没有资源档位；APK/AAB/KSU 一次全出。
 - **签名走 env**：`AURADSP_KEYSTORE*` 四变量缺一，Gradle 回退 debug 签名；
-  发布编排只告警，不阻塞（用户 2026-12-04 裁定）。`--sign` 是 Windows
-  Setup 专用参数，Android 传了直接拒绝，避免误以为它在给 APK 签名。
+  发布编排只告警，不阻塞（用户 2026-12-04 裁定）。四变量齐备时自动升
+  production（RV18-TLS-01，与 Windows INS-24 编排默认 production 对齐）：
+  已配置正式签名却产出 debug 签名/验签不可用即 fail-closed。`--sign` 是
+  Windows Setup 专用参数，Android 传了直接拒绝，避免误以为它在给 APK 签名。
 - **自检在 pack.py 与 post_check 两处**：pack.py 校验构建输出，post_check
   校验归集后的交付名文件；两处都用同一套 `artifacts` 纯函数。
 """
@@ -27,6 +29,14 @@ from ..version import resolve_version
 from . import artifacts, build as build_mod, signing
 
 PACK_PY = paths.ANDROID_DIR / "pack.py"
+
+
+def _signing_complete(env: dict[str, str] | None) -> bool:
+    """正式签名四变量是否齐备（RV18-TLS-01 自动升 production 的判据）。"""
+    if not env:
+        return False
+    return all((env.get(name) or "").strip()
+               for name in signing.SIGNING_ENV_VARS)
 
 
 def _sources(names: AndroidArtifactNames, prop: dict[str, str],
@@ -135,7 +145,9 @@ class AndroidPlan:
     def prepare(self, build: bool) -> None:
         if not build:
             return
-        build_mod.build_all(ksu=self.ksu)
+        # toolchain.local.json / *_password_cmd 合成的签名变量也必须到达
+        # Flutter/Gradle；只在父进程里查询状态不会改变 Gradle 的环境。
+        build_mod.build_all(ksu=self.ksu, env=signing.child_signing_env())
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
                  what_if: bool, sign: bool = False,
@@ -152,14 +164,27 @@ class AndroidPlan:
         if signature_mode and signature_mode not in ("production",):
             raise die("Android 仅支持 --signature-mode production；"
                       f"不支持 {signature_mode!r}")
-        if signature_mode == "production":
-            complete, missing = signing.signing_env_status()
-            if not complete:
-                raise die(
-                    "production 模式要求正式签名，但缺少: "
-                    + ", ".join(missing)
-                    + "\n  可在 toolchain.local.json 的 signing.android 段配置"
-                      "（支持 *_password_cmd 避免明文），或设这些环境变量。")
+        child_env = signing.child_signing_env()
+        missing = [name for name in signing.SIGNING_ENV_VARS
+                   if not (child_env.get(name) or "").strip()]
+        # RV18-TLS-01：未显式指定模式但正式签名四变量齐备时自动升
+        # production（同 Windows INS-24 编排口径）——已配置正式签名
+        # 却产出 debug 签名产物必须在 post_check fail-closed，不能只
+        # warn 送进交付目录。变量缺失时维持 2026-12-04 裁定：只告警
+        # 不阻塞，debug 交付流程不变。--what-if 不升（同 Windows）。
+        if signature_mode is None and not missing and not what_if:
+            signature_mode = "production"
+            log("正式签名变量齐备，编排自动采用 production 验签"
+                "（debug 签名产物将被拒绝交付）")
+        elif signature_mode is None and missing and not what_if:
+            warn("正式签名变量不齐（缺 " + ", ".join(missing) +
+                 "），产物将为 debug 签名并按 debug 口径交付")
+        if signature_mode == "production" and missing:
+            raise die(
+                "production 模式要求正式签名，但缺少: "
+                + ", ".join(missing)
+                + "\n  可在 toolchain.local.json 的 signing.android 段配置"
+                  "（支持 *_password_cmd 避免明文），或设这些环境变量。")
         elif sign:
             raise die("Android 签名由 AURADSP_KEYSTORE* 或 toolchain.json 的"
                       "signing.android 决定，不支持 --sign")
@@ -169,7 +194,8 @@ class AndroidPlan:
         if what_if:
             cmd.append("--what-if")
         log(f"打包[{tier}]: {' '.join(cmd[2:])}")
-        subprocess.run(cmd, cwd=paths.ROOT, check=True)
+        # 不显式打印 env：其中包含 keystore/key 密码。
+        subprocess.run(cmd, cwd=paths.ROOT, check=True, env=child_env)
 
     def expected_artifacts(self, tier: str, modes: tuple[str, ...],
                            out_dir: Path, ver: dict[str, str]) -> dict[str, Path]:
@@ -196,23 +222,42 @@ class AndroidPlan:
                         outs[mode], names.delivery(mode), notes[mode]))
         return items
 
-    def post_check(self, files: list[Path], ver: dict[str, str]) -> None:
+    def post_check(self, files: list[Path], ver: dict[str, str],
+                   signature_mode: str | None = None,
+                   production: bool = False) -> None:
         prop = artifacts.read_module_prop()
         names = artifacts.module_names(ver, prop)
         problems = artifacts.validate_files(files, names, prop)
         if problems:
             raise die("Android 交付自检失败：\n  " + "\n  ".join(problems))
 
-        for p in files:
-            if p.suffix.lower() not in (".apk", ".aab"):
-                continue
-            info = signing.verify_artifact(p)
+        signature_files = [p for p in files
+                           if p.suffix.lower() in (".apk", ".aab")]
+        # 验签子进程同样保留父环境并叠加 toolchain 配置；只合成一次，
+        # 避免每件产物都重复执行 *_password_cmd。
+        verify_env = (signing.child_signing_env()
+                      if signature_files else None)
+        # RV18-TLS-01：run_pack 的自动升 production 不经参数回传到
+        # post_check（release.py 只转发用户显式模式），故此处按同一
+        # 判据复算：未显式指定且签名四变量齐备即 production。
+        production_mode = (production or signature_mode == "production"
+                           or (signature_mode is None
+                               and _signing_complete(verify_env)))
+        for p in signature_files:
+            info = signing.verify_artifact(p, env=verify_env)
             if not info.available:
-                warn(f"{p.name}: {signing.describe(info)}")
+                message = f"{p.name}: {signing.describe(info)}"
+                if production_mode:
+                    raise die("production 要求完成 APK/AAB 验签，"
+                              f"验签工具不可用，拒绝发布：{message}")
+                warn(message)
             elif not info.ok:
                 raise die(f"{p.name} 验签失败：{info.detail}")
             elif info.debug:
-                warn(f"{p.name}: {signing.describe(info)}")
+                message = f"{p.name}: {signing.describe(info)}"
+                if production_mode:
+                    raise die("production 拒绝 debug 签名产物：" + message)
+                warn(message)
             else:
                 log(f"{p.name}: {signing.describe(info)}")
 

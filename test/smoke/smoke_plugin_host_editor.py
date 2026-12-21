@@ -19,7 +19,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL_PATH = EA.resolve_engine_lib()
+DLL_PATH = EA.require_engine_lib()
 PLUGIN_PATH = r"C:\Program Files\Common Files\VST3\FabFilter\FabFilter Pro-Q 4.vst3"
 CONTAINER_CLASS = "AuraDSP_VST3_Host_Window"
 TOL = 4
@@ -35,7 +35,7 @@ def check(cond, msg):
 # 插件已安装但引擎 DLL 缺失是已安装失败（FAIL），两者不可混。
 if not os.path.exists(PLUGIN_PATH):
     print(f"[SKIP] Pro-Q 4 not installed: {PLUGIN_PATH}")
-    sys.exit(0)
+    sys.exit(2)
 if not os.path.isfile(DLL_PATH):
     print(f"[FAIL] Pro-Q 4 installed but engine DLL missing: {DLL_PATH}")
     sys.exit(1)

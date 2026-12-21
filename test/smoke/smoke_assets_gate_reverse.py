@@ -70,7 +70,7 @@ def make_repo(td: Path) -> Path:
 def main() -> int:
     if not GATE.is_file():
         print(f"SKIP：门禁不存在 {GATE}")
-        return 0
+        return 2
 
     print("=" * 60)
     print("  D-2 assets 门禁反向验证")

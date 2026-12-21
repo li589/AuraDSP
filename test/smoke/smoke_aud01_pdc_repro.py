@@ -33,7 +33,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ENGINE_DLL = EA.resolve_engine_lib()
+ENGINE_DLL = EA.require_engine_lib()
 FIXTURE = os.path.join(
     ROOT, "core", "desktop", "windows", "out", "Release",
     "auradsp_test_latency.clap")
@@ -50,10 +50,10 @@ def check(cond, msg):
 def main():
     if sys.platform != "win32":
         print("SKIP (windows only)")
-        return 0
+        return 2
     if not os.path.exists(ENGINE_DLL) or not os.path.exists(FIXTURE):
         print("SKIP (engine/fixture artifact missing)")
-        return 0
+        return 2
     os.environ["AURA_PLUGIN_HOST_MODE"] = "process"
 
     dll = ctypes.CDLL(ENGINE_DLL)

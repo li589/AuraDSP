@@ -58,17 +58,30 @@ def resolve() -> dict[str, str]:
     }
 
 
+def option_value(argv: list[str], flag: str, what: str) -> str:
+    """取 flag 后面的值；缺值时明确报错退出（INS-19）。
+
+    此前写 `argv[argv.index(flag) + 1]`：`--get` 是最后一个参数时抛
+    IndexError 回溯，后面跟的又是别的选项时把它当成变量名/标签去报
+    「未知变量」——两种都不是「发行门禁」该给的说明。
+    """
+    i = argv.index(flag)
+    if i + 1 >= len(argv) or argv[i + 1].startswith("-"):
+        raise SystemExit(f"error: {flag} 缺少参数值（用法：version_resolver.py {flag} <{what}>）")
+    return argv[i + 1]
+
+
 def main(argv: list[str]) -> int:
     values = resolve()
     if "--json" in argv:
         print(json.dumps(values, ensure_ascii=False))
     elif "--get" in argv:
-        key = argv[argv.index("--get") + 1]
+        key = option_value(argv, "--get", "变量名")
         if key not in values:
             raise SystemExit(f"error: 未知变量 {key}（可选：{', '.join(values)}）")
         print(values[key])
     elif "--check-tag" in argv:
-        tag = argv[argv.index("--check-tag") + 1]
+        tag = option_value(argv, "--check-tag", "vXX.XX.X")
         if tag != values["AURADSP_TAG"]:
             raise SystemExit(
                 f"error: 标签 {tag} 与 pubspec 版本不一致"

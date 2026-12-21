@@ -41,7 +41,7 @@ from engine_artifact import resolve_engine_lib  # noqa: E402
 DLL = resolve_engine_lib(platform="windows")
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 DYNAMIC_C = os.path.join(ROOT, "engine", "legacy", "jdsp", "Effects", "dynamic.c")
 HEADER_H = os.path.join(ROOT, "engine", "legacy", "jdsp", "jdsp_header.h")

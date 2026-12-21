@@ -1,6 +1,6 @@
 // chain_true_order_test.dart — 第七轮 S1（项 1）链序归真契约。
 //
-// 定罪背景：链页把 19 级呈现为可任意拖拽的线性序、全局信号流面板又
+// 定罪背景：链页把旧 19 级呈现为可任意拖拽的线性序、全局信号流面板又
 // 按硬编码分桶重排，两者与引擎 process_stereo_chain 的真实执行序都
 // 不一致——跨桶拖动图上不动、拖自研级音频零变化。本组契约钉住：
 // vendor 子序提取/真序拼合纯函数的不变量 + 面板/链卡的接线形态。
@@ -37,10 +37,11 @@ void main() {
       ]);
     });
 
-    test('默认真序 = 钉死段归位 + vendor 默认子序（19 级）', () {
+    test('默认真序 = 钉死段归位 + vendor 默认子序（20 级，deesser 独立）', () {
       expect(kTrueChainDefaultOrder, [
-        'gate',
         'filter',
+        'deesser',
+        'gate',
         'bassmono',
         'dyneq',
         'tube',
@@ -70,10 +71,11 @@ void main() {
           'arbmag,convolver,ddc,liveprog,crossfeed,stereo,bassmono,haas,'
           'spatial,exciter,output';
       final normalized = trueChainOrderFrom(legacy);
-      expect(normalized.length, 19);
-      expect(normalized.sublist(0, 4), ['gate', 'filter', 'bassmono', 'dyneq']);
+      expect(normalized.length, 20);
+      expect(normalized.sublist(0, 5),
+          ['filter', 'deesser', 'gate', 'bassmono', 'dyneq']);
       expect(normalized.last, 'loudness');
-      expect(normalized.sublist(15), [
+      expect(normalized.sublist(16), [
         'haas',
         'spatial',
         'exciter',
@@ -109,7 +111,7 @@ void main() {
 
     test('离散 MC 使用固定真序并忽略 graph.order', () {
       expect(kTrueChainMcOrder, [
-        'gate', 'filter', 'dyneq', 'tube', 'bassmono', 'comp', 'eq',
+        'filter', 'deesser', 'gate', 'dyneq', 'tube', 'bassmono', 'comp', 'eq',
         'arbmag', 'bass', 'convolver', 'ddc', 'liveprog', 'crossfeed',
         'stereo', 'haas', 'spatial', 'exciter', 'reverb', 'loudness',
       ]);
@@ -123,7 +125,7 @@ void main() {
       }
     });
 
-    test('钉死/vendor 分类互斥且覆盖全部 19 级', () {
+    test('钉死/vendor 分类互斥且覆盖全部 20 级', () {
       for (final id in kDefaultCoreOrder) {
         expect(
           isChainVendorStage(id) != isChainPinnedStage(id),

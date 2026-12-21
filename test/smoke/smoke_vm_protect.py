@@ -38,7 +38,7 @@ if ENV:
 path = next((p for p in CANDS if os.path.exists(p)), None)
 if not path:
     print("SKIP（桥 DLL 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 b = ctypes.CDLL(path)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -97,13 +97,13 @@ rc = b.vb_detect(buf, 2048)
 det = json.loads(buf.value.decode("utf-8", "replace")) if rc > 0 else {}
 if not det.get("found", False):
     print("SKIP（Voicemeeter 未安装）")
-    sys.exit(0)
+    sys.exit(2)
 
-ENG = EA.resolve_engine_lib()
+ENG = EA.require_engine_lib()
 rc = b.vb_start(ENG.encode("utf-8"), b"")
 if rc != 0:
     note(f"vb_start rc={rc}（让路/被占，优雅跳过）")
-    sys.exit(0)
+    sys.exit(2)
 
 started = True
 try:
@@ -146,7 +146,7 @@ try:
              "保护守卫需要真实 RT 回调才有观测对象，本机 Voicemeeter 无客户端拉流，跳过")
         b.vb_protect_test(0, -1)
         print("VMPROTECT FAILURES:", fails)
-        sys.exit(0)
+        sys.exit(2)
 
     check("inject over-budget", b.vb_protect_test(budget * 2, 200) == 1)
     ok = wait_protect(1, 3.0)

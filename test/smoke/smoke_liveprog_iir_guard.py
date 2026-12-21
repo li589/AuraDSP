@@ -314,7 +314,7 @@ def main():
     print("PASS  反向自检：模板退回旧形态被对账抓住")
     if not DLL or not os.path.isfile(DLL):
         print("SKIP（auradsp_engine.dll 不存在：%s）" % DLL)
-        return 0
+        return 2
 
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"

@@ -7,7 +7,6 @@
  * 5. 真实芯片节点拓扑：Stage 0~4 插件实时物理嵌入，重绘科技能量双折角流光箭头
  */
 
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
@@ -164,7 +163,10 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // 1. 顶部科幻触发条
-          InkWell(
+          Semantics(
+            button: true,
+            expanded: _isExpanded,
+            child: InkWell(
             borderRadius: BorderRadius.circular(AuraRadius.md),
             onTap: _toggleExpand,
             child: Padding(
@@ -172,140 +174,190 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                 horizontal: AuraSpace.md,
                 vertical: AuraSpace.sm + 2,
               ),
-              child: Row(
-                children: [
-                  // 左侧声学霓虹灯柱
-                  Container(
-                    width: 3.5,
-                    height: 15,
-                    decoration: BoxDecoration(
-                      color: p.accent,
-                      borderRadius: BorderRadius.circular(2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: p.accent.withValues(alpha: 0.75),
-                          blurRadius: 5,
-                          spreadRadius: 1,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: AuraSpace.sm + 2),
-                  // P3：标题块改为弹性，窄屏截断而不是把右侧操作挤出边界。
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '全局信号流顺序',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.text,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // 节点简要统计（窄屏让位给标题与展开按钮，展开面板内仍有全景）
-                  if (!context.isCompactWidth)
-                    Container(
-                      margin: const EdgeInsets.only(right: AuraSpace.sm),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: p.bg.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(AuraRadius.xs),
-                        border: Border.all(
-                          color: p.hairline.withValues(alpha: 0.5),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '$activeCount 活跃',
-                            style: monoOf(p, size: 10.5, color: p.accent),
-                          ),
-                          if (pluginCount > 0) ...[
-                            Text(
-                              ' · ',
-                              style: TextStyle(color: p.textDim, fontSize: 10),
-                            ),
-                            Text(
-                              '$pluginCount 插件',
-                              style: monoOf(p, size: 10.5, color: p.accent2),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return Row(
+                    children: [
+                      // 左侧声学霓虹灯柱
+                      Container(
+                        width: 3.5,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          color: p.accent,
+                          borderRadius: BorderRadius.circular(2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: p.accent.withValues(alpha: 0.75),
+                              blurRadius: 5,
+                              spreadRadius: 1,
                             ),
                           ],
-                          if (bypassedCount > 0) ...[
-                            Text(
-                              ' · ',
-                              style: TextStyle(color: p.textDim, fontSize: 10),
-                            ),
-                            Text(
-                              '$bypassedCount 旁路',
-                              style: monoOf(p, size: 10.5, color: p.textDim),
-                            ),
-                          ],
-                        ],
+                        ),
                       ),
-                    ),
-
-                  // 右侧科幻胶囊展开按钮
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _isExpanded
-                          ? p.accent.withValues(alpha: 0.16)
-                          : p.panelRaised,
-                      borderRadius: BorderRadius.circular(AuraRadius.sm),
-                      border: Border.all(
-                        color: _isExpanded ? p.accent : p.hairline,
-                        width: 1.0,
-                      ),
-                      boxShadow: _isExpanded
-                          ? [
-                              BoxShadow(
-                                color: p.accent.withValues(alpha: 0.25),
-                                blurRadius: 8,
-                                spreadRadius: 0,
+                      const SizedBox(width: AuraSpace.sm + 2),
+                      // P3：标题块改为弹性，窄屏截断而不是把右侧操作挤出边界。
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l.shellFlowTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: p.text,
+                                letterSpacing: 0.3,
                               ),
-                            ]
-                          : null,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _isExpanded
-                              ? Icons.close_fullscreen_rounded
-                              : Icons.hub_outlined,
-                          size: 14,
-                          color: _isExpanded ? p.accent : p.text,
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _isExpanded ? '收起面板' : '显示全景',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: _isExpanded ? p.accent : p.text,
+                      ),
+                      // 节点简要统计（窄屏让位给标题与展开按钮，展开面板内仍有全景）
+                      // 用 ConstrainedBox 限宽而非 Flexible：统计与标题同占
+                      // flex 会把剩余空间对半平分，统计+按钮停在卡片中部；
+                      // 限宽后两者贴齐右边缘，超长统计仍在自身宽度内截断。
+                      //
+                      // 2026-12-17 修 480 宽溢出 3.3px：原来按 MediaQuery 的
+                      // isCompactWidth（<480 才藏）判，480 整不在 compact 内而
+                      // 布局宽度只有 380 → 统计显示把行挤爆。改按本行实际
+                      // 可用宽度（LayoutBuilder constraints）判：窄于 420 让位。
+                      if (constraints.maxWidth >= 420)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth * 0.45,
+                          ),
+                          child: Container(
+                            margin: const EdgeInsets.only(right: AuraSpace.sm),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.bg.withValues(alpha: 0.4),
+                              borderRadius: BorderRadius.circular(AuraRadius.xs),
+                              border: Border.all(
+                                color: p.hairline.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    l.shellFlowActive(activeCount),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: monoOf(
+                                      p,
+                                      size: 10.5,
+                                      color: p.accent,
+                                    ),
+                                  ),
+                                ),
+                                if (pluginCount > 0) ...[
+                                  Text(
+                                    ' · ',
+                                    style: TextStyle(
+                                      color: p.textDim,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      l.shellFlowPlugins(pluginCount),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: monoOf(
+                                        p,
+                                        size: 10.5,
+                                        color: p.accent2,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (bypassedCount > 0) ...[
+                                  Text(
+                                    ' · ',
+                                    style: TextStyle(
+                                      color: p.textDim,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      l.shellFlowBypassed(bypassedCount),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: monoOf(
+                                        p,
+                                        size: 10.5,
+                                        color: p.textDim,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ],
+
+                      // 右侧科幻胶囊展开按钮
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _isExpanded
+                              ? p.accent.withValues(alpha: 0.16)
+                              : p.panelRaised,
+                          borderRadius: BorderRadius.circular(AuraRadius.sm),
+                          border: Border.all(
+                            color: _isExpanded ? p.accent : p.hairline,
+                            width: 1.0,
+                          ),
+                          boxShadow: _isExpanded
+                              ? [
+                                  BoxShadow(
+                                    color: p.accent.withValues(alpha: 0.25),
+                                    blurRadius: 8,
+                                    spreadRadius: 0,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _isExpanded
+                                  ? Icons.close_fullscreen_rounded
+                                  : Icons.hub_outlined,
+                              size: 14,
+                              color: _isExpanded ? p.accent : p.text,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              _isExpanded
+                                  ? l.shellFlowCollapse
+                                  : l.shellFlowExpand,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _isExpanded ? p.accent : p.text,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
+            ),
             ),
           ),
 
@@ -340,23 +392,20 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         ),
                       ),
 
-                      // 滚轮事件独占监听器：拦截 PointerScrollEvent 杜绝外层页面滚动
+                      // UX-SHELL-22：滚轮交给 InteractiveViewer 真缩放
+                      // （旧 Listener 先注册空回调把滚轮吞掉，缩放从未生效）；
+                      // 只许横向平移，竖滑让给页面滚动；边界收紧防拖丢，
+                      // 双击复位。
                       Positioned.fill(
-                        child: Listener(
-                          behavior: HitTestBehavior.opaque,
-                          onPointerSignal: (pointerSignal) {
-                            if (pointerSignal is PointerScrollEvent) {
-                              // 独占消费滚轮事件，阻止冒泡到外层可滚动页面
-                              GestureBinding.instance.pointerSignalResolver
-                                  .register(pointerSignal, (_) {});
-                            }
-                          },
+                        child: GestureDetector(
+                          onDoubleTap: _resetZoom,
                           child: InteractiveViewer(
                             transformationController: _transCtrl,
                             constrained: false,
+                            panAxis: PanAxis.horizontal,
                             boundaryMargin: const EdgeInsets.symmetric(
-                              horizontal: 2400,
-                              vertical: 150,
+                              horizontal: 160,
+                              vertical: 40,
                             ),
                             minScale: 0.3,
                             maxScale: 2.5,
@@ -386,6 +435,10 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                               ),
                               onTap: _resetZoom,
                               child: Container(
+                                constraints: BoxConstraints(
+                                  minHeight: context.touchTargetAtLeast(24),
+                                ),
+                                alignment: Alignment.center,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
                                   vertical: 4,
@@ -407,7 +460,8 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      '${(_currentScale * 100).toInt()}% 复位',
+                                      l.shellFlowReset(
+                                          (_currentScale * 100).toInt()),
                                       style: monoOf(
                                         p,
                                         size: 10.5,
@@ -427,7 +481,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         bottom: 8,
                         right: 14,
                         child: Text(
-                          '鼠标左键/触屏拖拽平移 · 滚轮独立缩放',
+                          l.shellFlowGestureHint,
                           style: monoOf(
                             p,
                             size: 9.5,
@@ -487,7 +541,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Audio In',
-        desc: '系统音频输入',
+        desc: l.chainFlowDescInput,
         icon: Icons.login_rounded,
         palette: p,
         accentColor: p.accent,
@@ -499,7 +553,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Input Gate',
-        desc: '输入物理门控',
+        desc: l.chainFlowDescInputGate,
         icon: Icons.shield_outlined,
         palette: p,
         isBypassed: false,
@@ -525,7 +579,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
       for (final id in widget.order) {
         addCoreNode(id);
         switch (id) {
-          case 'filter':
+          case 'gate':
             addPluginSlotsForStage(0);
             break;
           case 'tube':
@@ -540,7 +594,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
         }
       }
     } else {
-      // 3. 前置钉死段 gate → filter → bassmono
+      // 3. 前置钉死段 filter → deesser → gate → bassmono
       for (final id in kChainPinnedHead) {
         if (widget.order.contains(id)) addCoreNode(id);
       }
@@ -583,7 +637,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Output Gate',
-        desc: '输出物理门控',
+        desc: l.chainFlowDescOutputGate,
         icon: Icons.shield_outlined,
         palette: p,
         isBypassed: false,
@@ -595,7 +649,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Limiter',
-        desc: '1.5ms 前瞻限幅',
+        desc: l.chainFlowDescLimiter,
         icon: Icons.speed_rounded,
         palette: p,
         isBypassed: !widget.model.limiterOn,
@@ -610,7 +664,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Audio Out',
-        desc: '后级音频输出',
+        desc: l.chainFlowDescOutput,
         icon: Icons.logout_rounded,
         palette: p,
         accentColor: p.accent,
@@ -701,6 +755,7 @@ class _CoreEffectNode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = l10nOf(context);
     final isEnabled = model.isStageEnabled(id);
     final label = stageLabelOf(l10n, id);
     final cat = stageCategoryLabelOf(context, id);
@@ -754,7 +809,7 @@ class _CoreEffectNode extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            isEnabled ? '活跃' : '旁路',
+            isEnabled ? l.chainFlowActive : l.chainFlowBypass,
             style: monoOf(
               palette,
               size: 8.5,
@@ -787,6 +842,7 @@ class _PluginChipNode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = l10nOf(context);
     final chipColor = isBypassed ? palette.warning : palette.accent2;
 
     return Container(
@@ -844,7 +900,9 @@ class _PluginChipNode extends StatelessWidget {
           ),
           const SizedBox(height: 1),
           Text(
-            isBypassed ? '插槽旁路' : '${latency}spl 延迟',
+            isBypassed
+                ? l.chainFlowSlotBypass
+                : l.chainFlowLatencySpl(latency),
             style: monoOf(
               palette,
               size: 8.5,

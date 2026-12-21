@@ -21,6 +21,7 @@ import '../core/debug/debug_trace.dart';
 import '../core/design.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
+import '../l10n/gen/app_localizations.dart';
 import '../platform/adapters.dart';
 import 'wheel_scroll.dart';
 import '../engine/auradsp_ffi.dart' show VizBands;
@@ -46,8 +47,18 @@ class PageScaffold extends StatefulWidget {
   /// 窄屏是否隐藏页面标题区；宽屏始终保留标题区。
   final bool hideHeaderOnCompact;
 
+  /// 顶部守卫带（用页面底色覆盖 pageTop 高度带区，防页眉滚出时残片
+  /// 贴住外壳顶栏）：仅独立页面需要；对话框内嵌无外壳顶栏，关闭可避免
+  /// 抬头之上出现一条与面板异色的横向暗带。
+  final bool showTopGuard;
+
   /// 内容区最大宽度（null 时按断点自适应：mobile 480 / tablet 720 / desktop 1080）
   final double? maxWidth;
+
+  /// 滚动录制 key 的页面标识（APP-33，2026-12-21）：多个 PageScaffold
+  /// 共用同一 key 时，回放无法分辨是哪一页的滚动。传稳定英文 id
+  /// （不受 locale 影响）；null 时回退旧 key `page.scroll`。
+  final String? pageId;
 
   const PageScaffold({
     super.key,
@@ -57,7 +68,9 @@ class PageScaffold extends StatefulWidget {
     this.trailing,
     this.ambient,
     this.hideHeaderOnCompact = false,
+    this.showTopGuard = true,
     this.maxWidth,
+    this.pageId,
   });
 
   @override
@@ -76,6 +89,9 @@ class _PageScaffoldState extends State<PageScaffold>
   /// 在指针悬停且其确有滚动区间时 +1，本页据此冻结整页滚动，
   /// 使列表滚轮余量无处串页（见 wheel_scroll.dart 失效判读）。
   final ValueNotifier<int> _scrollTrap = ValueNotifier<int>(0);
+
+  /// UX-SHELL-23：页面主滚动可见滚动条（桌面常显可拖、触屏滚动时显）。
+  final ScrollController _pageScroll = ScrollController();
 
   @override
   void initState() {
@@ -96,6 +112,7 @@ class _PageScaffoldState extends State<PageScaffold>
 
   @override
   void dispose() {
+    _pageScroll.dispose();
     _scrollTrap.dispose();
     _helpController.dispose();
     _c.dispose();
@@ -155,21 +172,44 @@ class _PageScaffoldState extends State<PageScaffold>
                     notification is ScrollStartNotification) {
                   _helpController.recordScroll();
                 }
+                // 2026-12-16：页面主滚动的录制。只在**滚动停止**时记一条
+                //（滚动过程每帧一条会写爆 trace）。这是 PageScaffold 的
+                // 主滚动（其它嵌套 Scrollable 另有自己的 key，不在此处）。
+                // 不记的话：滚动后所有控件坐标都变了，回放时会逐条错位。
+                // APP-33（2026-12-21）：offset==0（滚回顶部）也记录——旧实现
+                // 只在 >0.5 时记，回顶后回放仍按旧偏移算坐标；key 纳入页面
+                // 标识（pageId），多页不再共用一个 key。
+                if (notification is ScrollEndNotification) {
+                  final m = notification.metrics;
+                  final id = (widget.pageId == null || widget.pageId!.isEmpty)
+                      ? 'page.scroll'
+                      : 'page.scroll.${widget.pageId}';
+                  DebugTrace.instance.scroll(
+                    id,
+                    context: context,
+                    offset: m.pixels,
+                    maxExtent: m.maxScrollExtent,
+                  );
+                }
                 return false;
               },
               child: ValueListenableBuilder<int>(
                 valueListenable: _scrollTrap,
-                builder: (_, trapCount, scrollChild) => SingleChildScrollView(
-                  physics: trapCount > 0
-                      ? const NeverScrollableScrollPhysics()
-                      : null,
-                  padding: EdgeInsets.fromLTRB(
-                    context.responsivePageX,
-                    AuraSpace.pageTop,
-                    context.responsivePageX,
-                    AuraSpace.pageBottom,
+                builder: (_, trapCount, scrollChild) => Scrollbar(
+                  controller: _pageScroll,
+                  child: SingleChildScrollView(
+                    controller: _pageScroll,
+                    physics: trapCount > 0
+                        ? const NeverScrollableScrollPhysics()
+                        : null,
+                    padding: EdgeInsets.fromLTRB(
+                      context.responsivePageX,
+                      AuraSpace.pageTop,
+                      context.responsivePageX,
+                      AuraSpace.pageBottom,
+                    ),
+                    child: scrollChild,
                   ),
-                  child: scrollChild,
                 ),
                 child: Center(
                   heightFactor: 1.0,
@@ -209,7 +249,7 @@ class _PageScaffoldState extends State<PageScaffold>
             // 灰框伪影。以页面底色覆盖 pageTop 高度带区，让残片在
             // 带区内干净滑出。有氛围层的页面（主页）不加，避免压平
             // 氛围渐变。
-            if (widget.ambient == null)
+            if (widget.showTopGuard && widget.ambient == null)
               Positioned(
                 top: 0,
                 left: 0,
@@ -246,7 +286,20 @@ class PageHeader extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: displayOf(p, size: 30)),
+          // UX-LIB-37：bare 模式同样渲染 trailing，不再静默丢弃。
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: Text(title, style: displayOf(p, size: 30))),
+              if (trailing != null) ...[
+                const SizedBox(width: AuraSpace.lg),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AuraSpace.xxs),
+                  child: trailing!,
+                ),
+              ],
+            ],
+          ),
           const SizedBox(height: AuraSpace.md),
           Row(
             children: [
@@ -1002,7 +1055,13 @@ class AuraSwitch extends StatelessWidget {
     final hitH = context.touchTargetAtLeast(40);
     final traceId = baseControlTraceId(key);
     registerBaseControl(traceId, widget: 'auraSwitch');
-    return MouseRegion(
+    return Semantics(
+      // UX-LIB-21：开关语义（读屏播报开/关与可用态）。
+      button: true,
+      toggled: value,
+      enabled: enabled,
+      onTap: enabled ? () => onChanged!(!value) : null,
+      child: MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1053,6 +1112,7 @@ class AuraSwitch extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -1095,8 +1155,10 @@ class AuraSegmented<T> extends StatelessWidget {
     final n = segments.length;
     final i = segments.indexWhere((s) => s.value == selected);
     // R7-b：触屏整条抬到 44，滑块与文字同步放大（分段控件是输入件，不是装饰）。
-    // dense 模式为卡片内密集排布而设，维持 30 高、不随触屏放大。
-    final h = dense ? 30.0 : context.touchTargetAtLeast(_h);
+    // UX-LIB-18：dense 视觉仍紧凑，但触屏命中高同样抬到 44（指针保持 30）。
+    final h = dense
+        ? context.touchTargetAtLeast(30.0)
+        : context.touchTargetAtLeast(_h);
     // 每个分段一枚 id（`<控件 key>#<序号>`）：整条控件只有一个 key，
     // 定位不到具体点了哪一段。序号口径与 ParamChoiceChips 的 `#idx` 一致。
     final traceId = baseControlTraceId(key);
@@ -1205,6 +1267,14 @@ class AuraSegmented<T> extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                            );
+                            // UX-LIB-21：分段语义（选中态+标签）。
+                            btn = Semantics(
+                              button: true,
+                              selected: k == i,
+                              enabled: enabled,
+                              label: segments[k].label,
+                              child: btn,
                             );
                             final tip = segments[k].tooltip;
                             if (tip != null && tip.isNotEmpty) {
@@ -1350,7 +1420,13 @@ class _AuraChipState extends State<AuraChip>
     final traceId = baseControlTraceId(widget.key);
     registerBaseControl(traceId, widget: 'chip');
 
-    return MouseRegion(
+    return Semantics(
+      // UX-LIB-21：chip 语义（按钮+选中态+标签）。
+      button: widget.onTap != null,
+      selected: widget.selected,
+      enabled: widget.onTap != null,
+      label: widget.label,
+      child: MouseRegion(
       cursor: widget.onTap == null
           ? MouseCursor.defer
           : SystemMouseCursors.click,
@@ -1443,6 +1519,7 @@ class _AuraChipState extends State<AuraChip>
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -1603,12 +1680,13 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
       }
     }
 
-    // 3. 防御性安全值校验：确保选中的 value 在有效项中
+    // 3. UX-LIB-24：value 不在 items 时显示占位，不再冒充首项
+    // （显示值与真实值不符会误导用户以为已选中首项）。
     final effectiveValue =
         (widget.value != null &&
             uniqueItems.any((it) => it.value == widget.value))
         ? widget.value
-        : (uniqueItems.isNotEmpty ? uniqueItems.first.value : null);
+        : null;
 
     return MouseRegion(
       cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -1627,6 +1705,14 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
         child: DropdownButtonHideUnderline(
           child: DropdownButton<T>(
             value: effectiveValue,
+            hint: Text(
+              // 无本地化代理的嵌入场景回落空占位，不抛错。
+              widget.hint ??
+                  AppLocalizations.of(context)?.libDropdownSelect ??
+                  '',
+              style: monoOf(p, size: 12, color: p.textDim),
+              overflow: TextOverflow.ellipsis,
+            ),
             items: uniqueItems,
             onChanged: enabled
                 ? (v) {

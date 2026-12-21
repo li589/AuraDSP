@@ -451,6 +451,14 @@ def export_shell(shell: str = "auto") -> str:
         var = "SDK_" + name.upper().replace("-", "_")
         out.append(f'{var}="{path}"')
 
+    # android 段：NDK / SDK / JAVA_HOME（build 脚本侧不再写死路径）
+    for env_name, value in (("ANDROID_NDK_ROOT", android("ndk_root")),
+                             ("ANDROID_HOME", android("sdk_root")),
+                             ("ANDROID_SDK_ROOT", android("sdk_root")),
+                             ("JAVA_HOME", android("java_home"))):
+        if value and not os.environ.get(env_name):
+            out.append(f'export {env_name}="{value}"')
+
     # env 段
     for k, v in (_section("env") or {}).items():
         if k.startswith("_"):

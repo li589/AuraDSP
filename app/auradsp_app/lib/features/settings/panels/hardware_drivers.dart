@@ -418,7 +418,7 @@ class _AsioClientDriverRow extends StatelessWidget {
           Row(
             children: [
               SizedBox(
-                width: 104,
+                width: context.isCompactWidth ? 72 : 104, // UX-SET-27
                 child: Text(
                   l.asioDriver,
                   style: labelOf(p, size: 12, color: p.textDim),
@@ -479,7 +479,7 @@ class _AsioClientDriverRow extends StatelessWidget {
           Row(
             children: [
               SizedBox(
-                width: 104,
+                width: context.isCompactWidth ? 72 : 104, // UX-SET-27
                 child: Text(
                   l.asioBufSize,
                   style: labelOf(p, size: 12, color: p.textDim),
@@ -516,7 +516,7 @@ class _AsioClientDriverRow extends StatelessWidget {
           Row(
             children: [
               SizedBox(
-                width: 104,
+                width: context.isCompactWidth ? 72 : 104, // UX-SET-27
                 child: Text(
                   l.asioOutPair,
                   style: labelOf(p, size: 12, color: p.textDim),
@@ -622,11 +622,20 @@ class _ErrorBanner extends StatelessWidget {
             ),
           ),
           if (onDismiss != null)
-            GestureDetector(
-              onTap: onDismiss,
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: Icon(Icons.close_rounded, size: 14, color: p.error),
+            // UX-SET-16：关闭钮命中抬到 44。
+            Semantics(
+              button: true,
+              label: l10nOf(context).setUxClose,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onDismiss,
+                child: SizedBox(
+                  width: context.touchTargetAtLeast(24),
+                  height: context.touchTargetAtLeast(24),
+                  child: Center(
+                    child: Icon(Icons.close_rounded, size: 14, color: p.error),
+                  ),
+                ),
               ),
             ),
         ],
@@ -754,7 +763,16 @@ class _VaioDriverRow extends StatelessWidget {
             danger: true,
             onTap: _driverActionsInFlight.contains('vaio')
                 ? null
-                : () => _runDriverAction('vaio', () async {
+                : () async {
+                    // UX-SET-09：提权弹窗之外先在应用内确认后果。
+                    final ok = await _confirmDanger(
+                      context,
+                      title: l.setUxConfirmDriverTitle,
+                      body: l.setUxConfirmDriverBody,
+                      confirmLabel: l.setUninstallDriver,
+                    );
+                    if (!ok || !context.mounted) return;
+                    await _runDriverAction('vaio', () async {
               final ok = await model.uninstallVaioDriver(elevated: true);
               model.postNotice(
                 ok
@@ -764,7 +782,8 @@ class _VaioDriverRow extends StatelessWidget {
                           : l.setDriverUninstallFailed),
                 level: ok ? NoticeLevel.info : NoticeLevel.error,
               );
-            }),
+                    });
+                  },
           ),
         AuraChip(
           l.setRedetect,
@@ -882,7 +901,15 @@ class _VirtualAsioDriverCard extends StatelessWidget {
             danger: true,
             onTap: _driverActionsInFlight.contains('asio')
                 ? null
-                : () => _runDriverAction('asio', () async {
+                : () async {
+                    final ok = await _confirmDanger(
+                      context,
+                      title: l.setUxConfirmAsioTitle,
+                      body: l.setUxConfirmAsioBody,
+                      confirmLabel: l.asioDriverActionUnregister,
+                    );
+                    if (!ok || !context.mounted) return;
+                    await _runDriverAction('asio', () async {
               final ok = await model.unregisterAsioDriver(elevated: true);
               model.postNotice(
                 ok
@@ -890,7 +917,8 @@ class _VirtualAsioDriverCard extends StatelessWidget {
                     : (model.lastAsioError ?? l.setAsioUnregisterFailed),
                 level: ok ? NoticeLevel.info : NoticeLevel.error,
               );
-            }),
+                    });
+                  },
           ),
         // 按钮顺序（2026-11-10 用户裁定）：注册/注销在左、检测在右，
         // 与 VAIO 行一致——检测恒为按钮组最右，整组右对齐。
@@ -932,7 +960,7 @@ class _AsioDriverChannelsRow extends StatelessWidget {
     return Row(
         children: [
           SizedBox(
-            width: 104,
+            width: context.isCompactWidth ? 72 : 104, // UX-SET-27
             child: Text(
               l.asioDriverChannels,
               style: labelOf(

@@ -175,7 +175,7 @@ class _AsioVirtualPanel extends StatelessWidget {
         Row(
           children: [
             SizedBox(
-              width: 104,
+              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
               child: Text(l.ioPhysicalOutput,
                   style: labelOf(p, size: 12, color: p.textDim)),
             ),
@@ -271,6 +271,48 @@ class _AsioVirtualPanel extends StatelessWidget {
           ),
         const SizedBox(height: AuraSpace.xs),
         _AsioDriverChannelsRow(model: model),
+        if (model.asioVirtualPendingChannels != null) ...[
+          const SizedBox(height: AuraSpace.xs),
+          _AsioVirtualPendingRow(model: model),
+        ],
+      ],
+    );
+  }
+}
+
+/// T5（2026-12-17，owner 裁定 B）：档位已请求、驱动实例尚未确认。
+/// 如实显示「待确认」并提供重新检测；不自动回落（sticky 语义不变）。
+class _AsioVirtualPendingRow extends StatelessWidget {
+  final AppModel model;
+  const _AsioVirtualPendingRow({required this.model});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = l10nOf(context);
+    final p = paletteOf(context);
+    final ch = model.asioVirtualPendingChannels ?? 0;
+    return Row(
+      children: [
+        Icon(Icons.hourglass_top_rounded, size: 15, color: p.warning),
+        const SizedBox(width: AuraSpace.xs),
+        Expanded(
+          child: Text(
+            l.asioVirtualPendingHint(ch),
+            style: captionOf(p, color: p.textDim),
+          ),
+        ),
+        const SizedBox(width: AuraSpace.xs),
+        AuraChip(
+          l.asioVirtualRecheck,
+          icon: Icons.refresh_rounded,
+          onTap: () {
+            // APP-32（2026-12-21）：按实际是否重发提示，不再无条件报「已重发」。
+            if (model.recheckAsioVirtualChannels()) {
+              model.postNotice(l.asioVirtualRecheckSent,
+                  level: NoticeLevel.info);
+            }
+          },
+        ),
       ],
     );
   }

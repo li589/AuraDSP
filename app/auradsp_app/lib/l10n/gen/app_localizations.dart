@@ -265,6 +265,12 @@ abstract class AppLocalizations {
   /// **'仅环绕'**
   String get routingPresetSurround;
 
+  /// No description provided for @routingPresetHeight.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅顶置'**
+  String get routingPresetHeight;
+
   /// No description provided for @channelCount.
   ///
   /// In zh, this message translates to:
@@ -688,7 +694,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHintSidechain.
   ///
   /// In zh, this message translates to:
-  /// **'侧链动态去齿音与噪声门输出响度自动补偿。'**
+  /// **'噪声门输出响度自动补偿。'**
   String get gateHintSidechain;
 
   /// No description provided for @gateHintDeess.
@@ -733,16 +739,220 @@ abstract class AppLocalizations {
   /// **'压缩比率'**
   String get compRatio;
 
+  /// No description provided for @compKnee.
+  ///
+  /// In zh, this message translates to:
+  /// **'软拐点'**
+  String get compKnee;
+
+  /// No description provided for @compHintKnee.
+  ///
+  /// In zh, this message translates to:
+  /// **'0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。'**
+  String get compHintKnee;
+
+  /// No description provided for @compAttack.
+  ///
+  /// In zh, this message translates to:
+  /// **'起效时间'**
+  String get compAttack;
+
+  /// No description provided for @compHintAttack.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩起效速度。越短越能抓住瞬态，太长会漏掉冲击。'**
+  String get compHintAttack;
+
+  /// No description provided for @compRelease.
+  ///
+  /// In zh, this message translates to:
+  /// **'释放时间'**
+  String get compRelease;
+
+  /// No description provided for @compModeClassic.
+  ///
+  /// In zh, this message translates to:
+  /// **'经典'**
+  String get compModeClassic;
+
+  /// No description provided for @compMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'模式'**
+  String get compMode;
+
+  /// No description provided for @compModeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'经典模式使用一组全局参数统一处理；分频模式按 1–7 段分别设置。阈值决定从哪里开始压缩，比率决定压缩强度，起效时间与释放时间决定响应速度。'**
+  String get compModeHint;
+
+  /// No description provided for @compBandSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'频段'**
+  String get compBandSection;
+
+  /// No description provided for @compBandFrequency.
+  ///
+  /// In zh, this message translates to:
+  /// **'频率'**
+  String get compBandFrequency;
+
+  /// No description provided for @compHintBandFrequency.
+  ///
+  /// In zh, this message translates to:
+  /// **'该频段的频率位置；相邻频段的频率会按顺序约束。'**
+  String get compHintBandFrequency;
+
+  /// No description provided for @compModeCrossover.
+  ///
+  /// In zh, this message translates to:
+  /// **'分频'**
+  String get compModeCrossover;
+
+  /// No description provided for @compGlobalGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局'**
+  String get compGlobalGroup;
+
+  /// No description provided for @compAdvanced.
+  ///
+  /// In zh, this message translates to:
+  /// **'高级'**
+  String get compAdvanced;
+
+  /// No description provided for @compAutoGainCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动增益'**
+  String get compAutoGainCard;
+
+  /// No description provided for @compChannelRoutingCard.
+  ///
+  /// In zh, this message translates to:
+  /// **'声道路由'**
+  String get compChannelRoutingCard;
+
+  /// No description provided for @compChannelMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'路由模式'**
+  String get compChannelMode;
+
+  /// No description provided for @compChannelModeChannel.
+  ///
+  /// In zh, this message translates to:
+  /// **'逐声道'**
+  String get compChannelModeChannel;
+
+  /// No description provided for @compChannelModePair.
+  ///
+  /// In zh, this message translates to:
+  /// **'逐对'**
+  String get compChannelModePair;
+
+  /// No description provided for @compScHpf.
+  ///
+  /// In zh, this message translates to:
+  /// **'侧链高通'**
+  String get compScHpf;
+
+  /// No description provided for @compHintScHpf.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。'**
+  String get compHintScHpf;
+
+  /// No description provided for @compQuickHintMultiband.
+  ///
+  /// In zh, this message translates to:
+  /// **'分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。'**
+  String get compQuickHintMultiband;
+
+  /// No description provided for @compMultibandSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'多段 · {n} 段启用'**
+  String compMultibandSummary(int n);
+
+  /// No description provided for @compMultibandCardHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'分频模式下请在高级区的频段组卡中调整每段参数。'**
+  String get compMultibandCardHint;
+
+  /// No description provided for @compMultiband.
+  ///
+  /// In zh, this message translates to:
+  /// **'真多段压缩'**
+  String get compMultiband;
+
+  /// No description provided for @compMultibandUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 系统音效暂不支持真多段；请在桌面/Windows 使用。'**
+  String get compMultibandUnsupported;
+
+  /// No description provided for @compBandLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'频段 {n}'**
+  String compBandLabel(int n);
+
+  /// No description provided for @compBandEnable.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用'**
+  String get compBandEnable;
+
+  /// No description provided for @compBandSolo.
+  ///
+  /// In zh, this message translates to:
+  /// **'单听'**
+  String get compBandSolo;
+
+  /// No description provided for @compBandMute.
+  ///
+  /// In zh, this message translates to:
+  /// **'静音'**
+  String get compBandMute;
+
+  /// No description provided for @compBandWeightIgnored.
+  ///
+  /// In zh, this message translates to:
+  /// **'多段模式使用每段独立参数；单段频谱权重图已隐藏。'**
+  String get compBandWeightIgnored;
+
+  /// No description provided for @compMix.
+  ///
+  /// In zh, this message translates to:
+  /// **'干湿比'**
+  String get compMix;
+
+  /// No description provided for @compHintMix.
+  ///
+  /// In zh, this message translates to:
+  /// **'100% 为全湿（只输出压缩后的声音）；降低会混入原始干声，用于并行压缩。'**
+  String get compHintMix;
+
   /// No description provided for @compHintRatio.
   ///
   /// In zh, this message translates to:
-  /// **'压缩比率 4.0 表示：超过阈值的每 4 dB 输入，输出只增加 1 dB。数值越高压制越强（如 10 已接近限幅），数值越低声音动态越温和通透。'**
+  /// **'压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。'**
   String get compHintRatio;
+
+  /// No description provided for @compRatioEffective.
+  ///
+  /// In zh, this message translates to:
+  /// **'有效比率 {effective}:1（全局 {ratio}:1 × 7 段平均权重 {weight}；负权重压缩、正权重扩展）'**
+  String compRatioEffective(String effective, String ratio, String weight);
 
   /// No description provided for @compHintRelease.
   ///
   /// In zh, this message translates to:
-  /// **'控制动态压缩与包络跟踪的释放响应时间。较小时瞬态冲击更明显，较大时动态压缩更平顺通透。'**
+  /// **'压缩后的恢复速度。越短越敏捷、瞬态更突出；越长越平滑通透。'**
   String get compHintRelease;
 
   /// No description provided for @compHintBandwidth.
@@ -766,7 +976,7 @@ abstract class AppLocalizations {
   /// No description provided for @compHintBands.
   ///
   /// In zh, this message translates to:
-  /// **'可对 7 个频带分别自定义分频中心频率与压限/扩展数值（负值为动态压制，正值为动态扩展）。'**
+  /// **'7 段可分别设置分频中心与压限/扩展权重；权重乘以全局 threshold/ratio 的压缩量（负值压缩、正值扩展），不另设每段阈值。'**
   String get compHintBands;
 
   /// No description provided for @compBandsFlatWarning.
@@ -1492,13 +1702,13 @@ abstract class AppLocalizations {
   /// No description provided for @spatialHintRoom.
   ///
   /// In zh, this message translates to:
-  /// **'模拟虚拟声学室的物理反射体量。数值越大空间感越深邃宏大，反射余韵越丰满。'**
+  /// **'模拟虚拟声学室的早期反射体量。数值越大反射越晚、空间感越开阔；晚期混响仍由混响卡独立承担。'**
   String get spatialHintRoom;
 
   /// No description provided for @spatialHintWidth.
   ///
   /// In zh, this message translates to:
-  /// **'扩展双耳立体声张角与虚拟环绕音箱间距。拉大可获得脱箱广阔声场，适度调控以保声音饱满。'**
+  /// **'调整虚拟源张角（立体声虚拟与多声道双耳均生效；高度层同样应用）。拉大可获得脱箱广阔声场，适度调控以保声音饱满。'**
   String get spatialHintWidth;
 
   /// No description provided for @spatialHintFocus.
@@ -1510,13 +1720,13 @@ abstract class AppLocalizations {
   /// No description provided for @spatialHintGain.
   ///
   /// In zh, this message translates to:
-  /// **'在全自动等能量物理归一化基础上的输出增益微调 (-12 ~ +6 dB)。'**
+  /// **'在静态能量归一化基础上的输出增益微调（−12 ~ +6 dB）。'**
   String get spatialHintGain;
 
   /// No description provided for @spatialHintLoudness.
   ///
   /// In zh, this message translates to:
-  /// **'全站等响度自动平衡算法。自动平抑多扬声器上混带来的能量增益，彻底杜绝滑块变音量调节器的问题。'**
+  /// **'可选自动增益（默认关闭）：按本组件输入/输出 RMS 慢速平衡，避免空间化改变整体音量；不是测量级等响度校准。'**
   String get spatialHintLoudness;
 
   /// No description provided for @stereoHintWidth.
@@ -1920,6 +2130,60 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'DSP 链总延迟: {ms} ms\n点击触发链路测量与时钟同步'**
   String pdcLatencyTooltip(String ms);
+
+  /// 信号流面板：音频输入节点副标题（L-35）
+  ///
+  /// In zh, this message translates to:
+  /// **'系统音频输入'**
+  String get chainFlowDescInput;
+
+  /// 信号流面板：输入门控节点副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'输入物理门控'**
+  String get chainFlowDescInputGate;
+
+  /// 信号流面板：输出门控节点副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'输出物理门控'**
+  String get chainFlowDescOutputGate;
+
+  /// 信号流面板：前瞻限幅器节点副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'1.5ms 前瞻限幅'**
+  String get chainFlowDescLimiter;
+
+  /// 信号流面板：音频输出节点副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'后级音频输出'**
+  String get chainFlowDescOutput;
+
+  /// 信号流面板：插件节点状态（启用）
+  ///
+  /// In zh, this message translates to:
+  /// **'活跃'**
+  String get chainFlowActive;
+
+  /// 信号流面板：插件节点状态（旁路）
+  ///
+  /// In zh, this message translates to:
+  /// **'旁路'**
+  String get chainFlowBypass;
+
+  /// 信号流面板：插件插槽节点状态（旁路）
+  ///
+  /// In zh, this message translates to:
+  /// **'插槽旁路'**
+  String get chainFlowSlotBypass;
+
+  /// 信号流面板：插件插槽延迟（spl = samples）
+  ///
+  /// In zh, this message translates to:
+  /// **'{latency}spl 延迟'**
+  String chainFlowLatencySpl(int latency);
 
   /// No description provided for @chainFreqRefreshTooltip.
   ///
@@ -2605,6 +2869,24 @@ abstract class AppLocalizations {
   /// **'保存失败（注册表没写进去）'**
   String get asioDriverChannelsFailed;
 
+  /// No description provided for @asioVirtualPendingHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'等待驱动确认：已请求 {n} ch；重开 DAW 或重载驱动后生效'**
+  String asioVirtualPendingHint(int n);
+
+  /// No description provided for @asioVirtualRecheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'重新检测'**
+  String get asioVirtualRecheck;
+
+  /// No description provided for @asioVirtualRecheckSent.
+  ///
+  /// In zh, this message translates to:
+  /// **'请求已重发，等待驱动确认'**
+  String get asioVirtualRecheckSent;
+
   /// No description provided for @vaioDriverCardTitle.
   ///
   /// In zh, this message translates to:
@@ -3214,14 +3496,8 @@ abstract class AppLocalizations {
   /// No description provided for @aboutUsageAndroid.
   ///
   /// In zh, this message translates to:
-  /// **'Android 方案'**
+  /// **'Android 实现'**
   String get aboutUsageAndroid;
-
-  /// No description provided for @aboutUsageRewrite.
-  ///
-  /// In zh, this message translates to:
-  /// **'现代重写'**
-  String get aboutUsageRewrite;
 
   /// No description provided for @aboutUsagePluginHost.
   ///
@@ -3826,7 +4102,7 @@ abstract class AppLocalizations {
   /// No description provided for @visualizerStyleMilkdrop.
   ///
   /// In zh, this message translates to:
-  /// **'MilkDrop'**
+  /// **'MilkDrop（模拟）'**
   String get visualizerStyleMilkdrop;
 
   /// No description provided for @visualizerStyleFluid.
@@ -3922,7 +4198,7 @@ abstract class AppLocalizations {
   /// No description provided for @visualizerMilkdropPresetEmpty.
   ///
   /// In zh, this message translates to:
-  /// **'点击上方按钮导入 .milk 预设脚本或预设包文件夹'**
+  /// **'点击下方按钮导入 .milk 预设脚本或预设包文件夹'**
   String get visualizerMilkdropPresetEmpty;
 
   /// No description provided for @visualizerMilkdropPresetBuiltin.
@@ -4060,7 +4336,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpBlockedByLint.
   ///
   /// In zh, this message translates to:
-  /// **'先修复标红的结构问题再应用'**
+  /// **'先修复标红的结构问题再编译'**
   String get lpBlockedByLint;
 
   /// No description provided for @lpCodeMismatch.
@@ -4132,7 +4408,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpSave.
   ///
   /// In zh, this message translates to:
-  /// **'保存到库'**
+  /// **'已保存到库'**
   String get lpSave;
 
   /// No description provided for @lpApoDialogTitle.
@@ -4153,6 +4429,12 @@ abstract class AppLocalizations {
   /// **'打开 .txt 文件'**
   String get lpApoOpenFile;
 
+  /// No description provided for @lpApoImportFile.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入APO文件'**
+  String get lpApoImportFile;
+
   /// No description provided for @lpApoPasteHint.
   ///
   /// In zh, this message translates to:
@@ -4162,19 +4444,19 @@ abstract class AppLocalizations {
   /// No description provided for @lpApoSwapChannels.
   ///
   /// In zh, this message translates to:
-  /// **'声道互换 (L ↔ R)'**
+  /// **'声道互换'**
   String get lpApoSwapChannels;
 
   /// No description provided for @lpApoInvertPolarity.
   ///
   /// In zh, this message translates to:
-  /// **'极性反转 (相位 180°)'**
+  /// **'极性反转'**
   String get lpApoInvertPolarity;
 
   /// No description provided for @lpApoFiltersDetected.
   ///
   /// In zh, this message translates to:
-  /// **'已解析出 {n} 个滤波器'**
+  /// **'检测到 {n} 个滤波器'**
   String lpApoFiltersDetected(int n);
 
   /// No description provided for @lpApoPreampDetected.
@@ -4978,7 +5260,7 @@ abstract class AppLocalizations {
   /// No description provided for @filterHint.
   ///
   /// In zh, this message translates to:
-  /// **'gate 之后的第一道整形：HP 去隆隆声，LP/BP 按需'**
+  /// **'链头第一道整形：HP 去隆隆声，LP/BP 按需'**
   String get filterHint;
 
   /// No description provided for @filterType.
@@ -5020,7 +5302,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHint.
   ///
   /// In zh, this message translates to:
-  /// **'链头第一道：低于阈值的背景噪声被压掉，attack/release 控制开关速度'**
+  /// **'滤波器与齿音消除之后的第三道：低于阈值的背景噪声被压掉，attack/release 控制开关速度'**
   String get gateHint;
 
   /// No description provided for @gateThreshold.
@@ -5248,7 +5530,7 @@ abstract class AppLocalizations {
   /// No description provided for @spatialHint.
   ///
   /// In zh, this message translates to:
-  /// **'基于 HRTF 空间声学模型与早期反射算法，在立体声耳机上重现多扬声器真实监听声学室的开阔声场与实体脱箱感。'**
+  /// **'参数化 HRTF + 早期反射的虚拟声场；支持用户导入 HRIR、5.1.2 顶置声道、头部跟随与 3D 环绕。晚期混响仍由混响卡独立承担。'**
   String get spatialHint;
 
   /// No description provided for @spatialStyle.
@@ -5338,7 +5620,7 @@ abstract class AppLocalizations {
   /// No description provided for @spatialElevationInfo.
   ///
   /// In zh, this message translates to:
-  /// **'虚拟舞台的仰角。正值抬升声像，负值下沉；用于强化上方/下方定位'**
+  /// **'全局高度线索：叠加到各虚拟源（含 5.1.2 的 TFL/TFR）并调整耳廓仰角提示。'**
   String get spatialElevationInfo;
 
   /// No description provided for @spatialBinaural.
@@ -5350,32 +5632,554 @@ abstract class AppLocalizations {
   /// No description provided for @spatialBinauralInfo.
   ///
   /// In zh, this message translates to:
-  /// **'输入 4/5.1/7.1 时把全部声道渲染为双耳立体声（耳机）。开启后输出仅 FL/FR，其余声道静音，并接管设置页的「声道模式」（该项此时不生效）'**
+  /// **'耳机输出目标下，把 4/5.1/6.1/7.1/5.1.2 全部声道渲染为双耳立体声（FL/FR 输出；LFE 低通混入；其余声道不单独输出），并接管设置页的「声道模式」。扬声器输出目标下本开关不生效，保持物理多声道输出。'**
   String get spatialBinauralInfo;
+
+  /// No description provided for @spatialOutput.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出目标'**
+  String get spatialOutput;
+
+  /// No description provided for @spatialOutputInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎按此目标选择渲染路径。耳机：允许多声道双耳虚拟环绕；扬声器：保持物理多声道输出并忽略双耳开关；自动：沿用旧行为（不改变现有路由）。'**
+  String get spatialOutputInfo;
+
+  /// No description provided for @spatialOutputAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get spatialOutputAuto;
+
+  /// No description provided for @spatialOutputHeadphones.
+  ///
+  /// In zh, this message translates to:
+  /// **'耳机'**
+  String get spatialOutputHeadphones;
+
+  /// No description provided for @spatialOutputSpeakers.
+  ///
+  /// In zh, this message translates to:
+  /// **'扬声器'**
+  String get spatialOutputSpeakers;
+
+  /// No description provided for @spatialBinauralUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'多声道虚拟环绕仅在输出目标为耳机、且工作声道 ≥ 4 时可用；扬声器目标下由物理多声道输出。'**
+  String get spatialBinauralUnavailable;
+
+  /// No description provided for @spatialHintBinauralAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'双耳渲染：全部输入声道经 HRTF/房间混成 FL/FR 双耳输出（LFE 低通混入）。'**
+  String get spatialHintBinauralAll;
+
+  /// No description provided for @spatialHintMatrixPath.
+  ///
+  /// In zh, this message translates to:
+  /// **'矩阵路径：先折叠为立体声；耳机目标下本卡作用于折叠后的 L/R，扬声器目标下虚拟器被跳过以保持物理多声道。'**
+  String get spatialHintMatrixPath;
+
+  /// No description provided for @spatialMotion.
+  ///
+  /// In zh, this message translates to:
+  /// **'声像运动'**
+  String get spatialMotion;
+
+  /// No description provided for @spatialMotionInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'无=固定正前方；头部跟随=按头部朝向/跟踪器旋转声场；3D 环绕=引擎按速度自动旋转声像。'**
+  String get spatialMotionInfo;
+
+  /// No description provided for @spatialMotionNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'无'**
+  String get spatialMotionNone;
+
+  /// No description provided for @spatialMotionHead.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部跟随'**
+  String get spatialMotionHead;
+
+  /// No description provided for @spatialMotionOrbit.
+  ///
+  /// In zh, this message translates to:
+  /// **'3D 环绕'**
+  String get spatialMotionOrbit;
+
+  /// No description provided for @spatialMotionNoneInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'声像固定正前方，不随头部或时间变化。'**
+  String get spatialMotionNoneInfo;
+
+  /// No description provided for @spatialMotionSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'旋转速度'**
+  String get spatialMotionSpeed;
+
+  /// No description provided for @spatialMotionSpeedInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'3D 环绕角速度（°/s）；0 为静止，负值反向旋转（逆时针）。'**
+  String get spatialMotionSpeedInfo;
+
+  /// No description provided for @spatialMotionDirection.
+  ///
+  /// In zh, this message translates to:
+  /// **'旋转方向'**
+  String get spatialMotionDirection;
+
+  /// No description provided for @spatialMotionCw.
+  ///
+  /// In zh, this message translates to:
+  /// **'顺时针'**
+  String get spatialMotionCw;
+
+  /// No description provided for @spatialMotionCcw.
+  ///
+  /// In zh, this message translates to:
+  /// **'逆时针'**
+  String get spatialMotionCcw;
+
+  /// No description provided for @spatialMotionOrbitInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎在方位旋转的同时叠加 ±18° 仰角摆动，形成立体环绕（不依赖外部跟踪器）。'**
+  String get spatialMotionOrbitInfo;
 
   /// No description provided for @spatialHeadTrack.
   ///
   /// In zh, this message translates to:
-  /// **'头部跟随'**
+  /// **'自动跟随'**
   String get spatialHeadTrack;
 
   /// No description provided for @spatialHeadTrackInfo.
   ///
   /// In zh, this message translates to:
-  /// **'开启后接收 OpenTrack UDP（端口 4242）的头部朝向；关闭时使用手动角度'**
+  /// **'开启后接收 OpenTrack UDP 姿态（端口可在输入框修改；只监听本机回环地址，OpenTrack 须与本程序在同一台机器上运行）；无数据时保持 0°。关闭时使用手动角度。'**
   String get spatialHeadTrackInfo;
 
   /// No description provided for @spatialHeadAzim.
   ///
   /// In zh, this message translates to:
-  /// **'头部朝向'**
+  /// **'水平朝向'**
   String get spatialHeadAzim;
 
   /// No description provided for @spatialHeadAzimInfo.
   ///
   /// In zh, this message translates to:
-  /// **'手动偏航角度；头部跟随时由外部数据覆盖'**
+  /// **'手动水平角；自动跟随时由外部数据覆盖。'**
   String get spatialHeadAzimInfo;
+
+  /// No description provided for @spatialHeadPitch.
+  ///
+  /// In zh, this message translates to:
+  /// **'垂直朝向'**
+  String get spatialHeadPitch;
+
+  /// No description provided for @spatialHeadPitchInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'手动垂直角（第二自由度）；自动跟随时由外部数据覆盖。'**
+  String get spatialHeadPitchInfo;
+
+  /// No description provided for @spatialHeadPort.
+  ///
+  /// In zh, this message translates to:
+  /// **'端口'**
+  String get spatialHeadPort;
+
+  /// No description provided for @spatialHeadNoData.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。'**
+  String get spatialHeadNoData;
+
+  /// No description provided for @spatialHeadRoll.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部侧倾'**
+  String get spatialHeadRoll;
+
+  /// No description provided for @spatialHeadRollInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。'**
+  String get spatialHeadRollInfo;
+
+  /// OpenTrack 端口输入非法（非整数或越界）时的提示（APP-21）
+  ///
+  /// In zh, this message translates to:
+  /// **'端口须为 1–65535 的整数'**
+  String get spatialHeadPortInvalid;
+
+  /// No description provided for @spatialHeadRecenter.
+  ///
+  /// In zh, this message translates to:
+  /// **'头部回中'**
+  String get spatialHeadRecenter;
+
+  /// No description provided for @spatialDistance.
+  ///
+  /// In zh, this message translates to:
+  /// **'源距离'**
+  String get spatialDistance;
+
+  /// No description provided for @spatialDistanceInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟声源距离/空气吸收：0% 保持旧行为；增大时直达声衰减、高频随距离变暗。'**
+  String get spatialDistanceInfo;
+
+  /// No description provided for @spatialLateSend.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间混响送量'**
+  String get spatialLateSend;
+
+  /// No description provided for @spatialLateSendInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'空间组件自带的双耳晚期混响送量（独立于混响卡）；0% 关闭。用于补齐耳机声场的外化感与尾韵。'**
+  String get spatialLateSendInfo;
+
+  /// No description provided for @spatialHrtfTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户 HRIR'**
+  String get spatialHrtfTitle;
+
+  /// No description provided for @spatialHrtfImportTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择 HRIR 目录（含 manifest.json）'**
+  String get spatialHrtfImportTitle;
+
+  /// No description provided for @spatialHrtfImport.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入 HRIR'**
+  String get spatialHrtfImport;
+
+  /// No description provided for @spatialHrtfClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除'**
+  String get spatialHrtfClear;
+
+  /// No description provided for @spatialHrtfHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择包含 manifest.json 与方向 WAV 的目录；仓库不内置任何第三方 HRIR。'**
+  String get spatialHrtfHint;
+
+  /// No description provided for @spatialHrtfLoaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} · {count} 个方向 · {taps} taps'**
+  String spatialHrtfLoaded(String name, int count, int taps);
+
+  /// HRIR 导入在非本地引擎模式（System APO）下不可用时的原因
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）'**
+  String get spatialHrtfLocalOnly;
+
+  /// HRIR 数据的数组长度与方向数/taps 不符，被拒收；detail 为机器可读的原因
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 数据形状不符，已拒收：{detail}'**
+  String spatialHrtfShapeError(String detail);
+
+  /// HRIR 导入错误：dirMissing
+  ///
+  /// In zh, this message translates to:
+  /// **'目录不存在'**
+  String get hrtfErrDirMissing;
+
+  /// HRIR 导入错误：manifestMissing
+  ///
+  /// In zh, this message translates to:
+  /// **'缺少 manifest.json'**
+  String get hrtfErrManifestMissing;
+
+  /// HRIR 导入错误：manifestReadFailed
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.json 读取失败: {detail}'**
+  String hrtfErrManifestReadFailed(String detail);
+
+  /// HRIR 导入错误：manifestTooLarge
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.json 过大（{size} B > {max} B）'**
+  String hrtfErrManifestTooLarge(String size, String max);
+
+  /// HRIR 导入错误：manifestNotObject
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.json 必须是对象'**
+  String get hrtfErrManifestNotObject;
+
+  /// HRIR 导入错误：manifestParseFailed
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.json 解析失败: {detail}'**
+  String hrtfErrManifestParseFailed(String detail);
+
+  /// HRIR 导入错误：versionUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.version 必须为 1'**
+  String get hrtfErrVersionUnsupported;
+
+  /// HRIR 导入错误：directionsEmpty
+  ///
+  /// In zh, this message translates to:
+  /// **'directions 不能为空'**
+  String get hrtfErrDirectionsEmpty;
+
+  /// HRIR 导入错误：directionsTooMany
+  ///
+  /// In zh, this message translates to:
+  /// **'方向数 {count} 超过上限 {max}'**
+  String hrtfErrDirectionsTooMany(String count, String max);
+
+  /// HRIR 导入错误：directionNotObject
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}] 不是对象'**
+  String hrtfErrDirectionNotObject(String index);
+
+  /// HRIR 导入错误：directionAngleType
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}].az/el 必须是数字'**
+  String hrtfErrDirectionAngleType(String index);
+
+  /// HRIR 导入错误：directionAngleRange
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}] 角度越界'**
+  String hrtfErrDirectionAngleRange(String index);
+
+  /// HRIR 导入错误：directionFileChannels
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}].file 必须是双声道 WAV（L/R），当前 {channels}ch'**
+  String hrtfErrDirectionFileChannels(String index, String channels);
+
+  /// HRIR 导入错误：directionPairMissing
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}] 需要 file 或 left+right'**
+  String hrtfErrDirectionPairMissing(String index);
+
+  /// HRIR 导入错误：directionPairRateMismatch
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}] L/R 采样率不一致'**
+  String hrtfErrDirectionPairRateMismatch(String index);
+
+  /// HRIR 导入错误：sampleRateMismatch
+  ///
+  /// In zh, this message translates to:
+  /// **'各方向 WAV 采样率必须一致（{a} vs {b}）'**
+  String hrtfErrSampleRateMismatch(String a, String b);
+
+  /// HRIR 导入错误：tapsInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'taps 非法'**
+  String get hrtfErrTapsInvalid;
+
+  /// HRIR 导入错误：tapsTooLarge
+  ///
+  /// In zh, this message translates to:
+  /// **'taps 必须 ≤ {max}'**
+  String hrtfErrTapsTooLarge(String max);
+
+  /// HRIR 导入错误：fileTooShort
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件过短'**
+  String get hrtfErrFileTooShort;
+
+  /// HRIR 导入错误：fileMagicMismatch
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件 magic 不匹配'**
+  String get hrtfErrFileMagicMismatch;
+
+  /// HRIR 导入错误：fileVersionUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件版本不支持'**
+  String get hrtfErrFileVersionUnsupported;
+
+  /// HRIR 导入错误：fileDirectionsInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 方向数非法'**
+  String get hrtfErrFileDirectionsInvalid;
+
+  /// HRIR 导入错误：fileTapsInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR taps 非法'**
+  String get hrtfErrFileTapsInvalid;
+
+  /// HRIR 导入错误：fileTruncated
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件数据不完整'**
+  String get hrtfErrFileTruncated;
+
+  /// HRIR 导入错误：pathOutsidePackage
+  ///
+  /// In zh, this message translates to:
+  /// **'文件路径必须位于 HRIR 包内: {path}'**
+  String hrtfErrPathOutsidePackage(String path);
+
+  /// HRIR 导入错误：pathEscapesDir
+  ///
+  /// In zh, this message translates to:
+  /// **'文件路径越出 HRIR 目录: {path}'**
+  String hrtfErrPathEscapesDir(String path);
+
+  /// HRIR 导入错误：wavMissing
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 不存在: {path}'**
+  String hrtfErrWavMissing(String path);
+
+  /// HRIR 导入错误：wavUnreadable
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 不可访问: {path} ({detail})'**
+  String hrtfErrWavUnreadable(String path, String detail);
+
+  /// HRIR 导入错误：wavTooLarge
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 过大（{size}B > {max}B）: {path}'**
+  String hrtfErrWavTooLarge(String size, String max, String path);
+
+  /// HRIR 导入错误：wavTooShort
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 过短: {path}'**
+  String hrtfErrWavTooShort(String path);
+
+  /// HRIR 导入错误：notWav
+  ///
+  /// In zh, this message translates to:
+  /// **'不是 WAV: {path}'**
+  String hrtfErrNotWav(String path);
+
+  /// HRIR 导入错误：wavMissingChunks
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 缺少 fmt/data: {path}'**
+  String hrtfErrWavMissingChunks(String path);
+
+  /// HRIR 导入错误：wavChannelsUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'只支持单/双声道 WAV: {path}'**
+  String hrtfErrWavChannelsUnsupported(String path);
+
+  /// HRIR 导入错误：wavFormatUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'只支持 PCM/float WAV: {path}'**
+  String hrtfErrWavFormatUnsupported(String path);
+
+  /// HRIR 导入错误：wavSampleRateInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 采样率非法（{rate}，需 8000–192000）: {path}'**
+  String hrtfErrWavSampleRateInvalid(String rate, String path);
+
+  /// HRIR 导入错误：wavBitDepthInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 位深非法'**
+  String get hrtfErrWavBitDepthInvalid;
+
+  /// HRIR 导入错误：wavNoFrames
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 无完整采样帧: {path}'**
+  String hrtfErrWavNoFrames(String path);
+
+  /// HRIR 导入错误：wavNonFinite
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 含非有限采样（NaN/Inf）: {path}'**
+  String hrtfErrWavNonFinite(String path);
+
+  /// HRIR 导入错误：floatWavBitsUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'float WAV 仅支持 32/64 位'**
+  String get hrtfErrFloatWavBitsUnsupported;
+
+  /// HRIR 导入错误：pcmBitsUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'不支持 {bits} 位 PCM'**
+  String hrtfErrPcmBitsUnsupported(String bits);
+
+  /// HRIR 导入引擎回执超时
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 导入超时：引擎未回执'**
+  String get hrtfErrImportTimeout;
+
+  /// HRIR profile 保存失败
+  ///
+  /// In zh, this message translates to:
+  /// **'保存 HRIR profile 失败: {detail}'**
+  String hrtfErrSaveFailed(String detail);
+
+  /// HRIR profile 恢复失败
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复 HRIR profile 失败: {detail}'**
+  String hrtfErrRestoreFailed(String detail);
+
+  /// HRIR profile 文件删除失败
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR profile 文件删除失败（重启后可能被恢复）：{detail}'**
+  String hrtfErrDeleteFailed(String detail);
+
+  /// No description provided for @spatialHrtfError.
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 错误'**
+  String get spatialHrtfError;
+
+  /// No description provided for @spatialHrtfUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用导入 HRIR'**
+  String get spatialHrtfUse;
+
+  /// No description provided for @spatialHrtfUseInfo.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启时用导入 HRIR 替换参数化 HRTF；无 profile 时自动回退。'**
+  String get spatialHrtfUseInfo;
 
   /// No description provided for @src51Fold.
   ///
@@ -5542,7 +6346,7 @@ abstract class AppLocalizations {
   /// No description provided for @channelBalanceHint.
   ///
   /// In zh, this message translates to:
-  /// **'每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 单通道控制。'**
+  /// **'每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 该声道控制。'**
   String get channelBalanceHint;
 
   /// No description provided for @channelLeft.
@@ -5938,7 +6742,7 @@ abstract class AppLocalizations {
   /// No description provided for @plugMountEmptyHint.
   ///
   /// In zh, this message translates to:
-  /// **'请在下方效果器库列表中选择已安装的 VST3 / CLAP 插件进行加载'**
+  /// **'请在下方效果器库列表中选择已安装的 VST3 / CLAP / VST2 插件进行加载'**
   String get plugMountEmptyHint;
 
   /// No description provided for @plugMountedTitleNamed.
@@ -6268,7 +7072,7 @@ abstract class AppLocalizations {
   /// No description provided for @compTitle.
   ///
   /// In zh, this message translates to:
-  /// **'动态压限器'**
+  /// **'动态压缩器'**
   String get compTitle;
 
   /// No description provided for @compHint.
@@ -6280,8 +7084,20 @@ abstract class AppLocalizations {
   /// No description provided for @compTimeconstant.
   ///
   /// In zh, this message translates to:
-  /// **'响应时常数'**
+  /// **'响应/恢复时间'**
   String get compTimeconstant;
+
+  /// No description provided for @compExpert.
+  ///
+  /// In zh, this message translates to:
+  /// **'Expert / 引擎分析'**
+  String get compExpert;
+
+  /// No description provided for @compQuickHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。'**
+  String get compQuickHint;
 
   /// No description provided for @compGranularity.
   ///
@@ -6406,8 +7222,14 @@ abstract class AppLocalizations {
   /// No description provided for @compMultibandFineTune.
   ///
   /// In zh, this message translates to:
-  /// **'多段微调'**
+  /// **'频带权重（频谱压缩）'**
   String get compMultibandFineTune;
+
+  /// No description provided for @compBandEffectiveRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'每段有效比率 {minRatio}:1 – {maxRatio}:1（全局 {ratio}:1 × 各段权重）'**
+  String compBandEffectiveRange(String minRatio, String maxRatio, String ratio);
 
   /// No description provided for @compFreeFrequency.
   ///
@@ -6922,7 +7744,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpExpandEditor.
   ///
   /// In zh, this message translates to:
-  /// **'展开'**
+  /// **'全屏编辑'**
   String get lpExpandEditor;
 
   /// No description provided for @lpCollapseEditor.
@@ -6982,7 +7804,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpMcApoUnsupported.
   ///
   /// In zh, this message translates to:
-  /// **'System APO 模式下多声道脚本不可用（脚本代码不入 APO 参数块）'**
+  /// **'System APO 模式下多声道脚本不可用'**
   String get lpMcApoUnsupported;
 
   /// No description provided for @lpMcHint.
@@ -7000,7 +7822,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpBtnUnapplied.
   ///
   /// In zh, this message translates to:
-  /// **'未应用'**
+  /// **'应用'**
   String get lpBtnUnapplied;
 
   /// No description provided for @lpBtnCompile.
@@ -7120,7 +7942,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpLibDialogTitle.
   ///
   /// In zh, this message translates to:
-  /// **'EEL2 脚本库与外部目录管理'**
+  /// **'EEL2 脚本库'**
   String get lpLibDialogTitle;
 
   /// No description provided for @lpLibOpenInExplorer.
@@ -7138,7 +7960,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpLibSaveCurrent.
   ///
   /// In zh, this message translates to:
-  /// **'保存当前脚本到库'**
+  /// **'保存当前'**
   String get lpLibSaveCurrent;
 
   /// No description provided for @lpSlidersCollapse.
@@ -7156,19 +7978,19 @@ abstract class AppLocalizations {
   /// No description provided for @lpTabScriptSliders.
   ///
   /// In zh, this message translates to:
-  /// **'参数'**
+  /// **'脚本参数'**
   String get lpTabScriptSliders;
 
   /// No description provided for @lpTabInputChannels.
   ///
   /// In zh, this message translates to:
-  /// **'输入'**
+  /// **'输入声道'**
   String get lpTabInputChannels;
 
   /// No description provided for @lpTabOutputChannels.
   ///
   /// In zh, this message translates to:
-  /// **'输出'**
+  /// **'输出声道'**
   String get lpTabOutputChannels;
 
   /// No description provided for @lpInputTrimHint.
@@ -7243,6 +8065,90 @@ abstract class AppLocalizations {
   /// **'纯前级增益模式 (无滤波器)'**
   String get lpApoNoFiltersPreampOnly;
 
+  /// No description provided for @lpApoUnsupportedDirectiveTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现不受支持的指令'**
+  String get lpApoUnsupportedDirectiveTitle;
+
+  /// No description provided for @lpApoUnsupportedDirectiveHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Device: / Include: / Copy 的限定词在此无法求值，请选择处理方式：'**
+  String get lpApoUnsupportedDirectiveHint;
+
+  /// No description provided for @lpApoPolicyDropAfter.
+  ///
+  /// In zh, this message translates to:
+  /// **'丢弃之后内容'**
+  String get lpApoPolicyDropAfter;
+
+  /// No description provided for @lpApoPolicyDropScope.
+  ///
+  /// In zh, this message translates to:
+  /// **'丢弃作用域内容'**
+  String get lpApoPolicyDropScope;
+
+  /// No description provided for @lpApoPolicyIgnore.
+  ///
+  /// In zh, this message translates to:
+  /// **'无视限定词，继续导入'**
+  String get lpApoPolicyIgnore;
+
+  /// No description provided for @lpApoPolicyDropAfterHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'从第一条不受支持指令起，到文件末尾全部不导入'**
+  String get lpApoPolicyDropAfterHint;
+
+  /// No description provided for @lpApoPolicyDropScopeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'只丢弃该指令自身作用域内的内容'**
+  String get lpApoPolicyDropScopeHint;
+
+  /// No description provided for @lpApoPolicyIgnoreHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'忽略该限定词，后续内容照常导入'**
+  String get lpApoPolicyIgnoreHint;
+
+  /// No description provided for @lpApoDroppedSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'将跳过第 {range} 行'**
+  String lpApoDroppedSummary(String range);
+
+  /// No description provided for @lpApoTargetMultichannel.
+  ///
+  /// In zh, this message translates to:
+  /// **'多声道脚本（liveprog.mc）'**
+  String get lpApoTargetMultichannel;
+
+  /// No description provided for @lpApoTargetStereo.
+  ///
+  /// In zh, this message translates to:
+  /// **'立体声脚本'**
+  String get lpApoTargetStereo;
+
+  /// No description provided for @lpApoMultichannelDetectedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到多声道配置，将生成多声道脚本（liveprog.mc）'**
+  String get lpApoMultichannelDetectedHint;
+
+  /// No description provided for @lpApoOutOfRangeNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'已拒收 {count} 行数值超限内容（第 {lines} 行）'**
+  String lpApoOutOfRangeNotice(int count, String lines);
+
+  /// No description provided for @lpApoMcUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模式不支持多声道脚本，无法导入该配置'**
+  String get lpApoMcUnsupported;
+
   /// No description provided for @plugScanDirsSelectAll.
   ///
   /// In zh, this message translates to:
@@ -7300,7 +8206,7 @@ abstract class AppLocalizations {
   /// No description provided for @pluginProbeTimeoutBody.
   ///
   /// In zh, this message translates to:
-  /// **'该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（可能让宿主失去响应，但不影响其他插件）'**
+  /// **'该插件在 3 秒内没有返回信息，可能初始化卡住了。仍要尝试加载吗？（共享插件宿主可能失去响应，其上已挂的其他插件可能被旁路）'**
   String get pluginProbeTimeoutBody;
 
   /// No description provided for @pluginProbeTimeoutRetry.
@@ -7338,6 +8244,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'已覆盖同名预设「{name}」'**
   String presetOverwritten(String name);
+
+  /// No description provided for @presetSavedAs.
+  ///
+  /// In zh, this message translates to:
+  /// **'已保存为「{name}」（与出厂预设同名，已自动改名）'**
+  String presetSavedAs(Object name);
+
+  /// No description provided for @presetPartialApplied.
+  ///
+  /// In zh, this message translates to:
+  /// **'预设「{name}」仅部分应用：当前模式下不支持的效果未改动'**
+  String presetPartialApplied(Object name);
 
   /// No description provided for @plug32BitBadge.
   ///
@@ -7788,6 +8706,1812 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'下一个预设'**
   String get visualizerNextPreset;
+
+  /// No description provided for @libShellSectionDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'目录'**
+  String get libShellSectionDir;
+
+  /// No description provided for @libShellSectionItems.
+  ///
+  /// In zh, this message translates to:
+  /// **'列表'**
+  String get libShellSectionItems;
+
+  /// No description provided for @libShellImportDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入目录'**
+  String get libShellImportDir;
+
+  /// No description provided for @libShellNoDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未配置目录'**
+  String get libShellNoDir;
+
+  /// No description provided for @libShellNoEntry.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有可用的资源'**
+  String get libShellNoEntry;
+
+  /// No description provided for @libShellNoMatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有匹配的资源'**
+  String get libShellNoMatch;
+
+  /// No description provided for @libShellSearchHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'搜索'**
+  String get libShellSearchHint;
+
+  /// No description provided for @libShellRemoveDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除该目录'**
+  String get libShellRemoveDir;
+
+  /// No description provided for @libShellOpenDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'在文件管理器中浏览'**
+  String get libShellOpenDir;
+
+  /// No description provided for @libShellDirInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'目录不存在或已失效'**
+  String get libShellDirInvalid;
+
+  /// No description provided for @libShellDirAlreadyAdded.
+  ///
+  /// In zh, this message translates to:
+  /// **'该目录已在列表中'**
+  String get libShellDirAlreadyAdded;
+
+  /// No description provided for @libShellBuiltinTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置'**
+  String get libShellBuiltinTag;
+
+  /// No description provided for @libShellUserTag.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户'**
+  String get libShellUserTag;
+
+  /// No description provided for @libShellSourceBuiltin.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置'**
+  String get libShellSourceBuiltin;
+
+  /// No description provided for @libShellSourceUser.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户'**
+  String get libShellSourceUser;
+
+  /// No description provided for @libShellSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'{n} 个超限或损坏的文件已跳过'**
+  String libShellSkipped(int n);
+
+  /// No description provided for @libShellAddDirTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入目录'**
+  String get libShellAddDirTitle;
+
+  /// No description provided for @libResKindDdc.
+  ///
+  /// In zh, this message translates to:
+  /// **'VDC 滤波器'**
+  String get libResKindDdc;
+
+  /// No description provided for @libResKindIr.
+  ///
+  /// In zh, this message translates to:
+  /// **'脉冲响应 (IR)'**
+  String get libResKindIr;
+
+  /// No description provided for @libResKindGeneric.
+  ///
+  /// In zh, this message translates to:
+  /// **'资源库'**
+  String get libResKindGeneric;
+
+  /// No description provided for @lpLibUserDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'外部目录'**
+  String get lpLibUserDir;
+
+  /// No description provided for @lpLibLocalDir.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地库'**
+  String get lpLibLocalDir;
+
+  /// No description provided for @noticeEngineNotReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎尚未就绪，稍候再试'**
+  String get noticeEngineNotReady;
+
+  /// No description provided for @noticeExclusiveUnavailableVolume.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占不可用：媒体音量为 0，或通知/闹钟流均被系统静音。请确认媒体音量>0、关闭静音/振动后重试'**
+  String get noticeExclusiveUnavailableVolume;
+
+  /// No description provided for @noticeExclusiveStartedAlarm.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始独占处理（通知流受 DND/静音限制，处理音走闹钟流）'**
+  String get noticeExclusiveStartedAlarm;
+
+  /// No description provided for @noticeExclusiveStarted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始独占处理系统音频'**
+  String get noticeExclusiveStarted;
+
+  /// No description provided for @noticeCaptureSelectedApps.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始处理选中应用（Shizuku）'**
+  String get noticeCaptureSelectedApps;
+
+  /// No description provided for @noticeCaptureSystemAudio.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开始处理系统音频'**
+  String get noticeCaptureSystemAudio;
+
+  /// No description provided for @noticeCapturePermissionDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'未授予捕获权限，保持旁路'**
+  String get noticeCapturePermissionDenied;
+
+  /// No description provided for @noticeCaptureStartFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法开始捕获：{error}'**
+  String noticeCaptureStartFailed(String error);
+
+  /// No description provided for @noticeSystemProcessingStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止系统级处理，恢复原声'**
+  String get noticeSystemProcessingStopped;
+
+  /// No description provided for @noticeRootClassicAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'已接管系统全局音频（Root 经典模式）'**
+  String get noticeRootClassicAttached;
+
+  /// No description provided for @noticeEnhancedOnAllApps.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强模式已开启：未设置名单，将处理全部应用；勾选应用可只处理名单内'**
+  String get noticeEnhancedOnAllApps;
+
+  /// No description provided for @noticeEnhancedOnWaiting.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强模式已开启：等待名单内应用播放'**
+  String get noticeEnhancedOnWaiting;
+
+  /// No description provided for @noticeEnhancedStillRunning.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强模式仍在运行（守护进程）'**
+  String get noticeEnhancedStillRunning;
+
+  /// No description provided for @noticeEnhancedSessionsJoined.
+  ///
+  /// In zh, this message translates to:
+  /// **'增强模式：已接入 {n} 个应用会话'**
+  String noticeEnhancedSessionsJoined(int n);
+
+  /// No description provided for @noticeSessionListFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'获取会话列表失败（su 无响应）'**
+  String get noticeSessionListFailed;
+
+  /// No description provided for @noticeModeRootMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 Root 授权：请先在 Root 管理器中允许 AuraDSP 获得 su'**
+  String get noticeModeRootMissing;
+
+  /// No description provided for @noticeModeModuleMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到系统效果模块：请安装 AuraDSP Engine（Magisk / KSU）模块'**
+  String get noticeModeModuleMissing;
+
+  /// No description provided for @noticeModeShizukuMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 未就绪，Shizuku 模式不可用'**
+  String get noticeModeShizukuMissing;
+
+  /// No description provided for @noticeRootEffectDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统拒绝了效果挂载请求，保持原声'**
+  String get noticeRootEffectDenied;
+
+  /// No description provided for @noticeRootEffectUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前系统不支持该效果挂载方式，保持原声'**
+  String get noticeRootEffectUnsupported;
+
+  /// No description provided for @noticeRootEffectFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法挂载系统效果（{code}），保持原声'**
+  String noticeRootEffectFailed(String code);
+
+  /// No description provided for @noticeCaptureProjectionStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统已撤销捕获，处理已停止'**
+  String get noticeCaptureProjectionStopped;
+
+  /// No description provided for @noticeCaptureMicDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'未授予录音权限，无法捕获系统音频'**
+  String get noticeCaptureMicDenied;
+
+  /// No description provided for @noticeCaptureUnsupportedApi.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统版本过低，不支持应用内捕获（需 Android 10 及以上）'**
+  String get noticeCaptureUnsupportedApi;
+
+  /// No description provided for @noticeCaptureBadArgs.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获参数异常，已中止'**
+  String get noticeCaptureBadArgs;
+
+  /// No description provided for @noticeExclusiveMuteFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占失败：无法压零媒体音量，已停止（避免双重音频）'**
+  String get noticeExclusiveMuteFailed;
+
+  /// No description provided for @noticeExclusiveUnavailableMuted.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占不可用（通知/闹钟流被系统静音），已停止以避免双重音频'**
+  String get noticeExclusiveUnavailableMuted;
+
+  /// No description provided for @noticeExclusiveLost.
+  ///
+  /// In zh, this message translates to:
+  /// **'独占已失效（输出流被系统静音），已停止处理并恢复原声（避免双重音频）'**
+  String get noticeExclusiveLost;
+
+  /// No description provided for @noticeCaptureEngineChannels.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎声道数不是立体声（{code}），无法接入捕获'**
+  String noticeCaptureEngineChannels(String code);
+
+  /// No description provided for @noticeCaptureAudioDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法打开系统音频设备：{code}'**
+  String noticeCaptureAudioDevice(String code);
+
+  /// No description provided for @noticeCapturePumpFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频泵异常，已停止：{code}'**
+  String noticeCapturePumpFailed(String code);
+
+  /// No description provided for @noticeCaptureFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获失败：{code}'**
+  String noticeCaptureFailed(String code);
+
+  /// No description provided for @noticeSystemFxStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止系统全局效果，恢复原声'**
+  String get noticeSystemFxStopped;
+
+  /// No description provided for @noticeSystemFxStoppedIgnored.
+  ///
+  /// In zh, this message translates to:
+  /// **'已停止系统全局效果（释放异常已忽略）'**
+  String get noticeSystemFxStoppedIgnored;
+
+  /// No description provided for @noticeSystemFxNeedsApi28.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式不可用：需要 Android 9（API 28）及以上'**
+  String get noticeSystemFxNeedsApi28;
+
+  /// No description provided for @noticeSystemFxEnabled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已启用系统全局效果（就地处理，无双重音频）。仅均衡/低音/压限/限制器生效；与 Poweramp EQ、Wavelet 等全局效果应用互斥'**
+  String get noticeSystemFxEnabled;
+
+  /// No description provided for @noticeSystemFxAttachFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法挂载系统全局效果：{error}'**
+  String noticeSystemFxAttachFailed(String error);
+
+  /// No description provided for @noticeSystemFxLost.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局效果已失效：{error}'**
+  String noticeSystemFxLost(String error);
+
+  /// No description provided for @noticeSystemFxUnknownError.
+  ///
+  /// In zh, this message translates to:
+  /// **'未知错误'**
+  String get noticeSystemFxUnknownError;
+
+  /// No description provided for @noticeSystemFxUnsupportedApi.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统版本过低（需 Android 9+）'**
+  String get noticeSystemFxUnsupportedApi;
+
+  /// No description provided for @noticeSystemFxNoControl.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统未授予效果控制权（可能被其他效果应用占用）'**
+  String get noticeSystemFxNoControl;
+
+  /// No description provided for @noticeSystemFxConfigInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数配置被系统拒绝：{code}'**
+  String noticeSystemFxConfigInvalid(String code);
+
+  /// No description provided for @noticeSystemFxPermission.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统拒绝挂载（该机型不允许普通应用挂全局效果）'**
+  String get noticeSystemFxPermission;
+
+  /// No description provided for @noticeShizukuGranted.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 已授权'**
+  String get noticeShizukuGranted;
+
+  /// No description provided for @noticeShizukuDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 授权未通过，Shizuku 模式不可用'**
+  String get noticeShizukuDenied;
+
+  /// No description provided for @noticeExclusiveFallbackShizuku.
+  ///
+  /// In zh, this message translates to:
+  /// **'Shizuku 未就绪，已按普通 Rootless 处理全部应用'**
+  String get noticeExclusiveFallbackShizuku;
+
+  /// No description provided for @noticeApoFileEffectsOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'已进入 System APO 模式：卷积混响与 DDC 依赖外部文件、此模式下无法加载，已自动关闭'**
+  String get noticeApoFileEffectsOff;
+
+  /// No description provided for @noticeApoDetachBeforeSwitchFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换模式前卸载 System APO 失败，已保持 System APO 模式'**
+  String get noticeApoDetachBeforeSwitchFailed;
+
+  /// No description provided for @noticeApoDetachBeforeSwitchFailedDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换模式前卸载 System APO 失败，已保持 System APO 模式：{error}'**
+  String noticeApoDetachBeforeSwitchFailedDetail(String error);
+
+  /// No description provided for @noticeMonitorOverlapBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'监听设备与输入设备重叠，已阻止镜像以防啸叫自激'**
+  String get noticeMonitorOverlapBlocked;
+
+  /// No description provided for @noticeVaioMissingOutput.
+  ///
+  /// In zh, this message translates to:
+  /// **'未检测到 AuraVAIO 虚拟声卡端点，无法以 VAIO 输出，请确认驱动已安装'**
+  String get noticeVaioMissingOutput;
+
+  /// No description provided for @noticeSameEndpointBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入与输出为同一端点，回录会自激啸叫，已阻止启动捕获链'**
+  String get noticeSameEndpointBlocked;
+
+  /// No description provided for @noticeSameEndpointStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入与输出为同一端点，回录会自激啸叫，已停止捕获链'**
+  String get noticeSameEndpointStopped;
+
+  /// No description provided for @noticeDefaultDeviceSameEndpoint.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统默认设备已变更，输入与输出变为同一端点，已停止捕获链以防自激'**
+  String get noticeDefaultDeviceSameEndpoint;
+
+  /// No description provided for @noticeRemovedDevicesReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'已移除的设备（{names}）已自动改回默认设备'**
+  String noticeRemovedDevicesReset(String names);
+
+  /// No description provided for @noticeVaioDriverRestart.
+  ///
+  /// In zh, this message translates to:
+  /// **'AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效'**
+  String get noticeVaioDriverRestart;
+
+  /// No description provided for @noticeApoAutoAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 已自动附加到上次使用的设备'**
+  String get noticeApoAutoAttached;
+
+  /// No description provided for @noticeApoAutoAttachIncomplete.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 自动附加未完成，请在设置页手动附加'**
+  String get noticeApoAutoAttachIncomplete;
+
+  /// No description provided for @noticeApoEndpointFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'所选 APO 端点已消失，已回落到已附加端点「{name}」'**
+  String noticeApoEndpointFallback(String name);
+
+  /// No description provided for @noticeApoAllAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'所勾选端点均已附加'**
+  String get noticeApoAllAttached;
+
+  /// No description provided for @noticeApoAttachedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已附加 {n} 个端点'**
+  String noticeApoAttachedCount(int n);
+
+  /// No description provided for @noticeApoAttachSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键附加完成：成功 {ok} 个，失败 {fail} 个'**
+  String noticeApoAttachSummary(int ok, int fail);
+
+  /// No description provided for @noticeApoAttachSummaryShort.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键附加：成功 {ok} 个，失败 {fail} 个'**
+  String noticeApoAttachSummaryShort(int ok, int fail);
+
+  /// No description provided for @noticeApoNoCrossedToDetach.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有标叉的端点可卸载：先把要卸载的已附加端点点成叉'**
+  String get noticeApoNoCrossedToDetach;
+
+  /// No description provided for @noticeApoDetachedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已卸载 {n} 个端点'**
+  String noticeApoDetachedCount(int n);
+
+  /// No description provided for @noticeApoDetachSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'一键卸载完成：成功 {ok} 个，失败 {fail} 个'**
+  String noticeApoDetachSummary(int ok, int fail);
+
+  /// No description provided for @noticeApoToolMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到 apo_config.exe 驱动管理工具'**
+  String get noticeApoToolMissing;
+
+  /// No description provided for @noticeApoStatusQueryFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'APO 状态查询失败（脚本无有效输出）'**
+  String get noticeApoStatusQueryFailed;
+
+  /// No description provided for @noticeApoSelectEndpointFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先选择需要附加的音频端点'**
+  String get noticeApoSelectEndpointFirst;
+
+  /// No description provided for @noticeApoAttachException.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 附加异常: {error}'**
+  String noticeApoAttachException(String error);
+
+  /// No description provided for @noticeApoDetachException.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 卸载异常: {error}'**
+  String noticeApoDetachException(String error);
+
+  /// No description provided for @noticeLiveProgUnsupportedSystemFx.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式不支持 LiveProg，已保持关闭'**
+  String get noticeLiveProgUnsupportedSystemFx;
+
+  /// No description provided for @noticeLiveProgMcUnsupportedSystemFx.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式不支持多声道 LiveProg，已保持关闭'**
+  String get noticeLiveProgMcUnsupportedSystemFx;
+
+  /// No description provided for @noticeFileEffectUnavailableApo.
+  ///
+  /// In zh, this message translates to:
+  /// **'该效果依赖外部文件（卷积 IR / DDC 文件），在 System APO 模式下不可用'**
+  String get noticeFileEffectUnavailableApo;
+
+  /// No description provided for @noticeEngineRestarted.
+  ///
+  /// In zh, this message translates to:
+  /// **'引擎已重启，系统音频处理已停止，请重新开启'**
+  String get noticeEngineRestarted;
+
+  /// No description provided for @noticeAsioTestSignalInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 链路下测试信号无效：输入或输出经 ASIO 时不接受软件注入'**
+  String get noticeAsioTestSignalInvalid;
+
+  /// No description provided for @noticeAndroidPreviewFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'Android 试听启动失败：{error}'**
+  String noticeAndroidPreviewFailed(String error);
+
+  /// No description provided for @noticeVaioGuardSkipped.
+  ///
+  /// In zh, this message translates to:
+  /// **'上次会话在 VAIO 桥运行期间异常结束，本次已跳过 VAIO 桥自动启动以防崩溃循环；如需使用，请手动重新选择 VAIO 模式。'**
+  String get noticeVaioGuardSkipped;
+
+  /// No description provided for @noticeApoFileTransitFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 文件效果中转失败：{error}'**
+  String noticeApoFileTransitFailed(String error);
+
+  /// No description provided for @noticeApoTelemetryAbsent.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 已附加，但引擎遥测持续缺席：若正在播放仍无音效处理，请重新附加或检查驱动（设置页 APO 面板）'**
+  String get noticeApoTelemetryAbsent;
+
+  /// No description provided for @noticeApoEngineFaultPassthrough.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 引擎故障，已自动退回直通（当前无音频处理）'**
+  String get noticeApoEngineFaultPassthrough;
+
+  /// No description provided for @noticeApoEngineLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 引擎加载失败（阶段 {stage}，错误 {error}），当前无音频处理'**
+  String noticeApoEngineLoadFailed(int stage, int error);
+
+  /// No description provided for @noticeApoFileEffectLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO 文件效果加载失败：{error}'**
+  String noticeApoFileEffectLoadFailed(String error);
+
+  /// No description provided for @noticeApoWorkerStuck.
+  ///
+  /// In zh, this message translates to:
+  /// **'System APO worker 未及时退出，资源已保留等待安全清理'**
+  String get noticeApoWorkerStuck;
+
+  /// No description provided for @noticeAsioBridgeStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 桥已停止：{note}'**
+  String noticeAsioBridgeStopped(String note);
+
+  /// No description provided for @noticeAsioBridgeStartFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 桥启动失败：{note}'**
+  String noticeAsioBridgeStartFailed(String note);
+
+  /// No description provided for @noticeVaioBridgeStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'VAIO 桥已停止：{note}'**
+  String noticeVaioBridgeStopped(String note);
+
+  /// No description provided for @noticeVaioBridgeStartFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'VAIO 桥启动失败：{note}'**
+  String noticeVaioBridgeStartFailed(String note);
+
+  /// No description provided for @noticeCaptureInterrupted.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频捕获中断（设备断开或被占用），捕获链已停止'**
+  String get noticeCaptureInterrupted;
+
+  /// No description provided for @noticeCaptureRateMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出设备拒绝以当前引擎采样率运行，捕获链未启动'**
+  String get noticeCaptureRateMismatch;
+
+  /// No description provided for @noticeOutputOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出设备打开失败，捕获链未启动'**
+  String get noticeOutputOpenFailed;
+
+  /// No description provided for @noticeCaptureDeviceOpenFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'捕获设备打开失败，捕获链未启动'**
+  String get noticeCaptureDeviceOpenFailed;
+
+  /// No description provided for @noticePdcAutoOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件延迟补偿（PDC）已自动关闭：延迟线分配失败'**
+  String get noticePdcAutoOff;
+
+  /// No description provided for @noticePluginFaultBypassed.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件故障（槽 {slot}：{category}），已自动旁路；点击该槽的旁路可重试加载'**
+  String noticePluginFaultBypassed(int slot, String category);
+
+  /// No description provided for @noticeIsolatedEditorFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'隔离编辑器打开失败（槽 {slot}）：状态同步失败，参数未改动；请重试或关闭其它编辑器后重开'**
+  String noticeIsolatedEditorFailed(int slot);
+
+  /// No description provided for @noticePluginStateTooLargeApo.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件状态超过 512KB 上限，未能同步到 System APO'**
+  String get noticePluginStateTooLargeApo;
+
+  /// No description provided for @noticePluginPresetSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件预设保存失败（槽 {slot}）'**
+  String noticePluginPresetSaveFailed(int slot);
+
+  /// No description provided for @noticePluginPresetLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件预设加载失败（槽 {slot}）'**
+  String noticePluginPresetLoadFailed(int slot);
+
+  /// No description provided for @noticeOutputDeviceRecovering.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出设备失效，正在尝试自动恢复…'**
+  String get noticeOutputDeviceRecovering;
+
+  /// No description provided for @noticeOutputDeviceRecovered.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出设备已恢复'**
+  String get noticeOutputDeviceRecovered;
+
+  /// No description provided for @noticeAsioParamsTruncated.
+  ///
+  /// In zh, this message translates to:
+  /// **'ASIO 参数超限：{n} 项未下发到 DAW，请减少 Liveprog 滑块'**
+  String noticeAsioParamsTruncated(int n);
+
+  /// No description provided for @noticePluginOpTimeout.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件操作超时未回执，槽位已解锁，可重试。'**
+  String get noticePluginOpTimeout;
+
+  /// No description provided for @noticePluginQuarantineBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 此前挂载曾引发异常崩溃，已被安全隔离保护。再次点击「载入」将强制尝试一次（可能再次崩溃）。'**
+  String noticePluginQuarantineBlocked(String name);
+
+  /// No description provided for @noticePluginIncompatible.
+  ///
+  /// In zh, this message translates to:
+  /// **'{name} 与当前 AuraDSP 版本不兼容，无法加载。'**
+  String noticePluginIncompatible(String name);
+
+  /// No description provided for @noticePluginProbeCrashQuarantine.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件在挂载前检测中导致宿主崩溃（{error}），已加入隔离名单。再次点击「载入」将强制尝试一次（可能再次崩溃）。'**
+  String noticePluginProbeCrashQuarantine(String error);
+
+  /// No description provided for @noticePluginPackageExpanded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已展开「{name}」：包内 {n} 个插件，本次加载第一个。'**
+  String noticePluginPackageExpanded(String name, int n);
+
+  /// No description provided for @noticePluginCrashQuarantined.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到插件上次在挂载时发生崩溃，已自动加入隔离名单以防再次闪退。'**
+  String get noticePluginCrashQuarantined;
+
+  /// No description provided for @noticePluginEditorCrashQuarantined.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到 {n} 个插件上次在打开编辑器后崩溃，已记录到隔离名单；它们仍可加载，关闭时将使用安全 teardown。'**
+  String noticePluginEditorCrashQuarantined(int n);
+
+  /// No description provided for @noticePluginUnloadCrashQuarantined.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到 {n} 个插件上次在卸载时导致崩溃，已记录到隔离名单；它们仍可加载，卸载时将跳过其自身 teardown。'**
+  String noticePluginUnloadCrashQuarantined(int n);
+
+  /// No description provided for @noticePluginFileMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件文件不存在或已被移动：{name}。请重新扫描插件，或在「自定义检索目录」中重新添加其所在位置。'**
+  String noticePluginFileMissing(String name);
+
+  /// No description provided for @noticePluginLoadFailedDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件加载失败：{name}。文件存在但引擎无法完成初始化，可能是格式不兼容、位数不符或文件已损坏。'**
+  String noticePluginLoadFailedDetail(String name);
+
+  /// No description provided for @noticePluginScanAborted.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫描中断：有插件在读取元数据时无响应（已超时跳过），已保留上次扫描结果。可取消「深度遍历」后重试。'**
+  String get noticePluginScanAborted;
+
+  /// No description provided for @noticePluginFaultNotFound.
+  ///
+  /// In zh, this message translates to:
+  /// **'找不到插件文件'**
+  String get noticePluginFaultNotFound;
+
+  /// No description provided for @noticePluginFaultUnreadable.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件文件不可读'**
+  String get noticePluginFaultUnreadable;
+
+  /// No description provided for @noticePluginFaultArchMismatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件架构不匹配'**
+  String get noticePluginFaultArchMismatch;
+
+  /// No description provided for @noticePluginFaultInitCrash.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件初始化崩溃'**
+  String get noticePluginFaultInitCrash;
+
+  /// No description provided for @noticePluginFaultProcessCrash.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件处理崩溃'**
+  String get noticePluginFaultProcessCrash;
+
+  /// No description provided for @noticePluginFaultEntryMissing.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件入口缺失'**
+  String get noticePluginFaultEntryMissing;
+
+  /// No description provided for @noticePluginFaultLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'插件加载失败'**
+  String get noticePluginFaultLoadFailed;
+
+  /// No description provided for @noticeAudioEndpointFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频端点 ({suffix})'**
+  String noticeAudioEndpointFallback(String suffix);
+
+  /// No description provided for @noticeDdcLoaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加载校准文件'**
+  String get noticeDdcLoaded;
+
+  /// No description provided for @libShellRemoveDirConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除该目录？'**
+  String get libShellRemoveDirConfirmTitle;
+
+  /// No description provided for @libShellRemoveDirConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'只是从列表中移除，不会删除磁盘上的文件。'**
+  String get libShellRemoveDirConfirmBody;
+
+  /// No description provided for @libRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除'**
+  String get libRemove;
+
+  /// No description provided for @libResetAllConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前页签的全部数值将恢复默认值。'**
+  String get libResetAllConfirmBody;
+
+  /// No description provided for @libUndo.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销'**
+  String get libUndo;
+
+  /// No description provided for @libReplacedCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'已替换 {n} 处'**
+  String libReplacedCount(int n);
+
+  /// No description provided for @libSnippetInserted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已插入代码片段'**
+  String get libSnippetInserted;
+
+  /// No description provided for @libEditorFontSmaller.
+  ///
+  /// In zh, this message translates to:
+  /// **'减小字号'**
+  String get libEditorFontSmaller;
+
+  /// No description provided for @libEditorFontBigger.
+  ///
+  /// In zh, this message translates to:
+  /// **'增大字号'**
+  String get libEditorFontBigger;
+
+  /// No description provided for @libLnCol.
+  ///
+  /// In zh, this message translates to:
+  /// **'[{line}, {col}]'**
+  String libLnCol(int line, int col);
+
+  /// No description provided for @libSliderValueInput.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入数值'**
+  String get libSliderValueInput;
+
+  /// No description provided for @libSliderValueRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围 {min} – {max}'**
+  String libSliderValueRange(String min, String max);
+
+  /// No description provided for @libConsoleCleared.
+  ///
+  /// In zh, this message translates to:
+  /// **'输出已清空。'**
+  String get libConsoleCleared;
+
+  /// No description provided for @libConsoleErrorExit.
+  ///
+  /// In zh, this message translates to:
+  /// **'[错误] 退出码：{code}'**
+  String libConsoleErrorExit(int code);
+
+  /// No description provided for @libConsoleOk.
+  ///
+  /// In zh, this message translates to:
+  /// **'[正常] 脚本编译成功，实时音频流就绪。'**
+  String get libConsoleOk;
+
+  /// No description provided for @libConsoleSlidersBound.
+  ///
+  /// In zh, this message translates to:
+  /// **'已绑定滑块：{list}'**
+  String libConsoleSlidersBound(String list);
+
+  /// No description provided for @libDspFault.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSP 故障'**
+  String get libDspFault;
+
+  /// No description provided for @libDspBypass.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSP 旁路'**
+  String get libDspBypass;
+
+  /// No description provided for @libDspActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSP 处理中'**
+  String get libDspActive;
+
+  /// No description provided for @libDspStandby.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSP 待机'**
+  String get libDspStandby;
+
+  /// No description provided for @libPdcLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'PDC'**
+  String get libPdcLabel;
+
+  /// No description provided for @libLatProbing.
+  ///
+  /// In zh, this message translates to:
+  /// **'↻ 测定中'**
+  String get libLatProbing;
+
+  /// No description provided for @libLatZeroTip.
+  ///
+  /// In zh, this message translates to:
+  /// **'零算法延迟（直通 / 实时）'**
+  String get libLatZeroTip;
+
+  /// No description provided for @libShellCommonGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'根目录'**
+  String get libShellCommonGroup;
+
+  /// No description provided for @libShellSaveNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'my-script'**
+  String get libShellSaveNameHint;
+
+  /// No description provided for @libShellLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'列表加载失败'**
+  String get libShellLoadFailed;
+
+  /// No description provided for @libRetry.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试'**
+  String get libRetry;
+
+  /// No description provided for @libClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空'**
+  String get libClear;
+
+  /// No description provided for @libApoExample.
+  ///
+  /// In zh, this message translates to:
+  /// **'示例'**
+  String get libApoExample;
+
+  /// No description provided for @libEditorExpandHeight.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开编辑区'**
+  String get libEditorExpandHeight;
+
+  /// No description provided for @libManualCatLanguage.
+  ///
+  /// In zh, this message translates to:
+  /// **'语言结构与段指令'**
+  String get libManualCatLanguage;
+
+  /// No description provided for @libManualCatRegisters.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频流寄存器与常量'**
+  String get libManualCatRegisters;
+
+  /// No description provided for @libManualCatMath.
+  ///
+  /// In zh, this message translates to:
+  /// **'初等数学与高精计算'**
+  String get libManualCatMath;
+
+  /// No description provided for @libManualCatMemory.
+  ///
+  /// In zh, this message translates to:
+  /// **'向量、数组与内存管理'**
+  String get libManualCatMemory;
+
+  /// No description provided for @libManualCatSpectral.
+  ///
+  /// In zh, this message translates to:
+  /// **'傅里叶与频域分析 (FFT/STFT)'**
+  String get libManualCatSpectral;
+
+  /// No description provided for @libManualCatFilter.
+  ///
+  /// In zh, this message translates to:
+  /// **'滤波器与音频 DSP 模块'**
+  String get libManualCatFilter;
+
+  /// No description provided for @libManualCatMatrix.
+  ///
+  /// In zh, this message translates to:
+  /// **'矩阵代数与求解器'**
+  String get libManualCatMatrix;
+
+  /// No description provided for @libManualCatAudioIo.
+  ///
+  /// In zh, this message translates to:
+  /// **'音频文件解码与输出 (I/O)'**
+  String get libManualCatAudioIo;
+
+  /// No description provided for @libManualCatSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'字符串、系统与调试'**
+  String get libManualCatSystem;
+
+  /// No description provided for @libManualEnglishNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'手册正文暂为英文'**
+  String get libManualEnglishNote;
+
+  /// No description provided for @libPathBrowseFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开系统选择器失败，请手动输入路径'**
+  String get libPathBrowseFailed;
+
+  /// No description provided for @libChoiceMustPick.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先做出选择'**
+  String get libChoiceMustPick;
+
+  /// No description provided for @libCompileEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'脚本为空，先写点代码再编译'**
+  String get libCompileEmpty;
+
+  /// No description provided for @libScrollLeft.
+  ///
+  /// In zh, this message translates to:
+  /// **'向左滚动分类'**
+  String get libScrollLeft;
+
+  /// No description provided for @libScrollRight.
+  ///
+  /// In zh, this message translates to:
+  /// **'向右滚动分类'**
+  String get libScrollRight;
+
+  /// No description provided for @libDropdownSelect.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择'**
+  String get libDropdownSelect;
+
+  /// No description provided for @libShellLockedTip.
+  ///
+  /// In zh, this message translates to:
+  /// **'内置只读'**
+  String get libShellLockedTip;
+
+  /// No description provided for @libChannelFL.
+  ///
+  /// In zh, this message translates to:
+  /// **'前左'**
+  String get libChannelFL;
+
+  /// No description provided for @libChannelFR.
+  ///
+  /// In zh, this message translates to:
+  /// **'前右'**
+  String get libChannelFR;
+
+  /// No description provided for @libChannelC.
+  ///
+  /// In zh, this message translates to:
+  /// **'中置'**
+  String get libChannelC;
+
+  /// No description provided for @libChannelLFE.
+  ///
+  /// In zh, this message translates to:
+  /// **'低频效果'**
+  String get libChannelLFE;
+
+  /// No description provided for @libChannelSL.
+  ///
+  /// In zh, this message translates to:
+  /// **'环绕左'**
+  String get libChannelSL;
+
+  /// No description provided for @libChannelSR.
+  ///
+  /// In zh, this message translates to:
+  /// **'环绕右'**
+  String get libChannelSR;
+
+  /// No description provided for @libChannelBL.
+  ///
+  /// In zh, this message translates to:
+  /// **'后左'**
+  String get libChannelBL;
+
+  /// No description provided for @libChannelBR.
+  ///
+  /// In zh, this message translates to:
+  /// **'后右'**
+  String get libChannelBR;
+
+  /// No description provided for @shellPresetOverwriteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'覆盖同名预设？'**
+  String get shellPresetOverwriteTitle;
+
+  /// No description provided for @shellPresetOverwriteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'已存在名为「{name}」的用户预设，保存将覆盖它。是否继续？'**
+  String shellPresetOverwriteBody(String name);
+
+  /// No description provided for @shellPresetOverwriteAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'覆盖'**
+  String get shellPresetOverwriteAction;
+
+  /// No description provided for @shellPresetDiscardTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'放弃已输入的名称？'**
+  String get shellPresetDiscardTitle;
+
+  /// No description provided for @shellPresetDiscardBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存框里还有未保存的预设名称，关闭面板将丢失。是否继续？'**
+  String get shellPresetDiscardBody;
+
+  /// No description provided for @shellPresetDiscardAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'放弃'**
+  String get shellPresetDiscardAction;
+
+  /// No description provided for @shellChainOpenStage.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开该效果'**
+  String get shellChainOpenStage;
+
+  /// No description provided for @shellSpectrumRange.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围'**
+  String get shellSpectrumRange;
+
+  /// No description provided for @shellSpectrumToPolyline.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换至几何折线模式'**
+  String get shellSpectrumToPolyline;
+
+  /// No description provided for @shellSpectrumToSmooth.
+  ///
+  /// In zh, this message translates to:
+  /// **'切换至平滑曲线模式'**
+  String get shellSpectrumToSmooth;
+
+  /// No description provided for @shellChannelAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'全部'**
+  String get shellChannelAll;
+
+  /// No description provided for @shellVbBus.
+  ///
+  /// In zh, this message translates to:
+  /// **'VB 总线:'**
+  String get shellVbBus;
+
+  /// No description provided for @shellPdcLatency.
+  ///
+  /// In zh, this message translates to:
+  /// **'延迟：{value} ms'**
+  String shellPdcLatency(String value);
+
+  /// No description provided for @shellFlowTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'全局信号流顺序'**
+  String get shellFlowTitle;
+
+  /// No description provided for @shellFlowActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 活跃'**
+  String shellFlowActive(int count);
+
+  /// No description provided for @shellFlowPlugins.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 插件'**
+  String shellFlowPlugins(int count);
+
+  /// No description provided for @shellFlowBypassed.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 旁路'**
+  String shellFlowBypassed(int count);
+
+  /// No description provided for @shellFlowCollapse.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起面板'**
+  String get shellFlowCollapse;
+
+  /// No description provided for @shellFlowExpand.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示全景'**
+  String get shellFlowExpand;
+
+  /// No description provided for @shellFlowReset.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count}% 复位'**
+  String shellFlowReset(int count);
+
+  /// No description provided for @shellFlowGestureHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'拖拽平移 · 滚轮缩放 · 双击复位'**
+  String get shellFlowGestureHint;
+
+  /// No description provided for @shellPowerToBypass.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击旁路（当前处理中）'**
+  String get shellPowerToBypass;
+
+  /// No description provided for @shellPowerToStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击开启处理（当前旁路）'**
+  String get shellPowerToStart;
+
+  /// No description provided for @shellChainPinned.
+  ///
+  /// In zh, this message translates to:
+  /// **'位置由引擎固定'**
+  String get shellChainPinned;
+
+  /// No description provided for @fxUndo.
+  ///
+  /// In zh, this message translates to:
+  /// **'撤销'**
+  String get fxUndo;
+
+  /// No description provided for @fxApply.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用'**
+  String get fxApply;
+
+  /// No description provided for @fxValueRangeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'范围 {min} – {max}'**
+  String fxValueRangeHint(String min, String max);
+
+  /// No description provided for @fxSpatialStageTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟 5.0 声场'**
+  String get fxSpatialStageTitle;
+
+  /// No description provided for @fxSpatialWidthRoom.
+  ///
+  /// In zh, this message translates to:
+  /// **'宽度 {w}% · 房间 {r}%'**
+  String fxSpatialWidthRoom(String w, String r);
+
+  /// No description provided for @fxSpatialEqLoudness.
+  ///
+  /// In zh, this message translates to:
+  /// **'静态能量归一'**
+  String get fxSpatialEqLoudness;
+
+  /// No description provided for @fxSpatialOnlyFront.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅 FL/FR'**
+  String get fxSpatialOnlyFront;
+
+  /// No description provided for @fxTubeTransfer.
+  ///
+  /// In zh, this message translates to:
+  /// **'传递曲线：{style}'**
+  String fxTubeTransfer(String style);
+
+  /// No description provided for @fxTubeHarmonic.
+  ///
+  /// In zh, this message translates to:
+  /// **'谐波频谱'**
+  String get fxTubeHarmonic;
+
+  /// No description provided for @fxTubeStyleTriode.
+  ///
+  /// In zh, this message translates to:
+  /// **'三极管'**
+  String get fxTubeStyleTriode;
+
+  /// No description provided for @fxTubeStylePentode.
+  ///
+  /// In zh, this message translates to:
+  /// **'五极管'**
+  String get fxTubeStylePentode;
+
+  /// No description provided for @fxTubeStyleTape.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁带'**
+  String get fxTubeStyleTape;
+
+  /// No description provided for @fxCavityModel.
+  ///
+  /// In zh, this message translates to:
+  /// **'声学腔体模型 · '**
+  String get fxCavityModel;
+
+  /// No description provided for @fxCavityActive.
+  ///
+  /// In zh, this message translates to:
+  /// **'模拟中'**
+  String get fxCavityActive;
+
+  /// No description provided for @fxCavityStandby.
+  ///
+  /// In zh, this message translates to:
+  /// **'待机'**
+  String get fxCavityStandby;
+
+  /// No description provided for @fxCavityHud.
+  ///
+  /// In zh, this message translates to:
+  /// **'RT60 ~{rt}s · 扩散 {diff}% · 阻尼 {damp}%'**
+  String fxCavityHud(String rt, String diff, String damp);
+
+  /// No description provided for @fxCavityHudCompact.
+  ///
+  /// In zh, this message translates to:
+  /// **'RT60 ~{rt}s · 阻尼 {damp}%'**
+  String fxCavityHudCompact(String rt, String damp);
+
+  /// No description provided for @fxCavityRoom.
+  ///
+  /// In zh, this message translates to:
+  /// **'房间 {room}x'**
+  String fxCavityRoom(String room);
+
+  /// No description provided for @fxCavityVol.
+  ///
+  /// In zh, this message translates to:
+  /// **'体积 ~{vol}m³ · 展开 {spread}%'**
+  String fxCavityVol(String vol, String spread);
+
+  /// No description provided for @fxIrLinear.
+  ///
+  /// In zh, this message translates to:
+  /// **'线性'**
+  String get fxIrLinear;
+
+  /// No description provided for @fxIrLogDb.
+  ///
+  /// In zh, this message translates to:
+  /// **'对数 dB'**
+  String get fxIrLogDb;
+
+  /// No description provided for @fxGateLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'门限'**
+  String get fxGateLabel;
+
+  /// No description provided for @fxLimitLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'限制'**
+  String get fxLimitLabel;
+
+  /// No description provided for @fxOn.
+  ///
+  /// In zh, this message translates to:
+  /// **'开'**
+  String get fxOn;
+
+  /// No description provided for @fxOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关'**
+  String get fxOff;
+
+  /// No description provided for @fxAgcState.
+  ///
+  /// In zh, this message translates to:
+  /// **'AGC：{state}'**
+  String fxAgcState(String state);
+
+  /// No description provided for @fxEqFirInterp.
+  ///
+  /// In zh, this message translates to:
+  /// **'FIR · {interp}'**
+  String fxEqFirInterp(String interp);
+
+  /// No description provided for @fxTubeMixComp.
+  ///
+  /// In zh, this message translates to:
+  /// **'混合 {mix}% · 补偿 {comp} dB'**
+  String fxTubeMixComp(String mix, String comp);
+
+  /// No description provided for @fxHqOversampling.
+  ///
+  /// In zh, this message translates to:
+  /// **'2x HQ 过采样'**
+  String get fxHqOversampling;
+
+  /// No description provided for @fxDyneqAttackLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'{band} 起音'**
+  String fxDyneqAttackLabel(String band);
+
+  /// No description provided for @fxDyneqReleaseLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'{band} 释放'**
+  String fxDyneqReleaseLabel(String band);
+
+  /// No description provided for @fxSelectedSuffix.
+  ///
+  /// In zh, this message translates to:
+  /// **'（已选）'**
+  String get fxSelectedSuffix;
+
+  /// No description provided for @fxArbmagCustomHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义曲线在高级区编辑代码'**
+  String get fxArbmagCustomHint;
+
+  /// No description provided for @fxClipboardEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'剪贴板是空的，没有可粘贴的内容'**
+  String get fxClipboardEmpty;
+
+  /// No description provided for @fxSystemFxBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统音效模式下这个效果不可用，设置都留着'**
+  String get fxSystemFxBlocked;
+
+  /// No description provided for @fxCompWeight.
+  ///
+  /// In zh, this message translates to:
+  /// **'权重'**
+  String get fxCompWeight;
+
+  /// No description provided for @fxEqInterpFirOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅 FIR 模式可用'**
+  String get fxEqInterpFirOnly;
+
+  /// No description provided for @fxExciterModeTanh.
+  ///
+  /// In zh, this message translates to:
+  /// **'模式：tanh（固定）'**
+  String get fxExciterModeTanh;
+
+  /// No description provided for @vizResetConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认复位？'**
+  String get vizResetConfirmTitle;
+
+  /// No description provided for @vizResetConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前调谐参数将恢复为出厂默认值，此操作无法撤销。'**
+  String get vizResetConfirmBody;
+
+  /// No description provided for @vizResetFollowGlobalBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前风格的单独设置将被清除，恢复跟随全局设置，此操作无法撤销。'**
+  String get vizResetFollowGlobalBody;
+
+  /// No description provided for @vizLyricsBackToCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'回到当前行'**
+  String get vizLyricsBackToCurrent;
+
+  /// No description provided for @vizMilkdropLooseCategory.
+  ///
+  /// In zh, this message translates to:
+  /// **'直接导入'**
+  String get vizMilkdropLooseCategory;
+
+  /// No description provided for @vizUnknownPreset.
+  ///
+  /// In zh, this message translates to:
+  /// **'未命名预设'**
+  String get vizUnknownPreset;
+
+  /// No description provided for @vizNoLyricsLoaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'尚未载入歌词'**
+  String get vizNoLyricsLoaded;
+
+  /// No description provided for @vizLrcLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个歌词文件没能读出来，换个 .lrc 文件试试'**
+  String get vizLrcLoadFailed;
+
+  /// No description provided for @vizMilkdropImportEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个文件夹里没有找到 .milk 预设'**
+  String get vizMilkdropImportEmpty;
+
+  /// No description provided for @vizNoAudioHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放音乐后这里会动起来；没声音时先检查引擎是否已开启'**
+  String get vizNoAudioHint;
+
+  /// No description provided for @vizDisplayGoStage.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击进入软件全屏'**
+  String get vizDisplayGoStage;
+
+  /// No description provided for @vizDisplayGoImmersive.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击进入仅视效全屏'**
+  String get vizDisplayGoImmersive;
+
+  /// No description provided for @vizDisplayGoRestore.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击回到标准布局'**
+  String get vizDisplayGoRestore;
+
+  /// No description provided for @setUxConfirmResetTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复默认配置？'**
+  String get setUxConfirmResetTitle;
+
+  /// No description provided for @setUxConfirmResetBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'效果参数立即恢复默认；音频模式与设备路由在下次启动生效。当前配置会被覆盖且无法撤销。预设与插件文件不受影响。'**
+  String get setUxConfirmResetBody;
+
+  /// No description provided for @setUxConfirmClearTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除会话记忆？'**
+  String get setUxConfirmClearTitle;
+
+  /// No description provided for @setUxConfirmClearBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'下次启动将使用默认设置，不再恢复上次的会话状态。此操作无法撤销。'**
+  String get setUxConfirmClearBody;
+
+  /// No description provided for @setUxConfirmApoDetachTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'卸载已标记的 APO？'**
+  String get setUxConfirmApoDetachTitle;
+
+  /// No description provided for @setUxConfirmApoDetachBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'带叉标记的端点将卸载系统音效钩子并还原原始驱动配置，之后这些设备不再有全局音效。'**
+  String get setUxConfirmApoDetachBody;
+
+  /// No description provided for @setUxConfirmDriverTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'卸载虚拟声卡驱动？'**
+  String get setUxConfirmDriverTitle;
+
+  /// No description provided for @setUxConfirmDriverBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'卸载后虚拟声卡模式将不可用，需要时可重新安装。接下来还会弹出系统提权确认。'**
+  String get setUxConfirmDriverBody;
+
+  /// No description provided for @setUxConfirmAsioTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'注销 ASIO 驱动？'**
+  String get setUxConfirmAsioTitle;
+
+  /// No description provided for @setUxConfirmAsioBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'注销后宿主软件将看不到 AuraDSP ASIO 设备，需要时可重新注册。接下来还会弹出系统提权确认。'**
+  String get setUxConfirmAsioBody;
+
+  /// No description provided for @setUxConfirmRemoveDirTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移除扫描目录？'**
+  String get setUxConfirmRemoveDirTitle;
+
+  /// No description provided for @setUxConfirmRemoveDirBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将不再扫描 {path} 中的插件。目录本身和里面的文件不会被删除。'**
+  String setUxConfirmRemoveDirBody(String path);
+
+  /// No description provided for @setUxClearSearch.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除搜索'**
+  String get setUxClearSearch;
+
+  /// No description provided for @setUxClose.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get setUxClose;
+
+  /// No description provided for @setUxOk.
+  ///
+  /// In zh, this message translates to:
+  /// **'知道了'**
+  String get setUxOk;
+
+  /// No description provided for @setUxPathCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'路径已复制'**
+  String get setUxPathCopied;
+
+  /// No description provided for @setUxCopyPath.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制路径'**
+  String get setUxCopyPath;
+
+  /// No description provided for @setUxDiagFmtResyncs.
+  ///
+  /// In zh, this message translates to:
+  /// **'格式重同步次数'**
+  String get setUxDiagFmtResyncs;
+
+  /// No description provided for @setUxDiagPhaseResyncs.
+  ///
+  /// In zh, this message translates to:
+  /// **'相位校正次数'**
+  String get setUxDiagPhaseResyncs;
+
+  /// No description provided for @setUxDiagParamsFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数应用失败次数'**
+  String get setUxDiagParamsFailed;
+
+  /// No description provided for @setUxDiagProc.
+  ///
+  /// In zh, this message translates to:
+  /// **'处理调用 {proc} 次 · 输入 {input} · 输出 {output} · 最大差 {diff}'**
+  String setUxDiagProc(String proc, String input, String output, String diff);
+
+  /// No description provided for @setUxApoStateNone.
+  ///
+  /// In zh, this message translates to:
+  /// **'未附加，点按加入待附加'**
+  String get setUxApoStateNone;
+
+  /// No description provided for @setUxApoStateQueued.
+  ///
+  /// In zh, this message translates to:
+  /// **'待附加，点按取消'**
+  String get setUxApoStateQueued;
+
+  /// No description provided for @setUxApoStateAttached.
+  ///
+  /// In zh, this message translates to:
+  /// **'已附加生效，点按标记待卸载'**
+  String get setUxApoStateAttached;
+
+  /// No description provided for @setUxApoStateLocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'已标记待卸载，点按取消标记'**
+  String get setUxApoStateLocked;
+
+  /// No description provided for @setUxModeUnavailableRoot.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模式需要 Root 权限，当前设备未检测到。'**
+  String get setUxModeUnavailableRoot;
+
+  /// No description provided for @setUxModeUnavailableModule.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模式需要先安装配套模块。'**
+  String get setUxModeUnavailableModule;
+
+  /// No description provided for @setUxModeUnavailableShizuku.
+  ///
+  /// In zh, this message translates to:
+  /// **'此模式需要 Shizuku 正在运行并授权。'**
+  String get setUxModeUnavailableShizuku;
 }
 
 class _AppLocalizationsDelegate

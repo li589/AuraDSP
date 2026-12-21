@@ -49,10 +49,12 @@ class RecordingPlan:
         self.final_existed = None
         self.complete_at_check = False
         self.version = None
+        self.signature_mode = "not-forwarded"
 
-    def post_check(self, files, version):
+    def post_check(self, files, version, signature_mode=None):
         self.called = True
         self.version = version
+        self.signature_mode = signature_mode
         self.final_existed = (self.out_root / f"deliver-r{self.round_no}").exists()
         if files:
             staging = files[0].parent
@@ -62,6 +64,13 @@ class RecordingPlan:
                 and (staging / f"SHA256SUMS-r{self.round_no}.txt").is_file()
                 and (staging / f"RELEASE-r{self.round_no}.txt").is_file()
             )
+
+
+class LegacySignaturePlan(RecordingPlan):
+    """未升级的平台测试替身：仍只接受两个位置参数。"""
+
+    def post_check(self, files, version):
+        super().post_check(files, version)
 
 
 class FinalCreatingPlan(RecordingPlan):
@@ -118,6 +127,7 @@ def test_successful_publish_commits_only_after_all_work():
               plan.called and plan.final_existed is False)
         check("materialize/sums/note 均先于 post_check", plan.complete_at_check)
         check("平台自检收到原版本对象", plan.version is version)
+        check("未指定 signature_mode 时默认 None", plan.signature_mode is None)
         check("发布后结果路径全部重定位到正式目录",
               result.files == [final / "artifact.bin"]
               and result.sums == final / "SHA256SUMS-r7.txt"
@@ -125,6 +135,25 @@ def test_successful_publish_commits_only_after_all_work():
         check("现有提交元数据写入说明卡",
               "commit: abc123" in result.note.read_text(encoding="utf-8"))
         check("成功发布后无 staging 残留", staging_dirs(out_root, 7) == [])
+
+
+def test_signature_mode_forwarding_and_legacy_plan_compatibility():
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        out_root = base / "dist"
+        plan = RecordingPlan(out_root, 7)
+        release.publish_delivery(
+            out_root, 7, [make_item(base)], plan,
+            signature_mode="production")
+        check("production signature_mode 转发到 post_check",
+              plan.signature_mode == "production")
+
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        out_root = base / "dist"
+        plan = LegacySignaturePlan(out_root, 7)
+        release.publish_delivery(out_root, 8, [make_item(base)], plan)
+        check("未指定模式时兼容两参数 post_check", plan.called)
 
 
 def test_existing_final_is_never_replaced():
@@ -268,6 +297,7 @@ def main() -> int:
         test_stage_delivery_creates_only_nonce_staging,
         test_failed_post_check_never_publishes_delivery,
         test_successful_publish_commits_only_after_all_work,
+        test_signature_mode_forwarding_and_legacy_plan_compatibility,
         test_existing_final_is_never_replaced,
         test_final_appearing_during_post_check_is_not_replaced,
         test_failed_publish_names_staging_dir,

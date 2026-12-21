@@ -13,6 +13,7 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/liveprog/equalizer_apo_parser.dart';
 import 'package:auradsp_app/core/liveprog/rbj_biquad_generator.dart';
 import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
+import 'package:auradsp_app/features/liveprog/find_replace_bar.dart';
 import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
 import 'package:auradsp_app/features/liveprog/sliders/liveprog_sliders_panel.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
@@ -304,7 +305,36 @@ spl1 = gain * (h2.y1 - h1.y1 + h1.x1);
       expect(sliders[20]!.isHostSlider, isTrue);
     });
 
-    testWidgets('6. LiveprogPage 初始化与重开恢复正在编辑的代码而非默认模板', (tester) async {
+    testWidgets('6. 非 APO 模式下多声道目标立即可用（不残留 APO 禁用态）', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.audioMode = 'sysapo';
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+      expect(find.text(_zh.lpMcApoUnsupported), findsOneWidget);
+
+      // 页面在 IndexedStack 中保活，模式在外部切离 APO 后必须即时刷新。
+      model.audioMode = 'vaio';
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.text(_zh.lpMcApoUnsupported), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('liveprog.target.mc')));
+      await tester.pumpAndSettle();
+      expect(find.text(_zh.lpMcHint), findsOneWidget);
+      expect(find.text(_zh.lpMcApoUnsupported), findsNothing);
+    });
+
+    testWidgets('7. LiveprogPage 初始化与重开恢复正在编辑的代码而非默认模板', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1200, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -581,6 +611,200 @@ spl0 = 0;
         closeTo(AuraSpace.md + 11 * lineAdvance - 200.0, 1.0),
         reason: '第 12 行行号 Y 必须与代码行同坐标系',
       );
+    });
+
+    testWidgets('11. 行号 strut 与编辑器字号严格同步，A+ 缩放后行号与代码行仍对齐', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.lpDraftCode = List.generate(40, (i) => 'line$i = $i;').join('\n');
+
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+
+      final gutter = find.byType(LineNumberGutter);
+      Text gutterNum(String n) => tester.widget<Text>(
+        find.descendant(of: gutter, matching: find.text(n)),
+      );
+      double gutterStep() =>
+          tester
+              .getTopLeft(find.descendant(of: gutter, matching: find.text('2')))
+              .dy -
+          tester
+              .getTopLeft(find.descendant(of: gutter, matching: find.text('1')))
+              .dy;
+      EditableText editor() =>
+          tester.widget<EditableText>(find.byType(EditableText).first);
+
+      // 初始：行号保留小字号，但 strut 复用编辑器 codeStyle 字号与 height 1.5
+      expect(gutterNum('1').style!.fontSize, closeTo(11.5, 0.01));
+      expect(gutterNum('1').strutStyle!.fontSize, closeTo(12.5, 0.01));
+      expect(gutterNum('1').strutStyle!.height, 1.5);
+      expect(gutterNum('1').strutStyle!.forceStrutHeight, isTrue);
+      expect(
+        gutterNum('1').strutStyle!.fontSize,
+        closeTo(editor().style.fontSize!, 0.01),
+      );
+      expect(gutterStep(), closeTo(12.5 * 1.5, 0.5));
+
+      // 点击 A+：行号 strut 必须随代码字号同步到 13.0，行步进与代码行高一致
+      await tester.tap(find.byIcon(Icons.text_increase_rounded));
+      await tester.pumpAndSettle();
+
+      expect(editor().style.fontSize, closeTo(13.0, 0.01));
+      expect(gutterNum('1').style!.fontSize, closeTo(12.0, 0.01));
+      expect(gutterNum('1').strutStyle!.fontSize, closeTo(13.0, 0.01));
+      expect(gutterNum('1').strutStyle!.height, 1.5);
+      expect(gutterStep(), closeTo(13.0 * 1.5, 0.5));
+    });
+
+    testWidgets('12. 查找栏输入/下一个/上一个都将编辑区视口滚动到当前匹配', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.lpDraftCode = List.generate(140, (i) {
+        if (i == 0 || i == 70 || i == 139) return 'hit = $i;';
+        return 'val$i = $i;';
+      }).join('\n');
+
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(_zh.lpMenuEdit));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_zh.lpEditFindReplace));
+      await tester.pumpAndSettle();
+      expect(find.byType(FindReplaceBar), findsOneWidget);
+
+      final editorField = find.byWidgetPredicate(
+        (w) => w is TextField && w.expands == true && w.maxLines == null,
+      );
+      final editorState = tester.state<EditableTextState>(
+        find.descendant(of: editorField, matching: find.byType(EditableText)),
+      );
+      final scroll = editorState.widget.scrollController!;
+
+      final findInput = find
+          .descendant(
+            of: find.byType(FindReplaceBar),
+            matching: find.byType(TextField),
+          )
+          .first;
+      await tester.enterText(findInput, 'hit');
+      await tester.pumpAndSettle();
+      expect(scroll.offset, closeTo(0, 0.5));
+
+      final down = find.descendant(
+        of: find.byType(FindReplaceBar),
+        matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+      );
+      final up = find.descendant(
+        of: find.byType(FindReplaceBar),
+        matching: find.byIcon(Icons.keyboard_arrow_up_rounded),
+      );
+
+      // 下一个：第 71 行离顶很远，视口必须真正滚动
+      await tester.tap(down);
+      await tester.pumpAndSettle();
+      final offsetAtMiddle = scroll.offset;
+      expect(offsetAtMiddle, greaterThan(100));
+
+      // 下一个：第 140 行继续向下（可能贴底但不得回退到顶部）
+      await tester.tap(down);
+      await tester.pumpAndSettle();
+      final offsetAtEnd = scroll.offset;
+      expect(offsetAtEnd, greaterThanOrEqualTo(offsetAtMiddle - 0.5));
+
+      // 上一个：回到第 71 行，视口必须回到中间位置
+      await tester.tap(up);
+      await tester.pumpAndSettle();
+      expect(scroll.offset, closeTo(offsetAtMiddle, 1.5));
+    });
+
+    testWidgets('13. 展开全屏编辑器底栏实时更新 [行, 列]/字符，并同组提供 A-/A+/复位', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.lpDraftCode = '@init\nspl0 = 0;\n';
+
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.fullscreen_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final dialog = find.byType(Dialog);
+      expect(dialog, findsOneWidget);
+      final fullscreenField = find.descendant(
+        of: dialog,
+        matching: find.byType(TextField),
+      );
+      expect(fullscreenField, findsOneWidget);
+
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.byIcon(Icons.text_decrease_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.byIcon(Icons.text_increase_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.byKey(const ValueKey('liveprog.fontReset')),
+        ),
+        findsNothing,
+      );
+
+      // 输入两行文本：选区落在第 2 行第 3 列，底栏必须跟随 controller 实时更新
+      await tester.enterText(fullscreenField, 'ab\ncd');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: dialog, matching: find.text(_zh.libLnCol(2, 3))),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.text(_zh.lpChars(5))),
+        findsOneWidget,
+      );
+
+      // 全屏内 A+ 后同组出现复位按钮，点击复位后消失
+      await tester.tap(
+        find.descendant(
+          of: dialog,
+          matching: find.byIcon(Icons.text_increase_rounded),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final resetBtn = find.descendant(
+        of: dialog,
+        matching: find.byKey(const ValueKey('liveprog.fontReset')),
+      );
+      expect(resetBtn, findsOneWidget);
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+      expect(resetBtn, findsNothing);
     });
   });
 }

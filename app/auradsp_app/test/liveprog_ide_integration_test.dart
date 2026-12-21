@@ -86,14 +86,14 @@ void main() {
       expect(find.text('EEL2 Editor'), findsOneWidget);
 
       // 验证工具栏 7 大核心操作区按钮存在
-      expect(find.text('Unapplied'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
       expect(find.text('Compile'), findsOneWidget);
       expect(find.text('File'), findsOneWidget);
       expect(find.text('Script Library'), findsOneWidget);
       expect(find.text('Edit'), findsOneWidget);
       expect(find.text('Manual'), findsOneWidget);
       expect(find.text('Console'), findsOneWidget);
-      expect(find.text('Expand'), findsOneWidget);
+      expect(find.text('Expand editor'), findsOneWidget);
 
       // 验证编辑器底部内嵌的参数滑块面板
       expect(find.text('Script Sliders'), findsOneWidget);
@@ -186,7 +186,8 @@ void main() {
 
       // 验证控制台展开并显示 VM 信息；初始 lpStatus=0 未加载，
       // APP2-60 后不再冒充编译成功，显示 idle 提示。
-      expect(find.textContaining('VM: EEL2/NSEEL'), findsOneWidget);
+      expect(find.textContaining('Hz · '), findsOneWidget);
+      expect(find.textContaining('VM: EEL2/NSEEL'), findsNothing);
       // 状态栏与控制台各一处 idle 文案（APP2-60 后不再冒充编译成功）。
       expect(find.textContaining('Not loaded'), findsNWidgets(2));
       expect(find.textContaining('Script compiled successfully'), findsNothing);
@@ -194,7 +195,7 @@ void main() {
       // 再次点击关闭控制台
       await tester.tap(consoleBtn);
       await tester.pumpAndSettle();
-      expect(find.textContaining('VM: EEL2/NSEEL'), findsNothing);
+      expect(find.textContaining('Hz · '), findsNothing);
     });
 
     testWidgets('新建向导 (Script Wizard) 从文件菜单打开并填入模板代码', (tester) async {
@@ -312,13 +313,13 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. 切换编辑器尺寸
-      expect(find.text('Expand'), findsOneWidget);
-      await tester.tap(find.text('Expand'));
+      expect(find.text('Expand editor'), findsOneWidget);
+      await tester.tap(find.text('Expand editor'));
       await tester.pumpAndSettle();
       expect(find.text('Collapse'), findsOneWidget);
       await tester.tap(find.text('Collapse'));
       await tester.pumpAndSettle();
-      expect(find.text('Expand'), findsOneWidget);
+      expect(find.text('Expand editor'), findsOneWidget);
 
       // 2. 聚焦编辑器并按 Ctrl+F 快捷键打开查找替换工具条
       final editor = find.byType(TextField).first;
@@ -339,7 +340,7 @@ void main() {
       // 4. 打开控制台并测试清屏
       await tester.tap(find.widgetWithText(AuraChip, 'Console'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('VM: EEL2/NSEEL'), findsOneWidget);
+      expect(find.textContaining('Hz · '), findsOneWidget);
 
       final clearBtn = find.byTooltip('Clear Output');
       expect(clearBtn, findsOneWidget);
@@ -395,11 +396,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // 初始未编译时：应用按钮显示 Unapplied 且置灰禁用
-      expect(find.text('Unapplied'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
       expect(model.lpEnabled, isFalse);
 
       // 点击未编译的应用按钮，因 IgnorePointer 事件被拦截，不改变状态
-      await _tapDisabled(tester, find.text('Unapplied'));
+      await _tapDisabled(tester, find.text('Apply'));
       expect(model.lpEnabled, isFalse);
 
       // 点击编译按钮：先断言编译命令真的下发（liveprog.code），
@@ -426,7 +427,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 编译成功后，应用按钮解锁，点击可切换为 Applied
-      await tester.tap(find.text('Unapplied'));
+      await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
       expect(model.lpEnabled, isTrue);
       expect(find.text('Applied'), findsOneWidget);
@@ -440,7 +441,7 @@ void main() {
       await tester.tap(find.text('Applied'));
       await tester.pumpAndSettle();
       expect(model.lpEnabled, isFalse);
-      expect(find.text('Unapplied'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
     });
 
     testWidgets('脚本库 (Script Library) 独立弹窗打开与关闭交互', (tester) async {
@@ -465,7 +466,9 @@ void main() {
 
       // 验证脚本库弹窗打开
       expect(find.byType(LiveprogLibraryDialog), findsOneWidget);
-      expect(find.text('EEL2 Script Library & Directory Manager'), findsOneWidget);
+      // 2026-12-15：标题按业主口径简化为「EEL2 Script Library」，
+      // 不再带「& Directory Manager」后缀。
+      expect(find.text('EEL2 Script Library'), findsOneWidget);
 
       // 点击右上角关闭按钮
       final closeBtn = find.descendant(

@@ -35,6 +35,25 @@ import engine_artifact as EA  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXPECTED_ABI = 2
 
+
+def _toolchain_tool(name):
+    """按 toolchain.json 解析工具绝对路径；解析不到返回空串。
+
+    ENVCFG-1（2026-12-21）：工具位置只能来自仓库根 toolchain.json（含本机
+    覆盖 toolchain.local.json），脚本里不得写死某台机器的绝对路径。
+    """
+    try:
+        tools_lib = os.path.join(ROOT, "tools", "lib")
+        if tools_lib not in sys.path:
+            sys.path.insert(0, tools_lib)
+        import toolchain  # noqa: PLC0415
+        path = toolchain.tool(name)
+        if path and os.path.isfile(path):
+            return path
+    except Exception:  # noqa: BLE001 —— 配置问题不该让冒烟崩掉
+        pass
+    return ""
+
 fails = []
 
 
@@ -64,8 +83,8 @@ BRIDGES = [
     ("vb", "auravm_bridge.dll", "vb_abi"),
 ]
 engine_paths = [
-    EA.resolve_engine_lib(),
-    EA.resolve_engine_lib(),
+    EA.require_engine_lib(),
+    EA.require_engine_lib(),
 ]
 eng_path = next((p for p in engine_paths if os.path.exists(p)), None)
 if not eng_path:
@@ -109,9 +128,9 @@ if bridge_abi_seen == 0:
 
 # ---- [C] 行为层：假引擎 ABI 门 ----
 gcc = shutil.which("gcc") or shutil.which("cc")
-if not gcc and os.path.exists(
-        r"C:\FreeRulesPrograms\BasicToolkits\msys64\ucrt64\bin\gcc.exe"):
-    gcc = r"C:\FreeRulesPrograms\BasicToolkits\msys64\ucrt64\bin\gcc.exe"
+if not gcc:
+    # ENVCFG-1：工具位置只能来自仓库根 toolchain.json，不得写死本机绝对路径
+    gcc = _toolchain_tool("gcc")
 if not gcc:
     note_skip("[C] 无 gcc，假引擎行为层跳过")
 else:

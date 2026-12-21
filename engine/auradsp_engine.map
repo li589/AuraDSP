@@ -8,6 +8,9 @@
     auradsp_create;
     auradsp_destroy;
     auradsp_process;
+    auradsp_hrtf_load;
+    auradsp_hrtf_clear;
+    auradsp_hrtf_info;
     auradsp_remap_channels;
     auradsp_process_geometry;
     auradsp_request_geometry;

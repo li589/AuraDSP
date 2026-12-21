@@ -37,7 +37,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL_PATH = EA.resolve_engine_lib()
+DLL_PATH = EA.require_engine_lib()
 PLUGIN_NAME = "Convology"
 
 SR = 48000.0
@@ -114,9 +114,11 @@ def main():
             target = item
             break
     if target is None:
-        print(f"[SKIP] {PLUGIN_NAME} not installed")
+        # 空链基线只验证全局环节前提；插件旁路契约（本脚本主目标）
+        # 完全未执行，故整脚本 SKIP（T11/T14），不计 PASS。
+        print(f"[SKIP] {PLUGIN_NAME} not installed（旁路契约未执行）")
         dll.auradsp_destroy(handle)
-        return 0
+        return 2
     assert dll.auradsp_plugin_load(
         handle, target["path"].encode("utf-8"), b"") == 1, "plugin load failed"
     print(f"[1] loaded {target['name']}")

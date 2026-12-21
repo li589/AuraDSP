@@ -53,7 +53,13 @@ if (-not (Test-Path $proj)) { Write-Error "Not found: $proj"; exit 1 }
 $msbArgs = "/p:Configuration=$Config /p:Platform=$Platform /p:SkipPackageVerification=true"
 
 # Generate a temp .cmd to avoid nested-quote issues; configure env then run msbuild in the SAME session.
-$cmdFile = "D:\temp_desktop\Proj\JamesDSP\.tmp\wdk-install\aura_build_legacy.cmd"
+# 临时 cmd 落仓库根 .tmp/wdk-install（路径由脚本自身位置推导，
+# 不写死某台机器的仓库路径——ENVCFG-1）。
+$repoRoot = $PSScriptRoot
+for ($i = 0; $i -lt 5; $i++) { $repoRoot = Split-Path -Parent $repoRoot }
+$cmdDir = Join-Path $repoRoot ".tmp\wdk-install"
+New-Item -ItemType Directory -Force -Path $cmdDir | Out-Null
+$cmdFile = Join-Path $cmdDir "aura_build_legacy.cmd"
 $lines = @(
     "@echo off",
     "call `"$setup`" amd64",

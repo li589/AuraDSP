@@ -74,6 +74,7 @@ class _CrossfeedAdvanced extends StatelessWidget {
     final curModeLabel = modeLabels[m.xfeedMode] ?? l.crossfeedModeDefault;
 
     return AdvancedSection(
+              traceId: 'crossfeed.advanced',
       summary: '${m.xfeedFcut.toStringAsFixed(0)} Hz · ${m.xfeedFeed.toStringAsFixed(1)} dB · $curModeLabel',
       helpTooltip: l.xfHintCustom,
       builder: (ctx) => Column(

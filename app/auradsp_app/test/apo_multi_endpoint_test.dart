@@ -41,10 +41,10 @@ void main() {
     });
   });
 
-  group('第四十一轮立项、第四十七轮升 v4、Task 18 升 v6、Task 1 升 v7、R-G04-1 升 v8：参数块布局常量', () {
-    test('压缩阈值/比率追加尾部，覆写表随 v7 主体后移', () {
-      expect(kApoParamBlockVersion, 8);
-      expect(kApoNumParamCount, 345);
+  group('第四十一轮立项、第四十七轮升 v4、Task 18 升 v6、Task 1 升 v7、R-G04-1 升 v8、P2 升 v13、deesser.channels 升 v20：参数块布局常量', () {
+    test('旧压缩阈值/比率槽保持，P2 追加到 350..399', () {
+      expect(kApoParamBlockVersion, 21);
+      expect(kApoNumParamCount, 417);
       expect(kApoNumParamIndex['convolver.enable'], 340);
       expect(kApoNumParamIndex['ddc.enable'], 341);
       expect(kApoNumParamIndex['comp.threshold'], 342);
@@ -52,7 +52,22 @@ void main() {
       expect(kApoNumParamIndex['exciter.even'], 344);
       expect(kApoNumParamIndex['channels.count'], 335);
       expect(kApoNumParamIndex['viz.fftSize'], 339);
-      expect(kApoEpOverrideOffset, 29156);
+      expect(kApoNumParamIndex['comp.sc_hpf'], 349);
+      expect(kApoNumParamIndex['comp.mb_enable'], 350);
+      expect(kApoNumParamIndex['comp.band7.mute'], 399);
+      expect(kApoNumParamIndex['spatial.output'], 400);
+      expect(kApoNumParamIndex['spatial.headpitch'], 401);
+      expect(kApoNumParamIndex['spatial.headroll'], 402);
+      expect(kApoNumParamIndex['spatial.distance'], 403);
+      expect(kApoNumParamIndex['spatial.late_send'], 404);
+      expect(kApoNumParamIndex['spatial.hrtf'], 405);
+      expect(kApoNumParamIndex['channels.layout'], 406);
+      expect(kApoNumParamIndex['spatial.motion'], 407);
+      expect(kApoNumParamIndex['spatial.motion_speed'], 408);
+      expect(kApoNumParamIndex['deesser.channels'], 409);
+      expect(kApoNumParamIndex['comp.band1.knee'], 410);
+      expect(kApoNumParamIndex['comp.band7.knee'], 416);
+      expect(kApoEpOverrideOffset, 29444);
       expect(kApoEpOverrideCount, 8);
       expect(kApoEpOverrideEntryBytes, 24);
       expect(kApoBlockUsedBytes,

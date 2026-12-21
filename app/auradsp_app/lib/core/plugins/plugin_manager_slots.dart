@@ -23,8 +23,7 @@ extension PluginManagerSlots on PluginManager {
         return;
       }
       _lastBlockedByQuarantine = plugin;
-      _lastError = '${plugin.name} 此前挂载曾引发异常崩溃，已被安全隔离保护。'
-          '再次点击「载入」将强制尝试一次（可能再次崩溃）。';
+      _lastError = l10n.noticePluginQuarantineBlocked(plugin.name);
       _notify();
       return;
     }
@@ -32,7 +31,7 @@ extension PluginManagerSlots on PluginManager {
     if (!plugin.isSupported) {
       _lastError = plugin.errorMessage.isNotEmpty
           ? '${plugin.name}：${plugin.errorMessage}'
-          : '${plugin.name} 与当前 AuraDSP 版本不兼容，无法加载。';
+          : l10n.noticePluginIncompatible(plugin.name);
       _notify();
       return;
     }

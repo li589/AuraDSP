@@ -53,7 +53,7 @@ class _PostCard extends StatelessWidget {
           if (context.isMobile) ...[
             GainReductionMeter(
               grListenable: model.grLimiter,
-              label: 'LIMIT',
+              label: l.fxLimitLabel,
               horizontal: true,
               height: 46.0,
               maxDb: 24.0,
@@ -69,7 +69,7 @@ class _PostCard extends StatelessWidget {
                 // 垂直下坠式 GR 仪表
                 GainReductionMeter(
                   grListenable: model.grLimiter,
-                  label: 'LIMIT',
+                  label: l.fxLimitLabel,
                   height: 156.0,
                   width: 36.0,
                   maxDb: 24.0,
@@ -109,32 +109,20 @@ class _PostCard extends StatelessWidget {
         ),
         const SizedBox(height: AuraSpace.sm),
         // 开关行：1.5ms 前瞻 + 立体声联动
-        Row(
-          children: [
-            Text(l.postLookahead, style: labelOf(p, color: p.text)),
-            const SizedBox(width: 4),
-            InfoBadge(message: l.postHintLookahead),
-            const Spacer(),
-            ParamSwitch(
-              param: ParamRegistry.limiterLookahead,
-              model: model,
-              enabled: model.limiterOn,
-            ),
-          ],
+        _FxParamSwitchRow(
+          param: ParamRegistry.limiterLookahead,
+          model: model,
+          label: l.postLookahead,
+          infoMessage: l.postHintLookahead,
+          enabled: model.limiterOn,
         ),
         const SizedBox(height: AuraSpace.xs),
-        Row(
-          children: [
-            Text(l.postStereoLink, style: labelOf(p, color: p.text)),
-            const SizedBox(width: 4),
-            InfoBadge(message: l.postHintStereoLink),
-            const Spacer(),
-            ParamSwitch(
-              param: ParamRegistry.limiterLink,
-              model: model,
-              enabled: model.limiterOn,
-            ),
-          ],
+        _FxParamSwitchRow(
+          param: ParamRegistry.limiterLink,
+          model: model,
+          label: l.postStereoLink,
+          infoMessage: l.postHintStereoLink,
+          enabled: model.limiterOn,
         ),
       ],
     );
@@ -185,6 +173,7 @@ class _PostChannelTrimSection extends StatelessWidget {
                 : '$nonZeroCount ch');
 
         return AdvancedSection(
+              traceId: 'post.advanced',
           summary: summary,
           helpTooltip: l.postPerChannelTrimHint,
           builder: (ctx) {

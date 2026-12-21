@@ -48,7 +48,73 @@ struct EngineParamDesc {
 /*                          后置更新钩子 (Set Hooks)                         */
 /* ========================================================================= */
 
+/* 2026-12-18（F-03/H-3）：RT 独占状态清理请求。控制线程只置位，RT 块首消费；
+ * 避免控制线程直接清 RT 独占状态（P-047/ADR-011 的竞态教训）。 */
+static inline void request_rt_state_reset(auradsp_handle h, uint32_t bits) {
+    if (h) h->front_state_reset_req.fetch_or(bits, std::memory_order_release);
+}
+
+/* 前置效果器别名：F-03 既有调用点保持不变。 */
+static inline void request_front_state_reset(auradsp_handle h, uint32_t bits) {
+    request_rt_state_reset(h, bits);
+}
+
+/* ENG-20（2026-12-21）：同值重写不重置。预设 / 会话回放会整表重写
+ * enable / 掩码，值没变也请求 RT 清状态 = 无谓瞬态。通用 setter 在写前
+ * 比对现值并置 param_same_value_write（仅控制线程、ctrl_mutex 下）。 */
+static inline bool param_written_unchanged(auradsp_handle h) {
+    return h && h->param_same_value_write;
+}
+
+static void hook_gate_enable(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
+    request_front_state_reset(h, kResetFrontGate);
+}
+
+static void hook_filter_enable(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
+    request_front_state_reset(h, kResetFrontFilter);
+}
+
+static void hook_shelf_enable(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
+    request_front_state_reset(h, kResetFrontShelf);
+}
+
+static void hook_bassmono_enable(auradsp_handle h) {
+    /* bassmono 不用清零（会丢低频包络）；沿用 WP4 的一次性首样本初始化，
+     * 重开/换对时下一块用首样本贴住，避免 avg-lp 跳变。 */
+    if (h && !param_written_unchanged(h))
+        h->bm_reinit.store(1, std::memory_order_relaxed);
+}
+
+static void hook_deesser_enable(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
+    request_front_state_reset(h, kResetFrontDeesser);
+}
+
+/* 声道掩码变化：对应节点的历史状态只对旧作用域有效，重选时整节点清零，
+ * 避免把被排除声道的陈旧 z1/z2/包络带回来。 */
+static void hook_gate_channels(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
+    request_front_state_reset(h, kResetFrontGate);
+}
+
+static void hook_filter_channels(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
+    request_front_state_reset(h, kResetFrontFilter);
+}
+
+static void hook_shelf_channels(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
+    request_front_state_reset(h, kResetFrontShelf);
+}
+
 static void hook_bass_enable(auradsp_handle h) {
+    /* bass.enable 同时管 vendor bass 与心理声学低音；重开时清 psycho 状态，
+     * 避免复用关闭期间的陈旧干声环/过采样器。 */
+    if (!param_written_unchanged(h))
+        request_front_state_reset(h, kResetFrontPsycho);
     if (h->open.load()) apply_bass(h);
 }
 
@@ -224,6 +290,124 @@ static void hook_spatial_binaural(auradsp_handle h) {
     if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
         apply_comp(h);
     }
+}
+
+/* BUG-S01：输出目标变化会切换双耳折叠/混响归属/延迟口径，
+ * 与 hook_spatial_binaural 同式做全模块重置与重算。 */
+static void hook_spatial_output(auradsp_handle h) {
+    reset_channel_state(h);
+    compute_latency(h, &h->latency_ms);
+    if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        apply_comp(h);
+    }
+}
+
+/* BUG-S01：spatial.output 自定义 setter（0=auto、1=耳机、2=扬声器）。
+ * 越界按参数表惯例钳制；变化时重走 topology 重置/延迟/混响判定。 */
+static auradsp_status set_spatial_output(auradsp_handle h, const void* value,
+                                         uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    int32_t v = *(const int32_t*)value;
+    if (v < 0) v = 0;
+    if (v > 2) v = 2;
+    if (v != h->p.spatial_output.load(std::memory_order_relaxed)) {
+        h->p.spatial_output.store(v);
+        hook_spatial_output(h);
+    }
+    return AURADSP_OK;
+}
+
+/* Phase 1：头部俯仰/侧倾（度）与虚拟源距离/空气吸收。均为纯渲染参数，
+ * 不改拓扑，无需 reset；DSP 侧按块平滑消费。 */
+static auradsp_status set_spatial_headpitch(auradsp_handle h,
+                                            const void* value,
+                                            uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
+    if (v < -80.0f) v = -80.0f;
+    if (v > 80.0f) v = 80.0f;
+    h->p.spatial_headpitch.store(v);
+    return AURADSP_OK;
+}
+
+static auradsp_status set_spatial_headroll(auradsp_handle h,
+                                           const void* value, uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
+    if (v < -80.0f) v = -80.0f;
+    if (v > 80.0f) v = 80.0f;
+    h->p.spatial_headroll.store(v);
+    return AURADSP_OK;
+}
+
+static auradsp_status set_spatial_distance(auradsp_handle h,
+                                           const void* value, uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    h->p.spatial_distance.store(v);
+    return AURADSP_OK;
+}
+
+/* Phase 1c：空间组件的双耳晚期混响送量（独立于混响卡/MC FDN）。 */
+static auradsp_status set_spatial_late_send(auradsp_handle h,
+                                            const void* value,
+                                            uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    if (v != h->p.spatial_late_send.load(std::memory_order_relaxed)) {
+        h->p.spatial_late_send.store(v);
+        // 2026-12-18（H-3）：不在控制线程清延迟线（RT 正在读写同一组数据），
+        // 改为请求位，由 RT 块首 spatial_late_reset。
+        if (v <= 0.0001f) request_rt_state_reset(h, kResetSpatLate);
+    }
+    return AURADSP_OK;
+}
+
+/* Phase 2：是否使用用户导入的 HRIR profile（0=参数化，1=导入）。 */
+static auradsp_status set_spatial_hrtf(auradsp_handle h, const void* value,
+                                       uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    const int32_t v = *(const int32_t*)value ? 1 : 0;
+    h->p.spatial_hrtf.store(v);
+    return AURADSP_OK;
+}
+
+/* Phase 3：声像运动（0=无、1=头部跟随、2=3D 环绕）与环绕角速度。 */
+static auradsp_status set_spatial_motion(auradsp_handle h, const void* value,
+                                         uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    int32_t v = *(const int32_t*)value;
+    if (v < 0) v = 0;
+    if (v > 2) v = 2;
+    if (v != h->p.spatial_motion.load(std::memory_order_relaxed)) {
+        h->p.spatial_motion.store(v);
+        // 2026-12-18（H-3）：spat_motion_phase 是 RT 独占的读-改-写状态，
+        // 控制线程只置请求位，由 RT 块首清零。
+        request_rt_state_reset(h, kResetSpatMotion);
+    }
+    return AURADSP_OK;
+}
+
+static auradsp_status set_spatial_motion_speed(auradsp_handle h,
+                                               const void* value,
+                                               uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    float v = *(const float*)value;
+    if (!std::isfinite(v)) return AURADSP_E_PARAM;  // RV18-ENG-02
+    /* 2026-12-18（UI 优化）：允许负有符号角速度 = 反向环绕（逆时针），
+     * 供「旋转方向」按钮使用；幅度仍封顶 ±180 °/s。 */
+    if (v < -180.0f) v = -180.0f;
+    if (v > 180.0f) v = 180.0f;
+    h->p.spatial_motion_speed.store(v);
+    return AURADSP_OK;
 }
 
 static void hook_spatial_custom_param(auradsp_handle h) {
@@ -406,7 +590,15 @@ static auradsp_status set_convolver_enable(auradsp_handle h, const void* value, 
     if (bytes < 4) return AURADSP_E_PARAM;
     const int32_t v = *(const int32_t*)value ? 1 : 0;
     h->p.conv_enable.store(v);
-    if (h->open.load()) apply_convolver(h);
+    if (h->open.load()) {
+        /* T2（2026-12-17，owner 裁定 A）：convolverEnabled 由 RT 在 stage_conv
+         * （lock=1）内读取，控制侧写必须同持 jdsp_lock（AGENT.md §3.1.2）。
+         * apply_convolver 内部不再加锁：create 的 apply_params_locked 路径
+         * 无需锁，且 jdsp_lock 非递归。 */
+        jdsp_lock(&h->jdsp);
+        apply_convolver(h);
+        jdsp_unlock(&h->jdsp);
+    }
     compute_latency(h, &h->latency_ms);
     return AURADSP_OK;
 }
@@ -417,9 +609,12 @@ static auradsp_status set_convolver_mix(auradsp_handle h, const void* value, uin
     if (!std::isfinite(v)) { set_error(h, "convolver.mix: rejected (NaN/Inf input)"); return AURADSP_E_PARAM; }
     if (v < 0.0f) v = 0.0f; if (v > 1.0f) v = 1.0f;
     h->p.conv_mix.store(v);
+    /* T2：mix 三字段由 RT stage_conv 读取（lock=1），写入同持 jdsp_lock。 */
+    jdsp_lock(&h->jdsp);
     h->jdsp.auraConvWet = v;
     h->jdsp.auraConvDry = 1.0f - v;
     h->jdsp.auraConvMixUsed = (v < 0.999f) ? 1 : 0;
+    jdsp_unlock(&h->jdsp);
     return AURADSP_OK;
 }
 
@@ -434,7 +629,12 @@ static void clear_convolver_loaded(auradsp_handle h) {
     h->ir_src_rate.store(0);
     h->ir_peak.store(0.0f);
     memset(h->ir_spectrum, 0, sizeof(h->ir_spectrum));
-    if (h->open.load()) apply_convolver(h);
+    if (h->open.load()) {
+        /* T2：同 set_convolver_enable，apply 前后持锁。 */
+        jdsp_lock(&h->jdsp);
+        apply_convolver(h);
+        jdsp_unlock(&h->jdsp);
+    }
 }
 
 static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value, uint32_t bytes) {
@@ -466,6 +666,8 @@ static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value,
          * - 分配失败（load_ir_file 以 ir_load_failed_oom 标明的
          *   OOM，含 vendor 存储副本的 -2 通道）：旧 IR 未被触碰，
          *   **保留**——输出连续，用户可重试；
+         * - vendor 重建期失败（P-089 的 -3）：旧卷积器已被销毁，
+         *   load_ir_file 返回 E_STATE 并已清零，这里再清无害；
          * - 其余失败（解析/门卫 E_PARAM、打不开等普通 E_IO、
          *   vendor 触碰后失败 E_STATE）：沿用既有诚实口径卸载
          *   （E_STATE 时 load_ir_file 已清零，这里再清无害）。 */
@@ -474,8 +676,13 @@ static auradsp_status set_convolver_ir_path(auradsp_handle h, const void* value,
         compute_latency(h, &h->latency_ms);
         return st;
     }
-    if (h->p.conv_enable.load(std::memory_order_relaxed) && h->open.load())
+    if (h->p.conv_enable.load(std::memory_order_relaxed) && h->open.load()) {
+        /* T2：IR 装载完成后仅改 enable 标志，短持锁；load_ir_file/vendor 自锁
+         * 已在调用前结束，避免非递归锁重入。 */
+        jdsp_lock(&h->jdsp);
         apply_convolver(h);
+        jdsp_unlock(&h->jdsp);
+    }
     compute_latency(h, &h->latency_ms);
     return AURADSP_OK;
 }
@@ -772,6 +979,11 @@ static auradsp_status set_channels_mode(auradsp_handle h, const void* value, uin
         set_error(h, "channels.mode: out of range (0=matrix, 1=discrete)");
         return AURADSP_E_PARAM;
     }
+    if (h->p.channels_layout.load(std::memory_order_relaxed) ==
+            kLayout512 && v != 1) {
+        set_error(h, "channels.mode: rejected (5.1.2 layout requires discrete mode)");
+        return AURADSP_E_PARAM;
+    }
     return request_geometry_locked(
         h, h->pending_channels.load(std::memory_order_relaxed), v, nullptr);
 }
@@ -781,6 +993,11 @@ static auradsp_status set_channels_count(auradsp_handle h, const void* value, ui
     const int32_t v = *(const int32_t*)value;
     if (v != 2 && v != 4 && v != 6 && v != 8) {
         set_error(h, "channels.count: out of range (2/4/6/8 only)");
+        return AURADSP_E_PARAM;
+    }
+    if (h->p.channels_layout.load(std::memory_order_relaxed) ==
+            kLayout512 && v != 8) {
+        set_error(h, "channels.count: rejected (5.1.2 layout requires 8 channels)");
         return AURADSP_E_PARAM;
     }
     return request_geometry_locked(
@@ -799,6 +1016,30 @@ static auradsp_status get_channels_count(auradsp_handle h, void* out_value, uint
     return AURADSP_OK;
 }
 
+/* 高度层 core（2026-12-17）：0=legacy 7.1、1=5.1.2（8ch 槽 6/7=TFL/TFR）。
+ * 5.1.2 必须 8ch + 离散模式；三处 setter 交叉校验。 */
+static auradsp_status set_channels_layout(auradsp_handle h, const void* value,
+                                          uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    const int32_t v = *(const int32_t*)value;
+    if (v < 0 || v > 1) {
+        set_error(h, "channels.layout: out of range (0=legacy, 1=5.1.2)");
+        return AURADSP_E_PARAM;
+    }
+    if (v == kLayout512 &&
+        (h->pending_channels.load(std::memory_order_relaxed) != 8 ||
+         h->pending_mode.load(std::memory_order_relaxed) != 1)) {
+        set_error(h, "channels.layout: unsupported (5.1.2 requires 8 channels in discrete mode)");
+        return AURADSP_E_PARAM;
+    }
+    if (v != h->p.channels_layout.load(std::memory_order_relaxed)) {
+        h->p.channels_layout.store(v);
+        reset_channel_state(h);
+        compute_latency(h, &h->latency_ms);
+    }
+    return AURADSP_OK;
+}
+
 /* ---- WP0 脚手架（多声道重构 2026-10-25）------------------------------
  * 以下参数本阶段只做存取与越界拒绝，默认值保持旧行为；消费点：
  *   bassmono.pairs/merge → WP4；comp.mode → WP3；
@@ -813,6 +1054,23 @@ static auradsp_status set_bassmono_pairs(auradsp_handle h, const void* value, ui
     if (v != h->p.bassmono_pairs.load(std::memory_order_relaxed)) {
         h->p.bassmono_pairs.store(v);
         h->bm_reinit.store(1, std::memory_order_relaxed);
+    }
+    return AURADSP_OK;
+}
+
+/* 2026-12-18：deesser 独立声道掩码。越界拒绝（不静默钳位），变化时请求
+ * RT 清 deesser 状态，避免把被排除声道的旧包络带回来。 */
+static auradsp_status set_deesser_channels(auradsp_handle h, const void* value,
+                                           uint32_t bytes) {
+    if (bytes < 4) return AURADSP_E_PARAM;
+    const int32_t v = *(const int32_t*)value;
+    if (v < 0 || v > 255) {
+        set_error(h, "deesser.channels: out of range (0..255)");
+        return AURADSP_E_PARAM;
+    }
+    if (v != h->p.deesser_channels.load(std::memory_order_relaxed)) {
+        h->p.deesser_channels.store(v);
+        request_front_state_reset(h, kResetFrontDeesser);
     }
     return AURADSP_OK;
 }
@@ -839,6 +1097,80 @@ static auradsp_status set_comp_mode(auradsp_handle h, const void* value, uint32_
         return AURADSP_E_PARAM;
     }
     h->p.comp_mode.store(v);
+    return AURADSP_OK;
+}
+
+/* ASIO/参数块容量：MB 开启时 56 条 comp.band* 会挤爆字符串载荷。
+ * 用单条 comp.bandpack=thr,ratio,knee,attack,release,enable,solo,mute,...
+ * 传输（7 段 × 8 字段）；APO/UI 仍走标准参数，pack 只作为 ASIO 紧凑通道。 */
+static auradsp_status set_comp_bandpack(auradsp_handle h, const void* value,
+                                        uint32_t bytes) {
+    if (!value || bytes == 0) {
+        set_error(h, "comp.bandpack: invalid length (empty)");
+        return AURADSP_E_PARAM;
+    }
+    /* RV18-ENG-03：有界拷贝补 NUL 再解析，strtod 不得越过 bytes 边界；
+     * 内嵌 NUL 之后有非零垃圾同样拒绝。56 值最长约 1.5KB，8KB 封顶。 */
+    if (bytes > 8192) {
+        set_error(h, "comp.bandpack: invalid length (too long)");
+        return AURADSP_E_PARAM;
+    }
+    char buf[8193];
+    memcpy(buf, value, bytes);
+    buf[bytes] = '\0';
+    const size_t eff = strlen(buf);
+    for (size_t i = eff + 1; i < bytes; ++i) {
+        if (buf[i] != '\0') {
+            set_error(h, "comp.bandpack: invalid encoding (trailing data)");
+            return AURADSP_E_PARAM;
+        }
+    }
+    const char* p = buf;
+    const char* end = buf + eff;
+    float vals[56];
+    int n = 0;
+    while (n < 56) {
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) ++p;
+        if (p >= end) break;
+        char* q = nullptr;
+        const double v = std::strtod(p, &q);
+        if (q == p || !std::isfinite(v)) {
+            set_error(h, "comp.bandpack: invalid encoding (malformed value)");
+            return AURADSP_E_PARAM;
+        }
+        vals[n++] = (float)v;
+        p = q;
+        if (n < 56) {
+            while (p < end && (*p == ' ' || *p == '\t')) ++p;
+            if (p >= end || *p != ',') {
+                set_error(h, "comp.bandpack: invalid length (expected comma)");
+                return AURADSP_E_PARAM;
+            }
+            ++p;
+        }
+    }
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) ++p;
+    if (n != 56 || (p < end && *p != '\0')) {
+        set_error(h, "comp.bandpack: invalid length (expected 56 values)");
+        return AURADSP_E_PARAM;
+    }
+    for (int i = 0; i < 56; ++i) {
+        const int b = i / 8, f = i % 8;
+        if (f == 0) h->p.comp_band_thr[b].store(vals[i] < -48.0f ? -48.0f :
+                                             (vals[i] > 0.0f ? 0.0f : vals[i]));
+        else if (f == 1) h->p.comp_band_ratio[b].store(vals[i] < 1.0f ? 1.0f :
+                                               (vals[i] > 20.0f ? 20.0f : vals[i]));
+        else if (f == 2) h->p.comp_band_knee[b].store(vals[i] < 0.0f ? 0.0f :
+                                               (vals[i] > 18.0f ? 18.0f : vals[i]));
+        else if (f == 3) h->p.comp_band_attack[b].store(vals[i] < 0.001f ? 0.001f :
+                                                (vals[i] > 0.5f ? 0.5f : vals[i]));
+        else if (f == 4) h->p.comp_band_release[b].store(vals[i] < 0.02f ? 0.02f :
+                                                 (vals[i] > 0.5f ? 0.5f : vals[i]));
+        else if (f == 5) h->p.comp_band_enable[b].store(vals[i] != 0.0f ? 1 : 0);
+        else if (f == 6) h->p.comp_band_solo[b].store(vals[i] != 0.0f ? 1 : 0);
+        else h->p.comp_band_mute[b].store(vals[i] != 0.0f ? 1 : 0);
+    }
+    apply_comp(h);
     return AURADSP_OK;
 }
 
@@ -1143,7 +1475,8 @@ static auradsp_status get_graph_effects(auradsp_handle h, void* out_value, uint3
         {"stereo", 0, true}, {"reverb", 2, true}, {"post", 0, false},
         {"limiter", 0, false}, {"comp", 2, true}, {"bassmono", 1, false},
         {"haas", 1, false}, {"exciter", 1, false}, {"gate", 1, false},
-        {"filter", 1, false}, {"dyneq", 1, false}, {"loudness", 1, false},
+        {"filter", 1, false}, {"deesser", 1, false},
+        {"dyneq", 1, false}, {"loudness", 1, false},
         {"arbmag", 2, true}, {"ddc", 1, true}, {"spatial", 1, false},
     };
     /* 用 RT 实际生效的拓扑回答，而不是 pending：切回矩阵后音频还要跑最后
@@ -1352,6 +1685,69 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.enable", comp_enable, hook_comp_enable),
     PARAM_FLOAT("comp.threshold", comp_threshold, -48.0f, 0.0f, hook_comp_update),
     PARAM_FLOAT("comp.ratio", comp_ratio, 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.knee", comp_knee, 0.0f, 18.0f, hook_comp_update),
+    PARAM_FLOAT("comp.mix", comp_mix, 0.0f, 1.0f, hook_comp_update),
+    PARAM_FLOAT("comp.attack", comp_attack, 0.001f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.release", comp_release, 0.02f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.sc_hpf", comp_sc_hpf, 0.0f, 1000.0f, hook_comp_update),
+    PARAM_BOOL("comp.mb_enable", comp_mb_enable, hook_comp_update),
+    PARAM_FLOAT("comp.band1.threshold", comp_band_thr[0], -48.0f, 0.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band1.ratio", comp_band_ratio[0], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band1.knee", comp_band_knee[0], 0.0f, 18.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band1.attack", comp_band_attack[0], 0.001f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.band1.release", comp_band_release[0], 0.02f, 0.5f, hook_comp_update),
+    PARAM_BOOL("comp.band1.enable", comp_band_enable[0], hook_comp_update),
+    PARAM_BOOL("comp.band1.solo", comp_band_solo[0], hook_comp_update),
+    PARAM_BOOL("comp.band1.mute", comp_band_mute[0], hook_comp_update),
+    PARAM_FLOAT("comp.band2.threshold", comp_band_thr[1], -48.0f, 0.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band2.ratio", comp_band_ratio[1], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band2.knee", comp_band_knee[1], 0.0f, 18.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band2.attack", comp_band_attack[1], 0.001f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.band2.release", comp_band_release[1], 0.02f, 0.5f, hook_comp_update),
+    PARAM_BOOL("comp.band2.enable", comp_band_enable[1], hook_comp_update),
+    PARAM_BOOL("comp.band2.solo", comp_band_solo[1], hook_comp_update),
+    PARAM_BOOL("comp.band2.mute", comp_band_mute[1], hook_comp_update),
+    PARAM_FLOAT("comp.band3.threshold", comp_band_thr[2], -48.0f, 0.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band3.ratio", comp_band_ratio[2], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band3.knee", comp_band_knee[2], 0.0f, 18.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band3.attack", comp_band_attack[2], 0.001f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.band3.release", comp_band_release[2], 0.02f, 0.5f, hook_comp_update),
+    PARAM_BOOL("comp.band3.enable", comp_band_enable[2], hook_comp_update),
+    PARAM_BOOL("comp.band3.solo", comp_band_solo[2], hook_comp_update),
+    PARAM_BOOL("comp.band3.mute", comp_band_mute[2], hook_comp_update),
+    PARAM_FLOAT("comp.band4.threshold", comp_band_thr[3], -48.0f, 0.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band4.ratio", comp_band_ratio[3], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band4.knee", comp_band_knee[3], 0.0f, 18.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band4.attack", comp_band_attack[3], 0.001f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.band4.release", comp_band_release[3], 0.02f, 0.5f, hook_comp_update),
+    PARAM_BOOL("comp.band4.enable", comp_band_enable[3], hook_comp_update),
+    PARAM_BOOL("comp.band4.solo", comp_band_solo[3], hook_comp_update),
+    PARAM_BOOL("comp.band4.mute", comp_band_mute[3], hook_comp_update),
+    PARAM_FLOAT("comp.band5.threshold", comp_band_thr[4], -48.0f, 0.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band5.ratio", comp_band_ratio[4], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band5.knee", comp_band_knee[4], 0.0f, 18.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band5.attack", comp_band_attack[4], 0.001f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.band5.release", comp_band_release[4], 0.02f, 0.5f, hook_comp_update),
+    PARAM_BOOL("comp.band5.enable", comp_band_enable[4], hook_comp_update),
+    PARAM_BOOL("comp.band5.solo", comp_band_solo[4], hook_comp_update),
+    PARAM_BOOL("comp.band5.mute", comp_band_mute[4], hook_comp_update),
+    PARAM_FLOAT("comp.band6.threshold", comp_band_thr[5], -48.0f, 0.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band6.ratio", comp_band_ratio[5], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band6.knee", comp_band_knee[5], 0.0f, 18.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band6.attack", comp_band_attack[5], 0.001f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.band6.release", comp_band_release[5], 0.02f, 0.5f, hook_comp_update),
+    PARAM_BOOL("comp.band6.enable", comp_band_enable[5], hook_comp_update),
+    PARAM_BOOL("comp.band6.solo", comp_band_solo[5], hook_comp_update),
+    PARAM_BOOL("comp.band6.mute", comp_band_mute[5], hook_comp_update),
+    PARAM_FLOAT("comp.band7.threshold", comp_band_thr[6], -48.0f, 0.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band7.ratio", comp_band_ratio[6], 1.0f, 20.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band7.knee", comp_band_knee[6], 0.0f, 18.0f, hook_comp_update),
+    PARAM_FLOAT("comp.band7.attack", comp_band_attack[6], 0.001f, 0.5f, hook_comp_update),
+    PARAM_FLOAT("comp.band7.release", comp_band_release[6], 0.02f, 0.5f, hook_comp_update),
+    PARAM_BOOL("comp.band7.enable", comp_band_enable[6], hook_comp_update),
+    PARAM_BOOL("comp.band7.solo", comp_band_solo[6], hook_comp_update),
+    PARAM_BOOL("comp.band7.mute", comp_band_mute[6], hook_comp_update),
+    PARAM_CUSTOM_SET_ONLY("comp.bandpack", set_comp_bandpack),
     PARAM_FLOAT("comp.timeconstant", comp_timeconstant, 0.02f, 0.5f, hook_comp_update),
     PARAM_INT("comp.granularity", comp_granularity, 0, 4, hook_comp_update),
     PARAM_INT("comp.tfresolution", comp_tfresolution, 0, 3, hook_comp_update),
@@ -1511,6 +1907,8 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_FLOAT("spatial.mix", spatial_mix, 0.0f, 1.0f, nullptr),
     PARAM_FLOAT("spatial.elevation", spatial_elevation, -30.0f, 30.0f, nullptr),
     PARAM_BOOL("spatial.binaural", spatial_binaural, hook_spatial_binaural),
+    /* BUG-S01：输出目标（0=auto/旧行为、1=耳机、2=扬声器）定义在自定义
+     * 数值段末尾（mode.latency 之后），以保持 APO 参数块存量序号不移位。 */
     /* WP1：spatial.fdn/spatial.late 已从 UI/语义移除；保留 deprecated 写别名
      * 迁移旧会话（见 set_spatial_fdn_alias / set_spatial_late_alias）。 */
     PARAM_CUSTOM_SET_STANDARD_GET("spatial.fdn", spatial_fdn, ParamType::kBool,
@@ -1521,22 +1919,22 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("spatial.headtrack", spatial_headtrack, nullptr),
 
     // 11 低频与滤波处理 (BassMono, Shelf, Filter)
-    PARAM_BOOL("bassmono.enable", bassmono_enable, nullptr),
+    PARAM_BOOL("bassmono.enable", bassmono_enable, hook_bassmono_enable),
     PARAM_FLOAT("bassmono.freq", bassmono_freq, 20.0f, 300.0f, nullptr),
     /* WP0 脚手架：标准四对多选 + 全局合并（WP4 消费）。 */
     PARAM_CUSTOM_SET_STANDARD_GET("bassmono.pairs", bassmono_pairs, ParamType::kInt32, set_bassmono_pairs),
     PARAM_CUSTOM_SET_STANDARD_GET("bassmono.merge", bassmono_merge, ParamType::kInt32, set_bassmono_merge),
-    PARAM_BOOL("shelf.enable", shelf_enable, nullptr),
+    PARAM_BOOL("shelf.enable", shelf_enable, hook_shelf_enable),
     PARAM_FLOAT("shelf.freq", shelf_freq, 40.0f, 400.0f, hook_shelf_recalc),
     PARAM_FLOAT("shelf.gain", shelf_gain, -15.0f, 15.0f, hook_shelf_recalc),
-    PARAM_INT("shelf.channels", shelf_channels, 0, 255, nullptr),
-    PARAM_INT("shelf.channel_mask", shelf_channels, 0, 255, nullptr),  /* deprecated alias of shelf.channels */
-    PARAM_BOOL("filter.enable", filter_enable, nullptr),
+    PARAM_INT("shelf.channels", shelf_channels, 0, 255, hook_shelf_channels),
+    PARAM_INT("shelf.channel_mask", shelf_channels, 0, 255, hook_shelf_channels),  /* deprecated alias of shelf.channels */
+    PARAM_BOOL("filter.enable", filter_enable, hook_filter_enable),
     PARAM_INT("filter.type", filter_type, 0, 2, hook_filter_recalc),
     PARAM_FLOAT("filter.freq", filter_freq, 20.0f, 20000.0f, hook_filter_recalc),
     PARAM_FLOAT("filter.q", filter_q, 0.3f, 10.0f, hook_filter_recalc),
-    PARAM_INT("filter.channels", filter_channels, 0, 255, nullptr),
-    PARAM_INT("filter.channel_mask", filter_channels, 0, 255, nullptr),  /* deprecated alias of filter.channels */
+    PARAM_INT("filter.channels", filter_channels, 0, 255, hook_filter_channels),
+    PARAM_INT("filter.channel_mask", filter_channels, 0, 255, hook_filter_channels),  /* deprecated alias of filter.channels */
 
     // 12 信号与动态修整 (Exciter, Gate, Deesser, Loudness)
     PARAM_BOOL("exciter.enable", exciter_enable, nullptr),
@@ -1546,7 +1944,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_INT("exciter.channels", exciter_channels, 0, 255, nullptr),
     PARAM_INT("exciter.channel_mask", exciter_channels, 0, 255, nullptr),  /* deprecated alias of exciter.channels */
     PARAM_BOOL("exciter.oversample", exciter_oversample, nullptr),
-    PARAM_BOOL("gate.enable", gate_enable, nullptr),
+    PARAM_BOOL("gate.enable", gate_enable, hook_gate_enable),
     PARAM_FLOAT("gate.threshold", gate_threshold, -60.0f, 0.0f, nullptr),
     PARAM_FLOAT("gate.attack", gate_attack, 1.0f, 100.0f, nullptr),
     PARAM_FLOAT("gate.release", gate_release, 10.0f, 500.0f, nullptr),
@@ -1555,11 +1953,13 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_FLOAT("gate.hold", gate_hold_ms, 0.0f, 500.0f, nullptr),
     PARAM_FLOAT("gate.hold_ms", gate_hold_ms, 0.0f, 500.0f, nullptr),  /* deprecated alias of gate.hold */
     PARAM_BOOL("gate.autogain", gate_autogain, hook_gate_autogain),
-    PARAM_INT("gate.channels", gate_channels, 0, 255, nullptr),
-    PARAM_INT("gate.channel_mask", gate_channels, 0, 255, nullptr),  /* deprecated alias of gate.channels */
-    PARAM_BOOL("deesser.enable", deesser_enable, nullptr),
+    PARAM_INT("gate.channels", gate_channels, 0, 255, hook_gate_channels),
+    PARAM_INT("gate.channel_mask", gate_channels, 0, 255, hook_gate_channels),  /* deprecated alias of gate.channels */
+    PARAM_BOOL("deesser.enable", deesser_enable, hook_deesser_enable),
     PARAM_FLOAT("deesser.freq", deesser_freq, 2000.0f, 10000.0f, nullptr),
     PARAM_FLOAT("deesser.amount", deesser_amount, 0.0f, 1.0f, nullptr),
+    PARAM_CUSTOM_SET_STANDARD_GET("deesser.channels", deesser_channels,
+                                  ParamType::kInt32, set_deesser_channels),
     PARAM_BOOL("loudness.enable", loudness_enable, nullptr),
     PARAM_FLOAT("loudness.amount", loudness_amount, 0.0f, 1.0f, nullptr),
     PARAM_INT("loudness.channels", loudness_channels, 0, 255, nullptr),
@@ -1617,6 +2017,29 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_CUSTOM("gate.maxFileMb", set_gate_max_file_mb, get_gate_max_file_mb),
     PARAM_CUSTOM("viz.fftSize", set_viz_fft_size, get_viz_fft_size),
     PARAM_CUSTOM("mode.latency", set_mode_latency, get_mode_latency),
+    /* BUG-S01：输出目标（0=auto/旧行为、1=耳机、2=扬声器）追加在自定义
+     * 数值段末尾（全部既有自定义数值项之后），保持 APO 参数块存量序号
+     * 与块偏移不移位。 */
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.output", spatial_output,
+                                  ParamType::kInt32, set_spatial_output),
+    /* Phase 1（2026-12-17）：头部 6DoF 的俯仰/侧倾与虚拟源距离；同样
+     * 追加在数值段末尾，保持存量序号不移位。 */
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.headpitch", spatial_headpitch,
+                                  ParamType::kFloat, set_spatial_headpitch),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.headroll", spatial_headroll,
+                                  ParamType::kFloat, set_spatial_headroll),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.distance", spatial_distance,
+                                  ParamType::kFloat, set_spatial_distance),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.late_send", spatial_late_send,
+                                  ParamType::kFloat, set_spatial_late_send),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.hrtf", spatial_hrtf,
+                                  ParamType::kBool, set_spatial_hrtf),
+    PARAM_CUSTOM_SET_STANDARD_GET("channels.layout", channels_layout,
+                                  ParamType::kInt32, set_channels_layout),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.motion", spatial_motion,
+                                  ParamType::kInt32, set_spatial_motion),
+    PARAM_CUSTOM_SET_STANDARD_GET("spatial.motion_speed", spatial_motion_speed,
+                                  ParamType::kFloat, set_spatial_motion_speed),
     PARAM_CUSTOM_SET_ONLY("graph.order", set_graph_order),
     PARAM_CUSTOM_GET_ONLY("graph.effects", get_graph_effects),
 };

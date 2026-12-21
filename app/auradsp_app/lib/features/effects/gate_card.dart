@@ -1,9 +1,9 @@
 // part of effects_page.dart —— 工业级迟滞噪声门与 Deesser 卡片
 part of '../effects_page.dart';
 
-/* ---- 00B Gate + Deesser（噪声门 + 齿音消除，链头第一道）----
+/* ---- 噪声门（前置整形段；齿音消除已独立为 03 卡，2026-12-18）----
  * 主卡 = 噪声门（阈值/迟滞/底线/保持/attack/release + 动态 GR 仪表与开门指示灯）；
- * 高级区 = Deesser（开关 + 频段 + 强度）+ 噪声门自动增益补偿开关。 */
+ * 高级区 = 噪声门自动增益补偿开关 + 声道路由。 */
 class _GateCard extends StatelessWidget {
   final AppModel model;
   const _GateCard({required this.model});
@@ -11,7 +11,6 @@ class _GateCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = l10nOf(context);
-    final p = paletteOf(context);
 
     return SectionCard(
       index: kEffectCardIndex['gate'],
@@ -40,7 +39,7 @@ class _GateCard extends StatelessWidget {
             // 参数在后——先看动态衰减再看设置，界面更清爽。
             GainReductionMeter(
               grListenable: model.grGate,
-              label: 'GATE',
+              label: l.fxGateLabel,
               horizontal: true,
               height: 46.0,
               maxDb: 60.0,
@@ -56,7 +55,7 @@ class _GateCard extends StatelessWidget {
                 // 垂直下坠式 Gate GR 衰减仪表
                 GainReductionMeter(
                   grListenable: model.grGate,
-                  label: 'GATE',
+                  label: l.fxGateLabel,
                   height: 250.0,
                   width: 36.0,
                   maxDb: 60.0,
@@ -69,41 +68,12 @@ class _GateCard extends StatelessWidget {
           ),
           // 高级区：Deesser（齿音消除）与输出级自动增益补偿
           AdvancedSection(
-            summary: '${l.deesserTitle}: ${model.deesserOn ? "ON" : "OFF"} · AGC: ${model.gateAutoGain ? "ON" : "OFF"}',
+              traceId: 'gate.advanced',
+            summary: _fxAgc(l, model.gateAutoGain),
             helpTooltip: l.gateHintSidechain,
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Text(l.deesserTitle, style: labelOf(p, color: p.text)),
-                    const SizedBox(width: 4),
-                    InfoBadge(message: l.gateHintDeess),
-                    const Spacer(),
-                    ParamSwitch(
-                      param: ParamRegistry.deesserEnable,
-                      model: model,
-                      enabled: model.gateOn,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AuraSpace.sm),
-                ParamSlider(
-                  param: ParamRegistry.deesserFreq,
-                  model: model,
-                  customLabel: l.deesserFreq,
-                  infoMessage: l.gateHintDeessFreq,
-                  enabled: model.gateOn && model.deesserOn,
-                ),
-                const SizedBox(height: AuraSpace.sm),
-                ParamSlider(
-                  param: ParamRegistry.deesserAmount,
-                  model: model,
-                  customLabel: l.deesserAmount,
-                  infoMessage: l.gateHintDeessAmount,
-                  enabled: model.gateOn && model.deesserOn,
-                ),
-                const SizedBox(height: AuraSpace.md),
                 // 输出级外框（自动增益补偿）
                 OutputGainFrame(
                   child: ParamAutoGainRow(

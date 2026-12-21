@@ -15,9 +15,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/design.dart';
 import '../../core/liveprog/eel_manual_registry.dart';
 import '../../core/theme.dart';
+import '../../core/ui_helpers.dart';
 import '../../ui/aura_dialog.dart';
 import '../../ui/wheel_scroll.dart';
-import '../widgets.dart';
 
 class EelManualPanel extends StatefulWidget {
   final ValueChanged<String>? onInsertSnippet;
@@ -136,21 +136,29 @@ class _EelManualPanelState extends State<EelManualPanel> {
     required AuraPalette p,
     required IconData icon,
     required VoidCallback onTap,
+    required String tooltip,
   }) {
-    return Material(
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: Material(
       color: p.panel,
       borderRadius: BorderRadius.circular(AuraRadius.xs),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AuraRadius.xs),
         child: Container(
-          width: 24,
-          height: 32,
+          width: context.touchTargetAtLeast(24),
+          height: context.touchTargetAtLeast(32),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AuraRadius.xs),
             border: Border.all(color: p.hairline),
           ),
           child: Icon(icon, size: 16, color: p.textDim),
+        ),
+      ),
         ),
       ),
     );
@@ -189,9 +197,21 @@ class _EelManualPanelState extends State<EelManualPanel> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
-    final isZh = Localizations.localeOf(context).languageCode
-        .toLowerCase()
-        .startsWith('zh');
+    final lang = Localizations.localeOf(context).languageCode.toLowerCase();
+    final isZh = lang.startsWith('zh');
+    final isJa = lang.startsWith('ja');
+    // UX-LIB-11：分类名三语（正文暂英/中，日文界面明示）。
+    String catLabel(EelManualCategory cat) => switch (cat) {
+      EelManualCategory.language => l.libManualCatLanguage,
+      EelManualCategory.registers => l.libManualCatRegisters,
+      EelManualCategory.math => l.libManualCatMath,
+      EelManualCategory.memory => l.libManualCatMemory,
+      EelManualCategory.spectral => l.libManualCatSpectral,
+      EelManualCategory.filter => l.libManualCatFilter,
+      EelManualCategory.matrix => l.libManualCatMatrix,
+      EelManualCategory.audioIo => l.libManualCatAudioIo,
+      EelManualCategory.system => l.libManualCatSystem,
+    };
 
     return Container(
       decoration: BoxDecoration(
@@ -225,6 +245,17 @@ class _EelManualPanelState extends State<EelManualPanel> {
                     Icon(Icons.menu_book_rounded, size: 18, color: p.accent),
                     const SizedBox(width: AuraSpace.xs),
                     Text(l.lpManual, style: sectionOf(p)),
+                    if (isJa) ...[
+                      const SizedBox(width: AuraSpace.xs),
+                      Flexible(
+                        child: Text(
+                          l.libManualEnglishNote,
+                          style: captionOf(p, color: p.textDim),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                     const Spacer(),
                     Text(
                       '${_filteredEntries.length} / ${EelManualRegistry.entries.length}',
@@ -246,6 +277,10 @@ class _EelManualPanelState extends State<EelManualPanel> {
                 const SizedBox(height: AuraSpace.xs),
                 // Search field
                 TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
                   controller: _searchCtrl,
                   style: monoOf(p, size: 12),
                   decoration: InputDecoration(
@@ -284,6 +319,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                       _buildScrollArrow(
                         p: p,
                         icon: Icons.chevron_left_rounded,
+                        tooltip: l.libScrollLeft,
                         onTap: () => _scrollCategories(-150),
                       ),
                       const SizedBox(width: 4),
@@ -343,7 +379,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                                       in EelManualCategory.values) ...[
                                     const SizedBox(width: 2),
                                     _CategoryTabItem(
-                                      title: isZh ? cat.labelZh : cat.labelEn,
+                                      title: catLabel(cat),
                                       count: EelManualRegistry.entries
                                           .where((e) => e.category == cat)
                                           .length,
@@ -364,6 +400,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                       _buildScrollArrow(
                         p: p,
                         icon: Icons.chevron_right_rounded,
+                        tooltip: l.libScrollRight,
                         onTap: () => _scrollCategories(150),
                       ),
                     ],
@@ -392,9 +429,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                             ? entry.summaryZh
                             : entry.summaryEn;
                         final desc = isZh ? entry.descZh : entry.descEn;
-                        final catName = isZh
-                            ? entry.category.labelZh
-                            : entry.category.labelEn;
+                        final catName = catLabel(entry.category);
 
                         return Container(
                           margin: const EdgeInsets.only(bottom: AuraSpace.xs),
@@ -430,8 +465,12 @@ class _EelManualPanelState extends State<EelManualPanel> {
                                           children: [
                                             Row(
                                               children: [
-                                                Text(
+                                                Flexible(
+                                                  child: Text(
                                                   entry.name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                   style:
                                                       monoOf(
                                                         p,
@@ -441,6 +480,7 @@ class _EelManualPanelState extends State<EelManualPanel> {
                                                         fontWeight:
                                                             FontWeight.bold,
                                                       ),
+                                                ),
                                                 ),
                                                 const SizedBox(width: 8),
                                                 Container(

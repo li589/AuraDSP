@@ -35,7 +35,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL_PATH = EA.resolve_engine_lib()
+DLL_PATH = EA.require_engine_lib()
 PLUGIN_NAME = "Convology"
 
 SR = 48000.0
@@ -83,9 +83,10 @@ def main():
             target = item
             break
     if target is None:
-        print(f"[SKIP] prime-no-double-send: {PLUGIN_NAME} not installed")
+        print(f"[SKIP] prime-no-double-send: {PLUGIN_NAME} not installed"
+              "（整脚本跳过，未执行断言）")
         dll.auradsp_destroy(handle)
-        return 0
+        return 2
 
     assert dll.auradsp_plugin_load(
         handle, target["path"].encode("utf-8"), b"") == 1, "plugin load failed"

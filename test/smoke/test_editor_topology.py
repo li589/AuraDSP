@@ -32,9 +32,9 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 if not os.path.exists(DLL):
-    DLL = EA.resolve_engine_lib()
+    DLL = EA.require_engine_lib()
 
 VST3_DIR = os.path.join(os.environ.get("CommonProgramFiles",
                                        r"C:\Program Files\Common Files"),
@@ -210,5 +210,9 @@ print()
 if fails:
     print(f"TOPOLOGY TEST FAILED（{len(fails)} 项，{len(skips)} 项跳过）")
     sys.exit(1)
-print(f"TOPOLOGY TEST PASSED（{len(skips)} 项跳过）")
+if skips:
+    # 有插件/环境未验证 → 主契约未完成，整脚本 SKIP（T14），不写 PASSED。
+    print(f"TOPOLOGY TEST SKIPPED（{len(skips)} 项无法验证，主契约未全部执行）")
+    sys.exit(2)
+print("TOPOLOGY TEST PASSED")
 sys.exit(0)

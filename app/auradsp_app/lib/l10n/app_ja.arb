@@ -38,6 +38,7 @@
   "routingPresetStereo": "ステレオ",
   "routingPresetNoLfe": "サブなし",
   "routingPresetSurround": "サラウンド",
+  "routingPresetHeight": "高さのみ",
   "channelCount": "チャンネル数",
   "channelCountHint": "入力ソースと出力デバイスに自動で追従します。2.0 / 4.0 / 5.1 / 7.1 に手動で固定もできます。",
   "channelCountAuto": "自動",
@@ -159,7 +160,7 @@
   "gateHintHold": "信号が閉じしきい値を下回ってから全開を保つ時間（ms）。語間の無音やドラムの余韻の早期遮断を防ぎます。",
   "gateHintAttack": "開きしきい値を越えてから開く速さ。遅すぎるとアタックが削れ、速すぎるとクリックが出ることがあります。",
   "gateHintRelease": "ホールド後に減衰下限まで滑らかに閉じる時間。長いほど自然なフェードになります。",
-  "gateHintSidechain": "サイドチェーンのデエッサーと、ゲート出力のラウドネス自動補正。",
+  "gateHintSidechain": "ゲート出力のラウドネス自動補正。",
   "gateHintDeess": "歯擦音（s/sh/ch）を動的に抑え、低域の豊かさは保ちます。",
   "gateHintDeessFreq": "歯擦音を検出するサイドチェーン帯域。歯擦音が強い場合は下げ、こもる場合は上げます。",
   "gateHintDeessAmount": "歯擦音の抑圧量。高域のみを減衰し、低域の声は変えません。",
@@ -167,12 +168,46 @@
   "compThreshold": "しきい値",
   "compHintThreshold": "コンプレッションを開始するレベル。それ以下はそのまま、以上は比例的に抑え、過激なトランジェントを整えます。",
   "compRatio": "レシオ",
-  "compHintRatio": "レシオ 4.0 は、しきい値を超えた 4 dB ごとに出力が 1 dB しか増えないことを意味します。値が大きいほど強く圧縮され（10 はほぼリミッター）、小さいほどダイナミクスが保たれます。",
-  "compHintRelease": "圧縮とエンベロープ追従のリリース時間。短いとトランジェントが強調され、長いと滑らかで透明感が出ます。",
+  "compKnee": "ニー",
+  "compHintKnee": "0 = ハードニー。大きくするとしきい値付近の圧縮が滑らかになります。",
+  "compAttack": "アタック",
+  "compHintAttack": "圧縮が効き始める速さ。短いほどトランジェントを捉え、長いと衝撃を逃します。",
+  "compRelease": "リリース",
+  "compModeClassic": "クラシック",
+  "compMode": "モード",
+  "compModeHint": "クラシックは全体設定を1組使い、クロスオーバーは1–7バンドを個別に設定します。しきい値は圧縮の開始点、レシオは圧縮の強さ、アタックとリリースは応答速度を決めます。",
+  "compBandSection": "バンド",
+  "compBandFrequency": "周波数",
+  "compHintBandFrequency": "このバンドの周波数位置。隣接バンドは順序を保つよう調整されます。",
+  "compModeCrossover": "クロスオーバー",
+  "compGlobalGroup": "グローバル",
+  "compAdvanced": "詳細",
+  "compAutoGainCard": "オートゲイン",
+  "compChannelRoutingCard": "チャンネルルーティング",
+  "compChannelMode": "ルーティングモード",
+  "compChannelModeChannel": "チャンネル単位",
+  "compChannelModePair": "ペア単位",
+  "compScHpf": "サイドチェーン HPF",
+  "compHintScHpf": "検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。",
+  "compQuickHintMultiband": "マルチバンド：各バンドの threshold/ratio/attack/release を使用。knee/Mix/出力は全体設定です。",
+  "compMultibandSummary": "マルチバンド · {n} バンド有効",
+  "compMultibandCardHint": "マルチバンドでは全体の threshold/ratio/attack/release は使用しません。Expert で各バンドを調整してください。",
+  "compMultiband": "マルチバンド圧縮",
+  "compMultibandUnsupported": "Android のシステム音声では真のマルチバンドは未対応です。デスクトップ/Windows で使用してください。",
+  "compBandLabel": "バンド {n}",
+  "compBandEnable": "有効",
+  "compBandSolo": "ソロ",
+  "compBandMute": "ミュート",
+  "compBandWeightIgnored": "マルチバンドモードは各バンドの独立パラメータを使用し、単段のスペクトル重みグラフは非表示です。",
+  "compMix": "ミックス",
+  "compHintMix": "100% は全ウェット（圧縮後の音のみ）。下げると原音を混ぜてパラレル圧縮になります。",
+  "compHintRatio": "レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールし、メインカードは平均重みでの実効レシオを表示します。",
+  "compRatioEffective": "実効レシオ {effective}:1（全体 {ratio}:1 × 7 バンド平均重み {weight}。負は圧縮、正は拡張）",
+  "compHintRelease": "圧縮後の回復速度。短いほど俊敏でトランジェントが強調され、長いほど滑らかで透明感が出ます。",
   "compHintBandwidth": "周波数分析の分解能。粗い設定は応答が速く電子音楽向き、精密設定は帯域分離が良くボーカル・器楽向き。",
   "compHintTiming": "フィルター時定数の方式。トランジェントは微細なダイナミクスを保持、バランスは汎用、ゼロレイテンシはバッファ遅延なし。",
   "compBandsTitle": "帯域別ダイナミクス微調整（7 バンド）",
-  "compHintBands": "7 バンドそれぞれの中心周波数と圧縮/拡張量を設定（負＝圧縮、正＝拡張）。",
+  "compHintBands": "7 バンドごとに中心周波数と圧縮/拡張の重みを設定できます。重みは全体の threshold/ratio による圧縮量を掛け算し、バンド固有のしきい値は作りません（負は圧縮、正は拡張）。",
   "compBandsFlatWarning": "全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。",
   "compBandsRestoreDefault": "既定のバンドに戻す",
   "bandSub": "超低域",
@@ -310,11 +345,11 @@
   "reverbPredelay": "プリディレイ",
   "reverbPredelayInfo": "リバーブ前の遅延（0〜100ms）。プリセットの基本プリディレイに加算され、カスタムでは 0 から始まります。",
   "reverbLegacyPreset": "旧プリセット {id}",
-  "spatialHintRoom": "仮想空間の反射量。大きいほど奥深く豊かな空間感になります。",
-  "spatialHintWidth": "バイノーラルの広がりと仮想スピーカー間隔を拡大。適度な設定で豊かさを保ちます。",
+  "spatialHintRoom": "仮想音響室の早期反射量。大きいほど反射が遅く空間が広がります。後期残響はリバーブカードが担当します。",
+  "spatialHintWidth": "仮想音源の広がり（ステレオ仮想化・マルチチャンネル両耳・高さ層に適用）。中程度が自然です。",
   "spatialHintFocus": "センターの声の結像を制御。適度に上げるとボーカルが明瞭に中央へ。",
-  "spatialHintGain": "自動等エネルギー正規化後の出力ゲイン微調整（-12〜+6 dB）。",
-  "spatialHintLoudness": "等ラウドネス自動バランス。スピーカー上混のエネルギー増加を打ち消し、スライダーが音量つまみになるのを防ぎます。",
+  "spatialHintGain": "静的等エネルギー正規化に基づく出力ゲイン微調整（-12〜+6 dB）。",
+  "spatialHintLoudness": "任意の自動ゲイン（既定オフ）：本コンポーネントの入出力 RMS をゆっくり平衡し、空間化で全体音量が変わるのを防ぎます。測定級の等ラウドネス校正ではありません。",
   "stereoHintWidth": "ステレオ像の広がり。適度でスピーカーのような抜け、強すぎるとセンターが薄れます。",
   "tubeHintColor": "真空管の偶数次高調波サチュレーション。温かみのあるアナログ的トーン。",
   "tubeHintTrim": "チューブ演出後の手動レベル調整（ウェットのみ）。モード切替時の音量合わせに。",
@@ -431,6 +466,15 @@
       }
     }
   },
+  "chainFlowDescInput": "システム音声入力",
+  "chainFlowDescInputGate": "入力物理ゲート",
+  "chainFlowDescOutputGate": "出力物理ゲート",
+  "chainFlowDescLimiter": "1.5ms 先読みリミッター",
+  "chainFlowDescOutput": "後段音声出力",
+  "chainFlowActive": "アクティブ",
+  "chainFlowBypass": "バイパス",
+  "chainFlowSlotBypass": "スロットバイパス",
+  "chainFlowLatencySpl": "{latency}spl レイテンシ",
   "chainFreqRefreshTooltip": "全チェーンの周波数応答と端到端遅延を再測定",
   "chainFinalResponseTitle": "最終周波数応答",
   "chainLatencyMeasuredMsg": "DSPチェーン遅延を {ms} ms に更新しました",
@@ -566,6 +610,16 @@
   "asioDriverChannelsHint": "レジストリに保存され、DAW の次回接続時（ドライバー再作成時）に適用されます",
   "asioDriverChannelsSaved": "ASIO ドライバーのチャンネル数を保存しました。DAW の次回接続時に適用されます",
   "asioDriverChannelsFailed": "ASIO ドライバーのチャンネル数の保存に失敗しました（レジストリ書き込み失敗）",
+  "asioVirtualPendingHint": "ドライバの確認待ち：{n} ch を要求済み。DAW を再起動するかドライバを再読み込みすると確定します",
+  "@asioVirtualPendingHint": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "asioVirtualRecheck": "再確認",
+  "asioVirtualRecheckSent": "要求を再送信しました。ドライバの確認を待っています",
   "vaioDriverCardTitle": "AuraVAIO 仮想オーディオドライバ",
   "wasapiDriverCardTitle": "WASAPI オーディオエンジン",
   "asioDriverStatus": "ドライバー状態",
@@ -688,7 +742,6 @@
   "aboutUsageCoreDsp": "コアDSP",
   "aboutUsageLinux": "Linuxバックエンド",
   "aboutUsageAndroid": "Android実装",
-  "aboutUsageRewrite": "モダン書き換え",
   "aboutUsagePluginHost": "プラグイン宿主",
   "aboutUsagePluginStandard": "プラグイン規格",
   "aboutUsagePluginCompat": "プラグイン互換",
@@ -789,7 +842,7 @@
   "visualizerStyleAurora": "オーロラリボン",
   "visualizerStyleTunnel": "ネオンタワー",
   "visualizerStyleHarmonicWarp": "ハーモニック・ワープ",
-  "visualizerStyleMilkdrop": "MilkDrop",
+  "visualizerStyleMilkdrop": "MilkDrop（シミュレーション）",
   "visualizerStyleFluid": "流体力学",
   "visualizerStyleTornado": "パーティクル竜巻",
   "visualizerStyleNebulaFlow": "星雲",
@@ -804,7 +857,7 @@
   "visualizerEngineNativeActive": "libprojectM ハードウェアアクセラレーション",
   "visualizerEngineFallbackActive": "内蔵プロシージャルシミュレーション",
   "visualizerDrawerSectionStyle": "ビジュアライザスタイル＆プリセット",
-  "visualizerMilkdropPresetEmpty": "上のボタンから .milk プリセットやフォルダをインポート",
+  "visualizerMilkdropPresetEmpty": "下のボタンから .milk プリセットやフォルダをインポート",
   "visualizerMilkdropPresetBuiltin": "内蔵",
   "visualizerThemeSystem": "システムテーマ",
   "visualizerThemeNeonCyber": "サイバーネオン",
@@ -827,7 +880,7 @@
   "lpErrInitSyntax": "@init セクションの構文エラー",
   "lpErrSampleMissing": "@sample セクションがありません",
   "lpErrSampleSyntax": "@sample セクションの構文エラー",
-  "lpBlockedByLint": "構造上の問題を修正してから適用してください",
+  "lpBlockedByLint": "赤く表示された構造上の問題を修正してからコンパイルしてください",
   "lpCodeMismatch": "プリセット保存時とスクリプトが異なります。スライダー値が対応しない可能性があります",
   "lpCompiling": "コンパイル中…",
   "lpCompileTook": "前回コンパイル {t}",
@@ -853,13 +906,14 @@
   "lpRenameTitle": "スクリプト名変更",
   "lpCompiledIdle": "適用をクリック",
   "lpLibraryEmpty": "ライブラリは空です — 下の名前欄から保存できます",
-  "lpSave": "ライブラリに保存",
+  "lpSave": "ライブラリに保存しました",
   "lpApoDialogTitle": "EqualizerAPO プリセットをインポート (.txt)",
   "lpApoDialogDesc": "EqualizerAPO / Peace パラメトリックEQ設定を高効率なEEL2スクリプトに変換",
   "lpApoOpenFile": ".txt ファイルを開く",
+  "lpApoImportFile": "APOファイルをインポート",
   "lpApoPasteHint": "ここにEqualizerAPO設定テキストを貼り付けます...",
-  "lpApoSwapChannels": "チャンネル入替 (L ↔ R)",
-  "lpApoInvertPolarity": "極性反転 (位相 180°)",
+  "lpApoSwapChannels": "チャンネル入替",
+  "lpApoInvertPolarity": "極性反転",
   "lpApoFiltersDetected": "{n} 個のフィルターを検出",
   "@lpApoFiltersDetected": {
     "placeholders": {
@@ -941,7 +995,7 @@
   "reverbStereoWidth": "ステレオ幅",
   "reverbMix": "リバーブミックス",
   "eqMultiBand": "グラフィックイコライザー",
-  "eqBands": "{n}段",
+  "eqBands": "{n}バンド",
   "eqFlat": "フラットリセット",
   "eqBypass": "バイパス",
   "eqResetShort": "リセット",
@@ -1054,14 +1108,14 @@
   "eqQTip": "Qファクター鮮鋭度 (0.3～10.0)\n垂直ドラッグで調整 · ダブルタップで1.41にリセット",
   "stGate": "ノイズゲート",
   "stFilter": "フィルター",
-  "filterHint": "ゲート直後の整形：HP でローカット、LP/BP は用途別",
+  "filterHint": "チェーン先頭の整形：HP でローカット、LP/BP は用途別",
   "filterType": "種類",
   "filterHP": "ハイパス",
   "filterLP": "ローパス",
   "filterBP": "バンドパス",
   "filterFreq": "周波数",
   "filterQ": "Q 値",
-  "gateHint": "チェーン先頭：閾値以下の背景ノイズをゲート、attack/release でエッジ整形",
+  "gateHint": "フィルターとデエッサーの後の3段目：閾値以下の背景ノイズをゲート、attack/release でエッジ整形",
   "gateThreshold": "閾値",
   "gateAttack": "アタック",
   "gateRelease": "リリース",
@@ -1099,7 +1153,7 @@
   "fxCatStereoOnly": "ステレオ専用",
   "fxCatLate": "エキサイター・出力",
   "spatialTitle": "空間オーディオ",
-  "spatialHint": "HRTF 空間音響モデルと初期反射アルゴリズムに基づき、ヘッドホン上でリアルなマルチスピーカー試聴室の広大な音場と定位感を再現します。",
+  "spatialHint": "パラメトリック HRTF と早期反射による仮想ステージ。ユーザー HRIR、5.1.2 高さチャンネル、頭部追従、3D 周回に対応。後期残響はリバーブカードが担当します。",
   "spatialStyle": "スタイル",
   "spatialStyleInfo": "空間音響プリセット：調整された部屋の初期反射・音場幅・ボーカルフォーカスを一括適用します。",
   "spatialStyleCinema": "シネマ",
@@ -1114,13 +1168,100 @@
   "spatialMix": "空間化ミックス",
   "spatialMixInfo": "ドライ音と空間音の混合比。0% はバイパス相当、100% で完全な仮想音場",
   "spatialElevation": "高さ",
-  "spatialElevationInfo": "仮想ステージの仰角。正で音像が上がり、負で下がる",
+  "spatialElevationInfo": "全仮想音源（5.1.2 の TFL/TFR を含む）と耳介フィルタに適用する高さ手がかり。",
   "spatialBinaural": "マルチチャンネル両耳",
-  "spatialBinauralInfo": "4/5.1/7.1 を両耳ステレオへレンダリング（ヘッドホン）。出力は FL/FR のみ、他チャンネルは無音。有効中は設定画面の「チャンネルモード」を接管（当該設定は無効）",
-  "spatialHeadTrack": "頭部追従",
-  "spatialHeadTrackInfo": "OpenTrack UDP（ポート 4242）の頭部方位を受信。オフ時は手動角度を使用",
-  "spatialHeadAzim": "頭部方位",
-  "spatialHeadAzimInfo": "手動のヨー角。頭部追従オン時は外部データで上書き",
+  "spatialBinauralInfo": "ヘッドホン出力先では 4/5.1/6.1/7.1/5.1.2 の全チャンネルを両耳ステレオへレンダリング（出力は FL/FR、LFE はローパスで混合、他は個別出力なし）し、「チャンネルモード」を接管します。スピーカー出力先では本スイッチは無効で、物理マルチチャンネル出力を維持します。",
+  "spatialOutput": "出力先",
+  "spatialOutputInfo": "レンダリング経路を選択します。ヘッドホン：マルチチャンネル両耳を許可。スピーカー：物理マルチチャンネル出力を維持し両耳スイッチを無視。自動：従来動作（経路不変）。",
+  "spatialOutputAuto": "自動",
+  "spatialOutputHeadphones": "ヘッドホン",
+  "spatialOutputSpeakers": "スピーカー",
+  "spatialBinauralUnavailable": "マルチチャンネル両耳は出力先がヘッドホンかつ動作チャンネルが 4 以上でのみ有効です。スピーカー出力先では物理出力を維持します。",
+  "spatialHintBinauralAll": "両耳レンダリング：全入力チャンネルを HRTF/ルームで FL/FR の両耳出力へ合成（LFE はローパスで混合）。",
+  "spatialHintMatrixPath": "マトリクス経路：ステレオへ折り畳みます。ヘッドホン出力先では折り畳み後の L/R に作用し、スピーカー出力先では仮想化をスキップします。",
+  "spatialMotion": "音像モーション",
+  "spatialMotionInfo": "なし=正面固定、頭部追従=頭部姿勢/トラッカーで音場を回転、3D 周回=エンジンが設定速度で音像を自動回転。",
+  "spatialMotionNone": "なし",
+  "spatialMotionHead": "頭部追従",
+  "spatialMotionOrbit": "3D 周回",
+  "spatialMotionNoneInfo": "音像は正面に固定され、頭部や時間に追従しません。",
+  "spatialMotionSpeed": "周回速度",
+  "spatialMotionSpeedInfo": "3D 周回の角速度（°/s）。0 で静止、負値で逆回転。",
+  "spatialMotionDirection": "回転方向",
+  "spatialMotionCw": "時計回り",
+  "spatialMotionCcw": "反時計回り",
+  "spatialMotionOrbitInfo": "方位回転に ±18° の仰角揺れを加え、外部トラッカーなしで立体周回を作ります。",
+  "spatialHeadTrack": "自動追従",
+  "spatialHeadTrackInfo": "OpenTrack UDP の姿勢を受信（ポートは入力欄で変更可。このマシンのループバックアドレスのみ待ち受けるため、OpenTrack は同じ PC で動かす必要があります）。データがない間は 0° を保持。オフ時は手動角度。",
+  "spatialHeadAzim": "水平角度",
+  "spatialHeadAzimInfo": "手動ヨー角。自動追従オン時は外部データで上書き。",
+  "spatialHeadPitch": "垂直角度",
+  "spatialHeadPitchInfo": "手動ピッチ角（2 自由度目）。自動追従オン時は外部データで上書き。",
+  "spatialHeadPort": "ポート",
+  "spatialHeadNoData": "自動追従中にデータがない場合、頭部は 0° を保持し、スライダーは操作できません。",
+  "spatialHeadRoll": "頭部ロール",
+  "spatialHeadRollInfo": "頭部のロール角。両耳ゲインの傾きとして近似し、OpenTrack 6DoF データで上書きされます。",
+  "spatialHeadPortInvalid": "ポートは 1〜65535 の整数で入力してください",
+  "spatialHeadRecenter": "頭部をリセンター",
+  "spatialDistance": "音源距離",
+  "spatialDistanceInfo": "仮想音源の距離/空気吸収：0% で従来動作。値を上げると直接音が減衰し、距離に応じて高域が暗くなります。",
+  "spatialLateSend": "空間リバーブ送量",
+  "spatialLateSendInfo": "空間コンポーネント内蔵の両耳後期リバーブ送量（リバーブカードとは独立）。0% でオフ。ヘッドホンの外化感と余韻を補います。",
+  "spatialHrtfTitle": "ユーザー HRIR",
+  "spatialHrtfImportTitle": "HRIR フォルダを選択（manifest.json を含む）",
+  "spatialHrtfImport": "HRIR をインポート",
+  "spatialHrtfClear": "削除",
+  "spatialHrtfHint": "manifest.json と方向別 WAV を含むフォルダを選択してください。第三者 HRIR は同梱しません。",
+  "spatialHrtfLoaded": "{name} · {count} 方向 · {taps} taps",
+  "spatialHrtfLocalOnly": "HRIR のインポートはローカルエンジンモードのみ対応です（System APO はローカルエンジンに切り替えてください）",
+  "spatialHrtfShapeError": "HRIR データの形状が一致しないため拒否しました: {detail}",
+  "hrtfErrDirMissing": "フォルダーが存在しません",
+  "hrtfErrManifestMissing": "manifest.json がありません",
+  "hrtfErrManifestReadFailed": "manifest.json の読み込みに失敗しました: {detail}",
+  "hrtfErrManifestTooLarge": "manifest.json が大きすぎます（{size} B > {max} B）",
+  "hrtfErrManifestNotObject": "manifest.json はオブジェクトである必要があります",
+  "hrtfErrManifestParseFailed": "manifest.json の解析に失敗しました: {detail}",
+  "hrtfErrVersionUnsupported": "manifest.version は 1 である必要があります",
+  "hrtfErrDirectionsEmpty": "directions は空にできません",
+  "hrtfErrDirectionsTooMany": "方向数 {count} が上限 {max} を超えています",
+  "hrtfErrDirectionNotObject": "directions[{index}] はオブジェクトではありません",
+  "hrtfErrDirectionAngleType": "directions[{index}].az/el は数値である必要があります",
+  "hrtfErrDirectionAngleRange": "directions[{index}] の角度が範囲外です",
+  "hrtfErrDirectionFileChannels": "directions[{index}].file はステレオ WAV（L/R）である必要があります（現在 {channels}ch）",
+  "hrtfErrDirectionPairMissing": "directions[{index}] には file または left+right が必要です",
+  "hrtfErrDirectionPairRateMismatch": "directions[{index}] の L/R サンプルレートが一致しません",
+  "hrtfErrSampleRateMismatch": "各方向の WAV のサンプルレートは一致する必要があります（{a} vs {b}）",
+  "hrtfErrTapsInvalid": "taps が不正です",
+  "hrtfErrTapsTooLarge": "taps は {max} 以下である必要があります",
+  "hrtfErrFileTooShort": "HRIR ファイルが短すぎます",
+  "hrtfErrFileMagicMismatch": "HRIR ファイルのマジックが一致しません",
+  "hrtfErrFileVersionUnsupported": "HRIR ファイルのバージョンは未対応です",
+  "hrtfErrFileDirectionsInvalid": "HRIR の方向数が不正です",
+  "hrtfErrFileTapsInvalid": "HRIR の taps が不正です",
+  "hrtfErrFileTruncated": "HRIR ファイルのデータが不完全です",
+  "hrtfErrPathOutsidePackage": "ファイルパスは HRIR パッケージ内である必要があります: {path}",
+  "hrtfErrPathEscapesDir": "ファイルパスが HRIR フォルダー外を指しています: {path}",
+  "hrtfErrWavMissing": "WAV が見つかりません: {path}",
+  "hrtfErrWavUnreadable": "WAV にアクセスできません: {path} ({detail})",
+  "hrtfErrWavTooLarge": "WAV が大きすぎます（{size}B > {max}B）: {path}",
+  "hrtfErrWavTooShort": "WAV が短すぎます: {path}",
+  "hrtfErrNotWav": "WAV ファイルではありません: {path}",
+  "hrtfErrWavMissingChunks": "WAV に fmt/data チャンクがありません: {path}",
+  "hrtfErrWavChannelsUnsupported": "モノラル/ステレオ WAV のみ対応しています: {path}",
+  "hrtfErrWavFormatUnsupported": "PCM/float WAV のみ対応しています: {path}",
+  "hrtfErrWavSampleRateInvalid": "WAV のサンプルレートが不正です（{rate}、8000–192000 が必要）: {path}",
+  "hrtfErrWavBitDepthInvalid": "WAV のビット深度が不正です",
+  "hrtfErrWavNoFrames": "WAV に完全なサンプルフレームがありません: {path}",
+  "hrtfErrWavNonFinite": "WAV に非有限のサンプル（NaN/Inf）が含まれています: {path}",
+  "hrtfErrFloatWavBitsUnsupported": "float WAV は 32/64 ビットのみ対応しています",
+  "hrtfErrPcmBitsUnsupported": "{bits} ビット PCM は未対応です",
+  "hrtfErrImportTimeout": "HRIR のインポートがタイムアウトしました：エンジンから応答がありません",
+  "hrtfErrSaveFailed": "HRIR プロファイルの保存に失敗しました: {detail}",
+  "hrtfErrRestoreFailed": "HRIR プロファイルの復元に失敗しました: {detail}",
+  "hrtfErrDeleteFailed": "HRIR プロファイルファイルの削除に失敗しました（再起動後に復元される可能性があります）: {detail}",
+  "spatialHrtfError": "HRIR エラー",
+  "spatialHrtfUse": "インポート HRIR を使用",
+  "spatialHrtfUseInfo": "インポートした HRIR でパラメトリック HRTF を置換します。profile がない場合は自動フォールバックします。",
   "src51Fold": "ミックスダウン",
   "src51Pass": "パススルー",
   "src51Hint": "マルチチャンネルファイル：ミックスダウンはエンジン処理、パススルーはバイパス。機器ch不足時は自動でフォールバック",
@@ -1338,7 +1479,7 @@
       }
     }
   },
-  "plugMountEmptyHint": "下のライブラリからインストール済みVST3 / CLAPを選んでロード",
+  "plugMountEmptyHint": "下のライブラリからインストール済み VST3 / CLAP / VST2 を選んでロード",
   "plugMountedTitleNamed": "現在マウント中のプラグイン（スロット{n}）：{name}",
   "@plugMountedTitleNamed": {
     "placeholders": {
@@ -1477,7 +1618,9 @@
   "chainVstHint": "複数スロットを並行マウント。下で各プラグインの挿入ステージと順序を個別設定。",
   "compTitle": "ダイナミックコンプレッサー",
   "compHint": "突発的な大音量を抑え、微弱な音のディテールを持ち上げて音圧を均一化します。右側のメーターはリアルタイムのゲインリダクション（GR）を表示します。",
-  "compTimeconstant": "時定数",
+  "compTimeconstant": "応答/回復時間",
+  "compExpert": "Expert / エンジン解析",
+  "compQuickHint": "Threshold は圧縮開始点、Ratio は圧縮の強さ、応答時間は回復の速さを決めます。",
   "compGranularity": "粒度",
   "compGranularityVeryLow": "超低",
   "compGranularityLow": "低",
@@ -1498,7 +1641,8 @@
   "compTfresBalanced": "バランス",
   "compTfresFine": "高周波",
   "compTfresZeroLatency": "ゼロレイテンシ (全サンプルレート)",
-  "compMultibandFineTune": "マルチバンド微調整",
+  "compMultibandFineTune": "バンド重み（スペクトル圧縮）",
+  "compBandEffectiveRange": "各バンドの実効レシオ {minRatio}:1 – {maxRatio}:1（全体 {ratio}:1 × 各バンド重み）",
   "compFreeFrequency": "周波数を自由調整",
   "compResetFrequencies": "周波数をリセット",
   "compTransferIllustrative": "伝達曲線は概念図 · GR はエンジン実測（選択チャンネル最大）· 入力ボールは FL/FR レベル",
@@ -1535,7 +1679,7 @@
   "crossfeedModeCustom": "カスタム",
   "crossfeedCutoff": "カットオフ周波数",
   "crossfeedFeed": "クロスフィード量",
-  "fxCatFront": "前置整形",
+  "fxCatFront": "前段整形",
   "fxCatCore": "コア処理",
   "channelCenter": "センター (C)",
   "channelLfe": "低域効果 (LFE)",
@@ -1619,7 +1763,7 @@
   "lpConfirmDiscardBody": "現在のスクリプトには未保存の変更があります。新しいスクリプトを読み込むと現在の変更は失われます。続行しますか？",
   "lpConfirmDiscardAction": "破棄して読み込む",
   "lpConsoleClear": "出力をクリア",
-  "lpExpandEditor": "拡大",
+  "lpExpandEditor": "全画面編集",
   "lpCollapseEditor": "折りたたむ",
   "lpUncompiled": "未コンパイル",
   "lpRunningOldCode": "前回のコードを実行中",
@@ -1629,10 +1773,10 @@
   "lpTitleEditor": "EEL2 エディタ",
   "lpTargetStereo": "ステレオスクリプト",
   "lpTargetMultichannel": "マルチチャンネルスクリプト",
-  "lpMcApoUnsupported": "System APO モードではマルチチャンネルスクリプトは利用できません（スクリプトは APO パラメータブロックに含まれません）",
+  "lpMcApoUnsupported": "System APO モードではマルチチャンネルスクリプトは使用できません",
   "lpMcHint": "マルチチャンネルモード（チャンネル数 > 2）で動作し、全 8 チャンネル spl0..spl7 を読み書きできます",
   "lpBtnApplied": "適用中",
-  "lpBtnUnapplied": "未適用",
+  "lpBtnUnapplied": "適用",
   "lpBtnCompile": "コンパイル",
   "lpTooltipCompileFirst": "コードが変更されました。適用前にコンパイルしてください",
   "lpMenuFile": "ファイル",
@@ -1659,15 +1803,15 @@
   "lpEditFormat": "コード整形",
   "lpEditScrollToTop": "先頭へ移動",
   "lpBtnLibrary": "スクリプトライブラリ",
-  "lpLibDialogTitle": "EEL2 スクリプトライブラリと外部ディレクトリ管理",
+  "lpLibDialogTitle": "EEL2 スクリプトライブラリ",
   "lpLibOpenInExplorer": "ファイルマネージャーで開く",
   "lpLibDirInvalid": "ディレクトリが存在しないか無効です",
-  "lpLibSaveCurrent": "現在のスクリプトを保存",
+  "lpLibSaveCurrent": "現在を保存",
   "lpSlidersCollapse": "パネルを折りたたむ",
   "lpSlidersExpand": "パネルを展開",
   "lpTabScriptSliders": "スクリプトパラメータ",
-  "lpTabInputChannels": "入力チャンネル (8)",
-  "lpTabOutputChannels": "出力チャンネル (8)",
+  "lpTabInputChannels": "入力チャンネル",
+  "lpTabOutputChannels": "出力チャンネル",
   "lpInputTrimHint": "8チャンネル統一アーキテクチャの入力トリムとマスターゲイン",
   "lpOutputGainHint": "8チャンネル後段独立出力ゲイン調整 (-15dB ~ +15dB)",
   "lpResetAll": "すべてリセット",
@@ -1690,6 +1834,37 @@
     }
   },
   "lpApoNoFiltersPreampOnly": "プリアンプのみモード (フィルタなし)",
+  "lpApoUnsupportedDirectiveTitle": "サポートされていない命令を検出しました",
+  "lpApoUnsupportedDirectiveHint": "Device: / Include: / Copy の修飾詞はここでは評価できません。処理方法を選択してください：",
+  "lpApoPolicyDropAfter": "以降の内容を破棄",
+  "lpApoPolicyDropScope": "スコープの内容を破棄",
+  "lpApoPolicyIgnore": "修飾詞を無視して取り込み続ける",
+  "lpApoPolicyDropAfterHint": "最初の未対応命令からファイル末尾までを取り込みません",
+  "lpApoPolicyDropScopeHint": "その命令のスコープ内の内容だけを取り込みません",
+  "lpApoPolicyIgnoreHint": "修飾詞を無視し、後続の行は通常どおり取り込みます",
+  "lpApoDroppedSummary": "{range} 行目をスキップします",
+  "@lpApoDroppedSummary": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "lpApoTargetMultichannel": "マルチチャネルスクリプト (liveprog.mc)",
+  "lpApoTargetStereo": "ステレオスクリプト",
+  "lpApoMultichannelDetectedHint": "マルチチャネル設定を検出しました — マルチチャネルスクリプトを生成します",
+  "lpApoOutOfRangeNotice": "値が範囲外で {count} 行を却下しました（{lines} 行目）",
+  "@lpApoOutOfRangeNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "lines": {
+        "type": "String"
+      }
+    }
+  },
+  "lpApoMcUnsupported": "現在のモードではマルチチャネルスクリプトを使用できないため、この設定は取り込めません",
   "plugScanDirsSelectAll": "すべて選択",
   "plugScanDirsClear": "すべてのチェックを外す",
   "plugScanDirsEnabledCount": "{enabled}/{total} 件有効",
@@ -1709,13 +1884,15 @@
   "plugScanDirsRemove": "この項目を削除",
   "plugFormatSoon": "この形式のスキャンとホスト機能は今後のバージョンで対応予定です",
   "pluginProbeTimeoutTitle": "プラグインの事前チェックがタイムアウト",
-  "pluginProbeTimeoutBody": "このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（ホストが応答しなくなる場合がありますが、他のプラグインには影響しません）",
+  "pluginProbeTimeoutBody": "このプラグインは 3 秒以内に応答せず、初期化で固まっている可能性があります。それでも読み込みを試しますか？（共有プラグインホストが応答しなくなり、そのホスト上の他のプラグインがバイパスされる可能性があります）",
   "pluginProbeTimeoutRetry": "それでも試す",
   "liveprogFontReset": "クリックで既定値に戻す",
   "presetDeleteTitle": "プリセットを削除",
   "presetDeleteBody": "このプリセットを削除しますか？元に戻せません。",
   "presetDeleteAction": "削除",
   "presetOverwritten": "同名のプリセット「{name}」を上書きしました",
+  "presetSavedAs": "「{name}」として保存しました（工場プリセットと同名のため自動改名）",
+  "presetPartialApplied": "プリセット「{name}」は一部のみ適用されました：現在のモードで未対応のエフェクトは変更されていません",
   "plug32BitBadge": "32bit",
   "plug32BitHint": "32ビットプラグイン（対応）",
   "ambient": "アンビエント背景",
@@ -1814,5 +1991,518 @@
   "androidEngineReadyStatus": "ローカルエンジン準備完了（Rootless キャプチャを開始できます）",
   "androidEngineLoadingStatus": "ローカル DSP コアを初期化中",
   "visualizerPrevPreset": "前のプリセット",
-  "visualizerNextPreset": "次のプリセット"
+  "visualizerNextPreset": "次のプリセット",
+  "libShellSectionDir": "ディレクトリ",
+  "libShellSectionItems": "一覧",
+  "libShellImportDir": "フォルダを追加",
+  "libShellNoDir": "ディレクトリが未設定です",
+  "libShellNoEntry": "利用できるリソースがありません",
+  "libShellNoMatch": "一致するリソースがありません",
+  "libShellSearchHint": "検索",
+  "libShellRemoveDir": "このディレクトリを削除",
+  "libShellOpenDir": "ファイルマネージャーで開く",
+  "libShellDirInvalid": "ディレクトリが存在しないか無効です",
+  "libShellDirAlreadyAdded": "このディレクトリは既に追加されています",
+  "libShellBuiltinTag": "内蔵",
+  "libShellUserTag": "ユーザー",
+  "libShellSourceBuiltin": "内蔵",
+  "libShellSourceUser": "ユーザー",
+  "libShellSkipped": "{n} 個のサイズ超過または破損ファイルをスキップしました",
+  "libShellAddDirTitle": "フォルダを追加",
+  "libResKindDdc": "VDC フィルター",
+  "libResKindIr": "インパルス応答 (IR)",
+  "libResKindGeneric": "リソースライブラリ",
+  "lpLibUserDir": "外部ディレクトリ",
+  "lpLibLocalDir": "ローカルライブラリ",
+  "visualizerPresetLoadFailed": "このプリセットを読み込めませんでした。代わりのエフェクトで表示しています。別のプリセットを試してください",
+  "noticeEngineNotReady": "エンジンの準備がまだできていません。少し待ってからもう一度お試しください",
+  "noticeExclusiveUnavailableVolume": "排他モードは使えません：メディア音量が0か、通知/アラームがミュートされています。メディア音量を上げ、ミュート/バイブを切ってから再試行してください",
+  "noticeExclusiveStartedAlarm": "排他処理を開始しました（通知ストリームはDND/ミュート制限のため、処理音はアラームストリーム経由）",
+  "noticeExclusiveStarted": "システム音声の排他処理を開始しました",
+  "noticeCaptureSelectedApps": "選択したアプリの処理を開始しました（Shizuku）",
+  "noticeCaptureSystemAudio": "システム音声の処理を開始しました",
+  "noticeCapturePermissionDenied": "キャプチャ権限が許可されていません。バイパスのままです",
+  "noticeCaptureStartFailed": "キャプチャを開始できません：{error}",
+  "noticeSystemProcessingStopped": "システムレベルの処理を停止しました。元の音声に戻ります",
+  "noticeRootClassicAttached": "システム全体の音声を引き継ぎました（Rootクラシックモード）",
+  "noticeEnhancedOnAllApps": "拡張モードON：リスト未設定のため全アプリを処理します。アプリにチェックすると対象を絞れます",
+  "noticeEnhancedOnWaiting": "拡張モードON：リスト内のアプリの再生を待っています",
+  "noticeEnhancedStillRunning": "拡張モードはまだ動作中です（デーモン）",
+  "noticeEnhancedSessionsJoined": "拡張モード：{n} 個のアプリセッションに接続しました",
+  "noticeSessionListFailed": "セッション一覧の取得に失敗しました（su無応答）",
+  "noticeModeRootMissing": "Root権限が検出されません：RootマネージャーでAuraDSPにsuを許可してください",
+  "noticeModeModuleMissing": "システムエフェクトモジュールが見つかりません：AuraDSP Engine（Magisk / KSU）モジュールをインストールしてください",
+  "noticeModeShizukuMissing": "Shizukuの準備ができていません。Shizukuモードは使えません",
+  "noticeRootEffectDenied": "システムがエフェクト装着を拒否しました。元の音声のままです",
+  "noticeRootEffectUnsupported": "このシステムはそのエフェクト装着方式に対応していません。元の音声のままです",
+  "noticeRootEffectFailed": "システムエフェクトを装着できません（{code}）。元の音声のままです",
+  "noticeCaptureProjectionStopped": "システムがキャプチャを取り消しました。処理を停止しました",
+  "noticeCaptureMicDenied": "マイク権限が許可されていません。システム音声をキャプチャできません",
+  "noticeCaptureUnsupportedApi": "システムバージョンが古く、アプリ内キャプチャに対応していません（Android 10以上が必要）",
+  "noticeCaptureBadArgs": "キャプチャパラメータが異常なため中止しました",
+  "noticeExclusiveMuteFailed": "排他モード失敗：メディア音量をゼロにできず停止しました（二重音声回避）",
+  "noticeExclusiveUnavailableMuted": "排他モードは使えません（通知/アラームがミュート）。二重音声を避けるため停止しました",
+  "noticeExclusiveLost": "排他モードが失われました（出力がミュート）。処理を停止し元の音声に戻しました（二重音声回避）",
+  "noticeCaptureEngineChannels": "エンジンのチャンネル数がステレオではありません（{code}）。キャプチャに接続できません",
+  "noticeCaptureAudioDevice": "システム音声デバイスを開けません：{code}",
+  "noticeCapturePumpFailed": "オーディオポンプ異常のため停止しました：{code}",
+  "noticeCaptureFailed": "キャプチャ失敗：{code}",
+  "noticeSystemFxStopped": "システム全体のエフェクトを停止しました。元の音声に戻ります",
+  "noticeSystemFxStoppedIgnored": "システム全体のエフェクトを停止しました（解放エラーは無視）",
+  "noticeSystemFxNeedsApi28": "システム全体モードは使えません：Android 9（API 28）以上が必要です",
+  "noticeSystemFxEnabled": "システム全体のエフェクトを有効化しました（その場処理、二重音声なし）。EQ/低音/コンプ/リミッターのみ有効。Poweramp EQやWaveletなど他の全体エフェクトアプリとは競合します",
+  "noticeSystemFxAttachFailed": "システム全体のエフェクトを装着できません：{error}",
+  "noticeSystemFxLost": "システム全体のエフェクトが無効になりました：{error}",
+  "noticeSystemFxUnknownError": "不明なエラー",
+  "noticeSystemFxUnsupportedApi": "システムバージョンが古すぎます（Android 9以上が必要）",
+  "noticeSystemFxNoControl": "システムがエフェクト制御権を許可しませんでした（他のエフェクトアプリが占有している可能性）",
+  "noticeSystemFxConfigInvalid": "パラメータ設定がシステムに拒否されました：{code}",
+  "noticeSystemFxPermission": "システムが装着を拒否しました（この機種は通常アプリの全体エフェクト装着を許可しません）",
+  "noticeShizukuGranted": "Shizukuが許可されました",
+  "noticeShizukuDenied": "Shizukuの許可が通りませんでした。Shizukuモードは使えません",
+  "noticeExclusiveFallbackShizuku": "Shizukuの準備ができていないため、通常のRootlessで全アプリを処理します",
+  "noticeApoFileEffectsOff": "System APOモードに入りました：畳み込みリバーブとDDCは外部ファイルが必要でこのモードでは読み込めないため、自動でオフにしました",
+  "noticeApoDetachBeforeSwitchFailed": "モード切替前のSystem APO解除に失敗しました。System APOモードのままです",
+  "noticeApoDetachBeforeSwitchFailedDetail": "モード切替前のSystem APO解除に失敗しました。System APOモードのままです：{error}",
+  "noticeMonitorOverlapBlocked": "モニターデバイスと入力デバイスが重なっています。ハウリング防止のためミラーリングを止めました",
+  "noticeVaioMissingOutput": "AuraVAIO仮想サウンドカードのエンドポイントが見つかりません。VAIO出力できません。ドライバーのインストールを確認してください",
+  "noticeSameEndpointBlocked": "入力と出力が同じエンドポイントです。ループバックはハウリングするため、キャプチャチェーンの開始を止めました",
+  "noticeSameEndpointStopped": "入力と出力が同じエンドポイントです。ループバックはハウリングするため、キャプチャチェーンを停止しました",
+  "noticeDefaultDeviceSameEndpoint": "システムの既定デバイスが変わり、入力と出力が同じエンドポイントになりました。フィードバック防止のためキャプチャチェーンを停止しました",
+  "noticeRemovedDevicesReset": "削除されたデバイス（{names}）を既定デバイスに戻しました",
+  "noticeVaioDriverRestart": "AuraVAIOドライバーをインストールしました。旧ドライバーがメモリに残っているため、PCを再起動して新ドライバーを完全に有効化してください",
+  "noticeApoAutoAttached": "System APOを前回使用したデバイスに自動で装着しました",
+  "noticeApoAutoAttachIncomplete": "System APOの自動装着が完了しませんでした。設定ページで手動装着してください",
+  "noticeApoEndpointFallback": "選択したAPOエンドポイントが消えたため、装着済みエンドポイント「{name}」に戻しました",
+  "noticeApoAllAttached": "チェックしたエンドポイントはすべて装着済みです",
+  "noticeApoAttachedCount": "{n} 個のエンドポイントを装着しました",
+  "noticeApoAttachSummary": "一括装着完了：成功 {ok} 件、失敗 {fail} 件",
+  "noticeApoAttachSummaryShort": "一括装着：成功 {ok} 件、失敗 {fail} 件",
+  "noticeApoNoCrossedToDetach": "解除できる×印のエンドポイントがありません：まず解除したい装着済みエンドポイントを×にしてください",
+  "noticeApoDetachedCount": "{n} 個のエンドポイントを解除しました",
+  "noticeApoDetachSummary": "一括解除完了：成功 {ok} 件、失敗 {fail} 件",
+  "noticeApoToolMissing": "apo_config.exe ドライバーツールが見つかりません",
+  "noticeApoStatusQueryFailed": "APO状態の照会に失敗しました（スクリプトの有効な出力なし）",
+  "noticeApoSelectEndpointFirst": "まず装着するオーディオエンドポイントを選択してください",
+  "noticeApoAttachException": "System APO装着エラー：{error}",
+  "noticeApoDetachException": "System APO解除エラー：{error}",
+  "noticeLiveProgUnsupportedSystemFx": "システム全体モードではLiveProgに対応していません。オフのままです",
+  "noticeLiveProgMcUnsupportedSystemFx": "システム全体モードではマルチチャンネルLiveProgに対応していません。オフのままです",
+  "noticeFileEffectUnavailableApo": "このエフェクトは外部ファイル（畳み込みIR / DDCファイル）が必要で、System APOモードでは使えません",
+  "noticeEngineRestarted": "エンジンが再起動し、システム音声処理が停止しました。もう一度オンにしてください",
+  "noticeAsioTestSignalInvalid": "ASIO経路ではテスト信号は無効です：入力または出力がASIO経由のとき、ソフトウェア注入は受け付けません",
+  "noticeAndroidPreviewFailed": "Android試聴の開始に失敗しました：{error}",
+  "noticeVaioGuardSkipped": "前回セッションはVAIOブリッジ動作中に異常終了したため、クラッシュループ回避のため今回はVAIOブリッジの自動起動をスキップしました。必要な場合はVAIOモードを手動で選び直してください。",
+  "noticeApoFileTransitFailed": "System APOのファイルエフェクト中継に失敗しました：{error}",
+  "noticeApoTelemetryAbsent": "System APOは装着済みですが、エンジンテレメトリが届きません：再生中でも処理が効いていない場合は、再装着するかドライバーを確認してください（設定のAPOパネル）",
+  "noticeApoEngineFaultPassthrough": "System APOエンジン故障のためパススルーに戻しました（現在音声処理なし）",
+  "noticeApoEngineLoadFailed": "System APOエンジンの読み込みに失敗しました（段階 {stage}、エラー {error}）。現在音声処理なし",
+  "noticeApoFileEffectLoadFailed": "System APOのファイルエフェクト読み込みに失敗しました：{error}",
+  "noticeApoWorkerStuck": "System APOワーカーが時間内に終了しませんでした。安全な後始末のためリソースを保持しています",
+  "noticeAsioBridgeStopped": "ASIOブリッジが停止しました：{note}",
+  "noticeAsioBridgeStartFailed": "ASIOブリッジの開始に失敗しました：{note}",
+  "noticeVaioBridgeStopped": "VAIOブリッジが停止しました：{note}",
+  "noticeVaioBridgeStartFailed": "VAIOブリッジの開始に失敗しました：{note}",
+  "noticeCaptureInterrupted": "音声キャプチャが中断されました（デバイス切断または使用中）。キャプチャチェーンを停止しました",
+  "noticeCaptureRateMismatch": "出力デバイスが現在のエンジンサンプリングレートを拒否しました。キャプチャチェーンは開始していません",
+  "noticeOutputOpenFailed": "出力デバイスを開けませんでした。キャプチャチェーンは開始していません",
+  "noticeCaptureDeviceOpenFailed": "キャプチャデバイスを開けませんでした。キャプチャチェーンは開始していません",
+  "noticePdcAutoOff": "プラグイン遅延補償（PDC）を自動でオフにしました：遅延ラインの確保に失敗",
+  "noticePluginFaultBypassed": "プラグイン故障（スロット {slot}：{category}）。自動でバイパスしました。スロットのバイパスをタップすると再読み込みを試せます",
+  "noticeIsolatedEditorFailed": "分離エディタを開けませんでした（スロット {slot}）：状態同期に失敗し、パラメータは変更されていません。再試行するか、他のエディタを閉じて開き直してください",
+  "noticePluginStateTooLargeApo": "プラグイン状態が512KB上限を超えたため、System APOに同期できませんでした",
+  "noticePluginPresetSaveFailed": "プラグインプリセットの保存に失敗しました（スロット {slot}）",
+  "noticePluginPresetLoadFailed": "プラグインプリセットの読み込みに失敗しました（スロット {slot}）",
+  "noticeOutputDeviceRecovering": "出力デバイスが失われました。自動復旧を試みています…",
+  "noticeOutputDeviceRecovered": "出力デバイスが復旧しました",
+  "noticeAsioParamsTruncated": "ASIOパラメータが上限を超えました：{n} 件がDAWに送られていません。Liveprogスライダーを減らしてください",
+  "noticePluginOpTimeout": "プラグイン操作がタイムアウトし応答がありません。スロットを解除したので再試行できます。",
+  "noticePluginQuarantineBlocked": "{name} は以前読み込み時にクラッシュしたため、安全のため隔離されています。もう一度「読み込み」をタップすると強制的に1回試します（再びクラッシュする可能性）。",
+  "noticePluginIncompatible": "{name} は現在のAuraDSPバージョンと互換性がなく、読み込めません。",
+  "noticePluginProbeCrashQuarantine": "プラグインが読み込み前チェックでホストをクラッシュさせたため（{error}）、隔離リストに入れました。もう一度「読み込み」をタップすると強制的に1回試します（再びクラッシュする可能性）。",
+  "noticePluginPackageExpanded": "「{name}」を展開しました：パッケージ内 {n} 個のプラグイン。今回は最初のものを読み込みます。",
+  "noticePluginCrashQuarantined": "前回読み込み時にクラッシュしたプラグインを検出し、再クラッシュ防止のため自動で隔離リストに入れました。",
+  "noticePluginEditorCrashQuarantined": "前回エディタを開いた後にクラッシュしたプラグイン {n} 個を隔離リストに記録しました。読み込みは可能で、閉じるときは安全なteardownを使います。",
+  "noticePluginUnloadCrashQuarantined": "前回アンロード時にクラッシュしたプラグイン {n} 個を隔離リストに記録しました。読み込みは可能で、アンロード時は自身のteardownをスキップします。",
+  "noticePluginFileMissing": "プラグインファイルが存在しないか移動されています：{name}。プラグインを再スキャンするか、「カスタム検索フォルダ」に場所を追加し直してください。",
+  "noticePluginLoadFailedDetail": "プラグインの読み込みに失敗しました：{name}。ファイルはありますがエンジンが初期化できませんでした。形式の非互換、ビット数の不一致、ファイル破損の可能性があります。",
+  "noticePluginScanAborted": "スキャン中断：メタデータ読み取り中に応答しないプラグインがありました（タイムアウトでスキップ）。前回のスキャン結果を保持しています。「詳細スキャン」をオフにして再試行できます。",
+  "noticePluginFaultNotFound": "プラグインファイルが見つかりません",
+  "noticePluginFaultUnreadable": "プラグインファイルが読めません",
+  "noticePluginFaultArchMismatch": "プラグインのアーキテクチャが一致しません",
+  "noticePluginFaultInitCrash": "プラグインが初期化中にクラッシュしました",
+  "noticePluginFaultProcessCrash": "プラグインが処理中にクラッシュしました",
+  "noticePluginFaultEntryMissing": "プラグインのエントリポイントがありません",
+  "noticePluginFaultLoadFailed": "プラグインの読み込みに失敗しました",
+  "noticeAudioEndpointFallback": "オーディオエンドポイント ({suffix})",
+  "noticeDdcLoaded": "キャリブレーションファイルを読み込みました",
+  "libShellRemoveDirConfirmTitle": "このフォルダを削除しますか？",
+  "libShellRemoveDirConfirmBody": "リストから外すだけで、ディスク上のファイルは削除されません。",
+  "libRemove": "削除",
+  "libResetAllConfirmBody": "このタブのすべての値が既定値に戻ります。",
+  "libUndo": "元に戻す",
+  "libReplacedCount": "{n} 件を置換しました",
+  "@libReplacedCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "libSnippetInserted": "スニペットを挿入しました",
+  "libEditorFontSmaller": "文字を小さく",
+  "libEditorFontBigger": "文字を大きく",
+  "libLnCol": "[{line}, {col}]",
+  "@libLnCol": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      },
+      "col": {
+        "type": "int"
+      }
+    }
+  },
+  "libSliderValueInput": "値を入力",
+  "libSliderValueRange": "範囲 {min} – {max}",
+  "@libSliderValueRange": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "libConsoleCleared": "出力をクリアしました。",
+  "libConsoleErrorExit": "[エラー] 終了コード: {code}",
+  "@libConsoleErrorExit": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "libConsoleOk": "[OK] スクリプトのコンパイルに成功しました。",
+  "libConsoleSlidersBound": "バインド済みスライダー: {list}",
+  "@libConsoleSlidersBound": {
+    "placeholders": {
+      "list": {
+        "type": "String"
+      }
+    }
+  },
+  "libDspFault": "DSP 故障",
+  "libDspBypass": "DSP バイパス",
+  "libDspActive": "DSP 処理中",
+  "libDspStandby": "DSP 待機",
+  "libPdcLabel": "PDC",
+  "libLatProbing": "↻ 測定中",
+  "libLatZeroTip": "アルゴリズム遅延ゼロ（パススルー / リアルタイム）",
+  "libShellCommonGroup": "ルートフォルダ",
+  "libShellSaveNameHint": "my-script",
+  "libShellLoadFailed": "リストの読み込みに失敗しました",
+  "libRetry": "再試行",
+  "libClear": "クリア",
+  "libApoExample": "サンプル",
+  "libEditorExpandHeight": "エディタを展開",
+  "libManualCatLanguage": "言語構造とセクション",
+  "libManualCatRegisters": "レジスタと定数",
+  "libManualCatMath": "数学関数",
+  "libManualCatMemory": "ベクトルとメモリ",
+  "libManualCatSpectral": "FFT とスペクトル解析",
+  "libManualCatFilter": "フィルタと DSP",
+  "libManualCatMatrix": "線形代数",
+  "libManualCatAudioIo": "音声ファイル I/O",
+  "libManualCatSystem": "文字列とシステム",
+  "libManualEnglishNote": "マニュアル本文は現在英語です",
+  "libPathBrowseFailed": "システムピッカーを開けませんでした。パスを手入力してください",
+  "libChoiceMustPick": "まず選択してください",
+  "libCompileEmpty": "スクリプトが空です。コードを書いてからコンパイルしてください",
+  "libScrollLeft": "カテゴリを左へスクロール",
+  "libScrollRight": "カテゴリを右へスクロール",
+  "libDropdownSelect": "選択してください",
+  "libShellLockedTip": "内蔵（読み取り専用）",
+  "libChannelFL": "フロント左",
+  "libChannelFR": "フロント右",
+  "libChannelC": "センター",
+  "libChannelLFE": "LFE",
+  "libChannelSL": "サラウンド左",
+  "libChannelSR": "サラウンド右",
+  "libChannelBL": "リア左",
+  "libChannelBR": "リア右",
+  "shellPresetOverwriteTitle": "同名プリセットを上書きしますか？",
+  "shellPresetOverwriteBody": "「{name}」というユーザープリセットが既に存在し、上書きされます。続行しますか？",
+  "@shellPresetOverwriteBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shellPresetOverwriteAction": "上書き",
+  "shellPresetDiscardTitle": "入力した名前を破棄しますか？",
+  "shellPresetDiscardBody": "保存ボックスに未保存のプリセット名があります。閉じると失われます。続行しますか？",
+  "shellPresetDiscardAction": "破棄",
+  "shellChainOpenStage": "このエフェクトを開く",
+  "shellSpectrumRange": "範囲",
+  "shellSpectrumToPolyline": "折れ線モードに切替",
+  "shellSpectrumToSmooth": "滑らかな曲線モードに切替",
+  "shellChannelAll": "すべて",
+  "shellVbBus": "VB バス:",
+  "shellPdcLatency": "遅延: {value} ms",
+  "@shellPdcLatency": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "shellFlowTitle": "全体の信号フロー順序",
+  "shellFlowActive": "{count} 有効",
+  "@shellFlowActive": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowPlugins": "{count} プラグイン",
+  "@shellFlowPlugins": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowBypassed": "{count} バイパス",
+  "@shellFlowBypassed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowCollapse": "パネルを閉じる",
+  "shellFlowExpand": "全景を表示",
+  "shellFlowReset": "{count}% リセット",
+  "@shellFlowReset": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellFlowGestureHint": "ドラッグで移動 · スクロールでズーム · ダブルタップでリセット",
+  "shellPowerToBypass": "タップでバイパス（現在処理中）",
+  "shellPowerToStart": "タップで処理開始（現在バイパス）",
+  "shellChainPinned": "位置はエンジンで固定",
+  "fxUndo": "元に戻す",
+  "fxApply": "適用",
+  "fxValueRangeHint": "範囲 {min} – {max}",
+  "@fxValueRangeHint": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "fxSpatialStageTitle": "バーチャル 5.0 音場",
+  "fxSpatialWidthRoom": "幅 {w}% · 部屋 {r}%",
+  "@fxSpatialWidthRoom": {
+    "placeholders": {
+      "w": {
+        "type": "String"
+      },
+      "r": {
+        "type": "String"
+      }
+    }
+  },
+  "fxSpatialEqLoudness": "静的エネルギー正規",
+  "fxSpatialOnlyFront": "FL/FR のみ",
+  "fxTubeTransfer": "伝達曲線：{style}",
+  "@fxTubeTransfer": {
+    "placeholders": {
+      "style": {
+        "type": "String"
+      }
+    }
+  },
+  "fxTubeHarmonic": "高調波スペクトル",
+  "fxTubeStyleTriode": "三極管",
+  "fxTubeStylePentode": "五極管",
+  "fxTubeStyleTape": "テープ",
+  "fxCavityModel": "音響キャビティモデル · ",
+  "fxCavityActive": "シミュレーション中",
+  "fxCavityStandby": "待機",
+  "fxCavityHud": "RT60 ~{rt}s · 拡散 {diff}% · 減衰 {damp}%",
+  "@fxCavityHud": {
+    "placeholders": {
+      "rt": {
+        "type": "String"
+      },
+      "diff": {
+        "type": "String"
+      },
+      "damp": {
+        "type": "String"
+      }
+    }
+  },
+  "fxCavityHudCompact": "RT60 ~{rt}s · 減衰 {damp}%",
+  "@fxCavityHudCompact": {
+    "placeholders": {
+      "rt": {
+        "type": "String"
+      },
+      "damp": {
+        "type": "String"
+      }
+    }
+  },
+  "fxCavityRoom": "部屋 {room}x",
+  "@fxCavityRoom": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "fxCavityVol": "体積 ~{vol}m³ · 広がり {spread}%",
+  "@fxCavityVol": {
+    "placeholders": {
+      "vol": {
+        "type": "String"
+      },
+      "spread": {
+        "type": "String"
+      }
+    }
+  },
+  "fxIrLinear": "リニア",
+  "fxIrLogDb": "対数 dB",
+  "fxGateLabel": "ゲート",
+  "fxLimitLabel": "リミット",
+  "fxOn": "オン",
+  "fxOff": "オフ",
+  "fxAgcState": "AGC：{state}",
+  "@fxAgcState": {
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "fxEqFirInterp": "FIR · {interp}",
+  "@fxEqFirInterp": {
+    "placeholders": {
+      "interp": {
+        "type": "String"
+      }
+    }
+  },
+  "fxTubeMixComp": "ミックス {mix}% · 補償 {comp} dB",
+  "@fxTubeMixComp": {
+    "placeholders": {
+      "mix": {
+        "type": "String"
+      },
+      "comp": {
+        "type": "String"
+      }
+    }
+  },
+  "fxHqOversampling": "2x HQ オーバーサンプリング",
+  "fxDyneqAttackLabel": "{band} アタック",
+  "@fxDyneqAttackLabel": {
+    "placeholders": {
+      "band": {
+        "type": "String"
+      }
+    }
+  },
+  "fxDyneqReleaseLabel": "{band} リリース",
+  "@fxDyneqReleaseLabel": {
+    "placeholders": {
+      "band": {
+        "type": "String"
+      }
+    }
+  },
+  "fxSelectedSuffix": "（選択中）",
+  "fxArbmagCustomHint": "カスタム曲線は詳細セクションで編集",
+  "fxClipboardEmpty": "クリップボードが空です",
+  "fxSystemFxBlocked": "システム音響モードでは使用できません。設定は保持されます",
+  "fxCompWeight": "重み",
+  "fxEqInterpFirOnly": "FIR モードのみ",
+  "fxExciterModeTanh": "モード：tanh（固定）",
+  "vizResetConfirmTitle": "リセットしますか？",
+  "vizResetConfirmBody": "調整パラメーターが出荷時設定に戻ります。この操作は取り消せません。",
+  "vizResetFollowGlobalBody": "このスタイルの個別設定が消去され、グローバル設定に従うようになります。この操作は取り消せません。",
+  "vizLyricsBackToCurrent": "現在の行に戻る",
+  "vizMilkdropLooseCategory": "直接インポート",
+  "vizUnknownPreset": "無題のプリセット",
+  "vizNoLyricsLoaded": "歌詞が読み込まれていません",
+  "vizLrcLoadFailed": "この歌詞ファイルを読み込めませんでした。別の .lrc ファイルをお試しください",
+  "vizMilkdropImportEmpty": "このフォルダに .milk プリセットが見つかりません",
+  "vizNoAudioHint": "音楽を再生すると動き出します。静かなままならエンジンがオンか確認してください",
+  "vizDisplayGoStage": "タップでアプリ内全画面",
+  "vizDisplayGoImmersive": "タップでビジュアライザーのみ全画面",
+  "vizDisplayGoRestore": "タップで標準レイアウトに戻る",
+  "setUxConfirmResetTitle": "設定を初期状態に戻しますか？",
+  "setUxConfirmResetBody": "エフェクトパラメータは直ちに初期値へ戻り、オーディオモードとデバイスルーティングは次回起動時に反映されます。現在の設定は上書きされ、元に戻せません。プリセットとプラグインファイルには影響しません。",
+  "setUxConfirmClearTitle": "セッション記憶を消去しますか？",
+  "setUxConfirmClearBody": "次回起動時は前回のセッションを復元せず、初期設定で起動します。元に戻せません。",
+  "setUxConfirmApoDetachTitle": "マークした APO を解除しますか？",
+  "setUxConfirmApoDetachBody": "×マークの付いたエンドポイントはシステム効果フックが解除され、元のドライバ設定に戻ります。以後そのデバイスに全体効果はかかりません。",
+  "setUxConfirmDriverTitle": "仮想サウンドカードドライバをアンインストールしますか？",
+  "setUxConfirmDriverBody": "アンインストール後は仮想サウンドカードモードが使えなくなります。必要なら再インストールできます。続いてシステムの昇格確認が表示されます。",
+  "setUxConfirmAsioTitle": "ASIO ドライバの登録を解除しますか？",
+  "setUxConfirmAsioBody": "解除後はホストアプリから AuraDSP ASIO デバイスが見えなくなります。必要なら再登録できます。続いてシステムの昇格確認が表示されます。",
+  "setUxConfirmRemoveDirTitle": "スキャンフォルダを削除しますか？",
+  "setUxConfirmRemoveDirBody": "{path} 内のプラグインはスキャンされなくなります。フォルダとファイル自体は削除されません。",
+  "@setUxConfirmRemoveDirBody": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "setUxClearSearch": "検索をクリア",
+  "setUxClose": "閉じる",
+  "setUxOk": "了解",
+  "setUxPathCopied": "パスをコピーしました",
+  "setUxCopyPath": "パスをコピー",
+  "setUxDiagFmtResyncs": "フォーマット再同期回数",
+  "setUxDiagPhaseResyncs": "位相補正回数",
+  "setUxDiagParamsFailed": "パラメータ適用失敗回数",
+  "setUxDiagProc": "処理呼び出し {proc} 回 · 入力 {input} · 出力 {output} · 最大差 {diff}",
+  "@setUxDiagProc": {
+    "placeholders": {
+      "proc": {
+        "type": "String"
+      },
+      "input": {
+        "type": "String"
+      },
+      "output": {
+        "type": "String"
+      },
+      "diff": {
+        "type": "String"
+      }
+    }
+  },
+  "setUxApoStateNone": "未接続。タップで接続待ちに追加",
+  "setUxApoStateQueued": "接続待ち。タップで取消",
+  "setUxApoStateAttached": "接続済みで有効。タップで解除マーク",
+  "setUxApoStateLocked": "解除マーク済み。タップで取消",
+  "setUxModeUnavailableRoot": "このモードには Root が必要ですが、検出されませんでした。",
+  "setUxModeUnavailableModule": "このモードには専用モジュールのインストールが必要です。",
+  "setUxModeUnavailableShizuku": "このモードには Shizuku の起動と許可が必要です。"
 }

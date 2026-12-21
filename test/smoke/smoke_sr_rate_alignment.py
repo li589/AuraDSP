@@ -42,7 +42,7 @@ for _ in range(6):
         break
 else:
     print("SKIP（找不到仓库根 engine/auradsp_engine.h）")
-    sys.exit(0)
+    sys.exit(2)
 
 CANDS = [
     os.environ.get("AURADSP_ENGINE_DLL", ""),
@@ -53,7 +53,7 @@ CANDS = [p for p in CANDS if p]
 DLL = next((p for p in CANDS if os.path.exists(p)), None)
 if not DLL:
     print("SKIP（auradsp_engine.dll 不存在）")
-    sys.exit(0)
+    sys.exit(2)
 
 lib = ctypes.CDLL(DLL)
 lib.auradsp_create.restype = ctypes.c_void_p

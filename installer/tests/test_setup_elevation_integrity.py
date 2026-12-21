@@ -367,7 +367,7 @@ int wmain(int argc, wchar_t** argv) {
     g_program_data = argv[3];
     std::wstring expected = argv[4];
     if (g_temp.empty() || g_temp.back() != L'\\') g_temp += L'\\';
-    if (argc >= 11) g_capture = argv[10];
+    if (argc >= 11 && wcscmp(argv[10], L"-") != 0) g_capture = argv[10];
     // argv[11]：提权直启模式（2026-12-14）。"direct" 时不构造
     // --elevated-resume 命令行——模拟 Windows「设置→应用→卸载」对 HKLM
     // 卸载项以提权态直接拉起 uninstall.exe 的真实入口。harness 的
@@ -398,6 +398,10 @@ int wmain(int argc, wchar_t** argv) {
         g_command_line += L" --resume-options-sha256 \"" +
             std::wstring(argv[9]) + L"\"";
     }
+    // argv[13]：原始附加参数矩阵。作为一个已经引用好的命令行片段追加，
+    // CommandLineToArgvW 仍按生产 Windows 规则拆分。
+    if (argc >= 14 && wcscmp(argv[13], L"-") != 0)
+        g_command_line += L" " + std::wstring(argv[13]);
     int rc = BootstrapperEntry(nullptr, nullptr, nullptr, 0);
     std::cout << "RC=" << rc << "\nLAUNCHED=" << (g_launched ? 1 : 0)
               << "\nAPP=" << Utf8(g_launched_app)
@@ -497,7 +501,8 @@ def run_case(harness: Path, root: Path, expected: str,
              setup_path: Path | None = None,
              resume_sha: str | None = None,
              capture: Path | None = None,
-             direct: str | None = None) -> subprocess.CompletedProcess[str]:
+             direct: str | None = None,
+             extra_args: str | None = None) -> subprocess.CompletedProcess[str]:
     cmd = [str(harness), str(setup_path or root / "setup.exe"),
            str(root / "Temp") + os.sep, str(root / "program-data"), expected]
     if protected is not None:
@@ -521,15 +526,103 @@ def run_case(harness: Path, root: Path, expected: str,
                else (resume_sha or RESUME_OPTIONS_SHA))
     if capture is not None:
         cmd.append(str(capture))
-    # argv[11]：提权直启模式开关（2026-12-14）；argv[12] 可选 "uninstall"。
-    if direct is not None:
+    # argv[11]：提权直启模式开关（2026-12-14）；argv[13] 为原始参数串。
+    if direct == "uninstall" and extra_args is None:
+        extra_args = "--uninstall"
+    if direct is not None or extra_args is not None:
         while len(cmd) < 11:
             cmd.append("-")
-        cmd.append("direct")
-        if direct == "uninstall":
-            cmd.append("uninstall")
+        cmd.append("direct" if direct is not None else "-")
+        # argv[12] 保留为空位以稳定后续参数下标。
+        cmd.append("-")
+        while len(cmd) < 13:
+            cmd.append("-")
+        cmd.append(extra_args if extra_args is not None else "-")
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=30)
+
+
+def _run_uninstall_argument_matrix(harness: Path, work: Path) -> None:
+    """finding-21：非 uninstall.exe 文件名也必须识别全部卸载入口。
+
+    L-15（2026-12-20）：本地判定为卸载时，交给向导的命令行必须含且仅含一对
+    精确的 `--mode uninstall`——旧实现「命令行已有 --mode 就不补」留下两处
+    分脑（uninstall.exe 配 --mode install；`--mode --uninstall` 被向导当作
+    --mode 的值吞掉），bootstrapper 走卸载保护清单而向导进安装流程。
+    """
+    print("== bootstrapper 卸载参数矩阵（direct / elevated-resume）==")
+    cases = [
+        ("--uninstall", "uninstall 开关"),
+        ("--mode uninstall", "--mode uninstall"),
+        ("--auto-uninstall", "--auto-uninstall"),
+        ("--uninstall --mode install", "卸载信号 + 显式 install mode"),
+        ("--mode --uninstall", "--mode 后紧跟 --uninstall（向导解析会吞掉它）"),
+    ]
+    for channel in ("direct", "resume"):
+        for argument, label in cases:
+            with tempfile.TemporaryDirectory(dir=work) as td:
+                root = Path(td)
+                _setup, sha, _off, _len = make_case(root)
+                (root / "install_manifest.json").write_text(
+                    '{"version":"1.0.0","installDir":"C:\\\\AuraDSP"}',
+                    encoding="utf-8")
+                r = run_case(
+                    harness, root, sha,
+                    direct="install" if channel == "direct" else None,
+                    extra_args=argument)
+                valid = (
+                    r.returncode == 0 and "LAUNCHED=1" in r.stdout
+                    and r.stdout.count("--mode uninstall") == 1
+                    and "--uninstall-dir" in r.stdout
+                    and f'--uninstall-dir "{root}"' in r.stdout
+                    and "Cannot protect the elevated uninstall manifest"
+                    not in r.stdout
+                )
+                check(f"{channel}: {label} -> 卸载/保护清单 + 向导侧同一结论",
+                      valid, r.stdout.strip())
+
+        # L-15 冲突组合：uninstall.exe 基名 + 显式 `--mode install`。
+        # 旧实现因 modeArgumentPresent 不补 --mode uninstall，向导会进安装。
+        with tempfile.TemporaryDirectory(dir=work) as td:
+            root = Path(td)
+            setup, sha, _off, _len = make_case(root)
+            uninstall = root / "uninstall.exe"
+            setup.rename(uninstall)
+            (root / "install_manifest.json").write_text(
+                '{"version":"1.0.0","installDir":"C:\\\\AuraDSP"}',
+                encoding="utf-8")
+            r = run_case(
+                harness, root, sha, setup_path=uninstall,
+                direct="install" if channel == "direct" else None,
+                extra_args="--mode install")
+            # resume 通道只转发允许清单，`--mode install` 本就不会到达向导。
+            raw_mode_kept = ("--mode install" in r.stdout
+                             if channel == "direct"
+                             else "--mode install" not in r.stdout)
+            valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
+                     and r.stdout.count("--mode uninstall") == 1
+                     and raw_mode_kept
+                     and f'--uninstall-dir "{root}"' in r.stdout
+                     and "Cannot protect the elevated uninstall manifest"
+                     not in r.stdout)
+            check(f"{channel}: uninstall.exe --mode install -> 仍按卸载并强制 "
+                  "--mode uninstall", valid, r.stdout.strip())
+
+        with tempfile.TemporaryDirectory(dir=work) as td:
+            root = Path(td)
+            _setup, sha, _off, _len = make_case(root)
+            # 故意不提供 install_manifest.json：若误判为卸载，protected
+            # manifest 复制会失败且 LAUNCHED=0。
+            r = run_case(
+                harness, root, sha,
+                direct="install" if channel == "direct" else None,
+                extra_args='--uninstall-dir "C:\\Not\\An\\Uninstall\\Signal"')
+            valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
+                     and "--mode uninstall" not in r.stdout
+                     and "Cannot protect the elevated uninstall manifest"
+                     not in r.stdout)
+            check(f"{channel}: 单独 --uninstall-dir 不是卸载请求", valid,
+                  r.stdout.strip())
 
 
 def test_native_elevation(tmp_path: Path) -> None:
@@ -539,6 +632,7 @@ def test_native_elevation(tmp_path: Path) -> None:
     work = tmp_path
     print("== elevated bootstrapper：真实 wWinMain + 拦截进程启动 ==")
     harness, signed_gate, verify_race = build_harness(work)
+    _run_uninstall_argument_matrix(harness, work)
 
     with tempfile.TemporaryDirectory(dir=work) as td:
         root = Path(td)

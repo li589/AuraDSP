@@ -214,7 +214,8 @@ ThemeData buildAuraTheme(AuraThemeId id) {
       thumbColor: p.accent,
       overlayColor: p.accent.withValues(alpha: 0.12),
       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-      overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+      // UX-X-09：overlay 即拖拽命中半径，22 → 直径 44 达触控标准（视觉 thumb 不变）。
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 22),
       trackShape: const RoundedRectSliderTrackShape(),
       showValueIndicator: ShowValueIndicator.never,
     ),

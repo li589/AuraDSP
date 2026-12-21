@@ -94,6 +94,26 @@ void main() {
   });
 
   group('VizHub', () {
+    test('sanitizes unfilled per-band GR slots to zero', () {
+      final hub = VizHub();
+      addTearDown(hub.dispose);
+      final stageL = List<double>.filled(kEngineStageCount, -100.0);
+      final stageR = List<double>.filled(kEngineStageCount, -100.0);
+      stageL[22] = 2.0;
+      stageR[30] = 1.5;
+      final frame = VizWire.decode(<String, dynamic>{
+        'spectrum': List<double>.filled(kVizBands, 0.2),
+        'l': -9.0,
+        'r': -11.0,
+        'stageL': stageL,
+        'stageR': stageR,
+        'chCount': 2,
+        'chLevels': <double>[-10.0, -11.0],
+      })!;
+      hub.publish(frame);
+      expect(hub.grCompBands.value, [2.0, 0.0, 0.0, 0.0, 0.0, 1.5, 0.0]);
+    });
+
     test('publishes every surface and derives GR from stageL 24..29', () {
       final hub = VizHub();
       addTearDown(hub.dispose);
@@ -144,6 +164,40 @@ void main() {
       expect(hub.grComp.value, 0.0);
       expect(hub.grLimiter.value, 0.0);
       expect(hub.grGate.value, 0.0);
+    });
+
+    test('grCompBands 值逐项相等时不通知（APP-37，批 D17）', () {
+      final hub = VizHub();
+      addTearDown(hub.dispose);
+      final stageL = List<double>.filled(kEngineStageCount, -100.0);
+      final stageR = List<double>.filled(kEngineStageCount, -100.0);
+      stageL[22] = 2.0;
+      VizFrame frame() => VizWire.decode(<String, dynamic>{
+            'spectrum': List<double>.filled(kVizBands, 0.2),
+            'l': -9.0,
+            'r': -11.0,
+            'stageL': List<double>.of(stageL),
+            'stageR': stageR,
+            'chCount': 2,
+            'chLevels': <double>[-10.0, -11.0],
+          })!;
+      var notifications = 0;
+      hub.grCompBands.addListener(() => notifications++);
+
+      hub.publish(frame());
+      expect(hub.grCompBands.value, [2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+      expect(notifications, 1, reason: '首帧从默认值变成 2 dB，要通知一次');
+
+      for (var i = 0; i < 20; i++) {
+        hub.publish(frame());
+      }
+      expect(notifications, 1,
+          reason: '此前每帧 new List 恒通知：未压缩时压缩表也每帧重建');
+
+      stageL[22] = 3.0;
+      hub.publish(frame());
+      expect(notifications, 2, reason: '值真的变了照常通知');
+      expect(hub.grCompBands.value.first, 3.0);
     });
 
     test('display override keeps the stream width while merging buses', () {

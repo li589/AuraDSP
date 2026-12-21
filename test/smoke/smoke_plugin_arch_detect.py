@@ -35,7 +35,8 @@ from _tmpcleanup import remove_tree_with_retry, warn_if_failed  # noqa: E402
 # S1 迁移（2026-11-01）：路径统一走 test/engine_artifact 解析
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from engine_artifact import engine_lib_path as _elp, REPO_ROOT as _RR  # noqa: E402
+# C3（2026-12-20）：缺引擎产物 → 整脚本 SKIP(rc=2)
+from engine_artifact import require_engine_lib as _elp, REPO_ROOT as _RR  # noqa: E402
 DLL_PATH = _elp()
 
 # 位桥可用性（2026-11-04）：与引擎 DLL 同目录的 plugin_host_x86.exe 在位即视为可用，
@@ -75,10 +76,6 @@ def write_bundle(root, bundle_name, arch, inner_ext, machine):
 
 
 def main():
-    if not os.path.exists(DLL_PATH):
-        print(f"[FATAL] Engine DLL not found: {DLL_PATH}")
-        return 1
-
     dll = ctypes.CDLL(DLL_PATH)
     dll.auradsp_create.restype = ctypes.c_void_p
     dll.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]

@@ -35,6 +35,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Version script freshness (.def -> .map)
         run: python3 tools/run.py engine-map --check
+      # 生成物同源（缺口#17）：两个生成器此前只有 gen 组入口，改引擎
+      # 源码后忘重生不会在任何静态门禁判红——param_defaults_contract.g.dart
+      # 已因此三次陈旧（b14ea5b / M-1 / d0d8dae2）。J1 在 J6 之前给出
+      # 点名到文件的失败，J6 的 Part D 哨兵留作第二道防线。
+      - name: Param contract fixture freshness (engine C++ -> Dart fixture)
+        run: python3 tools/run.py param-contract-fresh
+      - name: APO param layout freshness (engine table -> ApoParamIndex.h)
+        run: python3 tools/run.py apo-layout-fresh
+      # ENVCFG-1 两条扫描门禁（2026-12-21）：活文档里的脚本路径必须能在仓内
+      # 定位（防 tools/ 重排那类文档漂移复发）；代码里不得写死工具链或仓库
+      # 绝对路径（换机器只改 toolchain.local.json）。
+      - name: Doc script path existence gate
+        run: python3 tools/run.py doc-paths
+      - name: Hardcoded toolchain path gate
+        run: python3 tools/run.py hardcoded-paths
       - name: Platform isolation gate
         run: python3 test/smoke/smoke_platform_isolation.py
       - name: Dart platform quarantine gate
@@ -43,6 +58,10 @@ jobs:
         run: python3 test/smoke/smoke_linux_source_table.py
       - name: Android source table gate
         run: python3 test/smoke/smoke_android_source_table.py
+      # INS-19（2026-12-20）：版本真相源是发行门禁脚本，用法错误必须给
+      # 「error:」说明而不是 IndexError 回溯；纯读 pubspec，无需构建产物。
+      - name: Installer version resolver unit
+        run: python3 installer/tests/test_version_resolver_unit.py
 
   # J2 Linux 引擎构建 -------------------------------------------------
   build-engine-linux:
@@ -155,6 +174,10 @@ jobs:
         run: cmake --preset windows-x64 -DAURADSP_BUILD_BRIDGES=OFF
       - name: Build
         run: cmake --build --preset windows-x64-release
+      # T12（2026-12-17）：Windows C++ 测试进 CI。缺 ConvologyXT 夹具时
+      # plugin_chain_consistency 返回 77，CTest 按 SKIP_RETURN_CODE 记跳过。
+      - name: Run plugin host C++ tests
+        run: ctest --test-dir build/windows/x64 -C Release -R '^(plugin_chain_consistency|plugin_host_quarantine|plugin_dll_dirs)$' --output-on-failure --no-tests=error
       # APO 纪律版引擎供 J5b 的进程内冒烟宿主（D1 同目录搜索）；
       # 必须在 DBG-ON 变体覆盖 out/Release 之前上传默认构建产物。
       - name: Upload APO engine artifact (for J5b)
@@ -310,6 +333,9 @@ jobs:
       # 未被验证）。本步对 2 同样判红（未被验证 ≠ 已通过），但日志会标 [FAIL-ENV]
       # 与产品回归分列，重跑确认即可。
       - name: Dart tests (serial + retry gate)
+        env:
+          AURADSP_REQUIRE_ENGINE_LIB: '1'
+          AURADSP_CI: '1'
         run: python3 tools/run.py dart-tests
 
   # J6b Windows Dart 测试与静态分析 -------------------------------------
@@ -344,6 +370,9 @@ jobs:
         run: flutter analyze
       - name: Dart tests
         # 退出码口径同 J6：0=全过 / 1=真实失败 / 2=仅环境性失败（did not complete）。
+        env:
+          AURADSP_REQUIRE_ENGINE_LIB: '1'
+          AURADSP_CI: '1'
         run: python tools/run.py dart-tests
 
   # J7 资源守卫 ---------------------------------------------------------

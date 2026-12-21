@@ -98,6 +98,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routingPresetSurround => 'Surround';
 
   @override
+  String get routingPresetHeight => 'Height only';
+
+  @override
   String get channelCount => 'Channel Count';
 
   @override
@@ -355,7 +358,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gateHintSidechain =>
-      'Sidechain de-esser plus automatic loudness compensation for the gate output.';
+      'Automatic loudness compensation for the gate output.';
 
   @override
   String get gateHintDeess =>
@@ -384,12 +387,130 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compRatio => 'Ratio';
 
   @override
+  String get compKnee => 'Knee';
+
+  @override
+  String get compHintKnee =>
+      '0 = hard knee; increasing it softens the compression transition around the threshold.';
+
+  @override
+  String get compAttack => 'Attack';
+
+  @override
+  String get compHintAttack =>
+      'How fast compression engages. Shorter catches transients; longer can miss impacts.';
+
+  @override
+  String get compRelease => 'Release';
+
+  @override
+  String get compModeClassic => 'Classic';
+
+  @override
+  String get compMode => 'Mode';
+
+  @override
+  String get compModeHint =>
+      'Classic applies one global setting; Crossover configures bands 1–7 independently. Threshold sets where compression begins, Ratio sets how strong it is, Attack and Release set how fast it responds.';
+
+  @override
+  String get compBandSection => 'Bands';
+
+  @override
+  String get compBandFrequency => 'Frequency';
+
+  @override
+  String get compHintBandFrequency =>
+      'Frequency position of this band; neighboring band frequencies are kept in order.';
+
+  @override
+  String get compModeCrossover => 'Crossover';
+
+  @override
+  String get compGlobalGroup => 'Global';
+
+  @override
+  String get compAdvanced => 'Advanced';
+
+  @override
+  String get compAutoGainCard => 'Auto Gain';
+
+  @override
+  String get compChannelRoutingCard => 'Channel Routing';
+
+  @override
+  String get compChannelMode => 'Routing Mode';
+
+  @override
+  String get compChannelModeChannel => 'Per Channel';
+
+  @override
+  String get compChannelModePair => 'Per Pair';
+
+  @override
+  String get compScHpf => 'Sidechain HPF';
+
+  @override
+  String get compHintScHpf =>
+      'Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.';
+
+  @override
+  String get compQuickHintMultiband =>
+      'Multiband: per-band threshold/ratio/attack/release; knee/Mix/output stay global.';
+
+  @override
+  String compMultibandSummary(int n) {
+    return 'Multiband · $n bands enabled';
+  }
+
+  @override
+  String get compMultibandCardHint =>
+      'Global threshold/ratio/attack/release are bypassed in multiband mode; edit per-band values in Expert.';
+
+  @override
+  String get compMultiband => 'Multiband compressor';
+
+  @override
+  String get compMultibandUnsupported =>
+      'True multiband is not available in Android system effects yet; use desktop/Windows.';
+
+  @override
+  String compBandLabel(int n) {
+    return 'Band $n';
+  }
+
+  @override
+  String get compBandEnable => 'Enable';
+
+  @override
+  String get compBandSolo => 'Solo';
+
+  @override
+  String get compBandMute => 'Mute';
+
+  @override
+  String get compBandWeightIgnored =>
+      'Multiband mode uses per-band parameters; the single-band spectral weight graph is hidden.';
+
+  @override
+  String get compMix => 'Mix';
+
+  @override
+  String get compHintMix =>
+      '100% is fully wet (compressed output only); lowering it blends in the dry signal for parallel compression.';
+
+  @override
   String get compHintRatio =>
-      'Ratio 4.0 means: for every 4 dB above the threshold, the output only rises 1 dB. Higher values compress harder (10 approaches limiting); lower values keep more dynamics.';
+      'Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression; the main card shows the effective ratio at the average weight.';
+
+  @override
+  String compRatioEffective(String effective, String ratio, String weight) {
+    return 'Effective ratio $effective:1 (global $ratio:1 × average band weight $weight; negative compresses, positive expands)';
+  }
 
   @override
   String get compHintRelease =>
-      'Release time for compression and envelope tracking. Short = punchier transients; long = smoother, more transparent.';
+      'Recovery speed after compression. Short = more agile, punchier transients; long = smoother and more transparent.';
 
   @override
   String get compHintBandwidth =>
@@ -404,7 +525,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintBands =>
-      'Customize center frequency and compression/expansion per band (negative = compress, positive = expand).';
+      'Customize center frequency and compression/expansion weight per band. The weight multiplies the global threshold/ratio amount; there is no per-band threshold (negative = compress, positive = expand).';
 
   @override
   String get compBandsFlatWarning =>
@@ -839,11 +960,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHintRoom =>
-      'Simulated room reflection volume. Higher = deeper, grander space with fuller tails.';
+      'Early-reflection volume of the simulated room. Higher values place reflections later and widen the space; late reverb stays in the reverb card.';
 
   @override
   String get spatialHintWidth =>
-      'Widens the binaural spread and virtual speaker spacing; moderate settings keep the sound full.';
+      'Virtual source spread (stereo virtual and multichannel binaural; height layer included); moderate settings keep the sound full.';
 
   @override
   String get spatialHintFocus =>
@@ -851,11 +972,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHintGain =>
-      'Output gain trim on top of full auto equal-energy normalization (-12…+6 dB).';
+      'Output gain trim on top of static equal-energy normalization (-12…+6 dB).';
 
   @override
   String get spatialHintLoudness =>
-      'Equal-loudness auto balancing. Cancels the energy gain from multi-speaker upmix so sliders never act as volume knobs.';
+      'Optional auto gain (off by default): slow RMS balancing of this component so spatialization does not change overall loudness; not a measured equal-loudness calibration.';
 
   @override
   String get stereoHintWidth =>
@@ -1103,6 +1224,35 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String pdcLatencyTooltip(String ms) {
     return 'Total DSP-chain latency: $ms ms\nClick to run chain measurement and clock sync';
+  }
+
+  @override
+  String get chainFlowDescInput => 'System audio in';
+
+  @override
+  String get chainFlowDescInputGate => 'Input physical gate';
+
+  @override
+  String get chainFlowDescOutputGate => 'Output physical gate';
+
+  @override
+  String get chainFlowDescLimiter => '1.5 ms look-ahead limiter';
+
+  @override
+  String get chainFlowDescOutput => 'Post-stage audio out';
+
+  @override
+  String get chainFlowActive => 'Active';
+
+  @override
+  String get chainFlowBypass => 'Bypass';
+
+  @override
+  String get chainFlowSlotBypass => 'Slot bypass';
+
+  @override
+  String chainFlowLatencySpl(int latency) {
+    return '$latency spl latency';
   }
 
   @override
@@ -1477,6 +1627,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t save (registry write failed)';
 
   @override
+  String asioVirtualPendingHint(int n) {
+    return 'Waiting for driver confirmation: requested $n ch. Reopen the DAW or reload the driver to apply';
+  }
+
+  @override
+  String get asioVirtualRecheck => 'Recheck';
+
+  @override
+  String get asioVirtualRecheckSent =>
+      'Request re-sent; waiting for driver confirmation';
+
+  @override
   String get vaioDriverCardTitle => 'AuraVAIO Virtual Audio Driver';
 
   @override
@@ -1807,10 +1969,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutUsageLinux => 'Linux backend';
 
   @override
-  String get aboutUsageAndroid => 'Android approach';
-
-  @override
-  String get aboutUsageRewrite => 'Modern rewrite';
+  String get aboutUsageAndroid => 'Android implementation';
 
   @override
   String get aboutUsagePluginHost => 'Plugin host';
@@ -2142,7 +2301,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerStyleHarmonicWarp => 'Harmonic Warp';
 
   @override
-  String get visualizerStyleMilkdrop => 'MilkDrop';
+  String get visualizerStyleMilkdrop => 'MilkDrop (Simulated)';
 
   @override
   String get visualizerStyleFluid => 'Fluid Dynamics';
@@ -2192,7 +2351,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visualizerMilkdropPresetEmpty =>
-      'Import .milk preset scripts or folders using the buttons above';
+      'Import .milk preset scripts or folders using the buttons below';
 
   @override
   String get visualizerMilkdropPresetBuiltin => 'Built-in';
@@ -2263,7 +2422,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpErrSampleSyntax => 'Syntax error in @sample section';
 
   @override
-  String get lpBlockedByLint => 'Fix the flagged structural issues first';
+  String get lpBlockedByLint =>
+      'Fix the highlighted structural problems before compiling';
 
   @override
   String get lpCodeMismatch =>
@@ -2305,7 +2465,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Library is empty — save current code with the name field below';
 
   @override
-  String get lpSave => 'Save to library';
+  String get lpSave => 'Saved to library';
 
   @override
   String get lpApoDialogTitle => 'Import EqualizerAPO Preset (.txt)';
@@ -2318,14 +2478,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpApoOpenFile => 'Open .txt file';
 
   @override
+  String get lpApoImportFile => 'Import APO File';
+
+  @override
   String get lpApoPasteHint =>
       'Paste EqualizerAPO configuration text here (e.g. Filter: ON PK Fc 1000 Hz Gain -3.0 dB Q 1.41)...';
 
   @override
-  String get lpApoSwapChannels => 'Swap Channels (L ↔ R)';
+  String get lpApoSwapChannels => 'Swap Channels';
 
   @override
-  String get lpApoInvertPolarity => 'Invert Polarity (Phase 180°)';
+  String get lpApoInvertPolarity => 'Invert Polarity';
 
   @override
   String lpApoFiltersDetected(int n) {
@@ -2760,7 +2923,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get filterHint =>
-      'First shaper after gate: HP kills rumble, LP/BP as needed';
+      'Chain head shaper: HP kills rumble, LP/BP as needed';
 
   @override
   String get filterType => 'Type';
@@ -2782,7 +2945,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gateHint =>
-      'Chain head: background below threshold is gated, attack/release shape the edges';
+      'Third stage after filter and de-esser: background below threshold is gated, attack/release shape the edges';
 
   @override
   String get gateThreshold => 'Threshold';
@@ -2900,7 +3063,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHint =>
-      'Recreates a virtual multi-speaker acoustic room with physical early reflections over headphones, delivering a spacious out-of-head listening experience.';
+      'Parametric-HRTF and early-reflection virtual stage with optional user HRIR, 5.1.2 height channels, head following and 3D orbit. Late reverb stays in the reverb card.';
 
   @override
   String get spatialStyle => 'Style';
@@ -2948,28 +3111,371 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialElevationInfo =>
-      'Virtual stage elevation. Positive lifts the image, negative lowers it';
+      'Global height cue applied to virtual sources (including 5.1.2 TFL/TFR) and the pinna elevation hint.';
 
   @override
   String get spatialBinaural => 'Multichannel binaural';
 
   @override
   String get spatialBinauralInfo =>
-      'Renders 4/5.1/7.1 channels to binaural stereo for headphones. Output is FL/FR only; other channels are muted. While it is on, it takes over \'Channel Mode\' from the settings page (that setting has no effect)';
+      'With the headphone output target, renders all 4/5.1/6.1/7.1/5.1.2 channels to binaural stereo (FL/FR output; LFE is low-pass mixed in; other channels are not output separately) and takes over \'Channel Mode\'. With the speaker target this switch has no effect and the physical multichannel output is kept.';
 
   @override
-  String get spatialHeadTrack => 'Head tracking';
+  String get spatialOutput => 'Output target';
+
+  @override
+  String get spatialOutputInfo =>
+      'Selects the render path. Headphones: allow multichannel binaural virtualization. Speakers: keep the physical multichannel output and ignore the binaural switch. Auto: legacy behavior, routing unchanged.';
+
+  @override
+  String get spatialOutputAuto => 'Auto';
+
+  @override
+  String get spatialOutputHeadphones => 'Headphones';
+
+  @override
+  String get spatialOutputSpeakers => 'Speakers';
+
+  @override
+  String get spatialBinauralUnavailable =>
+      'Multichannel binaural is available only with the headphone target and at least 4 working channels; with speakers the physical output is kept.';
+
+  @override
+  String get spatialHintBinauralAll =>
+      'Binaural render: all input channels are HRTF/room-mixed into FL/FR binaural output (LFE is low-pass mixed in).';
+
+  @override
+  String get spatialHintMatrixPath =>
+      'Matrix path: folds to stereo; with headphones this card acts on the folded L/R, while with speakers the virtualizer is skipped to keep physical multichannel.';
+
+  @override
+  String get spatialMotion => 'Image motion';
+
+  @override
+  String get spatialMotionInfo =>
+      'None = fixed front; Head follow = rotate the stage with head orientation/tracker; 3D orbit = engine auto-rotates the image at the configured speed.';
+
+  @override
+  String get spatialMotionNone => 'None';
+
+  @override
+  String get spatialMotionHead => 'Head follow';
+
+  @override
+  String get spatialMotionOrbit => '3D orbit';
+
+  @override
+  String get spatialMotionNoneInfo =>
+      'The image stays fixed at front and does not follow the head or time.';
+
+  @override
+  String get spatialMotionSpeed => 'Orbit speed';
+
+  @override
+  String get spatialMotionSpeedInfo =>
+      '3D orbit angular speed (°/s); 0 keeps it static, negative reverses direction.';
+
+  @override
+  String get spatialMotionDirection => 'Orbit direction';
+
+  @override
+  String get spatialMotionCw => 'Clockwise';
+
+  @override
+  String get spatialMotionCcw => 'Counter-clockwise';
+
+  @override
+  String get spatialMotionOrbitInfo =>
+      'The engine rotates azimuth while adding a ±18° elevation sway, producing 3D motion without an external tracker.';
+
+  @override
+  String get spatialHeadTrack => 'Auto follow';
 
   @override
   String get spatialHeadTrackInfo =>
-      'Receives head yaw from OpenTrack UDP (port 4242); off uses the manual angle';
+      'Receives OpenTrack UDP pose (port editable in the field; listens on this machine\'s loopback address only, so OpenTrack must run on the same computer); without data the head stays at 0°. Off uses the manual angles.';
 
   @override
-  String get spatialHeadAzim => 'Head azimuth';
+  String get spatialHeadAzim => 'Horizontal angle';
 
   @override
   String get spatialHeadAzimInfo =>
-      'Manual yaw; overridden by external data while head tracking is on';
+      'Manual yaw; overridden by external data while auto follow is on.';
+
+  @override
+  String get spatialHeadPitch => 'Vertical angle';
+
+  @override
+  String get spatialHeadPitchInfo =>
+      'Manual pitch (second degree of freedom); overridden by external data while auto follow is on.';
+
+  @override
+  String get spatialHeadPort => 'Port';
+
+  @override
+  String get spatialHeadNoData =>
+      'While auto follow is on and no data arrives, the head stays at 0°; the sliders are read-only.';
+
+  @override
+  String get spatialHeadRoll => 'Head roll';
+
+  @override
+  String get spatialHeadRollInfo =>
+      'Head roll; approximated as a binaural gain tilt and overridden by OpenTrack 6DoF data.';
+
+  @override
+  String get spatialHeadPortInvalid =>
+      'Port must be an integer from 1 to 65535';
+
+  @override
+  String get spatialHeadRecenter => 'Recenter head';
+
+  @override
+  String get spatialDistance => 'Source distance';
+
+  @override
+  String get spatialDistanceInfo =>
+      'Virtual source distance/air absorption: 0% keeps legacy behavior; higher values attenuate direct sound and darken highs with distance.';
+
+  @override
+  String get spatialLateSend => 'Spatial reverb send';
+
+  @override
+  String get spatialLateSendInfo =>
+      'Late binaural reverb send inside the spatial component (independent of the reverb card); 0% is off. Adds out-of-head depth and a tail to headphone rendering.';
+
+  @override
+  String get spatialHrtfTitle => 'User HRIR';
+
+  @override
+  String get spatialHrtfImportTitle =>
+      'Select HRIR folder (with manifest.json)';
+
+  @override
+  String get spatialHrtfImport => 'Import HRIR';
+
+  @override
+  String get spatialHrtfClear => 'Remove';
+
+  @override
+  String get spatialHrtfHint =>
+      'Choose a folder containing manifest.json and per-direction WAVs; no third-party HRIR is bundled.';
+
+  @override
+  String spatialHrtfLoaded(String name, int count, int taps) {
+    return '$name · $count directions · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfLocalOnly =>
+      'HRIR import is only available in local engine mode (switch System APO back to the local engine)';
+
+  @override
+  String spatialHrtfShapeError(String detail) {
+    return 'HRIR payload has an unexpected shape and was rejected: $detail';
+  }
+
+  @override
+  String get hrtfErrDirMissing => 'HRIR folder does not exist';
+
+  @override
+  String get hrtfErrManifestMissing => 'manifest.json is missing';
+
+  @override
+  String hrtfErrManifestReadFailed(String detail) {
+    return 'Failed to read manifest.json: $detail';
+  }
+
+  @override
+  String hrtfErrManifestTooLarge(String size, String max) {
+    return 'manifest.json is too large ($size B > $max B)';
+  }
+
+  @override
+  String get hrtfErrManifestNotObject => 'manifest.json must be an object';
+
+  @override
+  String hrtfErrManifestParseFailed(String detail) {
+    return 'Failed to parse manifest.json: $detail';
+  }
+
+  @override
+  String get hrtfErrVersionUnsupported => 'manifest.version must be 1';
+
+  @override
+  String get hrtfErrDirectionsEmpty => 'directions must not be empty';
+
+  @override
+  String hrtfErrDirectionsTooMany(String count, String max) {
+    return 'Too many directions: $count (max $max)';
+  }
+
+  @override
+  String hrtfErrDirectionNotObject(String index) {
+    return 'directions[$index] is not an object';
+  }
+
+  @override
+  String hrtfErrDirectionAngleType(String index) {
+    return 'directions[$index].az/el must be numbers';
+  }
+
+  @override
+  String hrtfErrDirectionAngleRange(String index) {
+    return 'directions[$index] angle out of range';
+  }
+
+  @override
+  String hrtfErrDirectionFileChannels(String index, String channels) {
+    return 'directions[$index].file must be a stereo WAV (L/R), got ${channels}ch';
+  }
+
+  @override
+  String hrtfErrDirectionPairMissing(String index) {
+    return 'directions[$index] needs file or left+right';
+  }
+
+  @override
+  String hrtfErrDirectionPairRateMismatch(String index) {
+    return 'directions[$index] L/R sample rates differ';
+  }
+
+  @override
+  String hrtfErrSampleRateMismatch(String a, String b) {
+    return 'All direction WAVs must share one sample rate ($a vs $b)';
+  }
+
+  @override
+  String get hrtfErrTapsInvalid => 'Invalid taps';
+
+  @override
+  String hrtfErrTapsTooLarge(String max) {
+    return 'taps must be ≤ $max';
+  }
+
+  @override
+  String get hrtfErrFileTooShort => 'HRIR file is too short';
+
+  @override
+  String get hrtfErrFileMagicMismatch => 'HRIR file magic mismatch';
+
+  @override
+  String get hrtfErrFileVersionUnsupported => 'Unsupported HRIR file version';
+
+  @override
+  String get hrtfErrFileDirectionsInvalid => 'Invalid HRIR direction count';
+
+  @override
+  String get hrtfErrFileTapsInvalid => 'Invalid HRIR taps';
+
+  @override
+  String get hrtfErrFileTruncated => 'HRIR file data is truncated';
+
+  @override
+  String hrtfErrPathOutsidePackage(String path) {
+    return 'File path must stay inside the HRIR package: $path';
+  }
+
+  @override
+  String hrtfErrPathEscapesDir(String path) {
+    return 'File path escapes the HRIR folder: $path';
+  }
+
+  @override
+  String hrtfErrWavMissing(String path) {
+    return 'WAV not found: $path';
+  }
+
+  @override
+  String hrtfErrWavUnreadable(String path, String detail) {
+    return 'WAV is not accessible: $path ($detail)';
+  }
+
+  @override
+  String hrtfErrWavTooLarge(String size, String max, String path) {
+    return 'WAV is too large (${size}B > ${max}B): $path';
+  }
+
+  @override
+  String hrtfErrWavTooShort(String path) {
+    return 'WAV is too short: $path';
+  }
+
+  @override
+  String hrtfErrNotWav(String path) {
+    return 'Not a WAV file: $path';
+  }
+
+  @override
+  String hrtfErrWavMissingChunks(String path) {
+    return 'WAV is missing fmt/data chunks: $path';
+  }
+
+  @override
+  String hrtfErrWavChannelsUnsupported(String path) {
+    return 'Only mono/stereo WAV is supported: $path';
+  }
+
+  @override
+  String hrtfErrWavFormatUnsupported(String path) {
+    return 'Only PCM/float WAV is supported: $path';
+  }
+
+  @override
+  String hrtfErrWavSampleRateInvalid(String rate, String path) {
+    return 'Invalid WAV sample rate ($rate; must be 8000–192000): $path';
+  }
+
+  @override
+  String get hrtfErrWavBitDepthInvalid => 'Invalid WAV bit depth';
+
+  @override
+  String hrtfErrWavNoFrames(String path) {
+    return 'WAV has no complete sample frames: $path';
+  }
+
+  @override
+  String hrtfErrWavNonFinite(String path) {
+    return 'WAV contains non-finite samples (NaN/Inf): $path';
+  }
+
+  @override
+  String get hrtfErrFloatWavBitsUnsupported =>
+      'Float WAV supports only 32/64-bit';
+
+  @override
+  String hrtfErrPcmBitsUnsupported(String bits) {
+    return 'Unsupported $bits-bit PCM';
+  }
+
+  @override
+  String get hrtfErrImportTimeout =>
+      'HRIR import timed out: no reply from the engine';
+
+  @override
+  String hrtfErrSaveFailed(String detail) {
+    return 'Failed to save the HRIR profile: $detail';
+  }
+
+  @override
+  String hrtfErrRestoreFailed(String detail) {
+    return 'Failed to restore the HRIR profile: $detail';
+  }
+
+  @override
+  String hrtfErrDeleteFailed(String detail) {
+    return 'Failed to delete the HRIR profile file (it may come back after restart): $detail';
+  }
+
+  @override
+  String get spatialHrtfError => 'HRIR error';
+
+  @override
+  String get spatialHrtfUse => 'Use imported HRIR';
+
+  @override
+  String get spatialHrtfUseInfo =>
+      'Replaces parametric HRTF with the imported profile; falls back automatically when no profile is loaded.';
 
   @override
   String get src51Fold => 'Fold-down';
@@ -3295,7 +3801,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get plugMountEmptyHint =>
-      'Pick an installed VST3 / CLAP plugin from the library list below to load';
+      'Pick an installed VST3 / CLAP / VST2 plugin from the library list below to load';
 
   @override
   String plugMountedTitleNamed(int n, String name) {
@@ -3495,7 +4001,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Smooths out loud peaks and lifts subtle details for a cohesive sound. The right meter displays real-time gain reduction (GR).';
 
   @override
-  String get compTimeconstant => 'Time Constant';
+  String get compTimeconstant => 'Response / Recovery Time';
+
+  @override
+  String get compExpert => 'Expert / Engine analysis';
+
+  @override
+  String get compQuickHint =>
+      'Threshold sets where compression starts, Ratio sets how hard it compresses, and Response sets how fast it recovers.';
 
   @override
   String get compGranularity => 'Granularity';
@@ -3558,7 +4071,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compTfresZeroLatency => 'Zero Latency (Full-rate)';
 
   @override
-  String get compMultibandFineTune => 'Multiband fine-tuning';
+  String get compMultibandFineTune => 'Band weights (spectral compression)';
+
+  @override
+  String compBandEffectiveRange(
+    String minRatio,
+    String maxRatio,
+    String ratio,
+  ) {
+    return 'Per-band effective ratio $minRatio:1 – $maxRatio:1 (global $ratio:1 × band weights)';
+  }
 
   @override
   String get compFreeFrequency => 'Free frequency adjustment';
@@ -3838,7 +4360,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpConsoleClear => 'Clear Output';
 
   @override
-  String get lpExpandEditor => 'Expand';
+  String get lpExpandEditor => 'Fullscreen editor';
 
   @override
   String get lpCollapseEditor => 'Collapse';
@@ -3869,7 +4391,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpMcApoUnsupported =>
-      'Multichannel scripts are unavailable in System APO mode (script code is not part of the APO parameter block)';
+      'Multichannel scripts are unavailable in System APO mode';
 
   @override
   String get lpMcHint =>
@@ -3879,7 +4401,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpBtnApplied => 'Applied';
 
   @override
-  String get lpBtnUnapplied => 'Unapplied';
+  String get lpBtnUnapplied => 'Apply';
 
   @override
   String get lpBtnCompile => 'Compile';
@@ -3941,7 +4463,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpBtnLibrary => 'Script Library';
 
   @override
-  String get lpLibDialogTitle => 'EEL2 Script Library & Directory Manager';
+  String get lpLibDialogTitle => 'EEL2 Script Library';
 
   @override
   String get lpLibOpenInExplorer => 'Browse in File Manager';
@@ -3950,7 +4472,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpLibDirInvalid => 'Directory does not exist or is invalid';
 
   @override
-  String get lpLibSaveCurrent => 'Save Current Script to Library';
+  String get lpLibSaveCurrent => 'Save current';
 
   @override
   String get lpSlidersCollapse => 'Collapse Panel';
@@ -3998,7 +4520,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpLibDirs => 'Script Directories';
 
   @override
-  String get lpLibScriptList => 'Script List';
+  String get lpLibScriptList => 'Script list';
 
   @override
   String lpApoParseError(int line, String error) {
@@ -4007,6 +4529,58 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpApoNoFiltersPreampOnly => 'Preamp Only Mode (No Filters)';
+
+  @override
+  String get lpApoUnsupportedDirectiveTitle => 'Unsupported directives found';
+
+  @override
+  String get lpApoUnsupportedDirectiveHint =>
+      'Device: / Include: / Copy cannot be evaluated here — choose how to handle them:';
+
+  @override
+  String get lpApoPolicyDropAfter => 'Drop everything after';
+
+  @override
+  String get lpApoPolicyDropScope => 'Drop the directive scope';
+
+  @override
+  String get lpApoPolicyIgnore => 'Ignore the qualifier, keep importing';
+
+  @override
+  String get lpApoPolicyDropAfterHint =>
+      'Everything from the first unsupported directive to the end of file is skipped';
+
+  @override
+  String get lpApoPolicyDropScopeHint =>
+      'Only the content scoped by the directive is skipped';
+
+  @override
+  String get lpApoPolicyIgnoreHint =>
+      'The qualifier is ignored; following lines are imported as usual';
+
+  @override
+  String lpApoDroppedSummary(String range) {
+    return 'Will skip lines $range';
+  }
+
+  @override
+  String get lpApoTargetMultichannel => 'Multichannel script (liveprog.mc)';
+
+  @override
+  String get lpApoTargetStereo => 'Stereo script';
+
+  @override
+  String get lpApoMultichannelDetectedHint =>
+      'Multichannel configuration detected — a multichannel script will be generated';
+
+  @override
+  String lpApoOutOfRangeNotice(int count, String lines) {
+    return 'Rejected $count line(s) with out-of-range values (line $lines)';
+  }
+
+  @override
+  String get lpApoMcUnsupported =>
+      'Multichannel scripts are not available in the current mode — this configuration cannot be imported';
 
   @override
   String get plugScanDirsSelectAll => 'Select all';
@@ -4041,7 +4615,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pluginProbeTimeoutBody =>
-      'This plugin did not respond within 3 seconds and may be stuck during initialization. Try loading it anyway? (The host may become unresponsive, but other plugins are unaffected.)';
+      'This plugin did not respond within 3 seconds and may be stuck during initialization. Try loading it anyway? (The shared plugin host may become unresponsive; other plugins loaded on that host can be bypassed.)';
 
   @override
   String get pluginProbeTimeoutRetry => 'Try anyway';
@@ -4061,6 +4635,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String presetOverwritten(String name) {
     return 'Overwrote the existing preset \"$name\"';
+  }
+
+  @override
+  String presetSavedAs(Object name) {
+    return 'Saved as \"$name\" (renamed to avoid a factory preset name)';
+  }
+
+  @override
+  String presetPartialApplied(Object name) {
+    return 'Preset \"$name\" was only partially applied: effects unsupported in the current mode were left unchanged';
   }
 
   @override
@@ -4318,4 +4902,1136 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visualizerNextPreset => 'Next preset';
+
+  @override
+  String get libShellSectionDir => 'Directories';
+
+  @override
+  String get libShellSectionItems => 'Items';
+
+  @override
+  String get libShellImportDir => 'Import folder';
+
+  @override
+  String get libShellNoDir => 'No directories configured';
+
+  @override
+  String get libShellNoEntry => 'No resources available';
+
+  @override
+  String get libShellNoMatch => 'No matching resources';
+
+  @override
+  String get libShellSearchHint => 'Search';
+
+  @override
+  String get libShellRemoveDir => 'Remove this directory';
+
+  @override
+  String get libShellOpenDir => 'Browse in file manager';
+
+  @override
+  String get libShellDirInvalid => 'Directory missing or invalid';
+
+  @override
+  String get libShellDirAlreadyAdded => 'Directory is already in the list';
+
+  @override
+  String get libShellBuiltinTag => 'Built-in';
+
+  @override
+  String get libShellUserTag => 'User';
+
+  @override
+  String get libShellSourceBuiltin => 'Built-in';
+
+  @override
+  String get libShellSourceUser => 'User';
+
+  @override
+  String libShellSkipped(int n) {
+    return '$n oversized or corrupt files skipped';
+  }
+
+  @override
+  String get libShellAddDirTitle => 'Import folder';
+
+  @override
+  String get libResKindDdc => 'VDC filter';
+
+  @override
+  String get libResKindIr => 'Impulse response (IR)';
+
+  @override
+  String get libResKindGeneric => 'Resource library';
+
+  @override
+  String get lpLibUserDir => 'External folder';
+
+  @override
+  String get lpLibLocalDir => 'Local library';
+
+  @override
+  String get noticeEngineNotReady =>
+      'The engine isn\'t ready yet — try again in a moment';
+
+  @override
+  String get noticeExclusiveUnavailableVolume =>
+      'Exclusive mode unavailable: media volume is 0, or notification/alarm streams are muted. Raise media volume above 0, turn off mute/vibrate, then retry';
+
+  @override
+  String get noticeExclusiveStartedAlarm =>
+      'Exclusive processing started (notification stream is limited by DND/mute; processed audio uses the alarm stream)';
+
+  @override
+  String get noticeExclusiveStarted =>
+      'Exclusive processing of system audio started';
+
+  @override
+  String get noticeCaptureSelectedApps =>
+      'Processing selected apps started (Shizuku)';
+
+  @override
+  String get noticeCaptureSystemAudio => 'Processing system audio started';
+
+  @override
+  String get noticeCapturePermissionDenied =>
+      'Capture permission not granted — staying in bypass';
+
+  @override
+  String noticeCaptureStartFailed(String error) {
+    return 'Couldn\'t start capture: $error';
+  }
+
+  @override
+  String get noticeSystemProcessingStopped =>
+      'System-level processing stopped — original audio restored';
+
+  @override
+  String get noticeRootClassicAttached =>
+      'System-wide audio taken over (Root classic mode)';
+
+  @override
+  String get noticeEnhancedOnAllApps =>
+      'Enhanced mode on: no app list set, so all apps will be processed. Tick apps to process only those';
+
+  @override
+  String get noticeEnhancedOnWaiting =>
+      'Enhanced mode on: waiting for a listed app to play';
+
+  @override
+  String get noticeEnhancedStillRunning =>
+      'Enhanced mode is still running (daemon)';
+
+  @override
+  String noticeEnhancedSessionsJoined(int n) {
+    return 'Enhanced mode: $n app session(s) connected';
+  }
+
+  @override
+  String get noticeSessionListFailed =>
+      'Couldn\'t get the session list (su not responding)';
+
+  @override
+  String get noticeModeRootMissing =>
+      'No Root grant detected: allow AuraDSP to get su in your Root manager first';
+
+  @override
+  String get noticeModeModuleMissing =>
+      'System effect module not found: install the AuraDSP Engine (Magisk / KSU) module';
+
+  @override
+  String get noticeModeShizukuMissing =>
+      'Shizuku isn\'t ready — Shizuku mode unavailable';
+
+  @override
+  String get noticeRootEffectDenied =>
+      'The system refused the effect attach request — original audio kept';
+
+  @override
+  String get noticeRootEffectUnsupported =>
+      'This system doesn\'t support that effect attach method — original audio kept';
+
+  @override
+  String noticeRootEffectFailed(String code) {
+    return 'Couldn\'t attach the system effect ($code) — original audio kept';
+  }
+
+  @override
+  String get noticeCaptureProjectionStopped =>
+      'The system revoked capture — processing stopped';
+
+  @override
+  String get noticeCaptureMicDenied =>
+      'Microphone permission not granted — can\'t capture system audio';
+
+  @override
+  String get noticeCaptureUnsupportedApi =>
+      'System version too old for in-app capture (Android 10+ required)';
+
+  @override
+  String get noticeCaptureBadArgs =>
+      'Capture parameters were invalid — aborted';
+
+  @override
+  String get noticeExclusiveMuteFailed =>
+      'Exclusive mode failed: couldn\'t zero the media volume — stopped (to avoid double audio)';
+
+  @override
+  String get noticeExclusiveUnavailableMuted =>
+      'Exclusive mode unavailable (notification/alarm streams muted) — stopped to avoid double audio';
+
+  @override
+  String get noticeExclusiveLost =>
+      'Exclusive mode lost (output stream muted) — processing stopped, original audio restored (to avoid double audio)';
+
+  @override
+  String noticeCaptureEngineChannels(String code) {
+    return 'Engine channel count isn\'t stereo ($code) — can\'t join capture';
+  }
+
+  @override
+  String noticeCaptureAudioDevice(String code) {
+    return 'Couldn\'t open the system audio device: $code';
+  }
+
+  @override
+  String noticeCapturePumpFailed(String code) {
+    return 'Audio pump error — stopped: $code';
+  }
+
+  @override
+  String noticeCaptureFailed(String code) {
+    return 'Capture failed: $code';
+  }
+
+  @override
+  String get noticeSystemFxStopped =>
+      'System-wide effect stopped — original audio restored';
+
+  @override
+  String get noticeSystemFxStoppedIgnored =>
+      'System-wide effect stopped (release error ignored)';
+
+  @override
+  String get noticeSystemFxNeedsApi28 =>
+      'System-wide mode unavailable: Android 9 (API 28) or later required';
+
+  @override
+  String get noticeSystemFxEnabled =>
+      'System-wide effect enabled (in-place processing, no double audio). Only EQ/bass/compressor/limiter apply; it conflicts with other global effect apps such as Poweramp EQ and Wavelet';
+
+  @override
+  String noticeSystemFxAttachFailed(String error) {
+    return 'Couldn\'t attach the system-wide effect: $error';
+  }
+
+  @override
+  String noticeSystemFxLost(String error) {
+    return 'System-wide effect stopped working: $error';
+  }
+
+  @override
+  String get noticeSystemFxUnknownError => 'Unknown error';
+
+  @override
+  String get noticeSystemFxUnsupportedApi =>
+      'System version too old (Android 9+ required)';
+
+  @override
+  String get noticeSystemFxNoControl =>
+      'The system didn\'t grant effect control (another effect app may hold it)';
+
+  @override
+  String noticeSystemFxConfigInvalid(String code) {
+    return 'Parameter config rejected by the system: $code';
+  }
+
+  @override
+  String get noticeSystemFxPermission =>
+      'The system refused the attach (this device doesn\'t allow regular apps to attach global effects)';
+
+  @override
+  String get noticeShizukuGranted => 'Shizuku authorized';
+
+  @override
+  String get noticeShizukuDenied =>
+      'Shizuku authorization didn\'t pass — Shizuku mode unavailable';
+
+  @override
+  String get noticeExclusiveFallbackShizuku =>
+      'Shizuku isn\'t ready — processing all apps in plain Rootless mode';
+
+  @override
+  String get noticeApoFileEffectsOff =>
+      'Entered System APO mode: convolution reverb and DDC need external files and can\'t load in this mode, so they were turned off';
+
+  @override
+  String get noticeApoDetachBeforeSwitchFailed =>
+      'Couldn\'t detach System APO before switching modes — staying in System APO mode';
+
+  @override
+  String noticeApoDetachBeforeSwitchFailedDetail(String error) {
+    return 'Couldn\'t detach System APO before switching modes — staying in System APO mode: $error';
+  }
+
+  @override
+  String get noticeMonitorOverlapBlocked =>
+      'Monitor device overlaps the input device — mirroring blocked to prevent feedback howl';
+
+  @override
+  String get noticeVaioMissingOutput =>
+      'No AuraVAIO virtual sound card endpoint found — can\'t output via VAIO. Check the driver is installed';
+
+  @override
+  String get noticeSameEndpointBlocked =>
+      'Input and output are the same endpoint; loopback would howl — capture chain start blocked';
+
+  @override
+  String get noticeSameEndpointStopped =>
+      'Input and output are the same endpoint; loopback would howl — capture chain stopped';
+
+  @override
+  String get noticeDefaultDeviceSameEndpoint =>
+      'The system default device changed and input/output became the same endpoint — capture chain stopped to prevent feedback';
+
+  @override
+  String noticeRemovedDevicesReset(String names) {
+    return 'Removed device(s) ($names) were switched back to the default device';
+  }
+
+  @override
+  String get noticeVaioDriverRestart =>
+      'AuraVAIO driver installed; the old driver is still in memory — restart the PC for the new driver to fully take effect';
+
+  @override
+  String get noticeApoAutoAttached =>
+      'System APO auto-attached to the last used device';
+
+  @override
+  String get noticeApoAutoAttachIncomplete =>
+      'System APO auto-attach didn\'t finish — attach manually in Settings';
+
+  @override
+  String noticeApoEndpointFallback(String name) {
+    return 'The selected APO endpoint is gone — fell back to the attached endpoint \"$name\"';
+  }
+
+  @override
+  String get noticeApoAllAttached =>
+      'All ticked endpoints are already attached';
+
+  @override
+  String noticeApoAttachedCount(int n) {
+    return 'Attached $n endpoint(s)';
+  }
+
+  @override
+  String noticeApoAttachSummary(int ok, int fail) {
+    return 'Attach-all done: $ok succeeded, $fail failed';
+  }
+
+  @override
+  String noticeApoAttachSummaryShort(int ok, int fail) {
+    return 'Attach-all: $ok succeeded, $fail failed';
+  }
+
+  @override
+  String get noticeApoNoCrossedToDetach =>
+      'No crossed endpoints to detach: first mark the attached endpoints you want to detach with a cross';
+
+  @override
+  String noticeApoDetachedCount(int n) {
+    return 'Detached $n endpoint(s)';
+  }
+
+  @override
+  String noticeApoDetachSummary(int ok, int fail) {
+    return 'Detach-all done: $ok succeeded, $fail failed';
+  }
+
+  @override
+  String get noticeApoToolMissing => 'apo_config.exe driver tool not found';
+
+  @override
+  String get noticeApoStatusQueryFailed =>
+      'APO status query failed (script produced no valid output)';
+
+  @override
+  String get noticeApoSelectEndpointFirst =>
+      'Select the audio endpoint to attach first';
+
+  @override
+  String noticeApoAttachException(String error) {
+    return 'System APO attach error: $error';
+  }
+
+  @override
+  String noticeApoDetachException(String error) {
+    return 'System APO detach error: $error';
+  }
+
+  @override
+  String get noticeLiveProgUnsupportedSystemFx =>
+      'LiveProg isn\'t supported in system-wide mode — kept off';
+
+  @override
+  String get noticeLiveProgMcUnsupportedSystemFx =>
+      'Multichannel LiveProg isn\'t supported in system-wide mode — kept off';
+
+  @override
+  String get noticeFileEffectUnavailableApo =>
+      'This effect needs an external file (convolution IR / DDC file) and isn\'t available in System APO mode';
+
+  @override
+  String get noticeEngineRestarted =>
+      'The engine restarted and system audio processing stopped — please turn it on again';
+
+  @override
+  String get noticeAsioTestSignalInvalid =>
+      'Test signal is invalid on an ASIO path: software injection isn\'t accepted when input or output goes through ASIO';
+
+  @override
+  String noticeAndroidPreviewFailed(String error) {
+    return 'Android preview failed to start: $error';
+  }
+
+  @override
+  String get noticeVaioGuardSkipped =>
+      'The last session ended abnormally while the VAIO bridge was running, so VAIO bridge auto-start was skipped this time to avoid a crash loop. Re-select VAIO mode manually if you need it.';
+
+  @override
+  String noticeApoFileTransitFailed(String error) {
+    return 'System APO file-effect relay failed: $error';
+  }
+
+  @override
+  String get noticeApoTelemetryAbsent =>
+      'System APO is attached but engine telemetry stays absent: if audio is playing with no processing, re-attach or check the driver (APO panel in Settings)';
+
+  @override
+  String get noticeApoEngineFaultPassthrough =>
+      'System APO engine fault — fell back to passthrough (no audio processing now)';
+
+  @override
+  String noticeApoEngineLoadFailed(int stage, int error) {
+    return 'System APO engine failed to load (stage $stage, error $error) — no audio processing now';
+  }
+
+  @override
+  String noticeApoFileEffectLoadFailed(String error) {
+    return 'System APO file effect failed to load: $error';
+  }
+
+  @override
+  String get noticeApoWorkerStuck =>
+      'The System APO worker didn\'t exit in time — resources kept for safe cleanup';
+
+  @override
+  String noticeAsioBridgeStopped(String note) {
+    return 'ASIO bridge stopped: $note';
+  }
+
+  @override
+  String noticeAsioBridgeStartFailed(String note) {
+    return 'ASIO bridge failed to start: $note';
+  }
+
+  @override
+  String noticeVaioBridgeStopped(String note) {
+    return 'VAIO bridge stopped: $note';
+  }
+
+  @override
+  String noticeVaioBridgeStartFailed(String note) {
+    return 'VAIO bridge failed to start: $note';
+  }
+
+  @override
+  String get noticeCaptureInterrupted =>
+      'Audio capture interrupted (device disconnected or busy) — capture chain stopped';
+
+  @override
+  String get noticeCaptureRateMismatch =>
+      'The output device refuses the current engine sample rate — capture chain not started';
+
+  @override
+  String get noticeOutputOpenFailed =>
+      'Couldn\'t open the output device — capture chain not started';
+
+  @override
+  String get noticeCaptureDeviceOpenFailed =>
+      'Couldn\'t open the capture device — capture chain not started';
+
+  @override
+  String get noticePdcAutoOff =>
+      'Plugin delay compensation (PDC) turned off automatically: delay line allocation failed';
+
+  @override
+  String noticePluginFaultBypassed(int slot, String category) {
+    return 'Plugin fault (slot $slot: $category) — bypassed automatically. Tap the slot\'s bypass to retry loading';
+  }
+
+  @override
+  String noticeIsolatedEditorFailed(int slot) {
+    return 'Isolated editor failed to open (slot $slot): state sync failed, parameters unchanged. Retry, or close other editors and reopen';
+  }
+
+  @override
+  String get noticePluginStateTooLargeApo =>
+      'Plugin state exceeds the 512KB limit — couldn\'t sync to System APO';
+
+  @override
+  String noticePluginPresetSaveFailed(int slot) {
+    return 'Plugin preset failed to save (slot $slot)';
+  }
+
+  @override
+  String noticePluginPresetLoadFailed(int slot) {
+    return 'Plugin preset failed to load (slot $slot)';
+  }
+
+  @override
+  String get noticeOutputDeviceRecovering =>
+      'Output device lost — trying to recover automatically…';
+
+  @override
+  String get noticeOutputDeviceRecovered => 'Output device recovered';
+
+  @override
+  String noticeAsioParamsTruncated(int n) {
+    return 'ASIO parameters over the limit: $n item(s) not sent to the DAW — reduce Liveprog sliders';
+  }
+
+  @override
+  String get noticePluginOpTimeout =>
+      'Plugin operation timed out with no reply — slot unlocked, you can retry.';
+
+  @override
+  String noticePluginQuarantineBlocked(String name) {
+    return '$name caused a crash when loaded before and is quarantined for safety. Tap Load again to force one attempt (it may crash again).';
+  }
+
+  @override
+  String noticePluginIncompatible(String name) {
+    return '$name isn\'t compatible with this AuraDSP version and can\'t be loaded.';
+  }
+
+  @override
+  String noticePluginProbeCrashQuarantine(String error) {
+    return 'The plugin crashed the host during pre-load probing ($error) and was quarantined. Tap Load again to force one attempt (it may crash again).';
+  }
+
+  @override
+  String noticePluginPackageExpanded(String name, int n) {
+    return 'Expanded \"$name\": $n plugin(s) in the package — loading the first one this time.';
+  }
+
+  @override
+  String get noticePluginCrashQuarantined =>
+      'A plugin crashed while loading last time and was quarantined automatically to prevent another crash.';
+
+  @override
+  String noticePluginEditorCrashQuarantined(int n) {
+    return '$n plugin(s) crashed after opening their editor last time and were recorded in quarantine; they can still load, with safe teardown on close.';
+  }
+
+  @override
+  String noticePluginUnloadCrashQuarantined(int n) {
+    return '$n plugin(s) caused a crash while unloading last time and were recorded in quarantine; they can still load, and their own teardown will be skipped on unload.';
+  }
+
+  @override
+  String noticePluginFileMissing(String name) {
+    return 'Plugin file doesn\'t exist or was moved: $name. Rescan plugins, or re-add its location under Custom search folders.';
+  }
+
+  @override
+  String noticePluginLoadFailedDetail(String name) {
+    return 'Plugin failed to load: $name. The file exists but the engine couldn\'t initialize it — maybe an incompatible format, wrong bitness, or a damaged file.';
+  }
+
+  @override
+  String get noticePluginScanAborted =>
+      'Scan interrupted: a plugin didn\'t respond while reading metadata (skipped after timeout) — last scan results kept. You can turn off Deep scan and retry.';
+
+  @override
+  String get noticePluginFaultNotFound => 'Plugin file not found';
+
+  @override
+  String get noticePluginFaultUnreadable => 'Plugin file unreadable';
+
+  @override
+  String get noticePluginFaultArchMismatch => 'Plugin architecture mismatch';
+
+  @override
+  String get noticePluginFaultInitCrash =>
+      'Plugin crashed during initialization';
+
+  @override
+  String get noticePluginFaultProcessCrash =>
+      'Plugin crashed during processing';
+
+  @override
+  String get noticePluginFaultEntryMissing => 'Plugin entry point missing';
+
+  @override
+  String get noticePluginFaultLoadFailed => 'Plugin failed to load';
+
+  @override
+  String noticeAudioEndpointFallback(String suffix) {
+    return 'Audio endpoint ($suffix)';
+  }
+
+  @override
+  String get noticeDdcLoaded => 'Calibration file loaded';
+
+  @override
+  String get libShellRemoveDirConfirmTitle => 'Remove this folder?';
+
+  @override
+  String get libShellRemoveDirConfirmBody =>
+      'This only removes it from the list; files on disk are kept.';
+
+  @override
+  String get libRemove => 'Remove';
+
+  @override
+  String get libResetAllConfirmBody =>
+      'All values on this tab will return to their defaults.';
+
+  @override
+  String get libUndo => 'Undo';
+
+  @override
+  String libReplacedCount(int n) {
+    return 'Replaced $n occurrence(s)';
+  }
+
+  @override
+  String get libSnippetInserted => 'Snippet inserted';
+
+  @override
+  String get libEditorFontSmaller => 'Decrease font size';
+
+  @override
+  String get libEditorFontBigger => 'Increase font size';
+
+  @override
+  String libLnCol(int line, int col) {
+    return '[$line, $col]';
+  }
+
+  @override
+  String get libSliderValueInput => 'Enter value';
+
+  @override
+  String libSliderValueRange(String min, String max) {
+    return 'Range $min – $max';
+  }
+
+  @override
+  String get libConsoleCleared => 'Output cleared.';
+
+  @override
+  String libConsoleErrorExit(int code) {
+    return '[ERROR] Exit code: $code';
+  }
+
+  @override
+  String get libConsoleOk =>
+      '[OK] Script compiled successfully. Real-time audio stream ready.';
+
+  @override
+  String libConsoleSlidersBound(String list) {
+    return 'Sliders bound: $list';
+  }
+
+  @override
+  String get libDspFault => 'DSP FAULT';
+
+  @override
+  String get libDspBypass => 'DSP BYPASS';
+
+  @override
+  String get libDspActive => 'DSP ACTIVE';
+
+  @override
+  String get libDspStandby => 'DSP STANDBY';
+
+  @override
+  String get libPdcLabel => 'PDC';
+
+  @override
+  String get libLatProbing => '↻ Measuring';
+
+  @override
+  String get libLatZeroTip =>
+      'Zero algorithmic latency (pass-through / real-time)';
+
+  @override
+  String get libShellCommonGroup => 'Root folder';
+
+  @override
+  String get libShellSaveNameHint => 'my-script';
+
+  @override
+  String get libShellLoadFailed => 'Failed to load the list';
+
+  @override
+  String get libRetry => 'Retry';
+
+  @override
+  String get libClear => 'Clear';
+
+  @override
+  String get libApoExample => 'Example';
+
+  @override
+  String get libEditorExpandHeight => 'Expand editor';
+
+  @override
+  String get libManualCatLanguage => 'Language & Sections';
+
+  @override
+  String get libManualCatRegisters => 'Registers & Constants';
+
+  @override
+  String get libManualCatMath => 'Math & Transcendentals';
+
+  @override
+  String get libManualCatMemory => 'Vectors & Memory';
+
+  @override
+  String get libManualCatSpectral => 'FFT & Spectral DSP';
+
+  @override
+  String get libManualCatFilter => 'Filters & Audio DSP';
+
+  @override
+  String get libManualCatMatrix => 'Linear Algebra & Solvers';
+
+  @override
+  String get libManualCatAudioIo => 'Audio File I/O';
+
+  @override
+  String get libManualCatSystem => 'System & Utilities';
+
+  @override
+  String get libManualEnglishNote => 'Manual text is currently in English';
+
+  @override
+  String get libPathBrowseFailed =>
+      'Could not open the system picker; please type the path';
+
+  @override
+  String get libChoiceMustPick => 'Please make a choice first';
+
+  @override
+  String get libCompileEmpty =>
+      'The script is empty; write some code before compiling';
+
+  @override
+  String get libScrollLeft => 'Scroll categories left';
+
+  @override
+  String get libScrollRight => 'Scroll categories right';
+
+  @override
+  String get libDropdownSelect => 'Please select';
+
+  @override
+  String get libShellLockedTip => 'Built-in, read-only';
+
+  @override
+  String get libChannelFL => 'Front Left';
+
+  @override
+  String get libChannelFR => 'Front Right';
+
+  @override
+  String get libChannelC => 'Center';
+
+  @override
+  String get libChannelLFE => 'Low Frequency Effects';
+
+  @override
+  String get libChannelSL => 'Surround Left';
+
+  @override
+  String get libChannelSR => 'Surround Right';
+
+  @override
+  String get libChannelBL => 'Back Left';
+
+  @override
+  String get libChannelBR => 'Back Right';
+
+  @override
+  String get shellPresetOverwriteTitle => 'Overwrite preset?';
+
+  @override
+  String shellPresetOverwriteBody(String name) {
+    return 'A user preset named \"$name\" already exists and will be overwritten. Continue?';
+  }
+
+  @override
+  String get shellPresetOverwriteAction => 'Overwrite';
+
+  @override
+  String get shellPresetDiscardTitle => 'Discard typed name?';
+
+  @override
+  String get shellPresetDiscardBody =>
+      'The save box still has an unsaved preset name; closing will lose it. Continue?';
+
+  @override
+  String get shellPresetDiscardAction => 'Discard';
+
+  @override
+  String get shellChainOpenStage => 'Open this effect';
+
+  @override
+  String get shellSpectrumRange => 'Range';
+
+  @override
+  String get shellSpectrumToPolyline => 'Switch to polyline mode';
+
+  @override
+  String get shellSpectrumToSmooth => 'Switch to smooth curve mode';
+
+  @override
+  String get shellChannelAll => 'All';
+
+  @override
+  String get shellVbBus => 'VB bus:';
+
+  @override
+  String shellPdcLatency(String value) {
+    return 'Latency: $value ms';
+  }
+
+  @override
+  String get shellFlowTitle => 'Global signal flow order';
+
+  @override
+  String shellFlowActive(int count) {
+    return '$count active';
+  }
+
+  @override
+  String shellFlowPlugins(int count) {
+    return '$count plugins';
+  }
+
+  @override
+  String shellFlowBypassed(int count) {
+    return '$count bypassed';
+  }
+
+  @override
+  String get shellFlowCollapse => 'Collapse panel';
+
+  @override
+  String get shellFlowExpand => 'Show panorama';
+
+  @override
+  String shellFlowReset(int count) {
+    return '$count% reset';
+  }
+
+  @override
+  String get shellFlowGestureHint =>
+      'Drag to pan · scroll to zoom · double-tap to reset';
+
+  @override
+  String get shellPowerToBypass => 'Tap to bypass (currently processing)';
+
+  @override
+  String get shellPowerToStart =>
+      'Tap to start processing (currently bypassed)';
+
+  @override
+  String get shellChainPinned => 'Position fixed by engine';
+
+  @override
+  String get fxUndo => 'Undo';
+
+  @override
+  String get fxApply => 'Apply';
+
+  @override
+  String fxValueRangeHint(String min, String max) {
+    return 'Range $min – $max';
+  }
+
+  @override
+  String get fxSpatialStageTitle => 'Virtual 5.0 soundstage';
+
+  @override
+  String fxSpatialWidthRoom(String w, String r) {
+    return 'Width $w% · Room $r%';
+  }
+
+  @override
+  String get fxSpatialEqLoudness => 'Static energy norm';
+
+  @override
+  String get fxSpatialOnlyFront => 'FL/FR only';
+
+  @override
+  String fxTubeTransfer(String style) {
+    return 'Transfer: $style';
+  }
+
+  @override
+  String get fxTubeHarmonic => 'Harmonic spectrum';
+
+  @override
+  String get fxTubeStyleTriode => 'Triode';
+
+  @override
+  String get fxTubeStylePentode => 'Pentode';
+
+  @override
+  String get fxTubeStyleTape => 'Tape';
+
+  @override
+  String get fxCavityModel => 'Acoustic cavity model · ';
+
+  @override
+  String get fxCavityActive => 'Simulating';
+
+  @override
+  String get fxCavityStandby => 'Standby';
+
+  @override
+  String fxCavityHud(String rt, String diff, String damp) {
+    return 'RT60 ~${rt}s · Diff $diff% · Damp $damp%';
+  }
+
+  @override
+  String fxCavityHudCompact(String rt, String damp) {
+    return 'RT60 ~${rt}s · Damp $damp%';
+  }
+
+  @override
+  String fxCavityRoom(String room) {
+    return 'Room ${room}x';
+  }
+
+  @override
+  String fxCavityVol(String vol, String spread) {
+    return 'Vol ~${vol}m³ · Spread $spread%';
+  }
+
+  @override
+  String get fxIrLinear => 'Linear';
+
+  @override
+  String get fxIrLogDb => 'Log dB';
+
+  @override
+  String get fxGateLabel => 'Gate';
+
+  @override
+  String get fxLimitLabel => 'Limit';
+
+  @override
+  String get fxOn => 'On';
+
+  @override
+  String get fxOff => 'Off';
+
+  @override
+  String fxAgcState(String state) {
+    return 'AGC: $state';
+  }
+
+  @override
+  String fxEqFirInterp(String interp) {
+    return 'FIR · $interp';
+  }
+
+  @override
+  String fxTubeMixComp(String mix, String comp) {
+    return 'Mix $mix% · Comp $comp dB';
+  }
+
+  @override
+  String get fxHqOversampling => '2x HQ Oversampling';
+
+  @override
+  String fxDyneqAttackLabel(String band) {
+    return '$band Attack';
+  }
+
+  @override
+  String fxDyneqReleaseLabel(String band) {
+    return '$band Release';
+  }
+
+  @override
+  String get fxSelectedSuffix => ' (Selected)';
+
+  @override
+  String get fxArbmagCustomHint =>
+      'Edit custom curve code in the advanced section';
+
+  @override
+  String get fxClipboardEmpty => 'Clipboard is empty, nothing to paste';
+
+  @override
+  String get fxSystemFxBlocked =>
+      'Unavailable in system-effects mode; settings are kept';
+
+  @override
+  String get fxCompWeight => 'Weight';
+
+  @override
+  String get fxEqInterpFirOnly => 'FIR mode only';
+
+  @override
+  String get fxExciterModeTanh => 'Mode: tanh (fixed)';
+
+  @override
+  String get vizResetConfirmTitle => 'Reset settings?';
+
+  @override
+  String get vizResetConfirmBody =>
+      'Tuning parameters will return to factory defaults. This cannot be undone.';
+
+  @override
+  String get vizResetFollowGlobalBody =>
+      'This style\'s custom settings will be cleared and it will follow the global settings again. This cannot be undone.';
+
+  @override
+  String get vizLyricsBackToCurrent => 'Back to current line';
+
+  @override
+  String get vizMilkdropLooseCategory => 'Imported files';
+
+  @override
+  String get vizUnknownPreset => 'Untitled preset';
+
+  @override
+  String get vizNoLyricsLoaded => 'No lyrics loaded';
+
+  @override
+  String get vizLrcLoadFailed =>
+      'That lyrics file couldn\'t be read — try another .lrc file';
+
+  @override
+  String get vizMilkdropImportEmpty => 'No .milk presets found in that folder';
+
+  @override
+  String get vizNoAudioHint =>
+      'Play some music and this stage comes alive; if it stays still, check the engine is on';
+
+  @override
+  String get vizDisplayGoStage => 'Tap for app fullscreen';
+
+  @override
+  String get vizDisplayGoImmersive => 'Tap for visualizer-only fullscreen';
+
+  @override
+  String get vizDisplayGoRestore => 'Tap to restore standard layout';
+
+  @override
+  String get setUxConfirmResetTitle => 'Restore default settings?';
+
+  @override
+  String get setUxConfirmResetBody =>
+      'Effect parameters reset immediately; audio mode and device routing take effect on the next launch. The current configuration is overwritten and cannot be undone. Presets and plugin files are not affected.';
+
+  @override
+  String get setUxConfirmClearTitle => 'Clear session memory?';
+
+  @override
+  String get setUxConfirmClearBody =>
+      'The next launch uses default settings instead of restoring the last session. This cannot be undone.';
+
+  @override
+  String get setUxConfirmApoDetachTitle => 'Detach the marked APO endpoints?';
+
+  @override
+  String get setUxConfirmApoDetachBody =>
+      'Endpoints marked with a cross will have the system effects hook removed and their original driver configuration restored; those devices will no longer have global effects.';
+
+  @override
+  String get setUxConfirmDriverTitle =>
+      'Uninstall the virtual sound card driver?';
+
+  @override
+  String get setUxConfirmDriverBody =>
+      'Virtual sound card mode becomes unavailable after uninstalling; you can reinstall later. A system elevation prompt follows.';
+
+  @override
+  String get setUxConfirmAsioTitle => 'Unregister the ASIO driver?';
+
+  @override
+  String get setUxConfirmAsioBody =>
+      'Host apps will no longer see the AuraDSP ASIO device; you can register it again later. A system elevation prompt follows.';
+
+  @override
+  String get setUxConfirmRemoveDirTitle => 'Remove this scan folder?';
+
+  @override
+  String setUxConfirmRemoveDirBody(String path) {
+    return 'Plugins in $path will no longer be scanned. The folder and its files are not deleted.';
+  }
+
+  @override
+  String get setUxClearSearch => 'Clear search';
+
+  @override
+  String get setUxClose => 'Close';
+
+  @override
+  String get setUxOk => 'Got it';
+
+  @override
+  String get setUxPathCopied => 'Path copied';
+
+  @override
+  String get setUxCopyPath => 'Copy path';
+
+  @override
+  String get setUxDiagFmtResyncs => 'Format resyncs';
+
+  @override
+  String get setUxDiagPhaseResyncs => 'Phase corrections';
+
+  @override
+  String get setUxDiagParamsFailed => 'Failed parameter updates';
+
+  @override
+  String setUxDiagProc(String proc, String input, String output, String diff) {
+    return 'Process calls $proc · in $input · out $output · max diff $diff';
+  }
+
+  @override
+  String get setUxApoStateNone => 'Not attached; tap to queue for attach';
+
+  @override
+  String get setUxApoStateQueued => 'Queued for attach; tap to cancel';
+
+  @override
+  String get setUxApoStateAttached =>
+      'Attached and active; tap to mark for detach';
+
+  @override
+  String get setUxApoStateLocked => 'Marked for detach; tap to unmark';
+
+  @override
+  String get setUxModeUnavailableRoot =>
+      'This mode needs root, which was not detected on this device.';
+
+  @override
+  String get setUxModeUnavailableModule =>
+      'This mode needs the companion module installed first.';
+
+  @override
+  String get setUxModeUnavailableShizuku =>
+      'This mode needs Shizuku running and authorized.';
 }
