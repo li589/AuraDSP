@@ -1253,6 +1253,71 @@ void test_compressor_gr_units() {
     auradsp_destroy(h);
 }
 
+void test_compressor_commit_continuity() {
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create compressor continuity engine");
+    if (!h) return;
+    int one = 1, zero = 0;
+    Check(auradsp_set_param(h, "comp.enable", &one, 4) == AURADSP_OK,
+          "continuity: comp enable");
+    Check(auradsp_set_param(h, "comp.mb_enable", &zero, 4) == AURADSP_OK,
+          "continuity: comp single-band");
+    float mix = 0.0f, thr = -18.0f, ratio = 4.0f, attack = 0.14f;
+    Check(auradsp_set_param(h, "comp.tfresolution", &one, 4) == AURADSP_OK,
+          "continuity: tf=1");
+    Check(auradsp_set_param(h, "comp.mix", &mix, 4) == AURADSP_OK,
+          "continuity: dry mix");
+    Check(auradsp_set_param(h, "comp.threshold", &thr, 4) == AURADSP_OK &&
+              auradsp_set_param(h, "comp.ratio", &ratio, 4) == AURADSP_OK &&
+              auradsp_set_param(h, "comp.attack", &attack, 4) == AURADSP_OK,
+          "continuity: comp params");
+
+    std::vector<float> in(512 * 2);
+    std::vector<float> out(512 * 2);
+    double phase = 0.0;
+    auto run_block = [&]() {
+        for (int i = 0; i < 512; ++i) {
+            const float v = 0.5f * (float)std::sin(phase);
+            in[i * 2] = in[i * 2 + 1] = v;
+            phase += 2.0 * 3.141592653589793 * 1000.0 / 48000.0;
+        }
+        auradsp_process(h, in.data(), out.data(), 512);
+    };
+    for (int b = 0; b < 80; ++b) run_block();
+
+    auto check_last_block = [&](const char* what) {
+        float maxStep = 0.0f;
+        double sumSq = 0.0;
+        float prev = out[0];
+        for (int i = 0; i < 512; ++i) {
+            const float v = out[i * 2];
+            maxStep = (std::max)(maxStep, std::fabs(v - prev));
+            sumSq += (double)v * v;
+            prev = v;
+        }
+        const double rms = std::sqrt(sumSq / 512.0);
+        Check(maxStep < 0.2f && rms > 0.2,
+              (std::string(what) + " must not replay/drop a hop or insert silence"
+               + " maxStep=" + std::to_string(maxStep)
+               + " rms=" + std::to_string(rms)).c_str());
+    };
+
+    /* 非 Init 路径：改 ratio 不应破坏输出 FIFO/相位。 */
+    float ratio2 = 5.0f;
+    Check(auradsp_set_param(h, "comp.ratio", &ratio2, 4) == AURADSP_OK,
+          "continuity: ratio commit");
+    run_block();
+    check_last_block("non-Init ratio commit");
+
+    /* 非 Init 路径：改 attack 不应触发 FFT Init/启动静音。 */
+    float attack2 = 0.03f;
+    Check(auradsp_set_param(h, "comp.attack", &attack2, 4) == AURADSP_OK,
+          "continuity: attack commit");
+    run_block();
+    check_last_block("attack commit");
+    auradsp_destroy(h);
+}
+
 void test_compressor_commit_retry() {
     auto h = std::make_unique<auradsp_handle_s>();
     h->sample_rate = 48000.0f;
@@ -1999,6 +2064,7 @@ int main(int argc, char** argv) {
         test_compressor();
         test_compressor_mb_96k();
         test_compressor_gr_units();
+        test_compressor_commit_continuity();
     }
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
     else if (std::strcmp(mode, "batch_f_guards") == 0) failures += RunBatchFGuards();

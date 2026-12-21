@@ -77,7 +77,7 @@ def f32(v):
     return ctypes.c_float(v)
 
 
-def run_case(sr):
+def run_case(sr, mode=1):
     """8ch 离散、FL 单声道、仅 gain6(结频 3400)=-0.9，喂 13600Hz/0.5
     正弦（48k 下该段的实测作用中心），返回稳态后 FL 峰值。"""
     h = dll.auradsp_create(ctypes.c_float(sr), BLOCK)
@@ -90,7 +90,7 @@ def run_case(sr):
         return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(f32(v)), 4)
 
     assert set_i("channels.count", CH) == 0
-    assert set_i("channels.mode", 1) == 0  # 离散
+    assert set_i("channels.mode", mode) == 0
     set_i("limiter.enable", 0)
     set_i("comp.enable", 1)
     set_i("comp.autogain", 0)
@@ -121,6 +121,90 @@ def run_case(sr):
     return peak
 
 
+def run_case_2ch_mode1(sr):
+    """2ch + mode=1 必须按立体声工作率消费，而不是误走 MC 设备率表。"""
+    h = dll.auradsp_create(ctypes.c_float(sr), BLOCK)
+    assert h, "engine create failed @%s" % sr
+
+    def set_i(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(i32(v)), 4)
+
+    def set_f(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(f32(v)), 4)
+
+    assert set_i("channels.count", 2) == 0
+    assert set_i("channels.mode", 1) == 0
+    set_i("limiter.enable", 0)
+    set_i("comp.enable", 1)
+    set_i("comp.autogain", 0)
+    set_i("comp.granularity", 2)
+    set_i("comp.tfresolution", 1)
+    set_i("comp.channels", 0x03)
+    for n in range(1, 8):
+        set_f("comp.gain%d" % n, -0.9 if n == 6 else 0.0)
+
+    inbuf = (ctypes.c_float * (BLOCK * 2))()
+    outbuf = (ctypes.c_float * (BLOCK * 2))()
+    phase = 0.0
+    peak = 0.0
+    for b in range(100):
+        for i in range(BLOCK):
+            inbuf[i * 2] = inbuf[i * 2 + 1] = 0.5 * math.sin(phase)
+            phase += 2.0 * math.pi * FREQ / sr
+        dll.auradsp_process(h, inbuf, outbuf, BLOCK)
+        if b >= 80:
+            for i in range(BLOCK):
+                peak = max(peak, abs(outbuf[i * 2]))
+    dll.auradsp_destroy(h)
+    return peak
+
+
+def run_case_switch(sr):
+    """96k 8ch：先在 mode=0 开 comp，再切 mode=1。
+
+    mode=0 的 comp 实际仍走 comp_process_mc（设备率），旧实现按工作率
+    建表；切换后若不重提交，频段表会永久停在 48k。"""
+    h = dll.auradsp_create(ctypes.c_float(sr), BLOCK)
+    assert h, "engine create failed @%s" % sr
+
+    def set_i(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(i32(v)), 4)
+
+    def set_f(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(f32(v)), 4)
+
+    assert set_i("channels.count", CH) == 0
+    assert set_i("channels.mode", 0) == 0
+    set_i("limiter.enable", 0)
+    set_i("comp.enable", 1)
+    set_i("comp.autogain", 0)
+    set_i("comp.granularity", 2)
+    set_i("comp.tfresolution", 1)
+    set_i("comp.channels", 0x01)
+    for n in range(1, 8):
+        set_f("comp.gain%d" % n, -0.9 if n == 6 else 0.0)
+
+    total = BLOCK * CH
+    inbuf = (ctypes.c_float * total)()
+    outbuf = (ctypes.c_float * total)()
+    phase = 0.0
+    peak = 0.0
+    for b in range(120):
+        if b == 30:
+            assert set_i("channels.mode", 1) == 0
+        for i in range(BLOCK):
+            inbuf[i * CH] = 0.5 * math.sin(phase)
+            phase += 2.0 * math.pi * FREQ / sr
+            for c in range(1, CH):
+                inbuf[i * CH + c] = 0.0
+        dll.auradsp_process(h, inbuf, outbuf, BLOCK)
+        if b >= 100:
+            for i in range(BLOCK):
+                peak = max(peak, abs(outbuf[i * CH]))
+    dll.auradsp_destroy(h)
+    return peak
+
+
 p48 = run_case(48000.0)
 check("48k 对照组真实压缩（峰值 < 0.35）", p48 < 0.35, "peak48=%.4f" % p48)
 check("48k 对照组未被压没（峰值 > 0.02）", p48 > 0.02, "peak48=%.4f" % p48)
@@ -134,6 +218,18 @@ check("96k 与 48k 压缩量一致（相对差 < 30%）", rel96 < 0.30,
 p192 = run_case(192000.0)
 check("192k 组落点回归（峰值 < 0.20）", p192 < 0.20, "peak192=%.4f" % p192)
 check("192k 组未被压没（峰值 > 0.02）", p192 > 0.02, "peak192=%.4f" % p192)
+
+p48_2ch = run_case_2ch_mode1(48000.0)
+p96_2ch = run_case_2ch_mode1(96000.0)
+check("96k 2ch mode=1 仍走立体声工作率",
+      p96_2ch < 0.35 and
+      abs(p96_2ch - p48_2ch) / (p48_2ch if p48_2ch > 0 else 1.0) < 0.65,
+      "peak48_2ch=%.4f peak96_2ch=%.4f" % (p48_2ch, p96_2ch))
+
+p96_switch = run_case_switch(96000.0)
+check("96k 8ch mode0→mode1 重提交后落点一致",
+      abs(p96_switch - p48) / p48 < 0.35,
+      "peak48=%.4f peak96_switch=%.4f" % (p48, p96_switch))
 
 print("smoke_mc_comp_rate: %s" % ("FAIL" if FAIL else "PASS"))
 sys.exit(1 if FAIL else 0)

@@ -31,6 +31,7 @@ ComponentLatencyCtx component_latency_ctx(auradsp_handle h) {
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
     c.mc_independent =
         h->pending_mode.load(std::memory_order_relaxed) == 1 &&
+        h->pending_channels.load(std::memory_order_relaxed) > 2 &&
         !binaural_fold;
     c.comp_lat_sr = c.mc_independent ? c.sr : c.lat_sr;
     c.comp_block_ratio = c.mc_independent
@@ -189,6 +190,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
     const bool mcIndependent =
         h->pending_mode.load(std::memory_order_relaxed) == 1 &&
+        h->pending_channels.load(std::memory_order_relaxed) > 2 &&
         !binaural_fold;
     const double compLatSr = mcIndependent ? sr : lat_sr;
     const double compBlockRatio = mcIndependent ? 1.0 : (sr > 0.0 ? lat_sr / sr : 1.0);
@@ -409,7 +411,8 @@ void apply_reverb(auradsp_handle h) {
  * reverb.engine 只读参数与 WP1 的 apply_reverb 必须共用本判定。 */
 int reverb_path_kind(auradsp_handle h) {
     if (!h) return 1;
-    if (h->pending_mode.load(std::memory_order_relaxed) == 0) return 0;
+    if (h->pending_mode.load(std::memory_order_relaxed) == 0 ||
+        h->pending_channels.load(std::memory_order_relaxed) <= 2) return 0;
     const bool binaural =
         h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
@@ -977,10 +980,13 @@ void apply_comp(auradsp_handle h) {
             h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
             h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
             h->pending_channels.load(std::memory_order_relaxed) >= 4;
-        const bool discrete_mc =
-            h->pending_mode.load(std::memory_order_relaxed) != 0 &&
+        /* mode=1 且 ch>2 才走 comp_process_mc（设备率）；mode=0 矩阵
+         * 会先 downmix 到立体声链（工作率），2ch 同样走立体声链。 */
+        const bool multichannel_comp =
+            h->pending_mode.load(std::memory_order_relaxed) == 1 &&
+            h->pending_channels.load(std::memory_order_relaxed) > 2 &&
             !binaural_fold;
-        const float table_fs = discrete_mc
+        const float table_fs = multichannel_comp
             ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
             : (float)h->jdsp.fs;
         CompBandParams bands[7];

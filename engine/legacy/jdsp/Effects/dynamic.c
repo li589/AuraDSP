@@ -3,6 +3,7 @@
 #include <string.h>
 #include <math.h>
 #include <float.h>
+#include <stdint.h>
 #include "eel2/numericSys/codelet.h"
 #include "eel2/ns-eel.h"
 #include "../jdsp_header.h"
@@ -2107,7 +2108,32 @@ static void CompressorCarryState(FFTCompander *dst, const FFTCompander *src)
 	memcpy(dst->z1_AR, src->z1_AR, sizeof(src->z1_AR));
 	memcpy(dst->z2_AR, src->z2_AR, sizeof(src->z2_AR));
 	memcpy(dst->freq2, src->freq2, sizeof(src->freq2));
-	memcpy(dst->gains2, src->gains2, sizeof(src->gains2));
+    memcpy(dst->gains2, src->gains2, sizeof(src->gains2));
+}
+
+/* mOutputBuffer 是 4 个 hop 槽的“读取顺序”指针，不是恒等数组：
+ * 每读掉一个 hop 会旋转该数组（见 process 的 moveToEnd 路径）。
+ * 非 Init 提交复制活动快照后必须保留这个置换，否则新槽按 identity
+ * 重绑会把最旧的 hop 当下一块读出，并覆盖真正在途 hop。 */
+static void CompressorCarryOutputOrder(FFTCompander *dst,
+                                        const FFTCompander *src)
+{
+	const uintptr_t base = (uintptr_t)&src->buffer[0][0];
+	const uintptr_t end = base + sizeof(src->buffer);
+	const size_t stride = sizeof(src->buffer[0]);
+	for (int i = 0; i < MAX_OUTPUT_BUFFERS_DRS; ++i)
+	{
+		const uintptr_t p = (uintptr_t)src->mOutputBuffer[i];
+		if (p >= base && p < end && ((p - base) % stride) == 0)
+		{
+			const size_t row = (size_t)((p - base) / stride);
+			dst->mOutputBuffer[i] = &dst->buffer[row][0];
+		}
+		else
+		{
+			dst->mOutputBuffer[i] = &dst->buffer[i][0];
+		}
+	}
 }
 /* 影子槽装载：initWillRun=1 时只带状态携带集（Init 会重算全部表/簿记，
  * 省掉 1.19MB 全量拷贝）；initWillRun=0 时先全量带入表与 scratch——
@@ -2134,8 +2160,15 @@ static int CompressorCopyActive(CompSlot *dst, JamesDSPLib *jdsp, FFTCompander *
 			const uint64_t pc2 = jdsp->compProcCount;
 			if (pc1 == pc2 && comp_inflight_load(&jdsp->compInFlight) == 0)
 			{
-				for (int i = 0; i < MAX_OUTPUT_BUFFERS_DRS; ++i)
-					cm->mOutputBuffer[i] = cm->buffer[i];
+				if (initWillRun)
+				{
+					for (int i = 0; i < MAX_OUTPUT_BUFFERS_DRS; ++i)
+						cm->mOutputBuffer[i] = cm->buffer[i];
+				}
+				else
+				{
+					CompressorCarryOutputOrder(cm, active);
+				}
 				return 1;
 			}
 		}
@@ -2149,13 +2182,27 @@ static int CompressorCopyActive(CompSlot *dst, JamesDSPLib *jdsp, FFTCompander *
 			return -4;
 	}
 }
-/* 参数尾差（FFTCompanderInit 之后）：fgt_fac / avgBW（与原 SetParam 同式） */
-static void CompressorApplyParamTail(FFTCompander *cm, float fs)
+/* 时间常数系数：只依赖 attackT/releaseT 与路径率，不重建 FFT/OLA。 */
+static void CompressorApplyTimeFacs(FFTCompander *cm, float fs)
 {
 	if (cm->tfresolution < 3)
 	{
 		cm->attack_fac = comp_time_fac(cm->attackT, cm->spectralRate);
 		cm->release_fac = comp_time_fac(cm->releaseT, cm->spectralRate);
+	}
+	else if (cm->tfresolution == 3)
+	{
+		cm->attack_fac = comp_time_fac(cm->attackT, fs);
+		cm->release_fac = comp_time_fac(cm->releaseT, fs);
+	}
+}
+
+/* 参数尾差（FFTCompanderInit 之后）：fgt_fac / avgBW（与原 SetParam 同式） */
+static void CompressorApplyParamTail(FFTCompander *cm, float fs)
+{
+	CompressorApplyTimeFacs(cm, fs);
+	if (cm->tfresolution < 3)
+	{
 		double avgBW;
 		if (!cm->granularity)
 			avgBW = 1.65;
@@ -2168,11 +2215,6 @@ static void CompressorApplyParamTail(FFTCompander *cm, float fs)
 		else
 			avgBW = 1.08;
 		FFTCompanderSetavgBW(cm, avgBW);
-	}
-	else if (cm->tfresolution == 3)
-	{
-		cm->attack_fac = comp_time_fac(cm->attackT, fs);
-		cm->release_fac = comp_time_fac(cm->releaseT, fs);
 	}
 }
 /* 增益曲线尾差：端点补齐 + pchip 重绑 + DREmult/headRoomdB 重算
@@ -2297,22 +2339,25 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 		/* 变更判定以活动快照当前参数为基线（这三个字段控制侧写、RT 不碰，
 		 * 读取稳定）；判定结果同时决定影子装载范围（Init 会重算全部表/簿记，
 		 * 无需 1.19MB 全量拷贝）。 */
-		const char initWillRun = (attackT != active->attackT ||
-		                          releaseT != active->releaseT ||
-		                          tfresolution != active->tfresolution ||
+		const char initWillRun = (tfresolution != active->tfresolution ||
 		                          granularity != active->granularity) || forceRefresh;
 		if (CompressorCopyActive(dst, jdsp, active, deadline, initWillRun) != 1)
 			return -4;
 		FFTCompander *cm = &dst->cm;
+		cm->attackT = attackT > 0.0f ? attackT : 0.001f;
+		cm->releaseT = releaseT > 0.0f ? releaseT : 0.001f;
+		cm->tfresolution = tfresolution;
+		cm->granularity = granularity;
 		/* 构建（只写影子槽，与 RT 零交集） */
 		if (initWillRun)
 		{
 			FFTCompanderInit(cm, tableFs, tfresolution, 3, 1.0);
-			cm->attackT = attackT > 0.0f ? attackT : 0.001f;
-			cm->releaseT = releaseT > 0.0f ? releaseT : 0.001f;
-			cm->tfresolution = tfresolution;
-			cm->granularity = granularity;
 			CompressorApplyParamTail(cm, tableFs);
+		}
+		else
+		{
+			/* attack/release 只更新系数，保留 FIFO/OLA/输入环。 */
+			CompressorApplyTimeFacs(cm, tableFs);
 		}
 		if (cpy && freq && gains)
 		{

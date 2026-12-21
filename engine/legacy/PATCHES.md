@@ -2395,6 +2395,21 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 
 **内容**：两处注释更正/注记，无代码变更。
 
+## P-112 压缩器影子槽 FIFO/attack 重建/几何重提交修复（2026-12-21）
+
+**P1-1**：非 Init 影子提交复制 `mOutputBuffer` 指针后按恒等序重绑，丢失 hop
+置换；新增按活动快照块号映射的 `CompressorCarryOutputOrder`。
+
+**P1-2**：attack/release 从 `initWillRun` 拆出，只更新时间常数系数；不再
+每次拖滑块重建 FFT/OLA、清空 FIFO、插入启动静音。
+
+**P1-3/4**：几何切换后对启用中的 comp 重提交频段表；路径判读统一为
+`mode=1 && ch>2 && !binaural_fold`（2ch/mode=1 和 mode=0 的矩阵折叠均回到
+立体声工作率，2ch reverb 回到 vendor 路径）。
+
+**测试**：`dsp_boundary_test compressor` 新增 dry-mix 连续音频的 ratio/attack
+提交断言；`smoke_mc_comp_rate.py` 增加 96k 8ch mode0→1、2ch/mode=1 用例。
+
 ## P-106 压缩器 GR 单位与切段残留修复（2026-12-21）
 
 **根因**：`CompressorMeasureGr` 的 tfresolution=3 分支把

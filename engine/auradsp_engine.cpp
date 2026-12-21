@@ -138,6 +138,11 @@ static auradsp_status request_geometry_locked(auradsp_handle h, int32_t channels
     if (old_channels != channels || old_mode != mode) {
         compute_latency(h, &h->latency_ms);
         reset_channel_state(h, next);  /* 最后置 reset_req；下一次激活同块消费。 */
+        /* 几何切换会改变 comp 的消费路径率（立体声/离散/双耳折叠）。
+         * 仅靠 comp.* 参数钩子重提交，会让已启用的 comp 一直使用旧表。 */
+        if (h->p.comp_enable.load(std::memory_order_relaxed)) {
+            apply_comp(h);
+        }
     }
     if (!auradsp_detail::finish_geometry_publication(h->pending_generation, next))
         return AURADSP_E_STATE;
