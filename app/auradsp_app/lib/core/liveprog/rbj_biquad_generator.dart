@@ -372,11 +372,18 @@ class RbjBiquadGenerator {
       sb.writeln('gain_g = 10 ^ (g_preamp_db / 20);');
       for (final entry in singlePreamps.entries) {
         final c = entry.key;
-        final suffix = _targetsFor(c).first.suffix;
-        sb.writeln('${suffix}_preamp_db = ${_formatNum(entry.value)};');
-        sb.writeln(
-          'gain_$suffix = 10 ^ (${suffix}_preamp_db / 20);',
-        );
+        // 一个声道可能映射到多个运行时槽位（RL/RR：8ch 的 rl8/rr8、
+        // 4ch 的 rl4/rr4）。定义必须与应用侧同集合，否则应用侧引用的
+        // `gain_rl4/gain_rr4` 不存在，EEL2 按 0 处理会把 4ch 后环绕静音。
+        for (final target in _targetsFor(c)) {
+          sb.writeln(
+            '${target.suffix}_preamp_db = ${_formatNum(entry.value)};',
+          );
+          sb.writeln(
+            'gain_${target.suffix} = '
+            '10 ^ (${target.suffix}_preamp_db / 20);',
+          );
+        }
       }
       sb.writeln();
 
@@ -417,9 +424,15 @@ class RbjBiquadGenerator {
     sb.writeln('gain_g = 10 ^ (g_preamp_db / 20);');
     for (final entry in singlePreamps.entries) {
       final c = entry.key;
-      final suffix = _targetsFor(c).first.suffix;
-      sb.writeln('${suffix}_preamp_db = ${_formatNum(entry.value)};');
-      sb.writeln('gain_$suffix = 10 ^ (${suffix}_preamp_db / 20);');
+      for (final target in _targetsFor(c)) {
+        sb.writeln(
+          '${target.suffix}_preamp_db = ${_formatNum(entry.value)};',
+        );
+        sb.writeln(
+          'gain_${target.suffix} = '
+          '10 ^ (${target.suffix}_preamp_db / 20);',
+        );
+      }
     }
     sb.writeln();
 

@@ -137,6 +137,31 @@ Preamp: -3 dB
       expect(code, contains('(num_ch >= 6) ? ('));
     });
 
+    test('RL/RR 前级为 8ch 与 4ch 目标都定义增益（不得留未定义变量）', () {
+      final rl = _gen('''
+Channel: RL
+Preamp: -3 dB
+''');
+      expect(rl, contains('rl8_preamp_db = -3.0;'));
+      expect(rl, contains('gain_rl8 = 10 ^ (rl8_preamp_db / 20);'));
+      expect(rl, contains('rl4_preamp_db = -3.0;'));
+      expect(rl, contains('gain_rl4 = 10 ^ (rl4_preamp_db / 20);'));
+      expect(rl, contains('spl6 *= gain_rl8;'));
+      expect(rl, contains('spl2 *= gain_rl4;'));
+      for (final suffix in ['rl8', 'rl4']) {
+        final used = RegExp('gain_$suffix').allMatches(rl).length;
+        expect(used, greaterThanOrEqualTo(2),
+            reason: 'gain_$suffix 必须至少定义一次并被引用一次');
+      }
+
+      final rr = _gen('''
+Channel: RR
+Preamp: -2 dB
+''');
+      expect(rr, contains('gain_rr8 = 10 ^ (rr8_preamp_db / 20);'));
+      expect(rr, contains('gain_rr4 = 10 ^ (rr4_preamp_db / 20);'));
+    });
+
     test('多声道脚本头声明目标与声道映射', () {
       final code = _gen('Channel: C\nFilter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1\n');
       expect(code, contains('* Target: multichannel (liveprog.mc)'));
