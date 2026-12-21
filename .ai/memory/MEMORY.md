@@ -695,3 +695,8 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **Dart 门禁在 3.50 下的异常类型口径**：`ChangeNotifier`/`ValueNotifier` dispose 后抛 `StateError`（3.47 及以前是 AssertionError）；断言「用已释放对象必抛」时按新类型写。
 - **window_manager 0.7.2 走 nativeapi 窗口核（2026-12-14 迁移）**：`WindowManager.instance.getCurrent()` 是平台「当前（焦点）窗口」，启动瞬间失焦或隐藏到托盘后可解析为 null——主窗口要解析一次并缓存（`getAll()` 兜底）；关窗拦截 = 监听 `WindowCloseRequestedEvent` 后 `event.request.cancel()`（不是 setPreventClose）；托盘退出用 `Application.instance.quit(0)`（`window.close()` 会走关窗请求被拦截）；0.7 无每平台插件（生成注册表里无条目）；向导没有 `waitUntilReadyToShow`，启动先 hide、首帧后 show+focus。
 - **歌词行指针的单调时钟不能被「冻结的 SMTC 快照」拨回**（2026-12-14 owner 实测「定在第一行、手动滚来跳去」）：部分播放器 `Position` 恒为 0（与上一帧完全相同）；旧实现只比「快照 vs 单调时钟」，每 3s 把时钟拨回 0 → 行指针永远到不了第二行。`MediaSyncService.resolveSnapshotAnchor` 现在只在「前跳 >400ms」或「快照之间真实后退 >500ms（回拖/单曲循环）」时重锚，与上一帧完全相同的快照判未刷新、一律保持时钟；手动滚动后 900ms 归位只在当前行离开可视区时才动作，拖拽中绝不插动画。
+- **E13/L-19 教训：milkdrop 负缓存要带目录哑印**（2026-12-21）：`_findUniqueCurrentMigration`/stem 兜底缓存 null 结果后，测试「空目录先解析 → 落盘新文件 → 再解析」会命中旧 null（`milkdrop_builtins_test` 红）；改为缓存条目附带根目录 mtime 微秒戳，mtime 变化即重查（`_cachedLookup`）。
+- **同根路由两个 PopScope 会一起收到 didPop=false**（2026-12-21）：Flutter 的 `_popEntries` 按注册顺序（祖先先）全部回调——壳与可视化页各自「逐级回退」会同时动作；页面须把「仍有内层可退」用 ValueNotifier 暴露给壳，壳只在 false 时接管（`AppModel.visualizerInnerBack`）。
+- **l10n 文案棘轮**（2026-12-21）：清掉 features 里的硬编码中文后必须跑 `python tools/gen/l10n_cjk_scan.py --baseline`下调 `test/l10n_cjk_baseline.txt`，否则 `l10n_cjk_guard_test` 报「基线已过期」。
+- **Flutter widget 测菜单/把手下滑**：`showModalBottomSheet` 默认 `enableDrag: true` 时下滑由 BottomSheet 直接 pop，绕过 PopScope 的丢弃确认——需要确认的模态要 `enableDrag: false` 并在页面内做可见关闭入口。
+- **引擎测试门不要无界自旋**（2026-12-21，L-5）：`while (volatile gate)` 在 RT 线程里一旦门未清就永久停摆；有界自旋（`1<<25` 次 `_mm_pause` ≈1.7s）+ 超时清门自愈 + 初始化复位全局门。
