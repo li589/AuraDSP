@@ -1026,6 +1026,10 @@ void ApoEngineHost::WorkerTick(uint8_t* snapData) {
                     memcpy(tele_->stageChLevels[s], f.stage_ch_levels[s],
                            sizeof(tele_->stageChLevels[s]));
                 }
+                // v9（M-4）：deesser(stage 21) 独立尾部行；既有 21 行表与
+                // v6/v7/v8 偏移不变，旧读者按 version<9 忽略本行。
+                memcpy(tele_->stageChLevelsDeesser, f.stage_ch_levels[21],
+                       sizeof(tele_->stageChLevelsDeesser));
                 tele_->updateSeq++;
             }
         }

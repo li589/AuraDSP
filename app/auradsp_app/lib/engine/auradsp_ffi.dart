@@ -275,10 +275,11 @@ const int kEngineStageCount = 32;
 /// 与全引擎声道 clamp 一致（vst3/clap/plugin_host_manager/delay_line 均 >8 → 8）。
 const int kVizChannelMax = 8;
 
-/// [Phase B 多声道电平] 遥测消息只发 stage 0..20（有效电平段，stage-major
-/// 扁平 21×chCount）；21..31 为预留/GR 槽，per-channel 恒 -120，由 UI 补齐。
-/// GR（24..29）是全链单值计量，仍读 stageLevelsL 的 L 列。
-const int kVizStageTelemetry = 21;
+/// [Phase B 多声道电平] 遥测消息发 stage 0..21（有效电平段，stage-major
+/// 扁平 22×chCount；21 = deesser，2026-12-21 M-4）；22..31 为预留/GR 槽，
+/// per-channel 恒 -120，由 UI 补齐。GR（24..29）是全链单值计量，仍读
+/// stageLevelsL 的 L 列。
+const int kVizStageTelemetry = 22;
 
 /// 引擎内建的频谱 FFT 点数（auradsp_engine.cpp 的 kVizFftSize）。
 /// config.vizFftSize 与之相同时无需下发，避免无谓的缓冲区重建。
@@ -472,17 +473,17 @@ final class VizFrame extends Struct {
     return List<double>.generate(n, (i) => channelLevels[i], growable: false);
   }
 
-  /// [stage][ch] 取值；越界 / 预留 / GR 槽返回 -120（诚实降级）。
+  /// [stage][ch] 取值；越界 / 未下发预留 / GR 槽返回 -120（诚实降级）。
   double stageChLevelsAt(int stage, int ch) {
     if (stage < 0 || stage >= 32 || ch < 0 || ch >= kVizChannelMax) return -120.0;
-    // stage >= 21 一律 -120：GR（24..29）是全链单值计量 per-channel 无意义；
-    // 预留槽（21..23/30..31）即使表被写入垃圾值也不得显示（防御性降级）。
+    // stage >= 22 一律 -120：遥测只发 0..21（含 deesser 21）；GR（24..29）
+    // 是全链单值计量 per-channel 无意义；22..23/30..31 仍预留。
     if (stage >= kVizStageTelemetry) return -120.0;
     return stageChLevels[stage * kVizChannelMax + ch];
   }
 
-  /// 遥测裁剪版 per-stage per-channel 扁平表（stage-major，21×chCount）。
-  /// stage 0..20 各 chCount 列；isolate 消息用（GR/预留段不下发）。
+  /// 遥测裁剪版 per-stage per-channel 扁平表（stage-major，22×chCount）。
+  /// stage 0..21 各 chCount 列；isolate 消息用（GR/预留段不下发）。
   List<double> stageChLevelsTelemetry() {
     final n = channelCount <= 0
         ? 0

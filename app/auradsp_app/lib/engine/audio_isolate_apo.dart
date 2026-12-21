@@ -943,9 +943,10 @@ class ApoTelemetryReader {
     // 全面复审 S2（APO-11）：telemetry v4 及以前逐声道数据只有 L/R
     // 两路——按立体声口径上报（chCount=2），不得按流声道数合成假
     // 逐声道数据（旧行为 ch3+ 恒 -90 假静音，已废）。
-    // 多声道计划 W3（telemetry v5）：块尾（u32[186] 起）带帧
-    // channelCount / channelLevels / stageChLevels[21][8]，按真实
-    // 声道数展开，口径与进程内 FFI 帧一致（stageCh 21×chCount）。
+    // 多声道计划 W3（telemetry v5/v9）：块尾（u32[186] 起）带帧
+    // channelCount / channelLevels / stageChLevels[21][8] + v9 deesser 尾行，
+    // 按真实声道数展开，口径与进程内 FFI 帧一致（stageCh 22×chCount；
+    // v8 旧块 tail 不可读时 deesser 行回退 -120）。
     final rawChCount = u32[1] >= 5 ? u32[186] : 0;
     final chCount =
         (rawChCount == 4 || rawChCount == 6 || rawChCount == 8)
@@ -968,18 +969,25 @@ class ApoTelemetryReader {
     final inputInR = hasStage ? f32[112 + 12] : -120.0;
     final inputOutL = hasStage ? f32[80 + 13] : -120.0;
     final inputOutR = hasStage ? f32[112 + 13] : -120.0;
-    // v5 逐声道表先落局部变量再进事件字面量（同上 AOT 纪律）：
+    // v5/v9 逐声道表先落局部变量再进事件字面量（同上 AOT 纪律）：
     // channelLevels 在 f32[187..]、stageChLevels 在 f32[195..]
-    // （[21][8] 行主序，取前 chCount 列拼 21×chCount stage-major）。
+    // （[21][8] 行主序，取前 chCount 列拼 22×chCount stage-major；
+    // stage 21 来自 v9 尾行 f32[478..]）。
+    final hasDeesserRow = u32[1] >= 9;
     final chLevels = chCount == 2
         ? <double>[levelL, levelR]
         : List<double>.generate(chCount, (i) => f32[187 + i]);
     final stageCh = chCount == 2
         ? List<double>.filled(32 * 2, -90.0)
-        : List<double>.generate(21 * chCount, (idx) {
+        : List<double>.generate(22 * chCount, (idx) {
             final s = idx ~/ chCount;
             final c = idx % chCount;
-            return f32[195 + s * 8 + c];
+            if (s == 21) {
+              return hasDeesserRow
+                  ? f32[kApoTelemetryStageChDeesserU32 + c]
+                  : -120.0;
+            }
+            return f32[kApoTelemetryStageChU32 + s * 8 + c];
           });
     _lastChCount = chCount;
     _send?.call({
@@ -1017,7 +1025,7 @@ class ApoTelemetryReader {
     final chLevels = List<double>.filled(chCount, -120.0);
     final stageCh = chCount == 2
         ? List<double>.filled(32 * 2, -90.0)
-        : List<double>.filled(21 * chCount, -120.0);
+        : List<double>.filled(22 * chCount, -120.0);
     _send?.call({
       'evt': 'viz',
       'backend': 'sysapo',

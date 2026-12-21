@@ -289,7 +289,7 @@ void main() {
     expect(wire['inputInL'], closeTo(-90.0, 1e-6)); // stageL[12]
     expect(wire['chCount'], 2);
     expect((wire['chLevels'] as List).length, 2);
-    expect((wire['stageCh'] as List).length, 21 * 2);
+    expect((wire['stageCh'] as List).length, 22 * 2);
     expect((wire['stageCh'] as List)[20 * 2 + 1], closeTo(-6.0, 1e-6)); // stage20 ch1
     expect(wire['seq'], 42);
     expect(wire['ts'], closeTo(1234.5, 1e-6));

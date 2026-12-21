@@ -79,13 +79,13 @@ def main():
           f"块已用字节 Dart == {used}")
     check(used <= 2105344, "used <= mapping")
 
-    # telemetry v8（v7 及以前偏移不变 + v8 引擎/文件效果诊断尾段）
-    check((c_define(h, "APO_TELEMETRY_VERSION") or "").rstrip("uU") == "8",
-          "APO_TELEMETRY_VERSION == 8")
+    # telemetry v9（v8 及以前偏移不变 + deesser 逐声道尾行）
+    check((c_define(h, "APO_TELEMETRY_VERSION") or "").rstrip("uU") == "9",
+          "APO_TELEMETRY_VERSION == 9")
     check("offsetof(ApoTelemetryBlock, plugins) == 608" in h,
           "C 侧钉死 plugins offset 608")
-    check("sizeof(ApoTelemetryBlock) == 1912" in h,
-          "C 侧钉死 telemetry 总长 1912（v8 文件诊断尾段 +280）")
+    check("sizeof(ApoTelemetryBlock) == 1944" in h,
+          "C 侧钉死 telemetry 总长 1944（v9 deesser 尾行 +32）")
     check("offsetof(ApoTelemetryBlock, endpointHash) == 1464" in h,
           "C 侧钉死 endpointHash offset 1464")
     check("offsetof(ApoTelemetryBlock, endpointId) == 1472" in h,
@@ -114,6 +114,12 @@ def main():
           "C 侧钉死 channelCount offset 744")
     check("offsetof(ApoTelemetryBlock, stageChLevels) == 780" in h,
           "C 侧钉死 stageChLevels offset 780")
+    check("offsetof(ApoTelemetryBlock, stageChLevelsDeesser) == 1912" in h,
+          "C 侧钉死 deesser 尾行 offset 1912")
+    check(dart_const(d, "kApoTelemetryStageChU32") == "195",
+          "Dart stageCh 基址 u32[195]（780/4）")
+    check(dart_const(d, "kApoTelemetryStageChDeesserU32") == "478",
+          "Dart deesser 尾行 u32[478]（1912/4）")
     check("offsetof(ApoTelemetryBlock, loadStage) == 736" in h,
           "C 侧钉死 loadStage offset 736")
     check(dart_const(d, "kApoTelemetryLoadDiagU32") == "184",
@@ -131,6 +137,18 @@ def main():
                                  "engine", "audio_isolate_apo.dart"))
     check("AuraDSP_ApoPlugins" in apo_dart,
           "Dart 发布者使用同一共享对象名")
+    host_cpp = read(os.path.join(ROOT, "core", "desktop", "windows-drivers",
+                                 "03_system_apo", "ApoEngineHost.cpp"))
+    check("memcpy(tele_->stageChLevelsDeesser, f.stage_ch_levels[21]" in host_cpp,
+          "host 拷贝 deesser(21) 尾行")
+    check("kApoTelemetryStageChDeesserU32" in apo_dart,
+          "Dart APO 读者消费 v9 deesser 尾行")
+    check("u32[1] >= 9" in apo_dart,
+          "Dart APO 读者按 version>=9 取 deesser 尾行")
+    ffi_dart = read(os.path.join(ROOT, "app", "auradsp_app", "lib",
+                                 "engine", "auradsp_ffi.dart"))
+    check("const int kVizStageTelemetry = 22;" in ffi_dart,
+          "Dart 遥测窗口 = 22 stage（含 deesser）")
 
     if FAILS:
         print(f"FAIL  smoke_apo_plugin_layout ({len(FAILS)} 项)")

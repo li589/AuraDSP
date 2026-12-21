@@ -20,7 +20,7 @@ part-plugins-core 三份原始报告同目录，本文去重合并、统一编�
 | M-1 APO 生成物漂移 | **真修** | `--check` rc=0，417 数值槽；param fixture 再生零 diff |
 | M-3 Linux 导出集 66→69 | **真修** |.def/.map 69 符号相等，smoke 已钉 69 |
 | M-8 HRIR 提交无消费者（声称已修） | **真修**（有音频块时） | `process_impl` 块首无条件 drain。停流残余见 RV18-ENG-07 |
-| M-4 deesser 槽21 遥测截断 | **仍开** | ApoShared `stageChLevels[21][8]`、宿主 `s<21` 未动 |
+| M-4 deesser 槽21 遥测截断 | **已修** | Dart 窗口 22；APO telemetry v9 尾部 `stageChLevelsDeesser[8]`（offset 1912、size 1944），既有偏移不变；host/读者/测试同步 |
 | M-6 comp.timeconstant 死参 | **已修** | App 面退役 `21f5bafb`；清单槽 11 retired + capacity v22 `6d24fc2a`；引擎行删除 `e5f5b072`（count/偏移不变） |
 | M-16 VST2 deactivate 取消 | **仍开且扩大** | 原登记成立；activate 侧同型新问题 RV18-ENG-12 |
 | L-1/L-2/L-3/L-4/L-5/L-6/L-9 | **全部仍开** | scHpf 硬门阶跃、bin_freq 回退旧口径、每样本 sqrt+log、CompressorCommit 不拒 NaN、测试门无界自旋、注释双缓冲、BUG-S02 环绕回填——现行号见 part-legacy-chain §1 |
