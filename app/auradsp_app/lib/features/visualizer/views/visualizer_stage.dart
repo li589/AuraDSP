@@ -655,6 +655,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
               _onUserPointerActivity();
             },
             child: AnimatedContainer(
+              key: const ValueKey('visualizer-stage-frame'),
               duration: AuraDur.base,
               curve: AuraCurve.emphasized,
               decoration: BoxDecoration(
@@ -663,10 +664,12 @@ class _VisualizerStageState extends State<VisualizerStage> {
                   expanded ? 0 : AuraRadius.md,
                 ),
                 border: Border.all(
-                  color: widget.playing
-                      ? palette.primary.withValues(alpha: 0.28)
-                      : p.hairline,
-                  width: 1,
+                  color: expanded
+                      ? Colors.transparent
+                      : (widget.playing
+                            ? palette.primary.withValues(alpha: 0.28)
+                            : p.hairline),
+                  width: expanded ? 0 : 1,
                 ),
               ),
               clipBehavior: Clip.antiAlias,

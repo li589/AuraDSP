@@ -11,6 +11,8 @@ import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_preset.dart';
 import 'package:auradsp_app/features/visualizer/plugins/projectm_bridge_contract.dart';
 import 'package:auradsp_app/features/visualizer/plugins/projectm_native_bridge.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_meters.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
 import 'package:auradsp_app/features/visualizer_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/ui/chrome.dart';
@@ -24,6 +26,7 @@ void main() {
   Future<_Fixture> pumpPage(
     WidgetTester tester, {
     Completer<bool>? initializeGate,
+    Size size = const Size(1280, 800),
   }) async {
     final window = NullWindowPort();
     final model = _TestAppModel(window: window)
@@ -44,7 +47,7 @@ void main() {
       bridge.dispose();
     });
 
-    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -163,6 +166,17 @@ void main() {
     expect(fixture.bridge.renderCount, greaterThan(pausedAt));
 
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('窄屏只保留核心舞台：页头与电平表隐藏', (tester) async {
+    await pumpPage(tester, size: const Size(390, 800));
+    await tester.pump();
+    expect(find.byType(PageHeader), findsNothing,
+        reason: '移动端不显示标题/峰值读数');
+    expect(find.byType(VisualizerMeters), findsNothing,
+        reason: '移动端不显示底部 L/R 电平与 dBFS');
+    expect(find.byKey(const ValueKey('visualizer-meters')), findsNothing);
+    expect(find.byType(VisualizerStage), findsOneWidget);
   });
 }
 

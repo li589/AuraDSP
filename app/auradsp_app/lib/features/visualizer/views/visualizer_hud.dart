@@ -595,9 +595,9 @@ class _VisualizerHudState extends State<VisualizerHud> {
               _GlassSurface(
                 borderRadius: BorderRadius.circular(AuraRadius.lg),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: context.isMobile ? 8 : 12,
+                    vertical: context.isMobile ? 6 : 8,
                   ),
                   decoration: BoxDecoration(
                     color: p.panel.withValues(alpha: 0.86),
@@ -635,6 +635,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           icon: Icons.chevron_left_rounded,
                           tooltip: l.visualizerPrevPreset,
                           onPressed: widget.onPrevPreset,
+                          dense: compact,
                         ),
                         const SizedBox(width: 4),
                         // 模式下拉激活按钮
@@ -643,12 +644,14 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           activeMilkdropPresetName: _activeMilkdropPresetName,
                           isOpen: _menuOpen,
                           onTap: _toggleMenu,
+                          dense: compact,
                         ),
                         const SizedBox(width: 4),
                         VisualizerStepButton(
                           icon: Icons.chevron_right_rounded,
                           tooltip: l.visualizerNextPreset,
                           onPressed: widget.onNextPreset,
+                          dense: compact,
                         ),
                         if (!compact) sep,
                         // 歌词显示开关
@@ -658,6 +661,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                               ? l.visualizerHideLyricsTip
                               : l.visualizerShowLyricsTip,
                           active: widget.config.showLyrics,
+                          dense: compact,
                           onTap: () {
                             _closeMenu();
                             widget.onToggleLyrics();
@@ -668,6 +672,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                         VisualizerActionButton(
                           icon: Icons.tune_rounded,
                           tooltip: l.visualizerSettingsTip,
+                          dense: compact,
                           onTap: () {
                             _closeMenu();
                             widget.onOpenDrawer();
@@ -688,6 +693,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                             VisualizerDisplayMode.immersive =>
                               '${l.visualizerDisplayImmersiveTip} · ${l.vizDisplayGoRestore}',
                           },
+                          dense: compact,
                           onTap: () {
                             _closeMenu();
                             widget.onDisplayModeChanged(
@@ -711,8 +717,8 @@ class _VisualizerHudState extends State<VisualizerHud> {
                       }
                       return Wrap(
                         alignment: WrapAlignment.center,
-                        spacing: 6,
-                        runSpacing: 4,
+                        spacing: 4,
+                        runSpacing: 2,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: items,
                       );

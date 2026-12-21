@@ -704,8 +704,8 @@ class _VisualizerPageState extends State<VisualizerPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // 顶栏标头：宽屏还原档显示；窄屏按需求隐藏标题与峰值。
-                          if (!context.isCompactWidth && !expanded)
+                          // 顶栏标头：移动端/放大档只保留核心视效，隐藏标题与峰值。
+                          if (!context.isMobile && !expanded)
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -760,7 +760,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
                             ),
                           ),
 
-                          // 底部声学测量电平（非还原档折叠为 0 高）
+                          // 底部声学测量电平：移动端/放大档不占空间，只留舞台。
                           AnimatedSwitcher(
                             duration: AuraDur.base,
                             switchInCurve: AuraCurve.emphasized,
@@ -774,7 +774,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
                                     child: child,
                                   ),
                                 ),
-                            child: expanded
+                            child: (expanded || context.isMobile)
                                 ? const SizedBox(
                                     key: ValueKey('visualizer-meters-hidden'),
                                     width: double.infinity,
