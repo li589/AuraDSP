@@ -60,6 +60,19 @@ Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41
       expect(code, isNot(contains('Target: multichannel')));
       expect(code, contains('g_f1_L.calc_peak'));
     });
+
+    test('显式列全 8 声道仍走多声道脚本，不折叠为 all', () {
+      final code = _gen('''
+Channel: L R C LFE RL RR SL SR
+Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41
+''');
+      expect(code, contains('Target: multichannel'));
+      for (final lane in [2, 3, 4, 5, 6, 7]) {
+        expect(code, contains('spl$lane'), reason: 'lane $lane');
+      }
+      expect(code, isNot(contains('spl0 = f1_a0.process_biquad(spl0);')),
+          reason: '显式集合不得展开成 all 的 a0..a7 实例');
+    });
   });
 
   group('多声道槽位映射', () {
