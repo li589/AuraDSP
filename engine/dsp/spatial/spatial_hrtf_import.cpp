@@ -14,6 +14,8 @@
 
 #include "dsp/spatial/spatial_math.h"
 
+#include "platform/port/time.h" /* now_ms：仅控制线程的自愈计时 */
+
 namespace {
 inline float linear_tap(const float* src, int src_taps, int dst_taps, int n) {
     if (src_taps <= 1 || dst_taps <= 1) return src[0];
@@ -22,6 +24,39 @@ inline float linear_tap(const float* src, int src_taps, int dst_taps, int n) {
     const int i1 = (i0 + 1 < src_taps - 1) ? i0 + 1 : src_taps - 1;
     const float frac = pos - (float)i0;
     return src[i0] * (1.0f - frac) + src[i1] * frac;
+}
+
+/* RV18-ENG-19（2026-12-21）：count/taps/rate 三元组打包成一次原子发布。
+ * count ≤ 32、taps ≤ 128、rate < 2^18。 */
+inline uint64_t pack_hrtf_meta(int count, int taps, int rate) {
+    return static_cast<uint64_t>(static_cast<uint32_t>(count)) |
+           (static_cast<uint64_t>(static_cast<uint32_t>(taps)) << 8) |
+           (static_cast<uint64_t>(rate) << 16);
+}
+
+/* RV18-ENG-19：inflight 自愈出口（只由控制线程在 ctrl_mutex 下调用）。
+ * 返回 true = 仍在拷贝、调用方按 E_STATE 处理。 */
+bool hrtf_inflight_busy(auradsp_handle h) {
+    if (h->hrtf_commit_inflight.load(std::memory_order_acquire) == 0) {
+        h->hrtf_inflight_since_ms.store(0, std::memory_order_relaxed);
+        return false;
+    }
+    const uint64_t now = auradsp::platform::now_ms();
+    const uint64_t since = h->hrtf_inflight_since_ms.load(std::memory_order_relaxed);
+    if (since == 0) {
+        h->hrtf_inflight_since_ms.store(now != 0 ? now : 1, std::memory_order_relaxed);
+        return true;
+    }
+    if (now >= since && now - since < auradsp_handle_s::kHrtfInflightStuckMs) return true;
+    int expected = 1;
+    if (h->hrtf_commit_inflight.compare_exchange_strong(
+            expected, 0, std::memory_order_acq_rel)) {
+        /* R4 登记纪律：token 必须在 kEngineReasonTokens 白名单内（三方同源）。
+         * 自愈留痕属内部诊断，复用既有 'internal'，不再新增 token。 */
+        set_error(h, "hrtf: internal (stuck commit-inflight cleared)");
+    }
+    h->hrtf_inflight_since_ms.store(0, std::memory_order_relaxed);
+    return h->hrtf_commit_inflight.load(std::memory_order_acquire) != 0;
 }
 }  // namespace
 
@@ -73,6 +108,7 @@ void spatial_hrtf_commit_pending(auradsp_handle h) {
         }
     } guard{h};
     if (h->hrtf_clear_req.exchange(false, std::memory_order_acq_rel)) {
+        h->hrtf_active_meta.store(0, std::memory_order_release);
         h->hrtf_active_count.store(0, std::memory_order_release);
         spatial_hrtf_reset_history(h);
     }
@@ -87,6 +123,7 @@ void spatial_hrtf_commit_pending(auradsp_handle h) {
     const int src_rate =
         h->hrtf_stage_rate.load(std::memory_order_relaxed);
     if (count <= 0 || src_taps <= 0 || src_rate <= 0) {
+        h->hrtf_active_meta.store(0, std::memory_order_release);
         h->hrtf_active_count.store(0, std::memory_order_release);
         return;
     }
@@ -110,6 +147,10 @@ void spatial_hrtf_commit_pending(auradsp_handle h) {
     }
     h->hrtf_active_taps.store(dst_taps, std::memory_order_relaxed);
     h->hrtf_active_rate.store((int32_t)fs, std::memory_order_relaxed);
+    /* RV18-ENG-19：三元组一次发布；info 只读 meta，不会拼出「旧 count +
+     * 新 taps/rate」的混合值（taps/rate 先于 count 写入）。 */
+    h->hrtf_active_meta.store(
+        pack_hrtf_meta(count, dst_taps, (int)fs), std::memory_order_release);
     h->hrtf_active_count.store(count, std::memory_order_release);
     spatial_hrtf_reset_history(h);
 }
@@ -131,9 +172,10 @@ extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
     if (sample_rate < 8000 || sample_rate > 192000)
         return AURADSP_E_PARAM;
     /* 2026-12-18（H-2）：提交未消费（commit_req）或 RT 正在拷贝（inflight）
-     * 时都拒绝，避免控制线程与 RT 同时读写 staging。 */
+     * 时都拒绝，避免控制线程与 RT 同时读写 staging。
+     * RV18-ENG-19：inflight 另有自愈出口（见 hrtf_inflight_busy）。 */
     if (h->hrtf_commit_req.load(std::memory_order_acquire) ||
-        h->hrtf_commit_inflight.load(std::memory_order_acquire) != 0)
+        hrtf_inflight_busy(h))
         return AURADSP_E_STATE;
     int total = count * taps;
     const float* l = left;
@@ -179,6 +221,8 @@ extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
 extern "C" int auradsp_hrtf_clear(auradsp_handle h) {
     if (!h) return AURADSP_E_PARAM;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);  // RV18-ENG-04
+    /* RV18-ENG-19：clear 也走自愈出口，卡死的 inflight 不至于连清除都做不了。 */
+    hrtf_inflight_busy(h);
     // 取消尚未被音频线程消费的提交，避免“刚 import 又 clear”时旧 profile
     // 在 clear 之后被换入。
     h->hrtf_commit_req.store(false, std::memory_order_release);
@@ -192,9 +236,12 @@ extern "C" int auradsp_hrtf_info(auradsp_handle h, int* count, int* taps,
                                  int* sample_rate) {
     if (!h) return AURADSP_E_PARAM;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);  // RV18-ENG-04
-    if (count) *count = h->hrtf_active_count.load(std::memory_order_acquire);
-    if (taps) *taps = h->hrtf_active_taps.load(std::memory_order_acquire);
+    /* RV18-ENG-19：三元组取自一次原子发布的打包值。逐个读三个原子量会在
+     * 提交进行中拼出混合值（旧 count + 新 taps/rate）。 */
+    const uint64_t meta = h->hrtf_active_meta.load(std::memory_order_acquire);
+    if (count) *count = static_cast<int>(meta & 0xFFull);
+    if (taps) *taps = static_cast<int>((meta >> 8) & 0xFFull);
     if (sample_rate)
-        *sample_rate = h->hrtf_active_rate.load(std::memory_order_acquire);
+        *sample_rate = static_cast<int>((meta >> 16) & 0x3FFFFull);
     return AURADSP_OK;
 }

@@ -741,6 +741,9 @@ typedef struct
  * 加解锁"相比锁粒度更细（竞态窗口变化，数值输出等价）。
  * [PATCHED-AuraDSP P-020 B4] fn 增 gates 参数（调用级门控，见上）。 */
 typedef void (*JDSPStageFn)(struct dspsys *jdsp, size_t n, const AuraStageGates *gates);
+/* [PATCHED-AuraDSP P-111 2026-12-21] L-6：历史孤儿类型——当前实现以 kAuraStages 表 + 下标驱动
+ *（chainOrder 只存 kAuraStages 下标，fn/lock/stageIdx 从表解析），不再使用
+ * 本结构；保留仅维持旧头文件形状/ABI 兼容。 */
 typedef struct
 {
 	JDSPStageFn fn;
@@ -866,7 +869,8 @@ typedef struct dspsys
 	// Internal function pointer
 	void(*processInternal)(struct dspsys *, size_t);
 	/* [PATCHED-AuraDSP P-004 / M3.5-c] */
-	/* [PATCHED-AuraDSP P-091] T10（2026-12-17）：链顺序双缓冲 + 原子活动索引。
+	/* [PATCHED-AuraDSP P-091] T10（2026-12-17）：链顺序三缓冲 + 原子活动索引
+	 * [PATCHED-AuraDSP P-111 2026-12-21]（L-6：旧注释误写「双缓冲」；实际 chainOrder[3]/chainLen[3]/chainActive 0..2）。
 	 * 只存 kAuraStages 下标（fn/lock/stageIdx 从不可变表解析），控制侧写
 	 * 「非活动且非 RT 在途集」后 release 发布 chainActive；RT 块首 acquire
 	 * 读一次活动集并记录 chainRtSet，块内只读该集顺序，杜绝 {fn,lock} 撕裂。 */

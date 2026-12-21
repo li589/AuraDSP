@@ -22,6 +22,26 @@
  * rebuilds and inspect that set. Production always 0. */
 volatile long auraChainTestGate = 0;
 volatile long auraChainTestGateEntered = 0;
+/* [PATCHED-AuraDSP P-110 2026-12-21] L-5：测试门有界自旋。旧实现是无界
+ * RT 自旋且全局不随实例复位：测试异常退出 / 同进程重建引擎后门残留 1，
+ * 音频线程永久停摆。现在至多自旋 kAuraTestGateMaxSpins 次（pause 约数秒，
+ * 远大于测试的正常等待），超时视为卡死：清门放行，音频线程自愈而非停摆；
+ * 测试侧若真在等 entered，会看到它先置 1（协议不变）。生产恒 0，单分支。 */
+#define kAuraTestGateMaxSpins (1 << 25)
+static void aura_chain_test_gate_wait(void)
+{
+	if (!auraChainTestGate) {
+		auraChainTestGateEntered = 0;
+		return;
+	}
+	volatile long spins = kAuraTestGateMaxSpins;
+	auraChainTestGateEntered = 1;
+	while (auraChainTestGate && --spins > 0)
+		auraChainTestGateEntered = 1; /* volatile 写同时充当自旋体（不依赖平台内建/头文件） */
+	if (auraChainTestGate)
+		auraChainTestGate = 0; /* 卡死自愈：测试已不在管这枚门 */
+	auraChainTestGateEntered = 0;
+}
 
 static long chain_active_load(JamesDSPLib *jdsp)
 {
@@ -1050,9 +1070,7 @@ void JamesDSPProcess(JamesDSPLib *jdsp, size_t n)
 	}
 	const int chainN = jdsp->chainLen[chainSet];
 	const unsigned int *ord = jdsp->chainOrder[chainSet];
-	while (auraChainTestGate)
-		auraChainTestGateEntered = 1;
-	auraChainTestGateEntered = 0;
+		aura_chain_test_gate_wait();
 	for (int i = 0; i < chainN; ++i)
 	{
 		const unsigned int sidx = ord[i];
@@ -1098,9 +1116,7 @@ void JamesDSPProcessCheckBenchmarkReady(JamesDSPLib *jdsp, size_t n)
 	}
 	const int chainN = jdsp->chainLen[chainSet];
 	const unsigned int *ord = jdsp->chainOrder[chainSet];
-	while (auraChainTestGate)
-		auraChainTestGateEntered = 1;
-	auraChainTestGateEntered = 0;
+		aura_chain_test_gate_wait();
 	for (int i = 0; i < chainN; ++i)
 	{
 		const unsigned int sidx = ord[i];
@@ -1899,9 +1915,7 @@ void JamesDSPProcessMultiplexedStageSet(JamesDSPLib *jdsp, float *x, float *y,
 		chain_rt_store(jdsp, chainSet);
 		const int chainN = jdsp->chainLen[chainSet];
 		const unsigned int *ord = jdsp->chainOrder[chainSet];
-		while (auraChainTestGate)
-			auraChainTestGateEntered = 1;
-		auraChainTestGateEntered = 0;
+		aura_chain_test_gate_wait();
 		for (int ci = 0; ci < chainN; ++ci)
 		{
 			const unsigned int sidx = ord[ci];
@@ -1940,9 +1954,7 @@ void JamesDSPProcessMultiplexedStageSet(JamesDSPLib *jdsp, float *x, float *y,
 		chain_rt_store(jdsp, chainSet);
 		const int chainN = jdsp->chainLen[chainSet];
 		const unsigned int *ord = jdsp->chainOrder[chainSet];
-		while (auraChainTestGate)
-			auraChainTestGateEntered = 1;
-		auraChainTestGateEntered = 0;
+		aura_chain_test_gate_wait();
 		for (int ci = 0; ci < chainN; ++ci)
 		{
 			const unsigned int sidx = ord[ci];
@@ -2201,6 +2213,10 @@ int JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 		sample_rate < 8000.0f || sample_rate > 192000.0f)
 		return 0;
 	memset(jdsp, 0, sizeof(JamesDSPLib));
+	/* [PATCHED-AuraDSP P-110] 测试门全局不随实例复位的旧病：同进程
+	 * 重建引擎时清零，残留的门不会卡死新实例的音频线程。 */
+	auraChainTestGate = 0;
+	auraChainTestGateEntered = 0;
 	// Endianness detection
 	unsigned int x = 1;
 	if ((((char *)&x)[0]) == 1)

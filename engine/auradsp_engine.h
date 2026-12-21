@@ -135,14 +135,19 @@ typedef struct auradsp_viz_frame {
      * 12: gate 输入电平 (input_lvl_in)
      * 13: gate 本级输出电平 (gate stage output)
      * 14: dyneq 动态均衡输出电平
+     * 13: gate 本级输出 / 12: gate 输入（见上）
      * 15: filter 独立滤波输出电平
-     * 21: deesser 齿音消除输出电平（2026-12-18 独立）
      * 16: bassmono 低频单声道输出电平
      * 17: haas 哈斯环绕输出电平
      * 18: exciter 高频激励输出电平
      * 19: loudness 响度补偿输出电平
      * 20: spatial 空间音效输出电平
-     * 21..31: 预留槽位（插件插槽 / 未来扩展，恒为 -120.0f） */
+     * 21: deesser 齿音消除输出电平（2026-12-18 独立）
+     * 22..23、30..31: 分频压缩逐段 GR 对（P-103：22=L0/R1，23=L2/R3，
+     *                 30=L4/R5，31=L6）
+     * 24..29: 单值 GR 计量（24 limiter / 25 comp / 26 gate /
+     *          27..29 dyneq low/mid/high）；两列同值
+     * 本表 0..31 已全部占用，无预留槽 */
     float    stage_levels_l[AURADSP_STAGE_MAX];
     float    stage_levels_r[AURADSP_STAGE_MAX];
     /* [Phase B 多声道电平 / ADR-003] 追加式扩展（2026-10-24，ABI 1→2）。
@@ -176,8 +181,10 @@ typedef struct auradsp_viz_frame {
      *        矩阵模式（mode=0）走的是立体声链，仅 [0]/[1] 有效；
      *   16 bassmono / 17 haas / 20 spatial（Category B 仅作用于前置对）：
      *        仅 [0]/[1] 有效，[2..7] 恒 -120；
-     *   22..23、30..31 预留槽与 24..29 GR 槽：全 -120（GR 是全链单值计量，
-     *        per-channel 无意义；GR 仍读 stage_levels_l/r 的 L 列）。
+     *   22..23、30..31（分频压缩 GR 对）：仅 [0]/[1] 列与 stage_levels_l/r
+     *        同源（承载 L/R 两个 band 的 GR），[2..7] 恒 -120；
+     *   24..29（单值 GR）：全 -120（per-channel 无意义，GR 仍读
+     *        stage_levels_l/r 的 L 列）。
      *   即：stereo 模式下 [0]/[1] 与 stage_levels_l/r 逐位一致、[2..7] 恒 -120，
      *        MC 模式下诚实反映各效果器的真实作用域，不复制假装全声道。 */
     uint32_t channel_count;

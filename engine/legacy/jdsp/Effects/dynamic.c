@@ -2270,6 +2270,19 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 {
 	if (!comp_active_load(jdsp, 0))
 		return -4;
+	/* [PATCHED-AuraDSP P-109 2026-12-21] L-4：宏参数只做上下限夹紧、不拒
+	 * NaN。导出 API 绕过引擎参数层（参数层已拒 NaN）时，NaN 的 < > 比较
+	 * 全为假会原样穿透——scHpf=NaN 使检波 `<= 0` 判假，包络被 NaN 永久
+	 * 粘住。宏参数 / 建表率 / 频段表任一非有限即拒绝提交（-1，与
+	 * AURADSP_E_PARAM 同值），调用方按失败处理、不新启用压限器。 */
+	if (!isfinite(tableFs) || !isfinite(thresholdDb) || !isfinite(ratio) ||
+	    !isfinite(kneeDb) || !isfinite(mix) || !isfinite(attackT) ||
+	    !isfinite(releaseT) || !isfinite(scHpfHz))
+		return -1;
+	if (cpy && freq && gains) {
+		for (int i = 0; i < NUMPTS_DRS; ++i)
+			if (!isfinite(freq[i]) || !isfinite(gains[i])) return -1;
+	}
 	const double deadline = comp_now_ms() + kCompSlotWaitMs;
 
 	for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch)
@@ -2332,6 +2345,14 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 				bp.solo = 0;
 				bp.mute = 0;
 			}
+			/* [PATCHED-AuraDSP P-109] bands[] 未经引擎层校验：非有限字段回落
+			 * 到同批宏参数（上面已保证有限）；NaN 的时间常数会让
+			 * comp_time_fac 产出 NaN fac，包络永久粘住。 */
+			if (!isfinite(bp.thresholdDb)) bp.thresholdDb = thresholdDb;
+			if (!isfinite(bp.ratio)) bp.ratio = ratio;
+			if (!isfinite(bp.kneeDb)) bp.kneeDb = kneeDb;
+			if (!isfinite(bp.attackT)) bp.attackT = attackT;
+			if (!isfinite(bp.releaseT)) bp.releaseT = releaseT;
 			bp.attackFac = comp_time_fac(bp.attackT, bandRate);
 			bp.releaseFac = comp_time_fac(bp.releaseT, bandRate);
 			if (bp.solo) cm->bandAnySolo = 1;
@@ -2425,8 +2446,12 @@ void CompressorEnable(JamesDSPLib *jdsp, char enable)
 
 void CompressorDisable(JamesDSPLib *jdsp)
 {
+	/* [PATCHED-AuraDSP P-108 2026-12-21] RV18-ENG-29：不再从控制线程直写
+	 * comp_gr / comp_gr_band——它们是 RT 逐块改写的计量（ProcessBlockStart
+	 * 清零、处理中取 max），控制侧写入是数据竞争（后果限于 GR 读数混合）。
+	 * 关闭后的 GR 归零由两处既有口径承担：引擎遥测只在压限器开启时发布
+	 * （engine_chain.cpp 的 compOn ? … : 0），重开时 RT 块首先清零。 */
 	jdsp->compEnabled = 0;
-	jdsp->comp_gr = 0.0f; for (int grb = 0; grb < NUMPTS_DRS; ++grb) jdsp->comp_gr_band[grb] = 0.0f;
 }
 
 void CompressorSetParam(JamesDSPLib *jdsp, float fgt_facT, int granularity, int tfresolution, char forceRefresh)

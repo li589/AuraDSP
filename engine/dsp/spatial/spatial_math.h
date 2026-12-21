@@ -13,12 +13,21 @@ static constexpr float kSpatSoundSpeed = 343.0f;   // 声速（m/s）
 static constexpr float kSpatPi = 3.14159265358979f;
 
 inline float spat_clampf(float v, float lo, float hi) {
+    /* RV18-ENG-22（2026-12-21）：NaN 走两条比较都为假会原样透传，随后进
+     * (int) 转换是 UB。按 std::max/min 的口径落到下界。 */
+    if (std::isnan(v)) return lo;
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
 inline float spat_wrap_deg(float deg) {
-    while (deg > 180.0f) deg -= 360.0f;
-    while (deg < -180.0f) deg += 360.0f;
+    /* RV18-ENG-22（2026-12-21）：±Infinity 减 360 永远不变，while 永不退出；
+     * 巨大有限值也要减到天荒地老。非有限按 0°；在域内直接返回（逐块热路径
+     * 不进 libm），域外用 fmod 一步折回（fmod 精确，结果与连减一致）。 */
+    if (!std::isfinite(deg)) return 0.0f;
+    if (deg >= -180.0f && deg <= 180.0f) return deg;
+    deg = std::fmod(deg, 360.0f);
+    if (deg > 180.0f) deg -= 360.0f;
+    else if (deg < -180.0f) deg += 360.0f;
     return deg;
 }
 

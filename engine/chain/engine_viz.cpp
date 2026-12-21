@@ -260,14 +260,14 @@ void emit_viz(auradsp_handle h) {
      * 18: exciter 高频激励
      * 19: loudness 响度补偿
      * 20: spatial 空间音效
-     * 22..23: 预留槽位（恒 -120 dBFS）
+     * 22..23: 分频压缩逐段 GR（[PATCHED-AuraDSP P-103]；22=L0/R1，23=L2/R3）
      * 24: Limiter GR (dB)
      * 25: Compressor GR (dB)
      * 26: Noise Gate GR (dB)
      * 27: Dyneq Low GR (dB)
      * 28: Dyneq Mid GR (dB)
      * 29: Dyneq High GR (dB)
-     * 30..31: 预留槽位（恒 -120 dBFS） */
+     * 30..31: 分频压缩逐段 GR（P-103；30=L4/R5，31=L6） */
     for (int i = 0; i < AURADSP_STAGE_MAX; ++i) {
         if (i < AURADSP_VENDOR_STAGES) {
             const float pl = h->jdsp.stagePeakL[i];

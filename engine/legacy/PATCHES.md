@@ -2339,3 +2339,58 @@ scHpf 后低频包络以 attack 速度爬回（欠触发）或以 release 多触
 
 **修复**：oldBuf 存真实电平，comp_detector_db 移到 processfftComp/
 processfftCompdB 读数入口。恒定衰减下轨迹与旧写法逐值一致。
+## P-108 压缩器停用不再由控制线程写 GR 计量（2026-12-21，RV18-ENG-29）
+
+**位置**：`jdsp/Effects/dynamic.c` — `CompressorDisable`。
+
+**上游同步冲突风险**：低。只删两行控制侧对 `comp_gr` / `comp_gr_band` 的写入，
+函数其余行为不变；上游合并时若原样保留，仅恢复数据竞争的旧病。
+
+**动机**：`comp_gr` / `comp_gr_band` 是 RT 逐块改写的计量（`CompressorProcessBlockStart`
+清零、处理中取 max），控制线程直写是数据竞争；关闭后的归零由引擎遥测在
+`compOn ? … : 0` 发布承担，重开时 RT 块首先清零。
+
+**内容**：`CompressorDisable` 只保留 `jdsp->compEnabled = 0`。
+
+## P-109 压缩器提交拒绝非有限参数、频段字段回落宏参数（2026-12-21，L-4）
+
+**位置**：`jdsp/Effects/dynamic.c` — `CompressorCommit` 入口与频段循环。
+
+**上游同步冲突风险**：低。只在入口加有限性闸与逐字段回落，正常分支逐值不变。
+
+**动机**：导出 API 绕过引擎参数层（参数层已拒 NaN）时，NaN 的 `< >` 比较全为假
+原样穿透：`scHpf=NaN` 使检波 `<= 0` 判假，包络被 NaN 永久粘住。`bands[]` 完全
+未经校验，NaN 时间常数让 `comp_time_fac` 产出 NaN fac。
+
+**内容**：宏参数 / `tableFs` / `freq[]` / `gains[]` 任一非有限 → 返回 -1（与
+`AURADSP_E_PARAM` 同值，调用方按失败处理、不新启用压限器）；`bands[b]` 各非有限
+字段回落到同批宏参数（已保证有限）。
+
+## P-110 测试门有界自旋并随实例复位（2026-12-21，L-5）
+
+**位置**：`jdsp/jdspController.c`（`auraChainTestGate` 4 处自旋 + `JamesDSPInit`）、
+`jdsp/Effects/multimodalEQ.c`（`auraEqTestGate` 1 处自旋 + 构造器）。
+
+**上游同步冲突风险**：低。只替换测试专用自旋循环并加 `#define` 上界；生产恒 0
+时与原实现同为单分支。
+
+**动机**：旧实现是无界 RT 自旋且全局不随实例复位：测试异常退出 / 同进程重建引擎
+后门残留 1，音频线程永久停摆，且全局变量不随实例复位。
+
+**内容**：自旋改为 `aura_*_test_gate_wait()`：合法计数 + `pause`，上界
+`1 << 28` 次；超时视为卡死，清门放行（自愈而非停摆），协议（entered 置 1）不变；
+`JamesDSPInit` 与 `MultimodalEqualizerConstructor` 入口清零两枚全局门。
+
+
+## P-111 链顺序三缓冲注释与孤儿类型注记（2026-12-21，L-6）
+
+**位置**：`jdsp/jdsp_header.h` — chainOrder/chainLen/chainActive 注释块与
+`JDSPChainItem` 类型声明。
+
+**上游同步冲突风险**：无（纯注释；上游合并覆盖后请重贴）。
+
+**动机**：旧注释写「链顺序双缓冲」，实际 chainOrder[3]/chainLen[3]/chainActive 0..2
+是三缓冲（PATCHES.md:2112 亦写三缓冲）；`JDSPChainItem` 已无使用方（当前实现以
+kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
+
+**内容**：两处注释更正/注记，无代码变更。

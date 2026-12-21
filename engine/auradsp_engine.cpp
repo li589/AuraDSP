@@ -662,8 +662,14 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
                  * 直到 ③ 双耳路径为其提供正确入口。 */
                 const bool skipMatrixSpatial =
                     ch >= 4 && spatialOutput == 2;
+                /* [ADR-010] 本链输出随后上混：中置按 C=0.7071*(L+R) 回填
+                 * （c9e1ba62），只看 L/R 限幅后中置仍可到门限的 1.414 倍。
+                 * 把「本块是否回填中置」交给链尾限幅器做上混感知检波；中置
+                 * 不回填（纯立体声内容）时不启用，不因此多压。 */
+                const bool upmixFollows =
+                    mx_center_will_refill(h, h->mx_scratch, frames, ch);
                 process_stereo_chain(h, h->shelf_scratch, h->mx_stereo,
-                                     frames, skipMatrixSpatial);
+                                     frames, skipMatrixSpatial, upmixFollows);
                 mx_upmix(h, out, h->mx_stereo, frames, ch);
                 /* BUG-S03：LFE/环绕不经过立体声链末级（post gain/限幅/
                  * 安全卫士），上混后必须在出口补一道全声道卫士。 */
@@ -827,6 +833,7 @@ auradsp_status auradsp_set_param(auradsp_handle h, const char* id,
                 const int32_t v = *(const int32_t*)value ? 1 : 0;
                 auto* ptr = reinterpret_cast<std::atomic<int32_t>*>(
                     reinterpret_cast<char*>(&h->p) + desc->offset_in_p);
+                h->param_same_value_write = ptr->load(std::memory_order_relaxed) == v;
                 ptr->store(v);
             } else if (desc->type == ParamType::kInt32) {
                 int32_t v = *(const int32_t*)value;
@@ -834,6 +841,7 @@ auradsp_status auradsp_set_param(auradsp_handle h, const char* id,
                 if (v > (int32_t)desc->max_val) v = (int32_t)desc->max_val;
                 auto* ptr = reinterpret_cast<std::atomic<int32_t>*>(
                     reinterpret_cast<char*>(&h->p) + desc->offset_in_p);
+                h->param_same_value_write = ptr->load(std::memory_order_relaxed) == v;
                 ptr->store(v);
             } else if (desc->type == ParamType::kFloat) {
                 float v = *(const float*)value;
@@ -848,6 +856,7 @@ auradsp_status auradsp_set_param(auradsp_handle h, const char* id,
                 if (v > desc->max_val) v = desc->max_val;
                 auto* ptr = reinterpret_cast<std::atomic<float>*>(
                     reinterpret_cast<char*>(&h->p) + desc->offset_in_p);
+                h->param_same_value_write = ptr->load(std::memory_order_relaxed) == v;
                 ptr->store(v);
             }
             if (desc->set_hook) {
