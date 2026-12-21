@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from viz_frame import VizFrame  # noqa: E402
 
-DLL = os.environ.get("AURADSP_DLL", EA.resolve_engine_lib())
+DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
 dll = ctypes.CDLL(DLL)
 dll.auradsp_create.restype = ctypes.c_void_p
 dll.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]

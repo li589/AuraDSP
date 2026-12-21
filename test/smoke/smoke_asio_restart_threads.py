@@ -105,7 +105,7 @@ if not drivers:
     print("SKIP（本机无 ASIO 驱动注册）")
     sys.exit(2)
 
-ENG = EA.resolve_engine_lib()
+ENG = EA.require_engine_lib()
 if not os.path.exists(ENG):
     print("SKIP（auradsp_engine.dll 不存在）")
     sys.exit(2)

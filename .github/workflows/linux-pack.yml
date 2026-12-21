@@ -79,6 +79,10 @@ jobs:
           python installer/tests/test_release_clean_work.py
           python installer/tests/test_release_atomic.py
           python installer/tests/test_android_signing_priority.py
+          # INS-77（2026-12-20）：deploy 单测此前无任何工作流调用（纯函数、
+          # 不连设备），在此接入；版本真相源命令行契约（INS-19）同批接入。
+          python installer/tests/test_android_deploy_unit.py
+          python installer/tests/test_version_resolver_unit.py
 
       - name: 合成 fake bundle（真实 ELF 载荷，免构建）
         run: |

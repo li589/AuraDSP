@@ -12,7 +12,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 PLUGIN = r"C:\Program Files\Common Files\VST3\FabFilter\FabFilter Pro-Q 4.vst3"
 
 if not os.path.isfile(PLUGIN):

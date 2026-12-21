@@ -64,8 +64,8 @@ BRIDGES = [
     ("vb", "auravm_bridge.dll", "vb_abi"),
 ]
 engine_paths = [
-    EA.resolve_engine_lib(),
-    EA.resolve_engine_lib(),
+    EA.require_engine_lib(),
+    EA.require_engine_lib(),
 ]
 eng_path = next((p for p in engine_paths if os.path.exists(p)), None)
 if not eng_path:

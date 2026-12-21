@@ -38,11 +38,23 @@ patches = read(PATCHES)
 
 for field in ("chainOrder[3][16]", "chainLen[3]", "chainActive", "chainRtSet"):
     check("链字段 %s 在位" % field, field in hdr)
-check("旧单链字段已退役",
-      "JDSPChainItem chain[16]" not in hdr and "int chainLen;" not in hdr)
-check("旧逐项读已清除",
-      not re.search(r"jdsp->chain\[", ctrl) and
-      not re.search(r"jdsp->chainLen\b(?!\[)", ctrl),
+
+
+def legacy_fields_present(text):
+    """旧单链字段仍在头文件里（chain[16] / 裸 chainLen）。"""
+    return "JDSPChainItem chain[16]" in text or "int chainLen;" in text
+
+
+check("旧单链字段已退役", not legacy_fields_present(hdr))
+
+
+def legacy_item_access(text):
+    """旧逐项读：jdsp->chain[...] 直读，或不带集合下标的 jdsp->chainLen。"""
+    return bool(re.search(r"jdsp->chain\[", text) or
+                re.search(r"jdsp->chainLen\b(?!\[)", text))
+
+
+check("旧逐项读已清除", not legacy_item_access(ctrl),
       "qualified chainLen must always carry a set index")
 check("重建发布显式安全集",
       "chain_active_store(jdsp, target)" in ctrl and
@@ -55,10 +67,23 @@ check("循环经 ord[] 下标并经不可变表解析 fn/lock",
       "kAuraStages[sidx].fn" in ctrl and "kAuraStages[sidx].lock" in ctrl)
 check("PATCHES.md 有 P-091 登记", "## P-091" in patches)
 
-# ---- 反向自检：旧逐项写/读样本必须被判违规 ----
-synthetic_old = "jdsp->chain[i].fn(jdsp, n, 0);\njdsp->chainLen = len;\n"
-check("反向自检：旧单链样本判定为违规",
-      "jdsp->chain[" in synthetic_old and "jdsp->chainLen" in synthetic_old)
+# ---- 反向自检（L-12，2026-12-19）：必须调用真判别器 ----
+# 旧写法 `"jdsp->chain[" in synthetic_old` 是字面量自比（恒真），判别器被改坏
+# 也不会红。这里用同一批判别函数判合成样本。
+synthetic_item_read = "jdsp->chain[i].fn(jdsp, n, 0);\n"
+check("反向自检：jdsp->chain[ 逐项读样本判定为违规",
+      legacy_item_access(synthetic_item_read))
+synthetic_bare_len = "jdsp->chainLen = len;\n"
+check("反向自检：不带集合下标的 chainLen 样本判定为违规",
+      legacy_item_access(synthetic_bare_len))
+synthetic_current = (
+    "kAuraStages[sidx].fn\n"
+    "for (int i = 0; i < jdsp->chainLen[chainSet]; ++i) { int sidx = ord[i]; }\n")
+check("反向自检：现行写法（带集合下标）不判违规",
+      not legacy_item_access(synthetic_current))
+synthetic_hdr_old = "typedef struct { JDSPChainItem chain[16]; int n; } Old;\n"
+check("反向自检：头文件旧单链字段样本判定为违规",
+      legacy_fields_present(synthetic_hdr_old))
 
 print()
 if FAIL:

@@ -31,7 +31,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ENGINE = EA.resolve_engine_lib()
+ENGINE = EA.require_engine_lib()
 GATE_TEST = os.path.join(ROOT, 'core', 'desktop', 'windows-drivers', 'out',
                          'Release', 'silence_gate_test.exe')
 

@@ -41,7 +41,7 @@ import engine_artifact as EA  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DLL = os.environ.get(
     "AURADSP_DLL",
-    EA.resolve_engine_lib())
+    EA.require_engine_lib())
 SR = 48000.0
 BLOCK = 4096
 CH = 6
@@ -143,13 +143,18 @@ print("=== [B] 调用级门控接线（comp 的 FL/FR mask） ===")
 
 
 def comp_scenario(comp_en, comp_mask):
-    """MC ch=6 + comp 的三种配置，返回各声道 abs-sum。"""
+    """MC ch=6 + comp 的三种配置，返回各声道 abs-sum。
+
+    只用压缩器默认参数（threshold -18 dB / ratio 4）当「已生效」的探针：
+    输入幅值 0.6..0.086 全在门限之上，生效即明显变小。此前额外设
+    comp.timeconstant=0.02 + comp.gain1..7 交替 ±0.9——那是旧多段压限的
+    「逐段压扩量」（负=压缩、正=扩展），交替设置下净变化取决于波形频谱：
+    25b95b7d（2026-12-18 压缩器经典/分频双模式）之后 FL 只剩 -5.7%，低于
+    10% 判据；而门控接线本身完好（本用例另外两条判据照过）。
+    """
     h = setup(heavy=False)
     assert si(h, "comp.enable", comp_en) == 0
     assert si(h, "comp.channels", comp_mask) == 0
-    assert sf(h, "comp.timeconstant", 0.02) == 0
-    for i in range(1, 8):
-        assert sf(h, "comp.gain%d" % i, 0.9 if i % 2 else -0.9) == 0
     inb = (ctypes.c_float * (BLOCK * CH))()
     outb = (ctypes.c_float * (BLOCK * CH))()
     acc = [0.0] * CH

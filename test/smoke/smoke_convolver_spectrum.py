@@ -7,7 +7,8 @@ import tempfile
 # S1 迁移（2026-11-01）：路径统一走 test/engine_artifact 解析
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from engine_artifact import engine_lib_path as _elp, REPO_ROOT as _RR  # noqa: E402
+# C3（2026-12-20）：缺引擎产物 → 整脚本 SKIP(rc=2)
+from engine_artifact import require_engine_lib as _elp, REPO_ROOT as _RR  # noqa: E402
 DLL_PATH = _elp()
 
 # 生成一个简单的立体声 IR (48kHz, 256 采样点)
@@ -35,9 +36,6 @@ def main():
         test_ir = os.path.join(DIR, "test_stereo_ir.wav")
         write_wav16(test_ir, l_data, r_data, RATE)
 
-        if not os.path.isfile(DLL_PATH):
-            print("FAIL: engine artifact missing: %s" % DLL_PATH)
-            return 1
         dll = ctypes.CDLL(DLL_PATH)
         dll.auradsp_create.restype = ctypes.c_void_p
         dll.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]

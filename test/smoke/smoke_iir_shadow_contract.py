@@ -75,8 +75,38 @@ check("发布重试点 >= 2（AxisInterpolation + Enable）",
       "calls=%d" % src.count("eq_publish_iir(jdsp);"))
 
 proc = src.split("void MultimodalEqualizerProcess")[1]
-check("Process 块首只载入一次活动集", proc.count("eq_iir_active_load(jdsp)") == 1,
-      "loads=%d" % proc.count("eq_iir_active_load(jdsp)"))
+
+
+def sample_loop_has_active_load(proc_text):
+    """样本循环体内不得载入活动集（载入只许出现在块首）。
+
+    [PATCHED-AuraDSP P-106] RV18-ENG-08（2026-12-18）起块首是「载入→发布
+    rtSet→复核」循环，文本上出现两次 eq_iir_active_load。本契约约束的是
+    载入的**位置**（不得进样本循环），不是出现次数；旧写法按次数 == 1
+    判，自 P-106 起在 HEAD 上恒红。
+    """
+    loop_at = proc_text.find("for (size_t smp = 0; smp < n; smp++)")
+    if loop_at < 0:
+        # 找不到样本循环头：按违规处理，不让结构改名把门禁变成恒绿。
+        return True
+    return "eq_iir_active_load(jdsp)" in proc_text[loop_at:]
+
+
+# 反向自检：判别器必须认得出样本循环里的载入，且不误伤块首的复核循环。
+_good = ("long set = eq_iir_active_load(jdsp);\nfor (;;) {\neq_iir_rt_store(jdsp, set);\n"
+         "const long again = eq_iir_active_load(jdsp);\nif (again == set) break;\nset = again;\n}\n"
+         "for (size_t smp = 0; smp < n; smp++)\n{x = c1[i];}\n")
+_bad = "for (size_t smp = 0; smp < n; smp++)\n{long s2 = eq_iir_active_load(jdsp);}\n"
+check("反向自检：块首复核循环不算违规", not sample_loop_has_active_load(_good))
+check("反向自检：样本循环内载入判为违规", sample_loop_has_active_load(_bad))
+check("反向自检：找不到样本循环头不判绿", sample_loop_has_active_load("void f(void){}"))
+check("块首载入→发布 rtSet→复核（P-106 RV18-ENG-08）",
+      "long set = eq_iir_active_load(jdsp);" in proc and
+      "eq_iir_rt_store(jdsp, set);" in proc and
+      "const long again = eq_iir_active_load(jdsp);" in proc and
+      "if (again == set) break;" in proc)
+check("Process 样本循环内不载入活动集（块首复核循环不计）",
+      not sample_loop_has_active_load(proc))
 check("样本循环用本地指针/步长索引",
       "c1[i * nSec + j]" in proc and "d0[i * nSec + j]" in proc and
       "sec[i]" in proc)

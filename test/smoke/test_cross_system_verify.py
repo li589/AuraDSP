@@ -10,9 +10,13 @@
     之前**决定结果：
       - `AURADSP_REQUIRE_VST3=1`（发布门禁/要求产物实跑）→ FAIL（exit 1）；
       - 否则整脚本 SKIP（exit 2），runner 计 SKIPPED，绝不冒充 PASS；
+      - 引擎 DLL 缺失同口径：必需模式 FAIL，否则 SKIP（L-13，2026-12-19）；
   * 夹具解析顺序：`AURADSP_TEST_VST3` 显式覆盖 → 仓内自建探针构建产物 →
     `%CommonProgramFiles%\\VST3\\ConvologyXT_64.vst3`（仅作为本机可选回退）。
     商业插件不再被视为“必需依赖”；
+  * 延迟上报按「夹具声明值（`AURADSP_TEST_VST3_LATENCY`，采样点数）精确比对，
+    未声明则 ≤ 引擎单槽 PDC 钳制上限」核对（L-13，2026-12-19：此前 `lat >= 0`
+    对 c_uint32 恒真）；
   * 本脚本**不**声称测量模块句柄/内存/COM 泄露：50 轮循环只钉住返回码。
 
 注意：`smoke_engine_guards.py` 才是 NaN/钳位与边界参数的常驻门禁；本文件
@@ -47,6 +51,28 @@ FIXTURE_CANDIDATES = [
 ]
 
 REQUIRED = os.environ.get("AURADSP_REQUIRE_VST3") == "1"
+
+# 夹具声明的期望延迟（采样点数，整数）：`AURADSP_TEST_VST3_LATENCY`。设了就
+# 精确比对；没设只做有限上限核对（见 EXPECTED_LATENCY / kMaxSlotLatency）。
+EXPECTED_LATENCY = os.environ.get("AURADSP_TEST_VST3_LATENCY", "").strip()
+
+# 单槽延迟的有限上限 = 引擎 PDC 侧对单槽延迟的钳制上限
+# （engine/plugins/driver/delay_line.h `MultiDelayLine::kMaxDelay`）。超过它的
+# 上报值在补偿时会被静默截断，属于需要在本门禁暴露的越界，不是「合法无符号值」。
+# L-13（2026-12-19）：此前写的是 `lat >= 0`，而 restype 是 c_uint32，恒真。
+kMaxSlotLatency = 65536
+
+
+def check_latency(lat, rate):
+    """延迟上报核对；不合规抛 AssertionError。"""
+    if EXPECTED_LATENCY:
+        assert lat == int(EXPECTED_LATENCY), (
+            f"latency 与夹具声明不符 at rate={rate}: "
+            f"got={lat} expected={EXPECTED_LATENCY}")
+    else:
+        assert lat <= kMaxSlotLatency, (
+            f"latency 超过引擎单槽 PDC 钳制上限 at rate={rate}: "
+            f"{lat} > {kMaxSlotLatency}")
 
 
 def resolve_fixture():
@@ -105,9 +131,10 @@ def test_sample_rate_load_latency(lib, fixture):
             rc = lib.auradsp_plugin_load(handle, fixture.encode("utf-8"), b"")
             assert rc == 1, f"load plugin failed at rate={rate}"
             lat = lib.auradsp_plugin_get_latency(handle)
-            # 自建探针当前上报 0；商业 ConvologyXT 上报 288。这里只要求
-            # 返回码成功且延迟为合法无符号值，不对具体插件延迟做臆断。
-            assert lat >= 0, f"latency 非法 at rate={rate}: {lat}"
+            # 自建探针当前上报 0；商业 ConvologyXT 上报 288。返回码成功后延迟
+            # 按「夹具声明值精确比对，否则有限上限」核对——具体插件的延迟值
+            # 由夹具经 AURADSP_TEST_VST3_LATENCY 声明，这里不臆断。
+            check_latency(lat, rate)
             print(f"  rate={int(rate)} load=1 latency={lat}")
             rc_unload = lib.auradsp_plugin_unload(handle)
             assert rc_unload == 1, f"unload failed at rate={rate}"
@@ -189,7 +216,12 @@ def main():
 
     dll_path = resolve_engine_lib()
     if not dll_path:
-        skip("SKIP  引擎 DLL 不存在（未构建或未解析到），插件活体断言未执行")
+        # L-13（2026-12-19）：必需模式下引擎缺失同样是「主契约未执行」，判失败。
+        msg = "引擎 DLL 不存在（未构建或未解析到），插件活体断言未执行"
+        if REQUIRED:
+            print("FAIL  [engine] required engine DLL missing：" + msg)
+            return 1
+        skip("SKIP  " + msg)
     try:
         lib = ctypes.CDLL(dll_path)
     except OSError as e:

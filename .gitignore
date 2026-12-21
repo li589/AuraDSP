@@ -81,7 +81,13 @@ key.properties
 # 2026-12-16：发布 keystore 的密码文件（明文密码，更不能入库）。
 certs/*.pw
 certs/*.password
-certs/*.txt
+# L-17（2026-12-20）：此前写 `certs/*.txt`，会吞掉 certs/ 下任意合法 txt
+# （公钥证书说明、指纹清单等）。密码类文本按文件名收窄。
+certs/*password*.txt
+certs/*passwd*.txt
+certs/*passphrase*.txt
+certs/*pwd*.txt
+certs/*secret*.txt
 !certs/README.md
 # tools/ 诊断过程产物归档（P0：csv/截图/wav 一律进 archive，不入库）
 tools/archive/

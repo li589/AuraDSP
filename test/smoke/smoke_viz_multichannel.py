@@ -10,7 +10,8 @@
 import ctypes, math, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from engine_artifact import engine_lib_path as _elp  # noqa: E402
+# C3（2026-12-20）：缺引擎产物 → 整脚本 SKIP(rc=2)
+from engine_artifact import require_engine_lib as _elp  # noqa: E402
 
 dll = ctypes.CDLL(_elp())
 

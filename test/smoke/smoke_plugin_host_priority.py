@@ -33,7 +33,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL_PATH = EA.resolve_engine_lib()
+DLL_PATH = EA.require_engine_lib()
 PLUGIN_NAME = "Convology"
 
 PC = {0x40: "IDLE", 0x4000: "BELOW_NORMAL", 0x20: "NORMAL",

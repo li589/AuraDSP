@@ -18,7 +18,7 @@ if _EA_DIR not in sys.path:
     sys.path.insert(0, _EA_DIR)
 import engine_artifact as EA  # noqa: E402
 
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 SR = 48000.0
 BLOCK = 128
 FAIL = []

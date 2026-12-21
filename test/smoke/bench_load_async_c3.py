@@ -17,7 +17,7 @@ import engine_artifact as EA  # noqa: E402
 
 # P0：DLL 统一从构建真相源加载（根目录散落副本已删除）。
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 lib = ctypes.CDLL(DLL)
 lib.auradsp_create.restype = ctypes.c_void_p
 lib.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]

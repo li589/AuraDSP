@@ -26,7 +26,7 @@ DRIVER = os.path.join(
     "AuraAsioDriver.cpp")
 ISOLATE = os.path.join(
     ROOT, "app", "auradsp_app", "lib", "engine", "audio_isolate.dart")
-ENGINE_DLL = EA.resolve_engine_lib()
+ENGINE_DLL = EA.require_engine_lib()
 
 FAIL = []
 
@@ -187,14 +187,15 @@ def engine_fixtures():
         finally:
             lib.auradsp_destroy(h)
 
-    # mx_upmix 精确口径（engine_chain.cpp）：C=(L+R)/2*k、SL/BL=L*k、
+    # mx_upmix 精确口径（engine_chain.cpp）：C=(L+R)*k（c9e1ba62，2026-12-17
+    # 「矩阵上混 C 回填恢复约 1.0×」；此前是 (L+R)/2*k 的半量）、SL/BL=L*k、
     # SR/BR=R*k、LFE 原样直通；fill=0 且源声道无活动时 C/SL/SR/BL/BR
     # 写 0（LFE 不受门控）。
     k = 0.70710678
     fl, fr, lfe = 0.125, 0.25, 0.375
     matrix_cases = [
         (0, [fl, fr, 0.0, lfe, 0.0, 0.0, 0.0, 0.0]),
-        (1, [fl, fr, (fl + fr) * 0.5 * k, lfe,
+        (1, [fl, fr, (fl + fr) * k, lfe,
              fl * k, fr * k, fl * k, fr * k]),
     ]
     for fill, frame in matrix_cases:

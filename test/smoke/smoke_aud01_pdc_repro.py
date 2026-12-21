@@ -33,7 +33,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ENGINE_DLL = EA.resolve_engine_lib()
+ENGINE_DLL = EA.require_engine_lib()
 FIXTURE = os.path.join(
     ROOT, "core", "desktop", "windows", "out", "Release",
     "auradsp_test_latency.clap")

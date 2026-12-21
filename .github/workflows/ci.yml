@@ -35,6 +35,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Version script freshness (.def -> .map)
         run: python3 tools/run.py engine-map --check
+      # 生成物同源（缺口#17）：两个生成器此前只有 gen 组入口，改引擎
+      # 源码后忘重生不会在任何静态门禁判红——param_defaults_contract.g.dart
+      # 已因此三次陈旧（b14ea5b / M-1 / d0d8dae2）。J1 在 J6 之前给出
+      # 点名到文件的失败，J6 的 Part D 哨兵留作第二道防线。
+      - name: Param contract fixture freshness (engine C++ -> Dart fixture)
+        run: python3 tools/run.py param-contract-fresh
+      - name: APO param layout freshness (engine table -> ApoParamIndex.h)
+        run: python3 tools/run.py apo-layout-fresh
       - name: Platform isolation gate
         run: python3 test/smoke/smoke_platform_isolation.py
       - name: Dart platform quarantine gate
@@ -43,6 +51,10 @@ jobs:
         run: python3 test/smoke/smoke_linux_source_table.py
       - name: Android source table gate
         run: python3 test/smoke/smoke_android_source_table.py
+      # INS-19（2026-12-20）：版本真相源是发行门禁脚本，用法错误必须给
+      # 「error:」说明而不是 IndexError 回溯；纯读 pubspec，无需构建产物。
+      - name: Installer version resolver unit
+        run: python3 installer/tests/test_version_resolver_unit.py
 
   # J2 Linux 引擎构建 -------------------------------------------------
   build-engine-linux:

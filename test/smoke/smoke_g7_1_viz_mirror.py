@@ -55,7 +55,7 @@ MIRROR = ROOT / "tools" / "lib" / "viz_frame.py"
 # P1 重构（2026-12-12）：唯一镜像的实现移到 tools/lib/，tools/lib/viz_frame.py
 # 降为兼容转发层（仅供 18 处 `from viz_frame import VizFrame` 的旧引用继续可用）。
 # 门禁必须以实现处为准：拿转发层做字段篡改实验会「改不到任何东西」而假绿。
-_EA_DLL = EA.resolve_engine_lib()
+_EA_DLL = EA.require_engine_lib()
 DLL_PATH = Path(_EA_DLL) if _EA_DLL else Path()  # 本脚本用 Path API
 
 sys.path.insert(0, str(BIN))
