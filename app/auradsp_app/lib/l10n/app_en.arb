@@ -187,6 +187,7 @@
   "compChannelMode": "Routing Mode",
   "compChannelModeChannel": "Per Channel",
   "compChannelModePair": "Per Pair",
+  "compSystemFxPartialHint": "System-wide mode syncs threshold, ratio, knee, attack, and release only. Other controls have no system counterpart and are disabled.",
   "compScHpf": "Sidechain HPF",
   "compHintScHpf": "Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.",
   "compQuickHintMultiband": "Multiband: per-band threshold/ratio/attack/release; knee/Mix/output stay global.",
@@ -458,7 +459,7 @@
   },
   "dspBypassHint": "DSP bypassed · Click to resume processing",
   "dspActiveHint": "DSP processing · Click to toggle global bypass",
-  "pdcLatencyTooltip": "Total DSP-chain latency: {ms} ms\nClick to run chain measurement and clock sync",
+  "pdcLatencyTooltip": "Total DSP-chain latency: {ms} ms\nClick to re-measure enabled components with pulse probes",
   "@pdcLatencyTooltip": {
     "placeholders": {
       "ms": {

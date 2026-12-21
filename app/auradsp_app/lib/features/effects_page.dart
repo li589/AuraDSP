@@ -293,6 +293,9 @@ class ValueSlider extends StatefulWidget {
   /// 频率/时间低端才调得准）；只改 UI 映射，不改参数值语义。
   final bool? logScale;
   final String unit;
+  /// 数值输入框使用的显示单位换算（如 attack 底层秒 → 弹窗毫秒）。
+  final double editScale;
+  final String? editUnit;
   final bool enabled;
   final String Function(double)? format;
   final ValueChanged<double> onChanged;
@@ -318,6 +321,8 @@ class ValueSlider extends StatefulWidget {
     this.step,
     this.logScale,
     required this.unit,
+    this.editScale = 1.0,
+    this.editUnit,
     required this.onChanged,
     this.onChangedEnd,
     this.onResetToDefault,
@@ -388,23 +393,29 @@ class _ValueSliderState extends State<ValueSlider> {
   Future<void> _editValue(BuildContext context) async {
     if (!widget.enabled) return;
     final l = l10nOf(context);
-    final ctrl = TextEditingController(
-        text: (widget.value).toStringAsFixed(
-            (widget.step != null && widget.step! < 1) ? 2 : 1));
+    final scale = widget.editScale == 0.0 ? 1.0 : widget.editScale;
+    final editValue = widget.value * scale;
+    final editMin = widget.min * scale;
+    final editMax = widget.max * scale;
+    final editUnit = widget.editUnit ?? widget.unit;
+    var editText = editValue.toStringAsFixed(
+        (widget.step != null && widget.step! < 1) ? 2 : 1);
     final result = await showDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('${widget.label} (${widget.unit})'),
-        content: TextField(
-          controller: ctrl,
+        title: Text('${widget.label} ($editUnit)'),
+        content: TextFormField(
+          initialValue: editText,
           autofocus: true,
           keyboardType:
               const TextInputType.numberWithOptions(decimal: true, signed: true),
           decoration: InputDecoration(
             hintText: l.fxValueRangeHint(
-                '${widget.min}', '${widget.max}'),
+                editMin.toStringAsFixed(2),
+                editMax.toStringAsFixed(2)),
           ),
-          onSubmitted: (s) =>
+          onChanged: (s) => editText = s,
+          onFieldSubmitted: (s) =>
               Navigator.of(ctx).pop(double.tryParse(s.trim())),
         ),
         actions: [
@@ -414,16 +425,16 @@ class _ValueSliderState extends State<ValueSlider> {
           ),
           TextButton(
             onPressed: () =>
-                Navigator.of(ctx).pop(double.tryParse(ctrl.text.trim())),
+                Navigator.of(ctx).pop(double.tryParse(editText.trim())),
             child: Text(l.fxApply),
           ),
         ],
       ),
     );
-    ctrl.dispose();
     if (result != null && result.isFinite) {
-      _emit(result);
-      _emit(result, end: true);
+      final underlying = result / scale;
+      _emit(underlying);
+      _emit(underlying, end: true);
     }
   }
 

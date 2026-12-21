@@ -27,6 +27,8 @@ class ParamSlider extends StatelessWidget {
   final double? customMin;
   final double? customMax;
   final String? customUnit;
+  final double editScale;
+  final String? editUnit;
   final bool overridden;
   final String? overriddenNote;
 
@@ -41,6 +43,8 @@ class ParamSlider extends StatelessWidget {
     this.customMin,
     this.customMax,
     this.customUnit,
+    this.editScale = 1.0,
+    this.editUnit,
     this.onChanged,
     this.onChangedEnd,
     this.onResetToDefault,
@@ -70,6 +74,8 @@ class ParamSlider extends StatelessWidget {
       max: customMax ?? param.max,
       step: param.step, // UX-FX-11 吸附到 ParamSpec.step
       unit: customUnit ?? param.unit,
+      editScale: editScale,
+      editUnit: editUnit,
       enabled: isEn,
       format: customFormat ??
           param.formatter ??

@@ -61,6 +61,7 @@ class _CompressorCardState extends State<_CompressorCard> {
     final p = paletteOf(context);
     final supportsMultiband = !PlatformProfile.uiIsAndroid;
     final mb = model.compMultiband && supportsMultiband;
+    final sysFx = model.systemFxAttached;
     final band = _selectedBand.clamp(0, 6);
 
     return SectionCard(
@@ -132,7 +133,7 @@ class _CompressorCardState extends State<_CompressorCard> {
                   ),
                 ],
                 selected: {model.compMultiband && supportsMultiband},
-                onSelectionChanged: supportsMultiband
+                onSelectionChanged: supportsMultiband && !sysFx
                     ? (values) => model.setCompMultiband(values.first)
                     : null,
                 showSelectedIcon: false,
@@ -140,6 +141,14 @@ class _CompressorCardState extends State<_CompressorCard> {
               ),
             ],
           ),
+          if (sysFx) ...[
+            const SizedBox(height: AuraSpace.xs),
+            Text(
+              l.compSystemFxPartialHint,
+              key: const ValueKey('compSystemFxPartialHint'),
+              style: captionOf(p, color: p.textDim),
+            ),
+          ],
           const SizedBox(height: AuraSpace.xs),
           // M-22（2026-12-21）：Android 平台门控下若模型仍处于分频（会话/
           // 预设带入），禁用选择器会把人锁在不可编辑状态；给一条显式退出
@@ -159,7 +168,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             bandWeight: mb ? -1.0 : _bandWeight,
             bandIndex: mb ? band : null,
           ),
-          if (!mb && model.compOn && _bandsFlat) ...[
+          if (!mb && model.compOn && !sysFx && _bandsFlat) ...[
             const SizedBox(height: AuraSpace.xs),
             Row(
               key: const ValueKey('compBandsFlatWarningRow'),
@@ -190,6 +199,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             customLabel: l.compMix,
             infoMessage: l.compHintMix,
+            enabled: !sysFx,
           ),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
@@ -198,6 +208,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             customLabel: l.compScHpf,
             infoMessage: l.compHintScHpf,
             customMin: 0,
+            enabled: !sysFx,
             // L-24（2026-12-21）：数值显示统一为 “0 Hz”——param_schema 的
             // 默认 formatter 不再拼硬编码英文 “Off”（卡片本就覆盖了它）。
             customFormat: (v) => '${v.round()} Hz',
@@ -208,6 +219,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             label: l.outputGainGate,
             infoMessage: l.outputGainGateTooltip,
+            enabled: !sysFx,
           ),
           const SizedBox(height: AuraSpace.sm),
           AdvancedSection(
@@ -282,6 +294,8 @@ class _CompressorCardState extends State<_CompressorCard> {
             infoMessage: l.compHintAttack,
             customMin: 0.001,
             customUnit: 'ms',
+            editScale: 1000,
+            editUnit: 'ms',
             customFormat: (v) => (v * 1000).toStringAsFixed(0),
           ),
           ParamSlider(
@@ -291,6 +305,8 @@ class _CompressorCardState extends State<_CompressorCard> {
             infoMessage: l.compHintRelease,
             customMin: 0.02,
             customUnit: 'ms',
+            editScale: 1000,
+            editUnit: 'ms',
             customFormat: (v) => (v * 1000).toStringAsFixed(0),
           ),
         ],
@@ -399,6 +415,8 @@ class _CompressorCardState extends State<_CompressorCard> {
               infoMessage: hints[i],
               customMin: i == 3 ? 0.001 : (i == 4 ? 0.02 : null),
               customUnit: (i == 3 || i == 4) ? 'ms' : null,
+              editScale: (i == 3 || i == 4) ? 1000 : 1.0,
+              editUnit: (i == 3 || i == 4) ? 'ms' : null,
               customFormat: (i == 3 || i == 4)
                   ? (v) => (v * 1000).toStringAsFixed(0)
                   : null,
@@ -408,6 +426,8 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             customLabel: l.compBandFrequency,
             infoMessage: l.compHintBandFrequency,
+            editScale: 1000,
+            editUnit: 'kHz',
           ),
         ],
       ),
@@ -433,6 +453,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             label: l.autoGainCompensation,
             tooltip: l.autoGainCompensationTooltip,
+            enabled: !model.systemFxAttached,
           ),
         ],
       ),
@@ -494,15 +515,25 @@ class _CompressorCardState extends State<_CompressorCard> {
                   ),
                 ],
                 selected: {model.compMode},
-                onSelectionChanged: (values) =>
-                    model.setCompMode(values.first),
+                onSelectionChanged: model.systemFxAttached
+                    ? null
+                    : (values) => model.setCompMode(values.first),
                 showSelectedIcon: false,
                 ),
               ),
             ],
           ),
           const SizedBox(height: AuraSpace.xs),
-          ChannelRoutingSelector(model: model, paramKey: 'comp.channels'),
+          IgnorePointer(
+            ignoring: model.systemFxAttached,
+            child: Opacity(
+              opacity: model.systemFxAttached ? 0.42 : 1.0,
+              child: ChannelRoutingSelector(
+                model: model,
+                paramKey: 'comp.channels',
+              ),
+            ),
+          ),
           if (model.compMode == 1) ...[
             const SizedBox(height: AuraSpace.xs),
             Row(
@@ -577,7 +608,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             max: 4,
             divisions: 4,
             unit: '',
-            enabled: model.compOn,
+            enabled: model.compOn && !model.systemFxAttached,
             format: (v) => [
               l.compGranularityVeryLow,
               l.compGranularityLow,
@@ -617,7 +648,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             max: 3,
             divisions: 3,
             unit: '',
-            enabled: model.compOn,
+            enabled: model.compOn && !model.systemFxAttached,
             format: (v) => [
               l.compTfresZeroLatencyShort,
               l.compTfresTransientShort,

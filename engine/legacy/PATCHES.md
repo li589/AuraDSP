@@ -2410,6 +2410,18 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 **测试**：`dsp_boundary_test compressor` 新增 dry-mix 连续音频的 ratio/attack
 提交断言；`smoke_mc_comp_rate.py` 增加 96k 8ch mode0→1、2ch/mode=1 用例。
 
+## P-113 延迟实测恢复/Android 系统 FX 门控/数值弹窗单位（2026-12-21）
+
+**P1-5**：`componentLatency` 实测优先于引擎表，探测中优先于表；刷新/全量刷新
+真的跑脉冲探针；comp 探针注入当前 tfresolution，并把阈值/比率/权重调到探针
+可观测的压缩区间（tf=3 也不再把能量不变误报为 -3）；采样率/延迟参数变化清除
+实测并由徽标自动重测；estimated 显示 `≈`；PDC 文案与实际刷新一致。
+
+**P1-6**：Android 系统全局模式下，压缩卡 Mix/HPF/输出/AutoGain/路由/颗粒度/
+时频分辨率禁用并显示系统侧映射原因。
+
+**P1-7**：数值输入弹窗新增显示单位换算（attack/release ms、分频 kHz）。
+
 ## P-106 压缩器 GR 单位与切段残留修复（2026-12-21）
 
 **根因**：`CompressorMeasureGr` 的 tfresolution=3 分支把

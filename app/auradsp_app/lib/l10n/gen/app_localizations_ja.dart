@@ -426,6 +426,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compChannelModePair => 'ペア単位';
 
   @override
+  String get compSystemFxPartialHint =>
+      'システム全体モードではしきい値・レシオ・ニー・アタック・リリースのみ同期します。その他の項目はシステム側に対応機能がないため無効です。';
+
+  @override
   String get compScHpf => 'サイドチェーン HPF';
 
   @override
@@ -1148,7 +1152,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String pdcLatencyTooltip(String ms) {
-    return 'DSPチェーン総遅延: $ms ms\nクリックでチェーン測定とクロック同期を実行';
+    return 'DSPチェーン総遅延: $ms ms\nクリックで有効なエフェクトのパルス遅延を個別に再測定';
   }
 
   @override

@@ -95,7 +95,7 @@ void main() {
       expect(post.mode, limiter.mode);
     });
 
-    test('引擎分组件表优先于探针/IR 估算（A 路线单源）', () {
+    test('实测覆盖引擎分组件表；无实测时回退引擎表', () {
       final m = AppModel(testing: true);
       m.engineComponentLatencyMs.addAll({
         'comp': 74.6667,
@@ -106,8 +106,12 @@ void main() {
         'bassmono': 0.0,
       });
       m.compOn = true;
-      // 探针旧值/IR 估算不得覆盖引擎值
+      // 实测成功后，卡片显示实测值；引擎表保留为 fallback。
       m.debugSetMeasuredLatency('comp', 33.5208);
+      expect(m.componentLatency('comp').ms, closeTo(33.5208, 0.001));
+      expect(m.componentLatency('comp').estimated, isFalse);
+      expect(m.componentLatency('comp').measured, isTrue);
+      m.invalidateMeasuredLatency('comp');
       expect(m.componentLatency('comp').ms, closeTo(74.6667, 0.001));
       expect(m.componentLatency('comp').estimated, isTrue);
       expect(m.componentLatency('comp').measured, isFalse);

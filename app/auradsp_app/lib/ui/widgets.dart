@@ -909,7 +909,7 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     final String text = switch (effMode) {
       LatencyMode.probing => l.libLatProbing,
       LatencyMode.measured => LatencyPresenter.format(widget.latencyMs),
-      LatencyMode.estimated => LatencyPresenter.format(widget.latencyMs),
+      LatencyMode.estimated => '≈ ${LatencyPresenter.format(widget.latencyMs)}',
       LatencyMode.zero => LatencyPresenter.format(0.0),
       LatencyMode.unmeasured => l.latUnmeasured,
     };

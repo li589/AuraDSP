@@ -64,4 +64,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     expect(calls, 1, reason: 'measured 被清后应重新自动探针');
   });
+
+  testWidgets('estimated 值带近似标记', (tester) async {
+    await tester.pumpWidget(_wrap(
+      ComponentLatencyBadge(
+        latencyMs: 12.3,
+        measured: false,
+        estimated: true,
+        enabled: true,
+        showRefresh: false,
+      ),
+    ));
+    expect(find.textContaining('≈'), findsOneWidget);
+  });
 }

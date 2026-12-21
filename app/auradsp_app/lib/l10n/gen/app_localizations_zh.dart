@@ -416,6 +416,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compChannelModePair => '逐对';
 
   @override
+  String get compSystemFxPartialHint =>
+      '系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。';
+
+  @override
   String get compScHpf => '侧链高通';
 
   @override
@@ -1125,7 +1129,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String pdcLatencyTooltip(String ms) {
-    return 'DSP 链总延迟: $ms ms\n点击触发链路测量与时钟同步';
+    return 'DSP 链总延迟: $ms ms\n点击逐个重新测量已启用效果器组件的脉冲延迟';
   }
 
   @override

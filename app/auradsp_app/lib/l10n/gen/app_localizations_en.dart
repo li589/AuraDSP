@@ -448,6 +448,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compChannelModePair => 'Per Pair';
 
   @override
+  String get compSystemFxPartialHint =>
+      'System-wide mode syncs threshold, ratio, knee, attack, and release only. Other controls have no system counterpart and are disabled.';
+
+  @override
   String get compScHpf => 'Sidechain HPF';
 
   @override
@@ -1223,7 +1227,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String pdcLatencyTooltip(String ms) {
-    return 'Total DSP-chain latency: $ms ms\nClick to run chain measurement and clock sync';
+    return 'Total DSP-chain latency: $ms ms\nClick to re-measure enabled components with pulse probes';
   }
 
   @override

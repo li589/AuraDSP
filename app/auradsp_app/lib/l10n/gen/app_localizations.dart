@@ -853,6 +853,12 @@ abstract class AppLocalizations {
   /// **'逐对'**
   String get compChannelModePair;
 
+  /// No description provided for @compSystemFxPartialHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。'**
+  String get compSystemFxPartialHint;
+
   /// No description provided for @compScHpf.
   ///
   /// In zh, this message translates to:
@@ -2128,7 +2134,7 @@ abstract class AppLocalizations {
   /// No description provided for @pdcLatencyTooltip.
   ///
   /// In zh, this message translates to:
-  /// **'DSP 链总延迟: {ms} ms\n点击触发链路测量与时钟同步'**
+  /// **'DSP 链总延迟: {ms} ms\n点击逐个重新测量已启用效果器组件的脉冲延迟'**
   String pdcLatencyTooltip(String ms);
 
   /// 信号流面板：音频输入节点副标题（L-35）

@@ -917,6 +917,7 @@ extension StateCore on AppModel {
         }
         if (id == ParamId.limiterLookahead) {
           limiterLookahead = v != 0;
+          invalidateMeasuredLatency('limiter');
           break;
         }
         if (id == ParamId.dyneqB1Attack) {
@@ -986,6 +987,7 @@ extension StateCore on AppModel {
         }
         if (id == ParamId.compTfresolution) {
           compTfresolution = v.toInt();
+          invalidateMeasuredLatency('comp');
           break;
         }
         if (id == ParamId.compThreshold) {

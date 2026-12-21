@@ -208,6 +208,7 @@
   "compChannelMode": "路由模式",
   "compChannelModeChannel": "逐声道",
   "compChannelModePair": "逐对",
+  "compSystemFxPartialHint": "系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。",
   "compScHpf": "侧链高通",
   "compHintScHpf": "仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。",
   "compQuickHintMultiband": "分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。",
@@ -636,7 +637,7 @@
   },
   "dspBypassHint": "DSP 已旁路 · 点击激活处理",
   "dspActiveHint": "DSP 正在处理 · 点击切换全局旁路",
-  "pdcLatencyTooltip": "DSP 链总延迟: {ms} ms\n点击触发链路测量与时钟同步",
+  "pdcLatencyTooltip": "DSP 链总延迟: {ms} ms\n点击逐个重新测量已启用效果器组件的脉冲延迟",
   "@pdcLatencyTooltip": {
     "placeholders": {
       "ms": {

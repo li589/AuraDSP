@@ -356,6 +356,67 @@ void main() {
       expect(find.text(l.compBandsFlatWarning), findsNothing);
     },
   );
+
+  testWidgets('system-FX Android disables unmapped compressor controls', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.systemFxAttached = true;
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    expect(find.text(_en(tester).compSystemFxPartialHint), findsOneWidget);
+    expect(
+      tester.widget<Slider>(find.byKey(const ValueKey('param.comp.mix'))).onChanged,
+      isNull,
+    );
+    expect(
+      tester.widget<Slider>(find.byKey(const ValueKey('param.comp.outgain'))).onChanged,
+      isNull,
+    );
+  });
+
+  testWidgets('numeric input uses display units for attack', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
+    await tester.pumpAndSettle();
+    final attack = find.ancestor(
+      of: find.byKey(const ValueKey('param.comp.attack')),
+      matching: find.byWidgetPredicate(
+        (w) => w is ValueSlider && w.controlId == 'param.comp.attack',
+      ),
+    );
+    await tester.tap(
+      find.descendant(of: attack, matching: find.text('140 ms')).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      '140',
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(_en(tester).fxApply),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(model.compAttack, closeTo(0.14, 1e-6));
+  });
 }
 
 dynamic _compPainter(WidgetTester tester) {
