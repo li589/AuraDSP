@@ -2306,6 +2306,8 @@ class AppModel extends ChangeNotifier {
   /// 该组件当前可显示的延迟，带来源与模式（实测 / 实时推算 / 零延迟 / 未测定）。
   ({double ms, bool measured, bool estimated, LatencyMode mode})
   componentLatency(String compId) {
+    // 2026-12-21：post 是 limiter 的 UI 别名，统一读同一份实测/估算。
+    if (compId == 'post') compId = 'limiter';
     // 1. 实测优先：若已真实完成脉冲探测，返回实测数据
     final m = _measuredLatencyMs[compId];
     if (m != null) {
@@ -2347,8 +2349,13 @@ class AppModel extends ChangeNotifier {
       // 0ms 实时模式。旧实现无条件报 1.5ms，刷新实测后变 0.0ms，
       // 造成「首次 1.5 → 刷新 0.0」的不一致（2026-12-04 真机实报）。
       if (limiterLookahead) {
+        // 2026-12-21：与引擎 compute_latency 同一公式 la_len = int(1.5ms×fs+0.5)，
+        // 延迟线实占 la_len-1 帧；不再硬编码 1.5ms（48k 实际 71 帧=1.4792ms）。
+        final rate = deviceRate > 0 ? deviceRate : 48000;
+        final laLen = (0.0015 * rate + 0.5).floor();
+        final ms = laLen > 1 ? (laLen - 1) / rate * 1000.0 : 0.0;
         return (
-          ms: 1.5,
+          ms: ms,
           measured: false,
           estimated: true,
           mode: LatencyMode.estimated,

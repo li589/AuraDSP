@@ -67,5 +67,32 @@ void main() {
       expect(m.coreChainLatencyMs, 0.0);
       expect(m.latencyMs, closeTo(10.6667, 0.001));
     });
+
+    test('延迟相关参数变化会清掉该组件的 measured（触发卡片重测）', () {
+      final m = AppModel(testing: true);
+      m.debugSetMeasuredLatency('haas', 12.0);
+      m.debugSetMeasuredLatency('comp', 33.5208);
+      expect(m.componentLatency('haas').measured, isTrue);
+      expect(m.componentLatency('comp').measured, isTrue);
+
+      m.setHaasDelay(25.0);
+      expect(m.componentLatency('haas').measured, isFalse,
+          reason: 'haas 延迟是纯延迟线，设定值变化必须重新测');
+
+      m.setInt('comp.tfresolution', 0);
+      expect(m.componentLatency('comp').measured, isFalse,
+          reason: 'comp 的 FFT 延迟随 tfresolution 变，必须重新测');
+    });
+
+    test('post 与 limiter 共用同一份实测（别名不分叉）', () {
+      final m = AppModel(testing: true);
+      m.debugSetMeasuredLatency('limiter', 1.4792);
+      final post = m.componentLatency('post');
+      final limiter = m.componentLatency('limiter');
+      expect(post.measured, isTrue);
+      expect(post.ms, closeTo(1.4792, 0.001));
+      expect(limiter.ms, closeTo(post.ms, 0.001));
+      expect(post.mode, limiter.mode);
+    });
   });
 }

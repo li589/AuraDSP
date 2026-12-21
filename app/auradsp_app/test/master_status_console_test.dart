@@ -134,7 +134,8 @@ void main() {
 
       model.limiterLookahead = true;
       final limitLook = model.componentLatency('limiter');
-      expect(limitLook.ms, 1.5);
+      // 引擎公式 la_len = int(1.5ms×48k+0.5) → 71 帧 = 1.4792ms
+      expect(limitLook.ms, closeTo(1.4792, 0.01));
       expect(limitLook.estimated, isTrue);
       expect(limitLook.mode, LatencyMode.estimated);
 

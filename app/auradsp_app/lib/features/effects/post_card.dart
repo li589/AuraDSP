@@ -13,16 +13,18 @@ class _PostCard extends StatelessWidget {
     return SectionCard(
       index: kEffectCardIndex['post'],
       title: l.postGain,
-      latencyMs: model.limiterOn ? model.componentLatency('post').ms : 0.0,
+      // 2026-12-21：limiter/post 同一引擎组件；延迟统一读 limiter，避免
+      // “点 post 刷新、总延迟读 limiter”的别名分叉。
+      latencyMs: model.limiterOn ? model.componentLatency('limiter').ms : 0.0,
       latencyEnabled: model.limiterOn,
-      latencyMeasured: model.componentLatency('post').measured,
-      latencyEstimated: model.componentLatency('post').estimated,
-      latencyMode: model.componentLatency('post').mode,
-      latencyProbing: model.isProbingLatency('post'),
-      onRefreshLatency: AppModel.isLatencyProbeSupported('post')
-          ? () => model.refreshComponentLatency('post')
+      latencyMeasured: model.componentLatency('limiter').measured,
+      latencyEstimated: model.componentLatency('limiter').estimated,
+      latencyMode: model.componentLatency('limiter').mode,
+      latencyProbing: model.isProbingLatency('limiter'),
+      onRefreshLatency: AppModel.isLatencyProbeSupported('limiter')
+          ? () => model.refreshComponentLatency('limiter')
           : null,
-      latencyTick: model.getComponentLatencyTick('post'),
+      latencyTick: model.getComponentLatencyTick('limiter'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -230,4 +232,3 @@ class _PostChannelTrimSection extends StatelessWidget {
     );
   }
 }
-

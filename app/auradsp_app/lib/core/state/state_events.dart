@@ -155,7 +155,11 @@ extension StateEvents on AppModel {
     switch (raw['evt'] as String) {
       case 'arbmag':
         arbmagNodeCount = (raw['nodes'] as int?) ?? 0;
+        final wasArbmagReady = arbmagReady;
         arbmagReady = (raw['ready'] as int?) == 1;
+        if (wasArbmagReady != arbmagReady) {
+          _invalidateLatencyMeasurements('arbmag.enable');
+        }
         if (arbmagReady && arbmagOn) {
           _markSent(ParamId.arbmagEnable);
           send({
@@ -287,6 +291,7 @@ extension StateEvents on AppModel {
             final ready = raw['convReady'] as bool;
             if (convReady != ready) {
               convReady = ready;
+              _invalidateLatencyMeasurements('convolver.enable');
               changed = true;
             }
           }
@@ -294,6 +299,7 @@ extension StateEvents on AppModel {
             final ready = raw['ddcReady'] as bool;
             if (ddcReady != ready) {
               ddcReady = ready;
+              _invalidateLatencyMeasurements('ddc.enable');
               changed = true;
             }
           }
@@ -408,6 +414,12 @@ extension StateEvents on AppModel {
           apoEngineLoadGen = engineLoadGenN;
           apoStopStatus = stopStatusN;
           apoLastFileError = fileErrorN;
+          if (convReady != convReadyN) {
+            _invalidateLatencyMeasurements('convolver.enable');
+          }
+          if (ddcReady != ddcReadyN) {
+            _invalidateLatencyMeasurements('ddc.enable');
+          }
           convReady = convReadyN;
           ddcReady = ddcReadyN;
           apoEffMode = effModeN;
@@ -1587,7 +1599,11 @@ void _onBackendStatus(Map raw) {
       scheduleLiveprogProbe(immediate: true);
     }
     convEnabled = (raw['convEnable'] as int) != 0;
+    final wasConvReady = convReady;
     convReady = (raw['convReady'] as int) != 0;
+    if (wasConvReady != convReady) {
+      _invalidateLatencyMeasurements('convolver.enable');
+    }
     confirmResourcePathReady(ParamId.convIrPath, convReady);
     // auto-bypass 的另一半：资源在此刻就绪且用户开关为开 → 立即生效，
     // 无需用户再拨一次开关。
@@ -1639,10 +1655,14 @@ void _onBackendStatus(Map raw) {
     // 否则本地/桥模式恒为旧值、自动重开永不触发（仅 APO
     // telemetry 能置位）。与 convReady 同口径。
     final ddcReadyRaw = raw['ddcReady'];
+    final wasDdcReady = ddcReady;
     if (ddcReadyRaw is num) {
       ddcReady = ddcReadyRaw != 0;
     } else if (ddcReadyRaw is bool) {
       ddcReady = ddcReadyRaw;
+    }
+    if (wasDdcReady != ddcReady) {
+      _invalidateLatencyMeasurements('ddc.enable');
     }
     confirmResourcePathReady(ParamId.ddcLoad, ddcReady);
     // auto-bypass 的另一半：资源此刻就绪且用户开关为开 → 立即生效。
@@ -2364,7 +2384,7 @@ void _onBackendStatus(Map raw) {
     final activeTargets = <String>[];
     for (final id in kLatencyProbeIds) {
       if (isStageEnabled(id) ||
-          ((id == 'post' || id == 'limiter') && limiterOn)) {
+          (id == 'limiter' && limiterOn)) {
         activeTargets.add(id);
       }
     }

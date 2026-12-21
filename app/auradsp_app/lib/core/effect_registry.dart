@@ -198,8 +198,8 @@ const List<EffectStageSpec> kEffectRegistry = [
   ),
 ];
 
-/// 非 stage 的探针 id：限幅器常驻，post 与 output 共用限幅器探针。
-const List<String> kLatencyProbeExtras = ['limiter', 'post'];
+/// 非 stage 的探针 id：限幅器常驻（post 卡已统一读 limiter，不再重复探）。
+const List<String> kLatencyProbeExtras = ['limiter'];
 
 /// 合并卡 → 引擎实名探针（逐段实测求和）。
 const Map<String, List<String>> kLatencyProbeAliases = {

@@ -864,6 +864,13 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
       // APP-12：上一轮探测结束仍未测到（失败或相撞丢结果）→ 重排重试。
       _autoAttempted = false;
       _scheduleAutoProbe(const Duration(milliseconds: 600));
+    } else if (oldWidget.measured && !widget.measured && widget.enabled) {
+      // 2026-12-21 延迟失效：参数/拓扑变化清掉 measured 后，卡片重新自动测；
+      // 否则 measured=false 会停留在“未测量”，旧值虽已丢但不会自愈。
+      _autoAttempted = false;
+      _autoProbeAttempts = 0;
+      _autoProbeWaits = 0;
+      _scheduleAutoProbe();
     }
   }
 
@@ -951,7 +958,17 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
                 borderRadius: BorderRadius.circular(AuraRadius.xs),
                 border: Border.all(color: borderColor, width: 1.0),
               ),
-              child: Text(text, style: monoOf(p, size: 10, color: c)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(text, style: monoOf(p, size: 10, color: c)),
+                  if (widget.showRefresh) ...[
+                    const SizedBox(width: 3),
+                    Icon(Icons.refresh_rounded,
+                        size: 11, color: c.withValues(alpha: 0.8)),
+                  ],
+                ],
+              ),
               ),
             ),
           ),
