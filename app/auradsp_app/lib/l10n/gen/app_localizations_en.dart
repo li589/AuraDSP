@@ -381,7 +381,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintThreshold =>
-      'Level where compression starts. Audio below stays untouched; above is reduced proportionally, taming harsh transients.';
+      'Center threshold for compression. The soft knee starts at threshold − knee/2; below that audio is untouched, above it is reduced by the ratio.';
 
   @override
   String get compRatio => 'Ratio';
@@ -464,7 +464,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String compMultibandSummary(int n) {
-    return 'Multiband · $n bands enabled';
+    return 'Multiband · $n bands active';
   }
 
   @override
@@ -505,7 +505,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression.';
+      'Ratio sets the compressed slope: 4.0 means every 4 dB above threshold produces only 1 dB more output; band weights scale the actual slope.';
+
+  @override
+  String get compHintBandRatio =>
+      'Ratio for this band: 4.0 means every 4 dB above threshold produces only 1 dB more output; the summary folds in this band\'s weight.';
 
   @override
   String compRatioEffective(String effective, String ratio, String weight) {
@@ -4094,7 +4098,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Transfer curve illustrative · GR: engine-measured (max of selected channels) · Input ball: FL/FR';
 
   @override
-  String get compModePairBadge => 'Pair Mode';
+  String get compModePairBadge => 'Pair mode';
 
   @override
   String get compModePairHint =>

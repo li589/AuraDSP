@@ -945,7 +945,7 @@ extern void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, doubl
 extern void JLimiterInit(JamesDSPLib *jdsp);
 // Compressor
 /* [PATCHED-AuraDSP P-069] 原生检波初始化和共享阈值/比率增益律。 */
-extern void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int reqSynthesisWnd, double HFSamplingLimit);
+extern int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int reqSynthesisWnd, double HFSamplingLimit);
 extern float CompressorDetectorGainDb(const FFTCompander *cm, unsigned int idx,
                                      float detectorDb);
 extern void CompressorConstructor(JamesDSPLib *jdsp);

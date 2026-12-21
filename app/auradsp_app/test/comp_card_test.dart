@@ -343,6 +343,7 @@ void main() {
       for (var i = 0; i < 7; i++) {
         model.setCompGain(i, 0.0);
       }
+      model.setCompFreq(0, 12000.0);
       await tester.pumpWidget(_compApp(model));
       await tester.pumpAndSettle();
       final l = _en(tester);
@@ -353,6 +354,7 @@ void main() {
       await tester.tap(restore);
       await tester.pumpAndSettle();
       expect(model.compGains, equals(kCompDefaultGains));
+      expect(model.compFreqs[0], closeTo(kCompDefaultFrequencies[0], 1e-6));
       expect(find.text(l.compBandsFlatWarning), findsNothing);
     },
   );

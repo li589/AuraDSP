@@ -362,7 +362,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compHintThreshold =>
-      'コンプレッションを開始するレベル。それ以下はそのまま、以上は比例的に抑え、過激なトランジェントを整えます。';
+      'コンプレッションの中心しきい値。ソフトニーは「しきい値 − ニー/2」から始まり、それ以下はそのまま、以上はレシオに従って抑えます。';
 
   @override
   String get compRatio => 'レシオ';
@@ -441,7 +441,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String compMultibandSummary(int n) {
-    return 'マルチバンド · $n バンド有効';
+    return 'マルチバンド · $n バンド参加';
   }
 
   @override
@@ -481,7 +481,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールします。';
+      'レシオは圧縮区間の傾きです。4.0 はしきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味し、実際の傾きはバンド重みでスケールされます。';
+
+  @override
+  String get compHintBandRatio =>
+      'このバンドのレシオ。4.0 はしきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味し、サマリーはこのバンドの重みを反映します。';
 
   @override
   String compRatioEffective(String effective, String ratio, String weight) {
@@ -3941,7 +3945,7 @@ class AppLocalizationsJa extends AppLocalizations {
       '伝達曲線は概念図 · GR はエンジン実測（選択チャンネル最大）· 入力ボールは FL/FR レベル';
 
   @override
-  String get compModePairBadge => 'ペアモード（省電力）';
+  String get compModePairBadge => 'ペアモード';
 
   @override
   String get compModePairHint =>

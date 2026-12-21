@@ -187,7 +187,7 @@
   "gateHintDeessAmount": "齿音压制强度。只衰减高频成分，低频人声不动。",
   "gateHintAutoGain": "实时补偿噪声门造成的整体电平下降，保持响度不塌。",
   "compThreshold": "压缩阈值",
-  "compHintThreshold": "信号触发动态压限的音量临界门槛。低于此门槛的声音保持原样，高于此门槛的声音将被按比例压制，从而压制过激瞬态。",
+  "compHintThreshold": "信号触发动态压限的中心门槛。软拐点从“门槛 − 拐点/2”开始过渡，低于该点的声音保持原样，高于门槛后按比率压制。",
   "compRatio": "压缩比率",
   "compKnee": "软拐点",
   "compHintKnee": "0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。",
@@ -212,7 +212,7 @@
   "compScHpf": "侧链高通",
   "compHintScHpf": "仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。",
   "compQuickHintMultiband": "分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。",
-  "compMultibandSummary": "多段 · {n} 段启用",
+  "compMultibandSummary": "多段 · {n} 段参与",
   "@compMultibandSummary": {
     "placeholders": {"n": {"type": "int"}}
   },
@@ -229,7 +229,8 @@
   "compBandWeightIgnored": "多段模式使用每段独立参数；单段频谱权重图已隐藏。",
   "compMix": "干湿比",
   "compHintMix": "100% 为全湿（只输出压缩后的声音）；降低会混入原始干声，用于并行压缩。",
-  "compHintRatio": "压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩。",
+  "compHintRatio": "压缩比率决定压缩段斜率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；实际斜率还会被频段权重缩放。",
+  "compHintBandRatio": "这一段压缩比率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；主卡摘要按该段权重折算。",
   "compRatioEffective": "有效比率 {effective}:1（全局 {ratio}:1 × 7 段平均权重 {weight}；负权重压缩、正权重扩展）",
   "@compRatioEffective": {
     "placeholders": {
@@ -2215,7 +2216,7 @@
   "compFreeFrequency": "频率自由调节",
   "compResetFrequencies": "重置频率",
   "compTransferIllustrative": "传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平",
-  "compModePairBadge": "性能模式：逐对",
+  "compModePairBadge": "成对模式",
   "compModePairHint": "性能模式按声道对分配压缩槽位以节省计算与内存：整对共享同一检测器；只选一半时该声道按单声道独立处理，不与邻声道联动。",
   "compModeSemiSelectedWarning": "半选对：该声道按单声道独立压缩，不与邻声道联动",
   "autoGainCompensation": "自动增益补偿",

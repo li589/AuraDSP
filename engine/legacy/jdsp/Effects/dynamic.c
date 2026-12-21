@@ -1441,7 +1441,7 @@ void LLCreatePostWindowFloat(float *dst, int windowSize, int overlapCount)
 	for (int i = 0; i < windowSize; ++i)
 		dst[i] *= scalefac;
 }
-void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int reqSynthesisWnd, double HFSamplingLimit)
+int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int reqSynthesisWnd, double HFSamplingLimit)
 {
 	unsigned int i, j, k;
 	double oct;
@@ -1539,6 +1539,7 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 		cm->corrF[i] = 1.0;
 	// Copy overlapping buffer to FFT buffer with fftshift
 	unsigned int *idxfftshift = (unsigned int *)malloc(cm->fftLen * sizeof(unsigned int));
+	if (!idxfftshift) return -1;
 	for (i = 0; i < NFFTDIV2; i++)
 		idxfftshift[i] = NFFTDIV2 + i;
 	for (i = NFFTDIV2; i < cm->fftLen; i++)
@@ -1552,6 +1553,7 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 	if (tfresolution > 1 && tfresolution < 3)
 	{
 		double *thetas1 = (double *)malloc((cm->prepad + cm->fftLen + cm->pospad - 1) * sizeof(double));
+		if (!thetas1) return -1;
 		for (i = 0; i < cm->halfLen + cm->pospad - 1; i++)
 			thetas1[cm->prepad + i] = i;
 		thetas1[cm->prepad] = DBL_EPSILON;
@@ -1560,11 +1562,16 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 		for (i = 0; i < cm->prepad + cm->halfLen - 1; i++)
 			thetas1[cm->prepad + cm->halfLen + i] = thetas1[cm->prepad + cm->halfLen - i - 2];
 		double *synWnd = (double *)malloc(cm->fftLen * sizeof(double));
+		if (!synWnd) return -1;
 		genWndDBL(synWnd, cm->fftLen, "hann");
 		double *analysisWnd = (double *)malloc(cm->fftLen * sizeof(double));
+		if (!analysisWnd) return -1;
 		double *b = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!b) return -1;
 		double *c1 = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!c1) return -1;
 		double *c2 = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!c2) return -1;
 		for (i = 0; i < cm->fftLen; i++)
 		{
 			analysisWnd[i] = pow(synWnd[i], 1.0 / reqSynthesisWnd);
@@ -1575,11 +1582,13 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 		unsigned int div = (unsigned int)round(cm->ovpLen / (1 + HFSamplingLimit));
 		unsigned int halfWndLen = cm->halfLen - 1;
 		double *digw = (double *)malloc(halfWndLen * sizeof(double));
+		if (!digw) return -1;
 		linspace(digw, 0, M_PI - M_PI / halfWndLen, halfWndLen);
 		digw[halfWndLen - 1] = M_PI - M_PI / halfWndLen;
 		double sRe = cos(digw[div - 1]);
 		double sIm = sin(digw[div - 1]);
 		double *hHopPt = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!hHopPt) return -1;
 		double tmpRe, tmpIm;
 		complexMultiplication(sRe, sIm, sRe, sIm, &tmpRe, &tmpIm);
 		double wndPwr = pow(chopedWnd2[div - 1], reqSynthesisWnd);
@@ -1638,6 +1647,7 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 			double iir_a = -(1.0 - alph) / (1.0 + alph);
 			double zi = (iir_b[1] - iir_b[0] * iir_a) / (1.0 + iir_a);
 			double *ytemp = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1 + 2 * 3) * sizeof(double));
+			if (!ytemp) return -1;
 			ytemp[0] = 2.0 * thetas1[0] - thetas1[3];
 			ytemp[1] = 2.0 * thetas1[0] - thetas1[2];
 			ytemp[2] = 2.0 * thetas1[0] - thetas1[1];
@@ -1704,16 +1714,24 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 			}
 		}
 		double *mSineTab = (double *)malloc(cm->fftLen * sizeof(double));
+		if (!mSineTab) return -1;
 		LLsinHalfTbl(mSineTab, cm->fftLen);
 		unsigned int xlen = cm->fftLen + ((cm->ovpCount - 1) - 1) * cm->ovpLen;
 		double *systemImpulse = (double *)malloc(xlen * sizeof(double));
+		if (!systemImpulse) return -1;
 		memset(systemImpulse, 0, xlen * sizeof(double));
 		double *tmpreal = (double *)malloc(cm->halfLen * sizeof(double));
+		if (!tmpreal) return -1;
 		double *tmpimag = (double *)malloc(cm->halfLen * sizeof(double));
+		if (!tmpimag) return -1;
 		double *tmpspecHannReal = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!tmpspecHannReal) return -1;
 		double *tmpspecHannImag = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!tmpspecHannImag) return -1;
 		cplxDouble *tmCplx = (cplxDouble *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(cplxDouble));
+		if (!tmCplx) return -1;
 		double *fftBuf = (double *)malloc(cm->fftLen * sizeof(double));
+		if (!fftBuf) return -1;
 		for (j = 0; j < cm->ovpCount - 1; j++)
 		{
 			unsigned int stepSize1 = (cm->fftLen - cm->ovpLen * (j + 1)) % cm->fftLen;
@@ -1816,6 +1834,7 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 				ptr[i] += fftBuf[idxfftshift[i]] / cm->fftLen;
 		}
 		double *truncatedSystemImpulse = (double *)malloc((cm->fftLen + 1) * sizeof(double));
+		if (!truncatedSystemImpulse) return -1;
 		if (cm->ovpLen != NFFTDIV2)
 		{
 			xlen = (cm->fftLen - cm->ovpLen) - ((cm->fftLen - cm->ovpLen) - (cm->fftLen / 2)) + 1;
@@ -1834,6 +1853,7 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 			fftBuf[cm->mBitRev[i]] = truncatedSystemImpulseptr[i];
 		discreteHartleyTransform(fftBuf, cm->fftLen, mSineTab);
 		double *impulseSpectrum = (double *)malloc(cm->halfLen * sizeof(double));
+		if (!impulseSpectrum) return -1;
 		impulseSpectrum[0] = fftBuf[0];
 		unsigned int symIdx;
 		double mm = fftBuf[0];
@@ -1855,13 +1875,16 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 				cm->corrF[i] = (float)(1.0 / impulseSpectrum[i]);
 		}
 		double *synth_win = (double *)malloc(cm->fftLen * sizeof(double));
+		if (!synth_win) return -1;
 		memset(synth_win, 0, cm->fftLen * sizeof(double));
 		genWndDBL(synth_win + cm->fftLen / 2 - cm->ovpLen, cm->ovpLen * 2, "hann");
 		double *tmpWnd = (double *)malloc(cm->fftLen * sizeof(double));
+		if (!tmpWnd) return -1;
 		for (i = 0; i < cm->fftLen; i++)
 			tmpWnd[i] = synth_win[i] * cm->analysisWnd[i];
 		xlen = cm->fftLen + (cm->ovpCount * 2 - 1) * cm->ovpLen;
 		double *correctionWndHF = (double *)malloc(xlen * sizeof(double));
+		if (!correctionWndHF) return -1;
 		memset(correctionWndHF, 0, xlen * sizeof(double));
 		for (j = 0; j < cm->ovpCount * 2; j++)
 		{
@@ -1950,6 +1973,7 @@ void FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int
 		cm->dsSm = 1.0f / (1.0f + cm->updatePerNSmps);
 		cm->alpha = 0.5f / cm->updatePerNSmps;
 	}
+	return 0;
 }
 /* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽机制（替代 Z13 的 jdsp_lock 全程互斥）。
  *
@@ -2261,7 +2285,9 @@ static void CompressorApplyCurve(FFTCompander *cm, float fs)
 	if (cm->tfresolution < 3)
 	{
 		for (int i = 0; i < HALFWNDLEN_DRS; i++)
-			cm->DREmultUniform[i] = getValueAt(&cm->pch.cb, i * fs / cm->fftLen * 0.25);
+		/* [L-2 2026-12-22] 曲线节点 i 是真实 FFT bin，频率应为
+		 * i*fs/fftLen；旧实现多乘 0.25，把经典 7 段轴压成 4×。 */
+		cm->DREmultUniform[i] = getValueAt(&cm->pch.cb, i * fs / cm->fftLen);
 		if (!cm->noGridDownsampling)
 			ShrinkGridSpectralInterpolator(cm->octaveSmooth, cm->procUpTo, cm->DREmultUniform, cm->DREmult);
 		else
@@ -2313,8 +2339,8 @@ static void CompressorApplyCurve(FFTCompander *cm, float fs)
 		else if (cm->granularity == 1)
 			rate *= 0.95f;
 		else if (cm->granularity == 3)
-			rate *= 0.99f;
-		else if (cm->granularity == 3)
+			rate *= 1.0f;
+		else if (cm->granularity == 4)
 			rate *= 1.0f;
 		cm->alpha = rate / cm->updatePerNSmps;
 		cm->headRoomdB = 10.0f;
@@ -2378,7 +2404,8 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 		/* 构建（只写影子槽，与 RT 零交集） */
 		if (initWillRun)
 		{
-			FFTCompanderInit(cm, tableFs, tfresolution, 3, 1.0);
+			if (FFTCompanderInit(cm, tableFs, tfresolution, 3, 1.0) != 0)
+				return -4;
 			CompressorApplyParamTail(cm, tableFs);
 		}
 		else
@@ -2428,7 +2455,9 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 			if (!isfinite(bp.releaseT)) bp.releaseT = releaseT;
 			bp.attackFac = comp_time_fac(bp.attackT, bandRate);
 			bp.releaseFac = comp_time_fac(bp.releaseT, bandRate);
-			if (bp.solo) cm->bandAnySolo = 1;
+			/* solo 只对 enabled 段有意义：disabled 段上残留 solo 不能
+			 * 让其它段全部旁路。 */
+			if (bp.solo && bp.enable) cm->bandAnySolo = 1;
 			cm->bands[b] = bp;
 		}
 		cm->isMono = (ch > 0) ? 1 : 0;

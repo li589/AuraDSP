@@ -730,7 +730,7 @@ abstract class AppLocalizations {
   /// No description provided for @compHintThreshold.
   ///
   /// In zh, this message translates to:
-  /// **'信号触发动态压限的音量临界门槛。低于此门槛的声音保持原样，高于此门槛的声音将被按比例压制，从而压制过激瞬态。'**
+  /// **'信号触发动态压限的中心门槛。软拐点从“门槛 − 拐点/2”开始过渡，低于该点的声音保持原样，高于门槛后按比率压制。'**
   String get compHintThreshold;
 
   /// No description provided for @compRatio.
@@ -880,7 +880,7 @@ abstract class AppLocalizations {
   /// No description provided for @compMultibandSummary.
   ///
   /// In zh, this message translates to:
-  /// **'多段 · {n} 段启用'**
+  /// **'多段 · {n} 段参与'**
   String compMultibandSummary(int n);
 
   /// No description provided for @compMultibandCardHint.
@@ -946,8 +946,14 @@ abstract class AppLocalizations {
   /// No description provided for @compHintRatio.
   ///
   /// In zh, this message translates to:
-  /// **'压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩。'**
+  /// **'压缩比率决定压缩段斜率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；实际斜率还会被频段权重缩放。'**
   String get compHintRatio;
+
+  /// No description provided for @compHintBandRatio.
+  ///
+  /// In zh, this message translates to:
+  /// **'这一段压缩比率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；主卡摘要按该段权重折算。'**
+  String get compHintBandRatio;
 
   /// No description provided for @compRatioEffective.
   ///
@@ -7252,7 +7258,7 @@ abstract class AppLocalizations {
   /// No description provided for @compModePairBadge.
   ///
   /// In zh, this message translates to:
-  /// **'性能模式：逐对'**
+  /// **'成对模式'**
   String get compModePairBadge;
 
   /// No description provided for @compModePairHint.

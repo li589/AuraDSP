@@ -2422,6 +2422,15 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 
 **P1-7**：数值输入弹窗新增显示单位换算（attack/release ms、分频 kHz）。
 
+## P-114 压缩器 P2 收口（2026-12-22）
+
+- 经典 7 段曲线轴去掉 0.25，与真实 FFT bin 对齐；smoke 作用中心改钉 3400Hz。
+- `comp.mode`/`comp.channels` 切换置 forceRefresh 并重提交；MC autogain 按选中声道
+  块 RMS 复刻立体声状态机。
+- `FFTCompanderInit` 返回 int，malloc 逐项失败检查；`CompressorCommit` 失败返回 -4。
+- 恢复默认频带同时恢复频率；GR 饱和显示 `-≥18.0`；solo 仅对 enabled 段生效；
+  granularity 重复分支修复。
+
 ## P-106 压缩器 GR 单位与切段残留修复（2026-12-21）
 
 **根因**：`CompressorMeasureGr` 的 tfresolution=3 分支把

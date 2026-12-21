@@ -352,7 +352,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintThreshold =>
-      '信号触发动态压限的音量临界门槛。低于此门槛的声音保持原样，高于此门槛的声音将被按比例压制，从而压制过激瞬态。';
+      '信号触发动态压限的中心门槛。软拐点从“门槛 − 拐点/2”开始过渡，低于该点的声音保持原样，高于门槛后按比率压制。';
 
   @override
   String get compRatio => '压缩比率';
@@ -431,7 +431,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String compMultibandSummary(int n) {
-    return '多段 · $n 段启用';
+    return '多段 · $n 段参与';
   }
 
   @override
@@ -468,7 +468,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      '压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩。';
+      '压缩比率决定压缩段斜率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；实际斜率还会被频段权重缩放。';
+
+  @override
+  String get compHintBandRatio =>
+      '这一段压缩比率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；主卡摘要按该段权重折算。';
 
   @override
   String compRatioEffective(String effective, String ratio, String weight) {
@@ -3893,7 +3897,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平';
 
   @override
-  String get compModePairBadge => '性能模式：逐对';
+  String get compModePairBadge => '成对模式';
 
   @override
   String get compModePairHint =>

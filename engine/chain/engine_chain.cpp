@@ -1429,6 +1429,22 @@ void eq_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
     }
 }
 
+static double mc_comp_selected_rms(const float* dst, int frames, int ch,
+                                   uint32_t mask) {
+    if (!dst || frames <= 0 || ch <= 0 || mask == 0) return 0.0;
+    double acc = 0.0;
+    int selected = 0;
+    for (int c = 0; c < ch; ++c) {
+        if (!(mask & (1u << c))) continue;
+        selected++;
+        for (int i = 0; i < frames; ++i) {
+            const double v = dst[i * ch + c];
+            acc += v * v;
+        }
+    }
+    return selected > 0 ? sqrt(acc / ((double)selected * frames)) : 0.0;
+}
+
 /* [PATCHED-AuraDSP P-034] 动态范围压缩器离散多声道处理（支持 8 声道独立与成对模式） */
 void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
     if (!h || !dst || frames <= 0 || ch <= 0) return;
@@ -1437,28 +1453,20 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
         const int mode = h->p.comp_mode.load(std::memory_order_relaxed);
         const uint32_t mask = (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
         float* scratch = h->shelf_scratch;
-        const float g = h->jdsp.fxOutGain[1];
+        const double rin = mc_comp_selected_rms(dst, frames, ch, mask);
         if (mode == 0) {
             for (int c = 0; c < ch; ++c) {
                 if (mask & (1u << c)) {
                     for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
                     CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
-                    if (g != 1.0f) {
-                        for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i] * g;
-                    } else {
-                        for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
-                    }
+                    for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
                 }
             }
         } else {
             auto processMono = [&](int c) {
                 for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
                 CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
-                if (g != 1.0f) {
-                    for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i] * g;
-                } else {
-                    for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
-                }
+                for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
             };
             for (int p = 0; p < 4; ++p) {
                 const int p0 = kChPairFirst[p];
@@ -1477,14 +1485,39 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
                                                  scratch, right, scratch, right,
                                                  (size_t)frames, 1);
                     for (int i = 0; i < frames; ++i) {
-                        dst[i * ch + p0] = scratch[i] * g;
-                        dst[i * ch + p0 + 1] = right[i] * g;
+                        dst[i * ch + p0] = scratch[i];
+                        dst[i * ch + p0 + 1] = right[i];
                     }
                 } else if (first) {
                     processMono(p0);
                 } else if (second) {
                     processMono(p0 + 1);
                 }
+            }
+        }
+
+        /* 立体声路径的 stage_apply_fx_gain 在 MC 没有等价调用点；
+         * 这里按选中声道的块 RMS 复刻同一自动增益状态机。 */
+        float g = h->jdsp.fxOutGain[1];
+        if (h->jdsp.fxAutoGain[1] && mask != 0) {
+            const double rout = mc_comp_selected_rms(dst, frames, ch, mask);
+            h->jdsp.fxAGIn[1] =
+                (float)(h->jdsp.fxAGIn[1] + (rin - h->jdsp.fxAGIn[1]) * 0.05);
+            h->jdsp.fxAGOut[1] =
+                (float)(h->jdsp.fxAGOut[1] + (rout - h->jdsp.fxAGOut[1]) * 0.05);
+            double desired = 1.0;
+            if (h->jdsp.fxAGIn[1] > 1e-6 && h->jdsp.fxAGOut[1] > 1e-6)
+                desired = (double)h->jdsp.fxAGIn[1] / h->jdsp.fxAGOut[1];
+            if (desired < 0.25) desired = 0.25;
+            if (desired > 4.0) desired = 4.0;
+            h->jdsp.fxAGComp[1] =
+                (float)(h->jdsp.fxAGComp[1] + (desired - h->jdsp.fxAGComp[1]) * 0.1);
+            g *= h->jdsp.fxAGComp[1];
+        }
+        if (g != 1.0f) {
+            for (int c = 0; c < ch; ++c) {
+                if (!(mask & (1u << c))) continue;
+                for (int i = 0; i < frames; ++i) dst[i * ch + c] *= g;
             }
         }
     }

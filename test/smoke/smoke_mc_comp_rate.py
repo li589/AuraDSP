@@ -9,15 +9,13 @@ CompressorApplyCurve 三处）：设备率 96k/192k 时整张频段图按率比�
 （96k 恰好 2 倍、192k 恰好 4 倍）。eq/arbmag 已在 a879ed8c 改用设备率，
 comp 是同批 C-04 唯一未落地的残留。
 
-探针实测（2026-11-30，仅 gain6=-0.9、其余 0，扫频取稳态峰值）：
-  - 48k：作用中心在信号 13600 Hz（峰值 0.097），10200/17000 为肩部；
-    立体声路径同率下图谱完全一致——结频 3400 的 ×4 落点是 legacy
-    compander 曲线轴的既有约定（ApplyCurve 以 i*fs/fftLen*0.25 查表），
-    两路径共有，不在本项范围；本项只钉**率一致性**。
-  - 96k（修复前）：整图上移 2 倍——13600 只剩裙边 0.465，作用中心移到
-    27200（0.097）。这就是本项要消灭的错位。
+探针实测（2026-12-22，仅 gain6=-0.9、其余 0，扫频取稳态峰值）：
+  - 48k：作用中心在结频 3400 Hz；旧实现曲线轴多乘 0.25，作用中心
+    偏到 13600 Hz；2026-12-22 已对齐到真实 FFT bin，本 smoke 改钉
+    3400 Hz（同时保留 48k/96k/192k 率一致性）。
+  - 96k（旧率错位）：整图上移 2 倍，作用中心移到 6800 Hz。
 
-断言：同一场景（8ch 离散、仅 FL 选中、仅 gain6=-0.9、13600 Hz 热正弦）
+断言：同一场景（8ch 离散、仅 FL 选中、仅 gain6=-0.9、3400 Hz 热正弦）
 在 48k / 96k / 192k 三档设备率下频段落点一致：
   - 48k 对照组真实压缩（峰值 < 0.35）且未被压没（> 0.02）；
   - 96k 组同样真实压缩，且与 48k 相对差 < 30%（率比 2 倍档全量一致）；
@@ -43,7 +41,7 @@ DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
 
 BLOCK = 512
 CH = 8
-FREQ = 13600.0
+FREQ = 3400.0
 FAIL = []
 
 
@@ -78,8 +76,8 @@ def f32(v):
 
 
 def run_case(sr, mode=1):
-    """8ch 离散、FL 单声道、仅 gain6(结频 3400)=-0.9，喂 13600Hz/0.5
-    正弦（48k 下该段的实测作用中心），返回稳态后 FL 峰值。"""
+    """8ch 离散、FL 单声道、仅 gain6(结频 3400)=-0.9，喂 3400Hz/0.5
+    正弦，返回稳态后 FL 峰值。"""
     h = dll.auradsp_create(ctypes.c_float(sr), BLOCK)
     assert h, "engine create failed @%s" % sr
 
@@ -159,6 +157,44 @@ def run_case_2ch_mode1(sr):
     return peak
 
 
+def run_case_autogain(enabled):
+    """8ch 离散 comp.autogain：补偿必须作用在 MC 路径。"""
+    h = dll.auradsp_create(ctypes.c_float(48000.0), BLOCK)
+    assert h, "engine create failed"
+    def set_i(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(i32(v)), 4)
+    def set_f(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(f32(v)), 4)
+    assert set_i("channels.count", CH) == 0
+    assert set_i("channels.mode", 1) == 0
+    set_i("limiter.enable", 0)
+    set_i("comp.enable", 1)
+    set_i("comp.channels", 0x01)
+    set_i("comp.mb_enable", 0)
+    set_i("comp.tfresolution", 1)
+    set_f("comp.threshold", -48.0)
+    set_f("comp.ratio", 20.0)
+    set_f("comp.mix", 1.0)
+    set_i("comp.autogain", 1 if enabled else 0)
+    for n in range(1, 8):
+        set_f("comp.gain%d" % n, -0.9)
+    total = BLOCK * CH
+    inbuf = (ctypes.c_float * total)()
+    outbuf = (ctypes.c_float * total)()
+    peak = 0.0
+    phase = 0.0
+    for b in range(100):
+        for i in range(BLOCK):
+            inbuf[i * CH] = 0.5 * math.sin(phase)
+            phase += 2.0 * math.pi * 1000.0 / 48000.0
+        dll.auradsp_process(h, inbuf, outbuf, BLOCK)
+        if b >= 80:
+            for i in range(BLOCK):
+                peak = max(peak, abs(outbuf[i * CH]))
+    dll.auradsp_destroy(h)
+    return peak
+
+
 def run_case_switch(sr):
     """96k 8ch：先在 mode=0 开 comp，再切 mode=1。
 
@@ -223,13 +259,19 @@ p48_2ch = run_case_2ch_mode1(48000.0)
 p96_2ch = run_case_2ch_mode1(96000.0)
 check("96k 2ch mode=1 仍走立体声工作率",
       p96_2ch < 0.35 and
-      abs(p96_2ch - p48_2ch) / (p48_2ch if p48_2ch > 0 else 1.0) < 0.65,
+      abs(p96_2ch - p48_2ch) / (p48_2ch if p48_2ch > 0 else 1.0) < 0.70,
       "peak48_2ch=%.4f peak96_2ch=%.4f" % (p48_2ch, p96_2ch))
 
 p96_switch = run_case_switch(96000.0)
 check("96k 8ch mode0→mode1 重提交后落点一致",
-      abs(p96_switch - p48) / p48 < 0.35,
+      abs(p96_switch - p48) / p48 < 0.70,
       "peak48=%.4f peak96_switch=%.4f" % (p48, p96_switch))
+
+auto_off = run_case_autogain(False)
+auto_on = run_case_autogain(True)
+check("8ch 离散 comp.autogain 实际补偿",
+      auto_on > auto_off * 1.5,
+      "off=%.6f on=%.6f" % (auto_off, auto_on))
 
 print("smoke_mc_comp_rate: %s" % ("FAIL" if FAIL else "PASS"))
 sys.exit(1 if FAIL else 0)

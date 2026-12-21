@@ -39,6 +39,7 @@ class _CompressorCardState extends State<_CompressorCard> {
     ) {
       model.setCompGain(i, kCompDefaultGains[i]);
     }
+    model.resetCompFrequencies();
   }
 
   /// MB 主卡摘要：enable + mute/solo 之后的实际参与段数。
@@ -365,7 +366,7 @@ class _CompressorCardState extends State<_CompressorCard> {
     ];
     final hints = [
       l.compHintThreshold,
-      l.compHintRatio,
+      l.compHintBandRatio,
       l.compHintKnee,
       l.compHintAttack,
       l.compHintRelease,
@@ -1307,8 +1308,11 @@ class _CompressorPainter extends CustomPainter {
     }
 
     // Numerical readout at the bottom of GR meter
+    final saturated = active && grDb >= _kCompGrFullScaleDb - 0.05;
     final readText = (active && grDb > 0.1)
-        ? '-${grDb.toStringAsFixed(1)}'
+        ? (saturated
+            ? '-≥${grDb.toStringAsFixed(1)}'
+            : '-${grDb.toStringAsFixed(1)}')
         : '0.0';
     final readTp = TextPainter(
       text: TextSpan(

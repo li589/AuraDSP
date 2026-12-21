@@ -1097,7 +1097,18 @@ static auradsp_status set_comp_mode(auradsp_handle h, const void* value, uint32_
         return AURADSP_E_PARAM;
     }
     h->p.comp_mode.store(v);
+    if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        h->jdsp.compForceRefresh = 1;
+        apply_comp(h);
+    }
     return AURADSP_OK;
+}
+
+static void hook_comp_channels(auradsp_handle h) {
+    if (h && h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        h->jdsp.compForceRefresh = 1;
+        apply_comp(h);
+    }
 }
 
 /* ASIO/参数块容量：MB 开启时 56 条 comp.band* 会挤爆字符串载荷。
@@ -1766,8 +1777,8 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_FLOAT("comp.gain7", comp_gain[6], -1.2f, 1.2f, hook_comp_update),
     PARAM_FLOAT("comp.outgain", comp_outgain, -12.0f, 6.0f, hook_fx_gains),
     PARAM_BOOL("comp.autogain", comp_autogain, hook_fx_gains),
-    PARAM_INT("comp.channels", comp_channels, 0, 255, nullptr),
-    PARAM_INT("comp.channel_mask", comp_channels, 0, 255, nullptr),  /* deprecated alias of comp.channels */
+PARAM_INT("comp.channels", comp_channels, 0, 255, hook_comp_channels),
+PARAM_INT("comp.channel_mask", comp_channels, 0, 255, hook_comp_channels),  /* deprecated alias of comp.channels */
     /* WP0 脚手架：0=逐声道 8 实例，1=超预算时逐对降级（WP3 消费）。 */
     PARAM_CUSTOM_SET_STANDARD_GET("comp.mode", comp_mode, ParamType::kInt32, set_comp_mode),
 
