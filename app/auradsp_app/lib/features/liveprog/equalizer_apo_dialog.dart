@@ -11,6 +11,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
@@ -241,7 +242,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
     final state = (editableElement as StatefulElement).state;
     if (state is! EditableTextState || !_inputScroll.hasClients) return;
     final renderEditable = state.renderEditable;
-    if (renderEditable == null || !renderEditable.attached) return;
+    if (!renderEditable.attached) return;
     final caret =
         renderEditable.getLocalRectForCaret(TextPosition(offset: offset));
     // 光标矩形与滚动位置同属输入框的内容坐标系（Flutter 3.50 实测：
@@ -921,7 +922,10 @@ class ApoInputEditingController extends TextEditingController {
   Set<int> get errorLines => _errorLines;
 
   set errorLines(Set<int> value) {
-    if (_errorLines != value) {
+    // 不能按引用比较：_recompute 每次都新建 Set，即使行号集合完全
+    // 相同也会 notify，进而经监听器重新排入 150ms 重算，形成永不
+    // 停止的「重算 → notify → 重算」循环（2026-12-21 APP 高危）。
+    if (!setEquals(_errorLines, value)) {
       _errorLines = value;
       notifyListeners();
     }
@@ -930,7 +934,7 @@ class ApoInputEditingController extends TextEditingController {
   Set<int> get skippedLines => _skippedLines;
 
   set skippedLines(Set<int> value) {
-    if (_skippedLines != value) {
+    if (!setEquals(_skippedLines, value)) {
       _skippedLines = value;
       notifyListeners();
     }

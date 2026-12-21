@@ -62,6 +62,29 @@ bool _caretVisible(WidgetTester tester, RenderEditable editable, int offset) {
 }
 
 void main() {
+  test('ApoInputEditingController 内容相同的行集合不触发通知（防重算闭环）', () {
+    final ctrl = ApoInputEditingController(text: 'Filter 1: ON PK Fc 1 Hz');
+    var notifications = 0;
+    ctrl.addListener(() => notifications++);
+
+    // 初始集合是 const {}，赋新的空 Set 内容相等，不得 notify。
+    ctrl.errorLines = <int>{};
+    ctrl.skippedLines = <int>{};
+    expect(notifications, 0,
+        reason: '空集合内容相同不应通知，否则会形成重算→notify→重算');
+
+    ctrl.errorLines = <int>{2};
+    expect(notifications, 1);
+    ctrl.errorLines = <int>{2};
+    expect(notifications, 1, reason: '同内容不同实例不得再次通知');
+
+    ctrl.skippedLines = <int>{3};
+    expect(notifications, 2);
+    ctrl.skippedLines = <int>{3};
+    expect(notifications, 2);
+    ctrl.dispose();
+  });
+
   testWidgets('L-40 点击错误行：错误行获焦并滚入输入框视口', (tester) async {
     const bad = 'Filter 60: ON PK Fc abc Hz Gain 1 dB Q 1';
     final lines = [
