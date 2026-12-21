@@ -141,6 +141,19 @@ class _CompressorCardState extends State<_CompressorCard> {
             ],
           ),
           const SizedBox(height: AuraSpace.xs),
+          // M-22（2026-12-21）：Android 平台门控下若模型仍处于分频（会话/
+          // 预设带入），禁用选择器会把人锁在不可编辑状态；给一条显式退出
+          // 路径。是否按 audioMode 放开分频仍属产品裁定，不在此改变门控。
+          if (!supportsMultiband && model.compMultiband) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const ValueKey('compMultibandReset'),
+                onPressed: () => model.setCompMultiband(false),
+                child: Text(l.compModeClassic),
+              ),
+            ),
+          ],
           _CompressorTransferScope(
             model: model,
             bandWeight: mb ? -1.0 : _bandWeight,

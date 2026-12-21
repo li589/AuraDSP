@@ -15,7 +15,8 @@
 | M-5 多段回读 | 真修 | state_events.dart:1991-2020 补 9 键回读+clamp，param_readback_comp_test 覆盖 |
 | M-7 HRIR 路径/大小 | 部分 | 词法路径拒绝与 4MiB 上限已落地（hrtf_profile.dart:272-313）；symlink 逃逸、manifest 无上限等残余见 RV18-APP-22 |
 | M-18 gate/filter 文案 | 真修 | 三语 gateHint/filterHint/gateHintSidechain 已按 filter→deesser→gate 改写 |
-| M-19/M-21（报告列仍开） | 大部已修 | MB 曲线改按选中段、段滑块已有本地化标签（并发重构）；残余见 RV18-APP-09/16 |
+| M-19/M-20/M-21（报告列仍开） | **真修** | MB 曲线按选中段/权重 -1；传输曲线 mix 改线性幅度域（compressor_ui_contract.dart:78-104）；七段滑块已有本地化标签 |
+| M-22/M-23/M-24/M-25（报告列仍开） | **已修（M-22 部分）** | M-22 加 Android 分频态显式退出（平台门控保留，按 audioMode 放开待产品裁定）；M-23 空间 outgain/autogain 入 OutputGainFrame 卡末；M-24 全屏焦点/行号目标；M-25 库对话框 dirty 可变 |
 | L-30/L-32（报告列仍开） | 已修 | `0 Hz` 为有意口径；头部端口已用 `_lastPort` 同步（残余见 RV18-APP-19） |
 
 M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本分区复核。

@@ -148,6 +148,25 @@ void main() {
     );
   });
 
+  testWidgets('Android: 平台门控下分频态可显式退出（不锁死）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setCompMultiband(true);
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    expect(model.compMultiband, isTrue, reason: '前提：会话/预设带入分频');
+    expect(find.byKey(const ValueKey('compMultibandReset')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('compMultibandReset')));
+    await tester.pumpAndSettle();
+    expect(model.compMultiband, isFalse);
+    expect(
+      find.byKey(const ValueKey('param.comp.band1.threshold')),
+      findsNothing,
+    );
+  });
+
   testWidgets('switching band resets stale GR meter', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
