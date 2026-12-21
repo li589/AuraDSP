@@ -6,8 +6,16 @@
 #include "dsp/spatial/spatial_late.h"
 
 #include <cmath>
+#include <cstddef>
 
 #include "dsp/spatial/spatial_math.h"
+
+/* [L-22 2026-12-22] 哨兵：4×8192×4B = 128 KiB，改常量/字段时编译期报错。 */
+static_assert(offsetof(auradsp_handle_s, spat_late_pos) -
+                  offsetof(auradsp_handle_s, spat_late_buf) ==
+              auradsp_handle_s::kSpatLateLines *
+                      auradsp_handle_s::kSpatLateMax * sizeof(float),
+              "spat_late_buf must stay 128 KiB");
 
 namespace {
 // 4 线延迟（ms）：互质、跨度适中；192k 下最长 43ms=8256，截到 8191。

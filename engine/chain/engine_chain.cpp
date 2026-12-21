@@ -1652,6 +1652,22 @@ bool mx_downmix(auradsp_handle h, const float* in, float* stereo,
 }
 
 
+/* [L-9 2026-12-22 / BUG-S02 Phase 0] 真多声道源判定：FL/FR 之外任一
+ * 声道本块有活动（约 -80 dBFS）即视为真多声道，矩阵路径不再 fold/unfold，
+ * 改走离散链，避免环绕减半、SL≡BL、纯环绕串入前置。 */
+bool mx_has_true_multichannel(const float* in, int frames, int ch) {
+    if (!in || frames <= 0 || ch <= 2) return false;
+    constexpr float kSourceActivityEps = 1.0e-4f;
+    for (int i = 0; i < frames; ++i) {
+        const float* p = in + (size_t)i * ch;
+        for (int c = 2; c < ch; ++c) {
+            if (fabsf(p[c]) > kSourceActivityEps) return true;
+        }
+    }
+    return false;
+}
+
+
 /* 2→M 上混：前置写处理后 L/R，环绕对号入座，中置取和，LFE 原样还原
  * 彻底修复原实现中环绕声道全部取右声道导致左右颠倒的严重 Bug。 */
 void mx_upmix(auradsp_handle h, float* out, const float* stereo,

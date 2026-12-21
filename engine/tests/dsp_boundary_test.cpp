@@ -985,6 +985,14 @@ void test_compressor() {
     Check(CompressorBandIndex(cm.get(), 2) == 1, "200Hz bin stays band 1");
     Check(CompressorBandIndex(cm.get(), 3) == 2, "300Hz bin is band 2");
     Check(CompressorBandIndex(cm.get(), 75) == 6, "7500Hz+ is band 6");
+    // [L-2 2026-12-22] 回退公式随 spectralRate 线性缩放：187.5/32=5.859 Hz。
+    // idx16=93.75Hz 仍 band0，idx17=99.58Hz 已过 95Hz 上界。
+    cm->spectralRate = 187.5f;
+    Check(CompressorBandIndex(cm.get(), 16) == 0,
+          "noGrid 187.5Hz grid: 93.75Hz is band 0");
+    Check(CompressorBandIndex(cm.get(), 17) == 1,
+          "noGrid 187.5Hz grid: 99.58Hz crosses into band 1");
+    cm->spectralRate = 3200.0f;
 
     // P2：逐段 threshold/ratio + enable/mute/solo 生效。
     cm->mbEnabled = 1;
@@ -1124,6 +1132,23 @@ void test_compressor() {
           "MB active band must compress at 100Hz detector");
     JamesDSPFree(&identity->jdsp);
     JamesDSPGlobalMemoryDeallocation();
+}
+
+/* [L-9 2026-12-22] 真多声道源判定：FL/FR 之外有活动才转离散。 */
+void test_matrix_source_gate() {
+    constexpr int frames = 4;
+    float buf[6 * frames] = {};
+    for (int i = 0; i < frames; ++i) {
+        buf[i * 6 + 0] = 0.5f;
+        buf[i * 6 + 1] = 0.5f;
+    }
+    Check(!mx_has_true_multichannel(buf, frames, 6),
+          "matrix source gate: FL/FR-only stays matrix");
+    for (int i = 0; i < frames; ++i) buf[i * 6 + 4] = 0.5f;  /* SL */
+    Check(mx_has_true_multichannel(buf, frames, 6),
+          "matrix source gate: SL activity routes discrete");
+    Check(!mx_has_true_multichannel(buf, frames, 2),
+          "matrix source gate: stereo ch cannot be multichannel");
 }
 
 void test_compressor_mb_96k() {
@@ -2057,7 +2082,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); test_matrix_source_gate(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) {

@@ -204,6 +204,9 @@ typedef struct str_dynfreqdomain
 	unsigned char mbEnabled;
 	unsigned char bandAnySolo;
 	CompBandParams bands[NUMPTS_DRS];
+	/* [L-3 2026-12-22] scHpf 检波衰减表（dB，按 bin idx 预计算）；RT 只查表。
+	 * 放在 P-096 bands 之后，保持既有字段偏移并维持 append-only 布局。 */
+	float scHpfDb[HALFWNDLEN_DRS];
 } FFTCompander;
 /* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（与 B1-a liveprog 影子 VM / B1-b ddc
  * 影子视图同范式）。原实现 `FFTCompander comp` 单体内嵌 + kAuraStages comp

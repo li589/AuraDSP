@@ -99,13 +99,15 @@ static_assert(offsetof(FFTCompander, mbEnabled) ==
 static_assert(offsetof(FFTCompander, bands) >=
                   offsetof(FFTCompander, mbEnabled) + 2 * sizeof(unsigned char),
               "FFTCompander bands must follow MB flags (P-096)");
-static_assert(offsetof(FFTCompander, bands) + sizeof(((FFTCompander*)nullptr)->bands) <=
-                  sizeof(FFTCompander) &&
-              sizeof(FFTCompander) -
-                  (offsetof(FFTCompander, bands) +
-                   sizeof(((FFTCompander*)nullptr)->bands)) <
+static_assert(offsetof(FFTCompander, scHpfDb) ==
+                  offsetof(FFTCompander, bands) +
+                  sizeof(((FFTCompander*)nullptr)->bands),
+              "FFTCompander scHpfDb must directly follow bands (L-3 append-only)");
+static_assert(sizeof(FFTCompander) -
+                  (offsetof(FFTCompander, scHpfDb) +
+                   sizeof(((FFTCompander*)nullptr)->scHpfDb)) <
                   alignof(FFTCompander),
-              "FFTCompander bands must remain the last field (P-096 append-only)");
+              "FFTCompander scHpfDb must remain the last field (L-3 append-only)");
 #include "dsp/dsp_mc_liveprog.h" /* 多声道 EEL 脚本级宿主（方案 B） */
 
 /* legacy liveprogWrapper.c 的错误码转文案（未在头文件声明，全局符号） */
@@ -1166,6 +1168,8 @@ void loudness_process(auradsp_handle h, float* io, int frames);
 void lp_refresh_sliders(auradsp_handle h);
 void lp_sync_sliders_rt(auradsp_handle h);  /* RT thread only (ENG-09) */
 bool mx_downmix(auradsp_handle h, const float* in, float* stereo, int frames, int ch);
+/* [L-9 2026-12-22] 真多声道源判定（FL/FR 之外有活动）；矩阵路径据此转离散。 */
+bool mx_has_true_multichannel(const float* in, int frames, int ch);
 void mx_upmix(auradsp_handle h, float* out, const float* stereo, int frames, int ch);
 /* 预测本块 mx_upmix 是否会回填中置：与 mx_upmix 的源活动门控同一判定，
  * 只读、不推进保持窗。矩阵路径在跑立体声链**之前**调用，结果交给限幅器做

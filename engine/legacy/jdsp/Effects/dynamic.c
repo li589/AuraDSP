@@ -287,11 +287,14 @@ static inline float comp_bin_freq(const FFTCompander *cm, unsigned int idx)
 			return lv1[idx] * (float)cm->procUpTo * fs / (float)cm->fftLen;
 		}
 	}
+	/* [L-2 2026-12-22] noGrid 回退与 DREmultUniform 的线性网格同式：
+	 * idx * fs/fftLen * 0.25 = idx * spectralRate/32（ovpCount=8）。
+	 * 真实 noGrid 路径由 FFTCompanderSetavgBW 的 fcLen==0 触发。 */
 	return (float)idx * cm->spectralRate / 32.0f;
 }
 
-/* [PATCHED-AuraDSP P-095] 检波侧链高通：只衰减低频检波电平，
- * 主音频路径不变。一阶幅频 |H(f)| = f / sqrt(f^2 + fc^2)。 */
+ /* [PATCHED-AuraDSP P-095] 检波侧链高通：只衰减低频检波电平，
+  * 主音频路径不变；L-1 连续幅频（六阶）见下方 comp_detector_db。 */
 /* [PATCHED-AuraDSP P-107] RV18-ENG-11：包络 oldBuf 存真实电平，
  * scHpf 衰减只作用于读数（processfftComp 入口）。旧写法把衰减后
  * dB 存进包络，切换 scHpf 后恢复被 attack/release 绑架（最长
@@ -300,13 +303,37 @@ static inline float comp_detector_db(const FFTCompander *cm, unsigned int idx,
                                      float detectorDb)
 {
 	if (cm->scHpf <= 0.0f) return detectorDb;
-	const float f = comp_bin_freq(cm, idx);
 	const float fc = cm->scHpf;
-	/* 频谱检波器的段内硬门：低于截止的 bin 不参与触发。比一阶
-	 * f/sqrt(f²+fc²) 更强，仍只作用检波、不改主音频；分析窗泄漏到
-	 * 高频 bin 的部分仍是已知近似边界。 */
-	const float w = f <= fc ? 0.0f : f / sqrtf(f * f + fc * fc);
+	/* [L-1 2026-12-22] 连续六阶侧链（幅度六次方）：fc 处 -18 dB，不再有
+	 * 97 dB 硬门阶跃；f=0 仍由 mag2db 的 floor 降到 -100 dB。 */
+	if (idx < HALFWNDLEN_DRS)
+	{
+		const float outDb = detectorDb + cm->scHpfDb[idx];
+		return outDb;
+	}
+	const float f = comp_bin_freq(cm, idx);
+	const float q = (f * f) / (f * f + fc * fc);
+	const float w = q * q * q;
 	return detectorDb + mag2db(w);
+}
+
+/* [L-3 2026-12-22] 在控制线程提交参数/拓扑时预计算逐 bin 衰减；
+ * RT 的 comp_detector_db 只查表，不再每 band/每样本 sqrtf+log10f。 */
+static void comp_rebuild_sc_hpf_table(FFTCompander *cm)
+{
+	const float fc = cm->scHpf;
+	for (unsigned int i = 0; i < HALFWNDLEN_DRS; ++i)
+	{
+		if (fc <= 0.0f)
+		{
+			cm->scHpfDb[i] = 0.0f;
+			continue;
+		}
+		const float f = comp_bin_freq(cm, i);
+		const float q = (f * f) / (f * f + fc * fc);
+		const float w = q * q * q;
+		cm->scHpfDb[i] = mag2db(w);
+	}
 }
 
 /* [PATCHED-AuraDSP P-096] P2 真多段：把 bin/频带号映射到 7 段之一。
@@ -2373,6 +2400,7 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 		cm->kneeDb = kneeDb > 0.0f ? kneeDb : 0.0f;
 		cm->mix = mix < 0.0f ? 0.0f : (mix > 1.0f ? 1.0f : mix);
 		cm->scHpf = scHpfHz < 0.0f ? 0.0f : (scHpfHz > 1000.0f ? 1000.0f : scHpfHz);
+		comp_rebuild_sc_hpf_table(cm);
 		cm->mbEnabled = mbEnabled;
 		cm->bandAnySolo = 0;
 		const float bandRate = (cm->tfresolution == 3) ? tableFs : cm->spectralRate;

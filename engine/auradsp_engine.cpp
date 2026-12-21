@@ -650,8 +650,13 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             const int layout =
                 h->p.channels_layout.load(std::memory_order_relaxed);
             /* 5.1.2 天空声道已移除，只支持 legacy 7.1 布局 */
-            if (mode == 1) {
-                /* 模式 1: 离散多声道独立处理 (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
+            /* [L-9 2026-12-22 / BUG-S02 Phase 0] 真多声道源即使 UI 选了
+             * 矩阵模式，也走离散链；矩阵只留给 FL/FR 立体声内容上混。
+             * 这样不再把 SL/SR/BL/BR 折叠后减半复制。 */
+            if (mode == 1 ||
+                mx_has_true_multichannel(h->mx_scratch, frames, ch)) {
+                /* 模式 1 / 真多声道：离散多声道独立处理
+                 * (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
                 process_multichannel_chain(h, h->mx_scratch, out, frames, ch);
                 h->frames_since_viz += frames;
                 mcVizTap = true;
@@ -691,9 +696,10 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
         /* 多声道 EEL 脚本级（方案 B）：模式分发后的母带位——脚本看到
          * 全链处理完成的最终多声道信号。未使能/未编译时逐字节直通。 */
         if (h->mc_lp) mc_liveprog_process(h->mc_lp, out, frames, ch);
-        /* 复核：MC LiveProg 是矩阵/离散路径最后一个可写入者，Stage 4 之后
-         * 可能引入 NaN/Inf；在 viz tap 前再补一道全声道安全卫士。 */
-        output_safety_guard(out, frames * ch);
+        /* [L-22 2026-12-22] MC LiveProg 是链尾最后一个可写入者；只有它
+         * 启用时才需要第二道全声道卫士（各分支链内已各有 final guard）。
+         * 无 MC LiveProg 时跳过，矩阵路径不再对同一块重复全扫。 */
+        if (h->mc_lp) output_safety_guard(out, frames * ch);
         /* [审查 L18 2026-11-25] viz tap 本体：频谱历史与逐声道峰值
          * （viz_write 内填 ch_out_peak）须含 MC LiveProg 贡献，与
          * 立体声路径口径一致（其 LiveProg 在链内、tap 在链后）。
