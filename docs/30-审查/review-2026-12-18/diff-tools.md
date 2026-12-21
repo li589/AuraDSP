@@ -9,7 +9,7 @@
 |---|---|---|
 | M-1 APO 生成物漂移 | **真修** | `--check` rc=0；生成物与 ApoShared 三方版本 21 全等。但 smoke 侧精确计数被放宽，见 RV18-TLS-03 |
 | M-3 导出集 66→69 | **真修** | `smoke_linux_engine_exports.py:106` 已钉 69 |
-| M-9 Android production opt-in | **未修** | 见 RV18-TLS-01。仅补了 production 模式内 fail-closed 验签 |
+| M-9 Android production opt-in | **真修（RV18-TLS-01 补）** | 四变量齐备时 `run_pack` 自动升 production（`release_plan.py:170-182`），`post_check` 同口径复算（`:240-245`）；测试 12/12 |
 | M-10 smoke_deesser 三缺陷 | **真修** | 缺产物 rc=2（:20-24）；off_lf 移到关闭态（:171）；2ms 包络阶跃用例已迁移（:228 起） |
 | M-11 rc=2 语义混同 | **未修** | 见 RV18-TLS-02。strict 模式已加但 CI/verify 均未启用 |
 | H-1 关联 smoke 盲区 | **真修** | `smoke_asio_string_params.py` 已抽 `parts.add('id=')` 字面量 + 反向自检含 bandpack；loader 清单含 `comp.bandpack` |
@@ -27,7 +27,7 @@ ci.yml 新增 Windows ctest 三用例与 Dart 门禁 env 均为加强。
 
 ## 新发现
 
-### RV18-TLS-01Android production 验签仍 opt-in，缺省可交付 debug 签名（M-9 未收口）
+### RV18-TLS-01Android production 验签仍 opt-in，缺省可交付 debug 签名（M-9；后续已修）
 - 位置：`installer/release.py:155`（`--signature-mode` 缺省 None）、
 `installer/packkit/android/release_plan.py:212,223-234`
 - 证据：本轮只让 production 模式内验签失败/工具缺失/debug 签名 fail-closed；
@@ -36,8 +36,8 @@ Android 未对齐。测试 `test_post_check_debug_fails_only_in_production`
 把该口径钉成了预期行为。
 - 影响：`release.py --platform android` 不带参数即可把 debug 签名
 APK/AAB 送进交付目录。
-- 建议：签名四变量齐备时自动升 production（同 Windows 口径），或缺省
-即 production、显式 `--signature-mode test` 才降级。
+- 后续（RV18-TLS-01 补）：签名四变量齐备时已自动升 production；未配置 keystore
+  仍 warn-only（2026-12-04 裁定），如要「缺省即强制」需另立政策变更。
 
 ### RV18-TLS-02rc=2 跳过语义仍可吞真实失败，且 CI/verify 未启用 strict（M-11 未收口）
 - 位置：`test/runner.py:1466`（rc==2→SKIP）、
