@@ -93,7 +93,6 @@ function Find-Devcon {
     $candidates = @(
         (Join-Path $PackageDir 'devcon.exe'),
         (Join-Path $Root 'devcon.exe'),
-        "E:\Program Files\Windows Kits\10\Tools\x64\devcon.exe",
         "${env:ProgramFiles(x86)}\Windows Kits\10\Tools\10.0.28000.0\x64\devcon.exe",
         "${env:ProgramFiles(x86)}\Windows Kits\10\Tools\x64\devcon.exe",
         "${env:ProgramFiles(x86)}\Windows Kits\10\Tools\amd64\devcon.exe",

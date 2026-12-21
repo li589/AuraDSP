@@ -147,6 +147,9 @@ test/smoke/*.clap
 # 由 tools/build/sync_artifacts.py 与 build_engine.sh 写入
 test/binaries/*
 !test/binaries/README.md
+# test/vst2/：VST2 探针插件构建产物（x64/x86/bad，由 core/desktop/windows
+# 的 CMake target 产出；smoke_plugin_vst2.py 依赖它，缺失即 SKIP）
+test/vst2/*
 # 插件宿主二进制：Linux 测试运行时同步到 test/ 根（与被 *.so 规则覆盖的
 # test/libauradsp_engine.so 同为引擎工件旁置产物），构建产物勿入库
 /test/plugin_host_x64

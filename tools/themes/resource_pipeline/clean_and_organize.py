@@ -3,7 +3,7 @@
 r"""
 AuraDSP 音频资产自动化数据治理与清洗管线
 遵循三大铁律：
-1. 外部源 (D:\myPrograms\AudioEffect\Impulse) 绝对只读；
+1. 外部源（toolchain 配置的 vars.impulse_root）绝对只读；
 2. 彻底剔除 .lrc 歌词、压缩包、空文件与损坏文件；
 3. 全部脉冲响应统一规范为 .irs 格式，并按声学功能分类；
 4. 保证 Core 包与 Full 包使用完全相同的规范相对路径，实现覆盖时的幂等无冲突。
@@ -26,8 +26,32 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-SOURCE_IMPULSE_DIR = Path(r"D:\myPrograms\AudioEffect\Impulse")
 PROJECT_ROOT = Path(__file__).resolve().parents[3]  # tools/themes/<pkg>/ -> repo
+
+
+def _impulse_root() -> Path:
+    """外部脉冲库根目录：只从 toolchain.json 的 vars.impulse_root 取。
+
+    ENVCFG-1（2026-12-21）：外部资源位置属环境信息，只能在
+    toolchain.local.json 配（vars.impulse_root），脚本里不得写死机器路径。
+    取不到就明确报错退出——不静默用默认值。
+    """
+    tools_lib = str(PROJECT_ROOT / "tools" / "lib")
+    if tools_lib not in sys.path:
+        sys.path.insert(0, tools_lib)
+    try:
+        import toolchain  # noqa: PLC0415
+        value = toolchain.var("impulse_root")
+    except Exception:  # noqa: BLE001
+        value = ""
+    if not value:
+        raise SystemExit(
+            "ERROR: 未配置外部脉冲库目录——在 toolchain.local.json 写 "
+            '"vars": {"impulse_root": "<你的脉冲库目录>"}')
+    return Path(value)
+
+
+SOURCE_IMPULSE_DIR = _impulse_root()
 RESOURCE_DIR = PROJECT_ROOT / "assets"
 LIVEPROG_SRC_DIR = PROJECT_ROOT / "source"
 

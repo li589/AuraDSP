@@ -43,6 +43,13 @@ jobs:
         run: python3 tools/run.py param-contract-fresh
       - name: APO param layout freshness (engine table -> ApoParamIndex.h)
         run: python3 tools/run.py apo-layout-fresh
+      # ENVCFG-1 两条扫描门禁（2026-12-21）：活文档里的脚本路径必须能在仓内
+      # 定位（防 tools/ 重排那类文档漂移复发）；代码里不得写死工具链或仓库
+      # 绝对路径（换机器只改 toolchain.local.json）。
+      - name: Doc script path existence gate
+        run: python3 tools/run.py doc-paths
+      - name: Hardcoded toolchain path gate
+        run: python3 tools/run.py hardcoded-paths
       - name: Platform isolation gate
         run: python3 test/smoke/smoke_platform_isolation.py
       - name: Dart platform quarantine gate

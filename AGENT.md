@@ -79,9 +79,9 @@ python tools/run.py check-toolchain --probe   # 探测工具并打印版本 + SD
 | `engine/` | **桌面引擎源码**：ABI 契约 (`auradsp_engine.*`)、`engine_internal.h`（私有符号单一入口）、`chain/`（`engine_{chain,convolver,viz,probe,audiofile}.cpp`）、`dsp/`（每效果一文件）、`plugins/`（`api/` 公共头、`driver/` 扫描与槽位、`formats/` VST3/CLAP/VST2 实例、`platform/win32/` GUI/工具、`integration/` 引擎胶水、`tests/` 宿主直调测试）、`legacy/`（2026-10-16 收编的 JamesDSP C 算法核 + `PATCHES.md`） | 修改任何音频路径必须保证 RT-Safe；新增自研效果请落 `engine/dsp/` 并登记 `CMakeLists.txt`；**P1 后插件宿主文件在 `engine/plugins/` 下，勿再按 `engine/host/` 旧路径引用**；`legacy/` 视同 vendor 只读，补丁须登记 `engine/legacy/PATCHES.md`，engine 侧引用其头必须写 `legacy/jdsp/...` |
 | `core/` | **平台壳**：`core/desktop/windows/`（CMake + WASAPI，DLL 真相源在 `out/Release/`）、`core/desktop/windows-drivers/`（Windows 底层驱动套件：VM 泵 / 自研 APO / VB 桥，独立 CMake 不进引擎构建）、`core/android/`（registrar / spike / stubs / 独立 vendor-src） | 构建脚本集中于此；纯算法改动应在 `engine/` 内进行，不要动这里的文件清单 |
 | `vendor/` | **行业接口标准只读源码**：`plugin-api/`（CLAP / Steinberg VST3 官方头 / **VST2 Xaymar 净室 `vst.h`**）。原 `libjamesdsp/` 已于 2026-10-16 迁至 `engine/legacy/`（`a81dc04`） | 补丁必须 `[PATCHED-AuraDSP P-xxx]` + `engine/legacy/PATCHES.md` 登记；升级即重新提取覆盖。**VST2 编译只认 `vst2/vst.h`（BSD-3-Clause）；Steinberg 官方 2.4 归档仅 `source/` 只读，严禁入 vendor/Release** |
-| `assets/` | **运行资源**：`convolver/`、`ddc/`、`liveprog/` + `manifest.json`（本地 242.9MB，原 `resource/`，P3b 改名） | 打包与盘点走 `tools/resource_pipeline/`；勿把 python 脚本或日志混进资源树；`.irs`/`.vdc` **已不在 git 中**（D-2，2026-10-31 夜 `filter-repo` 重写全部历史 + force-push；重写前为 2443 个 / 241.6MB），门禁 `tools/gates/assets_untracked_scan.py` 守卫，**勿 `git add -f`** |
+| `assets/` | **运行资源**：`convolver/`、`ddc/`、`liveprog/` + `manifest.json`（本地 242.9MB，原 `resource/`，P3b 改名） | 打包与盘点走 `tools/themes/resource_pipeline/`；勿把 python 脚本或日志混进资源树；`.irs`/`.vdc` **已不在 git 中**（D-2，2026-10-31 夜 `filter-repo` 重写全部历史 + force-push；重写前为 2443 个 / 241.6MB），门禁 `tools/gates/assets_untracked_scan.py` 守卫，**勿 `git add -f`** |
 | `app/` | Flutter 前端工程、L10n、各功能页、FFI 绑定 | 构建命令必须带 `--no-tree-shake-icons` |
-| `test/` | **全量测试套件**：`smoke/` C++ 引擎单测 · `ui/` UI 自动化 · `uispec/` 录制场景 · `data/` 测试数据 · `fixtures/` 微型插件源码 · `prebuilt/` 第三方预置库 · `vm/` 虚拟机执行器 · `date/` 日期任务归档 · `build/` 编译验证临时树 · `binaries/<platform>/` **测试二进制集中区**（不入库）· `archive/` **下载物归档**（不入库）· `engine_artifact.py` **二进制路径唯一解析器** | 唯一入口 `python test/runner.py`（`--list` 看清单、`--only` 定向、`--platform` 覆盖平台）。**测试二进制一律经 `engine_artifact` 定位，禁止拼字面路径**；新增 smoke 必须在 `runner.py` 登记 `smoke_files` 与平台集合。详见 `test/README.md` |
+| `test/` | **全量测试套件**：`smoke/` C++ 引擎单测 · `ui/` UI 自动化 · `uispec/` 录制场景 · `data/` 测试数据 · `fixtures/` 微型插件源码 · `prebuilt/` 第三方预置库 · `vm/` 虚拟机执行器 · `date/` 日期任务归档 · `build/` 编译验证临时树 · `binaries/<platform>/` **测试二进制集中区**（不入库）· `vst2/` **VST2 探针插件构建产物**（x64/x86/bad，不入库）· `archive/` **下载物归档**（不入库）· `engine_artifact.py` **二进制路径唯一解析器** | 唯一入口 `python test/runner.py`（`--list` 看清单、`--only` 定向、`--platform` 覆盖平台）。**测试二进制一律经 `engine_artifact` 定位，禁止拼字面路径**；新增 smoke 必须在 `runner.py` 登记 `smoke_files` 与平台集合。详见 `test/README.md` |
 | `test/date/` | **日期任务归档区**：`test/date/2026-XX-XX/<task>/`（如 `perf-baseline`、`perf-final`）；每个任务固定 `work/`（原始采样、临时构建、对照截图）+ `outputs/`（结论文档、机器可读总表） | **根目录不再新建日期目录**：所有按日期组织的任务产物一律落 `test/date/2026-XX-XX/<task>/`；`work/` 由 `.gitignore`（`test/date/**/work/`）忽略、不入库，`outputs/` 正常跟踪；跨目录引用必须写全 `test/date/...` 路径 |
 | `tools/` | **开发辅助工具**：`run.py` 唯一入口 + `registry.json` 注册表；`gates/` 门禁 · `build/` 构建同步 · `gen/` 生成器 · `lib/` 共享模块 · `probes/` 诊断探针 · `themes/` 主题工具（calibration + resource_pipeline）· `remote/` 远程任务 · `recovery/` 恢复急救 · `tests/` 工具自身测试 | **调用一律走 `python tools/run.py <name>`**；新增工具必须先在 `registry.json` 登记否则调不到（注册即真相）。有断言能无人值守跑完的进 `test/` 并登记 `test/runner.py`；只观测取证留 `tools/` 并注册。运行产物落 `tools/logs/`、`tools/data/`，临时产物只落 `.tmp/`。详见 `tools/README.md` |
 | `docs/` | 架构方案、UI 设计规范、决策记录 (ADR)、阶段报告；含 `参考技术手册/`（第三方 PDF 手册本地只读区，约 220MB，仅 README 清单入库） | 方案先行，设计更新后必须同步文档；参考手册区只读，禁改禁搬，规则见 `docs/参考技术手册/README.md` |
@@ -135,6 +135,27 @@ python tools/run.py check-toolchain --probe   # 探测工具并打印版本 + SD
      的 `WaitBypassSettled()`（500ms 轮询）；`smoke_plugin_bypass_lifecycle.py` 用 `SETTLE_MS`。
      反例：`smoke_plugin_chain_stages.py` 曾漏等，实测 **~2/13 假红**（跑 3 个微秒级块即断言，
      而 worker 需约 2ms 发布）；补等待后 **20/20 全绿**，且「不解旁路必须判红」的负向对照成立。
+6. **文档内脚本路径存在性门禁 `tools/gates/doc_path_scan.py`（ENVCFG-1 剩余缺口 ①，2026-12-21 立）**：
+   - **为什么**：`check_doc_links` 只查 markdown 相对链接，**查不出行内代码 / 正文散文里的路径**。
+     2026-12-12 `tools/bin/` 拆分并清除兼容层时只改代码引用，文档侧成片失效（AGENT.md 7 处、
+     MEMORY.md 4 处，含第 4 条铁律里的命令，照抄即「文件不存在」）；立门禁当天又查出 7 处真实漂移
+     （目录表里的旧资源管线路径、docs 重组前的扁平文档路径等——具体实例见 MEMORY.md 的长期记忆）。
+   - **纪律**：改活文档（根 `AGENT.md`/`CLAUDE.md`/`README.md`、`docs/README.md`、`tools/README.md`、
+     `engine/AGENT.md`、`.ai/memory/MEMORY.md`、`docs/00-总览/`）后必须跑
+     `python tools/run.py doc-paths`；**新增或移动脚本后必须同步活文档里的路径引用**。
+   - **口径**：dated 记录（ADR / 20-执行 / 30-审查 / 40-回顾 / 日期日记）**不在扫描范围**——
+     按「dated 记录不原地改写」，门禁不得逼着改历史；确需保留的历史引用按脚本内 `EXEMPTIONS`
+     豁免表逐条登记理由（理由本身就是漂移登记处）。
+7. **禁写死工具链/仓库绝对路径门禁 `tools/gates/hardcoded_path_scan.py`（ENVCFG-1 剩余缺口 ②，
+   即 ENVCFG-1 原落地要求第 4 条，2026-12-21 立）**：
+   - **纪律**：代码与脚本里的工具 / SDK / 仓库路径**只能**从仓库根 `toolchain.json`（+ 本机
+     `toolchain.local.json`）取，**不得写死某台机器的绝对路径**；改完必须跑
+     `python tools/run.py hardcoded-paths`。
+   - **两条规则**：R1 = 指向工具链自有根（配置登记区 + 静态标记表）的绝对路径；R2 = 指向本仓目录的
+     绝对路径（仓库根开头，或后缀落在已入库目录树上）。
+   - **例外是有意为之**：平台约定路径（`C:\Program Files\…` 下的插件扫描目录、Voicemeeter 默认
+     安装位等）**不判红**——那不是「工具链自有根」，也不是作者机路径；POSIX 下以仓内顶级目录名
+     开头的斜杠写法（`/core/…`）也不算机器路径。
 
 ### 3.5 UI 设计系统与跨端交互铁律（详见 `.ai/rules/ui_design_spec.md`）
 1. **统一问号徽标（`InfoBadge` 强制铁律）**：
@@ -271,6 +292,12 @@ python tools/gen/l10n_cjk_scan.py        # 硬编码中文扫描；--baseline �
 
 # 4e. 文档相对链接检查（**不进 CI**：大量文档/报告更新后必须手跑）
 python tools/gates/check_doc_links.py
+
+# 4g. 两条路径扫描门禁（ENVCFG-1 剩余缺口，2026-12-21 立；已进 CI 的 J1 静态门禁）
+#     doc-paths       活文档里的脚本路径必须能在仓内定位（防文档漂移复发）
+#     hardcoded-paths 代码/脚本里不得写死工具链或仓库绝对路径
+python tools/run.py doc-paths
+python tools/run.py hardcoded-paths
 
 # 4f. UI 录制回放链路（2026-12-16 打通；排查记录见 docs/20-执行/UI录制回放排查记录-127px错位-2026-12-16.md）
 #     --debug 启动 App 操作 → ui-collect 转场景 → ui-gen 生成测试 → flutter test

@@ -157,6 +157,8 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 | `engine-map` | 由 `.def` 同源生成 Linux version script |
 | `dist-manifest` | 发行产物清单生成与校验（`requires` 出包目录） |
 | `doc-links` | 文档相对链接检查（`manual_only`：owner 裁定不进 CI，大量文档更新后必手跑） |
+| `doc-paths` | 文档内脚本路径存在性（活文档路径 token 必须能在仓内定位；防文档漂移复发） |
+| `hardcoded-paths` | 全仓禁写死工具链/仓库绝对路径（R1 工具链自有根 / R2 仓内路径） |
 
 ### 测试
 
