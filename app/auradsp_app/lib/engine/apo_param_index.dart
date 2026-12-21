@@ -2,9 +2,11 @@
 // Source: engine/engine_param_table.h sha256[:16]=49939a3b5d2eef32
 // Regenerate: python3 tools/gen/gen_apo_param_layout.py
 
-/// APO 参数块序号表（设计 D4）：块内第 i 个 u32 数值槽恒对应
-/// kApoNumParamIds 第 i 项（C 侧同名表）；本表为 id→序号。
+/// APO 参数块序号表（设计 D4 / 稳定槽位清单）：块内第 i 个 u32 数值槽恒对应
+/// kApoNumParamIds 第 i 项（C 侧同名表）；本表只含 active id。
 const int kApoNumParamCount = 417;
+const int kApoValuesCapacity = 480;
+const int kApoStrMaskBase = 480;
 const Map<String, int> kApoNumParamIndex = {
   'tube.enable': 0,
   'tube.gain': 1,
@@ -425,8 +427,9 @@ const Map<String, int> kApoNumParamIndex = {
   'comp.band7.knee': 416
 };
 
-/// 类型码 0=float 1=int32 2=bool（与 C 侧 kApoNumParamTypes 同序）。
-const List<int> kApoNumParamTypes = [2, 0, 1, 0, 0, 0, 2, 1, 1, 2, 2, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 0, 2, 1, 1, 2, 0, 0, 2, 0, 0, 1, 0, 0, 2, 2, 0, 2, 1, 1, 0, 2, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1, 1, 2, 0, 2, 2, 0, 0, 1, 2, 1, 0, 0, 2, 1, 0, 0, 0, 0, 2, 0, 0, 2, 0, 2, 2, 0, 2, 0, 0, 1, 1, 2, 1, 0, 0, 1, 1, 2, 0, 0, 1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 2, 0, 0, 2, 0, 1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 0, 0, 0, 2, 2, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 1, 2, 2, 0, 1, 1, 1, 1, 0, 0, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 1, 0, 0, 0, 0, 2, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+/// 类型码 0=float 1=int32 2=bool（与 C 侧 kApoNumParamTypes 同序，
+/// 长度 = kApoValuesCapacity；free/retired 槽为 0）。
+const List<int> kApoNumParamTypes = [2, 0, 1, 0, 0, 0, 2, 1, 1, 2, 2, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 0, 2, 1, 1, 2, 0, 0, 2, 0, 0, 1, 0, 0, 2, 2, 0, 2, 1, 1, 0, 2, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1, 1, 2, 0, 2, 2, 0, 0, 1, 2, 1, 0, 0, 2, 1, 0, 0, 0, 0, 2, 0, 0, 2, 0, 2, 2, 0, 2, 0, 0, 1, 1, 2, 1, 0, 0, 1, 1, 2, 0, 0, 1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 2, 0, 0, 2, 0, 1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 0, 0, 0, 2, 2, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 1, 2, 2, 0, 1, 1, 1, 1, 0, 0, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0, 0, 2, 2, 2, 1, 0, 0, 0, 0, 2, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// 应用优先槽（不改动数值槽序）：bass.mode 先写引擎配方，显式谐波值后覆盖。
 const int kApoPriorityParamCount = 1;
@@ -448,21 +451,21 @@ const Map<String, int> kApoStrSlotIndex = {
   'ddc.load': 5
 };
 const List<int> kApoStrSlotCaps = [4096, 4096, 16384, 1024, 1024, 1024];
-const List<int> kApoStrSlotOffsets = [1796, 5892, 9988, 26372, 27396, 28420];
+const List<int> kApoStrSlotOffsets = [2048, 6144, 10240, 26624, 27648, 28672];
 
 /// 参数块版本（须与 ApoShared.h 的 APO_PARAMS_VERSION 全等）。
-const int kApoParamBlockVersion = 21;
+const int kApoParamBlockVersion = 22;
 
 /// 块布局常量（与 ApoShared.h / ApoParamIndex.h 三方一致，
 /// smoke_apo_param_layout 交叉断言）。
 const int kApoBlockHeaderBytes = 64;
 const int kApoBlockMaskOffset = 64;
 const int kApoBlockValuesOffset = 128;
-const int kApoBlockStringsOffset = 1796;
-const int kApoBlockUsedBytes = 29636;
+const int kApoBlockStringsOffset = 2048;
+const int kApoBlockUsedBytes = 29888;
 const int kApoBlockMappingBytes = 32768;
 
 /// v3 尾段：分端点声道覆写表（见 ApoShared.h ApoEndpointOverride）。
-const int kApoEpOverrideOffset = 29444;
+const int kApoEpOverrideOffset = 29696;
 const int kApoEpOverrideCount = 8;
 const int kApoEpOverrideEntryBytes = 24;

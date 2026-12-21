@@ -1064,6 +1064,10 @@ void ApoEngineHost::PublishFileErrors() {
 void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
     const uint32_t* values = (const uint32_t*)(snap + APO_BLOCK_VALUES_OFFSET);
     const uint8_t* mask = snap + APO_BLOCK_MASK_OFFSET;
+    // 稳定槽位 B2：numCount 由 publisher 写（≤ APO_VALUES_CAPACITY）。
+    // 旧/新块由版本全等门控拦截；此处只做上界防御，循环不越过预留容量。
+    uint32_t numLimit = hdr[4];
+    if (numLimit > APO_VALUES_CAPACITY) numLimit = APO_VALUES_CAPACITY;
     // 有效覆写（第四十一轮）：参数块 v3 分端点覆写表（实时）优先，
     // FX 属性集覆写（Initialize 时读到）兜底；两者皆无则跟随参数块。
     bool modeOvr = epModeValid_;
@@ -1098,7 +1102,7 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
     // enables/numeric values. Otherwise cold start and session restore enable
     // an empty stage and the later numeric diff can suppress the real enable.
     for (uint32_t s = 0; s < APO_STR_SLOT_COUNT; s++) {
-        if (!bitSet(APO_NUM_PARAM_COUNT + s)) continue;
+        if (!bitSet(APO_STR_MASK_BASE + s)) continue;
         uint32_t used = hdr[5 + s];
         const char* base = (const char*)(snap + kApoStrSlotOffsets[s]);
         if (used > kApoStrSlotCaps[s]) used = kApoStrSlotCaps[s];
@@ -1175,6 +1179,7 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
     }
     PublishFileErrors();
     auto applyNumericSlot = [&](uint32_t i, bool force) -> bool {
+        if (i >= numLimit) return false;
         // 有效位未置：App 从未写过此参数——保持引擎默认值，
         // 严禁用块内零值覆盖（位图语义见 ApoShared.h）。
         if (!bitSet(i)) return false;
@@ -1182,6 +1187,9 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
         // APO-2：上轮真实下发失败的槽不被 diff 抑制，后续快照自动重试。
         if (!force && snapshotValid_ && !numFailed_[i] && appliedNum_[i] == values[i]) return false;
         const char* id = kApoNumParamIds[i];
+        // 空闲槽（nullptr）与退役占位（__retired_<i>）永不应用；
+        // 参数被退役后槽号保留，publisher 也不会再置对应 valid 位。
+        if (!id || strncmp(id, "__retired_", 10) == 0) return false;
         // channels.count（第四十六轮 S2）：不再跳过——记账后
         // 由循环后 ApplyEngChResolution 与流宽合成生效宽并
         // 统一对引擎下发（引擎侧的 count 只经决议路径变更）。
@@ -1215,7 +1223,7 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
     // 优先槽成功应用时，同快照中的有效依赖槽须强制重放，否则增量
     // mode 变化会被 diff 抑制而丢掉显式值；首帧已在普通循环前应用的
     // 依赖槽则显式跳过，避免同一快照重复下发。
-    bool replayedDependents[APO_NUM_PARAM_COUNT] = {};
+    bool replayedDependents[APO_VALUES_CAPACITY] = {};
     uint32_t dependentOffset = 0;
     for (uint32_t p = 0; p < APO_PRIORITY_PARAM_COUNT; ++p) {
         const uint32_t dependentBegin = dependentOffset;
@@ -1230,7 +1238,7 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
             applyNumericSlot(dependentIndex, true);
         }
     }
-    for (uint32_t i = 0; i < APO_NUM_PARAM_COUNT; i++) {
+    for (uint32_t i = 0; i < numLimit; i++) {
         bool isPriority = false;
         for (uint32_t p = 0; p < APO_PRIORITY_PARAM_COUNT; ++p) {
             if (kApoPriorityParamIndices[p] == i) {

@@ -41,10 +41,16 @@ void main() {
     });
   });
 
-  group('第四十一轮立项、第四十七轮升 v4、Task 18 升 v6、Task 1 升 v7、R-G04-1 升 v8、P2 升 v13、deesser.channels 升 v20：参数块布局常量', () {
+  group('第四十一轮立项、第四十七轮升 v4、Task 18 升 v6、Task 1 升 v7、R-G04-1 升 v8、P2 升 v13、deesser.channels 升 v20、稳定槽位升 v22：参数块布局常量', () {
     test('旧压缩阈值/比率槽保持，P2 追加到 350..399', () {
-      expect(kApoParamBlockVersion, 21);
+      expect(kApoParamBlockVersion, 22);
       expect(kApoNumParamCount, 417);
+      // v22：数值区按容量预留，字符串区偏移固定，新增参数不再移动字符串。
+      expect(kApoValuesCapacity, 480);
+      expect(kApoStrMaskBase, kApoValuesCapacity);
+      expect(kApoNumParamTypes.length, kApoValuesCapacity);
+      expect(kApoBlockStringsOffset,
+          kApoBlockValuesOffset + 4 * kApoValuesCapacity);
       expect(kApoNumParamIndex['convolver.enable'], 340);
       expect(kApoNumParamIndex['ddc.enable'], 341);
       expect(kApoNumParamIndex['comp.threshold'], 342);
@@ -67,9 +73,10 @@ void main() {
       expect(kApoNumParamIndex['deesser.channels'], 409);
       expect(kApoNumParamIndex['comp.band1.knee'], 410);
       expect(kApoNumParamIndex['comp.band7.knee'], 416);
-      expect(kApoEpOverrideOffset, 29444);
+      expect(kApoEpOverrideOffset, 29696);
       expect(kApoEpOverrideCount, 8);
       expect(kApoEpOverrideEntryBytes, 24);
+      expect(kApoBlockUsedBytes, 29888);
       expect(kApoBlockUsedBytes,
           kApoEpOverrideOffset + kApoEpOverrideCount * kApoEpOverrideEntryBytes);
       expect(kApoBlockUsedBytes, lessThan(kApoBlockMappingBytes));

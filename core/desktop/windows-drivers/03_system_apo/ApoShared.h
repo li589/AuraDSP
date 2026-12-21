@@ -85,24 +85,29 @@ enum class SharedBlockKind { params, telemetry, heartbeat, plugins };
 // 340/341，存量序号不移位。
 // v7（动态压缩器 Task 1）：comp.threshold 与 comp.ratio 追加为数值槽
 // 342/343；版本全等门继续让异版 App/APO 整体拒绝。
-#define APO_PARAMS_VERSION 21u
+// v22（2026-12-21，稳定槽位清单 B1/B2）：数值区按 APO_VALUES_CAPACITY 预留
+// （字符串区偏移固定，新增参数不再移动），字符串 valid 位基址固定为
+// APO_VALUES_CAPACITY；槽号改由 tools/gen/apo_numeric_slots.json 显式分配。
+// 这是一次布局协议变更：旧 21 版块与新 22 版块互不兼容（双方全等比拒绝）。
+#define APO_PARAMS_VERSION 22u
 
 struct ApoParamBlockHeader {
     uint32_t magic;        // APO_PARAMS_MAGIC
     uint32_t version;      // APO_PARAMS_VERSION
     uint32_t writeSeq;     // seqlock 序号（奇=写入中）
     uint32_t bypass;       // 0/1
-    uint32_t numCount;     // 数值槽总数（== APO_NUM_PARAM_COUNT）
+    uint32_t numCount;     // 已分配数值槽数（≤ APO_VALUES_CAPACITY）
     uint32_t strUsed[6];   // 各字符串槽已用字节（不含 NUL）
     // reserved[0]/[1]: convolver.ir.path / ddc.load 各自的发布序号。
     // 只在 App 真实写对应字符串时递增；host 据此区分「同一路径新发布」
     // 与 50ms 轮询到同一失败快照。其余 reserved 仍保持零/预留。
     uint32_t reserved[5];
 };
-// 头之后：valid 位图区（64B，bit i ↔ 数值槽 i、bit numCount+s ↔
+// 头之后：valid 位图区（64B，bit i ↔ 数值槽 i、bit APO_VALUES_CAPACITY+s ↔
 // 字符串槽 s；只有置位槽会被 worker 应用——未被 App 写过的
-// 参数必须保留引擎默认值，见生成器头注）→ values[numCount]
-// （u32/槽）→ 字符串槽区（定长，偏移与容量见 ApoParamIndex.h）。
+// 参数必须保留引擎默认值，见生成器头注）→ values[APO_VALUES_CAPACITY]
+// （u32/槽，容量预留；numCount 之后的槽为空闲）→ 字符串槽区（定长，
+// 偏移与容量见 ApoParamIndex.h）。
 static_assert(sizeof(ApoParamBlockHeader) == 64, "param block header must be 64B");
 
 // 参数块 v3 尾段（第四十一轮，偏移 APO_EP_OVERRIDE_OFFSET 起）：

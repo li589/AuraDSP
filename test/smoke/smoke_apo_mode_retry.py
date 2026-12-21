@@ -11,7 +11,7 @@
 
 端到端注入单次 set 失败需要 stub 引擎，apo_engine_test 走真实 DLL
 无此接缝，故本项以源码契约钉住修复机制（与 APO-4 同口径）：
-  1. 主机有逐槽失败记录 numFailed_[APO_NUM_PARAM_COUNT]；
+  1. 主机有逐槽失败记录 numFailed_[APO_VALUES_CAPACITY]；
   2. diff 抑制条件必须咨询失败记录（失败槽不被抑制、下轮快照重试）；
   3. fnSetParam_ 通用下发点把成败写入失败记录；
   4. appliedNum_ 基线写入保留（成功路径的 diff 语义不变）。
@@ -44,7 +44,7 @@ hdr = open(HDR, encoding="utf-8").read()
 cpp = open(CPP, encoding="utf-8").read()
 
 check("主机声明逐槽失败记录 numFailed_",
-      re.search(r"bool\s+numFailed_\[APO_NUM_PARAM_COUNT\]", hdr) is not None)
+      re.search(r"bool\s+numFailed_\[APO_VALUES_CAPACITY\]", hdr) is not None)
 
 check("diff 抑制条件咨询失败记录（失败槽下轮重试）",
       re.search(r"snapshotValid_\s*&&\s*!numFailed_\[i\]\s*&&\s*"

@@ -134,7 +134,8 @@ double RunSineBlocks(IAudioProcessingObjectRT* rt,
 
 bool PublishNumericParam(const char* id, uint32_t value) {
     uint32_t idx = UINT32_MAX;
-    for (uint32_t i = 0; i < APO_NUM_PARAM_COUNT; ++i) {
+    for (uint32_t i = 0; i < APO_VALUES_CAPACITY; ++i) {
+        if (!kApoNumParamIds[i]) continue;
         if (strcmp(kApoNumParamIds[i], id) == 0) {
             idx = i;
             break;
@@ -205,7 +206,7 @@ bool PublishStringParam(const char* id, const wchar_t* path) {
     }
     const uint32_t seq = hdr->writeSeq;
     hdr->writeSeq = seq + 1;
-    const uint32_t bit = APO_NUM_PARAM_COUNT + slot;
+    const uint32_t bit = APO_STR_MASK_BASE + slot;
     pb[APO_BLOCK_MASK_OFFSET + bit / 8] |= (uint8_t)(1u << (bit % 8));
     uint8_t* dst = pb + kApoStrSlotOffsets[slot];
     memset(dst, 0, kApoStrSlotCaps[slot]);
@@ -223,7 +224,8 @@ bool PublishStringParam(const char* id, const wchar_t* path) {
 }
 
 uint32_t FindNumericParamIndex(const char* id) {
-    for (uint32_t i = 0; i < APO_NUM_PARAM_COUNT; ++i) {
+    for (uint32_t i = 0; i < APO_VALUES_CAPACITY; ++i) {
+        if (!kApoNumParamIds[i]) continue;
         if (strcmp(kApoNumParamIds[i], id) == 0) return i;
     }
     return UINT32_MAX;
@@ -234,21 +236,32 @@ void CheckGeneratedApoApplyPlan() {
     const uint32_t harmonicsIdx = FindNumericParamIndex("bass.harmonics");
     const uint32_t blendIdx = FindNumericParamIndex("bass.harmonicblend");
     const bool priorityOnlyMode =
-        APO_PRIORITY_PARAM_COUNT == 1 && modeIdx < APO_NUM_PARAM_COUNT &&
+        APO_PRIORITY_PARAM_COUNT == 1 && modeIdx != UINT32_MAX &&
         kApoPriorityParamIndices[0] == modeIdx;
     const bool dependentOnlyExplicitHarmonics =
         APO_PRIORITY_PARAM_COUNT == 1 && APO_DEPENDENT_PARAM_COUNT == 2 &&
         kApoPriorityDependentCounts[0] == 2 &&
-        harmonicsIdx < APO_NUM_PARAM_COUNT && blendIdx < APO_NUM_PARAM_COUNT &&
+        harmonicsIdx != UINT32_MAX && blendIdx != UINT32_MAX &&
         kApoDependentParamIndices[0] == harmonicsIdx &&
         kApoDependentParamIndices[1] == blendIdx;
 
+    // v22：容量预留后数组长度 = APO_VALUES_CAPACITY；应用计划只覆盖
+    // active 槽（空闲/退役占位由 host 跳过）。
+    std::vector<uint32_t> activeIndices;
+    activeIndices.reserve(APO_VALUES_CAPACITY);
+    for (uint32_t i = 0; i < APO_VALUES_CAPACITY; ++i) {
+        const char* id = kApoNumParamIds[i];
+        if (id && strncmp(id, "__retired_", 10) != 0) activeIndices.push_back(i);
+    }
+    const uint32_t activeCount = static_cast<uint32_t>(activeIndices.size());
+    const bool priorityFound = modeIdx != UINT32_MAX &&
+        harmonicsIdx != UINT32_MAX && blendIdx != UINT32_MAX;
     std::vector<uint32_t> plan;
-    plan.reserve(APO_NUM_PARAM_COUNT);
+    plan.reserve(activeCount);
     for (uint32_t p = 0; p < APO_PRIORITY_PARAM_COUNT; ++p) {
         plan.push_back(kApoPriorityParamIndices[p]);
     }
-    for (uint32_t i = 0; i < APO_NUM_PARAM_COUNT; ++i) {
+    for (uint32_t i : activeIndices) {
         bool isPriority = false;
         for (uint32_t p = 0; p < APO_PRIORITY_PARAM_COUNT; ++p) {
             if (kApoPriorityParamIndices[p] == i) {
@@ -259,10 +272,10 @@ void CheckGeneratedApoApplyPlan() {
         if (!isPriority) plan.push_back(i);
     }
 
-    bool coversEverySlotOnce = plan.size() == APO_NUM_PARAM_COUNT;
-    std::vector<bool> seen(APO_NUM_PARAM_COUNT, false);
+    bool coversEverySlotOnce = plan.size() == activeCount;
+    std::vector<bool> seen(APO_VALUES_CAPACITY, false);
     for (uint32_t idx : plan) {
-        if (idx >= APO_NUM_PARAM_COUNT || seen[idx]) {
+        if (idx >= APO_VALUES_CAPACITY || seen[idx]) {
             coversEverySlotOnce = false;
         } else {
             seen[idx] = true;
@@ -275,8 +288,7 @@ void CheckGeneratedApoApplyPlan() {
         return static_cast<uint32_t>(plan.size());
     };
     const bool modeBeforeHarmonics =
-        modeIdx < APO_NUM_PARAM_COUNT && harmonicsIdx < APO_NUM_PARAM_COUNT &&
-        blendIdx < APO_NUM_PARAM_COUNT &&
+        priorityFound &&
         positionOf(modeIdx) < positionOf(harmonicsIdx) &&
         positionOf(modeIdx) < positionOf(blendIdx);
     check("generated APO priority plan contains only bass.mode", priorityOnlyMode);
@@ -1036,7 +1048,8 @@ int RunApoEngineSuite(bool trustedFixture) {
     // 是 dB、量程 ±15——首跑实测 +0.25dB 得比率 1.030 与理论
     // 10^(0.25/20)=1.029 吻合，通道无恙、探针语义曾错）。
     int gainIdx = -1;
-    for (uint32_t i = 0; i < APO_NUM_PARAM_COUNT; i++) {
+    for (uint32_t i = 0; i < APO_VALUES_CAPACITY; i++) {
+        if (!kApoNumParamIds[i]) continue;
         if (strcmp(kApoNumParamIds[i], "input.gain") == 0) {
             gainIdx = (int)i;
             break;
@@ -1737,8 +1750,9 @@ int RunApoEngineSuite(bool trustedFixture) {
             uint8_t* mask = pb + APO_BLOCK_MASK_OFFSET;
             uint32_t* vals = (uint32_t*)(pb + APO_BLOCK_VALUES_OFFSET);
             auto idxOf = [&](const char* id) {
-                for (uint32_t i = 0; i < APO_NUM_PARAM_COUNT; i++)
-                    if (strcmp(kApoNumParamIds[i], id) == 0) return i;
+                for (uint32_t i = 0; i < APO_VALUES_CAPACITY; i++)
+                    if (kApoNumParamIds[i] &&
+                        strcmp(kApoNumParamIds[i], id) == 0) return i;
                 return UINT32_MAX;
             };
             const uint32_t iMode = idxOf("channels.mode");

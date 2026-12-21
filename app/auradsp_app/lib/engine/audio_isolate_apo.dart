@@ -309,8 +309,11 @@ class ApoParamPublisher {
         _u32![2] = 0;
       } else {
         _seq = adoptedSeqlockSeq(_u32![2]); // APP1-03 奇数采纳归一
+        // v22：count 可随新参数增长而不升版本；只有「版本不符」或
+        // 「旧块 count 更小」才视为陈旧块并重铺位图。块 count 更大
+        // （更新版 App 写过新槽）保留头部，本端只写自己认识的槽。
         if (_u32![1] != kApoParamBlockVersion ||
-            _u32![4] != kApoNumParamCount) {
+            _u32![4] < kApoNumParamCount) {
           // 存量旧版块（布局版本不符）：字符串槽的有效位随数值槽
           // 总数移位，旧位图不可平移解读——整表清位图，由下方
           // flushAll 以本发布者镜像真值重铺，再盖新版戳。worker
@@ -380,7 +383,8 @@ class ApoParamPublisher {
   void _writeString(String id, String text) {
     final slot = kApoStrSlotIndex[id];
     if (slot == null) return;
-    _setMaskBit(kApoNumParamCount + slot);
+    // v22：字符串 valid 位基址固定为预留容量，不随 numCount 增长移动。
+    _setMaskBit(kApoStrMaskBase + slot);
     final cap = kApoStrSlotCaps[slot];
     final off = kApoStrSlotOffsets[slot];
     if (id == ParamId.convIrPath || id == ParamId.ddcLoad) {
