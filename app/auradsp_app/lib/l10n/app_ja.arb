@@ -1618,7 +1618,6 @@
   "chainVstHint": "複数スロットを並行マウント。下で各プラグインの挿入ステージと順序を個別設定。",
   "compTitle": "ダイナミックコンプレッサー",
   "compHint": "突発的な大音量を抑え、微弱な音のディテールを持ち上げて音圧を均一化します。右側のメーターはリアルタイムのゲインリダクション（GR）を表示します。",
-  "compTimeconstant": "応答/回復時間",
   "compExpert": "Expert / エンジン解析",
   "compQuickHint": "Threshold は圧縮開始点、Ratio は圧縮の強さ、応答時間は回復の速さを決めます。",
   "compGranularity": "粒度",

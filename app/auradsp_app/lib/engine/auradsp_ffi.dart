@@ -180,7 +180,6 @@ abstract final class ParamId {
   static const fvDry = 'freeverb.dry';
   // 动态压限器（Compander）
   static const compEnable = 'comp.enable';
-  static const compTimeconstant = 'comp.timeconstant';
   static const compGranularity = 'comp.granularity';
   static const compTfresolution = 'comp.tfresolution';
   static const compThreshold = 'comp.threshold';

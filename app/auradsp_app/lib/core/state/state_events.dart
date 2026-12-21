@@ -1992,9 +1992,6 @@ void _onBackendStatus(Map raw) {
     if (raw['compScHpf'] != null) {
       compScHpf = (raw['compScHpf'] as num).toDouble();
     }
-    if (raw['compTimeconstant'] != null) {
-      compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
-    }
     if (raw['compGranularity'] != null) {
       compGranularity = raw['compGranularity'] as int;
     }

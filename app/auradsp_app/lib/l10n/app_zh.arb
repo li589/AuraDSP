@@ -2180,7 +2180,6 @@
   "chainVstHint": "支持多插槽并行挂载；可在下方为每个插件单独设定在全局音频链上的插入阶段与处理先后。",
   "compTitle": "动态压缩器",
   "compHint": "平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。",
-  "compTimeconstant": "响应/恢复时间",
   "compExpert": "Expert / 引擎分析",
   "compQuickHint": "阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。",
   "compGranularity": "分析颗粒度",

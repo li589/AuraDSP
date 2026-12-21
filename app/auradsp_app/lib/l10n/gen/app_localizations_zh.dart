@@ -3800,9 +3800,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHint => '平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。';
 
   @override
-  String get compTimeconstant => '响应/恢复时间';
-
-  @override
   String get compExpert => 'Expert / 引擎分析';
 
   @override

@@ -39,7 +39,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Pop Vocal Clarity.json': {
     'threshold': -20.0,
     'ratio': 3.0,
-    'timeconstant': 0.12,
     'granularity': 2,
     'tfresolution': 1,
     'gains': [-0.20, -0.30, -0.40, -0.35, -0.25, -0.15, -0.10],
@@ -47,7 +46,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Rock Bass Impact.json': {
     'threshold': -16.0,
     'ratio': 4.0,
-    'timeconstant': 0.22,
     'granularity': 1,
     'tfresolution': 1,
     'gains': [-0.15, -0.25, -0.35, -0.30, -0.20, -0.10, -0.05],
@@ -55,7 +53,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Symphonic Concert Hall.json': {
     'threshold': -22.0,
     'ratio': 2.5,
-    'timeconstant': 0.30,
     'granularity': 2,
     'tfresolution': 2,
     'gains': [-0.15, -0.20, -0.25, -0.25, -0.20, -0.15, -0.10],
@@ -63,7 +60,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Vintage Vinyl Tube.json': {
     'threshold': -24.0,
     'ratio': 2.0,
-    'timeconstant': 0.18,
     'granularity': 2,
     'tfresolution': 0,
     'gains': [-0.20, -0.25, -0.30, -0.25, -0.20, -0.15, -0.10],
@@ -71,7 +67,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'V-Shape Smile Hi-Fi.json': {
     'threshold': -18.0,
     'ratio': 3.5,
-    'timeconstant': 0.16,
     'granularity': 3,
     'tfresolution': 3,
     'gains': [-0.30, -0.25, -0.15, -0.10, -0.15, -0.25, -0.30],
@@ -79,7 +74,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Studio Flat Monitor.json': {
     'threshold': -30.0,
     'ratio': 1.5,
-    'timeconstant': 0.20,
     'granularity': 1,
     'tfresolution': 1,
     'gains': [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
@@ -87,7 +81,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Vocal Glue.json': {
     'threshold': -18.0,
     'ratio': 3.0,
-    'timeconstant': 0.18,
     'granularity': 2,
     'tfresolution': 1,
     'gains': [-0.25, -0.35, -0.45, -0.40, -0.30, -0.20, -0.15],
@@ -95,7 +88,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Master Bus Control.json': {
     'threshold': -12.0,
     'ratio': 6.0,
-    'timeconstant': 0.25,
     'granularity': 1,
     'tfresolution': 1,
     'gains': [-0.20, -0.25, -0.30, -0.35, -0.30, -0.25, -0.20],
@@ -104,7 +96,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Dynamic Tone Control.json': {
     'threshold': -30.0,
     'ratio': 1.5,
-    'timeconstant': 0.20,
     'granularity': 1,
     'tfresolution': 1,
     'gains': [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
@@ -112,7 +103,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Immersive Acoustic Stage.json': {
     'threshold': -30.0,
     'ratio': 1.5,
-    'timeconstant': 0.20,
     'granularity': 1,
     'tfresolution': 1,
     'gains': [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
@@ -120,7 +110,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Bus Compressor Glue.json': {
     'threshold': -20.0,
     'ratio': 2.5,
-    'timeconstant': 0.25,
     'granularity': 2,
     'tfresolution': 1,
     'gains': [-0.15, -0.20, -0.25, -0.25, -0.20, -0.15, -0.10],
@@ -128,7 +117,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'Bass Mono Focus.json': {
     'threshold': -30.0,
     'ratio': 1.5,
-    'timeconstant': 0.20,
     'granularity': 1,
     'tfresolution': 1,
     'gains': [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
@@ -137,7 +125,6 @@ const Map<String, Map<String, dynamic>> _factoryCompContracts = {
   'All Effects Off.json': {
     'threshold': -30.0,
     'ratio': 1.0,
-    'timeconstant': 0.20,
     'granularity': 1,
     'tfresolution': 1,
     'gains': [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -226,7 +213,6 @@ void main() {
           expect(comp.containsKey('algorithm'), isFalse, reason: name);
           expect(comp['threshold'], expected['threshold'], reason: name);
           expect(comp['ratio'], expected['ratio'], reason: name);
-          expect(comp['timeconstant'], expected['timeconstant'], reason: name);
           expect(comp['granularity'], expected['granularity'], reason: name);
           expect(comp['tfresolution'], expected['tfresolution'], reason: name);
           expect(comp['enable'], isFalse, reason: name);

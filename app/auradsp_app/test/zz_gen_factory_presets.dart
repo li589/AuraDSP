@@ -70,9 +70,8 @@ Map<String, dynamic> _compOverride({
   return <String, dynamic>{
     'threshold': threshold,
     'ratio': ratio,
-    'timeconstant': timeconstant,
-    // P1c：旧 timeconstant 语义已拆为 attack/release；出厂预设必须同步，
-    // 否则深合并基线会带入默认 0.14，覆盖掉各预设的 0.12/0.22/0.30 等。
+    // 2026-12-21：comp.timeconstant 已从 App 参数面退役，不再写出该键；
+    // 旧单值仅作为出厂预设成对 attack/release 的来源（P1c 语义保留）。
     'attack': timeconstant,
     'release': timeconstant,
     'granularity': granularity,

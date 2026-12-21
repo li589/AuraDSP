@@ -478,7 +478,6 @@ extension StateSession on AppModel {
         setInt('comp.band${b + 1}.solo', compBandSolos[b] ? 1 : 0);
         setInt('comp.band${b + 1}.mute', compBandMutes[b] ? 1 : 0);
       }
-      setFloat(ParamId.compTimeconstant, compTimeconstant);
       setInt(ParamId.compGranularity, compGranularity);
       setInt(ParamId.compTfresolution, compTfresolution);
       for (var i = 0; i < 7; i++) {

@@ -192,14 +192,12 @@ object SystemFxBridge {
         val ratio = SystemFxSanitize.finiteOr(
             (params["compRatio"] as? Number)?.toDouble(), 4.0).toFloat()
         // RV18-APP-02：knee/attack/release 真消费（Dart 侧秒→ms）。
-        // release 缺失时回退旧 timeconstant；mix/scHpf DP 无对应
-        // 能力，Dart 快照已显式豁免，不在此假装消费。
+        // 2026-12-21：comp.timeconstant 已从 App 参数面退役，release 缺失时
+        // 固定回退 0.14s；mix/scHpf DP 无对应能力，Dart 快照已显式豁免。
         val attackMs = SystemFxSanitize.finiteOr(
             (params["compAttack"] as? Number)?.toDouble(), 0.02) * 1000.0
         val releaseMs = SystemFxSanitize.finiteOr(
-            (params["compRelease"] as? Number)?.toDouble(),
-            SystemFxSanitize.finiteOr(
-                (params["compTimeconstant"] as? Number)?.toDouble(), 0.14)) * 1000.0
+            (params["compRelease"] as? Number)?.toDouble(), 0.14) * 1000.0
         val kneeDb = SystemFxSanitize.finiteOr(
             (params["compKnee"] as? Number)?.toDouble(), 0.0).toFloat()
             .coerceIn(0f, 18f)

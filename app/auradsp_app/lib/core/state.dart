@@ -1136,7 +1136,6 @@ class AppModel extends ChangeNotifier {
 
   // 动态压限器（Compander）
   bool compOn = false;
-  double compTimeconstant = 0.14;
   int compGranularity = 1;
   int compTfresolution = 1;
   double compThreshold = ParamDefaults.compThreshold;

@@ -892,15 +892,6 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
-  void setCompTimeconstant(double v) {
-    // 引擎表 0.02..0.5s；旧实现无 clamp，UI/预设给 0.01 或 1.0 会被引擎
-    // 拒收再回读回弹（块自己变 + 通知弹窗）。2026-10-18 补钳。
-    compTimeconstant = v.clamp(0.02, 0.5);
-    setFloat(ParamId.compTimeconstant, compTimeconstant);
-    _notifyUi();
-    scheduleAutoSave();
-  }
-
   void setCompGranularity(int v) {
     compGranularity = v;
     setInt(ParamId.compGranularity, v);

@@ -4001,9 +4001,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Smooths out loud peaks and lifts subtle details for a cohesive sound. The right meter displays real-time gain reduction (GR).';
 
   @override
-  String get compTimeconstant => 'Response / Recovery Time';
-
-  @override
   String get compExpert => 'Expert / Engine analysis';
 
   @override

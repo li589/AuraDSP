@@ -3848,9 +3848,6 @@ class AppLocalizationsJa extends AppLocalizations {
       '突発的な大音量を抑え、微弱な音のディテールを持ち上げて音圧を均一化します。右側のメーターはリアルタイムのゲインリダクション（GR）を表示します。';
 
   @override
-  String get compTimeconstant => '応答/回復時間';
-
-  @override
   String get compExpert => 'Expert / エンジン解析';
 
   @override

@@ -1619,7 +1619,6 @@
   "chainVstHint": "Mount multiple slots in parallel; set each plugin's insert stage and order on the global chain below.",
   "compTitle": "Dynamic Compressor",
   "compHint": "Smooths out loud peaks and lifts subtle details for a cohesive sound. The right meter displays real-time gain reduction (GR).",
-  "compTimeconstant": "Response / Recovery Time",
   "compExpert": "Expert / Engine analysis",
   "compQuickHint": "Threshold sets where compression starts, Ratio sets how hard it compresses, and Response sets how fast it recovers.",
   "compGranularity": "Granularity",

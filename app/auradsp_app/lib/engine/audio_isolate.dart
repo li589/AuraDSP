@@ -1822,8 +1822,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iFvDa = idp('freeverb.damp'),
                 iFvW = idp('freeverb.wet'),
                 iFvDr = idp('freeverb.dry');
-            final iCpE = idp(ParamId.compEnable),
-                iCpT = idp(ParamId.compTimeconstant);
+            final iCpE = idp(ParamId.compEnable);
             final iCpG = idp(ParamId.compGranularity),
                 iCpR = idp(ParamId.compTfresolution);
             final iCpTh = idp(ParamId.compThreshold),
@@ -2098,7 +2097,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                     0.35, // 兜底必须=ParamDefaults.fvWet（UI 为真，原 0.3）
                 'fvDry': rdFloat(iFvDr) ?? 1.0,
                 'compEnable': rdInt(iCpE) ?? 0,
-                'compTimeconstant': rdFloat(iCpT) ?? 0.14,
                 'compGranularity': rdInt(iCpG) ?? 1,
                 'compTfresolution': rdInt(iCpR) ?? 1,
                 'compThreshold': rdFloat(iCpTh) ?? -18.0,

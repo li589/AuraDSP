@@ -924,10 +924,6 @@ extension StateCore on AppModel {
           compOn = v != 0;
           break;
         }
-        if (id == ParamId.compTimeconstant) {
-          compTimeconstant = v;
-          break;
-        }
         if (id == ParamId.compGranularity) {
           compGranularity = v.toInt();
           break;

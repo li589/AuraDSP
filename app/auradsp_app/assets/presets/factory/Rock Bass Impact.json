@@ -312,7 +312,6 @@
       "band7.enable": true,
       "band7.solo": false,
       "band7.mute": false,
-      "timeconstant": 0.22,
       "granularity": 1,
       "tfresolution": 1,
       "autoGain": false,

@@ -7081,12 +7081,6 @@ abstract class AppLocalizations {
   /// **'平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。'**
   String get compHint;
 
-  /// No description provided for @compTimeconstant.
-  ///
-  /// In zh, this message translates to:
-  /// **'响应/恢复时间'**
-  String get compTimeconstant;
-
   /// No description provided for @compExpert.
   ///
   /// In zh, this message translates to:
