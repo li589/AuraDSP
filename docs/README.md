@@ -43,6 +43,9 @@
 | [ADR-011](adr/ADR-011-no-shared-mutable-dsp-state.md) | **控制线程与 RT 线程不得共享可变 DSP 状态**：三选一 —— 影子槽 + 原子发布 / 请求位 + RT 消费 / 同持 `jdsp_lock`；落地 L-01/L-02/L-03（逐声道池双槽化 + 拓扑重置请求位 + arbmag 主卷积加锁） | 已接受 |
 | [ADR-012](adr/ADR-012-linux-platform-rulings-and-branch-policy.md) | **Linux 平台三项产品语义裁定 + 分支策略**：D-5 Linux 音频后端**追求功能对等**（`system`/`virtual`/`driver` 三模式齐备，全部落在 PulseAudio 栈上，不需自研内核模块）、D-6 音频栈**PulseAudio simple API 优先**（ALSA 留二期）、D-7 首期**只做插件消费者 + 隐藏 Linux 插件目录 UI**；分支策略 `feature/linux → dev → main`（单向，`main` 合并由 `dev` 决定） | 已接受（二期已于 2026-11-02 落地：ALSA 专家模式 + 插件宿主全量对等，见 10-架构/Linux二期大项评估与插件宿主实施方案） |
 | [ADR-013](adr/ADR-013-vst2-support-and-clean-room-header.md) | **VST2 支持与净室头文件合规**：以 Xaymar BSD-3-Clause 净室 `vst.h` 为唯一编译源、退役仓库内非净室 LSP 头；64 位进程内 / 32 位 `plugin_host_x86`；32 位回调必须用 `intptr_t` 自定义签名；本期仅 Windows（Linux 侧 VST2 已于 2026-11-04 跟进落地） | 已接受 |
+| [ADR-014](adr/ADR-014-three-paradigms-and-asio-cross-process-contract.md) | **三范式划分与 ASIO 跨进程三线契约**（修订 ADR-009 的范式划分） | 已接受（owner 裁定 2026-11-20；S1–S5 实施完成 2026-11-21） |
+| [ADR-015](adr/ADR-015-default-chain-flat-when-all-effects-off.md) | **全部效果关闭时，默认 2ch 链必须平直**；出厂默认保持带限幅器 | 已接受（2026-12-11，业主裁定） |
+| [ADR-016](adr/ADR-016-equalizerapo-import-policy-and-multichannel.md) | **EqualizerAPO 导入**：`Device:` / `Include:` / `Copy:` 由用户三选一（丢弃之后 / 丢弃作用域 / 无视限定词）；多声道配置直接转换多声道脚本（`liveprog.mc`）；数值越界拒收并弹出提示；超限行行内着色（单独立项 APO-IMP-1） | 已接受（2026-12-21，业主裁定） |
 
 > ADR-005 为预留号，留给「插件桥进程化」（见 ADR-004 §回退条件）。
 
@@ -62,6 +65,7 @@
 - [APP-架构与设计方案.md](10-架构/APP-架构与设计方案.md) — APP 架构与 UI 设计规范（`theme.dart` 的 §7 主题依据）
 - [APP-插件与信号图扩展规划.md](10-架构/APP-插件与信号图扩展规划.md) — 五方向扩展规划（插件宿主 / Liveprog / 信号图 / 卷积 / 效果细化），含里程碑与风险登记
 - [UI-六页架构与M3.5重排序方案.md](10-架构/UI-六页架构与M3.5重排序方案.md) — 六页信息架构、效果页重设计、**M3.5 真重排序**方案与实施状态
+- [EqualizerAPO导入健壮性与多声道转换方案-2026-12-21.md](10-架构/EqualizerAPO导入健壮性与多声道转换方案-2026-12-21.md) — **单独立项 APO-IMP-1（2026-12-21 owner 裁定）**：`Device:` / `Include:` / `Copy:` 不受支持时由用户在导入界面三选一（丢弃之后内容 / 丢弃作用域内容 / 无视限定词）；多声道配置直接转换多声道脚本（`liveprog.mc` 级）；数值越界拒收该行并弹提示；超限行行内颜色标注。现状核实行号、num_ch 门控映射表与 S1–S6 分段计划——见 ADR-016
 - [UI与音频效果深度重构与体验优化方案.md](10-架构/UI与音频效果深度重构与体验优化方案.md) — 空间混响统一、交互式 EQ、组件级微型延迟、低音重构、电子管卡片
 - [窄屏适配研究与立项-2026-11-20.md](10-架构/窄屏适配研究与立项-2026-11-20.md) — 两端统一（桌面窄窗口 + Android 竖屏）的 UI 形态立项：风险清单（带证据）、断点矩阵、P0–P4 计划；Q1–Q4 已裁定（底栏动画 / 最小 360 / 宽度与输入拆分 / 只做 UI），P0–P3 已落地（外壳/底栏/输入能力/浮层约束/页内降级，六页 360 与 480 零溢出），R7 触控目标与 P4 视觉基线待续
 - [外置参数持久化记忆与预设系统v2方案.md](10-架构/外置参数持久化记忆与预设系统v2方案.md) — `config.json` + 会话记忆 + 预设 schema v2（`*.aurapreset.json`）；五阶段已落地，**语义权威已于 2026-10-17 移交《全链路数据驱动预设与参数系统架构方案》（§3.10），勿引旧口径**
