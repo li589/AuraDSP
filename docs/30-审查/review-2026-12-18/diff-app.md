@@ -32,7 +32,7 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 
 ### RV18-APP-02 Android systemFx 新 comp 参数只进签名、DP 桥不消费
 - 位置：`lib/core/state/state_audio_android.dart:128-135,888-897`；`SystemFxBridge.kt:190-214`
-- 证据：快照/签名新增 knee/mix/attack/release/scHpf，Kotlin 仍只读 threshold/ratio/timeconstant，attack 硬编码 20ms、knee 6dB。
+- 证据：快照/签名新增 knee/mix/attack/release/scHpf，Kotlin 仍只读 threshold/ratio/timeconstant，attack 硬编码 20ms、knee 6dB。（2026-12-21：compTimeconstant 已从签名/快照退役，Kotlin release 缺失固定回退 0.14s，见 `21f5bafb`）
 - 影响：systemFx 下改这些参数触发同步却不改变处理，UI 与系统处理静默分叉。
 - 建议：桥改读新参数；无对应能力的 mix/scHpf 显式豁免并说明；加 Dart→Kotlin 契约测试。
 
