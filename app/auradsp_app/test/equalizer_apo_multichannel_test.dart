@@ -161,6 +161,14 @@ Preamp: -3 dB
       expect(rl, contains('gain_rl4 = 10 ^ (rl4_preamp_db / 20);'));
       expect(rl, contains('spl6 *= gain_rl8;'));
       expect(rl, contains('spl2 *= gain_rl4;'));
+      // 有滤波器时走另一条定义分支（instances 非空），同样不能漏 rl4。
+      final filtered = _gen('''
+Channel: RL
+Preamp: -3 dB
+Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41
+''');
+      expect(filtered, contains('gain_rl4 = 10 ^ (rl4_preamp_db / 20);'));
+      expect(filtered, contains('spl2 *= gain_rl4;'));
       for (final suffix in ['rl8', 'rl4']) {
         final used = RegExp('gain_$suffix').allMatches(rl).length;
         expect(used, greaterThanOrEqualTo(2),
