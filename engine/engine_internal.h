@@ -426,7 +426,6 @@ struct Params {
     std::atomic<int32_t>  comp_band_enable[7]{};
     std::atomic<int32_t>  comp_band_solo[7]{};
     std::atomic<int32_t>  comp_band_mute[7]{};
-    std::atomic<float>    comp_timeconstant{0.14f};  /* 秒 [0.02, 0.5] */
     std::atomic<int32_t>  comp_granularity{1};       /* [0, 4] 频带颗粒度 */
     std::atomic<int32_t>  comp_tfresolution{1};      /* [0, 3] 时频模式: 1=标准, 3=Gammatone零延迟 */
     std::atomic<float>    comp_freq[7];              /* 7频段频率(Hz) [20, 20000] */

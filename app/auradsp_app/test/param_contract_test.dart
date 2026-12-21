@@ -180,10 +180,9 @@ const Set<String> kEngineOnlyIds = {
   'channels.mode',
   'channels.upmix_fill',
   // ---- comp：channel_mask（spec id = comp.channels；freq/gain 14 动态段已注册进 comp section） ----
+  // comp.timeconstant 已于 2026-12-21 彻底退役：App 面无该参数、引擎行已删，
+  // 清单槽 11 改为 retired 占位（APO 布局不移动）。
   'comp.channel_mask',
-  // 2026-12-21：App 参数面已退役（无 UI/无下发/无回读）；引擎行暂留为
-  // APO 数值槽 11，待「显式槽位清单 + 退役占位」机制落地后一并退役。
-  'comp.timeconstant',
   // ASIO 专用紧凑段通道（无 UI）；标准 49 槽仍存在。
   'comp.bandpack',
   // ---- convolver：卷积 IR 查询/清空（副作用指令） ----

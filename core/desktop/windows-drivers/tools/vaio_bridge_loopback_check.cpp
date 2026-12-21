@@ -92,7 +92,7 @@ static const ParamStep kG3[] = {
     {"post.gain.c3",1,0.0},{"post.gain.c4",1,0.0},{"post.gain.c5",1,0.0},
     {"post.gain.c6",1,0.0},{"post.gain.c7",1,0.0},
     {"comp.enable",0,0},{"comp.threshold",1,-18.0},{"comp.ratio",1,4.0},
-    {"comp.timeconstant",1,0.14},{"comp.granularity",0,1},{"comp.tfresolution",0,1},
+    {"comp.granularity",0,1},{"comp.tfresolution",0,1},
     {"freeverb.decay",1,0.5},{"freeverb.damp",1,0.5},{"freeverb.wet",1,0.35},
     {"freeverb.dry",1,1.0},{"freeverb.roomsize",1,1.2},{"freeverb.width",1,1.0},
     {"reverb.predelay",1,0.0},{"reverb.lfe",0,0},{"reverb.preset",0,-1},

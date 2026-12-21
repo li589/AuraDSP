@@ -1272,7 +1272,6 @@ void test_compressor_commit_retry() {
     h->p.comp_enable.store(1, std::memory_order_relaxed);
     h->p.comp_threshold.store(-12.0f, std::memory_order_relaxed);
     h->p.comp_ratio.store(8.0f, std::memory_order_relaxed);
-    h->p.comp_timeconstant.store(0.14f, std::memory_order_relaxed);
     h->p.comp_granularity.store(1, std::memory_order_relaxed);
     h->p.comp_tfresolution.store(3, std::memory_order_relaxed);
 

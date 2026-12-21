@@ -104,7 +104,9 @@ def run_sine(freq, amp, blocks=40, handle=None):
 
 # 0. 回读
 check('enable set/get', set_i('comp.enable', 1) == 0 and get_i('comp.enable') == (0, 1))
-check('timeconstant set/get', set_f('comp.timeconstant', 0.14) == 0 and abs(get_f('comp.timeconstant')[1] - 0.14) < 1e-6)
+# 2026-12-21：comp.timeconstant 已退役（引擎行删除）；set/get 必须拒绝。
+check('timeconstant retired (set rejected)',
+      set_f('comp.timeconstant', 0.14) != 0)
 check('granularity set/get+clamp',
       set_i('comp.granularity', 2) == 0 and get_i('comp.granularity') == (0, 2) and
       set_i('comp.granularity', 99) == 0 and get_i('comp.granularity') == (0, 4) and

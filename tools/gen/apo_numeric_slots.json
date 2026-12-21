@@ -13,7 +13,7 @@
     {"slot": 8, "id": "tube.channel_mask", "type": "int32", "state": "active"},
     {"slot": 9, "id": "tube.oversample", "type": "bool", "state": "active"},
     {"slot": 10, "id": "comp.enable", "type": "bool", "state": "active"},
-    {"slot": 11, "id": "comp.timeconstant", "type": "float", "state": "active"},
+{"slot": 11, "id": "comp.timeconstant", "type": "float", "state": "retired"},
     {"slot": 12, "id": "comp.granularity", "type": "int32", "state": "active"},
     {"slot": 13, "id": "comp.tfresolution", "type": "int32", "state": "active"},
     {"slot": 14, "id": "comp.freq1", "type": "float", "state": "active"},

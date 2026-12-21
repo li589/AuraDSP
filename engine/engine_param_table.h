@@ -1748,7 +1748,6 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.band7.solo", comp_band_solo[6], hook_comp_update),
     PARAM_BOOL("comp.band7.mute", comp_band_mute[6], hook_comp_update),
     PARAM_CUSTOM_SET_ONLY("comp.bandpack", set_comp_bandpack),
-    PARAM_FLOAT("comp.timeconstant", comp_timeconstant, 0.02f, 0.5f, hook_comp_update),
     PARAM_INT("comp.granularity", comp_granularity, 0, 4, hook_comp_update),
     PARAM_INT("comp.tfresolution", comp_tfresolution, 0, 3, hook_comp_update),
     PARAM_FLOAT("comp.freq1", comp_freq[0], 20.0f, 20000.0f, hook_comp_update),

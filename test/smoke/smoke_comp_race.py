@@ -13,7 +13,7 @@ comp.gain 滑块（11:58:25-27 三条 setParam 后 0.8s 内崩溃），与用户
 本测试以多线程复刻该时序（ctypes 外部调用释放 GIL，各线程真实并发）：
   - 「UI 线程 A」：高频 auradsp_set_param(comp.gain1..7) 与 comp.threshold/
     comp.ratio 模拟拖滑块；
-  - 「UI 线程 B」：comp.timeconstant/granularity/tfresolution + enable
+  - 「UI 线程 B」：comp.granularity/tfresolution + enable
     开关（结构变更 → FFTCompanderInit 全量重算路径）；
   - 「RT 线程」：连续 auradsp_process 灌入固定缓冲，抽样扫描输出有限性。
 两侧 C 段占比越高竞争窗口命中率越高（Python 侧已极致精简：缓冲预分配、
@@ -155,21 +155,19 @@ def ui_thread_a():
 
 
 def ui_thread_b():
-    """模拟 UI 线程调结构参数：timeconstant/granularity/tfresolution +
+    """模拟 UI 线程调结构参数：granularity/tfresolution +
     enable 开关（CompressorEnable 的 compForceRefresh / Disable 路径）。"""
     cells = []
-    for name in ('comp.timeconstant', 'comp.granularity', 'comp.tfresolution'):
-        c = i32(0) if name != 'comp.timeconstant' else f32(0.1)
+    for name in ('comp.granularity', 'comp.tfresolution'):
+        c = i32(0)
         cells.append((name.encode(), c, ctypes.byref(c)))
     en = i32(1)
     en_ref = ctypes.byref(en)
     n = 0
     t0 = time.perf_counter()
     while time.perf_counter() - t0 < UI_SECONDS:
-        # timeconstant 0.02..0.5
-        cells[0][1].value = 0.02 + 0.48 * ((n * 61) % 100) / 100.0
-        cells[1][1].value = n % 5
-        cells[2][1].value = (n // 5) % 4
+        cells[0][1].value = n % 5
+        cells[1][1].value = (n // 5) % 4
         for name, c, ref in cells:
             rc = dll.auradsp_set_param(h, name, ref, 4)
             if rc != 0:

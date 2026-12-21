@@ -792,7 +792,7 @@ void apply_comp(auradsp_handle h) {
         /* 仅在初次启用或挂起全量刷新（如采样率变更）时触发 forceRefresh；
          * 正常调参（阈值/增益/频率变动）走影子更新增益曲线，不触发 FFTCompanderInit
          * 重置环形缓冲区，杜绝拖动滑块时音频断续。
-         * 若 granularity/tfresolution/timeconstant 变更，CompressorCommit 内部
+         * 若 granularity/tfresolution 变更，CompressorCommit 内部
          * initWillRun 仍会自动识别并安全重建。 */
         /* ENG-1（P-070）：频段表必须按消费路径的采样率构建——离散 MC 在
          * 设备率上直跑 compander（comp_process_mc），立体声经 ASRC 跑在
