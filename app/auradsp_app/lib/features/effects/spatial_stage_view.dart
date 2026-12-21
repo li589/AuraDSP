@@ -149,6 +149,8 @@ class _SpatialStageViewState extends State<_SpatialStageView>
       final mode = widget.channelsMode == 0
           ? l.channelsMatrix
           : l.channelsDiscrete;
+      // APP-20（2026-12-21）：矩阵路径折叠成 L/R，作用于折叠后的 L/R（与卡
+      // 提示 spatialHintMatrixPath 一致），只有离散模式才是仅 FL/FR。
       path = widget.channelsMode == 1
           ? '$mode · $layoutLabel · ${l.fxSpatialOnlyFront}'
           : '$mode · $layoutLabel';
@@ -156,7 +158,9 @@ class _SpatialStageViewState extends State<_SpatialStageView>
       final mode = widget.channelsMode == 0
           ? l.channelsMatrix
           : l.channelsDiscrete;
-      path = '$mode · $layoutLabel · ${l.fxSpatialOnlyFront}';
+      path = widget.channelsMode == 0
+          ? '$mode · $layoutLabel'
+          : '$mode · $layoutLabel · ${l.fxSpatialOnlyFront}';
     } else {
       path = '';
     }
@@ -279,7 +283,10 @@ class _SpatialStagePainter extends CustomPainter {
             .copyWith(fontWeight: FontWeight.w600),
       ),
       textDirection: TextDirection.ltr,
-    )..layout();
+      maxLines: 1,
+      ellipsis: '…',
+      // APP-20（2026-12-21）：标题不限宽会顶出舞台（与 path 行不同源）。
+    )..layout(maxWidth: w - 24.0);
     titleTp.paint(canvas, const Offset(12.0, 8.0));
 
     if (hasPath) {
@@ -418,9 +425,12 @@ class _SpatialStagePainter extends CustomPainter {
       );
       final sx = cx + soundstageR * proj.x;
       final sy = cy + soundstageR * proj.y;
+      // APP-20（2026-12-21）：C 源独立色（此前与环绕同色，中置难辨）。
       final col = s.kind == SpatialStageKind.front
           ? palette.accent
-          : palette.accent2;
+          : s.kind == SpatialStageKind.center
+              ? palette.warning
+              : palette.accent2;
       final inScope =
           !frontOnly || s.label == 'FL' || s.label == 'FR';
 

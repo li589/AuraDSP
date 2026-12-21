@@ -102,6 +102,10 @@ class ParamSwitch extends StatelessWidget {
   /// UX-FX-19：读屏标签（调用方有本地化名称时传入）。
   final String? label;
 
+  /// L-37（2026-12-21）：显示值覆盖——参数处于不生效状态时显示为关
+  ///（底层值保留，条件恢复即恢复显示）；null 时显示模型实值。
+  final bool? displayValue;
+
   const ParamSwitch({
     super.key,
     required this.param,
@@ -109,11 +113,12 @@ class ParamSwitch extends StatelessWidget {
     this.enabled,
     this.onChanged,
     this.label,
+    this.displayValue,
   });
 
   @override
   Widget build(BuildContext context) {
-    final val = model.getParam(param);
+    final bool val = displayValue ?? model.getParam(param);
     // 系统全局模式（session 0 DP）：不可映射的卡片开关置灰并显示为关，
     // 底层状态不丢（切回其他模式即恢复原值）。
     final sfxBlocked =
@@ -163,12 +168,14 @@ class _FxParamSwitchRow extends StatelessWidget {
   final String label;
   final String? infoMessage;
   final bool? enabled;
+  final bool? displayValue;
   const _FxParamSwitchRow({
     required this.param,
     required this.model,
     required this.label,
     this.infoMessage,
     this.enabled,
+    this.displayValue,
   });
 
   @override
@@ -205,7 +212,11 @@ class _FxParamSwitchRow extends StatelessWidget {
           ),
         ),
         ParamSwitch(
-            param: param, model: model, enabled: enabled, label: label),
+            param: param,
+            model: model,
+            enabled: enabled,
+            label: label,
+            displayValue: displayValue),
       ],
     );
   }

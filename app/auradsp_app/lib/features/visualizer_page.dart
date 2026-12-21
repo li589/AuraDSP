@@ -104,6 +104,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     super.initState();
     // 页面保活在 IndexedStack 中：切到其它页时兜底复位，避免整应用停留在沉浸态。
     widget.model.visiblePage.addListener(_onVisiblePageChanged);
+    _menuOpen.addListener(_updateInnerBack);
     _playing.value = widget.model.liveSpectrum;
     widget.model.addListener(_onModelChanged);
     final cfg = widget.model.visualizerConfig.value;
@@ -125,7 +126,12 @@ class _VisualizerPageState extends State<VisualizerPage> {
     widget.model.removeListener(_onModelChanged);
     widget.model.visualizerConfig.removeListener(_onVisualizerConfigChanged);
     _playing.dispose();
+    _menuOpen.removeListener(_updateInnerBack);
     _menuOpen.dispose();
+    // M-14：页面销毁后不得再声称「有内层可退」——否则外壳永久不接管返回键。
+    if (widget.model.visualizerInnerBack.value) {
+      widget.model.visualizerInnerBack.value = false;
+    }
     if (_displayMode == VisualizerDisplayMode.immersive) {
       widget.model.visualizerImmersive.value = false;
       _queueSystemFullscreen(false);
@@ -164,6 +170,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
       _mediaSync.startAutoSync();
       // 回到页面时恢复键盘焦点，F11 / Esc 立即可用
       _focusNode.requestFocus();
+      _updateInnerBack();
       return;
     }
     // 离开页面时保持后台媒体与时间轴追踪不中断，以便随时切回时已同步进度
@@ -174,6 +181,19 @@ class _VisualizerPageState extends State<VisualizerPage> {
       setState(() => _drawerOpen = false);
     }
     _menuOpen.value = false;
+    _updateInnerBack();
+  }
+
+  /// M-14（2026-12-21）：把「本页当前是否仍有内层可退」暴露给外壳的
+  /// PopScope。同根路由上两个 PopScope 会一起收到 didPop=false 回调，
+  /// 外壳必须先看这里再决定是否接管（抽屉/菜单/显示档已由本页消费）。
+  void _updateInnerBack() {
+    final owns = widget.model.visiblePage.value == AppPage.visualizer &&
+        (_drawerOpen ||
+            _menuOpen.value ||
+            _displayMode != VisualizerDisplayMode.restore);
+    final notifier = widget.model.visualizerInnerBack;
+    if (notifier.value != owns) notifier.value = owns;
   }
 
   /// 应用一个 MilkDrop 预设（原内联 lambda 抽出，供点击与上/下切换共用）。
@@ -434,7 +454,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     }
   }
 
-  /// 打开单个 Winamp MilkDrop 预设文件 (.milk)
+  /// 打开单个 Winamp MilkDrop 预设文件（.milk / .milkdrop）。
   Future<void> _pickMilkdropPreset() async {
     final generation = ++_milkdropPickGeneration;
     final l = l10nOf(context);
@@ -442,7 +462,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
       context,
       title: l.visualizerPickMilkdropFile,
       prompt: l.visualizerPickMilkdropFile,
-      allowedExtensions: const ['milk'],
+      // APP2-160①（2026-12-20）：扫描器一直认 .milkdrop（MilkdropLibrary.extensions），
+      // 单文件选择器却只放行 .milk——与库扫描同源，避免再漂移。
+      allowedExtensions: const ['milk', 'milkdrop'],
       memorySlot: PathMemory.slotMilkdropPreset,
       confirmLabel: l.visualizerOpenPresetAction,
     );
@@ -542,6 +564,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
       widget.model.visualizerImmersive.value = isImmersive;
       _queueSystemFullscreen(isImmersive);
     }
+    _updateInnerBack();
   }
 
   void _cycleDisplayMode() {
@@ -578,10 +601,12 @@ class _VisualizerPageState extends State<VisualizerPage> {
   void _openDrawer() {
     _focusNode.requestFocus();
     setState(() => _drawerOpen = true);
+    _updateInnerBack();
   }
 
   void _closeDrawer() {
     setState(() => _drawerOpen = false);
+    _updateInnerBack();
   }
 
   void _handleKeyEvent(KeyEvent event) {
@@ -825,6 +850,8 @@ class _VisualizerPageState extends State<VisualizerPage> {
                 _displayMode == VisualizerDisplayMode.restore),
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
+          // M-14：不在前台（IndexedStack 保活）时不消费别页的返回。
+          if (widget.model.visiblePage.value != AppPage.visualizer) return;
           if (_drawerOpen) {
             _closeDrawer();
           } else if (_menuOpen.value) {

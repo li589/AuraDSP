@@ -31,11 +31,13 @@ import '../core/notice.dart';
 import '../core/state.dart';
 import '../core/theme.dart';
 import '../platform/adapters.dart';
+import '../platform/platform_profile.dart';
 import '../core/ui_helpers.dart';
 import '../engine/auradsp_ffi.dart' show kVizChannelMax;
 import '../l10n/gen/app_localizations.dart';
 import 'chrome.dart';
 import 'effects/compressor_ui_contract.dart';
+import 'effects/dyneq_curve.dart';
 import 'interactive_eq.dart';
 import 'widgets.dart';
 
@@ -203,6 +205,7 @@ class EffectsPage extends StatelessWidget {
     return PageScaffold(
       eyebrow: l.pageEffectsEyebrow,
       title: l.pageEffectsTitle,
+      pageId: 'effects',
       trailing: ListenableBuilder(
         listenable: model,
         builder: (_, _) => SizedBox(

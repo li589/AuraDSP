@@ -59,8 +59,7 @@ class _CompressorCardState extends State<_CompressorCard> {
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
-    final supportsMultiband =
-        defaultTargetPlatform != TargetPlatform.android;
+    final supportsMultiband = !PlatformProfile.uiIsAndroid;
     final mb = model.compMultiband && supportsMultiband;
     final band = _selectedBand.clamp(0, 6);
 
@@ -86,7 +85,13 @@ class _CompressorCardState extends State<_CompressorCard> {
         children: [
           Row(
             children: [
-              Text(l.compMode, style: labelOf(p, color: p.text)),
+              // APP-14（2026-12-21）：ja 窄屏模式行溢出——标题可收缩省略。
+              Flexible(
+                child: Text(l.compMode,
+                    style: labelOf(p, color: p.text),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+              ),
               const SizedBox(width: AuraSpace.xxs),
               InfoBadge(
                 key: const ValueKey('compModeInfo'),
@@ -95,15 +100,23 @@ class _CompressorCardState extends State<_CompressorCard> {
                     : '${l.compModeHint}\n${l.compMultibandUnsupported}',
               ),
               const Spacer(),
-              SegmentedButton<bool>(
+              // APP-13（2026-12-21）：新控件套 AuraTouchTarget——触屏命中盒抬到
+              // 44（指针环境仍 24），不再绕过 R7 触控目标规范。
+              AuraTouchTarget(
+                child: SegmentedButton<bool>(
                 key: const ValueKey('compModeSelector'),
                 style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: context.usesTouchInput
+                      ? VisualDensity.standard
+                      : VisualDensity.compact,
+                  tapTargetSize: context.usesTouchInput
+                      ? MaterialTapTargetSize.padded
+                      : MaterialTapTargetSize.shrinkWrap,
                   padding: WidgetStateProperty.all(
                     const EdgeInsets.symmetric(horizontal: 8),
                   ),
-                  minimumSize: WidgetStateProperty.all(const Size(0, 24)),
+                  minimumSize: WidgetStateProperty.all(Size(
+                      0, context.usesTouchInput ? AuraTouchTargets.min : 24)),
                   textStyle: WidgetStateProperty.all(
                     const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
@@ -123,6 +136,7 @@ class _CompressorCardState extends State<_CompressorCard> {
                     ? (values) => model.setCompMultiband(values.first)
                     : null,
                 showSelectedIcon: false,
+                ),
               ),
             ],
           ),
@@ -171,6 +185,8 @@ class _CompressorCardState extends State<_CompressorCard> {
             customLabel: l.compScHpf,
             infoMessage: l.compHintScHpf,
             customMin: 0,
+            // L-24（2026-12-21）：数值显示统一为 “0 Hz”——param_schema 的
+            // 默认 formatter 不再拼硬编码英文 “Off”（卡片本就覆盖了它）。
             customFormat: (v) => '${v.round()} Hz',
           ),
           const SizedBox(height: AuraSpace.sm),
@@ -278,15 +294,26 @@ class _CompressorCardState extends State<_CompressorCard> {
           spacing: 4,
           children: [
             for (var b = 0; b < 7; b++)
-              ChoiceChip(
-                key: ValueKey('compBandTab${b + 1}'),
-                label: Text('${b + 1}'),
+              // APP-13（2026-12-21）：补选中语义 + 触屏命中盒 44。
+              Semantics(
+                button: true,
                 selected: _selectedBand == b,
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                labelPadding: EdgeInsets.zero,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                onSelected: (_) => setState(() => _selectedBand = b),
+                child: AuraTouchTarget(
+                  child: ChoiceChip(
+                    key: ValueKey('compBandTab${b + 1}'),
+                    label: Text('${b + 1}'),
+                    selected: _selectedBand == b,
+                    visualDensity: context.usesTouchInput
+                        ? VisualDensity.standard
+                        : VisualDensity.compact,
+                    materialTapTargetSize: context.usesTouchInput
+                        ? MaterialTapTargetSize.padded
+                        : MaterialTapTargetSize.shrinkWrap,
+                    labelPadding: EdgeInsets.zero,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    onSelected: (_) => setState(() => _selectedBand = b),
+                  ),
+                ),
               ),
           ],
         ),
@@ -413,20 +440,32 @@ class _CompressorCardState extends State<_CompressorCard> {
         children: [
           Row(
             children: [
-              Text(
-                l.compChannelRoutingCard,
-                style: labelOf(p, color: p.accent),
+              // APP-14：同上，路由行标题可收缩省略。
+              Flexible(
+                child: Text(
+                  l.compChannelRoutingCard,
+                  style: labelOf(p, color: p.accent),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               const Spacer(),
-              SegmentedButton<int>(
+              // APP-13：同上，触屏命中盒 44。
+              AuraTouchTarget(
+                child: SegmentedButton<int>(
                 key: const ValueKey('compChannelModeSelector'),
                 style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  visualDensity: context.usesTouchInput
+                      ? VisualDensity.standard
+                      : VisualDensity.compact,
+                  tapTargetSize: context.usesTouchInput
+                      ? MaterialTapTargetSize.padded
+                      : MaterialTapTargetSize.shrinkWrap,
                   padding: WidgetStateProperty.all(
                     const EdgeInsets.symmetric(horizontal: 8),
                   ),
-                  minimumSize: WidgetStateProperty.all(const Size(0, 24)),
+                  minimumSize: WidgetStateProperty.all(Size(
+                      0, context.usesTouchInput ? AuraTouchTargets.min : 24)),
                   textStyle: WidgetStateProperty.all(
                     const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
@@ -445,6 +484,7 @@ class _CompressorCardState extends State<_CompressorCard> {
                 onSelectionChanged: (values) =>
                     model.setCompMode(values.first),
                 showSelectedIcon: false,
+                ),
               ),
             ],
           ),
@@ -596,25 +636,32 @@ class _OptionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: 0.22)
-              : p.panel.withValues(alpha: 0.35),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: selected
-                ? p.accent.withValues(alpha: 0.65)
-                : p.hairline.withValues(alpha: 0.45),
+    // APP-13（2026-12-21）：补选中语义 + 触屏命中盒 44（InkWell 在外侧）。
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: AuraTouchTarget(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: selected
+                  ? p.accent.withValues(alpha: 0.22)
+                  : p.panel.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: selected
+                    ? p.accent.withValues(alpha: 0.65)
+                    : p.hairline.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Text(
+              label,
+              style: captionOf(p, color: selected ? p.accent : p.textDim),
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: captionOf(p, color: selected ? p.accent : p.textDim),
         ),
       ),
     );
@@ -932,28 +979,19 @@ class _CompressorPainter extends CustomPainter {
     required this.grDb,
   });
 
-  /// 传输曲线按引擎真实增益律绘制：过阈值后斜率
-  /// = 1 + (1−1/ratio) × DREmult（频带权重带符号）。
+  /// 传输曲线按引擎真实增益律绘制（见 compTransferDb）：过阈值后斜率
+  /// = 1 + (1−1/ratio) × DREmult（频带权重带符号），mix 在线性幅度域混合。
   /// 权重为 0 时曲线退化为 1:1 直线——与引擎“不衰减”的行为一致，
   /// 不再画出并不存在的压缩。
-  double _computeOutput(double x) {
-    final slope = 1.0 + (1.0 - 1.0 / ratio) * bandWeight;
-    final half = knee / 2.0;
-    final y = knee <= 0.0
-        ? (x <= threshold ? x : threshold + (x - threshold) * slope)
-        : (x <= threshold - half
-            ? x
-            : (x >= threshold + half
-                ? threshold + (x - threshold) * slope
-                : x +
-                    (x - (threshold - half)) *
-                        (x - (threshold - half)) /
-                        (2.0 * knee) *
-                        (1.0 - 1.0 / ratio) *
-                        bandWeight));
-    final blended = y * mix + x * (1.0 - mix);
-    return (blended + makeup).clamp(-48.0, 6.0);
-  }
+  double _computeOutput(double x) => compTransferDb(
+        x,
+        threshold: threshold,
+        ratio: ratio,
+        knee: knee,
+        bandWeight: bandWeight,
+        mix: mix,
+        makeup: makeup,
+      ).clamp(-48.0, 6.0);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1026,6 +1064,12 @@ class _CompressorPainter extends CustomPainter {
       Offset(xToPx(0.0), yToPx(0.0)),
       refPaint,
     );
+
+    // APP2-53（2026-12-20）：曲线 / 填充 / 小球限制在绘图区内。y 标度是
+    // −48..0 dBFS，makeup 较大时输出超出 0 dBFS——此前会画出绘图区上沿、
+    // 压到卡片内边距。网格与刻度在 clip 之外画，GR 表（右侧）不受影响。
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(leftPad, topPad, pw, ph));
 
     // 3. Shaded transfer area under curve
     final fillPath = Path();
@@ -1105,6 +1149,7 @@ class _CompressorPainter extends CustomPainter {
       final centerPaint = Paint()..color = Colors.white;
       canvas.drawCircle(Offset(bx, by), 1.3, centerPaint);
     }
+    canvas.restore();
 
     // 7. Divider between plot and GR meter
     final divX = w - meterWidth - 4.0;

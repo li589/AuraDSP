@@ -316,13 +316,19 @@ class _AppShellState extends State<AppShell> {
     // UX-SHELL-32：Android 返回键逐级回退——沉浸先退沉浸、底栏收起先
     // 唤回、非默认页先回默认页，默认页才放行退出。对话框/面板是上层
     // 路由，先于本 PopScope 消费返回，不会双重拦截。
+    // M-14（2026-12-21）：同根路由上可视化页也有 PopScope（抽屉 / 底栏
+    // 菜单 / 显示档）。两侧都会收到 didPop=false 回调，且本回调先跑——
+    // 页面经 m.visualizerInnerBack 声明「仍有内层可退」时外壳不得接管，
+    // 否则抽屉开着也会直接切走。外壳只在页面无可退层级时接管。
     final defaultPage = isMobile ? AppPage.effects : AppPage.home;
     return PopScope(
       canPop: page == defaultPage &&
           !_barHidden &&
-          !m.visualizerImmersive.value,
+          !m.visualizerImmersive.value &&
+          !m.visualizerInnerBack.value,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (m.visualizerInnerBack.value) return; // 页面自己消费这一下
         if (m.visualizerImmersive.value) {
           m.visualizerImmersive.value = false;
         } else if (_barHidden) {

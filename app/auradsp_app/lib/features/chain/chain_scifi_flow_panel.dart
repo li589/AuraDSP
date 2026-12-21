@@ -541,7 +541,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Audio In',
-        desc: '系统音频输入',
+        desc: l.chainFlowDescInput,
         icon: Icons.login_rounded,
         palette: p,
         accentColor: p.accent,
@@ -553,7 +553,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Input Gate',
-        desc: '输入物理门控',
+        desc: l.chainFlowDescInputGate,
         icon: Icons.shield_outlined,
         palette: p,
         isBypassed: false,
@@ -637,7 +637,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Output Gate',
-        desc: '输出物理门控',
+        desc: l.chainFlowDescOutputGate,
         icon: Icons.shield_outlined,
         palette: p,
         isBypassed: false,
@@ -649,7 +649,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Limiter',
-        desc: '1.5ms 前瞻限幅',
+        desc: l.chainFlowDescLimiter,
         icon: Icons.speed_rounded,
         palette: p,
         isBypassed: !widget.model.limiterOn,
@@ -664,7 +664,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     widgets.add(
       _PinnedNode(
         name: 'Audio Out',
-        desc: '后级音频输出',
+        desc: l.chainFlowDescOutput,
         icon: Icons.logout_rounded,
         palette: p,
         accentColor: p.accent,
@@ -755,6 +755,7 @@ class _CoreEffectNode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = l10nOf(context);
     final isEnabled = model.isStageEnabled(id);
     final label = stageLabelOf(l10n, id);
     final cat = stageCategoryLabelOf(context, id);
@@ -808,7 +809,7 @@ class _CoreEffectNode extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            isEnabled ? '活跃' : '旁路',
+            isEnabled ? l.chainFlowActive : l.chainFlowBypass,
             style: monoOf(
               palette,
               size: 8.5,
@@ -841,6 +842,7 @@ class _PluginChipNode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = l10nOf(context);
     final chipColor = isBypassed ? palette.warning : palette.accent2;
 
     return Container(
@@ -898,7 +900,9 @@ class _PluginChipNode extends StatelessWidget {
           ),
           const SizedBox(height: 1),
           Text(
-            isBypassed ? '插槽旁路' : '${latency}spl 延迟',
+            isBypassed
+                ? l.chainFlowSlotBypass
+                : l.chainFlowLatencySpl(latency),
             style: monoOf(
               palette,
               size: 8.5,

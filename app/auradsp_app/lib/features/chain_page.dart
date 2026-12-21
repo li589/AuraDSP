@@ -113,6 +113,7 @@ class ChainPage extends StatelessWidget {
       listenable: model,
       builder: (context, _) => PageScaffold(
         title: l10nOf(context).chainTitle,
+        pageId: 'chain',
         hideHeaderOnCompact: true,
         children: [
           // 1. 卡片一：「最终频响」（EqualizerAPO 风格全流程复合频响测量）

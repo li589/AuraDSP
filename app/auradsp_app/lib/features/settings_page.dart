@@ -124,8 +124,10 @@ class _SettingsPageState extends State<SettingsPage> {
         // 点不动也滚不动；分类栏保留可用（切走再回来盖层仍在）。
         final detachCover = _cat == 1 && model.apoDetachBlocking;
 
-        // 点击模态遮罩关闭设置时直接退出，不再先拦截一次切回音频分类
-        // （PopScope 会同时拦截 barrier tap，导致需要点两次外部才关闭）。
+        // 点击模态遮罩即直接退出设置（不再拦截一次切回音频分类）：
+        // 历史上这里曾有 PopScope 拦截，而它同时拦截了 barrier tap 导致
+        // 需要点两次外部才关闭；拦截已移除，遮罩点击按默认语义直接 pop
+        //（L-21，2026-12-21：删去滞后的 PopScope 提及）。
         return Stack(
           children: [
             PageScaffold(
@@ -136,6 +138,7 @@ class _SettingsPageState extends State<SettingsPage> {
               showTopGuard: false,
               // 去掉“偏好”小字，仅显示页面主标题“设置”
               title: l.pageSettingsTitle,
+              pageId: 'settings.$_cat',
               children: shown,
             ),
             if (detachCover)

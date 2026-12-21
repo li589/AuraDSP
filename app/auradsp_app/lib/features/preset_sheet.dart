@@ -3,8 +3,9 @@
 ///
 /// 行为口径：
 /// - 列表分出厂/用户两组，点击即应用；
-/// - 「当前应用」高亮 = 名字匹配且未偏离：`presetDirty` 时一律不高亮，
-///   即改动后自动取消选中（用户裁定：不显示"已修改"徽标）；
+/// - 「当前应用」高亮 = （名字+阵营）匹配且未偏离：`presetDirty` 时一律不高亮，
+///   即改动后自动取消选中（用户裁定：不显示"已修改"徽标）；面板打开期间
+///   监听 model，身份或脏标记变化即刷新；
 /// - 保存沿用旧卡片的语义（同名覆盖有明示），删除走二次确认。
 library;
 
@@ -23,6 +24,10 @@ Future<void> showPresetSheet(BuildContext context, AppModel model) {
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    // M-15（2026-12-21）：禁用下滑关闭。下滑由 BottomSheet 直接 pop，
+    // 绕过 PopScope 与 _requestClose 的丢弃确认——已输入未保存名字时
+    // 会静默丢失输入。关闭入口统一走关闭按钮 / 把手点击 / 返回键。
+    enableDrag: false,
     // UX-SHELL-27：宽屏限宽居中，不横贯整窗。
     constraints: const BoxConstraints(maxWidth: 560),
     builder: (_) => PresetSheet(model: model),
@@ -49,7 +54,29 @@ class _PresetSheetState extends State<PresetSheet> {
   /// 已确认放弃输入/正在主动关闭时放行 PopScope（UX-SHELL-36）。
   bool _allowClose = false;
 
+  /// 面板监听 model（APP2-24 残余，2026-12-21）：打开期间 presetDirty /
+  /// 活跃预设身份变化（异步恢复、删除后的 forgetActivePresetIf 等）即刷新，
+  /// 不再只靠手动 _reload()。model 通知很密（逐参数 / 频谱 / 表头），只在
+  /// 身份三元组变化时才重建。
+  late bool _seenDirty;
+  late String? _seenName;
+  late bool? _seenFactory;
+
   bool get _hasUnsavedName => _saveNameCtrl.text.trim().isNotEmpty;
+
+  void _onModelChanged() {
+    final m = widget.model;
+    if (m.presetDirty == _seenDirty &&
+        m.activePresetName == _seenName &&
+        m.activePresetIsFactory == _seenFactory) {
+      return;
+    }
+    setState(() {
+      _seenDirty = m.presetDirty;
+      _seenName = m.activePresetName;
+      _seenFactory = m.activePresetIsFactory;
+    });
+  }
 
   void _showFeedback(String text, {bool error = false}) {
     setState(() {
@@ -98,11 +125,17 @@ class _PresetSheetState extends State<PresetSheet> {
   @override
   void initState() {
     super.initState();
+    final m = widget.model;
+    _seenDirty = m.presetDirty;
+    _seenName = m.activePresetName;
+    _seenFactory = m.activePresetIsFactory;
+    m.addListener(_onModelChanged);
     _reload();
   }
 
   @override
   void dispose() {
+    widget.model.removeListener(_onModelChanged);
     _saveNameCtrl.dispose();
     super.dispose();
   }
@@ -180,15 +213,28 @@ class _PresetSheetState extends State<PresetSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // UX-SHELL-36：拖拽把手暗示可下滑关闭。
-          Padding(
-            padding: const EdgeInsets.only(top: AuraSpace.sm),
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: p.hairline,
-                borderRadius: BorderRadius.circular(2),
+          // M-15（2026-12-21）：把手是可视的关闭入口——面板已禁用下滑
+          // 关闭（下滑会绕过丢弃确认），点击把手走 _requestClose。
+          // 命中区高度 32（含上下留白），中心条 36×4。
+          Semantics(
+            button: true,
+            label: l.dlgClose,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _requestClose,
+              child: SizedBox(
+                width: double.infinity,
+                height: 32,
+                child: Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: p.hairline,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -305,7 +351,13 @@ class _PresetSheetState extends State<PresetSheet> {
   }) {
     // [用户裁定 2026-11-30] 改动后自动取消选中：presetDirty 时不高亮任何项，
     // 也不显示"已修改"徽标（保持列表干净）。
-    final selected = !m.presetDirty && m.activePresetName == item.name;
+    // APP2-24 残余（2026-12-21）：高亮按（名字+阵营）。只按名字比较时，
+    // 存量/手工拷入用户目录的同名文件会让出厂/用户两行同时高亮。阵营未知
+    // （旧会话没有该字段）时退回只按名字匹配。
+    final selected = !m.presetDirty &&
+        m.activePresetName == item.name &&
+        (m.activePresetIsFactory == null ||
+            m.activePresetIsFactory == item.isFactory);
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: Material(

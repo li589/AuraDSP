@@ -129,12 +129,13 @@ class _LiveprogShell extends ResourceLibraryShell {
   _LiveprogShell({
     required this.model,
     required this.currentCode,
-    required this.isCodeDirty,
+    required bool isCodeDirty,
     required this.onSelectScript,
     required this.confirmOverwrite,
     required AppLocalizations l10n,
     this.onSavedCurrent,
-  }) : super(
+  }) : _dirtyFlag = <bool>[isCodeDirty],
+       super(
           l: l10n,
           title: l10n.lpLibDialogTitle,
           dirsProvider: () => _dirsFor(model),
@@ -154,7 +155,14 @@ class _LiveprogShell extends ResourceLibraryShell {
 
   final AppModel model;
   final String currentCode;
-  final bool isCodeDirty;
+
+  /// M-25（2026-12-21）：可变状态——「保存当前」成功（onSavedCurrent 回调
+  /// 已把页面基线更新）后置 false，紧接着选别的脚本不再弹放弃确认。
+  /// 用单元素列表承载：本类是 StatelessWidget 子类（@immutable），不能有
+  /// 非 final 字段。
+  final List<bool> _dirtyFlag;
+  bool get isCodeDirty => _dirtyFlag.first;
+  set isCodeDirty(bool v) => _dirtyFlag[0] = v;
   final void Function(String scriptText, String scriptName) onSelectScript;
   final Future<bool> Function(BuildContext, String) confirmOverwrite;
   final VoidCallback? onSavedCurrent;
@@ -278,6 +286,8 @@ class _LiveprogShell extends ResourceLibraryShell {
     final written = LiveprogLibrary.save(fileName, currentCode, targetDir);
     if (written) {
       onSavedCurrent?.call();
+      // M-25：刚保存的当前脚本不再算未保存改动。
+      isCodeDirty = false;
       model.postNotice(l.lpSave);
     } else {
       model.postNotice(l.errIoFailed, level: NoticeLevel.error);

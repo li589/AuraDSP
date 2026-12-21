@@ -72,6 +72,7 @@ class LiveprogPage extends StatefulWidget {
 }
 
 /// 状态胶囊共用体：主文案 + 可选的引擎原文第二行（与主文案不同才展示）。
+/// 第二行必须已经过 [scrubEngineError] 脱敏（调用方负责）。
 Widget _capsuleBody(
   AuraPalette p,
   Color c,
@@ -115,6 +116,12 @@ Widget _capsuleBody(
 
 class _LiveprogPageState extends State<LiveprogPage> {
   final _editorFocus = FocusNode();
+
+  /// M-24（2026-12-21）：全屏编辑器独立焦点节点上提到 State——_gotoLine 之前
+  /// 硬编码 _editorFocus.requestFocus()，在全屏对话框里点行号会把焦点抢回
+  /// 身后的内嵌编辑器；对话框打开后也没有初始焦点。现在按当前槽选节点。
+  final _fullscreenFocus = FocusNode();
+  bool _fullscreenEditorOpen = false;
   final ScrollController _editorScrollCtrl = ScrollController();
   final ScrollController _fullscreenEditorScrollCtrl = ScrollController();
   int _cursorLine = 1, _cursorCol = 1;
@@ -349,6 +356,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _editorScrollCtrl.dispose();
     _fullscreenEditorScrollCtrl.dispose();
     _editorFocus.dispose();
+    _fullscreenFocus.dispose();
     super.dispose();
   }
 
@@ -399,7 +407,9 @@ class _LiveprogPageState extends State<LiveprogPage> {
     final before = text.substring(0, sel.baseOffset.clamp(0, text.length));
     final nl = before.lastIndexOf('\n');
     final line = nl < 0 ? 1 : before.split('\n').length;
-    final col = before.length - (nl < 0 ? 0 : nl);
+    // L-31（2026-12-21）：首行 nl<0 时旧式 col=before.length 是 0 基（开头为 0），
+    // 其余行是 1 基；统一成 1 基（行首 = 1）。
+    final col = before.length - (nl < 0 ? -1 : nl);
     return (line, col);
   }
 
@@ -492,7 +502,8 @@ class _LiveprogPageState extends State<LiveprogPage> {
       offset = nl + 1;
     }
     _code.selection = TextSelection.collapsed(offset: offset);
-    _editorFocus.requestFocus();
+    // M-24：按当前编辑器槽选焦点节点（全屏对话框里不抢身后内嵌编辑器的焦点）。
+    (_fullscreenEditorOpen ? _fullscreenFocus : _editorFocus).requestFocus();
     _scrollEditorToLine(line);
   }
 
@@ -963,7 +974,10 @@ dbg = 0;
   Future<void> _showCompactFullscreenEditor() async {
     // UX-LIB-31：全屏编辑器独立 FocusNode，不与内嵌编辑器抢焦点；
     // 补行号栏与字号缩放，Ln/Col 走 l10n。
-    final fullscreenFocus = FocusNode();
+    // M-24（2026-12-21）：节点上提到 State；打开期间 _gotoLine 选它，
+    // 打开后 TextField autofocus 取得初始焦点。
+    final fullscreenFocus = _fullscreenFocus;
+    _fullscreenEditorOpen = true;
     try {
       await showDialog<void>(
         context: context,
@@ -1088,6 +1102,7 @@ child: TextField(
                                       smartQuotesType: SmartQuotesType.disabled,
                                       controller: _code,
                                       focusNode: fullscreenFocus,
+                                      autofocus: true,
                                       scrollController:
                                           _fullscreenEditorScrollCtrl,
                                       maxLines: null,
@@ -1187,7 +1202,7 @@ child: TextField(
         },
       );
     } finally {
-      fullscreenFocus.dispose();
+      _fullscreenEditorOpen = false;
     }
   }
 
@@ -1272,7 +1287,11 @@ child: TextField(
       };
       final t =
           '${l.lpStatusError}：${mapped ?? (err == null ? '' : localizeEngineError(err, l))}';
-      return _capsuleBody(p, p.error, Icons.error_outline_rounded, t, err: err);
+      // APP2-23（2026-12-20）：原文第二行同样过 scrub——内部配置名（gate.xxx）
+      // 与盘符路径不得直达界面，与通知层（notice_host）口径一致；脱敏后为空
+      // 则不显示第二行。
+      return _capsuleBody(p, p.error, Icons.error_outline_rounded, t,
+          err: err == null ? null : scrubEngineError(err));
     }
 
     if (ok) {
@@ -1680,6 +1699,7 @@ child: TextField(
     return PageScaffold(
       eyebrow: l.lpEyebrowDsp,
       title: l.lpTitleEditor,
+      pageId: 'liveprog',
       hideHeaderOnCompact: true,
       children: [
         // ---- IDE 核心工作区卡片（目标切换 + 顶栏 + 编译提示条 + 编辑器

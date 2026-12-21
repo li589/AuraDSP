@@ -53,6 +53,10 @@ class EqualizerApoDialog extends StatefulWidget {
 
 class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
   late final TextEditingController _inputCtrl;
+  final FocusNode _inputFocus = FocusNode(debugLabel: 'equalizer_apo.input');
+  final GlobalKey _inputKey = GlobalKey(debugLabel: 'equalizer_apo.inputField');
+  // 错误行定位要驱动输入框自己的滚动（见 _revealInputOffset）。
+  final ScrollController _inputScroll = ScrollController();
   Timer? _debounceTimer;
   bool _swapChannels = false;
   bool _invertPolarity = false;
@@ -76,6 +80,8 @@ class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
     _debounceTimer?.cancel();
     _inputCtrl.removeListener(_onInputChanged);
     _inputCtrl.dispose();
+    _inputFocus.dispose();
+    _inputScroll.dispose();
     super.dispose();
   }
 
@@ -124,6 +130,73 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       baseOffset: offset,
       extentOffset: end < 0 ? text.length : end,
     );
+    // L-40：只设选区既不获焦也不滚动，长文件里错误行仍在视口外——点了
+    // 看起来「没反应」。先获焦，再把该行滚进输入框视口。
+    _inputFocus.requestFocus();
+    // 滚动延后到下一帧：多条错误时首次点击会先展开全部（底部行变高、
+    // 输入框变矮），按新布局算位置才准。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _revealInputOffset(offset);
+    });
+  }
+
+  /// 把输入框里 [offset] 处的那一行滚进视口（已在视口内则不动）。
+  ///
+  /// 直接驱动输入框自己的 [_inputScroll]，不走两条看似可行的近路
+  /// （2026-12-19 实测都不动）：`RenderObject.showOnScreen` 经
+  /// `RenderViewport.showOnScreen` 时尊重 `allowImplicitScrolling`，而
+  /// TextField 内部滚动默认不允许隐式滚动，调用一路冒泡到外层；错误行的
+  /// InkWell 不抢焦点，输入框原本已获焦时 requestFocus 是空操作，框架也
+  /// 不会因焦点变化而滚。Flutter 3.50 的 EditableText 上方没有 Scrollable
+  /// 元素，所以滚动控制器必须显式挂到 TextField 上。
+  void _revealInputOffset(int offset) {
+    final editableElement = _findEditableText();
+    if (editableElement == null) return;
+    final state = (editableElement as StatefulElement).state;
+    if (state is! EditableTextState || !_inputScroll.hasClients) return;
+    final renderEditable = state.renderEditable;
+    if (renderEditable == null || !renderEditable.attached) return;
+    final caret =
+        renderEditable.getLocalRectForCaret(TextPosition(offset: offset));
+    // 光标矩形与滚动位置同属输入框的内容坐标系（Flutter 3.50 实测：
+    // RenderEditable 上方既无 Scrollable 也无 RenderAbstractViewport，
+    // 视口高度只能取 position.viewportDimension）。
+    final position = _inputScroll.position;
+    final top = caret.top - position.pixels;
+    final bottom = caret.bottom - position.pixels;
+    final extent = position.viewportDimension;
+    const margin = 8.0;
+    double? target;
+    if (top < margin) {
+      target = position.pixels + top - margin;
+    } else if (bottom > extent - margin) {
+      target = position.pixels + bottom - extent + margin;
+    }
+    if (target == null) return;
+    target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
+    position.animateTo(
+      target,
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
+    );
+  }
+
+  /// 输入框内部的 [EditableText] 元素（TextField 不对外暴露其滚动与光标）。
+  Element? _findEditableText() {
+    final root = _inputKey.currentContext;
+    if (root is! Element) return null;
+    Element? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget is EditableText) {
+        found = element;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    visit(root);
+    return found;
   }
 
   Future<void> _pickFile() async {
@@ -358,7 +431,10 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                           border: Border.all(color: p.hairline),
                         ),
                         child: TextField(
-                        autocorrect: false,
+                          key: _inputKey,
+                          focusNode: _inputFocus,
+                          scrollController: _inputScroll,
+                          autocorrect: false,
                         enableSuggestions: false,
                         smartDashesType: SmartDashesType.disabled,
                         smartQuotesType: SmartQuotesType.disabled,

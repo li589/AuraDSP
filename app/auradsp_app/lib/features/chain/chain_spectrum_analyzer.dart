@@ -1508,6 +1508,11 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
               final channelDropdown = Tooltip(
                 message: l.channelSelection,
                 child: Container(
+                  // APP-30（2026-12-21）：触屏命中高不足——下拉容器加最小高度
+                  // （指针环境 24、触屏 44）。
+                  constraints: BoxConstraints(
+                    minHeight: context.touchTargetAtLeast(24),
+                  ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 2,
@@ -1565,6 +1570,9 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
               final vbBusDropdown = Tooltip(
                 message: l.shellVbBus,
                 child: Container(
+                constraints: BoxConstraints(
+                  minHeight: context.touchTargetAtLeast(24),
+                ),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: p.panelRaised,

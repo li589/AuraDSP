@@ -60,6 +60,7 @@ class _HomePageState extends State<HomePage> {
           builder: (_, ambientOn, _) => PageScaffold(
             eyebrow: l.pageHomeEyebrow,
             title: l.pageHomeTitle,
+            pageId: 'home',
             // 关掉氛围背景 → 直接不传数据源，整层不构造（零绘制/零订阅）
             ambient: !ambientOn
                 ? null
