@@ -16,7 +16,7 @@
 | L-11 gate check_args | **真修** | RV18-TLS-05：`tools/run.py:350-353` 单目标 gate 无显式参数时同样注入 `check_args`，`gate engine-map` 不再走生成写盘 |
 | L-12 反向自检恒真 | **未修** | `smoke_chain_order_atomic.py:59-61`、`smoke_plugin_scan_host_isolation.py:76-81` 仍只断言合成串含字面量 |
 | L-13 lat>=0 恒真 | **未修** | `test_cross_system_verify.py:110` 仍 `assert lat >= 0`（c_uint32） |
-| L-14 push_via_api | **未修且扩大** | 见 RV18-TLS-04 |
+| L-14 push_via_api | **已修** | RV18-TLS-04：仅 404 走新分支；回退 GET main 已包异常；POST/PATCH ref 422 失败打印 gh 错误后退出；`gh_http_status` 单测 404/401/网络覆盖 |
 | L-15 bootstrapper 分脑 | **部分修** | 精确 token 解析 + 参数矩阵已加；`--uninstall --mode install` 时 bootstrapper 判卸载、wizard 收原参数，测试只断言保护清单不断言 wizard 模式判定 |
 
 打包完整性核对（本轮 diff 未触碰、保持完好）：驱动 `.cat` 签名者校验
@@ -59,12 +59,13 @@ APK/AAB 送进交付目录。
 - 建议：smoke 内独立断言 sha16(engine_param_table.h)==声明摘要，
 或直接调生成器 --check 并以 rc 判红。
 
-### RV18-TLS-04push_via_api 把任意 gh 失败当分支不存在（L-14 扩大）
+### RV18-TLS-04push_via_api 把任意 gh 失败当分支不存在（L-14；后续已修）
 - 位置：`tools/build/push_via_api.py:122-129,268-272`
 - 证据：`except CalledProcessError` 不分 404/401/限流/网络，一律以
 main 为基线走创建 ref 路径；POST refs 的 422 仍未捕获。401 时会
 误报「远端分支不存在」并尝试建分支，掩盖鉴权问题。
-- 建议：只对 404 走新分支路径，其余原样报错退出。
+- 后续：只对 404 走新分支；401/限流/网络原样报错退出；回退 GET main 已包
+  异常；POST/PATCH ref 失败打印 `gh_error_text` 后返回 1。
 
 ### RV18-TLS-05gate 单目标仍可写盘；gate 全跳过返回 0
 - 位置：`tools/run.py:352-356`（单目标 `run_tool(tool, targets[1:])`

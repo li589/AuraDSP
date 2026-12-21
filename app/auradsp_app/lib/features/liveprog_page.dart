@@ -194,11 +194,12 @@ class _LiveprogPageState extends State<LiveprogPage> {
   /// UX-LIB-40：未保存判定基线 = 最近一次载入（库/文件/模板）或保存
   /// 成功时的文本。编译成功不更新基线（已编译≠已保存）；与基线一致
   /// 时覆盖不弹确认，不一致才弹。
+  /// L-39（2026-12-21）：模板文本不再是“恒已保存”特例——基线已覆盖
+  /// 初始模板；用户把已载入脚本改回模板文本时仍应保留覆盖确认。
   String _pristineCode = '';
   bool get _hasUnsavedChanges =>
       _code.text.trim().isNotEmpty &&
-      _code.text != _pristineCode &&
-      _code.text.trim() != LiveprogLibrary.template.trim();
+      _code.text != _pristineCode;
   Timer? _compileFallback;
   String _lastCompiledCode = '';
   bool _isCodeDirty = true; // 初始未编译前，置为 dirty，要求先点编译
