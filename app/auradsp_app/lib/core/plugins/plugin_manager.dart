@@ -20,6 +20,7 @@ import '../error_sink.dart';
 import '../io/document_store.dart';
 import 'plugin_models.dart';
 import 'text_collation.dart';
+import '../../platform/platform_profile.dart';
 import '../../l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart' show Locale;
 
@@ -50,6 +51,26 @@ bool isValidPluginGroup(int group) => group >= -1 && group < 8;
 bool pluginPathExists(String path) =>
     path.isNotEmpty &&
     FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
+
+/// 自动恢复只接受绝对路径（拒绝相对路径/CWD 注入）。
+bool _isAbsolutePath(String path) {
+  if (PlatformProfile.isWindows) {
+    return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) ||
+        path.startsWith(r'\\');
+  }
+  return path.startsWith('/');
+}
+
+/// [target] 是否位于 [root] 内（按路径段比较；Windows 不区分大小写）。
+bool _isInsideDir(String root, String target) {
+  String norm(String p) {
+    var s = p.replaceAll('\\', '/');
+    if (!s.endsWith('/')) s = '$s/';
+    return PlatformProfile.pathKey(s);
+  }
+
+  return norm(target).startsWith(norm(root));
+}
 
 /// A/B meta 落盘合并（APP1-09，纯函数）：文件结构为
 /// {slots: {slot: {routeKey: {...}}}}，写本槽时保留同插件
@@ -310,6 +331,39 @@ class PluginManager extends ChangeNotifier {
   int get selectedSlot => _selectedSlot;
   List<String> get scanDirs => List.unmodifiable(_scanDirs);
   bool get isScanning => _isScanning;
+
+  /// 会话/缓存自动恢复只接受用户已授权扫描根内的插件路径。
+  ///
+  /// 仅 `pluginPathExists` 不够：它会接受相对路径、`..`、外部 DLL 或指向
+  /// 根外的符号链接。启动自动加载等于把可写数据文件变成原生代码执行面
+  /// （2026-12-21 APP 高危）。这里先要求绝对路径，再把候选目标与各启用
+  /// 扫描根都解析到真实路径后按路径段比较；根内链接到根内仍允许。
+  Future<bool> isTrustedPluginSource(String path) async {
+    try {
+      if (path.isEmpty || !_isAbsolutePath(path)) return false;
+      final type = FileSystemEntity.typeSync(path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) return false;
+      final FileSystemEntity? entity = switch (type) {
+        FileSystemEntityType.directory => Directory(path),
+        FileSystemEntityType.link => Link(path),
+        FileSystemEntityType.file => File(path),
+        _ => null,
+      };
+      if (entity == null) return false;
+      final target = await entity.resolveSymbolicLinks();
+      for (final root in _scanDirs) {
+        if (root.isEmpty) continue;
+        final dir = Directory(root);
+        if (!await dir.exists()) continue;
+        final rootReal = await dir.resolveSymbolicLinks();
+        if (_isInsideDir(rootReal, target)) return true;
+      }
+      return false;
+    } catch (e, st) {
+      swallow(e, st);
+      return false;
+    }
+  }
 
   /// 扫描进度：已处理候选数 / 候选总数 / 已发现插件数
   int get scanDone => _scanDone;

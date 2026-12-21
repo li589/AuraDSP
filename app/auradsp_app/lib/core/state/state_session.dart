@@ -562,7 +562,9 @@ extension StateSession on AppModel {
       if (savedPluginSlots.isNotEmpty) {
         for (final item in savedPluginSlots) {
           // APP1-08：目录型 bundle（VST3）同样恢复，存在性走 pluginPathExists。
-          if (item.path.isNotEmpty && pluginPathExists(item.path)) {
+          if (item.path.isNotEmpty &&
+              pluginPathExists(item.path) &&
+              await pluginManager.isTrustedPluginSource(item.path)) {
             if (pluginManager.isLoadCrashKnownSlot(item.path, item.id)) {
               dbgLog('[StateSession] 跳过曾导致挂载崩溃的插件恢复: ${item.path}');
               continue;
@@ -616,7 +618,8 @@ extension StateSession on AppModel {
         }
       } else if (savedPluginPath != null &&
           savedPluginPath!.isNotEmpty &&
-          pluginPathExists(savedPluginPath!)) {
+          pluginPathExists(savedPluginPath!) &&
+          await pluginManager.isTrustedPluginSource(savedPluginPath!)) {
         send({
           'cmd': 'pluginSlotLoad',
           'slot': 0,
@@ -753,6 +756,7 @@ extension StateSession on AppModel {
   void setSampleRate(int rate) {
     if (rate == config.sampleRate) return;
     config.sampleRate = rate;
+    invalidateAllMeasuredLatencies();
     ConfigManager.save(config);
     _rebuildEqGridForSampleRate();
     // Android 引擎与捕获泵硬锁 48 kHz：重启 isolate 只会中断正在跑的
