@@ -2275,6 +2275,8 @@ void _onBackendStatus(Map raw) {
 
   Future<void> refreshComponentLatency(String compId) async {
     if (hasEngineComponentLatency) {
+      _latencyRefreshTicks[compId] = DateTime.now().millisecondsSinceEpoch;
+      _notifyUi();
       requestEngineLatencyRefresh();
       return;
     }
