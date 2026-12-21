@@ -97,7 +97,10 @@ String _compBandPack(Map<String, ({bool isFloat, double value})> mirror) {
   for (var b = 1; b <= 7; b++) {
     for (var k = 0; k < 8; k++) {
       final e = mirror['comp.band$b.${keys[k]}'];
-      final v = e?.value ?? defaults[k];
+      // APP-37（2026-12-21）：非有限值落回默认——NaN.toInt() 会抛，Infinity
+      // 会被格式化成 "Infinity" 写进参数块被驱动当坏参数。上方逐键循环对
+      // 其它参数已有同口径的跳过，这里此前漏了。
+      final v = e != null && e.value.isFinite ? e.value : defaults[k];
       if (k == 5 || k == 6 || k == 7) {
         out.add(v.toInt().toString());
       } else {

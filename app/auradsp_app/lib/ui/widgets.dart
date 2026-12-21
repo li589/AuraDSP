@@ -799,6 +799,12 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
   Timer? _autoProbeTimer;
   bool _autoAttempted = false;
 
+  /// APP-12（2026-12-21）：自动探测次数上限。相撞 / 失败会重排，但不无限重试。
+  int _autoProbeAttempts = 0;
+  int _autoProbeWaits = 0;
+  static const int _kAutoProbeMaxAttempts = 3;
+  static const int _kAutoProbeMaxWaits = 30;
+
   @override
   void initState() {
     super.initState();
@@ -809,22 +815,33 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     _scheduleAutoProbe();
   }
 
-  void _scheduleAutoProbe() {
+  void _scheduleAutoProbe([Duration delay = const Duration(milliseconds: 400)]) {
     _autoProbeTimer?.cancel();
     if (!widget.enabled ||
         widget.measured ||
         widget.onRefresh == null ||
-        _autoAttempted) {
+        _autoAttempted ||
+        _autoProbeAttempts >= _kAutoProbeMaxAttempts) {
       return;
     }
-    _autoProbeTimer = Timer(const Duration(milliseconds: 400), () {
-      if (!mounted || _autoAttempted) return;
-      if (!widget.enabled || widget.probing || widget.onRefresh == null) {
-        return;
+    _autoProbeTimer = Timer(delay, _onAutoProbeTimer);
+  }
+
+  void _onAutoProbeTimer() {
+    if (!mounted || _autoAttempted) return;
+    if (!widget.enabled || widget.measured || widget.onRefresh == null) return;
+    if (widget.probing) {
+      // APP-12：模型侧队列正忙 / 正在测同一组件——重排，不再直接丢这一轮
+      //（等待次数有界，避免探测状态异常时定时器自我续命）。
+      if (_autoProbeWaits++ < _kAutoProbeMaxWaits) {
+        _scheduleAutoProbe(const Duration(milliseconds: 300));
       }
-      _autoAttempted = true;
-      widget.onRefresh!.call();
-    });
+      return;
+    }
+    _autoAttempted = true;
+    _autoProbeAttempts++;
+    _autoProbeWaits = 0;
+    widget.onRefresh!.call();
   }
 
   @override
@@ -835,11 +852,18 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
     }
     if (widget.enabled != oldWidget.enabled) {
       _autoAttempted = false;
+      _autoProbeAttempts = 0;
+      _autoProbeWaits = 0;
       if (widget.enabled) {
         _scheduleAutoProbe();
       } else {
         _autoProbeTimer?.cancel();
       }
+    } else if (oldWidget.probing && !widget.probing &&
+        !widget.measured && widget.enabled) {
+      // APP-12：上一轮探测结束仍未测到（失败或相撞丢结果）→ 重排重试。
+      _autoAttempted = false;
+      _scheduleAutoProbe(const Duration(milliseconds: 600));
     }
   }
 

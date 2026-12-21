@@ -955,9 +955,15 @@ extension AudioAndroidState on AppModel {
 
   /// 刷新四模式探测（root 可用 / 模块安装 / Shizuku 三态）。
   /// 失败保持旧值——探测是辅助信息，不该把 UI 打回"全不可用"。
+  ///
+  /// APP-29（2026-12-20）：设置页多处会并发触发（进页、改模式、授权返回），探测
+  /// 耗时不定。按代际（`_androidProbeGen`，声明在 AppModel 本体）只采纳**最新一次**
+  /// 的结果——先发慢的那次迟到的旧快照不得覆盖后发快的结果（此前无守卫，
+  /// 回写顺序 = 完成顺序）。
   Future<void> refreshAndroidModeProbe() async {
+    final gen = ++_androidProbeGen;
     final p = await shizuku.probe();
-    if (_disposed || p == null) return;
+    if (_disposed || p == null || gen != _androidProbeGen) return;
     androidModeProbe = ModeProbeResult(
       rootAvailable: p.rootAvailable,
       moduleInstalled: p.moduleInstalled,

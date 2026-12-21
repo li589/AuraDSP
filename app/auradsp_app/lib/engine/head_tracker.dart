@@ -35,6 +35,10 @@ class HeadTracker {
   /// 测试探针：实际绑定的 UDP 端口（未运行为 null）。
   int? get boundPort => _socket?.port;
 
+  /// 测试探针：节流队列里是否还压着一帧（APP-37 回中用例用它把「确有
+  /// 排队帧」变成可等待的前提，不靠 sleep 猜收包时机）。
+  bool get hasPendingPoseForTesting => _pending != null;
+
   Future<bool> start({
     int port = defaultPort,
     InternetAddress? bindAddress,
@@ -88,6 +92,9 @@ class HeadTracker {
   /// 把当前姿态设为零点（用户点击“回中”/快捷键）。之后收到的绝对姿态
   /// 都减去该偏移；未收到过数据时清除偏移。
   void recenter() {
+    // APP-37（2026-12-21）：节流队列里可能还压着一帧「回中前」的绝对姿态
+    // （已按旧偏移算好）。放行它会在新零点上跳一帧；丢弃，等下一包。
+    _pending = null;
     final p = _lastPose;
     if (p == null) {
       _yawOffset = _pitchOffset = _rollOffset = 0.0;

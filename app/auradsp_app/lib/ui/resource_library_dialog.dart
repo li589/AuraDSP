@@ -116,8 +116,10 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
               path: e.path,
               locked: e.isBuiltin || e.isFallback,
               group: e.group,
+              // L-27（2026-12-21）：fallback 条目与内置同为只读来源，
+              // 此前被标成「用户」误导（已随 locked 一起归类为内置）。
               subtitle:
-                  '${e.isBuiltin ? l.libShellSourceBuiltin : l.libShellSourceUser}'
+                  '${(e.isBuiltin || e.isFallback) ? l.libShellSourceBuiltin : l.libShellSourceUser}'
                   ' · ${_fmtSize(e.bytes)} · ${_fmtDate(e.modified)}',
             ))
         .toList(growable: false);

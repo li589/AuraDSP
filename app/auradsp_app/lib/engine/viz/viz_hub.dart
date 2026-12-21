@@ -403,7 +403,7 @@ class VizHub {
       grComp.value = frame.stageL[25];
       // 后端未填充的预留槽是 -120（无电平），不是 GR。负值/非有限一律归零。
       double bandGr(double v) => v.isFinite && v > 0 ? v : 0.0;
-      grCompBands.value = [
+      _publishGrCompBands([
         bandGr(frame.stageL[22]),
         bandGr(frame.stageR[22]),
         bandGr(frame.stageL[23]),
@@ -411,7 +411,7 @@ class VizHub {
         bandGr(frame.stageL[30]),
         bandGr(frame.stageR[30]),
         bandGr(frame.stageL[31]),
-      ];
+      ]);
       grGate.value = frame.stageL[26];
       grDyneqLow.value = frame.stageL[27];
       grDyneqMid.value = frame.stageL[28];
@@ -419,7 +419,7 @@ class VizHub {
     } else {
       grLimiter.value = 0.0;
       grComp.value = 0.0;
-      grCompBands.value = List<double>.filled(7, 0.0);
+      _publishGrCompBands(List<double>.filled(7, 0.0));
       grGate.value = 0.0;
       grDyneqLow.value = 0.0;
       grDyneqMid.value = 0.0;
@@ -438,6 +438,24 @@ class VizHub {
       overrideCount: cc,
       merged: mergedChannels,
     );
+  }
+
+  /// 分频压缩表（APP-37）：值逐项相等时不通知。每帧 new List 会让监听方
+  /// （压缩表的 7 个增益缩减表）在未压缩时也每帧重建；频谱等逐帧必然
+  /// 变化的面不走这条。
+  void _publishGrCompBands(List<double> next) {
+    final cur = grCompBands.value;
+    if (cur.length == next.length) {
+      var same = true;
+      for (var i = 0; i < cur.length; i++) {
+        if (cur[i] != next[i]) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
+    grCompBands.value = next;
   }
 
   /// 清屏：所有消费面回到文档化地板值。

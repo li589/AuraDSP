@@ -1227,6 +1227,35 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get chainFlowDescInput => 'System audio in';
+
+  @override
+  String get chainFlowDescInputGate => 'Input physical gate';
+
+  @override
+  String get chainFlowDescOutputGate => 'Output physical gate';
+
+  @override
+  String get chainFlowDescLimiter => '1.5 ms look-ahead limiter';
+
+  @override
+  String get chainFlowDescOutput => 'Post-stage audio out';
+
+  @override
+  String get chainFlowActive => 'Active';
+
+  @override
+  String get chainFlowBypass => 'Bypass';
+
+  @override
+  String get chainFlowSlotBypass => 'Slot bypass';
+
+  @override
+  String chainFlowLatencySpl(int latency) {
+    return '$latency spl latency';
+  }
+
+  @override
   String get chainFreqRefreshTooltip =>
       'Re-measure full-chain frequency response and end-to-end latency';
 
@@ -1422,19 +1451,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get channelsDiscrete => 'Discrete per-channel';
-
-  @override
-  String get channelLayout => '8-channel layout';
-
-  @override
-  String get channelLayoutLegacy => '7.1 (legacy)';
-
-  @override
-  String get channelLayout512 => '5.1.2 (height)';
-
-  @override
-  String get channelLayoutHint =>
-      '5.1.2 uses slots 6/7 of 8ch as TFL/TFR height channels (binaural rendering adds height cues); discrete mode only.';
 
   @override
   String get channelPhaseA =>
@@ -3177,7 +3193,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHeadTrackInfo =>
-      'Receives OpenTrack UDP pose (port editable in the field); without data the head stays at 0°. Off uses the manual angles.';
+      'Receives OpenTrack UDP pose (port editable in the field; listens on this machine\'s loopback address only, so OpenTrack must run on the same computer); without data the head stays at 0°. Off uses the manual angles.';
 
   @override
   String get spatialHeadAzim => 'Horizontal angle';
@@ -3206,6 +3222,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get spatialHeadRollInfo =>
       'Head roll; approximated as a binaural gain tilt and overridden by OpenTrack 6DoF data.';
+
+  @override
+  String get spatialHeadPortInvalid =>
+      'Port must be an integer from 1 to 65535';
 
   @override
   String get spatialHeadRecenter => 'Recenter head';
@@ -3244,6 +3264,207 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String spatialHrtfLoaded(String name, int count, int taps) {
     return '$name · $count directions · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfLocalOnly =>
+      'HRIR import is only available in local engine mode (switch System APO back to the local engine)';
+
+  @override
+  String spatialHrtfShapeError(String detail) {
+    return 'HRIR payload has an unexpected shape and was rejected: $detail';
+  }
+
+  @override
+  String get hrtfErrDirMissing => 'HRIR folder does not exist';
+
+  @override
+  String get hrtfErrManifestMissing => 'manifest.json is missing';
+
+  @override
+  String hrtfErrManifestReadFailed(String detail) {
+    return 'Failed to read manifest.json: $detail';
+  }
+
+  @override
+  String hrtfErrManifestTooLarge(String size, String max) {
+    return 'manifest.json is too large ($size B > $max B)';
+  }
+
+  @override
+  String get hrtfErrManifestNotObject => 'manifest.json must be an object';
+
+  @override
+  String hrtfErrManifestParseFailed(String detail) {
+    return 'Failed to parse manifest.json: $detail';
+  }
+
+  @override
+  String get hrtfErrVersionUnsupported => 'manifest.version must be 1';
+
+  @override
+  String get hrtfErrDirectionsEmpty => 'directions must not be empty';
+
+  @override
+  String hrtfErrDirectionsTooMany(String count, String max) {
+    return 'Too many directions: $count (max $max)';
+  }
+
+  @override
+  String hrtfErrDirectionNotObject(String index) {
+    return 'directions[$index] is not an object';
+  }
+
+  @override
+  String hrtfErrDirectionAngleType(String index) {
+    return 'directions[$index].az/el must be numbers';
+  }
+
+  @override
+  String hrtfErrDirectionAngleRange(String index) {
+    return 'directions[$index] angle out of range';
+  }
+
+  @override
+  String hrtfErrDirectionFileChannels(String index, String channels) {
+    return 'directions[$index].file must be a stereo WAV (L/R), got ${channels}ch';
+  }
+
+  @override
+  String hrtfErrDirectionPairMissing(String index) {
+    return 'directions[$index] needs file or left+right';
+  }
+
+  @override
+  String hrtfErrDirectionPairRateMismatch(String index) {
+    return 'directions[$index] L/R sample rates differ';
+  }
+
+  @override
+  String hrtfErrSampleRateMismatch(String a, String b) {
+    return 'All direction WAVs must share one sample rate ($a vs $b)';
+  }
+
+  @override
+  String get hrtfErrTapsInvalid => 'Invalid taps';
+
+  @override
+  String hrtfErrTapsTooLarge(String max) {
+    return 'taps must be ≤ $max';
+  }
+
+  @override
+  String get hrtfErrFileTooShort => 'HRIR file is too short';
+
+  @override
+  String get hrtfErrFileMagicMismatch => 'HRIR file magic mismatch';
+
+  @override
+  String get hrtfErrFileVersionUnsupported => 'Unsupported HRIR file version';
+
+  @override
+  String get hrtfErrFileDirectionsInvalid => 'Invalid HRIR direction count';
+
+  @override
+  String get hrtfErrFileTapsInvalid => 'Invalid HRIR taps';
+
+  @override
+  String get hrtfErrFileTruncated => 'HRIR file data is truncated';
+
+  @override
+  String hrtfErrPathOutsidePackage(String path) {
+    return 'File path must stay inside the HRIR package: $path';
+  }
+
+  @override
+  String hrtfErrPathEscapesDir(String path) {
+    return 'File path escapes the HRIR folder: $path';
+  }
+
+  @override
+  String hrtfErrWavMissing(String path) {
+    return 'WAV not found: $path';
+  }
+
+  @override
+  String hrtfErrWavUnreadable(String path, String detail) {
+    return 'WAV is not accessible: $path ($detail)';
+  }
+
+  @override
+  String hrtfErrWavTooLarge(String size, String max, String path) {
+    return 'WAV is too large (${size}B > ${max}B): $path';
+  }
+
+  @override
+  String hrtfErrWavTooShort(String path) {
+    return 'WAV is too short: $path';
+  }
+
+  @override
+  String hrtfErrNotWav(String path) {
+    return 'Not a WAV file: $path';
+  }
+
+  @override
+  String hrtfErrWavMissingChunks(String path) {
+    return 'WAV is missing fmt/data chunks: $path';
+  }
+
+  @override
+  String hrtfErrWavChannelsUnsupported(String path) {
+    return 'Only mono/stereo WAV is supported: $path';
+  }
+
+  @override
+  String hrtfErrWavFormatUnsupported(String path) {
+    return 'Only PCM/float WAV is supported: $path';
+  }
+
+  @override
+  String hrtfErrWavSampleRateInvalid(String rate, String path) {
+    return 'Invalid WAV sample rate ($rate; must be 8000–192000): $path';
+  }
+
+  @override
+  String get hrtfErrWavBitDepthInvalid => 'Invalid WAV bit depth';
+
+  @override
+  String hrtfErrWavNoFrames(String path) {
+    return 'WAV has no complete sample frames: $path';
+  }
+
+  @override
+  String hrtfErrWavNonFinite(String path) {
+    return 'WAV contains non-finite samples (NaN/Inf): $path';
+  }
+
+  @override
+  String get hrtfErrFloatWavBitsUnsupported =>
+      'Float WAV supports only 32/64-bit';
+
+  @override
+  String hrtfErrPcmBitsUnsupported(String bits) {
+    return 'Unsupported $bits-bit PCM';
+  }
+
+  @override
+  String get hrtfErrImportTimeout =>
+      'HRIR import timed out: no reply from the engine';
+
+  @override
+  String hrtfErrSaveFailed(String detail) {
+    return 'Failed to save the HRIR profile: $detail';
+  }
+
+  @override
+  String hrtfErrRestoreFailed(String detail) {
+    return 'Failed to restore the HRIR profile: $detail';
+  }
+
+  @override
+  String hrtfErrDeleteFailed(String detail) {
+    return 'Failed to delete the HRIR profile file (it may come back after restart): $detail';
   }
 
   @override

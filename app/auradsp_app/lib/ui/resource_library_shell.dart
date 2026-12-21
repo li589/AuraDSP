@@ -323,9 +323,13 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     if (mounted) _reload();
   }
 
+  /// 保存名留空时的默认文件名（L-28，2026-12-21：固定字面量——此前把
+  /// l10n 占位文案当文件名，切换语言就会改默认落盘名）。
+  static const String kDefaultSaveName = 'my-script';
+
   Future<void> _handleSave() async {
     final typed = _saveNameCtrl?.text.trim() ?? '';
-    final name = typed.isEmpty ? widget.l.libShellSaveNameHint : typed;
+    final name = typed.isEmpty ? kDefaultSaveName : typed;
     if (!mounted) return;
     await widget.onSaveCurrent(context, name);
     if (mounted) _reload();
@@ -557,6 +561,10 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
           ),
           if (d.kind == 'system') _lockChip(p, widget.l.lpLibSystemInitial),
           if (d.kind == 'install') _lockChip(p, widget.l.libShellBuiltinTag),
+          // L-27（2026-12-21）：fallback 目录也是只读锁定目录，补锁标
+          //（此前 locked 但无任何标记，用户看不出为何不能移除）。
+          if (d.kind == 'fallback')
+            _lockChip(p, widget.l.libShellBuiltinTag),
           if (!exists) ...[
             const SizedBox(width: 4),
             Tooltip(

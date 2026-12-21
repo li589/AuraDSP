@@ -100,6 +100,7 @@ abstract final class SessionMemory {
         'version': schemaVersion,
         'fingerprintSchema': PresetLibrary.fingerprintSchemaHashOf(m),
         'activePresetName': m.activePresetName,
+        'activePresetIsFactory': m.activePresetIsFactory,
         'appliedPresetFingerprint': m.appliedPresetFingerprint,
         'presetDirty': m.presetDirty,
         'presetPartial': m.presetPartiallyApplied,
@@ -159,14 +160,22 @@ abstract final class SessionMemory {
     }
   }
 
+  /// 最近一次 [load] 是否把原件留在了原地：文件读不出 / 非当前 schema，且隔离
+  /// （改名留证）失败。为 true 时调用方**不得**在启动时保存默认态——那会直接把
+  /// 原件（可能是未来版本写的数据）覆盖掉（APP-27，2026-12-20）。
+  static bool originalLeftInPlace = false;
+
+  /// 测试注入：隔离改名替身（默认真实 renameSync）。参数 (源, 目标)。
+  static void Function(String from, String to)? quarantineRenameForTesting;
+
   /// 读取会话快照
   static Map<String, dynamic>? load() {
+    originalLeftInPlace = false;
     final read = DocumentStore.readJson(sessionPath);
     if (!read.ok) {
       // SES-2：语法损坏的会话文件先隔离留证——否则启动随后的
       // 无条件 save 会以默认态无备份覆盖（文件不存在时为空操作）。
-      _quarantineSessionFile();
-      return null;
+      return _abandonOriginal();
     }
     final data = read.data!;
     // 2026-12-18：不再做旧版本兼容/部分回放。非当前 schema（未来版本、
@@ -174,24 +183,42 @@ abstract final class SessionMemory {
     // 快照不会覆盖原件。
     final version = _parseIntegralVersion(data['version']);
     if (version != schemaVersion) {
-      _quarantineSessionFile();
-      return null;
+      return _abandonOriginal();
     }
     return data;
   }
 
+  /// 隔离原件并放弃读取。隔离失败且原件仍在时置 [originalLeftInPlace]。
+  static Map<String, dynamic>? _abandonOriginal() {
+    if (!_quarantineSessionFile() && File(sessionPath).existsSync()) {
+      originalLeftInPlace = true;
+    }
+    return null;
+  }
+
   /// 把当前 session_state.json 改名隔离为 `.corrupt-<毫秒戳>` 留证
   /// （与预设 _quarantineCorruptUserPreset / config 的 APP-01 口径
-  /// 一致）。失败只记账，不阻塞启动。
-  static void _quarantineSessionFile() {
+  /// 一致）。
+  ///
+  /// 返回 true = 原件已不在原位（改名成功，或本来就没有文件）；
+  /// false = 改名失败（原件仍在，调用方不得覆盖）。失败只记账，不阻塞启动。
+  static bool _quarantineSessionFile() {
     try {
       final file = File(sessionPath);
       if (file.existsSync()) {
-        file.renameSync('$sessionPath.corrupt-'
-            '${DateTime.now().millisecondsSinceEpoch}');
+        final to = '$sessionPath.corrupt-'
+            '${DateTime.now().millisecondsSinceEpoch}';
+        final rename = quarantineRenameForTesting;
+        if (rename != null) {
+          rename(sessionPath, to);
+        } else {
+          file.renameSync(to);
+        }
       }
+      return true;
     } catch (e, st) {
       swallow(e, st);
+      return false;
     }
   }
 
@@ -207,6 +234,10 @@ abstract final class SessionMemory {
       if (session['activePresetName'] is String) {
         m.activePresetName = session['activePresetName'] as String;
       }
+      // 阵营（APP2-24 残余）：旧会话没有这个字段 → 保持未知，面板退回只按
+      // 名字高亮。
+      final storedFactory = session['activePresetIsFactory'];
+      m.activePresetIsFactory = storedFactory is bool ? storedFactory : null;
       final storedPartial = session['presetPartial'] is bool &&
           session['presetPartial'] as bool;
       if (session['channelsMode'] is num) {
@@ -223,9 +254,9 @@ abstract final class SessionMemory {
         final c = (session['channelsCount'] as num).toInt();
         m.channelsCount = (c == 2 || c == 4 || c == 6 || c == 8) ? c : 2;
       }
-      if (session['channelsLayout'] is num) {
-        m.channelsLayout = (session['channelsLayout'] as num).toInt().clamp(0, 1);
-      }
+      // 5.1.2 已移除：旧会话里的 layout=1 一律回退 legacy 7.1（字段保留
+      // 仅为会话/配置兼容，取值恒为 0）。
+      m.channelsLayout = 0;
       if (session['audioMode'] is String) {
         m.audioMode = AudioModes.normalize(session['audioMode'] as String);
         m.config.audioMode = m.audioMode;
@@ -440,6 +471,8 @@ abstract final class SessionMemory {
         // 否则每次启动 activePresetName 都会被覆盖成 '__restored__'，
         // 效果页的预设高亮（比较 m.activePresetName == item.name）永远不命中。
         final restoredPresetName = m.activePresetName;
+        // 阵营同理：apply 会把身份改成 __restored__ 的（用户）阵营。
+        final restoredPresetFactory = m.activePresetIsFactory;
         final dummyPreset = AuraPreset(
           schemaVersion: PresetLibrary.schemaVersionCurrent,
           name: '__restored__',
@@ -451,6 +484,7 @@ abstract final class SessionMemory {
         // 回放据此否决（与结构损坏同口径，按当前状态重锚）。
         applyIncomplete = PresetLibrary.apply(m, dummyPreset) > 0;
         m.activePresetName = restoredPresetName;
+        m.activePresetIsFactory = restoredPresetFactory;
       }
 
       // 只有参数结构完整且「预设指纹键集」与当前注册表一致时，才回放

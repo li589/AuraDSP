@@ -55,6 +55,11 @@ class PageScaffold extends StatefulWidget {
   /// 内容区最大宽度（null 时按断点自适应：mobile 480 / tablet 720 / desktop 1080）
   final double? maxWidth;
 
+  /// 滚动录制 key 的页面标识（APP-33，2026-12-21）：多个 PageScaffold
+  /// 共用同一 key 时，回放无法分辨是哪一页的滚动。传稳定英文 id
+  /// （不受 locale 影响）；null 时回退旧 key `page.scroll`。
+  final String? pageId;
+
   const PageScaffold({
     super.key,
     this.eyebrow,
@@ -65,6 +70,7 @@ class PageScaffold extends StatefulWidget {
     this.hideHeaderOnCompact = false,
     this.showTopGuard = true,
     this.maxWidth,
+    this.pageId,
   });
 
   @override
@@ -170,16 +176,20 @@ class _PageScaffoldState extends State<PageScaffold>
                 //（滚动过程每帧一条会写爆 trace）。这是 PageScaffold 的
                 // 主滚动（其它嵌套 Scrollable 另有自己的 key，不在此处）。
                 // 不记的话：滚动后所有控件坐标都变了，回放时会逐条错位。
+                // APP-33（2026-12-21）：offset==0（滚回顶部）也记录——旧实现
+                // 只在 >0.5 时记，回顶后回放仍按旧偏移算坐标；key 纳入页面
+                // 标识（pageId），多页不再共用一个 key。
                 if (notification is ScrollEndNotification) {
                   final m = notification.metrics;
-                  if (m.pixels > 0.5) {
-                    DebugTrace.instance.scroll(
-                      'page.scroll',
-                      context: context,
-                      offset: m.pixels,
-                      maxExtent: m.maxScrollExtent,
-                    );
-                  }
+                  final id = (widget.pageId == null || widget.pageId!.isEmpty)
+                      ? 'page.scroll'
+                      : 'page.scroll.${widget.pageId}';
+                  DebugTrace.instance.scroll(
+                    id,
+                    context: context,
+                    offset: m.pixels,
+                    maxExtent: m.maxScrollExtent,
+                  );
                 }
                 return false;
               },

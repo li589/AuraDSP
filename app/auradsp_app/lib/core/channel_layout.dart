@@ -42,18 +42,6 @@ const List<ChannelSlot> kChannelLayout8 = [
   (bit: 7, code: 'BR'),
 ];
 
-/// 5.1.2：8ch 的槽 6/7 为 TFL/TFR（channels.layout=1）。
-const List<ChannelSlot> kChannelLayout8Height = [
-  (bit: 0, code: 'FL'),
-  (bit: 1, code: 'FR'),
-  (bit: 2, code: 'C'),
-  (bit: 3, code: 'LFE'),
-  (bit: 4, code: 'SL'),
-  (bit: 5, code: 'SR'),
-  (bit: 6, code: 'TFL'),
-  (bit: 7, code: 'TFR'),
-];
-
 /// 按声道数取布局；未知/超界按引擎约定：>=8 用 8ch，其余用 2ch。
 /// 5.1.2 天空声道已移除，只支持 legacy 7.1 布局。
 List<ChannelSlot> channelLayoutFor(int count, {int layout = 0}) {

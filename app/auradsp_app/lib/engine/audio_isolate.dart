@@ -45,6 +45,8 @@ import 'isolate/idle_viz_gate.dart';
 import 'isolate/capture_resample.dart';
 import 'isolate/handle_lifetime.dart';
 import 'isolate/bridge_file_transport.dart';
+import 'isolate/bridge_seek.dart';
+import 'isolate/hrtf_payload.dart';
 import 'isolate/vaio_format_sync.dart';
 import 'local_channel_policy.dart';
 import 'seqlock_seq.dart';
@@ -2177,7 +2179,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         send({
           'evt': 'hrtfStatus',
           'gen': m['gen'],
-          'error': 'HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）',
+          // M-17（2026-12-20）：isolate 没有文案上下文，回执只带机器码，
+          // 由主 isolate 用 l10n 渲染（state_events 的 `_hrtfErrorText`）。
+          'error': 'hrtf_local_only',
         });
         break;
       }
@@ -2187,6 +2191,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       final count = (m['count'] as num).toInt();
       final taps = (m['taps'] as num).toInt();
       final rate = (m['rate'] as num).toInt();
+      // L-25（2026-12-20）：原生按 count/taps 读三块缓冲，长度不符就是越界读堆；
+      // 在 malloc / 拷贝之前拒收。
+      final shapeError = hrtfPayloadShapeError(
+        dirs: dirs,
+        left: left,
+        right: right,
+        count: count,
+        taps: taps,
+      );
+      if (shapeError != null) {
+        send({
+          'evt': 'hrtfStatus',
+          'gen': m['gen'],
+          'error': 'hrtf_shape',
+          'detail': shapeError,
+        });
+        break;
+      }
       final dirsPtr = malloc<Float>(dirs.length);
       final leftPtr = malloc<Float>(left.length);
       final rightPtr = malloc<Float>(right.length);
@@ -2595,21 +2617,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 .clamp(0.0, 1.0)
                 .toDouble();
             if (bridgeManager.active != null && bridgeFileData != null) {
-              final frame = (ratio * bridgeFileFrames)
-                  .round()
-                  .clamp(0, bridgeFileFrames - 1)
-                  .toInt();
-              if (bridgeTransport.paused) {
-                // 暂停时没有原生流需要重注入；仅更新下次恢复的起点。
-                bridgeTransport.commitPausedSeek(frame);
-              } else {
-                final rc = injectBridgeFileAt(frame);
-                if (!bridgeTransport.completeStart(
-                  rc,
-                  frame,
-                  DateTime.now().millisecondsSinceEpoch,
-                )) {
-                  reportBridgeTransportFailure('定位', rc);
+              // L-23（2026-12-20）：桥文件解码出 0 帧时 `.clamp(0, -1)` 抛
+              // ArgumentError（被总 catch 转成无语义的 error 事件）。没有可定位
+              // 的帧就只回报当前位置，让主 isolate 的乐观定位回弹。
+              if (bridgeFileFrames > 0) {
+                final frame = bridgeSeekFrame(ratio, bridgeFileFrames);
+                if (bridgeTransport.paused) {
+                  // 暂停时没有原生流需要重注入；仅更新下次恢复的起点。
+                  bridgeTransport.commitPausedSeek(frame);
+                } else {
+                  final rc = injectBridgeFileAt(frame);
+                  if (!bridgeTransport.completeStart(
+                    rc,
+                    frame,
+                    DateTime.now().millisecondsSinceEpoch,
+                  )) {
+                    reportBridgeTransportFailure('定位', rc);
+                  }
                 }
               }
               // 失败时发送旧 baseFrame/paused，纠正主 isolate 的乐观定位。
