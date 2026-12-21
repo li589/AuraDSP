@@ -145,6 +145,15 @@ class HardcodedPathScan(unittest.TestCase):
             self._rules(r'x = "C:\Program Files (x86)\Windows Kits\10\bin\a.exe"'),
             ["R1-config"])
 
+    def test_doubled_backslash_source_form_flagged(self):
+        """源码里的 "C:\\Program Files\\…"（非 raw 字符串）同样必须判红。
+
+        文本上是两个反斜杠，不做折叠就会从标记匹配里溜过去。
+        """
+        self.assertEqual(
+            self._rules(r'x = "C:\\Program Files\\Python\\Python312\\python.exe"'),
+            ["R1-static"])
+
     def test_static_marker_substring(self):
         self.assertEqual(
             self._rules(r'x = "D:/myPrograms/AndroidDevelop/Android-SDK/ndk/30.0"'),

@@ -88,7 +88,11 @@ EXCLUDE_EXACT = {
     "tools/tests/test_path_gates.py",      # 门禁自测（含反例样本）
 }
 
-# 静态标记表：CI 无 toolchain.local.json 时仍能咬合
+# 静态标记表：CI 无 toolchain.local.json 时仍能咬合。
+# 前六项是本仓工具链的实际落位（FreeRulesPrograms 树 / Android NDK / Windows
+# Kits / Steinberg SDK），后两项是 Python 工具链根的全用户装与按用户装两种
+# 位置——tools.python.path 在模板里只是命令名（走 PATH），本机覆盖里才是
+# 绝对路径，CI 侧只能靠静态标记兜底。
 STATIC_MARKERS = (
     "FreeRulesPrograms",
     "BasicToolkits",
@@ -97,6 +101,8 @@ STATIC_MARKERS = (
     "myPrograms",
     "SteinbergDev",
     "Windows Kits",
+    r"Program Files\Python",
+    r"AppData\Local\Programs\Python",
 )
 
 # POSIX 机器根（只有这些前缀下的绝对路径才算「机器路径」）
@@ -175,7 +181,16 @@ def config_markers(tc) -> list[str]:
 
 # ---------------------------------------------------------------- 路径识别
 def _norm_win(path: str) -> str:
-    return path.replace("/", "\\").lower().rstrip("\\")
+    """归一路径用于比较：斜杠统一、连续反斜杠折叠、大小写归一。
+
+    折叠连续反斜杠是必需的：源码里非 raw 字符串写成 "C:\\Program Files\\…"
+    时**文本上是两个反斜杠**，不折叠就与标记 "Program Files\\Python" 对不上，
+    写死路径会从门禁缝里溜过去。
+    """
+    s = path.replace("/", "\\").lower().rstrip("\\")
+    while "\\\\" in s:
+        s = s.replace("\\\\", "\\")
+    return s
 
 
 def strip_urls(line: str) -> str:
@@ -229,12 +244,12 @@ class Ctx:
 
     def marker_for(self, tok: str) -> tuple[str, str]:
         """返回 (类别, 标记)；无命中返回 ("", "")。"""
-        low = tok.lower()
+        norm = _norm_win(tok)
         for mk in self.markers:
-            if _norm_win(tok).startswith(_norm_win(mk)):
+            if norm.startswith(_norm_win(mk)):
                 return ("R1-config", mk)
         for mk in STATIC_MARKERS:
-            if mk.lower() in low:
+            if _norm_win(mk) in norm:
                 return ("R1-static", mk)
         return ("", "")
 
@@ -288,6 +303,19 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
     if not tracked:
         print("错误: 已入库路径集为空——扫描范围不可用", file=sys.stderr)
         return [], []
+
+    # 未入库但非忽略的新文件也要扫：否则「先写文件、后 git add」的工作流
+    # 会让新文件里的写死路径逃过门禁（提交前必须过 git add 这一关）。
+    try:
+        r2 = subprocess.run(
+            ["git", "-c", "core.quotepath=false", "ls-files",
+             "--others", "--exclude-standard"],
+            cwd=root, capture_output=True, text=True,
+            encoding="utf-8", errors="replace")
+        if r2.returncode == 0:
+            tracked += [ln.strip() for ln in r2.stdout.splitlines() if ln.strip()]
+    except OSError:
+        pass
 
     tc, reason = load_toolchain(root)
     markers = config_markers(tc)

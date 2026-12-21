@@ -47,8 +47,8 @@ try:
     from scipy.optimize import least_squares
 except ImportError as e:
     sys.stderr.write(
-        "缺少依赖：%s\n请安装：python -m pip install numpy scipy\n"
-        "（本仓 Python 3.12 位于 C:\\Program Files\\Python\\Python312\\python.exe）\n" % e
+        "缺少依赖：%s\n请安装：%s -m pip install numpy scipy\n"
+        "（当前解释器：%s）\n" % (e, sys.executable, sys.executable)
     )
     sys.exit(2)
 
