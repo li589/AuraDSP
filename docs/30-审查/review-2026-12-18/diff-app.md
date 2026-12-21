@@ -24,6 +24,7 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 ## 高
 
 ### RV18-APP-01 OpenTrack UDP 姿态字段顺序解析错误
+**【2026-12-22 复核已完成 · 当前 head_tracker.dart 已按 x/y/z/yaw/pitch/roll 读取（48B: 24/32/40；24B: 12/16/20）并做有限值/角度钳制】**
 - 位置：`lib/engine/head_tracker.dart:7-15,159-183`；测试 `test/head_tracker_test.dart:21-84`
 - 证据：注释与解析都按 `(yaw,pitch,roll,x,y,z)` 读 offset 0/8/16（48B）或 0/4/8（24B）；OpenTrack UDP 实际顺序为 `x,y,z,yaw,pitch,roll`，旋转 offset 应为 24/32/40（float64）或 12/16/20（float32）。测试把错误顺序写死，自证。
 - 影响：真实 OpenTrack 输入时平移量（cm）被当旋转量（度）；只输出旋转的 tracker 完全无响应。6DoF 头追核心功能失效。
@@ -38,12 +39,14 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 - 建议：桥改读新参数；无对应能力的 mix/scHpf 显式豁免并说明；加 Dart→Kotlin 契约测试。
 
 ### RV18-APP-03 HRIR 导入乐观状态在引擎拒绝/APO 时不回滚
+**【2026-12-22 复核已完成 · 以 hrtfStatus 成功为提交点；f11d279b 补导入代际与 pending 上传代际】**
 - 位置：`lib/core/state/state_effects.dart:411-437`；`lib/engine/audio_isolate.dart:2172-2212`；`state_events.dart:766-778`
 - 证据：先持久化并置 count/name/path、开 spatialHrtf，不等 hrtfStatus；error 只设 hrtfError 不回滚；失败 catch 只清 count。replay 每次 force 重传坏 profile 反复报错。
 - 影响：UI 显示已导入、实际无 profile 或仍旧 profile；坏 profile 重启复活。
 - 建议：以 hrtfStatus 成功为提交点，error 回滚或区分「已保存未生效」；APO 模式禁用/明示。
 
 ### RV18-APP-04 replaySessionToEngine 中 await HRIR 恢复引入并发交错
+**【2026-12-22 复核已完成 · replaySessionToEngine 已有代际 token，await 后复验；f11d279b 同区加固】**
 - 位置：`lib/core/state/state_session.dart:272-273,361,618`
 - 证据：spatial 段中间 await restore，调用方 fire-and-forget 无代际/互斥；`_isReplayingSession` 单 bool 并发时先结束者置 false；await 窗口内 clear/import 会被旧 profile 复活，编辑 autosave 被吞无补存。
 - 建议：replay 代际 token，await 后复验；或 HRIR 恢复移出关键段串行化。
@@ -93,6 +96,7 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 - **RV18-APP-14** comp 声道路由行日语窄屏溢出：`comp_card.dart:375-410` 标题无 Flexible+Spacer+SegmentedButton，ja 合计超 360dp 卡内宽；模式行大字号、dyneq 页签 ja+1.6 字号同理。建议 Flexible+ellipsis 或 LabeledChoiceRow。 **【2026-12-21 复核已完成 · 批 E8 标题 Flexible + ellipsis】**
 - **RV18-APP-15** dyneq 图表点选只看 x 距离、节点与曲线不重合：`dyneq_card.dart:542-575,821`，架型节点悬在曲线上方、关闭时节点仍在 gain 处。建议节点取曲线值或去图表点选。 **【2026-12-21 复核已完成 · 批 E9 二维命中（节点画在 (freq, gain)）】**
 - **RV18-APP-16** HRIR 移除按钮未受 busy 门控：`spatial_card.dart:152-162`，导入中清除会被导入完成复活。建议同门控或代次校验。
+  **【2026-12-22 已修复 · f11d279b 导入代际隔离：清除/新导入/dispose 作废旧续体，pending 绑定 uploadGen】**
 - **RV18-APP-17** 输入增益旋钮删可见复位后只剩双击：`input_card.dart:140-205`，键盘/读屏无复位路径。建议恢复复位钮或 Semantics 自定义动作。 **【2026-12-21 复核已完成 · 批 E9 输入增益可见复位钮（双击保留）】**
 - **RV18-APP-18** comp 选中段折叠高级区后不可见、曲线静默换口径：`comp_card.dart:20,115-119,145-162`，曲线按选中（甚至 mute）段绘制无段号。建议标注段号或折叠回落宽带。
 - **RV18-APP-19** comp 输出增益与自动补偿拆开且不在卡末：`comp_card.dart:138-141,164-172`，与 M-23 同类新违例。建议合并 OutputGainFrame 置卡末或登记例外。
