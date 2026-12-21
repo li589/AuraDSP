@@ -83,6 +83,38 @@ abstract final class ApoTransit {
     return norm == r || norm.startsWith('$r\\');
   }
 
+  /// 文件效果（IR/DDC）中转源大小硬上限。中转发生在音频 isolate 的
+  /// 控制路径上，必须在读取前闸住；引擎侧还有 gate.maxFileMb，但会话
+  /// 可绕过 UI 的文件闸门直接给任意路径。
+  static const int maxFileEffectBytes = 64 * 1024 * 1024;
+
+  /// 只保留允许的扩展名；目录名里的点、`..`、路径分隔符不得进入目标名。
+  static const Set<String> _allowedEffectExtensions = {
+    '.irs',
+    '.wav',
+    '.flac',
+    '.vdc',
+  };
+
+  static String _safeEffectExtension(String source) {
+    final name = source.replaceAll('\\', '/').split('/').last;
+    final dot = name.lastIndexOf('.');
+    if (dot <= 0) return '';
+    final ext = name.substring(dot).toLowerCase();
+    return _allowedEffectExtensions.contains(ext) ? ext : '';
+  }
+
+  /// 目标必须仍在同一中转根下（扩展名已白名单，作为第二道防线）。
+  static bool _isUnderRoot(String root, String target) {
+    String norm(String p) {
+      var s = p.replaceAll('\\', '/');
+      if (!s.endsWith('/')) s = '$s/';
+      return s.toLowerCase();
+    }
+
+    return norm(target).startsWith(norm(root));
+  }
+
   /// 确保中转根存在且 LocalService 可读：目录创建走当前用户
   /// 身份（ProgramData 下用户可建目录）；ACL 授予走平台层端口
   /// （WindowsSystemPort.grantDirReadToLocalService——icacls 按
@@ -409,24 +441,41 @@ abstract final class ApoTransit {
   static Future<String?> transitPathForAsync(
     String source, {
     String? rootOverride,
+    int maxBytes = maxFileEffectBytes,
   }) async {
     try {
       if (source.isEmpty) return source;
       if (!_ensureRoot(rootOverride)) return null;
       if (isTransitPath(source)) return source;
+      final type = FileSystemEntity.typeSync(source, followLinks: false);
+      if (type != FileSystemEntityType.file) {
+        dbgLog('apo transit: source is not a regular file: $source');
+        return null;
+      }
       final f = File(source);
       if (!await f.exists()) {
         dbgLog('apo transit: source missing: $source');
         return null;
       }
+      final size = (await f.stat()).size;
+      if (size > maxBytes) {
+        dbgLog(
+          'apo transit: source too large ($size > $maxBytes): $source',
+        );
+        return null;
+      }
       _ensureRoot(rootOverride);
       final bytes = await f.readAsBytes();
       final hash = sha256.convert(bytes).toString();
-      final dot = source.lastIndexOf('.');
-      final ext = dot >= 0 ? source.substring(dot).toLowerCase() : '';
+      final ext = _safeEffectExtension(source);
       final dest =
           '${rootOverride ?? root}'
           '${Platform.pathSeparator}$hash$ext';
+      final rootPath = rootOverride ?? root;
+      if (!_isUnderRoot(rootPath, dest)) {
+        dbgLog('apo transit: refused destination outside root: $dest');
+        return null;
+      }
       if (_copied.contains(dest)) return dest;
       final df = File(dest);
       final temp = File(_uniqueSiblingPath(dest));
@@ -508,6 +557,7 @@ abstract final class ApoTransit {
   static ApoFileTransitResult transitFileEffect(
     String source, {
     String? rootOverride,
+    int maxBytes = maxFileEffectBytes,
   }) {
     try {
       if (source.isEmpty) return ApoFileTransitResult(path: source);
@@ -517,6 +567,13 @@ abstract final class ApoTransit {
         );
       }
       if (isTransitPath(source)) return ApoFileTransitResult(path: source);
+      final type = FileSystemEntity.typeSync(source, followLinks: false);
+      if (type != FileSystemEntityType.file) {
+        dbgLog('apo transit: source is not a regular file: $source');
+        return const ApoFileTransitResult(
+          errorMessage: 'source is not a regular file',
+        );
+      }
       final f = File(source);
       if (!f.existsSync()) {
         dbgLog('apo transit: source missing: $source');
@@ -524,13 +581,28 @@ abstract final class ApoTransit {
           errorMessage: 'source file is missing',
         );
       }
+      final size = f.statSync().size;
+      if (size > maxBytes) {
+        dbgLog(
+          'apo transit: source too large ($size > $maxBytes): $source',
+        );
+        return ApoFileTransitResult(
+          errorMessage: 'source file too large ($size > $maxBytes bytes)',
+        );
+      }
       final bytes = f.readAsBytesSync();
       final hash = sha256.convert(bytes).toString();
-      final dot = source.lastIndexOf('.');
-      final ext = dot >= 0 ? source.substring(dot).toLowerCase() : '';
+      final ext = _safeEffectExtension(source);
       final dest =
           '${rootOverride ?? root}'
           '${Platform.pathSeparator}$hash$ext';
+      final rootPath = rootOverride ?? root;
+      if (!_isUnderRoot(rootPath, dest)) {
+        dbgLog('apo transit: refused destination outside root: $dest');
+        return const ApoFileTransitResult(
+          errorMessage: 'transit destination escapes root',
+        );
+      }
       if (_copied.contains(dest)) return ApoFileTransitResult(path: dest);
       final df = File(dest);
       final temp = File(_uniqueSiblingPath(dest));
