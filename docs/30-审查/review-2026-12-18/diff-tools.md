@@ -11,7 +11,7 @@
 | M-3 导出集 66→69 | **真修** | `smoke_linux_engine_exports.py:106` 已钉 69 |
 | M-9 Android production opt-in | **真修（RV18-TLS-01 补）** | 四变量齐备时 `run_pack` 自动升 production（`release_plan.py:170-182`），`post_check` 同口径复算（`:240-245`）；测试 12/12 |
 | M-10 smoke_deesser 三缺陷 | **真修** | 缺产物 rc=2（:20-24）；off_lf 移到关闭态（:171）；2ms 包络阶跃用例已迁移（:228 起） |
-| M-11 rc=2 语义混同 | **未修** | 见 RV18-TLS-02。strict 模式已加但 CI/verify 均未启用 |
+| M-11 rc=2 语义混同 | **已修（具体缺陷）** | worker 异常改 return 1（`smoke_asrc_safety.py:209/216/223`）；argparse 经 `SmokeArgumentParser` 退出 1；`smoke_skip_contract` 已钉。T11 的 2=整脚本跳过保留，strict 仍 opt-in |
 | H-1 关联 smoke 盲区 | **真修** | `smoke_asio_string_params.py` 已抽 `parts.add('id=')` 字面量 + 反向自检含 bandpack；loader 清单含 `comp.bandpack` |
 | L-11 gate check_args | **部分修** | `gate all` 已转发；单目标 `gate engine-map` 仍无参走生成写盘，见 RV18-TLS-05 |
 | L-12 反向自检恒真 | **未修** | `smoke_chain_order_atomic.py:59-61`、`smoke_plugin_scan_host_isolation.py:76-81` 仍只断言合成串含字面量 |
@@ -39,17 +39,15 @@ APK/AAB 送进交付目录。
 - 后续（RV18-TLS-01 补）：签名四变量齐备时已自动升 production；未配置 keystore
   仍 warn-only（2026-12-04 裁定），如要「缺省即强制」需另立政策变更。
 
-### RV18-TLS-02rc=2 跳过语义仍可吞真实失败，且 CI/verify 未启用 strict（M-11 未收口）
-- 位置：`test/runner.py:1466`（rc==2→SKIP）、
-`test/smoke/smoke_asrc_safety.py:208,215,222`（worker 任意异常 return 2）、
+### RV18-TLS-02rc=2 跳过语义仍可吞真实失败，且 CI/verify 未启用 strict（M-11；后续已修）
+- 位置（历史）：`test/runner.py` rc==2→SKIP、
+`test/smoke/smoke_asrc_safety.py`（worker 任意异常曾 return 2）、
 `.github/workflows/ci.yml:133`（`runner.py --smoke` 无 strict）、
 `tools/run.py:430-433`（verify 把 smoke 全跳过 rc=2 当 SKIP 继续，
 最终可全绿）
-- 证据：argparse 用法错误固定退出 2 也会被计 SKIP；verify 在零 smoke
-实跑时仍返回 0（只要其余三段过）。
-- 影响：假绿面与报告 M-11 相同；strict 机制存在但无任何门禁启用。
-- 建议：CI J3 与 verify 启用 `--strict-env-skip`（或环境变量）；
-worker 失败改用非 2 退出码；verify 全跳过应判未验证失败。
+- 后续：worker 异常已改 return 1；argparse 经 `_skip.SmokeArgumentParser` 退出 1；
+`smoke_skip_contract` 增补断言。runner strict（`--strict-env-skip`/
+`AURADSP_SMOKE_STRICT`）仍为发布门可选，CI 未默认启用。
 
 ### RV18-TLS-03smoke_apo_param_layout 精确计数改下界，槽数/版本/偏移回退不再被发现
 - 位置：`test/smoke/smoke_apo_param_layout.py:205`（count>=400）、
