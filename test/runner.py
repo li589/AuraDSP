@@ -401,6 +401,7 @@ PLATFORM_WINDOWS = {
     "smoke_plugin_arch_detect.py",
     # VST2 64/32 位（2026-11-03）：自建探针，无外部插件依赖。
     "smoke_plugin_vst2.py",
+    "smoke_vst2_cancel_contract.py",
     # 同套断言走进程外（x64 沙箱 + x86 位桥 + 重载清环）。
     "smoke_plugin_vst2_process.py",
     "smoke_win32_plugin_host.py",
@@ -912,6 +913,7 @@ smoke_files = [
     "smoke_plugin_arch_detect.py",
     # VST2 64/32 位（2026-11-03）：快扫/深扫/加载/音频/编辑器/预设/拒绝路径。
     "smoke_plugin_vst2.py",
+    "smoke_vst2_cancel_contract.py",
     # 同套断言走进程外：x64 沙箱 + x86 位桥 + 重载清环。
     "smoke_plugin_vst2_process.py",
 "smoke_win32_plugin_host.py",
