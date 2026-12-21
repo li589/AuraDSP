@@ -661,5 +661,42 @@ void main() {
         expect(find.byType(VisualizerMenuItem), findsNothing);
       },
     );
+
+    testWidgets('L-29：280dp 矮舞台打开风格菜单不产生 RenderFlex 溢出', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 280);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: VisualizerHud(
+                config: const VisualizerConfig(style: VisualizerStyle.bars),
+                displayMode: VisualizerDisplayMode.restore,
+                visible: true,
+                onStyleChanged: (_) {},
+                onDisplayModeChanged: (_) {},
+                onToggleLyrics: () {},
+                onOpenDrawer: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(VisualizerStyleDropdownButton));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull,
+          reason: '矮舞台菜单不得溢出（L-29）');
+      expect(find.byType(VisualizerMenuItem), findsWidgets);
+    });
   });
 }

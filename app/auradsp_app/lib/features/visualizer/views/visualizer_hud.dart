@@ -310,10 +310,16 @@ class _VisualizerHudState extends State<VisualizerHud> {
               // 仅按屏高比例取高会在矮舞台溢出（UX 整合复跑实证）。
               final screenH = MediaQuery.sizeOf(context).height;
               final fracCap = screenH * (screenH < 500 ? 0.7 : 0.44);
+              // L-29（2026-12-21）：菜单固定内容（分类头 + 底部操作栏）约 110dp，
+              // 旧下限 96 在矮舞台（可用高 < 286）会 RenderFlex 溢出。下限抬到
+              // 160 并夹到当前可用高，避免把菜单顶出舞台。
               final menuCap = hudConstraints.hasBoundedHeight
                   ? math.min(
                       fracCap,
-                      math.max(96.0, hudConstraints.maxHeight - 176),
+                      math.max(
+                        math.min(160.0, hudConstraints.maxHeight),
+                        hudConstraints.maxHeight - 176,
+                      ),
                     )
                   : fracCap;
               return Column(
