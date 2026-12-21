@@ -993,6 +993,11 @@ void test_compressor() {
     Check(CompressorBandIndex(cm.get(), 17) == 1,
           "noGrid 187.5Hz grid: 99.58Hz crosses into band 1");
     cm->spectralRate = 3200.0f;
+    // [L-2 2026-12-22] 真实触发点：SetavgBW 在 fcLen==0 时置 noGrid=1。
+    cm->procUpTo = 1;
+    FFTCompanderSetavgBW(cm.get(), 1.001);
+    Check(cm->noGridDownsampling == 1,
+          "noGrid reachable when SetavgBW yields fcLen==0");
 
     // P2：逐段 threshold/ratio + enable/mute/solo 生效。
     cm->mbEnabled = 1;
