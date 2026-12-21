@@ -1,4 +1,5 @@
 // PathMemory 统一路径记忆 JSON —— 分槽读写 / 失效目录 / 无变化不写盘
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:auradsp_app/core/config.dart';
@@ -59,14 +60,22 @@ void main() {
       try {
         final file = File(ConfigManager.path(PathMemory.filePathsJson));
         expect(PathMemory.setDir(PathMemory.slotArbmag, tmp.path), isTrue);
-        final mtime1 = file.lastModifiedSync();
+        // L-16（2026-12-20）：不再用 lastModifiedSync() 判「是否写盘」——那依赖
+        // 文件系统时间戳粒度（同一 tick 内两次写会假绿/假红）。改看盘上内容：
+        // 首写后钉住内容并删掉文件；同值调用若真的写盘，文件会被重建。
+        final first = jsonDecode(file.readAsStringSync()) as Map;
+        expect((first['dirs'] as Map)[PathMemory.slotArbmag], tmp.path);
+        file.deleteSync();
         // 同值再写：直接返回 true 但不碰盘
         expect(PathMemory.setDir(PathMemory.slotArbmag, tmp.path), isTrue);
-        expect(file.lastModifiedSync(), mtime1);
-        // 换值才写
+        expect(file.existsSync(), isFalse,
+            reason: '同值调用不得重建已删除的配置文件（无变化短路失效）');
+        // 换值才写：文件回来，且内容是新值
         final tmp2 = Directory.systemTemp.createTempSync('pm3_');
         expect(PathMemory.setDir(PathMemory.slotArbmag, tmp2.path), isTrue);
-        expect(file.lastModifiedSync(), isNot(mtime1));
+        expect(file.existsSync(), isTrue);
+        final second = jsonDecode(file.readAsStringSync()) as Map;
+        expect((second['dirs'] as Map)[PathMemory.slotArbmag], tmp2.path);
         tmp2.deleteSync(recursive: true);
       } finally {
         tmp.deleteSync(recursive: true);

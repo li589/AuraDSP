@@ -7,6 +7,8 @@ import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '_source_guard.dart';
+
 /// B-2（计划 D2 §4.3）：引擎错误展示层本地化 + 脱敏验收。
 /// - token 命中 → 三语词条；detail（含 gate.maxFileMb 等内部名）整体丢弃；
 /// - token 未命中 → scrub 兜底（内部名/盘符抹除），EEL 原文透传；
@@ -91,6 +93,32 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('viz.fftSize: 数值超出允许范围'), findsOneWidget);
       expect(find.textContaining('power of two'), findsNothing);
+    });
+  });
+
+  group('APP2-23 Liveprog 状态胶囊的原文第二行也脱敏（2026-12-20）', () {
+    test('scrubEngineError：盘符路径与含内部配置名的括注被抹除', () {
+      final out = scrubEngineError(
+          'compile failed (see C:\\data\\gate.maxFileMb) at D:\\presets\\x.eel:12');
+      expect(out.contains(r'C:\data'), isFalse);
+      expect(out.contains('gate.maxFileMb'), isFalse);
+      expect(out.contains(r'D:\presets'), isFalse);
+      expect(out, contains('compile failed'));
+      expect(out, isNot(contains(r'\')), reason: '路径分隔符不得残留');
+    });
+
+    test('失败胶囊的第二行经 scrubEngineError 后才传入，没有任何胶囊直显原文', () {
+      final src = readRepoSource('lib/features/liveprog_page.dart');
+      final failed = RegExp(r'Icons\.error_outline_rounded,\s*t,\s*'
+              r'err:\s*([^;]+?)\);')
+          .firstMatch(src);
+      expect(failed, isNotNull, reason: '找不到编译失败胶囊的构造');
+      expect(failed![1], contains('scrubEngineError('),
+          reason: '原文第二行必须先脱敏（内部配置名/盘符路径不得直达界面）');
+      for (final m in RegExp(r'\berr:\s*([^,;)]+)').allMatches(src)) {
+        expect(m[1]!.trim(), isNot(anyOf('err', '_tError')),
+            reason: '不得把引擎原文原样塞进胶囊第二行');
+      }
     });
   });
 }

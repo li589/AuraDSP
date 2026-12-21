@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -363,6 +364,101 @@ void main() {
       m.setSpatialHeadTrack(false);
       await _until(() => !m.headTrackerRunningForTesting);
       expect(m.headTrackerRunningForTesting, isFalse);
+    });
+  });
+
+  group('L-33 关闭/开启自动跟随一并清侧倾（2026-12-20）', () {
+    test('关闭后侧倾归零；方位/俯仰（有手动滑块）保持原值', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setHeadTrackerPort(45905);
+      m.setSpatialHeadRoll(-37.5);
+      m.setSpatialHeadAzim(15.0);
+      m.setSpatialHeadPitch(-6.0);
+      expect(m.spatialHeadRoll, -37.5, reason: '前提：侧倾非零');
+
+      m.setSpatialHeadTrack(false);
+      // 侧倾没有手动控件：保留上次值 = 引擎持续应用一个用户无从修正的倾斜。
+      expect(m.spatialHeadRoll, 0.0, reason: '关闭自动跟随后侧倾必须清零');
+      expect(m.spatialHeadAzim, 15.0, reason: '方位有滑块，不受影响');
+      expect(m.spatialHeadPitch, -6.0, reason: '俯仰有滑块，不受影响');
+      expect(m.debugPendingSentIds, contains('spatial.headroll'),
+          reason: '清零必须真实下发引擎');
+    });
+
+    test('开启时三轴都归零（收到跟踪数据前保持 0°）', () async {
+      final m = AppModel(testing: true);
+      addTearDown(m.dispose);
+      m.setHeadTrackerPort(45906);
+      m.setSpatialHeadRoll(22.0);
+      m.setSpatialHeadAzim(15.0);
+      m.setSpatialHeadPitch(-6.0);
+
+      m.setSpatialHeadTrack(true);
+      expect(m.spatialHeadRoll, 0.0);
+      expect(m.spatialHeadAzim, 0.0);
+      expect(m.spatialHeadPitch, 0.0);
+      m.setSpatialHeadTrack(false);
+      await _until(() => !m.headTrackerRunningForTesting);
+    });
+  });
+
+  group('APP-37 回中丢弃节流队列里的旧姿态（批 D17，2026-12-21）', () {
+    test('回中前已排队的那一帧不再派发', () async {
+      final tracker = HeadTracker();
+      final yaws = <double>[];
+      expect(await tracker.start(port: 45907, onYaw: yaws.add), isTrue);
+      addTearDown(tracker.stop);
+      final sender =
+          await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(sender.close);
+      Uint8List packet(double yaw) {
+        final data = ByteData(48);
+        for (var i = 0; i < 6; i++) {
+          data.setFloat64(i * 8, 0.0, Endian.little);
+        }
+        data.setFloat64(24, yaw, Endian.little);
+        return data.buffer.asUint8List();
+      }
+
+      void send(double yaw) {
+        sender.send(packet(yaw), InternetAddress.loopbackIPv4, tracker.boundPort!);
+      }
+
+      // 回环 UDP 偶发丢包（实测 3 次里有 1 次整秒收不到）：每一步都重发到
+      // 前提成立，不赌「一发必到」。
+      Future<void> sendUntil(bool Function() ready, double yaw) async {
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (!ready()) {
+          if (DateTime.now().isAfter(deadline)) {
+            fail('收包异常：5s 内前提未成立');
+          }
+          send(yaw);
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      }
+
+      // 1. 首包立即派发。
+      await sendUntil(() => yaws.isNotEmpty, 10.0);
+      // 2. 等节流窗口过去，下一包又能立即派发。
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      // 3. 连发 20°：落在窗口里的那包被压进节流队列——用探针确认「确有
+      // 排队帧」，不靠 sleep 猜收包时机。
+      await sendUntil(
+          () => yaws.length >= 2 && tracker.hasPendingPoseForTesting, 20.0);
+      final dispatchedBefore = yaws.length;
+      tracker.recenter();
+      expect(tracker.hasPendingPoseForTesting, isFalse,
+          reason: '回中必须丢弃队列里按旧偏移算好的那一帧');
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(yaws.length, dispatchedBefore,
+          reason: '回中前排队的 20°（按旧偏移算好）不得在新零点后再派发');
+
+      // 4. 回中之后的新包照常派发，且按新零点（20°）归零。
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      final before = yaws.length;
+      await sendUntil(() => yaws.length > before, 20.0);
+      expect(yaws.last, closeTo(0.0, 1e-9));
     });
   });
 }

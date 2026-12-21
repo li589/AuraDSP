@@ -96,6 +96,47 @@ void main() {
       );
     });
 
+    test('越根引用不解析：.. / 绝对 / 盘符 / UNC 原样返回伪路径（APP-28，批 D18）', () {
+      // 引用来自可手改的配置与他人分享的预设。根外放一个真实存在的同名
+      // 文件，证明不是「碰巧不存在」才没解析到。
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final outside = File(join(tmp.path, '../pm_outside_$stamp.milk'))
+        ..createSync(recursive: true);
+      try {
+        for (final ref in [
+          'builtin:../pm_outside_$stamp.milk',
+          'builtin:06_aurora/../../pm_outside_$stamp.milk',
+          r'builtin:..\pm_outside_$stamp.milk',
+          'builtin:/etc/passwd',
+          r'builtin:C:\Windows\win.ini',
+          r'builtin:\\server\share\x.milk',
+          'builtin:./06_aurora/ion_storm.milk',
+        ]) {
+          expect(MilkdropPreset.resolveFilePath(ref), ref,
+              reason: '越根引用 $ref 不得被解析成真实路径');
+          expect(MilkdropPreset.escapesBuiltinRoot(ref.substring(8)), isTrue,
+              reason: ref);
+        }
+      } finally {
+        outside.deleteSync();
+      }
+    });
+
+    test('根内的正常引用形态不受越根闸影响（APP-28，批 D18）', () {
+      for (final id in [
+        '06_aurora/ion_storm.milk',
+        r'06_aurora\ion_storm.milk',
+        'cosmic_warp',
+        'cosmic_warp.milk',
+      ]) {
+        expect(MilkdropPreset.escapesBuiltinRoot(id), isFalse, reason: id);
+      }
+      expect(
+        MilkdropPreset.resolveFilePath(r'builtin:06_aurora\ion_storm.milk'),
+        join(tmp.path, '06_aurora/ion_storm.milk'),
+      );
+    });
+
     test('matchesReference matches across physical roots', () {
       const scanned = MilkdropPreset(
         name: 'ion_storm',

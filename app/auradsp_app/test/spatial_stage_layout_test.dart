@@ -1,4 +1,6 @@
 // spatial_stage_layout_test.dart — 声场图动态源表（2026-12-18 UI 复核）
+import 'dart:isolate';
+
 import 'package:auradsp_app/core/spatial_stage_layout.dart';
 import 'package:auradsp_app/core/channel_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -109,4 +111,35 @@ void main() {
     expect(channelLayoutFor(8, layout: 0).map((c) => c.code).toList(),
         ['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR']);
   });
+
+  test('spatialStageWrapDeg 非有限输入早返 0°（APP-37，批 D17）', () async {
+    // 非有限输入放到子 isolate 里限时跑：守卫被摘掉时是**同步**死循环，
+    // 而 Dart 单测的 Timeout 靠定时器——事件循环被占住永远不会触发，
+    // 用例会挂到进程被外部结束。
+    for (final bad in [double.infinity, double.negativeInfinity, double.nan]) {
+      expect(await _wrapOffThread(bad), 0.0, reason: '$bad');
+    }
+    // 有限输入的环绕行为不变。
+    expect(spatialStageWrapDeg(540.0), 180.0);
+    expect(spatialStageWrapDeg(-540.0), -180.0);
+    expect(spatialStageWrapDeg(30.0), 30.0);
+  });
+}
+
+void _wrapWorker((SendPort, double) args) {
+  args.$1.send(spatialStageWrapDeg(args.$2));
+}
+
+/// 在子 isolate 里调用 [spatialStageWrapDeg] 并限时：超时抛
+/// TimeoutException 判红，失控的 isolate 随即 kill。
+Future<double> _wrapOffThread(double deg) async {
+  final port = ReceivePort();
+  final isolate = await Isolate.spawn(_wrapWorker, (port.sendPort, deg));
+  try {
+    final result = await port.first.timeout(const Duration(seconds: 10));
+    return (result as num).toDouble();
+  } finally {
+    isolate.kill(priority: Isolate.immediate);
+    port.close();
+  }
 }

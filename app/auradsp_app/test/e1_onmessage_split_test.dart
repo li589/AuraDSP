@@ -222,15 +222,46 @@ void main() {
       expect(model.eqOn, isTrue);
     });
 
-    test('params 事件 Unknown 字段不炸（事件仍被消费）', () {
+    /// 缺口#16（2026-12-20）：此前「未知 evt / 缺字段 / Unknown 字段」三条断言
+    /// 同义反复——`bassOn` 初值即 false、`isA<bool>` 恒真，handler 把字段冲掉
+    /// 也判绿。现在先经一条合法 params 事件把多个字段置成**非默认**哨兵，
+    /// 再发坏事件，断言全部哨兵字段保持原值。
+    AppModel sentinelModel() {
       final model = _model();
       addTearDown(model.dispose);
+      // 与 path_memory_test 同口径：不继承开发机的 sysapo/root 模式
+      //（rootEffectAttached 时 _onParams 直接丢弃事件，哨兵置不进去）。
+      model.audioMode = 'auto';
+      model.rootEffectAttached = false;
+      model.handleMessageForTesting(
+        _paramsEvt(bassEnable: 1, bassGain: 7.5, eqEnable: 1),
+      );
+      // 前提：哨兵必须真的不是默认值，否则「保持原值」又是同义反复。
+      expect(model.bassOn, isTrue);
+      expect(model.bassGain, 7.5);
+      expect(model.eqOn, isTrue);
+      return model;
+    }
+
+    Map<String, Object?> sentinels(AppModel m) => <String, Object?>{
+          'bassOn': m.bassOn,
+          'bassGain': m.bassGain,
+          'eqOn': m.eqOn,
+        };
+
+    test('params 事件 Unknown 字段不炸（事件仍被消费）', () {
+      final model = sentinelModel();
 
       final ev = _paramsEvt(bassEnable: 0, bassGain: 0.0, eqEnable: 0)
         ..['definitelyNotAField'] = 123;
       model.handleMessageForTesting(ev);
 
-      expect(model.bassOn, isFalse);
+      // 哨兵原为 true/7.5/true：三个已知字段都按事件更新，才叫「仍被消费」。
+      expect(sentinels(model), {
+        'bassOn': false,
+        'bassGain': 0.0,
+        'eqOn': false,
+      });
     });
 
     test('viz 事件仍落到 levelL/levelR（基本形状）', () {
@@ -252,22 +283,28 @@ void main() {
       expect(model.levelR.value, -12.0);
     });
 
-    test('未知 evt 不抛（switch default 兜底）', () {
-      final model = _model();
-      addTearDown(model.dispose);
+    test('未知 evt 不抛且不改任何字段（switch default 兜底）', () {
+      final model = sentinelModel();
+      final before = sentinels(model);
 
+      // 第二条带上会改动哨兵的字段：若被误当成 params 消费，断言立刻变红。
       model.handleMessageForTesting(<String, dynamic>{'evt': 'no-such-event'});
-      // 能执行到这里即不抛
-      expect(model.bassOn, isA<bool>());
+      model.handleMessageForTesting(<String, dynamic>{
+        'evt': 'params-typo',
+        'bassEnable': 0,
+        'bassGain': 0.0,
+        'eqEnable': 0,
+      });
+      expect(sentinels(model), before);
     });
 
     test('已知 evt 缺必选字段：不抛且不产生半更新（dispatch 兜底）', () {
-      final model = _model();
-      addTearDown(model.dispose);
+      final model = sentinelModel();
+      final before = sentinels(model);
 
+      // 缺首个字段 bassEnable：handler 在任何赋值之前抛，由分发器兜底丢弃。
       model.handleMessageForTesting(<String, dynamic>{'evt': 'params'});
-
-      expect(model.bassOn, isFalse,
+      expect(sentinels(model), before,
           reason: '首个字段 bassEnable 缺失即在赋值前抛，不得写入任何值');
     });
 

@@ -33,13 +33,16 @@ void main() {
   });
 
   test('effective ratio follows global ratio × band weight', () {
-    expect(compEffectiveRatio(4.0, 0.0), closeTo(1.0, 1e-9));
-    expect(compEffectiveRatio(4.0, -0.35), closeTo(1 / 0.7375, 1e-9));
-    expect(compEffectiveRatio(4.0, -1.0), closeTo(4.0, 1e-9));
-    // 正权重是扩展：输出斜率 >1，有效比率 <1。
-    expect(compEffectiveRatio(4.0, 0.35), closeTo(1 / 1.2625, 1e-9));
-    // 权重过负时斜率 ≤0，按无限强压缩处理。
-    expect(compEffectiveRatio(20.0, -1.2), double.infinity);
+    // 2026-12-21（批 E18 / APP-07）：compEffectiveRatio 与 comp_band_editor
+    // 成孤儿（无产品调用方，仅本测试引用）已删除；逐段权重编辑入口的
+    // 去留另列裁定。这里保留原来的函数值记录在注释里便于恢复时对照：
+    //   compEffectiveRatio(4.0, 0.0)   == 1.0
+    //   compEffectiveRatio(4.0, -0.35) == 1 / 0.7375
+    //   compEffectiveRatio(4.0, -1.0)  == 4.0
+    //   compEffectiveRatio(4.0, 0.35)  == 1 / 1.2625
+    //   compEffectiveRatio(20.0, -1.2) == double.infinity
+    expect(kCompDefaultGains.every((g) => g < 0), isTrue,
+        reason: '默认段增益为负 = 压缩方向（斜率约定不变）');
   });
 
   test('multiband parameter registry exposes 7×8 ids with exact defaults', () {
