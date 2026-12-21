@@ -477,7 +477,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールし、メインカードは平均重みでの実効レシオを表示します。';
+      'レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールします。';
 
   @override
   String compRatioEffective(String effective, String ratio, String weight) {
@@ -3851,7 +3851,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compExpert => 'Expert / エンジン解析';
 
   @override
-  String get compQuickHint => 'Threshold は圧縮開始点、Ratio は圧縮の強さ、応答時間は回復の速さを決めます。';
+  String get compQuickHint =>
+      'Threshold は圧縮開始点、Ratio は圧縮の強さ、Attack/Release は圧縮の立ち上がりと回復の速さを決めます。';
 
   @override
   String get compGranularity => '粒度';

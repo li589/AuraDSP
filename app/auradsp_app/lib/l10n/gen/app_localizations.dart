@@ -940,7 +940,7 @@ abstract class AppLocalizations {
   /// No description provided for @compHintRatio.
   ///
   /// In zh, this message translates to:
-  /// **'压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。'**
+  /// **'压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩。'**
   String get compHintRatio;
 
   /// No description provided for @compRatioEffective.
@@ -7090,7 +7090,7 @@ abstract class AppLocalizations {
   /// No description provided for @compQuickHint.
   ///
   /// In zh, this message translates to:
-  /// **'阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。'**
+  /// **'阈值决定从哪里开始压缩，比率决定压缩强度，Attack/Release 分别决定压缩起效与恢复速度。'**
   String get compQuickHint;
 
   /// No description provided for @compGranularity.

@@ -464,7 +464,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      '压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。';
+      '压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩。';
 
   @override
   String compRatioEffective(String effective, String ratio, String weight) {
@@ -3803,7 +3803,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compExpert => 'Expert / 引擎分析';
 
   @override
-  String get compQuickHint => '阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。';
+  String get compQuickHint =>
+      '阈值决定从哪里开始压缩，比率决定压缩强度，Attack/Release 分别决定压缩起效与恢复速度。';
 
   @override
   String get compGranularity => '分析颗粒度';

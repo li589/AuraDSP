@@ -13,7 +13,7 @@
 | M-10 smoke_deesser 三缺陷 | **真修** | 缺产物 rc=2（:20-24）；off_lf 移到关闭态（:171）；2ms 包络阶跃用例已迁移（:228 起） |
 | M-11 rc=2 语义混同 | **已修（具体缺陷）** | worker 异常改 return 1（`smoke_asrc_safety.py:209/216/223`）；argparse 经 `SmokeArgumentParser` 退出 1；`smoke_skip_contract` 已钉。T11 的 2=整脚本跳过保留，strict 仍 opt-in |
 | H-1 关联 smoke 盲区 | **真修** | `smoke_asio_string_params.py` 已抽 `parts.add('id=')` 字面量 + 反向自检含 bandpack；loader 清单含 `comp.bandpack` |
-| L-11 gate check_args | **部分修** | `gate all` 已转发；单目标 `gate engine-map` 仍无参走生成写盘，见 RV18-TLS-05 |
+| L-11 gate check_args | **真修** | RV18-TLS-05：`tools/run.py:350-353` 单目标 gate 无显式参数时同样注入 `check_args`，`gate engine-map` 不再走生成写盘 |
 | L-12 反向自检恒真 | **未修** | `smoke_chain_order_atomic.py:59-61`、`smoke_plugin_scan_host_isolation.py:76-81` 仍只断言合成串含字面量 |
 | L-13 lat>=0 恒真 | **未修** | `test_cross_system_verify.py:110` 仍 `assert lat >= 0`（c_uint32） |
 | L-14 push_via_api | **未修且扩大** | 见 RV18-TLS-04 |

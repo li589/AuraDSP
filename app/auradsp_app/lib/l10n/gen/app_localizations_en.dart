@@ -501,7 +501,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression; the main card shows the effective ratio at the average weight.';
+      'Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression.';
 
   @override
   String compRatioEffective(String effective, String ratio, String weight) {
@@ -4005,7 +4005,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compQuickHint =>
-      'Threshold sets where compression starts, Ratio sets how hard it compresses, and Response sets how fast it recovers.';
+      'Threshold sets where compression starts, Ratio sets how hard it compresses, and Attack/Release set how fast it engages and recovers.';
 
   @override
   String get compGranularity => 'Granularity';
