@@ -854,18 +854,32 @@ dbg = 0;
   Future<void> _openApoConverter() async {
     if (!await _confirmDiscardUnsavedIfNeeded()) return;
     if (!mounted) return;
-    final generated = await EqualizerApoDialog.show(
+    final result = await EqualizerApoDialog.show(
       context,
       onReadError: () => widget.model.postNotice(
         l10nOf(context).lpFileImportFailed,
         level: NoticeLevel.error,
       ),
+      // APO-IMP-1 S4：数值超限拒收等提示经 NoticeHost 呈现（app 唯一通道）。
+      onNotice: (msg, level) => widget.model.postNotice(msg, level: level),
+      // sysapo 下 MC 脚本不入参数块（modeCaps.mcScript 为假）→ 对话框禁用应用。
+      allowMultichannel: widget.model.modeCaps.mcScript,
     );
-    if (generated != null && mounted) {
-      _code.text = generated;
-      _pristineCode = generated;
-      _onCodeChanged(generated);
+    if (result == null || !mounted) return;
+    // 多声道配置必须落到多声道编辑目标（liveprog.mc）；反之亦然。
+    if (result.multichannel != _mc) {
+      if (result.multichannel && !widget.model.modeCaps.mcScript) {
+        widget.model.postNotice(
+          l10nOf(context).lpMcApoUnsupported,
+          level: NoticeLevel.warning,
+        );
+        return;
+      }
+      _switchTarget(result.multichannel);
     }
+    _code.text = result.code;
+    _pristineCode = result.code;
+    _onCodeChanged(result.code);
   }
 
   Future<void> _importEelScript() async {

@@ -1834,6 +1834,37 @@
     }
   },
   "lpApoNoFiltersPreampOnly": "プリアンプのみモード (フィルタなし)",
+  "lpApoUnsupportedDirectiveTitle": "サポートされていない命令を検出しました",
+  "lpApoUnsupportedDirectiveHint": "Device: / Include: / Copy の修飾詞はここでは評価できません。処理方法を選択してください：",
+  "lpApoPolicyDropAfter": "以降の内容を破棄",
+  "lpApoPolicyDropScope": "スコープの内容を破棄",
+  "lpApoPolicyIgnore": "修飾詞を無視して取り込み続ける",
+  "lpApoPolicyDropAfterHint": "最初の未対応命令からファイル末尾までを取り込みません",
+  "lpApoPolicyDropScopeHint": "その命令のスコープ内の内容だけを取り込みません",
+  "lpApoPolicyIgnoreHint": "修飾詞を無視し、後続の行は通常どおり取り込みます",
+  "lpApoDroppedSummary": "{range} 行目をスキップします",
+  "@lpApoDroppedSummary": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "lpApoTargetMultichannel": "マルチチャネルスクリプト (liveprog.mc)",
+  "lpApoTargetStereo": "ステレオスクリプト",
+  "lpApoMultichannelDetectedHint": "マルチチャネル設定を検出しました — マルチチャネルスクリプトを生成します",
+  "lpApoOutOfRangeNotice": "値が範囲外で {count} 行を却下しました（{lines} 行目）",
+  "@lpApoOutOfRangeNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "lines": {
+        "type": "String"
+      }
+    }
+  },
+  "lpApoMcUnsupported": "現在のモードではマルチチャネルスクリプトを使用できないため、この設定は取り込めません",
   "plugScanDirsSelectAll": "すべて選択",
   "plugScanDirsClear": "すべてのチェックを外す",
   "plugScanDirsEnabledCount": "{enabled}/{total} 件有効",

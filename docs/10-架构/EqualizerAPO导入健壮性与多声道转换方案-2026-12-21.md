@@ -273,3 +273,21 @@ EqualizerApoParser.parse(content, {ApoDirectivePolicy directivePolicy = ApoDirec
 ## 十、实施状态
 
 - **2026-12-21**：方案与 ADR-016 落地，owner 确认口径；S1–S6 按 §七 分段推进，每段提交并验证。
+- **S1–S3（`9ffeabdc`）**：声道模型（`ApoChannel`）+ 作用域指令三策略 + 多声道脚本生成；
+  引擎实测 smoke（`test/smoke/smoke_apo_multichannel.py`）在 8ch / 6ch / 4ch 下断言槽位映射
+  与 APO 语义一致（C→spl2、RL→8ch spl6 / 4ch spl2、6ch 无后环绕），生成器与夹具的逐字
+  一致性由 Dart 用例守住（`AURA_APO_FIXTURE_WRITE=1` 可重写夹具）。
+- **S4–S6（本次提交）**：导入界面策略卡（三选一）+ 输出目标徽标 + 超限行行内着色 +
+  超限弹提示（经 `NoticeHost`）+ 多声道返回与能力门控 + 页面按结果切换编辑目标 +
+  三语 l10n 新键与 gen 重生。
+
+### 实施中确认的两个事实（与 §四 的假设有出入，已按实测落地）
+
+1. **Windows 默认模式 `sysapo` 的 `modeCaps.mcScript` 为 false** → 多声道配置在默认模式下
+   **不能导入**（对话框禁用「填入编辑器」并说明原因）。这是既有能力位口径（MC 脚本不入
+   APO 参数块），不是本次新增的限制；APO-IMP-1 让多声道配置**有路可走**，但仍受既有
+   能力门控约束。
+2. **`Channel: all` 单独出现时仍走立体声脚本**——「all」= 当前布局的全部声道，立体声下
+   就是 L/R；只有当配置里另有 C / LFE / RL / RR / SL / SR 时整体走多声道脚本，此时 all 段
+   覆盖全部 8 槽。
+

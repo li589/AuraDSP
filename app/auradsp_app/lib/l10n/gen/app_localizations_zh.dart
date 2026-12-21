@@ -4313,6 +4313,53 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpApoNoFiltersPreampOnly => '纯前级增益模式 (无滤波器)';
 
   @override
+  String get lpApoUnsupportedDirectiveTitle => '发现不受支持的指令';
+
+  @override
+  String get lpApoUnsupportedDirectiveHint =>
+      'Device: / Include: / Copy 的限定词在此无法求值，请选择处理方式：';
+
+  @override
+  String get lpApoPolicyDropAfter => '丢弃之后内容';
+
+  @override
+  String get lpApoPolicyDropScope => '丢弃作用域内容';
+
+  @override
+  String get lpApoPolicyIgnore => '无视限定词，继续导入';
+
+  @override
+  String get lpApoPolicyDropAfterHint => '从第一条不受支持指令起，到文件末尾全部不导入';
+
+  @override
+  String get lpApoPolicyDropScopeHint => '只丢弃该指令自身作用域内的内容';
+
+  @override
+  String get lpApoPolicyIgnoreHint => '忽略该限定词，后续内容照常导入';
+
+  @override
+  String lpApoDroppedSummary(String range) {
+    return '将跳过第 $range 行';
+  }
+
+  @override
+  String get lpApoTargetMultichannel => '多声道脚本（liveprog.mc）';
+
+  @override
+  String get lpApoTargetStereo => '立体声脚本';
+
+  @override
+  String get lpApoMultichannelDetectedHint => '检测到多声道配置，将生成多声道脚本（liveprog.mc）';
+
+  @override
+  String lpApoOutOfRangeNotice(int count, String lines) {
+    return '已拒收 $count 行数值超限内容（第 $lines 行）';
+  }
+
+  @override
+  String get lpApoMcUnsupported => '当前模式不支持多声道脚本，无法导入该配置';
+
+  @override
   String get plugScanDirsSelectAll => '全选';
 
   @override

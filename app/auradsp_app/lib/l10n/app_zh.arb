@@ -2396,6 +2396,37 @@
     }
   },
   "lpApoNoFiltersPreampOnly": "纯前级增益模式 (无滤波器)",
+  "lpApoUnsupportedDirectiveTitle": "发现不受支持的指令",
+  "lpApoUnsupportedDirectiveHint": "Device: / Include: / Copy 的限定词在此无法求值，请选择处理方式：",
+  "lpApoPolicyDropAfter": "丢弃之后内容",
+  "lpApoPolicyDropScope": "丢弃作用域内容",
+  "lpApoPolicyIgnore": "无视限定词，继续导入",
+  "lpApoPolicyDropAfterHint": "从第一条不受支持指令起，到文件末尾全部不导入",
+  "lpApoPolicyDropScopeHint": "只丢弃该指令自身作用域内的内容",
+  "lpApoPolicyIgnoreHint": "忽略该限定词，后续内容照常导入",
+  "lpApoDroppedSummary": "将跳过第 {range} 行",
+  "@lpApoDroppedSummary": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "lpApoTargetMultichannel": "多声道脚本（liveprog.mc）",
+  "lpApoTargetStereo": "立体声脚本",
+  "lpApoMultichannelDetectedHint": "检测到多声道配置，将生成多声道脚本（liveprog.mc）",
+  "lpApoOutOfRangeNotice": "已拒收 {count} 行数值超限内容（第 {lines} 行）",
+  "@lpApoOutOfRangeNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "lines": {
+        "type": "String"
+      }
+    }
+  },
+  "lpApoMcUnsupported": "当前模式不支持多声道脚本，无法导入该配置",
   "plugScanDirsSelectAll": "全选",
   "plugScanDirsClear": "清除全部勾选",
   "plugScanDirsEnabledCount": "已启用 {enabled}/{total}",

@@ -4365,6 +4365,54 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpApoNoFiltersPreampOnly => 'プリアンプのみモード (フィルタなし)';
 
   @override
+  String get lpApoUnsupportedDirectiveTitle => 'サポートされていない命令を検出しました';
+
+  @override
+  String get lpApoUnsupportedDirectiveHint =>
+      'Device: / Include: / Copy の修飾詞はここでは評価できません。処理方法を選択してください：';
+
+  @override
+  String get lpApoPolicyDropAfter => '以降の内容を破棄';
+
+  @override
+  String get lpApoPolicyDropScope => 'スコープの内容を破棄';
+
+  @override
+  String get lpApoPolicyIgnore => '修飾詞を無視して取り込み続ける';
+
+  @override
+  String get lpApoPolicyDropAfterHint => '最初の未対応命令からファイル末尾までを取り込みません';
+
+  @override
+  String get lpApoPolicyDropScopeHint => 'その命令のスコープ内の内容だけを取り込みません';
+
+  @override
+  String get lpApoPolicyIgnoreHint => '修飾詞を無視し、後続の行は通常どおり取り込みます';
+
+  @override
+  String lpApoDroppedSummary(String range) {
+    return '$range 行目をスキップします';
+  }
+
+  @override
+  String get lpApoTargetMultichannel => 'マルチチャネルスクリプト (liveprog.mc)';
+
+  @override
+  String get lpApoTargetStereo => 'ステレオスクリプト';
+
+  @override
+  String get lpApoMultichannelDetectedHint =>
+      'マルチチャネル設定を検出しました — マルチチャネルスクリプトを生成します';
+
+  @override
+  String lpApoOutOfRangeNotice(int count, String lines) {
+    return '値が範囲外で $count 行を却下しました（$lines 行目）';
+  }
+
+  @override
+  String get lpApoMcUnsupported => '現在のモードではマルチチャネルスクリプトを使用できないため、この設定は取り込めません';
+
+  @override
   String get plugScanDirsSelectAll => 'すべて選択';
 
   @override

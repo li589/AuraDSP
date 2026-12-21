@@ -17,8 +17,6 @@ import 'package:flutter_test/flutter_test.dart';
 List<String> _msgs(ApoConfiguration c) =>
     c.issues.map((i) => i.message).toList();
 
-List<int> _lines(ApoConfiguration c) => c.issues.map((i) => i.line).toList();
-
 List<ApoIssueKind> _kinds(ApoConfiguration c) =>
     c.issues.map((i) => i.kind).toList();
 

@@ -4531,6 +4531,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpApoNoFiltersPreampOnly => 'Preamp Only Mode (No Filters)';
 
   @override
+  String get lpApoUnsupportedDirectiveTitle => 'Unsupported directives found';
+
+  @override
+  String get lpApoUnsupportedDirectiveHint =>
+      'Device: / Include: / Copy cannot be evaluated here — choose how to handle them:';
+
+  @override
+  String get lpApoPolicyDropAfter => 'Drop everything after';
+
+  @override
+  String get lpApoPolicyDropScope => 'Drop the directive scope';
+
+  @override
+  String get lpApoPolicyIgnore => 'Ignore the qualifier, keep importing';
+
+  @override
+  String get lpApoPolicyDropAfterHint =>
+      'Everything from the first unsupported directive to the end of file is skipped';
+
+  @override
+  String get lpApoPolicyDropScopeHint =>
+      'Only the content scoped by the directive is skipped';
+
+  @override
+  String get lpApoPolicyIgnoreHint =>
+      'The qualifier is ignored; following lines are imported as usual';
+
+  @override
+  String lpApoDroppedSummary(String range) {
+    return 'Will skip lines $range';
+  }
+
+  @override
+  String get lpApoTargetMultichannel => 'Multichannel script (liveprog.mc)';
+
+  @override
+  String get lpApoTargetStereo => 'Stereo script';
+
+  @override
+  String get lpApoMultichannelDetectedHint =>
+      'Multichannel configuration detected — a multichannel script will be generated';
+
+  @override
+  String lpApoOutOfRangeNotice(int count, String lines) {
+    return 'Rejected $count line(s) with out-of-range values (line $lines)';
+  }
+
+  @override
+  String get lpApoMcUnsupported =>
+      'Multichannel scripts are not available in the current mode — this configuration cannot be imported';
+
+  @override
   String get plugScanDirsSelectAll => 'Select all';
 
   @override

@@ -8065,6 +8065,90 @@ abstract class AppLocalizations {
   /// **'纯前级增益模式 (无滤波器)'**
   String get lpApoNoFiltersPreampOnly;
 
+  /// No description provided for @lpApoUnsupportedDirectiveTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现不受支持的指令'**
+  String get lpApoUnsupportedDirectiveTitle;
+
+  /// No description provided for @lpApoUnsupportedDirectiveHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Device: / Include: / Copy 的限定词在此无法求值，请选择处理方式：'**
+  String get lpApoUnsupportedDirectiveHint;
+
+  /// No description provided for @lpApoPolicyDropAfter.
+  ///
+  /// In zh, this message translates to:
+  /// **'丢弃之后内容'**
+  String get lpApoPolicyDropAfter;
+
+  /// No description provided for @lpApoPolicyDropScope.
+  ///
+  /// In zh, this message translates to:
+  /// **'丢弃作用域内容'**
+  String get lpApoPolicyDropScope;
+
+  /// No description provided for @lpApoPolicyIgnore.
+  ///
+  /// In zh, this message translates to:
+  /// **'无视限定词，继续导入'**
+  String get lpApoPolicyIgnore;
+
+  /// No description provided for @lpApoPolicyDropAfterHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'从第一条不受支持指令起，到文件末尾全部不导入'**
+  String get lpApoPolicyDropAfterHint;
+
+  /// No description provided for @lpApoPolicyDropScopeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'只丢弃该指令自身作用域内的内容'**
+  String get lpApoPolicyDropScopeHint;
+
+  /// No description provided for @lpApoPolicyIgnoreHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'忽略该限定词，后续内容照常导入'**
+  String get lpApoPolicyIgnoreHint;
+
+  /// No description provided for @lpApoDroppedSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'将跳过第 {range} 行'**
+  String lpApoDroppedSummary(String range);
+
+  /// No description provided for @lpApoTargetMultichannel.
+  ///
+  /// In zh, this message translates to:
+  /// **'多声道脚本（liveprog.mc）'**
+  String get lpApoTargetMultichannel;
+
+  /// No description provided for @lpApoTargetStereo.
+  ///
+  /// In zh, this message translates to:
+  /// **'立体声脚本'**
+  String get lpApoTargetStereo;
+
+  /// No description provided for @lpApoMultichannelDetectedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到多声道配置，将生成多声道脚本（liveprog.mc）'**
+  String get lpApoMultichannelDetectedHint;
+
+  /// No description provided for @lpApoOutOfRangeNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'已拒收 {count} 行数值超限内容（第 {lines} 行）'**
+  String lpApoOutOfRangeNotice(int count, String lines);
+
+  /// No description provided for @lpApoMcUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模式不支持多声道脚本，无法导入该配置'**
+  String get lpApoMcUnsupported;
+
   /// No description provided for @plugScanDirsSelectAll.
   ///
   /// In zh, this message translates to:
