@@ -202,7 +202,7 @@
 仓库 D:\temp_desktop\Proj\JamesDSP，分支 dev。引擎 C（legacy/jdsp）+ Flutter
 前端（app/auradsp_app）。事实源 DLL：core/desktop/windows/out/Release，
 core/desktop/windows/build_engine.sh（**不在仓库根**）构建后自动调
-tools/sync_artifacts.ps1 分发 test/ 等三处。
+tools/build/windows/sync_artifacts.ps1 分发 test/ 等三处。
 
 ### 既定范式
 - RT/控制互斥：影子快照 + 块边界原子换指针（P-006 mEQ → B1-a liveprog →
@@ -224,7 +224,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   §7-2 桥 ABI 协商（P-028）f4638ec。余项仅剩：E1 _onMessage 拆分（大重构，
   建议单独立项）；E2/E3 已随审查轮落地核实。
 - **viz 帧 Python 镜像单源（§7-1 定论）**：ctypes 镜像只在
-  `tools/bin/viz_frame.py`（导入即跑 sizeof 哨兵 + FIELD_OFFSETS），其余一律
+  `tools/lib/viz_frame.py`（导入即跑 sizeof 哨兵 + FIELD_OFFSETS），其余一律
   `from viz_frame import VizFrame`；门禁 `abi_consistency.py` 三项：M1 全仓
   不许第二份字段表（判据=方括号区域内含 stage_ch_levels 元组）/ M2 解析头文件
   按 名称/偏移/尺寸 逐字段比（只查 sizeof 会放行「顺序错但总长凑巧」）/
@@ -239,11 +239,11 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **补丁编号（D6 定论）**：`P-NNN` 是唯一权威标识，单调递增永不复用，登记在
   `engine/legacy/PATCHES.md`（P-001..P-025）。工程专项代号（B1-c/D7/Z13/M3.5-c…）
   **降级为别名**写在编号后（`P-018 B1-c`），只用于对照审查报告章节。
-  门禁 `tools/bin/patch_id_scan.py` 四规则：编号必须紧跟标记 / 必须已登记 /
+  门禁 `tools/gates/patch_id_scan.py` 四规则：编号必须紧跟标记 / 必须已登记 /
   别名不得映射两个编号 / 登记表不得重复。
 - **静默异常（D4-b 定论）**：出口在 `lib/core/error_sink.dart`——`swallow(e,st)`
   冷路径、`swallowThrottled(e,st,tag)` 热路径（head 20 + every 500，先判后建）。
-  门禁 `tools/bin/dart_swallow_scan.py` 四规则：R1 空块必留痕或标记 / R2 循环
+  门禁 `tools/gates/dart_swallow_scan.py` 四规则：R1 空块必留痕或标记 / R2 循环
   包壳必 throttled（不接受标记豁免）/ R3 禁 `catch (_)` / R4 理由不得敷衍。
 - **延迟口径（D1→D7→B1-d 定论，别再翻车）**：结构性帧数属**工作采样率域**
   （jdsp.fs），不是设备率——96k 下引擎先 ASRC 到 48k 再跑 DSP。
@@ -321,7 +321,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - Part H reason-token：set_error 字面量须匹配 `<subject>: <token>[ (detail)]`，
   新 token 三方登记（engine_error_map.dart kEngineReasonTokens + arb zh/en/ja
   errXxx + 引擎字面量）。扫描器不匹配三元写法（盲区）。
-- 引擎行数变化后 param_contract fixture 哨兵过期：python tools/gen_param_contract.py
+- 引擎行数变化后 param_contract fixture 哨兵过期：python tools/gen/gen_param_contract.py
   再生，确认仅哨兵行变化。
 - dart analyze/编辑后 gen 文件（l10n gen 在 lib/l10n/gen，受 l10n.yaml 指向）。
 - **判标记绝不能按行 grep**（D6 踩）：`grep -v 'P-[0-9]\{3\}'` 会漏掉
@@ -394,7 +394,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **深扫挂死（P-043 定论）**：进程内单项元数据查询 ≤2500ms（detached worker +
   CV，放弃线程上限 4 → 之后降级快扫）；进程外宿主 IPC 读超时（scan 8s /
   其它 60s，超时杀宿主下次自动重启）；Dart 侧 aborted 保留上次列表。
-- **构建坑**：`tools/build_windows.ps1` 第 5 步会 `Remove-Item -Recurse` 整个
+- **构建坑**：`tools/build/windows/build_windows.ps1` 第 5 步会 `Remove-Item -Recurse` 整个
   dist 目录（1588 文件）→ 被安全闸门拦；正确做法 = 先 `build_engine.sh`
   （sync_artifacts 含 dist），再 `Copy-Item runner\Release\* → dist` 增量覆盖。
   App 运行时 dist/test 副本会被锁 → 必须先关 App。
@@ -438,7 +438,8 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   L-03 主 conv 走 `kAuraStages` 的 `arbmag` stage `lock 0→1` + 控制侧同持 `jdsp_lock`；
   L-02 拆为 `reset_channel_state`（控制侧置 `reset_req`）+ `reset_channel_state_rt`（RT 消费）。
   登记 PATCHES.md **P-047 / P-048**；门禁 `test/smoke/smoke_pool_race.py`（已挂 runner.py，
-  四阶段）；反向验证脚本化可复现：`python tools/probe/prefix_toggle.py revert|restore`。
+  四阶段）；反向验证脚本化可复现：`python tools/probe/prefix_toggle.py revert|restore`
+  ——**该脚本已于 2026-12-09 随 `c8be7a45` 删除且无替代品**，此步现不可直接执行（登记本身有效）。
   **教训：池的 `LoadImpulseResponse` 首步即 `Free` ⇒ 与 RT 的 `Process` 并发是 UAF（崩溃级），
   不是听感问题；「原位刷新」是撕裂级；两者都无锁。**
 - **L-04 收窄**：淡出机制**早就存在**（`engine/dsp/dsp_mc_reverb.cpp:110-112` 置 request 位、
@@ -466,7 +467,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   历史中 `.irs`/`.vdc` 条目为 **0**，本地 `.git` 203.6MB → 50.6MB（`size-pack` 200.45 → 45.01 MiB），
   工作区 `assets/` 2501 文件 / 242.9MB 保持不变。**资源走 release 附件**（Release v0.5.0 挂 5 个包，
   含 `auradsp-resource-full.zip` 全量），`manifest.json` + `README.md` 仍在版本控制内作台账。
-  回归门禁 `tools/bin/assets_untracked_scan.py`（索引层/树层/忽略规则/台账保留/反向自检 5 项断言）。
+  回归门禁 `tools/gates/assets_untracked_scan.py`（索引层/树层/忽略规则/台账保留/反向自检 5 项断言）。
   **GitHub 侧未清**：隐藏命名空间 `refs/pull/*`（PR #7–#15 的头提交）仍钉着含大二进制的树，
   推送删除被拒（`deny updating a hidden ref`），故远端 `diskUsage` 不降；清理需删旧 PR 或申请
   GitHub Support purge——**未 owner 确认不得擅动**。
@@ -691,6 +692,8 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **直接 `flutter test` 全量会跑 QUARANTINED 的 `recorded_2026_12_07_test.dart`（恒红）**：官方 Dart 门禁是 `tools/gates/run_dart_tests.py`（逐文件串行、隔离该文件、失败单文件重试两次）。录制基线是 Windows 真机几何与 flutter_test 渲染不等价，不是回归。
 - **Flutter 3.50 把 Material 拆到 pub 包**（A5，2026-12-14）：新 Dart 文件一律 `import 'package:material_ui/material_ui.dart';`——`package:flutter/material.dart` 已弃用，`flutter analyze` 会红；生成器模板（uitest / theme）也要同步，否则「生成样例再 analyze」的门禁会红。
 - **A5 后的钉版口径**：Flutter 3.50.3 / Dart 3.14.3 / nativeapi 0.6.3；CI 五处钉版（ci.yml 的 J6/J6b/J8/J9 + windows-installer.yml）与 `toolchain.local.json` 的 flutter+dart 同切；Android 最低 AGP **9.1.1**（Gradle wrapper 9.3.1）。
+- **环境信息单一真相源（ENVCFG-1，2026-12-12 落地）**：仓库根 `toolchain.json`（模板，入库）+ `toolchain.local.json`（本机覆盖，`.gitignore` 忽略）**深合并**；统一读取器 `tools/lib/toolchain.py`，构建接缝 `tools/build/toolchain.ps1`，自检 `python tools/run.py check-toolchain --probe`（带 `[local]` 来源标记、缺工具 WARN 不阻断）。解析优先级＝显式路径 → `search_dirs` → PATH。**换机器只改 local，不改模板**。
+- **tools/ 目录已于 2026-12-12 重排**：`tools/bin/` 拆为 `gates/`（门禁）/ `build/`（构建发布）/ `gen/`（生成器）/ `lib/`（库）/ `probes/` / `tests/` / `recovery/`，**兼容层同日清除**（`bb80ed4f`）——清除时只改了代码引用，**文档侧引用成片失效**（AGENT.md 7 处 + MEMORY.md 4 处，含 §3.3 铁律里的命令），2026-12-21 已手工改正。**教训：搬脚本后必须同步活文档**——`check_doc_links` 只查 markdown 相对链接，查不出行内代码里的路径，靠它防不住。
 - **`smoke_vm_parallel` 的 geometry 前置对负载敏感**（要求 worker 在 2 ms fan-in 窗口内认领 g7）：单跑常过、全量套件内可偶发红。已改为整只 exe 最多重试 3 次，只在前置未满足时重跑（retention 断言不放宽）。
 - **Dart 门禁在 3.50 下的异常类型口径**：`ChangeNotifier`/`ValueNotifier` dispose 后抛 `StateError`（3.47 及以前是 AssertionError）；断言「用已释放对象必抛」时按新类型写。
 - **window_manager 0.7.2 走 nativeapi 窗口核（2026-12-14 迁移）**：`WindowManager.instance.getCurrent()` 是平台「当前（焦点）窗口」，启动瞬间失焦或隐藏到托盘后可解析为 null——主窗口要解析一次并缓存（`getAll()` 兜底）；关窗拦截 = 监听 `WindowCloseRequestedEvent` 后 `event.request.cancel()`（不是 setPreventClose）；托盘退出用 `Application.instance.quit(0)`（`window.close()` 会走关窗请求被拦截）；0.7 无每平台插件（生成注册表里无条目）；向导没有 `waitUntilReadyToShow`，启动先 hide、首帧后 show+focus。
