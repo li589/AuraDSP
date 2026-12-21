@@ -41,7 +41,6 @@ const _seededCompressor = <String, dynamic>{
   'enable': true,
   'threshold': -31.0,
   'ratio': 9.0,
-  'timeconstant': 0.4,
   'granularity': 4,
   'tfresolution': 3,
   'autoGain': true,
@@ -2707,17 +2706,8 @@ void main() {
       final m = AppModel(testing: true);
       PresetLibrary.apply(m, nested, fullRewrite: false);
       expect(m.compBandThresholds[0], closeTo(-20.0, 1e-9));
-
-      final legacy = AuraPreset(
-        name: '__tc__',
-        createdAt: DateTime.now().toIso8601String(),
-        params: {
-          'comp': {'timeconstant': 0.25},
-        },
-      );
-      PresetLibrary.apply(m, legacy, fullRewrite: false);
-      expect((legacy.params['comp'] as Map).containsKey('attack'), isFalse,
-          reason: '迁移只能写副本，不得改写调用方预设对象');
+      expect((nested.params['comp'] as Map).length, 1,
+          reason: '应用只操作副本，不得给调用方预设补键');
     });
 
     test('与出厂同名的保存自动改名，避免两个同名项', () {

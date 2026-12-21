@@ -251,19 +251,5 @@ void main() {
       expect(m2.compGains[2], -0.77);
     });
 
-    test('legacy comp timeconstant migrates to attack/release', () {
-      final m = AppModel(testing: true);
-      final legacy = AuraPreset(
-        schemaVersion: 4,
-        name: 'LegacyComp',
-        createdAt: '2026-12-17T00:00:00Z',
-        params: {
-          'comp': {'timeconstant': 0.35},
-        },
-      );
-      PresetLibrary.apply(m, legacy);
-      expect(m.compAttack, closeTo(0.35, 1e-9));
-      expect(m.compRelease, closeTo(0.35, 1e-9));
-    });
   });
 }
