@@ -222,6 +222,13 @@ class _SpatialCard extends StatelessWidget {
             enabled: model.spatialOn &&
                 model.spatialOutput != 2 &&
                 model.effectiveChannelCount >= 4,
+            // L-37（2026-12-21）：不生效时不显示 ON（底层值保留，条件
+            // 恢复即恢复显示）——此前开关只置灰，仍亮着 ON 误导用户。
+            displayValue: (model.spatialOn &&
+                    model.spatialOutput != 2 &&
+                    model.effectiveChannelCount >= 4)
+                ? null
+                : false,
           ),
           const SizedBox(height: AuraSpace.sm),
           ParamLabeledChoiceRow(
@@ -408,6 +415,8 @@ class _HeadPortFieldState extends State<_HeadPortField> {
   @override
   void didUpdateWidget(covariant _HeadPortField oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // APP-21（2026-12-21）：正在编辑（有焦点）时不被外部变更覆盖输入。
+    if (_focus.hasFocus) return;
     if (widget.model.headTrackerPort != _lastPort) {
       _lastPort = widget.model.headTrackerPort;
       _controller.text = '$_lastPort';
@@ -415,8 +424,13 @@ class _HeadPortFieldState extends State<_HeadPortField> {
   }
 
   void _commit() {
-    final v = int.tryParse(_controller.text.trim());
+    final raw = _controller.text.trim();
+    final v = int.tryParse(raw);
     if (v == null || v < 1 || v > 65535) {
+      // APP-21：无效输入给出提示（不再静默回滚）。
+      if (raw != '${widget.model.headTrackerPort}') {
+        widget.model.postNotice(l10nOf(context).spatialHeadPortInvalid);
+      }
       _controller.text = '${widget.model.headTrackerPort}';
       return;
     }

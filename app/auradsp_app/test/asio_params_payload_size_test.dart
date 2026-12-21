@@ -343,6 +343,71 @@ void main() {
     expect(packed.dropped, isEmpty, reason: 'bandpack 必须无损装下');
     expect(payload, contains('comp.bandpack='));
     final value = payload.split(';').firstWhere((p) => p.startsWith('comp.bandpack='));
-    expect(value.substring('comp.bandpack='.length).split(','), hasLength(56));
+    final fields = value.substring('comp.bandpack='.length).split(',');
+    expect(fields, hasLength(56));
+    // APP-35（2026-12-20）：此前只数 56 个字段。逐槽核对 band1：阈值/比例/
+    // 膝/起始/释放按 4 位小数，使能/独奏/静音按整数——错位或格式漂移会红。
+    expect(fields.sublist(0, 8), [
+      '-30.0000', '5.0000', '6.0000', '0.0300', '0.2000', '0', '1', '1',
+    ]);
+  });
+
+  test('P2 bandpack 断言值：段优先、键序固定、缺键补默认（APP-35）', () {
+    final mirror = <String, _Entry>{
+      'comp.mb_enable': (isFloat: false, value: 1.0),
+      'comp.band1.threshold': (isFloat: true, value: _f32(-25.5)),
+      'comp.band1.ratio': (isFloat: true, value: 3.0),
+      'comp.band3.solo': (isFloat: false, value: 1.0),
+      'comp.band7.release': (isFloat: true, value: _f32(0.2)),
+    };
+    final payload = payloadOf(mirror);
+    final pack = payload
+        .split(';')
+        .firstWhere((p) => p.startsWith('comp.bandpack='));
+    final fields = pack.substring('comp.bandpack='.length).split(',');
+    const defaults = [
+      '-18.0000', '4.0000', '0.0000', '0.1400', '0.1400', '1', '0', '0',
+    ];
+    List<String> band([Map<int, String> over = const {}]) => [
+          for (var k = 0; k < 8; k++) over[k] ?? defaults[k],
+        ];
+    expect(fields, [
+      ...band({0: '-25.5000', 1: '3.0000'}),
+      ...band(),
+      ...band({6: '1'}),
+      ...band(),
+      ...band(),
+      ...band(),
+      ...band({4: '0.2000'}),
+    ]);
+    // 段优先而非键优先：第 9 个字段是 band2 的阈值默认值，不是 band1 的比例。
+    expect(fields[8], '-18.0000');
+    // 载荷里只有打包通道；50 个独立 band 键不得再单独出现。
+    expect(payload, isNot(contains('comp.band1.threshold=')));
+    expect(_idsOf(payload), ['graph.order', 'comp.bandpack', 'comp.mb_enable']);
+  });
+
+  test('bandpack 里的非有限值落回默认（APP-37，批 D17）', () {
+    // NaN.toInt() 会抛；Infinity 会被写成 "Infinity" 交给驱动当坏参数。
+    final mirror = <String, _Entry>{
+      'comp.mb_enable': (isFloat: false, value: 1.0),
+      'comp.band1.threshold': (isFloat: true, value: double.nan),
+      'comp.band1.ratio': (isFloat: true, value: double.infinity),
+      'comp.band1.attack': (isFloat: true, value: double.negativeInfinity),
+      'comp.band1.enable': (isFloat: false, value: double.nan),
+      'comp.band1.solo': (isFloat: false, value: double.infinity),
+    };
+    final payload = payloadOf(mirror);
+    final pack = payload
+        .split(';')
+        .firstWhere((p) => p.startsWith('comp.bandpack='));
+    final fields = pack.substring('comp.bandpack='.length).split(',');
+    expect(fields, hasLength(56));
+    // band1：阈值 -18、比例 4、膝 0、起始/释放 0.14、使能 1、独奏 0、静音 0。
+    expect(fields.sublist(0, 8), [
+      '-18.0000', '4.0000', '0.0000', '0.1400', '0.1400', '1', '0', '0',
+    ]);
+    expect(payload, isNot(contains('NaN')));
+    expect(payload, isNot(contains('Infinity')));
   });
 }

@@ -1152,6 +1152,35 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get chainFlowDescInput => 'システム音声入力';
+
+  @override
+  String get chainFlowDescInputGate => '入力物理ゲート';
+
+  @override
+  String get chainFlowDescOutputGate => '出力物理ゲート';
+
+  @override
+  String get chainFlowDescLimiter => '1.5ms 先読みリミッター';
+
+  @override
+  String get chainFlowDescOutput => '後段音声出力';
+
+  @override
+  String get chainFlowActive => 'アクティブ';
+
+  @override
+  String get chainFlowBypass => 'バイパス';
+
+  @override
+  String get chainFlowSlotBypass => 'スロットバイパス';
+
+  @override
+  String chainFlowLatencySpl(int latency) {
+    return '${latency}spl レイテンシ';
+  }
+
+  @override
   String get chainFreqRefreshTooltip => '全チェーンの周波数応答と端到端遅延を再測定';
 
   @override
@@ -1344,19 +1373,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get channelsDiscrete => 'チャンネル別処理';
-
-  @override
-  String get channelLayout => '8ch レイアウト';
-
-  @override
-  String get channelLayoutLegacy => '7.1（従来）';
-
-  @override
-  String get channelLayout512 => '5.1.2（高さ）';
-
-  @override
-  String get channelLayoutHint =>
-      '5.1.2 は 8ch のスロット 6/7 を TFL/TFR 高さチャンネルとして扱います（両耳レンダリングに高さ手がかりを追加）。ディスクリートモード専用。';
 
   @override
   String get channelPhaseA =>
@@ -3047,7 +3063,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get spatialHeadTrackInfo =>
-      'OpenTrack UDP の姿勢を受信（ポートは入力欄で変更可）。データがない間は 0° を保持。オフ時は手動角度。';
+      'OpenTrack UDP の姿勢を受信（ポートは入力欄で変更可。このマシンのループバックアドレスのみ待ち受けるため、OpenTrack は同じ PC で動かす必要があります）。データがない間は 0° を保持。オフ時は手動角度。';
 
   @override
   String get spatialHeadAzim => '水平角度';
@@ -3073,6 +3089,9 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get spatialHeadRollInfo =>
       '頭部のロール角。両耳ゲインの傾きとして近似し、OpenTrack 6DoF データで上書きされます。';
+
+  @override
+  String get spatialHeadPortInvalid => 'ポートは 1〜65535 の整数で入力してください';
 
   @override
   String get spatialHeadRecenter => '頭部をリセンター';
@@ -3110,6 +3129,205 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String spatialHrtfLoaded(String name, int count, int taps) {
     return '$name · $count 方向 · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfLocalOnly =>
+      'HRIR のインポートはローカルエンジンモードのみ対応です（System APO はローカルエンジンに切り替えてください）';
+
+  @override
+  String spatialHrtfShapeError(String detail) {
+    return 'HRIR データの形状が一致しないため拒否しました: $detail';
+  }
+
+  @override
+  String get hrtfErrDirMissing => 'フォルダーが存在しません';
+
+  @override
+  String get hrtfErrManifestMissing => 'manifest.json がありません';
+
+  @override
+  String hrtfErrManifestReadFailed(String detail) {
+    return 'manifest.json の読み込みに失敗しました: $detail';
+  }
+
+  @override
+  String hrtfErrManifestTooLarge(String size, String max) {
+    return 'manifest.json が大きすぎます（$size B > $max B）';
+  }
+
+  @override
+  String get hrtfErrManifestNotObject => 'manifest.json はオブジェクトである必要があります';
+
+  @override
+  String hrtfErrManifestParseFailed(String detail) {
+    return 'manifest.json の解析に失敗しました: $detail';
+  }
+
+  @override
+  String get hrtfErrVersionUnsupported => 'manifest.version は 1 である必要があります';
+
+  @override
+  String get hrtfErrDirectionsEmpty => 'directions は空にできません';
+
+  @override
+  String hrtfErrDirectionsTooMany(String count, String max) {
+    return '方向数 $count が上限 $max を超えています';
+  }
+
+  @override
+  String hrtfErrDirectionNotObject(String index) {
+    return 'directions[$index] はオブジェクトではありません';
+  }
+
+  @override
+  String hrtfErrDirectionAngleType(String index) {
+    return 'directions[$index].az/el は数値である必要があります';
+  }
+
+  @override
+  String hrtfErrDirectionAngleRange(String index) {
+    return 'directions[$index] の角度が範囲外です';
+  }
+
+  @override
+  String hrtfErrDirectionFileChannels(String index, String channels) {
+    return 'directions[$index].file はステレオ WAV（L/R）である必要があります（現在 ${channels}ch）';
+  }
+
+  @override
+  String hrtfErrDirectionPairMissing(String index) {
+    return 'directions[$index] には file または left+right が必要です';
+  }
+
+  @override
+  String hrtfErrDirectionPairRateMismatch(String index) {
+    return 'directions[$index] の L/R サンプルレートが一致しません';
+  }
+
+  @override
+  String hrtfErrSampleRateMismatch(String a, String b) {
+    return '各方向の WAV のサンプルレートは一致する必要があります（$a vs $b）';
+  }
+
+  @override
+  String get hrtfErrTapsInvalid => 'taps が不正です';
+
+  @override
+  String hrtfErrTapsTooLarge(String max) {
+    return 'taps は $max 以下である必要があります';
+  }
+
+  @override
+  String get hrtfErrFileTooShort => 'HRIR ファイルが短すぎます';
+
+  @override
+  String get hrtfErrFileMagicMismatch => 'HRIR ファイルのマジックが一致しません';
+
+  @override
+  String get hrtfErrFileVersionUnsupported => 'HRIR ファイルのバージョンは未対応です';
+
+  @override
+  String get hrtfErrFileDirectionsInvalid => 'HRIR の方向数が不正です';
+
+  @override
+  String get hrtfErrFileTapsInvalid => 'HRIR の taps が不正です';
+
+  @override
+  String get hrtfErrFileTruncated => 'HRIR ファイルのデータが不完全です';
+
+  @override
+  String hrtfErrPathOutsidePackage(String path) {
+    return 'ファイルパスは HRIR パッケージ内である必要があります: $path';
+  }
+
+  @override
+  String hrtfErrPathEscapesDir(String path) {
+    return 'ファイルパスが HRIR フォルダー外を指しています: $path';
+  }
+
+  @override
+  String hrtfErrWavMissing(String path) {
+    return 'WAV が見つかりません: $path';
+  }
+
+  @override
+  String hrtfErrWavUnreadable(String path, String detail) {
+    return 'WAV にアクセスできません: $path ($detail)';
+  }
+
+  @override
+  String hrtfErrWavTooLarge(String size, String max, String path) {
+    return 'WAV が大きすぎます（${size}B > ${max}B）: $path';
+  }
+
+  @override
+  String hrtfErrWavTooShort(String path) {
+    return 'WAV が短すぎます: $path';
+  }
+
+  @override
+  String hrtfErrNotWav(String path) {
+    return 'WAV ファイルではありません: $path';
+  }
+
+  @override
+  String hrtfErrWavMissingChunks(String path) {
+    return 'WAV に fmt/data チャンクがありません: $path';
+  }
+
+  @override
+  String hrtfErrWavChannelsUnsupported(String path) {
+    return 'モノラル/ステレオ WAV のみ対応しています: $path';
+  }
+
+  @override
+  String hrtfErrWavFormatUnsupported(String path) {
+    return 'PCM/float WAV のみ対応しています: $path';
+  }
+
+  @override
+  String hrtfErrWavSampleRateInvalid(String rate, String path) {
+    return 'WAV のサンプルレートが不正です（$rate、8000–192000 が必要）: $path';
+  }
+
+  @override
+  String get hrtfErrWavBitDepthInvalid => 'WAV のビット深度が不正です';
+
+  @override
+  String hrtfErrWavNoFrames(String path) {
+    return 'WAV に完全なサンプルフレームがありません: $path';
+  }
+
+  @override
+  String hrtfErrWavNonFinite(String path) {
+    return 'WAV に非有限のサンプル（NaN/Inf）が含まれています: $path';
+  }
+
+  @override
+  String get hrtfErrFloatWavBitsUnsupported => 'float WAV は 32/64 ビットのみ対応しています';
+
+  @override
+  String hrtfErrPcmBitsUnsupported(String bits) {
+    return '$bits ビット PCM は未対応です';
+  }
+
+  @override
+  String get hrtfErrImportTimeout => 'HRIR のインポートがタイムアウトしました：エンジンから応答がありません';
+
+  @override
+  String hrtfErrSaveFailed(String detail) {
+    return 'HRIR プロファイルの保存に失敗しました: $detail';
+  }
+
+  @override
+  String hrtfErrRestoreFailed(String detail) {
+    return 'HRIR プロファイルの復元に失敗しました: $detail';
+  }
+
+  @override
+  String hrtfErrDeleteFailed(String detail) {
+    return 'HRIR プロファイルファイルの削除に失敗しました（再起動後に復元される可能性があります）: $detail';
   }
 
   @override
@@ -4145,6 +4363,54 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpApoNoFiltersPreampOnly => 'プリアンプのみモード (フィルタなし)';
+
+  @override
+  String get lpApoUnsupportedDirectiveTitle => 'サポートされていない命令を検出しました';
+
+  @override
+  String get lpApoUnsupportedDirectiveHint =>
+      'Device: / Include: / Copy の修飾詞はここでは評価できません。処理方法を選択してください：';
+
+  @override
+  String get lpApoPolicyDropAfter => '以降の内容を破棄';
+
+  @override
+  String get lpApoPolicyDropScope => 'スコープの内容を破棄';
+
+  @override
+  String get lpApoPolicyIgnore => '修飾詞を無視して取り込み続ける';
+
+  @override
+  String get lpApoPolicyDropAfterHint => '最初の未対応命令からファイル末尾までを取り込みません';
+
+  @override
+  String get lpApoPolicyDropScopeHint => 'その命令のスコープ内の内容だけを取り込みません';
+
+  @override
+  String get lpApoPolicyIgnoreHint => '修飾詞を無視し、後続の行は通常どおり取り込みます';
+
+  @override
+  String lpApoDroppedSummary(String range) {
+    return '$range 行目をスキップします';
+  }
+
+  @override
+  String get lpApoTargetMultichannel => 'マルチチャネルスクリプト (liveprog.mc)';
+
+  @override
+  String get lpApoTargetStereo => 'ステレオスクリプト';
+
+  @override
+  String get lpApoMultichannelDetectedHint =>
+      'マルチチャネル設定を検出しました — マルチチャネルスクリプトを生成します';
+
+  @override
+  String lpApoOutOfRangeNotice(int count, String lines) {
+    return '値が範囲外で $count 行を却下しました（$lines 行目）';
+  }
+
+  @override
+  String get lpApoMcUnsupported => '現在のモードではマルチチャネルスクリプトを使用できないため、この設定は取り込めません';
 
   @override
   String get plugScanDirsSelectAll => 'すべて選択';

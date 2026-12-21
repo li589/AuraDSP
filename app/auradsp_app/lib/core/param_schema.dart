@@ -1030,7 +1030,10 @@ abstract final class ParamRegistry {
   static final dyneqAttack = ParamSpec<double>(
     id: 'dyneq.attack', section: 'dyneq', key: 'attack',
     type: ParamType.float, defaultValue: 2.0,
-    min: 1.0, max: 100.0, step: 1.0, unit: 'ms',
+    // APP2-35（2026-12-20）：以引擎表为准（engine_param_table.h dyneq.attack
+    // [0.1,100]，卡片与 setter 同域）；spec min 1.0 曾把 0.1–1.0 的预设/
+    // 会话恢复值抬到 1.0。三段 band attack 的 spec 本就是 0.1。
+    min: 0.1, max: 100.0, step: 0.1, unit: 'ms',
     getter: (m) => m.dyneqAttackMs,
     setter: (m, v) => m.setDyneqAttack(v),
   );
@@ -1139,7 +1142,9 @@ abstract final class ParamRegistry {
   static final dyneqMidFreq = ParamSpec<double>(
     id: 'dyneq.mid.freq', section: 'dyneq', subSection: 'mid', key: 'freq',
     type: ParamType.float, defaultValue: 1000.0,
-    min: 200.0, max: 5000.0, step: 10.0, unit: 'Hz',
+    // APP2-35（2026-12-20）：以引擎表为准（dyneq.mid.freq [200,8000]）；
+    // spec max 5000 曾把 5000–8000 的恢复值钳回 5000。
+    min: 200.0, max: 8000.0, step: 10.0, unit: 'Hz',
     getter: (m) => m.dyneqMidFreq,
     setter: (m, v) => m.setDyneqMidFreq(v),
   );
@@ -1339,7 +1344,7 @@ abstract final class ParamRegistry {
   );
   static final compThreshold = ParamSpec<double>(
     id: 'comp.threshold', section: 'comp', key: 'threshold',
-    type: ParamType.float, defaultValue: -18.0,
+    type: ParamType.float, defaultValue: ParamDefaults.compThreshold,
     min: -48.0, max: 0.0, step: 0.5, unit: 'dB',
     formatter: (v) => v.toStringAsFixed(1),
     getter: (m) => m.compThreshold,
@@ -1347,7 +1352,7 @@ abstract final class ParamRegistry {
   );
   static final compRatio = ParamSpec<double>(
     id: 'comp.ratio', section: 'comp', key: 'ratio',
-    type: ParamType.float, defaultValue: 4.0,
+    type: ParamType.float, defaultValue: ParamDefaults.compRatio,
     min: 1.0, max: 20.0, step: 0.1, unit: '',
     formatter: (v) => v.toStringAsFixed(1),
     getter: (m) => m.compRatio,
@@ -1356,7 +1361,7 @@ abstract final class ParamRegistry {
 
   static final compKnee = ParamSpec<double>(
     id: 'comp.knee', section: 'comp', key: 'knee',
-    type: ParamType.float, defaultValue: 0.0,
+    type: ParamType.float, defaultValue: ParamDefaults.compKnee,
     min: 0.0, max: 18.0, step: 0.5, unit: 'dB',
     formatter: (v) => v.toStringAsFixed(0),
     getter: (m) => m.compKnee,
@@ -1365,7 +1370,7 @@ abstract final class ParamRegistry {
 
   static final compMix = ParamSpec<double>(
     id: 'comp.mix', section: 'comp', key: 'mix',
-    type: ParamType.float, defaultValue: 1.0,
+    type: ParamType.float, defaultValue: ParamDefaults.compMix,
     min: 0.0, max: 1.0, step: 0.01, unit: '',
     formatter: (v) => '${(v * 100).round()}%',
     getter: (m) => m.compMix,
@@ -1374,7 +1379,7 @@ abstract final class ParamRegistry {
 
   static final compAttack = ParamSpec<double>(
     id: 'comp.attack', section: 'comp', key: 'attack',
-    type: ParamType.float, defaultValue: 0.14,
+    type: ParamType.float, defaultValue: ParamDefaults.compAttack,
     min: 0.001, max: 0.5, step: 0.001, unit: 's',
     formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
     getter: (m) => m.compAttack,
@@ -1383,7 +1388,7 @@ abstract final class ParamRegistry {
 
   static final compRelease = ParamSpec<double>(
     id: 'comp.release', section: 'comp', key: 'release',
-    type: ParamType.float, defaultValue: 0.14,
+    type: ParamType.float, defaultValue: ParamDefaults.compRelease,
     min: 0.02, max: 0.5, step: 0.001, unit: 's',
     formatter: (v) => '${(v * 1000).toStringAsFixed(0)} ms',
     getter: (m) => m.compRelease,
@@ -1392,9 +1397,10 @@ abstract final class ParamRegistry {
 
   static final compScHpf = ParamSpec<double>(
     id: 'comp.sc_hpf', section: 'comp', key: 'sc_hpf',
-    type: ParamType.float, defaultValue: 0.0,
+    type: ParamType.float, defaultValue: ParamDefaults.compScHpf,
     min: 0.0, max: 1000.0, step: 1.0, unit: 'Hz',
-    formatter: (v) => v <= 0 ? 'Off' : '${v.round()} Hz',
+    // L-24：“Off” 文案由卡片按 l10n 渲染（formatter 无 BuildContext，不能本地化）。
+    formatter: (v) => '${v.round()} Hz',
     getter: (m) => m.compScHpf,
     setter: (m, v) => m.setCompScHpf(v),
   );
@@ -2456,6 +2462,13 @@ abstract final class ParamRegistry {
         if (eq['qs'] is List) {
           final qs = (eq['qs'] as List).map((e) => (e as num).toDouble()).toList();
           m.applyEqQs(presetFreqs, qs);
+          // 标量 q 与列表同步（APP-26 回滚需要）：只有标量的旧预设走
+          // fillEqQ 会改写 eqQ，随后失败的回滚若只恢复列表，标量就留在
+          // 坏预设的值上。快照同时携带 q 与 qs，此处对齐到携带值。
+          final scalarQ = eq['q'];
+          if (scalarQ is num) {
+            m.eqQ = scalarQ.toDouble().clamp(0.3, 10.0);
+          }
         } else if (eq['q'] != null) {
           m.fillEqQ((eq['q'] as num).toDouble());
         }

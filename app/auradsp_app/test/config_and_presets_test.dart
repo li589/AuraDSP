@@ -885,6 +885,46 @@ void main() {
       _expectReanchored(restored, 'stale-v10-chain-order-anchor');
     });
 
+    test('SES-4: chainOrder 重复/未知/残缺/超长串在 setGraphOrder 与会话回放两处都规范化',
+        () {
+      // APP-35（2026-12-20）恢复：c33afb3b 的 SES-4 红测在后续预设改造中被
+      // 删掉，只剩「规范化后的值往返不变」的间接断言——规范化本身失效
+      //（引擎拒收、链保持旧序）不会再有测试变红。
+      //
+      // 'eq,eq,bogus,comp'：重复 eq、未知 bogus、残缺其余 9 级。
+      // 规范形 = vendorSubsequenceOf 的收敛序 + ',output'：
+      // 保序去重、丢未知、缺失按默认相对序回插（tube/bass 插在 eq 前，
+      // comp 按 want=1 落在 bass 之后）。
+      const canonical = 'tube,bass,eq,comp,arbmag,convolver,ddc,'
+          'liveprog,crossfeed,stereo,reverb,output';
+      final direct = AppModel(testing: true);
+      addTearDown(direct.dispose);
+      direct.setGraphOrder('eq,eq,bogus,comp');
+      expect(direct.graphOrder, canonical);
+
+      // 超长垃圾串同样收敛到有界规范形（默认序），不得无界落盘。
+      const defaultCanonical = 'tube,comp,bass,eq,arbmag,convolver,ddc,'
+          'liveprog,crossfeed,stereo,reverb,output';
+      final garbage = 'eq,${'x' * 5000}';
+      direct.setGraphOrder(garbage);
+      expect(direct.graphOrder, defaultCanonical);
+      expect(direct.graphOrder!.length, lessThan(200));
+
+      // 会话回放走同一入口：存档里的脏 chainOrder 不得原样进模型。
+      final restored = AppModel(testing: true);
+      addTearDown(restored.dispose);
+      final ok = SessionMemory.restoreMemoryImage(restored, {
+        'version': SessionMemory.schemaVersion,
+        'parameters': {
+          'chainOrder': 'eq,eq,bogus,comp',
+          'post': {'gain': 0.5},
+        },
+      });
+      expect(ok, isTrue);
+      expect(restored.graphOrder, canonical);
+      expect(restored.postGain, 0.5, reason: '同批的普通参数照常回放');
+    });
+
     test('守护：apply() 写 activePresetName（预设高亮依赖），会话回放不得污染成 __restored__', () {
       final m = AppModel(testing: true);
       expect(m.activePresetName, isNull);

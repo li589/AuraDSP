@@ -128,7 +128,7 @@ abstract final class LrcParser {
 
     // Merge translation if provided
     if (translationContent != null && translationContent.trim().isNotEmpty) {
-      _mergeTranslation(parsedLines, translationContent);
+      _mergeTranslation(parsedLines, offset, translationContent);
     }
 
     return LyricDocument(
@@ -198,19 +198,47 @@ abstract final class LrcParser {
     );
   }
 
-  static void _mergeTranslation(List<LyricLine> lines, String transLrc) {
+  /// 翻译对齐的容差：原文行与译文行的「实际显示时间」相差不超过它才合并。
+  static const Duration kTranslationMatchTolerance = Duration(milliseconds: 350);
+
+  /// 把译文并进原文行（`translation` 字段）。
+  ///
+  /// APP2-140（2026-12-20）：两侧都先换算到「实际显示时间」再比较——一行实际唱出的
+  /// 时刻 = 原始时间戳 − 所在文件的 `[offset:]`（与 [LyricDocument.findLineIndex] 同号）。
+  /// 此前用「叠加译文 offset」的时间定位候选行，却拿两侧的**原始**时间戳判 350ms
+  /// 阈值：任一文件带 `[offset:]` 就会系统性错配（offset ≥ 350ms 时全军覆没）。
+  /// 候选取有效时间最接近的译文行；间隙里不会再被「上一行」占住而漏掉更近的下一行。
+  static void _mergeTranslation(
+      List<LyricLine> lines, Duration origOffset, String transLrc) {
     final transDoc = parse(transLrc);
     if (transDoc.isEmpty) return;
+    final transLines = transDoc.lines;
+    Duration effective(LyricLine l, Duration off) => l.startTime - off;
 
     for (var i = 0; i < lines.length; i++) {
       final orig = lines[i];
-      final bestIdx = transDoc.findLineIndex(orig.startTime);
-      if (bestIdx >= 0 && bestIdx < transDoc.lines.length) {
-        final tLine = transDoc.lines[bestIdx];
-        final diff = (tLine.startTime - orig.startTime).inMilliseconds.abs();
-        if (diff <= 350) {
-          lines[i] = orig.copyWith(translation: tLine.text);
+      final oEff = effective(orig, origOffset);
+      // 译文行按原始时间升序，减同一个 offset 不改变顺序：二分到首个不早于 oEff 的行。
+      var lo = 0;
+      var hi = transLines.length - 1;
+      while (lo < hi) {
+        final mid = (lo + hi) ~/ 2;
+        if (effective(transLines[mid], transDoc.offset) < oEff) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
         }
+      }
+      var best = lo;
+      if (best > 0) {
+        final prevGap = (oEff - effective(transLines[best - 1], transDoc.offset)).abs();
+        final curGap = (effective(transLines[best], transDoc.offset) - oEff).abs();
+        if (prevGap <= curGap) best--;
+      }
+      final tLine = transLines[best];
+      final diff = (effective(tLine, transDoc.offset) - oEff).abs();
+      if (diff <= kTranslationMatchTolerance) {
+        lines[i] = orig.copyWith(translation: tLine.text);
       }
     }
   }

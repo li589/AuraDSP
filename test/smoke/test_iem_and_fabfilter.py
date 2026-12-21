@@ -5,7 +5,13 @@ import os
 import sys
 import time
 
-DLL = r"D:\temp_desktop\Proj\JamesDSP\core\desktop\windows\out\Release\auradsp_engine.dll"
+# 引擎产物路径只经 engine_artifact 解析（ENVCFG-1：不得写死机器绝对路径）
+_EA_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _EA_DIR not in sys.path:
+    sys.path.insert(0, _EA_DIR)
+import engine_artifact as EA  # noqa: E402
+
+DLL = EA.require_engine_lib()
 
 def setup_lib():
     lib = ctypes.CDLL(DLL)

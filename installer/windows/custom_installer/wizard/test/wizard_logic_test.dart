@@ -324,6 +324,34 @@ void main() {
       expect(d.uninstallDir, r'D:\AuraDSP');
     });
 
+    test('冲突组合：卸载结论单调，任一卸载信号出现即卸载（L-15）', () {
+      // 引导壳按精确 token 判卸载后会无条件补一对 `--mode uninstall`
+      // （已有则不重复）；向导侧对卸载必须是单调的，两侧才不会分脑。
+      for (final argv in <List<String>>[
+        ['--uninstall', '--mode', 'install'],
+        ['--mode', 'install', '--uninstall'],
+        ['--auto-uninstall', '--mode', 'install'],
+        ['--mode', 'uninstall', '--mode', 'install'],
+        ['--mode', 'install', '--mode', 'uninstall'],
+        ['--uninstall', '--mode', 'uninstall'],
+      ]) {
+        expect(SetupArgs.parse(argv).mode, SetupMode.uninstall, reason: '$argv');
+      }
+    });
+
+    test('--mode 后紧跟别的开关：不当成值吞掉（L-15）', () {
+      // 旧解析无条件 i++：--uninstall 被当成 --mode 的值一并跳过，判成安装。
+      expect(SetupArgs.parse(['--mode', '--uninstall']).mode, SetupMode.uninstall);
+      expect(SetupArgs.parse(['--mode', '--silent']).silent, isTrue);
+      expect(
+        SetupArgs.parse(['--mode', '--uninstall', '--silent']).silent,
+        isTrue,
+      );
+      // 没有值、也没有其它卸载信号：保持默认安装，不臆测。
+      expect(SetupArgs.parse(['--mode', '--silent']).mode, SetupMode.install);
+      expect(SetupArgs.parse(['--mode']).mode, SetupMode.install);
+    });
+
     test('缺参数不崩', () {
       final a = SetupArgs.parse([]);
       expect(a.hasPayload, isFalse);

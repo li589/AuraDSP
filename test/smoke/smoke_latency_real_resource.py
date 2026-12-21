@@ -4,7 +4,7 @@
 「无资源时严格返回 -1」这一条路径 —— 非零延迟的**成功**路径从未跑过。
 本测试用外部真实资源补上这一段。
 
-资源来自 D:\\myPrograms\\AudioEffect\\Impulse（**只读**，绝不修改）：
+资源来自 toolchain 配置的 vars.impulse_root（外部只读脉冲库，**只读**，绝不修改）：
   * JamesDSP\\DDC\\*.vdc   —— 本引擎原生 VDC 格式
   * Convolver\\*.wav       —— 脉冲响应
 
@@ -29,10 +29,27 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 
-# 外部只读资源根
-IMPULSE_ROOT = r'D:\myPrograms\AudioEffect\Impulse'
+
+def _toolchain_var(key):
+    """按 toolchain.json 取自定义变量（vars.<key>）；取不到返回空串。
+
+    ENVCFG-1（2026-12-21）：外部资源位置属环境信息，只能在 toolchain.local.json
+    配（vars.impulse_root），脚本里不得写死某台机器的绝对路径。
+    """
+    try:
+        tools_lib = os.path.join(ROOT, "tools", "lib")
+        if tools_lib not in sys.path:
+            sys.path.insert(0, tools_lib)
+        import toolchain  # noqa: PLC0415
+        return toolchain.var(key) or ""
+    except Exception:  # noqa: BLE001 —— 配置问题不该让冒烟崩掉
+        return ""
+
+# 外部只读资源根：只从 toolchain.json 的 vars.impulse_root 取
+# （ENVCFG-1：外部资源位置属环境信息，脚本里不得写死机器路径）。
+IMPULSE_ROOT = _toolchain_var('impulse_root')
 VDC_DIR = os.path.join(IMPULSE_ROOT, 'JamesDSP', 'DDC')
 IR_DIR = os.path.join(IMPULSE_ROOT, 'Convolver')
 
@@ -88,6 +105,9 @@ def first_file(directory, suffix, min_size=1):
 
 
 def main():
+    if not IMPULSE_ROOT:
+        print('SKIP（外部脉冲库未配置：toolchain vars.impulse_root —— 整脚本跳过）')
+        return 2
     if not os.path.exists(DLL):
         print('SKIP（引擎 DLL 不存在，整脚本跳过）')
         return 2

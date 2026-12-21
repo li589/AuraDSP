@@ -132,6 +132,12 @@ abstract final class PlatformProfile {
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
 
+  /// UI 层的 Android 判定：跟 `debugDefaultTargetPlatformOverride` 走，
+  /// 控件测试可改写；[isAndroid] 是 `dart:io` 的宿主事实，测试沙箱里恒为假。
+  /// 两者都只许在本文件读平台 API（门禁 `smoke_dart_platform_quarantine` 守护）。
+  static bool get uiIsAndroid =>
+      defaultTargetPlatform == TargetPlatform.android;
+
   static bool get supportsBridges => Platform.isWindows;
 
   /// 本平台插件宿主**实际可用**的格式白名单（能力驱动，不是平台名开关）。

@@ -403,10 +403,11 @@ const Set<String> kRangeCheckSkipSpecIds = {
 /// comp.granularity（0..4 五档 avgBW 各异）/comp.tfresolution（==3 独立分支）/
 /// dyneq.release（setter 钳位本就是 10..1000）三条的引擎范围是真实功能而非
 /// 富余域，spec 已按引擎表放宽对齐，三条自本表删除；余 2 条仍为 UI 收窄登记。
-const Map<String, String> kKnownRangeDivergences = {
-  'dyneq.attack': 'spec 1..100ms vs 引擎 0.1..100ms（UI 收窄下限）',
-  'dyneq.mid.freq': 'spec 200..5000Hz vs 引擎 200..8000Hz（UI 收窄，产品已定案保留 2026-10-19）',
-};
+/// 残留项目单 D1（2026-12-20）：最后两条（dyneq.attack / dyneq.mid.freq）
+/// 经复核以引擎表为准对齐 spec（attack min 1→0.1、midFreq max 5000→8000，
+/// 与卡片/setter 同域）——恢复预设/会话时 0.1–1.0ms 与 5000–8000Hz 不再被
+/// spec 钳掉。至此零登记：任何新的 spec≠引擎 分歧直接判红。
+const Map<String, String> kKnownRangeDivergences = {};
 
 // ---------------------------------------------------------------------------
 // 源码解析 helpers（静态链；不依赖缩进，全部括号配对）

@@ -99,7 +99,7 @@ if not det.get("found", False):
     print("SKIP（Voicemeeter 未安装）")
     sys.exit(2)
 
-ENG = EA.resolve_engine_lib()
+ENG = EA.require_engine_lib()
 rc = b.vb_start(ENG.encode("utf-8"), b"")
 if rc != 0:
     note(f"vb_start rc={rc}（让路/被占，优雅跳过）")

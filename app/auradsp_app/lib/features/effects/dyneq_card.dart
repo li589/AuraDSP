@@ -133,11 +133,16 @@ class _DyneCardState extends State<_DyneCard> {
         children: [
           for (var b = 0; b < 3; b++)
             Expanded(
-              child: InkWell(
+              // APP-13（2026-12-21）：补选中语义 + 触屏命中盒 44（InkWell 在外侧）。
+              child: Semantics(
+                button: true,
+                selected: _selectedBand == b,
+                child: InkWell(
                 key: ValueKey('dyneqBandTab$b'),
                 borderRadius: BorderRadius.circular(6),
                 onTap: () => setState(() => _selectedBand = b),
-                child: Container(
+                child: AuraTouchTarget(
+                  child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   decoration: BoxDecoration(
                     color: _selectedBand == b
@@ -172,6 +177,8 @@ class _DyneCardState extends State<_DyneCard> {
                     ],
                   ),
                 ),
+                ),
+              ),
               ),
             ),
         ],
@@ -244,7 +251,13 @@ class _DyneBand extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text(bandLabel, style: labelOf(p, color: p.text)),
+            // APP-14（2026-12-21）：ja 窄屏频段行溢出——标题可收缩省略。
+            Flexible(
+              child: Text(bandLabel,
+                  style: labelOf(p, color: p.text),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+            ),
             const Spacer(),
             if (m.dyneqOn && bandOn) ...[
               MiniGainReductionBar(
@@ -400,7 +413,9 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
+        Semantics(
+          button: true,
+          child: InkWell(
           onTap: () => setState(() => _expanded = !_expanded),
           borderRadius: BorderRadius.circular(4),
           child: Padding(
@@ -419,6 +434,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
               ],
             ),
           ),
+        ),
         ),
         if (_expanded) ...[
           const SizedBox(height: AuraSpace.xs),
@@ -540,10 +556,20 @@ class _DynamicEqScope extends StatelessWidget {
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTapUp: (details) {
+                // APP-15（2026-12-21）：节点画在 (freq, gain)，命中按二维距离
+                // 判定（旧实现只比 x 距离——点在图下部高频节点正下方也会选中
+                // 一个 x 最近但 y 很远的节点）。
                 const left = 28.0;
                 const right = 16.0;
+                const top = 12.0;
+                const bottom = 24.0;
+                const maxGain = 18.0;
                 final plotW = (width - left - right).clamp(1.0, 100000.0);
-                final fx = details.localPosition.dx.clamp(left, left + plotW);
+                final plotH = (156.0 - top - bottom).clamp(1.0, 100000.0);
+                final cy = top + plotH / 2.0;
+                final halfH = plotH / 2.0;
+                final px = details.localPosition.dx;
+                final py = details.localPosition.dy;
                 final logMin = math.log(20.0);
                 final logMax = math.log(20000.0);
                 final freqs = [
@@ -551,13 +577,22 @@ class _DynamicEqScope extends StatelessWidget {
                   model.dyneqMidFreq,
                   model.dyneqHighFreq,
                 ];
+                final gains = [
+                  model.dyneqLowGain,
+                  model.dyneqMidGain,
+                  model.dyneqHighGain,
+                ];
                 var best = 0;
                 var bestDist = double.infinity;
                 for (var b = 0; b < 3; b++) {
                   final f = freqs[b].clamp(20.0, 20000.0);
                   final xb = left +
                       plotW * (math.log(f) - logMin) / (logMax - logMin);
-                  final d = (xb - fx).abs();
+                  final g = gains[b].clamp(-maxGain, maxGain);
+                  final yb = cy - (g / maxGain) * halfH;
+                  final dx = xb - px;
+                  final dy = yb - py;
+                  final d = dx * dx + dy * dy;
                   if (d < bestDist) {
                     bestDist = d;
                     best = b;
@@ -578,17 +613,23 @@ class _DynamicEqScope extends StatelessWidget {
                     bandLabels: labels,
                     lowOn: model.dyneqLowOn,
                     lowFreq: model.dyneqLowFreq,
+                    lowQ: model.dyneqLowQ,
                     lowGain: model.dyneqLowGain,
                     lowRange: model.dyneqLowRange,
+                    lowThreshold: model.dyneqLowThreshold,
                     midOn: model.dyneqMidOn,
                     midFreq: model.dyneqMidFreq,
                     midQ: model.dyneqMidQ,
                     midGain: model.dyneqMidGain,
                     midRange: model.dyneqMidRange,
+                    midThreshold: model.dyneqMidThreshold,
                     highOn: model.dyneqHighOn,
                     highFreq: model.dyneqHighFreq,
+                    highQ: model.dyneqHighQ,
                     highGain: model.dyneqHighGain,
                     highRange: model.dyneqHighRange,
+                    highThreshold: model.dyneqHighThreshold,
+                    sampleRate: model.engineRate,
                   ),
                 ),
               ),
@@ -608,17 +649,27 @@ class _DynamicEqPainter extends CustomPainter {
   final List<String> bandLabels;
   final bool lowOn;
   final double lowFreq;
+
+  /// shelf 斜率 S（APP2-53：此前不接入画笔，调 Q 曲线不动）。
+  final double lowQ;
   final double lowGain;
   final double lowRange;
+  final double lowThreshold;
   final bool midOn;
   final double midFreq;
   final double midQ;
   final double midGain;
   final double midRange;
+  final double midThreshold;
   final bool highOn;
   final double highFreq;
+  final double highQ;
   final double highGain;
   final double highRange;
+  final double highThreshold;
+
+  /// 引擎实际采样率（RBJ 系数用它做双线性预畸变）。
+  final int sampleRate;
 
   _DynamicEqPainter({
     this.textScale = 1,
@@ -628,17 +679,23 @@ class _DynamicEqPainter extends CustomPainter {
     required this.bandLabels,
     required this.lowOn,
     required this.lowFreq,
+    this.lowQ = 0.707,
     required this.lowGain,
     required this.lowRange,
+    this.lowThreshold = -30.0,
     required this.midOn,
     required this.midFreq,
     required this.midQ,
     required this.midGain,
     required this.midRange,
+    this.midThreshold = -30.0,
     required this.highOn,
     required this.highFreq,
+    this.highQ = 0.707,
     required this.highGain,
     required this.highRange,
+    this.highThreshold = -30.0,
+    this.sampleRate = 0,
   });
 
   static const double _minF = 20.0;
@@ -725,28 +782,57 @@ class _DynamicEqPainter extends CustomPainter {
       }
     }
 
+    // APP2-53（2026-12-20）：曲线改用引擎的 RBJ 真实幅频（shelf 带 Q），
+    // 动态曲线按 threshold 折算满刻度交叉淡化权重——见 dyneq_curve.dart。
+    // 三段级联，dB 相加；段级交叉淡化在幅度域做（与引擎同式）。
+    final fs = sampleRate > 0 ? sampleRate.toDouble() : kDyneqCurveNominalRate;
+    final bands = [
+      DyneqBand(
+          kind: DyneqBandKind.lowShelf,
+          on: lowOn,
+          freq: lowFreq,
+          q: lowQ,
+          gain: lowGain,
+          range: lowRange,
+          threshold: lowThreshold),
+      DyneqBand(
+          kind: DyneqBandKind.bell,
+          on: midOn,
+          freq: midFreq,
+          q: midQ,
+          gain: midGain,
+          range: midRange,
+          threshold: midThreshold),
+      DyneqBand(
+          kind: DyneqBandKind.highShelf,
+          on: highOn,
+          freq: highFreq,
+          q: highQ,
+          gain: highGain,
+          range: highRange,
+          threshold: highThreshold),
+    ];
     const steps = 120;
-    final lowPts = <Offset>[];
-    final midPts = <Offset>[];
-    final highPts = <Offset>[];
+    final bandPts = <List<Offset>>[<Offset>[], <Offset>[], <Offset>[]];
+    final lowPts = bandPts[0];
+    final midPts = bandPts[1];
+    final highPts = bandPts[2];
     final staticPts = <Offset>[];
     final dynPts = <Offset>[];
     for (var i = 0; i <= steps; i++) {
       final t = i / steps;
       final f = _minF * math.pow(_maxF / _minF, t);
       final x = left + plotW * t;
-      final gl = lowOn ? lowGain / (1.0 + math.pow(f / lowFreq, 2.0)) : 0.0;
-      final dl = lowOn ? (lowGain - lowRange) / (1.0 + math.pow(f / lowFreq, 2.0)) : 0.0;
-      final u = math.log(f / midFreq) * midQ;
-      final gm = midOn ? midGain / (1.0 + u * u) : 0.0;
-      final dm = midOn ? (midGain - midRange) / (1.0 + u * u) : 0.0;
-      final gh = highOn ? highGain / (1.0 + math.pow(highFreq / f, 2.0)) : 0.0;
-      final dh = highOn ? (highGain - highRange) / (1.0 + math.pow(highFreq / f, 2.0)) : 0.0;
-      lowPts.add(Offset(x, _gainToY(gl, cy, halfH)));
-      midPts.add(Offset(x, _gainToY(gm, cy, halfH)));
-      highPts.add(Offset(x, _gainToY(gh, cy, halfH)));
-      staticPts.add(Offset(x, _gainToY(gl + gm + gh, cy, halfH)));
-      dynPts.add(Offset(x, _gainToY(dl + dm + dh, cy, halfH)));
+      var staticDb = 0.0;
+      var dynDb = 0.0;
+      for (var b = 0; b < 3; b++) {
+        final s = dyneqBandStaticDb(bands[b], f, fs);
+        bandPts[b].add(Offset(x, _gainToY(s, cy, halfH)));
+        staticDb += s;
+        dynDb += dyneqBandDynamicDb(bands[b], f, fs);
+      }
+      staticPts.add(Offset(x, _gainToY(staticDb, cy, halfH)));
+      dynPts.add(Offset(x, _gainToY(dynDb, cy, halfH)));
     }
 
     if (active) {
@@ -882,16 +968,22 @@ class _DynamicEqPainter extends CustomPainter {
       old.bandLabels.join('|') != bandLabels.join('|') ||
       old.lowOn != lowOn ||
       old.lowFreq != lowFreq ||
+      old.lowQ != lowQ ||
       old.lowGain != lowGain ||
       old.lowRange != lowRange ||
+      old.lowThreshold != lowThreshold ||
       old.midOn != midOn ||
       old.midFreq != midFreq ||
       old.midQ != midQ ||
       old.midGain != midGain ||
       old.midRange != midRange ||
+      old.midThreshold != midThreshold ||
       old.highOn != highOn ||
       old.highFreq != highFreq ||
+      old.highQ != highQ ||
       old.highGain != highGain ||
       old.highRange != highRange ||
+      old.highThreshold != highThreshold ||
+      old.sampleRate != sampleRate ||
       old.textScale != textScale;
 }

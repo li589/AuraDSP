@@ -167,7 +167,8 @@
     ]
   },
   "vars": {
-    "_comment": "任意自定义变量，脚本里 tc.var('名字') 取。"
+    "_comment": "任意自定义变量，脚本里 tc.var('名字') 取。",
+    "impulse_root": ""
   },
   "artifacts": {
     "_README": [

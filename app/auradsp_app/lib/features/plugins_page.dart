@@ -187,6 +187,7 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
     if (!PlatformAdapters.instance.pluginHost.capabilities.supported) {
       return PageScaffold(
         title: l10nOf(context).plugTitle,
+        pageId: 'plugins',
         children: [
           SectionCard(
             child: Row(
@@ -291,10 +292,15 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
           ),
         );
         // UX-SET-29：搜索非空时返回先清空搜索，不直接退出。
-        return PopScope(
-          canPop: _searchCtrl.text.isEmpty,
+        // L-26（2026-12-21）：保活页（IndexedStack）离屏时 PopScope 仍挂根
+        // 路由：搜索词非空时 canPop=false 会吞掉别页的返回键。按 visiblePage
+        // 重建，回调只在页面处于前台时消费。
+        return ValueListenableBuilder<AppPage>(
+          valueListenable: widget.model.visiblePage,
+          builder: (_, visible, _) => PopScope(
+          canPop: visible != AppPage.plugins || _searchCtrl.text.isEmpty,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) {
+            if (!didPop && visible == AppPage.plugins) {
               _searchCtrl.clear();
               manager.setSearchQuery('');
               setState(() {});
@@ -302,6 +308,7 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
           },
           child: PageScaffold(
           title: l10nOf(context).plugTitle,
+          pageId: 'plugins',
           children: [
             // 0. 插槽选择器（Slot 1 / Slot 2 并行管理）
             _SlotSelectorBar(
@@ -613,6 +620,7 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
               ),
             ),
           ],
+          ),
           ),
         );
       },

@@ -644,6 +644,47 @@
       }
     }
   },
+  "chainFlowDescInput": "系统音频输入",
+  "@chainFlowDescInput": {
+    "description": "信号流面板：音频输入节点副标题（L-35）"
+  },
+  "chainFlowDescInputGate": "输入物理门控",
+  "@chainFlowDescInputGate": {
+    "description": "信号流面板：输入门控节点副标题"
+  },
+  "chainFlowDescOutputGate": "输出物理门控",
+  "@chainFlowDescOutputGate": {
+    "description": "信号流面板：输出门控节点副标题"
+  },
+  "chainFlowDescLimiter": "1.5ms 前瞻限幅",
+  "@chainFlowDescLimiter": {
+    "description": "信号流面板：前瞻限幅器节点副标题"
+  },
+  "chainFlowDescOutput": "后级音频输出",
+  "@chainFlowDescOutput": {
+    "description": "信号流面板：音频输出节点副标题"
+  },
+  "chainFlowActive": "活跃",
+  "@chainFlowActive": {
+    "description": "信号流面板：插件节点状态（启用）"
+  },
+  "chainFlowBypass": "旁路",
+  "@chainFlowBypass": {
+    "description": "信号流面板：插件节点状态（旁路）"
+  },
+  "chainFlowSlotBypass": "插槽旁路",
+  "@chainFlowSlotBypass": {
+    "description": "信号流面板：插件插槽节点状态（旁路）"
+  },
+  "chainFlowLatencySpl": "{latency}spl 延迟",
+  "@chainFlowLatencySpl": {
+    "description": "信号流面板：插件插槽延迟（spl = samples）",
+    "placeholders": {
+      "latency": {
+        "type": "int"
+      }
+    }
+  },
   "chainFreqRefreshTooltip": "重新测算全链路频响与端到端延迟",
   "chainFinalResponseTitle": "最终频响",
   "chainLatencyMeasuredMsg": "DSP 链延迟已更新为 {ms} ms",
@@ -720,10 +761,6 @@
   "channelMode": "声道模式",
   "channelsMatrix": "矩阵下混",
   "channelsDiscrete": "离散逐声道",
-  "channelLayout": "8 声道布局",
-  "channelLayoutLegacy": "7.1（旧）",
-  "channelLayout512": "5.1.2（顶置）",
-  "channelLayoutHint": "5.1.2 把 8ch 的槽 6/7 作为 TFL/TFR 顶置声道（双耳渲染会带高度线索）；仅离散模式可用。",
   "channelPhaseA": "多声道怎么处理：矩阵 = 先合成立体声处理，再还原回多声道（低音声道直通）；离散 = 每个声道单独处理。开了双耳虚拟环绕时以它为准。",
   "upmixFill": "声道填充",
   "upmixFillHint": "关掉后，立体声的声音不会铺满其他声道；环绕声不受影响，低音声道一直直通。",
@@ -1386,7 +1423,7 @@
   "spatialMotionCcw": "逆时针",
   "spatialMotionOrbitInfo": "引擎在方位旋转的同时叠加 ±18° 仰角摆动，形成立体环绕（不依赖外部跟踪器）。",
   "spatialHeadTrack": "自动跟随",
-  "spatialHeadTrackInfo": "开启后接收 OpenTrack UDP 姿态（端口可在输入框修改）；无数据时保持 0°。关闭时使用手动角度。",
+  "spatialHeadTrackInfo": "开启后接收 OpenTrack UDP 姿态（端口可在输入框修改；只监听本机回环地址，OpenTrack 须与本程序在同一台机器上运行）；无数据时保持 0°。关闭时使用手动角度。",
   "spatialHeadAzim": "水平朝向",
   "spatialHeadAzimInfo": "手动水平角；自动跟随时由外部数据覆盖。",
   "spatialHeadPitch": "垂直朝向",
@@ -1395,6 +1432,10 @@
   "spatialHeadNoData": "自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。",
   "spatialHeadRoll": "头部侧倾",
   "spatialHeadRollInfo": "头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。",
+  "spatialHeadPortInvalid": "端口须为 1–65535 的整数",
+  "@spatialHeadPortInvalid": {
+    "description": "OpenTrack 端口输入非法（非整数或越界）时的提示（APP-21）"
+  },
   "spatialHeadRecenter": "头部回中",
   "spatialDistance": "源距离",
   "spatialDistanceInfo": "虚拟声源距离/空气吸收：0% 保持旧行为；增大时直达声衰减、高频随距离变暗。",
@@ -1416,6 +1457,364 @@
       },
       "taps": {
         "type": "int"
+      }
+    }
+  },
+  "spatialHrtfLocalOnly": "HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）",
+  "@spatialHrtfLocalOnly": {
+    "description": "HRIR 导入在非本地引擎模式（System APO）下不可用时的原因"
+  },
+  "spatialHrtfShapeError": "HRIR 数据形状不符，已拒收：{detail}",
+  "@spatialHrtfShapeError": {
+    "description": "HRIR 数据的数组长度与方向数/taps 不符，被拒收；detail 为机器可读的原因",
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrDirMissing": "目录不存在",
+  "@hrtfErrDirMissing": {
+    "description": "HRIR 导入错误：dirMissing"
+  },
+  "hrtfErrManifestMissing": "缺少 manifest.json",
+  "@hrtfErrManifestMissing": {
+    "description": "HRIR 导入错误：manifestMissing"
+  },
+  "hrtfErrManifestReadFailed": "manifest.json 读取失败: {detail}",
+  "@hrtfErrManifestReadFailed": {
+    "description": "HRIR 导入错误：manifestReadFailed",
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrManifestTooLarge": "manifest.json 过大（{size} B > {max} B）",
+  "@hrtfErrManifestTooLarge": {
+    "description": "HRIR 导入错误：manifestTooLarge",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrManifestNotObject": "manifest.json 必须是对象",
+  "@hrtfErrManifestNotObject": {
+    "description": "HRIR 导入错误：manifestNotObject"
+  },
+  "hrtfErrManifestParseFailed": "manifest.json 解析失败: {detail}",
+  "@hrtfErrManifestParseFailed": {
+    "description": "HRIR 导入错误：manifestParseFailed",
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrVersionUnsupported": "manifest.version 必须为 1",
+  "@hrtfErrVersionUnsupported": {
+    "description": "HRIR 导入错误：versionUnsupported"
+  },
+  "hrtfErrDirectionsEmpty": "directions 不能为空",
+  "@hrtfErrDirectionsEmpty": {
+    "description": "HRIR 导入错误：directionsEmpty"
+  },
+  "hrtfErrDirectionsTooMany": "方向数 {count} 超过上限 {max}",
+  "@hrtfErrDirectionsTooMany": {
+    "description": "HRIR 导入错误：directionsTooMany",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrDirectionNotObject": "directions[{index}] 不是对象",
+  "@hrtfErrDirectionNotObject": {
+    "description": "HRIR 导入错误：directionNotObject",
+    "placeholders": {
+      "index": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrDirectionAngleType": "directions[{index}].az/el 必须是数字",
+  "@hrtfErrDirectionAngleType": {
+    "description": "HRIR 导入错误：directionAngleType",
+    "placeholders": {
+      "index": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrDirectionAngleRange": "directions[{index}] 角度越界",
+  "@hrtfErrDirectionAngleRange": {
+    "description": "HRIR 导入错误：directionAngleRange",
+    "placeholders": {
+      "index": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrDirectionFileChannels": "directions[{index}].file 必须是双声道 WAV（L/R），当前 {channels}ch",
+  "@hrtfErrDirectionFileChannels": {
+    "description": "HRIR 导入错误：directionFileChannels",
+    "placeholders": {
+      "index": {
+        "type": "String"
+      },
+      "channels": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrDirectionPairMissing": "directions[{index}] 需要 file 或 left+right",
+  "@hrtfErrDirectionPairMissing": {
+    "description": "HRIR 导入错误：directionPairMissing",
+    "placeholders": {
+      "index": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrDirectionPairRateMismatch": "directions[{index}] L/R 采样率不一致",
+  "@hrtfErrDirectionPairRateMismatch": {
+    "description": "HRIR 导入错误：directionPairRateMismatch",
+    "placeholders": {
+      "index": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrSampleRateMismatch": "各方向 WAV 采样率必须一致（{a} vs {b}）",
+  "@hrtfErrSampleRateMismatch": {
+    "description": "HRIR 导入错误：sampleRateMismatch",
+    "placeholders": {
+      "a": {
+        "type": "String"
+      },
+      "b": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrTapsInvalid": "taps 非法",
+  "@hrtfErrTapsInvalid": {
+    "description": "HRIR 导入错误：tapsInvalid"
+  },
+  "hrtfErrTapsTooLarge": "taps 必须 ≤ {max}",
+  "@hrtfErrTapsTooLarge": {
+    "description": "HRIR 导入错误：tapsTooLarge",
+    "placeholders": {
+      "max": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrFileTooShort": "HRIR 文件过短",
+  "@hrtfErrFileTooShort": {
+    "description": "HRIR 导入错误：fileTooShort"
+  },
+  "hrtfErrFileMagicMismatch": "HRIR 文件 magic 不匹配",
+  "@hrtfErrFileMagicMismatch": {
+    "description": "HRIR 导入错误：fileMagicMismatch"
+  },
+  "hrtfErrFileVersionUnsupported": "HRIR 文件版本不支持",
+  "@hrtfErrFileVersionUnsupported": {
+    "description": "HRIR 导入错误：fileVersionUnsupported"
+  },
+  "hrtfErrFileDirectionsInvalid": "HRIR 方向数非法",
+  "@hrtfErrFileDirectionsInvalid": {
+    "description": "HRIR 导入错误：fileDirectionsInvalid"
+  },
+  "hrtfErrFileTapsInvalid": "HRIR taps 非法",
+  "@hrtfErrFileTapsInvalid": {
+    "description": "HRIR 导入错误：fileTapsInvalid"
+  },
+  "hrtfErrFileTruncated": "HRIR 文件数据不完整",
+  "@hrtfErrFileTruncated": {
+    "description": "HRIR 导入错误：fileTruncated"
+  },
+  "hrtfErrPathOutsidePackage": "文件路径必须位于 HRIR 包内: {path}",
+  "@hrtfErrPathOutsidePackage": {
+    "description": "HRIR 导入错误：pathOutsidePackage",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrPathEscapesDir": "文件路径越出 HRIR 目录: {path}",
+  "@hrtfErrPathEscapesDir": {
+    "description": "HRIR 导入错误：pathEscapesDir",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavMissing": "WAV 不存在: {path}",
+  "@hrtfErrWavMissing": {
+    "description": "HRIR 导入错误：wavMissing",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavUnreadable": "WAV 不可访问: {path} ({detail})",
+  "@hrtfErrWavUnreadable": {
+    "description": "HRIR 导入错误：wavUnreadable",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavTooLarge": "WAV 过大（{size}B > {max}B）: {path}",
+  "@hrtfErrWavTooLarge": {
+    "description": "HRIR 导入错误：wavTooLarge",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavTooShort": "WAV 过短: {path}",
+  "@hrtfErrWavTooShort": {
+    "description": "HRIR 导入错误：wavTooShort",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrNotWav": "不是 WAV: {path}",
+  "@hrtfErrNotWav": {
+    "description": "HRIR 导入错误：notWav",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavMissingChunks": "WAV 缺少 fmt/data: {path}",
+  "@hrtfErrWavMissingChunks": {
+    "description": "HRIR 导入错误：wavMissingChunks",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavChannelsUnsupported": "只支持单/双声道 WAV: {path}",
+  "@hrtfErrWavChannelsUnsupported": {
+    "description": "HRIR 导入错误：wavChannelsUnsupported",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavFormatUnsupported": "只支持 PCM/float WAV: {path}",
+  "@hrtfErrWavFormatUnsupported": {
+    "description": "HRIR 导入错误：wavFormatUnsupported",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavSampleRateInvalid": "WAV 采样率非法（{rate}，需 8000–192000）: {path}",
+  "@hrtfErrWavSampleRateInvalid": {
+    "description": "HRIR 导入错误：wavSampleRateInvalid",
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      },
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavBitDepthInvalid": "WAV 位深非法",
+  "@hrtfErrWavBitDepthInvalid": {
+    "description": "HRIR 导入错误：wavBitDepthInvalid"
+  },
+  "hrtfErrWavNoFrames": "WAV 无完整采样帧: {path}",
+  "@hrtfErrWavNoFrames": {
+    "description": "HRIR 导入错误：wavNoFrames",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrWavNonFinite": "WAV 含非有限采样（NaN/Inf）: {path}",
+  "@hrtfErrWavNonFinite": {
+    "description": "HRIR 导入错误：wavNonFinite",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrFloatWavBitsUnsupported": "float WAV 仅支持 32/64 位",
+  "@hrtfErrFloatWavBitsUnsupported": {
+    "description": "HRIR 导入错误：floatWavBitsUnsupported"
+  },
+  "hrtfErrPcmBitsUnsupported": "不支持 {bits} 位 PCM",
+  "@hrtfErrPcmBitsUnsupported": {
+    "description": "HRIR 导入错误：pcmBitsUnsupported",
+    "placeholders": {
+      "bits": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrImportTimeout": "HRIR 导入超时：引擎未回执",
+  "@hrtfErrImportTimeout": {
+    "description": "HRIR 导入引擎回执超时"
+  },
+  "hrtfErrSaveFailed": "保存 HRIR profile 失败: {detail}",
+  "@hrtfErrSaveFailed": {
+    "description": "HRIR profile 保存失败",
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrRestoreFailed": "恢复 HRIR profile 失败: {detail}",
+  "@hrtfErrRestoreFailed": {
+    "description": "HRIR profile 恢复失败",
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "hrtfErrDeleteFailed": "HRIR profile 文件删除失败（重启后可能被恢复）：{detail}",
+  "@hrtfErrDeleteFailed": {
+    "description": "HRIR profile 文件删除失败",
+    "placeholders": {
+      "detail": {
+        "type": "String"
       }
     }
   },
@@ -1997,6 +2396,37 @@
     }
   },
   "lpApoNoFiltersPreampOnly": "纯前级增益模式 (无滤波器)",
+  "lpApoUnsupportedDirectiveTitle": "发现不受支持的指令",
+  "lpApoUnsupportedDirectiveHint": "Device: / Include: / Copy 的限定词在此无法求值，请选择处理方式：",
+  "lpApoPolicyDropAfter": "丢弃之后内容",
+  "lpApoPolicyDropScope": "丢弃作用域内容",
+  "lpApoPolicyIgnore": "无视限定词，继续导入",
+  "lpApoPolicyDropAfterHint": "从第一条不受支持指令起，到文件末尾全部不导入",
+  "lpApoPolicyDropScopeHint": "只丢弃该指令自身作用域内的内容",
+  "lpApoPolicyIgnoreHint": "忽略该限定词，后续内容照常导入",
+  "lpApoDroppedSummary": "将跳过第 {range} 行",
+  "@lpApoDroppedSummary": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "lpApoTargetMultichannel": "多声道脚本（liveprog.mc）",
+  "lpApoTargetStereo": "立体声脚本",
+  "lpApoMultichannelDetectedHint": "检测到多声道配置，将生成多声道脚本（liveprog.mc）",
+  "lpApoOutOfRangeNotice": "已拒收 {count} 行数值超限内容（第 {lines} 行）",
+  "@lpApoOutOfRangeNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "lines": {
+        "type": "String"
+      }
+    }
+  },
+  "lpApoMcUnsupported": "当前模式不支持多声道脚本，无法导入该配置",
   "plugScanDirsSelectAll": "全选",
   "plugScanDirsClear": "清除全部勾选",
   "plugScanDirsEnabledCount": "已启用 {enabled}/{total}",

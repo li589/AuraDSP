@@ -6,7 +6,8 @@ import sys
 # S1 迁移（2026-11-01）：路径统一走 test/engine_artifact 解析
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from engine_artifact import engine_lib_path as _elp, REPO_ROOT as _RR  # noqa: E402
+# C3（2026-12-20）：缺引擎产物 → 整脚本 SKIP(rc=2)
+from engine_artifact import require_engine_lib as _elp, REPO_ROOT as _RR  # noqa: E402
 DLL_PATH = _elp()
 dll = ctypes.CDLL(DLL_PATH)
 
@@ -81,11 +82,12 @@ assert -11.0 < last_frame.level_l_dbfs < -9.5, f"Unexpected overall level: {last
 # 12: gate in, 13: gate out, 14: dyneq, 15: filter, 16: bassmono, 17: haas, 18: exciter, 19: loudness,
 # 20: spatial
 # 21: deesser（2026-12-18 独立）
-# 22..23, 30..31: reserved (-120 dBFS)
+# 22..23, 30..31: 分频压缩 7 段真实 GR（[PATCHED-AuraDSP P-103]，2026-12-18 起由
+#                预留槽位改载：22=L0/R1，23=L2/R3，30=L4/R5，31=L6；直通时 0.0）
 # 24: limiter GR, 25: comp GR, 26: gate GR, 27..29: dyneq low/mid/high GR (0.0 dB in passthrough)
 stages_l = list(last_frame.stage_levels_l)
 stages_r = list(last_frame.stage_levels_r)
-print("Pass 1 stage levels (expect stages 0..21 all around -10.5 dBFS, 22..23/30..31 == -120, 24..29 GR == 0.0):")
+print("Pass 1 stage levels (expect stages 0..21 all around -10.5 dBFS, 22/23/30/31 band-GR == 0.0, 24..29 GR == 0.0):")
 for idx in range(22):
     l_val = stages_l[idx]
     r_val = stages_r[idx]
@@ -93,9 +95,11 @@ for idx in range(22):
     assert -12.0 < l_val < -9.0, f"Stage {idx} L mismatch: {l_val}"
     assert -12.0 < r_val < -9.0, f"Stage {idx} R mismatch: {r_val}"
 
+# P-103 之后这四个槽是分频压缩的逐段 GR（直通必须恰为 0，不得是 -120：
+# -120 说明逐段 GR 没被写出，槽位退回了「预留」）。
 for idx in [22, 23, 30, 31]:
-    assert stages_l[idx] == -120.0, f"Reserved stage {idx} should be -120, got {stages_l[idx]}"
-    assert stages_r[idx] == -120.0, f"Reserved stage {idx} should be -120, got {stages_r[idx]}"
+    assert stages_l[idx] == 0.0, f"Band-GR stage {idx} L should be 0.0 in passthrough, got {stages_l[idx]}"
+    assert stages_r[idx] == 0.0, f"Band-GR stage {idx} R should be 0.0 in passthrough, got {stages_r[idx]}"
 
 for idx in range(24, 30):
     assert abs(stages_l[idx]) < 1e-4, f"GR stage {idx} should be 0.0 dB in passthrough, got {stages_l[idx]}"

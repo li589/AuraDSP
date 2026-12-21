@@ -36,23 +36,27 @@
 - 裁定点：空草稿是否合法状态（改判 `draft != null`），还是产品上禁止空脚本、清空即回模板需明示。
 
 ### APP2-23 — 部分修（低）
+**【2026-12-21 复核已完成】** 批 D4 失败胶囊过 scrubEngineError。
 - 已修部分：胶囊主文案已走状态映射/`localizeEngineError`：`liveprog_page.dart:1267-1274`，与通知层 `lib/features/notice_host.dart:84` 口径对齐。
 - 残留：第二行仍直显引擎 err 原文，未经 `localizeEngineError`/`scrubEngineError` 脱敏：`liveprog_page.dart:101-110`（`Text(err)`）、调用处 `:1275` 传 `err: err`；注释 `:75` 只说明「引擎原文第二行」，无脱敏豁免理由。含路径/内部配置名的原文可直达界面（通知层恰恰要剔除这类，见 `lib/core/engine_error_map.dart:100-107`）。
 - 裁定点：原文第二行是保留作调试信息（需写豁免注释）还是同样过 scrub。
 
 ### APP2-24 — 部分修（中）
+**【2026-12-21 复核已完成】** 批 D3 面板监听 model + （名字+阵营）高亮。
 - 已修部分（同名制造路径已堵）：保存时与出厂同名自动改名 `(2)/(3)`：`lib/core/presets.dart:266-288`（`_uniqueUserName` 出厂名占命名空间、`resolveSaveName`），`lib/core/state/state_session.dart:626-633` 落盘用 resolved 名，面板 `:480-483` 提示实际保存名；导入同样走 `_uniqueUserName`（`presets.dart:502`）。面板内同名覆盖确认只查用户组（`preset_sheet.dart:441-442`）因此不再能制造出厂/用户同名。
 - 残留 1：高亮仍只按名字：`preset_sheet.dart:308`（`activePresetName == item.name`，不含 isFactory）；存量/手工拷入用户目录的同名文件（`listAll` 按目录强制阵营 `presets.dart:292-337`，不去重同名）仍双高亮。
 - 残留 2：面板不监听 model：`preset_sheet.dart:98-114` 仅 initState `_reload()`，删除后手动 `_reload()`（`:409`），全文无 `model.addListener`/`ListenableBuilder(model)`（仅 `_saveNameCtrl` 的 ValueListenableBuilder `:157,514`）；打开期间 presetDirty/activePresetName 变化（异步恢复等）不刷新。
 - 裁定点：活跃身份是否升级为（名字+阵营）；面板是否监听 model。
 
 ### APP2-35 — 仍在（中）
+**【2026-12-21 复核已完成】** 批 D1 DynEQ attack 0.1 / midFreq 8000 对齐引擎表。
 范围三方不一致，ParamSpec 为离群方（引擎表与卡片/setter 一致）：
 - 全局 attack：卡片 min 0.1（`lib/features/effects/dyneq_card.dart:75`）、setter 钳 [0.1,100]（`lib/core/state/state_effects.dart:1093`）、引擎表 [0.1,100]（`engine/engine_param_table.h:1810`）；但 ParamSpec min 1.0（`lib/core/param_schema.dart:1030-1033`）。经 spec.write（`param_schema.dart:89` 先 clamp）恢复预设/会话时 0.1–1.0 被抬到 1.0。注：三段 band attack 的 spec 已是 0.1（`param_schema.dart:1049,1063,1077`），仅全局 attack 未对齐。
 - midFreq：卡片上限 8000（`dyneq_card.dart:238`）、setter 钳 [200,8000]（`state_effects.dart:1189`）、引擎表 [200,8000]（`engine_param_table.h:1837`）；ParamSpec max 5000（`param_schema.dart:1139-1142`），spec 路径把 5000–8000 钳回 5000。
 - 裁定点：以引擎表为准改 spec（attack min 0.1、midFreq max 8000），还是收紧卡片/setter/引擎——证据显示前者。
 
 ### APP2-39 — 仍在（低，死代码）
+**【2026-12-21 复核已完成】** 批 D6 删除孤儿 GateActivityIndicator。
 - `GateActivityIndicator` 仍按负 dB 判读：`lib/features/effects/gain_reduction_meter.dart:450-452`（`isOpen = gr > -3.0`、`isMuted = gr < -15.0`）。
 - 引擎 `gr_db` 为正幅度：`engine/dsp/dsp_gate.cpp:97-101`（`-20*log10(min_ga)` ≥0）；同文件其它 GR 表已用 `.abs()` 正幅度口径（`gain_reduction_meter.dart:48,54,373`），唯此控件相反——若接线将恒显 OPEN。
 - 全仓无调用方：grep `GateActivityIndicator` 仅定义处 `gain_reduction_meter.dart:436,439`（lib+test）。
@@ -71,6 +75,7 @@
 - 裁定点：坏点是整串拒绝、剔除后下发，还是钳制到 [-64,64]/频率范围；引擎侧是否加增益上限护栏。
 
 ### APP2-53 — 仍在（低，三子项全在）
+**【2026-12-21 复核已完成】** 批 D2 GR painter maxDb + DynEQ 曲线 + Comp clipRect。
 - GR painter shouldRepaint 漏 maxDb：`gain_reduction_meter.dart:339-345`（比 currentGr/peakGr/palette/horizontal/textScale，无 maxDb；maxDb 变化而其余不变时不重绘）。
 - DynEQ 曲线不入 shelf Q 与 threshold：painter 入参仅 low/mid/high 的 On/Freq/Gain/Range + midQ（`dyneq_card.dart:575-595` 构造、`:610-640` 字段），lowQ/highQ 与三段 threshold（卡片可调，`:198-354`）不影响曲线。
 - Comp 曲线 clamp 到 +6dB 超出 y 标度且无 clip：`lib/features/effects/comp_card.dart:916`（`clamp(-48.0, 6.0)`），y 映射为 -48..0（`:939-940`），paint 全文无 clipRect（grep 无命中），makeup 大时曲线/填充/小球画出绘图区上沿。
@@ -182,6 +187,7 @@
 - 裁定点：删死字段（连带 dispatcher 传参），还是让地形真正随时间滚动。
 
 ## APP2-121 — 仍在
+**【2026-12-21 复核已完成】** 批 D8 示例画笔文档指针 + segments 钳制。
 
 原文：示例画笔全仓无 import、所引 docs/visualizer-style-guide.md 不存在、segments<=0 时构造期 Float32List 先崩而 paint 守卫够不着。
 
@@ -241,6 +247,7 @@ auto 默认 + 四源并发竞速 + 伪装头，全在。
 - 裁定点：默认源策略（auto 全广播 vs 单源/串行回退/首次征询）与伪装 UA/Referer/cookie 的合规取舍。
 
 ### APP2-140 仍在（中）
+**【2026-12-21 复核已完成】** 批 D5 LRC 译文对齐计入 offset。
 行定位无 -1 语义、翻译 diff 未计译文 offset，均未改。
 - `lib/features/visualizer/lyrics/models/lyric_models.dart:95-116`：空文档才 -1（:96）；前奏（早于首行）返回 0（:98）；间隙/曲末二分落空返回 `(low-1).clamp(...)` 相邻行（:115），无「无当前行」语义。测试亦钉前奏=0（test/lyrics_subsystem_test.dart:150）。
 - `lib/features/visualizer/lyrics/parsers/lrc_parser.dart:201-215`：`_mergeTranslation` 用 `transDoc.findLineIndex(orig.startTime)`（:207，内部叠加译文 offset）找候选，但 diff 用原始 `tLine.startTime - orig.startTime`（:210）未计译文 offset、亦未计原文 offset，350ms 阈值判定与定位口径不一致。
@@ -252,6 +259,7 @@ failed/timedOut 每 5s 无上限无退避自动 retry，未改。
 - 裁定点：重试上限/退避曲线/失败后停自动重试仅手动。
 
 ### APP2-160 部分修（低）
+**【2026-12-21 复核已完成】** 批 D7 单文件选择器放行 .milkdrop（① 部分）。
 三子项修一：本地 LRC 失败已不再静默；单文件选择器扩展名与目录导入自动选中仍在。
 - 已修：`lib/features/visualizer_page.dart:302-314` `_pickLocalLrc` 读失败与解析为空均 `postNotice(l.vizLrcLoadFailed, warning)`（UX-VIZ-13）；目录导入 0 预设亦有提示（:504-508）。
 - 仍在①：单文件选择器 `allowedExtensions: const ['milk']`（:445），而扫描支持 `.milkdrop`（`lib/features/visualizer/plugins/milkdrop_preset.dart:601`、`milkdrop_library.dart:68` extensions 含 `.milkdrop`），单选 `.milkdrop` 文件仍被拒。

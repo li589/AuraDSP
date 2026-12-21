@@ -200,7 +200,6 @@ struct ElevationArgs {
     // Parsed from individual argv entries, never from a substring of the
     // raw command tail: --uninstall-dir is not an uninstall request.
     bool uninstallRequested = false;
-    bool modeArgumentPresent = false;
     std::wstring resumeSession;
     std::wstring expectedSha;
     std::wstring resumeOptionsSha;
@@ -249,7 +248,6 @@ bool ParseElevationArgs(ElevationArgs* out) {
                    a == L"/silent" || a == L"/S") {
             out->forwarded += L" " + a;
         } else if (a == L"--mode") {
-            out->modeArgumentPresent = true;
             if (i + 1 < argc &&
                 std::wstring(argv[i + 1]) == L"uninstall") {
                 out->uninstallRequested = true;
@@ -919,6 +917,21 @@ bool IEquals(const std::wstring& a, const wchar_t* b) {
     return _wcsicmp(a.c_str(), b) == 0;
 }
 
+// L-15: does the wizard command line already carry the exact token pair
+// "--mode uninstall"? Only that pair makes the wizard's uninstall decision
+// unambiguous on its own; "--mode install" or a bare "--mode" does not.
+bool HasModeUninstall(const std::wstring& cmd) {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(cmd.c_str(), &argc);
+    if (!argv) return false;
+    bool found = false;
+    for (int i = 0; i + 1 < argc && !found; ++i)
+        found = wcscmp(argv[i], L"--mode") == 0 &&
+                wcscmp(argv[i + 1], L"uninstall") == 0;
+    LocalFree(argv);
+    return found;
+}
+
 // Copy the already verified Setup through its original read-only handle. The
 // destination is a new fixed-name file inside the protected session; never
 // reopen the replaceable source path for this handoff.
@@ -1165,7 +1178,15 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     // --mode uninstall and --auto-uninstall under either command channel.
     bool uninstall = IEquals(BaseName(self), L"uninstall.exe") ||
                      elevation.uninstallRequested;
-    if (uninstall && !elevation.modeArgumentPresent)
+    // L-15 (2026-12-20): whenever the local decision is "uninstall" the wizard
+    // must reach the same decision. The old guard only added the flag when no
+    // --mode token was present, so two conflict combinations split: uninstall.exe
+    // launched with "--mode install" (wizard would install), and "--mode
+    // --uninstall" (the wizard's parser consumes the token after --mode as its
+    // value, swallowing --uninstall). The wizard's uninstall decision is
+    // monotonic - no later token switches it back - so adding the exact pair is
+    // idempotent; skip only when that pair is already on the command line.
+    if (uninstall && !HasModeUninstall(cmd))
         cmd += L" --mode uninstall";
     if (protectedMode && uninstall) {
         size_t slash = self.find_last_of(L"\\/");

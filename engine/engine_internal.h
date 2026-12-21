@@ -642,6 +642,10 @@ struct auradsp_handle_s {
     Params p;
     VizRing viz;
     std::mutex ctrl_mutex;            /* 仅保护 init/teardown/参数应用，不进 process */
+    /* ENG-20（2026-12-21）：通用 setter 写入值与现值相同时置位，供「enable /
+     * 掩码」类钩子判断是否跳过状态重置（预设/会话回放整表重写同值，此前
+     * 每次都请求 RT 清状态，带来无谓瞬态）。仅控制线程在 ctrl_mutex 下读写。 */
+    bool param_same_value_write = false;
     std::atomic<int> state{AURADSP_STATE_BYPASS};
     std::atomic<bool> open{false};
     /* ENG-10: RT in-flight drain for destroy. process_impl brackets
@@ -987,6 +991,17 @@ std::atomic<bool> hrtf_clear_req{false};
  * auradsp_hrtf_load 必须同时看到 commit_req==0 且 inflight==0 才能写 staging，
  * 否则会与 RT 的拷贝竞争同一组非原子 float 数组（数据竞争/UB）。 */
 std::atomic<int32_t> hrtf_commit_inflight{0};
+/* ENG-19（2026-12-21）：count/taps/rate 三元组打包成一次原子发布，
+ * auradsp_hrtf_info 只读它——三个独立原子量逐个读会拼出跨提交的混合值
+ * （taps/rate 先于 count 发布）。RT 仍读上面三个独立原子量。 */
+std::atomic<uint64_t> hrtf_active_meta{0};
+/* ENG-19：控制线程**首次观察到** inflight 非 0 的时刻（单调 ms，0 = 未在
+ * 观察）。inflight 由 RT 块首或控制侧同步 drain 认领、拷贝完即清（有界
+ * 工作量）；此前若认领方异常退出，标志永远为 1，二次导入恒 E_STATE、只能
+ * 销毁重建。控制侧连续观察到它非 0 超过 kHrtfInflightStuckMs 即强制归零
+ * 并留痕。RT 路径不读不写（铁律：不取时间）。 */
+std::atomic<uint64_t> hrtf_inflight_since_ms{0};
+static constexpr uint64_t kHrtfInflightStuckMs = 5000;
     int    spat_hist_pos = 0;
     float  spat_pinna[2][2][4];           // [stage][ch] 反射总线 pinna 双 biquad
     float  spat_src_pinna[kSpatSpk][2][2][4]; // [源][耳][stage] 方向 pinna 状态
@@ -1124,6 +1139,11 @@ void basspsycho_process(auradsp_handle h, float* io, int frames);
 void basspsycho_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void compute_latency(auradsp_handle h, double* out_ms);
 void dyneq_process(auradsp_handle h, float* io, int frames);
+/* ENG-16 测试钩子：与 dsp_dyneq.cpp 内 RT 用的同一套 RBJ 搁架系数函数
+ * （含 S 合法域钳位），供 dsp_boundary_test 直接链接断言极点在单位圆内。 */
+void dyneq_shelf_coeffs_for_test(int high_shelf, double f0, double fs, double s,
+                                 double gdb, double* b0, double* b1, double* b2,
+                                 double* a1, double* a2);
 void emit_viz(auradsp_handle h);
 void exciter_process(auradsp_handle h, float* io, int frames);
 void filter_process(auradsp_handle h, float* io, int frames);
@@ -1144,9 +1164,17 @@ void lp_refresh_sliders(auradsp_handle h);
 void lp_sync_sliders_rt(auradsp_handle h);  /* RT thread only (ENG-09) */
 bool mx_downmix(auradsp_handle h, const float* in, float* stereo, int frames, int ch);
 void mx_upmix(auradsp_handle h, float* out, const float* stereo, int frames, int ch);
+/* 预测本块 mx_upmix 是否会回填中置：与 mx_upmix 的源活动门控同一判定，
+ * 只读、不推进保持窗。矩阵路径在跑立体声链**之前**调用，结果交给限幅器做
+ * 上混感知检波（ADR-010：中置 C = 0.7071*(L+R) 会把已限幅的 L/R 再抬最多
+ * +3 dB，c9e1ba62 起限幅器在矩阵路径不再是最后一道门）。 */
+bool mx_center_will_refill(auradsp_handle h, const float* keep, int frames, int ch);
 void front_state_reset_rt(auradsp_handle h);  /* RV18-ENG-09：process_impl 块首统一消费 */
+/* [upmix_follows]：本链输出随后会被 mx_upmix 上混（矩阵路径传
+ * mx_center_will_refill 的结果），链尾限幅器据此把中置真峰算进检波。 */
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
-                          int frames, bool skip_spatial = false);
+                          int frames, bool skip_spatial = false,
+                          bool upmix_follows = false);
 char* read_text_file(auradsp_handle h, const char* path, long max_bytes, auradsp_status* st);
 /* FileGate 文件体积上限（字节）：来自 gate.maxFileMb，兜底 64MiB。
  * 注意兜底判据必须是 "> 0" 而不是 "> 1"——set_param 已把取值夹到 [1,4096]，
@@ -1195,7 +1223,11 @@ void dyneq_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void tube_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void exciter_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void loudness_process_mc(auradsp_handle h, float* io, int frames, int ch);
-void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch);
+/* [upmix_follows]：io 是即将被 mx_upmix 上混的立体声对（且本块会回填中置）。
+ * 检波除 L/R 真峰外还计入中置真峰 0.7071*(L+R)，保证上混后每一声道都不超
+ * 门限——ADR-010「限幅器是链尾最后一道门」在矩阵路径同样成立。 */
+void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
+                        bool upmix_follows = false);
 void post_gain_process_mc(auradsp_handle h, float* io, int frames, int ch);
 /* B5 后续：arbmag 逐声道池（控制线程建/载/释，RT 只读）。
  * IR 与主 arbMag.conv 同源（GetFilter 同一份 eqFil）；loaded 为 0 时直通。

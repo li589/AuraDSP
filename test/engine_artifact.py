@@ -19,6 +19,8 @@ TST1-24（2026-12-12）：产物定位统一口径——构建真相源优先于
 警告（副本可能陈旧）。smoke 顶层用 resolve_engine_lib() /
 resolve_artifact()（env 错位直接 SystemExit(1)），缺失返回 None
 由调用方按惯例 SKIP；find_engine_lib() 保留旧签名兼容既有调用方。
+整脚本依赖引擎的冒烟直接用 require_engine_lib()（C3，2026-12-20）：
+缺失即打印 SKIP 并 SystemExit(2)，不必各自再写 os.path.exists 守卫。
 """
 import datetime
 import os
@@ -189,6 +191,27 @@ def resolve_engine_lib(env_var="AURADSP_ENGINE_DLL", root=None,
     return resolve_artifact_or_fail(
         engine_lib_candidates(root, platform, config),
         env_var=env_var, label="engine")
+
+
+def require_engine_lib(env_var="AURADSP_ENGINE_DLL", root=None,
+                       platform=None, config="Release"):
+    """smoke 顶层版：引擎产物缺失 → 打印 SKIP 并以 2 退出（整脚本未执行主契约）。
+
+    C3（2026-12-20）：此前 90+ 个冒烟写 `DLL = resolve_engine_lib()` 后直接
+    `os.path.exists(DLL)` / `ctypes.CDLL(DLL)`，引擎缺失时以 NoneType 崩溃判红
+    （TypeError / AttributeError），runner 计 FAIL 且报错难懂。按
+    test/smoke/_skip.py 的整脚本 SKIP 约定：缺失 → SKIP + SystemExit(2)，
+    runner 计 SKIPPED；发布门禁要求「必须实跑」用 runner --strict-env-skip。
+    env 显式错位仍与 resolve_engine_lib 同口径（FAIL + SystemExit(1)）。
+    需要自己处理缺失（部分段落跳过）的脚本继续用 resolve_engine_lib()。
+    """
+    path = resolve_engine_lib(env_var=env_var, root=root, platform=platform,
+                              config=config)
+    if not path:
+        print("SKIP（%s 不存在：未构建或未解析到，整脚本跳过）"
+              % engine_lib_name(platform))
+        raise SystemExit(2)
+    return path
 
 
 def bridge_lib_candidates(bridge_dll, root=None, config="Release"):

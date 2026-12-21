@@ -12,7 +12,7 @@
 - **ksud 模块脚本变量作用域**：安装期 customize.sh 用 `MODPATH`（无 MODDIR）；运行期 post-fs-data.sh/service.sh 需自设 `MODDIR=${0%/*}`。混用会得到空变量 → 路径缺前缀 → "Read-only file system"。首装失败 ksud 自动清 modules_update，重装幂等。
 - **Phase 4 已完成**：auradsp_jdsp_v0.4.0 KSU 模块已安装（soundfx 快照 22 库 + 启动挂载链），持久化验证待重启。
 - 运行中手动替换 .so 后必须 `killall audiohalservice.qti` 确保 dlopen 新库（模块化部署路径 post-fs-data 启动则天然生效）。
-- **品牌体系（2026-10-09 用户拍板）**：应用统一名 **AuraDSP**；引擎族 **AuraDSP Engines**，Android 拆 **(Root)** KSU 模块（HAL 全局）+ **(Rootless)** APK 内置（会话级）；UI=Flutter（多语言/多声道/可视化）；APP = Engines + UI。产品真相源：docs/产品架构总览.md。
+- **品牌体系（2026-10-09 用户拍板）**：应用统一名 **AuraDSP**；引擎族 **AuraDSP Engines**，Android 拆 **(Root)** KSU 模块（HAL 全局）+ **(Rootless)** APK 内置（会话级）；UI=Flutter（多语言/多声道/可视化）；APP = Engines + UI。产品真相源：docs/00-总览/产品架构总览.md。
 - **GitHub**：仓库 github.com/li589/AuraDSP（公开）；gh CLI 已登录 li589 可直接用；本地目录 JamesDSP 即该仓库。
 - **git 提交纪律**：提交前 `git status --short` 全量核对；勿按子树 add 而提交信息声明树外文件（曾漏 registrar/include|src/ 靠补提交修复）。
 
@@ -26,7 +26,7 @@
 - **_IconAction 教训**：透明底色的 GestureDetector 必须 `behavior: HitTestBehavior.opaque`，否则 deferToChild 下点击穿不进（曾致侧栏收起钮失灵）。
 - FFI 三教训见 memory/2026-10-09.md（同文件 Edit 禁并行 / asFunction 必须显式 Dart 签名 / WASAPI vtable 按时序交错绑定）。
 - **沙箱清杀子进程**：PowerShell 工具会话结束时其子进程（如启动的 GUI app）被一并杀掉，不是崩溃；验证 GUI 要在同一条 bash 命令里启动+测试。
-- **扩展规划 v0.1（2026-10-09）**：docs/APP-插件与信号图扩展规划.md。五方向：插件沙箱桥（每插件一进程，VST3 GPLv3 路线 + CLAP MIT 一等公民 + VST2 用 fst 头）/ Liveprog EEL2（vendor 已有 liveprogWrapper，加 slider regvar 即可）/ 信号图一模型两视图（graph.* 进 engine_api v2，Android 图视图只读）/ 卷积 IR（ASRC+dr_flac 已在 vendor，缺 ABI+FileGate）/ 效果两级参数卡。决策点 D1~D5 待拍板，排期 M2→M4→M3→M5→M1→M6→M7。
+- **扩展规划 v0.1（2026-10-09）**：docs/10-架构/APP-插件与信号图扩展规划.md。五方向：插件沙箱桥（每插件一进程，VST3 GPLv3 路线 + CLAP MIT 一等公民 + VST2 用 fst 头）/ Liveprog EEL2（vendor 已有 liveprogWrapper，加 slider regvar 即可）/ 信号图一模型两视图（graph.* 进 engine_api v2，Android 图视图只读）/ 卷积 IR（ASRC+dr_flac 已在 vendor，缺 ABI+FileGate）/ 效果两级参数卡。决策点 D1~D5 待拍板，排期 M2→M4→M3→M5→M1→M6→M7。
 - **M2 Liveprog 已交付（f86a86a 已推送）**：engine_api v1.1 + vendor 补丁 P-001 + 编辑页。坑：EEL @init 空段=语法错误；NSEEL regvar 必须编译前（freevars 清注册）。下轮 M4 卷积+FileGate → M3 链视图。
 - **M4 卷积+FileGate 已交付（98f037e 已推送）**：convolver.* 全暴露 + 六道门卫 + T2 守卫 + UI 卷积卡。坑：dr_* 实现 vendor 已有勿重复 define（LNK2005）。下轮 M3 链视图。
 - **审查修复 R-1/R-2 + M3-a 已交付（2d687da 已推送）**：_wfopen 中文路径/IR 64M 样本上限；tube+xfeed 开关 + graph.effects 注册表 + 信号流条。坑：heredoc 写 C 转义三层损耗（用 chr(34)）；push 假 up-to-date 须 gh api 核实。真·重排序需 process 链补丁（M3.5 决策）。
@@ -36,14 +36,14 @@
 - **M3-b 预设系统已交付（da3e9f8 已推送）**：全参数 JSON 快照 %APPDATA%/AuraDSP/presets；行尾欠账清偿（仓库级 autocrlf=false）。规划剩 M1 插件（待 D1-D5）+ M3.5 重排序（需 ADR）。
 - **M5 第二批 eq.curve 已交付（33402a7 已推送）**：multimodalEQ 轴注入（NUMPTS=15、makima/om0）；补齐必须 log 域重采样（线性采样挤掉轴点）。**source/ 审理报告已出**（docs/）：P-1 全员嵌套 .git 待剥除；P-2 RootJamesDSP README=Rootless（疑克隆错仓）待核实；lsp-plugins 源码组织待核验（src/ 无预期插件子目录）。
 - **阶段收尾（70de148 已推送）**：source/ 已剥 .git+ORIGIN.md 登记（RootJamesDSP=Rootless fork 结案；lsp=元仓库，各插件独立仓；bass_enhancer 算法在 LSP 插件仓，pulseeffects 只 wrapper）；tools/ 沉淀烟囱+UI 断言 8 件套；阶段性回顾见 docs/。待拍板：D1 GPLv3→M1、M3.5 ADR。
-- **算法审计+M3.5/UI 方案已出（f651607 已推送）**：全效果 1.03% CPU 无热点；docs/UI-六页架构与M3.5重排序方案.md（六页/双击归位/VDC/3D 混响/处理链页=P-004 链表化 ADR-004 草案）。API 推送 422 时改 JSON body 三步手工（blob/tree/commit sha 逐级校验）。D1 GPLv3 已由用户拍板。
+- **算法审计+M3.5/UI 方案已出（f651607 已推送）**：全效果 1.03% CPU 无热点；docs/10-架构/UI-六页架构与M3.5重排序方案.md（六页/双击归位/VDC/3D 混响/处理链页=P-004 链表化 ADR-004 草案）。API 推送 422 时改 JSON body 三步手工（blob/tree/commit sha 逐级校验）。D1 GPLv3 已由用户拍板。
 - **M3.5 重排序已交付（726d4f9 已推送）**：P-004 表驱动链（chain[16]+RebuildChain 白名单校验，双 process 函数改表遍历）+ graph.order（完整重排模型）+ 六页导航 + 处理链页 v1。**验证方法论：顺序类改动的数值验证会被 limiter 渐近底噪淹没（同序两次差 0.0043）——必须用跨非线性级饱和的强效应探针（liveprog 增益×2：钳 1.0 vs 尾置 1.3985）**。改 vendor 关键补丁优先用 Edit 工具（python replace 曾静默未落盘）。UI 点击 rail 要取带中心，先像素探测几何。
 - **UI chrome 修复（fbc78d7 已推送）**：①**Flutter 图标 tree-shake 大坑**——增量构建不重新子集化 MaterialIcons，新增图标静默空白且换名无效；诊断看 `flutter_assets/fonts/MaterialIcons-Regular.otf` 大小（几 KB=子集，正常 1.65MB）；根治=构建加 `--no-tree-shake-icons`（已写入 docs §5.1 与构建命令）。②设置入口移顶栏右上角齿轮。③收起态点 logo 展开（去独立按钮）。④AnimatedDefaultTextStyle 是替换语义，漏 fontFamily 会让中文回落系统字体。⑤ValueSlider 双击归位 + 高级区箭头常亮。⑥UI 验证脚本必须阶段化：点击会污染后续坐标。
 - **M5-3 已交付（cf1b402 已推送）**：P-005 卷积干湿比 + ddc.load/enable（VDC）；卷积卡改名「脉冲响应」+ 混合比例滑块 + VDC 卡。**两个 memset/返回值坑**：①P-005 scratch 必须在 JamesDSPInit **之后**绑定（内部 memset 清指针）；②DDCStringParser 返回 1=成功/0=跳过/-1=失败，按 rc!=0 判失败会误报。设置框背景=Dialog barrierColor+面板底色（原 transparent 导致无背景）。
 - **脚本页三件套 + 卡死修复（6f1b462 已推送）**：Tab 捕获（Shortcuts/Actions 覆盖焦点遍历）/EEL 格式化（printDepth 与 nextDepth 分离）/语法检查（问题列表+点击跳行）。**重大教训：同一 FocusNode 同时挂外层 Focus 与 TextField = release-only 死循环**（无 assert，双核满转 8s/4s；外层拦截层必须用自建节点）。验证：GetProcessTimes 双采样 CPU（沙箱吞 keybd_event，键盘 UI 行为不可自动化，纯 Dart 逻辑走 flutter test）。
 - **M3.5-c 处理链电平与旁路已交付（fe8e31e 已推送）**：P-004 链表注入 stageIdx，Process 循环常数时间 $O(1)$ 峰值采样无额外 FFT；280 字节定长 VizFrame 包含 16 声道 dBFS 电平并推 SPSC 无锁环；Dart 30fps 隔离订阅 + 节点独立旁路胶囊。验证：smoke_chain_meter PASS（直通 -10.46dBFS，Liveprog 放大 -4.44dBFS）。
 - **测试基建彻底根治与目录分流（2026-10-10）**：①**血泪教训**：卡片主开关（AuraSwitch）未开启时，Flutter Slider 处于 `enabled: false`，任何拖拽和双击被框架无视！必须先 `ensure_switch_on` 激活卡片；②**像素级 Thumb 定位**：严禁盲写假坐标，通过实测 1400x900 窗口下 Thumb 圆心 `(583, 529)`、低频搁架 Thumb `(866, 715)` 真实拖拽；③**全流程差分断言**：前后截图区域像素比对，差异 < 限额坚决报错；④**目录职责明确**：全量测试入 `test/`（smoke/ui/data），开发小组件入 `tools/`；记忆入 `.ai/`，根目录建立 `AGENT.md`/`CLAUDE.md`。
-- **文档导航入口 docs/README.md（2026-10-10 建）**：全文档索引。真相源仍是 `docs/00-总览/项目架构与开发规范.md`（已升 v1.2）+ `docs/产品架构总览.md`；决策在 `docs/adr/`（ADR-001~004 已冻结，回退须新增编号不得原地改写）。
+- **文档导航入口 docs/README.md（2026-10-10 建）**：全文档索引。真相源仍是 `docs/00-总览/项目架构与开发规范.md`（已升 v1.2）+ `docs/00-总览/产品架构总览.md`；决策在 `docs/adr/`（ADR-001~004 已冻结，回退须新增编号不得原地改写）。
 - **ADR-004 插件宿主形态（2026-10-10 定案）**：v1 **进程内双插槽 + 五级阶段插入**，取代扩展规划 v0.1 的"桥进程首选"。`kMaxPluginSlots=2` 编译期常量；`insertStage` 0=Pre-DSP/1=Pre-Vendor/2=Post-Vendor/3=Post-Reverb(默认)/4=Post-Limiter；ABI 新增 13 个 `auradsp_plugin_slot_*`，**旧单插槽符号全部保留**转发 slot 0（向后兼容无破坏）。**接受的代价：插件崩溃带崩宿主**——桥进程化是 ADR-005，前置条件是"先有插件崩溃采集口径"，无数据无法论证隔离收益。
 - **新测试必须挂 test/runner.py（2026-10-10 教训）**：`smoke_multislot_and_stages.py` 与 `ui_verify_vst_and_eel.py` 写完后忘了登记，`--smoke/--ui` 跑不到——**未挂载的测试等于废测**。已补登，现为 10 项 smoke 全绿。
 - **插件预设落盘分工**：引擎只做 VST3 `getState/setState` 或 CLAP `extension_data` 流序列化；路径与命名全归 Dart（`%APPDATA%/AuraDSP/plugin_presets/<插件名>/*.aurapreset`）。引擎侧不解析路径、不碰外部文件 IO。
@@ -202,7 +202,7 @@
 仓库 D:\temp_desktop\Proj\JamesDSP，分支 dev。引擎 C（legacy/jdsp）+ Flutter
 前端（app/auradsp_app）。事实源 DLL：core/desktop/windows/out/Release，
 core/desktop/windows/build_engine.sh（**不在仓库根**）构建后自动调
-tools/sync_artifacts.ps1 分发 test/ 等三处。
+tools/build/windows/sync_artifacts.ps1 分发 test/ 等三处。
 
 ### 既定范式
 - RT/控制互斥：影子快照 + 块边界原子换指针（P-006 mEQ → B1-a liveprog →
@@ -224,7 +224,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   §7-2 桥 ABI 协商（P-028）f4638ec。余项仅剩：E1 _onMessage 拆分（大重构，
   建议单独立项）；E2/E3 已随审查轮落地核实。
 - **viz 帧 Python 镜像单源（§7-1 定论）**：ctypes 镜像只在
-  `tools/bin/viz_frame.py`（导入即跑 sizeof 哨兵 + FIELD_OFFSETS），其余一律
+  `tools/lib/viz_frame.py`（导入即跑 sizeof 哨兵 + FIELD_OFFSETS），其余一律
   `from viz_frame import VizFrame`；门禁 `abi_consistency.py` 三项：M1 全仓
   不许第二份字段表（判据=方括号区域内含 stage_ch_levels 元组）/ M2 解析头文件
   按 名称/偏移/尺寸 逐字段比（只查 sizeof 会放行「顺序错但总长凑巧」）/
@@ -239,11 +239,11 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **补丁编号（D6 定论）**：`P-NNN` 是唯一权威标识，单调递增永不复用，登记在
   `engine/legacy/PATCHES.md`（P-001..P-025）。工程专项代号（B1-c/D7/Z13/M3.5-c…）
   **降级为别名**写在编号后（`P-018 B1-c`），只用于对照审查报告章节。
-  门禁 `tools/bin/patch_id_scan.py` 四规则：编号必须紧跟标记 / 必须已登记 /
+  门禁 `tools/gates/patch_id_scan.py` 四规则：编号必须紧跟标记 / 必须已登记 /
   别名不得映射两个编号 / 登记表不得重复。
 - **静默异常（D4-b 定论）**：出口在 `lib/core/error_sink.dart`——`swallow(e,st)`
   冷路径、`swallowThrottled(e,st,tag)` 热路径（head 20 + every 500，先判后建）。
-  门禁 `tools/bin/dart_swallow_scan.py` 四规则：R1 空块必留痕或标记 / R2 循环
+  门禁 `tools/gates/dart_swallow_scan.py` 四规则：R1 空块必留痕或标记 / R2 循环
   包壳必 throttled（不接受标记豁免）/ R3 禁 `catch (_)` / R4 理由不得敷衍。
 - **延迟口径（D1→D7→B1-d 定论，别再翻车）**：结构性帧数属**工作采样率域**
   （jdsp.fs），不是设备率——96k 下引擎先 ASRC 到 48k 再跑 DSP。
@@ -321,7 +321,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - Part H reason-token：set_error 字面量须匹配 `<subject>: <token>[ (detail)]`，
   新 token 三方登记（engine_error_map.dart kEngineReasonTokens + arb zh/en/ja
   errXxx + 引擎字面量）。扫描器不匹配三元写法（盲区）。
-- 引擎行数变化后 param_contract fixture 哨兵过期：python tools/gen_param_contract.py
+- 引擎行数变化后 param_contract fixture 哨兵过期：python tools/gen/gen_param_contract.py
   再生，确认仅哨兵行变化。
 - dart analyze/编辑后 gen 文件（l10n gen 在 lib/l10n/gen，受 l10n.yaml 指向）。
 - **判标记绝不能按行 grep**（D6 踩）：`grep -v 'P-[0-9]\{3\}'` 会漏掉
@@ -394,7 +394,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **深扫挂死（P-043 定论）**：进程内单项元数据查询 ≤2500ms（detached worker +
   CV，放弃线程上限 4 → 之后降级快扫）；进程外宿主 IPC 读超时（scan 8s /
   其它 60s，超时杀宿主下次自动重启）；Dart 侧 aborted 保留上次列表。
-- **构建坑**：`tools/build_windows.ps1` 第 5 步会 `Remove-Item -Recurse` 整个
+- **构建坑**：`tools/build/windows/build_windows.ps1` 第 5 步会 `Remove-Item -Recurse` 整个
   dist 目录（1588 文件）→ 被安全闸门拦；正确做法 = 先 `build_engine.sh`
   （sync_artifacts 含 dist），再 `Copy-Item runner\Release\* → dist` 增量覆盖。
   App 运行时 dist/test 副本会被锁 → 必须先关 App。
@@ -438,7 +438,8 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   L-03 主 conv 走 `kAuraStages` 的 `arbmag` stage `lock 0→1` + 控制侧同持 `jdsp_lock`；
   L-02 拆为 `reset_channel_state`（控制侧置 `reset_req`）+ `reset_channel_state_rt`（RT 消费）。
   登记 PATCHES.md **P-047 / P-048**；门禁 `test/smoke/smoke_pool_race.py`（已挂 runner.py，
-  四阶段）；反向验证脚本化可复现：`python tools/probe/prefix_toggle.py revert|restore`。
+  四阶段）；反向验证脚本化可复现：`python tools/probe/prefix_toggle.py revert|restore`
+  ——**该脚本已于 2026-12-09 随 `c8be7a45` 删除且无替代品**，此步现不可直接执行（登记本身有效）。
   **教训：池的 `LoadImpulseResponse` 首步即 `Free` ⇒ 与 RT 的 `Process` 并发是 UAF（崩溃级），
   不是听感问题；「原位刷新」是撕裂级；两者都无锁。**
 - **L-04 收窄**：淡出机制**早就存在**（`engine/dsp/dsp_mc_reverb.cpp:110-112` 置 request 位、
@@ -466,7 +467,7 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
   历史中 `.irs`/`.vdc` 条目为 **0**，本地 `.git` 203.6MB → 50.6MB（`size-pack` 200.45 → 45.01 MiB），
   工作区 `assets/` 2501 文件 / 242.9MB 保持不变。**资源走 release 附件**（Release v0.5.0 挂 5 个包，
   含 `auradsp-resource-full.zip` 全量），`manifest.json` + `README.md` 仍在版本控制内作台账。
-  回归门禁 `tools/bin/assets_untracked_scan.py`（索引层/树层/忽略规则/台账保留/反向自检 5 项断言）。
+  回归门禁 `tools/gates/assets_untracked_scan.py`（索引层/树层/忽略规则/台账保留/反向自检 5 项断言）。
   **GitHub 侧未清**：隐藏命名空间 `refs/pull/*`（PR #7–#15 的头提交）仍钉着含大二进制的树，
   推送删除被拒（`deny updating a hidden ref`），故远端 `diskUsage` 不降；清理需删旧 PR 或申请
   GitHub Support purge——**未 owner 确认不得擅动**。
@@ -691,7 +692,15 @@ tools/sync_artifacts.ps1 分发 test/ 等三处。
 - **直接 `flutter test` 全量会跑 QUARANTINED 的 `recorded_2026_12_07_test.dart`（恒红）**：官方 Dart 门禁是 `tools/gates/run_dart_tests.py`（逐文件串行、隔离该文件、失败单文件重试两次）。录制基线是 Windows 真机几何与 flutter_test 渲染不等价，不是回归。
 - **Flutter 3.50 把 Material 拆到 pub 包**（A5，2026-12-14）：新 Dart 文件一律 `import 'package:material_ui/material_ui.dart';`——`package:flutter/material.dart` 已弃用，`flutter analyze` 会红；生成器模板（uitest / theme）也要同步，否则「生成样例再 analyze」的门禁会红。
 - **A5 后的钉版口径**：Flutter 3.50.3 / Dart 3.14.3 / nativeapi 0.6.3；CI 五处钉版（ci.yml 的 J6/J6b/J8/J9 + windows-installer.yml）与 `toolchain.local.json` 的 flutter+dart 同切；Android 最低 AGP **9.1.1**（Gradle wrapper 9.3.1）。
+- **环境信息单一真相源（ENVCFG-1，2026-12-12 落地）**：仓库根 `toolchain.json`（模板，入库）+ `toolchain.local.json`（本机覆盖，`.gitignore` 忽略）**深合并**；统一读取器 `tools/lib/toolchain.py`，构建接缝 `tools/build/toolchain.ps1`，自检 `python tools/run.py check-toolchain --probe`（带 `[local]` 来源标记、缺工具 WARN 不阻断）。解析优先级＝显式路径 → `search_dirs` → PATH。**换机器只改 local，不改模板**。
+- **tools/ 目录已于 2026-12-12 重排**：`tools/bin/` 拆为 `gates/`（门禁）/ `build/`（构建发布）/ `gen/`（生成器）/ `lib/`（库）/ `probes/` / `tests/` / `recovery/`，**兼容层同日清除**（`bb80ed4f`）——清除时只改了代码引用，**文档侧引用成片失效**（AGENT.md 7 处 + MEMORY.md 4 处，含 §3.3 铁律里的命令），2026-12-21 已手工改正。**教训：搬脚本后必须同步活文档**——`check_doc_links` 只查 markdown 相对链接，查不出行内代码里的路径，靠它防不住。
+- **两条路径门禁已立（ENVCFG-1 剩余缺口①②，2026-12-21）**：`tools/gates/doc_path_scan.py`（登记名 `doc-paths`）查活文档里的脚本路径是否还能定位；`tools/gates/hardcoded_path_scan.py`（登记名 `hardcoded-paths`）查代码/脚本里有没有写死工具链或仓库绝对路径。两者都进 `gate all` 与 CI 的 J1 静态门禁，单测 `tools/tests/test_path_gates.py`（25 例，含变异反向验证）。立门禁当场查出并修掉 **7 处文档漂移 + 21 处写死路径**（Windows Kits 族、作者机的 gcc / 脉冲库 / 仓库路径、三个 .bat 的写死仓库根与 Python 路径）。**教训补强**：行内代码与正文散文里的路径只有 `doc-paths` 能查；工具路径只能经 `toolchain.json`（`tools.gcc` / `vars.impulse_root` / `android.ndk_root` / `sdk.windows_sdk_root`），CI 无本机覆盖时靠静态标记表兜底。
 - **`smoke_vm_parallel` 的 geometry 前置对负载敏感**（要求 worker 在 2 ms fan-in 窗口内认领 g7）：单跑常过、全量套件内可偶发红。已改为整只 exe 最多重试 3 次，只在前置未满足时重跑（retention 断言不放宽）。
 - **Dart 门禁在 3.50 下的异常类型口径**：`ChangeNotifier`/`ValueNotifier` dispose 后抛 `StateError`（3.47 及以前是 AssertionError）；断言「用已释放对象必抛」时按新类型写。
 - **window_manager 0.7.2 走 nativeapi 窗口核（2026-12-14 迁移）**：`WindowManager.instance.getCurrent()` 是平台「当前（焦点）窗口」，启动瞬间失焦或隐藏到托盘后可解析为 null——主窗口要解析一次并缓存（`getAll()` 兜底）；关窗拦截 = 监听 `WindowCloseRequestedEvent` 后 `event.request.cancel()`（不是 setPreventClose）；托盘退出用 `Application.instance.quit(0)`（`window.close()` 会走关窗请求被拦截）；0.7 无每平台插件（生成注册表里无条目）；向导没有 `waitUntilReadyToShow`，启动先 hide、首帧后 show+focus。
 - **歌词行指针的单调时钟不能被「冻结的 SMTC 快照」拨回**（2026-12-14 owner 实测「定在第一行、手动滚来跳去」）：部分播放器 `Position` 恒为 0（与上一帧完全相同）；旧实现只比「快照 vs 单调时钟」，每 3s 把时钟拨回 0 → 行指针永远到不了第二行。`MediaSyncService.resolveSnapshotAnchor` 现在只在「前跳 >400ms」或「快照之间真实后退 >500ms（回拖/单曲循环）」时重锚，与上一帧完全相同的快照判未刷新、一律保持时钟；手动滚动后 900ms 归位只在当前行离开可视区时才动作，拖拽中绝不插动画。
+- **E13/L-19 教训：milkdrop 负缓存要带目录哑印**（2026-12-21）：`_findUniqueCurrentMigration`/stem 兜底缓存 null 结果后，测试「空目录先解析 → 落盘新文件 → 再解析」会命中旧 null（`milkdrop_builtins_test` 红）；改为缓存条目附带根目录 mtime 微秒戳，mtime 变化即重查（`_cachedLookup`）。
+- **同根路由两个 PopScope 会一起收到 didPop=false**（2026-12-21）：Flutter 的 `_popEntries` 按注册顺序（祖先先）全部回调——壳与可视化页各自「逐级回退」会同时动作；页面须把「仍有内层可退」用 ValueNotifier 暴露给壳，壳只在 false 时接管（`AppModel.visualizerInnerBack`）。
+- **l10n 文案棘轮**（2026-12-21）：清掉 features 里的硬编码中文后必须跑 `python tools/gen/l10n_cjk_scan.py --baseline`下调 `test/l10n_cjk_baseline.txt`，否则 `l10n_cjk_guard_test` 报「基线已过期」。
+- **Flutter widget 测菜单/把手下滑**：`showModalBottomSheet` 默认 `enableDrag: true` 时下滑由 BottomSheet 直接 pop，绕过 PopScope 的丢弃确认——需要确认的模态要 `enableDrag: false` 并在页面内做可见关闭入口。
+- **引擎测试门不要无界自旋**（2026-12-21，L-5）：`while (volatile gate)` 在 RT 线程里一旦门未清就永久停摆；有界自旋（`1<<25` 次 `_mm_pause` ≈1.7s）+ 超时清门自愈 + 初始化复位全局门。

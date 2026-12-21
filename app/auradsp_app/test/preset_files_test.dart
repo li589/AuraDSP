@@ -402,4 +402,88 @@ void main() {
       quarantined.single.deleteSync();
     });
   });
+
+  group('预设身份扫描只认预设形态（APP-25，批 D9，2026-12-21）', () {
+    // 根目录混住配置/会话/路径记忆等 JSON。此前 _userPresetFiles 只按顶层
+    // name 对账：同名的非预设 JSON 会被 delete 删掉、被 save 覆盖。
+    // 用例自建的根目录文件在 tearDown 清理（用户目录由外层 setUp 清理）。
+    late List<File> rootFiles;
+
+    setUp(() {
+      rootFiles = [];
+    });
+
+    tearDown(() {
+      for (final f in rootFiles) {
+        try {
+          if (f.existsSync()) f.deleteSync();
+        } catch (_) {}
+      }
+    });
+
+    File rootFile(String fileName, String content) {
+      final f = File('${PresetLibrary.baseDir}${Platform.pathSeparator}$fileName');
+      f.writeAsStringSync(content);
+      rootFiles.add(f);
+      return f;
+    }
+
+    test('delete 不删同名非预设 JSON（根目录与用户目录都只认预设形态）', () {
+      expect(PresetLibrary.saveUserPreset(_p('D9 Same Name', gate: 0.3)), isTrue);
+      final rootImposter = rootFile('D9_root_notes.json',
+          '{"name": "D9 Same Name", "items": [1, 2, 3]}');
+      final userImposter =
+          File('${PresetLibrary.userDir}${Platform.pathSeparator}D9_user_notes.json')
+            ..writeAsStringSync('{"name": "D9 Same Name", "owner": "other tool"}');
+
+      // 断言前不走 listAll：用户目录里的非预设 JSON 会被它按坏预设隔离改名，
+      // 这里要验证的是 delete 自己的识别口径。
+      expect(PresetLibrary.deletePreset(_p('D9 Same Name')), isTrue,
+          reason: '真预设必须照常删除');
+      expect(rootImposter.readAsStringSync(), '{"name": "D9 Same Name", "items": [1, 2, 3]}',
+          reason: '同名非预设 JSON 不得被当成预设删除');
+      expect(userImposter.readAsStringSync(),
+          '{"name": "D9 Same Name", "owner": "other tool"}');
+      final remaining = Directory(PresetLibrary.userDir)
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.toLowerCase().endsWith('.json'))
+          .map((f) => f.path.split(Platform.pathSeparator).last)
+          .toList()
+        ..sort();
+      expect(remaining, ['D9_user_notes.json'], reason: '真预设文件已删，只剩非预设文件');
+    });
+
+    test('save 不覆盖同名非预设 JSON，新预设另落用户目录', () {
+      final imposter = rootFile('D9_save_target.json',
+          '{"name": "D9 Save Target", "settings": {"a": 1}}');
+
+      expect(PresetLibrary.saveUserPreset(_p('D9 Save Target')), isTrue);
+      expect(imposter.readAsStringSync(), '{"name": "D9 Save Target", "settings": {"a": 1}}',
+          reason: '此前 _findUserPresetFile 命中根目录同名文件并原地覆盖');
+      final saved = Directory(PresetLibrary.userDir)
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.toLowerCase().endsWith('.json'))
+          .single;
+      expect(jsonDecode(saved.readAsStringSync())['name'], 'D9 Save Target');
+    });
+
+    test('空 parameters 的同名文件不算预设', () {
+      final emptyParams =
+          rootFile('D9_empty.json', '{"name": "D9 Empty", "parameters": {}}');
+
+      expect(PresetLibrary.deletePreset(_p('D9 Empty')), isFalse);
+      expect(emptyParams.existsSync(), isTrue);
+    });
+
+    test('旧写法 params 键的预设仍被识别（根目录历史形态）', () {
+      final legacy = rootFile('D9_legacy.json',
+          '{"schemaVersion": 4, "name": "D9 Legacy", "params": {"gate": {"threshold": 0.4}}}');
+
+      expect(PresetLibrary.deletePreset(_p('D9 Legacy')), isTrue,
+          reason: '形态判定与 fromJson 同口径：parameters / params 都算');
+      expect(legacy.existsSync(), isFalse);
+    });
+  });
 }

@@ -506,8 +506,21 @@ def main() -> int:
     if not tool:
         sys.exit(f"[run.py] 未注册的工具：{first}\n"
                  f"        可用：python tools/run.py list")
-    rc, _ = run_tool(tool, rest)
+    rc, _ = run_tool(tool, direct_args(tool, rest))
     return rc
+
+
+def direct_args(tool: dict, rest: list[str]) -> list[str]:
+    """直接调用 `run.py <name>` 的实参。
+
+    与 cmd_group 的 gate 单目标同口径（RV18-TLS-05）：gate 组工具被无参
+    直接调用时注入 check_args。2026-12-19 实测：`run.py param-contract-fresh`
+    此前走生成分支把 fixture 就地重生并返回 0——门禁写盘、永不判红。
+    用户显式传参（如 --write 重新生成）时尊重原样。
+    """
+    if tool.get("group") == "gate" and not rest:
+        return list(tool.get("check_args") or [])
+    return rest
 
 
 if __name__ == "__main__":

@@ -306,9 +306,11 @@ class _AsioVirtualPendingRow extends StatelessWidget {
           l.asioVirtualRecheck,
           icon: Icons.refresh_rounded,
           onTap: () {
-            model.recheckAsioVirtualChannels();
-            model.postNotice(l.asioVirtualRecheckSent,
-                level: NoticeLevel.info);
+            // APP-32（2026-12-21）：按实际是否重发提示，不再无条件报「已重发」。
+            if (model.recheckAsioVirtualChannels()) {
+              model.postNotice(l.asioVirtualRecheckSent,
+                  level: NoticeLevel.info);
+            }
           },
         ),
       ],

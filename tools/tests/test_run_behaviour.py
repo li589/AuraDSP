@@ -248,6 +248,33 @@ class GroupDispatch(unittest.TestCase):
             run.cmd_group(reg, "gate", ["engine-map", "--write"]), 0)
         self.assertEqual(self.calls, [("engine-map", ["--write"])])
 
+    def test_direct_gate_target_injects_check_args(self):
+        """2026-12-19：`run.py <gate 工具名>` 无参直接调用同样注入 check_args。
+
+        此前只有 `gate <name>` 路径注入；直接调用走生成分支写盘并返回 0
+        （param-contract-fresh 接入 J1 时实测：fixture 被就地重生）。
+        """
+        self._install()
+        reg = {"tools": [
+            {"name": "engine-map", "path": "gates/gen_engine_map.py",
+             "group": "gate", "check_args": ["--check"], "desc": "map",
+             "platforms": [run.PLATFORM]},
+        ]}
+        orig_argv, orig_load = sys.argv, run.load_registry
+        try:
+            run.load_registry = lambda: reg
+            sys.argv = ["run.py", "engine-map"]
+            self.assertEqual(run.main(), 0)
+            self.assertEqual(
+                self.calls, [("engine-map", ["--check"])],
+                "直接调用 gate 工具不注入 check_args 会写盘且永不判红")
+            self.calls.clear()
+            sys.argv = ["run.py", "engine-map", "--write"]
+            self.assertEqual(run.main(), 0)
+            self.assertEqual(self.calls, [("engine-map", ["--write"])])
+        finally:
+            sys.argv, run.load_registry = orig_argv, orig_load
+
     def test_test_group_dispatches_named_tool(self):
         self._install()
         reg = {"tools": [

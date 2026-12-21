@@ -337,8 +337,11 @@ class _GainReductionMeterPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GainReductionMeterPainter oldDelegate) {
+    // APP2-53（2026-12-20）：补 maxDb——量程切换（如 comp/limit 档位变化）时
+    // 其余字段可能不变，漏比会导致刻度按旧量程绘制。
     return oldDelegate.currentGr != currentGr ||
         oldDelegate.peakGr != peakGr ||
+        oldDelegate.maxDb != maxDb ||
         oldDelegate.palette != palette ||
         oldDelegate.horizontal != horizontal ||
         oldDelegate.textScale != textScale;
@@ -422,82 +425,6 @@ class MiniGainReductionBar extends StatelessWidget {
               ),
             ),
           ],
-        );
-      },
-    );
-  }
-}
-
-/* =========================================================================
- * 3. 噪声门状态指示灯 (Gate Activity Indicator)
- * 实时反馈门控状态：OPEN (导通发光) / HOLD / CLOSED (压制消音)
- * ========================================================================= */
-
-class GateActivityIndicator extends StatelessWidget {
-  final ValueListenable<double> grGate;
-
-  const GateActivityIndicator({
-    super.key,
-    required this.grGate,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = paletteOf(context);
-    return ValueListenableBuilder<double>(
-      valueListenable: grGate,
-      builder: (context, gr, child) {
-        // gr 接近 0 时说明完全开门；低于 -12dB 说明几乎全关
-        final isOpen = gr > -3.0;
-        final isMuted = gr < -15.0;
-
-        Color dotColor;
-        String statusText;
-        if (isOpen) {
-          dotColor = const Color(0xFF2BD48D); // 纯绿通透
-          statusText = l10nOf(context).gateStateOpen;
-        } else if (isMuted) {
-          dotColor = p.textDim.withValues(alpha: 0.4); // 灰色关闭
-          statusText = l10nOf(context).gateStateClosed;
-        } else {
-          dotColor = const Color(0xFFF5A623); // 琥珀正在动作
-          statusText = l10nOf(context).gateStateHold;
-        }
-
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: dotColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: dotColor.withValues(alpha: 0.3)),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                  boxShadow: isOpen
-                      ? [
-                          BoxShadow(
-                            color: dotColor.withValues(alpha: 0.6),
-                            blurRadius: 4,
-                            spreadRadius: 1,
-                          )
-                        ]
-                      : null,
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                statusText,
-                style: monoOf(p, size: 9, color: dotColor).copyWith(fontWeight: FontWeight.w700),
-              ),
-            ],
-          ),
         );
       },
     );

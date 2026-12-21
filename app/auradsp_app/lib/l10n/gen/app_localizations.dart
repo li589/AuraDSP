@@ -2131,6 +2131,60 @@ abstract class AppLocalizations {
   /// **'DSP 链总延迟: {ms} ms\n点击触发链路测量与时钟同步'**
   String pdcLatencyTooltip(String ms);
 
+  /// 信号流面板：音频输入节点副标题（L-35）
+  ///
+  /// In zh, this message translates to:
+  /// **'系统音频输入'**
+  String get chainFlowDescInput;
+
+  /// 信号流面板：输入门控节点副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'输入物理门控'**
+  String get chainFlowDescInputGate;
+
+  /// 信号流面板：输出门控节点副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'输出物理门控'**
+  String get chainFlowDescOutputGate;
+
+  /// 信号流面板：前瞻限幅器节点副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'1.5ms 前瞻限幅'**
+  String get chainFlowDescLimiter;
+
+  /// 信号流面板：音频输出节点副标题
+  ///
+  /// In zh, this message translates to:
+  /// **'后级音频输出'**
+  String get chainFlowDescOutput;
+
+  /// 信号流面板：插件节点状态（启用）
+  ///
+  /// In zh, this message translates to:
+  /// **'活跃'**
+  String get chainFlowActive;
+
+  /// 信号流面板：插件节点状态（旁路）
+  ///
+  /// In zh, this message translates to:
+  /// **'旁路'**
+  String get chainFlowBypass;
+
+  /// 信号流面板：插件插槽节点状态（旁路）
+  ///
+  /// In zh, this message translates to:
+  /// **'插槽旁路'**
+  String get chainFlowSlotBypass;
+
+  /// 信号流面板：插件插槽延迟（spl = samples）
+  ///
+  /// In zh, this message translates to:
+  /// **'{latency}spl 延迟'**
+  String chainFlowLatencySpl(int latency);
+
   /// No description provided for @chainFreqRefreshTooltip.
   ///
   /// In zh, this message translates to:
@@ -2502,30 +2556,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'离散逐声道'**
   String get channelsDiscrete;
-
-  /// No description provided for @channelLayout.
-  ///
-  /// In zh, this message translates to:
-  /// **'8 声道布局'**
-  String get channelLayout;
-
-  /// No description provided for @channelLayoutLegacy.
-  ///
-  /// In zh, this message translates to:
-  /// **'7.1（旧）'**
-  String get channelLayoutLegacy;
-
-  /// No description provided for @channelLayout512.
-  ///
-  /// In zh, this message translates to:
-  /// **'5.1.2（顶置）'**
-  String get channelLayout512;
-
-  /// No description provided for @channelLayoutHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'5.1.2 把 8ch 的槽 6/7 作为 TFL/TFR 顶置声道（双耳渲染会带高度线索）；仅离散模式可用。'**
-  String get channelLayoutHint;
 
   /// No description provided for @channelPhaseA.
   ///
@@ -5734,7 +5764,7 @@ abstract class AppLocalizations {
   /// No description provided for @spatialHeadTrackInfo.
   ///
   /// In zh, this message translates to:
-  /// **'开启后接收 OpenTrack UDP 姿态（端口可在输入框修改）；无数据时保持 0°。关闭时使用手动角度。'**
+  /// **'开启后接收 OpenTrack UDP 姿态（端口可在输入框修改；只监听本机回环地址，OpenTrack 须与本程序在同一台机器上运行）；无数据时保持 0°。关闭时使用手动角度。'**
   String get spatialHeadTrackInfo;
 
   /// No description provided for @spatialHeadAzim.
@@ -5784,6 +5814,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。'**
   String get spatialHeadRollInfo;
+
+  /// OpenTrack 端口输入非法（非整数或越界）时的提示（APP-21）
+  ///
+  /// In zh, this message translates to:
+  /// **'端口须为 1–65535 的整数'**
+  String get spatialHeadPortInvalid;
 
   /// No description provided for @spatialHeadRecenter.
   ///
@@ -5850,6 +5886,282 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{name} · {count} 个方向 · {taps} taps'**
   String spatialHrtfLoaded(String name, int count, int taps);
+
+  /// HRIR 导入在非本地引擎模式（System APO）下不可用时的原因
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）'**
+  String get spatialHrtfLocalOnly;
+
+  /// HRIR 数据的数组长度与方向数/taps 不符，被拒收；detail 为机器可读的原因
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 数据形状不符，已拒收：{detail}'**
+  String spatialHrtfShapeError(String detail);
+
+  /// HRIR 导入错误：dirMissing
+  ///
+  /// In zh, this message translates to:
+  /// **'目录不存在'**
+  String get hrtfErrDirMissing;
+
+  /// HRIR 导入错误：manifestMissing
+  ///
+  /// In zh, this message translates to:
+  /// **'缺少 manifest.json'**
+  String get hrtfErrManifestMissing;
+
+  /// HRIR 导入错误：manifestReadFailed
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.json 读取失败: {detail}'**
+  String hrtfErrManifestReadFailed(String detail);
+
+  /// HRIR 导入错误：manifestTooLarge
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.json 过大（{size} B > {max} B）'**
+  String hrtfErrManifestTooLarge(String size, String max);
+
+  /// HRIR 导入错误：manifestNotObject
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.json 必须是对象'**
+  String get hrtfErrManifestNotObject;
+
+  /// HRIR 导入错误：manifestParseFailed
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.json 解析失败: {detail}'**
+  String hrtfErrManifestParseFailed(String detail);
+
+  /// HRIR 导入错误：versionUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'manifest.version 必须为 1'**
+  String get hrtfErrVersionUnsupported;
+
+  /// HRIR 导入错误：directionsEmpty
+  ///
+  /// In zh, this message translates to:
+  /// **'directions 不能为空'**
+  String get hrtfErrDirectionsEmpty;
+
+  /// HRIR 导入错误：directionsTooMany
+  ///
+  /// In zh, this message translates to:
+  /// **'方向数 {count} 超过上限 {max}'**
+  String hrtfErrDirectionsTooMany(String count, String max);
+
+  /// HRIR 导入错误：directionNotObject
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}] 不是对象'**
+  String hrtfErrDirectionNotObject(String index);
+
+  /// HRIR 导入错误：directionAngleType
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}].az/el 必须是数字'**
+  String hrtfErrDirectionAngleType(String index);
+
+  /// HRIR 导入错误：directionAngleRange
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}] 角度越界'**
+  String hrtfErrDirectionAngleRange(String index);
+
+  /// HRIR 导入错误：directionFileChannels
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}].file 必须是双声道 WAV（L/R），当前 {channels}ch'**
+  String hrtfErrDirectionFileChannels(String index, String channels);
+
+  /// HRIR 导入错误：directionPairMissing
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}] 需要 file 或 left+right'**
+  String hrtfErrDirectionPairMissing(String index);
+
+  /// HRIR 导入错误：directionPairRateMismatch
+  ///
+  /// In zh, this message translates to:
+  /// **'directions[{index}] L/R 采样率不一致'**
+  String hrtfErrDirectionPairRateMismatch(String index);
+
+  /// HRIR 导入错误：sampleRateMismatch
+  ///
+  /// In zh, this message translates to:
+  /// **'各方向 WAV 采样率必须一致（{a} vs {b}）'**
+  String hrtfErrSampleRateMismatch(String a, String b);
+
+  /// HRIR 导入错误：tapsInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'taps 非法'**
+  String get hrtfErrTapsInvalid;
+
+  /// HRIR 导入错误：tapsTooLarge
+  ///
+  /// In zh, this message translates to:
+  /// **'taps 必须 ≤ {max}'**
+  String hrtfErrTapsTooLarge(String max);
+
+  /// HRIR 导入错误：fileTooShort
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件过短'**
+  String get hrtfErrFileTooShort;
+
+  /// HRIR 导入错误：fileMagicMismatch
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件 magic 不匹配'**
+  String get hrtfErrFileMagicMismatch;
+
+  /// HRIR 导入错误：fileVersionUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件版本不支持'**
+  String get hrtfErrFileVersionUnsupported;
+
+  /// HRIR 导入错误：fileDirectionsInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 方向数非法'**
+  String get hrtfErrFileDirectionsInvalid;
+
+  /// HRIR 导入错误：fileTapsInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR taps 非法'**
+  String get hrtfErrFileTapsInvalid;
+
+  /// HRIR 导入错误：fileTruncated
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件数据不完整'**
+  String get hrtfErrFileTruncated;
+
+  /// HRIR 导入错误：pathOutsidePackage
+  ///
+  /// In zh, this message translates to:
+  /// **'文件路径必须位于 HRIR 包内: {path}'**
+  String hrtfErrPathOutsidePackage(String path);
+
+  /// HRIR 导入错误：pathEscapesDir
+  ///
+  /// In zh, this message translates to:
+  /// **'文件路径越出 HRIR 目录: {path}'**
+  String hrtfErrPathEscapesDir(String path);
+
+  /// HRIR 导入错误：wavMissing
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 不存在: {path}'**
+  String hrtfErrWavMissing(String path);
+
+  /// HRIR 导入错误：wavUnreadable
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 不可访问: {path} ({detail})'**
+  String hrtfErrWavUnreadable(String path, String detail);
+
+  /// HRIR 导入错误：wavTooLarge
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 过大（{size}B > {max}B）: {path}'**
+  String hrtfErrWavTooLarge(String size, String max, String path);
+
+  /// HRIR 导入错误：wavTooShort
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 过短: {path}'**
+  String hrtfErrWavTooShort(String path);
+
+  /// HRIR 导入错误：notWav
+  ///
+  /// In zh, this message translates to:
+  /// **'不是 WAV: {path}'**
+  String hrtfErrNotWav(String path);
+
+  /// HRIR 导入错误：wavMissingChunks
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 缺少 fmt/data: {path}'**
+  String hrtfErrWavMissingChunks(String path);
+
+  /// HRIR 导入错误：wavChannelsUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'只支持单/双声道 WAV: {path}'**
+  String hrtfErrWavChannelsUnsupported(String path);
+
+  /// HRIR 导入错误：wavFormatUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'只支持 PCM/float WAV: {path}'**
+  String hrtfErrWavFormatUnsupported(String path);
+
+  /// HRIR 导入错误：wavSampleRateInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 采样率非法（{rate}，需 8000–192000）: {path}'**
+  String hrtfErrWavSampleRateInvalid(String rate, String path);
+
+  /// HRIR 导入错误：wavBitDepthInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 位深非法'**
+  String get hrtfErrWavBitDepthInvalid;
+
+  /// HRIR 导入错误：wavNoFrames
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 无完整采样帧: {path}'**
+  String hrtfErrWavNoFrames(String path);
+
+  /// HRIR 导入错误：wavNonFinite
+  ///
+  /// In zh, this message translates to:
+  /// **'WAV 含非有限采样（NaN/Inf）: {path}'**
+  String hrtfErrWavNonFinite(String path);
+
+  /// HRIR 导入错误：floatWavBitsUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'float WAV 仅支持 32/64 位'**
+  String get hrtfErrFloatWavBitsUnsupported;
+
+  /// HRIR 导入错误：pcmBitsUnsupported
+  ///
+  /// In zh, this message translates to:
+  /// **'不支持 {bits} 位 PCM'**
+  String hrtfErrPcmBitsUnsupported(String bits);
+
+  /// HRIR 导入引擎回执超时
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 导入超时：引擎未回执'**
+  String get hrtfErrImportTimeout;
+
+  /// HRIR profile 保存失败
+  ///
+  /// In zh, this message translates to:
+  /// **'保存 HRIR profile 失败: {detail}'**
+  String hrtfErrSaveFailed(String detail);
+
+  /// HRIR profile 恢复失败
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复 HRIR profile 失败: {detail}'**
+  String hrtfErrRestoreFailed(String detail);
+
+  /// HRIR profile 文件删除失败
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR profile 文件删除失败（重启后可能被恢复）：{detail}'**
+  String hrtfErrDeleteFailed(String detail);
 
   /// No description provided for @spatialHrtfError.
   ///
@@ -7752,6 +8064,90 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'纯前级增益模式 (无滤波器)'**
   String get lpApoNoFiltersPreampOnly;
+
+  /// No description provided for @lpApoUnsupportedDirectiveTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现不受支持的指令'**
+  String get lpApoUnsupportedDirectiveTitle;
+
+  /// No description provided for @lpApoUnsupportedDirectiveHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'Device: / Include: / Copy 的限定词在此无法求值，请选择处理方式：'**
+  String get lpApoUnsupportedDirectiveHint;
+
+  /// No description provided for @lpApoPolicyDropAfter.
+  ///
+  /// In zh, this message translates to:
+  /// **'丢弃之后内容'**
+  String get lpApoPolicyDropAfter;
+
+  /// No description provided for @lpApoPolicyDropScope.
+  ///
+  /// In zh, this message translates to:
+  /// **'丢弃作用域内容'**
+  String get lpApoPolicyDropScope;
+
+  /// No description provided for @lpApoPolicyIgnore.
+  ///
+  /// In zh, this message translates to:
+  /// **'无视限定词，继续导入'**
+  String get lpApoPolicyIgnore;
+
+  /// No description provided for @lpApoPolicyDropAfterHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'从第一条不受支持指令起，到文件末尾全部不导入'**
+  String get lpApoPolicyDropAfterHint;
+
+  /// No description provided for @lpApoPolicyDropScopeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'只丢弃该指令自身作用域内的内容'**
+  String get lpApoPolicyDropScopeHint;
+
+  /// No description provided for @lpApoPolicyIgnoreHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'忽略该限定词，后续内容照常导入'**
+  String get lpApoPolicyIgnoreHint;
+
+  /// No description provided for @lpApoDroppedSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'将跳过第 {range} 行'**
+  String lpApoDroppedSummary(String range);
+
+  /// No description provided for @lpApoTargetMultichannel.
+  ///
+  /// In zh, this message translates to:
+  /// **'多声道脚本（liveprog.mc）'**
+  String get lpApoTargetMultichannel;
+
+  /// No description provided for @lpApoTargetStereo.
+  ///
+  /// In zh, this message translates to:
+  /// **'立体声脚本'**
+  String get lpApoTargetStereo;
+
+  /// No description provided for @lpApoMultichannelDetectedHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测到多声道配置，将生成多声道脚本（liveprog.mc）'**
+  String get lpApoMultichannelDetectedHint;
+
+  /// No description provided for @lpApoOutOfRangeNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'已拒收 {count} 行数值超限内容（第 {lines} 行）'**
+  String lpApoOutOfRangeNotice(int count, String lines);
+
+  /// No description provided for @lpApoMcUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前模式不支持多声道脚本，无法导入该配置'**
+  String get lpApoMcUnsupported;
 
   /// No description provided for @plugScanDirsSelectAll.
   ///

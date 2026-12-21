@@ -32,7 +32,7 @@ import engine_artifact as EA  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DLL = os.environ.get(
     "AURADSP_DLL",
-    EA.resolve_engine_lib())
+    EA.require_engine_lib())
 if not os.path.exists(DLL):
     print(f"Error: DLL not found at {DLL}")
     sys.exit(1)

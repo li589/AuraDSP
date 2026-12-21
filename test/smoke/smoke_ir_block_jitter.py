@@ -28,7 +28,8 @@ import time
 # S1 迁移（2026-11-01）：路径统一走 test/engine_artifact 解析
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from engine_artifact import engine_lib_path as _elp, REPO_ROOT as _RR  # noqa: E402
+# C3（2026-12-20）：缺引擎产物 → 整脚本 SKIP(rc=2)
+from engine_artifact import require_engine_lib as _elp, REPO_ROOT as _RR  # noqa: E402
 DLL = _elp()
 DIR = os.path.dirname(os.path.abspath(__file__))
 FS = 48000.0

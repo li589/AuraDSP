@@ -74,8 +74,9 @@ void main() {
     // 立体声：enable 必须与 mix 一起下发。
     expect(p.lastParam('stereo.enable')?['value'], 1);
 
-    // 5.1.2：layout 必须在 count 之后，否则引擎 pending 仍是默认 2ch。
-    expect(p.lastParam('channels.layout')?['value'], 1);
+    // 布局恒为 0（5.1.2 已移除，2026-12-19 A5）：即便字段被直接写成 1，
+    // 回放也必须下发 0——覆盖引擎侧残留的旧布局——且在 count 之后。
+    expect(p.lastParam('channels.layout')?['value'], 0);
     expect(p.lastParam('channels.count')?['value'], 8);
     expect(p.indexOfParam('channels.layout'),
         greaterThan(p.indexOfParam('channels.count')));

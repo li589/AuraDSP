@@ -51,10 +51,19 @@ inline void rbj_lshelf(double f0, double fs, double s, double gdb,
     /* 复核（2026-12-17）：RBJ 斜率的被开方数在 A 远离 1 且 s>1 时可为负
      * （q=2.0、range=24、gain=0 → -0.116），sqrt(负) 产生 NaN，整条链输出
      * 变 NaN 后被链尾 safety guard 清零成全静音，且 dyn_z 状态被污染不可
-     * 自愈。这里把被开方数钳到非负：alpha=0 时系数退化为有限值，链路保持
-     * 有限输出。 */
-    const double alphaArg = (A + 1.0 / A) * (1.0 / s - 1.0) + 2.0;
-    const double alpha = sw / 2.0 * sqrt(alphaArg > 0.0 ? alphaArg : 0.0);
+     * 自愈。
+     * ENG-16（2026-12-21）：被开方数钳到 0 会让 alpha=0、a2=1——极点
+     * 落在单位圆上（临界稳定），冲激不衰减。改为把 S 钳回合法域：域外
+     * （被开方数 <= 0 或 NaN，s<=0 / 过大）时取使被开方数回到 1 的上界
+     * S = (A+1/A)/((A+1/A)-1)；RBJ 标准 S=1 的被开方数为 2，恒在域内。
+     * 域内取值行为不变。 */
+    double alphaArg = (A + 1.0 / A) * (1.0 / s - 1.0) + 2.0;
+    if (!(alphaArg > 0.0) || !std::isfinite(alphaArg)) {
+        const double aSum = A + 1.0 / A;
+        s = aSum / (aSum - 1.0);
+        alphaArg = 1.0;
+    }
+    const double alpha = sw / 2.0 * sqrt(alphaArg);
     const double sq = 2.0 * sqrt(A) * alpha;
     const double a0 = (A + 1.0) + (A - 1.0) * cw + sq;
     b0 = (A * ((A + 1.0) - (A - 1.0) * cw + sq)) / a0;
@@ -70,9 +79,15 @@ inline void rbj_hshelf(double f0, double fs, double s, double gdb,
     const double A = pow(10.0, gdb / 40.0);
     const double w0 = 2.0 * kDyneqPi * f0 / fs;
     const double cw = cos(w0), sw = sin(w0);
-    /* 复核（2026-12-17）：同一域缺陷，见 rbj_lshelf 处注释。 */
-    const double alphaArg = (A + 1.0 / A) * (1.0 / s - 1.0) + 2.0;
-    const double alpha = sw / 2.0 * sqrt(alphaArg > 0.0 ? alphaArg : 0.0);
+    /* 复核（2026-12-17）：同一域缺陷，见 rbj_lshelf 处注释。
+     * ENG-16（2026-12-21）：同上，S 钳回合法域，不再出现 a2=1。 */
+    double alphaArg = (A + 1.0 / A) * (1.0 / s - 1.0) + 2.0;
+    if (!(alphaArg > 0.0) || !std::isfinite(alphaArg)) {
+        const double aSum = A + 1.0 / A;
+        s = aSum / (aSum - 1.0);
+        alphaArg = 1.0;
+    }
+    const double alpha = sw / 2.0 * sqrt(alphaArg);
     const double sq = 2.0 * sqrt(A) * alpha;
     const double a0 = (A + 1.0) - (A - 1.0) * cw + sq;
     b0 = (A * ((A + 1.0) + (A - 1.0) * cw + sq)) / a0;
@@ -83,6 +98,17 @@ inline void rbj_hshelf(double f0, double fs, double s, double gdb,
 }
 
 }  // namespace
+
+/* ENG-16 测试钩子（声明见 engine_internal.h）：与上面 RT 用的同一套
+ * 内联系数函数，dsp_boundary_test 直接链接后断言极点在单位圆内。 */
+void dyneq_shelf_coeffs_for_test(int high_shelf, double f0, double fs, double s,
+                                 double gdb, double* b0, double* b1, double* b2,
+                                 double* a1, double* a2) {
+    if (high_shelf)
+        rbj_hshelf(f0, fs, s, gdb, *b0, *b1, *b2, *a1, *a2);
+    else
+        rbj_lshelf(f0, fs, s, gdb, *b0, *b1, *b2, *a1, *a2);
+}
 
 void dyneq_process(auradsp_handle h, float* io, int frames) {
     /* [PATCHED-AuraDSP P-029] 自研链在 ASRC 之外、处理设备率样本，系数须用 h->sample_rate（旧用工作率 jdsp.fs，96k 下 2 倍错位） */

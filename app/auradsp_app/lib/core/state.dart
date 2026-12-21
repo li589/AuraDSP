@@ -305,7 +305,7 @@ class AppModel extends ChangeNotifier {
   int channelsUpmixFill = 0;
   int channelsCount = 2;
   int channelsCountMode = 0; // 0=自动, 1=手动
-  int channelsLayout = 0; // 0=legacy(7.1), 1=5.1.2（8ch 槽6/7=顶置）
+  int channelsLayout = 0; // 恒 0 = legacy(7.1)；5.1.2 已移除，字段仅为会话/配置兼容保留
   // 音频处理模式 id（AudioModes.optionsFor(currentOs) 取值；'auto' 表跟随当前引擎）。
   // 引擎接线待后续版本，当前仅持久化 + UI 展示。
   String audioMode = 'auto';
@@ -329,6 +329,11 @@ class AppModel extends ChangeNotifier {
   /// 可视化「仅视效」沉浸档：shell 据此折叠左栏导航与顶栏，
   /// 让视效舞台真正铺满整个应用窗口。
   final visualizerImmersive = ValueNotifier<bool>(false);
+
+  /// M-14（2026-12-21）：可视化页「仍有内层可退」（抽屉 / 底栏菜单 / 非还原
+  /// 显示档）。外壳 PopScope 只在它为 false 时接管返回键，避免同一根路由上
+  /// 两个 PopScope 叠吞：此前壳的回调先跑，抽屉开着也直接切回默认页。
+  final visualizerInnerBack = ValueNotifier<bool>(false);
 
   /// 可视化配置唯一真相源（2026-10-31）：风格/配色/动态参数/歌词源等。
   /// 挂 AppModel 而不是页面私有状态，才能同时进入
@@ -697,6 +702,9 @@ class AppModel extends ChangeNotifier {
   int _rootEffectOpGen = 0;
   int _systemFxOpGen = 0;
   int _captureOpGen = 0;
+
+  /// Android 四模式探测代际（APP-29）：只采纳最新一次 refreshAndroidModeProbe 的结果。
+  int _androidProbeGen = 0;
 
   /// 捕获「占用着」服务：已受理或正在受理。生命周期侧据此决定能不能停
   /// 保活服务——授权返回时 onActivityResult 早于 onResume，若把服务停掉，
@@ -1131,13 +1139,13 @@ class AppModel extends ChangeNotifier {
   double compTimeconstant = 0.14;
   int compGranularity = 1;
   int compTfresolution = 1;
-  double compThreshold = -18.0;
-  double compRatio = 4.0;
-  double compKnee = 0.0;
-  double compMix = 1.0;
-  double compAttack = 0.14;
-  double compRelease = 0.14;
-  double compScHpf = 0.0;
+  double compThreshold = ParamDefaults.compThreshold;
+  double compRatio = ParamDefaults.compRatio;
+  double compKnee = ParamDefaults.compKnee;
+  double compMix = ParamDefaults.compMix;
+  double compAttack = ParamDefaults.compAttack;
+  double compRelease = ParamDefaults.compRelease;
+  double compScHpf = ParamDefaults.compScHpf;
   bool compMultiband = false;
   final List<double> compBandThresholds = List.filled(7, -18.0);
   final List<double> compBandRatios = List.filled(7, 4.0);
@@ -1431,6 +1439,11 @@ class AppModel extends ChangeNotifier {
   // 用户偏好与外置配置
   late AppConfig config;
   String? activePresetName;
+
+  /// 活跃预设的阵营（APP2-24 残余，2026-12-21）：面板高亮按（名字+阵营）
+  /// 匹配，存量/手工拷入用户目录的同名文件不再让出厂/用户两行同时高亮。
+  /// null = 未知（旧会话没有这个字段 / 没有活跃预设），此时退回只按名字。
+  bool? activePresetIsFactory;
 
   /// 脏跟踪（2026-10-16 决策 #3）：最近一次成功应用预设时的状态指纹。
   /// null = 从未应用过预设（如全新安装），此时「偏离预设」无从谈起。
@@ -2100,6 +2113,11 @@ class AppModel extends ChangeNotifier {
           // 不再保存半恢复状态，避免它成为下一次启动的“新真相”。
           _sessionSaveSuppressed = true;
         }
+      } else if (SessionMemory.originalLeftInPlace) {
+        // APP-27（2026-12-20）：文件读不出 / 非当前 schema 且隔离失败——原件
+        // （可能是未来版本写的数据）还在原位。此时保存默认态等于把它直接
+        // 覆盖掉。本次启动不落盘；用户第一次真实编辑会解除抑制。
+        _sessionSaveSuppressed = true;
       } else {
         saveSessionNow();
       }
@@ -2234,6 +2252,11 @@ class AppModel extends ChangeNotifier {
 
   /// 正在探测中的组件（UI 据此显示进度并禁用重复点击）。
   final Set<String> _probing = {};
+
+  /// APP-12（2026-12-21）：延迟探针串行队列（见 state_events.dart 的
+  /// refreshComponentLatency / _drainLatencyProbeQueue）。
+  final List<({String compId, int attempt})> _latencyProbeQueue = [];
+  bool _latencyProbeRunning = false;
 
   /// 第三方插件槽位累计延迟（ms）：全链路延迟的插件部分。
   ///
@@ -2420,7 +2443,7 @@ class AppModel extends ChangeNotifier {
       locale = Locale(config.locale);
       appearanceTick.value++;
       ambientEnabled.value = config.ambientSpectrum;
-      // 先清布局再下 mode：引擎在 layout=1 时拒绝 mode=0。
+      // 布局恒为 0：仍下发一次，覆盖引擎侧可能残留的旧布局（5.1.2 已移除）。
       setInt(ParamId.channelsLayout, 0);
       setInt('channels.mode', 0);
       setInt('channels.countMode', config.channelsCountMode);
@@ -2435,6 +2458,8 @@ class AppModel extends ChangeNotifier {
       // 外部资源/脚本/插件运行时状态复位；文件本身不删除（与 UI 文案一致）。
       clearConvolver();
       clearVdc();
+      // APP-37：HRIR 同属外部资源，此前漏清——复位后界面仍显示旧 profile。
+      clearHrtfProfile(deleteFile: false);
       unloadLiveprog();
       unloadLiveprogMc();
       setArbmagString('');
@@ -2456,6 +2481,7 @@ class AppModel extends ChangeNotifier {
 
       // 预设身份/锚点归零：不保留旧预设名，也不再用旧指纹判脏。
       activePresetName = null;
+      activePresetIsFactory = null;
       presetDirty = false;
       presetPartiallyApplied = false;
       appliedPresetFingerprint = PresetLibrary.fingerprintOf(this);
@@ -2509,6 +2535,7 @@ class AppModel extends ChangeNotifier {
     visiblePage.dispose();
     ambientEnabled.dispose();
     visualizerImmersive.dispose();
+    visualizerInnerBack.dispose();
     visualizerConfig.dispose();
     _headTracker.stop();
     _hrtfImportTimer?.cancel();

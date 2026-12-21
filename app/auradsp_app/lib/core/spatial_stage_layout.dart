@@ -52,6 +52,9 @@ String spatialLayoutLabel(int channelCount, int channelsLayout) {
 }
 
 double spatialStageWrapDeg(double deg) {
+  // APP-37（2026-12-21）：±Infinity 减 360 永远不变，while 永不退出；NaN
+  // 两边比较都不成立，会原样漏到声场图坐标里。非有限输入按 0° 处理。
+  if (!deg.isFinite) return 0.0;
   while (deg > 180.0) {
     deg -= 360.0;
   }

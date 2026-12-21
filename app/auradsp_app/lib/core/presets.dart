@@ -236,10 +236,25 @@ abstract final class PresetLibrary {
     for (final dir in <String>[userDir, baseDir]) {
       for (final f in DocumentStore.listJsonFiles(dir)) {
         final read = DocumentStore.readJson(f.path);
-        if (read.ok && read.data!['name'] == name) out.add(f);
+        // APP-25（2026-12-21）：只按顶层 name 对账会把同名的非预设 JSON
+        // （配置/会话/第三方工具落盘的文件）也当成预设——delete 删全部匹配、
+        // save 覆盖第一个。必须同时具备预设形态才进入该集合。
+        if (read.ok &&
+            read.data!['name'] == name &&
+            _isPresetShaped(read.data!)) {
+          out.add(f);
+        }
       }
     }
     return out;
+  }
+
+  /// 预设形态判定：顶层 `name` 为非空字符串，且 `parameters` / `params` 为
+  /// 非空对象。[listAll] 的根目录扫描与 [_userPresetFiles] 共用同一口径。
+  static bool _isPresetShaped(Map<String, dynamic> json) {
+    final name = json['name'];
+    final params = json['parameters'] ?? json['params'];
+    return name is String && name.isNotEmpty && params is Map && params.isNotEmpty;
   }
 
   static File? _findUserPresetFile(String name) {
@@ -369,12 +384,7 @@ abstract final class PresetLibrary {
           final read = DocumentStore.readJson(f.path);
           if (!read.ok) continue;
           final json = read.data!;
-          final name = json['name'];
-          final params = json['parameters'] ?? json['params'];
-          if (name is! String ||
-              name.isEmpty ||
-              params is! Map ||
-              params.isEmpty) {
+          if (!_isPresetShaped(json)) {
             continue; // 非预设文件（配置文件/会话/路径记忆等）
           }
           final preset = AuraPreset.fromJson(json);
@@ -579,6 +589,8 @@ abstract final class PresetLibrary {
   /// 返回因节内错误被跳过的节数（SES-1，2026-11-30 增量审查）：单节的
   /// 值类型错误只跳过本节，其余节与末尾 chainOrder/命名/指纹照常执行，
   /// 不再留下半应用状态；调用方（会话恢复）据此决定是否回放旧锚点。
+  /// 被跳过的节保证整节不变（APP-26，2026-12-21）：值类型错误在写模型前
+  /// 校验拦截；钩子（postApply）中途抛出时把本节回滚到应用前的镜像。
   static int apply(
     AppModel m,
     AuraPreset preset, {
@@ -628,6 +640,10 @@ abstract final class PresetLibrary {
           (preset.isFactory || !preset.params.containsKey('visualizer'))) {
         continue;
       }
+      // APP-26（2026-12-21）：写模型之前留存本节的回滚镜像。钩子（postApply）
+      // 抛出时常规参数已生效、customApplyOnly 节可能已写了一半——只记账不
+      // 回滚就成了「记为跳过、实际部分应用」的混合态，与下方注释不符。
+      Map<String, dynamic>? rollback;
       try {
         var secData = (p[section.name] as Map<String, dynamic>?) ?? {};
         if (secData.isEmpty) continue;
@@ -648,6 +664,7 @@ abstract final class PresetLibrary {
 
         if (section.customApplyOnly) {
           if (section.postApply != null) {
+            rollback = _sectionMirror(m, section);
             section.postApply!(m, secData, fullRewrite);
           }
           continue;
@@ -679,6 +696,8 @@ abstract final class PresetLibrary {
           _validateSpec(spec, secData);
         }
 
+        rollback = _sectionMirror(m, section);
+
         // 3. 依次应用常规参数
         for (final spec in preSpecs) {
           _applySpec(m, spec, secData);
@@ -698,6 +717,9 @@ abstract final class PresetLibrary {
         // 跳过坏节并记账，不中断整个应用。
         swallow(e, st);
         skippedSections++;
+        if (rollback != null) {
+          _rollbackSection(m, section, rollback, fullRewrite);
+        }
       }
     }
 
@@ -707,6 +729,8 @@ abstract final class PresetLibrary {
     }
 
     m.activePresetName = preset.name;
+    // 活跃身份带阵营（APP2-24 残余）：面板按（名字+阵营）高亮。
+    m.activePresetIsFactory = preset.isFactory;
     // 脏跟踪锚点（2026-10-16 决策 #3）：应用成功后把当前状态记为
     // 「不脏」的基准；之后任意参数偏离都会使 fingerprintOf 失配
     // → 进入自定义/未保存态。会话恢复路径（restoreMemoryImage）随后
@@ -723,6 +747,75 @@ abstract final class PresetLibrary {
   /// 整节都是会话级参数（`sessionOnly`）→ 该节与预设系统完全无关。
   static bool _isSessionOnlySection(ParamSection s) =>
       s.specs.isNotEmpty && s.specs.every((x) => x.isSessionOnly);
+
+  /// 单节回滚镜像（APP-26）：节结构与 [snapshot] 一致（spec 读值 +
+  /// customSnapshot），另含 sessionOnly 参数——手改预设若携带了会话级键，
+  /// 钩子失败后也要把它们写回原值。镜像只用于回滚，不落盘。
+  static Map<String, dynamic> _sectionMirror(AppModel m, ParamSection section) {
+    final secMap = <String, dynamic>{};
+    for (final spec in section.specs) {
+      if (!spec.isPresetSerializable) continue;
+      final val = spec.read(m);
+      if (spec.subSection != null) {
+        final subMap = secMap.putIfAbsent(
+            spec.subSection!, () => <String, dynamic>{});
+        subMap[spec.key] = val is List ? List.of(val) : val;
+      } else {
+        secMap[spec.key] = val is List ? List.of(val) : val;
+      }
+    }
+    if (section.customSnapshot != null) {
+      section.customSnapshot!(m, secMap);
+    }
+    return secMap;
+  }
+
+  /// 节应用失败后把 [mirror] 写回模型（APP-26）。尽力而为：单个 spec 或钩子
+  /// 回写失败只留痕、继续其余回写——回滚失败不改变「本节计入跳过」的结论，
+  /// 也不会比不回滚更糟。顺序与应用一致（常规参数 → 钩子 → 总开关），保证
+  /// 开关重新打开时系数已恢复。
+  static void _rollbackSection(
+    AppModel m,
+    ParamSection section,
+    Map<String, dynamic> mirror,
+    bool fullRewrite,
+  ) {
+    final preSpecs = <ParamSpec>[];
+    final postSpecs = <ParamSpec>[];
+    for (final spec in section.specs) {
+      if (!spec.isPresetSerializable) continue;
+      if (spec.isSessionOnly) continue;
+      if (spec.isDerivation) continue;
+      if (spec.order >= 100) {
+        postSpecs.add(spec);
+      } else {
+        preSpecs.add(spec);
+      }
+    }
+    preSpecs.sort((a, b) => a.order.compareTo(b.order));
+    postSpecs.sort((a, b) => a.order.compareTo(b.order));
+    for (final spec in preSpecs) {
+      try {
+        _applySpec(m, spec, mirror);
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
+    if (section.postApply != null) {
+      try {
+        section.postApply!(m, mirror, fullRewrite);
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
+    for (final spec in postSpecs) {
+      try {
+        _applySpec(m, spec, mirror);
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
+  }
 
   static dynamic _readSpecValue(
       ParamSpec spec, Map<String, dynamic> secData) {

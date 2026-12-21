@@ -100,6 +100,110 @@ class CollectMergeTest(unittest.TestCase):
         self.assertEqual(len(steps), 2)
 
 
+def scroll(ts, cid="settings.listView", offset=312.4, **extra):
+    data = {"id": cid, "offset": offset}
+    data.update(extra)
+    return {"ts": ts, "action": "scroll", "data": data}
+
+
+def hit_w(ts, w, cid="shell.railToggle"):
+    """命中事件，控件矩形宽度指定为 w（None 表示缺 w 字段）。"""
+    row = hit(ts, cid=cid)
+    if w is None:
+        del row["data"]["geo"]["rect"]["w"]
+    else:
+        row["data"]["geo"]["rect"]["w"] = w
+    return row
+
+
+class CollectScrollWpxTest(unittest.TestCase):
+    """C9（2026-12-20）：滚动采集与控件绝对像素宽度（wpx）的采集 → 生成口径。
+
+    scroll：滚动后控件的 rect 都是滚动后的坐标，回放必须先重现滚动，否则
+    后续位置断言逐条错位；采集端漏掉/采错一步，回放就整体失真。
+    wpx：控件几何随前序状态变化（导航轨折叠 184px → 64px），回放要先比宽度
+    才能给出「布局状态与录制不同」而不是误导性的「横向偏移超限」。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.collect = load("tools/gen/uitest/ui_trace_collect.py", "collect_sw_t")
+        cls.gen = load("tools/gen/uitest/ui_case_gen.py", "gen_sw_t")
+
+    def stats(self):
+        return {"skipped_no_id": 0, "skipped_no_geo": 0,
+                "skipped_bad_rect": 0, "merged_repeats": 0,
+                "merged_drags": 0, "has_header": False}
+
+    def test_scroll_step_collected_with_context(self):
+        stats = self.stats()
+        rows = [scroll("2026-12-12T00:00:00", maxExtent=1200.0, axis="vertical",
+                       viewport={"w": 800, "h": 600}, dpr=1.25)]
+        steps = self.collect.build_steps(rows, stats)
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(dict(steps[0]), {
+            "kind": "scroll", "id": "settings.listView", "offset": 312.4,
+            "maxExtent": 1200.0, "axis": "vertical",
+            "viewport": {"w": 800, "h": 600}, "dpr": 1.25})
+        self.assertEqual(stats["scrolls"], 1)
+
+    def test_scroll_without_id_or_numeric_offset_is_dropped(self):
+        stats = self.stats()
+        rows = [scroll("2026-12-12T00:00:00", cid=""),
+                scroll("2026-12-12T00:00:01", offset="lots"),
+                scroll("2026-12-12T00:00:02", offset=None)]
+        self.assertEqual(self.collect.build_steps(rows, stats), [])
+        self.assertEqual(stats.get("scrolls", 0), 0)
+
+    def test_scroll_between_hits_breaks_repeat_merge(self):
+        # 滚动前后同一控件的两次命中是两次独立操作，不得合并成 repeat=2。
+        rows = [hit("2026-12-12T00:00:00"),
+                scroll("2026-12-12T00:00:00.500"),
+                hit("2026-12-12T00:00:01")]
+        steps = self.collect.build_steps(rows, self.stats())
+        self.assertEqual([s["kind"] for s in steps], ["tap", "scroll", "tap"])
+        self.assertNotIn("repeat", steps[0])
+
+    def test_wpx_recorded_from_recorded_rect_width(self):
+        stats = self.stats()
+        rows = [hit_w("2026-12-12T00:00:00", 184),
+                hit_w("2026-12-12T00:00:05", 64.26),
+                hit_w("2026-12-12T00:00:10", -5)]
+        steps = self.collect.build_steps(rows, stats)
+        self.assertEqual(len(steps), 3)
+        self.assertEqual(steps[0]["wpx"], 184.0)
+        self.assertEqual(steps[1]["wpx"], 64.3)
+        self.assertNotIn("wpx", steps[2], "非正宽度不得记成 wpx")
+
+    def test_hit_without_rect_width_is_dropped_not_wpx_less(self):
+        # 缺 w 连 rel 都归一化不了：整条丢弃并计数，不得生成没有宽度的步骤。
+        stats = self.stats()
+        steps = self.collect.build_steps(
+            [hit_w("2026-12-12T00:00:00", None)], stats)
+        self.assertEqual(steps, [])
+        self.assertEqual(stats["skipped_bad_rect"], 1)
+
+    def test_gen_emits_expected_width_px_only_for_positive_numbers(self):
+        base = {"id": "gate.enable", "widget": "switch", "kind": "tap",
+                "rel": {"x": 0.1, "y": 0.1, "w": 0.1, "h": 0.05}}
+        body = self.gen._build_body(dict(base, wpx=184.0), 0, False)
+        self.assertIn("expectedWidthPx: 184.0,", body)
+        for bad in (None, 0, -3, "184"):
+            step = dict(base) if bad is None else dict(base, wpx=bad)
+            self.assertNotIn("expectedWidthPx",
+                             self.gen._build_body(step, 0, False), repr(bad))
+
+    def test_gen_scroll_step_replays_page_scroll(self):
+        body = self.gen._build_body(
+            {"id": "settings.listView", "kind": "scroll", "offset": 312.4,
+             "section": "settings"}, 0, False)
+        self.assertIn("applyPageScroll(tester, 312.4)", body)
+        self.assertIn("AuraTestPage.settings", body)
+        with self.assertRaises(ValueError):
+            self.gen._build_body({"id": "settings.listView", "kind": "scroll"},
+                                 0, False)
+
+
 class GenTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

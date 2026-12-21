@@ -11,6 +11,26 @@
  * Stays 0 in production (single predictable branch). */
 volatile long auraEqTestGate = 0;
 volatile long auraEqTestGateEntered = 0;
+/* [PATCHED-AuraDSP P-110 2026-12-21] L-5：测试门有界自旋。旧实现是无界
+ * RT 自旋且全局不随实例复位：测试异常退出 / 同进程重建引擎后门残留 1，
+ * 音频线程永久停摆。现在至多自旋 kAuraTestGateMaxSpins 次（pause 约数秒，
+ * 远大于测试的正常等待），超时视为卡死：清门放行，音频线程自愈而非停摆；
+ * 测试侧若真在等 entered，会看到它先置 1（协议不变）。生产恒 0，单分支。 */
+#define kAuraTestGateMaxSpins (1 << 25)
+static void aura_eq_test_gate_wait(void)
+{
+	if (!auraEqTestGate) {
+		auraEqTestGateEntered = 0;
+		return;
+	}
+	volatile long spins = kAuraTestGateMaxSpins;
+	auraEqTestGateEntered = 1;
+	while (auraEqTestGate && --spins > 0)
+		auraEqTestGateEntered = 1; /* volatile 写同时充当自旋体（不依赖平台内建/头文件） */
+	if (auraEqTestGate)
+		auraEqTestGate = 0; /* 卡死自愈：测试已不在管这枚门 */
+	auraEqTestGateEntered = 0;
+}
 
 /* [PATCHED-AuraDSP P-064] RT 在途计数与活动指针的原子发布。 */
 static long eq_inflight_inc(volatile long *p)
@@ -127,6 +147,9 @@ static int eq_refresh_fir(JamesDSPLib *jdsp, float *eqFil)
 
 void MultimodalEqualizerConstructor(JamesDSPLib *jdsp)
 {
+	/* [PATCHED-AuraDSP P-110] 同 jdspController：构造时复位全局门。 */
+	auraEqTestGate = 0;
+	auraEqTestGateEntered = 0;
 	double freqAx[NUMPTS] = { 25.0, 40.0, 63.0, 100.0, 160.0, 250.0, 400.0, 630.0, 1000.0, 1600.0, 2500.0, 4000.0, 6300.0, 10000.0, 16000.0 };
 	memcpy(jdsp->mEQ.freq + 1, freqAx, NUMPTS * sizeof(double));
 	/* [PATCHED-AuraDSP P-007] 原先硬编码 24000.0，在 44.1kHz 下超过 Nyquist(22050)。
@@ -486,9 +509,7 @@ void MultimodalEqualizerProcess(JamesDSPLib *jdsp, size_t n)
 		}
 		/* T9 test-only gate（生产恒 0）：让测试在 RT 已载入集合、样本
 		 * 循环尚未开始时插入两次快速控制更新。 */
-		while (auraEqTestGate)
-			auraEqTestGateEntered = 1;
-		auraEqTestGateEntered = 0;
+		aura_eq_test_gate_wait();
 		const float *c1 = set == 0 ? jdsp->mEQ.c1
 					  : set == 1 ? jdsp->mEQ.c1S
 						     : jdsp->mEQ.c1T;

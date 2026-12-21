@@ -335,8 +335,13 @@ class _VisualizerHudState extends State<VisualizerHud> {
                     child: FadeTransition(opacity: animation, child: child),
                   ),
                   child: _menuOpen
-                      ? Padding(
+                      ? GestureDetector(
                           key: const ValueKey('visualizer-style-menu'),
+                          behavior: HitTestBehavior.opaque,
+                          // L-20（2026-12-21）：菜单面板吸收手势——点菜单空白
+                          // 不再穿透到舞台 GestureDetector（那会顺手关菜单）。
+                          onTap: () {},
+                          child: Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
@@ -573,7 +578,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                               ),
                             ),
                           ),
-                        )
+                        ))
                       : const SizedBox.shrink(
                           key: ValueKey('visualizer-style-menu-closed'),
                         ),

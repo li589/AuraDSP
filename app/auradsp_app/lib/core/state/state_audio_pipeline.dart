@@ -1637,10 +1637,13 @@ extension AudioPipelineState on AppModel {
   ///
   /// B 方案不自动回落；「重新检测」只重新走一遍注册表写入 + token 派发，
   /// 驱动仍不确认时 pending 继续如实显示，用户可重开 DAW/重载驱动。
-  void recheckAsioVirtualChannels() {
+  /// APP-32（2026-12-21）：返回是否真的重发了一次（无待确认请求时 false，
+  /// UI 据此不谎报「已重发」）。
+  bool recheckAsioVirtualChannels() {
     final pending = _pendingAsioVirtualRequestCh;
-    if (pending == null) return;
+    if (pending == null) return false;
     _applyChannelsCount(pending, syncAsioRegistry: true);
+    return true;
   }
 
   /// 设置虚拟 ASIO 汇的后端渲染端点（S3）。[endpointId] 为端点

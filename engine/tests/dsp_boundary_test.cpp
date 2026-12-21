@@ -1,10 +1,13 @@
 #include "engine_internal.h"
 #include "dsp/dsp_mc_liveprog.h"
 #include "dsp/spatial/spatial_hrtf.h"
+#include "dsp/spatial/spatial_math.h"
+#include "platform/port/time.h"
 #include "legacy/jdsp/jdsp_header.h"
 #include "legacy/jdsp/Effects/aura_eel_ram.h"
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #include <cmath>
 #include <cstddef>
@@ -21,7 +24,13 @@
 #include <unistd.h>
 #endif
 
+extern "C" void JamesDSPProcess(JamesDSPLib* jdsp, size_t n); /* L-5：链测试门 */
 extern "C" void VTInit(VacuumTube* tube, double fs);
+/* L-5（批 F）：RT 测试门的有界自旋 / 随实例复位。 */
+extern "C" volatile long auraChainTestGate;
+extern "C" volatile long auraChainTestGateEntered;
+extern "C" volatile long auraEqTestGate;
+extern "C" volatile long auraEqTestGateEntered;
 /* P-089 test hook (defined in legacy convolver1D.c with C linkage). */
 extern "C" int auraConvolverTestFailAfterDestructor;
 extern "C" void VTProcess(VacuumTube* tube, float* left, float* right,
@@ -1593,6 +1602,332 @@ int RunHrtfStagingHandshake() {
     return failures;
 }
 
+/* 2026-12-21（批 F 防御档）：ENG-16 / ENG-19 / ENG-20 / ENG-22 / ENG-26 /
+ * ENG-27 / ENG-29 / L-4 八条断言。每条都钉住一种「合法输入之外」的输入不
+ * 能把状态 poisoned 或让音频线程停摆。 */
+int RunBatchFGuards() {
+    /* ---- ENG-16：dyneq 搁架 S 钳回合法域，极点恒在单位圆内 ----
+     * 旧实现被开方数 <= 0 时 alpha=0 → a2=1（临界稳定，冲激不衰减）。 */
+    {
+        const double fs = 48000.0;
+        const double s_list[] = {0.0, 1e-9, 0.1, 0.7071067811865476, 1.0,
+                                 2.0, 100.0, 1e9, -1.0, (double)NAN,
+                                 (double)INFINITY};
+        const double g_list[] = {-24.0, -6.0, 0.0, 6.0, 24.0};
+        const double f_list[] = {100.0, 1000.0, 10000.0};
+        bool all_finite = true, all_stable = true;
+        for (int hi = 0; hi < 2; ++hi) {
+            for (double g : g_list) {
+                for (double s : s_list) {
+                    for (double f : f_list) {
+                        double b0, b1, b2, a1, a2;
+                        dyneq_shelf_coeffs_for_test(hi, f, fs, s, g,
+                                                    &b0, &b1, &b2, &a1, &a2);
+                        all_finite = all_finite && std::isfinite(b0) &&
+                                     std::isfinite(b1) && std::isfinite(b2) &&
+                                     std::isfinite(a1) && std::isfinite(a2);
+                        /* Jury 判据：1 + a1 z^-1 + a2 z^-2 的极点都在单位圆内 */
+                        all_stable = all_stable && std::fabs(a2) < 1.0 &&
+                                     1.0 + a1 + a2 > 0.0 &&
+                                     1.0 - a1 + a2 > 0.0;
+                    }
+                }
+            }
+        }
+        Check(all_finite, "ENG-16 shelf coeffs finite for out-of-domain S");
+        Check(all_stable, "ENG-16 shelf poles strictly inside unit circle");
+    }
+
+    /* ---- ENG-19：hrtf_info 三元组原子快照 + inflight 自愈出口 ---- */
+    {
+        auradsp_handle h = auradsp_create(48000.0f, 512);
+        Check(h != nullptr, "create engine for ENG-19");
+        if (h) {
+            float dirs[4] = {0.0f, 0.0f, 90.0f, 0.0f};
+            std::vector<float> left(32, 0.0f), right(32, 0.0f);
+            left[4] = 1.0f;
+            right[4] = 1.0f;
+            auto load = [&]() {
+                return auradsp_hrtf_load(h, dirs, left.data(), right.data(),
+                                         2, 16, 48000);
+            };
+            Check(load() == AURADSP_OK, "ENG-19 initial load");
+            int c = 0, t = 0, r = 0;
+            auradsp_hrtf_info(h, &c, &t, &r);
+            Check(c == 2 && t == 16 && r == 48000, "ENG-19 info reflects load");
+
+            /* 三元组来自一次发布：把影子 count 改成 77，info 仍读 meta。 */
+            h->hrtf_active_count.store(77, std::memory_order_relaxed);
+            auradsp_hrtf_info(h, &c, &t, &r);
+            Check(c == 2 && t == 16 && r == 48000,
+                  "ENG-19 info is served from the atomic meta triple");
+            h->hrtf_active_count.store(2, std::memory_order_relaxed);
+
+            /* inflight 卡死：**所有权不得被超时撤销**——撤销会让控制侧与仍在
+             * 拷贝的 RT 线程并发写/读同一组 staging float（Codex 评审 P2，
+             * 2026-12-21）。超时只留痕并继续拒绝写 staging；拷贝者退出后
+             * 作用域守卫自然归零，导入即可恢复。 */
+            h->hrtf_commit_inflight.store(1, std::memory_order_relaxed);
+            h->hrtf_inflight_since_ms.store(0, std::memory_order_relaxed);
+            Check(load() == AURADSP_E_STATE,
+                  "ENG-19 first observation of inflight still refuses");
+            Check(h->hrtf_inflight_since_ms.load(std::memory_order_relaxed) != 0,
+                  "ENG-19 inflight observation time recorded");
+            const uint64_t now = auradsp::platform::now_ms();
+            h->hrtf_inflight_since_ms.store(
+                now > 6000 ? now - 6000 : 1, std::memory_order_relaxed);
+            Check(load() == AURADSP_E_STATE,
+                  "ENG-19 stuck inflight keeps refusing (ownership not revoked)");
+            Check(h->hrtf_commit_inflight.load(std::memory_order_relaxed) == 1,
+                  "ENG-19 stuck inflight ownership stays with the copier");
+            Check(std::strstr(h->last_error, "stuck commit-inflight") != nullptr,
+                  "ENG-19 stuck inflight leaves a diagnostic");
+
+            /* 正常 inflight 窗口内（刚置位）不会误伤。 */
+            h->hrtf_commit_inflight.store(1, std::memory_order_relaxed);
+            h->hrtf_inflight_since_ms.store(0, std::memory_order_relaxed);
+            Check(load() == AURADSP_E_STATE, "ENG-19 inflight window refused");
+            h->hrtf_commit_inflight.store(0, std::memory_order_relaxed);
+            Check(load() == AURADSP_OK, "ENG-19 clear allows load again");
+            auradsp_destroy(h);
+        }
+    }
+
+    /* ---- ENG-20：enable / 掩码钩子同值重写不请求 RT 状态重置 ---- */
+    {
+        auradsp_handle h = auradsp_create(48000.0f, 512);
+        Check(h != nullptr, "create engine for ENG-20");
+        if (h) {
+            auto set_i32 = [&](const char* id, int32_t v) {
+                return auradsp_set_param(h, id, &v, 4);
+            };
+            h->front_state_reset_req.store(0, std::memory_order_relaxed);
+            int32_t gate = 0;
+            Check(auradsp_get_param(h, "gate.enable", &gate, 4) == AURADSP_OK,
+                  "ENG-20 read gate.enable");
+            Check(set_i32("gate.enable", gate) == AURADSP_OK,
+                  "ENG-20 same-value gate.enable accepted");
+            Check(h->front_state_reset_req.load(std::memory_order_relaxed) == 0,
+                  "ENG-20 same-value enable must not request a reset");
+            Check(set_i32("gate.enable", gate ? 0 : 1) == AURADSP_OK,
+                  "ENG-20 changed gate.enable accepted");
+            Check((h->front_state_reset_req.load(std::memory_order_relaxed) &
+                   kResetFrontGate) != 0,
+                  "ENG-20 changed enable requests the gate reset");
+            front_state_reset_rt(h);
+            Check(set_i32("gate.enable", gate ? 0 : 1) == AURADSP_OK,
+                  "ENG-20 repeat changed value accepted");
+            Check(h->front_state_reset_req.load(std::memory_order_relaxed) == 0,
+                  "ENG-20 repeated value must not re-request");
+
+            int32_t mask = 0;
+            Check(auradsp_get_param(h, "filter.channels", &mask, 4) == AURADSP_OK,
+                  "ENG-20 read filter.channels");
+            h->front_state_reset_req.store(0, std::memory_order_relaxed);
+            Check(set_i32("filter.channels", mask) == AURADSP_OK,
+                  "ENG-20 same-value mask accepted");
+            Check(h->front_state_reset_req.load(std::memory_order_relaxed) == 0,
+                  "ENG-20 same-value mask must not request a reset");
+            Check(set_i32("filter.channels", mask ^ 0x0F) == AURADSP_OK,
+                  "ENG-20 changed mask accepted");
+            Check((h->front_state_reset_req.load(std::memory_order_relaxed) &
+                   kResetFrontFilter) != 0,
+                  "ENG-20 changed mask requests the filter reset");
+            auradsp_destroy(h);
+        }
+    }
+
+    /* ---- ENG-22：spatial_math 纯函数非有限输入设防 ---- */
+    {
+        Check(spat_clampf((float)NAN, -1.0f, 1.0f) == -1.0f,
+              "ENG-22 clampf NaN maps to lower bound");
+        Check(spat_clampf(INFINITY, 0.0f, 1.0f) == 1.0f,
+              "ENG-22 clampf +Inf maps to upper bound");
+        Check(spat_clampf(-INFINITY, 0.0f, 1.0f) == 0.0f,
+              "ENG-22 clampf -Inf maps to lower bound");
+        Check(spat_wrap_deg(INFINITY) == 0.0f, "ENG-22 wrap +Inf returns 0");
+        Check(spat_wrap_deg(-INFINITY) == 0.0f, "ENG-22 wrap -Inf returns 0");
+        Check(spat_wrap_deg((float)NAN) == 0.0f, "ENG-22 wrap NaN returns 0");
+        Check(spat_wrap_deg(540.0f) == 180.0f, "ENG-22 wrap 540 -> 180");
+        Check(spat_wrap_deg(-540.0f) == -180.0f, "ENG-22 wrap -540 -> -180");
+        Check(spat_wrap_deg(190.0f) == -170.0f, "ENG-22 wrap 190 -> -170");
+        Check(spat_wrap_deg(-190.0f) == 170.0f, "ENG-22 wrap -190 -> 170");
+        const float big = spat_wrap_deg(1.0e20f);
+        Check(std::isfinite(big) && big >= -180.0f && big <= 180.0f,
+              "ENG-22 wrap folds huge finite values in range");
+        for (float deg : {(float)INFINITY, -(float)INFINITY, (float)NAN}) {
+            const float itd = spatial_itd_samples(deg, 48000.0f);
+            Check(std::isfinite(itd) && itd >= 0.0f &&
+                      itd <= (float)(auradsp_handle_s::kSpatItdLen - 1),
+                  "ENG-22 itd_samples non-finite input stays in range");
+        }
+    }
+
+    /* ---- ENG-26：front gate reset 一并清 gate_ag_* ---- */
+    {
+        auradsp_handle h = auradsp_create(48000.0f, 512);
+        Check(h != nullptr, "create engine for ENG-26");
+        if (h) {
+            h->gate_ag_in = 0.3;
+            h->gate_ag_out = 0.2;
+            h->gate_ag_comp = 2.0;
+            h->gate_ag_g_sm = 0.5f;
+            h->front_state_reset_req.fetch_or(kResetFrontGate,
+                                              std::memory_order_release);
+            front_state_reset_rt(h);
+            Check(h->gate_ag_in == 0.0 && h->gate_ag_out == 0.0 &&
+                      h->gate_ag_comp == 1.0 && h->gate_ag_g_sm == 1.0f,
+                  "ENG-26 front gate reset clears gate auto-gain state");
+            auradsp_destroy(h);
+        }
+    }
+
+    /* ---- ENG-27：shelf 块末有限性检查，NaN 不再粘住状态 ---- */
+    {
+        auradsp_handle h = auradsp_create(48000.0f, 512);
+        Check(h != nullptr, "create engine for ENG-27");
+        if (h) {
+            int32_t on = 1;
+            float gain = 6.0f;
+            Check(auradsp_set_param(h, "shelf.enable", &on, 4) == AURADSP_OK,
+                  "ENG-27 shelf.enable accepted");
+            Check(auradsp_set_param(h, "shelf.gain", &gain, 4) == AURADSP_OK,
+                  "ENG-27 shelf.gain accepted");
+            float dirty[8] = {NAN, NAN, 0.25f, 0.25f, -0.1f, 0.1f, 0.0f, 0.0f};
+            shelf_process(h, dirty, 4);
+            Check(std::isfinite(h->shelf.z1[0]) && std::isfinite(h->shelf.z2[0]) &&
+                      std::isfinite(h->shelf.z1[1]) && std::isfinite(h->shelf.z2[1]),
+                  "ENG-27 NaN block does not poison shelf state");
+            float clean[8] = {0.25f, 0.25f, -0.2f, 0.2f, 0.1f, -0.1f, 0.0f, 0.0f};
+            shelf_process(h, clean, 4);
+            bool finite_out = true;
+            for (float v : clean) finite_out = finite_out && std::isfinite(v);
+            Check(finite_out, "ENG-27 next block recovers with finite output");
+            auradsp_destroy(h);
+        }
+    }
+
+    /* ---- ENG-29：CompressorDisable 不再直写 RT 拥有的 GR 计量 ---- */
+    {
+        JamesDSPGlobalMemoryAllocation();
+        auto h = std::make_unique<auradsp_handle_s>();
+        if (JamesDSPInit(&h->jdsp, 64, 48000.0f) == 1) {
+            h->jdsp.compEnabled = 1;
+            h->jdsp.comp_gr = 2.5f;
+            h->jdsp.comp_gr_band[0] = 1.25f;
+            CompressorDisable(&h->jdsp);
+            Check(h->jdsp.compEnabled == 0, "ENG-29 disable clears enabled");
+            Check(h->jdsp.comp_gr == 2.5f && h->jdsp.comp_gr_band[0] == 1.25f,
+                  "ENG-29 disable leaves RT-owned GR meters untouched");
+            JamesDSPFree(&h->jdsp);
+        } else {
+            Check(false, "ENG-29 init legacy core");
+        }
+        JamesDSPGlobalMemoryDeallocation();
+    }
+
+    /* ---- L-4：CompressorCommit 拒 NaN，频段非有限字段回落宏参数 ---- */
+    {
+        JamesDSPGlobalMemoryAllocation();
+        auto h = std::make_unique<auradsp_handle_s>();
+        h->sample_rate = 48000.0f;
+        if (JamesDSPInit(&h->jdsp, 64, 48000.0f) == 1) {
+            const double freqs[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
+            const double gains[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+            FFTCompander* before = h->jdsp.compActive[0];
+            const float before_thr = before->thresholdDb;
+            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, (float)NAN, 4.0f,
+                                   0.0f, 1.0f, 0.14f, 0.14f, 0.0f, 0, nullptr, 0,
+                                   freqs, gains, 1, 1) == -1,
+                  "L-4 NaN threshold rejected");
+            Check(h->jdsp.compActive[0] == before &&
+                      h->jdsp.compActive[0]->thresholdDb == before_thr,
+                  "L-4 rejected commit leaves the active snapshot untouched");
+            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
+                                   1.0f, 0.14f, 0.14f, (float)NAN, 0, nullptr, 0,
+                                   freqs, gains, 1, 1) == -1,
+                  "L-4 NaN sidechain HPF rejected");
+            double nan_freqs[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
+            nan_freqs[3] = (double)NAN;
+            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
+                                   1.0f, 0.14f, 0.14f, 0.0f, 0, nullptr, 0,
+                                   nan_freqs, gains, 1, 1) == -1,
+                  "L-4 NaN band frequency rejected");
+
+            CompBandParams bands[7];
+            for (int b = 0; b < 7; ++b) {
+                bands[b].thresholdDb = -18.0f;
+                bands[b].ratio = 4.0f;
+                bands[b].kneeDb = 0.0f;
+                bands[b].attackT = 0.14f;
+                bands[b].releaseT = 0.14f;
+                bands[b].enable = 1;
+                bands[b].solo = 0;
+                bands[b].mute = 0;
+                bands[b].attackFac = 0.0f;
+                bands[b].releaseFac = 0.0f;
+            }
+            bands[0].attackT = (float)NAN;
+            bands[0].releaseT = (float)NAN;
+            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
+                                   1.0f, 0.05f, 0.07f, 0.0f, 0, bands, 0,
+                                   freqs, gains, 1, 1) == 1,
+                  "L-4 band NaN times fall back to macro params");
+            if (h->jdsp.compActive[0]) {
+                const CompBandParams& b0 = h->jdsp.compActive[0]->bands[0];
+                Check(b0.attackT == 0.05f && b0.releaseT == 0.07f,
+                      "L-4 band fallback uses the macro attack/release");
+                Check(std::isfinite(b0.attackFac) && std::isfinite(b0.releaseFac),
+                      "L-4 band time factors stay finite");
+            }
+            JamesDSPFree(&h->jdsp);
+        } else {
+            Check(false, "L-4 init legacy core");
+        }
+        JamesDSPGlobalMemoryDeallocation();
+    }
+
+    /* ---- L-5：测试门有界自旋（卡死自愈）+ 随实例复位 ---- */
+    {
+        JamesDSPGlobalMemoryAllocation();
+        auto h = std::make_unique<auradsp_handle_s>();
+        if (JamesDSPInit(&h->jdsp, 256, 48000.0f) == 1 &&
+            JamesDSPRebuildChain(&h->jdsp, nullptr) == 0) {
+            auraChainTestGate = 1;
+            auraChainTestGateEntered = 0;
+            const auto t0 = std::chrono::steady_clock::now();
+            JamesDSPProcess(&h->jdsp, 256);
+            const double elapsed_ms =
+                std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - t0)
+                    .count();
+            Check(auraChainTestGate == 0,
+                  "L-5 stuck chain test gate self-heals instead of spinning forever");
+            Check(auraChainTestGateEntered == 0,
+                  "L-5 gate entered flag cleared after bounded wait");
+            Check(elapsed_ms < 15000.0,
+                  "L-5 bounded spin finishes within a bounded time");
+            /* 新实例初始化复位全局门（旧病：同进程重建引擎后残留门卡死新实例） */
+            auraChainTestGate = 1;
+            auraChainTestGateEntered = 1;
+            auraEqTestGate = 1;
+            auraEqTestGateEntered = 1;
+            JamesDSPFree(&h->jdsp);
+            Check(JamesDSPInit(&h->jdsp, 256, 48000.0f) == 1,
+                  "L-5 re-init legacy core");
+            Check(auraChainTestGate == 0 && auraChainTestGateEntered == 0,
+                  "L-5 JamesDSPInit resets the chain test gate");
+            Check(auraEqTestGate == 0 && auraEqTestGateEntered == 0,
+                  "L-5 constructor resets the EQ test gate");
+            JamesDSPFree(&h->jdsp);
+        } else {
+            Check(false, "L-5 init legacy core");
+        }
+        JamesDSPGlobalMemoryDeallocation();
+    }
+    return failures;
+}
+
 int main(int argc, char** argv) {
     const char* mode = (argc > 1) ? argv[1] : "liveprog";
     if (std::strcmp(mode, "reverb") == 0) failures += RunReverbBoundary();
@@ -1613,6 +1948,7 @@ int main(int argc, char** argv) {
         test_compressor_mb_96k();
     }
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
+    else if (std::strcmp(mode, "batch_f_guards") == 0) failures += RunBatchFGuards();
     else if (std::strcmp(mode, "liveprog") == 0) failures += RunLiveProgBoundary();
     else {
         /* PLT-06: unknown mode must fail loudly, not silently run the

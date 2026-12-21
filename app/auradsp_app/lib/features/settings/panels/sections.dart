@@ -769,38 +769,9 @@ class _SystemApoPanel extends StatelessWidget {
                 '${l.paradigmAttachment} · System APO',
               ),
             ),
-            // UX-SET-18：点按弹出说明，触屏可达（不再只靠悬停）。
-            Semantics(
-              button: true,
-              label: l.apoModeHint,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => showAuraChoiceDialog<bool>(
-                  context: context,
-                  title: l.audioParadigm,
-                  message: l.apoModeHint,
-                  blocking: false,
-                  actions: [
-                    AuraChoiceAction(
-                      label: l.setUxOk,
-                      value: true,
-                      primary: true,
-                    ),
-                  ],
-                ),
-                child: SizedBox(
-                  width: context.touchTargetAtLeast(24),
-                  height: context.touchTargetAtLeast(24),
-                  child: Center(
-                    child: Icon(
-                      Icons.help_outline_rounded,
-                      size: 14,
-                      color: p.textDim,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            // L-18（2026-12-21）：手写问号图标改走统一 InfoBadge（悬停 / 触屏
+            // 点按同一套帮助气泡，不再单独维护弹窗式说明）。
+            InfoBadge(message: l.apoModeHint, size: 14),
           ],
         ),
         // APO 引擎状态行（立项 P3，撤下第四轮的透传止损标注）：
@@ -1132,40 +1103,10 @@ class _SystemApoPanel extends StatelessWidget {
               icon: Icons.refresh_rounded,
               onTap: () => model.checkApoStatus(),
             ),
-            // 第十二轮 D：注册表安全说明整段常显改为盾形气泡，
-            // 文本仍是 setApoSafetyNote 本体，版面只留一个图标。
-            // UX-SET-18：盾形说明点按弹出，触屏可达。
-            Semantics(
-              button: true,
-              label: l.setApoSafetyNote,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => showAuraChoiceDialog<bool>(
-                  context: context,
-                  icon: Icons.shield_outlined,
-                  title: l.setApoSafetyNote,
-                  blocking: false,
-                  actions: [
-                    AuraChoiceAction(
-                      label: l.setUxOk,
-                      value: true,
-                      primary: true,
-                    ),
-                  ],
-                ),
-                child: SizedBox(
-                  width: context.touchTargetAtLeast(24),
-                  height: context.touchTargetAtLeast(24),
-                  child: Center(
-                    child: Icon(
-                      Icons.shield_outlined,
-                      size: 15,
-                      color: p.textDim,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            // 第十二轮 D：注册表安全说明整段常显改为气泡图标，文本仍是
+            // setApoSafetyNote 本体，版面只留一个图标。
+            // L-18（2026-12-21）：改走统一 InfoBadge（不再手写盾形弹窗）。
+            InfoBadge(message: l.setApoSafetyNote),
           ],
         ),
       ],

@@ -50,6 +50,14 @@ void shelf_process(auradsp_handle h, float* io, int frames) {
     if (fabs(z2L) < 1e-15) z2L = 0.0;
     if (fabs(z1R) < 1e-15) z1R = 0.0;
     if (fabs(z2R) < 1e-15) z2R = 0.0;
+    /* RV18-ENG-27（2026-12-21）：shelf 在 gain==0 时也恒处理（单位滤波，
+     * F-03），上游插件一块 Inf/NaN 会污染 z1/z2；fabs(NaN) < 1e-15 为假，
+     * 此后每个样本 y = b0*x + z1 都是 NaN，永不自愈。块末有限性检查清零：
+     * 本块输出由链尾守卫处理，下一块恢复有限。 */
+    if (!std::isfinite(z1L)) z1L = 0.0;
+    if (!std::isfinite(z2L)) z2L = 0.0;
+    if (!std::isfinite(z1R)) z1R = 0.0;
+    if (!std::isfinite(z2R)) z2R = 0.0;
     h->shelf.z1[0] = z1L; h->shelf.z2[0] = z2L;
     h->shelf.z1[1] = z1R; h->shelf.z2[1] = z2R;
 }
@@ -84,6 +92,8 @@ void shelf_process_mc(auradsp_handle h, float* io, int frames, int ch) {
         }
         if (fabs(z1) < 1e-15) z1 = 0.0;
         if (fabs(z2) < 1e-15) z2 = 0.0;
+        if (!std::isfinite(z1)) z1 = 0.0; /* RV18-ENG-27，见 shelf_process */
+        if (!std::isfinite(z2)) z2 = 0.0;
         h->shelf.z1[c] = z1;
         h->shelf.z2[c] = z2;
     }

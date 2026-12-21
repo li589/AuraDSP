@@ -1,6 +1,7 @@
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/features/effects_page.dart';
 import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
@@ -51,19 +52,45 @@ void main() {
     expect(find.byKey(const ValueKey('param.comp.sc_hpf')), findsOneWidget);
   });
 
-  testWidgets('Android hides true-multiband switch and explains why', (
+  testWidgets('Android: true-multiband is gated off with a stated reason', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final model = AppModel(testing: true);
     addTearDown(model.dispose);
+    // APP-35（2026-12-20）：此前断言 `find.text(compMultibandUnsupported)`
+    // findsNothing——说明文案在 InfoBadge 的提示串里，从来不是独立 Text，
+    // 断言恒真。现在分别钉住「门控生效」「选择器禁用」「原因可见」。
+    // 模型侧置成分频（会话恢复可能带来）：卡片仍必须按经典模式呈现。
+    model.setCompMultiband(true);
     await tester.pumpWidget(_compApp(model));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('compModeSelector')), findsOneWidget);
-    expect(find.text(_en(tester).compMultibandUnsupported), findsNothing);
+    expect(model.compMultiband, isTrue, reason: '前提：模型侧处于分频');
+
+    // 门控：全局参数照常显示，分频段编辑器不出现
+    expect(find.byKey(const ValueKey('param.comp.threshold')), findsOneWidget);
+    expect(find.byKey(const ValueKey('param.comp.ratio')), findsOneWidget);
+    expect(find.byKey(const ValueKey('param.comp.attack')), findsOneWidget);
+    expect(find.byKey(const ValueKey('param.comp.release')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('param.comp.band1.threshold')),
+      findsNothing,
+    );
+
+    // 禁用态：模式选择器不可切换，选中态停在「经典」
+    final selector = tester.widget<SegmentedButton<bool>>(
+      find.byKey(const ValueKey('compModeSelector')),
+    );
+    expect(selector.onSelectionChanged, isNull,
+        reason: 'Android 上模式选择器必须禁用');
+    expect(selector.selected, {false});
+
+    // 原因：模式提示里写明为什么
+    final info = tester.widget<InfoBadge>(
+      find.byKey(const ValueKey('compModeInfo')),
+    );
+    expect(info.message, contains(_en(tester).compMultibandUnsupported));
   });
 
   testWidgets('crossover mode exposes 1-7 tabs and per-band group controls', (

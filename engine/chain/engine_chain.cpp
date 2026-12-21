@@ -468,6 +468,14 @@ void front_state_reset_rt(auradsp_handle h) {
             h->gate_env[c] = 0.0f;
         }
         h->gr_gate.store(0.0f, std::memory_order_relaxed);
+        /* RV18-ENG-26（2026-12-21）：门控自动增益状态一并清——拓扑复位
+         * reset_channel_state_rt 与 gate_ag_reset_req 两条路径都清这四个量，
+         * 唯独这里漏了：重开/换掩码后自动增益带着旧块的 rin/rout/补偿
+         * 继续平滑。 */
+        h->gate_ag_in = 0.0;
+        h->gate_ag_out = 0.0;
+        h->gate_ag_comp = 1.0;
+        h->gate_ag_g_sm = 1.0f;
     }
     if (bits & kResetFrontFilter) {
         for (int c = 0; c < kMxMaxChannels; ++c) {
@@ -1419,6 +1427,23 @@ constexpr float kMxSqrtHalf = 0.70710678f;
  * 不影响声道本音的下混折入。 */
 constexpr float kMxActivityEps = 1.0e-4f;
 
+/* mx_upmix 源活动门控的只读预测：本块上混时中置是否会被回填。
+ *
+ * 判定必须与 mx_upmix 的实际门控逐项一致（无门控 → 恒回填；门控 → 本块
+ * 有活动，或上一块留下的保持窗扣掉本块帧数后仍 > 0）。mx_upmix 在立体声
+ * 链**之后**才推进保持窗，而限幅器在链尾、要先知道答案，所以这里不改任何
+ * 状态，只做同口径推演。供矩阵路径的限幅器做上混感知检波。 */
+bool mx_center_will_refill(auradsp_handle h, const float* keep, int frames, int ch) {
+    if (!h || !keep || frames <= 0 || ch <= 2) return false;
+    const SpeakerLayout ly = layout_for(ch);
+    if (ly.c < 0 || ly.c >= kMxMaxChannels) return false;
+    if (h->p.upmix_fill.load(std::memory_order_relaxed) != 0) return true;
+    for (int i = 0; i < frames; ++i) {
+        if (fabsf(keep[(size_t)i * ch + ly.c]) > kMxActivityEps) return true;
+    }
+    return h->upmix_hold[ly.c] - frames > 0;
+}
+
 
 /* M→2 下混 + 旁路声道留存。返回 false 表示 scratch 不可用（应直通）。
  * 彻底修复原实现中左右环绕串扰混入 L/R 的严重 Bug。 */
@@ -1617,7 +1642,8 @@ void tube_process_mc(auradsp_handle h, float* io, int frames, int ch) {
  * - GR (Gain Reduction) 实时分贝计量写入原子变量
  * - 绝对安全硬防护 (NaN/Inf 拦截与 10.0f 钳位)
  */
-void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
+void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
+                        bool upmix_follows) {
     if (!h || ch <= 0 || frames <= 0) return;
     if (!h->p.limiter_enable.load(std::memory_order_relaxed)) {
         /* RV18-ENG-10：disable 期间 la_active 必须落回 false，否则
@@ -1666,8 +1692,18 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
     }
     h->mc_limiter_la_active = use_la;
 
+    /* [ADR-010] 矩阵路径上混感知检波：本对立体声随后被 mx_upmix 上混，中置
+     * 按 C = 0.7071*(L+R) 回填（c9e1ba62），仅看 L/R 真峰限幅后中置仍可到
+     * 门限的 1.414 倍。把中置真峰（按各路真峰之和的上界估）一并算进检波：
+     * 联动模式直接进联动目标；独立增益模式下中置 = 0.7071*(gL*|L|+gR*|R|)，
+     * 超门限时两路同乘一个补偿增益。只在本块确实回填中置时启用
+     * （mx_center_will_refill），立体声内容走矩阵不因此多压。 */
+    const bool center_follows =
+        upmix_follows && max_c == 2 && (mask & 3u) == 3u;
+
     for (int i = 0; i < frames; ++i) {
         float step_targets[kMxMaxChannels];
+        float step_peaks[kMxMaxChannels] = {};
         float linked_target = 1.0f;
 
         // 第一遍：选定声道真峰检波 (4x ISP)
@@ -1686,7 +1722,25 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
 
             float g = (p > threshold && p > 1e-9f) ? (threshold / p) : 1.0f;
             step_targets[c] = g;
+            step_peaks[c] = p;
             if (g < linked_target) linked_target = g;
+        }
+
+        if (center_follows) {
+            const float center_peak = kMxSqrtHalf * (step_peaks[0] + step_peaks[1]);
+            if (link_mode) {
+                const float gc = (center_peak > threshold && center_peak > 1e-9f)
+                                     ? (threshold / center_peak) : 1.0f;
+                if (gc < linked_target) linked_target = gc;
+            } else {
+                const float after = kMxSqrtHalf *
+                    (step_targets[0] * step_peaks[0] + step_targets[1] * step_peaks[1]);
+                if (after > threshold && after > 1e-9f) {
+                    const float extra = threshold / after;
+                    step_targets[0] *= extra;
+                    step_targets[1] *= extra;
+                }
+            }
         }
 
         // 第二遍：增益施加 (分支：1.5ms 高精母带前瞻模式 vs 0ms 零延迟实时模式)
@@ -1802,7 +1856,7 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch) {
 
 
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
-                          int frames, bool skip_spatial);
+                          int frames, bool skip_spatial, bool upmix_follows);
 
 
 
@@ -2093,7 +2147,7 @@ static inline void sample_stage_peak(auradsp_handle h, int stage_idx, const floa
  * src 为只读输入，dst 为就地处理的工作区与输出。
  */
 void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
-                                 int frames, bool skip_spatial) {
+                                 int frames, bool skip_spatial, bool upmix_follows) {
     front_state_reset_rt(h);
     /* ENG-09: publish pending slider values into the VM registers
      * on the RT thread before the vendor chain executes the script. */
@@ -2230,8 +2284,10 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
 
     /* Modern Lookahead Limiter (P2.3 立体声母带限幅)
      * [ADR-010] 限幅器 = 立体声链最后一道门。本链的 post gain / 逐声道 trim
-     * 在 vendor stage_output 内施加（早于此处），故限幅器看到的是最终电平。 */
-    limiter_process_mc(h, dst, frames, 2);
+     * 在 vendor stage_output 内施加（早于此处），故限幅器看到的是最终电平。
+     * 矩阵路径随后还要上混：upmix_follows 让检波把中置回填算进来，否则
+     * 门只管住 L/R、管不住上混后的中置。 */
+    limiter_process_mc(h, dst, frames, 2, upmix_follows);
 
     /* 全局输出样本安全卫士：过滤 NaN / Inf 异常浮点并实施 [-10.0, +10.0] 极限钳位 */
     final_sample_guard(dst, frames * 2);

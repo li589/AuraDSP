@@ -86,9 +86,61 @@ class MilkdropPreset {
   /// 真实文件路径，'builtin:' 伪路径在任何文件用途前必须先经
   /// [resolveFilePath] 解析——r64 验收定罪：三只内置预设此前恒
   /// 被桥拒绝、且 parseFile 不认 builtin id 全塌成默认参数。
-  static String? builtinDir;
+  static String? _builtinDir;
+
+  /// L-19（2026-12-21）：解析缓存与 builtinDir 绑定——根目录变化（首次落盘 /
+  /// 测试换目录）即全部作废，避免把旧根下的负结果带给新根。
+  static String? get builtinDir => _builtinDir;
+  static set builtinDir(String? dir) {
+    if (dir == _builtinDir) return;
+    _builtinDir = dir;
+    _legacyMigrationCache.clear();
+    _uniqueMigrationCache.clear();
+    _uniqueMigrationCacheStamp.clear();
+    _stemSearchCache.clear();
+    _stemSearchCacheStamp.clear();
+  }
+
   static final Map<String, MilkdropPreset> _metadataCache = {};
   static final Map<String, String> _legacyMigrationCache = {};
+
+  /// L-19：唯一迁移目标查表缓存（键 = 根 + stem；null 也缓存——失效引用
+  /// 每帧都会被 HUD 解析，旧实现每次 listSync(recursive)）。命中前核对
+  /// 根目录 mtime 哑印：目录内容变化（新文件出现）即作废重查。
+  static final Map<String, String?> _uniqueMigrationCache = {};
+  static final Map<String, String> _uniqueMigrationCacheStamp = {};
+
+  /// L-19：末段 stem 兜底搜索缓存（同上；值为唯一命中路径或 null）。
+  static final Map<String, String?> _stemSearchCache = {};
+  static final Map<String, String> _stemSearchCacheStamp = {};
+
+  /// 目录哑印：mtime 微秒——目录内增删文件会更新 mtime，用来作废缓存。
+  static String _dirStamp(String dir) {
+    try {
+      return '${Directory(dir).statSync().modified.microsecondsSinceEpoch}';
+    } catch (e, st) {
+      swallow(e, st);
+      return 'x';
+    }
+  }
+
+  static String? _cachedLookup(
+    Map<String, String?> cache,
+    Map<String, String> stamps,
+    String dir,
+    String key,
+    String? Function() compute,
+  ) {
+    final fullKey = '$dir\n$key';
+    final stamp = _dirStamp(dir);
+    if (cache.containsKey(fullKey) && stamps[fullKey] == stamp) {
+      return cache[fullKey];
+    }
+    final value = compute();
+    cache[fullKey] = value;
+    stamps[fullKey] = stamp;
+    return value;
+  }
 
   /// 三只历史内置 id 在分类库中的相对位置（不含扩展名）。
   /// 2026-12-12：分类按视觉形态重建，这三只随之落到新分类下
@@ -210,6 +262,20 @@ class MilkdropPreset {
   static String _localRelPath(String rel) =>
       rel.replaceAll('\\', '/').replaceAll('/', Platform.pathSeparator);
 
+  /// `builtin:` 之后的 id 是否可能越出落盘根（APP-28，2026-12-21）：内置引用
+  /// 只认根内的相对路径。含 `..` / `.` 段、绝对、盘符或 UNC 形态的引用来自
+  /// 可被手改的持久化配置与他人分享的预设，不参与解析——否则
+  /// `builtin:../x` 会被拼成根外路径并交给桥去加载。
+  static bool escapesBuiltinRoot(String id) {
+    final norm = id.replaceAll('\\', '/');
+    if (norm.startsWith('/')) return true;
+    if (RegExp(r'^[A-Za-z]:').hasMatch(norm)) return true;
+    for (final part in norm.split('/')) {
+      if (part == '..' || part == '.') return true;
+    }
+    return false;
+  }
+
   /// 是否为历次重分类使用过的旧顶层目录。只用于识别/迁移引用，
   /// 不代表目录中的每个文件都是受管资产。
   static bool _isObsoleteBuiltinCategory(String category) =>
@@ -228,24 +294,33 @@ class MilkdropPreset {
     if (dir == null || !Directory(dir).existsSync()) return null;
     final normalizedRel = rel.replaceAll('\\', '/');
     final wantStem = _presetStem(normalizedRel.split('/').last).toLowerCase();
-    final matches = <File>[];
-    for (final entity in Directory(dir).listSync(recursive: true)) {
-      if (entity is! File) continue;
-      final candidateRel = _relativeToRoot(entity.path, dir);
-      if (candidateRel == null) continue;
-      final fileName = entity.uri.pathSegments.lastWhere(
-        (s) => s.isNotEmpty,
-        orElse: () => '',
-      );
-      if (_presetStem(fileName).toLowerCase() != wantStem) continue;
-      final parts = candidateRel.split('/');
-      if (parts.length < 2 ||
-          !_currentBuiltinCategories.contains(parts.first)) {
-        continue;
-      }
-      matches.add(entity);
-    }
-    return matches.length == 1 ? matches.single.path : null;
+    // L-19（2026-12-21）：结果（含 null）缓存，根变化或目录 mtime 变化即重查。
+    return _cachedLookup(
+      _uniqueMigrationCache,
+      _uniqueMigrationCacheStamp,
+      dir,
+      wantStem,
+      () {
+        final matches = <File>[];
+        for (final entity in Directory(dir).listSync(recursive: true)) {
+          if (entity is! File) continue;
+          final candidateRel = _relativeToRoot(entity.path, dir);
+          if (candidateRel == null) continue;
+          final fileName = entity.uri.pathSegments.lastWhere(
+            (s) => s.isNotEmpty,
+            orElse: () => '',
+          );
+          if (_presetStem(fileName).toLowerCase() != wantStem) continue;
+          final parts = candidateRel.split('/');
+          if (parts.length < 2 ||
+              !_currentBuiltinCategories.contains(parts.first)) {
+            continue;
+          }
+          matches.add(entity);
+        }
+        return matches.length == 1 ? matches.single.path : null;
+      },
+    );
   }
 
   static void remember(MilkdropPreset preset) {
@@ -255,8 +330,12 @@ class MilkdropPreset {
   }
 
   static MilkdropPreset lightweight(String path) {
+    // L-19（2026-12-21）：先查直接键再解析——此前先 resolveFilePath（失效
+    // builtin 引用会触发目录递归扫描）再查缓存。
+    final direct = _metadataCache[path];
+    if (direct != null) return direct;
     final resolved = resolveFilePath(path);
-    final cached = _metadataCache[path] ?? _metadataCache[resolved];
+    final cached = _metadataCache[resolved];
     if (cached != null) return cached;
     if (isBuiltinPath(path)) {
       for (final declared in builtInPresets) {
@@ -372,6 +451,9 @@ class MilkdropPreset {
     final dir = builtinDir;
     if (dir == null) return path;
     final id = path.substring('builtin:'.length);
+    // APP-28（2026-12-21）：越根引用原样返回伪路径——调用方对「解析结果仍是
+    // builtin: 伪路径」已有延后/跳过处理，不会拿它去撞原生层。
+    if (escapesBuiltinRoot(id)) return path;
     final sep = Platform.pathSeparator;
     final hasExtension =
         id.toLowerCase().endsWith('.milk') ||
@@ -419,17 +501,27 @@ class MilkdropPreset {
     if (Directory(dir).existsSync()) {
       // 裸 id 或当前分类引用失效时按末段 stem 兜底搜索；旧分类引用已在
       // 上面用「唯一当前目标」处理，不能让旧目录再次赢得先到先得。
+      // L-19（2026-12-21）：负结果缓存（HUD 每帧对失效引用都走这里）。
       final wantStem = _presetStem(id.split(RegExp(r'[\\/]')).last);
-      final matches = <String>[];
-      for (final entity in Directory(dir).listSync(recursive: true)) {
-        if (entity is! File) continue;
-        final fileName = entity.uri.pathSegments.lastWhere(
-          (s) => s.isNotEmpty,
-          orElse: () => '',
-        );
-        if (_presetStem(fileName) == wantStem) matches.add(entity.path);
-      }
-      if (matches.length == 1) return matches.single;
+      final stemHit = _cachedLookup(
+        _stemSearchCache,
+        _stemSearchCacheStamp,
+        dir,
+        wantStem,
+        () {
+          final matches = <String>[];
+          for (final entity in Directory(dir).listSync(recursive: true)) {
+            if (entity is! File) continue;
+            final fileName = entity.uri.pathSegments.lastWhere(
+              (s) => s.isNotEmpty,
+              orElse: () => '',
+            );
+            if (_presetStem(fileName) == wantStem) matches.add(entity.path);
+          }
+          return matches.length == 1 ? matches.single : null;
+        },
+      );
+      if (stemHit != null) return stemHit;
     }
     return categorized ? '$dir$sep${_localRelPath(id)}' : flat;
   }

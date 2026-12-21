@@ -1129,6 +1129,35 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get chainFlowDescInput => '系统音频输入';
+
+  @override
+  String get chainFlowDescInputGate => '输入物理门控';
+
+  @override
+  String get chainFlowDescOutputGate => '输出物理门控';
+
+  @override
+  String get chainFlowDescLimiter => '1.5ms 前瞻限幅';
+
+  @override
+  String get chainFlowDescOutput => '后级音频输出';
+
+  @override
+  String get chainFlowActive => '活跃';
+
+  @override
+  String get chainFlowBypass => '旁路';
+
+  @override
+  String get chainFlowSlotBypass => '插槽旁路';
+
+  @override
+  String chainFlowLatencySpl(int latency) {
+    return '${latency}spl 延迟';
+  }
+
+  @override
   String get chainFreqRefreshTooltip => '重新测算全链路频响与端到端延迟';
 
   @override
@@ -1321,19 +1350,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get channelsDiscrete => '离散逐声道';
-
-  @override
-  String get channelLayout => '8 声道布局';
-
-  @override
-  String get channelLayoutLegacy => '7.1（旧）';
-
-  @override
-  String get channelLayout512 => '5.1.2（顶置）';
-
-  @override
-  String get channelLayoutHint =>
-      '5.1.2 把 8ch 的槽 6/7 作为 TFL/TFR 顶置声道（双耳渲染会带高度线索）；仅离散模式可用。';
 
   @override
   String get channelPhaseA =>
@@ -3007,7 +3023,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spatialHeadTrackInfo =>
-      '开启后接收 OpenTrack UDP 姿态（端口可在输入框修改）；无数据时保持 0°。关闭时使用手动角度。';
+      '开启后接收 OpenTrack UDP 姿态（端口可在输入框修改；只监听本机回环地址，OpenTrack 须与本程序在同一台机器上运行）；无数据时保持 0°。关闭时使用手动角度。';
 
   @override
   String get spatialHeadAzim => '水平朝向';
@@ -3032,6 +3048,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spatialHeadRollInfo => '头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。';
+
+  @override
+  String get spatialHeadPortInvalid => '端口须为 1–65535 的整数';
 
   @override
   String get spatialHeadRecenter => '头部回中';
@@ -3068,6 +3087,204 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String spatialHrtfLoaded(String name, int count, int taps) {
     return '$name · $count 个方向 · $taps taps';
+  }
+
+  @override
+  String get spatialHrtfLocalOnly => 'HRIR 导入仅支持本地引擎模式（System APO 请切回本地引擎）';
+
+  @override
+  String spatialHrtfShapeError(String detail) {
+    return 'HRIR 数据形状不符，已拒收：$detail';
+  }
+
+  @override
+  String get hrtfErrDirMissing => '目录不存在';
+
+  @override
+  String get hrtfErrManifestMissing => '缺少 manifest.json';
+
+  @override
+  String hrtfErrManifestReadFailed(String detail) {
+    return 'manifest.json 读取失败: $detail';
+  }
+
+  @override
+  String hrtfErrManifestTooLarge(String size, String max) {
+    return 'manifest.json 过大（$size B > $max B）';
+  }
+
+  @override
+  String get hrtfErrManifestNotObject => 'manifest.json 必须是对象';
+
+  @override
+  String hrtfErrManifestParseFailed(String detail) {
+    return 'manifest.json 解析失败: $detail';
+  }
+
+  @override
+  String get hrtfErrVersionUnsupported => 'manifest.version 必须为 1';
+
+  @override
+  String get hrtfErrDirectionsEmpty => 'directions 不能为空';
+
+  @override
+  String hrtfErrDirectionsTooMany(String count, String max) {
+    return '方向数 $count 超过上限 $max';
+  }
+
+  @override
+  String hrtfErrDirectionNotObject(String index) {
+    return 'directions[$index] 不是对象';
+  }
+
+  @override
+  String hrtfErrDirectionAngleType(String index) {
+    return 'directions[$index].az/el 必须是数字';
+  }
+
+  @override
+  String hrtfErrDirectionAngleRange(String index) {
+    return 'directions[$index] 角度越界';
+  }
+
+  @override
+  String hrtfErrDirectionFileChannels(String index, String channels) {
+    return 'directions[$index].file 必须是双声道 WAV（L/R），当前 ${channels}ch';
+  }
+
+  @override
+  String hrtfErrDirectionPairMissing(String index) {
+    return 'directions[$index] 需要 file 或 left+right';
+  }
+
+  @override
+  String hrtfErrDirectionPairRateMismatch(String index) {
+    return 'directions[$index] L/R 采样率不一致';
+  }
+
+  @override
+  String hrtfErrSampleRateMismatch(String a, String b) {
+    return '各方向 WAV 采样率必须一致（$a vs $b）';
+  }
+
+  @override
+  String get hrtfErrTapsInvalid => 'taps 非法';
+
+  @override
+  String hrtfErrTapsTooLarge(String max) {
+    return 'taps 必须 ≤ $max';
+  }
+
+  @override
+  String get hrtfErrFileTooShort => 'HRIR 文件过短';
+
+  @override
+  String get hrtfErrFileMagicMismatch => 'HRIR 文件 magic 不匹配';
+
+  @override
+  String get hrtfErrFileVersionUnsupported => 'HRIR 文件版本不支持';
+
+  @override
+  String get hrtfErrFileDirectionsInvalid => 'HRIR 方向数非法';
+
+  @override
+  String get hrtfErrFileTapsInvalid => 'HRIR taps 非法';
+
+  @override
+  String get hrtfErrFileTruncated => 'HRIR 文件数据不完整';
+
+  @override
+  String hrtfErrPathOutsidePackage(String path) {
+    return '文件路径必须位于 HRIR 包内: $path';
+  }
+
+  @override
+  String hrtfErrPathEscapesDir(String path) {
+    return '文件路径越出 HRIR 目录: $path';
+  }
+
+  @override
+  String hrtfErrWavMissing(String path) {
+    return 'WAV 不存在: $path';
+  }
+
+  @override
+  String hrtfErrWavUnreadable(String path, String detail) {
+    return 'WAV 不可访问: $path ($detail)';
+  }
+
+  @override
+  String hrtfErrWavTooLarge(String size, String max, String path) {
+    return 'WAV 过大（${size}B > ${max}B）: $path';
+  }
+
+  @override
+  String hrtfErrWavTooShort(String path) {
+    return 'WAV 过短: $path';
+  }
+
+  @override
+  String hrtfErrNotWav(String path) {
+    return '不是 WAV: $path';
+  }
+
+  @override
+  String hrtfErrWavMissingChunks(String path) {
+    return 'WAV 缺少 fmt/data: $path';
+  }
+
+  @override
+  String hrtfErrWavChannelsUnsupported(String path) {
+    return '只支持单/双声道 WAV: $path';
+  }
+
+  @override
+  String hrtfErrWavFormatUnsupported(String path) {
+    return '只支持 PCM/float WAV: $path';
+  }
+
+  @override
+  String hrtfErrWavSampleRateInvalid(String rate, String path) {
+    return 'WAV 采样率非法（$rate，需 8000–192000）: $path';
+  }
+
+  @override
+  String get hrtfErrWavBitDepthInvalid => 'WAV 位深非法';
+
+  @override
+  String hrtfErrWavNoFrames(String path) {
+    return 'WAV 无完整采样帧: $path';
+  }
+
+  @override
+  String hrtfErrWavNonFinite(String path) {
+    return 'WAV 含非有限采样（NaN/Inf）: $path';
+  }
+
+  @override
+  String get hrtfErrFloatWavBitsUnsupported => 'float WAV 仅支持 32/64 位';
+
+  @override
+  String hrtfErrPcmBitsUnsupported(String bits) {
+    return '不支持 $bits 位 PCM';
+  }
+
+  @override
+  String get hrtfErrImportTimeout => 'HRIR 导入超时：引擎未回执';
+
+  @override
+  String hrtfErrSaveFailed(String detail) {
+    return '保存 HRIR profile 失败: $detail';
+  }
+
+  @override
+  String hrtfErrRestoreFailed(String detail) {
+    return '恢复 HRIR profile 失败: $detail';
+  }
+
+  @override
+  String hrtfErrDeleteFailed(String detail) {
+    return 'HRIR profile 文件删除失败（重启后可能被恢复）：$detail';
   }
 
   @override
@@ -4094,6 +4311,53 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpApoNoFiltersPreampOnly => '纯前级增益模式 (无滤波器)';
+
+  @override
+  String get lpApoUnsupportedDirectiveTitle => '发现不受支持的指令';
+
+  @override
+  String get lpApoUnsupportedDirectiveHint =>
+      'Device: / Include: / Copy 的限定词在此无法求值，请选择处理方式：';
+
+  @override
+  String get lpApoPolicyDropAfter => '丢弃之后内容';
+
+  @override
+  String get lpApoPolicyDropScope => '丢弃作用域内容';
+
+  @override
+  String get lpApoPolicyIgnore => '无视限定词，继续导入';
+
+  @override
+  String get lpApoPolicyDropAfterHint => '从第一条不受支持指令起，到文件末尾全部不导入';
+
+  @override
+  String get lpApoPolicyDropScopeHint => '只丢弃该指令自身作用域内的内容';
+
+  @override
+  String get lpApoPolicyIgnoreHint => '忽略该限定词，后续内容照常导入';
+
+  @override
+  String lpApoDroppedSummary(String range) {
+    return '将跳过第 $range 行';
+  }
+
+  @override
+  String get lpApoTargetMultichannel => '多声道脚本（liveprog.mc）';
+
+  @override
+  String get lpApoTargetStereo => '立体声脚本';
+
+  @override
+  String get lpApoMultichannelDetectedHint => '检测到多声道配置，将生成多声道脚本（liveprog.mc）';
+
+  @override
+  String lpApoOutOfRangeNotice(int count, String lines) {
+    return '已拒收 $count 行数值超限内容（第 $lines 行）';
+  }
+
+  @override
+  String get lpApoMcUnsupported => '当前模式不支持多声道脚本，无法导入该配置';
 
   @override
   String get plugScanDirsSelectAll => '全选';

@@ -158,8 +158,15 @@ class SetupArgs {
       final a = argv[i];
       switch (a) {
         case '--mode':
-          if (valueAfter(i) == 'uninstall') mode = SetupMode.uninstall;
-          i++;
+          // L-15（2026-12-20）：--mode 的值是下一个不以 -- 开头的 token；没有值
+          // 时不得把下一个 token 当值吞掉——旧写法无条件 i++，`--mode
+          // --uninstall` 连 --uninstall 一起被跳过，向导判成安装而引导壳
+          // （按精确 token 判）判成卸载。
+          final value = valueAfter(i);
+          if (value != null) {
+            i++;
+            if (value == 'uninstall') mode = SetupMode.uninstall;
+          }
         case '--uninstall':
           mode = SetupMode.uninstall;
         case '--setup-exe':

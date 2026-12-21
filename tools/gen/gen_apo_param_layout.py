@@ -49,7 +49,9 @@ smoke_apo_param_layout 交叉断言）：
   values 区：数值槽总数 * 4B（v1=325 槽，v2=339 槽，
     v4=340 槽：channels.count 入块，追加末尾不移位；
     v6=342 槽：convolver.enable / ddc.enable 追加末尾不移位；
-    v7=344 槽：comp.threshold / comp.ratio 追加末尾不移位）
+    v7=344 槽：comp.threshold / comp.ratio 追加末尾不移位；
+    v8..v21 逐版追加末尾不移位，当前 v21=417 槽——逐版明细见下方
+    「v8（R-G04-1）… v21（RV18-TLS-06）」注释块，勿只读本段旧摘要）
   strings 区：各槽按上表顺序紧密排列
   映射大小：32768B（向上取整）。
 
@@ -592,9 +594,12 @@ def main():
             with open(path, 'w', encoding='utf-8', newline='\n') as f:
                 f.write(content)
             print(f'WROTE: {os.path.relpath(path, ROOT)}')
+    # ENG-35（2026-12-21）：used 需含 TLS-53 尾段（EP_OVERRIDE_BYTES），
+    # 旧打印只算 layout 部分、少报 192B。
     print(f'numeric params: {len(params)} '
           f'(dynamic {len(DYNAMIC_FLOAT_IDS)}), '
-          f'block used {total} / {MAPPING_BYTES} bytes')
+          f'block used {total + EP_OVERRIDE_BYTES} / {MAPPING_BYTES} bytes '
+          f'(layout {total} + tail {EP_OVERRIDE_BYTES})')
     return rc
 
 

@@ -286,6 +286,9 @@ PLATFORM_ANY = {
     "smoke_liveprog_mc.py",
     "smoke_liveprog_mc_stress.py",
     "smoke_liveprog_mc_examples.py",
+    # APO 导入多声道脚本实测（2026-12-21，APO-IMP-1 S3）：加载 Dart 生成器
+    # 产出的多声道夹具，断言 8ch/6ch/4ch 的槽位映射与 APO 语义一致。
+    "smoke_apo_multichannel.py",
     # DDC 解析/文件门回归（2026-11-20，V-02/V-03/V-04）：引擎 ctypes
     # 活体 + 内嵌 C 直测，两平台可跑（产物/编译器缺失时内部 SKIP）。
     "smoke_ddc_parser_guard.py",
@@ -1025,6 +1028,11 @@ smoke_files = [
     # 多声道 EEL 范例实测（2026-11-09，方案 B）：增益矩阵/环绕
     # 延迟填充/中置增强/LFE 保护四个可投产脚本逐个加载断言。
     "smoke_liveprog_mc_examples.py",
+    # APO 导入多声道脚本实测（2026-12-21，APO-IMP-1 S3）：夹具由 Dart
+    # 生成器产出（app/auradsp_app/test/fixtures/apo_multichannel_generated.eel），
+    # 断言 8ch/6ch/4ch 各槽相对增益与 APO 语义一致（C → spl2、RL → 8ch spl6
+    # / 4ch spl2、6ch 无后环绕）。
+    "smoke_apo_multichannel.py",
     # D6 门禁（2026-10-24）：补丁编号单点化。77 处 PATCHED 标记里 45 处不带
     # P-NNN，PATCHES.md 号称唯一真相源却九套编号并存（拿代码里的 B5 去查表
     # 查不到；P2.4 全仓只命中一处 PDF）。P-NNN 成为唯一权威标识，专项代号

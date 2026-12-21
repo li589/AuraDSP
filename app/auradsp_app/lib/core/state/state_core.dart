@@ -162,10 +162,9 @@ extension StateCore on AppModel {
     if (id == 'channels.mode') {
       // X-8：引擎 channels.mode 仅接受 0..1，下发前先 clamp，防非法值下发与淤积
       v = v.clamp(0, 1);
-      // 5.1.2 激活时引擎拒绝 mode=0（layout 必须先回 legacy）。
-      // 任何入口（含 UI 分段控件直接 setInt）都必须先清布局，
-      // 否则会留下 UI=矩阵、引擎=5.1.2 的分叉。
-      if (v == 0 && channelsLayout == 1) {
+      // 布局恒为 0（5.1.2 已移除）：任何入口（含 UI 分段控件直接 setInt）
+      // 都不得让 layout 停在非 0，否则会留下 UI 与引擎的布局分叉。
+      if (channelsLayout != 0) {
         setChannelsLayout(0);
       }
     } else if (id == 'channels.countMode') {
@@ -616,7 +615,8 @@ extension StateCore on AppModel {
           break;
         }
         if (id == ParamId.channelsLayout) {
-          channelsLayout = v.toInt().clamp(0, 1);
+          // 5.1.2 已移除：任何写入都归一到 legacy 7.1。
+          channelsLayout = 0;
           break;
         }
         if (id == ParamId.exciterEnable) {
@@ -1498,10 +1498,6 @@ extension StateCore on AppModel {
   /// 设置工作声道模式（0=自动, 1=手动）
   void setChannelsCountMode(int mode) {
     final m = mode.clamp(0, 1);
-    if (m == 0 && channelsLayout == 1) {
-      channelsLayout = 0;
-      setInt(ParamId.channelsLayout, 0);
-    }
     _displayGen++; // S3：显示合成代际（refresh 覆盖门据此放行）
     channelsCountMode = m;
     config.channelsCountMode = m;
@@ -1547,10 +1543,6 @@ extension StateCore on AppModel {
   /// 这里档位先落、不重派，直接按目标值走唯一写入口。
   void setManualChannelsCount(int count) {
     if (count != 2 && count != 4 && count != 6 && count != 8) return;
-    if (count != 8 && channelsLayout == 1) {
-      channelsLayout = 0;
-      setInt(ParamId.channelsLayout, 0);
-    }
     _displayGen++; // S3：显示合成代际（与 setChannelsCountMode 同口径）
     channelsCountMode = 1;
     config.channelsCountMode = 1;
@@ -1566,9 +1558,10 @@ extension StateCore on AppModel {
     if (channelsCount != count) ConfigManager.save(config);
   }
 
-  /// 8ch 声道布局：只支持 legacy 7.1 布局，5.1.2 天空声道已移除
+  /// 8ch 声道布局：只支持 legacy 7.1。5.1.2 天空声道已移除，本入口保留
+  /// 仅为 `channels.layout` 的 ParamSpec setter 兼容——实参被忽略，
+  /// 顺带把引擎侧可能残留的旧布局压回 0。
   void setChannelsLayout(int layout) {
-    // 只支持 legacy 布局 (0)，不再支持 5.1.2 (1)
     channelsLayout = 0;
     setInt(ParamId.channelsLayout, 0);
   }

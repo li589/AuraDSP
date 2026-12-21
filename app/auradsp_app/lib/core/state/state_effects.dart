@@ -1,6 +1,16 @@
 // part of state.dart —— P5 按区拆分，extension 包装零逻辑改动。
 part of '../state.dart';
 
+/// 删除磁盘上的 HRIR profile 文件（存在才删）。
+///
+/// 可替换的测试缝（APP-37 回归用）：跨平台无法稳定制造「文件存在但删不掉」
+/// （Windows 上目录只读属性不阻止删除，Linux 上文件只读同样能删），用例通过
+/// 替换本函数模拟失败。生产代码不得赋值。
+void Function(String path) deleteHrtfProfileFile = (String path) {
+  final file = File(path);
+  if (file.existsSync()) file.deleteSync();
+};
+
 /// spatial.style 0/1/2 的规范预设值（与引擎 hook_spatial_style 同源）。
 /// 3 = 自定义，不套用任何预设。
 ({double room, double width, double center}) _spatialPresetFor(int style) {
@@ -297,6 +307,11 @@ extension StateEffects on AppModel {
       setFloat(ParamId.spatialHeadAzim, 0.0);
       setFloat(ParamId.spatialHeadPitch, 0.0);
     }
+    // L-33（2026-12-20）：侧倾没有手动控件（方位/俯仰有滑块）。关闭自动跟随后
+    // 若保留上一次跟踪值，引擎仍会应用它，用户只能靠「回中」才能清掉——开关
+    // 两个方向都清零（打开时同上面的「收到数据前保持 0°」）。
+    spatialHeadRoll = 0.0;
+    setFloat(ParamId.spatialHeadRoll, 0.0);
     spatialHeadTrack = on;
     setInt(ParamId.spatialHeadTrack, on ? 1 : 0);
     _syncHeadTracker();
@@ -408,6 +423,97 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
+  /// M-17（2026-12-21）：HRIR 解析异常按结构化 code 走 l10n；未知 code 退回
+  /// 中文原文（仅调试兜底，不用于新增分支）。
+  String _hrtfProfileErrorText(HrtfProfileException e) {
+    final l = l10n;
+    final p = e.params;
+    switch (e.code) {
+    case 'dirMissing':
+      return l.hrtfErrDirMissing;
+    case 'manifestMissing':
+      return l.hrtfErrManifestMissing;
+    case 'manifestReadFailed':
+      return l.hrtfErrManifestReadFailed(p['detail'] ?? '');
+    case 'manifestTooLarge':
+      return l.hrtfErrManifestTooLarge(p['size'] ?? '', p['max'] ?? '');
+    case 'manifestNotObject':
+      return l.hrtfErrManifestNotObject;
+    case 'manifestParseFailed':
+      return l.hrtfErrManifestParseFailed(p['detail'] ?? '');
+    case 'versionUnsupported':
+      return l.hrtfErrVersionUnsupported;
+    case 'directionsEmpty':
+      return l.hrtfErrDirectionsEmpty;
+    case 'directionsTooMany':
+      return l.hrtfErrDirectionsTooMany(p['count'] ?? '', p['max'] ?? '');
+    case 'directionNotObject':
+      return l.hrtfErrDirectionNotObject(p['index'] ?? '');
+    case 'directionAngleType':
+      return l.hrtfErrDirectionAngleType(p['index'] ?? '');
+    case 'directionAngleRange':
+      return l.hrtfErrDirectionAngleRange(p['index'] ?? '');
+    case 'directionFileChannels':
+      return l.hrtfErrDirectionFileChannels(p['index'] ?? '', p['channels'] ?? '');
+    case 'directionPairMissing':
+      return l.hrtfErrDirectionPairMissing(p['index'] ?? '');
+    case 'directionPairRateMismatch':
+      return l.hrtfErrDirectionPairRateMismatch(p['index'] ?? '');
+    case 'sampleRateMismatch':
+      return l.hrtfErrSampleRateMismatch(p['a'] ?? '', p['b'] ?? '');
+    case 'tapsInvalid':
+      return l.hrtfErrTapsInvalid;
+    case 'tapsTooLarge':
+      return l.hrtfErrTapsTooLarge(p['max'] ?? '');
+    case 'fileTooShort':
+      return l.hrtfErrFileTooShort;
+    case 'fileMagicMismatch':
+      return l.hrtfErrFileMagicMismatch;
+    case 'fileVersionUnsupported':
+      return l.hrtfErrFileVersionUnsupported;
+    case 'fileDirectionsInvalid':
+      return l.hrtfErrFileDirectionsInvalid;
+    case 'fileTapsInvalid':
+      return l.hrtfErrFileTapsInvalid;
+    case 'fileTruncated':
+      return l.hrtfErrFileTruncated;
+    case 'pathOutsidePackage':
+      return l.hrtfErrPathOutsidePackage(p['path'] ?? '');
+    case 'pathEscapesDir':
+      return l.hrtfErrPathEscapesDir(p['path'] ?? '');
+    case 'wavMissing':
+      return l.hrtfErrWavMissing(p['path'] ?? '');
+    case 'wavUnreadable':
+      return l.hrtfErrWavUnreadable(p['path'] ?? '', p['detail'] ?? '');
+    case 'wavTooLarge':
+      return l.hrtfErrWavTooLarge(p['size'] ?? '', p['max'] ?? '', p['path'] ?? '');
+    case 'wavTooShort':
+      return l.hrtfErrWavTooShort(p['path'] ?? '');
+    case 'notWav':
+      return l.hrtfErrNotWav(p['path'] ?? '');
+    case 'wavMissingChunks':
+      return l.hrtfErrWavMissingChunks(p['path'] ?? '');
+    case 'wavChannelsUnsupported':
+      return l.hrtfErrWavChannelsUnsupported(p['path'] ?? '');
+    case 'wavFormatUnsupported':
+      return l.hrtfErrWavFormatUnsupported(p['path'] ?? '');
+    case 'wavSampleRateInvalid':
+      return l.hrtfErrWavSampleRateInvalid(p['rate'] ?? '', p['path'] ?? '');
+    case 'wavBitDepthInvalid':
+      return l.hrtfErrWavBitDepthInvalid;
+    case 'wavNoFrames':
+      return l.hrtfErrWavNoFrames(p['path'] ?? '');
+    case 'wavNonFinite':
+      return l.hrtfErrWavNonFinite(p['path'] ?? '');
+    case 'floatWavBitsUnsupported':
+      return l.hrtfErrFloatWavBitsUnsupported;
+    case 'pcmBitsUnsupported':
+      return l.hrtfErrPcmBitsUnsupported(p['bits'] ?? '');
+      default:
+        return e.message;
+    }
+  }
+
   /// 导入用户 HRIR 目录（manifest.json + WAV）。解析在 UI isolate；成功后
   /// 持久化 AHR1 字节并发送给音频 isolate 上传到引擎。
   Future<void> importHrtfDirectory(String path) async {
@@ -427,11 +533,11 @@ extension StateEffects on AppModel {
         if (_pendingHrtfImport == null || gen != _hrtfUploadGen) return;
         _pendingHrtfImport = null;
         hrtfBusy = false;
-        hrtfError = 'HRIR 导入超时：引擎未回执';
+        hrtfError = l10n.hrtfErrImportTimeout;
         _notifyUi();
       });
     } catch (e) {
-      hrtfError = e is HrtfProfileException ? e.message : '$e';
+      hrtfError = e is HrtfProfileException ? _hrtfProfileErrorText(e) : '$e';
       hrtfBusy = false;
       _notifyUi();
     }
@@ -451,7 +557,7 @@ extension StateEffects on AppModel {
           .writeAsBytesSync(profile.toBytes(), flush: true);
     } catch (e) {
       // 持久化失败不阻塞本次导入，但留痕给 UI。
-      hrtfError = '保存 HRIR profile 失败: $e';
+      hrtfError = l10n.hrtfErrSaveFailed('$e');
     }
     hrtfPath = pending.path;
     hrtfName = profile.name;
@@ -507,12 +613,15 @@ extension StateEffects on AppModel {
       hrtfError = null;
       _notifyUi();
     } catch (e) {
-      hrtfError = '恢复 HRIR profile 失败: $e';
+      hrtfError = l10n.hrtfErrRestoreFailed('$e');
       _notifyUi();
     }
   }
 
-  void clearHrtfProfile() {
+  /// [deleteFile] 为 false 时只清运行时（引擎 profile 与界面状态），保留
+  /// hrtf_profile.bin——resetConfig 的口径：外部资源文件本身不删除（与
+  /// 卷积器 / VDC 一致），下次启动照常恢复。
+  void clearHrtfProfile({bool deleteFile = true}) {
     // RV18-APP-03/04：作废在途导入与上传回执，清除后旧回执不得复活。
     _pendingHrtfImport = null;
     _hrtfImportTimer?.cancel();
@@ -520,15 +629,22 @@ extension StateEffects on AppModel {
     hrtfBusy = false;
     _hrtfUploadGen++;
     send({'cmd': 'hrtfClear', 'gen': _hrtfUploadGen});
-    try {
-      final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
-      if (file.existsSync()) file.deleteSync();
-    } catch (_) {}
+    String? deleteError;
+    if (deleteFile) {
+      try {
+        deleteHrtfProfileFile('${ConfigManager.baseDir}/hrtf_profile.bin');
+      } catch (e) {
+        // 删除失败必须让用户看见（APP-37）：残留文件会在下次启动被恢复成
+        // 「已清除」的 profile——清除看似成功，重启后复活。
+        deleteError = '$e';
+      }
+    }
     hrtfPath = null;
     hrtfName = '';
     hrtfCount = 0;
     hrtfTaps = 0;
-    hrtfError = null;
+    hrtfError =
+        deleteError == null ? null : l10n.hrtfErrDeleteFailed(deleteError);
     setSpatialHrtf(false);
     _notifyUi();
   }

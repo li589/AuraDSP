@@ -59,46 +59,62 @@ static inline void request_front_state_reset(auradsp_handle h, uint32_t bits) {
     request_rt_state_reset(h, bits);
 }
 
+/* ENG-20（2026-12-21）：同值重写不重置。预设 / 会话回放会整表重写
+ * enable / 掩码，值没变也请求 RT 清状态 = 无谓瞬态。通用 setter 在写前
+ * 比对现值并置 param_same_value_write（仅控制线程、ctrl_mutex 下）。 */
+static inline bool param_written_unchanged(auradsp_handle h) {
+    return h && h->param_same_value_write;
+}
+
 static void hook_gate_enable(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
     request_front_state_reset(h, kResetFrontGate);
 }
 
 static void hook_filter_enable(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
     request_front_state_reset(h, kResetFrontFilter);
 }
 
 static void hook_shelf_enable(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
     request_front_state_reset(h, kResetFrontShelf);
 }
 
 static void hook_bassmono_enable(auradsp_handle h) {
     /* bassmono 不用清零（会丢低频包络）；沿用 WP4 的一次性首样本初始化，
      * 重开/换对时下一块用首样本贴住，避免 avg-lp 跳变。 */
-    if (h) h->bm_reinit.store(1, std::memory_order_relaxed);
+    if (h && !param_written_unchanged(h))
+        h->bm_reinit.store(1, std::memory_order_relaxed);
 }
 
 static void hook_deesser_enable(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
     request_front_state_reset(h, kResetFrontDeesser);
 }
 
 /* 声道掩码变化：对应节点的历史状态只对旧作用域有效，重选时整节点清零，
  * 避免把被排除声道的陈旧 z1/z2/包络带回来。 */
 static void hook_gate_channels(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
     request_front_state_reset(h, kResetFrontGate);
 }
 
 static void hook_filter_channels(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
     request_front_state_reset(h, kResetFrontFilter);
 }
 
 static void hook_shelf_channels(auradsp_handle h) {
+    if (param_written_unchanged(h)) return;
     request_front_state_reset(h, kResetFrontShelf);
 }
 
 static void hook_bass_enable(auradsp_handle h) {
     /* bass.enable 同时管 vendor bass 与心理声学低音；重开时清 psycho 状态，
      * 避免复用关闭期间的陈旧干声环/过采样器。 */
-    request_front_state_reset(h, kResetFrontPsycho);
+    if (!param_written_unchanged(h))
+        request_front_state_reset(h, kResetFrontPsycho);
     if (h->open.load()) apply_bass(h);
 }
 

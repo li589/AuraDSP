@@ -34,8 +34,28 @@ CORE_W="$(cd "$REG_W/.." && pwd -W 2>/dev/null || true)"
 REG="$(cygpath -u "$REG_W")"
 CORE="$(cygpath -u "$CORE_W")"
 
-# NDK：优先 ANDROID_NDK / ANDROID_NDK_HOME；缺省回退历史 Windows 路径。
-NDK_ROOT="${ANDROID_NDK:-${ANDROID_NDK_HOME:-${NDK_ROOT:-D:/myPrograms/AndroidDevelop/Android-SDK/ndk/30.0.14904198}}}"
+# 工具链路径来自仓库根 toolchain.json（ENVCFG-1：换机器只改那一个文件）
+# CORE 是 <repo>/core/android，仓库根在它的上两级（Codex 评审 P2：原写 $CORE/..
+# 只到 <repo>/core，找不到 tools/lib/toolchain.py，配了 android.ndk_root 也会报未配置）
+REPO_ROOT="$(cd "$CORE/../.." && pwd)"
+if [ -f "$REPO_ROOT/tools/lib/toolchain.py" ]; then
+    for _py in python3 python; do
+        if command -v "$_py" >/dev/null 2>&1; then
+            eval "$("$_py" "$REPO_ROOT/tools/lib/toolchain.py" --export 2>/dev/null || true)"
+            break
+        fi
+    done
+    unset _py
+fi
+
+# NDK：优先 ANDROID_NDK_ROOT（toolchain 的 android.ndk_root 会导出该变量）→
+# ANDROID_NDK → ANDROID_NDK_HOME。都没有就明确报错退出，**不回退写死的机器
+# 路径**（ENVCFG-1：工具链信息只在 toolchain.json / toolchain.local.json）。
+NDK_ROOT="${ANDROID_NDK_ROOT:-${ANDROID_NDK:-${ANDROID_NDK_HOME:-${NDK_ROOT:-}}}}"
+if [ -z "$NDK_ROOT" ]; then
+    echo "ERROR: 未配置 NDK 路径——设 ANDROID_NDK_ROOT，或在 toolchain.local.json 写 android.ndk_root" >&2
+    exit 2
+fi
 case "$(uname -s)" in
     Darwin) NDK_HOST_TAG=darwin-x86_64 ;;
     Linux)  NDK_HOST_TAG=linux-x86_64 ;;

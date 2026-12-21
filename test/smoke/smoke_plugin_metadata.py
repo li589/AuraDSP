@@ -33,7 +33,7 @@ import engine_artifact as EA  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()
 
 STRICT_FIELDS = ("name", "vendor", "version", "category", "bundleName",
                  "description")

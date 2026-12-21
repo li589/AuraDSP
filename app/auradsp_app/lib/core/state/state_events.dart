@@ -762,33 +762,51 @@ extension StateEvents on AppModel {
     }
   }
 
-  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
-void _onHrtfStatus(Map raw) {
-  // RV18-APP-03：回执带上传代际，过期回执（已被 clear/新上传取代）
-  // 不得改字段或提交待导入。无 gen 的旧回执按当前代际处理（兼容）。
-  final gen = raw['gen'];
-  if (gen is num && gen.toInt() != _hrtfUploadGen) return;
-  final error = raw['error'];
-  if (error is String && error.isNotEmpty) {
-    hrtfError = error;
-    if (_pendingHrtfImport != null) {
-      failPendingHrtfImport();
-    } else {
-      // 恢复路径被引擎拒绝：字段不得谎报已生效（保存文件保留，
-      // 切回本地引擎后 replay 仍可恢复）。
-      hrtfCount = 0;
-      hrtfTaps = 0;
+  /// isolate 回执里的机器码 → 本地化文案（M-17，2026-12-20）：isolate 没有文案
+  /// 上下文，只回 `hrtf_*` 码；其余 error（引擎原文）原样透出。
+  /// 返回 null = 没有错误（非字符串 / 空串）。
+  String? _hrtfErrorText(Map raw) {
+    final error = raw['error'];
+    if (error is! String || error.isEmpty) return null;
+    switch (error) {
+      case 'hrtf_local_only':
+        return l10n.spatialHrtfLocalOnly;
+      case 'hrtf_shape':
+        final detail = raw['detail'];
+        return l10n.spatialHrtfShapeError(
+            detail is String && detail.isNotEmpty ? detail : l10n.spatialHrtfError);
+      default:
+        return error;
     }
-  } else {
-    hrtfError = null;
-    final count = raw['count'];
-    if (count is num) hrtfCount = count.toInt();
-    final taps = raw['taps'];
-    if (taps is num) hrtfTaps = taps.toInt();
-    commitPendingHrtfImport();
   }
-  _notifyUi();
-}
+
+  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+  void _onHrtfStatus(Map raw) {
+    // RV18-APP-03：回执带上传代际，过期回执（已被 clear/新上传取代）
+    // 不得改字段或提交待导入。无 gen 的旧回执按当前代际处理（兼容）。
+    final gen = raw['gen'];
+    if (gen is num && gen.toInt() != _hrtfUploadGen) return;
+    final error = _hrtfErrorText(raw);
+    if (error != null) {
+      hrtfError = error;
+      if (_pendingHrtfImport != null) {
+        failPendingHrtfImport();
+      } else {
+        // 恢复路径被引擎拒绝：字段不得谎报已生效（保存文件保留，
+        // 切回本地引擎后 replay 仍可恢复）。
+        hrtfCount = 0;
+        hrtfTaps = 0;
+      }
+    } else {
+      hrtfError = null;
+      final count = raw['count'];
+      if (count is num) hrtfCount = count.toInt();
+      final taps = raw['taps'];
+      if (taps is num) hrtfTaps = taps.toInt();
+      commitPendingHrtfImport();
+    }
+    _notifyUi();
+  }
 
 void _onBackendStatus(Map raw) {
     switch (raw['evt'] as String) {
@@ -1722,7 +1740,8 @@ void _onBackendStatus(Map raw) {
       spatialMotionSpeed = (raw['spatialMotionSpeed'] as num).toDouble();
     }
     if (raw['channelsLayout'] != null) {
-      channelsLayout = (raw['channelsLayout'] as int).clamp(0, 1);
+      // 5.1.2 已移除：旧引擎回报的 layout=1 不得把 UI 拉回已下线的布局。
+      channelsLayout = 0;
     }
     if (raw['spatialHeadTrack'] != null) {
       final nextTrack = (raw['spatialHeadTrack'] as int) != 0;
@@ -2200,16 +2219,46 @@ void _onBackendStatus(Map raw) {
   /// 明确不支持这两者（haas 探针结构性失明，必测出 0ms；bass_shaping 在引擎
   /// 侧的探针名是 shelf，无此 id）。伪造「实测」比报「不可测」更危险，
   /// 现统一由 componentLatency 的 ≈ 标称态如实展示。
-  Future<void> refreshComponentLatency(String compId) async {
-    if (_probing.contains(compId)) return;
+  /// APP-12（2026-12-21）：串行队列状态。旧实现每个徽标各自起 400ms 定时器、
+  /// 模型侧只有 `_probing.contains(compId)` 去重：不同组件的 Isolate.run+FFI
+  /// 探针并发跑，同组件相撞时后发请求直接 return（徽标 `_autoAttempted` 已置位，
+  /// 那一轮自动探测就此丢失）。现在所有请求入一条队列，单一 drain 串行执行；
+  /// 同组件重复请求重排到队尾；失败按有界次数重排。
+  static const int _kLatencyProbeMaxRetries = 2;
 
+  Future<void> refreshComponentLatency(String compId) async {
+    // 同组件去重并重排到队尾（相撞的请求不丢，等当前这轮跑完一起收敛）。
+    _latencyProbeQueue.removeWhere((e) => e.compId == compId);
+    _latencyProbeQueue.add((compId: compId, attempt: 0));
+    await _drainLatencyProbeQueue();
+  }
+
+  Future<void> _drainLatencyProbeQueue() async {
+    if (_latencyProbeRunning) return;
+    _latencyProbeRunning = true;
+    try {
+      while (_latencyProbeQueue.isNotEmpty) {
+        final job = _latencyProbeQueue.removeAt(0);
+        final ok = await _runComponentLatencyProbe(job.compId);
+        if (!ok && job.attempt < _kLatencyProbeMaxRetries) {
+          // 失败重排：排到队尾再试（有界，避免引擎故障时死循环）。
+          _latencyProbeQueue.add((compId: job.compId, attempt: job.attempt + 1));
+        }
+      }
+    } finally {
+      _latencyProbeRunning = false;
+    }
+  }
+
+  /// 单次探针（队列 drain 内串行调用）；返回 false 表示失败、由队列重排。
+  Future<bool> _runComponentLatencyProbe(String compId) async {
     // 2026-10-19：haas / spatial 探针已支持，全部组件均可真实测——「三档
     // 口径」的档位 3（结构性不可测）已不存在，全部走引擎脉冲实测。
     if (!AppModel.isLatencyProbeSupported(compId) &&
         !kLatencyProbeAliases.containsKey(compId)) {
       _latencyRefreshTicks[compId] = DateTime.now().millisecondsSinceEpoch;
       _notifyUi();
-      return;
+      return true;
     }
 
     _probing.add(compId);
@@ -2278,14 +2327,15 @@ void _onBackendStatus(Map raw) {
         }
         return {'rc': 0, 'samples': total};
       });
-      _onComponentLatencyResult(
-        compId,
-        result['rc'] as int,
-        result['samples'] as int,
-      );
+      final rc = result['rc'] as int;
+      final samples = result['samples'] as int;
+      _onComponentLatencyResult(compId, rc, samples);
+      // rc!=0 或采样率未知（deviceRate<=0 时结果被丢弃）都算失败：重排重试。
+      return rc == 0 && deviceRate > 0;
     } catch (e, st) {
       swallow(e, st);
       _onComponentLatencyResult(compId, -2, 0);
+      return false;
     }
   }
 

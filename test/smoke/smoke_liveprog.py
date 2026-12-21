@@ -5,7 +5,8 @@ import ctypes, math
 # S1 迁移（2026-11-01）：路径统一走 test/engine_artifact 解析
 import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-from engine_artifact import engine_lib_path as _elp, REPO_ROOT as _RR  # noqa: E402
+# C3（2026-12-20）：缺引擎产物 → 整脚本 SKIP(rc=2)
+from engine_artifact import require_engine_lib as _elp, REPO_ROOT as _RR  # noqa: E402
 dll = ctypes.CDLL(_elp())
 dll.auradsp_create.restype = ctypes.c_void_p
 dll.auradsp_create.argtypes = [ctypes.c_float, ctypes.c_int]
@@ -153,14 +154,24 @@ spl1 = spl0;
 """
 assert set_i("channels.count", 6) == 0
 assert set_str("liveprog.code", env_script_6ch) == 0
+# 限幅器显式关掉再测：矩阵模式（channels.mode 默认 0）下 liveprog 只改写折叠后的
+# L/R，上混回 6ch 时中置按 C=0.7071*(L+R) 回填（c9e1ba62，2026-12-17），会到
+# 1.2——开着限幅器（默认开）时 FL/FR 会被压到门限以内，本步测的「环境变量
+# 感知」就被限幅搅浑。逐声道断言，不再取全声道峰值（峰值恒为中置）。
+assert set_i("limiter.enable", 0) == 0
 for _ in range(20):
     for n in range(N):
         for c in range(6):
             buf6[6*n + c] = 0.3
     dll.auradsp_process(h, buf6, out6, N)
-p6 = max(abs(out6[i]) for i in range(N * 6))
-print("8b) env variables perception in 6ch: out_peak=%.4f (expect 0.85)" % p6)
-assert abs(p6 - 0.85) < 0.01, p6
+fl6 = max(abs(out6[6*i + 0]) for i in range(N))
+fr6 = max(abs(out6[6*i + 1]) for i in range(N))
+c6 = max(abs(out6[6*i + 2]) for i in range(N))
+print("8b) env variables perception in 6ch: FL=%.4f FR=%.4f C=%.4f (expect 0.85 / 0.85 / 0.85*sqrt(2))" % (fl6, fr6, c6))
+assert abs(fl6 - 0.85) < 0.01, fl6
+assert abs(fr6 - 0.85) < 0.01, fr6
+assert abs(c6 - 0.85 * 2 ** 0.5) < 0.01, c6
+set_i("limiter.enable", 1)
 set_i("channels.count", 2)
 
 # 9) [P-039] 验证 @slider 段独立编译与滑块更新计算

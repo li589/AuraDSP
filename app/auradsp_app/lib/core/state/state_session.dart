@@ -297,11 +297,12 @@ extension StateSession on AppModel {
       setInt('channels.mode', channelsMode);
       setInt('channels.upmix_fill', channelsUpmixFill);
       setInt('channels.countMode', channelsCountMode);
-      // layout=1 需要 8ch + 离散；也保证 layout 在 count/mode 之后下发。
-      if (channelsCountMode == 1 || channelsLayout == 1) {
+      // 手动声道数必须随会话回放（layout 恒为 0，不再参与条件）。
+      if (channelsCountMode == 1) {
         setInt('channels.count', channelsCount);
       }
-      setInt(ParamId.channelsLayout, channelsLayout);
+      // 布局恒为 0；仍在 count/mode 之后下发一次，覆盖引擎侧残留的旧布局。
+      setInt(ParamId.channelsLayout, 0);
 
       // 1. 下发全量基础开关与数值
       setInt('bass.enable', bassOn ? 1 : 0);
@@ -656,6 +657,7 @@ extension StateSession on AppModel {
     final ok = PresetLibrary.saveUserPreset(preset);
     if (ok) {
       activePresetName = resolved;
+      activePresetIsFactory = false; // 落盘到用户目录，阵营恒为用户
       // 保存即锚定（决策 #3）：当前状态 = 该预设内容，脏标记归零。
       appliedPresetFingerprint = PresetLibrary.fingerprintOf(this);
       presetDirty = false;
@@ -680,10 +682,12 @@ extension StateSession on AppModel {
   }
 
   /// 删除预设成功后清除其活跃身份/锚点；否则会话继续持久化一个已不存在
-  /// 的名字，面板也失去「当前应用」语义。
+  /// 的名字，面板也失去「当前应用」语义。身份按（名字+阵营）：删的是用户
+  /// 预设，活跃的是同名出厂预设时不清（阵营未知的旧会话维持原行为）。
   void forgetActivePresetIf(String name) {
-    if (activePresetName != name) return;
+    if (activePresetName != name || activePresetIsFactory == true) return;
     activePresetName = null;
+    activePresetIsFactory = null;
     appliedPresetFingerprint = PresetLibrary.fingerprintOf(this);
     presetDirty = false;
     presetPartiallyApplied = false;

@@ -58,6 +58,7 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 - 建议：以 `!= 0` 门控、时长 abs()、yaw 带符号；补负速测试。
 
 ### RV18-APP-07 经典模式频带权重编辑入口被删，零权重不可见不可修
+**【2026-12-21 复核已完成】** 批 E18 已删孤儿 comp_band_editor / compEffectiveRatio。
 - 位置：`lib/features/effects/comp_card.dart:179-231`；`effects_page.dart`（comp_band_editor 成孤儿）
 - 证据：compGains 仍是真实引擎参数，但 lib 无 UI 调用 setCompGain（仅 param_schema setter）；全零警告/恢复按钮与对应测试一并删除，l10n 键成死键。出厂预设 All Effects Off 的 gain1..7 全 0，从该预设单独开压缩器经典模式静默无衰减。
 - 建议：恢复权重编辑或零权重警告+恢复；或经典模式规范化权重并明示；删孤儿文件/死键。
@@ -86,32 +87,32 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 
 ## 低
 
-- **RV18-APP-12** 延迟徽标自动探针并发启动且部分状态永不重试：`lib/ui/widgets.dart:796-845`，每徽标独立 400ms 触发，绕开模型串行队列；probing 相撞/measured 变假/onRefresh 变非空不重排。建议收敛模型侧串行队列。
-- **RV18-APP-13** 新增控件绕过 44dp 与选中语义：`comp_card.dart:84-110,243-252,382-410,546-575`、`dyneq_card.dart:121-175` 裸用 SegmentedButton/ChoiceChip/InkWell，solo/mute/方向选中态读屏不可感知。建议套 AuraTouchTarget 并补 Semantics。
-- **RV18-APP-14** comp 声道路由行日语窄屏溢出：`comp_card.dart:375-410` 标题无 Flexible+Spacer+SegmentedButton，ja 合计超 360dp 卡内宽；模式行大字号、dyneq 页签 ja+1.6 字号同理。建议 Flexible+ellipsis 或 LabeledChoiceRow。
-- **RV18-APP-15** dyneq 图表点选只看 x 距离、节点与曲线不重合：`dyneq_card.dart:542-575,821`，架型节点悬在曲线上方、关闭时节点仍在 gain 处。建议节点取曲线值或去图表点选。
+- **RV18-APP-12** 延迟徽标自动探针并发启动且部分状态永不重试：`lib/ui/widgets.dart:796-845`，每徽标独立 400ms 触发，绕开模型串行队列；probing 相撞/measured 变假/onRefresh 变非空不重排。建议收敛模型侧串行队列。 **【2026-12-21 复核已完成 · 批 E6 模型侧串行队列 + 徽标相撞/失败重排】**
+- **RV18-APP-13** 新增控件绕过 44dp 与选中语义：`comp_card.dart:84-110,243-252,382-410,546-575`、`dyneq_card.dart:121-175` 裸用 SegmentedButton/ChoiceChip/InkWell，solo/mute/方向选中态读屏不可感知。建议套 AuraTouchTarget 并补 Semantics。 **【2026-12-21 复核已完成 · 批 E7 AuraTouchTarget + Semantics(selected)】**
+- **RV18-APP-14** comp 声道路由行日语窄屏溢出：`comp_card.dart:375-410` 标题无 Flexible+Spacer+SegmentedButton，ja 合计超 360dp 卡内宽；模式行大字号、dyneq 页签 ja+1.6 字号同理。建议 Flexible+ellipsis 或 LabeledChoiceRow。 **【2026-12-21 复核已完成 · 批 E8 标题 Flexible + ellipsis】**
+- **RV18-APP-15** dyneq 图表点选只看 x 距离、节点与曲线不重合：`dyneq_card.dart:542-575,821`，架型节点悬在曲线上方、关闭时节点仍在 gain 处。建议节点取曲线值或去图表点选。 **【2026-12-21 复核已完成 · 批 E9 二维命中（节点画在 (freq, gain)）】**
 - **RV18-APP-16** HRIR 移除按钮未受 busy 门控：`spatial_card.dart:152-162`，导入中清除会被导入完成复活。建议同门控或代次校验。
-- **RV18-APP-17** 输入增益旋钮删可见复位后只剩双击：`input_card.dart:140-205`，键盘/读屏无复位路径。建议恢复复位钮或 Semantics 自定义动作。
+- **RV18-APP-17** 输入增益旋钮删可见复位后只剩双击：`input_card.dart:140-205`，键盘/读屏无复位路径。建议恢复复位钮或 Semantics 自定义动作。 **【2026-12-21 复核已完成 · 批 E9 输入增益可见复位钮（双击保留）】**
 - **RV18-APP-18** comp 选中段折叠高级区后不可见、曲线静默换口径：`comp_card.dart:20,115-119,145-162`，曲线按选中（甚至 mute）段绘制无段号。建议标注段号或折叠回落宽带。
 - **RV18-APP-19** comp 输出增益与自动补偿拆开且不在卡末：`comp_card.dart:138-141,164-172`，与 M-23 同类新违例。建议合并 OutputGainFrame 置卡末或登记例外。
-- **RV18-APP-20** 声场图标题无截断、矩阵文案矛盾：`spatial_stage_view.dart:147-158,270-282,420-422`，title 无 maxWidth 被裁；矩阵写 FL/FR only 与卡提示不一致；C 源染环绕色。
-- **RV18-APP-21** 头部端口外部变更覆盖正在编辑内容：`spatial_card.dart:409-421`，didUpdateWidget 无条件写 controller 不查焦点，无效输入失焦静默回滚。建议聚焦跳过同步、无效给提示。
-- **RV18-APP-22** HRIR 解析残余：`hrtf_profile.dart:68,83-86,143-151,272-290`，symlink 逃逸、manifest 全量读无上限、name 类型裸 TypeError、右声道更长静默截断、零帧接受、rate/NaN 不校验。建议逐项封口。
+- **RV18-APP-20** 声场图标题无截断、矩阵文案矛盾：`spatial_stage_view.dart:147-158,270-282,420-422`，title 无 maxWidth 被裁；矩阵写 FL/FR only 与卡提示不一致；C 源染环绕色。 **【2026-12-21 复核已完成 · 批 E8 标题 maxWidth/ellipsis、矩阵文案对齐、C 源独立色】**
+- **RV18-APP-21** 头部端口外部变更覆盖正在编辑内容：`spatial_card.dart:409-421`，didUpdateWidget 无条件写 controller 不查焦点，无效输入失焦静默回滚。建议聚焦跳过同步、无效给提示。 **【2026-12-21 复核已完成 · 批 E10 聚焦时跳过端口同步 + 无效输入提示】**
+- **RV18-APP-22** HRIR 解析残余：`hrtf_profile.dart:68,83-86,143-151,272-290`，symlink 逃逸、manifest 全量读无上限、name 类型裸 TypeError、右声道更长静默截断、零帧接受、rate/NaN 不校验。建议逐项封口。 **【2026-12-21 复核已完成 · 批 D12 symlink/根内校验、NaN/采样率/name 兜底】**
 - **RV18-APP-23** 关闭 autoRestore 后会话仍被 autosave/dispose 写回：`state_session.dart:181-219,716-730`、`state.dart:2508-2517`，clear 形同虚设。建议统一 gate 或改文案口径。
 - **RV18-APP-24** ResourceLibrary fallback 全候选目录当只读源扫描：`resource_library.dart:409-428`、`resource_locator.dart:21-68`，同物理目录重复条目、用户目录被锁。建议只取首个未登记候选、canonical 去重。
-- **RV18-APP-25** 预设身份扫描可误删/覆盖非预设 JSON：`presets.dart:234-248,454-475`，只按顶层 name 匹配，delete 删全部匹配、save 覆盖第一个。建议要求 preset 形态/schema。
-- **RV18-APP-26** 预设 apply 坏值实际部分应用：`presets.dart:578-760`，节级 catch 前已应用不回滚，与「整节跳过」注释不符。建议整节先校验或改提示。
-- **RV18-APP-27** session layout 一致性与 quarantine 失败路径：`session_memory.dart:168-196,226-228`，layout=1 不校验 count/mode；隔离 rename 失败被吞后默认 save 可覆盖未来版本原件。建议归一+失败抑制 save。
-- **RV18-APP-28** MilkDrop 内置引用可越根且同名分类被历史预设劫持：`milkdrop_preset.dart:370-435`，`builtin:../` 不拒绝；任意分类同名 cosmic_warp 被解析到内置。建议规范化校验在根内、历史迁移只限裸 id。
-- **RV18-APP-29** Android 模式探测并发乱序回写：`settings_audio_tab.dart:552-612`、`state_audio_android.dart:957-968`，无代际守卫。建议代际号只采纳最新。
-- **RV18-APP-30** 频响声道下拉触摸高退化约 28dp：`chain_spectrum_analyzer.dart:1505-1610`，isDense 无 touchTargetAtLeast，VB 标签只剩 Tooltip。建议 minHeight 抬升+可见标签。
+- **RV18-APP-25** 预设身份扫描可误删/覆盖非预设 JSON：`presets.dart:234-248,454-475`，只按顶层 name 匹配，delete 删全部匹配、save 覆盖第一个。建议要求 preset 形态/schema。 **【2026-12-21 复核已完成 · 批 D9 预设形态判定（name + 非空 params）】**
+- **RV18-APP-26** 预设 apply 坏值实际部分应用：`presets.dart:578-760`，节级 catch 前已应用不回滚，与「整节跳过」注释不符。建议整节先校验或改提示。 **【2026-12-21 复核已完成 · 批 D10 节级失败回滚（含标量 Q 同步）】**
+- **RV18-APP-27** session layout 一致性与 quarantine 失败路径：`session_memory.dart:168-196,226-228`，layout=1 不校验 count/mode；隔离 rename 失败被吞后默认 save 可覆盖未来版本原件。建议归一+失败抑制 save。 **【2026-12-21 复核已完成 · 批 D11 会话隔离失败时抑制启动默认保存】**
+- **RV18-APP-28** MilkDrop 内置引用可越根且同名分类被历史预设劫持：`milkdrop_preset.dart:370-435`，`builtin:../` 不拒绝；任意分类同名 cosmic_warp 被解析到内置。建议规范化校验在根内、历史迁移只限裸 id。 **【2026-12-21 复核已完成 · 批 D18（越根部分）：`builtin:` 越根引用不解析；同名劫持迁移语义另列裁定】**
+- **RV18-APP-29** Android 模式探测并发乱序回写：`settings_audio_tab.dart:552-612`、`state_audio_android.dart:957-968`，无代际守卫。建议代际号只采纳最新。 **【2026-12-21 复核已完成 · 批 D14 Android 模式探测代际守卫】**
+- **RV18-APP-30** 频响声道下拉触摸高退化约 28dp：`chain_spectrum_analyzer.dart:1505-1610`，isDense 无 touchTargetAtLeast，VB 标签只剩 Tooltip。建议 minHeight 抬升+可见标签。 **【2026-12-21 复核已完成 · 批 E8 下拉容器触屏最小高度】**
 - **RV18-APP-31** EqualizerAPO 开关触屏图标贴顶错位：`equalizer_apo_dialog.dart:155-179`，容器撑 44dp 后 Row 贴顶。建议恢复 alignment center。
-- **RV18-APP-32** ASIO 重新检测无条件提示已重发：`hardware_io_asio.dart:285-318`，模型 void 且可能提前返回。建议返回派发结果按实提示。
-- **RV18-APP-33** 页面滚动录制漏记回顶部且共用 key：`lib/ui/chrome.dart:163-180`，offset 0 不记录、所有 PageScaffold 同 key page.scroll。建议记录 0 并纳页面标识。
-- **RV18-APP-34** Windows runner 环境变量超长未校验：`windows/runner/main.cpp:24-36`，≥128 时缓冲未定义仍构造 wstring；非法互斥名静默绕过单实例。建议长度+字符集校验、CreateMutex 失败显式处理。
+- **RV18-APP-32** ASIO 重新检测无条件提示已重发：`hardware_io_asio.dart:285-318`，模型 void 且可能提前返回。建议返回派发结果按实提示。 **【2026-12-21 复核已完成 · 批 E10 recheckAsioVirtualChannels 返回是否派发，UI 按实提示】**
+- **RV18-APP-33** 页面滚动录制漏记回顶部且共用 key：`lib/ui/chrome.dart:163-180`，offset 0 不记录、所有 PageScaffold 同 key page.scroll。建议记录 0 并纳页面标识。 **【2026-12-21 复核已完成 · 批 E11 滚动录制 key 含 pageId、offset 0 也记录】**
+- **RV18-APP-34** Windows runner 环境变量超长未校验：`windows/runner/main.cpp:24-36`，≥128 时缓冲未定义仍构造 wstring；非法互斥名静默绕过单实例。建议长度+字符集校验、CreateMutex 失败显式处理。 **【2026-12-21 复核已完成 · 批 D19 runner 标记长度/字符集校验 + CreateMutexW 失败显式处理】**
 - **RV18-APP-35** 测试假绿/覆盖删除一组：Android MB 门控测试断言恒真（comp_card_test.dart:53-65）；SES-4 chainOrder 规范化用例被删（config_and_presets_test）；出厂预设 repro 自引用（zz_gen_factory_presets.dart:534,547,591）；ASIO bandpack 只数个数（asio_params_payload_size_test.dart:113-115）；param_contract 对 56 段参数整组过滤、setter→引擎 id 无覆盖（param_contract_test.dart:300,1220,1226,1608）。
 - **RV18-APP-36** l10n 新增 11 死键含口径错误文案：compChannelMode、compQuickHintMultiband（称 knee 全局与现状矛盾）等零引用，全仓未使用键 104 个无门禁。建议删/接线并加未使用键断言。
-- **RV18-APP-37** 卫生项：compEffectiveRatio 与 comp_band_editor.dart 孤儿；spatialStageWrapDeg 对 Infinity 无限循环；_compBandPack 不查 finite；viz_hub grCompBands 每帧新 List 恒通知重建；clearHrtfProfile 删文件失败静默吞、resetConfig 不清 HRIR 资源；HeadTracker recenter 后旧 pending pose 仍派发、改端口清 offset 跳变、只绑 loopback 文案未说明。
+- **RV18-APP-37** 卫生项：compEffectiveRatio 与 comp_band_editor.dart 孤儿；spatialStageWrapDeg 对 Infinity 无限循环；_compBandPack 不查 finite；viz_hub grCompBands 每帧新 List 恒通知重建；clearHrtfProfile 删文件失败静默吞、resetConfig 不清 HRIR 资源；HeadTracker recenter 后旧 pending pose 仍派发、改端口清 offset 跳变、只绑 loopback 文案未说明。 **【2026-12-21 复核已完成 · 批 D17 合集（七项卫生点）】**
 
 ## 覆盖说明
 

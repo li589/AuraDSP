@@ -32,6 +32,9 @@ static_assert(sizeof(kSpatDeg) / sizeof(kSpatDeg[0]) <=
               "stereo speaker table must fit handle state");
 
 static inline float spat_read_delay(const float* ring, int pos, float delay) {
+    /* RV18-ENG-22（2026-12-21）：delay 非有限 / 越界时 (int) 转换是 UB、下标
+     * 越界。正常来源 spatial_itd_samples 已钳在 [0, len-1]；这里兜底。 */
+    delay = spat_clampf(delay, 0.0f, (float)(kItdLen - 1));
     const int di = (int)delay;
     const float frac = delay - (float)di;
     int i0 = pos - di;
