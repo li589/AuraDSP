@@ -324,5 +324,44 @@ void main() {
       expect(byName['a']!.isBuiltin, isTrue);
       expect(byName['b']!.isBuiltin, isFalse);
     });
+
+    test('RV22-APP-38 子目录后落盘文件不被负缓存粘住', () async {
+      Directory(join(tmp.path, '07_particles')).createSync(recursive: true);
+      const ref = 'builtin:01_cosmic/late_arrival.milk';
+      // 首次解析：当前分类尚无此文件，负结果进缓存。
+      expect(
+        MilkdropPreset.resolveFilePath(ref),
+        join(tmp.path, '01_cosmic/late_arrival.milk'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // 文件后落盘到分类子目录：只更新子目录 mtime，根 mtime 不变。
+      final landed = File(join(tmp.path, '07_particles/late_arrival.milk'))
+        ..createSync(recursive: true);
+      expect(
+        MilkdropPreset.resolveFilePath(ref),
+        landed.path,
+        reason: '子目录变化必须使解析缓存失效',
+      );
+    });
+
+    test('RV22-APP-38 换根清 metadataCache，旧根对象不串根', () {
+      const ref = 'builtin:07_particles/串根探针.milk';
+      MilkdropPreset.remember(
+        const MilkdropPreset(name: 'OldRootName', filePath: ref),
+      );
+      expect(MilkdropPreset.lightweight(ref).name, 'OldRootName');
+      final other = Directory.systemTemp.createTempSync('pm_ref_other');
+      addTearDown(() {
+        try {
+          other.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      MilkdropPreset.builtinDir = other.path;
+      expect(
+        MilkdropPreset.lightweight(ref).name,
+        isNot('OldRootName'),
+        reason: 'builtinDir setter 必须同步清 _metadataCache',
+      );
+    });
   });
 }
