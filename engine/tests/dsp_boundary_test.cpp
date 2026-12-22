@@ -1186,46 +1186,46 @@ void test_compressor() {
     identity->p.comp_knee.store(6.0f, std::memory_order_relaxed);
     identity->p.comp_mix.store(0.6f, std::memory_order_relaxed);
     apply_comp(identity.get());
-    bool identityPreserved = identity->jdsp.compActive[0] != nullptr;
+    bool identityPreserved = identity->jdsp.compActive[0][0] != nullptr;
     for (int i = 0; i < 7; ++i) {
         identityPreserved = identityPreserved &&
-            identity->jdsp.compActive[0]->freq2[i + 1] == expectedFreqs[i] &&
-            std::fabs(identity->jdsp.compActive[0]->gains2[i + 1] - identityGains[i]) < 1e-6;
+            identity->jdsp.compActive[0][0]->freq2[i + 1] == expectedFreqs[i] &&
+            std::fabs(identity->jdsp.compActive[0][0]->gains2[i + 1] - identityGains[i]) < 1e-6;
     }
     Check(identityPreserved,
           "compressor frequency clamping must not reorder band gains");
-    Check(identity->jdsp.compActive[0]->kneeDb == 6.0f,
+    Check(identity->jdsp.compActive[0][0]->kneeDb == 6.0f,
           "compressor commit must publish kneeDb");
-    Check(std::fabs(identity->jdsp.compActive[0]->mix - 0.6f) < 1e-6f,
+    Check(std::fabs(identity->jdsp.compActive[0][0]->mix - 0.6f) < 1e-6f,
           "compressor commit must publish mix");
     identity->p.comp_attack.store(0.001f, std::memory_order_relaxed);
     identity->p.comp_release.store(0.5f, std::memory_order_relaxed);
     apply_comp(identity.get());
-    Check(std::fabs(identity->jdsp.compActive[0]->attackT - 0.001f) < 1e-6f &&
-          std::fabs(identity->jdsp.compActive[0]->releaseT - 0.5f) < 1e-6f,
+    Check(std::fabs(identity->jdsp.compActive[0][0]->attackT - 0.001f) < 1e-6f &&
+          std::fabs(identity->jdsp.compActive[0][0]->releaseT - 0.5f) < 1e-6f,
           "compressor commit must publish attack/release times");
-    Check(identity->jdsp.compActive[0]->attack_fac >
-          identity->jdsp.compActive[0]->release_fac,
+    Check(identity->jdsp.compActive[0][0]->attack_fac >
+          identity->jdsp.compActive[0][0]->release_fac,
           "shorter attack must produce a larger smoothing coefficient");
     identity->p.comp_sc_hpf.store(120.0f, std::memory_order_relaxed);
     apply_comp(identity.get());
-    Check(std::fabs(identity->jdsp.compActive[0]->scHpf - 120.0f) < 1e-6f,
+    Check(std::fabs(identity->jdsp.compActive[0][0]->scHpf - 120.0f) < 1e-6f,
           "compressor commit must publish sidechain HPF");
     identity->p.comp_mb_enable.store(1);
     identity->p.comp_band_thr[0].store(-48.0f);
     identity->p.comp_band_ratio[0].store(20.0f);
     identity->p.comp_band_enable[0].store(1);
     apply_comp(identity.get());
-    Check(identity->jdsp.compActive[0]->mbEnabled == 1 &&
-          std::fabs(identity->jdsp.compActive[0]->bands[0].thresholdDb + 48.0f) < 1e-6f,
+    Check(identity->jdsp.compActive[0][0]->mbEnabled == 1 &&
+          std::fabs(identity->jdsp.compActive[0][0]->bands[0].thresholdDb + 48.0f) < 1e-6f,
           "compressor commit must publish MB enable and band threshold");
-    Check(identity->jdsp.compActive[0]->bands[0].enable == 1,
+    Check(identity->jdsp.compActive[0][0]->bands[0].enable == 1,
           "MB band must be enabled by default");
-    Check(CompressorBandIndex(identity->jdsp.compActive[0], 1) == 0,
+    Check(CompressorBandIndex(identity->jdsp.compActive[0][0], 1) == 0,
           "MB detector bin 1 must map to band 0");
-    Check(identity->jdsp.compActive[0]->bandAnySolo == 0,
+    Check(identity->jdsp.compActive[0][0]->bandAnySolo == 0,
           "MB default must have no solo band");
-    Check(std::fabs(CompressorDetectorGainDb(identity->jdsp.compActive[0], 1, -6.0f)) > 0.0f,
+    Check(std::fabs(CompressorDetectorGainDb(identity->jdsp.compActive[0][0], 1, -6.0f)) > 0.0f,
           "MB active band must compress at 100Hz detector");
     JamesDSPFree(&identity->jdsp);
     JamesDSPGlobalMemoryDeallocation();
@@ -1568,19 +1568,19 @@ void test_compressor_commit_retry() {
 
     FFTCompander* before[AURA_COMP_CHANNELS];
     for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch)
-        before[ch] = h->jdsp.compActive[ch];
+        before[ch] = h->jdsp.compActive[0][ch];
 
     // Deterministic -4 after seven channels publish: no timing race and no production hook.
-    h->jdsp.compActive[AURA_COMP_CHANNELS - 1] = nullptr;
+    h->jdsp.compActive[0][AURA_COMP_CHANNELS - 1] = nullptr;
     apply_comp(h.get());
     bool published = true;
     for (int ch = 0; ch < AURA_COMP_CHANNELS - 1; ++ch) {
-        published = published && h->jdsp.compActive[ch] != before[ch] &&
-                    h->jdsp.compActive[ch]->thresholdDb == -12.0f &&
-                    h->jdsp.compActive[ch]->ratio == 8.0f;
+        published = published && h->jdsp.compActive[0][ch] != before[ch] &&
+                    h->jdsp.compActive[0][ch]->thresholdDb == -12.0f &&
+                    h->jdsp.compActive[0][ch]->ratio == 8.0f;
     }
     Check(published, "failed commit must retain channels already published");
-    Check(h->jdsp.compActive[AURA_COMP_CHANNELS - 1] == nullptr,
+    Check(h->jdsp.compActive[0][AURA_COMP_CHANNELS - 1] == nullptr,
           "failure point must remain unpublished");
     Check(h->jdsp.compEnabled == 0,
           "failed commit must not newly enable the compressor");
@@ -1598,14 +1598,14 @@ void test_compressor_commit_retry() {
         input[i] = 0.1f * std::sin(2.0f * 3.14159265358979f * 1000.0f * i / 48000.0f);
     bool bypassFinite = true;
     for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
-        CompressorProcessChannel(&h->jdsp, ch, input, output, 64,
+        CompressorProcessChannel(&h->jdsp, 0, ch, input, output, 64,
                                  h->jdsp.compEnabled);
         for (int i = 0; i < 64; ++i)
             bypassFinite = bypassFinite && std::isfinite(output[i]) && output[i] == input[i];
     }
     Check(bypassFinite, "disabled compressor must bypass with finite output after failure");
 
-    h->jdsp.compActive[AURA_COMP_CHANNELS - 1] = before[AURA_COMP_CHANNELS - 1];
+    h->jdsp.compActive[0][AURA_COMP_CHANNELS - 1] = before[AURA_COMP_CHANNELS - 1];
     h->p.comp_threshold.store(-6.0f, std::memory_order_relaxed);
     h->p.comp_ratio.store(2.0f, std::memory_order_relaxed);
     apply_comp(h.get());
@@ -1613,15 +1613,20 @@ void test_compressor_commit_retry() {
           "retry must enable the compressor only after all channels publish");
     bool converged = true;
     for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
-        converged = converged && h->jdsp.compActive[ch] != nullptr &&
-                    h->jdsp.compActive[ch]->thresholdDb == -6.0f &&
-                    h->jdsp.compActive[ch]->ratio == 2.0f;
+        converged = converged && h->jdsp.compActive[0][ch] != nullptr &&
+                    h->jdsp.compActive[0][ch]->thresholdDb == -6.0f &&
+                    h->jdsp.compActive[0][ch]->ratio == 2.0f;
+#if AURA_COMP_DUAL_TABLE
+        /* 48k 同率短路：设备集别名工作集同槽。 */
+        converged = converged &&
+                    h->jdsp.compActive[1][ch] == h->jdsp.compActive[0][ch];
+#endif
     }
     Check(converged, "retry must converge already-published and pending channels");
 
     bool processedFinite = true;
     for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
-        CompressorProcessChannel(&h->jdsp, ch, input, output, 64, 1);
+        CompressorProcessChannel(&h->jdsp, 0, ch, input, output, 64, 1);
         for (float sample : output)
             processedFinite = processedFinite && std::isfinite(sample);
     }
@@ -2177,22 +2182,22 @@ int RunBatchFGuards() {
         if (JamesDSPInit(&h->jdsp, 64, 48000.0f) == 1) {
             const double freqs[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
             const double gains[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-            FFTCompander* before = h->jdsp.compActive[0];
+            FFTCompander* before = h->jdsp.compActive[0][0];
             const float before_thr = before->thresholdDb;
-            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, (float)NAN, 4.0f,
+            Check(CompressorCommit(&h->jdsp, 0, 48000.0f, 1, 3, (float)NAN, 4.0f,
                                    0.0f, 1.0f, 0.14f, 0.14f, 0.0f, 0, nullptr, 0,
                                    freqs, gains, 1, 1) == -1,
                   "L-4 NaN threshold rejected");
-            Check(h->jdsp.compActive[0] == before &&
-                      h->jdsp.compActive[0]->thresholdDb == before_thr,
+            Check(h->jdsp.compActive[0][0] == before &&
+                      h->jdsp.compActive[0][0]->thresholdDb == before_thr,
                   "L-4 rejected commit leaves the active snapshot untouched");
-            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
+            Check(CompressorCommit(&h->jdsp, 0, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
                                    1.0f, 0.14f, 0.14f, (float)NAN, 0, nullptr, 0,
                                    freqs, gains, 1, 1) == -1,
                   "L-4 NaN sidechain HPF rejected");
             double nan_freqs[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
             nan_freqs[3] = (double)NAN;
-            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
+            Check(CompressorCommit(&h->jdsp, 0, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
                                    1.0f, 0.14f, 0.14f, 0.0f, 0, nullptr, 0,
                                    nan_freqs, gains, 1, 1) == -1,
                   "L-4 NaN band frequency rejected");
@@ -2212,12 +2217,12 @@ int RunBatchFGuards() {
             }
             bands[0].attackT = (float)NAN;
             bands[0].releaseT = (float)NAN;
-            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
+            Check(CompressorCommit(&h->jdsp, 0, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
                                    1.0f, 0.05f, 0.07f, 0.0f, 0, bands, 0,
                                    freqs, gains, 1, 1) == 1,
                   "L-4 band NaN times fall back to macro params");
-            if (h->jdsp.compActive[0]) {
-                const CompBandParams& b0 = h->jdsp.compActive[0]->bands[0];
+            if (h->jdsp.compActive[0][0]) {
+                const CompBandParams& b0 = h->jdsp.compActive[0][0]->bands[0];
                 Check(b0.attackT == 0.05f && b0.releaseT == 0.07f,
                       "L-4 band fallback uses the macro attack/release");
                 Check(std::isfinite(b0.attackFac) && std::isfinite(b0.releaseFac),

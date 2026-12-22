@@ -1023,9 +1023,13 @@ void apply_comp(auradsp_handle h) {
          * 立体声链（工作率）。 */
         const bool multichannel_comp =
             comp_runs_device_rate(h, binaural_fold);
-        const float table_fs = multichannel_comp
-            ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
-            : (float)h->jdsp.fs;
+        /* [ENG-02 双表 P-123] 两率集恒双建：工作率集 @jdsp.fs（立体声
+         * 链 ASRC 域）+ 设备率集 @sample_rate（离散 MC 直跑域），RT
+         * 按路由选集，粘滞翻转当块即对率，不再等 drain 重建。当前
+         * 消费集先提交（失败时先保可闻路径）。同率短路单提交+别名。 */
+        const float rate_fs[2] = {
+            (float)h->jdsp.fs,
+            (h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f};
         CompBandParams bands[7];
         for (int b = 0; b < 7; ++b) {
             bands[b].thresholdDb = h->p.comp_band_thr[b].load(std::memory_order_relaxed);
@@ -1039,24 +1043,50 @@ void apply_comp(auradsp_handle h) {
             bands[b].attackFac = 0.0f;
             bands[b].releaseFac = 0.0f;
         }
-        char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled ||
-                            h->jdsp.compTableFs != table_fs;
-        const int commitResult = CompressorCommit(&h->jdsp, table_fs,
-                         h->p.comp_granularity.load(std::memory_order_relaxed),
-                         h->p.comp_tfresolution.load(std::memory_order_relaxed),
-                         h->p.comp_threshold.load(std::memory_order_relaxed),
-                         h->p.comp_ratio.load(std::memory_order_relaxed),
-                         h->p.comp_knee.load(std::memory_order_relaxed),
-                         h->p.comp_mix.load(std::memory_order_relaxed),
-                         h->p.comp_attack.load(std::memory_order_relaxed),
-                         h->p.comp_release.load(std::memory_order_relaxed),
-                         h->p.comp_sc_hpf.load(std::memory_order_relaxed),
-                         (unsigned char)h->p.comp_mb_enable.load(std::memory_order_relaxed), bands,
-                         forceRefresh, freqs, gains, 1, 1);
+        /* 标量参数先 hoist：双提交读同一代参数。 */
+        const int granularity = h->p.comp_granularity.load(std::memory_order_relaxed);
+        const int tfresolution = h->p.comp_tfresolution.load(std::memory_order_relaxed);
+        const float threshold = h->p.comp_threshold.load(std::memory_order_relaxed);
+        const float ratio = h->p.comp_ratio.load(std::memory_order_relaxed);
+        const float knee = h->p.comp_knee.load(std::memory_order_relaxed);
+        const float mix = h->p.comp_mix.load(std::memory_order_relaxed);
+        const float attack = h->p.comp_attack.load(std::memory_order_relaxed);
+        const float release = h->p.comp_release.load(std::memory_order_relaxed);
+        const float sc_hpf = h->p.comp_sc_hpf.load(std::memory_order_relaxed);
+        const unsigned char mb_enable =
+            (unsigned char)h->p.comp_mb_enable.load(std::memory_order_relaxed);
+        auto commit_set = [&](int rateIdx, float fs) {
+            const char force = h->jdsp.compForceRefresh ||
+                               !h->jdsp.compEnabled ||
+                               h->jdsp.compTableFs[rateIdx] != fs;
+            const int rc = CompressorCommit(
+                &h->jdsp, rateIdx, fs, granularity, tfresolution,
+                threshold, ratio, knee, mix, attack, release, sc_hpf,
+                mb_enable, bands, force, freqs, gains, 1, 1);
+            if (rc == 1) h->jdsp.compTableFs[rateIdx] = fs;
+            return rc;
+        };
+        int commitResult;
+#if AURA_COMP_DUAL_TABLE
+        if (rate_fs[0] == rate_fs[1]) {
+            commitResult = commit_set(0, rate_fs[0]);
+            if (commitResult == 1) {
+                CompressorAliasDeviceSet(&h->jdsp);
+                h->jdsp.compTableFs[1] = rate_fs[1];
+            }
+        } else {
+            const int cur = multichannel_comp ? 1 : 0;
+            commitResult = commit_set(cur, rate_fs[cur]);
+            if (commitResult == 1) commitResult = commit_set(1 - cur, rate_fs[1 - cur]);
+        }
+#else
+        /* 单表回滚：按当前消费率建表（旧行为），表率记两格同值。 */
+        commitResult = commit_set(0, rate_fs[multichannel_comp ? 1 : 0]);
+        if (commitResult == 1) h->jdsp.compTableFs[1] = h->jdsp.compTableFs[0];
+#endif
         if (commitResult == 1) {
             h->jdsp.compForceRefresh = 0;
             h->jdsp.compEnabled = 1;
-            h->jdsp.compTableFs = table_fs;
         } else {
             /* P-069：提交逐声道立即发布，失败时先前声道可能已换入新快照，
              * 后续声道仍为旧快照；保留刷新请求，绝不在失败时新启用压限器。 */
@@ -1074,28 +1104,11 @@ void drain_latch_reconfigure(auradsp_handle h) {
     if (h->latch_reconfig_req.load(std::memory_order_acquire) == 0) return;
     h->latch_reconfig_req.store(0, std::memory_order_release);
     if (!h->open.load(std::memory_order_acquire)) return;
-    /* 流级粘滞翻转：混响归属（vendor <-> MC FDN）与 comp 消费路径率都可能
-     * 改变——重取 vendor 混响启停、按新路径率重建 comp 表并重算延迟。
-     * 仅在控制安全入口执行（避免在 RT 内 malloc/重建表）。
-     * [RV22-ENG-02 登记 2026-12-22] 路径率仅最终一致：RT 翻转后立即走
-     * 离散链在设备率消费 comp，频段表要等本 drain（set/get_param、延迟
-     * 查询、viz_read）才按设备率重建；纯 process 宿主可无限期错率。
-     * 不在 RT 块首硬改的理由：apply_comp→CompressorCommit 含选槽/状态
-     * 拷贝的自旋+yield+sleep 等待（500ms 墙钟上界）与逐声道
-     * FFTCompanderInit 的 malloc/free 全量建表，apply_reverb 含
-     * Reverb_SetParam 重建——全违反 RT 零分配/零锁/零系统调用铁律；
-     * 预置双表须扩 comp 槽（现 8 活动+1 影子，每槽 ~1.5MB）并改
-     * legacy 槽退休/发布不变量，属设计项。现行宿主均有控制泵收敛
-     * （APO worker 50ms viz_read、App viz/参数泵），错率窗口以泵周期
-     * 为界；建议方案见审查登记（双表预置或宿主契约明示泵义务）。
-     * [RV22-ENG-03 登记 2026-12-22] 粘滞无流边界清零：清零只挂拓扑
-     * 重置（reset_channel_state[_rt]），同几何真多声道→纯立体声后
-     * upmix_fill 静默失效。引擎无 setSampleRate/流启停 API（采样率
-     * create 时定、state 无外部迁移入口），现成信号只有静音门控
-     * （2s 静音+尾音衰减）；以静音时长清粘滞无法区分曲目切换与
-     * 暂停续播同内容，后者会在对白段误回矩阵、环绕再现时二次翻转，
-     * 正是粘滞要避免的可闻链切换——阈值属产品选择，登记待裁定
-     * （或新增显式流边界 API 由宿主在切流时调用）。 */
+    /* [ENG-02/03 收口 2026-12-22] 粘滞翻转/流边界后 drain 只收敛
+     * reverb 归属与延迟：comp 双表预置（P-123）使表率翻转当块即对，
+     * 不再靠 drain 重建；流边界清粘滞由 auradsp_stream_boundary
+     * 请求位在 RT 块首消费（同几何切歌/切源恢复上混），几何变化
+     * 由拓扑重置兜底。reverb/延迟零窗口化明确不做（设计 §5）。 */
     apply_reverb(h);
     if (h->p.comp_enable.load(std::memory_order_relaxed)) apply_comp(h);
     compute_latency(h, &h->latency_ms);
@@ -1530,14 +1543,14 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
             for (int c = 0; c < ch; ++c) {
                 if (mask & (1u << c)) {
                     for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
-                    CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
+                    CompressorProcessChannel(&h->jdsp, AURA_COMP_DEVICE_RATE_IDX, c, scratch, scratch, (size_t)frames, 1);
                     for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
                 }
             }
         } else {
             auto processMono = [&](int c) {
                 for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
-                CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
+                CompressorProcessChannel(&h->jdsp, AURA_COMP_DEVICE_RATE_IDX, c, scratch, scratch, (size_t)frames, 1);
                 for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
             };
             for (int p = 0; p < 4; ++p) {
@@ -1553,7 +1566,7 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
                         scratch[i] = dst[i * ch + p0];
                         right[i] = dst[i * ch + p0 + 1];
                     }
-                    CompressorProcessChannelPair(&h->jdsp, p0, p0 + 1,
+                    CompressorProcessChannelPair(&h->jdsp, AURA_COMP_DEVICE_RATE_IDX, p0, p0 + 1,
                                                  scratch, right, scratch, right,
                                                  (size_t)frames, 1);
                     for (int i = 0; i < frames; ++i) {

@@ -2530,3 +2530,16 @@ P-109 只查有限性；ratio<1 直达增益律 k=1-1/ratio 除零/反向放大�
 `jdsp/Effects/dynamic.c` comp_rebuild_sc_hpf_table 同批预计算、
 CompressorBandIndex 查表优先。Commit 在 freq2 定稿后重建；
 未建表/越界回落现算，行为逐值不变，RT 免逐样本扫 7 边界。
+
+## P-123 comp 路径率双表预置（2026-12-22，ENG-02）
+
+**位置**：`jdsp/jdsp_header.h`（AURA_COMP_DUAL_TABLE/AURA_COMP_RATE_SETS、
+compActive[2][8]、compTableFs[2]、槽 9→17）；`jdsp/Effects/dynamic.c`
+（comp_active_load/store 加 rateIdx、PickSlot 扫描两集活动指针、
+CompressorCommit 加 rateIdx、CompressorAliasDeviceSet 同率别名、
+legacy Enable/SetParam/SetGain 双提交、RT 立体声读工作集/MC 读设备集）；
+宿主侧 `engine/chain/engine_chain.cpp` apply_comp 双提交。
+粘滞翻转当块 RT 按路由选集，频段表率恒对，错率窗口归零，不再依赖
+控制入口 drain（纯 process 宿主永不收敛的旧窗口关闭）。同率短路单
+提交+设备集别名工作集（PickSlot 双集扫描保护别名槽退休守卫）。
+内存 +8 槽 ≈ +9.5-12MB/引擎（owner 知情接受）；宏置 0 回滚单表。

@@ -288,11 +288,20 @@ typedef struct
 	uint64_t retiredAt;
 } CompSlot;
 #define AURA_COMP_CHANNELS 8
-/* [PATCHED-AuraDSP P-046 2026-10-31] 8 活动槽 + 1 个轮换影子槽（原实现误写成
- * CHANNELS*2=16，每个 FFTCompander ~1.5MB → 每引擎白占 10.8MB；VB 8 总线
- * +1 软件引擎共 9 份，进程多出近 100MB）。P-034 的设计文档本来就是 9 槽：
- * CompressorCommit 逐声道选一个非活动槽、换指针后等退休槽安全再复用。 */
-#define AURA_COMP_SLOTS (AURA_COMP_CHANNELS + 1)
+/* [PATCHED-AuraDSP P-123 2026-12-22] ENG-02 路径率双表预置：工作率集
+ * （立体声链 ASRC 域）+ 设备率集（离散 MC 直跑域）各 8 活动槽 + 1 影子
+ * = 17 槽。粘滞翻转当块 RT 按路由选集，频段表率恒对，错率窗口归零，
+ * 不再等控制入口 drain 重建（纯 process 宿主永不收敛的旧窗口）。
+ * 内存代价 +8 槽 ≈ +9.5-12MB/引擎（owner 2026-12-22 知情接受；
+ * P-046 当年砍 16→9 槽正是为此）。AURA_COMP_DUAL_TABLE=0 回滚单表
+ * 9 槽 + drain 收敛旧行为。 */
+#ifndef AURA_COMP_DUAL_TABLE
+#define AURA_COMP_DUAL_TABLE 1
+#endif
+#define AURA_COMP_RATE_SETS (AURA_COMP_DUAL_TABLE ? 2 : 1)
+/* 设备率集下标（单表回滚时与工作率集同集，旧行为）。 */
+#define AURA_COMP_DEVICE_RATE_IDX (AURA_COMP_RATE_SETS - 1)
+#define AURA_COMP_SLOTS (AURA_COMP_CHANNELS * AURA_COMP_RATE_SETS + 1)
 typedef struct
 {
 	int needOversample;
@@ -826,7 +835,7 @@ typedef struct dspsys
 	/* [PATCHED-AuraDSP P-070] 当前活动快照频段表的构建采样率（Hz）：
 	 * 立体声路径 = fs（ASRC 工作率），离散 MC 路径 = 设备率。宿主
 	 * apply_comp 在路径率变化时据此强制全量刷新；0 = 尚未提交。 */
-	float compTableFs;
+	float compTableFs[2]; /* [P-123] [0]=工作率集 [1]=设备率集表率 */
 	/* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（替代原单体内嵌 FFTCompander comp）：
 	 * RT 块首读一次 compActive 即得一致快照（P-085 acquire/release 发布，
 	 * 数据依赖保证读取顺序）；控制线程在非活动槽 compSlots[] 上全量拷贝 +
@@ -838,7 +847,7 @@ typedef struct dspsys
 	 * lock 标志已置 0。 */
 	CompSlot compSlots[AURA_COMP_SLOTS];
 	/* [PATCHED-AuraDSP P-034] 8 声道独立活动实例指针 */
-	FFTCompander *compActive[AURA_COMP_CHANNELS];
+	FFTCompander *compActive[AURA_COMP_RATE_SETS][AURA_COMP_CHANNELS]; /* [P-123] */
 	uint64_t compProcCount, compSwapProc;
 	long compInFlight;
 	float comp_gr; /* [PATCHED-AuraDSP P-025 P2.4] 实时压缩增益衰减分贝 (dB >= 0) */
@@ -1022,9 +1031,9 @@ extern void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled);
 /* [PATCHED-AuraDSP P-034] 单声道逐通道独立压缩处理与块生命周期 */
 extern void CompressorProcessBlockStart(JamesDSPLib *jdsp);
 extern void CompressorProcessBlockEnd(JamesDSPLib *jdsp);
-extern void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float *out, size_t n, int enabled);
+extern void CompressorProcessChannel(JamesDSPLib *jdsp, int rateIdx, int ch, const float *in, float *out, size_t n, int enabled);
 /* [PATCHED-AuraDSP P-066] MC 声道对共享检测器与立体声内核。 */
-extern void CompressorProcessChannelPair(JamesDSPLib *jdsp, int ch0, int ch1,
+extern void CompressorProcessChannelPair(JamesDSPLib *jdsp, int rateIdx, int ch0, int ch1,
                                           const float *in0, const float *in1,
                                           float *out0, float *out1, size_t n, int enabled);
 /* [PATCHED-AuraDSP P-019 B1-d] comp 启动缺额（工作域样本数）。
@@ -1051,12 +1060,16 @@ extern unsigned int CompressorStartupDeficit(unsigned int ovpLen, unsigned int b
  * 返回 1=八声道均已换入活动视图；<0=失败（-4 引擎忙：500ms 墙钟内
  * 无可用影子槽、活动快照缺失或始终被 RT 占用）。提交按声道立即发布，
  * 失败不回滚已发布声道；调用方须保留刷新请求并重试，不得假定全事务。 */
-extern int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
+extern int CompressorCommit(JamesDSPLib *jdsp, int rateIdx, float tableFs, int granularity,
                             int tfresolution, float thresholdDb, float ratio, float kneeDb,
                             float mix, float attackT, float releaseT, float scHpfHz,
                             unsigned char mbEnabled, const CompBandParams *bands,
                             char forceRefresh, const double *freq, const double *gains,
                             char cpy, char applyCurve);
+/* [PATCHED-AuraDSP P-123] 同率短路：设备率集活动指针别名到工作率集
+ * （两集同指一组槽，PickSlot 扫描两集活动指针故别名槽受退休守卫保护；
+ * 被别名换下的设备集旧槽按退休口径记账）。仅双表且两率相等时调用。 */
+extern void CompressorAliasDeviceSet(JamesDSPLib *jdsp);
 extern int CompressorBandIndex(const FFTCompander *cm, unsigned int idx);
 // Bass boost
 extern void BassBoostEnable(JamesDSPLib *jdsp);

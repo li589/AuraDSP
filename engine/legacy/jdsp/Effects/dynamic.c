@@ -8,14 +8,15 @@
 #include "eel2/ns-eel.h"
 #include "../jdsp_header.h"
 
-/* [PATCHED-AuraDSP P-085] compActive acquire/release publication. */
-static FFTCompander *comp_active_load(JamesDSPLib *jdsp, int ch)
+/* [PATCHED-AuraDSP P-085] compActive acquire/release publication.
+ * [PATCHED-AuraDSP P-123] rateIdx: 0=工作率集 1=设备率集（双表）。 */
+static FFTCompander *comp_active_load(JamesDSPLib *jdsp, int rateIdx, int ch)
 {
-	return (FFTCompander*)aura_ptr_load_acquire((void**)&jdsp->compActive[ch]);
+	return (FFTCompander*)aura_ptr_load_acquire((void**)&jdsp->compActive[rateIdx][ch]);
 }
-static void comp_active_store(JamesDSPLib *jdsp, int ch, FFTCompander *next)
+static void comp_active_store(JamesDSPLib *jdsp, int rateIdx, int ch, FFTCompander *next)
 {
-	aura_ptr_store_release((void**)&jdsp->compActive[ch], next);
+	aura_ptr_store_release((void**)&jdsp->compActive[rateIdx][ch], next);
 }
 void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease)
 {
@@ -2122,9 +2123,11 @@ static int CompressorPickSlot(JamesDSPLib *jdsp)
 	{
 		CompSlot *s = &jdsp->compSlots[i];
 		int isActive = 0;
+		/* [P-123] 两率集活动指针都不可选作影子（含同率别名槽）。 */
+		for (int r = 0; r < AURA_COMP_RATE_SETS && !isActive; ++r)
 		for (int k = 0; k < AURA_COMP_CHANNELS; ++k)
 		{
-			if (&s->cm == comp_active_load(jdsp, k)) { isActive = 1; break; }
+			if (&s->cm == comp_active_load(jdsp, r, k)) { isActive = 1; break; }
 		}
 		if (isActive)
 			continue;
@@ -2404,14 +2407,16 @@ static void CompressorApplyCurve(FFTCompander *cm, float fs)
  * 立体声路径传 jdsp->fs（ASRC 工作率），离散 MC 路径传设备率——
  * comp_process_mc 在设备率上直跑 compander，表若按工作率构建，
  * 96k/192k 下整张频段图按率比错位（ENG-1 / C-04 残留）。 */
-int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
+int CompressorCommit(JamesDSPLib *jdsp, int rateIdx, float tableFs, int granularity,
                      int tfresolution, float thresholdDb, float ratio, float kneeDb,
                      float mix, float attackT, float releaseT, float scHpfHz,
                      unsigned char mbEnabled, const CompBandParams *bands,
                      char forceRefresh, const double *freq, const double *gains,
                      char cpy, char applyCurve)
 {
-	if (!comp_active_load(jdsp, 0))
+	if (rateIdx < 0 || rateIdx >= AURA_COMP_RATE_SETS)
+		return -1;
+	if (!comp_active_load(jdsp, rateIdx, 0))
 		return -4;
 	/* [PATCHED-AuraDSP P-109 2026-12-21] L-4：宏参数只做上下限夹紧、不拒
 	 * NaN。导出 API 绕过引擎参数层（参数层已拒 NaN）时，NaN 的 < > 比较
@@ -2430,7 +2435,7 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 
 	for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch)
 	{
-		FFTCompander *active = comp_active_load(jdsp, ch);
+		FFTCompander *active = comp_active_load(jdsp, rateIdx, ch);
 		if (!active)
 			return -4;
 		int slot = CompressorPickSlotWait(jdsp, deadline);
@@ -2521,8 +2526,8 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 		/* 逐声道原子换指针（P-085 acquire/release 发布；RT 块首只读一次，
 		 * 数据依赖保证后续字段读取不会重排到指针读取之前）。后续声道失败
 		 * 不回滚本声道发布，重试从当前活动快照继续。 */
-		FFTCompander *prev = comp_active_load(jdsp, ch);
-		comp_active_store(jdsp, ch, cm);
+		FFTCompander *prev = comp_active_load(jdsp, rateIdx, ch);
+		comp_active_store(jdsp, rateIdx, ch, cm);
 	aura_u64_store_relaxed(&dst->retiredAt, 0);
 	const uint64_t q = aura_u64_load_relaxed(&jdsp->compProcCount); /* 换指针后读（与 B1-a/b 同序） */
 		if (prev != cm)
@@ -2532,7 +2537,71 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 	return 1;
 }
 
-/* [PATCHED-AuraDSP P-034] 初始化 9 个槽位与 8 个活动通道指针 */
+/* [PATCHED-AuraDSP P-123] 同率别名：设备集活动指针指向工作集同声道槽。
+ * 先发布两集再记退休：被换下的设备集旧槽若仍在工作集活动面（别名
+ * 态下重复调用）不记退休；否则 retiredAt=procCount+1，PickSlot 扫描
+ * 两集活动指针，别名槽在任一集活动即不可选作影子，退休证明成立。 */
+void CompressorAliasDeviceSet(JamesDSPLib *jdsp)
+{
+#if AURA_COMP_DUAL_TABLE
+	for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch)
+	{
+		FFTCompander *next = comp_active_load(jdsp, 0, ch);
+		FFTCompander *prev = comp_active_load(jdsp, 1, ch);
+		if (!next || prev == next)
+			continue;
+		comp_active_store(jdsp, 1, ch, next);
+		int stillActive = 0;
+		for (int r = 0; r < AURA_COMP_RATE_SETS && !stillActive; ++r)
+		for (int k = 0; k < AURA_COMP_CHANNELS; ++k)
+			if (prev == comp_active_load(jdsp, r, k)) { stillActive = 1; break; }
+		if (!stillActive && prev)
+			aura_u64_store_relaxed(&((CompSlot *)prev)->retiredAt,
+			    aura_u64_load_relaxed(&jdsp->compProcCount) + 1);
+	}
+#else
+	(void)jdsp;
+#endif
+}
+/* [PATCHED-AuraDSP P-123] legacy 入口双提交：工作集 @fs + 设备集
+ * @trueSampleRate（同率别名短路）。任一失败返回非 1，调用方保留
+ * compForceRefresh 待 apply_comp 收敛，设备集不留陈旧参数。 */
+static int comp_commit_both(JamesDSPLib *jdsp, int granularity,
+                            int tfresolution, float thresholdDb, float ratio,
+                            float kneeDb, float mix, float attackT,
+                            float releaseT, float scHpfHz,
+                            unsigned char mbEnabled,
+                            const CompBandParams *bands, char forceRefresh,
+                            const double *freq, const double *gains,
+                            char cpy, char applyCurve)
+{
+	int rc = CompressorCommit(jdsp, 0, jdsp->fs, granularity, tfresolution,
+	                          thresholdDb, ratio, kneeDb, mix, attackT,
+	                          releaseT, scHpfHz, mbEnabled, bands,
+	                          forceRefresh, freq, gains, cpy, applyCurve);
+	if (rc != 1)
+		return rc;
+	jdsp->compTableFs[0] = jdsp->fs;
+#if AURA_COMP_DUAL_TABLE
+	if (jdsp->trueSampleRate > 0.0f && jdsp->trueSampleRate != jdsp->fs)
+	{
+		rc = CompressorCommit(jdsp, 1, jdsp->trueSampleRate, granularity,
+		                      tfresolution, thresholdDb, ratio, kneeDb, mix,
+		                      attackT, releaseT, scHpfHz, mbEnabled, bands,
+		                      forceRefresh, freq, gains, cpy, applyCurve);
+		if (rc == 1)
+			jdsp->compTableFs[1] = jdsp->trueSampleRate;
+	}
+	else
+	{
+		CompressorAliasDeviceSet(jdsp);
+		jdsp->compTableFs[1] = jdsp->fs;
+	}
+#endif
+	return rc;
+}
+
+/* [PATCHED-AuraDSP P-034] 初始化槽位与活动通道指针（P-123 双表 17 槽） */
 void CompressorConstructor(JamesDSPLib *jdsp)
 {
 	double defaultFreq[NUMPTS_DRS] = { 95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0 };
@@ -2557,16 +2626,18 @@ void CompressorConstructor(JamesDSPLib *jdsp)
 		cm->attack_fac = 0.0f;
 		cm->release_fac = 0.0f;
 		cm->freq2[NUMPTS_DRS + 1] = 24000.0;
-		cm->isMono = (i > 0) ? 1 : 0;
+		cm->isMono = ((i % AURA_COMP_CHANNELS) > 0) ? 1 : 0;
 	}
+	for (int r = 0; r < AURA_COMP_RATE_SETS; ++r)
 	for (int i = 0; i < AURA_COMP_CHANNELS; ++i)
 	{
-		comp_active_store(jdsp, i, &jdsp->compSlots[i].cm);
-		comp_active_load(jdsp, i)->isMono = (i > 0) ? 1 : 0;
+		comp_active_store(jdsp, r, i,
+		                  &jdsp->compSlots[r * AURA_COMP_CHANNELS + i].cm);
+		comp_active_load(jdsp, r, i)->isMono = (i > 0) ? 1 : 0;
 	}
 	aura_u64_store_relaxed(&jdsp->compProcCount, 0);
 	aura_u64_store_relaxed(&jdsp->compSwapProc, 0);
-	jdsp->compTableFs = 0.0f; /* [PATCHED-AuraDSP P-070] 尚未提交过频段表 */
+	jdsp->compTableFs[0] = 0.0f; jdsp->compTableFs[1] = 0.0f; /* [P-070/P-123] 尚未提交 */
 	jdsp->compInFlight = 0;
 	jdsp->comp_gr = 0.0f; for (int grb = 0; grb < NUMPTS_DRS; ++grb) jdsp->comp_gr_band[grb] = 0.0f;
 }
@@ -2575,8 +2646,9 @@ void CompressorDestructor(JamesDSPLib *jdsp)
 {
 	for (int i = 0; i < AURA_COMP_SLOTS; ++i)
 		freeIerper(&jdsp->compSlots[i].cm.pch);
+	for (int r = 0; r < AURA_COMP_RATE_SETS; ++r)
 	for (int i = 0; i < AURA_COMP_CHANNELS; ++i)
-		comp_active_store(jdsp, i, 0);
+		comp_active_store(jdsp, r, i, 0);
 }
 
 void CompressorEnable(JamesDSPLib *jdsp, char enable)
@@ -2590,8 +2662,8 @@ void CompressorEnable(JamesDSPLib *jdsp, char enable)
 		 * 未发布声道保持旧快照，下次 Enable / apply_comp 补上，绝不静默
 		 * 丢掉刷新语义。此前停用时，失败的刷新不得因本次 Enable 请求
 		 * 而新启用半初始化状态；已启用则保持运行并等待重试。 */
-		FFTCompander *a = comp_active_load(jdsp, 0);
-		if (a && CompressorCommit(jdsp, jdsp->fs, a->granularity,
+		FFTCompander *a = comp_active_load(jdsp, 0, 0);
+		if (a && comp_commit_both(jdsp, a->granularity,
 		                          a->tfresolution, a->thresholdDb, a->ratio, a->kneeDb, a->mix,
 		                          a->attackT, a->releaseT, a->scHpf, a->mbEnabled, a->bands,
 		                          1, 0, 0, 0, 1) == 1)
@@ -2621,26 +2693,28 @@ void CompressorSetParam(JamesDSPLib *jdsp, float fgt_facT, int granularity, int 
 	 * SetParam+SetGain 同一把锁内连续执行掩盖了该窗口，影子方案下必须让
 	 * 每次提交自洽（用携带的 freq2/gains2 重算，与 SetGain(cpy=0) 同式）。 */
 	/* [PATCHED-AuraDSP P-069] legacy 结构参数入口沿用活动快照的阈值/比率。 */
-	FFTCompander *a = comp_active_load(jdsp, 0);
+	FFTCompander *a = comp_active_load(jdsp, 0, 0);
 	if (!a)
 		return;
-	CompressorCommit(jdsp, jdsp->fs, granularity, tfresolution,
+	if (comp_commit_both(jdsp, granularity, tfresolution,
 	                 a->thresholdDb, a->ratio, a->kneeDb, a->mix,
 	                 fgt_facT, fgt_facT, a->scHpf, a->mbEnabled, a->bands,
-	                 forceRefresh, 0, 0, 0, 1);
+	                 forceRefresh, 0, 0, 0, 1) != 1)
+		jdsp->compForceRefresh = 1;
 }
 
 void CompressorSetGain(JamesDSPLib *jdsp, double *freq, double *gains, char cpy)
 {
 	/* B1-c：同上。以活动快照当前参数为基线（参数未变不触发 Init），
 	 * 只重算增益曲线（applyCurve=1）。 */
-	FFTCompander *a = comp_active_load(jdsp, 0);
+	FFTCompander *a = comp_active_load(jdsp, 0, 0);
 	if (!a)
 		return;
-	CompressorCommit(jdsp, jdsp->fs, a->granularity, a->tfresolution,
+	if (comp_commit_both(jdsp, a->granularity, a->tfresolution,
 	                 a->thresholdDb, a->ratio, a->kneeDb, a->mix,
 	                 a->attackT, a->releaseT, a->scHpf, a->mbEnabled, a->bands,
-	                 0, freq, gains, cpy, 1);
+	                 0, freq, gains, cpy, 1) != 1)
+		jdsp->compForceRefresh = 1;
 }
 
 /* [PATCHED-AuraDSP P-034] 块处理生命周期与多声道逐通道处理
@@ -2800,7 +2874,7 @@ void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled)
 	if (enabled)
 	{
 		/* 块首一次读取活动快照；控制侧换指针不影响本块后续样本 */
-		FFTCompander *cm = comp_active_load(jdsp, 0);
+		FFTCompander *cm = comp_active_load(jdsp, 0, 0); /* 工作率集 */
 		if (cm)
 		{
 			cm->isMono = 0;
@@ -2829,7 +2903,7 @@ void CompressorProcess(JamesDSPLib *jdsp, size_t n, int enabled)
 }
 
 /* [PATCHED-AuraDSP P-034] 单声道逐通道独立压缩处理 */
-void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float *out, size_t n, int enabled)
+void CompressorProcessChannel(JamesDSPLib *jdsp, int rateIdx, int ch, const float *in, float *out, size_t n, int enabled)
 {
 	if (!jdsp || ch < 0 || ch >= AURA_COMP_CHANNELS || !in || !out || n == 0)
 		return;
@@ -2839,7 +2913,7 @@ void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float 
 			memcpy(out, in, n * sizeof(float));
 		return;
 	}
-	FFTCompander *cm = comp_active_load(jdsp, ch);
+	FFTCompander *cm = comp_active_load(jdsp, rateIdx, ch);
 	if (!cm)
 	{
 		if (in != out)
@@ -2922,7 +2996,7 @@ void CompressorProcessChannel(JamesDSPLib *jdsp, int ch, const float *in, float 
 }
 
 /* [PATCHED-AuraDSP P-066] MC 声道对共享检测器，沿用原生立体声处理内核。 */
-void CompressorProcessChannelPair(JamesDSPLib *jdsp, int ch0, int ch1,
+void CompressorProcessChannelPair(JamesDSPLib *jdsp, int rateIdx, int ch0, int ch1,
                                   const float *in0, const float *in1,
                                   float *out0, float *out1, size_t n, int enabled)
 {
@@ -2935,7 +3009,7 @@ void CompressorProcessChannelPair(JamesDSPLib *jdsp, int ch0, int ch1,
 		if (out1 != in1) memcpy(out1, in1, n * sizeof(float));
 		return;
 	}
-	FFTCompander *cm = comp_active_load(jdsp, ch0);
+	FFTCompander *cm = comp_active_load(jdsp, rateIdx, ch0);
 	if (!cm)
 	{
 		if (out0 != in0) memcpy(out0, in0, n * sizeof(float));
