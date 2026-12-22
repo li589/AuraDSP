@@ -18,8 +18,8 @@ namespace {
 // T4（2026-12-17，owner 裁定 A）：OwnerDestroy 的最终等待必须有界。
 // Stop 已有 3s 等待；这里再给 worker 3s 完成 DETACHED 自清理，超时即
 // 走既有「保留上下文/线程句柄，泄漏而不冒险 UAF」路径。
-// ENG-38（2026-12-21）：最坏总等待是两段之和 3s+3s=6s（audiodg 拆卸时延
-// 可接受）；同一路径另有一次 3s 的等候段时请一并复核此注释。
+// ENG-38（2026-12-22 订正）：最坏总等待三段各 3s = 9s（Stop 等待 +
+// WaitForWorker + EXITED 二次等待；audiodg 拆卸时延可接受）。
 constexpr DWORD kOwnerFinalWaitMs = 3000;
 
 // 本 DLL 模块目录（APO 自身所在目录 = 安装布局的 driver/）。
@@ -237,6 +237,16 @@ bool ApoEngineHost::OpenTelemetry() {
         // mapping owner as a valid path hash/generation/ready/error tail.
         memset(&tele_->enginePathHash, 0,
                sizeof(*tele_) - offsetof(ApoTelemetryBlock, enginePathHash));
+        tele_->version = APO_TELEMETRY_VERSION;
+    }
+    if (tele_->magic == APO_TELEMETRY_MAGIC &&
+        tele_->version > APO_TELEMETRY_VERSION) {
+        // [RV22 C-08] 降级打开新版块：清自身结构体之后字节并回盖自身
+        // 版本，读者按版本门控忽略尾行，不读上一代陈旧值。已部署的
+        // 旧 APO 无此代码，混装期只能靠换新 APO 消除（登记残余）。
+        if (sizeof(*tele_) < APO_TELEMETRY_BYTES)
+            memset((char*)tele_ + sizeof(*tele_), 0,
+                   APO_TELEMETRY_BYTES - sizeof(*tele_));
         tele_->version = APO_TELEMETRY_VERSION;
     }
     if (tele_->magic != APO_TELEMETRY_MAGIC) {

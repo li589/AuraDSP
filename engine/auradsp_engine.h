@@ -10,6 +10,10 @@
  *   - auradsp_set/get_param  控制线程调用；与 process 的同步由实现内部
  *                            （原子量/指针交换）保证，调用方无需持锁。
  *   - auradsp_viz_read()     UI 侧线程调用；SPSC 单向，引擎侧只写。
+ *                            [RV22 A-11] 例外：可能同步执行一次性粘滞
+ *                            重配（apply_reverb/apply_comp，毫秒~百毫秒
+ *                            级），不得在 RT/硬实时线程调用；宿主须
+ *                            周期调用以收敛粘滞重配。
  *
  * 参数模型：字符串 ID + POD 值。参数语义表（v1）：
  *   bass.enable      i32  0/1
@@ -305,7 +309,9 @@ double         auradsp_get_latency_ms(auradsp_handle h);
  * component 支持：bass/limiter/reverb/convolver/crossfeed/ddc/comp/arbmag/
  * haas/spatial/exciter/tube，以及已知零延迟 id：filter/deesser/gate/
  * bassmono/shelf/dyneq/eq/stereo/loudness/liveprog/output。
- * 返回 0 成功；-1 未知组件/空参。控制线程调用；内部读参数快照。 */
+ * 返回 0 成功；-1 未知组件/空参。控制线程调用；内部读参数快照。
+ * [RV22 A-10] 组件和不含 ASRC 环形延迟项（量级约 0.02ms，仅总延迟
+ * auradsp_get_latency_ms 计入），对账差即该项。 */
 int            auradsp_get_component_latency_ms(auradsp_handle h,
                                                 const char* component,
                                                 double* out_ms);

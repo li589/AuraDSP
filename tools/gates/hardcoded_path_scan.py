@@ -158,16 +158,17 @@ def load_toolchain(root: str = ROOT):
 
 
 def config_markers(tc) -> list[str]:
-    """从（合并后的）toolchain 配置派生工具链根标记。"""
+    """从（合并后的）toolchain 配置派生工具链根标记。
+
+    tc.load() 抛错时向上抛（RV22-TLS-05）：配置损坏导致 R1 配置标记
+    缺席时不得静默降级为「只查静态表还报通过」，由 scan() 计未验证。
+    """
     out = []
     if tc is None:
         return out
-    try:
-        cfg = tc.load()
-    except Exception:  # noqa: BLE001
-        return out
+    cfg = tc.load()
     if not isinstance(cfg, dict):
-        return out
+        raise ValueError("toolchain 配置不是 dict: %r" % type(cfg).__name__)
 
     def add(value):
         if not isinstance(value, str):
@@ -335,7 +336,11 @@ def scan_file(rel: str, text: str, ctx: Ctx) -> list[dict]:
     return out
 
 
-def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
+def scan(root: str = ROOT) -> tuple[list[dict], list[str], list[str]]:
+    """返回 (violations, targets, unreadable)；unreadable 非空 = 未验证。
+
+    扫描范围/配置取不到一律进 unreadable（main 转 rc=2），不得只 WARN
+    后按违规数判通过（RV22-TLS-05）。"""
     try:
         r = subprocess.run(
             ["git", "-c", "core.quotepath=false", "ls-files"],
@@ -344,15 +349,16 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
     except OSError as exc:
         print("错误: 调 git ls-files 失败（%s）——扫描范围不可用" % exc,
               file=sys.stderr)
-        return [], []
+        return [], [], ["git ls-files 调用失败: %s" % exc]
     if r.returncode != 0:
         print("错误: git ls-files 返回 %d——扫描范围不可用" % r.returncode,
               file=sys.stderr)
-        return [], [], ["git ls-files rc=%d" % r.returncode], ["git ls-files 失败"]
+        return [], [], ["git ls-files rc=%d" % r.returncode]
     tracked = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
     if not tracked:
         print("错误: 已入库路径集为空——扫描范围不可用", file=sys.stderr)
         return [], [], ["已入库路径集为空"]
+    unreadable = []
 
     # 未入库但非忽略的新文件也要扫：否则「先写文件、后 git add」的工作流
     # 会让新文件里的写死路径逃过门禁（提交前必须过 git add 这一关）。
@@ -364,14 +370,24 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
             encoding="utf-8", errors="replace")
         if r2.returncode == 0:
             tracked += [ln.strip() for ln in r2.stdout.splitlines() if ln.strip()]
-    except OSError:
-        pass
+        else:
+            unreadable.append("git ls-files --others rc=%d" % r2.returncode)
+    except OSError as exc:
+        unreadable.append("git ls-files --others 调用失败: %s" % exc)
 
     tc, reason = load_toolchain(root)
-    markers = config_markers(tc)
     if tc is None:
-        print("[hardcoded-paths] WARN 取不到 toolchain 配置（%s）——"
-              "R1 只按静态标记表判定" % reason, file=sys.stderr)
+        # toolchain.py 不在位/导入失败：R1 配置标记缺席，扫描不完整。
+        # （无 toolchain.local.json 不在此列——load() 对缺省配置有默认。）
+        unreadable.append("取不到 toolchain 配置: %s" % reason)
+        markers = []
+    else:
+        try:
+            markers = config_markers(tc)
+        except Exception as exc:  # noqa: BLE001 —— 配置损坏计未验证
+            unreadable.append("toolchain 配置加载失败: %s: %s"
+                              % (type(exc).__name__, exc))
+            markers = []
     ctx = Ctx(tracked, markers, root)
 
     targets = [p for p in tracked
@@ -379,7 +395,6 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
                and not p.startswith(EXCLUDE_PREFIXES)
                and p not in EXCLUDE_EXACT]
     violations = []
-    unreadable = []
     for rel in targets:
         try:
             text = io.open(os.path.join(root, rel), encoding="utf-8",

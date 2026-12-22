@@ -16,6 +16,7 @@ import hashlib
 import struct
 import json
 import re
+import tempfile
 from pathlib import Path
 from collections import defaultdict
 
@@ -522,6 +523,163 @@ def write_json_atomic(path, data):
                 pass
 
 
+def copy_file_atomic(src, dest):
+    """TLS-152：产物文件原子落盘（同目录临时文件 + os.replace）。
+
+    旧实现 shutil.copy2 原地覆盖：中途失败/断电会把旧产物截断成
+    半截文件，且 .irs/.vdc 不在 git 跟踪内无从恢复。临时文件与
+    目标同目录，保证 os.replace 是同文件系统原子改名；copy2 到
+    临时文件保留源的权限位与时间戳，语义与原 copy2 一致。
+    """
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(dest.parent), prefix=".auradsp-tmp-", suffix=".part")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dest)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def read_old_manifest_items(manifest_path):
+    """TLS-152：重建前读旧清单。返回 (items, error)。
+
+    清单不存在 -> ([], None)（首次运行）；清单损坏/结构不对 ->
+    ([], 原因)，调用方据此跳过陈旧清理（读不懂旧清单就绝不删
+    文件）并警告手工条目可能被抹掉而无法点名。
+    """
+    manifest_path = Path(manifest_path)
+    if not manifest_path.exists():
+        return [], None
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [], "%s: %s" % (type(exc).__name__, exc)
+    if not isinstance(data, dict) or not isinstance(
+            data.get("items"), list):
+        return [], "旧清单结构异常（无 items 列表）"
+    return [i for i in data["items"] if isinstance(i, dict)], None
+
+
+def _rel_key(relative_path):
+    return str(relative_path).replace("\\", "/").strip("/").casefold()
+
+
+def dropped_manifest_items(old_items, new_relative_paths,
+                           new_ids=None):
+    """旧清单中本次不再产出的条目（陈旧产物 + 可能的手工条目）。
+
+    清单无手工/生成标记，无法判定条目来源——调用方须把返回清单
+    全部打印警告（手工追加条目重跑会被抹掉，点名让用户可恢复）。
+    大小写不敏感比对：Windows 上 A.irs 与 a.irs 同文件，本次产出
+    A.irs 时旧 a.irs 不是陈旧、更不能删（删的是新文件）。
+    """
+    new_keys = {_rel_key(p) for p in new_relative_paths}
+    dropped = []
+    seen = set()
+    for item in old_items:
+        rel = item.get("relative_path")
+        if not isinstance(rel, str) or not rel:
+            continue
+        key = _rel_key(rel)
+        if (key, item.get("id")) in seen:
+            continue
+        if key in new_keys and (new_ids is None
+                                or item.get("id") in new_ids):
+            continue
+        # 路径本次仍产出但 id 不在新清单：手工条目被生成条目顶替，
+        # 条目会被抹掉须警告；文件是新产物，remove_stale_files
+        # 的围栏会跳过删除。
+        seen.add((key, item.get("id")))
+        dropped.append(item)
+    return dropped
+
+
+def report_dropped_items(dropped):
+    """打印将被抹掉的旧条目警告清单（TLS-152 手工条目口径）。"""
+    if not dropped:
+        return
+    print("  [!] 警告：旧 manifest 中 %d 条将被新清单抹掉"
+          "（含可能的手工追加条目——清单无来源标记无法判定，"
+          "如需保留请在重跑后重新追加）：" % len(dropped))
+    for item in dropped:
+        print("      - %s %s" % (item.get("id", "?"),
+                                 item.get("relative_path", "?")))
+
+
+def remove_stale_files(resource_dir, dropped_items,
+                       new_relative_paths=()):
+    """TLS-152：删除旧清单中本次不再产出的产物文件。
+
+    安全围栏：只删目标目录内的普通文件/符号链接本身；relative_path
+    为绝对路径、含 ..、解析后逃出目标目录、指向 manifest.json 或
+    本次新产出路径的，一律跳过并报原因。目录不递归删（只在删空后
+    顺带 rmdir 空父目录，止于目标目录）。返回 (removed, skipped)，
+    skipped 为 (relative_path, 原因) 列表。
+    """
+    root = Path(resource_dir).resolve()
+    new_keys = {_rel_key(p) for p in new_relative_paths}
+    removed = []
+    skipped = []
+    for item in dropped_items:
+        rel = item.get("relative_path")
+        if not isinstance(rel, str) or not rel:
+            skipped.append((str(rel), "relative_path 缺失/非字符串"))
+            continue
+        norm = rel.replace("\\", "/")
+        parts = [p for p in norm.split("/") if p not in ("", ".")]
+        if (norm.startswith("/") or ".." in parts
+                or (len(norm) >= 2 and norm[1] == ":")
+                or not parts):
+            skipped.append((rel, "路径越界（绝对路径或含 ..）"))
+            continue
+        if _rel_key(rel) in new_keys:
+            skipped.append((rel, "本次仍产出（大小写变体）"))
+            continue
+        if parts == ["manifest.json"]:
+            skipped.append((rel, "manifest.json 本身不删"))
+            continue
+        dest = root.joinpath(*parts)
+        # 父目录解析后必须仍在目标目录内（防父级符号链接逃逸）；
+        # 末级是符号链接时只删链接本身，不跟随到目标。
+        parent = dest.parent.resolve()
+        if parent != root and root not in parent.parents:
+            skipped.append((rel, "父目录逃出目标目录"))
+            continue
+        if dest.is_symlink():
+            dest.unlink()
+            removed.append(rel)
+        elif not dest.exists():
+            skipped.append((rel, "文件已不存在"))
+            continue
+        elif not dest.is_file():
+            skipped.append((rel, "非普通文件，不删"))
+            continue
+        else:
+            resolved = dest.resolve()
+            if root not in resolved.parents:
+                skipped.append((rel, "解析后逃出目标目录"))
+                continue
+            dest.unlink()
+            removed.append(rel)
+        # 顺带清掉变空的父目录链（止于目标目录，非空即停）
+        cursor = dest.parent
+        while cursor != root and root in cursor.resolve().parents:
+            try:
+                cursor.rmdir()
+            except OSError:
+                break
+            cursor = cursor.parent
+    return removed, skipped
+
+
 def plan_liveprog_items():
     """枚举 Liveprog 源（不落盘），供 execute 前的空源下限判定。"""
     items = []
@@ -551,6 +709,8 @@ def plan_liveprog_items():
             elif "distort" in p_lower or "lofi" in p_lower:
                 cat = "distortion_lofi"
             items.append({
+                "id": "eel-%s" % hashlib.md5(
+                    f.encode('utf-8')).hexdigest()[:8],
                 "src_path": str(src_f),
                 "relative_path": "liveprog/%s/%s" % (cat, f),
                 "category": cat,
@@ -565,9 +725,9 @@ def materialize_liveprog(items):
     for item in items:
         dest = RESOURCE_DIR / item["relative_path"]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(item["src_path"], dest)
+        copy_file_atomic(item["src_path"], dest)
         out.append({
-            "id": "eel-%s" % hashlib.md5(
+            "id": item.get("id") or "eel-%s" % hashlib.md5(
                 item["filename"].encode('utf-8')).hexdigest()[:8],
             "type": "liveprog",
             "category": item["category"],
@@ -754,7 +914,30 @@ def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
     liveprog_plan = plan_liveprog_items()
     print(f"  • 计划同步 {len(liveprog_plan)} 款官方 EEL 脚本")
 
+    # TLS-152：重建前读旧清单，算出本次不再产出的条目（陈旧产物
+    # + 可能的手工条目）。dry-run 只预告警告清单；execute 在落盘
+    # 前打印、manifest 原子替换后再删陈旧文件。旧清单读不懂时
+    # 不做陈旧清理（绝不凭坏清单删文件）。
+    manifest_path = RESOURCE_DIR / "manifest.json"
+    old_items, old_manifest_error = read_old_manifest_items(manifest_path)
+    new_relative_paths = (
+        [i["relative_path"] for i in final_ir_items]
+        + [i["relative_path"] for i in final_ddc_items]
+        + [i["relative_path"] for i in liveprog_plan])
+    new_ids = ({i["id"] for i in final_ir_items}
+               | {i["id"] for i in final_ddc_items}
+               | {i["id"] for i in liveprog_plan})
+    dropped_items = ([] if old_manifest_error else
+                     dropped_manifest_items(old_items,
+                                            new_relative_paths,
+                                            new_ids))
+    if old_manifest_error:
+        print("  [!] 警告：旧 manifest 不可读（%s），本次跳过陈旧"
+              "清理；旧条目（含手工追加）将被新清单抹掉且无法点名。"
+              % old_manifest_error)
+
     if dry_run:
+        report_dropped_items(dropped_items)
         print("\n>>> DRY-RUN 检查通过！无任何错误，未向磁盘写入文件。")
         print("若要正式执行落盘治理，请运行: python clean_and_organize.py --execute")
         return
@@ -762,6 +945,7 @@ def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
     # TLS-152：落盘前先验空源下限，任何写入之前中止。
     guard_execute_counts(len(final_ir_items), len(final_ddc_items),
                          len(liveprog_plan), allow_empty=allow_empty)
+    report_dropped_items(dropped_items)
 
     # 5. 正式落盘执行
     print(f"\n5. 开始正式向工程盘落盘 ({RESOURCE_DIR})...")
@@ -772,7 +956,7 @@ def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
     for item in final_ir_items:
         dest = RESOURCE_DIR / item["relative_path"]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(item["src_path"], dest)
+        copy_file_atomic(item["src_path"], dest)
         written_irs += 1
         if written_irs % 500 == 0:
             print(f"  [落盘进度] 已写入 {written_irs}/{len(final_ir_items)} 款 .irs 脉冲...")
@@ -781,7 +965,7 @@ def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
     for item in final_ddc_items:
         dest = RESOURCE_DIR / item["relative_path"]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(item["src_path"], dest)
+        copy_file_atomic(item["src_path"], dest)
 
     # 5.3 整理 Liveprog 脚本（计划已在落盘前枚举并过空源下限）
     print("\n5.3 正在同步官方 Liveprog EEL2 脚本到 assets/liveprog...")
@@ -820,8 +1004,16 @@ def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
         "items": all_manifest_items
     }
 
-    manifest_path = RESOURCE_DIR / "manifest.json"
     write_json_atomic(manifest_path, manifest_data)
+
+    # 5.5 陈旧产物清理（TLS-152）：manifest 已原子替换后才删旧
+    # 条目文件——中途崩溃至多留孤儿文件，不留指向已删文件的清单。
+    if dropped_items:
+        removed, skipped = remove_stale_files(
+            RESOURCE_DIR, dropped_items, new_relative_paths)
+        print(f"  • 陈旧产物清理: 删除 {len(removed)} 个旧文件")
+        for rel, reason in skipped:
+            print(f"      [!] 跳过 {rel}（{reason}）")
 
     print(f"\n✅ 治理完成！所有纯净音频资源已成功落盘至: {RESOURCE_DIR}")
     print(f"  • 总脉冲响应 (.irs): {len(final_ir_items)} 款 (0 歌词、0 损坏、统一 .irs)")

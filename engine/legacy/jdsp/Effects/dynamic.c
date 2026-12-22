@@ -293,7 +293,7 @@ static inline float comp_bin_freq(const FFTCompander *cm, unsigned int idx)
 	return (float)idx * cm->spectralRate / 32.0f;
 }
 
- /* [PATCHED-AuraDSP P-095] 检波侧链高通：只衰减低频检波电平，
+ /* [PATCHED-AuraDSP P-095/P-100] 检波侧链高通：只衰减低频检波电平，
   * 主音频路径不变；L-1 连续幅频（六阶）见下方 comp_detector_db。 */
 /* [PATCHED-AuraDSP P-107] RV18-ENG-11：包络 oldBuf 存真实电平，
  * scHpf 衰减只作用于读数（processfftComp 入口）。旧写法把衰减后
@@ -334,13 +334,26 @@ static void comp_rebuild_sc_hpf_table(FFTCompander *cm)
 		const float w = q * q * q;
 		cm->scHpfDb[i] = mag2db(w);
 	}
+	/* [PATCHED-AuraDSP P-122] 同批预计算 bin→段号。freq2 在 Commit
+	 * 的 cpy 段之后才定稿，调用方须在 cpy 后再调本函数（见 Commit）。 */
+	for (unsigned int i = 0; i < HALFWNDLEN_DRS; ++i)
+	{
+		const float f = comp_bin_freq(cm, i);
+		int b = 6;
+		for (int k = 0; k < 7; ++k)
+			if (f <= cm->freq2[k + 1]) { b = k; break; }
+		cm->bandIndex[i] = (unsigned char)b;
+	}
+	cm->bandIndexValid = 1;
 }
 
-/* [PATCHED-AuraDSP P-096] P2 真多段：把 bin/频带号映射到 7 段之一。
+/* [PATCHED-AuraDSP P-096/P-098/P-099] P2 真多段：把 bin/频带号映射到 7 段之一。
  * freq2[1..7] 为升序上边界；FFT 路径按 bin 间隔，Gammatone 用 gmtFreq。 */
 int CompressorBandIndex(const FFTCompander *cm, unsigned int idx)
 {
 	if (!cm) return 6;
+	/* [PATCHED-AuraDSP P-122] 查表优先；未建表/越界回落现算。 */
+	if (cm->bandIndexValid && idx < HALFWNDLEN_DRS) return cm->bandIndex[idx];
 	const float f = comp_bin_freq(cm, idx);
 	for (int b = 0; b < 7; ++b)
 		if (f <= cm->freq2[b + 1]) return b;
@@ -2455,10 +2468,14 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 		}
 		if (applyCurve)
 			CompressorApplyCurve(cm, tableFs);
+		/* [PATCHED-AuraDSP P-122] freq2 定稿后重建段号表。 */
+		comp_rebuild_sc_hpf_table(cm);
 		/* [PATCHED-AuraDSP P-069] 八个影子槽接收同一组宏参数；不进入
 		 * initWillRun，调阈值/比率不重建 OLA、检波器或滤波器状态。 */
-		cm->thresholdDb = thresholdDb;
-		cm->ratio = ratio;
+		/* [PATCHED-AuraDSP P-121] 范围钳制与参数层对齐：ratio<1 直达
+		 * 增益律 k=1-1/ratio 除零/反向放大，threshold 超域同钳。 */
+		cm->thresholdDb = thresholdDb < -60.0f ? -60.0f : (thresholdDb > 0.0f ? 0.0f : thresholdDb);
+		cm->ratio = ratio < 1.0f ? 1.0f : (ratio > 20.0f ? 20.0f : ratio);
 		cm->kneeDb = kneeDb > 0.0f ? kneeDb : 0.0f;
 		cm->mix = mix < 0.0f ? 0.0f : (mix > 1.0f ? 1.0f : mix);
 		cm->scHpf = scHpfHz < 0.0f ? 0.0f : (scHpfHz > 1000.0f ? 1000.0f : scHpfHz);
@@ -2488,6 +2505,11 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 			if (!isfinite(bp.kneeDb)) bp.kneeDb = kneeDb;
 			if (!isfinite(bp.attackT)) bp.attackT = attackT;
 			if (!isfinite(bp.releaseT)) bp.releaseT = releaseT;
+			/* [PATCHED-AuraDSP P-121] 逐段同钳。 */
+			if (bp.thresholdDb < -60.0f) bp.thresholdDb = -60.0f;
+			if (bp.thresholdDb > 0.0f) bp.thresholdDb = 0.0f;
+			if (bp.ratio < 1.0f) bp.ratio = 1.0f;
+			if (bp.ratio > 20.0f) bp.ratio = 20.0f;
 			bp.attackFac = comp_time_fac(bp.attackT, bandRate);
 			bp.releaseFac = comp_time_fac(bp.releaseT, bandRate);
 			/* [PATCHED-AuraDSP P-114] solo 只对 enabled 段有意义：disabled 段上残留 solo 不能

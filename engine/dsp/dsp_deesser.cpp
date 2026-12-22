@@ -15,7 +15,9 @@
 
 static constexpr float kDsEnvMs = 2.0f;              /* 侧链包络时间常数 */
 
-/* L-8（2026-12-22）：dBFS → 线性阈值；块首一次换算，RT 逐样本不重复 powf。 */
+/* L-8（2026-12-22）：dBFS → 线性阈值；块首一次换算，RT 逐样本不重复 powf。
+ * [RV22 B-09] 默认 -26dB=0.050119，与旧硬编码 0.05 差 +0.24%（0.021dB），
+ * 已知可接受漂移，不按逐样本 golden 等价。 */
 static inline float deesser_threshold_linear(const auradsp_handle h) {
     float db = h->p.deesser_threshold.load(std::memory_order_relaxed);
     if (!(db >= -48.0f && db <= -6.0f)) {

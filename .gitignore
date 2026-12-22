@@ -96,6 +96,14 @@ certs/*Credential*.txt
 certs/*Secret*.txt
 certs/*Token*.txt
 certs/*Key*.txt
+certs/*PASSWORD*.txt
+certs/*PASSWD*.txt
+certs/*PASSPHRASE*.txt
+certs/*PWD*.txt
+certs/*SECRET*.txt
+certs/*CREDENTIAL*.txt
+certs/*TOKEN*.txt
+certs/*KEY*.txt
 !certs/README.md
 # tools/ 诊断过程产物归档（P0：csv/截图/wav 一律进 archive，不入库）
 tools/archive/

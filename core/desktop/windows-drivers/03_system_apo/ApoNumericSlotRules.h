@@ -20,9 +20,12 @@ constexpr uint32_t ClampNumCount(uint32_t count) {
 
 /// 该槽是否可应用：须在上界内，且 id 非空、非退役占位。
 inline bool IsApplicableSlot(uint32_t slot, uint32_t numLimit) {
+    /* [RV22 C-03] 规则自洽：调用方忘钳 numLimit 也不越界读；拒空 id。 */
+    numLimit = ClampNumCount(numLimit);
     if (slot >= numLimit) return false;
     const char* id = kApoNumParamIds[slot];
-    return id != nullptr && std::strncmp(id, "__retired_", 10) != 0;
+    return id != nullptr && id[0] != '\0' &&
+           std::strncmp(id, "__retired_", 10) != 0;
 }
 
 }  // namespace apo_slot_rules

@@ -372,6 +372,36 @@ void main() {
       expect(a.mode, SetupMode.install);
     });
 
+    test('全部值选项悬空都不吞开关（RV22-INS-06）', () {
+      const valueOptions = [
+        '--setup-exe',
+        '--payload-off',
+        '--payload-len',
+        '--payload-sha256',
+        '--session-dir',
+        '--protected-session',
+        '--resume-options',
+        '--uninstall-dir',
+      ];
+      for (final opt in valueOptions) {
+        expect(
+          SetupArgs.parse([opt, '--silent']).silent,
+          isTrue,
+          reason: '$opt 不得吞 --silent',
+        );
+        expect(
+          SetupArgs.parse([opt, '--mode', 'uninstall']).mode,
+          SetupMode.uninstall,
+          reason: '$opt 不得吞 --mode',
+        );
+        expect(
+          SetupArgs.parse([opt, '/S']).silent,
+          isTrue,
+          reason: '$opt 不得把 /S 当值',
+        );
+      }
+    });
+
     test('缺参数不崩', () {
       final a = SetupArgs.parse([]);
       expect(a.hasPayload, isFalse);

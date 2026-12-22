@@ -24,7 +24,7 @@ volatile long auraChainTestGate = 0;
 volatile long auraChainTestGateEntered = 0;
 /* [PATCHED-AuraDSP P-110 2026-12-21] L-5：测试门有界自旋。旧实现是无界
  * RT 自旋且全局不随实例复位：测试异常退出 / 同进程重建引擎后门残留 1，
- * 音频线程永久停摆。现在至多自旋 kAuraTestGateMaxSpins 次（pause 约数秒，
+ * 音频线程永久停摆。现在至多自旋 kAuraTestGateMaxSpins 次（volatile 写自旋，约数十 ms 量级，
  * 远大于测试的正常等待），超时视为卡死：清门放行，音频线程自愈而非停摆；
  * 测试侧若真在等 entered，会看到它先置 1（协议不变）。生产恒 0，单分支。 */
 #define kAuraTestGateMaxSpins (1 << 25)
@@ -605,13 +605,15 @@ int JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t n)
 	jdsp_unlock(jdsp);
 	return 1;
 }
-void JamesDSPRefreshConvolutions(JamesDSPLib *jdsp, char refreshAll)
+/* [RV18-ENG-28] 返回卷积重载结果（1 成功 / 负失败），不再吞 -3。 */
+int JamesDSPRefreshConvolutions(JamesDSPLib *jdsp, char refreshAll)
 {
+	int convRc = 1;
 #ifdef DEBUG
 	__android_log_print(ANDROID_LOG_INFO, TAG, "Buffer size changed, update convolution object to maximize performance");
 #endif
 	if (jdsp->impulseResponseStorage.impulseResponse)
-		Convolver1DLoadImpulseResponse(jdsp, jdsp->impulseResponseStorage.impulseResponse, jdsp->impulseResponseStorage.impChannels, jdsp->impulseResponseStorage.impulseLengthActual, 0);
+		convRc = Convolver1DLoadImpulseResponse(jdsp, jdsp->impulseResponseStorage.impulseResponse, jdsp->impulseResponseStorage.impChannels, jdsp->impulseResponseStorage.impulseLengthActual, 0);
 	jdsp->crossfeedForceRefresh = 1;
 	CrossfeedEnable(jdsp, jdsp->crossfeedEnabled);
 	if (refreshAll)
@@ -621,6 +623,7 @@ void JamesDSPRefreshConvolutions(JamesDSPLib *jdsp, char refreshAll)
 		jdsp->equalizerForceRefresh = 1;
 		MultimodalEqualizerEnable(jdsp, jdsp->equalizerEnabled);
 	}
+	return convRc;
 }
 void jdsp_lock(JamesDSPLib *jdsp)
 {
@@ -647,7 +650,9 @@ void jdsp_unlock(JamesDSPLib *jdsp)
  	{
  		double l = (double)jdsp->tmpBuffer[0][i];
  		double r = (double)jdsp->tmpBuffer[1][i];
- 		acc += l * l + r * r;
+ 		/* [PATCHED-AuraDSP P-120] 非有限样本不毒化自动增益 RMS。 */
+		if (isfinite(l)) acc += l * l;
+		if (isfinite(r)) acc += r * r;
  	}
  	return sqrt(acc / (2.0 * (double)n));
  }
@@ -656,7 +661,11 @@ void jdsp_unlock(JamesDSPLib *jdsp)
  	float g = jdsp->fxOutGain[fx];
  	if (jdsp->fxAutoGain[fx])
  	{
- 		double rout = stage_rms(jdsp, n);
+ 		/* [PATCHED-AuraDSP P-120] 存量毒化自愈。 */
+		if (!isfinite(jdsp->fxAGIn[fx])) jdsp->fxAGIn[fx] = 0.0f;
+		if (!isfinite(jdsp->fxAGOut[fx])) jdsp->fxAGOut[fx] = 0.0f;
+		if (!isfinite(jdsp->fxAGComp[fx])) jdsp->fxAGComp[fx] = 1.0f;
+		double rout = stage_rms(jdsp, n);
  		/* 指数平滑：输入/输出各 5% 每块，补偿增益 10%——避免 pumping */
  		jdsp->fxAGIn[fx]  = (float)(jdsp->fxAGIn[fx]  + (rin - jdsp->fxAGIn[fx])  * 0.05);
  		jdsp->fxAGOut[fx] = (float)(jdsp->fxAGOut[fx] + (rout - jdsp->fxAGOut[fx]) * 0.05);
@@ -2215,6 +2224,9 @@ int JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 	memset(jdsp, 0, sizeof(JamesDSPLib));
 	/* [PATCHED-AuraDSP P-110] 测试门全局不随实例复位的旧病：同进程
 	 * 重建引擎时清零，残留的门不会卡死新实例的音频线程。 */
+	/* [RV22 B-11] 单实例测试假设：entered=1 无法区分残留与另一实例
+	 * 在途，构造清门为 L-5 契约（同进程重建不卡死），多实例并发
+	 * 构造会放行在途门——竞态测试须单实例串行。 */
 	auraChainTestGate = 0;
 	auraChainTestGateEntered = 0;
 	// Endianness detection

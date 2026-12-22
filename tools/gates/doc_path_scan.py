@@ -223,17 +223,21 @@ def is_script_path(tok: str) -> bool:
     return False
 
 
-def is_exempt(tok: str) -> bool:
+def exemption_for(tok: str) -> str | None:
+    """命中的豁免前缀（EXEMPTIONS / GENERATED_DIRS），无命中返回 None。
+
+    豁免是整前缀放行（RV22-TLS-10）：不收窄口径，但命中必须可计数、
+    可点名，供人工复核「新文档误写旧目录」与历史标注的区分。"""
     norm = normalize(tok).rstrip("/")
-    for prefix in EXEMPTIONS:
+    for prefix in list(EXEMPTIONS) + list(GENERATED_DIRS):
         p = prefix.rstrip("/")
         if norm == p or norm.startswith(p + "/"):
-            return True
-    for prefix in GENERATED_DIRS:
-        p = prefix.rstrip("/")
-        if norm == p or norm.startswith(p + "/"):
-            return True
-    return False
+            return prefix
+    return None
+
+
+def is_exempt(tok: str) -> bool:
+    return exemption_for(tok) is not None
 
 
 class Repo:
@@ -276,10 +280,15 @@ class Repo:
         return os.path.exists(os.path.join(self.root, t.replace("/", os.sep)))
 
 
-def analyze_text(text: str, doc_rel: str, repo: Repo) -> list[dict]:
-    """对一份文档做规则判定（纯函数，可被单测直接喂文本）。"""
+def analyze_text(text: str, doc_rel: str, repo: Repo,
+                 exempt_hits: dict | None = None) -> list[dict]:
+    """对一份文档做规则判定（纯函数，可被单测直接喂文本）。
+
+    exempt_hits 非 None 时按豁免前缀累计命中数（同文档同行同 token
+    只计一次，RV22-TLS-10），供汇总输出人工复核。"""
     violations = []
     seen = set()
+    seen_exempt = set()
     for tok, lineno, line in extract_tokens(text):
         norm = normalize(tok)
         if not norm:
@@ -321,7 +330,14 @@ def analyze_text(text: str, doc_rel: str, repo: Repo) -> list[dict]:
             continue                      # 构建产物落点，非仓内源码引用
         if not is_script_path(norm):
             continue
-        if is_exempt(norm):
+        exempt_prefix = exemption_for(norm)
+        if exempt_prefix is not None:
+            if exempt_hits is not None:
+                ekey = (doc_rel, lineno, norm)
+                if ekey not in seen_exempt:
+                    seen_exempt.add(ekey)
+                    exempt_hits[exempt_prefix] = \
+                        exempt_hits.get(exempt_prefix, 0) + 1
             continue
         if repo.exists_token(norm):
             continue
@@ -339,13 +355,14 @@ def analyze_text(text: str, doc_rel: str, repo: Repo) -> list[dict]:
     return violations
 
 
-def scan(root: str = ROOT) -> tuple[list[dict], list[str], list[str]]:
+def scan(root: str = ROOT) -> tuple[list[dict], list[str], list[str], dict]:
     tracked = tracked_paths(root)
     if not tracked:
-        return [], [], []
+        return [], [], [], {}
     repo = Repo(tracked, root)
     docs = live_doc_files(root)
     violations = []
+    exempt_hits: dict = {}
     for rel in docs:
         path = os.path.join(root, rel)
         try:
@@ -356,8 +373,8 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str], list[str]]:
                 "resolved": str(exc), "context": "",
             })
             continue
-        violations.extend(analyze_text(text, rel, repo))
-    return violations, docs, tracked
+        violations.extend(analyze_text(text, rel, repo, exempt_hits))
+    return violations, docs, tracked, exempt_hits
 
 
 def self_check() -> int:
@@ -429,7 +446,7 @@ def main() -> int:
         print("错误: 活文档白名单缺失 %s——被删/改名未登记，扫描范围缩水，"
               "未验证" % "、".join(missing), file=sys.stderr)
         return 2
-    violations, docs, tracked = scan(root)
+    violations, docs, tracked, exempt_hits = scan(root)
     if not tracked:
         print("错误: 取不到已入库路径集（git 不可用？）——扫描范围不可用，"
               "不得判通过", file=sys.stderr)
@@ -445,11 +462,20 @@ def main() -> int:
             "tracked": len(tracked),
             "violations": len(violations),
             "items": violations,
+            "exempt_hits": exempt_hits,
         }, ensure_ascii=False, indent=2))
         return 1 if violations else 0
 
     print("文档脚本路径门禁 —— 活文档 %d 份 / 已入库 %d 条，失效引用 %d 处"
           % (len(docs), len(tracked), len(violations)))
+    # 豁免命中计数（RV22-TLS-10）：整前缀放行必须可见，供人工复核
+    # 历史标注是否被新误写搭便车；零命中也明示（豁免表可能已可摘）。
+    if exempt_hits:
+        print("豁免命中 %d 处（整前缀放行，人工复核）：" % sum(exempt_hits.values()))
+        for prefix in sorted(exempt_hits):
+            print("  %s × %d" % (prefix, exempt_hits[prefix]))
+    else:
+        print("豁免命中 0 处")
     if violations:
         print("\n违规 %d 处：" % len(violations))
         for v in violations:

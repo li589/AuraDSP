@@ -259,6 +259,15 @@ EXEMPT = {
 }
 
 
+def _require(cond, msg):
+    """关键清单/分类校验的显式 raise（RV22-TLS-14）。
+
+    assert 在 python -O 下被剥离，清单改坏会静默产出错误布局；
+    关键校验一律走这里。非关键的逐族声明断言仍用 assert。"""
+    if not cond:
+        raise ValueError(msg)
+
+
 def load_manifest():
     """读取稳定槽位清单；返回 (capacity, allocated, by_slot)。
 
@@ -266,40 +275,46 @@ def load_manifest():
     free 槽由「allocated 之后、capacity 之前」的空位表示。"""
     data = json.load(open(MANIFEST, encoding='utf-8'))
     capacity = data['capacity']
-    assert isinstance(capacity, int) and capacity > 0, 'manifest capacity 非法'
+    _require(type(capacity) is int and capacity > 0,
+             'manifest capacity 非法（bool 不算 int）: %r' % (capacity,))
     by_slot = {}
     for entry in data['slots']:
         slot = entry['slot']
-        assert isinstance(slot, int) and 0 <= slot < capacity, \
-            f'manifest slot 越界: {slot}'
-        assert slot not in by_slot, f'manifest slot 重复: {slot}'
+        _require(type(slot) is int and 0 <= slot < capacity,
+                 f'manifest slot 越界（bool 不算 int）: {slot!r}')
+        _require(slot not in by_slot, f'manifest slot 重复: {slot}')
         state = entry['state']
-        assert state in ('active', 'retired'), f'manifest state 非法: {state}'
+        _require(state in ('active', 'retired'), f'manifest state 非法: {state}')
         if state == 'active':
             pid = entry.get('id')
-            assert isinstance(pid, str) and pid, f'manifest active id 非法: {slot}'
-            assert entry.get('type') in MANIFEST_TYPES, \
-                f'manifest type 非法: {entry.get("type")}'
+            _require(isinstance(pid, str) and pid, f'manifest active id 非法: {slot}')
+            _require(entry.get('type') in MANIFEST_TYPES,
+                     f'manifest type 非法: {entry.get("type")}')
         else:
             # retired 可保留历史 id（供生成器把引擎表 id 归类为已退役）；
             # 生成物与 App map 都不会暴露它。
-            assert entry.get('id') is None or isinstance(entry.get('id'), str), \
-                f'manifest retired id 非法: {slot}'
+            _require(entry.get('id') is None or isinstance(entry.get('id'), str),
+                     f'manifest retired id 非法: {slot}')
+            _require(entry.get('type') in MANIFEST_TYPES,
+                     f'manifest retired type 非法: {entry.get("type")}')
         by_slot[slot] = entry
+    _ids = [e['id'] for e in by_slot.values() if e.get('id')]
+    _require(len(_ids) == len(set(_ids)),
+             'manifest id 重复（active/retired 之间亦不得重）')
     allocated = max(by_slot) + 1 if by_slot else 0
     missing = [i for i in range(allocated) if i not in by_slot]
-    assert not missing, f'manifest 槽不连续，缺: {missing}'
-    assert allocated <= capacity, 'manifest allocated > capacity'
-    assert capacity + len(STRING_SLOTS) <= MASK_BYTES * 8, \
-        f'mask overflow: capacity {capacity} + {len(STRING_SLOTS)} ' \
-        f'string slots > {MASK_BYTES * 8} bits'
+    _require(not missing, f'manifest 槽不连续，缺: {missing}')
+    _require(allocated <= capacity, 'manifest allocated > capacity')
+    _require(capacity + len(STRING_SLOTS) <= MASK_BYTES * 8,
+             f'mask overflow: capacity {capacity} + {len(STRING_SLOTS)} '
+             f'string slots > {MASK_BYTES * 8} bits')
     return capacity, allocated, by_slot
 
 
 def parse_numeric_params():
     src = open(PARAM_TABLE, encoding='utf-8').read()
     i = src.find('kEngineParamTable[]')
-    assert i > 0, 'kEngineParamTable not found'
+    _require(i > 0, 'kEngineParamTable not found')
     body = src[i:]
     capacity, allocated, by_slot = load_manifest()
     retired_ids = {e['id'] for e in by_slot.values()
@@ -307,7 +322,8 @@ def parse_numeric_params():
     numeric = [(m.group(2), TYPE_CODE[m.group(1)])
                for m in re.finditer(r'PARAM_(FLOAT|INT|BOOL)\(\s*"([^"]+)"', body)]
     numeric_ids = [x[0] for x in numeric]
-    assert len(numeric_ids) == len(set(numeric_ids)), 'duplicate numeric param id'
+    _require(len(numeric_ids) == len(set(numeric_ids)),
+             'duplicate numeric param id')
     declared = dict(numeric)
     missing = set(COMPRESSOR_LAW_IDS) - declared.keys()
     assert not missing, \
@@ -432,10 +448,16 @@ def parse_numeric_params():
     covered = ({pid for pid, _ in out} | set(EXEMPT) | set(ENGINE_ONLY_IDS)
                | retired_ids | get_only | str_ids)
     unclassified = all_ids - covered
-    assert not unclassified, \
-        f'未分类参数 id（须入块或登记 EXEMPT）: {sorted(unclassified)}'
+    _require(not unclassified,
+             f'未分类参数 id（须入块或登记 EXEMPT）: {sorted(unclassified)}')
     stale = set(EXEMPT) - all_ids
-    assert not stale, f'EXEMPT 登记了表中不存在的 id: {sorted(stale)}'
+    _require(not stale, f'EXEMPT 登记了表中不存在的 id: {sorted(stale)}')
+    # ENGINE_ONLY stale 检查（RV22-TLS-14，与 EXEMPT 同口径）：登记了
+    # 表中不存在的 id 说明参数已删/改名，登记必须跟着清，不得陈旧放行。
+    stale_engine_only = set(ENGINE_ONLY_IDS) - all_ids
+    _require(not stale_engine_only,
+             f'ENGINE_ONLY_IDS 登记了表中不存在的 id: '
+             f'{sorted(stale_engine_only)}')
 
     # —— 稳定槽位清单：槽序唯一真相（参数表声明顺序不再决定槽号）——
     legacy = dict(out)  # 引擎数值 id → 类型码（含动态展开项）
@@ -447,17 +469,17 @@ def parse_numeric_params():
         if entry['state'] != 'active':
             continue
         pid = entry['id']
-        assert pid not in active_ids, f'manifest active id 重复: {pid}'
+        _require(pid not in active_ids, f'manifest active id 重复: {pid}')
         active_ids.add(pid)
         typ = MANIFEST_TYPES[entry['type']]
-        assert pid in legacy, f'manifest active id 不在引擎数值表: {pid}'
-        assert legacy[pid] == typ, \
-            f'manifest type 与引擎表不一致: {pid} ({legacy[pid]} vs {typ})'
+        _require(pid in legacy, f'manifest active id 不在引擎数值表: {pid}')
+        _require(legacy[pid] == typ,
+                 f'manifest type 与引擎表不一致: {pid} ({legacy[pid]} vs {typ})')
         manifest_slots[slot] = (pid, typ)
-    assert active_ids == legacy_numeric, (
-        'manifest active 与引擎数值参数集不一致:\n'
-        f'  manifest 多出: {sorted(active_ids - legacy_numeric)}\n'
-        f'  引擎多出: {sorted(legacy_numeric - active_ids)}')
+    _require(active_ids == legacy_numeric,
+             'manifest active 与引擎数值参数集不一致:\n'
+             f'  manifest 多出: {sorted(active_ids - legacy_numeric)}\n'
+             f'  引擎多出: {sorted(legacy_numeric - active_ids)}')
     params = [(None, 0, 'free') for _ in range(capacity)]
     for slot, (pid, typ) in manifest_slots.items():
         params[slot] = (pid, typ, 'active')
@@ -520,11 +542,12 @@ def layout(capacity):
     # 先越界的是 mask（位写入 values 区）或 USED 超映射，
     # 生成器不得产出「合法」的越界布局。
     mask_bits = MASK_BYTES * 8
-    assert capacity + len(STRING_SLOTS) <= mask_bits, \
-        f'mask overflow: {capacity} capacity + {len(STRING_SLOTS)} ' \
-        f'string slots > {mask_bits} bits'
-    assert total + EP_OVERRIDE_BYTES <= MAPPING_BYTES, \
-        f'block {total}+tail {EP_OVERRIDE_BYTES} exceeds mapping {MAPPING_BYTES}'
+    _require(capacity + len(STRING_SLOTS) <= mask_bits,
+             f'mask overflow: {capacity} capacity + {len(STRING_SLOTS)} '
+             f'string slots > {mask_bits} bits')
+    _require(total + EP_OVERRIDE_BYTES <= MAPPING_BYTES,
+             f'block {total}+tail {EP_OVERRIDE_BYTES} exceeds '
+             f'mapping {MAPPING_BYTES}')
     return values_off, strings_off, slot_offs, total
 
 

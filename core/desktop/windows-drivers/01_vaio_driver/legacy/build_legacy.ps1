@@ -28,7 +28,11 @@
     - If the WDK toolset is ever reported missing (MSB8020), unpack %KitsRoot10%\Vsix\VS2019\WDK.vsix
       into the BuildTools MSBuild tree (OSR workaround). The EWDK normally already contains it.
 #>
-param([string]$Config="Debug", [string]$Platform="x64")
+# [RV22 C-06] ValidateSet 防参数直拼 cmd 注入（vcxproj 仅 Debug/Release x64）。
+param(
+    [ValidateSet('Debug','Release')][string]$Config="Debug",
+    [ValidateSet('x64')][string]$Platform="x64"
+)
 
 # Fix MSB6001: collapse duplicate Path/PATH inherited from the host process env.
 # NOTE: the restore must NOT live inside the try -- Remove-Item on the second
@@ -58,15 +62,23 @@ $msbArgs = "/p:Configuration=$Config /p:Platform=$Platform /p:SkipPackageVerific
 $repoRoot = $PSScriptRoot
 for ($i = 0; $i -lt 5; $i++) { $repoRoot = Split-Path -Parent $repoRoot }
 $cmdDir = Join-Path $repoRoot ".tmp\wdk-install"
-New-Item -ItemType Directory -Force -Path $cmdDir | Out-Null
-$cmdFile = Join-Path $cmdDir "aura_build_legacy.cmd"
+New-Item -ItemType Directory -Force -Path $cmdDir -ErrorAction Stop | Out-Null
+# [RV22 C-06] 临时名带 PID 防并发覆盖；路径含非 ASCII 时 ASCII 写 .cmd
+# 会写坏——明确报错，不静默损坏（真支持需按 OEM 代码页写字节+实测）。
+$cmdFile = Join-Path $cmdDir "aura_build_legacy_$PID.cmd"
+foreach ($pathToCheck in @($setup, $proj, $cmdFile)) {
+    if ($pathToCheck -match '[^\x00-\x7F]') {
+        Write-Error "Path contains non-ASCII characters, cannot write .cmd safely: $pathToCheck"
+        exit 1
+    }
+}
 $lines = @(
     "@echo off",
     "call `"$setup`" amd64",
     "if errorlevel 1 (echo [legacy] SetupBuildEnv failed & exit /b 1)",
     "msbuild `"$proj`" $msbArgs"
 )
-Set-Content -Path $cmdFile -Value $lines -Encoding ASCII
+Set-Content -Path $cmdFile -Value $lines -Encoding ASCII -ErrorAction Stop
 
 Write-Host "[legacy] EWDK=$ewdk" -ForegroundColor Cyan
 Write-Host "[legacy] cmd =$cmdFile" -ForegroundColor Cyan
