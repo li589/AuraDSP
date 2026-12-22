@@ -54,6 +54,16 @@ void main() {
     expect(d!.data[0], greaterThan(0.1), reason: 'BL 不得被丢弃');
   });
 
+  test('WAV 源文件超过 maxBytes 时先拒绝整读', () {
+    final path = writeRaw(wavHeader(fmtTag: 1, ch: 2));
+    final length = File(path).lengthSync();
+    expect(decodeWavFile(path, maxBytes: length - 1), isNull,
+        reason: '超限文件不得进入整文件解码');
+    expect(decodeWavFile(path, maxBytes: length), isNotNull);
+    expect(decodeWavFile(path, maxBytes: 0), isNotNull,
+        reason: 'maxBytes=0 是测试/内部“不限制”口径');
+  });
+
   test('APP1-43/69 源码契约', () {
     final session = File('lib/core/session_memory.dart').readAsStringSync();
     expect(session.contains("'lpMcSliderValues'"), isTrue);

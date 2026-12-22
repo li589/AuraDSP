@@ -283,6 +283,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     kFallbackMaxIrSeconds,
   );
   final maxFileMb = _cfgDouble(cfg, 'maxFileSizeMb', kFallbackMaxFileMb);
+  final maxWavBytes = maxFileMb.isFinite && maxFileMb > 0
+      ? (maxFileMb * 1024 * 1024)
+          .clamp(1, 4096 * 1024 * 1024)
+          .round()
+      : 64 * 1024 * 1024;
   // UI 拉取节流：与 config.vizFps 同源，不再是写死的 33ms
   final vizIntervalMs = (1000.0 / vizFps).round();
 
@@ -2395,14 +2400,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               final isMp3 = fpath.toLowerCase().endsWith('.mp3');
               var decoded = isMp3
                   ? (lb == null ? null : decodeMp3File(lb, fpath))
-                  : decodeWavFile(fpath, fold: false);
+                  : decodeWavFile(
+                      fpath,
+                      fold: false,
+                      maxBytes: maxWavBytes,
+                    );
               var ch = 2;
               if (decoded != null && !isMp3) {
                 final srcCh = decoded.channels;
                 if (srcCh == 4 || srcCh == 6 || srcCh == 8) {
                   ch = srcCh;
                 } else if (srcCh > 2) {
-                  decoded = decodeWavFile(fpath);
+                  decoded = decodeWavFile(fpath, maxBytes: maxWavBytes);
                 }
               }
               if (decoded == null) {
@@ -2554,7 +2563,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   }
                 }
               } else {
-                final w = decodeWavFile(fpath);
+                final w = decodeWavFile(fpath, maxBytes: maxWavBytes);
                 if (w == null) {
                   reportSourceStartFailure(
                     sourceRequestId,
@@ -2563,7 +2572,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 } else {
                   // fold 版常驻（引擎/viz/桥）；raw 版按需（≤8ch 才有，直通用）。
                   final r = w.channels > 2
-                      ? decodeWavFile(fpath, fold: false)
+                      ? decodeWavFile(
+                          fpath,
+                          fold: false,
+                          maxBytes: maxWavBytes,
+                        )
                       : null;
                   source = FileSource(
                     w.data,

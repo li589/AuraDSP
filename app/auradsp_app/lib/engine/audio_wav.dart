@@ -11,8 +11,21 @@ final class DecodedWav {
   DecodedWav(this.data, this.sampleRate, [this.channels = 2]);
 }
 
-DecodedWav? decodeWavFile(String path, {bool fold = true}) {
-  final bytes = File(path).readAsBytesSync();
+DecodedWav? decodeWavFile(
+  String path, {
+  bool fold = true,
+  int maxBytes = 64 * 1024 * 1024,
+}) {
+  final file = File(path);
+  try {
+    if (!file.existsSync()) return null;
+    // 先闸大小再整读：源文件来自 UI/会话，超限时必须 fail-closed，
+    // 不能先 readAsBytesSync 把内存打满。
+    if (maxBytes > 0 && file.statSync().size > maxBytes) return null;
+  } catch (_) {
+    return null;
+  }
+  final bytes = file.readAsBytesSync();
   final bd = ByteData.sublistView(bytes);
   if (bytes.length < 44) return null;
   if (bytes[0] != 0x52 || bytes[1] != 0x49) return null; // "RI"
