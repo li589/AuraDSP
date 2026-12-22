@@ -260,7 +260,7 @@ typedef struct str_dynfreqdomain
 	unsigned char mbEnabled;
 	unsigned char bandAnySolo;
 	CompBandParams bands[NUMPTS_DRS];
-	/* [L-3 2026-12-22] scHpf 检波衰减表（dB，按 bin idx 预计算）；RT 只查表。
+	/* [PATCHED-AuraDSP P-118] L-3（2026-12-22）scHpf 检波衰减表（dB，按 bin idx 预计算）；RT 只查表。
 	 * 放在 P-096 bands 之后，保持既有字段偏移并维持 append-only 布局。 */
 	float scHpfDb[HALFWNDLEN_DRS];
 } FFTCompander;
@@ -1001,8 +1001,8 @@ extern void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, doubl
 extern void JLimiterInit(JamesDSPLib *jdsp);
 // Compressor
 /* [PATCHED-AuraDSP P-069] 原生检波初始化和共享阈值/比率增益律。 */
-extern int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int reqSynthesisWnd, double HFSamplingLimit);
-extern void FFTCompanderSetavgBW(FFTCompander *cm, double avgBW);
+extern int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int reqSynthesisWnd, double HFSamplingLimit); /* [PATCHED-AuraDSP P-114] 返回 int，malloc 逐项失败检查 */
+extern void FFTCompanderSetavgBW(FFTCompander *cm, double avgBW); /* [PATCHED-AuraDSP P-115] 补声明，恢复引擎测试构建 */
 extern float CompressorDetectorGainDb(const FFTCompander *cm, unsigned int idx,
                                      float detectorDb);
 extern void CompressorConstructor(JamesDSPLib *jdsp);

@@ -2412,6 +2412,8 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 
 ## P-113 延迟实测恢复/Android 系统 FX 门控/数值弹窗单位（2026-12-21）
 
+**注**：本项无 legacy 代码改动（改动在 app 与 `engine/chain/engine_probe.cpp`），故无 `[PATCHED-AuraDSP P-113]` 代码标记；登记于此仅为编号连续（RV22-ENG-09 核实）。
+
 **P1-5**：`componentLatency` 实测优先于引擎表，探测中优先于表；刷新/全量刷新
 真的跑脉冲探针；comp 探针注入当前 tfresolution，并把阈值/比率/权重调到探针
 可观测的压缩区间（tf=3 也不再把能量不变误报为 -3）；采样率/延迟参数变化清除
@@ -2431,7 +2433,7 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 - 恢复默认频带同时恢复频率；GR 饱和显示 `-≥18.0`；solo 仅对 enabled 段生效；
   granularity 重复分支修复。
 
-## P-106 压缩器 GR 单位与切段残留修复（2026-12-21）
+## P-116 压缩器 GR 单位与切段残留修复（2026-12-21，原误登记为 P-106，与三集选集 rtSet 修复重号，2026-12-22 RV22-ENG-09 改号）
 
 **根因**：`CompressorMeasureGr` 的 tfresolution=3 分支把
 `interpolatedGain`（dB）当线性幅度，乘 `overallGain` 后按 `0<g<1`
@@ -2452,3 +2454,45 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 - `compProcCount` 改用 `aura_u64_load/store/increment` 原子 helper。
 - `FFTCompanderInit` 临时分配改为 arena，失败时统一释放；成功路径保留原 free。
 - 离散 MC 的 comp 掩码与声道不相交时，总延迟/组件延迟都不计 comp。
+
+## P-117 CompressorCarryOutputOrder 竞态残留修复（2026-12-22，RV22-ENG-10）
+
+**位置**：`jdsp/Effects/dynamic.c` — `CompressorCopyActive`、
+`CompressorCarryOutputOrder`、`CompressorProcessBlockStart`。
+
+**根因**：`CompressorCopyActive` 先复核 pc/inFlight、后在验证窗外读 RT
+旋转的 `mOutputBuffer` 指针数组，复核与读取间 RT 开新块旋转即撕裂置换
+（重复/丢失 hop），是 P-112 要修问题的残留窗口。且旧序
+（compProcCount 先于 inFlight 递增）下 seqlock 本身不 sound：控制侧可读到
+inFlight==0 且 pc 已是新值，整块在拷贝期间跑完后 pc 不变、inFlight 回 0，
+撕裂拷贝被误验收。
+
+**修复**：carry 读取（及 identity 重绑）移入 seqlock 验证窗内、复核之前，
+窗内 RT 开过块或仍在途整份作废走既有有界重试（spin→sleep→deadline 返回
+-4），控制侧不取锁、不阻塞 RT；`CompressorProcessBlockStart` 对调两个既有
+原子顺序（inFlight 先于 compProcCount 递增），RT 零新增成本。
+
+**测试**：竞态不可单测钉住；`dsp_boundary_test compressor` 既有断言全过。
+
+## P-118 scHpf 检波连续六阶 + 预计算衰减表（2026-12-22，L-1/L-3；RV22-ENG-09 补登记）
+
+**位置**：`jdsp/Effects/dynamic.c` — `comp_detector_db`、`comp_rebuild_sc_hpf_table`；
+`jdsp/jdsp_header.h` — `FFTCompander.scHpfDb[HALFWNDLEN_DRS]`（bands 后追加，append-only）。
+
+**上游同步冲突风险**：低。`scHpf` 本身为 AuraDSP 新增字段（P-095），上游无对应代码。
+
+**动机**：L-1 旧硬门在 fc 下 w=0、经 `mag2db` 隐式 -100 dB、fc 上紧邻约 -3 dB，
+跨 fc 约 97 dB 阶跃；L-3 `scHpf>0` 时每 band/每样本重算 `sqrtf+log10f`。
+
+**内容**：连续六阶权重 `q=f²/(f²+fc²); w=q³`（fc 处 -18 dB，无硬门阶跃）；
+逐 bin 衰减 dB 在 `CompressorCommit` 时预计算进 `scHpfDb`，RT 只查表。
+验证见 `docs/30-审查/L类A组独立验证-2026-12-21.md` 实施记录（smoke_comp PASS）。
+
+## P-119 comp_bin_freq noGrid 回退口径验证保留（2026-12-22，L-2；RV22-ENG-09 补登记）
+
+**位置**：`jdsp/Effects/dynamic.c` — `comp_bin_freq` 回退分支（仅注释标记，无逻辑改动）。
+
+**内容**：L-2 经验证保留：`noGridDownsampling`（`FFTCompanderSetavgBW` 的
+`fcLen==0` 触发，生产可达）时回退 `idx*spectralRate/32` 与 `DREmultUniform`
+线性网格同式，不改公式；`dsp_boundary_test` 新增 187.5 Hz 缩放与真实
+`fcLen==0` 触发用例。本号仅登记「验证保留」结论与注释标记。
