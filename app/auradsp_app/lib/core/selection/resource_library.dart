@@ -149,8 +149,33 @@ abstract final class ResourceLibrary {
   }
 
   /// 目录比较键：先规范化尾部/分隔符，再复用平台大小写语义。
-  static String dirKey(String path) =>
-      PlatformProfile.pathKey(_trimTrailingSeparators(path));
+  ///
+  /// RV18-APP-24：词法键认不出同一物理目录的不同写法（相对路径、
+  /// `a/../a`、符号链接别名）——候选回退与登记/用户目录同址时
+  /// scan 会重复条目、只读锁也会漏判。目录真实存在时先绝对化并
+  /// 解析符号链接再取键；不存在（失效目录）退回词法键。
+  static String dirKey(String path) {
+    final trimmed = _trimTrailingSeparators(path);
+    try {
+      final dir = Directory(trimmed);
+      if (dir.existsSync()) {
+        var resolved = dir.resolveSymbolicLinksSync();
+        // Windows 解析结果带 \\?\ 长路径前缀，与普通写法同键须剥掉。
+        if (resolved.startsWith(r'\\?\')) {
+          resolved = resolved.substring(4);
+        }
+        return PlatformProfile.pathKey(_trimTrailingSeparators(resolved));
+      }
+      // 不存在也先绝对化：相对候选（assets/ddc 与 ../../assets/ddc）
+      // 指向同一失效目录时同键。
+      return PlatformProfile.pathKey(
+        _trimTrailingSeparators(dir.absolute.path),
+      );
+    } catch (e, st) {
+      swallow(e, st);
+      return PlatformProfile.pathKey(trimmed);
+    }
+  }
 
   /// 去掉普通目录的尾部分隔符，但保留盘符根（`C:\`）与 UNC 根
   /// （`\\server\share\`）。`C:` 本身是盘符相对目录，不能擅自补成根。
@@ -417,9 +442,13 @@ abstract final class ResourceLibrary {
     final located = ResourceLocator.existingDirectories(
       ResourceLocator.candidateDirs(kind),
     );
+    // RV18-APP-24：全候选聚合是有意设计（非标准布局 + 用户投放目录
+    // 都进库，platform_profile_test 钉住），但同一物理目录的多种
+    // 写法只保留首个，避免重复条目与只读锁重复登记。
+    final seenFallback = <String>{};
     final fallback = <String>[
       for (final dir in located)
-        if (!isSameDir(registered, dir)) dir,
+        if (!isSameDir(registered, dir) && seenFallback.add(dirKey(dir))) dir,
     ];
     return ResourceLibrarySpec(
       kind: kind,
