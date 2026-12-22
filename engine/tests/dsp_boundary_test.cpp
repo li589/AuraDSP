@@ -1156,6 +1156,104 @@ void test_matrix_source_gate() {
           "matrix source gate: stereo ch cannot be multichannel");
 }
 
+/* [L-9 2026-12-22] 直接驱动矩阵层：覆盖 Phase 0 路由下无法经 engine 到达的
+ * 纯 C/SL/FL 输入，验证源信号保留 1.0×、前后环绕不重复与 7.1 相关度。 */
+void test_matrix_coeffs() {
+    constexpr int frames = 256;
+    constexpr float k = 0.70710678f;
+    auradsp_handle h = auradsp_create(48000.0f, frames);
+    Check(h != nullptr, "matrix coeff: create handle");
+    if (!h) return;
+    std::vector<float> src((size_t)frames * 8);
+    std::vector<float> stereo((size_t)frames * 2);
+    std::vector<float> out((size_t)frames * 8);
+    auto run = [&](int ch, int fill) {
+        h->p.upmix_fill.store(fill, std::memory_order_relaxed);
+        for (int c = 0; c < kMxMaxChannels; ++c) h->upmix_hold[c] = 0;
+        std::fill(stereo.begin(), stereo.end(), 0.0f);
+        std::fill(out.begin(), out.end(), 0.0f);
+        const bool ok = mx_downmix(h, src.data(), stereo.data(), frames, ch);
+        Check(ok, "matrix coeff: downmix scratch available");
+        mx_upmix(h, out.data(), stereo.data(), frames, ch);
+    };
+
+    // 纯 C：源 C 保留 1.0×，FL/FR 只得到下混的 k×C。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 2] = 0.25f;
+    run(6, 0);
+    Check(std::fabs(out[2] - 0.25f) < 1e-5f,
+          "matrix coeff: pure C restored at 1.0x");
+    Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
+          std::fabs(out[1] - 0.25f * k) < 1e-5f,
+          "matrix coeff: pure C downmix reaches FL/FR");
+
+    // 纯 SL：源 SL 保留 1.0×，不再减半；FL 得 k×SL，FR/SR 不串扰。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 4] = 0.25f;
+    run(6, 0);
+    Check(std::fabs(out[4] - 0.25f) < 1e-5f,
+          "matrix coeff: pure SL restored at 1.0x");
+    Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
+          std::fabs(out[1]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
+          "matrix coeff: pure SL isolated to FL, no right mirror");
+
+    // 纯 FL：仅 FL 输出，C/SL 等不凭空出现（默认门控）。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) src[(size_t)i * 6] = 0.25f;
+    run(6, 0);
+    Check(std::fabs(out[0] - 0.25f) < 1e-5f &&
+          std::fabs(out[1]) < 1e-6f && std::fabs(out[2]) < 1e-6f &&
+          std::fabs(out[4]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
+          "matrix coeff: pure FL passes without phantom C/surround");
+
+    // 7.1 双环绕有源：SL/BL 分别保留，不复制成同一信号。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) {
+        src[(size_t)i * 8 + 4] = 0.25f;
+        src[(size_t)i * 8 + 6] = 0.125f;
+    }
+    run(8, 0);
+    Check(std::fabs(out[4] - 0.25f) < 1e-5f &&
+          std::fabs(out[6] - 0.125f) < 1e-5f,
+          "matrix coeff: 7.1 SL/BL preserve distinct source levels");
+
+    // 立体声源 fill=1：7.1 前/后环绕为不同信号，相关度有界。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) {
+        const float t = (float)i / 48000.0f;
+        src[(size_t)i * 8] = 0.25f * std::sin(2.0f * 3.14159265f * 440.0f * t);
+        src[(size_t)i * 8 + 1] =
+            0.25f * std::sin(2.0f * 3.14159265f * 550.0f * t);
+    }
+    run(8, 1);
+    double corr_sl_bl = 0.0, corr_sr_br = 0.0;
+    double sl2 = 0.0, bl2 = 0.0, sr2 = 0.0, br2 = 0.0, slbl = 0.0, srbr = 0.0;
+    bool exact = true;
+    for (int i = 0; i < frames; ++i) {
+        const size_t b = (size_t)i * 8;
+        const float l = src[b], r = src[b + 1];
+        if (std::fabs(out[b + 2] - (l + r) * k) >= 2e-5f ||
+            std::fabs(out[b + 4] - l * k) >= 2e-5f ||
+            std::fabs(out[b + 5] - r * k) >= 2e-5f ||
+            std::fabs(out[b + 6] - (l - r) * 0.5f) >= 2e-5f ||
+            std::fabs(out[b + 7] - (r - l) * 0.5f) >= 2e-5f) {
+            exact = false;
+        }
+        sl2 += (double)out[b + 4] * out[b + 4];
+        bl2 += (double)out[b + 6] * out[b + 6];
+        sr2 += (double)out[b + 5] * out[b + 5];
+        br2 += (double)out[b + 7] * out[b + 7];
+        slbl += (double)out[b + 4] * out[b + 6];
+        srbr += (double)out[b + 5] * out[b + 7];
+    }
+    Check(exact, "matrix coeff: stereo fill=1 exact C/SL/SR/BL/BR");
+    if (sl2 > 0 && bl2 > 0) corr_sl_bl = slbl / std::sqrt(sl2 * bl2);
+    if (sr2 > 0 && br2 > 0) corr_sr_br = srbr / std::sqrt(sr2 * br2);
+    Check(std::fabs(corr_sl_bl) < 0.9 && std::fabs(corr_sr_br) < 0.9,
+          "matrix coeff: 7.1 side/back correlation below 0.9");
+    auradsp_destroy(h);
+}
+
 void test_compressor_mb_96k() {
     auto h = auradsp_create(96000.0f, 512);
     Check(h != nullptr, "create 96k MB compressor");
@@ -2087,7 +2185,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); test_matrix_source_gate(); }
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); test_matrix_source_gate(); test_matrix_coeffs(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) {

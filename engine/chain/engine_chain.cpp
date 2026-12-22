@@ -1623,7 +1623,8 @@ void lp_sync_sliders_rt(auradsp_handle h) {
  * Phase A 不逐声道实例化 DSP，而是在引擎外层做 M→2 下混 / 2→M 上混：
  *   下混：L = FL + k·C + k·SL[+k·BL]，R = FR + k·C + k·SR[+k·BR]
  *   LFE **直通**，完全不进 DSP（保护低频主干与超低音相位）
- *   上混：FL/FR 写处理后的 L/R，其余环绕声道按同系数回填处理后的 L/R
+ *   上混：FL/FR 写处理后的 L/R；有源 C/环绕保留源信号，立体声源合成
+ *         C=(L+R)*k、SL=L*k、SR=R*k、BL=(L-R)*0.5、BR=(R-L)*0.5
  *
  * 已知局限（ADR-003 已载明）：Phase A 下"立体声增强/Crossfeed"对 C/SL/SR
  * 的作用是间接的（经并入矩阵），UI 效果说明中如实标注。
@@ -1719,8 +1720,12 @@ bool mx_has_true_multichannel(const float* in, int frames, int ch) {
 }
 
 
-/* 2→M 上混：前置写处理后 L/R，环绕对号入座，中置取和，LFE 原样还原
- * 彻底修复原实现中环绕声道全部取右声道导致左右颠倒的严重 Bug。 */
+/* 2→M 上混：前置写处理后 L/R，中置取和，LFE 原样还原。
+ * [L-9 2026-12-22 / BUG-S02 系数 Phase]
+ * - 有源 C/SL/SR/BL/BR 直接保留源信号（纯 SL 回填≈1.0×，不再减半/串前）；
+ * - 立体声上混：SL/SR 维持 0.7071×；7.1 后环绕取侧向差信号
+ *   BL=(L-R)*0.5、BR=(R-L)*0.5，避免两对环绕完全相同（不做延迟/自适应
+ *   去相关，属 Phase 1）；C=(L+R)*0.7071 保持居中恢复约 1.0×。 */
 void mx_upmix(auradsp_handle h, float* out, const float* stereo,
                             int frames, int ch) {
     const float* keep = h->mx_scratch;
@@ -1738,16 +1743,16 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
     const bool gated =
         h->p.upmix_fill.load(std::memory_order_relaxed) == 0 && ch > 2;
     bool fill[kMxMaxChannels] = {};
+    uint32_t active = 0;
+    for (int i = 0; i < frames; ++i) {
+        const float* sp = keep + (size_t)i * ch;
+        for (int c = 0; c < ch && c < kMxMaxChannels; ++c) {
+            if (fabsf(sp[c]) > kMxActivityEps) active |= (1u << c);
+        }
+    }
     if (gated) {
         int hold_frames = (int)(h->sample_rate * 0.25f);
         if (hold_frames < 1) hold_frames = 1;
-        uint32_t active = 0;
-        for (int i = 0; i < frames; ++i) {
-            const float* sp = keep + (size_t)i * ch;
-            for (int c = 0; c < ch && c < kMxMaxChannels; ++c) {
-                if (fabsf(sp[c]) > kMxActivityEps) active |= (1u << c);
-            }
-        }
         for (int c = 0; c < ch && c < kMxMaxChannels; ++c) {
             if (active & (1u << c)) {
                 h->upmix_hold[c] = hold_frames;
@@ -1774,24 +1779,48 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         dp[ly.fl] = l;
         dp[ly.fr] = r;
         if (ly.c >= 0) {
-            dp[ly.c] = (!gated || fill[ly.c])
-                           ? (l + r) * kMxSqrtHalf
-                           : 0.0f; // Center: 居中单声道和（门控关则留空）
+            const bool emit = !gated || fill[ly.c];
+            const bool src = (active & (1u << ly.c)) != 0;
+            const float c = src
+                                ? (std::isfinite(sp[ly.c]) ? sp[ly.c] : 0.0f)
+                                : (l + r) * kMxSqrtHalf;
+            dp[ly.c] = emit ? c : 0.0f;
         }
         if (ly.lfe >= 0) {
             dp[ly.lfe] = std::isfinite(sp[ly.lfe]) ? sp[ly.lfe] : 0.0f;
         }
+        const float side = (l - r) * 0.5f;
         if (ly.sl >= 0) {
-            dp[ly.sl] = (!gated || fill[ly.sl]) ? l * kMxSqrtHalf : 0.0f;
+            const bool emit = !gated || fill[ly.sl];
+            const bool src = (active & (1u << ly.sl)) != 0;
+            const float v = src
+                                ? (std::isfinite(sp[ly.sl]) ? sp[ly.sl] : 0.0f)
+                                : l * kMxSqrtHalf;
+            dp[ly.sl] = emit ? v : 0.0f;
         }
         if (ly.sr >= 0) {
-            dp[ly.sr] = (!gated || fill[ly.sr]) ? r * kMxSqrtHalf : 0.0f;
+            const bool emit = !gated || fill[ly.sr];
+            const bool src = (active & (1u << ly.sr)) != 0;
+            const float v = src
+                                ? (std::isfinite(sp[ly.sr]) ? sp[ly.sr] : 0.0f)
+                                : r * kMxSqrtHalf;
+            dp[ly.sr] = emit ? v : 0.0f;
         }
         if (ly.bl >= 0) {
-            dp[ly.bl] = (!gated || fill[ly.bl]) ? l * kMxSqrtHalf : 0.0f;
+            const bool emit = !gated || fill[ly.bl];
+            const bool src = (active & (1u << ly.bl)) != 0;
+            const float v = src
+                                ? (std::isfinite(sp[ly.bl]) ? sp[ly.bl] : 0.0f)
+                                : side;
+            dp[ly.bl] = emit ? v : 0.0f;
         }
         if (ly.br >= 0) {
-            dp[ly.br] = (!gated || fill[ly.br]) ? r * kMxSqrtHalf : 0.0f;
+            const bool emit = !gated || fill[ly.br];
+            const bool src = (active & (1u << ly.br)) != 0;
+            const float v = src
+                                ? (std::isfinite(sp[ly.br]) ? sp[ly.br] : 0.0f)
+                                : -side;
+            dp[ly.br] = emit ? v : 0.0f;
         }
     }
 }
