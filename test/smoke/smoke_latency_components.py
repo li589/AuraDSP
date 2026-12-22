@@ -16,7 +16,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import engine_artifact as EA  # noqa: E402
 
-DLL = EA.resolve_engine_lib()
+DLL = EA.require_engine_lib()  # RV22-TST-04: 缺失整脚本 SKIP
 SR = 48000.0
 BLOCK = 512
 FAIL = []
@@ -108,6 +108,18 @@ set_f(h, 'exciter.amount', 0.8)
 set_i(h, 'limiter.enable', 1)
 set_i(h, 'limiter.lookahead', 1)
 set_i(h, 'haas.enable', 1)
+# RV22-TST-04: 其余 NONZERO 组件逐个启用，不再只验关闭态 0
+for _pid in ('crossfeed.enable', 'arbmag.enable', 'spatial.enable',
+             'tube.enable', 'convolver.enable', 'ddc.enable'):
+    set_i(h, _pid, 1)
+set_i(h, 'tube.oversample', 1)   # tube 延迟仅过采样湿声路径产生
+set_f(h, 'tube.mix', 0.5)
+# tube 延迟仅 mc_independent（多声道独立）路径计，立体声下为 0 属正确语义
+_eq = b'GraphicEQ: 20 6.0; 20000 6.0'  # arbmag 需曲线就绪才有延迟
+assert dll.auradsp_set_param(h, b'arbmag.string', _eq, len(_eq)) == 0
+_buf = (ctypes.c_float * (BLOCK * 2))()
+_out = (ctypes.c_float * (BLOCK * 2))()
+dll.auradsp_process(h, _buf, _out, BLOCK)
 set_f(h, 'haas.delay', 12.0)
 set_f(h, 'haas.mix', 1.0)
 
@@ -122,6 +134,9 @@ for name in NONZERO:
     if name == 'limiter':
         check('limiter lookahead = 1.4792ms', abs(v - 1.4792) < 0.01,
               'got=%.4f' % v)
+    if name in ('bass', 'reverb', 'exciter', 'crossfeed', 'arbmag',
+                'spatial'):
+        check('%s enabled latency > 0' % name, v > 0, 'got=%.4f' % v)
     if name == 'haas':
         check('haas = 12ms', abs(v - 12.0) < 0.001, 'got=%.4f' % v)
 
@@ -137,6 +152,14 @@ check('disabled comp component=0', rc == 0 and v == 0.0, 'rc=%d v=%.4f' % (rc, v
 check('disabled comp aggregate drops by 74.67',
       abs(dll.auradsp_get_latency_ms(h) - (agg - vals['comp'])) < 0.01)
 
+# RV22-TST-04: ZERO 组在启用态复测仍为零（output 无 enable 参数）
+for _pid in ('filter.enable', 'deesser.enable', 'gate.enable',
+             'bassmono.enable', 'shelf.enable', 'dyneq.enable', 'eq.enable',
+             'stereo.enable', 'loudness.enable', 'liveprog.enable'):
+    set_i(h, _pid, 1)
+_buf = (ctypes.c_float * (BLOCK * 2))()
+_out = (ctypes.c_float * (BLOCK * 2))()
+dll.auradsp_process(h, _buf, _out, BLOCK)
 for name in ZERO:
     rc, v = component(h, name)
     check('known-zero %s rc=0/0ms' % name, rc == 0 and v == 0.0,

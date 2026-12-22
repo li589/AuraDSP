@@ -85,6 +85,14 @@ def main() -> int:
     check("--get 未知变量仍报「未知变量」",
           rc == 1 and "未知变量 NOPE" in err, f"rc={rc} err={err.strip()!r}")
 
+    # RV22-INS-02: 未知/组合/多余参数 fail-closed
+    for bad in (["--chek-tag", "v0.0.0"], ["--json", "--get"],
+                ["--get", "AURADSP_TAG", "extra-junk"], ["--bogus"]):
+        rc, out, err = run(mod, bad)
+        check(f"用法错误 {bad} 报错不放行",
+              rc == 1 and "未知参数" in err and "export" not in out,
+              f"rc={rc} out={out.strip()!r} err={err.strip()!r}")
+
     print("version_resolver unit: " + ("FAIL" if FAILURES else "PASS"))
     return 1 if FAILURES else 0
 

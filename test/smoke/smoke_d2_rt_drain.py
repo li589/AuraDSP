@@ -268,48 +268,53 @@ else:
         if not drivers:
             print("SKIP（未检测到 ASIO 驱动）")
         else:
-            eng = EA.require_engine_lib()
-            # 不是所有枚举到的驱动都能用：例如 "DSD 转码器" 报
-            # buffers-failed: driver has 0 input channels (<2) → rc=-4。
-            # 逐个试，取第一个能起来的（与 smoke_asio_bridge.py 的口径一致）。
-            started_name = None
-            last = ""
-            for cand in drivers:
-                nm = cand["name"] if isinstance(cand, dict) else str(cand)
-                rc = b.asio_start(nm.encode("utf-8"), eng.encode("utf-8"), b"", 0, 0)
-                if rc == 0:
-                    started_name = nm
-                    break
-                last = f"{nm}: rc={rc}"
-            if started_name is None:
-                print(f"SKIP（所有 ASIO 驱动均 start 失败，末次 {last}）")
-            else:
-                print(f"INFO  using driver: {started_name}")
-                try:
-                    b.asio_test_start(1, None, 0, 0, 0)  # 正弦 440Hz
-                    time.sleep(0.15)
-                    costs = []
-                    for _ in range(30):
-                        t0 = time.perf_counter()
-                        rc_stop = b.asio_test_stop()
-                        dt = (time.perf_counter() - t0) * 1000.0
-                        if rc_stop != 0:
-                            break
-                        costs.append(dt)
-                        b.asio_test_start(1, None, 0, 0, 0)
-                    check("30 test_stop cycles issued", len(costs) == 30, f"n={len(costs)}")
-                    if costs:
-                        med = statistics.median(costs)
-                        mx = max(costs)
-                        mn = min(costs)
-                        # pre-fix = Sleep(50) ⟹ 中位数 ≥50ms；修复版 = 等当前块
-                        check("test_stop median well below 50ms", med < 30.0,
-                              f"median={med:.2f}ms min={mn:.2f} max={mx:.2f}")
-                        check("test_stop never a fixed sleep (max < 50ms)", mx < 50.0,
-                              f"max={mx:.2f}ms")
-                    b.asio_test_stop()
-                finally:
-                    b.asio_stop()
+            # RV22-TST-02: [A]/[B] 断言已先行，引擎缺失段内跳过不吞 FAIL。
+            eng = EA.resolve_engine_lib()
+            if not eng:
+                print("SKIP（引擎产物不存在，[C] 活体段跳过）")
+                eng = None
+            if eng:
+                # 不是所有枚举到的驱动都能用：例如 "DSD 转码器" 报
+                # buffers-failed: driver has 0 input channels (<2) → rc=-4。
+                # 逐个试，取第一个能起来的（与 smoke_asio_bridge.py 的口径一致）。
+                started_name = None
+                last = ""
+                for cand in drivers:
+                    nm = cand["name"] if isinstance(cand, dict) else str(cand)
+                    rc = b.asio_start(nm.encode("utf-8"), eng.encode("utf-8"), b"", 0, 0)
+                    if rc == 0:
+                        started_name = nm
+                        break
+                    last = f"{nm}: rc={rc}"
+                if started_name is None:
+                    print(f"SKIP（所有 ASIO 驱动均 start 失败，末次 {last}）")
+                else:
+                    print(f"INFO  using driver: {started_name}")
+                    try:
+                        b.asio_test_start(1, None, 0, 0, 0)  # 正弦 440Hz
+                        time.sleep(0.15)
+                        costs = []
+                        for _ in range(30):
+                            t0 = time.perf_counter()
+                            rc_stop = b.asio_test_stop()
+                            dt = (time.perf_counter() - t0) * 1000.0
+                            if rc_stop != 0:
+                                break
+                            costs.append(dt)
+                            b.asio_test_start(1, None, 0, 0, 0)
+                        check("30 test_stop cycles issued", len(costs) == 30, f"n={len(costs)}")
+                        if costs:
+                            med = statistics.median(costs)
+                            mx = max(costs)
+                            mn = min(costs)
+                            # pre-fix = Sleep(50) ⟹ 中位数 ≥50ms；修复版 = 等当前块
+                            check("test_stop median well below 50ms", med < 30.0,
+                                  f"median={med:.2f}ms min={mn:.2f} max={mx:.2f}")
+                            check("test_stop never a fixed sleep (max < 50ms)", mx < 50.0,
+                                  f"max={mx:.2f}ms")
+                        b.asio_test_stop()
+                    finally:
+                        b.asio_stop()
 
 print()
 if fails:

@@ -159,10 +159,14 @@ assert set_str("liveprog.code", env_script_6ch) == 0
 # 1.2——开着限幅器（默认开）时 FL/FR 会被压到门限以内，本步测的「环境变量
 # 感知」就被限幅搅浑。逐声道断言，不再取全声道峰值（峰值恒为中置）。
 assert set_i("limiter.enable", 0) == 0
+# RV22-TST-09 / Phase 0：6ch 全声道有源是真多声道，走粘滞离散链，
+# liveprog 只改 spl0/spl1、C 直通 0.3，矩阵回填前提已不存在。
+# 矩阵前提改用纯 FL/FR 立体声源 + upmix_fill=1 无条件回填。
+assert set_i("channels.upmix_fill", 1) == 0
 for _ in range(20):
     for n in range(N):
         for c in range(6):
-            buf6[6*n + c] = 0.3
+            buf6[6*n + c] = 0.3 if c < 2 else 0.0
     dll.auradsp_process(h, buf6, out6, N)
 fl6 = max(abs(out6[6*i + 0]) for i in range(N))
 fr6 = max(abs(out6[6*i + 1]) for i in range(N))
@@ -171,6 +175,18 @@ print("8b) env variables perception in 6ch: FL=%.4f FR=%.4f C=%.4f (expect 0.85 
 assert abs(fl6 - 0.85) < 0.01, fl6
 assert abs(fr6 - 0.85) < 0.01, fr6
 assert abs(c6 - 0.85 * 2 ** 0.5) < 0.01, c6
+set_i("channels.upmix_fill", 0)
+# 8c) 真多声道（全声道有源）→ 离散链：C 不经脚本直通
+for _ in range(20):
+    for n in range(N):
+        for c in range(6):
+            buf6[6*n + c] = 0.3
+    dll.auradsp_process(h, buf6, out6, N)
+fl6 = max(abs(out6[6*i + 0]) for i in range(N))
+c6 = max(abs(out6[6*i + 2]) for i in range(N))
+print("8c) discrete 6ch: FL=%.4f C=%.4f (expect 0.85 / 0.30 passthrough)" % (fl6, c6))
+assert abs(fl6 - 0.85) < 0.01, fl6
+assert abs(c6 - 0.3) < 0.01, c6
 set_i("limiter.enable", 1)
 set_i("channels.count", 2)
 

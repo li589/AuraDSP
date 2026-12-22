@@ -123,6 +123,21 @@ class DocPathScan(unittest.TestCase):
             dp.EXEMPTIONS.update(saved)
 
 
+    # RV22-TLS-06/07/08
+    def test_anchor_link_and_key_value_flagged(self):
+        self.assertEqual(len(self._viol("[x](docs/missing.md#anchor)")), 1)
+        self.assertEqual(
+            len(self._viol(BT + "--config=tools/gates/missing.py" + BT)), 1)
+        self.assertEqual(len(self._viol(BT + "FOO=tools/run.py" + BT)), 0)
+
+    def test_unknown_top_and_truncated_and_case_flagged(self):
+        self.assertEqual(len(self._viol(BT + "scripts/missing.py" + BT)), 1)
+        self.assertEqual(len(self._viol(BT + "tools/run.p" + BT)), 1)
+        self.assertEqual(len(self._viol(BT + "tools/RUN.py" + BT)), 1)
+        self.assertEqual(
+            len(self._viol(BT + ".github/workflows/missing.yml" + BT)), 1)
+
+
 class HardcodedPathScan(unittest.TestCase):
     def setUp(self):
         self.ctx = hc.Ctx(
@@ -184,6 +199,24 @@ class HardcodedPathScan(unittest.TestCase):
 
     def test_posix_machine_path_outside_tree_ok(self):
         self.assertEqual(self._rules(r'p = "/usr/include/foo.h"'), [])
+
+    # RV22-TLS-01/03/04
+    def test_shallow_and_generic_toolchain_flagged(self):
+        self.assertEqual(
+            self._rules(r'p = r"D:\other\repo\tools\run.py"'), ["R2b"])
+        self.assertEqual(
+            self._rules(r'p = "/home/alice/repo/tools/run.py"'), ["R2b"])
+        self.assertEqual(
+            self._rules(r'p = r"C:\Users\alice\flutter\bin\flutter.bat"'),
+            ["R1-static"])
+        self.assertEqual(
+            self._rules(r'p = "file:///C:/FreeRulesPrograms/x.exe"'),
+            ["R1-static"])
+        self.assertEqual(
+            self._rules(r'p = "~/flutter/bin/flutter"'), ["R1-static"])
+        self.assertEqual(
+            self._rules(r'p = "C:" + r"\FreeRulesPrograms\x.exe"'),
+            ["R1-static"])
 
     def test_mutation_static_marker_shrunk_loses_detection(self):
         """反向验证：静态标记表若摘掉命中该样本的标记，样本必须不再被判红。

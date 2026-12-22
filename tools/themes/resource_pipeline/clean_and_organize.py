@@ -42,16 +42,37 @@ def _impulse_root() -> Path:
     try:
         import toolchain  # noqa: PLC0415
         value = toolchain.var("impulse_root")
-    except Exception:  # noqa: BLE001
-        value = ""
+    except Exception as exc:  # noqa: BLE001 —— 带原原因，不误诊为未配置
+        raise SystemExit(
+            "ERROR: 读取 toolchain 配置失败（%s: %s）——先修配置再跑管线"
+            % (type(exc).__name__, exc)) from exc
     if not value:
         raise SystemExit(
             "ERROR: 未配置外部脉冲库目录——在 toolchain.local.json 写 "
             '"vars": {"impulse_root": "<你的脉冲库目录>"}')
-    return Path(value)
+    path = Path(value)
+    if not path.is_absolute():
+        raise SystemExit(
+            "ERROR: vars.impulse_root 必须是绝对路径（现为 %r）" % value)
+    return path
 
 
-SOURCE_IMPULSE_DIR = _impulse_root()
+# 惰性解析（RV22-TLS-17）：import/--help 不得因未配置而 SystemExit；
+# 首次真正使用（run_pipeline 或外部访问 SOURCE_IMPULSE_DIR）才解析。
+_SOURCE_CACHE = None
+
+
+def _source_impulse_dir() -> Path:
+    global _SOURCE_CACHE
+    if _SOURCE_CACHE is None:
+        _SOURCE_CACHE = _impulse_root()
+    return _SOURCE_CACHE
+
+
+def __getattr__(name):
+    if name == "SOURCE_IMPULSE_DIR":
+        return _source_impulse_dir()
+    raise AttributeError(name)
 RESOURCE_DIR = PROJECT_ROOT / "assets"
 LIVEPROG_SRC_DIR = PROJECT_ROOT / "source"
 
@@ -559,6 +580,9 @@ def materialize_liveprog(items):
 
 
 def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
+    global SOURCE_IMPULSE_DIR
+    if "SOURCE_IMPULSE_DIR" not in globals():
+        SOURCE_IMPULSE_DIR = _source_impulse_dir()
     print(f"=== AuraDSP 音频资产自动化数据治理管线启动 ===")
     print(f"源路径 (只读): {SOURCE_IMPULSE_DIR}")
     print(f"目标工程路径: {RESOURCE_DIR}")
@@ -807,6 +831,16 @@ def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
 
 
 if __name__ == "__main__":
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print("用法: clean_and_organize.py [--execute] [--allow-empty]")
+        print("缺省 dry-run 预检；--execute 正式落盘。源目录取 toolchain "
+              "vars.impulse_root。")
+        raise SystemExit(0)
+    _unknown = [a for a in sys.argv[1:]
+                if a not in ("--execute", "--allow-empty")]
+    if _unknown:
+        print("ERROR: 未知参数 %s（--help 看用法）" % " ".join(_unknown))
+        raise SystemExit(2)
     is_exec = "--execute" in sys.argv
     run_pipeline(dry_run=not is_exec,
                  allow_empty="--allow-empty" in sys.argv)

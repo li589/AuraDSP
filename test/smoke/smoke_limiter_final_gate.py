@@ -45,7 +45,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
+DLL = os.environ.get("AURADSP_DLL") or EA.require_engine_lib()
 
 SR = 48000.0
 BLOCK = 512
@@ -354,46 +354,47 @@ for link in (1, 0):
               run_limited([ASYM_OFF[:2]] * SETTLE, 2, link=link)[-1])
 
 # ---- P1：中置回填 → 中置 ≤ 门限 ----
-center_bounded("[P1] 矩阵·中置有源", run_limited([CENTER_ON] * SETTLE, 6)[-1])
-center_bounded("[P1] 矩阵·中置有源·独立增益",
+# RV22-TST-01 / Phase 0：FL/FR 外有源即真多声道粘滞离散链，矩阵路径的
+# 中置回填只剩 upmix_fill=1 可达（源活动门控的「中置有源」前提已不存在）。
+# CENTER_ON 现在测的是离散链逐声道限幅，标签按实改。
+center_bounded("[P1] 离散·中置有源", run_limited([CENTER_ON] * SETTLE, 6)[-1])
+center_bounded("[P1] 离散·中置有源·独立增益",
                run_limited([CENTER_ON] * SETTLE, 6, link=0)[-1])
 for link in (1, 0):
-    center_bounded("[P1] 矩阵·中置有源·L≠R·%s" % LINK_NAME[link],
+    center_bounded("[P1] 离散·中置有源·L≠R·%s" % LINK_NAME[link],
                    run_limited([ASYM_ON] * SETTLE, 6, link=link)[-1])
+# 矩阵回填覆盖：fill=1 × 联动/独立 × 对称/不对称
+for link in (1, 0):
+    center_bounded("[P1] 矩阵·upmix_fill=1·%s" % LINK_NAME[link],
+                   run_limited([CENTER_OFF] * SETTLE, 6, link=link, fill=1)[-1])
+    center_bounded("[P1] 矩阵·upmix_fill=1·L≠R·%s" % LINK_NAME[link],
+                   run_limited([ASYM_OFF] * SETTLE, 6, link=link, fill=1)[-1])
 
 mx_fill = run_limited([CENTER_OFF] * SETTLE, 6, fill=1)[-1]
 check("[P1] 矩阵·upmix_fill=1·中置无源：前提——无条件回填生效 (C > 0)",
       mx_fill[CH_C] > 0.0, "C=%.6f" % mx_fill[CH_C])
 center_bounded("[P1] 矩阵·upmix_fill=1·中置无源", mx_fill)
 
-# ---- 保持窗与瞬态：中置 有源 → 无源 → 重新出现 ----
-# 保持窗 = 0.25s × 48000 = 12000 帧 ≈ 23.4 块（512 帧/块）：「窗内」取前 20 块
-# （10240 帧 < 12000），「窗外」取第 30 块起（≥ 15360 帧），两端各留余量。
+# ---- 粘滞离散：中置 有源 → 无源 → 重新出现（Phase 0）----
+# 真多声道一旦检出粘滞离散链：中置转无源后不回矩阵回填，C 恒 0；
+# 重新出现仍走离散逐声道限幅。
 OFF_BLOCKS = 70
 seq = run_limited([CENTER_ON] * SETTLE + [CENTER_OFF] * OFF_BLOCKS +
                   [CENTER_ON] * SETTLE, 6)
 tr = seq[SETTLE:SETTLE + OFF_BLOCKS]
 tr_c = [m[CH_C] for m in tr]
 re_on = seq[SETTLE + OFF_BLOCKS:]
-print("    转无源：窗内 max C=%.6f；第 30 块起 C=%s；末块 FL/FR=%.6f/%.6f" %
-      (max(tr_c[:20]), tr_c[29], tr[-1][CH_FL], tr[-1][CH_FR]))
+print("    转无源：max C=%.6f；末块 FL/FR=%.6f/%.6f" %
+      (max(tr_c), tr[-1][CH_FL], tr[-1][CH_FR]))
 print("    重新出现：max C=%.6f（首块 C=%.6f）" %
       (max(m[CH_C] for m in re_on), re_on[0][CH_C]))
 
-check("[P1] 矩阵·中置转无源：前提——保持窗内（前 20 块）中置仍在回填 (C > 0)",
-      all(v > 0.0 for v in tr_c[:20]))
-check("[P1] 矩阵·中置转无源：保持窗内逐块回填的中置 ≤ 门限",
-      all(v <= CEILING * 1.02 for v in tr_c[:20]),
-      "max C=%.6f" % max(tr_c[:20]))
-check("[P1] 矩阵·中置转无源：窗内/窗外交界各块中置 ≤ 门限",
-      all(v <= CEILING * 1.02 for v in tr_c),
-      "max C=%.6f" % max(tr_c))
-check("[P1] 矩阵·中置转无源：保持窗过后中置归零（第 30 块起）",
-      all(v == 0.0 for v in tr_c[29:]))
-check("[P2] 矩阵·中置转无源：保持窗过后 L/R 的额外让位解除 (FL/FR ≥ 门限×0.85)",
+check("[P1] 离散粘滞·中置转无源：C 恒 0（不回矩阵回填）",
+      all(v == 0.0 for v in tr_c), "max C=%.6f" % max(tr_c))
+check("[P2] 离散粘滞·中置转无源：FL/FR 仍压到门限附近 (≥ 门限×0.85)",
       tr[-1][CH_FL] >= CEILING * 0.85 and tr[-1][CH_FR] >= CEILING * 0.85,
       "FL/FR=%.6f/%.6f" % (tr[-1][CH_FL], tr[-1][CH_FR]))
-check("[P1] 矩阵·中置重新出现：瞬态各块中置 ≤ 门限",
+check("[P1] 离散粘滞·中置重新出现：瞬态各块中置 ≤ 门限",
       all(m[CH_C] <= CEILING * 1.02 for m in re_on),
       "max C=%.6f" % max(m[CH_C] for m in re_on))
 

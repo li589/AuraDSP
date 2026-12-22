@@ -163,6 +163,39 @@ unmigrated = [f"{name}" for name, token in representative.items()
 check("代表脚本缺产物路径已迁移为 rc=2", not unmigrated,
       ", ".join(unmigrated[:8]))
 
+# ---- RV22-TST-02/03/12：本轮新 skip 误伤形态全目录扫描 ----
+# (a) environ.get("AURADSP_DLL", require_engine_lib()) 急切求值使显式
+#     覆盖永不生效；(b) require_engine_lib 在首条 check 之后调用会把
+#     已发生的 FAIL 吞成 SKIPPED；(c) 仓内夹具/源码缺失判 SKIP。
+eager, late_require, fixture_skip = [], [], []
+for name in sorted(os.listdir(SMOKE_DIR)):
+    if not name.endswith(".py") or name == "smoke_skip_contract.py":
+        continue
+    text = read(os.path.join(SMOKE_DIR, name))
+    if re.search(r'environ\.get\(\s*"AURADSP_DLL",\s*'
+                 r'(EA\.)?require_engine_lib', text):
+        eager.append(name)
+    first_check = min([m.start() for m in
+                       re.finditer(r"^check\(|^\s+check\(", text, re.M)]
+                      or [len(text)])
+    for m in re.finditer(r"require_engine_lib\(\)", text):
+        if m.start() > first_check:
+            late_require.append(name)
+            break
+    if re.search(r"SKIP \(fixture missing|fixture missing[^\n]*\n"
+                 r"[^\n]*exit\(2\)", text, re.I):
+        fixture_skip.append(name)
+check("无 environ.get 急切求值 require 形态", not eager, ", ".join(eager[:8]))
+check("无 require 在首条 check 之后形态", not late_require,
+      ", ".join(late_require[:8]))
+check("无仓内夹具缺失 SKIP 形态", not fixture_skip,
+      ", ".join(fixture_skip[:8]))
+# 反向自检：三形态合成样本必须命中
+check("反向自检：急切求值样本命中",
+      bool(re.search(r'environ\.get\(\s*"AURADSP_DLL",\s*'
+                     r'(EA\.)?require_engine_lib',
+                     'DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())')))
+
 # ---- 反向自检：旧样本必须被扫描器命中 ----
 synthetic_old = (
     "def main():\n"

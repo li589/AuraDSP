@@ -273,7 +273,7 @@ EqualizerApoParser.parse(content, {ApoDirectivePolicy directivePolicy = ApoDirec
 ## 十、实施状态
 
 - **2026-12-21**：方案与 ADR-016 落地，owner 确认口径；S1–S6 按 §七 分段推进，每段提交并验证。
-- **S1–S3（`9ffeabdc`）**：声道模型（`ApoChannel`）+ 作用域指令三策略 + 多声道脚本生成；
+- **S1–S3（`fdda7c2e`）**：声道模型（`ApoChannel`）+ 作用域指令三策略 + 多声道脚本生成；
   引擎实测 smoke（`test/smoke/smoke_apo_multichannel.py`）在 8ch / 6ch / 4ch 下断言槽位映射
   与 APO 语义一致（C→spl2、RL→8ch spl6 / 4ch spl2、6ch 无后环绕），生成器与夹具的逐字
   一致性由 Dart 用例守住（`AURA_APO_FIXTURE_WRITE=1` 可重写夹具）。

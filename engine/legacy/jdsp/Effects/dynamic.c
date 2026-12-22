@@ -287,7 +287,7 @@ static inline float comp_bin_freq(const FFTCompander *cm, unsigned int idx)
 			return lv1[idx] * (float)cm->procUpTo * fs / (float)cm->fftLen;
 		}
 	}
-	/* [L-2 2026-12-22] noGrid 回退与 DREmultUniform 的线性网格同式：
+	/* [PATCHED-AuraDSP P-119] L-2（2026-12-22）noGrid 回退与 DREmultUniform 的线性网格同式：
 	 * idx * fs/fftLen * 0.25 = idx * spectralRate/32（ovpCount=8）。
 	 * 真实 noGrid 路径由 FFTCompanderSetavgBW 的 fcLen==0 触发。 */
 	return (float)idx * cm->spectralRate / 32.0f;
@@ -304,7 +304,7 @@ static inline float comp_detector_db(const FFTCompander *cm, unsigned int idx,
 {
 	if (cm->scHpf <= 0.0f) return detectorDb;
 	const float fc = cm->scHpf;
-	/* [L-1 2026-12-22] 连续六阶侧链（幅度六次方）：fc 处 -18 dB，不再有
+	/* [PATCHED-AuraDSP P-118] L-1（2026-12-22）连续六阶侧链（幅度六次方）：fc 处 -18 dB，不再有
 	 * 97 dB 硬门阶跃；f=0 仍由 mag2db 的 floor 降到 -100 dB。 */
 	if (idx < HALFWNDLEN_DRS)
 	{
@@ -317,7 +317,7 @@ static inline float comp_detector_db(const FFTCompander *cm, unsigned int idx,
 	return detectorDb + mag2db(w);
 }
 
-/* [L-3 2026-12-22] 在控制线程提交参数/拓扑时预计算逐 bin 衰减；
+/* [PATCHED-AuraDSP P-118] L-3（2026-12-22）在控制线程提交参数/拓扑时预计算逐 bin 衰减；
  * RT 的 comp_detector_db 只查表，不再每 band/每样本 sqrtf+log10f。 */
 static void comp_rebuild_sc_hpf_table(FFTCompander *cm)
 {
@@ -1441,7 +1441,7 @@ void LLCreatePostWindowFloat(float *dst, int windowSize, int overlapCount)
 	for (int i = 0; i < windowSize; ++i)
 		dst[i] *= scalefac;
 }
-/* CompInit OOM 清理：FFTCompanderInit 的临时堆块统一登记；任一步失败时
+/* [PATCHED-AuraDSP P-115] CompInit OOM 清理：FFTCompanderInit 的临时堆块统一登记；任一步失败时
  * 释放此前已分配块，成功路径仍由原 free 点释放。 */
 typedef struct { void *p[32]; int n; } CompAllocArena;
 static void *comp_arena_malloc(CompAllocArena *a, size_t size)
@@ -2187,10 +2187,13 @@ static void CompressorCarryState(FFTCompander *dst, const FFTCompander *src)
     memcpy(dst->gains2, src->gains2, sizeof(src->gains2));
 }
 
-/* mOutputBuffer 是 4 个 hop 槽的“读取顺序”指针，不是恒等数组：
+/* [PATCHED-AuraDSP P-112] mOutputBuffer 是 4 个 hop 槽的“读取顺序”指针，不是恒等数组：
  * 每读掉一个 hop 会旋转该数组（见 process 的 moveToEnd 路径）。
  * 非 Init 提交复制活动快照后必须保留这个置换，否则新槽按 identity
- * 重绑会把最旧的 hop 当下一块读出，并覆盖真正在途 hop。 */
+ * 重绑会把最旧的 hop 当下一块读出，并覆盖真正在途 hop。
+ * [PATCHED-AuraDSP P-117] 调用方必须在 seqlock 验证窗内调用本函数
+ * （见 CompressorCopyActive）：src 是 RT 正在旋转的活动槽，窗外读取
+ * 会撕裂置换（重复/丢失 hop）。 */
 static void CompressorCarryOutputOrder(FFTCompander *dst,
                                         const FFTCompander *src)
 {
@@ -2233,20 +2236,27 @@ static int CompressorCopyActive(CompSlot *dst, JamesDSPLib *jdsp, FFTCompander *
 		{
 			const uint64_t pc1 = aura_u64_load_relaxed(&jdsp->compProcCount);
 			CompressorCarryState(cm, active);
+			/* [PATCHED-AuraDSP P-117] RV22-ENG-10：mOutputBuffer 置换
+			 * 读取必须与 CarryState 同处 seqlock 验证窗内（复核之前）。
+			 * 旧实现先复核 pc/inFlight 再读 RT 旋转的指针数组，复核与
+			 * 读取之间 RT 开新块旋转数组即撕裂置换（重复/丢失 hop），
+			 * 正是 P-112 要修问题的残留窗口。现窗内只要 RT 开过块
+			 * （pc 变）或仍在途（inFlight≠0），整份拷贝作废、走既有
+			 * 有界重试（spin→sleep→deadline 返回 -4）；控制侧不取锁、
+			 * 不阻塞 RT。identity 重绑只写影子槽，与 RT 零交集，
+			 * 一并移入窗内保持单出口。 */
+			if (initWillRun)
+			{
+				for (int i = 0; i < MAX_OUTPUT_BUFFERS_DRS; ++i)
+					cm->mOutputBuffer[i] = cm->buffer[i];
+			}
+			else
+			{
+				CompressorCarryOutputOrder(cm, active);
+			}
 			const uint64_t pc2 = aura_u64_load_relaxed(&jdsp->compProcCount);
 			if (pc1 == pc2 && comp_inflight_load(&jdsp->compInFlight) == 0)
-			{
-				if (initWillRun)
-				{
-					for (int i = 0; i < MAX_OUTPUT_BUFFERS_DRS; ++i)
-						cm->mOutputBuffer[i] = cm->buffer[i];
-				}
-				else
-				{
-					CompressorCarryOutputOrder(cm, active);
-				}
 				return 1;
-			}
 		}
 		if (spin < kCompSlotSpinCount)
 		{
@@ -2258,7 +2268,7 @@ static int CompressorCopyActive(CompSlot *dst, JamesDSPLib *jdsp, FFTCompander *
 			return -4;
 	}
 }
-/* 时间常数系数：只依赖 attackT/releaseT 与路径率，不重建 FFT/OLA。 */
+/* [PATCHED-AuraDSP P-112] 时间常数系数：只依赖 attackT/releaseT 与路径率，不重建 FFT/OLA。 */
 static void CompressorApplyTimeFacs(FFTCompander *cm, float fs)
 {
 	if (cm->tfresolution < 3)
@@ -2435,7 +2445,7 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 		}
 		else
 		{
-			/* attack/release 只更新系数，保留 FIFO/OLA/输入环。 */
+			/* [PATCHED-AuraDSP P-112] attack/release 只更新系数，保留 FIFO/OLA/输入环。 */
 			CompressorApplyTimeFacs(cm, tableFs);
 		}
 		if (cpy && freq && gains)
@@ -2480,7 +2490,7 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 			if (!isfinite(bp.releaseT)) bp.releaseT = releaseT;
 			bp.attackFac = comp_time_fac(bp.attackT, bandRate);
 			bp.releaseFac = comp_time_fac(bp.releaseT, bandRate);
-			/* solo 只对 enabled 段有意义：disabled 段上残留 solo 不能
+			/* [PATCHED-AuraDSP P-114] solo 只对 enabled 段有意义：disabled 段上残留 solo 不能
 			 * 让其它段全部旁路。 */
 			if (bp.solo && bp.enable) cm->bandAnySolo = 1;
 			cm->bands[b] = bp;
@@ -2611,11 +2621,19 @@ void CompressorSetGain(JamesDSPLib *jdsp, double *freq, double *gains, char cpy)
 	                 0, freq, gains, cpy, 1);
 }
 
-/* [PATCHED-AuraDSP P-034] 块处理生命周期与多声道逐通道处理 */
+/* [PATCHED-AuraDSP P-034] 块处理生命周期与多声道逐通道处理
+ * [PATCHED-AuraDSP P-117] RV22-ENG-10：inFlight 必须先于 compProcCount
+ * 递增。CompressorCopyActive 的 seqlock 以「inFlight==0 → 读 pc1 →
+ * 拷贝 → pc2==pc1 且 inFlight==0」验收；旧序（pc 先增）下，控制侧
+ * 可在 RT 两次递增之间读到 inFlight==0、pc1 已是新值，整块在拷贝
+ * 期间跑完后 pc 不再变、inFlight 回 0，撕裂拷贝被误验收。新序下
+ * 块只要已开始 inFlight 必非零（拷贝前检查即拦），或 pc 必在窗内
+ * 变化（复核拦），两路必居其一。RT 侧只是对调两个既有原子操作，
+ * 零新增成本、不引入锁。 */
 void CompressorProcessBlockStart(JamesDSPLib *jdsp)
 {
-	aura_u64_increment(&jdsp->compProcCount);
 	comp_inflight_inc(&jdsp->compInFlight);
+	aura_u64_increment(&jdsp->compProcCount);
 	jdsp->comp_gr = 0.0f; for (int grb = 0; grb < NUMPTS_DRS; ++grb) jdsp->comp_gr_band[grb] = 0.0f;
 }
 
@@ -2723,7 +2741,7 @@ static float CompressorMeasureGr(const FFTCompander *cm, float *bandGr)
 	}
 	else
 	{
-		/* [PATCHED-AuraDSP P-106] interpolatedGain 存的是 dB，
+		/* [PATCHED-AuraDSP P-116] interpolatedGain 存的是 dB，
 		 * 不能再乘 overallGain（线性）后当幅度比较：
 		 * 压缩的负 dB 会被 g>0 过滤成 0，扩展的正 dB 会伪装成压缩。
 		 * overallGain 是滤波器组输出缩放，不属于压缩增益，故不计入 GR。 */

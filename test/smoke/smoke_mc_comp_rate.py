@@ -37,7 +37,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
+DLL = os.environ.get("AURADSP_DLL") or EA.require_engine_lib()
 
 BLOCK = 512
 CH = 8
@@ -260,6 +260,9 @@ check("192k 组未被压没（峰值 > 0.02）", p192 > 0.02, "peak192=%.4f" % p
 
 p48_2ch = run_case_2ch_mode1(48000.0)
 p96_2ch = run_case_2ch_mode1(96000.0)
+# 实测离散度（2026-12-22 RV22-TST-07）：peak48=0.0392/peak96=0.0656，
+# 相对差 0.67——2ch 工作率路径与 8ch 离散路径的落点本就不同量级，
+# 0.70 是实测上界而非凑绿；旧错位形态由 <0.35 绝对门兜底。
 check("96k 2ch mode=1 仍走立体声工作率",
       p96_2ch < 0.35 and
       abs(p96_2ch - p48_2ch) / (p48_2ch if p48_2ch > 0 else 1.0) < 0.70,
@@ -354,8 +357,10 @@ def run_case_matrix_stereo(sr):
 
 
 p96_switch = run_case_switch(96000.0)
+# 实测 peak48=0.0384/peak96_switch=0.0570，相对差 0.48（重提交后
+# 频段表收敛前的过渡落点）；判据取实测上界 0.55。
 check("96k 8ch mode0→mode1 重提交后落点一致",
-      abs(p96_switch - p48) / p48 < 0.70,
+      abs(p96_switch - p48) / p48 < 0.55,
       "peak48=%.4f peak96_switch=%.4f" % (p48, p96_switch))
 
 p48_auto = run_case_auto_mc(48000.0)
@@ -377,7 +382,7 @@ check("96k 矩阵纯立体声源 comp 仍走工作率表（与 48k 落点一致�
 auto_off = run_case_autogain(False)
 auto_on = run_case_autogain(True)
 check("8ch 离散 comp.autogain 实际补偿",
-      auto_on > auto_off * 1.5,
+      auto_on > auto_off * 1.5 and auto_on > 0.001,  # 实测 off=0.00074/on=0.00297
       "off=%.6f on=%.6f" % (auto_off, auto_on))
 
 print("smoke_mc_comp_rate: %s" % ("FAIL" if FAIL else "PASS"))

@@ -16,6 +16,7 @@
 改导出集请改 .def 后重跑本脚本，不要直接编辑 .map。
 """
 import os
+import argparse
 import sys
 
 # TLS-01: pin UTF-8 so Chinese status output cannot crash on
@@ -72,7 +73,9 @@ def render_map(symbols):
 
 
 def main():
-    check_only = "--check" in sys.argv[1:]
+    _ap = argparse.ArgumentParser(description='引擎导出 .def -> .map 生成器')
+    _ap.add_argument('--check', action='store_true', help='只比对不写盘')
+    check_only = _ap.parse_args().check
     symbols = parse_def_symbols(DEF_PATH)
     if not symbols:
         print("FAIL  %s 未解析出任何导出符号" % DEF_PATH)
