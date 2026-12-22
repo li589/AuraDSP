@@ -483,6 +483,14 @@ extension StateEffects on AppModel {
       return l.hrtfErrFileTapsInvalid;
     case 'fileTruncated':
       return l.hrtfErrFileTruncated;
+    case 'fileTooLarge':
+      return l.hrtfErrFileTooLarge;
+    case 'fileSampleRateInvalid':
+      return l.hrtfErrFileSampleRateInvalid;
+    case 'fileNonFinite':
+      return l.hrtfErrFileNonFinite;
+    case 'fileAngleRange':
+      return l.hrtfErrFileAngleRange;
     case 'pathOutsidePackage':
       return l.hrtfErrPathOutsidePackage(p['path'] ?? '');
     case 'pathEscapesDir':
@@ -642,7 +650,10 @@ extension StateEffects on AppModel {
       hrtfError = null;
       _notifyUi();
     } catch (e) {
-      hrtfError = l10n.hrtfErrRestoreFailed('$e');
+      // RV22-APP-45：恢复路径同样走 code→l10n 映射，不把中文原文嵌进 en/ja。
+      hrtfError = l10n.hrtfErrRestoreFailed(
+        e is HrtfProfileException ? _hrtfProfileErrorText(e) : '$e',
+      );
       _notifyUi();
     }
   }
