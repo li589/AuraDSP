@@ -385,25 +385,28 @@ class _CompressorCardState extends State<_CompressorCard> {
           Row(
             children: [
               Expanded(child: Text(l.compBandEnable, style: labelOf(p))),
-              _OptionChip(
+              AuraChoiceChip(
                 key: ValueKey('comp.band${b + 1}.solo'),
                 label: l.compBandSolo,
                 selected: model.compBandSolos[b],
+                traceSection: 'comp',
+                traceParam: ParamRegistry.compBandSpecs[base + 6].id,
                 onTap: () => model.setCompBandSolo(b, !model.compBandSolos[b]),
               ),
               const SizedBox(width: AuraSpace.xs),
-              _OptionChip(
+              AuraChoiceChip(
                 key: ValueKey('comp.band${b + 1}.mute'),
                 label: l.compBandMute,
                 selected: model.compBandMutes[b],
+                traceSection: 'comp',
+                traceParam: ParamRegistry.compBandSpecs[base + 7].id,
                 onTap: () => model.setCompBandMute(b, !model.compBandMutes[b]),
               ),
               const SizedBox(width: AuraSpace.xs),
-              AuraSwitch(
-                key: ValueKey('comp.band${b + 1}.enable'),
-                traceSection: 'comp',
-                value: model.compBandEnables[b],
-                onChanged: (v) => model.setCompBandEnabled(b, v),
+              ParamSwitch(
+                param: ParamRegistry.compBandSpecs[base + 5]
+                    as ParamSpec<bool>,
+                model: model,
               ),
             ],
           ),
