@@ -995,9 +995,9 @@ void main() {
           reason: 'state_audio_modes 不得裸存 config（session 会过期）');
       expect(vbAsio.contains('ConfigManager.save(config)'), isFalse,
           reason: 'state_vb_asio 不得裸存 config（session 会过期）');
-      final defBody = extractBodyAfter(lib, 'void persistRoutingChange()');
+      final defBody = extractBodyAfter(lib, 'void persistRoutingChange({bool userEdit = true})');
       expect(defBody.contains('ConfigManager.save(config)'), isTrue);
-      expect(defBody.contains('scheduleAutoSave()'), isTrue,
+      expect(defBody.contains('scheduleAutoSave(userEdit: userEdit)'), isTrue,
           reason: 'persistRoutingChange 必须同时刷 session 快照');
       const setters = [
         'void setAudioMode(String id)',
@@ -1180,7 +1180,7 @@ void main() {
     // 以源码形状钉住三条不变量。
     test('scheduleAutoSave 的防抖回调 = 保存 + 回读，且编辑即盖 _lastEditAt', () {
       final src = _readStateLibrary();
-      final body = extractBodyAfter(src, 'void scheduleAutoSave()');
+      final body = extractBodyAfter(src, 'void scheduleAutoSave({bool userEdit = true})');
       expect(body.contains('_lastEditAt'), isTrue,
           reason: '编辑即盖时间戳，回读过期判定的依据');
       expect(body.contains('saveSessionNow()'), isTrue,
