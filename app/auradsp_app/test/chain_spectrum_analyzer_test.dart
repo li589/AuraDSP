@@ -276,6 +276,18 @@ void main() {
       final cardRight = tester.getRect(find.byType(ChainSpectrumAnalyzer)).right;
       final latencyRight = tester.getRect(find.textContaining('延迟：')).right + 8;
       expect((cardRight - latencyRight - 12).abs(), lessThan(2.5));
+      final dropdownRect = tester.getRect(find.byType(DropdownButton<String>));
+      final latencyTextRect = tester.getRect(find.textContaining('延迟：'));
+      final rowFinder = find.byKey(const ValueKey('chainSpectrumControlsRow'));
+      expect(rowFinder, findsOneWidget);
+      final rowRect = tester.getRect(rowFinder);
+      expect(
+        (dropdownRect.center.dy - latencyTextRect.center.dy).abs(),
+        lessThan(2.5),
+        reason: '窄屏下声道下拉与延迟 chip 必须同行: '
+            'dropdown=$dropdownRect latency=$latencyTextRect row=$rowRect',
+      );
+      expect(dropdownRect.right, lessThan(latencyTextRect.left));
     });
 
     testWidgets('最终频响标题行：模式/刷新按钮贴卡片右缘', (tester) async {

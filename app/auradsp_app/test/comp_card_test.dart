@@ -419,6 +419,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(model.compAttack, closeTo(0.14, 1e-6));
   });
+
+  testWidgets('模式与声道路由分段控件贴卡片内容右缘', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
+    await tester.pumpAndSettle();
+
+    final cardRect =
+        tester.getRect(find.byKey(const ValueKey('effect.card.comp')));
+    final contentRight = cardRect.right - AuraSpace.cardPad;
+    final modeRect =
+        tester.getRect(find.byKey(const ValueKey('compModeSelector')));
+    expect((contentRight - modeRect.right).abs(), lessThan(2.5),
+        reason: '模式分段必须贴卡片内容右缘');
+    final routingRect =
+        tester.getRect(find.byKey(const ValueKey('compChannelRoutingCard')));
+    final channelRect = tester.getRect(
+      find.byKey(const ValueKey('compChannelModeSelector')),
+    );
+    expect(
+      (routingRect.right - AuraSpace.sm - 2 - channelRect.right).abs(),
+      lessThan(3),
+      reason: '声道路由分段必须贴嵌套路由卡片内容右缘',
+    );
+  });
 }
 
 dynamic _compPainter(WidgetTester tester) {

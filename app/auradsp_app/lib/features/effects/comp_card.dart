@@ -87,21 +87,27 @@ class _CompressorCardState extends State<_CompressorCard> {
         children: [
           Row(
             children: [
-              // APP-14（2026-12-21）：ja 窄屏模式行溢出——标题可收缩省略。
-              Flexible(
-                child: Text(l.compMode,
-                    style: labelOf(p, color: p.text),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
+              // 左组占满剩余宽度，右侧选项才能真正贴卡片右缘；不能再用
+              // Flexible(loose)+Spacer，否则未用完的 flex 份额会变成尾部空隙。
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(l.compMode,
+                          style: labelOf(p, color: p.text),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                    const SizedBox(width: AuraSpace.xxs),
+                    InfoBadge(
+                      key: const ValueKey('compModeInfo'),
+                      message: supportsMultiband
+                          ? l.compModeHint
+                          : '${l.compModeHint}\n${l.compMultibandUnsupported}',
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(width: AuraSpace.xxs),
-              InfoBadge(
-                key: const ValueKey('compModeInfo'),
-                message: supportsMultiband
-                    ? l.compModeHint
-                    : '${l.compModeHint}\n${l.compMultibandUnsupported}',
-              ),
-              const Spacer(),
               // APP-13（2026-12-21）：新控件套 AuraTouchTarget——触屏命中盒抬到
               // 44（指针环境仍 24），不再绕过 R7 触控目标规范。
               AuraTouchTarget(
@@ -478,8 +484,8 @@ class _CompressorCardState extends State<_CompressorCard> {
         children: [
           Row(
             children: [
-              // APP-14：同上，路由行标题可收缩省略。
-              Flexible(
+              // 标题占满左侧剩余宽度，右侧逐声道/逐对分段贴卡片右缘。
+              Expanded(
                 child: Text(
                   l.compChannelRoutingCard,
                   style: labelOf(p, color: p.accent),
@@ -487,7 +493,6 @@ class _CompressorCardState extends State<_CompressorCard> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const Spacer(),
               // APP-13：同上，触屏命中盒 44。
               AuraTouchTarget(
                 child: SegmentedButton<int>(

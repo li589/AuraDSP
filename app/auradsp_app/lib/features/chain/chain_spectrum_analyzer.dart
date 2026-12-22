@@ -1617,13 +1617,6 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                 ),
               );
 
-              final controls = Wrap(
-                spacing: AuraSpace.sm,
-                runSpacing: AuraSpace.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [channelDropdown, if (isVb) vbBusDropdown],
-              );
-
               // 延迟提示（端到端口径与顶栏同值）
               final latencyChip = Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1649,33 +1642,27 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                 ),
               );
 
-              // 左列控件占满剩余宽度并在内部自动换行；延迟 chip 始终
-              // 同行贴卡片右缘，宽窄屏一致（不再下沉为独占一行）。
-              //
-              // 2026-12-17 窄屏溢出修（4.8px@360 / 3.3px@480）：ae87c1c6
-              // 把声道胶囊组改成下拉框后，同行「Expanded(controls) +
-              // latencyChip」在 360/480 下给 controls 只剩 72 / ~100px，
-              // 下拉框内部 Row 溢出。窄宽（<430）时延迟 chip 下沉独占一行
-              // 并贴右缘（控件行取满宽，下拉框放得下）；≥430 仍同行。
-              if (constraints.maxWidth < 430) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    controls,
-                    const SizedBox(height: AuraSpace.xs),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: latencyChip,
-                    ),
-                  ],
-                );
-              }
-              return Row(
+              // 声道下拉占左侧剩余宽度，延迟 chip 始终同行贴右缘；
+              // VB 总线下拉另起一行，不能把声道下拉与延迟 chip 拆两行。
+              final mainRow = Row(
+                key: const ValueKey('chainSpectrumControlsRow'),
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Expanded(child: controls),
+                  Expanded(child: channelDropdown),
                   const SizedBox(width: AuraSpace.sm),
                   latencyChip,
+                ],
+              );
+              if (!isVb) return mainRow;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  mainRow,
+                  const SizedBox(height: AuraSpace.xs),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: vbBusDropdown,
+                  ),
                 ],
               );
             },
