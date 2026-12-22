@@ -17,12 +17,13 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from ..common import die, log
 from ..paths import DRIVER_TEMPLATE_DIR
 from .driver import DRIVER_PAYLOAD_SUFFIXES
-from .signing import check_driver_payload_signed
+from .signing import authenticode_info, check_driver_payload_signed
 from .toolchain import ApoAssets, ASIO_DLL_NAME
 
 # 随包手动安装资产（入库模板；driver zip 与 Setup 载荷共用同一组装函数）。
@@ -146,14 +147,45 @@ def _copy_driver_binaries(dest: Path, driver_dir: Path) -> int:
     return copied
 
 
-def _ensure_devcon(dest: Path) -> None:
+def _verify_devcon(path: Path, *, warn_only: bool) -> None:
+    """RV22-INS-05：devcon 装机时以管理员权限运行，且不在 .cat 内，
+    .cat 签名门覆盖不到它。来源可由 toolchain 登记 / WindowsSdkDir /
+    ProgramFiles(x86) 推导，任一被指向可写目录即可塞任意 exe——
+    拷入前（或已在载荷内时对载荷件）验 Authenticode Valid + 有
+    签名者。非 Windows 口径与 .cat 门同式：正式打包拒绝，staging
+    （warn_only）只警告，保证非 Windows 单元测试可跑。"""
+    if sys.platform != "win32":
+        if warn_only:
+            log(f"警告: 非 Windows 平台跳过 devcon 签名验证: {path}")
+            return
+        raise die("正式 Windows 驱动包必须在 Windows 上验证 devcon.exe 签名")
+    try:
+        status, thumb = authenticode_info(path)
+    except RuntimeError as e:
+        problem = f"devcon.exe 签名无法验证（{e}）: {path}"
+    else:
+        problem = ("" if status == "Valid" and thumb else
+                   f"devcon.exe Authenticode 状态 {status}"
+                   f"{'、无签名者' if not thumb else ''}，拒绝随包: {path}"
+                   "（须为 WDK 原厂 Microsoft 签名件）")
+    if problem:
+        if warn_only:
+            log(f"警告: {problem}（staging 不拦截；发行打包仍会拒绝）")
+            return
+        raise die(problem)
+    log(f"driver: devcon.exe 签名 Valid（签名者 {thumb[:8]}…）")
+
+
+def _ensure_devcon(dest: Path, *, warn_only: bool = False) -> None:
     if (dest / "devcon.exe").exists():
+        _verify_devcon(dest / "devcon.exe", warn_only=warn_only)
         return
     wdk_devcon = find_wdk_devcon()
     if wdk_devcon is None:
         raise die("随包 driver/ 缺 devcon.exe：驱动构建目录与 WDK Tools "
                   "均未找到，VAIO 安装将无法创建设备节点（退出码 7）；"
                   "请安装 WDK，或将 x64 devcon.exe 放进驱动构建目录后重打")
+    _verify_devcon(wdk_devcon, warn_only=warn_only)
     copy2_overwrite(wdk_devcon, dest / "devcon.exe")
     log(f"driver: devcon.exe 自 WDK 补齐（{wdk_devcon}）")
 
@@ -214,7 +246,7 @@ def stage_driver_files(
     copied = _copy_driver_binaries(dest, driver_dir)
     if copied == 0:
         raise die(f"驱动目录没有任何 .sys/.inf/.cat/.cer: {driver_dir}")
-    _ensure_devcon(dest)
+    _ensure_devcon(dest, warn_only=sign_warn_only)
 
     copy2_overwrite(install_ps1, dest / install_ps1.name)
     # APO 运维资产：附加/状态工具 + APO 本体 + 端点刷新，与手动安装资产同组。

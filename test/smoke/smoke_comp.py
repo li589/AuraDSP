@@ -256,11 +256,14 @@ check('sidechain HPF passes 60Hz and still compresses 1kHz',
       p_hpf_low > 0.4 and p_hpf_high < p_hpf_low * 0.9,
       'low=%.4f high=%.4f' % (p_hpf_low, p_hpf_high))
 # [L-1 2026-12-22] 截止附近连续：190/210Hz 不得出现硬门导致的 97dB 阶跃。
+# RV22-TST-11 实测（2026-12-22 本树 Release 引擎，同状态复现 3 次一致）：
+# 190Hz peak=0.1815、210Hz peak=0.1798，差 0.0017。判据收紧为差 <0.05
+# （约 30 倍实测余量；一侧多压 6dB 时差约 0.09，可抓）+ 下限 >0.05。
 _, p_hpf_190 = run_sine(190.0, 0.5, blocks=80)
 _, p_hpf_210 = run_sine(210.0, 0.5, blocks=80)
 check('sidechain HPF is continuous at fc (190/210Hz)',
-      p_hpf_190 > 0.02 and p_hpf_210 > 0.02 and
-      abs(p_hpf_190 - p_hpf_210) < 0.25,
+      p_hpf_190 > 0.05 and p_hpf_210 > 0.05 and
+      abs(p_hpf_190 - p_hpf_210) < 0.05,
       '190=%.4f 210=%.4f' % (p_hpf_190, p_hpf_210))
 set_f('comp.sc_hpf', 0.0)
 for tf in (0, 2):

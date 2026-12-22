@@ -167,34 +167,50 @@ check("代表脚本缺产物路径已迁移为 rc=2", not unmigrated,
 # (a) environ.get("AURADSP_DLL", require_engine_lib()) 急切求值使显式
 #     覆盖永不生效；(b) require_engine_lib 在首条 check 之后调用会把
 #     已发生的 FAIL 吞成 SKIPPED；(c) 仓内夹具/源码缺失判 SKIP。
+def eager_hit(text):
+    return bool(re.search(r'environ\.get\(\s*"AURADSP_DLL",\s*'
+                          r'(EA\.)?require_engine_lib', text))
+
+
+def late_require_hit(text):
+    first_check = min([m.start() for m in
+                       re.finditer(r"^check\(|^\s+check\(", text, re.M)]
+                      or [len(text)])
+    return any(m.start() > first_check
+               for m in re.finditer(r"require_engine_lib\(\)", text))
+
+
+def fixture_skip_hit(text):
+    return bool(re.search(r"SKIP \(fixture missing|fixture missing[^\n]*\n"
+                          r"[^\n]*exit\(2\)", text, re.I))
+
+
 eager, late_require, fixture_skip = [], [], []
 for name in sorted(os.listdir(SMOKE_DIR)):
     if not name.endswith(".py") or name == "smoke_skip_contract.py":
         continue
     text = read(os.path.join(SMOKE_DIR, name))
-    if re.search(r'environ\.get\(\s*"AURADSP_DLL",\s*'
-                 r'(EA\.)?require_engine_lib', text):
+    if eager_hit(text):
         eager.append(name)
-    first_check = min([m.start() for m in
-                       re.finditer(r"^check\(|^\s+check\(", text, re.M)]
-                      or [len(text)])
-    for m in re.finditer(r"require_engine_lib\(\)", text):
-        if m.start() > first_check:
-            late_require.append(name)
-            break
-    if re.search(r"SKIP \(fixture missing|fixture missing[^\n]*\n"
-                 r"[^\n]*exit\(2\)", text, re.I):
+    if late_require_hit(text):
+        late_require.append(name)
+    if fixture_skip_hit(text):
         fixture_skip.append(name)
 check("无 environ.get 急切求值 require 形态", not eager, ", ".join(eager[:8]))
 check("无 require 在首条 check 之后形态", not late_require,
       ", ".join(late_require[:8]))
 check("无仓内夹具缺失 SKIP 形态", not fixture_skip,
       ", ".join(fixture_skip[:8]))
-# 反向自检：三形态合成样本必须命中
+# 反向自检：三形态合成样本必须命中、合规样本不得误报
 check("反向自检：急切求值样本命中",
-      bool(re.search(r'environ\.get\(\s*"AURADSP_DLL",\s*'
-                     r'(EA\.)?require_engine_lib',
-                     'DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())')))
+      eager_hit('DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())')
+      and not eager_hit('DLL = os.environ.get("AURADSP_DLL") or EA.require_engine_lib()'))
+check("反向自检：require 在 check 后样本命中",
+      late_require_hit("check('a', True)\nDLL = EA.require_engine_lib()\n")
+      and not late_require_hit("DLL = EA.require_engine_lib()\ncheck('a', True)\n"))
+check("反向自检：夹具缺失 SKIP 样本命中",
+      fixture_skip_hit("print('SKIP (fixture missing)')\nsys.exit(2)\n")
+      and not fixture_skip_hit("print('FAIL fixture missing')\nsys.exit(1)\n"))
 
 # ---- 反向自检：旧样本必须被扫描器命中 ----
 synthetic_old = (

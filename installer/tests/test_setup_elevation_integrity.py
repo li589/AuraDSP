@@ -542,13 +542,55 @@ def run_case(harness: Path, root: Path, expected: str,
                           errors="replace", timeout=30)
 
 
+_WIZARD_VALUE_OPTIONS = {
+    "--mode", "--setup-exe", "--payload-off", "--payload-len",
+    "--payload-sha256", "--session-dir", "--protected-session",
+    "--resume-options", "--uninstall-dir",
+}
+
+
+def _wizard_mode(stdout: str) -> str:
+    """把 harness 输出的向导命令行按 SetupArgs.parse 语义判读 mode。
+
+    RV22-INS-06：旧矩阵只数子串 `--mode uninstall` 出现次数——悬空
+    值选项吞掉补对、值位置假对两形状子串计数都为 1 却分脑，假绿。
+    这里镜像 wizard/lib/src/args.dart 的判读（值选项不吞 --* 与
+    /silent、/S；卸载单调），真解析器本身由 wizard dart 测试钉住。
+    """
+    cmd = ""
+    for line in stdout.splitlines():
+        if line.startswith("CMD="):
+            cmd = line[4:]
+            break
+    tokens = [t.strip('"') for t in re.findall(r'"[^"]*"|\S+', cmd)]
+    mode = "install"
+    i = 1  # tokens[0] 是向导 exe 路径
+    while i < len(tokens):
+        a = tokens[i]
+        if a in _WIZARD_VALUE_OPTIONS:
+            value = None
+            if i + 1 < len(tokens):
+                nxt = tokens[i + 1]
+                if not nxt.startswith("--") and nxt not in ("/silent", "/S"):
+                    value = nxt
+            if value is not None:
+                i += 1
+                if a == "--mode" and value == "uninstall":
+                    mode = "uninstall"
+        elif a in ("--uninstall", "--auto-uninstall"):
+            mode = "uninstall"
+        i += 1
+    return mode
+
+
 def _run_uninstall_argument_matrix(harness: Path, work: Path) -> None:
     """finding-21：非 uninstall.exe 文件名也必须识别全部卸载入口。
 
-    L-15（2026-12-20）：本地判定为卸载时，交给向导的命令行必须含且仅含一对
-    精确的 `--mode uninstall`——旧实现「命令行已有 --mode 就不补」留下两处
-    分脑（uninstall.exe 配 --mode install；`--mode --uninstall` 被向导当作
-    --mode 的值吞掉），bootstrapper 走卸载保护清单而向导进安装流程。
+    L-15（2026-12-20）：本地判定为卸载时，交给向导的命令行必须让向导
+    解析出卸载（_wizard_mode 等价判读，非子串计数）——旧实现「命令行
+    已有 --mode 就不补」留下两处分脑（uninstall.exe 配 --mode install；
+    `--mode --uninstall` 被向导当作 --mode 的值吞掉），bootstrapper 走
+    卸载保护清单而向导进安装流程。
     """
     print("== bootstrapper 卸载参数矩阵（direct / elevated-resume）==")
     cases = [
@@ -572,7 +614,7 @@ def _run_uninstall_argument_matrix(harness: Path, work: Path) -> None:
                     extra_args=argument)
                 valid = (
                     r.returncode == 0 and "LAUNCHED=1" in r.stdout
-                    and r.stdout.count("--mode uninstall") == 1
+                    and _wizard_mode(r.stdout) == "uninstall"
                     and "--uninstall-dir" in r.stdout
                     and f'--uninstall-dir "{root}"' in r.stdout
                     and "Cannot protect the elevated uninstall manifest"
@@ -600,13 +642,39 @@ def _run_uninstall_argument_matrix(harness: Path, work: Path) -> None:
                              if channel == "direct"
                              else "--mode install" not in r.stdout)
             valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
-                     and r.stdout.count("--mode uninstall") == 1
+                     and _wizard_mode(r.stdout) == "uninstall"
                      and raw_mode_kept
                      and f'--uninstall-dir "{root}"' in r.stdout
                      and "Cannot protect the elevated uninstall manifest"
                      not in r.stdout)
             check(f"{channel}: uninstall.exe --mode install -> 仍按卸载并强制 "
                   "--mode uninstall", valid, r.stdout.strip())
+
+        # RV22-INS-01/06 两形状：尾部悬空值选项（补的 --mode 曾被当值
+        # 吞掉）、值位置假对（--mode uninstall 处于 --setup-exe 值位，
+        # 曾误判已有而不补）。子串计数对两形状都假绿，故判 _wizard_mode。
+        for argument, label in (
+                ("--silent --setup-exe", "尾部悬空值选项"),
+                ("--setup-exe --mode uninstall", "值位置假对")):
+            with tempfile.TemporaryDirectory(dir=work) as td:
+                root = Path(td)
+                setup, sha, _off, _len = make_case(root)
+                uninstall = root / "uninstall.exe"
+                setup.rename(uninstall)
+                (root / "install_manifest.json").write_text(
+                    '{"version":"1.0.0","installDir":"C:\\\\AuraDSP"}',
+                    encoding="utf-8")
+                r = run_case(
+                    harness, root, sha, setup_path=uninstall,
+                    direct="install" if channel == "direct" else None,
+                    extra_args=argument)
+                valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
+                         and _wizard_mode(r.stdout) == "uninstall"
+                         and f'--uninstall-dir "{root}"' in r.stdout
+                         and "Cannot protect the elevated uninstall manifest"
+                         not in r.stdout)
+                check(f"{channel}: uninstall.exe {label} -> 向导仍判卸载",
+                      valid, r.stdout.strip())
 
         with tempfile.TemporaryDirectory(dir=work) as td:
             root = Path(td)

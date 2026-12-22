@@ -182,8 +182,14 @@ def check_apply_priority_plan(c_h, dart):
 
 
 def check_manifest_slot_mutations(generator):
-    """B2 夹具：退役一个槽 / 新增一个槽，既有槽号与偏移都不得移动。"""
+    """B2 夹具：退役一个槽 / 新增一个槽，既有槽号与偏移都不得移动。
+
+    RV22-TST-08：layout() 只依赖 capacity，单比偏移近乎同义反复；
+    变异前后对全槽 (id,type,state) 逐项比对，只许目标槽变化。
+    硬编码 416/417/418/480 为当前清单钉值，下一个参数追加时同步改。
+    """
     baseline = generator.layout(generator.load_manifest()[0])
+    base_params, _cap, _alloc = generator.parse_numeric_params()
     base_manifest = json.load(open(generator.MANIFEST, encoding='utf-8'))
     original_manifest = generator.MANIFEST
     original_table = generator.PARAM_TABLE
@@ -205,6 +211,12 @@ def check_manifest_slot_mutations(generator):
             check(params[416][2] == 'retired'
                   and params[415][0] == 'comp.band6.knee',
                   '退役夹具：416 变占位、相邻 active 槽不移动')
+            moved = [i for i, (a, b) in enumerate(zip(base_params, params))
+                     if a != b and i != 416]
+            check(not moved and len(params) == len(base_params),
+                  '退役夹具：除 416 外全槽 (id,type,state) 不变')
+            if moved:
+                print(f'    移动槽: {moved[:10]}')
             check(generator.layout(capacity) == baseline,
                   '退役夹具：字符串区/尾段偏移不变')
 
@@ -229,6 +241,12 @@ def check_manifest_slot_mutations(generator):
                   '新增夹具：容量不变、已分配 +1')
             check(params[418][0] == 'test.newparam',
                   '新增夹具：新槽落在预留位 418')
+            moved = [i for i, (a, b) in enumerate(zip(base_params, params))
+                     if a != b and i != 418]
+            check(not moved and len(params) == len(base_params),
+                  '新增夹具：除 418 外全槽 (id,type,state) 不变')
+            if moved:
+                print(f'    移动槽: {moved[:10]}')
             check(generator.layout(capacity2) == baseline,
                   '新增夹具：既有字符串区/尾段偏移不变')
     finally:
