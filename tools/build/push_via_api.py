@@ -78,6 +78,8 @@ def gh_http_status(exc):
 
 
 def gh_error_text(exc):
+    if not isinstance(exc, subprocess.CalledProcessError):
+        return "%s: %s" % (type(exc).__name__, exc)
     err = exc.stderr or b""
     if isinstance(err, bytes):
         err = err.decode("utf-8", "replace")
@@ -146,7 +148,11 @@ def main():
         remote_head = sh_gh("repos/%s/git/ref/heads/%s"
                             % (repo, urllib.parse.quote(branch, safe=""))
                             )["object"]["sha"]
-    except subprocess.CalledProcessError as exc:
+    except (subprocess.CalledProcessError, OSError, ValueError,
+            KeyError) as exc:
+        if not isinstance(exc, subprocess.CalledProcessError):
+            print("== 查询远端分支失败（gh 不可用/响应异常，中止）：%s" % exc)
+            return 1
         # RV18-TLS-04：只有 404 是新分支首次推送；401/限流/网络等
         # 原样报错退出，不误报「分支不存在」去尝试建分支。
         if gh_http_status(exc) != 404:
@@ -158,7 +164,8 @@ def main():
         try:
             remote_head = sh_gh(
                 "repos/%s/git/ref/heads/main" % repo)["object"]["sha"]
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, OSError, ValueError,
+                KeyError) as exc:
             # L-14（2026-12-21）：回退取 main 基线同样可能 401/限流/网络/
             # main 不存在；此前裸抛 traceback，现给明确失败。
             print("== 分支不存在且无法读取远端 main 基线（中止）：%s"

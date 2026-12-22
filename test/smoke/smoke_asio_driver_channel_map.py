@@ -202,7 +202,7 @@ def engine_fixtures():
         got = process(0, fill, fl, fr, 0.0)
         expected = frame * 64
         check(f"matrix upmix_fill={fill} exact 8ch frame every frame "
-              f"(incl. LFE passthrough, FL/FR sources)",
+              f"(LFE silent in matrix, FL/FR sources)",
               len(got) == len(expected) and
               all(abs(a - b) < 1e-6 for a, b in zip(got, expected)),
               f"frame0={got[:8]} want={frame}")
