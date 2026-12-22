@@ -99,6 +99,9 @@ class MilkdropPreset {
     _uniqueMigrationCacheStamp.clear();
     _stemSearchCache.clear();
     _stemSearchCacheStamp.clear();
+    // RV22-APP-38：metadataCache 同步清理——lightweight 的 direct-key
+    // 直查会把旧根的 preset 对象直接返回，换根后串根。
+    _metadataCache.clear();
   }
 
   static final Map<String, MilkdropPreset> _metadataCache = {};
@@ -114,10 +117,29 @@ class MilkdropPreset {
   static final Map<String, String?> _stemSearchCache = {};
   static final Map<String, String> _stemSearchCacheStamp = {};
 
-  /// 目录哑印：mtime 微秒——目录内增删文件会更新 mtime，用来作废缓存。
+  /// 目录哑印：根 + 一层子目录的 mtime 微秒（RV22-APP-38）。预设文件
+  /// 增删发生在分类子目录时只更新子目录 mtime、根 mtime 不变，只看根
+  /// 会让负缓存长期粘住（文件后落盘仍解析不到）。分类树为一层子目录
+  /// 形态，故纳一层即可；更深层变化不在哑印内。
   static String _dirStamp(String dir) {
     try {
-      return '${Directory(dir).statSync().modified.microsecondsSinceEpoch}';
+      final root = Directory(dir);
+      final buf =
+          StringBuffer('${root.statSync().modified.microsecondsSinceEpoch}');
+      final subs = root
+          .listSync(followLinks: false)
+          .whereType<Directory>()
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+      for (final sub in subs) {
+        try {
+          buf.write(
+              '|${sub.path}:${sub.statSync().modified.microsecondsSinceEpoch}');
+        } catch (_) {
+          buf.write('|${sub.path}:x');
+        }
+      }
+      return buf.toString();
     } catch (e, st) {
       swallow(e, st);
       return 'x';

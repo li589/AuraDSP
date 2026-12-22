@@ -314,6 +314,30 @@ void main() {
       expect(toggleRight, lessThanOrEqualTo(refreshRight));
     });
 
+
+    testWidgets('RV22-APP-37 触屏声道下拉本体命中高 44 且边缘可点开', (tester) async {
+      tester.view.physicalSize = const Size(400, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_wrap(ChainSpectrumAnalyzer(model: model)));
+      await tester.pumpAndSettle();
+
+      final dropdown = find.byType(DropdownButton<String>);
+      expect(dropdown, findsOneWidget);
+      await tester.ensureVisible(dropdown);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(dropdown);
+      expect(rect.height, greaterThanOrEqualTo(44),
+          reason: '下拉按钮本体（非容器）触屏命中高必须 >= 44: $rect');
+      await tester.tapAt(Offset(rect.center.dx, rect.top + 3));
+      await tester.pumpAndSettle();
+      expect(find.text('全部'), findsWidgets,
+          reason: '下拉本体上缘点按必须打开菜单');
+    });
+
     test('多声道根据 effectiveChannelCount 动态展示 FL/FR/C/LFE/SL/SR 等', () {
       final model = AppModel(testing: true);
       model.channelsCountMode = 1;

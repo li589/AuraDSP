@@ -31,6 +31,8 @@ class _CompressorCardState extends State<_CompressorCard> {
   /// 压缩器时若没有恢复入口，即使阈值/比率已配置也毫无效果。
   bool get _bandsFlat => model.compGains.every((g) => g.abs() < 0.02);
 
+  /// RV22-APP-34：只恢复 gains。触发条件是 gains 全≈0，频率可能是
+  /// 用户精心调过的自定义分频点，一并重置无确认无撤销——保留频率。
   void _restoreDefaultBands() {
     for (
       var i = 0;
@@ -39,7 +41,6 @@ class _CompressorCardState extends State<_CompressorCard> {
     ) {
       model.setCompGain(i, kCompDefaultGains[i]);
     }
-    model.resetCompFrequencies();
   }
 
   /// MB 主卡摘要：enable + mute/solo 之后的实际参与段数。
@@ -240,12 +241,21 @@ class _CompressorCardState extends State<_CompressorCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (mb)
-                  _buildBandTabs(l, p)
+                  // RV22-APP-33：sysFx 时分频组整体禁用（逐段值不下发
+                  // 系统侧），与提示文案「其余控件已禁用」一致；经典组
+                  // 是真正同步的那组，保持可编辑。
+                  Opacity(
+                    opacity: sysFx ? 0.42 : 1.0,
+                    child: _buildBandTabs(l, p, enabled: !sysFx),
+                  )
                 else
                   _buildClassicGroup(l, p),
                 if (mb) ...[
                   const SizedBox(height: AuraSpace.xs),
-                  _buildBandGroup(band, l, p),
+                  Opacity(
+                    opacity: sysFx ? 0.42 : 1.0,
+                    child: _buildBandGroup(band, l, p, enabled: !sysFx),
+                  ),
                 ],
                 const SizedBox(height: AuraSpace.md),
                 _buildGranularity(l, p),
@@ -321,7 +331,8 @@ class _CompressorCardState extends State<_CompressorCard> {
     );
   }
 
-  Widget _buildBandTabs(AppLocalizations l, AuraPalette p) {
+  Widget _buildBandTabs(AppLocalizations l, AuraPalette p,
+      {required bool enabled}) {
     return Row(
       children: [
         Text(l.compBandSection, style: labelOf(p, color: p.text)),
@@ -347,7 +358,9 @@ class _CompressorCardState extends State<_CompressorCard> {
                         : MaterialTapTargetSize.shrinkWrap,
                     labelPadding: EdgeInsets.zero,
                     padding: const EdgeInsets.symmetric(horizontal: 6),
-                    onSelected: (_) => setState(() => _selectedBand = b),
+                    onSelected: enabled
+                        ? (_) => setState(() => _selectedBand = b)
+                        : null,
                   ),
                 ),
               ),
@@ -357,7 +370,8 @@ class _CompressorCardState extends State<_CompressorCard> {
     );
   }
 
-  Widget _buildBandGroup(int b, AppLocalizations l, AuraPalette p) {
+  Widget _buildBandGroup(int b, AppLocalizations l, AuraPalette p,
+      {required bool enabled}) {
     final base = b * 8;
     List<ParamSpec<double>> specs = [
       for (var i = 0; i < 5; i++)
@@ -397,7 +411,9 @@ class _CompressorCardState extends State<_CompressorCard> {
                 selected: model.compBandSolos[b],
                 traceSection: 'comp',
                 traceParam: ParamRegistry.compBandSpecs[base + 6].id,
-                onTap: () => model.setCompBandSolo(b, !model.compBandSolos[b]),
+                onTap: enabled
+                    ? () => model.setCompBandSolo(b, !model.compBandSolos[b])
+                    : null,
               ),
               const SizedBox(width: AuraSpace.xs),
               AuraChoiceChip(
@@ -406,13 +422,16 @@ class _CompressorCardState extends State<_CompressorCard> {
                 selected: model.compBandMutes[b],
                 traceSection: 'comp',
                 traceParam: ParamRegistry.compBandSpecs[base + 7].id,
-                onTap: () => model.setCompBandMute(b, !model.compBandMutes[b]),
+                onTap: enabled
+                    ? () => model.setCompBandMute(b, !model.compBandMutes[b])
+                    : null,
               ),
               const SizedBox(width: AuraSpace.xs),
               ParamSwitch(
                 param: ParamRegistry.compBandSpecs[base + 5]
                     as ParamSpec<bool>,
                 model: model,
+                enabled: enabled,
               ),
             ],
           ),
@@ -421,6 +440,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             ParamSlider(
               param: specs[i],
               model: model,
+              enabled: enabled,
               customLabel: labels[i],
               infoMessage: hints[i],
               customMin: i == 3 ? 0.001 : (i == 4 ? 0.02 : null),
@@ -434,6 +454,7 @@ class _CompressorCardState extends State<_CompressorCard> {
           ParamSlider(
             param: ParamRegistry.compFreqs[b],
             model: model,
+            enabled: enabled,
             customLabel: l.compBandFrequency,
             infoMessage: l.compHintBandFrequency,
             // 底层存储 Hz、输入框显示 kHz：显示 = 值×0.001，输入回算 ÷0.001。
@@ -681,7 +702,6 @@ class _OptionChip extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   const _OptionChip({
-    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
