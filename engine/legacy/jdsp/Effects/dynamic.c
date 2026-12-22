@@ -1441,9 +1441,31 @@ void LLCreatePostWindowFloat(float *dst, int windowSize, int overlapCount)
 	for (int i = 0; i < windowSize; ++i)
 		dst[i] *= scalefac;
 }
+/* CompInit OOM 清理：FFTCompanderInit 的临时堆块统一登记；任一步失败时
+ * 释放此前已分配块，成功路径仍由原 free 点释放。 */
+typedef struct { void *p[32]; int n; } CompAllocArena;
+static void *comp_arena_malloc(CompAllocArena *a, size_t size)
+{
+	void *p = malloc(size);
+	if (!p) return NULL;
+	if (a->n >= (int)(sizeof(a->p) / sizeof(a->p[0]))) { free(p); return NULL; }
+	a->p[a->n++] = p;
+	return p;
+}
+static void comp_arena_free_all(CompAllocArena *a)
+{
+	for (int i = 0; i < a->n; ++i) free(a->p[i]);
+	a->n = 0;
+}
+static void comp_arena_forget(CompAllocArena *a, void *p)
+{
+	for (int i = 0; i < a->n; ++i)
+		if (a->p[i] == p) { a->p[i] = a->p[--a->n]; return; }
+}
 int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int reqSynthesisWnd, double HFSamplingLimit)
 {
 	unsigned int i, j, k;
+	CompAllocArena arena = {0};
 	double oct;
 	// FFT method
 	if (tfresolution == 0) // STFT
@@ -1538,8 +1560,8 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 	for (i = 0; i < cm->halfLen; i++)
 		cm->corrF[i] = 1.0;
 	// Copy overlapping buffer to FFT buffer with fftshift
-	unsigned int *idxfftshift = (unsigned int *)malloc(cm->fftLen * sizeof(unsigned int));
-	if (!idxfftshift) return -1;
+	unsigned int *idxfftshift = (unsigned int *)comp_arena_malloc(&arena, cm->fftLen * sizeof(unsigned int));
+	if (!idxfftshift) { comp_arena_free_all(&arena); return -1; }
 	for (i = 0; i < NFFTDIV2; i++)
 		idxfftshift[i] = NFFTDIV2 + i;
 	for (i = NFFTDIV2; i < cm->fftLen; i++)
@@ -1552,8 +1574,8 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 	cm->pospad = (unsigned int)(cm->fftLen / 102.4) + 2;
 	if (tfresolution > 1 && tfresolution < 3)
 	{
-		double *thetas1 = (double *)malloc((cm->prepad + cm->fftLen + cm->pospad - 1) * sizeof(double));
-		if (!thetas1) return -1;
+		double *thetas1 = (double *)comp_arena_malloc(&arena, (cm->prepad + cm->fftLen + cm->pospad - 1) * sizeof(double));
+		if (!thetas1) { comp_arena_free_all(&arena); return -1; }
 		for (i = 0; i < cm->halfLen + cm->pospad - 1; i++)
 			thetas1[cm->prepad + i] = i;
 		thetas1[cm->prepad] = DBL_EPSILON;
@@ -1561,17 +1583,17 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 			thetas1[cm->prepad - i - 1] = i + 1;
 		for (i = 0; i < cm->prepad + cm->halfLen - 1; i++)
 			thetas1[cm->prepad + cm->halfLen + i] = thetas1[cm->prepad + cm->halfLen - i - 2];
-		double *synWnd = (double *)malloc(cm->fftLen * sizeof(double));
-		if (!synWnd) return -1;
+		double *synWnd = (double *)comp_arena_malloc(&arena, cm->fftLen * sizeof(double));
+		if (!synWnd) { comp_arena_free_all(&arena); return -1; }
 		genWndDBL(synWnd, cm->fftLen, "hann");
-		double *analysisWnd = (double *)malloc(cm->fftLen * sizeof(double));
-		if (!analysisWnd) return -1;
-		double *b = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
-		if (!b) return -1;
-		double *c1 = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
-		if (!c1) return -1;
-		double *c2 = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
-		if (!c2) return -1;
+		double *analysisWnd = (double *)comp_arena_malloc(&arena, cm->fftLen * sizeof(double));
+		if (!analysisWnd) { comp_arena_free_all(&arena); return -1; }
+		double *b = (double *)comp_arena_malloc(&arena, (cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!b) { comp_arena_free_all(&arena); return -1; }
+		double *c1 = (double *)comp_arena_malloc(&arena, (cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!c1) { comp_arena_free_all(&arena); return -1; }
+		double *c2 = (double *)comp_arena_malloc(&arena, (cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!c2) { comp_arena_free_all(&arena); return -1; }
 		for (i = 0; i < cm->fftLen; i++)
 		{
 			analysisWnd[i] = pow(synWnd[i], 1.0 / reqSynthesisWnd);
@@ -1581,14 +1603,14 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 		double *chopedWnd2 = synWnd + cm->halfLen - 1;
 		unsigned int div = (unsigned int)round(cm->ovpLen / (1 + HFSamplingLimit));
 		unsigned int halfWndLen = cm->halfLen - 1;
-		double *digw = (double *)malloc(halfWndLen * sizeof(double));
-		if (!digw) return -1;
+		double *digw = (double *)comp_arena_malloc(&arena, halfWndLen * sizeof(double));
+		if (!digw) { comp_arena_free_all(&arena); return -1; }
 		linspace(digw, 0, M_PI - M_PI / halfWndLen, halfWndLen);
 		digw[halfWndLen - 1] = M_PI - M_PI / halfWndLen;
 		double sRe = cos(digw[div - 1]);
 		double sIm = sin(digw[div - 1]);
-		double *hHopPt = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
-		if (!hHopPt) return -1;
+		double *hHopPt = (double *)comp_arena_malloc(&arena, (cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!hHopPt) { comp_arena_free_all(&arena); return -1; }
 		double tmpRe, tmpIm;
 		complexMultiplication(sRe, sIm, sRe, sIm, &tmpRe, &tmpIm);
 		double wndPwr = pow(chopedWnd2[div - 1], reqSynthesisWnd);
@@ -1646,8 +1668,8 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 			double iir_b[2] = { bCoef, bCoef };
 			double iir_a = -(1.0 - alph) / (1.0 + alph);
 			double zi = (iir_b[1] - iir_b[0] * iir_a) / (1.0 + iir_a);
-			double *ytemp = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1 + 2 * 3) * sizeof(double));
-			if (!ytemp) return -1;
+			double *ytemp = (double *)comp_arena_malloc(&arena, (cm->prepad + cm->halfLen + cm->pospad - 1 + 2 * 3) * sizeof(double));
+			if (!ytemp) { comp_arena_free_all(&arena); return -1; }
 			ytemp[0] = 2.0 * thetas1[0] - thetas1[3];
 			ytemp[1] = 2.0 * thetas1[0] - thetas1[2];
 			ytemp[2] = 2.0 * thetas1[0] - thetas1[1];
@@ -1686,7 +1708,8 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 				ytemp[right--] = tmp;
 			}
 			memcpy(thetas1, ytemp + 3, (cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
-			free(ytemp);
+			comp_arena_forget(&arena, ytemp);
+		free(ytemp);
 			for (i = 0; i < (cm->prepad + cm->halfLen + cm->pospad - 1); i++)
 			{
 				double sigmas = (thetas1[i] / cm->fftLen) / oct / M_PI * cm->fftLen;
@@ -1713,25 +1736,25 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 				break;
 			}
 		}
-		double *mSineTab = (double *)malloc(cm->fftLen * sizeof(double));
-		if (!mSineTab) return -1;
+		double *mSineTab = (double *)comp_arena_malloc(&arena, cm->fftLen * sizeof(double));
+		if (!mSineTab) { comp_arena_free_all(&arena); return -1; }
 		LLsinHalfTbl(mSineTab, cm->fftLen);
 		unsigned int xlen = cm->fftLen + ((cm->ovpCount - 1) - 1) * cm->ovpLen;
-		double *systemImpulse = (double *)malloc(xlen * sizeof(double));
-		if (!systemImpulse) return -1;
+		double *systemImpulse = (double *)comp_arena_malloc(&arena, xlen * sizeof(double));
+		if (!systemImpulse) { comp_arena_free_all(&arena); return -1; }
 		memset(systemImpulse, 0, xlen * sizeof(double));
-		double *tmpreal = (double *)malloc(cm->halfLen * sizeof(double));
-		if (!tmpreal) return -1;
-		double *tmpimag = (double *)malloc(cm->halfLen * sizeof(double));
-		if (!tmpimag) return -1;
-		double *tmpspecHannReal = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
-		if (!tmpspecHannReal) return -1;
-		double *tmpspecHannImag = (double *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
-		if (!tmpspecHannImag) return -1;
-		cplxDouble *tmCplx = (cplxDouble *)malloc((cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(cplxDouble));
-		if (!tmCplx) return -1;
-		double *fftBuf = (double *)malloc(cm->fftLen * sizeof(double));
-		if (!fftBuf) return -1;
+		double *tmpreal = (double *)comp_arena_malloc(&arena, cm->halfLen * sizeof(double));
+		if (!tmpreal) { comp_arena_free_all(&arena); return -1; }
+		double *tmpimag = (double *)comp_arena_malloc(&arena, cm->halfLen * sizeof(double));
+		if (!tmpimag) { comp_arena_free_all(&arena); return -1; }
+		double *tmpspecHannReal = (double *)comp_arena_malloc(&arena, (cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!tmpspecHannReal) { comp_arena_free_all(&arena); return -1; }
+		double *tmpspecHannImag = (double *)comp_arena_malloc(&arena, (cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(double));
+		if (!tmpspecHannImag) { comp_arena_free_all(&arena); return -1; }
+		cplxDouble *tmCplx = (cplxDouble *)comp_arena_malloc(&arena, (cm->prepad + cm->halfLen + cm->pospad - 1) * sizeof(cplxDouble));
+		if (!tmCplx) { comp_arena_free_all(&arena); return -1; }
+		double *fftBuf = (double *)comp_arena_malloc(&arena, cm->fftLen * sizeof(double));
+		if (!fftBuf) { comp_arena_free_all(&arena); return -1; }
 		for (j = 0; j < cm->ovpCount - 1; j++)
 		{
 			unsigned int stepSize1 = (cm->fftLen - cm->ovpLen * (j + 1)) % cm->fftLen;
@@ -1833,8 +1856,8 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 			for (i = 0; i < cm->fftLen; ++i)
 				ptr[i] += fftBuf[idxfftshift[i]] / cm->fftLen;
 		}
-		double *truncatedSystemImpulse = (double *)malloc((cm->fftLen + 1) * sizeof(double));
-		if (!truncatedSystemImpulse) return -1;
+		double *truncatedSystemImpulse = (double *)comp_arena_malloc(&arena, (cm->fftLen + 1) * sizeof(double));
+		if (!truncatedSystemImpulse) { comp_arena_free_all(&arena); return -1; }
 		if (cm->ovpLen != NFFTDIV2)
 		{
 			xlen = (cm->fftLen - cm->ovpLen) - ((cm->fftLen - cm->ovpLen) - (cm->fftLen / 2)) + 1;
@@ -1852,8 +1875,8 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 		for (i = 0; i < cm->fftLen; i++)
 			fftBuf[cm->mBitRev[i]] = truncatedSystemImpulseptr[i];
 		discreteHartleyTransform(fftBuf, cm->fftLen, mSineTab);
-		double *impulseSpectrum = (double *)malloc(cm->halfLen * sizeof(double));
-		if (!impulseSpectrum) return -1;
+		double *impulseSpectrum = (double *)comp_arena_malloc(&arena, cm->halfLen * sizeof(double));
+		if (!impulseSpectrum) { comp_arena_free_all(&arena); return -1; }
 		impulseSpectrum[0] = fftBuf[0];
 		unsigned int symIdx;
 		double mm = fftBuf[0];
@@ -1874,17 +1897,17 @@ int FFTCompanderInit(FFTCompander *cm, float fs, int tfresolution, unsigned int 
 			for (i = 0; i < cm->halfLen; i++)
 				cm->corrF[i] = (float)(1.0 / impulseSpectrum[i]);
 		}
-		double *synth_win = (double *)malloc(cm->fftLen * sizeof(double));
-		if (!synth_win) return -1;
+		double *synth_win = (double *)comp_arena_malloc(&arena, cm->fftLen * sizeof(double));
+		if (!synth_win) { comp_arena_free_all(&arena); return -1; }
 		memset(synth_win, 0, cm->fftLen * sizeof(double));
 		genWndDBL(synth_win + cm->fftLen / 2 - cm->ovpLen, cm->ovpLen * 2, "hann");
-		double *tmpWnd = (double *)malloc(cm->fftLen * sizeof(double));
-		if (!tmpWnd) return -1;
+		double *tmpWnd = (double *)comp_arena_malloc(&arena, cm->fftLen * sizeof(double));
+		if (!tmpWnd) { comp_arena_free_all(&arena); return -1; }
 		for (i = 0; i < cm->fftLen; i++)
 			tmpWnd[i] = synth_win[i] * cm->analysisWnd[i];
 		xlen = cm->fftLen + (cm->ovpCount * 2 - 1) * cm->ovpLen;
-		double *correctionWndHF = (double *)malloc(xlen * sizeof(double));
-		if (!correctionWndHF) return -1;
+		double *correctionWndHF = (double *)comp_arena_malloc(&arena, xlen * sizeof(double));
+		if (!correctionWndHF) { comp_arena_free_all(&arena); return -1; }
 		memset(correctionWndHF, 0, xlen * sizeof(double));
 		for (j = 0; j < cm->ovpCount * 2; j++)
 		{
@@ -2092,7 +2115,9 @@ static int CompressorPickSlot(JamesDSPLib *jdsp)
 		}
 		if (isActive)
 			continue;
-		if (inFlight != 0 && s->retiredAt != 0 && jdsp->compProcCount < s->retiredAt)
+	if (inFlight != 0 && aura_u64_load_relaxed(&s->retiredAt) != 0 &&
+	    aura_u64_load_relaxed(&jdsp->compProcCount) <
+	        aura_u64_load_relaxed(&s->retiredAt))
 			continue;
 		return i;
 	}
@@ -2206,9 +2231,9 @@ static int CompressorCopyActive(CompSlot *dst, JamesDSPLib *jdsp, FFTCompander *
 	{
 		if (comp_inflight_load(&jdsp->compInFlight) == 0)
 		{
-			const uint64_t pc1 = jdsp->compProcCount;
+			const uint64_t pc1 = aura_u64_load_relaxed(&jdsp->compProcCount);
 			CompressorCarryState(cm, active);
-			const uint64_t pc2 = jdsp->compProcCount;
+			const uint64_t pc2 = aura_u64_load_relaxed(&jdsp->compProcCount);
 			if (pc1 == pc2 && comp_inflight_load(&jdsp->compInFlight) == 0)
 			{
 				if (initWillRun)
@@ -2466,11 +2491,11 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 		 * 不回滚本声道发布，重试从当前活动快照继续。 */
 		FFTCompander *prev = comp_active_load(jdsp, ch);
 		comp_active_store(jdsp, ch, cm);
-		dst->retiredAt = 0;
-		const uint64_t q = jdsp->compProcCount; /* 换指针后读（与 B1-a/b 同序） */
+	aura_u64_store_relaxed(&dst->retiredAt, 0);
+	const uint64_t q = aura_u64_load_relaxed(&jdsp->compProcCount); /* 换指针后读（与 B1-a/b 同序） */
 		if (prev != cm)
-			((CompSlot *)prev)->retiredAt = q + 1;
-		jdsp->compSwapProc = q;
+	aura_u64_store_relaxed(&((CompSlot *)prev)->retiredAt, q + 1);
+	aura_u64_store_relaxed(&jdsp->compSwapProc, q);
 	}
 	return 1;
 }
@@ -2483,7 +2508,7 @@ void CompressorConstructor(JamesDSPLib *jdsp)
 	{
 		CompSlot *s = &jdsp->compSlots[i];
 		FFTCompander *cm = &s->cm;
-		s->retiredAt = 0;
+	aura_u64_store_relaxed(&s->retiredAt, 0);
 		initIerper(&cm->pch, NUMPTS_DRS + 2);
 		memcpy(cm->freq2 + 1, defaultFreq, NUMPTS_DRS * sizeof(double));
 		cm->freq2[0] = 0.0;
@@ -2507,8 +2532,8 @@ void CompressorConstructor(JamesDSPLib *jdsp)
 		comp_active_store(jdsp, i, &jdsp->compSlots[i].cm);
 		comp_active_load(jdsp, i)->isMono = (i > 0) ? 1 : 0;
 	}
-	jdsp->compProcCount = 0;
-	jdsp->compSwapProc = 0;
+	aura_u64_store_relaxed(&jdsp->compProcCount, 0);
+	aura_u64_store_relaxed(&jdsp->compSwapProc, 0);
 	jdsp->compTableFs = 0.0f; /* [PATCHED-AuraDSP P-070] 尚未提交过频段表 */
 	jdsp->compInFlight = 0;
 	jdsp->comp_gr = 0.0f; for (int grb = 0; grb < NUMPTS_DRS; ++grb) jdsp->comp_gr_band[grb] = 0.0f;
@@ -2589,7 +2614,7 @@ void CompressorSetGain(JamesDSPLib *jdsp, double *freq, double *gains, char cpy)
 /* [PATCHED-AuraDSP P-034] 块处理生命周期与多声道逐通道处理 */
 void CompressorProcessBlockStart(JamesDSPLib *jdsp)
 {
-	jdsp->compProcCount++;
+	aura_u64_increment(&jdsp->compProcCount);
 	comp_inflight_inc(&jdsp->compInFlight);
 	jdsp->comp_gr = 0.0f; for (int grb = 0; grb < NUMPTS_DRS; ++grb) jdsp->comp_gr_band[grb] = 0.0f;
 }

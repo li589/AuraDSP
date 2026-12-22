@@ -102,6 +102,13 @@ double component_latency_ms(auradsp_handle h, const char* comp) {
     }
     if (strcmp(comp, "comp") == 0) {
         if (!h->p.comp_enable.load(std::memory_order_relaxed)) return 0.0;
+        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const uint32_t cmask =
+            (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
+        if (c.mc_independent &&
+            (lat_ch <= 0 || lat_ch > 8 ||
+             (cmask & ((1u << lat_ch) - 1u)) == 0))
+            return 0.0;
         const int tf = h->p.comp_tfresolution.load(std::memory_order_relaxed);
         const CompLatencyProfile& cp =
             kCompLatProfile[(tf >= 0 && tf <= 3) ? tf : 1];
@@ -233,6 +240,16 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         ms += LatencyMs(kLatDdc, lat_sr);
     }
     if (h->p.comp_enable.load(std::memory_order_relaxed)) {
+        /* 离散 MC 的 comp_process_mc 只处理掩码命中的声道；掩码为 0
+         * （或只含当前声道数之外的位）时整级直通，不产生 latency。 */
+        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const uint32_t cmask =
+            (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
+        const bool comp_selected =
+            !mcIndependent ||
+            (lat_ch > 0 && lat_ch <= 8 &&
+             (cmask & ((1u << lat_ch) - 1u)) != 0);
+        if (comp_selected) {
         /* D7 + B1-d：comp 的延迟 = (fftLen - ovpLen) 帧（随 tfresolution 变）+ 启动
          * 缺额 D。D 与「块长是否整除 hop」有关，不是 0/全有 的二值门槛：
          *   · 块长 >= ovpLen 或整除 ovpLen → D = 0，延迟 = fftLen-ovpLen；
@@ -251,6 +268,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
             const unsigned int deficit = CompressorStartupDeficit(
                 (unsigned int)cp.ovpLen, (unsigned int)workBlk);
             ms += FramesToMs((double)(cp.frames + (int)deficit), compLatSr);
+        }
         }
     }
     if (h->p.arbmag_enable.load(std::memory_order_relaxed) &&

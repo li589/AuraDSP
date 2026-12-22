@@ -2445,3 +2445,10 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 
 **测试**：`dsp_boundary_test compressor` 增加 tf3 压缩、tf3 扩展、
 低于阈值稳态三条断言；`comp_card_test` 增加切段后 GR 归零回归。
+
+## P-115 压缩器剩余项收口（2026-12-22）
+
+- 补 `FFTCompanderSetavgBW` 声明，恢复引擎测试构建。
+- `compProcCount` 改用 `aura_u64_load/store/increment` 原子 helper。
+- `FFTCompanderInit` 临时分配改为 arena，失败时统一释放；成功路径保留原 free。
+- 离散 MC 的 comp 掩码与声道不相交时，总延迟/组件延迟都不计 comp。
