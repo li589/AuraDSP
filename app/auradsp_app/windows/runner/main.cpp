@@ -43,9 +43,21 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // also gets an isolated mutex/window title; never activate a developer's
   // real AuraDSP window from a test process.
   wchar_t ui_test_instance[128] = {};
+  // 先清错误码：空串时 GetEnvironmentVariableW 返回 0 且不保证写
+  // GetLastError，下方靠它与 ERROR_ENVVAR_NOT_FOUND 区分。
+  ::SetLastError(ERROR_SUCCESS);
   const DWORD ui_test_len = ::GetEnvironmentVariableW(
       L"AURADSP_UI_TEST_INSTANCE", ui_test_instance,
       static_cast<DWORD>(std::size(ui_test_instance)));
+  // RV22-APP-53：GetEnvironmentVariableW 对「未设置」与「设为空串」都
+  // 返回 0。空串是自动化误配（本意是测试实例），不得退回真实实例去
+  // 激活开发者的真实窗口——用 ERROR_ENVVAR_NOT_FOUND 区分两者，
+  // 空串按无效标记拒绝启动（与下方长度/字符集闸同口径）。
+  if (ui_test_len == 0 && ::GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+    ::OutputDebugStringW(L"AuraDSP: refusing to start - "
+                         L"AURADSP_UI_TEST_INSTANCE is set but empty.\n");
+    return EXIT_FAILURE;
+  }
   // APP-34（2026-12-21）：值放不下缓冲区（返回值 >= 缓冲区长度）时缓冲
   // 内容未定义，不得据此构造 wstring；标记还会拼进互斥名与窗口标题，
   // 字符集非法会让 CreateMutexW 失败——单实例保护被静默绕过。无效标记

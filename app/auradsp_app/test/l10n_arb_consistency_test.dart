@@ -82,6 +82,22 @@ void main() {
     }
   });
 
+  test('RV22-APP-50：@meta.placeholders 与值内占位符一致（三语）', () {
+    // 旧口径 _expectedParams 优先取 @meta、从不核对 @meta 与值本身：
+    // 模板 @meta 写错时 gen 形参跟着错、测试仍绿。
+    for (final lang in ['zh', 'en', 'ja']) {
+      final arb = arbs[lang]!;
+      for (final key in _keys(arb)) {
+        final meta = arb['@$key'];
+        final placeholders =
+            meta is Map<String, dynamic> ? meta['placeholders'] : null;
+        if (placeholders is! Map<String, dynamic>) continue;
+        expect(placeholders.keys.toSet(), _placeholders(arb[key] as String),
+            reason: '$lang.@$key.placeholders 与值内占位符不一致');
+      }
+    }
+  });
+
   test('gen 基类成员集 == 模板 arb（zh）非 @ 键集', () {
     final members = _members(genBase, _abstractMember).keys.toSet();
     final zh = _keys(arbs['zh']!);

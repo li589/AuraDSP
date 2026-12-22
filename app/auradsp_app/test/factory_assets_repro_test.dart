@@ -16,15 +16,47 @@ import 'zz_gen_factory_presets.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('生成器不读自己的产物（源码里没有对产物目录的 File 读取）', () {
+  test('生成器不读自己的产物（RV22-APP-49：扫描口径防绕过）', () {
     final src = File('test/zz_gen_factory_presets.dart').readAsStringSync();
+    // 旧口径只禁 File('assets/（单引号字面量）：双引号、Directory、
+    // 路径拼接/变量都能绕过。下面三道一起钉：
+    // 1) File/Directory 构造的字面量参数不得含 assets（单/双引号、raw 串）；
     expect(
-      RegExp(r"File\(\s*'assets/").allMatches(src),
+      RegExp(r'''(?:File|Directory)\(\s*r?['"][^'"]*assets''')
+          .allMatches(src),
       isEmpty,
       reason: '生成器又去打开已提交的产物了：生成必须只依赖源码声明',
     );
     expect(src, isNot(contains('_readExisting')),
         reason: '「读回既有产物」的辅助函数不得回归');
+    // 2) 非注释行里的 'assets/presets' 字面量只许出现一次：main 的
+    //    写入目标 generateFactoryPresets('assets/presets')。拼接读产物
+    //    （如 'assets/' + 'presets/...'）会先撞第 1/3 道。
+    final codeLines = src
+        .split('\n')
+        .where((l) => !l.trimLeft().startsWith('//'))
+        .join('\n');
+    expect(
+      RegExp(r'''['"]assets/presets['"]''').allMatches(codeLines).length,
+      1,
+      reason: 'assets/presets 字面量只许是 main 的写入目标',
+    );
+    expect(codeLines, contains("generateFactoryPresets('assets/presets')"));
+    // 3) 读 API 全表点名：readAs*/openRead 只许 _writeIfChanged 里那一处
+    //    「内容相同不重写」的比对读；listSync 只许列输出目录。
+    final reads = RegExp(r'readAs(?:String|Bytes|Lines)Sync|openRead')
+        .allMatches(codeLines)
+        .length;
+    expect(reads, 1, reason: '生成器新增了读文件路径，须先证明读的不是产物');
+    final writeIfChanged = codeLines.substring(
+      codeLines.indexOf('void _writeIfChanged'),
+      codeLines.indexOf('void generateFactoryPresets'),
+    );
+    expect(writeIfChanged, contains('file.readAsStringSync() == content'),
+        reason: '唯一读 API 必须留在 _writeIfChanged 的比对读里');
+    expect(RegExp(r'\.listSync\(\)').allMatches(codeLines).length, 1);
+    expect(codeLines, contains("Directory('\$outDir/factory')"),
+        reason: 'listSync 只许列输出目录，不得列产物目录');
   });
 
   test('生成器输出与已提交出厂资产逐字节一致', () {
