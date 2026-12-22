@@ -148,9 +148,11 @@ static int eq_refresh_fir(JamesDSPLib *jdsp, float *eqFil)
 void MultimodalEqualizerConstructor(JamesDSPLib *jdsp)
 {
 	/* [PATCHED-AuraDSP P-110] 同 jdspController：构造时复位全局门。 */
-	/* [RV22 B-11] 另一实例 RT 正被门挂住（entered=1）时不清门，
-	 * 不放行其竞态协议；无在途时才复位残留。 */
-	if (!auraEqTestGateEntered) { auraEqTestGate = 0; auraEqTestGateEntered = 0; }
+	/* [RV22 B-11] 单实例测试假设：entered=1 无法区分残留与另一实例
+	 * 在途，构造清门为 L-5 契约（同进程重建不卡死），多实例并发
+	 * 构造会放行在途门——竞态测试须单实例串行。 */
+	auraEqTestGate = 0;
+	auraEqTestGateEntered = 0;
 	double freqAx[NUMPTS] = { 25.0, 40.0, 63.0, 100.0, 160.0, 250.0, 400.0, 630.0, 1000.0, 1600.0, 2500.0, 4000.0, 6300.0, 10000.0, 16000.0 };
 	memcpy(jdsp->mEQ.freq + 1, freqAx, NUMPTS * sizeof(double));
 	/* [PATCHED-AuraDSP P-007] 原先硬编码 24000.0，在 44.1kHz 下超过 Nyquist(22050)。

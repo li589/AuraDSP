@@ -103,11 +103,15 @@ static_assert(offsetof(FFTCompander, scHpfDb) ==
                   offsetof(FFTCompander, bands) +
                   sizeof(((FFTCompander*)nullptr)->bands),
               "FFTCompander scHpfDb must directly follow bands (L-3 append-only)");
+static_assert(offsetof(FFTCompander, bandIndex) ==
+                  offsetof(FFTCompander, scHpfDb) +
+                  sizeof(((FFTCompander*)nullptr)->scHpfDb),
+              "FFTCompander bandIndex must directly follow scHpfDb (P-122 append-only)");
 static_assert(sizeof(FFTCompander) -
-                  (offsetof(FFTCompander, scHpfDb) +
-                   sizeof(((FFTCompander*)nullptr)->scHpfDb)) <
+                  (offsetof(FFTCompander, bandIndexValid) +
+                   sizeof(((FFTCompander*)nullptr)->bandIndexValid)) <
                   alignof(FFTCompander),
-              "FFTCompander scHpfDb must remain the last field (L-3 append-only)");
+              "FFTCompander bandIndexValid must remain the last field (P-122 append-only)");
 #include "dsp/dsp_mc_liveprog.h" /* 多声道 EEL 脚本级宿主（方案 B） */
 
 /* legacy liveprogWrapper.c 的错误码转文案（未在头文件声明，全局符号） */

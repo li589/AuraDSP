@@ -2224,9 +2224,11 @@ int JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 	memset(jdsp, 0, sizeof(JamesDSPLib));
 	/* [PATCHED-AuraDSP P-110] 测试门全局不随实例复位的旧病：同进程
 	 * 重建引擎时清零，残留的门不会卡死新实例的音频线程。 */
-	/* [RV22 B-11] 另一实例 RT 正被门挂住（entered=1）时不清门，
-	 * 不放行其竞态协议；无在途时才复位残留。 */
-	if (!auraChainTestGateEntered) { auraChainTestGate = 0; auraChainTestGateEntered = 0; }
+	/* [RV22 B-11] 单实例测试假设：entered=1 无法区分残留与另一实例
+	 * 在途，构造清门为 L-5 契约（同进程重建不卡死），多实例并发
+	 * 构造会放行在途门——竞态测试须单实例串行。 */
+	auraChainTestGate = 0;
+	auraChainTestGateEntered = 0;
 	// Endianness detection
 	unsigned int x = 1;
 	if ((((char *)&x)[0]) == 1)

@@ -2392,8 +2392,9 @@ processfftCompdB 读数入口。恒定衰减下轨迹与旧写法逐值一致。
 **内容**：自旋改为 `aura_*_test_gate_wait()`：volatile 写自旋，上界
 `1 << 25` 次（约数十 ms 量级，非旧文「pause 约数秒」，RV22 B-11 订正）；
 超时视为卡死，清门放行（自愈而非停摆），协议（entered 置 1）不变；
-`JamesDSPInit` 与 `MultimodalEqualizerConstructor` 入口在无实例在途
-（entered=0）时清零两枚全局门，在途时不清（不放行另一实例的竞态协议）。
+`JamesDSPInit` 与 `MultimodalEqualizerConstructor` 入口清零两枚全局门
+（L-5 契约；entered=1 无法区分残留与在途，多实例并发构造会放行在途门，
+竞态测试须单实例串行——RV22 B-11 明示假设）。
 
 
 ## P-111 链顺序三缓冲注释与孤儿类型注记（2026-12-21，L-6）

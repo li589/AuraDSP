@@ -838,11 +838,19 @@ int RunPumpOutcome() {
         return 1;
     }
 
-    /* [RV18-ENG-33] 毒化泵再投递 = CancelledBeforeStart（捕获未触碰）。 */
+    /* [RV18-ENG-33] 排队超时取消 = CancelledBeforeStart（捕获未触碰）：
+     * 先占泵 400ms，再投递短超时任务。 */
+    std::thread blocker([&] {
+        threw->postTaskAndWait(
+            [] { std::this_thread::sleep_for(std::chrono::milliseconds(400)); },
+            2000, nullptr);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     out = O::Ran;
-    const bool okCancelled = threw->postTaskAndWait([] {}, 2000, &out);
+    const bool okCancelled = threw->postTaskAndWait([] {}, 50, &out);
+    blocker.join();
     if (okCancelled || out != O::CancelledBeforeStart) {
-        std::fprintf(stderr, "FAIL: poisoned pump outcome ok=%d class=%d\n",
+        std::fprintf(stderr, "FAIL: cancelled pump outcome ok=%d class=%d\n",
                      okCancelled ? 1 : 0, (int)out);
         return 1;
     }
