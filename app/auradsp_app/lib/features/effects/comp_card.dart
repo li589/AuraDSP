@@ -436,7 +436,8 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             customLabel: l.compBandFrequency,
             infoMessage: l.compHintBandFrequency,
-            editScale: 1000,
+            // 底层存储 Hz、输入框显示 kHz：显示 = 值×0.001，输入回算 ÷0.001。
+            editScale: 0.001,
             editUnit: 'kHz',
           ),
         ],

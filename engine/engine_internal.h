@@ -1065,6 +1065,15 @@ double spat_motion_phase = 0.0;   /* 3D 环绕相位（度） */
     std::atomic<int32_t> active_mode{0};
     float* mx_scratch = nullptr;         /* max_block*kMxMaxChannels，留存各声道 */
     float* mx_stereo = nullptr;          /* max_block*2，下混后的立体声链输出 */
+    /* [L-9 Phase 0 / review] 矩阵模式下真多声道源的流级粘滞判定：
+     * RT 首次观测到 FL/FR 之外声道本块有活动（>-80dBFS）即置 1，此后
+     * 本流固定走离散 MC 链，不随块间环绕静默/恢复来回切换（避免两条链
+     * 前置处理差异在块边界造成可闻突变）；拓扑/通道重置时清零重判。
+     * 控制侧（reverb_path_kind/comp 路径率/延迟/apply_*）读取同一原子。 */
+    std::atomic<int32_t> mx_true_mc_latched{0};
+    /* 粘滞判定翻转后请求控制侧重配（混响路径归属、comp 表消费路径率、
+     * 延迟），由 drain_latch_reconfigure 在控制安全入口消费。 */
+    std::atomic<int32_t> latch_reconfig_req{0};
     /* [channels.upmix_fill] 源活动保持窗（帧，RT 独占；0=该声道不填充）。
      * 严格零判定 + ~250ms 保持，避免乐句间隙/静音段来回跳变。 */
     int upmix_hold[kMxMaxChannels] = {};
@@ -1111,6 +1120,9 @@ void mc_reverb_reset(auradsp_handle h);
 void apply_arbmag(auradsp_handle h);
 void apply_bass(auradsp_handle h);
 void apply_comp(auradsp_handle h);
+/* 粘滞锁翻转后的控制侧重配：重取混响路径、按新消费率重建 comp 表、
+ * 重算总延迟。调用方须持有 ctrl_mutex（auradsp_viz_read 用 try_lock）。 */
+void drain_latch_reconfigure(auradsp_handle h);
 void apply_convolver(auradsp_handle h);
 void apply_crossfeed(auradsp_handle h);
 void apply_eq(auradsp_handle h);

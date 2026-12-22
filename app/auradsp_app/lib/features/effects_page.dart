@@ -398,8 +398,15 @@ class _ValueSliderState extends State<ValueSlider> {
     final editMin = widget.min * scale;
     final editMax = widget.max * scale;
     final editUnit = widget.editUnit ?? widget.unit;
-    var editText = editValue.toStringAsFixed(
-        (widget.step != null && widget.step! < 1) ? 2 : 1);
+    // 按换算后的显示步长决定小数位：kHz 输入（scale=0.001、step=1Hz）
+    // 需 3 位才能无损显示 95Hz=0.095kHz，避免初值四舍五入后误提交。
+    final displayStep =
+        (widget.step != null && widget.step! > 0 ? widget.step! : 1.0) *
+        scale.abs();
+    final editDecimals = displayStep < 0.01
+        ? 3
+        : (displayStep < 1 ? 2 : 1);
+    var editText = editValue.toStringAsFixed(editDecimals);
     final result = await showDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(

@@ -10,6 +10,19 @@
 /* 2026-12-21（A 路线）：单组件延迟 —— 与 compute_latency 同一组常量/条件。
  * 供 auradsp_get_component_latency_ms 与音频 isolate 的组件表使用；总延迟仍由
  * compute_latency 汇总。compute_latency 保持原有顺序，二者由测试交叉校验。 */
+/* 该拓扑下 comp 是否在设备率上消费（comp_process_mc / 设备率频段表）：
+ *   - 离散多声道（mode=1, ch>2）或矩阵模式下流级粘滞判定为真多声道
+ *     （mode=0, ch>2, mx_true_mc_latched）且非双耳折叠；
+ *   - 其余（2ch 任意模式、矩阵立体声源、双耳折叠）走立体声链工作率。 */
+static inline bool comp_runs_device_rate(auradsp_handle h, bool binaural_fold) {
+    if (!h || binaural_fold) return false;
+    if (h->pending_channels.load(std::memory_order_relaxed) <= 2) return false;
+    const int32_t mode = h->pending_mode.load(std::memory_order_relaxed);
+    if (mode == 1) return true;
+    return mode == 0 &&
+           h->mx_true_mc_latched.load(std::memory_order_relaxed) != 0;
+}
+
 namespace {
 struct ComponentLatencyCtx {
     double sr;
@@ -29,10 +42,7 @@ ComponentLatencyCtx component_latency_ctx(auradsp_handle h) {
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
-    c.mc_independent =
-        h->pending_mode.load(std::memory_order_relaxed) == 1 &&
-        h->pending_channels.load(std::memory_order_relaxed) > 2 &&
-        !binaural_fold;
+    c.mc_independent = comp_runs_device_rate(h, binaural_fold);
     c.comp_lat_sr = c.mc_independent ? c.sr : c.lat_sr;
     c.comp_block_ratio = c.mc_independent
         ? 1.0
@@ -195,10 +205,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
-    const bool mcIndependent =
-        h->pending_mode.load(std::memory_order_relaxed) == 1 &&
-        h->pending_channels.load(std::memory_order_relaxed) > 2 &&
-        !binaural_fold;
+    const bool mcIndependent = comp_runs_device_rate(h, binaural_fold);
     const double compLatSr = mcIndependent ? sr : lat_sr;
     const double compBlockRatio = mcIndependent ? 1.0 : (sr > 0.0 ? lat_sr / sr : 1.0);
     /* 心理声学低音：vendor basspsycho 使用 192 帧（48k 下 4ms）线性相位
@@ -422,21 +429,26 @@ void apply_reverb(auradsp_handle h) {
 }
 
 /* WP0 脚手架：混响路径判定（工程文档 §2）。
- *   0 = vendor Progenitor2 立体声路径：矩阵模式（channels.mode==0），
- *       或双耳路径（spatial.binaural && spatial.enable && count>=4）。
- *   1 = 离散多声道 MC FDN 路径：其余情况（含 mode=1 + count=2）。
- * 注意与 UI 的 stereoPath 不同：mode=1 + count=2 仍按 MC FDN 处理。
+ *   0 = vendor Progenitor2 立体声路径：2ch（任意模式，process_impl 对
+ *       ch<=2 一律走立体声链）、矩阵模式立体声源（mode=0 且未触发
+ *       真多声道粘滞）、或双耳路径（spatial.binaural && spatial.enable
+ *       && count>=4）。
+ *   1 = 离散多声道 MC FDN 路径：mode=1 && count>2，或 mode=0 && count>2
+ *       且本流已粘滞为真多声道（与 process_impl 的自动离散路由同源）。
+ * 注意：mode=1 + count=2 实际仍走立体声链（multichannel = ch>2），故按
+ * vendor 路径计 30ms，与真实活跃的混响引擎一致。
  * reverb.engine 只读参数与 WP1 的 apply_reverb 必须共用本判定。 */
 int reverb_path_kind(auradsp_handle h) {
     if (!h) return 1;
-    if (h->pending_mode.load(std::memory_order_relaxed) == 0 ||
-        h->pending_channels.load(std::memory_order_relaxed) <= 2) return 0;
+    if (h->pending_channels.load(std::memory_order_relaxed) <= 2) return 0;
     const bool binaural =
         h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
-    return binaural ? 0 : 1;
+    if (binaural) return 0;
+    if (h->pending_mode.load(std::memory_order_relaxed) == 1) return 1;
+    return h->mx_true_mc_latched.load(std::memory_order_relaxed) != 0 ? 1 : 0;
 }
 
 /* WP0 脚手架：拓扑变化（channels.mode/count、binaural、spatial.enable）
@@ -471,6 +483,11 @@ int reverb_path_kind(auradsp_handle h) {
  * 控制线程调用；不得在音频线程执行。 */
 void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
     if (!h) return;
+
+    /* 0. 拓扑变更/重置：流级真多声道粘滞判定从头再判（控制侧先清，
+     * RT 侧在 reset_channel_state_rt 同样清零，防旧流判定泄入新流）。 */
+    h->mx_true_mc_latched.store(0, std::memory_order_relaxed);
+    h->latch_reconfig_req.store(0, std::memory_order_relaxed);
 
     /* 1. 池重载（控制线程；P-047 双槽化后与 RT 零交集） */
     if (h->arbmag_pool.bank[h->arbmag_pool.active.load(std::memory_order_acquire)].loaded) {
@@ -510,6 +527,9 @@ void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
  * 只在音频线程调用（auradsp_process 入口消费 reset_req 时）。 */
 void reset_channel_state_rt(auradsp_handle h) {
     if (!h) return;
+
+    /* 0. 流级真多声道粘滞判定清零（新拓扑从首块重新判定） */
+    h->mx_true_mc_latched.store(0, std::memory_order_relaxed);
 
     /* 1. gate + deesser（2026-12-18 拆出独立 deesser，状态一并清理） */
     for (int c = 0; c < kMxMaxChannels; ++c) {
@@ -998,12 +1018,11 @@ void apply_comp(auradsp_handle h) {
             h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
             h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
             h->pending_channels.load(std::memory_order_relaxed) >= 4;
-        /* mode=1 且 ch>2 才走 comp_process_mc（设备率）；mode=0 矩阵
-         * 会先 downmix 到立体声链（工作率），2ch 同样走立体声链。 */
+        /* mode=1 且 ch>2 或 矩阵模式真多声道粘滞（auto-MC）走
+         * comp_process_mc（设备率）；矩阵立体声源 / 双耳折叠 / 2ch 走
+         * 立体声链（工作率）。 */
         const bool multichannel_comp =
-            h->pending_mode.load(std::memory_order_relaxed) == 1 &&
-            h->pending_channels.load(std::memory_order_relaxed) > 2 &&
-            !binaural_fold;
+            comp_runs_device_rate(h, binaural_fold);
         const float table_fs = multichannel_comp
             ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
             : (float)h->jdsp.fs;
@@ -1048,6 +1067,19 @@ void apply_comp(auradsp_handle h) {
          * 无结构变更，无需任何互斥。 */
         CompressorDisable(&h->jdsp);
     }
+}
+
+void drain_latch_reconfigure(auradsp_handle h) {
+    if (!h) return;
+    if (h->latch_reconfig_req.load(std::memory_order_acquire) == 0) return;
+    h->latch_reconfig_req.store(0, std::memory_order_release);
+    if (!h->open.load(std::memory_order_acquire)) return;
+    /* 流级粘滞翻转：混响归属（vendor <-> MC FDN）与 comp 消费路径率都可能
+     * 改变——重取 vendor 混响启停、按新路径率重建 comp 表并重算延迟。
+     * 仅在控制安全入口执行（避免在 RT 内 malloc/重建表）。 */
+    apply_reverb(h);
+    if (h->p.comp_enable.load(std::memory_order_relaxed)) apply_comp(h);
+    compute_latency(h, &h->latency_ms);
 }
 
 

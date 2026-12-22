@@ -46,6 +46,8 @@ lib.auradsp_set_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
 lib.auradsp_get_param.restype = ctypes.c_int32
 lib.auradsp_get_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
                                   ctypes.c_void_p, ctypes.c_uint32]
+lib.auradsp_get_latency_ms.restype = ctypes.c_double
+lib.auradsp_get_latency_ms.argtypes = [ctypes.c_void_p]
 
 FAILURES = []
 
@@ -554,6 +556,64 @@ check(abs(get_f32(h, "dyneq.b1.release")[1] - 120.0) < 1e-6,
 check(abs(get_f32(h, "dyneq.b3.release")[1] - 120.0) < 1e-6,
       f"dyneq.b3.release 默认 120 (got {get_f32(h, 'dyneq.b3.release')[1]})")
 lib.auradsp_destroy(h)
+
+# ------------------------------------------------ [4d] 真多声道粘滞路由
+print("\n=== [4d] 矩阵模式真多声道粘滞路由（流级稳定，不随块间静音回切） ===")
+F4 = 256
+CH4 = 6
+
+
+def _feed_6(e, active_ch, f4=F4):
+    n = f4 * CH4
+    src = (ctypes.c_float * n)()
+    out = (ctypes.c_float * n)()
+    for i in range(f4):
+        v = 0.25 * math.sin(2 * math.pi * 440.0 * i / 48000.0)
+        for c in range(CH4):
+            src[i * CH4 + c] = v if c in active_ch else 0.0
+    lib.auradsp_process(e, src, out, f4)
+    return out
+
+
+e = new_engine(48000.0, F4)
+set_i32(e, "channels.count", CH4)
+set_i32(e, "channels.mode", 0)
+set_i32(e, "reverb.preset", -1)
+base_lat4 = lib.auradsp_get_latency_ms(e)
+set_i32(e, "reverb.preset", 5)
+check(get_i32(e, "reverb.engine")[1] == 0 and
+      abs(lib.auradsp_get_latency_ms(e) - base_lat4 - 30.0) < 0.01,
+      "初始矩阵：立体声内容 → vendor 0 / +30ms")
+_feed_6(e, {0, 1})
+check(get_i32(e, "reverb.engine")[1] == 0,
+      "纯 FL/FR 块后仍矩阵 vendor")
+# 含 SL 活动的一块 → 流级粘滞翻转：自动离散（MC FDN 0ms，vendor 关）
+_feed_6(e, {0, 4})
+check(get_i32(e, "reverb.engine")[1] == 1 and
+      abs(lib.auradsp_get_latency_ms(e) - base_lat4) < 0.01,
+      "检出真多声道后：MC FDN 1 / 0ms（混响与延迟同步收敛）")
+# 环绕静默的后续块：粘滞保持离散，不按块回切矩阵 vendor
+sticky_ok = True
+for _ in range(4):
+    _feed_6(e, {0, 1})
+    if get_i32(e, "reverb.engine")[1] != 1:
+        sticky_ok = False
+check(sticky_ok and
+      abs(lib.auradsp_get_latency_ms(e) - base_lat4) < 0.01,
+      "环绕静默后仍固定离散链（无块间来回切换）")
+# 拓扑变更重置粘滞：切到 8ch 后仅 FL/FR 活动应重新按矩阵 vendor 处理
+set_i32(e, "channels.count", 8)
+n8 = F4 * 8
+s8 = (ctypes.c_float * n8)()
+d8 = (ctypes.c_float * n8)()
+for i in range(F4):
+    v = 0.25 * math.sin(2 * math.pi * 440.0 * i / 48000.0)
+    s8[i * 8] = v
+    s8[i * 8 + 1] = v
+lib.auradsp_process(e, s8, d8, F4)
+check(get_i32(e, "reverb.engine")[1] == 0,
+      "拓扑变更（count 6→8）后粘滞清零：新流立体声内容回到矩阵 vendor")
+lib.auradsp_destroy(e)
 
 try:
     # B5 E4：健壮清理（有限重试 + 失败告警），替代静默的

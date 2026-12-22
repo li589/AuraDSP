@@ -64,6 +64,9 @@ dll.auradsp_process.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float),
 dll.auradsp_set_param.restype = ctypes.c_int
 dll.auradsp_set_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
                                   ctypes.c_void_p, ctypes.c_uint32]
+dll.auradsp_get_param.restype = ctypes.c_int
+dll.auradsp_get_param.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
+                                  ctypes.c_void_p, ctypes.c_uint32]
 dll.auradsp_destroy.argtypes = [ctypes.c_void_p]
 
 
@@ -262,10 +265,114 @@ check("96k 2ch mode=1 仍走立体声工作率",
       abs(p96_2ch - p48_2ch) / (p48_2ch if p48_2ch > 0 else 1.0) < 0.70,
       "peak48_2ch=%.4f peak96_2ch=%.4f" % (p48_2ch, p96_2ch))
 
+def run_case_auto_mc(sr):
+    """矩阵模式 8ch + 真多声道（SL 有活动）→ 自动离散 MC：comp 表须按设备率建。"""
+    h = dll.auradsp_create(ctypes.c_float(sr), BLOCK)
+    assert h, "engine create failed @%s" % sr
+
+    def set_i(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(i32(v)), 4)
+
+    def set_f(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(f32(v)), 4)
+
+    assert set_i("channels.count", CH) == 0
+    assert set_i("channels.mode", 0) == 0
+    set_i("limiter.enable", 0)
+    set_i("comp.enable", 1)
+    set_i("comp.autogain", 0)
+    set_i("comp.granularity", 2)
+    set_i("comp.tfresolution", 1)
+    set_i("comp.channels", 0x01)
+    for n in range(1, 8):
+        set_f("comp.gain%d" % n, -0.9 if n == 6 else 0.0)
+
+    total = BLOCK * CH
+    inbuf = (ctypes.c_float * total)()
+    outbuf = (ctypes.c_float * total)()
+    peak = 0.0
+    phase = 0.0
+    for b in range(120):
+        if b == 1:
+            # 控制安全入口消费粘滞翻转后的重配（等价 app 泵的 vizRead/查询）
+            tmp = ctypes.c_int32(0)
+            dll.auradsp_get_param(h, b"channels.count", ctypes.byref(tmp), 4)
+        for i in range(BLOCK):
+            inbuf[i * CH] = 0.5 * math.sin(phase)
+            phase += 2.0 * math.pi * FREQ / sr
+            inbuf[i * CH + 4] = 0.01  # SL 活动：触发流级真多声道粘滞
+            for c in range(1, CH):
+                if c != 4:
+                    inbuf[i * CH + c] = 0.0
+        dll.auradsp_process(h, inbuf, outbuf, BLOCK)
+        if b >= 100:
+            for i in range(BLOCK):
+                peak = max(peak, abs(outbuf[i * CH]))
+    dll.auradsp_destroy(h)
+    return peak
+
+
+def run_case_matrix_stereo(sr):
+    """矩阵模式 8ch 纯立体声内容（FL 有源）：仍走工作率表，不得误用设备率。"""
+    h = dll.auradsp_create(ctypes.c_float(sr), BLOCK)
+    assert h, "engine create failed @%s" % sr
+
+    def set_i(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(i32(v)), 4)
+
+    def set_f(pid, v):
+        return dll.auradsp_set_param(h, pid.encode(), ctypes.byref(f32(v)), 4)
+
+    assert set_i("channels.count", CH) == 0
+    assert set_i("channels.mode", 0) == 0
+    set_i("limiter.enable", 0)
+    set_i("comp.enable", 1)
+    set_i("comp.autogain", 0)
+    set_i("comp.granularity", 2)
+    set_i("comp.tfresolution", 1)
+    set_i("comp.channels", 0x01)
+    for n in range(1, 8):
+        set_f("comp.gain%d" % n, -0.9 if n == 6 else 0.0)
+
+    total = BLOCK * CH
+    inbuf = (ctypes.c_float * total)()
+    outbuf = (ctypes.c_float * total)()
+    peak = 0.0
+    phase = 0.0
+    for b in range(120):
+        for i in range(BLOCK):
+            inbuf[i * CH] = 0.5 * math.sin(phase)
+            phase += 2.0 * math.pi * FREQ / sr
+            for c in range(1, CH):
+                inbuf[i * CH + c] = 0.0
+        dll.auradsp_process(h, inbuf, outbuf, BLOCK)
+        if b >= 100:
+            for i in range(BLOCK):
+                peak = max(peak, abs(outbuf[i * CH]))
+    dll.auradsp_destroy(h)
+    return peak
+
+
 p96_switch = run_case_switch(96000.0)
 check("96k 8ch mode0→mode1 重提交后落点一致",
       abs(p96_switch - p48) / p48 < 0.70,
       "peak48=%.4f peak96_switch=%.4f" % (p48, p96_switch))
+
+p48_auto = run_case_auto_mc(48000.0)
+p96_auto = run_case_auto_mc(96000.0)
+check("48k 矩阵真多声道自动离散 comp 真实压缩",
+      p48_auto < 0.35 and p48_auto > 0.02, "peak48_auto=%.4f" % p48_auto)
+check("96k 矩阵真多声道自动离散 comp 按设备率建表（与 48k 落点一致）",
+      p96_auto < 0.35 and
+      abs(p96_auto - p48_auto) / p48_auto < 0.30,
+      "peak48_auto=%.4f peak96_auto=%.4f" % (p48_auto, p96_auto))
+
+p48_ms = run_case_matrix_stereo(48000.0)
+p96_ms = run_case_matrix_stereo(96000.0)
+check("96k 矩阵纯立体声源 comp 仍走工作率表（与 48k 落点一致）",
+      p96_ms < 0.35 and
+      abs(p96_ms - p48_ms) / p48_ms < 0.30,
+      "peak48_ms=%.4f peak96_ms=%.4f" % (p48_ms, p96_ms))
 
 auto_off = run_case_autogain(False)
 auto_on = run_case_autogain(True)

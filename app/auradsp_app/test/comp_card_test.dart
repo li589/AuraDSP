@@ -420,6 +420,56 @@ void main() {
     expect(model.compAttack, closeTo(0.14, 1e-6));
   });
 
+  testWidgets('numeric input uses kHz for band frequency (reciprocal scale)',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setCompMultiband(true);
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
+    await tester.pumpAndSettle();
+    final freqSlider = find.byWidgetPredicate(
+      (w) => w is ValueSlider && w.editUnit == 'kHz',
+    );
+    expect(freqSlider, findsOneWidget);
+    final l = _en(tester);
+    // 默认 95 Hz 读数 → 弹窗初值应为 0.095 kHz（不是 95000）
+    await tester.tap(
+      find.descendant(of: freqSlider, matching: find.text('95 Hz')),
+    );
+    await tester.pumpAndSettle();
+    final editable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(editable.controller.text, '0.095');
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      '1.6',
+    );
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(l.fxApply),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // 1.6 kHz → 1600 Hz（旧 editScale=1000 会钳成 20 Hz）
+    expect(model.compFreqs[0], closeTo(1600.0, 1e-6));
+  });
+
   testWidgets('模式与声道路由分段控件贴卡片内容右缘', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
