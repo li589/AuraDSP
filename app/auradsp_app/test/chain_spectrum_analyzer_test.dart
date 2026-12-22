@@ -281,13 +281,14 @@ void main() {
       final rowFinder = find.byKey(const ValueKey('chainSpectrumControlsRow'));
       expect(rowFinder, findsOneWidget);
       final rowRect = tester.getRect(rowFinder);
+      // 窄屏：延迟 chip 下沉一行（靠近下方频谱图），声道下拉不再撑满整行。
       expect(
-        (dropdownRect.center.dy - latencyTextRect.center.dy).abs(),
-        lessThan(2.5),
-        reason: '窄屏下声道下拉与延迟 chip 必须同行: '
+        latencyTextRect.top,
+        greaterThan(dropdownRect.bottom),
+        reason: '窄屏下延迟 chip 应下沉到下排列: '
             'dropdown=$dropdownRect latency=$latencyTextRect row=$rowRect',
       );
-      expect(dropdownRect.right, lessThan(latencyTextRect.left));
+      expect(dropdownRect.width, lessThan(rowRect.width - 24));
     });
 
     testWidgets('最终频响标题行：模式/刷新按钮贴卡片右缘', (tester) async {

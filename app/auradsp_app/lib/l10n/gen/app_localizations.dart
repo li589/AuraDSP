@@ -6520,13 +6520,13 @@ abstract class AppLocalizations {
   /// No description provided for @lpReady.
   ///
   /// In zh, this message translates to:
-  /// **'语法就绪'**
+  /// **'就绪'**
   String get lpReady;
 
   /// No description provided for @lpIssues.
   ///
   /// In zh, this message translates to:
-  /// **'{n} 处潜在问题'**
+  /// **'{n}'**
   String lpIssues(int n);
 
   /// No description provided for @lpIssueAt.
@@ -7780,7 +7780,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpUncompiled.
   ///
   /// In zh, this message translates to:
-  /// **'未编译修改'**
+  /// **'未编译'**
   String get lpUncompiled;
 
   /// No description provided for @lpRunningOldCode.
@@ -10542,6 +10542,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'此模式需要 Shizuku 正在运行并授权。'**
   String get setUxModeUnavailableShizuku;
+
+  /// No description provided for @eqGain.
+  ///
+  /// In zh, this message translates to:
+  /// **'增益'**
+  String get eqGain;
 }
 
 class _AppLocalizationsDelegate

@@ -664,7 +664,7 @@ class _ResourceSlot extends StatelessWidget {
                             title,
                             style: captionOf(p),
                             overflow: TextOverflow.ellipsis,
-                            maxLines: narrow ? 2 : 1,
+                            maxLines: 1,
                           ),
                         ),
                       ),
@@ -702,14 +702,19 @@ class _ResourceSlot extends StatelessWidget {
           );
           if (!narrow) return titleRow;
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               titleRow,
               const SizedBox(height: AuraSpace.sm),
-              Wrap(
-                spacing: AuraSpace.sm,
-                runSpacing: AuraSpace.sm,
-                children: actions,
+              // 窄屏动作按钮右对齐；长文件名只显示单行省略，靠 Tooltip 看全名。
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: AuraSpace.sm,
+                  runSpacing: AuraSpace.sm,
+                  children: actions,
+                ),
               ),
             ],
           );

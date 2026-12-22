@@ -1914,8 +1914,8 @@
       }
     }
   },
-  "lpReady": "语法就绪",
-  "lpIssues": "{n} 处潜在问题",
+  "lpReady": "就绪",
+  "lpIssues": "{n}",
   "@lpIssues": {
     "placeholders": {
       "n": {
@@ -2331,7 +2331,7 @@
   "lpConsoleClear": "清空控制台",
   "lpExpandEditor": "全屏编辑",
   "lpCollapseEditor": "收起",
-  "lpUncompiled": "未编译修改",
+  "lpUncompiled": "未编译",
   "lpRunningOldCode": "当前应用旧代码",
   "lpCompileSuccess": "编译成功",
   "lpCompilingScript": "正在编译脚本…",
@@ -3396,5 +3396,6 @@
   "setUxApoStateLocked": "已标记待卸载，点按取消标记",
   "setUxModeUnavailableRoot": "此模式需要 Root 权限，当前设备未检测到。",
   "setUxModeUnavailableModule": "此模式需要先安装配套模块。",
-  "setUxModeUnavailableShizuku": "此模式需要 Shizuku 正在运行并授权。"
+  "setUxModeUnavailableShizuku": "此模式需要 Shizuku 正在运行并授权。",
+  "eqGain": "增益"
 }

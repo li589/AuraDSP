@@ -3479,11 +3479,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get lpReady => '语法就绪';
+  String get lpReady => '就绪';
 
   @override
   String lpIssues(int n) {
-    return '$n 处潜在问题';
+    return '$n';
   }
 
   @override
@@ -4168,7 +4168,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpCollapseEditor => '收起';
 
   @override
-  String get lpUncompiled => '未编译修改';
+  String get lpUncompiled => '未编译';
 
   @override
   String get lpRunningOldCode => '当前应用旧代码';
@@ -5734,4 +5734,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get setUxModeUnavailableShizuku => '此模式需要 Shizuku 正在运行并授权。';
+
+  @override
+  String get eqGain => '增益';
 }

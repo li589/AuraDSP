@@ -1642,26 +1642,42 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                 ),
               );
 
-              // 声道下拉占左侧剩余宽度，延迟 chip 始终同行贴右缘；
-              // VB 总线下拉另起一行，不能把声道下拉与延迟 chip 拆两行。
-              final mainRow = Row(
-                key: const ValueKey('chainSpectrumControlsRow'),
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(child: channelDropdown),
-                  const SizedBox(width: AuraSpace.sm),
-                  latencyChip,
-                ],
-              );
-              if (!isVb) return mainRow;
+              // 宽屏：声道下拉 + VB 总线下拉 + 延迟 chip 同一行，延迟贴右。
+              // 窄屏：下拉保持自然宽度（不撑满整行），延迟 chip 下沉靠右、
+              // 紧邻下方频谱图。
+              if (!compact) {
+                return Row(
+                  key: const ValueKey('chainSpectrumControlsRow'),
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    channelDropdown,
+                    if (isVb) ...[
+                      const SizedBox(width: AuraSpace.sm),
+                      vbBusDropdown,
+                    ],
+                    const Spacer(),
+                    const SizedBox(width: AuraSpace.sm),
+                    latencyChip,
+                  ],
+                );
+              }
               return Column(
+                key: const ValueKey('chainSpectrumControlsRow'),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  mainRow,
+                  Wrap(
+                    spacing: AuraSpace.sm,
+                    runSpacing: AuraSpace.xs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      channelDropdown,
+                      if (isVb) vbBusDropdown,
+                    ],
+                  ),
                   const SizedBox(height: AuraSpace.xs),
                   Align(
-                    alignment: Alignment.centerLeft,
-                    child: vbBusDropdown,
+                    alignment: Alignment.centerRight,
+                    child: latencyChip,
                   ),
                 ],
               );

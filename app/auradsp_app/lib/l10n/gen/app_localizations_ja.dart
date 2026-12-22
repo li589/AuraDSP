@@ -3527,11 +3527,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get lpReady => '構文OK';
+  String get lpReady => 'OK';
 
   @override
   String lpIssues(int n) {
-    return '$n 件の潜在的問題';
+    return '$n';
   }
 
   @override
@@ -5822,4 +5822,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get setUxModeUnavailableShizuku => 'このモードには Shizuku の起動と許可が必要です。';
+
+  @override
+  String get eqGain => 'ゲイン';
 }

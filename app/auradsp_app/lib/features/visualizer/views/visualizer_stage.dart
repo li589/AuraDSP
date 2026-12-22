@@ -425,16 +425,14 @@ class _VisualizerStageState extends State<VisualizerStage> {
           LyricsSyncState.notFound => l.visualizerLyricsNotFound,
           LyricsSyncState.unsupported => l.visualizerLyricsUnsupported,
         };
+        final ready = state == LyricsSyncState.ready;
         final statusHint = needsPermission
             ? l.visualizerLyricsPermissionHint
             : switch (state) {
                 LyricsSyncState.idle ||
                 LyricsSyncState.noMedia => l.visualizerLyricsNoMediaHint,
                 LyricsSyncState.searching => l.visualizerLyricsSearchingHint,
-                LyricsSyncState.ready =>
-                  doc.artist?.isNotEmpty == true
-                      ? doc.artist!
-                      : l.visualizerLyricsReady,
+                LyricsSyncState.ready => doc.artist?.trim() ?? '',
                 LyricsSyncState.notFound => l.visualizerLyricsNotFoundHint,
                 LyricsSyncState.unsupported =>
                   l.visualizerLyricsUnsupportedHint,
@@ -453,10 +451,11 @@ class _VisualizerStageState extends State<VisualizerStage> {
                   track.artist
                 else if (track.album.isNotEmpty)
                   track.album,
-                statusTitle,
+                // 歌词已就绪后不再追加状态字样（仅保留歌手/专辑小字）。
+                if (!ready) statusTitle,
               ].join(' · ')
             : (docTitle.isNotEmpty
-                  ? (docArtist.isNotEmpty ? docArtist : l.visualizerLyricsReady)
+                  ? docArtist
                   : statusHint);
 
         final searching = state == LyricsSyncState.searching;
@@ -526,15 +525,16 @@ class _VisualizerStageState extends State<VisualizerStage> {
                                     ),
                                   ),
                                   const SizedBox(height: 2),
-                                  Text(
-                                    headerSubtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: p.textDim,
+                                  if (headerSubtitle.isNotEmpty)
+                                    Text(
+                                      headerSubtitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: p.textDim,
+                                      ),
                                     ),
-                                  ),
                                 ],
                               ),
                             ),
@@ -672,8 +672,13 @@ class _VisualizerStageState extends State<VisualizerStage> {
                   width: expanded ? 0 : 1,
                 ),
               ),
-              clipBehavior: Clip.antiAlias,
-              child: Stack(
+              // 边框留在外层、内容在 ClipRRect 内裁切：避免 clip 反锯齿
+              // 在圆角处削掉 1px 边框造成四角发淡不均。
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(
+                  expanded ? 0 : math.max(0, AuraRadius.md - 1),
+                ),
+                child: Stack(
                 fit: StackFit.expand,
                 children: [
                   // 空白视口双击层（UX-VIZ-06）：HUD/歌词层在其上
@@ -775,6 +780,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
                     ),
                   ),
                 ],
+                ),
               ),
             ),
           ),

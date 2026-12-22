@@ -3668,11 +3668,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get lpReady => 'Syntax OK';
+  String get lpReady => 'Ready';
 
   @override
   String lpIssues(int n) {
-    return '$n potential problems';
+    return '$n';
   }
 
   @override
@@ -4382,7 +4382,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpCollapseEditor => 'Collapse';
 
   @override
-  String get lpUncompiled => 'Uncompiled edits';
+  String get lpUncompiled => 'Uncompiled';
 
   @override
   String get lpRunningOldCode => 'Running previous code';
@@ -6053,4 +6053,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get setUxModeUnavailableShizuku =>
       'This mode needs Shizuku running and authorized.';
+
+  @override
+  String get eqGain => 'Gain';
 }

@@ -2723,16 +2723,22 @@ abstract final class LatencyPresenter {
   /// 标准展示串：`12.3 ms`。
   static String format(double ms) => '${number(ms)} ms';
 
-  /// 聚合延迟配色（主监视舱 / 首页读数等无模式场景）。
-  static Color color(double ms, AuraPalette p) {
-    if (ms <= 0) return p.textDim;
-    if (ms <= 5) return p.success;
-    if (ms <= 15) return p.accent;
-    if (ms <= 30) return p.warning;
+  /// 延迟挡位配色（唯一规范）：按实测毫秒分档，与实测/估算模式无关。
+  /// ≤5ms 绿 / ≤15ms 黄绿 / ≤30ms 琥珀 / >30ms 橙红。
+  static Color tierColor(double ms, AuraPalette p) {
+    if (ms <= 5.0) return p.success;
+    if (ms <= 15.0) return p.accent;
+    if (ms <= 30.0) return p.warning;
     return p.accent2;
   }
 
-  /// 模式感知配色（组件级延迟徽标）。
+  /// 聚合延迟配色（主监视舱 / 首页读数等无模式场景）。
+  static Color color(double ms, AuraPalette p) {
+    if (ms <= 0) return p.textDim;
+    return tierColor(ms, p);
+  }
+
+  /// 模式感知配色（组件级延迟徽标）：颜色一律按挡位，不随模式偏色。
   static Color colorByMode({
     required LatencyMode mode,
     required double ms,
@@ -2742,16 +2748,9 @@ abstract final class LatencyPresenter {
       case LatencyMode.probing:
         return p.accent;
       case LatencyMode.measured:
-        if (ms <= 5.0) return p.success; // < 5ms: 录音监听级高保真绿
-        if (ms <= 15.0) return p.accent; // 5~15ms: 极佳低延迟青
-        if (ms <= 30.0) return p.warning; // 15~30ms: 暖琥珀
-        return p.accent2; // > 30ms: 缓冲级警示橙红
       case LatencyMode.estimated:
-        if (ms <= 15.0) return p.accent;
-        if (ms <= 30.0) return p.warning;
-        return p.accent2;
       case LatencyMode.zero:
-        return p.success; // 0.0ms 零算法延迟（实时样本级），统一为高保真绿！
+        return tierColor(ms, p);
       case LatencyMode.unmeasured:
         return p.textDim;
     }

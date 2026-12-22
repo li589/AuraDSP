@@ -1649,8 +1649,8 @@ child: TextField(
       );
     }
 
-    // Wrap 而非 Row：窄屏下 A-/A+ 触控钮（44）与 Ln/Col+字数同行
-    // 放不下时换行，不溢出（360dp 实测溢 39px）。
+    // 宽窄屏统一：状态提示与 [行,列,字数,A-/A+] 同行右对齐；
+    // 只有放不下时才整体换行（换行后状态仍靠右）。
     final metrics = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: AuraSpace.sm,
@@ -1669,20 +1669,13 @@ child: TextField(
       ],
     );
 
-    // P3：非桌面档状态徽标独占第二行靠右，避免与光标/字数挤压。
-    if (!context.isDesktop) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          metrics,
-          const SizedBox(height: 2),
-          Align(alignment: Alignment.centerRight, child: statusBadge),
-        ],
-      );
-    }
-
-    return Row(children: [metrics, const Spacer(), statusBadge]);
+    return OverflowBar(
+      alignment: MainAxisAlignment.spaceBetween,
+      overflowAlignment: OverflowBarAlignment.end,
+      spacing: AuraSpace.sm,
+      overflowSpacing: 2,
+      children: [metrics, statusBadge],
+    );
   }
 
   @override

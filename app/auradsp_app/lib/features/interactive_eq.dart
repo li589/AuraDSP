@@ -81,6 +81,16 @@ class _InteractiveSpectrumEQPanelState
 
   void _flattenWithUndo() {
     final m = widget.model;
+    // 本来已经平直：不做任何操作，也不显示撤销。
+    if (m.eqGains.every((g) => g.abs() < 1e-6)) {
+      if (_undoGains != null) {
+        setState(() {
+          _undoGains = null;
+          _undoPreset = null;
+        });
+      }
+      return;
+    }
     setState(() {
       _undoGains = List<double>.of(m.eqGains);
       _undoPreset = m.eqPresetName;
@@ -337,33 +347,6 @@ class _InteractiveSpectrumEQPanelState
           ],
         ),
         const SizedBox(height: AuraSpace.sm),
-        Row(
-          children: [
-            AuraChip(
-              l.eqResetShort,
-              key: const ValueKey('eq.flat'),
-              traceSection: 'eq',
-              icon: Icons.horizontal_rule_rounded,
-              onTap: _flattenWithUndo,
-            ),
-            if (_undoChip(context) != null) ...[
-              const SizedBox(width: AuraSpace.sm),
-              _undoChip(context)!,
-            ],
-            const SizedBox(width: AuraSpace.sm),
-            AuraChip(
-              l.eqBypassShort,
-              key: const ValueKey('eq.bypass'),
-              traceSection: 'eq',
-              icon: model.eqBypass
-                  ? Icons.compare_rounded
-                  : Icons.compare_outlined,
-              selected: model.eqBypass,
-              onTap: model.toggleEqBypass,
-            ),
-          ],
-        ),
-        const SizedBox(height: AuraSpace.sm),
         Container(
           height: 200,
           decoration: BoxDecoration(
@@ -420,6 +403,7 @@ class _InteractiveSpectrumEQPanelState
     final gains0 = List<double>.of(model.eqGains);
     final qs0 = List<double>.of(model.eqQs);
     final preset0 = model.eqPresetName;
+    final bypass0 = model.eqBypass;
     final done = await showDialog<bool>(
       context: context,
       barrierDismissible: true,
@@ -427,6 +411,7 @@ class _InteractiveSpectrumEQPanelState
     );
     if (done != true) {
       model.restoreEqBands(gains0, qs0, preset0);
+      if (model.eqBypass != bypass0) model.toggleEqBypass();
     }
   }
 }
@@ -775,12 +760,17 @@ class _EqCanvas extends StatefulWidget {
   /// 增益被本画布修改后回调（弹窗用它刷新底部的增益/Q 读数）。
   final VoidCallback? onEdited;
 
+  /// 是否允许直接拖拽节点/双击改增益。窄屏弹窗禁用（只允许选择，
+  /// 增益改由下方滑块与左右箭头调节）。
+  final bool allowDrag;
+
   const _EqCanvas({
     required this.model,
     this.showNodes = true,
     this.selectedIndex,
     this.onSelected,
     this.onEdited,
+    this.allowDrag = true,
   });
 
   @override
@@ -989,37 +979,39 @@ class _EqCanvasState extends State<_EqCanvas> {
             });
           },
           child: RawGestureDetector(
-            gestures: {
-              _NodePanRecognizer:
-                  GestureRecognizerFactoryWithHandlers<_NodePanRecognizer>(
-                () => _NodePanRecognizer(
-                    hitNode: (pos) => _hitTestNode(pos, w, h) != null),
-                (r) {
-                  r.onStart = (details) {
-                    final idx = _hitTestNode(details.localPosition, w, h);
-                    if (idx != null) {
-                      setState(() {
-                        _draggedIndex = idx;
-                        _hoverPos = details.localPosition;
-                      });
-                      widget.onSelected?.call(idx);
-                    }
-                  };
-                  // UX-FX-23：只改按下命中的节点，不跟随悬停节点。
-                  r.onUpdate = (details) {
-                    final idx = _draggedIndex;
-                    if (idx != null && idx < model.eqGains.length) {
-                      model.setEqBandGain(
-                          idx, _yToGain(details.localPosition.dy, h));
-                      widget.onEdited?.call();
-                      setState(() => _hoverPos = details.localPosition);
-                    }
-                  };
-                  r.onEnd = (_) => setState(() => _draggedIndex = null);
-                  r.onCancel = () => setState(() => _draggedIndex = null);
-                },
-              ),
-            },
+            gestures: widget.allowDrag
+                ? {
+                    _NodePanRecognizer:
+                        GestureRecognizerFactoryWithHandlers<_NodePanRecognizer>(
+                      () => _NodePanRecognizer(
+                          hitNode: (pos) => _hitTestNode(pos, w, h) != null),
+                      (r) {
+                        r.onStart = (details) {
+                          final idx = _hitTestNode(details.localPosition, w, h);
+                          if (idx != null) {
+                            setState(() {
+                              _draggedIndex = idx;
+                              _hoverPos = details.localPosition;
+                            });
+                            widget.onSelected?.call(idx);
+                          }
+                        };
+                        // UX-FX-23：只改按下命中的节点，不跟随悬停节点。
+                        r.onUpdate = (details) {
+                          final idx = _draggedIndex;
+                          if (idx != null && idx < model.eqGains.length) {
+                            model.setEqBandGain(
+                                idx, _yToGain(details.localPosition.dy, h));
+                            widget.onEdited?.call();
+                            setState(() => _hoverPos = details.localPosition);
+                          }
+                        };
+                        r.onEnd = (_) => setState(() => _draggedIndex = null);
+                        r.onCancel = () => setState(() => _draggedIndex = null);
+                      },
+                    ),
+                  }
+                : const {},
             child: GestureDetector(
             onTapDown: (details) {
               // 单击选中频点（持久选中，浮框与 Q 旋钮跟随）；
@@ -1027,21 +1019,26 @@ class _EqCanvasState extends State<_EqCanvas> {
               final idx = _hitTestNode(details.localPosition, w, h);
               widget.onSelected?.call(idx);
             },
-            onDoubleTapDown: (details) {
-              final idx = _hitTestNode(details.localPosition, w, h);
-              setState(_snapshotForUndo);
-              if (idx != null) {
-                // 双击单个节点：归零并选中
-                model.setEqBandGain(idx, 0.0);
-                widget.onSelected?.call(idx);
-                widget.onEdited?.call();
-              } else {
-                // 双击画布空白：拉平整条曲线并清除选中
-                model.flattenEq();
-                widget.onSelected?.call(null);
-                widget.onEdited?.call();
-              }
-            },
+            onDoubleTapDown: widget.allowDrag
+                ? (details) {
+                    final idx = _hitTestNode(details.localPosition, w, h);
+                    if (idx != null) {
+                      // 双击单个节点：归零并选中（本来就是 0 则无操作）
+                      if (model.eqGains[idx].abs() < 1e-6) return;
+                      setState(_snapshotForUndo);
+                      model.setEqBandGain(idx, 0.0);
+                      widget.onSelected?.call(idx);
+                      widget.onEdited?.call();
+                    } else {
+                      // 双击画布空白：拉平整条曲线并清除选中（本来就平直无操作）
+                      if (model.eqGains.every((g) => g.abs() < 1e-6)) return;
+                      setState(_snapshotForUndo);
+                      model.flattenEq();
+                      widget.onSelected?.call(null);
+                      widget.onEdited?.call();
+                    }
+                  }
+                : null,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -1172,7 +1169,7 @@ class _EqEditDialogState extends State<_EqEditDialog> {
         AuraSpace.md,
         AuraSpace.sm,
         AuraSpace.md,
-        0,
+        AuraSpace.md,
       ),
       actionsPadding: const EdgeInsets.fromLTRB(
         AuraSpace.md,
@@ -1195,8 +1192,8 @@ class _EqEditDialogState extends State<_EqEditDialog> {
       content: SizedBox(
         width: (size.width - 96).clamp(220.0, 520.0),
         // UX-FX-29：高度下限随屏高收敛，横屏矮屏不溢出。
-        height: (size.height * 0.5)
-            .clamp(140.0, math.max(140.0, size.height - 220)),
+        height: (size.height * 0.62)
+            .clamp(200.0, math.max(200.0, size.height - 190)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1209,11 +1206,47 @@ class _EqEditDialogState extends State<_EqEditDialog> {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(AuraRadius.sm),
-                  child: _EqCanvas(
-                    model: m,
-                    selectedIndex: sel,
-                    onSelected: (i) => setState(() => _selected = i),
-                    onEdited: () => setState(() {}),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // 窄屏禁拖拽：只能点选频段，增益交给下方滑块/左右箭头。
+                      _EqCanvas(
+                        model: m,
+                        selectedIndex: sel,
+                        onSelected: (i) => setState(() => _selected = i),
+                        onEdited: () => setState(() {}),
+                        allowDrag: false,
+                      ),
+                      Positioned(
+                        left: 4,
+                        bottom: 4,
+                        child: _BandStepArrow(
+                          key: const ValueKey('eq.prevBand'),
+                          icon: Icons.chevron_left_rounded,
+                          enabled: sel != null && sel > 0,
+                          onTap: () {
+                            if (sel == null || sel <= 0) return;
+                            setState(() => _selected = sel - 1);
+                          },
+                        ),
+                      ),
+                      Positioned(
+                        right: 4,
+                        bottom: 4,
+                        child: _BandStepArrow(
+                          key: const ValueKey('eq.nextBand'),
+                          icon: Icons.chevron_right_rounded,
+                          enabled: sel != null &&
+                              sel < m.eqFrequencies.length - 1,
+                          onTap: () {
+                            if (sel == null) return;
+                            final next = (sel + 1).clamp(
+                                0, m.eqFrequencies.length - 1);
+                            setState(() => _selected = next);
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1222,17 +1255,58 @@ class _EqEditDialogState extends State<_EqEditDialog> {
             Row(
               children: [
                 Text(
+                  l.eqGain,
+                  style: monoOf(p, size: 11, color: p.text),
+                ),
+                const SizedBox(width: AuraSpace.sm),
+                Text(
+                  sel != null
+                      ? '${m.eqGains[sel] >= 0 ? '+' : ''}'
+                          '${m.eqGains[sel].toStringAsFixed(1)} dB'
+                      : '—',
+                  style: monoOf(p, size: 11, color: p.textDim),
+                ),
+                const Spacer(),
+                Text(
                   sel != null ? _freqLabel(m.eqFrequencies[sel]) : '—',
                   style: monoOf(p, size: 11, color: p.text),
                 ),
-                if (sel != null) ...[
-                  const SizedBox(width: AuraSpace.sm),
-                  Text(
-                    '${m.eqGains[sel] >= 0 ? '+' : ''}'
-                    '${m.eqGains[sel].toStringAsFixed(1)} dB',
-                    style: monoOf(p, size: 11, color: p.textDim),
-                  ),
-                ],
+              ],
+            ),
+            SizedBox(
+              height: context.touchTargetAtLeast(36),
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  activeTrackColor: p.accent,
+                  inactiveTrackColor: p.hairline,
+                  thumbColor: p.accent,
+                  overlayColor: p.accent.withValues(alpha: 0.12),
+                  thumbShape:
+                      const RoundSliderThumbShape(enabledThumbRadius: 7),
+                  overlayShape:
+                      const RoundSliderOverlayShape(overlayRadius: 14),
+                  showValueIndicator: ShowValueIndicator.never,
+                ),
+                child: Slider(
+                  key: const ValueKey('eq.gainSlider'),
+                  value: sel != null
+                      ? m.eqGains[sel].clamp(-18.0, 18.0)
+                      : 0.0,
+                  min: -18,
+                  max: 18,
+                  divisions: 72,
+                  onChanged: sel == null
+                      ? null
+                      : (v) {
+                          m.setEqBandGain(sel, v);
+                          setState(() {});
+                        },
+                ),
+              ),
+            ),
+            Row(
+              children: [
                 const Spacer(),
                 Text(
                   'Q ${q.toStringAsFixed(2)}',
@@ -1266,28 +1340,109 @@ class _EqEditDialogState extends State<_EqEditDialog> {
                 ),
               ),
             ),
+            const SizedBox(height: AuraSpace.sm),
+            // 复位 / 旁路 与 取消 / 完成 同行：左侧动作、右侧对话框按钮。
+            // （AlertDialog.actions 走 IntrinsicWidth，AuraChip 内含
+            // LayoutBuilder 无法测固有宽度，故整行放在 content 底部。）
+            Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AuraChip(
+                            l.eqFlat,
+                            key: const ValueKey('eq.flat'),
+                            icon: Icons.horizontal_rule_rounded,
+                            onTap: m.flattenEq,
+                          ),
+                          const SizedBox(width: AuraSpace.sm),
+                          AuraChip(
+                            l.eqBypass,
+                            key: const ValueKey('eq.bypass'),
+                            icon: m.eqBypass
+                                ? Icons.compare_rounded
+                                : Icons.compare_outlined,
+                            selected: m.eqBypass,
+                            onTap: () {
+                              m.toggleEqBypass();
+                              setState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AuraSpace.xs),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 32),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: Text(l.dlgCancel, style: labelOf(p)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: p.accent,
+                    foregroundColor: p.accentContrast,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: AuraSpace.xs,
+                    ),
+                    minimumSize: const Size(0, 32),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text(l.eqEditDone),
+                ),
+              ],
+            ),
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(l.dlgCancel, style: labelOf(p)),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: p.accent,
-            foregroundColor: p.accentContrast,
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AuraSpace.md,
-              vertical: AuraSpace.xs,
-            ),
+    );
+  }
+}
+
+/// 窄屏均衡器弹窗的频段切换箭头（左下/右下）。
+class _BandStepArrow extends StatelessWidget {
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback onTap;
+  const _BandStepArrow({
+    super.key,
+    required this.icon,
+    required this.enabled,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    return Material(
+      color: p.panel.withValues(alpha: 0.85),
+      shape: CircleBorder(side: BorderSide(color: p.hairline)),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: enabled ? onTap : null,
+        child: SizedBox(
+          width: context.touchTargetAtLeast(32),
+          height: context.touchTargetAtLeast(32),
+          child: Icon(
+            icon,
+            size: 18,
+            color: enabled ? p.accent : p.textDim.withValues(alpha: 0.4),
           ),
-          onPressed: () => Navigator.of(context).pop(true),
-          child: Text(l.eqEditDone),
         ),
-      ],
+      ),
     );
   }
 }
