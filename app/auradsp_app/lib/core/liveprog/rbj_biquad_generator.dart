@@ -529,10 +529,17 @@ class RbjBiquadGenerator {
 
   static String _formatNum(double val) {
     if (!val.isFinite) return '0.0';
-    if (val == val.roundToDouble()) {
+    if (val == val.roundToDouble() && val.abs() < 1e15) {
       return val.toStringAsFixed(1);
     }
-    return val.toString();
+    // EEL2 不接受科学计数法：`1e-7` 会被解析成 `-7`（2026-12-21
+    // 引擎探针实测）。固定小数输出，过小值（低于 1e-15）按 0 处理，
+    // 避免输出错误增益；绝不回落到 `toString()` 的指数记法。
+    if (val.abs() < 1e-15) return '0.0';
+    final fixed = val.toStringAsFixed(12);
+    if (!fixed.contains('.')) return '$fixed.0';
+    final trimmed = fixed.replaceFirst(RegExp(r'[0]+$'), '');
+    return trimmed.endsWith('.') ? '${trimmed}0' : trimmed;
   }
 
   static String _calcFuncName(ApoFilterType type) {

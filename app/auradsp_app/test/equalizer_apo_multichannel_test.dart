@@ -183,6 +183,13 @@ Preamp: -2 dB
       expect(rr, contains('gain_rr4 = 10 ^ (rr4_preamp_db / 20);'));
     });
 
+    test('极小前级/参数输出定点十进制，不产生 EEL2 误读的指数记法', () {
+      final code = _gen('Preamp: 0.0000001 dB\n');
+      expect(code, isNot(contains('e-7')),
+          reason: 'EEL2 会把 1e-7 读成 -7');
+      expect(code, contains('0.0000001'));
+    });
+
     test('多声道脚本头声明目标与声道映射', () {
       final code = _gen('Channel: C\nFilter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1\n');
       expect(code, contains('* Target: multichannel (liveprog.mc)'));
