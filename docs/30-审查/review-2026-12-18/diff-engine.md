@@ -63,8 +63,8 @@ NUL 结尾暂不可达，属 ABI 契约层越界读。建议有界拷贝补 NUL 
 未归一化测量数据（tap≈10）即 +20dB 过载，两侧皆无幅度校验。建议归一化或拒绝超阈。
 
 ### RV18-ENG-06双耳高度声道不进 dry/monoSend，mix=0 完全丢失
-`dsp_spatial.cpp:636-652` dry 分发无 BL/BR（wet 有）；mix<1 高度源只按 mix 出现。
-确认既有报告「 mix=0 待核实」成立。建议 dry 各 0.707 折入、monoSend 各 0.5。
+`dsp_spatial.cpp:636-652` dry 分发无 tfl/tfr（wet 有）；mix<1 高度源只按 mix 出现。
+确认既有报告「高度层 mix=0 待核实」成立。建议 dry 各 0.707 折入、monoSend 各 0.5。
 
 ### RV18-ENG-07停流时 HRIR load/clear 永不 drain（M-8 残余）
 `auradsp_engine.cpp:415-433` 早退路径在 commit 前返回；暂停态导入返回 OK 但 info
@@ -128,7 +128,7 @@ POSIX 泵/HRIR 握手/链序/IIR 三集的 Linux 分支无 ctest 覆盖。建议
 - **RV18-ENG-21** channels.layout/spatial.output 立即生效与几何代际绑定不一致，切换瞬间口径混跑。
 - **RV18-ENG-22** spatial_math 纯函数非有限输入不设防：clampf NaN 透传、wrap(Inf) 死循环、read_delay 无钳制即 (int) 转换。 **【2026-12-21 复核已完成 · 批 F 防御档：spatial_math 非有限设防（clampf/wrap/read_delay）】**
 - **RV18-ENG-23** RT 热路径 band 映射三处重复算 + comp_bin_freq 每次除法，MB tf=3 逐样本约 6.1M 次/秒（8ch 48k）；Commit 时可缓存查表。
-- **RV18-ENG-24** 7.1 单一真相未贯通：仅 spatial 认 BL/BR，bassmono/mc_reverb 仍按 BL/BR 处理高度对（期望语义未登记）；kChMaskBL/BR=bit8/9 与 8 位掩码体系冲突且无引用。
+- **RV18-ENG-24** 5.1.2 单一真相未贯通：仅 spatial 认 TFL/TFR，bassmono/mc_reverb 仍按 BL/BR 处理高度对（期望语义未登记）；kChMaskTFL/TFR=bit8/9 与 8 位掩码体系冲突且无引用。
 - **RV18-ENG-25** 槽遥测文档失真：22/23/30/31 per-channel 列实际承载 GR 对，头文件仍称预留恒 -120（engine_viz.cpp:261-368、auradsp_engine.h:145,185）。 **【2026-12-21 复核已完成 · 批 F 文档档：auradsp_engine.h 槽遥测注释更正（GR 对/单值 GR）】**
 - **RV18-ENG-26** front gate reset 不清 gate_ag_* 自动增益状态，与拓扑复位口径不一致。 **【2026-12-21 复核已完成 · 批 F 防御档：front gate reset 一并清 gate_ag_*】**
 - **RV18-ENG-27** shelf gain=0 恒处理扩大 NaN 粘滞面：插件一块 Inf/NaN 污染 z1/z2 后永不自愈。建议块末有限性检查清零。 **【2026-12-21 复核已完成 · 批 F 防御档：shelf 块末非有限状态清零】**
