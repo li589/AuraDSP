@@ -352,6 +352,26 @@ void main() {
       expect(SetupArgs.parse(['--mode']).mode, SetupMode.install);
     });
 
+    test('悬空值选项不吞开关（RV22-INS-01/04）', () {
+      // --setup-exe 无值时不得把 --mode 当值吞掉（引导壳补对在前亦然）。
+      expect(
+        SetupArgs.parse(['--silent', '--setup-exe', '--mode', 'uninstall']).mode,
+        SetupMode.uninstall,
+      );
+      expect(
+        SetupArgs.parse(['--session-dir', '--silent']).silent,
+        isTrue,
+      );
+      expect(
+        SetupArgs.parse(['--payload-off', '--uninstall']).mode,
+        SetupMode.uninstall,
+      );
+      // /silent 不得被当成 --mode 的值消费。
+      final a = SetupArgs.parse(['--mode', '/silent']);
+      expect(a.silent, isTrue);
+      expect(a.mode, SetupMode.install);
+    });
+
     test('缺参数不崩', () {
       final a = SetupArgs.parse([]);
       expect(a.hasPayload, isFalse);

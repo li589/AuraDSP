@@ -15,6 +15,7 @@ B1 一次性迁移工具：读取 `kApoNumParamIds` / `kApoNumParamTypes`
 import json
 import os
 import re
+import argparse
 import sys
 
 for _stream in (sys.stdout, sys.stderr):
@@ -107,7 +108,11 @@ def render(manifest):
 
 
 def main():
-    check = '--check' in sys.argv
+    _ap = argparse.ArgumentParser(
+        description='一次性迁移工具：由 ApoParamIndex.h 反推槽位清单，'
+                    '勿当常规校验/再生手段（RV22-TLS-15）')
+    _ap.add_argument('--check', action='store_true', help='只校验不写盘')
+    check = _ap.parse_args().check
     active, types, capacity, retired_placeholders = parse_index()
     if check:
         data = json.load(open(MANIFEST, encoding='utf-8'))

@@ -62,6 +62,7 @@ import hashlib
 import json
 import os
 import re
+import argparse
 import sys
 
 # TLS-01: pin UTF-8 so Chinese status output cannot crash on
@@ -679,7 +680,9 @@ const int kApoEpOverrideEntryBytes = 24;
 
 
 def main():
-    check = '--check' in sys.argv
+    _ap = argparse.ArgumentParser(description='APO 参数布局生成器')
+    _ap.add_argument('--check', action='store_true', help='只比对不写盘')
+    check = _ap.parse_args().check
     params, capacity, allocated = parse_numeric_params()
     priority_indices = apply_priority_indices(params)
     dependent_counts, dependent_indices = apply_dependent_indices(params)

@@ -20,6 +20,7 @@
 规则：引擎侧参数集合的任何变化都必须重新生成本文件；fixture 与源码
 不一致时 param_contract_test.dart 的行数哨兵断言直接失败。
 """
+import argparse
 import hashlib
 import os
 import re
@@ -174,6 +175,10 @@ def fmt_cpp_default(cpp_type, lit):
 
 
 def main():
+    global _ARGS
+    _ap = argparse.ArgumentParser(description='参数契约 fixture 生成器')
+    _ap.add_argument('--check', action='store_true', help='只比对不写盘')
+    _ARGS = _ap.parse_args()
     rows = parse_param_table()
     struct = parse_struct_defaults()
     overrides = parse_create_overrides()
@@ -295,7 +300,7 @@ def main():
     lines.append('')
 
     rendered = '\n'.join(lines) + '\n'
-    if '--check' in sys.argv:
+    if _ARGS.check:
         try:
             current = open(OUT, encoding='utf-8').read()
         except OSError:

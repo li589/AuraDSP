@@ -68,6 +68,9 @@ _inject_artifacts()
 # 未列出的 smoke 默认 'any'。新 smoke 若依赖 Windows，必须显式登记到
 # PLATFORM_WINDOWS；能在 Linux 跑通的既有 smoke，从 PLATFORM_WINDOWS 摘除即可。
 PLATFORM_ANY = {
+    # RV22-TST-04/05: 跨平台 API / 纯源码扫描，Linux CI 也要跑
+    "smoke_latency_components.py",
+    "smoke_vst2_cancel_contract.py",
     "smoke_platform_isolation.py",
     # T11（2026-12-17）：整脚本 SKIP=exit 2 与 runner 计数契约。
     "smoke_skip_contract.py",
@@ -384,7 +387,6 @@ PLATFORM_WINDOWS = {
     "smoke_viz_lowfreq.py",
     "smoke_viz_multichannel.py",
     "smoke_latency_probe.py",
-    "smoke_latency_components.py",
     "smoke_block1056.py",
     "smoke_plugin_host.py",
     "smoke_plugin_host_process.py",
@@ -401,7 +403,6 @@ PLATFORM_WINDOWS = {
     "smoke_plugin_arch_detect.py",
     # VST2 64/32 位（2026-11-03）：自建探针，无外部插件依赖。
     "smoke_plugin_vst2.py",
-    "smoke_vst2_cancel_contract.py",
     # 同套断言走进程外（x64 沙箱 + x86 位桥 + 重载清环）。
     "smoke_plugin_vst2_process.py",
     "smoke_win32_plugin_host.py",
@@ -889,8 +890,8 @@ smoke_files = [
     "smoke_viz_multichannel.py",
     # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
     "smoke_viz_controlled_signals.py",
-"smoke_latency_probe.py",
-"smoke_latency_components.py",
+    "smoke_latency_probe.py",
+    "smoke_latency_components.py",
     "smoke_block1056.py",
     "smoke_plugin_host.py",
     "smoke_plugin_host_process.py",
@@ -916,7 +917,7 @@ smoke_files = [
     "smoke_vst2_cancel_contract.py",
     # 同套断言走进程外：x64 沙箱 + x86 位桥 + 重载清环。
     "smoke_plugin_vst2_process.py",
-"smoke_win32_plugin_host.py",
+    "smoke_win32_plugin_host.py",
     "smoke_multislot_and_stages.py",
     # E9 跨模式一致性（进程内 vs 进程外逐位比对）。历史：建门禁时对 HEAD
     # 报红抓出 E12 P0（missStreak 自毁）；E12/E13 修复后转绿，现为常驻
