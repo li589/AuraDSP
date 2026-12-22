@@ -137,12 +137,24 @@ class ApoParamPublisher {
   /// id 记最近一次有效值）：中转孤儿回收的引用集来源之一。
   final Map<String, String> _fileEffectTransit = {};
 
-  /// File-effect transit conversion cache: id -> (source, effective).
-  /// transitPathFor reads and SHA-256-hashes the whole file on every
-  /// call; without this, every flushAll re-reads the IR/DDC files.
-  final Map<String, (String, String)> _fileEffectConvertCache = {};
+  /// File-effect transit conversion cache: id -> source path + source
+  /// identity (size/mtime/changed) + effective transit path.
+  /// A hit is valid only while both the source stamp and the destination
+  /// regular file still match; otherwise re-stat/re-transit (2026-12-22).
+  final Map<
+    String,
+    ({
+      String source,
+      String effective,
+      ({int size, int modifiedUs, int changedUs}) stamp,
+    })
+  >
+  _fileEffectConvertCache = {};
   final Map<String, String> _fileEffectErrors = {};
   void Function(Map<String, dynamic>)? _send;
+
+  /// 测试 seam：隔离中转根；生产路径保持 null（使用 ApoTransit.root）。
+  String? transitRootOverride;
 
   /// Current telemetry endpoint, shared with ApoTelemetryReader's target.
   String endpointId = '';
@@ -182,27 +194,65 @@ class ApoParamPublisher {
   }
 
   String? _convertFileEffect(String id, String text) {
-    final hit = _fileEffectConvertCache[id];
-    if (hit != null && hit.$1 == text) return hit.$2;
-    final result = ApoTransit.transitFileEffect(text);
-    final effective = result.path;
-    if (effective == null) {
-      // A failed publication is neither a successful empty conversion nor a
-      // live transit reference. Publish an explicit empty path for fail-closed
-      // engine unload, but retain and report the structured failure separately.
+    if (text.isEmpty) {
       _fileEffectConvertCache.remove(id);
       _fileEffectTransit.remove(id);
-      _updateTransitError(
-        id,
-        result.errorMessage ?? 'unknown file-effect transit failure',
-      );
-      return null;
+      _updateTransitError(id, null);
+      return '';
     }
-    _fileEffectConvertCache[id] = (text, effective);
-    _fileEffectTransit[id] = effective;
-    _updateTransitError(id, null);
-    return effective;
+    final hit = _fileEffectConvertCache[id];
+    if (hit != null && hit.source == text) {
+      final currentStamp = ApoTransit.sourceStamp(text);
+      if (currentStamp != null &&
+          currentStamp == hit.stamp &&
+          ApoTransit.isTransitPath(hit.effective, rootOverride: transitRootOverride)) {
+        return hit.effective;
+      }
+    }
+
+    var before = ApoTransit.sourceStamp(text);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final result = ApoTransit.transitFileEffect(
+        text,
+        rootOverride: transitRootOverride,
+      );
+      final effective = result.path;
+      if (effective == null) {
+        // A failed publication is neither a successful empty conversion nor a
+        // live transit reference. Publish an explicit empty path for fail-closed
+        // engine unload, but retain and report the structured failure separately.
+        _fileEffectConvertCache.remove(id);
+        _fileEffectTransit.remove(id);
+        _updateTransitError(
+          id,
+          result.errorMessage ?? 'unknown file-effect transit failure',
+        );
+        return null;
+      }
+      final after = ApoTransit.sourceStamp(text);
+      if (before != null && after != null && before == after) {
+        _fileEffectConvertCache[id] = (
+          source: text,
+          effective: effective,
+          stamp: after,
+        );
+        _fileEffectTransit[id] = effective;
+        _updateTransitError(id, null);
+        return effective;
+      }
+      // 源在复制期间变化：不能把旧字节约副本绑定到新身份，重试一次；
+      // 仍不稳定则 fail-closed 且不缓存，下一轮重新尝试。
+      before = after;
+    }
+    _fileEffectConvertCache.remove(id);
+    _fileEffectTransit.remove(id);
+    _updateTransitError(id, 'source changed during transit');
+    return null;
   }
+
+  /// 测试 seam：直接走缓存转换路径（不写参数块）。
+  String? debugConvertFileEffect(String id, String text) =>
+      _convertFileEffect(id, text);
 
   /// 当前被参数块引用的中转路径集合（孤儿回收 keep 集）。
   /// True once at least one full snapshot completed; the orphan

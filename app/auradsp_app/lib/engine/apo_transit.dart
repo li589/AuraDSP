@@ -86,6 +86,26 @@ abstract final class ApoTransit {
         FileSystemEntityType.file;
   }
 
+  /// 文件效果源的身份戳：用于缓存命中前判断同路径文件是否被覆盖/删除。
+  /// 只接受普通文件（与 transit 源围栏一致），stat 失败返回 null。
+  static ({int size, int modifiedUs, int changedUs})? sourceStamp(String path) {
+    if (path.isEmpty) return null;
+    try {
+      if (FileSystemEntity.typeSync(path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        return null;
+      }
+      final st = File(path).statSync();
+      return (
+        size: st.size,
+        modifiedUs: st.modified.microsecondsSinceEpoch,
+        changedUs: st.changed.microsecondsSinceEpoch,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 文件效果（IR/DDC）中转源大小硬上限。中转发生在音频 isolate 的
   /// 控制路径上，必须在读取前闸住；引擎侧还有 gate.maxFileMb，但会话
   /// 可绕过 UI 的文件闸门直接给任意路径。
