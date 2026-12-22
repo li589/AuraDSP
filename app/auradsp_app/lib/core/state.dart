@@ -358,16 +358,42 @@ class AppModel extends ChangeNotifier {
 
   /// 唯一写入口：同步 config 落盘 + 主隔离通知 + 防抖会话保存。
   /// [persistConfig] 仅会话回放/预设应用批量写时置 false，避免逐项写盘。
+  /// [sanitizeMilkdropPath] 用于 config/session 加载端：非法 MilkDrop 路径
+  /// 立即清空，再按调用方要求覆盖写回。
   ///
   /// config.json 写盘做 300ms 防抖（2026-10-31 审查修复）：抽屉滑块拖动
   /// 每秒触发 ~60 次，旧实现每次同步全量 JSON 写主线程；一次预设切换也会
   /// 因 14 个 spec 连写 14 次。会话记忆已有防抖兜底，这里合并为一次写盘。
   Timer? _vizConfigSaveTimer;
 
-  void setVisualizerConfig(VisualizerConfig next, {bool persistConfig = true}) {
-    if (config.visualizerConfig == next) return;
-    config.visualizerConfig = next;
-    visualizerConfig.value = effectiveVisualizerConfig(next);
+  VisualizerConfig sanitizeLoadedVisualizerConfig(VisualizerConfig loaded) {
+    final raw = loaded.milkdropPresetPath;
+    if (raw == null) return loaded;
+    if (raw.isEmpty) {
+      return loaded.copyWith(clearMilkdropPresetPath: true);
+    }
+    if (MilkdropPathPolicy.isTrusted(
+      raw,
+      allowedFiles: PathMemory.milkdropFiles(),
+      allowedDirs: PathMemory.milkdropDirs(),
+    )) {
+      return loaded;
+    }
+    dbgLog('visualizer: scrubbed untrusted loaded MilkDrop preset path: $raw');
+    return loaded.copyWith(clearMilkdropPresetPath: true);
+  }
+
+  void setVisualizerConfig(
+    VisualizerConfig next, {
+    bool persistConfig = true,
+    bool sanitizeMilkdropPath = false,
+  }) {
+    final target = sanitizeMilkdropPath
+        ? sanitizeLoadedVisualizerConfig(next)
+        : next;
+    if (config.visualizerConfig == target) return;
+    config.visualizerConfig = target;
+    visualizerConfig.value = effectiveVisualizerConfig(target);
     _persistVisualizerConfig(persistConfig);
     _notifyUi();
     scheduleAutoSave();
@@ -2009,6 +2035,13 @@ class AppModel extends ChangeNotifier {
        systemFx = systemFx ?? const NullSystemFxPort(),
        testSource = testSource ?? const NullTestSource() {
     config = ConfigManager.load();
+    // 加载端收口：不再保留旧版/被篡改的任意 MilkDrop 原生路径；
+    // 非法值直接清空并覆盖 config.json，不做隔离或兼容迁移。
+    final sanitizedViz = sanitizeLoadedVisualizerConfig(config.visualizerConfig);
+    if (sanitizedViz != config.visualizerConfig) {
+      config.visualizerConfig = sanitizedViz;
+      ConfigManager.save(config);
+    }
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。
     if (!_testing && config.debugMode) {

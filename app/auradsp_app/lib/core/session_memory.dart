@@ -405,12 +405,20 @@ abstract final class SessionMemory {
         m.config.visualizerPerStyle = perStyle;
       }
       if (session['visualizer'] is Map) {
-        m.setVisualizerConfig(
-          VisualizerConfig.fromJson(
-            Map<String, dynamic>.from(session['visualizer'] as Map),
-          ),
-          persistConfig: false,
+        final loadedViz = VisualizerConfig.fromJson(
+          Map<String, dynamic>.from(session['visualizer'] as Map),
         );
+        final sanitizedViz = m.sanitizeLoadedVisualizerConfig(loadedViz);
+        m.setVisualizerConfig(
+          sanitizedViz,
+          // 旧会话里的任意 MilkDrop 路径被清空时，连同 config.json
+          // 一起覆盖为清洗后的最新值（不考虑旧用户兼容）。
+          persistConfig: false,
+          sanitizeMilkdropPath: true,
+        );
+        if (sanitizedViz != loadedViz) {
+          ConfigManager.save(m.config);
+        }
       }
 
       // 多插槽恢复（APP1-44 逐条容错）
