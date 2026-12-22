@@ -188,7 +188,6 @@
   "compBandFrequency": "频率",
   "compHintBandFrequency": "该频段的频率位置；相邻频段的频率会按顺序约束。",
   "compModeCrossover": "分频",
-  "compGlobalGroup": "全局",
   "compAdvanced": "高级",
   "compChannelRoutingCard": "声道路由",
   "compChannelModeChannel": "逐声道",
@@ -206,14 +205,6 @@
   },
   "compMultiband": "真多段压缩",
   "compMultibandUnsupported": "Android 系统音效暂不支持真多段；请在桌面/Windows 使用。",
-  "compBandLabel": "频段 {n}",
-  "@compBandLabel": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "compBandEnable": "启用",
   "compBandSolo": "单听",
   "compBandMute": "静音",
@@ -459,25 +450,14 @@
   "bassShelfRoutingHint": "选择应用低频搁架滤波的目标声道，未选择的声道直接直通。",
   "bassMonoPairsTooltip": "选择低频单声道化作用的声道对。未勾选的声道对保持原样直通；立体声/双耳路径仅作用于 L/R。",
   "bassMonoPairs": "声道选择",
-  "bassMonoPairCount": "已选 {count} 对",
-  "@bassMonoPairCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "bassMonoPairFront": "前置",
   "bassMonoPairCenterLfe": "中置+超低",
   "bassMonoPairSide": "侧环绕",
   "bassMonoPairBack": "后环绕",
-  "bassMonoPairAll": "全部",
-  "bassMonoPairFrontOnly": "仅前置",
   "bassMonoPairUnavailable": "当前输出无此声道对",
   "bassMonoMerge": "合并方式",
   "bassMonoMergePerPair": "每对独立",
   "bassMonoMergeGlobal": "全部合并",
-  "bassMonoMergeSinglePairHint": "仅选中一对时两种方式等价",
   "bassMonoNoneSelected": "未选择声道对 · 当前不处理",
   "bassMonoIgnoredPairs": "已忽略 {count} 对当前不存在的声道",
   "@bassMonoIgnoredPairs": {
@@ -488,7 +468,6 @@
     }
   },
   "bassMonoLfeWarning": "C/LFE 取平均会削弱中置与超低音的分离，通常不建议",
-  "bassMonoStereoPathHint": "立体声/矩阵/双耳路径：仅作用 L/R",
   "retryNow": "重试",
   "sampleRateDeviceActual": "设备实际：{rate} Hz",
   "@sampleRateDeviceActual": {
@@ -678,7 +657,6 @@
   "themeAuraLight": "Aura 亮色",
   "themeAurora": "Aura 极光",
   "language": "语言",
-  "about": "关于",
   "spectrum": "实时频谱",
   "noAudio": "空闲 — 无音频流经引擎",
   "reverbPreset0": "大音乐厅",
@@ -690,7 +668,6 @@
   "reverbPreset6": "大礼堂",
   "reverbPreset7": "板式混响",
   "srcPink": "粉噪",
-  "srcFile": "打开 WAV 文件",
   "srcStop": "停止",
   "testWaveTitle": "波形生成",
   "testUseSrcTitle": "使用源测试",
@@ -761,7 +738,6 @@
   "tooltipOutputWasapi": "WASAPI：把处理后的声音送到扬声器、耳机或其他输出设备",
   "tooltipOutputVaio": "AuraVAIO 虚拟输出：把声音送到虚拟设备，也可以同时在耳机里监听",
   "tooltipOutputAsioClient": "ASIO Client：把声音送到外置的专业 ASIO 声卡，延迟很低",
-  "driverLayerTitle": "驱动信息与控制",
   "osVersionLabel": "操作系统",
   "inputLayerTitle": "音频输入",
   "outputLayerTitle": "音频输出",
@@ -1203,7 +1179,6 @@
   "memReset": "恢复默认配置",
   "memResetDone": "配置已恢复默认",
   "sysTitle": "系统",
-  "sysHint": "修改后立即生效",
   "sysTray": "关闭时隐藏到托盘",
   "sysAutostart": "开机自启",
   "trayShow": "显示主窗口",
@@ -1785,11 +1760,6 @@
   "inputStageOut": "DSP输出",
   "inputMeterIn": "输入",
   "inputMeterOut": "输出",
-  "chainStagePreDsp": "DSP 前置",
-  "chainStagePreVendor": "DSP 主音效链前置",
-  "chainStagePostVendor": "DSP 主音效链后置",
-  "chainStagePostReverb": "混响后置",
-  "chainStagePostLimiter": "限幅后置",
   "chainSlotActive": "插槽 {n}：{name} ({fmt})",
   "@chainSlotActive": {
     "placeholders": {

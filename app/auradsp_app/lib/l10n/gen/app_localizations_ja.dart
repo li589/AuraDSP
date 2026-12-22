@@ -386,9 +386,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compModeCrossover => 'クロスオーバー';
 
   @override
-  String get compGlobalGroup => 'グローバル';
-
-  @override
   String get compAdvanced => '詳細';
 
   @override
@@ -421,11 +418,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get compMultibandUnsupported =>
       'Android のシステム音声では真のマルチバンドは未対応です。デスクトップ/Windows で使用してください。';
-
-  @override
-  String compBandLabel(int n) {
-    return 'バンド $n';
-  }
 
   @override
   String get compBandEnable => '有効';
@@ -916,11 +908,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get bassMonoPairs => 'チャンネル選択';
 
   @override
-  String bassMonoPairCount(int count) {
-    return '$count ペア';
-  }
-
-  @override
   String get bassMonoPairFront => 'フロント';
 
   @override
@@ -931,12 +918,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get bassMonoPairBack => 'リア';
-
-  @override
-  String get bassMonoPairAll => 'すべて';
-
-  @override
-  String get bassMonoPairFrontOnly => 'フロントのみ';
 
   @override
   String get bassMonoPairUnavailable => '現在の出力にこのペアはありません';
@@ -951,9 +932,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get bassMonoMergeGlobal => 'すべて結合';
 
   @override
-  String get bassMonoMergeSinglePairHint => 'ペアが1組のみの場合、両モードは同じです';
-
-  @override
   String get bassMonoNoneSelected => 'チャンネルペア未選択 · 処理しません';
 
   @override
@@ -963,9 +941,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get bassMonoLfeWarning => 'C/LFE の平均化はセンターと LFE の分離を損ないます（非推奨）';
-
-  @override
-  String get bassMonoStereoPathHint => 'ステレオ/マトリックス/バイノーラル：L/R のみに適用';
 
   @override
   String get retryNow => '再試行';
@@ -1154,9 +1129,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get language => '言語';
 
   @override
-  String get about => '情報';
-
-  @override
   String get spectrum => 'リアルタイムスペクトル';
 
   @override
@@ -1188,9 +1160,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get srcPink => 'ピンクノイズ';
-
-  @override
-  String get srcFile => 'WAV ファイルを開く';
 
   @override
   String get srcStop => '停止';
@@ -1357,9 +1326,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get tooltipOutputAsioClient =>
       'AuraDSP ASIO Client：外部のプロ向け物理 ASIO オーディオインターフェースへ超低遅延出力します';
-
-  @override
-  String get driverLayerTitle => 'ドライバ情報と制御';
 
   @override
   String get osVersionLabel => 'OS';
@@ -2502,9 +2468,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sysTitle => 'システム';
 
   @override
-  String get sysHint => '変更はすぐに反映されます';
-
-  @override
   String get sysTray => '閉じるとトレイに隠す';
 
   @override
@@ -3247,21 +3210,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get inputMeterOut => '出力';
-
-  @override
-  String get chainStagePreDsp => 'DSP 前';
-
-  @override
-  String get chainStagePreVendor => 'DSPメインチェーン前';
-
-  @override
-  String get chainStagePostVendor => 'DSPメインチェーン後';
-
-  @override
-  String get chainStagePostReverb => 'リバーブ後';
-
-  @override
-  String get chainStagePostLimiter => 'リミッター後';
 
   @override
   String chainSlotActive(int n, String name, String fmt) {

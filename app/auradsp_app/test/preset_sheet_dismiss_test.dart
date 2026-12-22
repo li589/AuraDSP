@@ -12,6 +12,7 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/preset_sheet.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<AppModel> _openSheet(WidgetTester tester) async {
@@ -118,5 +119,55 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(l.shellPresetDiscardTitle), findsNothing);
     expect(find.byType(PresetSheet), findsNothing);
+  });
+
+  testWidgets('RV22-APP-41：窄屏把手命中高≥44 且可键盘聚焦激活', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: withAuraExtension(
+          buildAuraTheme(model.themeId),
+          model.themeId.palette,
+        ),
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => showPresetSheet(ctx, model),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final handle = find.byKey(const ValueKey('presetSheet.handle'));
+    expect(handle, findsOneWidget);
+    expect(tester.getSize(handle).height, greaterThanOrEqualTo(44),
+        reason: '触屏把手命中高不得低于 44');
+    expect(find.bySemanticsLabel('关闭'), findsWidgets);
+
+    // 键盘：聚焦把手后 Enter 激活关闭（无未保存输入时立即关闭）。
+    final focusFinder =
+        find.descendant(of: handle, matching: find.byType(Focus));
+    expect(focusFinder, findsWidgets, reason: '把手 InkWell 必须可聚焦');
+    final inner = find.descendant(of: handle, matching: find.byType(Container));
+    Focus.of(tester.element(inner.first)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.byType(PresetSheet), findsNothing,
+        reason: '把手必须可键盘聚焦并以 Enter 激活');
+    semantics.dispose();
   });
 }

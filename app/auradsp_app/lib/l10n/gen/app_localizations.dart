@@ -775,12 +775,6 @@ abstract class AppLocalizations {
   /// **'分频'**
   String get compModeCrossover;
 
-  /// No description provided for @compGlobalGroup.
-  ///
-  /// In zh, this message translates to:
-  /// **'全局'**
-  String get compGlobalGroup;
-
   /// No description provided for @compAdvanced.
   ///
   /// In zh, this message translates to:
@@ -840,12 +834,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'Android 系统音效暂不支持真多段；请在桌面/Windows 使用。'**
   String get compMultibandUnsupported;
-
-  /// No description provided for @compBandLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'频段 {n}'**
-  String compBandLabel(int n);
 
   /// No description provided for @compBandEnable.
   ///
@@ -1723,12 +1711,6 @@ abstract class AppLocalizations {
   /// **'声道选择'**
   String get bassMonoPairs;
 
-  /// No description provided for @bassMonoPairCount.
-  ///
-  /// In zh, this message translates to:
-  /// **'已选 {count} 对'**
-  String bassMonoPairCount(int count);
-
   /// No description provided for @bassMonoPairFront.
   ///
   /// In zh, this message translates to:
@@ -1752,18 +1734,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'后环绕'**
   String get bassMonoPairBack;
-
-  /// No description provided for @bassMonoPairAll.
-  ///
-  /// In zh, this message translates to:
-  /// **'全部'**
-  String get bassMonoPairAll;
-
-  /// No description provided for @bassMonoPairFrontOnly.
-  ///
-  /// In zh, this message translates to:
-  /// **'仅前置'**
-  String get bassMonoPairFrontOnly;
 
   /// No description provided for @bassMonoPairUnavailable.
   ///
@@ -1789,12 +1759,6 @@ abstract class AppLocalizations {
   /// **'全部合并'**
   String get bassMonoMergeGlobal;
 
-  /// No description provided for @bassMonoMergeSinglePairHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'仅选中一对时两种方式等价'**
-  String get bassMonoMergeSinglePairHint;
-
   /// No description provided for @bassMonoNoneSelected.
   ///
   /// In zh, this message translates to:
@@ -1812,12 +1776,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'C/LFE 取平均会削弱中置与超低音的分离，通常不建议'**
   String get bassMonoLfeWarning;
-
-  /// No description provided for @bassMonoStereoPathHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'立体声/矩阵/双耳路径：仅作用 L/R'**
-  String get bassMonoStereoPathHint;
 
   /// No description provided for @retryNow.
   ///
@@ -2137,12 +2095,6 @@ abstract class AppLocalizations {
   /// **'语言'**
   String get language;
 
-  /// No description provided for @about.
-  ///
-  /// In zh, this message translates to:
-  /// **'关于'**
-  String get about;
-
   /// No description provided for @spectrum.
   ///
   /// In zh, this message translates to:
@@ -2208,12 +2160,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'粉噪'**
   String get srcPink;
-
-  /// No description provided for @srcFile.
-  ///
-  /// In zh, this message translates to:
-  /// **'打开 WAV 文件'**
-  String get srcFile;
 
   /// No description provided for @srcStop.
   ///
@@ -2514,12 +2460,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'ASIO Client：把声音送到外置的专业 ASIO 声卡，延迟很低'**
   String get tooltipOutputAsioClient;
-
-  /// No description provided for @driverLayerTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'驱动信息与控制'**
-  String get driverLayerTitle;
 
   /// No description provided for @osVersionLabel.
   ///
@@ -4693,12 +4633,6 @@ abstract class AppLocalizations {
   /// **'系统'**
   String get sysTitle;
 
-  /// No description provided for @sysHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'修改后立即生效'**
-  String get sysHint;
-
   /// No description provided for @sysTray.
   ///
   /// In zh, this message translates to:
@@ -6012,36 +5946,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'输出'**
   String get inputMeterOut;
-
-  /// No description provided for @chainStagePreDsp.
-  ///
-  /// In zh, this message translates to:
-  /// **'DSP 前置'**
-  String get chainStagePreDsp;
-
-  /// No description provided for @chainStagePreVendor.
-  ///
-  /// In zh, this message translates to:
-  /// **'DSP 主音效链前置'**
-  String get chainStagePreVendor;
-
-  /// No description provided for @chainStagePostVendor.
-  ///
-  /// In zh, this message translates to:
-  /// **'DSP 主音效链后置'**
-  String get chainStagePostVendor;
-
-  /// No description provided for @chainStagePostReverb.
-  ///
-  /// In zh, this message translates to:
-  /// **'混响后置'**
-  String get chainStagePostReverb;
-
-  /// No description provided for @chainStagePostLimiter.
-  ///
-  /// In zh, this message translates to:
-  /// **'限幅后置'**
-  String get chainStagePostLimiter;
 
   /// No description provided for @chainSlotActive.
   ///

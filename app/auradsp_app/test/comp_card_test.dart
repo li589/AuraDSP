@@ -11,13 +11,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget _compApp(AppModel model) {
+Widget _compApp(AppModel model, {Locale locale = const Locale('en')}) {
   model.setCompEnabled(true);
   model.setEffectsCategory('core');
   return MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    locale: const Locale('en'),
+    locale: locale,
     theme: withAuraExtension(ThemeData.dark(), auraDark),
     home: Scaffold(body: EffectsPage(model: model)),
   );
@@ -576,6 +576,31 @@ void main() {
     );
     expect(bandSwitch.enabled, isFalse, reason: 'sysFx 下逐段开关必须禁用');
   });
+  testWidgets('RV22-APP-42：320/360 窄屏 en/ja 频段页签不溢出', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final w in [320.0, 360.0]) {
+      for (final locale in [const Locale('en'), const Locale('ja')]) {
+        tester.view.physicalSize = Size(w, 3000);
+        tester.view.devicePixelRatio = 1.0;
+        final model = AppModel(testing: true);
+        model.setCompMultiband(true);
+        await tester.pumpWidget(_compApp(model, locale: locale));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull,
+            reason: '宽 $w locale $locale 频段页签行不得溢出');
+        for (var b = 1; b <= 7; b++) {
+          final rect = tester.getRect(find.byKey(ValueKey('compBandTab$b')));
+          expect(rect.right, lessThanOrEqualTo(w + 0.5),
+              reason: '页签 $b 不得越出 $w 宽视口（$locale）');
+        }
+        await tester.pumpWidget(const SizedBox());
+        model.dispose();
+      }
+    }
+  });
 }
 
 dynamic _compPainter(WidgetTester tester) {
@@ -587,5 +612,4 @@ dynamic _compPainter(WidgetTester tester) {
     }
   }
   fail('compressor painter not found');
-
 }

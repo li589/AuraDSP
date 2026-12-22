@@ -375,9 +375,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compModeCrossover => '分频';
 
   @override
-  String get compGlobalGroup => '全局';
-
-  @override
   String get compAdvanced => '高级';
 
   @override
@@ -409,11 +406,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compMultibandUnsupported => 'Android 系统音效暂不支持真多段；请在桌面/Windows 使用。';
-
-  @override
-  String compBandLabel(int n) {
-    return '频段 $n';
-  }
 
   @override
   String get compBandEnable => '启用';
@@ -896,11 +888,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bassMonoPairs => '声道选择';
 
   @override
-  String bassMonoPairCount(int count) {
-    return '已选 $count 对';
-  }
-
-  @override
   String get bassMonoPairFront => '前置';
 
   @override
@@ -911,12 +898,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bassMonoPairBack => '后环绕';
-
-  @override
-  String get bassMonoPairAll => '全部';
-
-  @override
-  String get bassMonoPairFrontOnly => '仅前置';
 
   @override
   String get bassMonoPairUnavailable => '当前输出无此声道对';
@@ -931,9 +912,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bassMonoMergeGlobal => '全部合并';
 
   @override
-  String get bassMonoMergeSinglePairHint => '仅选中一对时两种方式等价';
-
-  @override
   String get bassMonoNoneSelected => '未选择声道对 · 当前不处理';
 
   @override
@@ -943,9 +921,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bassMonoLfeWarning => 'C/LFE 取平均会削弱中置与超低音的分离，通常不建议';
-
-  @override
-  String get bassMonoStereoPathHint => '立体声/矩阵/双耳路径：仅作用 L/R';
 
   @override
   String get retryNow => '重试';
@@ -1132,9 +1107,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get language => '语言';
 
   @override
-  String get about => '关于';
-
-  @override
   String get spectrum => '实时频谱';
 
   @override
@@ -1166,9 +1138,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get srcPink => '粉噪';
-
-  @override
-  String get srcFile => '打开 WAV 文件';
 
   @override
   String get srcStop => '停止';
@@ -1330,9 +1299,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tooltipOutputAsioClient => 'ASIO Client：把声音送到外置的专业 ASIO 声卡，延迟很低';
-
-  @override
-  String get driverLayerTitle => '驱动信息与控制';
 
   @override
   String get osVersionLabel => '操作系统';
@@ -2465,9 +2431,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sysTitle => '系统';
 
   @override
-  String get sysHint => '修改后立即生效';
-
-  @override
   String get sysTray => '关闭时隐藏到托盘';
 
   @override
@@ -3204,21 +3167,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get inputMeterOut => '输出';
-
-  @override
-  String get chainStagePreDsp => 'DSP 前置';
-
-  @override
-  String get chainStagePreVendor => 'DSP 主音效链前置';
-
-  @override
-  String get chainStagePostVendor => 'DSP 主音效链后置';
-
-  @override
-  String get chainStagePostReverb => '混响后置';
-
-  @override
-  String get chainStagePostLimiter => '限幅后置';
 
   @override
   String chainSlotActive(int n, String name, String fmt) {

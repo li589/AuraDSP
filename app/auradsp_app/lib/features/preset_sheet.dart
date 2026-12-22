@@ -215,17 +215,20 @@ class _PresetSheetState extends State<PresetSheet> {
         children: [
           // M-15（2026-12-21）：把手是可视的关闭入口——面板已禁用下滑
           // 关闭（下滑会绕过丢弃确认），点击把手走 _requestClose。
-          // 命中区高度 32（含上下留白），中心条 36×4。
+          // RV22-APP-41：触屏命中高抬到 44；InkWell 可键盘聚焦
+          // （Enter/Space 激活），中心条仍 36×4。
           Semantics(
             button: true,
             label: l.dlgClose,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _requestClose,
-              child: SizedBox(
-                width: double.infinity,
-                height: 32,
-                child: Center(
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: const ValueKey('presetSheet.handle'),
+                onTap: _requestClose,
+                child: SizedBox(
+                  width: double.infinity,
+                  height: context.touchTargetAtLeast(32),
+                  child: Center(
                   child: Container(
                     width: 36,
                     height: 4,
@@ -233,6 +236,7 @@ class _PresetSheetState extends State<PresetSheet> {
                       color: p.hairline,
                       borderRadius: BorderRadius.circular(2),
                     ),
+                  ),
                   ),
                 ),
               ),

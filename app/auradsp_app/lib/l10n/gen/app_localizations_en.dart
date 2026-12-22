@@ -405,9 +405,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compModeCrossover => 'Crossover';
 
   @override
-  String get compGlobalGroup => 'Global';
-
-  @override
   String get compAdvanced => 'Advanced';
 
   @override
@@ -441,11 +438,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get compMultibandUnsupported =>
       'True multiband is not available in Android system effects yet; use desktop/Windows.';
-
-  @override
-  String compBandLabel(int n) {
-    return 'Band $n';
-  }
 
   @override
   String get compBandEnable => 'Enable';
@@ -976,11 +968,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bassMonoPairs => 'Channel Selection';
 
   @override
-  String bassMonoPairCount(int count) {
-    return '$count pair(s)';
-  }
-
-  @override
   String get bassMonoPairFront => 'Front';
 
   @override
@@ -991,12 +978,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bassMonoPairBack => 'Back';
-
-  @override
-  String get bassMonoPairAll => 'All';
-
-  @override
-  String get bassMonoPairFrontOnly => 'Front only';
 
   @override
   String get bassMonoPairUnavailable =>
@@ -1012,10 +993,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bassMonoMergeGlobal => 'Merge all';
 
   @override
-  String get bassMonoMergeSinglePairHint =>
-      'With a single pair selected, both modes are identical';
-
-  @override
   String get bassMonoNoneSelected =>
       'No channel pair selected · not processing';
 
@@ -1027,10 +1004,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get bassMonoLfeWarning =>
       'Averaging C/LFE weakens center/LFE separation; not recommended';
-
-  @override
-  String get bassMonoStereoPathHint =>
-      'Stereo/matrix/binaural path: applies to L/R only';
 
   @override
   String get retryNow => 'Retry';
@@ -1225,9 +1198,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get language => 'Language';
 
   @override
-  String get about => 'About';
-
-  @override
   String get spectrum => 'Live spectrum';
 
   @override
@@ -1259,9 +1229,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get srcPink => 'Pink Noise';
-
-  @override
-  String get srcFile => 'Open WAV File';
 
   @override
   String get srcStop => 'Stop';
@@ -1429,9 +1396,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get tooltipOutputAsioClient =>
       'ASIO Client: sends sound to an external pro ASIO interface at very low latency';
-
-  @override
-  String get driverLayerTitle => 'Driver Information & Controls';
 
   @override
   String get osVersionLabel => 'Operating system';
@@ -2614,9 +2578,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sysTitle => 'System';
 
   @override
-  String get sysHint => 'Changes apply immediately';
-
-  @override
   String get sysTray => 'Hide to tray on close';
 
   @override
@@ -3376,21 +3337,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inputMeterOut => 'Output';
-
-  @override
-  String get chainStagePreDsp => 'Pre-DSP';
-
-  @override
-  String get chainStagePreVendor => 'Pre-DSP Chain';
-
-  @override
-  String get chainStagePostVendor => 'Post-DSP Chain';
-
-  @override
-  String get chainStagePostReverb => 'Post-Reverb';
-
-  @override
-  String get chainStagePostLimiter => 'Post-Limiter';
 
   @override
   String chainSlotActive(int n, String name, String fmt) {

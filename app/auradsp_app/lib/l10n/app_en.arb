@@ -167,7 +167,6 @@
   "compBandFrequency": "Frequency",
   "compHintBandFrequency": "Frequency position of this band; neighboring band frequencies are kept in order.",
   "compModeCrossover": "Crossover",
-  "compGlobalGroup": "Global",
   "compAdvanced": "Advanced",
   "compChannelRoutingCard": "Channel Routing",
   "compChannelModeChannel": "Per Channel",
@@ -178,7 +177,6 @@
   "compMultibandSummary": "Multiband · {n} bands active",
   "compMultiband": "Multiband compressor",
   "compMultibandUnsupported": "True multiband is not available in Android system effects yet; use desktop/Windows.",
-  "compBandLabel": "Band {n}",
   "compBandEnable": "Enable",
   "compBandSolo": "Solo",
   "compBandMute": "Mute",
@@ -342,25 +340,14 @@
   "bassShelfRoutingHint": "Select channels to apply low-shelf filtering. Unselected channels pass through unchanged.",
   "bassMonoPairsTooltip": "Select channel pairs for bass mono. Unselected pairs pass through unchanged; stereo/binaural paths only affect L/R.",
   "bassMonoPairs": "Channel Selection",
-  "bassMonoPairCount": "{count} pair(s)",
-  "@bassMonoPairCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "bassMonoPairFront": "Front",
   "bassMonoPairCenterLfe": "Center+LFE",
   "bassMonoPairSide": "Side",
   "bassMonoPairBack": "Back",
-  "bassMonoPairAll": "All",
-  "bassMonoPairFrontOnly": "Front only",
   "bassMonoPairUnavailable": "This pair is not present in the current output",
   "bassMonoMerge": "Merge Mode",
   "bassMonoMergePerPair": "Per pair",
   "bassMonoMergeGlobal": "Merge all",
-  "bassMonoMergeSinglePairHint": "With a single pair selected, both modes are identical",
   "bassMonoNoneSelected": "No channel pair selected · not processing",
   "bassMonoIgnoredPairs": "{count} pair(s) ignored (not present in current output)",
   "@bassMonoIgnoredPairs": {
@@ -371,7 +358,6 @@
     }
   },
   "bassMonoLfeWarning": "Averaging C/LFE weakens center/LFE separation; not recommended",
-  "bassMonoStereoPathHint": "Stereo/matrix/binaural path: applies to L/R only",
   "retryNow": "Retry",
   "sampleRateDeviceActual": "Device actual: {rate} Hz",
   "@sampleRateDeviceActual": {
@@ -474,7 +460,6 @@
   "themeAuraLight": "Aura Light",
   "themeAurora": "Aurora",
   "language": "Language",
-  "about": "About",
   "spectrum": "Live spectrum",
   "noAudio": "Idle — no audio stream through the engine",
   "reverbPreset0": "Large Hall",
@@ -486,7 +471,6 @@
   "reverbPreset6": "Auditorium",
   "reverbPreset7": "Plate Reverb",
   "srcPink": "Pink Noise",
-  "srcFile": "Open WAV File",
   "srcStop": "Stop",
   "testWaveTitle": "Waveform",
   "testUseSrcTitle": "Source Test",
@@ -537,7 +521,6 @@
   "tooltipOutputWasapi": "WASAPI: sends the processed sound to speakers, headphones or other outputs",
   "tooltipOutputVaio": "AuraVAIO virtual output: sends sound to the virtual device, with optional headphone monitoring",
   "tooltipOutputAsioClient": "ASIO Client: sends sound to an external pro ASIO interface at very low latency",
-  "driverLayerTitle": "Driver Information & Controls",
   "osVersionLabel": "Operating system",
   "inputLayerTitle": "Audio Input",
   "outputLayerTitle": "Audio Output",
@@ -979,7 +962,6 @@
   "memReset": "Restore default config",
   "memResetDone": "Config restored to defaults",
   "sysTitle": "System",
-  "sysHint": "Changes apply immediately",
   "sysTray": "Hide to tray on close",
   "sysAutostart": "Launch at login",
   "trayShow": "Show Main Window",
@@ -1221,11 +1203,6 @@
   "inputStageOut": "DSP Output",
   "inputMeterIn": "Input",
   "inputMeterOut": "Output",
-  "chainStagePreDsp": "Pre-DSP",
-  "chainStagePreVendor": "Pre-DSP Chain",
-  "chainStagePostVendor": "Post-DSP Chain",
-  "chainStagePostReverb": "Post-Reverb",
-  "chainStagePostLimiter": "Post-Limiter",
   "chainSlotActive": "Slot {n}: {name} ({fmt})",
   "@chainSlotActive": {
     "placeholders": {

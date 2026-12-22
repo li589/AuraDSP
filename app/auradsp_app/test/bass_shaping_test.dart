@@ -359,30 +359,27 @@ void main() {
     });
   });
 
+  // RV22-APP-51：bassMonoPairCount/PairAll/PairFrontOnly/
+  // MergeSinglePairHint/StereoPathHint 五键 lib 零引用已删，不再钉存在。
   group('l10n 完整性与多语言测试', () {
-    test('§3.9.8 全部 21 个 l10n 键在 zh, en, ja 中齐全', () {
+    test('§3.9.8 全部 16 个 l10n 键在 zh, en, ja 中齐全', () {
       final keys = [
         'bassShapingMasterHint',
         'bassShelfModule',
         'bassMonoModule',
         'bassMonoDesc',
         'bassMonoPairs',
-        'bassMonoPairCount',
         'bassMonoPairFront',
         'bassMonoPairCenterLfe',
         'bassMonoPairSide',
         'bassMonoPairBack',
-        'bassMonoPairAll',
-        'bassMonoPairFrontOnly',
         'bassMonoPairUnavailable',
         'bassMonoMerge',
         'bassMonoMergePerPair',
         'bassMonoMergeGlobal',
-        'bassMonoMergeSinglePairHint',
         'bassMonoNoneSelected',
         'bassMonoIgnoredPairs',
         'bassMonoLfeWarning',
-        'bassMonoStereoPathHint',
       ];
 
       for (final lang in ['zh', 'en', 'ja']) {
@@ -395,7 +392,6 @@ void main() {
         }
 
         // 验证 placeholder count: int
-        expect(json.containsKey('@bassMonoPairCount'), isTrue);
         expect(json.containsKey('@bassMonoIgnoredPairs'), isTrue);
       }
     });

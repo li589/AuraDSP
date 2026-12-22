@@ -21,10 +21,8 @@ class _CompressorCardState extends State<_CompressorCard> {
 
   AppModel get model => widget.model;
 
-  /// 频带权重的宽带平均，作为传输曲线斜率与小球位置的等效权重。
-  double get _bandWeight => model.compGains.isEmpty
-      ? 0.0
-      : model.compGains.reduce((a, b) => a + b) / model.compGains.length;
+  /// 频带权重的宽带平均（换算在 compressor_ui_contract，有数值单测）。
+  double get _bandWeight => compBandWeightAverage(model.compGains);
 
   /// 7 段频带权重全为 0：classic 模式引擎按 DREmult=0 不会产生任何衰减。
   /// 工厂预设「All Effects Off」会把 comp.gain1..7 置 0，之后重新启用
@@ -86,29 +84,29 @@ class _CompressorCardState extends State<_CompressorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              // 左组占满剩余宽度，右侧选项才能真正贴卡片右缘；不能再用
-              // Flexible(loose)+Spacer，否则未用完的 flex 份额会变成尾部空隙。
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(l.compMode,
-                          style: labelOf(p, color: p.text),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                    ),
-                    const SizedBox(width: AuraSpace.xxs),
-                    InfoBadge(
-                      key: const ValueKey('compModeInfo'),
-                      message: supportsMultiband
-                          ? l.compModeHint
-                          : '${l.compModeHint}\n${l.compMultibandUnsupported}',
-                    ),
-                  ],
-                ),
-              ),
+          // RV22-APP-42：320 宽 en 下模式行（标签+Classic/Crossover）
+          // 固有宽溢出 2px——窄宽改上下两行，选择器仍贴右缘。
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final labelRow = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(l.compMode,
+                        style: labelOf(p, color: p.text),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: AuraSpace.xxs),
+                  InfoBadge(
+                    key: const ValueKey('compModeInfo'),
+                    message: supportsMultiband
+                        ? l.compModeHint
+                        : '${l.compModeHint}\n${l.compMultibandUnsupported}',
+                  ),
+                ],
+              );
+              final selector =
               // APP-13（2026-12-21）：新控件套 AuraTouchTarget——触屏命中盒抬到
               // 44（指针环境仍 24），不再绕过 R7 触控目标规范。
               AuraTouchTarget(
@@ -146,8 +144,28 @@ class _CompressorCardState extends State<_CompressorCard> {
                     : null,
                 showSelectedIcon: false,
                 ),
-              ),
-            ],
+              );
+              if (constraints.maxWidth < 340) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    labelRow,
+                    const SizedBox(height: AuraSpace.xs),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: selector,
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  // 左组占满剩余宽度，右侧选项才能真正贴卡片右缘。
+                  Expanded(child: labelRow),
+                  selector,
+                ],
+              );
+            },
           ),
           if (sysFx) ...[
             const SizedBox(height: AuraSpace.xs),
@@ -365,12 +383,20 @@ class _CompressorCardState extends State<_CompressorCard> {
 
   Widget _buildBandTabs(AppLocalizations l, AuraPalette p,
       {required bool enabled}) {
+    // RV22-APP-42：Wrap 必须拿到有界宽度才会换行——Row 里非 flex 的
+    // Wrap 按单行固有宽布局，窄屏（320/360 触屏 + en/ja 标签）会溢出。
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l.compBandSection, style: labelOf(p, color: p.text)),
-        const Spacer(),
-        Wrap(
+        Padding(
+          padding: const EdgeInsets.only(top: 6, right: AuraSpace.sm),
+          child: Text(l.compBandSection, style: labelOf(p, color: p.text)),
+        ),
+        Expanded(
+          child: Wrap(
+          alignment: WrapAlignment.end,
           spacing: 4,
+          runSpacing: 4,
           children: [
             for (var b = 0; b < 7; b++)
               // APP-13（2026-12-21）：补选中语义 + 触屏命中盒 44。
@@ -397,6 +423,7 @@ class _CompressorCardState extends State<_CompressorCard> {
                 ),
               ),
           ],
+          ),
         ),
       ],
     );

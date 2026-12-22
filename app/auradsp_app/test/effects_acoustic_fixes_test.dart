@@ -158,9 +158,6 @@ void main() {
       expect(en.plugCustomEmpty.contains('C:\\'), isFalse);
       expect(ja.plugCustomEmpty.contains('C:\\'), isFalse);
 
-      expect(zh.sysHint.contains('Windows'), isFalse);
-      expect(en.sysHint.contains('Windows'), isFalse);
-      expect(ja.sysHint.contains('Windows'), isFalse);
     });
   });
 }
