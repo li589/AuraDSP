@@ -2358,5 +2358,6 @@
   "lpApoClearConfirmBody": "The current input will be cleared. This cannot be undone.",
   "lpApoReplaceConfirmBody": "The current input will be replaced by the selected file. This cannot be undone.",
   "milkdropPathRejected": "MilkDrop preset path is not trusted and was not applied",
-  "compBandDisabled": "Disabled"
+  "compBandDisabled": "Disabled",
+  "compBandLabel": "Band {n}"
 }

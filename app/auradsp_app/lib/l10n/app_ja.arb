@@ -2358,5 +2358,6 @@
   "lpApoClearConfirmBody": "現在の入力内容がクリアされます。元に戻せません。",
   "lpApoReplaceConfirmBody": "現在の入力内容が選択したファイルで置き換えられます。元に戻せません。",
   "milkdropPathRejected": "MilkDrop プリセットのパスは信頼できないため適用されませんでした",
-  "compBandDisabled": "無効"
+  "compBandDisabled": "無効",
+  "compBandLabel": "バンド {n}"
 }

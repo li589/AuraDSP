@@ -5668,4 +5668,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compBandDisabled => 'Disabled';
+
+  @override
+  String compBandLabel(Object n) {
+    return 'Band $n';
+  }
 }

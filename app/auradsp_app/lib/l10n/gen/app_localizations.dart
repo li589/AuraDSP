@@ -9864,6 +9864,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未启用'**
   String get compBandDisabled;
+
+  /// No description provided for @compBandLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'频段 {n}'**
+  String compBandLabel(Object n);
 }
 
 class _AppLocalizationsDelegate

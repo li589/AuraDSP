@@ -5450,4 +5450,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compBandDisabled => '無効';
+
+  @override
+  String compBandLabel(Object n) {
+    return 'バンド $n';
+  }
 }

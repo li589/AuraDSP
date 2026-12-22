@@ -3230,5 +3230,6 @@
   "lpApoClearConfirmBody": "当前输入内容将被清空，无法撤销。",
   "lpApoReplaceConfirmBody": "当前输入内容将被所选文件替换，无法撤销。",
   "milkdropPathRejected": "MilkDrop 预设路径不受信任，未生效",
-  "compBandDisabled": "未启用"
+  "compBandDisabled": "未启用",
+  "compBandLabel": "频段 {n}"
 }

@@ -5364,4 +5364,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compBandDisabled => '未启用';
+
+  @override
+  String compBandLabel(Object n) {
+    return '频段 $n';
+  }
 }
