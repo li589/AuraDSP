@@ -1301,6 +1301,10 @@ class AppModel extends ChangeNotifier {
   int _hrtfImportGen = 0;
   ({HrtfProfile profile, String path, int uploadGen})? _pendingHrtfImport;
   Timer? _hrtfImportTimer;
+
+  /// HRIR 导入回执超时（RV22-APP-04）；测试可缩短。生产恒 10s。
+  @visibleForTesting
+  Duration hrtfImportTimeoutForTesting = const Duration(seconds: 10);
   // 5.1 源模式（Phase 2）：0=混缩（默认） 1=直通；fileChannels>2 时设置页露芯片。
   int source51Mode = 0;
   // 当前文件源声道数（isolate playing 事件回填；直通/UI 门控据此判定）。

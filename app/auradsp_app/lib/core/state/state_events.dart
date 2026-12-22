@@ -817,7 +817,9 @@ extension StateEvents on AppModel {
         failPendingHrtfImport(ackGen);
       } else {
         // 恢复路径被引擎拒绝：字段不得谎报已生效（保存文件保留，
-        // 切回本地引擎后 replay 仍可恢复）。
+        // 切回本地引擎后 replay 仍可恢复）。RV22-APP-05：name 与
+        // count/taps 一并清，不得残留「Saved HRIR」。
+        hrtfName = '';
         hrtfCount = 0;
         hrtfTaps = 0;
       }
