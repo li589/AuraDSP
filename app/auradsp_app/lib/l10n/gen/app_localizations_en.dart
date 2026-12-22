@@ -3391,6 +3391,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hrtfErrFileTruncated => 'HRIR file data is truncated';
 
   @override
+  String get hrtfErrFileTooLarge => 'HRIR file is too large';
+
+  @override
+  String get hrtfErrFileSampleRateInvalid => 'Invalid HRIR sample rate';
+
+  @override
+  String get hrtfErrFileNonFinite => 'HRIR file contains non-finite values';
+
+  @override
+  String get hrtfErrFileAngleRange => 'HRIR direction angle out of range';
+
+  @override
   String hrtfErrPathOutsidePackage(String path) {
     return 'File path must stay inside the HRIR package: $path';
   }
@@ -4597,6 +4609,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get lpApoMcUnsupported =>
       'Multichannel scripts are not available in the current mode — this configuration cannot be imported';
+
+  @override
+  String get lpApoInputTooLarge =>
+      'Input too large: the text exceeds the import limit and was not parsed. Trim it or split the preset.';
+
+  @override
+  String get lpApoNoFiltersUnsupported =>
+      'No filters were imported: this configuration only contains unsupported directives, so there is nothing to apply.';
 
   @override
   String get plugScanDirsSelectAll => 'Select all';

@@ -103,6 +103,17 @@ class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
   /// 上次弹过的超限提示指纹（避免同一批行反复弹）。
   String _lastOutOfRangeKey = '';
 
+  /// 重算写着色集合时抑制文本监听器（RV22-APP-22）：着色 notify 不得
+  /// 经监听器再排一次防抖重算。
+  bool _suppressInputListener = false;
+
+  /// 0 有效滤波器且有不支持指令（RV22-APP-23）：导入结果近空，
+  /// 禁用 Apply 并明示，避免误以为导入成功覆盖编辑器。
+  bool get _noFilterUnsupported =>
+      _parsedConfig.activeFilters.isEmpty &&
+      _parsedConfig.issues
+          .any((i) => i.kind == ApoIssueKind.unsupportedDirective);
+
   @override
   void initState() {
     super.initState();
@@ -131,6 +142,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
 ''';
 
   void _onInputChanged() {
+    if (_suppressInputListener) return;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 150), () {
       if (mounted) _recompute();
@@ -138,6 +150,10 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
   }
 
   void _recompute() {
+    // RV22-APP-22：立即重算（清屏/选文件/切策略/开关）与待触发防抖互斥，
+    // 取消待触发的那次，避免同一文本解析两遍。
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
     final text = _inputCtrl.text;
     final config = EqualizerApoParser.parse(
       text,
@@ -147,7 +163,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
         config.activeFilters.length > RbjBiquadGenerator.maxActiveFilters;
     var generated = '';
     var outputLimitExceeded = tooManyFilters;
-    if (!tooManyFilters) {
+    if (!tooManyFilters && !config.inputTooLarge) {
       generated = RbjBiquadGenerator.generate(
         config: config,
         channelSwap: _swapChannels,
@@ -162,15 +178,20 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
     final rejected = <int>{};
     final skipped = <int>{};
     for (final issue in config.issues) {
+      // 聚合 issue 展开行区间着色（行数已被解析前闸门封顶）。
+      final lines = [
+        for (var ln = issue.line; ln <= issue.lastLine; ln++) ln,
+      ];
       switch (issue.kind) {
         case ApoIssueKind.outOfRange:
         case ApoIssueKind.malformedSyntax:
         case ApoIssueKind.unknownFilterType:
         case ApoIssueKind.unknownParameter:
-          rejected.add(issue.line);
+        case ApoIssueKind.inputTooLarge:
+          rejected.addAll(lines);
         case ApoIssueKind.unsupportedChannel:
         case ApoIssueKind.skippedByPolicy:
-          skipped.add(issue.line);
+          skipped.addAll(lines);
         case ApoIssueKind.unsupportedDirective:
         case ApoIssueKind.unknownDirective:
           break;
@@ -183,8 +204,10 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       _outputLimitExceeded = outputLimitExceeded;
       _directives = EqualizerApoParser.scanDirectives(text);
       _multichannel = config.requiresMultichannel;
+      _suppressInputListener = true;
       _inputCtrl.errorLines = rejected;
       _inputCtrl.skippedLines = skipped;
+      _suppressInputListener = false;
     });
 
     _notifyOutOfRange(rejected);
@@ -450,13 +473,29 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       content: Builder(
         builder: (dialogCtx) {
           final size = MediaQuery.sizeOf(dialogCtx);
-          // UX-LIB-33：下限随视口收缩，横屏矮高不溢出。
+          // RV22-APP-24：高度随视口（含键盘 inset 与对话框外边距）收缩，
+          // 下限不再钉死 220；内容整体可滚动，矮高下状态条/策略卡/编辑区
+          // 挤不下时滚动到达而非 RenderFlex overflow，Apply 在 actions
+          // 区恒可达。
+          final inset = auraDialogInset(dialogCtx);
+          final viewInsets = MediaQuery.viewInsetsOf(dialogCtx);
           final dialogWidth = (size.width - 24).clamp(240.0, 880.0);
-          final dialogHeight = (size.height - 160).clamp(220.0, 520.0);
+          final dialogHeight =
+              (size.height - viewInsets.bottom - inset.vertical - 160)
+                  .clamp(140.0, 520.0);
+          // 编辑区高度：桌面按剩余空间填满，矮高/窄屏给可用下限后靠滚动。
+          final nonEditorEstimate = 76.0 +
+              (_directives.isNotEmpty ? 210.0 : 0.0) +
+              (_multichannel ? 24.0 : 0.0) +
+              36.0;
+          final editorHeight = (dialogHeight - nonEditorEstimate)
+              .clamp(size.width < 600 ? 260.0 : 180.0, 520.0);
           return SizedBox(
             width: dialogWidth,
             height: dialogHeight,
-            child: Column(
+            child: SingleChildScrollView(
+              child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 // 状态条：左右拉伸占满一行，与下方编辑器等宽。
                 // 摘要与两个开关同排 Wrap 排布，窄屏自动换行不挤压。
@@ -697,7 +736,8 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                   ),
 
                 // Narrow viewports stack input and generated preview vertically.
-                Expanded(
+                SizedBox(
+                  height: editorHeight,
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final stacked = size.width < 600;
@@ -787,7 +827,22 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                 const SizedBox(height: AuraSpace.xs),
                 Row(
                   children: [
-                    if (_multichannel && !widget.allowMultichannel) ...[
+                    if (_parsedConfig.inputTooLarge) ...[
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 14,
+                        color: p.warning,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          l.lpApoInputTooLarge,
+                          style: captionOf(p).copyWith(color: p.warning),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ] else if (_multichannel && !widget.allowMultichannel) ...[
                       Icon(
                         Icons.warning_amber_rounded,
                         size: 14,
@@ -817,6 +872,21 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                    ] else if (_noFilterUnsupported) ...[
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 14,
+                        color: p.warning,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          l.lpApoNoFiltersUnsupported,
+                          style: captionOf(p).copyWith(color: p.warning),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ] else if (_parsedConfig.hasIssues) ...[
                       Icon(
                         Icons.warning_amber_rounded,
@@ -839,10 +909,9 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                             _showAllIssues
                                 ? _parsedConfig.issues
                                       .map(
-                                        (i) => l.lpApoParseError(
-                                          i.line,
-                                          i.message,
-                                        ),
+                                        (i) =>
+                                            '${l.lpApoParseError(i.line, i.message)}'
+                                            '${i.count > 1 ? ' (\u00d7${i.count})' : ''}',
                                       )
                                       .join('\n')
                                 : '${l.lpApoParseError(_parsedConfig.issues.first.line, _parsedConfig.issues.first.message)}'
@@ -874,6 +943,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                   ],
                 ),
               ],
+              ),
             ),
           );
         },
@@ -915,6 +985,8 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
               onPressed:
                   (_generatedCode.trim().isEmpty ||
                           _outputLimitExceeded ||
+                          _parsedConfig.inputTooLarge ||
+                          _noFilterUnsupported ||
                           (_multichannel && !widget.allowMultichannel))
                   ? null
                   : () => Navigator.of(context).pop(
