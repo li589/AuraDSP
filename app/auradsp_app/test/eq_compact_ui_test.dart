@@ -91,4 +91,94 @@ void main() {
     await tester.pumpAndSettle();
     expect(m.eqGains[0], closeTo(-6.0, 1e-9));
   });
+
+  testWidgets('RV22-APP-35 触屏弹窗底部按钮命中高 44、chips 不缩放', (tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final dir = Directory.systemTemp.createTempSync('auradsp_eq_touch_test');
+    ConfigManager.baseDirOverride = dir.path;
+    final m = AppModel(testing: true);
+    addTearDown(() {
+      m.dispose();
+      ConfigManager.baseDirOverride = null;
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    m.visiblePage.value = AppPage.effects;
+    await tester.pumpWidget(_app(m));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('eq-spectrum-display')));
+    await tester.pumpAndSettle();
+
+    // 400 宽 = mobile = 触屏口径：取消/完成命中高必须 >= 44。
+    for (final label in ['Cancel', 'Done']) {
+      final size = tester.getSize(find.widgetWithText(
+        label == 'Cancel' ? TextButton : ElevatedButton,
+        label,
+      ));
+      expect(size.height, greaterThanOrEqualTo(44),
+          reason: '$label 触屏命中高不足: $size');
+    }
+    // flat/bypass chips 改 Wrap 换行，不得再被 FittedBox 缩放。
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('eq.flat')),
+        matching: find.byType(FittedBox),
+      ),
+      findsNothing,
+      reason: 'chips 不得用 FittedBox 缩小命中区',
+    );
+    expect(
+      find.ancestor(
+        of: find.byKey(const ValueKey('eq.flat')),
+        matching: find.byType(Wrap),
+      ),
+      findsWidgets,
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('eq.flat'))).height,
+      greaterThanOrEqualTo(44),
+    );
+  });
+
+  testWidgets('RV22-APP-36 矮屏 640x320 + 大字号弹窗不溢出', (tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final dir = Directory.systemTemp.createTempSync('auradsp_eq_short_test');
+    ConfigManager.baseDirOverride = dir.path;
+    final m = AppModel(testing: true);
+    addTearDown(() {
+      m.dispose();
+      ConfigManager.baseDirOverride = null;
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    m.visiblePage.value = AppPage.effects;
+    await tester.pumpWidget(_app(m));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('eq-spectrum-display')));
+    await tester.pumpAndSettle();
+    expect(find.text('Done'), findsOneWidget);
+
+    // 横屏矮窗：弹窗高度下限必须随屏高收敛，不得 RenderFlex 溢出。
+    tester.view.physicalSize = const Size(640, 320);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull,
+        reason: '640x320 + textScale 1.3 下弹窗不得溢出');
+    // 完成按钮可达（必要时滚动内容区）。
+    await tester.ensureVisible(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Done'), findsNothing);
+  });
 }
