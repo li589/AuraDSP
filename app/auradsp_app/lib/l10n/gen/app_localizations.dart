@@ -349,12 +349,6 @@ abstract class AppLocalizations {
   /// **'{name} [离线/未连接]'**
   String setOfflineSuffix(String name);
 
-  /// No description provided for @setDefaultEndpoint.
-  ///
-  /// In zh, this message translates to:
-  /// **'默认音频端点 (Default Render)'**
-  String get setDefaultEndpoint;
-
   /// No description provided for @setNoEndpoint.
   ///
   /// In zh, this message translates to:
@@ -372,30 +366,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'处理中...'**
   String get setProcessing;
-
-  /// No description provided for @setApoRegistered.
-  ///
-  /// In zh, this message translates to:
-  /// **'已向目标设备注册 System APO 钩子并完成服务同步'**
-  String get setApoRegistered;
-
-  /// No description provided for @setApoAttachFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'APO 附加未完成'**
-  String get setApoAttachFailed;
-
-  /// No description provided for @setApoUnregistered.
-  ///
-  /// In zh, this message translates to:
-  /// **'已安全卸载 APO 钩子并精确还原原始系统/厂商驱动'**
-  String get setApoUnregistered;
-
-  /// No description provided for @setApoUnregisterFailed.
-  ///
-  /// In zh, this message translates to:
-  /// **'APO 卸载未完成'**
-  String get setApoUnregisterFailed;
 
   /// No description provided for @setCompositeSlot.
   ///
@@ -480,18 +450,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{name} [未检测到/离线]'**
   String setDriverOffline(String name);
-
-  /// No description provided for @setVaioReady.
-  ///
-  /// In zh, this message translates to:
-  /// **'auravaio kmdf {track} 驱动已就绪（sysvad）'**
-  String setVaioReady(String track);
-
-  /// No description provided for @setVaioMissing.
-  ///
-  /// In zh, this message translates to:
-  /// **'未检测到 AuraVAIO 虚拟声卡驱动'**
-  String get setVaioMissing;
 
   /// No description provided for @setVaioGuardPaused.
   ///
@@ -829,23 +787,11 @@ abstract class AppLocalizations {
   /// **'高级'**
   String get compAdvanced;
 
-  /// No description provided for @compAutoGainCard.
-  ///
-  /// In zh, this message translates to:
-  /// **'自动增益'**
-  String get compAutoGainCard;
-
   /// No description provided for @compChannelRoutingCard.
   ///
   /// In zh, this message translates to:
   /// **'声道路由'**
   String get compChannelRoutingCard;
-
-  /// No description provided for @compChannelMode.
-  ///
-  /// In zh, this message translates to:
-  /// **'路由模式'**
-  String get compChannelMode;
 
   /// No description provided for @compChannelModeChannel.
   ///
@@ -877,23 +823,11 @@ abstract class AppLocalizations {
   /// **'仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。'**
   String get compHintScHpf;
 
-  /// No description provided for @compQuickHintMultiband.
-  ///
-  /// In zh, this message translates to:
-  /// **'分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。'**
-  String get compQuickHintMultiband;
-
   /// No description provided for @compMultibandSummary.
   ///
   /// In zh, this message translates to:
   /// **'多段 · {n} 段参与'**
   String compMultibandSummary(int n);
-
-  /// No description provided for @compMultibandCardHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'分频模式下请在高级区的频段组卡中调整每段参数。'**
-  String get compMultibandCardHint;
 
   /// No description provided for @compMultiband.
   ///
@@ -919,6 +853,12 @@ abstract class AppLocalizations {
   /// **'启用'**
   String get compBandEnable;
 
+  /// No description provided for @compBandDisabled.
+  ///
+  /// In zh, this message translates to:
+  /// **'未启用'**
+  String get compBandDisabled;
+
   /// No description provided for @compBandSolo.
   ///
   /// In zh, this message translates to:
@@ -930,12 +870,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'静音'**
   String get compBandMute;
-
-  /// No description provided for @compBandWeightIgnored.
-  ///
-  /// In zh, this message translates to:
-  /// **'多段模式使用每段独立参数；单段频谱权重图已隐藏。'**
-  String get compBandWeightIgnored;
 
   /// No description provided for @compMix.
   ///
@@ -961,12 +895,6 @@ abstract class AppLocalizations {
   /// **'这一段压缩比率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；主卡摘要按该段权重折算。'**
   String get compHintBandRatio;
 
-  /// No description provided for @compRatioEffective.
-  ///
-  /// In zh, this message translates to:
-  /// **'有效比率 {effective}:1（全局 {ratio}:1 × 7 段平均权重 {weight}；负权重压缩、正权重扩展）'**
-  String compRatioEffective(String effective, String ratio, String weight);
-
   /// No description provided for @compHintRelease.
   ///
   /// In zh, this message translates to:
@@ -985,18 +913,6 @@ abstract class AppLocalizations {
   /// **'算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。'**
   String get compHintTiming;
 
-  /// No description provided for @compBandsTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'分频段动态压限微调 (7 Bands)'**
-  String get compBandsTitle;
-
-  /// No description provided for @compHintBands.
-  ///
-  /// In zh, this message translates to:
-  /// **'7 段可分别设置分频中心与压限/扩展权重；权重乘以全局 threshold/ratio 的压缩量（负值压缩、正值扩展），不另设每段阈值。'**
-  String get compHintBands;
-
   /// No description provided for @compBandsFlatWarning.
   ///
   /// In zh, this message translates to:
@@ -1008,66 +924,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'恢复默认频带'**
   String get compBandsRestoreDefault;
-
-  /// No description provided for @bandSub.
-  ///
-  /// In zh, this message translates to:
-  /// **'极低频'**
-  String get bandSub;
-
-  /// No description provided for @bandLow.
-  ///
-  /// In zh, this message translates to:
-  /// **'低频'**
-  String get bandLow;
-
-  /// No description provided for @bandLowMid.
-  ///
-  /// In zh, this message translates to:
-  /// **'中低频'**
-  String get bandLowMid;
-
-  /// No description provided for @bandMid.
-  ///
-  /// In zh, this message translates to:
-  /// **'中频'**
-  String get bandMid;
-
-  /// No description provided for @bandHighMid.
-  ///
-  /// In zh, this message translates to:
-  /// **'中高频'**
-  String get bandHighMid;
-
-  /// No description provided for @bandHigh.
-  ///
-  /// In zh, this message translates to:
-  /// **'高频'**
-  String get bandHigh;
-
-  /// No description provided for @bandUltra.
-  ///
-  /// In zh, this message translates to:
-  /// **'超高频'**
-  String get bandUltra;
-
-  /// No description provided for @compBandFreq.
-  ///
-  /// In zh, this message translates to:
-  /// **'分频中心频率'**
-  String get compBandFreq;
-
-  /// No description provided for @compBandAmount.
-  ///
-  /// In zh, this message translates to:
-  /// **'压限 / 扩展数值'**
-  String get compBandAmount;
-
-  /// No description provided for @compHintBandAmount.
-  ///
-  /// In zh, this message translates to:
-  /// **'负值为动态压缩压制，正值为动态扩展。默认 -0.35。'**
-  String get compHintBandAmount;
 
   /// No description provided for @eelUnclosedString.
   ///
@@ -1134,18 +990,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'刷新设备'**
   String get ioRefreshDevice;
-
-  /// No description provided for @ioLoopbackDesc.
-  ///
-  /// In zh, this message translates to:
-  /// **'默认内录/环回模式：实时采集系统主回放端点音频'**
-  String get ioLoopbackDesc;
-
-  /// No description provided for @ioExclusiveDesc.
-  ///
-  /// In zh, this message translates to:
-  /// **'针对指定硬件/虚拟端口进行低延迟 WASAPI 独占/共享采集'**
-  String get ioExclusiveDesc;
 
   /// No description provided for @ioInputLabel.
   ///
@@ -1537,18 +1381,6 @@ abstract class AppLocalizations {
   /// **'{label}: {gain} dB\n上下拖拽微调 · 双击归零'**
   String inputGainTip(String label, String gain);
 
-  /// No description provided for @inputReset100.
-  ///
-  /// In zh, this message translates to:
-  /// **'重置 100%'**
-  String get inputReset100;
-
-  /// No description provided for @inputFinal.
-  ///
-  /// In zh, this message translates to:
-  /// **'最终: {desc}'**
-  String inputFinal(String desc);
-
   /// No description provided for @inputResetHint.
   ///
   /// In zh, this message translates to:
@@ -1764,24 +1596,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'电子管染色后的手动电平微调，只作用于湿信号（干声不动）。切换音色风格导致响度变化时用它找平。'**
   String get tubeHintTrim;
-
-  /// No description provided for @tubeTriode.
-  ///
-  /// In zh, this message translates to:
-  /// **'TRIODE (偶次谐波)'**
-  String get tubeTriode;
-
-  /// No description provided for @tubePentode.
-  ///
-  /// In zh, this message translates to:
-  /// **'PENTODE (奇次谐波)'**
-  String get tubePentode;
-
-  /// No description provided for @tubeTape.
-  ///
-  /// In zh, this message translates to:
-  /// **'TAPE (磁带温润)'**
-  String get tubeTape;
 
   /// No description provided for @noAvailableDevice.
   ///
@@ -2335,12 +2149,6 @@ abstract class AppLocalizations {
   /// **'关于'**
   String get about;
 
-  /// No description provided for @aboutBody.
-  ///
-  /// In zh, this message translates to:
-  /// **'AuraDSP Engines + AuraDSP UI。DSP 核心基于 libjamesdsp（源码整合，GPL 系许可）。'**
-  String get aboutBody;
-
   /// No description provided for @spectrum.
   ///
   /// In zh, this message translates to:
@@ -2401,12 +2209,6 @@ abstract class AppLocalizations {
   /// **'板式混响'**
   String get reverbPreset7;
 
-  /// No description provided for @srcTone.
-  ///
-  /// In zh, this message translates to:
-  /// **'测试音 440Hz'**
-  String get srcTone;
-
   /// No description provided for @srcPink.
   ///
   /// In zh, this message translates to:
@@ -2424,12 +2226,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'停止'**
   String get srcStop;
-
-  /// No description provided for @testSrcTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'测试音频源'**
-  String get testSrcTitle;
 
   /// No description provided for @testWaveTitle.
   ///
@@ -2526,24 +2322,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'直通试听：用系统播放器直接放，不经过效果链。Root 经典 / 系统全局模式下仍会被系统效果处理；普通独占会把媒体音量压到 0，听不到是正常的。'**
   String get testAndroidDirectHint;
-
-  /// No description provided for @srcMp3.
-  ///
-  /// In zh, this message translates to:
-  /// **'打开 MP3 文件'**
-  String get srcMp3;
-
-  /// No description provided for @bypassOn.
-  ///
-  /// In zh, this message translates to:
-  /// **'旁路 ON（A/B）'**
-  String get bypassOn;
-
-  /// No description provided for @bypassOff.
-  ///
-  /// In zh, this message translates to:
-  /// **'旁路 OFF'**
-  String get bypassOff;
 
   /// No description provided for @engineFailed.
   ///
@@ -2947,12 +2725,6 @@ abstract class AppLocalizations {
   /// **'实际生效值'**
   String get engineEffectiveTitle;
 
-  /// No description provided for @engineEffectiveHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'引擎回读的实际生效值，与设置不一致时以此为准。'**
-  String get engineEffectiveHint;
-
   /// No description provided for @effEngineLocal.
   ///
   /// In zh, this message translates to:
@@ -2983,12 +2755,6 @@ abstract class AppLocalizations {
   /// **'离散逐声道'**
   String get effModeDiscrete;
 
-  /// No description provided for @effFillLabel.
-  ///
-  /// In zh, this message translates to:
-  /// **'声道填充'**
-  String get effFillLabel;
-
   /// No description provided for @effOn.
   ///
   /// In zh, this message translates to:
@@ -3000,18 +2766,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'关'**
   String get effOff;
-
-  /// No description provided for @effNotRunning.
-  ///
-  /// In zh, this message translates to:
-  /// **'未运行'**
-  String get effNotRunning;
-
-  /// No description provided for @effNoBridge.
-  ///
-  /// In zh, this message translates to:
-  /// **'无桥引擎运行'**
-  String get effNoBridge;
 
   /// No description provided for @effApplied.
   ///
@@ -3036,12 +2790,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'活跃连接中'**
   String get asioDawConnected;
-
-  /// No description provided for @asioDawIdle.
-  ///
-  /// In zh, this message translates to:
-  /// **'空闲（等待 DAW 接入）'**
-  String get asioDawIdle;
 
   /// No description provided for @asioStatusCheck.
   ///
@@ -3072,12 +2820,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地监听'**
   String get monitorMirroring;
-
-  /// No description provided for @audioDevice.
-  ///
-  /// In zh, this message translates to:
-  /// **'设备'**
-  String get audioDevice;
 
   /// No description provided for @ioConfigTitle.
   ///
@@ -3228,12 +2970,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未读取到'**
   String get linuxSinkChannelsUnknown;
-
-  /// No description provided for @linuxSinkChannelsDetail.
-  ///
-  /// In zh, this message translates to:
-  /// **'系统当前为该输出设备提供的最大声道数'**
-  String get linuxSinkChannelsDetail;
 
   /// No description provided for @linuxSinkChannelsStereoHint.
   ///
@@ -3811,12 +3547,6 @@ abstract class AppLocalizations {
   /// **'校准到这一行'**
   String get visualizerLyricsCalibrate;
 
-  /// No description provided for @visualizerResetPeakTip.
-  ///
-  /// In zh, this message translates to:
-  /// **'重置峰值保持'**
-  String get visualizerResetPeakTip;
-
   /// No description provided for @visualizerDisplayRestoreTip.
   ///
   /// In zh, this message translates to:
@@ -4117,12 +3847,6 @@ abstract class AppLocalizations {
   /// **'极坐标谐波'**
   String get visualizerStyleHarmonicWarp;
 
-  /// No description provided for @visualizerStyleMilkdrop.
-  ///
-  /// In zh, this message translates to:
-  /// **'MilkDrop（模拟）'**
-  String get visualizerStyleMilkdrop;
-
   /// No description provided for @visualizerStyleFluid.
   ///
   /// In zh, this message translates to:
@@ -4146,12 +3870,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'MilkDrop (projectM)'**
   String get visualizerStyleProjectM;
-
-  /// No description provided for @visualizerMilkdropSection.
-  ///
-  /// In zh, this message translates to:
-  /// **'MilkDrop 脚本预设 (.milk)'**
-  String get visualizerMilkdropSection;
 
   /// No description provided for @visualizerPickMilkdropFile.
   ///
@@ -4194,24 +3912,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'MilkDrop 预设'**
   String get visualizerCategoryMilkdrop;
-
-  /// No description provided for @visualizerEngineNativeActive.
-  ///
-  /// In zh, this message translates to:
-  /// **'libprojectM 硬件加速已就绪'**
-  String get visualizerEngineNativeActive;
-
-  /// No description provided for @visualizerEngineFallbackActive.
-  ///
-  /// In zh, this message translates to:
-  /// **'内置着色器拓扑模拟'**
-  String get visualizerEngineFallbackActive;
-
-  /// No description provided for @visualizerDrawerSectionStyle.
-  ///
-  /// In zh, this message translates to:
-  /// **'视效模式与预设'**
-  String get visualizerDrawerSectionStyle;
 
   /// No description provided for @visualizerMilkdropPresetEmpty.
   ///
@@ -4266,18 +3966,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'切换配色方案'**
   String get themeSwitchTip;
-
-  /// No description provided for @heroHintProcessing.
-  ///
-  /// In zh, this message translates to:
-  /// **'音频正流经效果链，改动即时生效'**
-  String get heroHintProcessing;
-
-  /// No description provided for @heroHintIdle.
-  ///
-  /// In zh, this message translates to:
-  /// **'从下方选择音源开始处理'**
-  String get heroHintIdle;
 
   /// No description provided for @stereoWidenHint.
   ///
@@ -4380,36 +4068,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'偏慢，连击应用可能卡音频'**
   String get lpCompileSlow;
-
-  /// No description provided for @lpSkipped.
-  ///
-  /// In zh, this message translates to:
-  /// **'{n} 个超限或损坏的文件已跳过'**
-  String lpSkipped(int n);
-
-  /// No description provided for @lpDeleteTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'删除脚本'**
-  String get lpDeleteTitle;
-
-  /// No description provided for @lpDeleteBody.
-  ///
-  /// In zh, this message translates to:
-  /// **'确定删除该脚本文件吗？不可撤销。'**
-  String get lpDeleteBody;
-
-  /// No description provided for @lpDeleteAction.
-  ///
-  /// In zh, this message translates to:
-  /// **'删除'**
-  String get lpDeleteAction;
-
-  /// No description provided for @lpRenameTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'重命名脚本'**
-  String get lpRenameTitle;
 
   /// No description provided for @lpCompiledIdle.
   ///
@@ -4633,12 +4291,6 @@ abstract class AppLocalizations {
   /// **'清除 IR'**
   String get convClear;
 
-  /// No description provided for @ddcClear.
-  ///
-  /// In zh, this message translates to:
-  /// **'清除滤波器'**
-  String get ddcClear;
-
   /// No description provided for @ddcClearVdc.
   ///
   /// In zh, this message translates to:
@@ -4681,12 +4333,6 @@ abstract class AppLocalizations {
   /// **'预设'**
   String get presetTitle;
 
-  /// No description provided for @presetHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'保存/载入引擎全量参数快照（配置目录下 presets/）；T2 效果在音乐档下会被守卫拒绝（诚实提示）'**
-  String get presetHint;
-
   /// No description provided for @presetSave.
   ///
   /// In zh, this message translates to:
@@ -4704,12 +4350,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'保存失败（名称非法或磁盘不可写）'**
   String get presetSaveFail;
-
-  /// No description provided for @presetDirtyBadge.
-  ///
-  /// In zh, this message translates to:
-  /// **'自定义（未保存）'**
-  String get presetDirtyBadge;
 
   /// No description provided for @presetDeleted.
   ///
@@ -4758,12 +4398,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'未加载校正文件（.vdc：耳机/扬声器空间校正系数，兼容蝰蛇音效 DDC）'**
   String get ddcNoFile;
-
-  /// No description provided for @ddcLoaded.
-  ///
-  /// In zh, this message translates to:
-  /// **'已加载'**
-  String get ddcLoaded;
 
   /// No description provided for @advanced.
   ///
@@ -4836,18 +4470,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'旁路对比'**
   String get eqBypass;
-
-  /// No description provided for @eqResetShort.
-  ///
-  /// In zh, this message translates to:
-  /// **'复位'**
-  String get eqResetShort;
-
-  /// No description provided for @eqBypassShort.
-  ///
-  /// In zh, this message translates to:
-  /// **'旁路'**
-  String get eqBypassShort;
 
   /// No description provided for @eqPresetLabel.
   ///
@@ -5089,18 +4711,6 @@ abstract class AppLocalizations {
   /// **'关闭时隐藏到托盘'**
   String get sysTray;
 
-  /// No description provided for @sysTrayHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'音频继续播放；退出请用托盘菜单'**
-  String get sysTrayHint;
-
-  /// No description provided for @sysTrayHintOff.
-  ///
-  /// In zh, this message translates to:
-  /// **'点关闭按钮直接退出应用'**
-  String get sysTrayHintOff;
-
   /// No description provided for @sysAutostart.
   ///
   /// In zh, this message translates to:
@@ -5118,12 +4728,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'退出'**
   String get trayQuit;
-
-  /// No description provided for @sysAutostartHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'登录后自动启动，驻留在系统托盘'**
-  String get sysAutostartHint;
 
   /// No description provided for @sysAutostartFailed.
   ///
@@ -5743,12 +5347,6 @@ abstract class AppLocalizations {
   /// **'3D 环绕'**
   String get spatialMotionOrbit;
 
-  /// No description provided for @spatialMotionNoneInfo.
-  ///
-  /// In zh, this message translates to:
-  /// **'声像固定正前方，不随头部或时间变化。'**
-  String get spatialMotionNoneInfo;
-
   /// No description provided for @spatialMotionSpeed.
   ///
   /// In zh, this message translates to:
@@ -5838,12 +5436,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'头部侧倾'**
   String get spatialHeadRoll;
-
-  /// No description provided for @spatialHeadRollInfo.
-  ///
-  /// In zh, this message translates to:
-  /// **'头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。'**
-  String get spatialHeadRollInfo;
 
   /// OpenTrack 端口输入非法（非整数或越界）时的提示（APP-21）
   ///
@@ -6282,18 +5874,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'处理顺序'**
   String get chainOrderTitle;
-
-  /// No description provided for @chainOrderHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'拖拽调整信号处理先后（自上而下）；改动后点\"应用\"。支持独立旁路/启用单节点；右侧显示每节点实时双声道电平。'**
-  String get chainOrderHint;
-
-  /// No description provided for @chainOrderMcHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'离散多声道模式下处理顺序由引擎固定，当前仅支持节点旁路/启用；右侧显示实时电平。'**
-  String get chainOrderMcHint;
 
   /// No description provided for @chainReset.
   ///
@@ -7093,24 +6673,6 @@ abstract class AppLocalizations {
   /// **'脚本导入失败：文件无法读取或不是有效文本'**
   String get lpFileImportFailed;
 
-  /// No description provided for @gateStateOpen.
-  ///
-  /// In zh, this message translates to:
-  /// **'开启'**
-  String get gateStateOpen;
-
-  /// No description provided for @gateStateHold.
-  ///
-  /// In zh, this message translates to:
-  /// **'保持'**
-  String get gateStateHold;
-
-  /// No description provided for @gateStateClosed.
-  ///
-  /// In zh, this message translates to:
-  /// **'关闭'**
-  String get gateStateClosed;
-
   /// No description provided for @chainVstTitle.
   ///
   /// In zh, this message translates to:
@@ -7134,18 +6696,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。'**
   String get compHint;
-
-  /// No description provided for @compExpert.
-  ///
-  /// In zh, this message translates to:
-  /// **'Expert / 引擎分析'**
-  String get compExpert;
-
-  /// No description provided for @compQuickHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'阈值决定从哪里开始压缩，比率决定压缩强度，Attack/Release 分别决定压缩起效与恢复速度。'**
-  String get compQuickHint;
 
   /// No description provided for @compGranularity.
   ///
@@ -7266,36 +6816,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'零延迟 (全采样率)'**
   String get compTfresZeroLatency;
-
-  /// No description provided for @compMultibandFineTune.
-  ///
-  /// In zh, this message translates to:
-  /// **'频带权重（频谱压缩）'**
-  String get compMultibandFineTune;
-
-  /// No description provided for @compBandEffectiveRange.
-  ///
-  /// In zh, this message translates to:
-  /// **'每段有效比率 {minRatio}:1 – {maxRatio}:1（全局 {ratio}:1 × 各段权重）'**
-  String compBandEffectiveRange(String minRatio, String maxRatio, String ratio);
-
-  /// No description provided for @compFreeFrequency.
-  ///
-  /// In zh, this message translates to:
-  /// **'频率自由调节'**
-  String get compFreeFrequency;
-
-  /// No description provided for @compResetFrequencies.
-  ///
-  /// In zh, this message translates to:
-  /// **'重置频率'**
-  String get compResetFrequencies;
-
-  /// No description provided for @compTransferIllustrative.
-  ///
-  /// In zh, this message translates to:
-  /// **'传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平'**
-  String get compTransferIllustrative;
 
   /// No description provided for @compModePairBadge.
   ///
@@ -7578,18 +7098,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请输入或选择 AutoEq / GraphicEQ 曲线文件路径：'**
   String get arbmagPrompt;
-
-  /// No description provided for @testAudioWavPrompt.
-  ///
-  /// In zh, this message translates to:
-  /// **'请输入或选择测试音频 (WAV) 文件路径：'**
-  String get testAudioWavPrompt;
-
-  /// No description provided for @testAudioMp3Prompt.
-  ///
-  /// In zh, this message translates to:
-  /// **'请输入或选择 MP3 音频文件路径：'**
-  String get testAudioMp3Prompt;
 
   /// No description provided for @testAudioAnyPrompt.
   ///
@@ -7993,18 +7501,6 @@ abstract class AppLocalizations {
   /// **'EEL2 脚本库'**
   String get lpLibDialogTitle;
 
-  /// No description provided for @lpLibOpenInExplorer.
-  ///
-  /// In zh, this message translates to:
-  /// **'在文件管理器中浏览'**
-  String get lpLibOpenInExplorer;
-
-  /// No description provided for @lpLibDirInvalid.
-  ///
-  /// In zh, this message translates to:
-  /// **'目录不存在或已失效'**
-  String get lpLibDirInvalid;
-
   /// No description provided for @lpLibSaveCurrent.
   ///
   /// In zh, this message translates to:
@@ -8088,12 +7584,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'<系统初始>'**
   String get lpLibSystemInitial;
-
-  /// No description provided for @lpLibDirs.
-  ///
-  /// In zh, this message translates to:
-  /// **'脚本目录'**
-  String get lpLibDirs;
 
   /// No description provided for @lpLibScriptList.
   ///
@@ -8347,35 +7837,11 @@ abstract class AppLocalizations {
   /// **'主页与可视化页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU'**
   String get ambientHint;
 
-  /// No description provided for @apoEndpointSelectedTag.
-  ///
-  /// In zh, this message translates to:
-  /// **'选中'**
-  String get apoEndpointSelectedTag;
-
-  /// No description provided for @apoChannelsActual.
-  ///
-  /// In zh, this message translates to:
-  /// **'引擎实际生效：{mode} · {fill}'**
-  String apoChannelsActual(String mode, String fill);
-
   /// No description provided for @apoChannelsGlobal.
   ///
   /// In zh, this message translates to:
   /// **'APO 模式下，所有已附加的设备都用这份声道设置。'**
   String get apoChannelsGlobal;
-
-  /// No description provided for @apoFillFill.
-  ///
-  /// In zh, this message translates to:
-  /// **'铺满'**
-  String get apoFillFill;
-
-  /// No description provided for @apoFillGated.
-  ///
-  /// In zh, this message translates to:
-  /// **'门控'**
-  String get apoFillGated;
 
   /// No description provided for @asioChainDisabledNotice.
   ///
@@ -8400,60 +7866,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'系统默认'**
   String get asioSinkDefaultTag;
-
-  /// No description provided for @milkdropLibraryTitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'MilkDrop 预设库'**
-  String get milkdropLibraryTitle;
-
-  /// No description provided for @milkdropAddDirectory.
-  ///
-  /// In zh, this message translates to:
-  /// **'添加目录'**
-  String get milkdropAddDirectory;
-
-  /// No description provided for @milkdropClose.
-  ///
-  /// In zh, this message translates to:
-  /// **'关闭'**
-  String get milkdropClose;
-
-  /// No description provided for @milkdropEmptyLibrary.
-  ///
-  /// In zh, this message translates to:
-  /// **'未找到可用的预设目录'**
-  String get milkdropEmptyLibrary;
-
-  /// No description provided for @milkdropBuiltinRoot.
-  ///
-  /// In zh, this message translates to:
-  /// **'内置'**
-  String get milkdropBuiltinRoot;
-
-  /// No description provided for @milkdropFolderColumn.
-  ///
-  /// In zh, this message translates to:
-  /// **'文件夹'**
-  String get milkdropFolderColumn;
-
-  /// No description provided for @milkdropEmptyColumn.
-  ///
-  /// In zh, this message translates to:
-  /// **'空'**
-  String get milkdropEmptyColumn;
-
-  /// No description provided for @milkdropPresetLibrary.
-  ///
-  /// In zh, this message translates to:
-  /// **'预设库'**
-  String get milkdropPresetLibrary;
-
-  /// No description provided for @milkdropAddPresetDirectory.
-  ///
-  /// In zh, this message translates to:
-  /// **'添加 MilkDrop 预设目录'**
-  String get milkdropAddPresetDirectory;
 
   /// No description provided for @androidModeRoot.
   ///
@@ -8695,12 +8107,6 @@ abstract class AppLocalizations {
   /// **'该应用禁止捕获'**
   String get androidSessionBlocked;
 
-  /// No description provided for @androidRootPendingHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'Root 模式需要系统效果模块：请先安装 AuraDSP Engine（Magisk / KSU）模块。'**
-  String get androidRootPendingHint;
-
   /// No description provided for @androidCaptureLabel.
   ///
   /// In zh, this message translates to:
@@ -8773,12 +8179,6 @@ abstract class AppLocalizations {
   /// **'目录'**
   String get libShellSectionDir;
 
-  /// No description provided for @libShellSectionItems.
-  ///
-  /// In zh, this message translates to:
-  /// **'列表'**
-  String get libShellSectionItems;
-
   /// No description provided for @libShellImportDir.
   ///
   /// In zh, this message translates to:
@@ -8839,12 +8239,6 @@ abstract class AppLocalizations {
   /// **'内置'**
   String get libShellBuiltinTag;
 
-  /// No description provided for @libShellUserTag.
-  ///
-  /// In zh, this message translates to:
-  /// **'用户'**
-  String get libShellUserTag;
-
   /// No description provided for @libShellSourceBuiltin.
   ///
   /// In zh, this message translates to:
@@ -8868,18 +8262,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'导入目录'**
   String get libShellAddDirTitle;
-
-  /// No description provided for @libResKindDdc.
-  ///
-  /// In zh, this message translates to:
-  /// **'VDC 滤波器'**
-  String get libResKindDdc;
-
-  /// No description provided for @libResKindIr.
-  ///
-  /// In zh, this message translates to:
-  /// **'脉冲响应 (IR)'**
-  String get libResKindIr;
 
   /// No description provided for @libResKindGeneric.
   ///
@@ -9613,12 +8995,6 @@ abstract class AppLocalizations {
   /// **'插件加载失败'**
   String get noticePluginFaultLoadFailed;
 
-  /// No description provided for @noticeAudioEndpointFallback.
-  ///
-  /// In zh, this message translates to:
-  /// **'音频端点 ({suffix})'**
-  String noticeAudioEndpointFallback(String suffix);
-
   /// No description provided for @noticeDdcLoaded.
   ///
   /// In zh, this message translates to:
@@ -10069,12 +9445,6 @@ abstract class AppLocalizations {
   /// **'显示全景'**
   String get shellFlowExpand;
 
-  /// No description provided for @shellFlowReset.
-  ///
-  /// In zh, this message translates to:
-  /// **'{count}% 复位'**
-  String shellFlowReset(int count);
-
   /// No description provided for @shellFlowResetLabel.
   ///
   /// In zh, this message translates to:
@@ -10315,12 +9685,6 @@ abstract class AppLocalizations {
   /// **'系统音效模式下这个效果不可用，设置都留着'**
   String get fxSystemFxBlocked;
 
-  /// No description provided for @fxCompWeight.
-  ///
-  /// In zh, this message translates to:
-  /// **'权重'**
-  String get fxCompWeight;
-
   /// No description provided for @fxEqInterpFirOnly.
   ///
   /// In zh, this message translates to:
@@ -10507,12 +9871,6 @@ abstract class AppLocalizations {
   /// **'路径已复制'**
   String get setUxPathCopied;
 
-  /// No description provided for @setUxCopyPath.
-  ///
-  /// In zh, this message translates to:
-  /// **'复制路径'**
-  String get setUxCopyPath;
-
   /// No description provided for @setUxDiagFmtResyncs.
   ///
   /// In zh, this message translates to:
@@ -10572,12 +9930,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'此模式需要先安装配套模块。'**
   String get setUxModeUnavailableModule;
-
-  /// No description provided for @setUxModeUnavailableShizuku.
-  ///
-  /// In zh, this message translates to:
-  /// **'此模式需要 Shizuku 正在运行并授权。'**
-  String get setUxModeUnavailableShizuku;
 
   /// No description provided for @eqGain.
   ///

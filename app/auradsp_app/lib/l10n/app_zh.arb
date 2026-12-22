@@ -80,14 +80,9 @@
       }
     }
   },
-  "setDefaultEndpoint": "默认音频端点 (Default Render)",
   "setNoEndpoint": "无可用音频端点",
   "setApoAttached": "已挂接（等有声音播放时开始）",
   "setProcessing": "处理中...",
-  "setApoRegistered": "已向目标设备注册 System APO 钩子并完成服务同步",
-  "setApoAttachFailed": "APO 附加未完成",
-  "setApoUnregistered": "已安全卸载 APO 钩子并精确还原原始系统/厂商驱动",
-  "setApoUnregisterFailed": "APO 卸载未完成",
   "setCompositeSlot": "复合插槽",
   "apoCompositeTip": "复合插槽只能在附加前选；附加后要改，先卸载再选。",
   "setRefreshStatus": "刷新状态",
@@ -132,15 +127,6 @@
       }
     }
   },
-  "setVaioReady": "auravaio kmdf {track} 驱动已就绪（sysvad）",
-  "@setVaioReady": {
-    "placeholders": {
-      "track": {
-        "type": "String"
-      }
-    }
-  },
-  "setVaioMissing": "未检测到 AuraVAIO 虚拟声卡驱动",
   "setVaioGuardPaused": "上次没正常退出，VAIO 桥的自动启动先暂停了（防崩溃保护）",
   "setVaioStartAnyway": "仍然启动",
   "setVaioUnknown": "未检测",
@@ -204,20 +190,16 @@
   "compModeCrossover": "分频",
   "compGlobalGroup": "全局",
   "compAdvanced": "高级",
-  "compAutoGainCard": "自动增益",
   "compChannelRoutingCard": "声道路由",
-  "compChannelMode": "路由模式",
   "compChannelModeChannel": "逐声道",
   "compChannelModePair": "逐对",
   "compSystemFxPartialHint": "系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。",
   "compScHpf": "侧链高通",
   "compHintScHpf": "仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。",
-  "compQuickHintMultiband": "分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。",
   "compMultibandSummary": "多段 · {n} 段参与",
   "@compMultibandSummary": {
     "placeholders": {"n": {"type": "int"}}
   },
-  "compMultibandCardHint": "分频模式下请在高级区的频段组卡中调整每段参数。",
   "compMultiband": "真多段压缩",
   "compMultibandUnsupported": "Android 系统音效暂不支持真多段；请在桌面/Windows 使用。",
   "compBandLabel": "频段 {n}",
@@ -225,38 +207,18 @@
     "placeholders": {"n": {"type": "int"}}
   },
   "compBandEnable": "启用",
+  "compBandDisabled": "未启用",
   "compBandSolo": "单听",
   "compBandMute": "静音",
-  "compBandWeightIgnored": "多段模式使用每段独立参数；单段频谱权重图已隐藏。",
   "compMix": "干湿比",
   "compHintMix": "100% 为全湿（只输出压缩后的声音）；降低会混入原始干声，用于并行压缩。",
   "compHintRatio": "压缩比率决定压缩段斜率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；实际斜率还会被频段权重缩放。",
   "compHintBandRatio": "这一段压缩比率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；主卡摘要按该段权重折算。",
-  "compRatioEffective": "有效比率 {effective}:1（全局 {ratio}:1 × 7 段平均权重 {weight}；负权重压缩、正权重扩展）",
-  "@compRatioEffective": {
-    "placeholders": {
-      "effective": {"type": "String"},
-      "ratio": {"type": "String"},
-      "weight": {"type": "String"}
-    }
-  },
   "compHintRelease": "压缩后的恢复速度。越短越敏捷、瞬态更突出；越长越平滑通透。",
   "compHintBandwidth": "频域分析带宽精细度。粗糙模式响应极快、适合电子流行；精细模式分频更精准、适合人声器乐。",
   "compHintTiming": "算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。",
-  "compBandsTitle": "分频段动态压限微调 (7 Bands)",
-  "compHintBands": "7 段可分别设置分频中心与压限/扩展权重；权重乘以全局 threshold/ratio 的压缩量（负值压缩、正值扩展），不另设每段阈值。",
   "compBandsFlatWarning": "频带压限权重全为 0：压限器不会产生任何增益衰减。",
   "compBandsRestoreDefault": "恢复默认频带",
-  "bandSub": "极低频",
-  "bandLow": "低频",
-  "bandLowMid": "中低频",
-  "bandMid": "中频",
-  "bandHighMid": "中高频",
-  "bandHigh": "高频",
-  "bandUltra": "超高频",
-  "compBandFreq": "分频中心频率",
-  "compBandAmount": "压限 / 扩展数值",
-  "compHintBandAmount": "负值为动态压缩压制，正值为动态扩展。默认 -0.35。",
   "eelUnclosedString": "字符串未闭合（跨行）",
   "eelUnmatchedClose": "多余的 \"{ch}\"（无匹配的开括号）",
   "@eelUnmatchedClose": {
@@ -295,8 +257,6 @@
   },
   "ioNoInputDevices": "无可用输入设备",
   "ioRefreshDevice": "刷新设备",
-  "ioLoopbackDesc": "默认内录/环回模式：实时采集系统主回放端点音频",
-  "ioExclusiveDesc": "针对指定硬件/虚拟端口进行低延迟 WASAPI 独占/共享采集",
   "ioInputLabel": "输入",
   "ioVaioEndpointDesc": "AuraVAIO 虚拟输入（立体声 / 7.1）",
   "ioVaioEndpointDescLayout": "AuraVAIO 虚拟输入端点 ({layout})",
@@ -427,15 +387,6 @@
       }
     }
   },
-  "inputReset100": "重置 100%",
-  "inputFinal": "最终: {desc}",
-  "@inputFinal": {
-    "placeholders": {
-      "desc": {
-        "type": "String"
-      }
-    }
-  },
   "inputResetHint": "双击或点击恢复 100%",
   "loudnessHint": "小音量自动补低频和高频，大音量直通",
   "postHintGain": "全局总输出音量补偿，作用于限幅器之前。限幅器开启时上推会被门限兜住（表现为 LIMIT 表下坠），关掉限幅器才是纯输出增益。",
@@ -479,9 +430,6 @@
   "stereoHintWidth": "拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱，拉太大可能削弱中央人声聚焦。",
   "tubeHintColor": "模拟经典电子管偶次谐波失真。带来醇厚耐听的模拟胶片暖色调，消除数码干冷感。",
   "tubeHintTrim": "电子管染色后的手动电平微调，只作用于湿信号（干声不动）。切换音色风格导致响度变化时用它找平。",
-  "tubeTriode": "TRIODE (偶次谐波)",
-  "tubePentode": "PENTODE (奇次谐波)",
-  "tubeTape": "TAPE (磁带温润)",
   "noAvailableDevice": "无可用设备",
   "vbBuses": "VB 总线（关掉的那路直通）",
   "vbPluginTooltip": "勾上 = 这路声音过插件（内置效果不受影响）",
@@ -724,7 +672,6 @@
   "themeAurora": "Aura 极光",
   "language": "语言",
   "about": "关于",
-  "aboutBody": "AuraDSP Engines + AuraDSP UI。DSP 核心基于 libjamesdsp（源码整合，GPL 系许可）。",
   "spectrum": "实时频谱",
   "noAudio": "空闲 — 无音频流经引擎",
   "reverbPreset0": "大音乐厅",
@@ -735,11 +682,9 @@
   "reverbPreset5": "房间",
   "reverbPreset6": "大礼堂",
   "reverbPreset7": "板式混响",
-  "srcTone": "测试音 440Hz",
   "srcPink": "粉噪",
   "srcFile": "打开 WAV 文件",
   "srcStop": "停止",
-  "testSrcTitle": "测试音频源",
   "testWaveTitle": "波形生成",
   "testUseSrcTitle": "使用源测试",
   "testNoSource": "未选择测试音频源",
@@ -756,9 +701,6 @@
   "testAsioHint": "只要输入或输出有一端是 ASIO，这里的测试信号就用不了（ASIO 不接受软件注入）。请用外部信号源。",
   "testSrcHint": "测试用的信号；停了就切回原来的声音来源",
   "testAndroidDirectHint": "直通试听：用系统播放器直接放，不经过效果链。Root 经典 / 系统全局模式下仍会被系统效果处理；普通独占会把媒体音量压到 0，听不到是正常的。",
-  "srcMp3": "打开 MP3 文件",
-  "bypassOn": "旁路 ON（A/B）",
-  "bypassOff": "旁路 OFF",
   "engineFailed": "引擎初始化失败",
   "engineFailedBody": "引擎库未找到或初始化失败。若引擎库已随包存在，请查看下方错误详情定位（常见：音频设备/后端初始化问题）。",
   "channelMode": "声道模式",
@@ -860,28 +802,22 @@
   "asioDriverNotRegistered": "未注册",
   "asioDriverActionUnregister": "注销驱动",
   "engineEffectiveTitle": "实际生效值",
-  "engineEffectiveHint": "引擎回读的实际生效值，与设置不一致时以此为准。",
   "effEngineLocal": "本机引擎",
   "effEngineBridge": "桥引擎",
   "effEngineApo": "System APO",
   "effModeMatrix": "矩阵下混",
   "effModeDiscrete": "离散逐声道",
-  "effFillLabel": "声道填充",
   "effOn": "开",
   "effOff": "关",
-  "effNotRunning": "未运行",
-  "effNoBridge": "无桥引擎运行",
   "effApplied": "已应用参数",
   "effChannelsUnit": "声道",
   "asioDawStatus": "DAW 状态",
   "asioDawConnected": "活跃连接中",
-  "asioDawIdle": "空闲（等待 DAW 接入）",
   "asioStatusCheck": "检测",
   "virtualSinkNotice": "处理后的声音送进 AuraVAIO 扬声器，再由 AuraVAIO 麦克风送出去（在 OBS 或录音软件里选 AuraVAIO 麦克风）。开「本地监听」时，下方选的设备也会同时播放；关了则本机不出声，送出不受影响。",
   "virtualSinkNoticeVaioIn": "播到 AuraVAIO 扬声器的声音，处理后直接送到 AuraVAIO 麦克风（在 OBS 或录音软件里选它）。开「本地监听」时，下方选的设备也会同时播放；关了则本机不出声，送出不受影响。",
   "ioMirrorTarget": "监听镜像设备",
   "monitorMirroring": "本地监听",
-  "audioDevice": "设备",
   "ioConfigTitle": "输入与输出",
   "driverCardTitle": "驱动",
   "channelCardTitle": "声道",
@@ -907,7 +843,6 @@
   "linuxSinkChannels": "设备声道布局",
   "linuxRefresh": "刷新",
   "linuxSinkChannelsUnknown": "未读取到",
-  "linuxSinkChannelsDetail": "系统当前为该输出设备提供的最大声道数",
   "linuxSinkChannelsStereoHint": "这个设备现在只给立体声（2.0）。到系统声音设置或 pavucontrol 的「配置」页看看有没有 5.1 / 7.1 布局；没有的话，换个支持多声道的 HDMI 或 USB 音频设备。改完点「刷新」。",
   "linuxSinkChannelsHint": "想用 5.1 / 7.1：先在系统声音设置里给当前输出设备选对应的布局（KDE 在「系统设置 → 音频」里改，GNOME 在「设置 → 声音」里改，其他桌面可用 pavucontrol 的「配置」页），再回来点「刷新」。声道数量在下方「声道」卡里选。",
   "linuxCaptureSource": "采集源",
@@ -1024,7 +959,6 @@
   "visualizerLyricsSourceQq": "QQ 音乐",
   "visualizerLyricsSourceKugou": "酷狗音乐",
   "visualizerLyricsCalibrate": "校准到这一行",
-  "visualizerResetPeakTip": "重置峰值保持",
   "visualizerDisplayRestoreTip": "还原：标准页面布局",
   "visualizerDisplayStageTip": "软件全屏：视效铺满应用窗口",
   "visualizerDisplayImmersiveTip": "仅视效全屏：隐藏导航与电平，只留视觉内容（Esc 逐级退出）",
@@ -1075,12 +1009,10 @@
   "visualizerStyleAurora": "极光飘带",
   "visualizerStyleTunnel": "霓虹隧道",
   "visualizerStyleHarmonicWarp": "极坐标谐波",
-  "visualizerStyleMilkdrop": "MilkDrop（模拟）",
   "visualizerStyleFluid": "流体动力学",
   "visualizerStyleTornado": "粒子龙卷风",
   "visualizerStyleNebulaFlow": "星云",
   "visualizerStyleProjectM": "MilkDrop (projectM)",
-  "visualizerMilkdropSection": "MilkDrop 脚本预设 (.milk)",
   "visualizerPickMilkdropFile": "打开预设",
   "visualizerPresetLoadFailed": "这个预设没能加载出来，先用备用效果显示，换个预设试试",
   "visualizerPickMilkdropFolder": "导入文件夹",
@@ -1088,9 +1020,6 @@
   "visualizerImportFolderAction": "导入",
   "visualizerCategoryNative": "原生视效",
   "visualizerCategoryMilkdrop": "MilkDrop 预设",
-  "visualizerEngineNativeActive": "libprojectM 硬件加速已就绪",
-  "visualizerEngineFallbackActive": "内置着色器拓扑模拟",
-  "visualizerDrawerSectionStyle": "视效模式与预设",
   "visualizerMilkdropPresetEmpty": "点击下方按钮导入 .milk 预设脚本或预设包文件夹",
   "visualizerMilkdropPresetBuiltin": "内置精选",
   "visualizerThemeSystem": "跟随系统",
@@ -1100,8 +1029,6 @@
   "visualizerThemeAuroraGlow": "极光",
   "visualizerThemeEmeraldMist": "翡翠雾",
   "themeSwitchTip": "切换配色方案",
-  "heroHintProcessing": "音频正流经效果链，改动即时生效",
-  "heroHintIdle": "从下方选择音源开始处理",
   "stereoWidenHint": "扩展度已做安全上限保护：过高比例会剥离中置人声（类卡拉OK效应），导致声像空洞",
   "railCollapseTip": "收起导航栏",
   "railExpandTip": "展开导航栏",
@@ -1126,18 +1053,6 @@
     }
   },
   "lpCompileSlow": "偏慢，连击应用可能卡音频",
-  "lpSkipped": "{n} 个超限或损坏的文件已跳过",
-  "@lpSkipped": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "lpDeleteTitle": "删除脚本",
-  "lpDeleteBody": "确定删除该脚本文件吗？不可撤销。",
-  "lpDeleteAction": "删除",
-  "lpRenameTitle": "重命名脚本",
   "lpCompiledIdle": "点击顶栏应用生效",
   "lpLibraryEmpty": "库为空 — 用下方名称框保存当前代码",
   "lpSave": "已保存到库",
@@ -1199,7 +1114,6 @@
   "convTitle": "脉冲响应",
   "convOpenIr": "打开 IR 文件",
   "convClear": "清除 IR",
-  "ddcClear": "清除滤波器",
   "ddcClearVdc": "清除 VDC",
   "convNoIr": "未加载脉冲文件（支持 WAV / FLAC；含格式嗅探、尺寸限额与健全性校验）",
   "convResampled": "源采样率与设备不同，已自动重采样",
@@ -1207,11 +1121,9 @@
   "fvDampLabel": "阻尼",
   "fvDryLabel": "干声",
   "presetTitle": "预设",
-  "presetHint": "保存/载入引擎全量参数快照（配置目录下 presets/）；T2 效果在音乐档下会被守卫拒绝（诚实提示）",
   "presetSave": "保存当前",
   "presetSaved": "预设已保存",
   "presetSaveFail": "保存失败（名称非法或磁盘不可写）",
-  "presetDirtyBadge": "自定义（未保存）",
   "presetDeleted": "预设已删除",
   "presetDeleteFail": "删除失败（文件可能被占用或已不存在）",
   "navPlugins": "插件",
@@ -1220,7 +1132,6 @@
   "ddcTitle": "VDC 空间校正",
   "ddcOpen": "打开 VDC 文件",
   "ddcNoFile": "未加载校正文件（.vdc：耳机/扬声器空间校正系数，兼容蝰蛇音效 DDC）",
-  "ddcLoaded": "已加载",
   "advanced": "高级",
   "tubeTitle": "电子管模拟器",
   "tubeHint": "模拟经典电子管放大器与开盘磁带机的非线性饱和特性。通过注入富有音乐感的偶次与奇次泛音，消除数字音频生硬冷涩感，赋予声音温润、饱满的模拟胶片暖色调。",
@@ -1233,8 +1144,6 @@
   "eqBands": "{n}段",
   "eqFlat": "平直复位",
   "eqBypass": "旁路对比",
-  "eqResetShort": "复位",
-  "eqBypassShort": "旁路",
   "eqPresetLabel": "预设",
   "eqTapEditHint": "点击频谱调整",
   "eqEditDone": "完成",
@@ -1289,12 +1198,9 @@
   "sysTitle": "系统",
   "sysHint": "修改后立即生效",
   "sysTray": "关闭时隐藏到托盘",
-  "sysTrayHint": "音频继续播放；退出请用托盘菜单",
-  "sysTrayHintOff": "点关闭按钮直接退出应用",
   "sysAutostart": "开机自启",
   "trayShow": "显示主窗口",
   "trayQuit": "退出",
-  "sysAutostartHint": "登录后自动启动，驻留在系统托盘",
   "sysAutostartFailed": "开机自启设置失败",
   "latUnmeasured": "未测量",
   "latTipMeasured": "组件处理延迟（脉冲响应实测）: {text}\n点击 ↻ 重新测量（约数十毫秒，不影响正在播放的音频）",
@@ -1420,7 +1326,6 @@
   "spatialMotionNone": "无",
   "spatialMotionHead": "头部跟随",
   "spatialMotionOrbit": "3D 环绕",
-  "spatialMotionNoneInfo": "声像固定正前方，不随头部或时间变化。",
   "spatialMotionSpeed": "旋转速度",
   "spatialMotionSpeedInfo": "3D 环绕角速度（°/s）；0 为静止，负值反向旋转（逆时针）。",
   "spatialMotionDirection": "旋转方向",
@@ -1436,7 +1341,6 @@
   "spatialHeadPort": "端口",
   "spatialHeadNoData": "自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。",
   "spatialHeadRoll": "头部侧倾",
-  "spatialHeadRollInfo": "头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。",
   "spatialHeadPortInvalid": "端口须为 1–65535 的整数",
   "@spatialHeadPortInvalid": {
     "description": "OpenTrack 端口输入非法（非整数或越界）时的提示（APP-21）"
@@ -1850,8 +1754,6 @@
   "stScript": "脚本",
   "chainTitle": "处理链",
   "chainOrderTitle": "处理顺序",
-  "chainOrderHint": "拖拽调整信号处理先后（自上而下）；改动后点\"应用\"。支持独立旁路/启用单节点；右侧显示每节点实时双声道电平。",
-  "chainOrderMcHint": "离散多声道模式下处理顺序由引擎固定，当前仅支持节点旁路/启用；右侧显示实时电平。",
   "chainReset": "恢复默认",
   "chainReserved": "预留",
   "chainGrpInput": "输入整形",
@@ -2194,15 +2096,10 @@
   "plugActive": "生效",
   "lpSaveFailed": "保存失败（名称非法或磁盘不可写）",
   "lpFileImportFailed": "脚本导入失败：文件无法读取或不是有效文本",
-  "gateStateOpen": "开启",
-  "gateStateHold": "保持",
-  "gateStateClosed": "关闭",
   "chainVstTitle": "第三方插件挂载顺序",
   "chainVstHint": "支持多插槽并行挂载；可在下方为每个插件单独设定在全局音频链上的插入阶段与处理先后。",
   "compTitle": "动态压缩器",
   "compHint": "平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。",
-  "compExpert": "Expert / 引擎分析",
-  "compQuickHint": "阈值决定从哪里开始压缩，比率决定压缩强度，Attack/Release 分别决定压缩起效与恢复速度。",
   "compGranularity": "分析颗粒度",
   "compGranularityVeryLow": "极低",
   "compGranularityLow": "低",
@@ -2223,18 +2120,6 @@
   "compTfresBalanced": "平衡",
   "compTfresFine": "高频解析",
   "compTfresZeroLatency": "零延迟 (全采样率)",
-  "compMultibandFineTune": "频带权重（频谱压缩）",
-  "compBandEffectiveRange": "每段有效比率 {minRatio}:1 – {maxRatio}:1（全局 {ratio}:1 × 各段权重）",
-  "@compBandEffectiveRange": {
-    "placeholders": {
-      "minRatio": {"type": "String"},
-      "maxRatio": {"type": "String"},
-      "ratio": {"type": "String"}
-    }
-  },
-  "compFreeFrequency": "频率自由调节",
-  "compResetFrequencies": "重置频率",
-  "compTransferIllustrative": "传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平",
   "compModePairBadge": "成对模式",
   "compModePairHint": "性能模式按声道对分配压缩槽位以节省计算与内存：整对共享同一检测器；只选一半时该声道按单声道独立处理，不与邻声道联动。",
   "compModeSemiSelectedWarning": "半选对：该声道按单声道独立压缩，不与邻声道联动",
@@ -2296,8 +2181,6 @@
   "ddcVdcPrompt": "请输入或选择 VDC 空间校正文件路径：",
   "ddcLoadVdc": "加载 VDC",
   "arbmagPrompt": "请输入或选择 AutoEq / GraphicEQ 曲线文件路径：",
-  "testAudioWavPrompt": "请输入或选择测试音频 (WAV) 文件路径：",
-  "testAudioMp3Prompt": "请输入或选择 MP3 音频文件路径：",
   "testAudioAnyPrompt": "请输入或选择测试音频 (WAV/MP3) 文件路径：",
   "testAudioLoad": "加载音频",
   "pathPickerConfirm": "确认",
@@ -2386,8 +2269,6 @@
   "lpEditScrollToTop": "跳回开头",
   "lpBtnLibrary": "脚本库",
   "lpLibDialogTitle": "EEL2 脚本库",
-  "lpLibOpenInExplorer": "在文件管理器中浏览",
-  "lpLibDirInvalid": "目录不存在或已失效",
   "lpLibSaveCurrent": "保存当前",
   "lpSlidersCollapse": "收起面板",
   "lpSlidersExpand": "展开面板",
@@ -2402,7 +2283,6 @@
   "lpNoScriptSliders": "脚本未声明可调变量",
   "lpTooltipUnapplyToCompile": "应用状态下禁止编译，请先取消应用",
   "lpLibSystemInitial": "<系统初始>",
-  "lpLibDirs": "脚本目录",
   "lpLibScriptList": "脚本列表",
   "lpApoParseError": "第 {line} 行语法异常: {error}",
   "@lpApoParseError": {
@@ -2489,34 +2369,11 @@
   "ambient": "氛围背景",
   "ambientLabel": "频谱光晕",
   "ambientHint": "主页与可视化页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU",
-  "apoEndpointSelectedTag": "选中",
-  "apoChannelsActual": "引擎实际生效：{mode} · {fill}",
-  "@apoChannelsActual": {
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      },
-      "fill": {
-        "type": "String"
-      }
-    }
-  },
   "apoChannelsGlobal": "APO 模式下，所有已附加的设备都用这份声道设置。",
-  "apoFillFill": "铺满",
-  "apoFillGated": "门控",
   "asioChainDisabledNotice": "ASIO 已停用（处理暂停，现在是静音）",
   "asioRenderFollowDefault": "跟随系统默认",
   "asioSinkActual": "实际在用的设备",
   "asioSinkDefaultTag": "系统默认",
-  "milkdropLibraryTitle": "MilkDrop 预设库",
-  "milkdropAddDirectory": "添加目录",
-  "milkdropClose": "关闭",
-  "milkdropEmptyLibrary": "未找到可用的预设目录",
-  "milkdropBuiltinRoot": "内置",
-  "milkdropFolderColumn": "文件夹",
-  "milkdropEmptyColumn": "空",
-  "milkdropPresetLibrary": "预设库",
-  "milkdropAddPresetDirectory": "添加 MilkDrop 预设目录",
   "androidModeRoot": "Root",
   "androidModeRootless": "Rootless",
   "androidModePlain": "普通独占",
@@ -2571,7 +2428,6 @@
   "androidSessionsEmpty": "暂无正在播放的应用",
   "androidSessionsHint": "一个都不勾 = 全部处理；改动在下次开启处理时生效",
   "androidSessionBlocked": "该应用禁止捕获",
-  "androidRootPendingHint": "Root 模式需要系统效果模块：请先安装 AuraDSP Engine（Magisk / KSU）模块。",
   "androidCaptureLabel": "捕获与接入",
   "androidBackendEngineTitle": "Android 引擎",
   "androidRootModuleTitle": "Root 系统模块（Magisk / KSU）",
@@ -2584,7 +2440,6 @@
   "visualizerPrevPreset": "上一个预设",
   "visualizerNextPreset": "下一个预设",
   "libShellSectionDir": "目录",
-  "libShellSectionItems": "列表",
   "libShellImportDir": "导入目录",
   "libShellNoDir": "尚未配置目录",
   "libShellNoEntry": "没有可用的资源",
@@ -2595,13 +2450,10 @@
   "libShellDirInvalid": "目录不存在或已失效",
   "libShellDirAlreadyAdded": "该目录已在列表中",
   "libShellBuiltinTag": "内置",
-  "libShellUserTag": "用户",
   "libShellSourceBuiltin": "内置",
   "libShellSourceUser": "用户",
   "libShellSkipped": "{n} 个超限或损坏的文件已跳过",
   "libShellAddDirTitle": "导入目录",
-  "libResKindDdc": "VDC 滤波器",
-  "libResKindIr": "脉冲响应 (IR)",
   "libResKindGeneric": "资源库",
   "lpLibUserDir": "外部目录",
   "lpLibLocalDir": "本地库",
@@ -3036,14 +2888,6 @@
   "noticePluginFaultProcessCrash": "插件处理崩溃",
   "noticePluginFaultEntryMissing": "插件入口缺失",
   "noticePluginFaultLoadFailed": "插件加载失败",
-  "noticeAudioEndpointFallback": "音频端点 ({suffix})",
-  "@noticeAudioEndpointFallback": {
-    "placeholders": {
-      "suffix": {
-        "type": "String"
-      }
-    }
-  },
   "noticeDdcLoaded": "已加载校准文件",
   "libShellRemoveDirConfirmTitle": "移除该目录？",
   "libShellRemoveDirConfirmBody": "只是从列表中移除，不会删除磁盘上的文件。",
@@ -3195,14 +3039,6 @@
   },
   "shellFlowCollapse": "收起面板",
   "shellFlowExpand": "显示全景",
-  "shellFlowReset": "{count}% 复位",
-  "@shellFlowReset": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shellFlowResetLabel": "复位",
   "shellFlowGestureHint": "拖拽平移 · 滚轮缩放 · 双击复位",
   "shellPowerToBypass": "点击旁路（当前处理中）",
@@ -3348,7 +3184,6 @@
   "fxArbmagCustomHint": "自定义曲线在高级区编辑代码",
   "fxClipboardEmpty": "剪贴板是空的，没有可粘贴的内容",
   "fxSystemFxBlocked": "系统音效模式下这个效果不可用，设置都留着",
-  "fxCompWeight": "权重",
   "fxEqInterpFirOnly": "仅 FIR 模式可用",
   "fxExciterModeTanh": "模式：tanh（固定）",
   "vizResetConfirmTitle": "确认复位？",
@@ -3387,7 +3222,6 @@
   "setUxClose": "关闭",
   "setUxOk": "知道了",
   "setUxPathCopied": "路径已复制",
-  "setUxCopyPath": "复制路径",
   "setUxDiagFmtResyncs": "格式重同步次数",
   "setUxDiagPhaseResyncs": "相位校正次数",
   "setUxDiagParamsFailed": "参数应用失败次数",
@@ -3414,6 +3248,5 @@
   "setUxApoStateLocked": "已标记待卸载，点按取消标记",
   "setUxModeUnavailableRoot": "此模式需要 Root 权限，当前设备未检测到。",
   "setUxModeUnavailableModule": "此模式需要先安装配套模块。",
-  "setUxModeUnavailableShizuku": "此模式需要 Shizuku 正在运行并授权。",
   "eqGain": "增益"
 }

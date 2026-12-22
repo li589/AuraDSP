@@ -118,7 +118,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compBandGroup')), findsOneWidget);
-    expect(find.byKey(const ValueKey('compAutoGainCard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('compOutputGainFrame')), findsOneWidget);
     expect(find.byKey(const ValueKey('compChannelRoutingCard')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('compChannelModeSelector')),
@@ -134,9 +134,19 @@ void main() {
     ]) {
       expect(find.byKey(ValueKey(id)), findsOneWidget, reason: id);
     }
+    // RV18-APP-18：曲线下常驻标注选中段号与状态（高级区折叠时亦然）。
+    expect(find.byKey(const ValueKey('compCurveBandLabel')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('compCurveBandLabel'))).data,
+      contains('1'),
+    );
     await tester.tap(find.byKey(const ValueKey('comp.band1.solo')));
     await tester.pump();
     expect(model.compBandSolos[0], isTrue);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('compCurveBandLabel'))).data,
+      contains(_en(tester).compBandSolo),
+    );
     await tester.tap(find.byKey(const ValueKey('compBandTab2')));
     await tester.pumpAndSettle();
     expect(
@@ -215,7 +225,7 @@ void main() {
     expect(find.text(l.compMix), findsOneWidget, reason: 'Mix 应在主控区');
     expect(find.text(l.compScHpf), findsOneWidget, reason: 'Sidechain HPF 应在普通区');
     expect(find.text(l.outputGainGate), findsWidgets,
-        reason: '输出补偿已移到主控区');
+        reason: '输出补偿在卡末输出门内常驻可见');
     expect(
       find.descendant(of: compCard, matching: find.textContaining('Off Hz')),
       findsNothing,
@@ -233,9 +243,11 @@ void main() {
       reason: '高级区标题',
     );
     expect(find.byKey(const ValueKey('compGlobalGroup')), findsOneWidget);
+    // RV18-APP-19：输出门（自动补偿+输出增益）入 OutputGainFrame 置卡末，
+    // 在高级区（含声道路由）之后。
     expect(
-      tester.getTopLeft(find.byKey(const ValueKey('compAutoGainCard'))).dy,
-      lessThan(
+      tester.getTopLeft(find.byKey(const ValueKey('compOutputGainFrame'))).dy,
+      greaterThan(
         tester.getTopLeft(find.byKey(const ValueKey('compChannelRoutingCard'))).dy,
       ),
     );
