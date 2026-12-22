@@ -4580,7 +4580,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpApoPolicyDropScopeHint =>
-      'Only the content scoped by the directive is skipped';
+      'Only the content scoped by the directive is skipped (a Device scope is dropped whole; Include/Copy skip just their own line, following lines import as usual)';
+
+  @override
+  String get lpApoClearConfirmTitle => 'Clear the input?';
+
+  @override
+  String get lpApoClearConfirmBody =>
+      'The current input will be cleared. This cannot be undone.';
+
+  @override
+  String get lpApoReplaceConfirmBody =>
+      'The current input will be replaced by the selected file. This cannot be undone.';
 
   @override
   String get lpApoPolicyIgnoreHint =>
@@ -4756,6 +4767,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get milkdropAddPresetDirectory => 'Add MilkDrop Preset Folder';
+
+  @override
+  String get milkdropPathRejected =>
+      'MilkDrop preset path is not trusted and was not applied';
 
   @override
   String get androidModeRoot => 'Root';

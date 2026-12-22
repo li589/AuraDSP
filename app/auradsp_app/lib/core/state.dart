@@ -509,7 +509,10 @@ class AppModel extends ChangeNotifier {
         );
       } else {
         // 预设/参数注入的任意原生路径不生效；其他视觉字段仍应用。
+        // RV22-APP-12：被拒不能只留日志——节计成功而用户无感知，
+        // 必须 postNotice 明示该路径未生效。
         dbgLog('visualizer: rejected untrusted MilkDrop preset path: $requested');
+        postNotice(l10n.milkdropPathRejected, level: NoticeLevel.warning);
       }
     }
     setVisualizerConfig(next);
@@ -527,16 +530,34 @@ class AppModel extends ChangeNotifier {
     } else {
       config.visualizerPerStyle[g.style.id] = sparse;
     }
+    // RV22-APP-12：override 写入口与 applyVisualizerEdit 同过策略，
+    // 不留绕过 isTrusted 的直写口（唯一调用方是 UI 抽屉，但不变量
+    // 不能靠调用方自律）。被拒时保留旧路径、其余字段照常同步。
+    var milkdropPath = tuned.milkdropPresetPath;
+    if (milkdropPath != g.milkdropPresetPath &&
+        milkdropPath != null &&
+        milkdropPath.isNotEmpty &&
+        !MilkdropPathPolicy.isTrusted(
+          milkdropPath,
+          allowedFiles: PathMemory.milkdropFiles(),
+          allowedDirs: PathMemory.milkdropDirs(),
+        )) {
+      dbgLog(
+        'visualizer: rejected untrusted MilkDrop preset path: $milkdropPath',
+      );
+      postNotice(l10n.milkdropPathRejected, level: NoticeLevel.warning);
+      milkdropPath = g.milkdropPresetPath;
+    }
     if (tuned.showLyrics != g.showLyrics ||
         tuned.showTranslation != g.showTranslation ||
         tuned.lyricsSource != g.lyricsSource ||
-        tuned.milkdropPresetPath != g.milkdropPresetPath) {
+        milkdropPath != g.milkdropPresetPath) {
       config.visualizerConfig = g.copyWith(
         showLyrics: tuned.showLyrics,
         showTranslation: tuned.showTranslation,
         lyricsSource: tuned.lyricsSource,
-        milkdropPresetPath: tuned.milkdropPresetPath,
-        clearMilkdropPresetPath: tuned.milkdropPresetPath == null,
+        milkdropPresetPath: milkdropPath,
+        clearMilkdropPresetPath: milkdropPath == null,
       );
     }
     visualizerConfig.value = effectiveVisualizerConfig(config.visualizerConfig);
@@ -2355,7 +2376,8 @@ class AppModel extends ChangeNotifier {
 
   /// APP-12（2026-12-21）：延迟探针串行队列（见 state_events.dart 的
   /// refreshComponentLatency / _drainLatencyProbeQueue）。
-  final List<({String compId, int attempt})> _latencyProbeQueue = [];
+  final List<({String compId, int attempt, Completer<void> done})>
+      _latencyProbeQueue = [];
   bool _latencyProbeRunning = false;
 
   /// 第三方插件槽位累计延迟（ms）：全链路延迟的插件部分。

@@ -4359,7 +4359,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpApoPolicyDropAfterHint => '从第一条不受支持指令起，到文件末尾全部不导入';
 
   @override
-  String get lpApoPolicyDropScopeHint => '只丢弃该指令自身作用域内的内容';
+  String get lpApoPolicyDropScopeHint =>
+      '只丢弃该指令自身作用域内的内容（Device 作用域整段丢弃；Include/Copy 仅跳过本行，后续照常导入）';
+
+  @override
+  String get lpApoClearConfirmTitle => '清空输入？';
+
+  @override
+  String get lpApoClearConfirmBody => '当前输入内容将被清空，无法撤销。';
+
+  @override
+  String get lpApoReplaceConfirmBody => '当前输入内容将被所选文件替换，无法撤销。';
 
   @override
   String get lpApoPolicyIgnoreHint => '忽略该限定词，后续内容照常导入';
@@ -4525,6 +4535,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get milkdropAddPresetDirectory => '添加 MilkDrop 预设目录';
+
+  @override
+  String get milkdropPathRejected => 'MilkDrop 预设路径不受信任，未生效';
 
   @override
   String get androidModeRoot => 'Root';

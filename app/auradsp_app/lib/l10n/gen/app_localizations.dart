@@ -8152,8 +8152,26 @@ abstract class AppLocalizations {
   /// No description provided for @lpApoPolicyDropScopeHint.
   ///
   /// In zh, this message translates to:
-  /// **'只丢弃该指令自身作用域内的内容'**
+  /// **'只丢弃该指令自身作用域内的内容（Device 作用域整段丢弃；Include/Copy 仅跳过本行，后续照常导入）'**
   String get lpApoPolicyDropScopeHint;
+
+  /// No description provided for @lpApoClearConfirmTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'清空输入？'**
+  String get lpApoClearConfirmTitle;
+
+  /// No description provided for @lpApoClearConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前输入内容将被清空，无法撤销。'**
+  String get lpApoClearConfirmBody;
+
+  /// No description provided for @lpApoReplaceConfirmBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前输入内容将被所选文件替换，无法撤销。'**
+  String get lpApoReplaceConfirmBody;
 
   /// No description provided for @lpApoPolicyIgnoreHint.
   ///
@@ -8454,6 +8472,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'添加 MilkDrop 预设目录'**
   String get milkdropAddPresetDirectory;
+
+  /// No description provided for @milkdropPathRejected.
+  ///
+  /// In zh, this message translates to:
+  /// **'MilkDrop 预设路径不受信任，未生效'**
+  String get milkdropPathRejected;
 
   /// No description provided for @androidModeRoot.
   ///

@@ -4413,7 +4413,17 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpApoPolicyDropAfterHint => '最初の未対応命令からファイル末尾までを取り込みません';
 
   @override
-  String get lpApoPolicyDropScopeHint => 'その命令のスコープ内の内容だけを取り込みません';
+  String get lpApoPolicyDropScopeHint =>
+      'その命令のスコープ内の内容だけを取り込みません（Device スコープは全体を破棄、Include/Copy はその行だけをスキップし後続は通常どおり取り込みます）';
+
+  @override
+  String get lpApoClearConfirmTitle => '入力をクリアしますか？';
+
+  @override
+  String get lpApoClearConfirmBody => '現在の入力内容がクリアされます。元に戻せません。';
+
+  @override
+  String get lpApoReplaceConfirmBody => '現在の入力内容が選択したファイルで置き換えられます。元に戻せません。';
 
   @override
   String get lpApoPolicyIgnoreHint => '修飾詞を無視し、後続の行は通常どおり取り込みます';
@@ -4584,6 +4594,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get milkdropAddPresetDirectory => 'MilkDrop プリセットフォルダを追加';
+
+  @override
+  String get milkdropPathRejected => 'MilkDrop プリセットのパスは信頼できないため適用されませんでした';
 
   @override
   String get androidModeRoot => 'Root';

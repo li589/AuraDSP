@@ -55,10 +55,28 @@ bool pluginPathExists(String path) =>
 /// 自动恢复只接受绝对路径（拒绝相对路径/CWD 注入）。
 bool _isAbsolutePath(String path) {
   if (PlatformProfile.isWindows) {
+    // RV22-APP-13：UNC 正斜杠形态 //server/share 同为绝对路径，
+    // 只认反斜杠会误杀网络扫描根内的插件。
     return RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path) ||
-        path.startsWith(r'\\');
+        path.startsWith(r'\\') ||
+        path.startsWith('//');
   }
   return path.startsWith('/');
+}
+
+/// RV22-APP-13：自动恢复可信的插件形态白名单。文件只认插件扩展名
+/// （.vst3/.clap/.dll=VST2 Win/.so=VST2 Linux），目录只认 .vst3
+/// bundle——根内任意文件（如 readme/脚本）不得送 pluginSlotLoad。
+bool _hasPluginShape(String path, FileSystemEntityType resolvedType) {
+  final lower = path.replaceAll('\\', '/').toLowerCase();
+  if (resolvedType == FileSystemEntityType.directory) {
+    return lower.endsWith('.vst3');
+  }
+  if (resolvedType != FileSystemEntityType.file) return false;
+  return lower.endsWith('.vst3') ||
+      lower.endsWith('.clap') ||
+      lower.endsWith('.dll') ||
+      lower.endsWith('.so');
 }
 
 /// [path] 是否位于任一根目录内（词法判定，根缺失/未启用时也成立——
@@ -379,11 +397,21 @@ class PluginManager extends ChangeNotifier {
       };
       if (entity == null) return false;
       final target = await entity.resolveSymbolicLinks();
+      // RV22-APP-13：形态白名单按解析后真实路径判定（链接名伪装
+      // 扩展名不算数）；根目录本身不是插件（严格在根内、不得等于根）。
+      final resolvedType = FileSystemEntity.typeSync(target);
+      if (!_hasPluginShape(target, resolvedType)) return false;
       for (final root in _scanDirs) {
-        if (root.isEmpty) continue;
+        // 相对扫描根按 CWD 解析会让信任范围随启动目录漂移——
+        // 相对根不参与信任判定（失败关闭），不猜它指哪里。
+        if (root.isEmpty || !_isAbsolutePath(root)) continue;
         final dir = Directory(root);
         if (!await dir.exists()) continue;
         final rootReal = await dir.resolveSymbolicLinks();
+        if (PlatformProfile.pathKey(target) ==
+            PlatformProfile.pathKey(rootReal)) {
+          continue;
+        }
         if (_isInsideDir(rootReal, target)) return true;
       }
       return false;
