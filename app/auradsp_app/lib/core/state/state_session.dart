@@ -420,6 +420,7 @@ extension StateSession on AppModel {
       setInt(ParamId.deesserEnable, deesserOn ? 1 : 0);
       setFloat(ParamId.deesserFreq, deesserFreq);
       setFloat(ParamId.deesserAmount, deesserAmount);
+      setFloat(ParamId.deesserThreshold, deesserThreshold);
       setInt(ParamId.deesserChannels,
           mirrorInt(ParamId.deesserChannels, 0xFF));
       // 全参数动态EQ

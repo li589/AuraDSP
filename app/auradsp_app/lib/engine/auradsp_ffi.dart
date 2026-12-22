@@ -145,6 +145,7 @@ abstract final class ParamId {
   static const deesserEnable = 'deesser.enable';
   static const deesserFreq = 'deesser.freq';
   static const deesserAmount = 'deesser.amount';
+  static const deesserThreshold = 'deesser.threshold';
   static const deesserChannels = 'deesser.channels';
   // 全参数动态EQ（3 段 Low shelf / Mid bell / High shelf）
   static const dyneqEnable = 'dyneq.enable';

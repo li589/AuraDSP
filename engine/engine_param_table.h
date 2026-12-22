@@ -1968,6 +1968,7 @@ PARAM_INT("comp.channel_mask", comp_channels, 0, 255, hook_comp_channels),  /* d
     PARAM_BOOL("deesser.enable", deesser_enable, hook_deesser_enable),
     PARAM_FLOAT("deesser.freq", deesser_freq, 2000.0f, 10000.0f, nullptr),
     PARAM_FLOAT("deesser.amount", deesser_amount, 0.0f, 1.0f, nullptr),
+    PARAM_FLOAT("deesser.threshold", deesser_threshold, -48.0f, -6.0f, nullptr),
     PARAM_CUSTOM_SET_STANDARD_GET("deesser.channels", deesser_channels,
                                   ParamType::kInt32, set_deesser_channels),
     PARAM_BOOL("loudness.enable", loudness_enable, nullptr),

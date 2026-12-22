@@ -345,6 +345,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gateHintDeessAmount => '齿音压制强度。只衰减高频成分，低频人声不动。';
 
   @override
+  String get gateHintDeessThreshold => '齿音检波阈值（dBFS）。数值越低越容易触发，压制越明显。';
+
+  @override
   String get gateHintAutoGain => '实时补偿噪声门造成的整体电平下降，保持响度不塌。';
 
   @override
@@ -2815,6 +2818,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get deesserAmount => '压制强度';
+
+  @override
+  String get deesserThreshold => '阈值';
 
   @override
   String get stHaas => '差分环绕';

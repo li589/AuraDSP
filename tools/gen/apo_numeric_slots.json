@@ -418,6 +418,7 @@
     {"slot": 413, "id": "comp.band4.knee", "type": "float", "state": "active"},
     {"slot": 414, "id": "comp.band5.knee", "type": "float", "state": "active"},
     {"slot": 415, "id": "comp.band6.knee", "type": "float", "state": "active"},
-    {"slot": 416, "id": "comp.band7.knee", "type": "float", "state": "active"}
+    {"slot": 416, "id": "comp.band7.knee", "type": "float", "state": "active"},
+    {"slot": 417, "id": "deesser.threshold", "type": "float", "state": "active"}
   ]
 }

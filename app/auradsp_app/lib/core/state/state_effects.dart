@@ -1273,6 +1273,13 @@ extension StateEffects on AppModel {
     _notifyUi();
   }
 
+  void setDeesserThreshold(double v) {
+    if (!v.isFinite) return;
+    deesserThreshold = v.clamp(-48.0, -6.0);
+    setFloat(ParamId.deesserThreshold, deesserThreshold);
+    _notifyUi();
+  }
+
   /// 全参数动态EQ：总开关 + 包络时间 + 3 段 ×（开关/频率/Q/静态增益/动态量/阈值）。
   void setDyneqEnabled(bool on) {
     dyneqOn = on;

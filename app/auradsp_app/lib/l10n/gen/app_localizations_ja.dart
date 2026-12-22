@@ -355,6 +355,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gateHintDeessAmount => '歯擦音の抑圧量。高域のみを減衰し、低域の声は変えません。';
 
   @override
+  String get gateHintDeessThreshold =>
+      '歯擦音の検出しきい値（dBFS）。低いほど検出されやすく、抑圧が強くなります。';
+
+  @override
   String get gateHintAutoGain => 'ゲートによる全体レベルの低下をリアルタイムに補正します。';
 
   @override
@@ -2854,6 +2858,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get deesserAmount => '減衰量';
+
+  @override
+  String get deesserThreshold => '閾値';
 
   @override
   String get stHaas => '差分サラウンド';

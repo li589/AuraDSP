@@ -1399,6 +1399,7 @@ class AppModel extends ChangeNotifier {
   bool gateAutoGain = false;
   bool deesserOn = false;
   double deesserFreq = 6000, deesserAmount = 0.5;
+  double deesserThreshold = ParamDefaults.deesserThreshold;
 
   // 全参数动态EQ（3 段；默认全关）
   bool dyneqOn = false;

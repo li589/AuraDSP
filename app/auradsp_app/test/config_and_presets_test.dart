@@ -2094,6 +2094,7 @@ void main() {
       expect(m.deesserOn, isFalse);
       expect(m.deesserFreq, closeTo(6000.0, 1e-9));
       expect(m.deesserAmount, closeTo(0.5, 1e-9));
+      expect(m.deesserThreshold, closeTo(-26.0, 1e-9));
       expect(m.isStageEnabled('gate'), isFalse);
     });
 
@@ -2111,6 +2112,10 @@ void main() {
       expect(m.deesserFreq, closeTo(2000.0, 1e-9));
       m.setDeesserAmount(5);
       expect(m.deesserAmount, closeTo(1.0, 1e-9));
+      m.setDeesserThreshold(-100);
+      expect(m.deesserThreshold, closeTo(-48.0, 1e-9));
+      m.setDeesserThreshold(0);
+      expect(m.deesserThreshold, closeTo(-6.0, 1e-9));
     });
 
     test('toggleStage 翻转 gate', () {
@@ -2131,7 +2136,8 @@ void main() {
         ..setGateAutoGain(true)
         ..setDeesserEnabled(true)
         ..setDeesserFreq(7500)
-        ..setDeesserAmount(0.8);
+        ..setDeesserAmount(0.8)
+        ..setDeesserThreshold(-34.5);
       final snap = PresetLibrary.snapshot(src, name: '__gate__');
       final g = snap.params['gate'] as Map<String, dynamic>;
       expect(g['enable'], isTrue);
@@ -2140,6 +2146,7 @@ void main() {
       final d = snap.params['deesser'] as Map<String, dynamic>;
       expect(d['enable'], isTrue);
       expect((d['freq'] as num).toDouble(), closeTo(7500.0, 1e-9));
+      expect((d['threshold'] as num).toDouble(), closeTo(-34.5, 1e-9));
 
       final m = AppModel(testing: true);
       PresetLibrary.apply(
@@ -2155,6 +2162,7 @@ void main() {
       expect(m.deesserOn, isTrue);
       expect(m.deesserFreq, closeTo(7500.0, 1e-9));
       expect(m.deesserAmount, closeTo(0.8, 1e-9));
+      expect(m.deesserThreshold, closeTo(-34.5, 1e-9));
     });
   });
 

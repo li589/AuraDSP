@@ -54,6 +54,14 @@ void main() {
 
     expect(find.text('De-esser'), findsWidgets);
     expect(find.text('Sibilance band'), findsOneWidget);
+    final deesserCard = find.ancestor(
+      of: find.text('Sibilance band'),
+      matching: find.byType(SectionCard),
+    );
+    expect(
+      find.descendant(of: deesserCard, matching: find.text('Threshold')),
+      findsOneWidget,
+    );
     expect(find.text('Reduction'), findsOneWidget);
     // gate 卡的高级区不再出现 deesser 开关。
     final gateCard = find.ancestor(

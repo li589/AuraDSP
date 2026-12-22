@@ -760,6 +760,10 @@ extension StateCore on AppModel {
           deesserFreq = v;
           break;
         }
+        if (id == ParamId.deesserThreshold) {
+          deesserThreshold = v;
+          break;
+        }
         if (id == ParamId.loudnessEnable) {
           loudnessOn = v != 0;
           break;

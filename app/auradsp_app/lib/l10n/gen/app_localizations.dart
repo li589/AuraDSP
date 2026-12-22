@@ -715,6 +715,12 @@ abstract class AppLocalizations {
   /// **'齿音压制强度。只衰减高频成分，低频人声不动。'**
   String get gateHintDeessAmount;
 
+  /// No description provided for @gateHintDeessThreshold.
+  ///
+  /// In zh, this message translates to:
+  /// **'齿音检波阈值（dBFS）。数值越低越容易触发，压制越明显。'**
+  String get gateHintDeessThreshold;
+
   /// No description provided for @gateHintAutoGain.
   ///
   /// In zh, this message translates to:
@@ -5364,6 +5370,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'压制强度'**
   String get deesserAmount;
+
+  /// No description provided for @deesserThreshold.
+  ///
+  /// In zh, this message translates to:
+  /// **'阈值'**
+  String get deesserThreshold;
 
   /// No description provided for @stHaas.
   ///

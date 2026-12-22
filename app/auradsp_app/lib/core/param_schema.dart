@@ -1000,6 +1000,14 @@ abstract final class ParamRegistry {
     getter: (m) => m.deesserFreq,
     setter: (m, v) => m.setDeesserFreq(v),
   );
+  static final deesserThreshold = ParamSpec<double>(
+    id: 'deesser.threshold', section: 'deesser', key: 'threshold',
+    type: ParamType.float, defaultValue: ParamDefaults.deesserThreshold,
+    min: -48.0, max: -6.0, step: 0.1, unit: 'dB',
+    formatter: (v) => v.toStringAsFixed(1),
+    getter: (m) => m.deesserThreshold,
+    setter: (m, v) => m.setDeesserThreshold(v),
+  );
   static final deesserAmount = ParamSpec<double>(
     id: 'deesser.amount', section: 'deesser', key: 'amount',
     type: ParamType.float, defaultValue: 0.5,
@@ -2556,7 +2564,10 @@ abstract final class ParamRegistry {
     // 11. 齿音消除
     ParamSection(
       name: 'deesser',
-      specs: [deesserFreq, deesserAmount, deesserEnable, deesserChannels],
+      specs: [
+        deesserFreq, deesserThreshold, deesserAmount,
+        deesserEnable, deesserChannels,
+      ],
     ),
     // 12. 动态均衡
     ParamSection(

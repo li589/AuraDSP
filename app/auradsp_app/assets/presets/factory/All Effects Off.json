@@ -189,6 +189,7 @@
     "deesser": {
       "freq": 6000.0,
       "amount": 0.0,
+      "threshold": -26.0,
       "enable": false,
       "channels": 255
     },

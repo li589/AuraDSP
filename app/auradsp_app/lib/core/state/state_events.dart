@@ -1882,6 +1882,9 @@ void _onBackendStatus(Map raw) {
     if (raw['deesserAmount'] != null) {
       deesserAmount = (raw['deesserAmount'] as num).toDouble();
     }
+    if (raw['deesserThreshold'] != null) {
+      deesserThreshold = (raw['deesserThreshold'] as num).toDouble();
+    }
     if (raw['deesserChannels'] != null) {
       _paramValues['deesser.channels'] = raw['deesserChannels'] as int;
     }

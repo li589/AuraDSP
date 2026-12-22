@@ -200,7 +200,7 @@ def check_manifest_slot_mutations(generator):
                 json.dump(retired, f, ensure_ascii=False, indent=2)
             generator.MANIFEST = mpath
             params, capacity, allocated = generator.parse_numeric_params()
-            check(capacity == 480 and allocated == 417,
+            check(capacity == 480 and allocated == 418,
                   '退役夹具：容量/已分配槽不变')
             check(params[416][2] == 'retired'
                   and params[415][0] == 'comp.band6.knee',
@@ -208,10 +208,10 @@ def check_manifest_slot_mutations(generator):
             check(generator.layout(capacity) == baseline,
                   '退役夹具：字符串区/尾段偏移不变')
 
-            # (b) 追加 417：容量内新增不移动既有偏移。
+            # (b) 追加 418：容量内新增不移动既有偏移。
             added = copy.deepcopy(base_manifest)
             added['slots'].append({
-                'slot': 417, 'id': 'test.newparam', 'type': 'float',
+                'slot': 418, 'id': 'test.newparam', 'type': 'float',
                 'state': 'active',
             })
             apath = os.path.join(td, 'add.json')
@@ -225,10 +225,10 @@ def check_manifest_slot_mutations(generator):
             generator.PARAM_TABLE = tpath
             generator.MANIFEST = apath
             params, capacity2, allocated2 = generator.parse_numeric_params()
-            check(capacity2 == 480 and allocated2 == 418,
+            check(capacity2 == 480 and allocated2 == 419,
                   '新增夹具：容量不变、已分配 +1')
-            check(params[417][0] == 'test.newparam',
-                  '新增夹具：新槽落在预留位 417')
+            check(params[418][0] == 'test.newparam',
+                  '新增夹具：新槽落在预留位 418')
             check(generator.layout(capacity2) == baseline,
                   '新增夹具：既有字符串区/尾段偏移不变')
     finally:
@@ -326,6 +326,9 @@ def main():
     # R-G04-1 v8：exciter.even 追加为数值槽 344，存量 0..343 不动。
     check("'exciter.even': 344" in dart and '"exciter.even"' in c_h,
           'R-G04-1 激励器偶次谐波追加槽（exciter.even@344）')
+    check("'deesser.threshold': 417" in dart
+          and '"deesser.threshold"' in c_h,
+          'L-8 去齿音阈值追加槽（deesser.threshold@417，v22 容量内）')
     # P1a v9：comp.knee 追加为数值槽 345，存量 0..344 不动。
     check("'comp.knee': 345" in dart and '"comp.knee"' in c_h,
           'P1a 压缩软拐点追加槽（comp.knee@345）')

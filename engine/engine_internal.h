@@ -348,6 +348,8 @@ struct Params {
     std::atomic<int32_t>  deesser_enable{0};
     std::atomic<float>    deesser_freq{6000.0f};  /* Hz [2000,10000] */
     std::atomic<float>    deesser_amount{0.5f};   /* [0,1] */
+    /* 2026-12-22 L-8：齿音触发阈值 dBFS（默认 -26 ≈ 旧 0.05 线性阈值） */
+    std::atomic<float>    deesser_threshold{-26.0f}; /* dBFS [-48,-6] */
     /* 2026-12-18：独立声道掩码（[0,255]，默认全开；仅离散 MC 按掩码处理） */
     std::atomic<int32_t>  deesser_channels{(int32_t)kChMaskAll};
     /* 响度补偿（信号自适应等响度：静音段按简化 ISO226 补低+高） */

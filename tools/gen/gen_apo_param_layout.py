@@ -50,7 +50,7 @@ smoke_apo_param_layout 交叉断言）：
     v4=340 槽：channels.count 入块，追加末尾不移位；
     v6=342 槽：convolver.enable / ddc.enable 追加末尾不移位；
     v7=344 槽：comp.threshold / comp.ratio 追加末尾不移位；
-    v8..v21 逐版追加末尾不移位，当前 v21=417 槽——逐版明细见下方
+    v8..v22 逐版追加末尾不移位，当前 418 槽（deesser.threshold@417）——逐版明细见下方
     「v8（R-G04-1）… v21（RV18-TLS-06）」注释块，勿只读本段旧摘要）
   strings 区：各槽按上表顺序紧密排列
   映射大小：32768B（向上取整）。
@@ -168,6 +168,8 @@ def sha16(path):
 # 显式分配（append-only + retired 占位）；数值区按 APO_VALUES_CAPACITY 预留，
 # 字符串 valid 位基址固定为 capacity（不再随 numCount 移动）。本版是一次
 # 布局协议变更（偏移/位基址变化），存量槽号本身不变（0..416 保持原序）。
+# 2026-12-22（L-8）：deesser.threshold 追加为 slot 417；容量预留布局不变，
+# 版本保持 22——旧消费端按 capacity 表跳过未知槽，不误用错位数据。
 PARAMS_VERSION = 22
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}

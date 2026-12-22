@@ -373,6 +373,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sibilance reduction strength; only the high band is attenuated.';
 
   @override
+  String get gateHintDeessThreshold =>
+      'Sibilance detector threshold in dBFS. Lower values trigger more easily for stronger reduction.';
+
+  @override
   String get gateHintAutoGain =>
       'Compensates the level drop caused by gating in real time.';
 
@@ -2979,6 +2983,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deesserAmount => 'Reduction';
+
+  @override
+  String get deesserThreshold => 'Threshold';
 
   @override
   String get stHaas => 'Differential Surround';
