@@ -239,6 +239,16 @@ bool ApoEngineHost::OpenTelemetry() {
                sizeof(*tele_) - offsetof(ApoTelemetryBlock, enginePathHash));
         tele_->version = APO_TELEMETRY_VERSION;
     }
+    if (tele_->magic == APO_TELEMETRY_MAGIC &&
+        tele_->version > APO_TELEMETRY_VERSION) {
+        // [RV22 C-08] 降级打开新版块：清自身结构体之后字节并回盖自身
+        // 版本，读者按版本门控忽略尾行，不读上一代陈旧值。已部署的
+        // 旧 APO 无此代码，混装期只能靠换新 APO 消除（登记残余）。
+        if (sizeof(*tele_) < APO_TELEMETRY_BYTES)
+            memset((char*)tele_ + sizeof(*tele_), 0,
+                   APO_TELEMETRY_BYTES - sizeof(*tele_));
+        tele_->version = APO_TELEMETRY_VERSION;
+    }
     if (tele_->magic != APO_TELEMETRY_MAGIC) {
         // 首建（或旧块）：整块初始化。并发首建写同值，无害。
         memset(tele_, 0, sizeof(*tele_));
