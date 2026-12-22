@@ -614,6 +614,9 @@ extension StateEffects on AppModel {
   /// 的 HAL 实例）：profile 是引擎句柄内资源，不能只在进程生命周期上传一次。
   Future<void> restoreSavedHrtfProfile({bool force = false}) async {
     if (!force && _hrtfRestoreTried) return;
+    // pending 导入拥有下一次上传：restore 若此时推进全局代际，会让导入
+    // 的成功回执被陈旧判定丢弃并最终超时。等导入提交/失败后再恢复旧档。
+    if (_pendingHrtfImport != null) return;
     _hrtfRestoreTried = true;
     final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
     if (!file.existsSync()) return;
@@ -621,6 +624,14 @@ extension StateEffects on AppModel {
     // 时，本次恢复作废——不得把已清除的旧 profile 复活上传。
     final genAtStart = _hrtfUploadGen;
     try {
+      final size = await file.length();
+      if (size > HrtfProfile.maxSerializedBytes) {
+        throw const HrtfProfileException(
+          'HRIR 持久化文件过大',
+          code: 'fileTooLarge',
+        );
+      }
+      if (genAtStart != _hrtfUploadGen) return;
       final bytes = await file.readAsBytes();
       if (genAtStart != _hrtfUploadGen) return;
       final profile = HrtfProfile.fromBytes(bytes);

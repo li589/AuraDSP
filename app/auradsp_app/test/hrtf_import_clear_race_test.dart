@@ -56,4 +56,26 @@ void main() {
     expect(m.hrtfBusy, isFalse);
     if (file.existsSync()) file.deleteSync();
   });
+
+  test('pending 导入期间 restore 不得推进全局代际丢掉本次上传回执', () async {
+    final m = AppModel(testing: true);
+    addTearDown(() {
+      hrtfDirectoryLoaderForTesting = HrtfProfile.loadDirectory;
+      final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
+      if (file.existsSync()) file.deleteSync();
+      m.dispose();
+    });
+    final oldFile = File('${ConfigManager.baseDir}/hrtf_profile.bin');
+    oldFile.parent.createSync(recursive: true);
+    oldFile.writeAsBytesSync(_profile('Old Saved').toBytes());
+    hrtfDirectoryLoaderForTesting = (_) async => _profile('New');
+
+    await m.importHrtfDirectory('new-dir');
+    expect(m.hrtfBusy, isTrue);
+    await m.restoreSavedHrtfProfile(force: true);
+    // 若 restore 已抢占上传代际，gen=1 会被判陈旧；pending 永远等不到提交。
+    m.handleMessageForTesting({'evt': 'hrtfStatus', 'gen': 1, 'count': 1});
+    expect(m.hrtfPath, 'new-dir');
+    expect(m.hrtfCount, 1);
+  });
 }
