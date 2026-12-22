@@ -2289,6 +2289,8 @@ class AppModel extends ChangeNotifier {
 
   /// 正在探测中的组件（UI 据此显示进度并禁用重复点击）。
   final Set<String> _probing = {};
+  /// 每组件延迟探针代际：参数/文件资源变化时递增，迟到结果按代际丢弃。
+  final Map<String, int> _latencyEpoch = {};
 
   /// APP-12（2026-12-21）：延迟探针串行队列（见 state_events.dart 的
   /// refreshComponentLatency / _drainLatencyProbeQueue）。
@@ -2424,10 +2426,14 @@ class AppModel extends ChangeNotifier {
 
   /// 采样率/延迟相关配置变化后丢弃实测值，迫使下一次 UI 自动探针重测。
   void invalidateMeasuredLatency(String compId) {
+    _latencyEpoch[compId] = (_latencyEpoch[compId] ?? 0) + 1;
     if (_measuredLatencyMs.remove(compId) != null) _notifyUi();
   }
 
   void invalidateAllMeasuredLatencies() {
+    for (final k in _latencyEpoch.keys.toList()) {
+      _latencyEpoch[k] = _latencyEpoch[k]! + 1;
+    }
     if (_measuredLatencyMs.isEmpty) return;
     _measuredLatencyMs.clear();
     _notifyUi();

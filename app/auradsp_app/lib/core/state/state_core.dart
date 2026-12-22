@@ -200,6 +200,7 @@ extension StateCore on AppModel {
     if (comps == null) return false;
     var changed = false;
     for (final c in comps) {
+      _latencyEpoch[c] = (_latencyEpoch[c] ?? 0) + 1;
       if (_measuredLatencyMs.remove(c) != null) changed = true;
     }
     return changed;

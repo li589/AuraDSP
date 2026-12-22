@@ -12,6 +12,9 @@ part of '../state.dart';
 /// 无外部调用者。
 const int _kEventDedupWindowMs = 5000;
 
+/// 测试 seam：延迟探针的真实隔离进程执行器；生产路径为 null（走 Isolate.run）。
+Future<Map<String, int>> Function()? latencyProbeExecutorForTesting;
+
 extension StateEvents on AppModel {
   /// 旧 isolate/旧 source 的回执不得覆盖当前源。缺 id 的事件来自旧
   /// isolate 或既有测试夹具，保持兼容；带 id 的事件严格匹配。
@@ -151,7 +154,7 @@ extension StateEvents on AppModel {
     }
   }
 
-  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+/// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
   void _onMiscEvent(Map raw) {
     switch (raw['evt'] as String) {
       case 'arbmag':
@@ -2304,6 +2307,8 @@ void _onBackendStatus(Map raw) {
       return true;
     }
 
+    _latencyEpoch.putIfAbsent(compId, () => 0);
+    final epoch = _latencyEpoch[compId]!;
     _probing.add(compId);
     _latencyRefreshTicks[compId] = DateTime.now().millisecondsSinceEpoch;
     _notifyUi();
@@ -2331,56 +2336,68 @@ void _onBackendStatus(Map raw) {
     final probeBinaural = spatialBinauralActive;
 
     try {
-      final result = await Isolate.run(() {
-        final l = AuraDspLib.load(enginePath);
-        int probeOne(String name) {
-          final out = malloc<Uint32>();
-          final compPtr = name.toNativeUtf8();
-          try {
-            out.value = 0;
-            final p = res.isEmpty ? nullptr : res.toNativeUtf8();
-            try {
-              final rc = l.probeComponentTopology(
-                compPtr,
-                p,
-                probeArg,
-                rate,
-                probeChannels,
-                probeMode,
-                probeBinaural ? 1 : 0,
-                out,
-              );
-              return rc == 0 ? out.value.toInt() : -1;
-            } finally {
-              if (p != nullptr) malloc.free(p);
-            }
-          } finally {
-            malloc.free(out);
-            malloc.free(compPtr);
-          }
-        }
+      final future = latencyProbeExecutorForTesting != null
+          ? latencyProbeExecutorForTesting!()
+          : Isolate.run(() {
+              final l = AuraDspLib.load(enginePath);
+              int probeOne(String name) {
+                final out = malloc<Uint32>();
+                final compPtr = name.toNativeUtf8();
+                try {
+                  out.value = 0;
+                  final p = res.isEmpty ? nullptr : res.toNativeUtf8();
+                  try {
+                    final rc = l.probeComponentTopology(
+                      compPtr,
+                      p,
+                      probeArg,
+                      rate,
+                      probeChannels,
+                      probeMode,
+                      probeBinaural ? 1 : 0,
+                      out,
+                    );
+                    return rc == 0 ? out.value.toInt() : -1;
+                  } finally {
+                    if (p != nullptr) malloc.free(p);
+                  }
+                } finally {
+                  malloc.free(out);
+                  malloc.free(compPtr);
+                }
+              }
 
-        // 单名直测；别名列表逐段求和（任一段失败即整体失败，不拼凑数字）。
-        if (alias == null) {
-          final s = probeOne(compId);
-          return {'rc': s < 0 ? -1 : 0, 'samples': s < 0 ? 0 : s};
-        }
-        var total = 0;
-        for (final name in alias) {
-          final s = probeOne(name);
-          if (s < 0) return {'rc': -1, 'samples': 0};
-          total += s;
-        }
-        return {'rc': 0, 'samples': total};
-      });
+              // 单名直测；别名列表逐段求和（任一段失败即整体失败，不拼凑数字）。
+              if (alias == null) {
+                final s = probeOne(compId);
+                return {'rc': s < 0 ? -1 : 0, 'samples': s < 0 ? 0 : s};
+              }
+              var total = 0;
+              for (final name in alias) {
+                final s = probeOne(name);
+                if (s < 0) return {'rc': -1, 'samples': 0};
+                total += s;
+              }
+              return {'rc': 0, 'samples': total};
+            });
+      final result = await future;
       final rc = result['rc'] as int;
       final samples = result['samples'] as int;
+      if (_latencyEpoch[compId] != epoch) {
+        // 探针在飞期间参数/资源代际已变化：丢弃旧测量并让队列重测新设置。
+        _probing.remove(compId);
+        return false;
+      }
       _onComponentLatencyResult(compId, rc, samples);
       // rc!=0 或采样率未知（deviceRate<=0 时结果被丢弃）都算失败：重排重试。
       return rc == 0 && deviceRate > 0;
     } catch (e, st) {
       swallow(e, st);
-      _onComponentLatencyResult(compId, -2, 0);
+      if (_latencyEpoch[compId] == epoch) {
+        _onComponentLatencyResult(compId, -2, 0);
+      } else {
+        _probing.remove(compId);
+      }
       return false;
     }
   }
