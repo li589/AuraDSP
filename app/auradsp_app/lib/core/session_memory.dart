@@ -231,14 +231,18 @@ abstract final class SessionMemory {
       return false;
     }
     try {
-      if (session['activePresetName'] is String) {
-        m.activePresetName = session['activePresetName'] as String;
-      }
+      // RV22-APP-18：名字缺失/为空时阵营与 partial 不采纳——半残
+      // 身份（无名 + bool 阵营）继续持久化只会让高亮/删除判读错位。
+      final storedName = session['activePresetName'];
+      final hasPresetName = storedName is String && storedName.isNotEmpty;
+      m.activePresetName = hasPresetName ? storedName : null;
       // 阵营（APP2-24 残余）：旧会话没有这个字段 → 保持未知，面板退回只按
       // 名字高亮。
       final storedFactory = session['activePresetIsFactory'];
-      m.activePresetIsFactory = storedFactory is bool ? storedFactory : null;
-      final storedPartial = session['presetPartial'] is bool &&
+      m.activePresetIsFactory =
+          hasPresetName && storedFactory is bool ? storedFactory : null;
+      final storedPartial = hasPresetName &&
+          session['presetPartial'] is bool &&
           session['presetPartial'] as bool;
       if (session['channelsMode'] is num) {
         // clamp 同 state_core 镜像路径：历史 UI 的非法 2（"7.1"）不得复苏

@@ -189,4 +189,33 @@ void main() {
     expect(impostorOut.path, '${transit.path}/$realHash.wav');
     expect(File(impostorOut.path!).readAsBytesSync(), [8, 8, 8, 8]);
   });
+
+  test('RV22-APP-14 symlink 源解析后中转；未知扩展名结构化拒绝', () {
+    final temp = Directory.systemTemp.createTempSync('auradsp_effect_link_');
+    addTearDown(() {
+      try {
+        temp.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final transit = Directory('${temp.path}/transit');
+    final real = File('${temp.path}/real.wav')..writeAsBytesSync([1, 2, 3]);
+    final link = Link('${temp.path}/link.wav')..createSync(real.path);
+    expect(ApoTransit.sourceStamp(link.path), isNotNull,
+        reason: 'symlink 源必须有身份戳');
+    final out = ApoTransit.transitFileEffect(
+      link.path,
+      rootOverride: transit.path,
+    );
+    expect(out.path, isNotNull, reason: '链接路径下的 IR 在 APO 模式不得失效');
+    expect(File(out.path!).readAsBytesSync(), [1, 2, 3]);
+
+    final aiff = File('${temp.path}/ir.aiff')..writeAsBytesSync([1, 2, 3]);
+    final rejected = ApoTransit.transitFileEffect(
+      aiff.path,
+      rootOverride: transit.path,
+    );
+    expect(rejected.path, isNull);
+    expect(rejected.errorMessage, contains('unsupported file extension'),
+        reason: '未知扩展名不得剥除后假装成功');
+  });
 }

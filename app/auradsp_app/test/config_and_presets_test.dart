@@ -525,6 +525,46 @@ void main() {
       }
     });
 
+    test('RV22-APP-18 同名第三方 JSON 不被删/覆盖，空 params 预设可见可删',
+        () {
+      final dir = Directory(PresetLibrary.userDir)
+        ..createSync(recursive: true);
+      final sep = Platform.pathSeparator;
+      // 第三方文件：同名 + 任意 params，无 schemaVersion、无已知节名。
+      final third = File('${dir.path}${sep}RV22_third.json');
+      third.writeAsStringSync(
+          '{"name":"RV22 Shared","params":{"whatever":{"x":1}}}');
+      // 存量空 params 预设：带 schemaVersion。
+      final empty = File('${dir.path}${sep}RV22_empty.json');
+      empty.writeAsStringSync('{"schemaVersion":4,"name":"RV22 Empty",'
+          '"createdAt":"2026-12-22T00:00:00.000","parameters":{}}');
+      try {
+        final shared = AuraPreset(
+          name: 'RV22 Shared',
+          createdAt: DateTime.now().toIso8601String(),
+          params: const {},
+        );
+        expect(PresetLibrary.deletePreset(shared), isFalse,
+            reason: '第三方同名 JSON 不是预设，不得被 delete 全删');
+        expect(third.existsSync(), isTrue);
+
+        final all = PresetLibrary.listAll();
+        final foundEmpty =
+            all.where((p) => p.name == 'RV22 Empty').toList();
+        expect(foundEmpty, hasLength(1),
+            reason: '空 params 存量预设必须可见');
+        expect(PresetLibrary.deletePreset(foundEmpty.first), isTrue,
+            reason: '空 params 预设必须可删');
+        expect(empty.existsSync(), isFalse);
+      } finally {
+        for (final f in [third, empty]) {
+          try {
+            if (f.existsSync()) f.deleteSync();
+          } catch (_) {}
+        }
+      }
+    });
+
     test('Factory presets cannot be deleted', () {
       final factoryPresets =
           PresetLibrary.listAll().where((p) => p.isFactory).toList();
@@ -677,6 +717,24 @@ void main() {
         try {
           dir.deleteSync(recursive: true);
         } catch (_) {}
+      }
+    });
+
+    test('RV22-APP-18 名字缺失/为空时阵营与 partial 不采纳', () {
+      for (final name in <Object?>[null, '']) {
+        final m = AppModel(testing: true);
+        addTearDown(m.dispose);
+        final ok = SessionMemory.restoreMemoryImage(m, {
+          'version': SessionMemory.schemaVersion,
+          'activePresetName': name,
+          'activePresetIsFactory': true,
+          'presetPartial': true,
+        });
+        expect(ok, isTrue);
+        expect(m.activePresetName, isNull, reason: 'name=$name');
+        expect(m.activePresetIsFactory, isNull,
+            reason: '无名时阵营不得采纳（name=$name）');
+        expect(m.presetPartiallyApplied, isFalse);
       }
     });
 

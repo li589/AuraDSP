@@ -249,12 +249,21 @@ abstract final class PresetLibrary {
     return out;
   }
 
-  /// 预设形态判定：顶层 `name` 为非空字符串，且 `parameters` / `params` 为
-  /// 非空对象。[listAll] 的根目录扫描与 [_userPresetFiles] 共用同一口径。
+  /// 预设形态判定（RV22-APP-18 收紧）：顶层 `name` 为非空字符串、
+  /// `parameters` / `params` 为对象（空对象也算——存量空 params 预设
+  /// 必须能被 list/delete/save 看见），且带整数 `schemaVersion` 或
+  /// params 含已知节名。同名第三方 JSON 只带 name+任意 params 不再
+  /// 被 delete 全删 / save 覆盖。[listAll] 根目录扫描与
+  /// [_userPresetFiles] 共用同一口径。
   static bool _isPresetShaped(Map<String, dynamic> json) {
     final name = json['name'];
     final params = json['parameters'] ?? json['params'];
-    return name is String && name.isNotEmpty && params is Map && params.isNotEmpty;
+    if (name is! String || name.isEmpty || params is! Map) return false;
+    if (_parseIntegralVersion(json['schemaVersion']) != null) return true;
+    final knownSections = {
+      for (final s in ParamRegistry.sections) s.name,
+    };
+    return params.keys.any(knownSections.contains);
   }
 
   static File? _findUserPresetFile(String name) {

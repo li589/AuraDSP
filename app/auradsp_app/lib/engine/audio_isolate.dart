@@ -73,7 +73,9 @@ Map<String, double> readEngineComponentLatencies(
       final idPtr = id.toNativeUtf8();
       try {
         if (lib.getComponentLatencyMs(handle, idPtr, out) == 0) {
-          result[id] = out.value;
+          // RV22-APP-17：NaN/负值不入表（合并侧同过滤，双守）。
+          final v = out.value;
+          if (v.isFinite && v >= 0) result[id] = v;
         }
       } finally {
         malloc.free(idPtr);
