@@ -102,7 +102,7 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 - **RV18-APP-19** comp 输出增益与自动补偿拆开且不在卡末：`comp_card.dart:138-141,164-172`，与 M-23 同类新违例。建议合并 OutputGainFrame 置卡末或登记例外。
 - **RV18-APP-20** 声场图标题无截断、矩阵文案矛盾：`spatial_stage_view.dart:147-158,270-282,420-422`，title 无 maxWidth 被裁；矩阵写 FL/FR only 与卡提示不一致；C 源染环绕色。 **【2026-12-21 复核已完成 · 批 E8 标题 maxWidth/ellipsis、矩阵文案对齐、C 源独立色】**
 - **RV18-APP-21** 头部端口外部变更覆盖正在编辑内容：`spatial_card.dart:409-421`，didUpdateWidget 无条件写 controller 不查焦点，无效输入失焦静默回滚。建议聚焦跳过同步、无效给提示。 **【2026-12-21 复核已完成 · 批 E10 聚焦时跳过端口同步 + 无效输入提示】**
-- **RV18-APP-22** HRIR 解析残余：`hrtf_profile.dart:68,83-86,143-151,272-290`，symlink 逃逸、manifest 全量读无上限、name 类型裸 TypeError、右声道更长静默截断、零帧接受、rate/NaN 不校验。建议逐项封口。 **【2026-12-21 复核已完成 · 批 D12 symlink/根内校验、NaN/采样率/name 兜底】**
+- **RV18-APP-22** HRIR 解析残余：`hrtf_profile.dart:68,83-86,143-151,272-290`，symlink 逃逸、manifest 全量读无上限、name 类型裸 TypeError、右声道更长静默截断、零帧接受、rate/NaN 不校验。建议逐项封口。 **【2026-12-21 复核已完成 · 批 D12 symlink/根内校验、NaN/采样率/name 兜底】** **【2026-12-22 补充复核：目录导入已封口；`hrtf_profile.bin` restore 仍整文件读，计划见《APP中优先级修复计划-2026-12-22》】**
 - **RV18-APP-23** 关闭 autoRestore 后会话仍被 autosave/dispose 写回：`state_session.dart:181-219,716-730`、`state.dart:2508-2517`，clear 形同虚设。建议统一 gate 或改文案口径。
 - **RV18-APP-24** ResourceLibrary fallback 全候选目录当只读源扫描：`resource_library.dart:409-428`、`resource_locator.dart:21-68`，同物理目录重复条目、用户目录被锁。建议只取首个未登记候选、canonical 去重。
 - **RV18-APP-25** 预设身份扫描可误删/覆盖非预设 JSON：`presets.dart:234-248,454-475`，只按顶层 name 匹配，delete 删全部匹配、save 覆盖第一个。建议要求 preset 形态/schema。 **【2026-12-21 复核已完成 · 批 D9 预设形态判定（name + 非空 params）】**
