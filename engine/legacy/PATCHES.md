@@ -2377,9 +2377,11 @@ processfftCompdB 读数入口。恒定衰减下轨迹与旧写法逐值一致。
 **动机**：旧实现是无界 RT 自旋且全局不随实例复位：测试异常退出 / 同进程重建引擎
 后门残留 1，音频线程永久停摆，且全局变量不随实例复位。
 
-**内容**：自旋改为 `aura_*_test_gate_wait()`：合法计数 + `pause`，上界
-`1 << 28` 次；超时视为卡死，清门放行（自愈而非停摆），协议（entered 置 1）不变；
-`JamesDSPInit` 与 `MultimodalEqualizerConstructor` 入口清零两枚全局门。
+**内容**：自旋改为 `aura_*_test_gate_wait()`：volatile 写自旋，上界
+`1 << 25` 次（约数十 ms 量级，非旧文「pause 约数秒」，RV22 B-11 订正）；
+超时视为卡死，清门放行（自愈而非停摆），协议（entered 置 1）不变；
+`JamesDSPInit` 与 `MultimodalEqualizerConstructor` 入口在无实例在途
+（entered=0）时清零两枚全局门，在途时不清（不放行另一实例的竞态协议）。
 
 
 ## P-111 链顺序三缓冲注释与孤儿类型注记（2026-12-21，L-6）
@@ -2496,3 +2498,15 @@ inFlight==0 且 pc 已是新值，整块在拷贝期间跑完后 pc 不变、inF
 `fcLen==0` 触发，生产可达）时回退 `idx*spectralRate/32` 与 `DREmultUniform`
 线性网格同式，不改公式；`dsp_boundary_test` 新增 187.5 Hz 缩放与真实
 `fcLen==0` 触发用例。本号仅登记「验证保留」结论与注释标记。
+
+## P-120 自动增益 RMS 非有限防护（2026-12-22，RV22 A-08）
+
+**位置**：`jdsp/jdspController.c` stage_rms / stage_apply_fx_gain。
+非有限样本跳过平方累加；fxAGIn/Out/Comp 非有限时清零/复位 1 自愈，
+不再永久毒化。MC 路径同口径在 engine_chain.cpp（非 legacy）。
+
+## P-121 CompressorCommit 范围钳制（2026-12-22，RV22 B-14）
+
+**位置**：`jdsp/Effects/dynamic.c` CompressorCommit。
+P-109 只查有限性；ratio<1 直达增益律 k=1-1/ratio 除零/反向放大。
+宏参数与逐段 threshold 钳 [-60,0]、ratio 钳 [1,20]，与参数层对齐。

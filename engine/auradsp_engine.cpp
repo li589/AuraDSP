@@ -647,9 +647,6 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             mcVizTap = true;
         } else {
             const int mode = h->p.channels_mode.load(std::memory_order_relaxed);
-            const int layout =
-                h->p.channels_layout.load(std::memory_order_relaxed);
-            /* 5.1.2 天空声道已移除，只支持 legacy 7.1 布局 */
             /* [L-9 2026-12-22 / BUG-S02 Phase 0] 真多声道源即使 UI 选了
              * 矩阵模式，也走离散链；矩阵只留给 FL/FR 立体声内容上混。
              * 判定为流级粘滞：本流首块一旦检出 FL/FR 之外声道有活动，
@@ -660,7 +657,16 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             if (!routeDiscrete) {
                 if (h->mx_true_mc_latched.load(std::memory_order_relaxed) != 0) {
                     routeDiscrete = true;
-                } else if (mx_has_true_multichannel(h->mx_scratch, frames, ch)) {
+                } else if ([&] {
+                               /* [RV22 A-06] 判定读增益前逐声道峰值
+                                * pk_in_ch（源内容口径），不读已乘
+                                * master/balance 的 mx_scratch——阈值
+                                * 不随用户增益漂移。阈值同
+                                * mx_has_true_multichannel 的 1e-4。 */
+                               for (int c = 2; c < ch && c < AURADSP_CH_MAX; ++c)
+                                   if (pk_in_ch[c] > 1e-4f) return true;
+                               return false;
+                           }()) {
                     h->mx_true_mc_latched.store(1, std::memory_order_relaxed);
                     /* 粘滞翻转可能改变混响归属与 comp 消费路径率：
                      * 交控制安全入口（get/set_param、延迟查询、viz_read）

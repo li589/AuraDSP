@@ -2457,8 +2457,10 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 			CompressorApplyCurve(cm, tableFs);
 		/* [PATCHED-AuraDSP P-069] 八个影子槽接收同一组宏参数；不进入
 		 * initWillRun，调阈值/比率不重建 OLA、检波器或滤波器状态。 */
-		cm->thresholdDb = thresholdDb;
-		cm->ratio = ratio;
+		/* [PATCHED-AuraDSP P-121] 范围钳制与参数层对齐：ratio<1 直达
+		 * 增益律 k=1-1/ratio 除零/反向放大，threshold 超域同钳。 */
+		cm->thresholdDb = thresholdDb < -60.0f ? -60.0f : (thresholdDb > 0.0f ? 0.0f : thresholdDb);
+		cm->ratio = ratio < 1.0f ? 1.0f : (ratio > 20.0f ? 20.0f : ratio);
 		cm->kneeDb = kneeDb > 0.0f ? kneeDb : 0.0f;
 		cm->mix = mix < 0.0f ? 0.0f : (mix > 1.0f ? 1.0f : mix);
 		cm->scHpf = scHpfHz < 0.0f ? 0.0f : (scHpfHz > 1000.0f ? 1000.0f : scHpfHz);
@@ -2488,6 +2490,11 @@ int CompressorCommit(JamesDSPLib *jdsp, float tableFs, int granularity,
 			if (!isfinite(bp.kneeDb)) bp.kneeDb = kneeDb;
 			if (!isfinite(bp.attackT)) bp.attackT = attackT;
 			if (!isfinite(bp.releaseT)) bp.releaseT = releaseT;
+			/* [PATCHED-AuraDSP P-121] 逐段同钳。 */
+			if (bp.thresholdDb < -60.0f) bp.thresholdDb = -60.0f;
+			if (bp.thresholdDb > 0.0f) bp.thresholdDb = 0.0f;
+			if (bp.ratio < 1.0f) bp.ratio = 1.0f;
+			if (bp.ratio > 20.0f) bp.ratio = 20.0f;
 			bp.attackFac = comp_time_fac(bp.attackT, bandRate);
 			bp.releaseFac = comp_time_fac(bp.releaseT, bandRate);
 			/* [PATCHED-AuraDSP P-114] solo 只对 enabled 段有意义：disabled 段上残留 solo 不能

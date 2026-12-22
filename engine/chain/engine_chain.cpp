@@ -112,7 +112,7 @@ double component_latency_ms(auradsp_handle h, const char* comp) {
     }
     if (strcmp(comp, "comp") == 0) {
         if (!h->p.comp_enable.load(std::memory_order_relaxed)) return 0.0;
-        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const int lat_ch = h->pending_channels.load(std::memory_order_relaxed); /* [RV22 A-10] 与路径判读同 pending 口径 */
         const uint32_t cmask =
             (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
         if (c.mc_independent &&
@@ -169,7 +169,7 @@ double component_latency_ms(auradsp_handle h, const char* comp) {
         if (!h->p.tube_enable.load(std::memory_order_relaxed) ||
             !h->p.tube_oversample.load(std::memory_order_relaxed) ||
             h->p.tube_mix.load(std::memory_order_relaxed) <= 0.0f) return 0.0;
-        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const int lat_ch = h->pending_channels.load(std::memory_order_relaxed); /* [RV22 A-10] 与路径判读同 pending 口径 */
         const uint32_t tmask =
             (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
         if (lat_ch > 0 && lat_ch <= 8 &&
@@ -249,7 +249,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     if (h->p.comp_enable.load(std::memory_order_relaxed)) {
         /* 离散 MC 的 comp_process_mc 只处理掩码命中的声道；掩码为 0
          * （或只含当前声道数之外的位）时整级直通，不产生 latency。 */
-        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const int lat_ch = h->pending_channels.load(std::memory_order_relaxed); /* [RV22 A-10] 与路径判读同 pending 口径 */
         const uint32_t cmask =
             (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
         const bool comp_selected =
@@ -332,7 +332,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         h->p.tube_enable.load(std::memory_order_relaxed) &&
         h->p.tube_oversample.load(std::memory_order_relaxed) &&
         h->p.tube_mix.load(std::memory_order_relaxed) > 0.0f) {
-        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const int lat_ch = h->pending_channels.load(std::memory_order_relaxed); /* [RV22 A-10] 与路径判读同 pending 口径 */
         const uint32_t tmask =
             (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
         if (lat_ch > 0 && lat_ch <= 8 &&
@@ -1508,7 +1508,7 @@ static double mc_comp_selected_rms(const float* dst, int frames, int ch,
         selected++;
         for (int i = 0; i < frames; ++i) {
             const double v = dst[i * ch + c];
-            acc += v * v;
+            if (std::isfinite(v)) acc += v * v; /* [RV22 A-08] NaN 不毒化 AG */
         }
     }
     return selected > 0 ? sqrt(acc / ((double)selected * frames)) : 0.0;
@@ -1522,7 +1522,10 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
         const int mode = h->p.comp_mode.load(std::memory_order_relaxed);
         const uint32_t mask = (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
         float* scratch = h->shelf_scratch;
-        const double rin = mc_comp_selected_rms(dst, frames, ch, mask);
+        /* [RV22 A-08] autogain 关时不全扫 rin。 */
+        const double rin = (h->jdsp.fxAutoGain[1] && mask != 0)
+                               ? mc_comp_selected_rms(dst, frames, ch, mask)
+                               : 0.0;
         if (mode == 0) {
             for (int c = 0; c < ch; ++c) {
                 if (mask & (1u << c)) {
@@ -1569,6 +1572,10 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
          * 这里按选中声道的块 RMS 复刻同一自动增益状态机。 */
         float g = h->jdsp.fxOutGain[1];
         if (h->jdsp.fxAutoGain[1] && mask != 0) {
+            /* [RV22 A-08] 存量毒化自愈：非有限状态清零重学。 */
+            if (!std::isfinite(h->jdsp.fxAGIn[1])) h->jdsp.fxAGIn[1] = 0.0f;
+            if (!std::isfinite(h->jdsp.fxAGOut[1])) h->jdsp.fxAGOut[1] = 0.0f;
+            if (!std::isfinite(h->jdsp.fxAGComp[1])) h->jdsp.fxAGComp[1] = 1.0f;
             const double rout = mc_comp_selected_rms(dst, frames, ch, mask);
             h->jdsp.fxAGIn[1] =
                 (float)(h->jdsp.fxAGIn[1] + (rin - h->jdsp.fxAGIn[1]) * 0.05);
@@ -1748,6 +1755,11 @@ bool mx_downmix(auradsp_handle h, const float* in, float* stereo,
         if (ly.sr >= 0) r += sp[ly.sr] * kMxSqrtHalf;
         if (ly.bl >= 0) l += sp[ly.bl] * kMxSqrtHalf;
         if (ly.br >= 0) r += sp[ly.br] * kMxSqrtHalf;
+        if (ly.bc >= 0) { /* [RV22 B-10] 6.1 BC 折入，与 channel_map 同口径 */
+            const float bc = sp[ly.bc] * kMxSqrtHalf;
+            l += bc;
+            r += bc;
+        }
 
         stereo[i * 2]     = l;
         stereo[i * 2 + 1] = r;
@@ -1860,6 +1872,9 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         if (ly.br >= 0) {
             const bool emit = !gated || fill[ly.br];
             dp[ly.br] = emit ? -side : 0.0f;
+        }
+        if (ly.bc >= 0) { /* [RV22 B-10] BC 必写出，不留宿主缓冲残留 */
+            dp[ly.bc] = (l + r) * 0.5f * kMxSqrtHalf;
         }
     }
 }
@@ -1997,17 +2012,21 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
      * 联动模式直接进联动目标；独立增益模式下中置 = 0.7071*(gL*|L|+gR*|R|)，
      * 超门限时两路同乘一个补偿增益。只在本块确实回填中置时启用
      * （mx_center_will_refill），立体声内容走矩阵不因此多压。 */
+    /* [RV22 A-07] 单侧掩码时中置仍含未限幅侧，同样须检波：
+     * 任一前置入掩码即启用，未选侧按 g=1 计入上界（独立模式
+     * 只能压已选侧补偿，未选侧单独超限时压不动，属已知边界）。 */
     const bool center_follows =
-        upmix_follows && max_c == 2 && (mask & 3u) == 3u;
+        upmix_follows && max_c == 2 && (mask & 3u) != 0u;
 
     for (int i = 0; i < frames; ++i) {
         float step_targets[kMxMaxChannels];
+        for (int c = 0; c < kMxMaxChannels; ++c) step_targets[c] = 1.0f;
         float step_peaks[kMxMaxChannels] = {};
         float linked_target = 1.0f;
 
         // 第一遍：选定声道真峰检波 (4x ISP)
         for (int c = 0; c < max_c; ++c) {
-            if (!(mask & (1u << c))) continue;
+            if (!(mask & (1u << c)) && !(center_follows && c < 2)) continue;
             float s = io[i * ch + c];
             float s_next = (i + 1 < frames) ? io[(i + 1) * ch + c] : s;
             float p = auradsp::cubic_hermite_true_peak(
@@ -2020,9 +2039,11 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
             h->mc_limiter_prev[c][1] = s;
 
             float g = (p > threshold && p > 1e-9f) ? (threshold / p) : 1.0f;
-            step_targets[c] = g;
+            if (mask & (1u << c)) {
+                step_targets[c] = g;
+                if (g < linked_target) linked_target = g;
+            }
             step_peaks[c] = p;
-            if (g < linked_target) linked_target = g;
         }
 
         if (center_follows) {
@@ -2036,8 +2057,8 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                     (step_targets[0] * step_peaks[0] + step_targets[1] * step_peaks[1]);
                 if (after > threshold && after > 1e-9f) {
                     const float extra = threshold / after;
-                    step_targets[0] *= extra;
-                    step_targets[1] *= extra;
+                    if (mask & 1u) step_targets[0] *= extra;
+                    if (mask & 2u) step_targets[1] *= extra;
                 }
             }
         }

@@ -1001,8 +1001,10 @@ std::atomic<uint64_t> hrtf_active_meta{0};
 /* ENG-19：控制线程**首次观察到** inflight 非 0 的时刻（单调 ms，0 = 未在
  * 观察）。inflight 由 RT 块首或控制侧同步 drain 认领、拷贝完即清（有界
  * 工作量）；此前若认领方异常退出，标志永远为 1，二次导入恒 E_STATE、只能
- * 销毁重建。控制侧连续观察到它非 0 超过 kHrtfInflightStuckMs 即强制归零
- * 并留痕。RT 路径不读不写（铁律：不取时间）。 */
+ * 销毁重建。控制侧连续观察到它非 0 超过 kHrtfInflightStuckMs 只留痕
+ * 诊断、继续拒绝（不强制归零：无法证明拷贝者已退出，撤销所有权会与
+ * RT 拷贝竞争同一 staging；恢复路径为 destroy 重建）。RT 路径不读
+ * 不写（铁律：不取时间）。[RV22 B-13 注释与实现对齐] */
 std::atomic<uint64_t> hrtf_inflight_since_ms{0};
 static constexpr uint64_t kHrtfInflightStuckMs = 5000;
     int    spat_hist_pos = 0;

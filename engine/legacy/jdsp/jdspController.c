@@ -24,7 +24,7 @@ volatile long auraChainTestGate = 0;
 volatile long auraChainTestGateEntered = 0;
 /* [PATCHED-AuraDSP P-110 2026-12-21] L-5：测试门有界自旋。旧实现是无界
  * RT 自旋且全局不随实例复位：测试异常退出 / 同进程重建引擎后门残留 1，
- * 音频线程永久停摆。现在至多自旋 kAuraTestGateMaxSpins 次（pause 约数秒，
+ * 音频线程永久停摆。现在至多自旋 kAuraTestGateMaxSpins 次（volatile 写自旋，约数十 ms 量级，
  * 远大于测试的正常等待），超时视为卡死：清门放行，音频线程自愈而非停摆；
  * 测试侧若真在等 entered，会看到它先置 1（协议不变）。生产恒 0，单分支。 */
 #define kAuraTestGateMaxSpins (1 << 25)
@@ -647,7 +647,9 @@ void jdsp_unlock(JamesDSPLib *jdsp)
  	{
  		double l = (double)jdsp->tmpBuffer[0][i];
  		double r = (double)jdsp->tmpBuffer[1][i];
- 		acc += l * l + r * r;
+ 		/* [PATCHED-AuraDSP P-120] 非有限样本不毒化自动增益 RMS。 */
+		if (isfinite(l)) acc += l * l;
+		if (isfinite(r)) acc += r * r;
  	}
  	return sqrt(acc / (2.0 * (double)n));
  }
@@ -656,7 +658,11 @@ void jdsp_unlock(JamesDSPLib *jdsp)
  	float g = jdsp->fxOutGain[fx];
  	if (jdsp->fxAutoGain[fx])
  	{
- 		double rout = stage_rms(jdsp, n);
+ 		/* [PATCHED-AuraDSP P-120] 存量毒化自愈。 */
+		if (!isfinite(jdsp->fxAGIn[fx])) jdsp->fxAGIn[fx] = 0.0f;
+		if (!isfinite(jdsp->fxAGOut[fx])) jdsp->fxAGOut[fx] = 0.0f;
+		if (!isfinite(jdsp->fxAGComp[fx])) jdsp->fxAGComp[fx] = 1.0f;
+		double rout = stage_rms(jdsp, n);
  		/* 指数平滑：输入/输出各 5% 每块，补偿增益 10%——避免 pumping */
  		jdsp->fxAGIn[fx]  = (float)(jdsp->fxAGIn[fx]  + (rin - jdsp->fxAGIn[fx])  * 0.05);
  		jdsp->fxAGOut[fx] = (float)(jdsp->fxAGOut[fx] + (rout - jdsp->fxAGOut[fx]) * 0.05);
@@ -2215,8 +2221,9 @@ int JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 	memset(jdsp, 0, sizeof(JamesDSPLib));
 	/* [PATCHED-AuraDSP P-110] 测试门全局不随实例复位的旧病：同进程
 	 * 重建引擎时清零，残留的门不会卡死新实例的音频线程。 */
-	auraChainTestGate = 0;
-	auraChainTestGateEntered = 0;
+	/* [RV22 B-11] 另一实例 RT 正被门挂住（entered=1）时不清门，
+	 * 不放行其竞态协议；无在途时才复位残留。 */
+	if (!auraChainTestGateEntered) { auraChainTestGate = 0; auraChainTestGateEntered = 0; }
 	// Endianness detection
 	unsigned int x = 1;
 	if ((((char *)&x)[0]) == 1)
