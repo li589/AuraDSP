@@ -31,6 +31,12 @@ const List<double> kCompDefaultGains = [
 /// `compEffectiveRatio` 已删除（2026-12-21，批 E18）；是否恢复逐段权重
 /// 入口另列裁定。下面两个函数是当前 UI/曲线共用的替换/混合换算。
 
+/// 频带权重的宽带平均，作为传输曲线斜率与小球位置的等效权重
+/// （RV22-APP-48：从 comp_card 私有 getter 抽出，数值语义有单测守卫；
+/// 空表回 0 = 无压缩方向）。
+double compBandWeightAverage(List<double> gains) =>
+    gains.isEmpty ? 0.0 : gains.reduce((a, b) => a + b) / gains.length;
+
 int compTfresEngineToUi(int engineValue) =>
     kCompTfresEngineOrder.indexOf(engineValue).clamp(0, 3);
 

@@ -417,9 +417,12 @@ class _ValueSliderState extends State<ValueSlider> {
           keyboardType:
               const TextInputType.numberWithOptions(decimal: true, signed: true),
           decoration: InputDecoration(
+            // RV22-APP-44：提示小数位与初值同口径（editDecimals），
+            // 范围 <0.01 时不再显示误导的 0.00；负 editScale 时
+            // editMin/editMax 互换，提示恒为小–大。
             hintText: l.fxValueRangeHint(
-                editMin.toStringAsFixed(2),
-                editMax.toStringAsFixed(2)),
+                math.min(editMin, editMax).toStringAsFixed(editDecimals),
+                math.max(editMin, editMax).toStringAsFixed(editDecimals)),
           ),
           onChanged: (s) => editText = s,
           onFieldSubmitted: (s) =>

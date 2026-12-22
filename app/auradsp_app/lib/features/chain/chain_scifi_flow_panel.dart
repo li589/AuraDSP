@@ -71,6 +71,32 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
   DateTime? _lastTapAt;
   Offset? _lastTapPosition;
 
+  /// RV22-APP-40：内容包围盒测量键，平移钳制以它为准。
+  final GlobalKey _contentKey = GlobalKey();
+  static const double _kPanMargin = 64.0;
+  static const double _kViewportHeight = 240.0;
+
+  /// 把平移钳制到「内容包围盒 ± 余量」：内容任一轴不得整体拖出
+  /// 面板（旧实现无 boundaryMargin，可拖丢后只能靠复位找回）。
+  Matrix4 _clampPan(Matrix4 m) {
+    final box = _contentKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return m;
+    final viewportW = context.size?.width;
+    if (viewportW == null || viewportW <= 0) return m;
+    final scale = m.getMaxScaleOnAxis();
+    if (scale <= 0) return m;
+    double clampAxis(double t, double viewport, double content) {
+      final a = _kPanMargin;
+      final b = viewport - content * scale - _kPanMargin;
+      return t.clamp(math.min(a, b), math.max(a, b));
+    }
+
+    m.storage[12] = clampAxis(m.storage[12], viewportW, box.size.width);
+    m.storage[13] =
+        clampAxis(m.storage[13], _kViewportHeight, box.size.height);
+    return m;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -164,11 +190,11 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     final targetScale = (startScale * details.scale).clamp(0.3, 2.5);
     final appliedScale = targetScale / startScale;
     final focal = details.localFocalPoint;
-    _transCtrl.value = Matrix4.identity()
+    _transCtrl.value = _clampPan(Matrix4.identity()
       ..translateByDouble(focal.dx, focal.dy, 0, 1)
       ..scaleByDouble(appliedScale, appliedScale, 1, 1)
       ..translateByDouble(-_gestureStartFocal.dx, -_gestureStartFocal.dy, 0, 1)
-      ..multiply(_gestureStartMatrix);
+      ..multiply(_gestureStartMatrix));
   }
 
   void _onScaleEnd(ScaleEndDetails _) {
@@ -196,11 +222,11 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     final targetScale = (currentScale * factor).clamp(0.3, 2.5);
     final appliedScale = targetScale / currentScale;
     if ((appliedScale - 1.0).abs() < 1e-4) return;
-    _transCtrl.value = Matrix4.identity()
+    _transCtrl.value = _clampPan(Matrix4.identity()
       ..translateByDouble(focal.dx, focal.dy, 0, 1)
       ..scaleByDouble(appliedScale, appliedScale, 1, 1)
       ..translateByDouble(-focal.dx, -focal.dy, 0, 1)
-      ..multiply(matrix);
+      ..multiply(matrix));
   }
 
   void _onPointerSignal(PointerSignalEvent event) {
@@ -525,6 +551,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                                   minHeight: 0,
                                   maxHeight: double.infinity,
                                   child: Padding(
+                                    key: _contentKey,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: AuraSpace.xl,
                                       vertical: 60,
@@ -549,7 +576,11 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Tooltip(
+                            // RV22-APP-40：复位钮补读屏标签（此前只有 Tooltip）。
+                            Semantics(
+                              button: true,
+                              label: l.shellFlowResetLabel,
+                              child: Tooltip(
                               message: l.shellFlowResetLabel,
                               child: InkWell(
                                 key: const ValueKey('shell.flow.reset'),
@@ -576,6 +607,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                                     color: p.accent,
                                   ),
                                 ),
+                              ),
                               ),
                             ),
                           ],

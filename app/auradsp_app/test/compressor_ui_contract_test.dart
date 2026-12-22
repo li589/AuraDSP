@@ -4,6 +4,7 @@ import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
 import 'package:auradsp_app/features/effects_page.dart';
+import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,17 +33,23 @@ void main() {
     expect(model.compScHpf, 0.0);
   });
 
-  test('effective ratio follows global ratio × band weight', () {
+  test('RV22-APP-48：band weight average is the mean of band gains', () {
     // 2026-12-21（批 E18 / APP-07）：compEffectiveRatio 与 comp_band_editor
-    // 成孤儿（无产品调用方，仅本测试引用）已删除；逐段权重编辑入口的
-    // 去留另列裁定。这里保留原来的函数值记录在注释里便于恢复时对照：
-    //   compEffectiveRatio(4.0, 0.0)   == 1.0
-    //   compEffectiveRatio(4.0, -0.35) == 1 / 0.7375
-    //   compEffectiveRatio(4.0, -1.0)  == 4.0
-    //   compEffectiveRatio(4.0, 0.35)  == 1 / 1.2625
-    //   compEffectiveRatio(20.0, -1.2) == double.infinity
-    expect(kCompDefaultGains.every((g) => g < 0), isTrue,
-        reason: '默认段增益为负 = 压缩方向（斜率约定不变）');
+    // 成孤儿已删除，旧用例名「effective ratio…」与弱化后的常量断言名实
+    // 不符。现守卫 comp_card 摘要实际在用的权重折算（平均）数值语义：
+    expect(compBandWeightAverage(const []), 0.0, reason: '空表 = 无压缩方向');
+    expect(compBandWeightAverage(kCompDefaultGains), closeTo(-0.35, 1e-12),
+        reason: '默认 7 段等权平均 = -0.35（压缩方向）');
+    expect(compBandWeightAverage(const [-1.0, 0.0, 0.5]),
+        closeTo(-0.5 / 3, 1e-12));
+    expect(compBandWeightAverage(const [0.35]), 0.35,
+        reason: '正权 = 扩张方向，符号不得被吞');
+    // 权重进传输曲线：负权压缩、正权扩张、零权恒等（斜率约定）。
+    double out(double w) => compCompressedDb(10,
+        threshold: 0, ratio: 4, knee: 0, bandWeight: w);
+    expect(out(0), 10);
+    expect(out(-0.35), closeTo(10 - 10 * 0.75 * 0.35, 1e-12));
+    expect(out(0.35), greaterThan(10));
   });
 
   test('multiband parameter registry exposes 7×8 ids with exact defaults', () {
@@ -95,5 +102,48 @@ void main() {
       ),
     );
     expect(tester.widget<Slider>(find.byType(Slider)).divisions, 4);
+  });
+
+  testWidgets('RV22-APP-44：数值输入范围提示小数位与初值同口径、负 scale 交换',
+      (tester) async {
+    Future<String> hintFor(double editScale) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('en'),
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: Scaffold(
+            body: ValueSlider(
+              label: 'Freq',
+              value: 95,
+              defaultValue: 95,
+              min: 20,
+              max: 20000,
+              step: 1,
+              unit: 'Hz',
+              editScale: editScale,
+              editUnit: 'kHz',
+              format: (v) => v.toStringAsFixed(0),
+              onChanged: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('95 Hz'));
+      await tester.pumpAndSettle();
+      final field = tester.widget<TextField>(find.byType(TextField));
+      final hint = field.decoration!.hintText!;
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      return hint;
+    }
+
+    // kHz 换算：0.020–20.000（旧实现固定 2 位显示 0.02–20.00，
+    // 且范围 <0.01 时会显示误导的 0.00）。
+    expect(await hintFor(0.001), 'Range 0.020 – 20.000');
+    // 负 scale：提示恒为小–大，不得反序。
+    expect(await hintFor(-0.001), 'Range -20.000 – -0.020');
   });
 }

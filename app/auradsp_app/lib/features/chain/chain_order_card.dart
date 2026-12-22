@@ -51,6 +51,10 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
   double? _lastPointerY;
   bool _reorderDragging = false;
 
+  /// RV22-APP-39：拖拽指针 id——第二根手指的抬起/移动不得停掉或
+  /// 劫持第一根手指的边缘自动滚动。
+  int? _dragPointerId;
+
   /// 已同步的模型 graphOrder 原串：区分「自家下发的改序」（不回灌）
   /// 与「外部改序」（预设/会话/事件回填，必须重同步本地序）。
   String? _lastSyncedRaw;
@@ -73,6 +77,9 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
 
   void _onReorderStart(int _) {
     _reorderDragging = true;
+    // RV22-APP-39：边缘自动滚动是触屏专用（桌面列表定高内滚，
+    // 外部 jumpTo 页面只会让落点与指针错位）。
+    if (!context.usesTouchInput) return;
     _pageScrollPos = Scrollable.maybeOf(context)?.position;
     _startEdgeAutoScroll();
   }
@@ -84,7 +91,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
     _edgeScrollTimer = Timer.periodic(
       const Duration(milliseconds: 16),
       (_) {
-        if (!mounted || !_reorderDragging) {
+        if (!mounted || !_reorderDragging || !context.usesTouchInput) {
           _stopEdgeAutoScroll();
           return;
         }
@@ -113,12 +120,25 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
     _edgeScrollTimer?.cancel();
     _edgeScrollTimer = null;
     _pageScrollPos = null;
+    _dragPointerId = null;
+    _lastPointerY = null;
   }
 
-  void _onPointerDown(PointerDownEvent e) => _lastPointerY = e.position.dy;
+  void _onPointerDown(PointerDownEvent e) {
+    // 已有拖拽指针时，后落下的手指不接管跟踪。
+    if (_dragPointerId != null) return;
+    _dragPointerId = e.pointer;
+    _lastPointerY = e.position.dy;
+  }
 
   void _onPointerMove(PointerMoveEvent e) {
+    if (e.pointer != _dragPointerId) return;
     _lastPointerY = e.position.dy;
+  }
+
+  void _onPointerEnd(PointerEvent e) {
+    if (e.pointer != _dragPointerId) return;
+    _stopEdgeAutoScroll();
   }
 
   /// 展示序恒为当前拓扑的引擎真序；离散 MC 不使用 graph.order。
@@ -194,6 +214,8 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
 
   @override
   void dispose() {
+    _edgeScrollTimer?.cancel();
+    _edgeScrollTimer = null;
     widget.model.removeListener(_onModelChanged);
     _chainScrollCtrl.dispose();
     super.dispose();
@@ -252,8 +274,8 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                   behavior: HitTestBehavior.translucent,
                   onPointerDown: _onPointerDown,
                   onPointerMove: _onPointerMove,
-                  onPointerUp: (_) => _stopEdgeAutoScroll(),
-                  onPointerCancel: (_) => _stopEdgeAutoScroll(),
+                  onPointerUp: _onPointerEnd,
+                  onPointerCancel: _onPointerEnd,
                   child: ReorderableListView.builder(
                   scrollController: _chainScrollCtrl,
                   shrinkWrap: context.usesTouchInput,
