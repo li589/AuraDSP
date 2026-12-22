@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   LEGACY line build: build the AuraVAIO driver inside the EWDK 19041 environment
   (VS2019 BuildTools 16.7 + MSVC v14.23), targeting Win7 SP1 / 8 / 8.1.

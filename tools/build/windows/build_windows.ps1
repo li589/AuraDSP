@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     AuraDSP Windows 一键全栈构建、产物整理与资源打包工具 (build_windows.ps1)
 
