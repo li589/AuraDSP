@@ -934,6 +934,7 @@
     }
   },
   "lpApoApply": "Load into Editor",
+  "lpApoOutputTooLarge": "Generated script exceeds the engine 256 KB limit. Reduce filters or split the preset.",
   "lpApoPreview": "Generated EEL2 Code Preview",
   "lpFind": "Find",
   "lpReplace": "Replace",

@@ -85,6 +85,25 @@ void main() {
     ctrl.dispose();
   });
 
+  testWidgets('滤波器数量超过生成器上限：禁用 Apply 并显示 256KB 提示', (tester) async {
+    final lines = [
+      "Preamp: 0 dB",
+      for (var i = 1; i <= 2050; i++)
+        "Filter $i: ON PK Fc ${100 + (i % 1000)} Hz Gain 0 dB Q 1.41",
+    ];
+    await _openDialog(tester, lines.join('\n'));
+
+    expect(find.textContaining('256 KB'), findsOneWidget);
+    final apply = tester.widget<ElevatedButton>(
+      find.ancestor(
+        of: find.text('填入编辑器'),
+        matching: find.byType(ElevatedButton),
+      ),
+    );
+    expect(apply.onPressed, isNull,
+        reason: '超过 256KiB/滤波器数量上限时不得允许 Apply');
+  });
+
   testWidgets('L-40 点击错误行：错误行获焦并滚入输入框视口', (tester) async {
     const bad = 'Filter 60: ON PK Fc abc Hz Gain 1 dB Q 1';
     final lines = [

@@ -4483,6 +4483,12 @@ abstract class AppLocalizations {
   /// **'填入编辑器'**
   String get lpApoApply;
 
+  /// No description provided for @lpApoOutputTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成脚本超过引擎 256 KB 上限，请减少滤波器或拆分预设。'**
+  String get lpApoOutputTooLarge;
+
   /// No description provided for @lpApoPreview.
   ///
   /// In zh, this message translates to:

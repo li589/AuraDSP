@@ -10,6 +10,7 @@
  */
 
 import 'dart:async';
+import 'dart:convert' show utf8;
 
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
@@ -87,6 +88,9 @@ class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
   String _generatedCode = '';
   bool _showAllIssues = false;
 
+  /// 生成物超过引擎 256KiB 上限/滤波器数量超过 UI 上限：禁用 Apply 并提示。
+  bool _outputLimitExceeded = false;
+
   /// 不受支持的作用域指令的处理策略（APO-IMP-1 S4）——默认丢弃之后内容。
   ApoDirectivePolicy _policy = ApoDirectivePolicy.dropAfter;
 
@@ -139,11 +143,20 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       text,
       directivePolicy: _policy,
     );
-    final generated = RbjBiquadGenerator.generate(
-      config: config,
-      channelSwap: _swapChannels,
-      invertPolarity: _invertPolarity,
-    );
+    final tooManyFilters =
+        config.activeFilters.length > RbjBiquadGenerator.maxActiveFilters;
+    var generated = '';
+    var outputLimitExceeded = tooManyFilters;
+    if (!tooManyFilters) {
+      generated = RbjBiquadGenerator.generate(
+        config: config,
+        channelSwap: _swapChannels,
+        invertPolarity: _invertPolarity,
+      );
+      if (utf8.encode(generated).length > RbjBiquadGenerator.maxOutputBytes) {
+        outputLimitExceeded = true;
+      }
+    }
 
     // 行内着色分层：拒收（红）与被策略跳过（琥珀）。
     final rejected = <int>{};
@@ -166,7 +179,8 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
 
     setState(() {
       _parsedConfig = config;
-      _generatedCode = generated;
+      _generatedCode = outputLimitExceeded ? '' : generated;
+      _outputLimitExceeded = outputLimitExceeded;
       _directives = EqualizerApoParser.scanDirectives(text);
       _multichannel = config.requiresMultichannel;
       _inputCtrl.errorLines = rejected;
@@ -788,6 +802,21 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                    ] else if (_outputLimitExceeded) ...[
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 14,
+                         color: p.warning,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          l.lpApoOutputTooLarge,
+                          style: captionOf(p).copyWith(color: p.warning),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ] else if (_parsedConfig.hasIssues) ...[
                       Icon(
                         Icons.warning_amber_rounded,
@@ -885,6 +914,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
               ),
               onPressed:
                   (_generatedCode.trim().isEmpty ||
+                          _outputLimitExceeded ||
                           (_multichannel && !widget.allowMultichannel))
                   ? null
                   : () => Navigator.of(context).pop(

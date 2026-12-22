@@ -2360,6 +2360,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpApoApply => '填入编辑器';
 
   @override
+  String get lpApoOutputTooLarge => '生成脚本超过引擎 256 KB 上限，请减少滤波器或拆分预设。';
+
+  @override
   String get lpApoPreview => '生成的 EEL2 代码预览';
 
   @override

@@ -37,6 +37,13 @@ class _McInstance {
 
 /// EEL2 脚本生成器
 class RbjBiquadGenerator {
+  /// 引擎 liveprog.code / liveprog.mc 的硬上限（字节）。
+  static const int maxOutputBytes = 256 * 1024;
+
+  /// 单次生成的滤波器数量上限：先挡住 UI isolate 上不可能的巨型配置，
+  /// 再按最终生成物字节数做权威闸门。
+  static const int maxActiveFilters = 2048;
+
   /// 生成完整的 EEL2 源代码（按配置自动选立体声 / 多声道路径）。
   static String generate({
     required ApoConfiguration config,
@@ -312,19 +319,26 @@ class RbjBiquadGenerator {
 
     // 每个滤波器 → 目标槽集合。all → 全部 8 槽（越界槽读 0 写丢弃，无害）。
     final instances = <_McInstance>[];
+    final instancesByFilter = <int, List<_McInstance>>{};
     for (var i = 0; i < valid.length; i++) {
       final f = valid[i];
       final id = i + 1;
       if (f.allChannels) {
         for (var lane = 0; lane < 8; lane++) {
-          instances.add(
-            _McInstance(id, _McTarget('a$lane', lane, null), 'f${id}_a$lane'),
+          final inst = _McInstance(
+            id,
+            _McTarget('a$lane', lane, null),
+            'f${id}_a$lane',
           );
+          instances.add(inst);
+          instancesByFilter.putIfAbsent(id, () => []).add(inst);
         }
       } else {
         for (final c in f.channels) {
           for (final t in _targetsFor(c)) {
-            instances.add(_McInstance(id, t, 'f${id}_${t.suffix}'));
+            final inst = _McInstance(id, t, 'f${id}_${t.suffix}');
+            instances.add(inst);
+            instancesByFilter.putIfAbsent(id, () => []).add(inst);
           }
         }
       }
@@ -448,7 +462,7 @@ class RbjBiquadGenerator {
         '// Filter $id: ${f.type.code} ${f.freq}Hz ${f.gainDb}dB Q=${f.q} '
         '[${f.allChannels ? 'all channels' : f.channels.map((c) => c.code).join(' ')}]',
       );
-      for (final inst in instances.where((x) => x.filterIndex == id)) {
+      for (final inst in instancesByFilter[id] ?? const <_McInstance>[]) {
         sb.writeln('${inst.name}.$fn($args);');
       }
     }

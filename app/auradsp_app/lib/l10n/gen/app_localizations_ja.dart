@@ -2397,6 +2397,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpApoApply => 'エディタに読み込む';
 
   @override
+  String get lpApoOutputTooLarge =>
+      '生成スクリプトがエンジンの 256 KB 上限を超えています。フィルターを減らすかプリセットを分割してください。';
+
+  @override
   String get lpApoPreview => '生成された EEL2 コードプレビュー';
 
   @override

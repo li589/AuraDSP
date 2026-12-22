@@ -2512,6 +2512,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpApoApply => 'Load into Editor';
 
   @override
+  String get lpApoOutputTooLarge =>
+      'Generated script exceeds the engine 256 KB limit. Reduce filters or split the preset.';
+
+  @override
   String get lpApoPreview => 'Generated EEL2 Code Preview';
 
   @override

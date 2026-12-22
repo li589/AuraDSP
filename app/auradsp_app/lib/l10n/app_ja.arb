@@ -933,6 +933,7 @@
     }
   },
   "lpApoApply": "エディタに読み込む",
+  "lpApoOutputTooLarge": "生成スクリプトがエンジンの 256 KB 上限を超えています。フィルターを減らすかプリセットを分割してください。",
   "lpApoPreview": "生成された EEL2 コードプレビュー",
   "lpFind": "検索",
   "lpReplace": "置換",

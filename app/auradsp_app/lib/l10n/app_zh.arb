@@ -1164,6 +1164,7 @@
     }
   },
   "lpApoApply": "填入编辑器",
+  "lpApoOutputTooLarge": "生成脚本超过引擎 256 KB 上限，请减少滤波器或拆分预设。",
   "lpApoPreview": "生成的 EEL2 代码预览",
   "lpFind": "查找",
   "lpReplace": "替换",
