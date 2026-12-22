@@ -3183,6 +3183,7 @@
       }
     }
   },
+  "shellFlowResetLabel": "复位",
   "shellFlowGestureHint": "拖拽平移 · 滚轮缩放 · 双击复位",
   "shellPowerToBypass": "点击旁路（当前处理中）",
   "shellPowerToStart": "点击开启处理（当前旁路）",

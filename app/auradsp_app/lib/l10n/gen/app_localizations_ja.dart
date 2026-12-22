@@ -5532,6 +5532,9 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get shellFlowResetLabel => 'リセット';
+
+  @override
   String get shellFlowGestureHint => 'ドラッグで移動 · スクロールでズーム · ダブルタップでリセット';
 
   @override

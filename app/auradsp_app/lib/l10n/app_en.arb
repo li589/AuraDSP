@@ -2296,6 +2296,7 @@
       }
     }
   },
+  "shellFlowResetLabel": "Reset view",
   "shellFlowGestureHint": "Drag to pan · scroll to zoom · double-tap to reset",
   "shellPowerToBypass": "Tap to bypass (currently processing)",
   "shellPowerToStart": "Tap to start processing (currently bypassed)",

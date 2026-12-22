@@ -5750,6 +5750,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get shellFlowResetLabel => 'Reset view';
+
+  @override
   String get shellFlowGestureHint =>
       'Drag to pan · scroll to zoom · double-tap to reset';
 

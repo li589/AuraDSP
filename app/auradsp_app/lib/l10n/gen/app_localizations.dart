@@ -10027,6 +10027,12 @@ abstract class AppLocalizations {
   /// **'{count}% 复位'**
   String shellFlowReset(int count);
 
+  /// No description provided for @shellFlowResetLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'复位'**
+  String get shellFlowResetLabel;
+
   /// No description provided for @shellFlowGestureHint.
   ///
   /// In zh, this message translates to:

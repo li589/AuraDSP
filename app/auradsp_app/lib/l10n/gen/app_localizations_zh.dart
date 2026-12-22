@@ -5447,6 +5447,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get shellFlowResetLabel => '复位';
+
+  @override
   String get shellFlowGestureHint => '拖拽平移 · 滚轮缩放 · 双击复位';
 
   @override

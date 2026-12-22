@@ -2296,6 +2296,7 @@
       }
     }
   },
+  "shellFlowResetLabel": "リセット",
   "shellFlowGestureHint": "ドラッグで移動 · スクロールでズーム · ダブルタップでリセット",
   "shellPowerToBypass": "タップでバイパス（現在処理中）",
   "shellPowerToStart": "タップで処理開始（現在バイパス）",
