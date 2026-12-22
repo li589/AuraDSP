@@ -1992,6 +1992,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
               send({
                 'evt': 'params',
+                // RV22-APP-02：回显请求 rid，接收侧据此丢弃旧请求
+                // 迟到回包；不带 rid 时守卫恒不触发（死代码）。
+                'rid': m['rid'],
                 'bassEnable': rdInt(iBass) ?? 0,
                 'bassGain': bassGainVal,
                 'reverbPreset': rdInt(iRev) ?? -1,

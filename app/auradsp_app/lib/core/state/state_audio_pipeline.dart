@@ -969,7 +969,8 @@ extension AudioPipelineState on AppModel {
       repaired.add('VAIO 物理输出');
     }
     if (repaired.isNotEmpty) {
-      persistRoutingChange();
+      // 自动调和修复不是用户编辑：不得解除 quarantine hold。
+      persistRoutingChange(userEdit: false);
       postNotice(l10n.noticeRemovedDevicesReset(repaired.join('、')),
           level: NoticeLevel.warning);
       dbgLog('devices.reconcile: reset to default: ${repaired.join(',')}');

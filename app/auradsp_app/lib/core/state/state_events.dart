@@ -1108,19 +1108,19 @@ void _onBackendStatus(Map raw) {
           raw['rc'] as int,
           raw['status'],
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginUnloaded':
         pluginManager.onPluginUnloaded(raw['rc'] as int, raw['status']);
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginBypass':
         pluginManager.onPluginBypass(raw['bypass'] as bool, raw['status']);
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginPdc':
         pluginManager.onPluginPdc(raw['pdc'] as bool, raw['rc'] as int);
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginPdcSync':
         // F2：加载后引擎 PDC 真值同步。引擎侧 setPdc(false) 只有两类
@@ -1130,7 +1130,7 @@ void _onBackendStatus(Map raw) {
         final pdcActual = raw['pdc'] as bool;
         final pdcWas = pluginManager.pdcEnabled;
         pluginManager.syncPdcFromEngine(pdcActual);
-        if (pdcWas != pdcActual) scheduleAutoSave();
+        if (pdcWas != pdcActual) scheduleAutoSave(userEdit: false);
         if (pdcWas && !pdcActual) {
           postNotice(l10n.noticePdcAutoOff, level: NoticeLevel.warning);
         }
@@ -1147,7 +1147,7 @@ void _onBackendStatus(Map raw) {
           (raw['stage'] as num).toInt(),
           errorMessage: raw['errorMessage'] as String?,
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotBusy':
         pluginManager.onPluginSlotBusy(raw['slot'] as int, raw['busy'] as bool);
@@ -1187,7 +1187,7 @@ void _onBackendStatus(Map raw) {
           raw['rc'] as int,
           raw['status'],
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotBypass':
         pluginManager.onPluginSlotBypass(
@@ -1195,7 +1195,7 @@ void _onBackendStatus(Map raw) {
           raw['bypass'] as bool,
           raw['status'],
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotStatus':
         // sysapo 下本地句柄只是影子：其处理状态不作数（APO
@@ -1280,7 +1280,7 @@ void _onBackendStatus(Map raw) {
           (raw['stage'] as num).toInt(),
           raw['rc'] as int,
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotChannels':
         pluginManager.onPluginSlotChannels(
@@ -1291,7 +1291,7 @@ void _onBackendStatus(Map raw) {
           // （旧版恒写 _slotChannels，VB 任一路回执即污染 -1 路记忆）。
           group: (raw['group'] as num?)?.toInt() ?? -1,
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotEditorResult':
         // 此前该事件被发出却无人处理：插件原生 GUI 打开失败对用户完全静默。

@@ -1671,6 +1671,12 @@ class AppModel extends ChangeNotifier {
   /// 旧状态重新写回来。用户下一次真实编辑（scheduleAutoSave）自动解除。
   bool _sessionSaveSuppressed = false;
 
+  /// RV22-APP-01：会话原件隔离失败（或恢复失败且原件可能仍在原位）后
+  /// 置位，与清除会话的 [_sessionSaveSuppressed] 分开记账。hold 期间
+  /// 一切落盘（saveSessionNow 直写、回放补存、引擎回执 autosave）都
+  /// 不得覆盖原件；仅显式用户编辑（scheduleAutoSave 默认口径）解除。
+  bool _sessionQuarantineHold = false;
+
   AuraThemeId themeId = AuraThemeId.auraDark;
   Locale locale = const Locale('zh');
 
@@ -2180,13 +2186,17 @@ class AppModel extends ChangeNotifier {
         } else {
           // 恢复异常/结构不可用：restoreMemoryImage 已隔离原件；本次
           // 不再保存半恢复状态，避免它成为下一次启动的“新真相”。
+          // RV22-APP-01：隔离本身也可能失败（原件仍在原位），独立
+          // hold 保证回放补存/直写都不能覆盖它，仅用户编辑解除。
           _sessionSaveSuppressed = true;
+          _sessionQuarantineHold = true;
         }
       } else if (SessionMemory.originalLeftInPlace) {
         // APP-27（2026-12-20）：文件读不出 / 非当前 schema 且隔离失败——原件
         // （可能是未来版本写的数据）还在原位。此时保存默认态等于把它直接
         // 覆盖掉。本次启动不落盘；用户第一次真实编辑会解除抑制。
         _sessionSaveSuppressed = true;
+        _sessionQuarantineHold = true;
       } else {
         saveSessionNow();
       }
@@ -2606,6 +2616,8 @@ class AppModel extends ChangeNotifier {
     SessionMemory.clear();
     // 退出时不得把旧模型状态写回；第一次用户编辑会自动解除。
     _sessionSaveSuppressed = true;
+    // 用户显式恢复默认且原件已清：quarantine hold 无对象，解除。
+    _sessionQuarantineHold = false;
     notifyListeners();
   }
 
@@ -2678,7 +2690,9 @@ class AppModel extends ChangeNotifier {
     if (!_testing) {
       // 清除会话/恢复默认后的退出不得把旧状态重新写回，否则 UI
       // 「下次启动使用默认设置」的承诺会被 dispose 直接违背。
-      if (!_sessionSaveSuppressed) saveSessionNow();
+      if (!_sessionSaveSuppressed && !_sessionQuarantineHold) {
+        saveSessionNow();
+      }
       // 正常退出 = 干净收尾：解除 VAIO 断路器布防（桥还在跑
       // 也不算未净退出——进程是被正常关闭的）。
       VaioBootGuard.disarm(ConfigManager.dataDir);

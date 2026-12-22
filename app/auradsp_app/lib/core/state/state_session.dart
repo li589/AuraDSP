@@ -178,18 +178,28 @@ extension StateSession on AppModel {
 
   // ---- 防抖自动保存 / 回读对账 / 脏标记 ----
 
-  void scheduleAutoSave() {
-    if (_testing) return;
+  /// [userEdit] 为 false 表示回放补存/引擎回执等非用户编辑触发的
+  /// autosave：RV22-APP-01 起它不得解除 quarantine hold（原件保护
+  /// 只认显式用户编辑），hold 期间也不排防抖落盘。
+  void scheduleAutoSave({bool userEdit = true}) {
     // RV18-APP-04：回放窗口内的真实编辑 autosave 不得被吞——记账，
     // 回放结束补存。回放自身的 setter 调用也会记账，补存一次无害
-    // （快照即当前真相）。
+    // （快照即当前真相）。回放期一律不解除 quarantine hold：补存
+    // 时按非用户编辑口径复核（见 replaySessionToEngine finally）。
     if (_isReplayingSession) {
       _autoSavePendingAfterReplay = true;
       return;
     }
-    // 清除会话/恢复默认之后的第一次真实编辑恢复持久化；在此之前
-    // 退出保存被抑制，保证「下次启动使用默认设置」。
-    _sessionSaveSuppressed = false;
+    if (userEdit) {
+      // 清除会话/恢复默认之后的第一次真实编辑恢复持久化；在此之前
+      // 退出保存被抑制，保证「下次启动使用默认设置」。quarantine
+      // hold 同样只在此解除。
+      _sessionSaveSuppressed = false;
+      _sessionQuarantineHold = false;
+    } else if (_sessionQuarantineHold) {
+      return;
+    }
+    if (_testing) return;
     _lastEditAt = DateTime.now().millisecondsSinceEpoch;
     _debounceSaveTimer?.cancel();
     _debounceSaveTimer = Timer(
@@ -205,6 +215,9 @@ extension StateSession on AppModel {
 
   /// 会话落盘统一入口：失败不再静默（磁盘满/只读时调试流可见）。
   bool saveSessionNow() {
+    // RV22-APP-01：quarantine hold 期间直写同样被拒——persistRouting
+    // 等内部路径不得绕过 autosave 的 hold 检查覆盖原件。
+    if (_sessionQuarantineHold) return false;
     final ok = SessionMemory.save(this);
     if (!ok && !_testing) {
       dbgLog('[session] save failed: $SessionMemory.sessionPath');
@@ -218,12 +231,22 @@ extension StateSession on AppModel {
     _debounceSaveTimer?.cancel();
     _debounceSaveTimer = null;
     _sessionSaveSuppressed = true;
+    // 用户显式清除会话：原件已删，quarantine hold 无对象，解除。
+    _sessionQuarantineHold = false;
     SessionMemory.clear();
     _notifyUi();
   }
 
   /// 测试探针：清除/恢复默认后的退出保存抑制状态。
   bool get sessionSaveSuppressedForTesting => _sessionSaveSuppressed;
+
+  /// 测试探针：RV22-APP-01 quarantine hold 状态与注入。
+  bool get sessionQuarantineHoldForTesting => _sessionQuarantineHold;
+
+  @visibleForTesting
+  void debugSetSessionQuarantineHold(bool hold) {
+    _sessionQuarantineHold = hold;
+  }
 
   /// 模式/管线类变更的统一落盘（第五轮 S1）：config + 会话快照同刷。
   ///
@@ -233,9 +256,9 @@ extension StateSession on AppModel {
   /// （输入变回 WASAPI、APO 目标变空），尽管 config 里存的是对的。
   /// 凡改 config 路由字段的 setter 一律经此落盘，禁止裸调
   /// ConfigManager.save（config_and_presets 源码契约测试钉住）。
-  void persistRoutingChange() {
+  void persistRoutingChange({bool userEdit = true}) {
     ConfigManager.save(config);
-    scheduleAutoSave();
+    scheduleAutoSave(userEdit: userEdit);
   }
 
   /// 防抖回读（决策 #4）：拉一次引擎全量 getParams，'params' 事件归来后
@@ -649,7 +672,9 @@ extension StateSession on AppModel {
         _toIso?.send({'cmd': 'getParams'});
         if (_autoSavePendingAfterReplay) {
           _autoSavePendingAfterReplay = false;
-          scheduleAutoSave();
+          // RV22-APP-01：回放补存不是用户编辑，不得解除 quarantine
+          // hold——否则启动回放一个防抖窗口就覆盖隔离失败的原件。
+          scheduleAutoSave(userEdit: false);
         }
       }
     }
@@ -760,6 +785,8 @@ extension StateSession on AppModel {
     }
     ConfigManager.save(config);
     if (enable) {
+      // 用户显式开启自动恢复 = 显式编辑，解除 quarantine hold。
+      _sessionQuarantineHold = false;
       saveSessionNow();
     } else {
       SessionMemory.clear();
