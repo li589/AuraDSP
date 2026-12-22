@@ -76,7 +76,7 @@ extension PluginManagerCache on PluginManager {
           .whereType<Map>()
           .map((m) => PluginMetadata.fromJson(Map<String, dynamic>.from(m)))
           .toList();
-      final dropped = _dropMissingPaths();
+      final dropped = _dropMissingPaths() + await _dropUntrustedPaths();
       if (dropped > 0) {
         // 回写清理，避免每次启动重复展示失效条目
         await saveCache();
@@ -88,6 +88,24 @@ extension PluginManagerCache on PluginManager {
     } catch (e) {
       dbgLog('[PluginManager] loadCache error: $e');
     }
+  }
+
+  /// 缓存里只有路径是「存在」还不够：攻击者/损坏缓存可写入扫描根之外
+  /// 的 DLL，用户在列表点击即加载。按已授权扫描根过滤，并缓存同一路径
+  /// 的真实路径判定，避免一包多用插件重复解析。
+  Future<int> _dropUntrustedPaths() async {
+    if (_plugins.isEmpty) return 0;
+    final before = _plugins.length;
+    final verdicts = <String, bool>{};
+    final kept = <PluginMetadata>[];
+    for (final p in _plugins) {
+      if (p.path.isEmpty) continue;
+      final ok = verdicts[p.path] ?? await isTrustedPluginSource(p.path);
+      verdicts[p.path] = ok;
+      if (ok) kept.add(p);
+    }
+    _plugins = kept;
+    return before - kept.length;
   }
 
   /// 保存磁盘缓存（信封格式 + 落盘自检）。
