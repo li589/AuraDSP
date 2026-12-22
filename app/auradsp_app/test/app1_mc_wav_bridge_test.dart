@@ -64,6 +64,45 @@ void main() {
         reason: 'maxBytes=0 是测试/内部“不限制”口径');
   });
 
+  test('播放源解码走 worker isolate：返回 fold/raw PCM 且失败可回传', () async {
+    final path = writeRaw(wavHeader(fmtTag: 1, ch: 8));
+    final result = await decodePlaybackSourceOffThread(
+      path: path,
+      mp3: false,
+      maxBytes: 1 << 20,
+    );
+    expect(result['ok'], isTrue);
+    expect(result['mp3'], isFalse);
+    expect(result['fold'], isA<Float32List>());
+    expect((result['fold'] as Float32List).length, 2,
+        reason: '8ch 1 帧 fold 成 stereo 1 帧');
+    expect(result['raw'], isA<Float32List>());
+    expect((result['raw'] as Float32List).length, 8);
+    expect(result['channels'], 8);
+    expect(result['rawChannels'], 8);
+
+    final missing = await decodePlaybackSourceOffThread(
+      path: '${Directory.systemTemp.path}/auradsp_missing_audio.wav',
+      mp3: false,
+      maxBytes: 1 << 20,
+    );
+    expect(missing['ok'], isFalse);
+  });
+
+  test('音频 isolate 的 source 分支不得直接调用同步解码', () {
+    final src = File('lib/engine/audio_isolate.dart').readAsStringSync();
+    final start = src.indexOf("case 'source':");
+    final end = src.indexOf("case 'sourceparam':");
+    expect(start, greaterThanOrEqualTo(0));
+    expect(end, greaterThan(start));
+    final body = src.substring(start, end);
+    expect(body.contains('decodeWavFile('), isFalse);
+    expect(body.contains('decodeMp3File('), isFalse);
+    expect(body.contains('decodePlaybackSourceOffThread('), isTrue);
+    expect(body.contains('reqId != sourceRequestId'), isTrue,
+        reason: '异步解码返回后必须按 sourceReqId 丢弃旧结果');
+  });
+
   test('APP1-43/69 源码契约', () {
     final session = File('lib/core/session_memory.dart').readAsStringSync();
     expect(session.contains("'lpMcSliderValues'"), isTrue);

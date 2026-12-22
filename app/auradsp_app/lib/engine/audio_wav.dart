@@ -160,3 +160,61 @@ DecodedWav? decodeMp3File(AuraDspLib lib, String path) {
     malloc.free(framesPtr);
   }
 }
+
+/// 播放源解码 worker（WAV/MP3 统一入口）。
+///
+/// 必须只在一次性 worker isolate 里调用：音频 isolate 不得同步读文件、
+/// 解析 WAV 或调用 dr_mp3；worker 返回可发送的 Map（Float32List 由
+/// Isolate.run 复制回音频 isolate）。
+Map<String, Object?> decodePlaybackSourceWorker(Map<String, Object?> args) {
+  final path = args['path'] as String;
+  final mp3 = args['mp3'] as bool;
+  final maxBytes = args['maxBytes'] as int;
+  try {
+    if (mp3) {
+      final enginePath = args['enginePath'] as String?;
+      final l = AuraDspLib.load(
+        enginePath != null && enginePath.isNotEmpty ? enginePath : null,
+      );
+      final d = decodeMp3File(l, path);
+      if (d == null) return {'ok': false};
+      return {
+        'ok': true,
+        'mp3': true,
+        'fold': d.data,
+        'rate': d.sampleRate,
+        'channels': d.channels,
+      };
+    }
+    final fold = decodeWavFile(path, fold: true, maxBytes: maxBytes);
+    if (fold == null) return {'ok': false};
+    final raw = fold.channels > 2
+        ? decodeWavFile(path, fold: false, maxBytes: maxBytes)
+        : null;
+    return {
+      'ok': true,
+      'mp3': false,
+      'fold': fold.data,
+      'rate': fold.sampleRate,
+      'channels': fold.channels,
+      if (raw != null) 'raw': raw.data,
+      if (raw != null) 'rawChannels': raw.channels,
+    };
+  } catch (e) {
+    return {'ok': false, 'error': '$e'};
+  }
+}
+
+Future<Map<String, Object?>> decodePlaybackSourceOffThread({
+  required String path,
+  required bool mp3,
+  required int maxBytes,
+}) {
+  final args = <String, Object?>{
+    'path': path,
+    'mp3': mp3,
+    'maxBytes': maxBytes,
+    'enginePath': AuraDspLib.loadedPath,
+  };
+  return Isolate.run(() => decodePlaybackSourceWorker(args));
+}

@@ -2375,6 +2375,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // 专属分支，行为与旧三份一致。
           final srcBridge = bridgeManager.active;
           if (srcBridge != null && kind != 'stop') {
+            final reqId = sourceRequestId;
             final tk = kind == 'tone'
                 ? 1
                 : kind == 'pink'
@@ -2398,26 +2399,39 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 五轮 S4；此前 VAIO/VB 恒 fold，7.1 测试文件只剩
               // FL/FR——宾机实证）。
               final isMp3 = fpath.toLowerCase().endsWith('.mp3');
-              var decoded = isMp3
-                  ? (lb == null ? null : decodeMp3File(lb, fpath))
-                  : decodeWavFile(
-                      fpath,
-                      fold: false,
-                      maxBytes: maxWavBytes,
-                    );
+              if (isMp3 && lb == null) {
+                reportSourceStartFailure(reqId, '$label模式文件解析失败');
+                break;
+              }
+              final decoded = await decodePlaybackSourceOffThread(
+                path: fpath,
+                mp3: isMp3,
+                maxBytes: maxWavBytes,
+              );
+              if (reqId != sourceRequestId ||
+                  bridgeManager.active != srcBridge) {
+                break; // 解码期间已有新源/桥变化：旧结果不得启动旧桥
+              }
+              if (decoded['ok'] != true) {
+                reportSourceStartFailure(reqId, '$label模式文件解析失败');
+                break;
+              }
               var ch = 2;
-              if (decoded != null && !isMp3) {
-                final srcCh = decoded.channels;
+              var data = decoded['fold'] as Float32List;
+              final rate = decoded['rate'] as int;
+              if (!isMp3) {
+                final srcCh = decoded['channels'] as int;
                 if (srcCh == 4 || srcCh == 6 || srcCh == 8) {
+                  final raw = decoded['raw'];
+                  if (raw is! Float32List) {
+                    reportSourceStartFailure(reqId, '$label模式文件解析失败');
+                    break;
+                  }
                   ch = srcCh;
-                } else if (srcCh > 2) {
-                  decoded = decodeWavFile(fpath, maxBytes: maxWavBytes);
+                  data = raw;
                 }
               }
-              if (decoded == null) {
-                reportSourceStartFailure(sourceRequestId, '$label模式文件解析失败');
-                break;
-              } else {
+              {
                 if (isAsio) {
                   if (ch != asioCh) {
                     final drv = asioDriverInUse;
@@ -2433,22 +2447,22 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       channels: ch,
                     );
                     if (!bridgeManager.isActive('asio') || ab == null) {
-                      reportSourceStartFailure(sourceRequestId, 'ASIO多声道重启失败');
+                      reportSourceStartFailure(reqId, 'ASIO多声道重启失败');
                       break;
                     }
                   }
                 }
-                final n = decoded.data.length ~/ ch;
-                final ptr = malloc<Float>(decoded.data.length);
+                final n = data.length ~/ ch;
+                final ptr = malloc<Float>(data.length);
                 int rc;
                 try {
-                  ptr.asTypedList(decoded.data.length).setAll(0, decoded.data);
+                  ptr.asTypedList(data.length).setAll(0, data);
                   rc = srcBridge.testStart(
                     3,
                     pcm: ptr,
                     frames: n,
                     ch: ch,
-                    rate: decoded.sampleRate,
+                    rate: rate,
                   );
                 } finally {
                   malloc.free(ptr);
@@ -2458,7 +2472,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 if (reportBridgeTestStart(
                   '文件',
                   rc,
-                  requestId: sourceRequestId,
+                  requestId: reqId,
                   sourceStartFailure: true,
                 )) {
                   stopBridgeAfterStartFailure(srcBridge);
@@ -2467,9 +2481,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 // 仅原生启动成功后缓存/提交传输状态；失败不得留下
                 // “新文件已在播”的 baseFrame/缓存。
                 bridgeWave = null;
-                bridgeFileData = decoded.data;
+                bridgeFileData = data;
                 bridgeFileCh = ch;
-                bridgeFileRate = decoded.sampleRate;
+                bridgeFileRate = rate;
                 bridgeFileFrames = n;
                 bridgeTransport.commitStart(
                   0,
@@ -2507,9 +2521,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               }
             }
             send({
-              'evt': 'playing',
-              'playing': true,
-              'sourceReqId': sourceRequestId,
+            'evt': 'playing',
+            'playing': true,
+            'sourceReqId': reqId,
             });
             break;
           }
@@ -2548,44 +2562,37 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             case 'file':
               final fpath = m['path'] as String;
-              if (fpath.toLowerCase().endsWith('.mp3')) {
-                if (lib == null) {
-                  reportSourceStartFailure(sourceRequestId, 'MP3 解码需要引擎在线');
-                } else {
-                  final mp = decodeMp3File(lib, fpath);
-                  if (mp == null) {
-                    reportSourceStartFailure(
-                      sourceRequestId,
-                      'MP3 解析失败（文件损坏/不支持或超 64MB 上限）',
-                    );
-                  } else {
-                    source = FileSource(mp.data, mp.sampleRate)..fileCh = 2;
-                  }
-                }
-              } else {
-                final w = decodeWavFile(fpath, maxBytes: maxWavBytes);
-                if (w == null) {
-                  reportSourceStartFailure(
-                    sourceRequestId,
-                    'WAV 解析失败（仅支持 PCM 16/24/32 与 float32）',
-                  );
-                } else {
-                  // fold 版常驻（引擎/viz/桥）；raw 版按需（≤8ch 才有，直通用）。
-                  final r = w.channels > 2
-                      ? decodeWavFile(
-                          fpath,
-                          fold: false,
-                          maxBytes: maxWavBytes,
-                        )
-                      : null;
-                  source = FileSource(
-                    w.data,
-                    w.sampleRate,
-                    raw: r?.data,
-                    rawCh: r?.channels ?? 2,
-                  )..fileCh = w.channels;
-                }
+              final isMp3 = fpath.toLowerCase().endsWith('.mp3');
+              if (isMp3 && lib == null) {
+                reportSourceStartFailure(sourceRequestId, 'MP3 解码需要引擎在线');
+                break;
               }
+              final reqId = sourceRequestId;
+              final decoded = await decodePlaybackSourceOffThread(
+                path: fpath,
+                mp3: isMp3,
+                maxBytes: maxWavBytes,
+              );
+              if (reqId != sourceRequestId) return;
+              if (decoded['ok'] != true) {
+                reportSourceStartFailure(
+                  reqId,
+                  isMp3
+                      ? 'MP3 解析失败（文件损坏/不支持或超 64MB 上限）'
+                      : 'WAV 解析失败（仅支持 PCM 16/24/32 与 float32）',
+                );
+                break;
+              }
+              final data = decoded['fold'] as Float32List;
+              final rate = decoded['rate'] as int;
+              final channels = decoded['channels'] as int? ?? 2;
+              final raw = decoded['raw'];
+              source = FileSource(
+                data,
+                rate,
+                raw: raw is Float32List ? raw : null,
+                rawCh: decoded['rawChannels'] as int? ?? 2,
+              )..fileCh = isMp3 ? 2 : channels;
               break;
           }
           if (PlatformProfile.isLinux && kind == 'stop') {
