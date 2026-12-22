@@ -58,7 +58,22 @@ static inline uint64_t aura_u64_load_relaxed(const uint64_t *p)
 static inline void aura_u64_store_relaxed(uint64_t *p, uint64_t v)
 {
 #ifdef _WIN32
+#if defined(_M_IX86)
+	/* MSVC x86 lacks _InterlockedExchange64/_InterlockedIncrement64
+	 * (x86 only provides the 64-bit compare-exchange intrinsic).
+	 * Emulate both with a CAS loop so 32-bit plugin hosts compile and
+	 * keep the same single-copy atomic publication contract. */
+	volatile LONG64 *slot = (volatile LONG64 *)(uintptr_t)p;
+	LONG64 old = _InterlockedCompareExchange64(slot, 0, 0);
+	for (;;)
+	{
+		if (_InterlockedCompareExchange64(slot, (LONG64)v, old) == old)
+			break;
+		old = _InterlockedCompareExchange64(slot, 0, 0);
+	}
+#else
 	_InterlockedExchange64((volatile LONG64 *)(uintptr_t)p, (LONG64)v);
+#endif
 #else
 	__atomic_store_n(p, v, __ATOMIC_RELAXED);
 #endif
@@ -66,7 +81,19 @@ static inline void aura_u64_store_relaxed(uint64_t *p, uint64_t v)
 static inline uint64_t aura_u64_increment(uint64_t *p)
 {
 #ifdef _WIN32
+#if defined(_M_IX86)
+	volatile LONG64 *slot = (volatile LONG64 *)(uintptr_t)p;
+	LONG64 old = _InterlockedCompareExchange64(slot, 0, 0);
+	for (;;)
+	{
+		const LONG64 next = old + 1;
+		const LONG64 prev = _InterlockedCompareExchange64(slot, next, old);
+		if (prev == old) return (uint64_t)next;
+		old = prev;
+	}
+#else
 	return (uint64_t)_InterlockedIncrement64((volatile LONG64 *)p);
+#endif
 #else
 	return __atomic_add_fetch(p, 1, __ATOMIC_ACQ_REL);
 #endif
