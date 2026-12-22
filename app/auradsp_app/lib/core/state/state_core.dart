@@ -1178,6 +1178,11 @@ extension StateCore on AppModel {
     _iso = null;
     _toIso = null;
     _fromIso = null;
+    // 回读租约属于旧 isolate：重启后清 pending 并推进 rid，避免旧回包
+    // 或旧 requestedAt 把新实例的 ready 全量快照误判为过期。
+    _readbackPending = false;
+    _readbackRequestedAt = 0;
+    _readbackRequestId++;
     // 桥/链 Active 旗标随 isolate 一起复位（细审 R-D M1）：
     // 新 isolate 无任何链路，旗标陈旧会让 ready 的增量对账
     // （applyPipelineChain 以 !active 为发送条件）跳过重发，

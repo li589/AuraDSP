@@ -845,6 +845,7 @@ class AppModel extends ChangeNotifier {
   WindowsSystemMonitorPort? _sysMonitor;
   LinuxSystemMonitorPort? _linuxSysMonitor;
   bool _deviceRefreshInFlight = false;
+  Future<void>? _deviceRefreshFuture;
   DateTime? _lastDeviceRefreshAt;
   // 调和缺席起始时刻（键 in/out/vaio）：持续缺席满 20 秒才
   // 修复，见 state_audio_modes.dart 的 reconcileDeviceSelections。
@@ -1901,6 +1902,7 @@ class AppModel extends ChangeNotifier {
   /// **过期**，归来的事件不得采用（否则把用户最新一次改动回滚成旧值）。
   bool _readbackPending = false;
   int _readbackRequestedAt = 0;
+  int _readbackRequestId = 0;
   int _lastEditAt = 0;
 
   late final PluginManager pluginManager;

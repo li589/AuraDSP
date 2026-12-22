@@ -771,12 +771,23 @@ extension AudioPipelineState on AppModel {
   /// 端点工具缺失时显式置 lastAudioError（旧行为是整段静默跳过，
   /// 用户点刷新毫无反馈）；关键节点写 dbgLog 埋点，真机再现闪退时
   /// 可凭日志尾迹定位死在哪一段。
-  Future<void> refreshAudioDevices() async {
+  Future<void> refreshAudioDevices() {
     // 在飞合并（2026-11-14）：看守/链路对账/手动按钮可能并发触发，
-    // 同一时刻只跑一份扫描，后到者直接返回（其关心的应用阶段由
-    // 在飞的那份完成，签名与调和都是全量口径，不丢更新）。
-    if (_deviceRefreshInFlight) return;
-    _deviceRefreshInFlight = true;
+    // 同一时刻只跑一份扫描；后到者共享同一 future，等它真正完成再继续
+    // 依赖设备表的调用（ready 捕获链等），不能再 immediate-return 拿旧表。
+    final existing = _deviceRefreshFuture;
+    if (existing != null) return existing;
+    late final Future<void> future;
+    future = _refreshAudioDevicesImpl().whenComplete(() {
+      if (identical(_deviceRefreshFuture, future)) {
+        _deviceRefreshFuture = null;
+      }
+    });
+    _deviceRefreshFuture = future;
+    return future;
+  }
+
+  Future<void> _refreshAudioDevicesImpl() async {
     try {
       dbgLog('devices.refresh: start', sync: true);
       try {
@@ -819,7 +830,6 @@ extension AudioPipelineState on AppModel {
         _notifyUi();
       }
     } finally {
-      _deviceRefreshInFlight = false;
       _lastDeviceRefreshAt = DateTime.now();
     }
   }
@@ -988,7 +998,7 @@ extension AudioPipelineState on AppModel {
       apoProbe: _probeApoAttachedIds,
       onEvent: _onSysMonEvent,
       onTick: _onSysMonTick,
-      gate: () => !_deviceRefreshInFlight && !apoDetachBlocking,
+      gate: () => _deviceRefreshFuture == null && !apoDetachBlocking,
     )..start();
     dbgLog('devices.watch: started (system monitor)');
   }

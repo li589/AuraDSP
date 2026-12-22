@@ -254,9 +254,22 @@ extension StateSession on AppModel {
      * 连接期全量快照误判为过期而整份丢弃。 */
     final port = _toIso;
     if (port == null) return;
+    final requestId = ++_readbackRequestId;
     _readbackPending = true;
     _readbackRequestedAt = DateTime.now().millisecondsSinceEpoch;
-    port.send({'cmd': 'getParams'});
+    port.send({'cmd': 'getParams', 'rid': requestId});
+  }
+
+  /// 测试 seam：构造回读租约状态，验证 rid/过期守卫。
+  @visibleForTesting
+  void debugSetReadbackLease({
+    required bool pending,
+    required int requestedAt,
+    required int requestId,
+  }) {
+    _readbackPending = pending;
+    _readbackRequestedAt = requestedAt;
+    _readbackRequestId = requestId;
   }
 
   /// 重算「偏离已应用预设」脏标记并按需通知 UI（2026-10-16 决策 #3）。

@@ -1522,6 +1522,10 @@ void _onBackendStatus(Map raw) {
     // 则该轮回读已过期——采用会把最新改动回滚成旧值，直接丢弃。
     // 连接期/重放期回读（_readbackPending=false）不设防，照常全量采用。
     if (_readbackPending) {
+      final rid = raw['rid'];
+      if (rid is num && rid.toInt() != _readbackRequestId) {
+        return; // 旧请求的迟到回包：不得消费当前租约
+      }
       _readbackPending = false;
       if (_lastEditAt > _readbackRequestedAt) return;
     }

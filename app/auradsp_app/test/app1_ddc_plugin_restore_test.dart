@@ -101,4 +101,29 @@ void main() {
     expect(restoreAt, greaterThan(parseAt),
         reason: 'A/B 恢复读 getSlotPlugin 身份，必须在 status 落槽之后');
   });
+
+  test('回读 rid 不匹配不消费租约，匹配才采用参数', () {
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    m.bassOn = false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    m.debugSetReadbackLease(pending: true, requestedAt: now, requestId: 5);
+
+    m.handleMessageForTesting({..._params(), 'rid': 4});
+    expect(m.bassOn, isFalse, reason: '旧请求 rid=4 的回包不得消费当前租约');
+    expect(m.componentLatency('comp'), isNotNull);
+
+    m.handleMessageForTesting({..._params(), 'rid': 5});
+    expect(m.bassOn, isTrue, reason: '当前 rid=5 的回包才采用');
+  });
+
+  test('设备刷新在飞时后到调用共享同一 future', () async {
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    final first = m.refreshAudioDevices();
+    final second = m.refreshAudioDevices();
+    expect(identical(first, second), isTrue,
+        reason: '在飞合并必须返回同一 future，等待者不能拿到已完成旧值');
+    await first;
+  });
 }
