@@ -20,6 +20,7 @@ import 'package:auradsp_app/features/visualizer/styles/visualizer_painter_dispat
 import 'package:auradsp_app/features/visualizer/views/visualizer_drawer.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud_buttons.dart';
+import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_viewport.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
@@ -661,5 +662,87 @@ void main() {
         expect(find.byType(VisualizerMenuItem), findsNothing);
       },
     );
+
+    testWidgets('L-29：280dp 矮舞台打开风格菜单不产生 RenderFlex 溢出', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 280);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: VisualizerHud(
+                config: const VisualizerConfig(style: VisualizerStyle.bars),
+                displayMode: VisualizerDisplayMode.restore,
+                visible: true,
+                onStyleChanged: (_) {},
+                onDisplayModeChanged: (_) {},
+                onToggleLyrics: () {},
+                onOpenDrawer: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(VisualizerStyleDropdownButton));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull,
+          reason: '矮舞台菜单不得溢出（L-29）');
+      expect(find.byType(VisualizerMenuItem), findsWidgets);
+    });
+
+    testWidgets('放大档舞台外框边框为透明、无颜色边', (tester) async {
+      final spectrum = ValueNotifier<List<double>>(
+        List<double>.filled(64, 0.0),
+      );
+      final levelL = ValueNotifier<double>(-90.0);
+      final levelR = ValueNotifier<double>(-90.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(levelL.dispose);
+      addTearDown(levelR.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: VisualizerStage(
+              playing: false,
+              spectrum: spectrum,
+              levelL: levelL,
+              levelR: levelR,
+              config: const VisualizerConfig(),
+              displayMode: VisualizerDisplayMode.stage,
+              onStyleChanged: (_) {},
+              onToggleStageMode: () {},
+              onDisplayModeChanged: (_) {},
+              onToggleLyrics: () {},
+              onOpenDrawer: () {},
+              emptyText: 'empty',
+              active: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final frame = tester.widget<AnimatedContainer>(
+        find.byKey(const ValueKey('visualizer-stage-frame')),
+      );
+      final decoration = frame.decoration! as BoxDecoration;
+      final border = decoration.border! as Border;
+      expect(border.top.color, Colors.transparent);
+      expect(border.top.width, 0);
+    });
   });
 }

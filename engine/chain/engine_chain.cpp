@@ -7,6 +7,182 @@
 
 
 
+/* 2026-12-21（A 路线）：单组件延迟 —— 与 compute_latency 同一组常量/条件。
+ * 供 auradsp_get_component_latency_ms 与音频 isolate 的组件表使用；总延迟仍由
+ * compute_latency 汇总。compute_latency 保持原有顺序，二者由测试交叉校验。 */
+/* 该拓扑下 comp 是否在设备率上消费（comp_process_mc / 设备率频段表）：
+ *   - 离散多声道（mode=1, ch>2）或矩阵模式下流级粘滞判定为真多声道
+ *     （mode=0, ch>2, mx_true_mc_latched）且非双耳折叠；
+ *   - 其余（2ch 任意模式、矩阵立体声源、双耳折叠）走立体声链工作率。 */
+static inline bool comp_runs_device_rate(auradsp_handle h, bool binaural_fold) {
+    if (!h || binaural_fold) return false;
+    if (h->pending_channels.load(std::memory_order_relaxed) <= 2) return false;
+    const int32_t mode = h->pending_mode.load(std::memory_order_relaxed);
+    if (mode == 1) return true;
+    return mode == 0 &&
+           h->mx_true_mc_latched.load(std::memory_order_relaxed) != 0;
+}
+
+namespace {
+struct ComponentLatencyCtx {
+    double sr;
+    double lat_sr;
+    double comp_lat_sr;
+    double comp_block_ratio;
+    bool mc_independent;
+};
+
+ComponentLatencyCtx component_latency_ctx(auradsp_handle h) {
+    ComponentLatencyCtx c{};
+    c.sr = (double)h->sample_rate;
+    const double wsr = (double)h->jdsp.fs;
+    c.lat_sr = (wsr > 0.0) ? wsr : c.sr;
+    const bool binaural_fold =
+        h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
+        h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
+        h->pending_channels.load(std::memory_order_relaxed) >= 4;
+    c.mc_independent = comp_runs_device_rate(h, binaural_fold);
+    c.comp_lat_sr = c.mc_independent ? c.sr : c.lat_sr;
+    c.comp_block_ratio = c.mc_independent
+        ? 1.0
+        : (c.sr > 0.0 ? c.lat_sr / c.sr : 1.0);
+    return c;
+}
+}  // namespace
+
+bool latency_component_known(const char* comp) {
+    static const char* kIds[] = {
+        "bass", "limiter", "reverb", "convolver", "crossfeed", "ddc",
+        "comp", "arbmag", "haas", "spatial", "exciter", "tube",
+        "filter", "deesser", "gate", "bassmono", "shelf", "dyneq",
+        "eq", "stereo", "loudness", "liveprog", "output"
+    };
+    if (!comp) return false;
+    for (const char* id : kIds)
+        if (strcmp(comp, id) == 0) return true;
+    return false;
+}
+
+double component_latency_ms(auradsp_handle h, const char* comp) {
+    if (!h || !comp) return 0.0;
+    if (!latency_component_known(comp)) return 0.0;
+    const ComponentLatencyCtx c = component_latency_ctx(h);
+    double ms = 0.0;
+
+    if (strcmp(comp, "bass") == 0) {
+        if (h->p.bass_enable.load(std::memory_order_relaxed))
+            ms += LatencyMs(kLatBass, c.lat_sr);
+        if (h->p.bass_enable.load(std::memory_order_relaxed) &&
+            h->p.bass_oversample.load(std::memory_order_relaxed) &&
+            h->p.bass_harmonics.load(std::memory_order_relaxed) > 0.0f &&
+            h->p.bass_harmonicblend.load(std::memory_order_relaxed) > 0.0f) {
+            ms += FramesToMs(
+                (double)auradsp::HalfbandOversampler2x::kLatencySamples, c.sr);
+        }
+        return ms;
+    }
+    if (strcmp(comp, "limiter") == 0) {
+        if (!h->p.limiter_enable.load(std::memory_order_relaxed)) return 0.0;
+        if (h->p.limiter_lookahead.load(std::memory_order_relaxed) == 0) return 0.0;
+        int la_len = (int)(0.0015 * c.sr + 0.5);
+        if (la_len < 1) la_len = 1;
+        if (la_len > auradsp_handle_s::kLimLookaheadMax)
+            la_len = auradsp_handle_s::kLimLookaheadMax;
+        return FramesToMs((double)(la_len - 1), c.sr);
+    }
+    if (strcmp(comp, "reverb") == 0) {
+        if (h->p.reverb_preset.load(std::memory_order_relaxed) == -1 ||
+            reverb_path_kind(h) != 0) return 0.0;
+        return LatencyMs(kLatReverb, c.lat_sr);
+    }
+    if (strcmp(comp, "convolver") == 0) {
+        if (!h->p.conv_enable.load(std::memory_order_relaxed) ||
+            !h->ir_ready.load(std::memory_order_relaxed)) return 0.0;
+        return LatencyMs(kLatConvolver, c.lat_sr);
+    }
+    if (strcmp(comp, "crossfeed") == 0) {
+        if (!h->p.xfeed_enable.load(std::memory_order_relaxed)) return 0.0;
+        return LatencyMs(kLatCrossfeed, c.lat_sr);
+    }
+    if (strcmp(comp, "ddc") == 0) {
+        if (!h->p.ddc_enable.load(std::memory_order_relaxed) ||
+            !h->p.ddc_ready.load(std::memory_order_relaxed)) return 0.0;
+        return LatencyMs(kLatDdc, c.lat_sr);
+    }
+    if (strcmp(comp, "comp") == 0) {
+        if (!h->p.comp_enable.load(std::memory_order_relaxed)) return 0.0;
+        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const uint32_t cmask =
+            (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
+        if (c.mc_independent &&
+            (lat_ch <= 0 || lat_ch > 8 ||
+             (cmask & ((1u << lat_ch) - 1u)) == 0))
+            return 0.0;
+        const int tf = h->p.comp_tfresolution.load(std::memory_order_relaxed);
+        const CompLatencyProfile& cp =
+            kCompLatProfile[(tf >= 0 && tf <= 3) ? tf : 1];
+        if (cp.frames <= 0 || cp.ovpLen <= 0) return 0.0;
+        size_t devBlk =
+            (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
+        if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
+        const size_t workBlk =
+            (size_t)((double)devBlk * c.comp_block_ratio + 0.5);
+        const unsigned int deficit = CompressorStartupDeficit(
+            (unsigned int)cp.ovpLen, (unsigned int)workBlk);
+        return FramesToMs((double)(cp.frames + (int)deficit), c.comp_lat_sr);
+    }
+    if (strcmp(comp, "arbmag") == 0) {
+        if (!h->p.arbmag_enable.load(std::memory_order_relaxed) ||
+            !h->p.arbmag_ready.load(std::memory_order_relaxed)) return 0.0;
+        size_t devBlk =
+            (size_t)h->lat_block_frames.load(std::memory_order_relaxed);
+        if (devBlk == 0) devBlk = (size_t)(h->max_block > 0 ? h->max_block : 0);
+        const size_t workBlk =
+            (size_t)((double)devBlk * c.comp_block_ratio + 0.5);
+        return FramesToMs((double)workBlk, c.comp_lat_sr);
+    }
+    if (strcmp(comp, "haas") == 0) {
+        if (!h->p.haas_enable.load(std::memory_order_relaxed)) return 0.0;
+        float dms = h->p.haas_delay_ms.load(std::memory_order_relaxed);
+        if (dms < 0.0f) dms = 0.0f;
+        if (dms > 25.0f) dms = 25.0f;
+        return (double)dms;
+    }
+    if (strcmp(comp, "spatial") == 0) {
+        if (!h->p.spatial_enable.load(std::memory_order_relaxed)) return 0.0;
+        return LatencyMs(kLatSpatial, c.lat_sr);
+    }
+    if (strcmp(comp, "exciter") == 0) {
+        if (!h->p.exciter_enable.load(std::memory_order_relaxed) ||
+            !h->p.exciter_oversample.load(std::memory_order_relaxed) ||
+            h->p.exciter_amount.load(std::memory_order_relaxed) <= 0.0f) return 0.0;
+        return FramesToMs(
+            (double)auradsp::HalfbandOversampler2x::kLatencySamples, c.sr);
+    }
+    if (strcmp(comp, "tube") == 0) {
+        if (!c.mc_independent) return 0.0;
+        if (h->p.spatial_enable.load(std::memory_order_relaxed) &&
+            h->p.spatial_binaural.load(std::memory_order_relaxed) &&
+            h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
+            h->channel_count.load(std::memory_order_relaxed) >= 4) return 0.0;
+        if (!h->p.tube_enable.load(std::memory_order_relaxed) ||
+            !h->p.tube_oversample.load(std::memory_order_relaxed) ||
+            h->p.tube_mix.load(std::memory_order_relaxed) <= 0.0f) return 0.0;
+        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const uint32_t tmask =
+            (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
+        if (lat_ch > 0 && lat_ch <= 8 &&
+            (tmask & ((1u << lat_ch) - 1u)) != 0) {
+            return FramesToMs(
+                (double)auradsp::HalfbandOversampler2x::kLatencySamples, c.sr);
+        }
+        return 0.0;
+    }
+    return 0.0;
+}
+
+
 /* 计算当前启用组合的附加延迟（ms）——纯测量。
  * ADR-006：延迟档硬约束已撤销，此函数只累加并上报，
  * 永远不返回「超档」，也不再导致任何使能请求被拒绝。
@@ -29,9 +205,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
-    const bool mcIndependent =
-        h->pending_mode.load(std::memory_order_relaxed) == 1 &&
-        !binaural_fold;
+    const bool mcIndependent = comp_runs_device_rate(h, binaural_fold);
     const double compLatSr = mcIndependent ? sr : lat_sr;
     const double compBlockRatio = mcIndependent ? 1.0 : (sr > 0.0 ? lat_sr / sr : 1.0);
     /* 心理声学低音：vendor basspsycho 使用 192 帧（48k 下 4ms）线性相位
@@ -73,6 +247,16 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         ms += LatencyMs(kLatDdc, lat_sr);
     }
     if (h->p.comp_enable.load(std::memory_order_relaxed)) {
+        /* 离散 MC 的 comp_process_mc 只处理掩码命中的声道；掩码为 0
+         * （或只含当前声道数之外的位）时整级直通，不产生 latency。 */
+        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const uint32_t cmask =
+            (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
+        const bool comp_selected =
+            !mcIndependent ||
+            (lat_ch > 0 && lat_ch <= 8 &&
+             (cmask & ((1u << lat_ch) - 1u)) != 0);
+        if (comp_selected) {
         /* D7 + B1-d：comp 的延迟 = (fftLen - ovpLen) 帧（随 tfresolution 变）+ 启动
          * 缺额 D。D 与「块长是否整除 hop」有关，不是 0/全有 的二值门槛：
          *   · 块长 >= ovpLen 或整除 ovpLen → D = 0，延迟 = fftLen-ovpLen；
@@ -91,6 +275,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
             const unsigned int deficit = CompressorStartupDeficit(
                 (unsigned int)cp.ovpLen, (unsigned int)workBlk);
             ms += FramesToMs((double)(cp.frames + (int)deficit), compLatSr);
+        }
         }
     }
     if (h->p.arbmag_enable.load(std::memory_order_relaxed) &&
@@ -244,20 +429,26 @@ void apply_reverb(auradsp_handle h) {
 }
 
 /* WP0 脚手架：混响路径判定（工程文档 §2）。
- *   0 = vendor Progenitor2 立体声路径：矩阵模式（channels.mode==0），
- *       或双耳路径（spatial.binaural && spatial.enable && count>=4）。
- *   1 = 离散多声道 MC FDN 路径：其余情况（含 mode=1 + count=2）。
- * 注意与 UI 的 stereoPath 不同：mode=1 + count=2 仍按 MC FDN 处理。
+ *   0 = vendor Progenitor2 立体声路径：2ch（任意模式，process_impl 对
+ *       ch<=2 一律走立体声链）、矩阵模式立体声源（mode=0 且未触发
+ *       真多声道粘滞）、或双耳路径（spatial.binaural && spatial.enable
+ *       && count>=4）。
+ *   1 = 离散多声道 MC FDN 路径：mode=1 && count>2，或 mode=0 && count>2
+ *       且本流已粘滞为真多声道（与 process_impl 的自动离散路由同源）。
+ * 注意：mode=1 + count=2 实际仍走立体声链（multichannel = ch>2），故按
+ * vendor 路径计 30ms，与真实活跃的混响引擎一致。
  * reverb.engine 只读参数与 WP1 的 apply_reverb 必须共用本判定。 */
 int reverb_path_kind(auradsp_handle h) {
     if (!h) return 1;
-    if (h->pending_mode.load(std::memory_order_relaxed) == 0) return 0;
+    if (h->pending_channels.load(std::memory_order_relaxed) <= 2) return 0;
     const bool binaural =
         h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
         h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
-    return binaural ? 0 : 1;
+    if (binaural) return 0;
+    if (h->pending_mode.load(std::memory_order_relaxed) == 1) return 1;
+    return h->mx_true_mc_latched.load(std::memory_order_relaxed) != 0 ? 1 : 0;
 }
 
 /* WP0 脚手架：拓扑变化（channels.mode/count、binaural、spatial.enable）
@@ -292,6 +483,11 @@ int reverb_path_kind(auradsp_handle h) {
  * 控制线程调用；不得在音频线程执行。 */
 void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
     if (!h) return;
+
+    /* 0. 拓扑变更/重置：流级真多声道粘滞判定从头再判（控制侧先清，
+     * RT 侧在 reset_channel_state_rt 同样清零，防旧流判定泄入新流）。 */
+    h->mx_true_mc_latched.store(0, std::memory_order_relaxed);
+    h->latch_reconfig_req.store(0, std::memory_order_relaxed);
 
     /* 1. 池重载（控制线程；P-047 双槽化后与 RT 零交集） */
     if (h->arbmag_pool.bank[h->arbmag_pool.active.load(std::memory_order_acquire)].loaded) {
@@ -331,6 +527,9 @@ void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
  * 只在音频线程调用（auradsp_process 入口消费 reset_req 时）。 */
 void reset_channel_state_rt(auradsp_handle h) {
     if (!h) return;
+
+    /* 0. 流级真多声道粘滞判定清零（新拓扑从首块重新判定） */
+    h->mx_true_mc_latched.store(0, std::memory_order_relaxed);
 
     /* 1. gate + deesser（2026-12-18 拆出独立 deesser，状态一并清理） */
     for (int c = 0; c < kMxMaxChannels; ++c) {
@@ -792,7 +991,7 @@ void apply_comp(auradsp_handle h) {
         /* 仅在初次启用或挂起全量刷新（如采样率变更）时触发 forceRefresh；
          * 正常调参（阈值/增益/频率变动）走影子更新增益曲线，不触发 FFTCompanderInit
          * 重置环形缓冲区，杜绝拖动滑块时音频断续。
-         * 若 granularity/tfresolution/timeconstant 变更，CompressorCommit 内部
+         * 若 granularity/tfresolution 变更，CompressorCommit 内部
          * initWillRun 仍会自动识别并安全重建。 */
         /* ENG-1（P-070）：频段表必须按消费路径的采样率构建——离散 MC 在
          * 设备率上直跑 compander（comp_process_mc），立体声经 ASRC 跑在
@@ -819,10 +1018,12 @@ void apply_comp(auradsp_handle h) {
             h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&
             h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
             h->pending_channels.load(std::memory_order_relaxed) >= 4;
-        const bool discrete_mc =
-            h->pending_mode.load(std::memory_order_relaxed) != 0 &&
-            !binaural_fold;
-        const float table_fs = discrete_mc
+        /* mode=1 且 ch>2 或 矩阵模式真多声道粘滞（auto-MC）走
+         * comp_process_mc（设备率）；矩阵立体声源 / 双耳折叠 / 2ch 走
+         * 立体声链（工作率）。 */
+        const bool multichannel_comp =
+            comp_runs_device_rate(h, binaural_fold);
+        const float table_fs = multichannel_comp
             ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
             : (float)h->jdsp.fs;
         CompBandParams bands[7];
@@ -866,6 +1067,19 @@ void apply_comp(auradsp_handle h) {
          * 无结构变更，无需任何互斥。 */
         CompressorDisable(&h->jdsp);
     }
+}
+
+void drain_latch_reconfigure(auradsp_handle h) {
+    if (!h) return;
+    if (h->latch_reconfig_req.load(std::memory_order_acquire) == 0) return;
+    h->latch_reconfig_req.store(0, std::memory_order_release);
+    if (!h->open.load(std::memory_order_acquire)) return;
+    /* 流级粘滞翻转：混响归属（vendor <-> MC FDN）与 comp 消费路径率都可能
+     * 改变——重取 vendor 混响启停、按新路径率重建 comp 表并重算延迟。
+     * 仅在控制安全入口执行（避免在 RT 内 malloc/重建表）。 */
+    apply_reverb(h);
+    if (h->p.comp_enable.load(std::memory_order_relaxed)) apply_comp(h);
+    compute_latency(h, &h->latency_ms);
 }
 
 
@@ -1265,6 +1479,22 @@ void eq_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
     }
 }
 
+static double mc_comp_selected_rms(const float* dst, int frames, int ch,
+                                   uint32_t mask) {
+    if (!dst || frames <= 0 || ch <= 0 || mask == 0) return 0.0;
+    double acc = 0.0;
+    int selected = 0;
+    for (int c = 0; c < ch; ++c) {
+        if (!(mask & (1u << c))) continue;
+        selected++;
+        for (int i = 0; i < frames; ++i) {
+            const double v = dst[i * ch + c];
+            acc += v * v;
+        }
+    }
+    return selected > 0 ? sqrt(acc / ((double)selected * frames)) : 0.0;
+}
+
 /* [PATCHED-AuraDSP P-034] 动态范围压缩器离散多声道处理（支持 8 声道独立与成对模式） */
 void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
     if (!h || !dst || frames <= 0 || ch <= 0) return;
@@ -1273,28 +1503,20 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
         const int mode = h->p.comp_mode.load(std::memory_order_relaxed);
         const uint32_t mask = (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
         float* scratch = h->shelf_scratch;
-        const float g = h->jdsp.fxOutGain[1];
+        const double rin = mc_comp_selected_rms(dst, frames, ch, mask);
         if (mode == 0) {
             for (int c = 0; c < ch; ++c) {
                 if (mask & (1u << c)) {
                     for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
                     CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
-                    if (g != 1.0f) {
-                        for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i] * g;
-                    } else {
-                        for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
-                    }
+                    for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
                 }
             }
         } else {
             auto processMono = [&](int c) {
                 for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
                 CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
-                if (g != 1.0f) {
-                    for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i] * g;
-                } else {
-                    for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
-                }
+                for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
             };
             for (int p = 0; p < 4; ++p) {
                 const int p0 = kChPairFirst[p];
@@ -1313,14 +1535,39 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
                                                  scratch, right, scratch, right,
                                                  (size_t)frames, 1);
                     for (int i = 0; i < frames; ++i) {
-                        dst[i * ch + p0] = scratch[i] * g;
-                        dst[i * ch + p0 + 1] = right[i] * g;
+                        dst[i * ch + p0] = scratch[i];
+                        dst[i * ch + p0 + 1] = right[i];
                     }
                 } else if (first) {
                     processMono(p0);
                 } else if (second) {
                     processMono(p0 + 1);
                 }
+            }
+        }
+
+        /* 立体声路径的 stage_apply_fx_gain 在 MC 没有等价调用点；
+         * 这里按选中声道的块 RMS 复刻同一自动增益状态机。 */
+        float g = h->jdsp.fxOutGain[1];
+        if (h->jdsp.fxAutoGain[1] && mask != 0) {
+            const double rout = mc_comp_selected_rms(dst, frames, ch, mask);
+            h->jdsp.fxAGIn[1] =
+                (float)(h->jdsp.fxAGIn[1] + (rin - h->jdsp.fxAGIn[1]) * 0.05);
+            h->jdsp.fxAGOut[1] =
+                (float)(h->jdsp.fxAGOut[1] + (rout - h->jdsp.fxAGOut[1]) * 0.05);
+            double desired = 1.0;
+            if (h->jdsp.fxAGIn[1] > 1e-6 && h->jdsp.fxAGOut[1] > 1e-6)
+                desired = (double)h->jdsp.fxAGIn[1] / h->jdsp.fxAGOut[1];
+            if (desired < 0.25) desired = 0.25;
+            if (desired > 4.0) desired = 4.0;
+            h->jdsp.fxAGComp[1] =
+                (float)(h->jdsp.fxAGComp[1] + (desired - h->jdsp.fxAGComp[1]) * 0.1);
+            g *= h->jdsp.fxAGComp[1];
+        }
+        if (g != 1.0f) {
+            for (int c = 0; c < ch; ++c) {
+                if (!(mask & (1u << c))) continue;
+                for (int i = 0; i < frames; ++i) dst[i * ch + c] *= g;
             }
         }
     }
@@ -1408,7 +1655,8 @@ void lp_sync_sliders_rt(auradsp_handle h) {
  * Phase A 不逐声道实例化 DSP，而是在引擎外层做 M→2 下混 / 2→M 上混：
  *   下混：L = FL + k·C + k·SL[+k·BL]，R = FR + k·C + k·SR[+k·BR]
  *   LFE **直通**，完全不进 DSP（保护低频主干与超低音相位）
- *   上混：FL/FR 写处理后的 L/R，其余环绕声道按同系数回填处理后的 L/R
+ *   上混：FL/FR 写处理后的 L/R；有源 C/环绕保留源信号，立体声源合成
+ *         C=(L+R)*k、SL=L*k、SR=R*k、BL=(L-R)*0.5、BR=(R-L)*0.5
  *
  * 已知局限（ADR-003 已载明）：Phase A 下"立体声增强/Crossfeed"对 C/SL/SR
  * 的作用是间接的（经并入矩阵），UI 效果说明中如实标注。
@@ -1488,8 +1736,28 @@ bool mx_downmix(auradsp_handle h, const float* in, float* stereo,
 }
 
 
-/* 2→M 上混：前置写处理后 L/R，环绕对号入座，中置取和，LFE 原样还原
- * 彻底修复原实现中环绕声道全部取右声道导致左右颠倒的严重 Bug。 */
+/* [L-9 2026-12-22 / BUG-S02 Phase 0] 真多声道源判定：FL/FR 之外任一
+ * 声道本块有活动（约 -80 dBFS）即视为真多声道，矩阵路径不再 fold/unfold，
+ * 改走离散链，避免环绕减半、SL≡BL、纯环绕串入前置。 */
+bool mx_has_true_multichannel(const float* in, int frames, int ch) {
+    if (!in || frames <= 0 || ch <= 2) return false;
+    constexpr float kSourceActivityEps = 1.0e-4f;
+    for (int i = 0; i < frames; ++i) {
+        const float* p = in + (size_t)i * ch;
+        for (int c = 2; c < ch; ++c) {
+            if (fabsf(p[c]) > kSourceActivityEps) return true;
+        }
+    }
+    return false;
+}
+
+
+/* 2→M 上混：前置写处理后 L/R，中置取和，LFE 原样还原。
+ * [L-9 2026-12-22 / BUG-S02 系数 Phase]
+ * - 有源 C/SL/SR/BL/BR 直接保留源信号（纯 SL 回填≈1.0×，不再减半/串前）；
+ * - 立体声上混：SL/SR 维持 0.7071×；7.1 后环绕取侧向差信号
+ *   BL=(L-R)*0.5、BR=(R-L)*0.5，避免两对环绕完全相同（不做延迟/自适应
+ *   去相关，属 Phase 1）；C=(L+R)*0.7071 保持居中恢复约 1.0×。 */
 void mx_upmix(auradsp_handle h, float* out, const float* stereo,
                             int frames, int ch) {
     const float* keep = h->mx_scratch;
@@ -1507,16 +1775,16 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
     const bool gated =
         h->p.upmix_fill.load(std::memory_order_relaxed) == 0 && ch > 2;
     bool fill[kMxMaxChannels] = {};
+    uint32_t active = 0;
+    for (int i = 0; i < frames; ++i) {
+        const float* sp = keep + (size_t)i * ch;
+        for (int c = 0; c < ch && c < kMxMaxChannels; ++c) {
+            if (fabsf(sp[c]) > kMxActivityEps) active |= (1u << c);
+        }
+    }
     if (gated) {
         int hold_frames = (int)(h->sample_rate * 0.25f);
         if (hold_frames < 1) hold_frames = 1;
-        uint32_t active = 0;
-        for (int i = 0; i < frames; ++i) {
-            const float* sp = keep + (size_t)i * ch;
-            for (int c = 0; c < ch && c < kMxMaxChannels; ++c) {
-                if (fabsf(sp[c]) > kMxActivityEps) active |= (1u << c);
-            }
-        }
         for (int c = 0; c < ch && c < kMxMaxChannels; ++c) {
             if (active & (1u << c)) {
                 h->upmix_hold[c] = hold_frames;
@@ -1543,24 +1811,48 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         dp[ly.fl] = l;
         dp[ly.fr] = r;
         if (ly.c >= 0) {
-            dp[ly.c] = (!gated || fill[ly.c])
-                           ? (l + r) * kMxSqrtHalf
-                           : 0.0f; // Center: 居中单声道和（门控关则留空）
+            const bool emit = !gated || fill[ly.c];
+            const bool src = (active & (1u << ly.c)) != 0;
+            const float c = src
+                                ? (std::isfinite(sp[ly.c]) ? sp[ly.c] : 0.0f)
+                                : (l + r) * kMxSqrtHalf;
+            dp[ly.c] = emit ? c : 0.0f;
         }
         if (ly.lfe >= 0) {
             dp[ly.lfe] = std::isfinite(sp[ly.lfe]) ? sp[ly.lfe] : 0.0f;
         }
+        const float side = (l - r) * 0.5f;
         if (ly.sl >= 0) {
-            dp[ly.sl] = (!gated || fill[ly.sl]) ? l * kMxSqrtHalf : 0.0f;
+            const bool emit = !gated || fill[ly.sl];
+            const bool src = (active & (1u << ly.sl)) != 0;
+            const float v = src
+                                ? (std::isfinite(sp[ly.sl]) ? sp[ly.sl] : 0.0f)
+                                : l * kMxSqrtHalf;
+            dp[ly.sl] = emit ? v : 0.0f;
         }
         if (ly.sr >= 0) {
-            dp[ly.sr] = (!gated || fill[ly.sr]) ? r * kMxSqrtHalf : 0.0f;
+            const bool emit = !gated || fill[ly.sr];
+            const bool src = (active & (1u << ly.sr)) != 0;
+            const float v = src
+                                ? (std::isfinite(sp[ly.sr]) ? sp[ly.sr] : 0.0f)
+                                : r * kMxSqrtHalf;
+            dp[ly.sr] = emit ? v : 0.0f;
         }
         if (ly.bl >= 0) {
-            dp[ly.bl] = (!gated || fill[ly.bl]) ? l * kMxSqrtHalf : 0.0f;
+            const bool emit = !gated || fill[ly.bl];
+            const bool src = (active & (1u << ly.bl)) != 0;
+            const float v = src
+                                ? (std::isfinite(sp[ly.bl]) ? sp[ly.bl] : 0.0f)
+                                : side;
+            dp[ly.bl] = emit ? v : 0.0f;
         }
         if (ly.br >= 0) {
-            dp[ly.br] = (!gated || fill[ly.br]) ? r * kMxSqrtHalf : 0.0f;
+            const bool emit = !gated || fill[ly.br];
+            const bool src = (active & (1u << ly.br)) != 0;
+            const float v = src
+                                ? (std::isfinite(sp[ly.br]) ? sp[ly.br] : 0.0f)
+                                : -side;
+            dp[ly.br] = emit ? v : 0.0f;
         }
     }
 }

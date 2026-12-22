@@ -183,12 +183,10 @@ void main() {
       }
     });
 
-    test('全链路总延迟与 PDC 槽位延迟严格对齐；端到端 latencyMs = 路径 + 链路（r44 S3 定源）', () {
+    test('全链路总延迟与 PDC 槽位延迟严格对齐；端到端 latencyMs = 设备路径 + 引擎核心 + 插件', () {
       final model = AppModel(testing: true);
-      model.limiterOn = true;
-      // 1.5ms 只在开启前瞻时存在；默认 lookahead=0 是 0ms 实时模式
-      //（2026-12-04：标称与实测统一口径）。
-      model.limiterLookahead = true;
+      // 核心链的唯一真相源是引擎聚合（2026-12-21 拆分 pathLatencyMs 后）。
+      model.engineCoreLatencyMs = 1.5;
       // 模拟第三方插件槽位 0 有 96 samples @ 48kHz (2.0ms)
       model.pluginManager.onPluginSlotStatus(0, {
         'hasActive': true,
@@ -205,14 +203,13 @@ void main() {
       expect(res.pluginLatencyMs, closeTo(2.0, 0.05));
       expect(res.totalLatencyMs, closeTo(3.5, 0.05));
 
-      // R-05：拆分值必须与 AppModel 单一出口一致，分析器不再有第二套算式
+      // 拆分值必须与 AppModel 单一出口一致，分析器不再有第二套算式
       expect(model.coreChainLatencyMs, closeTo(res.coreLatencyMs, 0.001));
       expect(model.pluginChainLatencyMs, closeTo(res.pluginLatencyMs, 0.001));
       expect(model.fullChainLatencyMs, closeTo(res.totalLatencyMs, 0.001));
 
-      // 第四十四轮 S3 定源：链路延迟只活在 fullChainLatencyMs
-      // 族，不再覆写状态面延迟；端到端 latencyMs 为派生值
-      // （路径延迟 + 链路延迟），路径未上报时即链路值本身。
+      // 链路延迟只活在 fullChainLatencyMs 族；端到端 latencyMs 为派生值
+      //（设备缓冲路径 + 引擎核心 + 插件），路径未上报时即链路值本身。
       expect(model.latencyMs, closeTo(3.5, 0.05));
       model.pathLatencyMs = 2.0;
       expect(model.latencyMs, closeTo(5.5, 0.05));
@@ -279,6 +276,19 @@ void main() {
       final cardRight = tester.getRect(find.byType(ChainSpectrumAnalyzer)).right;
       final latencyRight = tester.getRect(find.textContaining('延迟：')).right + 8;
       expect((cardRight - latencyRight - 12).abs(), lessThan(2.5));
+      final dropdownRect = tester.getRect(find.byType(DropdownButton<String>));
+      final latencyTextRect = tester.getRect(find.textContaining('延迟：'));
+      final rowFinder = find.byKey(const ValueKey('chainSpectrumControlsRow'));
+      expect(rowFinder, findsOneWidget);
+      final rowRect = tester.getRect(rowFinder);
+      // 窄屏：延迟 chip 下沉一行（靠近下方频谱图），声道下拉不再撑满整行。
+      expect(
+        latencyTextRect.top,
+        greaterThan(dropdownRect.bottom),
+        reason: '窄屏下延迟 chip 应下沉到下排列: '
+            'dropdown=$dropdownRect latency=$latencyTextRect row=$rowRect',
+      );
+      expect(dropdownRect.width, lessThan(rowRect.width - 24));
     });
 
     testWidgets('最终频响标题行：模式/刷新按钮贴卡片右缘', (tester) async {

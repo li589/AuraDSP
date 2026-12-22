@@ -1097,7 +1097,18 @@ static auradsp_status set_comp_mode(auradsp_handle h, const void* value, uint32_
         return AURADSP_E_PARAM;
     }
     h->p.comp_mode.store(v);
+    if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        h->jdsp.compForceRefresh = 1;
+        apply_comp(h);
+    }
     return AURADSP_OK;
+}
+
+static void hook_comp_channels(auradsp_handle h) {
+    if (h && h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
+        h->jdsp.compForceRefresh = 1;
+        apply_comp(h);
+    }
 }
 
 /* ASIO/参数块容量：MB 开启时 56 条 comp.band* 会挤爆字符串载荷。
@@ -1748,7 +1759,6 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("comp.band7.solo", comp_band_solo[6], hook_comp_update),
     PARAM_BOOL("comp.band7.mute", comp_band_mute[6], hook_comp_update),
     PARAM_CUSTOM_SET_ONLY("comp.bandpack", set_comp_bandpack),
-    PARAM_FLOAT("comp.timeconstant", comp_timeconstant, 0.02f, 0.5f, hook_comp_update),
     PARAM_INT("comp.granularity", comp_granularity, 0, 4, hook_comp_update),
     PARAM_INT("comp.tfresolution", comp_tfresolution, 0, 3, hook_comp_update),
     PARAM_FLOAT("comp.freq1", comp_freq[0], 20.0f, 20000.0f, hook_comp_update),
@@ -1767,8 +1777,8 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_FLOAT("comp.gain7", comp_gain[6], -1.2f, 1.2f, hook_comp_update),
     PARAM_FLOAT("comp.outgain", comp_outgain, -12.0f, 6.0f, hook_fx_gains),
     PARAM_BOOL("comp.autogain", comp_autogain, hook_fx_gains),
-    PARAM_INT("comp.channels", comp_channels, 0, 255, nullptr),
-    PARAM_INT("comp.channel_mask", comp_channels, 0, 255, nullptr),  /* deprecated alias of comp.channels */
+PARAM_INT("comp.channels", comp_channels, 0, 255, hook_comp_channels),
+PARAM_INT("comp.channel_mask", comp_channels, 0, 255, hook_comp_channels),  /* deprecated alias of comp.channels */
     /* WP0 脚手架：0=逐声道 8 实例，1=超预算时逐对降级（WP3 消费）。 */
     PARAM_CUSTOM_SET_STANDARD_GET("comp.mode", comp_mode, ParamType::kInt32, set_comp_mode),
 
@@ -1958,6 +1968,7 @@ static const EngineParamDesc kEngineParamTable[] = {
     PARAM_BOOL("deesser.enable", deesser_enable, hook_deesser_enable),
     PARAM_FLOAT("deesser.freq", deesser_freq, 2000.0f, 10000.0f, nullptr),
     PARAM_FLOAT("deesser.amount", deesser_amount, 0.0f, 1.0f, nullptr),
+    PARAM_FLOAT("deesser.threshold", deesser_threshold, -48.0f, -6.0f, nullptr),
     PARAM_CUSTOM_SET_STANDARD_GET("deesser.channels", deesser_channels,
                                   ParamType::kInt32, set_deesser_channels),
     PARAM_BOOL("loudness.enable", loudness_enable, nullptr),

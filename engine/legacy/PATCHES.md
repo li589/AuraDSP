@@ -2394,3 +2394,61 @@ processfftCompdB 读数入口。恒定衰减下轨迹与旧写法逐值一致。
 kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 
 **内容**：两处注释更正/注记，无代码变更。
+
+## P-112 压缩器影子槽 FIFO/attack 重建/几何重提交修复（2026-12-21）
+
+**P1-1**：非 Init 影子提交复制 `mOutputBuffer` 指针后按恒等序重绑，丢失 hop
+置换；新增按活动快照块号映射的 `CompressorCarryOutputOrder`。
+
+**P1-2**：attack/release 从 `initWillRun` 拆出，只更新时间常数系数；不再
+每次拖滑块重建 FFT/OLA、清空 FIFO、插入启动静音。
+
+**P1-3/4**：几何切换后对启用中的 comp 重提交频段表；路径判读统一为
+`mode=1 && ch>2 && !binaural_fold`（2ch/mode=1 和 mode=0 的矩阵折叠均回到
+立体声工作率，2ch reverb 回到 vendor 路径）。
+
+**测试**：`dsp_boundary_test compressor` 新增 dry-mix 连续音频的 ratio/attack
+提交断言；`smoke_mc_comp_rate.py` 增加 96k 8ch mode0→1、2ch/mode=1 用例。
+
+## P-113 延迟实测恢复/Android 系统 FX 门控/数值弹窗单位（2026-12-21）
+
+**P1-5**：`componentLatency` 实测优先于引擎表，探测中优先于表；刷新/全量刷新
+真的跑脉冲探针；comp 探针注入当前 tfresolution，并把阈值/比率/权重调到探针
+可观测的压缩区间（tf=3 也不再把能量不变误报为 -3）；采样率/延迟参数变化清除
+实测并由徽标自动重测；estimated 显示 `≈`；PDC 文案与实际刷新一致。
+
+**P1-6**：Android 系统全局模式下，压缩卡 Mix/HPF/输出/AutoGain/路由/颗粒度/
+时频分辨率禁用并显示系统侧映射原因。
+
+**P1-7**：数值输入弹窗新增显示单位换算（attack/release ms、分频 kHz）。
+
+## P-114 压缩器 P2 收口（2026-12-22）
+
+- 经典 7 段曲线轴去掉 0.25，与真实 FFT bin 对齐；smoke 作用中心改钉 3400Hz。
+- `comp.mode`/`comp.channels` 切换置 forceRefresh 并重提交；MC autogain 按选中声道
+  块 RMS 复刻立体声状态机。
+- `FFTCompanderInit` 返回 int，malloc 逐项失败检查；`CompressorCommit` 失败返回 -4。
+- 恢复默认频带同时恢复频率；GR 饱和显示 `-≥18.0`；solo 仅对 enabled 段生效；
+  granularity 重复分支修复。
+
+## P-106 压缩器 GR 单位与切段残留修复（2026-12-21）
+
+**根因**：`CompressorMeasureGr` 的 tfresolution=3 分支把
+`interpolatedGain`（dB）当线性幅度，乘 `overallGain` 后按 `0<g<1`
+过滤；压缩的负 dB 被过滤成 0，扩展的小正 dB 反而被算成压缩。
+
+**修复**：tfresolution=3 直接取 `-interpolatedGain` 作为 GR；
+不把滤波器组输出 `overallGain` 计入压缩 GR。tfresolution<3 同样
+改为按幅度换 dB 后取每段最大值。UI `_CompressorTransferScope` 在
+切段、经典/分频切换、压缩器关闭/重启时重置 `_smoothGr`，避免上一段
+衰减尾巴串到新段。
+
+**测试**：`dsp_boundary_test compressor` 增加 tf3 压缩、tf3 扩展、
+低于阈值稳态三条断言；`comp_card_test` 增加切段后 GR 归零回归。
+
+## P-115 压缩器剩余项收口（2026-12-22）
+
+- 补 `FFTCompanderSetavgBW` 声明，恢复引擎测试构建。
+- `compProcCount` 改用 `aura_u64_load/store/increment` 原子 helper。
+- `FFTCompanderInit` 临时分配改为 arena，失败时统一释放；成功路径保留原 free。
+- 离散 MC 的 comp 掩码与声道不相交时，总延迟/组件延迟都不计 comp。

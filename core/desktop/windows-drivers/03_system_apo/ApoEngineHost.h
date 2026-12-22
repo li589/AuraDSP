@@ -231,13 +231,15 @@ class ApoEngineHost {
     static constexpr uint32_t kWorkerExited = 2;
     std::atomic<uint32_t> workerHandoff_{kWorkerRunning};
 
-    // 已应用快照（worker 独占）：数值槽原样 + 字符串槽字节
-    uint32_t appliedNum_[APO_NUM_PARAM_COUNT];
+    // 已应用快照（worker 独占）：数值槽原样 + 字符串槽字节。
+    // 数组按 APO_VALUES_CAPACITY 预留（空闲/退役槽由 host 跳过），
+    // 只有前 hdr->numCount 个槽可能被 publisher 置位。
+    uint32_t appliedNum_[APO_VALUES_CAPACITY];
     // APO-2：数值槽最近一次真实下发的成败。appliedNum_ 失败也写基线
     // （既有记账），单靠它失败槽会被 diff 永久抑制——优先槽 bass.mode
     // 一次瞬时失败即令模式与依赖重放永久丢失。置位槽不参与 diff
     // 抑制、后续快照自动重试，成功即清。
-    bool numFailed_[APO_NUM_PARAM_COUNT] = {};
+    bool numFailed_[APO_VALUES_CAPACITY] = {};
     std::string appliedStr_[APO_STR_SLOT_COUNT];
     // 失败账本与 appliedStr_ 分离：相同失败值不每 50ms 反复做文件 IO，
     // 但从失败值切回此前成功的同一路径时仍必须真实重试。

@@ -1,0 +1,104 @@
+// 会话自动恢复插件的来源围栏（2026-12-21 APP 高危）。
+//
+// 回归目标：只允许用户已授权扫描根内的绝对路径；相对路径、根外文件与
+// 根外链接不得自动下发 pluginSlotLoad。纯 helper 与 AppModel 回放两层都测。
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:auradsp_app/core/plugins/plugin_manager.dart';
+import 'package:auradsp_app/core/session_memory.dart';
+import 'package:auradsp_app/core/state.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _Port {
+  final ReceivePort port = ReceivePort();
+  final List<Map<String, dynamic>> sent = [];
+  late final StreamSubscription<dynamic> sub;
+
+  _Port(AppModel m) {
+    sub = port.listen((raw) {
+      if (raw is Map) sent.add(Map<String, dynamic>.from(raw));
+    });
+    m.handleMessageForTesting({'evt': 'isoReady', 'port': port.sendPort});
+  }
+
+  Future<void> close() async {
+    await sub.cancel();
+    port.close();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('扫描根内的绝对路径可信，根外/相对路径不可信', () async {
+    final root = Directory.systemTemp.createTempSync('auradsp_trusted_plugins_');
+    final outside = Directory.systemTemp.createTempSync('auradsp_untrusted_plugin_');
+    final manager = PluginManager(commandSender: (_) {});
+    addTearDown(manager.dispose);
+    addTearDown(() {
+      try {
+        root.deleteSync(recursive: true);
+      } catch (_) {}
+      try {
+        outside.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    manager.setScanDirs([root.path]);
+
+    final insideFile = File('${root.path}/trusted.dll')..writeAsStringSync('x');
+    final insideBundle = Directory('${root.path}/Trusted.vst3')..createSync();
+    final outsideFile = File('${outside.path}/evil.dll')
+      ..writeAsStringSync('x');
+    final relativeFile = File('relative.dll')..writeAsStringSync('x');
+    addTearDown(() {
+      if (relativeFile.existsSync()) relativeFile.deleteSync();
+    });
+
+    expect(await manager.isTrustedPluginSource(insideFile.path), isTrue);
+    expect(await manager.isTrustedPluginSource(insideBundle.path), isTrue);
+    expect(await manager.isTrustedPluginSource(outsideFile.path), isFalse);
+    expect(await manager.isTrustedPluginSource('relative.dll'), isFalse);
+  });
+
+  test('会话回放只为扫描根内插件下发 pluginSlotLoad', () async {
+    final root = Directory.systemTemp.createTempSync('auradsp_session_plugins_');
+    final outside = Directory.systemTemp.createTempSync('auradsp_session_outside_');
+    addTearDown(() {
+      try {
+        root.deleteSync(recursive: true);
+      } catch (_) {}
+      try {
+        outside.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final inside = File('${root.path}/trusted.vst3')..writeAsStringSync('x');
+    final evil = File('${outside.path}/evil.vst3')..writeAsStringSync('x');
+
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    m.pluginManager.setScanDirs([root.path]);
+    final p = _Port(m);
+    addTearDown(p.close);
+
+    final restored = SessionMemory.restoreMemoryImage(m, {
+      'version': SessionMemory.schemaVersion,
+      'slots': [
+        {'slot': 0, 'path': inside.path, 'id': 'inside'},
+        {'slot': 1, 'path': evil.path, 'id': 'evil'},
+      ],
+    });
+    expect(restored, isTrue);
+    await m.replaySessionToEngine();
+    await Future<void>.delayed(Duration.zero);
+
+    final loads = p.sent
+        .where((c) => c['cmd'] == 'pluginSlotLoad')
+        .map((c) => c['path'])
+        .toList();
+    expect(loads, contains(inside.path));
+    expect(loads, isNot(contains(evil.path)),
+        reason: '扫描根外的会话插件路径不得自动加载');
+  });
+}

@@ -711,8 +711,10 @@ class EqualizerApoParser {
         .toList();
     if (tokens.isEmpty) return null;
     final out = <ApoChannel>{};
+    var sawAll = false;
     for (final t in tokens) {
       if (t.toUpperCase() == 'ALL') {
+        sawAll = true;
         out.addAll(ApoChannel.values);
         continue;
       }
@@ -720,7 +722,10 @@ class EqualizerApoParser {
       if (ch == null) return null;
       out.add(ch);
     }
-    return (allChannels: out.length == ApoChannel.values.length, channels: out);
+    // 只有显式 `ALL` token 才是「当前布局全部声道」。若把 8 个声道
+    // 逐个列全也当成 all，会走立体声分支并丢掉 C/LFE/RL/RR/SL/SR
+    // 的处理（2026-12-21 APP 高危）。
+    return (allChannels: sawAll, channels: out);
   }
 
   static String _skippedMessage(_Scope scope) => switch (scope) {

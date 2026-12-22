@@ -7,6 +7,8 @@
  * 5. 内嵌科幻全局信号流全景展开面板
  */
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/debug/debug_trace.dart';
@@ -42,6 +44,13 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
   final ScrollController _chainScrollCtrl = ScrollController();
   late List<String> _order;
 
+  // L-34（2026-12-22）：触屏重排时列表本身禁用滚动，改为拖拽靠近视口
+  // 上下边缘时自动滚动**页面** Scrollable，避免 20 行长列表只能反复短拖。
+  Timer? _edgeScrollTimer;
+  ScrollPosition? _pageScrollPos;
+  double? _lastPointerY;
+  bool _reorderDragging = false;
+
   /// 已同步的模型 graphOrder 原串：区分「自家下发的改序」（不回灌）
   /// 与「外部改序」（预设/会话/事件回填，必须重同步本地序）。
   String? _lastSyncedRaw;
@@ -58,6 +67,59 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
 
   List<String> get _defaultOrder =>
       _discreteMc ? kTrueChainMcOrder : kTrueChainDefaultOrder;
+
+  static const double _kEdgeScrollZone = 72.0;
+  static const double _kEdgeScrollMaxStep = 10.0;
+
+  void _onReorderStart(int _) {
+    _reorderDragging = true;
+    _pageScrollPos = Scrollable.maybeOf(context)?.position;
+    _startEdgeAutoScroll();
+  }
+
+  void _onReorderEnd(int _) => _stopEdgeAutoScroll();
+
+  void _startEdgeAutoScroll() {
+    _edgeScrollTimer?.cancel();
+    _edgeScrollTimer = Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) {
+        if (!mounted || !_reorderDragging) {
+          _stopEdgeAutoScroll();
+          return;
+        }
+        final pos = _pageScrollPos;
+        final y = _lastPointerY;
+        if (pos == null || y == null || !pos.hasContentDimensions) return;
+        final height = MediaQuery.sizeOf(context).height;
+        double delta = 0;
+        if (y < _kEdgeScrollZone) {
+          delta = -(1.0 - y / _kEdgeScrollZone) * _kEdgeScrollMaxStep;
+        } else if (y > height - _kEdgeScrollZone) {
+          final over = y - (height - _kEdgeScrollZone);
+          delta = (over / _kEdgeScrollZone).clamp(0.0, 1.0) *
+              _kEdgeScrollMaxStep;
+        }
+        if (delta.abs() < 0.5) return;
+        final next = (pos.pixels + delta)
+            .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+        if (next != pos.pixels) pos.jumpTo(next);
+      },
+    );
+  }
+
+  void _stopEdgeAutoScroll() {
+    _reorderDragging = false;
+    _edgeScrollTimer?.cancel();
+    _edgeScrollTimer = null;
+    _pageScrollPos = null;
+  }
+
+  void _onPointerDown(PointerDownEvent e) => _lastPointerY = e.position.dy;
+
+  void _onPointerMove(PointerMoveEvent e) {
+    _lastPointerY = e.position.dy;
+  }
 
   /// 展示序恒为当前拓扑的引擎真序；离散 MC 不使用 graph.order。
   void _initOrderFromModel() {
@@ -186,7 +248,13 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
               child: Scrollbar(
                 controller: _chainScrollCtrl,
                 // 滚动时出现、停手延时淡出（系统原控件行为），不再常显。
-                child: ReorderableListView.builder(
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: _onPointerDown,
+                  onPointerMove: _onPointerMove,
+                  onPointerUp: (_) => _stopEdgeAutoScroll(),
+                  onPointerCancel: (_) => _stopEdgeAutoScroll(),
+                  child: ReorderableListView.builder(
                   scrollController: _chainScrollCtrl,
                   shrinkWrap: context.usesTouchInput,
                   physics: context.usesTouchInput
@@ -214,6 +282,8 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                       _applyOrder();
                     });
                   },
+                  onReorderStart: _onReorderStart,
+                  onReorderEnd: _onReorderEnd,
                   proxyDecorator: (child, index, anim) => AnimatedBuilder(
                     animation: anim,
                     builder: (_, c) => Material(
@@ -435,6 +505,7 @@ class _ChainOrderCardState extends State<ChainOrderCard> {
                     );
                     return KeyedSubtree(key: ValueKey(id), child: row);
                   },
+                ),
                 ),
               ),
             ),

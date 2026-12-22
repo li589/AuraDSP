@@ -104,7 +104,9 @@ def run_sine(freq, amp, blocks=40, handle=None):
 
 # 0. 回读
 check('enable set/get', set_i('comp.enable', 1) == 0 and get_i('comp.enable') == (0, 1))
-check('timeconstant set/get', set_f('comp.timeconstant', 0.14) == 0 and abs(get_f('comp.timeconstant')[1] - 0.14) < 1e-6)
+# 2026-12-21：comp.timeconstant 已退役（引擎行删除）；set/get 必须拒绝。
+check('timeconstant retired (set rejected)',
+      set_f('comp.timeconstant', 0.14) != 0)
 check('granularity set/get+clamp',
       set_i('comp.granularity', 2) == 0 and get_i('comp.granularity') == (0, 2) and
       set_i('comp.granularity', 99) == 0 and get_i('comp.granularity') == (0, 4) and
@@ -253,6 +255,13 @@ _, p_hpf_high = run_sine(1000.0, 0.5, blocks=80)
 check('sidechain HPF passes 60Hz and still compresses 1kHz',
       p_hpf_low > 0.4 and p_hpf_high < p_hpf_low * 0.9,
       'low=%.4f high=%.4f' % (p_hpf_low, p_hpf_high))
+# [L-1 2026-12-22] 截止附近连续：190/210Hz 不得出现硬门导致的 97dB 阶跃。
+_, p_hpf_190 = run_sine(190.0, 0.5, blocks=80)
+_, p_hpf_210 = run_sine(210.0, 0.5, blocks=80)
+check('sidechain HPF is continuous at fc (190/210Hz)',
+      p_hpf_190 > 0.02 and p_hpf_210 > 0.02 and
+      abs(p_hpf_190 - p_hpf_210) < 0.25,
+      '190=%.4f 210=%.4f' % (p_hpf_190, p_hpf_210))
 set_f('comp.sc_hpf', 0.0)
 for tf in (0, 2):
     set_i('comp.tfresolution', tf)

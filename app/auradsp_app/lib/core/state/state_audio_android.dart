@@ -130,7 +130,7 @@ String systemFxSignature(Map<String, Object?> p) {
       '${p['bassOn']}|${p['bassGain']}|${p['bassCutoff']}|'
       '${p['compOn']}|${p['compThreshold']}|${p['compRatio']}|'
       '${p['compKnee']}|${p['compAttack']}|${p['compRelease']}|'
-      '${p['compTimeconstant']}|${p['limiterOn']}|'
+      '${p['limiterOn']}|'
       '${p['limiterThreshold']}|${p['limiterReleaseMs']}';
 }
 
@@ -170,6 +170,7 @@ extension AudioAndroidState on AppModel {
       // 原生随后还会推一次 capturing=false；本地先落地，避免开关抖动
       captureOn = false;
       captureExclusive = false;
+      _captureOrphanPending = false;
       _setBypass(true);
       _notifyUi();
       await audioCapture.stop();
@@ -226,13 +227,20 @@ extension AudioAndroidState on AppModel {
     );
     if (_disposed || op != _captureOpGen || audioMode != targetMode) {
       if (op == _captureOpGen) _captureStarting = false;
-      if (r.started && (_disposed || audioMode != targetMode)) {
-        unawaited(audioCapture.stop());
+      if (r.started) {
+        if (op != _captureOpGen && _captureStarting) {
+          // 新一次 start 在飞：由它结算旧捕获，成功则接管、失败则 stop。
+          _captureOrphanPending = true;
+        } else if (!captureOn) {
+          unawaited(audioCapture.stop());
+          _captureOrphanPending = false;
+        }
       }
       return;
     }
     _captureStarting = false;
     if (r.started) {
+      _captureOrphanPending = false;
       // 服务已受理（授权通过）；泵真正跑起来还会推一次 state 确认。
       // 这里先置位是为了让 UI 立刻有反馈，后续失败由 state 的 error 纠正。
       captureOn = true;
@@ -248,12 +256,19 @@ extension AudioAndroidState on AppModel {
                       ? l10n.noticeCaptureSelectedApps
                       : l10n.noticeCaptureSystemAudio)),
           level: exclusiveFallback != null ? NoticeLevel.warning : NoticeLevel.info);
-    } else if (r.error == 'denied') {
-      postNotice(l10n.noticeCapturePermissionDenied, level: NoticeLevel.warning);
-    } else if (r.error == 'superseded') {
-      // 连点电源开关：后一次接管，前一次静默退出，不打扰用户
     } else {
-      postNotice(l10n.noticeCaptureStartFailed(r.error ?? ''), level: NoticeLevel.warning);
+      if (_captureOrphanPending) {
+        _captureOrphanPending = false;
+        unawaited(audioCapture.stop());
+      }
+      if (r.error == 'denied') {
+        postNotice(l10n.noticeCapturePermissionDenied, level: NoticeLevel.warning);
+      } else if (r.error == 'superseded') {
+        // 连点电源开关：后一次接管，前一次静默退出，不打扰用户
+      } else {
+        postNotice(l10n.noticeCaptureStartFailed(r.error ?? ''),
+            level: NoticeLevel.warning);
+      }
     }
     _notifyUi();
   }
@@ -372,7 +387,10 @@ extension AudioAndroidState on AppModel {
     _rootEnhancedPollTimer?.cancel();
     _rootEnhancedPollTimer = Timer.periodic(
       const Duration(milliseconds: _rootEnhancedUiRefreshMs),
-      (_) => unawaited(_rootEnhancedUiTick()),
+      (_) {
+        if (_rootEnhancedUiTickInFlight) return;
+        unawaited(_rootEnhancedUiTick());
+      },
     );
     unawaited(_rootEnhancedUiTick());
   }
@@ -412,6 +430,8 @@ extension AudioAndroidState on AppModel {
   void _stopRootEnhancedWatcher() {
     _rootEnhancedPollTimer?.cancel();
     _rootEnhancedPollTimer = null;
+    _rootEnhancedUiTickSeq++;
+    _rootEnhancedUiTickInFlight = false;
     _rootEnhancedSessions.clear();
     rootSessions = const <RootSessionInfo>[];
     // 关电源/切模式即清屏（P3 收尾）：守望一停，HAL 不再产帧，显示面
@@ -424,32 +444,47 @@ extension AudioAndroidState on AppModel {
 
   /// 前台状态刷新：读守护进程缓存（attach 真值 + 会话表），不触发 su。
   /// 后台期间本定时器同样会停——不影响对账（在守护进程里），回前台追平。
+  @visibleForTesting
+  Future<void> debugRootEnhancedUiTick() => _rootEnhancedUiTick();
+
   Future<void> _rootEnhancedUiTick() async {
     if (_disposed ||
         !rootEffectAttached ||
-        audioMode != AndroidProcessingMode.rootEnhanced.id) {
+        audioMode != AndroidProcessingMode.rootEnhanced.id ||
+        _rootEnhancedUiTickInFlight) {
       return;
     }
-    final st = await rootEffect
-        .watcherStatus()
-        .timeout(const Duration(seconds: 8), onTimeout: () => null);
-    if (_disposed ||
-        !rootEffectAttached ||
-        audioMode != AndroidProcessingMode.rootEnhanced.id) {
-      return;
+    final seq = ++_rootEnhancedUiTickSeq;
+    _rootEnhancedUiTickInFlight = true;
+    try {
+      final st = await rootEffect
+          .watcherStatus()
+          .timeout(const Duration(seconds: 8), onTimeout: () => null);
+      // 期间 stopWatcher/新 attach 已推进 seq：旧快照不得清空新会话表。
+      if (seq != _rootEnhancedUiTickSeq) return;
+      if (_disposed ||
+          !rootEffectAttached ||
+          audioMode != AndroidProcessingMode.rootEnhanced.id) {
+        return;
+      }
+      if (st == null) return; // 通道故障：保持上一次显示
+      final hadNone = _rootEnhancedSessions.isEmpty;
+      _rootEnhancedSessions
+        ..clear()
+        ..addAll(st.attached);
+      rootSessions = st.sessions;
+      _setBypass(_rootEnhancedSessions.isEmpty);
+      if (hadNone && _rootEnhancedSessions.isNotEmpty) {
+        postNotice(
+            l10n.noticeEnhancedSessionsJoined(_rootEnhancedSessions.length),
+            level: NoticeLevel.info);
+      }
+      _notifyUi();
+    } finally {
+      if (seq == _rootEnhancedUiTickSeq) {
+        _rootEnhancedUiTickInFlight = false;
+      }
     }
-    if (st == null) return; // 通道故障：保持上一次显示
-    final hadNone = _rootEnhancedSessions.isEmpty;
-    _rootEnhancedSessions
-      ..clear()
-      ..addAll(st.attached);
-    rootSessions = st.sessions;
-    _setBypass(_rootEnhancedSessions.isEmpty);
-    if (hadNone && _rootEnhancedSessions.isNotEmpty) {
-      postNotice(l10n.noticeEnhancedSessionsJoined(_rootEnhancedSessions.length),
-          level: NoticeLevel.info);
-    }
-    _notifyUi();
   }
 
   /// 拉一次会话表（Root 增强设置页名单用；su 身份，不依赖 Shizuku）。
@@ -895,7 +930,6 @@ extension AudioAndroidState on AppModel {
       // 也不假装系统处理跟随。knee/attack/release 桥侧真消费。
       'compAttack': compAttack,
       'compRelease': compRelease,
-      'compTimeconstant': compTimeconstant,
       'limiterOn': limiterOn,
       'limiterThreshold': limiterThreshold,
       'limiterReleaseMs': limiterReleaseMs,

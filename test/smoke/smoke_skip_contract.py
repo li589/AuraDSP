@@ -116,7 +116,17 @@ check("空选择不得全绿",
 check("helper 定义 SKIP_RC=2", "SKIP_RC = 2" in helper)
 check("helper 以 SystemExit(SKIP_RC) 终止", "SystemExit(SKIP_RC)" in helper)
 check("helper 写明主契约语义", "主契约" in helper)
+check("helper argparse 用法错误退出 1（不冒充 SKIP）",
+      "SmokeArgumentParser" in helper and "self.exit(1" in helper)
 check("_skip.py 登记为 helper", '"_skip.py"' in registry)
+
+# RV18-TLS-02：worker/子进程异常不得再返回 2（否则 runner 计 SKIPPED）。
+asrc = read(os.path.join(SMOKE_DIR, "smoke_asrc_safety.py"))
+check("ASRC worker 异常返回 1 而非 SKIP(2)",
+      asrc.count("return 1  # RV18-TLS-02") >= 3)
+check("runner 支持 strict 跳过开关",
+      "--strict-env-skip" in runner and
+      "AURADSP_SMOKE_STRICT" in runner)
 
 # ---- 旧「跳过 + rc=0」形态：全目录扫描（放行清单外一律判红）----
 offenders = []

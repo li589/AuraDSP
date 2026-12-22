@@ -418,7 +418,6 @@ class _SpectrumCardState extends State<_SpectrumCard> {
     final l = l10nOf(context);
     return SectionCard(
       title: l.spectrum,
-      trailing: _StateHint(model: widget.model),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -657,33 +656,6 @@ class _DbScaleMini extends StatelessWidget {
             ),
         ],
       ),
-    );
-  }
-}
-
-class _StateHint extends StatelessWidget {
-  final AppModel model;
-  const _StateHint({required this.model});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = paletteOf(context);
-    final l = l10nOf(context);
-    return ListenableBuilder(
-      listenable: model,
-      builder: (_, _) {
-        // UX-SHELL-02：四态与 engineDisplay 一一对应，错误态不再误报空闲。
-        final (text, color) = switch (model.engineDisplay) {
-          EngineDisplay.processing => ('● ${l.stateProcessing}', p.success),
-          EngineDisplay.bypass => (l.stateBypass, p.textDim),
-          EngineDisplay.idle => (l.stateIdle, p.textDim),
-          EngineDisplay.error => (l.stateError, p.error),
-        };
-        return Text(
-          text,
-          style: monoOf(p, size: 10, color: color.withValues(alpha: 0.85)),
-        );
-      },
     );
   }
 }

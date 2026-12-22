@@ -53,7 +53,6 @@ void main() {
           'compOn': false,
           'compThreshold': 0.0,
           'compRatio': 1.0,
-          'compTimeconstant': 0.0,
           'limiterOn': false,
           'limiterThreshold': 0.0,
           'limiterReleaseMs': 0.0,

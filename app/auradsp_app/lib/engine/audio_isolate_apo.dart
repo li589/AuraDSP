@@ -15,6 +15,17 @@ part of 'audio_isolate.dart';
 // 惰性口径一致）。任何 FFI 失败都不得波及音频路径：全部吞掉并
 // 只记一条日志。
 
+/// v22：参数块陈旧判定（纯函数；发布器与测试共用）。
+/// 只有「协议版本不符」或「块 count 比本端已分配数更小」才清位图并重盖；
+/// 块 count 更大（更新版 App 写过新槽）保留头部，本端只写已知槽。
+bool apoParamBlockStale({
+  required int blockVersion,
+  required int blockCount,
+  required int localVersion,
+  required int localCount,
+}) =>
+    blockVersion != localVersion || blockCount < localCount;
+
 /// kernel32/advapi32 的惰性绑定（映射与安全描述符 API）。
 class _ApoWin32 {
   _ApoWin32() {
@@ -126,12 +137,24 @@ class ApoParamPublisher {
   /// id 记最近一次有效值）：中转孤儿回收的引用集来源之一。
   final Map<String, String> _fileEffectTransit = {};
 
-  /// File-effect transit conversion cache: id -> (source, effective).
-  /// transitPathFor reads and SHA-256-hashes the whole file on every
-  /// call; without this, every flushAll re-reads the IR/DDC files.
-  final Map<String, (String, String)> _fileEffectConvertCache = {};
+  /// File-effect transit conversion cache: id -> source path + source
+  /// identity (size/mtime/changed) + effective transit path.
+  /// A hit is valid only while both the source stamp and the destination
+  /// regular file still match; otherwise re-stat/re-transit (2026-12-22).
+  final Map<
+    String,
+    ({
+      String source,
+      String effective,
+      ({int size, int modifiedUs, int changedUs}) stamp,
+    })
+  >
+  _fileEffectConvertCache = {};
   final Map<String, String> _fileEffectErrors = {};
   void Function(Map<String, dynamic>)? _send;
+
+  /// 测试 seam：隔离中转根；生产路径保持 null（使用 ApoTransit.root）。
+  String? transitRootOverride;
 
   /// Current telemetry endpoint, shared with ApoTelemetryReader's target.
   String endpointId = '';
@@ -171,27 +194,65 @@ class ApoParamPublisher {
   }
 
   String? _convertFileEffect(String id, String text) {
-    final hit = _fileEffectConvertCache[id];
-    if (hit != null && hit.$1 == text) return hit.$2;
-    final result = ApoTransit.transitFileEffect(text);
-    final effective = result.path;
-    if (effective == null) {
-      // A failed publication is neither a successful empty conversion nor a
-      // live transit reference. Publish an explicit empty path for fail-closed
-      // engine unload, but retain and report the structured failure separately.
+    if (text.isEmpty) {
       _fileEffectConvertCache.remove(id);
       _fileEffectTransit.remove(id);
-      _updateTransitError(
-        id,
-        result.errorMessage ?? 'unknown file-effect transit failure',
-      );
-      return null;
+      _updateTransitError(id, null);
+      return '';
     }
-    _fileEffectConvertCache[id] = (text, effective);
-    _fileEffectTransit[id] = effective;
-    _updateTransitError(id, null);
-    return effective;
+    final hit = _fileEffectConvertCache[id];
+    if (hit != null && hit.source == text) {
+      final currentStamp = ApoTransit.sourceStamp(text);
+      if (currentStamp != null &&
+          currentStamp == hit.stamp &&
+          ApoTransit.isTransitPath(hit.effective, rootOverride: transitRootOverride)) {
+        return hit.effective;
+      }
+    }
+
+    var before = ApoTransit.sourceStamp(text);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final result = ApoTransit.transitFileEffect(
+        text,
+        rootOverride: transitRootOverride,
+      );
+      final effective = result.path;
+      if (effective == null) {
+        // A failed publication is neither a successful empty conversion nor a
+        // live transit reference. Publish an explicit empty path for fail-closed
+        // engine unload, but retain and report the structured failure separately.
+        _fileEffectConvertCache.remove(id);
+        _fileEffectTransit.remove(id);
+        _updateTransitError(
+          id,
+          result.errorMessage ?? 'unknown file-effect transit failure',
+        );
+        return null;
+      }
+      final after = ApoTransit.sourceStamp(text);
+      if (before != null && after != null && before == after) {
+        _fileEffectConvertCache[id] = (
+          source: text,
+          effective: effective,
+          stamp: after,
+        );
+        _fileEffectTransit[id] = effective;
+        _updateTransitError(id, null);
+        return effective;
+      }
+      // 源在复制期间变化：不能把旧字节约副本绑定到新身份，重试一次；
+      // 仍不稳定则 fail-closed 且不缓存，下一轮重新尝试。
+      before = after;
+    }
+    _fileEffectConvertCache.remove(id);
+    _fileEffectTransit.remove(id);
+    _updateTransitError(id, 'source changed during transit');
+    return null;
   }
+
+  /// 测试 seam：直接走缓存转换路径（不写参数块）。
+  String? debugConvertFileEffect(String id, String text) =>
+      _convertFileEffect(id, text);
 
   /// 当前被参数块引用的中转路径集合（孤儿回收 keep 集）。
   /// True once at least one full snapshot completed; the orphan
@@ -309,8 +370,14 @@ class ApoParamPublisher {
         _u32![2] = 0;
       } else {
         _seq = adoptedSeqlockSeq(_u32![2]); // APP1-03 奇数采纳归一
-        if (_u32![1] != kApoParamBlockVersion ||
-            _u32![4] != kApoNumParamCount) {
+        // v22：count 可随新参数增长而不升版本；只有「版本不符」或
+        // 「旧块 count 更小」才视为陈旧块并重铺位图。块 count 更大
+        // （更新版 App 写过新槽）保留头部，本端只写自己认识的槽。
+        if (apoParamBlockStale(
+            blockVersion: _u32![1],
+            blockCount: _u32![4],
+            localVersion: kApoParamBlockVersion,
+            localCount: kApoNumParamCount)) {
           // 存量旧版块（布局版本不符）：字符串槽的有效位随数值槽
           // 总数移位，旧位图不可平移解读——整表清位图，由下方
           // flushAll 以本发布者镜像真值重铺，再盖新版戳。worker
@@ -380,7 +447,8 @@ class ApoParamPublisher {
   void _writeString(String id, String text) {
     final slot = kApoStrSlotIndex[id];
     if (slot == null) return;
-    _setMaskBit(kApoNumParamCount + slot);
+    // v22：字符串 valid 位基址固定为预留容量，不随 numCount 增长移动。
+    _setMaskBit(kApoStrMaskBase + slot);
     final cap = kApoStrSlotCaps[slot];
     final off = kApoStrSlotOffsets[slot];
     if (id == ParamId.convIrPath || id == ParamId.ddcLoad) {
@@ -925,9 +993,10 @@ class ApoTelemetryReader {
     // 全面复审 S2（APO-11）：telemetry v4 及以前逐声道数据只有 L/R
     // 两路——按立体声口径上报（chCount=2），不得按流声道数合成假
     // 逐声道数据（旧行为 ch3+ 恒 -90 假静音，已废）。
-    // 多声道计划 W3（telemetry v5）：块尾（u32[186] 起）带帧
-    // channelCount / channelLevels / stageChLevels[21][8]，按真实
-    // 声道数展开，口径与进程内 FFI 帧一致（stageCh 21×chCount）。
+    // 多声道计划 W3（telemetry v5/v9）：块尾（u32[186] 起）带帧
+    // channelCount / channelLevels / stageChLevels[21][8] + v9 deesser 尾行，
+    // 按真实声道数展开，口径与进程内 FFI 帧一致（stageCh 22×chCount；
+    // v8 旧块 tail 不可读时 deesser 行回退 -120）。
     final rawChCount = u32[1] >= 5 ? u32[186] : 0;
     final chCount =
         (rawChCount == 4 || rawChCount == 6 || rawChCount == 8)
@@ -950,18 +1019,25 @@ class ApoTelemetryReader {
     final inputInR = hasStage ? f32[112 + 12] : -120.0;
     final inputOutL = hasStage ? f32[80 + 13] : -120.0;
     final inputOutR = hasStage ? f32[112 + 13] : -120.0;
-    // v5 逐声道表先落局部变量再进事件字面量（同上 AOT 纪律）：
+    // v5/v9 逐声道表先落局部变量再进事件字面量（同上 AOT 纪律）：
     // channelLevels 在 f32[187..]、stageChLevels 在 f32[195..]
-    // （[21][8] 行主序，取前 chCount 列拼 21×chCount stage-major）。
+    // （[21][8] 行主序，取前 chCount 列拼 22×chCount stage-major；
+    // stage 21 来自 v9 尾行 f32[478..]）。
+    final hasDeesserRow = u32[1] >= 9;
     final chLevels = chCount == 2
         ? <double>[levelL, levelR]
         : List<double>.generate(chCount, (i) => f32[187 + i]);
     final stageCh = chCount == 2
         ? List<double>.filled(32 * 2, -90.0)
-        : List<double>.generate(21 * chCount, (idx) {
+        : List<double>.generate(22 * chCount, (idx) {
             final s = idx ~/ chCount;
             final c = idx % chCount;
-            return f32[195 + s * 8 + c];
+            if (s == 21) {
+              return hasDeesserRow
+                  ? f32[kApoTelemetryStageChDeesserU32 + c]
+                  : -120.0;
+            }
+            return f32[kApoTelemetryStageChU32 + s * 8 + c];
           });
     _lastChCount = chCount;
     _send?.call({
@@ -999,7 +1075,7 @@ class ApoTelemetryReader {
     final chLevels = List<double>.filled(chCount, -120.0);
     final stageCh = chCount == 2
         ? List<double>.filled(32 * 2, -90.0)
-        : List<double>.filled(21 * chCount, -120.0);
+        : List<double>.filled(22 * chCount, -120.0);
     _send?.call({
       'evt': 'viz',
       'backend': 'sysapo',

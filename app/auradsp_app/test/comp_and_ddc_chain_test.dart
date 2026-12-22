@@ -37,7 +37,6 @@ void main() {
     test('AppModel defaults for comp', () {
       final m = AppModel(testing: true);
       expect(m.compOn, isFalse);
-      expect(m.compTimeconstant, 0.14);
       expect(m.compGranularity, 1);
       expect(m.compTfresolution, 1);
     expect(m.compKnee, 0.0);
@@ -60,9 +59,6 @@ void main() {
       m.setCompEnabled(false);
       expect(m.isStageEnabled('comp'), isFalse);
       expect(m.componentLatency('comp').ms, 0.0);
-
-      m.setCompTimeconstant(0.25);
-      expect(m.compTimeconstant, 0.25);
 
       m.setCompGranularity(2);
       expect(m.compGranularity, 2);
@@ -207,7 +203,6 @@ void main() {
       m1.setCompBandAttack(1, 0.03);
       m1.setCompBandRelease(1, 0.2);
       m1.setCompBandSolo(1, true);
-      m1.setCompTimeconstant(0.35);
       m1.setCompGranularity(2);
       m1.setCompTfresolution(0);
       m1.setCompFreq(2, 1234.0);
@@ -229,7 +224,6 @@ void main() {
       expect(compMap['band2.threshold'], -30.0);
       expect(compMap['band2.ratio'], 8.0);
       expect(compMap['band2.solo'], isTrue);
-      expect(compMap['timeconstant'], 0.35);
       expect(compMap['granularity'], 2);
       expect(compMap['tfresolution'], 0);
       expect(compMap['freq3'], 1234.0);
@@ -251,26 +245,11 @@ void main() {
       expect(m2.compBandThresholds[1], -30.0);
       expect(m2.compBandRatios[1], 8.0);
       expect(m2.compBandSolos[1], isTrue);
-      expect(m2.compTimeconstant, 0.35);
       expect(m2.compGranularity, 2);
       expect(m2.compTfresolution, 0);
       expect(m2.compFreqs[2], 1234.0);
       expect(m2.compGains[2], -0.77);
     });
 
-    test('legacy comp timeconstant migrates to attack/release', () {
-      final m = AppModel(testing: true);
-      final legacy = AuraPreset(
-        schemaVersion: 4,
-        name: 'LegacyComp',
-        createdAt: '2026-12-17T00:00:00Z',
-        params: {
-          'comp': {'timeconstant': 0.35},
-        },
-      );
-      PresetLibrary.apply(m, legacy);
-      expect(m.compAttack, closeTo(0.35, 1e-9));
-      expect(m.compRelease, closeTo(0.35, 1e-9));
-    });
   });
 }

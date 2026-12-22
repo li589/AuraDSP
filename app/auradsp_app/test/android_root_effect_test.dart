@@ -101,6 +101,17 @@ class _FakeRootEffect implements RootEffectPort {
   Future<RootEnhancedStatus?> watcherStatus() async => enhancedStatus;
 }
 
+class _DeferredWatcherRootEffect extends _FakeRootEffect {
+  final List<Completer<RootEnhancedStatus?>> pending = [];
+
+  @override
+  Future<RootEnhancedStatus?> watcherStatus() {
+    final c = Completer<RootEnhancedStatus?>();
+    pending.add(c);
+    return c.future;
+  }
+}
+
 AppModel _model(_FakeRootEffect root) {
   final model = AppModel(testing: true, rootEffect: root);
   // 直接置字段绕过平台归一（host 是 windows，Android id 会被折回）。
@@ -230,6 +241,32 @@ void main() {
     expect(root.detachCalls, 1);
   });
 
+  test('增强模式 watcher 刷新在飞时不并发启动下一轮', () async {
+    final root = _DeferredWatcherRootEffect();
+    final model = _model(root);
+    addTearDown(model.dispose);
+    model.audioMode = 'root_enhanced';
+    model.androidModeProbe = const ModeProbeResult(
+        rootAvailable: true, moduleInstalled: true);
+
+    await model.togglePower();
+    await Future<void>.delayed(Duration.zero);
+    expect(root.pending.length, 1);
+
+    await model.debugRootEnhancedUiTick();
+    expect(root.pending.length, 1,
+        reason: '上一轮未返回时定时/手动 tick 不得并发 watcherStatus');
+
+    root.pending[0].complete(const RootEnhancedStatus(
+      watching: true,
+      attached: [71],
+      sessions: [],
+    ));
+    await Future<void>.delayed(Duration.zero);
+    expect(model.rootEnhancedSessionCount, 1);
+    expect(model.powerOn, isTrue);
+  });
+
   test('增强模式守望启动失败（模块缺失）→ 不亮电源、如实提示', () async {
     final root = _FakeRootEffect()..watcherStartOk = false;
     final model = _model(root);
@@ -289,7 +326,7 @@ void main() {
     expect(wire['inputInL'], closeTo(-90.0, 1e-6)); // stageL[12]
     expect(wire['chCount'], 2);
     expect((wire['chLevels'] as List).length, 2);
-    expect((wire['stageCh'] as List).length, 21 * 2);
+    expect((wire['stageCh'] as List).length, 22 * 2);
     expect((wire['stageCh'] as List)[20 * 2 + 1], closeTo(-6.0, 1e-6)); // stage20 ch1
     expect(wire['seq'], 42);
     expect(wire['ts'], closeTo(1234.5, 1e-6));

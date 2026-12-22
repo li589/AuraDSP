@@ -33,6 +33,7 @@ import 'audio_vbridge.dart';
 import 'audio_abridge.dart';
 import 'audio_vaio_bridge.dart';
 import 'backend_switch.dart';
+
 import 'bridge_manager.dart';
 import 'bridge_death_gate.dart';
 import 'bridge_plugin_ffi.dart';
@@ -60,6 +61,32 @@ part 'audio_isolate_linux.dart';
 part 'audio_isolate_windows.dart';
 part 'audio_isolate_apo.dart';
 part 'audio_isolate_asio.dart';
+
+/// 2026-12-21（A 路线）：从引擎读取分组件延迟表（固定 id 顺序见 auradsp_ffi）。
+/// 只在 ready/state 变化或手动刷新时调用，不在逐样本路径。
+Map<String, double> readEngineComponentLatencies(
+    AuraDspLib lib, Pointer<Void> handle) {
+  final out = calloc<Double>();
+  final result = <String, double>{};
+  try {
+    for (final id in kEngineLatencyComponents) {
+      final idPtr = id.toNativeUtf8();
+      try {
+        if (lib.getComponentLatencyMs(handle, idPtr, out) == 0) {
+          result[id] = out.value;
+        }
+      } finally {
+        malloc.free(idPtr);
+      }
+    }
+  } catch (_) {
+    // 旧引擎无该导出（A 路线增量符号）时安静降级为空表，UI 回退探针。
+    return <String, double>{};
+  } finally {
+    malloc.free(out);
+  }
+  return result;
+}
 
 /* ---------------- 消息协议 ---------------- */
 
@@ -256,6 +283,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     kFallbackMaxIrSeconds,
   );
   final maxFileMb = _cfgDouble(cfg, 'maxFileSizeMb', kFallbackMaxFileMb);
+  final maxWavBytes = maxFileMb.isFinite && maxFileMb > 0
+      ? (maxFileMb * 1024 * 1024)
+          .clamp(1, 4096 * 1024 * 1024)
+          .round()
+      : 64 * 1024 * 1024;
   // UI 拉取节流：与 config.vizFps 同源，不再是写死的 33ms
   final vizIntervalMs = (1000.0 / vizFps).round();
 
@@ -1644,8 +1676,22 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (st != lastSentState || lat != lastSentLatency) {
               lastSentState = st;
               lastSentLatency = lat;
-              send({'evt': 'state', 'state': st, 'latencyMs': lat});
+              send({
+                'evt': 'state',
+                'state': st,
+                'latencyMs': lat,
+                'componentLatencyMs': readEngineComponentLatencies(lib, handle),
+              });
             }
+          }
+          break;
+        case 'latencyRefresh':
+          if (handle != null && lib != null) {
+            send({
+              'evt': 'latencyTable',
+              'componentLatencyMs':
+                  readEngineComponentLatencies(lib, handle),
+            });
           }
           break;
         case 'getParams':
@@ -1780,6 +1826,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iDsE = idp(ParamId.deesserEnable),
                 iDsF = idp(ParamId.deesserFreq),
                 iDsA = idp(ParamId.deesserAmount),
+                iDsT = idp(ParamId.deesserThreshold),
                 iDsC = idp(ParamId.deesserChannels);
             // 全参数动态EQ
             final iDyE = idp(ParamId.dyneqEnable),
@@ -1822,8 +1869,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iFvDa = idp('freeverb.damp'),
                 iFvW = idp('freeverb.wet'),
                 iFvDr = idp('freeverb.dry');
-            final iCpE = idp(ParamId.compEnable),
-                iCpT = idp(ParamId.compTimeconstant);
+            final iCpE = idp(ParamId.compEnable);
             final iCpG = idp(ParamId.compGranularity),
                 iCpR = idp(ParamId.compTfresolution);
             final iCpTh = idp(ParamId.compThreshold),
@@ -2053,6 +2099,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'deesserEnable': rdInt(iDsE) ?? 0,
                 'deesserFreq': rdFloat(iDsF) ?? 6000.0,
                 'deesserAmount': rdFloat(iDsA) ?? 0.5,
+                'deesserThreshold': rdFloat(iDsT) ?? -26.0,
                 'deesserChannels': rdInt(iDsC) ?? 0xFF,
                 'dyneqEnable': rdInt(iDyE) ?? 0,
                 'dyneqAttack': rdFloat(iDyA) ?? 2.0,
@@ -2098,7 +2145,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                     0.35, // 兜底必须=ParamDefaults.fvWet（UI 为真，原 0.3）
                 'fvDry': rdFloat(iFvDr) ?? 1.0,
                 'compEnable': rdInt(iCpE) ?? 0,
-                'compTimeconstant': rdFloat(iCpT) ?? 0.14,
                 'compGranularity': rdInt(iCpG) ?? 1,
                 'compTfresolution': rdInt(iCpR) ?? 1,
                 'compThreshold': rdFloat(iCpTh) ?? -18.0,
@@ -2331,6 +2377,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // 专属分支，行为与旧三份一致。
           final srcBridge = bridgeManager.active;
           if (srcBridge != null && kind != 'stop') {
+            final reqId = sourceRequestId;
             final tk = kind == 'tone'
                 ? 1
                 : kind == 'pink'
@@ -2354,22 +2401,39 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 五轮 S4；此前 VAIO/VB 恒 fold，7.1 测试文件只剩
               // FL/FR——宾机实证）。
               final isMp3 = fpath.toLowerCase().endsWith('.mp3');
-              var decoded = isMp3
-                  ? (lb == null ? null : decodeMp3File(lb, fpath))
-                  : decodeWavFile(fpath, fold: false);
+              if (isMp3 && lb == null) {
+                reportSourceStartFailure(reqId, '$label模式文件解析失败');
+                break;
+              }
+              final decoded = await decodePlaybackSourceOffThread(
+                path: fpath,
+                mp3: isMp3,
+                maxBytes: maxWavBytes,
+              );
+              if (reqId != sourceRequestId ||
+                  bridgeManager.active != srcBridge) {
+                break; // 解码期间已有新源/桥变化：旧结果不得启动旧桥
+              }
+              if (decoded['ok'] != true) {
+                reportSourceStartFailure(reqId, '$label模式文件解析失败');
+                break;
+              }
               var ch = 2;
-              if (decoded != null && !isMp3) {
-                final srcCh = decoded.channels;
+              var data = decoded['fold'] as Float32List;
+              final rate = decoded['rate'] as int;
+              if (!isMp3) {
+                final srcCh = decoded['channels'] as int;
                 if (srcCh == 4 || srcCh == 6 || srcCh == 8) {
+                  final raw = decoded['raw'];
+                  if (raw is! Float32List) {
+                    reportSourceStartFailure(reqId, '$label模式文件解析失败');
+                    break;
+                  }
                   ch = srcCh;
-                } else if (srcCh > 2) {
-                  decoded = decodeWavFile(fpath);
+                  data = raw;
                 }
               }
-              if (decoded == null) {
-                reportSourceStartFailure(sourceRequestId, '$label模式文件解析失败');
-                break;
-              } else {
+              {
                 if (isAsio) {
                   if (ch != asioCh) {
                     final drv = asioDriverInUse;
@@ -2385,22 +2449,22 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       channels: ch,
                     );
                     if (!bridgeManager.isActive('asio') || ab == null) {
-                      reportSourceStartFailure(sourceRequestId, 'ASIO多声道重启失败');
+                      reportSourceStartFailure(reqId, 'ASIO多声道重启失败');
                       break;
                     }
                   }
                 }
-                final n = decoded.data.length ~/ ch;
-                final ptr = malloc<Float>(decoded.data.length);
+                final n = data.length ~/ ch;
+                final ptr = malloc<Float>(data.length);
                 int rc;
                 try {
-                  ptr.asTypedList(decoded.data.length).setAll(0, decoded.data);
+                  ptr.asTypedList(data.length).setAll(0, data);
                   rc = srcBridge.testStart(
                     3,
                     pcm: ptr,
                     frames: n,
                     ch: ch,
-                    rate: decoded.sampleRate,
+                    rate: rate,
                   );
                 } finally {
                   malloc.free(ptr);
@@ -2410,7 +2474,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 if (reportBridgeTestStart(
                   '文件',
                   rc,
-                  requestId: sourceRequestId,
+                  requestId: reqId,
                   sourceStartFailure: true,
                 )) {
                   stopBridgeAfterStartFailure(srcBridge);
@@ -2419,9 +2483,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 // 仅原生启动成功后缓存/提交传输状态；失败不得留下
                 // “新文件已在播”的 baseFrame/缓存。
                 bridgeWave = null;
-                bridgeFileData = decoded.data;
+                bridgeFileData = data;
                 bridgeFileCh = ch;
-                bridgeFileRate = decoded.sampleRate;
+                bridgeFileRate = rate;
                 bridgeFileFrames = n;
                 bridgeTransport.commitStart(
                   0,
@@ -2459,9 +2523,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               }
             }
             send({
-              'evt': 'playing',
-              'playing': true,
-              'sourceReqId': sourceRequestId,
+            'evt': 'playing',
+            'playing': true,
+            'sourceReqId': reqId,
             });
             break;
           }
@@ -2500,40 +2564,37 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             case 'file':
               final fpath = m['path'] as String;
-              if (fpath.toLowerCase().endsWith('.mp3')) {
-                if (lib == null) {
-                  reportSourceStartFailure(sourceRequestId, 'MP3 解码需要引擎在线');
-                } else {
-                  final mp = decodeMp3File(lib, fpath);
-                  if (mp == null) {
-                    reportSourceStartFailure(
-                      sourceRequestId,
-                      'MP3 解析失败（文件损坏/不支持或超 64MB 上限）',
-                    );
-                  } else {
-                    source = FileSource(mp.data, mp.sampleRate)..fileCh = 2;
-                  }
-                }
-              } else {
-                final w = decodeWavFile(fpath);
-                if (w == null) {
-                  reportSourceStartFailure(
-                    sourceRequestId,
-                    'WAV 解析失败（仅支持 PCM 16/24/32 与 float32）',
-                  );
-                } else {
-                  // fold 版常驻（引擎/viz/桥）；raw 版按需（≤8ch 才有，直通用）。
-                  final r = w.channels > 2
-                      ? decodeWavFile(fpath, fold: false)
-                      : null;
-                  source = FileSource(
-                    w.data,
-                    w.sampleRate,
-                    raw: r?.data,
-                    rawCh: r?.channels ?? 2,
-                  )..fileCh = w.channels;
-                }
+              final isMp3 = fpath.toLowerCase().endsWith('.mp3');
+              if (isMp3 && lib == null) {
+                reportSourceStartFailure(sourceRequestId, 'MP3 解码需要引擎在线');
+                break;
               }
+              final reqId = sourceRequestId;
+              final decoded = await decodePlaybackSourceOffThread(
+                path: fpath,
+                mp3: isMp3,
+                maxBytes: maxWavBytes,
+              );
+              if (reqId != sourceRequestId) return;
+              if (decoded['ok'] != true) {
+                reportSourceStartFailure(
+                  reqId,
+                  isMp3
+                      ? 'MP3 解析失败（文件损坏/不支持或超 64MB 上限）'
+                      : 'WAV 解析失败（仅支持 PCM 16/24/32 与 float32）',
+                );
+                break;
+              }
+              final data = decoded['fold'] as Float32List;
+              final rate = decoded['rate'] as int;
+              final channels = decoded['channels'] as int? ?? 2;
+              final raw = decoded['raw'];
+              source = FileSource(
+                data,
+                rate,
+                raw: raw is Float32List ? raw : null,
+                rawCh: decoded['rawChannels'] as int? ?? 2,
+              )..fileCh = isMp3 ? 2 : channels;
               break;
           }
           if (PlatformProfile.isLinux && kind == 'stop') {
@@ -3996,6 +4057,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'deviceCh': audioOut?.channels ?? 0,
       'bufferFrames': audioOut?.bufferFrames ?? 0,
       'latencyMs': lib.getLatencyMs(handle),
+      // 引擎分组件单源表（A 路线）；UI 卡片直接读，不再用脉冲探针。
+      'componentLatencyMs': readEngineComponentLatencies(lib, handle),
       // Android 捕获用（M-A3）：引擎地址借给 Kotlin 泵，参数/生命周期仍在本侧。
       // 指针只是整数，跨 isolate 传值不会影响所有权。
       'handle': handle.address,

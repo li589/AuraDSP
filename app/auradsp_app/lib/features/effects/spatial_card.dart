@@ -336,20 +336,6 @@ class _SpatialCard extends StatelessWidget {
               infoMessage: l.spatialMotionSpeedInfo,
             ),
           ],
-          const SizedBox(height: AuraSpace.sm),
-          ParamSlider(
-            param: ParamRegistry.spatialOutGain,
-            model: model,
-            customLabel: l.spatialOutGain,
-            infoMessage: l.spatialHintGain,
-          ),
-          const SizedBox(height: AuraSpace.sm),
-          _FxParamSwitchRow(
-            param: ParamRegistry.spatialAutoGain,
-            model: model,
-            label: l.spatialAutoGain,
-            infoMessage: l.spatialHintLoudness,
-          ),
           // BUG-S10：提示按实际路径条件化（双耳模式作用于全部声道；
           // 矩阵路径作用于折叠后的 L/R；离散模式仅 FL/FR）。
           const SizedBox(height: AuraSpace.sm),
@@ -360,6 +346,29 @@ class _SpatialCard extends StatelessWidget {
                     ? l.spatialHintMatrixPath
                     : l.flfrOnlyHint),
             style: captionOf(p, color: p.textDim).copyWith(fontSize: 11.5),
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          // M-23（2026-12-21）：输出增益/自动补偿必须入 OutputGainFrame
+          // 并固定在卡片末尾（AGENT.md §3.1 输出门铁律）。
+          OutputGainFrame(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ParamOutputGainSlider(
+                  param: ParamRegistry.spatialOutGain,
+                  model: model,
+                  label: l.spatialOutGain,
+                  infoMessage: l.spatialHintGain,
+                ),
+                const SizedBox(height: AuraSpace.xs),
+                _FxParamSwitchRow(
+                  param: ParamRegistry.spatialAutoGain,
+                  model: model,
+                  label: l.spatialAutoGain,
+                  infoMessage: l.spatialHintLoudness,
+                ),
+              ],
+            ),
           ),
         ],
       ),

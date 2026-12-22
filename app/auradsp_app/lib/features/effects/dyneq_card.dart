@@ -251,14 +251,14 @@ class _DyneBand extends StatelessWidget {
       children: [
         Row(
           children: [
-            // APP-14（2026-12-21）：ja 窄屏频段行溢出——标题可收缩省略。
-            Flexible(
+            // 标题占满左侧（文字左对齐），开关固定在右缘；避免 loose
+            // Flexible + Spacer 留下尾部空隙把开关推离右对齐位置。
+            Expanded(
               child: Text(bandLabel,
                   style: labelOf(p, color: p.text),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis),
             ),
-            const Spacer(),
             if (m.dyneqOn && bandOn) ...[
               MiniGainReductionBar(
                 grListenable: band == 0

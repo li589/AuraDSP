@@ -85,24 +85,29 @@ enum class SharedBlockKind { params, telemetry, heartbeat, plugins };
 // 340/341，存量序号不移位。
 // v7（动态压缩器 Task 1）：comp.threshold 与 comp.ratio 追加为数值槽
 // 342/343；版本全等门继续让异版 App/APO 整体拒绝。
-#define APO_PARAMS_VERSION 21u
+// v22（2026-12-21，稳定槽位清单 B1/B2）：数值区按 APO_VALUES_CAPACITY 预留
+// （字符串区偏移固定，新增参数不再移动），字符串 valid 位基址固定为
+// APO_VALUES_CAPACITY；槽号改由 tools/gen/apo_numeric_slots.json 显式分配。
+// 这是一次布局协议变更：旧 21 版块与新 22 版块互不兼容（双方全等比拒绝）。
+#define APO_PARAMS_VERSION 22u
 
 struct ApoParamBlockHeader {
     uint32_t magic;        // APO_PARAMS_MAGIC
     uint32_t version;      // APO_PARAMS_VERSION
     uint32_t writeSeq;     // seqlock 序号（奇=写入中）
     uint32_t bypass;       // 0/1
-    uint32_t numCount;     // 数值槽总数（== APO_NUM_PARAM_COUNT）
+    uint32_t numCount;     // 已分配数值槽数（≤ APO_VALUES_CAPACITY）
     uint32_t strUsed[6];   // 各字符串槽已用字节（不含 NUL）
     // reserved[0]/[1]: convolver.ir.path / ddc.load 各自的发布序号。
     // 只在 App 真实写对应字符串时递增；host 据此区分「同一路径新发布」
     // 与 50ms 轮询到同一失败快照。其余 reserved 仍保持零/预留。
     uint32_t reserved[5];
 };
-// 头之后：valid 位图区（64B，bit i ↔ 数值槽 i、bit numCount+s ↔
+// 头之后：valid 位图区（64B，bit i ↔ 数值槽 i、bit APO_VALUES_CAPACITY+s ↔
 // 字符串槽 s；只有置位槽会被 worker 应用——未被 App 写过的
-// 参数必须保留引擎默认值，见生成器头注）→ values[numCount]
-// （u32/槽）→ 字符串槽区（定长，偏移与容量见 ApoParamIndex.h）。
+// 参数必须保留引擎默认值，见生成器头注）→ values[APO_VALUES_CAPACITY]
+// （u32/槽，容量预留；numCount 之后的槽为空闲）→ 字符串槽区（定长，
+// 偏移与容量见 ApoParamIndex.h）。
 static_assert(sizeof(ApoParamBlockHeader) == 64, "param block header must be 64B");
 
 // 参数块 v3 尾段（第四十一轮，偏移 APO_EP_OVERRIDE_OFFSET 起）：
@@ -184,7 +189,9 @@ inline const wchar_t* AuraApoPluginsName() {
 // v8（2026-11-27，Task 18 / H10）：尾部追加实际引擎路径哈希/加载代际、
 // IR/DDC 引擎 ready、Stop 等待结局与最近文件错误。既有偏移不变；
 // Dart 仅在 version>=8 时读取，旧宿主不会被解释为假 ready。
-#define APO_TELEMETRY_VERSION 8u
+// v9（2026-12-21，M-4）：尾部追加 deesser(stage 21) 的 per-channel 行；
+// 既有 21 行 stageChLevels 与 v6/v7/v8 偏移全部不变（v8 读者止步于此）。
+#define APO_TELEMETRY_VERSION 9u
 #define APO_TELEMETRY_BYTES 4096u
 
 struct ApoTelemetryBlock {
@@ -245,7 +252,8 @@ struct ApoTelemetryBlock {
     // 声道数据，由 ApoEngineHost 的 viz 泵与 L/R 段同帧写入。
     // channelCount 为帧来源块声道数（2/4/6/8；0 = 尚无帧）；channelLevels
     // 为最终输出 per-channel 峰值 dBFS（未用路 -120）；stageChLevels
-    // 为 stage 0..20（遥测子集，与 Dart kVizStageTelemetry 对齐）
+    // 为 stage 0..20（遥测子集，与 Dart kVizStageTelemetry 对齐；
+    // v9 起 deesser(21) 行见尾部 stageChLevelsDeesser）
     // × 8 声道的 per-stage per-channel 峰值，有效性口径与引擎 viz
     // 帧 stage_ch_levels 完全一致（矩阵模式仅 [0]/[1] 有效、离散
     // 模式按各效果器真实作用域，见 auradsp_engine.h 的限定说明）。
@@ -272,6 +280,10 @@ struct ApoTelemetryBlock {
     uint32_t ddcReady;         // 引擎 ddc.ready 回读，非 App 镜像
     uint32_t stopStatus;       // 0=正常/运行 1=Stop 超时保活 2=等待失败保活
     char lastFileError[256];   // 最近 IR/DDC 围栏或引擎错误，UTF-8/NUL
+    // ---- v9 追加（offset 1912 起；v8 读者止步于此）----
+    // deesser（stage 21）per-channel 行：既有多声道 21 行表保持原位，
+    // 新行追加尾部，v6/v7/v8 偏移不变；Dart 在 version>=9 时读取本行。
+    float stageChLevelsDeesser[8];
 };
 
 // loadStage 取值（ApoTelemetryBlock.loadStage）。
@@ -288,7 +300,10 @@ struct ApoTelemetryBlock {
 // v6：生效值回读段自 1452 起，块总 1464B。
 // v7：端点身份段自 1464 起，块总 1632B（映射仍 4096B）。
 // v8：引擎/文件效果诊断自 1632 起，块总 1912B。
-static_assert(sizeof(ApoTelemetryBlock) == 1912, "telemetry block layout");
+// v9：deesser 逐声道行自 1912 起，块总 1944B（映射仍 4096B）。
+static_assert(sizeof(ApoTelemetryBlock) == 1944, "telemetry block layout");
+static_assert(offsetof(ApoTelemetryBlock, stageChLevelsDeesser) == 1912,
+              "telemetry v9 offsets");
 static_assert(offsetof(ApoTelemetryBlock, endpointHash) == 1464, "telemetry v7 offsets");
 static_assert(offsetof(ApoTelemetryBlock, endpointId) == 1472, "telemetry v7 offsets");
 static_assert(offsetof(ApoTelemetryBlock, enginePathHash) == 1632, "telemetry v8 offsets");

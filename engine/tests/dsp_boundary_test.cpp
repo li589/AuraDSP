@@ -985,6 +985,19 @@ void test_compressor() {
     Check(CompressorBandIndex(cm.get(), 2) == 1, "200Hz bin stays band 1");
     Check(CompressorBandIndex(cm.get(), 3) == 2, "300Hz bin is band 2");
     Check(CompressorBandIndex(cm.get(), 75) == 6, "7500Hz+ is band 6");
+    // [L-2 2026-12-22] 回退公式随 spectralRate 线性缩放：187.5/32=5.859 Hz。
+    // idx16=93.75Hz 仍 band0，idx17=99.58Hz 已过 95Hz 上界。
+    cm->spectralRate = 187.5f;
+    Check(CompressorBandIndex(cm.get(), 16) == 0,
+          "noGrid 187.5Hz grid: 93.75Hz is band 0");
+    Check(CompressorBandIndex(cm.get(), 17) == 1,
+          "noGrid 187.5Hz grid: 99.58Hz crosses into band 1");
+    cm->spectralRate = 3200.0f;
+    // [L-2 2026-12-22] 真实触发点：SetavgBW 在 fcLen==0 时置 noGrid=1。
+    cm->procUpTo = 1;
+    FFTCompanderSetavgBW(cm.get(), 1.001);
+    Check(cm->noGridDownsampling == 1,
+          "noGrid reachable when SetavgBW yields fcLen==0");
 
     // P2：逐段 threshold/ratio + enable/mute/solo 生效。
     cm->mbEnabled = 1;
@@ -1126,6 +1139,121 @@ void test_compressor() {
     JamesDSPGlobalMemoryDeallocation();
 }
 
+/* [L-9 2026-12-22] 真多声道源判定：FL/FR 之外有活动才转离散。 */
+void test_matrix_source_gate() {
+    constexpr int frames = 4;
+    float buf[6 * frames] = {};
+    for (int i = 0; i < frames; ++i) {
+        buf[i * 6 + 0] = 0.5f;
+        buf[i * 6 + 1] = 0.5f;
+    }
+    Check(!mx_has_true_multichannel(buf, frames, 6),
+          "matrix source gate: FL/FR-only stays matrix");
+    for (int i = 0; i < frames; ++i) buf[i * 6 + 4] = 0.5f;  /* SL */
+    Check(mx_has_true_multichannel(buf, frames, 6),
+          "matrix source gate: SL activity routes discrete");
+    Check(!mx_has_true_multichannel(buf, frames, 2),
+          "matrix source gate: stereo ch cannot be multichannel");
+}
+
+/* [L-9 2026-12-22] 直接驱动矩阵层：覆盖 Phase 0 路由下无法经 engine 到达的
+ * 纯 C/SL/FL 输入，验证源信号保留 1.0×、前后环绕不重复与 7.1 相关度。 */
+void test_matrix_coeffs() {
+    constexpr int frames = 256;
+    constexpr float k = 0.70710678f;
+    auradsp_handle h = auradsp_create(48000.0f, frames);
+    Check(h != nullptr, "matrix coeff: create handle");
+    if (!h) return;
+    std::vector<float> src((size_t)frames * 8);
+    std::vector<float> stereo((size_t)frames * 2);
+    std::vector<float> out((size_t)frames * 8);
+    auto run = [&](int ch, int fill) {
+        h->p.upmix_fill.store(fill, std::memory_order_relaxed);
+        for (int c = 0; c < kMxMaxChannels; ++c) h->upmix_hold[c] = 0;
+        std::fill(stereo.begin(), stereo.end(), 0.0f);
+        std::fill(out.begin(), out.end(), 0.0f);
+        const bool ok = mx_downmix(h, src.data(), stereo.data(), frames, ch);
+        Check(ok, "matrix coeff: downmix scratch available");
+        mx_upmix(h, out.data(), stereo.data(), frames, ch);
+    };
+
+    // 纯 C：源 C 保留 1.0×，FL/FR 只得到下混的 k×C。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 2] = 0.25f;
+    run(6, 0);
+    Check(std::fabs(out[2] - 0.25f) < 1e-5f,
+          "matrix coeff: pure C restored at 1.0x");
+    Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
+          std::fabs(out[1] - 0.25f * k) < 1e-5f,
+          "matrix coeff: pure C downmix reaches FL/FR");
+
+    // 纯 SL：源 SL 保留 1.0×，不再减半；FL 得 k×SL，FR/SR 不串扰。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 4] = 0.25f;
+    run(6, 0);
+    Check(std::fabs(out[4] - 0.25f) < 1e-5f,
+          "matrix coeff: pure SL restored at 1.0x");
+    Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
+          std::fabs(out[1]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
+          "matrix coeff: pure SL isolated to FL, no right mirror");
+
+    // 纯 FL：仅 FL 输出，C/SL 等不凭空出现（默认门控）。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) src[(size_t)i * 6] = 0.25f;
+    run(6, 0);
+    Check(std::fabs(out[0] - 0.25f) < 1e-5f &&
+          std::fabs(out[1]) < 1e-6f && std::fabs(out[2]) < 1e-6f &&
+          std::fabs(out[4]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
+          "matrix coeff: pure FL passes without phantom C/surround");
+
+    // 7.1 双环绕有源：SL/BL 分别保留，不复制成同一信号。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) {
+        src[(size_t)i * 8 + 4] = 0.25f;
+        src[(size_t)i * 8 + 6] = 0.125f;
+    }
+    run(8, 0);
+    Check(std::fabs(out[4] - 0.25f) < 1e-5f &&
+          std::fabs(out[6] - 0.125f) < 1e-5f,
+          "matrix coeff: 7.1 SL/BL preserve distinct source levels");
+
+    // 立体声源 fill=1：7.1 前/后环绕为不同信号，相关度有界。
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) {
+        const float t = (float)i / 48000.0f;
+        src[(size_t)i * 8] = 0.25f * std::sin(2.0f * 3.14159265f * 440.0f * t);
+        src[(size_t)i * 8 + 1] =
+            0.25f * std::sin(2.0f * 3.14159265f * 550.0f * t);
+    }
+    run(8, 1);
+    double corr_sl_bl = 0.0, corr_sr_br = 0.0;
+    double sl2 = 0.0, bl2 = 0.0, sr2 = 0.0, br2 = 0.0, slbl = 0.0, srbr = 0.0;
+    bool exact = true;
+    for (int i = 0; i < frames; ++i) {
+        const size_t b = (size_t)i * 8;
+        const float l = src[b], r = src[b + 1];
+        if (std::fabs(out[b + 2] - (l + r) * k) >= 2e-5f ||
+            std::fabs(out[b + 4] - l * k) >= 2e-5f ||
+            std::fabs(out[b + 5] - r * k) >= 2e-5f ||
+            std::fabs(out[b + 6] - (l - r) * 0.5f) >= 2e-5f ||
+            std::fabs(out[b + 7] - (r - l) * 0.5f) >= 2e-5f) {
+            exact = false;
+        }
+        sl2 += (double)out[b + 4] * out[b + 4];
+        bl2 += (double)out[b + 6] * out[b + 6];
+        sr2 += (double)out[b + 5] * out[b + 5];
+        br2 += (double)out[b + 7] * out[b + 7];
+        slbl += (double)out[b + 4] * out[b + 6];
+        srbr += (double)out[b + 5] * out[b + 7];
+    }
+    Check(exact, "matrix coeff: stereo fill=1 exact C/SL/SR/BL/BR");
+    if (sl2 > 0 && bl2 > 0) corr_sl_bl = slbl / std::sqrt(sl2 * bl2);
+    if (sr2 > 0 && br2 > 0) corr_sr_br = srbr / std::sqrt(sr2 * br2);
+    Check(std::fabs(corr_sl_bl) < 0.9 && std::fabs(corr_sr_br) < 0.9,
+          "matrix coeff: 7.1 side/back correlation below 0.9");
+    auradsp_destroy(h);
+}
+
 void test_compressor_mb_96k() {
     auto h = auradsp_create(96000.0f, 512);
     Check(h != nullptr, "create 96k MB compressor");
@@ -1200,6 +1328,124 @@ void test_compressor_mb_96k() {
     auradsp_destroy(h);
 }
 
+void test_compressor_gr_units() {
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create compressor GR units engine");
+    if (!h) return;
+    auto set_i = [&](const char* id, int v) {
+        return auradsp_set_param(h, id, &v, 4) == AURADSP_OK;
+    };
+    auto set_f = [&](const char* id, float v) {
+        return auradsp_set_param(h, id, &v, 4) == AURADSP_OK;
+    };
+    Check(set_i("comp.enable", 1) && set_i("comp.mb_enable", 0) &&
+              set_i("comp.tfresolution", 3) && set_i("comp.granularity", 0),
+          "compressor tf-resolution=3 setup");
+    Check(set_f("comp.threshold", -18.0f) && set_f("comp.ratio", 4.0f) &&
+              set_f("comp.knee", 0.0f) && set_f("comp.mix", 1.0f),
+          "compressor GR threshold/ratio setup");
+    auto set_gains = [&](float gain) {
+        for (int b = 1; b <= 7; ++b) {
+            char id[32];
+            snprintf(id, sizeof(id), "comp.gain%d", b);
+            set_f(id, gain);
+        }
+    };
+    auto run_tone = [&](float amp, int blocks) {
+        std::vector<float> in(512 * 2), out(512 * 2);
+        double phase = 0.0;
+        for (int b = 0; b < blocks; ++b) {
+            for (int i = 0; i < 512; ++i) {
+                const float v = amp * (float)std::sin(phase);
+                in[i * 2] = in[i * 2 + 1] = v;
+                phase += 2.0 * 3.141592653589793 * 1000.0 / 48000.0;
+            }
+            auradsp_process(h, in.data(), out.data(), 512);
+        }
+    };
+
+    set_gains(-0.35f);
+    run_tone(0.5f, 40);
+    Check(h->jdsp.comp_gr > 0.1f,
+          "tf-resolution=3 compression must publish positive GR");
+
+    set_gains(0.35f);
+    run_tone(0.5f, 40);
+    Check(h->jdsp.comp_gr < 0.01f,
+          "tf-resolution=3 expansion must not masquerade as compression");
+
+    set_gains(-0.35f);
+    run_tone(0.01f, 60);
+    Check(h->jdsp.comp_gr < 0.01f,
+          "below-threshold steady tone must publish zero GR");
+    auradsp_destroy(h);
+}
+
+void test_compressor_commit_continuity() {
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create compressor continuity engine");
+    if (!h) return;
+    int one = 1, zero = 0;
+    Check(auradsp_set_param(h, "comp.enable", &one, 4) == AURADSP_OK,
+          "continuity: comp enable");
+    Check(auradsp_set_param(h, "comp.mb_enable", &zero, 4) == AURADSP_OK,
+          "continuity: comp single-band");
+    float mix = 0.0f, thr = -18.0f, ratio = 4.0f, attack = 0.14f;
+    Check(auradsp_set_param(h, "comp.tfresolution", &one, 4) == AURADSP_OK,
+          "continuity: tf=1");
+    Check(auradsp_set_param(h, "comp.mix", &mix, 4) == AURADSP_OK,
+          "continuity: dry mix");
+    Check(auradsp_set_param(h, "comp.threshold", &thr, 4) == AURADSP_OK &&
+              auradsp_set_param(h, "comp.ratio", &ratio, 4) == AURADSP_OK &&
+              auradsp_set_param(h, "comp.attack", &attack, 4) == AURADSP_OK,
+          "continuity: comp params");
+
+    std::vector<float> in(512 * 2);
+    std::vector<float> out(512 * 2);
+    double phase = 0.0;
+    auto run_block = [&]() {
+        for (int i = 0; i < 512; ++i) {
+            const float v = 0.5f * (float)std::sin(phase);
+            in[i * 2] = in[i * 2 + 1] = v;
+            phase += 2.0 * 3.141592653589793 * 1000.0 / 48000.0;
+        }
+        auradsp_process(h, in.data(), out.data(), 512);
+    };
+    for (int b = 0; b < 80; ++b) run_block();
+
+    auto check_last_block = [&](const char* what) {
+        float maxStep = 0.0f;
+        double sumSq = 0.0;
+        float prev = out[0];
+        for (int i = 0; i < 512; ++i) {
+            const float v = out[i * 2];
+            maxStep = (std::max)(maxStep, std::fabs(v - prev));
+            sumSq += (double)v * v;
+            prev = v;
+        }
+        const double rms = std::sqrt(sumSq / 512.0);
+        Check(maxStep < 0.2f && rms > 0.2,
+              (std::string(what) + " must not replay/drop a hop or insert silence"
+               + " maxStep=" + std::to_string(maxStep)
+               + " rms=" + std::to_string(rms)).c_str());
+    };
+
+    /* 非 Init 路径：改 ratio 不应破坏输出 FIFO/相位。 */
+    float ratio2 = 5.0f;
+    Check(auradsp_set_param(h, "comp.ratio", &ratio2, 4) == AURADSP_OK,
+          "continuity: ratio commit");
+    run_block();
+    check_last_block("non-Init ratio commit");
+
+    /* 非 Init 路径：改 attack 不应触发 FFT Init/启动静音。 */
+    float attack2 = 0.03f;
+    Check(auradsp_set_param(h, "comp.attack", &attack2, 4) == AURADSP_OK,
+          "continuity: attack commit");
+    run_block();
+    check_last_block("attack commit");
+    auradsp_destroy(h);
+}
+
 void test_compressor_commit_retry() {
     auto h = std::make_unique<auradsp_handle_s>();
     h->sample_rate = 48000.0f;
@@ -1219,7 +1465,6 @@ void test_compressor_commit_retry() {
     h->p.comp_enable.store(1, std::memory_order_relaxed);
     h->p.comp_threshold.store(-12.0f, std::memory_order_relaxed);
     h->p.comp_ratio.store(8.0f, std::memory_order_relaxed);
-    h->p.comp_timeconstant.store(0.14f, std::memory_order_relaxed);
     h->p.comp_granularity.store(1, std::memory_order_relaxed);
     h->p.comp_tfresolution.store(3, std::memory_order_relaxed);
 
@@ -1940,12 +2185,14 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "harmonic_alignment") == 0) failures += RunHarmonicBoundary();
     else if (std::strcmp(mode, "tube_dc") == 0) failures += RunTubeDcBoundary();
     else if (std::strcmp(mode, "loudness_state") == 0) failures += RunLoudnessBoundary();
-    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); }
+    else if (std::strcmp(mode, "spatial_geometry") == 0) { failures += RunChannelGuardBoundary(); failures += RunLatencyRateBoundary(); failures += RunProbeBoundary(); failures += RunEelRamBoundary(); failures += RunLiveProgSliderBoundary(); failures += RunSpatialBoundary(); failures += RunVizFftBoundary(); failures += RunAudioFileBoundary(); test_matrix_source_gate(); test_matrix_coeffs(); }
     else if (std::strcmp(mode, "reverb_state") == 0) failures += RunReverbStateBoundary();
     else if (std::strcmp(mode, "conv_alloc_fail") == 0) test_convolver_alloc_failure();
     else if (std::strcmp(mode, "compressor") == 0) {
         test_compressor();
         test_compressor_mb_96k();
+        test_compressor_gr_units();
+        test_compressor_commit_continuity();
     }
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
     else if (std::strcmp(mode, "batch_f_guards") == 0) failures += RunBatchFGuards();

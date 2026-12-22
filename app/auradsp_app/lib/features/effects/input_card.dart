@@ -203,28 +203,6 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
                       Text('dB', style: monoOf(p, size: 9.5, color: p.textDim)),
                     ],
                   ),
-                  // APP-17（2026-12-21）：非零增益时显示可见复位钮（此前只剩
-                  // 双击旋钮的隐藏手势）；双击仍保留。
-                  if (widget.gain.abs() > 0.0001) ...[
-                    const SizedBox(width: 2),
-                    Tooltip(
-                      message: l.inputResetHint,
-                      child: Semantics(
-                        button: true,
-                        label: l.inputResetHint,
-                        child: InkWell(
-                          onTap: widget.onReset,
-                          borderRadius: BorderRadius.circular(AuraRadius.xs),
-                          child: _fxHitBox(
-                            context,
-                            Icon(Icons.refresh_rounded,
-                                size: 11, color: p.accent),
-                            base: 16,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
                 ],
               ),
               const SizedBox(height: 2),

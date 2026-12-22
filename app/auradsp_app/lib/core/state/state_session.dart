@@ -254,9 +254,22 @@ extension StateSession on AppModel {
      * 连接期全量快照误判为过期而整份丢弃。 */
     final port = _toIso;
     if (port == null) return;
+    final requestId = ++_readbackRequestId;
     _readbackPending = true;
     _readbackRequestedAt = DateTime.now().millisecondsSinceEpoch;
-    port.send({'cmd': 'getParams'});
+    port.send({'cmd': 'getParams', 'rid': requestId});
+  }
+
+  /// 测试 seam：构造回读租约状态，验证 rid/过期守卫。
+  @visibleForTesting
+  void debugSetReadbackLease({
+    required bool pending,
+    required int requestedAt,
+    required int requestId,
+  }) {
+    _readbackPending = pending;
+    _readbackRequestedAt = requestedAt;
+    _readbackRequestId = requestId;
   }
 
   /// 重算「偏离已应用预设」脏标记并按需通知 UI（2026-10-16 决策 #3）。
@@ -407,6 +420,7 @@ extension StateSession on AppModel {
       setInt(ParamId.deesserEnable, deesserOn ? 1 : 0);
       setFloat(ParamId.deesserFreq, deesserFreq);
       setFloat(ParamId.deesserAmount, deesserAmount);
+      setFloat(ParamId.deesserThreshold, deesserThreshold);
       setInt(ParamId.deesserChannels,
           mirrorInt(ParamId.deesserChannels, 0xFF));
       // 全参数动态EQ
@@ -478,7 +492,6 @@ extension StateSession on AppModel {
         setInt('comp.band${b + 1}.solo', compBandSolos[b] ? 1 : 0);
         setInt('comp.band${b + 1}.mute', compBandMutes[b] ? 1 : 0);
       }
-      setFloat(ParamId.compTimeconstant, compTimeconstant);
       setInt(ParamId.compGranularity, compGranularity);
       setInt(ParamId.compTfresolution, compTfresolution);
       for (var i = 0; i < 7; i++) {
@@ -563,7 +576,9 @@ extension StateSession on AppModel {
       if (savedPluginSlots.isNotEmpty) {
         for (final item in savedPluginSlots) {
           // APP1-08：目录型 bundle（VST3）同样恢复，存在性走 pluginPathExists。
-          if (item.path.isNotEmpty && pluginPathExists(item.path)) {
+          if (item.path.isNotEmpty &&
+              pluginPathExists(item.path) &&
+              await pluginManager.isTrustedPluginSource(item.path)) {
             if (pluginManager.isLoadCrashKnownSlot(item.path, item.id)) {
               dbgLog('[StateSession] 跳过曾导致挂载崩溃的插件恢复: ${item.path}');
               continue;
@@ -617,7 +632,8 @@ extension StateSession on AppModel {
         }
       } else if (savedPluginPath != null &&
           savedPluginPath!.isNotEmpty &&
-          pluginPathExists(savedPluginPath!)) {
+          pluginPathExists(savedPluginPath!) &&
+          await pluginManager.isTrustedPluginSource(savedPluginPath!)) {
         send({
           'cmd': 'pluginSlotLoad',
           'slot': 0,
@@ -754,6 +770,7 @@ extension StateSession on AppModel {
   void setSampleRate(int rate) {
     if (rate == config.sampleRate) return;
     config.sampleRate = rate;
+    invalidateAllMeasuredLatencies();
     ConfigManager.save(config);
     _rebuildEqGridForSampleRate();
     // Android 引擎与捕获泵硬锁 48 kHz：重启 isolate 只会中断正在跑的

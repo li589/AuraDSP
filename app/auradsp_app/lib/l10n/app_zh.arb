@@ -185,9 +185,10 @@
   "gateHintDeess": "针对高频咝咝声、齿音（s/sh/ch）进行动态衰减，保留低频自然丰满度。",
   "gateHintDeessFreq": "检测齿音（s/sh 音）的侧链频段。齿音重往低调，太闷往高调。",
   "gateHintDeessAmount": "齿音压制强度。只衰减高频成分，低频人声不动。",
+  "gateHintDeessThreshold": "齿音检波阈值（dBFS）。数值越低越容易触发，压制越明显。",
   "gateHintAutoGain": "实时补偿噪声门造成的整体电平下降，保持响度不塌。",
   "compThreshold": "压缩阈值",
-  "compHintThreshold": "信号触发动态压限的音量临界门槛。低于此门槛的声音保持原样，高于此门槛的声音将被按比例压制，从而压制过激瞬态。",
+  "compHintThreshold": "信号触发动态压限的中心门槛。软拐点从“门槛 − 拐点/2”开始过渡，低于该点的声音保持原样，高于门槛后按比率压制。",
   "compRatio": "压缩比率",
   "compKnee": "软拐点",
   "compHintKnee": "0 = 硬拐点；增大后阈值附近的压缩过渡更平滑，减少突兀感。",
@@ -208,10 +209,11 @@
   "compChannelMode": "路由模式",
   "compChannelModeChannel": "逐声道",
   "compChannelModePair": "逐对",
+  "compSystemFxPartialHint": "系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。",
   "compScHpf": "侧链高通",
   "compHintScHpf": "仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。",
   "compQuickHintMultiband": "分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。",
-  "compMultibandSummary": "多段 · {n} 段启用",
+  "compMultibandSummary": "多段 · {n} 段参与",
   "@compMultibandSummary": {
     "placeholders": {"n": {"type": "int"}}
   },
@@ -228,7 +230,8 @@
   "compBandWeightIgnored": "多段模式使用每段独立参数；单段频谱权重图已隐藏。",
   "compMix": "干湿比",
   "compHintMix": "100% 为全湿（只输出压缩后的声音）；降低会混入原始干声，用于并行压缩。",
-  "compHintRatio": "压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。",
+  "compHintRatio": "压缩比率决定压缩段斜率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；实际斜率还会被频段权重缩放。",
+  "compHintBandRatio": "这一段压缩比率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；主卡摘要按该段权重折算。",
   "compRatioEffective": "有效比率 {effective}:1（全局 {ratio}:1 × 7 段平均权重 {weight}；负权重压缩、正权重扩展）",
   "@compRatioEffective": {
     "placeholders": {
@@ -636,7 +639,7 @@
   },
   "dspBypassHint": "DSP 已旁路 · 点击激活处理",
   "dspActiveHint": "DSP 正在处理 · 点击切换全局旁路",
-  "pdcLatencyTooltip": "DSP 链总延迟: {ms} ms\n点击触发链路测量与时钟同步",
+  "pdcLatencyTooltip": "DSP 链总延迟: {ms} ms\n点击逐个重新测量已启用效果器组件的脉冲延迟",
   "@pdcLatencyTooltip": {
     "placeholders": {
       "ms": {
@@ -1162,6 +1165,7 @@
     }
   },
   "lpApoApply": "填入编辑器",
+  "lpApoOutputTooLarge": "生成脚本超过引擎 256 KB 上限，请减少滤波器或拆分预设。",
   "lpApoPreview": "生成的 EEL2 代码预览",
   "lpFind": "查找",
   "lpReplace": "替换",
@@ -1354,6 +1358,7 @@
   "deesserTitle": "齿音消除",
   "deesserFreq": "齿音频段",
   "deesserAmount": "压制强度",
+  "deesserThreshold": "阈值",
   "stHaas": "差分环绕",
   "stExciter": "激励器",
   "stLoudness": "响度补偿",
@@ -1909,8 +1914,8 @@
       }
     }
   },
-  "lpReady": "语法就绪",
-  "lpIssues": "{n} 处潜在问题",
+  "lpReady": "就绪",
+  "lpIssues": "{n}",
   "@lpIssues": {
     "placeholders": {
       "n": {
@@ -2180,9 +2185,8 @@
   "chainVstHint": "支持多插槽并行挂载；可在下方为每个插件单独设定在全局音频链上的插入阶段与处理先后。",
   "compTitle": "动态压缩器",
   "compHint": "平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。",
-  "compTimeconstant": "响应/恢复时间",
   "compExpert": "Expert / 引擎分析",
-  "compQuickHint": "阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。",
+  "compQuickHint": "阈值决定从哪里开始压缩，比率决定压缩强度，Attack/Release 分别决定压缩起效与恢复速度。",
   "compGranularity": "分析颗粒度",
   "compGranularityVeryLow": "极低",
   "compGranularityLow": "低",
@@ -2215,7 +2219,7 @@
   "compFreeFrequency": "频率自由调节",
   "compResetFrequencies": "重置频率",
   "compTransferIllustrative": "传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平",
-  "compModePairBadge": "性能模式：逐对",
+  "compModePairBadge": "成对模式",
   "compModePairHint": "性能模式按声道对分配压缩槽位以节省计算与内存：整对共享同一检测器；只选一半时该声道按单声道独立处理，不与邻声道联动。",
   "compModeSemiSelectedWarning": "半选对：该声道按单声道独立压缩，不与邻声道联动",
   "autoGainCompensation": "自动增益补偿",
@@ -2327,7 +2331,7 @@
   "lpConsoleClear": "清空控制台",
   "lpExpandEditor": "全屏编辑",
   "lpCollapseEditor": "收起",
-  "lpUncompiled": "未编译修改",
+  "lpUncompiled": "未编译",
   "lpRunningOldCode": "当前应用旧代码",
   "lpCompileSuccess": "编译成功",
   "lpCompilingScript": "正在编译脚本…",
@@ -3181,6 +3185,7 @@
       }
     }
   },
+  "shellFlowResetLabel": "复位",
   "shellFlowGestureHint": "拖拽平移 · 滚轮缩放 · 双击复位",
   "shellPowerToBypass": "点击旁路（当前处理中）",
   "shellPowerToStart": "点击开启处理（当前旁路）",
@@ -3391,5 +3396,6 @@
   "setUxApoStateLocked": "已标记待卸载，点按取消标记",
   "setUxModeUnavailableRoot": "此模式需要 Root 权限，当前设备未检测到。",
   "setUxModeUnavailableModule": "此模式需要先安装配套模块。",
-  "setUxModeUnavailableShizuku": "此模式需要 Shizuku 正在运行并授权。"
+  "setUxModeUnavailableShizuku": "此模式需要 Shizuku 正在运行并授权。",
+  "eqGain": "增益"
 }

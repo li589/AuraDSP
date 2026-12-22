@@ -61,7 +61,7 @@ List<String> _pruneToBaseline(
 Map<String, dynamic> _compOverride({
   required double threshold,
   required double ratio,
-  required double timeconstant,
+  required double attackRelease,
   required int granularity,
   required int tfresolution,
   required List<double> gains,
@@ -70,11 +70,10 @@ Map<String, dynamic> _compOverride({
   return <String, dynamic>{
     'threshold': threshold,
     'ratio': ratio,
-    'timeconstant': timeconstant,
-    // P1c：旧 timeconstant 语义已拆为 attack/release；出厂预设必须同步，
-    // 否则深合并基线会带入默认 0.14，覆盖掉各预设的 0.12/0.22/0.30 等。
-    'attack': timeconstant,
-    'release': timeconstant,
+    // 2026-12-21：工厂预设以单一时间常数作者化，落盘只写 attack/release
+    // 成对值（comp.timeconstant 已从引擎/App 退役）。
+    'attack': attackRelease,
+    'release': attackRelease,
     'granularity': granularity,
     'tfresolution': tfresolution,
     'autoGain': false,
@@ -157,7 +156,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -20.0,
       ratio: 3.0,
-      timeconstant: 0.12,
+      attackRelease: 0.12,
       granularity: 2,
       tfresolution: 1,
       gains: const [-0.20, -0.30, -0.40, -0.35, -0.25, -0.15, -0.10],
@@ -192,7 +191,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -16.0,
       ratio: 4.0,
-      timeconstant: 0.22,
+      attackRelease: 0.22,
       granularity: 1,
       tfresolution: 1,
       gains: const [-0.15, -0.25, -0.35, -0.30, -0.20, -0.10, -0.05],
@@ -231,7 +230,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -22.0,
       ratio: 2.5,
-      timeconstant: 0.30,
+      attackRelease: 0.30,
       granularity: 2,
       tfresolution: 2,
       gains: const [-0.15, -0.20, -0.25, -0.25, -0.20, -0.15, -0.10],
@@ -264,7 +263,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -24.0,
       ratio: 2.0,
-      timeconstant: 0.18,
+      attackRelease: 0.18,
       granularity: 2,
       tfresolution: 0,
       gains: const [-0.20, -0.25, -0.30, -0.25, -0.20, -0.15, -0.10],
@@ -297,7 +296,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -18.0,
       ratio: 3.5,
-      timeconstant: 0.16,
+      attackRelease: 0.16,
       granularity: 3,
       tfresolution: 3,
       gains: const [-0.30, -0.25, -0.15, -0.10, -0.15, -0.25, -0.30],
@@ -316,7 +315,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -30.0,
       ratio: 1.5,
-      timeconstant: 0.20,
+      attackRelease: 0.20,
       granularity: 1,
       tfresolution: 1,
       gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
@@ -329,7 +328,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -18.0,
       ratio: 3.0,
-      timeconstant: 0.18,
+      attackRelease: 0.18,
       granularity: 2,
       tfresolution: 1,
       gains: const [-0.25, -0.35, -0.45, -0.40, -0.30, -0.20, -0.15],
@@ -342,7 +341,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -12.0,
       ratio: 6.0,
-      timeconstant: 0.25,
+      attackRelease: 0.25,
       granularity: 1,
       tfresolution: 1,
       gains: const [-0.20, -0.25, -0.30, -0.35, -0.30, -0.25, -0.20],
@@ -358,7 +357,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -30.0,
       ratio: 1.5,
-      timeconstant: 0.20,
+      attackRelease: 0.20,
       granularity: 1,
       tfresolution: 1,
       gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
@@ -406,7 +405,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -30.0,
       ratio: 1.5,
-      timeconstant: 0.20,
+      attackRelease: 0.20,
       granularity: 1,
       tfresolution: 1,
       gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
@@ -442,7 +441,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -20.0,
       ratio: 2.5,
-      timeconstant: 0.25,
+      attackRelease: 0.25,
       granularity: 2,
       tfresolution: 1,
       gains: const [-0.15, -0.20, -0.25, -0.25, -0.20, -0.15, -0.10],
@@ -455,7 +454,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -30.0,
       ratio: 1.5,
-      timeconstant: 0.20,
+      attackRelease: 0.20,
       granularity: 1,
       tfresolution: 1,
       gains: const [-0.05, -0.05, -0.05, -0.05, -0.05, -0.05, -0.05],
@@ -473,7 +472,7 @@ final List<_FactoryPreset> _factories = [
     comp: _compOverride(
       threshold: -30.0,
       ratio: 1.0,
-      timeconstant: 0.20,
+      attackRelease: 0.20,
       granularity: 1,
       tfresolution: 1,
       gains: const [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],

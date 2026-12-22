@@ -137,6 +137,8 @@ void main() {
           dispatchedCmds.add(msg);
         },
       );
+      // 缓存来源围栏要求条目位于已授权扫描根内。
+      manager.setScanDirs([tempDir.path]);
     });
 
     tearDown(() async {
@@ -478,6 +480,57 @@ void main() {
       expect(manager.plugins.length, 1);
       expect(manager.plugins.first.name, 'Real Plugin');
       expect(manager.plugins.first.bundleName, 'real');
+    });
+
+    test('loadCache 丢弃扫描根外路径条目（缓存伪造不进入可加载列表）', () async {
+      final inside = File('${tempDir.path}${Platform.pathSeparator}inside.vst3')
+        ..writeAsStringSync('stub');
+      final outsideDir =
+          Directory.systemTemp.createTempSync('auradsp_cache_outside_');
+      addTearDown(() {
+        try {
+          outsideDir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final outside = File(
+        '${outsideDir.path}${Platform.pathSeparator}evil.vst3',
+      )..writeAsStringSync('stub');
+      manager.setScanDirs([tempDir.path]);
+      final cacheFile = File(
+        '${tempDir.path}${Platform.pathSeparator}plugins'
+        '${Platform.pathSeparator}plugin_cache.json',
+      );
+      cacheFile.parent.createSync(recursive: true);
+      cacheFile.writeAsStringSync(
+        jsonEncode({
+          'schema': 2,
+          'scannedAt': '2026-10-12T01:00:00',
+          'deep': false,
+          'plugins': [
+            {
+              'id': 'inside',
+              'name': 'Inside',
+              'vendor': 'V',
+              'version': '1',
+              'format': 'VST3',
+              'path': inside.path,
+            },
+            {
+              'id': 'evil',
+              'name': 'Evil',
+              'vendor': 'V',
+              'version': '1',
+              'format': 'VST3',
+              'path': outside.path,
+            },
+          ],
+        }),
+      );
+
+      await manager.loadCache();
+
+      expect(manager.plugins.map((p) => p.name), ['Inside'],
+          reason: '扫描根外缓存条目必须被过滤');
     });
 
     test('loadCache 丢弃被篡改 schema 的缓存（陈旧数据不得赢过实时状态）', () async {

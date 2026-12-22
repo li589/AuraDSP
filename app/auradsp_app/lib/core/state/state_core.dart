@@ -152,6 +152,60 @@ extension StateCore on AppModel {
 
   // ---- 命令下发 ----
 
+  /// 2026-12-21（延迟修复）：这些参数会改变组件延迟；变化时清掉该组件的
+  /// “实测值”，让卡片徽标重新测（总延迟不依赖实测，见 state.dart）。
+  /// 只登记真正影响算法延迟的 id，避免拖动无关滑块触发重测。
+  static const Map<String, Set<String>> kLatencyInvalidationByParam = {
+    'comp.enable': {'comp'},
+    'comp.tfresolution': {'comp'},
+    'comp.mode': {'comp'},
+    'haas.enable': {'haas'},
+    'haas.delay': {'haas'},
+    'limiter.enable': {'limiter'},
+    'limiter.lookahead': {'limiter'},
+    'convolver.enable': {'convolver'},
+    'convolver.ir.path': {'convolver'},
+    'convolver.clear': {'convolver'},
+    'ddc.enable': {'ddc'},
+    'ddc.load': {'ddc'},
+    'arbmag.enable': {'arbmag'},
+    'arbmag.string': {'arbmag'},
+    'tube.enable': {'tube'},
+    'tube.oversample': {'tube'},
+    'tube.mix': {'tube'},
+    'tube.channels': {'tube'},
+    'bass.enable': {'bass'},
+    'bass.oversample': {'bass'},
+    'bass.harmonics': {'bass'},
+    'bass.harmonicblend': {'bass'},
+    'exciter.enable': {'exciter'},
+    'exciter.oversample': {'exciter'},
+    'exciter.amount': {'exciter'},
+    'exciter.channels': {'exciter'},
+    'reverb.preset': {'reverb'},
+    'freeverb.enable': {'reverb'},
+    'spatial.enable': {'spatial'},
+    'spatial.binaural': {'spatial'},
+    'spatial.output': {'spatial'},
+    'channels.mode': {'comp', 'tube', 'spatial', 'reverb'},
+    'channels.count': {'comp', 'tube', 'spatial', 'reverb'},
+    'channels.layout': {'comp', 'tube', 'spatial', 'reverb'},
+    'shelf.enable': {'bass_shaping'},
+    'bassmono.enable': {'bass_shaping'},
+  };
+
+  /// 清掉受影响组件的 measured；返回是否真的清过（供调用方合并通知）。
+  bool _invalidateLatencyMeasurements(String id) {
+    final comps = kLatencyInvalidationByParam[id];
+    if (comps == null) return false;
+    var changed = false;
+    for (final c in comps) {
+      _latencyEpoch[c] = (_latencyEpoch[c] ?? 0) + 1;
+      if (_measuredLatencyMs.remove(c) != null) changed = true;
+    }
+    return changed;
+  }
+
   void setInt(String id, int v) {
     // 全面复审 S3（UI-1）：链页 stage 开关经 setInt 开卷积的路径
     // 同样受文件型拦截（仅开启方向、仅两 id 命中）。
@@ -172,6 +226,7 @@ extension StateCore on AppModel {
     }
     _mirror(id, v.toDouble());
     _markSent(id);
+    _invalidateLatencyMeasurements(id);
     _notifyUi();
     send({'cmd': 'setParam', 'id': id, 'value': v, 'isFloat': false});
     scheduleAutoSave();
@@ -180,6 +235,7 @@ extension StateCore on AppModel {
   void setFloat(String id, double v) {
     _mirror(id, v);
     _markSent(id);
+    _invalidateLatencyMeasurements(id);
     _notifyUi();
     send({'cmd': 'setParam', 'id': id, 'value': v, 'isFloat': true});
     scheduleAutoSave();
@@ -187,6 +243,7 @@ extension StateCore on AppModel {
 
   void setStringParam(String id, String text) {
     send({'cmd': 'setParamStr', 'id': id, 'text': text});
+    if (_invalidateLatencyMeasurements(id)) _notifyUi();
     scheduleAutoSave();
   }
 
@@ -703,6 +760,10 @@ extension StateCore on AppModel {
           deesserFreq = v;
           break;
         }
+        if (id == ParamId.deesserThreshold) {
+          deesserThreshold = v;
+          break;
+        }
         if (id == ParamId.loudnessEnable) {
           loudnessOn = v != 0;
           break;
@@ -861,6 +922,7 @@ extension StateCore on AppModel {
         }
         if (id == ParamId.limiterLookahead) {
           limiterLookahead = v != 0;
+          invalidateMeasuredLatency('limiter');
           break;
         }
         if (id == ParamId.dyneqB1Attack) {
@@ -924,16 +986,13 @@ extension StateCore on AppModel {
           compOn = v != 0;
           break;
         }
-        if (id == ParamId.compTimeconstant) {
-          compTimeconstant = v;
-          break;
-        }
         if (id == ParamId.compGranularity) {
           compGranularity = v.toInt();
           break;
         }
         if (id == ParamId.compTfresolution) {
           compTfresolution = v.toInt();
+          invalidateMeasuredLatency('comp');
           break;
         }
         if (id == ParamId.compThreshold) {
@@ -1123,6 +1182,11 @@ extension StateCore on AppModel {
     _iso = null;
     _toIso = null;
     _fromIso = null;
+    // 回读租约属于旧 isolate：重启后清 pending 并推进 rid，避免旧回包
+    // 或旧 requestedAt 把新实例的 ready 全量快照误判为过期。
+    _readbackPending = false;
+    _readbackRequestedAt = 0;
+    _readbackRequestId++;
     // 桥/链 Active 旗标随 isolate 一起复位（细审 R-D M1）：
     // 新 isolate 无任何链路，旗标陈旧会让 ready 的增量对账
     // （applyPipelineChain 以 !active 为发送条件）跳过重发，

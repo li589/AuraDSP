@@ -189,6 +189,7 @@
     "deesser": {
       "freq": 6000.0,
       "amount": 0.0,
+      "threshold": -26.0,
       "enable": false,
       "channels": 255
     },
@@ -312,7 +313,6 @@
       "band7.enable": true,
       "band7.solo": false,
       "band7.mute": false,
-      "timeconstant": 0.2,
       "granularity": 1,
       "tfresolution": 1,
       "autoGain": false,

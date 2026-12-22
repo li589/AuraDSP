@@ -20,9 +20,9 @@ part-plugins-core 三份原始报告同目录，本文去重合并、统一编�
 | M-1 APO 生成物漂移 | **真修** | `--check` rc=0，417 数值槽；param fixture 再生零 diff |
 | M-3 Linux 导出集 66→69 | **真修** |.def/.map 69 符号相等，smoke 已钉 69 |
 | M-8 HRIR 提交无消费者（声称已修） | **真修**（有音频块时） | `process_impl` 块首无条件 drain。停流残余见 RV18-ENG-07 |
-| M-4 deesser 槽21 遥测截断 | **仍开** | ApoShared `stageChLevels[21][8]`、宿主 `s<21` 未动 |
-| M-6 comp.timeconstant 死参 | **仍开** | 仍可写可回读、apply_comp 不消费 |
-| M-16 VST2 deactivate 取消 | **仍开且扩大** | 原登记成立；activate 侧同型新问题 RV18-ENG-12 |
+| M-4 deesser 槽21 遥测截断 | **已修** | Dart 窗口 22；APO telemetry v9 尾部 `stageChLevelsDeesser[8]`（offset 1912、size 1944），既有偏移不变；host/读者/测试同步 |
+| M-6 comp.timeconstant 死参 | **已修** | App 面退役 `21f5bafb`；清单槽 11 retired + capacity v22 `6d24fc2a`；引擎行删除 `e5f5b072`（count/偏移不变） |
+| M-16 VST2 deactivate 取消 | **已修** | deactivate 取消保持 active+return（:563-570）；unload wasActive 补 PROCESS_END（:433-448）；activate 取消恢复 wasActive（:520-528）；`smoke_vst2_cancel_contract` 锁住 |
 | L-1/L-2/L-3/L-4/L-5/L-6/L-9 | **全部仍开** | scHpf 硬门阶跃、bin_freq 回退旧口径、每样本 sqrt+log、CompressorCommit 不拒 NaN、测试门无界自旋、注释双缓冲、BUG-S02 环绕回填——现行号见 part-legacy-chain §1 |
 | L-7 槽位注释矛盾 | **半修** | stage_ch 注释已改，stage_levels 仍矛盾；扩大面见 RV18-ENG-30 |
 | L-8 deesser 阈值/掩码 | **部分已修** | deesser.channels 已落地（APO v20 起）；阈值仍硬编码，stereo 掩码不生效见 RV18-ENG-25 |
@@ -92,11 +92,13 @@ NUL 结尾暂不可达，属 ABI 契约层越界读。建议有界拷贝补 NUL 
 速度爬回（最长 0.5s 欠触发），开则以 release 多触发。建议包络存真实电平、
 衰减只作用于读数，或 scHpf 变更时校正 oldBuf。
 
-### RV18-ENG-12VST2 activate 取消路径状态谎报（M-16 同族，本轮新引入）
-`vst2_instance.cpp:514-524`：已激活实例再 activate 时泵任务被取消，插件仍在
-processing 却置 m_active=false；此后 deactivate 早退、unload 跳 PROCESS_END 直接
-DESTROY、重试 activate 不发停序列——DPF/Carla 断言触发面。建议取消时保持原值或记
-m_stopPending，与 M-16 同一状态机一并修。
+### RV18-ENG-12VST2 activate 取消路径状态谎报（M-16 同族；后续已修）
+`vst2_instance.cpp` 原在已激活实例再 activate 时泵任务被取消，插件仍在 processing
+却置 `m_active=false`；此后 deactivate 早退、unload 跳 PROCESS_END 直接 DESTROY、
+重试 activate 不发停序列——DPF/Carla 断言触发面。
+后续：取消分支恢复 `wasActive`（`:520-528`），`deactivate` 取消保持 active+return
+（`:563-570`），`unload` 在 wasActive 时补停序列（`:433-448`）；
+`smoke_vst2_cancel_contract` 已锁住三处不变量。
 
 ### RV18-ENG-13扫描宿主绕过 AURA_PLUGIN_DEEP_SCAN=inproc 退出口径
 `plugin_scanner.cpp:546-556` ensureScanClient 恒 start(true)，不读

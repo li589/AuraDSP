@@ -52,6 +52,7 @@ import 'error_sink.dart';
 import 'io/resource_gate.dart';
 import 'param_schema.dart';
 import 'hrtf_profile.dart';
+import 'milkdrop_path_policy.dart';
 import 'path_memory.dart';
 import 'ports/null_ports.dart';
 import 'presets.dart';
@@ -205,16 +206,31 @@ class AppModel extends ChangeNotifier {
 
   int engineState = 0; // 0=bypass 1=processing 2=error
 
-  /// 音频路径延迟（ms）：设备/缓冲段。唯一来源 = isolate 的
-  /// ready/state 事件上报（第四十四轮 S3 定源）；DSP 链路的
-  /// 算法延迟走 fullChainLatencyMs，两者不得互相覆写。
+  /// 音频路径延迟（ms）：输出设备缓冲段。唯一来源 = ready 事件的
+  /// `bufferFrames / deviceRate`（2026-12-21 拆分）；**不再**存引擎链路值。
+  /// DSP 核心链延迟走 engineCoreLatencyMs，插件走 pluginChainLatencyMs。
   double pathLatencyMs = 0;
 
-  /// 端到端总延迟（ms）= 路径延迟 + 链路算法延迟（派生，无
-  /// 独立写入方）。一切状态面（系统卡/首页/状态徽标）只读
-  /// 本值——单一口径恒同源。此前 latencyMs 是普通字段、被
-  /// 路径上报与链路测定双写，显示值随最后到达的事件漂移
-  /// （user 第四十四轮质疑「延迟是诚实值吗」即此）。
+  /// 引擎核心链延迟（ms）：`auradsp_get_latency_ms()` 的唯一镜像。
+  /// 由 ready/state 事件写入；**是总延迟的核心部分**，不是“音频路径”。
+  double engineCoreLatencyMs = 0;
+
+  /// 引擎分组件延迟（ms）：`auradsp_get_component_latency_ms()` 的单源表。
+  /// 卡片直接读本表；脉冲探针仅保留为独立校验工具。
+  final Map<String, double> engineComponentLatencyMs = {};
+
+  bool get hasEngineComponentLatency => engineComponentLatencyMs.isNotEmpty;
+
+  /// 设备缓冲段毫秒值（一个 endpoint buffer 的上界）。没有真实设备时 0。
+  double get deviceBufferLatencyMs {
+    final frames = info?.bufferFrames ?? 0;
+    final rate = info?.deviceRate ?? 0;
+    if (frames <= 0 || rate <= 0) return 0.0;
+    return frames / rate * 1000.0;
+  }
+
+  /// 端到端总延迟（ms）= 设备缓冲路径 + (引擎核心 + 插件)。
+  /// 旁路/电源关闭时算法链不参与输出，fullChainLatencyMs 归零，只余路径。
   double get latencyMs => pathLatencyMs + fullChainLatencyMs;
   bool playing = false;
   // 频谱门：进程内 playing 或 VB/ASIO/VAIO 桥活着都算 live。
@@ -342,16 +358,42 @@ class AppModel extends ChangeNotifier {
 
   /// 唯一写入口：同步 config 落盘 + 主隔离通知 + 防抖会话保存。
   /// [persistConfig] 仅会话回放/预设应用批量写时置 false，避免逐项写盘。
+  /// [sanitizeMilkdropPath] 用于 config/session 加载端：非法 MilkDrop 路径
+  /// 立即清空，再按调用方要求覆盖写回。
   ///
   /// config.json 写盘做 300ms 防抖（2026-10-31 审查修复）：抽屉滑块拖动
   /// 每秒触发 ~60 次，旧实现每次同步全量 JSON 写主线程；一次预设切换也会
   /// 因 14 个 spec 连写 14 次。会话记忆已有防抖兜底，这里合并为一次写盘。
   Timer? _vizConfigSaveTimer;
 
-  void setVisualizerConfig(VisualizerConfig next, {bool persistConfig = true}) {
-    if (config.visualizerConfig == next) return;
-    config.visualizerConfig = next;
-    visualizerConfig.value = effectiveVisualizerConfig(next);
+  VisualizerConfig sanitizeLoadedVisualizerConfig(VisualizerConfig loaded) {
+    final raw = loaded.milkdropPresetPath;
+    if (raw == null) return loaded;
+    if (raw.isEmpty) {
+      return loaded.copyWith(clearMilkdropPresetPath: true);
+    }
+    if (MilkdropPathPolicy.isTrusted(
+      raw,
+      allowedFiles: PathMemory.milkdropFiles(),
+      allowedDirs: PathMemory.milkdropDirs(),
+    )) {
+      return loaded;
+    }
+    dbgLog('visualizer: scrubbed untrusted loaded MilkDrop preset path: $raw');
+    return loaded.copyWith(clearMilkdropPresetPath: true);
+  }
+
+  void setVisualizerConfig(
+    VisualizerConfig next, {
+    bool persistConfig = true,
+    bool sanitizeMilkdropPath = false,
+  }) {
+    final target = sanitizeMilkdropPath
+        ? sanitizeLoadedVisualizerConfig(next)
+        : next;
+    if (config.visualizerConfig == target) return;
+    config.visualizerConfig = target;
+    visualizerConfig.value = effectiveVisualizerConfig(target);
     _persistVisualizerConfig(persistConfig);
     _notifyUi();
     scheduleAutoSave();
@@ -452,10 +494,23 @@ class AppModel extends ChangeNotifier {
       next = next.copyWith(lyricsSource: edited.lyricsSource);
     }
     if (edited.milkdropPresetPath != before.milkdropPresetPath) {
-      next = next.copyWith(
-        milkdropPresetPath: edited.milkdropPresetPath,
-        clearMilkdropPresetPath: edited.milkdropPresetPath == null,
-      );
+      final requested = edited.milkdropPresetPath;
+      final allowed = requested == null ||
+          requested.isEmpty ||
+          MilkdropPathPolicy.isTrusted(
+            requested,
+            allowedFiles: PathMemory.milkdropFiles(),
+            allowedDirs: PathMemory.milkdropDirs(),
+          );
+      if (allowed) {
+        next = next.copyWith(
+          milkdropPresetPath: requested,
+          clearMilkdropPresetPath: requested == null || requested.isEmpty,
+        );
+      } else {
+        // 预设/参数注入的任意原生路径不生效；其他视觉字段仍应用。
+        dbgLog('visualizer: rejected untrusted MilkDrop preset path: $requested');
+      }
     }
     setVisualizerConfig(next);
   }
@@ -688,6 +743,8 @@ class AppModel extends ChangeNotifier {
   /// （后台安全），这里只在前台 2s 读一次原生缓存刷新显示；电源关/切模式即停。
   Timer? _rootEnhancedPollTimer;
   final Set<int> _rootEnhancedSessions = <int>{};
+  bool _rootEnhancedUiTickInFlight = false;
+  int _rootEnhancedUiTickSeq = 0;
 
   /// 「当前出声应用」会话表（Root 增强，设置页名单 UI 用）。
   List<RootSessionInfo> rootSessions = const <RootSessionInfo>[];
@@ -702,6 +759,7 @@ class AppModel extends ChangeNotifier {
   int _rootEffectOpGen = 0;
   int _systemFxOpGen = 0;
   int _captureOpGen = 0;
+  bool _captureOrphanPending = false;
 
   /// Android 四模式探测代际（APP-29）：只采纳最新一次 refreshAndroidModeProbe 的结果。
   int _androidProbeGen = 0;
@@ -813,6 +871,7 @@ class AppModel extends ChangeNotifier {
   WindowsSystemMonitorPort? _sysMonitor;
   LinuxSystemMonitorPort? _linuxSysMonitor;
   bool _deviceRefreshInFlight = false;
+  Future<void>? _deviceRefreshFuture;
   DateTime? _lastDeviceRefreshAt;
   // 调和缺席起始时刻（键 in/out/vaio）：持续缺席满 20 秒才
   // 修复，见 state_audio_modes.dart 的 reconcileDeviceSelections。
@@ -1136,7 +1195,6 @@ class AppModel extends ChangeNotifier {
 
   // 动态压限器（Compander）
   bool compOn = false;
-  double compTimeconstant = 0.14;
   int compGranularity = 1;
   int compTfresolution = 1;
   double compThreshold = ParamDefaults.compThreshold;
@@ -1239,7 +1297,9 @@ class AppModel extends ChangeNotifier {
   /// 为提交点（此前先持久化+置字段+开 spatial，引擎拒绝时 UI 谎报
   /// 已导入且坏 profile 重启复活）。
   int _hrtfUploadGen = 0;
-  ({HrtfProfile profile, String path})? _pendingHrtfImport;
+  /// 导入代际：clear/新导入/dispose 推进；await 解析完成后据此作废旧导入。
+  int _hrtfImportGen = 0;
+  ({HrtfProfile profile, String path, int uploadGen})? _pendingHrtfImport;
   Timer? _hrtfImportTimer;
   // 5.1 源模式（Phase 2）：0=混缩（默认） 1=直通；fileChannels>2 时设置页露芯片。
   int source51Mode = 0;
@@ -1339,6 +1399,7 @@ class AppModel extends ChangeNotifier {
   bool gateAutoGain = false;
   bool deesserOn = false;
   double deesserFreq = 6000, deesserAmount = 0.5;
+  double deesserThreshold = ParamDefaults.deesserThreshold;
 
   // 全参数动态EQ（3 段；默认全关）
   bool dyneqOn = false;
@@ -1868,6 +1929,7 @@ class AppModel extends ChangeNotifier {
   /// **过期**，归来的事件不得采用（否则把用户最新一次改动回滚成旧值）。
   bool _readbackPending = false;
   int _readbackRequestedAt = 0;
+  int _readbackRequestId = 0;
   int _lastEditAt = 0;
 
   late final PluginManager pluginManager;
@@ -1974,6 +2036,13 @@ class AppModel extends ChangeNotifier {
        systemFx = systemFx ?? const NullSystemFxPort(),
        testSource = testSource ?? const NullTestSource() {
     config = ConfigManager.load();
+    // 加载端收口：不再保留旧版/被篡改的任意 MilkDrop 原生路径；
+    // 非法值直接清空并覆盖 config.json，不做隔离或兼容迁移。
+    final sanitizedViz = sanitizeLoadedVisualizerConfig(config.visualizerConfig);
+    if (sanitizedViz != config.visualizerConfig) {
+      config.visualizerConfig = sanitizedViz;
+      ConfigManager.save(config);
+    }
     // 调试模式持久开（第四十四轮 S4）：配置要求开且命令行未
     // 开时，运行时补开结构化调试流。
     if (!_testing && config.debugMode) {
@@ -2250,8 +2319,17 @@ class AppModel extends ChangeNotifier {
   /// UI 必须显示"未测量"而不是编一个数字。
   final Map<String, double> _measuredLatencyMs = {};
 
+  /// 测试专用：注入一个“已实测”值，验证它只影响卡片展示、不进总延迟。
+  @visibleForTesting
+  void debugSetMeasuredLatency(String compId, double ms) {
+    _measuredLatencyMs[compId] = ms;
+    _notifyUi();
+  }
+
   /// 正在探测中的组件（UI 据此显示进度并禁用重复点击）。
   final Set<String> _probing = {};
+  /// 每组件延迟探针代际：参数/文件资源变化时递增，迟到结果按代际丢弃。
+  final Map<String, int> _latencyEpoch = {};
 
   /// APP-12（2026-12-21）：延迟探针串行队列（见 state_events.dart 的
   /// refreshComponentLatency / _drainLatencyProbeQueue）。
@@ -2273,33 +2351,28 @@ class AppModel extends ChangeNotifier {
     return totalMs;
   }
 
-  /// 核心效果器链累计延迟（ms）= 全链路总延迟 − 插件部分。
+  /// 核心效果器链累计延迟（ms）= 引擎聚合唯一值；旁路时为 0。
+  /// 不再用 fullChain − plugin 反推（那会把插件误差/路径误算进核心）。
   double get coreChainLatencyMs {
-    final total = fullChainLatencyMs;
-    return (total - pluginChainLatencyMs).clamp(0.0, total);
+    if (!powerOn) return 0.0;
+    return engineCoreLatencyMs;
   }
 
-  /// 全链路端到端总延迟（ms）：统揽所有启用核心效果器 + 第三方插件槽位延迟
+  /// 全链路算法延迟（ms）：引擎核心聚合 + 第三方插件槽位延迟。
+  /// 2026-12-21 起不再逐组件实测求和——探针只用于卡片展示，不能决定总延迟。
   double get fullChainLatencyMs {
-    double totalMs = 0.0;
-    for (final id in kFullChainStageIds) {
-      if (isStageEnabled(id)) {
-        totalMs += componentLatency(id).ms;
-      }
-    }
-    // 前后级门控与 Limiter
-    if (limiterOn) {
-      totalMs += componentLatency('limiter').ms;
-    }
-    // 第三方插件槽位延迟（统一走 pluginChainLatencyMs）
-    totalMs += pluginChainLatencyMs;
-    return totalMs;
+    // 旁路/电源关闭：算法链不参与输出，只有设备缓冲路径仍在。
+    if (!powerOn) return 0.0;
+    return engineCoreLatencyMs + pluginChainLatencyMs;
   }
 
   /// 该组件当前可显示的延迟，带来源与模式（实测 / 实时推算 / 零延迟 / 未测定）。
   ({double ms, bool measured, bool estimated, LatencyMode mode})
   componentLatency(String compId) {
-    // 1. 实测优先：若已真实完成脉冲探测，返回实测数据
+    // 2026-12-21：post 是 limiter 的 UI 别名，统一读同一份实测/估算。
+    if (compId == 'post') compId = 'limiter';
+
+    // 实测优先：脉冲探针成功后，measured 覆盖引擎表的 formula 值。
     final m = _measuredLatencyMs[compId];
     if (m != null) {
       return (
@@ -2310,7 +2383,7 @@ class AppModel extends ChangeNotifier {
       );
     }
 
-    // 2. 探测中
+    // 探测中优先于引擎表，给徽标真实的“测定中”反馈。
     if (_probing.contains(compId)) {
       return (
         ms: 0.0,
@@ -2320,6 +2393,28 @@ class AppModel extends ChangeNotifier {
       );
     }
 
+    // 无实测时使用引擎分组件表（estimated fallback）。
+    if (compId == 'bass_shaping') {
+      final shelf = engineComponentLatencyMs['shelf'];
+      final mono = engineComponentLatencyMs['bassmono'];
+      if (shelf != null || mono != null) {
+        return (
+          ms: (shelf ?? 0.0) + (mono ?? 0.0),
+          measured: false,
+          estimated: true,
+          mode: LatencyMode.estimated,
+        );
+      }
+    }
+    final engineLatency = engineComponentLatencyMs[compId];
+    if (engineLatency != null) {
+      return (
+        ms: engineLatency,
+        measured: false,
+        estimated: true,
+        mode: LatencyMode.estimated,
+      );
+    }
     // 3. 算法与参数实时精确推算（非硬编码常数，基于当前滑块/资源/模型计算）
     if (compId == 'convolver' &&
         convEnabled &&
@@ -2340,8 +2435,13 @@ class AppModel extends ChangeNotifier {
       // 0ms 实时模式。旧实现无条件报 1.5ms，刷新实测后变 0.0ms，
       // 造成「首次 1.5 → 刷新 0.0」的不一致（2026-12-04 真机实报）。
       if (limiterLookahead) {
+        // 2026-12-21：与引擎 compute_latency 同一公式 la_len = int(1.5ms×fs+0.5)，
+        // 延迟线实占 la_len-1 帧；不再硬编码 1.5ms（48k 实际 71 帧=1.4792ms）。
+        final rate = deviceRate > 0 ? deviceRate : 48000;
+        final laLen = (0.0015 * rate + 0.5).floor();
+        final ms = laLen > 1 ? (laLen - 1) / rate * 1000.0 : 0.0;
         return (
-          ms: 1.5,
+          ms: ms,
           measured: false,
           estimated: true,
           mode: LatencyMode.estimated,
@@ -2361,6 +2461,21 @@ class AppModel extends ChangeNotifier {
       estimated: false,
       mode: LatencyMode.unmeasured,
     );
+  }
+
+  /// 采样率/延迟相关配置变化后丢弃实测值，迫使下一次 UI 自动探针重测。
+  void invalidateMeasuredLatency(String compId) {
+    _latencyEpoch[compId] = (_latencyEpoch[compId] ?? 0) + 1;
+    if (_measuredLatencyMs.remove(compId) != null) _notifyUi();
+  }
+
+  void invalidateAllMeasuredLatencies() {
+    for (final k in _latencyEpoch.keys.toList()) {
+      _latencyEpoch[k] = _latencyEpoch[k]! + 1;
+    }
+    if (_measuredLatencyMs.isEmpty) return;
+    _measuredLatencyMs.clear();
+    _notifyUi();
   }
 
   /// 该组件是否支持实测。
@@ -2538,6 +2653,7 @@ class AppModel extends ChangeNotifier {
     visualizerInnerBack.dispose();
     visualizerConfig.dispose();
     _headTracker.stop();
+    _hrtfImportGen++;
     _hrtfImportTimer?.cancel();
     window.visibleListenable.removeListener(_onWindowVisibilityChanged);
     _trayVisibilitySubscribed = false;
@@ -2607,16 +2723,22 @@ abstract final class LatencyPresenter {
   /// 标准展示串：`12.3 ms`。
   static String format(double ms) => '${number(ms)} ms';
 
-  /// 聚合延迟配色（主监视舱 / 首页读数等无模式场景）。
-  static Color color(double ms, AuraPalette p) {
-    if (ms <= 0) return p.textDim;
-    if (ms <= 5) return p.success;
-    if (ms <= 15) return p.accent;
-    if (ms <= 30) return p.warning;
+  /// 延迟挡位配色（唯一规范）：按实测毫秒分档，与实测/估算模式无关。
+  /// ≤5ms 绿 / ≤15ms 黄绿 / ≤30ms 琥珀 / >30ms 橙红。
+  static Color tierColor(double ms, AuraPalette p) {
+    if (ms <= 5.0) return p.success;
+    if (ms <= 15.0) return p.accent;
+    if (ms <= 30.0) return p.warning;
     return p.accent2;
   }
 
-  /// 模式感知配色（组件级延迟徽标）。
+  /// 聚合延迟配色（主监视舱 / 首页读数等无模式场景）。
+  static Color color(double ms, AuraPalette p) {
+    if (ms <= 0) return p.textDim;
+    return tierColor(ms, p);
+  }
+
+  /// 模式感知配色（组件级延迟徽标）：颜色一律按挡位，不随模式偏色。
   static Color colorByMode({
     required LatencyMode mode,
     required double ms,
@@ -2626,16 +2748,9 @@ abstract final class LatencyPresenter {
       case LatencyMode.probing:
         return p.accent;
       case LatencyMode.measured:
-        if (ms <= 5.0) return p.success; // < 5ms: 录音监听级高保真绿
-        if (ms <= 15.0) return p.accent; // 5~15ms: 极佳低延迟青
-        if (ms <= 30.0) return p.warning; // 15~30ms: 暖琥珀
-        return p.accent2; // > 30ms: 缓冲级警示橙红
       case LatencyMode.estimated:
-        if (ms <= 15.0) return p.accent;
-        if (ms <= 30.0) return p.warning;
-        return p.accent2;
       case LatencyMode.zero:
-        return p.success; // 0.0ms 零算法延迟（实时样本级），统一为高保真绿！
+        return tierColor(ms, p);
       case LatencyMode.unmeasured:
         return p.textDim;
     }

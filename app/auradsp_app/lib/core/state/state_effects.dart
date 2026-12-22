@@ -11,6 +11,11 @@ void Function(String path) deleteHrtfProfileFile = (String path) {
   if (file.existsSync()) file.deleteSync();
 };
 
+/// 测试 seam：导入解析器默认直连 HrtfProfile.loadDirectory；竞态用例
+/// 需要可延迟的解析 future。生产路径不使用替换值。
+Future<HrtfProfile> Function(String path) hrtfDirectoryLoaderForTesting =
+    HrtfProfile.loadDirectory;
+
 /// spatial.style 0/1/2 的规范预设值（与引擎 hook_spatial_style 同源）。
 /// 3 = 自定义，不套用任何预设。
 ({double room, double width, double center}) _spatialPresetFor(int style) {
@@ -139,6 +144,7 @@ extension StateEffects on AppModel {
   void setHaasDelay(double v) {
     haasDelayMs = v.clamp(0.0, 25.0);
     setFloat(ParamId.haasDelay, haasDelayMs);
+    invalidateMeasuredLatency('haas');
     // haas 延迟即滑块值（纯延迟线，componentLatency 动态返回估算）；
     // 旧实现曾在此把它写进 _measuredLatencyMs 冒充实测，已随假测量分支
     // 一并移除（2026-10-18/19）。
@@ -517,26 +523,36 @@ extension StateEffects on AppModel {
   /// 导入用户 HRIR 目录（manifest.json + WAV）。解析在 UI isolate；成功后
   /// 持久化 AHR1 字节并发送给音频 isolate 上传到引擎。
   Future<void> importHrtfDirectory(String path) async {
+    final importGen = ++_hrtfImportGen;
     hrtfBusy = true;
     hrtfError = null;
     _notifyUi();
     try {
-      final profile = await HrtfProfile.loadDirectory(path);
+      final profile = await hrtfDirectoryLoaderForTesting(path);
+      // 解析期间 clear/新导入/dispose 已推进代际：不得复活旧 profile。
+      if (_disposed || importGen != _hrtfImportGen) return;
       // RV18-APP-03：以 hrtfStatus 成功为提交点——状态回执前不持久化、
       // 不置 count/name/path、不开 spatialHrtf。引擎拒绝（含 APO/无
       // 本地引擎）时旧 profile 与字段原样保留，坏 profile 不落盘复活。
-      _pendingHrtfImport = (profile: profile, path: path);
-      _uploadHrtf(profile);
+      final uploadGen = _uploadHrtf(profile);
+      _pendingHrtfImport = (
+        profile: profile,
+        path: path,
+        uploadGen: uploadGen,
+      );
       _hrtfImportTimer?.cancel();
-      final gen = _hrtfUploadGen;
+      final pending = _pendingHrtfImport;
       _hrtfImportTimer = Timer(const Duration(seconds: 10), () {
-        if (_pendingHrtfImport == null || gen != _hrtfUploadGen) return;
+        // 同一条 pending 超时即清；即使全局上传代际被回放推进，也不能
+        // 留下永久 hrtfBusy（回执可能已丢）。
+        if (_pendingHrtfImport != pending) return;
         _pendingHrtfImport = null;
         hrtfBusy = false;
         hrtfError = l10n.hrtfErrImportTimeout;
         _notifyUi();
       });
     } catch (e) {
+      if (_disposed || importGen != _hrtfImportGen) return;
       hrtfError = e is HrtfProfileException ? _hrtfProfileErrorText(e) : '$e';
       hrtfBusy = false;
       _notifyUi();
@@ -544,9 +560,9 @@ extension StateEffects on AppModel {
   }
 
   /// hrtfStatus 成功回执时提交待导入 profile（state_events 调用）。
-  void commitPendingHrtfImport() {
+  void commitPendingHrtfImport(int ackGen) {
     final pending = _pendingHrtfImport;
-    if (pending == null) return;
+    if (pending == null || pending.uploadGen != ackGen) return;
     _pendingHrtfImport = null;
     _hrtfImportTimer?.cancel();
     _hrtfImportTimer = null;
@@ -568,15 +584,16 @@ extension StateEffects on AppModel {
   }
 
   /// hrtfStatus 失败回执：丢弃待导入，旧字段/profile 不动。
-  void failPendingHrtfImport() {
-    if (_pendingHrtfImport == null) return;
+  void failPendingHrtfImport(int ackGen) {
+    final pending = _pendingHrtfImport;
+    if (pending == null || pending.uploadGen != ackGen) return;
     _pendingHrtfImport = null;
     _hrtfImportTimer?.cancel();
     _hrtfImportTimer = null;
     hrtfBusy = false;
   }
 
-  void _uploadHrtf(HrtfProfile profile) {
+  int _uploadHrtf(HrtfProfile profile) {
     final gen = ++_hrtfUploadGen;
     send({
       'cmd': 'hrtfUpload',
@@ -588,6 +605,7 @@ extension StateEffects on AppModel {
       'left': profile.left,
       'right': profile.right,
     });
+    return gen;
   }
 
   /// 恢复上次持久化的 HRIR profile。
@@ -596,6 +614,9 @@ extension StateEffects on AppModel {
   /// 的 HAL 实例）：profile 是引擎句柄内资源，不能只在进程生命周期上传一次。
   Future<void> restoreSavedHrtfProfile({bool force = false}) async {
     if (!force && _hrtfRestoreTried) return;
+    // pending 导入拥有下一次上传：restore 若此时推进全局代际，会让导入
+    // 的成功回执被陈旧判定丢弃并最终超时。等导入提交/失败后再恢复旧档。
+    if (_pendingHrtfImport != null) return;
     _hrtfRestoreTried = true;
     final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
     if (!file.existsSync()) return;
@@ -603,6 +624,14 @@ extension StateEffects on AppModel {
     // 时，本次恢复作废——不得把已清除的旧 profile 复活上传。
     final genAtStart = _hrtfUploadGen;
     try {
+      final size = await file.length();
+      if (size > HrtfProfile.maxSerializedBytes) {
+        throw const HrtfProfileException(
+          'HRIR 持久化文件过大',
+          code: 'fileTooLarge',
+        );
+      }
+      if (genAtStart != _hrtfUploadGen) return;
       final bytes = await file.readAsBytes();
       if (genAtStart != _hrtfUploadGen) return;
       final profile = HrtfProfile.fromBytes(bytes);
@@ -623,6 +652,7 @@ extension StateEffects on AppModel {
   /// 卷积器 / VDC 一致），下次启动照常恢复。
   void clearHrtfProfile({bool deleteFile = true}) {
     // RV18-APP-03/04：作废在途导入与上传回执，清除后旧回执不得复活。
+    _hrtfImportGen++;
     _pendingHrtfImport = null;
     _hrtfImportTimer?.cancel();
     _hrtfImportTimer = null;
@@ -892,15 +922,6 @@ extension StateEffects on AppModel {
     scheduleAutoSave();
   }
 
-  void setCompTimeconstant(double v) {
-    // 引擎表 0.02..0.5s；旧实现无 clamp，UI/预设给 0.01 或 1.0 会被引擎
-    // 拒收再回读回弹（块自己变 + 通知弹窗）。2026-10-18 补钳。
-    compTimeconstant = v.clamp(0.02, 0.5);
-    setFloat(ParamId.compTimeconstant, compTimeconstant);
-    _notifyUi();
-    scheduleAutoSave();
-  }
-
   void setCompGranularity(int v) {
     compGranularity = v;
     setInt(ParamId.compGranularity, v);
@@ -911,6 +932,7 @@ extension StateEffects on AppModel {
   void setCompTfresolution(int v) {
     compTfresolution = v;
     setInt(ParamId.compTfresolution, v);
+    invalidateMeasuredLatency('comp');
     _notifyUi();
     scheduleAutoSave();
   }
@@ -1222,6 +1244,7 @@ extension StateEffects on AppModel {
   void setLimiterLookahead(bool on) {
     limiterLookahead = on;
     setInt(ParamId.limiterLookahead, on ? 1 : 0);
+    invalidateMeasuredLatency('limiter');
     _notifyUi();
   }
 
@@ -1247,6 +1270,13 @@ extension StateEffects on AppModel {
   void setDeesserAmount(double v) {
     deesserAmount = v.clamp(0.0, 1.0);
     setFloat(ParamId.deesserAmount, deesserAmount);
+    _notifyUi();
+  }
+
+  void setDeesserThreshold(double v) {
+    if (!v.isFinite) return;
+    deesserThreshold = v.clamp(-48.0, -6.0);
+    setFloat(ParamId.deesserThreshold, deesserThreshold);
     _notifyUi();
   }
 

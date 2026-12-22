@@ -6,6 +6,7 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/chain/chain_scifi_flow_panel.dart';
 import 'package:auradsp_app/features/chain_page.dart' show kDefaultCoreOrder;
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -42,10 +43,11 @@ void main() {
 
     // 展开后按钮文字变为“收起面板”
     expect(find.text('收起面板'), findsOneWidget);
-    expect(find.text('100% 复位'), findsOneWidget);
+    expect(find.text('100% 复位'), findsNothing);
+    expect(find.byKey(const ValueKey('shell.flow.reset')), findsOneWidget);
 
-    // 3. 点击“100% 复位”
-    await tester.tap(find.text('100% 复位'));
+    // 3. 点击复位图标（无百分比文字）
+    await tester.tap(find.byKey(const ValueKey('shell.flow.reset')));
     await tester.pump();
 
     // 4. 点击“收起面板”收起
@@ -113,5 +115,112 @@ void main() {
     // 收起动画
     await tester.tap(find.text('收起面板'));
     await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('L-42：面板内纵/横拖拽、双指与滚轮缩放不带动页面', (tester) async {
+    tester.view.physicalSize = const Size(400, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_wrap(Column(children: [
+      ChainScifiFlowPanel(order: kDefaultCoreOrder, model: model),
+      const SizedBox(height: 1200),
+    ])));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('显示全景'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final scrollable = find.ancestor(
+      of: find.byType(ChainScifiFlowPanel),
+      matching: find.byType(Scrollable),
+    );
+    final pageState = tester.state<ScrollableState>(scrollable.first);
+    pageState.position.jumpTo(pageState.position.minScrollExtent);
+    await tester.pump();
+    final pageOffset = pageState.position.pixels;
+    final transformFinder =
+        find.byKey(const ValueKey('shell.flow.transform'));
+    Matrix4 matrix() =>
+        tester.widget<Transform>(transformFinder).transform;
+
+    final center = tester.getCenter(transformFinder);
+    await tester.dragFrom(center, const Offset(0, -60));
+    await tester.pump();
+    expect(matrix().getTranslation().y, isNot(0));
+    expect(pageState.position.pixels, pageOffset,
+        reason: '面板内纵向拖拽不得带动页面');
+    final afterVertical = matrix().getTranslation();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(matrix().getTranslation(), afterVertical, reason: '拖拽松手后无惯性');
+
+    await tester.dragFrom(center, const Offset(60, 0));
+    await tester.pump();
+    expect(matrix().getTranslation().x, isNot(0));
+    expect(pageState.position.pixels, pageOffset,
+        reason: '面板内横向拖拽不得带动页面');
+
+    final beforeScale = matrix().getMaxScaleOnAxis();
+    final g1 = await tester.startGesture(center - const Offset(30, 0),
+        pointer: 1);
+    final g2 = await tester.startGesture(center + const Offset(30, 0),
+        pointer: 2);
+    await tester.pump();
+    await g1.moveBy(const Offset(-30, 0));
+    await g2.moveBy(const Offset(30, 0));
+    await tester.pump();
+    expect(matrix().getMaxScaleOnAxis(), greaterThan(beforeScale),
+        reason: '双指缩放应生效');
+    await g1.up();
+    await g2.up();
+    await tester.pump();
+
+    final beforeWheel = matrix().getMaxScaleOnAxis();
+    await tester.sendEventToBinding(PointerScrollEvent(
+      position: center,
+      scrollDelta: const Offset(0, -120),
+    ));
+    await tester.pump();
+    expect(matrix().getMaxScaleOnAxis(), greaterThan(beforeWheel),
+        reason: '滚轮缩放应生效');
+    expect(pageState.position.pixels, pageOffset,
+        reason: '滚轮缩放不得带动页面');
+
+    await tester.tap(find.byKey(const ValueKey('shell.flow.reset')));
+    await tester.pump();
+    expect(matrix(), Matrix4.identity(), reason: '复位图标应恢复视图');
+
+    await tester.dragFrom(center, const Offset(0, -20));
+    await tester.pump();
+    expect(matrix(), isNot(Matrix4.identity()));
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pump();
+    expect(matrix(), Matrix4.identity(), reason: '双击应复位视图');
+  });
+
+  testWidgets('L-42：手势提示展开显示片刻后自动隐藏', (tester) async {
+    tester.view.physicalSize = const Size(1280, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_wrap(ChainScifiFlowPanel(
+      order: kDefaultCoreOrder,
+      model: model,
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('显示全景'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('拖拽平移 · 滚轮缩放 · 双击复位'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('拖拽平移 · 滚轮缩放 · 双击复位'), findsNothing);
   });
 }

@@ -39,6 +39,7 @@ class _CompressorCardState extends State<_CompressorCard> {
     ) {
       model.setCompGain(i, kCompDefaultGains[i]);
     }
+    model.resetCompFrequencies();
   }
 
   /// MB 主卡摘要：enable + mute/solo 之后的实际参与段数。
@@ -61,6 +62,7 @@ class _CompressorCardState extends State<_CompressorCard> {
     final p = paletteOf(context);
     final supportsMultiband = !PlatformProfile.uiIsAndroid;
     final mb = model.compMultiband && supportsMultiband;
+    final sysFx = model.systemFxAttached;
     final band = _selectedBand.clamp(0, 6);
 
     return SectionCard(
@@ -85,21 +87,27 @@ class _CompressorCardState extends State<_CompressorCard> {
         children: [
           Row(
             children: [
-              // APP-14（2026-12-21）：ja 窄屏模式行溢出——标题可收缩省略。
-              Flexible(
-                child: Text(l.compMode,
-                    style: labelOf(p, color: p.text),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
+              // 左组占满剩余宽度，右侧选项才能真正贴卡片右缘；不能再用
+              // Flexible(loose)+Spacer，否则未用完的 flex 份额会变成尾部空隙。
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(l.compMode,
+                          style: labelOf(p, color: p.text),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                    const SizedBox(width: AuraSpace.xxs),
+                    InfoBadge(
+                      key: const ValueKey('compModeInfo'),
+                      message: supportsMultiband
+                          ? l.compModeHint
+                          : '${l.compModeHint}\n${l.compMultibandUnsupported}',
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(width: AuraSpace.xxs),
-              InfoBadge(
-                key: const ValueKey('compModeInfo'),
-                message: supportsMultiband
-                    ? l.compModeHint
-                    : '${l.compModeHint}\n${l.compMultibandUnsupported}',
-              ),
-              const Spacer(),
               // APP-13（2026-12-21）：新控件套 AuraTouchTarget——触屏命中盒抬到
               // 44（指针环境仍 24），不再绕过 R7 触控目标规范。
               AuraTouchTarget(
@@ -132,7 +140,7 @@ class _CompressorCardState extends State<_CompressorCard> {
                   ),
                 ],
                 selected: {model.compMultiband && supportsMultiband},
-                onSelectionChanged: supportsMultiband
+                onSelectionChanged: supportsMultiband && !sysFx
                     ? (values) => model.setCompMultiband(values.first)
                     : null,
                 showSelectedIcon: false,
@@ -140,13 +148,34 @@ class _CompressorCardState extends State<_CompressorCard> {
               ),
             ],
           ),
+          if (sysFx) ...[
+            const SizedBox(height: AuraSpace.xs),
+            Text(
+              l.compSystemFxPartialHint,
+              key: const ValueKey('compSystemFxPartialHint'),
+              style: captionOf(p, color: p.textDim),
+            ),
+          ],
           const SizedBox(height: AuraSpace.xs),
+          // M-22（2026-12-21）：Android 平台门控下若模型仍处于分频（会话/
+          // 预设带入），禁用选择器会把人锁在不可编辑状态；给一条显式退出
+          // 路径。是否按 audioMode 放开分频仍属产品裁定，不在此改变门控。
+          if (!supportsMultiband && model.compMultiband) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const ValueKey('compMultibandReset'),
+                onPressed: () => model.setCompMultiband(false),
+                child: Text(l.compModeClassic),
+              ),
+            ),
+          ],
           _CompressorTransferScope(
             model: model,
             bandWeight: mb ? -1.0 : _bandWeight,
             bandIndex: mb ? band : null,
           ),
-          if (!mb && model.compOn && _bandsFlat) ...[
+          if (!mb && model.compOn && !sysFx && _bandsFlat) ...[
             const SizedBox(height: AuraSpace.xs),
             Row(
               key: const ValueKey('compBandsFlatWarningRow'),
@@ -177,6 +206,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             customLabel: l.compMix,
             infoMessage: l.compHintMix,
+            enabled: !sysFx,
           ),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
@@ -185,6 +215,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             customLabel: l.compScHpf,
             infoMessage: l.compHintScHpf,
             customMin: 0,
+            enabled: !sysFx,
             // L-24（2026-12-21）：数值显示统一为 “0 Hz”——param_schema 的
             // 默认 formatter 不再拼硬编码英文 “Off”（卡片本就覆盖了它）。
             customFormat: (v) => '${v.round()} Hz',
@@ -195,6 +226,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             label: l.outputGainGate,
             infoMessage: l.outputGainGateTooltip,
+            enabled: !sysFx,
           ),
           const SizedBox(height: AuraSpace.sm),
           AdvancedSection(
@@ -269,6 +301,8 @@ class _CompressorCardState extends State<_CompressorCard> {
             infoMessage: l.compHintAttack,
             customMin: 0.001,
             customUnit: 'ms',
+            editScale: 1000,
+            editUnit: 'ms',
             customFormat: (v) => (v * 1000).toStringAsFixed(0),
           ),
           ParamSlider(
@@ -278,6 +312,8 @@ class _CompressorCardState extends State<_CompressorCard> {
             infoMessage: l.compHintRelease,
             customMin: 0.02,
             customUnit: 'ms',
+            editScale: 1000,
+            editUnit: 'ms',
             customFormat: (v) => (v * 1000).toStringAsFixed(0),
           ),
         ],
@@ -336,7 +372,7 @@ class _CompressorCardState extends State<_CompressorCard> {
     ];
     final hints = [
       l.compHintThreshold,
-      l.compHintRatio,
+      l.compHintBandRatio,
       l.compHintKnee,
       l.compHintAttack,
       l.compHintRelease,
@@ -355,25 +391,28 @@ class _CompressorCardState extends State<_CompressorCard> {
           Row(
             children: [
               Expanded(child: Text(l.compBandEnable, style: labelOf(p))),
-              _OptionChip(
+              AuraChoiceChip(
                 key: ValueKey('comp.band${b + 1}.solo'),
                 label: l.compBandSolo,
                 selected: model.compBandSolos[b],
+                traceSection: 'comp',
+                traceParam: ParamRegistry.compBandSpecs[base + 6].id,
                 onTap: () => model.setCompBandSolo(b, !model.compBandSolos[b]),
               ),
               const SizedBox(width: AuraSpace.xs),
-              _OptionChip(
+              AuraChoiceChip(
                 key: ValueKey('comp.band${b + 1}.mute'),
                 label: l.compBandMute,
                 selected: model.compBandMutes[b],
+                traceSection: 'comp',
+                traceParam: ParamRegistry.compBandSpecs[base + 7].id,
                 onTap: () => model.setCompBandMute(b, !model.compBandMutes[b]),
               ),
               const SizedBox(width: AuraSpace.xs),
-              AuraSwitch(
-                key: ValueKey('comp.band${b + 1}.enable'),
-                traceSection: 'comp',
-                value: model.compBandEnables[b],
-                onChanged: (v) => model.setCompBandEnabled(b, v),
+              ParamSwitch(
+                param: ParamRegistry.compBandSpecs[base + 5]
+                    as ParamSpec<bool>,
+                model: model,
               ),
             ],
           ),
@@ -386,6 +425,8 @@ class _CompressorCardState extends State<_CompressorCard> {
               infoMessage: hints[i],
               customMin: i == 3 ? 0.001 : (i == 4 ? 0.02 : null),
               customUnit: (i == 3 || i == 4) ? 'ms' : null,
+              editScale: (i == 3 || i == 4) ? 1000 : 1.0,
+              editUnit: (i == 3 || i == 4) ? 'ms' : null,
               customFormat: (i == 3 || i == 4)
                   ? (v) => (v * 1000).toStringAsFixed(0)
                   : null,
@@ -395,6 +436,9 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             customLabel: l.compBandFrequency,
             infoMessage: l.compHintBandFrequency,
+            // 底层存储 Hz、输入框显示 kHz：显示 = 值×0.001，输入回算 ÷0.001。
+            editScale: 0.001,
+            editUnit: 'kHz',
           ),
         ],
       ),
@@ -420,6 +464,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             model: model,
             label: l.autoGainCompensation,
             tooltip: l.autoGainCompensationTooltip,
+            enabled: !model.systemFxAttached,
           ),
         ],
       ),
@@ -440,8 +485,8 @@ class _CompressorCardState extends State<_CompressorCard> {
         children: [
           Row(
             children: [
-              // APP-14：同上，路由行标题可收缩省略。
-              Flexible(
+              // 标题占满左侧剩余宽度，右侧逐声道/逐对分段贴卡片右缘。
+              Expanded(
                 child: Text(
                   l.compChannelRoutingCard,
                   style: labelOf(p, color: p.accent),
@@ -449,7 +494,6 @@ class _CompressorCardState extends State<_CompressorCard> {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const Spacer(),
               // APP-13：同上，触屏命中盒 44。
               AuraTouchTarget(
                 child: SegmentedButton<int>(
@@ -481,15 +525,25 @@ class _CompressorCardState extends State<_CompressorCard> {
                   ),
                 ],
                 selected: {model.compMode},
-                onSelectionChanged: (values) =>
-                    model.setCompMode(values.first),
+                onSelectionChanged: model.systemFxAttached
+                    ? null
+                    : (values) => model.setCompMode(values.first),
                 showSelectedIcon: false,
                 ),
               ),
             ],
           ),
           const SizedBox(height: AuraSpace.xs),
-          ChannelRoutingSelector(model: model, paramKey: 'comp.channels'),
+          IgnorePointer(
+            ignoring: model.systemFxAttached,
+            child: Opacity(
+              opacity: model.systemFxAttached ? 0.42 : 1.0,
+              child: ChannelRoutingSelector(
+                model: model,
+                paramKey: 'comp.channels',
+              ),
+            ),
+          ),
           if (model.compMode == 1) ...[
             const SizedBox(height: AuraSpace.xs),
             Row(
@@ -564,7 +618,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             max: 4,
             divisions: 4,
             unit: '',
-            enabled: model.compOn,
+            enabled: model.compOn && !model.systemFxAttached,
             format: (v) => [
               l.compGranularityVeryLow,
               l.compGranularityLow,
@@ -604,7 +658,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             max: 3,
             divisions: 3,
             unit: '',
-            enabled: model.compOn,
+            enabled: model.compOn && !model.systemFxAttached,
             format: (v) => [
               l.compTfresZeroLatencyShort,
               l.compTfresTransientShort,
@@ -749,10 +803,26 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
     }
   }
 
+  /// 切段/切模式/重新启用时必须丢弃上一段的 GR 平滑值，
+  /// 否则新段没有过阈值也会显示旧段的衰减尾巴。
+  void _resetMeter() {
+    _smoothGr = 0.0;
+    _targetGr = 0.0;
+    _smoothInDb = -48.0;
+    _targetInDb = -48.0;
+    if (_ticker.isActive) {
+      _ticker.stop();
+    }
+    _lastElapsed = Duration.zero;
+  }
+
   @override
   void didUpdateWidget(covariant _CompressorTransferScope oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.bandIndex != widget.bandIndex) _updateTarget();
+    if (oldWidget.bandIndex != widget.bandIndex) {
+      _resetMeter();
+      _updateTarget();
+    }
   }
 
   bool get _mb => widget.bandIndex != null;
@@ -792,7 +862,11 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
 
   void _updateTarget() {
     final model = widget.model;
-    if (!model.compOn || !PlatformAdapters.instance.window.isVisible) {
+    if (!model.compOn) {
+      _resetMeter();
+      return;
+    }
+    if (!PlatformAdapters.instance.window.isVisible) {
       if (_ticker.isActive) {
         _ticker.stop();
         _lastElapsed = Duration.zero;
@@ -1243,8 +1317,11 @@ class _CompressorPainter extends CustomPainter {
     }
 
     // Numerical readout at the bottom of GR meter
+    final saturated = active && grDb >= _kCompGrFullScaleDb - 0.05;
     final readText = (active && grDb > 0.1)
-        ? '-${grDb.toStringAsFixed(1)}'
+        ? (saturated
+            ? '-≥${grDb.toStringAsFixed(1)}'
+            : '-${grDb.toStringAsFixed(1)}')
         : '0.0';
     final readTp = TextPainter(
       text: TextSpan(

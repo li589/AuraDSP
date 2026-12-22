@@ -155,7 +155,15 @@ def main():
             return 1
         # 新分支首次推送：以远端 main 为基线，推送完成后再创建 ref。
         remote_branch_missing = True
-        remote_head = sh_gh("repos/%s/git/ref/heads/main" % repo)["object"]["sha"]
+        try:
+            remote_head = sh_gh(
+                "repos/%s/git/ref/heads/main" % repo)["object"]["sha"]
+        except subprocess.CalledProcessError as exc:
+            # L-14（2026-12-21）：回退取 main 基线同样可能 401/限流/网络/
+            # main 不存在；此前裸抛 traceback，现给明确失败。
+            print("== 分支不存在且无法读取远端 main 基线（中止）：%s"
+                  % gh_error_text(exc))
+            return 1
         print("  [!] 远端分支不存在，以 main 为基线创建 %s" % branch)
     print("  HEAD=%s\n  远端=%s" % (head[:12], remote_head[:12]))
 # 远端 HEAD 只要是本地 HEAD 的**任意祖先**即可，不必是直接父提交。

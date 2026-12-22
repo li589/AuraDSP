@@ -89,6 +89,25 @@ void probe_isolate(auradsp_handle p, const char* comp, float probe_arg = 0.0f) {
         auradsp_set_param(p, "shelf.gain", &g, 4);
     } else if (!strcmp(comp, "comp")) {
         const int32_t one = 1;
+        /* probe_arg = 用户当前 comp.tfresolution（0..3）；不同 tf 的
+         * 结构延迟不同，不能总按出厂 tf=1 测。 */
+        const int32_t tf = (probe_arg >= 0.0f && probe_arg <= 3.0f)
+            ? (int32_t)(probe_arg + 0.5f) : 1;
+        auradsp_set_param(p, "comp.tfresolution", &tf, 4);
+        /* 探针必须让压缩器真的改变噪声能量，否则聚焦于阈值/比率的
+         * “能量不变”判定会把可测组件误报成 -3（tf=3 曾出现）。 */
+        const float probe_thr = -48.0f;
+        const float probe_ratio = 20.0f;
+        const float probe_mix = 1.0f;
+        auradsp_set_param(p, "comp.threshold", &probe_thr, 4);
+        auradsp_set_param(p, "comp.ratio", &probe_ratio, 4);
+        auradsp_set_param(p, "comp.mix", &probe_mix, 4);
+        for (int b = 1; b <= 7; ++b) {
+            char id[32];
+            snprintf(id, sizeof(id), "comp.gain%d", b);
+            const float probe_gain = -0.9f;
+            auradsp_set_param(p, id, &probe_gain, 4);
+        }
         auradsp_set_param(p, "comp.enable", &one, 4);
     } else if (!strcmp(comp, "bassmono")) {
         const int32_t one = 1; const float f = 120.0f;
