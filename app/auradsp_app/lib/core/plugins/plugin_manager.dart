@@ -61,6 +61,19 @@ bool _isAbsolutePath(String path) {
   return path.startsWith('/');
 }
 
+/// [path] 是否位于任一根目录内（词法判定，根缺失/未启用时也成立——
+/// RV22-APP-08 隐藏保留分类用，不作信任判定）。
+bool pluginPathUnderAnyRoot(String path, List<String> roots) {
+  for (final root in roots) {
+    if (root.isEmpty) continue;
+    if (PlatformProfile.pathKey(path) == PlatformProfile.pathKey(root)) {
+      return true;
+    }
+    if (_isInsideDir(root, path)) return true;
+  }
+  return false;
+}
+
 /// [target] 是否位于 [root] 内（按路径段比较；Windows 不区分大小写）。
 bool _isInsideDir(String root, String target) {
   String norm(String p) {
@@ -220,6 +233,21 @@ class PluginManager extends ChangeNotifier {
   int _selectedSlot = 0;
 
   List<String> _scanDirs = [];
+
+  /// RV22-APP-08：全部已知扫描根（含未启用）。缓存条目位于未启用/
+  /// 缺失根下时只隐藏不剔除——暂时禁用目录或外置盘未挂载不该把
+  /// 缓存条目落盘清掉，重新启用后免全量重扫。信任判定仍只认
+  /// [_scanDirs]（启用根）。
+  List<String> _knownScanDirs = [];
+
+  /// 未启用/缺失根下的缓存条目：不进 [_plugins] 展示，saveCache
+  /// 时与可见条目一并落盘保留。
+  List<PluginMetadata> _hiddenCacheEntries = [];
+
+  /// RV22-APP-08：插件列表代际。扫描启动/结果落地/改扫描目录/
+  /// loadCache 认领时推进；loadCache 完成时复验，被取代即作废，
+  /// 不得按旧 scanDirs 判定覆盖扫描结果。
+  int _pluginListGen = 0;
   bool _isScanning = false;
   String _filterFormat = 'all'; // 'all', 'vst3', 'clap', 'vst2'
   String _searchQuery = '';
@@ -519,8 +547,27 @@ class PluginManager extends ChangeNotifier {
   // 自定义扫描目录管理
   /// 同步「参与扫描」的目录（调用方已按 enabled 过滤；内置目录恒在其中）。
   void setScanDirs(List<String> dirs) {
-    _scanDirs = List.from(dirs);
+    if (!_sameStringList(_scanDirs, dirs)) {
+      _scanDirs = List.from(dirs);
+      _pluginListGen++; // RV22-APP-08：作废在途 loadCache 的旧判定
+    }
     notifyListeners();
+  }
+
+  /// 同步全部已知扫描根（含未启用，RV22-APP-08 隐藏保留分类用）。
+  void setKnownScanDirs(List<String> dirs) {
+    if (!_sameStringList(_knownScanDirs, dirs)) {
+      _knownScanDirs = List.from(dirs);
+      _pluginListGen++;
+    }
+  }
+
+  static bool _sameStringList(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   /// C2：分块扫描进度回执。扫描过程中被反复调用，UI 据此显示确定性进度；
@@ -534,6 +581,7 @@ class PluginManager extends ChangeNotifier {
 
   /// 启动扫描（支持快扫、深扫与多目录聚合）
   void scan({String dir = '', bool deep = false}) {
+    _pluginListGen++; // RV22-APP-08：扫描启动即作废在途 loadCache
     _isScanning = true;
     _scanDone = 0;
     _scanTotal = 0;

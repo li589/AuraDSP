@@ -787,7 +787,20 @@ extension AudioPipelineState on AppModel {
     return future;
   }
 
+  /// 测试 seam：按指定启动序号应用一份扫描（RV22-APP-07）。
+  @visibleForTesting
+  void applyDeviceScanForTesting(Map<String, dynamic> json,
+      {required int seq}) {
+    if (seq > _deviceScanSeq) _deviceScanSeq = seq;
+    _applyDeviceScan(json, seq: seq);
+  }
+
   Future<void> _refreshAudioDevicesImpl() async {
+    // RV22-APP-07：impl 期间同步置 inFlight，与监听应用/链路对账
+    // 刷新互斥（此前只置 future，三处互斥检查形同虚设）；启动时
+    // 领扫描序号，应用时只应用最新。
+    final seq = ++_deviceScanSeq;
+    _deviceRefreshInFlight = true;
     try {
       dbgLog('devices.refresh: start', sync: true);
       try {
@@ -815,7 +828,7 @@ extension AudioPipelineState on AppModel {
           final lastLine = lines.isNotEmpty ? lines.last.trim() : '';
           if (lastLine.isNotEmpty) {
             final json = jsonDecode(lastLine) as Map<String, dynamic>;
-            _applyDeviceScan(json);
+            _applyDeviceScan(json, seq: seq);
           } else {
             dbgLog('devices.refresh: empty stdout', sync: true);
           }
@@ -830,13 +843,24 @@ extension AudioPipelineState on AppModel {
         _notifyUi();
       }
     } finally {
+      _deviceRefreshInFlight = false;
       _lastDeviceRefreshAt = DateTime.now();
     }
   }
 
   /// 扫描结果应用（手动刷新与系统监听共用）：写默认身份/设备表/
   /// 签名，跑自激守卫与选择调和，最后统一通知 UI。
-  void _applyDeviceScan(Map<String, dynamic> json) {
+  void _applyDeviceScan(Map<String, dynamic> json, {int? seq}) {
+    // RV22-APP-07：只应用最新启动的扫描。seq 缺省取扫描自带序号
+    // （监听探针启动时写入），再缺省视为当前最新（兼容旧调用）。
+    final effectiveSeq =
+        seq ?? (json['_scanSeq'] as num?)?.toInt() ?? _deviceScanSeq;
+    if (effectiveSeq < _deviceScanAppliedSeq) {
+      dbgLog('devices.refresh: drop stale scan seq=$effectiveSeq '
+          'applied=$_deviceScanAppliedSeq');
+      return;
+    }
+    _deviceScanAppliedSeq = effectiveSeq;
     deviceScanDone = true; // S4：一轮设备枚举已落地
     _displayGen++; // S3：设备表/格式变更 → 显示合成可覆盖
     // 第七轮 S2 地基：默认端点身份（此前被解析层丢弃）。
@@ -1007,6 +1031,9 @@ extension AudioPipelineState on AppModel {
   /// 监听探针：一轮 apo_inspect 扫描 + 解析（任何失败 = null，
   /// 监听模块据连续失败→恢复判音频服务重启）。
   Future<Map<String, dynamic>?> _probeDeviceScan() async {
+    // RV22-APP-07：探针启动即领序号并随扫描携带，应用侧据此判
+    // 新旧（探针在飞时手动刷新先完成，旧探针结果自动作废）。
+    final seq = ++_deviceScanSeq;
     try {
       final exePath = _findApoInspectExe();
       if (exePath == null) return null;
@@ -1016,7 +1043,9 @@ extension AudioPipelineState on AppModel {
       if (stdout.isEmpty) return null;
       final lastLine = stdout.split('\n').last.trim();
       if (lastLine.isEmpty) return null;
-      return jsonDecode(lastLine) as Map<String, dynamic>;
+      final json = jsonDecode(lastLine) as Map<String, dynamic>;
+      json['_scanSeq'] = seq;
+      return json;
     } catch (e, st) {
       swallow(e, st);
       return null;
@@ -1085,7 +1114,9 @@ extension AudioPipelineState on AppModel {
     } catch (err, st) {
       swallow(err, st);
     }
-    if (_deviceRefreshInFlight) return;
+    // RV22-APP-07：手动刷新在飞时监听扫描不并发应用（序号守卫
+    // 另行保证其后到达的旧扫描不覆盖手动结果）。
+    if (_deviceRefreshInFlight || _deviceRefreshFuture != null) return;
     _deviceRefreshInFlight = true;
     try {
       _applyDeviceScan(json);
@@ -1101,7 +1132,7 @@ extension AudioPipelineState on AppModel {
   void _onSysMonTick(Map<String, dynamic> scan) {
     if (_disposed) return;
     if (_reconcileAbsentSince.isEmpty) return;
-    if (_deviceRefreshInFlight) return;
+    if (_deviceRefreshInFlight || _deviceRefreshFuture != null) return;
     _deviceRefreshInFlight = true;
     try {
       _applyDeviceScan(scan);
@@ -1117,7 +1148,7 @@ extension AudioPipelineState on AppModel {
   /// 则合并跳过，避免对账高频调用打爆 apo_inspect 子进程。
   void _requestDeviceRefreshAfterChain() {
     if (_testing || !PlatformProfile.supportsBridges) return;
-    if (_deviceRefreshInFlight) return;
+    if (_deviceRefreshInFlight || _deviceRefreshFuture != null) return;
     final last = _lastDeviceRefreshAt;
     if (last != null &&
         DateTime.now().difference(last) <

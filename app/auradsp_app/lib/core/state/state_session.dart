@@ -97,6 +97,10 @@ extension StateSession on AppModel {
   }
 
   void _syncPluginScanDirs() {
+    // RV22-APP-08：已知根（含未启用）先同步，缓存隐藏保留分类用。
+    pluginManager.setKnownScanDirs(
+      config.pluginScanDirs.map((e) => e.path).toList(growable: false),
+    );
     pluginManager.setScanDirs(
       config.pluginScanDirs
           .where((e) => e.enabled)

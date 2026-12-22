@@ -873,6 +873,14 @@ class AppModel extends ChangeNotifier {
   bool _deviceRefreshInFlight = false;
   Future<void>? _deviceRefreshFuture;
   DateTime? _lastDeviceRefreshAt;
+
+  /// RV22-APP-07：设备扫描启动序号。手动刷新与监听探针启动时各
+  /// 领一个序号，应用时只接受序号不小于已应用序号的扫描——先启
+  /// 动后完成的旧扫描不得覆盖新结果。[_deviceScanSeq] 为最近
+  /// 启动序号，[_deviceScanAppliedSeq] 为最近已应用序号（同序号
+  /// 复 apply 供 sysmon tick 调和复核）。
+  int _deviceScanSeq = 0;
+  int _deviceScanAppliedSeq = 0;
   // 调和缺席起始时刻（键 in/out/vaio）：持续缺席满 20 秒才
   // 修复，见 state_audio_modes.dart 的 reconcileDeviceSelections。
   final Map<String, DateTime> _reconcileAbsentSince = {};

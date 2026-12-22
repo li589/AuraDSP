@@ -28,6 +28,10 @@ extension PluginManagerEvents on PluginManager {
     }
     _lastScanCount = count;
     _parsePluginsJson(rawJson);
+    // RV22-APP-08：启用根已被本轮扫描 supersede，其下隐藏条目
+    // （旧缓存）不得在 saveCache 里残留复活。
+    _hiddenCacheEntries.removeWhere(
+        (e) => pluginPathUnderAnyRoot(e.path, _scanDirs));
     saveCache();
     _notify();
   }
@@ -270,6 +274,7 @@ extension PluginManagerEvents on PluginManager {
         return;
       }
 
+      _pluginListGen++; // RV22-APP-08：扫描结果落地，作废在途 loadCache
       _plugins = list.whereType<Map>().map((m) {
         final meta = PluginMetadata.fromJson(Map<String, dynamic>.from(m));
         // 厂商表覆盖（预设数据查表，引擎不再硬编码厂商名）：命中即覆盖。
