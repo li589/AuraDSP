@@ -146,9 +146,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get setDefaultEndpoint => '默认音频端点 (Default Render)';
-
-  @override
   String get setNoEndpoint => '无可用音频端点';
 
   @override
@@ -156,18 +153,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get setProcessing => '处理中...';
-
-  @override
-  String get setApoRegistered => '已向目标设备注册 System APO 钩子并完成服务同步';
-
-  @override
-  String get setApoAttachFailed => 'APO 附加未完成';
-
-  @override
-  String get setApoUnregistered => '已安全卸载 APO 钩子并精确还原原始系统/厂商驱动';
-
-  @override
-  String get setApoUnregisterFailed => 'APO 卸载未完成';
 
   @override
   String get setCompositeSlot => '复合插槽';
@@ -219,14 +204,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String setDriverOffline(String name) {
     return '$name [未检测到/离线]';
   }
-
-  @override
-  String setVaioReady(String track) {
-    return 'auravaio kmdf $track 驱动已就绪（sysvad）';
-  }
-
-  @override
-  String get setVaioMissing => '未检测到 AuraVAIO 虚拟声卡驱动';
 
   @override
   String get setVaioGuardPaused => '上次没正常退出，VAIO 桥的自动启动先暂停了（防崩溃保护）';
@@ -398,9 +375,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compModeCrossover => '分频';
 
   @override
-  String get compGlobalGroup => '全局';
-
-  @override
   String get compAdvanced => '高级';
 
   @override
@@ -408,9 +382,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compChannelRoutingCard => '声道路由';
-
-  @override
-  String get compChannelMode => '路由模式';
 
   @override
   String get compChannelModeChannel => '逐声道';
@@ -429,27 +400,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHintScHpf => '仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。';
 
   @override
-  String get compQuickHintMultiband =>
-      '分频模式：每段独立设置阈值、比率、起效时间与释放时间；软拐点、干湿比与输出仍为全局。';
-
-  @override
   String compMultibandSummary(int n) {
     return '多段 · $n 段参与';
   }
-
-  @override
-  String get compMultibandCardHint => '分频模式下请在高级区的频段组卡中调整每段参数。';
 
   @override
   String get compMultiband => '真多段压缩';
 
   @override
   String get compMultibandUnsupported => 'Android 系统音效暂不支持真多段；请在桌面/Windows 使用。';
-
-  @override
-  String compBandLabel(int n) {
-    return '频段 $n';
-  }
 
   @override
   String get compBandEnable => '启用';
@@ -459,9 +418,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compBandMute => '静音';
-
-  @override
-  String get compBandWeightIgnored => '多段模式使用每段独立参数；单段频谱权重图已隐藏。';
 
   @override
   String get compMix => '干湿比';
@@ -478,11 +434,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '这一段压缩比率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；主卡摘要按该段权重折算。';
 
   @override
-  String compRatioEffective(String effective, String ratio, String weight) {
-    return '有效比率 $effective:1（全局 $ratio:1 × 7 段平均权重 $weight；负权重压缩、正权重扩展）';
-  }
-
-  @override
   String get compHintRelease => '压缩后的恢复速度。越短越敏捷、瞬态更突出；越长越平滑通透。';
 
   @override
@@ -492,47 +443,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHintTiming => '算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。';
 
   @override
-  String get compBandsTitle => '分频段动态压限微调 (7 Bands)';
-
-  @override
-  String get compHintBands =>
-      '7 段可分别设置分频中心与压限/扩展权重；权重乘以全局 threshold/ratio 的压缩量（负值压缩、正值扩展），不另设每段阈值。';
-
-  @override
   String get compBandsFlatWarning => '频带压限权重全为 0：压限器不会产生任何增益衰减。';
 
   @override
   String get compBandsRestoreDefault => '恢复默认频带';
-
-  @override
-  String get bandSub => '极低频';
-
-  @override
-  String get bandLow => '低频';
-
-  @override
-  String get bandLowMid => '中低频';
-
-  @override
-  String get bandMid => '中频';
-
-  @override
-  String get bandHighMid => '中高频';
-
-  @override
-  String get bandHigh => '高频';
-
-  @override
-  String get bandUltra => '超高频';
-
-  @override
-  String get compBandFreq => '分频中心频率';
-
-  @override
-  String get compBandAmount => '压限 / 扩展数值';
-
-  @override
-  String get compHintBandAmount => '负值为动态压缩压制，正值为动态扩展。默认 -0.35。';
 
   @override
   String get eelUnclosedString => '字符串未闭合（跨行）';
@@ -572,12 +486,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ioRefreshDevice => '刷新设备';
-
-  @override
-  String get ioLoopbackDesc => '默认内录/环回模式：实时采集系统主回放端点音频';
-
-  @override
-  String get ioExclusiveDesc => '针对指定硬件/虚拟端口进行低延迟 WASAPI 独占/共享采集';
 
   @override
   String get ioInputLabel => '输入';
@@ -794,14 +702,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get inputReset100 => '重置 100%';
-
-  @override
-  String inputFinal(String desc) {
-    return '最终: $desc';
-  }
-
-  @override
   String get inputResetHint => '双击或点击恢复 100%';
 
   @override
@@ -922,15 +822,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tubeHintTrim => '电子管染色后的手动电平微调，只作用于湿信号（干声不动）。切换音色风格导致响度变化时用它找平。';
 
   @override
-  String get tubeTriode => 'TRIODE (偶次谐波)';
-
-  @override
-  String get tubePentode => 'PENTODE (奇次谐波)';
-
-  @override
-  String get tubeTape => 'TAPE (磁带温润)';
-
-  @override
   String get noAvailableDevice => '无可用设备';
 
   @override
@@ -1000,11 +891,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bassMonoPairs => '声道选择';
 
   @override
-  String bassMonoPairCount(int count) {
-    return '已选 $count 对';
-  }
-
-  @override
   String get bassMonoPairFront => '前置';
 
   @override
@@ -1015,12 +901,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bassMonoPairBack => '后环绕';
-
-  @override
-  String get bassMonoPairAll => '全部';
-
-  @override
-  String get bassMonoPairFrontOnly => '仅前置';
 
   @override
   String get bassMonoPairUnavailable => '当前输出无此声道对';
@@ -1035,9 +915,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bassMonoMergeGlobal => '全部合并';
 
   @override
-  String get bassMonoMergeSinglePairHint => '仅选中一对时两种方式等价';
-
-  @override
   String get bassMonoNoneSelected => '未选择声道对 · 当前不处理';
 
   @override
@@ -1047,9 +924,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bassMonoLfeWarning => 'C/LFE 取平均会削弱中置与超低音的分离，通常不建议';
-
-  @override
-  String get bassMonoStereoPathHint => '立体声/矩阵/双耳路径：仅作用 L/R';
 
   @override
   String get retryNow => '重试';
@@ -1236,13 +1110,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get language => '语言';
 
   @override
-  String get about => '关于';
-
-  @override
-  String get aboutBody =>
-      'AuraDSP Engines + AuraDSP UI。DSP 核心基于 libjamesdsp（源码整合，GPL 系许可）。';
-
-  @override
   String get spectrum => '实时频谱';
 
   @override
@@ -1273,19 +1140,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reverbPreset7 => '板式混响';
 
   @override
-  String get srcTone => '测试音 440Hz';
-
-  @override
   String get srcPink => '粉噪';
 
   @override
-  String get srcFile => '打开 WAV 文件';
-
-  @override
   String get srcStop => '停止';
-
-  @override
-  String get testSrcTitle => '测试音频源';
 
   @override
   String get testWaveTitle => '波形生成';
@@ -1336,15 +1194,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get testAndroidDirectHint =>
       '直通试听：用系统播放器直接放，不经过效果链。Root 经典 / 系统全局模式下仍会被系统效果处理；普通独占会把媒体音量压到 0，听不到是正常的。';
-
-  @override
-  String get srcMp3 => '打开 MP3 文件';
-
-  @override
-  String get bypassOn => '旁路 ON（A/B）';
-
-  @override
-  String get bypassOff => '旁路 OFF';
 
   @override
   String get engineFailed => '引擎初始化失败';
@@ -1455,9 +1304,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tooltipOutputAsioClient => 'ASIO Client：把声音送到外置的专业 ASIO 声卡，延迟很低';
 
   @override
-  String get driverLayerTitle => '驱动信息与控制';
-
-  @override
   String get osVersionLabel => '操作系统';
 
   @override
@@ -1561,9 +1407,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get engineEffectiveTitle => '实际生效值';
 
   @override
-  String get engineEffectiveHint => '引擎回读的实际生效值，与设置不一致时以此为准。';
-
-  @override
   String get effEngineLocal => '本机引擎';
 
   @override
@@ -1579,19 +1422,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get effModeDiscrete => '离散逐声道';
 
   @override
-  String get effFillLabel => '声道填充';
-
-  @override
   String get effOn => '开';
 
   @override
   String get effOff => '关';
-
-  @override
-  String get effNotRunning => '未运行';
-
-  @override
-  String get effNoBridge => '无桥引擎运行';
 
   @override
   String get effApplied => '已应用参数';
@@ -1604,9 +1438,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get asioDawConnected => '活跃连接中';
-
-  @override
-  String get asioDawIdle => '空闲（等待 DAW 接入）';
 
   @override
   String get asioStatusCheck => '检测';
@@ -1624,9 +1455,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get monitorMirroring => '本地监听';
-
-  @override
-  String get audioDevice => '设备';
 
   @override
   String get ioConfigTitle => '输入与输出';
@@ -1713,9 +1541,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get linuxSinkChannelsUnknown => '未读取到';
-
-  @override
-  String get linuxSinkChannelsDetail => '系统当前为该输出设备提供的最大声道数';
 
   @override
   String get linuxSinkChannelsStereoHint =>
@@ -2014,9 +1839,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerLyricsCalibrate => '校准到这一行';
 
   @override
-  String get visualizerResetPeakTip => '重置峰值保持';
-
-  @override
   String get visualizerDisplayRestoreTip => '还原：标准页面布局';
 
   @override
@@ -2168,9 +1990,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get visualizerStyleHarmonicWarp => '极坐标谐波';
 
   @override
-  String get visualizerStyleMilkdrop => 'MilkDrop（模拟）';
-
-  @override
   String get visualizerStyleFluid => '流体动力学';
 
   @override
@@ -2181,9 +2000,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get visualizerStyleProjectM => 'MilkDrop (projectM)';
-
-  @override
-  String get visualizerMilkdropSection => 'MilkDrop 脚本预设 (.milk)';
 
   @override
   String get visualizerPickMilkdropFile => '打开预设';
@@ -2205,15 +2021,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get visualizerCategoryMilkdrop => 'MilkDrop 预设';
-
-  @override
-  String get visualizerEngineNativeActive => 'libprojectM 硬件加速已就绪';
-
-  @override
-  String get visualizerEngineFallbackActive => '内置着色器拓扑模拟';
-
-  @override
-  String get visualizerDrawerSectionStyle => '视效模式与预设';
 
   @override
   String get visualizerMilkdropPresetEmpty => '点击下方按钮导入 .milk 预设脚本或预设包文件夹';
@@ -2241,12 +2048,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get themeSwitchTip => '切换配色方案';
-
-  @override
-  String get heroHintProcessing => '音频正流经效果链，改动即时生效';
-
-  @override
-  String get heroHintIdle => '从下方选择音源开始处理';
 
   @override
   String get stereoWidenHint => '扩展度已做安全上限保护：过高比例会剥离中置人声（类卡拉OK效应），导致声像空洞';
@@ -2300,23 +2101,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpCompileSlow => '偏慢，连击应用可能卡音频';
-
-  @override
-  String lpSkipped(int n) {
-    return '$n 个超限或损坏的文件已跳过';
-  }
-
-  @override
-  String get lpDeleteTitle => '删除脚本';
-
-  @override
-  String get lpDeleteBody => '确定删除该脚本文件吗？不可撤销。';
-
-  @override
-  String get lpDeleteAction => '删除';
-
-  @override
-  String get lpRenameTitle => '重命名脚本';
 
   @override
   String get lpCompiledIdle => '点击顶栏应用生效';
@@ -2437,9 +2221,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get convClear => '清除 IR';
 
   @override
-  String get ddcClear => '清除滤波器';
-
-  @override
   String get ddcClearVdc => '清除 VDC';
 
   @override
@@ -2461,10 +2242,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get presetTitle => '预设';
 
   @override
-  String get presetHint =>
-      '保存/载入引擎全量参数快照（配置目录下 presets/）；T2 效果在音乐档下会被守卫拒绝（诚实提示）';
-
-  @override
   String get presetSave => '保存当前';
 
   @override
@@ -2472,9 +2249,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get presetSaveFail => '保存失败（名称非法或磁盘不可写）';
-
-  @override
-  String get presetDirtyBadge => '自定义（未保存）';
 
   @override
   String get presetDeleted => '预设已删除';
@@ -2499,9 +2273,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ddcNoFile => '未加载校正文件（.vdc：耳机/扬声器空间校正系数，兼容蝰蛇音效 DDC）';
-
-  @override
-  String get ddcLoaded => '已加载';
 
   @override
   String get advanced => '高级';
@@ -2541,12 +2312,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get eqBypass => '旁路对比';
-
-  @override
-  String get eqResetShort => '复位';
-
-  @override
-  String get eqBypassShort => '旁路';
 
   @override
   String get eqPresetLabel => '预设';
@@ -2669,16 +2434,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sysTitle => '系统';
 
   @override
-  String get sysHint => '修改后立即生效';
-
-  @override
   String get sysTray => '关闭时隐藏到托盘';
-
-  @override
-  String get sysTrayHint => '音频继续播放；退出请用托盘菜单';
-
-  @override
-  String get sysTrayHintOff => '点关闭按钮直接退出应用';
 
   @override
   String get sysAutostart => '开机自启';
@@ -2688,9 +2444,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get trayQuit => '退出';
-
-  @override
-  String get sysAutostartHint => '登录后自动启动，驻留在系统托盘';
 
   @override
   String get sysAutostartFailed => '开机自启设置失败';
@@ -3014,9 +2767,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spatialMotionOrbit => '3D 环绕';
 
   @override
-  String get spatialMotionNoneInfo => '声像固定正前方，不随头部或时间变化。';
-
-  @override
   String get spatialMotionSpeed => '旋转速度';
 
   @override
@@ -3062,9 +2812,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spatialHeadRoll => '头部侧倾';
-
-  @override
-  String get spatialHeadRollInfo => '头部侧倾角；近似为双耳增益倾斜，OpenTrack 6DoF 数据会覆盖。';
 
   @override
   String get spatialHeadPortInvalid => '端口须为 1–65535 的整数';
@@ -3350,13 +3097,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chainOrderTitle => '处理顺序';
 
   @override
-  String get chainOrderHint =>
-      '拖拽调整信号处理先后（自上而下）；改动后点\"应用\"。支持独立旁路/启用单节点；右侧显示每节点实时双声道电平。';
-
-  @override
-  String get chainOrderMcHint => '离散多声道模式下处理顺序由引擎固定，当前仅支持节点旁路/启用；右侧显示实时电平。';
-
-  @override
   String get chainReset => '恢复默认';
 
   @override
@@ -3430,21 +3170,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get inputMeterOut => '输出';
-
-  @override
-  String get chainStagePreDsp => 'DSP 前置';
-
-  @override
-  String get chainStagePreVendor => 'DSP 主音效链前置';
-
-  @override
-  String get chainStagePostVendor => 'DSP 主音效链后置';
-
-  @override
-  String get chainStagePostReverb => '混响后置';
-
-  @override
-  String get chainStagePostLimiter => '限幅后置';
 
   @override
   String chainSlotActive(int n, String name, String fmt) {
@@ -3808,15 +3533,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpFileImportFailed => '脚本导入失败：文件无法读取或不是有效文本';
 
   @override
-  String get gateStateOpen => '开启';
-
-  @override
-  String get gateStateHold => '保持';
-
-  @override
-  String get gateStateClosed => '关闭';
-
-  @override
   String get chainVstTitle => '第三方插件挂载顺序';
 
   @override
@@ -3827,13 +3543,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHint => '平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。';
-
-  @override
-  String get compExpert => 'Expert / 引擎分析';
-
-  @override
-  String get compQuickHint =>
-      '阈值决定从哪里开始压缩，比率决定压缩强度，Attack/Release 分别决定压缩起效与恢复速度。';
 
   @override
   String get compGranularity => '分析颗粒度';
@@ -3894,28 +3603,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compTfresZeroLatency => '零延迟 (全采样率)';
-
-  @override
-  String get compMultibandFineTune => '频带权重（频谱压缩）';
-
-  @override
-  String compBandEffectiveRange(
-    String minRatio,
-    String maxRatio,
-    String ratio,
-  ) {
-    return '每段有效比率 $minRatio:1 – $maxRatio:1（全局 $ratio:1 × 各段权重）';
-  }
-
-  @override
-  String get compFreeFrequency => '频率自由调节';
-
-  @override
-  String get compResetFrequencies => '重置频率';
-
-  @override
-  String get compTransferIllustrative =>
-      '传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平';
 
   @override
   String get compModePairBadge => '成对模式';
@@ -4063,12 +3750,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get arbmagPrompt => '请输入或选择 AutoEq / GraphicEQ 曲线文件路径：';
-
-  @override
-  String get testAudioWavPrompt => '请输入或选择测试音频 (WAV) 文件路径：';
-
-  @override
-  String get testAudioMp3Prompt => '请输入或选择 MP3 音频文件路径：';
 
   @override
   String get testAudioAnyPrompt => '请输入或选择测试音频 (WAV/MP3) 文件路径：';
@@ -4278,12 +3959,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpLibDialogTitle => 'EEL2 脚本库';
 
   @override
-  String get lpLibOpenInExplorer => '在文件管理器中浏览';
-
-  @override
-  String get lpLibDirInvalid => '目录不存在或已失效';
-
-  @override
   String get lpLibSaveCurrent => '保存当前';
 
   @override
@@ -4324,9 +3999,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpLibSystemInitial => '<系统初始>';
-
-  @override
-  String get lpLibDirs => '脚本目录';
 
   @override
   String get lpLibScriptList => '脚本列表';
@@ -4471,21 +4143,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ambientHint => '主页与可视化页背景随音乐起伏的光晕；关闭后完全停绘，可省 GPU';
 
   @override
-  String get apoEndpointSelectedTag => '选中';
-
-  @override
-  String apoChannelsActual(String mode, String fill) {
-    return '引擎实际生效：$mode · $fill';
-  }
-
-  @override
   String get apoChannelsGlobal => 'APO 模式下，所有已附加的设备都用这份声道设置。';
-
-  @override
-  String get apoFillFill => '铺满';
-
-  @override
-  String get apoFillGated => '门控';
 
   @override
   String get asioChainDisabledNotice => 'ASIO 已停用（处理暂停，现在是静音）';
@@ -4498,33 +4156,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get asioSinkDefaultTag => '系统默认';
-
-  @override
-  String get milkdropLibraryTitle => 'MilkDrop 预设库';
-
-  @override
-  String get milkdropAddDirectory => '添加目录';
-
-  @override
-  String get milkdropClose => '关闭';
-
-  @override
-  String get milkdropEmptyLibrary => '未找到可用的预设目录';
-
-  @override
-  String get milkdropBuiltinRoot => '内置';
-
-  @override
-  String get milkdropFolderColumn => '文件夹';
-
-  @override
-  String get milkdropEmptyColumn => '空';
-
-  @override
-  String get milkdropPresetLibrary => '预设库';
-
-  @override
-  String get milkdropAddPresetDirectory => '添加 MilkDrop 预设目录';
 
   @override
   String get androidModeRoot => 'Root';
@@ -4656,10 +4287,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get androidSessionBlocked => '该应用禁止捕获';
 
   @override
-  String get androidRootPendingHint =>
-      'Root 模式需要系统效果模块：请先安装 AuraDSP Engine（Magisk / KSU）模块。';
-
-  @override
   String get androidCaptureLabel => '捕获与接入';
 
   @override
@@ -4696,9 +4323,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libShellSectionDir => '目录';
 
   @override
-  String get libShellSectionItems => '列表';
-
-  @override
   String get libShellImportDir => '导入目录';
 
   @override
@@ -4729,9 +4353,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libShellBuiltinTag => '内置';
 
   @override
-  String get libShellUserTag => '用户';
-
-  @override
   String get libShellSourceBuiltin => '内置';
 
   @override
@@ -4744,12 +4365,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get libShellAddDirTitle => '导入目录';
-
-  @override
-  String get libResKindDdc => 'VDC 滤波器';
-
-  @override
-  String get libResKindIr => '脉冲响应 (IR)';
 
   @override
   String get libResKindGeneric => '资源库';
@@ -5216,11 +4831,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get noticePluginFaultLoadFailed => '插件加载失败';
 
   @override
-  String noticeAudioEndpointFallback(String suffix) {
-    return '音频端点 ($suffix)';
-  }
-
-  @override
   String get noticeDdcLoaded => '已加载校准文件';
 
   @override
@@ -5466,11 +5076,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shellFlowExpand => '显示全景';
 
   @override
-  String shellFlowReset(int count) {
-    return '$count% 复位';
-  }
-
-  @override
   String get shellFlowResetLabel => '复位';
 
   @override
@@ -5615,9 +5220,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fxSystemFxBlocked => '系统音效模式下这个效果不可用，设置都留着';
 
   @override
-  String get fxCompWeight => '权重';
-
-  @override
   String get fxEqInterpFirOnly => '仅 FIR 模式可用';
 
   @override
@@ -5716,9 +5318,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get setUxPathCopied => '路径已复制';
 
   @override
-  String get setUxCopyPath => '复制路径';
-
-  @override
   String get setUxDiagFmtResyncs => '格式重同步次数';
 
   @override
@@ -5749,9 +5348,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get setUxModeUnavailableModule => '此模式需要先安装配套模块。';
-
-  @override
-  String get setUxModeUnavailableShizuku => '此模式需要 Shizuku 正在运行并授权。';
 
   @override
   String get eqGain => '增益';
