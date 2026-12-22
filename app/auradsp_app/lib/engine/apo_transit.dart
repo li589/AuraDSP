@@ -73,14 +73,17 @@ abstract final class ApoTransit {
         '${Platform.pathSeparator}apo-assets';
   }
 
-  static bool isTransitPath(String path) {
+  static bool isTransitPath(String path, {String? rootOverride}) {
     final norm = path.replaceAll('/', r'\').toLowerCase();
     // A ".." segment would resolve outside the root while passing
     // the prefix test; the host fence canonicalizes, this side
     // rejects outright so such a path is re-copied, not trusted.
     if (norm.split(r'\').contains('..')) return false;
-    final r = root.replaceAll('/', r'\').toLowerCase();
-    return norm == r || norm.startsWith('$r\\');
+    final r = (rootOverride ?? root).replaceAll('/', r'\').toLowerCase();
+    if (norm != r && !norm.startsWith('$r\\')) return false;
+    // 词法命中不等于可用：副本被删/被换成目录或链接时不得继续发布悬空路径。
+    return FileSystemEntity.typeSync(path, followLinks: false) ==
+        FileSystemEntityType.file;
   }
 
   /// 文件效果（IR/DDC）中转源大小硬上限。中转发生在音频 isolate 的
@@ -476,7 +479,13 @@ abstract final class ApoTransit {
         dbgLog('apo transit: refused destination outside root: $dest');
         return null;
       }
-      if (_copied.contains(dest)) return dest;
+      if (_copied.contains(dest)) {
+        if (FileSystemEntity.typeSync(dest, followLinks: false) ==
+            FileSystemEntityType.file) {
+          return dest;
+        }
+        _copied.remove(dest);
+      }
       final df = File(dest);
       final temp = File(_uniqueSiblingPath(dest));
       try {
@@ -603,7 +612,13 @@ abstract final class ApoTransit {
           errorMessage: 'transit destination escapes root',
         );
       }
-      if (_copied.contains(dest)) return ApoFileTransitResult(path: dest);
+      if (_copied.contains(dest)) {
+        if (FileSystemEntity.typeSync(dest, followLinks: false) ==
+            FileSystemEntityType.file) {
+          return ApoFileTransitResult(path: dest);
+        }
+        _copied.remove(dest);
+      }
       final df = File(dest);
       final temp = File(_uniqueSiblingPath(dest));
       try {

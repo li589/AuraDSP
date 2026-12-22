@@ -888,5 +888,42 @@ void main() {
       expect(File(result.path!).readAsBytesSync(), [1, 2, 3, 4]);
       expect(payload.existsSync(), isTrue);
     });
+
+    test('isTransitPath 验存在/普通文件；已复制目标被删后重新落盘', () {
+      final root = Directory.systemTemp.createTempSync('auradsp_transit_recopy_');
+      addTearDown(() {
+        try {
+          root.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final stale = File('${root.path}/already.wav')
+        ..writeAsBytesSync([1]);
+      expect(
+        ApoTransit.isTransitPath(stale.path, rootOverride: root.path),
+        isTrue,
+      );
+      stale.deleteSync();
+      expect(
+        ApoTransit.isTransitPath(stale.path, rootOverride: root.path),
+        isFalse,
+        reason: '悬空的中转路径不得被当成有效已中转文件',
+      );
+
+      final source = File('${root.path}/source.wav')
+        ..writeAsBytesSync([1, 2, 3]);
+      final first = ApoTransit.transitFileEffect(
+        source.path,
+        rootOverride: '${root.path}/transit',
+      );
+      expect(first.path, isNotNull);
+      File(first.path!).deleteSync();
+      final second = ApoTransit.transitFileEffect(
+        source.path,
+        rootOverride: '${root.path}/transit',
+      );
+      expect(second.path, first.path);
+      expect(File(second.path!).existsSync(), isTrue,
+          reason: '缓存命中但目标已删时必须重写，不得返回悬空路径');
+    });
   });
 }
