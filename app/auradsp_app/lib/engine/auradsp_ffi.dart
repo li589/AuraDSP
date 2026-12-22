@@ -518,6 +518,19 @@ final class AuraDspLib {
                       Int32)>>('auradsp_process')
           .asFunction();
 
+  /// [ENG-03 2026-12-22] 流边界：清粘滞重新判定路由。旧引擎无此
+  /// 导出时为 null，调用侧跳过（退化为粘滞不清的旧行为）。
+  late final int Function(Pointer<Void>)? streamBoundary = () {
+    try {
+      return dylib
+          .lookup<NativeFunction<Int32 Function(Pointer<Void>)>>(
+              'auradsp_stream_boundary')
+          .asFunction<int Function(Pointer<Void>)>();
+    } catch (_) {
+      return null;
+    }
+  }();
+
   /// Phase 2：用户 HRIR 上传/清除/查询（控制线程）。
   late final int Function(Pointer<Void>, Pointer<Float>, Pointer<Float>,
               Pointer<Float>, int, int, int)

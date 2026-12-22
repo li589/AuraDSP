@@ -1080,6 +1080,11 @@ double spat_motion_phase = 0.0;   /* 3D 环绕相位（度） */
     /* 粘滞判定翻转后请求控制侧重配（混响路径归属、comp 表消费路径率、
      * 延迟），由 drain_latch_reconfigure 在控制安全入口消费。 */
     std::atomic<int32_t> latch_reconfig_req{0};
+    /* [ENG-03 2026-12-22] 流边界请求：控制线程 auradsp_stream_boundary
+     * 置位，RT 块首 exchange 消费——清粘滞与 upmix_hold 并置
+     * latch_reconfig_req 让 drain 收敛 reverb/延迟。同几何内容切换
+     * （切歌/切源）后重新判定路由，不清逐声道 DSP 状态。 */
+    std::atomic<int32_t> stream_boundary_req{0};
     /* [channels.upmix_fill] 源活动保持窗（帧，RT 独占；0=该声道不填充）。
      * 严格零判定 + ~250ms 保持，避免乐句间隙/静音段来回跳变。 */
     int upmix_hold[kMxMaxChannels] = {};

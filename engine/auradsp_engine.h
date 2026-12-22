@@ -221,6 +221,16 @@ void           auradsp_destroy(auradsp_handle h);
 /* ---- RT 音频（仅音频线程；stereo 或多声道交织，按 channels.count 解释） ---- */
 void auradsp_process(auradsp_handle h, const float* in, float* out, int frames);
 
+/* [ENG-03 2026-12-22] 新流开始（切歌/切源/切设备/切模式）：清流级
+ * 粘滞判定与源活动保持窗，下一音频块重新判定矩阵/离散路由，恢复
+ * 立体声内容的矩阵上混。控制线程调用（与 set_param 同级，可与
+ * process 并发）；RT 块首消费请求位后生效，不阻塞、不分配。
+ * 禁止在 RT 线程内调用；destroy 并发同 set_param 口径（调用方
+ * 保证 handle 存活）。不清逐声道 DSP 状态（同几何内容切换，
+ * 清状态会造成可闻断续）。返回 AURADSP_OK / AURADSP_E_PARAM。
+ * 附加导出：auradsp_abi() 不变，旧宿主可不解析本符号。 */
+auradsp_status auradsp_stream_boundary(auradsp_handle h);
+
 /* ---- 用户 HRIR 导入（Phase 2；控制线程）----
  * dirs: count×2 [az_deg,elev_deg]；left/right: count×taps 单声道 IR。
  * 要求 1≤count≤32、8≤taps≤128、8k≤sample_rate≤192k；引擎在音频块边界

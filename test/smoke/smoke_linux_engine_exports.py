@@ -2,7 +2,7 @@
 """smoke_linux_engine_exports — Linux 引擎导出集门禁（S4 后补强，2026-11-01）。
 
 方案 §5.2 验收口径：Linux 产出 libauradsp_engine.so 的动态导出集必须
-与 engine/auradsp_engine.def 的 69 符号**恒等**，且无内部符号泄漏。
+与 engine/auradsp_engine.def 的 71 符号**恒等**，且无内部符号泄漏。
 S2 起靠人工 nm 核查，本门禁把它固化：纯 Python 解析 ELF64 .dynsym
 （不依赖 nm/readelf 是否安装），取 DEFINED + GLOBAL/WEAK 的符号名集
 与 .def 导出集逐一比对（双向差集都判 FAIL）。
@@ -103,7 +103,9 @@ def main():
     # （PLUG-ISO-1 编辑器隔离名单下发）。
     # 2026-12-17：66 → 69，Phase 2 用户 HRIR 导入新增
     # auradsp_hrtf_load / auradsp_hrtf_clear / auradsp_hrtf_info。
-    check(len(expected) == 69, f".def 导出集为 69 符号（实际 {len(expected)}）")
+    # 2026-12-22：ENG-03 新增 auradsp_stream_boundary，实数 70 → 71
+    # （此前钉值 69 与 .def 实数 70 已不一致，本次按实数订正）。
+    check(len(expected) == 71, f".def 导出集为 71 符号（实际 {len(expected)}）")
     missing = sorted(expected - actual)
     leaked = sorted(actual - expected)
     check(not missing, f".so 缺失导出：{missing if missing else '无'}")

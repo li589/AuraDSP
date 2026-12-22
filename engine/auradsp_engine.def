@@ -3,6 +3,7 @@ EXPORTS
     auradsp_create
     auradsp_destroy
     auradsp_process
+    auradsp_stream_boundary
     auradsp_hrtf_load
     auradsp_hrtf_clear
     auradsp_hrtf_info

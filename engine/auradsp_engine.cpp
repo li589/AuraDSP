@@ -484,6 +484,16 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
     if (auradsp_detail::claim_geometry_reset(h->reset_req, active.generation))
         reset_channel_state_rt(h);
 
+    /* [ENG-03 2026-12-22] 流边界请求块首消费（几何代号消费同位）：
+     * 清粘滞与 upmix_hold，本块即按新流内容重新判定路由；置
+     * latch_reconfig_req 让控制入口 drain 收敛 reverb 归属/延迟。
+     * 不清逐声道 DSP 状态。exchange 定常时间、零分配/锁。 */
+    if (h->stream_boundary_req.exchange(0, std::memory_order_acq_rel) != 0) {
+        h->mx_true_mc_latched.store(0, std::memory_order_relaxed);
+        for (int c = 0; c < kMxMaxChannels; ++c) h->upmix_hold[c] = 0;
+        h->latch_reconfig_req.store(1, std::memory_order_release);
+    }
+
     /* 内存安全防御：防御驱动层 frames > max_block 导致的 scratch 堆缓冲区溢出 */
     const int frames_in = frames;
     if (frames > h->max_block) frames = h->max_block;
@@ -812,6 +822,15 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
 
 void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) {
     (void)process_impl(h, in, out, frames, nullptr);
+}
+
+auradsp_status auradsp_stream_boundary(auradsp_handle h) {
+    if (!h) return AURADSP_E_PARAM;
+    /* 同步清旧 latch_reconfig_req：翻转遗留的重配请求对应旧流，
+     * RT 消费边界时会重新置位让 drain 按新流收敛。 */
+    h->latch_reconfig_req.store(0, std::memory_order_release);
+    h->stream_boundary_req.store(1, std::memory_order_release);
+    return AURADSP_OK;
 }
 
 auradsp_status auradsp_remap_channels(
