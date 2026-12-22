@@ -1,4 +1,4 @@
-// RV22-APP-19..24 回归：Preamp 合法域、Fc/Q 下限、EEL freq 钳制、
+// RV22-APP-19..24/25..32 回归：Preamp 合法域、Fc/Q 下限、EEL freq 钳制、
 // 解析前闸门与 issue 聚合、0 滤波器+不支持指令禁用 Apply、矮高/窄屏无溢出。
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/liveprog/equalizer_apo_parser.dart';
@@ -237,6 +237,144 @@ void main() {
       final rect = tester.getRect(find.text('填入编辑器'));
       expect(rect.bottom, lessThanOrEqualTo(360));
       expect(rect.right, lessThanOrEqualTo(640));
+    });
+  });
+
+  group('RV22-APP-26/27/28 解析口径', () {
+    test('all+显式声道混写整段跳过，纯 all channels 为空集', () {
+      final mixed = EqualizerApoParser.parse(
+          'Channel: all L\nFilter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1\n');
+      expect(mixed.filters, isEmpty);
+      expect(mixed.issues.first.kind, ApoIssueKind.unsupportedChannel);
+      final pure = EqualizerApoParser.parse(
+          'Channel: all\nFilter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1\n');
+      expect(pure.filters.single.allChannels, isTrue);
+      expect(pure.filters.single.channels, isEmpty);
+    });
+
+    test('Filter 单位按键校验', () {
+      for (final bad in [
+        'Filter 1: ON PK Fc 1000 dB Gain 3 dB Q 1.41',
+        'Filter 1: ON PK Fc 1000 Hz Gain 3 Hz Q 1.41',
+        'Filter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1.41 dB',
+      ]) {
+        final c = EqualizerApoParser.parse('$bad\n');
+        expect(c.filters, isEmpty, reason: bad);
+        expect(c.issues.single.kind, ApoIssueKind.malformedSyntax);
+      }
+      final ok = EqualizerApoParser.parse(
+          'Filter 1: ON PK Fc 1 kHz Gain 3 dB Q 1.41\n');
+      expect(ok.filters.single.freq, 1000);
+    });
+
+    test('Channel/Filter/Preamp 行尾注释可导入，GraphicEQ 分号不误剥', () {
+      final c = EqualizerApoParser.parse(
+          'Channel: L # left\n'
+          'Preamp: -3 dB ; trim\n'
+          'Filter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1.41 # peak\n');
+      expect(c.filters.single.channels, {ApoChannel.left});
+      expect(c.channelPreamp[ApoChannel.left], -3);
+      final g = EqualizerApoParser.parse('GraphicEQ: 20 0; 1000 6\n');
+      expect(g.issues.single.kind, ApoIssueKind.unsupportedDirective);
+    });
+  });
+
+  group('RV22-APP-31 droppedRanges/scanDirectives 对账', () {
+    test('dropScope Include/Copy 本行计入 droppedRanges', () {
+      final c = EqualizerApoParser.parse(
+        'Include: x.txt\nFilter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1\n',
+        directivePolicy: ApoDirectivePolicy.dropScope,
+      );
+      expect(c.filters, hasLength(1));
+      expect(c.droppedRanges.single.toString(), '1');
+    });
+
+    test('不支持声道段计入 droppedRanges', () {
+      final c = EqualizerApoParser.parse(
+          'Channel: RC\nFilter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1\n'
+          'Channel: L\nFilter 2: ON PK Fc 2000 Hz Gain 1 dB Q 1\n');
+      expect(c.filters, hasLength(1));
+      expect(c.droppedRanges.single.toString(), '1-2');
+    });
+
+    test('scanDirectives 按策略不多报已丢弃区间内指令', () {
+      const text = 'Device: A\nInclude: x.txt\nDevice: B\nCopy: R=L\n';
+      expect(
+        EqualizerApoParser.scanDirectives(text,
+                policy: ApoDirectivePolicy.dropAfter)
+            .map((h) => h.line),
+        [1],
+      );
+      expect(
+        EqualizerApoParser.scanDirectives(text,
+                policy: ApoDirectivePolicy.dropScope)
+            .map((h) => h.line),
+        [1, 3],
+      );
+      expect(EqualizerApoParser.scanDirectives(text), hasLength(4),
+          reason: '无策略参数保持全列兼容口径');
+    });
+  });
+
+  group('RV22-APP-32 生成器空声道与门控状态', () {
+    ApoFilter emptyCh() => const ApoFilter(
+          index: 1,
+          enabled: true,
+          type: ApoFilterType.peaking,
+          freq: 1000,
+          gainDb: 3,
+          q: 1.41,
+          allChannels: false,
+          channels: {},
+          rawText: '',
+        );
+
+    test('立体声：空声道集合计入 skipped', () {
+      final code = RbjBiquadGenerator.generate(
+          config: ApoConfiguration(filters: [emptyCh()]));
+      expect(code, contains('Skipped Invalid Filters: 1'));
+      expect(code, contains('Total Active Filters: 0'));
+    });
+
+    test('多声道：空声道集合不计 Total，num_ch 变化清历史', () {
+      final mc = EqualizerApoParser.parse(
+          'Channel: C\nFilter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1\n');
+      final code = RbjBiquadGenerator.generate(
+          config: ApoConfiguration(filters: [...mc.filters, emptyCh()]));
+      expect(code, contains('Total Active Filters: 1'));
+      expect(code, contains('Skipped Invalid Filters: 1'));
+      expect(code, contains('(num_ch != prev_num_ch)'));
+      expect(code, contains('.x1 = 0'));
+    });
+  });
+
+  group('RV22-APP-30 对话框语义与清屏确认', () {
+    testWidgets('策略单选有 selected 语义；清屏先确认、取消保留输入',
+        (tester) async {
+      await _openDialog(
+        tester,
+        'Device: Speakers\nFilter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1\n',
+      );
+      final semantics = tester.ensureSemantics();
+      expect(
+        find.bySemanticsLabel(RegExp('丢弃之后内容')),
+        findsWidgets,
+      );
+      final node = tester.getSemantics(
+        find.bySemanticsLabel(RegExp('丢弃之后内容')).first,
+      );
+      expect(node.flagsCollection.isSelected.toBoolOrNull(), isTrue,
+          reason: '默认 dropAfter 必须有 selected 语义');
+      semantics.dispose();
+
+      await tester.tap(find.byIcon(Icons.clear_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('清空输入？'), findsOneWidget,
+          reason: '用户内容清屏必须先确认');
+      await tester.tap(find.text('取消').last); // 确认框的取消（底层对话框也有一个）
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Device: Speakers'), findsWidgets,
+          reason: '取消后输入保留');
     });
   });
 }

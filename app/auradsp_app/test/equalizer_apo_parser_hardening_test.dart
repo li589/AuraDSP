@@ -115,10 +115,11 @@ Preamp: -3 dB
       expect(c.requiresMultichannel, isTrue, reason: '声道前级也算多声道');
     });
 
-    test('Channel: 空值记语法错误，作用域保持不变', () {
+    test('Channel: 空值整段跳过（RV22-APP-26 失败关闭，不保留旧段）', () {
       final c = EqualizerApoParser.parse('Channel: L\nChannel:\n$_pk\n');
-      expect(c.filters.single.channels, {ApoChannel.left});
-      expect(_msgs(c), ['Malformed channel syntax']);
+      expect(c.filters, isEmpty,
+          reason: '空值后滤波器不得静默归到旧声道 L');
+      expect(c.issues.first.kind, ApoIssueKind.unsupportedChannel);
     });
   });
 
@@ -199,7 +200,8 @@ Filter 3: ON PK Fc 3000 Hz Gain 1 dB Q 1.41
         directivePolicy: ApoDirectivePolicy.dropScope,
       );
       expect(c.filters, hasLength(1), reason: '两段设备作用域都不导入');
-      expect(c.droppedRanges.length, greaterThanOrEqualTo(2));
+      // RV22-APP-31 逐行记账后连续丢弃行合并为一段区间（2-5）。
+      expect(c.droppedRanges.single.toString(), '2-5');
     });
 
     test('无视限定词：指令行忽略，后续内容继续导入', () {

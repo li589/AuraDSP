@@ -224,9 +224,15 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                   color: p.textDim,
                 ),
                 padding: EdgeInsets.zero,
+                // RV22-APP-29：compact 是宽度档，触屏手机恰落此档——
+                // 命中区不得被宽度档压回 32 绕过 touchTargetAtLeast(44)。
                 constraints: BoxConstraints.tightFor(
-                  width: compact ? 32 : context.touchTargetAtLeast(28),
-                  height: compact ? 32 : context.touchTargetAtLeast(28),
+                  width: compact && !context.usesTouchInput
+                      ? 32
+                      : context.touchTargetAtLeast(28),
+                  height: compact && !context.usesTouchInput
+                      ? 32
+                      : context.touchTargetAtLeast(28),
                 ),
                 tooltip: _expanded ? l.lpSlidersCollapse : l.lpSlidersExpand,
                 onPressed: () => setState(() => _expanded = !_expanded),
@@ -346,9 +352,14 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
       color: palette.textDim,
       tooltip: tooltip,
       padding: EdgeInsets.zero,
+      // RV22-APP-29：同折叠钮，compact+触屏保持 44 命中区。
       constraints: BoxConstraints.tightFor(
-        width: context.isCompactWidth ? 32 : context.touchTargetAtLeast(28),
-        height: context.isCompactWidth ? 32 : context.touchTargetAtLeast(28),
+        width: context.isCompactWidth && !context.usesTouchInput
+            ? 32
+            : context.touchTargetAtLeast(28),
+        height: context.isCompactWidth && !context.usesTouchInput
+            ? 32
+            : context.touchTargetAtLeast(28),
       ),
       // UX-LIB-17：全部复位先确认（与折叠钮相邻、误触丢全部滑块值）。
       onPressed: () async {

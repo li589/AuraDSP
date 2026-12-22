@@ -82,8 +82,14 @@ class RbjBiquadGenerator {
     // 归零。否则 Infinity 会让 toStringAsFixed / roundToDouble 抛错（转换器
     // 在输入过程中崩掉），Q=0 会让 RBJ 系数变成 NaN。
     final active = config.activeFilters;
-    final valid =
-        active.where((f) => f.hasValidNumbers && f.isStereoOnly).toList();
+    // RV22-APP-32：空声道集合（allChannels=false, channels={}）的
+    // 直接构造滤波器无目标声道——计入 skipped，不静默丢弃。
+    final valid = active
+        .where((f) =>
+            f.hasValidNumbers &&
+            f.isStereoOnly &&
+            (f.allChannels || f.channels.isNotEmpty))
+        .toList();
     final skippedInvalid = active.length - valid.length;
 
     // 目标声道集合决定归属：all 与显式 {L,R} 都是「左右都过」。
@@ -314,7 +320,12 @@ class RbjBiquadGenerator {
     final sb = StringBuffer();
 
     final active = config.activeFilters;
-    final valid = active.where((f) => f.hasValidNumbers).toList();
+    // RV22-APP-32：同立体声路径，空声道集合计入 skipped，
+    // 文件头 Total 不再把零实例滤波器算作 active。
+    final valid = active
+        .where((f) =>
+            f.hasValidNumbers && (f.allChannels || f.channels.isNotEmpty))
+        .toList();
     final skippedInvalid = active.length - valid.length;
 
     // 每个滤波器 → 目标槽集合。all → 全部 8 槽（越界槽读 0 写丢弃，无害）。
@@ -469,6 +480,20 @@ class RbjBiquadGenerator {
     sb.writeln();
 
     sb.writeln('@sample');
+    // RV22-APP-32：门控假时实例不执行、x/y 历史冻结，num_ch 切换
+    // 后以陈旧状态恢复有一过性瞬态——检测 num_ch 变化并清全部
+    // 实例历史。prev_num_ch 初值 0，首样本清零状态无害。
+    sb.writeln('// Step 0: Clear filter history on channel-count change');
+    sb.writeln('(num_ch != prev_num_ch) ? (');
+    for (final inst in instances) {
+      sb.writeln(
+        '  ${inst.name}.x1 = 0; ${inst.name}.x2 = 0; '
+        '${inst.name}.y1 = 0; ${inst.name}.y2 = 0;',
+      );
+    }
+    sb.writeln('  prev_num_ch = num_ch;');
+    sb.writeln(');');
+    sb.writeln();
     if (channelSwap) {
       sb.writeln('// Step 1: Channel Swap');
       sb.writeln('tmp_swap = spl0;');

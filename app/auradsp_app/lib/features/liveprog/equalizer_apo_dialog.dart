@@ -94,7 +94,7 @@ class _EqualizerApoDialogState extends State<EqualizerApoDialog> {
   /// 不受支持的作用域指令的处理策略（APO-IMP-1 S4）——默认丢弃之后内容。
   ApoDirectivePolicy _policy = ApoDirectivePolicy.dropAfter;
 
-  /// 文本里全部不受支持的指令（与当前策略无关，界面据此列清单）。
+  /// 当前策略下仍需用户知情的不受支持指令清单（RV22-APP-31）。
   List<ApoDirectiveHit> _directives = const [];
 
   /// 当前配置是否需要多声道脚本（liveprog.mc）。
@@ -202,7 +202,9 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       _parsedConfig = config;
       _generatedCode = outputLimitExceeded ? '' : generated;
       _outputLimitExceeded = outputLimitExceeded;
-      _directives = EqualizerApoParser.scanDirectives(text);
+      // RV22-APP-31：清单按当前策略模拟，已在丢弃区间内的指令不多报。
+      _directives =
+          EqualizerApoParser.scanDirectives(text, policy: _policy);
       _multichannel = config.requiresMultichannel;
       _suppressInputListener = true;
       _inputCtrl.errorLines = rejected;
@@ -330,7 +332,11 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
     String label,
   ) {
     final selected = _policy == policy;
-    return InkWell(
+    // RV22-APP-30：单选选中态不能只靠图标，补 Semantics selected。
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
       onTap: () {
         if (_policy == policy) return;
         setState(() => _policy = policy);
@@ -357,6 +363,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -367,6 +374,35 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
         ApoDirectivePolicy.ignore => l.lpApoPolicyIgnoreHint,
       };
 
+  /// RV22-APP-30：输入非空且非默认示例时，清屏/选文件覆盖先确认
+  /// （触屏无 Ctrl+Z，误触即丢粘贴内容）。
+  bool get _inputIsUserContent =>
+      _inputCtrl.text.trim().isNotEmpty &&
+      _inputCtrl.text != _defaultExample;
+
+  Future<bool> _confirmDiscardInput(String body) async {
+    if (!_inputIsUserContent) return true;
+    final l = l10nOf(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.lpApoClearConfirmTitle),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l.dlgCancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l.pathPickerConfirm),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _pickFile() async {
     final l = l10nOf(context);
     final path = await AuraPathPickerDialog.show(
@@ -376,6 +412,8 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       memorySlot: PathMemory.slotLastScriptDir,
     );
     if (path != null && mounted) {
+      if (!await _confirmDiscardInput(l.lpApoReplaceConfirmBody)) return;
+      if (!mounted) return;
       final read = ResourceGate.readText(path);
       if (!read.ok) {
         // 全面复审 S1（UI-14）：读失败不再静默（与 LiveProg 导入
@@ -398,7 +436,11 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
       required String label,
       required VoidCallback onTap,
     }) {
-      return InkWell(
+      // RV22-APP-30：开关选中态补 Semantics checked。
+      return Semantics(
+        button: true,
+        checked: value,
+        child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(4),
         child: Container(
@@ -420,6 +462,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
               Text(label, style: captionOf(p)),
             ],
           ),
+        ),
         ),
       );
     }
@@ -612,7 +655,12 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                               width: context.touchTargetAtLeast(32),
                               height: context.touchTargetAtLeast(32),
                             ),
-                            onPressed: () {
+                            onPressed: () async {
+                              if (!await _confirmDiscardInput(
+                                l.lpApoClearConfirmBody,
+                              )) {
+                                return;
+                              }
                               _inputCtrl.clear();
                               _recompute();
                             },
@@ -898,6 +946,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                         child: InkWell(
                           // UX-LIB-10：点错误行定位到输入对应行；
                           // 多条时点开看全部。
+                          // RV22-APP-30：点击区套触屏最小命中高。
                           onTap: () {
                             if (_parsedConfig.issues.length > 1 &&
                                 !_showAllIssues) {
@@ -905,7 +954,12 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                             }
                             _selectInputLine(_parsedConfig.issues.first.line);
                           },
-                        child: Text(
+                        child: Container(
+                          constraints: BoxConstraints(
+                            minHeight: context.touchTargetAtLeast(19),
+                          ),
+                          alignment: Alignment.centerLeft,
+                          child: Text(
                             _showAllIssues
                                 ? _parsedConfig.issues
                                       .map(
@@ -919,6 +973,7 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
                           style: captionOf(p).copyWith(color: p.warning),
                             maxLines: _showAllIssues ? 6 : 1,
                           overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                       ),
