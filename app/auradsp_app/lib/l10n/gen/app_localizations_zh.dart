@@ -3211,6 +3211,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get hrtfErrFileTruncated => 'HRIR 文件数据不完整';
 
   @override
+  String get hrtfErrFileTooLarge => 'HRIR 文件过大';
+
+  @override
+  String get hrtfErrFileSampleRateInvalid => 'HRIR 采样率非法';
+
+  @override
+  String get hrtfErrFileNonFinite => 'HRIR 文件含非有限值';
+
+  @override
+  String get hrtfErrFileAngleRange => 'HRIR 方向角度越界';
+
+  @override
   String hrtfErrPathOutsidePackage(String path) {
     return '文件路径必须位于 HRIR 包内: $path';
   }
@@ -4373,6 +4385,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpApoMcUnsupported => '当前模式不支持多声道脚本，无法导入该配置';
+
+  @override
+  String get lpApoInputTooLarge => '输入过大：文本超过导入上限，未做解析。请删减内容或拆分预设。';
+
+  @override
+  String get lpApoNoFiltersUnsupported => '未导入任何滤波器：该配置只含不受支持的指令，没有可应用的内容。';
 
   @override
   String get plugScanDirsSelectAll => '全选';

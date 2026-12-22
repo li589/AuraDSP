@@ -18,6 +18,8 @@ gain_g = 10 ^ (g_preamp_db / 20);
 
 // --- RBJ Biquad Filter Calculation Model ---
 function calc_peak(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   A = 10 ^ (gain_db / 40);
@@ -39,6 +41,8 @@ function calc_peak(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_lowshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   A = 10 ^ (gain_db / 40);
@@ -62,6 +66,8 @@ function calc_lowshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_highshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   A = 10 ^ (gain_db / 40);
@@ -85,6 +91,8 @@ function calc_highshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_lowpass(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   cos_w0 = cos(w0);
@@ -106,6 +114,8 @@ function calc_lowpass(freq, q) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_highpass(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   cos_w0 = cos(w0);
@@ -127,6 +137,8 @@ function calc_highpass(freq, q) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_bandpass(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
 
@@ -147,6 +159,8 @@ function calc_bandpass(freq, q) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_notch(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   cos_w0 = cos(w0);

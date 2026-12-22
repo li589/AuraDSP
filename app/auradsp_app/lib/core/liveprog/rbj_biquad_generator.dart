@@ -108,10 +108,10 @@ class RbjBiquadGenerator {
         )
         .toList();
 
-    final gPreamp = _finiteOrZero(config.globalPreamp);
-    final lPreamp = _finiteOrZero(config.channelPreamp[ApoChannel.left] ?? 0.0);
+    final gPreamp = _clampPreamp(config.globalPreamp);
+    final lPreamp = _clampPreamp(config.channelPreamp[ApoChannel.left] ?? 0.0);
     final rPreamp =
-        _finiteOrZero(config.channelPreamp[ApoChannel.right] ?? 0.0);
+        _clampPreamp(config.channelPreamp[ApoChannel.right] ?? 0.0);
 
     // 1. 文件头与元数据说明
     sb.writeln('/*');
@@ -344,10 +344,10 @@ class RbjBiquadGenerator {
       }
     }
 
-    final gPreamp = _finiteOrZero(config.globalPreamp);
+    final gPreamp = _clampPreamp(config.globalPreamp);
     final singlePreamps = <ApoChannel, double>{};
     for (final entry in config.channelPreamp.entries) {
-      singlePreamps[entry.key] = _finiteOrZero(entry.value);
+      singlePreamps[entry.key] = _clampPreamp(entry.value);
     }
 
     sb.writeln('/*');
@@ -525,11 +525,21 @@ class RbjBiquadGenerator {
     sb.writeln(');');
   }
 
-  static double _finiteOrZero(double val) => val.isFinite ? val : 0.0;
+  /// 直接构造的 ApoConfiguration 前级再守一次（RV22-APP-19）：非有限归零，
+  /// 有限值钳进 Preamp 合法域，绝不把 400dB / 1e21 写进脚本。
+  static double _clampPreamp(double val) => val.isFinite
+      ? val.clamp(
+          EqualizerApoParser.minPreampDb,
+          EqualizerApoParser.maxPreampDb,
+        )
+      : 0.0;
 
   static String _formatNum(double val) {
     if (!val.isFinite) return '0.0';
-    if (val == val.roundToDouble() && val.abs() < 1e15) {
+    // RV22-APP-19 大端：|v|>=1e21 时 toStringAsFixed 回指数串（1e+21），
+    // 补 .0 后正是 EEL2 误读形态——先钳到 1e15 再格式化。
+    val = val.clamp(-1e15, 1e15);
+    if (val == val.roundToDouble()) {
       return val.toStringAsFixed(1);
     }
     // EEL2 不接受科学计数法：`1e-7` 会被解析成 `-7`（2026-12-21
@@ -568,9 +578,14 @@ class RbjBiquadGenerator {
     return '$freq, $q, $gain';
   }
 
+  /// RBJ 函数体。入口钳制（RV22-APP-20/21）：Fc 上限 96kHz 与运行时
+  /// srate 无关，Fc>=Nyquist 时 alpha<0、极点出单位圆发散——统一钳到
+  /// srate*0.49；q 下限防除零 NaN。
   static void _writeRbjFunctions(StringBuffer sb) {
     sb.writeln('// --- RBJ Biquad Filter Calculation Model ---');
     sb.writeln('''function calc_peak(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   A = 10 ^ (gain_db / 40);
@@ -592,6 +607,8 @@ class RbjBiquadGenerator {
 
 
 function calc_lowshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   A = 10 ^ (gain_db / 40);
@@ -615,6 +632,8 @@ function calc_lowshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_highshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   A = 10 ^ (gain_db / 40);
@@ -638,6 +657,8 @@ function calc_highshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_lowpass(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   cos_w0 = cos(w0);
@@ -659,6 +680,8 @@ function calc_lowpass(freq, q) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_highpass(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   cos_w0 = cos(w0);
@@ -680,6 +703,8 @@ function calc_highpass(freq, q) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_bandpass(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
 
@@ -700,6 +725,8 @@ function calc_bandpass(freq, q) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_notch(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   cos_w0 = cos(w0);

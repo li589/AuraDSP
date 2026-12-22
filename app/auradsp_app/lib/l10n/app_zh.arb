@@ -1646,6 +1646,22 @@
   "@hrtfErrFileTruncated": {
     "description": "HRIR 导入错误：fileTruncated"
   },
+  "hrtfErrFileTooLarge": "HRIR 文件过大",
+  "@hrtfErrFileTooLarge": {
+    "description": "HRIR 导入错误：fileTooLarge"
+  },
+  "hrtfErrFileSampleRateInvalid": "HRIR 采样率非法",
+  "@hrtfErrFileSampleRateInvalid": {
+    "description": "HRIR 导入错误：fileSampleRateInvalid"
+  },
+  "hrtfErrFileNonFinite": "HRIR 文件含非有限值",
+  "@hrtfErrFileNonFinite": {
+    "description": "HRIR 导入错误：fileNonFinite"
+  },
+  "hrtfErrFileAngleRange": "HRIR 方向角度越界",
+  "@hrtfErrFileAngleRange": {
+    "description": "HRIR 导入错误：fileAngleRange"
+  },
   "hrtfErrPathOutsidePackage": "文件路径必须位于 HRIR 包内: {path}",
   "@hrtfErrPathOutsidePackage": {
     "description": "HRIR 导入错误：pathOutsidePackage",
@@ -2431,6 +2447,8 @@
     }
   },
   "lpApoMcUnsupported": "当前模式不支持多声道脚本，无法导入该配置",
+  "lpApoInputTooLarge": "输入过大：文本超过导入上限，未做解析。请删减内容或拆分预设。",
+  "lpApoNoFiltersUnsupported": "未导入任何滤波器：该配置只含不受支持的指令，没有可应用的内容。",
   "plugScanDirsSelectAll": "全选",
   "plugScanDirsClear": "清除全部勾选",
   "plugScanDirsEnabledCount": "已启用 {enabled}/{total}",

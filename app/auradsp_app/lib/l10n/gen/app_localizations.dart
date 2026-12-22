@@ -6073,6 +6073,30 @@ abstract class AppLocalizations {
   /// **'HRIR 文件数据不完整'**
   String get hrtfErrFileTruncated;
 
+  /// HRIR 导入错误：fileTooLarge
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件过大'**
+  String get hrtfErrFileTooLarge;
+
+  /// HRIR 导入错误：fileSampleRateInvalid
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 采样率非法'**
+  String get hrtfErrFileSampleRateInvalid;
+
+  /// HRIR 导入错误：fileNonFinite
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 文件含非有限值'**
+  String get hrtfErrFileNonFinite;
+
+  /// HRIR 导入错误：fileAngleRange
+  ///
+  /// In zh, this message translates to:
+  /// **'HRIR 方向角度越界'**
+  String get hrtfErrFileAngleRange;
+
   /// HRIR 导入错误：pathOutsidePackage
   ///
   /// In zh, this message translates to:
@@ -8172,6 +8196,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前模式不支持多声道脚本，无法导入该配置'**
   String get lpApoMcUnsupported;
+
+  /// No description provided for @lpApoInputTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入过大：文本超过导入上限，未做解析。请删减内容或拆分预设。'**
+  String get lpApoInputTooLarge;
+
+  /// No description provided for @lpApoNoFiltersUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'未导入任何滤波器：该配置只含不受支持的指令，没有可应用的内容。'**
+  String get lpApoNoFiltersUnsupported;
 
   /// No description provided for @plugScanDirsSelectAll.
   ///

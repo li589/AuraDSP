@@ -148,6 +148,9 @@ enum ApoIssueKind {
 
   /// 完全不认识的指令。
   unknownDirective,
+
+  /// 输入超过解析前闸门（长度/行数）——整份未解析（RV22-APP-22）。
+  inputTooLarge,
 }
 
 /// 一条解析问题（带行号，可回跳定位）。
@@ -157,12 +160,19 @@ class ApoParseIssue {
   final String message;
   final ApoIssueKind kind;
 
+  /// 聚合计数（RV22-APP-22）：连续同类 skippedByPolicy 行合并为一条，
+  /// [line] 为首行、[lastLine] 为末行，避免 issue 洪水拖慢界面。
+  final int count;
+  final int lastLine;
+
   const ApoParseIssue({
     required this.line,
     required this.rawText,
     required this.message,
     required this.kind,
-  });
+    this.count = 1,
+    int? lastLine,
+  }) : lastLine = lastLine ?? line;
 
   @override
   String toString() => 'Line $line: $message ("$rawText")';
@@ -239,7 +249,11 @@ class ApoFilter {
   /// 解析器拒收不满足的行（APP1-41）；生成器对直接构造的 [ApoFilter]
   /// 再按它守一次——Infinity 会让 `toStringAsFixed` 抛错，Q=0 让系数变 NaN。
   bool get hasValidNumbers =>
-      freq.isFinite && gainDb.isFinite && q.isFinite && freq > 0 && q > 0;
+      freq.isFinite &&
+      gainDb.isFinite &&
+      q.isFinite &&
+      freq >= EqualizerApoParser.minFreqHz &&
+      q >= EqualizerApoParser.minQ;
 
   @override
   String toString() =>
@@ -257,6 +271,9 @@ class ApoConfiguration {
   final List<ApoFilter> filters;
   final List<ApoParseIssue> issues;
 
+  /// 输入超过解析前闸门、整份未解析（RV22-APP-22）。
+  final bool inputTooLarge;
+
   /// 因策略 / 作用域被丢弃的行区间。
   final List<ApoLineRange> droppedRanges;
 
@@ -266,6 +283,7 @@ class ApoConfiguration {
     this.filters = const [],
     this.issues = const [],
     this.droppedRanges = const [],
+    this.inputTooLarge = false,
   });
 
   /// 是否包含解析异常
@@ -360,9 +378,36 @@ class EqualizerApoParser {
   /// 变成 NaN（静音或爆音），Infinity 会让后续格式化抛错。上界取常见音频
   /// 范围之外的宽松值，只为拦住明显损坏的数值，不代替 EqualizerAPO 的校验。
   static const double maxFreqHz = 96000.0;
+
+  /// Fc/Q 下限（RV22-APP-21）：极小正值会被 12 位定点格式化成 0.0，
+  /// Q=0 除零 NaN、LP Fc=0 全静音——与 0 同等拒收。
+  static const double minFreqHz = 1.0;
+  static const double minQ = 0.01;
   static const double minGainDb = -60.0;
   static const double maxGainDb = 40.0;
   static const double maxQ = 100.0;
+
+  /// Preamp 合法域（RV22-APP-19）：与 Filter Gain 同量级。单行与累加值
+  /// 任一越界即拒收该行——多打一个 0 的前级不得直达 EEL 爆音。
+  static const double minPreampDb = -60.0;
+  static const double maxPreampDb = 40.0;
+
+  /// 解析前闸门（RV22-APP-22）：2048 滤波器 / 256KiB 生成物上限之下，
+  /// 合法配置远小于此；超限整份不解析，避免大输入先卡死 UI isolate。
+  static const int maxInputChars = 1024 * 1024;
+  static const int maxInputLines = 16384;
+
+  /// 输入是否超过解析前闸门（长度 O(1)、行数早停扫描）。
+  static bool exceedsInputGate(String content) {
+    if (content.length > maxInputChars) return true;
+    var lines = 1;
+    for (var i = 0; i < content.length; i++) {
+      if (content.codeUnitAt(i) == 0x0A && ++lines > maxInputLines) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// 省略 Q 时的取值（RBJ Cookbook 的 Butterworth 值）。
   static const double defaultQ = 0.707;
@@ -416,6 +461,7 @@ class EqualizerApoParser {
   /// 扫描文本里全部不受支持的作用域指令（不论当前策略）——界面据此列出
   /// 「Device:（第 3 行）」之类的清单。
   static List<ApoDirectiveHit> scanDirectives(String content) {
+    if (exceedsInputGate(content)) return const [];
     final hits = <ApoDirectiveHit>[];
     final lines = content.split(RegExp(r'\r?\n'));
     for (var i = 0; i < lines.length; i++) {
@@ -438,6 +484,20 @@ class EqualizerApoParser {
     String content, {
     ApoDirectivePolicy directivePolicy = ApoDirectivePolicy.dropAfter,
   }) {
+    if (exceedsInputGate(content)) {
+      return const ApoConfiguration(
+        inputTooLarge: true,
+        issues: [
+          ApoParseIssue(
+            line: 1,
+            rawText: '',
+            message: 'Input too large: not parsed '
+                '(limit $maxInputChars characters / $maxInputLines lines)',
+            kind: ApoIssueKind.inputTooLarge,
+          ),
+        ],
+      );
+    }
     var globalPreamp = 0.0;
     final channelPreamp = <ApoChannel, double>{};
     final filters = <ApoFilter>[];
@@ -458,6 +518,21 @@ class EqualizerApoParser {
       String message, [
       ApoIssueKind kind = ApoIssueKind.malformedSyntax,
     ]) {
+      // RV22-APP-22：连续同类 skippedByPolicy 聚合计数，不逐行建 issue。
+      if (kind == ApoIssueKind.skippedByPolicy && issues.isNotEmpty) {
+        final last = issues.last;
+        if (last.kind == kind && last.message == message) {
+          issues[issues.length - 1] = ApoParseIssue(
+            line: last.line,
+            rawText: last.rawText,
+            message: message,
+            kind: kind,
+            count: last.count + 1,
+            lastLine: lineNum,
+          );
+          return;
+        }
+      }
       issues.add(
         ApoParseIssue(
           line: lineNum,
@@ -597,11 +672,32 @@ class EqualizerApoParser {
           continue;
         }
         final val = double.parse(preMatch.group(1)!);
+        // RV22-APP-19：单行与累加值都在合法域内才入账（声道整行原子）；
+        // 超长数字解析为 Infinity 同样在此拒收并记 issue，不静默归零。
+        bool inDomain(double v) =>
+            v.isFinite && v >= minPreampDb && v <= maxPreampDb;
+        final targets = allChannels
+            ? const <ApoChannel>[]
+            : currentChannels.toList();
+        final sums = allChannels
+            ? [globalPreamp + val]
+            : [for (final c in targets) (channelPreamp[c] ?? 0.0) + val];
+        if (!inDomain(val) || sums.any((v) => !inDomain(v))) {
+          addIssue(
+            lineNum,
+            line,
+            'Preamp out of range '
+            '($minPreampDb <= Preamp <= $maxPreampDb dB, cumulative): '
+            'line skipped',
+            ApoIssueKind.outOfRange,
+          );
+          continue;
+        }
         if (allChannels) {
-          globalPreamp += val; // APP1-40 APO 顺序执行累加
+          globalPreamp = sums.single; // APP1-40 APO 顺序执行累加
         } else {
-          for (final c in currentChannels) {
-            channelPreamp[c] = (channelPreamp[c] ?? 0.0) + val;
+          for (var i = 0; i < targets.length; i++) {
+            channelPreamp[targets[i]] = sums[i];
           }
         }
         continue;
@@ -807,17 +903,18 @@ class EqualizerApoParser {
     final q = values['Q'] ?? defaultQ;
     final gain = type.usesGain ? (values['GAIN'] ?? 0.0) : 0.0;
 
-    if (freq <= 0 || freq > maxFreqHz) {
+    if (freq < minFreqHz || freq > maxFreqHz) {
       reject(
-        'Fc out of range (0 < Fc <= ${maxFreqHz.toInt()} Hz): '
+        'Fc out of range '
+        '(${minFreqHz.toInt()} <= Fc <= ${maxFreqHz.toInt()} Hz): '
         'filter skipped',
         ApoIssueKind.outOfRange,
       );
       return null;
     }
-    if (q <= 0 || q > maxQ) {
+    if (q < minQ || q > maxQ) {
       reject(
-        'Q out of range (0 < Q <= ${maxQ.toInt()}): filter skipped',
+        'Q out of range ($minQ <= Q <= ${maxQ.toInt()}): filter skipped',
         ApoIssueKind.outOfRange,
       );
       return null;
