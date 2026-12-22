@@ -203,9 +203,15 @@ class ApoParamPublisher {
     final hit = _fileEffectConvertCache[id];
     if (hit != null && hit.source == text) {
       final currentStamp = ApoTransit.sourceStamp(text);
+      // RV22-APP-06：命中还要验目标副本（size + mtime 变重验哈希），
+      // 目标被截断/覆写时落到下方重新中转自愈，不返回坏副本。
       if (currentStamp != null &&
           currentStamp == hit.stamp &&
-          ApoTransit.isTransitPath(hit.effective, rootOverride: transitRootOverride)) {
+          ApoTransit.verifyTransitCopy(
+            hit.effective,
+            rootOverride: transitRootOverride,
+            expectedSize: hit.stamp.size,
+          )) {
         return hit.effective;
       }
     }
