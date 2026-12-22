@@ -256,13 +256,17 @@ typedef struct str_dynfreqdomain
 	float mix;
 	/* [PATCHED-AuraDSP P-095] 检波侧链高通 Hz；0=off，不改主音频路径。 */
 	float scHpf;
-	/* [PATCHED-AuraDSP P-096] P2 真多段模式与 7 段参数。 */
+	/* [PATCHED-AuraDSP P-096/P-097] P2 真多段模式与 7 段独立参数。 */
 	unsigned char mbEnabled;
 	unsigned char bandAnySolo;
 	CompBandParams bands[NUMPTS_DRS];
 	/* [PATCHED-AuraDSP P-118] L-3（2026-12-22）scHpf 检波衰减表（dB，按 bin idx 预计算）；RT 只查表。
 	 * 放在 P-096 bands 之后，保持既有字段偏移并维持 append-only 布局。 */
 	float scHpfDb[HALFWNDLEN_DRS];
+	/* [PATCHED-AuraDSP P-122] bin→段号查表（Commit 时预计算）；
+	 * RT 不再逐样本线性扫 7 边界。append-only。 */
+	unsigned char bandIndex[HALFWNDLEN_DRS];
+	unsigned char bandIndexValid;
 } FFTCompander;
 /* [PATCHED-AuraDSP P-018 B1-c] comp 影子槽（与 B1-a liveprog 影子 VM / B1-b ddc
  * 影子视图同范式）。原实现 `FFTCompander comp` 单体内嵌 + kAuraStages comp

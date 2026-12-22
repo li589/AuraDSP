@@ -605,13 +605,15 @@ int JamesDSPReallocateBlock(JamesDSPLib *jdsp, size_t n)
 	jdsp_unlock(jdsp);
 	return 1;
 }
-void JamesDSPRefreshConvolutions(JamesDSPLib *jdsp, char refreshAll)
+/* [RV18-ENG-28] 返回卷积重载结果（1 成功 / 负失败），不再吞 -3。 */
+int JamesDSPRefreshConvolutions(JamesDSPLib *jdsp, char refreshAll)
 {
+	int convRc = 1;
 #ifdef DEBUG
 	__android_log_print(ANDROID_LOG_INFO, TAG, "Buffer size changed, update convolution object to maximize performance");
 #endif
 	if (jdsp->impulseResponseStorage.impulseResponse)
-		Convolver1DLoadImpulseResponse(jdsp, jdsp->impulseResponseStorage.impulseResponse, jdsp->impulseResponseStorage.impChannels, jdsp->impulseResponseStorage.impulseLengthActual, 0);
+		convRc = Convolver1DLoadImpulseResponse(jdsp, jdsp->impulseResponseStorage.impulseResponse, jdsp->impulseResponseStorage.impChannels, jdsp->impulseResponseStorage.impulseLengthActual, 0);
 	jdsp->crossfeedForceRefresh = 1;
 	CrossfeedEnable(jdsp, jdsp->crossfeedEnabled);
 	if (refreshAll)
@@ -621,6 +623,7 @@ void JamesDSPRefreshConvolutions(JamesDSPLib *jdsp, char refreshAll)
 		jdsp->equalizerForceRefresh = 1;
 		MultimodalEqualizerEnable(jdsp, jdsp->equalizerEnabled);
 	}
+	return convRc;
 }
 void jdsp_lock(JamesDSPLib *jdsp)
 {

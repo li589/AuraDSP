@@ -6,6 +6,9 @@
 > **编号是唯一真相源**（D6，2026-10-24）：`P-NNN` 单调递增、永不复用，每条在下方有
 > `## P-NNN` 章节。工程专项代号（`B1-c` / `D7` / `Z13` / `M3.5-c` …）一律**降级为别名**，
 > 写在编号之后（如 `P-018 B1-c`），只用于和审查报告章节对照，**不再单独充当编号**。
+> 收录口径（RV18-ENG-30 订正）：P-101..P-105 为非 legacy 条目（参数表/UI），
+> 历史混入本册保留编号不迁移；新条目非 legacy 改动应登记到对应审查册。
+>
 > 门禁 `tools/gates/patch_id_scan.py`（随 `smoke_d6_patch_ids.py` 运行）强制三件事：
 > 每个代码标记必须紧跟 `P-\d{3}`；该编号必须在本文件有登记；同一别名不得映射到两个编号。
 
@@ -2204,6 +2207,9 @@ v11/349 槽、`apo_engine_test` PASS。
 **验收**：`dsp_boundary_compressor`（布局/提交）、`smoke_comp` 默认/
 roundtrip/clamp/NaN、`smoke_apo_param_layout` v12/350 槽、`apo_engine_test` PASS。
 
+> **superseded 附录（2026-12-22）**：一阶幅频公式已被 P-118 六阶连续
+> 曲线推翻，正文保留作历史。
+
 ## P-096 jdsp/Effects/dynamic.c — 7 段频带映射（P2 起步，2026-12-17）
 
 **动机**（P2 真多段）：逐段 threshold/ratio/attack/release 需要先把
@@ -2214,6 +2220,9 @@ FFT bin 或 Gammatone 频带稳定映射到 7 段之一。
 `gmtFreq[idx]`（tfresolution>=3）。先只做只读映射，不改变现有单段声音。
 
 **验收**：`dsp_boundary_compressor` 新增 DC/100/200/300/7500Hz 映射断言。
+
+> **superseded 附录（2026-12-22）**：`idx*spectralRate` 频率换算已被
+> P-098/P-099 的 comp_bin_freq 推翻，正文保留作历史。
 
 ## P-097 jdsp/Effects/dynamic.c + jdsp_header.h — 7 段独立参数（P2 第二阶段，2026-12-17）
 
@@ -2281,6 +2290,9 @@ P1d scHpf 与 P2 段映射共用该函数。
 `thr,ratio,attack,release,enable,solo,mute` ×7 传输；引擎解析并钳制，
 APO 仍使用 49 个标准槽（生成器 EXEMPT），UI/会话不变。新增
 “MB 全非默认无损装下”ASIO 测试。
+
+> **superseded 附录（2026-12-22）**：50 段/49 槽已被 P-103 的 56 值
+> （含每段 knee）推翻，正文保留作历史。
 
 ## P-102 出厂预设 attack/release 迁移（2026-12-17）
 
@@ -2510,3 +2522,10 @@ inFlight==0 且 pc 已是新值，整块在拷贝期间跑完后 pc 不变、inF
 **位置**：`jdsp/Effects/dynamic.c` CompressorCommit。
 P-109 只查有限性；ratio<1 直达增益律 k=1-1/ratio 除零/反向放大。
 宏参数与逐段 threshold 钳 [-60,0]、ratio 钳 [1,20]，与参数层对齐。
+
+## P-122 bin→段号查表（2026-12-22，RV18-ENG-23）
+
+**位置**：`jdsp/jdsp_header.h` FFTCompander 追加 bandIndex 表；
+`jdsp/Effects/dynamic.c` comp_rebuild_sc_hpf_table 同批预计算、
+CompressorBandIndex 查表优先。Commit 在 freq2 定稿后重建；
+未建表/越界回落现算，行为逐值不变，RT 免逐样本扫 7 边界。

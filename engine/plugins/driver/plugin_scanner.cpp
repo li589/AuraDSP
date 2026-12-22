@@ -520,7 +520,7 @@ std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
     /* D-1（2026-11-04）：深扫分派按「谁能加载这个 DLL」选宿主，与加载的
      * env 开关解耦。32 位 → 桥（在位即可）；64 位 → x64 宿主（process 模式
      * 的加载宿主，或 deepScanHostEnabled() 允许的仅扫描实例——构造时已按
-     * 开关决定 m_remoteClient 是否存在，这里不重复读 env）。位数未知 →
+     * 开关决定 ensureScanClient 是否拉起，64 位在此读 deepScanHostEnabled）。位数未知 →
      * nullptr：宁可回退快扫，不做一次注定失败的 LoadLibrary。 */
     /* 2026-12-09 修复：bundle 路径（VST3 目录型）必须先经驱动
      * resolveBinary 落到真实二进制再判位数——与 remoteClientFor 同口径。
@@ -544,9 +544,15 @@ std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
  * - 同位数复用：多次扫描不再反复起进程；
  * - 进程死亡（超时被杀/崩溃）后下次扫描重建，不影响已挂槽宿主。 */
 std::shared_ptr<PluginHostClient> PluginHostManager::ensureScanClient(int bits) {
+    std::shared_ptr<PluginHostClient> retired;
+    std::shared_ptr<PluginHostClient> result;
+    {
     std::lock_guard<std::mutex> lock(m_scanClientMutex);
     auto& slot = (bits == 32) ? m_scanClientX86 : m_scanClient;
-    if (slot && slot->alive()) return slot;
+    /* [RV18-ENG-32] start() 只验 exe 不拉进程，alive() 初态恒 false：
+     * 未拉起过（generation==0）的已 start client 是可复用的，不得
+     * 未查询就被换掉；拉起过且已死才重建。 */
+    if (slot && (slot->alive() || slot->generation() == 0)) return slot;
     const HostArch arch = (bits == 32) ? HostArch::X86 : HostArch::X64;
     auto client = std::make_shared<PluginHostClient>(arch);
     /* RV18-ENG-13：64 位扫描宿主尊重 AURA_PLUGIN_DEEP_SCAN=inproc
@@ -554,8 +560,12 @@ std::shared_ptr<PluginHostClient> PluginHostManager::ensureScanClient(int bits) 
      * 32 位桥无进程内替代（位数不符无法加载），保持允许仅扫描拉起。 */
     const bool allowScanOnly = (bits == 32) || deepScanHostEnabled();
     if (!client->start(allowScanOnly)) return nullptr;
-    slot = std::move(client);
-    return slot;
+    retired = std::move(slot); /* 旧 client 移出锁外析构（shutdown 可等 ~2.5s） */
+    slot = client;
+    result = std::move(client);
+    }
+    retired.reset();
+    return result;
 }
 #endif
 
@@ -628,6 +638,9 @@ PluginHostManager::~PluginHostManager() {
 #ifndef AURADSP_HOST_INPROC
     if (m_remoteClient) m_remoteClient->shutdown();
     if (m_remoteClientX86) m_remoteClientX86->shutdown();
+    /* [RV18-ENG-32] 扫描 client 显式关停，不靠成员析构兜底。 */
+    if (m_scanClient) m_scanClient->shutdown();
+    if (m_scanClientX86) m_scanClientX86->shutdown();
     if (m_editorClient) m_editorClient->shutdown();
 #endif
 }

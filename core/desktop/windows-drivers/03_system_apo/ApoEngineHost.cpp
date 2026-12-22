@@ -18,8 +18,8 @@ namespace {
 // T4（2026-12-17，owner 裁定 A）：OwnerDestroy 的最终等待必须有界。
 // Stop 已有 3s 等待；这里再给 worker 3s 完成 DETACHED 自清理，超时即
 // 走既有「保留上下文/线程句柄，泄漏而不冒险 UAF」路径。
-// ENG-38（2026-12-21）：最坏总等待是两段之和 3s+3s=6s（audiodg 拆卸时延
-// 可接受）；同一路径另有一次 3s 的等候段时请一并复核此注释。
+// ENG-38（2026-12-22 订正）：最坏总等待三段各 3s = 9s（Stop 等待 +
+// WaitForWorker + EXITED 二次等待；audiodg 拆卸时延可接受）。
 constexpr DWORD kOwnerFinalWaitMs = 3000;
 
 // 本 DLL 模块目录（APO 自身所在目录 = 安装布局的 driver/）。
