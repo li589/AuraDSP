@@ -1076,7 +1076,26 @@ void drain_latch_reconfigure(auradsp_handle h) {
     if (!h->open.load(std::memory_order_acquire)) return;
     /* 流级粘滞翻转：混响归属（vendor <-> MC FDN）与 comp 消费路径率都可能
      * 改变——重取 vendor 混响启停、按新路径率重建 comp 表并重算延迟。
-     * 仅在控制安全入口执行（避免在 RT 内 malloc/重建表）。 */
+     * 仅在控制安全入口执行（避免在 RT 内 malloc/重建表）。
+     * [RV22-ENG-02 登记 2026-12-22] 路径率仅最终一致：RT 翻转后立即走
+     * 离散链在设备率消费 comp，频段表要等本 drain（set/get_param、延迟
+     * 查询、viz_read）才按设备率重建；纯 process 宿主可无限期错率。
+     * 不在 RT 块首硬改的理由：apply_comp→CompressorCommit 含选槽/状态
+     * 拷贝的自旋+yield+sleep 等待（500ms 墙钟上界）与逐声道
+     * FFTCompanderInit 的 malloc/free 全量建表，apply_reverb 含
+     * Reverb_SetParam 重建——全违反 RT 零分配/零锁/零系统调用铁律；
+     * 预置双表须扩 comp 槽（现 8 活动+1 影子，每槽 ~1.5MB）并改
+     * legacy 槽退休/发布不变量，属设计项。现行宿主均有控制泵收敛
+     * （APO worker 50ms viz_read、App viz/参数泵），错率窗口以泵周期
+     * 为界；建议方案见审查登记（双表预置或宿主契约明示泵义务）。
+     * [RV22-ENG-03 登记 2026-12-22] 粘滞无流边界清零：清零只挂拓扑
+     * 重置（reset_channel_state[_rt]），同几何真多声道→纯立体声后
+     * upmix_fill 静默失效。引擎无 setSampleRate/流启停 API（采样率
+     * create 时定、state 无外部迁移入口），现成信号只有静音门控
+     * （2s 静音+尾音衰减）；以静音时长清粘滞无法区分曲目切换与
+     * 暂停续播同内容，后者会在对白段误回矩阵、环绕再现时二次翻转，
+     * 正是粘滞要避免的可闻链切换——阈值属产品选择，登记待裁定
+     * （或新增显式流边界 API 由宿主在切流时调用）。 */
     apply_reverb(h);
     if (h->p.comp_enable.load(std::memory_order_relaxed)) apply_comp(h);
     compute_latency(h, &h->latency_ms);
@@ -1655,8 +1674,9 @@ void lp_sync_sliders_rt(auradsp_handle h) {
  * Phase A 不逐声道实例化 DSP，而是在引擎外层做 M→2 下混 / 2→M 上混：
  *   下混：L = FL + k·C + k·SL[+k·BL]，R = FR + k·C + k·SR[+k·BR]
  *   LFE **直通**，完全不进 DSP（保护低频主干与超低音相位）
- *   上混：FL/FR 写处理后的 L/R；有源 C/环绕保留源信号，立体声源合成
+ *   上混：FL/FR 写处理后的 L/R；C/环绕一律由立体声对合成
  *         C=(L+R)*k、SL=L*k、SR=R*k、BL=(L-R)*0.5、BR=(R-L)*0.5
+ *         （RV22-ENG-04：源保留分支已删，理由见 mx_upmix 头注）
  *
  * 已知局限（ADR-003 已载明）：Phase A 下"立体声增强/Crossfeed"对 C/SL/SR
  * 的作用是间接的（经并入矩阵），UI 效果说明中如实标注。
@@ -1754,10 +1774,17 @@ bool mx_has_true_multichannel(const float* in, int frames, int ch) {
 
 /* 2→M 上混：前置写处理后 L/R，中置取和，LFE 原样还原。
  * [L-9 2026-12-22 / BUG-S02 系数 Phase]
- * - 有源 C/SL/SR/BL/BR 直接保留源信号（纯 SL 回填≈1.0×，不再减半/串前）；
  * - 立体声上混：SL/SR 维持 0.7071×；7.1 后环绕取侧向差信号
  *   BL=(L-R)*0.5、BR=(R-L)*0.5，避免两对环绕完全相同（不做延迟/自适应
- *   去相关，属 Phase 1）；C=(L+R)*0.7071 保持居中恢复约 1.0×。 */
+ *   去相关，属 Phase 1）；C=(L+R)*0.7071 保持居中恢复约 1.0×。
+ * [RV22-ENG-04 2026-12-22] 删除「有源 C/SL/SR/BL/BR 保留源信号」分支：
+ * 生产唯一调用点（auradsp_engine.cpp 矩阵路径）在本函数之前已用同一
+ * mx_scratch、同一 1e-4 阈值做 mx_has_true_multichannel 粘滞判定——
+ * C/环绕任一活动（下标恒 >=2）必先翻转走离散链，源保留在生产恒不可达；
+ * 且其语义双计（纯 SL：下混已把 k×SL 折入 FL，上混再原量写回 SL，
+ * 总功率 1.5×），路由一旦放宽即变活。删除后 C/环绕恒由立体声对合成，
+ * 生产行为逐字节不变。LFE 直通保留：LFE 不折入下混、无双计，阈值下
+ * 的 LFE 仍经此原样还原。 */
 void mx_upmix(auradsp_handle h, float* out, const float* stereo,
                             int frames, int ch) {
     const float* keep = h->mx_scratch;
@@ -1812,11 +1839,7 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         dp[ly.fr] = r;
         if (ly.c >= 0) {
             const bool emit = !gated || fill[ly.c];
-            const bool src = (active & (1u << ly.c)) != 0;
-            const float c = src
-                                ? (std::isfinite(sp[ly.c]) ? sp[ly.c] : 0.0f)
-                                : (l + r) * kMxSqrtHalf;
-            dp[ly.c] = emit ? c : 0.0f;
+            dp[ly.c] = emit ? (l + r) * kMxSqrtHalf : 0.0f;
         }
         if (ly.lfe >= 0) {
             dp[ly.lfe] = std::isfinite(sp[ly.lfe]) ? sp[ly.lfe] : 0.0f;
@@ -1824,35 +1847,19 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         const float side = (l - r) * 0.5f;
         if (ly.sl >= 0) {
             const bool emit = !gated || fill[ly.sl];
-            const bool src = (active & (1u << ly.sl)) != 0;
-            const float v = src
-                                ? (std::isfinite(sp[ly.sl]) ? sp[ly.sl] : 0.0f)
-                                : l * kMxSqrtHalf;
-            dp[ly.sl] = emit ? v : 0.0f;
+            dp[ly.sl] = emit ? l * kMxSqrtHalf : 0.0f;
         }
         if (ly.sr >= 0) {
             const bool emit = !gated || fill[ly.sr];
-            const bool src = (active & (1u << ly.sr)) != 0;
-            const float v = src
-                                ? (std::isfinite(sp[ly.sr]) ? sp[ly.sr] : 0.0f)
-                                : r * kMxSqrtHalf;
-            dp[ly.sr] = emit ? v : 0.0f;
+            dp[ly.sr] = emit ? r * kMxSqrtHalf : 0.0f;
         }
         if (ly.bl >= 0) {
             const bool emit = !gated || fill[ly.bl];
-            const bool src = (active & (1u << ly.bl)) != 0;
-            const float v = src
-                                ? (std::isfinite(sp[ly.bl]) ? sp[ly.bl] : 0.0f)
-                                : side;
-            dp[ly.bl] = emit ? v : 0.0f;
+            dp[ly.bl] = emit ? side : 0.0f;
         }
         if (ly.br >= 0) {
             const bool emit = !gated || fill[ly.br];
-            const bool src = (active & (1u << ly.br)) != 0;
-            const float v = src
-                                ? (std::isfinite(sp[ly.br]) ? sp[ly.br] : 0.0f)
-                                : -side;
-            dp[ly.br] = emit ? v : 0.0f;
+            dp[ly.br] = emit ? -side : 0.0f;
         }
     }
 }

@@ -199,6 +199,98 @@ int RunDeesserBoundary() {
     deesser_process_mc(mc.get(), dry, 1, 2);
     Check(dry[0] == 0.25f && dry[1] == -0.5f,
           "deesser amount=0 must pass bit-exact");
+
+    /* RV22-ENG-06：stereo 路径尊重 deesser.channels 掩码。交替 ±1 是
+     * 奈奎斯特高频，激活声道必被显著衰减；掩码外声道逐样本直通。 */
+    auto masked = std::make_unique<auradsp_handle_s>();
+    masked->sample_rate = 48000.0f;
+    masked->p.deesser_enable.store(1, std::memory_order_relaxed);
+    masked->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    masked->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    constexpr int kFrames = 480;
+    auto fill_alt = [](std::vector<float>& buf) {
+        buf.assign(kFrames * 2, 0.0f);
+        for (int i = 0; i < kFrames; ++i) {
+            buf[i * 2] = (i % 2 == 0) ? 1.0f : -1.0f;
+            buf[i * 2 + 1] = (i % 2 == 0) ? -1.0f : 1.0f;
+        }
+    };
+    std::vector<float> buf;
+    masked->p.deesser_channels.store(0x01, std::memory_order_relaxed);
+    fill_alt(buf);
+    deesser_process(masked.get(), buf.data(), kFrames);
+    bool r_passthrough = true, l_attenuated = false;
+    for (int i = 0; i < kFrames; ++i) {
+        if (buf[i * 2 + 1] != ((i % 2 == 0) ? -1.0f : 1.0f)) r_passthrough = false;
+        if (std::fabs(buf[i * 2]) < 0.9f) l_attenuated = true;
+    }
+    Check(r_passthrough,
+          "RV22-ENG-06: stereo deesser mask=0x01 must pass R bit-exact");
+    Check(l_attenuated,
+          "RV22-ENG-06: stereo deesser mask=0x01 must still process L");
+
+    masked->p.deesser_channels.store(0x02, std::memory_order_relaxed);
+    fill_alt(buf);
+    deesser_process(masked.get(), buf.data(), kFrames);
+    bool l_passthrough = true, r_attenuated = false;
+    for (int i = 0; i < kFrames; ++i) {
+        if (buf[i * 2] != ((i % 2 == 0) ? 1.0f : -1.0f)) l_passthrough = false;
+        if (std::fabs(buf[i * 2 + 1]) < 0.9f) r_attenuated = true;
+    }
+    Check(l_passthrough,
+          "RV22-ENG-06: stereo deesser mask=0x02 must pass L bit-exact");
+    Check(r_attenuated,
+          "RV22-ENG-06: stereo deesser mask=0x02 must still process R");
+
+    masked->p.deesser_channels.store(0x00, std::memory_order_relaxed);
+    fill_alt(buf);
+    const std::vector<float> before = buf;
+    deesser_process(masked.get(), buf.data(), kFrames);
+    Check(buf == before,
+          "RV22-ENG-06: stereo deesser mask=0 must pass both bit-exact");
+
+    /* RV22-ENG-07：NaN/Inf 输入与预污染状态都不得永久污染。 */
+    auto nan_h = std::make_unique<auradsp_handle_s>();
+    nan_h->sample_rate = 48000.0f;
+    nan_h->p.deesser_enable.store(1, std::memory_order_relaxed);
+    nan_h->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    nan_h->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    float poison[4] = {NAN, INFINITY, -INFINITY, NAN};
+    deesser_process(nan_h.get(), poison, 2);
+    Check(std::isfinite(poison[0]) && std::isfinite(poison[1]) &&
+              std::isfinite(poison[2]) && std::isfinite(poison[3]),
+          "RV22-ENG-07: stereo deesser must emit finite samples for NaN/Inf input");
+    Check(std::isfinite(nan_h->deesser_lp[0]) &&
+              std::isfinite(nan_h->deesser_lp[1]) &&
+              std::isfinite(nan_h->deesser_env[0]),
+          "RV22-ENG-07: stereo deesser state must stay finite after NaN/Inf input");
+    nan_h->deesser_lp[0] = NAN;
+    nan_h->deesser_lp[1] = INFINITY;
+    nan_h->deesser_env[0] = NAN;
+    fill_alt(buf);
+    deesser_process(nan_h.get(), buf.data(), kFrames);
+    bool all_finite = true, recovered_attenuation = false;
+    for (int i = 0; i < kFrames; ++i) {
+        if (!std::isfinite(buf[i * 2]) || !std::isfinite(buf[i * 2 + 1]))
+            all_finite = false;
+        if (std::fabs(buf[i * 2]) < 0.9f) recovered_attenuation = true;
+    }
+    Check(all_finite && recovered_attenuation,
+          "RV22-ENG-07: stereo deesser must recover from poisoned state");
+
+    auto nan_mc = std::make_unique<auradsp_handle_s>();
+    nan_mc->sample_rate = 48000.0f;
+    nan_mc->p.deesser_enable.store(1, std::memory_order_relaxed);
+    nan_mc->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    nan_mc->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    nan_mc->deesser_lp[0] = NAN;
+    nan_mc->deesser_env[0] = NAN;
+    float mc_poison[4] = {NAN, 0.5f, INFINITY, -0.5f};
+    deesser_process_mc(nan_mc.get(), mc_poison, 2, 2);
+    Check(std::isfinite(mc_poison[0]) && std::isfinite(mc_poison[2]) &&
+              std::isfinite(nan_mc->deesser_lp[0]) &&
+              std::isfinite(nan_mc->deesser_env[0]),
+          "RV22-ENG-07: MC deesser must recover from NaN input/state");
     return failures;
 }
 
@@ -1157,7 +1249,10 @@ void test_matrix_source_gate() {
 }
 
 /* [L-9 2026-12-22] 直接驱动矩阵层：覆盖 Phase 0 路由下无法经 engine 到达的
- * 纯 C/SL/FL 输入，验证源信号保留 1.0×、前后环绕不重复与 7.1 相关度。 */
+ * 纯 C/SL/FL 输入，验证上混合成系数与 7.1 相关度。
+ * [RV22-ENG-04] 源保留分支删除后，C/环绕恒由下混立体声对合成：
+ * 纯 SL 的 SL 只得 0.5×（下混 k×SL 入 FL、上混再 ×k），与 FL 的
+ * k×SL 合计功率 0.75×，不再双计成 1.5×。 */
 void test_matrix_coeffs() {
     constexpr int frames = 256;
     constexpr float k = 0.70710678f;
@@ -1177,22 +1272,24 @@ void test_matrix_coeffs() {
         mx_upmix(h, out.data(), stereo.data(), frames, ch);
     };
 
-    // 纯 C：源 C 保留 1.0×，FL/FR 只得到下混的 k×C。
+    // 纯 C：下混 L=R=k×C，上混合成 C=(L+R)×k 恰恢复 1.0×，
+    // FL/FR 得下混的 k×C（合成语义，非源保留）。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 2] = 0.25f;
     run(6, 0);
     Check(std::fabs(out[2] - 0.25f) < 1e-5f,
-          "matrix coeff: pure C restored at 1.0x");
+          "matrix coeff: pure C synthesized back to 1.0x");
     Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
           std::fabs(out[1] - 0.25f * k) < 1e-5f,
           "matrix coeff: pure C downmix reaches FL/FR");
 
-    // 纯 SL：源 SL 保留 1.0×，不再减半；FL 得 k×SL，FR/SR 不串扰。
+    // 纯 SL：下混 L=k×SL，上混合成 SL=L×k=0.5×SL；FL 得 k×SL，
+    // FR/SR 不串扰。功率 FL 0.5×+SL 0.25×=0.75×，无双计。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 4] = 0.25f;
     run(6, 0);
-    Check(std::fabs(out[4] - 0.25f) < 1e-5f,
-          "matrix coeff: pure SL restored at 1.0x");
+    Check(std::fabs(out[4] - 0.125f) < 1e-5f,
+          "matrix coeff: pure SL synthesized at 0.5x (no double count)");
     Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
           std::fabs(out[1]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
           "matrix coeff: pure SL isolated to FL, no right mirror");
@@ -1206,16 +1303,17 @@ void test_matrix_coeffs() {
           std::fabs(out[4]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
           "matrix coeff: pure FL passes without phantom C/surround");
 
-    // 7.1 双环绕有源：SL/BL 分别保留，不复制成同一信号。
+    // 7.1 双环绕有源：下混 L=k×(SL+BL)，合成 SL=L×k、BL=(L-R)×0.5，
+    // 两者量级不同、不复制成同一信号。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) {
         src[(size_t)i * 8 + 4] = 0.25f;
         src[(size_t)i * 8 + 6] = 0.125f;
     }
     run(8, 0);
-    Check(std::fabs(out[4] - 0.25f) < 1e-5f &&
-          std::fabs(out[6] - 0.125f) < 1e-5f,
-          "matrix coeff: 7.1 SL/BL preserve distinct source levels");
+    Check(std::fabs(out[4] - 0.1875f) < 1e-5f &&
+          std::fabs(out[6] - 0.1875f * k) < 1e-5f,
+          "matrix coeff: 7.1 SL/BL synthesized at distinct levels");
 
     // 立体声源 fill=1：7.1 前/后环绕为不同信号，相关度有界。
     std::fill(src.begin(), src.end(), 0.0f);
