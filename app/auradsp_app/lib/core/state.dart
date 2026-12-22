@@ -717,6 +717,8 @@ class AppModel extends ChangeNotifier {
   /// （后台安全），这里只在前台 2s 读一次原生缓存刷新显示；电源关/切模式即停。
   Timer? _rootEnhancedPollTimer;
   final Set<int> _rootEnhancedSessions = <int>{};
+  bool _rootEnhancedUiTickInFlight = false;
+  int _rootEnhancedUiTickSeq = 0;
 
   /// 「当前出声应用」会话表（Root 增强，设置页名单 UI 用）。
   List<RootSessionInfo> rootSessions = const <RootSessionInfo>[];
@@ -731,6 +733,7 @@ class AppModel extends ChangeNotifier {
   int _rootEffectOpGen = 0;
   int _systemFxOpGen = 0;
   int _captureOpGen = 0;
+  bool _captureOrphanPending = false;
 
   /// Android 四模式探测代际（APP-29）：只采纳最新一次 refreshAndroidModeProbe 的结果。
   int _androidProbeGen = 0;
