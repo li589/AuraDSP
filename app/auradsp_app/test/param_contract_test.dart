@@ -124,6 +124,9 @@ const Set<String> kNonRoundtripSpecIds = {
   // 可视化枚举型 spec（2026-10-31）：setter 走 fromId() 归一，未知探针值
   // 会被安全回落到默认枚举，探针无法原样读回（业务上正是期望的容错行为）。
   'visualizer.style', 'visualizer.colorTheme', 'visualizer.lyricsSource',
+  // MilkDrop 路径信任门（2026-12-21）：任意探针路径被有意拒绝，
+  // 仅 builtin: 引用/受信目录内路径可写，探针无法原样读回。
+  'visualizer.milkdropPresetPath',
 };
 
 /// comp.freq1..7 共享同一有序数组，setter 会归一化整组；由 Part A 专用

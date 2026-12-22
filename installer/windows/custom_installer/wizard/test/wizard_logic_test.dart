@@ -907,7 +907,7 @@ void main() {
         102: r'C:\Program Files\AuraDSP\plugin_host_x86.exe', // 白名单
         // 以下路径合法在安装目录下，但镜像不在白名单 —— 一律不动
         300: r'C:\Program Files\AuraDSP\my_script.exe',
-        301: r'C:\Program Files\AuraDSP\tools\ffmpeg.exe',
+        301: r'C:\Program Files\AuraDSP\sub\ffmpeg.exe',
         302: r'C:\Program Files\AuraDSP\uninstall.exe',
       };
       final owned = ownedProcessPids(paths, r'C:\Program Files\AuraDSP');
