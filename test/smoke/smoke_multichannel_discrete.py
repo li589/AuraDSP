@@ -267,6 +267,30 @@ check(c_tail > 1e-6, f"Category B：中置有 MC FDN 尾音（对照组）(rms={
 check(lfe_tail < 1e-9, f"Category B：LFE 无混响尾音（reverb.lfe=0 不进 FDN）(rms={lfe_tail:.2e})")
 lib.auradsp_destroy(h)
 
+# [L-9 2026-12-22] 真多声道源在矩阵模式下必须自动走离散：
+# 同一 6ch SL-only 输入，mode=0 与 mode=1 的输出应逐值一致；若仍 fold/unfold
+# 会出现 FL 串入 / SL 减半，差异明显。
+h0 = lib.auradsp_create(48000.0, F)
+h1 = lib.auradsp_create(48000.0, F)
+for hh, mode in ((h0, 0), (h1, 1)):
+    set_i32(hh, "channels.count", CH)
+    set_i32(hh, "channels.mode", mode)
+    set_i32(hh, "limiter.enable", 0)
+src0, dst0, sp0, dp0 = process(h0, F, CH)
+src1, dst1, sp1, dp1 = process(h1, F, CH)
+for i in range(F):
+    s = 0.5 * math.sin(2 * math.pi * 1000.0 * i / 48000.0)
+    src0[i * CH + 4] = s   # SL-only
+    src1[i * CH + 4] = s
+lib.auradsp_process(h0, sp0, dp0, F)
+lib.auradsp_process(h1, sp1, dp1, F)
+max_dev = max(abs(dst0[i] - dst1[i]) for i in range(F * CH))
+check(max_dev < 1e-6,
+      f"L-9：真多声道源在矩阵模式自动走离散（mode0==mode1, "
+      f"max_dev={max_dev:.2e}）")
+lib.auradsp_destroy(h0)
+lib.auradsp_destroy(h1)
+
 print()
 if FAILURES:
     print(f"FAILED ({len(FAILURES)}):")

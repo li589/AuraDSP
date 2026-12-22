@@ -56,11 +56,20 @@ void main() {
     expect(find.byKey(const Key('eq-spectrum-display')), findsOneWidget);
     expect(find.text('Preset'), findsOneWidget);
 
-    // 打开弹窗：无 Q 旋钮，底部是单条 Q 滑块
+    // 窄屏卡片不再自带复位/旁路按钮（移入弹窗动作栏）
+    expect(find.byKey(const ValueKey('eq.flat')), findsNothing);
+    expect(find.byKey(const ValueKey('eq.bypass')), findsNothing);
+
+    // 打开弹窗：增益滑块 + Q 滑块；动作栏含复位/旁路 + 取消/完成；
+    // 图形左右下角各一枚频段切换箭头。
     await tester.tap(find.byKey(const Key('eq-spectrum-display')));
     await tester.pumpAndSettle();
-    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byType(Slider), findsNWidgets(2));
     expect(find.text('Done'), findsOneWidget);
+    expect(find.byKey(const ValueKey('eq.flat')), findsOneWidget);
+    expect(find.byKey(const ValueKey('eq.bypass')), findsOneWidget);
+    expect(find.byKey(const ValueKey('eq.prevBand')), findsOneWidget);
+    expect(find.byKey(const ValueKey('eq.nextBand')), findsOneWidget);
 
     // 实时预览后取消：增益/Q/预设应回滚
     m.setEqBandGain(0, -9.0);

@@ -12,6 +12,9 @@ part of '../state.dart';
 /// 无外部调用者。
 const int _kEventDedupWindowMs = 5000;
 
+/// 测试 seam：延迟探针的真实隔离进程执行器；生产路径为 null（走 Isolate.run）。
+Future<Map<String, int>> Function()? latencyProbeExecutorForTesting;
+
 extension StateEvents on AppModel {
   /// 旧 isolate/旧 source 的回执不得覆盖当前源。缺 id 的事件来自旧
   /// isolate 或既有测试夹具，保持兼容；带 id 的事件严格匹配。
@@ -134,6 +137,7 @@ extension StateEvents on AppModel {
       case 'pluginSlotChannels': _onPluginEvent(raw); break;
       case 'pluginSlotEditorResult': _onPluginEvent(raw); break;
       case 'componentLatency': _onPluginEvent(raw); break;
+      case 'latencyTable': _onLatencyTable(raw); break;
       case 'pluginSlotPresetSaved': _onPluginEvent(raw); break;
       case 'pluginSlotPresetLoaded': _onPluginEvent(raw); break;
       case 'outRecovering': _onBackendStatus(raw); break;
@@ -150,12 +154,16 @@ extension StateEvents on AppModel {
     }
   }
 
-  /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
+/// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
   void _onMiscEvent(Map raw) {
     switch (raw['evt'] as String) {
       case 'arbmag':
         arbmagNodeCount = (raw['nodes'] as int?) ?? 0;
+        final wasArbmagReady = arbmagReady;
         arbmagReady = (raw['ready'] as int?) == 1;
+        if (wasArbmagReady != arbmagReady) {
+          _invalidateLatencyMeasurements('arbmag.enable');
+        }
         if (arbmagReady && arbmagOn) {
           _markSent(ParamId.arbmagEnable);
           send({
@@ -287,6 +295,7 @@ extension StateEvents on AppModel {
             final ready = raw['convReady'] as bool;
             if (convReady != ready) {
               convReady = ready;
+              _invalidateLatencyMeasurements('convolver.enable');
               changed = true;
             }
           }
@@ -294,6 +303,7 @@ extension StateEvents on AppModel {
             final ready = raw['ddcReady'] as bool;
             if (ddcReady != ready) {
               ddcReady = ready;
+              _invalidateLatencyMeasurements('ddc.enable');
               changed = true;
             }
           }
@@ -408,6 +418,12 @@ extension StateEvents on AppModel {
           apoEngineLoadGen = engineLoadGenN;
           apoStopStatus = stopStatusN;
           apoLastFileError = fileErrorN;
+          if (convReady != convReadyN) {
+            _invalidateLatencyMeasurements('convolver.enable');
+          }
+          if (ddcReady != ddcReadyN) {
+            _invalidateLatencyMeasurements('ddc.enable');
+          }
           convReady = convReadyN;
           ddcReady = ddcReadyN;
           apoEffMode = effModeN;
@@ -548,7 +564,10 @@ extension StateEvents on AppModel {
         // 协商采样率可能与请求值不同：EQ 网格必须按实际引擎采样率重建，
         // 否则曲线、响应和生产链使用三套不同的频率假设。
         _rebuildEqGridForSampleRate(notify: false);
-        pathLatencyMs = (raw['latencyMs'] as num).toDouble();
+        engineCoreLatencyMs = (raw['latencyMs'] as num).toDouble();
+        _mergeEngineComponentLatency(raw['componentLatencyMs']);
+        // 真实设备缓冲段（一个 endpoint buffer 的上界）；引擎值不再冒充路径。
+        pathLatencyMs = deviceBufferLatencyMs;
         setConn(EngineConn.ready);
         // 第四十五轮 S2：新 isolate 的钳制器从缺省 8 起步——把
         // 当前分模式能力补发一遍（重启恢复口径，幂等）。
@@ -703,6 +722,8 @@ extension StateEvents on AppModel {
           _notifyUi();
         }
       case 'fatal':
+        engineCoreLatencyMs = 0.0;
+        engineComponentLatencyMs.clear();
         setConn(EngineConn.fatal);
         fatalMsg = raw['msg'] as String;
         _notifyUi();
@@ -718,7 +739,9 @@ extension StateEvents on AppModel {
         _notifyUi();
       case 'state':
         engineState = raw['state'] as int;
-        pathLatencyMs = (raw['latencyMs'] as num).toDouble();
+        // 引擎核心链延迟；不覆写设备缓冲路径。
+        engineCoreLatencyMs = (raw['latencyMs'] as num).toDouble();
+        _mergeEngineComponentLatency(raw['componentLatencyMs']);
         _notifyUi();
       case 'playing':
         if (!sourceEventIsCurrent(raw)) return;
@@ -786,11 +809,12 @@ extension StateEvents on AppModel {
     // 不得改字段或提交待导入。无 gen 的旧回执按当前代际处理（兼容）。
     final gen = raw['gen'];
     if (gen is num && gen.toInt() != _hrtfUploadGen) return;
+    final ackGen = gen is num ? gen.toInt() : _hrtfUploadGen;
     final error = _hrtfErrorText(raw);
     if (error != null) {
       hrtfError = error;
       if (_pendingHrtfImport != null) {
-        failPendingHrtfImport();
+        failPendingHrtfImport(ackGen);
       } else {
         // 恢复路径被引擎拒绝：字段不得谎报已生效（保存文件保留，
         // 切回本地引擎后 replay 仍可恢复）。
@@ -803,7 +827,7 @@ extension StateEvents on AppModel {
       if (count is num) hrtfCount = count.toInt();
       final taps = raw['taps'];
       if (taps is num) hrtfTaps = taps.toInt();
-      commitPendingHrtfImport();
+      commitPendingHrtfImport(ackGen);
     }
     _notifyUi();
   }
@@ -1498,6 +1522,10 @@ void _onBackendStatus(Map raw) {
     // 则该轮回读已过期——采用会把最新改动回滚成旧值，直接丢弃。
     // 连接期/重放期回读（_readbackPending=false）不设防，照常全量采用。
     if (_readbackPending) {
+      final rid = raw['rid'];
+      if (rid is num && rid.toInt() != _readbackRequestId) {
+        return; // 旧请求的迟到回包：不得消费当前租约
+      }
       _readbackPending = false;
       if (_lastEditAt > _readbackRequestedAt) return;
     }
@@ -1583,7 +1611,11 @@ void _onBackendStatus(Map raw) {
       scheduleLiveprogProbe(immediate: true);
     }
     convEnabled = (raw['convEnable'] as int) != 0;
+    final wasConvReady = convReady;
     convReady = (raw['convReady'] as int) != 0;
+    if (wasConvReady != convReady) {
+      _invalidateLatencyMeasurements('convolver.enable');
+    }
     confirmResourcePathReady(ParamId.convIrPath, convReady);
     // auto-bypass 的另一半：资源在此刻就绪且用户开关为开 → 立即生效，
     // 无需用户再拨一次开关。
@@ -1635,10 +1667,14 @@ void _onBackendStatus(Map raw) {
     // 否则本地/桥模式恒为旧值、自动重开永不触发（仅 APO
     // telemetry 能置位）。与 convReady 同口径。
     final ddcReadyRaw = raw['ddcReady'];
+    final wasDdcReady = ddcReady;
     if (ddcReadyRaw is num) {
       ddcReady = ddcReadyRaw != 0;
     } else if (ddcReadyRaw is bool) {
       ddcReady = ddcReadyRaw;
+    }
+    if (wasDdcReady != ddcReady) {
+      _invalidateLatencyMeasurements('ddc.enable');
     }
     confirmResourcePathReady(ParamId.ddcLoad, ddcReady);
     // auto-bypass 的另一半：资源此刻就绪且用户开关为开 → 立即生效。
@@ -1846,6 +1882,9 @@ void _onBackendStatus(Map raw) {
     if (raw['deesserAmount'] != null) {
       deesserAmount = (raw['deesserAmount'] as num).toDouble();
     }
+    if (raw['deesserThreshold'] != null) {
+      deesserThreshold = (raw['deesserThreshold'] as num).toDouble();
+    }
     if (raw['deesserChannels'] != null) {
       _paramValues['deesser.channels'] = raw['deesserChannels'] as int;
     }
@@ -1991,9 +2030,6 @@ void _onBackendStatus(Map raw) {
     }
     if (raw['compScHpf'] != null) {
       compScHpf = (raw['compScHpf'] as num).toDouble();
-    }
-    if (raw['compTimeconstant'] != null) {
-      compTimeconstant = (raw['compTimeconstant'] as num).toDouble();
     }
     if (raw['compGranularity'] != null) {
       compGranularity = raw['compGranularity'] as int;
@@ -2197,6 +2233,23 @@ void _onBackendStatus(Map raw) {
 
   // ---- 组件延迟实测 ----
 
+  /// 2026-12-21（A 路线）：引擎分组件延迟表（ready/state/手动刷新）。
+  void _onLatencyTable(Map raw) {
+    _mergeEngineComponentLatency(raw['componentLatencyMs']);
+    _notifyUi();
+  }
+
+  void _mergeEngineComponentLatency(Object? raw) {
+    if (raw is! Map) return;
+    engineComponentLatencyMs
+      ..clear()
+      ..addEntries(
+        raw.entries
+            .where((e) => e.key is String && e.value is num)
+            .map((e) => MapEntry(e.key as String, (e.value as num).toDouble())),
+      );
+  }
+
   void _onComponentLatencyResult(String comp, int rc, int samples) {
     _probing.remove(comp);
     // deviceRate 守卫：采样率未知/为 0 时 samples/deviceRate → NaN/Inf，
@@ -2261,6 +2314,8 @@ void _onBackendStatus(Map raw) {
       return true;
     }
 
+    _latencyEpoch.putIfAbsent(compId, () => 0);
+    final epoch = _latencyEpoch[compId]!;
     _probing.add(compId);
     _latencyRefreshTicks[compId] = DateTime.now().millisecondsSinceEpoch;
     _notifyUi();
@@ -2277,64 +2332,79 @@ void _onBackendStatus(Map raw) {
     // 开关设置（2026-12-04：否则刷新实测恒 0.0ms，与标称 1.5ms 打架）。
     final isHaas = compId == 'haas';
     final isLimiter = compId == 'limiter' || compId == 'post';
+    final isComp = compId == 'comp';
     final probeArg = isHaas
         ? haasDelayMs
-        : (isLimiter ? (limiterLookahead ? 1.5 : 0.0) : 0.0);
+        : (isLimiter
+            ? (limiterLookahead ? 1.5 : 0.0)
+            : (isComp ? compTfresolution.toDouble() : 0.0));
     final probeChannels = effectiveChannelCount;
     final probeMode = channelsMode;
     final probeBinaural = spatialBinauralActive;
 
     try {
-      final result = await Isolate.run(() {
-        final l = AuraDspLib.load(enginePath);
-        int probeOne(String name) {
-          final out = malloc<Uint32>();
-          final compPtr = name.toNativeUtf8();
-          try {
-            out.value = 0;
-            final p = res.isEmpty ? nullptr : res.toNativeUtf8();
-            try {
-              final rc = l.probeComponentTopology(
-                compPtr,
-                p,
-                probeArg,
-                rate,
-                probeChannels,
-                probeMode,
-                probeBinaural ? 1 : 0,
-                out,
-              );
-              return rc == 0 ? out.value.toInt() : -1;
-            } finally {
-              if (p != nullptr) malloc.free(p);
-            }
-          } finally {
-            malloc.free(out);
-            malloc.free(compPtr);
-          }
-        }
+      final future = latencyProbeExecutorForTesting != null
+          ? latencyProbeExecutorForTesting!()
+          : Isolate.run(() {
+              final l = AuraDspLib.load(enginePath);
+              int probeOne(String name) {
+                final out = malloc<Uint32>();
+                final compPtr = name.toNativeUtf8();
+                try {
+                  out.value = 0;
+                  final p = res.isEmpty ? nullptr : res.toNativeUtf8();
+                  try {
+                    final rc = l.probeComponentTopology(
+                      compPtr,
+                      p,
+                      probeArg,
+                      rate,
+                      probeChannels,
+                      probeMode,
+                      probeBinaural ? 1 : 0,
+                      out,
+                    );
+                    return rc == 0 ? out.value.toInt() : -1;
+                  } finally {
+                    if (p != nullptr) malloc.free(p);
+                  }
+                } finally {
+                  malloc.free(out);
+                  malloc.free(compPtr);
+                }
+              }
 
-        // 单名直测；别名列表逐段求和（任一段失败即整体失败，不拼凑数字）。
-        if (alias == null) {
-          final s = probeOne(compId);
-          return {'rc': s < 0 ? -1 : 0, 'samples': s < 0 ? 0 : s};
-        }
-        var total = 0;
-        for (final name in alias) {
-          final s = probeOne(name);
-          if (s < 0) return {'rc': -1, 'samples': 0};
-          total += s;
-        }
-        return {'rc': 0, 'samples': total};
-      });
+              // 单名直测；别名列表逐段求和（任一段失败即整体失败，不拼凑数字）。
+              if (alias == null) {
+                final s = probeOne(compId);
+                return {'rc': s < 0 ? -1 : 0, 'samples': s < 0 ? 0 : s};
+              }
+              var total = 0;
+              for (final name in alias) {
+                final s = probeOne(name);
+                if (s < 0) return {'rc': -1, 'samples': 0};
+                total += s;
+              }
+              return {'rc': 0, 'samples': total};
+            });
+      final result = await future;
       final rc = result['rc'] as int;
       final samples = result['samples'] as int;
+      if (_latencyEpoch[compId] != epoch) {
+        // 探针在飞期间参数/资源代际已变化：丢弃旧测量并让队列重测新设置。
+        _probing.remove(compId);
+        return false;
+      }
       _onComponentLatencyResult(compId, rc, samples);
       // rc!=0 或采样率未知（deviceRate<=0 时结果被丢弃）都算失败：重排重试。
       return rc == 0 && deviceRate > 0;
     } catch (e, st) {
       swallow(e, st);
-      _onComponentLatencyResult(compId, -2, 0);
+      if (_latencyEpoch[compId] == epoch) {
+        _onComponentLatencyResult(compId, -2, 0);
+      } else {
+        _probing.remove(compId);
+      }
       return false;
     }
   }
@@ -2363,7 +2433,7 @@ void _onBackendStatus(Map raw) {
     final activeTargets = <String>[];
     for (final id in kLatencyProbeIds) {
       if (isStageEnabled(id) ||
-          ((id == 'post' || id == 'limiter') && limiterOn)) {
+          (id == 'limiter' && limiterOn)) {
         activeTargets.add(id);
       }
     }

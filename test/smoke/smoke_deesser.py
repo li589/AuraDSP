@@ -1,7 +1,7 @@
 """smoke_deesser.py — 齿音消除独立效果器验收（2026-12-18 从噪声门拆出）。
 
 验收标准：
-  1. 参数读回/钳位（freq 2000..10000、amount 0..1）。
+  1. 参数读回/钳位（freq 2000..10000、amount 0..1、threshold -48..-6 dBFS）。
   2. 独立于噪声门：gate.enable=0 时 deesser 仍然衰减 8kHz、放行 500Hz。
   3. 开/关直通对比与 amount=0 直通。
   4. 离散 MC：逐声道处理，未驱动声道不受影响（不再受 gate.channels 约束）。
@@ -151,6 +151,17 @@ sf('deesser.freq', 99999.0)
 check('deesser.freq clamp high 10000', abs(get_f(h, 'deesser.freq')[1] - 10000.0) < 1e-4)
 sf('deesser.amount', 5.0)
 check('deesser.amount clamp high 1', abs(get_f(h, 'deesser.amount')[1] - 1.0) < 1e-6)
+check('deesser.threshold default -26 dBFS',
+      abs(get_f(h, 'deesser.threshold')[1] + 26.0) < 1e-4)
+sf('deesser.threshold', -100.0)
+check('deesser.threshold clamp low -48', abs(get_f(h, 'deesser.threshold')[1] + 48.0) < 1e-4)
+sf('deesser.threshold', 0.0)
+check('deesser.threshold clamp high -6', abs(get_f(h, 'deesser.threshold')[1] + 6.0) < 1e-4)
+check('deesser.threshold rejects NaN',
+      dll.auradsp_set_param(h, b'deesser.threshold', ctypes.byref(f32(float('nan'))), 4) != 0)
+check('deesser.threshold rejects Inf',
+      dll.auradsp_set_param(h, b'deesser.threshold', ctypes.byref(f32(float('inf'))), 4) != 0)
+sf('deesser.threshold', -26.0)
 check('deesser.channels 256 rejected',
       dll.auradsp_set_param(h, b'deesser.channels', ctypes.byref(i32(256)), 4) != 0)
 check('deesser.channels -1 rejected',
@@ -177,6 +188,12 @@ check('gate off: deesser attenuates HF', on_hf < off_hf * 0.92,
 check('gate off: deesser leaves LF intact',
       abs(on_lf - off_lf) / off_lf < 0.05,
       'on=%.4f off=%.4f' % (on_lf, off_lf))
+sf('deesser.threshold', -40.0)
+on_hf_low_thr = run_sine(h, 8000.0, 0.3)
+check('lower threshold increases reduction',
+      on_hf_low_thr < on_hf * 0.90,
+      'thr-26=%.4f thr-40=%.4f' % (on_hf, on_hf_low_thr))
+sf('deesser.threshold', -26.0)
 
 # 2) gate 打开不应改变 deesser 的衰减量（独立处理，先 deesser 后 gate）
 si('gate.enable', 1)

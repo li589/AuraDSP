@@ -715,6 +715,12 @@ abstract class AppLocalizations {
   /// **'齿音压制强度。只衰减高频成分，低频人声不动。'**
   String get gateHintDeessAmount;
 
+  /// No description provided for @gateHintDeessThreshold.
+  ///
+  /// In zh, this message translates to:
+  /// **'齿音检波阈值（dBFS）。数值越低越容易触发，压制越明显。'**
+  String get gateHintDeessThreshold;
+
   /// No description provided for @gateHintAutoGain.
   ///
   /// In zh, this message translates to:
@@ -730,7 +736,7 @@ abstract class AppLocalizations {
   /// No description provided for @compHintThreshold.
   ///
   /// In zh, this message translates to:
-  /// **'信号触发动态压限的音量临界门槛。低于此门槛的声音保持原样，高于此门槛的声音将被按比例压制，从而压制过激瞬态。'**
+  /// **'信号触发动态压限的中心门槛。软拐点从“门槛 − 拐点/2”开始过渡，低于该点的声音保持原样，高于门槛后按比率压制。'**
   String get compHintThreshold;
 
   /// No description provided for @compRatio.
@@ -853,6 +859,12 @@ abstract class AppLocalizations {
   /// **'逐对'**
   String get compChannelModePair;
 
+  /// No description provided for @compSystemFxPartialHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。'**
+  String get compSystemFxPartialHint;
+
   /// No description provided for @compScHpf.
   ///
   /// In zh, this message translates to:
@@ -874,7 +886,7 @@ abstract class AppLocalizations {
   /// No description provided for @compMultibandSummary.
   ///
   /// In zh, this message translates to:
-  /// **'多段 · {n} 段启用'**
+  /// **'多段 · {n} 段参与'**
   String compMultibandSummary(int n);
 
   /// No description provided for @compMultibandCardHint.
@@ -940,8 +952,14 @@ abstract class AppLocalizations {
   /// No description provided for @compHintRatio.
   ///
   /// In zh, this message translates to:
-  /// **'压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。'**
+  /// **'压缩比率决定压缩段斜率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；实际斜率还会被频段权重缩放。'**
   String get compHintRatio;
+
+  /// No description provided for @compHintBandRatio.
+  ///
+  /// In zh, this message translates to:
+  /// **'这一段压缩比率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；主卡摘要按该段权重折算。'**
+  String get compHintBandRatio;
 
   /// No description provided for @compRatioEffective.
   ///
@@ -2128,7 +2146,7 @@ abstract class AppLocalizations {
   /// No description provided for @pdcLatencyTooltip.
   ///
   /// In zh, this message translates to:
-  /// **'DSP 链总延迟: {ms} ms\n点击触发链路测量与时钟同步'**
+  /// **'DSP 链总延迟: {ms} ms\n点击逐个重新测量已启用效果器组件的脉冲延迟'**
   String pdcLatencyTooltip(String ms);
 
   /// 信号流面板：音频输入节点副标题（L-35）
@@ -4471,6 +4489,12 @@ abstract class AppLocalizations {
   /// **'填入编辑器'**
   String get lpApoApply;
 
+  /// No description provided for @lpApoOutputTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'生成脚本超过引擎 256 KB 上限，请减少滤波器或拆分预设。'**
+  String get lpApoOutputTooLarge;
+
   /// No description provided for @lpApoPreview.
   ///
   /// In zh, this message translates to:
@@ -5346,6 +5370,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'压制强度'**
   String get deesserAmount;
+
+  /// No description provided for @deesserThreshold.
+  ///
+  /// In zh, this message translates to:
+  /// **'阈值'**
+  String get deesserThreshold;
 
   /// No description provided for @stHaas.
   ///
@@ -6490,13 +6520,13 @@ abstract class AppLocalizations {
   /// No description provided for @lpReady.
   ///
   /// In zh, this message translates to:
-  /// **'语法就绪'**
+  /// **'就绪'**
   String get lpReady;
 
   /// No description provided for @lpIssues.
   ///
   /// In zh, this message translates to:
-  /// **'{n} 处潜在问题'**
+  /// **'{n}'**
   String lpIssues(int n);
 
   /// No description provided for @lpIssueAt.
@@ -7081,12 +7111,6 @@ abstract class AppLocalizations {
   /// **'平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。'**
   String get compHint;
 
-  /// No description provided for @compTimeconstant.
-  ///
-  /// In zh, this message translates to:
-  /// **'响应/恢复时间'**
-  String get compTimeconstant;
-
   /// No description provided for @compExpert.
   ///
   /// In zh, this message translates to:
@@ -7096,7 +7120,7 @@ abstract class AppLocalizations {
   /// No description provided for @compQuickHint.
   ///
   /// In zh, this message translates to:
-  /// **'阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。'**
+  /// **'阈值决定从哪里开始压缩，比率决定压缩强度，Attack/Release 分别决定压缩起效与恢复速度。'**
   String get compQuickHint;
 
   /// No description provided for @compGranularity.
@@ -7252,7 +7276,7 @@ abstract class AppLocalizations {
   /// No description provided for @compModePairBadge.
   ///
   /// In zh, this message translates to:
-  /// **'性能模式：逐对'**
+  /// **'成对模式'**
   String get compModePairBadge;
 
   /// No description provided for @compModePairHint.
@@ -7756,7 +7780,7 @@ abstract class AppLocalizations {
   /// No description provided for @lpUncompiled.
   ///
   /// In zh, this message translates to:
-  /// **'未编译修改'**
+  /// **'未编译'**
   String get lpUncompiled;
 
   /// No description provided for @lpRunningOldCode.
@@ -10015,6 +10039,12 @@ abstract class AppLocalizations {
   /// **'{count}% 复位'**
   String shellFlowReset(int count);
 
+  /// No description provided for @shellFlowResetLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'复位'**
+  String get shellFlowResetLabel;
+
   /// No description provided for @shellFlowGestureHint.
   ///
   /// In zh, this message translates to:
@@ -10512,6 +10542,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'此模式需要 Shizuku 正在运行并授权。'**
   String get setUxModeUnavailableShizuku;
+
+  /// No description provided for @eqGain.
+  ///
+  /// In zh, this message translates to:
+  /// **'增益'**
+  String get eqGain;
 }
 
 class _AppLocalizationsDelegate

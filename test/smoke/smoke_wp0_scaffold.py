@@ -219,7 +219,8 @@ p.set_i("reverb.preset", 0)
 check("path: matrix (mode=0) -> vendor stereo 0", engine_kind() == 0)
 p.set_i("channels.mode", 1)
 p.set_i("channels.count", 2)
-check("path: mode=1 + count=2 -> MC FDN 1", engine_kind() == 1)
+# 2ch（任意模式）实际走立体声链 → vendor 路径 0（与 process_impl 派发一致）
+check("path: mode=1 + count=2 -> vendor 0", engine_kind() == 0)
 p.set_i("channels.count", 4)
 p.set_i("spatial.binaural", 1)
 p.set_i("spatial.enable", 1)
@@ -242,7 +243,7 @@ p.set_i("channels.mode", 1)
 p.set_i("channels.count", 2)
 p.set_i("spatial.binaural", 0)
 p.set_i("spatial.enable", 0)
-check("path: preset=-2 custom + mode=1 2ch -> MC 1", engine_kind() == 1)
+check("path: preset=-2 custom + mode=1 2ch -> vendor 0", engine_kind() == 0)
 p.close()
 
 # ---------------------------------------------------------------------------

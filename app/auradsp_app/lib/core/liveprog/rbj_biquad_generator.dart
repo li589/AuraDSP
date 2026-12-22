@@ -37,6 +37,13 @@ class _McInstance {
 
 /// EEL2 脚本生成器
 class RbjBiquadGenerator {
+  /// 引擎 liveprog.code / liveprog.mc 的硬上限（字节）。
+  static const int maxOutputBytes = 256 * 1024;
+
+  /// 单次生成的滤波器数量上限：先挡住 UI isolate 上不可能的巨型配置，
+  /// 再按最终生成物字节数做权威闸门。
+  static const int maxActiveFilters = 2048;
+
   /// 生成完整的 EEL2 源代码（按配置自动选立体声 / 多声道路径）。
   static String generate({
     required ApoConfiguration config,
@@ -312,19 +319,26 @@ class RbjBiquadGenerator {
 
     // 每个滤波器 → 目标槽集合。all → 全部 8 槽（越界槽读 0 写丢弃，无害）。
     final instances = <_McInstance>[];
+    final instancesByFilter = <int, List<_McInstance>>{};
     for (var i = 0; i < valid.length; i++) {
       final f = valid[i];
       final id = i + 1;
       if (f.allChannels) {
         for (var lane = 0; lane < 8; lane++) {
-          instances.add(
-            _McInstance(id, _McTarget('a$lane', lane, null), 'f${id}_a$lane'),
+          final inst = _McInstance(
+            id,
+            _McTarget('a$lane', lane, null),
+            'f${id}_a$lane',
           );
+          instances.add(inst);
+          instancesByFilter.putIfAbsent(id, () => []).add(inst);
         }
       } else {
         for (final c in f.channels) {
           for (final t in _targetsFor(c)) {
-            instances.add(_McInstance(id, t, 'f${id}_${t.suffix}'));
+            final inst = _McInstance(id, t, 'f${id}_${t.suffix}');
+            instances.add(inst);
+            instancesByFilter.putIfAbsent(id, () => []).add(inst);
           }
         }
       }
@@ -372,11 +386,18 @@ class RbjBiquadGenerator {
       sb.writeln('gain_g = 10 ^ (g_preamp_db / 20);');
       for (final entry in singlePreamps.entries) {
         final c = entry.key;
-        final suffix = _targetsFor(c).first.suffix;
-        sb.writeln('${suffix}_preamp_db = ${_formatNum(entry.value)};');
-        sb.writeln(
-          'gain_$suffix = 10 ^ (${suffix}_preamp_db / 20);',
-        );
+        // 一个声道可能映射到多个运行时槽位（RL/RR：8ch 的 rl8/rr8、
+        // 4ch 的 rl4/rr4）。定义必须与应用侧同集合，否则应用侧引用的
+        // `gain_rl4/gain_rr4` 不存在，EEL2 按 0 处理会把 4ch 后环绕静音。
+        for (final target in _targetsFor(c)) {
+          sb.writeln(
+            '${target.suffix}_preamp_db = ${_formatNum(entry.value)};',
+          );
+          sb.writeln(
+            'gain_${target.suffix} = '
+            '10 ^ (${target.suffix}_preamp_db / 20);',
+          );
+        }
       }
       sb.writeln();
 
@@ -417,9 +438,15 @@ class RbjBiquadGenerator {
     sb.writeln('gain_g = 10 ^ (g_preamp_db / 20);');
     for (final entry in singlePreamps.entries) {
       final c = entry.key;
-      final suffix = _targetsFor(c).first.suffix;
-      sb.writeln('${suffix}_preamp_db = ${_formatNum(entry.value)};');
-      sb.writeln('gain_$suffix = 10 ^ (${suffix}_preamp_db / 20);');
+      for (final target in _targetsFor(c)) {
+        sb.writeln(
+          '${target.suffix}_preamp_db = ${_formatNum(entry.value)};',
+        );
+        sb.writeln(
+          'gain_${target.suffix} = '
+          '10 ^ (${target.suffix}_preamp_db / 20);',
+        );
+      }
     }
     sb.writeln();
 
@@ -435,7 +462,7 @@ class RbjBiquadGenerator {
         '// Filter $id: ${f.type.code} ${f.freq}Hz ${f.gainDb}dB Q=${f.q} '
         '[${f.allChannels ? 'all channels' : f.channels.map((c) => c.code).join(' ')}]',
       );
-      for (final inst in instances.where((x) => x.filterIndex == id)) {
+      for (final inst in instancesByFilter[id] ?? const <_McInstance>[]) {
         sb.writeln('${inst.name}.$fn($args);');
       }
     }
@@ -502,10 +529,17 @@ class RbjBiquadGenerator {
 
   static String _formatNum(double val) {
     if (!val.isFinite) return '0.0';
-    if (val == val.roundToDouble()) {
+    if (val == val.roundToDouble() && val.abs() < 1e15) {
       return val.toStringAsFixed(1);
     }
-    return val.toString();
+    // EEL2 不接受科学计数法：`1e-7` 会被解析成 `-7`（2026-12-21
+    // 引擎探针实测）。固定小数输出，过小值（低于 1e-15）按 0 处理，
+    // 避免输出错误增益；绝不回落到 `toString()` 的指数记法。
+    if (val.abs() < 1e-15) return '0.0';
+    final fixed = val.toStringAsFixed(12);
+    if (!fixed.contains('.')) return '$fixed.0';
+    final trimmed = fixed.replaceFirst(RegExp(r'[0]+$'), '');
+    return trimmed.endsWith('.') ? '${trimmed}0' : trimmed;
   }
 
   static String _calcFuncName(ApoFilterType type) {

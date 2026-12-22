@@ -50,7 +50,7 @@ smoke_apo_param_layout 交叉断言）：
     v4=340 槽：channels.count 入块，追加末尾不移位；
     v6=342 槽：convolver.enable / ddc.enable 追加末尾不移位；
     v7=344 槽：comp.threshold / comp.ratio 追加末尾不移位；
-    v8..v21 逐版追加末尾不移位，当前 v21=417 槽——逐版明细见下方
+    v8..v22 逐版追加末尾不移位，当前 418 槽（deesser.threshold@417）——逐版明细见下方
     「v8（R-G04-1）… v21（RV18-TLS-06）」注释块，勿只读本段旧摘要）
   strings 区：各槽按上表顺序紧密排列
   映射大小：32768B（向上取整）。
@@ -59,6 +59,7 @@ smoke_apo_param_layout 交叉断言）：
   --check 只比对不写文件，不一致退出码 1（供 smoke 门调用）。
 """
 import hashlib
+import json
 import os
 import re
 import sys
@@ -77,8 +78,15 @@ OUT_C = os.path.join(ROOT, 'core', 'desktop', 'windows-drivers',
                      '03_system_apo', 'ApoParamIndex.h')
 OUT_DART = os.path.join(ROOT, 'app', 'auradsp_app', 'lib', 'engine',
                         'apo_param_index.dart')
+MANIFEST = os.path.join(ROOT, 'tools', 'gen', 'apo_numeric_slots.json')
 
 TYPE_CODE = {'FLOAT': 0, 'INT': 1, 'BOOL': 2}
+# 清单 type → 生成物类型码（与 C 侧 0=float 1=int32 2=bool 对齐）。
+MANIFEST_TYPES = {'float': 0, 'int32': 1, 'bool': 2}
+
+# 显式声明为「引擎专属、不入 APO 数值块」的参数。清单 active 之外的
+# 引擎数值 id 必须登记在此（分类完备性断言），新增引擎专属参数不影响块。
+ENGINE_ONLY_IDS = set()
 
 DYNAMIC_FLOAT_IDS = (
     [f'stereo.band{i}' for i in range(1, 6)]
@@ -156,7 +164,13 @@ def sha16(path):
 # v20（2026-12-18）：deesser.channels 追加为尾部槽（存量 0..408 不移位）。
 # v21（2026-12-18，RV18-TLS-06 补登记）：comp.band1..7.knee 追加为
 # 410..416（deesser.channels@409 之后，存量 0..409 不移位，总槽 417）。
-PARAMS_VERSION = 21
+# v22（2026-12-21，稳定槽位清单 B1/B2）：槽号改由 apo_numeric_slots.json
+# 显式分配（append-only + retired 占位）；数值区按 APO_VALUES_CAPACITY 预留，
+# 字符串 valid 位基址固定为 capacity（不再随 numCount 移动）。本版是一次
+# 布局协议变更（偏移/位基址变化），存量槽号本身不变（0..416 保持原序）。
+# 2026-12-22（L-8）：deesser.threshold 追加为 slot 417；容量预留布局不变，
+# 版本保持 22——旧消费端按 capacity 表跳过未知槽，不误用错位数据。
+PARAMS_VERSION = 22
 
 CSSG_TYPE = {'kFloat': 0, 'kInt32': 1, 'kBool': 2}
 
@@ -244,11 +258,51 @@ EXEMPT = {
 }
 
 
+def load_manifest():
+    """读取稳定槽位清单；返回 (capacity, allocated, by_slot)。
+
+    清单是槽号唯一真相：显式 slot 0..allocated-1，state=active|retired。
+    free 槽由「allocated 之后、capacity 之前」的空位表示。"""
+    data = json.load(open(MANIFEST, encoding='utf-8'))
+    capacity = data['capacity']
+    assert isinstance(capacity, int) and capacity > 0, 'manifest capacity 非法'
+    by_slot = {}
+    for entry in data['slots']:
+        slot = entry['slot']
+        assert isinstance(slot, int) and 0 <= slot < capacity, \
+            f'manifest slot 越界: {slot}'
+        assert slot not in by_slot, f'manifest slot 重复: {slot}'
+        state = entry['state']
+        assert state in ('active', 'retired'), f'manifest state 非法: {state}'
+        if state == 'active':
+            pid = entry.get('id')
+            assert isinstance(pid, str) and pid, f'manifest active id 非法: {slot}'
+            assert entry.get('type') in MANIFEST_TYPES, \
+                f'manifest type 非法: {entry.get("type")}'
+        else:
+            # retired 可保留历史 id（供生成器把引擎表 id 归类为已退役）；
+            # 生成物与 App map 都不会暴露它。
+            assert entry.get('id') is None or isinstance(entry.get('id'), str), \
+                f'manifest retired id 非法: {slot}'
+        by_slot[slot] = entry
+    allocated = max(by_slot) + 1 if by_slot else 0
+    missing = [i for i in range(allocated) if i not in by_slot]
+    assert not missing, f'manifest 槽不连续，缺: {missing}'
+    assert allocated <= capacity, 'manifest allocated > capacity'
+    assert capacity + len(STRING_SLOTS) <= MASK_BYTES * 8, \
+        f'mask overflow: capacity {capacity} + {len(STRING_SLOTS)} ' \
+        f'string slots > {MASK_BYTES * 8} bits'
+    return capacity, allocated, by_slot
+
+
 def parse_numeric_params():
     src = open(PARAM_TABLE, encoding='utf-8').read()
     i = src.find('kEngineParamTable[]')
     assert i > 0, 'kEngineParamTable not found'
     body = src[i:]
+    capacity, allocated, by_slot = load_manifest()
+    retired_ids = {e['id'] for e in by_slot.values()
+                   if e['state'] == 'retired' and e.get('id')}
     numeric = [(m.group(2), TYPE_CODE[m.group(1)])
                for m in re.finditer(r'PARAM_(FLOAT|INT|BOOL)\(\s*"([^"]+)"', body)]
     numeric_ids = [x[0] for x in numeric]
@@ -374,21 +428,53 @@ def parse_numeric_params():
     get_only = {m.group(1) for m in re.finditer(
         r'PARAM_CUSTOM_GET_ONLY\(\s*"([^"]+)"', body)}
     str_ids = {sid for sid, _ in STRING_SLOTS}
-    covered = {pid for pid, _ in out} | set(EXEMPT) | get_only | str_ids
+    covered = ({pid for pid, _ in out} | set(EXEMPT) | set(ENGINE_ONLY_IDS)
+               | retired_ids | get_only | str_ids)
     unclassified = all_ids - covered
     assert not unclassified, \
         f'未分类参数 id（须入块或登记 EXEMPT）: {sorted(unclassified)}'
     stale = set(EXEMPT) - all_ids
     assert not stale, f'EXEMPT 登记了表中不存在的 id: {sorted(stale)}'
-    return out
+
+    # —— 稳定槽位清单：槽序唯一真相（参数表声明顺序不再决定槽号）——
+    legacy = dict(out)  # 引擎数值 id → 类型码（含动态展开项）
+    legacy_numeric = set(legacy) - set(ENGINE_ONLY_IDS) - retired_ids
+    manifest_slots = {}
+    active_ids = set()
+    for slot in range(allocated):
+        entry = by_slot[slot]
+        if entry['state'] != 'active':
+            continue
+        pid = entry['id']
+        assert pid not in active_ids, f'manifest active id 重复: {pid}'
+        active_ids.add(pid)
+        typ = MANIFEST_TYPES[entry['type']]
+        assert pid in legacy, f'manifest active id 不在引擎数值表: {pid}'
+        assert legacy[pid] == typ, \
+            f'manifest type 与引擎表不一致: {pid} ({legacy[pid]} vs {typ})'
+        manifest_slots[slot] = (pid, typ)
+    assert active_ids == legacy_numeric, (
+        'manifest active 与引擎数值参数集不一致:\n'
+        f'  manifest 多出: {sorted(active_ids - legacy_numeric)}\n'
+        f'  引擎多出: {sorted(legacy_numeric - active_ids)}')
+    params = [(None, 0, 'free') for _ in range(capacity)]
+    for slot, (pid, typ) in manifest_slots.items():
+        params[slot] = (pid, typ, 'active')
+    for slot in range(allocated):
+        if by_slot[slot]['state'] == 'retired':
+            params[slot] = (None, 0, 'retired')
+    return params, capacity, allocated
 
 
 def apply_priority_indices(params):
     """Resolve priority ids against the stable numeric layout, failing closed."""
     assert len(APPLY_PRIORITY_IDS) == len(set(APPLY_PRIORITY_IDS)), \
         'APPLY_PRIORITY_IDS 必须唯一'
-    index_by_id = {pid: i for i, (pid, _) in enumerate(params)}
-    assert len(index_by_id) == len(params), 'duplicate numeric param id'
+    index_by_id = {pid: i for i, (pid, _typ, state) in enumerate(params)
+                   if state == 'active'}
+    assert len(index_by_id) == sum(
+        1 for _pid, _typ, state in params if state == 'active'), \
+        'duplicate numeric param id'
     missing = set(APPLY_PRIORITY_IDS) - index_by_id.keys()
     assert not missing, \
         f'APPLY_PRIORITY_IDS 未在 APO 数值槽声明: {sorted(missing)}'
@@ -399,7 +485,8 @@ def apply_dependent_indices(params):
     """Resolve per-priority dependent slots without changing numeric order."""
     assert set(APPLY_DEPENDENT_IDS) == set(APPLY_PRIORITY_IDS), \
         'APPLY_DEPENDENT_IDS 必须与每个优先槽一一对应'
-    index_by_id = {pid: i for i, (pid, _) in enumerate(params)}
+    index_by_id = {pid: i for i, (pid, _typ, state) in enumerate(params)
+                   if state == 'active'}
     counts = []
     indices = []
     for pid in APPLY_PRIORITY_IDS:
@@ -418,9 +505,10 @@ def apply_dependent_indices(params):
     return counts, indices
 
 
-def layout(params):
+def layout(capacity):
     values_off = HEADER_BYTES + MASK_BYTES
-    strings_off = values_off + 4 * len(params)
+    # 容量预留：数值区按 capacity 固定，字符串区偏移不再随参数增删移动。
+    strings_off = values_off + 4 * capacity
     slot_offs = []
     p = strings_off
     for _sid, cap in STRING_SLOTS:
@@ -431,19 +519,30 @@ def layout(params):
     # 先越界的是 mask（位写入 values 区）或 USED 超映射，
     # 生成器不得产出「合法」的越界布局。
     mask_bits = MASK_BYTES * 8
-    assert len(params) + len(STRING_SLOTS) <= mask_bits, \
-        f'mask overflow: {len(params)} params + {len(STRING_SLOTS)} ' \
+    assert capacity + len(STRING_SLOTS) <= mask_bits, \
+        f'mask overflow: {capacity} capacity + {len(STRING_SLOTS)} ' \
         f'string slots > {mask_bits} bits'
     assert total + EP_OVERRIDE_BYTES <= MAPPING_BYTES, \
         f'block {total}+tail {EP_OVERRIDE_BYTES} exceeds mapping {MAPPING_BYTES}'
     return values_off, strings_off, slot_offs, total
 
 
-def gen_c(params, values_off, strings_off, slot_offs, total, digest,
-          priority_indices, dependent_counts, dependent_indices):
+def gen_c(params, capacity, allocated, values_off, strings_off, slot_offs,
+          total, digest, priority_indices, dependent_counts,
+          dependent_indices):
     total3 = total + EP_OVERRIDE_BYTES  # v3 覆写表尾段
-    ids = ',\n    '.join(f'"{pid}"' for pid, _ in params)
-    types = ', '.join(str(t) for _, t in params)
+    id_exprs = []
+    type_codes = []
+    for i, (pid, typ, state) in enumerate(params):
+        if state == 'active':
+            id_exprs.append(f'"{pid}"')
+        elif state == 'retired':
+            id_exprs.append(f'"__retired_{i}"')
+        else:
+            id_exprs.append('nullptr')
+        type_codes.append(str(typ))
+    ids = ',\n    '.join(id_exprs)
+    types = ', '.join(type_codes)
     priority = ', '.join(str(i) for i in priority_indices)
     dependent_counts_s = ', '.join(str(i) for i in dependent_counts)
     dependents = ', '.join(str(i) for i in dependent_indices)
@@ -455,13 +554,19 @@ def gen_c(params, values_off, strings_off, slot_offs, total, digest,
 // Regenerate: python3 tools/gen/gen_apo_param_layout.py
 #pragma once
 
-// APO 参数块序号表（设计 D4）：块内第 i 个 u32 数值槽恒对应
+// APO 参数块序号表（设计 D4 / 稳定槽位清单）：块内第 i 个 u32 数值槽恒对应
 // kApoNumParamIds[i]；类型 0=float 1=int32 2=bool（值均占 4B）。
-#define APO_NUM_PARAM_COUNT {len(params)}
-static const char* const kApoNumParamIds[APO_NUM_PARAM_COUNT] = {{
+// APO_NUM_PARAM_COUNT = 已分配槽数（块头 numCount）；APO_VALUES_CAPACITY =
+// 数值区容量（数组长度与字符串 valid 位基址，新增参数不移动字符串区）。
+// 槽位来源：tools/gen/apo_numeric_slots.json；retired 槽生成 "__retired_<i>"，
+// 空闲槽为 nullptr，host 一律跳过。
+#define APO_NUM_PARAM_COUNT {allocated}
+#define APO_VALUES_CAPACITY {capacity}
+#define APO_STR_MASK_BASE APO_VALUES_CAPACITY
+static const char* const kApoNumParamIds[APO_VALUES_CAPACITY] = {{
     {ids}
 }};
-static const unsigned char kApoNumParamTypes[APO_NUM_PARAM_COUNT] = {{
+static const unsigned char kApoNumParamTypes[APO_VALUES_CAPACITY] = {{
     {types}
 }};
 
@@ -505,11 +610,14 @@ static const unsigned int kApoStrSlotOffsets[APO_STR_SLOT_COUNT] = {{ {str_offs}
 """
 
 
-def gen_dart(params, values_off, strings_off, slot_offs, total, digest,
-             priority_indices, dependent_counts, dependent_indices):
+def gen_dart(params, capacity, allocated, values_off, strings_off, slot_offs,
+             total, digest, priority_indices, dependent_counts,
+             dependent_indices):
     total3 = total + EP_OVERRIDE_BYTES  # v3 覆写表尾段
-    entries = ',\n  '.join(f"'{pid}': {i}" for i, (pid, _) in enumerate(params))
-    types = ', '.join(str(t) for _, t in params)
+    entries = ',\n  '.join(
+        f"'{pid}': {i}" for i, (pid, _typ, state) in enumerate(params)
+        if state == 'active')
+    types = ', '.join(str(typ) for _pid, typ, _state in params)
     priority = ', '.join(str(i) for i in priority_indices)
     dependent_counts_s = ', '.join(str(i) for i in dependent_counts)
     dependents = ', '.join(str(i) for i in dependent_indices)
@@ -521,14 +629,17 @@ def gen_dart(params, values_off, strings_off, slot_offs, total, digest,
 // Source: engine/engine_param_table.h sha256[:16]={digest}
 // Regenerate: python3 tools/gen/gen_apo_param_layout.py
 
-/// APO 参数块序号表（设计 D4）：块内第 i 个 u32 数值槽恒对应
-/// kApoNumParamIds 第 i 项（C 侧同名表）；本表为 id→序号。
-const int kApoNumParamCount = {len(params)};
+/// APO 参数块序号表（设计 D4 / 稳定槽位清单）：块内第 i 个 u32 数值槽恒对应
+/// kApoNumParamIds 第 i 项（C 侧同名表）；本表只含 active id。
+const int kApoNumParamCount = {allocated};
+const int kApoValuesCapacity = {capacity};
+const int kApoStrMaskBase = {capacity};
 const Map<String, int> kApoNumParamIndex = {{
   {entries}
 }};
 
-/// 类型码 0=float 1=int32 2=bool（与 C 侧 kApoNumParamTypes 同序）。
+/// 类型码 0=float 1=int32 2=bool（与 C 侧 kApoNumParamTypes 同序，
+/// 长度 = kApoValuesCapacity；free/retired 槽为 0）。
 const List<int> kApoNumParamTypes = [{types}];
 
 /// 应用优先槽（不改动数值槽序）：bass.mode 先写引擎配方，显式谐波值后覆盖。
@@ -569,16 +680,18 @@ const int kApoEpOverrideEntryBytes = 24;
 
 def main():
     check = '--check' in sys.argv
-    params = parse_numeric_params()
+    params, capacity, allocated = parse_numeric_params()
     priority_indices = apply_priority_indices(params)
     dependent_counts, dependent_indices = apply_dependent_indices(params)
-    values_off, strings_off, slot_offs, total = layout(params)
+    values_off, strings_off, slot_offs, total = layout(capacity)
     digest = sha16(PARAM_TABLE)
     outs = [
-        (OUT_C, gen_c(params, values_off, strings_off, slot_offs, total, digest,
-                      priority_indices, dependent_counts, dependent_indices)),
-        (OUT_DART, gen_dart(params, values_off, strings_off, slot_offs, total,
-                            digest, priority_indices, dependent_counts,
+        (OUT_C, gen_c(params, capacity, allocated, values_off, strings_off,
+                      slot_offs, total, digest, priority_indices,
+                      dependent_counts, dependent_indices)),
+        (OUT_DART, gen_dart(params, capacity, allocated, values_off,
+                            strings_off, slot_offs, total, digest,
+                            priority_indices, dependent_counts,
                             dependent_indices)),
     ]
     rc = 0
@@ -596,7 +709,7 @@ def main():
             print(f'WROTE: {os.path.relpath(path, ROOT)}')
     # ENG-35（2026-12-21）：used 需含 TLS-53 尾段（EP_OVERRIDE_BYTES），
     # 旧打印只算 layout 部分、少报 192B。
-    print(f'numeric params: {len(params)} '
+    print(f'numeric params: {allocated} (capacity {capacity}) '
           f'(dynamic {len(DYNAMIC_FLOAT_IDS)}), '
           f'block used {total + EP_OVERRIDE_BYTES} / {MAPPING_BYTES} bytes '
           f'(layout {total} + tail {EP_OVERRIDE_BYTES})')

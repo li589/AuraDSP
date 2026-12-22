@@ -864,6 +864,13 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
       // APP-12：上一轮探测结束仍未测到（失败或相撞丢结果）→ 重排重试。
       _autoAttempted = false;
       _scheduleAutoProbe(const Duration(milliseconds: 600));
+    } else if (oldWidget.measured && !widget.measured && widget.enabled) {
+      // 2026-12-21 延迟失效：参数/拓扑变化清掉 measured 后，卡片重新自动测；
+      // 否则 measured=false 会停留在“未测量”，旧值虽已丢但不会自愈。
+      _autoAttempted = false;
+      _autoProbeAttempts = 0;
+      _autoProbeWaits = 0;
+      _scheduleAutoProbe();
     }
   }
 
@@ -951,7 +958,12 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
                 borderRadius: BorderRadius.circular(AuraRadius.xs),
                 border: Border.all(color: borderColor, width: 1.0),
               ),
-              child: Text(text, style: monoOf(p, size: 10, color: c)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(text, style: monoOf(p, size: 10, color: c)),
+                ],
+              ),
               ),
             ),
           ),
@@ -1163,6 +1175,17 @@ class _SpectrumPainter extends CustomPainter {
     final n = bands.length.clamp(1, VizBands.count);
     final pk = peaks?.value;
 
+    // 统一柱宽：所有频带共用同一宽度（取最窄对数频带跨度减去间隙），
+    // 柱体在各自频带内居中——避免高频窄带与低频宽带柱宽不一致。
+    var minSpan = 1.0;
+    for (var i = 0; i < n; i++) {
+      final s = VizBands.edgeX(i + 1) - VizBands.edgeX(i);
+      if (s > 0 && s < minSpan) minSpan = s;
+    }
+    final uniformBw = math
+        .max(_minBarWidth, minSpan * size.width - gap)
+        .toDouble();
+
     for (var i = 0; i < n; i++) {
       final v = bands[i].clamp(0.0, 1.0);
       final h = v * size.height;
@@ -1170,9 +1193,7 @@ class _SpectrumPainter extends CustomPainter {
       final x0 = VizBands.edgeX(i) * size.width;
       final x1 = VizBands.edgeX(i + 1) * size.width;
       final span = x1 - x0;
-      // 高频带的真实跨度极窄（19k~20k 仅为中频带的 ~1/4），减去 gap 后会塌成
-      // 1px 发丝。故设最小柱宽并在带内居中，宁可相邻柱轻微相接也不出发丝。
-      final bw = math.max(_minBarWidth, span - gap).toDouble();
+      final bw = uniformBw;
       final x = x0 + (span - bw) / 2;
       final radius = Radius.circular(math.min(2.0, bw / 2).toDouble());
       if (h > 0.5) {

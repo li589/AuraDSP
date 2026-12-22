@@ -12,6 +12,7 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
   final String? activeMilkdropPresetName;
   final bool isOpen;
   final VoidCallback onTap;
+  final bool dense;
 
   const VisualizerStyleDropdownButton({
     super.key,
@@ -19,6 +20,7 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
     this.activeMilkdropPresetName,
     required this.isOpen,
     required this.onTap,
+    this.dense = false,
   });
 
   @override
@@ -50,7 +52,10 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
             constraints: BoxConstraints(
               minHeight: context.touchTargetAtLeast(30),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: EdgeInsets.symmetric(
+              horizontal: dense ? 8 : 10,
+              vertical: dense ? 4 : 6,
+            ),
             decoration: BoxDecoration(
               color: isOpen
                   ? p.accent.withValues(alpha: 0.18)
@@ -70,29 +75,29 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
                   selectedStyle == VisualizerStyle.projectM
                       ? Icons.auto_awesome_motion_rounded
                       : selectedStyle.icon,
-                  size: 16,
+                  size: dense ? 15 : 16,
                   color: p.accent,
                 ),
-                const SizedBox(width: 8),
+                SizedBox(width: dense ? 6 : 8),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 180),
+                  constraints: BoxConstraints(maxWidth: dense ? 140 : 180),
                   child: Text(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: dense ? 11.5 : 12,
                       fontWeight: FontWeight.w600,
                       color: p.text,
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                SizedBox(width: dense ? 4 : 6),
                 Icon(
                   isOpen
                       ? Icons.keyboard_arrow_up_rounded
                       : Icons.keyboard_arrow_down_rounded,
-                  size: 16,
+                  size: dense ? 15 : 16,
                   color: p.textDim,
                 ),
               ],
@@ -443,6 +448,7 @@ class VisualizerActionButton extends StatefulWidget {
   final String tooltip;
   final bool active;
   final VoidCallback onTap;
+  final bool dense;
 
   const VisualizerActionButton({
     super.key,
@@ -450,6 +456,7 @@ class VisualizerActionButton extends StatefulWidget {
     required this.tooltip,
     this.active = false,
     required this.onTap,
+    this.dense = false,
   });
 
   @override
@@ -505,13 +512,14 @@ class _VisualizerActionButtonState extends State<VisualizerActionButton> {
                 width: context.touchTargetAtLeast(32),
                 height: context.touchTargetAtLeast(32),
                 alignment: Alignment.center,
-                padding: const EdgeInsets.all(7),
+                padding: EdgeInsets.all(widget.dense ? 5 : 7),
                 decoration: BoxDecoration(
                   color: bg,
                   borderRadius: BorderRadius.circular(AuraRadius.sm),
                   border: border,
                 ),
-                child: Icon(widget.icon, size: 18, color: iconColor),
+                child: Icon(widget.icon, size: widget.dense ? 16 : 18,
+                    color: iconColor),
               ),
             ),
           ),
@@ -530,12 +538,14 @@ class VisualizerStepButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
+  final bool dense;
 
   const VisualizerStepButton({
     super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,
+    this.dense = false,
   });
 
   @override
@@ -563,7 +573,7 @@ class VisualizerStepButton extends StatelessWidget {
               foregroundColor: enabled ? p.text : p.textDim,
               side: BorderSide(color: p.hairline),
             ),
-            child: Icon(icon, size: 16),
+            child: Icon(icon, size: dense ? 15 : 16),
           ),
         ),
       ),

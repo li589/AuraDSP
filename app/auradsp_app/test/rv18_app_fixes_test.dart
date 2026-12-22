@@ -56,7 +56,6 @@ void main() {
         'compAttack': 0.02,
         'compRelease': 0.14,
         'compScHpf': 0.0,
-        'compTimeconstant': 0.14,
         'limiterOn': false,
         'limiterThreshold': -1.0,
         'limiterReleaseMs': 60.0,

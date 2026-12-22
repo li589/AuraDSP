@@ -99,13 +99,15 @@ static_assert(offsetof(FFTCompander, mbEnabled) ==
 static_assert(offsetof(FFTCompander, bands) >=
                   offsetof(FFTCompander, mbEnabled) + 2 * sizeof(unsigned char),
               "FFTCompander bands must follow MB flags (P-096)");
-static_assert(offsetof(FFTCompander, bands) + sizeof(((FFTCompander*)nullptr)->bands) <=
-                  sizeof(FFTCompander) &&
-              sizeof(FFTCompander) -
-                  (offsetof(FFTCompander, bands) +
-                   sizeof(((FFTCompander*)nullptr)->bands)) <
+static_assert(offsetof(FFTCompander, scHpfDb) ==
+                  offsetof(FFTCompander, bands) +
+                  sizeof(((FFTCompander*)nullptr)->bands),
+              "FFTCompander scHpfDb must directly follow bands (L-3 append-only)");
+static_assert(sizeof(FFTCompander) -
+                  (offsetof(FFTCompander, scHpfDb) +
+                   sizeof(((FFTCompander*)nullptr)->scHpfDb)) <
                   alignof(FFTCompander),
-              "FFTCompander bands must remain the last field (P-096 append-only)");
+              "FFTCompander scHpfDb must remain the last field (L-3 append-only)");
 #include "dsp/dsp_mc_liveprog.h" /* 多声道 EEL 脚本级宿主（方案 B） */
 
 /* legacy liveprogWrapper.c 的错误码转文案（未在头文件声明，全局符号） */
@@ -346,6 +348,8 @@ struct Params {
     std::atomic<int32_t>  deesser_enable{0};
     std::atomic<float>    deesser_freq{6000.0f};  /* Hz [2000,10000] */
     std::atomic<float>    deesser_amount{0.5f};   /* [0,1] */
+    /* 2026-12-22 L-8：齿音触发阈值 dBFS（默认 -26 ≈ 旧 0.05 线性阈值） */
+    std::atomic<float>    deesser_threshold{-26.0f}; /* dBFS [-48,-6] */
     /* 2026-12-18：独立声道掩码（[0,255]，默认全开；仅离散 MC 按掩码处理） */
     std::atomic<int32_t>  deesser_channels{(int32_t)kChMaskAll};
     /* 响度补偿（信号自适应等响度：静音段按简化 ISO226 补低+高） */
@@ -426,7 +430,6 @@ struct Params {
     std::atomic<int32_t>  comp_band_enable[7]{};
     std::atomic<int32_t>  comp_band_solo[7]{};
     std::atomic<int32_t>  comp_band_mute[7]{};
-    std::atomic<float>    comp_timeconstant{0.14f};  /* 秒 [0.02, 0.5] */
     std::atomic<int32_t>  comp_granularity{1};       /* [0, 4] 频带颗粒度 */
     std::atomic<int32_t>  comp_tfresolution{1};      /* [0, 3] 时频模式: 1=标准, 3=Gammatone零延迟 */
     std::atomic<float>    comp_freq[7];              /* 7频段频率(Hz) [20, 20000] */
@@ -1062,6 +1065,15 @@ double spat_motion_phase = 0.0;   /* 3D 环绕相位（度） */
     std::atomic<int32_t> active_mode{0};
     float* mx_scratch = nullptr;         /* max_block*kMxMaxChannels，留存各声道 */
     float* mx_stereo = nullptr;          /* max_block*2，下混后的立体声链输出 */
+    /* [L-9 Phase 0 / review] 矩阵模式下真多声道源的流级粘滞判定：
+     * RT 首次观测到 FL/FR 之外声道本块有活动（>-80dBFS）即置 1，此后
+     * 本流固定走离散 MC 链，不随块间环绕静默/恢复来回切换（避免两条链
+     * 前置处理差异在块边界造成可闻突变）；拓扑/通道重置时清零重判。
+     * 控制侧（reverb_path_kind/comp 路径率/延迟/apply_*）读取同一原子。 */
+    std::atomic<int32_t> mx_true_mc_latched{0};
+    /* 粘滞判定翻转后请求控制侧重配（混响路径归属、comp 表消费路径率、
+     * 延迟），由 drain_latch_reconfigure 在控制安全入口消费。 */
+    std::atomic<int32_t> latch_reconfig_req{0};
     /* [channels.upmix_fill] 源活动保持窗（帧，RT 独占；0=该声道不填充）。
      * 严格零判定 + ~250ms 保持，避免乐句间隙/静音段来回跳变。 */
     int upmix_hold[kMxMaxChannels] = {};
@@ -1108,6 +1120,9 @@ void mc_reverb_reset(auradsp_handle h);
 void apply_arbmag(auradsp_handle h);
 void apply_bass(auradsp_handle h);
 void apply_comp(auradsp_handle h);
+/* 粘滞锁翻转后的控制侧重配：重取混响路径、按新消费率重建 comp 表、
+ * 重算总延迟。调用方须持有 ctrl_mutex（auradsp_viz_read 用 try_lock）。 */
+void drain_latch_reconfigure(auradsp_handle h);
 void apply_convolver(auradsp_handle h);
 void apply_crossfeed(auradsp_handle h);
 void apply_eq(auradsp_handle h);
@@ -1138,6 +1153,10 @@ void bassmono_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void basspsycho_process(auradsp_handle h, float* io, int frames);
 void basspsycho_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void compute_latency(auradsp_handle h, double* out_ms);
+/* 2026-12-21：单组件延迟（与 compute_latency 同常量/条件）；未知 id 返回 0，
+ * latency_component_known 用于区分“未知”和“已知零延迟”。 */
+bool latency_component_known(const char* comp);
+double component_latency_ms(auradsp_handle h, const char* comp);
 void dyneq_process(auradsp_handle h, float* io, int frames);
 /* ENG-16 测试钩子：与 dsp_dyneq.cpp 内 RT 用的同一套 RBJ 搁架系数函数
  * （含 S 合法域钳位），供 dsp_boundary_test 直接链接断言极点在单位圆内。 */
@@ -1163,6 +1182,8 @@ void loudness_process(auradsp_handle h, float* io, int frames);
 void lp_refresh_sliders(auradsp_handle h);
 void lp_sync_sliders_rt(auradsp_handle h);  /* RT thread only (ENG-09) */
 bool mx_downmix(auradsp_handle h, const float* in, float* stereo, int frames, int ch);
+/* [L-9 2026-12-22] 真多声道源判定（FL/FR 之外有活动）；矩阵路径据此转离散。 */
+bool mx_has_true_multichannel(const float* in, int frames, int ch);
 void mx_upmix(auradsp_handle h, float* out, const float* stereo, int frames, int ch);
 /* 预测本块 mx_upmix 是否会回填中置：与 mx_upmix 的源活动门控同一判定，
  * 只读、不推进保持窗。矩阵路径在跑立体声链**之前**调用，结果交给限幅器做

@@ -373,6 +373,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sibilance reduction strength; only the high band is attenuated.';
 
   @override
+  String get gateHintDeessThreshold =>
+      'Sibilance detector threshold in dBFS. Lower values trigger more easily for stronger reduction.';
+
+  @override
   String get gateHintAutoGain =>
       'Compensates the level drop caused by gating in real time.';
 
@@ -381,7 +385,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintThreshold =>
-      'Level where compression starts. Audio below stays untouched; above is reduced proportionally, taming harsh transients.';
+      'Center threshold for compression. The soft knee starts at threshold − knee/2; below that audio is untouched, above it is reduced by the ratio.';
 
   @override
   String get compRatio => 'Ratio';
@@ -448,6 +452,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compChannelModePair => 'Per Pair';
 
   @override
+  String get compSystemFxPartialHint =>
+      'System-wide mode syncs threshold, ratio, knee, attack, and release only. Other controls have no system counterpart and are disabled.';
+
+  @override
   String get compScHpf => 'Sidechain HPF';
 
   @override
@@ -460,7 +468,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String compMultibandSummary(int n) {
-    return 'Multiband · $n bands enabled';
+    return 'Multiband · $n bands active';
   }
 
   @override
@@ -501,7 +509,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'Ratio is the global maximum slope: 4.0 means with a full band weight, every 4 dB above threshold produces only 1 dB more output. The seven band weights scale the actual compression; the main card shows the effective ratio at the average weight.';
+      'Ratio sets the compressed slope: 4.0 means every 4 dB above threshold produces only 1 dB more output; band weights scale the actual slope.';
+
+  @override
+  String get compHintBandRatio =>
+      'Ratio for this band: 4.0 means every 4 dB above threshold produces only 1 dB more output; the summary folds in this band\'s weight.';
 
   @override
   String compRatioEffective(String effective, String ratio, String weight) {
@@ -1223,7 +1235,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String pdcLatencyTooltip(String ms) {
-    return 'Total DSP-chain latency: $ms ms\nClick to run chain measurement and clock sync';
+    return 'Total DSP-chain latency: $ms ms\nClick to re-measure enabled components with pulse probes';
   }
 
   @override
@@ -2504,6 +2516,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpApoApply => 'Load into Editor';
 
   @override
+  String get lpApoOutputTooLarge =>
+      'Generated script exceeds the engine 256 KB limit. Reduce filters or split the preset.';
+
+  @override
   String get lpApoPreview => 'Generated EEL2 Code Preview';
 
   @override
@@ -2967,6 +2983,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deesserAmount => 'Reduction';
+
+  @override
+  String get deesserThreshold => 'Threshold';
 
   @override
   String get stHaas => 'Differential Surround';
@@ -3649,11 +3668,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get lpReady => 'Syntax OK';
+  String get lpReady => 'Ready';
 
   @override
   String lpIssues(int n) {
-    return '$n potential problems';
+    return '$n';
   }
 
   @override
@@ -4001,14 +4020,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Smooths out loud peaks and lifts subtle details for a cohesive sound. The right meter displays real-time gain reduction (GR).';
 
   @override
-  String get compTimeconstant => 'Response / Recovery Time';
-
-  @override
   String get compExpert => 'Expert / Engine analysis';
 
   @override
   String get compQuickHint =>
-      'Threshold sets where compression starts, Ratio sets how hard it compresses, and Response sets how fast it recovers.';
+      'Threshold sets where compression starts, Ratio sets how hard it compresses, and Attack/Release set how fast it engages and recovers.';
 
   @override
   String get compGranularity => 'Granularity';
@@ -4093,7 +4109,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Transfer curve illustrative · GR: engine-measured (max of selected channels) · Input ball: FL/FR';
 
   @override
-  String get compModePairBadge => 'Pair Mode';
+  String get compModePairBadge => 'Pair mode';
 
   @override
   String get compModePairHint =>
@@ -4366,7 +4382,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpCollapseEditor => 'Collapse';
 
   @override
-  String get lpUncompiled => 'Uncompiled edits';
+  String get lpUncompiled => 'Uncompiled';
 
   @override
   String get lpRunningOldCode => 'Running previous code';
@@ -5741,6 +5757,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get shellFlowResetLabel => 'Reset view';
+
+  @override
   String get shellFlowGestureHint =>
       'Drag to pan · scroll to zoom · double-tap to reset';
 
@@ -6034,4 +6053,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get setUxModeUnavailableShizuku =>
       'This mode needs Shizuku running and authorized.';
+
+  @override
+  String get eqGain => 'Gain';
 }

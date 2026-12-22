@@ -41,7 +41,6 @@ const _seededCompressor = <String, dynamic>{
   'enable': true,
   'threshold': -31.0,
   'ratio': 9.0,
-  'timeconstant': 0.4,
   'granularity': 4,
   'tfresolution': 3,
   'autoGain': true,
@@ -2095,6 +2094,7 @@ void main() {
       expect(m.deesserOn, isFalse);
       expect(m.deesserFreq, closeTo(6000.0, 1e-9));
       expect(m.deesserAmount, closeTo(0.5, 1e-9));
+      expect(m.deesserThreshold, closeTo(-26.0, 1e-9));
       expect(m.isStageEnabled('gate'), isFalse);
     });
 
@@ -2112,6 +2112,10 @@ void main() {
       expect(m.deesserFreq, closeTo(2000.0, 1e-9));
       m.setDeesserAmount(5);
       expect(m.deesserAmount, closeTo(1.0, 1e-9));
+      m.setDeesserThreshold(-100);
+      expect(m.deesserThreshold, closeTo(-48.0, 1e-9));
+      m.setDeesserThreshold(0);
+      expect(m.deesserThreshold, closeTo(-6.0, 1e-9));
     });
 
     test('toggleStage 翻转 gate', () {
@@ -2132,7 +2136,8 @@ void main() {
         ..setGateAutoGain(true)
         ..setDeesserEnabled(true)
         ..setDeesserFreq(7500)
-        ..setDeesserAmount(0.8);
+        ..setDeesserAmount(0.8)
+        ..setDeesserThreshold(-34.5);
       final snap = PresetLibrary.snapshot(src, name: '__gate__');
       final g = snap.params['gate'] as Map<String, dynamic>;
       expect(g['enable'], isTrue);
@@ -2141,6 +2146,7 @@ void main() {
       final d = snap.params['deesser'] as Map<String, dynamic>;
       expect(d['enable'], isTrue);
       expect((d['freq'] as num).toDouble(), closeTo(7500.0, 1e-9));
+      expect((d['threshold'] as num).toDouble(), closeTo(-34.5, 1e-9));
 
       final m = AppModel(testing: true);
       PresetLibrary.apply(
@@ -2156,6 +2162,7 @@ void main() {
       expect(m.deesserOn, isTrue);
       expect(m.deesserFreq, closeTo(7500.0, 1e-9));
       expect(m.deesserAmount, closeTo(0.8, 1e-9));
+      expect(m.deesserThreshold, closeTo(-34.5, 1e-9));
     });
   });
 
@@ -2707,17 +2714,8 @@ void main() {
       final m = AppModel(testing: true);
       PresetLibrary.apply(m, nested, fullRewrite: false);
       expect(m.compBandThresholds[0], closeTo(-20.0, 1e-9));
-
-      final legacy = AuraPreset(
-        name: '__tc__',
-        createdAt: DateTime.now().toIso8601String(),
-        params: {
-          'comp': {'timeconstant': 0.25},
-        },
-      );
-      PresetLibrary.apply(m, legacy, fullRewrite: false);
-      expect((legacy.params['comp'] as Map).containsKey('attack'), isFalse,
-          reason: '迁移只能写副本，不得改写调用方预设对象');
+      expect((nested.params['comp'] as Map).length, 1,
+          reason: '应用只操作副本，不得给调用方预设补键');
     });
 
     test('与出厂同名的保存自动改名，避免两个同名项', () {

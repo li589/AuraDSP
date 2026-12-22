@@ -11,8 +11,21 @@ final class DecodedWav {
   DecodedWav(this.data, this.sampleRate, [this.channels = 2]);
 }
 
-DecodedWav? decodeWavFile(String path, {bool fold = true}) {
-  final bytes = File(path).readAsBytesSync();
+DecodedWav? decodeWavFile(
+  String path, {
+  bool fold = true,
+  int maxBytes = 64 * 1024 * 1024,
+}) {
+  final file = File(path);
+  try {
+    if (!file.existsSync()) return null;
+    // 先闸大小再整读：源文件来自 UI/会话，超限时必须 fail-closed，
+    // 不能先 readAsBytesSync 把内存打满。
+    if (maxBytes > 0 && file.statSync().size > maxBytes) return null;
+  } catch (_) {
+    return null;
+  }
+  final bytes = file.readAsBytesSync();
   final bd = ByteData.sublistView(bytes);
   if (bytes.length < 44) return null;
   if (bytes[0] != 0x52 || bytes[1] != 0x49) return null; // "RI"
@@ -146,4 +159,62 @@ DecodedWav? decodeMp3File(AuraDspLib lib, String path) {
     malloc.free(ratePtr);
     malloc.free(framesPtr);
   }
+}
+
+/// 播放源解码 worker（WAV/MP3 统一入口）。
+///
+/// 必须只在一次性 worker isolate 里调用：音频 isolate 不得同步读文件、
+/// 解析 WAV 或调用 dr_mp3；worker 返回可发送的 Map（Float32List 由
+/// Isolate.run 复制回音频 isolate）。
+Map<String, Object?> decodePlaybackSourceWorker(Map<String, Object?> args) {
+  final path = args['path'] as String;
+  final mp3 = args['mp3'] as bool;
+  final maxBytes = args['maxBytes'] as int;
+  try {
+    if (mp3) {
+      final enginePath = args['enginePath'] as String?;
+      final l = AuraDspLib.load(
+        enginePath != null && enginePath.isNotEmpty ? enginePath : null,
+      );
+      final d = decodeMp3File(l, path);
+      if (d == null) return {'ok': false};
+      return {
+        'ok': true,
+        'mp3': true,
+        'fold': d.data,
+        'rate': d.sampleRate,
+        'channels': d.channels,
+      };
+    }
+    final fold = decodeWavFile(path, fold: true, maxBytes: maxBytes);
+    if (fold == null) return {'ok': false};
+    final raw = fold.channels > 2
+        ? decodeWavFile(path, fold: false, maxBytes: maxBytes)
+        : null;
+    return {
+      'ok': true,
+      'mp3': false,
+      'fold': fold.data,
+      'rate': fold.sampleRate,
+      'channels': fold.channels,
+      if (raw != null) 'raw': raw.data,
+      if (raw != null) 'rawChannels': raw.channels,
+    };
+  } catch (e) {
+    return {'ok': false, 'error': '$e'};
+  }
+}
+
+Future<Map<String, Object?>> decodePlaybackSourceOffThread({
+  required String path,
+  required bool mp3,
+  required int maxBytes,
+}) {
+  final args = <String, Object?>{
+    'path': path,
+    'mp3': mp3,
+    'maxBytes': maxBytes,
+    'enginePath': AuraDspLib.loadedPath,
+  };
+  return Isolate.run(() => decodePlaybackSourceWorker(args));
 }

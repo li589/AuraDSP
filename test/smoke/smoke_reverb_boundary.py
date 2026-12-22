@@ -154,16 +154,19 @@ silence_all(e)
 print("=== [1] 路径判定 & 30ms 互斥证明 ===")
 # 矩阵模式（默认立体声链）→ vendor
 path_case(e, "matrix 2ch preset=5 -> vendor +30ms", 0, 2, 5, 0, 30.0)
-# 离散 2ch 也属于 MC FDN（文档 D3/§3.2）
-path_case(e, "discrete 2ch preset=5 -> FDN +0ms", 1, 2, 5, 1, 0.0)
+# 2ch（任意模式，含 mode=1）实际走立体声链 → vendor 混响 +30ms。
+# [复核注] 旧注释称"离散 2ch 也属于 MC FDN"，与 process_impl 的
+# multichannel=ch>2 派发矛盾（0c8f9b78 已将 reverb_path_kind 对齐真实
+# 立体声链）；此处按真实消费路径断言 vendor。
+path_case(e, "2ch mode=1 preset=5 -> vendor +30ms", 1, 2, 5, 0, 30.0)
 path_case(e, "discrete 8ch preset=5 -> FDN +0ms", 1, 8, 5, 1, 0.0)
 # 双耳：mode=1 但满足 binaural && spatial.enable && count>=4 → vendor
 path_case(e, "discrete 8ch + binaural -> vendor +30ms", 1, 8, 5, 0, 30.0,
           binaural=1, spatial_on=1)
 path_case(e, "discrete 4ch + binaural -> vendor +30ms", 1, 4, 5, 0, 30.0,
           binaural=1, spatial_on=1)
-# count<4 不允许双耳接管
-path_case(e, "discrete 2ch + binaural flags -> FDN +0ms", 1, 2, 5, 1, 0.0,
+# count<4 不允许双耳接管（仍走立体声链 vendor）
+path_case(e, "2ch mode=1 + binaural flags -> vendor +30ms", 1, 2, 5, 0, 30.0,
           binaural=1, spatial_on=1)
 # 只有 binaural 或只有 spatial.enable 都不算双耳路径
 path_case(e, "binaural flag without spatial.enable -> FDN", 1, 8, 5, 1, 0.0,

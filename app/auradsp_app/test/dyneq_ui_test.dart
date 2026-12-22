@@ -74,4 +74,31 @@ void main() {
     expect(_slider('param.dyneq.low.freq'), findsNothing);
     expect(_slider('param.dyneq.high.freq'), findsNothing);
   });
+
+  testWidgets('动态 EQ 频段行：文字左对齐、开关贴右缘', (tester) async {
+    tester.view.physicalSize = const Size(1280, 3600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_app(model));
+    await tester.pumpAndSettle();
+
+    final band = find.byKey(const ValueKey('dyneq.band.0'));
+    await tester.ensureVisible(band);
+    await tester.pumpAndSettle();
+    final l = AppLocalizations.of(tester.element(band))!;
+    final bandRect = tester.getRect(band);
+    final titleRect = tester.getRect(
+      find.descendant(of: band, matching: find.text(l.dyneqBandLow)),
+    );
+    final switchRect = tester.getRect(
+      find.byKey(const ValueKey('param.dyneq.low.enable')),
+    );
+    expect((titleRect.left - bandRect.left).abs(), lessThan(2.5),
+        reason: '频段标题应左对齐');
+    expect((bandRect.right - switchRect.right).abs(), lessThan(2.5),
+        reason: '频段开关应贴频段行右缘');
+  });
 }

@@ -138,6 +138,11 @@ static auradsp_status request_geometry_locked(auradsp_handle h, int32_t channels
     if (old_channels != channels || old_mode != mode) {
         compute_latency(h, &h->latency_ms);
         reset_channel_state(h, next);  /* 最后置 reset_req；下一次激活同块消费。 */
+        /* 几何切换会改变 comp 的消费路径率（立体声/离散/双耳折叠）。
+         * 仅靠 comp.* 参数钩子重提交，会让已启用的 comp 一直使用旧表。 */
+        if (h->p.comp_enable.load(std::memory_order_relaxed)) {
+            apply_comp(h);
+        }
     }
     if (!auradsp_detail::finish_geometry_publication(h->pending_generation, next))
         return AURADSP_E_STATE;
@@ -645,8 +650,28 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             const int layout =
                 h->p.channels_layout.load(std::memory_order_relaxed);
             /* 5.1.2 天空声道已移除，只支持 legacy 7.1 布局 */
-            if (mode == 1) {
-                /* 模式 1: 离散多声道独立处理 (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
+            /* [L-9 2026-12-22 / BUG-S02 Phase 0] 真多声道源即使 UI 选了
+             * 矩阵模式，也走离散链；矩阵只留给 FL/FR 立体声内容上混。
+             * 判定为流级粘滞：本流首块一旦检出 FL/FR 之外声道有活动，
+             * 后续块（含环绕静默间隙）固定沿用离散链，避免两条链前置
+             * 处理差异在块边界来回切换出可闻突变。粘滞锁在拓扑重置
+             * （reset_channel_state[_rt]）时清零重判。 */
+            bool routeDiscrete = (mode == 1);
+            if (!routeDiscrete) {
+                if (h->mx_true_mc_latched.load(std::memory_order_relaxed) != 0) {
+                    routeDiscrete = true;
+                } else if (mx_has_true_multichannel(h->mx_scratch, frames, ch)) {
+                    h->mx_true_mc_latched.store(1, std::memory_order_relaxed);
+                    /* 粘滞翻转可能改变混响归属与 comp 消费路径率：
+                     * 交控制安全入口（get/set_param、延迟查询、viz_read）
+                     * 消费重配，RT 内不做表重建。 */
+                    h->latch_reconfig_req.store(1, std::memory_order_release);
+                    routeDiscrete = true;
+                }
+            }
+            if (routeDiscrete) {
+                /* 模式 1 / 真多声道：离散多声道独立处理
+                 * (Phase B: Category A 独立单声道滤波 + Category B 声场保持) */
                 process_multichannel_chain(h, h->mx_scratch, out, frames, ch);
                 h->frames_since_viz += frames;
                 mcVizTap = true;
@@ -686,9 +711,10 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
         /* 多声道 EEL 脚本级（方案 B）：模式分发后的母带位——脚本看到
          * 全链处理完成的最终多声道信号。未使能/未编译时逐字节直通。 */
         if (h->mc_lp) mc_liveprog_process(h->mc_lp, out, frames, ch);
-        /* 复核：MC LiveProg 是矩阵/离散路径最后一个可写入者，Stage 4 之后
-         * 可能引入 NaN/Inf；在 viz tap 前再补一道全声道安全卫士。 */
-        output_safety_guard(out, frames * ch);
+        /* [L-22 2026-12-22] MC LiveProg 是链尾最后一个可写入者；只有它
+         * 启用时才需要第二道全声道卫士（各分支链内已各有 final guard）。
+         * 无 MC LiveProg 时跳过，矩阵路径不再对同一块重复全扫。 */
+        if (h->mc_lp) output_safety_guard(out, frames * ch);
         /* [审查 L18 2026-11-25] viz tap 本体：频谱历史与逐声道峰值
          * （viz_write 内填 ch_out_peak）须含 MC LiveProg 贡献，与
          * 立体声路径口径一致（其 LiveProg 在链内、tap 在链后）。
@@ -821,6 +847,7 @@ auradsp_status auradsp_set_param(auradsp_handle h, const char* id,
                                  const void* value, uint32_t bytes) {
     if (!h || !id || !value) return AURADSP_E_PARAM;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+    drain_latch_reconfigure(h);
 
     const EngineParamDesc* desc = find_param_desc(id);
     if (desc) {
@@ -873,6 +900,7 @@ auradsp_status auradsp_get_param(auradsp_handle h, const char* id,
                                  void* out_value, uint32_t bytes) {
     if (!h || !id || !out_value) return AURADSP_E_PARAM;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+    drain_latch_reconfigure(h);
 
     const EngineParamDesc* desc = find_param_desc(id);
     if (desc) {
@@ -907,9 +935,20 @@ double auradsp_get_latency_ms(auradsp_handle h) {
     /* E-03：jdsp.fs / enableASRC 由控制侧在 ASRC 重配时改写，读侧必须与
      * set_param 同锁才能避免形式上的数据竞争（块长已走原子快照）。 */
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+    drain_latch_reconfigure(h);
     double ms = 0.0;
     compute_latency(h, &ms);
     return ms;
+}
+
+int auradsp_get_component_latency_ms(auradsp_handle h, const char* component,
+                                     double* out_ms) {
+    if (!h || !component || !out_ms) return -1;
+    std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+    drain_latch_reconfigure(h);
+    if (!latency_component_known(component)) return -1;
+    *out_ms = component_latency_ms(h, component);
+    return 0;
 }
 
 const char* auradsp_last_error(auradsp_handle h) {
@@ -928,6 +967,12 @@ const char* auradsp_last_error(auradsp_handle h) {
 
 uint32_t auradsp_viz_read(auradsp_handle h, auradsp_viz_frame* out, uint32_t max_frames) {
     if (!h || !out || !max_frames) return 0;
+    /* 控制安全入口：宿主的可视化轮询（应用内 10-50ms 一次）顺带消费
+     * 粘滞翻转后的重配请求；try_lock 失败留给下一次或 set/get_param。 */
+    if (h->latch_reconfig_req.load(std::memory_order_acquire) != 0) {
+        std::unique_lock<std::mutex> lk(h->ctrl_mutex, std::try_to_lock);
+        if (lk.owns_lock()) drain_latch_reconfigure(h);
+    }
     return h->viz.read(out, max_frames);
 }
 

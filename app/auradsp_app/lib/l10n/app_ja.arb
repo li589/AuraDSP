@@ -164,9 +164,10 @@
   "gateHintDeess": "歯擦音（s/sh/ch）を動的に抑え、低域の豊かさは保ちます。",
   "gateHintDeessFreq": "歯擦音を検出するサイドチェーン帯域。歯擦音が強い場合は下げ、こもる場合は上げます。",
   "gateHintDeessAmount": "歯擦音の抑圧量。高域のみを減衰し、低域の声は変えません。",
+  "gateHintDeessThreshold": "歯擦音の検出しきい値（dBFS）。低いほど検出されやすく、抑圧が強くなります。",
   "gateHintAutoGain": "ゲートによる全体レベルの低下をリアルタイムに補正します。",
   "compThreshold": "しきい値",
-  "compHintThreshold": "コンプレッションを開始するレベル。それ以下はそのまま、以上は比例的に抑え、過激なトランジェントを整えます。",
+  "compHintThreshold": "コンプレッションの中心しきい値。ソフトニーは「しきい値 − ニー/2」から始まり、それ以下はそのまま、以上はレシオに従って抑えます。",
   "compRatio": "レシオ",
   "compKnee": "ニー",
   "compHintKnee": "0 = ハードニー。大きくするとしきい値付近の圧縮が滑らかになります。",
@@ -187,10 +188,11 @@
   "compChannelMode": "ルーティングモード",
   "compChannelModeChannel": "チャンネル単位",
   "compChannelModePair": "ペア単位",
+  "compSystemFxPartialHint": "システム全体モードではしきい値・レシオ・ニー・アタック・リリースのみ同期します。その他の項目はシステム側に対応機能がないため無効です。",
   "compScHpf": "サイドチェーン HPF",
   "compHintScHpf": "検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。",
   "compQuickHintMultiband": "マルチバンド：各バンドの threshold/ratio/attack/release を使用。knee/Mix/出力は全体設定です。",
-  "compMultibandSummary": "マルチバンド · {n} バンド有効",
+  "compMultibandSummary": "マルチバンド · {n} バンド参加",
   "compMultibandCardHint": "マルチバンドでは全体の threshold/ratio/attack/release は使用しません。Expert で各バンドを調整してください。",
   "compMultiband": "マルチバンド圧縮",
   "compMultibandUnsupported": "Android のシステム音声では真のマルチバンドは未対応です。デスクトップ/Windows で使用してください。",
@@ -201,7 +203,8 @@
   "compBandWeightIgnored": "マルチバンドモードは各バンドの独立パラメータを使用し、単段のスペクトル重みグラフは非表示です。",
   "compMix": "ミックス",
   "compHintMix": "100% は全ウェット（圧縮後の音のみ）。下げると原音を混ぜてパラレル圧縮になります。",
-  "compHintRatio": "レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールし、メインカードは平均重みでの実効レシオを表示します。",
+  "compHintRatio": "レシオは圧縮区間の傾きです。4.0 はしきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味し、実際の傾きはバンド重みでスケールされます。",
+  "compHintBandRatio": "このバンドのレシオ。4.0 はしきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味し、サマリーはこのバンドの重みを反映します。",
   "compRatioEffective": "実効レシオ {effective}:1（全体 {ratio}:1 × 7 バンド平均重み {weight}。負は圧縮、正は拡張）",
   "compHintRelease": "圧縮後の回復速度。短いほど俊敏でトランジェントが強調され、長いほど滑らかで透明感が出ます。",
   "compHintBandwidth": "周波数分析の分解能。粗い設定は応答が速く電子音楽向き、精密設定は帯域分離が良くボーカル・器楽向き。",
@@ -458,7 +461,7 @@
   },
   "dspBypassHint": "DSP バイパス中 · クリックで処理を再開",
   "dspActiveHint": "DSP 処理中 · クリックでグローバルバイパスを切り替え",
-  "pdcLatencyTooltip": "DSPチェーン総遅延: {ms} ms\nクリックでチェーン測定とクロック同期を実行",
+  "pdcLatencyTooltip": "DSPチェーン総遅延: {ms} ms\nクリックで有効なエフェクトのパルス遅延を個別に再測定",
   "@pdcLatencyTooltip": {
     "placeholders": {
       "ms": {
@@ -931,6 +934,7 @@
     }
   },
   "lpApoApply": "エディタに読み込む",
+  "lpApoOutputTooLarge": "生成スクリプトがエンジンの 256 KB 上限を超えています。フィルターを減らすかプリセットを分割してください。",
   "lpApoPreview": "生成された EEL2 コードプレビュー",
   "lpFind": "検索",
   "lpReplace": "置換",
@@ -1123,6 +1127,7 @@
   "deesserTitle": "デエッサー",
   "deesserFreq": "歯擦音帯域",
   "deesserAmount": "減衰量",
+  "deesserThreshold": "閾値",
   "stHaas": "差分サラウンド",
   "stExciter": "エキサイター",
   "stLoudness": "ラウドネス",
@@ -1350,8 +1355,8 @@
       }
     }
   },
-  "lpReady": "構文OK",
-  "lpIssues": "{n} 件の潜在的問題",
+  "lpReady": "OK",
+  "lpIssues": "{n}",
   "@lpIssues": {
     "placeholders": {
       "n": {
@@ -1618,9 +1623,8 @@
   "chainVstHint": "複数スロットを並行マウント。下で各プラグインの挿入ステージと順序を個別設定。",
   "compTitle": "ダイナミックコンプレッサー",
   "compHint": "突発的な大音量を抑え、微弱な音のディテールを持ち上げて音圧を均一化します。右側のメーターはリアルタイムのゲインリダクション（GR）を表示します。",
-  "compTimeconstant": "応答/回復時間",
   "compExpert": "Expert / エンジン解析",
-  "compQuickHint": "Threshold は圧縮開始点、Ratio は圧縮の強さ、応答時間は回復の速さを決めます。",
+  "compQuickHint": "Threshold は圧縮開始点、Ratio は圧縮の強さ、Attack/Release は圧縮の立ち上がりと回復の速さを決めます。",
   "compGranularity": "粒度",
   "compGranularityVeryLow": "超低",
   "compGranularityLow": "低",
@@ -1646,7 +1650,7 @@
   "compFreeFrequency": "周波数を自由調整",
   "compResetFrequencies": "周波数をリセット",
   "compTransferIllustrative": "伝達曲線は概念図 · GR はエンジン実測（選択チャンネル最大）· 入力ボールは FL/FR レベル",
-  "compModePairBadge": "ペアモード（省電力）",
+  "compModePairBadge": "ペアモード",
   "compModePairHint": "CPUとメモリを節約するため、チャンネルペア単位でコンプレッサースロットを割り当てます。ペア全体は検出器を共有し、片方のみの場合は選択したチャンネルを単独で処理します（隣接チャンネルとは連動しません）。",
   "compModeSemiSelectedWarning": "片側のみ選択：選択したチャンネルはペア連動なしで単独圧縮されます",
   "autoGainCompensation": "自動ゲイン補正",
@@ -2294,6 +2298,7 @@
       }
     }
   },
+  "shellFlowResetLabel": "リセット",
   "shellFlowGestureHint": "ドラッグで移動 · スクロールでズーム · ダブルタップでリセット",
   "shellPowerToBypass": "タップでバイパス（現在処理中）",
   "shellPowerToStart": "タップで処理開始（現在バイパス）",
@@ -2504,5 +2509,6 @@
   "setUxApoStateLocked": "解除マーク済み。タップで取消",
   "setUxModeUnavailableRoot": "このモードには Root が必要ですが、検出されませんでした。",
   "setUxModeUnavailableModule": "このモードには専用モジュールのインストールが必要です。",
-  "setUxModeUnavailableShizuku": "このモードには Shizuku の起動と許可が必要です。"
+  "setUxModeUnavailableShizuku": "このモードには Shizuku の起動と許可が必要です。",
+  "eqGain": "ゲイン"
 }

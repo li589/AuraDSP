@@ -597,26 +597,10 @@ abstract final class PresetLibrary {
     bool fullRewrite = true,
     bool respectSystemFx = true,
   }) {
-    // 始终在副本上应用：迁移/默认合并/节钩子都不得改写调用方持有的
-    // AuraPreset.params（旧实现 fullRewrite=false 会写回 timeconstant）。
+    // 始终在副本上应用：默认合并/节钩子都不得改写调用方持有的
+    // AuraPreset.params。
     final src = Map<String, dynamic>.from(preset.params);
     final p = fullRewrite ? _mergeDefaults(src) : src;
-
-    // P1c：旧 schema 只剩单一 timeconstant 时，把它迁移为 Attack/Release，
-    // 避免 _mergeDefaults 的新默认值（0.14/0.14）覆盖旧的自定义时间常数。
-    final rawComp = src['comp'];
-    if (rawComp is Map &&
-        rawComp['attack'] == null &&
-        rawComp['release'] == null &&
-        rawComp['timeconstant'] is num) {
-      final tc = (rawComp['timeconstant'] as num).toDouble();
-      final migrated = Map<String, dynamic>.from(
-        (p['comp'] as Map?) ?? const <String, dynamic>{},
-      );
-      migrated['attack'] = tc;
-      migrated['release'] = tc;
-      p['comp'] = migrated;
-    }
 
     var skippedSections = 0;
     for (final section in ParamRegistry.sections) {

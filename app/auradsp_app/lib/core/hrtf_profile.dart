@@ -46,6 +46,8 @@ class HrtfProfile {
   static const int maxDirections = 32;
   static const int maxTaps = 128;
   static const int minTaps = 8;
+  static const int maxSerializedBytes =
+      20 + maxDirections * 2 * 4 + maxDirections * maxTaps * 4 * 2;
 
   final String name;
   final int sampleRate;
@@ -261,6 +263,9 @@ class HrtfProfile {
 
   static HrtfProfile fromBytes(Uint8List bytes) {
     if (bytes.length < 20) throw const HrtfProfileException('HRIR 文件过短', code: 'fileTooShort');
+    if (bytes.length > maxSerializedBytes) {
+      throw const HrtfProfileException('HRIR 文件过大', code: 'fileTooLarge');
+    }
     final bd = ByteData.sublistView(bytes);
     if (bd.getUint8(0) != 0x41 ||
         bd.getUint8(1) != 0x48 ||
@@ -279,23 +284,42 @@ class HrtfProfile {
     if (taps < minTaps || taps > maxTaps) {
       throw const HrtfProfileException('HRIR taps 非法', code: 'fileTapsInvalid');
     }
+    if (sampleRate < 8000 || sampleRate > 192000) {
+      throw const HrtfProfileException('HRIR 采样率非法', code: 'fileSampleRateInvalid');
+    }
     final need = 20 + count * 2 * 4 + count * taps * 4 * 2;
     if (bytes.length < need) throw const HrtfProfileException('HRIR 文件数据不完整', code: 'fileTruncated');
     var off = 20;
     final dirs = Float32List(count * 2);
     for (var i = 0; i < dirs.length; ++i) {
       dirs[i] = bd.getFloat32(off, Endian.little);
+      if (!dirs[i].isFinite) {
+        throw const HrtfProfileException('HRIR 方向含非有限值', code: 'fileNonFinite');
+      }
       off += 4;
     }
     final left = Float32List(count * taps);
     for (var i = 0; i < left.length; ++i) {
       left[i] = bd.getFloat32(off, Endian.little);
+      if (!left[i].isFinite) {
+        throw const HrtfProfileException('HRIR 左耳含非有限值', code: 'fileNonFinite');
+      }
       off += 4;
     }
     final right = Float32List(count * taps);
     for (var i = 0; i < right.length; ++i) {
       right[i] = bd.getFloat32(off, Endian.little);
+      if (!right[i].isFinite) {
+        throw const HrtfProfileException('HRIR 右耳含非有限值', code: 'fileNonFinite');
+      }
       off += 4;
+    }
+    for (var i = 0; i < count; i++) {
+      final az = dirs[i * 2];
+      final el = dirs[i * 2 + 1];
+      if (az < -180 || az > 180 || el < -90 || el > 90) {
+        throw const HrtfProfileException('HRIR 方向角度越界', code: 'fileAngleRange');
+      }
     }
     return HrtfProfile(
       name: 'Saved HRIR',

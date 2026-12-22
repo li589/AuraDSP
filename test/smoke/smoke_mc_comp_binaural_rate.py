@@ -39,7 +39,7 @@ DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
 
 BLOCK = 512
 CH = 8
-FREQ = 13600.0
+FREQ = 3400.0
 FAIL = []
 
 

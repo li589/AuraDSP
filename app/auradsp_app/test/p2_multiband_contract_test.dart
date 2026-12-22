@@ -80,17 +80,17 @@ void main() {
     expect(m.compBandMutes, everyElement(false));
   });
 
-  test('factory legacy timeconstant is migrated into attack/release', () {
+  test('factory presets no longer carry retired comp.timeconstant', () {
     for (final name in ['Pop Vocal Clarity', 'Rock Bass Impact']) {
       final raw = jsonDecode(
         _read('assets/presets/factory/$name.json'),
       ) as Map<String, dynamic>;
       final comp = (raw['params'] as Map<String, dynamic>)['comp']
           as Map<String, dynamic>;
-      expect(comp['attack'], comp['timeconstant'],
-          reason: '$name attack must follow legacy timeconstant');
-      expect(comp['release'], comp['timeconstant'],
-          reason: '$name release must follow legacy timeconstant');
+      expect(comp.containsKey('timeconstant'), isFalse,
+          reason: '$name must not carry the retired comp.timeconstant');
+      expect(comp['attack'], isA<num>(), reason: name);
+      expect(comp['release'], isA<num>(), reason: name);
     }
   });
 }

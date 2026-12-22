@@ -187,19 +187,19 @@ def engine_fixtures():
         finally:
             lib.auradsp_destroy(h)
 
-    # mx_upmix 精确口径（engine_chain.cpp）：C=(L+R)*k（c9e1ba62，2026-12-17
-    # 「矩阵上混 C 回填恢复约 1.0×」；此前是 (L+R)/2*k 的半量）、SL/BL=L*k、
-    # SR/BR=R*k、LFE 原样直通；fill=0 且源声道无活动时 C/SL/SR/BL/BR
-    # 写 0（LFE 不受门控）。
+    # mx_upmix 精确口径（L-9 2026-12-22）：C=(L+R)*k、SL=L*k、SR=R*k、
+    # BL=(L-R)*0.5、BR=(R-L)*0.5（7.1 两对环绕去重）；fill=0 且源声道
+    # 无活动时 C/SL/SR/BL/BR 写 0。Phase 0 后 LFE 有源会走离散，
+    # 所以矩阵用例喂 FL/FR 并在干净实例上验证；LFE 直通由离散用例覆盖。
     k = 0.70710678
     fl, fr, lfe = 0.125, 0.25, 0.375
     matrix_cases = [
-        (0, [fl, fr, 0.0, lfe, 0.0, 0.0, 0.0, 0.0]),
-        (1, [fl, fr, (fl + fr) * k, lfe,
-             fl * k, fr * k, fl * k, fr * k]),
+        (0, [fl, fr, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        (1, [fl, fr, (fl + fr) * k, 0.0,
+             fl * k, fr * k, (fl - fr) * 0.5, (fr - fl) * 0.5]),
     ]
     for fill, frame in matrix_cases:
-        got = process(0, fill, fl, fr, lfe)
+        got = process(0, fill, fl, fr, 0.0)
         expected = frame * 64
         check(f"matrix upmix_fill={fill} exact 8ch frame every frame "
               f"(incl. LFE passthrough, FL/FR sources)",

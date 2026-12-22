@@ -166,7 +166,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                   ),
                 ),
               ),
-              const SizedBox(width: AuraSpace.sm),
+              SizedBox(width: compact ? 2 : AuraSpace.sm),
               if (_expanded) ...[
                 if (_selectedTab == 0 && scriptSliders.isNotEmpty) ...[
                   _buildResetButton(
@@ -213,7 +213,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                     },
                   ),
                 ],
-                const SizedBox(width: AuraSpace.xs),
+                SizedBox(width: compact ? 0 : AuraSpace.xs),
               ],
               IconButton(
                 icon: Icon(
@@ -225,8 +225,8 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                 ),
                 padding: EdgeInsets.zero,
                 constraints: BoxConstraints.tightFor(
-                  width: context.touchTargetAtLeast(28),
-                  height: context.touchTargetAtLeast(28),
+                  width: compact ? 32 : context.touchTargetAtLeast(28),
+                  height: compact ? 32 : context.touchTargetAtLeast(28),
                 ),
                 tooltip: _expanded ? l.lpSlidersCollapse : l.lpSlidersExpand,
                 onPressed: () => setState(() => _expanded = !_expanded),
@@ -347,8 +347,8 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
       tooltip: tooltip,
       padding: EdgeInsets.zero,
       constraints: BoxConstraints.tightFor(
-        width: context.touchTargetAtLeast(28),
-        height: context.touchTargetAtLeast(28),
+        width: context.isCompactWidth ? 32 : context.touchTargetAtLeast(28),
+        height: context.isCompactWidth ? 32 : context.touchTargetAtLeast(28),
       ),
       // UX-LIB-17：全部复位先确认（与折叠钮相邻、误触丢全部滑块值）。
       onPressed: () async {

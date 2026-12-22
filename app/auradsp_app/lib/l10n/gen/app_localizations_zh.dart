@@ -345,6 +345,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gateHintDeessAmount => '齿音压制强度。只衰减高频成分，低频人声不动。';
 
   @override
+  String get gateHintDeessThreshold => '齿音检波阈值（dBFS）。数值越低越容易触发，压制越明显。';
+
+  @override
   String get gateHintAutoGain => '实时补偿噪声门造成的整体电平下降，保持响度不塌。';
 
   @override
@@ -352,7 +355,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintThreshold =>
-      '信号触发动态压限的音量临界门槛。低于此门槛的声音保持原样，高于此门槛的声音将被按比例压制，从而压制过激瞬态。';
+      '信号触发动态压限的中心门槛。软拐点从“门槛 − 拐点/2”开始过渡，低于该点的声音保持原样，高于门槛后按比率压制。';
 
   @override
   String get compRatio => '压缩比率';
@@ -416,6 +419,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compChannelModePair => '逐对';
 
   @override
+  String get compSystemFxPartialHint =>
+      '系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。';
+
+  @override
   String get compScHpf => '侧链高通';
 
   @override
@@ -427,7 +434,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String compMultibandSummary(int n) {
-    return '多段 · $n 段启用';
+    return '多段 · $n 段参与';
   }
 
   @override
@@ -464,7 +471,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      '压缩比率是全局最大斜率：4.0 表示该段权重为满值时，超过阈值每 4 dB 输出只增加 1 dB。七段权重会缩放实际压缩；主卡按平均权重显示有效比率。';
+      '压缩比率决定压缩段斜率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；实际斜率还会被频段权重缩放。';
+
+  @override
+  String get compHintBandRatio =>
+      '这一段压缩比率：4.0 表示超过阈值每 4 dB 输出只增加 1 dB；主卡摘要按该段权重折算。';
 
   @override
   String compRatioEffective(String effective, String ratio, String weight) {
@@ -1125,7 +1136,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String pdcLatencyTooltip(String ms) {
-    return 'DSP 链总延迟: $ms ms\n点击触发链路测量与时钟同步';
+    return 'DSP 链总延迟: $ms ms\n点击逐个重新测量已启用效果器组件的脉冲延迟';
   }
 
   @override
@@ -2352,6 +2363,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpApoApply => '填入编辑器';
 
   @override
+  String get lpApoOutputTooLarge => '生成脚本超过引擎 256 KB 上限，请减少滤波器或拆分预设。';
+
+  @override
   String get lpApoPreview => '生成的 EEL2 代码预览';
 
   @override
@@ -2804,6 +2818,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get deesserAmount => '压制强度';
+
+  @override
+  String get deesserThreshold => '阈值';
 
   @override
   String get stHaas => '差分环绕';
@@ -3462,11 +3479,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get lpReady => '语法就绪';
+  String get lpReady => '就绪';
 
   @override
   String lpIssues(int n) {
-    return '$n 处潜在问题';
+    return '$n';
   }
 
   @override
@@ -3800,13 +3817,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get compHint => '平抑突发大音量，提亮微弱细节，让听感饱满统一。右侧仪表实时显示压限削减量 (GR)。';
 
   @override
-  String get compTimeconstant => '响应/恢复时间';
-
-  @override
   String get compExpert => 'Expert / 引擎分析';
 
   @override
-  String get compQuickHint => '阈值决定从哪里开始压缩，比率决定压缩强度，响应时间决定恢复速度。';
+  String get compQuickHint =>
+      '阈值决定从哪里开始压缩，比率决定压缩强度，Attack/Release 分别决定压缩起效与恢复速度。';
 
   @override
   String get compGranularity => '分析颗粒度';
@@ -3891,7 +3906,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '传输曲线示意 · GR 为引擎实测（所选声道最大）· 输入球为 FL/FR 电平';
 
   @override
-  String get compModePairBadge => '性能模式：逐对';
+  String get compModePairBadge => '成对模式';
 
   @override
   String get compModePairHint =>
@@ -4153,7 +4168,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpCollapseEditor => '收起';
 
   @override
-  String get lpUncompiled => '未编译修改';
+  String get lpUncompiled => '未编译';
 
   @override
   String get lpRunningOldCode => '当前应用旧代码';
@@ -5438,6 +5453,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get shellFlowResetLabel => '复位';
+
+  @override
   String get shellFlowGestureHint => '拖拽平移 · 滚轮缩放 · 双击复位';
 
   @override
@@ -5716,4 +5734,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get setUxModeUnavailableShizuku => '此模式需要 Shizuku 正在运行并授权。';
+
+  @override
+  String get eqGain => '增益';
 }

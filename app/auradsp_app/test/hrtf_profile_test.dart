@@ -693,4 +693,50 @@ void main() {
     expect(back.left, p.left);
     expect(back.right, p.right);
   });
+
+  test('AHR1 恢复拒绝超大、非法采样率、NaN/Inf 与越界方向', () {
+    final p = HrtfProfile(
+      name: 'x',
+      sampleRate: 48000,
+      taps: 8,
+      dirs: Float32List.fromList([0, 0]),
+      left: Float32List(8),
+      right: Float32List(8),
+    );
+    final bytes = p.toBytes();
+    Uint8List patched(int off, int value) {
+      final b = Uint8List.fromList(bytes);
+      ByteData.sublistView(b).setUint32(off, value, Endian.little);
+      return b;
+    }
+
+    expect(
+      () => HrtfProfile.fromBytes(
+        Uint8List(HrtfProfile.maxSerializedBytes + 1),
+      ),
+      throwsA(isA<HrtfProfileException>()),
+    );
+    for (final rate in [0, 7999, 192001]) {
+      expect(
+        () => HrtfProfile.fromBytes(patched(16, rate)),
+        throwsA(isA<HrtfProfileException>()),
+        reason: 'rate=$rate',
+      );
+    }
+    // dirs[0] 的首个 float32 位于 offset 20。
+    final nanDir = Uint8List.fromList(bytes);
+    ByteData.sublistView(nanDir).setFloat32(20, double.nan, Endian.little);
+    expect(() => HrtfProfile.fromBytes(nanDir),
+        throwsA(isA<HrtfProfileException>()));
+    final infLeft = Uint8List.fromList(bytes);
+    final leftOff = 20 + 2 * 4;
+    ByteData.sublistView(infLeft).setFloat32(leftOff, double.infinity,
+        Endian.little);
+    expect(() => HrtfProfile.fromBytes(infLeft),
+        throwsA(isA<HrtfProfileException>()));
+    final badDir = Uint8List.fromList(bytes);
+    ByteData.sublistView(badDir).setFloat32(20, 181, Endian.little);
+    expect(() => HrtfProfile.fromBytes(badDir),
+        throwsA(isA<HrtfProfileException>()));
+  });
 }

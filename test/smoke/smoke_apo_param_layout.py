@@ -4,6 +4,8 @@
 # ② 手写 ApoShared.h 的布局常量与生成器常量交叉断言；
 # ③ 生成产物自身的哨兵（计数、首末 id、字符串槽表）。
 import importlib.util
+import copy
+import json
 import os
 import re
 import subprocess
@@ -133,7 +135,7 @@ def check_file_effect_enable_ids_declared():
 def check_apply_priority_plan(c_h, dart):
     """The worker must replay the bass mode recipe before explicit harmonics."""
     c_ids_match = re.search(
-        r'kApoNumParamIds\[APO_NUM_PARAM_COUNT\]\s*=\s*\{([^}]*)\}', c_h)
+        r'kApoNumParamIds\[APO_VALUES_CAPACITY\]\s*=\s*\{([^}]*)\}', c_h)
     c_ids = re.findall(r'"([^"]+)"', c_ids_match.group(1)) if c_ids_match else []
     c_priority_match = re.search(
         r'kApoPriorityParamIndices\[APO_PRIORITY_PARAM_COUNT\]\s*=\s*\{([^}]*)\}',
@@ -179,6 +181,77 @@ def check_apply_priority_plan(c_h, dart):
           'C/Dart 依赖元数据将 bass.mode 映射到既有谐波槽 @40/@41')
 
 
+def check_manifest_slot_mutations(generator):
+    """B2 夹具：退役一个槽 / 新增一个槽，既有槽号与偏移都不得移动。"""
+    baseline = generator.layout(generator.load_manifest()[0])
+    base_manifest = json.load(open(generator.MANIFEST, encoding='utf-8'))
+    original_manifest = generator.MANIFEST
+    original_table = generator.PARAM_TABLE
+    try:
+        with tempfile.TemporaryDirectory(prefix='apo_slots_mut_') as td:
+            # (a) 退役 416（comp.band7.knee）：槽号保留，偏移不变。
+            retired = copy.deepcopy(base_manifest)
+            for entry in retired['slots']:
+                if entry['slot'] == 416:
+                    entry['state'] = 'retired'
+                    entry['id'] = 'comp.band7.knee'
+            mpath = os.path.join(td, 'retire.json')
+            with open(mpath, 'w', encoding='utf-8', newline='\n') as f:
+                json.dump(retired, f, ensure_ascii=False, indent=2)
+            generator.MANIFEST = mpath
+            params, capacity, allocated = generator.parse_numeric_params()
+            check(capacity == 480 and allocated == 418,
+                  '退役夹具：容量/已分配槽不变')
+            check(params[416][2] == 'retired'
+                  and params[415][0] == 'comp.band6.knee',
+                  '退役夹具：416 变占位、相邻 active 槽不移动')
+            check(generator.layout(capacity) == baseline,
+                  '退役夹具：字符串区/尾段偏移不变')
+
+            # (b) 追加 418：容量内新增不移动既有偏移。
+            added = copy.deepcopy(base_manifest)
+            added['slots'].append({
+                'slot': 418, 'id': 'test.newparam', 'type': 'float',
+                'state': 'active',
+            })
+            apath = os.path.join(td, 'add.json')
+            with open(apath, 'w', encoding='utf-8', newline='\n') as f:
+                json.dump(added, f, ensure_ascii=False, indent=2)
+            table = read('engine/engine_param_table.h')
+            tpath = os.path.join(td, 'table.h')
+            with open(tpath, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(table + '\n    PARAM_FLOAT("test.newparam", '
+                        'test_newparam, 0.0f, 1.0f, nullptr),\n')
+            generator.PARAM_TABLE = tpath
+            generator.MANIFEST = apath
+            params, capacity2, allocated2 = generator.parse_numeric_params()
+            check(capacity2 == 480 and allocated2 == 419,
+                  '新增夹具：容量不变、已分配 +1')
+            check(params[418][0] == 'test.newparam',
+                  '新增夹具：新槽落在预留位 418')
+            check(generator.layout(capacity2) == baseline,
+                  '新增夹具：既有字符串区/尾段偏移不变')
+    finally:
+        generator.MANIFEST = original_manifest
+        generator.PARAM_TABLE = original_table
+
+
+def check_host_stable_slot_contract(host_cpp, rules_h):
+    """host 必须按 numCount 读取、跳过空/退役槽、用容量位基址。"""
+    check('apo_slot_rules::ClampNumCount(hdr[4])' in host_cpp,
+          'host 从块头 numCount 读取并经纯规则钳制')
+    check('count > kCapacity ? kCapacity : count' in rules_h,
+          '规则头实现容量钳制')
+    check('i < numLimit' in host_cpp,
+          'host 数值循环按动态 numCount 收敛')
+    check('apo_slot_rules::IsApplicableSlot(i, numLimit)' in host_cpp,
+          'host 用纯规则跳过空闲/退役占位槽')
+    check('std::strncmp(id, "__retired_", 10) != 0' in rules_h,
+          '规则头识别退役占位前缀')
+    check('bitSet(APO_STR_MASK_BASE + s)' in host_cpp,
+          'host 字符串位基址=容量')
+
+
 def main():
     # ① 生成器漂移检查（实跑 --check，以其退出码为准）
     r = subprocess.run(
@@ -190,6 +263,18 @@ def main():
 
     check_compressor_law_ids_declared()
     check_file_effect_enable_ids_declared()
+    generator_path = os.path.join(
+        ROOT, 'tools', 'gen', 'gen_apo_param_layout.py')
+    spec = importlib.util.spec_from_file_location(
+        'gen_apo_param_layout_mut', generator_path)
+    generator = importlib.util.module_from_spec(spec)
+    old_dont_write_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(generator)
+    finally:
+        sys.dont_write_bytecode = old_dont_write_bytecode
+    check_manifest_slot_mutations(generator)
 
     c_h = read('core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h')
     dart = read('app/auradsp_app/lib/engine/apo_param_index.dart')
@@ -204,6 +289,21 @@ def main():
     count_d = int(re.search(r'const int kApoNumParamCount = (\d+);', dart).group(1))
     check(count_c == count_d and count_c >= 400,
           f'C/Dart 数值参数计数一致且覆盖 P2（{count_c}/{count_d}）')
+    # v22：容量预留/字符串位基址/偏移公式（B2 稳定槽位）。
+    cap_c = int(re.search(r'#define APO_VALUES_CAPACITY (\d+)', c_h).group(1))
+    cap_d = int(re.search(r'const int kApoValuesCapacity = (\d+);', dart).group(1))
+    base_d = int(re.search(r'const int kApoStrMaskBase = (\d+);', dart).group(1))
+    values_off = int(re.search(r'APO_BLOCK_VALUES_OFFSET (\d+)', c_h).group(1))
+    strings_off = int(re.search(r'APO_BLOCK_STRINGS_OFFSET (\d+)', c_h).group(1))
+    check(cap_c == cap_d == 480 and base_d == cap_d,
+          f'v22 容量/字符串位基址两侧一致（{cap_c}/{cap_d}/{base_d}）')
+    check(strings_off == values_off + 4 * cap_c,
+          f'v22 字符串区偏移按容量固定（{values_off}+4×{cap_c}={strings_off}）')
+    check(cap_c + 6 <= 512, 'v22 mask 位宽容纳 capacity + 6 字符串槽')
+    ids_block = re.search(
+        r'kApoNumParamIds\[APO_VALUES_CAPACITY\]\s*=\s*\{([^}]*)\}', c_h)
+    id_count = len(re.findall(r'"[^"]*"|nullptr', ids_block.group(1))) if ids_block else -1
+    check(id_count == cap_c, f'kApoNumParamIds 数组长度 = capacity（{id_count}/{cap_c}）')
     check("'convolver.enable': 340" in dart and "'ddc.enable': 341" in dart
           and '"convolver.enable"' in c_h and '"ddc.enable"' in c_h,
           'Task18 文件效果 enable 追加槽（convolver@340 / ddc@341）')
@@ -221,11 +321,14 @@ def main():
     ver_c = int(re.search(r'APO_PARAM_BLOCK_VERSION (\d+)', c_h).group(1))
     ver_d = int(re.search(r'const int kApoParamBlockVersion = (\d+);', dart).group(1))
     ver_s = int(re.search(r'#define APO_PARAMS_VERSION (\d+)u', shared).group(1))
-    check(ver_c == ver_d == ver_s and ver_s >= 13,
-          f'参数块版本三方全等且 ≥v13（{ver_c}/{ver_d}/{ver_s}）')
+    check(ver_c == ver_d == ver_s and ver_s >= 22,
+          f'参数块版本三方全等且 ≥v22（{ver_c}/{ver_d}/{ver_s}）')
     # R-G04-1 v8：exciter.even 追加为数值槽 344，存量 0..343 不动。
     check("'exciter.even': 344" in dart and '"exciter.even"' in c_h,
           'R-G04-1 激励器偶次谐波追加槽（exciter.even@344）')
+    check("'deesser.threshold': 417" in dart
+          and '"deesser.threshold"' in c_h,
+          'L-8 去齿音阈值追加槽（deesser.threshold@417，v22 容量内）')
     # P1a v9：comp.knee 追加为数值槽 345，存量 0..344 不动。
     check("'comp.knee': 345" in dart and '"comp.knee"' in c_h,
           'P1a 压缩软拐点追加槽（comp.knee@345）')
@@ -247,6 +350,11 @@ def main():
     used_d = int(re.search(r'const int kApoBlockUsedBytes = (\d+);', dart).group(1))
     check(ov_c == ov_d and used_c == used_d and used_d < 32768,
           f'覆写表尾段常量双侧一致（{ov_c}/{used_c}）')
+    str_caps = [int(x) for x in re.search(
+        r'kApoStrSlotCaps\s*=\s*\[([^\]]*)\]', dart).group(1).split(',')]
+    ep_bytes = 8 * 24
+    check(used_d == strings_off + sum(str_caps) + ep_bytes,
+          f'used = stringsOff + Σ(caps) + EP 尾段（{used_d}）')
     sha_c = re.search(r'sha256\[:16\]=(\w+)', c_h)
     sha_d = re.search(r'sha256\[:16\]=(\w+)', dart)
     check(sha_c and sha_d and sha_c.group(1) == sha_d.group(1),
@@ -268,6 +376,10 @@ def main():
           and '"convolver.ir.path"' in c_h and '"ddc.load"' in c_h,
           'v5 文件中转槽入块（convolver.ir.path@4 / ddc.load@5）')
     check_apply_priority_plan(c_h, dart)
+    check_host_stable_slot_contract(read(
+        'core/desktop/windows-drivers/03_system_apo/ApoEngineHost.cpp'),
+        read('core/desktop/windows-drivers/03_system_apo/'
+             'ApoNumericSlotRules.h'))
 
     # ② ApoShared.h 与生成布局的常量交叉断言
     m = re.search(r'struct ApoParamBlockHeader \{([^}]*)\}', shared)

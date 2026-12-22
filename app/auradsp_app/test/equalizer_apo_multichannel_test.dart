@@ -60,6 +60,19 @@ Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41
       expect(code, isNot(contains('Target: multichannel')));
       expect(code, contains('g_f1_L.calc_peak'));
     });
+
+    test('显式列全 8 声道仍走多声道脚本，不折叠为 all', () {
+      final code = _gen('''
+Channel: L R C LFE RL RR SL SR
+Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41
+''');
+      expect(code, contains('Target: multichannel'));
+      for (final lane in [2, 3, 4, 5, 6, 7]) {
+        expect(code, contains('spl$lane'), reason: 'lane $lane');
+      }
+      expect(code, isNot(contains('spl0 = f1_a0.process_biquad(spl0);')),
+          reason: '显式集合不得展开成 all 的 a0..a7 实例');
+    });
   });
 
   group('多声道槽位映射', () {
@@ -135,6 +148,46 @@ Preamp: -3 dB
       expect(code, contains('gain_c = 10 ^ (c_preamp_db / 20);'));
       expect(code, contains('spl2 *= gain_c;'));
       expect(code, contains('(num_ch >= 6) ? ('));
+    });
+
+    test('RL/RR 前级为 8ch 与 4ch 目标都定义增益（不得留未定义变量）', () {
+      final rl = _gen('''
+Channel: RL
+Preamp: -3 dB
+''');
+      expect(rl, contains('rl8_preamp_db = -3.0;'));
+      expect(rl, contains('gain_rl8 = 10 ^ (rl8_preamp_db / 20);'));
+      expect(rl, contains('rl4_preamp_db = -3.0;'));
+      expect(rl, contains('gain_rl4 = 10 ^ (rl4_preamp_db / 20);'));
+      expect(rl, contains('spl6 *= gain_rl8;'));
+      expect(rl, contains('spl2 *= gain_rl4;'));
+      // 有滤波器时走另一条定义分支（instances 非空），同样不能漏 rl4。
+      final filtered = _gen('''
+Channel: RL
+Preamp: -3 dB
+Filter 1: ON PK Fc 1000 Hz Gain -3 dB Q 1.41
+''');
+      expect(filtered, contains('gain_rl4 = 10 ^ (rl4_preamp_db / 20);'));
+      expect(filtered, contains('spl2 *= gain_rl4;'));
+      for (final suffix in ['rl8', 'rl4']) {
+        final used = RegExp('gain_$suffix').allMatches(rl).length;
+        expect(used, greaterThanOrEqualTo(2),
+            reason: 'gain_$suffix 必须至少定义一次并被引用一次');
+      }
+
+      final rr = _gen('''
+Channel: RR
+Preamp: -2 dB
+''');
+      expect(rr, contains('gain_rr8 = 10 ^ (rr8_preamp_db / 20);'));
+      expect(rr, contains('gain_rr4 = 10 ^ (rr4_preamp_db / 20);'));
+    });
+
+    test('极小前级/参数输出定点十进制，不产生 EEL2 误读的指数记法', () {
+      final code = _gen('Preamp: 0.0000001 dB\n');
+      expect(code, isNot(contains('e-7')),
+          reason: 'EEL2 会把 1e-7 读成 -7');
+      expect(code, contains('0.0000001'));
     });
 
     test('多声道脚本头声明目标与声道映射', () {

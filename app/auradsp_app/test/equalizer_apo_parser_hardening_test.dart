@@ -46,6 +46,16 @@ void main() {
       expect(c.requiresMultichannel, isFalse);
     });
 
+    test('显式列全 8 个声道不等于 all，仍需多声道脚本', () {
+      final c = EqualizerApoParser.parse(
+        'Channel: L R C LFE RL RR SL SR\n$_pk\n',
+      );
+      expect(c.filters.single.allChannels, isFalse,
+          reason: '只有 ALL token 才可折叠为 all');
+      expect(c.filters.single.channels, ApoChannel.values.toSet());
+      expect(c.requiresMultichannel, isTrue);
+    });
+
     test('多声道标识符逐个解析，并判定需要多声道脚本', () {
       const cases = {
         'C': ApoChannel.center,

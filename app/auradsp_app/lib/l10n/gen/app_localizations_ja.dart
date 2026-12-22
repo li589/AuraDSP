@@ -355,6 +355,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gateHintDeessAmount => '歯擦音の抑圧量。高域のみを減衰し、低域の声は変えません。';
 
   @override
+  String get gateHintDeessThreshold =>
+      '歯擦音の検出しきい値（dBFS）。低いほど検出されやすく、抑圧が強くなります。';
+
+  @override
   String get gateHintAutoGain => 'ゲートによる全体レベルの低下をリアルタイムに補正します。';
 
   @override
@@ -362,7 +366,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compHintThreshold =>
-      'コンプレッションを開始するレベル。それ以下はそのまま、以上は比例的に抑え、過激なトランジェントを整えます。';
+      'コンプレッションの中心しきい値。ソフトニーは「しきい値 − ニー/2」から始まり、それ以下はそのまま、以上はレシオに従って抑えます。';
 
   @override
   String get compRatio => 'レシオ';
@@ -426,6 +430,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get compChannelModePair => 'ペア単位';
 
   @override
+  String get compSystemFxPartialHint =>
+      'システム全体モードではしきい値・レシオ・ニー・アタック・リリースのみ同期します。その他の項目はシステム側に対応機能がないため無効です。';
+
+  @override
   String get compScHpf => 'サイドチェーン HPF';
 
   @override
@@ -437,7 +445,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String compMultibandSummary(int n) {
-    return 'マルチバンド · $n バンド有効';
+    return 'マルチバンド · $n バンド参加';
   }
 
   @override
@@ -477,7 +485,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get compHintRatio =>
-      'レシオは全体の最大傾きです。4.0 はバンド重みが最大のとき、しきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味します。7 バンドの重みが実際の圧縮をスケールし、メインカードは平均重みでの実効レシオを表示します。';
+      'レシオは圧縮区間の傾きです。4.0 はしきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味し、実際の傾きはバンド重みでスケールされます。';
+
+  @override
+  String get compHintBandRatio =>
+      'このバンドのレシオ。4.0 はしきい値を超える 4 dB ごとに出力が 1 dB だけ増えることを意味し、サマリーはこのバンドの重みを反映します。';
 
   @override
   String compRatioEffective(String effective, String ratio, String weight) {
@@ -1148,7 +1160,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String pdcLatencyTooltip(String ms) {
-    return 'DSPチェーン総遅延: $ms ms\nクリックでチェーン測定とクロック同期を実行';
+    return 'DSPチェーン総遅延: $ms ms\nクリックで有効なエフェクトのパルス遅延を個別に再測定';
   }
 
   @override
@@ -2389,6 +2401,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpApoApply => 'エディタに読み込む';
 
   @override
+  String get lpApoOutputTooLarge =>
+      '生成スクリプトがエンジンの 256 KB 上限を超えています。フィルターを減らすかプリセットを分割してください。';
+
+  @override
   String get lpApoPreview => '生成された EEL2 コードプレビュー';
 
   @override
@@ -2842,6 +2858,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get deesserAmount => '減衰量';
+
+  @override
+  String get deesserThreshold => '閾値';
 
   @override
   String get stHaas => '差分サラウンド';
@@ -3508,11 +3527,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get lpReady => '構文OK';
+  String get lpReady => 'OK';
 
   @override
   String lpIssues(int n) {
-    return '$n 件の潜在的問題';
+    return '$n';
   }
 
   @override
@@ -3848,13 +3867,11 @@ class AppLocalizationsJa extends AppLocalizations {
       '突発的な大音量を抑え、微弱な音のディテールを持ち上げて音圧を均一化します。右側のメーターはリアルタイムのゲインリダクション（GR）を表示します。';
 
   @override
-  String get compTimeconstant => '応答/回復時間';
-
-  @override
   String get compExpert => 'Expert / エンジン解析';
 
   @override
-  String get compQuickHint => 'Threshold は圧縮開始点、Ratio は圧縮の強さ、応答時間は回復の速さを決めます。';
+  String get compQuickHint =>
+      'Threshold は圧縮開始点、Ratio は圧縮の強さ、Attack/Release は圧縮の立ち上がりと回復の速さを決めます。';
 
   @override
   String get compGranularity => '粒度';
@@ -3939,7 +3956,7 @@ class AppLocalizationsJa extends AppLocalizations {
       '伝達曲線は概念図 · GR はエンジン実測（選択チャンネル最大）· 入力ボールは FL/FR レベル';
 
   @override
-  String get compModePairBadge => 'ペアモード（省電力）';
+  String get compModePairBadge => 'ペアモード';
 
   @override
   String get compModePairHint =>
@@ -5522,6 +5539,9 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get shellFlowResetLabel => 'リセット';
+
+  @override
   String get shellFlowGestureHint => 'ドラッグで移動 · スクロールでズーム · ダブルタップでリセット';
 
   @override
@@ -5802,4 +5822,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get setUxModeUnavailableShizuku => 'このモードには Shizuku の起動と許可が必要です。';
+
+  @override
+  String get eqGain => 'ゲイン';
 }

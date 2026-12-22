@@ -43,6 +43,14 @@ class _DeesserCard extends StatelessWidget {
             infoMessage: l.gateHintDeessFreq,
           ),
           const SizedBox(height: AuraSpace.sm),
+          // 齿音触发阈值（dBFS；越低越容易触发）
+          ParamSlider(
+            param: ParamRegistry.deesserThreshold,
+            model: model,
+            customLabel: l.deesserThreshold,
+            infoMessage: l.gateHintDeessThreshold,
+          ),
+          const SizedBox(height: AuraSpace.sm),
           // 压制强度
           ParamSlider(
             param: ParamRegistry.deesserAmount,

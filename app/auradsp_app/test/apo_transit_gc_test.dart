@@ -839,4 +839,91 @@ void main() {
       expect(result.errorMessage, isNull);
     });
   });
+
+  group('ApoTransit 文件效果源闸门', () {
+    test('源文件超上限时不读取、不落盘', () {
+      final root = Directory.systemTemp.createTempSync('auradsp_transit_size_');
+      addTearDown(() {
+        try {
+          root.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final source = File('${root.path}/ir.wav')
+        ..writeAsBytesSync(List<int>.filled(16, 0));
+
+      final result = ApoTransit.transitFileEffect(
+        source.path,
+        rootOverride: '${root.path}/transit',
+        maxBytes: 8,
+      );
+      expect(result.path, isNull);
+      expect(result.errorMessage, contains('too large'));
+      expect(Directory('${root.path}/transit').existsSync(), isTrue);
+    });
+
+    test('扩展名只取 basename，目录中的点/.. 不能把目标写出中转根', () {
+      final root = Directory.systemTemp.createTempSync('auradsp_transit_ext_');
+      addTearDown(() {
+        try {
+          root.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final evilDir = Directory('${root.path}/src/good.evil')
+        ..createSync(recursive: true);
+      final payload = File('${root.path}/payload')
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      // 源 basename 是 payload（无点），最后一个点来自目录 good.evil；
+      // 旧实现会把 `evil/../../payload` 拼进目标名并越出中转根。
+      final sourcePath = '${evilDir.path}/../../payload';
+      final result = ApoTransit.transitFileEffect(
+        sourcePath,
+        rootOverride: '${root.path}/transit',
+      );
+      expect(result.path, isNotNull);
+      final normalized = result.path!.replaceAll('\\', '/');
+      final transitPrefix =
+          '${root.path.replaceAll('\\', '/')}/transit/';
+      expect(normalized, startsWith(transitPrefix));
+      expect(result.path, isNot(contains('..')));
+      expect(File(result.path!).readAsBytesSync(), [1, 2, 3, 4]);
+      expect(payload.existsSync(), isTrue);
+    });
+
+    test('isTransitPath 验存在/普通文件；已复制目标被删后重新落盘', () {
+      final root = Directory.systemTemp.createTempSync('auradsp_transit_recopy_');
+      addTearDown(() {
+        try {
+          root.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final stale = File('${root.path}/already.wav')
+        ..writeAsBytesSync([1]);
+      expect(
+        ApoTransit.isTransitPath(stale.path, rootOverride: root.path),
+        isTrue,
+      );
+      stale.deleteSync();
+      expect(
+        ApoTransit.isTransitPath(stale.path, rootOverride: root.path),
+        isFalse,
+        reason: '悬空的中转路径不得被当成有效已中转文件',
+      );
+
+      final source = File('${root.path}/source.wav')
+        ..writeAsBytesSync([1, 2, 3]);
+      final first = ApoTransit.transitFileEffect(
+        source.path,
+        rootOverride: '${root.path}/transit',
+      );
+      expect(first.path, isNotNull);
+      File(first.path!).deleteSync();
+      final second = ApoTransit.transitFileEffect(
+        source.path,
+        rootOverride: '${root.path}/transit',
+      );
+      expect(second.path, first.path);
+      expect(File(second.path!).existsSync(), isTrue,
+          reason: '缓存命中但目标已删时必须重写，不得返回悬空路径');
+    });
+  });
 }

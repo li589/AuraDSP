@@ -80,7 +80,6 @@ SpatialStageLayout buildSpatialStageLayout({
   final w = width.clamp(0.5, 1.5);
   final yaw = spatialStageWrapDeg(headYaw);
   final elBase = (elevation - headPitch).clamp(-90.0, 90.0);
-  final elHeight = (30.0 + elevation - headPitch).clamp(-90.0, 90.0);
 
   SpatialStageSource src(String label, double baseAz, double el,
       SpatialStageKind kind, {bool center = false}) {

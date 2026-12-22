@@ -1,12 +1,23 @@
 /*
  * chain_scifi_flow_panel.dart — 全局信号流顺序科幻全景面板组件
  * 1. 标题与交互：13.5px 适度标题、触发条右侧科幻流光胶囊按钮一键展开/收起 HUD
- * 2. 滚轮事件独占：拦截 PointerScrollEvent 阻止外层页面联动滚动
- * 3. 实时缩放仪表：动态显示当前缩放百分比（例如 100% 复位、125% 复位）
+ * 2. 面板内手势独占：横/纵拖拽、双指/滚轮缩放，跟手无惯性、不滚页
+ * 3. 右上角仅保留复位图标；底部手势提示展开 3 秒后自动隐藏
  * 4. 极致 PCB 背景与多路径电流粒子：多走向折角铜箔走线、汇流焊盘过孔、分支电流穿梭，零 GC 内存优化
  * 5. 真实芯片节点拓扑：Stage 0~4 插件实时物理嵌入，重绘科技能量双折角流光箭头
  */
 
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart'
+    show
+        GestureBinding,
+        GestureDisposition,
+        PointerDownEvent,
+        PointerScrollEvent,
+        PointerSignalEvent,
+        ScaleGestureRecognizer;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
@@ -18,6 +29,16 @@ import '../../core/ui_helpers.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../platform/adapters.dart';
 import '../chain_page.dart' show stageLabelOf, stageCategoryLabelOf;
+
+/// L-42：面板内一按下就赢得手势竞技场，避免纵向拖动被外层页面
+/// 的 Scrollable 先接管；缩放/平移仍由 ScaleGestureRecognizer 计算。
+class _ImmediateScaleGestureRecognizer extends ScaleGestureRecognizer {
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+  }
+}
 
 /// 科幻全局信号流全景展开面板
 class ChainScifiFlowPanel extends StatefulWidget {
@@ -37,11 +58,18 @@ class ChainScifiFlowPanel extends StatefulWidget {
 class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     with TickerProviderStateMixin {
   bool _isExpanded = false;
+  bool _showGestureHint = false;
+  Timer? _hintTimer;
   late AnimationController _expandCtrl;
   late Animation<double> _expandAnim;
   late AnimationController _circuitPulseCtrl;
   final TransformationController _transCtrl = TransformationController();
-  double _currentScale = 1.0;
+  Offset _gestureStartFocal = Offset.zero;
+  Matrix4 _gestureStartMatrix = Matrix4.identity();
+  bool _gestureMoved = false;
+  bool _gestureHadMultiplePointers = false;
+  DateTime? _lastTapAt;
+  Offset? _lastTapPosition;
 
   @override
   void initState() {
@@ -61,7 +89,6 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
       duration: const Duration(milliseconds: 2600),
     );
 
-    _transCtrl.addListener(_onTransformChanged);
     // 窗口可见性门控：展开态的电流脉冲在托盘/最小化时停转，
     // 恢复可见且仍展开时续转（2026-11-12 优化指令）。
     PlatformAdapters.instance.window.visibleListenable.addListener(
@@ -77,21 +104,12 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     }
   }
 
-  void _onTransformChanged() {
-    final scale = _transCtrl.value.getMaxScaleOnAxis();
-    if ((scale - _currentScale).abs() > 0.02) {
-      setState(() {
-        _currentScale = scale;
-      });
-    }
-  }
-
   @override
   void dispose() {
     PlatformAdapters.instance.window.visibleListenable.removeListener(
       _onVisibilityChanged,
     );
-    _transCtrl.removeListener(_onTransformChanged);
+    _hintTimer?.cancel();
     _expandCtrl.dispose();
     _circuitPulseCtrl.dispose();
     _transCtrl.dispose();
@@ -99,9 +117,14 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
   }
 
   void _toggleExpand() {
+    final expanding = !_isExpanded;
+    if (!expanding) {
+      _hintTimer?.cancel();
+    }
     setState(() {
-      _isExpanded = !_isExpanded;
-      if (_isExpanded) {
+      _isExpanded = expanding;
+      _showGestureHint = expanding;
+      if (expanding) {
         _expandCtrl.forward();
         if (PlatformAdapters.instance.window.isVisible) {
           _circuitPulseCtrl.repeat();
@@ -111,12 +134,83 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
         _circuitPulseCtrl.stop();
       }
     });
+    if (expanding) {
+      _hintTimer?.cancel();
+      _hintTimer = Timer(const Duration(seconds: 3), () {
+        if (!mounted || !_isExpanded) return;
+        setState(() => _showGestureHint = false);
+      });
+    }
   }
 
   void _resetZoom() {
     _transCtrl.value = Matrix4.identity();
-    setState(() {
-      _currentScale = 1.0;
+  }
+
+  void _onScaleStart(ScaleStartDetails details) {
+    _gestureStartFocal = details.localFocalPoint;
+    _gestureStartMatrix = _transCtrl.value.clone();
+    _gestureMoved = false;
+    _gestureHadMultiplePointers = false;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    if (details.pointerCount > 1) _gestureHadMultiplePointers = true;
+    if ((details.localFocalPoint - _gestureStartFocal).distance > 8) {
+      _gestureMoved = true;
+    }
+    final startScale = _gestureStartMatrix.getMaxScaleOnAxis();
+    if (startScale <= 0) return;
+    final targetScale = (startScale * details.scale).clamp(0.3, 2.5);
+    final appliedScale = targetScale / startScale;
+    final focal = details.localFocalPoint;
+    _transCtrl.value = Matrix4.identity()
+      ..translateByDouble(focal.dx, focal.dy, 0, 1)
+      ..scaleByDouble(appliedScale, appliedScale, 1, 1)
+      ..translateByDouble(-_gestureStartFocal.dx, -_gestureStartFocal.dy, 0, 1)
+      ..multiply(_gestureStartMatrix);
+  }
+
+  void _onScaleEnd(ScaleEndDetails _) {
+    if (_gestureMoved || _gestureHadMultiplePointers) return;
+    final now = DateTime.now();
+    final lastAt = _lastTapAt;
+    final lastPos = _lastTapPosition;
+    if (lastAt != null &&
+        lastPos != null &&
+        now.difference(lastAt) <= const Duration(milliseconds: 320) &&
+        (_gestureStartFocal - lastPos).distance <= 28) {
+      _resetZoom();
+      _lastTapAt = null;
+      _lastTapPosition = null;
+    } else {
+      _lastTapAt = now;
+      _lastTapPosition = _gestureStartFocal;
+    }
+  }
+
+  void _zoomAt(Offset focal, double factor) {
+    final matrix = _transCtrl.value;
+    final currentScale = matrix.getMaxScaleOnAxis();
+    if (currentScale <= 0) return;
+    final targetScale = (currentScale * factor).clamp(0.3, 2.5);
+    final appliedScale = targetScale / currentScale;
+    if ((appliedScale - 1.0).abs() < 1e-4) return;
+    _transCtrl.value = Matrix4.identity()
+      ..translateByDouble(focal.dx, focal.dy, 0, 1)
+      ..scaleByDouble(appliedScale, appliedScale, 1, 1)
+      ..translateByDouble(-focal.dx, -focal.dy, 0, 1)
+      ..multiply(matrix);
+  }
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      if (!mounted) return;
+      _zoomAt(
+        event.localPosition,
+        math.exp(-event.scrollDelta.dy / 200.0),
+      );
     });
   }
 
@@ -392,83 +486,95 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         ),
                       ),
 
-                      // UX-SHELL-22：滚轮交给 InteractiveViewer 真缩放
-                      // （旧 Listener 先注册空回调把滚轮吞掉，缩放从未生效）；
-                      // 只许横向平移，竖滑让给页面滚动；边界收紧防拖丢，
-                      // 双击复位。
+                      // L-42：面板内自定义手势，横/纵拖拽与双指缩放都跟手、
+                      // 无惯性，并在面板内独占手势，不再把纵向拖动传给页面。
+                      // 滚轮缩放经 pointerSignalResolver 抢占信号，避免滚页。
                       Positioned.fill(
-                        child: GestureDetector(
-                          onDoubleTap: _resetZoom,
-                          child: InteractiveViewer(
-                            transformationController: _transCtrl,
-                            constrained: false,
-                            panAxis: PanAxis.horizontal,
-                            boundaryMargin: const EdgeInsets.symmetric(
-                              horizontal: 160,
-                              vertical: 40,
-                            ),
-                            minScale: 0.3,
-                            maxScale: 2.5,
-                            clipBehavior: Clip.hardEdge,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AuraSpace.xl,
-                                vertical: 60,
+                        child: ClipRect(
+                          child: Listener(
+                            onPointerSignal: _onPointerSignal,
+                            child: RawGestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              gestures: <Type, GestureRecognizerFactory>{
+                                _ImmediateScaleGestureRecognizer:
+                                    GestureRecognizerFactoryWithHandlers<
+                                        _ImmediateScaleGestureRecognizer>(
+                                  () => _ImmediateScaleGestureRecognizer(),
+                                  (instance) {
+                                    instance
+                                      ..onStart = _onScaleStart
+                                      ..onUpdate = _onScaleUpdate
+                                      ..onEnd = _onScaleEnd;
+                                  },
+                                ),
+                              },
+                              child: ValueListenableBuilder<Matrix4>(
+                                valueListenable: _transCtrl,
+                                builder: (_, matrix, child) => Transform(
+                                  key: const ValueKey(
+                                    'shell.flow.transform',
+                                  ),
+                                  transform: matrix,
+                                  alignment: Alignment.topLeft,
+                                  child: child,
+                                ),
+                                child: OverflowBox(
+                                  alignment: Alignment.topLeft,
+                                  minWidth: 0,
+                                  maxWidth: double.infinity,
+                                  minHeight: 0,
+                                  maxHeight: double.infinity,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AuraSpace.xl,
+                                      vertical: 60,
+                                    ),
+                                    child: _buildPhysicalSignalChain(
+                                      context,
+                                      p,
+                                      l,
+                                    ),
+                                  ),
+                                ),
                               ),
-                              child: _buildPhysicalSignalChain(context, p, l),
                             ),
                           ),
                         ),
                       ),
 
-                      // 右上角浮动操作条（动态显示实时缩放比并支持复位）
+                      // 右上角复位按钮：仅保留复位图标，不显示百分比/文字。
                       Positioned(
                         top: 8,
                         right: 12,
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            // 动态比例复位按钮
-                            InkWell(
-                              borderRadius: BorderRadius.circular(
-                                AuraRadius.xs,
-                              ),
-                              onTap: _resetZoom,
-                              child: Container(
-                                constraints: BoxConstraints(
-                                  minHeight: context.touchTargetAtLeast(24),
+                            Tooltip(
+                              message: l.shellFlowResetLabel,
+                              child: InkWell(
+                                key: const ValueKey('shell.flow.reset'),
+                                borderRadius: BorderRadius.circular(
+                                  AuraRadius.xs,
                                 ),
-                                alignment: Alignment.center,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: p.panelRaised.withValues(alpha: 0.85),
-                                  borderRadius: BorderRadius.circular(
-                                    AuraRadius.xs,
+                                onTap: _resetZoom,
+                                child: Container(
+                                  constraints: BoxConstraints(
+                                    minWidth: context.touchTargetAtLeast(32),
+                                    minHeight: context.touchTargetAtLeast(32),
                                   ),
-                                  border: Border.all(color: p.hairline),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.restart_alt_rounded,
-                                      size: 13,
-                                      color: p.accent,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: p.panelRaised.withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(
+                                      AuraRadius.xs,
                                     ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      l.shellFlowReset(
-                                          (_currentScale * 100).toInt()),
-                                      style: monoOf(
-                                        p,
-                                        size: 10.5,
-                                        color: p.accent,
-                                      ).copyWith(fontWeight: FontWeight.w600),
-                                    ),
-                                  ],
+                                    border: Border.all(color: p.hairline),
+                                  ),
+                                  child: Icon(
+                                    Icons.restart_alt_rounded,
+                                    size: 15,
+                                    color: p.accent,
+                                  ),
                                 ),
                               ),
                             ),
@@ -476,19 +582,22 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
                         ),
                       ),
 
-                      // 底部手势引导提示
-                      Positioned(
-                        bottom: 8,
-                        right: 14,
-                        child: Text(
-                          l.shellFlowGestureHint,
-                          style: monoOf(
-                            p,
-                            size: 9.5,
-                            color: p.textDim.withValues(alpha: 0.5),
+                      // 底部手势引导提示：展开后显示片刻自动隐藏。
+                      if (_showGestureHint)
+                        Positioned(
+                          bottom: 8,
+                          right: 14,
+                          child: IgnorePointer(
+                            child: Text(
+                              l.shellFlowGestureHint,
+                              style: monoOf(
+                                p,
+                                size: 9.5,
+                                color: p.textDim.withValues(alpha: 0.55),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
             ),

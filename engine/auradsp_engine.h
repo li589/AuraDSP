@@ -299,6 +299,16 @@ auradsp_state  auradsp_get_state(auradsp_handle h);
  *     convolver 10 下限），不随采样率变。
  * 该函数在控制线程读参数快照，无锁、无 RT 依赖，可在任意控制线程调用。 */
 double         auradsp_get_latency_ms(auradsp_handle h);
+
+/* 2026-12-21（A 路线）：单组件延迟（ms），与 auradsp_get_latency_ms 同源
+ * （同一组常量/条件）。用于 UI 组件徽标与总延迟对账；不参与任何准入判定。
+ * component 支持：bass/limiter/reverb/convolver/crossfeed/ddc/comp/arbmag/
+ * haas/spatial/exciter/tube，以及已知零延迟 id：filter/deesser/gate/
+ * bassmono/shelf/dyneq/eq/stereo/loudness/liveprog/output。
+ * 返回 0 成功；-1 未知组件/空参。控制线程调用；内部读参数快照。 */
+int            auradsp_get_component_latency_ms(auradsp_handle h,
+                                                const char* component,
+                                                double* out_ms);
 const char*    auradsp_last_error(auradsp_handle h);
 
 /* ---- 可视化（UI 线程；返回实际读取帧数） ---- */
@@ -335,9 +345,9 @@ const char* auradsp_version(void);      /* 引擎版本；实际值以 AURADSP_V
 uint32_t    auradsp_abi(void);          /* ABI 序号，加载时校验 */
 
 /* ---- 组件延迟实测（控制线程；不触碰调用方正在使用的 handle） ---- */
-/* 真实脉冲响应测量，而非查表：函数内部自建一次性探针 handle，只启用目标组件，
- * 注入单位脉冲，检测首个非零输出样本的位置。
- *   component: bass|reverb|eq|tube|crossfeed|limiter|convolver|ddc|liveprog|shelf|post
+/* 真实响应测量，而非查表：函数内部自建一次性探针 handle，只启用目标组件，
+ * 注入宽带噪声，检测首个非零输出样本的位置（2026-12-21 文档订正）。
+ *   component: bass|reverb|eq|tube|crossfeed|limiter|convolver|ddc|shelf|post
  *   out_samples: 输出算法延迟（样本数）；纯零相位 IIR 返回 0
  *   返回 0 成功；-1 组件名未知；-2 探针创建失败。
  * 代价：每次调用建/毁一个 handle 并跑一段静音，耗时约数毫秒，
@@ -352,8 +362,9 @@ int auradsp_probe_component(const char* component, double sample_rate,
  * 返回 0 表示测得，-1 组件未知，-2 探针创建失败，
  * -3 探针未能使该组件生效（含资源加载失败）。
  *
- * 保留原 auradsp_probe_component 是为了不破坏既有 ABI：对 convolver/ddc/
- * liveprog 它仍返回 -1，调用方需显式改用本函数才是「实测」而非「不可测」。 */
+ * 保留原 auradsp_probe_component 是为了不破坏既有 ABI：对 convolver/ddc 它仍
+ * 返回 -1，调用方需显式改用本函数才是「实测」而非「不可测」。
+ * liveprog 不在探针支持集：EEL2 脚本零延迟，`compute_latency` 也不计它。 */
 int auradsp_probe_component_with_resource(const char* component,
                                           const char* resource_path,
                                           double sample_rate,

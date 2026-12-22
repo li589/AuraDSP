@@ -84,6 +84,23 @@ class _FakeCapture implements AudioCapturePort {
   Future<CaptureStatus> status() async => CaptureStatus.idle;
 }
 
+class _DeferredCapture extends _FakeCapture {
+  final List<Completer<CaptureStartResult>> pending = [];
+
+  @override
+  Future<CaptureStartResult> start(int engineHandle,
+      {int frames = 256,
+      int sampleRate = 48000,
+      String output = 'music',
+      bool muteMedia = false,
+      List<int> uids = const <int>[]}) {
+    startCalls++;
+    final c = Completer<CaptureStartResult>();
+    pending.add(c);
+    return c.future;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -414,6 +431,33 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(m.captureOn, isFalse);
       expect(fake.stopCalls, greaterThan(beforeStop));
+    });
+
+    test('旧 start 被新 start 取代且新失败：无主捕获必须 stop', () async {
+      final fake = _DeferredCapture();
+      final m = AppModel(testing: true, audioCapture: fake);
+      addTearDown(m.dispose);
+      m.engineHandle = 0x1234;
+      m.audioMode = 'rootless';
+
+      final first = m.togglePower();
+      await Future<void>.delayed(Duration.zero);
+      final second = m.togglePower();
+      await Future<void>.delayed(Duration.zero);
+      expect(fake.pending.length, 2);
+
+      fake.pending[0].complete(const CaptureStartResult.ok());
+      await first;
+      expect(fake.stopCalls, 0, reason: '第二次 start 仍在飞，由它结算');
+
+      fake.pending[1].complete(
+        const CaptureStartResult(false, 'start_failed'),
+      );
+      await second;
+      await Future<void>.delayed(Duration.zero);
+      expect(fake.stopCalls, greaterThanOrEqualTo(1),
+          reason: '新 start 失败后旧 started=true 捕获不能成孤儿');
+      expect(m.captureOn, isFalse);
     });
   });
 }

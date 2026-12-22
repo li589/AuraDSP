@@ -73,3 +73,8 @@ const int kApoTelemetryEffU32 = 363;
 const int kApoTelemetryFileDiagU32 = 408;
 const int kApoTelemetryFileErrorOffset = 1656;
 const int kApoTelemetryFileErrorBytes = 256;
+
+/// telemetry v9：多声道 stageCh 基址（offset 780，u32[195]）与
+/// deesser(stage 21) 尾部行（offset 1912，u32[478..485]）。
+const int kApoTelemetryStageChU32 = 195;
+const int kApoTelemetryStageChDeesserU32 = 478;
