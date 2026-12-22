@@ -443,11 +443,12 @@ Filter 4: ON HSC Fc 8000 Hz Gain 2.0 dB Q 0.71
         child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(4),
+        // RV18-APP-31：触屏撑到 44dp 后子行须垂直居中。此前 Container
+        // minHeight+padding 使子行贴顶；改定高 SizedBox+Row 居中
+        //（Container alignment 会在 Wrap 里撑满可用高，勿用）。
         child: Container(
-          constraints: BoxConstraints(
-            minHeight: context.touchTargetAtLeast(19),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          height: context.touchTargetAtLeast(22),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

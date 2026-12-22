@@ -176,6 +176,22 @@ class _CompressorCardState extends State<_CompressorCard> {
             bandWeight: mb ? -1.0 : _bandWeight,
             bandIndex: mb ? band : null,
           ),
+          // RV18-APP-18：分频曲线按选中段绘制，高级区折叠时段号不可见
+          // 会静默换口径（mute/禁用段亦然）——曲线下常驻标注段号与状态。
+          if (mb)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AuraSpace.xs),
+              child: Text(
+                [
+                  l.compBandLabel(band + 1),
+                  if (!model.compBandEnables[band]) l.compBandDisabled,
+                  if (model.compBandMutes[band]) l.compBandMute,
+                  if (model.compBandSolos[band]) l.compBandSolo,
+                ].join(' · '),
+                key: const ValueKey('compCurveBandLabel'),
+                style: captionOf(p, color: p.textDim),
+              ),
+            ),
           if (!mb && model.compOn && !sysFx && _bandsFlat) ...[
             const SizedBox(height: AuraSpace.xs),
             Row(
@@ -222,14 +238,6 @@ class _CompressorCardState extends State<_CompressorCard> {
             customFormat: (v) => '${v.round()} Hz',
           ),
           const SizedBox(height: AuraSpace.sm),
-          ParamOutputGainSlider(
-            param: ParamRegistry.compOutputGain,
-            model: model,
-            label: l.outputGainGate,
-            infoMessage: l.outputGainGateTooltip,
-            enabled: !sysFx,
-          ),
-          const SizedBox(height: AuraSpace.sm),
           AdvancedSection(
             traceId: 'comp.advanced',
             title: l.compAdvanced,
@@ -262,9 +270,33 @@ class _CompressorCardState extends State<_CompressorCard> {
                 const SizedBox(height: AuraSpace.md),
                 _buildTfResolution(l, p),
                 const SizedBox(height: AuraSpace.md),
-                _buildAutoGainCard(l, p),
-                const SizedBox(height: AuraSpace.md),
                 _buildRoutingCard(l, p),
+              ],
+            ),
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          // RV18-APP-19：输出增益与自动补偿合并入 OutputGainFrame 置
+          // 卡末（AGENT.md §3.1 输出门铁律，与 spatial M-23 同口径）。
+          OutputGainFrame(
+            key: const ValueKey('compOutputGainFrame'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ParamAutoGainRow(
+                  param: ParamRegistry.compAutoGain,
+                  model: model,
+                  label: l.autoGainCompensation,
+                  tooltip: l.autoGainCompensationTooltip,
+                  enabled: !sysFx,
+                ),
+                const SizedBox(height: AuraSpace.xs),
+                ParamOutputGainSlider(
+                  param: ParamRegistry.compOutputGain,
+                  model: model,
+                  label: l.outputGainGate,
+                  infoMessage: l.outputGainGateTooltip,
+                  enabled: !sysFx,
+                ),
               ],
             ),
           ),
@@ -460,32 +492,6 @@ class _CompressorCardState extends State<_CompressorCard> {
             // 底层存储 Hz、输入框显示 kHz：显示 = 值×0.001，输入回算 ÷0.001。
             editScale: 0.001,
             editUnit: 'kHz',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAutoGainCard(AppLocalizations l, AuraPalette p) {
-    return Container(
-      key: const ValueKey('compAutoGainCard'),
-      padding: const EdgeInsets.all(AuraSpace.sm),
-      decoration: BoxDecoration(
-        color: p.panel.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(AuraRadius.sm),
-        border: Border.all(color: p.hairline.withValues(alpha: 0.45)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l.compAutoGainCard, style: labelOf(p, color: p.accent)),
-          const SizedBox(height: AuraSpace.xs),
-          ParamAutoGainRow(
-            param: ParamRegistry.compAutoGain,
-            model: model,
-            label: l.autoGainCompensation,
-            tooltip: l.autoGainCompensationTooltip,
-            enabled: !model.systemFxAttached,
           ),
         ],
       ),

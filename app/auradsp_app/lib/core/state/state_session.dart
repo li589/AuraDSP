@@ -222,6 +222,14 @@ extension StateSession on AppModel {
     // RV22-APP-01：quarantine hold 期间直写同样被拒——persistRouting
     // 等内部路径不得绕过 autosave 的 hold 检查覆盖原件。
     if (_sessionQuarantineHold) return false;
+    // RV18-APP-23：关闭自动恢复时 setAutoRestoreSession 已清除会话
+    // 文件；autosave/dispose 不得再把会话写回使清除形同虚设。统一
+    // 在落盘入口门控（重新开启时 saveSessionNow 立即补存当前状态）。
+    // 脏标记重算原搭在 SessionMemory.save 上，门控后仍须执行。
+    if (!config.autoRestoreSession) {
+      evaluatePresetDirty();
+      return false;
+    }
     final ok = SessionMemory.save(this);
     if (!ok && !_testing) {
       dbgLog('[session] save failed: $SessionMemory.sessionPath');
@@ -793,6 +801,10 @@ extension StateSession on AppModel {
       _sessionQuarantineHold = false;
       saveSessionNow();
     } else {
+      // RV18-APP-23：取消已排防抖，避免关后 500ms 内仍触发一轮保存
+      // （saveSessionNow 门控亦会拒绝，双保险且不白跑回读调度）。
+      _debounceSaveTimer?.cancel();
+      _debounceSaveTimer = null;
       SessionMemory.clear();
     }
     _notifyUi();

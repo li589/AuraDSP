@@ -138,4 +138,24 @@ void main() {
               '${missing.take(8).join(', ')}');
     }
   });
+
+  test('无未使用键：每键须在 lib/test 源码被引用（RV18-APP-36）', () {
+    // 死键会携带过期口径文案（如 compQuickHintMultiband 称 knee 全局，
+    // 与分频现状矛盾）误导后续接线。词集扫描：lib（除 gen）+ test
+    // 全部标识符；字符串字面量里的键名同样计引用（动态查表不误杀）。
+    final tokens = <String>{};
+    final ident = RegExp(r'[A-Za-z_][A-Za-z0-9_]*');
+    for (final root in ['lib', 'test']) {
+      for (final e in Directory(root).listSync(recursive: true)) {
+        if (e is! File || !e.path.endsWith('.dart')) continue;
+        if (e.path.replaceAll('\\', '/').contains('l10n/gen/')) continue;
+        tokens.addAll(
+            ident.allMatches(e.readAsStringSync()).map((m) => m[0]!));
+      }
+    }
+    final unused = _keys(arbs['zh']!).difference(tokens).toList()..sort();
+    expect(unused, isEmpty,
+        reason: '未使用 l10n 键 ${unused.length} 个（删键三语+gen，或接线）：'
+            '${unused.take(12).join(', ')}');
+  });
 }
