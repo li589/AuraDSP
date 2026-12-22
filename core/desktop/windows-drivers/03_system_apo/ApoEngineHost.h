@@ -75,6 +75,9 @@ class ApoEngineHost {
     using FnSetParam = auradsp_status (*)(auradsp_handle, const char*, const void*, uint32_t);
     // 生效值回读（第三十五轮）：可选符号，缺失则 v6 段不写。
     using FnGetParam = auradsp_status (*)(auradsp_handle, const char*, void*, uint32_t);
+    // 流边界清粘滞（ENG-03 阶段2）：可选符号，旧引擎 DLL 缺失时
+    // 同几何重 Lock 不清粘滞、其余行为不变（不入必备门）。
+    using FnStreamBoundary = auradsp_status (*)(auradsp_handle);
     using FnLastError = const char* (*)(auradsp_handle);
     using FnGetLatencyMs = double (*)(auradsp_handle);
     using FnVizRead = uint32_t (*)(auradsp_handle, auradsp_viz_frame*, uint32_t);
@@ -133,6 +136,7 @@ class ApoEngineHost {
     FnGetActiveGeometry fnGetActiveGeometry_ = nullptr;
     FnSetParam fnSetParam_ = nullptr;
     FnGetParam fnGetParam_ = nullptr;
+    FnStreamBoundary fnStreamBoundary_ = nullptr;
     FnLastError fnLastError_ = nullptr;
     FnGetLatencyMs fnLatency_ = nullptr;
     FnVizRead fnVizRead_ = nullptr;

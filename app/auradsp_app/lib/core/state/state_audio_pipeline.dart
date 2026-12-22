@@ -236,6 +236,7 @@ extension AudioPipelineState on AppModel {
             flavor != AudioModes.asioVirtual)) {
       _invalidateAsioVirtualChannelRequest();
     }
+    final flavorChanged = config.asioFlavor != flavor;
     config.asioFlavor = flavor;
     if (config.modeCategory == AudioModes.categoryAsio) {
       _applyAsioFlavorToPair();
@@ -259,6 +260,9 @@ extension AudioPipelineState on AppModel {
         });
       }
       _sendChCap();
+      // ENG-03 流边界：同模式子形态切换直发 asiomode、无内嵌
+      // 调用点（经 setAudioMode 的路径已在模式收口补发）。
+      if (flavorChanged) _sendStreamBoundary();
     }
     persistRoutingChange();
     _notifyUi();
@@ -670,10 +674,16 @@ extension AudioPipelineState on AppModel {
 
   /// ADR-009: 切换管线输入源（Virtual ASIO / AuraVAIO / WASAPI）
   void setPipelineInput(String inType) {
+    final changed = config.pipelineInput != inType;
     config.pipelineInput = inType;
     // 全接线：输入第一次真实驱动链路（此前只落盘——真机项
     // 4「切输入无反应、链路靠输出点击带起来」的根源）。
     applyPipelineChain();
+    // ENG-03 流边界：改选落到桥链（vaio/asio）无内嵌调用点；
+    // 落到 capture 链由 capturemode attach 内嵌覆盖。
+    if (changed && pipelineChain != PipelineChain.capture) {
+      _sendStreamBoundary();
+    }
     _sendChCap();
     persistRoutingChange();
     _notifyUi();
@@ -681,6 +691,7 @@ extension AudioPipelineState on AppModel {
 
   /// ADR-009: 切换管线输出端（WASAPI Render / AuraVAIO / ASIO Client）
   void setPipelineOutput(String outType) {
+    final changed = config.pipelineOutput != outType;
     config.pipelineOutput = outType;
     if (modeCategory == AudioModes.categoryPipeline) {
       final composed = AudioModes.composeMode(
@@ -693,6 +704,11 @@ extension AudioPipelineState on AppModel {
         // 模式未变也要对账链路（输入侧合成可能已变、桥可能
         // 已漂移）：applyPipelineChain 统一承担。
         applyPipelineChain();
+        // ENG-03 流边界：同 setPipelineInput 口径（模式变更
+        // 路径已在 setAudioMode 收口补发，此处只补同模式改选）。
+        if (changed && pipelineChain != PipelineChain.capture) {
+          _sendStreamBoundary();
+        }
         _sendChCap();
         persistRoutingChange();
         _notifyUi();
@@ -739,6 +755,11 @@ extension AudioPipelineState on AppModel {
     config.pipelineInputEnabled = enabled;
     // 第七轮 S2（项 5）：开关接线分发器——关即拆链、开即对账恢复。
     applyPipelineChain();
+    // ENG-03 流边界：开闸恢复桥链无内嵌调用点（capture 链
+    // attach 内嵌覆盖）；关闸停流不调，下一起链自会调。
+    if (enabled && pipelineChain != PipelineChain.capture) {
+      _sendStreamBoundary();
+    }
     persistRoutingChange();
     _notifyUi();
   }
@@ -746,6 +767,9 @@ extension AudioPipelineState on AppModel {
   void setPipelineOutputEnabled(bool enabled) {
     config.pipelineOutputEnabled = enabled;
     applyPipelineChain();
+    if (enabled && pipelineChain != PipelineChain.capture) {
+      _sendStreamBoundary(); // ENG-03：同 setPipelineInputEnabled
+    }
     persistRoutingChange();
     _notifyUi();
   }
@@ -758,6 +782,9 @@ extension AudioPipelineState on AppModel {
     config.pipelineInputEnabled = enabled;
     config.pipelineOutputEnabled = enabled;
     applyPipelineChain();
+    if (enabled && pipelineChain != PipelineChain.capture) {
+      _sendStreamBoundary(); // ENG-03：同 setPipelineInputEnabled
+    }
     persistRoutingChange();
     _notifyUi();
   }
@@ -1321,6 +1348,9 @@ extension AudioPipelineState on AppModel {
     // 跟随端点切换（第四十一轮）：telemetry 读者切到新端点的
     // 分块；解析不到全 id 时回落全局块（读者侧空目标口径）。
     _sendVizProducerCommand({'cmd': 'apotarget', 'endpointId': selectedApoEndpointId});
+    // ENG-03 流边界：sysapo 下换目标端点 = 新流（无内嵌调用
+    // 点）；非 sysapo 只是改选择、不发，避免无流时语义噪。
+    if (audioMode == 'sysapo') _sendStreamBoundary();
     _sendChCap();
     _notifyUi();
   }
@@ -1572,6 +1602,9 @@ extension AudioPipelineState on AppModel {
         'monitorMirror': enabled,
         'outputVaio': vaioBridgeOutputVaio,
       });
+      // ENG-03 流边界：镜像开关热重启桥 = 新流（capture 格
+      // 走 capturerestart 内嵌覆盖，不在此发）。
+      _sendStreamBoundary();
     } else if (pipelineChain == PipelineChain.capture &&
         captureActive &&
         config.pipelineOutput == AudioModes.outputVaio) {

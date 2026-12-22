@@ -2660,6 +2660,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (PlatformProfile.isLinux && kind == 'stop') {
             linuxModes.userSourceStopped();
           }
+          // ENG-03 流边界：新本地源 = 新流，清粘滞重新判定路由
+          // （切歌/切源后同几何内容变化不再被旧多声道粘滞钳成
+          // 离散）。stop 不调：无新流，下一起源/attach 自会调。
+          // 旧引擎无导出时 streamBoundary 为 null，跳过退化旧行为。
+          if (kind != 'stop' && handle != null) {
+            lib?.streamBoundary?.call(handle);
+          }
           final fs0 = source is FileSource ? source as FileSource : null;
           send({
             'evt': 'playing',
@@ -2776,6 +2783,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         case 'linuxmode':
           // ADR-012 D-5：Linux 两模式切换（组建/拆除采集管线）。
           linuxModes.applyMode(m['mode'] as String? ?? 'virtual');
+          // ENG-03 流边界：模式重组管线 = 新流（见 source 处注释）。
+          if (handle != null) lib?.streamBoundary?.call(handle);
           break;
         case 'linuxstatus':
           linuxModes.reportStatus();
@@ -2799,6 +2808,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // APP1-56：重开后按引擎工作宽再跟随一次（sinkCh 是
             // 设备宽，流宽应等于引擎宽，二者不一致时以引擎为准）。
             followPulseOutputWidth();
+            // ENG-03 流边界：输出流重开（换 sink/布局）= 新流。
+            if (handle != null) lib?.streamBoundary?.call(handle);
           }
           break;
         case 'capturemode':
@@ -2816,6 +2827,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   ? (m['mirrorEndpoint'] as String?) ?? ''
                   : null,
             );
+            // ENG-03 流边界：捕获链组建 = 新流（见 source 处注释）。
+            if (handle != null) lib?.streamBoundary?.call(handle);
           } else {
             windowsCapture.detach(restoreSaved: true);
           }
@@ -2831,6 +2844,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   ? (m['mirrorEndpoint'] as String?) ?? ''
                   : null,
             );
+            // ENG-03 流边界：端点变更热重建捕获链 = 新流。
+            if (handle != null) lib?.streamBoundary?.call(handle);
           }
           break;
         case 'vbmode':
@@ -4002,6 +4017,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           break;
         case 'setVizSuspended':
           vizSuspended = (m['value'] as bool?) ?? false;
+          break;
+        case 'streamBoundary':
+          // ENG-03 流边界（state 侧收口下发）：桥/APO 模式与设备
+          // 变更等无 isolate 内嵌调用点的路径经此清本地 handle
+          // 粘滞；capture/linux/source 已在各自命令内嵌调用，
+          // state 侧不再重复发（分工见 state _sendStreamBoundary）。
+          if (handle != null) lib?.streamBoundary?.call(handle);
           break;
         case 'shutdown':
           handleLifetime.beginClosing(); // APP1-01/02

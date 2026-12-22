@@ -329,6 +329,7 @@ void ApoEngineHost::ClearEngineFnPointers() {
     fnGetActiveGeometry_ = nullptr;
     fnSetParam_ = nullptr;
     fnGetParam_ = nullptr;
+    fnStreamBoundary_ = nullptr;
     fnLastError_ = nullptr;
     fnLatency_ = nullptr;
     fnVizRead_ = nullptr;
@@ -382,6 +383,10 @@ bool ApoEngineHost::LoadEngine() {
         fnLatency_ = (FnGetLatencyMs)GetProcAddress(h, "auradsp_get_latency_ms");
         fnVizRead_ = (FnVizRead)GetProcAddress(h, "auradsp_viz_read");
         fnGetParam_ = (FnGetParam)GetProcAddress(h, "auradsp_get_param");
+        // ENG-03 阶段2：可选符号（照 fnGetParam_ 范式），不入下方
+        // 必备门——旧引擎 DLL 无此导出时同几何重 Lock 只是不清粘滞。
+        fnStreamBoundary_ = (FnStreamBoundary)GetProcAddress(
+            h, "auradsp_stream_boundary");
         fnLastError_ = (FnLastError)GetProcAddress(h, "auradsp_last_error");
         auto pSlotLoad = (FnPluginSlotLoad)GetProcAddress(h, "auradsp_plugin_slot_load");
         auto pSlotUnload = (FnPluginSlot)GetProcAddress(h, "auradsp_plugin_slot_unload");
@@ -460,6 +465,14 @@ bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
         // 不符先停旧引擎、落入下方按新几何完整重建。
         if (rate_ == rate &&
             streamCh_ == (streamChannels ? streamChannels : 2)) {
+            // ENG-03 阶段2：同几何重 Lock = 新流边界（切歌/新会话），
+            // 通知引擎清粘滞状态（矩阵上混粘滞等），不清逐声道 DSP
+            // 状态。可选符号缺失/引擎不在位/已闩锁故障时跳过，短路
+            // 语义不变。本函数整体在 TryStart 的 SEH 守卫内（WIN-08）。
+            if (fnStreamBoundary_ && engine_ &&
+                !fault_.load(std::memory_order_relaxed)) {
+                (void)fnStreamBoundary_(engine_);
+            }
             return true;
         }
         Stop();

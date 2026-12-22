@@ -48,6 +48,7 @@ using vmcore::FnEngRequestGeometry;
 using vmcore::FnEngGetActiveGeometry;
 using vmcore::FnEngSetParam;
 using vmcore::FnEngVizRead;
+using vmcore::FnEngStreamBoundary;
 using vmcore::FnReg;
 using vmcore::FnStart;
 using vmcore::FnStop;
@@ -69,6 +70,9 @@ struct BridgeCtl {
     /* [可视化统一] 逐组读 ch_out_peak 的"在场性探测"入口：旧引擎无此
      * 符号时为 nullptr，合并逻辑整体跳过并回落"只显示最热组"。 */
     int(__cdecl* channelPeaks)(void*, float*, int) = nullptr;
+    /* ENG-03 流边界（可选导出）：旧引擎无符号时 nullptr，test_start
+     * 跳过通知降级；不入 ProcessingAbiReady 必备门。 */
+    FnEngStreamBoundary streamBoundary = nullptr;
     PumpCtx ctx;
     HANDLE monitor = nullptr;
     volatile LONG running = 0;
@@ -819,6 +823,7 @@ static void ClearProcessingAbi() {
     g_b.getParam = nullptr;
     g_b.vizRead = nullptr;
     g_b.channelPeaks = nullptr;
+    g_b.streamBoundary = nullptr;
     g_b.ctx.process = nullptr;
     g_b.ctx.processGeometry = nullptr;
     g_b.ctx.requestGeometry = nullptr;
@@ -1389,6 +1394,10 @@ void RebuildEngines(int groups, float sr) {
             g_b.eng, "auradsp_get_active_geometry");
         g_b.ctx.destroy =
             (FnEngDestroy)GetProcAddress(g_b.eng, "auradsp_destroy");
+        // ENG-03 可选导出：CHANGE 重建与启动两处解析点同口径，旧引擎
+        // 缺失保持 nullptr 降级，不否决重建。
+        g_b.streamBoundary = (FnEngStreamBoundary)GetProcAddress(
+            g_b.eng, "auradsp_stream_boundary");
         auto engAbiFn = (FnEngAbi)GetProcAddress(g_b.eng, "auradsp_abi");
         abiOk = engAbiFn && engAbiFn() == vmcore::kEngineAbiExpected;
         g_pluginFns.Resolve(g_b.eng);
@@ -1814,6 +1823,10 @@ int vb_start(const char* engine_dll, const char* params_json) {
             (FnEngVizRead)GetProcAddress(g_b.eng, "auradsp_viz_read");
         g_b.channelPeaks = (int(__cdecl*)(void*, float*, int))GetProcAddress(
             g_b.eng, "auradsp_channel_peaks");
+        // ENG-03 可选导出（同 channelPeaks 在场性口径）：旧引擎缺失
+        // 保持 nullptr，test_start 跳过流边界通知。
+        g_b.streamBoundary = (FnEngStreamBoundary)GetProcAddress(
+            g_b.eng, "auradsp_stream_boundary");
         // [PATCHED-AuraDSP P-028 §7-2] 引擎在位即强校验 ABI（缺符号同罪）；
         // 不符按引擎不可用降级透传——VM 桥无引擎本就合法，不比 ASIO/VAIO 硬失败。
         engAbiFn = (FnEngAbi)GetProcAddress(g_b.eng, "auradsp_abi");
@@ -2370,6 +2383,14 @@ int vb_test_start(int kind, const float* pcm, int frames, int ch, int rate) {
     g_b.ctx.testRng = 0x12345678u;
     for (int i = 0; i < 7; ++i) g_b.ctx.testPink[i] = 0;
     InterlockedExchange(&g_b.ctx.testKind, (LONG)kind);
+    // ENG-03：测试源是新流——逐组通知引擎清流级粘滞判定，下一块按
+    // 测试源内容重新判定矩阵/离散（立体声测试源恢复上混）。旧引擎
+    // 无符号（nullptr）或该组无句柄时跳过。
+    if (g_b.streamBoundary) {
+        for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+            if (g_b.ctx.eng[g]) g_b.streamBoundary(g_b.ctx.eng[g]);
+        }
+    }
     return 0;
 }
 

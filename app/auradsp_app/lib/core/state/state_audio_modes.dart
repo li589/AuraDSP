@@ -104,6 +104,8 @@ extension AudioModesState on AppModel {
     final isAsio = valid == 'asio';
     final wasVaio = audioMode == 'vaio';
     final isVaio = valid == 'vaio';
+    final wasSysApo = audioMode == 'sysapo';
+    final isSysApo = valid == 'sysapo';
     final linuxModeBefore = audioMode;
     audioMode = valid;
     config.audioMode = valid;
@@ -225,6 +227,16 @@ extension AudioModesState on AppModel {
     }
     applyPipelineChain();
     _sendChCap(); // S2：模式变更 → 按新模式重算能力下发
+    // ENG-03 流边界：桥/APO 模式进出无 isolate 内嵌调用点，
+    // 在此收口补发；capture 链由 capturemode 内嵌、Linux 由
+    // linuxmode 内嵌覆盖，不重复发（见 _sendStreamBoundary）。
+    if ((wasVb != isVb ||
+            wasAsio != isAsio ||
+            wasVaio != isVaio ||
+            wasSysApo != isSysApo) &&
+        pipelineChain != PipelineChain.capture) {
+      _sendStreamBoundary();
+    }
     _notifyUi();
     // 全面复审 S4（ENG-2）：桥模式期间改过的采样率只落了盘，
     // isolate 仍按生成率运行——切回进程内模式（含 sysapo 影子
@@ -380,6 +392,20 @@ extension AudioModesState on AppModel {
   /// UI 用它显式呈现「已请求、驱动尚未确认」的状态；语义仍是 sticky——
   /// 不因超时自动回落（与 asio_virtual_channels_test 的既有断言一致）。
   int? get asioVirtualPendingChannels => _pendingAsioVirtualRequestCh;
+
+  /// ENG-03 流边界下发（普通 send，不走 _sendVizProducerCommand：
+  /// 边界不清屏、不推进 viz 代际，生产者未换时误清会闪屏）。
+  /// 分工防重复：本地源切换、capturemode/capturerestart attach、
+  /// linuxmode applyMode、linuxreopen reopen 已在 isolate 内嵌
+  /// 调用 streamBoundary，state 侧只补无内嵌点的收口——桥/APO
+  /// 模式进出（setAudioMode）、管线输入/输出改选落到桥链、
+  /// ASIO 子形态/驱动参数、VAIO 输出端点/镜像、APO 目标端点。
+  /// 重复调用本身无害（仅置请求位、RT 块首消费），分工只是
+  /// 避免语义噪与无谓命令流量。桥/APO 期间本地 handle 是影子，
+  /// 请求位在本地链恢复处理时消费，清掉进桥前的粘滞。
+  void _sendStreamBoundary() {
+    send({'cmd': 'streamBoundary'});
+  }
 
   /// 把分模式能力发给 isolate 钳制器（第四十二轮 S1 立 chcap，
   /// 第四十五轮 S2 泛化到全模式）。触发集 = 模式/选择/扫描/

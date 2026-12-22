@@ -228,6 +228,9 @@ extension VbAsioState on AppModel {
         'monitorMirror': config.monitorMirroring,
         'outputVaio': vaioBridgeOutputVaio,
       }, advance: true);
+      // ENG-03 流边界：换物理输出端点热重启桥 = 新流（capture
+      // 镜像格走 capturerestart 内嵌覆盖，不在此发）。
+      _sendStreamBoundary();
     } else if (pipelineChain == PipelineChain.capture &&
         captureActive &&
         config.pipelineOutput == AudioModes.outputVaio) {
@@ -298,5 +301,8 @@ extension VbAsioState on AppModel {
       'bufSize': config.asioBufSize,
       'outPair': config.asioOutPair,
     }, advance: true);
+    // ENG-03 流边界：ASIO 驱动/缓冲/输出对变更收口于此
+    // （三 setter 共用），热重启 = 新流，无内嵌调用点。
+    _sendStreamBoundary();
   }
 }
