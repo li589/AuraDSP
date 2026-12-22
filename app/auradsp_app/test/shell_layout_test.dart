@@ -24,6 +24,7 @@ import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/main.dart';
 import 'package:auradsp_app/platform/platform_profile.dart';
 import 'package:auradsp_app/ui/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -246,6 +247,46 @@ void main() {
 
       // liveprog 不挂效果卡：没有分类可切，必须直达脚本页。
       expect(opened, [AppPage.liveprog]);
+    });
+
+    testWidgets('L-34：触屏拖拽靠近底部自动滚页', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('en'),
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ChainOrderCard(model: model),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final pageScrollable = find.descendant(
+        of: find.byType(SingleChildScrollView),
+        matching: find.byType(Scrollable),
+      );
+      final pageState = tester.state<ScrollableState>(pageScrollable.first);
+      final handle = find.byType(ReorderableDragStartListener).first;
+      final start = tester.getCenter(handle);
+      final gesture = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 120));
+      await gesture.moveTo(Offset(start.dx, 760));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(pageState.position.pixels, greaterThan(0),
+          reason: '拖拽到视口下缘应自动滚页');
+      await gesture.up();
+      await tester.pumpAndSettle();
     });
 
     testWidgets('1200 停主页 → 缩到 360 自动落到效果页', (tester) async {
