@@ -227,9 +227,14 @@ class ExecutePipelineAtomicity(unittest.TestCase):
         for name, value in (("SOURCE_IMPULSE_DIR", src),
                             ("RESOURCE_DIR", out),
                             ("LIVEPROG_SRC_DIR", liveprog)):
-            old = getattr(co, name)
+            # SOURCE_IMPULSE_DIR 惰性解析，未配置时 getattr 会 SystemExit；
+            # 直接看模块 dict（RV22-TLS-17）
+            old = co.__dict__.get(name)
             setattr(co, name, value)
-            self.addCleanup(setattr, co, name, old)
+            if old is None:
+                self.addCleanup(lambda n=name: co.__dict__.pop(n, None))
+            else:
+                self.addCleanup(setattr, co, name, old)
 
     def _seed_source(self, root):
         (root / "imp.wav").write_bytes(wav_bytes())
