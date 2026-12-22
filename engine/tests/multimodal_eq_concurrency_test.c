@@ -341,12 +341,13 @@ static int RunIirSetRace(void) {
         JamesDSPGlobalMemoryDeallocation();
         return 1;
     }
+    /* [RV18-ENG-34] 时间界等待（POSIX 计数 yield 非时间界、慢机误报）。 */
     int waited = 0;
     while (!auraEqTestGateEntered && waited < 4000) {
 #ifdef _WIN32
         Sleep(1);
 #else
-        sched_yield();
+        usleep(1000);
 #endif
         ++waited;
     }
@@ -402,11 +403,24 @@ static int RunIirSetRace(void) {
 
     auraEqTestGate = 0;
     pthread_join(thread, NULL);
+    /* [RV18-ENG-34] 采纳断言：下一块 RT 载入的集须为最后发布的
+     * active 集（gainC），不只证在途集未改写。 */
+    for (int i = 0; i < 256; ++i) {
+        jdsp->tmpBuffer[0][i] = 0.25f;
+        jdsp->tmpBuffer[1][i] = 0.25f;
+    }
+    MultimodalEqualizerProcess(jdsp, 256);
+    const int adopted = jdsp->mEQ.iirRtSet == jdsp->mEQ.iirActive &&
+                        jdsp->mEQ.iirRtSet != rtSet;
     JamesDSPFree(jdsp);
     free(jdsp);
     JamesDSPGlobalMemoryDeallocation();
     if (changed) {
         fprintf(stderr, "FAIL: control rewrote RT in-flight IIR set %ld\n", rtSet);
+        return 1;
+    }
+    if (!adopted) {
+        fprintf(stderr, "FAIL: RT did not adopt last published IIR set\n");
         return 1;
     }
     printf("multimodal EQ IIR triple-set: RT set %ld untouched across two rapid updates\n",

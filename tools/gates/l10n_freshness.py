@@ -6,7 +6,10 @@
 才报，文案/占位符漂移则完全不发声。本门禁在**隔离的临时工程**里重生一遍，与
 入库产物逐字节比对——工作区零写入。
 
-隔离工程 = pubspec.yaml + l10n.yaml + lib/l10n/app_*.arb 的副本。pubspec 必须
+隔离工程 = pubspec.yaml + l10n.yaml + arb-dir 下 arb 的副本。arb-dir /
+template-arb-file / output-dir 从 l10n.yaml 解析（RV22-TLS-13，不再写死
+lib/l10n + app_*.arb + lib/l10n/gen）；缺省按 flutter gen-l10n 口径
+（arb-dir=lib/l10n、template=app_en.arb、output-dir=arb-dir）。pubspec 必须
 是真件：生成器按依赖声明决定 import（本工程依赖 material_ui，生成的是
 `package:material_ui/material_ui.dart`；用最小 pubspec 会差一行 import）。
 
@@ -61,25 +64,68 @@ def _first_diff_line(a, b):
     return min(len(la), len(lb)) + 1
 
 
+def _l10n_config(app_dir):
+    """解析 l10n.yaml 的 arb-dir / template-arb-file / output-dir。
+
+    只认顶层 `键: 值`（本仓 yaml 即此形态，不引 yaml 依赖）。返回
+    (arb_dir_rel, arb_glob, output_dir_rel)；路径必须是工程内相对路径，
+    绝对路径 / `..` 逃逸抛 ValueError 由 check() 兜底为 ERROR 点名，
+    不再按写死形态误报「没产出」。"""
+    cfg = {}
+    with open(os.path.join(app_dir, "l10n.yaml"), encoding="utf-8") as fh:
+        for line in fh:
+            line = line.split("#", 1)[0].strip()
+            if ":" in line and not line.startswith("-"):
+                key, _, value = line.partition(":")
+                cfg[key.strip()] = value.strip().strip("\"'")
+    arb_dir = cfg.get("arb-dir") or "lib/l10n"
+    template = cfg.get("template-arb-file") or "app_en.arb"
+    output_dir = cfg.get("output-dir") or arb_dir
+    for name, rel in (("arb-dir", arb_dir), ("output-dir", output_dir)):
+        norm = rel.replace("\\", "/")
+        if os.path.isabs(rel) or norm.startswith("/") or \
+                ".." in norm.split("/"):
+            raise ValueError(
+                "l10n.yaml %s 不是工程内相对路径：%r（本门禁只支持相对路径）"
+                % (name, rel))
+    # template app_zh.arb → 同前缀的全部 locale：app_*.arb
+    stem = template[:-4] if template.endswith(".arb") else template
+    prefix = stem.rsplit("_", 1)[0] if "_" in stem else stem
+    return arb_dir, prefix + "_*.arb", output_dir
+
+
 def check(app_dir, flutter, run=None, timeout=300):
     """在隔离工程里重生 l10n 并与入库产物比对。返回 (status, lines)。
 
     run: subprocess.run 的替身入口（测试注入）；签名与 subprocess.run 一致。
+    任何未预料异常兜底为 ERROR 带原因（RV22-TLS-13）：未验证不混同
+    真实失败，也不以 traceback rc=1 崩出。
     """
+    try:
+        return _check_impl(app_dir, flutter, run=run, timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 —— 兜底口径见 docstring
+        return ERROR, ["[L10N-FRESH] ERROR 校验本身异常（未验证）：%s: %s"
+                       % (type(exc).__name__, exc)]
+
+
+def _check_impl(app_dir, flutter, run=None, timeout=300):
     run = run or subprocess.run
-    l10n = os.path.join(app_dir, "lib", "l10n")
-    gen = os.path.join(l10n, "gen")
     pubspec = os.path.join(app_dir, "pubspec.yaml")
     l10n_yaml = os.path.join(app_dir, "l10n.yaml")
-    arbs = sorted(glob.glob(os.path.join(glob.escape(l10n), "app_*.arb")))
     if not flutter:
         return ERROR, ["[L10N-FRESH] ERROR 没有 flutter 可执行文件，无法重生校验"]
     missing = [p for p in (pubspec, l10n_yaml) if not os.path.isfile(p)]
-    if missing or not arbs:
-        return ERROR, ["[L10N-FRESH] ERROR 工程缺件：%s"
-                       % (missing + ([] if arbs else ["lib/l10n/app_*.arb"]))]
+    if missing:
+        return ERROR, ["[L10N-FRESH] ERROR 工程缺件：%s" % missing]
+    arb_dir_rel, arb_glob, output_dir_rel = _l10n_config(app_dir)
+    l10n = os.path.join(app_dir, arb_dir_rel)
+    gen = os.path.join(app_dir, output_dir_rel)
+    arbs = sorted(glob.glob(os.path.join(glob.escape(l10n), arb_glob)))
+    if not arbs:
+        return ERROR, ["[L10N-FRESH] ERROR 工程缺件：%s/%s 无 arb 文件"
+                       % (arb_dir_rel, arb_glob)]
     with tempfile.TemporaryDirectory(prefix="auradsp_l10n_fresh_") as tmp:
-        tmp_l10n = os.path.join(tmp, "lib", "l10n")
+        tmp_l10n = os.path.join(tmp, arb_dir_rel)
         os.makedirs(tmp_l10n)
         shutil.copy2(pubspec, os.path.join(tmp, "pubspec.yaml"))
         shutil.copy2(l10n_yaml, os.path.join(tmp, "l10n.yaml"))
@@ -96,9 +142,10 @@ def check(app_dir, flutter, run=None, timeout=300):
                 "[L10N-FRESH] ERROR flutter gen-l10n 失败 rc=%s：" % proc.returncode,
                 tail.strip()[-1500:],
             ]
-        produced = _dart_files(os.path.join(tmp_l10n, "gen"))
+        produced = _dart_files(os.path.join(tmp, output_dir_rel))
     if not produced:
-        return ERROR, ["[L10N-FRESH] ERROR flutter gen-l10n 没有产出任何 .dart"]
+        return ERROR, ["[L10N-FRESH] ERROR flutter gen-l10n 在 output-dir=%s "
+                       "没有产出任何 .dart" % output_dir_rel]
 
     committed = _dart_files(gen)
     problems = []
@@ -114,7 +161,8 @@ def check(app_dir, flutter, run=None, timeout=300):
         return STALE, [
             "[L10N-FRESH] FAIL l10n 生成物与 arb 不同步（改了 arb 忘了重生）：",
         ] + ["    - " + p for p in problems] + [
-            "  处置：在 app/auradsp_app 下运行 flutter gen-l10n 并提交 lib/l10n/gen/*",
+            "  处置：在 app/auradsp_app 下运行 flutter gen-l10n 并提交 %s/*"
+            % output_dir_rel,
         ]
     return OK, ["[L10N-FRESH] PASS（%d 个生成文件与 arb 重生结果逐字节一致）"
                 % len(produced)]

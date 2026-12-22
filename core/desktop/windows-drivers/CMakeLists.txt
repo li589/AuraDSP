@@ -28,7 +28,7 @@ if(NOT AURADSP_DRIVERS_APO_ONLY)
 # ---- 04 ASIO 宿主（Steinberg ASIO SDK 2.3.4，GPLv3 路线）----
 # SDK 为外部工具链（同 NDK/Flutter SDK 铁律）：不 vendor、按路径引用。
 # 本机默认路径见 04_asio_client/README.md；换机/升级改这个 cache 变量即可。
-set(ASIO_SDK_ROOT "C:/FreeRulesPrograms/BasicToolkits/SteinbergDev/ASIOSDK"
+set(ASIO_SDK_ROOT "$ENV{ASIO_SDK_ROOT}"
     CACHE PATH "Steinberg ASIO SDK 2.3.4 root (see 04_asio_client/README.md)")
 if(NOT EXISTS "${ASIO_SDK_ROOT}/common/asio.h")
     message(FATAL_ERROR

@@ -924,10 +924,22 @@ bool HasModeUninstall(const std::wstring& cmd) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(cmd.c_str(), &argc);
     if (!argv) return false;
+    // RV22-INS-01: 值位置的 "--mode uninstall"（如 --setup-exe 的值）
+    // 不是模式声明，向导解析时会把它当值吞掉——扫描须按值选项语义跳过。
+    static const wchar_t* kValueOptions[] = {
+        L"--setup-exe", L"--payload-off", L"--payload-len",
+        L"--payload-sha256", L"--session-dir", L"--protected-session",
+        L"--resume-options", L"--uninstall-dir",
+    };
     bool found = false;
-    for (int i = 0; i + 1 < argc && !found; ++i)
+    for (int i = 0; i + 1 < argc && !found; ++i) {
+        bool isValueOption = false;
+        for (const wchar_t* opt : kValueOptions)
+            isValueOption = isValueOption || wcscmp(argv[i], opt) == 0;
+        if (isValueOption) { ++i; continue; }
         found = wcscmp(argv[i], L"--mode") == 0 &&
                 wcscmp(argv[i + 1], L"uninstall") == 0;
+    }
     LocalFree(argv);
     return found;
 }
@@ -1172,7 +1184,6 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     std::wstring tail = elevation.resume ? elevation.forwarded
                                          : CommandLineTail(GetCommandLineW());
     std::wstring cmd = L"\"" + wizardExe + L"\"";
-    if (!tail.empty()) cmd += L" " + tail;
     // ParseElevationArgs runs for both normal and resume launches, so the
     // same exact-token uninstall decision covers --uninstall,
     // --mode uninstall and --auto-uninstall under either command channel.
@@ -1186,8 +1197,12 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     // value, swallowing --uninstall). The wizard's uninstall decision is
     // monotonic - no later token switches it back - so adding the exact pair is
     // idempotent; skip only when that pair is already on the command line.
-    if (uninstall && !HasModeUninstall(cmd))
+    // RV22-INS-01: 补的对插在 tail 之前——tail 尾部悬空值选项
+    // （--setup-exe 无值）会把跟在后面的 --mode 当值吞掉；卸载单调，
+    // 前置后 tail 里的 --mode install 也翻不回去。
+    if (uninstall && !HasModeUninstall(tail))
         cmd += L" --mode uninstall";
+    if (!tail.empty()) cmd += L" " + tail;
     if (protectedMode && uninstall) {
         size_t slash = self.find_last_of(L"\\/");
         std::wstring oldManifest =

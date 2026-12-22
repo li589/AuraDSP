@@ -483,6 +483,14 @@ extension StateEffects on AppModel {
       return l.hrtfErrFileTapsInvalid;
     case 'fileTruncated':
       return l.hrtfErrFileTruncated;
+    case 'fileTooLarge':
+      return l.hrtfErrFileTooLarge;
+    case 'fileSampleRateInvalid':
+      return l.hrtfErrFileSampleRateInvalid;
+    case 'fileNonFinite':
+      return l.hrtfErrFileNonFinite;
+    case 'fileAngleRange':
+      return l.hrtfErrFileAngleRange;
     case 'pathOutsidePackage':
       return l.hrtfErrPathOutsidePackage(p['path'] ?? '');
     case 'pathEscapesDir':
@@ -542,14 +550,20 @@ extension StateEffects on AppModel {
       );
       _hrtfImportTimer?.cancel();
       final pending = _pendingHrtfImport;
-      _hrtfImportTimer = Timer(const Duration(seconds: 10), () {
+      _hrtfImportTimer = Timer(hrtfImportTimeoutForTesting, () {
         // 同一条 pending 超时即清；即使全局上传代际被回放推进，也不能
         // 留下永久 hrtfBusy（回执可能已丢）。
         if (_pendingHrtfImport != pending) return;
         _pendingHrtfImport = null;
         hrtfBusy = false;
         hrtfError = l10n.hrtfErrImportTimeout;
+        // RV22-APP-04：超时必须推进上传代际——迟到成功回执 gen 仍
+        // 相等时会被采纳改 count/taps，却因 pending 已清不落盘不更
+        // 新 name/path，引擎/UI/bin 三方分叉。推进后迟到回执整份
+        // 忽略，再补 restore 旧档把引擎对齐回 UI 真相。
+        _hrtfUploadGen++;
         _notifyUi();
+        _recoverAfterHrtfImportFailure();
       });
     } catch (e) {
       if (_disposed || importGen != _hrtfImportGen) return;
@@ -591,6 +605,24 @@ extension StateEffects on AppModel {
     _hrtfImportTimer?.cancel();
     _hrtfImportTimer = null;
     hrtfBusy = false;
+    // RV22-APP-04：pending 期间被挡住的 restore 无人补跑时，旧档
+    // 永不进（新）引擎而 spatialHrtf 已回放为 true。失败后补跑。
+    _recoverAfterHrtfImportFailure();
+  }
+
+  /// 导入失败/超时后的对齐：有已保存 profile 则补 restore 上传；
+  /// 没有则发 clear，把引擎里可能已生效的超时导入清掉，与 UI 的
+  /// 「无 profile」真相一致。restore 本身失败走 _onHrtfStatus 终态，
+  /// 不再递归补跑。
+  void _recoverAfterHrtfImportFailure() {
+    if (_disposed) return;
+    final file = File('${ConfigManager.baseDir}/hrtf_profile.bin');
+    if (file.existsSync()) {
+      unawaited(restoreSavedHrtfProfile(force: true));
+    } else {
+      _hrtfUploadGen++;
+      send({'cmd': 'hrtfClear', 'gen': _hrtfUploadGen});
+    }
   }
 
   int _uploadHrtf(HrtfProfile profile) {
@@ -642,7 +674,13 @@ extension StateEffects on AppModel {
       hrtfError = null;
       _notifyUi();
     } catch (e) {
-      hrtfError = l10n.hrtfErrRestoreFailed('$e');
+      // RV22-APP-05：成功路径两次复验代际，catch 同样必须查——
+      // restore await 期间用户已导入/clear 时，旧失败不得把错误
+      // 记到新状态头上。RV22-APP-45：走 code→l10n 映射，不嵌中文原文。
+      if (_disposed || genAtStart != _hrtfUploadGen) return;
+      hrtfError = l10n.hrtfErrRestoreFailed(
+        e is HrtfProfileException ? _hrtfProfileErrorText(e) : '$e',
+      );
       _notifyUi();
     }
   }

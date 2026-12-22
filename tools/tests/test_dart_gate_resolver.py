@@ -87,5 +87,26 @@ class ResolveFlutter(unittest.TestCase):
         self.assertIn("flutter=None", err)
 
 
+class QuarantineRegistry(unittest.TestCase):
+    """RV22-TLS-12：隔离登记带复核日期/跟踪标注，过期可点名。"""
+
+    def test_every_entry_has_review_date_and_note(self):
+        import datetime
+        gate = load_gate()
+        self.assertTrue(gate.QUARANTINED)
+        for path, (review, note) in gate.QUARANTINED.items():
+            datetime.date.fromisoformat(review)  # 写坏即红
+            self.assertTrue(note.strip(), path)
+
+    def test_overdue_detection(self):
+        import datetime
+        gate = load_gate()
+        self.assertEqual(
+            gate.quarantine_overdue(datetime.date(2026, 12, 22)), [])
+        overdue = gate.quarantine_overdue(datetime.date(2999, 1, 1))
+        self.assertEqual({p for p, _r, _n in overdue},
+                         set(gate.QUARANTINED))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

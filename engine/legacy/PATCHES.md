@@ -6,6 +6,9 @@
 > **编号是唯一真相源**（D6，2026-10-24）：`P-NNN` 单调递增、永不复用，每条在下方有
 > `## P-NNN` 章节。工程专项代号（`B1-c` / `D7` / `Z13` / `M3.5-c` …）一律**降级为别名**，
 > 写在编号之后（如 `P-018 B1-c`），只用于和审查报告章节对照，**不再单独充当编号**。
+> 收录口径（RV18-ENG-30 订正）：P-101..P-105 为非 legacy 条目（参数表/UI），
+> 历史混入本册保留编号不迁移；新条目非 legacy 改动应登记到对应审查册。
+>
 > 门禁 `tools/gates/patch_id_scan.py`（随 `smoke_d6_patch_ids.py` 运行）强制三件事：
 > 每个代码标记必须紧跟 `P-\d{3}`；该编号必须在本文件有登记；同一别名不得映射到两个编号。
 
@@ -2204,6 +2207,9 @@ v11/349 槽、`apo_engine_test` PASS。
 **验收**：`dsp_boundary_compressor`（布局/提交）、`smoke_comp` 默认/
 roundtrip/clamp/NaN、`smoke_apo_param_layout` v12/350 槽、`apo_engine_test` PASS。
 
+> **superseded 附录（2026-12-22）**：一阶幅频公式已被 P-118 六阶连续
+> 曲线推翻，正文保留作历史。
+
 ## P-096 jdsp/Effects/dynamic.c — 7 段频带映射（P2 起步，2026-12-17）
 
 **动机**（P2 真多段）：逐段 threshold/ratio/attack/release 需要先把
@@ -2214,6 +2220,9 @@ FFT bin 或 Gammatone 频带稳定映射到 7 段之一。
 `gmtFreq[idx]`（tfresolution>=3）。先只做只读映射，不改变现有单段声音。
 
 **验收**：`dsp_boundary_compressor` 新增 DC/100/200/300/7500Hz 映射断言。
+
+> **superseded 附录（2026-12-22）**：`idx*spectralRate` 频率换算已被
+> P-098/P-099 的 comp_bin_freq 推翻，正文保留作历史。
 
 ## P-097 jdsp/Effects/dynamic.c + jdsp_header.h — 7 段独立参数（P2 第二阶段，2026-12-17）
 
@@ -2281,6 +2290,9 @@ P1d scHpf 与 P2 段映射共用该函数。
 `thr,ratio,attack,release,enable,solo,mute` ×7 传输；引擎解析并钳制，
 APO 仍使用 49 个标准槽（生成器 EXEMPT），UI/会话不变。新增
 “MB 全非默认无损装下”ASIO 测试。
+
+> **superseded 附录（2026-12-22）**：50 段/49 槽已被 P-103 的 56 值
+> （含每段 knee）推翻，正文保留作历史。
 
 ## P-102 出厂预设 attack/release 迁移（2026-12-17）
 
@@ -2377,9 +2389,12 @@ processfftCompdB 读数入口。恒定衰减下轨迹与旧写法逐值一致。
 **动机**：旧实现是无界 RT 自旋且全局不随实例复位：测试异常退出 / 同进程重建引擎
 后门残留 1，音频线程永久停摆，且全局变量不随实例复位。
 
-**内容**：自旋改为 `aura_*_test_gate_wait()`：合法计数 + `pause`，上界
-`1 << 28` 次；超时视为卡死，清门放行（自愈而非停摆），协议（entered 置 1）不变；
-`JamesDSPInit` 与 `MultimodalEqualizerConstructor` 入口清零两枚全局门。
+**内容**：自旋改为 `aura_*_test_gate_wait()`：volatile 写自旋，上界
+`1 << 25` 次（约数十 ms 量级，非旧文「pause 约数秒」，RV22 B-11 订正）；
+超时视为卡死，清门放行（自愈而非停摆），协议（entered 置 1）不变；
+`JamesDSPInit` 与 `MultimodalEqualizerConstructor` 入口清零两枚全局门
+（L-5 契约；entered=1 无法区分残留与在途，多实例并发构造会放行在途门，
+竞态测试须单实例串行——RV22 B-11 明示假设）。
 
 
 ## P-111 链顺序三缓冲注释与孤儿类型注记（2026-12-21，L-6）
@@ -2412,6 +2427,8 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 
 ## P-113 延迟实测恢复/Android 系统 FX 门控/数值弹窗单位（2026-12-21）
 
+**注**：本项无 legacy 代码改动（改动在 app 与 `engine/chain/engine_probe.cpp`），故无 `[PATCHED-AuraDSP P-113]` 代码标记；登记于此仅为编号连续（RV22-ENG-09 核实）。
+
 **P1-5**：`componentLatency` 实测优先于引擎表，探测中优先于表；刷新/全量刷新
 真的跑脉冲探针；comp 探针注入当前 tfresolution，并把阈值/比率/权重调到探针
 可观测的压缩区间（tf=3 也不再把能量不变误报为 -3）；采样率/延迟参数变化清除
@@ -2431,7 +2448,7 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 - 恢复默认频带同时恢复频率；GR 饱和显示 `-≥18.0`；solo 仅对 enabled 段生效；
   granularity 重复分支修复。
 
-## P-106 压缩器 GR 单位与切段残留修复（2026-12-21）
+## P-116 压缩器 GR 单位与切段残留修复（2026-12-21，原误登记为 P-106，与三集选集 rtSet 修复重号，2026-12-22 RV22-ENG-09 改号）
 
 **根因**：`CompressorMeasureGr` 的 tfresolution=3 分支把
 `interpolatedGain`（dB）当线性幅度，乘 `overallGain` 后按 `0<g<1`
@@ -2452,3 +2469,77 @@ kAuraStages 表 + 下标驱动），保留但需注明以免后来者误用。
 - `compProcCount` 改用 `aura_u64_load/store/increment` 原子 helper。
 - `FFTCompanderInit` 临时分配改为 arena，失败时统一释放；成功路径保留原 free。
 - 离散 MC 的 comp 掩码与声道不相交时，总延迟/组件延迟都不计 comp。
+
+## P-117 CompressorCarryOutputOrder 竞态残留修复（2026-12-22，RV22-ENG-10）
+
+**位置**：`jdsp/Effects/dynamic.c` — `CompressorCopyActive`、
+`CompressorCarryOutputOrder`、`CompressorProcessBlockStart`。
+
+**根因**：`CompressorCopyActive` 先复核 pc/inFlight、后在验证窗外读 RT
+旋转的 `mOutputBuffer` 指针数组，复核与读取间 RT 开新块旋转即撕裂置换
+（重复/丢失 hop），是 P-112 要修问题的残留窗口。且旧序
+（compProcCount 先于 inFlight 递增）下 seqlock 本身不 sound：控制侧可读到
+inFlight==0 且 pc 已是新值，整块在拷贝期间跑完后 pc 不变、inFlight 回 0，
+撕裂拷贝被误验收。
+
+**修复**：carry 读取（及 identity 重绑）移入 seqlock 验证窗内、复核之前，
+窗内 RT 开过块或仍在途整份作废走既有有界重试（spin→sleep→deadline 返回
+-4），控制侧不取锁、不阻塞 RT；`CompressorProcessBlockStart` 对调两个既有
+原子顺序（inFlight 先于 compProcCount 递增），RT 零新增成本。
+
+**测试**：竞态不可单测钉住；`dsp_boundary_test compressor` 既有断言全过。
+
+## P-118 scHpf 检波连续六阶 + 预计算衰减表（2026-12-22，L-1/L-3；RV22-ENG-09 补登记）
+
+**位置**：`jdsp/Effects/dynamic.c` — `comp_detector_db`、`comp_rebuild_sc_hpf_table`；
+`jdsp/jdsp_header.h` — `FFTCompander.scHpfDb[HALFWNDLEN_DRS]`（bands 后追加，append-only）。
+
+**上游同步冲突风险**：低。`scHpf` 本身为 AuraDSP 新增字段（P-095），上游无对应代码。
+
+**动机**：L-1 旧硬门在 fc 下 w=0、经 `mag2db` 隐式 -100 dB、fc 上紧邻约 -3 dB，
+跨 fc 约 97 dB 阶跃；L-3 `scHpf>0` 时每 band/每样本重算 `sqrtf+log10f`。
+
+**内容**：连续六阶权重 `q=f²/(f²+fc²); w=q³`（fc 处 -18 dB，无硬门阶跃）；
+逐 bin 衰减 dB 在 `CompressorCommit` 时预计算进 `scHpfDb`，RT 只查表。
+验证见 `docs/30-审查/L类A组独立验证-2026-12-21.md` 实施记录（smoke_comp PASS）。
+
+## P-119 comp_bin_freq noGrid 回退口径验证保留（2026-12-22，L-2；RV22-ENG-09 补登记）
+
+**位置**：`jdsp/Effects/dynamic.c` — `comp_bin_freq` 回退分支（仅注释标记，无逻辑改动）。
+
+**内容**：L-2 经验证保留：`noGridDownsampling`（`FFTCompanderSetavgBW` 的
+`fcLen==0` 触发，生产可达）时回退 `idx*spectralRate/32` 与 `DREmultUniform`
+线性网格同式，不改公式；`dsp_boundary_test` 新增 187.5 Hz 缩放与真实
+`fcLen==0` 触发用例。本号仅登记「验证保留」结论与注释标记。
+
+## P-120 自动增益 RMS 非有限防护（2026-12-22，RV22 A-08）
+
+**位置**：`jdsp/jdspController.c` stage_rms / stage_apply_fx_gain。
+非有限样本跳过平方累加；fxAGIn/Out/Comp 非有限时清零/复位 1 自愈，
+不再永久毒化。MC 路径同口径在 engine_chain.cpp（非 legacy）。
+
+## P-121 CompressorCommit 范围钳制（2026-12-22，RV22 B-14）
+
+**位置**：`jdsp/Effects/dynamic.c` CompressorCommit。
+P-109 只查有限性；ratio<1 直达增益律 k=1-1/ratio 除零/反向放大。
+宏参数与逐段 threshold 钳 [-60,0]、ratio 钳 [1,20]，与参数层对齐。
+
+## P-122 bin→段号查表（2026-12-22，RV18-ENG-23）
+
+**位置**：`jdsp/jdsp_header.h` FFTCompander 追加 bandIndex 表；
+`jdsp/Effects/dynamic.c` comp_rebuild_sc_hpf_table 同批预计算、
+CompressorBandIndex 查表优先。Commit 在 freq2 定稿后重建；
+未建表/越界回落现算，行为逐值不变，RT 免逐样本扫 7 边界。
+
+## P-123 comp 路径率双表预置（2026-12-22，ENG-02）
+
+**位置**：`jdsp/jdsp_header.h`（AURA_COMP_DUAL_TABLE/AURA_COMP_RATE_SETS、
+compActive[2][8]、compTableFs[2]、槽 9→17）；`jdsp/Effects/dynamic.c`
+（comp_active_load/store 加 rateIdx、PickSlot 扫描两集活动指针、
+CompressorCommit 加 rateIdx、CompressorAliasDeviceSet 同率别名、
+legacy Enable/SetParam/SetGain 双提交、RT 立体声读工作集/MC 读设备集）；
+宿主侧 `engine/chain/engine_chain.cpp` apply_comp 双提交。
+粘滞翻转当块 RT 按路由选集，频段表率恒对，错率窗口归零，不再依赖
+控制入口 drain（纯 process 宿主永不收敛的旧窗口关闭）。同率短路单
+提交+设备集别名工作集（PickSlot 双集扫描保护别名槽退休守卫）。
+内存 +8 槽 ≈ +9.5-12MB/引擎（owner 知情接受）；宏置 0 回滚单表。

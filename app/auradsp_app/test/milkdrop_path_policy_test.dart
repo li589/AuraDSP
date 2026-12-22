@@ -96,6 +96,32 @@ void main() {
       ),
       isTrue,
     );
+    // RV22-APP-12：与 escapesBuiltinRoot 同口径的死路径形态全拒。
+    for (final dead in [
+      'builtin:/abs/x.milk',
+      'builtin:./x.milk',
+      'builtin:a/./x.milk',
+      'builtin:a//x.milk',
+      'builtin:a/',
+    ]) {
+      expect(
+        MilkdropPathPolicy.isTrusted(
+          dead,
+          allowedFiles: const [],
+          allowedDirs: const [],
+        ),
+        isFalse,
+        reason: '$dead 下游判越根，策略侧必须先拒',
+      );
+    }
+    expect(
+      MilkdropPathPolicy.isTrusted(
+        'builtin:01_cosmic/cosmic_warp.milk',
+        allowedFiles: const [],
+        allowedDirs: const [],
+      ),
+      isTrue,
+    );
   });
 
   test('参数/预设写入路径经 applyVisualizerEdit 时被策略拦截', () {
@@ -107,6 +133,28 @@ void main() {
     expect(m.visualizerConfig.value.milkdropPresetPath, isNull,
         reason: '未授权路径不得进入原生可视化配置');
     m.applyVisualizerEdit(
+      m.visualizerConfig.value.copyWith(milkdropPresetPath: 'builtin:cosmic_warp'),
+    );
+    expect(m.visualizerConfig.value.milkdropPresetPath, 'builtin:cosmic_warp');
+    // RV22-APP-12：被拒要 postNotice，用户不能无感知。
+    expect(m.hasPendingNotice, isTrue);
+  });
+
+  test('RV22-APP-12 setVisualizerStyleOverride 同过策略', () {
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    // 前一用例的 builtin 路径经配置落盘会被新模型读回，先清基线。
+    m.setVisualizerStyleOverride(
+      m.visualizerConfig.value.copyWith(clearMilkdropPresetPath: true),
+    );
+    expect(m.visualizerConfig.value.milkdropPresetPath, isNull);
+    m.setVisualizerStyleOverride(
+      m.visualizerConfig.value.copyWith(milkdropPresetPath: outsideFile.path),
+    );
+    expect(m.visualizerConfig.value.milkdropPresetPath, isNull,
+        reason: 'override 入口不得绕过 isTrusted 直写');
+    expect(m.hasPendingNotice, isTrue);
+    m.setVisualizerStyleOverride(
       m.visualizerConfig.value.copyWith(milkdropPresetPath: 'builtin:cosmic_warp'),
     );
     expect(m.visualizerConfig.value.milkdropPresetPath, 'builtin:cosmic_warp');

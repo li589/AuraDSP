@@ -54,14 +54,13 @@ String spatialLayoutLabel(int channelCount, int channelsLayout) {
 double spatialStageWrapDeg(double deg) {
   // APP-37（2026-12-21）：±Infinity 减 360 永远不变，while 永不退出；NaN
   // 两边比较都不成立，会原样漏到声场图坐标里。非有限输入按 0° 处理。
+  // RV22-APP-16：巨大有限值（1e308）while 减 360 同样永不退出
+  // （浮点吸收）——改 % 360 归一化到 (-180, 180]。
   if (!deg.isFinite) return 0.0;
-  while (deg > 180.0) {
-    deg -= 360.0;
-  }
-  while (deg < -180.0) {
-    deg += 360.0;
-  }
-  return deg;
+  var wrapped = deg.remainder(360.0); // (-360, 360)，保 ±180 既有口径
+  if (wrapped > 180.0) wrapped -= 360.0;
+  if (wrapped < -180.0) wrapped += 360.0;
+  return wrapped;
 }
 
 /// 构建声场图源表。
@@ -77,9 +76,12 @@ SpatialStageLayout buildSpatialStageLayout({
   required double headPitch,
   required double elevation,
 }) {
-  final w = width.clamp(0.5, 1.5);
+  // RV22-APP-16：NaN clamp 仍 NaN——width/elevation 非有限时回退
+  // 中性值，不让 NaN 漏进声场图坐标。
+  final w = width.isNaN ? 1.0 : width.clamp(0.5, 1.5);
   final yaw = spatialStageWrapDeg(headYaw);
-  final elBase = (elevation - headPitch).clamp(-90.0, 90.0);
+  final elRaw = elevation - headPitch;
+  final elBase = elRaw.isNaN ? 0.0 : elRaw.clamp(-90.0, 90.0);
 
   SpatialStageSource src(String label, double baseAz, double el,
       SpatialStageKind kind, {bool center = false}) {

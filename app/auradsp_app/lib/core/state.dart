@@ -509,7 +509,10 @@ class AppModel extends ChangeNotifier {
         );
       } else {
         // 预设/参数注入的任意原生路径不生效；其他视觉字段仍应用。
+        // RV22-APP-12：被拒不能只留日志——节计成功而用户无感知，
+        // 必须 postNotice 明示该路径未生效。
         dbgLog('visualizer: rejected untrusted MilkDrop preset path: $requested');
+        postNotice(l10n.milkdropPathRejected, level: NoticeLevel.warning);
       }
     }
     setVisualizerConfig(next);
@@ -527,16 +530,34 @@ class AppModel extends ChangeNotifier {
     } else {
       config.visualizerPerStyle[g.style.id] = sparse;
     }
+    // RV22-APP-12：override 写入口与 applyVisualizerEdit 同过策略，
+    // 不留绕过 isTrusted 的直写口（唯一调用方是 UI 抽屉，但不变量
+    // 不能靠调用方自律）。被拒时保留旧路径、其余字段照常同步。
+    var milkdropPath = tuned.milkdropPresetPath;
+    if (milkdropPath != g.milkdropPresetPath &&
+        milkdropPath != null &&
+        milkdropPath.isNotEmpty &&
+        !MilkdropPathPolicy.isTrusted(
+          milkdropPath,
+          allowedFiles: PathMemory.milkdropFiles(),
+          allowedDirs: PathMemory.milkdropDirs(),
+        )) {
+      dbgLog(
+        'visualizer: rejected untrusted MilkDrop preset path: $milkdropPath',
+      );
+      postNotice(l10n.milkdropPathRejected, level: NoticeLevel.warning);
+      milkdropPath = g.milkdropPresetPath;
+    }
     if (tuned.showLyrics != g.showLyrics ||
         tuned.showTranslation != g.showTranslation ||
         tuned.lyricsSource != g.lyricsSource ||
-        tuned.milkdropPresetPath != g.milkdropPresetPath) {
+        milkdropPath != g.milkdropPresetPath) {
       config.visualizerConfig = g.copyWith(
         showLyrics: tuned.showLyrics,
         showTranslation: tuned.showTranslation,
         lyricsSource: tuned.lyricsSource,
-        milkdropPresetPath: tuned.milkdropPresetPath,
-        clearMilkdropPresetPath: tuned.milkdropPresetPath == null,
+        milkdropPresetPath: milkdropPath,
+        clearMilkdropPresetPath: milkdropPath == null,
       );
     }
     visualizerConfig.value = effectiveVisualizerConfig(config.visualizerConfig);
@@ -873,6 +894,14 @@ class AppModel extends ChangeNotifier {
   bool _deviceRefreshInFlight = false;
   Future<void>? _deviceRefreshFuture;
   DateTime? _lastDeviceRefreshAt;
+
+  /// RV22-APP-07：设备扫描启动序号。手动刷新与监听探针启动时各
+  /// 领一个序号，应用时只接受序号不小于已应用序号的扫描——先启
+  /// 动后完成的旧扫描不得覆盖新结果。[_deviceScanSeq] 为最近
+  /// 启动序号，[_deviceScanAppliedSeq] 为最近已应用序号（同序号
+  /// 复 apply 供 sysmon tick 调和复核）。
+  int _deviceScanSeq = 0;
+  int _deviceScanAppliedSeq = 0;
   // 调和缺席起始时刻（键 in/out/vaio）：持续缺席满 20 秒才
   // 修复，见 state_audio_modes.dart 的 reconcileDeviceSelections。
   final Map<String, DateTime> _reconcileAbsentSince = {};
@@ -1301,6 +1330,10 @@ class AppModel extends ChangeNotifier {
   int _hrtfImportGen = 0;
   ({HrtfProfile profile, String path, int uploadGen})? _pendingHrtfImport;
   Timer? _hrtfImportTimer;
+
+  /// HRIR 导入回执超时（RV22-APP-04）；测试可缩短。生产恒 10s。
+  @visibleForTesting
+  Duration hrtfImportTimeoutForTesting = const Duration(seconds: 10);
   // 5.1 源模式（Phase 2）：0=混缩（默认） 1=直通；fileChannels>2 时设置页露芯片。
   int source51Mode = 0;
   // 当前文件源声道数（isolate playing 事件回填；直通/UI 门控据此判定）。
@@ -1670,6 +1703,12 @@ class AppModel extends ChangeNotifier {
   /// 清除会话/恢复默认后置位：阻止退出时的 `SessionMemory.save` 把刚清掉的
   /// 旧状态重新写回来。用户下一次真实编辑（scheduleAutoSave）自动解除。
   bool _sessionSaveSuppressed = false;
+
+  /// RV22-APP-01：会话原件隔离失败（或恢复失败且原件可能仍在原位）后
+  /// 置位，与清除会话的 [_sessionSaveSuppressed] 分开记账。hold 期间
+  /// 一切落盘（saveSessionNow 直写、回放补存、引擎回执 autosave）都
+  /// 不得覆盖原件；仅显式用户编辑（scheduleAutoSave 默认口径）解除。
+  bool _sessionQuarantineHold = false;
 
   AuraThemeId themeId = AuraThemeId.auraDark;
   Locale locale = const Locale('zh');
@@ -2180,13 +2219,17 @@ class AppModel extends ChangeNotifier {
         } else {
           // 恢复异常/结构不可用：restoreMemoryImage 已隔离原件；本次
           // 不再保存半恢复状态，避免它成为下一次启动的“新真相”。
+          // RV22-APP-01：隔离本身也可能失败（原件仍在原位），独立
+          // hold 保证回放补存/直写都不能覆盖它，仅用户编辑解除。
           _sessionSaveSuppressed = true;
+          _sessionQuarantineHold = true;
         }
       } else if (SessionMemory.originalLeftInPlace) {
         // APP-27（2026-12-20）：文件读不出 / 非当前 schema 且隔离失败——原件
         // （可能是未来版本写的数据）还在原位。此时保存默认态等于把它直接
         // 覆盖掉。本次启动不落盘；用户第一次真实编辑会解除抑制。
         _sessionSaveSuppressed = true;
+        _sessionQuarantineHold = true;
       } else {
         saveSessionNow();
       }
@@ -2333,7 +2376,8 @@ class AppModel extends ChangeNotifier {
 
   /// APP-12（2026-12-21）：延迟探针串行队列（见 state_events.dart 的
   /// refreshComponentLatency / _drainLatencyProbeQueue）。
-  final List<({String compId, int attempt})> _latencyProbeQueue = [];
+  final List<({String compId, int attempt, Completer<void> done})>
+      _latencyProbeQueue = [];
   bool _latencyProbeRunning = false;
 
   /// 第三方插件槽位累计延迟（ms）：全链路延迟的插件部分。
@@ -2606,6 +2650,8 @@ class AppModel extends ChangeNotifier {
     SessionMemory.clear();
     // 退出时不得把旧模型状态写回；第一次用户编辑会自动解除。
     _sessionSaveSuppressed = true;
+    // 用户显式恢复默认且原件已清：quarantine hold 无对象，解除。
+    _sessionQuarantineHold = false;
     notifyListeners();
   }
 
@@ -2678,7 +2724,9 @@ class AppModel extends ChangeNotifier {
     if (!_testing) {
       // 清除会话/恢复默认后的退出不得把旧状态重新写回，否则 UI
       // 「下次启动使用默认设置」的承诺会被 dispose 直接违背。
-      if (!_sessionSaveSuppressed) saveSessionNow();
+      if (!_sessionSaveSuppressed && !_sessionQuarantineHold) {
+        saveSessionNow();
+      }
       // 正常退出 = 干净收尾：解除 VAIO 断路器布防（桥还在跑
       // 也不算未净退出——进程是被正常关闭的）。
       VaioBootGuard.disarm(ConfigManager.dataDir);

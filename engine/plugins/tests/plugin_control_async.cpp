@@ -356,7 +356,11 @@ int RunBypassApplied() {
 
     inst->MarkApplied(false);
     manager.setBypassSlot(0, false);
-    const bool gated = manager.isBypassedSlot(0);
+    /* [RV18-ENG-33] 先等控制线程消费（bypassReady 被撤销）再断言，
+     * 否则 bypassed 初值 true 使断言竞态自证。 */
+    const bool consumed = WaitFalseWithin(manager.m_slots[0].bypassReady,
+                                          std::chrono::milliseconds(1000));
+    const bool gated = consumed && manager.isBypassedSlot(0);
     const std::string status = manager.getStatusJsonSlot(0);
     if (!gated || status.find("\"bypassed\":true") == std::string::npos) {
         std::fprintf(stderr,
@@ -800,7 +804,7 @@ int RunPump() {
 }
 #endif
 
-/* T7（2026-12-17）：泵任务三态结果——Ran / CancelledBeforeStart / Threw。
+/* T7（2026-12-17）：泵任务结果——Ran / CancelledBeforeStart / Threw / RanLate。
  * VST2 的“未出队不隔离”依赖该区分；这里分别用独立泵验证三种返回。 */
 int RunPumpOutcome() {
     using Pump = ModulePumpThread;
@@ -834,7 +838,33 @@ int RunPumpOutcome() {
         return 1;
     }
 
-    puts("module pump outcomes: ran / threw (cancelled path covered by pump guards)");
+    /* [RV18-ENG-33] 排队超时取消 = CancelledBeforeStart（捕获未触碰）：
+     * 先占泵 400ms，再投递短超时任务。 */
+    std::thread blocker([&] {
+        threw->postTaskAndWait(
+            [] { std::this_thread::sleep_for(std::chrono::milliseconds(400)); },
+            2000, nullptr);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    out = O::Ran;
+    const bool okCancelled = threw->postTaskAndWait([] {}, 50, &out);
+    blocker.join();
+    if (okCancelled || out != O::CancelledBeforeStart) {
+        std::fprintf(stderr, "FAIL: cancelled pump outcome ok=%d class=%d\n",
+                     okCancelled ? 1 : 0, (int)out);
+        return 1;
+    }
+    /* [RV18-ENG-33] 已运行但超截止 = RanLate。 */
+    out = O::CancelledBeforeStart;
+    const bool okLate = ran->postTaskAndWait(
+        [] { std::this_thread::sleep_for(std::chrono::milliseconds(300)); },
+        50, &out);
+    if (okLate || out != O::RanLate) {
+        std::fprintf(stderr, "FAIL: late task outcome ok=%d class=%d\n",
+                     okLate ? 1 : 0, (int)out);
+        return 1;
+    }
+    puts("module pump outcomes: ran / threw / cancelled / ran-late");
     return 0;
 }
 

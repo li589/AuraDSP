@@ -817,7 +817,9 @@ extension StateEvents on AppModel {
         failPendingHrtfImport(ackGen);
       } else {
         // 恢复路径被引擎拒绝：字段不得谎报已生效（保存文件保留，
-        // 切回本地引擎后 replay 仍可恢复）。
+        // 切回本地引擎后 replay 仍可恢复）。RV22-APP-05：name 与
+        // count/taps 一并清，不得残留「Saved HRIR」。
+        hrtfName = '';
         hrtfCount = 0;
         hrtfTaps = 0;
       }
@@ -1108,19 +1110,19 @@ void _onBackendStatus(Map raw) {
           raw['rc'] as int,
           raw['status'],
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginUnloaded':
         pluginManager.onPluginUnloaded(raw['rc'] as int, raw['status']);
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginBypass':
         pluginManager.onPluginBypass(raw['bypass'] as bool, raw['status']);
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginPdc':
         pluginManager.onPluginPdc(raw['pdc'] as bool, raw['rc'] as int);
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginPdcSync':
         // F2：加载后引擎 PDC 真值同步。引擎侧 setPdc(false) 只有两类
@@ -1130,7 +1132,7 @@ void _onBackendStatus(Map raw) {
         final pdcActual = raw['pdc'] as bool;
         final pdcWas = pluginManager.pdcEnabled;
         pluginManager.syncPdcFromEngine(pdcActual);
-        if (pdcWas != pdcActual) scheduleAutoSave();
+        if (pdcWas != pdcActual) scheduleAutoSave(userEdit: false);
         if (pdcWas && !pdcActual) {
           postNotice(l10n.noticePdcAutoOff, level: NoticeLevel.warning);
         }
@@ -1147,7 +1149,7 @@ void _onBackendStatus(Map raw) {
           (raw['stage'] as num).toInt(),
           errorMessage: raw['errorMessage'] as String?,
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotBusy':
         pluginManager.onPluginSlotBusy(raw['slot'] as int, raw['busy'] as bool);
@@ -1187,7 +1189,7 @@ void _onBackendStatus(Map raw) {
           raw['rc'] as int,
           raw['status'],
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotBypass':
         pluginManager.onPluginSlotBypass(
@@ -1195,7 +1197,7 @@ void _onBackendStatus(Map raw) {
           raw['bypass'] as bool,
           raw['status'],
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotStatus':
         // sysapo 下本地句柄只是影子：其处理状态不作数（APO
@@ -1280,7 +1282,7 @@ void _onBackendStatus(Map raw) {
           (raw['stage'] as num).toInt(),
           raw['rc'] as int,
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotChannels':
         pluginManager.onPluginSlotChannels(
@@ -1291,7 +1293,7 @@ void _onBackendStatus(Map raw) {
           // （旧版恒写 _slotChannels，VB 任一路回执即污染 -1 路记忆）。
           group: (raw['group'] as num?)?.toInt() ?? -1,
         );
-        scheduleAutoSave();
+        scheduleAutoSave(userEdit: false);
         _notifyUi();
       case 'pluginSlotEditorResult':
         // 此前该事件被发出却无人处理：插件原生 GUI 打开失败对用户完全静默。
@@ -2241,13 +2243,17 @@ void _onBackendStatus(Map raw) {
 
   void _mergeEngineComponentLatency(Object? raw) {
     if (raw is! Map) return;
+    // RV22-APP-17：空表/全非法表不覆盖既有引擎表（读表异常回 {}
+    // 不得清整表）；NaN/负值过滤，不进徽标与总延迟。
+    final entries = raw.entries
+        .where((e) => e.key is String && e.value is num)
+        .map((e) => MapEntry(e.key as String, (e.value as num).toDouble()))
+        .where((e) => e.value.isFinite && e.value >= 0)
+        .toList();
+    if (entries.isEmpty) return;
     engineComponentLatencyMs
       ..clear()
-      ..addEntries(
-        raw.entries
-            .where((e) => e.key is String && e.value is num)
-            .map((e) => MapEntry(e.key as String, (e.value as num).toDouble())),
-      );
+      ..addEntries(entries);
   }
 
   void _onComponentLatencyResult(String comp, int rc, int samples) {
@@ -2279,11 +2285,20 @@ void _onBackendStatus(Map raw) {
   /// 同组件重复请求重排到队尾；失败按有界次数重排。
   static const int _kLatencyProbeMaxRetries = 2;
 
-  Future<void> refreshComponentLatency(String compId) async {
+  Future<void> refreshComponentLatency(String compId) {
+    // RV22-APP-17：手动刷新同时发 latencyRefresh，让引擎表也刷新
+    // （此前命令无人发送，手动刷新只跑探针不刷引擎表）。
+    _toIso?.send({'cmd': 'latencyRefresh'});
     // 同组件去重并重排到队尾（相撞的请求不丢，等当前这轮跑完一起收敛）。
+    // RV22-APP-17：future 绑本组件任务（含重试终态）——drain 已在
+    // 运行时不再立即返回，调用方 await 到的必须是自己那一轮完成。
+    final existing =
+        _latencyProbeQueue.where((e) => e.compId == compId).toList();
     _latencyProbeQueue.removeWhere((e) => e.compId == compId);
-    _latencyProbeQueue.add((compId: compId, attempt: 0));
-    await _drainLatencyProbeQueue();
+    final done = existing.isEmpty ? Completer<void>() : existing.first.done;
+    _latencyProbeQueue.add((compId: compId, attempt: 0, done: done));
+    unawaited(_drainLatencyProbeQueue());
+    return done.future;
   }
 
   Future<void> _drainLatencyProbeQueue() async {
@@ -2292,10 +2307,21 @@ void _onBackendStatus(Map raw) {
     try {
       while (_latencyProbeQueue.isNotEmpty) {
         final job = _latencyProbeQueue.removeAt(0);
-        final ok = await _runComponentLatencyProbe(job.compId);
+        var ok = false;
+        try {
+          ok = await _runComponentLatencyProbe(job.compId);
+        } catch (e, st) {
+          swallow(e, st); // 异常按失败重排，completer 不得悬挂
+        }
         if (!ok && job.attempt < _kLatencyProbeMaxRetries) {
           // 失败重排：排到队尾再试（有界，避免引擎故障时死循环）。
-          _latencyProbeQueue.add((compId: job.compId, attempt: job.attempt + 1));
+          _latencyProbeQueue.add((
+            compId: job.compId,
+            attempt: job.attempt + 1,
+            done: job.done,
+          ));
+        } else if (!job.done.isCompleted) {
+          job.done.complete();
         }
       }
     } finally {

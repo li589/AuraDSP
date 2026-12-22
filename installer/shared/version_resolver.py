@@ -72,6 +72,14 @@ def option_value(argv: list[str], flag: str, what: str) -> str:
 
 
 def main(argv: list[str]) -> int:
+    # 严格分派（RV22-INS-02）：未知选项/拼写错误/互斥组合/多余参数
+    # 一律报错——发行门禁对用法错误不得 fail-open。
+    shapes = ([], ["--json"], ["--get"], ["--check-tag"])
+    if argv not in shapes and not (
+            len(argv) == 2 and argv[0] in ("--get", "--check-tag")):
+        raise SystemExit(
+            "error: 未知参数/用法 %r（用法：version_resolver.py "
+            "[--json | --get <变量名> | --check-tag <vXX.XX.X>]）" % (argv,))
     values = resolve()
     if "--json" in argv:
         print(json.dumps(values, ensure_ascii=False))

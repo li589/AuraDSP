@@ -20,10 +20,15 @@ abstract final class MilkdropPathPolicy {
     if (path.isEmpty) return false;
     if (path.startsWith('builtin:')) {
       final tail = path.substring('builtin:'.length);
-      if (tail.isEmpty || tail.contains('\\') || tail.contains('..')) {
-        return false;
+      if (tail.isEmpty || tail.contains('\\')) return false;
+      if (!RegExp(r'^[A-Za-z0-9_./-]+$').hasMatch(tail)) return false;
+      // RV22-APP-12：与下游 escapesBuiltinRoot 同口径——绝对（/x）、
+      // ./x、a//b、a/./b 等段形态下游判越根永不加载，策略侧先拒，
+      // 不让死路径进持久化。盘符形态已被正则的冒号排除。
+      for (final part in tail.split('/')) {
+        if (part.isEmpty || part == '.' || part == '..') return false;
       }
-      return RegExp(r'^[A-Za-z0-9_./-]+$').hasMatch(tail);
+      return true;
     }
     try {
       final type = FileSystemEntity.typeSync(path, followLinks: false);

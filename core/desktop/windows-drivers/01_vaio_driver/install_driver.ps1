@@ -90,19 +90,28 @@ $CatPath  = Join-Path $PackageDir 'auravaiodriver.cat'
 # devcon 是创建 root 枚举设备节点的标准工具；WDK 会把它放在 Tools 下的版本目录里。
 # 顺带排查几个历史位置（10.0.28000.0 / x64 / amd64）。
 function Find-Devcon {
+    # [RV22 C-07] 显式指定真优先（注释与实现对齐）；设了但无效要明示。
+    if ($env:AURADSP_DEVCON) {
+        if (Test-Path $env:AURADSP_DEVCON) { return $env:AURADSP_DEVCON }
+        Write-Warning "AURADSP_DEVCON 指向不存在的路径，忽略: $env:AURADSP_DEVCON"
+    }
     $candidates = @(
         (Join-Path $PackageDir 'devcon.exe'),
         (Join-Path $Root 'devcon.exe'),
-        "${env:ProgramFiles(x86)}\Windows Kits\10\Tools\10.0.28000.0\x64\devcon.exe",
         "${env:ProgramFiles(x86)}\Windows Kits\10\Tools\x64\devcon.exe",
-        "${env:ProgramFiles(x86)}\Windows Kits\10\Tools\amd64\devcon.exe",
-        "${env:ProgramFiles(x86)}\Windows Kits\10\Tools\10.0.26100.0\x64\devcon.exe"
+        "${env:ProgramFiles(x86)}\Windows Kits\10\Tools\amd64\devcon.exe"
     )
     foreach ($c in $candidates) { if ($c -and (Test-Path $c)) { return $c } }
+    # 版本目录递归枚举降序取最新（同 Find-SignTool 口径，不写死版本）。
+    $toolsRoot = "${env:ProgramFiles(x86)}\Windows Kits\10\Tools"
+    if (Test-Path $toolsRoot) {
+        $hit = Get-ChildItem $toolsRoot -Filter 'devcon.exe' -Recurse -ErrorAction SilentlyContinue |
+               Where-Object { $_.FullName -match '\\x64\\' } |
+               Sort-Object FullName -Descending | Select-Object -First 1
+        if ($hit) { return $hit.FullName }
+    }
     $cmd = Get-Command devcon.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
-    # 显式指定优先（跨机同步脚本时常用）
-    if ($env:AURADSP_DEVCON -and (Test-Path $env:AURADSP_DEVCON)) { return $env:AURADSP_DEVCON }
     # 兜底：驱动目录树内随包分发的 devcon.exe（不硬编码某台机器的盘符）
     $localHit = Get-ChildItem -Path $Root -Filter 'devcon.exe' -Recurse -ErrorAction SilentlyContinue |
                 Select-Object -First 1

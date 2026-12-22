@@ -352,6 +352,56 @@ void main() {
       expect(SetupArgs.parse(['--mode']).mode, SetupMode.install);
     });
 
+    test('悬空值选项不吞开关（RV22-INS-01/04）', () {
+      // --setup-exe 无值时不得把 --mode 当值吞掉（引导壳补对在前亦然）。
+      expect(
+        SetupArgs.parse(['--silent', '--setup-exe', '--mode', 'uninstall']).mode,
+        SetupMode.uninstall,
+      );
+      expect(
+        SetupArgs.parse(['--session-dir', '--silent']).silent,
+        isTrue,
+      );
+      expect(
+        SetupArgs.parse(['--payload-off', '--uninstall']).mode,
+        SetupMode.uninstall,
+      );
+      // /silent 不得被当成 --mode 的值消费。
+      final a = SetupArgs.parse(['--mode', '/silent']);
+      expect(a.silent, isTrue);
+      expect(a.mode, SetupMode.install);
+    });
+
+    test('全部值选项悬空都不吞开关（RV22-INS-06）', () {
+      const valueOptions = [
+        '--setup-exe',
+        '--payload-off',
+        '--payload-len',
+        '--payload-sha256',
+        '--session-dir',
+        '--protected-session',
+        '--resume-options',
+        '--uninstall-dir',
+      ];
+      for (final opt in valueOptions) {
+        expect(
+          SetupArgs.parse([opt, '--silent']).silent,
+          isTrue,
+          reason: '$opt 不得吞 --silent',
+        );
+        expect(
+          SetupArgs.parse([opt, '--mode', 'uninstall']).mode,
+          SetupMode.uninstall,
+          reason: '$opt 不得吞 --mode',
+        );
+        expect(
+          SetupArgs.parse([opt, '/S']).silent,
+          isTrue,
+          reason: '$opt 不得把 /S 当值',
+        );
+      }
+    });
+
     test('缺参数不崩', () {
       final a = SetupArgs.parse([]);
       expect(a.hasPayload, isFalse);
@@ -887,7 +937,7 @@ void main() {
         102: r'C:\Program Files\AuraDSP\plugin_host_x86.exe', // 白名单
         // 以下路径合法在安装目录下，但镜像不在白名单 —— 一律不动
         300: r'C:\Program Files\AuraDSP\my_script.exe',
-        301: r'C:\Program Files\AuraDSP\tools\ffmpeg.exe',
+        301: r'C:\Program Files\AuraDSP\sub\ffmpeg.exe',
         302: r'C:\Program Files\AuraDSP\uninstall.exe',
       };
       final owned = ownedProcessPids(paths, r'C:\Program Files\AuraDSP');

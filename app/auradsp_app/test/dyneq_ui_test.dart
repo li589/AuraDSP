@@ -6,6 +6,10 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/effects_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
+import 'dart:ui' show Tristate;
+
+import 'package:flutter/rendering.dart' show SemanticsNode;
+
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _app(AppModel model) {
@@ -100,5 +104,41 @@ void main() {
         reason: '频段标题应左对齐');
     expect((bandRect.right - switchRect.right).abs(), lessThan(2.5),
         reason: '频段开关应贴频段行右缘');
+  });
+
+  testWidgets('RV22-APP-43：频响图有读屏摘要，timing 展开行带 expanded 状态',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    tester.view.physicalSize = const Size(1280, 3600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_app(model));
+    await tester.pumpAndSettle();
+    final l = AppLocalizations.of(
+        tester.element(find.byKey(const ValueKey('dyneqGraph'))))!;
+
+    // 图摘要：当前段（默认 Low）+ 频率/增益。
+    final graphLabel = find.bySemanticsLabel(RegExp(
+        '${RegExp.escape(l.dyneqTitle)}: ${RegExp.escape(l.dyneqBandLow)} '
+        r'\d+ Hz, -?\d+\.\d dB'));
+    expect(graphLabel, findsOneWidget, reason: '频响图必须有读屏节点');
+
+    // timing 展开行：Semantics expanded 随状态翻转。
+    final timing = find.text(l.dqIndepTiming);
+    await tester.ensureVisible(timing);
+    await tester.pumpAndSettle();
+    SemanticsNode nodeOf(Finder f) =>
+        tester.getSemantics(find.ancestor(
+            of: f, matching: find.byType(Semantics)).first);
+    expect(nodeOf(timing).flagsCollection.isExpanded, Tristate.isFalse,
+        reason: '未展开时 expanded 状态存在且为假');
+    await tester.tap(timing);
+    await tester.pumpAndSettle();
+    expect(nodeOf(timing).flagsCollection.isExpanded, Tristate.isTrue,
+        reason: '展开后 expanded 状态必须为真');
+    semantics.dispose();
   });
 }

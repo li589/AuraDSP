@@ -78,6 +78,8 @@ def gh_http_status(exc):
 
 
 def gh_error_text(exc):
+    if not isinstance(exc, subprocess.CalledProcessError):
+        return "%s: %s" % (type(exc).__name__, exc)
     err = exc.stderr or b""
     if isinstance(err, bytes):
         err = err.decode("utf-8", "replace")
@@ -122,8 +124,58 @@ def guard_branch(requested, current):
 
 
 def self_heal_allowed(expected_branch, current_branch, porcelain):
-    """TLS-38：reset 前复核分支未变且工作区仍干净（fetch 窗口竞态）。"""
+    """TLS-38：reset 前复核分支未变且工作区仍干净（fetch 窗口竞态）。
+
+    必须在 fetch **之后**、reset 之前再查一次（第二次干净复核）：
+    fetch 前的那次检查挡不住长 fetch 窗口内新产生的未提交修改，
+    reset --hard 会把它们直接覆盖。
+    """
     return expected_branch == current_branch and not porcelain.strip()
+
+
+def _norm_rel_path(path):
+    return str(path).replace("\\", "/").strip("/")
+
+
+def newly_tracked_paths(target_paths, current_paths):
+    """目标提交里有、当前 HEAD 里没有的路径（reset 后将变为 tracked）。
+
+    大小写不敏感比较：Windows/macOS 默认文件系统上 Foo 与 foo 是
+    同一个文件，按大小写敏感比对会漏报冲突。
+    """
+    current = {_norm_rel_path(p).casefold() for p in current_paths}
+    return [p for p in target_paths
+            if _norm_rel_path(p).casefold() not in current]
+
+
+def ignored_tracked_conflicts(new_tracked, ignored_paths):
+    """TLS-38：ignored→tracked 冲突预检。
+
+    porcelain 不含 ignored 文件，而 reset --hard 会静默覆盖本地
+    ignored 文件（目标提交里该路径变 tracked 时）。路径相等或
+    互为目录前缀（ignored 是目录/文件与目标文件/目录相撞）都算
+    冲突；比较大小写不敏感（同 newly_tracked_paths 理由）。
+    返回冲突的目标路径（去重排序），供点名中止。
+    """
+    ignored = [_norm_rel_path(p).casefold()
+               for p in ignored_paths if _norm_rel_path(p)]
+    conflicts = set()
+    for target in new_tracked:
+        folded = _norm_rel_path(target).casefold()
+        if not folded:
+            continue
+        for ig in ignored:
+            if (folded == ig or folded.startswith(ig + "/")
+                    or ig.startswith(folded + "/")):
+                conflicts.add(target)
+                break
+    return sorted(conflicts)
+
+
+def _git_path_list(*args):
+    """以 -z 形式取 git 路径清单（文件名含换行/非 ASCII 不变形）。"""
+    raw = sh(*args, binary=True)
+    return [p for p in raw.decode("utf-8", "replace").split("\0") if p]
 
 
 def main():
@@ -146,7 +198,11 @@ def main():
         remote_head = sh_gh("repos/%s/git/ref/heads/%s"
                             % (repo, urllib.parse.quote(branch, safe=""))
                             )["object"]["sha"]
-    except subprocess.CalledProcessError as exc:
+    except (subprocess.CalledProcessError, OSError, ValueError,
+            KeyError) as exc:
+        if not isinstance(exc, subprocess.CalledProcessError):
+            print("== 查询远端分支失败（gh 不可用/响应异常，中止）：%s" % exc)
+            return 1
         # RV18-TLS-04：只有 404 是新分支首次推送；401/限流/网络等
         # 原样报错退出，不误报「分支不存在」去尝试建分支。
         if gh_http_status(exc) != 404:
@@ -158,7 +214,8 @@ def main():
         try:
             remote_head = sh_gh(
                 "repos/%s/git/ref/heads/main" % repo)["object"]["sha"]
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, OSError, ValueError,
+                KeyError) as exc:
             # L-14（2026-12-21）：回退取 main 基线同样可能 401/限流/网络/
             # main 不存在；此前裸抛 traceback，现给明确失败。
             print("== 分支不存在且无法读取远端 main 基线（中止）：%s"
@@ -356,10 +413,39 @@ def main():
         if remote_ref != parent:
             print("  [自愈] 警告：远端 %s != 已推送 %s，跳过 reset（手动检查）"
                   % (remote_ref[:12], parent[:12]))
+        elif not self_heal_allowed(
+                branch, sh("rev-parse", "--abbrev-ref", "HEAD"),
+                sh("status", "--porcelain")):
+            # TLS-38 第二次干净复核：fetch 窗口内新产生的未提交修改
+            # （或分支被切走）不得被 reset --hard 覆盖，中止对齐。
+            # 推送本身已成功，故只中止 reset、不判推送失败。
+            print("  [自愈] fetch 后复核发现分支已变化或工作区出现未提交"
+                  "改动，中止 reset 以免覆盖；请手动："
+                  "git fetch origin %s && git reset --hard origin/%s"
+                  % (branch, branch))
         else:
-            sh("reset", "--hard", "refs/remotes/origin/%s" % branch)
-            print("  [自愈] 本地 %s 已对齐远端（fetch + reset --hard）"
-                  % branch)
+            # TLS-38 ignored→tracked 预检：porcelain 查不到 ignored
+            # 文件，reset --hard 会静默覆盖与目标新 tracked 路径
+            # 相撞的本地 ignored 内容，冲突即中止 reset 并点名。
+            conflicts = ignored_tracked_conflicts(
+                newly_tracked_paths(
+                    _git_path_list("ls-tree", "-r", "--name-only", "-z",
+                                   remote_ref),
+                    _git_path_list("ls-tree", "-r", "--name-only", "-z",
+                                   "HEAD")),
+                _git_path_list("ls-files", "--others", "--ignored",
+                               "--exclude-standard", "-z"))
+            if conflicts:
+                print("  [自愈] 以下本地 ignored 文件与目标提交新 tracked "
+                      "路径冲突，reset --hard 会覆盖它们，中止 reset：")
+                for path in conflicts:
+                    print("      %s" % path)
+                print("  请先把这些文件移走/备份，再手动："
+                      "git reset --hard origin/%s" % branch)
+            else:
+                sh("reset", "--hard", "refs/remotes/origin/%s" % branch)
+                print("  [自愈] 本地 %s 已对齐远端（fetch + reset --hard）"
+                      % branch)
     # 远端 ref 已通过 API 更新；本地 remote-tracking 分支稍后 git fetch 同步
     print(">>> 已推送：%s -> %s（%d 个提交，树/内容逐字一致；SHA 因 GitHub 归一化 message 尾部换行而不同）"
           % (branch, parent[:8], len(commits)))

@@ -38,20 +38,32 @@ CORE="$(cygpath -u "$CORE_W")"
 # CORE 是 <repo>/core/android，仓库根在它的上两级（Codex 评审 P2：原写 $CORE/..
 # 只到 <repo>/core，找不到 tools/lib/toolchain.py，配了 android.ndk_root 也会报未配置）
 REPO_ROOT="$(cd "$CORE/../.." && pwd)"
+# [RV22 C-05] 显式 env 优先于配置导出；导出失败不吞 stderr、
+# 逐个试 python 候选（商店 stub 首命中失败不再放弃）。
+_EXP_NDK="${ANDROID_NDK:-}"
+_EXP_NDK_HOME="${ANDROID_NDK_HOME:-}"
+_EXP_NDK_ROOT="${ANDROID_NDK_ROOT:-}"
 if [ -f "$REPO_ROOT/tools/lib/toolchain.py" ]; then
     for _py in python3 python; do
         if command -v "$_py" >/dev/null 2>&1; then
-            eval "$("$_py" "$REPO_ROOT/tools/lib/toolchain.py" --export 2>/dev/null || true)"
-            break
+            if _exp="$("$_py" "$REPO_ROOT/tools/lib/toolchain.py" --export)"; then
+                eval "$_exp"
+                break
+            fi
+            echo "WARN: $_py toolchain.py --export 失败，试下一个候选" >&2
         fi
     done
-    unset _py
+    unset _py _exp
 fi
+[ -n "$_EXP_NDK" ] && ANDROID_NDK="$_EXP_NDK"
+[ -n "$_EXP_NDK_HOME" ] && ANDROID_NDK_HOME="$_EXP_NDK_HOME"
+[ -n "$_EXP_NDK_ROOT" ] && ANDROID_NDK_ROOT="$_EXP_NDK_ROOT"
+unset _EXP_NDK _EXP_NDK_HOME _EXP_NDK_ROOT
 
-# NDK：优先 ANDROID_NDK_ROOT（toolchain 的 android.ndk_root 会导出该变量）→
-# ANDROID_NDK → ANDROID_NDK_HOME。都没有就明确报错退出，**不回退写死的机器
+# NDK：显式 ANDROID_NDK → ANDROID_NDK_HOME → ANDROID_NDK_ROOT
+# （toolchain 的 android.ndk_root 导出该变量作兜底）。都没有就明确报错退出，**不回退写死的机器
 # 路径**（ENVCFG-1：工具链信息只在 toolchain.json / toolchain.local.json）。
-NDK_ROOT="${ANDROID_NDK_ROOT:-${ANDROID_NDK:-${ANDROID_NDK_HOME:-${NDK_ROOT:-}}}}"
+NDK_ROOT="${ANDROID_NDK:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-${NDK_ROOT:-}}}}"
 if [ -z "$NDK_ROOT" ]; then
     echo "ERROR: 未配置 NDK 路径——设 ANDROID_NDK_ROOT，或在 toolchain.local.json 写 android.ndk_root" >&2
     exit 2

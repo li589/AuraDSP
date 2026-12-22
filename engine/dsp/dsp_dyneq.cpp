@@ -15,7 +15,8 @@ constexpr double kDyneqPi = 3.14159265358979;
 
 /* RBJ bell 系数（归一化，a0=1）。 */
 inline void rbj_bell(double f0, double fs, double q, double gdb,
-                     double& b0, double& b1, double& b2, double& a1, double& a2) {    const double A = pow(10.0, gdb / 40.0);
+                     double& b0, double& b1, double& b2, double& a1, double& a2) {    if (!std::isfinite(gdb)) gdb = 0.0; /* [RV22 B-13] */
+    const double A = pow(10.0, gdb / 40.0);
     const double w0 = 2.0 * kDyneqPi * f0 / fs;
     const double cw = cos(w0), sw = sin(w0);
     const double alpha = sw / (2.0 * q);
@@ -45,6 +46,7 @@ inline void rbj_bpf(double f0, double fs, double q,
 /* RBJ low-shelf 系数（S = 斜率，用 Q 代入并钳位）。 */
 inline void rbj_lshelf(double f0, double fs, double s, double gdb,
                        double& b0, double& b1, double& b2, double& a1, double& a2) {
+    if (!std::isfinite(gdb)) gdb = 0.0; /* [RV22 B-13] */
     const double A = pow(10.0, gdb / 40.0);
     const double w0 = 2.0 * kDyneqPi * f0 / fs;
     const double cw = cos(w0), sw = sin(w0);
@@ -59,9 +61,7 @@ inline void rbj_lshelf(double f0, double fs, double s, double gdb,
      * 域内取值行为不变。 */
     double alphaArg = (A + 1.0 / A) * (1.0 / s - 1.0) + 2.0;
     if (!(alphaArg > 0.0) || !std::isfinite(alphaArg)) {
-        const double aSum = A + 1.0 / A;
-        s = aSum / (aSum - 1.0);
-        alphaArg = 1.0;
+        alphaArg = 1.0; /* [RV22 B-13] 删死赋值 s（alphaArg 直接置 1） */
     }
     const double alpha = sw / 2.0 * sqrt(alphaArg);
     const double sq = 2.0 * sqrt(A) * alpha;
@@ -76,6 +76,7 @@ inline void rbj_lshelf(double f0, double fs, double s, double gdb,
 /* RBJ high-shelf 系数。 */
 inline void rbj_hshelf(double f0, double fs, double s, double gdb,
                        double& b0, double& b1, double& b2, double& a1, double& a2) {
+    if (!std::isfinite(gdb)) gdb = 0.0; /* [RV22 B-13] */
     const double A = pow(10.0, gdb / 40.0);
     const double w0 = 2.0 * kDyneqPi * f0 / fs;
     const double cw = cos(w0), sw = sin(w0);
@@ -83,9 +84,7 @@ inline void rbj_hshelf(double f0, double fs, double s, double gdb,
      * ENG-16（2026-12-21）：同上，S 钳回合法域，不再出现 a2=1。 */
     double alphaArg = (A + 1.0 / A) * (1.0 / s - 1.0) + 2.0;
     if (!(alphaArg > 0.0) || !std::isfinite(alphaArg)) {
-        const double aSum = A + 1.0 / A;
-        s = aSum / (aSum - 1.0);
-        alphaArg = 1.0;
+        alphaArg = 1.0; /* [RV22 B-13] 删死赋值 s（alphaArg 直接置 1） */
     }
     const double alpha = sw / 2.0 * sqrt(alphaArg);
     const double sq = 2.0 * sqrt(A) * alpha;
@@ -104,6 +103,8 @@ inline void rbj_hshelf(double f0, double fs, double s, double gdb,
 void dyneq_shelf_coeffs_for_test(int high_shelf, double f0, double fs, double s,
                                  double gdb, double* b0, double* b1, double* b2,
                                  double* a1, double* a2) {
+    if (!b0 || !b1 || !b2 || !a1 || !a2) return; /* [RV22 B-13] */
+    if (!std::isfinite(gdb)) gdb = 0.0;
     if (high_shelf)
         rbj_hshelf(f0, fs, s, gdb, *b0, *b1, *b2, *a1, *a2);
     else

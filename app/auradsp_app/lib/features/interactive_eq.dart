@@ -1191,10 +1191,23 @@ class _EqEditDialogState extends State<_EqEditDialog> {
       ),
       content: SizedBox(
         width: (size.width - 96).clamp(220.0, 520.0),
-        // UX-FX-29：高度下限随屏高收敛，横屏矮屏不溢出。
-        height: (size.height * 0.62)
-            .clamp(200.0, math.max(200.0, size.height - 190)),
-        child: Column(
+        // RV22-APP-36（UX-FX-29 口径）：高度下限随屏高收敛——下限取
+        // min(200, 可用高)，矮屏不再被 200 硬下限顶出可用高；内容区
+        // 可滚动，固定行（增益/Q/按钮）在矮屏/大字号下不溢出。
+        height: (size.height * 0.62).clamp(
+          math.min(200.0, math.max(0.0, size.height - 190)),
+          math.max(0.0, size.height - 190),
+        ),
+        child: SingleChildScrollView(
+          child: SizedBox(
+            height: math.max(
+              (size.height * 0.62).clamp(
+                math.min(200.0, math.max(0.0, size.height - 190)),
+                math.max(0.0, size.height - 190),
+              ),
+              280.0,
+            ),
+            child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
@@ -1349,42 +1362,47 @@ class _EqEditDialogState extends State<_EqEditDialog> {
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          AuraChip(
-                            l.eqFlat,
-                            key: const ValueKey('eq.flat'),
-                            icon: Icons.horizontal_rule_rounded,
-                            onTap: m.flattenEq,
-                          ),
-                          const SizedBox(width: AuraSpace.sm),
-                          AuraChip(
-                            l.eqBypass,
-                            key: const ValueKey('eq.bypass'),
-                            icon: m.eqBypass
-                                ? Icons.compare_rounded
-                                : Icons.compare_outlined,
-                            selected: m.eqBypass,
-                            onTap: () {
-                              m.toggleEqBypass();
-                              setState(() {});
-                            },
-                          ),
-                        ],
-                      ),
+                    // RV22-APP-35：chips 改 Wrap 换行，不再 FittedBox
+                    // 整体缩放（窄屏/长文案时命中区随视觉一起缩）。
+                    child: Wrap(
+                      spacing: AuraSpace.sm,
+                      runSpacing: AuraSpace.xs,
+                      children: [
+                        AuraChip(
+                          l.eqFlat,
+                          key: const ValueKey('eq.flat'),
+                          icon: Icons.horizontal_rule_rounded,
+                          onTap: m.flattenEq,
+                        ),
+                        AuraChip(
+                          l.eqBypass,
+                          key: const ValueKey('eq.bypass'),
+                          icon: m.eqBypass
+                              ? Icons.compare_rounded
+                              : Icons.compare_outlined,
+                          selected: m.eqBypass,
+                          onTap: () {
+                            m.toggleEqBypass();
+                            setState(() {});
+                          },
+                        ),
+                      ],
                     ),
                   ),
                 ),
                 const SizedBox(width: AuraSpace.xs),
                 TextButton(
                   style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: context.usesTouchInput
+                        ? VisualDensity.standard
+                        : VisualDensity.compact,
+                    tapTargetSize: context.usesTouchInput
+                        ? MaterialTapTargetSize.padded
+                        : MaterialTapTargetSize.shrinkWrap,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 32),
+                    // RV22-APP-35：触屏命中高抬到 44（误触取消会回滚
+                    // 全部编辑，命中区不能只有 32）。
+                    minimumSize: Size(0, context.touchTargetAtLeast(32)),
                   ),
                   onPressed: () => Navigator.of(context).pop(false),
                   child: Text(l.dlgCancel, style: labelOf(p)),
@@ -1393,12 +1411,18 @@ class _EqEditDialogState extends State<_EqEditDialog> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: p.accent,
                     foregroundColor: p.accentContrast,
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: context.usesTouchInput
+                        ? VisualDensity.standard
+                        : VisualDensity.compact,
+                    tapTargetSize: context.usesTouchInput
+                        ? MaterialTapTargetSize.padded
+                        : MaterialTapTargetSize.shrinkWrap,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: AuraSpace.xs,
                     ),
-                    minimumSize: const Size(0, 32),
+                    // RV22-APP-35：触屏命中高抬到 44。
+                    minimumSize: Size(0, context.touchTargetAtLeast(32)),
                   ),
                   onPressed: () => Navigator.of(context).pop(true),
                   child: Text(l.eqEditDone),
@@ -1406,6 +1430,8 @@ class _EqEditDialogState extends State<_EqEditDialog> {
               ],
             ),
           ],
+            ),
+          ),
         ),
       ),
     );

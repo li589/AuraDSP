@@ -2729,6 +2729,22 @@ abstract final class ParamRegistry {
         routingVaioOutputEndpoint, routingApoTargetEndpoint, routingMonitorMirroring,
       ],
       customApplyOnly: true,
+      // RV22-APP-09：回滚镜像含钩子消费的全部键。当前 routing 全节
+      // sessionOnly，PresetLibrary.apply 整节跳过、钩子不可达，snapshot
+      // 也不采集本节；此镜像为钩子一旦可达时的回滚准备。异步管线
+      // 重建本身不可撤销，属尽力回滚残余。
+      customSnapshot: (m, map) {
+        map['pipelineInputEnabled'] = m.config.pipelineInputEnabled;
+        map['pipelineOutputEnabled'] = m.config.pipelineOutputEnabled;
+        map['monitorMirroring'] = m.config.monitorMirroring;
+        map['pipelineInputDevice'] = m.config.pipelineInputDevice;
+        map['pipelineOutputDevice'] = m.config.pipelineOutputDevice;
+        map['vaioOutputEndpoint'] = m.config.vaioOutputEndpoint;
+        map['apoTargetEndpoint'] = m.config.apoTargetEndpoint;
+        map['asioDriver'] = m.config.asioDriver;
+        map['asioBufSize'] = m.config.asioBufSize;
+        map['asioOutPair'] = m.config.asioOutPair;
+      },
       postApply: (m, routing, fullRewrite) {
         if (routing.isEmpty) return;
         if (routing['pipelineInputEnabled'] is bool) {

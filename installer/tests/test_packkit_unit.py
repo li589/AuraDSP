@@ -644,20 +644,42 @@ def test_signing_policy() -> None:
     with tempfile.TemporaryDirectory() as td:
         exe = Path(td) / "AuraDSP-Setup.exe"
         exe.write_bytes(b"MZ")
+        def fake_ps(ps, extra_env=None):
+            # PFX 导入回指纹；签后复验（INS-05）回 Status|指纹。
+            out = ("Valid|00112233445566778899AABBCCDDEEFF00112233\n"
+                   if "Get-AuthenticodeSignature" in ps
+                   else "00112233445566778899AABBCCDDEEFF00112233\n")
+            return mock.Mock(returncode=0, stdout=out)
         with mock.patch.object(signing, "os", fake_os), \
                 mock.patch.object(signing, "_resolve_signtool",
                                   return_value="signtool.exe"), \
-                mock.patch.object(
-                    signing, "_run_ps",
-                    return_value=mock.Mock(
-                        returncode=0,
-                        stdout="00112233445566778899AABBCCDDEEFF00112233\n")), \
+                mock.patch.object(signing, "_run_ps", side_effect=fake_ps), \
                 mock.patch.object(signing.subprocess, "run") as run_mock:
             signing.sign_file(ns(signature_mode="production"), exe)
         cmd = run_mock.call_args[0][0]
         check("INS-40 signtool argv 无口令",
               "s3cret-value" not in cmd and "/p" not in cmd, str(cmd))
         check("INS-40 改走 /sha1 指纹签名", "/sha1" in cmd)
+    # RV22-INS-05: signtool rc=0 但产物签名者与 pin 不符（假 signtool）须拒绝
+    if hasattr(signing, "_thumb_cache"):
+        signing._thumb_cache.clear()
+    with tempfile.TemporaryDirectory() as td:
+        exe = Path(td) / "AuraDSP-Setup.exe"
+        exe.write_bytes(b"MZ")
+        with mock.patch.object(signing, "os", fake_os), \
+                mock.patch.object(signing, "_resolve_signtool",
+                                  return_value="signtool.exe"), \
+                mock.patch.object(
+                    signing, "authenticode_info",
+                    return_value=("Valid", "F" * 40)), \
+                mock.patch.object(signing.subprocess, "run"):
+            try:
+                signing.sign_file(
+                    ns(signature_mode="production",
+                       cert_thumbprint="A" * 40), exe)
+                check("INS-05 签后签名者不符拒绝", False)
+            except SystemExit:
+                check("INS-05 签后签名者不符拒绝", True)
     # INS-41：测试证书选取须查 EKU/生效期；指纹解析有缓存
     if hasattr(signing, "_thumb_cache"):
         signing._thumb_cache.clear()
@@ -878,8 +900,11 @@ def test_windows_pack_gates() -> None:
             gate_seen.append(sorted(x.name for x in d.iterdir()))
         with mock.patch.object(dp_mod, "check_driver_payload_signed",
                                side_effect=fake_gate):
+            # fixture 件无真签名：warn_only 与 staging 同口径（非 Windows
+            # 正式口径会拒绝，见 RV22-INS-05 devcon 验证）。
             dp_mod.stage_driver_files(dest, src, asio, ps1, apo,
-                                      include_asio_dll=True)
+                                      include_asio_dll=True,
+                                      sign_warn_only=True)
         names = sorted(x.name for x in dest.iterdir())
         check("INS-35 陈旧 driver 件被清理",
               "stale_old.sys" not in names
@@ -887,6 +912,33 @@ def test_windows_pack_gates() -> None:
         check("INS-35 签名门验最终 dest 全貌",
               gate_seen and "install_vaio.ps1" in gate_seen[-1]
               and "auraasio_driver.dll" in gate_seen[-1], str(gate_seen))
+
+        # RV22-INS-05: devcon 拷入/随包前验 Authenticode Valid
+        devcon = base / "devcon.exe"
+        devcon.write_bytes(b"MZ")
+        with mock.patch.object(dp_mod.sys, "platform", "win32"):
+            with mock.patch.object(dp_mod, "authenticode_info",
+                                   return_value=("Valid", "A" * 40)):
+                try:
+                    dp_mod._verify_devcon(devcon, warn_only=False)
+                    check("INS-05 devcon Valid 放行", True)
+                except SystemExit as e:
+                    check("INS-05 devcon Valid 放行", False, str(e))
+            for status, thumb in (("NotSigned", ""), ("HashMismatch", "A" * 40),
+                                  ("Valid", "")):
+                with mock.patch.object(dp_mod, "authenticode_info",
+                                       return_value=(status, thumb)):
+                    try:
+                        dp_mod._verify_devcon(devcon, warn_only=False)
+                        check(f"INS-05 devcon {status}/thumb={bool(thumb)} 拒绝", False)
+                    except SystemExit:
+                        check(f"INS-05 devcon {status}/thumb={bool(thumb)} 拒绝", True)
+                    try:
+                        dp_mod._verify_devcon(devcon, warn_only=True)
+                        check(f"INS-05 devcon {status}/thumb={bool(thumb)} warn_only 只警告", True)
+                    except SystemExit as e:
+                        check(f"INS-05 devcon {status}/thumb={bool(thumb)} warn_only 只警告",
+                              False, str(e))
 
         # INS-36: 向导被替换 / 偏移不闭合 / flags 非零 自检失败
         payload = _stored_zip({"payload/auradsp_app.exe": b"MZ-app"})

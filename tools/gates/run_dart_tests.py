@@ -112,6 +112,9 @@ WINDOWS_ONLY = {
 # 基线失效隔离（2026-12-09 CI 清理轮定罪登记）：下列文件的断言基线
 # 已被实证在任何 CI 环境都不成立（非产品回归），全平台明示隔离、
 # 不计失败；恢复路径写在各条注释里，禁止以放宽断言的方式「修绿」。
+# 每条登记带 (复核日期, 跟踪标注)（RV22-TLS-12）：到期未恢复时汇总
+# 打 QUARANTINE-OVERDUE 点名，须重新登记理由并顺延日期——隔离不得
+# 无期限长期化（是否到期转失败属门禁强度裁定，未定前只点名不判红）。
 QUARANTINED = {
     # 坐标化录制回放：基线几何录于 Windows 开发机真实 App
     # （session-2026-12-07）。2026-12-09 实证：Linux 与 Windows
@@ -121,7 +124,8 @@ QUARANTINED = {
     # 前未变。基线是真机渲染几何，与测试环境渲染不等价。
     # 恢复路径：在受控环境重新录制会话并经生成器再生基线
     # （uitest 跨平台基线课题），在此之前全平台隔离。
-    "test/generated/recorded_2026_12_07_test.dart",
+    "test/generated/recorded_2026_12_07_test.dart":
+        ("2027-01-22", "RV22-TLS-12 跟踪：uitest 跨平台基线重录课题"),
     # 录制陈旧（2026-12-19 基线门禁定罪登记）：本场景录于 2026-12-16，
     # 其后前置卡重排（deesser 插到 gate 之前），步骤 2 `param.gate.enable`
     # 纵向下移 164px（期望中心 y=451.6 / 实测 615.6，容差 27.2px）。
@@ -129,8 +133,28 @@ QUARANTINED = {
     # 红因是录制过期而非产品回归（步骤语义、控件与顺序均未变）。
     # 恢复路径：owner 在 debug 模式重录同一会话（ui-collect → ui-gen），
     # 重录通过后从本集合移除；禁止手改 spec 坐标「修绿」。
-    "test/generated/my_scenario_test.dart",
+    "test/generated/my_scenario_test.dart":
+        ("2027-01-22", "RV22-TLS-12 跟踪：owner 重录 my_scenario 会话"),
 }
+
+
+def quarantine_overdue(today=None):
+    """已过复核日期的隔离登记 [(文件, 复核日期, 跟踪标注)]。
+
+    today 可注入（测试）；缺省取本机日期。日期写坏按已过期处理——
+    登记格式错误不得让隔离悄悄变永久。"""
+    import datetime as _dt
+    today = today or _dt.date.today()
+    out = []
+    for path, (review, note) in QUARANTINED.items():
+        try:
+            due = _dt.date.fromisoformat(review)
+        except (TypeError, ValueError):
+            out.append((path, review, note))
+            continue
+        if today > due:
+            out.append((path, review, note))
+    return out
 
 # Android 相关 Dart 测试（2026-12-04，M-A5）：全部走主机假实现/契约端口，
 # 不依赖 adb 与真机，因此 Windows/Linux CI 都能跑；`--android` 只是把它们
@@ -382,10 +406,14 @@ def _check_l10n_freshness():
     p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "l10n_freshness.py")
     if not os.path.isfile(p):
         return "error", ["[L10N-FRESH] ERROR tools/gates/l10n_freshness.py 不在位"]
-    spec = importlib.util.spec_from_file_location("aura_l10n_freshness", p)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.check(APP, FLUTTER)
+    try:
+        spec = importlib.util.spec_from_file_location("aura_l10n_freshness", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.check(APP, FLUTTER)
+    except Exception as exc:  # noqa: BLE001 —— RV22-TLS-13 兜底
+        return "error", ["[L10N-FRESH] ERROR 校验模块加载/执行异常"
+                         "（未验证）：%s: %s" % (type(exc).__name__, exc)]
 
 
 def main():
@@ -426,7 +454,12 @@ def main():
     quarantined = [f for f in files if f in QUARANTINED]
     files = [f for f in files if f not in QUARANTINED]
     for f in quarantined:
-        print(f"[QUARANTINE] {f}（基线失效隔离，见 QUARANTINED 登记注释）")
+        review, note = QUARANTINED[f]
+        print(f"[QUARANTINE] {f}（基线失效隔离，复核 {review}；{note}）")
+    for f, review, note in quarantine_overdue():
+        if f in quarantined:
+            print(f"[QUARANTINE-OVERDUE] {f} 隔离已过复核日期 {review}"
+                  f"（{note}）——恢复或重新登记理由并顺延")
     if sys.platform != "win32":
         skipped_platform = [f for f in files if f in WINDOWS_ONLY]
         files = [f for f in files if f not in WINDOWS_ONLY]

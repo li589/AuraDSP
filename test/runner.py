@@ -68,6 +68,9 @@ _inject_artifacts()
 # 未列出的 smoke 默认 'any'。新 smoke 若依赖 Windows，必须显式登记到
 # PLATFORM_WINDOWS；能在 Linux 跑通的既有 smoke，从 PLATFORM_WINDOWS 摘除即可。
 PLATFORM_ANY = {
+    # RV22-TST-04/05: 跨平台 API / 纯源码扫描，Linux CI 也要跑
+    "smoke_latency_components.py",
+    "smoke_vst2_cancel_contract.py",
     "smoke_platform_isolation.py",
     # T11（2026-12-17）：整脚本 SKIP=exit 2 与 runner 计数契约。
     "smoke_skip_contract.py",
@@ -246,6 +249,10 @@ PLATFORM_ANY = {
     "smoke_vaio_capture_mute_contract.py",
     "smoke_vaio_processed_ring_contract.py",
     "smoke_vb_bridge_contract.py",
+    # ENG-03 阶段2（2026-12-22）：流边界通知桥/驱动接线契约——可选解析
+    # 不入必备门（旧引擎 DLL 降级跳过）+ 三桥 test_start / ASIO 驱动
+    # start 调用点。纯源码扫描，两平台可跑。
+    "smoke_stream_boundary_bridge_contract.py",
     "smoke_apo_transit_contract.py",
     # r43 门禁（2026-11-17）：apo_config ACL 接管必须合并原 DACL
     # （整表替换剥服务 ACE → 默认端点不可读 → 全机无声）+ props
@@ -384,7 +391,6 @@ PLATFORM_WINDOWS = {
     "smoke_viz_lowfreq.py",
     "smoke_viz_multichannel.py",
     "smoke_latency_probe.py",
-    "smoke_latency_components.py",
     "smoke_block1056.py",
     "smoke_plugin_host.py",
     "smoke_plugin_host_process.py",
@@ -401,7 +407,6 @@ PLATFORM_WINDOWS = {
     "smoke_plugin_arch_detect.py",
     # VST2 64/32 位（2026-11-03）：自建探针，无外部插件依赖。
     "smoke_plugin_vst2.py",
-    "smoke_vst2_cancel_contract.py",
     # 同套断言走进程外（x64 沙箱 + x86 位桥 + 重载清环）。
     "smoke_plugin_vst2_process.py",
     "smoke_win32_plugin_host.py",
@@ -453,7 +458,7 @@ PLATFORM_WINDOWS = {
 # 默认 2ch 链平直不变量（业主裁定 2026-12-11，ADR-015）：全部效果关闭
 # （含限幅器开关）、无插件/脚本时链必须平直。私有引擎实例实测，不走
 # 共享参数块。Windows 运行期实测（需引擎 DLL），平台分类 PLATFORM_WINDOWS。
-"smoke_default_chain_flat.py",
+    "smoke_default_chain_flat.py",
     "smoke_arbmag.py",
     "smoke_arbmag_freqpoints.py",
     "smoke_dll_search_order.py",
@@ -521,6 +526,8 @@ PLATFORM_WINDOWS = {
     "smoke_spatial_fdn_removed.py",
     "smoke_mc_comp_persch.py",
     "smoke_mc_comp_rate.py",
+    "smoke_stream_boundary.py",
+    "smoke_mc_comp_dual_table.py",
     "smoke_mc_comp_binaural_rate.py",
     "smoke_bass_mode_resend.py",
     "smoke_ins4_package_signature_gate.py",
@@ -889,8 +896,8 @@ smoke_files = [
     "smoke_viz_multichannel.py",
     # Task 19：静音 / 10kHz / 白噪声 / 粉红噪声的原生频谱受控回归。
     "smoke_viz_controlled_signals.py",
-"smoke_latency_probe.py",
-"smoke_latency_components.py",
+    "smoke_latency_probe.py",
+    "smoke_latency_components.py",
     "smoke_block1056.py",
     "smoke_plugin_host.py",
     "smoke_plugin_host_process.py",
@@ -916,7 +923,7 @@ smoke_files = [
     "smoke_vst2_cancel_contract.py",
     # 同套断言走进程外：x64 沙箱 + x86 位桥 + 重载清环。
     "smoke_plugin_vst2_process.py",
-"smoke_win32_plugin_host.py",
+    "smoke_win32_plugin_host.py",
     "smoke_multislot_and_stages.py",
     # E9 跨模式一致性（进程内 vs 进程外逐位比对）。历史：建门禁时对 HEAD
     # 报红抓出 E12 P0（missStreak 自毁）；E12/E13 修复后转绿，现为常驻
@@ -989,35 +996,35 @@ smoke_files = [
 # D-2 assets 门禁的端到端反向验证（2026-12-12）：在临时 git 仓库构造
 # .irs/.vdc 违规，钉住「git 提取 → 判红 → 点名」整条链路。门禁原有 A5
 # 只验探测器函数，验不到扫描链路退化。
-"smoke_assets_gate_reverse.py",
+    "smoke_assets_gate_reverse.py",
     # runner 资源锁行为回归（2026-12-12）
     "smoke_runner_lock.py",
-"smoke_apo_plugin_layout.py",
+    "smoke_apo_plugin_layout.py",
 # ASIO 跨进程契约（r61 S5）：参数块 + 遥测块，平台分类在
 # PLATFORM_ANY（纯源码扫描，Linux CI 必须实跑）。
-"smoke_asio_driver_params.py",
-"smoke_asio_telemetry_contract.py",
-"smoke_apo_transit_contract.py",
+    "smoke_asio_driver_params.py",
+    "smoke_asio_telemetry_contract.py",
+    "smoke_apo_transit_contract.py",
 # 跨进程字符串参数承载契约（2026-12-11）：见 PLATFORM_ANY 处的说明。
-"smoke_asio_string_params.py",
-"smoke_vaio_capture_mute_contract.py",
-"smoke_vaio_processed_ring_contract.py",
-"smoke_audit_rulings_contract.py",
+    "smoke_asio_string_params.py",
+    "smoke_vaio_capture_mute_contract.py",
+    "smoke_vaio_processed_ring_contract.py",
+    "smoke_audit_rulings_contract.py",
 # PLG-04（2026-12-12）：隔离编辑器推送失败重试→拒开→notice，纯源码契约。
-"smoke_plugin_iso_push_contract.py",
+    "smoke_plugin_iso_push_contract.py",
 # r43 门禁（2026-11-17）：ACL 接管合并原 DACL + props clear
 # 容忍值不存在（宾机全机无声/附加误判实证）。平台分类在
 # PLATFORM_ANY：纯源码扫描，Linux CI 必须实跑。
-"smoke_apo_config_acl_props.py",
-"smoke_round5_forensics.py",
-"smoke_round6_vaio_unmap.py",
-"smoke_vaio_clock_grid.py",
-"smoke_vaio_formats.py",
-"smoke_vaio_capture_lock.py",
-"smoke_vaio_loopback_analyze.py",
-"smoke_win_env_sanitize.py",
-"smoke_ps1_bom.py",
-"smoke_round7_vaio_fmt.py",
+    "smoke_apo_config_acl_props.py",
+    "smoke_round5_forensics.py",
+    "smoke_round6_vaio_unmap.py",
+    "smoke_vaio_clock_grid.py",
+    "smoke_vaio_formats.py",
+    "smoke_vaio_capture_lock.py",
+    "smoke_vaio_loopback_analyze.py",
+    "smoke_win_env_sanitize.py",
+    "smoke_ps1_bom.py",
+    "smoke_round7_vaio_fmt.py",
     # EEL 手册防漂移门禁（2026-11-08）：手册 92 条 ↔ VM fnTable1
     # 200 函数的存在性与定长签名比对（freembuf 幽灵条目、mldivide /
     # quadprog 等签名个数错误、num_ch 等宿主条目缺失的全量比对收口）。
@@ -1190,48 +1197,51 @@ smoke_files = [
     "smoke_rt_state_discipline.py",
     # S5b：XDG 配置/数据目录拆分守护（XDG 变量、HOME 回退、迁移清单）。
     "smoke_xdg_paths.py",
-"smoke_ir_block_jitter.py",
-"smoke_eq_viz_tap.py",
-"smoke_mc_viz_taps.py",
-"smoke_pcm_tap.py",
-"smoke_projectm_bridge_runtime.py",
-"smoke_bassmono.py",
-"smoke_haas.py",
-"smoke_spatial.py",
-"smoke_spatial_binaural.py",
-"smoke_exciter.py",
-"smoke_exciter_even.py",
-"smoke_fx_gain.py",
+    "smoke_ir_block_jitter.py",
+    "smoke_eq_viz_tap.py",
+    "smoke_mc_viz_taps.py",
+    "smoke_pcm_tap.py",
+    "smoke_projectm_bridge_runtime.py",
+    "smoke_bassmono.py",
+    "smoke_haas.py",
+    "smoke_spatial.py",
+    "smoke_spatial_binaural.py",
+    "smoke_exciter.py",
+    "smoke_exciter_even.py",
+    "smoke_fx_gain.py",
 # 默认 2ch 链平直不变量（业主裁定 2026-12-11，ADR-015）：全部效果关闭
 # （含限幅器开关）、无插件/脚本时链必须平直。私有引擎实例实测，不走
 # 共享参数块。Windows 运行期实测（需引擎 DLL），平台分类 PLATFORM_WINDOWS。
-"smoke_default_chain_flat.py",
-"smoke_arbmag.py",
-"smoke_arbmag_freqpoints.py",
-"smoke_iir_shadow_contract.py",
-"smoke_shadow_publish_contract.py",
-"smoke_vb_replace_backfill.py",
-"smoke_vb_geometry_convergence.py",
-"smoke_vb_viz_merge_gate.py",
-"smoke_vaio_retry_cancel.py",
-"smoke_capture_auto_channels.py",
-"smoke_dll_search_order.py",
-"smoke_oversample_latency.py",
-"smoke_psycho_mc.py",
-"smoke_factory_presets.py",
-"smoke_reverb_rate_consistency.py",
-"smoke_comp_workblock_depth.py",
-"smoke_mc_comp_gr.py",
-"smoke_post_trim_scope.py",
-"smoke_string_readback.py",
-"smoke_gate_deesser.py",
-"smoke_deesser.py",
-"smoke_front_state_reset.py",
-"smoke_dyneq.py",
-"smoke_mp3.py",
+    "smoke_default_chain_flat.py",
+    "smoke_arbmag.py",
+    "smoke_arbmag_freqpoints.py",
+    "smoke_iir_shadow_contract.py",
+    "smoke_shadow_publish_contract.py",
+    "smoke_vb_replace_backfill.py",
+    "smoke_vb_geometry_convergence.py",
+    "smoke_vb_viz_merge_gate.py",
+    "smoke_vaio_retry_cancel.py",
+    "smoke_capture_auto_channels.py",
+    "smoke_dll_search_order.py",
+    "smoke_oversample_latency.py",
+    "smoke_psycho_mc.py",
+    "smoke_factory_presets.py",
+    "smoke_reverb_rate_consistency.py",
+    "smoke_comp_workblock_depth.py",
+    "smoke_mc_comp_gr.py",
+    "smoke_post_trim_scope.py",
+    "smoke_string_readback.py",
+    "smoke_gate_deesser.py",
+    "smoke_deesser.py",
+    "smoke_front_state_reset.py",
+    "smoke_dyneq.py",
+    "smoke_mp3.py",
     "smoke_vm_detect.py",
     "smoke_vm_pump.py",
     "smoke_vb_bridge_contract.py",
+    # ENG-03 阶段2（2026-12-22）：流边界桥/驱动接线契约，平台分类在
+    # PLATFORM_ANY（纯源码扫描，Linux CI 必须实跑）。
+    "smoke_stream_boundary_bridge_contract.py",
     "smoke_vm_bridge.py",
     # Z12 超预算自动保护门禁（2026-10-23）：注入观测值 → 收窄到热组 →
     # 回落自动恢复；手动改掩码立即取消；关保护不进入。App 占槽时让路。
@@ -1239,128 +1249,130 @@ smoke_files = [
     # Z17 组间并行处理门禁（2026-10-24）：串/并行双路位级对账 + 语义断言
     # + 遥测相等 + 墙钟（8 组 × 250µs 假插件：并行 <60% 串行）。不依赖 VM 在线。
     "smoke_vm_parallel.py",
-"smoke_apo_inspect.py",
-"smoke_apo_register.py",
-"smoke_apo_selftest.py",
+    "smoke_apo_inspect.py",
+    "smoke_apo_register.py",
+    "smoke_apo_selftest.py",
 # ASIO 宿主（Phase 1）：枚举对账注册表 + 双驱动发声；无 ASIO 驱动时自动 SKIP
-"smoke_asio_probe.py",
-"smoke_asio_tone.py",
+    "smoke_asio_probe.py",
+    "smoke_asio_tone.py",
 # ASIO 自研驱动（Driver 线 Phase 1）：COM In-Proc Server 握手 + 能力协商 + MMCSS 双缓冲泵
-"smoke_asio_driver.py",
+    "smoke_asio_driver.py",
 # Task 16：真实 remap ABI + channel_map 宿主夹具；引擎 DLL 依赖使其 Windows 专属。
-"smoke_asio_driver_channel_map.py",
+    "smoke_asio_driver_channel_map.py",
 # ASIO 常驻桥（Phase 2）：VM 虚拟 ASIO 上 10s，bypass 开/关峰值差 +
 # vizGrp/peak 断言 + slot 被占优雅让路（-3 语义同 05）
-"smoke_asio_bridge.py",
+    "smoke_asio_bridge.py",
 # ASIO 多声道传输（B2c）：asio_start_ex(Nch) + 引擎 channels.count 对齐 +
 # 6ch 文件注入/bypass + 驱动能力降级；无 in/out>=6 驱动时自动 SKIP
-"smoke_asio_multichannel.py",
+    "smoke_asio_multichannel.py",
 # ASIO 桥跨线程重开回归（r57 P0）：主线程 start/stop 后从新线程再启——
 # IASIO 的 STA 套间约束；修复前二启必失败，无驱动/被占时自动让路
-"smoke_asio_restart_threads.py",
+    "smoke_asio_restart_threads.py",
 # AuraVAIO 虚拟声卡桥（Mode 1）：探测端点与无驱动防御 / 有驱动回环断言
-"smoke_vaio_bridge.py",
+    "smoke_vaio_bridge.py",
 # AuraVAIO 声道模式协商契约（2026-11-05）：auto/manual 切换下有效档位
 # 回读、非法值拒绝与 auto 下写 count 不改变有效档位。
-"smoke_vaio_channel_mode.py",
-"smoke_channel_map.py",
-"smoke_crossfeed.py",
-"smoke_basspsycho.py",
-"smoke_filter.py",
-"smoke_loudness.py",
-"smoke_tube.py",
-"smoke_stereo.py",
-"smoke_shelf.py",
-"smoke_input.py",
-"smoke_bass.py",
-"smoke_comp.py",
+    "smoke_vaio_channel_mode.py",
+    "smoke_channel_map.py",
+    "smoke_crossfeed.py",
+    "smoke_basspsycho.py",
+    "smoke_filter.py",
+    "smoke_loudness.py",
+    "smoke_tube.py",
+    "smoke_stereo.py",
+    "smoke_shelf.py",
+    "smoke_input.py",
+    "smoke_bass.py",
+    "smoke_comp.py",
 # E-01 门禁：comp 频点交叉/等值/全 20000Hz 时输出有限 + 参数回读不变；
 # 子进程日志层断言 pchip 不再刷 "Abscissas..." 报警。
-"smoke_comp_band_order.py",
+    "smoke_comp_band_order.py",
 # Z13 compander 控制线程/RT 竞争门禁（2026-10-23）：双 UI 线程高频拖
 # comp.gain*/结构参数 + RT 连续 process。修复前实测访问违例（生产崩溃
 # 同根：FFTCompanderInit 重置 count/指针表与 RT 消耗循环无互斥）。
-"smoke_comp_race.py",
+    "smoke_comp_race.py",
 # Z14 DDC 控制线程/RT 竞争门禁（2026-10-23）：高频 ddc.enable +
 # 交替 ddc.load 两份大 VDC + RT 连续 process。修复前 enable 落入
 # DDCStringParser 解析瞬窗即误拒；修复后控制侧同锁零误拒。
-"smoke_ddc_race.py",
+    "smoke_ddc_race.py",
 # DDC 解析/文件门回归（2026-11-20 审查 V-02/V-03/V-04）：畸形 DDC
 # （nan/inf、越节、个数不等、非 5 倍数）必须被拒；DDC 上限服从
 # gate.maxFileMb；重采样跳节错位由内嵌 C 直测锁定（无编译器 SKIP）。
-"smoke_ddc_parser_guard.py",
+    "smoke_ddc_parser_guard.py",
 # B1 liveprog 影子 VM 编译门禁（2026-10-24）：RT 连续 process 逐块
 # 计时 + UI 线程高频加载重脚本（~26ms 编译）/坏脚本/变增益脚本。
 # 修复前（持 jdsp_lock 原地编译）RT 每窗口被挡 ~26ms、总产出仅 ~400
 # 块、最大块 ~50ms；修复后产出 ~74k 块、最大块 <1ms、编译窗口内
 # 每窗口 ~300 块，且停流连发加载经 eelInFlight==0 守卫全部成功。
-"smoke_liveprog_race.py",
-"smoke_limiter.py",
-"smoke_lookahead_limiter.py",
+    "smoke_liveprog_race.py",
+    "smoke_limiter.py",
+    "smoke_lookahead_limiter.py",
 # ADR-010 门禁（2026-10-31 D-1 裁定）：限幅器是链尾最后一道门——
 # 总输出增益 / 逐声道 trim 必须排在限幅器之前。四条路径（立体声 / 矩阵 /
 # 双耳 / 离散多声道）各跑「限幅开 → 峰值 ≤ 门限」与「限幅关 → 峰值显著
 # 超门限」两组对照，后者是反向验证：post gain 若被挪到限幅器之后，
 # 前者必红而后者仍绿 → 门禁非空转。此前该不变量只写在注释里，无人执行。
-"smoke_limiter_final_gate.py",
+    "smoke_limiter_final_gate.py",
 # P-047 逐声道卷积池 / 主卷积 / 拓扑重置的并发门禁（L-01 / L-02 / L-03）：
 # 控制线程高频改 EQ/arbmag 曲线与开关（触发池重载）+ 切 channels.mode/
 # count/spatial（触发 reset_channel_state），RT 线程连续 process。
 # 修复前为单池实现：控制线程 LoadImpulseResponse 释放池内卷积器内存与 RT
 # 的 Process 竞争 ⇒ UAF（访问违例 / 输出被野指针污染）。
-"smoke_pool_race.py",
-"smoke_dynamic_gr_and_gate.py",
-"smoke_multichannel_discrete.py",
+    "smoke_pool_race.py",
+    "smoke_dynamic_gr_and_gate.py",
+    "smoke_multichannel_discrete.py",
 # B 轮补充：全参数扫描（159 有界参数 roundtrip/clamp/NaN/默认回读）+ 多声道掩码
 # （8 按声道效果器 mask=0 不变式 + arbmag/comp/eq 立体声实现语义登记）
-"smoke_effects_allparams.py",
+    "smoke_effects_allparams.py",
 # 调试体系门禁（2026-11-01）：禁止业务代码直接 print/debugPrint；
 # DebugTrace/HUD/命令行启动器必须存在。平台分类在 PLATFORM_ANY
 # （2026-11-08 自 WINDOWS 集移入，理由同 D4-b）。
-"smoke_debug_policy.py",
-"smoke_oversample_aliasing.py",
-"smoke_reverb.py",
+    "smoke_debug_policy.py",
+    "smoke_oversample_aliasing.py",
+    "smoke_reverb.py",
 # WP0 脚手架（多声道重构与混响边界 2026-10-25）：新参数默认/往返/越界拒绝、
 # reverb.engine 只读与路径映射、stereo 逐位不变。后续 WP 的 smoke 骨架
 # 一并登记（当前打印 SKIP 退出 0，实现后转真断言）。
-"smoke_wp0_scaffold.py",
-"smoke_reverb_boundary.py",
-"smoke_mc_reverb.py",
-"smoke_reverb_native_params.py",
-"smoke_spatial_fdn_removed.py",
-"smoke_mc_comp_persch.py",
-"smoke_mc_comp_rate.py",
-"smoke_mc_comp_binaural_rate.py",
-"smoke_bass_mode_resend.py",
-"smoke_apo_mode_retry.py",
-"smoke_apo_loadengine_clear.py",
-"smoke_dis3_throttle.py",
-"smoke_ins4_package_signature_gate.py",
-"smoke_ins1_resume_fail_closed.py",
-"smoke_lsp4_resource_fail_closed.py",
-"smoke_lsp3_plugin_standalone.py",
-"smoke_lsp125_plugin_licenses.py",
-"smoke_lsp68_plugin_platform.py",
-"smoke_asio_stop_contract.py",
-"smoke_freeverb_width_contract.py",
-"smoke_freeverb_width_widen.py",
-"smoke_mc_chain_consistency.py",
-"smoke_mc_eq_persch.py",
-"smoke_bassmono_pairs.py",
-"smoke_postgain_persch.py",
-"smoke_channel_switch_reset.py",
+    "smoke_wp0_scaffold.py",
+    "smoke_reverb_boundary.py",
+    "smoke_mc_reverb.py",
+    "smoke_reverb_native_params.py",
+    "smoke_spatial_fdn_removed.py",
+    "smoke_mc_comp_persch.py",
+    "smoke_mc_comp_rate.py",
+    "smoke_stream_boundary.py",
+    "smoke_mc_comp_dual_table.py",
+    "smoke_mc_comp_binaural_rate.py",
+    "smoke_bass_mode_resend.py",
+    "smoke_apo_mode_retry.py",
+    "smoke_apo_loadengine_clear.py",
+    "smoke_dis3_throttle.py",
+    "smoke_ins4_package_signature_gate.py",
+    "smoke_ins1_resume_fail_closed.py",
+    "smoke_lsp4_resource_fail_closed.py",
+    "smoke_lsp3_plugin_standalone.py",
+    "smoke_lsp125_plugin_licenses.py",
+    "smoke_lsp68_plugin_platform.py",
+    "smoke_asio_stop_contract.py",
+    "smoke_freeverb_width_contract.py",
+    "smoke_freeverb_width_widen.py",
+    "smoke_mc_chain_consistency.py",
+    "smoke_mc_eq_persch.py",
+    "smoke_bassmono_pairs.py",
+    "smoke_postgain_persch.py",
+    "smoke_channel_switch_reset.py",
 # X-6 修复（2026-10-26）：dyneq/exciter no-LFE 默认掩码随 channels.count
 # 按布局平移（4ch 0x0F / 6ch 0x37）+ 自定义掩码保留 + 4ch BR 音频级断言。
-"smoke_channel_mask_default_follow.py",
-"smoke_spatial_style_custom.py",
-"smoke_eq_freq_clamp.py",
-"smoke_vb_8x8_budget.py",
+    "smoke_channel_mask_default_follow.py",
+    "smoke_spatial_style_custom.py",
+    "smoke_eq_freq_clamp.py",
+    "smoke_vb_8x8_budget.py",
 # P2/P3 静音门控（2026-10-29）：引擎 gated 快路径（hold 2s + 残量
 # -120dB 双条件、同块退出、viz 照常发射、开效果器后 gated 耗时
 # <25%）+ 桥层状态机单测（silence_gate_test.exe，三桥共用头）。
-"smoke_silence_gate.py",
-"smoke_graph_order.py",
-"smoke_ddc.py",
+    "smoke_silence_gate.py",
+    "smoke_graph_order.py",
+    "smoke_ddc.py",
     "test_editor_topology.py",
     "probe_component.py",
     "test_cross_system_verify.py",

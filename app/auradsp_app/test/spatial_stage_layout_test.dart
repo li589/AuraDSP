@@ -123,6 +123,11 @@ void main() {
     expect(spatialStageWrapDeg(540.0), 180.0);
     expect(spatialStageWrapDeg(-540.0), -180.0);
     expect(spatialStageWrapDeg(30.0), 30.0);
+    // RV22-APP-16：巨大有限值不得死循环，结果落在 [-180, 180]。
+    final huge = spatialStageWrapDeg(1e308);
+    expect(huge.isFinite, isTrue);
+    expect(huge.abs(), lessThanOrEqualTo(180.0));
+    expect(spatialStageWrapDeg(-1e308).abs(), lessThanOrEqualTo(180.0));
   });
 }
 

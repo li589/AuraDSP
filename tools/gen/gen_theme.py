@@ -15,6 +15,7 @@
 import io
 import json
 import os
+import argparse
 import sys
 
 # TLS-01: pin UTF-8 so Chinese status output cannot crash on
@@ -161,7 +162,9 @@ def build(tokens):
 def main():
     tokens = json.load(io.open(SRC, encoding="utf-8"))
     text = build(tokens)
-    check = "--check" in sys.argv
+    _ap = argparse.ArgumentParser(description='主题生成器')
+    _ap.add_argument('--check', action='store_true', help='只比对不写盘')
+    check = _ap.parse_args().check
     old = io.open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else ""
     if check:
         if old != text:

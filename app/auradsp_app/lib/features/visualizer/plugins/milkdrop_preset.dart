@@ -99,6 +99,9 @@ class MilkdropPreset {
     _uniqueMigrationCacheStamp.clear();
     _stemSearchCache.clear();
     _stemSearchCacheStamp.clear();
+    // RV22-APP-38：metadataCache 同步清理——lightweight 的 direct-key
+    // 直查会把旧根的 preset 对象直接返回，换根后串根。
+    _metadataCache.clear();
   }
 
   static final Map<String, MilkdropPreset> _metadataCache = {};
@@ -114,10 +117,29 @@ class MilkdropPreset {
   static final Map<String, String?> _stemSearchCache = {};
   static final Map<String, String> _stemSearchCacheStamp = {};
 
-  /// 目录哑印：mtime 微秒——目录内增删文件会更新 mtime，用来作废缓存。
+  /// 目录哑印：根 + 一层子目录的 mtime 微秒（RV22-APP-38）。预设文件
+  /// 增删发生在分类子目录时只更新子目录 mtime、根 mtime 不变，只看根
+  /// 会让负缓存长期粘住（文件后落盘仍解析不到）。分类树为一层子目录
+  /// 形态，故纳一层即可；更深层变化不在哑印内。
   static String _dirStamp(String dir) {
     try {
-      return '${Directory(dir).statSync().modified.microsecondsSinceEpoch}';
+      final root = Directory(dir);
+      final buf =
+          StringBuffer('${root.statSync().modified.microsecondsSinceEpoch}');
+      final subs = root
+          .listSync(followLinks: false)
+          .whereType<Directory>()
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+      for (final sub in subs) {
+        try {
+          buf.write(
+              '|${sub.path}:${sub.statSync().modified.microsecondsSinceEpoch}');
+        } catch (_) {
+          buf.write('|${sub.path}:x');
+        }
+      }
+      return buf.toString();
     } catch (e, st) {
       swallow(e, st);
       return 'x';
@@ -488,7 +510,7 @@ class MilkdropPreset {
     final fileName = id.split(RegExp(r'[\\/]')).last;
     final bareId = _presetStem(fileName);
     final flat = '$dir$sep${hasExtension ? fileName : '$bareId.milk'}';
-    final legacyRel = _legacyBuiltinRelPaths[bareId];
+    final legacyRel = categorized ? null : _legacyBuiltinRelPaths[bareId];
     if (legacyRel != null) {
       final migrated = '$dir$sep${legacyRel.replaceAll('/', sep)}.milk';
       if (File(migrated).existsSync()) return migrated;
@@ -498,8 +520,11 @@ class MilkdropPreset {
       if (current != null) return current;
     }
     if (!categorized && File(flat).existsSync()) return flat;
-    if (Directory(dir).existsSync()) {
-      // 裸 id 或当前分类引用失效时按末段 stem 兜底搜索；旧分类引用已在
+    // RV18-APP-28：带分类的非旧分类引用直达不存在即如实失效，不得按
+    // 末段 stem 兜底到同名内置（如任意分类 cosmic_warp 被劫持到内置
+    // 07_particles 版）。stem 迁移只限裸 id；旧分类已在上面处理。
+    if (!categorized && Directory(dir).existsSync()) {
+      // 裸 id 引用失效时按末段 stem 兜底搜索；旧分类引用已在
       // 上面用「唯一当前目标」处理，不能让旧目录再次赢得先到先得。
       // L-19（2026-12-21）：负结果缓存（HUD 每帧对失效引用都走这里）。
       final wantStem = _presetStem(id.split(RegExp(r'[\\/]')).last);

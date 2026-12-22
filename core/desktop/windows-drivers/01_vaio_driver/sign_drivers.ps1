@@ -41,6 +41,7 @@ $root = $PSScriptRoot
 for ($i = 0; $i -lt 4; $i++) { $root = Split-Path -Parent $root }
 $base = Join-Path $root "core\desktop\windows-drivers\01_vaio_driver"
 
+$script:signedCount = 0
 function Sign-Target {
     param([string]$Path, [string]$ExpectThumb, [string]$Algorithm, [string]$Label)
     if (-not (Test-Path $Path)) {
@@ -63,6 +64,7 @@ function Sign-Target {
         Write-Error ("签名未写入: {0}  Status={1}" -f $Path, $sig.Status)
         exit 1
     }
+    $script:signedCount++
     Write-Host "  -> OK  Status=$($sig.Status)  签名者=$actual"
     if ($ExpectThumb -and $actual -ne $ExpectThumb) {
         Write-Warning ("选中的证书与预期不同（期望 {0}，实际 {1}）。两张测试证书在目标机" -f $ExpectThumb, $actual)
@@ -78,4 +80,21 @@ Write-Host "[legacy] 期望证书 $thumbLegacy / SHA1"
 Sign-Target (Join-Path $base "legacy\x64\Release\AuraVaioDriverLegacy\AuraVaioDriver.sys") $thumbLegacy "SHA1" "legacy"
 Sign-Target (Join-Path $base "legacy\x64\Release\AuraVaioDriverLegacy\auravaiodriver.cat") $thumbLegacy "SHA1" "legacy"
 
-Write-Host "全部目标签名完成"
+# [RV22 C-01] 单轨构建时另一轨产物本就不存在，不要求四目标齐全；
+# 但任一轨 .sys/.cat 只存在一个（半套）或四目标全缺失必须失败，
+# 退出码才可作门禁（r52 假绿同型）。
+foreach ($pair in @(
+    @("modern\x64\Release\AuraVaioDriver\AuraVaioDriver.sys", "modern\x64\Release\AuraVaioDriver\auravaiodriver.cat"),
+    @("legacy\x64\Release\AuraVaioDriverLegacy\AuraVaioDriver.sys", "legacy\x64\Release\AuraVaioDriverLegacy\auravaiodriver.cat"))) {
+    $hasSys = Test-Path (Join-Path $base $pair[0])
+    $hasCat = Test-Path (Join-Path $base $pair[1])
+    if ($hasSys -xor $hasCat) {
+        Write-Error "驱动产物半套（sys=$hasSys cat=$hasCat）: $($pair[0])"
+        exit 1
+    }
+}
+if ($script:signedCount -eq 0) {
+    Write-Error "没有任何目标被签名（四目标全缺失）"
+    exit 1
+}
+Write-Host "全部目标签名完成（已签 $script:signedCount 个）"

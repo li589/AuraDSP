@@ -535,12 +535,18 @@ void main() {
       File('${outside.path}/real_pkg/inner.wav').writeAsBytesSync(_wav(
           sampleRate: 48000, channels: 2, samples: [0.3, -0.3]));
 
+      // RV22-APP-52：只有第一个 tryLink 失败才整例 skip（本机无链接
+      // 权限）；已证明能建链接后，后续失败是真失败，不得把跑过一半的
+      // 安全用例标成 skip 掩盖覆盖缺口。
+      var linkProven = false;
       Link? tryLink(String linkPath, String target) {
         final link = Link(linkPath);
         try {
           link.createSync(target);
+          linkProven = true;
           return link;
         } on FileSystemException catch (e) {
+          if (linkProven) rethrow;
           // Windows 未开开发者模式/非管理员：建不了符号链接，本机无从验证。
           markTestSkipped('无法创建符号链接（${e.osError?.errorCode}）');
           return null;

@@ -29,8 +29,9 @@ _FIXTURE = _os.path.join(
     'apo_multichannel_generated.eel')
 
 if not _os.path.isfile(_FIXTURE):
-    print('smoke_apo_multichannel: SKIP (fixture missing: %s)' % _FIXTURE)
-    sys.exit(2)
+    # 仓内已提交夹具缺失属仓库损坏，判 FAIL 不 SKIP（RV22-TST-06）
+    print('smoke_apo_multichannel: FAIL (fixture missing: %s)' % _FIXTURE)
+    sys.exit(1)
 
 dll = ctypes.CDLL(_elp())
 dll.auradsp_create.restype = ctypes.c_void_p
@@ -130,30 +131,40 @@ load(CODE)
 rms8, db8 = measure(8)
 print('8ch relative dB:', ' '.join('%.2f' % v for v in db8))
 check(
-    abs(rms8[0] - ALL_GAIN_ABS) / ALL_GAIN_ABS < 0.15,
+    abs(rms8[0] - ALL_GAIN_ABS) / ALL_GAIN_ABS < 0.05,
     '8ch spl0 绝对电平应体现 all 段 +6 dB（期望 %.5f，实测 %.5f）'
     % (ALL_GAIN_ABS, rms8[0]),
 )
 for c in (0, 1, 3, 4, 5, 7):
-    check(abs(db8[c] - 0.0) < 1.0, '8ch ch%d 应与 spl0 同电平，实测 %.2f' % (c, db8[c]))
-check(abs(db8[2] - (-6.0)) < 1.0, '8ch C 槽应比 spl0 低 6 dB，实测 %.2f' % db8[2])
-check(abs(db8[6] - (-3.0)) < 1.0, '8ch RL 槽应比 spl0 低 3 dB，实测 %.2f' % db8[6])
+    check(abs(db8[c] - 0.0) < 0.25, '8ch ch%d 应与 spl0 同电平，实测 %.2f' % (c, db8[c]))
+check(abs(db8[2] - (-6.0)) < 0.25, '8ch C 槽应比 spl0 低 6 dB，实测 %.2f' % db8[2])
+check(abs(db8[6] - (-3.0)) < 0.25, '8ch RL 槽应比 spl0 低 3 dB，实测 %.2f' % db8[6])
 
 # ---------- 6ch：FL FR C LFE SL SR（无后环绕）----------
 set_channels(6)
 rms6, db6 = measure(6)
 print('6ch relative dB:', ' '.join('%.2f' % v for v in db6))
+check(
+    abs(rms6[0] - ALL_GAIN_ABS) / ALL_GAIN_ABS < 0.05,
+    '6ch spl0 绝对电平应体现 all 段 +6 dB（期望 %.5f，实测 %.5f）'
+    % (ALL_GAIN_ABS, rms6[0]),
+)
 for c in (0, 1, 3, 4, 5):
-    check(abs(db6[c] - 0.0) < 1.0, '6ch ch%d 应与 spl0 同电平，实测 %.2f' % (c, db6[c]))
-check(abs(db6[2] - (-6.0)) < 1.0, '6ch C 槽应比 spl0 低 6 dB，实测 %.2f' % db6[2])
+    check(abs(db6[c] - 0.0) < 0.25, '6ch ch%d 应与 spl0 同电平，实测 %.2f' % (c, db6[c]))
+check(abs(db6[2] - (-6.0)) < 0.25, '6ch C 槽应比 spl0 低 6 dB，实测 %.2f' % db6[2])
 
 # ---------- 4ch：FL FR BL BR（RL 落 BL=spl2，无中置）----------
 set_channels(4)
 rms4, db4 = measure(4)
 print('4ch relative dB:', ' '.join('%.2f' % v for v in db4))
+check(
+    abs(rms4[0] - ALL_GAIN_ABS) / ALL_GAIN_ABS < 0.05,
+    '4ch spl0 绝对电平应体现 all 段 +6 dB（期望 %.5f，实测 %.5f）'
+    % (ALL_GAIN_ABS, rms4[0]),
+)
 for c in (0, 1, 3):
-    check(abs(db4[c] - 0.0) < 1.0, '4ch ch%d 应与 spl0 同电平，实测 %.2f' % (c, db4[c]))
-check(abs(db4[2] - (-3.0)) < 1.0, '4ch BL 槽（RL）应比 spl0 低 3 dB，实测 %.2f' % db4[2])
+    check(abs(db4[c] - 0.0) < 0.25, '4ch ch%d 应与 spl0 同电平，实测 %.2f' % (c, db4[c]))
+check(abs(db4[2] - (-3.0)) < 0.25, '4ch BL 槽（RL）应比 spl0 低 3 dB，实测 %.2f' % db4[2])
 
 if check_fail:
     for why in check_fail:

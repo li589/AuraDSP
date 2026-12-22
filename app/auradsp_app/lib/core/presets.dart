@@ -249,12 +249,21 @@ abstract final class PresetLibrary {
     return out;
   }
 
-  /// 预设形态判定：顶层 `name` 为非空字符串，且 `parameters` / `params` 为
-  /// 非空对象。[listAll] 的根目录扫描与 [_userPresetFiles] 共用同一口径。
+  /// 预设形态判定（RV22-APP-18 收紧）：顶层 `name` 为非空字符串、
+  /// `parameters` / `params` 为对象（空对象也算——存量空 params 预设
+  /// 必须能被 list/delete/save 看见），且带整数 `schemaVersion` 或
+  /// params 含已知节名。同名第三方 JSON 只带 name+任意 params 不再
+  /// 被 delete 全删 / save 覆盖。[listAll] 根目录扫描与
+  /// [_userPresetFiles] 共用同一口径。
   static bool _isPresetShaped(Map<String, dynamic> json) {
     final name = json['name'];
     final params = json['parameters'] ?? json['params'];
-    return name is String && name.isNotEmpty && params is Map && params.isNotEmpty;
+    if (name is! String || name.isEmpty || params is! Map) return false;
+    if (_parseIntegralVersion(json['schemaVersion']) != null) return true;
+    final knownSections = {
+      for (final s in ParamRegistry.sections) s.name,
+    };
+    return params.keys.any(knownSections.contains);
   }
 
   static File? _findUserPresetFile(String name) {
@@ -589,8 +598,12 @@ abstract final class PresetLibrary {
   /// 返回因节内错误被跳过的节数（SES-1，2026-11-30 增量审查）：单节的
   /// 值类型错误只跳过本节，其余节与末尾 chainOrder/命名/指纹照常执行，
   /// 不再留下半应用状态；调用方（会话恢复）据此决定是否回放旧锚点。
-  /// 被跳过的节保证整节不变（APP-26，2026-12-21）：值类型错误在写模型前
-  /// 校验拦截；钩子（postApply）中途抛出时把本节回滚到应用前的镜像。
+  /// 被跳过的节尽力保持不变（APP-26，2026-12-21；RV22-APP-09 降级
+  /// 口径）：spec 值与钩子列表元素类型在写模型前预校验拦截；钩子
+  /// （postApply）中途抛出时把本节尽力回滚到应用前的镜像。残余不可
+  /// 撤销项：钩子的节外副作用、routing 异步管线重建、EQ 回滚经曲线
+  /// 重采样的近似还原、钩子写入的 sessionOnly 会话键——这些不在镜像
+  /// 保证内，靠预校验把可预见的抛错前移到写入之前。
   static int apply(
     AppModel m,
     AuraPreset preset, {
@@ -648,6 +661,8 @@ abstract final class PresetLibrary {
 
         if (section.customApplyOnly) {
           if (section.postApply != null) {
+            // RV22-APP-09：钩子元素预校验先行，坏值在写模型前拦截。
+            _validateHookData(section, secData);
             rollback = _sectionMirror(m, section);
             section.postApply!(m, secData, fullRewrite);
           }
@@ -679,6 +694,9 @@ abstract final class PresetLibrary {
         for (final spec in postSpecs) {
           _validateSpec(spec, secData);
         }
+        // RV22-APP-09：钩子自己解析的列表/标量键（eq gains/qs、post
+        // channelTrims 等）同样在写模型前预校验，不靠写后回滚兜底。
+        _validateHookData(section, secData);
 
         rollback = _sectionMirror(m, section);
 
@@ -707,9 +725,21 @@ abstract final class PresetLibrary {
       }
     }
 
-    // 路由链顺序 (顶层非标属性)
-    if (p['chainOrder'] is String) {
-      m.setGraphOrder(p['chainOrder'] as String);
+    // 路由链顺序 (顶层非标属性)。RV22-APP-09：纳入 try 并计 skipped——
+    // 此前在循环外无保护，抛错时节已应用但身份/指纹未更新；类型坏值
+    // 也静默忽略、伪装完整应用。
+    if (p.containsKey('chainOrder')) {
+      try {
+        final chainOrder = p['chainOrder'];
+        if (chainOrder is! String) {
+          throw FormatException(
+              'preset chainOrder type mismatch: ${chainOrder.runtimeType}');
+        }
+        m.setGraphOrder(chainOrder);
+      } catch (e, st) {
+        swallow(e, st);
+        skippedSections++;
+      }
     }
 
     m.activePresetName = preset.name;
@@ -733,8 +763,10 @@ abstract final class PresetLibrary {
       s.specs.isNotEmpty && s.specs.every((x) => x.isSessionOnly);
 
   /// 单节回滚镜像（APP-26）：节结构与 [snapshot] 一致（spec 读值 +
-  /// customSnapshot），另含 sessionOnly 参数——手改预设若携带了会话级键，
-  /// 钩子失败后也要把它们写回原值。镜像只用于回滚，不落盘。
+  /// customSnapshot）。镜像含 sessionOnly spec 的读值，但
+  /// [_rollbackSection] 不回写 sessionOnly spec（应用路径同样跳过，
+  /// 故无害）；钩子若写了会话键则不在回滚保证内（RV22-APP-09 残余）。
+  /// 镜像只用于回滚，不落盘。
   static Map<String, dynamic> _sectionMirror(AppModel m, ParamSection section) {
     final secMap = <String, dynamic>{};
     for (final spec in section.specs) {
@@ -811,6 +843,91 @@ abstract final class PresetLibrary {
       raw = _readSectionValue(secData, spec.key);
     }
     return raw;
+  }
+
+  /// 钩子（postApply）自解析键的预校验（RV22-APP-09）：钩子用
+  /// `(e as num)` / `as bool` 强转的元素与标量，坏值此前要写到一半
+  /// 才抛、靠回滚兜底；这里在写模型前整节拦截。只校验钩子实际消费
+  /// 的键与形态，未知键仍按既有口径忽略。
+  static void _validateHookData(
+      ParamSection section, Map<String, dynamic> secData) {
+    void numList(String key) {
+      final raw = secData[key];
+      if (raw == null) return;
+      if (raw is! List ||
+          raw.any((e) => e is! num || !e.toDouble().isFinite)) {
+        throw FormatException(
+            'preset hook value type mismatch: ${section.name}.$key');
+      }
+    }
+
+    void numValue(String key) {
+      final raw = secData[key];
+      if (raw == null) return;
+      if (raw is! num || !raw.toDouble().isFinite) {
+        throw FormatException(
+            'preset hook value type mismatch: ${section.name}.$key');
+      }
+    }
+
+    void boolValue(String key) {
+      final raw = secData[key];
+      if (raw != null && raw is! bool) {
+        throw FormatException(
+            'preset hook value type mismatch: ${section.name}.$key');
+      }
+    }
+
+    void stringValue(String key) {
+      final raw = secData[key];
+      if (raw != null && raw is! String) {
+        throw FormatException(
+            'preset hook value type mismatch: ${section.name}.$key');
+      }
+    }
+
+    switch (section.name) {
+      case 'eq':
+        numList('frequencies');
+        numList('gains');
+        numList('qs');
+      case 'stereo':
+        numList('bands');
+        boolValue('on');
+        boolValue('bandUsed');
+        numValue('mix');
+      case 'post':
+        numList('channelTrims');
+      case 'liveprog':
+      case 'liveprogmc':
+        numList('params');
+        boolValue('enabled');
+        stringValue('codeHash');
+      case 'reverb':
+        numValue('preset');
+        boolValue('enable');
+        for (final key in const [
+          'decay',
+          'damp',
+          'wet',
+          'dry',
+          'roomSize',
+          'stereoWidth',
+        ]) {
+          numValue(key);
+        }
+      case 'routing':
+        boolValue('pipelineInputEnabled');
+        boolValue('pipelineOutputEnabled');
+        boolValue('monitorMirroring');
+        stringValue('pipelineInputDevice');
+        stringValue('pipelineOutputDevice');
+        stringValue('vaioOutputEndpoint');
+        stringValue('apoTargetEndpoint');
+        stringValue('asioDriver');
+        numValue('asioBufSize');
+        numValue('asioOutPair');
+    }
   }
 
   /// 只校验、不写模型；类型不合法时抛出的异常由节级 catch 记账并跳过本节。

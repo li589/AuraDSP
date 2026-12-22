@@ -142,6 +142,7 @@ using vmcore::FnEngProcessGeometry;
 using vmcore::FnEngRequestGeometry;
 using vmcore::FnEngSetParam;
 using vmcore::FnEngVizRead;
+using vmcore::FnEngStreamBoundary;
 using vmcore::PumpCtx;
 
 // PCM tap（Client 形态）：处理后立体声 PCM（L/R 交织 float32）。
@@ -164,6 +165,7 @@ struct BridgeCtl {
     FnEngGetParam getParam = nullptr;
     FnEngVizRead vizRead = nullptr;
     FnEngPcmRead pcmRead = nullptr;
+    FnEngStreamBoundary streamBoundary = nullptr;  // ENG-03 可选导出
     void* engine = nullptr;
     std::wstring enginePath;      // 加载到的引擎 DLL（宽字节原样）
     // 驱动信息（status 用）
@@ -424,6 +426,7 @@ void DestroyEngine() {
     g_b.getParam = nullptr;
     g_b.vizRead = nullptr;
     g_b.pcmRead = nullptr;
+    g_b.streamBoundary = nullptr;
     g_b.destroy = nullptr;
     g_b.enginePath.clear();
     FreeEngineScratch();
@@ -533,6 +536,7 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
         g_b.getParam = nullptr;
         g_b.vizRead = nullptr;
         g_b.pcmRead = nullptr;
+        g_b.streamBoundary = nullptr;
         g_b.engIn = nullptr;    // 旧 scratch 故意不 free
         g_b.engOut = nullptr;
         g_b.scratchFrames = 0;
@@ -590,6 +594,10 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
         // 可选导出：旧引擎没有 PCM tap，缺失时 pcmRead 保持 nullptr，
         // ab_pcm_read 返回 0（调用方回落输入快照，绝不伪造 PCM）。
         g_b.pcmRead = (FnEngPcmRead)GetProcAddress(g_b.engMod, "auradsp_pcm_read");
+        // ENG-03 可选导出：旧引擎缺失时 streamBoundary 保持 nullptr，
+        // test_start 跳过流边界通知，不入下方必备门。
+        g_b.streamBoundary = (FnEngStreamBoundary)GetProcAddress(
+            g_b.engMod, "auradsp_stream_boundary");
         // [PATCHED-AuraDSP P-028 §7-2] 加载后强校验引擎 ABI（auradsp_abi 缺失也算不兼容）
         engAbiFn = (FnEngAbi)GetProcAddress(g_b.engMod, "auradsp_abi");
         engAbi = engAbiFn ? engAbiFn() : 0;
@@ -1045,6 +1053,9 @@ int asio_test_start(int kind, const float* pcm, int frames, int ch, int rate) {
     for (int i = 0; i < 7; ++i) g_b.tc.testPink[i] = 0;
     g_b.tc.sr = (long)g_b.sr;  // FillTestSignal 的音高/重采样基准取驱动采样率
     InterlockedExchange(&g_b.tc.testKind, (LONG)kind);
+    // ENG-03：测试源是新流，通知引擎清流级粘滞判定（旧引擎无符号
+    // 或无句柄时跳过降级）。
+    if (g_b.streamBoundary && g_b.engine) g_b.streamBoundary(g_b.engine);
     return 0;
 }
 

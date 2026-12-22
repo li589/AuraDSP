@@ -112,7 +112,7 @@ double component_latency_ms(auradsp_handle h, const char* comp) {
     }
     if (strcmp(comp, "comp") == 0) {
         if (!h->p.comp_enable.load(std::memory_order_relaxed)) return 0.0;
-        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const int lat_ch = h->pending_channels.load(std::memory_order_relaxed); /* [RV22 A-10] 与路径判读同 pending 口径 */
         const uint32_t cmask =
             (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
         if (c.mc_independent &&
@@ -169,7 +169,7 @@ double component_latency_ms(auradsp_handle h, const char* comp) {
         if (!h->p.tube_enable.load(std::memory_order_relaxed) ||
             !h->p.tube_oversample.load(std::memory_order_relaxed) ||
             h->p.tube_mix.load(std::memory_order_relaxed) <= 0.0f) return 0.0;
-        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const int lat_ch = h->pending_channels.load(std::memory_order_relaxed); /* [RV22 A-10] 与路径判读同 pending 口径 */
         const uint32_t tmask =
             (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
         if (lat_ch > 0 && lat_ch <= 8 &&
@@ -249,7 +249,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
     if (h->p.comp_enable.load(std::memory_order_relaxed)) {
         /* 离散 MC 的 comp_process_mc 只处理掩码命中的声道；掩码为 0
          * （或只含当前声道数之外的位）时整级直通，不产生 latency。 */
-        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const int lat_ch = h->pending_channels.load(std::memory_order_relaxed); /* [RV22 A-10] 与路径判读同 pending 口径 */
         const uint32_t cmask =
             (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
         const bool comp_selected =
@@ -332,7 +332,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         h->p.tube_enable.load(std::memory_order_relaxed) &&
         h->p.tube_oversample.load(std::memory_order_relaxed) &&
         h->p.tube_mix.load(std::memory_order_relaxed) > 0.0f) {
-        const int lat_ch = h->channel_count.load(std::memory_order_relaxed);
+        const int lat_ch = h->pending_channels.load(std::memory_order_relaxed); /* [RV22 A-10] 与路径判读同 pending 口径 */
         const uint32_t tmask =
             (uint32_t)h->p.tube_channels.load(std::memory_order_relaxed);
         if (lat_ch > 0 && lat_ch <= 8 &&
@@ -1023,9 +1023,13 @@ void apply_comp(auradsp_handle h) {
          * 立体声链（工作率）。 */
         const bool multichannel_comp =
             comp_runs_device_rate(h, binaural_fold);
-        const float table_fs = multichannel_comp
-            ? ((h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f)
-            : (float)h->jdsp.fs;
+        /* [ENG-02 双表 P-123] 两率集恒双建：工作率集 @jdsp.fs（立体声
+         * 链 ASRC 域）+ 设备率集 @sample_rate（离散 MC 直跑域），RT
+         * 按路由选集，粘滞翻转当块即对率，不再等 drain 重建。当前
+         * 消费集先提交（失败时先保可闻路径）。同率短路单提交+别名。 */
+        const float rate_fs[2] = {
+            (float)h->jdsp.fs,
+            (h->sample_rate > 0.0f) ? (float)h->sample_rate : 48000.0f};
         CompBandParams bands[7];
         for (int b = 0; b < 7; ++b) {
             bands[b].thresholdDb = h->p.comp_band_thr[b].load(std::memory_order_relaxed);
@@ -1039,24 +1043,50 @@ void apply_comp(auradsp_handle h) {
             bands[b].attackFac = 0.0f;
             bands[b].releaseFac = 0.0f;
         }
-        char forceRefresh = h->jdsp.compForceRefresh || !h->jdsp.compEnabled ||
-                            h->jdsp.compTableFs != table_fs;
-        const int commitResult = CompressorCommit(&h->jdsp, table_fs,
-                         h->p.comp_granularity.load(std::memory_order_relaxed),
-                         h->p.comp_tfresolution.load(std::memory_order_relaxed),
-                         h->p.comp_threshold.load(std::memory_order_relaxed),
-                         h->p.comp_ratio.load(std::memory_order_relaxed),
-                         h->p.comp_knee.load(std::memory_order_relaxed),
-                         h->p.comp_mix.load(std::memory_order_relaxed),
-                         h->p.comp_attack.load(std::memory_order_relaxed),
-                         h->p.comp_release.load(std::memory_order_relaxed),
-                         h->p.comp_sc_hpf.load(std::memory_order_relaxed),
-                         (unsigned char)h->p.comp_mb_enable.load(std::memory_order_relaxed), bands,
-                         forceRefresh, freqs, gains, 1, 1);
+        /* 标量参数先 hoist：双提交读同一代参数。 */
+        const int granularity = h->p.comp_granularity.load(std::memory_order_relaxed);
+        const int tfresolution = h->p.comp_tfresolution.load(std::memory_order_relaxed);
+        const float threshold = h->p.comp_threshold.load(std::memory_order_relaxed);
+        const float ratio = h->p.comp_ratio.load(std::memory_order_relaxed);
+        const float knee = h->p.comp_knee.load(std::memory_order_relaxed);
+        const float mix = h->p.comp_mix.load(std::memory_order_relaxed);
+        const float attack = h->p.comp_attack.load(std::memory_order_relaxed);
+        const float release = h->p.comp_release.load(std::memory_order_relaxed);
+        const float sc_hpf = h->p.comp_sc_hpf.load(std::memory_order_relaxed);
+        const unsigned char mb_enable =
+            (unsigned char)h->p.comp_mb_enable.load(std::memory_order_relaxed);
+        auto commit_set = [&](int rateIdx, float fs) {
+            const char force = h->jdsp.compForceRefresh ||
+                               !h->jdsp.compEnabled ||
+                               h->jdsp.compTableFs[rateIdx] != fs;
+            const int rc = CompressorCommit(
+                &h->jdsp, rateIdx, fs, granularity, tfresolution,
+                threshold, ratio, knee, mix, attack, release, sc_hpf,
+                mb_enable, bands, force, freqs, gains, 1, 1);
+            if (rc == 1) h->jdsp.compTableFs[rateIdx] = fs;
+            return rc;
+        };
+        int commitResult;
+#if AURA_COMP_DUAL_TABLE
+        if (rate_fs[0] == rate_fs[1]) {
+            commitResult = commit_set(0, rate_fs[0]);
+            if (commitResult == 1) {
+                CompressorAliasDeviceSet(&h->jdsp);
+                h->jdsp.compTableFs[1] = rate_fs[1];
+            }
+        } else {
+            const int cur = multichannel_comp ? 1 : 0;
+            commitResult = commit_set(cur, rate_fs[cur]);
+            if (commitResult == 1) commitResult = commit_set(1 - cur, rate_fs[1 - cur]);
+        }
+#else
+        /* 单表回滚：按当前消费率建表（旧行为），表率记两格同值。 */
+        commitResult = commit_set(0, rate_fs[multichannel_comp ? 1 : 0]);
+        if (commitResult == 1) h->jdsp.compTableFs[1] = h->jdsp.compTableFs[0];
+#endif
         if (commitResult == 1) {
             h->jdsp.compForceRefresh = 0;
             h->jdsp.compEnabled = 1;
-            h->jdsp.compTableFs = table_fs;
         } else {
             /* P-069：提交逐声道立即发布，失败时先前声道可能已换入新快照，
              * 后续声道仍为旧快照；保留刷新请求，绝不在失败时新启用压限器。 */
@@ -1074,9 +1104,11 @@ void drain_latch_reconfigure(auradsp_handle h) {
     if (h->latch_reconfig_req.load(std::memory_order_acquire) == 0) return;
     h->latch_reconfig_req.store(0, std::memory_order_release);
     if (!h->open.load(std::memory_order_acquire)) return;
-    /* 流级粘滞翻转：混响归属（vendor <-> MC FDN）与 comp 消费路径率都可能
-     * 改变——重取 vendor 混响启停、按新路径率重建 comp 表并重算延迟。
-     * 仅在控制安全入口执行（避免在 RT 内 malloc/重建表）。 */
+    /* [ENG-02/03 收口 2026-12-22] 粘滞翻转/流边界后 drain 只收敛
+     * reverb 归属与延迟：comp 双表预置（P-123）使表率翻转当块即对，
+     * 不再靠 drain 重建；流边界清粘滞由 auradsp_stream_boundary
+     * 请求位在 RT 块首消费（同几何切歌/切源恢复上混），几何变化
+     * 由拓扑重置兜底。reverb/延迟零窗口化明确不做（设计 §5）。 */
     apply_reverb(h);
     if (h->p.comp_enable.load(std::memory_order_relaxed)) apply_comp(h);
     compute_latency(h, &h->latency_ms);
@@ -1489,7 +1521,7 @@ static double mc_comp_selected_rms(const float* dst, int frames, int ch,
         selected++;
         for (int i = 0; i < frames; ++i) {
             const double v = dst[i * ch + c];
-            acc += v * v;
+            if (std::isfinite(v)) acc += v * v; /* [RV22 A-08] NaN 不毒化 AG */
         }
     }
     return selected > 0 ? sqrt(acc / ((double)selected * frames)) : 0.0;
@@ -1503,19 +1535,22 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
         const int mode = h->p.comp_mode.load(std::memory_order_relaxed);
         const uint32_t mask = (uint32_t)h->p.comp_channels.load(std::memory_order_relaxed);
         float* scratch = h->shelf_scratch;
-        const double rin = mc_comp_selected_rms(dst, frames, ch, mask);
+        /* [RV22 A-08] autogain 关时不全扫 rin。 */
+        const double rin = (h->jdsp.fxAutoGain[1] && mask != 0)
+                               ? mc_comp_selected_rms(dst, frames, ch, mask)
+                               : 0.0;
         if (mode == 0) {
             for (int c = 0; c < ch; ++c) {
                 if (mask & (1u << c)) {
                     for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
-                    CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
+                    CompressorProcessChannel(&h->jdsp, AURA_COMP_DEVICE_RATE_IDX, c, scratch, scratch, (size_t)frames, 1);
                     for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
                 }
             }
         } else {
             auto processMono = [&](int c) {
                 for (int i = 0; i < frames; ++i) scratch[i] = dst[i * ch + c];
-                CompressorProcessChannel(&h->jdsp, c, scratch, scratch, (size_t)frames, 1);
+                CompressorProcessChannel(&h->jdsp, AURA_COMP_DEVICE_RATE_IDX, c, scratch, scratch, (size_t)frames, 1);
                 for (int i = 0; i < frames; ++i) dst[i * ch + c] = scratch[i];
             };
             for (int p = 0; p < 4; ++p) {
@@ -1531,7 +1566,7 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
                         scratch[i] = dst[i * ch + p0];
                         right[i] = dst[i * ch + p0 + 1];
                     }
-                    CompressorProcessChannelPair(&h->jdsp, p0, p0 + 1,
+                    CompressorProcessChannelPair(&h->jdsp, AURA_COMP_DEVICE_RATE_IDX, p0, p0 + 1,
                                                  scratch, right, scratch, right,
                                                  (size_t)frames, 1);
                     for (int i = 0; i < frames; ++i) {
@@ -1550,6 +1585,10 @@ void comp_process_mc(auradsp_handle h, float* dst, int frames, int ch) {
          * 这里按选中声道的块 RMS 复刻同一自动增益状态机。 */
         float g = h->jdsp.fxOutGain[1];
         if (h->jdsp.fxAutoGain[1] && mask != 0) {
+            /* [RV22 A-08] 存量毒化自愈：非有限状态清零重学。 */
+            if (!std::isfinite(h->jdsp.fxAGIn[1])) h->jdsp.fxAGIn[1] = 0.0f;
+            if (!std::isfinite(h->jdsp.fxAGOut[1])) h->jdsp.fxAGOut[1] = 0.0f;
+            if (!std::isfinite(h->jdsp.fxAGComp[1])) h->jdsp.fxAGComp[1] = 1.0f;
             const double rout = mc_comp_selected_rms(dst, frames, ch, mask);
             h->jdsp.fxAGIn[1] =
                 (float)(h->jdsp.fxAGIn[1] + (rin - h->jdsp.fxAGIn[1]) * 0.05);
@@ -1655,8 +1694,9 @@ void lp_sync_sliders_rt(auradsp_handle h) {
  * Phase A 不逐声道实例化 DSP，而是在引擎外层做 M→2 下混 / 2→M 上混：
  *   下混：L = FL + k·C + k·SL[+k·BL]，R = FR + k·C + k·SR[+k·BR]
  *   LFE **直通**，完全不进 DSP（保护低频主干与超低音相位）
- *   上混：FL/FR 写处理后的 L/R；有源 C/环绕保留源信号，立体声源合成
+ *   上混：FL/FR 写处理后的 L/R；C/环绕一律由立体声对合成
  *         C=(L+R)*k、SL=L*k、SR=R*k、BL=(L-R)*0.5、BR=(R-L)*0.5
+ *         （RV22-ENG-04：源保留分支已删，理由见 mx_upmix 头注）
  *
  * 已知局限（ADR-003 已载明）：Phase A 下"立体声增强/Crossfeed"对 C/SL/SR
  * 的作用是间接的（经并入矩阵），UI 效果说明中如实标注。
@@ -1728,6 +1768,11 @@ bool mx_downmix(auradsp_handle h, const float* in, float* stereo,
         if (ly.sr >= 0) r += sp[ly.sr] * kMxSqrtHalf;
         if (ly.bl >= 0) l += sp[ly.bl] * kMxSqrtHalf;
         if (ly.br >= 0) r += sp[ly.br] * kMxSqrtHalf;
+        if (ly.bc >= 0) { /* [RV22 B-10] 6.1 BC 折入，与 channel_map 同口径 */
+            const float bc = sp[ly.bc] * kMxSqrtHalf;
+            l += bc;
+            r += bc;
+        }
 
         stereo[i * 2]     = l;
         stereo[i * 2 + 1] = r;
@@ -1754,10 +1799,17 @@ bool mx_has_true_multichannel(const float* in, int frames, int ch) {
 
 /* 2→M 上混：前置写处理后 L/R，中置取和，LFE 原样还原。
  * [L-9 2026-12-22 / BUG-S02 系数 Phase]
- * - 有源 C/SL/SR/BL/BR 直接保留源信号（纯 SL 回填≈1.0×，不再减半/串前）；
  * - 立体声上混：SL/SR 维持 0.7071×；7.1 后环绕取侧向差信号
  *   BL=(L-R)*0.5、BR=(R-L)*0.5，避免两对环绕完全相同（不做延迟/自适应
- *   去相关，属 Phase 1）；C=(L+R)*0.7071 保持居中恢复约 1.0×。 */
+ *   去相关，属 Phase 1）；C=(L+R)*0.7071 保持居中恢复约 1.0×。
+ * [RV22-ENG-04 2026-12-22] 删除「有源 C/SL/SR/BL/BR 保留源信号」分支：
+ * 生产唯一调用点（auradsp_engine.cpp 矩阵路径）在本函数之前已用同一
+ * mx_scratch、同一 1e-4 阈值做 mx_has_true_multichannel 粘滞判定——
+ * C/环绕任一活动（下标恒 >=2）必先翻转走离散链，源保留在生产恒不可达；
+ * 且其语义双计（纯 SL：下混已把 k×SL 折入 FL，上混再原量写回 SL，
+ * 总功率 1.5×），路由一旦放宽即变活。删除后 C/环绕恒由立体声对合成，
+ * 生产行为逐字节不变。LFE 直通保留：LFE 不折入下混、无双计，阈值下
+ * 的 LFE 仍经此原样还原。 */
 void mx_upmix(auradsp_handle h, float* out, const float* stereo,
                             int frames, int ch) {
     const float* keep = h->mx_scratch;
@@ -1812,11 +1864,7 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         dp[ly.fr] = r;
         if (ly.c >= 0) {
             const bool emit = !gated || fill[ly.c];
-            const bool src = (active & (1u << ly.c)) != 0;
-            const float c = src
-                                ? (std::isfinite(sp[ly.c]) ? sp[ly.c] : 0.0f)
-                                : (l + r) * kMxSqrtHalf;
-            dp[ly.c] = emit ? c : 0.0f;
+            dp[ly.c] = emit ? (l + r) * kMxSqrtHalf : 0.0f;
         }
         if (ly.lfe >= 0) {
             dp[ly.lfe] = std::isfinite(sp[ly.lfe]) ? sp[ly.lfe] : 0.0f;
@@ -1824,35 +1872,22 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         const float side = (l - r) * 0.5f;
         if (ly.sl >= 0) {
             const bool emit = !gated || fill[ly.sl];
-            const bool src = (active & (1u << ly.sl)) != 0;
-            const float v = src
-                                ? (std::isfinite(sp[ly.sl]) ? sp[ly.sl] : 0.0f)
-                                : l * kMxSqrtHalf;
-            dp[ly.sl] = emit ? v : 0.0f;
+            dp[ly.sl] = emit ? l * kMxSqrtHalf : 0.0f;
         }
         if (ly.sr >= 0) {
             const bool emit = !gated || fill[ly.sr];
-            const bool src = (active & (1u << ly.sr)) != 0;
-            const float v = src
-                                ? (std::isfinite(sp[ly.sr]) ? sp[ly.sr] : 0.0f)
-                                : r * kMxSqrtHalf;
-            dp[ly.sr] = emit ? v : 0.0f;
+            dp[ly.sr] = emit ? r * kMxSqrtHalf : 0.0f;
         }
         if (ly.bl >= 0) {
             const bool emit = !gated || fill[ly.bl];
-            const bool src = (active & (1u << ly.bl)) != 0;
-            const float v = src
-                                ? (std::isfinite(sp[ly.bl]) ? sp[ly.bl] : 0.0f)
-                                : side;
-            dp[ly.bl] = emit ? v : 0.0f;
+            dp[ly.bl] = emit ? side : 0.0f;
         }
         if (ly.br >= 0) {
             const bool emit = !gated || fill[ly.br];
-            const bool src = (active & (1u << ly.br)) != 0;
-            const float v = src
-                                ? (std::isfinite(sp[ly.br]) ? sp[ly.br] : 0.0f)
-                                : -side;
-            dp[ly.br] = emit ? v : 0.0f;
+            dp[ly.br] = emit ? -side : 0.0f;
+        }
+        if (ly.bc >= 0) { /* [RV22 B-10] BC 必写出，不留宿主缓冲残留 */
+            dp[ly.bc] = (l + r) * 0.5f * kMxSqrtHalf;
         }
     }
 }
@@ -1990,17 +2025,21 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
      * 联动模式直接进联动目标；独立增益模式下中置 = 0.7071*(gL*|L|+gR*|R|)，
      * 超门限时两路同乘一个补偿增益。只在本块确实回填中置时启用
      * （mx_center_will_refill），立体声内容走矩阵不因此多压。 */
+    /* [RV22 A-07] 单侧掩码时中置仍含未限幅侧，同样须检波：
+     * 任一前置入掩码即启用，未选侧按 g=1 计入上界（独立模式
+     * 只能压已选侧补偿，未选侧单独超限时压不动，属已知边界）。 */
     const bool center_follows =
-        upmix_follows && max_c == 2 && (mask & 3u) == 3u;
+        upmix_follows && max_c == 2 && (mask & 3u) != 0u;
 
     for (int i = 0; i < frames; ++i) {
         float step_targets[kMxMaxChannels];
+        for (int c = 0; c < kMxMaxChannels; ++c) step_targets[c] = 1.0f;
         float step_peaks[kMxMaxChannels] = {};
         float linked_target = 1.0f;
 
         // 第一遍：选定声道真峰检波 (4x ISP)
         for (int c = 0; c < max_c; ++c) {
-            if (!(mask & (1u << c))) continue;
+            if (!(mask & (1u << c)) && !(center_follows && c < 2)) continue;
             float s = io[i * ch + c];
             float s_next = (i + 1 < frames) ? io[(i + 1) * ch + c] : s;
             float p = auradsp::cubic_hermite_true_peak(
@@ -2013,9 +2052,11 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
             h->mc_limiter_prev[c][1] = s;
 
             float g = (p > threshold && p > 1e-9f) ? (threshold / p) : 1.0f;
-            step_targets[c] = g;
+            if (mask & (1u << c)) {
+                step_targets[c] = g;
+                if (g < linked_target) linked_target = g;
+            }
             step_peaks[c] = p;
-            if (g < linked_target) linked_target = g;
         }
 
         if (center_follows) {
@@ -2029,8 +2070,8 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                     (step_targets[0] * step_peaks[0] + step_targets[1] * step_peaks[1]);
                 if (after > threshold && after > 1e-9f) {
                     const float extra = threshold / after;
-                    step_targets[0] *= extra;
-                    step_targets[1] *= extra;
+                    if (mask & 1u) step_targets[0] *= extra;
+                    if (mask & 2u) step_targets[1] *= extra;
                 }
             }
         }

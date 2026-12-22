@@ -82,11 +82,9 @@ BRIDGES = [
     ("vaio", "auravaio_bridge.dll", "vaio_abi"),
     ("vb", "auravm_bridge.dll", "vb_abi"),
 ]
-engine_paths = [
-    EA.require_engine_lib(),
-    EA.require_engine_lib(),
-]
-eng_path = next((p for p in engine_paths if os.path.exists(p)), None)
+# RV22-TST-02: [A] 断言已先行，活体段缺失只能段内跳过，
+# 不得 require 整脚本 SKIP 吞掉已发生的 FAIL。
+eng_path = EA.resolve_engine_lib()
 if not eng_path:
     note_skip("[B] auradsp_engine.dll 不存在，活体层降级")
 else:
