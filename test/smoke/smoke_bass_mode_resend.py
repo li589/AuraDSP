@@ -29,7 +29,7 @@ if _EA_DIR not in sys.path:
 import engine_artifact as EA  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
+DLL = os.environ.get("AURADSP_DLL") or EA.require_engine_lib()
 
 FAIL = []
 
