@@ -52,6 +52,7 @@ import 'error_sink.dart';
 import 'io/resource_gate.dart';
 import 'param_schema.dart';
 import 'hrtf_profile.dart';
+import 'milkdrop_path_policy.dart';
 import 'path_memory.dart';
 import 'ports/null_ports.dart';
 import 'presets.dart';
@@ -467,10 +468,23 @@ class AppModel extends ChangeNotifier {
       next = next.copyWith(lyricsSource: edited.lyricsSource);
     }
     if (edited.milkdropPresetPath != before.milkdropPresetPath) {
-      next = next.copyWith(
-        milkdropPresetPath: edited.milkdropPresetPath,
-        clearMilkdropPresetPath: edited.milkdropPresetPath == null,
-      );
+      final requested = edited.milkdropPresetPath;
+      final allowed = requested == null ||
+          requested.isEmpty ||
+          MilkdropPathPolicy.isTrusted(
+            requested,
+            allowedFiles: PathMemory.milkdropFiles(),
+            allowedDirs: PathMemory.milkdropDirs(),
+          );
+      if (allowed) {
+        next = next.copyWith(
+          milkdropPresetPath: requested,
+          clearMilkdropPresetPath: requested == null || requested.isEmpty,
+        );
+      } else {
+        // 预设/参数注入的任意原生路径不生效；其他视觉字段仍应用。
+        dbgLog('visualizer: rejected untrusted MilkDrop preset path: $requested');
+      }
     }
     setVisualizerConfig(next);
   }
