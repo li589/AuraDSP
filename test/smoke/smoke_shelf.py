@@ -4,6 +4,8 @@
   1. 关闭时直通。
   2. +6dB@100Hz：50Hz RMS ×2（±5%），1kHz 不变（±3%）。
   3. set/get 回读对称；越界钳位。
+  4. 掩码契约（F-05/F-15）：离散 MC 按 shelf.channels 逐声道（0x01 只提升 FL）；
+     立体声/矩阵路径忽略掩码（既有口径，UI 有提示）。
 """
 import ctypes
 import math
@@ -128,6 +130,85 @@ r1k = run_sine(1000.0)
 check('1kHz untouched (+-3%)', abs(r1k - expect) / expect < 0.03, 'rms=%.5f' % r1k)
 
 dll.auradsp_destroy(h)
+
+
+# 3. 掩码契约（F-05/F-15）
+def run_mc_shelf(mask):
+    hh = dll.auradsp_create(SR, BLOCK)
+    assert hh, 'create failed'
+
+    def si(pid, v):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(i32(v)), 4)
+
+    def sf(pid, v):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(f32(v)), 4)
+
+    si('channels.count', 6)
+    si('channels.mode', 1)
+    si('shelf.enable', 1)
+    sf('shelf.freq', 100.0)
+    sf('shelf.gain', 12.0)
+    si('shelf.channels', mask)
+    n0 = 0
+    acc = [0.0] * 6
+    for b in range(28):
+        buf = (ctypes.c_float * (BLOCK * 6))()
+        out = (ctypes.c_float * (BLOCK * 6))()
+        for i in range(BLOCK):
+            # FL=25Hz（搁架提升），FR=1kHz（测量窗 2048 样本≈42.67 周期，RMS 稳定）
+            buf[i * 6 + 0] = 0.2 * math.sin(2 * math.pi * 25.0 * (n0 + i) / SR)
+            buf[i * 6 + 1] = 0.2 * math.sin(2 * math.pi * 1000.0 * (n0 + i) / SR)
+            for c in range(2, 6):
+                buf[i * 6 + c] = 0.0
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        n0 += BLOCK
+        if b >= 24:
+            for c in range(6):
+                acc[c] += math.sqrt(
+                    sum(out[i * 6 + c] ** 2 for i in range(BLOCK)) / BLOCK)
+    dll.auradsp_destroy(hh)
+    return [a / 4.0 for a in acc]
+
+
+mc_fl = run_mc_shelf(0x01)
+check('MC shelf mask 0x01: FL lifted, FR untouched',
+      mc_fl[0] > expect * 1.8 and abs(mc_fl[1] - expect) / expect < 0.03,
+      'FL=%.4f FR=%.4f' % (mc_fl[0], mc_fl[1]))
+
+# 立体声路径忽略掩码（F-05 既有口径，UI 有提示；此处钉住现状防无意变更）
+hs = dll.auradsp_create(SR, BLOCK)
+assert hs, 'create failed'
+
+
+def s_set_i(pid, v):
+    return dll.auradsp_set_param(hs, pid.encode(), ctypes.byref(i32(v)), 4)
+
+
+def s_set_f(pid, v):
+    return dll.auradsp_set_param(hs, pid.encode(), ctypes.byref(f32(v)), 4)
+
+
+s_set_i('shelf.enable', 1)
+s_set_f('shelf.freq', 100.0)
+s_set_f('shelf.gain', 12.0)
+s_set_i('shelf.channels', 0)
+n0 = 0
+rms = 0.0
+for b in range(28):
+    buf = (ctypes.c_float * (BLOCK * 2))()
+    out = (ctypes.c_float * (BLOCK * 2))()
+    for i in range(BLOCK):
+        s = 0.2 * math.sin(2 * math.pi * 25.0 * (n0 + i) / SR)
+        buf[i * 2] = s
+        buf[i * 2 + 1] = s
+    dll.auradsp_process(hs, buf, out, BLOCK)
+    n0 += BLOCK
+    if b >= 24:
+        rms += math.sqrt(sum(out[i * 2] ** 2 for i in range(BLOCK)) / BLOCK)
+rms /= 4.0
+check('stereo path ignores shelf.channels mask (documented F-05 contract)',
+      rms > expect * 1.8, 'rms=%.4f' % rms)
+dll.auradsp_destroy(hs)
 
 print()
 if FAIL:
