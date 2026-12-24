@@ -72,7 +72,7 @@ String serializeAsioParamPayload(
   final ids = mirror.keys.toList()..sort();
   for (final id in ids) {
     final e = mirror[id]!;
-    // P2：50 个 band 键改用单条 comp.bandpack 紧凑通道；APO/UI 仍走标准
+    // P2：56 个 band 键改用单条 comp.bandpack 紧凑通道；APO/UI 仍走标准
     // 参数。MB 关闭时连 pack 一起省略，避免把图/会话尾部挤出 cap。
     if (id.startsWith('comp.band') || id == 'comp.bandpack') {
       continue;
