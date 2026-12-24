@@ -13,6 +13,10 @@ void filter_recalc(auradsp_handle h) {
     if (q < 0.3) q = 0.3; if (q > 10.0) q = 10.0;
     /* [PATCHED-AuraDSP P-029] 自研链在 ASRC 之外、处理设备率样本，系数须用 h->sample_rate（旧用工作率 jdsp.fs，96k 下 2 倍错位） */
     const double fs = h->sample_rate > 0.0 ? h->sample_rate : 48000.0;
+    /* [PATCHED-AuraDSP P-125] RV18-F-08：截止频率按采样率钳到 ≤0.49·fs
+     * （旧实现只钳 w0 到 0.99π，32k 下用户设 20kHz 被静默搬移到约 15.8kHz）。 */
+    const double fmax = fs * 0.49;
+    if (f0 > fmax) f0 = fmax;
     double w0 = 2.0 * 3.14159265358979 * f0 / fs;
     if (w0 > 3.14159265358979 * 0.99) w0 = 3.14159265358979 * 0.99;
     const double cw = cos(w0), sw = sin(w0);

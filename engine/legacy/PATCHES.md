@@ -2552,3 +2552,10 @@ legacy Enable/SetParam/SetGain 双提交、RT 立体声读工作集/MC 读设备
 HRIR 卷积拆不回绕+回绕两段去逐 tap while）。非 legacy 条目，按门禁
 G2 仍在本册登记编号。行为逐值不变（求和顺序与系数同式），仅去 RT
 热路径重复除法/超越函数与回绕分支。
+
+## P-125 采样率相关兜底（2026-12-24，RV18-F-08）
+
+**位置**：`dsp/dsp_shelf.cpp` shelf_recalc（采样率未就绪回落 48k、w0 钳
+0.99π，与 filter_recalc 同兜底）；`dsp/dsp_filter.cpp` filter_recalc
+（截止频率按采样率钳到 ≤0.49·fs，低采样率不再静默搬移）。非 legacy
+条目，按门禁 G2 在本册登记编号。48k/96k 下行为不变。
