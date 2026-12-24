@@ -17,6 +17,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -26,10 +27,21 @@ import '../platform/port/windows_system.dart';
 import 'debug_log.dart';
 
 final class ApoFileTransitResult {
-  const ApoFileTransitResult({this.path, this.errorMessage});
+  const ApoFileTransitResult({
+    this.path,
+    this.errorMessage,
+    this.rootPrepared = false,
+    this.sourceSize,
+    this.sourceModifiedUs,
+    this.sourceChangedUs,
+  });
 
   final String? path;
   final String? errorMessage;
+  final bool rootPrepared;
+  final int? sourceSize;
+  final int? sourceModifiedUs;
+  final int? sourceChangedUs;
 }
 
 final class ApoPluginTransitResult {
@@ -268,24 +280,29 @@ abstract final class ApoTransit {
   /// 调用触 F9/F10 平台隔离门，收回平台层。本类运行于音频隔
   /// 离体、无 AppModel 装配，经端口工厂 createWindowsSystemPort
   /// 取实现，与隔离体直调 createAudioOut 工厂同例。）每进程只做一次。
-  static bool _ensureRoot(String? rootOverride) {
+  static bool _ensureRoot(
+    String? rootOverride, {
+    bool rootPrepared = false,
+    bool log = true,
+  }) {
     if (rootOverride == null && _rootReady) return true;
     try {
       final target = rootOverride ?? root;
       final d = Directory(target);
-      if (!d.existsSync()) d.createSync(recursive: true);
-      if (rootOverride == null) {
+      final existed = d.existsSync();
+      if (!existed) d.createSync(recursive: true);
+      if (rootOverride == null && (!rootPrepared || !existed)) {
         if (!createWindowsSystemPort().grantDirReadToLocalService(target)) {
-          dbgLog('apo transit: LocalService read grant failed: $target');
+          if (log) dbgLog('apo transit: LocalService read grant failed: $target');
           return false;
         }
-        _rootReady = true;
       }
+      if (rootOverride == null) _rootReady = true;
       // Isolated tests use rootOverride and must never grant a real ACL.
       return true;
     } catch (e) {
       if (rootOverride == null) _rootReady = false;
-      dbgLog('apo transit: root prepare failed: $e');
+      if (log) dbgLog('apo transit: root prepare failed: $e');
       return false;
     }
   }
@@ -409,7 +426,11 @@ abstract final class ApoTransit {
     });
   }
 
-  static void _atomicWriteFileSync(File temp, File destination) {
+  static void _atomicWriteFileSync(
+    File temp,
+    File destination, {
+    bool log = true,
+  }) {
     try {
       final key = _publicationKey(destination.path);
       if (_publicationTails.containsKey(key)) {
@@ -428,22 +449,22 @@ abstract final class ApoTransit {
             .convert(destination.readAsBytesSync())
             .toString();
         if (existingHash == expectedHash) {
-          _deleteTempFileSync(temp);
+          _deleteTempFileSync(temp, log: log);
           return;
         }
       }
       temp.renameSync(destination.path);
     } catch (e) {
-      _deleteTempFileSync(temp);
+      _deleteTempFileSync(temp, log: log);
       rethrow;
     }
   }
 
-  static void _deleteTempFileSync(File temp) {
+  static void _deleteTempFileSync(File temp, {bool log = true}) {
     try {
       if (temp.existsSync()) temp.deleteSync();
     } catch (e) {
-      dbgLog('apo transit: temp cleanup failed for ${temp.path}: $e');
+      if (log) dbgLog('apo transit: temp cleanup failed for ${temp.path}: $e');
     }
   }
 
@@ -725,50 +746,108 @@ abstract final class ApoTransit {
     String? rootOverride,
     int maxBytes = maxFileEffectBytes,
   }) {
+    return _transitFileEffectImpl(
+      source,
+      rootOverride: rootOverride,
+      maxBytes: maxBytes,
+    );
+  }
+
+  /// 音频 isolate 控制路径专用：把整个文件效果中转（stat/有界读/哈希/
+  /// 落盘/复验）放到一次性 worker isolate 执行，事件循环全程让给音频泵。
+  /// [rootPrepared] 为真表示调用方已确认生产中转根与 ACL 就绪，worker
+  /// 跳过 icacls 授予；结果里的 [ApoFileTransitResult.rootPrepared] 回传
+  /// 本次是否已确认根就绪，供调用方缓存。
+  static Future<ApoFileTransitResult> transitFileEffectOffThread(
+    String source, {
+    String? rootOverride,
+    int maxBytes = maxFileEffectBytes,
+    bool rootPrepared = false,
+    String? cachedEffective,
+    int? cachedSize,
+    int? cachedModifiedUs,
+    int? cachedChangedUs,
+  }) async {
+    final args = <String, Object?>{
+      'source': source,
+      'rootOverride': rootOverride,
+      'maxBytes': maxBytes,
+      'rootPrepared': rootPrepared,
+      'cachedEffective': cachedEffective,
+      'cachedSize': cachedSize,
+      'cachedModifiedUs': cachedModifiedUs,
+      'cachedChangedUs': cachedChangedUs,
+    };
+    final result = await Isolate.run(() => _transitFileEffectWorker(args));
+    return ApoFileTransitResult(
+      path: result['path'] as String?,
+      errorMessage: result['errorMessage'] as String?,
+      rootPrepared: result['rootPrepared'] as bool? ?? false,
+      sourceSize: result['sourceSize'] as int?,
+      sourceModifiedUs: result['sourceModifiedUs'] as int?,
+      sourceChangedUs: result['sourceChangedUs'] as int?,
+    );
+  }
+
+  static ApoFileTransitResult _transitFileEffectImpl(
+    String source, {
+    String? rootOverride,
+    int maxBytes = maxFileEffectBytes,
+    bool rootPrepared = false,
+    bool log = true,
+  }) {
+    void logLine(String message) {
+      if (log) dbgLog(message);
+    }
+
+    var rootReady = false;
     try {
       if (source.isEmpty) return ApoFileTransitResult(path: source);
-      if (!_ensureRoot(rootOverride)) {
+      if (!_ensureRoot(rootOverride, rootPrepared: rootPrepared, log: log)) {
         return const ApoFileTransitResult(
           errorMessage: 'transit root creation/LocalService ACL grant failed',
         );
       }
+      rootReady = rootOverride == null && _rootReady;
       if (_isVerifiedInRootSource(
         source,
         rootOverride: rootOverride,
         maxBytes: maxBytes,
       )) {
-        return ApoFileTransitResult(path: source);
+        return ApoFileTransitResult(path: source, rootPrepared: rootReady);
       }
       final resolved = _resolveSourceFile(source);
       if (resolved == null) {
-        dbgLog('apo transit: source is not a regular file: $source');
-        return const ApoFileTransitResult(
+        logLine('apo transit: source is not a regular file: $source');
+        return ApoFileTransitResult(
           errorMessage: 'source is not a regular file',
+          rootPrepared: rootReady,
         );
       }
       final ext = _safeEffectExtension(source).isNotEmpty
           ? _safeEffectExtension(source)
           : _safeEffectExtension(resolved);
       if (ext.isEmpty) {
-        dbgLog('apo transit: unsupported file extension: $source');
-        return const ApoFileTransitResult(
+        logLine('apo transit: unsupported file extension: $source');
+        return ApoFileTransitResult(
           errorMessage: 'unsupported file extension '
               '(expected .irs/.wav/.flac/.vdc)',
+          rootPrepared: rootReady,
         );
       }
       final size = File(resolved).statSync().size;
       if (size > maxBytes) {
-        dbgLog(
-          'apo transit: source too large ($size > $maxBytes): $source',
-        );
+        logLine('apo transit: source too large ($size > $maxBytes): $source');
         return ApoFileTransitResult(
           errorMessage: 'source file too large ($size > $maxBytes bytes)',
+          rootPrepared: rootReady,
         );
       }
       final bytes = _readBoundedSync(resolved, maxBytes);
       if (bytes == null) {
-        return const ApoFileTransitResult(
+        return ApoFileTransitResult(
           errorMessage: 'source file grew past the size limit while reading',
+          rootPrepared: rootReady,
         );
       }
       final hash = sha256.convert(bytes).toString();
@@ -777,9 +856,10 @@ abstract final class ApoTransit {
           '${Platform.pathSeparator}$hash$ext';
       final rootPath = rootOverride ?? root;
       if (!_isUnderRoot(rootPath, dest)) {
-        dbgLog('apo transit: refused destination outside root: $dest');
-        return const ApoFileTransitResult(
+        logLine('apo transit: refused destination outside root: $dest');
+        return ApoFileTransitResult(
           errorMessage: 'transit destination escapes root',
+          rootPrepared: rootReady,
         );
       }
       if (_copiedMtimeUs.containsKey(dest) &&
@@ -788,24 +868,25 @@ abstract final class ApoTransit {
             rootOverride: rootOverride,
             expectedSize: bytes.length,
           )) {
-        return ApoFileTransitResult(path: dest);
+        return ApoFileTransitResult(path: dest, rootPrepared: rootReady);
       }
       final df = File(dest);
       final temp = File(_uniqueSiblingPath(dest));
       try {
         temp.writeAsBytesSync(bytes, flush: true);
-        _atomicWriteFileSync(temp, df);
+        _atomicWriteFileSync(temp, df, log: log);
       } catch (e, st) {
-        _deleteTempFileSync(temp);
+        _deleteTempFileSync(temp, log: log);
         Error.throwWithStackTrace(e, st);
       }
       _recordCopied(dest);
-      dbgLog('apo transit: copied $source -> $dest (${bytes.length} B)');
-      return ApoFileTransitResult(path: dest);
+      logLine('apo transit: copied $source -> $dest (${bytes.length} B)');
+      return ApoFileTransitResult(path: dest, rootPrepared: rootReady);
     } catch (e) {
-      dbgLog('apo transit: copy failed for $source: $e');
+      logLine('apo transit: copy failed for $source: $e');
       return ApoFileTransitResult(
         errorMessage: 'source read/transit copy failed: $e',
+        rootPrepared: rootReady,
       );
     }
   }
@@ -824,6 +905,7 @@ abstract final class ApoTransit {
     Duration minAge = const Duration(days: 7),
     String? rootOverride,
     DateTime? nowOverride,
+    bool log = true,
   }) {
     final dir = Directory(rootOverride ?? root);
     List<FileSystemEntity> entries;
@@ -833,7 +915,7 @@ abstract final class ApoTransit {
     } catch (e) {
       // An unguarded listing failure would abort the whole pass
       // and surface only as a generic isolate trace.
-      dbgLog('apo transit GC: cannot list ${dir.path}: $e');
+      if (log) dbgLog('apo transit GC: cannot list ${dir.path}: $e');
       return 0;
     }
     final now = nowOverride ?? DateTime.now();
@@ -851,14 +933,143 @@ abstract final class ApoTransit {
         }
         removed++;
         _copiedMtimeUs.remove(e.path);
-        dbgLog('apo transit: orphan removed ${e.path}');
+        if (log) dbgLog('apo transit: orphan removed ${e.path}');
       } catch (err) {
-        dbgLog('apo transit: orphan collect failed for ${e.path}: $err');
+        if (log) dbgLog('apo transit: orphan collect failed for ${e.path}: $err');
       }
     }
-    if (removed > 0) {
+    if (removed > 0 && log) {
       dbgLog('apo transit: orphan collect removed $removed entries');
     }
     return removed;
   }
+
+  /// 音频 isolate 控制路径专用：孤儿回收的目录枚举/stat/删除全部放到
+  /// 一次性 worker isolate；完成后清本 isolate 的 mtime 账本（副本可能
+  /// 已被删，后续校验必须重新 stat/哈希）。
+  static Future<int> collectOrphansOffThread(
+    Set<String> referenced, {
+    Duration minAge = const Duration(days: 7),
+    String? rootOverride,
+    DateTime? nowOverride,
+  }) async {
+    final args = <String, Object?>{
+      'referenced': referenced.toList(growable: false),
+      'minAgeMs': minAge.inMilliseconds,
+      'rootOverride': rootOverride,
+      'nowUs': nowOverride?.microsecondsSinceEpoch,
+    };
+    try {
+      return await Isolate.run(() => _collectOrphansWorker(args));
+    } finally {
+      _copiedMtimeUs.clear();
+    }
+  }
+}
+
+Map<String, Object?> _transitFileEffectWorker(Map<String, Object?> args) {
+  final source = args['source'] as String;
+  final rootOverride = args['rootOverride'] as String?;
+  final maxBytes = args['maxBytes'] as int;
+  var rootPrepared = args['rootPrepared'] as bool? ?? false;
+  if (source.isEmpty) {
+    return {
+      'path': source,
+      'errorMessage': null,
+      'rootPrepared': rootPrepared,
+    };
+  }
+  if (!ApoTransit._ensureRoot(
+    rootOverride,
+    rootPrepared: rootPrepared,
+    log: false,
+  )) {
+    return {
+      'path': null,
+      'errorMessage': 'transit root creation/LocalService ACL grant failed',
+      'rootPrepared': false,
+    };
+  }
+  rootPrepared =
+      rootPrepared || (rootOverride == null && ApoTransit._rootReady);
+  final cachedEffective = args['cachedEffective'] as String?;
+  final cachedSize = args['cachedSize'] as int?;
+  final cachedModifiedUs = args['cachedModifiedUs'] as int?;
+  final cachedChangedUs = args['cachedChangedUs'] as int?;
+  if (cachedEffective != null &&
+      cachedEffective.isNotEmpty &&
+      cachedSize != null &&
+      cachedModifiedUs != null &&
+      cachedChangedUs != null) {
+    final stamp = ApoTransit.sourceStamp(source);
+    if (stamp != null &&
+        stamp.size == cachedSize &&
+        stamp.modifiedUs == cachedModifiedUs &&
+        stamp.changedUs == cachedChangedUs &&
+        stamp.size <= maxBytes &&
+        ApoTransit.verifyTransitCopy(
+          cachedEffective,
+          rootOverride: rootOverride,
+          expectedSize: stamp.size,
+        )) {
+      return {
+        'path': cachedEffective,
+        'errorMessage': null,
+        'rootPrepared': rootPrepared,
+        'sourceSize': stamp.size,
+        'sourceModifiedUs': stamp.modifiedUs,
+        'sourceChangedUs': stamp.changedUs,
+      };
+    }
+  }
+  var before = ApoTransit.sourceStamp(source);
+  for (var attempt = 0; attempt < 2; attempt++) {
+    final result = ApoTransit._transitFileEffectImpl(
+      source,
+      rootOverride: rootOverride,
+      maxBytes: maxBytes,
+      rootPrepared: rootPrepared,
+      log: false,
+    );
+    rootPrepared = rootPrepared || result.rootPrepared;
+    final after = ApoTransit.sourceStamp(source);
+    if (result.path == null) {
+      return {
+        'path': null,
+        'errorMessage': result.errorMessage,
+        'rootPrepared': rootPrepared,
+      };
+    }
+    if (before != null && after != null && before == after) {
+      return {
+        'path': result.path,
+        'errorMessage': null,
+        'rootPrepared': rootPrepared,
+        'sourceSize': after.size,
+        'sourceModifiedUs': after.modifiedUs,
+        'sourceChangedUs': after.changedUs,
+      };
+    }
+    before = after;
+  }
+  return {
+    'path': null,
+    'errorMessage': 'source changed during transit',
+    'rootPrepared': rootPrepared,
+  };
+}
+
+int _collectOrphansWorker(Map<String, Object?> args) {
+  final referenced = (args['referenced'] as List).cast<String>().toSet();
+  final minAge = Duration(milliseconds: args['minAgeMs'] as int);
+  final rootOverride = args['rootOverride'] as String?;
+  final nowUs = args['nowUs'] as int?;
+  return ApoTransit.collectOrphans(
+    referenced,
+    minAge: minAge,
+    rootOverride: rootOverride,
+    nowOverride:
+        nowUs == null ? null : DateTime.fromMicrosecondsSinceEpoch(nowUs),
+    log: false,
+  );
 }

@@ -505,7 +505,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       ...apoPublisher.referencedTransitPaths,
       ...apoPluginPublisher.currentTransitPaths,
     };
-    ApoTransit.collectOrphans(referenced);
+    unawaited(
+      ApoTransit.collectOrphansOffThread(referenced).then((removed) {
+        if (removed > 0) {
+          dbgLog('apo transit GC: removed $removed entries');
+        }
+      }).catchError((Object e) {
+        dbgLog('apo transit GC: worker failed: $e');
+      }),
+    );
   }
 
   // P1 桥治理：注册表 + 惰性加载 + 当前后端（vm/asio/vaio）。
