@@ -8,6 +8,13 @@
  *
  * 约定：新增 stage 只能在此登记一次；所有列表（UI 顺序、链组、电平表、
  * 全链路延迟、探针支持集）均由本表派生，禁止再建镜像。
+ *
+ * F-13 例外清单（非链页 stage 的语义 id，刻意不登记为链页行）：
+ *   - `shelf`：bass_shaping 卡的子模块（低频搁架），经 kLatencyProbeAliases
+ *     与 isSectionEnabled('shelf') 引用，链页不新增 shelf 行（WP4 定案）；
+ *   - `bass_shaping`：合并卡语义 id（shelf + bassmono 的别名）；
+ *   - `deesser` 已独立为链页 stage（2026-12-18），不在例外内。
+ * 工具侧（ui_case_gen 的 CARD_CATEGORY）已登记 shelf。
  */
 
 /// 单个处理阶段的静态契约。

@@ -1204,7 +1204,8 @@ bool mx_center_will_refill(auradsp_handle h, const float* keep, int frames, int 
 void front_state_reset_rt(auradsp_handle h);  /* RV18-ENG-09：process_impl 块首统一消费 */
 /* [upmix_follows]：本链输出随后会被 mx_upmix 上混（矩阵路径传
  * mx_center_will_refill 的结果），链尾限幅器据此把中置真峰算进检波。 */
-void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
+/* F-14：src 为就地处理的工作区（in-out，调用方传可写 scratch）。 */
+void process_stereo_chain(auradsp_handle h, float* src, float* dst,
                           int frames, bool skip_spatial = false,
                           bool upmix_follows = false);
 char* read_text_file(auradsp_handle h, const char* path, long max_bytes, auradsp_status* st);

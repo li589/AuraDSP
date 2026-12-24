@@ -2188,7 +2188,7 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
 }
 
 
-void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
+void process_stereo_chain(auradsp_handle h, float* src, float* dst,
                           int frames, bool skip_spatial, bool upmix_follows);
 
 
@@ -2477,9 +2477,12 @@ static inline void sample_stage_peak(auradsp_handle h, int stage_idx, const floa
  * 抽成独立函数是为了让多声道路径复用同一条链：多声道场景先把 M 声道下混成
  * src，再走这条链得到 dst，最后上混回 M —— 保证"多声道 = 立体声 + 矩阵"
  * 这一不变式，不会出现两套效果逻辑各自漂移。
- * src 为只读输入，dst 为就地处理的工作区与输出。
+ * F-14：src 是**就地处理的工作区（in-out）**——前置级（filter/deesser/gate/
+ * bassmono/basspsycho/shelf/dyneq/插件 Stage0/1）直接改写它；调用方必须传
+ * 可写 scratch（当前三处调用均传 mx_stereo / shelf_scratch）。dst 为输出。
+ * 旧签名写 const float* 再 const_cast 写回，自述契约与实现相反。
  */
-void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
+void process_stereo_chain(auradsp_handle h, float* src, float* dst,
                                  int frames, bool skip_spatial, bool upmix_follows) {
     front_state_reset_rt(h);
     /* ENG-09: publish pending slider values into the VM registers
@@ -2498,17 +2501,17 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
      * 滤波器前移到链头：HP 先去隆隆声，避免次声误开噪声门；LP/BP 按需。
      * 齿音消除独立后紧跟滤波器（只处理高频，低频不动）。 */
     if (h->p.filter_enable.load(std::memory_order_relaxed)) {
-        filter_process(h, const_cast<float*>(src), frames);
+        filter_process(h, src, frames);
     }
     sample_stage_peak(h, 15, src, frames);   /* Stage 15: Filter output */
     if (h->p.deesser_enable.load(std::memory_order_relaxed)) {
-        deesser_process(h, const_cast<float*>(src), frames);
+        deesser_process(h, src, frames);
     }
     sample_stage_peak(h, 21, src, frames);   /* Stage 21: Deesser output */
     /* 噪声门：前置整形段最后一道（input 增益之后、bassmono 之前）——
      * 先降噪再单声道化，避免低频打架放大被门控的噪声。 */
     if (h->p.gate_enable.load(std::memory_order_relaxed)) {
-        gate_process(h, const_cast<float*>(src), frames);
+        gate_process(h, src, frames);
     }
     sample_stage_peak(h, 13, src, frames);   /* Stage 13: Gate stage output */
 
@@ -2516,7 +2519,7 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
      * 单声道化后再做后续处理，否则低频相位差会被后级放大。
      * 随 shelf precedent 就地改 src（调用方传的本就是可写 scratch）。 */
     if (h->p.bassmono_enable.load(std::memory_order_relaxed)) {
-        bassmono_process(h, const_cast<float*>(src), frames);
+        bassmono_process(h, src, frames);
     }
     sample_stage_peak(h, 16, src, frames);   /* Stage 16: BassMono output */
 
@@ -2524,25 +2527,25 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
      * 清零自身状态并直通（重开首 21 样本是 ramp，不是旧音频）；bass.enable
      * 关闭→重开时由 kResetFrontPsycho 再清一次干声环/过采样器。 */
     if (h->p.bass_enable.load(std::memory_order_relaxed)) {
-        basspsycho_process(h, const_cast<float*>(src), frames);
+        basspsycho_process(h, src, frames);
     }
     /* Stage 0: Pre-DSP（链头，最前置） */
-    auradsp::plugin_chain_process(h, 0, const_cast<float*>(src), (uint32_t)frames);
+    auradsp::plugin_chain_process(h, 0, src, (uint32_t)frames);
 
     /* M5-b：低频搁架在 vendor 链前（就地改 src）。
      * 2026-12-18：gain==0 不再跳过，保持 IIR 状态与输入同步。 */
     if (h->p.shelf_enable.load(std::memory_order_relaxed)) {
-        shelf_process(h, const_cast<float*>(src), frames);
+        shelf_process(h, src, frames);
     }
 
     /* 全参数动态EQ：shelf 之后、vendor 之前（pre-vendor 音色修整成组）。 */
     if (h->p.dyneq_enable.load(std::memory_order_relaxed)) {
-        dyneq_process(h, const_cast<float*>(src), frames);
+        dyneq_process(h, src, frames);
     }
     sample_stage_peak(h, 14, src, frames);   /* Stage 14: Dynamic EQ output */
 
     /* Stage 1: Pre-Vendor（主效果前） */
-    auradsp::plugin_chain_process(h, 1, const_cast<float*>(src), (uint32_t)frames);
+    auradsp::plugin_chain_process(h, 1, src, (uint32_t)frames);
 
     /* [EQ tap] EQ 输入 = vendor 链入口。EQ 在库的单体链内部，拆不出后级，
      * 只能取前级；此处已过 pre-DSP / 前置插件 / 低架，尚未进 EQ。 */
@@ -2565,7 +2568,7 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
         gates.arbmag = -1;
         gates.limiter = 0;
         JamesDSPProcessMultiplexedStageSet(
-            &h->jdsp, const_cast<float*>(src), dst, (size_t)frames,
+            &h->jdsp, src, dst, (size_t)frames,
             "tube,comp,bass,eq,arbmag,convolver,ddc,reverb,stereo,crossfeed,liveprog,output",
             1, &gates);
     }
