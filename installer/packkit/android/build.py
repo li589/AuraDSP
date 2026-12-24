@@ -1,87 +1,62 @@
-"""Android 构建：Flutter APK/AAB + KSU 模块。
+"""Android 构建兼容薄壳：实现已迁入 `installer.build.android.build`。
 
-`--build` 的固定顺序：
-
-  1. `flutter build apk --release --split-per-abi`
-  2. `flutter build apk --release`（universal）
-  3. `flutter build appbundle --release`
-  4. `core/android/ksu_module/build_module.py`（有 HAL 效果库时）
-
-三条 Flutter 命令都带 `--no-tree-shake-icons`（仓库硬性要求：动态
-IconData 会被摇树裁成空白）与 `--target-platform android-arm,android-arm64`
-（发行只覆盖两个 ABI；x86_64 仅用于模拟器，不进入 split 包）。
-
-KSU 模块是可选件：`ksu=auto` 时 HAL `.so` 缺失只告警跳过；`require`
-时缺失即失败；`skip` 时完全不碰。
+保留原签名与 patch 点（`flutter_exe`、`subprocess.run`、`artifacts`、
+`paths`），`packkit` 的 `--build` 与 release_plan 继续通过这里调用。
 """
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from .. import paths
-from ..common import die, log, warn
-from . import artifacts
+_INSTALLER_DIR = Path(__file__).resolve().parents[2]
+_ROOT_DIR = Path(__file__).resolve().parents[3]
+for _p in (str(_INSTALLER_DIR), str(_ROOT_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
-FLUTTER_TARGETS = "android-arm,android-arm64"
+from installer.build.android import build as _impl  # noqa: E402
+
+from .. import paths  # noqa: E402
+from ..common import die, log, warn  # noqa: E402
+from . import artifacts  # noqa: E402
+
+FLUTTER_TARGETS = _impl.FLUTTER_TARGETS
 
 
 def flutter_exe() -> str | None:
-    for name in ("flutter", "flutter.bat", "flutter.exe"):
-        found = shutil.which(name)
-        if found:
-            return found
-    return None
-
-
-def _run(cmd: list[str], cwd: Path, what: str,
-         env: dict[str, str] | None = None) -> None:
-    log(f"{what}: {' '.join(cmd)}")
-    run_kwargs = {"env": env} if env is not None else {}
-    r = subprocess.run(cmd, cwd=str(cwd), **run_kwargs)
-    if r.returncode != 0:
-        raise die(f"{what} 失败（rc={r.returncode}）")
+    return _impl.find_flutter_exe()
 
 
 def build_apks(env: dict[str, str] | None = None) -> None:
-    flutter = flutter_exe()
-    if not flutter:
-        raise die("找不到 flutter（先安装 Flutter 并加入 PATH）")
-
-    base = [flutter, "build"]
-    common = ["--release", "--target-platform", FLUTTER_TARGETS,
-              "--no-tree-shake-icons"]
-    _run([*base, "apk", *common, "--split-per-abi"],
-         paths.ANDROID_APP_DIR, "Android split APK", env=env)
-    _run([*base, "apk", *common],
-         paths.ANDROID_APP_DIR, "Android universal APK", env=env)
-    _run([*base, "appbundle", *common],
-         paths.ANDROID_APP_DIR, "Android AAB", env=env)
+    _impl.build_apks(
+        env=env,
+        flutter_exe=flutter_exe(),
+        app_dir=paths.ANDROID_APP_DIR,
+        log_fn=log,
+        die_fn=die,
+        runner=subprocess.run,
+    )
 
 
 def build_ksu(ksu: str = "auto",
               env: dict[str, str] | None = None) -> Path | None:
-    if ksu == "skip":
-        log("KSU 模块: 跳过（--ksu skip）")
-        return None
-    if not paths.ANDROID_HAL_EFFECT_SO.is_file():
-        message = f"HAL 效果库缺失: {paths.ANDROID_HAL_EFFECT_SO}"
-        if ksu == "require":
-            raise die(message + "（--ksu require）")
-        warn(message + "；跳过 KSU 模块（先构建 core/android/hal/effect）")
-        return None
-
-    _run([sys.executable, str(paths.ANDROID_KSU_DIR / "build_module.py")],
-         paths.ROOT, "KSU module", env=env)
-    prop = artifacts.read_module_prop()
-    out = artifacts.ksu_zip_path(prop)
-    if not out.is_file():
-        raise die(f"KSU 模块打包后未找到产物: {out}")
-    log(f"KSU 模块: {out.name}（{out.stat().st_size / 1e6:.1f} MB）")
-    return out
+    return _impl.build_ksu(
+        ksu,
+        env=env,
+        log_fn=log,
+        warn_fn=warn,
+        die_fn=die,
+        root=paths.ROOT,
+        hal_so=paths.ANDROID_HAL_EFFECT_SO,
+        ksu_dir=paths.ANDROID_KSU_DIR,
+        ksu_out=paths.ANDROID_KSU_OUT,
+        module_prop=paths.ANDROID_KSU_MODULE_PROP,
+        read_prop=artifacts.read_module_prop,
+        ksu_path_fn=artifacts.ksu_zip_path,
+        runner=subprocess.run,
+    )
 
 
 def build_all(ksu: str = "auto",

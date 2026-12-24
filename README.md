@@ -83,6 +83,8 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 仓库用 [`toolchain.json`](toolchain.json)（入库模板）+ `toolchain.local.json`（本机覆盖，不入库）统一管理
 工具位置与第三方 SDK 登记，两者深合并。**首次配置或个人机器路径变化时只改 `toolchain.local.json`**，
 不要改入库模板。配置后用下面的命令探测，输出带 `[local]` 标记的即本机覆盖项。
+构建打包也从这里取 SDK 默认值：Android 读 `android` 段（`sdk_root` / `ndk_root` / `java_home`）
+与 `signing.android`，Linux projectM 读 `sdk.projectm_linux_x64`；显式环境变量仍最高优先。
 
 ### 推荐版本（与 CI 钉版一致）
 
@@ -121,8 +123,10 @@ python tools/run.py list                      # 列出全部已注册工具与�
 ### Windows
 
 ```powershell
-# 一键：引擎 + 桥 + 引擎 APO + Flutter 桌面端 + 资源同步（非交互，推荐）
-.\tools\build\windows\build_windows.ps1 -BuildType Release
+# 统一入口（推荐）：引擎 + 桥 + 引擎 APO + Flutter 桌面端 + 资源同步（非交互）
+python tools/run.py build-windows --config Release
+# 或直接调底层脚本（等价）：
+.\installer\build\windows\build_windows.ps1 -BuildType Release
 # 单组件手动构建
 cmake --preset windows-x64
 cmake --build --preset windows-x64-release --target auradsp_engine plugin_host_x64
@@ -139,15 +143,24 @@ flutter build windows --release --no-tree-shake-icons   # 该 flag 必须带，�
 PulseAudio（运行时与门禁）。
 
 ```bash
+# 一键构建（引擎/projectM → Flutter bundle → 同步产物；仅 Linux）
+python tools/run.py build-linux
+# 或分步：
 cmake --preset linux-x64
 cmake --build --preset linux-x64-release   # 产物 core/desktop/linux/out/Release/libauradsp_engine.so
 cd app/auradsp_app && flutter build linux --release --no-tree-shake-icons
 python tools/run.py sync-artifacts          # 引擎/宿主/桥产物同步进 bundle
 ```
 
+projectM SDK 取 `toolchain*.json` 的 `sdk.projectm_linux_x64`（有效则跳过 vendor 重编），
+未登记或无效时回退本地 `build/projectm-sdk/linux-x64/install`。
+
 ### Android
 
 ```bash
+# 0) 环境探测（SDK/NDK/JDK/GRADLE_USER_HOME 来源；默认读 toolchain*.json 的 android 段）
+python tools/run.py build-android --verify
+
 # 1) HAL 效果库（Root 模块用，NDK 交叉编译）
 NDK=<Android SDK>/ndk/30.0.14904198
 CM=<Android SDK>/cmake/3.22.1/bin/cmake
@@ -158,25 +171,33 @@ CM=<Android SDK>/cmake/3.22.1/bin/cmake
 
 # 2) App（debug 快验或 release 正式）
 cd app/auradsp_app && flutter build apk --debug
-# 正式三形态由 pack.py --build 统一驱动，不要手工拼命令（见「打包发行」）
+# 正式三形态由 pack-android --build 统一驱动，不要手工拼命令（见「打包发行」）
 ```
 
 ## 打包发行
 
 打包体系只做搬运、校验、封装，不重新编译核心代码；产物统一归集到 `dist/`。
-单平台入口 `installer/<platform>/pack.py`，一轮完整交付用 `installer/release.py`。
+构建层入口 `python tools/run.py build-<platform>`（或统一 `build --platform ...`），
+打包层 `python tools/run.py pack-<platform>`（与 `build-*` 成对；薄壳
+`installer/<platform>/pack.py` 与旧命令仍兼容），一轮完整交付用 `installer/release.py`。
 
 ```bash
-# Windows：全量构建后打包（test 签名 + 测试证书默认免提权验签；production 默认 verify）
-python installer/windows/pack.py --mode all --signature-mode test --build-installer --sha256sums --no-progress-ui
+# Windows：一键构建并打包（等价 build-windows --package；test 签名 + 测试证书默认免提权验签）
+python tools/run.py build-windows --package
+# 或只打包（已有构建产物时）：
+python tools/run.py pack-windows --mode all --signature-mode test --build-installer --sha256sums --no-progress-ui
 
-# Linux：deb / AppImage / tar.gz 一键
-bash installer/linux/pack.sh --build
+# Linux：deb / 驱动配置包 / AppImage / tar.gz 一键（先构建再打包）
+python tools/run.py pack-linux --build
 
-# Android：split + universal APK + AAB + 可选 KSU 模块
-export GRADLE_USER_HOME=<独立 gradle home>   # 避免污染默认 ~/.gradle
-python installer/android/pack.py --build --ksu require
+# Android：split + universal APK + AAB + 可选 KSU 模块（先构建再打包）
+python tools/run.py pack-android --build --ksu require
 ```
+
+- SDK 位置默认读仓库根 `toolchain.json` / `toolchain.local.json`（Android `android` 段与
+  `signing.android`、Linux `sdk.projectm_linux_x64`；显式环境变量仍最高优先），
+  `GRADLE_USER_HOME` 等子进程环境由 toolchain 的 `env` 段注入，无需手写 `export`。
+- `python tools/run.py pack all` 只做归集打包、不自动构建（缺产物由各包预检如实失败）。
 
 - 正式签名：Android 走 `AURADSP_KEYSTORE*` 四环境变量（或 `toolchain.local.json` 的 `signing.android` 段，
   支持 `*_password_cmd` 避免明文），缺一则回退 debug 并**告警**（不可发布）；
@@ -243,7 +264,7 @@ core/desktop/  windows CMake 与构建脚本 · windows-drivers/ VAIO/VM/APO/ASI
 core/android/  HAL effects HAL · ksu_module/ Root 模块打包
 app/auradsp_app/  Flutter UI（效果卡 / 处理链 / 插件页 / 脚本 IDE / 可视化）
 promo-site/     AuraDSP 产品主页：单文件、零依赖静态 HTML；设计契约见 `promo-site/DESIGN.md`
-installer/     三平台发行：windows 单文件向导 · linux deb/AppImage · android APK/KSU 模块
+installer/     三平台发行：packkit 内核 + build/ 构建层 · windows 单文件向导 · linux deb/AppImage · android APK/KSU 模块
 test/          runner.py 唯一入口 · smoke/ 冒烟门禁 · ui/ 自动化与录制场景 · binaries/ 测试二进制
 tools/         run.py 唯一入口 + registry.json · gates/ 门禁 · build/ 构建 · gen/ 生成器 · probes/ 探针
 docs/          00-总览 10-架构 20-执行 30-审查 40-回顾 90-归档 + adr/

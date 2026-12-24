@@ -1618,7 +1618,7 @@ def run_ui_tests(target=None, timeout_s=None):
 
 def run_perf_regression(scenario="all", mode="sysapo", strict=False,
                         timeout_s=None):
-    """Windows 性能回归：转发 tools/build/windows/perf_regression.py（实现位于 tools/build/windows/）。
+    """Windows 性能回归：调用 installer/build/windows/perf_regression.py。
 
     不属于 --smoke 常驻门禁：会移动鼠标、最小化窗口，必须有前台桌面会话。
     产物默认落在 <repo>/.tmp/perf-regression/<时间戳>/（已 gitignore）。
@@ -1630,9 +1630,10 @@ def run_perf_regression(scenario="all", mode="sysapo", strict=False,
         print(f"  SKIPPED (requires windows, current {CURRENT_PLATFORM})")
         print("========================================")
         return 0
-    # tools 重构（a1199b56，2026-12-12）把根级散落文件归位到
-    # tools/build/windows/；此处曾漏跟，--perf 入口自此必然报「入口缺失」。
-    tool = os.path.join(ROOT_DIR, "tools", "build", "windows", "perf_regression.py")
+    # tools 重构（a1199b56，2026-12-12）曾把根级散落文件归位到
+    # tools/build/windows/；2026-12-24 实现再迁入 installer/build/windows/，
+    # 旧路径保留薄壳，此处直接指向实现。
+    tool = os.path.join(ROOT_DIR, "installer", "build", "windows", "perf_regression.py")
     if not os.path.exists(tool):
         print(f"[ERROR] 性能回归入口缺失: {tool}")
         return 1

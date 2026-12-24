@@ -38,6 +38,7 @@ def load(name):
 
 dp = load("doc_path_scan")
 hc = load("hardcoded_path_scan")
+dl = load("check_doc_links")
 
 BT = chr(96)
 
@@ -145,6 +146,17 @@ class DocPathScan(unittest.TestCase):
         self.assertEqual(len(self._viol(BT + "tools/RUN.py" + BT)), 1)
         self.assertEqual(
             len(self._viol(BT + ".github/workflows/missing.yml" + BT)), 1)
+
+
+class CheckDocLinks(unittest.TestCase):
+    def test_inline_code_examples_ignored(self):
+        """行内代码里的 markdown 反例不是真链接（review 文档常见）。"""
+        text = ("反例 " + BT + "[x](docs/missing.md#anchor)" + BT
+                + " 与 " + BT * 2 + " " + BT + "docs/missing.md#anchor" + BT
+                + " " + BT * 2 + "\n见 [ok](docs/ok.md)")
+        stripped = dl.strip_code_fences(text)
+        self.assertNotIn("missing.md", stripped)
+        self.assertIn("[ok](docs/ok.md)", stripped)
 
 
 class HardcodedPathScan(unittest.TestCase):

@@ -46,8 +46,11 @@
    的位置，`tools/run.py` 调用子进程时自动叠加到环境。
 2. **测试与编译自动加载**：`test/runner.py` 与构建脚本经同一份配置取工具路径。
 3. **第三方 SDK 登记区**：VST3/ASIO/Voicemeeter/projectM/JUCE/Windows SDK/WDK/
-   MSVC/Android/Vulkan/OpenCL 的位置记录。**只登记，不自动进编译路径**——
-   编译路径仍由 `CMakePresets.json` 与各 `CMakeLists.txt` 决定。
+   MSVC/Android/Vulkan/OpenCL 的位置记录。多数只登记、不自动进编译路径——
+   编译路径仍由 `CMakePresets.json` 与各 `CMakeLists.txt` 决定。例外（2026-12-24）：
+   Android 构建/打包直接读 `android` 段（`sdk_root`/`ndk_root`/`java_home`）与
+   `signing.android`（签名兜底），Linux 构建读 `sdk.projectm_linux_x64`；
+   显式环境变量仍最高优先。
 
 ```bash
 python tools/run.py check-toolchain --probe   # 探测工具并打印版本 + SDK 登记
@@ -265,6 +268,14 @@ python tools/run.py list                  # 列出全部工具
 python tools/run.py gate all              # 跑全部门禁（skip manual_only / 缺前置）
 python tools/run.py test tools            # 跑工具自身测试
 python tools/run.py <name> [args...]      # 调任意已注册工具
+
+# 0b. 构建与打包（2026-12-24 统一：installer/build/ 构建层 + packkit + build-*/pack-* 成对）
+python tools/run.py build --platform windows --verify   # 环境探测（linux/android 同；--package 仅 Windows）
+python tools/run.py build-windows --package             # Windows 构建 + 打包校验/压缩（或 build --platform windows --package）
+python tools/run.py pack-linux --build                  # Linux 一键构建 + 打包（仅 Linux）
+python tools/run.py pack-android --build --ksu require  # Android 一键构建 + 打包
+#     体系口径：docs/10-架构/构建打包系统与项目工具套件重组与规范-2026-12-24.md
+#     SDK 默认读 toolchain*.json（android 段 / signing.android / sdk.projectm_linux_x64）
 
 # 1. 运行底层 C++ 引擎全量单测 (100% PASS 门禁)
 python test/runner.py --smoke

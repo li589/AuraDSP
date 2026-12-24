@@ -22,7 +22,8 @@ DecodedWav? decodeWavFile(
     // 先闸大小再整读：源文件来自 UI/会话，超限时必须 fail-closed，
     // 不能先 readAsBytesSync 把内存打满。
     if (maxBytes > 0 && file.statSync().size > maxBytes) return null;
-  } catch (_) {
+  } catch (e) {
+    // swallow: 文件不存在/不可 stat 时视为不可解码源，返回 null
     return null;
   }
   final bytes = file.readAsBytesSync();
@@ -156,7 +157,8 @@ DecodedWav? decodeMp3File(
     final file = File(path);
     if (!file.existsSync()) return null;
     if (maxBytes > 0 && file.statSync().size > maxBytes) return null;
-  } catch (_) {
+  } catch (e) {
+    // swallow: MP3 文件不存在/不可 stat 时视为不可解码源，返回 null
     return null;
   }
   final p = path.toNativeUtf8();
@@ -201,7 +203,8 @@ Map<String, Object?> decodePlaybackSourceWorker(Map<String, Object?> args) {
             (maxBytes > 0 && file.statSync().size > maxBytes)) {
           return {'ok': false};
         }
-      } catch (_) {
+      } catch (e) {
+        // swallow: MP3 源 stat 失败按读取失败返回，不加载引擎
         return {'ok': false};
       }
       final enginePath = args['enginePath'] as String?;

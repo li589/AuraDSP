@@ -38,17 +38,24 @@
 ```bash
 # 一键全量（推荐）：从干净拉取直接产出三件+便携补充形态
 # （内部串联：cmake 预设构建引擎/双宿主 → Flutter bundle → sync_artifacts → 打包）
-bash installer/linux/pack.sh --build
+python tools/run.py pack-linux --build
+# 仅构建不打包：python tools/run.py build-linux
 # 需 cmake/ninja/flutter 与 multilib、libgtk-3-dev 等构建依赖在位（同 CI J2/J8 口径）
 
 # 或分步：bundle 已构建好时直接打包
 flutter build linux --release --no-tree-shake-icons   # 在 app/auradsp_app/
-python tools/sync_artifacts.py                        # 仓库根
-bash installer/linux/pack.sh
+python tools/run.py sync-artifacts                    # 仓库根
+python tools/run.py pack-linux
+# 薄壳等价：bash installer/linux/pack.sh / python installer/linux/pack.py（契约不变）
 # 可选：--bundle DIR / --out DIR / --only deb,driver,appimage,portable
 #       --resources core|full|light|addons|none / --what-if / --version vXX.XX.X
 # 版本自动取自 pubspec，经 shared/version_resolver.py 校验格式
 ```
+
+**projectM SDK**：默认读仓库根 `toolchain*.json` 的 `sdk.projectm_linux_x64`（其次
+`sdk.projectm`）；目录有效（`include/projectM-4/core.h` 或 `Release/include/...` +
+`libprojectM-4.so*`）时直接作为桥的 `AURADSP_PROJECTM_ROOT`、跳过本地印章校验与 vendor
+重编；无效或未登记时回退本地 `build/projectm-sdk/linux-x64/install`。`clean` 不删外部 SDK。
 
 **一次只能一个资源档位**：产物名不含档位后缀（03 §5），`light` 与 `full`
 会产出同名文件。要出两档请分两次发布。

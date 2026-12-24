@@ -306,8 +306,11 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
     if group == "test" and (not targets or targets == ["tools"]):
         # test 组按需跑：test tools => tools/tests 下的 unittest
         return run_tool_tests()
+    # 分组与工具同名时（如 `build`），批量执行必须排除同名工具本尊，
+    # 避免 `run.py build all` 递归调用自己。
     members = [t for t in reg["tools"]
-               if t["group"] == group and not t.get("manual_only")]
+               if t["group"] == group and t["name"] != group
+               and not t.get("manual_only")]
     members = [t for t in members if PLATFORM in t["platforms"]]
 
     if targets == ["all"] or not targets:
@@ -334,7 +337,7 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
             results.append((t["name"], rc))
         failed = [n for n, rc in results if rc != 0]
         print("=" * 50)
-        print(f"gate 汇总结论：{len(results) - len(failed)}/{len(results)} 通过"
+        print(f"{group} 汇总结论：{len(results) - len(failed)}/{len(results)} 通过"
               + (f"，{len(skipped)} 项跳过（缺前置）" if skipped else ""))
         if skipped:
             print("跳过：" + ", ".join(skipped))
@@ -499,7 +502,15 @@ def main() -> int:
     if first == "verify":
         return cmd_verify(reg)
 
-    if first in ("gate", "test", "build", "gen"):
+    if first in ("gate", "test", "build", "gen", "pack"):
+        if first == "build":
+            # `build` 同时是组名与统一构建工具名：
+            #   无参或首参为选项 -> 调工具；否则（如 build all / build <工具>）
+            #   走原分组分派。
+            build_tool = find(reg, first)
+            if build_tool is not None and (not rest or rest[0].startswith("-")):
+                rc, _ = run_tool(build_tool, direct_args(build_tool, rest))
+                return rc
         return cmd_group(reg, first, rest)
 
     tool = find(reg, first)

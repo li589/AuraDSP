@@ -135,7 +135,8 @@ class MilkdropPreset {
         try {
           buf.write(
               '|${sub.path}:${sub.statSync().modified.microsecondsSinceEpoch}');
-        } catch (_) {
+        } catch (e) {
+          // swallow: 子目录 stat 失败以占位符参与哑印，避免中断扫描
           buf.write('|${sub.path}:x');
         }
       }

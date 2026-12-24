@@ -2311,7 +2311,7 @@ void _onBackendStatus(Map raw) {
         try {
           ok = await _runComponentLatencyProbe(job.compId);
         } catch (e, st) {
-          swallow(e, st); // 异常按失败重排，completer 不得悬挂
+          swallowThrottled(e, st, 'latency-probe'); // 异常按失败重排，completer 不得悬挂
         }
         if (!ok && job.attempt < _kLatencyProbeMaxRetries) {
           // 失败重排：排到队尾再试（有界，避免引擎故障时死循环）。

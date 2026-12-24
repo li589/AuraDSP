@@ -1,7 +1,12 @@
-﻿param(
+param(
     [Parameter(Mandatory=$true)]
     [string]$Command
 )
-$bytes = [System.Text.Encoding]::Unicode.GetBytes($Command)
-$enc = [Convert]::ToBase64String($bytes)
-ssh li@192.168.204.129 powershell -NoProfile -EncodedCommand $enc
+
+# Thin compatibility wrapper: implementation moved to
+# installer/build/windows/remote_win10.ps1 (2026-12-24).
+$ErrorActionPreference = "Stop"
+$Target = Join-Path $PSScriptRoot "..\..\..\installer\build\windows\remote_win10.ps1"
+$global:LASTEXITCODE = 0
+& $Target @PSBoundParameters
+exit $LASTEXITCODE

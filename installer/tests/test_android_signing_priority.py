@@ -7,9 +7,12 @@
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -229,6 +232,124 @@ def test_post_check_auto_production_when_signing_vars_complete():
     exc, _ = _run_post_check(unavailable, env=full_env)
     assert exc is not None
     assert "工具不可用" in str(exc)
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-24 补充计划（B2.1）：SDK/JDK 默认从根 toolchain*.json 读取
+# ---------------------------------------------------------------------------
+
+
+def test_find_android_sdk_env_wins_then_toolchain_then_local_properties():
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        env_sdk = td / "env-sdk"
+        tc_sdk = td / "tc-sdk"
+        lp_sdk = td / "lp-sdk"
+        for d in (env_sdk, tc_sdk, lp_sdk):
+            d.mkdir()
+        local = td / "local.properties"
+        local.write_text(f"sdk.dir={lp_sdk}\n", encoding="utf-8")
+
+        with mock.patch.dict("os.environ", {}, clear=True), \
+                mock.patch.object(signing, "_toolchain_android",
+                                  return_value={}), \
+                mock.patch.object(signing.paths,
+                                  "ANDROID_LOCAL_PROPERTIES", local):
+            # env 最高优先
+            with mock.patch.dict("os.environ",
+                                 {"ANDROID_SDK_ROOT": str(env_sdk)},
+                                 clear=True):
+                assert signing.find_android_sdk() == env_sdk
+            # toolchain android.sdk_root 其次
+            with mock.patch.object(signing, "_toolchain_android",
+                                   return_value={"sdk_root": str(tc_sdk)}):
+                assert signing.find_android_sdk() == tc_sdk
+            # toolchain 为空时回退 local.properties
+            assert signing.find_android_sdk() == lp_sdk
+
+
+def test_find_java_priority():
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        exe = "java.exe" if os.name == "nt" else "java"
+        env_home = td / "env-jdk"
+        tc_home = td / "tc-jdk"
+        (env_home / "bin").mkdir(parents=True)
+        (tc_home / "bin").mkdir(parents=True)
+        env_exe = env_home / "bin" / exe
+        tc_exe = tc_home / "bin" / exe
+        env_exe.write_text("x", encoding="utf-8")
+        tc_exe.write_text("x", encoding="utf-8")
+        tool_exe = td / "tool-java"
+        tool_exe.write_text("x", encoding="utf-8")
+
+        with mock.patch.dict("os.environ", {}, clear=True), \
+                mock.patch.object(signing, "_toolchain_android",
+                                  return_value={}), \
+                mock.patch.object(signing, "_toolchain_tool_path",
+                                  return_value=""), \
+                mock.patch.object(signing.shutil, "which",
+                                  return_value=None):
+            # JAVA_HOME 显式最高
+            with mock.patch.dict("os.environ",
+                                 {"JAVA_HOME": str(env_home)}, clear=True):
+                assert signing.find_java() == str(env_exe)
+            # toolchain android.java_home 其次
+            with mock.patch.object(signing, "_toolchain_android",
+                                   return_value={"java_home": str(tc_home)}):
+                assert signing.find_java() == str(tc_exe)
+            # toolchain tools.java 再次
+            with mock.patch.object(signing, "_toolchain_tool_path",
+                                   return_value=str(tool_exe)):
+                assert signing.find_java() == str(tool_exe)
+            # 全空 → PATH（此处 which 被钉成 None）
+            assert signing.find_java() is None
+
+
+def test_find_jarsigner_uses_toolchain_java_home():
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        exe = "jarsigner.exe" if os.name == "nt" else "jarsigner"
+        tc_home = td / "tc-jdk"
+        (tc_home / "bin").mkdir(parents=True)
+        tc_exe = tc_home / "bin" / exe
+        tc_exe.write_text("x", encoding="utf-8")
+        with mock.patch.dict("os.environ", {}, clear=True), \
+                mock.patch.object(signing, "_toolchain_android",
+                                  return_value={"java_home": str(tc_home)}):
+            assert signing.find_jarsigner() == str(tc_exe)
+
+
+def test_child_signing_env_overlays_toolchain_then_signing():
+    """子进程环境：父环境 → toolchain overlay → 签名四变量（最高）。"""
+    fake_tc = SimpleNamespace(
+        overlay_env=lambda env: {**env, "GRADLE_USER_HOME": "/gradle",
+                                 "ANDROID_HOME": "/sdk"})
+    with tempfile.TemporaryDirectory() as td:
+        ks = Path(td) / "k.jks"
+        ks.write_text("x", encoding="utf-8")
+        with mock.patch.dict("os.environ", {"PATH": "/bin"}, clear=True), \
+                mock.patch.object(signing, "_load_toolchain",
+                                  return_value=fake_tc), \
+                mock.patch.object(signing, "_toolchain_signing",
+                                  return_value={}):
+            child = signing.child_signing_env()
+            assert child["PATH"] == "/bin"
+            assert child["GRADLE_USER_HOME"] == "/gradle"
+            assert child["ANDROID_HOME"] == "/sdk"
+        # 显式 ANDROID_HOME 不被 overlay 语义破坏：fake overlay 这里直接覆盖，
+        # 但签名四变量仍以显式 env 为最高优先。
+        with mock.patch.dict(
+                "os.environ",
+                {"ANDROID_HOME": "/explicit", "AURADSP_KEYSTORE": str(ks)},
+                clear=True), \
+                mock.patch.object(signing, "_load_toolchain",
+                                  return_value=fake_tc), \
+                mock.patch.object(signing, "_toolchain_signing",
+                                  return_value={}):
+            child = signing.child_signing_env()
+            assert child["AURADSP_KEYSTORE"] == str(ks)
+            assert child["GRADLE_USER_HOME"] == "/gradle"
 
 
 def main() -> int:

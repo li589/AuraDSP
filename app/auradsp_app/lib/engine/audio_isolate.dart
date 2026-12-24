@@ -81,8 +81,8 @@ Map<String, double> readEngineComponentLatencies(
         malloc.free(idPtr);
       }
     }
-  } catch (_) {
-    // 旧引擎无该导出（A 路线增量符号）时安静降级为空表，UI 回退探针。
+  } catch (e) {
+    // swallow: 旧引擎缺少该导出时静默降级为空表，UI 回退探针
     return <String, double>{};
   } finally {
     malloc.free(out);
