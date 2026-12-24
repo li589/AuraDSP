@@ -191,6 +191,7 @@ float CompressorDetectorGainDb(const FFTCompander *cm, unsigned int idx,
 	float ratio = cm->ratio;
 	float kneeDb = cm->kneeDb;
 	float bandWeight = cm->DREmult[idx];
+	/* [PATCHED-AuraDSP P-097] P2 真多段：按段 threshold/ratio/knee，mute/disable/非 solo 段直通。 */
 	if (cm->mbEnabled) {
 		const int b = CompressorBandIndex(cm, idx);
 		const CompBandParams *bp = &cm->bands[b];
@@ -2485,6 +2486,7 @@ int CompressorCommit(JamesDSPLib *jdsp, int rateIdx, float tableFs, int granular
 		cm->mix = mix < 0.0f ? 0.0f : (mix > 1.0f ? 1.0f : mix);
 		cm->scHpf = scHpfHz < 0.0f ? 0.0f : (scHpfHz > 1000.0f ? 1000.0f : scHpfHz);
 		comp_rebuild_sc_hpf_table(cm);
+		/* [PATCHED-AuraDSP P-097] 7 段独立参数与每段 attack/release 系数。 */
 		cm->mbEnabled = mbEnabled;
 		cm->bandAnySolo = 0;
 		const float bandRate = (cm->tfresolution == 3) ? tableFs : cm->spectralRate;
@@ -2816,6 +2818,7 @@ static void CompressorProcessGammatoneStereo(FFTCompander *cm,
 	}
 }
 
+/* [PATCHED-AuraDSP P-103] 分频 7 段真实 GR：按频带取最大压缩量，经预留槽 22/23/30/31 发布。 */
 static float CompressorMeasureGr(const FFTCompander *cm, float *bandGr)
 {
 	float maxBand[NUMPTS_DRS];
