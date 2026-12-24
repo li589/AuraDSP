@@ -61,8 +61,8 @@ public:
     /* 模式重钉（几何代，不重建；2026-12-06 计划书 §4.6）：按 open 宽度请求
      * {channels, mode} → 更新 mPinned，下一块由 auradsp_process_geometry 激活。
      * **前置条件**：调用方（AidlEffectBase）已持数据面块锁，与 process() 互斥；
-     * 因此这里不加锁——mPinned 的唯一 RT 读者是 process()，两者由那块锁串行化。
-     * 也绝不在这里调 auradsp_create/destroy。 */
+     * 因此这里不加数据面锁——mPinned 的 RT 读取走 seqlock 原子快照，setMode 与
+     * process 由那块锁串行化。也绝不在这里调 auradsp_create/destroy。 */
     bool setMode(int mode);
 
 private:
