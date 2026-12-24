@@ -793,6 +793,44 @@ int RunSpatialBoundary() {
             auradsp_destroy(lh);
         }
     }
+    {
+        auradsp_handle lh = auradsp_create(48000.0f, 512);
+        Check(lh != nullptr, "create output geometry engine");
+        if (lh) {
+            int six = 6, two = 2, zero = 0, one = 1;
+            Check(auradsp_set_param(lh, "channels.count", &six, 4) == AURADSP_OK,
+                  "output geometry: 6ch setup");
+            auradsp_geometry g0{};
+            Check(auradsp_get_active_geometry(lh, &g0) == AURADSP_OK,
+                  "output geometry: initial active snapshot");
+            Check(auradsp_set_param(lh, "spatial.output", &two, 4) == AURADSP_OK,
+                  "output geometry: spatial.output=2 accepted");
+            Check(lh->active_output.load(std::memory_order_relaxed) == 0,
+                  "output geometry: active output stays old before block");
+            Check(lh->p.spatial_output.load(std::memory_order_relaxed) == 2,
+                  "output geometry: pending output visible immediately");
+            uint64_t pending = 0;
+            Check(auradsp_request_geometry(lh, 6, 0, &pending) == AURADSP_OK &&
+                      pending > g0.generation,
+                  "output geometry: output change advances pending generation");
+            float in[16 * 6] = {};
+            float out[16 * 6] = {};
+            auradsp_process(lh, in, out, 16);
+            auradsp_geometry g1{};
+            Check(auradsp_get_active_geometry(lh, &g1) == AURADSP_OK &&
+                      g1.generation == pending,
+                  "output geometry: block activates output generation");
+            Check(lh->active_output.load(std::memory_order_relaxed) == 2,
+                  "output geometry: active output switches at block boundary");
+            Check(lh->active_layout.load(std::memory_order_relaxed) == 0,
+                  "output geometry: active layout remains legacy");
+            Check(auradsp_set_param(lh, "channels.layout", &one, 4) == AURADSP_E_PARAM,
+                  "output geometry: layout=1 rejected");
+            Check(auradsp_set_param(lh, "channels.layout", &zero, 4) == AURADSP_OK,
+                  "output geometry: layout=0 accepted");
+            auradsp_destroy(lh);
+        }
+    }
     auto binaural_band_ratio = [](int channel, float frequency) {
         auto renderer = std::make_unique<auradsp_handle_s>();
         renderer->sample_rate = 48000.0f;

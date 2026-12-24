@@ -1531,6 +1531,12 @@ void ApplyParamsString(const char* s) {
         else
             ++g_b.paramsFailed;
     }
+    // 参数面可能发布新几何代（spatial.output / channels.layout）；重新向
+    // 各活组确认当前 pending 代号，下一块才能按新代激活。
+    if (LiveEngineCount() > 0 && ProcessingAbiReady()) {
+        if (ApplyWorkGeometry(RequestedWorkChannels(), RequestedWorkMode()) <= 0)
+            ++g_b.paramsFailed;
+    }
 }
 
 DWORD WINAPI MonitorProc(LPVOID) {
@@ -2196,6 +2202,10 @@ int vb_set_param(const char* id, int isFloat, const void* v4) {
         InterlockedExchange(&g_b.ctx.spatialBinaural, *(const int32_t*)v4 ? 1 : 0);
     else if (!isFloat && strcmp(id, "spatial.enable") == 0)
         InterlockedExchange(&g_b.ctx.spatialEnable, *(const int32_t*)v4 ? 1 : 0);
+    if (ok > 0 && LiveEngineCount() > 0 && ProcessingAbiReady()) {
+        if (ApplyWorkGeometry(RequestedWorkChannels(), RequestedWorkMode()) <= 0)
+            return 0;
+    }
     return ok;
 }
 

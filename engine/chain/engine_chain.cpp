@@ -165,7 +165,7 @@ double component_latency_ms(auradsp_handle h, const char* comp) {
         if (h->p.spatial_enable.load(std::memory_order_relaxed) &&
             h->p.spatial_binaural.load(std::memory_order_relaxed) &&
             h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
-            h->channel_count.load(std::memory_order_relaxed) >= 4) return 0.0;
+            h->pending_channels.load(std::memory_order_relaxed) >= 4) return 0.0;
         if (!h->p.tube_enable.load(std::memory_order_relaxed) ||
             !h->p.tube_oversample.load(std::memory_order_relaxed) ||
             h->p.tube_mix.load(std::memory_order_relaxed) <= 0.0f) return 0.0;
@@ -328,7 +328,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         !(h->p.spatial_enable.load(std::memory_order_relaxed) &&
           h->p.spatial_binaural.load(std::memory_order_relaxed) &&
           h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
-          h->channel_count.load(std::memory_order_relaxed) >= 4) &&
+          h->pending_channels.load(std::memory_order_relaxed) >= 4) &&
         h->p.tube_enable.load(std::memory_order_relaxed) &&
         h->p.tube_oversample.load(std::memory_order_relaxed) &&
         h->p.tube_mix.load(std::memory_order_relaxed) > 0.0f) {

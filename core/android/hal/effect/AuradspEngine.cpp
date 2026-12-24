@@ -10,7 +10,8 @@
  * 请求并记下 {代号, 声道, 模式}（mPinned），process() 只走带期望几何的
  * auradsp_process_geometry：首块激活该几何，此后别的几何请求不会被激活。
  * setMode()（2026-12-06 计划书 §4.6）只换模式不换宽度、不重建引擎，
- * 也走同一个几何代号发布路径。
+ * 也走同一个几何代号发布路径；spatial.output / channels.layout 经参数面
+ * 成功后同样重钉 mPinned，让新代号在下一块激活。
  */
 #include "AuradspEngine.h"
 
@@ -46,6 +47,13 @@ constexpr size_t kParamShadowMaxBytes = 1u << 20;
  * （reset_req 绑定目标代），没有任何收益。 */
 bool isPinnedGeometryId(const char* id) {
     return std::strcmp(id, "channels.count") == 0 || std::strcmp(id, "channels.mode") == 0;
+}
+
+/* layout/output 属于完整几何但可经参数面下发：成功后必须重钉 mPinned，
+ * 否则旧代号会让 process_geometry 持续 E_STATE（HAL 退化为直通）。 */
+bool isGeometryPayloadId(const char* id) {
+    return std::strcmp(id, "spatial.output") == 0 ||
+           std::strcmp(id, "channels.layout") == 0;
 }
 
 /* SPSC seq 是 uint64 单调计数。用前向差比较：等于旧 floor 拒绝，普通递增
@@ -225,12 +233,22 @@ bool AuradspEngine::reconfigureLocked(int sampleRate) {
     /* pinGeometryLocked 只认 mHandle，所以临时换上新句柄再钉；失败则换回来并把
      * 新句柄丢掉——旧实例（旧率）保持可用，HAL 侧仍会旁通。 */
     auradsp_handle previous = mHandle;
+    const auradsp_geometry previousPinned = mPinned;
     mHandle = fresh;
     if (!pinGeometryLocked(mChannels, mPinned.mode)) {
         mHandle = previous;
+        mPinned = previousPinned;
         auradsp_destroy(fresh);
         ALOGW("reconfigure: cannot pin %dch/%dmode at %d Hz; keeping previous instance",
               mChannels, mPinned.mode, sampleRate);
+        return false;
+    }
+    const int replayed = replayParamsLocked();
+    if (!pinGeometryLocked(mChannels, mPinned.mode)) {
+        mHandle = previous;
+        mPinned = previousPinned;
+        auradsp_destroy(fresh);
+        ALOGW("reconfigure: cannot repin geometry after replay; keeping previous instance");
         return false;
     }
     mRate = sampleRate;
@@ -240,7 +258,6 @@ bool AuradspEngine::reconfigureLocked(int sampleRate) {
     mHasViz = false;
     mVizFloorSeq = 0;
     mFramesSinceLog.store(0);
-    const int replayed = replayParamsLocked();
     mLastReplayTotal = static_cast<int>(mParamShadow.size());
     mLastReplayReplayed = replayed;
     mLastReplayFailed = mLastReplayTotal - replayed;
@@ -403,6 +420,11 @@ bool AuradspEngine::setEngineParam(const char* id, const void* value, uint32_t b
     }
     /* 成功的写入才进影子：失败值不会在 reset 后凭空出现（T6）。 */
     recordParamLocked(id, value, bytes);
+    if (isGeometryPayloadId(id) &&
+        !pinGeometryLocked(mChannels, mPinned.mode)) {
+        ALOGW("setParam %s: cannot repin geometry after payload change", id);
+        return false;
+    }
     return true;
 }
 

@@ -99,20 +99,28 @@ void global_unref() {
     /* 有意不调用 JamesDSPGlobalMemoryDeallocation：NSEEL 卸载期风险 > 退出前泄漏 */
 }
 
-/* 调用方必须持有 h->ctrl_mutex。只发布 pending，绝不从控制线程改 active。 */
+/* 调用方必须持有 h->ctrl_mutex。只发布 pending，绝不从控制线程改 active。
+ * layout/output 与 channels/mode 同属完整几何：任一字段变化都推进代号；
+ * pending 值写入 Params（getter 立即回读），active 值由 RT 块边界切换。 */
 static auradsp_status request_geometry_locked(auradsp_handle h, int32_t channels,
-                                              int32_t mode, uint64_t* generation) {
+                                              int32_t mode, int32_t layout,
+                                              int32_t output,
+                                              uint64_t* generation) {
     if (!h || (channels != 2 && channels != 4 && channels != 6 && channels != 8) ||
-        (mode != 0 && mode != 1)) {
+        (mode != 0 && mode != 1) || layout != 0 ||
+        output < 0 || output > 2) {
         return AURADSP_E_PARAM;
     }
     const uint64_t current =
         h->pending_generation.load(std::memory_order_seq_cst);
     const int32_t old_channels = h->pending_channels.load(std::memory_order_seq_cst);
     const int32_t old_mode = h->pending_mode.load(std::memory_order_seq_cst);
-    if (current != 0 && old_channels == channels && old_mode == mode) {
-        /* 相同请求不制造新代，也不重新 arm reset；宿主继续等待当前 pending
-         * 激活即可，不会被自身重复请求永久卡在过渡块。 */
+    const int32_t old_layout = h->p.channels_layout.load(std::memory_order_seq_cst);
+    const int32_t old_output = h->p.spatial_output.load(std::memory_order_seq_cst);
+    if (current != 0 && old_channels == channels && old_mode == mode &&
+        old_layout == layout && old_output == output) {
+        /* 相同完整几何不制造新代，也不重新 arm reset；宿主继续等待当前
+         * pending 激活即可，不会被自身重复请求永久卡在过渡块。 */
         if (generation) *generation = current;
         return AURADSP_OK;
     }
@@ -126,6 +134,8 @@ static auradsp_status request_geometry_locked(auradsp_handle h, int32_t channels
     auradsp_detail::begin_geometry_publication(h->pending_generation);
     h->pending_channels.store(channels, std::memory_order_seq_cst);
     h->pending_mode.store(mode, std::memory_order_seq_cst);
+    h->p.channels_layout.store(layout, std::memory_order_seq_cst);
+    h->p.spatial_output.store(output, std::memory_order_seq_cst);
     if (old_channels != channels) {
         const int32_t old_def = (int32_t)ch_mask_no_lfe_for(old_channels);
         const int32_t new_def = (int32_t)ch_mask_no_lfe_for(channels);
@@ -135,7 +145,8 @@ static auradsp_status request_geometry_locked(auradsp_handle h, int32_t channels
             h->p.exciter_channels.store(new_def, std::memory_order_relaxed);
         auradsp::plugin_chain_set_channel_hint(h, channels);
     }
-    if (old_channels != channels || old_mode != mode) {
+    if (old_channels != channels || old_mode != mode ||
+        old_layout != layout || old_output != output) {
         compute_latency(h, &h->latency_ms);
         reset_channel_state(h, next);  /* 最后置 reset_req；下一次激活同块消费。 */
         /* 几何切换会改变 comp 的消费路径率（立体声/离散/双耳折叠）。
@@ -150,10 +161,21 @@ static auradsp_status request_geometry_locked(auradsp_handle h, int32_t channels
     return AURADSP_OK;
 }
 
-template <typename A, typename B>
-static bool geometry_equal(const A& a, const B& b) {
+/* 宿主可见几何投影（generation/channels/mode）：generation 唯一标识完整
+ * 几何（含内部 layout/output），因此 expected 匹配 generation 即匹配完整
+ * 快照；pending/active 的完整比较见 geometry_equal。 */
+static bool geometry_matches_expected(
+    const auradsp_detail::GeometrySnapshot& snapshot,
+    const auradsp_geometry& expected) {
+    return snapshot.generation == expected.generation &&
+           snapshot.channels == expected.channels &&
+           snapshot.mode == expected.mode;
+}
+
+static bool geometry_equal(const auradsp_detail::GeometrySnapshot& a,
+                           const auradsp_detail::GeometrySnapshot& b) {
     return a.generation == b.generation && a.channels == b.channels &&
-           a.mode == b.mode;
+           a.mode == b.mode && a.layout == b.layout && a.output == b.output;
 }
 
 static bool geometry_valid(const auradsp_geometry& g) {
@@ -396,7 +418,10 @@ auradsp_status auradsp_request_geometry(auradsp_handle h, int32_t channels,
                                         int32_t mode, uint64_t* generation) {
     if (!h) return AURADSP_E_PARAM;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
-    return request_geometry_locked(h, channels, mode, generation);
+    return request_geometry_locked(
+        h, channels, mode,
+        h->p.channels_layout.load(std::memory_order_relaxed),
+        h->p.spatial_output.load(std::memory_order_relaxed), generation);
 }
 
 auradsp_status auradsp_get_active_geometry(auradsp_handle h,
@@ -404,7 +429,8 @@ auradsp_status auradsp_get_active_geometry(auradsp_handle h,
     if (!h || !out) return AURADSP_E_PARAM;
     auradsp_detail::GeometrySnapshot snapshot;
     if (!auradsp_detail::load_active_geometry_snapshot(
-            h->active_generation, h->active_channels, h->active_mode, &snapshot))
+            h->active_generation, h->active_channels, h->active_mode,
+            h->active_layout, h->active_output, &snapshot))
         return AURADSP_E_STATE;
     out->generation = snapshot.generation;
     out->channels = snapshot.channels;
@@ -452,31 +478,32 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
      * 竞态下把新宽度解释进旧精确缓冲的可能。 */
     auradsp_detail::GeometrySnapshot active;
     if (!auradsp_detail::load_active_geometry_snapshot(
-            h->active_generation, h->active_channels, h->active_mode, &active))
+            h->active_generation, h->active_channels, h->active_mode,
+            h->active_layout, h->active_output, &active))
         return AURADSP_E_STATE;
     auradsp_detail::GeometrySnapshot pending;
     const bool have_pending = auradsp_detail::load_pending_geometry_snapshot(
-        h->pending_generation, h->pending_channels, h->pending_mode, &pending);
-    if (expected) {
-        const bool matches_active = geometry_equal(active, *expected);
-        const bool matches_pending =
-            have_pending && geometry_equal(pending, *expected);
-        if (!matches_active && !matches_pending) return AURADSP_E_STATE;
-        if (matches_pending && !matches_active) {
-            h->channel_count.store(pending.channels, std::memory_order_seq_cst);
-            h->p.channels_mode.store(pending.mode, std::memory_order_seq_cst);
-            auradsp_detail::publish_active_geometry_snapshot(
-                h->active_generation, h->active_channels, h->active_mode,
-                pending.generation, pending.channels, pending.mode);
-            active = pending;
-        }
-    } else if (have_pending && !geometry_equal(pending, active)) {
+        h->pending_generation, h->pending_channels, h->pending_mode,
+        h->p.channels_layout, h->p.spatial_output, &pending);
+    const auto activate_pending = [&] {
         h->channel_count.store(pending.channels, std::memory_order_seq_cst);
         h->p.channels_mode.store(pending.mode, std::memory_order_seq_cst);
+        h->active_layout.store(pending.layout, std::memory_order_seq_cst);
+        h->active_output.store(pending.output, std::memory_order_seq_cst);
         auradsp_detail::publish_active_geometry_snapshot(
             h->active_generation, h->active_channels, h->active_mode,
-            pending.generation, pending.channels, pending.mode);
+            h->active_layout, h->active_output, pending.generation,
+            pending.channels, pending.mode, pending.layout, pending.output);
         active = pending;
+    };
+    if (expected) {
+        const bool matches_active = geometry_matches_expected(active, *expected);
+        const bool matches_pending =
+            have_pending && geometry_matches_expected(pending, *expected);
+        if (!matches_active && !matches_pending) return AURADSP_E_STATE;
+        if (matches_pending && !matches_active) activate_pending();
+    } else if (have_pending && !geometry_equal(pending, active)) {
+        activate_pending();
     }
 
     /* reset_req 绑定目标代：旧 active 不能吞掉准备中或竞争到来的新代 reset。
@@ -636,7 +663,7 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
         /* BUG-S01：扬声器输出目标下禁止把多声道端点折叠成“仅 FL/FR”。
          * spatial.output：0=auto/旧行为、1=耳机、2=扬声器。 */
         const int spatialOutput =
-            h->p.spatial_output.load(std::memory_order_relaxed);
+            h->active_output.load(std::memory_order_relaxed);
         const bool binaural =
             h->p.spatial_binaural.load(std::memory_order_relaxed) != 0 &&
             h->p.spatial_enable.load(std::memory_order_relaxed) != 0 &&

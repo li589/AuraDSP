@@ -568,7 +568,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
 
     const int nsrc = (ch > auradsp_handle_s::kSpatSpk)
                          ? auradsp_handle_s::kSpatSpk : ch;
-    const int layout = h->p.channels_layout.load(std::memory_order_relaxed);
+    const int layout = h->active_layout.load(std::memory_order_relaxed);
     const SpeakerLayoutV2 ly = layout_v2_for(ch, layout);
     float srcDeg[8];
     float srcElev[8];

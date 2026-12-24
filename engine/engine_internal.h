@@ -248,7 +248,9 @@ struct Params {
     /* WP0 脚手架：channels.count 的自动/手动模式状态载体（0=自动/1=手动），
      * 不参与 DSP 计算，仅保证 UI 选择可回读。 */
     std::atomic<int32_t>  channels_count_mode{0};
-    std::atomic<int32_t>  channels_layout{0}; /* 0=legacy；5.1.2 已移除，setter 拒绝非 0 */
+    /* 0=legacy；5.1.2 已移除，setter 拒绝非 0。pending/requested 值：
+     * 参数 getter 与控制侧准备路径读这里；RT 读 handle 的 active_layout。 */
+    std::atomic<int32_t>  channels_layout{0};
     /* Liveprog（EEL2 实时可编程 DSP；vendor 补丁 P-001 提供 slider1..8） */
     std::atomic<int32_t>  lp_enable{0};
     std::atomic<float>    lp_param[64];         /* slider1..64（C++20 值初始化 = 0） */
@@ -305,7 +307,9 @@ struct Params {
     std::atomic<int32_t>  spatial_binaural{0};     /* 1=6/8ch→2ch 双耳虚拟环绕 */
     /* 输出目标（2026-12-17 空间升级 BUG-S01）：0=auto(旧行为)、1=耳机、
      * 2=扬声器。扬声器目标下 binaural 请求被忽略，避免把物理 5.1/7.1
-     * 端点的其余声道置零；耳机目标才允许 ③ 多声道→双耳。 */
+     * 端点的其余声道置零；耳机目标才允许 ③ 多声道→双耳。
+     * pending/requested 值：参数 getter 与控制侧准备路径读这里；RT 读
+     * handle 的 active_output。 */
     std::atomic<int32_t>  spatial_output{0};
     std::atomic<int32_t>  spatial_fdn{0};          /* deprecated（WP1 移除）：旧会话写别名 */
     std::atomic<float>    spatial_late{0.25f};     /* deprecated（WP1 移除）：旧会话写别名 */
@@ -1069,6 +1073,10 @@ double spat_motion_phase = 0.0;   /* 3D 环绕相位（度） */
     std::atomic<uint64_t> active_generation{1};
     std::atomic<int32_t> active_channels{2};
     std::atomic<int32_t> active_mode{0};
+    /* layout/output 的 pending 值在 Params::channels_layout / spatial_output；
+     * active 值只在 RT 块边界随完整几何快照切换，RT 路径只读这里。 */
+    std::atomic<int32_t> active_layout{0};
+    std::atomic<int32_t> active_output{0};
     float* mx_scratch = nullptr;         /* max_block*kMxMaxChannels，留存各声道 */
     float* mx_stereo = nullptr;          /* max_block*2，下混后的立体声链输出 */
     /* [L-9 Phase 0 / review] 矩阵模式下真多声道源的流级粘滞判定：

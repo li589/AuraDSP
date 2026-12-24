@@ -828,19 +828,22 @@ uint32_t ApoEngineHost::ApplyEngChResolution() {
     const UINT32 want = ResolveEngCh();
     const int32_t mode = effMode_;
     aurahost::GeometrySnapshot current{};
-    if (!requestedGeometry_.Load(&current)) return 0;
-    if ((uint32_t)current.channels == want && current.mode == mode) return 0;
+    const bool haveCurrent = requestedGeometry_.Load(&current);
     uint64_t generation = 0;
     if (fnRequestGeometry_(engine_, (int32_t)want, mode, &generation) !=
-        AURADSP_OK) {
+            AURADSP_OK ||
+        generation == 0) {
         return 0;  // 失败保留上一份完整 pending/active 几何。
     }
+    if (haveCurrent && current.generation == generation &&
+        (uint32_t)current.channels == want && current.mode == mode)
+        return 0;
     const aurahost::GeometrySnapshot next{generation, (int32_t)want, mode};
     if (!requestedGeometry_.Publish(next)) return 0;
     engCh_ = want;
     uint32_t applied = 0;
-    if ((uint32_t)current.channels != want) applied |= 1u;
-    if (current.mode != mode) applied |= 2u;
+    if (!haveCurrent || (uint32_t)current.channels != want) applied |= 1u;
+    if (!haveCurrent || current.mode != mode) applied |= 2u;
     return applied;
 }
 

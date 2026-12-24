@@ -86,8 +86,9 @@ private:
     mutable std::mutex mMutex;            /* 控制面参数桥（非 RT 路径） */
     auradsp_handle mHandle = nullptr;
     /* 钉死几何（2026-12-05 审查 T3）：registrar 只按打开宽度备缓冲，process 经
-     * auradsp_process_geometry 只处理这一代；经参数面到达的其它几何请求不会
-     * 被激活。open()、reset() 与 setMode() 之后都必须重新钉。 */
+     * auradsp_process_geometry 只处理这一代；channels.count/mode 经参数面到达
+     * 不会改变钉死宽度，spatial.output/channels.layout 成功后则重钉到新代号。
+     * open()、reset()、setMode() 与几何 payload 参数之后都必须重新钉。 */
     auradsp_geometry mPinned{};
     int mRate = 0;
     int mChannels = 0;

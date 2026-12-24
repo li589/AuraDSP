@@ -242,13 +242,15 @@ bool AuraAsioDriver::RequestEngineGeometry(int32_t channels, int32_t mode) {
         (mode != 0 && mode != 1))
         return false;
     aurahost::GeometrySnapshot current{};
-    if (m_requestedGeometry.Load(&current) &&
-        current.channels == channels && current.mode == mode)
-        return true;
+    const bool haveCurrent = m_requestedGeometry.Load(&current);
     uint64_t generation = 0;
     if (m_engineLoader.RequestGeometry(m_engine, channels, mode, &generation) !=
-        AURADSP_OK)
+            AURADSP_OK ||
+        generation == 0)
         return false;
+    if (haveCurrent && current.generation == generation &&
+        current.channels == channels && current.mode == mode)
+        return true;
     return m_requestedGeometry.Publish({generation, channels, mode});
 }
 

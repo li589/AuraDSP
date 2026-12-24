@@ -292,29 +292,21 @@ static void hook_spatial_binaural(auradsp_handle h) {
     }
 }
 
-/* BUG-S01：输出目标变化会切换双耳折叠/混响归属/延迟口径，
- * 与 hook_spatial_binaural 同式做全模块重置与重算。 */
-static void hook_spatial_output(auradsp_handle h) {
-    reset_channel_state(h);
-    compute_latency(h, &h->latency_ms);
-    if (h->open.load() && h->p.comp_enable.load(std::memory_order_relaxed)) {
-        apply_comp(h);
-    }
-}
-
 /* BUG-S01：spatial.output 自定义 setter（0=auto、1=耳机、2=扬声器）。
- * 越界按参数表惯例钳制；变化时重走 topology 重置/延迟/混响判定。 */
+ * 越界按参数表惯例钳制；变化时走完整几何请求（新代 + 块边界切换），
+ * 由 request_geometry_locked 统一做延迟/重置/comp 重配。 */
 static auradsp_status set_spatial_output(auradsp_handle h, const void* value,
                                          uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     int32_t v = *(const int32_t*)value;
     if (v < 0) v = 0;
     if (v > 2) v = 2;
-    if (v != h->p.spatial_output.load(std::memory_order_relaxed)) {
-        h->p.spatial_output.store(v);
-        hook_spatial_output(h);
-    }
-    return AURADSP_OK;
+    if (v == h->p.spatial_output.load(std::memory_order_relaxed))
+        return AURADSP_OK;
+    return request_geometry_locked(
+        h, h->pending_channels.load(std::memory_order_relaxed),
+        h->pending_mode.load(std::memory_order_relaxed),
+        h->p.channels_layout.load(std::memory_order_relaxed), v, nullptr);
 }
 
 /* Phase 1：头部俯仰/侧倾（度）与虚拟源距离/空气吸收。均为纯渲染参数，
@@ -980,7 +972,9 @@ static auradsp_status set_channels_mode(auradsp_handle h, const void* value, uin
         return AURADSP_E_PARAM;
     }
     return request_geometry_locked(
-        h, h->pending_channels.load(std::memory_order_relaxed), v, nullptr);
+        h, h->pending_channels.load(std::memory_order_relaxed), v,
+        h->p.channels_layout.load(std::memory_order_relaxed),
+        h->p.spatial_output.load(std::memory_order_relaxed), nullptr);
 }
 
 static auradsp_status set_channels_count(auradsp_handle h, const void* value, uint32_t bytes) {
@@ -991,7 +985,9 @@ static auradsp_status set_channels_count(auradsp_handle h, const void* value, ui
         return AURADSP_E_PARAM;
     }
     return request_geometry_locked(
-        h, v, h->pending_mode.load(std::memory_order_relaxed), nullptr);
+        h, v, h->pending_mode.load(std::memory_order_relaxed),
+        h->p.channels_layout.load(std::memory_order_relaxed),
+        h->p.spatial_output.load(std::memory_order_relaxed), nullptr);
 }
 
 static auradsp_status get_channels_mode(auradsp_handle h, void* out_value, uint32_t bytes) {
@@ -1016,12 +1012,12 @@ static auradsp_status set_channels_layout(auradsp_handle h, const void* value,
         set_error(h, "channels.layout: unsupported (5.1.2 removed; only 0=legacy)");
         return AURADSP_E_PARAM;
     }
-    if (v != h->p.channels_layout.load(std::memory_order_relaxed)) {
-        h->p.channels_layout.store(v);
-        reset_channel_state(h);
-        compute_latency(h, &h->latency_ms);
-    }
-    return AURADSP_OK;
+    if (v == h->p.channels_layout.load(std::memory_order_relaxed))
+        return AURADSP_OK;
+    return request_geometry_locked(
+        h, h->pending_channels.load(std::memory_order_relaxed),
+        h->pending_mode.load(std::memory_order_relaxed), v,
+        h->p.spatial_output.load(std::memory_order_relaxed), nullptr);
 }
 
 /* ---- WP0 脚手架（多声道重构 2026-10-25）------------------------------

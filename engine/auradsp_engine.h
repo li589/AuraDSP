@@ -71,8 +71,11 @@ extern "C" {
 
 typedef struct auradsp_handle_s* auradsp_handle;
 
-/* 完整声道几何。generation 在每次成功请求时递增；active 快照只在
- * auradsp_process 块边界切换，宿主不得拼接不同代的 channels/mode。 */
+/* 宿主可见几何投影（16B ABI）：generation 唯一标识完整几何，channels/mode
+ * 是宿主准备交织缓冲所需的宽度/路由。引擎内部完整几何还包含 layout/output
+ * （channels.layout / spatial.output），任一字段变化都会推进 generation；
+ * 因此宿主用 generation 即可感知完整变化，不需要在公共结构体里重复字段。
+ * active 快照只在 auradsp_process 块边界切换，宿主不得拼接不同代的字段。 */
 typedef struct auradsp_geometry {
     uint64_t generation;
     int32_t channels;
@@ -256,7 +259,8 @@ auradsp_status auradsp_remap_channels(
  * 引擎只处理 expected：它等于 active 时保留该代（即使期间到达新 pending），
  * 或等于 pending 时先激活该代。两者皆不符返回 AURADSP_E_STATE，且不触碰
  * 输入/输出或推进状态；因此宿主无需赢得查询/process 竞态。expected 为空、
- * generation=0 或非法 channels/mode 返回 E_PARAM。RT 定常时间、零分配/锁/IO/等待。 */
+ * generation=0 或非法 channels/mode 返回 E_PARAM。generation 覆盖内部
+ * layout/output，匹配 generation 即匹配完整几何。RT 定常时间、零分配/锁/IO/等待。 */
 auradsp_status auradsp_process_geometry(
     auradsp_handle h, const float* in, float* out, int frames,
     const auradsp_geometry* expected);
@@ -272,11 +276,19 @@ auradsp_status auradsp_process_geometry(
  * 请求的那一代，采纳时同块消费，不受影响。
  * 因此 request 之后宿主应在下一块以 expected == pending 或 expected == NULL
  * 处理（NULL 入口在下一块直接采纳 pending）。长期停留旧代不会破坏引擎状态，
- * 但期间切换空间/双耳时 RT 独占状态会一直保持旧值，直到采纳新代。 */
+ * 但期间切换空间/双耳时 RT 独占状态会一直保持旧值，直到采纳新代。
+ * 参数面变更 channels.layout / spatial.output 同样会发布新 pending 代；宿主
+ * 在参数应用后应重新调用 auradsp_request_geometry（相同 channels/mode 返回
+ * 当前 pending 代）并发布，否则旧 expected 会一直保留旧 layout/output。 */
 
 /* 请求只发布 pending；成功时 generation 非空则返回新代号。下一 RT 块开始
- * 才激活完整几何。active 查询为定常时间、无分配/无锁，可在块边界调用；
- * 发布中的瞬时状态返回 AURADSP_E_STATE，调用方须保留上一份完整快照。 */
+ * 才激活完整几何。layout/output 由参数面（channels.layout / spatial.output）
+ * 维护并随 pending 保留；本入口只改 channels/mode，不重置它们。
+ * 若 channels/mode 与当前 pending 相同，返回当前 pending 代号（不制造新代）——
+ * 宿主在参数面变更 layout/output 后可调用本入口刷新并采纳新代号；否则
+ * expected 旧代将按 ENG-24 契约保留旧 active，layout/output 不会切换。
+ * active 查询为定常时间、无分配/无锁，可在块边界调用；发布中的瞬时状态
+ * 返回 AURADSP_E_STATE，调用方须保留上一份完整快照。 */
 auradsp_status auradsp_request_geometry(auradsp_handle h, int32_t channels,
                                         int32_t mode, uint64_t* generation);
 auradsp_status auradsp_get_active_geometry(auradsp_handle h,
