@@ -39,6 +39,9 @@ EXTRA = [
 ]
 SKIP_DIRS = {"参考技术手册", "android_guides_cn", "forensics"}
 LINK_RE = re.compile(r"(!?\[[^\]]*\]\()([^)]+)(\))")
+# 行内代码（单/双反引号）里的 `[x](...)` 只是示例，不应按链接检查。
+# 例如 review 文档里的反例 `[x](docs/missing.md#anchor)`。
+INLINE_CODE_RE = re.compile(r"(?<!`)(`+)([^\n]+?)\1(?!`)")
 
 
 def iter_markdown():
@@ -61,7 +64,7 @@ def strip_code_fences(text: str) -> str:
             out.append("")
             continue
         out.append("" if fenced else line)
-    return "\n".join(out)
+    return INLINE_CODE_RE.sub("", "\n".join(out))
 
 
 def resolve(src: str, raw: str):
