@@ -2564,3 +2564,20 @@ G2 仍在本册登记编号。行为逐值不变（求和顺序与系数同式�
 0.99π，与 filter_recalc 同兜底）；`dsp/dsp_filter.cpp` filter_recalc
 （截止频率按采样率钳到 ≤0.49·fs，低采样率不再静默搬移）。非 legacy
 条目，按门禁 G2 在本册登记编号。48k/96k 下行为不变。
+
+## P-126 压缩器 granularity 映射统一（2026-12-25，RV22-ENG B-12）
+
+**位置**：`jdsp/Effects/dynamic.c` — `CompressorApplyParamTail`、
+`CompressorApplyCurve`。
+
+**根因**：上游 `tfresolution==3` 分支重复 `granularity==3`（0.99 与 1.0），
+2 档无缩放、4 档靠 else 兜底；`tfresolution<3` 的 avgBW 表与 rate 缩放表
+各自手写，档位覆盖不一致。
+
+**修复**：两处映射合并为单表 `kCompGranularityMap[5]`（avgBW / rateScale）：
+0→1.65/0.90、1→1.45/0.95、2→1.20/0.99、3→1.15/1.00、4→1.08/1.00；
+索引经 `CompressorGranularityIndex` 钳到 0..4。2 档补回 0.99，3/4 档保持
+1.00；avgBW 数值不变。
+
+**测试**：`dsp_boundary_test compressor` 新增 `test_compressor_granularity_map`
+（tfresolution=3 下 0..4 档 alpha 相对 3 档为 0.90/0.95/0.99/1.00/1.00）。

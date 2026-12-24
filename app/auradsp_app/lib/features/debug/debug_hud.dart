@@ -6,10 +6,40 @@
  * 回执的参数数。点击标题折叠，避免遮挡具体控件。
  */
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/debug/debug_trace.dart';
+
+/// 根部调试 HUD 叠层：订阅 [DebugTrace.enabledListenable]，运行时开关
+/// 立即挂载/卸下；窄屏（<600）把面板抬到底栏上方，避免被底栏遮住。
+class DebugHudOverlay extends StatelessWidget {
+  final Widget child;
+  const DebugHudOverlay({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: DebugTrace.instance.enabledListenable,
+      builder: (context, enabled, _) {
+        final size = MediaQuery.maybeSizeOf(context);
+        final narrow = size != null && size.width < 600;
+        return Stack(
+          children: [
+            child,
+            if (enabled)
+              Positioned(
+                right: 12,
+                bottom: 12 + (narrow ? 64 : 0),
+                child: const DebugTraceHud(),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
 
 class DebugTraceHud extends StatefulWidget {
   const DebugTraceHud({super.key});
@@ -59,11 +89,18 @@ class _DebugTraceHudState extends State<DebugTraceHud> {
     final scheme = Theme.of(context).colorScheme;
     final events = DebugTrace.instance.lastEvents;
     final shown = _expanded ? events.reversed.take(8).toList() : const <DebugEvent>[];
+    final screen = MediaQuery.maybeSizeOf(context);
+    final panelWidth = screen == null
+        ? 390.0
+        : math.min(390.0, math.max(0.0, screen.width - 24));
+    final panelMaxHeight = screen == null
+        ? 260.0
+        : math.min(260.0, math.max(0.0, screen.height - 24));
     return Material(
       color: Colors.transparent,
       child: Container(
-        width: 390,
-        constraints: const BoxConstraints(maxHeight: 260),
+        width: panelWidth,
+        constraints: BoxConstraints(maxHeight: panelMaxHeight),
         decoration: BoxDecoration(
           color: scheme.surface.withValues(alpha: 0.94),
           borderRadius: BorderRadius.circular(10),

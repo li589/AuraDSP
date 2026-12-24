@@ -2300,24 +2300,41 @@ static void CompressorApplyTimeFacs(FFTCompander *cm, float fs)
 	}
 }
 
+/* [PATCHED-AuraDSP P-126] granularity 0..4 统一映射表（RV22-ENG B-12）：
+ * 上游 tfresolution=3 分支重复 ==3 导致 2 档无缩放；两处映射合并为
+ * 单表，2 档补 0.99，3/4 档 1.0。 */
+typedef struct
+{
+	double avgBW;
+	float rateScale;
+} CompGranularityMap;
+
+static const CompGranularityMap kCompGranularityMap[5] = {
+	{ 1.65, 0.90f },
+	{ 1.45, 0.95f },
+	{ 1.20, 0.99f },
+	{ 1.15, 1.00f },
+	{ 1.08, 1.00f },
+};
+
+static int CompressorGranularityIndex(int granularity)
+{
+	if (granularity < 0)
+		return 0;
+	if (granularity > 4)
+		return 4;
+	return granularity;
+}
+
 /* 参数尾差（FFTCompanderInit 之后）：fgt_fac / avgBW（与原 SetParam 同式） */
 static void CompressorApplyParamTail(FFTCompander *cm, float fs)
 {
 	CompressorApplyTimeFacs(cm, fs);
 	if (cm->tfresolution < 3)
 	{
-		double avgBW;
-		if (!cm->granularity)
-			avgBW = 1.65;
-		else if (cm->granularity == 1)
-			avgBW = 1.45;
-		else if (cm->granularity == 2)
-			avgBW = 1.2;
-		else if (cm->granularity == 3)
-			avgBW = 1.15;
-		else
-			avgBW = 1.08;
-		FFTCompanderSetavgBW(cm, avgBW);
+		const CompGranularityMap *map =
+			&kCompGranularityMap[CompressorGranularityIndex(cm->granularity)];
+		FFTCompanderSetavgBW(cm, map->avgBW);
 	}
 }
 /* 增益曲线尾差：端点补齐 + pchip 重绑 + DREmult/headRoomdB 重算
@@ -2386,14 +2403,9 @@ static void CompressorApplyCurve(FFTCompander *cm, float fs)
 		const float oX[11] = { -1.2, -0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 1.2 };
 		const float oY[11] = {  0.05, 0.09, 0.15, 0.17, 0.2, 0.25, 0.1, 0.05, 0.008, 0.005, 0.003 };
 		float rate = lerp1DNoExtrapo(avgGain, oX, oY, 11);
-		if (!cm->granularity)
-			rate *= 0.9f;
-		else if (cm->granularity == 1)
-			rate *= 0.95f;
-		else if (cm->granularity == 3)
-			rate *= 1.0f;
-		else if (cm->granularity == 4)
-			rate *= 1.0f;
+		const CompGranularityMap *map =
+			&kCompGranularityMap[CompressorGranularityIndex(cm->granularity)];
+		rate *= map->rateScale;
 		cm->alpha = rate / cm->updatePerNSmps;
 		cm->headRoomdB = 10.0f;
 		for (int i = 0; i < DYN_BANDS_GAMMATONE; i++)

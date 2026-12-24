@@ -248,7 +248,7 @@ struct Params {
     /* WP0 脚手架：channels.count 的自动/手动模式状态载体（0=自动/1=手动），
      * 不参与 DSP 计算，仅保证 UI 选择可回读。 */
     std::atomic<int32_t>  channels_count_mode{0};
-    std::atomic<int32_t>  channels_layout{0}; /* 0=legacy、1=5.1.2（8ch 6/7=顶置） */
+    std::atomic<int32_t>  channels_layout{0}; /* 0=legacy；5.1.2 已移除，setter 拒绝非 0 */
     /* Liveprog（EEL2 实时可编程 DSP；vendor 补丁 P-001 提供 slider1..8） */
     std::atomic<int32_t>  lp_enable{0};
     std::atomic<float>    lp_param[64];         /* slider1..64（C++20 值初始化 = 0） */

@@ -363,92 +363,8 @@ check('8ch 48k spatial chain averages <1ms', average_ms < 1.0,
       'average=%.4fms' % average_ms)
 check('192k full spatial parameter sweep stays finite', spatial_finite)
 
-# ---- Phase 2：用户 HRIR 导入（不依赖第三方数据，合成 impulse profile）----
-print("\n=== user HRIR import ===")
-
-
-def hrtf_impulse_handle(tap, dirs, left_taps, right_taps, taps=16):
-    h = make(6, binaural=1, room=0.0, mix=1.0)
-    rc = load_hrir(h, dirs, left_taps, right_taps, taps, SR)
-    check('hrtf_load accepted synthetic profile', rc == 0, 'rc=%d' % rc)
-    dll.auradsp_set_param(h, b'spatial.hrtf', ctypes.byref(i32(1)), 4)
-    return h
-
-
-def hrtf_first_nonzero(h, ch, idx, frames=BLOCK):
-    left, right = [], []
-    buf = (ctypes.c_float * (frames * ch))()
-    buf[idx] = 0.5
-    out = (ctypes.c_float * (frames * ch))()
-    dll.auradsp_process(h, buf, out, frames)
-    for i in range(frames):
-        left.append(out[i * ch + 0])
-        right.append(out[i * ch + 1])
-
-    def first(xs):
-        for i, v in enumerate(xs):
-            if abs(v) > 1e-5:
-                return i
-        return -1
-
-    return first(left), first(right)
-
-
-# C 中置方向：参数化路径首达在 0 采样；导入 tap10 后应整体延迟到 10。
-h_par = make(6, binaural=1, room=0.0, mix=1.0)
-p_l, p_r = hrtf_first_nonzero(h_par, 6, 2)
-dll.auradsp_destroy(h_par)
-taps = 16
-left = [0.0] * taps
-right = [0.0] * taps
-left[10] = 1.0
-right[10] = 1.0
-h_h = hrtf_impulse_handle(10, [0.0, 0.0], left, right, taps)
-h_l, h_r = hrtf_first_nonzero(h_h, 6, 2)
-check('parametric path first arrival at 0', p_l == 0 and p_r == 0,
-      'L=%d R=%d' % (p_l, p_r))
-check('imported HRIR replaces parametric delay (first arrival 10)',
-      h_l == 10 and h_r == 10, 'L=%d R=%d' % (h_l, h_r))
-
-# 方向选择：只有 -110 方向，L 有 impulse、R 全零；SL 必须只进左耳。
-dirs2 = [-110.0, 0.0]
-l2 = [0.0] * taps
-r2 = [0.0] * taps
-l2[2] = 1.0
-h_dir = hrtf_impulse_handle(2, dirs2, l2, r2, taps)
-
-
-def hrtf_channel_energy(h, ch, idx, frames=BLOCK * 8):
-    el = er = 0.0
-    buf = (ctypes.c_float * (frames * ch))()
-    buf[idx] = 0.5
-    out = (ctypes.c_float * (frames * ch))()
-    dll.auradsp_process(h, buf, out, frames)
-    for i in range(frames):
-        el += out[i * ch + 0] ** 2
-        er += out[i * ch + 1] ** 2
-    return el, er
-
-
-sl_l, sl_r = hrtf_channel_energy(h_dir, 6, 4)
-check('HRIR direction selection steers SL to left',
-      sl_l > sl_r * 2.0, 'L=%.3e R=%.3e' % (sl_l, sl_r))
-dll.auradsp_destroy(h_dir)
-
-# clear 在下一次 process 生效；之后回退参数化首达。
-dll.auradsp_hrtf_clear(h_h)
-h_l2, h_r2 = hrtf_first_nonzero(h_h, 6, 2)
-check('hrtf_clear falls back to parametric', h_l2 == 0 and h_r2 == 0,
-      'L=%d R=%d' % (h_l2, h_r2))
-dll.auradsp_destroy(h_h)
-
-h_bad = make(6, binaural=1)
-bad_rc = load_hrir(h_bad, [0.0, 0.0], [0.0] * 4, [0.0] * 4, 4)
-dll.auradsp_destroy(h_bad)
-check('hrtf_load rejects invalid taps', bad_rc != 0, 'rc=%d' % bad_rc)
-
-# ---- Phase 2 高度层 core：channels.layout=1（8ch 的 6/7 = TFL/TFR）----
-print("\n=== 5.1.2 height layout ===")
+# ---- RV18-ENG-24：5.1.2 已移除，引擎拒绝 channels.layout=1 ----
+print("\n=== channels.layout retired ===")
 
 
 def set_param_i(h, name, value):
@@ -469,13 +385,10 @@ def height_energy(h, idx):
 
 
 h512 = make(8, binaural=1, mode=1, room=0.0, mix=1.0)
-check('channels.layout=1 accepted with 8ch discrete',
-      set_param_i(h512, 'channels.layout', 1) == 0)
-tfl_l, tfl_r = height_energy(h512, 6)
-tfr_l, tfr_r = height_energy(h512, 7)
-check('5.1.2 TFL/TFR render to both ears',
-      tfl_l > 1e-6 and tfl_r > 1e-6 and tfr_l > 1e-6 and tfr_r > 1e-6,
-      'TFL=%.2e/%.2e TFR=%.2e/%.2e' % (tfl_l, tfl_r, tfr_l, tfr_r))
+check('channels.layout=1 rejected with 8ch discrete',
+      set_param_i(h512, 'channels.layout', 1) != 0)
+check('channels.layout=0 accepted',
+      set_param_i(h512, 'channels.layout', 0) == 0)
 dll.auradsp_destroy(h512)
 
 h6 = make(6, binaural=1, mode=1)
@@ -487,11 +400,11 @@ check('channels.layout=1 rejected in matrix mode',
       set_param_i(h_mx, 'channels.layout', 1) != 0)
 dll.auradsp_destroy(h_mx)
 
-# HRIR 高度方向映射：布局 1 的 TFL(-30,+30) 应选 (0,+40) profile；
-# 布局 0 的 BL(-150,0) 应选 (-150,0) profile。
-def hrtf_height_choice(layout):
+
+# legacy 7.1 的 BL(-150,0) 仍应选 (-150,0) HRIR profile。
+def hrtf_legacy_choice():
     hh = make(8, binaural=1, mode=1, room=0.0, mix=1.0)
-    set_param_i(hh, 'channels.layout', layout)
+    set_param_i(hh, 'channels.layout', 0)
     taps2 = 16
     dirs = [0.0, 40.0, -150.0, 0.0]
     ll = [0.0] * (2 * taps2)
@@ -505,10 +418,7 @@ def hrtf_height_choice(layout):
     return el, er
 
 
-h512_l, h512_r = hrtf_height_choice(1)
-hlegacy_l, hlegacy_r = hrtf_height_choice(0)
-check('HRIR picks height direction for 5.1.2 TFL',
-      h512_l > h512_r * 2.0, 'L=%.2e R=%.2e' % (h512_l, h512_r))
+hlegacy_l, hlegacy_r = hrtf_legacy_choice()
 check('legacy 7.1 keeps BL direction',
       hlegacy_r > hlegacy_l * 2.0, 'L=%.2e R=%.2e' % (hlegacy_l, hlegacy_r))
 

@@ -778,6 +778,21 @@ int RunSpatialBoundary() {
     Check(h->spat_lp[1] > 0.0f, "center dead zone must advance far-ear lowpass state");
 
     Check(layout_for(7).bc == 6, "6.1 layout must map ch6 to back-center");
+    {
+        auradsp_handle lh = auradsp_create(48000.0f, 512);
+        Check(lh != nullptr, "create layout rejection engine");
+        if (lh) {
+            int eight = 8, one = 1, zero = 0;
+            Check(auradsp_set_param(lh, "channels.count", &eight, 4) == AURADSP_OK &&
+                      auradsp_set_param(lh, "channels.mode", &one, 4) == AURADSP_OK,
+                  "layout: 8ch discrete setup");
+            Check(auradsp_set_param(lh, "channels.layout", &one, 4) != AURADSP_OK,
+                  "channels.layout=1 must be rejected (5.1.2 removed)");
+            Check(auradsp_set_param(lh, "channels.layout", &zero, 4) == AURADSP_OK,
+                  "channels.layout=0 must remain accepted");
+            auradsp_destroy(lh);
+        }
+    }
     auto binaural_band_ratio = [](int channel, float frequency) {
         auto renderer = std::make_unique<auradsp_handle_s>();
         renderer->sample_rate = 48000.0f;
@@ -1544,6 +1559,41 @@ void test_compressor_commit_continuity() {
     auradsp_destroy(h);
 }
 
+void test_compressor_granularity_map() {
+    auradsp_handle h = auradsp_create(48000.0f, 512);
+    Check(h != nullptr, "create compressor granularity engine");
+    if (!h) return;
+    int one = 1;
+    int tf3 = 3;
+    Check(auradsp_set_param(h, "comp.enable", &one, 4) == AURADSP_OK,
+          "granularity: comp enable");
+    Check(auradsp_set_param(h, "comp.tfresolution", &tf3, 4) == AURADSP_OK,
+          "granularity: tfresolution=3");
+    float alpha[5] = {};
+    for (int g = 0; g <= 4; ++g) {
+        int gg = g;
+        Check(auradsp_set_param(h, "comp.granularity", &gg, 4) == AURADSP_OK,
+              "granularity: set 0..4");
+        apply_comp(h);
+        Check(h->jdsp.compActive[0][0] != nullptr,
+              "granularity: active compander published");
+        if (h->jdsp.compActive[0][0] != nullptr)
+            alpha[g] = h->jdsp.compActive[0][0]->alpha;
+    }
+    Check(alpha[3] > 0.0f, "granularity: base alpha positive");
+    if (alpha[3] > 0.0f) {
+        Check(std::fabs(alpha[0] / alpha[3] - 0.90f) < 1e-4f,
+              "granularity 0 rate scale must be 0.90");
+        Check(std::fabs(alpha[1] / alpha[3] - 0.95f) < 1e-4f,
+              "granularity 1 rate scale must be 0.95");
+        Check(std::fabs(alpha[2] / alpha[3] - 0.99f) < 1e-4f,
+              "granularity 2 rate scale must be 0.99");
+        Check(std::fabs(alpha[4] / alpha[3] - 1.00f) < 1e-4f,
+              "granularity 4 rate scale must be 1.00");
+    }
+    auradsp_destroy(h);
+}
+
 void test_compressor_commit_retry() {
     auto h = std::make_unique<auradsp_handle_s>();
     h->sample_rate = 48000.0f;
@@ -2296,6 +2346,7 @@ int main(int argc, char** argv) {
         test_compressor_mb_96k();
         test_compressor_gr_units();
         test_compressor_commit_continuity();
+        test_compressor_granularity_map();
     }
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
     else if (std::strcmp(mode, "batch_f_guards") == 0) failures += RunBatchFGuards();

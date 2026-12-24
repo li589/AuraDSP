@@ -22,6 +22,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/widgets.dart';
 
 import '../../engine/debug_log.dart';
@@ -65,7 +66,18 @@ class DebugTrace {
 
   static final DebugTrace instance = DebugTrace._();
 
-  bool enabled = false;
+  final ValueNotifier<bool> _enabledNotifier = ValueNotifier<bool>(false);
+
+  /// 调试流是否开启。HUD 通过 [enabledListenable] 订阅运行时开关，
+  /// 不再依赖 MaterialApp 外观重建（设置页切换后立即挂载/卸下）。
+  bool get enabled => _enabledNotifier.value;
+  set enabled(bool value) {
+    if (_enabledNotifier.value == value) return;
+    _enabledNotifier.value = value;
+  }
+
+  ValueListenable<bool> get enabledListenable => _enabledNotifier;
+
   bool console = false;
   String logPath = '';
 

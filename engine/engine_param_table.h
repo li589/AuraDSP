@@ -979,11 +979,6 @@ static auradsp_status set_channels_mode(auradsp_handle h, const void* value, uin
         set_error(h, "channels.mode: out of range (0=matrix, 1=discrete)");
         return AURADSP_E_PARAM;
     }
-    if (h->p.channels_layout.load(std::memory_order_relaxed) ==
-            kLayout512 && v != 1) {
-        set_error(h, "channels.mode: rejected (5.1.2 layout requires discrete mode)");
-        return AURADSP_E_PARAM;
-    }
     return request_geometry_locked(
         h, h->pending_channels.load(std::memory_order_relaxed), v, nullptr);
 }
@@ -993,11 +988,6 @@ static auradsp_status set_channels_count(auradsp_handle h, const void* value, ui
     const int32_t v = *(const int32_t*)value;
     if (v != 2 && v != 4 && v != 6 && v != 8) {
         set_error(h, "channels.count: out of range (2/4/6/8 only)");
-        return AURADSP_E_PARAM;
-    }
-    if (h->p.channels_layout.load(std::memory_order_relaxed) ==
-            kLayout512 && v != 8) {
-        set_error(h, "channels.count: rejected (5.1.2 layout requires 8 channels)");
         return AURADSP_E_PARAM;
     }
     return request_geometry_locked(
@@ -1016,20 +1006,14 @@ static auradsp_status get_channels_count(auradsp_handle h, void* out_value, uint
     return AURADSP_OK;
 }
 
-/* 高度层 core（2026-12-17）：0=legacy 7.1、1=5.1.2（8ch 槽 6/7=TFL/TFR）。
- * 5.1.2 必须 8ch + 离散模式；三处 setter 交叉校验。 */
+/* [RV18-ENG-24 2026-12-25] 5.1.2 已移除：引擎层只接受 legacy 7.1（0），
+ * 任何非 0 值（含旧会话/宿主残留的 1）一律拒绝，不再提供 5.1.2 入口。 */
 static auradsp_status set_channels_layout(auradsp_handle h, const void* value,
                                           uint32_t bytes) {
     if (bytes < 4) return AURADSP_E_PARAM;
     const int32_t v = *(const int32_t*)value;
-    if (v < 0 || v > 1) {
-        set_error(h, "channels.layout: out of range (0=legacy, 1=5.1.2)");
-        return AURADSP_E_PARAM;
-    }
-    if (v == kLayout512 &&
-        (h->pending_channels.load(std::memory_order_relaxed) != 8 ||
-         h->pending_mode.load(std::memory_order_relaxed) != 1)) {
-        set_error(h, "channels.layout: unsupported (5.1.2 requires 8 channels in discrete mode)");
+    if (v != 0) {
+        set_error(h, "channels.layout: unsupported (5.1.2 removed; only 0=legacy)");
         return AURADSP_E_PARAM;
     }
     if (v != h->p.channels_layout.load(std::memory_order_relaxed)) {
