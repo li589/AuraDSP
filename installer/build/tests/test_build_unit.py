@@ -427,6 +427,7 @@ class TestLinuxBuilder(unittest.TestCase):
                 run=fake_run, build_pm_sdk=fake_rebuild,
                 die_fn=lambda m: common.BuildError(m),
                 log_fn=lambda m: None,
+                external_sdk=False,
             )
             linux_build._build_projectm(**kw)
             self.assertEqual(rebuilt, [])
@@ -438,6 +439,142 @@ class TestLinuxBuilder(unittest.TestCase):
             self.assertEqual(rebuilt, [1])
             self.assertTrue(any("projectM bridge configure" == what
                                 for _c, _cwd, what in calls))
+
+    def test_normalize_projectm_sdk_root(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _src, install = self._make_sdk_layout(base)
+            self.assertEqual(
+                linux_build._normalize_projectm_sdk_root(install), install)
+            # Release 布局：头与库都在 Release/ 下，返回 Release 目录
+            rel = base / "sdk-rel"
+            (rel / "Release" / "include" / "projectM-4").mkdir(parents=True)
+            (rel / "Release" / "include" / "projectM-4" / "core.h"
+             ).write_text("", encoding="utf-8")
+            (rel / "Release" / "lib").mkdir()
+            (rel / "Release" / "lib" / "libprojectM-4.so.4.2.0"
+             ).write_bytes(b"so")
+            self.assertEqual(linux_build._normalize_projectm_sdk_root(rel),
+                             rel / "Release")
+            # 仅有头无库 → 无效
+            empty = base / "empty"
+            (empty / "include" / "projectM-4").mkdir(parents=True)
+            (empty / "include" / "projectM-4" / "core.h"
+             ).write_text("", encoding="utf-8")
+            (empty / "lib").mkdir()
+            self.assertIsNone(linux_build._normalize_projectm_sdk_root(empty))
+            self.assertIsNone(linux_build._normalize_projectm_sdk_root(
+                base / "missing"))
+
+    def test_external_projectm_sdk_from_toolchain(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _src, valid = self._make_sdk_layout(base)
+            bad = base / "bad-sdk"
+            bad.mkdir()
+            seen = {}
+
+            def fake_tc(mapping):
+                return SimpleNamespace(
+                    sdk=lambda key: mapping.get(key, ""))
+
+            with mock.patch.object(linux_build, "load_toolchain_module",
+                                   return_value=fake_tc(
+                                       {"projectm_linux_x64": str(valid)})):
+                self.assertEqual(linux_build._external_projectm_sdk(), valid)
+                seen["valid"] = True
+            with mock.patch.object(linux_build, "load_toolchain_module",
+                                   return_value=fake_tc(
+                                       {"projectm_linux_x64": str(bad),
+                                        "projectm": str(valid)})):
+                self.assertEqual(linux_build._external_projectm_sdk(), valid)
+            with mock.patch.object(linux_build, "load_toolchain_module",
+                                   return_value=fake_tc(
+                                       {"projectm_linux_x64": str(bad)})):
+                self.assertIsNone(linux_build._external_projectm_sdk())
+            with mock.patch.object(linux_build, "load_toolchain_module",
+                                   return_value=None):
+                self.assertIsNone(linux_build._external_projectm_sdk())
+            self.assertTrue(seen.get("valid"))
+
+    def test_build_projectm_uses_external_sdk_without_rebuild(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _src, external = self._make_sdk_layout(base)
+            bridge_build = base / "bridge-build"
+            bridge_so = base / "bridge.so"
+            bridge_so.write_bytes(b"so")
+            calls = []
+
+            def fake_run(cmd, cwd, what, **kw):
+                calls.append((list(cmd), cwd, what, kw))
+
+            def fail_rebuild(*args, **kwargs):
+                raise AssertionError("外部 SDK 有效时不应重编")
+
+            linux_build._build_projectm(
+                root=base / "repo",
+                pm_sdk_install=base / "local-install",
+                pm_bridge_src=base / "bridge-src",
+                pm_bridge_build=bridge_build,
+                pm_bridge_so=bridge_so,
+                run=fake_run, build_pm_sdk=fail_rebuild,
+                die_fn=lambda m: common.BuildError(m),
+                log_fn=lambda m: None,
+                env={"TOOLCHAIN_MARK": "1"},
+                external_sdk=external,
+            )
+            configure = [c for c, _cwd, what, _kw in calls
+                         if what == "projectM bridge configure"]
+            self.assertEqual(len(configure), 1)
+            self.assertIn(f"-DAURADSP_PROJECTM_ROOT={external}",
+                          configure[0])
+            self.assertTrue(all(kw.get("env") == {"TOOLCHAIN_MARK": "1"}
+                                for _c, _cwd, _w, kw in calls))
+
+    def test_build_linux_env_passthrough(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            app = root / "app"
+            sync = root / "sync.py"
+            calls = []
+            pm_kwargs = []
+            marker = {"TOOLCHAIN_MARK": "1"}
+
+            def fake_run(cmd, cwd, what, **kw):
+                calls.append((list(cmd), Path(cwd), what, kw))
+
+            def fake_runner(cmd, cwd=None, **kw):
+                calls.append((list(cmd), Path(cwd or "."), "sync-exec", kw))
+                return SimpleNamespace(returncode=0)
+
+            with mock.patch.object(linux_build, "resolve_tool",
+                                   side_effect=lambda n: n):
+                linux_build.build_linux(
+                    root=root, app_dir=app, sync_artifacts=sync,
+                    targets=["all"], config="Release",
+                    run=fake_run,
+                    build_projectm=lambda **kw: pm_kwargs.append(kw),
+                    die_fn=lambda m: common.BuildError(m),
+                    log_fn=lambda m: None, warn_fn=lambda m: None,
+                    runner=fake_runner, env=marker,
+                )
+            self.assertEqual(pm_kwargs, [{"env": marker}])
+            self.assertTrue(calls)
+            self.assertTrue(all(kw.get("env") == marker
+                                for _c, _cwd, _w, kw in calls))
+
+    def test_linux_builder_build_passes_build_environment(self):
+        with tempfile.TemporaryDirectory() as td:
+            builder = linux_build.LinuxBuilder(td)
+            p = BuildParams(platform=Platform.LINUX)
+            sentinel = {"FROM_TOOLCHAIN": "1"}
+            with mock.patch.object(linux_build, "build_environment",
+                                   return_value=sentinel), \
+                    mock.patch.object(linux_build, "build_linux") as bl, \
+                    redirect_stdout(io.StringIO()):
+                builder.build(p)
+            self.assertEqual(bl.call_args.kwargs["env"], sentinel)
 
     def test_build_linux_full_command_plan(self):
         with tempfile.TemporaryDirectory() as td:

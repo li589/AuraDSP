@@ -337,7 +337,7 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
             results.append((t["name"], rc))
         failed = [n for n, rc in results if rc != 0]
         print("=" * 50)
-        print(f"gate 汇总结论：{len(results) - len(failed)}/{len(results)} 通过"
+        print(f"{group} 汇总结论：{len(results) - len(failed)}/{len(results)} 通过"
               + (f"，{len(skipped)} 项跳过（缺前置）" if skipped else ""))
         if skipped:
             print("跳过：" + ", ".join(skipped))
@@ -502,7 +502,7 @@ def main() -> int:
     if first == "verify":
         return cmd_verify(reg)
 
-    if first in ("gate", "test", "build", "gen"):
+    if first in ("gate", "test", "build", "gen", "pack"):
         if first == "build":
             # `build` 同时是组名与统一构建工具名：
             #   无参或首参为选项 -> 调工具；否则（如 build all / build <工具>）

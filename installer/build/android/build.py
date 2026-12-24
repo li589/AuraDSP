@@ -242,6 +242,26 @@ class AndroidBuilder:
                 ok = False
             elif needs_ksu and not self.hal_so.is_file():
                 print(f"  提示 HAL 效果库缺失: {self.hal_so}（auto 将跳过 KSU）")
+
+        # 展示构建子进程实际拿到的 SDK/JDK 解析（2026-12-24 补充计划：
+        # 默认从根 toolchain*.json 的 android 段读取，显式 env 最高优先）。
+        env = build_environment()
+        sdk = env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT") or ""
+        if sdk:
+            print(f"  通过 Android SDK ({sdk})")
+        else:
+            print("  提示 Android SDK 未配置：Gradle 将依赖 local.properties "
+                  "或系统 PATH；建议写入 toolchain.local.json 的 "
+                  "android.sdk_root")
+        if env.get("ANDROID_NDK_ROOT"):
+            print(f"  通过 ANDROID_NDK_ROOT ({env['ANDROID_NDK_ROOT']})")
+        if env.get("JAVA_HOME"):
+            print(f"  通过 JAVA_HOME ({env['JAVA_HOME']})")
+        else:
+            print("  提示 JAVA_HOME 未配置（可用 toolchain android.java_home "
+                  "或 tools.java）")
+        if env.get("GRADLE_USER_HOME"):
+            print(f"  通过 GRADLE_USER_HOME ({env['GRADLE_USER_HOME']})")
         return ok
 
     def clean(self, config: str = "Release") -> None:

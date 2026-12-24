@@ -17,6 +17,7 @@ for _p in (str(_INSTALLER_DIR), str(_ROOT_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from installer.build.common import build_environment  # noqa: E402
 from installer.build.linux import build as _impl  # noqa: E402
 
 from ..common import die, log, warn  # noqa: E402
@@ -31,8 +32,8 @@ _PM_SDK_CMAKE_OPTS = list(_impl._PM_SDK_CMAKE_OPTS)
 _SDK_STAMP = _impl._SDK_STAMP
 
 
-def _run(cmd: list[str], cwd: Path, what: str) -> None:
-    _impl._run(cmd, cwd, what, log_fn=log, die_fn=die)
+def _run(cmd: list[str], cwd: Path, what: str, *, env=None) -> None:
+    _impl._run(cmd, cwd, what, log_fn=log, die_fn=die, env=env)
 
 
 def _vendor_fingerprint(src: Path) -> str:
@@ -55,7 +56,7 @@ def _sdk_rebuild_reason(install: Path, src: Path) -> str | None:
     )
 
 
-def _build_pm_sdk() -> None:
+def _build_pm_sdk(*, env=None) -> None:
     _impl._build_pm_sdk(
         root=ROOT,
         pm_sdk_install=PM_SDK_INSTALL,
@@ -63,10 +64,11 @@ def _build_pm_sdk() -> None:
         die_fn=die,
         log_fn=log,
         write_stamp=_write_sdk_stamp,
+        env=env,
     )
 
 
-def _build_projectm() -> None:
+def _build_projectm(*, env=None, external_sdk=None) -> None:
     _impl._build_projectm(
         root=ROOT,
         pm_sdk_install=PM_SDK_INSTALL,
@@ -78,10 +80,13 @@ def _build_projectm() -> None:
         sdk_rebuild_reason=_sdk_rebuild_reason,
         die_fn=die,
         log_fn=log,
+        env=env,
+        external_sdk=external_sdk,
     )
 
 
 def build_linux() -> None:
+    env = build_environment()
     _impl.build_linux(
         root=ROOT,
         app_dir=APP_DIR,
@@ -94,4 +99,5 @@ def build_linux() -> None:
         log_fn=log,
         warn_fn=warn,
         runner=subprocess.run,
+        env=env,
     )

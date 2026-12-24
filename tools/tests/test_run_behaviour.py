@@ -347,6 +347,60 @@ class BuildNameCollision(unittest.TestCase):
         self.assertEqual(self.calls, [("sync-artifacts", [])])
 
 
+class PackGroupDispatch(unittest.TestCase):
+    """2026-12-24 补充计划（B3）：`pack` 分组与 pack-* 成对命令分派。"""
+
+    def setUp(self):
+        self._orig = (run.run_tool, run.run_tool_tests,
+                      run.load_registry, run.check_requirements)
+        self.calls = []
+
+        def fake(tool, extra, log=False, quiet=False):
+            self.calls.append((tool["name"], list(extra)))
+            return (0, 0.0)
+
+        run.run_tool = fake
+        run.check_requirements = lambda t: True
+        other = "linux" if run.PLATFORM != "linux" else "win"
+        run.load_registry = lambda: {"tools": [
+            {"name": "pack-android", "path": "../installer/android/pack.py",
+             "group": "pack", "desc": "android",
+             "platforms": [run.PLATFORM], "interpreter": "python"},
+            {"name": "pack-other", "path": "x", "group": "pack",
+             "desc": "other-platform", "platforms": [other],
+             "interpreter": "python"},
+        ]}
+
+    def tearDown(self):
+        (run.run_tool, run.run_tool_tests, run.load_registry,
+         run.check_requirements) = self._orig
+
+    def _main(self, *argv):
+        orig = sys.argv
+        try:
+            sys.argv = ["run.py", *argv]
+            return run.main()
+        finally:
+            sys.argv = orig
+
+    def test_pack_single_target_forwards_options(self):
+        self.assertEqual(
+            self._main("pack", "pack-android", "--build", "--ksu", "require"),
+            0)
+        self.assertEqual(self.calls,
+                         [("pack-android", ["--build", "--ksu", "require"])])
+
+    def test_pack_all_only_runs_current_platform(self):
+        self.assertEqual(self._main("pack", "all"), 0)
+        self.assertEqual(self.calls, [("pack-android", [])],
+                         "pack all 不得跑其他平台条目，也不自动追加 --build")
+
+    def test_pack_direct_alias_without_group(self):
+        # `run.py pack-android --build` 仍按注册工具直达。
+        self.assertEqual(self._main("pack-android", "--build"), 0)
+        self.assertEqual(self.calls, [("pack-android", ["--build"])])
+
+
 class VerifySteps(unittest.TestCase):
     """T13：verify 必须与工具名对偶，并包含 dart-tests。"""
 

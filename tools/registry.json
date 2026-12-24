@@ -166,6 +166,37 @@
       "desc": "Android 构建（Flutter APK/AAB + KSU 模块）"
     },
     {
+      "name": "pack-windows",
+      "path": "../installer/windows/pack.py",
+      "group": "pack",
+      "platforms": [
+        "win"
+      ],
+      "interpreter": "python",
+      "desc": "Windows 打包（driver/portable/setup/staging；契约不变）"
+    },
+    {
+      "name": "pack-linux",
+      "path": "../installer/linux/pack.py",
+      "group": "pack",
+      "platforms": [
+        "linux"
+      ],
+      "interpreter": "python",
+      "desc": "Linux 打包（deb/driver/AppImage/portable；--build 先构建）"
+    },
+    {
+      "name": "pack-android",
+      "path": "../installer/android/pack.py",
+      "group": "pack",
+      "platforms": [
+        "win",
+        "linux"
+      ],
+      "interpreter": "python",
+      "desc": "Android 打包（APK/AAB/KSU；--build 先构建）"
+    },
+    {
       "name": "theme",
       "path": "gen/gen_theme.py",
       "group": "gen",
