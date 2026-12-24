@@ -338,6 +338,11 @@ extension StateSession on AppModel {
       setFloat(ParamId.inputGain, inputGain);
       setFloat(ParamId.inputBalance(1), inputBalanceL);
       setFloat(ParamId.inputBalance(2), inputBalanceR);
+      // F-06：3..8 声道平衡随会话回放（此前只发 1/2，引擎重建即回 1.0）。
+      for (var c = 3; c <= 8; c++) {
+        setFloat(
+            ParamId.inputBalance(c), mirrorFloat(ParamId.inputBalance(c), 1.0));
+      }
 
       // [P-031] 声道模式必须随会话回放下发：它不在任何 ParamSection 里
       // （不预设持久化），此前恢复后 UI 分段控件显示"离散逐声道"，引擎却

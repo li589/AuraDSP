@@ -1769,7 +1769,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iDdE = idp('ddc.enable'), iDdR = idp('ddc.ready');
             final iShE = idp('shelf.enable'),
                 iShF = idp('shelf.freq'),
-                iShG = idp('shelf.gain');
+                iShG = idp('shelf.gain'),
+                iShC = idp('shelf.channels');
             final iBmE = idp(ParamId.bassmonoEnable),
                 iBmF = idp(ParamId.bassmonoFreq);
             final iBmP = idp(ParamId.bassmonoPairs),
@@ -1826,6 +1827,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iGtHys = idp(ParamId.gateHysteresis),
                 iGtRange = idp(ParamId.gateRange);
             final iGtHold = idp(ParamId.gateHoldMs);
+            final iGtC = idp('gate.channels');
             final iExOs = idp(ParamId.exciterOversample),
                 iTbOs = idp(ParamId.tubeOversample);
             final iLimRel = idp(ParamId.limiterRelease),
@@ -1875,6 +1877,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iFtE = idp(ParamId.filterEnable),
                 iFtT = idp(ParamId.filterType);
             final iFtF = idp(ParamId.filterFreq), iFtQ = idp(ParamId.filterQ);
+            final iFtC = idp('filter.channels');
             final iFvD = idp('freeverb.decay');
             final iFvDa = idp('freeverb.damp'),
                 iFvW = idp('freeverb.wet'),
@@ -1951,6 +1954,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   AuraDspLib.getFloat(p, h, 'input.balance.1') ?? 1.0;
               final inBalRRb =
                   AuraDspLib.getFloat(p, h, 'input.balance.2') ?? 1.0;
+              // F-06：3..8 声道平衡回读（此前只读 1/2，重建后 UI 镜像陈旧）。
+              final inBalChRb = <double>[
+                for (var c = 3; c <= 8; c++)
+                  AuraDspLib.getFloat(p, h, 'input.balance.$c') ?? 1.0,
+              ];
               final tbGainRb = AuraDspLib.getFloat(p, h, 'tube.gain') ?? 4.5;
               final stOnRb =
                   AuraDspLib.getIntNullable(p, h, 'stereo.enable') ?? 0;
@@ -2049,6 +2057,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'shelfEnable': rdInt(iShE) ?? 0,
                 'shelfFreq': rdFloat(iShF) ?? 100.0,
                 'shelfGain': rdFloat(iShG) ?? 0.0,
+                'shelfChannels': rdInt(iShC) ?? 0xFF,
                 'bassmonoEnable': rdInt(iBmE) ?? 0,
                 'bassmonoFreq': rdFloat(iBmF) ?? 120.0,
                 'bassmonoPairs': rdInt(iBmP) ?? 1,
@@ -2109,6 +2118,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'gateRange': rdFloat(iGtRange) ?? -60.0,
                 'gateHoldMs': rdFloat(iGtHold) ?? 10.0,
                 'gateAutoGain': rdInt(iGtG) ?? 0,
+                'gateChannels': rdInt(iGtC) ?? 0xFF,
                 'deesserEnable': rdInt(iDsE) ?? 0,
                 'deesserFreq': rdFloat(iDsF) ?? 6000.0,
                 'deesserAmount': rdFloat(iDsA) ?? 0.5,
@@ -2151,6 +2161,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'filterType': rdInt(iFtT) ?? 0,
                 'filterFreq': rdFloat(iFtF) ?? 80.0,
                 'filterQ': rdFloat(iFtQ) ?? 0.707,
+                'filterChannels': rdInt(iFtC) ?? 0xFF,
                 'fvDecay': rdFloat(iFvD) ?? 0.5,
                 'fvDamp': rdFloat(iFvDa) ?? 0.5,
                 'fvWet':
@@ -2207,6 +2218,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'inputGain': inGainRb,
                 'inputBalanceL': inBalLRb,
                 'inputBalanceR': inBalRRb,
+                'inputBalanceCh': inBalChRb,
                 'tubeGain': tbGainRb,
                 'stereoEnable': stOnRb,
                 'stereoBands': stBandsRb,

@@ -1693,6 +1693,9 @@ void _onBackendStatus(Map raw) {
     shelfOn = (raw['shelfEnable'] as int) != 0;
     shelfFreq = (raw['shelfFreq'] as num).toDouble().clamp(40.0, 400.0);
     shelfGain = (raw['shelfGain'] as num).toDouble();
+    if (raw['shelfChannels'] != null) {
+      _paramValues['shelf.channels'] = raw['shelfChannels'] as int;
+    }
     if (raw['bassmonoEnable'] != null) {
       bassmonoOn = (raw['bassmonoEnable'] as int) != 0;
     }
@@ -1863,6 +1866,9 @@ void _onBackendStatus(Map raw) {
       gateHoldMs = (raw['gateHoldMs'] as num).toDouble();
     }
     if (raw['gateEnable'] != null) gateOn = (raw['gateEnable'] as int) != 0;
+    if (raw['gateChannels'] != null) {
+      _paramValues['gate.channels'] = raw['gateChannels'] as int;
+    }
     if (raw['gateThreshold'] != null) {
       gateThreshold = (raw['gateThreshold'] as num).toDouble();
     }
@@ -1991,6 +1997,9 @@ void _onBackendStatus(Map raw) {
     }
     if (raw['filterEnable'] != null) {
       filterOn = (raw['filterEnable'] as int) != 0;
+    }
+    if (raw['filterChannels'] != null) {
+      _paramValues['filter.channels'] = raw['filterChannels'] as int;
     }
     if (raw['filterType'] != null) {
       filterType = (raw['filterType'] as int).clamp(0, 2);
@@ -2141,6 +2150,13 @@ void _onBackendStatus(Map raw) {
     }
     if (raw['inputBalanceR'] != null) {
       inputBalanceR = (raw['inputBalanceR'] as num).toDouble();
+    }
+    // F-06：3..8 声道平衡回读（镜像型参数，写入 _paramValues 供 UI 读取）。
+    if (raw['inputBalanceCh'] is List) {
+      final list = raw['inputBalanceCh'] as List;
+      for (var i = 0; i < list.length && i < 6; i++) {
+        _paramValues['input.balance.${i + 3}'] = (list[i] as num).toDouble();
+      }
     }
     if (raw['tubeGain'] != null) {
       tubeGain = (raw['tubeGain'] as num).toDouble();

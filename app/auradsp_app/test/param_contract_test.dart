@@ -240,13 +240,6 @@ const Set<String> kEngineOnlyIds = {
   // ---- graph：链顺序（字符串大参数） ----
   'graph.effects',
   'graph.order',
-  // ---- input：多声道 balance 分支（UI 仅 1/2） ----
-  'input.balance.3',
-  'input.balance.4',
-  'input.balance.5',
-  'input.balance.6',
-  'input.balance.7',
-  'input.balance.8',
   // ---- limiter：别名 id limiter.release_ms + 掩码 ----
   'limiter.channel_mask',
   'limiter.release_ms',
