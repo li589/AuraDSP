@@ -82,6 +82,22 @@ void main() {
     }
   });
 
+  test('RV22-APP-50：@meta.placeholders 与值内占位符一致（三语）', () {
+    // 旧口径 _expectedParams 优先取 @meta、从不核对 @meta 与值本身：
+    // 模板 @meta 写错时 gen 形参跟着错、测试仍绿。
+    for (final lang in ['zh', 'en', 'ja']) {
+      final arb = arbs[lang]!;
+      for (final key in _keys(arb)) {
+        final meta = arb['@$key'];
+        final placeholders =
+            meta is Map<String, dynamic> ? meta['placeholders'] : null;
+        if (placeholders is! Map<String, dynamic>) continue;
+        expect(placeholders.keys.toSet(), _placeholders(arb[key] as String),
+            reason: '$lang.@$key.placeholders 与值内占位符不一致');
+      }
+    }
+  });
+
   test('gen 基类成员集 == 模板 arb（zh）非 @ 键集', () {
     final members = _members(genBase, _abstractMember).keys.toSet();
     final zh = _keys(arbs['zh']!);
@@ -137,5 +153,25 @@ void main() {
           reason: '$lang 的 ${missing.length} 条文案与 arb 不一致（改了 arb 忘了重生？）：'
               '${missing.take(8).join(', ')}');
     }
+  });
+
+  test('无未使用键：每键须在 lib/test 源码被引用（RV18-APP-36）', () {
+    // 死键会携带过期口径文案（如 compQuickHintMultiband 称 knee 全局，
+    // 与分频现状矛盾）误导后续接线。词集扫描：lib（除 gen）+ test
+    // 全部标识符；字符串字面量里的键名同样计引用（动态查表不误杀）。
+    final tokens = <String>{};
+    final ident = RegExp(r'[A-Za-z_][A-Za-z0-9_]*');
+    for (final root in ['lib', 'test']) {
+      for (final e in Directory(root).listSync(recursive: true)) {
+        if (e is! File || !e.path.endsWith('.dart')) continue;
+        if (e.path.replaceAll('\\', '/').contains('l10n/gen/')) continue;
+        tokens.addAll(
+            ident.allMatches(e.readAsStringSync()).map((m) => m[0]!));
+      }
+    }
+    final unused = _keys(arbs['zh']!).difference(tokens).toList()..sort();
+    expect(unused, isEmpty,
+        reason: '未使用 l10n 键 ${unused.length} 个（删键三语+gen，或接线）：'
+            '${unused.take(12).join(', ')}');
   });
 }

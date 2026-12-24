@@ -166,6 +166,19 @@ void main() {
       );
     });
 
+    test('RV22-APP-39：边缘自动滚动仅触屏、按拖拽 pointer 跟踪、dispose 取消', () {
+      final card = _squash(
+        _read('app/auradsp_app/lib/features/chain/chain_order_card.dart'),
+      );
+      expect(card.contains('if(!context.usesTouchInput)return;'), isTrue,
+          reason: '桌面指针拖拽不得 jumpTo 页面');
+      expect(card.contains('_dragPointerId'), isTrue);
+      expect(card.contains('e.pointer!=_dragPointerId'), isTrue,
+          reason: '第二根手指不得停掉/劫持第一根的边缘滚动');
+      expect(card.contains('onPointerUp:_onPointerEnd'), isTrue);
+      expect(card.contains('_edgeScrollTimer?.cancel();'), isTrue);
+    });
+
     test('setGraphOrder 改序后广播 UI 通知', () {
       final chain = _read('app/auradsp_app/lib/core/state/state_chain.dart');
       // 字符串感知括号配对取真实函数体（TST2-16），不用定长窗口。

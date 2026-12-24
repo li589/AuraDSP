@@ -149,10 +149,14 @@ class SetupArgs {
     bool? keepData;
     String? uninstallDir;
 
-    String? valueAfter(int i) =>
-        i + 1 < argv.length && !argv[i + 1].startsWith('--')
-            ? argv[i + 1]
-            : null;
+    // RV22-INS-01/04: 值不得是开关（--* 或 /silent、/S）；无值时调用方
+    // 不得 i++ 跳过下一个 token，否则悬空值选项会吞掉 --mode/--silent。
+    String? valueAfter(int i) {
+      if (i + 1 >= argv.length) return null;
+      final v = argv[i + 1];
+      if (v.startsWith('--') || v == '/silent' || v == '/S') return null;
+      return v;
+    }
 
     for (var i = 0; i < argv.length; i++) {
       final a = argv[i];
@@ -170,26 +174,40 @@ class SetupArgs {
         case '--uninstall':
           mode = SetupMode.uninstall;
         case '--setup-exe':
-          setupExe = valueAfter(i);
-          i++;
+          if (valueAfter(i) != null) {
+            setupExe = valueAfter(i);
+            i++;
+          }
         case '--payload-off':
-          off = int.tryParse(valueAfter(i) ?? '');
-          i++;
+          if (valueAfter(i) != null) {
+            off = int.tryParse(valueAfter(i) ?? '');
+            i++;
+          }
         case '--payload-len':
-          len = int.tryParse(valueAfter(i) ?? '');
-          i++;
+          if (valueAfter(i) != null) {
+            len = int.tryParse(valueAfter(i) ?? '');
+            i++;
+          }
         case '--payload-sha256':
-          payloadSha256 = valueAfter(i);
-          i++;
+          if (valueAfter(i) != null) {
+            payloadSha256 = valueAfter(i);
+            i++;
+          }
         case '--session-dir':
-          session = valueAfter(i);
-          i++;
+          if (valueAfter(i) != null) {
+            session = valueAfter(i);
+            i++;
+          }
         case '--protected-session':
-          protectedSession = valueAfter(i);
-          i++;
+          if (valueAfter(i) != null) {
+            protectedSession = valueAfter(i);
+            i++;
+          }
         case '--resume-options':
-          resume = valueAfter(i);
-          i++;
+          if (valueAfter(i) != null) {
+            resume = valueAfter(i);
+            i++;
+          }
         case '--silent':
         case '/silent':
         case '/S':
@@ -206,8 +224,10 @@ class SetupArgs {
         case '--no-keep-data':
           keepData = false;
         case '--uninstall-dir':
-          uninstallDir = valueAfter(i);
-          i++;
+          if (valueAfter(i) != null) {
+            uninstallDir = valueAfter(i);
+            i++;
+          }
       }
     }
     return SetupArgs(

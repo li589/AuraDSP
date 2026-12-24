@@ -38,6 +38,7 @@ def load(name):
 
 dp = load("doc_path_scan")
 hc = load("hardcoded_path_scan")
+dl = load("check_doc_links")
 
 BT = chr(96)
 
@@ -123,6 +124,41 @@ class DocPathScan(unittest.TestCase):
             dp.EXEMPTIONS.update(saved)
 
 
+    # RV22-TLS-06/07/08
+    def test_anchor_link_and_key_value_flagged(self):
+        self.assertEqual(len(self._viol("[x](docs/missing.md#anchor)")), 1)
+        self.assertEqual(
+            len(self._viol(BT + "--config=tools/gates/missing.py" + BT)), 1)
+        self.assertEqual(len(self._viol(BT + "FOO=tools/run.py" + BT)), 0)
+
+    def test_exempt_hits_counted_per_prefix(self):
+        """RV22-TLS-10：整前缀豁免命中须可计数点名（同行重复只计一次）。"""
+        hits = {}
+        text = ("旧 " + BT + "tools/bin/anything.py" + BT + " 与 "
+                + BT + "tools/logs/x.py" + BT + "\n"
+                "再提 " + BT + "tools/bin/other.py" + BT)
+        self.assertEqual(dp.analyze_text(text, "AGENT.md", REPO, hits), [])
+        self.assertEqual(hits, {"tools/bin/": 2, "tools/logs/": 1})
+
+    def test_unknown_top_and_truncated_and_case_flagged(self):
+        self.assertEqual(len(self._viol(BT + "scripts/missing.py" + BT)), 1)
+        self.assertEqual(len(self._viol(BT + "tools/run.p" + BT)), 1)
+        self.assertEqual(len(self._viol(BT + "tools/RUN.py" + BT)), 1)
+        self.assertEqual(
+            len(self._viol(BT + ".github/workflows/missing.yml" + BT)), 1)
+
+
+class CheckDocLinks(unittest.TestCase):
+    def test_inline_code_examples_ignored(self):
+        """行内代码里的 markdown 反例不是真链接（review 文档常见）。"""
+        text = ("反例 " + BT + "[x](docs/missing.md#anchor)" + BT
+                + " 与 " + BT * 2 + " " + BT + "docs/missing.md#anchor" + BT
+                + " " + BT * 2 + "\n见 [ok](docs/ok.md)")
+        stripped = dl.strip_code_fences(text)
+        self.assertNotIn("missing.md", stripped)
+        self.assertIn("[ok](docs/ok.md)", stripped)
+
+
 class HardcodedPathScan(unittest.TestCase):
     def setUp(self):
         self.ctx = hc.Ctx(
@@ -184,6 +220,44 @@ class HardcodedPathScan(unittest.TestCase):
 
     def test_posix_machine_path_outside_tree_ok(self):
         self.assertEqual(self._rules(r'p = "/usr/include/foo.h"'), [])
+
+    # RV22-TLS-01/03/04
+    def test_shallow_and_generic_toolchain_flagged(self):
+        self.assertEqual(
+            self._rules(r'p = r"D:\other\repo\tools\run.py"'), ["R2b"])
+        self.assertEqual(
+            self._rules(r'p = "/home/alice/repo/tools/run.py"'), ["R2b"])
+        self.assertEqual(
+            self._rules(r'p = r"C:\Users\alice\flutter\bin\flutter.bat"'),
+            ["R1-static"])
+        self.assertEqual(
+            self._rules(r'p = "file:///C:/FreeRulesPrograms/x.exe"'),
+            ["R1-static"])
+        self.assertEqual(
+            self._rules(r'p = "~/flutter/bin/flutter"'), ["R1-static"])
+        self.assertEqual(
+            self._rules(r'p = "C:" + r"\FreeRulesPrograms\x.exe"'),
+            ["R1-static"])
+
+    def test_config_marker_segment_boundary(self):
+        """RV22-TLS-05：标记 C:\\sdk 不得误报 C:\\sdkfoo。"""
+        ctx = hc.Ctx(tracked=["tools/run.py"], markers=[r"C:\sdk"],
+                     root=r"D:\some\repo")
+        self.assertEqual(
+            [h["rule"] for h in hc.analyze_line(r'x = r"C:\sdkfoo\bar.exe"', ctx)],
+            [])
+        self.assertEqual(
+            [h["rule"] for h in hc.analyze_line(r'x = r"C:\sdk\bar.exe"', ctx)],
+            ["R1-config"])
+
+    def test_config_markers_broken_config_raises(self):
+        """RV22-TLS-05：toolchain 配置损坏不得静默降级为空标记表。"""
+        class Broken:
+            @staticmethod
+            def load():
+                raise ValueError("bad json")
+        with self.assertRaises(ValueError):
+            hc.config_markers(Broken)
 
     def test_mutation_static_marker_shrunk_loses_detection(self):
         """反向验证：静态标记表若摘掉命中该样本的标记，样本必须不再被判红。

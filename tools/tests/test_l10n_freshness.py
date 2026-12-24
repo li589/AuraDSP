@@ -85,7 +85,9 @@ class Check(unittest.TestCase):
         l10n = self.app / "lib" / "l10n"
         (l10n / "gen").mkdir(parents=True)
         (self.app / "pubspec.yaml").write_text("name: x\n", encoding="utf-8")
-        (self.app / "l10n.yaml").write_text("arb-dir: lib/l10n\n", encoding="utf-8")
+        (self.app / "l10n.yaml").write_text(
+            "arb-dir: lib/l10n\ntemplate-arb-file: app_zh.arb\n"
+            "output-dir: lib/l10n/gen\n", encoding="utf-8")
         for name, data in ARBS.items():
             (l10n / name).write_text(json.dumps(data), encoding="utf-8")
         for lang in ("zh", "en"):
@@ -188,6 +190,47 @@ class Check(unittest.TestCase):
         self.assertEqual(status, "error")
         self.assertIn("没有 flutter", lines[0])
 
+    def test_unexpected_exception_is_error_not_traceback(self):
+        """RV22-TLS-13：copy2 等非 runner 异常兜底 ERROR 带原因。"""
+        with mock.patch.object(LF.shutil, "copy2",
+                               side_effect=OSError("disk gone")):
+            status, lines = self.check(fake_run([]))
+        self.assertEqual(status, "error")
+        self.assertIn("校验本身异常", lines[0])
+        self.assertIn("disk gone", lines[0])
+
+    def test_output_dir_from_yaml_is_honoured(self):
+        """RV22-TLS-13：output-dir 改址后按新址比对，不按写死 gen 误报。"""
+        (self.app / "l10n.yaml").write_text(
+            "arb-dir: lib/l10n\ntemplate-arb-file: app_zh.arb\n"
+            "output-dir: lib/gen_out\n", encoding="utf-8")
+        out = self.app / "lib" / "gen_out"
+        out.mkdir()
+        for lang in ("zh", "en"):
+            (out / ("app_localizations_%s.dart" % lang)).write_text(
+                gen_text(lang), encoding="utf-8")
+
+        def run(cmd, cwd, **kwargs):
+            gen = os.path.join(cwd, "lib", "gen_out")
+            os.makedirs(gen, exist_ok=True)
+            for lang in ("zh", "en"):
+                with open(os.path.join(
+                        gen, "app_localizations_%s.dart" % lang),
+                        "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(gen_text(lang))
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        status, lines = self.check(run)
+        self.assertEqual(status, "ok", lines)
+
+    def test_absolute_output_dir_is_error_with_reason(self):
+        (self.app / "l10n.yaml").write_text(
+            "arb-dir: lib/l10n\noutput-dir: /tmp/elsewhere\n",
+            encoding="utf-8")
+        status, lines = self.check(fake_run([]))
+        self.assertEqual(status, "error")
+        self.assertIn("output-dir", lines[0])
+
     def test_generator_producing_nothing_is_error(self):
         def run(cmd, cwd, **kwargs):
             return types.SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -258,6 +301,14 @@ class DartGateWiring(unittest.TestCase):
         self.assertEqual(len(ran), 1)
         self.assertIn("SKIP", out)
         self.assertIn("未验证", out)
+
+    def test_module_load_exception_is_error(self):
+        """RV22-TLS-13：exec_module 异常兜底 error，不 traceback。"""
+        with mock.patch("importlib.util.spec_from_file_location",
+                        side_effect=ValueError("boom")):
+            status, lines = self.gate._check_l10n_freshness()
+        self.assertEqual(status, "error")
+        self.assertIn("boom", lines[0])
 
     def test_missing_module_is_error(self):
         with mock.patch.object(os.path, "isfile", return_value=False):

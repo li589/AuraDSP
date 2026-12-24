@@ -776,10 +776,10 @@ def test_ins10_projectm_stamp() -> None:
                     pm_build, "_build_pm_sdk",
                     lambda: (rebuilt.append(1),
                              pm_build._write_sdk_stamp(install, src))):
-            pm_build._build_projectm()
+            pm_build._build_projectm(external_sdk=False)
             check("INS-10 印章相符不重编 SDK", rebuilt == [])
             (src / "CMakeLists.txt").write_text("v2\n", encoding="utf-8")
-            pm_build._build_projectm()
+            pm_build._build_projectm(external_sdk=False)
             check("INS-10 vendor 更新后重编 SDK", rebuilt == [1])
 
 

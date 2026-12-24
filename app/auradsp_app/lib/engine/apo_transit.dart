@@ -60,7 +60,13 @@ final class _BundleManifest {
 
 abstract final class ApoTransit {
   static bool _rootReady = false;
-  static final Set<String> _copied = {};
+
+  /// 已落盘副本的 mtime 账本（RV22-APP-06）：键为中转目标路径，值为
+  /// 上次校验通过时目标的 mtime（微秒）。缓存命中时先验 size，mtime
+  /// 与账本不符（被覆写/截断后恢复等）再重验内容哈希——只验存在性会
+  /// 让坏副本长期命中。残余：同尺寸覆写且 mtime 被精确恢复到账本值
+  /// 时不可检出（与源 stamp 同口径）。
+  static final Map<String, int> _copiedMtimeUs = {};
   static final Map<String, Future<void>> _publicationTails = {};
   static final Random _nonceRandom = Random.secure();
   static int _nonceCounter = 0;
@@ -86,22 +92,104 @@ abstract final class ApoTransit {
         FileSystemEntityType.file;
   }
 
+  /// 中转文件名中的内容哈希（`<64 hex>[.ext]`），非哈希名返回 null。
+  static String? _hashStem(String path) {
+    final name = path.replaceAll('/', r'\').split(r'\').last;
+    final match = RegExp(r'^([0-9a-f]{64})(?:\.|$)').firstMatch(name);
+    return match?.group(1);
+  }
+
+  static void _recordCopied(String dest) {
+    try {
+      _copiedMtimeUs[dest] =
+          File(dest).statSync().modified.microsecondsSinceEpoch;
+    } catch (e) {
+      // swallow: stat 失败时删除 mtime 账本，后续按重验哈希处理
+      _copiedMtimeUs.remove(dest);
+    }
+  }
+
+  /// 校验中转副本仍可信（RV22-APP-06）：普通文件 + 文件名是内容哈希 +
+  /// （给了 [expectedSize] 时）size 相符 + mtime 未变或重验哈希相符。
+  /// 校验通过时刷新 mtime 账本；不通过时清账，调用方应重新中转自愈。
+  static bool verifyTransitCopy(
+    String path, {
+    String? rootOverride,
+    int? expectedSize,
+  }) {
+    if (!isTransitPath(path, rootOverride: rootOverride)) return false;
+    final stem = _hashStem(path);
+    if (stem == null) return false;
+    try {
+      final st = File(path).statSync();
+      if (expectedSize != null && st.size != expectedSize) {
+        _copiedMtimeUs.remove(path);
+        return false;
+      }
+      final mtimeUs = st.modified.microsecondsSinceEpoch;
+      if (_copiedMtimeUs[path] == mtimeUs) return true;
+      // mtime 变化或无账本：重验哈希（大小闸先行，防把任意大文件读进内存）。
+      if (st.size > maxFileEffectBytes) {
+        _copiedMtimeUs.remove(path);
+        return false;
+      }
+      final actual = sha256.convert(File(path).readAsBytesSync()).toString();
+      if (actual != stem) {
+        _copiedMtimeUs.remove(path);
+        return false;
+      }
+      _copiedMtimeUs[path] = mtimeUs;
+      return true;
+    } catch (e) {
+      // swallow: 副本 stat/读哈希失败视为不可信，清账并返回 false
+      _copiedMtimeUs.remove(path);
+      return false;
+    }
+  }
+
+  /// 源已在中转根内时是否可直通（RV22-APP-06）：文件名必须等于内容
+  /// 哈希且不超大小闸，否则走正常复制落到哈希名（冒充副本不直通）。
+  static bool _isVerifiedInRootSource(
+    String source, {
+    String? rootOverride,
+    required int maxBytes,
+  }) {
+    if (!isTransitPath(source, rootOverride: rootOverride)) return false;
+    final stem = _hashStem(source);
+    if (stem == null) return false;
+    try {
+      final st = File(source).statSync();
+      if (st.size > maxBytes) return false;
+      final mtimeUs = st.modified.microsecondsSinceEpoch;
+      if (_copiedMtimeUs[source] == mtimeUs) return true;
+      final actual =
+          sha256.convert(File(source).readAsBytesSync()).toString();
+      if (actual != stem) return false;
+      _copiedMtimeUs[source] = mtimeUs;
+      return true;
+    } catch (e) {
+      // swallow: 源 stat/读哈希失败视为不可验证，返回 false
+      return false;
+    }
+  }
+
   /// 文件效果源的身份戳：用于缓存命中前判断同路径文件是否被覆盖/删除。
   /// 只接受普通文件（与 transit 源围栏一致），stat 失败返回 null。
   static ({int size, int modifiedUs, int changedUs})? sourceStamp(String path) {
     if (path.isEmpty) return null;
     try {
-      if (FileSystemEntity.typeSync(path, followLinks: false) !=
-          FileSystemEntityType.file) {
-        return null;
-      }
-      final st = File(path).statSync();
+      // RV22-APP-14：symlink 源解析到真实文件再取戳（与中转入口同口径），
+      // 否则链接路径的 IR 恒无戳、缓存永不命中且复制后判「源变化」。
+      final resolved = _resolveSourceFile(path);
+      if (resolved == null) return null;
+      final st = File(resolved).statSync();
       return (
         size: st.size,
         modifiedUs: st.modified.microsecondsSinceEpoch,
         changedUs: st.changed.microsecondsSinceEpoch,
       );
-    } catch (_) {
+    } catch (e) {
+      // swallow: 源路径不存在/断链/无权限时无身份戳，返回 null
       return null;
     }
   }
@@ -125,6 +213,41 @@ abstract final class ApoTransit {
     if (dot <= 0) return '';
     final ext = name.substring(dot).toLowerCase();
     return _allowedEffectExtensions.contains(ext) ? ext : '';
+  }
+
+  /// RV22-APP-14：源路径解析——普通文件原样；symlink 解析到真实
+  /// 文件（真实目标仍须是普通文件）；其余（目录/不存在/断链）null。
+  /// 解析后走与普通源完全相同的大小/扩展名/哈希围栏，不放宽。
+  static String? _resolveSourceFile(String source) {
+    try {
+      final type = FileSystemEntity.typeSync(source, followLinks: false);
+      if (type == FileSystemEntityType.file) return source;
+      if (type != FileSystemEntityType.link) return null;
+      final real = File(source).resolveSymbolicLinksSync();
+      return FileSystemEntity.typeSync(real, followLinks: false) ==
+              FileSystemEntityType.file
+          ? real
+          : null;
+    } catch (e) {
+      // swallow: 路径不可解析或断链时视为无有效源，返回 null
+      return null;
+    }
+  }
+
+  /// RV22-APP-14：有界读——最多读 maxBytes+1 字节，源在 stat 后
+  /// 增长也破不了上限（整读无复验的 TOCTOU）；超限返回 null。
+  static List<int>? _readBoundedSync(String path, int maxBytes) {
+    final raf = File(path).openSync();
+    try {
+      final length = raf.lengthSync();
+      if (length > maxBytes) return null;
+      final bytes = raf.readSync(length);
+      // 读期间又增长：再探一字节，仍有数据即超限/已变化，拒收。
+      if (raf.readSync(1).isNotEmpty) return null;
+      return bytes;
+    } finally {
+      raf.closeSync();
+    }
   }
 
   /// 目标必须仍在同一中转根下（扩展名已白名单，作为第二道防线）。
@@ -469,18 +592,28 @@ abstract final class ApoTransit {
     try {
       if (source.isEmpty) return source;
       if (!_ensureRoot(rootOverride)) return null;
-      if (isTransitPath(source)) return source;
-      final type = FileSystemEntity.typeSync(source, followLinks: false);
-      if (type != FileSystemEntityType.file) {
+      if (_isVerifiedInRootSource(
+        source,
+        rootOverride: rootOverride,
+        maxBytes: maxBytes,
+      )) {
+        return source;
+      }
+      final resolved = _resolveSourceFile(source);
+      if (resolved == null) {
         dbgLog('apo transit: source is not a regular file: $source');
         return null;
       }
-      final f = File(source);
-      if (!await f.exists()) {
-        dbgLog('apo transit: source missing: $source');
+      final ext = _safeEffectExtension(source).isNotEmpty
+          ? _safeEffectExtension(source)
+          : _safeEffectExtension(resolved);
+      if (ext.isEmpty) {
+        // RV22-APP-14：未知扩展名不再剥除后假装成功——引擎按扩展名
+        // 识别，剥除只会让失败原因不明。结构化拒绝并留真因日志。
+        dbgLog('apo transit: unsupported file extension: $source');
         return null;
       }
-      final size = (await f.stat()).size;
+      final size = File(resolved).statSync().size;
       if (size > maxBytes) {
         dbgLog(
           'apo transit: source too large ($size > $maxBytes): $source',
@@ -488,9 +621,12 @@ abstract final class ApoTransit {
         return null;
       }
       _ensureRoot(rootOverride);
-      final bytes = await f.readAsBytes();
+      final bytes = _readBoundedSync(resolved, maxBytes);
+      if (bytes == null) {
+        dbgLog('apo transit: source grew past limit while reading: $source');
+        return null;
+      }
       final hash = sha256.convert(bytes).toString();
-      final ext = _safeEffectExtension(source);
       final dest =
           '${rootOverride ?? root}'
           '${Platform.pathSeparator}$hash$ext';
@@ -499,12 +635,13 @@ abstract final class ApoTransit {
         dbgLog('apo transit: refused destination outside root: $dest');
         return null;
       }
-      if (_copied.contains(dest)) {
-        if (FileSystemEntity.typeSync(dest, followLinks: false) ==
-            FileSystemEntityType.file) {
-          return dest;
-        }
-        _copied.remove(dest);
+      if (_copiedMtimeUs.containsKey(dest) &&
+          verifyTransitCopy(
+            dest,
+            rootOverride: rootOverride,
+            expectedSize: bytes.length,
+          )) {
+        return dest;
       }
       final df = File(dest);
       final temp = File(_uniqueSiblingPath(dest));
@@ -515,7 +652,7 @@ abstract final class ApoTransit {
         await _deleteTempFile(temp);
         Error.throwWithStackTrace(e, st);
       }
-      _copied.add(dest);
+      _recordCopied(dest);
       dbgLog('apo transit: copied $source -> $dest (${bytes.length} B)');
       return dest;
     } catch (e) {
@@ -595,22 +732,31 @@ abstract final class ApoTransit {
           errorMessage: 'transit root creation/LocalService ACL grant failed',
         );
       }
-      if (isTransitPath(source)) return ApoFileTransitResult(path: source);
-      final type = FileSystemEntity.typeSync(source, followLinks: false);
-      if (type != FileSystemEntityType.file) {
+      if (_isVerifiedInRootSource(
+        source,
+        rootOverride: rootOverride,
+        maxBytes: maxBytes,
+      )) {
+        return ApoFileTransitResult(path: source);
+      }
+      final resolved = _resolveSourceFile(source);
+      if (resolved == null) {
         dbgLog('apo transit: source is not a regular file: $source');
         return const ApoFileTransitResult(
           errorMessage: 'source is not a regular file',
         );
       }
-      final f = File(source);
-      if (!f.existsSync()) {
-        dbgLog('apo transit: source missing: $source');
+      final ext = _safeEffectExtension(source).isNotEmpty
+          ? _safeEffectExtension(source)
+          : _safeEffectExtension(resolved);
+      if (ext.isEmpty) {
+        dbgLog('apo transit: unsupported file extension: $source');
         return const ApoFileTransitResult(
-          errorMessage: 'source file is missing',
+          errorMessage: 'unsupported file extension '
+              '(expected .irs/.wav/.flac/.vdc)',
         );
       }
-      final size = f.statSync().size;
+      final size = File(resolved).statSync().size;
       if (size > maxBytes) {
         dbgLog(
           'apo transit: source too large ($size > $maxBytes): $source',
@@ -619,9 +765,13 @@ abstract final class ApoTransit {
           errorMessage: 'source file too large ($size > $maxBytes bytes)',
         );
       }
-      final bytes = f.readAsBytesSync();
+      final bytes = _readBoundedSync(resolved, maxBytes);
+      if (bytes == null) {
+        return const ApoFileTransitResult(
+          errorMessage: 'source file grew past the size limit while reading',
+        );
+      }
       final hash = sha256.convert(bytes).toString();
-      final ext = _safeEffectExtension(source);
       final dest =
           '${rootOverride ?? root}'
           '${Platform.pathSeparator}$hash$ext';
@@ -632,12 +782,13 @@ abstract final class ApoTransit {
           errorMessage: 'transit destination escapes root',
         );
       }
-      if (_copied.contains(dest)) {
-        if (FileSystemEntity.typeSync(dest, followLinks: false) ==
-            FileSystemEntityType.file) {
-          return ApoFileTransitResult(path: dest);
-        }
-        _copied.remove(dest);
+      if (_copiedMtimeUs.containsKey(dest) &&
+          verifyTransitCopy(
+            dest,
+            rootOverride: rootOverride,
+            expectedSize: bytes.length,
+          )) {
+        return ApoFileTransitResult(path: dest);
       }
       final df = File(dest);
       final temp = File(_uniqueSiblingPath(dest));
@@ -648,7 +799,7 @@ abstract final class ApoTransit {
         _deleteTempFileSync(temp);
         Error.throwWithStackTrace(e, st);
       }
-      _copied.add(dest);
+      _recordCopied(dest);
       dbgLog('apo transit: copied $source -> $dest (${bytes.length} B)');
       return ApoFileTransitResult(path: dest);
     } catch (e) {
@@ -699,6 +850,7 @@ abstract final class ApoTransit {
           e.deleteSync();
         }
         removed++;
+        _copiedMtimeUs.remove(e.path);
         dbgLog('apo transit: orphan removed ${e.path}');
       } catch (err) {
         dbgLog('apo transit: orphan collect failed for ${e.path}: $err');

@@ -199,6 +199,98 @@ int RunDeesserBoundary() {
     deesser_process_mc(mc.get(), dry, 1, 2);
     Check(dry[0] == 0.25f && dry[1] == -0.5f,
           "deesser amount=0 must pass bit-exact");
+
+    /* RV22-ENG-06：stereo 路径尊重 deesser.channels 掩码。交替 ±1 是
+     * 奈奎斯特高频，激活声道必被显著衰减；掩码外声道逐样本直通。 */
+    auto masked = std::make_unique<auradsp_handle_s>();
+    masked->sample_rate = 48000.0f;
+    masked->p.deesser_enable.store(1, std::memory_order_relaxed);
+    masked->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    masked->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    constexpr int kFrames = 480;
+    auto fill_alt = [](std::vector<float>& buf) {
+        buf.assign(kFrames * 2, 0.0f);
+        for (int i = 0; i < kFrames; ++i) {
+            buf[i * 2] = (i % 2 == 0) ? 1.0f : -1.0f;
+            buf[i * 2 + 1] = (i % 2 == 0) ? -1.0f : 1.0f;
+        }
+    };
+    std::vector<float> buf;
+    masked->p.deesser_channels.store(0x01, std::memory_order_relaxed);
+    fill_alt(buf);
+    deesser_process(masked.get(), buf.data(), kFrames);
+    bool r_passthrough = true, l_attenuated = false;
+    for (int i = 0; i < kFrames; ++i) {
+        if (buf[i * 2 + 1] != ((i % 2 == 0) ? -1.0f : 1.0f)) r_passthrough = false;
+        if (std::fabs(buf[i * 2]) < 0.9f) l_attenuated = true;
+    }
+    Check(r_passthrough,
+          "RV22-ENG-06: stereo deesser mask=0x01 must pass R bit-exact");
+    Check(l_attenuated,
+          "RV22-ENG-06: stereo deesser mask=0x01 must still process L");
+
+    masked->p.deesser_channels.store(0x02, std::memory_order_relaxed);
+    fill_alt(buf);
+    deesser_process(masked.get(), buf.data(), kFrames);
+    bool l_passthrough = true, r_attenuated = false;
+    for (int i = 0; i < kFrames; ++i) {
+        if (buf[i * 2] != ((i % 2 == 0) ? 1.0f : -1.0f)) l_passthrough = false;
+        if (std::fabs(buf[i * 2 + 1]) < 0.9f) r_attenuated = true;
+    }
+    Check(l_passthrough,
+          "RV22-ENG-06: stereo deesser mask=0x02 must pass L bit-exact");
+    Check(r_attenuated,
+          "RV22-ENG-06: stereo deesser mask=0x02 must still process R");
+
+    masked->p.deesser_channels.store(0x00, std::memory_order_relaxed);
+    fill_alt(buf);
+    const std::vector<float> before = buf;
+    deesser_process(masked.get(), buf.data(), kFrames);
+    Check(buf == before,
+          "RV22-ENG-06: stereo deesser mask=0 must pass both bit-exact");
+
+    /* RV22-ENG-07：NaN/Inf 输入与预污染状态都不得永久污染。 */
+    auto nan_h = std::make_unique<auradsp_handle_s>();
+    nan_h->sample_rate = 48000.0f;
+    nan_h->p.deesser_enable.store(1, std::memory_order_relaxed);
+    nan_h->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    nan_h->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    float poison[4] = {NAN, INFINITY, -INFINITY, NAN};
+    deesser_process(nan_h.get(), poison, 2);
+    Check(std::isfinite(poison[0]) && std::isfinite(poison[1]) &&
+              std::isfinite(poison[2]) && std::isfinite(poison[3]),
+          "RV22-ENG-07: stereo deesser must emit finite samples for NaN/Inf input");
+    Check(std::isfinite(nan_h->deesser_lp[0]) &&
+              std::isfinite(nan_h->deesser_lp[1]) &&
+              std::isfinite(nan_h->deesser_env[0]),
+          "RV22-ENG-07: stereo deesser state must stay finite after NaN/Inf input");
+    nan_h->deesser_lp[0] = NAN;
+    nan_h->deesser_lp[1] = INFINITY;
+    nan_h->deesser_env[0] = NAN;
+    fill_alt(buf);
+    deesser_process(nan_h.get(), buf.data(), kFrames);
+    bool all_finite = true, recovered_attenuation = false;
+    for (int i = 0; i < kFrames; ++i) {
+        if (!std::isfinite(buf[i * 2]) || !std::isfinite(buf[i * 2 + 1]))
+            all_finite = false;
+        if (std::fabs(buf[i * 2]) < 0.9f) recovered_attenuation = true;
+    }
+    Check(all_finite && recovered_attenuation,
+          "RV22-ENG-07: stereo deesser must recover from poisoned state");
+
+    auto nan_mc = std::make_unique<auradsp_handle_s>();
+    nan_mc->sample_rate = 48000.0f;
+    nan_mc->p.deesser_enable.store(1, std::memory_order_relaxed);
+    nan_mc->p.deesser_freq.store(6000.0f, std::memory_order_relaxed);
+    nan_mc->p.deesser_amount.store(1.0f, std::memory_order_relaxed);
+    nan_mc->deesser_lp[0] = NAN;
+    nan_mc->deesser_env[0] = NAN;
+    float mc_poison[4] = {NAN, 0.5f, INFINITY, -0.5f};
+    deesser_process_mc(nan_mc.get(), mc_poison, 2, 2);
+    Check(std::isfinite(mc_poison[0]) && std::isfinite(mc_poison[2]) &&
+              std::isfinite(nan_mc->deesser_lp[0]) &&
+              std::isfinite(nan_mc->deesser_env[0]),
+          "RV22-ENG-07: MC deesser must recover from NaN input/state");
     return failures;
 }
 
@@ -1094,46 +1186,46 @@ void test_compressor() {
     identity->p.comp_knee.store(6.0f, std::memory_order_relaxed);
     identity->p.comp_mix.store(0.6f, std::memory_order_relaxed);
     apply_comp(identity.get());
-    bool identityPreserved = identity->jdsp.compActive[0] != nullptr;
+    bool identityPreserved = identity->jdsp.compActive[0][0] != nullptr;
     for (int i = 0; i < 7; ++i) {
         identityPreserved = identityPreserved &&
-            identity->jdsp.compActive[0]->freq2[i + 1] == expectedFreqs[i] &&
-            std::fabs(identity->jdsp.compActive[0]->gains2[i + 1] - identityGains[i]) < 1e-6;
+            identity->jdsp.compActive[0][0]->freq2[i + 1] == expectedFreqs[i] &&
+            std::fabs(identity->jdsp.compActive[0][0]->gains2[i + 1] - identityGains[i]) < 1e-6;
     }
     Check(identityPreserved,
           "compressor frequency clamping must not reorder band gains");
-    Check(identity->jdsp.compActive[0]->kneeDb == 6.0f,
+    Check(identity->jdsp.compActive[0][0]->kneeDb == 6.0f,
           "compressor commit must publish kneeDb");
-    Check(std::fabs(identity->jdsp.compActive[0]->mix - 0.6f) < 1e-6f,
+    Check(std::fabs(identity->jdsp.compActive[0][0]->mix - 0.6f) < 1e-6f,
           "compressor commit must publish mix");
     identity->p.comp_attack.store(0.001f, std::memory_order_relaxed);
     identity->p.comp_release.store(0.5f, std::memory_order_relaxed);
     apply_comp(identity.get());
-    Check(std::fabs(identity->jdsp.compActive[0]->attackT - 0.001f) < 1e-6f &&
-          std::fabs(identity->jdsp.compActive[0]->releaseT - 0.5f) < 1e-6f,
+    Check(std::fabs(identity->jdsp.compActive[0][0]->attackT - 0.001f) < 1e-6f &&
+          std::fabs(identity->jdsp.compActive[0][0]->releaseT - 0.5f) < 1e-6f,
           "compressor commit must publish attack/release times");
-    Check(identity->jdsp.compActive[0]->attack_fac >
-          identity->jdsp.compActive[0]->release_fac,
+    Check(identity->jdsp.compActive[0][0]->attack_fac >
+          identity->jdsp.compActive[0][0]->release_fac,
           "shorter attack must produce a larger smoothing coefficient");
     identity->p.comp_sc_hpf.store(120.0f, std::memory_order_relaxed);
     apply_comp(identity.get());
-    Check(std::fabs(identity->jdsp.compActive[0]->scHpf - 120.0f) < 1e-6f,
+    Check(std::fabs(identity->jdsp.compActive[0][0]->scHpf - 120.0f) < 1e-6f,
           "compressor commit must publish sidechain HPF");
     identity->p.comp_mb_enable.store(1);
     identity->p.comp_band_thr[0].store(-48.0f);
     identity->p.comp_band_ratio[0].store(20.0f);
     identity->p.comp_band_enable[0].store(1);
     apply_comp(identity.get());
-    Check(identity->jdsp.compActive[0]->mbEnabled == 1 &&
-          std::fabs(identity->jdsp.compActive[0]->bands[0].thresholdDb + 48.0f) < 1e-6f,
+    Check(identity->jdsp.compActive[0][0]->mbEnabled == 1 &&
+          std::fabs(identity->jdsp.compActive[0][0]->bands[0].thresholdDb + 48.0f) < 1e-6f,
           "compressor commit must publish MB enable and band threshold");
-    Check(identity->jdsp.compActive[0]->bands[0].enable == 1,
+    Check(identity->jdsp.compActive[0][0]->bands[0].enable == 1,
           "MB band must be enabled by default");
-    Check(CompressorBandIndex(identity->jdsp.compActive[0], 1) == 0,
+    Check(CompressorBandIndex(identity->jdsp.compActive[0][0], 1) == 0,
           "MB detector bin 1 must map to band 0");
-    Check(identity->jdsp.compActive[0]->bandAnySolo == 0,
+    Check(identity->jdsp.compActive[0][0]->bandAnySolo == 0,
           "MB default must have no solo band");
-    Check(std::fabs(CompressorDetectorGainDb(identity->jdsp.compActive[0], 1, -6.0f)) > 0.0f,
+    Check(std::fabs(CompressorDetectorGainDb(identity->jdsp.compActive[0][0], 1, -6.0f)) > 0.0f,
           "MB active band must compress at 100Hz detector");
     JamesDSPFree(&identity->jdsp);
     JamesDSPGlobalMemoryDeallocation();
@@ -1157,7 +1249,10 @@ void test_matrix_source_gate() {
 }
 
 /* [L-9 2026-12-22] 直接驱动矩阵层：覆盖 Phase 0 路由下无法经 engine 到达的
- * 纯 C/SL/FL 输入，验证源信号保留 1.0×、前后环绕不重复与 7.1 相关度。 */
+ * 纯 C/SL/FL 输入，验证上混合成系数与 7.1 相关度。
+ * [RV22-ENG-04] 源保留分支删除后，C/环绕恒由下混立体声对合成：
+ * 纯 SL 的 SL 只得 0.5×（下混 k×SL 入 FL、上混再 ×k），与 FL 的
+ * k×SL 合计功率 0.75×，不再双计成 1.5×。 */
 void test_matrix_coeffs() {
     constexpr int frames = 256;
     constexpr float k = 0.70710678f;
@@ -1177,22 +1272,24 @@ void test_matrix_coeffs() {
         mx_upmix(h, out.data(), stereo.data(), frames, ch);
     };
 
-    // 纯 C：源 C 保留 1.0×，FL/FR 只得到下混的 k×C。
+    // 纯 C：下混 L=R=k×C，上混合成 C=(L+R)×k 恰恢复 1.0×，
+    // FL/FR 得下混的 k×C（合成语义，非源保留）。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 2] = 0.25f;
     run(6, 0);
     Check(std::fabs(out[2] - 0.25f) < 1e-5f,
-          "matrix coeff: pure C restored at 1.0x");
+          "matrix coeff: pure C synthesized back to 1.0x");
     Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
           std::fabs(out[1] - 0.25f * k) < 1e-5f,
           "matrix coeff: pure C downmix reaches FL/FR");
 
-    // 纯 SL：源 SL 保留 1.0×，不再减半；FL 得 k×SL，FR/SR 不串扰。
+    // 纯 SL：下混 L=k×SL，上混合成 SL=L×k=0.5×SL；FL 得 k×SL，
+    // FR/SR 不串扰。功率 FL 0.5×+SL 0.25×=0.75×，无双计。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 4] = 0.25f;
     run(6, 0);
-    Check(std::fabs(out[4] - 0.25f) < 1e-5f,
-          "matrix coeff: pure SL restored at 1.0x");
+    Check(std::fabs(out[4] - 0.125f) < 1e-5f,
+          "matrix coeff: pure SL synthesized at 0.5x (no double count)");
     Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
           std::fabs(out[1]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
           "matrix coeff: pure SL isolated to FL, no right mirror");
@@ -1206,16 +1303,17 @@ void test_matrix_coeffs() {
           std::fabs(out[4]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
           "matrix coeff: pure FL passes without phantom C/surround");
 
-    // 7.1 双环绕有源：SL/BL 分别保留，不复制成同一信号。
+    // 7.1 双环绕有源：下混 L=k×(SL+BL)，合成 SL=L×k、BL=(L-R)×0.5，
+    // 两者量级不同、不复制成同一信号。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) {
         src[(size_t)i * 8 + 4] = 0.25f;
         src[(size_t)i * 8 + 6] = 0.125f;
     }
     run(8, 0);
-    Check(std::fabs(out[4] - 0.25f) < 1e-5f &&
-          std::fabs(out[6] - 0.125f) < 1e-5f,
-          "matrix coeff: 7.1 SL/BL preserve distinct source levels");
+    Check(std::fabs(out[4] - 0.1875f) < 1e-5f &&
+          std::fabs(out[6] - 0.1875f * k) < 1e-5f,
+          "matrix coeff: 7.1 SL/BL synthesized at distinct levels");
 
     // 立体声源 fill=1：7.1 前/后环绕为不同信号，相关度有界。
     std::fill(src.begin(), src.end(), 0.0f);
@@ -1470,19 +1568,19 @@ void test_compressor_commit_retry() {
 
     FFTCompander* before[AURA_COMP_CHANNELS];
     for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch)
-        before[ch] = h->jdsp.compActive[ch];
+        before[ch] = h->jdsp.compActive[0][ch];
 
     // Deterministic -4 after seven channels publish: no timing race and no production hook.
-    h->jdsp.compActive[AURA_COMP_CHANNELS - 1] = nullptr;
+    h->jdsp.compActive[0][AURA_COMP_CHANNELS - 1] = nullptr;
     apply_comp(h.get());
     bool published = true;
     for (int ch = 0; ch < AURA_COMP_CHANNELS - 1; ++ch) {
-        published = published && h->jdsp.compActive[ch] != before[ch] &&
-                    h->jdsp.compActive[ch]->thresholdDb == -12.0f &&
-                    h->jdsp.compActive[ch]->ratio == 8.0f;
+        published = published && h->jdsp.compActive[0][ch] != before[ch] &&
+                    h->jdsp.compActive[0][ch]->thresholdDb == -12.0f &&
+                    h->jdsp.compActive[0][ch]->ratio == 8.0f;
     }
     Check(published, "failed commit must retain channels already published");
-    Check(h->jdsp.compActive[AURA_COMP_CHANNELS - 1] == nullptr,
+    Check(h->jdsp.compActive[0][AURA_COMP_CHANNELS - 1] == nullptr,
           "failure point must remain unpublished");
     Check(h->jdsp.compEnabled == 0,
           "failed commit must not newly enable the compressor");
@@ -1500,14 +1598,14 @@ void test_compressor_commit_retry() {
         input[i] = 0.1f * std::sin(2.0f * 3.14159265358979f * 1000.0f * i / 48000.0f);
     bool bypassFinite = true;
     for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
-        CompressorProcessChannel(&h->jdsp, ch, input, output, 64,
+        CompressorProcessChannel(&h->jdsp, 0, ch, input, output, 64,
                                  h->jdsp.compEnabled);
         for (int i = 0; i < 64; ++i)
             bypassFinite = bypassFinite && std::isfinite(output[i]) && output[i] == input[i];
     }
     Check(bypassFinite, "disabled compressor must bypass with finite output after failure");
 
-    h->jdsp.compActive[AURA_COMP_CHANNELS - 1] = before[AURA_COMP_CHANNELS - 1];
+    h->jdsp.compActive[0][AURA_COMP_CHANNELS - 1] = before[AURA_COMP_CHANNELS - 1];
     h->p.comp_threshold.store(-6.0f, std::memory_order_relaxed);
     h->p.comp_ratio.store(2.0f, std::memory_order_relaxed);
     apply_comp(h.get());
@@ -1515,15 +1613,20 @@ void test_compressor_commit_retry() {
           "retry must enable the compressor only after all channels publish");
     bool converged = true;
     for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
-        converged = converged && h->jdsp.compActive[ch] != nullptr &&
-                    h->jdsp.compActive[ch]->thresholdDb == -6.0f &&
-                    h->jdsp.compActive[ch]->ratio == 2.0f;
+        converged = converged && h->jdsp.compActive[0][ch] != nullptr &&
+                    h->jdsp.compActive[0][ch]->thresholdDb == -6.0f &&
+                    h->jdsp.compActive[0][ch]->ratio == 2.0f;
+#if AURA_COMP_DUAL_TABLE
+        /* 48k 同率短路：设备集别名工作集同槽。 */
+        converged = converged &&
+                    h->jdsp.compActive[1][ch] == h->jdsp.compActive[0][ch];
+#endif
     }
     Check(converged, "retry must converge already-published and pending channels");
 
     bool processedFinite = true;
     for (int ch = 0; ch < AURA_COMP_CHANNELS; ++ch) {
-        CompressorProcessChannel(&h->jdsp, ch, input, output, 64, 1);
+        CompressorProcessChannel(&h->jdsp, 0, ch, input, output, 64, 1);
         for (float sample : output)
             processedFinite = processedFinite && std::isfinite(sample);
     }
@@ -2079,22 +2182,22 @@ int RunBatchFGuards() {
         if (JamesDSPInit(&h->jdsp, 64, 48000.0f) == 1) {
             const double freqs[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
             const double gains[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-            FFTCompander* before = h->jdsp.compActive[0];
+            FFTCompander* before = h->jdsp.compActive[0][0];
             const float before_thr = before->thresholdDb;
-            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, (float)NAN, 4.0f,
+            Check(CompressorCommit(&h->jdsp, 0, 48000.0f, 1, 3, (float)NAN, 4.0f,
                                    0.0f, 1.0f, 0.14f, 0.14f, 0.0f, 0, nullptr, 0,
                                    freqs, gains, 1, 1) == -1,
                   "L-4 NaN threshold rejected");
-            Check(h->jdsp.compActive[0] == before &&
-                      h->jdsp.compActive[0]->thresholdDb == before_thr,
+            Check(h->jdsp.compActive[0][0] == before &&
+                      h->jdsp.compActive[0][0]->thresholdDb == before_thr,
                   "L-4 rejected commit leaves the active snapshot untouched");
-            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
+            Check(CompressorCommit(&h->jdsp, 0, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
                                    1.0f, 0.14f, 0.14f, (float)NAN, 0, nullptr, 0,
                                    freqs, gains, 1, 1) == -1,
                   "L-4 NaN sidechain HPF rejected");
             double nan_freqs[7] = {95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0};
             nan_freqs[3] = (double)NAN;
-            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
+            Check(CompressorCommit(&h->jdsp, 0, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
                                    1.0f, 0.14f, 0.14f, 0.0f, 0, nullptr, 0,
                                    nan_freqs, gains, 1, 1) == -1,
                   "L-4 NaN band frequency rejected");
@@ -2114,12 +2217,12 @@ int RunBatchFGuards() {
             }
             bands[0].attackT = (float)NAN;
             bands[0].releaseT = (float)NAN;
-            Check(CompressorCommit(&h->jdsp, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
+            Check(CompressorCommit(&h->jdsp, 0, 48000.0f, 1, 3, -18.0f, 4.0f, 0.0f,
                                    1.0f, 0.05f, 0.07f, 0.0f, 0, bands, 0,
                                    freqs, gains, 1, 1) == 1,
                   "L-4 band NaN times fall back to macro params");
-            if (h->jdsp.compActive[0]) {
-                const CompBandParams& b0 = h->jdsp.compActive[0]->bands[0];
+            if (h->jdsp.compActive[0][0]) {
+                const CompBandParams& b0 = h->jdsp.compActive[0][0]->bands[0];
                 Check(b0.attackT == 0.05f && b0.releaseT == 0.07f,
                       "L-4 band fallback uses the macro attack/release");
                 Check(std::isfinite(b0.attackFac) && std::isfinite(b0.releaseFac),

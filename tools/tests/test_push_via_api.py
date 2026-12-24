@@ -6,9 +6,11 @@
 python3 tools/tests/test_push_via_api.py
 """
 import importlib.util
+import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / "build" / "push_via_api.py"
@@ -47,6 +49,114 @@ class SelfHealGuard(unittest.TestCase):
     def test_branch_switch_blocks_reset(self):
         self.assertFalse(
             mod.self_heal_allowed("feature/linux", "main", ""))
+
+
+class IgnoredTrackedPrecheck(unittest.TestCase):
+    """TLS-38 残余：ignored→tracked 预检（porcelain 查不到 ignored）。"""
+
+    def test_newly_tracked_excludes_current(self):
+        self.assertEqual(
+            mod.newly_tracked_paths(
+                ["a.txt", "gen/out.bin"], ["a.txt"]),
+            ["gen/out.bin"])
+
+    def test_newly_tracked_case_insensitive(self):
+        # Windows/macOS 上 Foo.txt 与 foo.txt 同文件，不得算新 tracked
+        self.assertEqual(
+            mod.newly_tracked_paths(["Foo.txt"], ["foo.txt"]), [])
+
+    def test_exact_ignored_conflict_named(self):
+        self.assertEqual(
+            mod.ignored_tracked_conflicts(
+                ["gen/out.bin", "src/main.py"],
+                ["gen/out.bin", "build/cache.tmp"]),
+            ["gen/out.bin"])
+
+    def test_ignored_dir_prefix_conflict(self):
+        # ignored 文件在目标新目录之下 / ignored 路径是目标的父级
+        self.assertEqual(
+            mod.ignored_tracked_conflicts(
+                ["build/tool.exe"], ["build/tool.exe.bak"]),
+            [])
+        self.assertEqual(
+            mod.ignored_tracked_conflicts(
+                ["build/sub/tool.exe"], ["build"]),
+            ["build/sub/tool.exe"])
+        self.assertEqual(
+            mod.ignored_tracked_conflicts(
+                ["config"], ["config/local.ini"]),
+            ["config"])
+
+    def test_case_insensitive_conflict(self):
+        self.assertEqual(
+            mod.ignored_tracked_conflicts(
+                ["Gen/Out.BIN"], ["gen/out.bin"]),
+            ["Gen/Out.BIN"])
+
+    def test_no_conflict_when_disjoint(self):
+        self.assertEqual(
+            mod.ignored_tracked_conflicts(
+                ["src/new.py"], ["src/new.py.bak", "other/new.py"]),
+            [])
+
+    def test_second_clean_check_blocks_dirty_after_fetch(self):
+        # fetch 前干净、fetch 窗口内变脏：第二次复核必须挡住 reset
+        self.assertTrue(mod.self_heal_allowed("b", "b", ""))
+        self.assertFalse(
+            mod.self_heal_allowed("b", "b", "?? fresh.txt\n"))
+        self.assertFalse(mod.self_heal_allowed("b", "other", ""))
+
+
+class IgnoredPrecheckRealRepo(unittest.TestCase):
+    """真实 git 仓库验证 ls-tree/ls-files 接线（不触网络）。"""
+
+    def test_ignored_file_colliding_with_new_tracked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            env = dict(os.environ, GIT_AUTHOR_NAME="t",
+                       GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+                       GIT_COMMITTER_EMAIL="t@t")
+
+            def git(*args):
+                subprocess.check_call(["git"] + list(args), cwd=tmp,
+                                      env=env,
+                                      stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL)
+
+            git("init", "-q")
+            (root / ".gitignore").write_text("gen/\n", encoding="utf-8")
+            (root / "a.txt").write_text("a", encoding="utf-8")
+            git("add", ".gitignore", "a.txt")
+            git("commit", "-qm", "base")
+            # 目标提交：gen/out.bin 变 tracked
+            (root / "gen").mkdir()
+            (root / "gen" / "out.bin").write_text("remote", encoding="utf-8")
+            git("add", "-f", "gen/out.bin")
+            git("commit", "-qm", "track gen")
+            target = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+            git("reset", "-q", "--hard", "HEAD~1")
+            # 本地 ignored 内容（porcelain 看不见）
+            (root / "gen").mkdir(exist_ok=True)
+            (root / "gen" / "out.bin").write_text("local", encoding="utf-8")
+            self.assertEqual(
+                subprocess.check_output(
+                    ["git", "status", "--porcelain"], cwd=tmp,
+                    text=True), "")
+            old_cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                conflicts = mod.ignored_tracked_conflicts(
+                    mod.newly_tracked_paths(
+                        mod._git_path_list("ls-tree", "-r", "--name-only",
+                                           "-z", target),
+                        mod._git_path_list("ls-tree", "-r", "--name-only",
+                                           "-z", "HEAD")),
+                    mod._git_path_list("ls-files", "--others", "--ignored",
+                                       "--exclude-standard", "-z"))
+            finally:
+                os.chdir(old_cwd)
+            self.assertEqual(conflicts, ["gen/out.bin"])
 
 
 class GhHttpStatus(unittest.TestCase):

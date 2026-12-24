@@ -223,4 +223,38 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     expect(find.text('拖拽平移 · 滚轮缩放 · 双击复位'), findsNothing);
   });
+
+  testWidgets('RV22-APP-40：平移钳制到内容包围盒±余量，复位钮有读屏标签',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    tester.view.physicalSize = const Size(400, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_wrap(
+        ChainScifiFlowPanel(order: kDefaultCoreOrder, model: model)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('显示全景'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.bySemanticsLabel('复位'), findsOneWidget,
+        reason: '复位钮必须有 Semantics label，不只是 Tooltip');
+
+    final transformFinder = find.byKey(const ValueKey('shell.flow.transform'));
+    final center = tester.getCenter(transformFinder);
+    final g = await tester.startGesture(center);
+    await g.moveBy(const Offset(2000, 2000));
+    await tester.pump();
+    await g.up();
+    await tester.pump();
+    final t =
+        tester.widget<Transform>(transformFinder).transform.getTranslation();
+    expect(t.x, lessThanOrEqualTo(64.0 + 0.001),
+        reason: '内容不得整体拖出面板右侧');
+    expect(t.y, lessThanOrEqualTo(64.0 + 0.001),
+        reason: '内容不得整体拖出面板下侧');
+    semantics.dispose();
+  });
 }

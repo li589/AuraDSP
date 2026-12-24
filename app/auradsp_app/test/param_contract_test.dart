@@ -124,6 +124,9 @@ const Set<String> kNonRoundtripSpecIds = {
   // 可视化枚举型 spec（2026-10-31）：setter 走 fromId() 归一，未知探针值
   // 会被安全回落到默认枚举，探针无法原样读回（业务上正是期望的容错行为）。
   'visualizer.style', 'visualizer.colorTheme', 'visualizer.lyricsSource',
+  // MilkDrop 路径信任门（2026-12-21）：任意探针路径被有意拒绝，
+  // 仅 builtin: 引用/受信目录内路径可写，探针无法原样读回。
+  'visualizer.milkdropPresetPath',
 };
 
 /// comp.freq1..7 共享同一有序数组，setter 会归一化整组；由 Part A 专用
@@ -1061,6 +1064,28 @@ void main() {
       }
     });
 
+  test('Part B 运行时：comp 56 段 setter 逐条下发自身引擎 id（RV18-APP-35）', () {
+    // 静态链解析看不到 compBandSpecs 列表字面量，此前 56 段 setter→
+    // 引擎 id 无覆盖。逐条真跑：探针写入后发送记录必须含 spec.id。
+    final m = AppModel(testing: true);
+    m.audioMode = 'virtual';
+    expect(ParamRegistry.compBandSpecs.length, 56);
+    for (final spec in ParamRegistry.compBandSpecs) {
+      final old = spec.getter(m);
+      final Object probe = spec.type == ParamType.boolean
+          ? !(old as bool)
+          : (spec.min + spec.max) / 2;
+      m.sentParamsForTesting.clear();
+      _invokeSetter(spec, m, probe);
+      final hits =
+          m.sentParamsForTesting.where((e) => e['id'] == spec.id).toList();
+      expect(hits, isNotEmpty,
+          reason: '${spec.id} setter 未下发自身引擎 id'
+              '（实际: ${m.sentParamsForTesting.map((e) => e['id']).toList()}）');
+      _invokeSetter(spec, m, old as Object);
+    }
+  });
+
   group('Part C — 引擎权威 id ↔ registry spec id 双向对账', () {
     test('差集必须与白名单精确相等（双向）', () {
       final specIds = ParamRegistry.allParams.map((s) => s.id).toSet();
@@ -1219,14 +1244,14 @@ void main() {
       expect(ids.length, specs.length,
           reason: 'param_schema 静态解析出现重复 id');
       final allIds = ParamRegistry.allParams.map((s) => s.id).toSet();
-      // P2 程序化 compBandSpecs 暂不在静态解析集内，按已知 49 条过滤。
-      expect(allIds.difference(ids).difference(kCompBandParamIds.toSet()), isEmpty,
-          reason: 'ParamRegistry.allParams 含静态解析不到的 id'
-              '（动态生成未在此登记？）：\n'
-              '${allIds.difference(ids).join('\n')}');
-      // P2 的 compBandSpecs 是程序化生成，静态解析器暂不识别；先按 id 过滤，
-      // 独立 P2 契约再覆盖这 49 条。
-      final staticDiff = ids.difference(allIds).difference(kCompBandParamIds.toSet());
+      // RV18-APP-35：compBandSpecs（56 条）不在静态解析集内，此前整组
+      // 过滤使「少注册几段」也恒绿。改为差集与登记表精确相等（双向）：
+      // 少一段、多一段、登记表腐烂都会红。
+      expect(kCompBandParamIds.length, 56);
+      expect(_sorted(allIds.difference(ids)),
+          _sorted(kCompBandParamIds.toSet()),
+          reason: 'registry 相对静态解析的差集必须恰为 comp 56 段参数');
+      final staticDiff = ids.difference(allIds);
       expect(_sorted(staticDiff), _sorted(kOrphanStaticSpecIds),
           reason: '静态 spec 未挂 section（孤儿）集合必须与 '
               'kOrphanStaticSpecIds 精确相等：\n'
@@ -1608,6 +1633,18 @@ ${hits.join('\n')}''');
       expect(checked, greaterThanOrEqualTo(159),
           reason: '有界参数检查数 <159（解析可能漏行）');
       expect(outOfRange, isEmpty, reason: '默认超界：\n${outOfRange.join('\n')}');
+      // RV18-APP-35：56 段中 35 条 float（数组成员无聚合默认）须整组
+      // 出现在缺默认集，21 条 bool 有聚合默认须整组不在——不再整组
+      // 过滤放行任意子集。
+      final bandFloatIds = kCompBandParamIds
+          .where((id) => !id.endsWith('.enable') &&
+              !id.endsWith('.solo') &&
+              !id.endsWith('.mute'))
+          .toSet();
+      expect(bandFloatIds.length, 35);
+      expect(missing.toSet().intersection(kCompBandParamIds.toSet()),
+          bandFloatIds,
+          reason: 'comp 段缺默认集应恰为 35 条 float，实测缺失集: $missing');
       expect(missing.toSet().difference(kCompBandParamIds.toSet()), {
         'comp.freq1', 'comp.freq2', 'comp.freq3', 'comp.freq4', 'comp.freq5',
         'comp.freq6', 'comp.freq7', 'comp.gain1', 'comp.gain2', 'comp.gain3',

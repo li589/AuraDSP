@@ -50,6 +50,10 @@ jobs:
         run: python3 tools/run.py doc-paths
       - name: Hardcoded toolchain path gate
         run: python3 tools/run.py hardcoded-paths
+      # RV22-TLS-02: 门禁自身的回归测试也要受门禁保护（此前 test_path_gates
+      # 在 Linux 红了无人发现）。纯标准库，秒级。
+      - name: Tools unit tests
+        run: python3 tools/run.py test tools
       - name: Platform isolation gate
         run: python3 test/smoke/smoke_platform_isolation.py
       - name: Dart platform quarantine gate

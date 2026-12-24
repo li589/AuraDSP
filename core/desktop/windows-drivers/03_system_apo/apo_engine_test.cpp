@@ -327,6 +327,9 @@ void CheckNumericSlotRules() {
           active != UINT32_MAX && IsApplicableSlot(active, kCapacity));
     check("v22 slot beyond numCount not applicable",
           active != UINT32_MAX && !IsApplicableSlot(active, active));
+    check("v22 unclamped numLimit cannot read past capacity",
+          !IsApplicableSlot(kCapacity, UINT32_MAX) &&
+              !IsApplicableSlot(UINT32_MAX, UINT32_MAX));
 }
 
 // Task 18 is deliberately read through a local projection so these regression
@@ -1137,17 +1140,27 @@ int RunApoEngineSuite(bool trustedFixture) {
     Sleep(500);  // worker 50ms 轮询：应用 + viz 泵均须在此窗内发生
 
     // 恢复块头 count，后续用例按正常发布者语义继续。
+    // [RV22 C-04] 恢复失败必须记 FAIL（否则超容 numCount 留给后续用例），
+    // 并清 junk valid 位不污染共享块。
     {
         HANDLE hFix = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE,
                                        AuraApoParamsName());
+        check("v22 restore: params mapping reopened", hFix != nullptr);
         if (hFix) {
             auto* fix = (uint8_t*)MapViewOfFile(hFix, FILE_MAP_ALL_ACCESS, 0, 0,
                                                 APO_BLOCK_MAPPING_BYTES);
+            check("v22 restore: params view", fix != nullptr);
             if (fix) {
                 auto* fh = (ApoParamBlockHeader*)fix;
                 uint32_t fs = fh->writeSeq;
                 fh->writeSeq = fs + 1;
                 fh->numCount = APO_NUM_PARAM_COUNT;
+                for (uint32_t s2 = 0; s2 < APO_VALUES_CAPACITY; ++s2) {
+                    const char* sid = kApoNumParamIds[s2];
+                    if (!sid || strncmp(sid, "__retired_", 10) == 0)
+                        fix[APO_BLOCK_MASK_OFFSET + s2 / 8] &=
+                            (uint8_t)~(1u << (s2 % 8));
+                }
                 MemoryBarrier();
                 fh->writeSeq = fs + 2;
                 UnmapViewOfFile(fix);
@@ -1164,6 +1177,9 @@ int RunApoEngineSuite(bool trustedFixture) {
                  baseRms, gainRms / baseRms);
         check("DECISIVE: input.gain -12dB applied via param channel",
               gainRms / baseRms > 0.19 && gainRms / baseRms < 0.31, d);
+        /* [RV22 C-04] tele 缺失记 FAIL 不静默跳过（retired 真判别
+         * 靠 CheckNumericSlotRules 单元段，运行时段只验无 fault）。 */
+        check("v22: telemetry present for clamp check", tele != nullptr);
         if (tele) {
             check("v22: over-capacity numCount clamped (no fault)",
                   tele->fault == 0);

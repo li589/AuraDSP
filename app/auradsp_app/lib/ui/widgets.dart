@@ -958,12 +958,7 @@ class _ComponentLatencyBadgeState extends State<ComponentLatencyBadge>
                 borderRadius: BorderRadius.circular(AuraRadius.xs),
                 border: Border.all(color: borderColor, width: 1.0),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(text, style: monoOf(p, size: 10, color: c)),
-                ],
-              ),
+              child: Text(text, style: monoOf(p, size: 10, color: c)),
               ),
             ),
           ),

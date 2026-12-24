@@ -11,6 +11,7 @@
  */
 import 'dart:convert';
 
+import 'package:auradsp_app/core/param_schema.dart';
 import 'package:auradsp_app/core/presets.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -109,6 +110,100 @@ void main() {
       expect(PresetLibrary.apply(m, preset), greaterThanOrEqualTo(1));
 
       expect(sectionJson('eq'), before);
+    });
+  });
+
+  group('RV22-APP-09 钩子元素预校验 / chainOrder / routing 镜像', () {
+    test('钩子列表元素坏值在写模型前拦截（零通知、整节不变）', () {
+      final before = sectionJson('eq');
+      final sec = Map<String, dynamic>.from(
+        PresetLibrary.snapshot(m, name: 'x').params['eq']
+            as Map<String, dynamic>,
+      );
+      sec['bandsCount'] = m.eqBandsCount == 31 ? 15 : 31;
+      sec['gains'] = [6.0, 6.0, 'oops'];
+      var notifications = 0;
+      void listener() => notifications++;
+      m.addListener(listener);
+      addTearDown(() => m.removeListener(listener));
+
+      final skipped = PresetLibrary.apply(
+        m,
+        AuraPreset(name: 'bad-hook', createdAt: '', params: {'eq': sec}),
+        fullRewrite: false,
+      );
+
+      expect(skipped, greaterThanOrEqualTo(1));
+      expect(sectionJson('eq'), before);
+      expect(notifications, 0,
+          reason: '预校验应在任何 spec 写入前拦截，而不是写后靠回滚');
+    });
+
+    test('stereo bands / post channelTrims 坏元素同样预校验拦截', () {
+      final stereoBefore = sectionJson('stereo');
+      final postBefore = sectionJson('post');
+      final params = PresetLibrary.snapshot(m, name: 'x').params;
+      final stereo = Map<String, dynamic>.from(
+        params['stereo'] as Map<String, dynamic>,
+      );
+      stereo['on'] = !m.stereoOn;
+      stereo['bands'] = [0.9, 'oops'];
+      final post = Map<String, dynamic>.from(
+        params['post'] as Map<String, dynamic>,
+      );
+      post['channelTrims'] = [1.0, 'oops'];
+
+      final skipped = PresetLibrary.apply(
+        m,
+        AuraPreset(
+          name: 'bad-hooks',
+          createdAt: '',
+          params: {'stereo': stereo, 'post': post},
+        ),
+        fullRewrite: false,
+      );
+
+      expect(skipped, greaterThanOrEqualTo(2));
+      expect(sectionJson('stereo'), stereoBefore);
+      expect(sectionJson('post'), postBefore);
+    });
+
+    test('chainOrder 类型坏值计入 skipped 且不改现有顺序', () {
+      final beforeOrder = m.graphOrder;
+      final params = PresetLibrary.snapshot(m, name: 'x').params;
+      params['chainOrder'] = 123;
+
+      final skipped = PresetLibrary.apply(
+        m,
+        AuraPreset(name: 'bad-chain', createdAt: '', params: params),
+      );
+
+      expect(skipped, greaterThanOrEqualTo(1),
+          reason: 'chainOrder 失败不得静默当作完整应用');
+      expect(m.graphOrder, beforeOrder);
+      expect(m.presetPartiallyApplied, isTrue);
+      expect(m.presetDirty, isTrue);
+    });
+
+    test('routing 节带 customSnapshot 镜像钩子消费的全部键', () {
+      final section = ParamRegistry.bySection['routing']!;
+      expect(section.customSnapshot, isNotNull,
+          reason: 'routing 回滚镜像必须含钩子写入的键');
+      m.setPipelineInputEnabled(false);
+      m.setMonitorMirroring(false);
+      m.setAsioBufSize(512);
+      final mirror = <String, dynamic>{};
+      section.customSnapshot!(m, mirror);
+      expect(mirror['pipelineInputEnabled'], isFalse);
+      expect(mirror['monitorMirroring'], isFalse);
+      expect(mirror['asioBufSize'], 512);
+      expect(mirror.containsKey('pipelineInputDevice'), isTrue);
+      expect(mirror.containsKey('pipelineOutputDevice'), isTrue);
+      expect(mirror.containsKey('vaioOutputEndpoint'), isTrue);
+      expect(mirror.containsKey('apoTargetEndpoint'), isTrue);
+      expect(mirror.containsKey('asioDriver'), isTrue);
+      expect(mirror.containsKey('asioOutPair'), isTrue);
+      expect(mirror.containsKey('pipelineOutputEnabled'), isTrue);
     });
   });
 }

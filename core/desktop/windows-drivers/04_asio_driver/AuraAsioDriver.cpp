@@ -804,6 +804,11 @@ ASIOError AuraAsioDriver::start() {
         return ASE_HWMalfunction;
     }
 
+    // ENG-03：每次完整 start 都是新流——泵线程创建前通知引擎清流级
+    // 粘滞判定，首块按新流内容重新判定矩阵/离散。已 started 的短路
+    // 返回在上方，不重复通知；旧引擎无符号时 loader 内降级跳过。
+    m_engineLoader.StreamBoundary(m_engine);
+
     m_hThread = CreateThread(nullptr, 0, AudioPumpThreadProc, this, 0, nullptr);
     if (!m_hThread) {
         SetEvent(m_hControlStopEvent);

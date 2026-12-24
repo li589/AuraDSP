@@ -21,16 +21,16 @@ class _CompressorCardState extends State<_CompressorCard> {
 
   AppModel get model => widget.model;
 
-  /// 频带权重的宽带平均，作为传输曲线斜率与小球位置的等效权重。
-  double get _bandWeight => model.compGains.isEmpty
-      ? 0.0
-      : model.compGains.reduce((a, b) => a + b) / model.compGains.length;
+  /// 频带权重的宽带平均（换算在 compressor_ui_contract，有数值单测）。
+  double get _bandWeight => compBandWeightAverage(model.compGains);
 
   /// 7 段频带权重全为 0：classic 模式引擎按 DREmult=0 不会产生任何衰减。
   /// 工厂预设「All Effects Off」会把 comp.gain1..7 置 0，之后重新启用
   /// 压缩器时若没有恢复入口，即使阈值/比率已配置也毫无效果。
   bool get _bandsFlat => model.compGains.every((g) => g.abs() < 0.02);
 
+  /// RV22-APP-34：只恢复 gains。触发条件是 gains 全≈0，频率可能是
+  /// 用户精心调过的自定义分频点，一并重置无确认无撤销——保留频率。
   void _restoreDefaultBands() {
     for (
       var i = 0;
@@ -39,7 +39,6 @@ class _CompressorCardState extends State<_CompressorCard> {
     ) {
       model.setCompGain(i, kCompDefaultGains[i]);
     }
-    model.resetCompFrequencies();
   }
 
   /// MB 主卡摘要：enable + mute/solo 之后的实际参与段数。
@@ -85,29 +84,29 @@ class _CompressorCardState extends State<_CompressorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              // 左组占满剩余宽度，右侧选项才能真正贴卡片右缘；不能再用
-              // Flexible(loose)+Spacer，否则未用完的 flex 份额会变成尾部空隙。
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(l.compMode,
-                          style: labelOf(p, color: p.text),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
-                    ),
-                    const SizedBox(width: AuraSpace.xxs),
-                    InfoBadge(
-                      key: const ValueKey('compModeInfo'),
-                      message: supportsMultiband
-                          ? l.compModeHint
-                          : '${l.compModeHint}\n${l.compMultibandUnsupported}',
-                    ),
-                  ],
-                ),
-              ),
+          // RV22-APP-42：320 宽 en 下模式行（标签+Classic/Crossover）
+          // 固有宽溢出 2px——窄宽改上下两行，选择器仍贴右缘。
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final labelRow = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(l.compMode,
+                        style: labelOf(p, color: p.text),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: AuraSpace.xxs),
+                  InfoBadge(
+                    key: const ValueKey('compModeInfo'),
+                    message: supportsMultiband
+                        ? l.compModeHint
+                        : '${l.compModeHint}\n${l.compMultibandUnsupported}',
+                  ),
+                ],
+              );
+              final selector =
               // APP-13（2026-12-21）：新控件套 AuraTouchTarget——触屏命中盒抬到
               // 44（指针环境仍 24），不再绕过 R7 触控目标规范。
               AuraTouchTarget(
@@ -145,8 +144,28 @@ class _CompressorCardState extends State<_CompressorCard> {
                     : null,
                 showSelectedIcon: false,
                 ),
-              ),
-            ],
+              );
+              if (constraints.maxWidth < 340) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    labelRow,
+                    const SizedBox(height: AuraSpace.xs),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: selector,
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  // 左组占满剩余宽度，右侧选项才能真正贴卡片右缘。
+                  Expanded(child: labelRow),
+                  selector,
+                ],
+              );
+            },
           ),
           if (sysFx) ...[
             const SizedBox(height: AuraSpace.xs),
@@ -175,6 +194,22 @@ class _CompressorCardState extends State<_CompressorCard> {
             bandWeight: mb ? -1.0 : _bandWeight,
             bandIndex: mb ? band : null,
           ),
+          // RV18-APP-18：分频曲线按选中段绘制，高级区折叠时段号不可见
+          // 会静默换口径（mute/禁用段亦然）——曲线下常驻标注段号与状态。
+          if (mb)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AuraSpace.xs),
+              child: Text(
+                [
+                  l.compBandLabel(band + 1),
+                  if (!model.compBandEnables[band]) l.compBandDisabled,
+                  if (model.compBandMutes[band]) l.compBandMute,
+                  if (model.compBandSolos[band]) l.compBandSolo,
+                ].join(' · '),
+                key: const ValueKey('compCurveBandLabel'),
+                style: captionOf(p, color: p.textDim),
+              ),
+            ),
           if (!mb && model.compOn && !sysFx && _bandsFlat) ...[
             const SizedBox(height: AuraSpace.xs),
             Row(
@@ -221,14 +256,6 @@ class _CompressorCardState extends State<_CompressorCard> {
             customFormat: (v) => '${v.round()} Hz',
           ),
           const SizedBox(height: AuraSpace.sm),
-          ParamOutputGainSlider(
-            param: ParamRegistry.compOutputGain,
-            model: model,
-            label: l.outputGainGate,
-            infoMessage: l.outputGainGateTooltip,
-            enabled: !sysFx,
-          ),
-          const SizedBox(height: AuraSpace.sm),
           AdvancedSection(
             traceId: 'comp.advanced',
             title: l.compAdvanced,
@@ -240,21 +267,54 @@ class _CompressorCardState extends State<_CompressorCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (mb)
-                  _buildBandTabs(l, p)
+                  // RV22-APP-33：sysFx 时分频组整体禁用（逐段值不下发
+                  // 系统侧），与提示文案「其余控件已禁用」一致；经典组
+                  // 是真正同步的那组，保持可编辑。
+                  Opacity(
+                    opacity: sysFx ? 0.42 : 1.0,
+                    child: _buildBandTabs(l, p, enabled: !sysFx),
+                  )
                 else
                   _buildClassicGroup(l, p),
                 if (mb) ...[
                   const SizedBox(height: AuraSpace.xs),
-                  _buildBandGroup(band, l, p),
+                  Opacity(
+                    opacity: sysFx ? 0.42 : 1.0,
+                    child: _buildBandGroup(band, l, p, enabled: !sysFx),
+                  ),
                 ],
                 const SizedBox(height: AuraSpace.md),
                 _buildGranularity(l, p),
                 const SizedBox(height: AuraSpace.md),
                 _buildTfResolution(l, p),
                 const SizedBox(height: AuraSpace.md),
-                _buildAutoGainCard(l, p),
-                const SizedBox(height: AuraSpace.md),
                 _buildRoutingCard(l, p),
+              ],
+            ),
+          ),
+          const SizedBox(height: AuraSpace.sm),
+          // RV18-APP-19：输出增益与自动补偿合并入 OutputGainFrame 置
+          // 卡末（AGENT.md §3.1 输出门铁律，与 spatial M-23 同口径）。
+          OutputGainFrame(
+            key: const ValueKey('compOutputGainFrame'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ParamAutoGainRow(
+                  param: ParamRegistry.compAutoGain,
+                  model: model,
+                  label: l.autoGainCompensation,
+                  tooltip: l.autoGainCompensationTooltip,
+                  enabled: !sysFx,
+                ),
+                const SizedBox(height: AuraSpace.xs),
+                ParamOutputGainSlider(
+                  param: ParamRegistry.compOutputGain,
+                  model: model,
+                  label: l.outputGainGate,
+                  infoMessage: l.outputGainGateTooltip,
+                  enabled: !sysFx,
+                ),
               ],
             ),
           ),
@@ -321,13 +381,22 @@ class _CompressorCardState extends State<_CompressorCard> {
     );
   }
 
-  Widget _buildBandTabs(AppLocalizations l, AuraPalette p) {
+  Widget _buildBandTabs(AppLocalizations l, AuraPalette p,
+      {required bool enabled}) {
+    // RV22-APP-42：Wrap 必须拿到有界宽度才会换行——Row 里非 flex 的
+    // Wrap 按单行固有宽布局，窄屏（320/360 触屏 + en/ja 标签）会溢出。
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l.compBandSection, style: labelOf(p, color: p.text)),
-        const Spacer(),
-        Wrap(
+        Padding(
+          padding: const EdgeInsets.only(top: 6, right: AuraSpace.sm),
+          child: Text(l.compBandSection, style: labelOf(p, color: p.text)),
+        ),
+        Expanded(
+          child: Wrap(
+          alignment: WrapAlignment.end,
           spacing: 4,
+          runSpacing: 4,
           children: [
             for (var b = 0; b < 7; b++)
               // APP-13（2026-12-21）：补选中语义 + 触屏命中盒 44。
@@ -347,17 +416,21 @@ class _CompressorCardState extends State<_CompressorCard> {
                         : MaterialTapTargetSize.shrinkWrap,
                     labelPadding: EdgeInsets.zero,
                     padding: const EdgeInsets.symmetric(horizontal: 6),
-                    onSelected: (_) => setState(() => _selectedBand = b),
+                    onSelected: enabled
+                        ? (_) => setState(() => _selectedBand = b)
+                        : null,
                   ),
                 ),
               ),
           ],
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildBandGroup(int b, AppLocalizations l, AuraPalette p) {
+  Widget _buildBandGroup(int b, AppLocalizations l, AuraPalette p,
+      {required bool enabled}) {
     final base = b * 8;
     List<ParamSpec<double>> specs = [
       for (var i = 0; i < 5; i++)
@@ -397,7 +470,9 @@ class _CompressorCardState extends State<_CompressorCard> {
                 selected: model.compBandSolos[b],
                 traceSection: 'comp',
                 traceParam: ParamRegistry.compBandSpecs[base + 6].id,
-                onTap: () => model.setCompBandSolo(b, !model.compBandSolos[b]),
+                onTap: enabled
+                    ? () => model.setCompBandSolo(b, !model.compBandSolos[b])
+                    : null,
               ),
               const SizedBox(width: AuraSpace.xs),
               AuraChoiceChip(
@@ -406,13 +481,16 @@ class _CompressorCardState extends State<_CompressorCard> {
                 selected: model.compBandMutes[b],
                 traceSection: 'comp',
                 traceParam: ParamRegistry.compBandSpecs[base + 7].id,
-                onTap: () => model.setCompBandMute(b, !model.compBandMutes[b]),
+                onTap: enabled
+                    ? () => model.setCompBandMute(b, !model.compBandMutes[b])
+                    : null,
               ),
               const SizedBox(width: AuraSpace.xs),
               ParamSwitch(
                 param: ParamRegistry.compBandSpecs[base + 5]
                     as ParamSpec<bool>,
                 model: model,
+                enabled: enabled,
               ),
             ],
           ),
@@ -421,6 +499,7 @@ class _CompressorCardState extends State<_CompressorCard> {
             ParamSlider(
               param: specs[i],
               model: model,
+              enabled: enabled,
               customLabel: labels[i],
               infoMessage: hints[i],
               customMin: i == 3 ? 0.001 : (i == 4 ? 0.02 : null),
@@ -434,37 +513,12 @@ class _CompressorCardState extends State<_CompressorCard> {
           ParamSlider(
             param: ParamRegistry.compFreqs[b],
             model: model,
+            enabled: enabled,
             customLabel: l.compBandFrequency,
             infoMessage: l.compHintBandFrequency,
             // 底层存储 Hz、输入框显示 kHz：显示 = 值×0.001，输入回算 ÷0.001。
             editScale: 0.001,
             editUnit: 'kHz',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAutoGainCard(AppLocalizations l, AuraPalette p) {
-    return Container(
-      key: const ValueKey('compAutoGainCard'),
-      padding: const EdgeInsets.all(AuraSpace.sm),
-      decoration: BoxDecoration(
-        color: p.panel.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(AuraRadius.sm),
-        border: Border.all(color: p.hairline.withValues(alpha: 0.45)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l.compAutoGainCard, style: labelOf(p, color: p.accent)),
-          const SizedBox(height: AuraSpace.xs),
-          ParamAutoGainRow(
-            param: ParamRegistry.compAutoGain,
-            model: model,
-            label: l.autoGainCompensation,
-            tooltip: l.autoGainCompensationTooltip,
-            enabled: !model.systemFxAttached,
           ),
         ],
       ),
@@ -681,7 +735,6 @@ class _OptionChip extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   const _OptionChip({
-    super.key,
     required this.label,
     required this.selected,
     required this.onTap,

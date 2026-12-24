@@ -26,33 +26,15 @@ extension PluginManagerCache on PluginManager {
     ConfigManager.dataPath('plugins${Platform.pathSeparator}plugin_cache.json'),
   );
 
-  /// 剔除磁盘路径已不存在的条目，并按 path+id+format 去重，返回被剔除的数量。
-  ///
-  /// A3/A4：缓存可能被手工改写，或插件在扫描后被卸载/移动。曾出现缓存只剩
-  /// 3 条伪造路径（C:\VST3\...，丢失 Program Files\Common Files）而真实扫描
-  /// 有 76 个，用户因此看到 3 个永远加载不了的插件。启动路径不在音频线程，
-  /// 此处同步 IO 是安全的。
-  ///
-  /// 一包多插件（2026-12-07）：唯一键必须含 `id`。同包条目共享 path，
-  /// 只按 path 去重会把 198 条压成 1 条，包裹连同缓存一起消失。
-  int _dropMissingPaths() {
-    if (_plugins.isEmpty) return 0;
-    final before = _plugins.length;
-    final seen = <String>{};
-    _plugins = _plugins
-        .where(
-          (p) =>
-              p.path.isNotEmpty &&
-              pluginPathExists(p.path) &&
-              seen.add(pluginCacheKey(p)),
-        )
-        .toList();
-    return before - _plugins.length;
-  }
-
   /// 加载磁盘缓存（启动时秒级恢复历史扫描结果）。
   /// schema 不符的缓存整份丢弃——宁可重启后为空等重扫，也不展示陈旧数据。
+  ///
+  /// RV22-APP-08：全程本地分类、完成复验代际后才提交。构造期
+  /// unawaited 调用与扫描/改目录竞态时，旧判定不得覆盖扫描结果；
+  /// 未启用/缺失根下的条目只隐藏（[_hiddenCacheEntries]）不剔除
+  /// 落盘，启用且存在的根下失效条目与已知根外伪造条目才剔除。
   Future<void> loadCache() async {
+    final gen = ++_pluginListGen;
     try {
       final read = DocumentStore.readJson(_getCacheFile().path);
       if (!read.ok) {
@@ -72,13 +54,56 @@ extension PluginManagerCache on PluginManager {
         dbgLog('[PluginManager] loadCache：信封缺少 plugins 数组，丢弃');
         return;
       }
-      _plugins = list
+      final entries = list
           .whereType<Map>()
           .map((m) => PluginMetadata.fromJson(Map<String, dynamic>.from(m)))
           .toList();
-      final dropped = _dropMissingPaths() + await _dropUntrustedPaths();
+      final enabledRoots = List<String>.from(_scanDirs);
+      final knownRoots = _knownScanDirs.isEmpty
+          ? enabledRoots
+          : List<String>.from(_knownScanDirs);
+      final enabledExistingRoots = enabledRoots
+          .where((r) => r.isNotEmpty && Directory(r).existsSync())
+          .toList();
+      final visible = <PluginMetadata>[];
+      final hidden = <PluginMetadata>[];
+      final seen = <String>{};
+      final verdicts = <String, bool>{};
+      var dropped = 0;
+      for (final e in entries) {
+        if (e.path.isEmpty || !seen.add(pluginCacheKey(e))) {
+          dropped++;
+          continue;
+        }
+        // 缓存里只有路径「存在」还不够：攻击者/损坏缓存可写入扫描
+        // 根之外的 DLL，用户在列表点击即加载。按已授权（启用）扫
+        // 描根过滤，并缓存同一路径的真实路径判定。
+        final trusted =
+            verdicts[e.path] ?? await isTrustedPluginSource(e.path);
+        verdicts[e.path] = trusted;
+        if (trusted) {
+          visible.add(e);
+        } else if (pluginPathUnderAnyRoot(e.path, enabledExistingRoots)) {
+          // 启用且存在的根下却不信任：文件已删/链接逃逸，剔除。
+          dropped++;
+        } else if (pluginPathUnderAnyRoot(e.path, knownRoots)) {
+          // 未启用根或根缺失（外置盘未挂载）：只隐藏不剔除。
+          hidden.add(e);
+        } else {
+          // 已知根之外：伪造/陈旧条目，剔除。
+          dropped++;
+        }
+      }
+      // 完成复验：期间扫描落地/改目录/新 loadCache 已推进代际，
+      // 本次结果作废，不得覆盖更新的列表或回写缓存。
+      if (gen != _pluginListGen) {
+        dbgLog('[PluginManager] loadCache 已被扫描/改目录取代，作废');
+        return;
+      }
+      _plugins = visible;
+      _hiddenCacheEntries = hidden;
       if (dropped > 0) {
-        // 回写清理，避免每次启动重复展示失效条目
+        // 回写清理，避免每次启动重复展示失效条目（隐藏条目保留）。
         await saveCache();
         dbgLog('[PluginManager] loadCache 剔除失效插件条目 $dropped 个');
       }
@@ -88,24 +113,6 @@ extension PluginManagerCache on PluginManager {
     } catch (e) {
       dbgLog('[PluginManager] loadCache error: $e');
     }
-  }
-
-  /// 缓存里只有路径是「存在」还不够：攻击者/损坏缓存可写入扫描根之外
-  /// 的 DLL，用户在列表点击即加载。按已授权扫描根过滤，并缓存同一路径
-  /// 的真实路径判定，避免一包多用插件重复解析。
-  Future<int> _dropUntrustedPaths() async {
-    if (_plugins.isEmpty) return 0;
-    final before = _plugins.length;
-    final verdicts = <String, bool>{};
-    final kept = <PluginMetadata>[];
-    for (final p in _plugins) {
-      if (p.path.isEmpty) continue;
-      final ok = verdicts[p.path] ?? await isTrustedPluginSource(p.path);
-      verdicts[p.path] = ok;
-      if (ok) kept.add(p);
-    }
-    _plugins = kept;
-    return before - kept.length;
   }
 
   /// 保存磁盘缓存（信封格式 + 落盘自检）。
@@ -151,7 +158,9 @@ extension PluginManagerCache on PluginManager {
         await dir.create(recursive: true);
       }
       final seen = <String>{};
-      final list = _plugins
+      // RV22-APP-08：隐藏条目（未启用/缺失根）一并落盘保留，
+      // 可见条目优先去重。
+      final list = [..._plugins, ..._hiddenCacheEntries]
           .where((p) => seen.add(pluginCacheKey(p)))
           .map((p) => p.toJson())
           .toList();

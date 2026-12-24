@@ -157,7 +157,13 @@ public:
                                    : TaskOutcome::CancelledBeforeStart;
                 return ran;
             } catch (...) {
-                if (outcome) *outcome = TaskOutcome::Threw;
+                /* [RV18-ENG-37] 毒化清空队列销毁 packaged_task →
+                 * broken_promise，任务从未运行（state==0）应报
+                 * CancelledBeforeStart 而非 Threw。 */
+                if (outcome)
+                    *outcome = state->load(std::memory_order_acquire) == 0
+                                   ? TaskOutcome::CancelledBeforeStart
+                                   : TaskOutcome::Threw;
                 return false;
             }
         }

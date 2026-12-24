@@ -4,19 +4,20 @@ import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/features/effects_page.dart';
 import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
+import 'package:auradsp_app/ui/widgets.dart' show AuraChoiceChip;
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget _compApp(AppModel model) {
+Widget _compApp(AppModel model, {Locale locale = const Locale('en')}) {
   model.setCompEnabled(true);
   model.setEffectsCategory('core');
   return MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
-    locale: const Locale('en'),
+    locale: locale,
     theme: withAuraExtension(ThemeData.dark(), auraDark),
     home: Scaffold(body: EffectsPage(model: model)),
   );
@@ -117,7 +118,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compBandGroup')), findsOneWidget);
-    expect(find.byKey(const ValueKey('compAutoGainCard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('compOutputGainFrame')), findsOneWidget);
     expect(find.byKey(const ValueKey('compChannelRoutingCard')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('compChannelModeSelector')),
@@ -133,9 +134,19 @@ void main() {
     ]) {
       expect(find.byKey(ValueKey(id)), findsOneWidget, reason: id);
     }
+    // RV18-APP-18：曲线下常驻标注选中段号与状态（高级区折叠时亦然）。
+    expect(find.byKey(const ValueKey('compCurveBandLabel')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('compCurveBandLabel'))).data,
+      contains('1'),
+    );
     await tester.tap(find.byKey(const ValueKey('comp.band1.solo')));
     await tester.pump();
     expect(model.compBandSolos[0], isTrue);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('compCurveBandLabel'))).data,
+      contains(_en(tester).compBandSolo),
+    );
     await tester.tap(find.byKey(const ValueKey('compBandTab2')));
     await tester.pumpAndSettle();
     expect(
@@ -214,7 +225,7 @@ void main() {
     expect(find.text(l.compMix), findsOneWidget, reason: 'Mix 应在主控区');
     expect(find.text(l.compScHpf), findsOneWidget, reason: 'Sidechain HPF 应在普通区');
     expect(find.text(l.outputGainGate), findsWidgets,
-        reason: '输出补偿已移到主控区');
+        reason: '输出补偿在卡末输出门内常驻可见');
     expect(
       find.descendant(of: compCard, matching: find.textContaining('Off Hz')),
       findsNothing,
@@ -232,9 +243,11 @@ void main() {
       reason: '高级区标题',
     );
     expect(find.byKey(const ValueKey('compGlobalGroup')), findsOneWidget);
+    // RV18-APP-19：输出门（自动补偿+输出增益）入 OutputGainFrame 置卡末，
+    // 在高级区（含声道路由）之后。
     expect(
-      tester.getTopLeft(find.byKey(const ValueKey('compAutoGainCard'))).dy,
-      lessThan(
+      tester.getTopLeft(find.byKey(const ValueKey('compOutputGainFrame'))).dy,
+      greaterThan(
         tester.getTopLeft(find.byKey(const ValueKey('compChannelRoutingCard'))).dy,
       ),
     );
@@ -354,7 +367,9 @@ void main() {
       await tester.tap(restore);
       await tester.pumpAndSettle();
       expect(model.compGains, equals(kCompDefaultGains));
-      expect(model.compFreqs[0], closeTo(kCompDefaultFrequencies[0], 1e-6));
+      // RV22-APP-34：恢复默认只恢复 gains，用户自定义分频点保留。
+      expect(model.compFreqs[0], closeTo(12000.0, 1e-6),
+          reason: '恢复默认频段不得清掉自定义频率');
       expect(find.text(l.compBandsFlatWarning), findsNothing);
     },
   );
@@ -501,6 +516,90 @@ void main() {
       lessThan(3),
       reason: '声道路由分段必须贴嵌套路由卡片内容右缘',
     );
+  });
+  testWidgets('RV22-APP-33 sysFx + 分频模式：分频组整体禁用', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(1280, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    model.setCompMultiband(true);
+    model.systemFxAttached = true;
+    await tester.pumpWidget(_compApp(model));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('effect.comp.advanced')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('compBandGroup')), findsOneWidget);
+    // 频段页签不可切换
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const ValueKey('compBandTab2')))
+          .onSelected,
+      isNull,
+      reason: 'sysFx 下分频页签必须禁用',
+    );
+    // solo/mute 不可点
+    for (final key in ['comp.band1.solo', 'comp.band1.mute']) {
+      expect(
+        tester.widget<AuraChoiceChip>(find.byKey(ValueKey(key))).onTap,
+        isNull,
+        reason: 'sysFx 下 $key 必须禁用',
+      );
+    }
+    // 逐段滑块 + 频率滑块禁用
+    for (final id in [
+      'param.comp.band1.threshold',
+      'param.comp.band1.ratio',
+      'param.comp.band1.knee',
+      'param.comp.band1.attack',
+      'param.comp.band1.release',
+      'param.comp.freq1',
+    ]) {
+      final slider = tester.widget<ParamSlider>(
+        find.ancestor(
+          of: find.byKey(ValueKey(id)),
+          matching: find.byType(ParamSlider),
+        ),
+      );
+      expect(slider.enabled, isFalse, reason: 'sysFx 下 $id 必须禁用');
+    }
+    // 逐段 enable 开关禁用
+    final bandSwitch = tester.widget<ParamSwitch>(
+      find.descendant(
+        of: find.byKey(const ValueKey('compBandGroup')),
+        matching: find.byType(ParamSwitch),
+      ),
+    );
+    expect(bandSwitch.enabled, isFalse, reason: 'sysFx 下逐段开关必须禁用');
+  });
+  testWidgets('RV22-APP-42：320/360 窄屏 en/ja 频段页签不溢出', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final w in [320.0, 360.0]) {
+      for (final locale in [const Locale('en'), const Locale('ja')]) {
+        tester.view.physicalSize = Size(w, 3000);
+        tester.view.devicePixelRatio = 1.0;
+        final model = AppModel(testing: true);
+        model.setCompMultiband(true);
+        await tester.pumpWidget(_compApp(model, locale: locale));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull,
+            reason: '宽 $w locale $locale 频段页签行不得溢出');
+        for (var b = 1; b <= 7; b++) {
+          final rect = tester.getRect(find.byKey(ValueKey('compBandTab$b')));
+          expect(rect.right, lessThanOrEqualTo(w + 0.5),
+              reason: '页签 $b 不得越出 $w 宽视口（$locale）');
+        }
+        await tester.pumpWidget(const SizedBox());
+        model.dispose();
+      }
+    }
   });
 }
 

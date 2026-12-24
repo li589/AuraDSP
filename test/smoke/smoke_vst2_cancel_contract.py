@@ -31,14 +31,23 @@ def check(name, cond, detail=""):
 def contract_violations(text):
     """返回违反取消不变量的条目；空列表 = 契约成立。"""
     bad = []
-    if "m_active.store(wasActive" not in text:
-        bad.append("activate 取消未恢复 wasActive")
+    # activate 限定函数体切片（RV22-TST-05）：全文件子串在任何函数出现都算过太弱
+    act = text.split("bool activate(", 1)
+    if len(act) != 2:
+        bad.append("找不到 activate()")
+    else:
+        block = act[1].split("void deactivate()", 1)[0]
+        if not re.search(r"CancelledBeforeStart.*?m_active\.store\(wasActive",
+                         block, re.S):
+            bad.append("activate 取消未恢复 wasActive")
     deact = text.split("void deactivate()", 1)
     if len(deact) != 2:
         bad.append("找不到 deactivate()")
     else:
         block = deact[1].split("static constexpr", 1)[0]
-        m = re.search(r"CancelledBeforeStart.*?return;", block, re.S)
+        m = re.search(r"if \(!done &&\s*outcome == "
+                      r"ModulePumpThread::TaskOutcome::CancelledBeforeStart"
+                      r".*?return;", block, re.S)
         false_store = block.find("m_active.store(false")
         if not m or (false_store >= 0 and m.start() > false_store):
             bad.append("deactivate 取消未在置 false 前 return")
@@ -47,16 +56,17 @@ def contract_violations(text):
         bad.append("找不到 unload()")
     else:
         block = unload[1].split("bool activate", 1)[0]
-        if not re.search(r"if \(wasActive\)\s*\{.*?PROCESS_END",
-                         block, re.S):
-            bad.append("unload wasActive 未补 PROCESS_END")
+        if not re.search(r"if \(wasActive\)\s*\{.*?PROCESS_END"
+                         r".*?SUSPEND_RESUME, 0, 0", block, re.S):
+            bad.append("unload wasActive 未补 PROCESS_END+SUSPEND_RESUME(0)")
     return bad
 
 
 def main():
     if not os.path.isfile(SRC):
-        print(f"SKIP (vst2_instance.cpp not found: {SRC})")
-        return 2
+        # 仓内源码缺失属仓库损坏，判 FAIL 不 SKIP（RV22-TST-06 同型）
+        print(f"FAIL (vst2_instance.cpp not found: {SRC})")
+        return 1
     text = open(SRC, encoding="utf-8").read()
     bad = contract_violations(text)
     check("activate/deactivate/unload 取消不变量成立", not bad,
@@ -75,6 +85,15 @@ def main():
                   text[end:])
     check("反向自检：unload 停序列 removed 命中",
           bool(contract_violations(bad_unload)))
+    dstart = text.find("void deactivate()")
+    dend = text.find("static constexpr", dstart)
+    bad_deact = (text[:dstart] +
+                 text[dstart:dend].replace(
+                     "outcome == ModulePumpThread::TaskOutcome::CancelledBeforeStart &&",
+                     "false &&", 1) +
+                 text[dend:])
+    check("反向自检：deactivate 取消 return removed 命中",
+          bool(contract_violations(bad_deact)))
 
     if FAILS:
         print(f"FAIL  smoke_vst2_cancel_contract ({len(FAILS)} 项)")

@@ -34,6 +34,9 @@ public:
     using FnEngGetParam = int(__cdecl*)(void* handle, const char* id, void* outValue, unsigned int bytes);
     // S4：viz 帧读取（频谱回传）。帧结构以引擎公共头为准。
     using FnEngVizRead = uint32_t(__cdecl*)(void* handle, auradsp_viz_frame* out, uint32_t maxFrames);
+    // ENG-03（2026-12-22）流边界通知：附加导出，旧引擎 DLL 无此符号
+    // 时保持未绑定降级跳过，绝不入装载必备门、不改 ABI 号。
+    using FnEngStreamBoundary = auradsp_status(__cdecl*)(void* handle);
 
     AuraAsioEngineLoader() = default;
     ~AuraAsioEngineLoader() {
@@ -72,6 +75,10 @@ public:
                 auto fnGetParam = (FnEngGetParam)GetProcAddress(h, "auradsp_get_param");
                 // viz 为可选绑定：缺失只丢频谱回传，不否决引擎装载。
                 auto fnVizRead = (FnEngVizRead)GetProcAddress(h, "auradsp_viz_read");
+                // ENG-03 流边界同为可选绑定：缺失只丢新流通知，
+                // 不否决引擎装载（不入下方必备条件）。
+                auto fnStreamBoundary = (FnEngStreamBoundary)GetProcAddress(
+                    h, "auradsp_stream_boundary");
                 // WIN-49：ABI 强校验（同桥侧 P-028 口径）+ setParam
                 // 必备——系统安装的旧引擎优先命中时不得静默装载成
                 // 参数永不下发的半瘫引擎，继续试下一候选。
@@ -90,6 +97,7 @@ public:
                     m_pfnSetParam = fnSetParam;
                     m_pfnGetParam = fnGetParam;
                     m_pfnVizRead = fnVizRead;
+                    m_pfnStreamBoundary = fnStreamBoundary;
                     m_loadedPath = path;
                     return true;
                 }
@@ -112,6 +120,7 @@ public:
         m_pfnSetParam = nullptr;
         m_pfnGetParam = nullptr;
         m_pfnVizRead = nullptr;
+        m_pfnStreamBoundary = nullptr;
         m_loadedPath.clear();
     }
 
@@ -147,6 +156,15 @@ public:
     }
 
     bool HasViz() const { return m_pfnVizRead != nullptr; }
+
+    // ENG-03：新流开始通知（驱动 start 时调用，控制线程）。旧引擎
+    // 未绑定或无句柄时跳过并回 E_STATE，调用方忽略即降级为旧行为。
+    auradsp_status StreamBoundary(void* handle) {
+        if (m_pfnStreamBoundary && handle) {
+            return m_pfnStreamBoundary(handle);
+        }
+        return AURADSP_E_STATE;
+    }
 
     auradsp_status ProcessGeometry(void* handle, const float* in, float* out,
                                    int frames,
@@ -268,4 +286,5 @@ private:
     FnEngSetParam m_pfnSetParam = nullptr;
     FnEngGetParam m_pfnGetParam = nullptr;
     FnEngVizRead m_pfnVizRead = nullptr;
+    FnEngStreamBoundary m_pfnStreamBoundary = nullptr;
 };

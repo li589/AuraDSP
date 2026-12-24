@@ -47,7 +47,7 @@ INSTALLER_BUILD_DIR = BUILD_DIR / "installer" / "dist"
 # 注意：构建脚本在 tools/build/ 下（提交 f7e36561 由 tools/ 根迁入）。
 # 迁移只同步了 tools/registry.json，paths.py 这两处曾漏改，导致
 # --build-staging 与 Linux sync 直接指向不存在的文件。
-BUILD_WINDOWS_PS1 = ROOT / "tools" / "build" / "windows" / "build_windows.ps1"
+BUILD_WINDOWS_PS1 = ROOT / "installer" / "build" / "windows" / "build_windows.ps1"
 RESOURCE_PIPELINE = ROOT / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
 DIST_MANIFEST = ROOT / "tools" / "gates" / "dist_manifest.py"
 ENV_SANITIZER = ROOT / "tools" / "build" / "win_env_sanitize.py"

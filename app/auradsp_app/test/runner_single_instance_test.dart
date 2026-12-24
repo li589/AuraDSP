@@ -40,6 +40,22 @@ void main() {
         reason: '校验必须先于互斥名构造');
   });
 
+  test('RV22-APP-53：环境变量设为空串时拒绝启动，不退回真实实例', () {
+    final lenRead = src.indexOf('const DWORD ui_test_len');
+    expect(lenRead, greaterThan(0));
+    final emptyGuard = src.indexOf('ERROR_ENVVAR_NOT_FOUND', lenRead);
+    expect(emptyGuard, greaterThan(lenRead),
+        reason: '必须用 ERROR_ENVVAR_NOT_FOUND 区分未设置与空串');
+    final guardBody = src.substring(lenRead, src.indexOf(
+        'const bool is_ui_test_instance', lenRead));
+    expect(guardBody, contains('ui_test_len == 0'));
+    expect(guardBody, contains('return EXIT_FAILURE;'),
+        reason: '空串按无效标记拒绝，不得按真实实例启动');
+    expect(emptyGuard,
+        lessThan(src.indexOf('const std::wstring mutex_name')),
+        reason: '空串闸必须先于互斥名构造');
+  });
+
   test('CreateMutexW 返回空句柄时显式失败，不再继续启动', () {
     final create = src.indexOf('::CreateMutexW(nullptr, TRUE, mutex_name.c_str());');
     expect(create, greaterThan(0));

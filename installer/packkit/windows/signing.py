@@ -538,3 +538,17 @@ def sign_file(args, path: Path) -> None:
     except (OSError, subprocess.CalledProcessError) as e:
         rc = getattr(e, "returncode", "spawn")
         raise die(f"signtool 签名失败（rc={rc}）: {path.name}")
+    # RV22-INS-05：signtool 可由 toolchain/环境推导命中，rc=0 不等于
+    # 真签上了——假 signtool 返回 0 即「签名成功」。签后复验产物
+    # 签名者指纹与 pin 一致；状态口径与 .cat 门同式：链未受信类
+    # （测试证 UnknownError/NotTrusted）靠指纹背书，完整性类
+    # （HashMismatch/NotSigned 等）无条件拒绝。
+    try:
+        status, signer = authenticode_info(path)
+    except RuntimeError as e:
+        raise die(f"signtool 签后复验无法执行（{e}）: {path.name}")
+    if not signer or signer.upper() != thumb.upper():
+        raise die(f"signtool 签后复验失败：{path.name} 签名者 "
+                  f"{signer[:8] or '无'}… 与 pin {thumb[:8]}… 不一致")
+    if status not in ("Valid", "UnknownError", "NotTrusted"):
+        raise die(f"signtool 签后复验失败：{path.name} 签名状态 {status}")

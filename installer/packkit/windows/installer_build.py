@@ -167,18 +167,29 @@ def resolve_installer_dir(args) -> Path:
 
 
 def build_staging(args) -> None:
-    """透传 build_windows.ps1 做全量构建（引擎/桥/ASIO/App → dist）。"""
+    """透传 build_windows.ps1 做全量构建（引擎/桥/ASIO/App → dist）。
+
+    参数映射与调用统一走 `installer.build.windows.build`，ps1 流程本身不变。
+    """
     if os.name != "nt":
         raise die("--build-staging 只能在 Windows 上执行（build_windows.ps1）")
-    argv = ["-BuildType", args.build_type]
-    if args.skip_drivers:
-        argv.append("-SkipDrivers")
+    root_str = str(ROOT)
+    if root_str not in sys.path:
+        sys.path.insert(0, root_str)
+    from installer.build.windows.build import (  # noqa: PLC0415
+        invoke_build_script,
+        staging_build_argv,
+    )
+    argv = staging_build_argv(args.build_type, args.skip_drivers)
     log(f"构建 staging: build_windows.ps1 {' '.join(argv)}")
     # 经 run_ps_file：pwsh 优先。build_windows.ps1 无 BOM 含中文，5.1 按
     # ANSI 解码会解析期报错；且 5.1 会继承 pwsh 7 的 PSModulePath 而加载错模块。
     # stream=True：全量构建可达数分钟，实时输出到终端（构建脚本自身也写
     # build/reports/*.log），不把输出压到退出才吐（AGENT.md 构建输出口径）。
-    r = run_ps_file(BUILD_WINDOWS_PS1, argv, cwd=ROOT, stream=True)
+    r = invoke_build_script(
+        argv, script=BUILD_WINDOWS_PS1, cwd=ROOT, stream=True,
+        ps_runner=run_ps_file,
+    )
     if r.returncode != 0:
         raise die(
             f"build_windows.ps1 失败（exit={r.returncode}）：构建输出已实时打印，"

@@ -75,7 +75,9 @@ def creates_dedicated_scan_client(body):
     自 ENG-13 起在 HEAD 上恒红。
     """
     return ("make_shared<PluginHostClient>" in body and
-            ("start(true)" in body or "start(allowScanOnly)" in body))
+            ("start(true)" in body or
+             ("start(allowScanOnly)" in body and
+              "allowScanOnly = (bits == 32) || deepScanHostEnabled()" in body)))
 
 
 check("扫描分派不再返回槽位 x64 client",

@@ -79,6 +79,10 @@ using FnEngDestroy = void(__cdecl*)(void*);
 using FnEngSetParam = int(__cdecl*)(void*, const char*, const void*, unsigned int);
 using FnEngGetParam = int(__cdecl*)(void*, const char*, void*, unsigned int);
 using FnEngVizRead = int(__cdecl*)(void*, void*, int);
+// ENG-03（2026-12-22）流边界通知：附加导出，旧引擎 DLL 无此符号时
+// 宿主保持 nullptr 降级跳过（粘滞判定维持旧行为），绝不入必备门、
+// 不改 ABI 号。控制线程调用，引擎 RT 块首消费请求位。
+using FnEngStreamBoundary = int(__cdecl*)(void*);
 using FnEngAbi = unsigned(__cdecl*)(void);
 // [PATCHED-AuraDSP P-028 §7-2] 桥 ABI 协商：桥按编译期 viz 帧布局（1600B/帧）做内存透传，
 // 引擎 DLL 必须同 ABI 版本——TryLoadEngine 成功后用 auradsp_abi() 强校验，

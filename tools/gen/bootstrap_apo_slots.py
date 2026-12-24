@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """bootstrap_apo_slots.py — 从当前生成的 ApoParamIndex.h 反推槽位清单。
 
-B1 一次性迁移工具：读取 `kApoNumParamIds` / `kApoNumParamTypes`
+B1 一次性迁移工具（勿当常规校验/再生手段，RV22-TLS-15；常规一致性
+由 gen_apo_param_layout.py --check 守）：读取 `kApoNumParamIds` / `kApoNumParamTypes`
 （数组长度 = APO_VALUES_CAPACITY），写出 tools/gen/apo_numeric_slots.json，
 作为后续「显式槽位 + 容量预留 + 退役占位」的唯一真相。
 
@@ -15,6 +16,7 @@ B1 一次性迁移工具：读取 `kApoNumParamIds` / `kApoNumParamTypes`
 import json
 import os
 import re
+import argparse
 import sys
 
 for _stream in (sys.stdout, sys.stderr):
@@ -84,11 +86,38 @@ def build_manifest(active, types, capacity, retired):
             entry = dict(retired[slot])
             entry['slot'] = slot
             entry['state'] = 'retired'
-            entry['type'] = TYPE_NAMES[types[slot]]
+            # 保留 retired 原 type（RV22-TLS-15）：生成器对 retired 恒写
+            # 0=float，拿它覆盖会把原 int32/bool 退役槽改写成 float。
+            if entry.get('type') not in TYPE_NAMES.values():
+                entry['type'] = TYPE_NAMES[types[slot]]
         else:
             raise AssertionError(f'槽 {slot} 既非 active 也非 retired')
         slots.append(entry)
     return {'version': 1, 'capacity': capacity, 'slots': slots}
+
+
+def validate_manifest_slots(data, capacity):
+    """清单结构校验（RV22-TLS-15）：返回 (slots_by_slot, 错误串或 None)。
+
+    重复 slot 不得被 dict 静默覆盖；slot 须 0..allocated-1 连续、
+    为 int（bool 不算）；state/type 须合法（含 retired 的 type）。"""
+    slots = {}
+    for entry in data.get('slots') or []:
+        slot = entry.get('slot')
+        if type(slot) is not int or not 0 <= slot < capacity:
+            return None, f'manifest slot 非法: {slot!r}'
+        if slot in slots:
+            return None, f'manifest slot 重复: {slot}'
+        if entry.get('state') not in ('active', 'retired'):
+            return None, f"manifest state 非法: {entry.get('state')!r} (slot {slot})"
+        if entry.get('type') not in TYPE_NAMES.values():
+            return None, f"manifest type 非法: {entry.get('type')!r} (slot {slot})"
+        slots[slot] = entry
+    allocated = max(slots) + 1 if slots else 0
+    missing = [i for i in range(allocated) if i not in slots]
+    if missing:
+        return None, f'manifest 槽不连续，缺: {missing}'
+    return slots, None
 
 
 def render(manifest):
@@ -107,14 +136,21 @@ def render(manifest):
 
 
 def main():
-    check = '--check' in sys.argv
+    _ap = argparse.ArgumentParser(
+        description='一次性迁移工具：由 ApoParamIndex.h 反推槽位清单，'
+                    '勿当常规校验/再生手段（RV22-TLS-15）')
+    _ap.add_argument('--check', action='store_true', help='只校验不写盘')
+    check = _ap.parse_args().check
     active, types, capacity, retired_placeholders = parse_index()
     if check:
         data = json.load(open(MANIFEST, encoding='utf-8'))
         if data.get('capacity') != capacity:
             print('DRIFT: manifest capacity 与 APO_VALUES_CAPACITY 不一致')
             return 1
-        slots = {e['slot']: e for e in data['slots']}
+        slots, err = validate_manifest_slots(data, capacity)
+        if err:
+            print(f'DRIFT: {err}')
+            return 1
         for slot, pid in active.items():
             entry = slots.get(slot)
             if entry is None or entry.get('state') != 'active' \

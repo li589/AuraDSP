@@ -1,4 +1,4 @@
-# aoci_mcp.ps1 — 长驻 AOCI MCP 会话驱动（单次调用）
+﻿# aoci_mcp.ps1 — 长驻 AOCI MCP 会话驱动（单次调用）
 #
 # 背景（2026-12-10 实证）：本仓 AOCI 为 Volumes v1 布局，CLI 的
 # `index update` / `index agent plan` / `update-entry` 一律返回

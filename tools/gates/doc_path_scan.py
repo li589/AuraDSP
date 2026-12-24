@@ -66,9 +66,18 @@ LIVE_DOCS = [
     "engine/AGENT.md",
     "core/desktop/windows-drivers/README.md",
     ".ai/memory/MEMORY.md",
+    # RV22-TLS-09: 高频引用区纳入守备
+    "installer/README.md",
+    "app/auradsp_app/AGENT.md",
+    "app/auradsp_app/README.md",
+    "test/README.md",
+    "tools/remote/README.md",
+    "core/android/README.md",
 ]
 LIVE_DOC_DIRS = [
     "docs/00-总览",          # 开发规范（活规范）
+    # installer/docs 多为 dated/计划文档，不整目录纳入（dated 规则）；
+    # 其失效引用（tools/windows/build_windows.ps1 等）属历史记录。
 ]
 # 明确不扫的 dated 记录（AGENT.md「dated 记录不原地改写」）：
 #   docs/adr/                    决策记录（回退须新增编号，不得原地改写）
@@ -85,6 +94,8 @@ SCRIPT_EXTS = (
     ".py", ".ps1", ".psm1", ".sh", ".bash", ".bat", ".cmd",
     ".dart", ".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".mm",
     ".kt", ".java", ".cmake", ".gradle", ".md",
+    ".yml", ".yaml", ".json", ".toml", ".kts", ".inf", ".def",
+    ".arb", ".properties",
 )
 
 # 运行期产物目录（.gitignore 忽略，不入库，但文档按「产物落这里」引用是正当的）
@@ -104,7 +115,7 @@ EXEMPTIONS = {
         "2026-12-09 随 c8be7a45 删除且无替代品；README 以历史标注保留引用",
     "tools/build_windows.ps1":
         "AGENT.md §3.9 的 2026-11-25 历史事故叙述（当时路径）；"
-        "现址 tools/build/windows/build_windows.ps1",
+        "现址 installer/build/windows/build_windows.ps1",
     "gates/my_gate.py":
         "tools/README.md 登记指南里的示例文件名（模板），非真实路径",
 }
@@ -116,7 +127,7 @@ SPLIT_RE = re.compile(r"[\s,;()\[\]{}<>\"'\x60]+")
 FULLWIDTH_SPLIT = "，。；：、（）【】「」《》"
 TRAIL_STRIP = ".,;:!?、，。；："
 LINE_REF_RE = re.compile(r":\d+(?:-\d+)?$")
-BAD_CHARS = set('<>|*?"\'=$%&^#!@;{}()')
+BAD_CHARS = set('<>|*"\'$%&^!;{}()')  # =#?@ 已在预处理剥离
 
 
 def repo_root() -> str:
@@ -147,10 +158,18 @@ def live_doc_files(root: str = ROOT) -> list[str]:
         base = os.path.join(root, d)
         if not os.path.isdir(base):
             continue
-        for fn in sorted(os.listdir(base)):
-            if fn.endswith(".md"):
-                out.append(d + "/" + fn)
+        for dirpath, _dirs, files in os.walk(base):
+            for fn in sorted(files):
+                if fn.endswith(".md"):
+                    rel = os.path.relpath(os.path.join(dirpath, fn), root)
+                    out.append(rel.replace(os.sep, "/"))
     return out
+
+
+def missing_live_docs(root: str = ROOT) -> list[str]:
+    """白名单里不存在的活文档（被删/改名不得静默缩水，RV22-TLS-09）。"""
+    return [rel for rel in LIVE_DOCS
+            if not os.path.isfile(os.path.join(root, rel))]
 
 
 def _split_tokens(chunk: str) -> list[str]:
@@ -204,17 +223,21 @@ def is_script_path(tok: str) -> bool:
     return False
 
 
-def is_exempt(tok: str) -> bool:
+def exemption_for(tok: str) -> str | None:
+    """命中的豁免前缀（EXEMPTIONS / GENERATED_DIRS），无命中返回 None。
+
+    豁免是整前缀放行（RV22-TLS-10）：不收窄口径，但命中必须可计数、
+    可点名，供人工复核「新文档误写旧目录」与历史标注的区分。"""
     norm = normalize(tok).rstrip("/")
-    for prefix in EXEMPTIONS:
+    for prefix in list(EXEMPTIONS) + list(GENERATED_DIRS):
         p = prefix.rstrip("/")
         if norm == p or norm.startswith(p + "/"):
-            return True
-    for prefix in GENERATED_DIRS:
-        p = prefix.rstrip("/")
-        if norm == p or norm.startswith(p + "/"):
-            return True
-    return False
+            return prefix
+    return None
+
+
+def is_exempt(tok: str) -> bool:
+    return exemption_for(tok) is not None
 
 
 class Repo:
@@ -243,22 +266,42 @@ class Repo:
         t = normalize(tok).rstrip("/")
         if not t:
             return False
-        low = t.lower()
-        for p in self.lower:
-            if p == low or p.startswith(low) or p.endswith("/" + low):
+        # RV22-TLS-08: 大小写敏感（Linux 照抄即不存在）；前缀匹配须段边界
+        # （tools/tests/test_ 简称保留，tools/run.p 截断不算存在）。
+        for p in self.paths:
+            if p == t or p.endswith("/" + t):
                 return True
+            if p.startswith(t + "/"):
+                return True
+            if t.endswith(("_", "-")) and p.startswith(t):
+                return True
+            if "." not in t.rsplit("/", 1)[-1] and p.startswith(t):
+                return True               # 目录简称 tools/test ≡ tools/tests/
         return os.path.exists(os.path.join(self.root, t.replace("/", os.sep)))
 
 
-def analyze_text(text: str, doc_rel: str, repo: Repo) -> list[dict]:
-    """对一份文档做规则判定（纯函数，可被单测直接喂文本）。"""
+def analyze_text(text: str, doc_rel: str, repo: Repo,
+                 exempt_hits: dict | None = None) -> list[dict]:
+    """对一份文档做规则判定（纯函数，可被单测直接喂文本）。
+
+    exempt_hits 非 None 时按豁免前缀累计命中数（同文档同行同 token
+    只计一次，RV22-TLS-10），供汇总输出人工复核。"""
     violations = []
     seen = set()
+    seen_exempt = set()
     for tok, lineno, line in extract_tokens(text):
         norm = normalize(tok)
         if not norm:
             continue
-        if any(ch in BAD_CHARS for ch in tok):
+        # --config=路径 / FOO=路径：取 = 后路径部分判，不整条丢弃
+        if "=" in norm:
+            norm = norm.rsplit("=", 1)[-1]
+        # 路径#锚点 / 路径?query / 路径@ref：剥后缀判文件部分
+        norm = re.split(r"[#?]", norm)[0]
+        norm = re.sub(r"@[^/]*$", "", norm)
+        if not norm:
+            continue
+        if any(ch in BAD_CHARS for ch in norm):
             continue
         if re.match(r"^[A-Za-z]:[\\/]", norm) or norm.startswith("/"):
             continue                      # 机器绝对路径 → 归 Gate B 管
@@ -273,13 +316,28 @@ def analyze_text(text: str, doc_rel: str, repo: Repo) -> list[dict]:
             continue                      # 裸文件名（无目录）无法定位
         head = norm.split("/")[0]
         if not repo.known_top(head):
-            continue                      # 不是仓内路径（如 ~/.gradle）
+            # 顶层目录整体删除/改名后引用仍须判红（RV22-TLS-07）：
+            # 形似仓内相对脚本路径（无域名点、带脚本扩展名）不放行。
+            strong = norm.lower().endswith(
+                (".py", ".ps1", ".psm1", ".sh", ".bash", ".bat", ".cmd",
+                 ".dart", ".yml", ".yaml", ".kts"))
+            if "." in head[1:] or not strong:
+                continue
         last = norm.rstrip("/").split("/")[-1]
         if last.startswith(".") and len(last) > 1:
             continue                      # 简写（foo.h/.cpp）
+        if any(seg in ("Debug", "Release") for seg in norm.split("/")):
+            continue                      # 构建产物落点，非仓内源码引用
         if not is_script_path(norm):
             continue
-        if is_exempt(norm):
+        exempt_prefix = exemption_for(norm)
+        if exempt_prefix is not None:
+            if exempt_hits is not None:
+                ekey = (doc_rel, lineno, norm)
+                if ekey not in seen_exempt:
+                    seen_exempt.add(ekey)
+                    exempt_hits[exempt_prefix] = \
+                        exempt_hits.get(exempt_prefix, 0) + 1
             continue
         if repo.exists_token(norm):
             continue
@@ -297,13 +355,14 @@ def analyze_text(text: str, doc_rel: str, repo: Repo) -> list[dict]:
     return violations
 
 
-def scan(root: str = ROOT) -> tuple[list[dict], list[str], list[str]]:
+def scan(root: str = ROOT) -> tuple[list[dict], list[str], list[str], dict]:
     tracked = tracked_paths(root)
     if not tracked:
-        return [], [], []
+        return [], [], [], {}
     repo = Repo(tracked, root)
     docs = live_doc_files(root)
     violations = []
+    exempt_hits: dict = {}
     for rel in docs:
         path = os.path.join(root, rel)
         try:
@@ -314,8 +373,8 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str], list[str]]:
                 "resolved": str(exc), "context": "",
             })
             continue
-        violations.extend(analyze_text(text, rel, repo))
-    return violations, docs, tracked
+        violations.extend(analyze_text(text, rel, repo, exempt_hits))
+    return violations, docs, tracked, exempt_hits
 
 
 def self_check() -> int:
@@ -347,6 +406,15 @@ def self_check() -> int:
          "未入库但盘上已在位的脚本也算存在（先写文档后提交的工作流）"),
         ("前缀 " + bt + "tools/tests/test_" + bt, 0, "前缀命中可解析"),
         ("包名 package:flutter/material.dart", 0, "pub 包名不判红"),
+        ("链接 [x](docs/missing.md#anchor)", 1, "锚点链接失效判红"),
+        ("命令 " + bt + "--config=tools/gates/missing.py" + bt, 1,
+         "键=路径失效判红"),
+        ("命令 " + bt + "FOO=tools/run.py" + bt, 0, "键=存在路径不判红"),
+        ("旧顶层 " + bt + "scripts/missing.py" + bt, 1, "未知顶层仍判红"),
+        ("截断 " + bt + "tools/run.p" + bt, 1, "无边界前缀不算存在"),
+        ("大小写 " + bt + "tools/RUN.py" + bt, 1, "大小写不一致判红"),
+        ("配置 " + bt + ".github/workflows/missing.yml" + bt, 1,
+         "yml 引用判红"),
     ]
     bad = []
     for text, expect, why in cases:
@@ -373,7 +441,12 @@ def main() -> int:
         return self_check()
 
     root = repo_root()
-    violations, docs, tracked = scan(root)
+    missing = missing_live_docs(root)
+    if missing:
+        print("错误: 活文档白名单缺失 %s——被删/改名未登记，扫描范围缩水，"
+              "未验证" % "、".join(missing), file=sys.stderr)
+        return 2
+    violations, docs, tracked, exempt_hits = scan(root)
     if not tracked:
         print("错误: 取不到已入库路径集（git 不可用？）——扫描范围不可用，"
               "不得判通过", file=sys.stderr)
@@ -389,11 +462,20 @@ def main() -> int:
             "tracked": len(tracked),
             "violations": len(violations),
             "items": violations,
+            "exempt_hits": exempt_hits,
         }, ensure_ascii=False, indent=2))
         return 1 if violations else 0
 
     print("文档脚本路径门禁 —— 活文档 %d 份 / 已入库 %d 条，失效引用 %d 处"
           % (len(docs), len(tracked), len(violations)))
+    # 豁免命中计数（RV22-TLS-10）：整前缀放行必须可见，供人工复核
+    # 历史标注是否被新误写搭便车；零命中也明示（豁免表可能已可摘）。
+    if exempt_hits:
+        print("豁免命中 %d 处（整前缀放行，人工复核）：" % sum(exempt_hits.values()))
+        for prefix in sorted(exempt_hits):
+            print("  %s × %d" % (prefix, exempt_hits[prefix]))
+    else:
+        print("豁免命中 0 处")
     if violations:
         print("\n违规 %d 处：" % len(violations))
         for v in violations:

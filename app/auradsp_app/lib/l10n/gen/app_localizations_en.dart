@@ -149,9 +149,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get setDefaultEndpoint => 'Default audio endpoint (Default Render)';
-
-  @override
   String get setNoEndpoint => 'No audio endpoint available';
 
   @override
@@ -159,20 +156,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setProcessing => 'Processing...';
-
-  @override
-  String get setApoRegistered =>
-      'System APO hook registered on the target device; service synced';
-
-  @override
-  String get setApoAttachFailed => 'APO attach incomplete';
-
-  @override
-  String get setApoUnregistered =>
-      'APO hook safely removed; original audio drivers restored';
-
-  @override
-  String get setApoUnregisterFailed => 'APO uninstall incomplete';
 
   @override
   String get setCompositeSlot => 'Composite slot';
@@ -229,15 +212,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String setDriverOffline(String name) {
     return '$name [not detected/offline]';
   }
-
-  @override
-  String setVaioReady(String track) {
-    return 'auravaio kmdf $track driver ready (sysvad)';
-  }
-
-  @override
-  String get setVaioMissing =>
-      'AuraVAIO virtual sound card driver not detected';
 
   @override
   String get setVaioGuardPaused =>
@@ -431,19 +405,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get compModeCrossover => 'Crossover';
 
   @override
-  String get compGlobalGroup => 'Global';
-
-  @override
   String get compAdvanced => 'Advanced';
 
   @override
-  String get compAutoGainCard => 'Auto Gain';
-
-  @override
   String get compChannelRoutingCard => 'Channel Routing';
-
-  @override
-  String get compChannelMode => 'Routing Mode';
 
   @override
   String get compChannelModeChannel => 'Per Channel';
@@ -463,17 +428,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.';
 
   @override
-  String get compQuickHintMultiband =>
-      'Multiband: per-band threshold/ratio/attack/release; knee/Mix/output stay global.';
-
-  @override
   String compMultibandSummary(int n) {
     return 'Multiband · $n bands active';
   }
-
-  @override
-  String get compMultibandCardHint =>
-      'Global threshold/ratio/attack/release are bypassed in multiband mode; edit per-band values in Expert.';
 
   @override
   String get compMultiband => 'Multiband compressor';
@@ -483,11 +440,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'True multiband is not available in Android system effects yet; use desktop/Windows.';
 
   @override
-  String compBandLabel(int n) {
-    return 'Band $n';
-  }
-
-  @override
   String get compBandEnable => 'Enable';
 
   @override
@@ -495,10 +447,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compBandMute => 'Mute';
-
-  @override
-  String get compBandWeightIgnored =>
-      'Multiband mode uses per-band parameters; the single-band spectral weight graph is hidden.';
 
   @override
   String get compMix => 'Mix';
@@ -516,11 +464,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Ratio for this band: 4.0 means every 4 dB above threshold produces only 1 dB more output; the summary folds in this band\'s weight.';
 
   @override
-  String compRatioEffective(String effective, String ratio, String weight) {
-    return 'Effective ratio $effective:1 (global $ratio:1 × average band weight $weight; negative compresses, positive expands)';
-  }
-
-  @override
   String get compHintRelease =>
       'Recovery speed after compression. Short = more agile, punchier transients; long = smoother and more transparent.';
 
@@ -533,49 +476,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Filter time-constant strategy. Transient keeps micro-dynamics; Balanced is general purpose; Zero-latency adds no buffering delay.';
 
   @override
-  String get compBandsTitle => 'Per-band dynamics trim (7 bands)';
-
-  @override
-  String get compHintBands =>
-      'Customize center frequency and compression/expansion weight per band. The weight multiplies the global threshold/ratio amount; there is no per-band threshold (negative = compress, positive = expand).';
-
-  @override
   String get compBandsFlatWarning =>
       'All band weights are 0 — the compressor produces no gain reduction.';
 
   @override
   String get compBandsRestoreDefault => 'Restore default bands';
-
-  @override
-  String get bandSub => 'Sub';
-
-  @override
-  String get bandLow => 'Low';
-
-  @override
-  String get bandLowMid => 'Low-mid';
-
-  @override
-  String get bandMid => 'Mid';
-
-  @override
-  String get bandHighMid => 'High-mid';
-
-  @override
-  String get bandHigh => 'High';
-
-  @override
-  String get bandUltra => 'Ultra-high';
-
-  @override
-  String get compBandFreq => 'Center frequency';
-
-  @override
-  String get compBandAmount => 'Compress / expand';
-
-  @override
-  String get compHintBandAmount =>
-      'Negative compresses, positive expands. Default -0.35.';
 
   @override
   String get eelUnclosedString => 'Unclosed string (spans lines)';
@@ -619,14 +524,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ioRefreshDevice => 'Refresh devices';
-
-  @override
-  String get ioLoopbackDesc =>
-      'Default loopback mode: captures the system main playback endpoint in real time';
-
-  @override
-  String get ioExclusiveDesc =>
-      'Low-latency WASAPI exclusive/shared capture from the selected hardware/virtual port';
 
   @override
   String get ioInputLabel => 'Input';
@@ -862,14 +759,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get inputReset100 => 'Reset 100%';
-
-  @override
-  String inputFinal(String desc) {
-    return 'Final: $desc';
-  }
-
-  @override
   String get inputResetHint => 'Double-click or tap to restore 100%';
 
   @override
@@ -1003,15 +892,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Manual level trim after tube coloration, wet path only. Use it to match loudness when switching modes.';
 
   @override
-  String get tubeTriode => 'TRIODE (even harmonics)';
-
-  @override
-  String get tubePentode => 'PENTODE (odd harmonics)';
-
-  @override
-  String get tubeTape => 'TAPE (warm tape)';
-
-  @override
   String get noAvailableDevice => 'No device available';
 
   @override
@@ -1088,11 +968,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bassMonoPairs => 'Channel Selection';
 
   @override
-  String bassMonoPairCount(int count) {
-    return '$count pair(s)';
-  }
-
-  @override
   String get bassMonoPairFront => 'Front';
 
   @override
@@ -1103,12 +978,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bassMonoPairBack => 'Back';
-
-  @override
-  String get bassMonoPairAll => 'All';
-
-  @override
-  String get bassMonoPairFrontOnly => 'Front only';
 
   @override
   String get bassMonoPairUnavailable =>
@@ -1124,10 +993,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bassMonoMergeGlobal => 'Merge all';
 
   @override
-  String get bassMonoMergeSinglePairHint =>
-      'With a single pair selected, both modes are identical';
-
-  @override
   String get bassMonoNoneSelected =>
       'No channel pair selected · not processing';
 
@@ -1139,10 +1004,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get bassMonoLfeWarning =>
       'Averaging C/LFE weakens center/LFE separation; not recommended';
-
-  @override
-  String get bassMonoStereoPathHint =>
-      'Stereo/matrix/binaural path: applies to L/R only';
 
   @override
   String get retryNow => 'Retry';
@@ -1337,13 +1198,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get language => 'Language';
 
   @override
-  String get about => 'About';
-
-  @override
-  String get aboutBody =>
-      'AuraDSP Engines + AuraDSP UI. DSP core built from libjamesdsp sources (GPL-family licensed).';
-
-  @override
   String get spectrum => 'Live spectrum';
 
   @override
@@ -1374,19 +1228,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reverbPreset7 => 'Plate Reverb';
 
   @override
-  String get srcTone => 'Test Tone 440Hz';
-
-  @override
   String get srcPink => 'Pink Noise';
 
   @override
-  String get srcFile => 'Open WAV File';
-
-  @override
   String get srcStop => 'Stop';
-
-  @override
-  String get testSrcTitle => 'Test Audio Source';
 
   @override
   String get testWaveTitle => 'Waveform';
@@ -1438,15 +1283,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get testAndroidDirectHint =>
       'Direct listening: plays through the system player, bypassing the effect chain. In Root Classic / System Global modes it\'s still processed by system effects; in Plain Exclusive the media volume is forced to 0, so hearing nothing is normal.';
-
-  @override
-  String get srcMp3 => 'Open MP3 File';
-
-  @override
-  String get bypassOn => 'Bypass ON (A/B)';
-
-  @override
-  String get bypassOff => 'Bypass OFF';
 
   @override
   String get engineFailed => 'Engine Initialization Failed';
@@ -1562,9 +1398,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'ASIO Client: sends sound to an external pro ASIO interface at very low latency';
 
   @override
-  String get driverLayerTitle => 'Driver Information & Controls';
-
-  @override
   String get osVersionLabel => 'Operating system';
 
   @override
@@ -1672,10 +1505,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get engineEffectiveTitle => 'Effective values';
 
   @override
-  String get engineEffectiveHint =>
-      'Values read back from the engines themselves. If they differ from the settings, trust these.';
-
-  @override
   String get effEngineLocal => 'Local engine';
 
   @override
@@ -1691,19 +1520,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get effModeDiscrete => 'Discrete per-channel';
 
   @override
-  String get effFillLabel => 'Channel fill';
-
-  @override
   String get effOn => 'On';
 
   @override
   String get effOff => 'Off';
-
-  @override
-  String get effNotRunning => 'Not running';
-
-  @override
-  String get effNoBridge => 'No bridge engine running';
 
   @override
   String get effApplied => 'parameters applied';
@@ -1716,9 +1536,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get asioDawConnected => 'Active Connection';
-
-  @override
-  String get asioDawIdle => 'Idle (Waiting for DAW)';
 
   @override
   String get asioStatusCheck => 'Detect';
@@ -1736,9 +1553,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get monitorMirroring => 'Local monitoring';
-
-  @override
-  String get audioDevice => 'Device';
 
   @override
   String get ioConfigTitle => 'Inputs & outputs';
@@ -1826,10 +1640,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxSinkChannelsUnknown => 'Not available';
-
-  @override
-  String get linuxSinkChannelsDetail =>
-      'Max channels currently offered by the system for this output';
 
   @override
   String get linuxSinkChannelsStereoHint =>
@@ -2140,9 +1950,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerLyricsCalibrate => 'Calibrate to this line';
 
   @override
-  String get visualizerResetPeakTip => 'Reset peak hold';
-
-  @override
   String get visualizerDisplayRestoreTip => 'Restore: standard page layout';
 
   @override
@@ -2313,9 +2120,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visualizerStyleHarmonicWarp => 'Harmonic Warp';
 
   @override
-  String get visualizerStyleMilkdrop => 'MilkDrop (Simulated)';
-
-  @override
   String get visualizerStyleFluid => 'Fluid Dynamics';
 
   @override
@@ -2326,9 +2130,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visualizerStyleProjectM => 'MilkDrop (projectM)';
-
-  @override
-  String get visualizerMilkdropSection => 'MilkDrop Presets (.milk)';
 
   @override
   String get visualizerPickMilkdropFile => 'Open Preset File (.milk)';
@@ -2351,15 +2152,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visualizerCategoryMilkdrop => 'MilkDrop Presets';
-
-  @override
-  String get visualizerEngineNativeActive => 'libprojectM Hardware Accelerated';
-
-  @override
-  String get visualizerEngineFallbackActive => 'Built-in Procedural Simulation';
-
-  @override
-  String get visualizerDrawerSectionStyle => 'Visualizer Style & Presets';
 
   @override
   String get visualizerMilkdropPresetEmpty =>
@@ -2388,13 +2180,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get themeSwitchTip => 'Cycle color scheme';
-
-  @override
-  String get heroHintProcessing =>
-      'Audio is flowing through the chain — changes apply instantly';
-
-  @override
-  String get heroHintIdle => 'Pick a source below to start processing';
 
   @override
   String get stereoWidenHint =>
@@ -2451,23 +2236,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpCompileSlow => 'slow — hammering Apply may stall audio';
-
-  @override
-  String lpSkipped(int n) {
-    return 'Skipped $n oversized or broken files';
-  }
-
-  @override
-  String get lpDeleteTitle => 'Delete script';
-
-  @override
-  String get lpDeleteBody => 'Delete this script file? This cannot be undone.';
-
-  @override
-  String get lpDeleteAction => 'Delete';
-
-  @override
-  String get lpRenameTitle => 'Rename script';
 
   @override
   String get lpCompiledIdle => 'Click Apply in toolbar to run';
@@ -2593,9 +2361,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get convClear => 'Clear IR';
 
   @override
-  String get ddcClear => 'Clear DDC';
-
-  @override
   String get ddcClearVdc => 'Clear VDC';
 
   @override
@@ -2619,10 +2384,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get presetTitle => 'Presets';
 
   @override
-  String get presetHint =>
-      'Save/load full engine parameter snapshots (under the config dir/presets); T2 effects get guard-rejected in Music tier (honest, not silent)';
-
-  @override
   String get presetSave => 'Save current';
 
   @override
@@ -2630,9 +2391,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get presetSaveFail => 'Save failed (invalid name or disk)';
-
-  @override
-  String get presetDirtyBadge => 'Custom (unsaved)';
 
   @override
   String get presetDeleted => 'Preset deleted';
@@ -2659,9 +2417,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ddcNoFile =>
       'No correction file loaded (.vdc: earphone/speaker spatial correction, ViPER DDC compatible)';
-
-  @override
-  String get ddcLoaded => 'Loaded';
 
   @override
   String get advanced => 'Advanced';
@@ -2701,12 +2456,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eqBypass => 'Bypass';
-
-  @override
-  String get eqResetShort => 'Reset';
-
-  @override
-  String get eqBypassShort => 'Bypass';
 
   @override
   String get eqPresetLabel => 'Preset';
@@ -2829,16 +2578,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sysTitle => 'System';
 
   @override
-  String get sysHint => 'Changes apply immediately';
-
-  @override
   String get sysTray => 'Hide to tray on close';
-
-  @override
-  String get sysTrayHint => 'Audio keeps playing; quit from the tray menu';
-
-  @override
-  String get sysTrayHintOff => 'The close button quits the app directly';
 
   @override
   String get sysAutostart => 'Launch at login';
@@ -2848,10 +2588,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get trayQuit => 'Quit';
-
-  @override
-  String get sysAutostartHint =>
-      'Starts automatically at sign-in and stays in the tray';
 
   @override
   String get sysAutostartFailed => 'Failed to change the autostart setting';
@@ -3184,10 +2920,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get spatialMotionOrbit => '3D orbit';
 
   @override
-  String get spatialMotionNoneInfo =>
-      'The image stays fixed at front and does not follow the head or time.';
-
-  @override
   String get spatialMotionSpeed => 'Orbit speed';
 
   @override
@@ -3237,10 +2969,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spatialHeadRoll => 'Head roll';
-
-  @override
-  String get spatialHeadRollInfo =>
-      'Head roll; approximated as a binaural gain tilt and overridden by OpenTrack 6DoF data.';
 
   @override
   String get spatialHeadPortInvalid =>
@@ -3391,6 +3119,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get hrtfErrFileTruncated => 'HRIR file data is truncated';
 
   @override
+  String get hrtfErrFileTooLarge => 'HRIR file is too large';
+
+  @override
+  String get hrtfErrFileSampleRateInvalid => 'Invalid HRIR sample rate';
+
+  @override
+  String get hrtfErrFileNonFinite => 'HRIR file contains non-finite values';
+
+  @override
+  String get hrtfErrFileAngleRange => 'HRIR direction angle out of range';
+
+  @override
   String hrtfErrPathOutsidePackage(String path) {
     return 'File path must stay inside the HRIR package: $path';
   }
@@ -3522,14 +3262,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chainOrderTitle => 'Order & Status';
 
   @override
-  String get chainOrderHint =>
-      'Drag to reorder processing (top-down); tap \"Apply\" when changed. Each node can be bypassed/enabled independently; per-node live stereo meters on the right.';
-
-  @override
-  String get chainOrderMcHint =>
-      'In discrete multichannel mode the engine fixes the processing order. Nodes can still be bypassed or enabled; live meters remain available.';
-
-  @override
   String get chainReset => 'Reset to Defaults';
 
   @override
@@ -3605,21 +3337,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inputMeterOut => 'Output';
-
-  @override
-  String get chainStagePreDsp => 'Pre-DSP';
-
-  @override
-  String get chainStagePreVendor => 'Pre-DSP Chain';
-
-  @override
-  String get chainStagePostVendor => 'Post-DSP Chain';
-
-  @override
-  String get chainStagePostReverb => 'Post-Reverb';
-
-  @override
-  String get chainStagePostLimiter => 'Post-Limiter';
 
   @override
   String chainSlotActive(int n, String name, String fmt) {
@@ -3996,15 +3713,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Script import failed: the file is unreadable or not valid text';
 
   @override
-  String get gateStateOpen => 'OPEN';
-
-  @override
-  String get gateStateHold => 'HOLD';
-
-  @override
-  String get gateStateClosed => 'CLOSED';
-
-  @override
   String get chainVstTitle =>
       'Third-party VST / CLAP Plugin Slots & Stage Order';
 
@@ -4018,13 +3726,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get compHint =>
       'Smooths out loud peaks and lifts subtle details for a cohesive sound. The right meter displays real-time gain reduction (GR).';
-
-  @override
-  String get compExpert => 'Expert / Engine analysis';
-
-  @override
-  String get compQuickHint =>
-      'Threshold sets where compression starts, Ratio sets how hard it compresses, and Attack/Release set how fast it engages and recovers.';
 
   @override
   String get compGranularity => 'Granularity';
@@ -4085,28 +3786,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get compTfresZeroLatency => 'Zero Latency (Full-rate)';
-
-  @override
-  String get compMultibandFineTune => 'Band weights (spectral compression)';
-
-  @override
-  String compBandEffectiveRange(
-    String minRatio,
-    String maxRatio,
-    String ratio,
-  ) {
-    return 'Per-band effective ratio $minRatio:1 – $maxRatio:1 (global $ratio:1 × band weights)';
-  }
-
-  @override
-  String get compFreeFrequency => 'Free frequency adjustment';
-
-  @override
-  String get compResetFrequencies => 'Reset frequencies';
-
-  @override
-  String get compTransferIllustrative =>
-      'Transfer curve illustrative · GR: engine-measured (max of selected channels) · Input ball: FL/FR';
 
   @override
   String get compModePairBadge => 'Pair mode';
@@ -4260,13 +3939,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get arbmagPrompt =>
       'Enter or select AutoEq / GraphicEQ curve file path:';
-
-  @override
-  String get testAudioWavPrompt =>
-      'Enter or select test audio (WAV) file path:';
-
-  @override
-  String get testAudioMp3Prompt => 'Enter or select MP3 audio file path:';
 
   @override
   String get testAudioAnyPrompt =>
@@ -4482,12 +4154,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpLibDialogTitle => 'EEL2 Script Library';
 
   @override
-  String get lpLibOpenInExplorer => 'Browse in File Manager';
-
-  @override
-  String get lpLibDirInvalid => 'Directory does not exist or is invalid';
-
-  @override
   String get lpLibSaveCurrent => 'Save current';
 
   @override
@@ -4533,9 +4199,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpLibSystemInitial => '<System Default>';
 
   @override
-  String get lpLibDirs => 'Script Directories';
-
-  @override
   String get lpLibScriptList => 'Script list';
 
   @override
@@ -4568,7 +4231,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpApoPolicyDropScopeHint =>
-      'Only the content scoped by the directive is skipped';
+      'Only the content scoped by the directive is skipped (a Device scope is dropped whole; Include/Copy skip just their own line, following lines import as usual)';
 
   @override
   String get lpApoPolicyIgnoreHint =>
@@ -4597,6 +4260,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get lpApoMcUnsupported =>
       'Multichannel scripts are not available in the current mode — this configuration cannot be imported';
+
+  @override
+  String get lpApoInputTooLarge =>
+      'Input too large: the text exceeds the import limit and was not parsed. Trim it or split the preset.';
+
+  @override
+  String get lpApoNoFiltersUnsupported =>
+      'No filters were imported: this configuration only contains unsupported directives, so there is nothing to apply.';
 
   @override
   String get plugScanDirsSelectAll => 'Select all';
@@ -4680,22 +4351,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Glow behind the home and visualizer pages that follows the music. Turn it off to stop drawing entirely and save GPU.';
 
   @override
-  String get apoEndpointSelectedTag => 'Selected';
-
-  @override
-  String apoChannelsActual(String mode, String fill) {
-    return 'Engine in effect: $mode · $fill';
-  }
-
-  @override
   String get apoChannelsGlobal =>
       'In APO mode, every attached device uses this same channel setup.';
-
-  @override
-  String get apoFillFill => 'Fill';
-
-  @override
-  String get apoFillGated => 'Gated';
 
   @override
   String get asioChainDisabledNotice =>
@@ -4709,33 +4366,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get asioSinkDefaultTag => 'system default';
-
-  @override
-  String get milkdropLibraryTitle => 'MilkDrop presets';
-
-  @override
-  String get milkdropAddDirectory => 'Add folder';
-
-  @override
-  String get milkdropClose => 'Close';
-
-  @override
-  String get milkdropEmptyLibrary => 'No preset folder found';
-
-  @override
-  String get milkdropBuiltinRoot => 'Built-in';
-
-  @override
-  String get milkdropFolderColumn => 'Folders';
-
-  @override
-  String get milkdropEmptyColumn => 'Empty';
-
-  @override
-  String get milkdropPresetLibrary => 'Preset Library';
-
-  @override
-  String get milkdropAddPresetDirectory => 'Add MilkDrop Preset Folder';
 
   @override
   String get androidModeRoot => 'Root';
@@ -4880,10 +4510,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get androidSessionBlocked => 'This app blocks capture';
 
   @override
-  String get androidRootPendingHint =>
-      'Root mode requires the system effect module. Install the AuraDSP Engine (Magisk / KSU) module first.';
-
-  @override
   String get androidCaptureLabel => 'Capture';
 
   @override
@@ -4923,9 +4549,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libShellSectionDir => 'Directories';
 
   @override
-  String get libShellSectionItems => 'Items';
-
-  @override
   String get libShellImportDir => 'Import folder';
 
   @override
@@ -4956,9 +4579,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libShellBuiltinTag => 'Built-in';
 
   @override
-  String get libShellUserTag => 'User';
-
-  @override
   String get libShellSourceBuiltin => 'Built-in';
 
   @override
@@ -4971,12 +4591,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get libShellAddDirTitle => 'Import folder';
-
-  @override
-  String get libResKindDdc => 'VDC filter';
-
-  @override
-  String get libResKindIr => 'Impulse response (IR)';
 
   @override
   String get libResKindGeneric => 'Resource library';
@@ -5495,11 +5109,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noticePluginFaultLoadFailed => 'Plugin failed to load';
 
   @override
-  String noticeAudioEndpointFallback(String suffix) {
-    return 'Audio endpoint ($suffix)';
-  }
-
-  @override
   String get noticeDdcLoaded => 'Calibration file loaded';
 
   @override
@@ -5752,11 +5361,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shellFlowExpand => 'Show panorama';
 
   @override
-  String shellFlowReset(int count) {
-    return '$count% reset';
-  }
-
-  @override
   String get shellFlowResetLabel => 'Reset view';
 
   @override
@@ -5905,9 +5509,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Unavailable in system-effects mode; settings are kept';
 
   @override
-  String get fxCompWeight => 'Weight';
-
-  @override
   String get fxEqInterpFirOnly => 'FIR mode only';
 
   @override
@@ -6013,9 +5614,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setUxPathCopied => 'Path copied';
 
   @override
-  String get setUxCopyPath => 'Copy path';
-
-  @override
   String get setUxDiagFmtResyncs => 'Format resyncs';
 
   @override
@@ -6051,9 +5649,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'This mode needs the companion module installed first.';
 
   @override
-  String get setUxModeUnavailableShizuku =>
-      'This mode needs Shizuku running and authorized.';
+  String get eqGain => 'Gain';
 
   @override
-  String get eqGain => 'Gain';
+  String get lpApoClearConfirmTitle => 'Clear the input?';
+
+  @override
+  String get lpApoClearConfirmBody =>
+      'The current input will be cleared. This cannot be undone.';
+
+  @override
+  String get lpApoReplaceConfirmBody =>
+      'The current input will be replaced by the selected file. This cannot be undone.';
+
+  @override
+  String get milkdropPathRejected =>
+      'MilkDrop preset path is not trusted and was not applied';
+
+  @override
+  String get compBandDisabled => 'Disabled';
+
+  @override
+  String compBandLabel(Object n) {
+    return 'Band $n';
+  }
 }

@@ -92,6 +92,7 @@ using vmcore::FnEngGetParam;
 using vmcore::FnEngProcessGeometry;
 using vmcore::FnEngSetParam;
 using vmcore::FnEngVizRead;
+using vmcore::FnEngStreamBoundary;
 using vmcore::PumpCtx;
 
 // 参数镜像（应对采样率变化或设备切换后重放）
@@ -265,6 +266,7 @@ struct VaioBridgeCtl {
     FnEngSetParam fnSetParam = nullptr;
     FnEngGetParam fnGetParam = nullptr;
     FnEngVizRead fnVizRead = nullptr;
+    FnEngStreamBoundary fnStreamBoundary = nullptr;  // ENG-03 可选导出
     void* pEngine = nullptr;
     std::wstring enginePath;
 
@@ -398,6 +400,7 @@ void DestroyEngine() {
     g_vaio.fnSetParam = nullptr;
     g_vaio.fnGetParam = nullptr;
     g_vaio.fnVizRead = nullptr;
+    g_vaio.fnStreamBoundary = nullptr;
     g_vaio.enginePath.clear();
     g_vaio.requestedGeometry.Reset();
     g_vaio.geometryIntents.Clear();
@@ -2095,6 +2098,10 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         g_vaio.fnSetParam = (FnEngSetParam)GetProcAddress(g_vaio.hEngineMod, "auradsp_set_param");
         g_vaio.fnGetParam = (FnEngGetParam)GetProcAddress(g_vaio.hEngineMod, "auradsp_get_param");
         g_vaio.fnVizRead = (FnEngVizRead)GetProcAddress(g_vaio.hEngineMod, "auradsp_viz_read");
+        // ENG-03 可选导出：旧引擎缺失时 fnStreamBoundary 保持 nullptr，
+        // test_start 跳过流边界通知，不入下方必备门。
+        g_vaio.fnStreamBoundary = (FnEngStreamBoundary)GetProcAddress(
+            g_vaio.hEngineMod, "auradsp_stream_boundary");
         // [PATCHED-AuraDSP P-028 §7-2] 加载后强校验引擎 ABI（auradsp_abi 缺失也算不兼容）
         engAbiFn = (FnEngAbi)GetProcAddress(g_vaio.hEngineMod, "auradsp_abi");
         engAbi = engAbiFn ? engAbiFn() : 0;
@@ -2888,6 +2895,10 @@ int vaio_test_start(int kind, const float* pcm, int frames, int ch, int rate) {
     g_vaio.tc.testRng = 0x12345678u;
     memset(g_vaio.tc.testPink, 0, sizeof(g_vaio.tc.testPink));
     InterlockedExchange(&g_vaio.tc.testKind, kind);
+    // ENG-03：测试源是新流，通知引擎清流级粘滞判定（旧引擎无符号
+    // 或无句柄时跳过降级）。
+    if (g_vaio.fnStreamBoundary && g_vaio.pEngine)
+        g_vaio.fnStreamBoundary(g_vaio.pEngine);
     return 0;
 }
 

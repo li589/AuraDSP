@@ -173,12 +173,12 @@ check("restore channels.mode=0", set_int(b"channels.mode", 0) == 0)
 # 6. 停止态 → start 回放 → RT 激活连续性（review-83caf966 finding-3）：
 #    手动档位在停止态可回读还不够——启动后必须真的落到引擎 active，
 #    否则"停止态配置"只是假象。活体段依赖驱动与引擎 DLL，缺失时自 SKIP。
+# RV22-TST-02: 前段桥活体断言已先行，引擎缺失只能段内跳过。
 ENG_CANDS = [
-    EA.require_engine_lib(),
+    EA.resolve_engine_lib(),
     os.path.join(ROOT, "windows", "out", "Release", "auradsp_engine.dll"),
-    EA.require_engine_lib(),
 ]
-eng_path = next((p for p in ENG_CANDS if os.path.exists(p)), "")
+eng_path = next((p for p in ENG_CANDS if p and os.path.exists(p)), "")
 
 det = {}
 detect_error = None

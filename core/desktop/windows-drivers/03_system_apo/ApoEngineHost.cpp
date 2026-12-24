@@ -18,8 +18,8 @@ namespace {
 // T4（2026-12-17，owner 裁定 A）：OwnerDestroy 的最终等待必须有界。
 // Stop 已有 3s 等待；这里再给 worker 3s 完成 DETACHED 自清理，超时即
 // 走既有「保留上下文/线程句柄，泄漏而不冒险 UAF」路径。
-// ENG-38（2026-12-21）：最坏总等待是两段之和 3s+3s=6s（audiodg 拆卸时延
-// 可接受）；同一路径另有一次 3s 的等候段时请一并复核此注释。
+// ENG-38（2026-12-22 订正）：最坏总等待三段各 3s = 9s（Stop 等待 +
+// WaitForWorker + EXITED 二次等待；audiodg 拆卸时延可接受）。
 constexpr DWORD kOwnerFinalWaitMs = 3000;
 
 // 本 DLL 模块目录（APO 自身所在目录 = 安装布局的 driver/）。
@@ -239,6 +239,16 @@ bool ApoEngineHost::OpenTelemetry() {
                sizeof(*tele_) - offsetof(ApoTelemetryBlock, enginePathHash));
         tele_->version = APO_TELEMETRY_VERSION;
     }
+    if (tele_->magic == APO_TELEMETRY_MAGIC &&
+        tele_->version > APO_TELEMETRY_VERSION) {
+        // [RV22 C-08] 降级打开新版块：清自身结构体之后字节并回盖自身
+        // 版本，读者按版本门控忽略尾行，不读上一代陈旧值。已部署的
+        // 旧 APO 无此代码，混装期只能靠换新 APO 消除（登记残余）。
+        if (sizeof(*tele_) < APO_TELEMETRY_BYTES)
+            memset((char*)tele_ + sizeof(*tele_), 0,
+                   APO_TELEMETRY_BYTES - sizeof(*tele_));
+        tele_->version = APO_TELEMETRY_VERSION;
+    }
     if (tele_->magic != APO_TELEMETRY_MAGIC) {
         // 首建（或旧块）：整块初始化。并发首建写同值，无害。
         memset(tele_, 0, sizeof(*tele_));
@@ -319,6 +329,7 @@ void ApoEngineHost::ClearEngineFnPointers() {
     fnGetActiveGeometry_ = nullptr;
     fnSetParam_ = nullptr;
     fnGetParam_ = nullptr;
+    fnStreamBoundary_ = nullptr;
     fnLastError_ = nullptr;
     fnLatency_ = nullptr;
     fnVizRead_ = nullptr;
@@ -372,6 +383,10 @@ bool ApoEngineHost::LoadEngine() {
         fnLatency_ = (FnGetLatencyMs)GetProcAddress(h, "auradsp_get_latency_ms");
         fnVizRead_ = (FnVizRead)GetProcAddress(h, "auradsp_viz_read");
         fnGetParam_ = (FnGetParam)GetProcAddress(h, "auradsp_get_param");
+        // ENG-03 阶段2：可选符号（照 fnGetParam_ 范式），不入下方
+        // 必备门——旧引擎 DLL 无此导出时同几何重 Lock 只是不清粘滞。
+        fnStreamBoundary_ = (FnStreamBoundary)GetProcAddress(
+            h, "auradsp_stream_boundary");
         fnLastError_ = (FnLastError)GetProcAddress(h, "auradsp_last_error");
         auto pSlotLoad = (FnPluginSlotLoad)GetProcAddress(h, "auradsp_plugin_slot_load");
         auto pSlotUnload = (FnPluginSlot)GetProcAddress(h, "auradsp_plugin_slot_unload");
@@ -450,6 +465,14 @@ bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
         // 不符先停旧引擎、落入下方按新几何完整重建。
         if (rate_ == rate &&
             streamCh_ == (streamChannels ? streamChannels : 2)) {
+            // ENG-03 阶段2：同几何重 Lock = 新流边界（切歌/新会话），
+            // 通知引擎清粘滞状态（矩阵上混粘滞等），不清逐声道 DSP
+            // 状态。可选符号缺失/引擎不在位/已闩锁故障时跳过，短路
+            // 语义不变。本函数整体在 TryStart 的 SEH 守卫内（WIN-08）。
+            if (fnStreamBoundary_ && engine_ &&
+                !fault_.load(std::memory_order_relaxed)) {
+                (void)fnStreamBoundary_(engine_);
+            }
             return true;
         }
         Stop();

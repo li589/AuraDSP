@@ -415,6 +415,7 @@ class _DyneqTimingExpanderState extends State<_DyneqTimingExpander> {
       children: [
         Semantics(
           button: true,
+          expanded: _expanded,
           child: InkWell(
           onTap: () => setState(() => _expanded = !_expanded),
           borderRadius: BorderRadius.circular(4),
@@ -536,7 +537,17 @@ class _DynamicEqScope extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final labels = [l.dyneqBandLow, l.dyneqBandMid, l.dyneqBandHigh];
-    return Container(
+    // RV22-APP-43：频响图给读屏一个节点——当前段 + 频率/增益摘要
+    // （选段本身仍可经上方页签完成，图上点选是捷径）。
+    final freqs = [model.dyneqLowFreq, model.dyneqMidFreq, model.dyneqHighFreq];
+    final gains = [model.dyneqLowGain, model.dyneqMidGain, model.dyneqHighGain];
+    final sel = selectedBand.clamp(0, 2);
+    return Semantics(
+      container: true,
+      label: '${l.dyneqTitle}: ${labels[sel]} '
+          '${freqs[sel].toStringAsFixed(0)} Hz, '
+          '${gains[sel].toStringAsFixed(1)} dB',
+      child: Container(
       key: const ValueKey('dyneqGraph'),
       width: double.infinity,
       height: 156,
@@ -636,6 +647,7 @@ class _DynamicEqScope extends StatelessWidget {
             );
           },
         ),
+      ),
       ),
     );
   }

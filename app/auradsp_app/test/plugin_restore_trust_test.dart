@@ -60,6 +60,20 @@ void main() {
     expect(await manager.isTrustedPluginSource(insideBundle.path), isTrue);
     expect(await manager.isTrustedPluginSource(outsideFile.path), isFalse);
     expect(await manager.isTrustedPluginSource('relative.dll'), isFalse);
+
+    // RV22-APP-13：根内任意文件/根身不可信；相对根不参与信任。
+    final readme = File('${root.path}/readme.txt')..writeAsStringSync('x');
+    final plainDir = Directory('${root.path}/plain')..createSync();
+    final clap = File('${root.path}/ok.clap')..writeAsStringSync('x');
+    expect(await manager.isTrustedPluginSource(readme.path), isFalse,
+        reason: '根内非插件扩展名文件不得送 pluginSlotLoad');
+    expect(await manager.isTrustedPluginSource(plainDir.path), isFalse);
+    expect(await manager.isTrustedPluginSource(root.path), isFalse,
+        reason: '扫描根本身不是插件');
+    expect(await manager.isTrustedPluginSource(clap.path), isTrue);
+    manager.setScanDirs(['relative_root']);
+    expect(await manager.isTrustedPluginSource(insideFile.path), isFalse,
+        reason: '相对扫描根按 CWD 解析会漂移，不得参与信任判定');
   });
 
   test('会话回放只为扫描根内插件下发 pluginSlotLoad', () async {

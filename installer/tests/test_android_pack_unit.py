@@ -480,20 +480,23 @@ def test_signing_verify() -> None:
 
 def test_signing_env() -> None:
     print("== 签名环境口径 ==")
-    complete, missing = signing.signing_env_status({})
-    check("空环境：缺四项", not complete
-          and missing == list(signing.SIGNING_ENV_VARS))
-    complete, missing = signing.signing_env_status({
-        "AURADSP_KEYSTORE": "k", "AURADSP_KEYSTORE_PASSWORD": "p",
-        "AURADSP_KEY_ALIAS": "a", "AURADSP_KEY_PASSWORD": "p"})
-    check("四项齐备", complete and missing == [])
-    complete, missing = signing.signing_env_status({
-        "AURADSP_KEYSTORE": "k", "AURADSP_KEYSTORE_PASSWORD": "  ",
-        "AURADSP_KEY_ALIAS": "a", "AURADSP_KEY_PASSWORD": "p"})
-    check("空白值算缺失", not complete
-          and missing == ["AURADSP_KEYSTORE_PASSWORD"])
-    check("缺密钥描述含回退说明",
-          "回退 debug" in signing.signing_env_detail({}))
+    # 本测只钉「签名四变量」语义；屏蔽本机 toolchain.local.json 的
+    # signing.android，否则有真实签名配置的机器会三项全红。
+    with mock.patch.object(signing, "_toolchain_signing", return_value={}):
+        complete, missing = signing.signing_env_status({})
+        check("空环境：缺四项", not complete
+              and missing == list(signing.SIGNING_ENV_VARS))
+        complete, missing = signing.signing_env_status({
+            "AURADSP_KEYSTORE": "k", "AURADSP_KEYSTORE_PASSWORD": "p",
+            "AURADSP_KEY_ALIAS": "a", "AURADSP_KEY_PASSWORD": "p"})
+        check("四项齐备", complete and missing == [])
+        complete, missing = signing.signing_env_status({
+            "AURADSP_KEYSTORE": "k", "AURADSP_KEYSTORE_PASSWORD": "  ",
+            "AURADSP_KEY_ALIAS": "a", "AURADSP_KEY_PASSWORD": "p"})
+        check("空白值算缺失", not complete
+              and missing == ["AURADSP_KEYSTORE_PASSWORD"])
+        check("缺密钥描述含回退说明",
+              "回退 debug" in signing.signing_env_detail({}))
 
 
 def test_cli() -> None:

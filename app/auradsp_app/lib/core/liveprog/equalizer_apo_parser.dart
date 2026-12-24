@@ -148,6 +148,9 @@ enum ApoIssueKind {
 
   /// 完全不认识的指令。
   unknownDirective,
+
+  /// 输入超过解析前闸门（长度/行数）——整份未解析（RV22-APP-22）。
+  inputTooLarge,
 }
 
 /// 一条解析问题（带行号，可回跳定位）。
@@ -157,12 +160,19 @@ class ApoParseIssue {
   final String message;
   final ApoIssueKind kind;
 
+  /// 聚合计数（RV22-APP-22）：连续同类 skippedByPolicy 行合并为一条，
+  /// [line] 为首行、[lastLine] 为末行，避免 issue 洪水拖慢界面。
+  final int count;
+  final int lastLine;
+
   const ApoParseIssue({
     required this.line,
     required this.rawText,
     required this.message,
     required this.kind,
-  });
+    this.count = 1,
+    int? lastLine,
+  }) : lastLine = lastLine ?? line;
 
   @override
   String toString() => 'Line $line: $message ("$rawText")';
@@ -239,7 +249,11 @@ class ApoFilter {
   /// 解析器拒收不满足的行（APP1-41）；生成器对直接构造的 [ApoFilter]
   /// 再按它守一次——Infinity 会让 `toStringAsFixed` 抛错，Q=0 让系数变 NaN。
   bool get hasValidNumbers =>
-      freq.isFinite && gainDb.isFinite && q.isFinite && freq > 0 && q > 0;
+      freq.isFinite &&
+      gainDb.isFinite &&
+      q.isFinite &&
+      freq >= EqualizerApoParser.minFreqHz &&
+      q >= EqualizerApoParser.minQ;
 
   @override
   String toString() =>
@@ -257,6 +271,9 @@ class ApoConfiguration {
   final List<ApoFilter> filters;
   final List<ApoParseIssue> issues;
 
+  /// 输入超过解析前闸门、整份未解析（RV22-APP-22）。
+  final bool inputTooLarge;
+
   /// 因策略 / 作用域被丢弃的行区间。
   final List<ApoLineRange> droppedRanges;
 
@@ -266,6 +283,7 @@ class ApoConfiguration {
     this.filters = const [],
     this.issues = const [],
     this.droppedRanges = const [],
+    this.inputTooLarge = false,
   });
 
   /// 是否包含解析异常
@@ -360,9 +378,36 @@ class EqualizerApoParser {
   /// 变成 NaN（静音或爆音），Infinity 会让后续格式化抛错。上界取常见音频
   /// 范围之外的宽松值，只为拦住明显损坏的数值，不代替 EqualizerAPO 的校验。
   static const double maxFreqHz = 96000.0;
+
+  /// Fc/Q 下限（RV22-APP-21）：极小正值会被 12 位定点格式化成 0.0，
+  /// Q=0 除零 NaN、LP Fc=0 全静音——与 0 同等拒收。
+  static const double minFreqHz = 1.0;
+  static const double minQ = 0.01;
   static const double minGainDb = -60.0;
   static const double maxGainDb = 40.0;
   static const double maxQ = 100.0;
+
+  /// Preamp 合法域（RV22-APP-19）：与 Filter Gain 同量级。单行与累加值
+  /// 任一越界即拒收该行——多打一个 0 的前级不得直达 EEL 爆音。
+  static const double minPreampDb = -60.0;
+  static const double maxPreampDb = 40.0;
+
+  /// 解析前闸门（RV22-APP-22）：2048 滤波器 / 256KiB 生成物上限之下，
+  /// 合法配置远小于此；超限整份不解析，避免大输入先卡死 UI isolate。
+  static const int maxInputChars = 1024 * 1024;
+  static const int maxInputLines = 16384;
+
+  /// 输入是否超过解析前闸门（长度 O(1)、行数早停扫描）。
+  static bool exceedsInputGate(String content) {
+    if (content.length > maxInputChars) return true;
+    var lines = 1;
+    for (var i = 0; i < content.length; i++) {
+      if (content.codeUnitAt(i) == 0x0A && ++lines > maxInputLines) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// 省略 Q 时的取值（RBJ Cookbook 的 Butterworth 值）。
   static const double defaultQ = 0.707;
@@ -413,24 +458,54 @@ class EqualizerApoParser {
     'Trigger',
   ];
 
-  /// 扫描文本里全部不受支持的作用域指令（不论当前策略）——界面据此列出
+  /// 扫描文本里不受支持的作用域指令——界面据此列出
   /// 「Device:（第 3 行）」之类的清单。
-  static List<ApoDirectiveHit> scanDirectives(String content) {
+  ///
+  /// RV22-APP-31：给了 [policy] 时按该策略的作用域模拟，只列用户
+  /// 还需要为之选策略的指令：dropAfter 首条之后的不再列（已被整段
+  /// 丢弃）；dropScope 的 Device 作用域内指令不列（下一条 Device
+  /// 本身开启新作用域，仍列）。不给策略 = 全列（兼容口径）。
+  static List<ApoDirectiveHit> scanDirectives(
+    String content, {
+    ApoDirectivePolicy? policy,
+  }) {
+    if (exceedsInputGate(content)) return const [];
     final hits = <ApoDirectiveHit>[];
     final lines = content.split(RegExp(r'\r?\n'));
+    var inDeviceScope = false;
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i].trim();
       if (line.isEmpty || line.startsWith('#') || line.startsWith(';')) {
         continue;
       }
       final name = _directiveOf(line, _scopeDirectives);
-      if (name != null) {
-        hits.add(
-          ApoDirectiveHit(line: i + 1, name: name, rawText: line),
-        );
+      if (name == null) continue;
+      if (policy == ApoDirectivePolicy.dropScope && inDeviceScope) {
+        if (name != 'Device') continue; // 已在被丢弃区间内，不多报
+      }
+      hits.add(ApoDirectiveHit(line: i + 1, name: name, rawText: line));
+      if (policy == ApoDirectivePolicy.dropAfter) break;
+      if (policy == ApoDirectivePolicy.dropScope && name == 'Device') {
+        inDeviceScope = true;
       }
     }
     return hits;
+  }
+
+  /// RV22-APP-28：Channel/Preamp/Filter 行的行尾注释剥离
+  /// （` #...` / ` ;...`）。只对这三类行处理——GraphicEQ 的分号是
+  /// 数据分隔符、Include 路径可含 #，不得误剥。
+  static String _stripTrailingComment(String line) {
+    if (!RegExp(r'^(channel|preamp|filter)\b', caseSensitive: false)
+        .hasMatch(line)) {
+      return line;
+    }
+    var cut = -1;
+    for (final marker in const [' #', '\t#', ' ;', '\t;']) {
+      final idx = line.indexOf(marker);
+      if (idx > 0 && (cut < 0 || idx < cut)) cut = idx;
+    }
+    return cut < 0 ? line : line.substring(0, cut).trimRight();
   }
 
   /// 解析 EqualizerAPO 配置字符串
@@ -438,6 +513,20 @@ class EqualizerApoParser {
     String content, {
     ApoDirectivePolicy directivePolicy = ApoDirectivePolicy.dropAfter,
   }) {
+    if (exceedsInputGate(content)) {
+      return const ApoConfiguration(
+        inputTooLarge: true,
+        issues: [
+          ApoParseIssue(
+            line: 1,
+            rawText: '',
+            message: 'Input too large: not parsed '
+                '(limit $maxInputChars characters / $maxInputLines lines)',
+            kind: ApoIssueKind.inputTooLarge,
+          ),
+        ],
+      );
+    }
     var globalPreamp = 0.0;
     final channelPreamp = <ApoChannel, double>{};
     final filters = <ApoFilter>[];
@@ -447,7 +536,9 @@ class EqualizerApoParser {
     var allChannels = true;
     var currentChannels = <ApoChannel>{};
     var scope = _Scope.open;
-    var dropStart = 0;
+    // RV22-APP-31：被跳过的行逐行记账（策略区间 + Include/Copy 本行
+    // + 不支持声道段），收尾合并成区间——汇总与实际导入对账。
+    final droppedLines = <int>{};
 
     final lines = content.split(RegExp(r'\r?\n'));
     var autoIndex = 1;
@@ -458,6 +549,21 @@ class EqualizerApoParser {
       String message, [
       ApoIssueKind kind = ApoIssueKind.malformedSyntax,
     ]) {
+      // RV22-APP-22：连续同类 skippedByPolicy 聚合计数，不逐行建 issue。
+      if (kind == ApoIssueKind.skippedByPolicy && issues.isNotEmpty) {
+        final last = issues.last;
+        if (last.kind == kind && last.message == message) {
+          issues[issues.length - 1] = ApoParseIssue(
+            line: last.line,
+            rawText: last.rawText,
+            message: message,
+            kind: kind,
+            count: last.count + 1,
+            lastLine: lineNum,
+          );
+          return;
+        }
+      }
       issues.add(
         ApoParseIssue(
           line: lineNum,
@@ -468,24 +574,18 @@ class EqualizerApoParser {
       );
     }
 
-    /// 结束当前被丢弃的行区间（[start, end] 闭区间）。
-    void closeDrop(int end) {
-      if (dropStart > 0 && end >= dropStart) {
-        dropped.add(ApoLineRange(dropStart, end));
-      }
-      dropStart = 0;
-    }
 
     for (var i = 0; i < lines.length; i++) {
       final lineNum = i + 1;
       final rawLine = lines[i];
-      final line = rawLine.trim();
+      final line = _stripTrailingComment(rawLine.trim());
       if (line.isEmpty || line.startsWith('#') || line.startsWith(';')) {
         continue;
       }
 
       // 0. dropAfter：已整段丢弃，后续行不再逐条记 issue（否则长文件刷屏）。
       if (scope == _Scope.dropRest) {
+        droppedLines.add(lineNum);
         continue;
       }
 
@@ -495,13 +595,24 @@ class EqualizerApoParser {
         final raw = chMatch.group(1)!.trim();
         if (scope == _Scope.dropDeviceScope) {
           // 设备作用域内的 Channel: 行随作用域一起丢弃。
+          droppedLines.add(lineNum);
           continue;
         }
         final parsed = _parseChannelSet(raw);
         if (raw.isEmpty) {
-          addIssue(lineNum, line, 'Malformed channel syntax');
+          // RV22-APP-26：空值与未知标识符同口径失败关闭——整段跳过，
+          // 不得保留旧段把后续滤波器静默归到旧声道。
+          scope = _Scope.unsupportedChannels;
+          droppedLines.add(lineNum);
+          addIssue(
+            lineNum,
+            line,
+            'Malformed channel syntax: this section was skipped',
+            ApoIssueKind.unsupportedChannel,
+          );
         } else if (parsed == null) {
           scope = _Scope.unsupportedChannels;
+          droppedLines.add(lineNum);
           addIssue(
             lineNum,
             line,
@@ -522,12 +633,10 @@ class EqualizerApoParser {
       final directive = _directiveOf(line, _scopeDirectives);
       if (directive != null) {
         if (scope == _Scope.dropDeviceScope) {
-          // 仍在被丢弃的设备作用域内。
-          if (directive == 'Device') {
-            // 下一条 Device: 结束旧作用域，同时开启新的（同样不可求值 → 丢弃）。
-            closeDrop(lineNum - 1);
-            dropStart = lineNum;
-          } else {
+          // 仍在被丢弃的设备作用域内（下一条 Device: 开启新作用域，
+          // 同样不可求值 → 丢弃；逐行记账自然连成区间）。
+          droppedLines.add(lineNum);
+          if (directive != 'Device') {
             addIssue(
               lineNum,
               line,
@@ -540,7 +649,7 @@ class EqualizerApoParser {
         switch (directivePolicy) {
           case ApoDirectivePolicy.dropAfter:
             scope = _Scope.dropRest;
-            dropStart = lineNum;
+            droppedLines.add(lineNum);
             addIssue(
               lineNum,
               line,
@@ -550,9 +659,9 @@ class EqualizerApoParser {
               ApoIssueKind.unsupportedDirective,
             );
           case ApoDirectivePolicy.dropScope:
+            droppedLines.add(lineNum);
             if (directive == 'Device') {
               scope = _Scope.dropDeviceScope;
-              dropStart = lineNum;
               addIssue(
                 lineNum,
                 line,
@@ -588,6 +697,7 @@ class EqualizerApoParser {
       final preMatch = _preampRegex.firstMatch(line);
       if (preMatch != null) {
         if (scope != _Scope.open) {
+          droppedLines.add(lineNum);
           addIssue(
             lineNum,
             line,
@@ -597,11 +707,32 @@ class EqualizerApoParser {
           continue;
         }
         final val = double.parse(preMatch.group(1)!);
+        // RV22-APP-19：单行与累加值都在合法域内才入账（声道整行原子）；
+        // 超长数字解析为 Infinity 同样在此拒收并记 issue，不静默归零。
+        bool inDomain(double v) =>
+            v.isFinite && v >= minPreampDb && v <= maxPreampDb;
+        final targets = allChannels
+            ? const <ApoChannel>[]
+            : currentChannels.toList();
+        final sums = allChannels
+            ? [globalPreamp + val]
+            : [for (final c in targets) (channelPreamp[c] ?? 0.0) + val];
+        if (!inDomain(val) || sums.any((v) => !inDomain(v))) {
+          addIssue(
+            lineNum,
+            line,
+            'Preamp out of range '
+            '($minPreampDb <= Preamp <= $maxPreampDb dB, cumulative): '
+            'line skipped',
+            ApoIssueKind.outOfRange,
+          );
+          continue;
+        }
         if (allChannels) {
-          globalPreamp += val; // APP1-40 APO 顺序执行累加
+          globalPreamp = sums.single; // APP1-40 APO 顺序执行累加
         } else {
-          for (final c in currentChannels) {
-            channelPreamp[c] = (channelPreamp[c] ?? 0.0) + val;
+          for (var i = 0; i < targets.length; i++) {
+            channelPreamp[targets[i]] = sums[i];
           }
         }
         continue;
@@ -616,6 +747,7 @@ class EqualizerApoParser {
         autoIndex = index + 1;
 
         if (scope != _Scope.open) {
+          droppedLines.add(lineNum);
           addIssue(
             lineNum,
             line,
@@ -640,6 +772,7 @@ class EqualizerApoParser {
 
       // 5. 未识别或格式异常的行
       if (scope != _Scope.open) {
+        droppedLines.add(lineNum);
         addIssue(
           lineNum,
           line,
@@ -673,9 +806,14 @@ class EqualizerApoParser {
       }
     }
 
-    // 收尾：未闭合的丢弃区间（一直丢到文件末尾）。
-    if (dropStart > 0) {
-      closeDrop(lines.length);
+    // 收尾：逐行记账合并为连续区间。
+    final sortedDropped = droppedLines.toList()..sort();
+    for (final ln in sortedDropped) {
+      if (dropped.isNotEmpty && dropped.last.end == ln - 1) {
+        dropped[dropped.length - 1] = ApoLineRange(dropped.last.start, ln);
+      } else {
+        dropped.add(ApoLineRange(ln, ln));
+      }
     }
 
     return ApoConfiguration(
@@ -712,16 +850,21 @@ class EqualizerApoParser {
     if (tokens.isEmpty) return null;
     final out = <ApoChannel>{};
     var sawAll = false;
+    var sawExplicit = false;
     for (final t in tokens) {
       if (t.toUpperCase() == 'ALL') {
         sawAll = true;
-        out.addAll(ApoChannel.values);
         continue;
       }
       final ch = ApoChannel.fromToken(t);
       if (ch == null) return null;
+      sawExplicit = true;
       out.add(ch);
     }
+    // RV22-APP-26：all 与显式声道混写是拿不准输入——不猜成 all
+    // （旧实现还把 channels 填满 8，与「all 时为空集」契约矛盾），
+    // 整段按不支持跳过。纯 all（可重复）时 channels 保持空集。
+    if (sawAll && sawExplicit) return null;
     // 只有显式 `ALL` token 才是「当前布局全部声道」。若把 8 个声道
     // 逐个列全也当成 all，会走立体声分支并丢掉 C/LFE/RL/RR/SL/SR
     // 的处理（2026-12-21 APP 高危）。
@@ -793,6 +936,20 @@ class EqualizerApoParser {
         reject('Malformed filter syntax');
         return null;
       }
+      // RV22-APP-27：单位按键校验——Fc 带 dB / Gain 带 Hz / Q 带
+      // 单位是串列损坏行，不照单全收。
+      final unit = kv.group(3)?.toUpperCase();
+      final unitOk = switch (key) {
+        'FC' => unit == null || unit == 'HZ' || unit == 'KHZ',
+        'GAIN' => unit == null || unit == 'DB',
+        _ => unit == null, // Q 无单位
+      };
+      if (!unitOk) {
+        reject(
+          'Invalid unit "${kv.group(3)}" for $key: filter skipped',
+        );
+        return null;
+      }
       var value = double.parse(kv.group(2)!);
       if (key == 'FC' && kv.group(3)?.toUpperCase() == 'KHZ') value *= 1000;
       values[key] = value;
@@ -807,17 +964,18 @@ class EqualizerApoParser {
     final q = values['Q'] ?? defaultQ;
     final gain = type.usesGain ? (values['GAIN'] ?? 0.0) : 0.0;
 
-    if (freq <= 0 || freq > maxFreqHz) {
+    if (freq < minFreqHz || freq > maxFreqHz) {
       reject(
-        'Fc out of range (0 < Fc <= ${maxFreqHz.toInt()} Hz): '
+        'Fc out of range '
+        '(${minFreqHz.toInt()} <= Fc <= ${maxFreqHz.toInt()} Hz): '
         'filter skipped',
         ApoIssueKind.outOfRange,
       );
       return null;
     }
-    if (q <= 0 || q > maxQ) {
+    if (q < minQ || q > maxQ) {
       reject(
-        'Q out of range (0 < Q <= ${maxQ.toInt()}): filter skipped',
+        'Q out of range ($minQ <= Q <= ${maxQ.toInt()}): filter skipped',
         ApoIssueKind.outOfRange,
       );
       return null;

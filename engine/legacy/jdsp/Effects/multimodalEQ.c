@@ -13,7 +13,7 @@ volatile long auraEqTestGate = 0;
 volatile long auraEqTestGateEntered = 0;
 /* [PATCHED-AuraDSP P-110 2026-12-21] L-5：测试门有界自旋。旧实现是无界
  * RT 自旋且全局不随实例复位：测试异常退出 / 同进程重建引擎后门残留 1，
- * 音频线程永久停摆。现在至多自旋 kAuraTestGateMaxSpins 次（pause 约数秒，
+ * 音频线程永久停摆。现在至多自旋 kAuraTestGateMaxSpins 次（volatile 写自旋，约数十 ms 量级，
  * 远大于测试的正常等待），超时视为卡死：清门放行，音频线程自愈而非停摆；
  * 测试侧若真在等 entered，会看到它先置 1（协议不变）。生产恒 0，单分支。 */
 #define kAuraTestGateMaxSpins (1 << 25)
@@ -148,6 +148,9 @@ static int eq_refresh_fir(JamesDSPLib *jdsp, float *eqFil)
 void MultimodalEqualizerConstructor(JamesDSPLib *jdsp)
 {
 	/* [PATCHED-AuraDSP P-110] 同 jdspController：构造时复位全局门。 */
+	/* [RV22 B-11] 单实例测试假设：entered=1 无法区分残留与另一实例
+	 * 在途，构造清门为 L-5 契约（同进程重建不卡死），多实例并发
+	 * 构造会放行在途门——竞态测试须单实例串行。 */
 	auraEqTestGate = 0;
 	auraEqTestGateEntered = 0;
 	double freqAx[NUMPTS] = { 25.0, 40.0, 63.0, 100.0, 160.0, 250.0, 400.0, 630.0, 1000.0, 1600.0, 2500.0, 4000.0, 6300.0, 10000.0, 16000.0 };

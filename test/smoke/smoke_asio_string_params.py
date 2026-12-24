@@ -106,6 +106,15 @@ check("loader declares a string parameter id list",
       loader_ids is not None and len(loader_ids) > 0, f"ids={loader_ids}")
 check("engine exposes a string carrier set (APO string slots)",
       engine_ids is not None and len(engine_ids) > 0, f"ids={engine_ids}")
+# [RV18-ENG-31] 负向检查：动态 id 形态不得绕过字面量抽取——
+# strMirror 遍历/非字面量索引会让新字符串参数静默进载荷而 loader 未登记。
+check("payload builder has no dynamic strMirror access",
+      _body != "" and "strMirror.entries" not in _body
+      and "strMirror.keys" not in _body
+      and "strMirror.values" not in _body
+      and re.search(r"strMirror\?\[(?!')", _body) is None,
+      "dynamic strMirror access bypasses literal id extraction")
+
 check("App ASIO payload mirrors a non-empty string id set",
       app_ids is not None and len(app_ids) > 0, f"ids={app_ids}")
 

@@ -39,6 +39,30 @@ SIGNING_ENV_VARS = (
 DEBUG_DN_MARKER = "CN=Android Debug"
 
 
+def _load_toolchain():
+    """加载仓库根 `tools/lib/toolchain.py`；不可用返回 None（绝不抛异常）。
+
+    与 `tools/run.py` / `installer/build/common.py` 同源：工具链配置问题
+    不得让打包链路崩掉，诊断交给 `python tools/run.py check-toolchain`。
+    """
+    try:
+        import importlib.util
+
+        here = Path(__file__).resolve()
+        # installer/packkit/android/signing.py -> 仓库根
+        root = here.parents[3]
+        mod_path = root / "tools" / "lib" / "toolchain.py"
+        if not mod_path.is_file():
+            return None
+        spec = importlib.util.spec_from_file_location(
+            "aura_tc_signing", mod_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _toolchain_signing() -> dict:
     """读 toolchain.json / toolchain.local.json 的 signing.android 段。
 
@@ -53,19 +77,10 @@ def _toolchain_signing() -> dict:
             "key_password_cmd": "..." } }
     `*_password_cmd` 取命令 stdout 末行作密码（避免明文入库）。
     """
+    mod = _load_toolchain()
+    if mod is None:
+        return {}
     try:
-        import importlib.util
-
-        here = Path(__file__).resolve()
-        # installer/packkit/android/signing.py -> 仓库根
-        root = here.parents[3]
-        mod_path = root / "tools" / "lib" / "toolchain.py"
-        if not mod_path.is_file():
-            return {}
-        spec = importlib.util.spec_from_file_location(
-            "aura_tc_signing", mod_path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
         sec = (mod.load().get("signing") or {})
         if isinstance(sec, dict):
             android = sec.get("android")
@@ -73,6 +88,35 @@ def _toolchain_signing() -> dict:
         return {}
     except Exception:  # noqa: BLE001
         return {}
+
+
+def _toolchain_android() -> dict:
+    """读 toolchain*.json 的 `android` 段（sdk_root / ndk_root / java_home）。
+
+    2026-12-24 补充计划（B2.1）：Android 的 SDK/JDK 位置默认从仓库根
+    json 读取；这里只返回配置原值，环境变量回退由各 find_* 函数显式排序
+    （显式 env 最高 → toolchain 配置 → local.properties / PATH）。
+    """
+    mod = _load_toolchain()
+    if mod is None:
+        return {}
+    try:
+        sec = mod.load().get("android")
+        return dict(sec) if isinstance(sec, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _toolchain_tool_path(name: str) -> str:
+    """toolchain `tools.<name>` 解析结果；找不到/不可用返回空串。"""
+    mod = _load_toolchain()
+    if mod is None:
+        return ""
+    try:
+        raw = mod.tool(name) or ""
+    except Exception:  # noqa: BLE001
+        return ""
+    return raw if raw and Path(raw).is_file() else ""
 
 
 _PASSWORD_KEYS = {
@@ -156,15 +200,35 @@ class SignatureInfo:
     detail: str = ""
 
 
+def _overlay_toolchain_env(base: dict[str, str]) -> dict[str, str]:
+    """在父环境上叠加 toolchain 的 `env` 段与缺失的 Android/JDK 变量。
+
+    2026-12-24 补充计划（B2.1）：子进程（Gradle / Flutter / 打包工具）需要
+    根 json 的 `env`（如 GRADLE_USER_HOME）与 `android` 段的回填。只补环境
+    中缺失的标准变量；显式已有的 ANDROID_HOME 等不被覆盖。`env` 段按
+    toolchain 口径直接设定（null 删除）。
+    """
+    mod = _load_toolchain()
+    if mod is None:
+        return dict(base)
+    try:
+        return dict(mod.overlay_env(dict(base)))
+    except Exception:  # noqa: BLE001
+        return dict(base)
+
+
 def child_signing_env(env: dict[str, str] | None = None) -> dict[str, str]:
-    """返回保留父环境、并叠加有效签名值的子进程环境。
+    """返回保留父环境、并叠加 toolchain overlay 与有效签名值的子进程环境。
 
     ``effective_signing_env`` 只含四个签名变量，不能直接拿去替换整个
     ``os.environ``（否则 PATH/JAVA_HOME/ANDROID_HOME 都会丢失）。这里也不
     删除父环境中的缺失变量：空值等价于未配置，保留它可避免改变既有行为。
+
+    叠加顺序：父环境 → toolchain overlay（env 段 + 缺失的标准变量回填）
+    → 签名四变量（显式 env 最高，toolchain signing 兜底）。
     """
     merged, _origins = effective_signing_env(env)
-    child = dict(os.environ if env is None else env)
+    child = _overlay_toolchain_env(dict(os.environ if env is None else env))
     for name, value in merged.items():
         if value:
             child[name] = value
@@ -195,13 +259,24 @@ def signing_env_detail(env: dict[str, str] | None = None) -> str:
 
 
 def find_android_sdk() -> Path | None:
-    """按 env → local.properties 的顺序定位 Android SDK。"""
+    """定位 Android SDK：显式 env → toolchain `android.sdk_root` → local.properties。
+
+    2026-12-24 补充计划（B2.1）：默认从仓库根 `toolchain*.json` 的
+    `android.sdk_root` 读取；显式环境变量仍最高优先，`local.properties`
+    作为尾部回退保持旧机器行为。
+    """
     for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_SDK"):
         raw = os.environ.get(name)
         if raw:
             p = Path(raw).expanduser()
             if p.is_dir():
                 return p
+
+    raw = str(_toolchain_android().get("sdk_root") or "").strip()
+    if raw:
+        p = Path(raw).expanduser()
+        if p.is_dir():
+            return p
 
     local = paths.ANDROID_LOCAL_PROPERTIES
     if local.is_file():
@@ -234,12 +309,25 @@ def _build_tools_dirs(sdk: Path | None = None) -> list[Path]:
                   key=lambda p: _version_key(p.name), reverse=True)
 
 
+def _java_exe_in(java_home: str, name: str) -> str | None:
+    if not java_home:
+        return None
+    p = Path(str(java_home).strip()).expanduser()
+    exe = p / "bin" / (name + (".exe" if os.name == "nt" else ""))
+    return str(exe) if exe.is_file() else None
+
+
 def find_java() -> str | None:
-    java_home = os.environ.get("JAVA_HOME")
-    if java_home:
-        exe = Path(java_home) / "bin" / ("java.exe" if os.name == "nt" else "java")
-        if exe.is_file():
-            return str(exe)
+    """定位 java：JAVA_HOME → toolchain `android.java_home` → `tools.java` → PATH。"""
+    found = _java_exe_in(os.environ.get("JAVA_HOME", ""), "java")
+    if found:
+        return found
+    found = _java_exe_in(str(_toolchain_android().get("java_home") or ""), "java")
+    if found:
+        return found
+    tool_java = _toolchain_tool_path("java")
+    if tool_java:
+        return tool_java
     return shutil.which("java") or shutil.which("java.exe")
 
 
@@ -267,12 +355,19 @@ def find_apksigner() -> list[str] | None:
 
 
 def find_jarsigner() -> str | None:
-    java_home = os.environ.get("JAVA_HOME")
-    if java_home:
-        exe = Path(java_home) / "bin" / ("jarsigner.exe" if os.name == "nt"
-                                         else "jarsigner")
-        if exe.is_file():
-            return str(exe)
+    """定位 jarsigner：JAVA_HOME → toolchain `android.java_home` → `tools.java` → PATH。"""
+    found = _java_exe_in(os.environ.get("JAVA_HOME", ""), "jarsigner")
+    if found:
+        return found
+    found = _java_exe_in(str(_toolchain_android().get("java_home") or ""),
+                          "jarsigner")
+    if found:
+        return found
+    tool_java = _toolchain_tool_path("java")
+    if tool_java:
+        found = _java_exe_in(str(Path(tool_java).parent.parent), "jarsigner")
+        if found:
+            return found
     return shutil.which("jarsigner") or shutil.which("jarsigner.exe")
 
 

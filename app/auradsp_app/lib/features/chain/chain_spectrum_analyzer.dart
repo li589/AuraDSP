@@ -1508,8 +1508,9 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
               final channelDropdown = Tooltip(
                 message: l.channelSelection,
                 child: Container(
-                  // APP-30（2026-12-21）：触屏命中高不足——下拉容器加最小高度
-                  // （指针环境 24、触屏 44）。
+                  // APP-30（2026-12-21）+ RV22-APP-37：触屏命中高——
+                  // 容器最小高度之外，下拉按钮本体也撑到同一高度，
+                  // 否则上下留白区点按无反应（假 44）。
                   constraints: BoxConstraints(
                     minHeight: context.touchTargetAtLeast(24),
                   ),
@@ -1532,7 +1533,9 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                       ),
                       const SizedBox(width: 6),
                       DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
+                        child: SizedBox(
+                          height: context.touchTargetAtLeast(24),
+                          child: DropdownButton<String>(
                           value: _selectedChannel,
                           dropdownColor: p.panelRaised,
                           isDense: true,
@@ -1552,13 +1555,14 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                                 child: Text(ch),
                               ),
                           ],
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() {
-                                _selectedChannel = val;
-                              });
-                            }
-                          },
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() {
+                                  _selectedChannel = val;
+                                });
+                              }
+                            },
+                          ),
                         ),
                       ),
                     ],
@@ -1585,7 +1589,9 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                     Icon(Icons.alt_route_rounded, size: 14, color: p.accent),
                     const SizedBox(width: 6),
                     DropdownButtonHideUnderline(
-                      child: DropdownButton<int>(
+                      child: SizedBox(
+                        height: context.touchTargetAtLeast(24),
+                        child: DropdownButton<int>(
                         value: _selectedVbBus,
                         dropdownColor: p.panelRaised,
                         isDense: true,
@@ -1603,13 +1609,14 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
                             ),
                           );
                         }).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _selectedVbBus = val;
-                            });
-                          }
-                        },
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _selectedVbBus = val;
+                              });
+                            }
+                          },
+                        ),
                       ),
                     ),
                   ],

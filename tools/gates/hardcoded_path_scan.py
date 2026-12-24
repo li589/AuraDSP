@@ -69,6 +69,7 @@ CODE_EXTS = (
     ".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".mm",
     ".dart", ".kt", ".java", ".gradle", ".cmake", ".mk",
     ".yml", ".yaml", ".ini", ".cfg", ".toml", ".xml", ".json",
+    ".kts", ".inf", ".def", ".txt", ".psd1", ".properties",
 )
 EXCLUDE_PREFIXES = (
     "source/",            # 第三方只读快照
@@ -103,6 +104,16 @@ STATIC_MARKERS = (
     "Windows Kits",
     r"Program Files\Python",
     r"AppData\Local\Programs\Python",
+    # 通用工具链形态（RV22-TLS-03）：换机器/换 SDK 落位写死也要咬合。
+    r"flutter\bin",
+    "jdk-",
+)
+# 需带后续段才算写死落位的通用形态（裸 Android\Sdk / VS 通配搜索是
+# 平台约定，不判；写死 ndk 子目录 / VS 版本号才判）。
+STATIC_REGEX_MARKERS = (
+    (r"android\\sdk\\(ndk|platform-tools|build-tools|cmdline-tools)",
+     r"Android\Sdk\<子目录>"),
+    (r"microsoft visual studio\\\d", r"Microsoft Visual Studio\<版本>"),
 )
 
 # POSIX 机器根（只有这些前缀下的绝对路径才算「机器路径」）
@@ -110,10 +121,15 @@ MACHINE_ROOTS = (
     "/home/", "/Users/", "/opt/", "/root/", "/srv/", "/mnt/",
     "/media/", "/usr/local/", "/usr/share/", "/Volumes/",
     "/data/", "/work/", "/workdir/",
+    "/tmp/", "/usr/lib/", "/etc/", "/var/",
 )
 
-URL_RE = re.compile(r"(?:https?|ftp|file)://[^\s<>\"']+")
+URL_RE = re.compile(r"(?:https?|ftp)://[^\s<>\"'`]+")  # file:// 不剥离：路径部分仍查（RV22-TLS-04）
 ABS_WIN = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]")
+ABS_UNC = re.compile(r"\\\\[A-Za-z0-9_.-]+[\\/]")
+ABS_HOME = re.compile(
+    r"(?<![A-Za-z0-9_])(?:~[\\/]|%[A-Za-z_][A-Za-z0-9_]*%[\\/]"
+    r"|\$\{?HOME\}?[\\/])")
 ABS_POSIX = re.compile(
     r"(?<![A-Za-z0-9_./])/(?:[A-Za-z0-9_.+-]+/)*[A-Za-z0-9_.+-]+")
 # 路径 token 的终止符。**不含 ")"**——「Program Files (x86)」这种
@@ -142,16 +158,17 @@ def load_toolchain(root: str = ROOT):
 
 
 def config_markers(tc) -> list[str]:
-    """从（合并后的）toolchain 配置派生工具链根标记。"""
+    """从（合并后的）toolchain 配置派生工具链根标记。
+
+    tc.load() 抛错时向上抛（RV22-TLS-05）：配置损坏导致 R1 配置标记
+    缺席时不得静默降级为「只查静态表还报通过」，由 scan() 计未验证。
+    """
     out = []
     if tc is None:
         return out
-    try:
-        cfg = tc.load()
-    except Exception:  # noqa: BLE001
-        return out
+    cfg = tc.load()
     if not isinstance(cfg, dict):
-        return out
+        raise ValueError("toolchain 配置不是 dict: %r" % type(cfg).__name__)
 
     def add(value):
         if not isinstance(value, str):
@@ -216,6 +233,14 @@ def abs_spans(line: str) -> list[tuple[str, int, str]]:
         tok = _token_from(line, m.start())
         if tok:
             out.append(("win", m.start(), tok))
+    for m in ABS_UNC.finditer(line):
+        tok = _token_from(line, m.start())
+        if tok:
+            out.append(("win", m.start(), tok))
+    for m in ABS_HOME.finditer(line):
+        tok = _token_from(line, m.start())
+        if tok:
+            out.append(("win", m.start(), tok))
     for m in ABS_POSIX.finditer(line):
         tok = _token_from(line, m.start())
         if tok and any(tok.startswith(r) for r in MACHINE_ROOTS):
@@ -240,36 +265,62 @@ class Ctx:
         self.dirs = _tracked_dirs(tracked)
         self.markers = markers
         self.root = root
-        self.root_norm = _norm_win(os.path.abspath(root))
+        # RV22-TLS-01: 已是绝对路径（盘符或 / 开头）时原样规范化；
+        # POSIX 上对 D:\some\repo 做 abspath 会拼上 cwd，R2a 永不命中。
+        if re.match(r"^[A-Za-z]:[\\/]", root) or root.startswith("/"):
+            self.root_norm = _norm_win(root)
+        else:
+            self.root_norm = _norm_win(os.path.abspath(root))
+        self.repo_name = re.split(r"[\\/]", root.rstrip("\\/"))[-1].lower()
+        self.top_dirs = {p.split("/")[0].lower() for p in tracked if "/" in p}
+        self.tracked_lower = {p.lower() for p in tracked}
 
     def marker_for(self, tok: str) -> tuple[str, str]:
         """返回 (类别, 标记)；无命中返回 ("", "")。"""
         norm = _norm_win(tok)
         for mk in self.markers:
-            if norm.startswith(_norm_win(mk)):
+            mkn = _norm_win(mk)
+            # 段边界：C:\sdk 不得命中 C:\sdkfoo（RV22-TLS-05）
+            if norm == mkn or norm.startswith(mkn + "\\"):
                 return ("R1-config", mk)
         for mk in STATIC_MARKERS:
-            if _norm_win(mk) in norm:
-                return ("R1-static", mk)
+            mkn = _norm_win(mk)
+            i = norm.find(mkn)
+            while i >= 0:
+                before = norm[i - 1] if i else "\\"
+                after_i = i + len(mkn)
+                after = norm[after_i] if after_i < len(norm) else "\\"
+                if before in "\\:" and after in "\\":
+                    return ("R1-static", mk)
+                i = norm.find(mkn, i + 1)
+        for pat, label in STATIC_REGEX_MARKERS:
+            if re.search(pat, norm):
+                return ("R1-static", label)
         return ("", "")
 
 
 def analyze_line(line: str, ctx: Ctx) -> list[dict]:
     """对一行做 R1/R2 判定（纯函数，可被单测直接喂行）。"""
-    bare = strip_urls(line)
+    # 字符串拼接写死路径 "C:" + r"\Free..." 先拼回整段再判（RV22-TLS-04）
+    bare = strip_urls(re.sub(r"""(["'])\s*\+\s*r?(["'])""", "", line))
     out = []
     for kind, pos, tok in abs_spans(bare):
         cat, mk = ctx.marker_for(tok)
         if cat:
             out.append({"rule": cat, "marker": mk, "path": tok[:140]})
             continue
-        if kind == "win" and _norm_win(tok).startswith(ctx.root_norm):
+        if _norm_win(tok).startswith(ctx.root_norm + "\\") or \
+                _norm_win(tok) == ctx.root_norm:
             out.append({"rule": "R2a", "marker": "仓库根", "path": tok[:140]})
             continue
         comps = [c for c in re.split(r"[\\/]", tok) if c]
         for i in range(len(comps) - 1):
             two = (comps[i] + "/" + comps[i + 1]).lower()
-            if two in ctx.dirs:
+            # 浅层仓内路径（RV22-TLS-03）：<repo名>/<顶层目录>/… 或
+            # <顶层目录>/<已入库文件> 亦判（tools/run.py 不是目录对）。
+            shallow = (comps[i].lower() == ctx.repo_name
+                       and comps[i + 1].lower() in ctx.top_dirs)
+            if two in ctx.dirs or two in ctx.tracked_lower or shallow:
                 out.append({"rule": "R2b", "marker": two, "path": tok[:140]})
                 break
     return out
@@ -285,7 +336,11 @@ def scan_file(rel: str, text: str, ctx: Ctx) -> list[dict]:
     return out
 
 
-def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
+def scan(root: str = ROOT) -> tuple[list[dict], list[str], list[str]]:
+    """返回 (violations, targets, unreadable)；unreadable 非空 = 未验证。
+
+    扫描范围/配置取不到一律进 unreadable（main 转 rc=2），不得只 WARN
+    后按违规数判通过（RV22-TLS-05）。"""
     try:
         r = subprocess.run(
             ["git", "-c", "core.quotepath=false", "ls-files"],
@@ -294,15 +349,16 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
     except OSError as exc:
         print("错误: 调 git ls-files 失败（%s）——扫描范围不可用" % exc,
               file=sys.stderr)
-        return [], []
+        return [], [], ["git ls-files 调用失败: %s" % exc]
     if r.returncode != 0:
         print("错误: git ls-files 返回 %d——扫描范围不可用" % r.returncode,
               file=sys.stderr)
-        return [], []
+        return [], [], ["git ls-files rc=%d" % r.returncode]
     tracked = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
     if not tracked:
         print("错误: 已入库路径集为空——扫描范围不可用", file=sys.stderr)
-        return [], []
+        return [], [], ["已入库路径集为空"]
+    unreadable = []
 
     # 未入库但非忽略的新文件也要扫：否则「先写文件、后 git add」的工作流
     # 会让新文件里的写死路径逃过门禁（提交前必须过 git add 这一关）。
@@ -314,14 +370,24 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
             encoding="utf-8", errors="replace")
         if r2.returncode == 0:
             tracked += [ln.strip() for ln in r2.stdout.splitlines() if ln.strip()]
-    except OSError:
-        pass
+        else:
+            unreadable.append("git ls-files --others rc=%d" % r2.returncode)
+    except OSError as exc:
+        unreadable.append("git ls-files --others 调用失败: %s" % exc)
 
     tc, reason = load_toolchain(root)
-    markers = config_markers(tc)
     if tc is None:
-        print("[hardcoded-paths] WARN 取不到 toolchain 配置（%s）——"
-              "R1 只按静态标记表判定" % reason, file=sys.stderr)
+        # toolchain.py 不在位/导入失败：R1 配置标记缺席，扫描不完整。
+        # （无 toolchain.local.json 不在此列——load() 对缺省配置有默认。）
+        unreadable.append("取不到 toolchain 配置: %s" % reason)
+        markers = []
+    else:
+        try:
+            markers = config_markers(tc)
+        except Exception as exc:  # noqa: BLE001 —— 配置损坏计未验证
+            unreadable.append("toolchain 配置加载失败: %s: %s"
+                              % (type(exc).__name__, exc))
+            markers = []
     ctx = Ctx(tracked, markers, root)
 
     targets = [p for p in tracked
@@ -329,7 +395,6 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
                and not p.startswith(EXCLUDE_PREFIXES)
                and p not in EXCLUDE_EXACT]
     violations = []
-    unreadable = []
     for rel in targets:
         try:
             text = io.open(os.path.join(root, rel), encoding="utf-8",
@@ -340,7 +405,7 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str]]:
         violations.extend(scan_file(rel, text, ctx))
     for u in unreadable:
         print("[hardcoded-paths] WARN 读文件失败 %s" % u, file=sys.stderr)
-    return violations, targets
+    return violations, targets, unreadable
 
 
 def self_check() -> int:
@@ -367,6 +432,14 @@ def self_check() -> int:
         (r'p = r"C:\Program Files\Common Files\VST3\X.vst3"', []),
         (r'p = "/usr/include/core/foo.h"', []),
         (r'p = "C:/Program Files/Edge/msedge.exe"', []),
+        (r'p = r"D:\other\repo\tools\run.py"', ["R2b"]),
+        (r'p = "/home/alice/repo/tools/run.py"', ["R2b"]),
+        (r'p = r"C:\Users\alice\flutter\bin\flutter.bat"', ["R1-static"]),
+        (r'p = "file:///C:/FreeRulesPrograms/x.exe"', ["R1-static"]),
+        (r'p = r"\\server\share\FreeRulesPrograms\x.exe"', ["R1-static"]),
+        (r'p = "~/flutter/bin/flutter"', ["R1-static"]),
+        (r'p = "C:" + r"\FreeRulesPrograms\x.exe"', ["R1-static"]),
+        (r'p = "/home/runner/work/repo/repo/tools/run.py"', ["R2b"]),
     ]
     bad = []
     for text, expect in cases:
@@ -393,7 +466,12 @@ def main() -> int:
         return self_check()
 
     root = repo_root()
-    violations, targets = scan(root)
+    violations, targets, unreadable = scan(root)
+    if unreadable:
+        # 读失败 = 未验证，不得冒充通过（RV22-TLS-05）
+        print("错误: %d 个文件读失败——扫描不完整，未验证" % len(unreadable),
+              file=sys.stderr)
+        return 2
     if not targets:
         print("错误: 扫描范围为空——未验证，不得判通过", file=sys.stderr)
         return 2

@@ -73,14 +73,16 @@ Map<String, double> readEngineComponentLatencies(
       final idPtr = id.toNativeUtf8();
       try {
         if (lib.getComponentLatencyMs(handle, idPtr, out) == 0) {
-          result[id] = out.value;
+          // RV22-APP-17：NaN/负值不入表（合并侧同过滤，双守）。
+          final v = out.value;
+          if (v.isFinite && v >= 0) result[id] = v;
         }
       } finally {
         malloc.free(idPtr);
       }
     }
-  } catch (_) {
-    // 旧引擎无该导出（A 路线增量符号）时安静降级为空表，UI 回退探针。
+  } catch (e) {
+    // swallow: 旧引擎缺少该导出时静默降级为空表，UI 回退探针
     return <String, double>{};
   } finally {
     malloc.free(out);
@@ -102,6 +104,15 @@ const double kFallbackMaxFileMb = 64.0;
 int _cfgInt(Map<String, dynamic> cfg, String key, int fallback) {
   final v = cfg[key];
   return v is num ? v.toInt() : fallback;
+}
+
+/// RV22-APP-11：播放源体积上限（字节），与引擎 gate.maxFileMb
+/// 同源钳制——引擎 setter 把 MiB 夹到 [1, 4096]，Dart 侧此前把
+/// 字节夹到 [1, 4096MiB]，maxFileMb<1 时上限缩到字节级与引擎
+/// 分叉。非法/非正回退 64MiB（引擎兜底同口径）。WAV 与 MP3 共用。
+int playbackSourceMaxBytes(double maxFileMb) {
+  if (!maxFileMb.isFinite || maxFileMb <= 0) return 64 * 1024 * 1024;
+  return (maxFileMb.clamp(1.0, 4096.0) * 1024 * 1024).round();
 }
 
 double _cfgDouble(Map<String, dynamic> cfg, String key, double fallback) {
@@ -283,11 +294,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     kFallbackMaxIrSeconds,
   );
   final maxFileMb = _cfgDouble(cfg, 'maxFileSizeMb', kFallbackMaxFileMb);
-  final maxWavBytes = maxFileMb.isFinite && maxFileMb > 0
-      ? (maxFileMb * 1024 * 1024)
-          .clamp(1, 4096 * 1024 * 1024)
-          .round()
-      : 64 * 1024 * 1024;
+  // RV22-APP-11：WAV/MP3 共用同一上限（与引擎 gate 同源钳制）。
+  final maxWavBytes = playbackSourceMaxBytes(maxFileMb);
   // UI 拉取节流：与 config.vizFps 同源，不再是写死的 33ms
   final vizIntervalMs = (1000.0 / vizFps).round();
 
@@ -321,6 +329,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   int bridgeFileRate = 0;
   int bridgeFileFrames = 0;
   final bridgeTransport = BridgeFileTransportState();
+  // RV22-APP-03：解码期 pause/seek 意图（命令全序被 await 打破的补偿）。
+  final pendingTransport = PendingSourceTransport();
   // 每次 source 命令独立递增；playing/sourcepos/error 原样带回主 isolate，
   // 使旧源的同步失败/迟到回执不能回滚并发的新源。
   int sourceRequestId = 0;
@@ -1992,6 +2002,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
               send({
                 'evt': 'params',
+                // RV22-APP-02：回显请求 rid，接收侧据此丢弃旧请求
+                // 迟到回包；不带 rid 时守卫恒不触发（死代码）。
+                'rid': m['rid'],
                 'bassEnable': rdInt(iBass) ?? 0,
                 'bassGain': bassGainVal,
                 'reverbPreset': rdInt(iRev) ?? -1,
@@ -2369,6 +2382,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // 独立 sourcepause 命令，不随源切换残留。
           filePaused = false;
           bridgeTransport.reset();
+          pendingTransport.reset();
           bridgeWaveDebounce?.cancel();
           bridgeFileData = null;
           bridgeWave = null;
@@ -2405,16 +2419,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 reportSourceStartFailure(reqId, '$label模式文件解析失败');
                 break;
               }
+              pendingTransport.begin(reqId);
               final decoded = await decodePlaybackSourceOffThread(
                 path: fpath,
                 mp3: isMp3,
                 maxBytes: maxWavBytes,
               );
-              if (reqId != sourceRequestId ||
-                  bridgeManager.active != srcBridge) {
-                break; // 解码期间已有新源/桥变化：旧结果不得启动旧桥
+              if (reqId != sourceRequestId) {
+                break; // 已有新源：其命令已重置意图，旧结果静默作废
+              }
+              if (bridgeManager.active != srcBridge) {
+                // RV22-APP-03：桥在解码期被切走且仍是当前请求——
+                // 补失败回执纠正 UI 乐观态，不得静默 break。
+                pendingTransport.clear(reqId);
+                reportSourceStartFailure(reqId, '$label模式已切换，文件源未启动');
+                break;
               }
               if (decoded['ok'] != true) {
+                pendingTransport.clear(reqId);
                 reportSourceStartFailure(reqId, '$label模式文件解析失败');
                 break;
               }
@@ -2426,6 +2448,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 if (srcCh == 4 || srcCh == 6 || srcCh == 8) {
                   final raw = decoded['raw'];
                   if (raw is! Float32List) {
+                    pendingTransport.clear(reqId);
                     reportSourceStartFailure(reqId, '$label模式文件解析失败');
                     break;
                   }
@@ -2449,6 +2472,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       channels: ch,
                     );
                     if (!bridgeManager.isActive('asio') || ab == null) {
+                      pendingTransport.clear(reqId);
                       reportSourceStartFailure(reqId, 'ASIO多声道重启失败');
                       break;
                     }
@@ -2477,6 +2501,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   requestId: reqId,
                   sourceStartFailure: true,
                 )) {
+                  pendingTransport.clear(reqId);
                   stopBridgeAfterStartFailure(srcBridge);
                   break;
                 }
@@ -2491,6 +2516,31 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   0,
                   DateTime.now().millisecondsSinceEpoch,
                 );
+                // RV22-APP-03：应用解码期 transport 意图（顺序同
+                // 命令在 start 后到达：先定位、后暂停）。
+                final intent = pendingTransport.take(reqId);
+                if (intent != null && bridgeFileFrames > 0) {
+                  var frame = 0;
+                  if (intent.seekRatio != null) {
+                    frame = bridgeSeekFrame(intent.seekRatio!, bridgeFileFrames);
+                    if (intent.paused != true) {
+                      final rc = injectBridgeFileAt(frame);
+                      if (!bridgeTransport.completeStart(
+                        rc,
+                        frame,
+                        DateTime.now().millisecondsSinceEpoch,
+                      )) {
+                        reportBridgeTransportFailure('定位', rc);
+                      }
+                    }
+                  }
+                  if (intent.paused == true) {
+                    final rc = srcBridge.testStop();
+                    if (!bridgeTransport.completePause(rc, frame)) {
+                      reportBridgeTransportFailure('暂停', rc);
+                    }
+                  }
+                }
                 sendSourcePos();
               }
             } else if (tk == 1) {
@@ -2570,6 +2620,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 break;
               }
               final reqId = sourceRequestId;
+              pendingTransport.begin(reqId);
               final decoded = await decodePlaybackSourceOffThread(
                 path: fpath,
                 mp3: isMp3,
@@ -2577,6 +2628,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               );
               if (reqId != sourceRequestId) return;
               if (decoded['ok'] != true) {
+                pendingTransport.clear(reqId);
                 reportSourceStartFailure(
                   reqId,
                   isMp3
@@ -2595,10 +2647,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 raw: raw is Float32List ? raw : null,
                 rawCh: decoded['rawChannels'] as int? ?? 2,
               )..fileCh = isMp3 ? 2 : channels;
+              // RV22-APP-03：应用解码期意图（本地定位此前被吞）。
+              final intent = pendingTransport.take(reqId);
+              if (intent != null) {
+                if (intent.seekRatio != null) {
+                  (source as FileSource).seekRatio(intent.seekRatio!);
+                }
+                if (intent.paused != null) filePaused = intent.paused!;
+              }
               break;
           }
           if (PlatformProfile.isLinux && kind == 'stop') {
             linuxModes.userSourceStopped();
+          }
+          // ENG-03 流边界：新本地源 = 新流，清粘滞重新判定路由
+          // （切歌/切源后同几何内容变化不再被旧多声道粘滞钳成
+          // 离散）。stop 不调：无新流，下一起源/attach 自会调。
+          // 旧引擎无导出时 streamBoundary 为 null，跳过退化旧行为。
+          if (kind != 'stop' && handle != null) {
+            lib?.streamBoundary?.call(handle);
           }
           final fs0 = source is FileSource ? source as FileSource : null;
           send({
@@ -2667,6 +2734,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               }
               sendSourcePos();
             } else {
+              // RV22-APP-03：解码期暂停记录意图，start 后应用
+              // （桥路径不读 filePaused，此前暂停被吞）。
+              if (pendingTransport.isPending) {
+                pendingTransport.recordPause(paused);
+              }
               filePaused = paused;
               sendSourcePos();
             }
@@ -2702,12 +2774,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             } else if (source is FileSource) {
               (source as FileSource).seekRatio(ratio);
               sendSourcePos();
+            } else if (pendingTransport.isPending) {
+              // RV22-APP-03：解码期定位记录意图，start 后应用。
+              pendingTransport.recordSeek(ratio);
             }
           }
           break;
         case 'linuxmode':
           // ADR-012 D-5：Linux 两模式切换（组建/拆除采集管线）。
           linuxModes.applyMode(m['mode'] as String? ?? 'virtual');
+          // ENG-03 流边界：模式重组管线 = 新流（见 source 处注释）。
+          if (handle != null) lib?.streamBoundary?.call(handle);
           break;
         case 'linuxstatus':
           linuxModes.reportStatus();
@@ -2731,6 +2808,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // APP1-56：重开后按引擎工作宽再跟随一次（sinkCh 是
             // 设备宽，流宽应等于引擎宽，二者不一致时以引擎为准）。
             followPulseOutputWidth();
+            // ENG-03 流边界：输出流重开（换 sink/布局）= 新流。
+            if (handle != null) lib?.streamBoundary?.call(handle);
           }
           break;
         case 'capturemode':
@@ -2748,6 +2827,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   ? (m['mirrorEndpoint'] as String?) ?? ''
                   : null,
             );
+            // ENG-03 流边界：捕获链组建 = 新流（见 source 处注释）。
+            if (handle != null) lib?.streamBoundary?.call(handle);
           } else {
             windowsCapture.detach(restoreSaved: true);
           }
@@ -2763,6 +2844,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   ? (m['mirrorEndpoint'] as String?) ?? ''
                   : null,
             );
+            // ENG-03 流边界：端点变更热重建捕获链 = 新流。
+            if (handle != null) lib?.streamBoundary?.call(handle);
           }
           break;
         case 'vbmode':
@@ -3934,6 +4017,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           break;
         case 'setVizSuspended':
           vizSuspended = (m['value'] as bool?) ?? false;
+          break;
+        case 'streamBoundary':
+          // ENG-03 流边界（state 侧收口下发）：桥/APO 模式与设备
+          // 变更等无 isolate 内嵌调用点的路径经此清本地 handle
+          // 粘滞；capture/linux/source 已在各自命令内嵌调用，
+          // state 侧不再重复发（分工见 state _sendStreamBoundary）。
+          if (handle != null) lib?.streamBoundary?.call(handle);
           break;
         case 'shutdown':
           handleLifetime.beginClosing(); // APP1-01/02

@@ -24,13 +24,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _tmpcleanup import remove_tree_with_retry, warn_if_failed  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DLL = os.environ.get("AURADSP_DLL", EA.require_engine_lib())
+DLL = os.environ.get("AURADSP_DLL") or EA.require_engine_lib()
 if not os.path.exists(DLL):
-    if os.path.exists("C:/AuraDSP/auradsp_engine.dll"):
-        DLL = "C:/AuraDSP/auradsp_engine.dll"
-    else:
-        print(f"Error: DLL not found at {DLL}")
-        sys.exit(1)
+    print(f"Error: DLL not found at {DLL}")
+    sys.exit(1)
 
 lib = ctypes.CDLL(DLL)
 lib.auradsp_create.restype = ctypes.c_void_p

@@ -22,7 +22,8 @@ DecodedWav? decodeWavFile(
     // 先闸大小再整读：源文件来自 UI/会话，超限时必须 fail-closed，
     // 不能先 readAsBytesSync 把内存打满。
     if (maxBytes > 0 && file.statSync().size > maxBytes) return null;
-  } catch (_) {
+  } catch (e) {
+    // swallow: 文件不存在/不可 stat 时视为不可解码源，返回 null
     return null;
   }
   final bytes = file.readAsBytesSync();
@@ -52,7 +53,11 @@ DecodedWav? decodeWavFile(
     }
     off += 8 + sz + (sz & 1); // RIFF chunk 对齐 2
   }
-  if (dataOff < 0 || ch < 1 || ch > 32 || rate < 8000) return null;
+  // RV22-APP-11：采样率须有上限（与 HRIR 导入契约 8000–192000
+  // 同口径），畸形 rate 不得让桥/泵按天文采样率起播。
+  if (dataOff < 0 || ch < 1 || ch > 32 || rate < 8000 || rate > 192000) {
+    return null;
+  }
   // APP1-128：仅 PCM(1)/IEEE float(3)，其余编码拒绝而非按 PCM 误解
   if (fmtTag != 1 && fmtTag != 3) return null;
 
@@ -61,6 +66,9 @@ DecodedWav? decodeWavFile(
   final wantRaw = !fold && ch > 2 && ch <= 8;
   final outCh = wantRaw ? ch : 2;
   final frames = dataLen ~/ (bits ~/ 8 * ch);
+  // RV22-APP-11：0 帧判失败——此前返回成功，桥 testStart(frames=0)
+  // 后 UI 仍 playing=true，本地 FileSource 同样空转。
+  if (frames <= 0) return null;
   final out = Float32List(frames * outCh);
   const scale = 1.0 / 2147483648.0;
   // 通道采样读取（Phase 2 前：仅取 c%ch，前两声道直读，多声道静默丢弃）。
@@ -138,7 +146,21 @@ DecodedWav? decodeWavFile(
 /// MP3 解码（engine_audiofile.cpp `auradsp_decode_audio_file`，dr_mp3）。
 /// 输出契约与 decodeWavFile 一致（stereo interleave float32）；失败 null。
 /// 大文件一次性进内存（与 WAV 路径同等暴露；engine 侧限源文件 64MB）。
-DecodedWav? decodeMp3File(AuraDspLib lib, String path) {
+DecodedWav? decodeMp3File(
+  AuraDspLib lib,
+  String path, {
+  int maxBytes = 64 * 1024 * 1024,
+}) {
+  // RV22-APP-11：MP3 同样先 stat 闸 maxBytes 再进引擎解码——此前
+  // 只靠引擎 64MB 硬限，用户调小/调大 maxFileSizeMb 对 MP3 无效。
+  try {
+    final file = File(path);
+    if (!file.existsSync()) return null;
+    if (maxBytes > 0 && file.statSync().size > maxBytes) return null;
+  } catch (e) {
+    // swallow: MP3 文件不存在/不可 stat 时视为不可解码源，返回 null
+    return null;
+  }
   final p = path.toNativeUtf8();
   final ratePtr = malloc<Int32>();
   final framesPtr = malloc<Uint64>();
@@ -147,7 +169,9 @@ DecodedWav? decodeMp3File(AuraDspLib lib, String path) {
     if (out.address == 0) return null;
     try {
       final n = framesPtr.value.toInt() * 2;
-      if (n <= 0 || ratePtr.value < 8000) return null;
+      if (n <= 0 || ratePtr.value < 8000 || ratePtr.value > 192000) {
+        return null;
+      }
       final data = Float32List(n);
       data.setAll(0, out.asTypedList(n));
       return DecodedWav(data, ratePtr.value);
@@ -172,11 +196,22 @@ Map<String, Object?> decodePlaybackSourceWorker(Map<String, Object?> args) {
   final maxBytes = args['maxBytes'] as int;
   try {
     if (mp3) {
+      // RV22-APP-11：stat 闸在加载引擎库之前，超限直接 fail-closed。
+      try {
+        final file = File(path);
+        if (!file.existsSync() ||
+            (maxBytes > 0 && file.statSync().size > maxBytes)) {
+          return {'ok': false};
+        }
+      } catch (e) {
+        // swallow: MP3 源 stat 失败按读取失败返回，不加载引擎
+        return {'ok': false};
+      }
       final enginePath = args['enginePath'] as String?;
       final l = AuraDspLib.load(
         enginePath != null && enginePath.isNotEmpty ? enginePath : null,
       );
-      final d = decodeMp3File(l, path);
+      final d = decodeMp3File(l, path, maxBytes: maxBytes);
       if (d == null) return {'ok': false};
       return {
         'ok': true,

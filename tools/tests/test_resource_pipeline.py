@@ -4,7 +4,9 @@
 
 python3 tools/tests/test_resource_pipeline.py
 """
+import contextlib
 import importlib.util
+import io
 import json
 import pathlib
 import struct
@@ -220,21 +222,29 @@ class ExecuteGuards(unittest.TestCase):
             self.assertIn('"ok"', path.read_text(encoding="utf-8"))
 
 
-class ExecutePipelineAtomicity(unittest.TestCase):
-    """TLS-152：空源/缺 liveprog 时任何落盘前中止，旧 manifest 不动。"""
+class _PipelineDirsMixin:
+    """管线集成测试共用：临时源/目标/liveprog 目录接线。"""
 
     def _patch_dirs(self, src, out, liveprog):
         for name, value in (("SOURCE_IMPULSE_DIR", src),
                             ("RESOURCE_DIR", out),
                             ("LIVEPROG_SRC_DIR", liveprog)):
-            old = getattr(co, name)
+            # SOURCE_IMPULSE_DIR 惰性解析，未配置时 getattr 会 SystemExit；
+            # 直接看模块 dict（RV22-TLS-17）
+            old = co.__dict__.get(name)
             setattr(co, name, value)
-            self.addCleanup(setattr, co, name, old)
+            if old is None:
+                self.addCleanup(lambda n=name: co.__dict__.pop(n, None))
+            else:
+                self.addCleanup(setattr, co, name, old)
 
     def _seed_source(self, root):
         (root / "imp.wav").write_bytes(wav_bytes())
         (root / "hp.vdc").write_text(
             "SR_44100:1,0,0,0,0,SR_48000:1,0,0,0,0", encoding="utf-8")
+
+class ExecutePipelineAtomicity(_PipelineDirsMixin, unittest.TestCase):
+    """TLS-152：空源/缺 liveprog 时任何落盘前中止，旧 manifest 不动。"""
 
     def test_missing_liveprog_aborts_before_writes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -272,6 +282,221 @@ class ExecutePipelineAtomicity(unittest.TestCase):
             self.assertEqual(manifest["summary"]["total_convolver"], 1)
             self.assertEqual(manifest["summary"]["total_ddc"], 1)
             self.assertEqual(manifest["summary"]["total_liveprog"], 1)
+
+
+class AtomicCopyAndStaleCleanup(unittest.TestCase):
+    """TLS-152 残余：copy 原子写、陈旧清理围栏、旧清单读取。"""
+
+    def test_copy_atomic_replaces_and_leaves_no_tmp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            src = tmp / "src.irs"
+            src.write_bytes(b"NEW")
+            dest = tmp / "out" / "x.irs"
+            dest.parent.mkdir()
+            dest.write_bytes(b"OLD")
+            co.copy_file_atomic(src, dest)
+            self.assertEqual(dest.read_bytes(), b"NEW")
+            self.assertEqual(
+                [p.name for p in dest.parent.iterdir()], ["x.irs"])
+
+    def test_copy_atomic_failure_keeps_old(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            dest = tmp / "x.irs"
+            dest.write_bytes(b"OLD")
+            with self.assertRaises(OSError):
+                co.copy_file_atomic(tmp / "missing.irs", dest)
+            self.assertEqual(dest.read_bytes(), b"OLD")
+            self.assertEqual([p.name for p in tmp.iterdir()], ["x.irs"])
+
+    def test_read_old_manifest_states(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "manifest.json"
+            self.assertEqual(co.read_old_manifest_items(path), ([], None))
+            path.write_text("{bad json", encoding="utf-8")
+            items, err = co.read_old_manifest_items(path)
+            self.assertEqual(items, [])
+            self.assertIsNotNone(err)
+            path.write_text('{"items": {}}', encoding="utf-8")
+            items, err = co.read_old_manifest_items(path)
+            self.assertEqual(items, [])
+            self.assertIsNotNone(err)
+            path.write_text('{"items": [{"id": "a"}, 42]}',
+                            encoding="utf-8")
+            items, err = co.read_old_manifest_items(path)
+            self.assertEqual(items, [{"id": "a"}])
+            self.assertIsNone(err)
+
+    def test_dropped_items_case_variant_and_dedup(self):
+        old = [
+            {"id": "keep", "relative_path": "convolver/A.irs"},
+            {"id": "stale", "relative_path": "convolver/old.irs"},
+            {"id": "stale2", "relative_path": "Convolver/OLD.irs"},
+            {"id": "norel"},
+        ]
+        # keep 是大小写变体不算陈旧；stale/stale2 同路径不同 id
+        # 两条都将被抹掉、都警告
+        dropped = co.dropped_manifest_items(old, ["convolver/a.irs"])
+        self.assertEqual([d["id"] for d in dropped],
+                         ["stale", "stale2"])
+
+    def test_dropped_manual_same_path_diff_id_warned(self):
+        # 手工条目与生成条目同路径：条目被顶替须警告（文件不删，
+        # 由 remove_stale_files 围栏保证，见下个用例）
+        old = [
+            {"id": "ir-gen", "relative_path": "convolver/A.irs"},
+            {"id": "manual-x", "relative_path": "convolver/A.irs"},
+        ]
+        dropped = co.dropped_manifest_items(
+            old, ["convolver/A.irs"], {"ir-gen"})
+        self.assertEqual([d["id"] for d in dropped], ["manual-x"])
+
+    def test_remove_stale_fence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            root = tmp / "assets"
+            (root / "convolver" / "cat").mkdir(parents=True)
+            stale = root / "convolver" / "cat" / "old.irs"
+            stale.write_bytes(b"old")
+            outside = tmp / "outside.txt"
+            outside.write_text("keep", encoding="utf-8")
+            (root / "manifest.json").write_text("{}", encoding="utf-8")
+            dropped = [
+                {"relative_path": "convolver/cat/old.irs"},
+                {"relative_path": "../outside.txt"},
+                {"relative_path": str(outside)},
+                {"relative_path": "manifest.json"},
+                {"relative_path": "convolver"},
+                {"relative_path": "gone/missing.irs"},
+            ]
+            removed, skipped = co.remove_stale_files(root, dropped)
+            self.assertEqual(removed, ["convolver/cat/old.irs"])
+            self.assertEqual(len(skipped), 5)
+            self.assertFalse(stale.exists())
+            self.assertTrue(outside.exists())
+            self.assertTrue((root / "manifest.json").exists())
+            # 空父目录链被顺带清掉，目标目录本身保留
+            self.assertFalse((root / "convolver").exists())
+            self.assertTrue(root.exists())
+
+    def test_remove_stale_symlink_link_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            root = tmp / "assets"
+            root.mkdir()
+            outside = tmp / "outside.txt"
+            outside.write_text("keep", encoding="utf-8")
+            link = root / "link.irs"
+            try:
+                link.symlink_to(outside)
+            except OSError:
+                self.skipTest("no symlink")
+            removed, skipped = co.remove_stale_files(
+                root, [{"relative_path": "link.irs"}])
+            self.assertEqual(removed, ["link.irs"])
+            self.assertFalse(link.is_symlink())
+            self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
+
+    def test_remove_stale_parent_symlink_escape_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            root = tmp / "assets"
+            root.mkdir()
+            outside_dir = tmp / "outside"
+            outside_dir.mkdir()
+            victim = outside_dir / "victim.irs"
+            victim.write_bytes(b"keep")
+            try:
+                (root / "escape").symlink_to(outside_dir,
+                                             target_is_directory=True)
+            except OSError:
+                self.skipTest("no symlink")
+            removed, skipped = co.remove_stale_files(
+                root, [{"relative_path": "escape/victim.irs"}])
+            self.assertEqual(removed, [])
+            self.assertEqual(len(skipped), 1)
+            self.assertTrue(victim.exists())
+
+    def test_remove_stale_never_deletes_new_case_variant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "assets"
+            root.mkdir()
+            new_file = root / "A.irs"
+            new_file.write_bytes(b"new")
+            removed, skipped = co.remove_stale_files(
+                root, [{"relative_path": "a.irs"}], ["A.irs"])
+            self.assertEqual(removed, [])
+            self.assertTrue(new_file.exists())
+
+
+class StaleCleanupPipeline(_PipelineDirsMixin, unittest.TestCase):
+    """TLS-152：execute 删陈旧文件并警告将被抹掉的旧条目。"""
+
+    def test_execute_removes_stale_and_warns_manual(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            src = tmp / "src"
+            src.mkdir()
+            self._seed_source(src)
+            out = tmp / "assets"
+            (out / "convolver" / "08_community_classic").mkdir(
+                parents=True)
+            stale_file = (out / "convolver" / "08_community_classic"
+                          / "Stale.irs")
+            stale_file.write_bytes(b"stale")
+            manual_file = out / "manual" / "Hand.irs"
+            manual_file.parent.mkdir()
+            manual_file.write_bytes(b"manual")
+            (out / "manifest.json").write_text(json.dumps({"items": [
+                {"id": "ir-stale",
+                 "relative_path":
+                     "convolver/08_community_classic/Stale.irs"},
+                {"id": "manual-hand",
+                 "relative_path": "manual/Hand.irs"},
+            ]}), encoding="utf-8")
+            liveprog = tmp / "source"
+            liveprog.mkdir()
+            (liveprog / "demo.eel").write_text(
+                "@init\nx = 0;\n@sample\nx = x;\n", encoding="utf-8")
+            self._patch_dirs(src, out, liveprog)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                co.run_pipeline(dry_run=False)
+            output = buf.getvalue()
+            # 手工条目无法判定：警告清单必须点名
+            self.assertIn("manual-hand", output)
+            self.assertIn("ir-stale", output)
+            self.assertFalse(stale_file.exists())
+            self.assertFalse(manual_file.exists())
+            manifest = json.loads(
+                (out / "manifest.json").read_text(encoding="utf-8"))
+            ids = {i["id"] for i in manifest["items"]}
+            self.assertNotIn("manual-hand", ids)
+            self.assertNotIn("ir-stale", ids)
+            self.assertEqual(manifest["summary"]["total_convolver"], 1)
+
+    def test_corrupt_old_manifest_skips_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            src = tmp / "src"
+            src.mkdir()
+            self._seed_source(src)
+            out = tmp / "assets"
+            out.mkdir()
+            keep = out / "keep.irs"
+            keep.write_bytes(b"keep")
+            (out / "manifest.json").write_text("{bad", encoding="utf-8")
+            liveprog = tmp / "source"
+            liveprog.mkdir()
+            (liveprog / "demo.eel").write_text(
+                "@init\nx = 0;\n@sample\nx = x;\n", encoding="utf-8")
+            self._patch_dirs(src, out, liveprog)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                co.run_pipeline(dry_run=False)
+            self.assertIn("跳过陈旧", buf.getvalue())
+            self.assertTrue(keep.exists())
 
 
 if __name__ == "__main__":

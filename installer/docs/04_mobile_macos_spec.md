@@ -20,13 +20,16 @@ Android 平台的构建依托 Flutter 与 Gradle 体系。所有生成的安装�
 | `dist/AuraDSP-KSU-v<module_ver>-code<code>.zip` | KSU 模块 | Root 模式效果库注册（可选；版本线取自 `core/android/ksu_module/module.prop`） |
 
 ### 1.2 签名与密钥管理 (Signing & Keystore)
-1. **不读 `key.properties`**：release 签名由 Gradle 直接读四个环境变量
+1. **不读 `key.properties`**：release 签名优先读四个环境变量
    （`app/auradsp_app/android/app/build.gradle.kts`）：
    `AURADSP_KEYSTORE`、`AURADSP_KEYSTORE_PASSWORD`、`AURADSP_KEY_ALIAS`、
-   `AURADSP_KEY_PASSWORD`。
+   `AURADSP_KEY_PASSWORD`；环境变量未设时由 `toolchain.local.json` 的
+   `signing.android` 段兜底（支持 `*_password_cmd` 避免明文），经
+   `child_signing_env()` 注入 Gradle 子进程。
 2. **缺一即回退 debug 签名**（用户 2026-12-04 裁定）：本地验证可用，
    `pack.py` 只告警并在 `android-manifest.txt` 标注 `signing: debug`；
    发布产物必须带齐四项。签名损坏（`apksigner` / `jarsigner` 非零）仍失败。
+   加 `--signature-mode production` 把缺签名升级为硬失败。
 3. **私钥不入库**：`.gitignore` 忽略 `*.keystore`、`*.jks`、
    `key.properties`；CI 只做 debug 签名，不接触发布密钥。
 4. **ProGuard / R8 混淆规则**：
@@ -35,7 +38,11 @@ Android 平台的构建依托 Flutter 与 Gradle 体系。所有生成的安装�
 
 ### 1.3 命令行触发规格 (Pack Commands)
 ```bash
-# 构建 + 归集（split/universal/AAB + 可选 KSU）
+# 统一入口（推荐；与 build-android 成对；SDK/NDK/JDK 默认读 toolchain*.json 的 android 段）
+python tools/run.py pack-android --build --ksu require
+python tools/run.py build-android --verify
+
+# 薄壳直调（契约不变）：构建 + 归集（split/universal/AAB + 可选 KSU）
 python installer/android/pack.py --build
 python installer/android/pack.py --build --ksu require
 

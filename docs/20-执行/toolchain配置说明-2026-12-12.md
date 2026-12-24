@@ -24,7 +24,17 @@
     "aoci":    { "path": "D:\\aoci\\aoci.exe" }
   },
   "search_dirs": ["D:\\cmake\\bin"],
-  "sdk": { "vst3": "D:\\SDK\\vst3sdk" }
+  "sdk": { "vst3": "D:\\SDK\\vst3sdk" },
+  "android": {
+    "sdk_root": "D:\\Android\\Sdk",
+    "ndk_root": "D:\\Android\\Sdk\\ndk\\30.0.14904198",
+    "java_home": "C:\\Program Files\\Java\\jdk-17"
+  },
+  "signing": { "android": {
+    "keystore": "D:\\certs\\auradsp-release.jks",
+    "key_alias": "auradsp",
+    "store_password_cmd": "powershell -NoProfile -Command \"Get-Content -Raw certs\\auradsp-release.pw\"",
+    "key_password_cmd": "..." } }
 }
 ```
 
@@ -65,7 +75,7 @@ python tools/run.py check-toolchain --probe
 
   "tools": { "cmake": { "path": "cmake" } },      // 命令名 = 走 PATH
   "sdk":   { "vst3": "", "projectm": "" },        // 登记区：仅记录
-  "android": { "sdk_root": "" },
+  "android": { "sdk_root": "", "ndk_root": "", "java_home": "" },
   "env": {},                      // 额外变量；null 值 = 删除
   "vars": {}                      // 任意自定义变量
 }
@@ -90,6 +100,11 @@ PATH 里的另一个版本）。
 `AURADSP_PROJECTM_ROOT`，并置 `AURADSP_BUILD_PROJECTM_BRIDGE=ON`；
 `CMakePresets.json` 的 `windows-x64` / `linux-x64` 预设通过
 `cacheVariables` 消费这两个环境变量。
+
+Linux 构建（`installer/build/linux/build.py`，`build-linux`）还直接消费
+`sdk.projectm_linux_x64`（其次 `sdk.projectm`）：有效时作为桥的
+`-DAURADSP_PROJECTM_ROOT` 并跳过 vendor 重编，无效时回退本地
+`build/projectm-sdk/linux-x64/install`。
 
 「真正可用」的判据（`run._projectm_root`）：
 
@@ -118,6 +133,24 @@ cmake --preset linux-x64 && cmake --build build/linux/x64 --target projectm_brid
 > export 这两个变量。
 
 ## 怎么用
+
+### `android` 段与 `signing.android` 段：构建/打包直接消费（2026-12-24 补充）
+
+`android` 段登记 `sdk_root` / `ndk_root` / `java_home`，由 Android 构建与打包读取：
+
+- SDK：显式 `ANDROID_HOME` → `ANDROID_SDK_ROOT` → `ANDROID_SDK` 最高，其次
+  `android.sdk_root`，最后回退 `app/auradsp_app/android/local.properties` 的 `sdk.dir=`；
+- JDK：`JAVA_HOME` → `android.java_home` → `tools.java` → PATH；`jarsigner` 同型；
+- 子进程环境：`child_signing_env()` 在父环境上叠加 `env` 段（如 `GRADLE_USER_HOME`）
+  与缺失的 `ANDROID_HOME` / `ANDROID_SDK_ROOT` / `ANDROID_NDK_ROOT` / `JAVA_HOME`
+  回填（已有值不覆盖），再叠加签名四变量。
+
+`signing.android` 段（真实值只写本机 `toolchain.local.json`）为签名四变量兜底：
+`keystore` / `key_alias` / `store_password`（或 `store_password_cmd`）/
+`key_password`（或 `key_password_cmd`）。优先级：显式环境变量 > 本段；
+`*_password_cmd` 取命令 stdout 末行。缺签名仍回退 debug 并只告警
+（`--signature-mode production` 才硬失败）。示例见
+`docs/20-执行/Android构建部署速查-2026-12-06.md` §3。
 
 ### Python
 
@@ -177,6 +210,8 @@ cmake --install build/pm
 # 2. 目录里应有 include/projectM-4/ 与 lib/libprojectM-4.so
 # 3. 在 toolchain.local.json 登记
 #    "sdk": { "projectm_linux_x64": "<sdk>/linux-x64/release-install" }
+# 4. 之后 python tools/run.py build-linux / pack-linux --build 直接消费该外部 SDK
+#    （跳过 vendor 重编）；无效或未登记则回退本地 build/projectm-sdk/linux-x64/install
 ```
 
 ## 常见问题

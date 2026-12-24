@@ -82,8 +82,14 @@ class RbjBiquadGenerator {
     // 归零。否则 Infinity 会让 toStringAsFixed / roundToDouble 抛错（转换器
     // 在输入过程中崩掉），Q=0 会让 RBJ 系数变成 NaN。
     final active = config.activeFilters;
-    final valid =
-        active.where((f) => f.hasValidNumbers && f.isStereoOnly).toList();
+    // RV22-APP-32：空声道集合（allChannels=false, channels={}）的
+    // 直接构造滤波器无目标声道——计入 skipped，不静默丢弃。
+    final valid = active
+        .where((f) =>
+            f.hasValidNumbers &&
+            f.isStereoOnly &&
+            (f.allChannels || f.channels.isNotEmpty))
+        .toList();
     final skippedInvalid = active.length - valid.length;
 
     // 目标声道集合决定归属：all 与显式 {L,R} 都是「左右都过」。
@@ -108,10 +114,10 @@ class RbjBiquadGenerator {
         )
         .toList();
 
-    final gPreamp = _finiteOrZero(config.globalPreamp);
-    final lPreamp = _finiteOrZero(config.channelPreamp[ApoChannel.left] ?? 0.0);
+    final gPreamp = _clampPreamp(config.globalPreamp);
+    final lPreamp = _clampPreamp(config.channelPreamp[ApoChannel.left] ?? 0.0);
     final rPreamp =
-        _finiteOrZero(config.channelPreamp[ApoChannel.right] ?? 0.0);
+        _clampPreamp(config.channelPreamp[ApoChannel.right] ?? 0.0);
 
     // 1. 文件头与元数据说明
     sb.writeln('/*');
@@ -314,7 +320,12 @@ class RbjBiquadGenerator {
     final sb = StringBuffer();
 
     final active = config.activeFilters;
-    final valid = active.where((f) => f.hasValidNumbers).toList();
+    // RV22-APP-32：同立体声路径，空声道集合计入 skipped，
+    // 文件头 Total 不再把零实例滤波器算作 active。
+    final valid = active
+        .where((f) =>
+            f.hasValidNumbers && (f.allChannels || f.channels.isNotEmpty))
+        .toList();
     final skippedInvalid = active.length - valid.length;
 
     // 每个滤波器 → 目标槽集合。all → 全部 8 槽（越界槽读 0 写丢弃，无害）。
@@ -344,10 +355,10 @@ class RbjBiquadGenerator {
       }
     }
 
-    final gPreamp = _finiteOrZero(config.globalPreamp);
+    final gPreamp = _clampPreamp(config.globalPreamp);
     final singlePreamps = <ApoChannel, double>{};
     for (final entry in config.channelPreamp.entries) {
-      singlePreamps[entry.key] = _finiteOrZero(entry.value);
+      singlePreamps[entry.key] = _clampPreamp(entry.value);
     }
 
     sb.writeln('/*');
@@ -469,6 +480,20 @@ class RbjBiquadGenerator {
     sb.writeln();
 
     sb.writeln('@sample');
+    // RV22-APP-32：门控假时实例不执行、x/y 历史冻结，num_ch 切换
+    // 后以陈旧状态恢复有一过性瞬态——检测 num_ch 变化并清全部
+    // 实例历史。prev_num_ch 初值 0，首样本清零状态无害。
+    sb.writeln('// Step 0: Clear filter history on channel-count change');
+    sb.writeln('(num_ch != prev_num_ch) ? (');
+    for (final inst in instances) {
+      sb.writeln(
+        '  ${inst.name}.x1 = 0; ${inst.name}.x2 = 0; '
+        '${inst.name}.y1 = 0; ${inst.name}.y2 = 0;',
+      );
+    }
+    sb.writeln('  prev_num_ch = num_ch;');
+    sb.writeln(');');
+    sb.writeln();
     if (channelSwap) {
       sb.writeln('// Step 1: Channel Swap');
       sb.writeln('tmp_swap = spl0;');
@@ -525,11 +550,21 @@ class RbjBiquadGenerator {
     sb.writeln(');');
   }
 
-  static double _finiteOrZero(double val) => val.isFinite ? val : 0.0;
+  /// 直接构造的 ApoConfiguration 前级再守一次（RV22-APP-19）：非有限归零，
+  /// 有限值钳进 Preamp 合法域，绝不把 400dB / 1e21 写进脚本。
+  static double _clampPreamp(double val) => val.isFinite
+      ? val.clamp(
+          EqualizerApoParser.minPreampDb,
+          EqualizerApoParser.maxPreampDb,
+        )
+      : 0.0;
 
   static String _formatNum(double val) {
     if (!val.isFinite) return '0.0';
-    if (val == val.roundToDouble() && val.abs() < 1e15) {
+    // RV22-APP-19 大端：|v|>=1e21 时 toStringAsFixed 回指数串（1e+21），
+    // 补 .0 后正是 EEL2 误读形态——先钳到 1e15 再格式化。
+    val = val.clamp(-1e15, 1e15);
+    if (val == val.roundToDouble()) {
       return val.toStringAsFixed(1);
     }
     // EEL2 不接受科学计数法：`1e-7` 会被解析成 `-7`（2026-12-21
@@ -568,9 +603,14 @@ class RbjBiquadGenerator {
     return '$freq, $q, $gain';
   }
 
+  /// RBJ 函数体。入口钳制（RV22-APP-20/21）：Fc 上限 96kHz 与运行时
+  /// srate 无关，Fc>=Nyquist 时 alpha<0、极点出单位圆发散——统一钳到
+  /// srate*0.49；q 下限防除零 NaN。
   static void _writeRbjFunctions(StringBuffer sb) {
     sb.writeln('// --- RBJ Biquad Filter Calculation Model ---');
     sb.writeln('''function calc_peak(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   A = 10 ^ (gain_db / 40);
@@ -592,6 +632,8 @@ class RbjBiquadGenerator {
 
 
 function calc_lowshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   A = 10 ^ (gain_db / 40);
@@ -615,6 +657,8 @@ function calc_lowshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_highshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   A = 10 ^ (gain_db / 40);
@@ -638,6 +682,8 @@ function calc_highshelf(freq, q, gain_db) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_lowpass(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   cos_w0 = cos(w0);
@@ -659,6 +705,8 @@ function calc_lowpass(freq, q) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_highpass(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   cos_w0 = cos(w0);
@@ -680,6 +728,8 @@ function calc_highpass(freq, q) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_bandpass(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
 
@@ -700,6 +750,8 @@ function calc_bandpass(freq, q) instance(b0, b1, b2, a1, a2) (
 
 
 function calc_notch(freq, q) instance(b0, b1, b2, a1, a2) (
+  freq = min(max(freq, 1), srate * 0.49);
+  q = max(q, 0.01);
   w0 = 2 * PI * freq / srate;
   alpha = sin(w0) / (2 * q);
   cos_w0 = cos(w0);

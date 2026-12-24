@@ -12,11 +12,15 @@ engine_/active_ 状态守卫挡住无活路径，属潜伏 UAF 陷阱——audio
 双段夹具 DLL（好→坏重载）成本高且本机无 stub 引擎接缝，故以源码
 契约钉清零清单（登记时已定此口径）：
   1. 存在统一清理入口 ClearEngineFnPointers（头声明 + 源定义）；
-  2. 其函数体把 19 个 fn 成员逐个置空并关 pluginsOk_（清单全量）；
+  2. 其函数体把 20 个 fn 成员逐个置空并关 pluginsOk_（清单全量）；
   3. 调用点齐全：LoadEngine ABI 失败分支 1 + TryStart create 失败
      尾部 3 + ReleaseResources 1，共 5 处；
   4. ABI 失败分支的旧手工部分清零序列已消失（不得与统一入口并存
-     出第二个事实源）。
+     出第二个事实源）；
+  5. ENG-03 阶段2：fnStreamBoundary_ 为可选符号（照 fnGetParam_
+     范式）——LoadEngine 解析 auradsp_stream_boundary 但不入必备门，
+     TryStartInner 已活跃同率同声道短路 return true 前守卫调用
+     （fnStreamBoundary_ && engine_ && !fault_），全文件仅此一处调用。
 """
 import os
 import re
@@ -45,7 +49,8 @@ cpp = open(CPP, encoding="utf-8").read()
 
 FN_MEMBERS = [
     "fnCreate_", "fnDestroy_", "fnProcessGeometry_", "fnRequestGeometry_",
-    "fnGetActiveGeometry_", "fnSetParam_", "fnGetParam_", "fnLastError_",
+    "fnGetActiveGeometry_", "fnSetParam_", "fnGetParam_",
+    "fnStreamBoundary_", "fnLastError_",
     "fnLatency_", "fnVizRead_", "fnSlotLoad_", "fnSlotUnload_",
     "fnSlotBypass_", "fnSlotStage_", "fnSlotChannels_", "fnSlotLoadPreset_",
     "fnSlotStatus_", "fnSetPdc_", "fnChainEnabled_",
@@ -59,7 +64,7 @@ m = re.search(r"void ApoEngineHost::ClearEngineFnPointers\(\) \{(.*?)\n\}",
 check("源文件定义 ClearEngineFnPointers", m is not None)
 body = m.group(1) if m else ""
 missing = [f for f in FN_MEMBERS if ("%s = nullptr;" % f) not in body]
-check("清理体逐个置空 19 个 fn 成员", not missing,
+check("清理体逐个置空 20 个 fn 成员", not missing,
       "缺失: %s" % ", ".join(missing))
 check("清理体关闭 pluginsOk_", "pluginsOk_ = false;" in body)
 
@@ -82,6 +87,27 @@ check("WIN-08 destroy guarded + DLL leak on fault",
       "DestroyEngineGuarded()" in cpp and "if (destroyOk) FreeLibrary" in cpp)
 check("WIN-08 SEH sites >= 5", cpp.count("__except") >= 5,
       "count=%d" % cpp.count("__except"))
+
+# ENG-03 阶段2：APO host 流边界接线（可选符号范式，同 fnGetParam_）。
+check("ENG-03 头文件 FnStreamBoundary 类型 + 成员",
+      "using FnStreamBoundary = auradsp_status (*)(auradsp_handle);" in hdr and
+      "FnStreamBoundary fnStreamBoundary_ = nullptr;" in hdr)
+check("ENG-03 LoadEngine 可选解析 auradsp_stream_boundary",
+      re.search(r"fnStreamBoundary_ = \(FnStreamBoundary\)GetProcAddress\(\s*"
+                r"h, \"auradsp_stream_boundary\"\);", cpp) is not None)
+gate = re.search(r"if \(fnAbi && fnAbi\(\) == 2 &&(.*?)fnVizRead_\) \{",
+                 cpp, re.S)
+check("ENG-03 解析不入必备门（旧引擎缺符号不拒载）",
+      gate is not None and "fnStreamBoundary_" not in gate.group(1) and
+      "fnGetParam_" not in gate.group(1))
+check("ENG-03 同几何短路 return true 前守卫调用",
+      re.search(r"if \(fnStreamBoundary_ && engine_ &&\s*"
+                r"!fault_\.load\(std::memory_order_relaxed\)\) \{\s*"
+                r"\(void\)fnStreamBoundary_\(engine_\);\s*\}\s*return true;",
+                cpp) is not None)
+check("ENG-03 fnStreamBoundary_ 调用点仅一处",
+      cpp.count("fnStreamBoundary_(engine_)") == 1,
+      "实得 %d" % cpp.count("fnStreamBoundary_(engine_)"))
 
 print("smoke_apo_loadengine_clear: %s" % ("FAIL" if FAIL else "PASS"))
 sys.exit(1 if FAIL else 0)

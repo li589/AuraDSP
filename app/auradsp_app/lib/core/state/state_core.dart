@@ -184,9 +184,14 @@ extension StateCore on AppModel {
     'exciter.channels': {'exciter'},
     'reverb.preset': {'reverb'},
     'freeverb.enable': {'reverb'},
-    'spatial.enable': {'spatial'},
-    'spatial.binaural': {'spatial'},
-    'spatial.output': {'spatial'},
+    // RV22-APP-10：spatial 三参改变 comp/tube 工作率，失效须连带；
+    // crossfeed.enable 与 comp.channels 此前缺映射，实测长期覆盖
+    // 引擎表（关 crossfeed 仍显旧实测）。
+    'spatial.enable': {'spatial', 'comp', 'tube'},
+    'spatial.binaural': {'spatial', 'comp', 'tube'},
+    'spatial.output': {'spatial', 'comp', 'tube'},
+    'crossfeed.enable': {'crossfeed'},
+    'comp.channels': {'comp'},
     'channels.mode': {'comp', 'tube', 'spatial', 'reverb'},
     'channels.count': {'comp', 'tube', 'spatial', 'reverb'},
     'channels.layout': {'comp', 'tube', 'spatial', 'reverb'},
