@@ -122,6 +122,7 @@ public:
         m_pfnVizRead = nullptr;
         m_pfnStreamBoundary = nullptr;
         m_loadedPath.clear();
+        ResetStringState(nullptr);
     }
 
     bool IsLoaded() const {
@@ -249,12 +250,47 @@ public:
         return applied;
     }
 
+    // v3（ENG-14）：应用参数块尾部的定长字符串槽。槽文本是任意 UTF-8
+    // （脚本/曲线/文件路径），不走 "id=value;" 分隔载荷。按槽 id 与上次
+    // 成功应用值比较，未变化不重发——避免每次数值参数变更都重编译脚本
+    // 或重载 IR。失败不记 applied，下一次参数块发布自动重试。
+    int ApplyStringSlots(void* handle, uint32_t strMask,
+                         const std::string* strings) {
+        if (!handle || !m_pfnSetParam || !strings) return -1;
+        ResetStringState(handle);
+        int applied = 0;
+        for (uint32_t s = 0; s < ASIO_DRIVER_PARAMS_STR_SLOT_COUNT; ++s) {
+            if (!(strMask & (1u << s))) continue;
+            const std::string& text = strings[s];
+            if (m_appliedStringValid[s] && m_appliedStrings[s] == text) continue;
+            const char* id = kAsioStrSlotIds[s];
+            if (m_pfnSetParam(handle, id, text.c_str(),
+                              (unsigned int)text.size() + 1) == 0) {
+                m_appliedStrings[s] = text;
+                m_appliedStringValid[s] = true;
+                ++applied;
+            }
+        }
+        return applied;
+    }
+
 private:
-    // String-valued parameter ids the ASIO shared block may carry.
+    void ResetStringState(void* handle) {
+        if (handle == m_stringStateHandle) return;
+        m_stringStateHandle = handle;
+        for (uint32_t s = 0; s < ASIO_DRIVER_PARAMS_STR_SLOT_COUNT; ++s) {
+            m_appliedStrings[s].clear();
+            m_appliedStringValid[s] = false;
+        }
+    }
+
+    // String-valued parameter ids carried inside the "id=value;" payload.
+    // Arbitrary-text strings (scripts/curves/file paths) travel through the
+    // v3 fixed string slots and are applied by ApplyStringSlots instead.
     // Source of truth for the engine side: the string carrier set
-    // (APO string slots in 03_system_apo/ApoParamIndex.h). Add an id
-    // here whenever the App starts mirroring that string into the ASIO
-    // payload - the contract smoke fails otherwise.
+    // (APO string slots in 03_system_apo/ApoParamIndex.h plus custom text
+    // params). Add an id here whenever the App starts mirroring that string
+    // into the ASIO payload - the contract smoke fails otherwise.
     // Kept as a function-local table: MSVC rejects a class member array
     // with an in-class initializer (C2864/C2070) on this project's
     // language level.
@@ -287,4 +323,7 @@ private:
     FnEngGetParam m_pfnGetParam = nullptr;
     FnEngVizRead m_pfnVizRead = nullptr;
     FnEngStreamBoundary m_pfnStreamBoundary = nullptr;
+    void* m_stringStateHandle = nullptr;
+    std::string m_appliedStrings[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT];
+    bool m_appliedStringValid[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {};
 };
