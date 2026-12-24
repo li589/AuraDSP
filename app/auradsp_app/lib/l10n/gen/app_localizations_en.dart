@@ -1103,7 +1103,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chainFlowDescInput => 'System audio in';
 
   @override
-  String get chainFlowDescInputGate => 'Input physical gate';
+  String get chainFlowDescInputGate =>
+      'Input stage (master gain & channel balance)';
 
   @override
   String get chainFlowDescOutputGate => 'Output physical gate';
@@ -3315,7 +3316,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Haas Effect surround: Delays one channel by 0~25ms to create an expansive, out-of-head 3D soundstage using binaural time arrival differences.';
 
   @override
-  String get inputGate => 'Input Gate';
+  String get inputGate => 'Input Stage';
 
   @override
   String get inputGain => 'Master Input Gain';

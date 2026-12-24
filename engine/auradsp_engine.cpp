@@ -587,7 +587,7 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
                 out[i] = std::isfinite(in[i]) ? in[i] : 0.0f;
             return AURADSP_OK;
         }
-        /* 多声道输入门控处理：缩放写入 mx_scratch 并统计本级 IN / OUT 电平 */
+        /* 多声道输入级处理：缩放写入 mx_scratch 并统计本级 IN / OUT 电平 */
         float pk_in_l = 0.0f, pk_in_r = 0.0f;
         float pk_out_l = 0.0f, pk_out_r = 0.0f;
         /* [Phase B 多声道电平] per-channel 输入峰值（增益前）→ stage 12 槽位，
@@ -773,7 +773,7 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
             out[i] = std::isfinite(in[i]) ? in[i] : 0.0f;
         return AURADSP_OK;
     }
-    /* 立体声输入门控处理：写入 shelf_scratch 作为链前置工作区 */
+    /* 立体声输入级处理：写入 shelf_scratch 作为链前置工作区 */
     const float g0 = master_lin * h->p.input_ch_gain[0].load(std::memory_order_relaxed);
     const float g1 = master_lin * h->p.input_ch_gain[1].load(std::memory_order_relaxed);
     float pk_in_l = 0.0f, pk_in_r = 0.0f;

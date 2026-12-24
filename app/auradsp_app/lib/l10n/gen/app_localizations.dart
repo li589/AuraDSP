@@ -1921,10 +1921,10 @@ abstract class AppLocalizations {
   /// **'系统音频输入'**
   String get chainFlowDescInput;
 
-  /// 信号流面板：输入门控节点副标题
+  /// 信号流面板：输入级节点副标题
   ///
   /// In zh, this message translates to:
-  /// **'输入物理门控'**
+  /// **'输入级（总增益与声道平衡）'**
   String get chainFlowDescInputGate;
 
   /// 信号流面板：输出门控节点副标题
@@ -5902,7 +5902,7 @@ abstract class AppLocalizations {
   /// No description provided for @inputGate.
   ///
   /// In zh, this message translates to:
-  /// **'输入门控'**
+  /// **'输入级'**
   String get inputGate;
 
   /// No description provided for @inputGain.

@@ -309,7 +309,7 @@ class _GainKnobPainter extends CustomPainter {
       oldDelegate.gain != gain || oldDelegate.palette != palette;
 }
 
-/// 输入门控显示用声道数：2/4/6/8（按需显示，不额外补零）。
+/// 输入级显示用声道数：2/4/6/8（按需显示，不额外补零）。
 /// F-17：与 bass_shaping 同口径，唯一真相 effectiveChannelCount。
 int _meterChannelCount(AppModel model) {
   var ch = model.effectiveChannelCount;

@@ -67,7 +67,7 @@ class VizFrame {
   /// 不得把补齐出来的 -120 地板当成 GR（那会被读成"压了 120 dB"）。
   final bool hasGr;
 
-  /// 链首输入门控的本级输入/输出电平（dBFS，L/R 单值）。
+  /// 链首输入级的本级输入/输出电平（dBFS，L/R 单值）。
   final double inputInL;
   final double inputInR;
   final double inputOutL;

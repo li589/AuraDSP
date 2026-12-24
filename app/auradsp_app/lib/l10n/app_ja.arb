@@ -417,7 +417,7 @@
     }
   },
   "chainFlowDescInput": "システム音声入力",
-  "chainFlowDescInputGate": "入力物理ゲート",
+  "chainFlowDescInputGate": "入力ステージ（全体ゲインとチャンネルバランス）",
   "chainFlowDescOutputGate": "出力物理ゲート",
   "chainFlowDescLimiter": "1.5ms 先読みリミッター",
   "chainFlowDescOutput": "後段音声出力",
@@ -1194,7 +1194,7 @@
   "eqModeLabel": "モード",
   "eqModeTooltip": "バンド数モード切替。キャンバス上でドラッグしてゲイン調整、ダブルクリックで0dBにリセット、右側でQ値を調節します。",
   "haasSideTooltip": "ハース効果サラウンド：片側チャンネルを0〜25ms遅延させ、両耳時間差により自然な立体サラウンド音場を生成します。",
-  "inputGate": "入力ゲート",
+  "inputGate": "入力ステージ",
   "inputGain": "全体入力ゲイン",
   "channelBalanceHint": "各チャンネルの独立音量制御。最終音量 = 全体入力ゲイン × 各チャンネルバランス。",
   "inputSystemFxBalanceHint": "システム全体モードでは全体入力ゲインのみ同期します。チャンネル別バランスはシステム側に対応機能がないため無効です。",

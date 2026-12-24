@@ -1015,7 +1015,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chainFlowDescInput => '系统音频输入';
 
   @override
-  String get chainFlowDescInputGate => '输入物理门控';
+  String get chainFlowDescInputGate => '输入级（总增益与声道平衡）';
 
   @override
   String get chainFlowDescOutputGate => '输出物理门控';
@@ -3147,7 +3147,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'Haas 效应差分环绕：将单侧声道延迟 0~25ms，利用双耳到达时间差在耳机中营造自然脱箱的环绕包围感。';
 
   @override
-  String get inputGate => '输入门控';
+  String get inputGate => '输入级';
 
   @override
   String get inputGain => '总输入增益';

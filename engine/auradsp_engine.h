@@ -136,10 +136,10 @@ typedef struct auradsp_viz_frame {
     float    level_r_dbfs;
     /* [M3.5-c / 全量电平补齐] 处理链各阶段实时双声道峰值 (dBFS)：
      * 0..11: vendor 12 级链 (tube..output)
-     * 12: gate 输入电平 (input_lvl_in)
-     * 13: gate 本级输出电平 (gate stage output)
+     * 12: 输入级 IN 电平 (input_lvl_in)
+     * 13: 输入级 OUT / 噪声门级输出电平 (input_lvl_out / gate stage output)
      * 14: dyneq 动态均衡输出电平
-     * 13: gate 本级输出 / 12: gate 输入（见上）
+     * 13: 输入级 OUT / 噪声门级输出 / 12: 输入级 IN（见上）
      * 15: filter 独立滤波输出电平
      * 16: bassmono 低频单声道输出电平
      * 17: haas 哈斯环绕输出电平
@@ -176,7 +176,7 @@ typedef struct auradsp_viz_frame {
      *        处理（engine_chain.cpp:919），但这些声道对的 per-channel 电平
      *        未按对回填，[2..7] 仍恒 -120 —— 已知遗留项；ADR-003 的
      *        「vendor 段只作用 FL/FR」诚实性约束对 comp/eq 并不成立；
-     *   12 gate 输入 / 13 gate 输出：**两模式下 [0..ch-1] 均有效**
+     *   12 输入级 IN / 13 输入级 OUT（噪声门级输出）：**两模式下 [0..ch-1] 均有效**
      *        （第四十七轮 S5 起）——这两级的逐声道峰值在处理入口
      *        按原始输入全宽采集（增益前/后、下混之前），是链首
      *        计量而非链内计量，有效宽 = 本块声道数；

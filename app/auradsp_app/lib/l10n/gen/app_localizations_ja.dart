@@ -1036,7 +1036,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get chainFlowDescInput => 'システム音声入力';
 
   @override
-  String get chainFlowDescInputGate => '入力物理ゲート';
+  String get chainFlowDescInputGate => '入力ステージ（全体ゲインとチャンネルバランス）';
 
   @override
   String get chainFlowDescOutputGate => '出力物理ゲート';
@@ -3189,7 +3189,7 @@ class AppLocalizationsJa extends AppLocalizations {
       'ハース効果サラウンド：片側チャンネルを0〜25ms遅延させ、両耳時間差により自然な立体サラウンド音場を生成します。';
 
   @override
-  String get inputGate => '入力ゲート';
+  String get inputGate => '入力ステージ';
 
   @override
   String get inputGain => '全体入力ゲイン';

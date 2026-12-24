@@ -159,7 +159,7 @@ class ParamSection {
 /// 集中式参数元数据注册中心 (ParamRegistry)
 abstract final class ParamRegistry {
   /* =========================================================================
-   * 0. 输入门控 (Input Gate)
+   * 0. 输入级 (Input Stage)
    * ========================================================================= */
   static final inputGain = ParamSpec<double>(
     id: 'input.gain', section: 'input', key: 'gain',

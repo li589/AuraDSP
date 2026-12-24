@@ -585,9 +585,9 @@
   "@chainFlowDescInput": {
     "description": "信号流面板：音频输入节点副标题（L-35）"
   },
-  "chainFlowDescInputGate": "输入物理门控",
+  "chainFlowDescInputGate": "输入级（总增益与声道平衡）",
   "@chainFlowDescInputGate": {
-    "description": "信号流面板：输入门控节点副标题"
+    "description": "信号流面板：输入级节点副标题"
   },
   "chainFlowDescOutputGate": "输出物理门控",
   "@chainFlowDescOutputGate": {
@@ -1752,7 +1752,7 @@
   "eqModeLabel": "模式",
   "eqModeTooltip": "频段模式切换。在频谱画布中上下拖动节点调整增益，双击复位为 0dB，右侧调节选定频点的 Q 值锐度。",
   "haasSideTooltip": "Haas 效应差分环绕：将单侧声道延迟 0~25ms，利用双耳到达时间差在耳机中营造自然脱箱的环绕包围感。",
-  "inputGate": "输入门控",
+  "inputGate": "输入级",
   "inputGain": "总输入增益",
   "channelBalanceHint": "每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 该声道控制。",
   "inputSystemFxBalanceHint": "系统全局模式只映射总输入增益，逐声道平衡在系统侧无对应能力，已禁用。",

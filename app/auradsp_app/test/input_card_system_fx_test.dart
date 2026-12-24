@@ -38,7 +38,7 @@ Future<void> _openInputAdvanced(WidgetTester tester) async {
 }
 
 Finder _inputCard() => find.ancestor(
-      of: find.text('Input Gate'),
+      of: find.text('Input Stage'),
       matching: find.byType(SectionCard),
     );
 

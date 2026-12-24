@@ -1764,7 +1764,7 @@ class AppModel extends ChangeNotifier {
   // [M3.5-c] 12 个 stage 的实时双声道微型电平 (dBFS)
   ValueNotifier<List<double>> get stageLevelsL => vizHub.stageL;
   ValueNotifier<List<double>> get stageLevelsR => vizHub.stageR;
-  // 输入门控实时本级输入/输出电平 (dBFS)
+  // 输入级实时本级输入/输出电平 (dBFS)
   ValueNotifier<double> get inputMeterInL => vizHub.inputInL;
   ValueNotifier<double> get inputMeterInR => vizHub.inputInR;
   ValueNotifier<double> get inputMeterOutL => vizHub.inputOutL;
@@ -2036,7 +2036,7 @@ class AppModel extends ChangeNotifier {
     if (_disposed) return;
     // S3：任何状态变更顺带把显示声道数向合成值收敛（流活跃时
     // 内部自跳过），使静默改设置/端点改格式即时反映到主页与
-    // 输入门控等只监听 vizChannelCount 的显示面。
+    // 输入级等只监听 vizChannelCount 的显示面。
     refreshDisplayChannelCount();
     if (_testing) {
       if (!_disposed) notifyListeners();

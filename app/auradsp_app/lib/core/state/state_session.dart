@@ -334,7 +334,7 @@ extension StateSession on AppModel {
       // 非 setParam 命令与一次性资源：新 isolate/新 HAL 实例都必须重放。
       send({'cmd': 'source51', 'value': source51Mode});
 
-      // 0. 输入门控（总增益与声道平衡）
+      // 0. 输入级（总增益与声道平衡）
       setFloat(ParamId.inputGain, inputGain);
       setFloat(ParamId.inputBalance(1), inputBalanceL);
       setFloat(ParamId.inputBalance(2), inputBalanceR);

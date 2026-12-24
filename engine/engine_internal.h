@@ -412,7 +412,7 @@ struct Params {
     std::atomic<float>    fv_dry{1.0f};         /* 0..1 */
     std::atomic<float>    fv_roomsize{1.2f};    /* 0.5..2.5（UI 为真，原 1.0；旧注释自相矛盾已删） */
     std::atomic<float>    fv_width{1.0f};       /* 0.2..2.0 wet 声 M/S 加宽 */
-    /* 输入门控（钉死在链路最前端；全通道总增益 + 8通道单控平衡比例） */
+    /* 输入级（钉死在链路最前端；全通道总增益 + 8通道单控平衡比例） */
     std::atomic<float>    input_gain{0.0f};     /* dB [-15,15] 默认 0.0 */
     std::atomic<float>    input_ch_gain[8];     /* 各声道单控比例 [0.0, 2.0]，默认 1.0 (100%) */
     /* 动态压限器（Compressor / FFTCompander） */
@@ -719,7 +719,7 @@ struct auradsp_handle_s {
     uint64_t viz_seq = 0;
     float  viz_lvl_l = -120.0f;       /* 最近块峰值 dBFS（viz_write 记录） */
     float  viz_lvl_r = -120.0f;
-    /* 输入门控实时本级电平（dBFS；RT 线程每块记录，emit_viz 填入 stage_levels 保留槽位） */
+    /* 输入级实时本级电平（dBFS；RT 线程每块记录，emit_viz 填入 stage_levels 保留槽位） */
     float  input_lvl_in_l = -120.0f;
     float  input_lvl_in_r = -120.0f;
     float  input_lvl_out_l = -120.0f;
@@ -761,7 +761,7 @@ struct auradsp_handle_s {
      * 必须与 last_block_ch 分开：矩阵模式下设备是 6/8 声道（last_block_ch=8，
      * channel_levels 经 mx_upmix 后全列有效），但 stage 链是立体声，若沿用
      * last_block_ch 门控就会读到上一次 MC 模式的陈旧 stage_peak_ch。
-     * 例外（第四十七轮 S5）：stage 12/13（链首输入门控入/出）不经本
+     * 例外（第四十七轮 S5）：stage 12/13（链首输入级入/出）不经本
      * 字段门控——其逐声道峰值在处理入口按原始输入全宽采集，emit_viz
      * 对这两级改用 last_block_ch 作有效宽。 */
     int    stage_ch_active = 2;

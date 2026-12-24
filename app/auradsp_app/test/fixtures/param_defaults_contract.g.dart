@@ -567,5 +567,5 @@ const String kContractLineCounts = 'param_table:2084;internal:1286;create:1036';
 /// 顺序 param_table/internal/create）。TLS-50/TST2-01：
 /// 同行内容变更（改默认值/range 不增删行）行数哨兵失明，
 /// param_contract_test Part D 按同口径重算比对。
-const String kContractSourceHashes = 'b59543e53f0a25f2:545d3060f11c280b:b963432d6291e9fd';
+const String kContractSourceHashes = 'b59543e53f0a25f2:818861e2bd0fa3a1:de3c50cc519095ad';
 
