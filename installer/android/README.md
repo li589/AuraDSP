@@ -52,6 +52,12 @@ installer/android/
 ## 2. 打包入口
 
 ```bash
+# 统一入口（推荐；与 build-android 成对，参数与薄壳 pack.py 一致）
+python tools/run.py pack-android --build --ksu require
+python tools/run.py build-android --verify     # 只探测 SDK/NDK/JDK/GRADLE_USER_HOME
+python tools/run.py build-android              # 只构建（Flutter APK/AAB + KSU 模块）
+
+# 薄壳直调（与上面等价；命令行契约不变）
 # 只归集现有构建产物（默认；不触发 Flutter）
 python installer/android/pack.py
 
@@ -68,6 +74,12 @@ python installer/android/pack.py --what-if
 python installer/release.py --platform android --round 1 --build
 python installer/release.py --platform android --round 1 --android-ksu skip
 ```
+
+**SDK 默认来自仓库根 `toolchain.json` / `toolchain.local.json` 的 `android` 段**
+（`sdk_root` / `ndk_root` / `java_home`）：显式 `ANDROID_HOME` → `ANDROID_SDK_ROOT` →
+`ANDROID_SDK` 仍最高优先，其次 toolchain，最后回退 `app/auradsp_app/android/local.properties`；
+JDK 取 `JAVA_HOME` → toolchain `android.java_home` → `tools.java` → PATH。子进程环境由
+`child_signing_env()` 叠加 toolchain `env` 段（如 `GRADLE_USER_HOME`）与签名四变量。
 
 `--build` 的固定顺序（实现见 `packkit/android/build.py`）：
 
@@ -129,7 +141,8 @@ python installer/android/deploy.py --serial <SN> --reboot --wait
 
 ## 4. 签名与密钥管理
 
-**发布签名只走四个环境变量**，不读 `key.properties`：
+**发布签名优先读四个环境变量，未设时由 `toolchain.local.json` 的 `signing.android` 段兜底**
+（支持 `store_password_cmd` / `key_password_cmd` 避免明文），不读 `key.properties`：
 
 | 变量 | 含义 |
 | :--- | :--- |
@@ -138,7 +151,7 @@ python installer/android/deploy.py --serial <SN> --reboot --wait
 | `AURADSP_KEY_ALIAS` | key alias |
 | `AURADSP_KEY_PASSWORD` | key 口令 |
 
-- 四者**缺一**：Gradle 回退 debug 签名（仅限本地验证），`pack.py` 只告警、
+- 生效四者**缺一**：Gradle 回退 debug 签名（仅限本地验证），`pack.py` 只告警、
   不失败，并在 `android-manifest.txt` 标注 `signing: debug`。
 - 四者齐备：使用正式签名；`pack.py` 用 `apksigner verify --print-certs`
   验 APK、`jarsigner -verify` 验 AAB，签名损坏直接失败。

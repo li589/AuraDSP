@@ -232,6 +232,9 @@
 
 - [Windows安装程序与打包脚本实施设计-2026-11-06.md](20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md) — 两段式自研安装程序（C++ 引导壳 + Flutter 极光向导）实施规格：单体 Setup EXE 格式（双 zip + 80B 尾块）、安装引擎九服务（含 ASIO 真实 CLSID 注册与 VAIO 驱动编排）、pack.py 全参数表、独立 CI 工作流与真机验收清单
 - [构建与产物规范化-2026-11-05.md](20-执行/构建与产物规范化-2026-11-05.md) — 构建入口统一（build_engine.sh 改走根 preset）、报告统一 `build/reports/`、发行包 `build-info.txt` 清单（版本/提交/SHA256）、约 750MB 陈旧构建物清理与产物布局表
+- [构建打包系统与项目工具套件重组与规范-2026-12-24.md](10-架构/构建打包系统与项目工具套件重组与规范-2026-12-24.md) — **构建打包体系现行口径（2026-12-24 落地版）**：`installer/build/` 构建层 + `installer/packkit/` 打包内核 + `tools/run.py` 的 `build`/`build-*` 与 `pack-*` 成对入口；SDK 归口 `toolchain.json` / `toolchain.local.json`
+- [构建系统参数规范化方案-2026-12-23.md](10-架构/构建系统参数规范化方案-2026-12-23.md) — 构建参数统一（`--config/--targets/--clean/--verify/...`、旧 PowerShell 参数兼容映射、`build`/`build-*`/`pack-*` 注册示例；实现在 `installer/build/params.py`）
+- [构建打包系统统一化实施计划-2026-12-24.md](20-执行/构建打包系统统一化实施计划-2026-12-24.md) — 实施计划与验收：首轮（构建入口迁入 `installer/build/`、保留旧命令兼容）+ 第二轮（SDK 归口 toolchain、补齐 `build-*`/`pack-*` 成对入口）
 
 ### 3.10 2026-10-17/18 引擎尖端、多声道与空间音效
 - [空间音效升级方案-2026-10-18.md](10-架构/空间音效升级方案-2026-10-18.md) — L1 现状基线、Tier A~D 升级路线（头跟踪/方向 pinna/5.1 虚拟环绕/HRIR/FDN）、目标渲染器架构、验收与风险；**Phase A + B1 + B2a + B3a/B3b/B3c 已落地**，含 UI 去 Dolby/DTS 品牌化记录

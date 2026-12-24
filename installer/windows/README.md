@@ -19,7 +19,7 @@ Windows 平台支持两种平行的分发模式：
 
 ## 2. 目录结构
 
-- `pack.py`：**Windows 打包 CLI 薄壳**（2026-11-20 起实现拆到 `installer/packkit/`，本文件只保留命令行契约）。参数不变：`--mode driver,portable,setup,staging`（staging 就地补齐 dist 绿色目录的 driver 资产；portable/setup 后亦自动补齐）、`--resources core|full|light|addons|none`、`--build-staging`、`--build-installer`、`--sign` 钩子、`--verify` 自检。CLI 行为契约自测在 `tests/test_pack_fixture.py`；内核纯函数单测在 `installer/tests/test_packkit_unit.py`。
+- `pack.py`：**Windows 打包 CLI 薄壳**（2026-11-20 起实现拆到 `installer/packkit/`，本文件只保留命令行契约）。参数不变：`--mode driver,portable,setup,staging`（staging 就地补齐 dist 绿色目录的 driver 资产；portable/setup 后亦自动补齐）、`--resources core|full|light|addons|none`、`--build-staging`、`--build-installer`、`--sign` 钩子、`--verify` 自检。统一入口为 `python tools/run.py pack-windows`（参数直传）。CLI 行为契约自测在 `tests/test_pack_fixture.py`；内核纯函数单测在 `installer/tests/test_packkit_unit.py`。
 - `portable/`：便携版说明（归档逻辑在 `packkit/windows/modes.py` 的 portable 模式内）。
 - `custom_installer/`：自研安装程序子项目——`bootstrapper/`（C++ 引导壳）+ `wizard/`（Flutter 向导 auradsp_setup）。
 
@@ -29,11 +29,12 @@ Windows 平台支持两种平行的分发模式：
 
 ```powershell
 # 1) 全量构建 staging（引擎/三桥/ASIO 驱动 auraasio_driver/App 本体）
-powershell -File tools/build_windows.ps1
+python tools/run.py build-windows --config Release
 # 2) 资源包（如需 full/addons 策略；core 策略不需要）
-python tools/resource_pipeline/build_packages.py
-# 3) 打包三件到 dist/（driver zip + portable zip + Setup exe）
-python installer/windows/pack.py --build-installer --mode all --resources core
+python tools/run.py res-build
+# 3) 打包三件到 dist/（driver zip + portable zip + Setup exe；统一入口与 pack.py 等价）
+python tools/run.py pack-windows --build-installer --mode all --resources core
+# 或一步构建 + 打包：python tools/run.py build-windows --package
 ```
 
 要点（INS-97 操作纪律）：改向导必须带 `--build-installer` 并核对
