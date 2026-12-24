@@ -17,9 +17,12 @@
 #include "platform/port/time.h" /* now_ms：仅控制线程的自愈计时 */
 
 namespace {
-inline float linear_tap(const float* src, int src_taps, int dst_taps, int n) {
+/* [PATCHED-AuraDSP P-124] RV18-ENG-17：步长由调用方按 (src_taps-1)/(dst_taps-1)
+ * 预计算一次，逐 tap 只做乘法——旧写法每个 tap 一次浮点除法（RT 块首整表重采样）。 */
+inline float linear_tap(const float* src, int src_taps, int dst_taps, int n,
+                        float step) {
     if (src_taps <= 1 || dst_taps <= 1) return src[0];
-    const float pos = (float)n * (float)(src_taps - 1) / (float)(dst_taps - 1);
+    const float pos = (float)n * step;
     const int i0 = (int)pos;
     const int i1 = (i0 + 1 < src_taps - 1) ? i0 + 1 : src_taps - 1;
     const float frac = pos - (float)i0;
@@ -138,15 +141,18 @@ void spatial_hrtf_commit_pending(auradsp_handle h) {
     const float fs = h->sample_rate > 0.0f ? (float)h->sample_rate : 48000.0f;
     int dst_taps = (int)((float)src_taps * fs / (float)src_rate + 0.5f);
     dst_taps = std::clamp(dst_taps, 8, auradsp_handle_s::kHrtfMaxTaps);
+    /* [PATCHED-AuraDSP P-124] RV18-ENG-17：重采样步长整表只算一次。 */
+    const float tap_step = (src_taps > 1 && dst_taps > 1)
+        ? (float)(src_taps - 1) / (float)(dst_taps - 1) : 0.0f;
     for (int d = 0; d < count; ++d) {
         // 方向与 IR 都从 staging 换入 active；audio 线程只读 active。
         h->hrtf_dir_az[d] = h->hrtf_stage_az[d];
         h->hrtf_dir_el[d] = h->hrtf_stage_el[d];
         for (int t = 0; t < dst_taps; ++t) {
             h->hrtf_l[d][t] =
-                linear_tap(h->hrtf_stage_l[d], src_taps, dst_taps, t);
+                linear_tap(h->hrtf_stage_l[d], src_taps, dst_taps, t, tap_step);
             h->hrtf_r[d][t] =
-                linear_tap(h->hrtf_stage_r[d], src_taps, dst_taps, t);
+                linear_tap(h->hrtf_stage_r[d], src_taps, dst_taps, t, tap_step);
         }
         for (int t = dst_taps; t < auradsp_handle_s::kHrtfMaxTaps; ++t) {
             h->hrtf_l[d][t] = 0.0f;

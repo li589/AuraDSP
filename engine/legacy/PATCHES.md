@@ -2543,3 +2543,12 @@ legacy Enable/SetParam/SetGain 双提交、RT 立体声读工作集/MC 读设备
 控制入口 drain（纯 process 宿主永不收敛的旧窗口关闭）。同率短路单
 提交+设备集别名工作集（PickSlot 双集扫描保护别名槽退休守卫）。
 内存 +8 槽 ≈ +9.5-12MB/引擎（owner 知情接受）；宏置 0 回滚单表。
+
+## P-124 空间音效 RT 预算尖峰收敛（2026-12-24，RV18-ENG-17）
+
+**位置**：`dsp/spatial/spatial_hrtf_import.cpp`（linear_tap 步长预计算）、
+`dsp/spatial/spatial_late.cpp`（reset 只清有效延迟长度）、
+`dsp/dsp_spatial.cpp`（rollTilt/airA/airG/全通长度/HRIR taps 块首外提；
+HRIR 卷积拆不回绕+回绕两段去逐 tap while）。非 legacy 条目，按门禁
+G2 仍在本册登记编号。行为逐值不变（求和顺序与系数同式），仅去 RT
+热路径重复除法/超越函数与回绕分支。
