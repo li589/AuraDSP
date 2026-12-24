@@ -228,12 +228,15 @@ int main() {
     check(differential(2, 6), "D stereo output bit-identical with/without foreign 6ch pending");
     check(differential(4, 2), "D quad output bit-identical with/without foreign 2ch pending");
 
-    /* W6：4 声道（不设增益，理由见 differential）。矩阵模式会改动全部 4 个
-     * 声道槽；若引擎仍按 2 声道处理，后半段逐位保持输入。用新实例：e 上
-     * W2 设过的增益是包装层自己的状态，close/open 不会清掉。 */
+    /* W6：4 声道全宽处理。L-9 真多声道粘滞路由会把四声道全 0.25 判为真
+     * 多声道并走离散链，默认链直通；这里用引擎 input.gain +6dB 让离散链
+     * 改写全部 4 个声道槽，若引擎仍按 2 声道处理，后半段逐位保持输入。
+     * 用新实例：e 上 W2 设过的增益是包装层自己的状态，close/open 不会清掉。 */
     AuradspEngine q;
     check(q.open(48000, 4, kN), "W6 open(4ch) ok");
     check(q.mPinned.channels == 4, "W6 pinned to 4ch");
+    const float inputGainDb = 6.0f;
+    check(q.setNamedParam("input.gain", &inputGainDb, 4), "W6 input.gain +6dB set");
     buf = make_buffer(kN * 4, kN * 8);
     q.process(buf.data(), buf.data(), kN, 4);
     check(changed_count(buf, kN * 4) == kN * 4, "W6 quad processed at full width");
