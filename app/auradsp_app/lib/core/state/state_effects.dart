@@ -1598,7 +1598,13 @@ extension StateEffects on AppModel {
   }
 
   void setBassCutoff(double f) {
-    bassCutoff = f;
+    bassCutoff = f.clamp(30.0, 300.0);
+    // F-19：subfreq 必须 < cutoff（引擎在 sub>=fc 时静默取 fc*0.5）；
+    // 降 cutoff 时联动把 subFloor 压到 cutoff-1，UI/回读与 DSP 一致。
+    if (bassSubFloor >= bassCutoff) {
+      bassSubFloor = (bassCutoff - 1.0).clamp(10.0, 40.0);
+      setFloat(ParamId.bassSubFreq, bassSubFloor);
+    }
     // v3.1：cutoff 改驱心理声学 LP，不再写 shelf.freq。
     setFloat(ParamId.bassCutoffF, bassCutoff);
     _notifyUi();
@@ -1618,7 +1624,9 @@ extension StateEffects on AppModel {
 
   void setBassSubFloor(double s) {
     // 引擎表 10..40Hz；旧实现无 clamp，超界值引擎拒收 + 回读回弹。
-    bassSubFloor = s.clamp(10.0, 40.0);
+    // F-19：subfreq 必须 < cutoff（引擎 sub>=fc 时静默取 fc*0.5）。
+    final maxSub = (bassCutoff - 1.0).clamp(10.0, 40.0);
+    bassSubFloor = s.clamp(10.0, maxSub);
     setFloat(ParamId.bassSubFreq, bassSubFloor);
     _notifyUi();
   }

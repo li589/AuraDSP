@@ -69,7 +69,9 @@ class _InputCard extends StatelessWidget {
           ValueListenableBuilder<int>(
             valueListenable: model.vizChannelCount,
             builder: (context, vizCh, _) {
-              var chCount = vizCh > 0 ? vizCh : model.effectiveChannelCount;
+              // F-17：声道口径与 bass_shaping 同源 effectiveChannelCount；
+              // vizChannelCount 仅作重建触发（流宽变化时刷新显示）。
+              var chCount = model.effectiveChannelCount;
               if (chCount <= 0) chCount = 2;
               if (chCount > 8) chCount = 8;
               if (chCount % 2 != 0) chCount += 1;
@@ -307,10 +309,10 @@ class _GainKnobPainter extends CustomPainter {
       oldDelegate.gain != gain || oldDelegate.palette != palette;
 }
 
-/// 输入门控显示用声道数：2/4/6/8（按需显示，不额外补零）。
+/// 输入级显示用声道数：2/4/6/8（按需显示，不额外补零）。
+/// F-17：与 bass_shaping 同口径，唯一真相 effectiveChannelCount。
 int _meterChannelCount(AppModel model) {
-  var ch = model.vizChannelCount.value;
-  if (ch <= 0) ch = model.effectiveChannelCount;
+  var ch = model.effectiveChannelCount;
   if (ch > 8) ch = 8;
   if (ch % 2 != 0) ch += 1;
   if (ch < 2) ch = 2;
@@ -817,10 +819,15 @@ class _InputBalanceAdvanced extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: model.vizChannelCount,
       builder: (context, vizCh, _) {
-        var chCount = vizCh > 0 ? vizCh : model.effectiveChannelCount;
+        // F-17：声道口径与 bass_shaping 同源 effectiveChannelCount；
+        // vizChannelCount 仅作重建触发。
+        var chCount = model.effectiveChannelCount;
         if (chCount <= 0) chCount = 2;
         if (chCount > 8) chCount = 8;
         if (chCount % 2 != 0) chCount += 1;
+        // F-07：系统全局模式（DP）只映射总输入增益，逐声道平衡无对应
+        // 能力——整组 8 条置灰并给出原因，不再“看得见、听不到”。
+        final blocked = model.systemFxMode;
 
         final channels = ChannelRoutingSelector.channelsFor(
             chCount,
@@ -846,6 +853,15 @@ class _InputBalanceAdvanced extends StatelessWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (blocked) ...[
+              Text(
+                l.inputSystemFxBalanceHint,
+                key: const ValueKey('inputSystemFxBalanceHint'),
+                style: captionOf(palette, color: palette.textDim)
+                    .copyWith(fontSize: 11.5),
+              ),
+              const SizedBox(height: AuraSpace.sm),
+            ],
             // 统一「重置全部」已移除（用户裁定 2026-12-04）：每个声道
             // 行内自带重置按钮，顶部再放一颗既重复又占高度。
             for (var i = 0; i < channels.length; i++) ...[
@@ -856,6 +872,7 @@ class _InputBalanceAdvanced extends StatelessWidget {
                     : channelTitle(channels[i].code, l),
                 value: getChBalance(i),
                 masterGainDb: model.getParam(ParamRegistry.inputGain),
+                enabled: !blocked,
                 onChanged: (v) => setChBalance(i, v),
                 onReset: () => setChBalance(i, 1.0),
                 palette: palette,
@@ -873,6 +890,7 @@ class _ChannelBalanceBar extends StatelessWidget {
   final String label;
   final double value; // 0.0 ~ 2.0 (0% ~ 200%)
   final double masterGainDb;
+  final bool enabled;
   final ValueChanged<double> onChanged;
   final VoidCallback onReset;
   final AuraPalette palette;
@@ -882,6 +900,7 @@ class _ChannelBalanceBar extends StatelessWidget {
     required this.label,
     required this.value,
     required this.masterGainDb,
+    this.enabled = true,
     required this.onChanged,
     required this.onReset,
     required this.palette,
@@ -980,14 +999,16 @@ class _ChannelBalanceBar extends StatelessWidget {
                     button: true,
                     label: l.inputResetHint,
                     child: InkWell(
-                      onTap: onReset,
+                      onTap: enabled ? onReset : null,
                       borderRadius: BorderRadius.circular(AuraRadius.xs),
                       child: _fxHitBox(
                         context,
                         Icon(
                           Icons.refresh_rounded,
                           size: 13,
-                          color: p.accent,
+                          color: enabled
+                              ? p.accent
+                              : p.accent.withValues(alpha: 0.35),
                         ),
                         base: 17,
                       ),
@@ -1013,10 +1034,12 @@ class _ChannelBalanceBar extends StatelessWidget {
               min: 0.0,
               max: 2.0,
               divisions: 200,
-              onChanged: (v) {
-                final snapped = (v * 100).round() / 100.0;
-                onChanged(snapped);
-              },
+              onChanged: enabled
+                  ? (v) {
+                      final snapped = (v * 100).round() / 100.0;
+                      onChanged(snapped);
+                    }
+                  : null,
             ),
           ),
         ],

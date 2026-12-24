@@ -205,13 +205,20 @@ void AuraAsioDriver::FinishEngineSetup() {
     // ASIO-2：先在锁内取快照副本，再无锁使用（control 线程
     // 并发写 m_pendingParamString，裸读 std::string 是数据竞态）。
     std::string paramsSnapshot;
+    uint32_t strMaskSnapshot = 0;
+    std::string strSnapshot[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT];
     {
         std::lock_guard<std::mutex> lock(m_paramStringMutex);
         paramsSnapshot = m_pendingParamString;
+        strMaskSnapshot = m_pendingStrMask;
+        for (uint32_t s = 0; s < ASIO_DRIVER_PARAMS_STR_SLOT_COUNT; ++s) {
+            strSnapshot[s] = m_pendingStrings[s];
+        }
     }
     if (!paramsSnapshot.empty()) {
         m_engineLoader.ApplyParamsString(m_engine, paramsSnapshot.c_str());
     }
+    m_engineLoader.ApplyStringSlots(m_engine, strMaskSnapshot, strSnapshot);
     // [修复 2026-12-11 ASIO BR/BL] 引擎宽度必须以驱动档位 m_channels 为权威
     // （=泵采集/分发用的 ch）。参数串 channels.count 若与 m_channels 分叉（如
     // 运行的 App 当前 UI 档位与 DAW 协商档位不一致），旧实现会让引擎宽度跟随
@@ -235,13 +242,15 @@ bool AuraAsioDriver::RequestEngineGeometry(int32_t channels, int32_t mode) {
         (mode != 0 && mode != 1))
         return false;
     aurahost::GeometrySnapshot current{};
-    if (m_requestedGeometry.Load(&current) &&
-        current.channels == channels && current.mode == mode)
-        return true;
+    const bool haveCurrent = m_requestedGeometry.Load(&current);
     uint64_t generation = 0;
     if (m_engineLoader.RequestGeometry(m_engine, channels, mode, &generation) !=
-        AURADSP_OK)
+            AURADSP_OK ||
+        generation == 0)
         return false;
+    if (haveCurrent && current.generation == generation &&
+        current.channels == channels && current.mode == mode)
+        return true;
     return m_requestedGeometry.Publish({generation, channels, mode});
 }
 
@@ -706,6 +715,23 @@ void AuraAsioDriver::PullParamsFromBlock() {
     const char* payload = reinterpret_cast<const char*>(m_params) +
                           ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET;
     std::string snapshot(payload, payload + bytes);
+    // v3（ENG-14）：字符串槽与载荷同处 seqlock 保护下。有效位图/长度
+    // 只作边界提示，实际文本以槽内 NUL 为准（最多 cap-1 字节）。
+    const uint32_t strMask =
+        m_params->reserved1[ASIO_DRIVER_PARAMS_STR_MASK_SLOT];
+    std::string strSnapshot[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT];
+    const char* blockBase = reinterpret_cast<const char*>(m_params);
+    for (uint32_t s = 0; s < ASIO_DRIVER_PARAMS_STR_SLOT_COUNT; ++s) {
+        if (!(strMask & (1u << s))) continue;
+        const uint32_t cap = kAsioStrSlotCaps[s];
+        uint32_t len = m_params->reserved1[
+            ASIO_DRIVER_PARAMS_STR_LEN_SLOT_BASE + s];
+        if (len >= cap) len = cap - 1u;
+        const char* slot = blockBase + kAsioStrSlotOffsets[s];
+        uint32_t actual = 0;
+        while (actual < len && slot[actual] != '\0') ++actual;
+        strSnapshot[s].assign(slot, actual);
+    }
     const long bypass = m_params->bypass;
     const long mute = m_params->mute;
     if (m_params->writeSeq != s1) return;  // 拷贝期间写者又写一轮，下块重试
@@ -713,6 +739,10 @@ void AuraAsioDriver::PullParamsFromBlock() {
     {
         std::lock_guard<std::mutex> lock(m_paramStringMutex);
         m_pendingParamString = snapshot;
+        m_pendingStrMask = strMask;
+        for (uint32_t s = 0; s < ASIO_DRIVER_PARAMS_STR_SLOT_COUNT; ++s) {
+            m_pendingStrings[s] = strSnapshot[s];
+        }
     }
     // [修复 2026-12-11 ASIO BR/BL] 引擎宽度恒按驱动档位 m_channels，不被参数串
     // channels.count 分叉覆盖。旧实现取参数串 count，运行中的 App 若写与 DAW
@@ -735,8 +765,11 @@ void AuraAsioDriver::PullParamsFromBlock() {
     }
     m_paramsMuted.store(mute != 0, std::memory_order_release);
     m_bypass.store(bypass != 0, std::memory_order_relaxed);
-    if (m_engine && !snapshot.empty()) {
-        m_engineLoader.ApplyParamsString(m_engine, snapshot.c_str());
+    if (m_engine) {
+        if (!snapshot.empty()) {
+            m_engineLoader.ApplyParamsString(m_engine, snapshot.c_str());
+        }
+        m_engineLoader.ApplyStringSlots(m_engine, strMask, strSnapshot);
     }
     if (!RequestEngineGeometry(requestedChannels, requestedMode)) {
         m_geometryRetry = true;

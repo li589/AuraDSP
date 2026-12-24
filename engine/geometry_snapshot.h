@@ -11,17 +11,22 @@ struct GeometrySnapshot {
     uint64_t generation = 0;
     int32_t channels = 0;
     int32_t mode = 0;
+    int32_t layout = 0;
+    int32_t output = 0;
 };
 
-/* 完整几何快照协议。generation=0 是发布中哨兵；payload 与两次代号读取
- * 全部 seq_cst，避免 relaxed payload 在代号校验前后重排。写入方必须 begin →
- * 写 payload → finish，且 generation 不允许回绕，因而双读之间不存在 ABA。
+/* 完整几何快照协议（channels/mode/layout/output 同代发布）。
+ * generation=0 是发布中哨兵；payload 与两次代号读取全部 seq_cst，避免
+ * relaxed payload 在代号校验前后重排。写入方必须 begin → 写 payload →
+ * finish，且 generation 不允许回绕，因而双读之间不存在 ABA。
  * RT 不重试、不循环等待；冲突块失败关闭并保留旧 active。 */
 template <typename AfterGeneration>
 inline bool load_geometry_snapshot(
     const std::atomic<uint64_t>& generation,
     const std::atomic<int32_t>& channels,
     const std::atomic<int32_t>& mode,
+    const std::atomic<int32_t>& layout,
+    const std::atomic<int32_t>& output,
     GeometrySnapshot* out,
     AfterGeneration&& after_generation) {
     const uint64_t observed =
@@ -32,12 +37,18 @@ inline bool load_geometry_snapshot(
         channels.load(std::memory_order_seq_cst);
     const int32_t observed_mode =
         mode.load(std::memory_order_seq_cst);
+    const int32_t observed_layout =
+        layout.load(std::memory_order_seq_cst);
+    const int32_t observed_output =
+        output.load(std::memory_order_seq_cst);
     if (generation.load(std::memory_order_seq_cst) != observed) {
         return false;
     }
     out->generation = observed;
     out->channels = observed_channels;
     out->mode = observed_mode;
+    out->layout = observed_layout;
+    out->output = observed_output;
     return true;
 }
 
@@ -45,9 +56,11 @@ inline bool load_geometry_snapshot(
     const std::atomic<uint64_t>& generation,
     const std::atomic<int32_t>& channels,
     const std::atomic<int32_t>& mode,
+    const std::atomic<int32_t>& layout,
+    const std::atomic<int32_t>& output,
     GeometrySnapshot* out) {
     return load_geometry_snapshot(
-        generation, channels, mode, out, [] {});
+        generation, channels, mode, layout, output, out, [] {});
 }
 
 template <typename AfterGeneration>
@@ -55,10 +68,13 @@ inline bool load_pending_geometry_snapshot(
     const std::atomic<uint64_t>& pending_generation,
     const std::atomic<int32_t>& pending_channels,
     const std::atomic<int32_t>& pending_mode,
+    const std::atomic<int32_t>& pending_layout,
+    const std::atomic<int32_t>& pending_output,
     GeometrySnapshot* out,
     AfterGeneration&& after_generation) {
     return load_geometry_snapshot(
-        pending_generation, pending_channels, pending_mode, out,
+        pending_generation, pending_channels, pending_mode, pending_layout,
+        pending_output, out,
         std::forward<AfterGeneration>(after_generation));
 }
 
@@ -66,9 +82,12 @@ inline bool load_pending_geometry_snapshot(
     const std::atomic<uint64_t>& pending_generation,
     const std::atomic<int32_t>& pending_channels,
     const std::atomic<int32_t>& pending_mode,
+    const std::atomic<int32_t>& pending_layout,
+    const std::atomic<int32_t>& pending_output,
     GeometrySnapshot* out) {
     return load_geometry_snapshot(
-        pending_generation, pending_channels, pending_mode, out);
+        pending_generation, pending_channels, pending_mode, pending_layout,
+        pending_output, out);
 }
 
 template <typename AfterGeneration>
@@ -76,10 +95,13 @@ inline bool load_active_geometry_snapshot(
     const std::atomic<uint64_t>& active_generation,
     const std::atomic<int32_t>& active_channels,
     const std::atomic<int32_t>& active_mode,
+    const std::atomic<int32_t>& active_layout,
+    const std::atomic<int32_t>& active_output,
     GeometrySnapshot* out,
     AfterGeneration&& after_generation) {
     return load_geometry_snapshot(
-        active_generation, active_channels, active_mode, out,
+        active_generation, active_channels, active_mode, active_layout,
+        active_output, out,
         std::forward<AfterGeneration>(after_generation));
 }
 
@@ -87,9 +109,12 @@ inline bool load_active_geometry_snapshot(
     const std::atomic<uint64_t>& active_generation,
     const std::atomic<int32_t>& active_channels,
     const std::atomic<int32_t>& active_mode,
+    const std::atomic<int32_t>& active_layout,
+    const std::atomic<int32_t>& active_output,
     GeometrySnapshot* out) {
     return load_geometry_snapshot(
-        active_generation, active_channels, active_mode, out);
+        active_generation, active_channels, active_mode, active_layout,
+        active_output, out);
 }
 
 inline void begin_geometry_publication(std::atomic<uint64_t>& generation) {
@@ -141,12 +166,18 @@ inline void publish_geometry_snapshot(
     std::atomic<uint64_t>& generation,
     std::atomic<int32_t>& channels,
     std::atomic<int32_t>& mode,
+    std::atomic<int32_t>& layout,
+    std::atomic<int32_t>& output,
     uint64_t next,
     int32_t next_channels,
-    int32_t next_mode) {
+    int32_t next_mode,
+    int32_t next_layout,
+    int32_t next_output) {
     begin_geometry_publication(generation);
     channels.store(next_channels, std::memory_order_seq_cst);
     mode.store(next_mode, std::memory_order_seq_cst);
+    layout.store(next_layout, std::memory_order_seq_cst);
+    output.store(next_output, std::memory_order_seq_cst);
     finish_geometry_publication(generation, next);
 }
 
@@ -154,11 +185,17 @@ inline void publish_active_geometry_snapshot(
     std::atomic<uint64_t>& active_generation,
     std::atomic<int32_t>& active_channels,
     std::atomic<int32_t>& active_mode,
+    std::atomic<int32_t>& active_layout,
+    std::atomic<int32_t>& active_output,
     uint64_t next,
     int32_t next_channels,
-    int32_t next_mode) {
+    int32_t next_mode,
+    int32_t next_layout,
+    int32_t next_output) {
     publish_geometry_snapshot(active_generation, active_channels, active_mode,
-                              next, next_channels, next_mode);
+                              active_layout, active_output, next,
+                              next_channels, next_mode, next_layout,
+                              next_output);
 }
 
 }  // namespace auradsp_detail

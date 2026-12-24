@@ -6,6 +6,10 @@
   3. LP@200Hz：2kHz 衰减 >10dB，50Hz 通过（±3%）。
   4. BP@1kHz Q=1：1kHz 通过（-3dB 内），100Hz/10kHz 衰减明显。
   5. set/get 回读对称。
+  6. 多采样率（F-08/F-15）：44.1k / 96k / 32k 的 HP/LP 响应；32k 下
+     20kHz 请求按 0.49·fs 钳制（10kHz 通过、15.5kHz 衰减）。
+  7. 掩码契约（F-05/F-15）：离散 MC 按 filter.channels 逐声道（0x01 只处理 FL）；
+     立体声/矩阵路径忽略掩码（既有口径，UI 有提示）。
 """
 import ctypes
 import math
@@ -147,6 +151,146 @@ check('BP kills 100Hz', r100 < expect * 0.5, 'rms=%.5f' % r100)
 check('BP kills 10kHz', r10k < expect * 0.5, 'rms=%.5f' % r10k)
 
 dll.auradsp_destroy(h)
+
+
+# 5. 多采样率（F-08/F-15）：44.1k / 96k / 32k
+def run_rate(rate):
+    hh = dll.auradsp_create(rate, BLOCK)
+    assert hh, 'create failed at %s' % rate
+
+    def si(pid, v):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(i32(v)), 4)
+
+    def sf(pid, v):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(f32(v)), 4)
+
+    def sine(freq, amp=0.3, blocks=24):
+        n0 = 0
+        rms = 0.0
+        for b in range(blocks):
+            buf = (ctypes.c_float * (BLOCK * 2))()
+            for i in range(BLOCK):
+                s = amp * math.sin(2 * math.pi * freq * (n0 + i) / rate)
+                buf[i * 2] = s
+                buf[i * 2 + 1] = s
+            out = (ctypes.c_float * (BLOCK * 2))()
+            dll.auradsp_process(hh, buf, out, BLOCK)
+            n0 += BLOCK
+            if b >= blocks - 4:
+                acc = sum(out[i * 2] ** 2 for i in range(BLOCK)) / BLOCK
+                rms += math.sqrt(acc)
+        return rms / 4.0
+
+    tag = '%dk' % (rate // 1000)
+    si('filter.enable', 1)
+    si('filter.type', 0)
+    sf('filter.freq', 80.0)
+    sf('filter.q', 0.707)
+    r30 = sine(30.0)
+    r1k = sine(1000.0)
+    check('HP@80 %s: 30Hz killed (>-10dB)' % tag, r30 < expect * 0.32, 'rms=%.5f' % r30)
+    check('HP@80 %s: 1kHz passes (+-3%%)' % tag, abs(r1k - expect) / expect < 0.03, 'rms=%.5f' % r1k)
+    si('filter.type', 1)
+    sf('filter.freq', 200.0)
+    r2k = sine(2000.0)
+    r50 = sine(50.0)
+    check('LP@200 %s: 2kHz killed (>-10dB)' % tag, r2k < expect * 0.32, 'rms=%.5f' % r2k)
+    check('LP@200 %s: 50Hz passes (+-3%%)' % tag, abs(r50 - expect) / expect < 0.03, 'rms=%.5f' % r50)
+    if rate == 32000.0:
+        si('filter.type', 1)
+        sf('filter.freq', 20000.0)
+        r10k = sine(10000.0)
+        r155 = sine(15500.0)
+        check('32k: 20kHz request clamped to 0.49fs (LP 10kHz passes)',
+              abs(r10k - expect) / expect < 0.05, 'rms=%.5f' % r10k)
+        check('32k: 20kHz request clamped to 0.49fs (LP 15.5kHz attenuated)',
+              r155 < expect * 0.85, 'rms=%.5f' % r155)
+    dll.auradsp_destroy(hh)
+
+
+for _rate in (44100.0, 96000.0, 32000.0):
+    run_rate(_rate)
+
+
+# 6. 掩码契约（F-05/F-15）
+def run_mc_filter(mask):
+    hh = dll.auradsp_create(SR, BLOCK)
+    assert hh, 'create failed'
+
+    def si(pid, v):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(i32(v)), 4)
+
+    def sf(pid, v):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(f32(v)), 4)
+
+    si('channels.count', 6)
+    si('channels.mode', 1)
+    si('filter.enable', 1)
+    si('filter.type', 0)
+    sf('filter.freq', 80.0)
+    sf('filter.q', 0.707)
+    si('filter.channels', mask)
+    n0 = 0
+    acc = [0.0] * 6
+    for b in range(24):
+        buf = (ctypes.c_float * (BLOCK * 6))()
+        out = (ctypes.c_float * (BLOCK * 6))()
+        for i in range(BLOCK):
+            # FL=30Hz（HP@80 衰减），FR=1kHz（测量窗 2048 样本≈42.67 周期，RMS 稳定）
+            buf[i * 6 + 0] = 0.3 * math.sin(2 * math.pi * 30.0 * (n0 + i) / SR)
+            buf[i * 6 + 1] = 0.3 * math.sin(2 * math.pi * 1000.0 * (n0 + i) / SR)
+            for c in range(2, 6):
+                buf[i * 6 + c] = 0.0
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        n0 += BLOCK
+        if b >= 20:
+            for c in range(6):
+                acc[c] += math.sqrt(
+                    sum(out[i * 6 + c] ** 2 for i in range(BLOCK)) / BLOCK)
+    dll.auradsp_destroy(hh)
+    return [a / 4.0 for a in acc]
+
+
+mc_fl = run_mc_filter(0x01)
+check('MC filter mask 0x01: FL killed, FR passes',
+      mc_fl[0] < expect * 0.32 and abs(mc_fl[1] - expect) / expect < 0.03,
+      'FL=%.5f FR=%.5f' % (mc_fl[0], mc_fl[1]))
+
+# 立体声路径忽略掩码（F-05 既有口径，UI 有提示；此处钉住现状防无意变更）
+hs = dll.auradsp_create(SR, BLOCK)
+assert hs, 'create failed'
+
+
+def s_set_i(pid, v):
+    return dll.auradsp_set_param(hs, pid.encode(), ctypes.byref(i32(v)), 4)
+
+
+def s_set_f(pid, v):
+    return dll.auradsp_set_param(hs, pid.encode(), ctypes.byref(f32(v)), 4)
+
+
+s_set_i('filter.enable', 1)
+s_set_i('filter.type', 0)
+s_set_f('filter.freq', 80.0)
+s_set_f('filter.q', 0.707)
+s_set_i('filter.channels', 0)
+n0 = 0
+rms = 0.0
+for b in range(24):
+    buf = (ctypes.c_float * (BLOCK * 2))()
+    out = (ctypes.c_float * (BLOCK * 2))()
+    for i in range(BLOCK):
+        s = 0.3 * math.sin(2 * math.pi * 30.0 * (n0 + i) / SR)
+        buf[i * 2] = s
+        buf[i * 2 + 1] = s
+    dll.auradsp_process(hs, buf, out, BLOCK)
+    n0 += BLOCK
+    if b >= 20:
+        rms += math.sqrt(sum(out[i * 2] ** 2 for i in range(BLOCK)) / BLOCK)
+rms /= 4.0
+check('stereo path ignores filter.channels mask (documented F-05 contract)',
+      rms < expect * 0.32, 'rms=%.5f' % rms)
+dll.auradsp_destroy(hs)
 
 print()
 if FAIL:

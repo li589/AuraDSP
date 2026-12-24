@@ -107,6 +107,8 @@ class _BassAdvanced extends StatelessWidget {
             param: ParamRegistry.bassSubFloor,
             model: m,
             customLabel: l.bassSubFloor,
+            // F-19：subfreq < cutoff（引擎 sub>=fc 时静默取 fc*0.5）。
+            customMax: math.min(40.0, math.max(10.0, m.bassCutoff - 1.0)),
           ),
           const SizedBox(height: AuraSpace.md),
           OutputGainFrame(

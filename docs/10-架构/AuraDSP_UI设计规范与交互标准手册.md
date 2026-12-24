@@ -179,7 +179,7 @@ Row(
 ### 6.3 全 21 节点输出电平表实现与槽位规范 (ABI v2)
 - **全 21 节点全量覆盖**（节点电平占槽位 0..21，共 22 槽；GR 另占 24..29）：
   - **Legacy 12 级链（槽位 0..11）**：`tube`(0), `comp`(1), `bass`(2), `eq`(3), `arbmag`(4), `convolver`(5), `ddc`(6), `liveprog`(7), `crossfeed`(8), `stereo`(9), `reverb`(10), `output`(11)；
-  - **Gate 输入门控（槽位 12..13）**：槽位 12 为输入前测点（`input_lvl_in`），槽位 13 为本级真实输出峰值（`input_lvl_out` / `gate`）；
+  - **输入级（槽位 12..13）**：槽位 12 为输入级 IN 电平（`input_lvl_in`），槽位 13 为输入级 OUT / 噪声门级输出电平（`input_lvl_out` / `gate`）；
   - **自研 8 节点（槽位 14..21）**：`dyneq`(14), `filter`(15), `bassmono`(16), `haas`(17), `exciter`(18), `loudness`(19), `spatial`(20), `deesser`(21)；
   - **GR 计量（槽位 24..29）**：limiter / comp / gate / dyneq low / mid / high；
   - **扩展预留（槽位 22..23、30..31）**：供后续三方插件插槽及多通道扩展使用（恒置 -120 dBFS）；

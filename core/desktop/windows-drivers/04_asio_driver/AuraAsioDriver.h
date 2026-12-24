@@ -150,6 +150,9 @@ private:
     std::atomic<bool> m_bypass{false};
     std::atomic<uint64_t> m_dspProcessedFrames{0};
     std::string m_pendingParamString;
+    // v3（ENG-14）：参数块字符串槽快照，与 m_pendingParamString 同锁。
+    uint32_t m_pendingStrMask = 0;
+    std::string m_pendingStrings[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT];
     // ASIO-2：m_pendingParamString 由 control 线程写、
     // FinishEngineSetup 在 DAW 线程读——std::string 跨线程
     // 必须加锁（两侧都是控制面线程，不进 RT 泵线程）。

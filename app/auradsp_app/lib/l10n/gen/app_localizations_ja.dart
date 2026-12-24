@@ -310,7 +310,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get gateHintHold =>
-      '信号が閉じしきい値を下回ってから全開を保つ時間（ms）。語間の無音やドラムの余韻の早期遮断を防ぎます。';
+      '信号が開きしきい値を下回ってから全開を保つ時間（ms）。ヒステリシス帯内でも開いたまま保持します。語間の無音やドラムの余韻の早期遮断を防ぎます。';
 
   @override
   String get gateHintAttack =>
@@ -1036,7 +1036,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get chainFlowDescInput => 'システム音声入力';
 
   @override
-  String get chainFlowDescInputGate => '入力物理ゲート';
+  String get chainFlowDescInputGate => '入力ステージ（全体ゲインとチャンネルバランス）';
 
   @override
   String get chainFlowDescOutputGate => '出力物理ゲート';
@@ -3185,13 +3185,17 @@ class AppLocalizationsJa extends AppLocalizations {
       'ハース効果サラウンド：片側チャンネルを0〜25ms遅延させ、両耳時間差により自然な立体サラウンド音場を生成します。';
 
   @override
-  String get inputGate => '入力ゲート';
+  String get inputGate => '入力ステージ';
 
   @override
   String get inputGain => '全体入力ゲイン';
 
   @override
   String get channelBalanceHint => '各チャンネルの独立音量制御。最終音量 = 全体入力ゲイン × 各チャンネルバランス。';
+
+  @override
+  String get inputSystemFxBalanceHint =>
+      'システム全体モードでは全体入力ゲインのみ同期します。チャンネル別バランスはシステム側に対応機能がないため無効です。';
 
   @override
   String get channelLeft => '左チャンネル (L)';

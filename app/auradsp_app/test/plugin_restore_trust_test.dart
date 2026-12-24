@@ -115,4 +115,53 @@ void main() {
     expect(loads, isNot(contains(evil.path)),
         reason: '扫描根外的会话插件路径不得自动加载');
   });
+
+  test('加载前重新解析并比较文件 ID：symlink 换目标/文件变更均拒绝', () async {
+    final root = Directory.systemTemp.createTempSync('auradsp_identity_root_');
+    final outside = Directory.systemTemp.createTempSync('auradsp_identity_out_');
+    addTearDown(() {
+      try {
+        root.deleteSync(recursive: true);
+      } catch (_) {}
+      try {
+        outside.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final manager = PluginManager(commandSender: (_) {});
+    addTearDown(manager.dispose);
+    manager.setScanDirs([root.path]);
+
+    final real = File('${root.path}/real.dll')..writeAsStringSync('x');
+    final other = File('${root.path}/other.dll')..writeAsStringSync('yy');
+    final evil = File('${outside.path}/evil.dll')..writeAsStringSync('zzz');
+    final link = Link('${root.path}/plugin.dll');
+    try {
+      link.createSync(real.path);
+    } on FileSystemException catch (e) {
+      markTestSkipped('symlink unavailable: $e');
+      return;
+    }
+
+    final identity = await manager.resolveTrustedPluginSource(link.path);
+    expect(identity, isNotNull);
+    expect(manager.verifyTrustedPluginSource(link.path, identity!), isTrue);
+
+    // 同根内换目标：仍可信，但文件 ID 不同 → 加载前比较拒绝。
+    link.deleteSync();
+    link.createSync(other.path);
+    expect(await manager.isTrustedPluginSource(link.path), isTrue);
+    expect(manager.verifyTrustedPluginSource(link.path, identity), isFalse);
+
+    // 换到根外：信任判定本身拒绝。
+    link.deleteSync();
+    link.createSync(evil.path);
+    expect(await manager.isTrustedPluginSource(link.path), isFalse);
+    expect(manager.verifyTrustedPluginSource(link.path, identity), isFalse);
+
+    // 普通文件内容/大小变化：文件 ID 变化。
+    final fileId = await manager.resolveTrustedPluginSource(real.path);
+    expect(fileId, isNotNull);
+    real.writeAsStringSync('changed-and-longer');
+    expect(manager.verifyTrustedPluginSource(real.path, fileId!), isFalse);
+  });
 }

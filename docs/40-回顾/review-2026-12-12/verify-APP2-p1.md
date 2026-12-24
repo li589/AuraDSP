@@ -1,3 +1,5 @@
+> **2026-12-24 注**：F-12 已把 input 卡改名「输入级 / Input Stage / 入力ステージ」；文中「输入门控」为当时旧称，原文保留。
+
 | APP2-01 | 确认 | 中 | 是 | M | 现有可钉 | DDC 无系数虚构曲线、convolver 无谱虚构轮廓与固定系数、loudness/crossfeed/tube 固定轮廓均在 compute 内且多级未计入，标题仍为「最终频响」、估算分级只看延迟（chain/chain_spectrum_analyzer.dart:1106、1131、1184、1430） |
 | APP2-02 | 确认 | 中 | 否 | M | 现有可钉 | build 内同步 ensure+compute、onHover setState 整卡、父级 ListenableBuilder 全页重建，无缓存（chain/chain_spectrum_analyzer.dart:1317、1600；chain_page.dart:110） |
 | APP2-03 | 确认 | 中 | 否 | S | 现有可钉 | VDC 缓存只按路径命中不含采样率，空结果因 isNotEmpty 条件每次重读文件（chain/chain_spectrum_analyzer.dart:888、893） |

@@ -207,7 +207,8 @@ def _restore_params_block():
     if buf is not None and publish is not None:
         original = globals().get('_params_original')
         if original is not None:
-            publish(original[0], original[1], original[2])
+            publish(original[0], original[1], original[2],
+                    raw_str=(original[3], original[4], original[5]))
         else:
             publish('bass.enable=0;bass.gain=0.0;post.gain=0.0;'
                     'channels.mode=0;channels.upmix_fill=0', 0)
@@ -388,7 +389,8 @@ try:
     # ---- 参数块（S4 生产控制面）：本冒烟扮演 App 写者 ----
     # 布局与 AsioDriverShared.h 的 AsioDriverParamsBlock 逐字对齐：
     # magic@0 version@4 seq@8 bypass@12 payloadBytes@16 mute@20，
-    # payload@64（NUL 结尾 UTF-8 参数串）。写序与 Dart 发布者一致：
+    # payload@64（NUL 结尾 UTF-8 参数串，cap 8127），v3 字符串槽从
+    # 8192 起（6 槽，见 AsioDriverShared.h）。写序与 Dart 发布者一致：
     # v2 奇偶 seqlock：seq 奇数开窗 -> 写载荷/字节数/bypass/mute ->
     # seq 偶数发布（驱动以稳定偶数 seq 变化为应用触发）。驱动只
     # Open 不 Create，本冒烟负责创建。
@@ -409,10 +411,14 @@ try:
     _kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
     _kernel32.CloseHandle.restype = ctypes.c_bool
     _PARAMS_MAGIC = 0x50444141  # 'AADP'
+    _STR_SLOT_IDS = ['eq.curve', 'arbmag.string', 'liveprog.code',
+                     'liveprogmc.code', 'convolver.ir.path', 'ddc.load']
+    _STR_SLOT_CAPS = [4096, 4096, 16384, 16384, 4096, 4096]
+    _STR_SLOT_OFFSETS = [8192, 12288, 16384, 32768, 49152, 53248]
     _params_buf = None
     _params_view = None
     _params_handle = None
-    _params_original = None  # (payload_bytes, bypass, mute) 运行前快照
+    _params_original = None  # (payload, bypass, mute, str_mask, str_lens, str_slots)
     _params_seq = [0]
     _params_err = [0]
 
@@ -420,31 +426,31 @@ try:
         global _params_buf, _params_view, _params_handle, _params_original
         if _params_buf is not None:
             return True
-        h = _kernel32.CreateFileMappingW(ctypes.c_void_p(-1), None, 0x04, 0, 8192,
+        h = _kernel32.CreateFileMappingW(ctypes.c_void_p(-1), None, 0x04, 0, 65536,
                                          'Local\\AuraDSP_AsioDriverParams')
         if not h:
             _params_err[0] = ctypes.get_last_error()
             return False
         already = ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
         view = _kernel32.MapViewOfFile(ctypes.c_void_p(h), 0x000F001F,
-                                       0, 0, 8192)
+                                       0, 0, 65536)
         if not view:
             _params_err[0] = ctypes.get_last_error()
             _kernel32.CloseHandle(ctypes.c_void_p(h))
             return False
         _params_handle = h
         _params_view = view
-        _params_buf = (ctypes.c_char * 8192).from_address(view)
+        _params_buf = (ctypes.c_char * 65536).from_address(view)
         if not already:
-            ctypes.memset(view, 0, 8192)
-            struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 2)
+            ctypes.memset(view, 0, 65536)
+            struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 3)
             _params_original = None
             return True
         # 撞上既有块：先验块头再写。magic/version 不符说明不是
         # 本协议的块（或版本已演进），拒绝劫持写入、判 FAIL，
         # 不得按旧号继续发布（TST1-15/47 相邻硬化）。
         magic, version = struct.unpack_from('<II', _params_buf, 0)
-        if magic != _PARAMS_MAGIC or version != 2:
+        if magic != _PARAMS_MAGIC or version != 3:
             _params_err[0] = -1
             _restore_params_block()
             return False
@@ -472,17 +478,22 @@ try:
         _params_seq[0] = seq
         bypass, payload_bytes, mute = struct.unpack_from(
             '<iIi', _params_buf, 12)
-        if not 0 <= payload_bytes <= 8192 - 65:
+        if not 0 <= payload_bytes <= 8127:
             _params_err[0] = -3
             _restore_params_block()
             return False
         payload = bytes(_params_buf[64:64 + payload_bytes])
-        _params_original = (payload, bypass, mute)
+        str_mask = struct.unpack_from('<I', _params_buf, 32)[0]
+        str_lens = [struct.unpack_from('<I', _params_buf, 36 + 4 * s)[0]
+                    for s in range(len(_STR_SLOT_IDS))]
+        str_slots = [bytes(_params_buf[off:off + cap])
+                     for off, cap in zip(_STR_SLOT_OFFSETS, _STR_SLOT_CAPS)]
+        _params_original = (payload, bypass, mute, str_mask, str_lens, str_slots)
         return True
 
-    def params_publish(payload, bypass, mute=0):
+    def params_publish(payload, bypass, mute=0, strings=None, raw_str=None):
         # v2 奇偶 seqlock（与生产 App 发布器同协议）：seq 先置奇（写入
-        # 窗）-> 写载荷/字节数/bypass/mute -> seq 置偶（稳定发布）。
+        # 窗）-> 写载荷/字节数/bypass/mute/字符串槽 -> seq 置偶（稳定发布）。
         # 旧 v1 写法（写毕 seq+1、块头 version=1）自参数块 v2 迁移起被
         # 驱动整体拒绝——2026-12-02 本冒烟按此修正，下方 DSP 段才真正
         # 行使参数通道（此前 bypass=1 的 PASS 是驱动默认值的假绿）。
@@ -491,8 +502,23 @@ try:
                 'params block unavailable err=%d' % _params_err[0])
         data = payload if isinstance(payload, bytes) \
             else payload.encode('utf-8')
-        if len(data) > 8192 - 65:
+        if len(data) > 8127:
             raise ValueError('params payload too long: %d' % len(data))
+        str_updates = {}
+        if strings is not None:
+            for s, sid in enumerate(_STR_SLOT_IDS):
+                if sid not in strings:
+                    continue
+                text = strings[sid]
+                raw = text.encode('utf-8') if isinstance(text, str) \
+                    else bytes(text)
+                cap = _STR_SLOT_CAPS[s]
+                if len(raw) > cap - 1:
+                    end = cap - 1
+                    while end > 0 and (raw[end] & 0xC0) == 0x80:
+                        end -= 1
+                    raw = raw[:end]
+                str_updates[s] = raw
 
         def _bump_seq():
             # 有符号 32 位回绕保持奇偶：seq 恒为偶数发布点 +1/-1。
@@ -505,6 +531,22 @@ try:
         struct.pack_into('<I', _params_buf, 16, len(data))
         struct.pack_into('<i', _params_buf, 12, bypass)
         struct.pack_into('<i', _params_buf, 20, mute)
+        if raw_str is not None:
+            mask, lens, slots = raw_str
+            for s, (off, cap) in enumerate(zip(_STR_SLOT_OFFSETS, _STR_SLOT_CAPS)):
+                struct.pack_into('<I', _params_buf, 36 + 4 * s, lens[s])
+                ctypes.memmove(ctypes.addressof(_params_buf) + off,
+                               slots[s], cap)
+            struct.pack_into('<I', _params_buf, 32, mask)
+        elif strings is not None:
+            mask = struct.unpack_from('<I', _params_buf, 32)[0]
+            for s, raw in str_updates.items():
+                off = _STR_SLOT_OFFSETS[s]
+                ctypes.memmove(ctypes.addressof(_params_buf) + off,
+                               raw + b'\x00', len(raw) + 1)
+                struct.pack_into('<I', _params_buf, 36 + 4 * s, len(raw))
+                mask |= (1 << s)
+            struct.pack_into('<I', _params_buf, 32, mask)
         _bump_seq()
 
     def _telemetry_read(offset, fmt):
@@ -770,6 +812,28 @@ try:
         # 十一轮「关效果测绝对值」失败的根因正是共享块段间互相踩。
         params_publish('bass.enable=0;bass.gain=0.0;post.gain=0.0', 0)
         time.sleep(0.15)
+
+        # 测试 D3（ENG-14，2026-12-24）：v3 字符串槽端到端。liveprog.code
+        # 含分号/换行，分隔载荷承载不了；写入块尾字符串槽后，DAW 进程内
+        # 引擎应编译并执行脚本（增益 0.5），输出峰值相对 0dB 基线减半。
+        LP_CODE = ('desc:asio_slot_gain\n'
+                   '@init\n'
+                   'gain = 0.5;\n'
+                   '@sample\n'
+                   'spl0 *= gain;\n'
+                   'spl1 *= gain;\n')
+        params_publish('liveprog.enable=1;post.gain=0.0', 0,
+                       strings={'liveprog.code': LP_CODE})
+        time.sleep(3.0)
+        copy_block(pAsio.value, blk, 'liveprog.code string slot')
+        pk_lp = peak_of(out_l)
+        ratio_lp = pk_lp / pk_0db if pk_0db != 0 else 0.0
+        check('v3 string slot liveprog.code reaches DAW-side engine (gain 0.5 -> ratio ~0.5 +-5%)',
+              abs(ratio_lp - 0.5) < 0.05,
+              f'peak={pk_lp:.4f}, ratio={ratio_lp:.4f}')
+        params_publish('liveprog.enable=0;post.gain=0.0', 0,
+                       strings={'liveprog.code': ''})
+        time.sleep(0.5)
 
 
     # 测试 E：DSP 累计处理帧数统计

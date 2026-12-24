@@ -100,13 +100,25 @@ dart_events = read(DART_EVENTS)
 # ---- 契约头 ----
 check("params block name", "AuraDSP_AsioDriverParams" in shared)
 check("params magic AADP", "0x50444141" in shared)
-check("params version 2 (parity seqlock)",
-      "ASIO_DRIVER_PARAMS_VERSION 2u" in shared)
-check("params bytes 8192", "ASIO_DRIVER_PARAMS_BYTES 8192u" in shared)
+check("params version 3 (parity seqlock + string slots)",
+      "ASIO_DRIVER_PARAMS_VERSION 3u" in shared)
+check("params bytes 65536", "ASIO_DRIVER_PARAMS_BYTES 65536u" in shared)
 check("payload offset 64", "ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET 64u" in shared)
+check("payload cap 8127", "ASIO_DRIVER_PARAMS_PAYLOAD_CAP 8127u" in shared)
+check("strings offset 8192", "ASIO_DRIVER_PARAMS_STRINGS_OFFSET 8192u" in shared)
+check("string slot count 6", "ASIO_DRIVER_PARAMS_STR_SLOT_COUNT 6u" in shared)
+check("string slot ids table",
+      all('"' + name + '"' in shared for name in (
+          "eq.curve", "arbmag.string", "liveprog.code", "liveprogmc.code",
+          "convolver.ir.path", "ddc.load")) and
+      "kAsioStrSlotIds" in shared and "kAsioStrSlotCaps" in shared and
+      "kAsioStrSlotOffsets" in shared)
 check("header writeSeq field", "volatile long writeSeq;" in shared)
 check("header channel request token slot",
       "reserved1[1]" in shared and "offset 28" in shared)
+check("header string mask/length slots",
+      "ASIO_DRIVER_PARAMS_STR_MASK_SLOT 2u" in shared and
+      "ASIO_DRIVER_PARAMS_STR_LEN_SLOT_BASE 3u" in shared)
 
 # ---- 驱动消费侧 ----
 check("driver opens params read-only",
@@ -120,6 +132,20 @@ check("driver version parity guard",
       "m_params->version != ASIO_DRIVER_PARAMS_VERSION" in driver)
 check("driver applies via ApplyParamsString",
       "ApplyParamsString(m_engine, snapshot" in driver)
+check("driver snapshots string slots under seqlock",
+      "ASIO_DRIVER_PARAMS_STR_MASK_SLOT" in driver and
+      "kAsioStrSlotOffsets" in driver and
+      "kAsioStrSlotCaps" in driver and
+      "m_pendingStrings" in driver and
+      "m_pendingStrMask" in driver)
+check("driver applies string slots after payload",
+      "ApplyStringSlots(m_engine, strMask, strSnapshot)" in driver and
+      "ApplyStringSlots(m_engine, strMaskSnapshot, strSnapshot)" in driver)
+check("loader applies string slots with NUL-terminated text",
+      "ApplyStringSlots" in loader and
+      "kAsioStrSlotIds" in loader and
+      "text.size() + 1" in loader and
+      "m_appliedStrings" in loader)
 # 字符串参数改走列表驱动通道（2026-12-11）：id 清单与引擎字符串承载集
 # 的一致性由 smoke_asio_string_params.py 独占断言（跨语言契约 + 反向
 # 自检）；此处只钉两个形状要点——按 NUL 结尾的文本下发、成功计数。
@@ -211,8 +237,16 @@ check("publisher writes request token inside odd/even seq",
       f"odd@{i_odd} token@{i_token} even@{i_even}")
 check("publisher carries channels.count (W6 width authority)",
       "if (id == 'channels.count') continue;" not in dart_asio)
-check("publisher carries graph.order only",
+check("publisher carries graph.order in payload",
       "strMirror?['graph.order']" in dart_asio)
+i_str = dart_asio.find("_u32![8] = strPack.mask;")
+check("publisher writes v3 string slots inside odd/even seq",
+      0 <= i_odd < i_str < i_even,
+      f"odd@{i_odd} strmask@{i_str} even@{i_even}")
+check("publisher carries v3 string slots",
+      "_packStringSlots()" in dart_asio and
+      "_asioStrSlotIds" in dart_asio and
+      "packAsioStringSlot" in dart_asio)
 check("publisher debounced", "noteChanged" in dart_asio)
 
 # ---- W6 流宽/引擎宽解耦 与 W7 端点热切换（2026-11-24）----

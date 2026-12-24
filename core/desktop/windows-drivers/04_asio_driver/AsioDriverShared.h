@@ -40,29 +40,57 @@
 #define ASIO_DRIVER_TELEMETRY_VERSION 4u
 #define ASIO_DRIVER_TELEMETRY_BYTES 4096u
 
-// ---- 参数块（S4；v2 起改奇偶 seqlock）：App 写、驱动读 ----
-// App（isolate 内的 AsioParamPublisher）是唯一写者：把参数镜像
-// 序列化为引擎 ApplyParamsString 同格式的 "id=value;..." 载荷。
-// v2 写协议与 APO 参数块一致（03_system_apo/ApoShared.h）：
-//   写者：writeSeq 置奇数（写入中）→ 写 payload/字节数/bypass/mute
-//         → writeSeq 置偶数（稳定）。
+// ---- 参数块（S4；v2 奇偶 seqlock；v3 字符串槽）：App 写、驱动读 ----
+// App（isolate 内的 AsioParamPublisher）是唯一写者：把数值参数镜像
+// 序列化为引擎 ApplyParamsString 同格式的 "id=value;..." 载荷，并把
+// 分隔格式承载不了的任意文本（脚本代码、EQ/arbmag 曲线、文件路径）
+// 写入块尾的定长字符串槽。v2 写协议与 APO 参数块一致（03_system_apo/
+// ApoShared.h）：
+//   写者：writeSeq 置奇数（写入中）→ 写 payload/字节数/bypass/mute/
+//         字符串槽与槽元数据 → writeSeq 置偶数（稳定）。
 //   读者：读前取一次 writeSeq，必须为偶数且未变；拷完全部字段后
 //         再取一次，两次相同才采信——写者中途改写必被识破。
 // v1 是"写毕才递增、读者前后复核"的单向序号：写者未进入写入态时
 // 读者已开始拷贝，载荷与 seq 可被读成半新半旧。v2 由版本全等校验
 // 隔离（旧 App 的 v1 块被驱动整体拒绝，安全降级为默认参数）。
+// v3（2026-12-24，ENG-14）：新增 6 个定长字符串槽，承载 eq.curve /
+// arbmag.string / liveprog.code / liveprogmc.code / convolver.ir.path /
+// ddc.load；payload 仍只放 graph.order / comp.bandpack / 数值参数。
+// 版本全等拒绝 v2 块，旧 App/驱动组合安全降级为默认参数。
 // bypass 独立成字段（不经参数串）。mute 同为独立字段（r61 验收
 // 修复）：App 在 ASIO 模式内关链路总闸时置 1，驱动泵整体静音——
-// 与 bypass 分工（bypass 是处理直通，mute 是无声）。字符串型参数
-// v1 只携带 graph.order，其余（脚本代码、文件路径类）不经本块——
-// 分隔格式承载不了任意文本，属已知约束（见方案附记）。
+// 与 bypass 分工（bypass 是处理直通，mute 是无声）。
 #define ASIO_DRIVER_PARAMS_NAME L"Local\\AuraDSP_AsioDriverParams"
 #define ASIO_DRIVER_PARAMS_MAGIC 0x50444141u  // 'AADP'
-#define ASIO_DRIVER_PARAMS_VERSION 2u
-#define ASIO_DRIVER_PARAMS_BYTES 8192u
+#define ASIO_DRIVER_PARAMS_VERSION 3u
+#define ASIO_DRIVER_PARAMS_BYTES 65536u
 #define ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET 64u
-#define ASIO_DRIVER_PARAMS_PAYLOAD_CAP \
-    (ASIO_DRIVER_PARAMS_BYTES - ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET - 1u)
+#define ASIO_DRIVER_PARAMS_PAYLOAD_CAP 8127u
+#define ASIO_DRIVER_PARAMS_STRINGS_OFFSET 8192u
+#define ASIO_DRIVER_PARAMS_STR_SLOT_COUNT 6u
+// reserved1[2] = 字符串槽有效位图；reserved1[3 + s] = 槽 s 有效字节数。
+#define ASIO_DRIVER_PARAMS_STR_MASK_SLOT 2u
+#define ASIO_DRIVER_PARAMS_STR_LEN_SLOT_BASE 3u
+
+// 字符串槽顺序/容量/块内偏移（与 Dart audio_isolate_asio.dart 三方一致，
+// smoke_asio_string_params.py 交叉断言）。容量含结尾 NUL；有效文本最长
+// cap-1 字节（UTF-8 边界截断）。convolver.ir.path / ddc.load 取引擎上限
+// 4096（APO 因块小取 1024）；liveprog.code / liveprogmc.code 取 16384
+// （与 APO liveprog.code 同档）；arbmag.string 取 4096（与 APO 同档）。
+inline constexpr const char* kAsioStrSlotIds[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
+    "eq.curve",
+    "arbmag.string",
+    "liveprog.code",
+    "liveprogmc.code",
+    "convolver.ir.path",
+    "ddc.load"
+};
+inline constexpr uint32_t kAsioStrSlotCaps[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
+    4096u, 4096u, 16384u, 16384u, 4096u, 4096u
+};
+inline constexpr uint32_t kAsioStrSlotOffsets[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
+    8192u, 12288u, 16384u, 32768u, 49152u, 53248u
+};
 
 struct AsioDriverParamsBlock {
     uint32_t magic;          // ASIO_DRIVER_PARAMS_MAGIC
@@ -77,17 +105,38 @@ struct AsioDriverParamsBlock {
     // reserved1[1]（offset 28，Dart u32[7]）为声道档位请求代号：
     // App 每次请求递增；驱动只在 init() 与注册表档位同一时点捕获，
     // 同实例 stop/start 不重捕，并经 telemetry v4 回显供 App 精确确认。
+    // reserved1[2]（offset 32，Dart u32[8]）为字符串槽有效位图；
+    // reserved1[3..8]（offset 36..56，Dart u32[9..14]）为各槽字节数。
     uint32_t reserved1[10];  // 凑 payload 偏移至 64
     // char payload[PAYLOAD_CAP + 1]：NUL 结尾的 UTF-8 参数串，
-    // 位于偏移 ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET。
+    // 位于偏移 ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET（64..8191）。
+    // 字符串槽从 ASIO_DRIVER_PARAMS_STRINGS_OFFSET（8192）起，
+    // 每槽 NUL 结尾，偏移/容量见 kAsioStrSlotOffsets/Caps。
 };
 
 static_assert(ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET == 64u,
               "params payload offset contract");
+static_assert(ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET +
+                  ASIO_DRIVER_PARAMS_PAYLOAD_CAP + 1u ==
+              ASIO_DRIVER_PARAMS_STRINGS_OFFSET,
+              "payload region must end at strings offset");
+static_assert(kAsioStrSlotOffsets[0] == ASIO_DRIVER_PARAMS_STRINGS_OFFSET,
+              "first string slot offset contract");
+static_assert(kAsioStrSlotOffsets[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT - 1] +
+                  kAsioStrSlotCaps[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT - 1] <=
+              ASIO_DRIVER_PARAMS_BYTES,
+              "string slots must fit params block");
 static_assert(offsetof(AsioDriverParamsBlock, reserved1) == 24u,
               "params endpoint/request token slot offset");
 static_assert(offsetof(AsioDriverParamsBlock, reserved1) + sizeof(uint32_t) == 28u,
               "params channel request token offset");
+static_assert(offsetof(AsioDriverParamsBlock, reserved1) + 2u * sizeof(uint32_t) == 32u,
+              "params string mask slot offset");
+static_assert(offsetof(AsioDriverParamsBlock, reserved1) +
+                  (ASIO_DRIVER_PARAMS_STR_LEN_SLOT_BASE +
+                   ASIO_DRIVER_PARAMS_STR_SLOT_COUNT - 1u) * sizeof(uint32_t) ==
+              56u,
+              "params string length slots end offset");
 
 struct AsioDriverTelemetryBlock {
     uint32_t magic;              // ASIO_DRIVER_TELEMETRY_MAGIC

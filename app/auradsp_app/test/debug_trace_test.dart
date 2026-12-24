@@ -119,6 +119,39 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
+  testWidgets('窄屏 HUD 不溢出，运行时开关立即挂载/卸下', (tester) async {
+    final t = DebugTrace.instance;
+    t.resetForTesting();
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DebugHudOverlay(child: const SizedBox.expand()),
+        ),
+      ),
+    );
+    expect(find.byType(DebugTraceHud), findsNothing);
+
+    t.enabled = true;
+    await tester.pump();
+    expect(find.byType(DebugTraceHud), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final size = tester.getSize(find.byType(DebugTraceHud));
+    expect(size.width, lessThanOrEqualTo(320 - 24));
+    final bottom = tester.getBottomLeft(find.byType(DebugTraceHud)).dy;
+    expect(bottom, lessThanOrEqualTo(640 - 76 + 0.1),
+        reason: '窄屏 HUD 应抬到底栏上方');
+
+    t.enabled = false;
+    await tester.pump();
+    expect(find.byType(DebugTraceHud), findsNothing);
+    t.resetForTesting();
+  });
+
   testWidgets('单通道：一次命中只出一条 control.hit，登记 id ≡ 命中 id', (tester) async {
     final key = GlobalKey();
     await tester.pumpWidget(

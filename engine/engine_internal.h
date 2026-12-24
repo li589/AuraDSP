@@ -248,7 +248,9 @@ struct Params {
     /* WP0 脚手架：channels.count 的自动/手动模式状态载体（0=自动/1=手动），
      * 不参与 DSP 计算，仅保证 UI 选择可回读。 */
     std::atomic<int32_t>  channels_count_mode{0};
-    std::atomic<int32_t>  channels_layout{0}; /* 0=legacy、1=5.1.2（8ch 6/7=顶置） */
+    /* 0=legacy；5.1.2 已移除，setter 拒绝非 0。pending/requested 值：
+     * 参数 getter 与控制侧准备路径读这里；RT 读 handle 的 active_layout。 */
+    std::atomic<int32_t>  channels_layout{0};
     /* Liveprog（EEL2 实时可编程 DSP；vendor 补丁 P-001 提供 slider1..8） */
     std::atomic<int32_t>  lp_enable{0};
     std::atomic<float>    lp_param[64];         /* slider1..64（C++20 值初始化 = 0） */
@@ -305,7 +307,9 @@ struct Params {
     std::atomic<int32_t>  spatial_binaural{0};     /* 1=6/8ch→2ch 双耳虚拟环绕 */
     /* 输出目标（2026-12-17 空间升级 BUG-S01）：0=auto(旧行为)、1=耳机、
      * 2=扬声器。扬声器目标下 binaural 请求被忽略，避免把物理 5.1/7.1
-     * 端点的其余声道置零；耳机目标才允许 ③ 多声道→双耳。 */
+     * 端点的其余声道置零；耳机目标才允许 ③ 多声道→双耳。
+     * pending/requested 值：参数 getter 与控制侧准备路径读这里；RT 读
+     * handle 的 active_output。 */
     std::atomic<int32_t>  spatial_output{0};
     std::atomic<int32_t>  spatial_fdn{0};          /* deprecated（WP1 移除）：旧会话写别名 */
     std::atomic<float>    spatial_late{0.25f};     /* deprecated（WP1 移除）：旧会话写别名 */
@@ -412,7 +416,7 @@ struct Params {
     std::atomic<float>    fv_dry{1.0f};         /* 0..1 */
     std::atomic<float>    fv_roomsize{1.2f};    /* 0.5..2.5（UI 为真，原 1.0；旧注释自相矛盾已删） */
     std::atomic<float>    fv_width{1.0f};       /* 0.2..2.0 wet 声 M/S 加宽 */
-    /* 输入门控（钉死在链路最前端；全通道总增益 + 8通道单控平衡比例） */
+    /* 输入级（钉死在链路最前端；全通道总增益 + 8通道单控平衡比例） */
     std::atomic<float>    input_gain{0.0f};     /* dB [-15,15] 默认 0.0 */
     std::atomic<float>    input_ch_gain[8];     /* 各声道单控比例 [0.0, 2.0]，默认 1.0 (100%) */
     /* 动态压限器（Compressor / FFTCompander） */
@@ -719,7 +723,7 @@ struct auradsp_handle_s {
     uint64_t viz_seq = 0;
     float  viz_lvl_l = -120.0f;       /* 最近块峰值 dBFS（viz_write 记录） */
     float  viz_lvl_r = -120.0f;
-    /* 输入门控实时本级电平（dBFS；RT 线程每块记录，emit_viz 填入 stage_levels 保留槽位） */
+    /* 输入级实时本级电平（dBFS；RT 线程每块记录，emit_viz 填入 stage_levels 保留槽位） */
     float  input_lvl_in_l = -120.0f;
     float  input_lvl_in_r = -120.0f;
     float  input_lvl_out_l = -120.0f;
@@ -761,7 +765,7 @@ struct auradsp_handle_s {
      * 必须与 last_block_ch 分开：矩阵模式下设备是 6/8 声道（last_block_ch=8，
      * channel_levels 经 mx_upmix 后全列有效），但 stage 链是立体声，若沿用
      * last_block_ch 门控就会读到上一次 MC 模式的陈旧 stage_peak_ch。
-     * 例外（第四十七轮 S5）：stage 12/13（链首输入门控入/出）不经本
+     * 例外（第四十七轮 S5）：stage 12/13（链首输入级入/出）不经本
      * 字段门控——其逐声道峰值在处理入口按原始输入全宽采集，emit_viz
      * 对这两级改用 last_block_ch 作有效宽。 */
     int    stage_ch_active = 2;
@@ -1069,6 +1073,10 @@ double spat_motion_phase = 0.0;   /* 3D 环绕相位（度） */
     std::atomic<uint64_t> active_generation{1};
     std::atomic<int32_t> active_channels{2};
     std::atomic<int32_t> active_mode{0};
+    /* layout/output 的 pending 值在 Params::channels_layout / spatial_output；
+     * active 值只在 RT 块边界随完整几何快照切换，RT 路径只读这里。 */
+    std::atomic<int32_t> active_layout{0};
+    std::atomic<int32_t> active_output{0};
     float* mx_scratch = nullptr;         /* max_block*kMxMaxChannels，留存各声道 */
     float* mx_stereo = nullptr;          /* max_block*2，下混后的立体声链输出 */
     /* [L-9 Phase 0 / review] 矩阵模式下真多声道源的流级粘滞判定：
@@ -1204,7 +1212,8 @@ bool mx_center_will_refill(auradsp_handle h, const float* keep, int frames, int 
 void front_state_reset_rt(auradsp_handle h);  /* RV18-ENG-09：process_impl 块首统一消费 */
 /* [upmix_follows]：本链输出随后会被 mx_upmix 上混（矩阵路径传
  * mx_center_will_refill 的结果），链尾限幅器据此把中置真峰算进检波。 */
-void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
+/* F-14：src 为就地处理的工作区（in-out，调用方传可写 scratch）。 */
+void process_stereo_chain(auradsp_handle h, float* src, float* dst,
                           int frames, bool skip_spatial = false,
                           bool upmix_follows = false);
 char* read_text_file(auradsp_handle h, const char* path, long max_bytes, auradsp_status* st);

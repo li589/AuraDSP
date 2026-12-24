@@ -24,9 +24,9 @@ extension StateEvents on AppModel {
   }
 
   /// viz 显示面全清零：频谱/输入谱/双声道电平/分级电平/GR 四表/
-  /// 输入门控四表/逐声道规范形一并回落。第二十三轮抽出统一实现
+  /// 输入级四表/逐声道规范形一并回落。第二十三轮抽出统一实现
   /// ——桥上升沿清零与数据源切换清零共用；旧实现三处上升沿口径
-  /// 不一（VAIO 漏清 GR、三处都漏清逐声道与输入门控表），本次
+  /// 不一（VAIO 漏清 GR、三处都漏清逐声道与输入级表），本次
   /// 一并补齐。电平地板与旧上升沿一致（-90），逐声道回「无帧」
   /// 态（count=0，UI 回退 L/R 两柱）。
   void _clearVizState() {
@@ -142,6 +142,7 @@ extension StateEvents on AppModel {
       case 'pluginSlotPresetLoaded': _onPluginEvent(raw); break;
       case 'outRecovering': _onBackendStatus(raw); break;
       case 'outRecovered': _onBackendStatus(raw); break;
+      case 'wasapiPerf': _onWasapiPerf(raw); break;
       case 'asioPayloadTruncated': _onBackendStatus(raw); break;
       default:
         // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
@@ -255,6 +256,15 @@ extension StateEvents on AppModel {
         }
       default:
         break;
+    }
+  }
+
+  /// 批 I（2026-12-24）：WASAPI 泵卡顿诊断快照 → 调试总线 perf/wasapi.stats。
+  /// 只记录不判定；DebugTrace 关闭时零开销。
+  void _onWasapiPerf(Map raw) {
+    final stats = raw['stats'];
+    if (stats is Map) {
+      DebugTrace.instance.wasapiStats(Map<String, Object?>.from(stats));
     }
   }
 
@@ -1019,7 +1029,7 @@ void _onBackendStatus(Map raw) {
         // 生效宽由 autoEffectiveChannelCount/_sendChCap 派发）。
         if (vaioActive && !wasV) {
           // VAIO 上升沿：清残留帧，基线归零（统一实现另含 GR/
-          // 逐声道/输入门控——旧 VAIO 块漏清 GR，本次补齐）。
+          // 逐声道/输入级——旧 VAIO 块漏清 GR，本次补齐）。
           _clearVizState();
           // 崩溃断路器布防点（2026-12-02 移位）：桥真跑起来
           // 才落标记。此前在四个下发处布防，驱动未装/启动必
@@ -1693,6 +1703,9 @@ void _onBackendStatus(Map raw) {
     shelfOn = (raw['shelfEnable'] as int) != 0;
     shelfFreq = (raw['shelfFreq'] as num).toDouble().clamp(40.0, 400.0);
     shelfGain = (raw['shelfGain'] as num).toDouble();
+    if (raw['shelfChannels'] != null) {
+      _paramValues['shelf.channels'] = raw['shelfChannels'] as int;
+    }
     if (raw['bassmonoEnable'] != null) {
       bassmonoOn = (raw['bassmonoEnable'] as int) != 0;
     }
@@ -1863,6 +1876,9 @@ void _onBackendStatus(Map raw) {
       gateHoldMs = (raw['gateHoldMs'] as num).toDouble();
     }
     if (raw['gateEnable'] != null) gateOn = (raw['gateEnable'] as int) != 0;
+    if (raw['gateChannels'] != null) {
+      _paramValues['gate.channels'] = raw['gateChannels'] as int;
+    }
     if (raw['gateThreshold'] != null) {
       gateThreshold = (raw['gateThreshold'] as num).toDouble();
     }
@@ -1991,6 +2007,9 @@ void _onBackendStatus(Map raw) {
     }
     if (raw['filterEnable'] != null) {
       filterOn = (raw['filterEnable'] as int) != 0;
+    }
+    if (raw['filterChannels'] != null) {
+      _paramValues['filter.channels'] = raw['filterChannels'] as int;
     }
     if (raw['filterType'] != null) {
       filterType = (raw['filterType'] as int).clamp(0, 2);
@@ -2141,6 +2160,13 @@ void _onBackendStatus(Map raw) {
     }
     if (raw['inputBalanceR'] != null) {
       inputBalanceR = (raw['inputBalanceR'] as num).toDouble();
+    }
+    // F-06：3..8 声道平衡回读（镜像型参数，写入 _paramValues 供 UI 读取）。
+    if (raw['inputBalanceCh'] is List) {
+      final list = raw['inputBalanceCh'] as List;
+      for (var i = 0; i < list.length && i < 6; i++) {
+        _paramValues['input.balance.${i + 3}'] = (list[i] as num).toDouble();
+      }
     }
     if (raw['tubeGain'] != null) {
       tubeGain = (raw['tubeGain'] as num).toDouble();

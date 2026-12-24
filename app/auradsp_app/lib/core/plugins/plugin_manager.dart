@@ -148,6 +148,37 @@ List<dynamic> journalRemoveOwn(List<dynamic> existing,
   }).toList();
 }
 
+/// 插件源文件身份（RV22-APP-13）：信任判定时解析出的真实路径 + 文件元数据。
+///
+/// 加载前重新解析并比较该身份，可发现检查通过后 symlink 被换目标或文件被
+/// 替换的 TOCTOU；路径比较走 [PlatformProfile.pathKey]（Windows 不区分大小写）。
+class PluginSourceIdentity {
+  final String resolvedPath;
+  final FileSystemEntityType type;
+  final int size;
+  final DateTime modified;
+  final DateTime changed;
+  final int mode;
+
+  const PluginSourceIdentity({
+    required this.resolvedPath,
+    required this.type,
+    required this.size,
+    required this.modified,
+    required this.changed,
+    required this.mode,
+  });
+
+  bool matches(PluginSourceIdentity other) =>
+      PlatformProfile.pathKey(resolvedPath) ==
+          PlatformProfile.pathKey(other.resolvedPath) &&
+      type == other.type &&
+      size == other.size &&
+      modified == other.modified &&
+      changed == other.changed &&
+      mode == other.mode;
+}
+
 /// 插件管理器
 class PluginManager extends ChangeNotifier {
   static const int kMaxSlots = 4;
@@ -384,40 +415,66 @@ class PluginManager extends ChangeNotifier {
   /// 根外的符号链接。启动自动加载等于把可写数据文件变成原生代码执行面
   /// （2026-12-21 APP 高危）。这里先要求绝对路径，再把候选目标与各启用
   /// 扫描根都解析到真实路径后按路径段比较；根内链接到根内仍允许。
-  Future<bool> isTrustedPluginSource(String path) async {
+  ///
+  /// RV22-APP-13：返回解析后的文件身份，供加载前 [verifyTrustedPluginSource]
+  /// 重新解析并比较，堵住检查通过后 symlink 被换目标的 TOCTOU。
+  Future<PluginSourceIdentity?> resolveTrustedPluginSource(String path) async =>
+      _resolveTrustedPluginSourceSync(path);
+
+  /// 加载前重新解析并比较文件 ID：路径仍可信且真实目标/元数据未变才放行。
+  bool verifyTrustedPluginSource(String path, PluginSourceIdentity expected) {
+    final now = _resolveTrustedPluginSourceSync(path);
+    return now != null && now.matches(expected);
+  }
+
+  Future<bool> isTrustedPluginSource(String path) async =>
+      _resolveTrustedPluginSourceSync(path) != null;
+
+  PluginSourceIdentity? _resolveTrustedPluginSourceSync(String path) {
     try {
-      if (path.isEmpty || !_isAbsolutePath(path)) return false;
+      if (path.isEmpty || !_isAbsolutePath(path)) return null;
       final type = FileSystemEntity.typeSync(path, followLinks: false);
-      if (type == FileSystemEntityType.notFound) return false;
+      if (type == FileSystemEntityType.notFound) return null;
       final FileSystemEntity? entity = switch (type) {
         FileSystemEntityType.directory => Directory(path),
         FileSystemEntityType.link => Link(path),
         FileSystemEntityType.file => File(path),
         _ => null,
       };
-      if (entity == null) return false;
-      final target = await entity.resolveSymbolicLinks();
+      if (entity == null) return null;
+      final target = entity.resolveSymbolicLinksSync();
       // RV22-APP-13：形态白名单按解析后真实路径判定（链接名伪装
       // 扩展名不算数）；根目录本身不是插件（严格在根内、不得等于根）。
       final resolvedType = FileSystemEntity.typeSync(target);
-      if (!_hasPluginShape(target, resolvedType)) return false;
+      if (!_hasPluginShape(target, resolvedType)) return null;
       for (final root in _scanDirs) {
         // 相对扫描根按 CWD 解析会让信任范围随启动目录漂移——
         // 相对根不参与信任判定（失败关闭），不猜它指哪里。
         if (root.isEmpty || !_isAbsolutePath(root)) continue;
         final dir = Directory(root);
-        if (!await dir.exists()) continue;
-        final rootReal = await dir.resolveSymbolicLinks();
+        if (!dir.existsSync()) continue;
+        final rootReal = dir.resolveSymbolicLinksSync();
         if (PlatformProfile.pathKey(target) ==
             PlatformProfile.pathKey(rootReal)) {
           continue;
         }
-        if (_isInsideDir(rootReal, target)) return true;
+        if (_isInsideDir(rootReal, target)) {
+          final stat = FileStat.statSync(target);
+          if (stat.type == FileSystemEntityType.notFound) return null;
+          return PluginSourceIdentity(
+            resolvedPath: target,
+            type: stat.type,
+            size: stat.size,
+            modified: stat.modified,
+            changed: stat.changed,
+            mode: stat.mode,
+          );
+        }
       }
-      return false;
+      return null;
     } catch (e, st) {
       swallow(e, st);
-      return false;
+      return null;
     }
   }
 

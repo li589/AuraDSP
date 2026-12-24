@@ -8,7 +8,13 @@
     "input": {
       "gain": 0.0,
       "balanceL": 1.0,
-      "balanceR": 1.0
+      "balanceR": 1.0,
+      "balance3": 1.0,
+      "balance4": 1.0,
+      "balance5": 1.0,
+      "balance6": 1.0,
+      "balance7": 1.0,
+      "balance8": 1.0
     },
     "bass": {
       "intensity": 0.0,

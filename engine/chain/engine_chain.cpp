@@ -165,7 +165,7 @@ double component_latency_ms(auradsp_handle h, const char* comp) {
         if (h->p.spatial_enable.load(std::memory_order_relaxed) &&
             h->p.spatial_binaural.load(std::memory_order_relaxed) &&
             h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
-            h->channel_count.load(std::memory_order_relaxed) >= 4) return 0.0;
+            h->pending_channels.load(std::memory_order_relaxed) >= 4) return 0.0;
         if (!h->p.tube_enable.load(std::memory_order_relaxed) ||
             !h->p.tube_oversample.load(std::memory_order_relaxed) ||
             h->p.tube_mix.load(std::memory_order_relaxed) <= 0.0f) return 0.0;
@@ -328,7 +328,7 @@ void compute_latency(auradsp_handle h, double* out_ms) {
         !(h->p.spatial_enable.load(std::memory_order_relaxed) &&
           h->p.spatial_binaural.load(std::memory_order_relaxed) &&
           h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
-          h->channel_count.load(std::memory_order_relaxed) >= 4) &&
+          h->pending_channels.load(std::memory_order_relaxed) >= 4) &&
         h->p.tube_enable.load(std::memory_order_relaxed) &&
         h->p.tube_oversample.load(std::memory_order_relaxed) &&
         h->p.tube_mix.load(std::memory_order_relaxed) > 0.0f) {
@@ -2026,8 +2026,12 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
      * 超门限时两路同乘一个补偿增益。只在本块确实回填中置时启用
      * （mx_center_will_refill），立体声内容走矩阵不因此多压。 */
     /* [RV22 A-07] 单侧掩码时中置仍含未限幅侧，同样须检波：
-     * 任一前置入掩码即启用，未选侧按 g=1 计入上界（独立模式
-     * 只能压已选侧补偿，未选侧单独超限时压不动，属已知边界）。 */
+     * 任一前置入掩码即启用；中置是 L/R 的联合派生量，补偿增益对两路
+     * 前置同时生效（含未选侧），否则未选侧单独超限时中置压不动。
+     * 前瞻平滑可能让实际增益滞后于目标，第二遍后再做一次中置联合硬钳，
+     * 保证任何模式下上混中置都不超过门限。未选侧的「单声道门限硬钳」
+     * 仍按 R-02 裁定跳过（前视下 mask 外声道真直通），只有中置联合保护
+     * 会按需缩放两路前置。 */
     const bool center_follows =
         upmix_follows && max_c == 2 && (mask & 3u) != 0u;
 
@@ -2039,7 +2043,16 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
 
         // 第一遍：选定声道真峰检波 (4x ISP)
         for (int c = 0; c < max_c; ++c) {
-            if (!(mask & (1u << c)) && !(center_follows && c < 2)) continue;
+            const bool in_mask = (mask & (1u << c)) != 0;
+            const bool center_front = center_follows && c < 2;
+            if (!in_mask && !center_front) {
+                if (c < 2) {
+                    // 前置真峰历史保持连续，center_follows 开关切换时不产生陈旧峰
+                    h->mc_limiter_prev[c][0] = h->mc_limiter_prev[c][1];
+                    h->mc_limiter_prev[c][1] = io[i * ch + c];
+                }
+                continue;
+            }
             float s = io[i * ch + c];
             float s_next = (i + 1 < frames) ? io[(i + 1) * ch + c] : s;
             float p = auradsp::cubic_hermite_true_peak(
@@ -2052,39 +2065,46 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
             h->mc_limiter_prev[c][1] = s;
 
             float g = (p > threshold && p > 1e-9f) ? (threshold / p) : 1.0f;
-            if (mask & (1u << c)) {
+            if (in_mask) {
                 step_targets[c] = g;
                 if (g < linked_target) linked_target = g;
             }
             step_peaks[c] = p;
         }
 
+        float front_gain[2] = {1.0f, 1.0f};
         if (center_follows) {
-            const float center_peak = kMxSqrtHalf * (step_peaks[0] + step_peaks[1]);
-            if (link_mode) {
-                const float gc = (center_peak > threshold && center_peak > 1e-9f)
-                                     ? (threshold / center_peak) : 1.0f;
-                if (gc < linked_target) linked_target = gc;
-            } else {
-                const float after = kMxSqrtHalf *
-                    (step_targets[0] * step_peaks[0] + step_targets[1] * step_peaks[1]);
-                if (after > threshold && after > 1e-9f) {
-                    const float extra = threshold / after;
-                    if (mask & 1u) step_targets[0] *= extra;
-                    if (mask & 2u) step_targets[1] *= extra;
-                }
+            for (int c = 0; c < 2; ++c) {
+                const bool in_mask = (mask & (1u << c)) != 0;
+                front_gain[c] = in_mask
+                    ? (link_mode ? linked_target : step_targets[c])
+                    : 1.0f;
+            }
+            const float center_after = kMxSqrtHalf *
+                (front_gain[0] * step_peaks[0] + front_gain[1] * step_peaks[1]);
+            if (center_after > threshold && center_after > 1e-9f) {
+                const float extra = threshold / center_after;
+                front_gain[0] *= extra;
+                front_gain[1] *= extra;
+                if (link_mode) linked_target *= extra;
             }
         }
 
         // 第二遍：增益施加 (分支：1.5ms 高精母带前瞻模式 vs 0ms 零延迟实时模式)
         for (int c = 0; c < max_c; ++c) {
             const bool in_mask = (mask & (1u << c)) != 0;
-            if (!in_mask && !use_la) {
+            const bool center_front = center_follows && c < 2;
+            if (!in_mask && !center_front && !use_la) {
                 // 零延迟模式下未入掩码的声道直接保持原样直通
                 continue;
             }
 
-            float g_target = in_mask ? (link_mode ? linked_target : step_targets[c]) : 1.0f;
+            float g_target;
+            if (center_front) {
+                g_target = front_gain[c];
+            } else {
+                g_target = in_mask ? (link_mode ? linked_target : step_targets[c]) : 1.0f;
+            }
             float final_s = 0.0f;
             float current_gain = 1.0f;
 
@@ -2097,7 +2117,7 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                 int read_pos = (pos + 1) % la_len;
                 float delayed_s = h->mc_limiter_la_buf[c][read_pos];
 
-                if (!in_mask) {
+                if (!in_mask && !center_front) {
                     h->mc_limiter_la_pos[c] = read_pos;
                     io[i * ch + c] = delayed_s;
                     continue;
@@ -2157,8 +2177,8 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                 final_s = io[i * ch + c] * current_gain;
             }
 
-            // 门限硬防护
-            if (std::fabs(final_s) > threshold) {
+            // 门限硬防护（仅入掩码声道；mask 外声道按 R-02 保持直通）
+            if (in_mask && std::fabs(final_s) > threshold) {
                 final_s = (final_s > 0.0f) ? threshold : -threshold;
             }
 
@@ -2177,6 +2197,19 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                 min_block_gain = current_gain;
             }
         }
+
+        // 中置联合硬钳：前瞻平滑/部分掩码下，上混中置 = 0.7071*(L+R)
+        // 仍可能越过门限；两路前置同乘缩放保持声像，且保证中置 ≤ 门限。
+        if (center_follows) {
+            float l = io[i * ch + 0];
+            float r = io[i * ch + 1];
+            const float center = (l + r) * kMxSqrtHalf;
+            if (std::fabs(center) > threshold) {
+                const float scale = threshold / std::fabs(center);
+                io[i * ch + 0] = l * scale;
+                io[i * ch + 1] = r * scale;
+            }
+        }
     }
 
     // 块末原子写入增益衰减分贝 (GR >= 0 dB)
@@ -2188,7 +2221,7 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
 }
 
 
-void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
+void process_stereo_chain(auradsp_handle h, float* src, float* dst,
                           int frames, bool skip_spatial, bool upmix_follows);
 
 
@@ -2295,6 +2328,25 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
         gate_process_mc(h, dst, frames, ch);
     }
     sample_stage_peak_mc(h, 13, dst, frames, ch);   /* Stage 13: Gate stage output */
+
+    /* F-04（2026-12-24 owner 裁定：统一到 stereo 位置）：bassmono / basspsycho
+     * 与立体声链同序，排在 gate 之后、Stage 0 插件/shelf/dyneq/tube/comp 之前。
+     * 此前 MC 链把它们放在 tube/comp 之后，同一张低音卡的谐波经过的后级与
+     * 2ch 链不同；统一后两条链的谐波都经过 shelf/dyneq/tube/comp/eq/arbmag。 */
+    /* [PATCHED-AuraDSP P-026 E4] Stage 16: BassMono 采样点跨模式同语义（采在 basspsycho 之前）；
+     * WP4 升级为全声道处理（支持标准四对与 merge 模式） */
+    if (h->p.bassmono_enable.load(std::memory_order_relaxed)) {
+        bassmono_process_mc(h, dst, frames, ch);
+    }
+    sample_stage_peak_mc(h, 16, dst, frames, ch); /* Stage 16: BassMono 全声道 */
+
+    /* 心理声学低音：与立体声链同序（bassmono 之后、Stage 0 插件之前）。
+     * R-G04-2：逐声道 MC 版（全部声道独立合成），不再只抽 FL/FR 过立体声版；
+     * 门控与立体声路径同口径（bass_enable）。 */
+    if (h->p.bass_enable.load(std::memory_order_relaxed)) {
+        basspsycho_process_mc(h, dst, frames, ch);
+    }
+
     auradsp::plugin_chain_process_n(h, 0, dst, (uint32_t)frames, (uint32_t)ch);
 
     /* 2026-12-18：shelf 就算 gain==0 也恒处理（单位滤波），保持 IIR 状态
@@ -2313,13 +2365,6 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
 
     auradsp::plugin_chain_process_n(h, 1, dst, (uint32_t)frames, (uint32_t)ch);
 
-    /* [PATCHED-AuraDSP P-026 E4] Stage 16: BassMono 采样点跨模式同语义（采在 basspsycho 之前）；
-     * WP4 升级为全声道处理（支持标准四对与 merge 模式） */
-    if (h->p.bassmono_enable.load(std::memory_order_relaxed)) {
-        bassmono_process_mc(h, dst, frames, ch);
-    }
-    sample_stage_peak_mc(h, 16, dst, frames, ch); /* Stage 16: BassMono 全声道 */
-
     /* [PATCHED-AuraDSP P-034] Step 10: comp_process_mc (全声道逐声道/成对独立压缩) */
     comp_process_mc(h, dst, frames, ch);
     /* [第四十九轮 S1] comp 逐声道采样补接：mode=0 逐声道独立，
@@ -2327,16 +2372,6 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     sample_stage_mc_vendor(h, 1, dst, frames, ch);   /* Stage 1: Comp (S1 补接) */
 
     // 3. Category B 跨声道/声场效果器与前置 FL/FR vendor 核心（仅作用于前置立体声对，保持环绕声场完整性）
-    /* Step 11: 心理声学低音（自研，设备率，不需要采样率转换）。
-     * vendor bass 已并入 Step 14 的同一次 StageSet（B2-R1：全链只做一次
-     * ASRC）；本级留在原位，因为谐波本来就该由 EQ 前的信号生成，而且它
-     * 不进 ASRC、没有跨声道时差代价。
-     * R-G04-2：改走逐声道 MC 版（全部声道独立合成），不再只抽
-     * FL/FR 过立体声版；门控与立体声路径同口径（bass_enable）。 */
-    if (h->p.bass_enable.load(std::memory_order_relaxed)) {
-        basspsycho_process_mc(h, dst, frames, ch);
-    }
-
     /* EQ 输入 tap：MC 全声道均值，与输出 viz_write 的同口径合成关系一致。 */
     viz_write_eq_in(h, dst, frames, ch);
 
@@ -2477,9 +2512,12 @@ static inline void sample_stage_peak(auradsp_handle h, int stage_idx, const floa
  * 抽成独立函数是为了让多声道路径复用同一条链：多声道场景先把 M 声道下混成
  * src，再走这条链得到 dst，最后上混回 M —— 保证"多声道 = 立体声 + 矩阵"
  * 这一不变式，不会出现两套效果逻辑各自漂移。
- * src 为只读输入，dst 为就地处理的工作区与输出。
+ * F-14：src 是**就地处理的工作区（in-out）**——前置级（filter/deesser/gate/
+ * bassmono/basspsycho/shelf/dyneq/插件 Stage0/1）直接改写它；调用方必须传
+ * 可写 scratch（当前三处调用均传 mx_stereo / shelf_scratch）。dst 为输出。
+ * 旧签名写 const float* 再 const_cast 写回，自述契约与实现相反。
  */
-void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
+void process_stereo_chain(auradsp_handle h, float* src, float* dst,
                                  int frames, bool skip_spatial, bool upmix_follows) {
     front_state_reset_rt(h);
     /* ENG-09: publish pending slider values into the VM registers
@@ -2498,17 +2536,17 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
      * 滤波器前移到链头：HP 先去隆隆声，避免次声误开噪声门；LP/BP 按需。
      * 齿音消除独立后紧跟滤波器（只处理高频，低频不动）。 */
     if (h->p.filter_enable.load(std::memory_order_relaxed)) {
-        filter_process(h, const_cast<float*>(src), frames);
+        filter_process(h, src, frames);
     }
     sample_stage_peak(h, 15, src, frames);   /* Stage 15: Filter output */
     if (h->p.deesser_enable.load(std::memory_order_relaxed)) {
-        deesser_process(h, const_cast<float*>(src), frames);
+        deesser_process(h, src, frames);
     }
     sample_stage_peak(h, 21, src, frames);   /* Stage 21: Deesser output */
     /* 噪声门：前置整形段最后一道（input 增益之后、bassmono 之前）——
      * 先降噪再单声道化，避免低频打架放大被门控的噪声。 */
     if (h->p.gate_enable.load(std::memory_order_relaxed)) {
-        gate_process(h, const_cast<float*>(src), frames);
+        gate_process(h, src, frames);
     }
     sample_stage_peak(h, 13, src, frames);   /* Stage 13: Gate stage output */
 
@@ -2516,7 +2554,7 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
      * 单声道化后再做后续处理，否则低频相位差会被后级放大。
      * 随 shelf precedent 就地改 src（调用方传的本就是可写 scratch）。 */
     if (h->p.bassmono_enable.load(std::memory_order_relaxed)) {
-        bassmono_process(h, const_cast<float*>(src), frames);
+        bassmono_process(h, src, frames);
     }
     sample_stage_peak(h, 16, src, frames);   /* Stage 16: BassMono output */
 
@@ -2524,25 +2562,25 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
      * 清零自身状态并直通（重开首 21 样本是 ramp，不是旧音频）；bass.enable
      * 关闭→重开时由 kResetFrontPsycho 再清一次干声环/过采样器。 */
     if (h->p.bass_enable.load(std::memory_order_relaxed)) {
-        basspsycho_process(h, const_cast<float*>(src), frames);
+        basspsycho_process(h, src, frames);
     }
     /* Stage 0: Pre-DSP（链头，最前置） */
-    auradsp::plugin_chain_process(h, 0, const_cast<float*>(src), (uint32_t)frames);
+    auradsp::plugin_chain_process(h, 0, src, (uint32_t)frames);
 
     /* M5-b：低频搁架在 vendor 链前（就地改 src）。
      * 2026-12-18：gain==0 不再跳过，保持 IIR 状态与输入同步。 */
     if (h->p.shelf_enable.load(std::memory_order_relaxed)) {
-        shelf_process(h, const_cast<float*>(src), frames);
+        shelf_process(h, src, frames);
     }
 
     /* 全参数动态EQ：shelf 之后、vendor 之前（pre-vendor 音色修整成组）。 */
     if (h->p.dyneq_enable.load(std::memory_order_relaxed)) {
-        dyneq_process(h, const_cast<float*>(src), frames);
+        dyneq_process(h, src, frames);
     }
     sample_stage_peak(h, 14, src, frames);   /* Stage 14: Dynamic EQ output */
 
     /* Stage 1: Pre-Vendor（主效果前） */
-    auradsp::plugin_chain_process(h, 1, const_cast<float*>(src), (uint32_t)frames);
+    auradsp::plugin_chain_process(h, 1, src, (uint32_t)frames);
 
     /* [EQ tap] EQ 输入 = vendor 链入口。EQ 在库的单体链内部，拆不出后级，
      * 只能取前级；此处已过 pre-DSP / 前置插件 / 低架，尚未进 EQ。 */
@@ -2565,7 +2603,7 @@ void process_stereo_chain(auradsp_handle h, const float* src, float* dst,
         gates.arbmag = -1;
         gates.limiter = 0;
         JamesDSPProcessMultiplexedStageSet(
-            &h->jdsp, const_cast<float*>(src), dst, (size_t)frames,
+            &h->jdsp, src, dst, (size_t)frames,
             "tube,comp,bass,eq,arbmag,convolver,ddc,reverb,stereo,crossfeed,liveprog,output",
             1, &gates);
     }

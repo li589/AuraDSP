@@ -159,7 +159,7 @@ class ParamSection {
 /// 集中式参数元数据注册中心 (ParamRegistry)
 abstract final class ParamRegistry {
   /* =========================================================================
-   * 0. 输入门控 (Input Gate)
+   * 0. 输入级 (Input Stage)
    * ========================================================================= */
   static final inputGain = ParamSpec<double>(
     id: 'input.gain', section: 'input', key: 'gain',
@@ -188,6 +188,68 @@ abstract final class ParamRegistry {
     getter: (m) => m.inputBalanceR,
     setter: (m, v) => m.setInputBalanceR(v),
   );
+  /// F-06：输入卡逐声道平衡 3..8（隐藏 spec，与 L/R 同域 [0,2]）。
+  /// 此前 3..8 无 spec：不进预设/会话、引擎重建后回 1.0 且 UI 镜像陈旧。
+  /// 逐条显式声明（不用循环生成）：param_contract_test 静态解析按
+  /// `static final x = ParamSpec<T>(` 匹配，循环生成会漏检 Part B/D/F。
+  static final inputBalance3 = ParamSpec<double>(
+    id: 'input.balance.3', section: 'input', key: 'balance3',
+    type: ParamType.float, defaultValue: 1.0,
+    min: 0.0, max: 2.0, step: 0.01, unit: '%',
+    category: ParamCategory.hidden,
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.mirrorFloat('input.balance.3', 1.0),
+    setter: (m, v) => m.setFloat('input.balance.3', v),
+  );
+  static final inputBalance4 = ParamSpec<double>(
+    id: 'input.balance.4', section: 'input', key: 'balance4',
+    type: ParamType.float, defaultValue: 1.0,
+    min: 0.0, max: 2.0, step: 0.01, unit: '%',
+    category: ParamCategory.hidden,
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.mirrorFloat('input.balance.4', 1.0),
+    setter: (m, v) => m.setFloat('input.balance.4', v),
+  );
+  static final inputBalance5 = ParamSpec<double>(
+    id: 'input.balance.5', section: 'input', key: 'balance5',
+    type: ParamType.float, defaultValue: 1.0,
+    min: 0.0, max: 2.0, step: 0.01, unit: '%',
+    category: ParamCategory.hidden,
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.mirrorFloat('input.balance.5', 1.0),
+    setter: (m, v) => m.setFloat('input.balance.5', v),
+  );
+  static final inputBalance6 = ParamSpec<double>(
+    id: 'input.balance.6', section: 'input', key: 'balance6',
+    type: ParamType.float, defaultValue: 1.0,
+    min: 0.0, max: 2.0, step: 0.01, unit: '%',
+    category: ParamCategory.hidden,
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.mirrorFloat('input.balance.6', 1.0),
+    setter: (m, v) => m.setFloat('input.balance.6', v),
+  );
+  static final inputBalance7 = ParamSpec<double>(
+    id: 'input.balance.7', section: 'input', key: 'balance7',
+    type: ParamType.float, defaultValue: 1.0,
+    min: 0.0, max: 2.0, step: 0.01, unit: '%',
+    category: ParamCategory.hidden,
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.mirrorFloat('input.balance.7', 1.0),
+    setter: (m, v) => m.setFloat('input.balance.7', v),
+  );
+  static final inputBalance8 = ParamSpec<double>(
+    id: 'input.balance.8', section: 'input', key: 'balance8',
+    type: ParamType.float, defaultValue: 1.0,
+    min: 0.0, max: 2.0, step: 0.01, unit: '%',
+    category: ParamCategory.hidden,
+    formatter: (v) => (v * 100).toStringAsFixed(0),
+    getter: (m) => m.mirrorFloat('input.balance.8', 1.0),
+    setter: (m, v) => m.setFloat('input.balance.8', v),
+  );
+  static final List<ParamSpec<double>> inputBalanceCh = [
+    inputBalance3, inputBalance4, inputBalance5,
+    inputBalance6, inputBalance7, inputBalance8,
+  ];
 
   /* =========================================================================
    * 1. 低音增强 (Bass Boost)
@@ -2378,7 +2440,7 @@ abstract final class ParamRegistry {
     // 0. 输入
     ParamSection(
       name: 'input',
-      specs: [inputGain, inputBalanceL, inputBalanceR],
+      specs: [inputGain, inputBalanceL, inputBalanceR, ...inputBalanceCh],
     ),
     // 1. 低音
     ParamSection(

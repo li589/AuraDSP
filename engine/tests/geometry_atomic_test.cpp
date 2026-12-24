@@ -96,6 +96,14 @@ void Process(auradsp_handle h, int32_t channels) {
     auradsp_process(h, in.data(), out.data(), kFrames);
 }
 
+auradsp_status ProcessExpected(auradsp_handle h, int32_t channels,
+                               const Geometry& expected) {
+    constexpr int kFrames = 16;
+    std::vector<float> in(static_cast<size_t>(kFrames * channels), 0.001f);
+    std::vector<float> out(in.size(), 0.0f);
+    return processGeometry(h, in.data(), out.data(), kFrames, &expected);
+}
+
 void TestRequestIsPendingUntilProcess() {
     Engine e;
     if (!e.h || !HasGeometryAbi(e)) return;
@@ -244,6 +252,100 @@ void TestLegacySetParamWrappersDeferActivation() {
     Check(after.channels == 4 && after.mode == 1 &&
               after.generation > initial.generation,
           "legacy requests activate together at the block boundary");
+}
+
+void TestLayoutOutputRequestAdvancesGeneration() {
+    Engine e;
+    if (!e.h || !HasGeometryAbi(e)) return;
+    const Geometry initial = Active(e.h);
+    int32_t output = 1;
+    Check(auradsp_set_param(e.h, "spatial.output", &output, sizeof(output)) ==
+              AURADSP_OK,
+          "spatial.output setter accepted");
+    int32_t requestedOutput = -1;
+    Check(auradsp_get_param(e.h, "spatial.output", &requestedOutput,
+                            sizeof(requestedOutput)) == AURADSP_OK &&
+              requestedOutput == 1,
+          "spatial.output getter returns pending value immediately");
+    const Geometry before = Active(e.h);
+    Check(before.generation == initial.generation &&
+              before.channels == initial.channels && before.mode == initial.mode,
+          "spatial.output change does not publish active before block");
+    uint64_t refreshed = 0;
+    Check(requestGeometry(e.h, initial.channels, initial.mode, &refreshed) ==
+              AURADSP_OK &&
+              refreshed > initial.generation,
+          "host refresh returns new pending generation for output change");
+    Check(Active(e.h).generation == initial.generation,
+          "host refresh does not activate output generation early");
+    Process(e.h, initial.channels);
+    const Geometry after = Active(e.h);
+    Check(after.generation == refreshed && after.channels == initial.channels &&
+              after.mode == initial.mode,
+          "block boundary activates output generation");
+    uint64_t same = 0;
+    Check(requestGeometry(e.h, initial.channels, initial.mode, &same) ==
+              AURADSP_OK &&
+              same == refreshed,
+          "same output request does not manufacture a new generation");
+    int32_t layoutOne = 1;
+    Check(auradsp_set_param(e.h, "channels.layout", &layoutOne,
+                            sizeof(layoutOne)) == AURADSP_E_PARAM,
+          "channels.layout=1 remains rejected");
+    uint64_t afterReject = 0;
+    Check(requestGeometry(e.h, initial.channels, initial.mode, &afterReject) ==
+              AURADSP_OK &&
+              afterReject == refreshed,
+          "rejected layout does not consume a generation");
+    int32_t layoutZero = 0;
+    Check(auradsp_set_param(e.h, "channels.layout", &layoutZero,
+                            sizeof(layoutZero)) == AURADSP_OK,
+          "channels.layout=0 remains accepted");
+    uint64_t afterZero = 0;
+    Check(requestGeometry(e.h, initial.channels, initial.mode, &afterZero) ==
+              AURADSP_OK &&
+              afterZero == refreshed,
+          "layout=0 no-op does not advance generation");
+    int32_t outputTwo = 2;
+    Check(auradsp_set_param(e.h, "spatial.output", &outputTwo,
+                            sizeof(outputTwo)) == AURADSP_OK,
+          "second spatial.output change accepted");
+    uint64_t second = 0;
+    Check(requestGeometry(e.h, initial.channels, initial.mode, &second) ==
+              AURADSP_OK &&
+              second == refreshed + 1,
+          "second output change advances exactly once");
+}
+
+void TestExpectedOldGenerationKeepsOldOutput() {
+    Engine e;
+    if (!e.h || !HasGeometryAbi(e)) return;
+    const Geometry initial = Active(e.h);
+    int32_t outputTwo = 2;
+    Check(auradsp_set_param(e.h, "spatial.output", &outputTwo,
+                            sizeof(outputTwo)) == AURADSP_OK,
+          "output change publishes pending generation");
+    uint64_t pendingGeneration = 0;
+    Check(requestGeometry(e.h, initial.channels, initial.mode,
+                          &pendingGeneration) == AURADSP_OK &&
+              pendingGeneration > initial.generation,
+          "host refresh obtains pending output generation");
+    const Geometry oldExpected = Active(e.h);
+    Check(ProcessExpected(e.h, oldExpected.channels, oldExpected) == AURADSP_OK,
+          "expected old generation still processes");
+    const Geometry stillOld = Active(e.h);
+    Check(stillOld.generation == oldExpected.generation &&
+              stillOld.channels == oldExpected.channels &&
+              stillOld.mode == oldExpected.mode,
+          "expected old generation retains old active output generation");
+    const Geometry newExpected{pendingGeneration, initial.channels, initial.mode};
+    Check(ProcessExpected(e.h, newExpected.channels, newExpected) == AURADSP_OK,
+          "expected pending generation activates output change");
+    const Geometry activated = Active(e.h);
+    Check(activated.generation == pendingGeneration &&
+              activated.channels == initial.channels &&
+              activated.mode == initial.mode,
+          "pending output generation activates at block boundary");
 }
 
 struct HostSimulator {
@@ -447,6 +549,8 @@ void TestSnapshotPublicationPhases(Begin begin, Finish finish, Load load) {
     std::atomic<uint64_t> generation{7};
     std::atomic<int32_t> channels{6};
     std::atomic<int32_t> mode{0};
+    std::atomic<int32_t> layout{0};
+    std::atomic<int32_t> output{0};
     PhaseGate gate;
     bool readerFinished = false;
     bool sentinelRejected = false;
@@ -456,19 +560,26 @@ void TestSnapshotPublicationPhases(Begin begin, Finish finish, Load load) {
 
     std::thread reader([&] {
         if (!gate.WaitFor(1)) return;
-        snapshot = {77, 77, 77};
-        sentinelRejected = !load(generation, channels, mode, &snapshot) &&
-            snapshot.generation == 77 && snapshot.channels == 77 && snapshot.mode == 77;
+        snapshot = {77, 77, 77, 77, 77};
+        sentinelRejected = !load(generation, channels, mode, layout, output,
+                                 &snapshot) &&
+            snapshot.generation == 77 && snapshot.channels == 77 &&
+            snapshot.mode == 77 && snapshot.layout == 77 &&
+            snapshot.output == 77;
         gate.Advance(2);
         if (!gate.WaitFor(3)) return;
-        snapshot = {77, 77, 77};
-        payloadRejected = !load(generation, channels, mode, &snapshot) &&
-            snapshot.generation == 77 && snapshot.channels == 77 && snapshot.mode == 77;
+        snapshot = {77, 77, 77, 77, 77};
+        payloadRejected = !load(generation, channels, mode, layout, output,
+                                &snapshot) &&
+            snapshot.generation == 77 && snapshot.channels == 77 &&
+            snapshot.mode == 77 && snapshot.layout == 77 &&
+            snapshot.output == 77;
         gate.Advance(4);
         if (!gate.WaitFor(5)) return;
         snapshot = {};
-        complete = load(generation, channels, mode, &snapshot) &&
-            snapshot.generation == 8 && snapshot.channels == 8 && snapshot.mode == 1;
+        complete = load(generation, channels, mode, layout, output, &snapshot) &&
+            snapshot.generation == 8 && snapshot.channels == 8 &&
+            snapshot.mode == 1 && snapshot.layout == 0 && snapshot.output == 2;
         readerFinished = true;
     });
 
@@ -477,6 +588,8 @@ void TestSnapshotPublicationPhases(Begin begin, Finish finish, Load load) {
     const bool reachedPayload = gate.WaitFor(2);
     channels.store(8, std::memory_order_seq_cst);
     mode.store(1, std::memory_order_seq_cst);
+    layout.store(0, std::memory_order_seq_cst);
+    output.store(2, std::memory_order_seq_cst);
     gate.Advance(3);
     const bool reachedPublish = gate.WaitFor(4);
     const bool finished = finish(generation, 8);
@@ -498,13 +611,15 @@ void TestSnapshotMixedGenerationInterleave(LoadWithCallback load) {
     std::atomic<uint64_t> generation{7};
     std::atomic<int32_t> channels{6};
     std::atomic<int32_t> mode{0};
+    std::atomic<int32_t> layout{0};
+    std::atomic<int32_t> output{0};
     PhaseGate gate;
     bool callbackCompleted = false;
     bool loaded = true;
     auradsp_detail::GeometrySnapshot snapshot{};
 
     std::thread reader([&] {
-        loaded = load(generation, channels, mode, &snapshot, [&] {
+        loaded = load(generation, channels, mode, layout, output, &snapshot, [&] {
             gate.Advance(1);
             callbackCompleted = gate.WaitFor(2);
         });
@@ -514,6 +629,8 @@ void TestSnapshotMixedGenerationInterleave(LoadWithCallback load) {
         auradsp_detail::begin_geometry_publication(generation);
         channels.store(8, std::memory_order_seq_cst);
         mode.store(1, std::memory_order_seq_cst);
+        layout.store(0, std::memory_order_seq_cst);
+        output.store(2, std::memory_order_seq_cst);
         auradsp_detail::finish_geometry_publication(generation, 8);
     }
     gate.Advance(2);
@@ -522,7 +639,9 @@ void TestSnapshotMixedGenerationInterleave(LoadWithCallback load) {
     Check(callbackCompleted, "mixed-generation reader/writer interleave completed");
     Check(!loaded,
           "snapshot rejects old generation paired with a newer payload");
-    Check(snapshot.generation == 0 && snapshot.channels == 0 && snapshot.mode == 0,
+    Check(snapshot.generation == 0 && snapshot.channels == 0 &&
+              snapshot.mode == 0 && snapshot.layout == 0 &&
+              snapshot.output == 0,
           "rejected snapshot cannot expose mixed geometry");
 }
 
@@ -536,16 +655,20 @@ void TestPendingSnapshotWriterReaderPhases() {
         },
         [](const std::atomic<uint64_t>& g, const std::atomic<int32_t>& ch,
            const std::atomic<int32_t>& mode,
+           const std::atomic<int32_t>& layout,
+           const std::atomic<int32_t>& output,
            auradsp_detail::GeometrySnapshot* out) {
             return auradsp_detail::load_pending_geometry_snapshot(
-                g, ch, mode, out);
+                g, ch, mode, layout, output, out);
         });
     TestSnapshotMixedGenerationInterleave(
         [](const std::atomic<uint64_t>& g, const std::atomic<int32_t>& ch,
            const std::atomic<int32_t>& mode,
+           const std::atomic<int32_t>& layout,
+           const std::atomic<int32_t>& output,
            auradsp_detail::GeometrySnapshot* out, auto&& after_generation) {
             return auradsp_detail::load_pending_geometry_snapshot(
-                g, ch, mode, out,
+                g, ch, mode, layout, output, out,
                 std::forward<decltype(after_generation)>(after_generation));
         });
 }
@@ -560,16 +683,20 @@ void TestActiveSnapshotWriterReaderPhases() {
         },
         [](const std::atomic<uint64_t>& g, const std::atomic<int32_t>& ch,
            const std::atomic<int32_t>& mode,
+           const std::atomic<int32_t>& layout,
+           const std::atomic<int32_t>& output,
            auradsp_detail::GeometrySnapshot* out) {
             return auradsp_detail::load_active_geometry_snapshot(
-                g, ch, mode, out);
+                g, ch, mode, layout, output, out);
         });
     TestSnapshotMixedGenerationInterleave(
         [](const std::atomic<uint64_t>& g, const std::atomic<int32_t>& ch,
            const std::atomic<int32_t>& mode,
+           const std::atomic<int32_t>& layout,
+           const std::atomic<int32_t>& output,
            auradsp_detail::GeometrySnapshot* out, auto&& after_generation) {
             return auradsp_detail::load_active_geometry_snapshot(
-                g, ch, mode, out,
+                g, ch, mode, layout, output, out,
                 std::forward<decltype(after_generation)>(after_generation));
         });
 }
@@ -651,6 +778,8 @@ int main() {
         TestLatestRequestPublishesWholeGeometry,
         TestInvalidRequestsKeepPendingAndActiveGeneration,
         TestLegacySetParamWrappersDeferActivation,
+        TestLayoutOutputRequestAdvancesGeneration,
+        TestExpectedOldGenerationKeepsOldOutput,
         TestHostSimulatorPublishesOnlyMatchingGeneration,
         TestRequestProcessRaceCannotOverwriteExactWidthGuards,
         TestStaleExpectedGeometryFailsClosedBeforeBufferAccess,

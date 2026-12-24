@@ -22,3 +22,11 @@
 - 引擎 MC 链（`process_multichannel_chain`，Category A/B 路线）落地后，Phase B 原描述「逐声道实例化 N-1 个引擎实例」已由该独立 MC 链路线取代，不再按原计划实施；vendor-src 打补丁仍维持「跨声道效果需求出现时才考虑」。
 - **多声道电平**（未决清单 #94）设计已定稿：`auradsp_viz_frame` 追加式扩展（`channel_count` + `channel_levels[8]` + `stage_ch_levels[32][8]`，536B→1600B，`AURADSP_ABI` 1→2），MC 链各效果器后 per-channel 峰值采样，UI 电平柱 2→N。完整设计（ABI/引擎/Dart/UI/验证矩阵）见 `docs/20-执行/多声道电平PhaseB设计-2026-10-24.md`。
 - 诚实性约束：vendor 段与 Category B 效果（bassmono/haas/spatial）只作用于 FL/FR 对，其 per-channel 电平对 [2..7] 声道恒显 -120，不复制假装全声道；GR 槽保持单值语义。（2026-10-24 细审补注：**comp/eq 是例外**——离散 MC 下二者按声道对 (2,3)/(4,5)/(6,7) 继续处理（`engine_chain.cpp:919`），但其 per-channel 电平未按对回填，[2..7] 仍恒 -120；即「只作用 FL/FR」这句对 comp/eq 不成立，且 C 与 LFE 被配成一对，与本文「LFE 直通」原则冲突。列为未决项，见细审报告。）
+
+## 附录订正（2026-12-24，F-16）
+
+- 上文「Category B 效果（bassmono/haas/spatial）只作用于 FL/FR 对」中的 **bassmono 已过时**：
+  WP4（2026-10-25）起 bassmono 在离散 MC 链扩展为**全声道/按对**处理（`engine_chain.cpp`
+  的 `process_multichannel_chain` 逐声道对调用）；仍只作用前置 FL/FR 的 Category B 为
+  haas/spatial/stereo/crossfeed。原文保留作历史，以本附录为准。
+- 同段「comp/eq 按声道对 (2,3)/(4,5)/(6,7)」的细审补注仍成立（未在本轮改动）。

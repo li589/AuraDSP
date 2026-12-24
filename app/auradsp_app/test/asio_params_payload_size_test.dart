@@ -2,8 +2,9 @@
 // 虚拟 ASIO 参数块载荷的长度分布测量与超限形态。
 //
 // AsioParamPublisher.flushAll 把参数镜像序列化成 "id=value;…" 写进
-// Local\AuraDSP_AsioDriverParams，载荷上限 8127 字节（块 8192 − 头 64 −
-// 终止符 1）。装不下时在 cap 内最后一个 ';' 处截断，丢的是载荷尾部。
+// Local\AuraDSP_AsioDriverParams，载荷上限 8127 字节（载荷区 8192 −
+// 头 64 − 终止符 1；v3 块 65536，字符串槽从偏移 8192 起）。装不下时在
+// cap 内最后一个 ';' 处截断，丢的是载荷尾部。
 //
 // 2026-12-13 修（owner 裁定只改 App 侧，不动驱动契约）：graph.order 从
 // 末尾挪到最前——它记的是链里有哪些模块、什么顺序，此前恒第一个被丢，
@@ -97,7 +98,7 @@ Map<String, _Entry> _schemaWide() {
     dynamic['stereo.band$i'] = (isFloat: true, value: _f32(0.7));
   }
   out.addAll(dynamic);
-  // P2：上界测试要用“MB 开 + 段参数非默认”才能把 50 个 band 键计入载荷；
+  // P2：上界测试要用“MB 开 + 段参数非默认”才能把 56 个 band 键计入载荷；
   // 生产序列化在 MB 关闭/默认值时省略它们（容量保护）。
   out['comp.mb_enable'] = (isFloat: false, value: 1.0);
   for (var b = 1; b <= 7; b++) {
