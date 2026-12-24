@@ -22,7 +22,7 @@
 | RV22-APP-47 comp.timeconstant 旧预设兼容 | **已关闭（owner 2026-12-24 裁定）** | 本无旧用户，不做旧预设兼容，以最新为准；App 无 `timeconstant` 迁移，出厂预设已无该键（`p2_multiband_contract_test.dart` 钉住）。 |
 | RV18-APP-07 compGains 逐段权重入口 | **已关闭（owner 2026-12-24 裁定）** | 经典模式取消逐段权重调节界面和功能，以阈值/比率等为准、所有频段一致处理；不恢复 `comp_band_editor.dart` / `compEffectiveRatio`（`compressor_ui_contract.dart` 注释已回写）。零权重警告+恢复按钮保留作旧预设兜底。 |
 | RV22-APP-13 插件信任 symlink TOCTOU | **已修（2026-12-25）** | 加载前重新解析并比较文件 ID：`PluginSourceIdentity`（真实路径+类型/大小/mtime/changed/mode）+ `resolveTrustedPluginSource` / `verifyTrustedPluginSource`；`state_session.dart` 自动恢复在 `pluginSlotLoad` 前复核，symlink 换目标或文件变更即拒绝。`plugin_restore_trust_test.dart` 新增 symlink 换根内/根外目标与文件变更用例；`flutter analyze` 0 issue。 |
-| RV22-APP-14 同步读阻塞音频 isolate 控制路径 | **仍开（架构项，owner 2026-12-24 裁定残留项完成后单开）** | `apo_transit.dart` 仍 `readAsBytesSync`（有界读/哈希复验）；同步读未移出音频 isolate。 |
+| RV22-APP-14 同步读阻塞音频 isolate 控制路径 | **已修（2026-12-25）** | 文件效果中转与孤儿回收改走 `Isolate.run` worker（`transitFileEffectOffThread` / `collectOrphansOffThread`）；`ApoParamPublisher` 异步转换 + 异步全量 flush（按 id 序号/in-flight 复用防旧任务覆盖，flush 检测源/序号变化重跑）；`onNumeric`/`onString` 同步更新镜像；`maybeCollectApoOrphans` 离线程回收。同步 API 保留供测试/兼容。方案与验证见 `docs/20-执行/APO中转同步读移出音频isolate-立项-2026-12-25.md`。 |
 | RV22-APP-24 用户目录只读锁语义 | **已关闭（owner 2026-12-25 裁定 A）** | 只读锁=不可移除但可聚合（现状），不改代码；canonical 去重已修（`1993da92`）。 |
 | RV22-APP-46 桌面 golden 基线 | **已修** | `63e83ab3` 再生（home/liveprog 目检，其余三张逐字节一致）；`AURA_GOLDEN_ENFORCE` 仍未进 CI（M-13 待裁定）。 |
 | RV22-APP-48..54 / 39..44 / 25..38 / 19..24 / 12..18 / 01..11 | **已修** | 对应 12-22 修复批提交（`37262ac9` / `3b28143c` / `70686073` / `8f28b2c8` / `9eb67368` / `c1e44253` / `3962a5f1` / `34741a52` / `3dc2d46d` / `90987ba2` / `d3d940cc` / `359bc786` 等）；RV22-APP-47 除外。 |
@@ -57,12 +57,11 @@
 - 2026-12-24 本轮闭合：RV22-ENG A-07（limiter 中置/前瞻硬钳完整修复）、12-18 ENG-14（ASIO 字符串槽 v3）、
   RV22-APP-47（不做旧预设兼容）、RV18-APP-07（经典模式取消逐段权重入口）、RV22-ENG B-09（登记不改）、
   APP 中优先级两项残余（接受现状，更优方案见 §四）。
-- 2026-12-25 本轮闭合：APP-13（加载前文件 ID 复核）、APP-24（裁定 A 现状）、B-12（P-126 映射统一）、
-  ENG 24（引擎拒绝 layout=1）、ENG 21（layout/output 纳入几何代际与块边界切换）、
-  TLS-02（裁定 C 保持现状）、TLS-152（50% 计数阈值）、M-22（裁定 A 平台门控）、
-  窄屏调试 HUD；B-10 暂按 A 待定。
-- 剩余待裁定/设计项/登记不改：ENG B-10（暂 A 待定）、TLS-12、TLS-15、MISC-07 AOCI；
-  APP-14 按 owner 裁定留待残留项完成后单开。
+- 2026-12-25 本轮闭合：APP-13（加载前文件 ID 复核）、APP-14（同步读移出音频 isolate 控制路径）、
+  APP-24（裁定 A 现状）、B-12（P-126 映射统一）、ENG 24（引擎拒绝 layout=1）、
+  ENG 21（layout/output 纳入几何代际与块边界切换）、TLS-02（裁定 C 保持现状）、
+  TLS-152（50% 计数阈值）、M-22（裁定 A 平台门控）、窄屏调试 HUD；B-10 暂按 A 待定。
+- 剩余待裁定/设计项/登记不改：ENG B-10（暂 A 待定）、TLS-12、TLS-15、MISC-07 AOCI。
 - 本轮顺手闭合：RV18-ENG-30 PATCHES 反向核对（补标记/superseded/收录口径）、RV18-ENG-36 注释（50→56）。
 
 ## 四、2026-12-24 owner 决策与待定项解释
@@ -124,7 +123,7 @@
   （`supportsMultiband = !PlatformProfile.uiIsAndroid`），按 `audioMode` 放开待产品裁定。选项：
   A 保持平台门控（推荐，Android 暂不支持分频）；B 按 `audioMode` 放开（需 Android 引擎/性能验证）；
   C 完全放开。建议 A，等 Android 分频实测后再议。
-- **RV22-APP-14**：按 owner 裁定，残留项完成后单开；本轮不动。
+- **RV22-APP-14**：按 owner 裁定，残留项完成后单开；2026-12-25 已单开实施，见 §五。
 
 
 ## 五、2026-12-25 owner 裁定与收尾
@@ -152,6 +151,12 @@
 - **RV22-TLS-152（选 B）**：加最小计数阈值。`clean_and_organize.py` 新增 `MIN_COUNT_RATIO=0.5`：
   旧 manifest 可读时任一类条目数低于上次 50% 即中止（`--force` 放行，`--allow-empty` 仍放行空源）；
   `manifest_type_counts` 按 type 统计；`test_resource_pipeline.py` 新增阈值/force/allow-empty/骤降中止用例。
+- **RV22-APP-14（残留项单开，2026-12-25 实施）**：音频 isolate 控制路径不再执行同步文件 I/O。
+  `ApoTransit` 新增 `transitFileEffectOffThread` / `collectOrphansOffThread`（`Isolate.run` worker；
+  源戳前后复验、缓存提示、`rootPrepared` 缓存、worker 日志抑制）；`ApoParamPublisher` 改为异步
+  转换 + 异步全量 flush（按 id 序号/in-flight 复用防旧任务覆盖，flush 检测源/序号变化重跑）；
+  `onNumeric`/`onString` 同步更新镜像；`maybeCollectApoOrphans` 离线程回收。同步 API 保留供
+  测试/兼容。方案与验证见 `docs/20-执行/APO中转同步读移出音频isolate-立项-2026-12-25.md`。
 - **新 bug：调试模式启动后窄屏不显示右下角调试小窗**：`DebugTrace.enabledListenable` 订阅运行时开关，
   `DebugHudOverlay` 立即挂载/卸下；`DebugTraceHud` 宽度/高度按屏幕钳制，窄屏（<600）抬到底栏上方 64dp；
   `debug_trace_test.dart` 新增 320×640 窄屏挂载/尺寸/底栏让位/卸下用例。
@@ -182,6 +187,13 @@
 - `pytest tools/tests/test_resource_pipeline.py` 46 PASS；`patch_id_scan` / `check_doc_links` /
   `doc_path_scan` / `hardcoded_path_scan` / `l10n_freshness` / `abi_consistency` /
   `gen_param_contract --check` / `gen_apo_param_layout --check` PASS。
+- RV22-APP-14：`flutter analyze` 0 issue；`apo_file_effect_cache_test` / `apo_transit_gc_test` /
+  `app1_ffi_resource_test` / `ui_event_dedup_test` 53 项 PASS；`smoke_apo_param_layout` /
+  `smoke_apo_engch_truncate` PASS；`smoke_android_hal_engine_host` / `smoke_spatial_fdn_removed`
+  回归 PASS；`check_doc_links` / `doc_path_scan` / `patch_id_scan` / `hardcoded_path_scan` /
+  `l10n_freshness` / `abi_consistency` / `gen_param_contract --check` /
+  `gen_apo_param_layout --check` PASS。
 - 提交：`8f384dba`（代码/测试/生成物/PATCHES）；本文档与 memory 回写随后提交。
 - RV18-ENG 21 提交：`dd7ea592`（代码/测试/生成物/方案文档）；`7124d99b`（Android HAL 钉死几何
   快照 seqlock，避免 `setNamedParam` 重钉与 `process` 并发撕裂）；本文档与 memory 回写随后提交。
+- RV22-APP-14 提交：`87afaa58`（代码/测试/方案文档）；本文档与 memory 回写随后提交。

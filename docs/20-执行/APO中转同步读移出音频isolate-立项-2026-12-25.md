@@ -139,3 +139,4 @@
   `gen_param_contract --check`、`gen_apo_param_layout --check` 全部 PASS。
 - 行尾/空白：`git ls-files --eol -m` 全部 `w/lf`；`git -c core.whitespace=cr-at-eol
   diff --check` 无输出。
+- 提交：`87afaa58`（代码/测试/方案文档）；复核记录与 memory 回写随后提交。
