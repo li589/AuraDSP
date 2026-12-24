@@ -3,7 +3,7 @@
 """installer/build/windows/build.py - Windows 平台构建器。
 
 全栈流程（引擎/AC/桥/测试目标/Flutter/staging/projectM/manifest/打包验签）
-继续由权威脚本 `tools/build/windows/build_windows.ps1` 完成；本模块负责
+继续由权威脚本 `installer/build/windows/build_windows.ps1` 完成；本模块负责
 统一参数校验、环境自检、旧 PowerShell 参数兼容与调用透传，避免重写流程
 造成回归。
 """
@@ -35,7 +35,7 @@ from installer.build.params import (  # noqa: E402
 )
 
 ROOT = _REPO_ROOT
-BUILD_WINDOWS_PS1 = ROOT / "tools" / "build" / "windows" / "build_windows.ps1"
+BUILD_WINDOWS_PS1 = ROOT / "installer" / "build" / "windows" / "build_windows.ps1"
 
 # build_windows.ps1 的测试目标集合（与旧 build.py 清单保持一致）。
 TEST_TARGETS = [
@@ -120,7 +120,7 @@ class WindowsBuilder:
 
     def __init__(self, project_root: Path | str | None = None):
         self.project_root = Path(project_root or _REPO_ROOT).resolve()
-        self.build_script = (self.project_root / "tools" / "build" / "windows"
+        self.build_script = (self.project_root / "installer" / "build" / "windows"
                              / "build_windows.ps1")
         self.build_dir = self.project_root / "build" / "windows" / "x64"
         self.engine_out = self.project_root / "core" / "desktop" / "windows" / "out"

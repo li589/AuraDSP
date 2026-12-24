@@ -115,7 +115,7 @@ EXEMPTIONS = {
         "2026-12-09 随 c8be7a45 删除且无替代品；README 以历史标注保留引用",
     "tools/build_windows.ps1":
         "AGENT.md §3.9 的 2026-11-25 历史事故叙述（当时路径）；"
-        "现址 tools/build/windows/build_windows.ps1",
+        "现址 installer/build/windows/build_windows.ps1",
     "gates/my_gate.py":
         "tools/README.md 登记指南里的示例文件名（模板），非真实路径",
 }

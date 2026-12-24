@@ -126,7 +126,7 @@ python tools/run.py list                      # 列出全部已注册工具与�
 # 统一入口（推荐）：引擎 + 桥 + 引擎 APO + Flutter 桌面端 + 资源同步（非交互）
 python tools/run.py build-windows --config Release
 # 或直接调底层脚本（等价）：
-.\tools\build\windows\build_windows.ps1 -BuildType Release
+.\installer\build\windows\build_windows.ps1 -BuildType Release
 # 单组件手动构建
 cmake --preset windows-x64
 cmake --build --preset windows-x64-release --target auradsp_engine plugin_host_x64

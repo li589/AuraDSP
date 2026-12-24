@@ -46,7 +46,7 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 | `lib/toolchain.py` | 工具链配置的 **Python 侧读取器**（与 `build/toolchain.ps1` 同源） |
 | `build/toolchain.ps1` | 工具链配置的 **PowerShell 侧读取器** |
 | `build/` | 构建与同步编排（`sync_artifacts`、`win_env_sanitize`、`progress_ui`、`verify_dll_copies`、API 推送/拉取…） |
-| `build/windows/` | Windows-only 实现（`build_windows.ps1`、`perf_regression.py`、`gpu_sampler`、批处理入口） |
+| `build/windows/` | Windows 旧入口兼容薄壳（转发 `installer/build/windows/` 实现；`sync_artifacts.ps1` 转发 `tools/build/sync_artifacts.py`） |
 | `gen/` | 生成器（`gen_theme`、`gen_apo_param_layout`、`gen_param_contract`、`l10n_cjk_scan`、`gen_reverb_presets`） |
 | `gen/uitest/` | UI 录制与坐标化用例生成（`ui_trace_collect` / `ui_case_gen`） |
 | `lib/` | 被 import 的共享模块（`viz_frame.py` = VizFrame 唯一 Python 镜像） |
@@ -171,7 +171,7 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 
 ### 构建（`group: build`）
 
-实现位于 `installer/build/`（统一入口 + windows/linux/android 平台层），构建层不反向依赖 packkit。
+实现位于 `installer/build/`（统一入口 + windows/linux/android 平台层；Windows 全栈脚本与 perf/gpu/批处理实现在 `installer/build/windows/`），构建层不反向依赖 packkit。
 
 | 工具 | 用途 |
 | :--- | :--- |
@@ -208,7 +208,7 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 
 ## 7. 边界（勿越界）
 
-- **发行物只由 `installer/` 产**：`build/windows/build_windows.ps1` 是开发循环的
+- **发行物只由 `installer/` 产**：`installer/build/windows/build_windows.ps1` 是开发循环的
   构建+测试+staging 编排，与发行打包是两回事。
 - **`Emergency_Fix_Audio.cmd` 保持根级直达**：面向用户的音频急救工具，
   内容被 `test/smoke/smoke_remote_tooling.py` 钉住。

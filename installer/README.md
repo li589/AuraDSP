@@ -4,7 +4,7 @@
 
 本项目目录汇总了 AuraDSP 面向所有支持平台的安装包制作、打包脚本、元数据管理，以及**自主研发的 Windows 安装向导子项目**。所有发行产物均遵循统一的工程标准，最终成果集中输出至根目录下的 `dist/` 目录。
 
-> **当前状态（2026-12-24 更新）**：**发布规范已裁定**（版本号 `vXX.XX.X`、首版 v0.1.0、发行平台 Win+Linux+Android、只从 `main` 构建、门禁全绿、每平台驱动包+便携包+正式安装包三件齐备，见 `docs/01_distribution_architecture.md` 发布总则）。**统一命令已就位**：构建层收进 `installer/build/`（统一 `build` + `build-windows|build-linux|build-android`），打包层收进 `installer/packkit/`，并在 `tools/run.py` 登记 `pack-windows|pack-linux|pack-android`（`group: pack`）与 `build-*` 成对；薄壳 `installer/<platform>/pack.py` 与旧参数契约不变。**三侧均已落地到「拉取即可构建发行包」**：Linux 一键 `python tools/run.py pack-linux --build`（引擎→bundle→同步→deb / 驱动配置包 / AppImage / tar.gz）；Windows 构建入口 `python tools/run.py build-windows`（底层 `tools/build/windows/build_windows.ps1`，引擎/桥/APO→Flutter→staging 补齐，非交互；`--package` 构建后打包），打包入口 `python tools/run.py pack-windows`（薄壳 `windows/pack.py`，实现见 `packkit/windows/`）；Android 一键 `python tools/run.py pack-android --build`（实现见 `packkit/android/`，split/universal/AAB + 可选 KSU 模块，签名走 `AURADSP_KEYSTORE*` / `toolchain.local.json` 的 `signing.android`，缺密钥回退 debug 并只告警）——**一轮完整交付**统一走 `release.py`（预检→分档打包→交付归集→哈希清单→平台自检；发布通道未接线），配自研两段式安装程序（C++ 引导壳 + Flutter 极光向导，见 `docs/02_windows_installer_design.md` 与 `docs/20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md`），由 `.github/workflows/windows-installer.yml` 在 windows-latest 持续验证编译与打包逻辑。资源包独立版本线（`resources-v*`，从 0.0.1 起）见 01 §2.4。
+> **当前状态（2026-12-24 更新）**：**发布规范已裁定**（版本号 `vXX.XX.X`、首版 v0.1.0、发行平台 Win+Linux+Android、只从 `main` 构建、门禁全绿、每平台驱动包+便携包+正式安装包三件齐备，见 `docs/01_distribution_architecture.md` 发布总则）。**统一命令已就位**：构建层收进 `installer/build/`（统一 `build` + `build-windows|build-linux|build-android`），打包层收进 `installer/packkit/`，并在 `tools/run.py` 登记 `pack-windows|pack-linux|pack-android`（`group: pack`）与 `build-*` 成对；薄壳 `installer/<platform>/pack.py` 与旧参数契约不变。**三侧均已落地到「拉取即可构建发行包」**：Linux 一键 `python tools/run.py pack-linux --build`（引擎→bundle→同步→deb / 驱动配置包 / AppImage / tar.gz）；Windows 构建入口 `python tools/run.py build-windows`（底层 `installer/build/windows/build_windows.ps1`，引擎/桥/APO→Flutter→staging 补齐，非交互；`--package` 构建后打包），打包入口 `python tools/run.py pack-windows`（薄壳 `windows/pack.py`，实现见 `packkit/windows/`）；Android 一键 `python tools/run.py pack-android --build`（实现见 `packkit/android/`，split/universal/AAB + 可选 KSU 模块，签名走 `AURADSP_KEYSTORE*` / `toolchain.local.json` 的 `signing.android`，缺密钥回退 debug 并只告警）——**一轮完整交付**统一走 `release.py`（预检→分档打包→交付归集→哈希清单→平台自检；发布通道未接线），配自研两段式安装程序（C++ 引导壳 + Flutter 极光向导，见 `docs/02_windows_installer_design.md` 与 `docs/20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md`），由 `.github/workflows/windows-installer.yml` 在 windows-latest 持续验证编译与打包逻辑。资源包独立版本线（`resources-v*`，从 0.0.1 起）见 01 §2.4。
 >
 > **SDK 归口（2026-12-24）**：Android SDK/NDK/JDK 默认读仓库根 `toolchain.json` / `toolchain.local.json` 的 `android` 段（`sdk_root` / `ndk_root` / `java_home`），显式环境变量最高优先；发布签名由 `signing.android` 段兜底（支持 `*_password_cmd`）；Linux projectM SDK 取 `sdk.projectm_linux_x64`，无效时回退本地 vendor 重编。
 >
@@ -20,7 +20,7 @@
 installer/
 ├── README.md                      # 本文档：发行与安装工程总纲
 ├── release.py                     # 统一发布编排（预检→构建→分档打包→交付归集；本轮不发布）
-├── build/                         # 构建层（2026-12-24 迁入）：统一 build.py + windows/linux/android 平台构建
+├── build/                         # 构建层（2026-12-24 迁入）：统一 build.py + windows/linux/android 平台构建（Windows 全栈实现在 build/windows/）
 ├── packkit/                       # 打包工具链内核（平台无关内核 + windows/ + linux/ + android/ 平台层，见 docs/07）
 ├── tests/                         # packkit 内核单测（windows/linux/android 三层，CI 同跑）
 ├── docs/                          # 详细架构与技术设计文档

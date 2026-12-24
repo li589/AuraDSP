@@ -387,7 +387,7 @@
     },
     {
       "name": "perf-regression",
-      "path": "build/windows/perf_regression.py",
+      "path": "../installer/build/windows/perf_regression.py",
       "group": "build",
       "desc": "四场景内存·CPU·GPU 性能回归（需前台桌面会话）",
       "platforms": [
@@ -396,7 +396,7 @@
     },
     {
       "name": "gpu-sampler",
-      "path": "build/windows/gpu_sampler.ps1",
+      "path": "../installer/build/windows/gpu_sampler.ps1",
       "group": "build",
       "desc": "按 PID 采 GPU 引擎利用率与显存（tab 分隔 CSV）",
       "platforms": [
@@ -406,7 +406,7 @@
     },
     {
       "name": "build-host-x86",
-      "path": "build/windows/build_host_x86.bat",
+      "path": "../installer/build/windows/build_host_x86.bat",
       "group": "build",
       "desc": "构建 32 位位桥宿主 plugin_host_x86",
       "platforms": [
@@ -416,7 +416,7 @@
     },
     {
       "name": "build-engine-inc",
-      "path": "build/windows/out_build_engine.bat",
+      "path": "../installer/build/windows/out_build_engine.bat",
       "group": "build",
       "desc": "增量引擎构建（历史硬编码入口）",
       "platforms": [
@@ -426,7 +426,7 @@
     },
     {
       "name": "smoke-process",
-      "path": "build/windows/run_smoke_process.bat",
+      "path": "../installer/build/windows/run_smoke_process.bat",
       "group": "build",
       "desc": "smoke 快捷跑：进程类",
       "platforms": [
@@ -436,7 +436,7 @@
     },
     {
       "name": "smoke-relevant",
-      "path": "build/windows/run_smoke_relevant.bat",
+      "path": "../installer/build/windows/run_smoke_relevant.bat",
       "group": "build",
       "desc": "smoke 快捷跑：相关项",
       "platforms": [
@@ -446,7 +446,7 @@
     },
     {
       "name": "remote-win10",
-      "path": "build/windows/remote_win10.ps1",
+      "path": "../installer/build/windows/remote_win10.ps1",
       "group": "build",
       "desc": "Win10 虚拟机远程命令（ssh 封装）",
       "platforms": [

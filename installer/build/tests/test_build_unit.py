@@ -314,7 +314,7 @@ class TestWindowsBuilder(unittest.TestCase):
     def test_validate_environment_ok_with_fake_tools(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            script = root / "tools" / "build" / "windows" / "build_windows.ps1"
+            script = root / "installer" / "build" / "windows" / "build_windows.ps1"
             script.parent.mkdir(parents=True)
             script.write_text("# ps1\n", encoding="utf-8")
             builder = WindowsBuilder(root)
@@ -330,7 +330,7 @@ class TestWindowsBuilder(unittest.TestCase):
     def test_validate_environment_missing_tools(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            script = root / "tools" / "build" / "windows" / "build_windows.ps1"
+            script = root / "installer" / "build" / "windows" / "build_windows.ps1"
             script.parent.mkdir(parents=True)
             script.write_text("# ps1\n", encoding="utf-8")
             builder = WindowsBuilder(root)
@@ -346,7 +346,7 @@ class TestWindowsBuilder(unittest.TestCase):
     def test_validate_environment_probes_powershell_fallback(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            script = root / "tools" / "build" / "windows" / "build_windows.ps1"
+            script = root / "installer" / "build" / "windows" / "build_windows.ps1"
             script.parent.mkdir(parents=True)
             script.write_text("# ps1\n", encoding="utf-8")
             builder = WindowsBuilder(root)
