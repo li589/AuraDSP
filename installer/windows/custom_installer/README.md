@@ -21,7 +21,7 @@
 
 实施规格（2026-11-06 定稿）：`docs/20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md`。
 架构为两段式——C++ 引导壳解出 Flutter 向导运行时，向导承载全部 UI 与安装引擎；
-打包入口为 `installer/windows/pack.py`（全量可传参）。
+打包入口为 `python tools/run.py pack-windows`（薄壳 `installer/windows/pack.py`，全量可传参）。
 
 ```text
 custom_installer/

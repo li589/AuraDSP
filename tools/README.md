@@ -16,6 +16,8 @@ python tools/run.py gate all              # 跑全部门禁（跳过 manual_only
 python tools/run.py gate abi              # 跑单项
 python tools/run.py test tools            # 跑工具自身的测试
 python tools/run.py check-toolchain --probe  # 探测工具链配置（新设备部署先跑这个）
+python tools/run.py build --platform linux   # 统一构建入口（windows|linux|android）
+python tools/run.py pack-android --build     # 平台打包（与 build-* 成对；缺产物预检如实失败）
 python tools/run.py <name> [args...]      # 调任意已注册工具，参数透传
 ```
 
@@ -96,7 +98,7 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 | :--- | :--- | :--- |
 | `name` | ✅ | 调用名，全局唯一；`run.py <name>` 用它 |
 | `path` | ✅ | 相对 `tools/`；**必须真实存在**（`test_run_registry` 会校验） |
-| `group` | ✅ | `gate`/`build`/`gen`/`test`/`probe`/`aoci`/`remote`，决定 `list` 分组 |
+| `group` | ✅ | `gate`/`build`/`pack`/`gen`/`test`/`probe`/`aoci`/`remote`，决定 `list` 分组 |
 | `desc` | ✅ | 一行说明 |
 | `platforms` | 可选 | 默认全平台；不匹配时 `run.py` 明确拒绝 |
 | `interpreter` | 可选 | 默认 `python`；另支持 `pwsh` / `bash` |
@@ -167,14 +169,29 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 | `dart-tests` | Dart 测试门禁（按文件串行 + 失败重试） |
 | `smoke` | 引擎冒烟（转发 `test/runner.py`） |
 
-### 构建
+### 构建（`group: build`）
+
+实现位于 `installer/build/`（统一入口 + windows/linux/android 平台层），构建层不反向依赖 packkit。
 
 | 工具 | 用途 |
 | :--- | :--- |
+| `build` | 统一构建入口：`--platform windows\|linux\|android`（`--package` 仅 Windows） |
+| `build-windows` | Windows 全栈构建/产物整理/资源打包流水线（兼容旧参数/旧路径；`--package` 构建后打包） |
+| `build-linux` | Linux 构建（CMake/projectM → Flutter/sync；仅 Linux） |
+| `build-android` | Android 构建（Flutter APK/AAB + KSU 模块；`--verify` 探测 SDK/NDK/JDK） |
 | `sync-artifacts` | 引擎/宿主/桥产物分发改到 test/、app-runner、dist 三处 |
 | `verify-dll` | DLL 三处同哈希单向校验 |
 | `win-env` | Windows 环境变量大小写归一化启动器（构建链必经） |
-| `build-windows` | Windows 全栈构建/产物整理/资源打包流水线 |
+
+### 打包（`group: pack`）
+
+与 `build-*` 成对；`pack all` 只做归集打包、不自动触发构建，缺产物时各包预检如实失败并汇总非零 rc。
+
+| 工具 | 用途 |
+| :--- | :--- |
+| `pack-windows` | Windows 打包（driver/portable/setup/staging；CLI 契约不变） |
+| `pack-linux` | Linux 打包（deb/driver/AppImage/portable；`--build` 先构建；仅 Linux） |
+| `pack-android` | Android 打包（APK/AAB/KSU；`--build` 先构建） |
 
 ### 生成器
 
