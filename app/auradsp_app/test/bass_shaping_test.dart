@@ -307,6 +307,36 @@ void main() {
       expect(model.bassmonoPairs, 0x09); // 0x01 | 0x08 = 0x09
     });
 
+    testWidgets('F-05：立体声/矩阵路径下低频搁架声道路由显示直通提示', (tester) async {
+      tester.view.physicalSize = const Size(1280, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.setBassShapingEnabled(true);
+      model.setChannelsCountMode(1);
+      model.setChannelsCount(8);
+      model.channelsMode = 1;
+
+      await tester.pumpWidget(_wrap(BassShapingCard(model: model), model));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'),
+        findsNothing,
+      );
+
+      // 矩阵下混路径：shelf 掩码不生效，行内明示直通提示
+      model.channelsMode = 0;
+      await tester.pumpWidget(_wrap(BassShapingCard(model: model), model));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('响应式无溢出断言：360, 480, 720 宽度', (tester) async {
       for (final width in [360.0, 480.0, 720.0]) {
         tester.view.physicalSize = Size(width, 1600.0);

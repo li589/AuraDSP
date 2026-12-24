@@ -133,26 +133,60 @@ class BassShapingCard extends StatelessWidget {
             ? rawVal
             : (rawVal is double ? rawVal.toInt() : ChannelRoutingSelector.fullMaskFor(chCount));
 
-        return LabeledChoiceRow(
-          label: l.channelSelection,
-          infoMessage: l.bassShelfRoutingHint,
-          enabled: model.shelfOn,
-          labelStyle: labelOf(p, size: 12).copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-          optionLabels: [for (final c in channels) c.code],
-          optionExtra: 28,
-          options: [
-            for (var i = 0; i < channels.length; i++)
-              _buildShelfChannelChip(
-                context,
-                p,
-                channels[i].bit,
-                channels[i].code,
-                (currentMask & (1 << channels[i].bit)) != 0,
-                model.shelfOn,
-                currentMask,
+        final stereoPath = model.isStereoPath;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LabeledChoiceRow(
+              label: l.channelSelection,
+              infoMessage:
+                  stereoPath ? l.routingStereoPathHint : l.bassShelfRoutingHint,
+              enabled: model.shelfOn,
+              labelStyle: labelOf(p, size: 12).copyWith(
+                fontWeight: FontWeight.w600,
               ),
+              optionLabels: [for (final c in channels) c.code],
+              optionExtra: 28,
+              options: [
+                for (var i = 0; i < channels.length; i++)
+                  _buildShelfChannelChip(
+                    context,
+                    p,
+                    channels[i].bit,
+                    channels[i].code,
+                    (currentMask & (1 << channels[i].bit)) != 0,
+                    model.shelfOn,
+                    currentMask,
+                  ),
+              ],
+            ),
+            // F-05：立体声/矩阵路径下 shelf 掩码不生效，与 gate/filter 同口径明示。
+            if (stereoPath) ...[
+              const SizedBox(height: AuraSpace.xs),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: p.panelRaised.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: p.hairline),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline_rounded,
+                        size: 14, color: p.textDim),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        l.routingStereoPathHint,
+                        style: captionOf(p, color: p.textDim)
+                            .copyWith(fontSize: 11),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         );
       },
