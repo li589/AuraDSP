@@ -2506,10 +2506,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Psychoacoustic bass: synthesizes harmonics of the low band so small speakers suggest deep bass. In discrete multichannel mode it runs independently on every channel.';
 
   @override
-  String get bassInjectionOrderHint =>
-      'In the discrete multichannel chain, bass mono runs after tube and before comp, and psychoacoustic bass runs after comp (both before EQ/arbmag); in the stereo chain both run before those effects — the same card can sound different on each path.';
-
-  @override
   String get bassBlend => 'Harmonic Blend';
 
   @override

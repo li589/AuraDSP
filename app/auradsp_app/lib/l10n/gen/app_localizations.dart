@@ -4495,12 +4495,6 @@ abstract class AppLocalizations {
   /// **'心理声学低音：为低频带合成谐波，让小单元也能听见深低音。离散多声道模式下对每个声道独立处理。'**
   String get bassHarmonicsInfo;
 
-  /// No description provided for @bassInjectionOrderHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'多声道离散链中，低音单声道化排在电子管之后、压限之前，心理声学低音排在压限之后（两者都在 EQ/arbmag 之前）；立体声链中二者都排在这些效果之前——同卡参数在两条链的听感可能不同。'**
-  String get bassInjectionOrderHint;
-
   /// No description provided for @bassBlend.
   ///
   /// In zh, this message translates to:

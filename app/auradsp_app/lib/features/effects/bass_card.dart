@@ -63,15 +63,6 @@ class _BassCard extends StatelessWidget {
             l.flfrOnlyHint,
             style: captionOf(p, color: p.textDim).copyWith(fontSize: 11.5),
           ),
-          // F-04：bassmono/basspsycho 在立体声链与离散 MC 链的注入点不同
-          // （stereo 在 shelf/dyneq/tube/comp 之前；MC 在 tube/comp 之后、
-          // eq/arbmag 之前）——同卡参数在两条链听感可能不同，UI 明示。
-          const SizedBox(height: AuraSpace.xxs),
-          Text(
-            l.bassInjectionOrderHint,
-            key: const ValueKey('bassInjectionOrderHint'),
-            style: captionOf(p, color: p.textDim).copyWith(fontSize: 11.5),
-          ),
         ],
       ),
     );

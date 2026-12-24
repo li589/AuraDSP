@@ -2295,6 +2295,25 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
         gate_process_mc(h, dst, frames, ch);
     }
     sample_stage_peak_mc(h, 13, dst, frames, ch);   /* Stage 13: Gate stage output */
+
+    /* F-04（2026-12-24 owner 裁定：统一到 stereo 位置）：bassmono / basspsycho
+     * 与立体声链同序，排在 gate 之后、Stage 0 插件/shelf/dyneq/tube/comp 之前。
+     * 此前 MC 链把它们放在 tube/comp 之后，同一张低音卡的谐波经过的后级与
+     * 2ch 链不同；统一后两条链的谐波都经过 shelf/dyneq/tube/comp/eq/arbmag。 */
+    /* [PATCHED-AuraDSP P-026 E4] Stage 16: BassMono 采样点跨模式同语义（采在 basspsycho 之前）；
+     * WP4 升级为全声道处理（支持标准四对与 merge 模式） */
+    if (h->p.bassmono_enable.load(std::memory_order_relaxed)) {
+        bassmono_process_mc(h, dst, frames, ch);
+    }
+    sample_stage_peak_mc(h, 16, dst, frames, ch); /* Stage 16: BassMono 全声道 */
+
+    /* 心理声学低音：与立体声链同序（bassmono 之后、Stage 0 插件之前）。
+     * R-G04-2：逐声道 MC 版（全部声道独立合成），不再只抽 FL/FR 过立体声版；
+     * 门控与立体声路径同口径（bass_enable）。 */
+    if (h->p.bass_enable.load(std::memory_order_relaxed)) {
+        basspsycho_process_mc(h, dst, frames, ch);
+    }
+
     auradsp::plugin_chain_process_n(h, 0, dst, (uint32_t)frames, (uint32_t)ch);
 
     /* 2026-12-18：shelf 就算 gain==0 也恒处理（单位滤波），保持 IIR 状态
@@ -2313,13 +2332,6 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
 
     auradsp::plugin_chain_process_n(h, 1, dst, (uint32_t)frames, (uint32_t)ch);
 
-    /* [PATCHED-AuraDSP P-026 E4] Stage 16: BassMono 采样点跨模式同语义（采在 basspsycho 之前）；
-     * WP4 升级为全声道处理（支持标准四对与 merge 模式） */
-    if (h->p.bassmono_enable.load(std::memory_order_relaxed)) {
-        bassmono_process_mc(h, dst, frames, ch);
-    }
-    sample_stage_peak_mc(h, 16, dst, frames, ch); /* Stage 16: BassMono 全声道 */
-
     /* [PATCHED-AuraDSP P-034] Step 10: comp_process_mc (全声道逐声道/成对独立压缩) */
     comp_process_mc(h, dst, frames, ch);
     /* [第四十九轮 S1] comp 逐声道采样补接：mode=0 逐声道独立，
@@ -2327,16 +2339,6 @@ void process_multichannel_chain(auradsp_handle h, const float* src, float* dst, 
     sample_stage_mc_vendor(h, 1, dst, frames, ch);   /* Stage 1: Comp (S1 补接) */
 
     // 3. Category B 跨声道/声场效果器与前置 FL/FR vendor 核心（仅作用于前置立体声对，保持环绕声场完整性）
-    /* Step 11: 心理声学低音（自研，设备率，不需要采样率转换）。
-     * vendor bass 已并入 Step 14 的同一次 StageSet（B2-R1：全链只做一次
-     * ASRC）；本级留在原位，因为谐波本来就该由 EQ 前的信号生成，而且它
-     * 不进 ASRC、没有跨声道时差代价。
-     * R-G04-2：改走逐声道 MC 版（全部声道独立合成），不再只抽
-     * FL/FR 过立体声版；门控与立体声路径同口径（bass_enable）。 */
-    if (h->p.bass_enable.load(std::memory_order_relaxed)) {
-        basspsycho_process_mc(h, dst, frames, ch);
-    }
-
     /* EQ 输入 tap：MC 全声道均值，与输出 viz_write 的同口径合成关系一致。 */
     viz_write_eq_in(h, dst, frames, ch);
 

@@ -111,7 +111,7 @@ void main() {
 
     test('离散 MC 使用固定真序并忽略 graph.order', () {
       expect(kTrueChainMcOrder, [
-        'filter', 'deesser', 'gate', 'dyneq', 'tube', 'bassmono', 'comp', 'eq',
+        'filter', 'deesser', 'gate', 'bassmono', 'dyneq', 'tube', 'comp', 'eq',
         'arbmag', 'bass', 'convolver', 'ddc', 'liveprog', 'crossfeed',
         'stereo', 'haas', 'spatial', 'exciter', 'reverb', 'loudness',
       ]);

@@ -2395,10 +2395,6 @@ class AppLocalizationsJa extends AppLocalizations {
       '心理音響ベース：低域の倍音を合成し、小型スピーカーでも深い低音を感じさせます。ディスクリートマルチチャンネル時は全チャンネル独立に処理します。';
 
   @override
-  String get bassInjectionOrderHint =>
-      'ディスクリートマルチチャンネルでは、ベースモノラル化はチューブの後・コンプの前、心理音響ベースはコンプの後（いずれも EQ/arbmag の前）に配置されます。ステレオでは両方ともこれらの前段のため、同じカードでも経路によって聴感が異なる場合があります。';
-
-  @override
   String get bassBlend => 'ブレンドバランス';
 
   @override

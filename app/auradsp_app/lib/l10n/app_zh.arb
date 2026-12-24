@@ -1142,7 +1142,6 @@
   "bassCutoff": "截止频率",
   "bassHarmonics": "谐波注入量",
   "bassHarmonicsInfo": "心理声学低音：为低频带合成谐波，让小单元也能听见深低音。离散多声道模式下对每个声道独立处理。",
-  "bassInjectionOrderHint": "多声道离散链中，低音单声道化排在电子管之后、压限之前，心理声学低音排在压限之后（两者都在 EQ/arbmag 之前）；立体声链中二者都排在这些效果之前——同卡参数在两条链的听感可能不同。",
   "bassBlend": "谐波混合比",
   "bassSubFloor": "下潜保护切除",
   "tubeDrive": "饱和驱动度",

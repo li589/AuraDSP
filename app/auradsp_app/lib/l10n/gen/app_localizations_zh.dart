@@ -2359,10 +2359,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '心理声学低音：为低频带合成谐波，让小单元也能听见深低音。离散多声道模式下对每个声道独立处理。';
 
   @override
-  String get bassInjectionOrderHint =>
-      '多声道离散链中，低音单声道化排在电子管之后、压限之前，心理声学低音排在压限之后（两者都在 EQ/arbmag 之前）；立体声链中二者都排在这些效果之前——同卡参数在两条链的听感可能不同。';
-
-  @override
   String get bassBlend => '谐波混合比';
 
   @override

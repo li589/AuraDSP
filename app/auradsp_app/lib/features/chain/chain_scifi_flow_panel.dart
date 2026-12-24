@@ -720,7 +720,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
       for (final id in widget.order) {
         addCoreNode(id);
         switch (id) {
-          case 'gate':
+          case 'bassmono':
             addPluginSlotsForStage(0);
             break;
           case 'tube':
