@@ -526,7 +526,8 @@ final class AuraDspLib {
           .lookup<NativeFunction<Int32 Function(Pointer<Void>)>>(
               'auradsp_stream_boundary')
           .asFunction<int Function(Pointer<Void>)>();
-    } catch (_) {
+    } catch (e) {
+      // swallow: 旧引擎缺少 stream_boundary 导出时保持 null，调用侧跳过
       return null;
     }
   }();

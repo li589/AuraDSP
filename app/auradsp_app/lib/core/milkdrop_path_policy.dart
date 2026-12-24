@@ -50,7 +50,9 @@ abstract final class MilkdropPathPolicy {
                   PlatformProfile.pathKey(real)) {
             return true;
           }
-        } catch (_) {}
+        } catch (e) {
+          // swallow: 候选文件不存在/断链/无权限，跳过该授权项
+        }
       }
       for (final dir in allowedDirs) {
         if (dir.isEmpty) continue;
@@ -63,10 +65,13 @@ abstract final class MilkdropPathPolicy {
           )) {
             return true;
           }
-        } catch (_) {}
+        } catch (e) {
+          // swallow: 候选目录不可解析或不存在，跳过该授权目录
+        }
       }
       return false;
-    } catch (_) {
+    } catch (e) {
+      // swallow: 路径 stat/解析失败时按不可信拒绝，返回 false
       return false;
     }
   }

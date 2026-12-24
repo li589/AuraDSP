@@ -103,7 +103,8 @@ abstract final class ApoTransit {
     try {
       _copiedMtimeUs[dest] =
           File(dest).statSync().modified.microsecondsSinceEpoch;
-    } catch (_) {
+    } catch (e) {
+      // swallow: stat 失败时删除 mtime 账本，后续按重验哈希处理
       _copiedMtimeUs.remove(dest);
     }
   }
@@ -139,7 +140,8 @@ abstract final class ApoTransit {
       }
       _copiedMtimeUs[path] = mtimeUs;
       return true;
-    } catch (_) {
+    } catch (e) {
+      // swallow: 副本 stat/读哈希失败视为不可信，清账并返回 false
       _copiedMtimeUs.remove(path);
       return false;
     }
@@ -165,7 +167,8 @@ abstract final class ApoTransit {
       if (actual != stem) return false;
       _copiedMtimeUs[source] = mtimeUs;
       return true;
-    } catch (_) {
+    } catch (e) {
+      // swallow: 源 stat/读哈希失败视为不可验证，返回 false
       return false;
     }
   }
@@ -185,7 +188,8 @@ abstract final class ApoTransit {
         modifiedUs: st.modified.microsecondsSinceEpoch,
         changedUs: st.changed.microsecondsSinceEpoch,
       );
-    } catch (_) {
+    } catch (e) {
+      // swallow: 源路径不存在/断链/无权限时无身份戳，返回 null
       return null;
     }
   }
@@ -224,7 +228,8 @@ abstract final class ApoTransit {
               FileSystemEntityType.file
           ? real
           : null;
-    } catch (_) {
+    } catch (e) {
+      // swallow: 路径不可解析或断链时视为无有效源，返回 null
       return null;
     }
   }
