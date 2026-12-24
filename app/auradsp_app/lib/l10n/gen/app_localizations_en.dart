@@ -320,7 +320,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gateHintHold =>
-      'Milliseconds to stay fully open after the signal drops below the close threshold; avoids cutting pauses or drum tails.';
+      'Milliseconds to stay fully open after the signal drops below the open threshold (still held inside the hysteresis band); avoids cutting pauses or drum tails.';
 
   @override
   String get gateHintAttack =>
@@ -2505,6 +2505,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Psychoacoustic bass: synthesizes harmonics of the low band so small speakers suggest deep bass. In discrete multichannel mode it runs independently on every channel.';
 
   @override
+  String get bassInjectionOrderHint =>
+      'In the discrete multichannel chain, bass mono runs after tube and before comp, and psychoacoustic bass runs after comp (both before EQ/arbmag); in the stereo chain both run before those effects — the same card can sound different on each path.';
+
+  @override
   String get bassBlend => 'Harmonic Blend';
 
   @override
@@ -3319,6 +3323,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get channelBalanceHint =>
       'Per-channel independent level scaling. Final channel volume = master input gain × individual balance.';
+
+  @override
+  String get inputSystemFxBalanceHint =>
+      'System-wide mode maps master input gain only; per-channel balance has no system counterpart and is disabled.';
 
   @override
   String get channelLeft => 'Left Channel (L)';

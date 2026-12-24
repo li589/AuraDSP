@@ -301,7 +301,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gateHold => '保持时间';
 
   @override
-  String get gateHintHold => '信号跌破关门阈值后，保持完全导通的毫秒数。防止语间停顿或鼓点泛音被过早斩断。';
+  String get gateHintHold =>
+      '信号跌破开启阈值后，保持完全导通的毫秒数（迟滞带内仍保持开门）。防止语间停顿或鼓点泛音被过早斩断。';
 
   @override
   String get gateHintAttack => '信号越过开启阈值后门打开的速度。太慢会吃掉起音，太快可能引入瞬态爆音。';
@@ -2358,6 +2359,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '心理声学低音：为低频带合成谐波，让小单元也能听见深低音。离散多声道模式下对每个声道独立处理。';
 
   @override
+  String get bassInjectionOrderHint =>
+      '多声道离散链中，低音单声道化排在电子管之后、压限之前，心理声学低音排在压限之后（两者都在 EQ/arbmag 之前）；立体声链中二者都排在这些效果之前——同卡参数在两条链的听感可能不同。';
+
+  @override
   String get bassBlend => '谐波混合比';
 
   @override
@@ -3149,6 +3154,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get channelBalanceHint => '每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 该声道控制。';
+
+  @override
+  String get inputSystemFxBalanceHint => '系统全局模式只映射总输入增益，逐声道平衡在系统侧无对应能力，已禁用。';
 
   @override
   String get channelLeft => '左声道 (L)';

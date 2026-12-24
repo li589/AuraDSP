@@ -634,7 +634,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHintHold.
   ///
   /// In zh, this message translates to:
-  /// **'信号跌破关门阈值后，保持完全导通的毫秒数。防止语间停顿或鼓点泛音被过早斩断。'**
+  /// **'信号跌破开启阈值后，保持完全导通的毫秒数（迟滞带内仍保持开门）。防止语间停顿或鼓点泛音被过早斩断。'**
   String get gateHintHold;
 
   /// No description provided for @gateHintAttack.
@@ -4495,6 +4495,12 @@ abstract class AppLocalizations {
   /// **'心理声学低音：为低频带合成谐波，让小单元也能听见深低音。离散多声道模式下对每个声道独立处理。'**
   String get bassHarmonicsInfo;
 
+  /// No description provided for @bassInjectionOrderHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'多声道离散链中，低音单声道化排在电子管之后、压限之前，心理声学低音排在压限之后（两者都在 EQ/arbmag 之前）；立体声链中二者都排在这些效果之前——同卡参数在两条链的听感可能不同。'**
+  String get bassInjectionOrderHint;
+
   /// No description provided for @bassBlend.
   ///
   /// In zh, this message translates to:
@@ -5910,6 +5916,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 该声道控制。'**
   String get channelBalanceHint;
+
+  /// No description provided for @inputSystemFxBalanceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式只映射总输入增益，逐声道平衡在系统侧无对应能力，已禁用。'**
+  String get inputSystemFxBalanceHint;
 
   /// No description provided for @channelLeft.
   ///

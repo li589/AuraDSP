@@ -310,7 +310,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get gateHintHold =>
-      '信号が閉じしきい値を下回ってから全開を保つ時間（ms）。語間の無音やドラムの余韻の早期遮断を防ぎます。';
+      '信号が開きしきい値を下回ってから全開を保つ時間（ms）。ヒステリシス帯内でも開いたまま保持します。語間の無音やドラムの余韻の早期遮断を防ぎます。';
 
   @override
   String get gateHintAttack =>
@@ -2395,6 +2395,10 @@ class AppLocalizationsJa extends AppLocalizations {
       '心理音響ベース：低域の倍音を合成し、小型スピーカーでも深い低音を感じさせます。ディスクリートマルチチャンネル時は全チャンネル独立に処理します。';
 
   @override
+  String get bassInjectionOrderHint =>
+      'ディスクリートマルチチャンネルでは、ベースモノラル化はチューブの後・コンプの前、心理音響ベースはコンプの後（いずれも EQ/arbmag の前）に配置されます。ステレオでは両方ともこれらの前段のため、同じカードでも経路によって聴感が異なる場合があります。';
+
+  @override
   String get bassBlend => 'ブレンドバランス';
 
   @override
@@ -3192,6 +3196,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get channelBalanceHint => '各チャンネルの独立音量制御。最終音量 = 全体入力ゲイン × 各チャンネルバランス。';
+
+  @override
+  String get inputSystemFxBalanceHint =>
+      'システム全体モードでは全体入力ゲインのみ同期します。チャンネル別バランスはシステム側に対応機能がないため無効です。';
 
   @override
   String get channelLeft => '左チャンネル (L)';
