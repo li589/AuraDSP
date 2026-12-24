@@ -148,6 +148,9 @@ class _DelegatingFile implements File {
   Future<RandomAccessFile> open({FileMode mode = FileMode.read}) =>
       _delegate.open(mode: mode);
   @override
+  RandomAccessFile openSync({FileMode mode = FileMode.read}) =>
+      _delegate.openSync(mode: mode);
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -270,6 +273,19 @@ void main() {
         ),
         0,
       );
+    });
+
+    test('off-thread wrapper removes old unreferenced entries', () async {
+      final stale = makeFile('stale-offthread.wav', old);
+      final kept = makeFile('keep-offthread.wav', old);
+      final removed = await ApoTransit.collectOrphansOffThread(
+        {kept.path},
+        rootOverride: tmp.path,
+        nowOverride: now,
+      );
+      expect(removed, 1);
+      expect(stale.existsSync(), isFalse);
+      expect(kept.existsSync(), isTrue);
     });
 
     test('referenced matching is slash/case tolerant', () {
@@ -870,11 +886,10 @@ void main() {
       });
       final evilDir = Directory('${root.path}/src/good.evil')
         ..createSync(recursive: true);
-      final payload = File('${root.path}/payload')
+      final payload = File('${root.path}/payload.wav')
         ..writeAsBytesSync([1, 2, 3, 4]);
-      // 源 basename 是 payload（无点），最后一个点来自目录 good.evil；
-      // 旧实现会把 `evil/../../payload` 拼进目标名并越出中转根。
-      final sourcePath = '${evilDir.path}/../../payload';
+      // 目录名带点且路径含 `..`：扩展名只能取 basename，目标不得越出中转根。
+      final sourcePath = '${evilDir.path}/../../payload.wav';
       final result = ApoTransit.transitFileEffect(
         sourcePath,
         rootOverride: '${root.path}/transit',
@@ -887,6 +902,17 @@ void main() {
       expect(result.path, isNot(contains('..')));
       expect(File(result.path!).readAsBytesSync(), [1, 2, 3, 4]);
       expect(payload.existsSync(), isTrue);
+
+      // basename 无扩展名：不得剥除后假装成功，结构化拒绝且不落盘。
+      final noExt = File('${root.path}/payload')
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      final rejected = ApoTransit.transitFileEffect(
+        '${evilDir.path}/../../payload',
+        rootOverride: '${root.path}/transit',
+      );
+      expect(rejected.path, isNull);
+      expect(rejected.errorMessage, contains('unsupported file extension'));
+      expect(noExt.existsSync(), isTrue);
     });
 
     test('isTransitPath 验存在/普通文件；已复制目标被删后重新落盘', () {

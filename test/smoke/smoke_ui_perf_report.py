@@ -34,6 +34,8 @@ TRACE_DART = os.path.join(ROOT, 'app', 'auradsp_app', 'lib', 'core', 'debug',
 MAIN_DART = os.path.join(ROOT, 'app', 'auradsp_app', 'lib', 'main.dart')
 EVENTS_DART = os.path.join(ROOT, 'app', 'auradsp_app', 'lib', 'core', 'state',
                            'state_events.dart')
+WASAPI_STATS_DART = os.path.join(ROOT, 'app', 'auradsp_app', 'lib', 'engine',
+                                 'audio_out', 'wasapi_pump_stats.dart')
 REGISTRY = os.path.join(ROOT, 'tools', 'registry.json')
 
 # 发射端事件：(类别, action, data 里必须出现的键, 最少调用点数)。
@@ -44,6 +46,7 @@ EMITTERS = (
      ('fps', 'buildMs', 'rasterMs', 'jankFrames', 'windowMs', 'route'), 1),
     ('perf', 'interaction.latency', ('id', 'pointerToCommitMs', 'pointerToAckMs'), 1),
     ('engine', 'ack', ('id', 'rc', 'tookMs'), 1),
+    ('perf', 'wasapi.stats', (), 1),
 )
 
 # 自检里必须以 PASS 在场的关键手算项（防「自检被删得只剩空壳」）。
@@ -64,6 +67,11 @@ SELFTEST_NEEDLES = (
     '无可比基线时返回 False：得 False，期望 False',
     '会话不存在 → 2（输入错误）：得 2，期望 2',
     '没有性能样本 + --require-perf → 1：得 1，期望 1',
+    'WASAPI 快照数 = 1（坏样本剔除）：得 1，期望 1',
+    'WASAPI 欠载计数：得 2，期望 2',
+    'WASAPI 坏样本计数 = 1：得 1，期望 1',
+    '报告含 WASAPI 欠载计数：得 True，期望 True',
+    'WASAPI 对比行存在：得 True，期望 True',
 )
 
 
@@ -141,7 +149,8 @@ def source_contract(tool_src):
     dart = read(TRACE_DART)
     actions = dict(re.findall(r"(?m)^ACTION_(\w+) = '([^']+)'", tool_src))
     wanted = {'FRAME': 'frame.sample', 'LATENCY': 'interaction.latency',
-              'ACK': 'ack', 'REGISTER': 'control.register', 'HIT': 'control.hit'}
+              'ACK': 'ack', 'REGISTER': 'control.register', 'HIT': 'control.hit',
+              'WASAPI': 'wasapi.stats'}
     ok &= check(actions == wanted, f'工具的 action 常量 = {wanted}（实际 {actions}）')
     ok &= check(not any('/' in a for a in actions.values()),
                 '工具的 action 不带类别前缀（落盘行的前缀在 cat 字段）')
@@ -155,6 +164,13 @@ def source_contract(tool_src):
         for key in keys:
             has = sites and all(re.search(r"'%s'\s*:" % re.escape(key), s) for s in sites)
             ok &= check(bool(has), f'event(\'{cat}\', \'{action}\') 的 data 含 \'{key}\'')
+    # wasapi.stats 的字段由 wasapi_pump_stats.dart 的 snapshot() 产出；
+    # 工具读的键必须都在那里（发射端只做 data: stats 透传）。
+    stats_src = read(WASAPI_STATS_DART)
+    for key in ('polls', 'writes', 'framesWritten', 'underruns', 'starved',
+                'stalls', 'pumpIntervalMs', 'writeGapMs', 'bufferLevel'):
+        ok &= check(bool(re.search(r"'%s'\s*:" % key, stats_src)),
+                    f'wasapi.stats 的 data 含 \'{key}\'（wasapi_pump_stats.dart）')
     # 帧数还原依赖的两条采集口径：fps = 帧数 / 窗口秒数；fps 保留一位小数。
     main_src = read(MAIN_DART)
     ok &= check(bool(re.search(r"fps:\s*n\s*/\s*\(spanMs\s*/\s*1000\.0\)", main_src)),
@@ -239,6 +255,28 @@ def build_trace():
         if rc is not None:
             data['rc'] = rc
         rows.append(row(ts, 'e2e', 'engine', 'ack', data))
+    rows.append(row('T10:00:03.300', 'e2e', 'perf', 'wasapi.stats', {
+        'polls': 100, 'writes': 90, 'framesWritten': 21600,
+        'underruns': 2, 'starved': 1, 'stalls': 3,
+        'bufferFrames': 1920, 'bufferMs': 40.0,
+        'pumpIntervalMs': {'n': 99, 'window': 99, 'meanMs': 5.2, 'p50Ms': 5.0,
+                           'p95Ms': 12.0, 'p99Ms': 20.0, 'maxMs': 25.0,
+                           'bucketsMs': {'0-5': 80, '5-10': 10, '10-20': 5,
+                                         '20-40': 4, '40-80': 0, '80-160': 0,
+                                         '160-320': 0, '320+': 0}},
+        'writeGapMs': {'n': 89, 'window': 89, 'meanMs': 5.1, 'p50Ms': 5.0,
+                       'p95Ms': 8.0, 'p99Ms': 45.0, 'maxMs': 50.0,
+                       'bucketsMs': {'0-5': 70, '5-10': 15, '10-20': 2,
+                                     '20-40': 1, '40-80': 1, '80-160': 0,
+                                     '160-320': 0, '320+': 0}},
+        'bufferLevel': {'minFrames': 0, 'avgFrames': 1500.0, 'maxFrames': 1920,
+                        'minPct': 0.0, 'avgPct': 78.1, 'maxPct': 100.0,
+                        'availMinFrames': 0, 'availAvgFrames': 420.0,
+                        'availMaxFrames': 1920,
+                        'histogram': {'0': 2, '0-25%': 3, '25-50%': 5,
+                                      '50-75%': 20, '75-100%': 70}}}))
+    rows.append(row('T10:00:03.400', 'e2e', 'perf', 'wasapi.stats',
+                    {'polls': 1}))  # 坏：缺字段
     rows.append(row('T10:00:12.000', 'quiet', 'ui', 'control.hit',
                     {'id': 'quiet.btn', 'widget': 'button'}))
     rows.append(row('T11:00:00.100', 'later', 'perf', 'frame.sample',
@@ -334,6 +372,16 @@ def assert_summary(s):
                 f'（实际 {cov["missed"]}）')
     ok &= check(cov['unregisteredHits'] == ['legacy.control'],
                 f'未登记的命中单独列出（实际 {cov["unregisteredHits"]}）')
+
+    wa = s['wasapi']
+    ok &= check(wa['snapshots'] == 1 and wa['badSamples'] == 1
+                and wa['latest']['underruns'] == 2
+                and wa['latest']['starved'] == 1
+                and wa['latest']['stalls'] == 3,
+                f'WASAPI 快照 1 条 / 坏样本 1 / 欠载 2 / 饿死 1 / 迟到 3'
+                f'（实际 {wa["snapshots"]}/{wa["badSamples"]}/'
+                f'{wa["latest"]["underruns"]}/{wa["latest"]["starved"]}/'
+                f'{wa["latest"]["stalls"]}）')
     return ok
 
 
@@ -364,7 +412,7 @@ def end_to_end():
 
         for needle in ('会话 e2e：', '覆盖率 50.0%', '卡顿帧 2（占 1.1%',
                        'route (未标注)', 'param.lpCode ×1', 'tookMs=-1',
-                       'plug.filter.all'):
+                       'plug.filter.all', 'underruns=2', 'WASAPI 泵诊断'):
             ok &= check(needle in out, f'报告文本含「{needle}」')
 
         rc, out = run_tool('--trace', trace, '--json', summary_path)

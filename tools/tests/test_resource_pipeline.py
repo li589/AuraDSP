@@ -206,6 +206,34 @@ class ExecuteGuards(unittest.TestCase):
     def test_allow_empty_opt_in(self):
         co.guard_execute_counts(0, 0, 0, allow_empty=True)
 
+    def test_below_half_baseline_rejected(self):
+        with self.assertRaises(co.EmptySourceError):
+            co.guard_execute_counts(
+                1, 1, 1,
+                baseline_counts={"convolver": 10, "ddc": 10, "liveprog": 10})
+
+    def test_half_baseline_allowed(self):
+        co.guard_execute_counts(
+            5, 5, 5,
+            baseline_counts={"convolver": 10, "ddc": 10, "liveprog": 10})
+
+    def test_force_bypasses_threshold(self):
+        co.guard_execute_counts(
+            1, 1, 1, force=True,
+            baseline_counts={"convolver": 10, "ddc": 10, "liveprog": 10})
+
+    def test_allow_empty_bypasses_threshold(self):
+        co.guard_execute_counts(
+            0, 0, 0, allow_empty=True,
+            baseline_counts={"convolver": 10, "ddc": 10, "liveprog": 10})
+
+    def test_manifest_type_counts(self):
+        counts = co.manifest_type_counts([
+            {"type": "convolver"}, {"type": "convolver"},
+            {"type": "ddc"}, {"type": "liveprog"}, {"type": "other"}, 42,
+        ])
+        self.assertEqual(counts, {"convolver": 2, "ddc": 1, "liveprog": 1})
+
     def test_atomic_manifest_failure_keeps_old(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / "manifest.json"
@@ -262,6 +290,33 @@ class ExecutePipelineAtomicity(_PipelineDirsMixin, unittest.TestCase):
                 co.run_pipeline(dry_run=False)
             self.assertEqual(
                 (out / "manifest.json").read_text(encoding="utf-8"), "OLD")
+            self.assertFalse((out / "convolver").exists())
+
+    def test_shrunken_source_aborts_before_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            src = tmp / "src"
+            src.mkdir()
+            self._seed_source(src)
+            out = tmp / "assets"
+            out.mkdir()
+            old_items = [
+                {"id": "ir-old-%d" % i, "type": "convolver",
+                 "relative_path": "convolver/08_community_classic/Old%d.irs" % i}
+                for i in range(10)
+            ]
+            (out / "manifest.json").write_text(
+                json.dumps({"items": old_items}), encoding="utf-8")
+            liveprog = tmp / "source"
+            liveprog.mkdir()
+            (liveprog / "demo.eel").write_text(
+                "@init\nx = 0;\n@sample\nx = x;\n", encoding="utf-8")
+            self._patch_dirs(src, out, liveprog)
+            with self.assertRaises(co.EmptySourceError):
+                co.run_pipeline(dry_run=False)
+            self.assertEqual(
+                json.loads((out / "manifest.json").read_text(
+                    encoding="utf-8"))["items"], old_items)
             self.assertFalse((out / "convolver").exists())
 
     def test_happy_path_writes_manifest(self):

@@ -578,12 +578,15 @@ bool SetEngineGeometryLocked(int32_t count, int32_t mode) {
     if ((count != 2 && count != 4 && count != 6 && count != 8) ||
         (mode != 0 && mode != 1)) return false;
     aurahost::GeometrySnapshot current{};
-    if (!g_vaio.requestedGeometry.Load(&current)) return false;
-    if (current.channels == count && current.mode == mode) return true;
+    const bool haveCurrent = g_vaio.requestedGeometry.Load(&current);
     if (!g_vaio.pEngine || !g_vaio.fnRequestGeometry) return false;
     uint64_t generation = 0;
     if (g_vaio.fnRequestGeometry(g_vaio.pEngine, count, mode, &generation) !=
-        AURADSP_OK) return false;
+            AURADSP_OK ||
+        generation == 0) return false;
+    if (haveCurrent && current.generation == generation &&
+        current.channels == count && current.mode == mode)
+        return true;
     return g_vaio.requestedGeometry.Publish({generation, count, mode});
 }
 
@@ -623,6 +626,16 @@ bool SetEngineMode(int32_t mode) {
     aurahost::GeometrySnapshot current{};
     if (!g_vaio.requestedGeometry.Load(&current)) return false;
     return SetEngineGeometryLocked(current.channels, mode);
+}
+
+// 参数面可能发布新几何代（spatial.output / channels.layout）；重新向引擎
+// 确认当前 pending 代号并发布，下一块才能按新代激活。
+bool RefreshEngineGeometry() {
+    std::lock_guard<std::mutex> lock(g_geometryMutex);
+    if (!g_vaio.pEngine || !g_vaio.fnRequestGeometry) return true;
+    aurahost::GeometrySnapshot current{};
+    if (!g_vaio.requestedGeometry.Load(&current)) return true;
+    return SetEngineGeometryLocked(current.channels, current.mode);
 }
 
 // RT pump only records the latest auto-follow intent. The non-RT worker
@@ -800,6 +813,7 @@ void ReplayMirroredParams() {
         g_vaio.fnSetParam(g_vaio.pEngine, s.id, s.val.data(), (unsigned int)s.val.size());
     }
     LeaveCriticalSection(&g_mirrorCs);
+    (void)RefreshEngineGeometry();
 }
 
 void ApplyParamsString(const char* s) {
@@ -870,6 +884,7 @@ void ApplyParamsString(const char* s) {
             }
         }
     }
+    if (!RefreshEngineGeometry()) ++g_vaio.paramsFailed;
 }
 
 // 处理后环生产（r65 S2，泵线程内调用）：引擎输出（scratchProcOut，
@@ -2790,7 +2805,8 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
     if (!EngineRunningOrStarting() || !g_vaio.pEngine || !g_vaio.fnSetParam) {
         return 0; // 记录镜像成功，待启动时回放
     }
-    return (g_vaio.fnSetParam(g_vaio.pEngine, id, v4, 4) == 0) ? 0 : -2;
+    if (g_vaio.fnSetParam(g_vaio.pEngine, id, v4, 4) != 0) return -2;
+    return RefreshEngineGeometry() ? 0 : -2;
 }
 
 int vaio_set_param_str(const char* id, const char* utf8, int bytes) {

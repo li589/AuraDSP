@@ -10,7 +10,11 @@ void shelf_recalc(auradsp_handle h) {
     const double gdb = h->p.shelf_gain.load(std::memory_order_relaxed);
     const double A = pow(10.0, gdb / 40.0);
     /* [PATCHED-AuraDSP P-029] 自研链在 ASRC 之外、处理设备率样本，系数须用 h->sample_rate（旧用工作率 jdsp.fs，96k 下 2 倍错位） */
-    const double w0 = 2.0 * 3.14159265358979 * f0 / h->sample_rate;
+    /* [PATCHED-AuraDSP P-125] RV18-F-08：与 filter_recalc 同兜底——采样率
+     * 未就绪回落 48k、w0 钳到 0.99π，避免发布 NaN/Inf 系数。 */
+    const double fs = h->sample_rate > 0.0 ? h->sample_rate : 48000.0;
+    double w0 = 2.0 * 3.14159265358979 * f0 / fs;
+    if (w0 > 3.14159265358979 * 0.99) w0 = 3.14159265358979 * 0.99;
     const double cw = cos(w0), sw = sin(w0);
     const double alpha = sw / (2.0 * 0.7071067811865476);
     const double sqA2a = 2.0 * sqrt(A) * alpha;

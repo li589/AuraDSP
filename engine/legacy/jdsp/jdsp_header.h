@@ -301,6 +301,7 @@ typedef struct
 #define AURA_COMP_RATE_SETS (AURA_COMP_DUAL_TABLE ? 2 : 1)
 /* 设备率集下标（单表回滚时与工作率集同集，旧行为）。 */
 #define AURA_COMP_DEVICE_RATE_IDX (AURA_COMP_RATE_SETS - 1)
+/* [PATCHED-AuraDSP P-046] 9 槽基线（8 活动 + 1 影子）；P-123 双表扩展见上。 */
 #define AURA_COMP_SLOTS (AURA_COMP_CHANNELS * AURA_COMP_RATE_SETS + 1)
 typedef struct
 {
@@ -728,7 +729,7 @@ typedef struct
 	ierper pch1, pch2;
 	ArbEqConv instance;
 	FFTConvolver2x2 conv;
-	/* P-006：卷积器双缓冲。控制线程在非活动实例上重建 IR，块边界原子换指针，
+	/* [PATCHED-AuraDSP P-006] 卷积器双缓冲。控制线程在非活动实例上重建 IR，块边界原子换指针，
 	 * 避免「边 FFTConvolver2x2Process 边 RefreshImpulseResponse」改写同一对象。
 	 * 两个实例都内嵌于 mEQ、由析构统一释放，不存在跨线程释放。
 	 * convProcCount 由音频线程递增；convSwapProc 为上次换出时的快照，

@@ -2252,6 +2252,27 @@ void main() {
       expect(m.bassCutoff, closeTo(200.0, 1e-9));
     });
 
+    test('F-19 subfreq 与 cutoff 联动（sub < cutoff，不再静默改值）', () {
+      final m = AppModel(testing: true);
+      // 先降 cutoff 到下限 30，再设 subfreq=40 → 被钳到 29（< cutoff）。
+      m.setBassCutoff(30);
+      m.setBassSubFloor(40);
+      expect(m.bassSubFloor, closeTo(29.0, 1e-9));
+      expect(m.bassSubFloor < m.bassCutoff, isTrue);
+      // 正常组合不受影响。
+      m.setBassCutoff(200);
+      m.setBassSubFloor(40);
+      expect(m.bassSubFloor, closeTo(40.0, 1e-9));
+      // 降 cutoff 到 30 → subFloor 联动压到 29。
+      m.setBassCutoff(30);
+      expect(m.bassSubFloor, closeTo(29.0, 1e-9));
+      // cutoff 越界钳到 [30,300]。
+      m.setBassCutoff(5);
+      expect(m.bassCutoff, closeTo(30.0, 1e-9));
+      m.setBassCutoff(999);
+      expect(m.bassCutoff, closeTo(300.0, 1e-9));
+    });
+
     test('snapshot/apply 对称（含谐波三件套）', () {
       final src = AppModel(testing: true)
         ..setBassMode(2)
@@ -2400,6 +2421,41 @@ void main() {
       expect(m.compGranularity, 2);
       expect(m.fvOn, isTrue);
       expect(m.fvWet, closeTo(0.5, 1e-9));
+    });
+
+    test('F-06 输入平衡 3..8：预设往返 + 会话回放全量下发', () async {
+      final src = AppModel(testing: true);
+      for (var c = 3; c <= 8; c++) {
+        src.setParamById('input.balance.$c', 0.5 + c * 0.1);
+      }
+      final snap = PresetLibrary.snapshot(src, name: '__input_bal__');
+      final input = snap.params['input'] as Map<String, dynamic>;
+      expect((input['balance3'] as num).toDouble(), closeTo(0.8, 1e-9));
+      expect((input['balance8'] as num).toDouble(), closeTo(1.3, 1e-9));
+
+      final m = AppModel(testing: true);
+      PresetLibrary.apply(
+          m,
+          AuraPreset(
+              name: '__input_bal_apply__',
+              createdAt: DateTime.now().toIso8601String(),
+              params: snap.params));
+      for (var c = 3; c <= 8; c++) {
+        expect(m.mirrorFloat('input.balance.$c', 1.0),
+            closeTo(0.5 + c * 0.1, 1e-9));
+      }
+      m.sentParamsForTesting.clear();
+      await m.replaySessionToEngine();
+      for (var c = 3; c <= 8; c++) {
+        final hits = m.sentParamsForTesting
+            .where((e) => e['id'] == 'input.balance.$c')
+            .toList();
+        expect(hits, isNotEmpty, reason: '会话回放缺 input.balance.$c');
+        expect((hits.last['value'] as num).toDouble(),
+            closeTo(0.5 + c * 0.1, 1e-9));
+      }
+      src.dispose();
+      m.dispose();
     });
 
     test('自定义态下 enable 不得切回 preset（regression：wet 曾被 0.45 覆盖）', () {

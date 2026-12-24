@@ -77,6 +77,28 @@ python tools\gen\uitest\ui_perf_report.py --trace %TEMP%\auradsp_debug_trace.jso
 它给出帧性能（全局 / 交互窗口内 / 按 route）、交互延迟、引擎回执往返耗时，
 以及录制覆盖率（命中 ∩ 登记 / 登记）和**登记了但没点到**的控件清单。
 
+## WASAPI 泵卡顿诊断（批 I，2026-12-24）
+
+口径：只埋点测量，不修复（测量结果出来后另立修复批次）。Windows 本地输出
+（`WasapiOut` / 镜像 `MirrorAudioOut`）在泵循环里统计：
+
+- `underruns`：有音源且已开始写入后，轮询时设备缓冲 `padding == 0` 的次数；
+- `starved`：两次成功 `write` 的间隔超过缓冲时长（`bufferFrames / sampleRate`）的次数；
+- `stalls`：泵轮询间隔超过 15 ms（标称 5 ms）的次数；
+- `pumpIntervalMs` / `writeGapMs`：间隔分布（n / 均值 / p50 / p95 / p99 / 最大 + 毫秒直方图）；
+- `bufferLevel`：缓冲水位（padding 帧数与占缓冲比例的 min/avg/max + 直方图）。
+
+输出两条通道（同一份快照，每 10 s 一次 + 泵收尾一次）：
+
+1. `auradsp_debug_iso.log` 里的 `wasapi-perf:` / `wasapi-perf(final):` 单行摘要；
+2. 音频 isolate 经 `wasapiPerf` 事件送主 isolate → 调试总线
+   `cat=perf, action=wasapi.stats`（JSONL），由
+   `ui_perf_report.py` 的「WASAPI 泵诊断」段汇总（`--json` 里在 `wasapi.latest`，
+   `--compare` 会给出欠载/饿死/迟到与间隔 p95、水位 min 的差值）。
+
+实测在 owner 机器：`run_debug.ps1 -Tail` 启动后正常播放一段时间，再跑
+`ui_perf_report.py --trace <jsonl>` 读取该段。
+
 ## 控件实测流程
 
 1. 用 `run_debug.ps1 -Tail` 启动，右上/右下角出现 `DEBUG TRACE` HUD；

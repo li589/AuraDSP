@@ -6,8 +6,8 @@
 > **编号是唯一真相源**（D6，2026-10-24）：`P-NNN` 单调递增、永不复用，每条在下方有
 > `## P-NNN` 章节。工程专项代号（`B1-c` / `D7` / `Z13` / `M3.5-c` …）一律**降级为别名**，
 > 写在编号之后（如 `P-018 B1-c`），只用于和审查报告章节对照，**不再单独充当编号**。
-> 收录口径（RV18-ENG-30 订正）：P-101..P-105 为非 legacy 条目（参数表/UI），
-> 历史混入本册保留编号不迁移；新条目非 legacy 改动应登记到对应审查册。
+> 收录口径（RV18-ENG-30 订正）：P-031/P-041/P-042/P-043/P-101..P-105/P-113 为非 legacy 条目
+> （app/UI/参数表/预设/探针），历史混入本册保留编号不迁移；新条目非 legacy 改动应登记到对应审查册。
 >
 > 门禁 `tools/gates/patch_id_scan.py`（随 `smoke_d6_patch_ids.py` 运行）强制三件事：
 > 每个代码标记必须紧跟 `P-\d{3}`；该编号必须在本文件有登记；同一别名不得映射到两个编号。
@@ -137,6 +137,9 @@ yquist * 0.999，
 - **验收**：`test/smoke/smoke_ir_block_jitter.py`（已挂 runner）—— 抖动块长时中位耗时放大 < 3×
   且输出 RMS 偏差 < 2%；移除 P-008 后该用例报「中位耗时放大 26.7x —— 卷积器仍在重建」。
 
+> **superseded 附录（2026-12-24）**：块长变化触发卷积器重建的逻辑已由 P-060 移除
+> （所有 PCM 入口不再因块长变化调用 `JamesDSPRefreshConvolutions`，RT 不重建）；正文保留作历史。
+
 ## P-009 jdspController.c — 取消容量内块长变化的卷积器重建（P-008 的残留修复，2026-10-12）
 
 - **位置**：`jdspController.c` 的 `pfloat32Multiplexed()` 内 `if (jdsp->blockSize != n)` 分支
@@ -148,6 +151,8 @@ yquist * 0.999，
   `jdsp->blockSize` 仍照常更新，但它不再是触发重建的充分条件。
 - **验收**：回归用例新增 `1024/500` 与 `1024/300` 两种大幅块长变化，中位耗时放大 < 3×；
   用临时屏蔽重建触发条件的版本验证该用例仍会变红。
+
+> **superseded 附录（2026-12-24）**：同 P-008，块长变化重建已由 P-060 移除；正文保留作历史。
 ## P-010 jdsp_header.h + jdspController.c — 每效果输出增益门 + 自动增益补偿（2026-10-13）
 
 - **位置**：jdsp_header.h 的 JamesDSPLib 结构体（P-004 的 chain/stagePeak 段后）、
@@ -2543,3 +2548,36 @@ legacy Enable/SetParam/SetGain 双提交、RT 立体声读工作集/MC 读设备
 控制入口 drain（纯 process 宿主永不收敛的旧窗口关闭）。同率短路单
 提交+设备集别名工作集（PickSlot 双集扫描保护别名槽退休守卫）。
 内存 +8 槽 ≈ +9.5-12MB/引擎（owner 知情接受）；宏置 0 回滚单表。
+
+## P-124 空间音效 RT 预算尖峰收敛（2026-12-24，RV18-ENG-17）
+
+**位置**：`dsp/spatial/spatial_hrtf_import.cpp`（linear_tap 步长预计算）、
+`dsp/spatial/spatial_late.cpp`（reset 只清有效延迟长度）、
+`dsp/dsp_spatial.cpp`（rollTilt/airA/airG/全通长度/HRIR taps 块首外提；
+HRIR 卷积拆不回绕+回绕两段去逐 tap while）。非 legacy 条目，按门禁
+G2 仍在本册登记编号。行为逐值不变（求和顺序与系数同式），仅去 RT
+热路径重复除法/超越函数与回绕分支。
+
+## P-125 采样率相关兜底（2026-12-24，RV18-F-08）
+
+**位置**：`dsp/dsp_shelf.cpp` shelf_recalc（采样率未就绪回落 48k、w0 钳
+0.99π，与 filter_recalc 同兜底）；`dsp/dsp_filter.cpp` filter_recalc
+（截止频率按采样率钳到 ≤0.49·fs，低采样率不再静默搬移）。非 legacy
+条目，按门禁 G2 在本册登记编号。48k/96k 下行为不变。
+
+## P-126 压缩器 granularity 映射统一（2026-12-25，RV22-ENG B-12）
+
+**位置**：`jdsp/Effects/dynamic.c` — `CompressorApplyParamTail`、
+`CompressorApplyCurve`。
+
+**根因**：上游 `tfresolution==3` 分支重复 `granularity==3`（0.99 与 1.0），
+2 档无缩放、4 档靠 else 兜底；`tfresolution<3` 的 avgBW 表与 rate 缩放表
+各自手写，档位覆盖不一致。
+
+**修复**：两处映射合并为单表 `kCompGranularityMap[5]`（avgBW / rateScale）：
+0→1.65/0.90、1→1.45/0.95、2→1.20/0.99、3→1.15/1.00、4→1.08/1.00；
+索引经 `CompressorGranularityIndex` 钳到 0..4。2 档补回 0.99，3/4 档保持
+1.00；avgBW 数值不变。
+
+**测试**：`dsp_boundary_test compressor` 新增 `test_compressor_granularity_map`
+（tfresolution=3 下 0..4 档 alpha 相对 3 档为 0.90/0.95/0.99/1.00/1.00）。

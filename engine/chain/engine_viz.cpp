@@ -250,8 +250,8 @@ void emit_viz(auradsp_handle h) {
 
     /* 5) [M3.5-c / 全量电平补齐] 处理链各 stage 的输出峰值转 dBFS。
      * 0..11: vendor 12 级链
-     * 12: gate 输入电平 (input_lvl_in)
-     * 13: gate 本级输出电平
+     * 12: 输入级 IN 电平 (input_lvl_in)
+     * 13: 输入级 OUT / 噪声门级输出电平
      * 14: dyneq 动态均衡
      * 15: filter 独立滤波
      * 21: deesser 齿音消除（2026-12-18 独立）
@@ -275,7 +275,7 @@ void emit_viz(auradsp_handle h) {
             f.stage_levels_l[i] = pl > 1e-6f ? 20.0f * log10f(pl) : -120.0f;
             f.stage_levels_r[i] = pr > 1e-6f ? 20.0f * log10f(pr) : -120.0f;
         } else if (i == 12) {
-            /* [Input Gate Tap] 输入门控本级 IN 电平 (L/R) */
+            /* [Input Stage Tap] 输入级本级 IN 电平 (L/R) */
             f.stage_levels_l[i] = h->input_lvl_in_l;
             f.stage_levels_r[i] = h->input_lvl_in_r;
         } else if (i >= 13 && i <= 21) {
@@ -350,7 +350,7 @@ void emit_viz(auradsp_handle h) {
                 /* 自研效果器段 L/R 列与 stage_levels_l/r 同源（stereo 逐位不变） */
                 f.stage_ch_levels[i][c] = (c == 0) ? f.stage_levels_l[i] : f.stage_levels_r[i];
             } else if (c < ((i == 12 || i == 13) ? blkCh : h->stage_ch_active)) {
-                /* stage 12/13 例外（第四十七轮 S5）：链首输入门控
+                /* stage 12/13 例外（第四十七轮 S5）：链首输入级
                  * 的逐声道峰值在 auradsp_process 入口按原始输入
                  * 全声道采集（增益前/后、下混之前），有效宽 = 本
                  * 块声道数而非链宽——矩阵模式 stage_ch_active=2

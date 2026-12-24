@@ -252,19 +252,28 @@ bool RequestBridgeGeometryLocked(int32_t channels, int32_t mode) {
         (mode != 0 && mode != 1))
         return false;
     aurahost::GeometrySnapshot current{};
-    if (g_b.requestedGeometry.Load(&current) &&
-        current.channels == channels && current.mode == mode)
-        return true;
+    const bool haveCurrent = g_b.requestedGeometry.Load(&current);
     uint64_t generation = 0;
     if (g_b.requestGeometry(g_b.engine, channels, mode, &generation) !=
-        AURADSP_OK)
+            AURADSP_OK ||
+        generation == 0)
         return false;
+    if (haveCurrent && current.generation == generation &&
+        current.channels == channels && current.mode == mode)
+        return true;
     return g_b.requestedGeometry.Publish({generation, channels, mode});
 }
 
 bool RequestBridgeGeometry(int32_t channels, int32_t mode) {
     std::lock_guard<std::mutex> lock(g_b.geometryMutex);
     return RequestBridgeGeometryLocked(channels, mode);
+}
+
+bool RefreshBridgeGeometry() {
+    std::lock_guard<std::mutex> lock(g_b.geometryMutex);
+    aurahost::GeometrySnapshot current{};
+    if (!g_b.requestedGeometry.Load(&current)) return true;
+    return RequestBridgeGeometryLocked(current.channels, current.mode);
 }
 
 bool RequestBridgeChannels(int32_t channels) {
@@ -956,7 +965,10 @@ int asio_set_param(const char* id, int isFloat, const void* v4) {
                             : RequestBridgeMode(value != 0 ? 1 : 0);
         return ok ? 0 : -3;
     }
-    return (g_b.setParam(g_b.engine, id, v4, 4) == 0) ? 0 : -3;
+    if (g_b.setParam(g_b.engine, id, v4, 4) != 0) return -3;
+    // 参数面可能发布新几何代（spatial.output / channels.layout）；刷新宿主
+    // requested 代号，下一块才能按新代激活，而不是停在旧 active。
+    return RefreshBridgeGeometry() ? 0 : -3;
 }
 
 int asio_set_param_str(const char* id, const char* utf8, int bytes) {

@@ -1,5 +1,7 @@
 # AuraDSP 多声道支持、矩阵混音与 Windows 驱动架构全景分析报告
 
+> **2026-12-24 注**：F-12 已把 input 卡改名「输入级 / Input Stage / 入力ステージ」；文中「输入门控」为当时旧称，原文保留。
+
 > **报告版本**：v1.1（2026-10-18 复核）
 > **审查基准**：AuraDSP Engine v1.0 / Windows Drivers Specification (SPEC-WIN-DRIVER-001) / ADR-003 Phase A→B
 > **报告日期**：2026-10-18  

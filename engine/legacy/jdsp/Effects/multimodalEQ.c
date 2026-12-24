@@ -127,6 +127,8 @@ static int eq_publish_iir(JamesDSPLib *jdsp)
 	jdsp->mEQ.iirPending = 0;
 	return 1;
 }
+/* [PATCHED-AuraDSP P-006] EQ 卷积器双缓冲：控制线程在非活动实例上重建 IR，
+ * 块边界原子换指针；convProcCount/convSwapProc 在途守卫防换出竞争。 */
 static int eq_refresh_fir(JamesDSPLib *jdsp, float *eqFil)
 {
 	FFTConvolver2x2 *active = eq_active_load(jdsp);

@@ -61,8 +61,8 @@ public:
     /* 模式重钉（几何代，不重建；2026-12-06 计划书 §4.6）：按 open 宽度请求
      * {channels, mode} → 更新 mPinned，下一块由 auradsp_process_geometry 激活。
      * **前置条件**：调用方（AidlEffectBase）已持数据面块锁，与 process() 互斥；
-     * 因此这里不加锁——mPinned 的唯一 RT 读者是 process()，两者由那块锁串行化。
-     * 也绝不在这里调 auradsp_create/destroy。 */
+     * 因此这里不加数据面锁——mPinned 的 RT 读取走 seqlock 原子快照，setMode 与
+     * process 由那块锁串行化。也绝不在这里调 auradsp_create/destroy。 */
     bool setMode(int mode);
 
 private:
@@ -76,6 +76,9 @@ private:
     /* 请求 channels 声道 + mode 模式并钉死：成功后 mPinned = {代号, 声道, 模式}。
      * 调用方持 mMutex，mHandle 必须有效。 */
     bool pinGeometryLocked(int channels, int mode);
+    /* 发布钉死几何快照。控制面写 mPinned 与原子快照；RT 在 process 内用
+     * seqlock 读取，避免 setNamedParam 重钉与 process 并发时读到撕裂的几何。 */
+    void storePinnedLocked(const auradsp_geometry& g);
     /* 参数影子（T6，2026-12-05 审查 G3-6）：每次成功的引擎参数写入按 id 去重、
      * 保留首次出现顺序记一份最新值；reset() 销毁重建后按同一顺序重放，
      * 满足 Engine.h「reset 保留配置」契约。超 1 MiB 的写入丢弃并告警。
@@ -86,9 +89,14 @@ private:
     mutable std::mutex mMutex;            /* 控制面参数桥（非 RT 路径） */
     auradsp_handle mHandle = nullptr;
     /* 钉死几何（2026-12-05 审查 T3）：registrar 只按打开宽度备缓冲，process 经
-     * auradsp_process_geometry 只处理这一代；经参数面到达的其它几何请求不会
-     * 被激活。open()、reset() 与 setMode() 之后都必须重新钉。 */
+     * auradsp_process_geometry 只处理这一代；channels.count/mode 经参数面到达
+     * 不会改变钉死宽度，spatial.output/channels.layout 成功后则重钉到新代号。
+     * open()、reset()、setMode() 与几何 payload 参数之后都必须重新钉。 */
     auradsp_geometry mPinned{};
+    std::atomic<uint32_t> mPinnedSeq{0};
+    std::atomic<uint64_t> mPinnedGeneration{0};
+    std::atomic<int32_t> mPinnedChannels{0};
+    std::atomic<int32_t> mPinnedMode{0};
     int mRate = 0;
     int mChannels = 0;
     size_t mBlock = 0;

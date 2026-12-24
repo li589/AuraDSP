@@ -11,7 +11,8 @@ constexpr uint32_t kChMaskSR    = (1u << 5); /* 0x20: Surround Right */
 constexpr uint32_t kChMaskBL    = (1u << 6); /* 0x40: Back Left */
 constexpr uint32_t kChMaskBR    = (1u << 7); /* 0x80: Back Right */
 /* [RV18-ENG-24] 高度层 bit8/9 掩码已删：与 8 位掩码体系冲突且零引用；
- * layout=1（5.1.2）仍由 spatial 消费，引擎层移除与否另行裁定。 */
+ * layout=1（5.1.2）已由引擎参数层拒绝（2026-12-25 裁定），spatial 内部
+ * 保留 layout_v2_for 兼容实现，当前公共入口不可达。 */
 constexpr uint32_t kChMaskAll   = 0xFF;      /* 0xFF: 全声道 (255) */
 constexpr uint32_t kChMaskNoLfe = 0xF7;      /* 0xF7: 排除 LFE (247) */
 

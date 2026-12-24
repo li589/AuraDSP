@@ -6,6 +6,10 @@
   3. 1kHz 正弦 + harmonics=0.7：输出基本不变（只动低频带）。
   4. subfreq 上限：同样 50Hz，subfreq=40 比 subfreq=10 增量小（谐波带收窄）。
   5. set/get 回读对称；越界钳位。
+  6. F-04 注入点统一（2026-12-24 owner 裁定：统一到 stereo 位置）：
+     同一参数在立体声链与 6ch 离散链——无 shelf 时输出一致（同一 psycho
+     DSP）；开 shelf +12dB@100Hz 后仍一致（两条链都是 basspsycho 先于
+     shelf；统一前 MC 链 shelf 在 basspsycho 之前，输出差约 4.3%）。
 """
 import ctypes
 import math
@@ -140,6 +144,59 @@ check('bass off: no coloration', abs(r_off - expect) / expect < 0.02,
       'rms=%.5f' % r_off)
 
 dll.auradsp_destroy(h)
+
+
+# 6. F-04 注入点统一（stereo vs 6ch 离散）
+def run_chain(ch, mode, shelf):
+    hh = dll.auradsp_create(SR, BLOCK)
+    assert hh, 'create failed'
+
+    def si(pid, v):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(i32(v)), 4)
+
+    def sf(pid, v):
+        return dll.auradsp_set_param(hh, pid.encode(), ctypes.byref(f32(v)), 4)
+
+    if ch != 2:
+        si('channels.count', ch)
+        si('channels.mode', mode)
+    si('bass.enable', 1)
+    sf('bass.harmonics', 1.0)
+    sf('bass.harmonicblend', 1.0)
+    sf('bass.subfreq', 25.0)
+    sf('bass.cutoff', 120.0)
+    if shelf:
+        si('shelf.enable', 1)
+        sf('shelf.freq', 100.0)
+        sf('shelf.gain', 12.0)
+    n0 = 0
+    acc = 0.0
+    for b in range(24):
+        buf = (ctypes.c_float * (BLOCK * ch))()
+        out = (ctypes.c_float * (BLOCK * ch))()
+        for i in range(BLOCK):
+            s = 0.3 * math.sin(2 * math.pi * 50.0 * (n0 + i) / SR)
+            buf[i * ch + 0] = s
+            buf[i * ch + 1] = s
+        dll.auradsp_process(hh, buf, out, BLOCK)
+        n0 += BLOCK
+        if b >= 20:
+            acc += math.sqrt(
+                sum(out[i * ch] ** 2 for i in range(BLOCK)) / BLOCK)
+    dll.auradsp_destroy(hh)
+    return acc / 4.0
+
+
+st_plain = run_chain(2, 0, False)
+mc_plain = run_chain(6, 1, False)
+check('F-04 no shelf: stereo == 6ch MC (same psycho DSP)',
+      abs(st_plain - mc_plain) / max(st_plain, mc_plain) < 0.01,
+      'stereo=%.5f mc=%.5f' % (st_plain, mc_plain))
+st_shelf = run_chain(2, 0, True)
+mc_shelf = run_chain(6, 1, True)
+check('F-04 with shelf: stereo == 6ch MC (basspsycho before shelf in both)',
+      abs(st_shelf - mc_shelf) / max(st_shelf, mc_shelf) < 0.01,
+      'stereo=%.5f mc=%.5f' % (st_shelf, mc_shelf))
 
 print()
 if FAIL:

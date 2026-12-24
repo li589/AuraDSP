@@ -47,6 +47,11 @@ class _FilterCard extends StatelessWidget {
             model: model,
             customLabel: l.filterFreq,
             infoMessage: l.filterHintModes,
+            // F-08：截止频率上限 ≤0.49·采样率（与引擎 filter_recalc 同口径；
+            // 48k/96k 下 0.49·fs > 20k，上限仍为 20000）。
+            customMax: model.engineRate > 0
+                ? math.max(20.0, math.min(20000.0, 0.49 * model.engineRate))
+                : 20000.0,
             customFormat: (v) => v >= 1000
                 ? '${(v / 1000).toStringAsFixed(1)} kHz'
                 : v.toStringAsFixed(0),

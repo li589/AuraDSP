@@ -17,9 +17,8 @@ StageSet 调用的工作帧 W」的特征化结论，该结论已被证伪：原
 长折算块数），断言全部构型同达全深度、且 192k 与 48k 深度相
 对差 <30%（R-ENG6 验收口径）。场景与
 smoke_mc_comp_binaural_rate 同族：仅 gain6=-0.9、阈值 -40、
-比率 4、13.6 kHz 正弦 0.5（CWT 曲线 ×0.25 采样使 3400 结在
-13.6k 起作用；STFT 路径按真实频率采样、13.6k 超最高结，本场
-景不适用 tfres=0）。
+比率 4、3.4 kHz 正弦 0.5（P-114 去掉 CWT 曲线 ×0.25 后，3400 结
+按真实频率采样；13.6k 已超最高结，本场景不适用 tfres=0）。
 """
 import ctypes
 import math
@@ -82,7 +81,7 @@ def run(sr, block, comp_on, nblocks=160):
     peak = 0.0
     for b in range(nblocks):
         for i in range(block):
-            v = 0.5 * math.sin(2 * math.pi * 13600.0 * (b * block + i) / sr)
+            v = 0.5 * math.sin(2 * math.pi * 3400.0 * (b * block + i) / sr)
             ib[i * 2] = v
             ib[i * 2 + 1] = v
         dll.auradsp_process(h, ib, ob, block)

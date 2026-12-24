@@ -42,7 +42,8 @@ class _GateCard extends StatelessWidget {
               label: l.fxGateLabel,
               horizontal: true,
               height: 46.0,
-              maxDb: 60.0,
+              // F-10：gate.range 下限 -80 dB，表量程对齐 80 不再饱和。
+              maxDb: 80.0,
             ),
             const SizedBox(height: AuraSpace.md),
             _buildSliders(l),
@@ -58,7 +59,7 @@ class _GateCard extends StatelessWidget {
                   label: l.fxGateLabel,
                   height: 250.0,
                   width: 36.0,
-                  maxDb: 60.0,
+                  maxDb: 80.0,
                 ),
               ],
             ),
@@ -74,6 +75,13 @@ class _GateCard extends StatelessWidget {
             builder: (ctx) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // F-11：声道路由移到输出增益外框之前——OutputGainFrame
+                // 必须固定置于卡片最末尾（AGENT.md §3.5-2）。
+                ChannelRoutingSelector(
+                  model: model,
+                  paramKey: 'gate.channels',
+                ),
+                const SizedBox(height: AuraSpace.sm),
                 // 输出级外框（自动增益补偿）
                 OutputGainFrame(
                   child: ParamAutoGainRow(
@@ -82,11 +90,6 @@ class _GateCard extends StatelessWidget {
                     label: l.gateAutoGain,
                     tooltip: l.gateHintAutoGain,
                   ),
-                ),
-                const SizedBox(height: AuraSpace.sm),
-                ChannelRoutingSelector(
-                  model: model,
-                  paramKey: 'gate.channels',
                 ),
               ],
             ),

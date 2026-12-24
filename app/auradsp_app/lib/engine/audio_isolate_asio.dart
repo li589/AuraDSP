@@ -27,15 +27,44 @@ const String _asioParamsName = r'Local\AuraDSP_AsioDriverParams';
 // 契约真相仍以 AsioDriverShared.h 为准，本处名字必须逐字一致。
 const String _asioTelemetryName = r'Local\AuraDSP_AsioDriverTelemetry';
 const int _asioParamsMagic = 0x50444141; // 'AADP'
-// v2：参数块改奇偶 seqlock（与 APO 同协议）。旧 App 的 v1 块被驱动
-// 按版本全等整体拒绝，安全降级为默认参数。
-const int _asioParamsVersion = 2;
-const int _asioParamsBytes = 8192;
+// v3（2026-12-24，ENG-14）：参数块新增 6 个定长字符串槽，承载
+// eq.curve / arbmag.string / liveprog.code / liveprogmc.code /
+// convolver.ir.path / ddc.load；payload 仍放 graph.order / comp.bandpack /
+// 数值参数。v2 奇偶 seqlock 协议不变；旧 App/驱动版本全等拒绝，安全降级
+// 为默认参数。
+const int _asioParamsVersion = 3;
+const int _asioParamsBytes = 65536;
 const int _asioParamsPayloadOffset = 64;
-const int _asioParamsPayloadCap = _asioParamsBytes - _asioParamsPayloadOffset - 1;
+const int _asioParamsPayloadCap = 8127;
+const int _asioParamsStringsOffset = 8192;
+const int _asioStrSlotCount = 6;
+const List<String> _asioStrSlotIds = [
+  'eq.curve',
+  'arbmag.string',
+  'liveprog.code',
+  'liveprogmc.code',
+  'convolver.ir.path',
+  'ddc.load',
+];
+const List<int> _asioStrSlotCaps = [4096, 4096, 16384, 16384, 4096, 4096];
+const List<int> _asioStrSlotOffsets = [
+  8192,
+  12288,
+  16384,
+  32768,
+  49152,
+  53248,
+];
 
 /// 载荷上限（字节）。公开只为宿主侧单测测量长度（APP1-64）。
 int get asioParamsPayloadCap => _asioParamsPayloadCap;
+
+/// 字符串槽契约（与 AsioDriverShared.h / smoke_asio_string_params.py 对齐）。
+List<String> get asioStrSlotIds => _asioStrSlotIds;
+List<int> get asioStrSlotCaps => _asioStrSlotCaps;
+List<int> get asioStrSlotOffsets => _asioStrSlotOffsets;
+int get asioParamsStringsOffset => _asioParamsStringsOffset;
+
 const int _asioTelemetryMagic = 0x54444141; // 'AADT'
 const int _asioTelemetryBytes = 4096;
 // 参数块读者是同用户的 DAW 进程：IU（交互用户）口径——App 与
@@ -52,6 +81,9 @@ const String _asioSharedSddl = 'D:(A;;GA;;;IU)(A;;GA;;;OW)';
 /// 丢不得；装不下时丢的是载荷尾部（packAsioParamPayload），排最后就恒
 /// 第一个被丢——DAW 侧继续跑旧链且无提示。驱动逐项解析、不分先后
 /// （AuraAsioEngineLoader.h 的 ApplyParamsString），位置对读者无差别。
+/// 任意文本字符串（eq.curve / arbmag.string / liveprog.code /
+/// liveprogmc.code / convolver.ir.path / ddc.load）不走本载荷，走块尾
+/// 定长字符串槽（`_packStringSlots` / `packAsioStringSlot`）。
 String serializeAsioParamPayload(
   Map<String, ({bool isFloat, double value})> mirror,
   Map<String, String>? strMirror, {
@@ -72,7 +104,7 @@ String serializeAsioParamPayload(
   final ids = mirror.keys.toList()..sort();
   for (final id in ids) {
     final e = mirror[id]!;
-    // P2：50 个 band 键改用单条 comp.bandpack 紧凑通道；APO/UI 仍走标准
+    // P2：56 个 band 键改用单条 comp.bandpack 紧凑通道；APO/UI 仍走标准
     // 参数。MB 关闭时连 pack 一起省略，避免把图/会话尾部挤出 cap。
     if (id.startsWith('comp.band') || id == 'comp.bandpack') {
       continue;
@@ -136,6 +168,23 @@ AsioPayloadPack packAsioParamPayload(String payload, int cap) {
     if (index++ >= kept) dropped.add(part.split('=').first);
   }
   return (bytes: bytes.sublist(0, end), dropped: dropped);
+}
+
+/// 把一条字符串参数装进定长槽：UTF-8 编码，超 cap-1 时在 UTF-8 字符
+/// 边界截断，末尾补 NUL。返回的 bytes 含 NUL，length 不含 NUL。
+({Uint8List bytes, int length}) packAsioStringSlot(String text, int cap) {
+  var encoded = utf8.encode(text);
+  if (encoded.length > cap - 1) {
+    var end = cap - 1;
+    while (end > 0 && (encoded[end] & 0xC0) == 0x80) {
+      end--;
+    }
+    encoded = encoded.sublist(0, end);
+  }
+  final out = Uint8List(encoded.length + 1);
+  out.setRange(0, encoded.length, encoded);
+  out[encoded.length] = 0;
+  return (bytes: out, length: encoded.length);
 }
 
 /// 超限段（APP1-64）。镜像每变一次就落一次块，超限期间每次都截断——
@@ -276,6 +325,10 @@ class AsioParamPublisher {
         _i32![2] = 0;
         _u32![4] = 0;
         _i32![6] = 0; // W7：端点序号（reserved1[0]）随块头重置归零
+        _u32![8] = 0; // 字符串槽有效位图（flushAll 会重写）
+        for (var s = 0; s < _asioStrSlotCount; s++) {
+          _u32![9 + s] = 0;
+        }
       } else {
         _seq = _i32![2];
       }
@@ -294,8 +347,9 @@ class AsioParamPublisher {
   /// channels.count 自 W6（2026-11-24）起**随镜像下发**：驱动不再把它
   /// 钉成 DAW 协商宽，App 的 4.0/2.0 档位因此能真正改变 DAW 进程内
   /// 引擎的处理宽度（流宽与引擎宽不一致由驱动 chmap 适配层承担）。
-  /// 字符串型参数只携带 graph.order（分隔格式承载不了任意文本——
-  /// 脚本代码/文件路径类不经本块，属 S4 已知约束）。
+  /// 任意文本字符串（脚本/曲线/文件路径）走块尾定长槽，见
+  /// `_packStringSlots`；payload 只保留 graph.order / comp.bandpack /
+  /// 数值参数。
   String _serialize() {
     final mirror = _mirror;
     if (mirror == null) return '';
@@ -306,7 +360,29 @@ class AsioParamPublisher {
     );
   }
 
-  /// 全量落块（v2 奇偶 seqlock，与 APO 参数块同协议）：
+  /// 字符串槽打包（在 seqlock 写窗口外完成编码/截断，窗口内只做拷贝）。
+  /// 镜像中不存在的 id 不置有效位，驱动保持引擎默认值；镜像中为空串
+  /// 的 id 置有效位且长度 0，驱动按空串下发（卸载/清空语义）。
+  ({List<Uint8List> slots, List<int> lengths, int mask}) _packStringSlots() {
+    final slots = List<Uint8List>.filled(_asioStrSlotCount, Uint8List(0));
+    final lengths = List<int>.filled(_asioStrSlotCount, 0);
+    var mask = 0;
+    final strMirror = _strMirror;
+    if (strMirror == null) {
+      return (slots: slots, lengths: lengths, mask: mask);
+    }
+    for (var s = 0; s < _asioStrSlotCount; s++) {
+      final text = strMirror[_asioStrSlotIds[s]];
+      if (text == null) continue;
+      final packed = packAsioStringSlot(text, _asioStrSlotCaps[s]);
+      slots[s] = packed.bytes;
+      lengths[s] = packed.length;
+      mask |= 1 << s;
+    }
+    return (slots: slots, lengths: lengths, mask: mask);
+  }
+
+  /// 全量落块（v2 奇偶 seqlock 协议，v3 块含字符串槽，与 APO 参数块同协议）：
   /// seq 先置奇数（写入中）→ 写载荷/字节数/bypass/mute → 再置偶数
   /// （稳定）。读者前后各取一次 seq，两次相同且为偶数才采信，写者
   /// 中途改写必被识破。旧"写毕才递增"让读者可在写者未进入写入态时
@@ -316,6 +392,7 @@ class AsioParamPublisher {
     if (!_ensure()) return;
     final pack = packAsioParamPayload(_serialize(), _asioParamsPayloadCap);
     final bytes = pack.bytes;
+    final strPack = _packStringSlots();
     // 截断不再无声（APP1-64）：被丢的参数点名进日志，每段超限向界面报
     // 一次（truncatedOf，isolate 转成事件给状态层）。此前只有一行不点名
     // 的日志，状态层无感知。
@@ -344,6 +421,22 @@ class AsioParamPublisher {
     // reserved1[1]（u32[7]，offset 28）：声道档位请求代号。驱动只在
     // init() 捕获，必须与 payload 同处奇偶 seqlock 写入窗口。
     _u32![7] = _requestSeq;
+    // 字符串槽（v3）：槽内容 + 长度 + 有效位图全部在奇数窗口内写完。
+    for (var s = 0; s < _asioStrSlotCount; s++) {
+      final off = _asioStrSlotOffsets[s];
+      final data = strPack.slots[s];
+      if (data.isEmpty) {
+        view[off] = 0;
+      } else {
+        for (var i = 0; i < data.length; i++) {
+          view[off + i] = data[i];
+        }
+      }
+    }
+    _u32![8] = strPack.mask;
+    for (var s = 0; s < _asioStrSlotCount; s++) {
+      _u32![9 + s] = strPack.lengths[s];
+    }
     // 3) 离开写入态：seq 变偶（稳定发布）。
     _seq += 1;
     _i32![2] = _seq;

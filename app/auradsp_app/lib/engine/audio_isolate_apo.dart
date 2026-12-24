@@ -151,6 +151,12 @@ class ApoParamPublisher {
   >
   _fileEffectConvertCache = {};
   final Map<String, String> _fileEffectErrors = {};
+  bool _transitRootPrepared = false;
+  bool _flushRunning = false;
+  bool _flushPending = false;
+  final Map<String, int> _fileEffectSeq = {};
+  final Map<String, ({int seq, Future<String?> future})> _fileEffectInFlight =
+      {};
   void Function(Map<String, dynamic>)? _send;
 
   /// 测试 seam：隔离中转根；生产路径保持 null（使用 ApoTransit.root）。
@@ -256,9 +262,108 @@ class ApoParamPublisher {
     return null;
   }
 
+  /// 音频 isolate 控制路径：文件效果中转整体放到 worker isolate，事件
+  /// 循环让给音频泵；同一 (id, text) 的在途任务复用，避免 flush 与
+  /// onString 同时触发重复复制。每次新任务递增该 id 的序号，旧任务
+  /// 晚到不得覆盖新任务的引用/错误状态。
+  Future<String?> _convertFileEffectAsync(String id, String text) {
+    if (text.isEmpty) {
+      _fileEffectSeq[id] = (_fileEffectSeq[id] ?? 0) + 1;
+      _fileEffectInFlight.removeWhere((key, _) => key.startsWith('$id\u0000'));
+      _fileEffectConvertCache.remove(id);
+      _fileEffectTransit.remove(id);
+      _updateTransitError(id, null);
+      return Future.value('');
+    }
+    final key = '$id\u0000$text';
+    final currentSeq = _fileEffectSeq[id] ?? 0;
+    final running = _fileEffectInFlight[key];
+    if (running != null && running.seq == currentSeq) return running.future;
+    final seq = currentSeq + 1;
+    _fileEffectSeq[id] = seq;
+    final task = _convertFileEffectAsyncImpl(id, text, seq);
+    late final Future<String?> future;
+    future = task.whenComplete(() {
+      final current = _fileEffectInFlight[key];
+      if (current != null &&
+          current.seq == seq &&
+          identical(current.future, future)) {
+        _fileEffectInFlight.remove(key);
+      }
+    });
+    _fileEffectInFlight[key] = (seq: seq, future: future);
+    return future;
+  }
+
+  Future<String?> _convertFileEffectAsyncImpl(
+    String id,
+    String text,
+    int seq,
+  ) async {
+    final cached = _fileEffectConvertCache[id];
+    final cacheMatchesSource = cached != null && cached.source == text;
+    ApoFileTransitResult result;
+    try {
+      result = await ApoTransit.transitFileEffectOffThread(
+        text,
+        rootOverride: transitRootOverride,
+        rootPrepared: transitRootOverride == null && _transitRootPrepared,
+        cachedEffective: cacheMatchesSource ? cached.effective : null,
+        cachedSize: cacheMatchesSource ? cached.stamp.size : null,
+        cachedModifiedUs: cacheMatchesSource ? cached.stamp.modifiedUs : null,
+        cachedChangedUs: cacheMatchesSource ? cached.stamp.changedUs : null,
+      );
+    } catch (e) {
+      if (_fileEffectSeq[id] != seq) return null;
+      _fileEffectConvertCache.remove(id);
+      _fileEffectTransit.remove(id);
+      final error = 'file-effect transit worker failed: $e';
+      _updateTransitError(id, error);
+      dbgLog('apo transit: copy failed for $text: $error');
+      return null;
+    }
+    if (result.rootPrepared && transitRootOverride == null) {
+      _transitRootPrepared = true;
+    }
+    if (_fileEffectSeq[id] != seq) return null;
+    final effective = result.path;
+    if (effective == null) {
+      // A failed publication is neither a successful empty conversion nor a
+      // live transit reference. Publish an explicit empty path for fail-closed
+      // engine unload, but retain and report the structured failure separately.
+      _fileEffectConvertCache.remove(id);
+      _fileEffectTransit.remove(id);
+      final error = result.errorMessage ?? 'unknown file-effect transit failure';
+      _updateTransitError(id, error);
+      dbgLog('apo transit: copy failed for $text: $error');
+      return null;
+    }
+    if (result.sourceSize != null &&
+        result.sourceModifiedUs != null &&
+        result.sourceChangedUs != null) {
+      _fileEffectConvertCache[id] = (
+        source: text,
+        effective: effective,
+        stamp: (
+          size: result.sourceSize!,
+          modifiedUs: result.sourceModifiedUs!,
+          changedUs: result.sourceChangedUs!,
+        ),
+      );
+    }
+    _fileEffectTransit[id] = effective;
+    _updateTransitError(id, null);
+    dbgLog('apo transit: transit ready $text -> $effective');
+    return effective;
+  }
+
   /// 测试 seam：直接走缓存转换路径（不写参数块）。
   String? debugConvertFileEffect(String id, String text) =>
       _convertFileEffect(id, text);
+
+  /// 测试 seam：走音频 isolate 生产用的离线程转换路径（不写参数块）。
+  Future<String?> debugConvertFileEffectAsync(String id, String text) =>
+      _convertFileEffectAsync(id, text);
 
   /// 当前被参数块引用的中转路径集合（孤儿回收 keep 集）。
   /// True once at least one full snapshot completed; the orphan
@@ -498,6 +603,11 @@ class ApoParamPublisher {
       _logUnmapped(id);
       return;
     }
+    final mirror = _mirror;
+    if (mirror != null) {
+      final idx = kApoNumParamIndex[id]!;
+      mirror[id] = (isFloat: kApoNumParamTypes[idx] == 0, value: value);
+    }
     if (!_ensure()) return;
     _writeSpan(() {
       _writeNumeric(id, value);
@@ -510,18 +620,34 @@ class ApoParamPublisher {
       _logUnmapped(id);
       return;
     }
+    final strMirror = _strMirror;
+    if (strMirror != null) strMirror[id] = text;
     // 文件中转（资源计划 P4）：卷积 IR / DDC 文件路径在写块前
     // 换成中转副本路径——audiodg（LocalService）读不到用户原
     // 路径。状态层与 UI 保留原始路径，只有参数块里走副本；
     // 中转失败写空串（引擎卸载），不写读不到的原路径假装可用。
     // 引擎侧还有第二道围栏（ApoEngineHost 只认中转根下路径）。
-    var effective = text;
     if (id == ParamId.convIrPath || id == ParamId.ddcLoad) {
-      effective = _convertFileEffect(id, text) ?? '';
+      unawaited(_onStringFileEffect(id, text));
+      return;
     }
     if (!_ensure()) return;
     _writeSpan(() {
-      _writeString(id, effective);
+      _writeString(id, text);
+    });
+  }
+
+  Future<void> _onStringFileEffect(String id, String text) async {
+    final future = _convertFileEffectAsync(id, text);
+    final seq = _fileEffectSeq[id];
+    final effective = await future;
+    if (_fileEffectSeq[id] != seq) return;
+    if (!_ensure()) return;
+    // flush 在途时由全量快照写入最新镜像，避免同一字符串重复推进
+    // 发布序号；否则直接写本槽。
+    if (_flushRunning || _flushPending) return;
+    _writeSpan(() {
+      _writeString(id, effective ?? '');
     });
   }
 
@@ -557,56 +683,92 @@ class ApoParamPublisher {
   /// 离开 sysapo / 停止发布时取消映射重试（幂等）。
   void cancelRetry() => _cancelRetry();
 
-  /// 全量重写（映射新建后与 'apopublish' 命令时）：在一个 seqlock
-  /// 跨度内把当前镜像整体落块；有效位图按镜像重建（未在镜像中
-  /// 的参数不置位，APO 侧保持引擎默认值）；镜像里没有的字符
-  /// 串槽清零用长。
+  /// 全量重写（映射新建后与 'apopublish' 命令时）：异步转换文件效果
+  /// 后在一个 seqlock 跨度内把当前镜像整体落块。转换在 worker isolate
+  /// 执行，音频 isolate 事件循环全程让给音频泵。
   void flushAll() {
     if (_view == null) {
       _ensure();
       if (_view == null) _armRetry();
       return; // _ensure 成功时已在其内部 flushAll（避免递归重复）
     }
-    final mirror = _mirror;
-    final strMirror = _strMirror;
-    if (mirror == null || strMirror == null) return;
-    // Convert file-effect paths BEFORE _beginWrite: the conversion
-    // reads/hashes (and may copy) whole files; inside the seqlock
-    // span it would stretch the block's in-progress window from
-    // microseconds to hundreds of milliseconds. onString has always
-    // converted outside the span; flushAll now matches. The
-    // conversion is also required for correctness: the mirror holds
-    // original user paths, which audiodg cannot read and the host
-    // fence rejects (found 2026-11-23: entering APO or restoring a
-    // session wrote raw paths, file effects silently unloaded
-    // until the user re-picked each file).
-    final effectiveStrings = <String, String>{};
-    for (final e in strMirror.entries) {
-      var text = e.value;
-      if (e.key == ParamId.convIrPath || e.key == ParamId.ddcLoad) {
-        text = _convertFileEffect(e.key, text) ?? '';
+    _scheduleFlush();
+  }
+
+  void _scheduleFlush() {
+    if (_view == null) return;
+    _flushPending = true;
+    if (_flushRunning) return;
+    _flushRunning = true;
+    unawaited(_runFlushLoop());
+  }
+
+  Future<void> _runFlushLoop() async {
+    try {
+      while (_flushPending && _view != null) {
+        _flushPending = false;
+        final mirror = _mirror;
+        final strMirror = _strMirror;
+        if (mirror == null || strMirror == null) return;
+        final fileEffectSources = <String, String>{
+          for (final id in [ParamId.convIrPath, ParamId.ddcLoad])
+            if (strMirror.containsKey(id)) id: strMirror[id]!,
+        };
+        final effectiveFileEffects = <String, String>{};
+        final fileEffectSeqs = <String, int>{};
+        for (final e in fileEffectSources.entries) {
+          final future = _convertFileEffectAsync(e.key, e.value);
+          fileEffectSeqs[e.key] = _fileEffectSeq[e.key] ?? 0;
+          effectiveFileEffects[e.key] = await future ?? '';
+        }
+        if (_view == null) return;
+        var stale = false;
+        for (final id in [ParamId.convIrPath, ParamId.ddcLoad]) {
+          final before = fileEffectSources[id] ?? '';
+          final now = _strMirror?[id] ?? '';
+          if (before != now || fileEffectSeqs[id] != _fileEffectSeq[id]) {
+            stale = true;
+            break;
+          }
+        }
+        if (stale) {
+          _flushPending = true;
+          continue;
+        }
+        final effectiveStrings = <String, String>{};
+        for (final e in strMirror.entries) {
+          if (e.key == ParamId.convIrPath || e.key == ParamId.ddcLoad) {
+            effectiveStrings[e.key] = effectiveFileEffects[e.key] ?? '';
+          } else {
+            effectiveStrings[e.key] = e.value;
+          }
+        }
+        _writeSpan(() {
+          _u32![3] = (_bypassOf?.call() ?? false) ? 1 : 0;
+          for (var i = 0; i < 64; i++) {
+            _view![kApoBlockMaskOffset + i] = 0;
+          }
+          for (final e in mirror.entries) {
+            _writeNumeric(e.key, e.value.value);
+          }
+          for (var s = 0; s < kApoStrSlotCaps.length; s++) {
+            _u32![5 + s] = 0;
+          }
+          for (final e in effectiveStrings.entries) {
+            _writeString(e.key, e.value);
+          }
+          _writeOverrideTable();
+        });
+        _hasFlushed = true;
+        dbgLog('apo publisher: full snapshot '
+            '(${mirror.length} numeric, ${strMirror.length} strings)');
       }
-      effectiveStrings[e.key] = text;
+    } catch (e) {
+      dbgLog('apo publisher: flush failed: $e');
+    } finally {
+      _flushRunning = false;
+      if (_flushPending && _view != null) _scheduleFlush();
     }
-    _writeSpan(() {
-      _u32![3] = (_bypassOf?.call() ?? false) ? 1 : 0;
-      for (var i = 0; i < 64; i++) {
-        _view![kApoBlockMaskOffset + i] = 0;
-      }
-      for (final e in mirror.entries) {
-        _writeNumeric(e.key, e.value.value);
-      }
-      for (var s = 0; s < kApoStrSlotCaps.length; s++) {
-        _u32![5 + s] = 0;
-      }
-      for (final e in effectiveStrings.entries) {
-        _writeString(e.key, e.value);
-      }
-      _writeOverrideTable();
-    });
-    _hasFlushed = true;
-    dbgLog('apo publisher: full snapshot '
-        '(${mirror.length} numeric, ${strMirror.length} strings)');
   }
 
   /// 参数块 v3 尾段：分端点声道覆写表（第四十一轮）。条目 =
@@ -1014,7 +1176,7 @@ class ApoTelemetryReader {
     // telemetry v2 起带真实分级回传（处理流显示）；v1 块保持静默
     // 占位（旧 APO DLL 与新 App 混跑的过渡形态）。
     final hasStage = u32[1] >= 2;
-    // 输入门控卡 IN/OUT 电平（2026-11-12 补漏）：进程内事件由
+    // 输入级卡 IN/OUT 电平（2026-11-12 补漏）：进程内事件由
     // FFI 帧 stageLevels[12]/[13] 派生（gate 输入/输出级），
     // APO 事件此前未带这四键 → 状态层恒不更新、卡上电平恒空。
     // telemetry 的 stageLevels 与引擎同一布局，直接同口径派生。

@@ -634,7 +634,7 @@ abstract class AppLocalizations {
   /// No description provided for @gateHintHold.
   ///
   /// In zh, this message translates to:
-  /// **'信号跌破关门阈值后，保持完全导通的毫秒数。防止语间停顿或鼓点泛音被过早斩断。'**
+  /// **'信号跌破开启阈值后，保持完全导通的毫秒数（迟滞带内仍保持开门）。防止语间停顿或鼓点泛音被过早斩断。'**
   String get gateHintHold;
 
   /// No description provided for @gateHintAttack.
@@ -1921,10 +1921,10 @@ abstract class AppLocalizations {
   /// **'系统音频输入'**
   String get chainFlowDescInput;
 
-  /// 信号流面板：输入门控节点副标题
+  /// 信号流面板：输入级节点副标题
   ///
   /// In zh, this message translates to:
-  /// **'输入物理门控'**
+  /// **'输入级（总增益与声道平衡）'**
   String get chainFlowDescInputGate;
 
   /// 信号流面板：输出门控节点副标题
@@ -5896,7 +5896,7 @@ abstract class AppLocalizations {
   /// No description provided for @inputGate.
   ///
   /// In zh, this message translates to:
-  /// **'输入门控'**
+  /// **'输入级'**
   String get inputGate;
 
   /// No description provided for @inputGain.
@@ -5910,6 +5910,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 该声道控制。'**
   String get channelBalanceHint;
+
+  /// No description provided for @inputSystemFxBalanceHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统全局模式只映射总输入增益，逐声道平衡在系统侧无对应能力，已禁用。'**
+  String get inputSystemFxBalanceHint;
 
   /// No description provided for @channelLeft.
   ///

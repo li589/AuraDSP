@@ -287,13 +287,16 @@ c_idx_path = os.path.join(
 c_idx_text = open(c_idx_path, encoding="utf-8").read()
 _mc = _re.search(r"kApoNumParamIds\[[^\]]*\]\s*=\s*\{(.*?)\};", c_idx_text, _re.S)
 c_ids = _re.findall(r'"([^"]+)"', _mc.group(1)) if _mc else []
-check("APO param index Dart==C full sequence (ABI)",
-      bool(dart_ids) and dart_ids == c_ids,
-      "dart=%d c=%d" % (len(dart_ids), len(c_ids)))
+active_c_ids = [cid for cid in c_ids if not cid.startswith("__retired_")]
+check("APO param index Dart==C active sequence (ABI)",
+      bool(dart_ids) and dart_ids == active_c_ids,
+      "dart=%d c_active=%d c_total=%d" % (len(dart_ids), len(active_c_ids), len(c_ids)))
+dart_slots = {k: int(v) for k, v in _pairs}
+c_slots = {cid: i for i, cid in enumerate(c_ids)}
 check("deprecated aliases pinned at same slots both sides",
-      "spatial.fdn" in dart_ids and "spatial.late" in dart_ids and
-      dart_ids.index("spatial.fdn") == c_ids.index("spatial.fdn") and
-      dart_ids.index("spatial.late") == c_ids.index("spatial.late"))
+      "spatial.fdn" in dart_slots and "spatial.late" in dart_slots and
+      dart_slots["spatial.fdn"] == c_slots.get("spatial.fdn") and
+      dart_slots["spatial.late"] == c_slots.get("spatial.late"))
 
 arb_hits = []
 for path in arb_files:

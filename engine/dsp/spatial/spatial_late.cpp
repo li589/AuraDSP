@@ -34,8 +34,17 @@ inline float hadamard4(int i, int j) {
 
 void spatial_late_reset(auradsp_handle h) {
     if (!h) return;
+    /* [PATCHED-AuraDSP P-124] RV18-ENG-17：只清实际使用的延迟长度（与
+     * spatial_late_prepare 同式），不再每次拓扑复位整片清 4×8192 浮点。
+     * 写入位置恒在 [0, len) 内（pos 从 0 起、到 len 回绕），旧数据不会
+     * 落在 len 之外。 */
+    const float fs = h->sample_rate > 0.0f ? (float)h->sample_rate : 48000.0f;
     for (int i = 0; i < auradsp_handle_s::kSpatLateLines; ++i) {
-        for (int k = 0; k < auradsp_handle_s::kSpatLateMax; ++k)
+        int n = (int)(kLateDelayMs[i] * fs / 1000.0f + 0.5f);
+        if (n < 8) n = 8;
+        if (n >= auradsp_handle_s::kSpatLateMax)
+            n = auradsp_handle_s::kSpatLateMax - 1;
+        for (int k = 0; k < n; ++k)
             h->spat_late_buf[i][k] = 0.0f;
         h->spat_late_pos[i] = 0;
         h->spat_late_lp[i] = 0.0f;

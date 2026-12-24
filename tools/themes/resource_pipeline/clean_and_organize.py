@@ -13,6 +13,7 @@ import os
 import sys
 import shutil
 import hashlib
+import math
 import struct
 import json
 import re
@@ -485,12 +486,30 @@ class EmptySourceError(RuntimeError):
     pass
 
 
+# TLS-152：残缺源下限——本次条目数低于上次 manifest 同类的该比例时中止。
+MIN_COUNT_RATIO = 0.5
+
+
+def manifest_type_counts(items):
+    """按 type 统计旧 manifest 条目数（convolver/ddc/liveprog）。"""
+    counts = {"convolver": 0, "ddc": 0, "liveprog": 0}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("type")
+        if kind in counts:
+            counts[kind] += 1
+    return counts
+
+
 def guard_execute_counts(ir_count, ddc_count, liveprog_count,
-                         allow_empty=False):
-    """TLS-152：--execute 落盘前要求三类源均非空。
+                         allow_empty=False, force=False,
+                         baseline_counts=None):
+    """TLS-152：--execute 落盘前要求三类源非空且不骤降。
 
     .irs/.vdc 在 .gitignore 内，空/残缺源覆盖 assets/ 与 manifest 后
-    无法用 git 恢复；确认空跑必须显式 --allow-empty。
+    无法用 git 恢复；确认空跑必须显式 --allow-empty。若旧 manifest 可读，
+    本次任一类条目数低于上次的 50% 也中止，确认覆盖必须显式 --force。
     """
     if allow_empty:
         return
@@ -506,6 +525,27 @@ def guard_execute_counts(ir_count, ddc_count, liveprog_count,
             "源集合为空（%s）：--execute 会覆盖 assets/ 且 .irs/.vdc 不在 "
             "git 跟踪内，已中止。确认要空跑请加 --allow-empty。"
             % "、".join(missing))
+    if force or not baseline_counts:
+        return
+    shortfalls = []
+    for key, count, label in (
+        ("convolver", ir_count, "脉冲(.irs)"),
+        ("ddc", ddc_count, "耳机校准(.vdc)"),
+        ("liveprog", liveprog_count, "Liveprog(.eel)"),
+    ):
+        base = baseline_counts.get(key, 0)
+        if base <= 0:
+            continue
+        minimum = max(1, int(math.ceil(base * MIN_COUNT_RATIO)))
+        if count < minimum:
+            shortfalls.append(
+                "%s %d/%d（低于上次 %d 的 %d%%）"
+                % (label, count, base, base, int(MIN_COUNT_RATIO * 100)))
+    if shortfalls:
+        raise EmptySourceError(
+            "源集合数量骤降（%s）：--execute 会覆盖 assets/ 且 .irs/.vdc 不在 "
+            "git 跟踪内，已中止。确认要覆盖请加 --force。"
+            % "、".join(shortfalls))
 
 
 def write_json_atomic(path, data):
@@ -739,7 +779,8 @@ def materialize_liveprog(items):
     return out
 
 
-def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
+def run_pipeline(dry_run: bool = True, allow_empty: bool = False,
+                 force: bool = False):
     global SOURCE_IMPULSE_DIR
     if "SOURCE_IMPULSE_DIR" not in globals():
         SOURCE_IMPULSE_DIR = _source_impulse_dir()
@@ -920,6 +961,8 @@ def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
     # 不做陈旧清理（绝不凭坏清单删文件）。
     manifest_path = RESOURCE_DIR / "manifest.json"
     old_items, old_manifest_error = read_old_manifest_items(manifest_path)
+    baseline_counts = (None if old_manifest_error or not old_items
+                       else manifest_type_counts(old_items))
     new_relative_paths = (
         [i["relative_path"] for i in final_ir_items]
         + [i["relative_path"] for i in final_ddc_items]
@@ -942,9 +985,10 @@ def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
         print("若要正式执行落盘治理，请运行: python clean_and_organize.py --execute")
         return
 
-    # TLS-152：落盘前先验空源下限，任何写入之前中止。
+    # TLS-152：落盘前先验空源/骤降下限，任何写入之前中止。
     guard_execute_counts(len(final_ir_items), len(final_ddc_items),
-                         len(liveprog_plan), allow_empty=allow_empty)
+                         len(liveprog_plan), allow_empty=allow_empty,
+                         force=force, baseline_counts=baseline_counts)
     report_dropped_items(dropped_items)
 
     # 5. 正式落盘执行
@@ -1024,15 +1068,17 @@ def run_pipeline(dry_run: bool = True, allow_empty: bool = False):
 
 if __name__ == "__main__":
     if "--help" in sys.argv or "-h" in sys.argv:
-        print("用法: clean_and_organize.py [--execute] [--allow-empty]")
+        print("用法: clean_and_organize.py [--execute] [--allow-empty] [--force]")
         print("缺省 dry-run 预检；--execute 正式落盘。源目录取 toolchain "
               "vars.impulse_root。")
+        print("--allow-empty 放行空源；--force 放行条目数低于上次 50% 的骤降。")
         raise SystemExit(0)
     _unknown = [a for a in sys.argv[1:]
-                if a not in ("--execute", "--allow-empty")]
+                if a not in ("--execute", "--allow-empty", "--force")]
     if _unknown:
         print("ERROR: 未知参数 %s（--help 看用法）" % " ".join(_unknown))
         raise SystemExit(2)
     is_exec = "--execute" in sys.argv
     run_pipeline(dry_run=not is_exec,
-                 allow_empty="--allow-empty" in sys.argv)
+                 allow_empty="--allow-empty" in sys.argv,
+                 force="--force" in sys.argv)

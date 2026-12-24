@@ -27,6 +27,7 @@ import 'audio_out/alsa_ffi.dart';
 import 'audio_out/audio_in_alsa.dart';
 import 'audio_out/audio_in_linux.dart';
 import 'audio_out/out_recovery.dart';
+import 'audio_out/wasapi_pump_stats.dart';
 import 'audio_out/pulse_context.dart';
 import 'audio_out/pulse_simple_ffi.dart';
 import 'audio_vbridge.dart';
@@ -504,7 +505,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       ...apoPublisher.referencedTransitPaths,
       ...apoPluginPublisher.currentTransitPaths,
     };
-    ApoTransit.collectOrphans(referenced);
+    unawaited(
+      ApoTransit.collectOrphansOffThread(referenced).then((removed) {
+        if (removed > 0) {
+          dbgLog('apo transit GC: removed $removed entries');
+        }
+      }).catchError((Object e) {
+        dbgLog('apo transit GC: worker failed: $e');
+      }),
+    );
   }
 
   // P1 桥治理：注册表 + 惰性加载 + 当前后端（vm/asio/vaio）。
@@ -1769,7 +1778,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iDdE = idp('ddc.enable'), iDdR = idp('ddc.ready');
             final iShE = idp('shelf.enable'),
                 iShF = idp('shelf.freq'),
-                iShG = idp('shelf.gain');
+                iShG = idp('shelf.gain'),
+                iShC = idp('shelf.channels');
             final iBmE = idp(ParamId.bassmonoEnable),
                 iBmF = idp(ParamId.bassmonoFreq);
             final iBmP = idp(ParamId.bassmonoPairs),
@@ -1826,6 +1836,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iGtHys = idp(ParamId.gateHysteresis),
                 iGtRange = idp(ParamId.gateRange);
             final iGtHold = idp(ParamId.gateHoldMs);
+            final iGtC = idp('gate.channels');
             final iExOs = idp(ParamId.exciterOversample),
                 iTbOs = idp(ParamId.tubeOversample);
             final iLimRel = idp(ParamId.limiterRelease),
@@ -1875,6 +1886,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final iFtE = idp(ParamId.filterEnable),
                 iFtT = idp(ParamId.filterType);
             final iFtF = idp(ParamId.filterFreq), iFtQ = idp(ParamId.filterQ);
+            final iFtC = idp('filter.channels');
             final iFvD = idp('freeverb.decay');
             final iFvDa = idp('freeverb.damp'),
                 iFvW = idp('freeverb.wet'),
@@ -1951,6 +1963,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   AuraDspLib.getFloat(p, h, 'input.balance.1') ?? 1.0;
               final inBalRRb =
                   AuraDspLib.getFloat(p, h, 'input.balance.2') ?? 1.0;
+              // F-06：3..8 声道平衡回读（此前只读 1/2，重建后 UI 镜像陈旧）。
+              final inBalChRb = <double>[
+                for (var c = 3; c <= 8; c++)
+                  AuraDspLib.getFloat(p, h, 'input.balance.$c') ?? 1.0,
+              ];
               final tbGainRb = AuraDspLib.getFloat(p, h, 'tube.gain') ?? 4.5;
               final stOnRb =
                   AuraDspLib.getIntNullable(p, h, 'stereo.enable') ?? 0;
@@ -2049,6 +2066,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'shelfEnable': rdInt(iShE) ?? 0,
                 'shelfFreq': rdFloat(iShF) ?? 100.0,
                 'shelfGain': rdFloat(iShG) ?? 0.0,
+                'shelfChannels': rdInt(iShC) ?? 0xFF,
                 'bassmonoEnable': rdInt(iBmE) ?? 0,
                 'bassmonoFreq': rdFloat(iBmF) ?? 120.0,
                 'bassmonoPairs': rdInt(iBmP) ?? 1,
@@ -2109,6 +2127,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'gateRange': rdFloat(iGtRange) ?? -60.0,
                 'gateHoldMs': rdFloat(iGtHold) ?? 10.0,
                 'gateAutoGain': rdInt(iGtG) ?? 0,
+                'gateChannels': rdInt(iGtC) ?? 0xFF,
                 'deesserEnable': rdInt(iDsE) ?? 0,
                 'deesserFreq': rdFloat(iDsF) ?? 6000.0,
                 'deesserAmount': rdFloat(iDsA) ?? 0.5,
@@ -2151,6 +2170,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'filterType': rdInt(iFtT) ?? 0,
                 'filterFreq': rdFloat(iFtF) ?? 80.0,
                 'filterQ': rdFloat(iFtQ) ?? 0.707,
+                'filterChannels': rdInt(iFtC) ?? 0xFF,
                 'fvDecay': rdFloat(iFvD) ?? 0.5,
                 'fvDamp': rdFloat(iFvDa) ?? 0.5,
                 'fvWet':
@@ -2207,6 +2227,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'inputGain': inGainRb,
                 'inputBalanceL': inBalLRb,
                 'inputBalanceR': inBalRRb,
+                'inputBalanceCh': inBalChRb,
                 'tubeGain': tbGainRb,
                 'stereoEnable': stOnRb,
                 'stereoBands': stBandsRb,
@@ -4199,6 +4220,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   var outReinitNextAt = 0;
   var pumpRounds = 0;
   var procRounds = 0;
+  // 批 I（2026-12-24）：WASAPI 泵卡顿诊断埋点——只测量不修复。
+  // 每 10s 落一行 dbgLog（auradsp_debug_iso.log）并经 wasapiPerf 事件
+  // 送主 isolate → DebugTrace perf/wasapi.stats → ui_perf_report.py。
+  final wasapiPerf = WasapiPumpStats();
+  final wasapiPerfClock = Stopwatch()..start();
+  AudioOut? wasapiPerfOut;
+  int lastWasapiPerfLogUs = 0;
   // 桥 viz 断流守卫（三桥共用：同一时刻只有一个后端出声）：桥引擎停产（VB
   // 退出/暂停无声/组 idle）时 vizRead 持续 null，之前是什么都不发，UI 永冻在
   // 最后一帧。超 1.5s 无新帧：补一帧全零让频谱/电平回落（只补一次）。
@@ -4623,8 +4651,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
         }
+        final wasapiStatsOn =
+            w.started && (w is WasapiOut || w is MirrorAudioOut);
+        if (!w.started) {
+          // 停播后重新开始视为新一段统计（避免把停播间隔算成饿死）。
+          wasapiPerfOut = null;
+        } else if (wasapiStatsOn && !identical(w, wasapiPerfOut)) {
+          wasapiPerf.reset();
+          wasapiPerfOut = w;
+        }
         final padding = w.currentPadding();
         final avail = w.bufferFrames - padding;
+        if (wasapiStatsOn) {
+          wasapiPerf.onPoll(
+            nowUs: wasapiPerfClock.elapsedMicroseconds,
+            padding: padding,
+            bufferFrames: w.bufferFrames,
+            hasSource: source != null,
+          );
+        }
         if (avail <= 0 || source == null) {
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
@@ -4813,6 +4858,20 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           } else {
             w.write(bypass ? srcBuf : engOut, frames: frames);
           }
+          if (wasapiStatsOn) {
+            final nowUs = wasapiPerfClock.elapsedMicroseconds;
+            wasapiPerf.onWrite(
+              nowUs: nowUs,
+              frames: frames,
+              bufferFrames: w.bufferFrames,
+              sampleRate: w.sampleRate,
+            );
+            if (nowUs - lastWasapiPerfLogUs >= 10000000) {
+              lastWasapiPerfLogUs = nowUs;
+              dbgLog('wasapi-perf: ${wasapiPerf.summaryLine()}');
+              send({'evt': 'wasapiPerf', 'stats': wasapiPerf.snapshot()});
+            }
+          }
 
           // 可视化节流拉取：引擎 ~33ms 产一帧（30Hz，仍高于 UI 消费），
           // UI 按 vizFps（默认 20fps）拉取，
@@ -4959,6 +5018,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           send({'evt': 'wasapiLost'});
         }
       }
+    }
+    // 批 I：收尾落一次最终诊断快照（只测量不修复）。
+    if (wasapiPerf.writes > 0) {
+      dbgLog('wasapi-perf(final): ${wasapiPerf.summaryLine()}');
+      send({'evt': 'wasapiPerf', 'stats': wasapiPerf.snapshot()});
     }
     // 收尾：DLL 驻留但会话必须停。按 manager 的已加载表逐个停（比三份
     // bool 更可靠：detect-only 实例也覆盖，记账漂移也不会漏停）。

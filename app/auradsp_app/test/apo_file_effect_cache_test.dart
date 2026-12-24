@@ -166,7 +166,10 @@ void main() {
       evil.path,
       rootOverride: transit.path,
     );
-    expect(evilOut.path, '${transit.path}/$evilHash.wav');
+    expect(
+      evilOut.path,
+      '${transit.path}${Platform.pathSeparator}$evilHash.wav',
+    );
     expect(File(evilOut.path!).readAsBytesSync(), [3, 1, 4, 1]);
 
     // 哈希名与内容一致：直通自身。
@@ -186,7 +189,10 @@ void main() {
       impostor.path,
       rootOverride: transit.path,
     );
-    expect(impostorOut.path, '${transit.path}/$realHash.wav');
+    expect(
+      impostorOut.path,
+      '${transit.path}${Platform.pathSeparator}$realHash.wav',
+    );
     expect(File(impostorOut.path!).readAsBytesSync(), [8, 8, 8, 8]);
   });
 
@@ -217,5 +223,150 @@ void main() {
     expect(rejected.path, isNull);
     expect(rejected.errorMessage, contains('unsupported file extension'),
         reason: '未知扩展名不得剥除后假装成功');
+  });
+  test('RV22-APP-14 异步发布者转换：源覆盖/目标删除/目标覆写/源删除', () async {
+    final temp = Directory.systemTemp.createTempSync('auradsp_effect_async_pub_');
+    addTearDown(() {
+      try {
+        temp.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final source = File('${temp.path}/ir.wav')..writeAsBytesSync([1, 2, 3, 4]);
+    final transit = Directory('${temp.path}/transit');
+    final publisher = ApoParamPublisher()..transitRootOverride = transit.path;
+
+    final first = await publisher.debugConvertFileEffectAsync(
+      ParamId.convIrPath,
+      source.path,
+    );
+    expect(first, isNotNull);
+    expect(File(first!).existsSync(), isTrue);
+    final concurrent = await Future.wait([
+      publisher.debugConvertFileEffectAsync(ParamId.convIrPath, source.path),
+      publisher.debugConvertFileEffectAsync(ParamId.convIrPath, source.path),
+    ]);
+    expect(concurrent, [first, first], reason: '同一 (id, text) 在途任务应复用');
+    expect(
+      await publisher.debugConvertFileEffectAsync(
+        ParamId.convIrPath,
+        source.path,
+      ),
+      first,
+      reason: '源与目标均未变化时应返回同一中转路径',
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    source.writeAsBytesSync([5, 6, 7, 8]);
+    final second = await publisher.debugConvertFileEffectAsync(
+      ParamId.convIrPath,
+      source.path,
+    );
+    expect(second, isNotNull);
+    expect(second, isNot(first), reason: '同路径源覆盖后必须生成新中转副本');
+    expect(File(second!).existsSync(), isTrue);
+
+    File(second).deleteSync();
+    final third = await publisher.debugConvertFileEffectAsync(
+      ParamId.convIrPath,
+      source.path,
+    );
+    expect(third, second, reason: '内容哈希相同，目标被删后应重新落盘');
+    expect(File(third!).existsSync(), isTrue);
+
+    File(third).writeAsBytesSync([9, 9, 9, 9]);
+    final repaired = await publisher.debugConvertFileEffectAsync(
+      ParamId.convIrPath,
+      source.path,
+    );
+    expect(repaired, third, reason: '目标被同尺寸覆写后必须重验哈希并自愈');
+    expect(File(repaired!).readAsBytesSync(), [5, 6, 7, 8]);
+
+    source.deleteSync();
+    final gone = await publisher.debugConvertFileEffectAsync(
+      ParamId.convIrPath,
+      source.path,
+    );
+    expect(gone, isNull, reason: '源删除后不得继续返回旧中转路径');
+    expect(publisher.referencedTransitPaths, isEmpty);
+    expect(publisher.hasTransitError(ParamId.convIrPath), isTrue);
+  });
+
+  test('RV22-APP-14 离线程中转：symlink 与未知扩展名', () async {
+    final temp = Directory.systemTemp.createTempSync('auradsp_effect_offthread_');
+    addTearDown(() {
+      try {
+        temp.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final transit = Directory('${temp.path}/transit');
+    final real = File('${temp.path}/real.wav')..writeAsBytesSync([1, 2, 3]);
+    final link = Link('${temp.path}/link.wav')..createSync(real.path);
+    final out = await ApoTransit.transitFileEffectOffThread(
+      link.path,
+      rootOverride: transit.path,
+    );
+    expect(out.path, isNotNull, reason: '链接路径下的 IR 在 APO 模式不得失效');
+    expect(File(out.path!).readAsBytesSync(), [1, 2, 3]);
+
+    final aiff = File('${temp.path}/ir.aiff')..writeAsBytesSync([1, 2, 3]);
+    final rejected = await ApoTransit.transitFileEffectOffThread(
+      aiff.path,
+      rootOverride: transit.path,
+    );
+    expect(rejected.path, isNull);
+    expect(rejected.errorMessage, contains('unsupported file extension'),
+        reason: '未知扩展名不得剥除后假装成功');
+  });
+
+  test('RV22-APP-14 异步发布者：旧转换晚到不覆盖新状态', () async {
+    final temp = Directory.systemTemp.createTempSync('auradsp_effect_stale_');
+    addTearDown(() {
+      try {
+        temp.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final transit = Directory('${temp.path}/transit');
+    final slow = File('${temp.path}/slow.wav')
+      ..writeAsBytesSync(List<int>.filled(16 * 1024 * 1024, 1));
+    final fast = File('${temp.path}/fast.wav')..writeAsBytesSync([2, 3, 4]);
+    final publisher = ApoParamPublisher()..transitRootOverride = transit.path;
+
+    final slowFuture = publisher.debugConvertFileEffectAsync(
+      ParamId.convIrPath,
+      slow.path,
+    );
+    final fastFuture = publisher.debugConvertFileEffectAsync(
+      ParamId.convIrPath,
+      fast.path,
+    );
+    final results = await Future.wait([slowFuture, fastFuture]);
+    expect(results[1], isNotNull);
+    expect(publisher.referencedTransitPaths, {results[1]});
+    expect(publisher.hasTransitError(ParamId.convIrPath), isFalse);
+  });
+
+  test('RV22-APP-14 异步发布者：空串清除使在途转换失效', () async {
+    final temp = Directory.systemTemp.createTempSync('auradsp_effect_clear_');
+    addTearDown(() {
+      try {
+        temp.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final transit = Directory('${temp.path}/transit');
+    final source = File('${temp.path}/ir.wav')..writeAsBytesSync([1, 2, 3]);
+    final publisher = ApoParamPublisher()..transitRootOverride = transit.path;
+
+    final pending = publisher.debugConvertFileEffectAsync(
+      ParamId.convIrPath,
+      source.path,
+    );
+    final cleared = await publisher.debugConvertFileEffectAsync(
+      ParamId.convIrPath,
+      '',
+    );
+    expect(cleared, '');
+    await pending;
+    expect(publisher.referencedTransitPaths, isEmpty);
+    expect(publisher.hasTransitError(ParamId.convIrPath), isFalse);
   });
 }

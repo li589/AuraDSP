@@ -428,17 +428,7 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
                   PlatformAdapters.instance.window.setVisible(true);
                 }
               },
-              child: Stack(
-                children: [
-                  body,
-                  if (DebugTrace.instance.enabled)
-                    const Positioned(
-                      right: 12,
-                      bottom: 12,
-                      child: DebugTraceHud(),
-                    ),
-                ],
-              ),
+              child: DebugHudOverlay(child: body),
             );
           },
         );

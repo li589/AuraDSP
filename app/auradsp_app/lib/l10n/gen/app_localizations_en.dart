@@ -320,7 +320,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gateHintHold =>
-      'Milliseconds to stay fully open after the signal drops below the close threshold; avoids cutting pauses or drum tails.';
+      'Milliseconds to stay fully open after the signal drops below the open threshold (still held inside the hysteresis band); avoids cutting pauses or drum tails.';
 
   @override
   String get gateHintAttack =>
@@ -1103,7 +1103,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chainFlowDescInput => 'System audio in';
 
   @override
-  String get chainFlowDescInputGate => 'Input physical gate';
+  String get chainFlowDescInputGate =>
+      'Input stage (master gain & channel balance)';
 
   @override
   String get chainFlowDescOutputGate => 'Output physical gate';
@@ -3311,7 +3312,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Haas Effect surround: Delays one channel by 0~25ms to create an expansive, out-of-head 3D soundstage using binaural time arrival differences.';
 
   @override
-  String get inputGate => 'Input Gate';
+  String get inputGate => 'Input Stage';
 
   @override
   String get inputGain => 'Master Input Gain';
@@ -3319,6 +3320,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get channelBalanceHint =>
       'Per-channel independent level scaling. Final channel volume = master input gain × individual balance.';
+
+  @override
+  String get inputSystemFxBalanceHint =>
+      'System-wide mode maps master input gain only; per-channel balance has no system counterpart and is disabled.';
 
   @override
   String get channelLeft => 'Left Channel (L)';

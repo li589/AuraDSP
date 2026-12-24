@@ -291,7 +291,7 @@ def chan_peaks(out, ch, frames=BLOCK):
     return [max(abs(out[i * ch + c]) for i in range(frames)) for c in range(ch)]
 
 
-def run_limited(block_amps, ch, link=1, fill=None):
+def run_limited(block_amps, ch, link=1, fill=None, mask=None, lookahead=None):
     """限幅器 ON + post.gain=+POST_DB；逐块喂入 block_amps（每项 = 一个块的
     各声道幅度），返回每块的逐声道峰值。ch>2 走矩阵路径（channels.mode=0）。"""
     e = Engine()
@@ -301,6 +301,10 @@ def run_limited(block_amps, ch, link=1, fill=None):
     assert e.set_i("limiter.link", link) == 0
     if fill is not None:
         assert e.set_i("channels.upmix_fill", fill) == 0
+    if mask is not None:
+        assert e.set_i("limiter.channels", mask) == 0
+    if lookahead is not None:
+        assert e.set_i("limiter.lookahead", lookahead) == 0
     assert e.set_i("limiter.enable", 1) == 0
     assert e.set_f("limiter.threshold", THRESH_DB) == 0
     assert e.set_f("post.gain", POST_DB) == 0
@@ -308,6 +312,30 @@ def run_limited(block_amps, ch, link=1, fill=None):
     for amps in block_amps:
         out = e.process(interleave(amps), BLOCK, ch)
         res.append(chan_peaks(out, ch))
+    e.close()
+    return res
+
+
+def run_limited_center_peaks(block_amps, ch, link=1, fill=1, mask=0xFF,
+                             lookahead=1):
+    """逐块返回上混中置 |0.7071*(FL+FR)| 的样点峰值（用于瞬态硬钳验证）。"""
+    e = Engine()
+    if ch > 2:
+        assert e.set_i("channels.count", ch) == 0
+        assert e.set_i("channels.mode", 0) == 0
+    assert e.set_i("limiter.link", link) == 0
+    assert e.set_i("channels.upmix_fill", fill) == 0
+    assert e.set_i("limiter.channels", mask) == 0
+    assert e.set_i("limiter.lookahead", lookahead) == 0
+    assert e.set_i("limiter.enable", 1) == 0
+    assert e.set_f("limiter.threshold", THRESH_DB) == 0
+    assert e.set_f("post.gain", POST_DB) == 0
+    res = []
+    for amps in block_amps:
+        out = e.process(interleave(amps), BLOCK, ch)
+        cpeak = max(abs((out[i * ch + CH_FL] + out[i * ch + CH_FR]) *
+                        math.sqrt(0.5)) for i in range(BLOCK))
+        res.append(cpeak)
     e.close()
     return res
 
@@ -397,6 +425,62 @@ check("[P2] 离散粘滞·中置转无源：FL/FR 仍压到门限附近 (≥ 门
 check("[P1] 离散粘滞·中置重新出现：瞬态各块中置 ≤ 门限",
       all(m[CH_C] <= CEILING * 1.02 for m in re_on),
       "max C=%.6f" % max(m[CH_C] for m in re_on))
+
+
+# ===========================================================================
+# [8] RV22 A-07 补遗（2026-12-24）：部分掩码与前瞻平滑下的中置保护
+#
+# 原残余：
+#   · 单侧掩码时未选侧按 g=1 计入上界，独立模式只压已选侧，未选侧单独
+#     超限时中置仍可越过门限；
+#   · 前瞻模式增益平滑滞后于目标，L/R 各自硬钳到门限后中置仍可到
+#     1.414×门限。
+# 修复：中置补偿增益对两路前置同时生效（含未选侧）；第二遍后对
+# 0.7071*(L+R) 做联合硬钳（两路同乘缩放，保持声像）。未选侧的单声道
+# 门限硬钳仍按 R-02 跳过（mask 外声道真直通）。
+# ===========================================================================
+print("\n=== [8] RV22 A-07：部分掩码与前瞻平滑下的中置保护 ===")
+
+for lookahead in (0, 1):
+    for link in (1, 0):
+        for mask in (1, 2):
+            tag = "mask=%d·%s·%s" % (
+                mask, LINK_NAME[link], "前瞻" if lookahead else "零延迟")
+            mx = run_limited([CENTER_OFF] * SETTLE, 6, link=link, fill=1,
+                             mask=mask, lookahead=lookahead)[-1]
+            center_bounded("[A-07] 部分掩码·%s" % tag, mx)
+
+# 前瞻阶跃瞬态：先低电平（仅 L/R 有源，保持矩阵路径不触发真多声道粘滞）
+# 让 post.gain 平滑器收敛，再突然大幅超载——限幅器入口是真阶跃，平滑
+# 起音滞后时联合硬钳必须兜住中置（无联合硬钳时 L/R 各自硬钳到门限，
+# 中置仍会到 1.414×门限）
+STEP_AMP = 5.0
+STEP_SEQ = [[0.01, 0.01, 0.0, 0.0, 0.0, 0.0]] * 4 + \
+           [[STEP_AMP, STEP_AMP, 0.0, 0.0, 0.0, 0.0]] * 4
+for link in (1, 0):
+    peaks = run_limited_center_peaks(STEP_SEQ, 6, link=link, fill=1,
+                                     mask=0xFF, lookahead=1)
+    check("[A-07] 前瞻阶跃瞬态·%s：逐块中置峰值 ≤ 门限 (max=%.6f)" %
+          (LINK_NAME[link], max(peaks)),
+          max(peaks) <= CEILING * 1.02,
+          "peaks=%s" % ["%.4f" % p for p in peaks])
+
+for mask in (1, 2):
+    peaks = run_limited_center_peaks(STEP_SEQ, 6, link=0, fill=1,
+                                     mask=mask, lookahead=1)
+    check("[A-07] 前瞻阶跃瞬态·mask=%d：逐块中置峰值 ≤ 门限 (max=%.6f)" %
+          (mask, max(peaks)),
+          max(peaks) <= CEILING * 1.02,
+          "peaks=%s" % ["%.4f" % p for p in peaks])
+
+# R-02 回归：中置不回填时，mask 外声道仍真直通（不得被单声道门限硬钳）
+for lookahead in (0, 1):
+    mx = run_limited([CENTER_OFF] * SETTLE, 6, link=0, fill=0, mask=1,
+                     lookahead=lookahead)[-1]
+    check("[A-07/R-02] 矩阵·中置不回填·mask=1·%s：未选侧 FR 真直通 (> 门限)" %
+          ("前瞻" if lookahead else "零延迟"),
+          mx[CH_FR] > CEILING * 1.25,
+          "FR=%.6f, ceiling=%.6f" % (mx[CH_FR], CEILING))
 
 
 if FAIL:

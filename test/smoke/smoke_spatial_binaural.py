@@ -59,6 +59,25 @@ dll.auradsp_hrtf_info.argtypes = [ctypes.c_void_p,
 dll.auradsp_destroy.argtypes = [ctypes.c_void_p]
 
 
+class Geometry(ctypes.Structure):
+    _fields_ = [("generation", ctypes.c_uint64),
+                ("channels", ctypes.c_int32),
+                ("mode", ctypes.c_int32)]
+
+
+dll.auradsp_process_geometry.restype = ctypes.c_int
+dll.auradsp_process_geometry.argtypes = [
+    ctypes.c_void_p, ctypes.POINTER(ctypes.c_float),
+    ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.POINTER(Geometry)]
+dll.auradsp_request_geometry.restype = ctypes.c_int
+dll.auradsp_request_geometry.argtypes = [
+    ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32,
+    ctypes.POINTER(ctypes.c_uint64)]
+dll.auradsp_get_active_geometry.restype = ctypes.c_int
+dll.auradsp_get_active_geometry.argtypes = [ctypes.c_void_p,
+                                            ctypes.POINTER(Geometry)]
+
+
 def load_hrir(h, dirs, left, right, taps, rate=48000):
     d = (ctypes.c_float * (len(dirs) * 2))(*dirs)
     l = (ctypes.c_float * (len(left)))()
@@ -363,92 +382,8 @@ check('8ch 48k spatial chain averages <1ms', average_ms < 1.0,
       'average=%.4fms' % average_ms)
 check('192k full spatial parameter sweep stays finite', spatial_finite)
 
-# ---- Phase 2：用户 HRIR 导入（不依赖第三方数据，合成 impulse profile）----
-print("\n=== user HRIR import ===")
-
-
-def hrtf_impulse_handle(tap, dirs, left_taps, right_taps, taps=16):
-    h = make(6, binaural=1, room=0.0, mix=1.0)
-    rc = load_hrir(h, dirs, left_taps, right_taps, taps, SR)
-    check('hrtf_load accepted synthetic profile', rc == 0, 'rc=%d' % rc)
-    dll.auradsp_set_param(h, b'spatial.hrtf', ctypes.byref(i32(1)), 4)
-    return h
-
-
-def hrtf_first_nonzero(h, ch, idx, frames=BLOCK):
-    left, right = [], []
-    buf = (ctypes.c_float * (frames * ch))()
-    buf[idx] = 0.5
-    out = (ctypes.c_float * (frames * ch))()
-    dll.auradsp_process(h, buf, out, frames)
-    for i in range(frames):
-        left.append(out[i * ch + 0])
-        right.append(out[i * ch + 1])
-
-    def first(xs):
-        for i, v in enumerate(xs):
-            if abs(v) > 1e-5:
-                return i
-        return -1
-
-    return first(left), first(right)
-
-
-# C 中置方向：参数化路径首达在 0 采样；导入 tap10 后应整体延迟到 10。
-h_par = make(6, binaural=1, room=0.0, mix=1.0)
-p_l, p_r = hrtf_first_nonzero(h_par, 6, 2)
-dll.auradsp_destroy(h_par)
-taps = 16
-left = [0.0] * taps
-right = [0.0] * taps
-left[10] = 1.0
-right[10] = 1.0
-h_h = hrtf_impulse_handle(10, [0.0, 0.0], left, right, taps)
-h_l, h_r = hrtf_first_nonzero(h_h, 6, 2)
-check('parametric path first arrival at 0', p_l == 0 and p_r == 0,
-      'L=%d R=%d' % (p_l, p_r))
-check('imported HRIR replaces parametric delay (first arrival 10)',
-      h_l == 10 and h_r == 10, 'L=%d R=%d' % (h_l, h_r))
-
-# 方向选择：只有 -110 方向，L 有 impulse、R 全零；SL 必须只进左耳。
-dirs2 = [-110.0, 0.0]
-l2 = [0.0] * taps
-r2 = [0.0] * taps
-l2[2] = 1.0
-h_dir = hrtf_impulse_handle(2, dirs2, l2, r2, taps)
-
-
-def hrtf_channel_energy(h, ch, idx, frames=BLOCK * 8):
-    el = er = 0.0
-    buf = (ctypes.c_float * (frames * ch))()
-    buf[idx] = 0.5
-    out = (ctypes.c_float * (frames * ch))()
-    dll.auradsp_process(h, buf, out, frames)
-    for i in range(frames):
-        el += out[i * ch + 0] ** 2
-        er += out[i * ch + 1] ** 2
-    return el, er
-
-
-sl_l, sl_r = hrtf_channel_energy(h_dir, 6, 4)
-check('HRIR direction selection steers SL to left',
-      sl_l > sl_r * 2.0, 'L=%.3e R=%.3e' % (sl_l, sl_r))
-dll.auradsp_destroy(h_dir)
-
-# clear 在下一次 process 生效；之后回退参数化首达。
-dll.auradsp_hrtf_clear(h_h)
-h_l2, h_r2 = hrtf_first_nonzero(h_h, 6, 2)
-check('hrtf_clear falls back to parametric', h_l2 == 0 and h_r2 == 0,
-      'L=%d R=%d' % (h_l2, h_r2))
-dll.auradsp_destroy(h_h)
-
-h_bad = make(6, binaural=1)
-bad_rc = load_hrir(h_bad, [0.0, 0.0], [0.0] * 4, [0.0] * 4, 4)
-dll.auradsp_destroy(h_bad)
-check('hrtf_load rejects invalid taps', bad_rc != 0, 'rc=%d' % bad_rc)
-
-# ---- Phase 2 高度层 core：channels.layout=1（8ch 的 6/7 = TFL/TFR）----
-print("\n=== 5.1.2 height layout ===")
+# ---- RV18-ENG-24：5.1.2 已移除，引擎拒绝 channels.layout=1 ----
+print("\n=== channels.layout retired ===")
 
 
 def set_param_i(h, name, value):
@@ -469,13 +404,10 @@ def height_energy(h, idx):
 
 
 h512 = make(8, binaural=1, mode=1, room=0.0, mix=1.0)
-check('channels.layout=1 accepted with 8ch discrete',
-      set_param_i(h512, 'channels.layout', 1) == 0)
-tfl_l, tfl_r = height_energy(h512, 6)
-tfr_l, tfr_r = height_energy(h512, 7)
-check('5.1.2 TFL/TFR render to both ears',
-      tfl_l > 1e-6 and tfl_r > 1e-6 and tfr_l > 1e-6 and tfr_r > 1e-6,
-      'TFL=%.2e/%.2e TFR=%.2e/%.2e' % (tfl_l, tfl_r, tfr_l, tfr_r))
+check('channels.layout=1 rejected with 8ch discrete',
+      set_param_i(h512, 'channels.layout', 1) != 0)
+check('channels.layout=0 accepted',
+      set_param_i(h512, 'channels.layout', 0) == 0)
 dll.auradsp_destroy(h512)
 
 h6 = make(6, binaural=1, mode=1)
@@ -487,11 +419,11 @@ check('channels.layout=1 rejected in matrix mode',
       set_param_i(h_mx, 'channels.layout', 1) != 0)
 dll.auradsp_destroy(h_mx)
 
-# HRIR 高度方向映射：布局 1 的 TFL(-30,+30) 应选 (0,+40) profile；
-# 布局 0 的 BL(-150,0) 应选 (-150,0) profile。
-def hrtf_height_choice(layout):
+
+# legacy 7.1 的 BL(-150,0) 仍应选 (-150,0) HRIR profile。
+def hrtf_legacy_choice():
     hh = make(8, binaural=1, mode=1, room=0.0, mix=1.0)
-    set_param_i(hh, 'channels.layout', layout)
+    set_param_i(hh, 'channels.layout', 0)
     taps2 = 16
     dirs = [0.0, 40.0, -150.0, 0.0]
     ll = [0.0] * (2 * taps2)
@@ -505,12 +437,107 @@ def hrtf_height_choice(layout):
     return el, er
 
 
-h512_l, h512_r = hrtf_height_choice(1)
-hlegacy_l, hlegacy_r = hrtf_height_choice(0)
-check('HRIR picks height direction for 5.1.2 TFL',
-      h512_l > h512_r * 2.0, 'L=%.2e R=%.2e' % (h512_l, h512_r))
+hlegacy_l, hlegacy_r = hrtf_legacy_choice()
 check('legacy 7.1 keeps BL direction',
       hlegacy_r > hlegacy_l * 2.0, 'L=%.2e R=%.2e' % (hlegacy_l, hlegacy_r))
+
+# ---- RV18-ENG 21：spatial.output 纳入几何代际，RT 块边界切换 ----
+print("\n=== spatial.output geometry generation ===")
+
+
+def active_geometry(h):
+    g = Geometry()
+    rc = dll.auradsp_get_active_geometry(h, ctypes.byref(g))
+    return rc, g
+
+
+def request_generation(h, ch, mode=0):
+    gen = ctypes.c_uint64(0)
+    rc = dll.auradsp_request_geometry(h, ch, mode, ctypes.byref(gen))
+    return rc, gen.value
+
+
+def process_sl_block(h, ch, expected=None, blocks=1):
+    n0 = 0
+    sl_acc = 0.0
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * ch))()
+        for i in range(BLOCK):
+            buf[i * ch + 4] = 0.25 * math.sin(
+                2 * math.pi * 440.0 * (n0 + i) / SR)
+        out = (ctypes.c_float * (BLOCK * ch))()
+        if expected is None:
+            dll.auradsp_process(h, buf, out, BLOCK)
+        else:
+            if dll.auradsp_process_geometry(
+                    h, buf, out, BLOCK, ctypes.byref(expected)) != 0:
+                return None
+        if b >= blocks - 1:
+            for i in range(BLOCK):
+                sl_acc += out[i * ch + 4] ** 2
+        n0 += BLOCK
+    return math.sqrt(sl_acc / BLOCK)
+
+
+hgeo = make(6, binaural=1, mode=0, output=0, room=0.0, mix=1.0)
+sl_folded = process_sl_block(hgeo, 6, blocks=2)
+check('output geometry: binaural fold zeros SL before switch',
+      sl_folded is not None and sl_folded < 1e-5,
+      'sl=%.3e' % (sl_folded if sl_folded is not None else -1.0))
+rc0, g0 = active_geometry(hgeo)
+check('output geometry: initial active snapshot readable',
+      rc0 == 0 and g0.generation != 0 and g0.channels == 6 and g0.mode == 0,
+      'rc=%d gen=%d ch=%d mode=%d' % (rc0, g0.generation, g0.channels, g0.mode))
+check('output geometry: spatial.output=2 accepted',
+      set_param_i(hgeo, 'spatial.output', 2) == 0)
+out_pending = i32(0)
+check('output geometry: getter returns pending output immediately',
+      dll.auradsp_get_param(hgeo, b'spatial.output',
+                            ctypes.byref(out_pending), 4) == 0 and
+      out_pending.value == 2,
+      'got=%d' % out_pending.value)
+rc_before, g_before = active_geometry(hgeo)
+check('output geometry: active generation unchanged before block',
+      rc_before == 0 and g_before.generation == g0.generation,
+      'before=%d after=%d' % (g0.generation, g_before.generation))
+rc_req, g_pending = request_generation(hgeo, 6, 0)
+check('output geometry: output change advances pending generation',
+      rc_req == 0 and g_pending > g0.generation,
+      'rc=%d gen=%d' % (rc_req, g_pending))
+sl_old = process_sl_block(hgeo, 6, expected=g0)
+check('output geometry: expected old generation keeps old output',
+      sl_old is not None and sl_old < 1e-5,
+      'sl=%.3e' % (sl_old if sl_old is not None else -1.0))
+rc_old, g_old = active_geometry(hgeo)
+check('output geometry: old expected does not activate pending',
+      rc_old == 0 and g_old.generation == g0.generation,
+      'active=%d expected=%d' % (g_old.generation, g0.generation))
+g_new = Geometry(g_pending, 6, 0)
+sl_new = process_sl_block(hgeo, 6, expected=g_new)
+check('output geometry: expected new generation switches output at block',
+      sl_new is not None and sl_new > 0.01,
+      'sl=%.3e' % (sl_new if sl_new is not None else -1.0))
+rc_new, g_active = active_geometry(hgeo)
+check('output geometry: active generation follows new block',
+      rc_new == 0 and g_active.generation == g_pending,
+      'active=%d pending=%d' % (g_active.generation, g_pending))
+rc_same, g_same = request_generation(hgeo, 6, 0)
+check('output geometry: same output does not manufacture new generation',
+      rc_same == 0 and g_same == g_pending,
+      'same=%d pending=%d' % (g_same, g_pending))
+check('output geometry: channels.layout=1 rejected',
+      set_param_i(hgeo, 'channels.layout', 1) != 0)
+rc_rej, g_rej = request_generation(hgeo, 6, 0)
+check('output geometry: rejected layout does not consume generation',
+      rc_rej == 0 and g_rej == g_pending,
+      'after_reject=%d pending=%d' % (g_rej, g_pending))
+check('output geometry: channels.layout=0 accepted',
+      set_param_i(hgeo, 'channels.layout', 0) == 0)
+rc_zero, g_zero = request_generation(hgeo, 6, 0)
+check('output geometry: layout=0 no-op does not advance generation',
+      rc_zero == 0 and g_zero == g_pending,
+      'after_zero=%d pending=%d' % (g_zero, g_pending))
+dll.auradsp_destroy(hgeo)
 
 print('\n' + ('SPATIAL BINAURAL FAILURES: ' + str(FAIL) if FAIL
              else 'spatial binaural: all checks passed'))

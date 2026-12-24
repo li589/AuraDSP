@@ -704,3 +704,8 @@ tools/build/windows/sync_artifacts.ps1 分发 test/ 等三处。
 - **l10n 文案棘轮**（2026-12-21）：清掉 features 里的硬编码中文后必须跑 `python tools/gen/l10n_cjk_scan.py --baseline`下调 `test/l10n_cjk_baseline.txt`，否则 `l10n_cjk_guard_test` 报「基线已过期」。
 - **Flutter widget 测菜单/把手下滑**：`showModalBottomSheet` 默认 `enableDrag: true` 时下滑由 BottomSheet 直接 pop，绕过 PopScope 的丢弃确认——需要确认的模态要 `enableDrag: false` 并在页面内做可见关闭入口。
 - **引擎测试门不要无界自旋**（2026-12-21，L-5）：`while (volatile gate)` 在 RT 线程里一旦门未清就永久停摆；有界自旋（`1<<25` 次 `_mm_pause` ≈1.7s）+ 超时清门自愈 + 初始化复位全局门。
+- **`param_contract_test` 静态解析按 `static final x = ParamSpec<T>(` 匹配**（2026-12-24）：循环生成的 spec 列表会漏检 Part B/D/F，并让 Part E 差集断言红。新增隐藏 spec 要逐条显式声明，再在列表里引用；新增隐藏 spec 后必须重生成 `defaults.json` 与出厂预设（`flutter test test/zz_gen_factory_presets.dart`）。
+- **改 `engine_internal.h` 行数/内容后要重跑 `python tools/gen/gen_param_contract.py`**（2026-12-24，F-14 改签名触发）：fixture 带源码行数与哈希哨兵，不重生 `param_contract_test` Part D 直接红。
+- **smoke 里测正弦 RMS 的测量窗要取整数周期或高频**（2026-12-24）：4 块 × 512 样本对 30Hz 只有 1.28 周期，RMS 偏差可达 ~7%；通带声道用 1kHz（42.67 周期）或取整数周期，阻带声道才用 30Hz。
+- **WASAPI 泵诊断埋点口径（批 I，2026-12-24）**：只测量不修复。`WasapiPumpStats` 记录欠载（有音源且已写入后 padding==0）、饿死（写入间隔 > 缓冲时长）、泵迟到（轮询间隔 > 15ms）、间隔分布与缓冲水位；每 10s 落 `wasapi-perf:` dbgLog（iso 日志）并经 `wasapiPerf` → `DebugTrace.wasapiStats` → `perf/wasapi.stats`，`ui_perf_report.py` 有「WASAPI 泵诊断」段。新增 perf action 要同步 `smoke_ui_perf_report.py` 的 `ACTION_*` 精确集合、`EMITTERS` 与自检 needles。
+- **本机 Python 文本模式写文件会落 CRLF**（2026-12-24）：仓库 `.gitattributes` 统一 LF，脚本改完用 `git ls-files --eol -m` 查 `w/crlf` 并归一化，避免提交噪声。

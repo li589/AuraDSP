@@ -301,7 +301,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get gateHold => '保持时间';
 
   @override
-  String get gateHintHold => '信号跌破关门阈值后，保持完全导通的毫秒数。防止语间停顿或鼓点泛音被过早斩断。';
+  String get gateHintHold =>
+      '信号跌破开启阈值后，保持完全导通的毫秒数（迟滞带内仍保持开门）。防止语间停顿或鼓点泛音被过早斩断。';
 
   @override
   String get gateHintAttack => '信号越过开启阈值后门打开的速度。太慢会吃掉起音，太快可能引入瞬态爆音。';
@@ -1014,7 +1015,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chainFlowDescInput => '系统音频输入';
 
   @override
-  String get chainFlowDescInputGate => '输入物理门控';
+  String get chainFlowDescInputGate => '输入级（总增益与声道平衡）';
 
   @override
   String get chainFlowDescOutputGate => '输出物理门控';
@@ -3142,13 +3143,16 @@ class AppLocalizationsZh extends AppLocalizations {
       'Haas 效应差分环绕：将单侧声道延迟 0~25ms，利用双耳到达时间差在耳机中营造自然脱箱的环绕包围感。';
 
   @override
-  String get inputGate => '输入门控';
+  String get inputGate => '输入级';
 
   @override
   String get inputGain => '总输入增益';
 
   @override
   String get channelBalanceHint => '每个声道单独控制，默认100%。最终每个声道音量 = 总输入增益 × 该声道控制。';
+
+  @override
+  String get inputSystemFxBalanceHint => '系统全局模式只映射总输入增益，逐声道平衡在系统侧无对应能力，已禁用。';
 
   @override
   String get channelLeft => '左声道 (L)';

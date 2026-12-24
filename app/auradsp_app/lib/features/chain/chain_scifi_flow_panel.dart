@@ -246,7 +246,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     final l = l10nOf(context);
 
     // 统计节点状态
-    var activeCount = 2; // 输入门控 + 输出门控
+    var activeCount = 2; // 输入级 + 输出门控
     var bypassedCount = 0;
     if (widget.model.limiterOn) {
       activeCount++;
@@ -690,10 +690,10 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
     );
     addArrow();
 
-    // 2. Input Gate
+    // 2. Input Stage
     widgets.add(
       _PinnedNode(
-        name: 'Input Gate',
+        name: 'Input Stage',
         desc: l.chainFlowDescInputGate,
         icon: Icons.shield_outlined,
         palette: p,
@@ -720,7 +720,7 @@ class _ChainScifiFlowPanelState extends State<ChainScifiFlowPanel>
       for (final id in widget.order) {
         addCoreNode(id);
         switch (id) {
-          case 'gate':
+          case 'bassmono':
             addPluginSlotsForStage(0);
             break;
           case 'tube':

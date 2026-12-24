@@ -50,23 +50,32 @@ static inline void spat_render_source(auradsp_handle h, int source, float m,
                                       float far_lp_a, const float* b0,
                                       const float* b1, const float* b2,
                                       const float* a1, const float* a2,
-                                      int hrir_index,
+                                      int hrir_index, int hrir_taps,
                                       float& out_l, float& out_r) {
     /* Phase 2：导入 HRIR 时，IR 自带 ITD/耳廓/头影，直接卷积并跳过参数化
      * ITD/pinna；无 profile 时走原参数模型。 */
     if (hrir_index >= 0) {
-        const int taps =
-            h->hrtf_active_taps.load(std::memory_order_relaxed);
+        /* [PATCHED-AuraDSP P-124] RV18-ENG-17：taps 由块首取一次传入；
+         * 卷积拆成「不回绕段 + 回绕段」两段，去掉逐 tap 的 while 回绕
+         * 分支（求和顺序与旧实现逐项一致，结果逐位不变）。 */
+        const int taps = hrir_taps;
         const int max_taps = auradsp_handle_s::kHrtfMaxTaps;
         float* hist = h->hrtf_hist[source];
+        const float* hl = h->hrtf_l[hrir_index];
+        const float* hr = h->hrtf_r[hrir_index];
         int pos = h->hrtf_hist_pos[source];
         hist[pos] = m;
         float l = 0.0f, r = 0.0f;
-        for (int t = 0; t < taps; ++t) {
-            int idx = pos - t;
-            while (idx < 0) idx += max_taps;
-            l += hist[idx] * h->hrtf_l[hrir_index][t];
-            r += hist[idx] * h->hrtf_r[hrir_index][t];
+        int t = 0;
+        for (; t <= pos && t < taps; ++t) {
+            const float v = hist[pos - t];
+            l += v * hl[t];
+            r += v * hr[t];
+        }
+        for (; t < taps; ++t) {
+            const float v = hist[pos - t + max_taps];
+            l += v * hl[t];
+            r += v * hr[t];
         }
         pos = (pos + 1 >= max_taps) ? 0 : pos + 1;
         h->hrtf_hist_pos[source] = pos;
@@ -131,11 +140,17 @@ static inline void spat_render_source(auradsp_handle h, int source, float m,
 
 /* ---- B3b：早期反射全通扩散 ------------------------------------------------
  * Schroeder 全通（实现在 spatial_math.h）：左右耳不同延迟、两级串联。 */
-static inline void spat_decorrelate(auradsp_handle h, float fs,
-                                    float* l, float* r) {
+struct SpatApLens {
+    int nl[2];
+    int nr[2];
+};
+
+/* [PATCHED-AuraDSP P-124] RV18-ENG-17：延迟长度只依赖 fs，块首算一次；
+ * 旧实现每样本每级各做一次浮点除法与取整。 */
+static inline SpatApLens spat_ap_lens(float fs) {
     static const float kMsL[2] = {1.7f, 3.1f};
     static const float kMsR[2] = {2.3f, 4.1f};
-    const float g = 0.55f;
+    SpatApLens lens{};
     for (int stage = 0; stage < 2; ++stage) {
         int nl = (int)(kMsL[stage] * fs / 1000.0f + 0.5f);
         int nr = (int)(kMsR[stage] * fs / 1000.0f + 0.5f);
@@ -145,10 +160,20 @@ static inline void spat_decorrelate(auradsp_handle h, float fs,
             nl = auradsp_handle_s::kSpatApMax - 1;
         if (nr >= auradsp_handle_s::kSpatApMax)
             nr = auradsp_handle_s::kSpatApMax - 1;
+        lens.nl[stage] = nl;
+        lens.nr[stage] = nr;
+    }
+    return lens;
+}
+
+static inline void spat_decorrelate(auradsp_handle h, const SpatApLens& lens,
+                                    float* l, float* r) {
+    const float g = 0.55f;
+    for (int stage = 0; stage < 2; ++stage) {
         *l = spat_ap_tick(h->spat_ap_buf[0][stage], h->spat_ap_pos[0][stage],
-                          nl, g, *l);
+                          lens.nl[stage], g, *l);
         *r = spat_ap_tick(h->spat_ap_buf[1][stage], h->spat_ap_pos[1][stage],
-                          nr, g, *r);
+                          lens.nr[stage], g, *r);
     }
 }
 
@@ -383,6 +408,15 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     const float spat_norm = 1.0f /
         sqrtf(2.0f + 0.5f * center * center + 0.98f +
               (room > 0.001f ? room * 0.4f : 0.0f));
+    /* [PATCHED-AuraDSP P-124] RV18-ENG-17：块内不变量提出逐样本循环
+     * （roll/distTarget/fs 均块级常量；旧实现每样本一次 sinf/expf）。 */
+    const int hrirTaps = h->hrtf_active_taps.load(std::memory_order_relaxed);
+    const SpatApLens apLens = spat_ap_lens(fs);
+    const float rollTilt = sinf(roll * kPiF / 180.0f) * 0.5f;
+    const bool airOn = distTarget > 0.001f;
+    const float airFc = 8000.0f * (1.0f - 0.75f * distTarget);
+    const float airA = airOn ? 1.0f - expf(-2.0f * kPiF * airFc / fs) : 0.0f;
+    const float airG = 1.0f / (1.0f + 0.6f * distTarget);
 
     for (int i = 0; i < frames; ++i) {
         const float inL = io[i * 2], inR = io[i * 2 + 1];
@@ -406,7 +440,7 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
                                farGain[s], farLpA[s], &pb0[s][0][0],
                                &pb1[s][0][0], &pb2[s][0][0],
                                &pa1[s][0][0], &pa2[s][0][0], hrirIdx[s],
-                               oL, oR);
+                               hrirTaps, oL, oR);
         }
 
         // B3c 镜像源早期反射（mono 下混历史；tap 由房间几何逐块解出）
@@ -431,7 +465,7 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
                      ra1[0], ra2[0], eR);
         eR = spat_bq(h->spat_pinna[1][1], rb0[1], rb1[1], rb2[1],
                      ra1[1], ra2[1], eR);
-        spat_decorrelate(h, fs, &eL, &eR);
+        spat_decorrelate(h, apLens, &eL, &eR);
         if (lateOn) {
             float lateL = 0.0f, lateR = 0.0f;
             spatial_late_process(h, lateCtx, monoSend, &lateL, &lateR);
@@ -444,17 +478,13 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         float wetR = (oR + eR) * spat_norm * g_sm;
         /* Phase 1：头部侧倾近似为双耳增益倾斜；虚拟源距离产生 1/d 衰减
          * 与空气吸收低通（dist=0 时完全旁路，保持旧听感）。 */
-        const float rollTilt = sinf(roll * kPiF / 180.0f) * 0.5f;
         wetL *= (1.0f - rollTilt);
         wetR *= (1.0f + rollTilt);
-        if (distTarget > 0.001f) {
-            const float airFc = 8000.0f * (1.0f - 0.75f * distTarget);
-            const float airA = 1.0f - expf(-2.0f * kPiF * airFc / fs);
+        if (airOn) {
             h->spat_air_lp[0] += airA * (wetL - h->spat_air_lp[0]);
             h->spat_air_lp[1] += airA * (wetR - h->spat_air_lp[1]);
             wetL = h->spat_air_lp[0];
             wetR = h->spat_air_lp[1];
-            const float airG = 1.0f / (1.0f + 0.6f * distTarget);
             wetL *= airG;
             wetR *= airG;
         }
@@ -538,7 +568,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
 
     const int nsrc = (ch > auradsp_handle_s::kSpatSpk)
                          ? auradsp_handle_s::kSpatSpk : ch;
-    const int layout = h->p.channels_layout.load(std::memory_order_relaxed);
+    const int layout = h->active_layout.load(std::memory_order_relaxed);
     const SpeakerLayoutV2 ly = layout_v2_for(ch, layout);
     float srcDeg[8];
     float srcElev[8];
@@ -630,6 +660,14 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
     const float beta = 1.0f - alpha;
     float g_sm = h->spat_g_sm;
     float mix_sm = h->spat_mix_sm;
+    /* [PATCHED-AuraDSP P-124] RV18-ENG-17：同 stereo 路径，块内不变量外提。 */
+    const int hrirTaps = h->hrtf_active_taps.load(std::memory_order_relaxed);
+    const SpatApLens apLens = spat_ap_lens(fs);
+    const float rollTilt = sinf(roll * kPiF / 180.0f) * 0.5f;
+    const bool airOn = distTarget > 0.001f;
+    const float airFc = 8000.0f * (1.0f - 0.75f * distTarget);
+    const float airA = airOn ? 1.0f - expf(-2.0f * kPiF * airFc / fs) : 0.0f;
+    const float airG = 1.0f / (1.0f + 0.6f * distTarget);
 
     for (int i = 0; i < frames; ++i) {
         const float* sp = in + (size_t)i * ch;
@@ -653,7 +691,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
                                farGain[c], farLpA[c], &pb0[c][0][0],
                                &pb1[c][0][0], &pb2[c][0][0],
                                &pa1[c][0][0], &pa2[c][0][0], hrirIdx[c],
-                               oL, oR);
+                               hrirTaps, oL, oR);
         }
 
         if (ch >= 6) {
@@ -684,7 +722,7 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
                      ra1[0], ra2[0], eR);
         eR = spat_bq(h->spat_pinna[1][1], rb0[1], rb1[1], rb2[1],
                      ra1[1], ra2[1], eR);
-        spat_decorrelate(h, fs, &eL, &eR);
+        spat_decorrelate(h, apLens, &eL, &eR);
         if (lateOn) {
             float lateL = 0.0f, lateR = 0.0f;
             spatial_late_process(h, lateCtx, monoSend, &lateL, &lateR);
@@ -695,17 +733,13 @@ void spatial_binaural_process(auradsp_handle h, const float* in, float* stereo,
         g_sm = alpha * g_sm + beta * outG;
         float wetL = (oL + eL) * norm * g_sm;
         float wetR = (oR + eR) * norm * g_sm;
-        const float rollTilt = sinf(roll * kPiF / 180.0f) * 0.5f;
         wetL *= (1.0f - rollTilt);
         wetR *= (1.0f + rollTilt);
-        if (distTarget > 0.001f) {
-            const float airFc = 8000.0f * (1.0f - 0.75f * distTarget);
-            const float airA = 1.0f - expf(-2.0f * kPiF * airFc / fs);
+        if (airOn) {
             h->spat_air_lp[0] += airA * (wetL - h->spat_air_lp[0]);
             h->spat_air_lp[1] += airA * (wetR - h->spat_air_lp[1]);
             wetL = h->spat_air_lp[0];
             wetR = h->spat_air_lp[1];
-            const float airG = 1.0f / (1.0f + 0.6f * distTarget);
             wetL *= airG;
             wetR *= airG;
         }

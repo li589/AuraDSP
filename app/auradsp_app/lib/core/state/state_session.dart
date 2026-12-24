@@ -334,10 +334,15 @@ extension StateSession on AppModel {
       // 非 setParam 命令与一次性资源：新 isolate/新 HAL 实例都必须重放。
       send({'cmd': 'source51', 'value': source51Mode});
 
-      // 0. 输入门控（总增益与声道平衡）
+      // 0. 输入级（总增益与声道平衡）
       setFloat(ParamId.inputGain, inputGain);
       setFloat(ParamId.inputBalance(1), inputBalanceL);
       setFloat(ParamId.inputBalance(2), inputBalanceR);
+      // F-06：3..8 声道平衡随会话回放（此前只发 1/2，引擎重建即回 1.0）。
+      for (var c = 3; c <= 8; c++) {
+        setFloat(
+            ParamId.inputBalance(c), mirrorFloat(ParamId.inputBalance(c), 1.0));
+      }
 
       // [P-031] 声道模式必须随会话回放下发：它不在任何 ParamSection 里
       // （不预设持久化），此前恢复后 UI 分段控件显示"离散逐声道"，引擎却
@@ -611,9 +616,16 @@ extension StateSession on AppModel {
       if (savedPluginSlots.isNotEmpty) {
         for (final item in savedPluginSlots) {
           // APP1-08：目录型 bundle（VST3）同样恢复，存在性走 pluginPathExists。
-          if (item.path.isNotEmpty &&
-              pluginPathExists(item.path) &&
-              await pluginManager.isTrustedPluginSource(item.path)) {
+          if (item.path.isNotEmpty && pluginPathExists(item.path)) {
+            // RV22-APP-13：信任判定后、加载前重新解析并比较文件 ID，
+            // 防止检查通过后 symlink 被换目标（TOCTOU）。
+            final trusted = await pluginManager.resolveTrustedPluginSource(
+              item.path,
+            );
+            if (trusted == null ||
+                !pluginManager.verifyTrustedPluginSource(item.path, trusted)) {
+              continue;
+            }
             if (pluginManager.isLoadCrashKnownSlot(item.path, item.id)) {
               dbgLog('[StateSession] 跳过曾导致挂载崩溃的插件恢复: ${item.path}');
               continue;
@@ -667,16 +679,22 @@ extension StateSession on AppModel {
         }
       } else if (savedPluginPath != null &&
           savedPluginPath!.isNotEmpty &&
-          pluginPathExists(savedPluginPath!) &&
-          await pluginManager.isTrustedPluginSource(savedPluginPath!)) {
-        send({
-          'cmd': 'pluginSlotLoad',
-          'slot': 0,
-          'path': savedPluginPath!,
-          'id': savedPluginId,
-        });
-        // P-041：恒发保存的旁路值（挂载即旁路，激活槽必须显式解旁路）。
-        send({'cmd': 'pluginSlotSetBypass', 'slot': 0, 'bypass': savedPluginBypass});
+          pluginPathExists(savedPluginPath!)) {
+        // RV22-APP-13：同 savedPluginSlots，加载前重新解析并比较文件 ID。
+        final trusted = await pluginManager.resolveTrustedPluginSource(
+          savedPluginPath!,
+        );
+        if (trusted != null &&
+            pluginManager.verifyTrustedPluginSource(savedPluginPath!, trusted)) {
+          send({
+            'cmd': 'pluginSlotLoad',
+            'slot': 0,
+            'path': savedPluginPath!,
+            'id': savedPluginId,
+          });
+          // P-041：恒发保存的旁路值（挂载即旁路，激活槽必须显式解旁路）。
+          send({'cmd': 'pluginSlotSetBypass', 'slot': 0, 'bypass': savedPluginBypass});
+        }
       }
     } finally {
       if (gen == _replayGeneration) {
