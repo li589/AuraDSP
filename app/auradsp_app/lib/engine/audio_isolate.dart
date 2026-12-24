@@ -27,6 +27,7 @@ import 'audio_out/alsa_ffi.dart';
 import 'audio_out/audio_in_alsa.dart';
 import 'audio_out/audio_in_linux.dart';
 import 'audio_out/out_recovery.dart';
+import 'audio_out/wasapi_pump_stats.dart';
 import 'audio_out/pulse_context.dart';
 import 'audio_out/pulse_simple_ffi.dart';
 import 'audio_vbridge.dart';
@@ -4211,6 +4212,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   var outReinitNextAt = 0;
   var pumpRounds = 0;
   var procRounds = 0;
+  // 批 I（2026-12-24）：WASAPI 泵卡顿诊断埋点——只测量不修复。
+  // 每 10s 落一行 dbgLog（auradsp_debug_iso.log）并经 wasapiPerf 事件
+  // 送主 isolate → DebugTrace perf/wasapi.stats → ui_perf_report.py。
+  final wasapiPerf = WasapiPumpStats();
+  final wasapiPerfClock = Stopwatch()..start();
+  AudioOut? wasapiPerfOut;
+  int lastWasapiPerfLogUs = 0;
   // 桥 viz 断流守卫（三桥共用：同一时刻只有一个后端出声）：桥引擎停产（VB
   // 退出/暂停无声/组 idle）时 vizRead 持续 null，之前是什么都不发，UI 永冻在
   // 最后一帧。超 1.5s 无新帧：补一帧全零让频谱/电平回落（只补一次）。
@@ -4635,8 +4643,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
         }
+        final wasapiStatsOn =
+            w.started && (w is WasapiOut || w is MirrorAudioOut);
+        if (!w.started) {
+          // 停播后重新开始视为新一段统计（避免把停播间隔算成饿死）。
+          wasapiPerfOut = null;
+        } else if (wasapiStatsOn && !identical(w, wasapiPerfOut)) {
+          wasapiPerf.reset();
+          wasapiPerfOut = w;
+        }
         final padding = w.currentPadding();
         final avail = w.bufferFrames - padding;
+        if (wasapiStatsOn) {
+          wasapiPerf.onPoll(
+            nowUs: wasapiPerfClock.elapsedMicroseconds,
+            padding: padding,
+            bufferFrames: w.bufferFrames,
+            hasSource: source != null,
+          );
+        }
         if (avail <= 0 || source == null) {
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
@@ -4825,6 +4850,20 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           } else {
             w.write(bypass ? srcBuf : engOut, frames: frames);
           }
+          if (wasapiStatsOn) {
+            final nowUs = wasapiPerfClock.elapsedMicroseconds;
+            wasapiPerf.onWrite(
+              nowUs: nowUs,
+              frames: frames,
+              bufferFrames: w.bufferFrames,
+              sampleRate: w.sampleRate,
+            );
+            if (nowUs - lastWasapiPerfLogUs >= 10000000) {
+              lastWasapiPerfLogUs = nowUs;
+              dbgLog('wasapi-perf: ${wasapiPerf.summaryLine()}');
+              send({'evt': 'wasapiPerf', 'stats': wasapiPerf.snapshot()});
+            }
+          }
 
           // 可视化节流拉取：引擎 ~33ms 产一帧（30Hz，仍高于 UI 消费），
           // UI 按 vizFps（默认 20fps）拉取，
@@ -4971,6 +5010,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           send({'evt': 'wasapiLost'});
         }
       }
+    }
+    // 批 I：收尾落一次最终诊断快照（只测量不修复）。
+    if (wasapiPerf.writes > 0) {
+      dbgLog('wasapi-perf(final): ${wasapiPerf.summaryLine()}');
+      send({'evt': 'wasapiPerf', 'stats': wasapiPerf.snapshot()});
     }
     // 收尾：DLL 驻留但会话必须停。按 manager 的已加载表逐个停（比三份
     // bool 更可靠：detect-only 实例也覆盖，记账漂移也不会漏停）。

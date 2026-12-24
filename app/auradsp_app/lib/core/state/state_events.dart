@@ -142,6 +142,7 @@ extension StateEvents on AppModel {
       case 'pluginSlotPresetLoaded': _onPluginEvent(raw); break;
       case 'outRecovering': _onBackendStatus(raw); break;
       case 'outRecovered': _onBackendStatus(raw); break;
+      case 'wasapiPerf': _onWasapiPerf(raw); break;
       case 'asioPayloadTruncated': _onBackendStatus(raw); break;
       default:
         // 兜底：未知事件至少留痕，避免再次出现「发了但静默丢弃」。
@@ -255,6 +256,15 @@ extension StateEvents on AppModel {
         }
       default:
         break;
+    }
+  }
+
+  /// 批 I（2026-12-24）：WASAPI 泵卡顿诊断快照 → 调试总线 perf/wasapi.stats。
+  /// 只记录不判定；DebugTrace 关闭时零开销。
+  void _onWasapiPerf(Map raw) {
+    final stats = raw['stats'];
+    if (stats is Map) {
+      DebugTrace.instance.wasapiStats(Map<String, Object?>.from(stats));
     }
   }
 

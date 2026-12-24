@@ -25,6 +25,9 @@ main.dart 的 addTimingsCallback 采样），缺的是把一段真实运行数�
      「没有配对的发送时间戳」哨兵，不是耗时，不计入分布。
   4. 录制覆盖率（ui.control.register 对 ui.control.hit）：S2 完成定义里
      「点遍全页 ≥ 90%」那一项的算法。登记了但整个会话没点到的控件逐个列出。
+  5. WASAPI 泵诊断（wasapi.stats，批 I 2026-12-24）：音频 isolate 每 10s /
+     收尾上报的欠载/饿死/泵迟到计数、泵间隔与写入间隔分布、缓冲水位。
+     只测量不修复；没有快照（非 Windows 本地输出或未开调试）时如实说明。
 
 用法：
   python tools/gen/uitest/ui_perf_report.py --trace <auradsp_debug_trace.jsonl> \
@@ -65,6 +68,7 @@ ACTION_LATENCY = 'interaction.latency'
 ACTION_ACK = 'ack'
 ACTION_REGISTER = 'control.register'
 ACTION_HIT = 'control.hit'
+ACTION_WASAPI = 'wasapi.stats'
 
 NO_ROUTE = '(未标注)'
 NO_ID = '(无 id)'
@@ -195,6 +199,31 @@ def _clean_ack(data):
     }
 
 
+_WASAPI_INT_KEYS = ('polls', 'writes', 'framesWritten', 'underruns',
+                    'starved', 'stalls')
+
+
+def _clean_wasapi(data):
+    """wasapi.stats 快照清洗：计数必须是非负整数，分布/水位必须是 dict。"""
+    out = {}
+    for k in _WASAPI_INT_KEYS:
+        v = data.get(k)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            return None
+        out[k] = v
+    for k in ('pumpIntervalMs', 'writeGapMs', 'bufferLevel'):
+        v = data.get(k)
+        if not isinstance(v, dict):
+            return None
+        out[k] = v
+    for k in ('bufferFrames', 'bufferMs'):
+        v = data.get(k)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+            return None
+        out[k] = v
+    return out
+
+
 def _near_any(ts, sorted_ts, window):
     """[ts] 前后 [window] 秒内是否存在 sorted_ts 里的时刻。"""
     if ts is None or not sorted_ts:
@@ -212,6 +241,7 @@ def summarize(rows, active_window_ms=600):
     frames, bad_frames = [], 0
     lat, bad_lat = [], 0
     acks, bad_acks = [], 0
+    wasapi_snaps, bad_wasapi = [], 0
     registered, hit = [], []
     registered_set, hit_set = set(), set()
     hit_ts = []
@@ -255,6 +285,12 @@ def summarize(rows, active_window_ms=600):
                 hit.append(cid)
             if t is not None:
                 hit_ts.append(t)
+        elif action == ACTION_WASAPI:
+            s = _clean_wasapi(data)
+            if s is None:
+                bad_wasapi += 1
+            else:
+                wasapi_snaps.append(s)
     hit_ts.sort()
 
     by_route = {}
@@ -309,6 +345,11 @@ def summarize(rows, active_window_ms=600):
             'unregisteredHits': [cid for cid in hit if cid not in registered_set],
             'ratio': (len(hit_registered) / len(registered)) if registered else None,
             'missed': [cid for cid in registered if cid not in hit_set],
+        },
+        'wasapi': {
+            'snapshots': len(wasapi_snaps),
+            'latest': wasapi_snaps[-1] if wasapi_snaps else None,
+            'badSamples': bad_wasapi,
         },
     }
 
@@ -397,6 +438,37 @@ def render(summary, top):
         if ack['badSamples']:
             out.append(f'  （剔除 {ack["badSamples"]} 条坏样本）')
     out.append('')
+    out.append('WASAPI 泵诊断（wasapi.stats：只测量不修复）')
+    w = summary.get('wasapi') or {}
+    latest = w.get('latest')
+    if not latest:
+        out.append('  本会话没有 wasapi.stats 快照（非 Windows 本地输出，或录制不在调试模式）')
+    else:
+        out.append(f'  快照 {w.get("snapshots", 0)} 条；最近一段 polls={latest["polls"]} '
+                   f'writes={latest["writes"]} frames={latest["framesWritten"]} '
+                   f'缓冲 {latest["bufferFrames"]} 帧 / {_fmt(latest["bufferMs"], 1, " ms")}')
+        out.append(f'  欠载 underruns={latest["underruns"]}  饿死 starved={latest["starved"]}  '
+                   f'泵迟到 stalls={latest["stalls"]}')
+        for title, key in (('泵间隔', 'pumpIntervalMs'), ('写入间隔', 'writeGapMs')):
+            d = latest[key]
+            out.append(f'  {title} ms：n={d.get("n")} 均值 {_fmt(d.get("meanMs"), 2)}  '
+                       f'p50 {_fmt(d.get("p50Ms"), 2)}  p95 {_fmt(d.get("p95Ms"), 2)}  '
+                       f'p99 {_fmt(d.get("p99Ms"), 2)}  最差 {_fmt(d.get("maxMs"), 2)}')
+            b = d.get('bucketsMs') or {}
+            if b:
+                out.append('    直方图 ms：' + '  '.join(f'{k}={v}' for k, v in b.items()))
+        lvl = latest['bufferLevel']
+        out.append(f'  缓冲水位 frames：min {lvl.get("minFrames")}  '
+                   f'avg {_fmt(lvl.get("avgFrames"), 1)}  max {lvl.get("maxFrames")}'
+                   f'（占缓冲 min {_fmt(lvl.get("minPct"), 1, "%")}  '
+                   f'avg {_fmt(lvl.get("avgPct"), 1, "%")}  '
+                   f'max {_fmt(lvl.get("maxPct"), 1, "%")}）')
+        h = lvl.get('histogram') or {}
+        if h:
+            out.append('    水位直方图：' + '  '.join(f'{k}={v}' for k, v in h.items()))
+        if w.get('badSamples'):
+            out.append(f'  （剔除 {w["badSamples"]} 条坏样本）')
+    out.append('')
     out.append('录制覆盖率（S2：点遍全页 ≥ 90%）')
     if not cov['registered']:
         out.append('  本会话没有 control.register 事件（录制里没打开过带登记的页面）')
@@ -449,6 +521,24 @@ def compare(summary, base):
     frames('全局帧', summary['frames']['all'], (base.get('frames') or {}).get('all'))
     frames('交互窗口帧', summary['frames']['active'],
            (base.get('frames') or {}).get('active'))
+    wa = (summary.get('wasapi') or {}).get('latest')
+    wb = (base.get('wasapi') or {}).get('latest')
+    if wa and wb:
+        comparable = True
+        rows.append(
+            f'  WASAPI 欠载/饿死/迟到：{wb["underruns"]}/{wb["starved"]}/{wb["stalls"]} → '
+            f'{wa["underruns"]}/{wa["starved"]}/{wa["stalls"]}'
+            f'（{_signed(wa["underruns"] - wb["underruns"], 0)}/'
+            f'{_signed(wa["starved"] - wb["starved"], 0)}/'
+            f'{_signed(wa["stalls"] - wb["stalls"], 0)}）')
+        pa, pb = wa['pumpIntervalMs'], wb['pumpIntervalMs']
+        ga, gb = wa['writeGapMs'], wb['writeGapMs']
+        la, lb = wa['bufferLevel'], wb['bufferLevel']
+        rows.append(
+            f'  WASAPI 泵间隔 p95：{_fmt(pb.get("p95Ms"), 2, " ms")} → '
+            f'{_fmt(pa.get("p95Ms"), 2, " ms")}；写入间隔 p95：'
+            f'{_fmt(gb.get("p95Ms"), 2, " ms")} → {_fmt(ga.get("p95Ms"), 2, " ms")}；'
+            f'水位 min：{lb.get("minFrames")} → {la.get("minFrames")} 帧')
     return rows, comparable
 
 
@@ -521,6 +611,29 @@ def _self_test():
         return {'ts': ts, 'cat': 'engine', 'action': ACTION_ACK,
                 'data': {'id': cid, 'rc': rc, 'tookMs': took}}
 
+    WASAPI_SNAP = {
+        'polls': 100, 'writes': 90, 'framesWritten': 21600,
+        'underruns': 2, 'starved': 1, 'stalls': 3,
+        'bufferFrames': 1920, 'bufferMs': 40.0,
+        'pumpIntervalMs': {
+            'n': 99, 'window': 99, 'meanMs': 5.2, 'p50Ms': 5.0,
+            'p95Ms': 12.0, 'p99Ms': 20.0, 'maxMs': 25.0,
+            'bucketsMs': {'0-5': 80, '5-10': 10, '10-20': 5, '20-40': 4,
+                          '40-80': 0, '80-160': 0, '160-320': 0, '320+': 0}},
+        'writeGapMs': {
+            'n': 89, 'window': 89, 'meanMs': 5.1, 'p50Ms': 5.0,
+            'p95Ms': 8.0, 'p99Ms': 45.0, 'maxMs': 50.0,
+            'bucketsMs': {'0-5': 70, '5-10': 15, '10-20': 2, '20-40': 1,
+                          '40-80': 1, '80-160': 0, '160-320': 0, '320+': 0}},
+        'bufferLevel': {
+            'minFrames': 0, 'avgFrames': 1500.0, 'maxFrames': 1920,
+            'minPct': 0.0, 'avgPct': 78.1, 'maxPct': 100.0,
+            'availMinFrames': 0, 'availAvgFrames': 420.0,
+            'availMaxFrames': 1920,
+            'histogram': {'0': 2, '0-25%': 3, '25-50%': 5,
+                          '50-75%': 20, '75-100%': 70}},
+    }
+
     # 两个 route：effects 两个窗口（0.5 s × 60 fps = 30 帧；1 s × 30 fps = 30 帧），
     # plugins 一个窗口（0.5 s × 120 fps = 60 帧）。加权均值等手算如下。
     rows = [
@@ -551,6 +664,11 @@ def _self_test():
          'data': {'id': 'x', 'tookMs': 3}},
         # 没有登记记录的命中：不计入分子，单独列出。
         hit('2026-12-13T10:00:09.000', 'legacy.control'),
+        # 批 I：WASAPI 泵诊断快照（一条有效 + 一条缺字段坏样本）。
+        {'ts': '2026-12-13T10:00:03.000', 'cat': 'perf',
+         'action': ACTION_WASAPI, 'data': WASAPI_SNAP},
+        {'ts': '2026-12-13T10:00:03.100', 'cat': 'perf',
+         'action': ACTION_WASAPI, 'data': {'polls': 1}},
     ]
     s = summarize(rows, 600)
     a = s['frames']['all']
@@ -611,20 +729,26 @@ def _self_test():
     close('覆盖率 = 2/3', cov['ratio'], 2 / 3, 1e-12)
     eq('未命中清单', cov['missed'], ['param.eq.gain'])
     eq('未登记的命中单独列出', cov['unregisteredHits'], ['legacy.control'])
+    eq('WASAPI 快照数 = 1（坏样本剔除）', s['wasapi']['snapshots'], 1)
+    eq('WASAPI 欠载计数', s['wasapi']['latest']['underruns'], 2)
+    eq('WASAPI 坏样本计数 = 1', s['wasapi']['badSamples'], 1)
     text = render(dict(s, session='s1'), 10)
     eq('报告含未命中控件', 'param.eq.gain' in text, True)
     eq('报告含覆盖率数字', '66.7%' in text, True)
     eq('报告含卡顿率', '3.3%' in text, True)
     eq('报告含失败回执的 id', 'param.lpCode ×1' in text, True)
     eq('报告含无配对时间戳提示', 'tookMs=-1' in text, True)
+    eq('报告含 WASAPI 欠载计数', 'underruns=2' in text, True)
     base = {'session': 's0', 'frames': {'all': dict(a, fpsMean=50.0), 'active': None},
             'latency': {'commitMs': dict(c, p95=40.0, n=5)},
-            'ack': {'tookMs': dict(k['tookMs'], p95=6, n=9)}}
+            'ack': {'tookMs': dict(k['tookMs'], p95=6, n=9)},
+            'wasapi': {'latest': dict(WASAPI_SNAP, underruns=5, starved=2, stalls=1)}}
     lines, comparable = compare(s, base)
     eq('与基线可比', comparable, True)
     eq('fps 差 = +10.0 且在输出里', any('+10.0' in ln for ln in lines), True)
     eq('延迟 p95 差 = +10.0 ms', any('+10.0 ms' in ln for ln in lines), True)
     eq('回执 p95 差 = +3 ms', any('+3 ms' in ln for ln in lines), True)
+    eq('WASAPI 对比行存在', any('WASAPI 欠载' in ln for ln in lines), True)
     eq('无可比基线时返回 False', compare(summarize([]), {})[1], False)
     empty = summarize([])
     eq('空会话不抛错且帧数为 0', empty['frames']['all']['frames'], 0)

@@ -483,6 +483,13 @@ class DebugTrace {
     );
   }
 
+  /// WASAPI 泵卡顿诊断快照（批 I，2026-12-24）：音频 isolate 每 10s / 收尾
+  /// 经 wasapiPerf 事件上报，主 isolate 转写为 perf/wasapi.stats。
+  void wasapiStats(Map<String, Object?> stats) {
+    if (!enabled) return;
+    event('perf', 'wasapi.stats', data: stats);
+  }
+
   /// 滚动事件（2026-12-16 补）。
   ///
   /// 为什么必须录：滚动后所有控件的 `geo.rect` 都是「滚动后的坐标」。
