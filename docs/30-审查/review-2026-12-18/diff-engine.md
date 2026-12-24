@@ -123,18 +123,18 @@ POSIX 泵/HRIR 握手/链序/IIR 三集的 Linux 分支无 ctest 覆盖。建议
 ## 4. 低危
 
 - **RV18-ENG-16** dyneq shelf alpha 钳零致 a2=1 临界稳定极点，冲激不衰减（dsp_dyneq.cpp:56-75）。钳 S 合法域。 **【2026-12-21 复核已完成 · 批 F 防御档：搁架 S 钳回合法域（Jury 稳定）】**
-- **RV18-ENG-17** RT 预算尖峰：commit 块首整表重采样（每 tap 一次除法）、late reset 清 32K、逐样本 sinf/expf、HRIR 卷积 2048 MAC/样本。无铁律违规，小块长易 xrun。
+- **RV18-ENG-17** RT 预算尖峰：commit 块首整表重采样（每 tap 一次除法）、late reset 清 32K、逐样本 sinf/expf、HRIR 卷积 2048 MAC/样本。无铁律违规，小块长易 xrun。 **【2026-12-24 已修复 · 批 F 结构档：P-124 空间音效 RT 预算收敛（linear_tap 步长预计算、late reset 只清有效延迟长度、rollTilt/airA/airG/全通长度/HRIR taps 块首外提、HRIR 卷积拆不回绕+回绕两段）；实测 ch2 HRIR 164.8→96.0us、ch8 HRIR 210.1→135.6us；smoke_spatial / smoke_spatial_binaural / smoke_front_state_reset / smoke_channel_switch_reset + dsp_boundary 17/17 PASS；提交 3b20d78f】**
 - **RV18-ENG-18** deesser stereo 忽略 channels 掩码（与 gate 口径一致，属新参数口径问题）；stereo 只写 env[0]。
 - **RV18-ENG-19** hrtf_info 三元组非原子快照可读混合值；inflight 卡死无自愈出口。 **【2026-12-21 复核已完成 · 批 F 防御档：hrtf_info 原子三元组 + inflight 自愈出口】**
 - **RV18-ENG-20** enable/掩码 hook 同值重写也清状态，预设/会话回放无谓瞬态（param_table:62-102；通用 setter 不比旧值）。 **【2026-12-21 复核已完成 · 批 F 防御档：同值 enable/掩码重写不请求 RT 重置】**
 - **RV18-ENG-21** channels.layout/spatial.output 立即生效与几何代际绑定不一致，切换瞬间口径混跑。
 - **RV18-ENG-22** spatial_math 纯函数非有限输入不设防：clampf NaN 透传、wrap(Inf) 死循环、read_delay 无钳制即 (int) 转换。 **【2026-12-21 复核已完成 · 批 F 防御档：spatial_math 非有限设防（clampf/wrap/read_delay）】**
-- **RV18-ENG-23** RT 热路径 band 映射三处重复算 + comp_bin_freq 每次除法，MB tf=3 逐样本约 6.1M 次/秒（8ch 48k）；Commit 时可缓存查表。
+- **RV18-ENG-23** RT 热路径 band 映射三处重复算 + comp_bin_freq 每次除法，MB tf=3 逐样本约 6.1M 次/秒（8ch 48k）；Commit 时可缓存查表。 **【2026-12-24 已修复 · 批 F 结构档：P-122 bandIndex 查表（提交 4fed7136）】**
 - **RV18-ENG-24** 5.1.2 单一真相未贯通：仅 spatial 认 TFL/TFR，bassmono/mc_reverb 仍按 BL/BR 处理高度对（期望语义未登记）；kChMaskTFL/TFR=bit8/9 与 8 位掩码体系冲突且无引用。
 - **RV18-ENG-25** 槽遥测文档失真：22/23/30/31 per-channel 列实际承载 GR 对，头文件仍称预留恒 -120（engine_viz.cpp:261-368、auradsp_engine.h:145,185）。 **【2026-12-21 复核已完成 · 批 F 文档档：auradsp_engine.h 槽遥测注释更正（GR 对/单值 GR）】**
 - **RV18-ENG-26** front gate reset 不清 gate_ag_* 自动增益状态，与拓扑复位口径不一致。 **【2026-12-21 复核已完成 · 批 F 防御档：front gate reset 一并清 gate_ag_*】**
 - **RV18-ENG-27** shelf gain=0 恒处理扩大 NaN 粘滞面：插件一块 Inf/NaN 污染 z1/z2 后永不自愈。建议块末有限性检查清零。 **【2026-12-21 复核已完成 · 批 F 防御档：shelf 块末非有限状态清零】**
-- **RV18-ENG-28** convolver 刷新路径忽略 -3，ir_ready 元数据仍称就绪（jdspController.c:588-594；现唯一调用方 benchmark）。
+- **RV18-ENG-28** convolver 刷新路径忽略 -3，ir_ready 元数据仍称就绪（jdspController.c:588-594；现唯一调用方 benchmark）。 **【2026-12-24 已修复 · 批 F 行为档：刷新路径返回 convRc（提交 4fed7136）】**
 - **RV18-ENG-29** CompressorDisable 控制线程直写 comp_gr_band[7] 与 RT 数据竞争（dynamic.c:2422-2426；实际后果限 GR 读数混合）。 **【2026-12-21 复核已完成 · 批 F 防御档：CompressorDisable 不再跨线程写 GR 计量（P-108）】**
 - **RV18-ENG-30** PATCHES 登记核对 4 条：P-097..P-100/P-103 核心代码无 [PATCHED-AuraDSP] 标记（尤其 comp_bin_freq 公式无锚点）；P-095/096/097/101 正文已被后续推翻未标 superseded；P-101..P-105 非 legacy 条目混入 legacy 登记册；反向核对残余（格式/实现细节）。详见 part-legacy-chain §3。
 - **RV18-ENG-31** ASIO 契约 smoke 抽取面仍可被动态 id 绕过（strMirror.entries/插值 id 盲视）。
