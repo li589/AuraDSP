@@ -293,6 +293,60 @@ class GroupDispatch(unittest.TestCase):
         self.assertTrue(ran)
 
 
+class BuildNameCollision(unittest.TestCase):
+    """`build` 同时是组名与统一构建工具名：按首参分派且组批量不自调用。"""
+
+    def setUp(self):
+        self._orig = (run.run_tool, run.run_tool_tests,
+                      run.load_registry, run.check_requirements)
+        self.calls = []
+
+        def fake(tool, extra, log=False, quiet=False):
+            self.calls.append((tool["name"], list(extra)))
+            return (0, 0.0)
+
+        run.run_tool = fake
+        run.check_requirements = lambda t: True
+        run.load_registry = lambda: {"tools": [
+            {"name": "build", "path": "../installer/build/build.py",
+             "group": "build", "desc": "统一构建", "kind": "tool",
+             "platforms": [run.PLATFORM], "interpreter": "python"},
+            {"name": "sync-artifacts", "path": "x", "group": "build",
+             "desc": "sync", "kind": "tool",
+             "platforms": [run.PLATFORM], "interpreter": "python"},
+        ]}
+
+    def tearDown(self):
+        (run.run_tool, run.run_tool_tests, run.load_registry,
+         run.check_requirements) = self._orig
+
+    def _main(self, *argv):
+        orig = sys.argv
+        try:
+            sys.argv = ["run.py", *argv]
+            return run.main()
+        finally:
+            sys.argv = orig
+
+    def test_build_with_option_dispatches_tool(self):
+        self.assertEqual(self._main("build", "--platform", "linux", "--verify"), 0)
+        self.assertEqual(self.calls,
+                         [("build", ["--platform", "linux", "--verify"])])
+
+    def test_build_no_args_dispatches_tool(self):
+        self.assertEqual(self._main("build"), 0)
+        self.assertEqual(self.calls, [("build", [])])
+
+    def test_build_all_runs_group_without_same_name_tool(self):
+        self.assertEqual(self._main("build", "all"), 0)
+        self.assertEqual(self.calls, [("sync-artifacts", [])],
+                         "build all 必须排除同名 build 工具，否则自调用")
+
+    def test_build_group_single_target_dispatches(self):
+        self.assertEqual(self._main("build", "sync-artifacts"), 0)
+        self.assertEqual(self.calls, [("sync-artifacts", [])])
+
+
 class VerifySteps(unittest.TestCase):
     """T13：verify 必须与工具名对偶，并包含 dart-tests。"""
 

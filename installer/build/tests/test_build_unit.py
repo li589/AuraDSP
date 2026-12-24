@@ -1,0 +1,968 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""统一构建系统单测（全部 mock / 临时目录，不触发真实编译与发布）。
+
+运行：python installer/build/tests/test_build_unit.py
+"""
+
+from __future__ import annotations
+
+import inspect
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[3]
+for _p in (str(ROOT), str(ROOT / "installer")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from installer.build import common, params  # noqa: E402
+from installer.build.android import build as android_build  # noqa: E402
+from installer.build.build import BuildSystem, run_cli  # noqa: E402
+from installer.build.linux import build as linux_build  # noqa: E402
+from installer.build.params import (  # noqa: E402
+    BuildConfig,
+    BuildParams,
+    PackParams,
+    Platform,
+    convert_old_build_args,
+    convert_old_pack_args,
+    create_build_parser,
+    create_pack_parser,
+    normalize_config,
+    validate_params,
+)
+from installer.build.windows import build as win_build  # noqa: E402
+from installer.build.windows.build import (  # noqa: E402
+    WindowsBuilder,
+    _effective_skips,
+    build_script_args,
+    staging_build_argv,
+)
+
+
+class TestParams(unittest.TestCase):
+    def test_unified_parse_and_validate(self):
+        parser = create_build_parser()
+        args = parser.parse_args([
+            "--platform", "LINUX", "--config", "debug",
+            "--targets", "engine,flutter", "--clean", "--verbose",
+            "--log-file", "build.log",
+        ])
+        p = BuildParams.from_args(args)
+        self.assertEqual(p.platform, Platform.LINUX)
+        self.assertEqual(p.config, BuildConfig.DEBUG)
+        self.assertEqual(p.targets, ["engine", "flutter"])
+        self.assertTrue(p.clean)
+        self.assertTrue(p.verbose)
+        self.assertEqual(p.log_file, "build.log")
+        self.assertEqual(validate_params(p), [])
+
+    def test_short_options_and_target_normalization(self):
+        parser = create_build_parser()
+        args = parser.parse_args([
+            "-p", "Windows", "-c", "release", "-t", " ALL , all ",
+            "--no-progress-ui",
+        ])
+        p = BuildParams.from_args(args)
+        self.assertEqual(p.platform, Platform.WINDOWS)
+        self.assertEqual(p.config, BuildConfig.RELEASE)
+        self.assertEqual(p.targets, ["all"])
+        self.assertTrue(p.no_progress_ui)
+
+    def test_platform_required_on_unified_parser(self):
+        parser = create_build_parser()
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            parser.parse_args(["--config", "Release"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_platform_specific_parser_omits_platform(self):
+        parser = create_build_parser(include_platform=False, prog="build-windows")
+        args = parser.parse_args(["--config", "Debug", "--skip-drivers"])
+        self.assertFalse(hasattr(args, "platform"))
+        with self.assertRaises(ValueError):
+            BuildParams.from_args(args)
+
+    def test_from_args_requires_platform(self):
+        args = SimpleNamespace(platform=None)
+        with self.assertRaises(ValueError):
+            BuildParams.from_args(args)
+
+    def test_old_powershell_args(self):
+        old = [
+            "-BuildType", "Release", "-SkipEngine", "-SkipDrivers",
+            "-SkipFlutter", "-SkipHostX86", "-SkipTestTargets",
+            "-Force", "-Package", "-BuildAddons",
+        ]
+        self.assertEqual(convert_old_build_args(old), [
+            "--config", "Release", "--skip-engine", "--skip-drivers",
+            "--skip-flutter", "--skip-host-x86", "--skip-test-targets",
+            "--force", "--package", "--build-addons",
+        ])
+        self.assertEqual(
+            convert_old_build_args(["-buildtype=Debug", "-Package:$true"]),
+            ["--config", "Debug", "--package"])
+        self.assertEqual(
+            convert_old_build_args(["-BuildType:Release", "-SkipDrivers:$false"]),
+            ["--config", "Release"])
+        self.assertEqual(
+            convert_old_build_args(["--platform", "windows", "--targets", "engine"]),
+            ["--platform", "windows", "--targets", "engine"])
+
+    def test_old_args_flow_into_parser(self):
+        parser = create_build_parser(include_platform=False)
+        converted = convert_old_build_args(
+            ["-BuildType", "Debug", "-SkipDrivers", "-Force"])
+        args = parser.parse_args(converted)
+        args.platform = Platform.WINDOWS.value
+        p = BuildParams.from_args(args)
+        self.assertEqual(p.config, BuildConfig.DEBUG)
+        self.assertTrue(p.skip_drivers)
+        self.assertTrue(p.force)
+
+    def test_validate_params_rules(self):
+        def errs(**kw):
+            base = dict(platform=Platform.WINDOWS)
+            base.update(kw)
+            return validate_params(BuildParams(**base))
+
+        self.assertTrue(errs(package=True, config=BuildConfig.DEBUG))
+        self.assertEqual(errs(package=True), [])
+        self.assertTrue(errs(platform=Platform.LINUX, package=True))
+        self.assertTrue(errs(platform=Platform.ANDROID, build_addons=True))
+        self.assertTrue(errs(targets=["bogus"]))
+        self.assertTrue(errs(clean=True, verify=True))
+        self.assertTrue(errs(verbose=True, quiet=True))
+        self.assertTrue(errs(ksu="nope"))
+
+    def test_normalize_config_case_insensitive(self):
+        self.assertEqual(normalize_config("release"), "Release")
+        self.assertEqual(normalize_config(" DEBUG "), "Debug")
+        with self.assertRaises(ValueError):
+            normalize_config("Profile")
+
+    def test_pack_params_compat_parser(self):
+        parser = create_pack_parser()
+        args = parser.parse_args([
+            "--mode", "portable,setup", "--resources", "full",
+            "--build-type", "debug", "--signature-mode", "test",
+            "--build", "--build-staging", "--skip-build", "--clean",
+            "--verify", "--what-if", "--sha256sums",
+            "--skip-drivers", "--build-driver", "--out", "out",
+        ])
+        p = PackParams.from_args(args)
+        self.assertEqual([m.value for m in p.mode], ["portable", "setup"])
+        self.assertEqual(p.resources.value, "full")
+        self.assertEqual(p.build_type, BuildConfig.DEBUG)
+        self.assertEqual(p.signature_mode.value, "test")
+        self.assertTrue(p.build and p.build_staging and p.skip_build)
+        self.assertTrue(p.verify and p.what_if and p.sha256sums)
+        self.assertTrue(p.skip_drivers and p.build_driver)
+        self.assertEqual(p.out_dir, "out")
+        self.assertEqual(convert_old_pack_args(["--build-type", "Release"]),
+                         ["--build-type", "Release"])
+
+
+class TestCommon(unittest.TestCase):
+    def test_merge_dict_deep_and_skips_private(self):
+        base = {"a": {"x": 1, "y": 2}, "b": 1}
+        common.merge_dict(base, {"a": {"y": 3}, "b": 4, "_README": ["x"]})
+        self.assertEqual(base, {"a": {"x": 1, "y": 3}, "b": 4})
+
+    def test_clean_windows_env_merges_path_variants(self):
+        env = {
+            "Path": "A;B",
+            "PATH": "B;C",
+            "foo": "1",
+            "FOO": "2",
+        }
+        cleaned = common.clean_windows_env(env)
+        self.assertEqual(cleaned["PATH"], "A;B;C")
+        self.assertEqual(cleaned["foo"], "1")
+        self.assertNotIn("Path", cleaned)
+        self.assertNotIn("FOO", cleaned)
+
+    def test_resolve_tool_prefers_toolchain_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "mytool.exe"
+            exe.write_text("x", encoding="utf-8")
+            fake_tc = SimpleNamespace(tool=lambda name: str(exe))
+            with mock.patch.object(common, "load_toolchain_module",
+                                   return_value=fake_tc):
+                self.assertEqual(common.resolve_tool("mytool"), str(exe))
+
+    def test_build_environment_overlays_tokenchain(self):
+        fake_tc = SimpleNamespace(
+            overlay_env=lambda env: {**env, "FROM_TOOLCHAIN": "1"})
+        with mock.patch.object(common, "load_toolchain_module",
+                               return_value=fake_tc):
+            env = common.build_environment({"PATH": "x"})
+        self.assertEqual(env["FROM_TOOLCHAIN"], "1")
+        self.assertEqual(env["PATH"], "x")
+
+    def test_die_returns_system_exit(self):
+        exc = common.die("boom")
+        self.assertIsInstance(exc, SystemExit)
+        self.assertIn("[build]", str(exc))
+
+    def test_validate_git_environment_strips_incomplete(self):
+        saved = {k: os.environ.get(k) for k in
+                 ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")}
+        try:
+            os.environ["GIT_CONFIG_COUNT"] = "1"
+            os.environ.pop("GIT_CONFIG_KEY_0", None)
+            os.environ.pop("GIT_CONFIG_VALUE_0", None)
+            with redirect_stdout(io.StringIO()):
+                self.assertTrue(common.validate_git_environment())
+            self.assertNotIn("GIT_CONFIG_COUNT", os.environ)
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+class TestWindowsBuilder(unittest.TestCase):
+    def test_staging_build_argv(self):
+        self.assertEqual(staging_build_argv("release"), ["-BuildType", "Release"])
+        self.assertEqual(staging_build_argv("Debug", True),
+                         ["-BuildType", "Debug", "-SkipDrivers"])
+
+    def test_build_script_args_full_mapping(self):
+        p = BuildParams(
+            platform=Platform.WINDOWS,
+            config=BuildConfig.RELEASE,
+            targets=["all"],
+            skip_engine=True,
+            skip_drivers=True,
+            skip_flutter=True,
+            skip_host_x86=True,
+            skip_test_targets=True,
+            force=True,
+            package=True,
+            build_addons=True,
+        )
+        self.assertEqual(build_script_args(p), [
+            "-BuildType", "Release", "-SkipEngine", "-SkipDrivers",
+            "-SkipFlutter", "-SkipHostX86", "-SkipTestTargets",
+            "-Force", "-Package", "-BuildAddons",
+        ])
+
+    def test_targets_map_to_skips(self):
+        p = BuildParams(platform=Platform.WINDOWS, targets=["engine"])
+        skips = _effective_skips(p)
+        self.assertFalse(skips["engine"])
+        self.assertTrue(skips["drivers"])
+        self.assertTrue(skips["flutter"])
+        self.assertTrue(skips["test_targets"])
+        self.assertFalse(skips["host_x86"])
+        self.assertEqual(build_script_args(p), [
+            "-BuildType", "Release", "-SkipDrivers", "-SkipFlutter",
+            "-SkipTestTargets",
+        ])
+
+    def test_build_delegates_to_ps_runner(self):
+        builder = WindowsBuilder()
+        p = BuildParams(platform=Platform.WINDOWS, package=True)
+        result = SimpleNamespace(returncode=0)
+        with mock.patch.object(win_build, "invoke_build_script",
+                               return_value=result) as inv, \
+                redirect_stdout(io.StringIO()):
+            builder.build(p)
+        inv.assert_called_once()
+        args, kwargs = inv.call_args
+        self.assertEqual(args[0], ["-BuildType", "Release", "-Package"])
+        self.assertEqual(kwargs["script"], builder.build_script)
+        self.assertEqual(kwargs["cwd"], builder.project_root)
+        self.assertTrue(kwargs["stream"])
+
+    def test_build_failure_raises(self):
+        builder = WindowsBuilder()
+        p = BuildParams(platform=Platform.WINDOWS)
+        with mock.patch.object(win_build, "invoke_build_script",
+                               return_value=SimpleNamespace(returncode=7)), \
+                redirect_stdout(io.StringIO()), \
+                self.assertRaises(common.BuildError) as ctx:
+            builder.build(p)
+        self.assertIn("exit=7", str(ctx.exception))
+
+    def test_build_rejects_wrong_platform_and_package_debug(self):
+        builder = WindowsBuilder()
+        with self.assertRaises(common.BuildError):
+            builder.build(BuildParams(platform=Platform.LINUX))
+        with self.assertRaises(common.BuildError):
+            builder.build(BuildParams(platform=Platform.WINDOWS,
+                                      config=BuildConfig.DEBUG, package=True))
+
+    def test_validate_environment_non_windows(self):
+        builder = WindowsBuilder()
+        with mock.patch.object(win_build, "os",
+                               SimpleNamespace(name="posix")), \
+                redirect_stdout(io.StringIO()):
+            self.assertFalse(builder.validate_environment())
+
+    def test_validate_environment_ok_with_fake_tools(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            script = root / "tools" / "build" / "windows" / "build_windows.ps1"
+            script.parent.mkdir(parents=True)
+            script.write_text("# ps1\n", encoding="utf-8")
+            builder = WindowsBuilder(root)
+            with mock.patch.object(win_build, "os",
+                                   SimpleNamespace(name="nt")), \
+                    mock.patch.object(win_build, "resolve_tool",
+                                      side_effect=lambda name: f"/x/{name}"), \
+                    redirect_stdout(io.StringIO()):
+                ok = builder.validate_environment(
+                    BuildParams(platform=Platform.WINDOWS))
+        self.assertTrue(ok)
+
+    def test_validate_environment_missing_tools(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            script = root / "tools" / "build" / "windows" / "build_windows.ps1"
+            script.parent.mkdir(parents=True)
+            script.write_text("# ps1\n", encoding="utf-8")
+            builder = WindowsBuilder(root)
+            with mock.patch.object(win_build, "os",
+                                   SimpleNamespace(name="nt")), \
+                    mock.patch.object(win_build, "resolve_tool",
+                                      return_value=None), \
+                    redirect_stdout(io.StringIO()):
+                ok = builder.validate_environment(
+                    BuildParams(platform=Platform.WINDOWS))
+        self.assertFalse(ok)
+
+    def test_validate_environment_probes_powershell_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            script = root / "tools" / "build" / "windows" / "build_windows.ps1"
+            script.parent.mkdir(parents=True)
+            script.write_text("# ps1\n", encoding="utf-8")
+            builder = WindowsBuilder(root)
+
+            def fake_resolve(name):
+                if name == "powershell":
+                    return "/x/powershell"
+                if name == "pwsh":
+                    return None
+                return f"/x/{name}"
+
+            with mock.patch.object(win_build, "os",
+                                   SimpleNamespace(name="nt")), \
+                    mock.patch.object(win_build, "resolve_tool",
+                                      side_effect=fake_resolve), \
+                    redirect_stdout(io.StringIO()):
+                ok = builder.validate_environment(
+                    BuildParams(platform=Platform.WINDOWS))
+        self.assertTrue(ok)
+
+
+class TestLinuxBuilder(unittest.TestCase):
+    def _make_sdk_layout(self, base: Path) -> tuple[Path, Path]:
+        src = base / "src"
+        src.mkdir(parents=True)
+        (src / "CMakeLists.txt").write_text("v1\n", encoding="utf-8")
+        install = base / "install"
+        (install / "lib").mkdir(parents=True)
+        (install / "include" / "projectM-4").mkdir(parents=True)
+        (install / "include" / "projectM-4" / "core.h").write_text(
+            "", encoding="utf-8")
+        (install / "lib" / "libprojectM-4.so").write_bytes(b"so")
+        (install / "lib" / "libprojectM-4.so.4").write_bytes(b"so")
+        return src, install
+
+    def test_sdk_stamp_roundtrip(self):
+        with tempfile.TemporaryDirectory() as td:
+            src, install = self._make_sdk_layout(Path(td))
+            self.assertIsNotNone(
+                linux_build._sdk_rebuild_reason(install, src))
+            linux_build._write_sdk_stamp(install, src)
+            self.assertIsNone(
+                linux_build._sdk_rebuild_reason(install, src))
+            (src / "CMakeLists.txt").write_text("v2\n", encoding="utf-8")
+            self.assertIn("vendor", linux_build._sdk_rebuild_reason(
+                install, src))
+            (install / "lib" / "libprojectM-4.so.4").unlink()
+            self.assertIsNotNone(
+                linux_build._sdk_rebuild_reason(install, src))
+
+    def test_build_projectm_injects_and_rebuilds_sdk(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            src, install = self._make_sdk_layout(base)
+            root = base / "repo"
+            (root / "vendor" / "libprojectm").mkdir(parents=True)
+            vendor_src = root / "vendor" / "libprojectm" / "source"
+            shutil.copytree(src, vendor_src)
+            bridge_build = base / "bridge-build"
+            bridge_so = base / "bridge.so"
+            bridge_so.write_bytes(b"so")
+            calls = []
+
+            def fake_run(cmd, cwd, what):
+                calls.append((list(cmd), cwd, what))
+
+            linux_build._write_sdk_stamp(install, vendor_src)
+            rebuilt = []
+
+            def fake_rebuild():
+                rebuilt.append(1)
+                linux_build._write_sdk_stamp(install, vendor_src)
+
+            kw = dict(
+                root=root, pm_sdk_install=install,
+                pm_bridge_src=base / "bridge-src",
+                pm_bridge_build=bridge_build, pm_bridge_so=bridge_so,
+                run=fake_run, build_pm_sdk=fake_rebuild,
+                die_fn=lambda m: common.BuildError(m),
+                log_fn=lambda m: None,
+            )
+            linux_build._build_projectm(**kw)
+            self.assertEqual(rebuilt, [])
+            self.assertTrue(any("$ORIGIN" in " ".join(c)
+                                for c, _cwd, _what in calls))
+            calls.clear()
+            (vendor_src / "CMakeLists.txt").write_text("v2\n", encoding="utf-8")
+            linux_build._build_projectm(**kw)
+            self.assertEqual(rebuilt, [1])
+            self.assertTrue(any("projectM bridge configure" == what
+                                for _c, _cwd, what in calls))
+
+    def test_build_linux_full_command_plan(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            app = root / "app"
+            sync = root / "sync.py"
+            calls = []
+            projectm_called = []
+
+            def fake_run(cmd, cwd, what):
+                calls.append((list(cmd), Path(cwd), what))
+
+            def fake_runner(cmd, cwd=None):
+                calls.append((list(cmd), Path(cwd or "."), "sync-exec"))
+                return SimpleNamespace(returncode=0)
+
+            with mock.patch.object(linux_build, "resolve_tool",
+                                   side_effect=lambda n: n):
+                linux_build.build_linux(
+                    root=root, app_dir=app, sync_artifacts=sync,
+                    targets=["all"], config="Release",
+                    run=fake_run,
+                    build_projectm=lambda: projectm_called.append(1),
+                    die_fn=lambda m: common.BuildError(m),
+                    log_fn=lambda m: None, warn_fn=lambda m: None,
+                    runner=fake_runner,
+                )
+            self.assertEqual(projectm_called, [1])
+            self.assertEqual(calls[0][0],
+                             ["cmake", "--preset", "linux-x64",
+                              "-DAURADSP_BUILD_HOST_X86=ON"])
+            self.assertEqual(calls[1][0],
+                             ["cmake", "--build", "--preset",
+                              "linux-x64-release"])
+            self.assertEqual(calls[2][0],
+                             ["flutter", "build", "linux", "--release",
+                              "--no-tree-shake-icons"])
+            self.assertEqual(calls[2][1], app)
+            self.assertEqual(calls[3][0], [sys.executable, str(sync)])
+            self.assertEqual(calls[3][1], root)
+
+    def test_build_linux_sync_rc_tolerance(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with mock.patch.object(linux_build, "resolve_tool",
+                                   side_effect=lambda n: n):
+                linux_build.build_linux(
+                    root=root, app_dir=root, sync_artifacts=root / "s.py",
+                    targets=["sync"], config="Release",
+                    run=lambda *a: None, build_projectm=lambda: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    log_fn=lambda m: None, warn_fn=lambda m: None,
+                    runner=lambda cmd, cwd=None: SimpleNamespace(returncode=2),
+                )
+                with self.assertRaises(common.BuildError):
+                    linux_build.build_linux(
+                        root=root, app_dir=root,
+                        sync_artifacts=root / "s.py",
+                        targets=["sync"], config="Release",
+                        run=lambda *a: None, build_projectm=lambda: None,
+                        die_fn=lambda m: common.BuildError(m),
+                        log_fn=lambda m: None, warn_fn=lambda m: None,
+                        runner=lambda cmd, cwd=None:
+                            SimpleNamespace(returncode=1),
+                    )
+
+    def test_build_linux_missing_tool(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with mock.patch.object(linux_build, "resolve_tool",
+                                   return_value=None):
+                with self.assertRaises(common.BuildError) as ctx:
+                    linux_build.build_linux(
+                        root=root, app_dir=root,
+                        sync_artifacts=root / "s.py",
+                        targets=["engine"], config="Release",
+                        run=lambda *a: None,
+                        die_fn=lambda m: common.BuildError(m),
+                        log_fn=lambda m: None,
+                    )
+        self.assertIn("cmake", str(ctx.exception))
+
+    def test_linux_builder_skip_flutter_keeps_other_steps(self):
+        with tempfile.TemporaryDirectory() as td:
+            builder = linux_build.LinuxBuilder(td)
+            p = BuildParams(platform=Platform.LINUX, skip_flutter=True)
+            with mock.patch.object(linux_build, "build_linux") as bl, \
+                    redirect_stdout(io.StringIO()):
+                builder.build(p)
+            bl.assert_called_once()
+            kwargs = bl.call_args.kwargs
+            self.assertNotIn("flutter", kwargs["targets"])
+            self.assertIn("engine", kwargs["targets"])
+            self.assertIn("projectm", kwargs["targets"])
+            self.assertIn("sync", kwargs["targets"])
+
+    def test_linux_builder_rejects_wrong_platform(self):
+        with tempfile.TemporaryDirectory() as td:
+            builder = linux_build.LinuxBuilder(td)
+            with self.assertRaises(common.BuildError):
+                builder.build(BuildParams(platform=Platform.WINDOWS))
+
+    def test_linux_validate_environment(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "app" / "auradsp_app").mkdir(parents=True)
+            builder = linux_build.LinuxBuilder(root)
+            with mock.patch.object(linux_build, "resolve_tool",
+                                   side_effect=lambda n: f"/x/{n}"), \
+                    redirect_stdout(io.StringIO()):
+                self.assertTrue(builder.validate_environment(
+                    BuildParams(platform=Platform.LINUX)))
+            with mock.patch.object(linux_build, "resolve_tool",
+                                   return_value=None), \
+                    redirect_stdout(io.StringIO()):
+                self.assertFalse(builder.validate_environment(
+                    BuildParams(platform=Platform.LINUX)))
+            params = BuildParams(platform=Platform.LINUX, skip_flutter=True)
+            with mock.patch.object(linux_build, "resolve_tool",
+                                   side_effect=lambda n: f"/x/{n}"), \
+                    redirect_stdout(io.StringIO()):
+                self.assertTrue(builder.validate_environment(params))
+
+    def test_linux_clean(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            builder = linux_build.LinuxBuilder(root)
+            (root / "build" / "projectm-sdk" / "linux-x64").mkdir(parents=True)
+            builder.pm_bridge_build.mkdir(parents=True)
+            (root / "app" / "auradsp_app" / "build").mkdir(parents=True)
+            with redirect_stdout(io.StringIO()):
+                builder.clean("Release")
+            self.assertFalse(builder.pm_bridge_build.exists())
+
+
+class TestAndroidBuilder(unittest.TestCase):
+    def test_build_apks_three_commands_and_env_identity(self):
+        env = {"PATH": "/fake"}
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append((list(cmd), kwargs))
+            return SimpleNamespace(returncode=0)
+
+        with tempfile.TemporaryDirectory() as td:
+            android_build.build_apks(
+                env=env, flutter_exe="/fake/flutter",
+                app_dir=Path(td), log_fn=lambda m: None,
+                die_fn=lambda m: common.BuildError(m), runner=fake_run)
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(calls[0][0][:2] == ["/fake/flutter", "build"])
+        self.assertIn("--split-per-abi", calls[0][0])
+        self.assertEqual(calls[1][0][:3],
+                         ["/fake/flutter", "build", "apk"])
+        self.assertNotIn("--split-per-abi", calls[1][0])
+        self.assertEqual(calls[2][0][:3],
+                         ["/fake/flutter", "build", "appbundle"])
+        for _cmd, kwargs in calls:
+            self.assertIs(kwargs["env"], env)
+
+    def test_build_apks_debug_mode(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as td:
+            android_build.build_apks(
+                env=None, flutter_exe="/fake/flutter", config="debug",
+                app_dir=Path(td), log_fn=lambda m: None,
+                die_fn=lambda m: common.BuildError(m),
+                runner=lambda cmd, **kw: (
+                    calls.append(cmd), SimpleNamespace(returncode=0))[1])
+        self.assertTrue(all("--debug" in c for c in calls))
+
+    def test_build_apks_missing_flutter_and_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(android_build, "find_flutter_exe",
+                                   return_value=None):
+                with self.assertRaises(common.BuildError) as ctx:
+                    android_build.build_apks(
+                        app_dir=Path(td), die_fn=lambda m: common.BuildError(m),
+                        log_fn=lambda m: None)
+            self.assertIn("flutter", str(ctx.exception))
+            with self.assertRaises(common.BuildError) as ctx:
+                android_build.build_apks(
+                    app_dir=Path(td), flutter_exe="/fake/flutter",
+                    die_fn=lambda m: common.BuildError(m),
+                    log_fn=lambda m: None,
+                    runner=lambda cmd, **kw: SimpleNamespace(returncode=2))
+            self.assertIn("rc=2", str(ctx.exception))
+
+    def test_read_module_prop(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "module.prop"
+            p.write_text("# c\nid=x\nversion=0.1.0\nversionCode=1000\n",
+                         encoding="utf-8")
+            prop = android_build.read_module_prop(
+                p, die_fn=lambda m: common.BuildError(m))
+            self.assertEqual(prop["version"], "0.1.0")
+            self.assertEqual(prop["versionCode"], "1000")
+            p.write_text("id=x\nversion=0.1.0\n", encoding="utf-8")
+            with self.assertRaises(common.BuildError):
+                android_build.read_module_prop(
+                    p, die_fn=lambda m: common.BuildError(m))
+            with self.assertRaises(common.BuildError):
+                android_build.read_module_prop(
+                    Path(td) / "missing.prop",
+                    die_fn=lambda m: common.BuildError(m))
+
+    def test_ksu_zip_path_naming(self):
+        out = android_build.ksu_zip_path(
+            {"version": "0.1.0", "versionCode": "1000"}, out_dir=Path("x"))
+        self.assertEqual(out, Path("x") / "AuaraDSP_Engine_v0.1.0.zip")
+
+    def _ksu_fixture(self, td: Path):
+        root = td / "repo"
+        ksu_dir = root / "core" / "android" / "ksu_module"
+        ksu_dir.mkdir(parents=True)
+        (ksu_dir / "build_module.py").write_text(
+            "# stub\n", encoding="utf-8")
+        out_dir = ksu_dir / "out"
+        out_dir.mkdir()
+        prop = ksu_dir / "module.prop"
+        prop.write_text("version=0.1.0\nversionCode=1000\n", encoding="utf-8")
+        hal = root / "core" / "android" / "hal" / "effect" / "build" / \
+            "libauradsp_effect.so"
+        hal.parent.mkdir(parents=True)
+        hal.write_bytes(b"so")
+        return root, ksu_dir, out_dir, prop, hal
+
+    def test_build_ksu_skip_and_missing_hal(self):
+        calls = []
+        runner = lambda *a, **kw: calls.append((a, kw)) or \
+            SimpleNamespace(returncode=0)
+        self.assertIsNone(android_build.build_ksu(
+            "skip", log_fn=lambda m: None, warn_fn=lambda m: None,
+            die_fn=lambda m: common.BuildError(m), runner=runner))
+        self.assertEqual(calls, [])
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            hal = root / "missing.so"
+            warnings = []
+            result = android_build.build_ksu(
+                "auto", log_fn=lambda m: None,
+                warn_fn=warnings.append,
+                die_fn=lambda m: common.BuildError(m), runner=runner,
+                root=root, hal_so=hal, ksu_dir=root, ksu_out=root,
+                module_prop=root / "module.prop")
+            self.assertIsNone(result)
+            self.assertTrue(warnings)
+            with self.assertRaises(common.BuildError):
+                android_build.build_ksu(
+                    "require", log_fn=lambda m: None,
+                    warn_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m), runner=runner,
+                    root=root, hal_so=hal, ksu_dir=root, ksu_out=root,
+                    module_prop=root / "module.prop")
+            self.assertEqual(calls, [])
+
+    def test_build_ksu_success_with_env(self):
+        with tempfile.TemporaryDirectory() as td:
+            root, ksu_dir, out_dir, prop, hal = self._ksu_fixture(Path(td))
+            env = {"PATH": "/fake"}
+            calls = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append((list(cmd), kwargs))
+                (out_dir / "AuaraDSP_Engine_v0.1.0.zip").write_bytes(b"PK")
+                return SimpleNamespace(returncode=0)
+
+            result = android_build.build_ksu(
+                "require", env=env, log_fn=lambda m: None,
+                warn_fn=lambda m: None,
+                die_fn=lambda m: common.BuildError(m),
+                root=root, hal_so=hal, ksu_dir=ksu_dir, ksu_out=out_dir,
+                module_prop=prop, runner=fake_run)
+            self.assertEqual(
+                result, out_dir / "AuaraDSP_Engine_v0.1.0.zip")
+            self.assertEqual(calls[0][0],
+                             [sys.executable, str(ksu_dir / "build_module.py")])
+            self.assertEqual(calls[0][1]["cwd"], str(root))
+            self.assertIs(calls[0][1]["env"], env)
+
+    def test_build_ksu_missing_output_and_runner_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            root, ksu_dir, out_dir, prop, hal = self._ksu_fixture(Path(td))
+            with self.assertRaises(common.BuildError) as ctx:
+                android_build.build_ksu(
+                    "require", log_fn=lambda m: None,
+                    warn_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    root=root, hal_so=hal, ksu_dir=ksu_dir, ksu_out=out_dir,
+                    module_prop=prop,
+                    runner=lambda cmd, **kw: SimpleNamespace(returncode=0))
+            self.assertIn("未找到产物", str(ctx.exception))
+            with self.assertRaises(common.BuildError):
+                android_build.build_ksu(
+                    "require", log_fn=lambda m: None,
+                    warn_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    root=root, hal_so=hal, ksu_dir=ksu_dir, ksu_out=out_dir,
+                    module_prop=prop,
+                    runner=lambda cmd, **kw: SimpleNamespace(returncode=3))
+
+    def test_android_builder_target_selection(self):
+        with tempfile.TemporaryDirectory() as td:
+            builder = android_build.AndroidBuilder(td)
+            env = {"X": "1"}
+            with mock.patch.object(android_build, "build_apks") as apks, \
+                    mock.patch.object(android_build, "build_ksu") as ksu, \
+                    mock.patch.object(android_build, "build_environment",
+                                      return_value=env), \
+                    redirect_stdout(io.StringIO()):
+                builder.build(BuildParams(platform=Platform.ANDROID,
+                                          targets=["flutter"]))
+                apks.assert_called_once()
+                ksu.assert_not_called()
+                apks.reset_mock()
+                builder.build(BuildParams(platform=Platform.ANDROID,
+                                          targets=["ksu"], ksu="require"))
+                apks.assert_not_called()
+                ksu.assert_called_once()
+                ksu.reset_mock()
+                builder.build(BuildParams(platform=Platform.ANDROID,
+                                          targets=["all"]))
+                apks.assert_called_once()
+                ksu.assert_called_once()
+                for call in (apks.call_args, ksu.call_args):
+                    self.assertIs(call.kwargs["env"], env)
+            with self.assertRaises(common.BuildError):
+                builder.build(BuildParams(platform=Platform.WINDOWS))
+
+    def test_android_builder_validate_and_clean(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            builder = android_build.AndroidBuilder(root)
+            builder.app_dir.mkdir(parents=True)
+            with mock.patch.object(android_build, "find_flutter_exe",
+                                   return_value="/x/flutter"), \
+                    redirect_stdout(io.StringIO()):
+                self.assertTrue(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID)))
+                self.assertFalse(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID, ksu="require")))
+            (builder.app_dir / "build").mkdir()
+            builder.ksu_out.mkdir(parents=True)
+            with redirect_stdout(io.StringIO()):
+                builder.clean("Debug")
+            self.assertFalse((builder.app_dir / "build").exists())
+            self.assertFalse(builder.ksu_out.exists())
+
+
+class TestBuildSystemAndCli(unittest.TestCase):
+    def test_create_builder_platform_map(self):
+        system = BuildSystem()
+        self.assertIsInstance(system._create_builder(Platform.WINDOWS),
+                              WindowsBuilder)
+        self.assertIsInstance(system._create_builder(Platform.LINUX),
+                              linux_build.LinuxBuilder)
+        self.assertIsInstance(system._create_builder(Platform.ANDROID),
+                              android_build.AndroidBuilder)
+
+    def test_as_platform_accepts_str_and_rejects_unknown(self):
+        self.assertEqual(BuildSystem._as_platform("LINUX"), Platform.LINUX)
+        self.assertEqual(BuildSystem._as_platform(Platform.WINDOWS),
+                         Platform.WINDOWS)
+        with self.assertRaises(common.BuildError):
+            BuildSystem._as_platform("macos")
+
+    def _fake_builder(self, env_ok=True):
+        calls = []
+
+        class FakeBuilder:
+            def validate_environment(self, params):
+                calls.append(("validate", params.platform))
+                return env_ok
+
+            def clean(self, config):
+                calls.append(("clean", config))
+
+            def build(self, params):
+                calls.append(("build", params.platform))
+
+        return FakeBuilder(), calls
+
+    def test_build_verify_skips_compile(self):
+        system = BuildSystem()
+        builder, calls = self._fake_builder()
+        p = BuildParams(platform=Platform.WINDOWS, verify=True)
+        with mock.patch.object(system, "_create_builder",
+                               return_value=builder), \
+                redirect_stdout(io.StringIO()):
+            rc = system.build(p)
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [("validate", Platform.WINDOWS)])
+
+    def test_build_clean_then_build(self):
+        system = BuildSystem()
+        builder, calls = self._fake_builder()
+        p = BuildParams(platform=Platform.WINDOWS, clean=True)
+        with mock.patch.object(system, "_create_builder",
+                               return_value=builder), \
+                redirect_stdout(io.StringIO()):
+            rc = system.build(p)
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls, [
+            ("validate", Platform.WINDOWS),
+            ("clean", "Release"),
+            ("build", Platform.WINDOWS),
+        ])
+
+    def test_build_invalid_params_and_env_failure(self):
+        system = BuildSystem()
+        with self.assertRaises(common.BuildError):
+            system.build(BuildParams(platform=Platform.LINUX, package=True))
+        builder, _ = self._fake_builder(env_ok=False)
+        with mock.patch.object(system, "_create_builder",
+                               return_value=builder), \
+                redirect_stdout(io.StringIO()), \
+                self.assertRaises(common.BuildError):
+            system.build(BuildParams(platform=Platform.WINDOWS))
+
+    def test_run_cli_platform_injection_and_old_args(self):
+        captured = []
+
+        def fake_build(self, p):
+            captured.append(p)
+            return 0
+
+        with mock.patch.object(BuildSystem, "build", fake_build):
+            rc = run_cli(platform=Platform.WINDOWS,
+                         argv=["-BuildType", "Debug", "-SkipDrivers", "--verify"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].platform, Platform.WINDOWS)
+        self.assertEqual(captured[0].config, BuildConfig.DEBUG)
+        self.assertTrue(captured[0].skip_drivers)
+        self.assertTrue(captured[0].verify)
+
+    def test_run_cli_error_mapping(self):
+        err = io.StringIO()
+        with mock.patch.object(BuildSystem, "build",
+                               side_effect=common.BuildError("boom")), \
+                redirect_stderr(err):
+            self.assertEqual(run_cli(platform=Platform.LINUX, argv=[]), 1)
+        self.assertIn("boom", err.getvalue())
+        with mock.patch.object(BuildSystem, "build",
+                               side_effect=SystemExit("bad")), \
+                redirect_stderr(io.StringIO()):
+            self.assertEqual(run_cli(platform=Platform.LINUX, argv=[]), 1)
+        with mock.patch.object(BuildSystem, "build",
+                               side_effect=KeyboardInterrupt), \
+                redirect_stderr(io.StringIO()):
+            self.assertEqual(run_cli(platform=Platform.LINUX, argv=[]), 130)
+
+    def test_clean_and_verify_helpers(self):
+        system = BuildSystem()
+        builder, calls = self._fake_builder()
+        with mock.patch.object(system, "_create_builder",
+                               return_value=builder), \
+                redirect_stdout(io.StringIO()):
+            system.clean("linux", "debug")
+            self.assertTrue(system.verify("windows"))
+        self.assertEqual(calls, [
+            ("clean", "Debug"),
+            ("validate", Platform.WINDOWS),
+        ])
+
+
+class TestPackkitThinShells(unittest.TestCase):
+    def test_linux_shell_preserves_patch_points(self):
+        from packkit.linux import build as shell
+        for name in ("ROOT", "PM_SDK_INSTALL", "PM_BRIDGE_SRC",
+                     "PM_BRIDGE_BUILD", "PM_BRIDGE_SO", "_PM_SDK_CMAKE_OPTS",
+                     "_SDK_STAMP", "_run", "_vendor_fingerprint",
+                     "_write_sdk_stamp", "_sdk_rebuild_reason",
+                     "_build_pm_sdk", "_build_projectm", "build_linux"):
+            self.assertTrue(hasattr(shell, name), name)
+        self.assertEqual(inspect.signature(shell.build_linux).parameters, {})
+
+    def test_android_shell_preserves_patch_points_and_env(self):
+        from packkit.android import build as shell
+        for name in ("FLUTTER_TARGETS", "flutter_exe", "build_apks",
+                     "build_ksu", "build_all"):
+            self.assertTrue(hasattr(shell, name), name)
+        env = {"PATH": "/fake"}
+        calls = []
+        with mock.patch.object(shell, "flutter_exe",
+                               return_value="/fake/flutter"), \
+                mock.patch.object(shell.subprocess, "run",
+                                  side_effect=lambda cmd, **kw:
+                                  (calls.append((cmd, kw)),
+                                   SimpleNamespace(returncode=0))[1]), \
+                redirect_stdout(io.StringIO()):
+            shell.build_apks(env=env)
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(all(kw["env"] is env for _cmd, kw in calls))
+
+    def test_windows_build_staging_uses_build_layer(self):
+        from packkit.windows import installer_build as ib
+        args = SimpleNamespace(build_type="Release", skip_drivers=True)
+        with mock.patch.object(ib, "os", SimpleNamespace(name="nt")), \
+                mock.patch.object(
+                    ib, "run_ps_file",
+                    return_value=SimpleNamespace(returncode=0)) as rpf, \
+                redirect_stdout(io.StringIO()):
+            ib.build_staging(args)
+        rpf.assert_called_once_with(
+            ib.BUILD_WINDOWS_PS1,
+            ["-BuildType", "Release", "-SkipDrivers"],
+            cwd=ib.ROOT, stream=True)
+
+    def test_windows_build_staging_failure_and_platform_gate(self):
+        from packkit.windows import installer_build as ib
+        args = SimpleNamespace(build_type="Debug", skip_drivers=False)
+        with mock.patch.object(ib, "os", SimpleNamespace(name="posix")), \
+                self.assertRaises(SystemExit) as ctx:
+            ib.build_staging(args)
+        self.assertIn("只能在 Windows 上执行", str(ctx.exception))
+        with mock.patch.object(ib, "os", SimpleNamespace(name="nt")), \
+                mock.patch.object(
+                    ib, "run_ps_file",
+                    return_value=SimpleNamespace(returncode=9)), \
+                redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit) as ctx:
+            ib.build_staging(args)
+        self.assertIn("exit=9", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

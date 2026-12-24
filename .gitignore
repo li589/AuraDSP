@@ -36,6 +36,8 @@ venv/
 # 紧跟上一条：否则 tools/build/ 下新增文件会被静默忽略（既有文件当年
 # 是 git add -f 强塞进去的，容易让人误以为规则没问题）。
 !tools/build/
+# installer/build/ 是统一构建系统源码目录（2026-12-24），同样不是产物树。
+!installer/build/
 **/build-*/
 **/CMakeFiles/
 # AuraVAIO 内核驱动 MSBuild 产物：两条轨各自的 x64/ 输出与其中的包目录

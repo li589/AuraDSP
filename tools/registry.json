@@ -125,13 +125,45 @@
     },
     {
       "name": "build-windows",
-      "path": "build/windows/build_windows.ps1",
+      "path": "../installer/build/windows/build.py",
       "group": "build",
       "platforms": [
         "win"
       ],
-      "interpreter": "pwsh",
-      "desc": "Windows 全栈构建/产物整理/资源打包流水线"
+      "interpreter": "python",
+      "desc": "Windows 全栈构建/产物整理/资源打包流水线（兼容旧参数）"
+    },
+    {
+      "name": "build",
+      "path": "../installer/build/build.py",
+      "group": "build",
+      "platforms": [
+        "win",
+        "linux"
+      ],
+      "interpreter": "python",
+      "desc": "统一构建入口（--platform windows|linux|android）"
+    },
+    {
+      "name": "build-linux",
+      "path": "../installer/build/linux/build.py",
+      "group": "build",
+      "platforms": [
+        "linux"
+      ],
+      "interpreter": "python",
+      "desc": "Linux 构建（CMake/projectM 桥/Flutter/sync）"
+    },
+    {
+      "name": "build-android",
+      "path": "../installer/build/android/build.py",
+      "group": "build",
+      "platforms": [
+        "win",
+        "linux"
+      ],
+      "interpreter": "python",
+      "desc": "Android 构建（Flutter APK/AAB + KSU 模块）"
     },
     {
       "name": "theme",
