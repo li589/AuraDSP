@@ -27,9 +27,11 @@ const List<double> kCompDefaultGains = [
 ];
 
 /// 引擎实际斜率 = 1 + (1 − 1/ratio) × bandWeight（压缩段斜率约定）。
-/// 逐段权重编辑入口已随 APP-07 孤儿化：`comp_band_editor.dart` 与
-/// `compEffectiveRatio` 已删除（2026-12-21，批 E18）；是否恢复逐段权重
-/// 入口另列裁定。下面两个函数是当前 UI/曲线共用的替换/混合换算。
+/// 逐段权重编辑入口已随 APP-07 取消：`comp_band_editor.dart` 与
+/// `compEffectiveRatio` 已删除（2026-12-21，批 E18）；owner 2026-12-24
+/// 裁定不恢复，经典模式以阈值/比率等为准、所有频段一致处理。下面两个
+/// 函数保留为当前 UI/曲线共用的替换/混合换算（comp.gain1..7 仍由引擎
+/// 读取，旧预设全零时由零权重警告+恢复按钮兜底）。
 
 /// 频带权重的宽带平均，作为传输曲线斜率与小球位置的等效权重
 /// （RV22-APP-48：从 comp_card 私有 getter 抽出，数值语义有单测守卫；
