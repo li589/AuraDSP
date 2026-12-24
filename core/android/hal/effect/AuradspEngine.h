@@ -76,6 +76,9 @@ private:
     /* 请求 channels 声道 + mode 模式并钉死：成功后 mPinned = {代号, 声道, 模式}。
      * 调用方持 mMutex，mHandle 必须有效。 */
     bool pinGeometryLocked(int channels, int mode);
+    /* 发布钉死几何快照。控制面写 mPinned 与原子快照；RT 在 process 内用
+     * seqlock 读取，避免 setNamedParam 重钉与 process 并发时读到撕裂的几何。 */
+    void storePinnedLocked(const auradsp_geometry& g);
     /* 参数影子（T6，2026-12-05 审查 G3-6）：每次成功的引擎参数写入按 id 去重、
      * 保留首次出现顺序记一份最新值；reset() 销毁重建后按同一顺序重放，
      * 满足 Engine.h「reset 保留配置」契约。超 1 MiB 的写入丢弃并告警。
@@ -90,6 +93,10 @@ private:
      * 不会改变钉死宽度，spatial.output/channels.layout 成功后则重钉到新代号。
      * open()、reset()、setMode() 与几何 payload 参数之后都必须重新钉。 */
     auradsp_geometry mPinned{};
+    std::atomic<uint32_t> mPinnedSeq{0};
+    std::atomic<uint64_t> mPinnedGeneration{0};
+    std::atomic<int32_t> mPinnedChannels{0};
+    std::atomic<int32_t> mPinnedMode{0};
     int mRate = 0;
     int mChannels = 0;
     size_t mBlock = 0;

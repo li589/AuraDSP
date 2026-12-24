@@ -151,8 +151,32 @@ void AuradspEngine::process(const float* in, float* out, size_t frames, int chan
      * 默认 2 声道时），此后别的几何请求都不会被激活——即使有 channels.count
      * 漏进参数面，RT 宽度也不会变成超出缓冲的值。几何不符时引擎在触碰样本
      * 前返回错误，这里保持缓冲原样（同址即直通，异址则拷贝）。 */
-    const auradsp_status geometryStatus = auradsp_process_geometry(
-            mHandle, in, out, static_cast<int>(frames), &mPinned);
+    auradsp_geometry expected{};
+    bool haveExpected = false;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const uint32_t s1 = mPinnedSeq.load(std::memory_order_acquire);
+        if ((s1 & 1u) != 0) continue;
+        const uint64_t generation =
+                mPinnedGeneration.load(std::memory_order_relaxed);
+        const int32_t pinnedChannels =
+                mPinnedChannels.load(std::memory_order_relaxed);
+        const int32_t pinnedMode =
+                mPinnedMode.load(std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const uint32_t s2 = mPinnedSeq.load(std::memory_order_relaxed);
+        if (s1 != s2) continue;
+        if (generation == 0) break;
+        expected.generation = generation;
+        expected.channels = pinnedChannels;
+        expected.mode = pinnedMode;
+        haveExpected = true;
+        break;
+    }
+    const auradsp_status geometryStatus =
+            haveExpected
+                ? auradsp_process_geometry(mHandle, in, out,
+                                           static_cast<int>(frames), &expected)
+                : AURADSP_E_PARAM;
     if (geometryStatus != AURADSP_OK) {
         if (out != in) {
             std::memcpy(out, in, frames * static_cast<size_t>(channels) * sizeof(float));
@@ -237,7 +261,7 @@ bool AuradspEngine::reconfigureLocked(int sampleRate) {
     mHandle = fresh;
     if (!pinGeometryLocked(mChannels, mPinned.mode)) {
         mHandle = previous;
-        mPinned = previousPinned;
+        storePinnedLocked(previousPinned);
         auradsp_destroy(fresh);
         ALOGW("reconfigure: cannot pin %dch/%dmode at %d Hz; keeping previous instance",
               mChannels, mPinned.mode, sampleRate);
@@ -246,7 +270,7 @@ bool AuradspEngine::reconfigureLocked(int sampleRate) {
     const int replayed = replayParamsLocked();
     if (!pinGeometryLocked(mChannels, mPinned.mode)) {
         mHandle = previous;
-        mPinned = previousPinned;
+        storePinnedLocked(previousPinned);
         auradsp_destroy(fresh);
         ALOGW("reconfigure: cannot repin geometry after replay; keeping previous instance");
         return false;
@@ -320,6 +344,17 @@ void AuradspEngine::closeLocked() {
     mLastReplayFailed = 0;
 }
 
+void AuradspEngine::storePinnedLocked(const auradsp_geometry& g) {
+    mPinned = g;
+    const uint32_t seq = mPinnedSeq.load(std::memory_order_relaxed);
+    mPinnedSeq.store(seq + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    mPinnedGeneration.store(g.generation, std::memory_order_relaxed);
+    mPinnedChannels.store(g.channels, std::memory_order_relaxed);
+    mPinnedMode.store(g.mode, std::memory_order_relaxed);
+    mPinnedSeq.store(seq + 2, std::memory_order_release);
+}
+
 bool AuradspEngine::pinGeometryLocked(int channels, int mode) {
     if (!mHandle) return false;
     uint64_t generation = 0;
@@ -328,9 +363,7 @@ bool AuradspEngine::pinGeometryLocked(int channels, int mode) {
         generation == 0) {
         return false;
     }
-    mPinned.generation = generation;
-    mPinned.channels = channels;
-    mPinned.mode = mode;
+    storePinnedLocked({generation, channels, mode});
     return true;
 }
 
@@ -348,9 +381,7 @@ bool AuradspEngine::setMode(int mode) {
         generation == 0) {
         return false;
     }
-    mPinned.generation = generation;
-    mPinned.channels = mChannels;
-    mPinned.mode = mode;
+    storePinnedLocked({generation, mChannels, mode});
     return true;
 }
 
