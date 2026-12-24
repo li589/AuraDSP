@@ -33,7 +33,7 @@
 | RV22-ENG C-08 telemetry 降级陈旧 | **已修（代码）** | `ApoEngineHost.cpp` 降级清尾+回盖版本；已部署旧 APO 无此代码属不可改残余。 |
 | RV22-ENG-02/03/04/05/06/07/08/09/10/11 | **已修** | P-123 双表（`bd988976`）、ENG-03 流边界（`ecec1e30` / `d9e9566a`）、ENG-04 删源保留（`ad1a8e04`）、ENG-05 Linux ctest（`712756a7`）、ENG-06/07 deesser 掩码/NaN（`dde97326`）、ENG-08 L-9 矩阵环绕系数重标定（`e69854cd`；单声道总功率 2.5× 未单独归一，属 L-9 听感口径裁定结果）、ENG-09 P-116/118/119（`dde97326`）、ENG-10 P-117（`dde97326`）、ENG-11 P-118 六阶 scHpf（`dde97326`）。 |
 | RV18-ENG 17 RT 尖峰 | **已修** | `3b20d78f`（P-124）空间音效 RT 预算收敛；实测 ch2 HRIR 164.8→96.0us、ch8 210.1→135.6us；smoke_spatial* / dsp_boundary PASS。 |
-| RV18-ENG 21 layout/output 立即生效 | **已拍板 B，单独立项（owner 2026-12-25）** | 本轮不改；后续按 B 纳入几何快照、变更请求新几何代际、RT 块边界切换（需改几何协议/驱动/测试）。 |
+| RV18-ENG 21 layout/output 立即生效 | **已修（2026-12-25）** | 按 owner 裁定 B 实施：`channels.layout`/`spatial.output` 纳入内部 `GeometrySnapshot`（公共 `auradsp_geometry` 保持 16B 投影，generation 唯一标识完整几何）；任一字段变化经 `request_geometry_locked` 发布新 pending 代，RT 在 `process_impl` 块边界激活 `active_layout`/`active_output`；控制侧读 pending、RT 读 active；宿主（ASIO/VAIO/APO/ASIO driver/VM/Android HAL）参数应用后刷新/重钉几何代；Android HAL `reconfigure` 重放后重钉，失败恢复旧实例。方案与验证见 `docs/20-执行/几何代际纳入layout与output-立项-2026-12-25.md`。 |
 | RV18-ENG 24 5.1.2 引擎层 layout=1 | **已修（2026-12-25）** | 引擎 `set_channels_layout` 只接受 0，非 0（含 1）返回 `AURADSP_E_PARAM`；移除 mode/count 的 5.1.2 交叉校验；`smoke_spatial_binaural.py` 改为拒绝断言，`dsp_boundary_test spatial_geometry` 新增拒绝检查；重生成 `param_defaults_contract.g.dart` / `ApoParamIndex.h` / `apo_param_index.dart`。 |
 | RV18-ENG 30 PATCHES 登记 | **已闭合（本轮）** | P-097/P-103 补 `dynamic.c` 标记；P-006/P-046 补标准标记；P-008/P-009 补 superseded 附录（P-060 取代）；P-031/P-041/P-042/P-043/P-101..105/P-113 收录口径明示为非 legacy；反向核对无 legacy 条目缺标记；`patch_id_scan` / `smoke_d6_patch_ids` PASS。 |
 | RV18-ENG 34 race 采纳断言 | **已修** | `chain_order_race_test.cpp` 有 adopted 断言；`multimodal_eq_concurrency_test.c` 有 `iirRtSet` 采纳断言。 |
@@ -58,9 +58,10 @@
   RV22-APP-47（不做旧预设兼容）、RV18-APP-07（经典模式取消逐段权重入口）、RV22-ENG B-09（登记不改）、
   APP 中优先级两项残余（接受现状，更优方案见 §四）。
 - 2026-12-25 本轮闭合：APP-13（加载前文件 ID 复核）、APP-24（裁定 A 现状）、B-12（P-126 映射统一）、
-  ENG 24（引擎拒绝 layout=1）、TLS-02（裁定 C 保持现状）、TLS-152（50% 计数阈值）、M-22（裁定 A 平台门控）、
-  窄屏调试 HUD；B-10 暂按 A 待定；ENG 21 已拍板 B 但单独立项。
-- 剩余待裁定/设计项/登记不改：ENG B-10（暂 A 待定）、ENG 21（单独立项）、TLS-12、TLS-15、MISC-07 AOCI；
+  ENG 24（引擎拒绝 layout=1）、ENG 21（layout/output 纳入几何代际与块边界切换）、
+  TLS-02（裁定 C 保持现状）、TLS-152（50% 计数阈值）、M-22（裁定 A 平台门控）、
+  窄屏调试 HUD；B-10 暂按 A 待定。
+- 剩余待裁定/设计项/登记不改：ENG B-10（暂 A 待定）、TLS-12、TLS-15、MISC-07 AOCI；
   APP-14 按 owner 裁定留待残留项完成后单开。
 - 本轮顺手闭合：RV18-ENG-30 PATCHES 反向核对（补标记/superseded/收录口径）、RV18-ENG-36 注释（50→56）。
 
@@ -142,6 +143,12 @@
 - **RV18-ENG 24（选 B）**：引擎拒绝 `channels.layout=1`。`set_channels_layout` 只接受 0，非 0 返回
   `AURADSP_E_PARAM`；移除 mode/count 的 5.1.2 交叉校验；`smoke_spatial_binaural.py` 改为拒绝断言，
   `dsp_boundary_test spatial_geometry` 新增拒绝检查；重生成参数契约/APO 索引。
+- **RV18-ENG 21（选 B，2026-12-25 实施）**：`channels.layout`/`spatial.output` 纳入内部
+  `GeometrySnapshot`（公共 `auradsp_geometry` 保持 16B 投影，generation 唯一标识完整几何）；
+  任一字段变化经 `request_geometry_locked` 发布新 pending 代，RT 在 `process_impl` 块边界激活
+  `active_layout`/`active_output`；控制侧读 pending、RT 读 active；ASIO/VAIO/APO/ASIO driver/VM
+  在参数应用后刷新几何代，Android HAL 对 layout/output 参数重钉并在 `reconfigure` 重放后重钉
+  （失败恢复旧实例）。方案与验证见 `docs/20-执行/几何代际纳入layout与output-立项-2026-12-25.md`。
 - **RV22-TLS-152（选 B）**：加最小计数阈值。`clean_and_organize.py` 新增 `MIN_COUNT_RATIO=0.5`：
   旧 manifest 可读时任一类条目数低于上次 50% 即中止（`--force` 放行，`--allow-empty` 仍放行空源）；
   `manifest_type_counts` 按 type 统计；`test_resource_pipeline.py` 新增阈值/force/allow-empty/骤降中止用例。
@@ -153,7 +160,6 @@
 
 - **RV22-APP-24（选 A）**：只读锁=不可移除但可聚合（现状），不改代码。
 - **RV22-ENG B-10（暂按 A）**：保持现状，待后续听感/设计再议。
-- **RV18-ENG 21（选 B，单独立项）**：纳入几何快照、变更请求新几何代际、RT 块边界切换；本轮不改。
 - **RV22-TLS-02（选 C）**：保持现状并注明（测试常会在本地跑全套），不启用 strict。
 - **12-18 M-22（选 A）**：保持平台门控（Android 暂不支持分频）。
 
@@ -161,10 +167,20 @@
 
 - 引擎构建 OK；`dsp_boundary_test compressor` / `spatial_geometry` PASS；`smoke_spatial_binaural` /
   `smoke_comp` / `smoke_comp_workblock_depth` / `smoke_debug_policy` PASS。
+- RV18-ENG 21：`geometry_atomic_test` 213 checks / 0 failures；`dsp_boundary_test spatial_geometry`
+  PASS；`smoke_spatial_binaural`（含 output geometry 15 项）、`smoke_spatial`、
+  `smoke_config_and_matrix`、`smoke_geometry_pin`、`smoke_vb_bridge_contract`、
+  `smoke_vb_geometry_convergence`、`smoke_asio_driver_params`、`smoke_asio_driver_channel_map`、
+  `smoke_apo_param_layout`、`smoke_apo_engch_truncate`、`smoke_apo_loadengine_clear`、
+  `smoke_spatial_style_custom`、`smoke_android_hal_contract`、`smoke_android_jni_geometry` PASS；
+  `vaio_geometry_test` 21 checks / 0 failures；`vm_parallel_test` `allOk:true, geoOk:true, geoRan:true`。
+  既有失败：`smoke_android_hal_engine_host` W6/W7 三项（2026-12-22 L-9 真多声道粘滞路由导致四声道
+  全 0.25 走离散直通链，HEAD 同样失败）；`smoke_spatial_fdn_removed` APO 序号表 417/418（HEAD 既有）。
 - Flutter `analyze` 0 issue；`debug_trace_test` / `plugin_restore_trust_test` / `channel_layout_retired_test` /
   `param_contract_test` / `session_replay_coverage_test` / `pre_ready_param_queue_test` /
   `apo_multi_endpoint_test` PASS。
 - `pytest tools/tests/test_resource_pipeline.py` 46 PASS；`patch_id_scan` / `check_doc_links` /
-  `doc_path_scan` / `hardcoded_path_scan` / `l10n_freshness` / `gen_param_contract --check` /
-  `gen_apo_param_layout --check` PASS。
+  `doc_path_scan` / `hardcoded_path_scan` / `l10n_freshness` / `abi_consistency` /
+  `gen_param_contract --check` / `gen_apo_param_layout --check` PASS。
 - 提交：`8f384dba`（代码/测试/生成物/PATCHES）；本文档与 memory 回写随后提交。
+- RV18-ENG 21 提交：`dd7ea592`（代码/测试/生成物/方案文档）；本文档与 memory 回写随后提交。

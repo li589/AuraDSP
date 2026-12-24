@@ -186,3 +186,4 @@ struct GeometrySnapshot {
   `changed_count` 为 0；本项未改该路由，HEAD 同样失败。
   `smoke_spatial_fdn_removed` 的 APO 序号表 417/418 失败亦为 HEAD 既有
   （Dart 表只含 active id，C 表含 `__retired_11`），本项仅重生哈希未改表内容。
+- 提交：`dd7ea592`（代码/测试/生成物/方案文档）；复核记录与 memory 回写随后提交。
