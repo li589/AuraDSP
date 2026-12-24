@@ -183,4 +183,5 @@
   `doc_path_scan` / `hardcoded_path_scan` / `l10n_freshness` / `abi_consistency` /
   `gen_param_contract --check` / `gen_apo_param_layout --check` PASS。
 - 提交：`8f384dba`（代码/测试/生成物/PATCHES）；本文档与 memory 回写随后提交。
-- RV18-ENG 21 提交：`dd7ea592`（代码/测试/生成物/方案文档）；本文档与 memory 回写随后提交。
+- RV18-ENG 21 提交：`dd7ea592`（代码/测试/生成物/方案文档）；`7124d99b`（Android HAL 钉死几何
+  快照 seqlock，避免 `setNamedParam` 重钉与 `process` 并发撕裂）；本文档与 memory 回写随后提交。

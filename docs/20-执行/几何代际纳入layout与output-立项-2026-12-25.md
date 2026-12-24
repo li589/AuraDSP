@@ -113,7 +113,9 @@ struct GeometrySnapshot {
 - `VmBridge`：`ApplyParamsString` 末尾与 `vb_set_param` 非几何分支调用
   `ApplyWorkGeometry(RequestedWorkChannels(), RequestedWorkMode())` 刷新各组代号。
 - Android HAL：`setEngineParam` 对 `spatial.output` / `channels.layout` 成功后重钉
-  `mPinned`；`reconfigureLocked` 重放参数后重钉，失败则保留旧实例。
+  `mPinned`；`reconfigureLocked` 重放参数后重钉，失败则保留旧实例。由于参数面转发
+  不持数据面锁，`mPinned` 的 RT 读取走 seqlock 原子快照（`7124d99b`），避免重钉与
+  `process` 并发撕裂。
 - 本地 Dart 引擎走 `auradsp_process`（无 expected），下一块自动激活，无需改 FFI。
 
 ## 3. 影响文件
@@ -186,4 +188,5 @@ struct GeometrySnapshot {
   `changed_count` 为 0；本项未改该路由，HEAD 同样失败。
   `smoke_spatial_fdn_removed` 的 APO 序号表 417/418 失败亦为 HEAD 既有
   （Dart 表只含 active id，C 表含 `__retired_11`），本项仅重生哈希未改表内容。
-- 提交：`dd7ea592`（代码/测试/生成物/方案文档）；复核记录与 memory 回写随后提交。
+- 提交：`dd7ea592`（代码/测试/生成物/方案文档）；`7124d99b`（Android HAL seqlock）；
+  复核记录与 memory 回写随后提交。
