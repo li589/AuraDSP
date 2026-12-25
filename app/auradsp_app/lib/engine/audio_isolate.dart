@@ -39,7 +39,6 @@ import 'bridge_manager.dart';
 import 'bridge_death_gate.dart';
 import 'bridge_plugin_ffi.dart';
 import 'apo_plugin_block.dart';
-import 'apo_transit.dart';
 import 'debug_log.dart';
 import 'isolate/capture_viz_freshness.dart';
 import 'isolate/idle_viz_gate.dart';
@@ -58,8 +57,6 @@ import 'local_channel_policy.dart';
 
 import '../core/error_sink.dart';
 import '../platform/platform_profile.dart';
-import 'audio_isolate_apo.dart';
-import 'audio_isolate_asio.dart';
 export 'audio_isolate_apo.dart';
 export 'audio_isolate_asio.dart';
 part 'audio_wav.dart';
@@ -410,45 +407,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // 回放，桥内另有镜像应对 CHANGE 重建（与 paramMirror 同口径）。
   final Map<String, String> paramStrMirror = {};
 
-  // APO 真处理通道（P1）：参数块发布者 + telemetry 读者。两平台
-  // 无条件构造、惰性激活（非 Windows 首次激活失败即永久静默）。
-  // 参数块 v3 尾段覆写表自第四十二轮 S2 起恒写空表（分端点声
-  // 道覆写已废除，worker 侧能力休眠）。
-  final apoPublisher = ApoParamPublisher()
-    ..bind(
-      mirror: paramMirror,
-      strMirror: paramStrMirror,
-      bypassOf: () => bypass,
-      send: send,
-    );
-  // Part I Q2：插件块发布者（sysapo 激活时把 pluginMirror 同步进
-  // AuraDSP_ApoPlugins；未激活时全部方法为空操作）。中转落定
-  // 回调在 syncApoPlugins 声明后以语句接上（2026-11-23 异步
-  // 中转）——不能写进本初始化式：syncApoPlugins 是本作用域的
-  // 局部函数，初始化式在声明点之前引用它会让整个声明失效
-  // （gate_final 实测：全部调用点 Method not found）。
-  final apoPluginPublisher = ApoPluginPublisher();
-  final apoTelemetry = ApoTelemetryReader();
-  // ASIO S4 通道：参数块发布者 + 遥测读者（虚拟形态控制模式下
-  // 激活；Client 形态走桥会话、两者恒空操作）。与 APO 发布者共
-  // 用同一份参数镜像。
-  // 链路总闸静音（主状态 asiomode 的 muted 键维护）：发布者经
-  // 参数块 mute 字段下发驱动（r61 验收修复）。
+  // APO/ASIO 发布者与遥测读者已迁入常驻控制 worker（S3-A1b-3）：
+  // 音频 isolate 只保留激活状态与镜像，经控制命令驱动 worker。
+  // 链路总闸静音（主状态 asiomode 的 muted 键维护）。
   bool asioMuted = false;
-  final asioPublisher = AsioParamPublisher()
-    ..bind(
-      mirror: paramMirror,
-      strMirror: paramStrMirror,
-      bypassOf: () => bypass,
-      muteOf: () => asioMuted,
-      // APP1-64：每段超限报一次，状态层弹提示（被丢的参数名只进日志）。
-      truncatedOf: (count) =>
-          send({'evt': 'asioPayloadTruncated', 'count': count}),
-    );
-  final asioTelemetry = AsioTelemetryReader();
   // 虚拟形态控制模式在场标志（asiomode 分支维护）：为真时不存
   // 在桥会话，asiorestart 只重发参数块。
   bool asioControlMode = false;
+  // APO 插件发布器/遥测激活状态（与 worker 同步，用于门控 FFI 与镜像同步）。
+  bool apoPluginActive = false;
+  bool apoTelemetryOn = false;
+  String apoEndpointId = '';
   // VB 总线掩码（session 级；进桥/重建后下发，CHANGE 重建不丢——掩码活在 ctx）。
   // 出厂只开 A1/A2：其余路按需开路再建句柄。
   int vbBusMask = 0x03;
@@ -462,59 +431,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     _kPluginSlots,
     (_) => PluginSlotCfg(),
   );
-
-  // Part I Q2：把插件镜像同步进 APO 插件块（发布者内部 diff，
-  // 未激活/块不存在时静默）。链开关与 PDC 读本地引擎真值。
-  void syncApoPlugins() {
-    if (!apoPluginPublisher.active) return;
-    final l = lib;
-    final h = handle;
-    apoPluginPublisher.syncFromMirror(
-      pluginMirror,
-      chainEnabled: (l != null && h != null)
-          ? AuraDspLib.pluginChainGetEnabledWrap(l, h)
-          : true,
-      pdcEnabled: (l != null && h != null)
-          ? AuraDspLib.pluginGetPdcWrap(l, h)
-          : false,
-    );
-  }
-
-  // 中转落定 → 补同步（声明点之后赋值，初始化期执行、消息
-  // 循环开始前已接好）。
-  apoPluginPublisher.onTransitSettled = () => syncApoPlugins();
-
-  // 中转孤儿回收（2026-11-23）：'apopublish' 全量发布后，两
-  // 个发布者的当前引用集即中转根的 keep 集；30 分钟节流，
-  // 回收「无引用且 mtime 老于 7 天」的滞留副本（文件效果与
-  // 插件共用同一中转根）。声明点在此处、调用点在消息处理器
-  // 内（运行时），与 syncApoPlugins 同一接线纪律。
-  var lastOrphanCollectAt = DateTime.fromMillisecondsSinceEpoch(0);
-  void maybeCollectApoOrphans() {
-    final now = DateTime.now();
-    if (now.difference(lastOrphanCollectAt) < const Duration(minutes: 30)) {
-      return;
-    }
-    // Keep-set guard: if no full snapshot ever completed (e.g. the
-    // params block could not be created), the param publisher's
-    // referenced set is empty and collecting could delete copies
-    // the config still points at. Skip; the next cycle retries.
-    if (!apoPublisher.hasFlushed) return;
-    lastOrphanCollectAt = now;
-    final referenced = <String>{
-      ...apoPublisher.referencedTransitPaths,
-      ...apoPluginPublisher.currentTransitPaths,
-    };
-    unawaited(
-      ApoTransit.collectOrphansOffThread(referenced).then((removed) {
-        if (removed > 0) {
-          dbgLog('apo transit GC: removed $removed entries');
-        }
-      }).catchError((Object e) {
-        dbgLog('apo transit GC: worker failed: $e');
-      }),
-    );
-  }
 
   // P1 桥治理：注册表 + 惰性加载 + 当前后端（vm/asio/vaio）。
   // 未选中的桥全程不 load；同一时刻只有一个后端出声（互斥见 stopOtherBridges）。
@@ -561,6 +477,90 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// S3-A1：控制面 worker（引擎控制 FFI + 桥 setParam/setParamStr，懒启动）。
   AudioControlWorker? controlWorker;
 
+  Future<Map<String, dynamic>> controlRequest(
+    Map<String, dynamic> payload,
+  ) async {
+    final worker = controlWorker;
+    if (worker == null || handleLifetime.closing) {
+      return {
+        'rc': Status.eState,
+        'msg': 'control worker unavailable',
+        'tookMs': 0,
+      };
+    }
+    try {
+      return await handleLifetime.track(() => worker.request(payload));
+    } catch (e) {
+      return {
+        'rc': Status.eState,
+        'msg': 'control worker error: $e',
+        'tookMs': 0,
+      };
+    }
+  }
+
+  void fireControl(Map<String, dynamic> payload) {
+    unawaited(
+      controlRequest(payload).then((r) {
+        final rc = (r['rc'] as num?)?.toInt();
+        if (rc != null && rc != Status.ok) {
+          dbgLog('control ${payload['op']} rc=$rc msg=${r['msg']}');
+        }
+      }),
+    );
+  }
+
+  List<Map<String, dynamic>> serializePluginMirror() => [
+    for (final c in pluginMirror)
+      {
+        'loaded': c.loaded,
+        'path': c.path,
+        'id': c.id,
+        'bypass': c.bypass,
+        'stage': c.stage,
+        'channels': c.channels,
+      },
+  ];
+
+  void syncControlMirrors() {
+    fireControl({
+      'op': 'syncMirrors',
+      'params': {
+        for (final e in paramMirror.entries)
+          e.key: {'isFloat': e.value.isFloat, 'value': e.value.value},
+      },
+      'strs': Map<String, String>.from(paramStrMirror),
+      'bypass': bypass,
+      'asioMuted': asioMuted,
+      'apoEndpointId': apoEndpointId,
+      'apoPluginActive': apoPluginActive,
+      'apoTelemetryOn': apoTelemetryOn,
+      'asioControlActive': asioControlMode,
+      'plugins': serializePluginMirror(),
+    });
+  }
+
+  void syncApoPlugins() {
+    if (!apoPluginActive) return;
+    fireControl({'op': 'syncApoPlugins', 'plugins': serializePluginMirror()});
+  }
+
+  void applyPumpState(Map<String, dynamic> e) {
+    final params = e['params'];
+    if (params is Map) {
+      for (final entry in params.entries) {
+        final v = entry.value;
+        if (v is Map && v['value'] is num) {
+          paramMirror[entry.key as String] = (
+            isFloat: v['isFloat'] == true,
+            value: (v['value'] as num).toDouble(),
+          );
+        }
+      }
+    }
+    if (e['bypass'] is bool) bypass = e['bypass'] as bool;
+  }
+
   /// APP1-70：桥插件控制面 worker（load/unload/editor/preset/replay，懒启动）。
   BridgePluginWorker? bridgePluginWorker;
 
@@ -593,12 +593,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 否则 UI 会在桥上还挂着的插件突然显示为已卸载。
   void unloadLocalSlotsWhileBridged() {
     mirrorSyncGen++; // APP1-54 进桥作废在途镜像同步
-    final l = lib;
-    final h = handle;
-    if (l == null || h == null) return;
-    for (var i = 0; i < _kPluginSlots; ++i) {
-      AuraDspLib.pluginSlotUnloadWrap(l, h, i);
-    }
+    if (lib == null || handle == null) return;
+    fireControl({'op': 'unloadLocalSlots'});
   }
 
   /// 桥 stop 后把镜像同步回本地引擎（否则本地 handle 还挂着旧插件，
@@ -614,17 +610,41 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         return;
       }
       final c = pluginMirror[i];
-      final st = AuraDspLib.pluginSlotGetStatusJson(l, h, i);
+      final statusRes = await controlRequest({
+        'op': 'pluginSlotGetStatus',
+        'slot': i,
+      });
+      if (gen != mirrorSyncGen || bridgeManager.active != null) {
+        dbgLog('plugin: mirror sync aborted (gen $gen)');
+        return;
+      }
+      final st = (statusRes['status'] as String?) ?? '';
       final active = st.contains('"hasActive":true');
       if (c.loaded) {
         final rc = await _slotLoadAsync(l, h, i, c.path, c.id, send);
         if (rc == 1) {
-          AuraDspLib.pluginSlotSetChannelsWrap(l, h, i, c.channels);
-          AuraDspLib.pluginSlotSetInsertStageWrap(l, h, i, c.stage);
-          AuraDspLib.pluginSlotSetBypassWrap(l, h, i, c.bypass);
-          c.stage = AuraDspLib.pluginSlotGetInsertStageWrap(l, h, i);
-          c.bypass = AuraDspLib.pluginSlotGetBypassWrap(l, h, i);
-          c.channels = AuraDspLib.pluginSlotGetChannelsWrap(l, h, i);
+          await controlRequest({
+            'op': 'pluginSlotSetChannels',
+            'slot': i,
+            'mask': c.channels,
+          });
+          await controlRequest({
+            'op': 'pluginSlotSetInsertStage',
+            'slot': i,
+            'stage': c.stage,
+          });
+          await controlRequest({
+            'op': 'pluginSlotSetBypass',
+            'slot': i,
+            'bypass': c.bypass,
+          });
+          final read = await controlRequest({
+            'op': 'pluginSlotGetStatus',
+            'slot': i,
+          });
+          c.stage = (read['stage'] as num?)?.toInt() ?? c.stage;
+          c.bypass = read['bypass'] == true;
+          c.channels = (read['channels'] as num?)?.toInt() ?? c.channels;
         } else if (rc == -1) {
           // APP1-54：被拒（该槽已有任务在跑）不清镜像——在跑
           // 任务自己会落终态，配置不因竞态丢失。
@@ -744,14 +764,20 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       userChCount: userChCount,
       capabilityCh: capabilityCh,
       applyEngineChannels: applyEngineChannels,
-      publishApo: (ch) => apoPublisher.onNumeric('channels.count', ch),
-      publishAsio: (ch) => asioPublisher.setEffectiveChannels(ch.toInt()),
+      publishApo: (ch) =>
+          fireControl({'op': 'apoOnNumeric', 'id': 'channels.count', 'value': ch}),
+      publishAsio: (ch) =>
+          fireControl({'op': 'asioSetEffectiveChannels', 'channels': ch.toInt()}),
       publishBridge: (ch) {
-        bridgeManager.active?.setParam(
-          'channels.count',
-          isFloat: false,
-          value: ch,
-        );
+        final bridgeId = bridgeManager.activeId;
+        if (bridgeId == null) return;
+        fireControl({
+          'op': 'bridgeSetParam',
+          'bridgeId': bridgeId,
+          'id': 'channels.count',
+          'isFloat': false,
+          'value': ch,
+        });
       },
     );
   }
@@ -1821,8 +1847,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final tookMs = (result['tookMs'] as num?)?.toInt() ?? 0;
     if (!superseded && rc == Status.ok) {
       paramStrMirror[id] = text;
-      apoPublisher.onString(id, text);
-      asioPublisher.noteChanged();
+      fireControl({'op': 'onParamStr', 'id': id, 'text': text});
     }
     if (!superseded) {
       logSetParamStr.admit('$id (${text.length}B) rc=$rc took=${tookMs}ms');
@@ -1862,28 +1887,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           (bridgeChanged || bridgeFailed || activeId != bridgeId)) {
         syncLiveprogBridgeString(id, text, activeId);
       }
-    }
-  }
-
-  Future<Map<String, dynamic>> controlRequest(
-    Map<String, dynamic> payload,
-  ) async {
-    final worker = controlWorker;
-    if (worker == null || handleLifetime.closing) {
-      return {
-        'rc': Status.eState,
-        'msg': 'control worker unavailable',
-        'tookMs': 0,
-      };
-    }
-    try {
-      return await handleLifetime.track(() => worker.request(payload));
-    } catch (e) {
-      return {
-        'rc': Status.eState,
-        'msg': 'control worker error: $e',
-        'tookMs': 0,
-      };
     }
   }
 
@@ -2525,7 +2528,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     var ok = false;
     var tooLarge = false;
     var changed = false;
-    if (lib != null && handle != null && apoPluginPublisher.active) {
+    if (lib != null && handle != null && apoPluginActive) {
       try {
         final hAddr = handle.address;
         final r = await handleLifetime.track(
@@ -2537,18 +2540,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         );
         final bytes = r['bytes'];
         if (bytes is Uint8List) {
-          tooLarge = bytes.length > kApoPluginStateBytes;
-          if (!tooLarge) {
-            if (auto) {
-              changed = apoPluginPublisher.publishSlotStateIfChanged(
-                slot,
-                bytes,
-              );
-              ok = true;
-            } else {
-              ok = apoPluginPublisher.publishSlotState(slot, bytes);
-              changed = ok;
-            }
+          if (bytes.length > kApoPluginStateBytes) {
+            tooLarge = true;
+          } else {
+            final pub = await controlRequest({
+              'op': 'apoPublishSlotState',
+              'slot': slot,
+              'bytes': bytes,
+              'auto': auto,
+            });
+            ok = pub['ok'] == true;
+            changed = pub['changed'] == true;
+            tooLarge = pub['tooLarge'] == true;
           }
         }
       } catch (e) {
@@ -2568,7 +2571,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   Future<void> handleApoSnapshotBaseline(Map m) async {
     final slot = (m['slot'] as num?)?.toInt() ?? 0;
     var ok = false;
-    if (lib != null && handle != null && apoPluginPublisher.active) {
+    if (lib != null && handle != null && apoPluginActive) {
       try {
         final hAddr = handle.address;
         final r = await handleLifetime.track(
@@ -2580,8 +2583,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         );
         final bytes = r['bytes'];
         if (bytes is Uint8List && bytes.length <= kApoPluginStateBytes) {
-          apoPluginPublisher.setBaseline(slot, bytes);
-          ok = true;
+          final res = await controlRequest({
+            'op': 'apoSetBaseline',
+            'slot': slot,
+            'bytes': bytes,
+          });
+          ok = res['ok'] == true;
         }
       } catch (e) {
         dbgLog('apo baseline snapshot failed slot=$slot: $e');
@@ -2594,13 +2601,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final slot = (m['slot'] as num?)?.toInt() ?? 0;
     var ok = false;
     var noBaseline = false;
-    if (lib != null && handle != null && apoPluginPublisher.active) {
-      final baseline = apoPluginPublisher.baselineOf(slot);
-      if (baseline == null) {
+    final h = handle;
+    if (lib != null && h != null && apoPluginActive) {
+      final res = await controlRequest({
+        'op': 'apoGetBaseline',
+        'slot': slot,
+      });
+      final rawBaseline = res['bytes'];
+      if (rawBaseline is! List) {
         noBaseline = true;
       } else {
+        final baseline = List<int>.from(rawBaseline);
         try {
-          final hAddr = handle.address;
+          final hAddr = h.address;
           final r = await handleLifetime.track(
             () => _pluginFfiOffThread({
               'op': 'apoRestore',
@@ -2610,7 +2623,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }),
           );
           if (r['ok'] == true) {
-            ok = apoPluginPublisher.publishSlotState(slot, baseline);
+            final pub = await controlRequest({
+              'op': 'apoPublishSlotState',
+              'slot': slot,
+              'bytes': baseline,
+              'auto': false,
+            });
+            ok = pub['ok'] == true;
           }
         } catch (e) {
           dbgLog('apo baseline restore failed slot=$slot: $e');
@@ -2796,12 +2815,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         linuxModes.onEngineChannelsChanged();
         followPulseOutputWidth();
       }
-      apoPublisher.onNumeric(id, dispatchValue);
-      if (isCount) {
-        asioPublisher.setEffectiveChannels(dispatchValue.toInt());
-      } else {
-        asioPublisher.noteChanged();
-      }
       final brc = result['brc'] as int?;
       final bridgeError = result['bridgeError'] as String?;
       final activeId = bridgeManager.activeId;
@@ -2859,8 +2872,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final err = result['msg'] as String?;
     if (rc == Status.ok) {
       paramStrMirror[id] = text;
-      apoPublisher.onString(id, text);
-      asioPublisher.noteChanged();
       final brc = result['brc'] as int?;
       final bridgeError = result['bridgeError'] as String?;
       final activeId = bridgeManager.activeId;
@@ -2904,16 +2915,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   Future<void> handleBypass(Map m) async {
     final value = m['value'] as bool;
     bypass = value;
-    apoPublisher.onBypass(value);
-    asioPublisher.noteChanged();
     final bridgeId = bridgeManager.activeId;
-    if (bridgeId == null) return;
     final bridgeEpoch = bridgeManager.generation;
     final result = await controlRequest({
       'op': 'setBypass',
       'on': value,
       'bridgeId': bridgeId,
     });
+    if (bridgeId == null) return;
     final err = result['bridgeError'];
     final brc = result['brc'] as int?;
     if (err != null) {
@@ -3526,16 +3535,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               if (!asioControlMode) {
                 if (bridgeManager.isActive('asio')) stopAsioBridge();
                 asioControlMode = true;
-                asioPublisher.active = true;
-                asioTelemetry.start(send);
                 dbgLog('asiomode: virtual control mode on');
               }
-              asioPublisher.flushAll();
+              syncControlMirrors();
+              fireControl({
+                'op': 'asioControl',
+                'on': true,
+                'muted': asioMuted,
+              });
             } else {
               if (asioControlMode) {
                 asioControlMode = false;
-                asioPublisher.active = false;
-                asioTelemetry.stop();
+                fireControl({'op': 'asioDeactivate'});
               }
               startAsioBridge(
                 driver: (m['driver'] as String?) ?? '',
@@ -3551,10 +3562,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 离开 ASIO 模式前先解静音再撤发布：驱动不留在
               // mute 态（App 已无控制台可解，r61 验收修复）。
               asioMuted = false;
-              asioPublisher.flushAll();
               asioControlMode = false;
-              asioPublisher.active = false;
-              asioTelemetry.stop();
+              fireControl({'op': 'asioControl', 'on': false});
             }
             stopAsioBridge();
           }
@@ -3562,7 +3571,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         case 'asiorestart':
           // 控制模式下无会话可重启：参数块全量重发即可。
           if (asioControlMode) {
-            asioPublisher.flushAll();
+            syncControlMirrors();
+            fireControl({'op': 'asioFlushAll'});
             break;
           }
           // 驱动/缓冲/声道数变更：热切换（stop → start 新参数）。
@@ -3581,11 +3591,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // W7：输出端点变更 → 参数块 reserved1[0] 递增，驱动泵在块
           // 边界重开汇（读注册表取新端点）。虚拟形态专属；Client 形态
           // 端点由桥 start 参数决定，bump 自动空操作。
-          asioPublisher.bumpEndpointSeq();
+          syncControlMirrors();
+          fireControl({'op': 'asioBumpEndpointSeq'});
           break;
         case 'asioRequestSeq':
           // 虚拟档位请求代号 → reserved1[1]，驱动 init 时捕获。
-          asioPublisher.setRequestSeq((m['requestSeq'] as num).toInt());
+          syncControlMirrors();
+          fireControl({
+            'op': 'asioSetRequestSeq',
+            'requestSeq': (m['requestSeq'] as num).toInt(),
+          });
           break;
         case 'asiodetect':
           detectAsioDrivers();
@@ -3621,11 +3636,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           break;
         case 'apopublish':
           // 进 sysapo / 附加后全量重发参数块（镜像即全量真相）。
-          apoPublisher.flushAll();
-          // Part I Q2：插件发布者同点激活并同步镜像（身份+开关）。
-          apoPluginPublisher.active = true;
-          syncApoPlugins();
-          maybeCollectApoOrphans();
+          apoPluginActive = true;
+          syncControlMirrors();
+          fireControl({'op': 'apopublish'});
           break;
         case 'apotelemetry':
           // sysapo 生效期间读 APO 回传块并合成 viz 事件。
@@ -3633,27 +3646,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // 缺席/空 = 旧全局块。切换目标不重启读者定时器。
           if (m['on'] == true) {
             final target = m['endpointId']?.toString() ?? '';
-            apoPublisher.endpointId = target;
-            apoTelemetry.setTarget(target);
-            apoTelemetry.start(
-              send,
-              transitFileErrorOf: () => apoPublisher.transitFileError,
-              transitFileFailedOf: apoPublisher.hasTransitError,
-            );
-            apoPluginPublisher.active = true;
-            syncApoPlugins();
+            apoEndpointId = target;
+            apoTelemetryOn = true;
+            apoPluginActive = true;
+            syncControlMirrors();
+            fireControl({
+              'op': 'apotelemetry',
+              'on': true,
+              'endpointId': target,
+            });
           } else {
-            apoTelemetry.stop();
-            apoPluginPublisher.active = false;
-            // 离开 sysapo：停止参数块映射重试（幂等；块可能还在，
-            // 但不该为未激活的发布目标持续空转）。
-            apoPublisher.cancelRetry();
+            apoTelemetryOn = false;
+            apoPluginActive = false;
+            fireControl({'op': 'apotelemetry', 'on': false});
           }
           break;
         case 'apotarget':
           // 仅切换 telemetry 跟随端点（读者已在运行）。
-          apoPublisher.endpointId = m['endpointId']?.toString() ?? '';
-          apoTelemetry.setTarget(apoPublisher.endpointId);
+          apoEndpointId = m['endpointId']?.toString() ?? '';
+          fireControl({'op': 'apotarget', 'endpointId': apoEndpointId});
           break;
         case 'chcap':
           // 第四十二轮 S1：状态层告知当前输出路径声道能力
@@ -3673,7 +3684,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // Part I Q3：故障槽点击重试——发布器推进 loadGen，
             // APO worker 据此重载该槽（结果经 telemetry 回传）。
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
-            apoPluginPublisher.forceReload(slot);
+            fireControl({'op': 'apoPluginReload', 'slot': slot});
             break;
           }
         case 'apoHarvestState':
@@ -3897,28 +3908,34 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 // 中转失败 = 本次加载失败（fail-closed，与宿主围栏
                 // 同口径）：沿用插件槽位终态事件并携带明确原因，镜像
                 // 保持空，绝不下发原始路径。
-                if (apoPluginPublisher.active) {
-                    final transit = await apoPluginPublisher
-                        .preparePluginTransit(path);
-                  if (transit.path == null) {
+                if (apoPluginActive) {
+                  final transit = await controlRequest({
+                    'op': 'apoPreparePluginTransit',
+                    'path': path,
+                  });
+                  final transitPath = transit['path'] as String?;
+                  if (transitPath == null) {
                     pluginMirror[slot] = PluginSlotCfg();
                     slotLoadInFlight.remove(slot);
-                      send({
-                        'evt': 'pluginSlotBusy',
-                        'slot': slot,
-                        'busy': true,
-                      });
+                    final failStatus = await controlRequest({
+                      'op': 'pluginSlotGetStatus',
+                      'slot': slot,
+                    });
+                    send({
+                      'evt': 'pluginSlotBusy',
+                      'slot': slot,
+                      'busy': true,
+                    });
                     send({
                       'evt': 'pluginSlotLoaded',
                       'slot': slot,
                       'path': path,
                       'rc': 0,
-                        'status': AuraDspLib.pluginSlotGetStatusJson(
-                          l,
-                          h,
-                          slot,
-                        ),
-                      'errorMessage': transit.errorMessage,
+                      'status': (failStatus['status'] as String?) ?? '',
+                      'errorMessage': transit['errorMessage'] as String? ??
+                          (transit['rc'] == Status.ok
+                              ? null
+                              : (transit['msg'] as String? ?? '插件中转失败')),
                       'stage': 3,
                       'busy': false,
                     });
@@ -3942,16 +3959,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                     send,
                   );
                 if (rc == 1) {
+                  final stRes = await controlRequest({
+                    'op': 'pluginSlotGetStatus',
+                    'slot': slot,
+                  });
                   pluginMirror[slot]
                     ..loaded = true
                     ..path = path
                     ..id = loadId
-                    ..bypass = AuraDspLib.pluginSlotGetBypassWrap(l, h, slot)
-                    ..stage = AuraDspLib.pluginSlotGetInsertStageWrap(
-                      l,
-                      h,
-                      slot,
-                    );
+                    ..bypass = stRes['bypass'] == true
+                    ..stage = (stRes['stage'] as num?)?.toInt() ?? 3;
                 } else if (rc == -1) {
                   // APP1-54 被拒不清镜像（同 syncPluginMirrorToLocal）
                 } else {
@@ -3961,26 +3978,27 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 final pendingBypass = slotPendingBypass.remove(slot);
                 slotLoadInFlight.remove(slot);
                 if (rc == 1 && pendingBypass != null) {
-                  final brc = AuraDspLib.pluginSlotSetBypassWrap(
-                    l,
-                    h,
-                    slot,
-                    pendingBypass,
-                  );
+                  final br = await controlRequest({
+                    'op': 'pluginSlotSetBypass',
+                    'slot': slot,
+                    'bypass': pendingBypass,
+                  });
+                  final brc = (br['rc'] as num?)?.toInt() ?? 0;
                   if (brc == 1) pluginMirror[slot].bypass = pendingBypass;
                   send({
                     'evt': 'pluginSlotBypass',
                     'slot': slot,
                     'bypass': pendingBypass,
                     'rc': brc,
-                    'status': AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
+                    'status': (br['status'] as String?) ?? '',
                   });
                 }
                 // F2：同 pluginLoad——槽位加载后回读 PDC 引擎真值。
                 try {
+                  final pdcRes = await controlRequest({'op': 'pluginGetPdc'});
                   send({
                     'evt': 'pluginPdcSync',
-                    'pdc': AuraDspLib.pluginGetPdcWrap(l, h),
+                    'pdc': pdcRes['pdc'],
                   });
                 } catch (e) {
                   dbgLog('plugin: pdc sync read failed: $e');
@@ -3991,35 +4009,21 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             break;
           }
         case 'setEditorQuarantineList':
-          {
-            // 预设系统数据：把编辑器隔离名单（逗号分隔小写子串）推给引擎，
-            // 引擎据此对命中插件跳过 removed()/release()（防关闭崩溃）。
-            if (lib != null) {
-              final patterns = (m['patterns'] as String?) ?? '';
-              final p = patterns.toNativeUtf8();
-              try {
-                lib.pluginSetEditorQuarantineList(p);
-              } finally {
-                malloc.free(p);
-              }
-            }
-            break;
-          }
+          // 预设系统数据：把编辑器隔离名单（逗号分隔小写子串）推给引擎，
+          // 引擎据此对命中插件跳过 removed()/release()（防关闭崩溃）。
+          fireControl({
+            'op': 'setEditorQuarantineList',
+            'patterns': (m['patterns'] as String?) ?? '',
+          });
+          break;
         case 'setEditorIsolationList':
-          {
-            // PLUG-ISO-1：隔离名单（open∪close 并集）推给引擎，命中
-            // 插件的编辑器改走子宿主隔离会话。
-            if (lib != null) {
-              final patterns = (m['patterns'] as String?) ?? '';
-              final p = patterns.toNativeUtf8();
-              try {
-                lib.pluginSetEditorIsolationList(p);
-              } finally {
-                malloc.free(p);
-              }
-            }
-            break;
-          }
+          // PLUG-ISO-1：隔离名单（open∪close 并集）推给引擎，命中
+          // 插件的编辑器改走子宿主隔离会话。
+          fireControl({
+            'op': 'setEditorIsolationList',
+            'patterns': (m['patterns'] as String?) ?? '',
+          });
+          break;
         case 'pluginSlotUnload':
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
@@ -4458,7 +4462,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     controlWorker = AudioControlWorker(
       enginePath: AuraDspLib.loadedPath ?? '',
       handleAddress: handle.address,
-    );
+    )
+      ..onEvent = (e) {
+        if (e['evt'] == 'pumpState') {
+          applyPumpState(e);
+        } else {
+          send(e);
+        }
+      }
+      ..onStarted = () {
+        if (apoPluginActive || apoTelemetryOn || asioControlMode) {
+          syncControlMirrors();
+        }
+      };
     bridgePluginWorker = BridgePluginWorker();
     // FileGate 资源上限来自 config（此前引擎写死 256MiB / 16M 帧）
     AuraDspLib.setValue(

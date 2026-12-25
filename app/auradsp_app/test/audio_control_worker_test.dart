@@ -148,6 +148,154 @@ void main() {
     }
   });
 
+  test('worker 执行镜像同步/APO/ASIO 控制与编辑器名单 op', () async {
+    if (enginePath == null) {
+      markTestSkipped('engine dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    expect(handle.address, isNot(0));
+    final worker = AudioControlWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+      startTimeout: const Duration(seconds: 5),
+    );
+    try {
+      final sync = await worker.request({
+        'op': 'syncMirrors',
+        'params': {
+          'channels.count': {'isFloat': false, 'value': 2.0},
+          'comp.enable': {'isFloat': false, 'value': 1.0},
+        },
+        'strs': {'eq.curve': '0,0;1,1'},
+        'bypass': false,
+        'asioMuted': false,
+        'apoEndpointId': '',
+        'apoPluginActive': false,
+        'apoTelemetryOn': false,
+        'asioControlActive': false,
+        'plugins': [
+          {
+            'loaded': false,
+            'path': '',
+            'id': '',
+            'bypass': false,
+            'stage': 3,
+            'channels': 255,
+          },
+        ],
+      });
+      expect(sync['rc'], Status.ok);
+
+      final onStr = await worker.request({
+        'op': 'onParamStr',
+        'id': 'eq.curve',
+        'text': '0,0;1,1',
+      });
+      expect(onStr['rc'], Status.ok);
+      final onNum = await worker.request({
+        'op': 'apoOnNumeric',
+        'id': 'channels.count',
+        'value': 2.0,
+      });
+      expect(onNum['rc'], Status.ok);
+
+      final pub = await worker.request({
+        'op': 'apoPublishSlotState',
+        'slot': 0,
+        'bytes': Uint8List.fromList([1, 2, 3]),
+        'auto': false,
+      });
+      expect(pub['rc'], Status.ok);
+      expect(pub['ok'], isFalse);
+
+      final setBase = await worker.request({
+        'op': 'apoSetBaseline',
+        'slot': 0,
+        'bytes': Uint8List.fromList([4, 5, 6]),
+      });
+      expect(setBase['rc'], Status.ok);
+      expect(setBase['ok'], isTrue);
+      final getBase = await worker.request({
+        'op': 'apoGetBaseline',
+        'slot': 0,
+      });
+      expect(getBase['rc'], Status.ok);
+      expect(getBase['bytes'], [4, 5, 6]);
+
+      final pdc = await worker.request({'op': 'pluginGetPdc'});
+      expect(pdc['rc'], Status.ok);
+      expect(pdc['pdc'], isA<bool>());
+      final slotStatus = await worker.request({
+        'op': 'pluginSlotGetStatus',
+        'slot': 0,
+      });
+      expect(slotStatus['rc'], Status.ok);
+      expect(slotStatus['bypass'], isA<bool>());
+      expect(slotStatus['channels'], isA<int>());
+
+      final reload = await worker.request({'op': 'apoPluginReload', 'slot': 0});
+      expect(reload['rc'], Status.ok);
+      final syncPlugins = await worker.request({
+        'op': 'syncApoPlugins',
+        'plugins': const [],
+      });
+      expect(syncPlugins['rc'], Status.ok);
+
+      final asioOff = await worker.request({'op': 'asioControl', 'on': false});
+      expect(asioOff['rc'], Status.ok);
+      final asioDeact = await worker.request({'op': 'asioDeactivate'});
+      expect(asioDeact['rc'], Status.ok);
+      final asioFlush = await worker.request({'op': 'asioFlushAll'});
+      expect(asioFlush['rc'], Status.ok);
+      final asioBump = await worker.request({'op': 'asioBumpEndpointSeq'});
+      expect(asioBump['rc'], Status.ok);
+      final asioReq = await worker.request({
+        'op': 'asioSetRequestSeq',
+        'requestSeq': 7,
+      });
+      expect(asioReq['rc'], Status.ok);
+      final asioCh = await worker.request({
+        'op': 'asioSetEffectiveChannels',
+        'channels': 2,
+      });
+      expect(asioCh['rc'], Status.ok);
+      final asioNote = await worker.request({'op': 'asioNoteChanged'});
+      expect(asioNote['rc'], Status.ok);
+
+      final q = await worker.request({
+        'op': 'setEditorQuarantineList',
+        'patterns': 'foo,bar',
+      });
+      expect(q['rc'], Status.ok);
+      final iso = await worker.request({
+        'op': 'setEditorIsolationList',
+        'patterns': 'baz',
+      });
+      expect(iso['rc'], Status.ok);
+      final unload = await worker.request({'op': 'unloadLocalSlots'});
+      expect(unload['rc'], Status.ok);
+
+      final transitEmpty = await worker.request({
+        'op': 'apoPreparePluginTransit',
+        'path': '',
+      });
+      expect(transitEmpty['rc'], Status.ok);
+      expect(transitEmpty['path'], '');
+      final transitBad = await worker.request({
+        'op': 'apoPreparePluginTransit',
+        'path': r'C:\nonexistent\plugin.vst3',
+      });
+      expect(transitBad['rc'], Status.ok);
+      expect(transitBad['path'], isNull);
+      expect(transitBad['errorMessage'], isA<String>());
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
+
   test('worker 通过真实桥 DLL 走 setParam/setParamStr/setBypass', () async {
     final vaioPath = _findBridgeDll('auravaio_bridge.dll');
     if (enginePath == null || vaioPath == null) {
@@ -321,6 +469,79 @@ void main() {
         value: 3.0,
       );
       expect(restarted['rc'], Status.ok);
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
+
+  test('worker 在 setParam 后发送 pumpState 事件', () async {
+    if (enginePath == null) {
+      markTestSkipped('engine dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    expect(handle.address, isNot(0));
+    final worker = AudioControlWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+      startTimeout: const Duration(seconds: 5),
+    );
+    final events = <Map<String, dynamic>>[];
+    worker.onEvent = events.add;
+    try {
+      final r = await worker.setParam(
+        id: 'channels.mode',
+        isFloat: false,
+        value: 0.0,
+      );
+      expect(r['rc'], Status.ok);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final pump = events.where((e) => e['evt'] == 'pumpState').toList();
+      expect(pump, isNotEmpty);
+      final params = pump.last['params'] as Map;
+      expect(params['channels.mode'], isA<Map>());
+      expect(pump.last['bypass'], isA<bool>());
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
+
+  test('worker 就绪回调在首次启动与重启后触发', () async {
+    if (enginePath == null) {
+      markTestSkipped('engine dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    expect(handle.address, isNot(0));
+    final worker = AudioControlWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+      startTimeout: const Duration(seconds: 5),
+    );
+    var started = 0;
+    worker.onStarted = () => started++;
+    try {
+      final first = await worker.setParam(
+        id: 'gate.maxIrSeconds',
+        isFloat: true,
+        value: 2.0,
+      );
+      expect(first['rc'], Status.ok);
+      expect(started, 1);
+
+      worker.debugKillForTest();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final restarted = await worker.setParam(
+        id: 'gate.maxIrSeconds',
+        isFloat: true,
+        value: 3.0,
+      );
+      expect(restarted['rc'], Status.ok);
+      expect(started, 2);
     } finally {
       await worker.close();
       lib.destroy(handle);
