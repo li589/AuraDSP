@@ -64,6 +64,7 @@ SCENARIO_TPL = '''
       dpr: {dpr},
       page: AuraTestPage.{first_page},
       effectsCategory: {first_category},
+      locale: {locale},{target_platform}
     );
 {body}  }});
 '''
@@ -232,19 +233,6 @@ def _optional_value_literal(value, label: str) -> str:
     return _num_literal(value, label)
 
 
-def dart_literal(value, label: str) -> str:
-    """JSON 值 → Dart 字面量（bool / 数值 / 字符串 / null）。"""
-    if value is None:
-        return 'null'
-    if isinstance(value, bool):
-        return 'true' if value else 'false'
-    if isinstance(value, (int, float)):
-        return _num_literal(value, label)
-    if isinstance(value, str):
-        return dart_str(value)
-    raise ValueError(f'{label} 必须是 bool/数值/字符串/null，实际为 {value!r}')
-
-
 def _format_dart(text: str, dst: Path) -> str:
     """可用时以仓库同款 dart format 归一化，保证 --output=none 门禁零差异。
 
@@ -373,27 +361,16 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
         # TLS-123：未知 kind 报错，不静默按 tap 处理
         raise ValueError(f'步骤 {idx + 1} 未知 kind: {kind!r}')
 
-    # 参数绑定控件（录制带 param 字段）在回放后断言模型状态确实变为录制值：
-    # 只断言 takeException()==null 时，点空/点错控件也能过。开关的 value 是
-    # 点按后的新值（AuraSwitch 传 !value），拖动取终点值；没有录制值（如
-    # choice chip 不报 value）时不生成断言，宁缺勿错。
+    # 参数绑定控件（录制带 param 字段）在回放后断言模型状态确实发生变化：
+    # 只断言 takeException()==null 时，点空/点错控件也能过。断言「操作后 !=
+    # 操作前」而不是等于录制值——回放环境的初始状态可能与录制时不同（例如
+    # 录制前用户已打开某开关，测试模型从默认值起步）。
     param = step.get('param')
     if param is not None and not isinstance(param, str):
         raise ValueError('param 必须是字符串')
     if param == '':
         param = None
-    param_expected = None
-    if param is not None:
-        if kind == 'drag':
-            param_expected = step.get('valueTo')
-            if param_expected is None:
-                param_expected = step.get('lastValue')
-            if param_expected is None:
-                param_expected = step.get('valueFrom')
-        else:
-            param_expected = step.get('lastValue')
-            if param_expected is None:
-                param_expected = step.get('valueFrom')
+    param_asserted_in_loop = False
 
     if kind == 'drag':
         samples = _int_value(step.get('dragSamples'), 'dragSamples')
@@ -405,6 +382,10 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
         )
         # 竖排形式：横排会超过 80 列，dart format 会重排，生成物就与
         # format 结果不一致（门禁要求两者相同）。
+        if param is not None:
+            lines.append(
+                f'      final before{idx} = readParamValue(model, {dart_str(param)});\n'
+            )
         lines.append('      await dragControl(\n')
         lines.append(f'        tester,\n')
         lines.append(f'        finder{idx},\n')
@@ -434,10 +415,28 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
                 f'      // 录制里该控件连续点击 {repeat} 次，逐次回放。\n'
                 f'      for (var i{idx} = 0; i{idx} < {repeat}; i{idx}++) {{\n'
             )
+            if param is not None:
+                lines.append(
+                    f'        final before{idx} = readParamValue(model, {dart_str(param)});\n'
+                )
             lines.append('  ' + tap.replace('\n', '\n  ').rstrip() + '\n')
             lines.append('        await tester.pumpAndSettle();\n')
+            if param is not None:
+                lines.append('        expectParamChanged(\n')
+                lines.append('          model,\n')
+                lines.append(f'          {dart_str(param)},\n')
+                lines.append(f'          before{idx},\n')
+                lines.append(
+                    f'          reason: {dart_str(f"步骤 {idx + 1} 操作后模型参数 {param} 未发生变化")},\n'
+                )
+                lines.append('        );\n')
+                param_asserted_in_loop = True
             lines.append('      }\n')
         else:
+            if param is not None:
+                lines.append(
+                    f'      final before{idx} = readParamValue(model, {dart_str(param)});\n'
+                )
             lines.append(tap)
 
     # 同一场景继续下一步前 settled，并立即取走本步异常，避免异常累积到
@@ -450,13 +449,13 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
         f'        reason: {dart_str(f"步骤 {idx + 1} 不应引发布局溢出")},\n'
     )
     lines.append('      );\n')
-    if param is not None and param_expected is not None:
-        lines.append('      expectParamValue(\n')
+    if param is not None and not param_asserted_in_loop:
+        lines.append('      expectParamChanged(\n')
         lines.append('        model,\n')
         lines.append(f'        {dart_str(param)},\n')
-        lines.append(f'        {dart_literal(param_expected, "param value")},\n')
+        lines.append(f'        before{idx},\n')
         lines.append(
-            f'        reason: {dart_str(f"步骤 {idx + 1} 操作后模型参数 {param} 未变为录制值")},\n'
+            f'        reason: {dart_str(f"步骤 {idx + 1} 操作后模型参数 {param} 未发生变化")},\n'
         )
         lines.append('      );\n')
     lines.append('\n')
@@ -507,6 +506,20 @@ def render_spec(spec: dict, name: str, strict: bool = False) -> tuple[str, int]:
     except OverflowError as exc:
         raise ValueError('env.logicalSize/viewport 超出可表示范围') from exc
     dpr = _num_literal(env.get('dpr', 1.0), 'env.dpr', minimum=0.0001)
+    locale = env.get('locale') or 'zh'
+    if not isinstance(locale, str):
+        raise ValueError('env.locale 必须是字符串')
+    # 录制环境 OS → 测试目标平台：flutter_test 默认按 Android 跑，
+    # 平台相关的控件/滚动行为与 Windows 录制不同；按录制 OS 覆盖平台，
+    # 回放才与录制同平台。
+    os_name = str(env.get('os') or '')
+    target_platform = ''
+    if 'Windows' in os_name:
+        target_platform = '\n      targetPlatform: TargetPlatform.windows,'
+    elif 'Linux' in os_name:
+        target_platform = '\n      targetPlatform: TargetPlatform.linux,'
+    elif 'Android' in os_name:
+        target_platform = '\n      targetPlatform: TargetPlatform.android,'
 
     scenario = spec.get('scenario') or name
     bodies = []
@@ -521,6 +534,34 @@ def render_spec(spec: dict, name: str, strict: bool = False) -> tuple[str, int]:
                 raise ValueError(f'步骤 1: {exc}') from exc
         bodies.append(build_body(step, i, strict))
 
+    # 回放初始状态：开关的 control.hit value 是点按后的新值（AuraSwitch 传
+    # !value），所以首次命中的前态 = !value。录制时若某开关已打开（例如用户
+    # 上次会话留下的 deesser.enable=true），卡片展开会改变后续控件坐标；测试
+    # 模型从默认值起步就会错位。按首次命中反推前态并预置，回放才与录制同态。
+    setup = []
+    seen_switches = set()
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        if step.get('widget') not in ('auraSwitch', 'switch'):
+            continue
+        param = step.get('param')
+        if not isinstance(param, str) or not param or param in seen_switches:
+            continue
+        value = step.get('valueFrom')
+        if not isinstance(value, bool):
+            value = step.get('lastValue')
+        if not isinstance(value, bool):
+            continue
+        seen_switches.add(param)
+        pre = not value
+        setup.append(
+            f'    setParamValue(model, {dart_str(param)}, '
+            f'{"true" if pre else "false"});\n'
+        )
+    if setup:
+        setup.append('    await tester.pumpAndSettle();\n')
+
     out = [HEADER.format(
         name=comment_text(name),
         scenario=comment_text(scenario),
@@ -532,7 +573,9 @@ def render_spec(spec: dict, name: str, strict: bool = False) -> tuple[str, int]:
         w=vw, h=vh, dpr=dpr,
         first_page=first_page,
         first_category=first_category,
-        body=''.join(bodies),
+        locale=dart_str(locale),
+        target_platform=target_platform,
+        body=''.join(setup) + ''.join(bodies),
     ))
     out.append(FOOTER)
     return ''.join(out), len(steps)

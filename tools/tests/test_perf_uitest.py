@@ -225,9 +225,29 @@ class GenTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.m._build_body(self.step(widget="rawSlider"), 0, False)
 
+    def test_locale_from_env_passed_to_pump(self):
+        spec = {
+            "scenario": "scene", "session": "s", "collectedAt": "now",
+            "env": {"dpr": 1.0, "logicalSize": {"w": 1280, "h": 860},
+                    "locale": "en"},
+            "steps": [self.step()],
+        }
+        rendered, _ = self.m.render_spec(spec, "loc")
+        self.assertIn("locale: 'en'", rendered)
+
+    def test_target_platform_from_env_os(self):
+        spec = {
+            "scenario": "scene", "session": "s", "collectedAt": "now",
+            "env": {"dpr": 1.0, "logicalSize": {"w": 1280, "h": 860},
+                    "os": "Windows 10 Pro"},
+            "steps": [self.step()],
+        }
+        rendered, _ = self.m.render_spec(spec, "win")
+        self.assertIn("targetPlatform: TargetPlatform.windows", rendered)
+
 
 class ParamStateAssertionTest(unittest.TestCase):
-    """M-12：录制带 param 的控件在回放后必须断言模型状态变为录制值。"""
+    """M-12：录制带 param 的控件在回放后必须断言模型状态确实发生变化。"""
 
     @classmethod
     def setUpClass(cls):
@@ -258,37 +278,74 @@ class ParamStateAssertionTest(unittest.TestCase):
         steps = self.collect.build_steps([empty], self.stats())
         self.assertNotIn("param", steps[0])
 
-    def test_gen_emits_expect_param_value_for_tap(self):
+    def test_gen_emits_expect_param_changed_for_tap(self):
         body = self.gen._build_body(
             self.step(param="gate.enable", valueFrom=True, lastValue=True),
             0, False)
-        self.assertIn("expectParamValue(", body)
+        self.assertIn("final before0 = readParamValue(model, 'gate.enable');", body)
+        self.assertIn("expectParamChanged(", body)
         self.assertIn("'gate.enable'", body)
-        self.assertIn("true", body)
-        self.assertIn("步骤 1 操作后模型参数 gate.enable 未变为录制值", body)
+        self.assertIn("before0", body)
+        self.assertIn("步骤 1 操作后模型参数 gate.enable 未发生变化", body)
 
-    def test_gen_emits_expect_param_value_for_drag_endpoint(self):
+    def test_gen_emits_expect_param_changed_for_drag(self):
         body = self.gen._build_body(
             self.step(id="param.gate.threshold", widget="slider", kind="drag",
                       param="gate.threshold", valueFrom=-60.0, valueTo=-30.0,
                       lastValue=-30.0, dragSamples=3),
             0, False)
-        self.assertIn("expectParamValue(", body)
+        self.assertIn("final before0 = readParamValue(model, 'gate.threshold');",
+                      body)
+        self.assertIn("expectParamChanged(", body)
         self.assertIn("'gate.threshold'", body)
-        self.assertIn("-30.0", body)
+        self.assertIn("before0", body)
 
-    def test_gen_skips_state_assertion_without_param_or_value(self):
-        no_param = self.gen._build_body(
-            self.step(valueFrom=True, lastValue=True), 0, False)
-        self.assertNotIn("expectParamValue(", no_param)
-        no_value = self.gen._build_body(
+    def test_gen_emits_change_assertion_without_recorded_value(self):
+        body = self.gen._build_body(
             self.step(param="gate.enable", valueFrom=None, lastValue=None),
             0, False)
-        self.assertNotIn("expectParamValue(", no_value)
+        self.assertIn("expectParamChanged(", body)
+
+    def test_gen_skips_state_assertion_without_param(self):
+        no_param = self.gen._build_body(
+            self.step(valueFrom=True, lastValue=True), 0, False)
+        self.assertNotIn("expectParamChanged(", no_param)
+        self.assertNotIn("readParamValue", no_param)
+
+    def test_gen_repeat_asserts_each_tap(self):
+        body = self.gen._build_body(
+            self.step(param="gate.enable", repeat=3), 0, False)
+        self.assertIn("i0 < 3", body)
+        self.assertIn("final before0 = readParamValue(model, 'gate.enable');", body)
+        self.assertEqual(body.count("expectParamChanged("), 1)
+        self.assertLess(body.index("final before0"),
+                        body.index("expectParamChanged("))
 
     def test_gen_rejects_non_string_param(self):
         with self.assertRaises(ValueError):
             self.gen._build_body(self.step(param=123), 0, False)
+
+    def test_gen_pre_sets_switch_initial_state_from_first_hit(self):
+        spec = {
+            "scenario": "scene", "session": "s", "collectedAt": "now",
+            "env": {"dpr": 1.0, "logicalSize": {"w": 1280, "h": 860}},
+            "steps": [
+                self.step(id="param.deesser.enable", param="deesser.enable",
+                          valueFrom=False, lastValue=False),
+                self.step(id="param.deesser.enable", param="deesser.enable",
+                          valueFrom=True, lastValue=True),
+                self.step(id="param.gate.enable", param="gate.enable",
+                          valueFrom=True, lastValue=True),
+            ],
+        }
+        rendered, _ = self.gen.render_spec(spec, "init")
+        self.assertIn("setParamValue(model, 'deesser.enable', true);", rendered)
+        self.assertIn("setParamValue(model, 'gate.enable', false);", rendered)
+        self.assertEqual(
+            rendered.count("setParamValue(model, 'deesser.enable'"), 1)
+        self.assertLess(
+            rendered.index("setParamValue(model, 'deesser.enable'"),
+            rendered.index("await ensureAuraTestPage("))
 
 
 if __name__ == "__main__":

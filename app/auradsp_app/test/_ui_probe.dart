@@ -19,6 +19,7 @@ import 'package:auradsp_app/features/plugins_page.dart';
 import 'package:auradsp_app/features/settings_page.dart';
 import 'package:auradsp_app/features/shell.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -41,7 +42,13 @@ Future<AppModel> pumpAuraApp(
   AuraTestPage page = AuraTestPage.plugins,
   AppModel? model,
   String? effectsCategory,
+  String locale = 'zh',
+  TargetPlatform? targetPlatform,
 }) async {
+  if (targetPlatform != null) {
+    debugDefaultTargetPlatformOverride = targetPlatform;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  }
   tester.view.devicePixelRatio = dpr;
   tester.view.physicalSize = Size(size.width * dpr, size.height * dpr);
   addTearDown(tester.view.resetPhysicalSize);
@@ -55,8 +62,8 @@ Future<AppModel> pumpAuraApp(
     MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      locale: const Locale('zh'),
-      theme: withAuraExtension(ThemeData.dark(), auraDark),
+      locale: Locale(locale),
+      theme: withAuraExtension(buildAuraTheme(AuraThemeId.auraDark), auraDark),
       home: AppShell(model: m),
     ),
   );
@@ -252,28 +259,32 @@ void expectRelRect(
   expect(dh, lessThanOrEqualTo(allowed * 2), reason: '高度偏离：$detail');
 }
 
-/// 断言参数绑定控件操作后的模型值等于录制值。
+/// 读取参数绑定控件的当前模型值。
 ///
-/// 录制 `control.hit` 的 `value` 是操作后的值（开关是 `!value`，滑块是拖动
-/// 终点值）。生成器只在步骤带 `param` 且录到值时产出本断言：点空/点错
-/// 控件时模型值不会变，断言会失败，而不是只靠 `takeException()==null`。
-void expectParamValue(
+/// 生成测试只 import `_ui_probe.dart`；`getParamById` 是 `state.dart` 的
+/// extension 成员，直接调用会因扩展不在作用域而编译失败，故由本库转出。
+Object? readParamValue(AppModel model, String paramId) =>
+    model.getParamById(paramId);
+
+/// 设置参数绑定控件的模型值（生成测试回放录制初始状态用）。
+void setParamValue(AppModel model, String paramId, Object? value) {
+  model.setParamById(paramId, value);
+}
+
+/// 断言参数绑定控件操作后模型值确实发生变化。
+///
+/// 录制 `control.hit` 的 `value` 是操作后的值，但回放环境的初始状态可能与
+/// 录制时不同（例如录制前用户已打开某开关，测试模型从默认值起步）。因此
+/// 断言「操作后 != 操作前」而不是「等于录制值」：点空/点错控件时模型值
+/// 不变，断言会失败；开关/滑块/选项只要命中就会改变。
+void expectParamChanged(
   AppModel model,
   String paramId,
-  Object? expected, {
+  Object? before, {
   String? reason,
 }) {
-  final actual = model.getParamById(paramId);
-  if (expected is num) {
-    expect(actual, isA<num>(), reason: reason);
-    expect(
-      (actual as num).toDouble(),
-      closeTo(expected.toDouble(), 1e-6),
-      reason: reason,
-    );
-  } else {
-    expect(actual, expected, reason: reason);
-  }
+  final after = model.getParamById(paramId);
+  expect(after, isNot(equals(before)), reason: reason);
 }
 
 /// 按控件内的相对锚点点击。

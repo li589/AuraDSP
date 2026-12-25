@@ -300,3 +300,24 @@
   仅为 F-12 `Input Gate` → `Input Stage`（`ce593d7f`）；`--update-goldens` 再生后
   enforce 6/6 PASS，其余四张逐字节未变。CI J6/J6b 已设
   `AURA_GOLDEN_ENFORCE=1`；首次 CI 运行验证 runner 像素一致性。
+
+### 6.7 2026-12-25 补记（A3 M-12 重录闭合 / G2 启动器修复）
+
+- **M-12 已闭合**：owner 选择重录，debug 会话 `2026-12-25T13:18:57.539728`
+  （17 步，locale `en`，Windows）替换 `test/ui/uispec/my_scenario.json` 并重生成
+  `my_scenario_test.dart`。生成器改为「操作前后模型值必须变化」断言
+  （`readParamValue` / `setParamValue` / `expectParamChanged`），开关首次命中
+  反推前态预置，`repeat > 1` 循环内逐次断言；`ui_trace_collect.py` 保留 `param`。
+- **回放同态根因**：`pumpAuraApp` 原用 `ThemeData.dark()`（滑块高 48px），应用
+  实际用 `buildAuraTheme(AuraThemeId.auraDark)`（滑块高 44px）；deesser 卡 3 个
+  滑块共差 12px，把 gate 开关中心推到视口外导致点按落空。改用应用主题后
+  gate top 832.0（录制 830.6），17 步全过；另按 `env.os` 生成 `targetPlatform`、
+  按 `env.locale` 生成 `locale`。
+- **验证**：`my_scenario_test.dart` 1/1 PASS；`test_perf_uitest.py` 23 项 OK；
+  `smoke_ui_trace_contract.py` PASS；`flutter analyze --no-pub` 0 issue；
+  `_ui_probe_self_test` / `ui_trace_single_channel_test` / `ui_trace_s2_test` /
+  `debug_trace_test` / `debug_trace_geometry_test` 52 项 PASS；门禁全套 PASS。
+  `run_dart_tests.py` 的 `QUARANTINED` 已移除 `my_scenario_test.dart`。
+- **G2 仍未闭合**：`tools/probes/debug/run_debug.ps1` 默认 `$Exe` 路径少一层
+  （`..\..\app\...` → `..\..\..\app\...`）已修；owner 需用修复后的脚本重跑
+  baseline/stress 两轮，读取 `%TEMP%\auradsp_g2_*.json` 按 3A 口径核对并回填。

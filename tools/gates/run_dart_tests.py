@@ -126,15 +126,6 @@ QUARANTINED = {
     # （uitest 跨平台基线课题），在此之前全平台隔离。
     "test/generated/recorded_2026_12_07_test.dart":
         ("2027-01-22", "RV22-TLS-12 跟踪：uitest 跨平台基线重录课题"),
-    # 录制陈旧（2026-12-19 基线门禁定罪登记）：本场景录于 2026-12-16，
-    # 其后前置卡重排（deesser 插到 gate 之前），步骤 2 `param.gate.enable`
-    # 纵向下移 164px（期望中心 y=451.6 / 实测 615.6，容差 27.2px）。
-    # 录制坐标是当时的真值，生成器只能原样转写，重生无法改变坐标——
-    # 红因是录制过期而非产品回归（步骤语义、控件与顺序均未变）。
-    # 恢复路径：owner 在 debug 模式重录同一会话（ui-collect → ui-gen），
-    # 重录通过后从本集合移除；禁止手改 spec 坐标「修绿」。
-    "test/generated/my_scenario_test.dart":
-        ("2027-01-22", "RV22-TLS-12 跟踪：owner 重录 my_scenario 会话"),
 }
 
 

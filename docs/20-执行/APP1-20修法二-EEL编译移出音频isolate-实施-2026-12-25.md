@@ -321,6 +321,12 @@
   - `RESULT: PASS`。
 - **真机 10 s 重脚本连续拖动 WASAPI 测量仍未执行**（需 owner 机器）；真机
   `wasapi.latest` 相对基线数据待补。本机压测不等同真机 WASAPI。
+- **2026-12-25 补记**：`tools/probes/debug/run_debug.ps1` 默认 `$Exe` 路径少一层
+  （`..\..\app\...` → `..\..\..\app\...`），按默认参数启动会找不到 exe；已修复。
+  owner 需用修复后的脚本重跑 baseline（light 脚本拖 slider1 10 s）与 stress
+  （先 light 编译应用，再导入 heavy 点 Compile 后立刻连续拖 slider1 10 s）两轮，
+  读取 `%TEMP%\auradsp_g2_baseline.json` / `auradsp_g2_stress.json` 按 3A 口径
+  核对并回填；当前 `%TEMP%` 下仍无 `auradsp_g2_*.json` 产物。
 
 ### 7.4 测试与门禁
 
