@@ -232,7 +232,7 @@ bool verifyTrustedPluginLoadIdentity(String path, Map trusted) {
     }
     if (stat.mode != (trusted['mode'] as num?)?.toInt()) return false;
     return true;
-  } catch (_) {
+  } catch (e) {
     return false;
   }
 }
@@ -297,7 +297,9 @@ Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
         } finally {
           try {
             if (tmp.existsSync()) tmp.deleteSync();
-          } catch (_) {}
+          } catch (e) {
+            // swallow: 临时文件清理失败不改变本次结果
+          }
         }
       case 'apoSnapshot':
         final tmp = _uniqueApoTempFile('baseline', slot);
@@ -310,7 +312,9 @@ Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
         } finally {
           try {
             if (tmp.existsSync()) tmp.deleteSync();
-          } catch (_) {}
+          } catch (e) {
+            // swallow: 临时文件清理失败不改变本次结果
+          }
         }
       case 'apoRestore':
         final tmp = _uniqueApoTempFile('restore', slot);
@@ -321,7 +325,9 @@ Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
         } finally {
           try {
             if (tmp.existsSync()) tmp.deleteSync();
-          } catch (_) {}
+          } catch (e) {
+            // swallow: 临时文件清理失败不改变本次结果
+          }
         }
     }
     return {'err': 'unknown-op'};

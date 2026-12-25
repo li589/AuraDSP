@@ -31,6 +31,7 @@ LOADER = "core/desktop/windows-drivers/04_asio_driver/AuraAsioEngineLoader.h"
 BRIDGE = "core/desktop/windows-drivers/bridge/asio_bridge/AsioBridge.cpp"
 DART_ASIO = "app/auradsp_app/lib/engine/audio_isolate_asio.dart"
 DART_ISO = "app/auradsp_app/lib/engine/audio_isolate.dart"
+DART_CONTROL = "app/auradsp_app/lib/engine/isolate/audio_control_worker.dart"
 DART_EVENTS = "app/auradsp_app/lib/core/state/state_events.dart"
 
 fails = []
@@ -88,6 +89,7 @@ loader = read(LOADER)
 bridge = read(BRIDGE)
 dart_asio = read(DART_ASIO)
 dart_iso = read(DART_ISO)
+dart_control = read(DART_CONTROL)
 # B3 把 ASIO 令牌重放迁到 state_audio_pipeline part：按 state.dart 的
 # part 指令合并读取（review-83caf966 finding-6），不要求留在旧文件。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -265,7 +267,8 @@ check("isolate routes endpoint seq command",
       "case 'asioendpointseq'" in dart_iso)
 check("isolate routes channel request token command",
       "case 'asioRequestSeq'" in dart_iso and
-      "asioPublisher.setRequestSeq" in dart_iso)
+      "'op': 'asioSetRequestSeq'" in dart_iso and
+      "asioPublisher.setRequestSeq" in dart_control)
 check("AppModel exposes pending-token replay for a fresh isolate",
       "void _replayAsioVirtualChannelRequest()" in dart_modes and
       "_pendingAsioVirtualRequestCh" in dart_modes)
@@ -299,7 +302,8 @@ virtual_branch = dart_iso[i_virtual:i_else] if 0 <= i_virtual < i_else else ""
 check("virtual branch found", bool(virtual_branch))
 check("virtual branch enters control mode",
       "asioControlMode = true" in virtual_branch and
-      "asioTelemetry.start(send)" in virtual_branch)
+      "'op': 'asioControl'" in virtual_branch and
+      "asioTelemetry.start(sendEvent)" in dart_control)
 check("virtual branch never starts bridge session",
       "startAsioBridge" not in virtual_branch)
 check("virtual branch stops residual client session",
@@ -307,7 +311,8 @@ check("virtual branch stops residual client session",
 check("pump idles local chain in control mode",
       "if (asioControlMode)" in dart_iso)
 check("asiorestart degenerates to re-flush",
-      "if (asioControlMode) {\n            asioPublisher.flushAll();" in dart_iso)
+      "if (asioControlMode) {\n            syncControlMirrors();\n            fireControl({'op': 'asioFlushAll'});" in dart_iso and
+      "op == 'asioFlushAll'" in dart_control)
 
 print("RESULT:", "FAIL " + ",".join(fails) if fails else "PASS")
 sys.exit(1 if fails else 0)
