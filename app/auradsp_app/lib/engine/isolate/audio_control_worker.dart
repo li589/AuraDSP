@@ -559,7 +559,11 @@ void _audioControlWorkerMain(List<Object?> args) {
         }
         int? arbmagNodes;
         int? arbmagReady;
-        if (rc == Status.ok && id == 'arbmag.string') {
+        final bridgeApplied = bridgeId != null &&
+            bridgeId.isNotEmpty &&
+            brc != null &&
+            bridgeSetParamStrOk(bridgeId, brc);
+        if ((rc == Status.ok || bridgeApplied) && id == 'arbmag.string') {
           if (bridgeId != null && bridgeId.isNotEmpty) {
             try {
               final bridge = loadBridge(bridgeId);

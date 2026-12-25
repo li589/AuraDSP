@@ -373,7 +373,9 @@ static LiveProg *LiveProgPickSlot(JamesDSPLib *jdsp)
  * 旧调用方（LiveProgStringParser / 探针 / legacy jamesdsp.c）仍走
  * LiveProgCompileAndSwap：快照环境与活动滑块后立即编译并换入。
  * 引擎 API 路径在 ctrl_mutex 外调 LiveProgCompilePrepare，再在 ctrl_mutex
- * 内调 LiveProgInstall，避免编译期间阻塞其它控制调用。 */
+ * 内调 LiveProgInstall，避免编译期间阻塞其它控制调用。
+ * L14（owner 2026-12-25 裁定 A）：引擎 API 立体声路径的滑块初值取宿主
+ * h->p.lp_param 镜像，不读活动 VM 寄存器；脚本自改 slider 不跨重编译保留。 */
 static void LiveProgSnapshotActiveSliders(JamesDSPLib *jdsp, float *out)
 {
 	for (int i = 0; i < 64; ++i)

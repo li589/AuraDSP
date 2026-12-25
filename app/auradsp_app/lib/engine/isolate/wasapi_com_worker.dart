@@ -222,7 +222,7 @@ class WasapiComWorker {
       try {
         isolate.kill(priority: Isolate.immediate);
       } catch (e) {
-        // swallow
+        // swallow: isolate 已终止，kill 失败不改变收尾结果
       }
       return;
     }
@@ -230,7 +230,7 @@ class WasapiComWorker {
       try {
         isolate.kill(priority: Isolate.immediate);
       } catch (e) {
-        // swallow
+        // swallow: isolate 已终止，kill 失败不改变收尾结果
       }
       drain.close();
       _drains.remove(gen);
@@ -299,7 +299,7 @@ class WasapiComWorker {
       try {
         isolate.kill(priority: Isolate.immediate);
       } catch (e) {
-        // swallow
+        // swallow: isolate 已终止，kill 失败不改变收尾结果
       }
       return;
     }
@@ -311,7 +311,7 @@ class WasapiComWorker {
       try {
         isolate.kill(priority: Isolate.immediate);
       } catch (e) {
-        // swallow
+        // swallow: isolate 已终止，kill 失败不改变收尾结果
       }
       drain.close();
       _drains.remove(gen);

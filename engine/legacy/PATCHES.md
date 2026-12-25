@@ -2570,14 +2570,17 @@ G2 仍在本册登记编号。行为逐值不变（求和顺序与系数同式�
 **位置**：`jdsp/Effects/dynamic.c` — `CompressorApplyParamTail`、
 `CompressorApplyCurve`。
 
-**根因**：上游 `tfresolution==3` 分支重复 `granularity==3`（0.99 与 1.0），
-2 档无缩放、4 档靠 else 兜底；`tfresolution<3` 的 avgBW 表与 rate 缩放表
-各自手写，档位覆盖不一致。
+**根因**：基线 `tfresolution>=3` 的 rate 缩放分支只写了 `granularity`
+0/1/3/4，2 档没有分支（落到 1.0）；`tfresolution<3` 的 avgBW 表与 rate
+缩放表各自手写，档位覆盖不一致。
 
 **修复**：两处映射合并为单表 `kCompGranularityMap[5]`（avgBW / rateScale）：
 0→1.65/0.90、1→1.45/0.95、2→1.20/0.99、3→1.15/1.00、4→1.08/1.00；
-索引经 `CompressorGranularityIndex` 钳到 0..4。2 档补回 0.99，3/4 档保持
-1.00；avgBW 数值不变。
+索引经 `CompressorGranularityIndex` 钳到 0..4。avgBW 0..4 数值不变。
+
+**行为变更**：合法 0..4 档中仅 `tfresolution>=3` 且 `granularity==2` 的
+rateScale 由 1.00 改为 0.99（alpha 约 -1%）；3/4 档保持 1.00。owner
+2026-12-25 裁定 A：接受该变更并修正注释/文档（不回退 2 档 1.0）。
 
 **测试**：`dsp_boundary_test compressor` 新增 `test_compressor_granularity_map`
 （tfresolution=3 下 0..4 档 alpha 相对 3 档为 0.90/0.95/0.99/1.00/1.00）。
@@ -2607,6 +2610,11 @@ G2 仍在本册登记编号。行为逐值不变（求和顺序与系数同式�
 - 多声道：`mc_compile_into` 改为接收快照的采样率/声道数与滑块初值；
   新增 `mc_liveprog_prepare` / `mc_liveprog_install`，`mc_liveprog_load`
   保留为「快照 + prepare + install」兼容包装。
+- L14（owner 2026-12-25 裁定 A）：立体声引擎 API 路径 `set_liveprog_code`
+  的滑块初值取宿主镜像 `h->p.lp_param`（最近一次 `liveprog.paramN` 写入值，
+  默认 0），不读取活动 VM 寄存器；脚本在 `@init`/`@slider` 内自改的 slider
+  值不跨重编译保留，重编译后由宿主镜像值覆盖。`LiveProgStringParser`
+  兼容包装仍快照活动 VM 滑块。
 - 引擎侧 `auradsp_set_param` 对 `liveprog.code` / `liveprogmc.code` 走
   `lp_compile_mutex -> ctrl_mutex` 锁序，编译在 `ctrl_mutex` 外进行；
   `liveprog.unload` / `liveprogmc.unload` 同锁序串行化；`auradsp_destroy`

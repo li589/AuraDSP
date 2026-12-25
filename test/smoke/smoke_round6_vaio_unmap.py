@@ -59,8 +59,9 @@ check("vaio_start 在同一句柄上缓存驱动版本",
       and "g_vaio.drvVerMajor" in start_seg)
 
 # 3. 桥：stop join 超时在解映射之前中止
-stop_at = BRG.find("int vaio_stop()")
-stop_seg = BRG[stop_at:stop_at + 2600]
+stop_at = BRG.find("int vaio_stop() {")
+status_at = BRG.find("int vaio_status(", stop_at)
+stop_seg = BRG[stop_at:status_at] if 0 <= stop_at < status_at else ""
 tmo_at = stop_seg.find("WAIT_TIMEOUT")
 unmap_at = stop_seg.find("UnmapAndCloseRing()")
 check("vaio_stop 检 join 超时且在解映射前返回",

@@ -1348,6 +1348,10 @@ static auradsp_status set_liveprog_code(auradsp_handle h, const void* value, uin
         fs = h->jdsp.fs;
         devFs = (h->jdsp.trueSampleRate > 0.0f) ? h->jdsp.trueSampleRate : fs;
         numCh = (h->jdsp.numChannels > 0) ? h->jdsp.numChannels : 2;
+        /* L14（owner 2026-12-25 裁定 A）：立体声重编译的滑块初值取宿主
+         * 镜像 h->p.lp_param（最近一次 liveprog.paramN 写入值，默认 0），
+         * 不读取活动 VM 寄存器；脚本在 @init/@slider 内自改的 slider 值
+         * 不跨重编译保留，重编译后由宿主镜像值覆盖。 */
         for (int i = 0; i < 64; ++i)
             sliders[i] = h->p.lp_param[i].load(std::memory_order_relaxed);
     }
