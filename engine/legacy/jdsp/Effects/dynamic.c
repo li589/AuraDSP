@@ -2301,8 +2301,9 @@ static void CompressorApplyTimeFacs(FFTCompander *cm, float fs)
 }
 
 /* [PATCHED-AuraDSP P-126] granularity 0..4 统一映射表（RV22-ENG B-12）：
- * 上游 tfresolution=3 分支重复 ==3 导致 2 档无缩放；两处映射合并为
- * 单表，2 档补 0.99，3/4 档 1.0。 */
+ * 基线 tfresolution>=3 的 rate 缩放缺少 granularity==2 分支（落到 1.0），
+ * 且两处映射各自手写；统一为单表后 2 档 rateScale 由 1.00 改为 0.99
+ * （owner 2026-12-25 裁定 A 接受），avgBW 0..4 不变，越界索引钳到 0..4。 */
 typedef struct
 {
 	double avgBW;

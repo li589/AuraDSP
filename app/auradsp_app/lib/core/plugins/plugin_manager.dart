@@ -423,6 +423,8 @@ class PluginManager extends ChangeNotifier {
   /// RV22-APP-13：返回解析后的文件身份，供加载前 [verifyTrustedPluginSource]
   /// 重新解析并比较，缩小检查通过后 symlink 被换目标的 TOCTOU 窗口；
   /// 会话恢复还会把 resolvedPath + 身份传给音频 isolate 再复核（M10）。
+  /// owner 2026-12-25 裁定 A：接受当前“verify + isolate 复核”的缩小窗口
+  /// 方案；native 加载器在复核后仍跟随重解析点的残余窗口登记待定。
   Future<PluginSourceIdentity?> resolveTrustedPluginSource(String path) async =>
       _resolveTrustedPluginSourceSync(path);
 
