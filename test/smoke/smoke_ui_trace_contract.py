@@ -435,13 +435,19 @@ def main():
           "controlHit(" not in cards and "registerControl(" not in cards and
           "KeyedSubtree(" not in cards and "uiControl(" not in cards,
           "参数控件自己写上报会与基础控件自报并存；回退成两套须先改这条")
+    # L6/L7（2026-12-25 复审）：已选中的 choice chip 与 displayValue 覆盖的
+    # ParamSwitch 不声明 traceParam（点击不改变模型值/显示值≠模型值），
+    # 未选中/无覆盖时仍由基础控件自报；key 仍直接挂在基础控件上。
     check("参数开关 / 选项组 / 自动增益行的 key 直接挂在基础控件上",
           re.search(r"AuraSwitch\(\s*key: ValueKey\('param\.\$\{param\.id\}'\),"
-                    r"\s*traceSection: param\.section,\s*traceParam: param\.id,", cards)
+                    r"\s*traceSection: param\.section,"
+                    r"\s*traceParam: displayValue == null \? param\.id : null,", cards)
           and re.search(r"AuraChoiceChip\(\s*key: ValueKey\('\$\{param\.id\}#\$idx'\),"
-                        r"\s*traceSection: param\.section,\s*traceParam: param\.id,", cards)
+                        r"\s*traceSection: param\.section,"
+                        r"\s*traceParam: cur == idx \? null : param\.id,", cards)
           and re.search(r"AuraChoiceChip\(\s*key: ValueKey\('\$\{param\.id\}#\$i'\),"
-                        r"\s*traceSection: param\.section,\s*traceParam: param\.id,", cards)
+                        r"\s*traceSection: param\.section,"
+                        r"\s*traceParam: cur == i \? null : param\.id,", cards)
           and re.search(r"AuraSwitch\(\s*key: ValueKey\(traceId\),"
                         r"\s*traceSection: traceSection \?\? 'effects',"
                         r"\s*traceParam: traceParam,", cards),

@@ -1122,6 +1122,7 @@ extension StateCore on AppModel {
           'engine connect failed after '
           '${EngineConnectRetry.retryDelays.length} retries: $reason';
       setConn(EngineConn.fatal);
+      _cleanupIsolateHandles(invalidateSpawn: true);
       _notifyUi();
       dbgLog('isolate connect failed permanently: $reason');
       return;
@@ -1141,13 +1142,44 @@ extension StateCore on AppModel {
     });
   }
 
+  void _cleanupIsolateHandles({bool invalidateSpawn = false}) {
+    final iso = _iso;
+    final from = _fromIso;
+    _iso = null;
+    _toIso = null;
+    _fromIso = null;
+    _spawnSettled = null;
+    if (invalidateSpawn) _spawnSeq++;
+    try {
+      from?.close();
+    } catch (e, st) {
+      swallow(e, st);
+    }
+    if (iso != null) {
+      try {
+        iso.kill(priority: Isolate.immediate);
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
+  }
+
   void _onIsolateExit(int token) {
     if (_disposed || token != _spawnSeq) return;
     if (conn == EngineConn.connecting) {
+      _cleanupIsolateHandles();
       _handleConnectFailure(token, 'isolate exited before ready');
       return;
     }
     dbgLog('audio isolate exited unexpectedly (conn=$conn)');
+    if (conn == EngineConn.ready) {
+      _cleanupIsolateHandles();
+      setConn(EngineConn.connecting);
+      _handleConnectFailure(token, 'isolate exited after ready');
+      return;
+    }
+    _cancelConnectTimers();
+    _cleanupIsolateHandles(invalidateSpawn: true);
   }
 
   void _spawn() {

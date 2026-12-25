@@ -2836,7 +2836,9 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
         return 0; // 记录镜像成功，待启动时回放
     }
     if (g_vaio.fnSetParam(g_vaio.pEngine, id, v4, 4) != 0) return -2;
-    return RefreshEngineGeometry() ? 0 : -2;
+    // L15：几何刷新失败不得把已成功写入引擎的参数判失败。
+    (void)RefreshEngineGeometry();
+    return 0;
 }
 
 int vaio_set_param_str(const char* id, const char* utf8, int bytes) {

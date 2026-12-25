@@ -29,6 +29,9 @@ class LiveprogCompileWorker {
   /// 可选：按桥 id 指定 DLL 路径（测试/诊断用；生产留空走 BridgeManager 默认候选）。
   final Map<String, String> bridgePaths;
 
+  /// 测试 seam：为 true 时模拟发送失败，验证状态重置与下次重启。
+  bool debugFailSendForTest = false;
+
   Isolate? _isolate;
   SendPort? _toWorker;
   ReceivePort? _fromWorker;
@@ -65,15 +68,37 @@ class LiveprogCompileWorker {
     if (_closed) {
       return {'rc': Status.eState, 'msg': 'worker closed', 'tookMs': 0};
     }
-    await _ensureStarted();
+    try {
+      await _ensureStarted();
+    } catch (e) {
+      if (_closed) {
+        return {'rc': Status.eState, 'msg': 'worker closed', 'tookMs': 0};
+      }
+      return {
+        'rc': Status.eState,
+        'msg': 'liveprog worker start failed: $e',
+        'tookMs': 0,
+      };
+    }
+    if (_closed) {
+      return {'rc': Status.eState, 'msg': 'worker closed', 'tookMs': 0};
+    }
     final reqId = _nextReqId++;
     final completer = Completer<Map<String, dynamic>>();
     _pending[reqId] = completer;
     try {
+      if (debugFailSendForTest) {
+        throw StateError('debug send failure');
+      }
       _toWorker!.send({...payload, 'reqId': reqId});
     } catch (e) {
       _pending.remove(reqId);
-      rethrow;
+      _failAll(e);
+      return {
+        'rc': Status.eState,
+        'msg': 'liveprog worker send failed: $e',
+        'tookMs': 0,
+      };
     }
     return completer.future;
   }
@@ -98,6 +123,8 @@ class LiveprogCompileWorker {
     _exitPort = exitPort;
     final ready = Completer<void>();
     _readyCompleter = ready;
+    final readyFuture = ready.future.timeout(const Duration(seconds: 10));
+    readyFuture.ignore();
 
     fromWorker.listen((msg) {
       if (msg is Map && msg['ready'] != null) {
@@ -137,8 +164,12 @@ class LiveprogCompileWorker {
         onExit: exitPort.sendPort,
         errorsAreFatal: true,
       );
+      if (_closed) {
+        isolate.kill(priority: Isolate.immediate);
+        throw StateError('liveprog worker closed during start');
+      }
       _isolate = isolate;
-      await ready.future.timeout(const Duration(seconds: 10));
+      await readyFuture;
     } catch (e) {
       _failAll(e);
       rethrow;
@@ -168,6 +199,11 @@ class LiveprogCompileWorker {
 
   Future<void> close() async {
     _closed = true;
+    final ready = _readyCompleter;
+    _readyCompleter = null;
+    if (ready != null && !ready.isCompleted) {
+      ready.completeError(StateError('liveprog worker closed'));
+    }
     final toWorker = _toWorker;
     if (toWorker != null) {
       try {
@@ -180,7 +216,6 @@ class LiveprogCompileWorker {
     _isolate = null;
     _toWorker = null;
     _ready = false;
-    _readyCompleter = null;
     _fromWorker?.close();
     _fromWorker = null;
     _errorPort?.close();

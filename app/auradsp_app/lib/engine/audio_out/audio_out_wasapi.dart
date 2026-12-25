@@ -71,6 +71,20 @@ Pointer<T> _vt<T extends NativeType>(Pointer<Void> obj, int index) {
   return vtbl[index].cast<T>();
 }
 
+void _comReleaseRaw(Pointer<Void> obj) {
+  // IUnknown::Release = vtable 索引 2
+  _vt<NativeFunction<Uint32 Function(Pointer<Void>)>>(obj, 2)
+      .asFunction<int Function(Pointer<Void>)>()(obj);
+}
+
+int _rawAddress(Map<String, dynamic> raw, String key) {
+  final v = raw[key];
+  if (v is! num) throw StateError('wasapi raw missing $key');
+  final addr = v.toInt();
+  if (addr == 0) throw StateError('wasapi raw null $key');
+  return addr;
+}
+
 /// WAVEFORMATEX / WAVEFORMATEXTENSIBLE 兼容读取
 final class WavFormatEx {
   final int formatTag, channels, sampleRate, bitsPerSample;
@@ -268,10 +282,19 @@ final class WasapiOut implements AudioOut {
   // APP1-75：已取得 COM 接口记账，dispose/init 失败逆序 Release
   final Set<String> _comHeld = {};
 
-  void _comRelease(Pointer<Void> obj) {
-    // IUnknown::Release = vtable 索引 2
-    _vt<NativeFunction<Uint32 Function(Pointer<Void>)>>(obj, 2)
-        .asFunction<int Function(Pointer<Void>)>()(obj);
+  void _comRelease(Pointer<Void> obj) => _comReleaseRaw(obj);
+
+  /// 释放 worker 回传但尚未被 fromRaw 接管的裸 COM 指针（逆序）。
+  static void releaseRaw(Map<String, dynamic> raw) {
+    for (final key in ['renderClient', 'client', 'device', 'enumerator']) {
+      final v = raw[key];
+      if (v is! num || v.toInt() == 0) continue;
+      try {
+        _comReleaseRaw(Pointer<Void>.fromAddress(v.toInt()));
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
   }
 
   /// 幂等释放全部 COM 接口（逆序）。stop 后实例丢弃/init 失败
@@ -355,24 +378,27 @@ final class WasapiOut implements AudioOut {
   /// 在音频 isolate 侧用 worker 回传的原始指针重建轻量 wrapper：
   /// 只做 CoInitializeEx(MTA) 与 vtable 绑定，不创建任何 COM 对象。
   WasapiOut.fromRaw(Map<String, dynamic> raw) {
-    enumerator = Pointer<Void>.fromAddress((raw['enumerator'] as num).toInt());
-    device = Pointer<Void>.fromAddress((raw['device'] as num).toInt());
-    client = Pointer<Void>.fromAddress((raw['client'] as num).toInt());
-    renderClient =
-        Pointer<Void>.fromAddress((raw['renderClient'] as num).toInt());
-    _comHeld.addAll(['enumerator', 'device', 'client', 'renderClient']);
-    final mixMap = Map<String, dynamic>.from(raw['mix'] as Map);
-    mix = WavFormatEx.fromFields(
-      formatTag: (mixMap['formatTag'] as num).toInt(),
-      channels: (mixMap['channels'] as num).toInt(),
-      sampleRate: (mixMap['sampleRate'] as num).toInt(),
-      bitsPerSample: (mixMap['bitsPerSample'] as num).toInt(),
-      isFloat: mixMap['isFloat'] == true,
-    );
-    bufferFrames = (raw['bufferFrames'] as num).toInt();
-    endpointName = (raw['endpointName'] as String?) ?? '';
-    endpointId = (raw['endpointId'] as String?) ?? '';
     try {
+      enumerator = Pointer<Void>.fromAddress(_rawAddress(raw, 'enumerator'));
+      _comHeld.add('enumerator');
+      device = Pointer<Void>.fromAddress(_rawAddress(raw, 'device'));
+      _comHeld.add('device');
+      client = Pointer<Void>.fromAddress(_rawAddress(raw, 'client'));
+      _comHeld.add('client');
+      renderClient =
+          Pointer<Void>.fromAddress(_rawAddress(raw, 'renderClient'));
+      _comHeld.add('renderClient');
+      final mixMap = Map<String, dynamic>.from(raw['mix'] as Map);
+      mix = WavFormatEx.fromFields(
+        formatTag: (mixMap['formatTag'] as num).toInt(),
+        channels: (mixMap['channels'] as num).toInt(),
+        sampleRate: (mixMap['sampleRate'] as num).toInt(),
+        bitsPerSample: (mixMap['bitsPerSample'] as num).toInt(),
+        isFloat: mixMap['isFloat'] == true,
+      );
+      bufferFrames = (raw['bufferFrames'] as num).toInt();
+      endpointName = (raw['endpointName'] as String?) ?? '';
+      endpointId = (raw['endpointId'] as String?) ?? '';
       final hr = coInitializeEx(0, 0x0); // COINIT_MULTITHREADED
       if (hr < 0 && hr != -2147417850) {
         throw StateError('CoInitializeEx hr=$hr');

@@ -169,7 +169,7 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
             if data.get('label'):
                 step['label'] = data['label']
             # 引擎参数 id（参数绑定控件才有）：生成器据此在回放后断言模型
-            # 状态确实变为录制值，避免「点空/点错也能过」。
+            # 状态确实发生变化（不要求等于录制值），避免「点空/点错也能过」。
             param = data.get('param')
             if isinstance(param, str) and param:
                 step['param'] = param

@@ -22,6 +22,9 @@
 
 #include "legacy/jdsp/jdsp_header.h" /* NSEEL API + compileContext + aura_eel_ram_clear */
 
+/* [PATCHED-AuraDSP P-127] 多声道 LiveProg 编译/安装分离与环境快照
+ * （mc_compile_into / mc_liveprog_prepare / mc_liveprog_install）。 */
+
 namespace {
 
 constexpr int kMcSlots = 3;

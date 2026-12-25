@@ -143,10 +143,12 @@ class ParamSwitch extends StatelessWidget {
       enabled: !sfxBlocked && isEn,
       child: Opacity(
         opacity: sfxBlocked ? 0.35 : 1.0,
+        // L7：displayValue 覆盖时显示值不等于模型值，生成器按录制值
+        // 反推前态会错；此时不声明参数绑定，避免误判。
         child: AuraSwitch(
         key: ValueKey('param.${param.id}'),
         traceSection: param.section,
-        traceParam: param.id,
+        traceParam: displayValue == null ? param.id : null,
         value: sfxBlocked ? false : val,
         onChanged: (sfxBlocked || !isEn)
             ? null
@@ -257,10 +259,12 @@ class ParamChoiceChips extends StatelessWidget {
       runSpacing: AuraSpace.xs,
       children: [
         for (var idx = 0; idx < opts.length; idx++)
+          // L6：已选中的 chip 点击不改变参数，不能带 param 让生成器
+          // 误判 expectParamChanged；未选中项才声明参数绑定。
           AuraChoiceChip(
             key: ValueKey('${param.id}#$idx'),
             traceSection: param.section,
-            traceParam: param.id,
+            traceParam: cur == idx ? null : param.id,
             label: opts[idx],
             selected: cur == idx,
             onTap: isEn
@@ -444,10 +448,11 @@ class ParamLabeledChoiceRow extends StatelessWidget {
       // AuraChoiceChip 完成。
       options: [
         for (var i = 0; i < labels.length; i++)
+          // L6：同上，已选中项不声明参数绑定。
           AuraChoiceChip(
             key: ValueKey('${param.id}#$i'),
             traceSection: param.section,
-            traceParam: param.id,
+            traceParam: cur == i ? null : param.id,
             label: labels[i],
             selected: cur == i,
             onTap: isEn

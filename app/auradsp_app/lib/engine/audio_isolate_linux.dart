@@ -171,7 +171,9 @@ class LinuxModeController {
     required this._engineChannels,
     this.alsaExpert = false,
     this.alsaCaptureDevice = '',
-  });
+    this._probeWorkerFactory,
+    PulseContextService? service,
+  }) : _service = service ?? PulseContextService();
 
 
   final Source? Function() _getSource;
@@ -191,12 +193,17 @@ class LinuxModeController {
   final bool alsaExpert;
   final String alsaCaptureDevice;
 
-  final PulseContextService _service = PulseContextService();
+  final PulseContextService _service;
+  final LinuxProbeWorker Function()? _probeWorkerFactory;
 
   // Phase 2a：周期 linuxstatus 的 PA 探测走常驻 worker，单飞避免并发 PA 会话。
   LinuxProbeWorker? _probeWorker;
   bool _probeInFlight = false;
   bool _disposed = false;
+  Future<void>? _disposeFuture;
+
+  LinuxProbeWorker _newProbeWorker() =>
+      (_probeWorkerFactory ?? LinuxProbeWorker.new)();
   int _virtualSinkChannels = 0;
   bool _rebuildInFlight = false;
   bool _rebuildPending = false;
@@ -485,7 +492,8 @@ class LinuxModeController {
 
   Future<Map<String, dynamic>?> _probeSnapshot() async {
     if (_disposed) return null;
-    final worker = _probeWorker ??= LinuxProbeWorker();
+    final worker =
+        _probeWorker ??= _probeWorkerFactory?.call() ?? LinuxProbeWorker();
     final r = await worker.probe();
     final snapshot = r['snapshot'];
     if (r['ok'] == true && snapshot is Map) {
@@ -576,6 +584,7 @@ class LinuxModeController {
   /// 状态层 normalize 已保证合法，isolate 侧只作兜底）。失败不抛：
   /// 以 linuxstatus 事件回推结果，让 UI 决定提示而非红屏。
   void applyMode(String mode) {
+    if (_disposed) return;
     _mode = mode == 'driver' ? 'driver' : 'virtual';
     try {
       _applyModeInner(_mode);
@@ -590,6 +599,7 @@ class LinuxModeController {
   /// Phase 2b：命令路径异步版本——PA 探测/建 sink/卸 sink 在常驻 worker
   /// 执行；采集流 `_attachCapture` 仍留在音频 isolate（用户操作路径）。
   Future<void> applyModeAsync(String mode) {
+    if (_disposed) return Future<void>.value();
     final target = mode == 'driver' ? 'driver' : 'virtual';
     _mode = target;
     return _serializeMode(() async {
@@ -603,7 +613,7 @@ class LinuxModeController {
 
   Future<void> _applyModeInnerAsync(String mode) async {
     if (_disposed) return;
-    final worker = _probeWorker ??= LinuxProbeWorker();
+    final worker = _probeWorker ??= _newProbeWorker();
     try {
       switch (mode) {
         case 'driver':
@@ -691,6 +701,7 @@ class LinuxModeController {
       }
     } catch (e) {
       dbgLog('LINUXMODE apply($mode) failed: $e');
+      if (_disposed) return;
       if (mode == 'virtual') {
         try {
           await worker.unloadVirtualSink();
@@ -773,12 +784,25 @@ class LinuxModeController {
     }
   }
 
-  void dispose() {
+  Future<void> dispose() {
+    final existing = _disposeFuture;
+    if (existing != null) return existing;
     _disposed = true;
-    final worker = _probeWorker;
-    _probeWorker = null;
-    if (worker != null) unawaited(worker.close());
-    _detachCapture(restoreSaved: false);
-    _service.unloadVirtualSink();
+    final future = _serializeMode(() async {
+      final worker = _probeWorker;
+      _probeWorker = null;
+      if (worker != null) {
+        try {
+          await worker.close();
+        } catch (e, st) {
+          swallow(e, st);
+        }
+      }
+      _detachCapture(restoreSaved: false);
+      _service.unloadVirtualSink();
+      _virtualSinkChannels = 0;
+    });
+    _disposeFuture = future;
+    return future;
   }
 }

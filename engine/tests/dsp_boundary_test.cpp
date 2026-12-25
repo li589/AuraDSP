@@ -249,6 +249,63 @@ int RunLiveProgCompileLockBoundary() {
     return failures;
 }
 
+int RunDestroyControlBoundary() {
+    /* M14：destroy 必须等待已进入的控制调用（含等待 ctrl_mutex/
+     * lp_compile_mutex 的调用）退出后再释放句柄。测试门让控制调用在
+     * ControlCallGuard 内暂停，destroy 线程启动后必须保持未完成，
+     * 释放门后控制调用与 destroy 依次完成。 */
+    auradsp_handle h = auradsp_create(48000.0f, 480);
+    Check(h != nullptr, "create handle for destroy/control race test");
+    if (!h) return failures;
+
+    g_auradspCtrlTestGateEntered.store(0, std::memory_order_release);
+    g_auradspCtrlTestGate.store(1, std::memory_order_release);
+    std::atomic<int> setRc{-999};
+    std::thread control([&] {
+        int32_t channels = 2;
+        setRc.store(auradsp_set_param(h, "channels.count", &channels, 4),
+                    std::memory_order_release);
+    });
+    for (int i = 0; i < 5000 &&
+                    !g_auradspCtrlTestGateEntered.load(std::memory_order_acquire);
+         ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const bool entered =
+        g_auradspCtrlTestGateEntered.load(std::memory_order_acquire) != 0;
+    Check(entered, "control call entered guard before destroy");
+    if (!entered) {
+        g_auradspCtrlTestGate.store(0, std::memory_order_release);
+        control.join();
+        auradsp_destroy(h);
+        return failures;
+    }
+
+    std::atomic<bool> destroyStarted{false};
+    std::atomic<bool> destroyDone{false};
+    std::thread destroyer([&] {
+        destroyStarted.store(true, std::memory_order_release);
+        auradsp_destroy(h);
+        destroyDone.store(true, std::memory_order_release);
+    });
+    for (int i = 0; i < 5000 &&
+                    !destroyStarted.load(std::memory_order_acquire);
+         ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    Check(!destroyDone.load(std::memory_order_acquire),
+          "destroy waits for in-flight control call");
+    g_auradspCtrlTestGate.store(0, std::memory_order_release);
+    control.join();
+    destroyer.join();
+    Check(destroyDone.load(std::memory_order_acquire),
+          "destroy completes after control call exits");
+    Check(setRc.load(std::memory_order_acquire) == AURADSP_OK,
+          "in-flight control call completes before destroy");
+    return failures;
+}
+
 int RunReverbBoundary() {
     auto handle = std::make_unique<auradsp_handle_s>();
     handle->sample_rate = 48000.0f;
@@ -2497,6 +2554,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(mode, "liveprog") == 0) {
         failures += RunLiveProgBoundary();
         failures += RunLiveProgCompileLockBoundary();
+        failures += RunDestroyControlBoundary();
     }
     else {
         /* PLT-06: unknown mode must fail loudly, not silently run the

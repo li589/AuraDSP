@@ -24,7 +24,7 @@
 | RV22-APP-13 插件信任 symlink TOCTOU | **已修（2026-12-25）** | 加载前重新解析并比较文件 ID：`PluginSourceIdentity`（真实路径+类型/大小/mtime/changed/mode）+ `resolveTrustedPluginSource` / `verifyTrustedPluginSource`；`state_session.dart` 自动恢复在 `pluginSlotLoad` 前复核，symlink 换目标或文件变更即拒绝。`plugin_restore_trust_test.dart` 新增 symlink 换根内/根外目标与文件变更用例；`flutter analyze` 0 issue。 |
 | RV22-APP-14 同步读阻塞音频 isolate 控制路径 | **已修（2026-12-25）** | 文件效果中转与孤儿回收改走 `Isolate.run` worker（`transitFileEffectOffThread` / `collectOrphansOffThread`）；`ApoParamPublisher` 异步转换 + 异步全量 flush（按 id 序号/in-flight 复用防旧任务覆盖，flush 检测源/序号变化重跑）；`onNumeric`/`onString` 同步更新镜像；`maybeCollectApoOrphans` 离线程回收。同步 API 保留供测试/兼容。方案与验证见 `docs/20-执行/APO中转同步读移出音频isolate-立项-2026-12-25.md`。 |
 | RV22-APP-24 用户目录只读锁语义 | **已关闭（owner 2026-12-25 裁定 A）** | 只读锁=不可移除但可聚合（现状），不改代码；canonical 去重已修（`1993da92`）。 |
-| RV22-APP-46 桌面 golden 基线 | **已修** | `63e83ab3` 再生（home/liveprog 目检，其余三张逐字节一致）；`AURA_GOLDEN_ENFORCE` 仍未进 CI（M-13 待裁定）。 |
+| RV22-APP-46 桌面 golden 基线 | **已修** | `63e83ab3` 再生（home/liveprog 目检，其余三张逐字节一致）；`AURA_GOLDEN_ENFORCE` 仍未进 CI（M-13 待裁定）。 **【2026-12-25 复核已完成：见 §6.9；CI J6/J6b 已设 `AURA_GOLDEN_ENFORCE=1`，跨 runner 待 M12 裁定】** |
 | RV22-APP-48..54 / 39..44 / 25..38 / 19..24 / 12..18 / 01..11 | **已修** | 对应 12-22 修复批提交（`37262ac9` / `3b28143c` / `70686073` / `8f28b2c8` / `9eb67368` / `c1e44253` / `3962a5f1` / `34741a52` / `3dc2d46d` / `90987ba2` / `d3d940cc` / `359bc786` 等）；RV22-APP-47 除外。 |
 | RV22-ENG A-07 limiter 中置/前瞻硬钳 | **已修（2026-12-24）** | `center_follows` 任一前置入掩码即启用；中置补偿增益对两路前置同时生效（含未选侧）；第二遍增益后加中置联合硬钳 `0.7071*(L+R)`，前瞻平滑/部分掩码下中置恒 ≤ 门限。未选侧单声道门限硬钳仍按 R-02 跳过（mask 外声道真直通）。`smoke_limiter_final_gate.py` [8] 新增部分掩码/前瞻阶跃瞬态/R-02 回归；引擎构建、limiter/MC smokes、`dsp_boundary` 17 项全 PASS。 |
 | RV22-ENG B-09 deesser 默认 -26dB 漂移 | **登记不改（owner 2026-12-24 确认）** | `dsp_deesser.cpp` 注释注明 0.021dB 已知漂移，不改默认。 |
@@ -328,3 +328,38 @@
   原始累计 latest 为 `1/1/102`（100 启动空转 stalls + 1/1/62 ms 测试音起播瞬态，
   早于 heavy 编译）；另一次 heavy 应用后继续拖到编译结束后的 128 ms 停顿不在
   编译窗口内，见实施记录 §7.3。S3 按立项口径未启用、无需实施。
+
+### 6.8 2026-12-25 补记（M10 插件恢复 TOCTOU 口径订正）
+
+- 前文 §RV22-APP-13「已修（2026-12-25）」的「堵住」口径下调：UI 侧
+  `resolveTrustedPluginSource`/`verifyTrustedPluginSource` 与本次新增的
+  「会话恢复发送 `trusted.resolvedPath` + 音频 isolate 加载前复核身份」
+  只缩小了 verify 到 native load 之间的窗口；音频 isolate 复核后到原生
+  加载器打开文件之间仍存在 symlink/重解析点替换窗口，彻底闭合需原生
+  句柄不跟随重解析点打开（M10 选项 C，待 owner 裁定）。
+- 当前已落地：`state_session.dart` 恢复发送 `trusted.resolvedPath` 与
+  `trusted` 身份（resolvedPath/isDirectory/size/modifiedUs/changedUs/mode）；
+  `audio_isolate.dart` 在 probe/加载前用 `verifyTrustedPluginLoadIdentity`
+  复核路径、形态、真实路径与元数据，不匹配即拒绝并回
+  `trusted-source-changed`。
+- 测试：`plugin_restore_trust_test.dart` 扩展会话恢复载荷与 isolate 复核
+  用例；`smoke_spatial_binaural.py` 恢复 HRIR 合成 IR/延迟替换/方向选择/
+  clear 回退/非法 taps 覆盖并检查 `hrtf_legacy_choice` 的 `load_hrir` 返回。
+
+### 6.9 2026-12-25 补记（L22 文档状态/覆盖口径订正）
+
+- §6.5「RV22-APP-46 桌面 golden 基线」行内“`AURA_GOLDEN_ENFORCE` 仍未进 CI
+  （M-13 待裁定）”已过时：`.github/workflows/ci.yml` 的 J6/J6b 已设
+  `AURA_GOLDEN_ENFORCE=1`；本机 enforce 6/6 PASS。跨 runner（Linux/Windows）
+  像素一致性仍未实测，属 12-25 复审 M12 的 owner 裁定项，不把“本机通过”
+  表述为“CI 已验证”。
+- §6.6/§6.7 的 M-12/M-13“已闭合/已修”口径限定为：本机生成器断言与
+  `my_scenario_test.dart` 回放通过、本机 golden enforce 通过；CI runner 上的
+  首次实跑与像素一致性仍待验证。
+- §6.5「RV22-APP-13 插件信任 symlink TOCTOU」的“已修”口径以 §6.8 为准：
+  UI 侧与音频 isolate 复核已落地，但 isolate 复核后到 native 加载器打开文件
+  之间仍有重解析点替换窗口（M10 选项 C 待 owner 裁定）。
+- 12-25 复审低项 L1–L22 的逐项状态以
+  [12-25 全天修改复审](../12-25全天修改复审-2026-12-25.md) 与
+  [修复计划](../../20-执行/12-25全天修改复审修复计划-2026-12-25.md) 为准；
+  本文件历史段落保留当时口径，不再回改。

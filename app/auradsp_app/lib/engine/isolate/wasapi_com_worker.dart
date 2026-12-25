@@ -20,25 +20,32 @@ class WasapiComWorker {
   WasapiComWorker({
     this.startTimeout = const Duration(seconds: 5),
     this.requestTimeout = const Duration(seconds: 8),
+    this.abandonGrace = const Duration(milliseconds: 500),
   });
 
   final Duration startTimeout;
   final Duration requestTimeout;
 
+  /// 超时/关闭时给在途 worker 的收尾宽限：先发 close 让当前 native 调用
+  /// 返回并释放未接管的裸 COM 指针，宽限到期再 kill isolate。
+  final Duration abandonGrace;
+
   Isolate? _isolate;
   SendPort? _toWorker;
-  ReceivePort? _fromWorker;
-  ReceivePort? _errorPort;
-  ReceivePort? _exitPort;
   Completer<void>? _readyCompleter;
   Future<void>? _starting;
   final Map<int, Completer<Map<String, dynamic>>> _pending = {};
+  final Map<int, _WasapiDrain> _drains = {};
+  int _generation = 0;
   int _nextReqId = 1;
   bool _ready = false;
   bool _closed = false;
 
   /// worker 就绪（含超时/异常后的重启）回调。
   void Function()? onStarted;
+
+  /// 测试 seam：为 true 时不向 worker 发送请求，用于验证超时放弃/重启。
+  bool debugDropRequestsForTest = false;
 
   Future<Map<String, dynamic>> request(Map<String, dynamic> payload) =>
       _request(payload);
@@ -59,7 +66,9 @@ class WasapiComWorker {
     final completer = Completer<Map<String, dynamic>>();
     _pending[reqId] = completer;
     try {
-      _toWorker!.send({...payload, 'reqId': reqId});
+      if (!debugDropRequestsForTest) {
+        _toWorker!.send({...payload, 'reqId': reqId});
+      }
     } catch (e) {
       _pending.remove(reqId);
       _abandonWorker();
@@ -92,17 +101,20 @@ class WasapiComWorker {
   }
 
   Future<void> _start() async {
+    final gen = ++_generation;
     final fromWorker = ReceivePort();
     final errorPort = ReceivePort();
     final exitPort = ReceivePort();
-    _fromWorker = fromWorker;
-    _errorPort = errorPort;
-    _exitPort = exitPort;
+    final drain = _WasapiDrain(fromWorker, errorPort, exitPort);
+    _drains[gen] = drain;
     final ready = Completer<void>();
     _readyCompleter = ready;
+    final readyFuture = ready.future.timeout(startTimeout);
+    readyFuture.ignore();
 
     fromWorker.listen((msg) {
       if (msg is Map && msg['ready'] != null) {
+        if (gen != _generation) return;
         if (msg['ready'] == true) {
           _toWorker = msg['port'] as SendPort;
           _ready = true;
@@ -120,14 +132,28 @@ class WasapiComWorker {
         final completer = _pending.remove(msg['reqId'] as int);
         if (completer != null && !completer.isCompleted) {
           completer.complete(Map<String, dynamic>.from(msg));
+        } else {
+          _releaseLateRaw(msg);
         }
       }
     });
     errorPort.listen((msg) {
-      _failAll(StateError('wasapi com worker error: $msg'));
+      if (gen == _generation) {
+        _failAll(StateError('wasapi com worker error: $msg'));
+      } else {
+        _drains.remove(gen)?.close();
+      }
     });
     exitPort.listen((_) {
-      if (!_closed) _failAll(StateError('wasapi com worker exited'));
+      if (gen == _generation) {
+        if (!_closed) {
+          _failAll(StateError('wasapi com worker exited'));
+        } else {
+          _drains.remove(gen)?.close();
+        }
+      } else {
+        _drains.remove(gen)?.close();
+      }
     });
 
     try {
@@ -143,18 +169,76 @@ class WasapiComWorker {
         throw StateError('wasapi com worker closed during start');
       }
       _isolate = isolate;
-      await ready.future.timeout(startTimeout);
+      await readyFuture;
     } catch (e) {
       _failAll(e);
       rethrow;
     }
   }
 
+  void _releaseLateRaw(Map msg) {
+    final raw = msg['raw'];
+    if (raw is! Map) return;
+    final rawMap = Map<String, dynamic>.from(raw);
+    final kind = msg['kind'];
+    if (kind == 'capture' || rawMap.containsKey('captureClient')) {
+      WasapiCapture.releaseRaw(rawMap);
+    } else if (kind == 'out' || rawMap.containsKey('renderClient')) {
+      WasapiOut.releaseRaw(rawMap);
+    }
+  }
+
   void _abandonWorker() {
-    _failAll(StateError('wasapi com worker abandoned'));
+    final gen = _generation;
+    final isolate = _isolate;
+    final toWorker = _toWorker;
+    final drain = _drains[gen];
+    final ready = _readyCompleter;
+    _readyCompleter = null;
+    if (ready != null && !ready.isCompleted) {
+      ready.completeError(StateError('wasapi com worker abandoned'));
+    }
+    _ready = false;
+    _toWorker = null;
+    _isolate = null;
+    final pending = Map<int, Completer<Map<String, dynamic>>>.of(_pending);
+    _pending.clear();
+    for (final completer in pending.values) {
+      if (!completer.isCompleted) {
+        completer.completeError(StateError('wasapi com worker abandoned'));
+      }
+    }
+    if (isolate == null) {
+      drain?.close();
+      _drains.remove(gen);
+      return;
+    }
+    try {
+      toWorker?.send({'op': 'close'});
+    } catch (e) {
+      // swallow: worker 已退出，下面 kill/close 兜底
+    }
+    if (drain == null) {
+      try {
+        isolate.kill(priority: Isolate.immediate);
+      } catch (e) {
+        // swallow
+      }
+      return;
+    }
+    drain.timer = Timer(abandonGrace, () {
+      try {
+        isolate.kill(priority: Isolate.immediate);
+      } catch (e) {
+        // swallow
+      }
+      drain.close();
+      _drains.remove(gen);
+    });
   }
 
   void _failAll(Object error) {
+    final gen = _generation;
     final ready = _readyCompleter;
     _readyCompleter = null;
     if (ready != null && !ready.isCompleted) ready.completeError(error);
@@ -167,12 +251,7 @@ class WasapiComWorker {
     _toWorker = null;
     _isolate?.kill(priority: Isolate.immediate);
     _isolate = null;
-    _fromWorker?.close();
-    _fromWorker = null;
-    _errorPort?.close();
-    _errorPort = null;
-    _exitPort?.close();
-    _exitPort = null;
+    _drains.remove(gen)?.close();
   }
 
   /// 测试注入：模拟 worker 异常退出，验证下次请求重启。
@@ -181,30 +260,20 @@ class WasapiComWorker {
   }
 
   Future<void> close() async {
+    if (_closed) return;
     _closed = true;
+    final gen = _generation;
     final ready = _readyCompleter;
     _readyCompleter = null;
     if (ready != null && !ready.isCompleted) {
       ready.completeError(StateError('wasapi com worker closed'));
     }
+    final isolate = _isolate;
     final toWorker = _toWorker;
-    if (toWorker != null) {
-      try {
-        toWorker.send({'op': 'close'});
-      } catch (e) {
-        // swallow: worker 已退出，下面 kill/close 兜底
-      }
-    }
-    _isolate?.kill(priority: Isolate.immediate);
-    _isolate = null;
-    _toWorker = null;
+    final drain = _drains[gen];
     _ready = false;
-    _fromWorker?.close();
-    _fromWorker = null;
-    _errorPort?.close();
-    _errorPort = null;
-    _exitPort?.close();
-    _exitPort = null;
+    _toWorker = null;
+    _isolate = null;
     final pending = Map<int, Completer<Map<String, dynamic>>>.of(_pending);
     _pending.clear();
     for (final completer in pending.values) {
@@ -216,6 +285,60 @@ class WasapiComWorker {
         });
       }
     }
+    if (isolate == null) {
+      drain?.close();
+      _drains.remove(gen);
+      return;
+    }
+    try {
+      toWorker?.send({'op': 'close'});
+    } catch (e) {
+      // swallow: worker 已退出，下面 kill/close 兜底
+    }
+    if (drain == null) {
+      try {
+        isolate.kill(priority: Isolate.immediate);
+      } catch (e) {
+        // swallow
+      }
+      return;
+    }
+    final done = Completer<void>();
+    drain.onClosed = () {
+      if (!done.isCompleted) done.complete();
+    };
+    drain.timer = Timer(abandonGrace, () {
+      try {
+        isolate.kill(priority: Isolate.immediate);
+      } catch (e) {
+        // swallow
+      }
+      drain.close();
+      _drains.remove(gen);
+    });
+    await done.future;
+  }
+}
+
+class _WasapiDrain {
+  _WasapiDrain(this.fromWorker, this.errorPort, this.exitPort);
+
+  final ReceivePort fromWorker;
+  final ReceivePort errorPort;
+  final ReceivePort exitPort;
+  Timer? timer;
+  bool closed = false;
+  void Function()? onClosed;
+
+  void close() {
+    if (closed) return;
+    closed = true;
+    timer?.cancel();
+    timer = null;
+    fromWorker.close();
+    errorPort.close();
+    exitPort.close();
+    onClosed?.call();
   }
 }
 
@@ -238,29 +361,61 @@ void _wasapiComWorkerMain(SendPort reply) {
         final endpointId = (m['endpointId'] as String?) ?? '';
         final requestedSampleRate =
             (m['requestedSampleRate'] as num?)?.toInt();
-        final out = WasapiOut()..endpointId = endpointId;
-        out.init(requestedSampleRate: requestedSampleRate);
-        reply.send({
-          'reqId': reqId,
-          'rc': Status.ok,
-          'raw': out.detachRaw(),
-        });
+        WasapiOut? out;
+        Map<String, dynamic>? raw;
+        try {
+          out = WasapiOut()..endpointId = endpointId;
+          out.init(requestedSampleRate: requestedSampleRate);
+          raw = out.detachRaw();
+          out = null;
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.ok,
+            'kind': 'out',
+            'raw': raw,
+          });
+        } catch (e) {
+          out?.dispose();
+          if (raw != null) WasapiOut.releaseRaw(raw);
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.eState,
+            'msg': 'worker-exception: $e',
+            'tookMs': 0,
+          });
+        }
       } else if (op == 'wasapiCreateCapture') {
         final endpointId = (m['endpointId'] as String?) ?? '';
         final loopback = m['loopback'] == true;
         final requestedSampleRate =
             (m['requestedSampleRate'] as num?)?.toInt();
-        final cap = WasapiCapture();
-        cap.init(
-          endpointId: endpointId,
-          loopback: loopback,
-          requestedSampleRate: requestedSampleRate,
-        );
-        reply.send({
-          'reqId': reqId,
-          'rc': Status.ok,
-          'raw': cap.detachRaw(),
-        });
+        WasapiCapture? cap;
+        Map<String, dynamic>? raw;
+        try {
+          cap = WasapiCapture();
+          cap.init(
+            endpointId: endpointId,
+            loopback: loopback,
+            requestedSampleRate: requestedSampleRate,
+          );
+          raw = cap.detachRaw();
+          cap = null;
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.ok,
+            'kind': 'capture',
+            'raw': raw,
+          });
+        } catch (e) {
+          cap?.dispose();
+          if (raw != null) WasapiCapture.releaseRaw(raw);
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.eState,
+            'msg': 'worker-exception: $e',
+            'tookMs': 0,
+          });
+        }
       } else if (op == 'vaioSyncFormats') {
         final rate = (m['rate'] as num).toInt();
         final channels = (m['channels'] as num).toInt();

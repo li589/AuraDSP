@@ -29,6 +29,13 @@
  * auradsp_abi() 强校验（见 auradsp_ffi.dart）。 */
 #define AURADSP_ABI 2
 
+/* M14 test-only gate: when non-zero, ControlCallGuard pauses after entering
+ * (before taking ctrl_mutex/lp_compile_mutex) so dsp_boundary_test can
+ * deterministically verify auradsp_destroy waits for in-flight control calls.
+ * Production code leaves both atomics at 0. */
+extern std::atomic<int> g_auradspCtrlTestGate;
+extern std::atomic<int> g_auradspCtrlTestGateEntered;
+
 /* ABI 版本与帧尺寸联动哨兵：改 auradsp_viz_frame 尺寸必须同步升 ABI 号，
  * 否则 Dart 侧 kExpectedAbi 校验会放行错位绑定（定长 Struct 全字段静默错位）。
  * 放在 engine_internal.h 而非公共头：此处 ABI 宏与结构体定义同时可见。 */
@@ -680,6 +687,10 @@ struct auradsp_handle_s {
      * calls once destroy starts — the drain only covers blocks that
      * were already in flight. */
     std::atomic<int> rt_in_flight{0};
+    /* M14：控制调用在途计数。destroy 置 destroying 后等待归零，再取
+     * lp_compile_mutex/ctrl_mutex 释放资源并 delete；控制入口先计数再
+     * 复检 destroying，避免等待锁的控制调用在 destroy 后访问已释放句柄。 */
+    std::atomic<int> ctrl_in_flight{0};
     std::atomic<bool> destroying{false};
     /* [PATCHED-AuraDSP P-047] 拓扑变更的 RT 状态重置请求（L-02）。
      * 值是要重置的目标 generation（0=无请求），不是无代际布尔位。控制线程

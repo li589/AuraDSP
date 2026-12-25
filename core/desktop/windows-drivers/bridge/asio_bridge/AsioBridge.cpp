@@ -983,7 +983,9 @@ int asio_set_param(const char* id, int isFloat, const void* v4) {
     if (g_b.setParam(g_b.engine, id, v4, 4) != 0) return -3;
     // 参数面可能发布新几何代（spatial.output / channels.layout）；刷新宿主
     // requested 代号，下一块才能按新代激活，而不是停在旧 active。
-    return RefreshBridgeGeometry() ? 0 : -3;
+    // L15：几何刷新失败不得把已成功写入引擎的参数判失败。
+    (void)RefreshBridgeGeometry();
+    return 0;
 }
 
 int asio_set_param_str(const char* id, const char* utf8, int bytes) {

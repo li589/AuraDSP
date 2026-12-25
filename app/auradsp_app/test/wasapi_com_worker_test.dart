@@ -38,4 +38,39 @@ void main() {
     expect(closed['rc'], Status.eState);
     expect(closed['msg'], 'worker closed');
   });
+
+  test('worker 超时放弃并在下次请求重启', () async {
+    final worker = WasapiComWorker(
+      requestTimeout: const Duration(milliseconds: 50),
+      abandonGrace: const Duration(milliseconds: 50),
+    );
+    var started = 0;
+    worker.onStarted = () => started++;
+    try {
+      worker.debugDropRequestsForTest = true;
+      final timedOut = await worker.request({'op': 'unknown'});
+      expect(timedOut['rc'], Status.eState);
+      expect(timedOut['msg'], contains('timeout'));
+      expect(started, 1);
+
+      worker.debugDropRequestsForTest = false;
+      final restarted = await worker.request({'op': 'unknown'});
+      expect(restarted['rc'], Status.eState);
+      expect(restarted['msg'], 'unknown op');
+      expect(started, 2);
+    } finally {
+      await worker.close();
+    }
+  });
+
+  test('worker 空闲 close 不等待放弃宽限', () async {
+    final worker = WasapiComWorker(
+      abandonGrace: const Duration(seconds: 5),
+    );
+    final r = await worker.request({'op': 'unknown'});
+    expect(r['msg'], 'unknown op');
+    final sw = Stopwatch()..start();
+    await worker.close();
+    expect(sw.elapsedMilliseconds, lessThan(1000));
+  });
 }

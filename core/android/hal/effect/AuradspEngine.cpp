@@ -449,13 +449,14 @@ bool AuradspEngine::setEngineParam(const char* id, const void* value, uint32_t b
         ALOGW("setParam %s failed: %d", id, static_cast<int>(st));
         return false;
     }
-    /* 成功的写入才进影子：失败值不会在 reset 后凭空出现（T6）。 */
-    recordParamLocked(id, value, bytes);
     if (isGeometryPayloadId(id) &&
         !pinGeometryLocked(mChannels, mPinned.mode)) {
         ALOGW("setParam %s: cannot repin geometry after payload change", id);
         return false;
     }
+    /* 成功的写入才进影子：失败值不会在 reset 后凭空出现（T6）；
+     * L20：几何重钉失败时也不得先把失败值记入影子。 */
+    recordParamLocked(id, value, bytes);
     return true;
 }
 
