@@ -279,6 +279,10 @@ class PluginManager extends ChangeNotifier {
   /// 开 + 影子模式」时运行，无满足者即停表。
   Timer? _editorAutoApplyTimer;
 
+  /// 自动应用在途槽位：上一轮收获回执未回前不重复下发，避免慢插件
+  /// 把 isolate 侧按槽队列堆满（M17）。
+  final Set<int> _editorAutoApplyInFlight = {};
+
   int _selectedSlot = 0;
 
   List<String> _scanDirs = [];
@@ -720,6 +724,7 @@ class PluginManager extends ChangeNotifier {
   void dispose() {
     _editorAutoApplyTimer?.cancel();
     _editorAutoApplyTimer = null;
+    _editorAutoApplyInFlight.clear();
     _journalTimer?.cancel();
     _journalTimer = null;
     _journalBeatTimer?.cancel();

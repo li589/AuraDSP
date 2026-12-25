@@ -194,6 +194,15 @@ typedef PluginProbeFn = int Function(
 /// isolate 里执行同一批 FFI：引擎句柄按地址传入（原生侧调用自带同步，
 /// 多线程进入安全；重活本就落在引擎控制/泵线程），结果以可发送的
 /// Map 回传。音频 isolate 只 await 结果，事件循环全程让给泵。
+File _uniqueApoTempFile(String kind, int slot) {
+  final nonce = '${DateTime.now().microsecondsSinceEpoch}_'
+      '${math.Random().nextInt(1 << 32)}';
+  return File(
+    '${Directory.systemTemp.path}${Platform.pathSeparator}'
+    'auradsp_apo_${kind}_${slot}_$nonce.bin',
+  );
+}
+
 Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
   try {
     final l = AuraDspLib.load();
@@ -235,30 +244,42 @@ Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
           'status': AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
         };
       case 'apoHarvest':
-        final tmp = File(
-          '${Directory.systemTemp.path}/auradsp_apo_harvest_$slot.bin',
-        );
-        final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
-        if (rc == 1 && tmp.existsSync()) {
-          return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+        final tmp = _uniqueApoTempFile('harvest', slot);
+        try {
+          final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
+          if (rc == 1 && tmp.existsSync()) {
+            return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+          }
+          return {'ok': false};
+        } finally {
+          try {
+            if (tmp.existsSync()) tmp.deleteSync();
+          } catch (_) {}
         }
-        return {'ok': false};
       case 'apoSnapshot':
-        final tmp = File(
-          '${Directory.systemTemp.path}/auradsp_apo_baseline_$slot.bin',
-        );
-        final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
-        if (rc == 1 && tmp.existsSync()) {
-          return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+        final tmp = _uniqueApoTempFile('baseline', slot);
+        try {
+          final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
+          if (rc == 1 && tmp.existsSync()) {
+            return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+          }
+          return {'ok': false};
+        } finally {
+          try {
+            if (tmp.existsSync()) tmp.deleteSync();
+          } catch (_) {}
         }
-        return {'ok': false};
       case 'apoRestore':
-        final tmp = File(
-          '${Directory.systemTemp.path}/auradsp_apo_baseline_$slot.bin',
-        );
-        tmp.writeAsBytesSync(args['bytes'] as List<int>, flush: true);
-        final rc = AuraDspLib.pluginSlotLoadPresetWrap(l, h, slot, tmp.path);
-        return {'ok': rc == 1};
+        final tmp = _uniqueApoTempFile('restore', slot);
+        try {
+          tmp.writeAsBytesSync(args['bytes'] as List<int>, flush: true);
+          final rc = AuraDspLib.pluginSlotLoadPresetWrap(l, h, slot, tmp.path);
+          return {'ok': rc == 1};
+        } finally {
+          try {
+            if (tmp.existsSync()) tmp.deleteSync();
+          } catch (_) {}
+        }
     }
     return {'err': 'unknown-op'};
   } catch (e) {
@@ -2785,6 +2806,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     });
   }
 
+  final Map<int, Future<void>> apoSlotQueues = {};
+
+  Future<void> serializeApoSlot(int slot, Future<void> Function() task) {
+    final prev = apoSlotQueues[slot] ?? Future<void>.value();
+    final next = prev.then((_) => task(), onError: (Object e, StackTrace st) {
+      dbgLog('apo slot $slot previous task failed: $e');
+      return task();
+    });
+    apoSlotQueues[slot] = next;
+    unawaited(next.then((_) {
+      if (identical(apoSlotQueues[slot], next)) apoSlotQueues.remove(slot);
+    }, onError: (Object e, StackTrace st) {
+      if (identical(apoSlotQueues[slot], next)) apoSlotQueues.remove(slot);
+      dbgLog('apo slot $slot task failed: $e');
+    }));
+    return next;
+  }
+
   Future<void> handleApoHarvestState(Map m) async {
     final slot = (m['slot'] as num?)?.toInt() ?? 0;
     final auto = m['auto'] == true;
@@ -4021,13 +4060,22 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             break;
           }
         case 'apoHarvestState':
-          unawaited(handleApoHarvestState(m));
+          unawaited(serializeApoSlot(
+            (m['slot'] as num?)?.toInt() ?? 0,
+            () => handleApoHarvestState(m),
+          ));
           break;
         case 'apoSnapshotBaseline':
-          unawaited(handleApoSnapshotBaseline(m));
+          unawaited(serializeApoSlot(
+            (m['slot'] as num?)?.toInt() ?? 0,
+            () => handleApoSnapshotBaseline(m),
+          ));
           break;
         case 'apoRestoreBaseline':
-          unawaited(handleApoRestoreBaseline(m));
+          unawaited(serializeApoSlot(
+            (m['slot'] as num?)?.toInt() ?? 0,
+            () => handleApoRestoreBaseline(m),
+          ));
           break;
         case 'source51':
           // 0=混缩（默认） 1=直通；桥注入（试音）恒走 fold stereo，本旗只管本地渲染。

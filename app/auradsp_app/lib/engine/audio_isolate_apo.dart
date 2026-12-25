@@ -105,6 +105,7 @@ class ApoParamPublisher {
   bool _transitRootPrepared = false;
   bool _flushRunning = false;
   bool _flushPending = false;
+  Completer<void>? _flushCompleter;
   final Map<String, int> _fileEffectSeq = {};
   final Map<String, ({int seq, Future<String?> future})> _fileEffectInFlight =
       {};
@@ -322,6 +323,10 @@ class ApoParamPublisher {
   bool get hasFlushed => _hasFlushed;
   bool _hasFlushed = false;
 
+  /// 是否仍有全量落块/文件效果转换在途（M18：孤儿 GC 必须避开）。
+  bool get isFlushing => _flushRunning || _flushPending;
+  bool get hasInFlightFileEffects => _fileEffectInFlight.isNotEmpty;
+
   Set<String> get referencedTransitPaths =>
       _fileEffectTransit.values.where((p) => p.isNotEmpty).toSet();
 
@@ -455,7 +460,7 @@ class ApoParamPublisher {
       }
       dbgLog('apo publisher: param block mapped '
           '(seq=$_seq, handle=0x${_mapping!.address.toRadixString(16)})');
-      flushAll();
+      unawaited(flushAll());
       _cancelRetry();
       return true;
     } catch (e) {
@@ -637,18 +642,22 @@ class ApoParamPublisher {
   /// 全量重写（映射新建后与 'apopublish' 命令时）：异步转换文件效果
   /// 后在一个 seqlock 跨度内把当前镜像整体落块。转换在 worker isolate
   /// 执行，音频 isolate 事件循环全程让给音频泵。
-  void flushAll() {
+  Future<void> flushAll() {
     if (_view == null) {
       _ensure();
-      if (_view == null) _armRetry();
-      return; // _ensure 成功时已在其内部 flushAll（避免递归重复）
+      if (_view == null) {
+        _armRetry();
+        return Future<void>.value();
+      }
     }
     _scheduleFlush();
+    return _flushCompleter?.future ?? Future<void>.value();
   }
 
   void _scheduleFlush() {
     if (_view == null) return;
     _flushPending = true;
+    _flushCompleter ??= Completer<void>();
     if (_flushRunning) return;
     _flushRunning = true;
     unawaited(_runFlushLoop());
@@ -718,7 +727,13 @@ class ApoParamPublisher {
       dbgLog('apo publisher: flush failed: $e');
     } finally {
       _flushRunning = false;
-      if (_flushPending && _view != null) _scheduleFlush();
+      if (_flushPending && _view != null) {
+        _scheduleFlush();
+      } else {
+        final completer = _flushCompleter;
+        _flushCompleter = null;
+        if (completer != null && !completer.isCompleted) completer.complete();
+      }
     }
   }
 
@@ -1272,6 +1287,9 @@ class ApoPluginPublisher {
   /// syncApoPlugins——成功则把刚落定的路径补发进块，失败则
   /// 维持 withholding 口径收口。
   void Function()? onTransitSettled;
+
+  /// 是否仍有插件中转任务在途（M18：孤儿 GC 必须避开）。
+  bool get hasInFlightTransit => _transitTasks.isNotEmpty;
 
   /// 显式加载前的中转准备（pluginSlotLoad 在 APO 激活时调用）：
   /// 返回中转结果（缓存命中即刻返回）；失败携带用户可见原因。调用方在

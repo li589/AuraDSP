@@ -1278,6 +1278,10 @@ void _onBackendStatus(Map raw) {
       case 'apoPluginStateResult':
         // 影子状态收获结果：仅超限值得打扰用户（其余失败已在
         // isolate 日志留痕，状态保持 APO 侧旧值不致命）。
+        pluginManager.onApoPluginStateResult(
+          (raw['slot'] as num?)?.toInt() ?? 0,
+          raw['auto'] == true,
+        );
         if (raw['tooLarge'] == true) {
           postNotice(
             l10n.noticePluginStateTooLargeApo,

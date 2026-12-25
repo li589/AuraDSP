@@ -181,6 +181,12 @@ extension PluginManagerSlots on PluginManager {
     _notify();
   }
 
+  /// 自动应用收获回执：清除在途标记，下一轮 300ms 定时器才可再发。
+  void onApoPluginStateResult(int slot, bool auto) {
+    if (!auto) return;
+    if (_editorAutoApplyInFlight.remove(slot)) _notify();
+  }
+
   /// 恢复回执：失败（尤其基线丢失）要让用户知道，不静默。
   void onApoRestoreResult(int slot, bool ok, bool noBaseline) {
     if (ok) return;
@@ -201,7 +207,11 @@ extension PluginManagerSlots on PluginManager {
       _editorAutoApplyTimer ??=
           Timer.periodic(const Duration(milliseconds: 300), (_) {
         for (var s = 0; s < PluginManager.kMaxSlots; s++) {
-          if (_slotEditorOpen[s] && _editorAutoApply[s] && _apoShadow) {
+          if (_slotEditorOpen[s] &&
+              _editorAutoApply[s] &&
+              _apoShadow &&
+              !_editorAutoApplyInFlight.contains(s)) {
+            _editorAutoApplyInFlight.add(s);
             _commandSender
                 ?.call({'cmd': 'apoHarvestState', 'slot': s, 'auto': true});
           }
@@ -216,6 +226,7 @@ extension PluginManagerSlots on PluginManager {
   /// 编辑器会话收尾（关闭/模式切换）：自动应用复位、基线作废。
   void _resetEditorSession(int slot) {
     _editorAutoApply[slot] = false;
+    _editorAutoApplyInFlight.remove(slot);
     _editorBaselineReady[slot] = false;
     _syncEditorAutoApplyTimer();
   }
