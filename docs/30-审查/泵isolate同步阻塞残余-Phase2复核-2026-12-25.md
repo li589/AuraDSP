@@ -74,8 +74,10 @@ Phase 2 复核发现 1 个高危（异步重建窗口泵可能拿到已释放的
   `probeAll`、`linuxmode`/宽度重建不长时间停泵、`linux_system_monitor` 回归
   尚未在 Linux 机器执行。
 - **Phase 1 真机项**：原生 try_lock quarantine 在真实插件卸载持锁时的 stop
-  时序；APO/ASIO 共享块与遥测在真实 APO/DAW 会话中的端到端表现；G2 10 s
-  重脚本连续拖动真机复测。
+  时序；APO/ASIO 共享块与遥测在真实 APO/DAW 会话中的端到端表现。G2 编译窗口
+  3A 已通过（见 [残留项目单](../40-回顾/残留项目单-2026-12-19.md) 2026-12-25
+  回写）；另一次 heavy 应用后继续拖到编译结束后的 128 ms 停顿不在编译窗口内，
+  作为独立观察保留。
 - **控制 worker 队列**：WASAPI COM 创建复用控制面 worker；若驱动在
   `Initialize`/`GetMixFormat` 长时间阻塞，会阻塞后续控制请求（泵仍运行）。
   本轮未加超时或独立 WASAPI worker。

@@ -144,8 +144,10 @@ Phase 2a/2b/2c 均已落地：
   一致、5 s 周期不再在音频 isolate 调 `probeAll`、`linuxmode`/宽度重建不长时间
   停泵、`linux_system_monitor` 回归。
 - Phase 1 真机项仍待验证：原生 try_lock quarantine 在真实插件卸载持锁时的 stop
-  时序；APO/ASIO 共享块与遥测在真实 APO/DAW 会话中的端到端表现；G2 10 s 重脚本
-  连续拖动真机复测。
+  时序；APO/ASIO 共享块与遥测在真实 APO/DAW 会话中的端到端表现。G2 编译窗口 3A
+  已通过（见 [残留项目单](../40-回顾/残留项目单-2026-12-19.md) 2026-12-25 回写）；
+  另一次 heavy 应用后继续拖到编译结束后的 128 ms 停顿不在编译窗口内，作为独立
+  观察保留。
 - `reinitOutput` 异步化后，泵在重建期间暂停等待；这是输出已失效时的恢复路径，
   不阻塞事件循环，但恢复耗时取决于 worker 创建 COM 的时间。
 - WASAPI COM 创建复用控制面 worker 队列：若驱动在 `Initialize`/`GetMixFormat`
