@@ -404,6 +404,7 @@ void DestroyEngine() {
     g_vaio.fnGetParam = nullptr;
     g_vaio.fnVizRead = nullptr;
     g_vaio.fnStreamBoundary = nullptr;
+    g_pluginFns.Resolve(nullptr);
     g_vaio.enginePath.clear();
     g_vaio.requestedGeometry.Reset();
     g_vaio.geometryIntents.Clear();
@@ -2944,38 +2945,42 @@ int vaio_test_stop() {
 
 // ---- 插件槽（单引擎）----
 int vaio_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
-    if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     std::lock_guard<std::mutex> lock(g_pluginControlMutex);
+    if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     return auraplugin::SlotLoad(g_vaio.pEngine, g_pluginFns, g_pluginMirror,
                                 slot, path, plugin_id);
 }
 
 int vaio_plugin_slot_unload(int slot) {
-    if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     std::lock_guard<std::mutex> lock(g_pluginControlMutex);
+    if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     return auraplugin::SlotUnload(g_vaio.pEngine, g_pluginFns, g_pluginMirror,
                                   slot);
 }
 
 int vaio_plugin_slot_set_bypass(int slot, int bypass) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     return auraplugin::SlotSetBypass(g_vaio.pEngine, g_pluginFns,
                                      g_pluginMirror, slot, bypass);
 }
 
 int vaio_plugin_slot_get_bypass(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.getBypass(g_vaio.pEngine, slot);
 }
 
 unsigned vaio_plugin_slot_get_latency(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.getLatency(g_vaio.pEngine, slot);
 }
 
 int vaio_plugin_slot_get_status(int slot, char* out, int cap) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) {
         if (out && cap > 0) out[0] = 0;
         return 0;
@@ -2985,54 +2990,63 @@ int vaio_plugin_slot_get_status(int slot, char* out, int cap) {
 }
 
 int vaio_plugin_slot_show_editor(int slot, const char* title) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.showEditor(g_vaio.pEngine, slot, title);
 }
 
 int vaio_plugin_slot_close_editor(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.closeEditor(g_vaio.pEngine, slot);
 }
 
 int vaio_plugin_slot_is_editor_open(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.isEditorOpen(g_vaio.pEngine, slot);
 }
 
 int vaio_plugin_slot_save_preset(int slot, const char* path) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.savePreset(g_vaio.pEngine, slot, path);
 }
 
 int vaio_plugin_slot_load_preset(int slot, const char* path) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.loadPreset(g_vaio.pEngine, slot, path);
 }
 
 int vaio_plugin_slot_set_insert_stage(int slot, int stage) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     return auraplugin::SlotSetStage(g_vaio.pEngine, g_pluginFns,
                                     g_pluginMirror, slot, stage);
 }
 
 int vaio_plugin_slot_get_insert_stage(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 3;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 3;
     return g_pluginFns.getStage(g_vaio.pEngine, slot);
 }
 
 int vaio_plugin_slot_set_channels(int slot, int channels) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
     return auraplugin::SlotSetChannels(g_vaio.pEngine, g_pluginFns,
                                        g_pluginMirror, slot, channels);
 }
 
 int vaio_plugin_slot_get_channels(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0xFF;
     if (!g_vaio.pEngine || !g_pluginFns.Ready()) return 0xFF;
     return g_pluginFns.getChannels(g_vaio.pEngine, slot);
