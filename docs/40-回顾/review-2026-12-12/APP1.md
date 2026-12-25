@@ -171,7 +171,7 @@
 
 **【2026-12-14 修法二已立项（owner 裁定）】** 见 [APP1-20 修法二立项](../../10-架构/APP1-20修法二-EEL编译移出音频isolate-立项-2026-12-14.md)：S1 App 编译 worker（`audio_slots.dart` 同型，handle 按地址传入）、S1b 桥模式、S2 引擎编译不持 `ctrl_mutex`（快速 setter 不再等编译）、S3 可选全控制离线程；含 G1–G5 验收判据与四项待裁定。开工待 owner 排期。
 
-**【2026-12-25 已完工】** 修法二已按 owner 裁定 1A/2A/3A/4A 落地（提交 `2448ed1c`）：EEL 编译移出音频 isolate（常驻 worker + 1A 队列）、三桥同轮 worker 化、引擎编译/安装分离与 `ctrl_mutex` 收窄；实施记录见 [APP1-20 修法二实施](../../20-执行/APP1-20修法二-EEL编译移出音频isolate-实施-2026-12-25.md)。真机 10 s WASAPI 测量待 owner 机器补测。
+**【2026-12-25 已完工】** 修法二已按 owner 裁定 1A/2A/3A/4A 落地（提交 `2448ed1c`）：EEL 编译移出音频 isolate（常驻 worker + 1A 队列）、三桥同轮 worker 化、引擎编译/安装分离与 `ctrl_mutex` 收窄；实施记录见 [APP1-20 修法二实施](../../20-执行/APP1-20修法二-EEL编译移出音频isolate-实施-2026-12-25.md)。真机编译窗口 3A 测量通过（2026-12-25；增量 0/0/0、p99 7.73 ms、writeGap max 19.52 ms ≤ 40 ms）。
 
 - 位置：app/auradsp_app/lib/core/state.dart:1476,1488
 - 类别：性能/并发与RT

@@ -318,6 +318,13 @@
   `_ui_probe_self_test` / `ui_trace_single_channel_test` / `ui_trace_s2_test` /
   `debug_trace_test` / `debug_trace_geometry_test` 52 项 PASS；门禁全套 PASS。
   `run_dart_tests.py` 的 `QUARANTINED` 已移除 `my_scenario_test.dart`。
-- **G2 仍未闭合**：`tools/probes/debug/run_debug.ps1` 默认 `$Exe` 路径少一层
-  （`..\..\app\...` → `..\..\..\app\...`）已修；owner 需用修复后的脚本重跑
-  baseline/stress 两轮，读取 `%TEMP%\auradsp_g2_*.json` 按 3A 口径核对并回填。
+- **G2 已闭合（编译窗口 3A 通过）**：`tools/probes/debug/run_debug.ps1` 默认
+  `$Exe` 路径少一层（`..\..\app\...` → `..\..\..\app\...`）已修。2026-12-25
+  owner 机器真机测量：baseline（light + 测试音 + 拖 `slider1`）稳定段
+  `underruns=0/starved=0/stalls=704`（702 启动空转 + 2 活动），`p99=8.03 ms`、
+  `writeGapMs.max=25.49 ms`；stress（heavy 200,091 B 编译 11.912 s，编译窗口内
+  连续拖 `slider1`）编译窗口增量 `underruns/starved/stalls=0/0/0`，`p99=7.73 ms`
+  （≤ 基线 8.03 + 1 块预算 2.67 ms），`writeGapMs.max=19.52 ms <= bufferMs 40 ms`。
+  原始累计 latest 为 `1/1/102`（100 启动空转 stalls + 1/1/62 ms 测试音起播瞬态，
+  早于 heavy 编译）；另一次 heavy 应用后继续拖到编译结束后的 128 ms 停顿不在
+  编译窗口内，见实施记录 §7.3。S3 按立项口径未启用、无需实施。

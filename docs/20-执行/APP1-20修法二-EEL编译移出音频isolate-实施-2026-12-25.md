@@ -270,8 +270,8 @@
 - G2（3A 口径）：
   - `wasapi_pump_stats_test.dart` 5 项 PASS；`ui_perf_report.py --self-test` PASS；
     `smoke_ui_perf_report` PASS。
-  - **真机 10 s 重脚本连续拖动 WASAPI 测量未执行**（需 owner 机器）；本机仅完成
-    口径脚本、单测与引擎并发测试，真机 `wasapi.latest` 相对基线数据待补。
+  - **真机 10 s 重脚本连续拖动 WASAPI 测量**：2026-12-25 owner 机器完成，编译窗口
+    3A 通过；数据与口径见 §7.3。
 - 门禁：`check_doc_links`、`doc_path_scan`、`patch_id_scan`、
   `hardcoded_path_scan`、`l10n_freshness`、`abi_consistency`、
   `gen_param_contract.py --check`、`gen_apo_param_layout.py --check` 全 PASS。
@@ -319,14 +319,37 @@
   - setter 采样 6,842 次，p99 0.202 ms、max 0.84 ms；
   - 旧脚本输出峰值 0.1，安装后新脚本 0.2；`liveprog.status=1`，`last_error` 空；
   - `RESULT: PASS`。
-- **真机 10 s 重脚本连续拖动 WASAPI 测量仍未执行**（需 owner 机器）；真机
-  `wasapi.latest` 相对基线数据待补。本机压测不等同真机 WASAPI。
+- **真机 10 s 重脚本连续拖动 WASAPI 测量（2026-12-25，owner 机器）**：
+  - 环境：Windows 10 Pro for Workstations，i9-13900HX；本地 WASAPI 默认端点
+    `Voicemeeter Input`，48 kHz / 1920 帧（40 ms）；测试音 440 Hz 正弦；
+    light 脚本 72 B（`slider1` + `spl0/spl1 *= 0.5`），heavy 脚本 200,091 B
+    （50,000 个唯一 EEL 变量名 + `loop(6, eval(s))`）。
+  - **Baseline**（会话 `2026-12-25T13:50:45.234166`，light 脚本 + 测试音 +
+    连续拖 `slider1`）：稳定段快照 `13:52:15`：`underruns=0`、`starved=0`、
+    `stalls=704`（其中 702 为启动无音源空转 20 ms 轮询、2 为活动段），
+    `pumpIntervalMs.p99=8.03 ms`、`max=17.53 ms`，`writeGapMs.max=25.49 ms`。
+  - **Stress**（会话 `2026-12-25T14:19:33.372201`，heavy 编译
+    `14:20:38.926 → 14:20:50.840`，耗时 11.912 s；编译窗口内连续拖 `slider1`）：
+    编译前快照 `14:20:37` 为 `1/1/102`（100 为启动空转 stalls，1 underrun /
+    1 starved / 62 ms 间隙为测试音起播瞬态，均早于 heavy 编译）；编译后快照
+    `14:20:56` 仍为 `1/1/102`，即**编译窗口增量 `underruns/starved/stalls =
+    0/0/0`**；`pumpIntervalMs.p99=7.73 ms`、`max=12.74 ms`，
+    `writeGapMs.max=19.52 ms`。
+  - **3A 判定（活动测量窗口）**：`underruns/starved/stalls` 增量 0/0/0；
+    `p99 7.73 ms <= 基线 8.03 ms + 1 块预算（2.67 ms @128 帧，或 40 ms 设备缓冲）
+    = 10.70 ms`；`writeGapMs.max 19.52 ms <= bufferMs 40 ms` → **PASS**。
+  - **口径说明**：`wasapi.stats` 为会话累计值，启动无音源空转（20 ms 轮询 >
+    15 ms stall 阈值）与测试音起播瞬态会留在 `wasapi.latest`；baseline 原始
+    latest 也有 704 stalls。3A 按测试音稳定后到编译窗口结束的活动窗口增量判定；
+    原始累计 latest 为 baseline `0/0/704`、stress `1/1/102`。
+  - **另一次试跑（不在编译窗口内）**：同一会话里 heavy 应用后继续拖到编译结束后，
+    在编译结束后出现一次 128 ms 泵停顿（`underruns=8`、`starved=1`、`stalls +55`）；
+    该次未计入上述编译窗口 3A。若后续要求 heavy 应用后连续拖动也零欠载，需另查
+    （疑似 liveprog 响应探针 `Isolate.run` 二次编译收尾，或 heavy 激活后的拖动路径）。
 - **2026-12-25 补记**：`tools/probes/debug/run_debug.ps1` 默认 `$Exe` 路径少一层
   （`..\..\app\...` → `..\..\..\app\...`），按默认参数启动会找不到 exe；已修复。
-  owner 需用修复后的脚本重跑 baseline（light 脚本拖 slider1 10 s）与 stress
-  （先 light 编译应用，再导入 heavy 点 Compile 后立刻连续拖 slider1 10 s）两轮，
-  读取 `%TEMP%\auradsp_g2_baseline.json` / `auradsp_g2_stress.json` 按 3A 口径
-  核对并回填；当前 `%TEMP%` 下仍无 `auradsp_g2_*.json` 产物。
+  真机日志保留在 `%TEMP%\auradsp_g2_baseline.jsonl` / `auradsp_g2_stress.jsonl`
+  （不入库）；报告用 `ui_perf_report.py --trace ... --json ...` 生成。
 
 ### 7.4 测试与门禁
 
@@ -365,4 +388,5 @@
 - 新增 [S3 全控制离线程调研与方案](../10-架构/S3全控制离线程-调研与方案-2026-12-25.md)：
   盘点音频 isolate 上剩余控制路径、泵真正依赖的 5 个参数、桥控制并发约束；
   对比 S3-A1/A2/A3/B，推荐 G2 失败时先做 S3-A1（控制面 worker + 原生桥控制锁），
-  不建议直接做 S3-B。当前结论：**S3 暂不启动，先补 G2 真机数据**。
+  不建议直接做 S3-B。当前结论：**G2 编译窗口已按 3A 通过，S3 未启用、无需实施**
+  （另一次 heavy 应用后继续拖到编译结束后的 128 ms 停顿不在编译窗口内，见 §7.3）。
