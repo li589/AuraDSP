@@ -225,8 +225,9 @@ for c in [0, 1, 3, 4, 5, 6, 7]:
     check(f"Mode 1 半选对 (mask=0x04): ch{c} 100% 直通", dev < 1e-6, f"dev={dev:.2e}")
 
 # 测试全选对：设置 comp.channels=0x0C (ch2 与 ch3 均选中：pair 1)
+# 掩码变更会强制重建 comp 表并复位状态（c7b01eda），需多跑几块让 GR 包络建立。
 e.set_i("comp.channels", 0x0C)
-for b in range(10):
+for b in range(20):
     sig = make_dynamic_signal(b)
     last_out = e.process(sig, BLOCK)
     last_sig = sig

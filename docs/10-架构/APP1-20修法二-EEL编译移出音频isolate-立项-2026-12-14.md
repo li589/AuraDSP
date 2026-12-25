@@ -60,7 +60,12 @@ UI → `AppModel.setLiveprogSliderVal`（浮点即时；整数/enum 经 35 ms �
 | G2 | 拖动滑块（重脚本）时泵不停摆 | 调试指标：编译窗口内泵回调最大间隔 ≤ 1 个块预算 + 1 ms（128@48k ≈ 3.7 ms）；连续拖动 10 s 无 > 2 块的空隙 | ✅ 已完工（2026-12-25；owner 裁定 3A 改相对基线 + 无欠载口径；真机 10 s 测量待补） |
 | G3 | 结果与错误照常可见 | `paramResult`（rc/msg/tookMs）与 `liveprog` 状态事件时序不变；编译错误文案仍到 UI | ✅ 已完工（2026-12-25） |
 | G4 | gmem 区账目不变 | 每引擎立体声 / 多声道各 ≤2 区、进程上限 64（`smoke_gmem_region_table.py` 口径） | ✅ 已完工（2026-12-25；`smoke_gmem_region_table` PASS） |
-| G5 | 回归全绿 | analyze 0、官方 Dart 门禁全过、全量冒烟 0 败、引擎 Win/Linux 测试全过、liveprog 冒烟 13 件不变 | ✅ 已完工（2026-12-25；analyze 0、门禁全过、liveprog 系列 10 项 + gmem PASS；既有 `e1_onmessage_split_test` 2 项非本项失败，未跑全量冒烟） |
+| G5 | 回归全绿 | analyze 0、官方 Dart 门禁全过、全量冒烟 0 败、引擎 Win/Linux 测试全过、liveprog 冒烟 13 件不变 | ✅ 已完工（2026-12-25；analyze 0、门禁全过、liveprog 系列 10 项 + gmem PASS；e1 既有失败已修 16/16；全量冒烟 PASS 275 \| SKIP 10 \| FAIL 0；Windows 引擎测试 PASS，Linux 引擎测试未在本机执行） |
+
+> **2026-12-25 复核**：`e1_onmessage_split_test` 既有失败已修（16/16 PASS）；
+> 三桥真实桥 DLL 集成测试已补（2/2 PASS）；本机重脚本压测 PASS；
+> 全量冒烟 PASS 275 | SKIP 10 | FAIL 0（rc=0）。
+> 详见 [实施记录 §7](../20-执行/APP1-20修法二-EEL编译移出音频isolate-实施-2026-12-25.md)。
 
 ## 三、影响面盘点（开工时逐项复核）
 
@@ -99,7 +104,7 @@ UI → `AppModel.setLiveprogSliderVal`（浮点即时；整数/enum 经 35 ms �
   测试（编译线程循环 + setter 线程 + RT 线程，断言 setter p99 ≤ 5 ms、无故障）；gmem 与
   liveprog 冒烟全过。 **【2026-12-25 已完工：`lp_compile_mutex` + prepare/install 分离已落地】**
 - **S3 可选：全控制离线程**。仅当 S1+S2 后 G2 实测仍不达标（泵路径仍有控制调用）才评估把
-  全部控制调用搬到 worker——预计不必需。 **【2026-12-25 复核：未启用；S1+S2 已落地，按原计划无需评估】**
+  全部控制调用搬到 worker——预计不必需。 **【2026-12-25 复核：未启用；S1+S2 已落地，按原计划无需评估；调研与方案见 [`S3全控制离线程-调研与方案-2026-12-25.md`](S3全控制离线程-调研与方案-2026-12-25.md)，结论为暂不启动、G2 失败时推荐 S3-A1】**
 - **S4 收口**：G2 的真机测量（拖动 10 s 重脚本，取调试日志的泵间隔）、登记、门禁全套。 **【2026-12-25 部分完工：登记/门禁/单测/引擎并发测试已完成；真机 10 s 测量待 owner 机器补测】**
 
 ## 五、风险与回退

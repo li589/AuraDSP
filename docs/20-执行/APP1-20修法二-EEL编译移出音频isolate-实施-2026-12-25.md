@@ -289,3 +289,74 @@
   `apply_liveprog` / `apply_liveprogmc`（禁用时等价于显式 Disable/SetEnabled(0)）；
   现有测试通过。
 - 提交：`2448ed1c`（代码/测试/生成物/PATCHES/方案文档）；复核记录与 memory 回写随后提交。
+
+## 7. 2026-12-25 复核收口
+
+### 7.1 既有失败修复：`e1_onmessage_split_test.dart`
+
+- 结构断言从 56 个 case 更新为 58 个（HEAD `state_events.dart` 已新增
+  `wasapiPerf` / `asioPayloadTruncated`）；单 case 族跳过表补 `_onLatencyTable` /
+  `_onWasapiPerf`（两者没有内层 switch，原测试未覆盖到）。
+- 行为契约新增两项：`wasapiPerf` 写入 `DebugTrace` 的 `perf/wasapi.stats`；
+  `asioPayloadTruncated` 投递 `NoticeLevel.warning` 通知。
+- 验证：`e1_onmessage_split_test.dart` 16/16 PASS。
+
+### 7.2 三桥真实桥 DLL 集成测试
+
+- `LiveprogCompileWorker` 新增可选 `bridgePaths`（生产留空，走 `BridgeManager`
+  默认候选；测试/诊断可显式指定桥 DLL 路径）。
+- `AuraVmBridge` / `AuraAsioBridge` / `AuraVaioBridge` 新增 `openPath`（按显式
+  路径打开并做核心符号 + ABI 校验，不写进程缓存）。
+- `liveprog_compile_worker_test.dart` 新增真实桥 DLL 用例：加载
+  `auravm_bridge.dll` / `auraasio_bridge.dll` / `auravaio_bridge.dll`，验证
+  `compile(bridgeId: 'vaio')` 与 `bridgeSetParamStr`（vm/asio）路径；2/2 PASS。
+- 验证：`liveprog_compile_worker_test.dart` 2/2 PASS。
+
+### 7.3 本机压测与 G2
+
+- 重脚本 200,066 字节（50,000 个唯一 EEL 变量名 + `loop(6, eval(s))`）：
+  - 编译 wall 10.303 s；编译窗口内 RT 产出 96,845 块，RT 单块最大 0.404 ms；
+  - setter 采样 6,842 次，p99 0.202 ms、max 0.84 ms；
+  - 旧脚本输出峰值 0.1，安装后新脚本 0.2；`liveprog.status=1`，`last_error` 空；
+  - `RESULT: PASS`。
+- **真机 10 s 重脚本连续拖动 WASAPI 测量仍未执行**（需 owner 机器）；真机
+  `wasapi.latest` 相对基线数据待补。本机压测不等同真机 WASAPI。
+
+### 7.4 测试与门禁
+
+- `flutter analyze`：0 issue。
+- APP1-20 相关 9 文件（e1/queue/worker/superseded/slider_realtime/ide_integration/
+  bridge_replay/wasapi_pump_stats/app1_gen_guard）：60 项 PASS。
+- `dsp_boundary_test liveprog`：PASS。
+- liveprog 系列 smoke 11 项（含 `smoke_gmem_region_table`）：PASS。
+- `ui_perf_report.py --self-test` + `smoke_ui_perf_report`：PASS。
+- 全量冒烟：`python test/runner.py --smoke --no-progress-ui` →
+  `PASS 275 | SKIP 10 | FAIL 0`（rc=0；SKIP 为 9 个平台跳过 +
+  `smoke_vm_protect.py` 环境跳过）。首轮全量冒烟 9 项失败已逐项 triage 并修复：
+  - **APP1-20 自身**：`liveprog_compile_worker.dart` `close()` 的 `catch (_)`
+    改绑定 `e` + `// swallow:` 标记（`smoke_d4b_swallow` 违规清零）；同门禁的
+    C 类/限流出口/tag 计数同步 `c5415fc1` 新增的 `latency-probe`
+    （C 3→4、throttled 15→16、`WANT_TAGS` 补 `latency-probe`）。
+  - **既有测试过期/测试代码缺口（非本项引入，按当前行为修正断言或补覆盖）**：
+    `smoke_mc_channel_levels` 按 L-9 真多声道自动离散拆为 [8a]/[8b]/[8c]
+    （含 `upmix_fill=1` 矩阵回填）；`smoke_post_trim_scope` [B] 改纯 FL/FR 矩阵
+    并补 [B2] L-9 自动离散；`smoke_r47_input_metering` 表头术语改「输入级
+    IN/OUT」；`smoke_dart_chcap_authority` raw 探针改查 `audio_wav.dart` 的
+    `decodeWavFile(path, fold: false` + `decodePlaybackSourceOffThread`；
+    `smoke_apo_transit_contract` 适配 RV22-APP-14 异步 `flushAll`/`onString`
+    与 `_ensureRoot` 新签名；`smoke_plugin_probe_api` 缓存键检查接受
+    `pluginCacheKey(e)`/`pluginCacheKey(p)`；`smoke_mc_comp_persch` 掩码变更
+    强制重建后多跑 10 块让 GR 包络建立；`tools/tests/test_push_via_api.py`
+    两处 `check_output(text=True)` 补 `encoding="utf-8", errors="replace"`。
+- 门禁：`check_doc_links` / `doc_path_scan` / `patch_id_scan` /
+  `hardcoded_path_scan` / `l10n_freshness` / `abi_consistency` /
+  `gen_param_contract --check` / `gen_apo_param_layout --check` 全 PASS。
+- 行尾/空白：已修改 tracked 文件均 LF；新增 S3 调研文档 LF；
+  `git -c core.whitespace=cr-at-eol diff --check` 无输出。
+
+### 7.5 S3 调研
+
+- 新增 [S3 全控制离线程调研与方案](../10-架构/S3全控制离线程-调研与方案-2026-12-25.md)：
+  盘点音频 isolate 上剩余控制路径、泵真正依赖的 5 个参数、桥控制并发约束；
+  对比 S3-A1/A2/A3/B，推荐 G2 失败时先做 S3-A1（控制面 worker + 原生桥控制锁），
+  不建议直接做 S3-B。当前结论：**S3 暂不启动，先补 G2 真机数据**。

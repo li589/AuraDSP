@@ -12,8 +12,10 @@
 断言（48k，8 声道）：
   [A] 离散对照：仅 ch5 有正弦，post.gain.c5=+12 dB →
       ch5 稳态 RMS 增益 ≈ +12 dB（trim 真实生效）；
-  [B] 矩阵：全声道正弦，c2..c7 全设 +12 dB → 全输出与全 0 时
-      逐样本一致（相对差 < 1e-3，trim 完全无效）；
+  [B] 矩阵（纯 FL/FR 立体声内容）：仅 FL/FR 有正弦，c2..c7 全设
+      +12 dB → 全输出与全 0 时逐样本一致（相对差 < 1e-3，trim 完全无效）；
+  [B2] 真多声道源在 mode=0 下按 L-9 自动走离散链：全声道正弦时
+      c2..c7 trim 生效（输出相对全 0 明显变化）；
   [C] 双耳：同 [B] 设置 → FL/FR 输出与全 0 时一致，且
       ch2..c7 输出恒为 0（折叠写回口径）。
 """
@@ -113,13 +115,22 @@ gain_db = 20.0 * math.log10(r1[5] / r0[5]) if r0[5] > 0 else -999.0
 check("[A] 离散模式 c5=+12dB → ch5 增益 ≈ +12 dB",
       abs(gain_db - 12.0) < 0.6, "got %.2f dB (rms %.4f -> %.4f)" % (gain_db, r0[5], r1[5]))
 
-# [B] 矩阵：c2..c7 全部无效
+# [B] 矩阵（纯 FL/FR 立体声内容）：c2..c7 全部无效
+_, out0 = run(0, False, {}, {0, 1})
+_, out1 = run(0, False, {c: 12.0 for c in range(2, 8)}, {0, 1})
+diff = max(abs(a - b) for a, b in zip(out0, out1))
+peak = max(abs(a) for a in out0)
+check("[B] 矩阵模式（纯 FL/FR）c2..c7=+12dB → 输出逐样本不变",
+      peak > 0.01 and diff < 1e-3 * peak,
+      "peak=%.4f diff=%.6f" % (peak, diff))
+
+# [B2] L-9：真多声道源在 mode=0 下自动走离散链，c2..c7 trim 生效
 _, out0 = run(0, False, {}, ALL)
 _, out1 = run(0, False, {c: 12.0 for c in range(2, 8)}, ALL)
 diff = max(abs(a - b) for a, b in zip(out0, out1))
 peak = max(abs(a) for a in out0)
-check("[B] 矩阵模式 c2..c7=+12dB → 输出逐样本不变",
-      peak > 0.01 and diff < 1e-3 * peak,
+check("[B2] 真多声道源在 mode=0 下自动离散 → c2..c7 trim 生效",
+      peak > 0.01 and diff > 1e-3 * peak,
       "peak=%.4f diff=%.6f" % (peak, diff))
 
 # [C] 双耳：c2..c7 无效 + 非 FL/FR 输出为零

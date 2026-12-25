@@ -257,3 +257,33 @@
   快照）；现有 liveprog smokes 全绿，语义差异已记录。
 - 提交：`2448ed1c`（代码/测试/生成物/PATCHES/方案文档）；本复核记录与 memory
   回写随后提交。
+
+### 6.5 2026-12-25 复核收口（APP1-20 残余）
+
+- **既有失败已修**：`e1_onmessage_split_test.dart` 结构断言更新为 58 个 case，
+  单 case 族跳过表补 `_onLatencyTable` / `_onWasapiPerf`；新增 `wasapiPerf` 写
+  `DebugTrace perf/wasapi.stats` 与 `asioPayloadTruncated` 投递警告通知两项行为
+  契约；16/16 PASS。原 §6.4 的「既有失败」项关闭。
+- **三桥真实桥 DLL 集成已补**：`LiveprogCompileWorker` 新增可选 `bridgePaths`；
+  三桥绑定类新增 `openPath`；`liveprog_compile_worker_test.dart` 新增真实
+  `auravm_bridge.dll` / `auraasio_bridge.dll` / `auravaio_bridge.dll` 用例，
+  覆盖 `compile(bridgeId: 'vaio')` 与 `bridgeSetParamStr`（vm/asio）；2/2 PASS。
+  原 §6.4 的「未用真实桥 DLL 做集成测试」项关闭。
+- **本机压测**：200,066 字节重脚本编译 wall 10.303 s，编译窗口内 RT 96,845 块、
+  单块最大 0.404 ms；setter p99 0.202 ms、max 0.84 ms；输出 0.1 → 0.2；
+  `liveprog.status=1`；RESULT PASS。
+- **全量冒烟已闭合**：`PASS 275 | SKIP 10 | FAIL 0`（rc=0；9 平台跳过 +
+  `smoke_vm_protect.py` 环境跳过）。首轮 9 项失败已逐项 triage：1 项为 APP1-20
+  自身 `liveprog_compile_worker.dart` `catch (_)`（已修），其余 8 项为近期提交后的
+  既有测试过期/测试代码编码缺口（L-9 真多声道自动离散、RV22-APP-14 异步中转、
+  F-12 术语、`pluginCacheKey(e)`、`comp.channels` 强制重建后 GR 建立时间、
+  `test_push_via_api.py` 子进程编码），已按当前行为修正断言/补覆盖，未放宽门禁。
+- **仍未闭合**：G2 真机 10 s 重脚本连续拖动 WASAPI 测量（需 owner 机器，
+  `wasapi.latest` 相对基线数据待补）。
+- **S3 调研**：新增
+  [`docs/10-架构/S3全控制离线程-调研与方案-2026-12-25.md`](../../10-架构/S3全控制离线程-调研与方案-2026-12-25.md)；
+  结论为暂不启动，G2 失败时推荐 S3-A1（控制面 worker + 原生桥控制锁）。
+- 验证：`flutter analyze` 0 issue；APP1-20 相关 9 文件 60 项 PASS；
+  `dsp_boundary_test liveprog` PASS；liveprog 系列 smoke 11 项 PASS；
+  `ui_perf_report.py --self-test` + `smoke_ui_perf_report` PASS；
+  全量冒烟 PASS 275 | SKIP 10 | FAIL 0；门禁全套 PASS。

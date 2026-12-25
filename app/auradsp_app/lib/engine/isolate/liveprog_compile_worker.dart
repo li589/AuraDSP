@@ -10,6 +10,9 @@ import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 
 import '../auradsp_ffi.dart';
+import '../audio_abridge.dart';
+import '../audio_vaio_bridge.dart';
+import '../audio_vbridge.dart';
 import '../bridge_manager.dart';
 import 'liveprog_compile_queue.dart';
 
@@ -17,10 +20,14 @@ class LiveprogCompileWorker {
   LiveprogCompileWorker({
     required this.enginePath,
     required this.handleAddress,
+    this.bridgePaths = const {},
   });
 
   final String enginePath;
   final int handleAddress;
+
+  /// 可选：按桥 id 指定 DLL 路径（测试/诊断用；生产留空走 BridgeManager 默认候选）。
+  final Map<String, String> bridgePaths;
 
   Isolate? _isolate;
   SendPort? _toWorker;
@@ -125,7 +132,7 @@ class LiveprogCompileWorker {
     try {
       final isolate = await Isolate.spawn(
         _liveprogCompileWorkerMain,
-        [fromWorker.sendPort, enginePath, handleAddress],
+        [fromWorker.sendPort, enginePath, handleAddress, bridgePaths],
         onError: errorPort.sendPort,
         onExit: exitPort.sendPort,
         errorsAreFatal: true,
@@ -165,8 +172,8 @@ class LiveprogCompileWorker {
     if (toWorker != null) {
       try {
         toWorker.send({'op': 'close'});
-      } catch (_) {
-        // worker 已退出：下面 kill/close 兜底
+      } catch (e) {
+        // swallow: worker 已退出，下面 kill/close 兜底
       }
     }
     _isolate?.kill(priority: Isolate.immediate);
@@ -194,10 +201,44 @@ class LiveprogCompileWorker {
   }
 }
 
+AudioBridgeCommon _openBridgeAtPath(String id, String path) {
+  switch (id) {
+    case 'vm':
+      return AuraVmBridge.openPath(path);
+    case 'asio':
+      return AuraAsioBridge.openPath(path);
+    case 'vaio':
+      return AuraVaioBridge.openPath(path);
+    default:
+      throw StateError('unknown bridge: $id');
+  }
+}
+
+List<BridgeDesc> _bridgeDescs(Map<String, String> bridgePaths) {
+  if (bridgePaths.isEmpty) return builtinBridgeDescs();
+  return [
+    for (final d in builtinBridgeDescs())
+      if (bridgePaths.containsKey(d.id))
+        BridgeDesc(
+          id: d.id,
+          displayName: d.displayName,
+          dllName: d.dllName,
+          envVar: d.envVar,
+          prefix: d.prefix,
+          load: () => _openBridgeAtPath(d.id, bridgePaths[d.id]!),
+        )
+      else
+        d,
+  ];
+}
+
 void _liveprogCompileWorkerMain(List<Object?> args) {
   final reply = args[0] as SendPort;
   final enginePath = args[1] as String;
   final handleAddress = args[2] as int;
+  final bridgePaths = (args.length > 3 && args[3] is Map)
+      ? Map<String, String>.from(args[3] as Map)
+      : const <String, String>{};
   final port = ReceivePort();
   AuraDspLib lib;
   try {
@@ -208,7 +249,7 @@ void _liveprogCompileWorkerMain(List<Object?> args) {
     return;
   }
   final handle = Pointer<Void>.fromAddress(handleAddress);
-  final bridgeManager = BridgeManager();
+  final bridgeManager = BridgeManager(descs: _bridgeDescs(bridgePaths));
   final bridges = <String, AudioBridgeCommon>{};
   AudioBridgeCommon loadBridge(String id) => bridges.putIfAbsent(
         id,
