@@ -98,8 +98,10 @@ def main():
               c >= 0 and a >= 0 and c < a)
 
     # 4. 失败仍登记重试（startVaioBridge 带命名参数表，func_body
-    # 会停在参数表括号上，故按定义偏移后的窗口判读）
-    d4 = src.find("void startVaioBridge(")
+    # 会停在参数表括号上，故按定义偏移后的窗口判读；返回类型已改为
+    # Future<void>，按异步/同步定义都匹配，避免签名演进再次误判）
+    m4 = re.search(r"\b(?:Future<void>|void)\s+startVaioBridge\s*\(", src)
+    d4 = m4.start() if m4 else -1
     check("startVaioBridge exists", d4 >= 0)
     if d4 >= 0:
         window4 = src[d4:d4 + 6000]
