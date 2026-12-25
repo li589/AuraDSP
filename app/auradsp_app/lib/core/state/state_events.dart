@@ -80,6 +80,10 @@ extension StateEvents on AppModel {
 
   void _onMessage(dynamic raw) {
     if (_disposed || raw is! Map) return;
+    if (raw['evt'] == '_isoExit') {
+      _onIsolateExit((raw['token'] as num?)?.toInt() ?? -1);
+      return;
+    }
     /* 复核（2026-12-17）：事件体逐字段硬转换；单条坏事件（字段缺失/类型
      * 漂移）此前会抛出监听回调，被 runZonedGuarded 只记日志，且异常点之前
      * 的字段已被写入、之后的 _paramValues 同步与 _notifyUi 全部跳过——UI
@@ -193,7 +197,9 @@ extension StateEvents on AppModel {
       case 'paramResult':
         final rc = raw['rc'] as int;
         final id = raw['id'] as String;
-        final t0 = _pendingSentAt.remove(id);
+        final superseded = raw['superseded'] == true;
+        // 1A superseded 回执对应旧请求：保留 _pendingSentAt 给仍在途的最新请求。
+        final t0 = superseded ? null : _pendingSentAt.remove(id);
         final tookMs = t0 == null
             ? -1
             : DateTime.now().millisecondsSinceEpoch - t0;
@@ -211,6 +217,9 @@ extension StateEvents on AppModel {
           value: raw['value'],
           msg: (raw['msg'] as String?) ?? '',
         );
+        // APP1-20 修法二（1A）：被更新请求顶替的编译不是失败，不写
+        // lpError / lpCompileMs，也不触发 getParams 回读。
+        if (superseded) return;
         // v3：脚本编译耗时回传（成功失败都记，供胶囊展示）
         if (id == ParamId.lpCode && raw['tookMs'] is int) {
           lpCompileMs = raw['tookMs'] as int;
@@ -579,6 +588,7 @@ extension StateEvents on AppModel {
         // 真实设备缓冲段（一个 endpoint buffer 的上界）；引擎值不再冒充路径。
         pathLatencyMs = deviceBufferLatencyMs;
         setConn(EngineConn.ready);
+        _resetConnectWatchdog();
         // 第四十五轮 S2：新 isolate 的钳制器从缺省 8 起步——把
         // 当前分模式能力补发一遍（重启恢复口径，幂等）。
         _sendChCap();
@@ -735,6 +745,7 @@ extension StateEvents on AppModel {
         engineCoreLatencyMs = 0.0;
         engineComponentLatencyMs.clear();
         setConn(EngineConn.fatal);
+        _resetConnectWatchdog();
         fatalMsg = raw['msg'] as String;
         _notifyUi();
         // 设备被占是持续态（对端独占释放前不会好）：backoff 重起，
@@ -1525,6 +1536,16 @@ void _onBackendStatus(Map raw) {
 
   /// E1（2026-12-16）拆分：原 `case 'params':` 分支，逐字搬运。
   void _onParams(Map raw) {
+    if (raw['failed'] == true) {
+      if (_readbackPending) {
+        final rid = raw['rid'];
+        if (rid is num && rid.toInt() != _readbackRequestId) {
+          return; // 旧请求的失败回执：不得清掉当前回读租约
+        }
+        _readbackPending = false;
+      }
+      return;
+    }
     // Root 经典模式：参数全走效果 HAL，本地 isolate 引擎停在缺省链；
     // 采纳它的回读会把 UI 的效果/脚本冲刷回关闭（2026-12-04 真机
     // 实报「打开约 0.5s 后自动关闭」）。attach 期间模型即真相源，

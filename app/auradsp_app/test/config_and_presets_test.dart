@@ -2508,7 +2508,7 @@ void main() {
   // ---------------------------------------------------------------------
   group('字符串回读（eq.curve / arbmag.string / liveprog.code）', () {
     test('isolate getParams 转发三串且带独立 cap', () {
-      final src = readRepoSource('lib/engine/audio_isolate.dart');
+      final src = readRepoSource('lib/engine/isolate/audio_control_ops.dart');
       // 源码格式化（换行、参数分行）不应让契约失效：比较前去掉空白。
       final srcNoWs = src.replaceAll(RegExp(r'\s+'), '');
       expect(

@@ -1078,8 +1078,81 @@ extension StateCore on AppModel {
 
   // ---- isolate 生命周期 ----
 
+  void _cancelConnectTimers() {
+    _connectTimer?.cancel();
+    _connectTimer = null;
+    _connectRetryTimer?.cancel();
+    _connectRetryTimer = null;
+  }
+
+  void _resetConnectWatchdog() {
+    _cancelConnectTimers();
+    _connectRetry.reset();
+  }
+
+  void _armConnectWatchdog(int token) {
+    _connectTimer?.cancel();
+    _connectTimer = Timer(EngineConnectRetry.timeout, () {
+      _connectTimer = null;
+      _onConnectTimeout(token);
+    });
+  }
+
+  void _onConnectTimeout(int token) {
+    if (_disposed || token != _spawnSeq || conn != EngineConn.connecting) {
+      return;
+    }
+    _handleConnectFailure(
+      token,
+      'timeout after ${EngineConnectRetry.timeout.inSeconds}s',
+    );
+  }
+
+  void _handleConnectFailure(int token, String reason) {
+    if (_disposed || token != _spawnSeq || conn != EngineConn.connecting) {
+      return;
+    }
+    _connectTimer?.cancel();
+    _connectTimer = null;
+    final delay = _connectRetry.nextDelay();
+    if (delay == null) {
+      _connectRetryTimer?.cancel();
+      _connectRetryTimer = null;
+      fatalMsg =
+          'engine connect failed after '
+          '${EngineConnectRetry.retryDelays.length} retries: $reason';
+      setConn(EngineConn.fatal);
+      _notifyUi();
+      dbgLog('isolate connect failed permanently: $reason');
+      return;
+    }
+    dbgLog(
+      'isolate connect failed ($reason); retry '
+      '${_connectRetry.attempts}/${EngineConnectRetry.retryDelays.length} '
+      'in ${delay.inSeconds}s',
+    );
+    _connectRetryTimer?.cancel();
+    _connectRetryTimer = Timer(delay, () {
+      _connectRetryTimer = null;
+      if (_disposed || token != _spawnSeq || conn != EngineConn.connecting) {
+        return;
+      }
+      _restartIsolate(resetConnectRetry: false);
+    });
+  }
+
+  void _onIsolateExit(int token) {
+    if (_disposed || token != _spawnSeq) return;
+    if (conn == EngineConn.connecting) {
+      _handleConnectFailure(token, 'isolate exited before ready');
+      return;
+    }
+    dbgLog('audio isolate exited unexpectedly (conn=$conn)');
+  }
+
   void _spawn() {
     if (_disposed) return;
+    _cancelConnectTimers();
     setConn(EngineConn.connecting);
     isolateSpawnSampleRate = config.sampleRate; // ENG-2：生成率锚点
     _notifyUi();
@@ -1091,6 +1164,7 @@ extension StateCore on AppModel {
     // 把 config 里真正被引擎消费的字段随 isolate 一起传下去。
     // 此前这些字段只被序列化到 config.json，生产代码从不读取（改配置零效果）。
     final token = ++_spawnSeq;
+    _armConnectWatchdog(token);
     final spawned = Isolate.spawn(audioIsolateMain, {
       'toMain': port.sendPort,
       'maxBlockFrames': config.maxBlockFrames,
@@ -1120,10 +1194,19 @@ extension StateCore on AppModel {
             return;
           }
           _iso = iso;
+          try {
+            iso.addOnExitListener(
+              port.sendPort,
+              response: {'evt': '_isoExit', 'token': token},
+            );
+          } catch (e, st) {
+            swallow(e, st);
+          }
         })
         .catchError((Object e, StackTrace st) {
-          // spawn 失败不得变成未处理异步错误；连接态由既有的超时/重试面处理。
+          // spawn 失败不得变成未处理异步错误；交给连接看门狗退避重试。
           swallow(e, st);
+          _handleConnectFailure(token, 'spawn failed: $e');
         });
     port.listen(_onMessage);
     if (!_trayVisibilitySubscribed) {
@@ -1146,7 +1229,12 @@ extension StateCore on AppModel {
     _onMessage(raw);
   }
 
-  void _restartIsolate() {
+  void _restartIsolate({bool resetConnectRetry = true}) {
+    if (resetConnectRetry) {
+      _resetConnectWatchdog();
+    } else {
+      _cancelConnectTimers();
+    }
     _advanceVizGeneration();
     // 立即作废旧 isolate 的 source 回执；不能等到 ready 再递增，否则
     // 停止/重启等待窗口里的旧失败仍可能回滚当前主状态。

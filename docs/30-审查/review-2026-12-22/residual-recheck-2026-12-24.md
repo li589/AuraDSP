@@ -197,3 +197,134 @@
 - RV18-ENG 21 提交：`dd7ea592`（代码/测试/生成物/方案文档）；`7124d99b`（Android HAL 钉死几何
   快照 seqlock，避免 `setNamedParam` 重钉与 `process` 并发撕裂）；本文档与 memory 回写随后提交。
 - RV22-APP-14 提交：`87afaa58`（代码/测试/方案文档）；本文档与 memory 回写随后提交。
+
+
+## 六、2026-12-25 APP1-20 修法二：EEL 编译移出音频 isolate（已完工 2026-12-25）
+
+### 6.1 owner 裁定
+
+- 队列策略 **1A**：每 id 最多一个 in-flight，pending 只留最新；被顶掉的 pending
+  立即回 `paramResult`（`superseded: true`、`rc: Status.eState`、`msg: 'superseded'`），
+  不写 `lpError` / `lpCompileMs`、不触发 `getParams`。
+- 桥 **2A**：三桥 `setParamStr` 与本地编译同轮在 worker 内完成；桥切换/重启用
+  `BridgeManager.generation` 代际 + worker-only 补发纠正。
+- G2 **3A**：相对基线 + 无欠载（`underruns/starved/stalls == 0`，
+  `pumpIntervalMs.p99 <= 基线 p99 + 1 块预算`，`writeGapMs.max <= bufferMs`）。
+- S2 **4A**：S1 + S2 同轮完整修复（编译/安装分离、`ctrl_mutex` 收窄）。
+
+### 6.2 落地
+
+- Dart：新增 `liveprog_compile_queue.dart`（1A 队列）、`liveprog_compile_worker.dart`
+  （常驻 worker isolate，加载引擎库与桥 DLL）；`audio_isolate.dart` 对
+  `liveprog.code` / `liveprogmc.code` 入队并统一处理回执；`bridge_manager.dart`
+  新增 `generation`；`state_events.dart` 识别 `superseded`。
+- 引擎：`auradsp_handle_s` 新增 `lp_compile_mutex`（锁序
+  `lp_compile_mutex -> ctrl_mutex`）；`liveprog.code` / `liveprogmc.code` 在
+  `ctrl_mutex` 外编译影子槽，快照与安装两段短临界区；`liveprog.unload` /
+  `liveprogmc.unload` 同锁序；`auradsp_destroy` 先等在途编译再释放资源；
+  `LiveProgCompilePrepare` / `LiveProgInstall` 与 `mc_liveprog_prepare` /
+  `mc_liveprog_install` 落地；legacy 改动登记 `engine/legacy/PATCHES.md` P-127。
+- 方案与实施记录：`docs/20-执行/APP1-20修法二-EEL编译移出音频isolate-实施-2026-12-25.md`。
+
+### 6.3 验证
+
+- `flutter analyze` 0 issue；新增 `liveprog_compile_queue_test`（6）、
+  `liveprog_compile_worker_test`（1，真实加载 `auradsp_engine.dll`）、
+  `liveprog_superseded_event_test`（1）PASS；APP1-20 相关 8 文件 43 项 PASS；
+  回归 11 文件 82 项 PASS。
+- 引擎构建 `auradsp_engine` + `dsp_boundary_test` OK；`dsp_boundary_test liveprog`
+  PASS（含新增编译锁边界并发测试）；liveprog 系列 smoke 10 项 PASS；
+  `smoke_gmem_region_table` PASS。
+- G2：`wasapi_pump_stats_test` 5 项 PASS；`ui_perf_report.py --self-test` PASS；
+  `smoke_ui_perf_report` PASS；**真机 10 s 重脚本连续拖动 WASAPI 测量未执行**
+  （需 owner 机器），真机 `wasapi.latest` 相对基线数据待补。
+- 门禁：`check_doc_links` / `doc_path_scan` / `patch_id_scan` /
+  `hardcoded_path_scan` / `l10n_freshness` / `abi_consistency` /
+  `gen_param_contract --check` / `gen_apo_param_layout --check` 全 PASS。
+- 行尾：已修改 tracked 文件除 `engine/engine_param_table.h` 保持原始 mixed
+  （仅 1 行 LF）外均为 LF；新增文件均 LF；`git -c core.whitespace=cr-at-eol diff --check`
+  无输出。
+
+### 6.4 既有失败与未验证边界
+
+- **既有失败（非本项引入）**：`e1_onmessage_split_test.dart` 两项结构断言期望
+  `_onMessage` 56 个 case，但 HEAD `state_events.dart` 已有 58 个
+  （`b059b994` / `24edb166` 新增 `wasapiPerf` / `asioPayloadTruncated` 未同步测试）；
+  本项未改 `_onMessage` 分发器，未修改该测试掩盖。
+- 三桥 worker 路径未用真实桥 DLL 做集成测试（仅代码路径与本地引擎 worker 测试；
+  桥 DLL 可能未构建）；桥回执判读由 `bridge_replay_test` 覆盖。
+- `LiveProgCompileInto` 立体声滑块初值改为 host `p.lp_param` 快照（旧为活动 VM
+  快照）；现有 liveprog smokes 全绿，语义差异已记录。
+- 提交：`2448ed1c`（代码/测试/生成物/PATCHES/方案文档）；本复核记录与 memory
+  回写随后提交。
+
+### 6.5 2026-12-25 复核收口（APP1-20 残余）
+
+- **既有失败已修**：`e1_onmessage_split_test.dart` 结构断言更新为 58 个 case，
+  单 case 族跳过表补 `_onLatencyTable` / `_onWasapiPerf`；新增 `wasapiPerf` 写
+  `DebugTrace perf/wasapi.stats` 与 `asioPayloadTruncated` 投递警告通知两项行为
+  契约；16/16 PASS。原 §6.4 的「既有失败」项关闭。
+- **三桥真实桥 DLL 集成已补**：`LiveprogCompileWorker` 新增可选 `bridgePaths`；
+  三桥绑定类新增 `openPath`；`liveprog_compile_worker_test.dart` 新增真实
+  `auravm_bridge.dll` / `auraasio_bridge.dll` / `auravaio_bridge.dll` 用例，
+  覆盖 `compile(bridgeId: 'vaio')` 与 `bridgeSetParamStr`（vm/asio）；2/2 PASS。
+  原 §6.4 的「未用真实桥 DLL 做集成测试」项关闭。
+- **本机压测**：200,066 字节重脚本编译 wall 10.303 s，编译窗口内 RT 96,845 块、
+  单块最大 0.404 ms；setter p99 0.202 ms、max 0.84 ms；输出 0.1 → 0.2；
+  `liveprog.status=1`；RESULT PASS。
+- **全量冒烟已闭合**：`PASS 275 | SKIP 10 | FAIL 0`（rc=0；9 平台跳过 +
+  `smoke_vm_protect.py` 环境跳过）。首轮 9 项失败已逐项 triage：1 项为 APP1-20
+  自身 `liveprog_compile_worker.dart` `catch (_)`（已修），其余 8 项为近期提交后的
+  既有测试过期/测试代码编码缺口（L-9 真多声道自动离散、RV22-APP-14 异步中转、
+  F-12 术语、`pluginCacheKey(e)`、`comp.channels` 强制重建后 GR 建立时间、
+  `test_push_via_api.py` 子进程编码），已按当前行为修正断言/补覆盖，未放宽门禁。
+- **仍未闭合**：G2 真机 10 s 重脚本连续拖动 WASAPI 测量（需 owner 机器，
+  `wasapi.latest` 相对基线数据待补）。
+- **S3 调研**：新增
+  [`docs/10-架构/S3全控制离线程-调研与方案-2026-12-25.md`](../../10-架构/S3全控制离线程-调研与方案-2026-12-25.md)；
+  结论为暂不启动，G2 失败时推荐 S3-A1（控制面 worker + 原生桥控制锁）。
+- 验证：`flutter analyze` 0 issue；APP1-20 相关 9 文件 60 项 PASS；
+  `dsp_boundary_test liveprog` PASS；liveprog 系列 smoke 11 项 PASS；
+  `ui_perf_report.py --self-test` + `smoke_ui_perf_report` PASS；
+  全量冒烟 PASS 275 | SKIP 10 | FAIL 0；门禁全套 PASS。
+
+### 6.6 2026-12-25 补记（A3 M-12 / A4 M-13）
+
+- **M-12**：`ui_trace_collect.py` 保留 `control.hit` 的 `param`；`ui_case_gen.py`
+  对带 `param` 且有录制值的步骤生成 `expectParamValue`（`_ui_probe.dart` 新增
+  辅助）；`my_scenario.json` 补回 12 个 `param.gate.enable` 的 `param` 字段
+  （未改坐标）；`my_scenario_test.dart` 重生成后含 12 条状态断言。直接运行仍在
+  步骤 2 坐标断言失败（差 163.8px，12-18 前置卡重排导致录制过期）；隔离登记
+  待 owner 确认，恢复路径仍为 debug 模式重录。
+- **M-13**：`AURA_GOLDEN_ENFORCE=1` 唯一失败 `effects.png`（0.03%，282px）差异
+  仅为 F-12 `Input Gate` → `Input Stage`（`ce593d7f`）；`--update-goldens` 再生后
+  enforce 6/6 PASS，其余四张逐字节未变。CI J6/J6b 已设
+  `AURA_GOLDEN_ENFORCE=1`；首次 CI 运行验证 runner 像素一致性。
+
+### 6.7 2026-12-25 补记（A3 M-12 重录闭合 / G2 启动器修复）
+
+- **M-12 已闭合**：owner 选择重录，debug 会话 `2026-12-25T13:18:57.539728`
+  （17 步，locale `en`，Windows）替换 `test/ui/uispec/my_scenario.json` 并重生成
+  `my_scenario_test.dart`。生成器改为「操作前后模型值必须变化」断言
+  （`readParamValue` / `setParamValue` / `expectParamChanged`），开关首次命中
+  反推前态预置，`repeat > 1` 循环内逐次断言；`ui_trace_collect.py` 保留 `param`。
+- **回放同态根因**：`pumpAuraApp` 原用 `ThemeData.dark()`（滑块高 48px），应用
+  实际用 `buildAuraTheme(AuraThemeId.auraDark)`（滑块高 44px）；deesser 卡 3 个
+  滑块共差 12px，把 gate 开关中心推到视口外导致点按落空。改用应用主题后
+  gate top 832.0（录制 830.6），17 步全过；另按 `env.os` 生成 `targetPlatform`、
+  按 `env.locale` 生成 `locale`。
+- **验证**：`my_scenario_test.dart` 1/1 PASS；`test_perf_uitest.py` 23 项 OK；
+  `smoke_ui_trace_contract.py` PASS；`flutter analyze --no-pub` 0 issue；
+  `_ui_probe_self_test` / `ui_trace_single_channel_test` / `ui_trace_s2_test` /
+  `debug_trace_test` / `debug_trace_geometry_test` 52 项 PASS；门禁全套 PASS。
+  `run_dart_tests.py` 的 `QUARANTINED` 已移除 `my_scenario_test.dart`。
+- **G2 已闭合（编译窗口 3A 通过）**：`tools/probes/debug/run_debug.ps1` 默认
+  `$Exe` 路径少一层（`..\..\app\...` → `..\..\..\app\...`）已修。2026-12-25
+  owner 机器真机测量：baseline（light + 测试音 + 拖 `slider1`）稳定段
+  `underruns=0/starved=0/stalls=704`（702 启动空转 + 2 活动），`p99=8.03 ms`、
+  `writeGapMs.max=25.49 ms`；stress（heavy 200,091 B 编译 11.912 s，编译窗口内
+  连续拖 `slider1`）编译窗口增量 `underruns/starved/stalls=0/0/0`，`p99=7.73 ms`
+  （≤ 基线 8.03 + 1 块预算 2.67 ms），`writeGapMs.max=19.52 ms <= bufferMs 40 ms`。
+  原始累计 latest 为 `1/1/102`（100 启动空转 stalls + 1/1/62 ms 测试音起播瞬态，
+  早于 heavy 编译）；另一次 heavy 应用后继续拖到编译结束后的 128 ms 停顿不在
+  编译窗口内，见实施记录 §7.3。S3 按立项口径未启用、无需实施。

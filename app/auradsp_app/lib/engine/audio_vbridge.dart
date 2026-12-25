@@ -44,6 +44,14 @@ class AuraVmBridge implements AudioBridgeCommon {
 
   static AuraVmBridge? _cached;
 
+  /// 按显式路径打开并校验桥 DLL（测试/诊断用；不写进程缓存）。
+  static AuraVmBridge openPath(String path) {
+    final candidate = AuraVmBridge._(DynamicLibrary.open(path));
+    AudioBridgeCore.verifyCoreSymbols(candidate.dylib);
+    BridgePluginFfi.assertBridgeAbi(candidate.dylib, 'vb', path);
+    return candidate;
+  }
+
   static AuraVmBridge load() {
     if (_cached != null) return _cached!;
     final candidates =

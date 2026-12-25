@@ -7,6 +7,7 @@
 #include "legacy/jdsp/Effects/aura_eel_ram.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -15,7 +16,9 @@
 #include <fstream>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <vector>
 #if defined(_WIN32)
@@ -140,6 +143,109 @@ int RunLiveProgBoundary() {
         mc_liveprog_destroy(host);
     }
     JamesDSPGlobalMemoryDeallocation();
+    return failures;
+}
+
+int RunLiveProgCompileLockBoundary() {
+    /* APP1-20 修法二（S2）：编译在 ctrl_mutex 外进行，普通 setter 不得被
+     * 编译阻塞；RT 线程持续处理且输出有限。 */
+    auradsp_handle h = auradsp_create(48000.0f, 480);
+    Check(h != nullptr, "create handle for liveprog compile lock test");
+    if (!h) return failures;
+
+    std::string heavy = "@init\ng = 1;\n";
+    for (int i = 0; i < 2000; ++i) {
+        heavy += "g = sin(cos(tan(asin(acos(atan(" + std::to_string(i) +
+                 "+0.5))))))*2 + sin(cos(tan(" + std::to_string(i) +
+                 ")))*3 + log(exp(" + std::to_string(i) +
+                 "+1))*0.5 + sqrt(abs(" + std::to_string(i) + ")+1);\n";
+    }
+    heavy += "@sample\nspl0 *= 0.5;\nspl1 *= 0.5;\n";
+
+    std::atomic<bool> stop{false};
+    std::atomic<bool> compiling{false};
+    std::atomic<int> errors{0};
+    std::mutex lat_mu;
+    std::vector<double> setter_lat;
+    double rt_max_ms = 0.0;
+
+    std::thread rt([&] {
+        std::vector<float> in(480 * 2, 0.1f);
+        std::vector<float> out(480 * 2, 0.0f);
+        while (!stop.load(std::memory_order_relaxed)) {
+            const auto t0 = std::chrono::steady_clock::now();
+            auradsp_process(h, in.data(), out.data(), 480);
+            const double dt = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - t0)
+                                  .count();
+            if (dt > rt_max_ms) rt_max_ms = dt;
+            for (float v : out) {
+                if (!std::isfinite(v)) {
+                    errors.fetch_add(1, std::memory_order_relaxed);
+                    break;
+                }
+            }
+        }
+    });
+
+    std::thread setter([&] {
+        float v = 0.5f;
+        while (!stop.load(std::memory_order_relaxed)) {
+            if (!compiling.load(std::memory_order_relaxed)) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                continue;
+            }
+            const auto t0 = std::chrono::steady_clock::now();
+            const auradsp_status rc =
+                auradsp_set_param(h, "liveprog.param1", &v, 4);
+            const double dt = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - t0)
+                                  .count();
+            {
+                std::lock_guard<std::mutex> lk(lat_mu);
+                setter_lat.push_back(dt);
+            }
+            if (rc != AURADSP_OK)
+                errors.fetch_add(1, std::memory_order_relaxed);
+            std::this_thread::yield();
+        }
+    });
+
+    std::thread compiler([&] {
+        for (int i = 0; i < 8; ++i) {
+            compiling.store(true, std::memory_order_relaxed);
+            const auradsp_status rc = auradsp_set_param(
+                h, "liveprog.code", heavy.data(), (uint32_t)heavy.size());
+            compiling.store(false, std::memory_order_relaxed);
+            if (rc != AURADSP_OK)
+                errors.fetch_add(1, std::memory_order_relaxed);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    });
+
+    compiler.join();
+    stop.store(true, std::memory_order_relaxed);
+    setter.join();
+    rt.join();
+
+    std::vector<double> sorted;
+    {
+        std::lock_guard<std::mutex> lk(lat_mu);
+        sorted = setter_lat;
+    }
+    std::sort(sorted.begin(), sorted.end());
+    double p99 = 0.0;
+    if (!sorted.empty()) {
+        size_t idx = (size_t)std::ceil(0.99 * (double)sorted.size());
+        if (idx == 0) idx = 1;
+        if (idx > sorted.size()) idx = sorted.size();
+        p99 = sorted[idx - 1];
+    }
+    Check(errors.load() == 0, "liveprog compile lock: no errors/non-finite output");
+    Check(sorted.size() >= 20, "liveprog compile lock: enough setter samples");
+    Check(p99 <= 5.0, "liveprog compile lock: setter p99 <= 5ms during compile");
+    Check(rt_max_ms < 20.0, "liveprog compile lock: RT block stays bounded");
+    auradsp_destroy(h);
     return failures;
 }
 
@@ -2388,7 +2494,10 @@ int main(int argc, char** argv) {
     }
     else if (std::strcmp(mode, "compressor_commit_retry") == 0) test_compressor_commit_retry();
     else if (std::strcmp(mode, "batch_f_guards") == 0) failures += RunBatchFGuards();
-    else if (std::strcmp(mode, "liveprog") == 0) failures += RunLiveProgBoundary();
+    else if (std::strcmp(mode, "liveprog") == 0) {
+        failures += RunLiveProgBoundary();
+        failures += RunLiveProgCompileLockBoundary();
+    }
     else {
         /* PLT-06: unknown mode must fail loudly, not silently run the
          * default case (a typo'd CTest mode name used to pass green). */

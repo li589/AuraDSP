@@ -2581,3 +2581,37 @@ G2 仍在本册登记编号。行为逐值不变（求和顺序与系数同式�
 
 **测试**：`dsp_boundary_test compressor` 新增 `test_compressor_granularity_map`
 （tfresolution=3 下 0..4 档 alpha 相对 3 档为 0.90/0.95/0.99/1.00/1.00）。
+
+## P-127 LiveProg 编译/安装分离与环境快照（2026-12-25，APP1-20 修法二）
+
+**位置**：`jdsp/Effects/liveprogWrapper.c` — `LiveProgCompileInto`、
+`LiveProgCompilePrepared`、`LiveProgCompilePrepare`、`LiveProgInstall`、
+`LiveProgSetChannels`、`LiveProgStringParser`；`dsp/dsp_mc_liveprog.cpp` —
+`mc_compile_into`、`mc_liveprog_prepare`、`mc_liveprog_install`、
+`mc_liveprog_load`（非 legacy 条目，按门禁 G2 在本册登记编号）。
+
+**动机**：APP1-20 修法二把 EEL 编译移到音频 isolate 外的 worker，但
+`auradsp_set_param` 原先全程持有 `ctrl_mutex`，编译期间其它控制调用仍会
+阻塞。需要把编译移出 `ctrl_mutex`，只保留快照与安装两段短临界区。
+
+**内容**：
+- 立体声：`LiveProgCompileInto` 改为接收调用方在 `ctrl_mutex` 内快照的
+  `fs` / `devFs` / `numCh` 与 64 个滑块初值，不再在锁外读 `jdsp` 可变字段
+  或活动 VM 寄存器；新增 `LiveProgCompilePrepare`（解析 + 选影子槽 + 编译，
+  不换指针）与 `LiveProgInstall`（写目标槽环境后原子换指针并设置
+  `retiredAt` / `eelSwapProc`）。`LiveProgStringParser` 保留为
+  「解析 + 快照 + 编译 + 立即安装」兼容包装（探针 / legacy 调用方）。
+- `LiveProgSetChannels` 只更新 `jdsp->numChannels` 与活动槽环境，不再遍历
+  写影子槽；影子槽环境由编译快照与安装前刷新写入，避免与
+  `reset_channel_state` 并发写同一影子槽。
+- 多声道：`mc_compile_into` 改为接收快照的采样率/声道数与滑块初值；
+  新增 `mc_liveprog_prepare` / `mc_liveprog_install`，`mc_liveprog_load`
+  保留为「快照 + prepare + install」兼容包装。
+- 引擎侧 `auradsp_set_param` 对 `liveprog.code` / `liveprogmc.code` 走
+  `lp_compile_mutex -> ctrl_mutex` 锁序，编译在 `ctrl_mutex` 外进行；
+  `liveprog.unload` / `liveprogmc.unload` 同锁序串行化；`auradsp_destroy`
+  先等在途编译再释放资源。
+
+**测试**：`dsp_boundary_test liveprog` 新增编译线程 + setter 线程 + RT 线程
+并发断言（setter p99 ≤ 5ms、RT 块有界、输出有限）；`smoke_liveprog_race.py`
+新增 Phase 2b setter p99 断言；liveprog 系列 smoke 全绿。

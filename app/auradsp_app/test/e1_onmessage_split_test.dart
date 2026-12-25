@@ -10,6 +10,8 @@
 // 不可见）；行为测试走数据面。
 import 'dart:io';
 
+import 'package:auradsp_app/core/debug/debug_trace.dart';
+import 'package:auradsp_app/core/notice.dart';
 import 'package:auradsp_app/core/plugins/plugin_manager.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -154,7 +156,7 @@ void main() {
         }
         if (started && depth == 0) break;
       }
-      expect(cases.length, 56, reason: '分发器 case 数应为 56');
+      expect(cases.length, 58, reason: '分发器 case 数应为 58');
       for (final entry in cases.entries) {
         final target = entry.value;
         final methodStart = src.indexOf('void $target(');
@@ -166,7 +168,9 @@ void main() {
             : src.substring(methodStart, nextMethod);
         if (target == '_onParams' ||
             target == '_onViz' ||
-            target == '_onHrtfStatus') {
+            target == '_onHrtfStatus' ||
+            target == '_onLatencyTable' ||
+            target == '_onWasapiPerf') {
           // 单 case 族没有内层 switch：方法存在即可（内容由 body 断言守护）。
           continue;
         }
@@ -176,7 +180,7 @@ void main() {
       }
     });
 
-    test('分发器仍保留 56 个 case（case 数不变）', () {
+    test('分发器仍保留 58 个 case（case 数不变）', () {
       final lines = src.split('\n');
       // 从 _onMessage 起点到其结束行之间数 case
       var start = -1;
@@ -202,10 +206,9 @@ void main() {
         }
         if (started && depth == 0) break;
       }
-      // 注：全文件 case 数 58 = _onMessage 内 56 + 另一 switch 的
-      // convolver / ddc 2 个。本测试只看 _onMessage 内部。
-      expect(cases, 56,
-          reason: 'E1 拆分：分发器的 case 数必须与原 _onMessage 相同');
+      // 注：事件族内层 switch 另有 case；本测试只看 _onMessage 分发器内部。
+      expect(cases, 58,
+          reason: 'E1 拆分：分发器 case 数应与当前 _onMessage 一致');
     });
   });
 
@@ -352,6 +355,41 @@ void main() {
       });
 
       expect(model.effValuesAt, isNotNull);
+    });
+
+    test('wasapiPerf 事件写入 DebugTrace perf/wasapi.stats', () {
+      final trace = DebugTrace.instance;
+      addTearDown(trace.resetForTesting);
+      trace.resetForTesting();
+      trace.enabled = true;
+      final model = _model();
+      addTearDown(model.dispose);
+
+      model.handleMessageForTesting(<String, dynamic>{
+        'evt': 'wasapiPerf',
+        'stats': <String, Object?>{'writes': 3, 'underruns': 0},
+      });
+
+      final hit = trace.lastEvents.lastWhere(
+        (e) => e.cat == 'perf' && e.action == 'wasapi.stats',
+      );
+      expect(hit.data?['writes'], 3);
+      expect(hit.data?['underruns'], 0);
+    });
+
+    test('asioPayloadTruncated 事件投递警告通知', () {
+      final model = _model();
+      addTearDown(model.dispose);
+
+      model.handleMessageForTesting(<String, dynamic>{
+        'evt': 'asioPayloadTruncated',
+        'count': 3,
+      });
+
+      final notice = model.takeNotice();
+      expect(notice, isNotNull);
+      expect(notice!.level, NoticeLevel.warning);
+      expect(notice.text, contains('3'));
     });
   });
 }

@@ -1317,6 +1317,12 @@ static auradsp_status set_liveprog_code(auradsp_handle h, const void* value, uin
         set_error(h, "liveprog.code: invalid length (1..256KiB)");
         return AURADSP_E_PARAM;
     }
+    /* APP1-20 修法二：编译在 ctrl_mutex 外进行，只串行化 liveprog 编译。 */
+    std::lock_guard<std::mutex> compile_lk(h->lp_compile_mutex);
+    if (h->destroying.load(std::memory_order_acquire)) {
+        set_error(h, "liveprog.code: engine closed");
+        return AURADSP_E_STATE;
+    }
     char* buf = (char*)malloc((size_t)bytes + 1);
     if (!buf) { set_error(h, "liveprog.code: out of memory"); return AURADSP_E_IO; }
     memcpy(buf, value, bytes);
@@ -1331,23 +1337,57 @@ static auradsp_status set_liveprog_code(auradsp_handle h, const void* value, uin
     }
     memcpy(lp_new, value, bytes);
     lp_new[bytes] = 0;
+
+    float fs = 48000.0f;
+    float devFs = 48000.0f;
+    int numCh = 2;
+    float sliders[64] = {};
+    {
+        std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+        drain_latch_reconfigure(h);
+        fs = h->jdsp.fs;
+        devFs = (h->jdsp.trueSampleRate > 0.0f) ? h->jdsp.trueSampleRate : fs;
+        numCh = (h->jdsp.numChannels > 0) ? h->jdsp.numChannels : 2;
+        for (int i = 0; i < 64; ++i)
+            sliders[i] = h->p.lp_param[i].load(std::memory_order_relaxed);
+    }
+
     AuraRamStats ramBefore;
     aura_eel_ram_stats(&ramBefore);
-    const int rc = LiveProgStringParser(&h->jdsp, buf);
+    LiveProg* slot = nullptr;
+    const int rc = LiveProgCompilePrepare(&h->jdsp, buf, fs, devFs, numCh,
+                                          sliders, &slot);
     free(buf);
     if (rc != 1) {
         free(lp_new);
-        h->lp_status = rc;
+        {
+            std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+            h->lp_status = rc;
+        }
         set_error(h, liveprogLoadError(rc, ramBefore.failed).c_str());
         return AURADSP_E_PARAM;
     }
-    lp_refresh_sliders(h);
-    h->lp_status = 1;
-    free(h->lp_code);
-    h->lp_code = lp_new;
-    h->lp_code_len = bytes;
-    if (h->open.load() && h->p.lp_enable.load(std::memory_order_relaxed))
-        LiveProgEnable(&h->jdsp);
+
+    {
+        std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+        if (h->destroying.load(std::memory_order_acquire)) {
+            free(lp_new);
+            set_error(h, "liveprog.code: engine closed");
+            return AURADSP_E_STATE;
+        }
+        drain_latch_reconfigure(h);
+        const float fsNow = h->jdsp.fs;
+        const float devFsNow = (h->jdsp.trueSampleRate > 0.0f)
+                                   ? h->jdsp.trueSampleRate : fsNow;
+        const int numChNow = (h->jdsp.numChannels > 0) ? h->jdsp.numChannels : 2;
+        LiveProgInstall(&h->jdsp, slot, fsNow, devFsNow, numChNow);
+        lp_refresh_sliders(h);
+        h->lp_status = 1;
+        free(h->lp_code);
+        h->lp_code = lp_new;
+        h->lp_code_len = bytes;
+        if (h->open.load()) apply_liveprog(h);
+    }
     return AURADSP_OK;
 }
 
@@ -1384,6 +1424,12 @@ static auradsp_status set_liveprogmc_code(auradsp_handle h, const void* value, u
         set_error(h, "liveprogmc.code: invalid length (1..256KiB)");
         return AURADSP_E_PARAM;
     }
+    /* APP1-20 修法二：编译在 ctrl_mutex 外进行，只串行化 liveprog 编译。 */
+    std::lock_guard<std::mutex> compile_lk(h->lp_compile_mutex);
+    if (h->destroying.load(std::memory_order_acquire)) {
+        set_error(h, "liveprogmc.code: engine closed");
+        return AURADSP_E_STATE;
+    }
     char* buf = (char*)malloc((size_t)bytes + 1);
     if (!buf) { set_error(h, "liveprogmc.code: out of memory"); return AURADSP_E_IO; }
     memcpy(buf, value, bytes);
@@ -1396,23 +1442,59 @@ static auradsp_status set_liveprogmc_code(auradsp_handle h, const void* value, u
     }
     memcpy(lp_new, value, bytes);
     lp_new[bytes] = 0;
+
+    float fs = 48000.0f;
+    int channels = 2;
+    float sliders[64] = {};
+    bool sliderSet[64] = {};
+    {
+        std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+        drain_latch_reconfigure(h);
+        fs = (h->jdsp.trueSampleRate > 0.0f) ? h->jdsp.trueSampleRate : h->jdsp.fs;
+        const int cur_ch = h->pending_channels.load(std::memory_order_relaxed);
+        channels = (cur_ch > 0) ? cur_ch : 2;
+        for (int i = 0; i < 64; ++i) {
+            sliders[i] = h->p.lp_mc_param[i].load(std::memory_order_relaxed);
+            sliderSet[i] = h->lp_mc_param_set[i];
+        }
+    }
+
     AuraRamStats ramBefore;
     aura_eel_ram_stats(&ramBefore);
-    const int rc = mc_liveprog_load(h->mc_lp, buf);
+    McSlot* slot = nullptr;
+    const int rc = mc_liveprog_prepare(h->mc_lp, buf, fs, channels,
+                                       sliders, sliderSet, &slot);
     free(buf);
     if (rc != 1) {
         free(lp_new);
-        h->lp_mc_status = rc;
+        {
+            std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+            h->lp_mc_status = rc;
+        }
         set_error(h, liveprogLoadError(rc, ramBefore.failed).c_str());
         return AURADSP_E_PARAM;
     }
-    mc_lp_refresh_sliders(h);
-    h->lp_mc_status = 1;
-    free(h->lp_mc_code);
-    h->lp_mc_code = lp_new;
-    h->lp_mc_code_len = bytes;
-    if (h->open.load() && h->p.lp_mc_enable.load(std::memory_order_relaxed))
-        apply_liveprogmc(h);
+
+    {
+        std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+        if (h->destroying.load(std::memory_order_acquire)) {
+            free(lp_new);
+            set_error(h, "liveprogmc.code: engine closed");
+            return AURADSP_E_STATE;
+        }
+        drain_latch_reconfigure(h);
+        const float fsNow = (h->jdsp.trueSampleRate > 0.0f)
+                                ? h->jdsp.trueSampleRate : h->jdsp.fs;
+        const int cur_ch = h->pending_channels.load(std::memory_order_relaxed);
+        const int chNow = (cur_ch > 0) ? cur_ch : 2;
+        mc_liveprog_install(h->mc_lp, slot, fsNow, chNow);
+        mc_lp_refresh_sliders(h);
+        h->lp_mc_status = 1;
+        free(h->lp_mc_code);
+        h->lp_mc_code = lp_new;
+        h->lp_mc_code_len = bytes;
+        if (h->open.load()) apply_liveprogmc(h);
+    }
     return AURADSP_OK;
 }
 

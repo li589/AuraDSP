@@ -207,6 +207,10 @@ struct BridgeCtl {
 
 BridgeCtl g_b;
 
+// APP1-70：插件 load/unload 与 stop 互斥；stop 用 try_lock，锁被占即
+// quarantine 返回失败，不阻塞音频 isolate。
+std::mutex g_pluginControlMutex;
+
 // GATED 后引擎不再产 viz 帧；单组静音时补合法静音帧（仅控制线程）。
 static aurabridge::SilentVizEmitter g_silentViz;
 
@@ -437,6 +441,7 @@ void DestroyEngine() {
     g_b.pcmRead = nullptr;
     g_b.streamBoundary = nullptr;
     g_b.destroy = nullptr;
+    g_pluginFns.Resolve(nullptr);
     g_b.enginePath.clear();
     FreeEngineScratch();
     g_b.requestedGeometry.Reset();
@@ -780,6 +785,16 @@ int asio_stop() {
                      "stop quarantined: RT drain timeout, session not reusable");
             return 0;
         }
+        // APP1-70：插件卸载 teardown 可能长期持锁；音频已停，锁被占即整会话
+        // quarantine（下次 start 走 abandon 重建），不阻塞、不销毁引擎。
+        std::unique_lock<std::mutex> pluginLock(g_pluginControlMutex,
+                                                std::try_to_lock);
+        if (!pluginLock.owns_lock()) {
+            g_b.quarantined = true;
+            snprintf(g_b.note, sizeof(g_b.note),
+                     "stop quarantined: plugin control busy");
+            return -1;
+        }
         g_b.host.close();
         // 显式释放驱动 COM 对象（SDK 单例 asioDrivers 仍在，下次 start 的
         // loadDriver 会自行 removeCurrentDriver；此处主动释放避免跨会话占着驱动）。
@@ -1079,36 +1094,42 @@ int asio_test_stop() {
 
 // ---- 插件槽（单引擎）----
 int asio_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     return auraplugin::SlotLoad(g_b.engine, g_pluginFns, g_pluginMirror,
                                 slot, path, plugin_id);
 }
 
 int asio_plugin_slot_unload(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     return auraplugin::SlotUnload(g_b.engine, g_pluginFns, g_pluginMirror,
                                   slot);
 }
 
 int asio_plugin_slot_set_bypass(int slot, int bypass) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     return auraplugin::SlotSetBypass(g_b.engine, g_pluginFns,
                                      g_pluginMirror, slot, bypass);
 }
 
 int asio_plugin_slot_get_bypass(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.getBypass(g_b.engine, slot);
 }
 
 unsigned asio_plugin_slot_get_latency(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.getLatency(g_b.engine, slot);
 }
 
 int asio_plugin_slot_get_status(int slot, char* out, int cap) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) {
         if (out && cap > 0) out[0] = 0;
         return 0;
@@ -1117,54 +1138,63 @@ int asio_plugin_slot_get_status(int slot, char* out, int cap) {
 }
 
 int asio_plugin_slot_show_editor(int slot, const char* title) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.showEditor(g_b.engine, slot, title);
 }
 
 int asio_plugin_slot_close_editor(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.closeEditor(g_b.engine, slot);
 }
 
 int asio_plugin_slot_is_editor_open(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.isEditorOpen(g_b.engine, slot);
 }
 
 int asio_plugin_slot_save_preset(int slot, const char* path) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.savePreset(g_b.engine, slot, path);
 }
 
 int asio_plugin_slot_load_preset(int slot, const char* path) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.loadPreset(g_b.engine, slot, path);
 }
 
 int asio_plugin_slot_set_insert_stage(int slot, int stage) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     return auraplugin::SlotSetStage(g_b.engine, g_pluginFns,
                                     g_pluginMirror, slot, stage);
 }
 
 int asio_plugin_slot_get_insert_stage(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 3;
     if (!g_b.engine || !g_pluginFns.Ready()) return 3;
     return g_pluginFns.getStage(g_b.engine, slot);
 }
 
 int asio_plugin_slot_set_channels(int slot, int channels) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     return auraplugin::SlotSetChannels(g_b.engine, g_pluginFns,
                                        g_pluginMirror, slot, channels);
 }
 
 int asio_plugin_slot_get_channels(int slot) {
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0xFF;
     return auraplugin::SlotGetChannels(g_b.engine, g_pluginFns, slot);
 }

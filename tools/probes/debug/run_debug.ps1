@@ -1,5 +1,5 @@
 param(
-  [string]$Exe = (Join-Path $PSScriptRoot '..\..\app\auradsp_app\build\windows\x64\runner\Release\auradsp_app.exe'),
+  [string]$Exe = (Join-Path $PSScriptRoot '..\..\..\app\auradsp_app\build\windows\x64\runner\Release\auradsp_app.exe'),
   [string]$Log = (Join-Path $env:TEMP 'auradsp_debug_trace.jsonl'),
   [switch]$Tail,
   [switch]$Console

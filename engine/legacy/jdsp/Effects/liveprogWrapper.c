@@ -196,19 +196,22 @@ void LiveProgUnload(JamesDSPLib *jdsp)
 	if (eel)
 		eel->compileSucessfully = 0;
 }
-/* [PATCHED-AuraDSP P-038] 通道数切换时同步通知活动与影子槽环境变量 */
+/* [PATCHED-AuraDSP P-038] 通道数切换时同步通知活动槽环境变量。
+ * APP1-20 修法二（2026-12-25）：不再遍历写影子槽——编译在 ctrl_mutex 外
+ * 进行时，影子槽环境由编译开始快照写入、安装前再用当前环境刷新，避免
+ * 与 reset_channel_state 并发写同一影子槽。 */
 void LiveProgSetChannels(JamesDSPLib *jdsp, int channels)
 {
 	if (!jdsp || channels <= 0) return;
 	jdsp->numChannels = channels;
-	for (int i = 0; i < kLiveProgSlots; ++i)
+	LiveProg *eel = eel_active_load(jdsp);
+	if (eel)
 	{
-		LiveProg *pg = &jdsp->eelSlots[i];
-		pg->snapNumCh = channels;
-		if (pg->vmNumCh)
-			*pg->vmNumCh = (float)channels;
-		if (pg->vmNch)
-			*pg->vmNch = (float)channels;
+		eel->snapNumCh = channels;
+		if (eel->vmNumCh)
+			*eel->vmNumCh = (float)channels;
+		if (eel->vmNch)
+			*eel->vmNch = (float)channels;
 	}
 }
 /* [PATCHED-AuraDSP P-081 2026-12-10] 段体是否含有效代码：空段（或仅空白/
@@ -230,7 +233,9 @@ static int lp_sec_has_code(const char *s)
 /* 在指定槽上完整编译（freevars→init_memRegion→regvar→compile×2→exec init）。
  * 只动 pg（影子槽），不碰 eel_active_load(jdsp)；失败时清掉本槽残留 code handle，
  * 保证该槽可再次被选为编译目标。返回 1=成功，<0=失败（错误码口径不变）。 */
-static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextInit, char *codeTextSlider, char *codeTextProcess)
+static int LiveProgCompileInto(LiveProg *pg, float fs, float devFs, int numCh,
+                               const float *sliderInit,
+                               char *codeTextInit, char *codeTextSlider, char *codeTextProcess)
 {
 	if (!pg->vm)
 		return -1;
@@ -245,39 +250,37 @@ static int LiveProgCompileInto(LiveProg *pg, JamesDSPLib *jdsp, char *codeTextIn
 		aura_eel_ram_clear(ctx->ram_state);
 	pg->vmFs = NSEEL_VM_regvar(pg->vm, "srate");
 	if (pg->vmFs)
-		*pg->vmFs = jdsp->fs;
-	/* [PATCHED-AuraDSP P-038] 宿主环境感知变量与快照 */
-	const float devFs = (jdsp->trueSampleRate > 0.0f) ? jdsp->trueSampleRate : jdsp->fs;
-	const int nch = (jdsp->numChannels > 0) ? jdsp->numChannels : 2;
+		*pg->vmFs = fs;
+	/* [PATCHED-AuraDSP P-038] 宿主环境感知变量与快照。
+	 * APP1-20 修法二：环境由调用方在 ctrl_mutex 内快照后传入，编译在锁外
+	 * 进行，不再读 jdsp 的可变字段。 */
+	const float dev = (devFs > 0.0f) ? devFs : fs;
+	const int nch = (numCh > 0) ? numCh : 2;
 	pg->vmDevFs = NSEEL_VM_regvar(pg->vm, "dev_srate");
 	if (pg->vmDevFs)
-		*pg->vmDevFs = devFs;
+		*pg->vmDevFs = dev;
 	pg->vmNumCh = NSEEL_VM_regvar(pg->vm, "num_ch");
 	if (pg->vmNumCh)
 		*pg->vmNumCh = (float)nch;
 	pg->vmNch = NSEEL_VM_regvar(pg->vm, "nch");
 	if (pg->vmNch)
 		*pg->vmNch = (float)nch;
-	pg->snapFs = jdsp->fs;
-	pg->snapDevFs = devFs;
+	pg->snapFs = fs;
+	pg->snapDevFs = dev;
 	pg->snapNumCh = nch;
 	pg->input1 = NSEEL_VM_regvar(pg->vm, "spl0");
 	pg->input2 = NSEEL_VM_regvar(pg->vm, "spl1");
 	/* [PATCHED-AuraDSP P-001 2026-10-09] 宿主滑块：编译前注册 slider1..64，
 	 * 供 engine_api "liveprog.paramN" 写值（freevars 会清掉旧注册，
 	 * 因此必须在每次编译内紧跟 init_memRegion 重注册）。
-	 * 补丁说明见 engine/legacy/PATCHES.md [PATCHED-AuraDSP P-014 2026-10-16] */
+	 * 补丁说明见 engine/legacy/PATCHES.md [PATCHED-AuraDSP P-014 2026-10-16]。
+	 * APP1-20 修法二：初值来自调用方快照，不再在锁外读活动 VM 寄存器。 */
 	for (int aura_i = 1; aura_i <= 64; aura_i++)
 	{
 		char aura_nm[16];
 		snprintf(aura_nm, sizeof(aura_nm), "slider%d", aura_i);
 		float *aura_v = NSEEL_VM_regvar(pg->vm, aura_nm);
-		float init_v = 0.0f;
-		if (eel_active_load(jdsp) && eel_active_load(jdsp)->vm)
-		{
-			float *prev_v = NSEEL_VM_regvar(eel_active_load(jdsp)->vm, aura_nm);
-			if (prev_v) init_v = *prev_v;
-		}
+		float init_v = sliderInit ? sliderInit[aura_i - 1] : 0.0f;
 		if (aura_v) *aura_v = init_v;
 	}
 	if (pg->codehandleInit)
@@ -364,10 +367,40 @@ static LiveProg *LiveProgPickSlot(JamesDSPLib *jdsp)
 	}
 	return 0;
 }
-/* 影子编译 + 原子换指针。返回 1=成功并已换入；<0=失败（活动快照不变，
- * 旧代码继续有效——这正是 B1 要的「编译失败不影响正在跑的音频」）。 */
-static int LiveProgCompileAndSwap(JamesDSPLib *jdsp, char *codeTextInit, char *codeTextSlider, char *codeTextProcess)
+/* APP1-20 修法二（2026-12-25）：编译/安装分离。
+ * 旧调用方（LiveProgStringParser / 探针 / legacy jamesdsp.c）仍走
+ * LiveProgCompileAndSwap：快照环境与活动滑块后立即编译并换入。
+ * 引擎 API 路径在 ctrl_mutex 外调 LiveProgCompilePrepare，再在 ctrl_mutex
+ * 内调 LiveProgInstall，避免编译期间阻塞其它控制调用。 */
+static void LiveProgSnapshotActiveSliders(JamesDSPLib *jdsp, float *out)
 {
+	for (int i = 0; i < 64; ++i)
+		out[i] = 0.0f;
+	LiveProg *active = eel_active_load(jdsp);
+	if (!active || !active->vm)
+		return;
+	for (int i = 0; i < 64; ++i)
+	{
+		char nm[16];
+		snprintf(nm, sizeof(nm), "slider%d", i + 1);
+		float *v = NSEEL_VM_regvar(active->vm, nm);
+		if (v)
+			out[i] = *v;
+	}
+}
+
+/* 选影子槽并编译（不换指针）。返回 1=成功并写 *out_slot；<0=失败。
+ * 调用方须保证同一 jdsp 同时只有一个编译在途（引擎侧由 lp_compile_mutex
+ * 串行化）。 */
+static int LiveProgCompilePrepared(JamesDSPLib *jdsp,
+                                   char *codeTextInit, char *codeTextSlider,
+                                   char *codeTextProcess,
+                                   float fs, float devFs, int numCh,
+                                   const float *sliderInit,
+                                   LiveProg **out_slot)
+{
+	if (out_slot)
+		*out_slot = 0;
 	LiveProg *target = LiveProgPickSlot(jdsp);
 	if (!target)
 	{
@@ -385,16 +418,61 @@ static int LiveProgCompileAndSwap(JamesDSPLib *jdsp, char *codeTextInit, char *c
 				return -4;
 		}
 	}
-	int rc = LiveProgCompileInto(target, jdsp, codeTextInit, codeTextSlider, codeTextProcess);
+	int rc = LiveProgCompileInto(target, fs, devFs, numCh, sliderInit,
+	                             codeTextInit, codeTextSlider, codeTextProcess);
 	if (rc != 1)
 		return rc;
+	if (out_slot)
+		*out_slot = target;
+	return 1;
+}
+
+/* 安装已编译的影子槽：先把当前环境写入目标槽（此时尚未发布给 RT），
+ * 再原子换指针并设置 retiredAt。调用方须持有 ctrl_mutex。 */
+void LiveProgInstall(JamesDSPLib *jdsp, LiveProg *slot,
+                     float fs, float devFs, int numCh)
+{
+	if (!jdsp || !slot)
+		return;
+	const float dev = (devFs > 0.0f) ? devFs : fs;
+	const int nch = (numCh > 0) ? numCh : 2;
+	slot->snapFs = fs;
+	slot->snapDevFs = dev;
+	slot->snapNumCh = nch;
+	if (slot->vmFs)
+		*slot->vmFs = fs;
+	if (slot->vmDevFs)
+		*slot->vmDevFs = dev;
+	if (slot->vmNumCh)
+		*slot->vmNumCh = (float)nch;
+	if (slot->vmNch)
+		*slot->vmNch = (float)nch;
 	LiveProg *prev = eel_active_load(jdsp);
 	/* 原子换指针（P-085 acquire/release 发布；RT 块首只读一次） */
-	eel_active_store(jdsp, target);
-	target->retiredAt = 0;
-	if (prev && prev != target)
+	eel_active_store(jdsp, slot);
+	slot->retiredAt = 0;
+	if (prev && prev != slot)
 		prev->retiredAt = jdsp->eelProcCount + 1;
 	jdsp->eelSwapProc = jdsp->eelProcCount;
+}
+
+/* 影子编译 + 原子换指针（兼容包装）。返回 1=成功并已换入；<0=失败
+ * （活动快照不变，旧代码继续有效——这正是 B1 要的「编译失败不影响正在
+ * 跑的音频」）。 */
+static int LiveProgCompileAndSwap(JamesDSPLib *jdsp, char *codeTextInit, char *codeTextSlider, char *codeTextProcess)
+{
+	const float fs = jdsp->fs;
+	const float devFs = (jdsp->trueSampleRate > 0.0f) ? jdsp->trueSampleRate : fs;
+	const int numCh = (jdsp->numChannels > 0) ? jdsp->numChannels : 2;
+	float sliders[64];
+	LiveProgSnapshotActiveSliders(jdsp, sliders);
+	LiveProg *slot = 0;
+	int rc = LiveProgCompilePrepared(jdsp, codeTextInit, codeTextSlider,
+	                                 codeTextProcess, fs, devFs, numCh,
+	                                 sliders, &slot);
+	if (rc != 1)
+		return rc;
+	LiveProgInstall(jdsp, slot, fs, devFs, numCh);
 	return 1;
 }
 
@@ -437,8 +515,16 @@ typedef struct {
 	size_t bodyLen;
 } LiveProgSecItem;
 
-int LiveProgStringParser(JamesDSPLib *jdsp, char *eelCode)
+/* 分段解析（纯局部操作，不碰 jdsp）。返回 1=成功并输出三段缓冲；
+ * 0=缺 @init、-2=缺 @sample、-3=OOM。调用方负责 free 三段缓冲。 */
+static int LiveProgParseSections(const char *eelCode,
+                                 char **outInit, char **outSlider, char **outProcess)
 {
+	if (outInit) *outInit = 0;
+	if (outSlider) *outSlider = 0;
+	if (outProcess) *outProcess = 0;
+	if (!eelCode)
+		return 0;
 	/* B1：不再持 jdsp_lock 编译。分段解析是纯局部操作。
 	 * [PATCHED-AuraDSP P-039 2026-10-27] 支持 @init, @slider, @block, @sample 四大段 */
 	long long strLen = (long long)strlen(eelCode);
@@ -551,7 +637,49 @@ int LiveProgStringParser(JamesDSPLib *jdsp, char *eelCode)
 			}
 		}
 	}
+	if (outInit) *outInit = codeTextInit; else free(codeTextInit);
+	if (outSlider) *outSlider = codeTextSlider; else free(codeTextSlider);
+	if (outProcess) *outProcess = codeTextProcess; else free(codeTextProcess);
+	return 1;
+}
 
+/* APP1-20 修法二：解析 + 影子槽编译（不换指针）。环境与滑块初值由调用方
+ * 在 ctrl_mutex 内快照后传入；返回 1=成功并写 *out_slot，<0=错误码。 */
+int LiveProgCompilePrepare(JamesDSPLib *jdsp, const char *eelCode,
+                           float fs, float devFs, int numCh,
+                           const float *sliders, LiveProg **out_slot)
+{
+	if (out_slot)
+		*out_slot = 0;
+	if (!jdsp || !eelCode)
+		return -1;
+	char *codeTextInit = 0;
+	char *codeTextSlider = 0;
+	char *codeTextProcess = 0;
+	int prc = LiveProgParseSections(eelCode, &codeTextInit, &codeTextSlider, &codeTextProcess);
+	if (prc != 1)
+		return prc;
+	float fallback[64];
+	for (int i = 0; i < 64; ++i)
+		fallback[i] = 0.0f;
+	const float *initSliders = sliders ? sliders : fallback;
+	int rc = LiveProgCompilePrepared(jdsp, codeTextInit, codeTextSlider,
+	                                 codeTextProcess, fs, devFs, numCh,
+	                                 initSliders, out_slot);
+	free(codeTextInit);
+	free(codeTextSlider);
+	free(codeTextProcess);
+	return rc;
+}
+
+int LiveProgStringParser(JamesDSPLib *jdsp, char *eelCode)
+{
+	char *codeTextInit = 0;
+	char *codeTextSlider = 0;
+	char *codeTextProcess = 0;
+	int prc = LiveProgParseSections(eelCode, &codeTextInit, &codeTextSlider, &codeTextProcess);
+	if (prc != 1)
+		return prc;
 	int errorMsg = LiveProgCompileAndSwap(jdsp, codeTextInit, codeTextSlider, codeTextProcess);
 	free(codeTextInit);
 	free(codeTextSlider);

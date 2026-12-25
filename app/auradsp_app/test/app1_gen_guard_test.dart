@@ -81,11 +81,7 @@ void main() {
 
   test('APP1-57 setParam 失败不写镜像不派发', () {
     final src = read('lib/engine/audio_isolate.dart');
-    final start = src.indexOf("case 'setParam':");
-    expect(start, greaterThanOrEqualTo(0));
-    final end = src.indexOf("case 'setParamStr':", start);
-    expect(end, greaterThan(start));
-    final seg = src.substring(start, end);
+    final seg = extractBodyAfter(src, 'Future<void> handleSetParam(');
     final failIdx = seg.indexOf('if (rc != Status.ok)');
     final mirrorIdx = seg.indexOf('paramMirror[');
     expect(failIdx, greaterThanOrEqualTo(0));

@@ -29,9 +29,11 @@
   [A] 规则引擎单元：构造 8 段片段，逐条验证 R1/R2/R3/R4 判红、注释与字符串排除
   [B] 全仓门禁：0 违规，且规模非空转
   [C] 覆盖证据：代码级 `catch (_)` 仅剩 1 处（debug_log 自引用，带标记）；
-      热路径 14 处全部是 swallowThrottled（P1 收敛后 10 处；2026-11-24
+      热路径 15 处全部是 swallowThrottled（P1 收敛后 10 处；2026-11-24
       桥管理收敛后 11；2026-11-30 DIS-3 修订为 12；2026-12-13 WIN-21 后续
-      修订为 14，见 [C] 注释）；swallow 调用 ≥ 70
+      修订为 14；2026-12-17 桥启动回滚修订为 15；2026-12-24 延迟探针队列
+      修订为 16；2026-12-25 Phase 3 把 VAIO syncFormatsDirect 移出泵循环
+      同步 catch，修订为 15，见 [C] 注释）；swallow 调用 ≥ 70
   [D] 反向验证：把真实源码里已修的一处改回 `catch (_) {}`，门禁必须判红
       （不做这层，就无法排除「扫描器什么都没扫到也算通过」的空转）
   [E] 接线完整性：每个调用 swallow 的文件（或其 part 所属 library）都 import 了
@@ -141,7 +143,11 @@ for s in all_sites:
     by_class[s["class"]] = by_class.get(s["class"], 0) + 1
 # C 类是精确清单，不是「≥1」：泵循环单点 1 处，加上 2026-12-13（87ed4b7f，
 # WIN-21 后续的捕获端点格式跟随）在泵循环里新增的 2 处（读用户声道档位、
-# 调同步），同源共用 'vaio-sync' → 3。多一处少一处都要过目。
+# 调同步），同源共用 'vaio-sync' → 3；2026-12-24（c5415fc1）延迟探针队列
+# 的 catch 由 swallow 改 swallowThrottled（while 泵内薄 catch）→ 4。
+# 2026-12-25 Phase 3：VAIO syncFormatsDirect 移到专用 COM worker 异步执行，
+# 泵循环里「调同步」那处同步 catch 移除，只剩读用户声道档位 1 处 → 3。
+# 多一处少一处都要过目。
 check("存在 C 类（循环包壳）且已全部转 throttled", by_class.get("C", 0) == 3,
       f"分类={by_class}")
 
@@ -178,6 +184,11 @@ throttled = sum(1 for s in all_sites if "swallowThrottled(" in s["logged"])
 # 2026-12-17 复核：e651fc33（21 项审查修复）在
 # stopBridgeAfterStartFailure 新增 tag 'bridge-test-start-rollback'，
 # 本覆盖钉未同步 → 15 = 14 + 1(audio_isolate: bridge-test-start-rollback)。
+# 2026-12-24 复核：c5415fc1（消除 Dart 静默异常门禁违规）把延迟探针队列
+# 的 catch 由 swallow 改 swallowThrottled（tag 'latency-probe'），
+# 本覆盖钉未同步 → 16 = 15 + 1(state_events: latency-probe)。
+# 2026-12-25 Phase 3：VAIO syncFormatsDirect 移到专用 COM worker，泵循环
+# 里同步 catch 的 'vaio-sync' 限流出口移除 → 15 = 16 - 1(audio_isolate)。
 check("热路径限流出口 15 处", throttled == 15, f"实际 {throttled}")
 
 plain = sum(1 for s in all_sites if "swallow(" in s["logged"])
@@ -195,8 +206,9 @@ for p in iter_dart(LIB):
     tags.update(re.findall(r"logTag:\s*'([^']+)'", src))
 # 2026-12-13：'vaio-sync' = 泵循环里 VAIO 捕获端点格式跟随（87ed4b7f）。
 # 2026-12-17：'bridge-test-start-rollback' = 桥启动失败回滚 stop（e651fc33）。
+# 2026-12-24：'latency-probe' = 延迟探针队列异常限流留痕（c5415fc1）。
 WANT_TAGS = {"vb-ffi", "ab-ffi", "vaio-ffi", "bridge-plugin-ffi", "eq-probe",
-             "vaio-sync", "bridge-test-start-rollback"}
+             "vaio-sync", "bridge-test-start-rollback", "latency-probe"}
 check("限流 tag 覆盖各自独立来源（多余或缺失都不行）",
       tags == WANT_TAGS,
       f"缺={sorted(WANT_TAGS - tags)} 多={sorted(tags - WANT_TAGS)}")

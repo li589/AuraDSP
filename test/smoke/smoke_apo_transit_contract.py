@@ -71,13 +71,20 @@ def main():
 
     apo = read("audio_isolate_apo.dart")
     flush = func_span(apo, "void flushAll()")
-    check("_convertFileEffect" in flush,
+    flush_loop = func_span(apo, "Future<void> _runFlushLoop()")
+    check("_scheduleFlush" in flush and
+          "_convertFileEffectAsync(" in flush_loop,
           "flushAll converts file-effect paths through the transit")
-    check("ParamId.convIrPath" in flush and "ParamId.ddcLoad" in flush,
+    check("ParamId.convIrPath" in flush_loop and "ParamId.ddcLoad" in flush_loop,
           "flushAll conversion covers IR + DDC")
     onstr = func_span(apo, "void onString(String id, String text)")
-    check("_convertFileEffect" in onstr,
+    onstr_fx = func_span(apo, "Future<void> _onStringFileEffect(String id, String text)")
+    check("_onStringFileEffect(" in onstr and
+          "_convertFileEffectAsync(" in onstr_fx,
           "onString converts through the transit helper")
+    async_conv = func_span(apo, "Future<String?> _convertFileEffectAsyncImpl(")
+    check("transitFileEffectOffThread" in async_conv,
+          "async file-effect conversion runs off the audio isolate")
     conv = func_span(apo, "String? _convertFileEffect(String id, String text)")
     check("transitFileEffect" in conv and "ApoFileTransitResult" in transit,
           "file-effect conversion preserves a structured transit failure")
@@ -93,9 +100,9 @@ def main():
           "_fileEffectTransit.remove(id)" in conv,
           "failed file-effect transit drops the stale publication reference")
 
-    check("static bool _ensureRoot(String? rootOverride)" in transit,
+    check("static bool _ensureRoot(" in transit,
           "root preparation reports failure to every publication path")
-    ensure_root = func_span(transit, "_ensureRoot(String? rootOverride)")
+    ensure_root = func_span(transit, "static bool _ensureRoot(")
     check("grantDirReadToLocalService" in ensure_root and
           "if (!createWindowsSystemPort()" in ensure_root,
           "ACL grant failure prevents transit-root readiness")
@@ -103,11 +110,17 @@ def main():
           ensure_root.index("grantDirReadToLocalService"),
           "root readiness is set only after a successful ACL grant")
     sync_transit = func_span(transit, "static ApoFileTransitResult transitFileEffect(")
+    impl_transit = func_span(transit, "static ApoFileTransitResult _transitFileEffectImpl(")
     async_transit = func_span(transit, "static Future<String?> transitPathForAsync(")
-    check("if (!_ensureRoot(rootOverride))" in sync_transit and
-          "transit root creation/LocalService ACL grant failed" in sync_transit and
+    worker_transit = func_span(transit, "Map<String, Object?> _transitFileEffectWorker(")
+    check("_transitFileEffectImpl(" in sync_transit and
+          "if (!_ensureRoot(rootOverride, rootPrepared: rootPrepared, log: log))" in impl_transit and
+          "transit root creation/LocalService ACL grant failed" in impl_transit and
           "if (!_ensureRoot(rootOverride)) return null;" in async_transit,
           "file-effect publication fails closed and reports root preparation failure")
+    check("if (!ApoTransit._ensureRoot(" in worker_transit and
+          "transit root creation/LocalService ACL grant failed" in worker_transit,
+          "off-thread file-effect worker fails closed on root preparation failure")
 
     check("u32[1] >= 8" in apo and "lastFileError" in apo and
           "enginePathHash" in apo and "engineLoadGen" in apo and

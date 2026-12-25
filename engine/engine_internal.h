@@ -116,6 +116,14 @@ static_assert(sizeof(FFTCompander) -
 
 /* legacy liveprogWrapper.c 的错误码转文案（未在头文件声明，全局符号） */
 extern "C" const char* checkErrorCode(int errCode);
+/* APP1-20 修法二：立体声 LiveProg 编译/安装分离（liveprogWrapper.c 定义）。
+ * 编译在 ctrl_mutex 外进行，安装由调用方在 ctrl_mutex 内完成。 */
+extern "C" int LiveProgCompilePrepare(JamesDSPLib *jdsp, const char *eelCode,
+                                      float fs, float devFs, int numCh,
+                                      const float *sliders,
+                                      LiveProg **out_slot);
+extern "C" void LiveProgInstall(JamesDSPLib *jdsp, LiveProg *slot,
+                                float fs, float devFs, int numCh);
 /* legacy 离线重采样（nseel-compiler.c 定义，无头文件声明） */
 extern "C" void JamesDSPOfflineResampling(float const* in, float* out,
                                           size_t lenIn, size_t lenOut,
@@ -653,6 +661,11 @@ struct auradsp_handle_s {
     Params p;
     VizRing viz;
     std::mutex ctrl_mutex;            /* 仅保护 init/teardown/参数应用，不进 process */
+    /* APP1-20 修法二（2026-12-25）：只串行化 liveprog.code / liveprogmc.code
+     * 的编译与卸载；锁序固定 lp_compile_mutex -> ctrl_mutex，其它参数路径
+     * 只取 ctrl_mutex。编译在 ctrl_mutex 外进行，安装/状态落盘再取
+     * ctrl_mutex，避免编译期间阻塞其它控制调用。 */
+    std::mutex lp_compile_mutex;
     /* ENG-20（2026-12-21）：通用 setter 写入值与现值相同时置位，供「enable /
      * 掩码」类钩子判断是否跳过状态重置（预设/会话回放整表重写同值，此前
      * 每次都请求 RT 清状态，带来无谓瞬态）。仅控制线程在 ctrl_mutex 下读写。 */

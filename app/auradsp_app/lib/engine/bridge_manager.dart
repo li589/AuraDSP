@@ -455,6 +455,73 @@ class PluginSlotCfg {
   int channels = 0xFF;
 }
 
+/// 桥启动回放的共享实现：音频 isolate 同步调用（测试/兼容）与控制面
+/// worker 的 replaySession op 共用同一套钳制/跳过/成功判据，避免两处漂移。
+/// [bridgeId] 显式传入（worker 内没有 BridgeManager.activeId 记账）。
+void replayBridgeSession(
+  AudioBridgeCommon b, {
+  required String bridgeId,
+  required Map<String, ({bool isFloat, double value})> params,
+  required Map<String, String> paramsStr,
+  required bool bypass,
+  int capabilityCh = 8,
+  Set<String> skipStringIds = const <String>{},
+}) {
+  final tag = bridgeId.isEmpty ? '?' : bridgeId;
+  var n = 0;
+  var failed = 0;
+  var skipped = 0;
+  ({bool isFloat, double value})? lpEnable;
+  for (final e in params.entries) {
+    // 脚本"已应用"位必须排在代码之后（加载顺序：效果器 → 编译 → 已应用）。
+    // 仅编译未应用时镜像里没有 enable=1，这里也就不会隐式启用。
+    if (e.key == 'liveprog.enable') {
+      lpEnable = e.value;
+      continue;
+    }
+    final value = e.key == 'channels.count'
+        ? clampChannelsToCapability(e.value.value.toInt(), capabilityCh)
+            .toDouble()
+        : e.value.value;
+    final rc = b.setParam(e.key, isFloat: e.value.isFloat, value: value);
+    // APP1-131：只计真成功，失败留痕（此前恒增计数、静默未生效）。
+    if (bridgeSetParamOk(bridgeId, rc)) {
+      ++n;
+    } else {
+      ++failed;
+      dbgLog('bridge($tag): replay setParam ${e.key} rc=$rc');
+    }
+  }
+  var ns = 0;
+  for (final e in paramsStr.entries) {
+    if (skipStringIds.contains(e.key)) {
+      ++skipped;
+      continue;
+    }
+    final rc = b.setParamStr(e.key, e.value);
+    if (bridgeSetParamStrOk(bridgeId, rc)) {
+      ++ns;
+    } else {
+      ++failed;
+      dbgLog('bridge($tag): replay setParamStr ${e.key} rc=$rc');
+    }
+  }
+  if (lpEnable != null) {
+    final rc = b.setParam('liveprog.enable',
+        isFloat: lpEnable.isFloat, value: lpEnable.value);
+    if (bridgeSetParamOk(bridgeId, rc)) {
+      ++n;
+    } else {
+      ++failed;
+      dbgLog('bridge($tag): replay liveprog.enable rc=$rc');
+    }
+  }
+  final bypassRc = b.setBypass(bypass);
+  if (!bridgeSetParamOk(bridgeId, bypassRc)) ++failed;
+  dbgLog('bridge($tag): replay params=$n str=$ns '
+      'skipped=$skipped failed=$failed bypass=$bypass rc=$bypassRc');
+}
+
 /// 桥生命周期与互斥的唯一入口（音频 isolate 内使用）。
 ///
 /// - [load]：注册项惰性 load；DLL 驻留（见文件头）。
@@ -470,9 +537,14 @@ class BridgeManager {
 
   AudioBridgeCommon? _active;
   String? _activeId;
+  int _generation = 0;
 
   AudioBridgeCommon? get active => _active;
   String? get activeId => _activeId;
+
+  /// 活动桥切换/清除代际（APP1-20 修法二）：编译在途期间桥切换或重启时，
+  /// 回执侧据此判断是否需要向当前桥补发字符串参数。
+  int get generation => _generation;
 
   /// 当前出声后端是否为 [id]（isolate 的唯一真相源；不再维护三份 bool）。
   bool isActive(String id) => _activeId == id && _active != null;
@@ -505,6 +577,7 @@ class BridgeManager {
     }
     _activeId = id;
     _active = bridge;
+    _generation++;
   }
 
   /// 清除当前后端（仅当仍是该实例时），stop 路径专用。
@@ -512,6 +585,7 @@ class BridgeManager {
     if (identical(_active, bridge)) {
       _active = null;
       _activeId = null;
+      _generation++;
     }
   }
 
@@ -524,55 +598,17 @@ class BridgeManager {
     required Map<String, String> paramsStr,
     required bool bypass,
     int capabilityCh = 8,
+    Set<String> skipStringIds = const <String>{},
   }) {
-    var n = 0;
-    var failed = 0;
-    ({bool isFloat, double value})? lpEnable;
-    for (final e in params.entries) {
-      // 脚本"已应用"位必须排在代码之后（加载顺序：效果器 → 编译 → 已应用）。
-      // 仅编译未应用时镜像里没有 enable=1，这里也就不会隐式启用。
-      if (e.key == 'liveprog.enable') {
-        lpEnable = e.value;
-        continue;
-      }
-      final value = e.key == 'channels.count'
-          ? clampChannelsToCapability(e.value.value.toInt(), capabilityCh)
-              .toDouble()
-          : e.value.value;
-      final rc = b.setParam(e.key, isFloat: e.value.isFloat, value: value);
-      // APP1-131：只计真成功，失败留痕（此前恒增计数、静默未生效）。
-      if (bridgeSetParamOk(_activeId, rc)) {
-        ++n;
-      } else {
-        ++failed;
-        dbgLog('bridge(${_activeId ?? '?'}): replay setParam ${e.key} rc=$rc');
-      }
-    }
-    var ns = 0;
-    for (final e in paramsStr.entries) {
-      final rc = b.setParamStr(e.key, e.value);
-      if (bridgeSetParamStrOk(_activeId, rc)) {
-        ++ns;
-      } else {
-        ++failed;
-        dbgLog(
-            'bridge(${_activeId ?? '?'}): replay setParamStr ${e.key} rc=$rc');
-      }
-    }
-    if (lpEnable != null) {
-      final rc = b.setParam('liveprog.enable',
-          isFloat: lpEnable.isFloat, value: lpEnable.value);
-      if (bridgeSetParamOk(_activeId, rc)) {
-        ++n;
-      } else {
-        ++failed;
-        dbgLog('bridge(${_activeId ?? '?'}): replay liveprog.enable rc=$rc');
-      }
-    }
-    final bypassRc = b.setBypass(bypass);
-    if (!bridgeSetParamOk(_activeId, bypassRc)) ++failed;
-    dbgLog('bridge(${_activeId ?? '?'}): replay params=$n str=$ns '
-        'failed=$failed bypass=$bypass rc=$bypassRc');
+    replayBridgeSession(
+      b,
+      bridgeId: _activeId ?? '',
+      params: params,
+      paramsStr: paramsStr,
+      bypass: bypass,
+      capabilityCh: capabilityCh,
+      skipStringIds: skipStringIds,
+    );
   }
 
   /// 桥 start 成功后按插件槽镜像回放（桥内引擎是新建的空状态）。

@@ -154,6 +154,102 @@ final class WasapiCapture {
     }
   }
 
+  /// 把 init 取得的 COM 接口所有权交给调用方（Phase 2c：控制面 worker
+  /// 创建、音频 isolate 使用）。调用后本实例不再 Release 这些接口。
+  Map<String, dynamic> detachRaw() {
+    final raw = <String, dynamic>{
+      'enumerator': enumerator.address,
+      'device': device.address,
+      'client': client.address,
+      'captureClient': captureClient.address,
+      'bufferFrames': bufferFrames,
+      'flow': flow,
+      'mix': {
+        'formatTag': mix.formatTag,
+        'channels': mix.channels,
+        'sampleRate': mix.sampleRate,
+        'bitsPerSample': mix.bitsPerSample,
+        'isFloat': mix.isFloat,
+      },
+    };
+    _comHeld.clear();
+    started = false;
+    return raw;
+  }
+
+  WasapiCapture();
+
+  /// 在音频 isolate 侧用 worker 回传的原始指针重建轻量 wrapper：
+  /// 只做 CoInitializeEx(MTA) 与 vtable 绑定，不创建任何 COM 对象。
+  WasapiCapture.fromRaw(Map<String, dynamic> raw) {
+    enumerator = Pointer<Void>.fromAddress((raw['enumerator'] as num).toInt());
+    device = Pointer<Void>.fromAddress((raw['device'] as num).toInt());
+    client = Pointer<Void>.fromAddress((raw['client'] as num).toInt());
+    captureClient =
+        Pointer<Void>.fromAddress((raw['captureClient'] as num).toInt());
+    _comHeld.addAll(['enumerator', 'device', 'client', 'captureClient']);
+    final mixMap = Map<String, dynamic>.from(raw['mix'] as Map);
+    mix = WavFormatEx.fromFields(
+      formatTag: (mixMap['formatTag'] as num).toInt(),
+      channels: (mixMap['channels'] as num).toInt(),
+      sampleRate: (mixMap['sampleRate'] as num).toInt(),
+      bitsPerSample: (mixMap['bitsPerSample'] as num).toInt(),
+      isFloat: mixMap['isFloat'] == true,
+    );
+    bufferFrames = (raw['bufferFrames'] as num).toInt();
+    flow = (raw['flow'] as String?) ?? '';
+    try {
+      final hr = coInitializeEx(0, 0x0); // COINIT_MULTITHREADED
+      if (hr < 0 && hr != -2147417850) {
+        throw StateError('CoInitializeEx hr=$hr');
+      }
+      getBufferFn =
+          _vt<
+                NativeFunction<
+                  Int32 Function(
+                    Pointer<Void>,
+                    Pointer<Pointer<Uint8>>,
+                    Pointer<Uint32>,
+                    Pointer<Uint32>,
+                    Pointer<Uint64>,
+                    Pointer<Uint64>,
+                  )
+                >
+              >(captureClient, 3)
+              .asFunction<
+                int Function(
+                  Pointer<Void>,
+                  Pointer<Pointer<Uint8>>,
+                  Pointer<Uint32>,
+                  Pointer<Uint32>,
+                  Pointer<Uint64>,
+                  Pointer<Uint64>,
+                )
+              >();
+      releaseBufferFn =
+          _vt<NativeFunction<Int32 Function(Pointer<Void>, Uint32)>>(
+            captureClient,
+            4,
+          ).asFunction<int Function(Pointer<Void>, int)>();
+      getNextPacketSizeFn =
+          _vt<NativeFunction<Int32 Function(Pointer<Void>, Pointer<Uint32>)>>(
+            captureClient,
+            5,
+          ).asFunction<int Function(Pointer<Void>, Pointer<Uint32>)>();
+      startFn = _vt<NativeFunction<Int32 Function(Pointer<Void>)>>(
+        client,
+        10,
+      ).asFunction<int Function(Pointer<Void>)>();
+      stopFn = _vt<NativeFunction<Int32 Function(Pointer<Void>)>>(
+        client,
+        11,
+      ).asFunction<int Function(Pointer<Void>)>();
+    } catch (e) {
+      dispose();
+      rethrow;
+    }
+  }
+
   void _initImpl({
     String endpointId = '',
     required bool loopback,

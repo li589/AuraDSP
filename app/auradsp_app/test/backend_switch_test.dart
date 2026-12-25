@@ -112,7 +112,7 @@ void main() {
       expect(call, contains('startVaioBridge('));
       expect(call, contains('automaticRetry: true'));
       // 推迟判定在 startVaioBridge 函数体内、且在 runHandover 之前。
-      final body = extractBodyAfter(isolate, 'void startVaioBridge({');
+      final body = extractBodyAfter(isolate, 'Future<void> startVaioBridge({');
       final defer = body.indexOf('shouldDeferVaioAutoRetry(');
       final handover = body.indexOf('final handover = runHandover(');
       expect(defer, greaterThanOrEqualTo(0));
@@ -140,9 +140,9 @@ void main() {
     // 三处切换的真实函数体（剥注释后提取）：断言限定在函数体内，
     // 注释/死代码/别处同名字样不能冒充（TST2-16）。
     final startBodies = <String, String>{
-      'void startVbBridge()': 'vb!.start(',
-      'void startAsioBridge({': 'ab!.start(',
-      'void startVaioBridge({': 'vaio!.start(',
+      'Future<void> startVbBridge() async': 'vb!.start(',
+      'Future<void> startAsioBridge({': 'ab!.start(',
+      'Future<void> startVaioBridge({': 'vaio!.start(',
     };
 
     test('三处切换点都走 runHandover 且失败分支在位（VB / ASIO / VAIO）', () {
@@ -212,9 +212,9 @@ void main() {
         'void stopVbBridge()',
         'void stopAsioBridge()',
         'void stopVaioBridge()',
-        'void startVbBridge()',
-        'void startAsioBridge({',
-        'void startVaioBridge({',
+        'Future<void> startVbBridge() async',
+        'Future<void> startAsioBridge({',
+        'Future<void> startVaioBridge({',
       ]) {
         final body = extractBodyAfter(isolate, fn);
         expect('wasapi-resume-failed'.allMatches(body).length, 1,
