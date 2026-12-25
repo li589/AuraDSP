@@ -58,6 +58,7 @@ import 'ports/null_ports.dart';
 import 'presets.dart';
 import 'session_memory.dart';
 import 'vaio_boot_guard.dart';
+import 'state/engine_connect_retry.dart';
 import 'theme.dart';
 import 'visualizer_types.dart';
 import '../l10n/gen/app_localizations.dart';
@@ -2324,6 +2325,11 @@ class AppModel extends ChangeNotifier {
   // fatal-backoff 重试计数（'ready' 到达即清零；只对设备失效用）。
   int _fatalRetries = 0;
 
+  // APP1-85：连接看门狗与退避重试（10 s 超时；2/4/8 s 三次退避）。
+  final EngineConnectRetry _connectRetry = EngineConnectRetry();
+  Timer? _connectTimer;
+  Timer? _connectRetryTimer;
+
   // eq.curve 节流状态（常量 A3 与下发逻辑见 state_eq.dart）。
   String? _pendingEqCurve;
   Timer? _eqCurveTimer;
@@ -2667,6 +2673,7 @@ class AppModel extends ChangeNotifier {
     _captureOpGen++;
     // 让任何在途的 isolate 重启/重试在下一个检查点自行退出（细审 #15）。
     _restartToken++;
+    _cancelConnectTimers();
     _stopRootVizPolling();
     _stopRootEnhancedWatcher();
     systemFxSyncTimer?.cancel();
