@@ -82,6 +82,8 @@ PLATFORM_ANY = {
     "smoke_rt_state_write_contract.py",
     # H1（2026-12-25 复审）：三桥插件槽导出与 stop 销毁互斥（纯源码扫描）。
     "smoke_bridge_plugin_slot_lock_contract.py",
+    # H4（2026-12-25 复审）：VAIO/VM stop quarantine 恢复路径（纯源码扫描）。
+    "smoke_bridge_stop_quarantine_recovery.py",
     # PLG-04（2026-12-12）：编辑器隔离时状态推送失败必须拒绝打开，
     # 纯源码扫描（只用 pathlib/sys），跨平台可跑。
     "smoke_plugin_iso_push_contract.py",
@@ -868,6 +870,8 @@ smoke_files = [
     "smoke_rt_state_write_contract.py",
     # H1（2026-12-25 复审）：三桥插件槽导出与 stop 销毁互斥（纯源码扫描）。
     "smoke_bridge_plugin_slot_lock_contract.py",
+    # H4（2026-12-25 复审）：VAIO/VM stop quarantine 恢复路径（纯源码扫描）。
+    "smoke_bridge_stop_quarantine_recovery.py",
     # T11（2026-12-17）：整脚本 SKIP=exit 2 与 runner 计数契约。
     "smoke_skip_contract.py",
     "smoke_convolver_spectrum.py",

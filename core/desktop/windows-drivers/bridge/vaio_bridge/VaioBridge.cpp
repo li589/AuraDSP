@@ -1903,18 +1903,27 @@ int vaio_detect(char* out, int cap) {
     return n;
 }
 
+int vaio_stop();
+
 int vaio_start(const char* engine_dll, const char* params_json, const char* output_endpoint_substr,
                int monitor_mirror, int output_vaio) {
-    if (g_vaioPluginQuarantine.load(std::memory_order_acquire)) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "bridge-quarantined");
-        return -7;
-    }
     /* [五域 T16] 启动占位用 CAS：原实现两次并发 start 都能通过 running==0。
        占位后任何失败出口由 RAII 守卫释放；成功路径 running=1 后再清。 */
     if (InterlockedCompareExchange(&g_vaio.starting, 1, 0) != 0) return -2;
     struct StartingRelease {
         ~StartingRelease() { InterlockedExchange(&g_vaio.starting, 0); }
     } startingRelease;
+    if (g_vaioPluginQuarantine.load(std::memory_order_acquire)) {
+        // H4：上次 stop 因插件控制锁忙而 quarantine；先重试 stop 回收
+        // 引擎/环并清 flag，成功后再继续启动（失败保持 quarantine）。
+        const int stopRc = vaio_stop();
+        if (stopRc != 0 ||
+            g_vaioPluginQuarantine.load(std::memory_order_acquire)) {
+            snprintf(g_vaio.note, sizeof(g_vaio.note),
+                     "bridge-quarantined: stop rc=%d", stopRc);
+            return -7;
+        }
+    }
     if (InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;  // 幂等成功
 
     // 复位状态
@@ -2571,6 +2580,7 @@ int vaio_stop() {
         !g_vaio.hPumpThread && !g_vaio.hGeometryThread &&
         !g_vaio.hGeometryStop && !g_vaio.pEngine && !g_vaio.pAudioClient &&
         !g_vaio.pMappedRing) {
+        g_vaioPluginQuarantine.store(false, std::memory_order_release);
         return 0;
     }
 

@@ -379,6 +379,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   String vaioRetryEndpoint = '';
   bool vaioRetryMirror = true; // 本地监听门默认开（2026-11-23 B 案）
   bool vaioRetryOutputVaio = false; // 2×2 输出轴重试快照（r65 S2）
+  // H4（2026-12-25 复审）：stop 因原生 try_lock 失败返回非 0 时保留可重试
+  // stop；泵循环 2s 后重试清理，start 前也会先 stop 清 quarantine。
+  bool vaioStopRetryPending = false;
+  int vaioStopRetryAt = 0;
+  bool vbStopRetryPending = false;
+  int vbStopRetryAt = 0;
   // 最近一次 VAIO 心跳的真实环/输出率与引擎声道。status 约 1s 刷新；
   // 超过 5s 未更新即视为未知，不把旧率套到重启后的桥/环上。
   // 这些字段由启动/停止/状态轮询和泵同步共用，必须位于 isolate 作用域。
@@ -1075,8 +1081,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     } catch (e, st) {
       swallow(e, st);
     }
-    if (stopRc != 0) {
-      dbgLog('vbmode: stop rc=$stopRc (quarantined)');
+    if (stopRc == -2) {
+      vbStopRetryPending = true;
+      vbStopRetryAt = DateTime.now().millisecondsSinceEpoch + 2000;
+      dbgLog('vbmode: stop rc=$stopRc (retry pending)');
+    } else {
+      vbStopRetryPending = false;
+      if (stopRc != 0) dbgLog('vbmode: stop rc=$stopRc (quarantined)');
     }
     bridgeManager.clearActive(vb!);
     final resumeErr = resumeWasapi('vbmode');
@@ -1344,6 +1355,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       send({'evt': 'vbstatus', 'running': false, 'note': 'bridge-missing: $e'});
       return;
     }
+    // H4：先清上次 stop 失败遗留的引擎/模块或 quarantine；失败则不启动，
+    // 保留重试登记，避免在旧句柄上 memset/重建。
+    final preStopRc = vb?.stop() ?? 0;
+    if (preStopRc != 0) {
+      if (preStopRc == -2) {
+        vbStopRetryPending = true;
+        vbStopRetryAt = DateTime.now().millisecondsSinceEpoch + 2000;
+      } else {
+        vbStopRetryPending = false;
+      }
+      final st = vb!.status();
+      final baseNote =
+          (st?['note'] as String?) ?? 'bridge-stop-retry-rc=$preStopRc';
+      send({'evt': 'vbstatus', 'running': false, 'note': baseNote});
+      return;
+    }
+    vbStopRetryPending = false;
     /* R19（2026-12-06 审查）：先停旧并**确认**，再起新桥。旧实现先
      * `vb.start()`、停旧放在 replay 之后——start 到 haltOld 之间两路真实
      * 同开，与下方注释"停不下来就不许起"相反。停旧失败：新桥尚未启动，
@@ -1367,6 +1395,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     if (rc != 0) {
       final st = vb!.status();
       final baseNote = (st?['note'] as String?) ?? 'start-rc=$rc';
+      if (rc == -5 && baseNote.contains('busy')) {
+        vbStopRetryPending = true;
+        vbStopRetryAt = DateTime.now().millisecondsSinceEpoch + 2000;
+      }
       final resumeErr = resumeWasapi('vbmode');
       send({
         'evt': 'vbstatus',
@@ -1377,6 +1409,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       return;
     }
+    vbStopRetryPending = false;
     source = null;
     bridgeManager.switchTo('vm', vb!);
     // 全量回放参数/字符串/旁路镜像（P1：统一由 BridgeManager 执行；
@@ -1724,7 +1757,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       swallow(e, st);
     }
     if (stopRc != 0) {
-      dbgLog('vaiomode: stop rc=$stopRc (quarantined)');
+      vaioStopRetryPending = true;
+      vaioStopRetryAt = DateTime.now().millisecondsSinceEpoch + 2000;
+      dbgLog('vaiomode: stop rc=$stopRc (retry pending)');
+    } else {
+      vaioStopRetryPending = false;
     }
     bridgeManager.clearActive(vaio!);
     // 下一次 VAIO 会话是新的桥/环实例，即使目标格式相同也要重新确认
@@ -1777,6 +1814,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       return;
     }
+    // H4：先清上次 stop 失败遗留的引擎/环或 quarantine；失败则不启动，
+    // 保留 stop 重试并登记启动自愈，避免在旧句柄上重建。
+    final preStopRc = vaio?.stop() ?? 0;
+    if (preStopRc != 0) {
+      vaioStopRetryPending = true;
+      vaioStopRetryAt = DateTime.now().millisecondsSinceEpoch + 2000;
+      vaioRetryPending = true;
+      vaioRetryAt = DateTime.now().millisecondsSinceEpoch + 5000;
+      vaioRetryEndpoint = outputEndpointSubstr;
+      vaioRetryMirror = monitorMirror;
+      vaioRetryOutputVaio = outputVaio;
+      final st = vaio!.status();
+      final baseNote =
+          (st?['note'] as String?) ?? 'bridge-stop-retry-rc=$preStopRc';
+      send({'evt': 'vaiostatus', 'running': false, 'note': baseNote});
+      return;
+    }
+    vaioStopRetryPending = false;
     /* R19（2026-12-06 审查）：同 vbmode——先停旧并**确认**，再起 VAIO。
      * 旧实现先 start、再 replay、最后才停旧：start 到 haltOld 之间两路
      * 真实同开。停旧失败：新桥尚未启动，旧后端继续出声；新桥起不来：
@@ -1820,6 +1875,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     lastVaioFx = ''; // S4：取证对象同口径，每 start 必落一次
     if (rc != 0) {
       final st = vaio!.status();
+      if (rc == -7) {
+        vaioStopRetryPending = true;
+        vaioStopRetryAt = DateTime.now().millisecondsSinceEpoch + 2000;
+      }
       // 启动失败登记自愈重试（第四十七轮 S4）：泵循环 5s 后
       // 以同参数再 start，占用释放即自动恢复，无需用户重选
       // 模式。状态照旧上报（面板 note + 通知去重在状态层）。
@@ -1840,6 +1899,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       return;
     }
     vaioRetryPending = false;
+    vaioStopRetryPending = false;
     source = null;
     resetVaioSync();
     vaioBridgeRingRate = 0;
@@ -5035,6 +5095,33 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // VAIO 启动失败自愈重试（第四十七轮 S4）：失败时桥不在
       // active 记账内，下方桥段不会跑——重试只能挂在桥段之
       // 外、泵循环恒在处。
+      final stopRetryNow = DateTime.now().millisecondsSinceEpoch;
+      if (vaioStopRetryPending && stopRetryNow >= vaioStopRetryAt) {
+        await runModeOp(() async {
+          if (!vaioStopRetryPending) return;
+          final rc = vaio?.stop() ?? 0;
+          if (rc == 0) {
+            vaioStopRetryPending = false;
+            dbgLog('vaiomode: deferred stop retry succeeded');
+          } else {
+            vaioStopRetryAt = DateTime.now().millisecondsSinceEpoch + 2000;
+            dbgLog('vaiomode: deferred stop retry rc=$rc');
+          }
+        });
+      }
+      if (vbStopRetryPending && stopRetryNow >= vbStopRetryAt) {
+        await runModeOp(() async {
+          if (!vbStopRetryPending) return;
+          final rc = vb?.stop() ?? 0;
+          if (rc == 0) {
+            vbStopRetryPending = false;
+            dbgLog('vbmode: deferred stop retry succeeded');
+          } else {
+            vbStopRetryAt = DateTime.now().millisecondsSinceEpoch + 2000;
+            dbgLog('vbmode: deferred stop retry rc=$rc');
+          }
+        });
+      }
       if (vaioRetryPending &&
           DateTime.now().millisecondsSinceEpoch >= vaioRetryAt) {
         vaioRetryPending = false;

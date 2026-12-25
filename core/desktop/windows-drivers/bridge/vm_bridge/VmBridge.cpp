@@ -299,6 +299,7 @@ static std::mutex g_engineMut;
 // WIN-09/10/14：quarantine 后整桥不可复用（僵尸线程仍持 ctx/引擎），
 // vb_start 必须拒绝而非 memset ctx；starting CAS 防并发双 start。
 static std::atomic<bool> g_quarantined{false};
+static std::atomic<bool> g_engineBusy{false};
 static std::atomic<bool> g_starting{false};
 
 // 每组已加载槽位位图（bit slot）：判定该组是否就绪（决定预设即时应用还是
@@ -1066,6 +1067,11 @@ void LeaveCtl(bool andUnreg) {
         FreeLibrary(g_b.remote);
     }
     g_b.remote = nullptr;
+    // H4：模块已卸载，函数指针必须清空；否则 stop 重试会踩悬空指针。
+    g_b.start = nullptr;
+    g_b.stop = nullptr;
+    g_b.unreg = nullptr;
+    g_b.logout = nullptr;
 }
 
 // 返回 true=全部句柄已销毁；false=排空/straggler 超时，句柄泄漏
@@ -1074,6 +1080,11 @@ bool DestroyEngines() {
     // 后台补齐线程会碰引擎句柄：先停并 join（代际递增使在途任务作废）。
     g_bgGen.fetch_add(1);
     StopBgThread();
+    if (g_bgZombie.load(std::memory_order_acquire)) {
+        snprintf(g_b.note, sizeof(g_b.note), "bg-worker-quarantine");
+        g_quarantined.store(true, std::memory_order_release);
+        return false;
+    }
     // Z17：确定性等在途 BUFFER_OUT 块结束（含并行 fan-in——worker 持句柄
     // process）。原 Sleep(50) 余量在重载下可能不够（块墙钟随插件成本涨），
     // 已是 rtInBlock 轮询；D2 起改用共用 WaitRtDrained：**按墙钟** 3s 上界。
@@ -1096,10 +1107,13 @@ bool DestroyEngines() {
     // 阻塞在锁上（会把音频 isolate 楔死），try_lock 失败即整桥 quarantine。
     std::unique_lock<std::mutex> eng(g_engineMut, std::try_to_lock);
     if (!eng.owns_lock()) {
-        snprintf(g_b.note, sizeof(g_b.note), "engine-busy-quarantine");
-        g_quarantined.store(true, std::memory_order_release);
+        // H4：插件控制锁忙是瞬态，引擎/模块原样保留，允许 stop 重试；
+        // 不升级永久 quarantine（僵尸/排空失败才由调用方升级）。
+        snprintf(g_b.note, sizeof(g_b.note), "engine-busy-retry");
+        g_engineBusy.store(true, std::memory_order_release);
         return false;
     }
+    g_engineBusy.store(false, std::memory_order_release);
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
         if (canDestroy && g_b.ctx.eng[g] && g_b.ctx.destroy)
             g_b.ctx.destroy(g_b.ctx.eng[g]);
@@ -1708,6 +1722,8 @@ int vb_detect(char* out, int cap) {
     return (n >= 0 && n < cap) ? n : -1;
 }
 
+int vb_stop();
+
 int vb_start(const char* engine_dll, const char* params_json) {
     if (InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 已在跑：幂等成功
     // WIN-09/10/14：quarantine 后僵尸线程仍持 ctx，memset 即 UAF，
@@ -1723,6 +1739,27 @@ int vb_start(const char* engine_dll, const char* params_json) {
     struct StartingGuard {
         ~StartingGuard() { g_starting.store(false, std::memory_order_release); }
     } startingGuard;
+    // H4：上次 stop 因插件控制锁忙而留下引擎/模块时，先重试 stop 清理；
+    // 清理失败不得 memset ctx（否则旧句柄/线程被踩）。
+    bool pendingCleanup = g_engineBusy.load(std::memory_order_acquire) ||
+                          g_b.eng != nullptr;
+    if (!pendingCleanup) {
+        for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+            if (g_b.ctx.eng[g]) {
+                pendingCleanup = true;
+                break;
+            }
+        }
+    }
+    if (pendingCleanup) {
+        const int stopRc = vb_stop();
+        if (stopRc != 0) {
+            snprintf(g_b.note, sizeof(g_b.note),
+                     stopRc == -2 ? "bridge-busy-retry"
+                                  : "bridge-quarantined");
+            return -5;
+        }
+    }
     memset(&g_b.ctx, 0, sizeof(g_b.ctx));
     // WIN-45：SilenceGate 含 atomic，memset 后 placement-new 重建。
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g)
@@ -1901,10 +1938,21 @@ int vb_start(const char* engine_dll, const char* params_json) {
             // 不能留下指向已卸载模块的函数指针或半发布句柄。
             if (DestroyEngines()) {
                 FreeLibrary(g_b.eng);
-            } else {  // WIN-10：句柄泄漏时模块一并泄漏，禁卸载
-                g_quarantined.store(true, std::memory_order_release);
+                g_b.eng = nullptr;
+            } else {
+                // WIN-10：句柄泄漏时模块一并泄漏，禁卸载；瞬态锁忙可重试，
+                // 僵尸/排空失败才升级永久 quarantine。
+                if (g_engineBusy.load(std::memory_order_acquire)) {
+                    snprintf(g_b.note, sizeof(g_b.note),
+                             "engine-busy-retry");
+                } else {
+                    g_quarantined.store(true, std::memory_order_release);
+                }
+                ClearProcessingAbi();
+                g_pluginFns.Resolve(nullptr);
+                LeaveCtl(true);
+                return -5;
             }
-            g_b.eng = nullptr;
             ClearProcessingAbi();
             g_pluginFns.Resolve(nullptr);
         }
@@ -1938,6 +1986,7 @@ int vb_start(const char* engine_dll, const char* params_json) {
         return -7;
     }
     InterlockedExchange(&g_b.running, 1);
+    g_engineBusy.store(false, std::memory_order_release);
     // 启动后应用按路插件掩码（新引擎出厂 = 链全开，会话掩码覆盖之）。
     // Z12：观测基准 + 守卫线程就位（守卫与后台补齐同线程，启动即需在岗）。
     InitProtectObs();
@@ -1947,7 +1996,26 @@ int vb_start(const char* engine_dll, const char* params_json) {
 }
 
 int vb_stop() {
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等
+    const bool wasRunning =
+        InterlockedCompareExchange(&g_b.running, 0, 0) != 0;
+    if (!wasRunning) {
+        if (g_quarantined.load(std::memory_order_acquire)) {
+            snprintf(g_b.note, sizeof(g_b.note), "bridge-quarantined");
+            return -1;
+        }
+        bool pending = g_engineBusy.load(std::memory_order_acquire) ||
+                       g_b.eng != nullptr;
+        if (!pending) {
+            for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+                if (g_b.ctx.eng[g]) {
+                    pending = true;
+                    break;
+                }
+            }
+        }
+        if (!pending) return 0;  // 幂等
+    }
+    g_engineBusy.store(false, std::memory_order_release);
     InterlockedExchange(&g_b.stopEvent, 1);
     bool monitorOk = true;
     if (g_b.monitor) {
@@ -1974,6 +2042,13 @@ int vb_stop() {
     const bool poolOk = vmcore::VmParallelShutdown(&g_b.ctx);
     const bool engOk = poolOk && DestroyEngines();
     if (!poolOk || !engOk) {
+        if (poolOk && g_engineBusy.load(std::memory_order_acquire)) {
+            // H4：瞬态锁忙，引擎/模块原样保留，允许再次 stop 重试。
+            snprintf(g_b.note, sizeof(g_b.note), "stop-retry: engine busy");
+            LeaveCtl(true);
+            InterlockedExchange(&g_b.running, 0);
+            return -2;
+        }
         g_quarantined.store(true, std::memory_order_release);
         LeaveCtl(true);
         InterlockedExchange(&g_b.running, 0);
@@ -1986,6 +2061,8 @@ int vb_stop() {
         FreeLibrary(g_b.eng);
         g_b.eng = nullptr;
     }
+    g_engineBusy.store(false, std::memory_order_release);
+    g_quarantined.store(false, std::memory_order_release);
     LeaveCtl(true);  // 单次配对：logout + unreg
     InterlockedExchange(&g_b.running, 0);
     return 0;
