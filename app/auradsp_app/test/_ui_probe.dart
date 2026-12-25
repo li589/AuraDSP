@@ -252,6 +252,30 @@ void expectRelRect(
   expect(dh, lessThanOrEqualTo(allowed * 2), reason: '高度偏离：$detail');
 }
 
+/// 断言参数绑定控件操作后的模型值等于录制值。
+///
+/// 录制 `control.hit` 的 `value` 是操作后的值（开关是 `!value`，滑块是拖动
+/// 终点值）。生成器只在步骤带 `param` 且录到值时产出本断言：点空/点错
+/// 控件时模型值不会变，断言会失败，而不是只靠 `takeException()==null`。
+void expectParamValue(
+  AppModel model,
+  String paramId,
+  Object? expected, {
+  String? reason,
+}) {
+  final actual = model.getParamById(paramId);
+  if (expected is num) {
+    expect(actual, isA<num>(), reason: reason);
+    expect(
+      (actual as num).toDouble(),
+      closeTo(expected.toDouble(), 1e-6),
+      reason: reason,
+    );
+  } else {
+    expect(actual, expected, reason: reason);
+  }
+}
+
 /// 按控件内的相对锚点点击。
 ///
 /// 把页面主滚动设到 [offset] 像素（2026-12-16 滚动回放）。

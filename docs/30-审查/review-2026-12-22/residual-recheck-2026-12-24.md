@@ -287,3 +287,16 @@
   `dsp_boundary_test liveprog` PASS；liveprog 系列 smoke 11 项 PASS；
   `ui_perf_report.py --self-test` + `smoke_ui_perf_report` PASS；
   全量冒烟 PASS 275 | SKIP 10 | FAIL 0；门禁全套 PASS。
+
+### 6.6 2026-12-25 补记（A3 M-12 / A4 M-13）
+
+- **M-12**：`ui_trace_collect.py` 保留 `control.hit` 的 `param`；`ui_case_gen.py`
+  对带 `param` 且有录制值的步骤生成 `expectParamValue`（`_ui_probe.dart` 新增
+  辅助）；`my_scenario.json` 补回 12 个 `param.gate.enable` 的 `param` 字段
+  （未改坐标）；`my_scenario_test.dart` 重生成后含 12 条状态断言。直接运行仍在
+  步骤 2 坐标断言失败（差 163.8px，12-18 前置卡重排导致录制过期）；隔离登记
+  待 owner 确认，恢复路径仍为 debug 模式重录。
+- **M-13**：`AURA_GOLDEN_ENFORCE=1` 唯一失败 `effects.png`（0.03%，282px）差异
+  仅为 F-12 `Input Gate` → `Input Stage`（`ce593d7f`）；`--update-goldens` 再生后
+  enforce 6/6 PASS，其余四张逐字节未变。CI J6/J6b 已设
+  `AURA_GOLDEN_ENFORCE=1`；首次 CI 运行验证 runner 像素一致性。

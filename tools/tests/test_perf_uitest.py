@@ -226,5 +226,70 @@ class GenTest(unittest.TestCase):
             self.m._build_body(self.step(widget="rawSlider"), 0, False)
 
 
+class ParamStateAssertionTest(unittest.TestCase):
+    """M-12：录制带 param 的控件在回放后必须断言模型状态变为录制值。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.collect = load("tools/gen/uitest/ui_trace_collect.py", "collect_p_t")
+        cls.gen = load("tools/gen/uitest/ui_case_gen.py", "gen_p_t")
+
+    def stats(self):
+        return {"skipped_no_id": 0, "skipped_no_geo": 0,
+                "skipped_bad_rect": 0, "merged_repeats": 0,
+                "merged_drags": 0, "has_header": False}
+
+    def step(self, **kw):
+        s = {"id": "param.gate.enable", "widget": "auraSwitch", "kind": "tap",
+             "rel": {"x": 0.1, "y": 0.1, "w": 0.1, "h": 0.05}}
+        s.update(kw)
+        return s
+
+    def test_collect_preserves_param_and_ignores_empty(self):
+        row = hit("2026-12-12T00:00:00", cid="param.gate.enable",
+                  value=True, widget="auraSwitch")
+        row["data"]["param"] = "gate.enable"
+        steps = self.collect.build_steps([row], self.stats())
+        self.assertEqual(steps[0]["param"], "gate.enable")
+
+        empty = hit("2026-12-12T00:00:01", cid="param.gate.enable",
+                    value=False, widget="auraSwitch")
+        empty["data"]["param"] = ""
+        steps = self.collect.build_steps([empty], self.stats())
+        self.assertNotIn("param", steps[0])
+
+    def test_gen_emits_expect_param_value_for_tap(self):
+        body = self.gen._build_body(
+            self.step(param="gate.enable", valueFrom=True, lastValue=True),
+            0, False)
+        self.assertIn("expectParamValue(", body)
+        self.assertIn("'gate.enable'", body)
+        self.assertIn("true", body)
+        self.assertIn("步骤 1 操作后模型参数 gate.enable 未变为录制值", body)
+
+    def test_gen_emits_expect_param_value_for_drag_endpoint(self):
+        body = self.gen._build_body(
+            self.step(id="param.gate.threshold", widget="slider", kind="drag",
+                      param="gate.threshold", valueFrom=-60.0, valueTo=-30.0,
+                      lastValue=-30.0, dragSamples=3),
+            0, False)
+        self.assertIn("expectParamValue(", body)
+        self.assertIn("'gate.threshold'", body)
+        self.assertIn("-30.0", body)
+
+    def test_gen_skips_state_assertion_without_param_or_value(self):
+        no_param = self.gen._build_body(
+            self.step(valueFrom=True, lastValue=True), 0, False)
+        self.assertNotIn("expectParamValue(", no_param)
+        no_value = self.gen._build_body(
+            self.step(param="gate.enable", valueFrom=None, lastValue=None),
+            0, False)
+        self.assertNotIn("expectParamValue(", no_value)
+
+    def test_gen_rejects_non_string_param(self):
+        with self.assertRaises(ValueError):
+            self.gen._build_body(self.step(param=123), 0, False)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

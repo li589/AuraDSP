@@ -340,6 +340,9 @@ jobs:
         env:
           AURADSP_REQUIRE_ENGINE_LIB: '1'
           AURADSP_CI: '1'
+          # A4/M-13（2026-12-25）：桌面像素基线已与当前 UI 对齐并通过本机
+          # enforce；CI 首次强制比对，若 runner 像素与开发机不一致再按平台处理。
+          AURA_GOLDEN_ENFORCE: '1'
         run: python3 tools/run.py dart-tests
 
   # J6b Windows Dart 测试与静态分析 -------------------------------------
@@ -377,6 +380,8 @@ jobs:
         env:
           AURADSP_REQUIRE_ENGINE_LIB: '1'
           AURADSP_CI: '1'
+          # A4/M-13（2026-12-25）：同 J6，桌面像素基线强制比对。
+          AURA_GOLDEN_ENFORCE: '1'
         run: python tools/run.py dart-tests
 
   # J7 资源守卫 ---------------------------------------------------------

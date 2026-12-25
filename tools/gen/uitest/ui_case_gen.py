@@ -232,6 +232,19 @@ def _optional_value_literal(value, label: str) -> str:
     return _num_literal(value, label)
 
 
+def dart_literal(value, label: str) -> str:
+    """JSON 值 → Dart 字面量（bool / 数值 / 字符串 / null）。"""
+    if value is None:
+        return 'null'
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, (int, float)):
+        return _num_literal(value, label)
+    if isinstance(value, str):
+        return dart_str(value)
+    raise ValueError(f'{label} 必须是 bool/数值/字符串/null，实际为 {value!r}')
+
+
 def _format_dart(text: str, dst: Path) -> str:
     """可用时以仓库同款 dart format 归一化，保证 --output=none 门禁零差异。
 
@@ -359,6 +372,29 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
     if kind not in ('tap', 'drag'):
         # TLS-123：未知 kind 报错，不静默按 tap 处理
         raise ValueError(f'步骤 {idx + 1} 未知 kind: {kind!r}')
+
+    # 参数绑定控件（录制带 param 字段）在回放后断言模型状态确实变为录制值：
+    # 只断言 takeException()==null 时，点空/点错控件也能过。开关的 value 是
+    # 点按后的新值（AuraSwitch 传 !value），拖动取终点值；没有录制值（如
+    # choice chip 不报 value）时不生成断言，宁缺勿错。
+    param = step.get('param')
+    if param is not None and not isinstance(param, str):
+        raise ValueError('param 必须是字符串')
+    if param == '':
+        param = None
+    param_expected = None
+    if param is not None:
+        if kind == 'drag':
+            param_expected = step.get('valueTo')
+            if param_expected is None:
+                param_expected = step.get('lastValue')
+            if param_expected is None:
+                param_expected = step.get('valueFrom')
+        else:
+            param_expected = step.get('lastValue')
+            if param_expected is None:
+                param_expected = step.get('valueFrom')
+
     if kind == 'drag':
         samples = _int_value(step.get('dragSamples'), 'dragSamples')
         value_from = _optional_value_literal(step.get('valueFrom'), 'valueFrom')
@@ -414,6 +450,15 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
         f'        reason: {dart_str(f"步骤 {idx + 1} 不应引发布局溢出")},\n'
     )
     lines.append('      );\n')
+    if param is not None and param_expected is not None:
+        lines.append('      expectParamValue(\n')
+        lines.append('        model,\n')
+        lines.append(f'        {dart_str(param)},\n')
+        lines.append(f'        {dart_literal(param_expected, "param value")},\n')
+        lines.append(
+            f'        reason: {dart_str(f"步骤 {idx + 1} 操作后模型参数 {param} 未变为录制值")},\n'
+        )
+        lines.append('      );\n')
     lines.append('\n')
     return ''.join(lines)
 

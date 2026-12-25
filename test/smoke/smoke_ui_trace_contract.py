@@ -230,6 +230,13 @@ def main():
           "缺少 logicalSize" in gen)
     check("文件名不重复追加 _test",
           "stem[:-5] if stem.endswith('_test')" in gen)
+    check("生成器为带 param+录制值的步骤产出模型状态断言",
+          "expectParamValue(" in gen and "def dart_literal(" in gen
+          and "param_expected" in gen,
+          "M-12：只断言 takeException()==null 时点空/点错也能过")
+    check("采集器保留 control.hit 的 param 字段",
+          "step['param'] = param" in collect,
+          "丢了 param 生成器就无法断言模型状态")
 
     print("生成器：页面映射、单场景顺序执行与字面量安全")
     for section, expected in (("settings", "settings"), ("liveprog", "liveprog"),
@@ -258,6 +265,20 @@ def main():
           compact_rendered.index("await tapControl( tester, finder0,")
           < rendered.index("final finder1")
           and rendered.count("tester.takeException()") == 2)
+
+    state_step = base_step(
+        "param.gate.enable", widget="auraSwitch", param="gate.enable",
+        valueFrom=True, lastValue=True)
+    state_rendered, _ = ui_case_gen.render_spec(
+        base_spec([state_step]), "state")
+    check("带 param+值的步骤生成模型状态断言",
+          "expectParamValue(" in state_rendered
+          and "'gate.enable'" in state_rendered
+          and "true" in state_rendered)
+    plain_rendered, _ = ui_case_gen.render_spec(
+        base_spec([base_step("gate.enable")]), "plain")
+    check("无 param 的步骤不生成模型状态断言",
+          "expectParamValue(" not in plain_rendered)
 
     evil = "a'b\\c$d\ne\r\t\x01"
     escaped = ui_case_gen.dart_str(evil)
@@ -334,6 +355,11 @@ def main():
     check("tapControl 支持控件内锚点",
           "anchor.dx * rect.width" in probe,
           "只点中心：滑块类控件的值会与录制不一致")
+    check("回放辅助库提供模型状态断言（expectParamValue）",
+          "void expectParamValue(" in probe
+          and "model.getParamById(paramId)" in probe
+          and "closeTo(" in probe,
+          "M-12：点按后必须核对模型参数确实变为录制值")
     for enum_name in ("liveprog", "chain", "settings"):
         check(f"AuraTestPage.{enum_name} 已接入",
               re.search(rf"\b{enum_name}\b", probe) is not None)
@@ -519,6 +545,7 @@ def main():
         "ts": "2026-12-07T18:01:01.000", "seq": 2, "session": "s1",
         "cat": "ui", "action": "control.hit",
         "data": {"id": "plug.bundle.header", "widget": "button",
+                 "param": "test.param",
                  "geo": {"rect": {"x": 60.0, "y": 400.0, "w": 800.0, "h": 32.0},
                          "localPoint": {"x": 400.0, "y": 16.0},
                          "viewport": {"w": 1280.0, "h": 860.0}, "dpr": 1.0}},
@@ -553,6 +580,9 @@ def main():
         check("步骤坐标已归一化（<1 的比例值）",
               step.get("rel", {}).get("w", 9) < 1.0,
               f"实测 rel={step.get('rel')}")
+        check("场景脚本保留引擎参数 id（param）",
+              step.get("param") == "test.param",
+              f"实测 param={step.get('param')!r}")
         try:
             rc2 = subprocess.run(
                 [sys.executable, GEN, "--spec", spec_path, "--out", out_path],

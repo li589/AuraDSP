@@ -652,9 +652,10 @@ tools/build/windows/sync_artifacts.ps1 分发 test/ 等三处。
   带理由的残留白名单。
 - **桌面像素基线**（P4-b）：`test/desktop_golden_baseline_test.dart` 钉住
   1200×900 五页。动过桌面布局后必跑；再生（`--update-goldens`）之后**逐张
-  目检**再提交 PNG。CI 默认不比对（`CI=true` 即跳过，`AURA_GOLDEN_ENFORCE=1`
-  强制），基线以开发机 + Flutter 3.47.9 为准，升级后须重生成。细则见
-  `.ai/rules/ui_design_spec.md` §7 与窄屏立项 §9.3 补记。
+  目检**再提交 PNG。CI J6/J6b 已设 `AURA_GOLDEN_ENFORCE=1` 强制比对
+  （2026-12-25 A4/M-13）；未设该变量的 CI 仍跳过。基线以开发机 + Flutter
+  3.50.3 为准，升级后须重生成。细则见 `.ai/rules/ui_design_spec.md` §7 与
+  窄屏立项 §9.3 补记。
 - **龙卷风黄金图**：`tornado_style_regression_test.dart` 的 `tornado_fixed_time` 是
   固定时刻（0.75s 起 30fps 走 91 帧）的 480×320 精确像素比对，2026-12-13 再生恢复
   （此前因 APP2-102 色相取模后基线过期被单用例 skip）。动过 `style_tornado.dart`
@@ -689,7 +690,7 @@ tools/build/windows/sync_artifacts.ps1 分发 test/ 等三处。
 - **`.vdc` 不在 git 里**（`.gitignore` 忽略 `/assets/**/*.vdc`）：改 VDC 资产必须同步 `assets/manifest.json` 的 `hash_md5` / `size_bytes`（`build_packages.py` 入包前逐文件核对，不一致直接拒绝出包）；没有 git 历史可回退，旧版本只在 `Downloads\assets.zip` 与 `校准\Output`。
 - **cal2vdc 现在每个采样率各自拟合**（TLS-149 方案 B，2026-12-14）：`SR_44100` 与 `SR_48000` 段互不相同；48k 段也是引擎对 96k / 192k 等非 44.1k 家族采样率的重采样来源（`vdc.c:430-449`）。报告列 `rms_48k_db` 等只登记、不拦截。
 - **变异校验脚本还原要按文件只取一次原件**：同一文件多处替换时若按单处替换取「原件」，第二次会把第一次替换后的内容记成原件——还原后文件停在半改状态（2026-12-13 实测把 `serializeAsioParamPayload` 还原成`graph.order` 缺失）。
-- **直接 `flutter test` 全量会跑 QUARANTINED 的 `recorded_2026_12_07_test.dart`（恒红）**：官方 Dart 门禁是 `tools/gates/run_dart_tests.py`（逐文件串行、隔离该文件、失败单文件重试两次）。录制基线是 Windows 真机几何与 flutter_test 渲染不等价，不是回归。
+- **直接 `flutter test` 全量会跑 QUARANTINED 的 `recorded_2026_12_07_test.dart` 与 `my_scenario_test.dart`（恒红）**：官方 Dart 门禁是 `tools/gates/run_dart_tests.py`（逐文件串行、隔离这两个文件、失败单文件重试两次）。`recorded_2026_12_07_test.dart` 是 Windows 真机几何与 flutter_test 渲染不等价；`my_scenario_test.dart` 已由生成器补 `expectParamValue` 状态断言，但录制坐标早于 12-18 前置卡重排，仍待 owner 重录，禁止手改 spec 坐标修绿。
 - **Flutter 3.50 把 Material 拆到 pub 包**（A5，2026-12-14）：新 Dart 文件一律 `import 'package:material_ui/material_ui.dart';`——`package:flutter/material.dart` 已弃用，`flutter analyze` 会红；生成器模板（uitest / theme）也要同步，否则「生成样例再 analyze」的门禁会红。
 - **A5 后的钉版口径**：Flutter 3.50.3 / Dart 3.14.3 / nativeapi 0.6.3；CI 五处钉版（ci.yml 的 J6/J6b/J8/J9 + windows-installer.yml）与 `toolchain.local.json` 的 flutter+dart 同切；Android 最低 AGP **9.1.1**（Gradle wrapper 9.3.1）。
 - **环境信息单一真相源（ENVCFG-1，2026-12-12 落地）**：仓库根 `toolchain.json`（模板，入库）+ `toolchain.local.json`（本机覆盖，`.gitignore` 忽略）**深合并**；统一读取器 `tools/lib/toolchain.py`，构建接缝 `tools/build/toolchain.ps1`，自检 `python tools/run.py check-toolchain --probe`（带 `[local]` 来源标记、缺工具 WARN 不阻断）。解析优先级＝显式路径 → `search_dirs` → PATH。**换机器只改 local，不改模板**。

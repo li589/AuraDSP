@@ -67,6 +67,12 @@ void main() {
     await tapControl(tester, finder1, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 2 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      true,
+      reason: '步骤 2 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -89,6 +95,12 @@ void main() {
     await tapControl(tester, finder2, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 3 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      false,
+      reason: '步骤 3 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -133,6 +145,12 @@ void main() {
     await tapControl(tester, finder4, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 5 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      true,
+      reason: '步骤 5 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -155,6 +173,12 @@ void main() {
     await tapControl(tester, finder5, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 6 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      false,
+      reason: '步骤 6 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -199,6 +223,12 @@ void main() {
     await tapControl(tester, finder7, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 8 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      true,
+      reason: '步骤 8 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -221,6 +251,12 @@ void main() {
     await tapControl(tester, finder8, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 9 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      false,
+      reason: '步骤 9 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -287,6 +323,12 @@ void main() {
     await tapControl(tester, finder11, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 12 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      true,
+      reason: '步骤 12 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -309,6 +351,12 @@ void main() {
     await tapControl(tester, finder12, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 13 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      false,
+      reason: '步骤 13 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -353,6 +401,12 @@ void main() {
     await tapControl(tester, finder14, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 15 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      true,
+      reason: '步骤 15 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -375,6 +429,12 @@ void main() {
     await tapControl(tester, finder15, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 16 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      false,
+      reason: '步骤 16 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -419,6 +479,12 @@ void main() {
     await tapControl(tester, finder17, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 18 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      true,
+      reason: '步骤 18 操作后模型参数 gate.enable 未变为录制值',
+    );
 
     await ensureAuraTestPage(
       tester,
@@ -441,5 +507,11 @@ void main() {
     await tapControl(tester, finder18, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 19 不应引发布局溢出');
+    expectParamValue(
+      model,
+      'gate.enable',
+      false,
+      reason: '步骤 19 操作后模型参数 gate.enable 未变为录制值',
+    );
   });
 }
