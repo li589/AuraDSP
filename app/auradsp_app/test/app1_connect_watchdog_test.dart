@@ -51,7 +51,16 @@ void main() {
     final fail = extractBodyAfter(core, 'void _handleConnectFailure(');
     expect(fail, contains('_connectRetry.nextDelay()'));
     expect(fail, contains('setConn(EngineConn.fatal)'));
+    expect(fail, contains('_cleanupIsolateHandles(invalidateSpawn: true)'));
     expect(fail, contains('_restartIsolate(resetConnectRetry: false)'));
+
+    final cleanup = extractBodyAfter(core, 'void _cleanupIsolateHandles(');
+    expect(cleanup, contains('_iso = null;'));
+    expect(cleanup, contains('_toIso = null;'));
+    expect(cleanup, contains('_fromIso = null;'));
+    expect(cleanup, contains('_spawnSettled = null;'));
+    expect(cleanup, contains('if (invalidateSpawn) _spawnSeq++;'));
+    expect(cleanup, contains('iso.kill(priority: Isolate.immediate)'));
 
     final restart = extractBodyAfter(core, 'void _restartIsolate(');
     expect(restart, contains('resetConnectRetry'));
@@ -60,6 +69,10 @@ void main() {
 
     final exit = extractBodyAfter(core, 'void _onIsolateExit(');
     expect(exit, contains("'isolate exited before ready'"));
+    expect(exit, contains("'isolate exited after ready'"));
+    expect(exit, contains('_cleanupIsolateHandles()'));
+    expect(exit, contains('setConn(EngineConn.connecting)'));
+    expect(exit, contains('_handleConnectFailure(token'));
 
     final msg = extractBodyAfter(events, 'void _onMessage(');
     expect(msg, contains("raw['evt'] == '_isoExit'"));

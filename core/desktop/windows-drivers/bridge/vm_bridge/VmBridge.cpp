@@ -296,6 +296,12 @@ static void EndBgActive() {
 
 // 引擎级互斥：后台补齐与 unload/同步 load 不得并发碰同一组引擎。
 static std::mutex g_engineMut;
+// M16：几何事务独立串行锁。固定锁序 g_engineMut -> g_geomMut：
+// ApplyWorkGeometry 先取 g_engineMut 保护句柄生命周期，再取 g_geomMut
+// 串行化多组 pending 事务；调用方不得在已持 g_engineMut 时调用它
+// （MonitorProc 回放块、ApplyParamsString/vb_set_param 的句柄循环均先
+// 释放 g_engineMut 再走几何刷新）。
+static std::mutex g_geomMut;
 // WIN-09/10/14：quarantine 后整桥不可复用（僵尸线程仍持 ctx/引擎），
 // vb_start 必须拒绝而非 memset ctx；starting CAS 防并发双 start。
 static std::atomic<bool> g_quarantined{false};
@@ -788,7 +794,8 @@ void MirrorSet(const char* id, bool isFloat, const void* v4) {
 
 int32_t RequestedWorkChannels() {
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-        if (g_b.ctx.eng[g]) {
+        if (InterlockedCompareExchangePointer(
+                (PVOID volatile*)&g_b.ctx.eng[g], nullptr, nullptr)) {
             return vmcore::NormalizeWorkCh(InterlockedCompareExchange(
                 &g_b.ctx.requestedChannels[g], 0, 0));
         }
@@ -799,7 +806,8 @@ int32_t RequestedWorkChannels() {
 
 int32_t RequestedWorkMode() {
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-        if (g_b.ctx.eng[g]) {
+        if (InterlockedCompareExchangePointer(
+                (PVOID volatile*)&g_b.ctx.eng[g], nullptr, nullptr)) {
             return InterlockedCompareExchange(&g_b.ctx.requestedMode[g], 0, 0) == 1
                        ? 1 : 0;
         }
@@ -834,8 +842,12 @@ static void ClearProcessingAbi() {
 
 // 控制线程只发布每组 pending 与请求代号，绝不直接切换 RT 的 workCh。
 // 任一组失败时把已请求组回滚到旧 pending；泵在块首仍只认全组同代同宽。
+// 固定锁序 g_engineMut -> g_geomMut：先保护句柄生命周期，再串行化多组
+// pending 事务。调用方不得在已持 g_engineMut 时调用本函数。
 int ApplyWorkGeometry(int32_t requestedChannels, int32_t requestedMode) {
+    std::lock_guard<std::mutex> eng(g_engineMut);
     if (!ProcessingAbiReady()) return 0;
+    std::lock_guard<std::mutex> geom(g_geomMut);
     return vmcore::VmApplyWorkGeometry(&g_b.ctx, requestedChannels, requestedMode);
 }
 
@@ -857,75 +869,86 @@ static uint64_t g_geomStuckSince = 0;
 static uint64_t g_geomLastFrames = 0;
 
 static void GeometryWatchdogTick() {
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0) ||
-        !ProcessingAbiReady() || LiveEngineCount() <= 0) {
-        g_geomStuckSince = 0;
-        return;
-    }
-    const uint64_t frames = g_b.ctx.frames;
-    if (frames == g_geomLastFrames) {
-        // 泵没在出帧（Voicemeeter 未启动等）：几何无从收敛也不必收敛。
-        g_geomStuckSince = 0;
-        return;
-    }
-    g_geomLastFrames = frames;
-    if (InterlockedCompareExchange(&g_b.ctx.curGeometryReady, 0, 0) != 0) {
-        g_geomStuckSince = 0;
-        return;
-    }
-    bool diverged = false;
-    int32_t commonCh = -1, commonMode = -1;
-    for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-        void* e = g_b.ctx.eng[g];
-        if (!e) continue;
-        auradsp_geometry active{0, 0, 0};
-        if (g_b.ctx.getActiveGeometry(e, &active) != AURADSP_OK) {
-            diverged = true;
-            break;
+    int32_t applyCh = 0;
+    int32_t applyMode = 0;
+    {
+        std::lock_guard<std::mutex> eng(g_engineMut);
+        if (!InterlockedCompareExchange(&g_b.running, 0, 0) ||
+            !ProcessingAbiReady() || LiveEngineCount() <= 0) {
+            g_geomStuckSince = 0;
+            return;
         }
-        const uint64_t req = (uint64_t)InterlockedCompareExchange64(
-            &g_b.ctx.requestedGeneration[g], 0, 0);
-        const int32_t ch = InterlockedCompareExchange(
-            &g_b.ctx.requestedChannels[g], 0, 0);
-        const int32_t mode = InterlockedCompareExchange(
-            &g_b.ctx.requestedMode[g], 0, 0);
-        if (active.generation != req || active.channels != ch ||
-            active.mode != mode) {
-            diverged = true;
-            break;
+        const uint64_t frames = g_b.ctx.frames;
+        if (frames == g_geomLastFrames) {
+            // 泵没在出帧（Voicemeeter 未启动等）：几何无从收敛也不必收敛。
+            g_geomStuckSince = 0;
+            return;
         }
-        if (commonCh < 0) {
-            commonCh = ch;
-            commonMode = mode;
-        } else if (ch != commonCh || mode != commonMode) {
-            diverged = true;
-            break;
+        g_geomLastFrames = frames;
+        if (InterlockedCompareExchange(&g_b.ctx.curGeometryReady, 0, 0) != 0) {
+            g_geomStuckSince = 0;
+            return;
         }
-    }
-    if (!diverged) {
-        g_geomStuckSince = 0;
-        return;
-    }
-    const uint64_t now = GetTickCount64();
-    if (g_geomStuckSince == 0) {
+        bool diverged = false;
+        int32_t commonCh = -1, commonMode = -1;
+        for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+            void* e = g_b.ctx.eng[g];
+            if (!e) continue;
+            auradsp_geometry active{0, 0, 0};
+            if (g_b.ctx.getActiveGeometry(e, &active) != AURADSP_OK) {
+                diverged = true;
+                break;
+            }
+            const uint64_t req = (uint64_t)InterlockedCompareExchange64(
+                &g_b.ctx.requestedGeneration[g], 0, 0);
+            const int32_t ch = InterlockedCompareExchange(
+                &g_b.ctx.requestedChannels[g], 0, 0);
+            const int32_t mode = InterlockedCompareExchange(
+                &g_b.ctx.requestedMode[g], 0, 0);
+            if (active.generation != req || active.channels != ch ||
+                active.mode != mode) {
+                diverged = true;
+                break;
+            }
+            if (commonCh < 0) {
+                commonCh = ch;
+                commonMode = mode;
+            } else if (ch != commonCh || mode != commonMode) {
+                diverged = true;
+                break;
+            }
+        }
+        if (!diverged) {
+            g_geomStuckSince = 0;
+            return;
+        }
+        const uint64_t now = GetTickCount64();
+        if (g_geomStuckSince == 0) {
+            g_geomStuckSince = now;
+            return;
+        }
+        if (now - g_geomStuckSince < kGeometryWatchdogMs) return;
         g_geomStuckSince = now;
-        return;
+        applyCh = RequestedWorkChannels();
+        applyMode = RequestedWorkMode();
     }
-    if (now - g_geomStuckSince < kGeometryWatchdogMs) return;
-    g_geomStuckSince = now;
-    (void)ApplyWorkGeometry(RequestedWorkChannels(), RequestedWorkMode());
+    (void)ApplyWorkGeometry(applyCh, applyMode);
 }
 
 // 重建回放后只发一代组合几何（缺失/非法按 2ch 矩阵），不直接改泵影子。
+// 调用方不得持 g_engineMut（ApplyWorkGeometry 内部按固定锁序取锁）。
 void SyncWorkChFromMirror(FnEngSetParam) {
     int32_t channels = 2;
     int32_t mode = 0;
-    for (int i = 0; i < g_mirrorN; ++i) {
-        if (g_mirror[i].isFloat) continue;
-        if (strcmp(g_mirror[i].id, "channels.count") == 0)
-            channels = g_mirror[i].i;
-        else if (strcmp(g_mirror[i].id, "channels.mode") == 0)
-            mode = g_mirror[i].i;
+    {
+        std::lock_guard<std::mutex> lk(g_mirrorMutex);
+        for (int i = 0; i < g_mirrorN; ++i) {
+            if (g_mirror[i].isFloat) continue;
+            if (strcmp(g_mirror[i].id, "channels.count") == 0)
+                channels = g_mirror[i].i;
+            else if (strcmp(g_mirror[i].id, "channels.mode") == 0)
+                mode = g_mirror[i].i;
+        }
     }
     (void)ApplyWorkGeometry(channels, mode == 1 ? 1 : 0);
 }
@@ -1478,11 +1501,17 @@ void RebuildEngines(int groups, float sr) {
 
 // "id=f1.5;gain=i3" 解析并下发全部 handle（主线程/Dart 线程，无 RT 约束）。
 void ApplyParamsString(const char* s) {
-    if (!s || !*s || !g_b.ctx.destroy) return;
+    if (!s || !*s) return;
     // NOTE：set_param 函数指针取自 ctx 构建期；此处经 eng 重查以兼容重建后句柄。
-    HMODULE eng = g_b.eng;
-    if (!eng) return;
-    auto setParam = (FnEngSetParam)GetProcAddress(eng, "auradsp_set_param");
+    HMODULE eng = nullptr;
+    FnEngSetParam setParam = nullptr;
+    {
+        std::lock_guard<std::mutex> lk(g_engineMut);
+        if (!g_b.ctx.destroy) return;
+        eng = g_b.eng;
+        if (!eng) return;
+        setParam = (FnEngSetParam)GetProcAddress(eng, "auradsp_set_param");
+    }
     if (!setParam) {
         ++g_b.paramsFailed;
         return;
@@ -1499,7 +1528,7 @@ void ApplyParamsString(const char* s) {
         *eq = '\0';
         const char* id = tok;
         const char* vs = eq + 1;
-        bool okAll = LiveEngineCount() > 0;
+        bool okAll = false;
         if (strchr(vs, '.') || strchr(vs, 'e') || strchr(vs, 'E')) {
             const float f = (float)atof(vs);
             if (strcmp(id, "channels.count") == 0 ||
@@ -1514,11 +1543,15 @@ void ApplyParamsString(const char* s) {
                     ++g_b.paramsFailed;
                 continue;
             }
-            for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-                if (!g_b.ctx.eng[g]) continue;
-                if (setParam(g_b.ctx.eng[g], id, &f, 4) != 0) {
-                    okAll = false;
-                    break;
+            {
+                std::lock_guard<std::mutex> eng(g_engineMut);
+                okAll = LiveEngineCount() > 0;
+                for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+                    if (!g_b.ctx.eng[g]) continue;
+                    if (setParam(g_b.ctx.eng[g], id, &f, 4) != 0) {
+                        okAll = false;
+                        break;
+                    }
                 }
             }
         } else {
@@ -1534,18 +1567,22 @@ void ApplyParamsString(const char* s) {
                     ++g_b.paramsFailed;
                 continue;
             }
-            for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-                if (!g_b.ctx.eng[g]) continue;
-                if (setParam(g_b.ctx.eng[g], id, &iv, 4) != 0) {
-                    okAll = false;
-                    break;
+            {
+                std::lock_guard<std::mutex> eng(g_engineMut);
+                okAll = LiveEngineCount() > 0;
+                for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
+                    if (!g_b.ctx.eng[g]) continue;
+                    if (setParam(g_b.ctx.eng[g], id, &iv, 4) != 0) {
+                        okAll = false;
+                        break;
+                    }
                 }
-            }
-            if (okAll) {
-                if (strcmp(id, "spatial.binaural") == 0)
-                    InterlockedExchange(&g_b.ctx.spatialBinaural, iv ? 1 : 0);
-                else if (strcmp(id, "spatial.enable") == 0)
-                    InterlockedExchange(&g_b.ctx.spatialEnable, iv ? 1 : 0);
+                if (okAll) {
+                    if (strcmp(id, "spatial.binaural") == 0)
+                        InterlockedExchange(&g_b.ctx.spatialBinaural, iv ? 1 : 0);
+                    else if (strcmp(id, "spatial.enable") == 0)
+                        InterlockedExchange(&g_b.ctx.spatialEnable, iv ? 1 : 0);
+                }
             }
         }
         if (okAll)
@@ -1555,10 +1592,19 @@ void ApplyParamsString(const char* s) {
     }
     // 参数面可能发布新几何代（spatial.output / channels.layout）；重新向
     // 各活组确认当前 pending 代号，下一块才能按新代激活。
-    if (LiveEngineCount() > 0 && ProcessingAbiReady()) {
-        if (ApplyWorkGeometry(RequestedWorkChannels(), RequestedWorkMode()) <= 0)
-            ++g_b.paramsFailed;
+    bool refreshGeometry = false;
+    int32_t reqCh = 2;
+    int32_t reqMode = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_engineMut);
+        if (LiveEngineCount() > 0 && ProcessingAbiReady()) {
+            reqCh = RequestedWorkChannels();
+            reqMode = RequestedWorkMode();
+            refreshGeometry = true;
+        }
     }
+    if (refreshGeometry && ApplyWorkGeometry(reqCh, reqMode) <= 0)
+        ++g_b.paramsFailed;
 }
 
 DWORD WINAPI MonitorProc(LPVOID) {
@@ -1636,7 +1682,6 @@ DWORD WINAPI MonitorProc(LPVOID) {
                     // 本线程回放时句柄被另一线程拆掉（UAF）。
                     std::lock_guard<std::mutex> eng(g_engineMut);
                     MirrorReplay(setP);
-                    SyncWorkChFromMirror(setP);
                     sok = StrMirrorReplay(
                         (FnEngSetParam)GetProcAddress(g_b.eng, "auradsp_set_param"));
                     // 脚本先编译、后落"已应用"位（与开路路径同序：效果器 →
@@ -1647,6 +1692,8 @@ DWORD WINAPI MonitorProc(LPVOID) {
                     // → 插件实例化。插件最后装载，避免脚本编译与插件初始化争用。
                     ReplayPluginsForEnabledGroups();
                 }
+                // 几何事务自带 g_engineMut -> g_geomMut 锁序，必须在回放块外调用。
+                SyncWorkChFromMirror(setP);
                 if (g_strMirrorN > 0) {
                     char tail[48] = {0};
                     snprintf(tail, sizeof(tail), " s%d/%d", sok, g_strMirrorN);
@@ -2279,17 +2326,29 @@ int vb_set_param(const char* id, int isFloat, const void* v4) {
     }
     MirrorSet(id, isFloat != 0, v4);  // 重建后要靠它回放
     int ok = 0;
-    for (int g = 0; g < g_b.ctx.nEng; ++g) {
-        if (g_b.ctx.eng[g] && setParam(g_b.ctx.eng[g], id, v4, 4) == 0) ++ok;
+    int32_t reqCh = 2;
+    int32_t reqMode = 0;
+    bool refreshGeometry = false;
+    {
+        std::lock_guard<std::mutex> eng(g_engineMut);
+        for (int g = 0; g < g_b.ctx.nEng; ++g) {
+            if (g_b.ctx.eng[g] && setParam(g_b.ctx.eng[g], id, v4, 4) == 0) ++ok;
+        }
+        // 双耳是否真正生效由泵按“两个开关 && 工作声道数>=4”判定（与引擎同口径）。
+        if (!isFloat && strcmp(id, "spatial.binaural") == 0)
+            InterlockedExchange(&g_b.ctx.spatialBinaural, *(const int32_t*)v4 ? 1 : 0);
+        else if (!isFloat && strcmp(id, "spatial.enable") == 0)
+            InterlockedExchange(&g_b.ctx.spatialEnable, *(const int32_t*)v4 ? 1 : 0);
+        if (ok > 0 && LiveEngineCount() > 0 && ProcessingAbiReady()) {
+            reqCh = RequestedWorkChannels();
+            reqMode = RequestedWorkMode();
+            refreshGeometry = true;
+        }
     }
-    // 双耳是否真正生效由泵按“两个开关 && 工作声道数>=4”判定（与引擎同口径）。
-    if (!isFloat && strcmp(id, "spatial.binaural") == 0)
-        InterlockedExchange(&g_b.ctx.spatialBinaural, *(const int32_t*)v4 ? 1 : 0);
-    else if (!isFloat && strcmp(id, "spatial.enable") == 0)
-        InterlockedExchange(&g_b.ctx.spatialEnable, *(const int32_t*)v4 ? 1 : 0);
-    if (ok > 0 && LiveEngineCount() > 0 && ProcessingAbiReady()) {
-        if (ApplyWorkGeometry(RequestedWorkChannels(), RequestedWorkMode()) <= 0)
-            return 0;
+    if (refreshGeometry) {
+        // M16：几何刷新失败不得把已应用成功的参数判失败（参数已写入
+        // 引擎；几何看门狗/下一次请求会继续收敛 pending 代）。
+        (void)ApplyWorkGeometry(reqCh, reqMode);
     }
     return ok;
 }

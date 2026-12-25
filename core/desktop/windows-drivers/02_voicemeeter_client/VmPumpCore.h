@@ -290,9 +290,12 @@ inline bool VmRequestGroupGeometry(PumpCtx* c, int g, void* engine,
 
 inline int VmLiveEngineCount(const PumpCtx* c) {
     if (!c) return 0;
+    auto* ctx = const_cast<PumpCtx*>(c);
     int live = 0;
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g)
-        if (c->eng[g]) ++live;
+        if (InterlockedCompareExchangePointer(
+                (PVOID volatile*)&ctx->eng[g], nullptr, nullptr))
+            ++live;
     return live;
 }
 
