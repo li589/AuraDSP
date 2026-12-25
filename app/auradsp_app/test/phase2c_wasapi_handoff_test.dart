@@ -20,13 +20,21 @@ void main() {
     expect(f.isFloat, isTrue);
   });
 
-  test('Phase 2c 源码契约：COM 创建在控制 worker，音频 isolate 只绑定原始指针', () {
+  test('Phase 2c/3 源码契约：COM 创建在专用 WASAPI worker，音频 isolate 只绑定原始指针', () {
     final worker = stripSourceComments(
-        readRepoSource('lib/engine/isolate/audio_control_worker.dart'));
+        readRepoSource('lib/engine/isolate/wasapi_com_worker.dart'));
     expect(worker, contains("op == 'wasapiCreateOut'"));
     expect(worker, contains("op == 'wasapiCreateCapture'"));
     expect(worker, contains('out.detachRaw()'));
     expect(worker, contains('cap.detachRaw()'));
+    expect(worker, contains('requestTimeout'));
+    expect(worker, contains('_abandonWorker()'));
+
+    final control = stripSourceComments(
+        readRepoSource('lib/engine/isolate/audio_control_worker.dart'));
+    expect(control, isNot(contains("op == 'wasapiCreateOut'")),
+        reason: 'WASAPI COM 创建不得复用控制面 worker 队列');
+    expect(control, isNot(contains("op == 'wasapiCreateCapture'")));
 
     final out = stripSourceComments(
         readRepoSource('lib/engine/audio_out/audio_out_wasapi.dart'));
@@ -50,7 +58,10 @@ void main() {
 
     final iso = stripSourceComments(
         readRepoSource('lib/engine/audio_isolate.dart'));
-    expect(iso, contains('windowsCapture.request = controlRequest;'));
+    expect(iso, contains('windowsCapture.request = wasapiComRequest;'));
+    expect(iso, contains('WasapiComWorker? wasapiComWorker;'));
+    expect(iso, contains('wasapiComWorker = WasapiComWorker();'));
+    expect(iso, contains('await wasapiComWorker?.close();'));
     expect(iso, contains('await windowsCapture.attach('));
     expect(iso, contains('await windowsCapture.detach('));
     expect(iso, contains('Future<T> runModeOp<T>('));

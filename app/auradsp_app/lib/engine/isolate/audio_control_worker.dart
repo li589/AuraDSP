@@ -15,8 +15,8 @@ import '../apo_transit.dart';
 import '../auradsp_ffi.dart';
 import '../audio_isolate_apo.dart';
 import '../audio_isolate_asio.dart';
-import '../audio_out/audio_in_wasapi.dart';
-import '../audio_out/audio_out_wasapi.dart';
+import '../audio_abridge.dart';
+import '../audio_vaio_bridge.dart';
 import '../audio_vbridge.dart';
 import '../bridge_manager.dart';
 import '../debug_log.dart';
@@ -1027,33 +1027,98 @@ void _audioControlWorkerMain(List<Object?> args) {
           'rc': Status.ok,
           'componentLatencyMs': readEngineComponentLatencies(lib, handle),
         });
-      } else if (op == 'wasapiCreateOut') {
-        final endpointId = (m['endpointId'] as String?) ?? '';
-        final requestedSampleRate =
-            (m['requestedSampleRate'] as num?)?.toInt();
-        final out = WasapiOut()..endpointId = endpointId;
-        out.init(requestedSampleRate: requestedSampleRate);
-        reply.send({
-          'reqId': reqId,
-          'rc': Status.ok,
-          'raw': out.detachRaw(),
-        });
-      } else if (op == 'wasapiCreateCapture') {
-        final endpointId = (m['endpointId'] as String?) ?? '';
-        final loopback = m['loopback'] == true;
-        final requestedSampleRate =
-            (m['requestedSampleRate'] as num?)?.toInt();
-        final cap = WasapiCapture();
-        cap.init(
-          endpointId: endpointId,
-          loopback: loopback,
-          requestedSampleRate: requestedSampleRate,
-        );
-        reply.send({
-          'reqId': reqId,
-          'rc': Status.ok,
-          'raw': cap.detachRaw(),
-        });
+      } else if (op == 'replaySession') {
+        final bridgeId = m['bridgeId'] as String;
+        final params = <String, ({bool isFloat, double value})>{};
+        final rawParams = m['params'];
+        if (rawParams is Map) {
+          for (final e in rawParams.entries) {
+            final v = e.value;
+            if (v is Map) {
+              params[e.key as String] = (
+                isFloat: v['isFloat'] == true,
+                value: (v['value'] as num).toDouble(),
+              );
+            }
+          }
+        }
+        final paramsStr = <String, String>{};
+        final rawStrs = m['strs'];
+        if (rawStrs is Map) {
+          for (final e in rawStrs.entries) {
+            paramsStr[e.key as String] = e.value as String;
+          }
+        }
+        final skip = <String>{};
+        final rawSkip = m['skipStringIds'];
+        if (rawSkip is List) {
+          for (final s in rawSkip) {
+            if (s is String) skip.add(s);
+          }
+        }
+        try {
+          final bridge = loadBridge(bridgeId);
+          replayBridgeSession(
+            bridge,
+            bridgeId: bridgeId,
+            params: params,
+            paramsStr: paramsStr,
+            bypass: m['bypass'] == true,
+            capabilityCh: (m['capabilityCh'] as num?)?.toInt() ?? 8,
+            skipStringIds: skip,
+          );
+          reply.send({'reqId': reqId, 'rc': Status.ok});
+        } catch (e) {
+          reply.send({'reqId': reqId, 'rc': Status.eState, 'msg': '$e'});
+        }
+      } else if (op == 'asioDetect') {
+        AudioBridgeCommon? bridge;
+        try {
+          bridge = loadBridge('asio');
+        } catch (e) {
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.eState,
+            'stage': 'load',
+            'msg': '$e',
+          });
+          return;
+        }
+        try {
+          final list = (bridge as AuraAsioBridge).detect();
+          reply.send({'reqId': reqId, 'rc': Status.ok, 'drivers': list});
+        } catch (e) {
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.eState,
+            'stage': 'detect',
+            'msg': '$e',
+          });
+        }
+      } else if (op == 'vaioDetect') {
+        AudioBridgeCommon? bridge;
+        try {
+          bridge = loadBridge('vaio');
+        } catch (e) {
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.eState,
+            'stage': 'load',
+            'msg': '$e',
+          });
+          return;
+        }
+        try {
+          final info = (bridge as AuraVaioBridge).detect();
+          reply.send({'reqId': reqId, 'rc': Status.ok, 'info': info});
+        } catch (e) {
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.eState,
+            'stage': 'detect',
+            'msg': '$e',
+          });
+        }
       } else {
         reply.send({
           'reqId': reqId,

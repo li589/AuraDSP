@@ -29,10 +29,11 @@
   [A] 规则引擎单元：构造 8 段片段，逐条验证 R1/R2/R3/R4 判红、注释与字符串排除
   [B] 全仓门禁：0 违规，且规模非空转
   [C] 覆盖证据：代码级 `catch (_)` 仅剩 1 处（debug_log 自引用，带标记）；
-      热路径 16 处全部是 swallowThrottled（P1 收敛后 10 处；2026-11-24
+      热路径 15 处全部是 swallowThrottled（P1 收敛后 10 处；2026-11-24
       桥管理收敛后 11；2026-11-30 DIS-3 修订为 12；2026-12-13 WIN-21 后续
       修订为 14；2026-12-17 桥启动回滚修订为 15；2026-12-24 延迟探针队列
-      修订为 16，见 [C] 注释）；swallow 调用 ≥ 70
+      修订为 16；2026-12-25 Phase 3 把 VAIO syncFormatsDirect 移出泵循环
+      同步 catch，修订为 15，见 [C] 注释）；swallow 调用 ≥ 70
   [D] 反向验证：把真实源码里已修的一处改回 `catch (_) {}`，门禁必须判红
       （不做这层，就无法排除「扫描器什么都没扫到也算通过」的空转）
   [E] 接线完整性：每个调用 swallow 的文件（或其 part 所属 library）都 import 了
@@ -144,8 +145,10 @@ for s in all_sites:
 # WIN-21 后续的捕获端点格式跟随）在泵循环里新增的 2 处（读用户声道档位、
 # 调同步），同源共用 'vaio-sync' → 3；2026-12-24（c5415fc1）延迟探针队列
 # 的 catch 由 swallow 改 swallowThrottled（while 泵内薄 catch）→ 4。
+# 2026-12-25 Phase 3：VAIO syncFormatsDirect 移到专用 COM worker 异步执行，
+# 泵循环里「调同步」那处同步 catch 移除，只剩读用户声道档位 1 处 → 3。
 # 多一处少一处都要过目。
-check("存在 C 类（循环包壳）且已全部转 throttled", by_class.get("C", 0) == 4,
+check("存在 C 类（循环包壳）且已全部转 throttled", by_class.get("C", 0) == 3,
       f"分类={by_class}")
 
 # 子进程口径也必须一致（防止模块内与 CLI 判定漂移）
@@ -184,7 +187,9 @@ throttled = sum(1 for s in all_sites if "swallowThrottled(" in s["logged"])
 # 2026-12-24 复核：c5415fc1（消除 Dart 静默异常门禁违规）把延迟探针队列
 # 的 catch 由 swallow 改 swallowThrottled（tag 'latency-probe'），
 # 本覆盖钉未同步 → 16 = 15 + 1(state_events: latency-probe)。
-check("热路径限流出口 16 处", throttled == 16, f"实际 {throttled}")
+# 2026-12-25 Phase 3：VAIO syncFormatsDirect 移到专用 COM worker，泵循环
+# 里同步 catch 的 'vaio-sync' 限流出口移除 → 15 = 16 - 1(audio_isolate)。
+check("热路径限流出口 15 处", throttled == 15, f"实际 {throttled}")
 
 plain = sum(1 for s in all_sites if "swallow(" in s["logged"])
 check("普通留痕出口 >= 70 处", plain >= 70, f"实际 {plain}")

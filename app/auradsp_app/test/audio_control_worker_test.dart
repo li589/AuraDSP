@@ -358,6 +358,50 @@ void main() {
     }
   });
 
+  test('worker 执行 replaySession/asioDetect/vaioDetect', () async {
+    final vaioPath = _findBridgeDll('auravaio_bridge.dll');
+    final asioPath = _findBridgeDll('auraio_bridge.dll') ??
+        _findBridgeDll('auraasio_bridge.dll');
+    if (enginePath == null || vaioPath == null || asioPath == null) {
+      markTestSkipped('engine or bridge dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    expect(handle.address, isNot(0));
+    final worker = AudioControlWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+      bridgePaths: {'vaio': vaioPath, 'asio': asioPath},
+      startTimeout: const Duration(seconds: 5),
+    );
+    try {
+      final replay = await worker.request({
+        'op': 'replaySession',
+        'bridgeId': 'vaio',
+        'params': {
+          'comp.enable': {'isFloat': false, 'value': 1.0},
+        },
+        'strs': const <String, String>{},
+        'bypass': false,
+        'capabilityCh': 8,
+        'skipStringIds': const <String>[],
+      });
+      expect(replay['rc'], Status.ok);
+
+      final asioDetect = await worker.request({'op': 'asioDetect'});
+      expect(asioDetect['rc'], Status.ok);
+      expect(asioDetect['drivers'], anyOf(isNull, isA<List>()));
+
+      final vaioDetect = await worker.request({'op': 'vaioDetect'});
+      expect(vaioDetect['rc'], Status.ok);
+      expect(vaioDetect['info'], anyOf(isNull, isA<Map>()));
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
+
   test('worker 通过真实 VM 桥 DLL 执行掩码控制', () async {
     final vmPath = _findBridgeDll('auravm_bridge.dll');
     if (enginePath == null || vmPath == null) {
