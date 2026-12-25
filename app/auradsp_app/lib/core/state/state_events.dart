@@ -193,7 +193,9 @@ extension StateEvents on AppModel {
       case 'paramResult':
         final rc = raw['rc'] as int;
         final id = raw['id'] as String;
-        final t0 = _pendingSentAt.remove(id);
+        final superseded = raw['superseded'] == true;
+        // 1A superseded 回执对应旧请求：保留 _pendingSentAt 给仍在途的最新请求。
+        final t0 = superseded ? null : _pendingSentAt.remove(id);
         final tookMs = t0 == null
             ? -1
             : DateTime.now().millisecondsSinceEpoch - t0;
@@ -211,6 +213,9 @@ extension StateEvents on AppModel {
           value: raw['value'],
           msg: (raw['msg'] as String?) ?? '',
         );
+        // APP1-20 修法二（1A）：被更新请求顶替的编译不是失败，不写
+        // lpError / lpCompileMs，也不触发 getParams 回读。
+        if (superseded) return;
         // v3：脚本编译耗时回传（成功失败都记，供胶囊展示）
         if (id == ParamId.lpCode && raw['tookMs'] is int) {
           lpCompileMs = raw['tookMs'] as int;

@@ -29,6 +29,8 @@ constexpr int kMcChannels = 8;
 constexpr int kMcSliders = 64;
 constexpr double kSlotWaitMs = 500.0;
 
+} // namespace
+
 struct McSlot {
     NSEEL_VMCTX vm = nullptr;
     NSEEL_CODEHANDLE codehandleInit = nullptr;
@@ -44,8 +46,6 @@ struct McSlot {
     std::atomic<int> compileOk{0};
     uint64_t retiredAt = 0;
 };
-
-} // namespace
 
 struct McLiveProgHost {
     McSlot slots[kMcSlots];
@@ -130,26 +130,29 @@ static int mc_sec_has_code(const char* s) {
 }
 
 /* 在指定槽上完整编译（平移 LiveProgCompileInto）：只动影子槽；
- * 失败清本槽残留 handle。返回 1=成功，<0=失败（错误码口径不变）。 */
-int mc_compile_into(McLiveProgHost* host, McSlot* s, char* codeInit,
-                    char* codeSlider, char* codeProcess) {
+ * 失败清本槽残留 handle。返回 1=成功，<0=失败（错误码口径不变）。
+ * APP1-20 修法二：环境与滑块初值由调用方在 ctrl_mutex 内快照后传入，
+ * 编译在锁外进行，不再读 host 的原子环境/滑块。 */
+int mc_compile_into(McSlot* s, float fs, int channels,
+                    const float* sliders, const bool* sliderSet,
+                    char* codeInit, char* codeSlider, char* codeProcess) {
     if (!s->vm) return -1;
     s->compileOk.store(0, std::memory_order_relaxed);
-    const float fs = host->fs.load(std::memory_order_relaxed);
-    const int channels = host->channels.load(std::memory_order_relaxed);
+    const float useFs = (fs > 0.0f) ? fs : 48000.0f;
+    const int useCh = (channels > 0) ? channels : 2;
     compileContext* ctx = (compileContext*)s->vm;
     NSEEL_VM_freevars(s->vm);
     NSEEL_init_memRegion(s->vm);
     /* P-045 同口径：只清已提交前缀（惰性分配器保证未提交页为零）。 */
     if (ctx->ram_state) aura_eel_ram_clear(ctx->ram_state);
     s->vmFs = NSEEL_VM_regvar(s->vm, "srate");
-    if (s->vmFs) *s->vmFs = fs;
+    if (s->vmFs) *s->vmFs = useFs;
     s->vmDevFs = NSEEL_VM_regvar(s->vm, "dev_srate");
-    if (s->vmDevFs) *s->vmDevFs = fs;
+    if (s->vmDevFs) *s->vmDevFs = useFs;
     s->vmNumCh = NSEEL_VM_regvar(s->vm, "num_ch");
-    if (s->vmNumCh) *s->vmNumCh = (float)channels;
+    if (s->vmNumCh) *s->vmNumCh = (float)useCh;
     s->vmNch = NSEEL_VM_regvar(s->vm, "nch");
-    if (s->vmNch) *s->vmNch = (float)channels;
+    if (s->vmNch) *s->vmNch = (float)useCh;
     for (int c = 0; c < kMcChannels; ++c) {
         char nm[8];
         std::snprintf(nm, sizeof(nm), "spl%d", c);
@@ -162,8 +165,8 @@ int mc_compile_into(McLiveProgHost* host, McSlot* s, char* codeInit,
         float* v = NSEEL_VM_regvar(s->vm, nm);
         s->sliders[i - 1] = v;
         s->appliedSliderGen[i - 1] = 0;
-        if (v && host->sliderGen[i - 1].load(std::memory_order_acquire) != 0)
-            *v = host->sliders[i - 1].load(std::memory_order_relaxed);
+        if (v && sliderSet && sliderSet[i - 1] && sliders)
+            *v = sliders[i - 1];
     }
     if (s->codehandleInit) { NSEEL_code_free(s->codehandleInit); s->codehandleInit = nullptr; }
     if (s->codehandleSlider) { NSEEL_code_free(s->codehandleSlider); s->codehandleSlider = nullptr; }
@@ -215,8 +218,12 @@ McSlot* mc_pick_slot(McLiveProgHost* host) {
     return nullptr;
 }
 
-int mc_compile_and_swap(McLiveProgHost* host, char* codeInit,
-                        char* codeSlider, char* codeProcess) {
+int mc_compile_prepared(McLiveProgHost* host, char* codeInit,
+                        char* codeSlider, char* codeProcess,
+                        float fs, int channels,
+                        const float* sliders, const bool* sliderSet,
+                        McSlot** out_slot) {
+    if (out_slot) *out_slot = nullptr;
     McSlot* target = mc_pick_slot(host);
     if (!target) {
         const double deadline = mc_now_ms() + kSlotWaitMs;
@@ -227,13 +234,10 @@ int mc_compile_and_swap(McLiveProgHost* host, char* codeInit,
             if (mc_now_ms() >= deadline) return -4;
         }
     }
-    const int rc = mc_compile_into(host, target, codeInit, codeSlider, codeProcess);
+    const int rc = mc_compile_into(target, fs, channels, sliders, sliderSet,
+                                   codeInit, codeSlider, codeProcess);
     if (rc != 1) return rc;
-    McSlot* prev = host->active.load(std::memory_order_relaxed);
-    host->active.store(target, std::memory_order_release);
-    target->retiredAt = 0;
-    if (prev && prev != target)
-        prev->retiredAt = host->procCount.load(std::memory_order_seq_cst) + 1;
+    if (out_slot) *out_slot = target;
     return 1;
 }
 
@@ -272,40 +276,30 @@ struct McSecItem {
 
 } // namespace
 
-McLiveProgHost* mc_liveprog_create(float sampleRate, int channels) {
-    McLiveProgHost* host = new (std::nothrow) McLiveProgHost();
-    if (!host) return nullptr;
-    host->fs.store((sampleRate > 0.0f) ? sampleRate : 48000.0f,
-                   std::memory_order_relaxed);
-    host->channels.store((channels > 0) ? channels : 2, std::memory_order_relaxed);
-    for (int i = 0; i < kMcSliders; ++i) {
-        host->sliders[i].store(0.0f, std::memory_order_relaxed);
-        host->sliderGen[i].store(0, std::memory_order_relaxed);
-    }
-    for (int i = 0; i < kMcSlots; ++i) mc_slot_init_vm(host, &host->slots[i]);
-    host->active.store(&host->slots[0], std::memory_order_release);
-    host->procCount.store(0, std::memory_order_relaxed);
-    host->inFlight.store(0, std::memory_order_relaxed);
-    return host;
+/* APP1-20 修法二：安装已编译的影子槽（调用方持有 ctrl_mutex）。
+ * 先把当前环境写入目标槽（尚未发布给 RT），再原子换指针。 */
+void mc_liveprog_install(McLiveProgHost* host, McSlot* slot,
+                         float sampleRate, int channels) {
+    if (!host || !slot) return;
+    const float fs = (sampleRate > 0.0f) ? sampleRate : 48000.0f;
+    const int ch = (channels > 0) ? channels : 2;
+    if (slot->vmFs) *slot->vmFs = fs;
+    if (slot->vmDevFs) *slot->vmDevFs = fs;
+    if (slot->vmNumCh) *slot->vmNumCh = (float)ch;
+    if (slot->vmNch) *slot->vmNch = (float)ch;
+    McSlot* prev = host->active.load(std::memory_order_relaxed);
+    host->active.store(slot, std::memory_order_release);
+    slot->retiredAt = 0;
+    if (prev && prev != slot)
+        prev->retiredAt = host->procCount.load(std::memory_order_seq_cst) + 1;
 }
 
-void mc_liveprog_destroy(McLiveProgHost* host) {
-    if (!host) return;
-    for (int i = 0; i < kMcSlots; ++i) {
-        McSlot* s = &host->slots[i];
-        if (s->vm) {
-            NSEEL_code_free(s->codehandleInit);
-            NSEEL_code_free(s->codehandleSlider);
-            NSEEL_code_free(s->codehandleProcess);
-            NSEEL_VM_free(s->vm);
-            s->vm = nullptr;
-        }
-    }
-    delete host;
-}
-
-int mc_liveprog_load(McLiveProgHost* host, const char* code) {
-    if (!host || !code) return -1;
+static int mc_parse_sections(const char* code, char** outInit,
+                             char** outSlider, char** outProcess) {
+    if (outInit) *outInit = nullptr;
+    if (outSlider) *outSlider = nullptr;
+    if (outProcess) *outProcess = nullptr;
+    if (!code) return 0;
     const long long strLen = (long long)std::strlen(code);
     const char* initHdr = mc_find_sec_hdr(code, "@init");
     if (!initHdr) return 0;
@@ -365,11 +359,88 @@ int mc_liveprog_load(McLiveProgHost* host, const char* code) {
             }
         }
     }
-    const int rc = mc_compile_and_swap(host, codeInit, codeSlider, codeProcess);
+    if (outInit) *outInit = codeInit; else std::free(codeInit);
+    if (outSlider) *outSlider = codeSlider; else std::free(codeSlider);
+    if (outProcess) *outProcess = codeProcess; else std::free(codeProcess);
+    return 1;
+}
+
+int mc_liveprog_prepare(McLiveProgHost* host, const char* code,
+                        float sampleRate, int channels,
+                        const float* sliders, const bool* sliderSet,
+                        McSlot** out_slot) {
+    if (out_slot) *out_slot = nullptr;
+    if (!host || !code) return -1;
+    char* codeInit = nullptr;
+    char* codeSlider = nullptr;
+    char* codeProcess = nullptr;
+    const int prc = mc_parse_sections(code, &codeInit, &codeSlider, &codeProcess);
+    if (prc != 1) return prc;
+    float fallback[kMcSliders];
+    bool fallbackSet[kMcSliders];
+    for (int i = 0; i < kMcSliders; ++i) {
+        fallback[i] = 0.0f;
+        fallbackSet[i] = false;
+    }
+    const float* useSliders = sliders ? sliders : fallback;
+    const bool* useSet = sliderSet ? sliderSet : fallbackSet;
+    const int rc = mc_compile_prepared(host, codeInit, codeSlider, codeProcess,
+                                       sampleRate, channels, useSliders, useSet,
+                                       out_slot);
     std::free(codeInit);
     std::free(codeSlider);
     std::free(codeProcess);
     return rc;
+}
+
+McLiveProgHost* mc_liveprog_create(float sampleRate, int channels) {
+    McLiveProgHost* host = new (std::nothrow) McLiveProgHost();
+    if (!host) return nullptr;
+    host->fs.store((sampleRate > 0.0f) ? sampleRate : 48000.0f,
+                   std::memory_order_relaxed);
+    host->channels.store((channels > 0) ? channels : 2, std::memory_order_relaxed);
+    for (int i = 0; i < kMcSliders; ++i) {
+        host->sliders[i].store(0.0f, std::memory_order_relaxed);
+        host->sliderGen[i].store(0, std::memory_order_relaxed);
+    }
+    for (int i = 0; i < kMcSlots; ++i) mc_slot_init_vm(host, &host->slots[i]);
+    host->active.store(&host->slots[0], std::memory_order_release);
+    host->procCount.store(0, std::memory_order_relaxed);
+    host->inFlight.store(0, std::memory_order_relaxed);
+    return host;
+}
+
+void mc_liveprog_destroy(McLiveProgHost* host) {
+    if (!host) return;
+    for (int i = 0; i < kMcSlots; ++i) {
+        McSlot* s = &host->slots[i];
+        if (s->vm) {
+            NSEEL_code_free(s->codehandleInit);
+            NSEEL_code_free(s->codehandleSlider);
+            NSEEL_code_free(s->codehandleProcess);
+            NSEEL_VM_free(s->vm);
+            s->vm = nullptr;
+        }
+    }
+    delete host;
+}
+
+int mc_liveprog_load(McLiveProgHost* host, const char* code) {
+    if (!host || !code) return -1;
+    const float fs = host->fs.load(std::memory_order_relaxed);
+    const int channels = host->channels.load(std::memory_order_relaxed);
+    float sliders[kMcSliders];
+    bool sliderSet[kMcSliders];
+    for (int i = 0; i < kMcSliders; ++i) {
+        sliders[i] = host->sliders[i].load(std::memory_order_relaxed);
+        sliderSet[i] = host->sliderGen[i].load(std::memory_order_acquire) != 0;
+    }
+    McSlot* slot = nullptr;
+    const int rc = mc_liveprog_prepare(host, code, fs, channels,
+                                       sliders, sliderSet, &slot);
+    if (rc != 1) return rc;
+    mc_liveprog_install(host, slot, fs, channels);
+    return 1;
 }
 
 void mc_liveprog_unload(McLiveProgHost* host) {

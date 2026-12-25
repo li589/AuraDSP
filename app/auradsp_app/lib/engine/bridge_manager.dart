@@ -470,9 +470,14 @@ class BridgeManager {
 
   AudioBridgeCommon? _active;
   String? _activeId;
+  int _generation = 0;
 
   AudioBridgeCommon? get active => _active;
   String? get activeId => _activeId;
+
+  /// 活动桥切换/清除代际（APP1-20 修法二）：编译在途期间桥切换或重启时，
+  /// 回执侧据此判断是否需要向当前桥补发字符串参数。
+  int get generation => _generation;
 
   /// 当前出声后端是否为 [id]（isolate 的唯一真相源；不再维护三份 bool）。
   bool isActive(String id) => _activeId == id && _active != null;
@@ -505,6 +510,7 @@ class BridgeManager {
     }
     _activeId = id;
     _active = bridge;
+    _generation++;
   }
 
   /// 清除当前后端（仅当仍是该实例时），stop 路径专用。
@@ -512,6 +518,7 @@ class BridgeManager {
     if (identical(_active, bridge)) {
       _active = null;
       _activeId = null;
+      _generation++;
     }
   }
 

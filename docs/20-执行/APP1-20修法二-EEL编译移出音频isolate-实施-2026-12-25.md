@@ -1,0 +1,291 @@
+# APP1-20 修法二实施：EEL 编译移出音频 isolate（2026-12-25）
+
+> 日期：2026-12-25
+> 依据：`docs/10-架构/APP1-20修法二-EEL编译移出音频isolate-立项-2026-12-14.md`；
+> owner 2026-12-25 裁定：队列 **1A（最新待编 + `superseded`）**、桥 **2A（三桥同轮
+> worker 化）**、G2 **3A（相对基线 + 无欠载）**、S2 **4A（S1 + S2 同轮完整修复）**。
+> 目标：把 `liveprog.code` / `liveprogmc.code` 的 EEL 编译从音频 isolate 事件循环
+> 移到常驻 worker isolate；同时收窄引擎 `ctrl_mutex`，让编译期间其它控制调用不被
+> 阻塞；三桥的 `setParamStr` 与本地编译在同一 worker 轮次内完成。
+
+## 1. 现状与问题
+
+### 1.1 现行链路
+
+- UI：`setLiveprogSliderVal` 先发 `setFloat('liveprog.paramN')`，再改 `lpCode`，经
+  `_scheduleLiveprogCodeReload` 做 35 ms 前沿 + 尾沿节流后发 `setParamStr
+  liveprog.code`；`setLiveprogCode` 立即发 `setParamStr`，随后循环发 `setFloat`；
+  `setLiveprogMcCode` 发 `liveprogmc.code`。
+- 音频 isolate：`fromMain.listen` 与 `pump()` 共用同一事件循环。`case 'setParamStr'`
+  同步调用 `AuraDspLib.setString`，返回后更新 `paramStrMirror` /
+  `apoPublisher.onString` / `asioPublisher.noteChanged`，再同步调用
+  `activeBridge.setParamStr`，最后发 `paramResult` 与 `liveprog` 状态事件。
+- 引擎：`auradsp_set_param` 入口取 `h->ctrl_mutex` 并全程持有；`set_liveprog_code`
+  在锁内完成 `LiveProgStringParser` → 影子槽编译 → 原子换指针；`liveprogmc.code`
+  走 `mc_liveprog_load`。`auradsp_process` 不取 `ctrl_mutex`，所以引擎 RT 本身不被
+  编译阻塞；真正被阻塞的是音频 isolate 的 Dart 事件循环，以及编译期间其它控制
+  调用（例如拖动时每 tick 的 `setFloat('liveprog.paramN')`）在 `ctrl_mutex` 上等待。
+- 桥：三桥引擎都在 App 进程内创建（ASIO `AsioBridge.cpp` 的 `g_b.engine`、VAIO
+  `VaioBridge.cpp` 的 `pEngine`、VB `VmBridge.cpp` 的 `g_b.ctx.eng`），
+  `ab_set_param_str` 是进程内 FFI，不是 IPC。立项文档中「ASIO Client 经 IPC 到宿主
+  进程」与当前实现不符，本实施以当前代码为准。
+
+### 1.2 为什么 S1 与 S2 必须同轮
+
+只把 `setString` 搬到 worker 后，worker 在引擎 `ctrl_mutex` 内编译；音频 isolate 上
+其它 `setParam`（滑块 `liveprog.paramN`、声道切换等）仍会同步进入
+`auradsp_set_param` 并在 `ctrl_mutex` 上等待编译结束，泵仍会被间接拖住。因此 S2
+必须把「编译」移出 `ctrl_mutex`，只保留快照与安装两段短临界区。
+
+## 2. 设计决策
+
+### 2.1 S1：常驻编译 worker + 1A 队列
+
+- 新增常驻 worker isolate（`Isolate.spawn` + `ReceivePort`），懒启动：首次收到
+  `liveprog.code` / `liveprogmc.code` 时创建；worker 内加载引擎库（按
+  `AuraDspLib.loadedPath` 显式路径）并持有引擎句柄地址。worker 串行处理请求，
+  不在音频 isolate 线程执行任何 EEL 编译。
+- 每个 id（`liveprog.code` / `liveprogmc.code`）独立维护 1A 队列：
+  - 同一时刻最多一个 in-flight 请求；
+  - in-flight 期间新请求只保留最新一份 pending；被顶掉的旧 pending 立即回
+    `paramResult`，带 `superseded: true`、`rc: Status.eState`、`msg: 'superseded'`，
+    不发 `liveprog` 状态事件、不更新镜像、不写 `lpError` / `lpCompileMs`；
+  - in-flight 完成后若存在 pending，立即派发最新 pending；
+  - 延迟上界 = 当前一次编译 + 最新一次编译；in-flight 无法取消，旧代码可能先
+    swap 一次（瞬态），随后被最新代码覆盖。
+- 队列抽成纯 Dart 类 `LiveprogCompileQueue`（注入 `run` 与 `onResult`），便于单测
+  覆盖最新待编、superseded、in-flight 复用、空串、关闭取消与异常结果。
+- worker 回执包含：本地 `rc` / `msg` / `tookMs`、`bridgeId`、桥 `brc` /
+  `bridgeError`、本地 `liveprog.status`、桥 `liveprog.status`。`lastError` 在 worker
+  线程读完并转成字符串回传，音频 isolate 不再为编译失败跨线程读 handle 错误缓冲。
+- 音频 isolate 收到回执后：
+  - 仅本地 `rc == Status.ok` 时更新 `paramStrMirror`、`apoPublisher.onString`、
+    `asioPublisher.noteChanged`；
+  - 先发 `paramResult`，再按需发 `liveprog` 状态事件（`liveprog.code` 成功时；
+    桥仍为当前桥则用桥状态，否则用本地状态）；
+  - 日志节流 `logSetParamStr` 保留，`tookMs` 用 worker 实测值。
+- `setParamStr` 的其它字符串参数（如 `arbmag.string`）保持现有同步路径不变。
+
+### 2.2 S1b：三桥同轮 worker 化
+
+- worker 请求携带派发时的 `bridgeId`（`bridgeManager.activeId`）与桥代际
+  `bridgeEpoch`（`BridgeManager.generation`，在 `switchTo` / `clearActive` 时递增）。
+- worker 在同一轮内顺序执行：本地 `AuraDspLib.setString` → 对应桥
+  `AudioBridgeCommon.setParamStr`。桥实例由 worker 内独立 `BridgeManager` 按 id
+  惰性加载（`AuraVmBridge` / `AuraAsioBridge` / `AuraVaioBridge` 的候选路径与
+  ABI 校验逻辑复用，不新增硬编码路径）。
+- 桥调用失败不改变本地 `rc`；桥错误单独回传并记日志，成功判据继续使用
+  `bridgeSetParamStrOk(bridgeId, brc)`（VB 路数 > 0，ASIO/VAIO 0 成功）。
+- 桥切换/重启竞态：
+  - 回执到达时若 `bridgeManager.generation != req.bridgeEpoch`，或当前桥与派发桥
+    不同，或派发桥回执失败，且本地 `rc == Status.ok`，则向当前活动桥补发一次
+    worker-only `bridgeSetParamStr`（不重新编译本地引擎），最多重试 4 次直到活动桥
+    稳定；
+  - 补发请求在队列继续派发下一份 pending 之前同步发出，保证 worker 内顺序为
+    「旧代码桥补发 → 新代码编译」；
+  - 桥启动时的 `replaySession` 仍按 `paramStrMirror` 回放；若编译在途导致回放读到
+    旧镜像，上述补发会在回执后纠正。
+- 桥停止后旧桥 `set_param_str` 自身有 running 检查（VB/ASIO 返回 -1，VAIO 记镜像
+  返回 0），worker 调用不会触碰已销毁引擎句柄；桥重启后由代际检查触发补发。
+
+### 2.3 S2：引擎编译/安装分离与锁收窄
+
+- `auradsp_handle_s` 新增 `std::mutex lp_compile_mutex`，只串行化
+  `liveprog.code` / `liveprogmc.code` 编译与卸载；锁序固定为
+  `lp_compile_mutex -> ctrl_mutex`，其它参数路径只取 `ctrl_mutex`，不反向取锁。
+- `auradsp_set_param` 对 `liveprog.code` / `liveprogmc.code` 在取 `ctrl_mutex` 前
+  分流到专用 setter；对 `liveprog.unload` / `liveprogmc.unload` 也先取
+  `lp_compile_mutex` 再取 `ctrl_mutex`，避免卸载与在途编译的安装顺序错乱。
+- `liveprog.code` 流程：
+  1. 取 `lp_compile_mutex`，校验长度并复制两份输入（解析缓冲 + 持久回读副本）；
+  2. 取 `ctrl_mutex`：`drain_latch_reconfigure`，快照 `jdsp.fs`、
+     `trueSampleRate`、`numChannels` 与 `p.lp_param[0..63]`，释放 `ctrl_mutex`；
+  3. 在 `ctrl_mutex` 外编译影子槽（不 swap）：`LiveProgCompilePrepare`；
+  4. 成功后再取 `ctrl_mutex`：再次 `drain_latch_reconfigure`，用当前环境更新目标
+     槽环境，`LiveProgInstall` 原子换指针并设置 `retiredAt` / `eelSwapProc`，
+     `lp_refresh_sliders`，写 `lp_status = 1`、替换 `lp_code`，按 `lp_enable`
+     调用 `apply_liveprog`；失败只写 `lp_status` 与错误文案，旧活动脚本继续运行；
+  5. 释放 `ctrl_mutex` 与 `lp_compile_mutex`。
+- `liveprogmc.code` 流程同构：快照 `trueSampleRate`/`fs`、`pending_channels`、
+  `p.lp_mc_param` 与 `lp_mc_param_set`；`mc_liveprog_prepare` 在锁外编译影子槽，
+  `mc_liveprog_install` 在 `ctrl_mutex` 内更新目标槽环境并换指针，随后
+  `mc_lp_refresh_sliders`、写 `lp_mc_status` / `lp_mc_code`、按 `lp_mc_enable`
+  调用 `apply_liveprogmc`。
+- `LiveProgSetChannels` 改为只更新 `jdsp->numChannels` 与活动槽的
+  `snapNumCh` / `vmNumCh` / `vmNch`；影子槽环境由编译开始时传入的快照写入，安装
+  时再用当前环境更新，避免与 `reset_channel_state` 并发写影子槽。
+- `LiveProgCompileInto` 不再读活动 VM 的 slider 寄存器，改用传入的 64 个滑块初值；
+  `LiveProgStringParser` 保留为「解析 + 编译 + 立即安装」兼容包装（探针与
+  legacy 调用方），其滑块初值仍从活动 VM 快照以保持旧行为。
+- `LiveProgInstall` / `mc_liveprog_install` 在换指针前把当前环境写入目标槽，避免
+  换入后控制线程再写活动 VM 环境寄存器与 RT 竞争。
+- `auradsp_destroy` 按 `lp_compile_mutex -> ctrl_mutex` 顺序等待在途编译，再释放
+  引擎资源；`cleanup_handle` 拆出资源释放与 `delete h`，避免持锁删除 mutex。
+- `engine/legacy/jdsp/Effects/liveprogWrapper.c` 的改动按仓库规则登记到
+  `engine/legacy/PATCHES.md`。
+
+### 2.4 生命周期与顺序
+
+- 每个 worker 请求用 `handleLifetime.track` 包裹；关闭时先
+  `handleLifetime.beginClosing()`，再 `liveprogQueue.close()` 取消未派发 pending，
+  然后 `waitDrained(10s)`。排空成功才关闭 worker 并 `lib.destroy(handle)`；超时
+  宁可漏句柄也不 UAF（沿用 APP1-01/02 口径）。
+- worker isolate 异常退出/启动失败时，所有 pending 请求以结构化错误回执完成，
+  下一次请求可重新启动 worker；不静默回退到音频 isolate 同步编译。
+- `setLiveprogCode` 先发 `setParamStr` 再发 `setFloat`；异步化后 `setFloat` 可能
+  先到引擎。引擎 `liveprog.paramN` 是原子量 + 代际发布，`lp_refresh_sliders` /
+  `mc_lp_refresh_sliders` 在安装后推进代际，RT 下一块同步最新值；测试钉住最终
+  一致。
+
+### 2.5 G2 口径（3A）
+
+- 不采用立项文档的 3.7 ms 绝对阈值：本地泵空闲轮询本身是 5 ms，绝对阈值必然
+  误报。
+- 使用现有 `WasapiPumpStats`（批 I）指标，相对基线 + 无欠载：
+  - `underruns == 0`、`starved == 0`、`stalls == 0`；
+  - `pumpIntervalMs.p99 <= 基线 p99 + 1 个块预算`（块预算 = `bufferFrames /
+    sampleRate` 或 128 帧 @48k 的 2.67 ms，按实测设备口径记录）；
+  - `writeGapMs.max <= bufferMs`；
+  - 10 s 重脚本连续拖动，使用 `wasapi-perf` / `ui_perf_report.py --json` 的
+    `wasapi.latest` 对比基线。
+- 真机 WASAPI 测量依赖 owner 机器；本机先完成单测、引擎并发测试与口径脚本验证，
+  真机数据在实施记录中如实标注。
+
+## 3. 影响文件
+
+- Dart：
+  - `app/auradsp_app/lib/engine/isolate/liveprog_compile_queue.dart`（新增）
+  - `app/auradsp_app/lib/engine/isolate/liveprog_compile_worker.dart`（新增）
+  - `app/auradsp_app/lib/engine/audio_isolate.dart`
+  - `app/auradsp_app/lib/engine/bridge_manager.dart`（代际计数）
+  - `app/auradsp_app/lib/core/state/state_events.dart`（`superseded` 识别）
+  - `app/auradsp_app/test/liveprog_compile_queue_test.dart`（新增）
+  - `app/auradsp_app/test/liveprog_compile_worker_test.dart`（新增）
+  - `app/auradsp_app/test/liveprog_superseded_event_test.dart`（新增）
+- 引擎：
+  - `engine/engine_internal.h`（`lp_compile_mutex`、新声明）
+  - `engine/auradsp_engine.cpp`（分流、destroy 锁序、cleanup 拆分）
+  - `engine/engine_param_table.h`（编译/安装分离、卸载串行化）
+  - `engine/legacy/jdsp/Effects/liveprogWrapper.c`（prepare/install、环境快照、
+    `LiveProgSetChannels`）
+  - `engine/dsp/dsp_mc_liveprog.h` / `engine/dsp/dsp_mc_liveprog.cpp`
+    （prepare/install、环境/滑块快照）
+  - `engine/chain/engine_chain.cpp`（无需改动：`lp_refresh_sliders` /
+    `mc_lp_refresh_sliders` 已存在，安装后直接复用）
+  - `engine/legacy/PATCHES.md`（登记 legacy 改动）
+  - `engine/tests/dsp_boundary_test.cpp`（并发/边界测试）
+- 测试与文档：
+  - `test/smoke/smoke_liveprog_race.py`（setter p99 与并发断言）
+  - `test/smoke/smoke_liveprog_mc_stress.py`（既有，回归运行）
+  - 本文件与复核/memory 回写
+
+## 4. 测试计划
+
+1. `flutter analyze`。
+2. Dart 单测：`liveprog_compile_queue_test.dart`、`liveprog_compile_worker_test.dart`、
+   `liveprog_superseded_event_test.dart`、`liveprog_slider_realtime_sync_test.dart`、
+   `liveprog_ide_integration_test.dart`、`bridge_replay_test.dart`、
+   `wasapi_pump_stats_test.dart`、`app1_gen_guard_test.dart`。
+3. 引擎构建：`cmake --build --preset windows-x64-release --target auradsp_engine`
+   （必要时 `auradsp_engine_apo`）。
+4. 引擎测试：`dsp_boundary_test`；liveprog 系列 smoke（`smoke_liveprog_race`、
+   `smoke_liveprog_mc_stress`、`smoke_liveprog`、`smoke_liveprog_mc`、
+   `smoke_liveprog_response`、`smoke_liveprog_gmem*`、`smoke_liveprog_iir_guard`、
+   `smoke_liveprog_assets_matrix`）。
+5. G2 口径：`wasapi_pump_stats_test` + `ui_perf_report.py --self-test` /
+   `smoke_ui_perf_report`；真机 10 s 拖动测量按 owner 机器条件执行并记录。
+6. 门禁：`check_doc_links`、`doc_path_scan`、`patch_id_scan`、`hardcoded_path_scan`、
+   `l10n_freshness`、`abi_consistency`、`gen_param_contract --check`、
+   `gen_apo_param_layout --check`。
+7. 行尾/空白：`git ls-files --eol -m` 无 `w/crlf`/`w/mixed`（`engine_param_table.h`
+   保持原始 mixed 形态）；`git -c core.whitespace=cr-at-eol diff --check`。
+
+## 5. 风险与回退
+
+- 常驻 worker 首次启动需加载引擎/桥 DLL，首次编译延迟略增；之后复用。worker 崩溃
+  时请求以错误回执完成并可重启，不静默同步回退。
+- 1A 允许 in-flight 旧代码先 swap 一次（瞬态）；若后续要求零瞬态，可升级为
+  「编译/安装分离 + 代际丢弃」（1D），本项先按 owner 裁定的 1A 落地。
+- 桥切换与编译并发由代际检查 + worker-only 补发处理；若桥持续抖动，补发最多 4 次
+  后记日志，最终以 `paramStrMirror` 与桥启动回放兜底。
+- S2 锁序固定 `lp_compile_mutex -> ctrl_mutex`；新增路径不得反向取锁。`auradsp_destroy`
+  等待在途编译，超时/异常按既有「宁可漏句柄不 UAF」口径。
+- 无 ABI、共享块布局或数据格式变更；回退按 S1 / S2 分别回滚，保留 35 ms 节流。
+
+## 6. 实施记录
+
+### 6.1 实施摘要（2026-12-25，分支 `feature/linux`，基线 `e039e930`）
+
+- **S1（1A 队列 + 常驻 worker）**：新增 `LiveprogCompileQueue`（每 id 最多一个
+  in-flight，pending 只留最新，被顶掉回 `superseded: true`）与
+  `LiveprogCompileWorker`（懒启动常驻 isolate，加载引擎库与桥 DLL，顺序执行
+  本地 `setString` + 桥 `setParamStr`）。`audio_isolate.dart` 的 `setParamStr`
+  对 `liveprog.code` / `liveprogmc.code` 入队；回执统一由
+  `handleLiveprogCompileResult` 处理，成功才更新镜像/发布器，先发 `paramResult`
+  再发 `liveprog` 状态；`state_events.dart` 识别 `superseded` 并跳过
+  `lpError` / `lpCompileMs` / `getParams`。
+- **S1b（2A 三桥同轮 worker 化）**：worker 按请求携带的 `bridgeId` 加载对应桥并
+  调用 `setParamStr`；`BridgeManager.generation` 在 `switchTo` / `clearActive`
+  递增；回执侧发现桥代际变化、当前桥不同或派发桥失败时，向当前活动桥补发
+  worker-only `bridgeSetParamStr`（最多 4 次直到活动桥稳定），补发在队列派发
+  下一份 pending 之前发出。
+- **S2（4A 引擎编译/安装分离 + 锁收窄）**：`auradsp_handle_s` 新增
+  `lp_compile_mutex`（锁序 `lp_compile_mutex -> ctrl_mutex`）；`liveprog.code` /
+  `liveprogmc.code` 在 `ctrl_mutex` 外编译影子槽，仅在快照环境/滑块与安装换指针
+  两段短临界区持 `ctrl_mutex`；`liveprog.unload` / `liveprogmc.unload` 同锁序
+  串行化；`auradsp_destroy` 先等在途编译再释放资源，`delete h` 在锁外。立体声
+  `LiveProgCompilePrepare` / `LiveProgInstall` 与 MC `mc_liveprog_prepare` /
+  `mc_liveprog_install` 落地；`LiveProgSetChannels` 只更新活动槽；legacy 改动
+  登记 `engine/legacy/PATCHES.md` P-127。
+- **错误 token**：`liveprog.code` / `liveprogmc.code` 的 destroying 分支复用既有
+  `engine closed` token（未新增 l10n 词条）；`param_contract_test` Part H PASS。
+
+### 6.2 验证结果
+
+- `flutter analyze`：0 issue。
+- Dart 新增/回归：
+  - `liveprog_compile_queue_test.dart` 6 项 PASS；`liveprog_compile_worker_test.dart`
+    1 项 PASS（真实加载 `auradsp_engine.dll` 编译 `liveprog.code` / 坏脚本 /
+    `liveprogmc.code`）；`liveprog_superseded_event_test.dart` 1 项 PASS。
+  - APP1-20 相关 8 文件（queue/worker/superseded/slider_realtime/ide_integration/
+    bridge_replay/wasapi_pump_stats/app1_gen_guard）43 项 PASS。
+  - 回归 11 文件（含 `param_contract_test`、`ui_event_dedup_test`、
+    `path_memory_test`、`bridge_death_gate_test`、`liveprog_slider_value_test` 等）
+    82 项 PASS。
+  - **既有失败（非本项引入）**：`e1_onmessage_split_test.dart` 两项结构断言
+    期望 `_onMessage` 56 个 case，但 HEAD `state_events.dart` 已有 58 个
+    （`b059b994` / `24edb166` 新增 `wasapiPerf` / `asioPayloadTruncated` 未同步
+    测试）；本项未改 `_onMessage` 分发器，未修改该测试掩盖。
+- 引擎：
+  - `cmake --build --preset windows-x64-release --target auradsp_engine dsp_boundary_test`
+    OK（仅既有 C4190 `liveprogLoadError` 警告）。
+  - `dsp_boundary_test liveprog` PASS（含新增 `RunLiveProgCompileLockBoundary`：
+    setter p99 ≤ 5ms、RT 块有界、输出有限）。
+  - liveprog 系列 smoke 10 项 PASS：`smoke_liveprog`、`smoke_liveprog_gmem`、
+    `smoke_liveprog_gmem_guards`、`smoke_liveprog_assets_matrix`、
+    `smoke_liveprog_iir_guard`、`smoke_liveprog_mc`、`smoke_liveprog_mc_stress`、
+    `smoke_liveprog_mc_examples`、`smoke_liveprog_response`、
+    `smoke_liveprog_race`（含 Phase 2b setter p99 断言）。
+  - `smoke_gmem_region_table` PASS。
+- G2（3A 口径）：
+  - `wasapi_pump_stats_test.dart` 5 项 PASS；`ui_perf_report.py --self-test` PASS；
+    `smoke_ui_perf_report` PASS。
+  - **真机 10 s 重脚本连续拖动 WASAPI 测量未执行**（需 owner 机器）；本机仅完成
+    口径脚本、单测与引擎并发测试，真机 `wasapi.latest` 相对基线数据待补。
+- 门禁：`check_doc_links`、`doc_path_scan`、`patch_id_scan`、
+  `hardcoded_path_scan`、`l10n_freshness`、`abi_consistency`、
+  `gen_param_contract.py --check`、`gen_apo_param_layout.py --check` 全 PASS。
+- 行尾/空白：已修改 tracked 文件除 `engine/engine_param_table.h` 保持原始
+  mixed（仅 1 行 LF）外均为 LF；新增文件均 LF；
+  `git -c core.whitespace=cr-at-eol diff --check` 无输出。
+
+### 6.3 未验证/已知边界
+
+- 三桥 worker 路径未用真实桥 DLL 做集成测试（仅代码路径与本地引擎 worker
+  测试；桥 DLL 可能未构建）；桥回执判读由 `bridge_replay_test` 覆盖。
+- `LiveProgCompileInto` 立体声滑块初值改为 host `p.lp_param` 快照（旧为活动 VM
+  快照）；现有 liveprog smokes 全绿，语义差异已记录。
+- `set_liveprog_code` / `set_liveprogmc_code` 安装后只要 `open` 就调用
+  `apply_liveprog` / `apply_liveprogmc`（禁用时等价于显式 Disable/SetEnabled(0)）；
+  现有测试通过。
+- 提交：`（见下方回写）`。

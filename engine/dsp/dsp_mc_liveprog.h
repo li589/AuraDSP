@@ -11,6 +11,7 @@
  * 本头只暴露不透明句柄与控制面 API（NSEEL 类型不外泄）。 */
 
 struct McLiveProgHost;
+struct McSlot;
 
 /* 控制线程：构造/析构。sampleRate 为引擎处理采样率，channels 为当前
  * 链路声道数（2/4/6/8）。VM 分配失败时返回的宿主仍可安全调用全部
@@ -24,6 +25,18 @@ void mc_liveprog_destroy(McLiveProgHost* host);
  * -3 @sample 语法、-4 引擎忙、-5 @slider 语法）。失败时活动快照
  * 不受影响，旧代码继续运行。 */
 int mc_liveprog_load(McLiveProgHost* host, const char* code);
+
+/* APP1-20 修法二（2026-12-25）：编译/安装分离。
+ * mc_liveprog_prepare 在调用方锁外编译影子槽（不换指针），环境与滑块初值
+ * 由调用方在 ctrl_mutex 内快照后传入；成功返回 1 并写 *out_slot。
+ * mc_liveprog_install 在 ctrl_mutex 内更新目标槽环境并原子换指针。
+ * 旧 mc_liveprog_load 保留为「快照 + prepare + install」兼容包装。 */
+int mc_liveprog_prepare(McLiveProgHost* host, const char* code,
+                        float sampleRate, int channels,
+                        const float* sliders, const bool* sliderSet,
+                        McSlot** out_slot);
+void mc_liveprog_install(McLiveProgHost* host, McSlot* slot,
+                         float sampleRate, int channels);
 
 /* 控制线程：停用活动快照的编译态（单次 int 写，RT 最多少停一块）。 */
 void mc_liveprog_unload(McLiveProgHost* host);

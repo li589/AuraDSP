@@ -46,6 +46,8 @@ import 'isolate/capture_viz_freshness.dart';
 import 'isolate/idle_viz_gate.dart';
 import 'isolate/capture_resample.dart';
 import 'isolate/handle_lifetime.dart';
+import 'isolate/liveprog_compile_queue.dart';
+import 'isolate/liveprog_compile_worker.dart';
 import 'isolate/bridge_file_transport.dart';
 import 'isolate/bridge_seek.dart';
 import 'isolate/hrtf_payload.dart';
@@ -553,6 +555,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   /// 句柄生命周期门（APP1-01/02）：扫描单飞、槽代际、在途登记。
   final handleLifetime = HandleLifetime();
+
+  /// APP1-20 修法二：EEL 编译 worker 与每 id 的 1A 队列（首次编译懒启动）。
+  LiveprogCompileWorker? liveprogWorker;
+  LiveprogCompileQueue? liveprogQueue;
 
   /// 镜像同步代际（APP1-54）：桥停同步进行中再进桥/新一轮
   /// 同步都会推进代际，旧同步在每槽前复验并放弃。
@@ -1548,6 +1554,97 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     'apotarget',
   };
 
+  /// APP1-20 修法二：编译在途期间桥切换/重启后，把最新字符串补发到当前桥。
+  /// 补发在队列继续派发下一份 pending 之前同步发出，保证 worker 内顺序。
+  void syncLiveprogBridgeString(String id, String text, String bridgeId) {
+    final worker = liveprogWorker;
+    if (worker == null || handleLifetime.closing) return;
+    unawaited(
+      handleLifetime.track(() async {
+        var target = bridgeId;
+        for (var attempt = 0; attempt < 4; attempt++) {
+          final current = bridgeManager.activeId;
+          if (current == null) return;
+          target = current;
+          final r = await worker.bridgeSetParamStr(
+            bridgeId: target,
+            id: id,
+            text: text,
+          );
+          final err = r['bridgeError'];
+          if (err != null) {
+            dbgLog('liveprog bridge sync $target failed: $err');
+            return;
+          }
+          final brc = r['brc'] as int?;
+          if (brc == null || !bridgeSetParamStrOk(target, brc)) {
+            dbgLog('$target: setParamStr $id rc=$brc (post-compile sync)');
+          }
+          if (bridgeManager.activeId == target) return;
+        }
+      }).catchError((Object e) {
+        dbgLog('liveprog bridge sync failed: $e');
+      }),
+    );
+  }
+
+  /// APP1-20 修法二：worker 回执统一出口（含 1A superseded）。
+  void handleLiveprogCompileResult(
+    LiveprogCompileRequest request,
+    Map<String, dynamic> result,
+  ) {
+    final id = request.id;
+    final text = request.text;
+    final superseded = result['superseded'] == true;
+    final rc = (result['rc'] as num?)?.toInt() ?? Status.eState;
+    final msg = result['msg'] as String?;
+    final tookMs = (result['tookMs'] as num?)?.toInt() ?? 0;
+    if (!superseded && rc == Status.ok) {
+      paramStrMirror[id] = text;
+      apoPublisher.onString(id, text);
+      asioPublisher.noteChanged();
+    }
+    if (!superseded) {
+      logSetParamStr.admit('$id (${text.length}B) rc=$rc took=${tookMs}ms');
+    }
+    send({
+      'evt': 'paramResult',
+      'id': id,
+      'value': 'len=${text.length}',
+      'rc': rc,
+      'msg': msg,
+      'tookMs': tookMs,
+      if (superseded) 'superseded': true,
+    });
+    if (superseded) return;
+    if (rc == Status.ok && id == ParamId.lpCode) {
+      final activeId = bridgeManager.activeId;
+      final bridgeStatus = result['bridgeStatus'];
+      final localStatus = result['localStatus'];
+      final st =
+          activeId != null &&
+              activeId == result['bridgeId'] &&
+              bridgeStatus is int
+          ? bridgeStatus
+          : (localStatus is int ? localStatus : 0);
+      send({'evt': 'liveprog', 'status': st});
+    }
+    if (rc == Status.ok) {
+      final activeId = bridgeManager.activeId;
+      final bridgeId = result['bridgeId'] as String?;
+      final brc = result['brc'] as int?;
+      final bridgeChanged = bridgeManager.generation != request.bridgeEpoch;
+      final bridgeFailed =
+          result['bridgeError'] != null ||
+          (bridgeId != null &&
+              (brc == null || !bridgeSetParamStrOk(bridgeId, brc)));
+      if (activeId != null &&
+          (bridgeChanged || bridgeFailed || activeId != bridgeId)) {
+        syncLiveprogBridgeString(id, text, activeId);
+      }
+    }
+  }
+
   fromMain.listen((raw) async {
     final m = raw as Map;
     if (vizProducerCommands.contains(m['cmd'])) {
@@ -2327,39 +2424,66 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
     case 'setParamStr':
           {
+            final id = m['id'] as String;
+            final text = m['text'] as String;
+            // APP1-20 修法二：EEL 编译（含三桥 setParamStr）移出音频 isolate，
+            // 经常驻 worker + 每 id 1A 队列（最新待编 + superseded）执行。
+            if (id == ParamId.lpCode || id == ParamId.lpMcCode) {
+              final queue = liveprogQueue;
+              if (queue == null || lib == null || handle == null) {
+                send({
+                  'evt': 'paramResult',
+                  'id': id,
+                  'value': 'len=${text.length}',
+                  'rc': Status.eState,
+                  'msg': 'engine not ready',
+                  'tookMs': 0,
+                });
+                break;
+              }
+              queue.submit(
+                LiveprogCompileRequest(
+                  id: id,
+                  text: text,
+                  bridgeId: bridgeManager.activeId,
+                  bridgeEpoch: bridgeManager.generation,
+                ),
+              );
+              break;
+            }
             // 字符串参数（v1.1：liveprog.code）。rc!=0 时 lastError 带编译错误文案。
             final t0 = DateTime.now();
             final rc = AuraDspLib.setString(
               lib!,
               handle!,
-              m['id'] as String,
-              m['text'] as String,
+              id,
+              text,
             );
             // 字符串镜像 + VB 桥同路由（成功才记；桥内镜像应对 CHANGE 重建）。
             if (rc == Status.ok) {
-              paramStrMirror[m['id'] as String] = m['text'] as String;
-              apoPublisher.onString(m['id'] as String, m['text'] as String);
+              paramStrMirror[id] = text;
+              apoPublisher.onString(id, text);
               asioPublisher.noteChanged();
             }
             final activeBridge = bridgeManager.active;
             if (activeBridge != null) {
               final brc = activeBridge.setParamStr(
-                m['id'] as String,
-                m['text'] as String,
+                id,
+                text,
               );
               // 成功判据与回放同源（APP1-68/APP1-131）：VB 回生效路数（>0
               // 成功），ASIO/VAIO 回状态码（0 成功）。此前写成 `brc <= 0`
               // 记一笔，把 ASIO/VAIO 的成功回执也当异常打日志。
               if (!bridgeSetParamStrOk(bridgeManager.activeId, brc)) {
                 dbgLog(
-                  '${bridgeManager.activeId}: setParamStr ${m['id']} '
+                  '${bridgeManager.activeId}: setParamStr $id '
                   'rc=$brc',
                 );
               }
             }
             final tookMs = DateTime.now().difference(t0).inMilliseconds;
             logSetParamStr.admit(
-              '${m['id']} (${(m['text'] as String).length}B) '
+              '$id (${text.length}B) '
               'rc=$rc took=${tookMs}ms',
             );
             String? err;
@@ -2369,21 +2493,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             send({
               'evt': 'paramResult',
-              'id': m['id'],
+              'id': id,
               // 字符串只回长度，避免把脚本源码整段搬运到主 isolate。
-              'value': 'len=${(m['text'] as String).length}',
+              'value': 'len=${text.length}',
               'rc': rc,
               'msg': err,
               'tookMs': tookMs,
             });
-            if (rc == Status.ok && m['id'] == 'liveprog.code') {
-              // 桥下读桥 handle 的编译状态（进程内 handle 只是影子，不跑音频）。
-              final bst = bridgeManager.active?.getIntParam('liveprog.status');
-              final st =
-                  bst ?? AuraDspLib.getInt(lib, handle, 'liveprog.status');
-              send({'evt': 'liveprog', 'status': st});
-            }
-            if (rc == Status.ok && m['id'] == 'arbmag.string') {
+            if (rc == Status.ok && id == 'arbmag.string') {
               final activeBridge = bridgeManager.active;
               final bNodes = activeBridge?.getIntParam('arbmag.nodeCount');
               final bReady = activeBridge?.getIntParam('arbmag.ready');
@@ -4117,6 +4234,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     );
     if (handle == nullptr) throw StateError('auradsp_create returned null');
     engineChCount = 2; // 新 handle 默认 2（与新引擎状态一致）
+    // APP1-20 修法二：编译 worker 与 1A 队列（首次编译懒启动 isolate）。
+    liveprogWorker = LiveprogCompileWorker(
+      enginePath: AuraDspLib.loadedPath ?? '',
+      handleAddress: handle.address,
+    );
+    liveprogQueue = LiveprogCompileQueue(
+      run: (request) => handleLifetime.track(
+        () => liveprogWorker!.compile(request),
+      ),
+      onResult: handleLiveprogCompileResult,
+    );
     // FileGate 资源上限来自 config（此前引擎写死 256MiB / 16M 帧）
     AuraDspLib.setValue(
       lib,
@@ -5061,8 +5189,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // 放在 destroy 之后保证 5 块缓冲一定归还。
       try {
         // APP1-01/02：destroy 前等持句柄在途任务（扫描/预检/编辑器/
-        // 预设/槽任务）排空；超时宁可漏句柄，绝不 use-after-free。
+        // 预设/槽任务/编译 worker）排空；超时宁可漏句柄，绝不 use-after-free。
         handleLifetime.beginClosing();
+        liveprogQueue?.close();
         final drained = await handleLifetime.waitDrained(
           const Duration(seconds: 10),
         );
@@ -5071,8 +5200,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             'shutdown: ${handleLifetime.inFlight} handle task(s) '
             'still in flight; leaking engine handle instead of destroy',
           );
-        } else if (handle != null) {
-          lib?.destroy(handle);
+        } else {
+          await liveprogWorker?.close();
+          if (handle != null) {
+            lib?.destroy(handle);
+          }
         }
       } catch (e, st) {
         swallow(e, st);
