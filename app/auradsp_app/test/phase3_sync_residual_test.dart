@@ -52,4 +52,53 @@ void main() {
     expect(iso, contains('dbgLog(\'vaiodetect: detect begin\', sync: true)'));
     expect(iso, contains('dbgLog(\'asiodetect: detect begin\', sync: true)'));
   });
+
+  test('Phase 3 复核：source 接管经 runModeOp，Linux 模式队列残余收口', () {
+    final iso = stripSourceComments(
+        readRepoSource('lib/engine/audio_isolate.dart'));
+    final yieldBody = extractBodyAfter(
+        iso, 'Future<void> yieldCaptureToLocalSource(');
+    expect(yieldBody, contains('runModeOp('));
+    expect(yieldBody, contains('windowsCapture.detach(restoreSaved: false)'));
+    expect(yieldBody, contains('linuxModes.userSourceStarted()'));
+    expect(
+      RegExp(r'await yieldCaptureToLocalSource\(').allMatches(iso).length,
+      2,
+      reason: 'source 接管入口与文件解码提交前各让位一次',
+    );
+    final sourceSeg = iso.substring(
+        iso.indexOf("case 'source':"), iso.indexOf("case 'sourceparam':"));
+    expect(sourceSeg, contains('await yieldCaptureToLocalSource('));
+    final fileAt = sourceSeg.indexOf('source = FileSource(');
+    expect(fileAt, greaterThan(0));
+    expect(
+      sourceSeg.lastIndexOf('await yieldCaptureToLocalSource('),
+      lessThan(fileAt),
+      reason: '文件解码后提交新源前须再次让位，清理解码期间挂上的采集链',
+    );
+    expect(sourceSeg, contains('if (reqId != sourceRequestId) return;'));
+
+    final linux = stripSourceComments(
+        readRepoSource('lib/engine/audio_isolate_linux.dart'));
+    final started = extractBodyAfter(linux, 'Future<void> userSourceStarted()');
+    expect(started, contains('_serializeMode('));
+    expect(started, contains('_sendStatusWithProbe('));
+    final stopped = extractBodyAfter(linux, 'void userSourceStopped()');
+    expect(stopped, contains('_serializeMode('));
+    expect(stopped, contains('_applyModeInnerAsync('));
+    expect(
+      RegExp(r'await worker\.unloadVirtualSink\(\);\s*if \(_disposed\) return;')
+          .allMatches(linux)
+          .length,
+      2,
+      reason: 'driver/!ensured 两处 unload await 后须检查 _disposed',
+    );
+    expect(
+      RegExp(
+              r'\}\s*catch \(e, st\) \{\s*swallow\(e, st\);\s*\}\s*if \(_disposed\) return;')
+          .hasMatch(linux),
+      isTrue,
+      reason: 'catch 分支 unload await 后也须检查 _disposed',
+    );
+  });
 }

@@ -556,6 +556,20 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     return completer.future;
   }
 
+  /// Phase 3 复核：source 接管本地链时，Windows 捕获链 detach 与 Linux
+  /// 采集让位都经 runModeOp 串行，避免与 capturemode/linuxmode 的 await
+  /// 窗口交错；文件解码完成后再次调用以清理解码期间重新挂上的采集链。
+  Future<void> yieldCaptureToLocalSource({required bool notifyLinux}) {
+    return runModeOp(() async {
+      if (windowsCapture.activeOrPending) {
+        await windowsCapture.detach(restoreSaved: false);
+      }
+      if (notifyLinux) {
+        await linuxModes.userSourceStarted();
+      }
+    });
+  }
+
   void fireControl(Map<String, dynamic> payload) {
     unawaited(
       controlRequest(payload).then((r) {
@@ -3402,15 +3416,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           }
           // 捕获链在跑时点测试源 = 用户显式接管本地链：先拆
           // 捕获链（状态经 capturestatus 回 state 对账），再
-          // 按 kind 装新源/停源。
-          if (windowsCapture.activeOrPending) {
-            await windowsCapture.detach(restoreSaved: false);
-          }
-          // Linux 同口径（2026-12-09，测试源走当下选择）：采集
-          // 在挂时先让位给用户源，停止后按当前模式自动恢复。
-          if (PlatformProfile.isLinux && kind != 'stop') {
-            linuxModes.userSourceStarted();
-          }
+          // 按 kind 装新源/停源。经 runModeOp 串行，避免与
+          // capturemode/linuxmode 的 await 窗口交错。
+          await yieldCaptureToLocalSource(
+            notifyLinux: PlatformProfile.isLinux && kind != 'stop',
+          );
           // 同步解码/构造期间泵不会并发执行；先移除旧源，确保新文件
           // 解码失败后不会继续播放旧源而回执却是 playing=false。
           source = null;
@@ -3452,6 +3462,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 );
                 break;
               }
+              // 解码期间 capturemode/linuxmode 可能重新挂上采集链；提交
+              // 新源前再串行让位一次，避免 source 槽覆盖后留下无人释放
+              // 的采集源。
+              await yieldCaptureToLocalSource(
+                notifyLinux: PlatformProfile.isLinux,
+              );
+              if (reqId != sourceRequestId) return;
               final data = decoded['fold'] as Float32List;
               final rate = decoded['rate'] as int;
               final channels = decoded['channels'] as int? ?? 2;
