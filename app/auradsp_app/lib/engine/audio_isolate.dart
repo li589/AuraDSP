@@ -235,6 +235,31 @@ Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
           'rc': rc,
           'status': AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
         };
+      case 'apoHarvest':
+        final tmp = File(
+          '${Directory.systemTemp.path}/auradsp_apo_harvest_$slot.bin',
+        );
+        final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
+        if (rc == 1 && tmp.existsSync()) {
+          return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+        }
+        return {'ok': false};
+      case 'apoSnapshot':
+        final tmp = File(
+          '${Directory.systemTemp.path}/auradsp_apo_baseline_$slot.bin',
+        );
+        final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
+        if (rc == 1 && tmp.existsSync()) {
+          return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+        }
+        return {'ok': false};
+      case 'apoRestore':
+        final tmp = File(
+          '${Directory.systemTemp.path}/auradsp_apo_baseline_$slot.bin',
+        );
+        tmp.writeAsBytesSync(args['bytes'] as List<int>, flush: true);
+        final rc = AuraDspLib.pluginSlotLoadPresetWrap(l, h, slot, tmp.path);
+        return {'ok': rc == 1};
     }
     return {'err': 'unknown-op'};
   } catch (e) {
@@ -2397,6 +2422,209 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     );
   }
 
+  Future<void> handleLocalPluginGetAll() async {
+    if (lib == null || handle == null) return;
+    final result = await controlRequest({'op': 'pluginGetAll'});
+    if (result['rc'] == Status.ok && result['json'] is String) {
+      send({'evt': 'pluginList', 'json': result['json']});
+    }
+  }
+
+  Future<void> handleLocalPluginSetPdc(Map m) async {
+    if (lib == null || handle == null) return;
+    final pdc = m['pdc'] as bool;
+    final result = await controlRequest({'op': 'pluginSetPdc', 'pdc': pdc});
+    send({
+      'evt': 'pluginPdc',
+      'pdc': pdc,
+      'rc': (result['rc'] as num?)?.toInt() ?? 0,
+    });
+  }
+
+  Future<void> handleLocalPluginSlotSetBypass({
+    required int slot,
+    required bool bypass,
+  }) async {
+    if (lib == null || handle == null) return;
+    final result = await controlRequest({
+      'op': 'pluginSlotSetBypass',
+      'slot': slot,
+      'bypass': bypass,
+    });
+    final rc = (result['rc'] as num?)?.toInt() ?? 0;
+    if (rc == 1) pluginMirror[slot].bypass = bypass;
+    send({
+      'evt': 'pluginSlotBypass',
+      'slot': slot,
+      'bypass': bypass,
+      'rc': rc,
+      'status': (result['status'] as String?) ?? '',
+    });
+  }
+
+  Future<void> handleLocalPluginSlotGetStatus({required int slot}) async {
+    if (lib == null || handle == null) return;
+    final result = await controlRequest({
+      'op': 'pluginSlotGetStatus',
+      'slot': slot,
+    });
+    send({
+      'evt': 'pluginSlotStatus',
+      'slot': slot,
+      'status': (result['status'] as String?) ?? '',
+      'stage': (result['stage'] as num?)?.toInt() ?? 3,
+      'editorOpen': result['editorOpen'] == true,
+    });
+  }
+
+  Future<void> handleLocalPluginSlotSetInsertStage({
+    required int slot,
+    required int stage,
+  }) async {
+    if (lib == null || handle == null) return;
+    final result = await controlRequest({
+      'op': 'pluginSlotSetInsertStage',
+      'slot': slot,
+      'stage': stage,
+    });
+    final rc = (result['rc'] as num?)?.toInt() ?? 0;
+    if (rc == 1) pluginMirror[slot].stage = stage;
+    send({
+      'evt': 'pluginSlotInsertStage',
+      'slot': slot,
+      'stage': stage,
+      'rc': rc,
+    });
+  }
+
+  Future<void> handleLocalPluginSlotSetChannels({
+    required int slot,
+    required int mask,
+    required int group,
+  }) async {
+    if (lib == null || handle == null) return;
+    final result = await controlRequest({
+      'op': 'pluginSlotSetChannels',
+      'slot': slot,
+      'mask': mask,
+    });
+    final rc = (result['rc'] as num?)?.toInt() ?? 0;
+    if (rc == 1) pluginMirror[slot].channels = mask;
+    send({
+      'evt': 'pluginSlotChannels',
+      'slot': slot,
+      'mask': mask,
+      'group': group,
+      'rc': rc,
+    });
+  }
+
+  Future<void> handleApoHarvestState(Map m) async {
+    final slot = (m['slot'] as num?)?.toInt() ?? 0;
+    final auto = m['auto'] == true;
+    var ok = false;
+    var tooLarge = false;
+    var changed = false;
+    if (lib != null && handle != null && apoPluginPublisher.active) {
+      try {
+        final hAddr = handle.address;
+        final r = await handleLifetime.track(
+          () => _pluginFfiOffThread({
+            'op': 'apoHarvest',
+            'handle': hAddr,
+            'slot': slot,
+          }),
+        );
+        final bytes = r['bytes'];
+        if (bytes is Uint8List) {
+          tooLarge = bytes.length > kApoPluginStateBytes;
+          if (!tooLarge) {
+            if (auto) {
+              changed = apoPluginPublisher.publishSlotStateIfChanged(
+                slot,
+                bytes,
+              );
+              ok = true;
+            } else {
+              ok = apoPluginPublisher.publishSlotState(slot, bytes);
+              changed = ok;
+            }
+          }
+        }
+      } catch (e) {
+        dbgLog('apo harvest failed slot=$slot: $e');
+      }
+    }
+    send({
+      'evt': 'apoPluginStateResult',
+      'slot': slot,
+      'ok': ok,
+      'tooLarge': tooLarge,
+      'changed': changed,
+      'auto': auto,
+    });
+  }
+
+  Future<void> handleApoSnapshotBaseline(Map m) async {
+    final slot = (m['slot'] as num?)?.toInt() ?? 0;
+    var ok = false;
+    if (lib != null && handle != null && apoPluginPublisher.active) {
+      try {
+        final hAddr = handle.address;
+        final r = await handleLifetime.track(
+          () => _pluginFfiOffThread({
+            'op': 'apoSnapshot',
+            'handle': hAddr,
+            'slot': slot,
+          }),
+        );
+        final bytes = r['bytes'];
+        if (bytes is Uint8List && bytes.length <= kApoPluginStateBytes) {
+          apoPluginPublisher.setBaseline(slot, bytes);
+          ok = true;
+        }
+      } catch (e) {
+        dbgLog('apo baseline snapshot failed slot=$slot: $e');
+      }
+    }
+    send({'evt': 'apoBaselineResult', 'slot': slot, 'ok': ok});
+  }
+
+  Future<void> handleApoRestoreBaseline(Map m) async {
+    final slot = (m['slot'] as num?)?.toInt() ?? 0;
+    var ok = false;
+    var noBaseline = false;
+    if (lib != null && handle != null && apoPluginPublisher.active) {
+      final baseline = apoPluginPublisher.baselineOf(slot);
+      if (baseline == null) {
+        noBaseline = true;
+      } else {
+        try {
+          final hAddr = handle.address;
+          final r = await handleLifetime.track(
+            () => _pluginFfiOffThread({
+              'op': 'apoRestore',
+              'handle': hAddr,
+              'slot': slot,
+              'bytes': baseline,
+            }),
+          );
+          if (r['ok'] == true) {
+            ok = apoPluginPublisher.publishSlotState(slot, baseline);
+          }
+        } catch (e) {
+          dbgLog('apo baseline restore failed slot=$slot: $e');
+        }
+      }
+    }
+    send({
+      'evt': 'apoRestoreResult',
+      'slot': slot,
+      'ok': ok,
+      'noBaseline': noBaseline,
+    });
+  }
+
   Future<void> handleHrtfUpload(Map m) async {
     if (lib == null || handle == null) {
       send({
@@ -3449,141 +3677,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             break;
           }
         case 'apoHarvestState':
-          {
-            // Part I Q3/D3：影子链状态收获——影子 savePreset 到
-            // 本进程临时文件，读回字节经发布器进插件块状态区
-            // （取代 Q2 的 base64 命令口径：全程不出 isolate）。
-            // 三动作引擎（2026-11-12）：auto=true 为自动应用轮
-            // 询——发布走去重（无变化不落块、不推进 stateGen），
-            // 回执 changed 标注本轮是否真的发布；手动（立即应
-            // 用/关窗收获）仍强制发布。
-            final slot = (m['slot'] as num?)?.toInt() ?? 0;
-            final auto = m['auto'] == true;
-            final l = lib;
-            final h = handle;
-            var ok = false;
-            var tooLarge = false;
-            var changed = false;
-            if (l != null && h != null && apoPluginPublisher.active) {
-              try {
-                final tmp = File(
-                  '${Directory.systemTemp.path}'
-                  '/auradsp_apo_harvest_$slot.bin',
-                );
-                final rc = AuraDspLib.pluginSlotSavePresetWrap(
-                  l,
-                  h,
-                  slot,
-                  tmp.path,
-                );
-                if (rc == 1 && tmp.existsSync()) {
-                  final bytes = tmp.readAsBytesSync();
-                  tooLarge = bytes.length > kApoPluginStateBytes;
-                  if (!tooLarge) {
-                    if (auto) {
-                      changed = apoPluginPublisher.publishSlotStateIfChanged(
-                        slot,
-                        bytes,
-                      );
-                      ok = true;
-                    } else {
-                      ok = apoPluginPublisher.publishSlotState(slot, bytes);
-                      changed = ok;
-                    }
-                  }
-                }
-              } catch (e) {
-                dbgLog('apo harvest failed slot=$slot: $e');
-              }
-            }
-            send({
-              'evt': 'apoPluginStateResult',
-              'slot': slot,
-              'ok': ok,
-              'tooLarge': tooLarge,
-              'changed': changed,
-              'auto': auto,
-            });
-            break;
-          }
+          unawaited(handleApoHarvestState(m));
+          break;
         case 'apoSnapshotBaseline':
-          {
-            // 三动作引擎：编辑器打开时快照基线（恢复动作用）。
-            // 与收获同导管（savePreset→字节），只存发布器内存。
-            final slot = (m['slot'] as num?)?.toInt() ?? 0;
-            final l = lib;
-            final h = handle;
-            var ok = false;
-            if (l != null && h != null && apoPluginPublisher.active) {
-              try {
-                final tmp = File(
-                  '${Directory.systemTemp.path}'
-                  '/auradsp_apo_baseline_$slot.bin',
-                );
-                final rc = AuraDspLib.pluginSlotSavePresetWrap(
-                  l,
-                  h,
-                  slot,
-                  tmp.path,
-                );
-                if (rc == 1 && tmp.existsSync()) {
-                  final bytes = tmp.readAsBytesSync();
-                  if (bytes.length <= kApoPluginStateBytes) {
-                    apoPluginPublisher.setBaseline(slot, bytes);
-                    ok = true;
-                  }
-                }
-              } catch (e) {
-                dbgLog('apo baseline snapshot failed slot=$slot: $e');
-              }
-            }
-            send({'evt': 'apoBaselineResult', 'slot': slot, 'ok': ok});
-            break;
-          }
+          unawaited(handleApoSnapshotBaseline(m));
+          break;
         case 'apoRestoreBaseline':
-          {
-            // 三动作引擎：恢复到编辑器打开时的状态——基线字节
-            // 写临时文件经 loadPreset 灌回影子（编辑器参数随之
-            // 复原），同时强制发布到 APO（听感即刻复原）。无基
-            // 线（快照失败/插件已换）时明确回失败，不静默。
-            final slot = (m['slot'] as num?)?.toInt() ?? 0;
-            final l = lib;
-            final h = handle;
-            var ok = false;
-            var noBaseline = false;
-            if (l != null && h != null && apoPluginPublisher.active) {
-              final baseline = apoPluginPublisher.baselineOf(slot);
-              if (baseline == null) {
-                noBaseline = true;
-              } else {
-                try {
-                  final tmp = File(
-                    '${Directory.systemTemp.path}'
-                    '/auradsp_apo_baseline_$slot.bin',
-                  );
-                  tmp.writeAsBytesSync(baseline, flush: true);
-                  final rc = AuraDspLib.pluginSlotLoadPresetWrap(
-                    l,
-                    h,
-                    slot,
-                    tmp.path,
-                  );
-                  if (rc == 1) {
-                    ok = apoPluginPublisher.publishSlotState(slot, baseline);
-                  }
-                } catch (e) {
-                  dbgLog('apo baseline restore failed slot=$slot: $e');
-                }
-              }
-            }
-            send({
-              'evt': 'apoRestoreResult',
-              'slot': slot,
-              'ok': ok,
-              'noBaseline': noBaseline,
-            });
-            break;
-          }
+          unawaited(handleApoRestoreBaseline(m));
+          break;
         case 'source51':
           // 0=混缩（默认） 1=直通；桥注入（试音）恒走 fold stereo，本旗只管本地渲染。
           passthrough51 = (m['value'] as int) != 0;
@@ -3659,13 +3760,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             break;
           }
         case 'pluginGetAll':
-          {
-            if (lib != null && handle != null) {
-              final allJson = AuraDspLib.pluginGetAllJson(lib, handle);
-              send({'evt': 'pluginList', 'json': allJson});
-            }
-            break;
-          }
+          unawaited(handleLocalPluginGetAll());
+          break;
         // 全面复审 S6（ENG-5)：单槽旧命令 pluginLoad/pluginUnload/
         // pluginSetBypass/pluginGetStatus/pluginSlotGetInsertStage/
         // probeComponentLatency 已删——全仓零发送方（多槽命令族
@@ -3673,14 +3769,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         // 口径）；事件侧 pluginLoaded 等兼容 shim 在 state_events 的
         // 兼容 case 保留，无害（2026-12-17 复核订正旧注释指向）。
         case 'pluginSetPdc':
-          {
-            if (lib != null && handle != null) {
-              final pdcVal = m['pdc'] as bool;
-              final rc = AuraDspLib.pluginSetPdcWrap(lib, handle, pdcVal);
-              send({'evt': 'pluginPdc', 'pdc': pdcVal, 'rc': rc});
-            }
-            break;
-          }
+          unawaited(handleLocalPluginSetPdc(m));
+          break;
         case 'pluginSlotLoad':
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
@@ -3983,25 +4073,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 });
                 break;
               }
-              final rc = AuraDspLib.pluginSlotSetBypassWrap(
-                lib,
-                handle,
-                slot,
-                bypassVal,
+              unawaited(
+                handleLocalPluginSlotSetBypass(
+                  slot: slot,
+                  bypass: bypassVal,
+                ),
               );
-              if (rc == 1) pluginMirror[slot].bypass = bypassVal;
-              final statusJson = AuraDspLib.pluginSlotGetStatusJson(
-                lib,
-                handle,
-                slot,
-              );
-              send({
-                'evt': 'pluginSlotBypass',
-                'slot': slot,
-                'bypass': bypassVal,
-                'rc': rc,
-                'status': statusJson,
-              });
             }
             break;
           }
@@ -4019,27 +4096,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final statusJson = AuraDspLib.pluginSlotGetStatusJson(
-                lib,
-                handle,
-                slot,
-              );
-              final stage = AuraDspLib.pluginSlotGetInsertStageWrap(
-                lib,
-                handle,
-                slot,
-              );
-              send({
-                'evt': 'pluginSlotStatus',
-                'slot': slot,
-                'status': statusJson,
-                'stage': stage,
-                'editorOpen': AuraDspLib.pluginSlotIsEditorOpenWrap(
-                  lib,
-                  handle,
-                  slot,
-                ),
-              });
+              unawaited(handleLocalPluginSlotGetStatus(slot: slot));
             }
             break;
           }
@@ -4160,19 +4217,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotSetInsertStageWrap(
-                lib,
-                handle,
-                slot,
-                stage,
+              unawaited(
+                handleLocalPluginSlotSetInsertStage(slot: slot, stage: stage),
               );
-              if (rc == 1) pluginMirror[slot].stage = stage;
-              send({
-                'evt': 'pluginSlotInsertStage',
-                'slot': slot,
-                'stage': stage,
-                'rc': rc,
-              });
             }
             break;
           }
@@ -4196,20 +4243,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             if (lib != null && handle != null) {
-              final rc = AuraDspLib.pluginSlotSetChannelsWrap(
-                lib,
-                handle,
-                slot,
-                mask,
+              unawaited(
+                handleLocalPluginSlotSetChannels(
+                  slot: slot,
+                  mask: mask,
+                  group: group,
+                ),
               );
-              if (rc == 1) pluginMirror[slot].channels = mask;
-              send({
-                'evt': 'pluginSlotChannels',
-                'slot': slot,
-                'mask': mask,
-                'group': group,
-                'rc': rc,
-              });
             }
             break;
           }

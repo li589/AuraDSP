@@ -539,6 +539,64 @@ void _audioControlWorkerMain(List<Object?> args) {
         } catch (e) {
           reply.send({'reqId': reqId, 'rc': Status.eState, 'msg': '$e'});
         }
+      } else if (op == 'pluginGetAll') {
+        final json = AuraDspLib.pluginGetAllJson(lib, handle);
+        reply.send({'reqId': reqId, 'rc': Status.ok, 'json': json});
+      } else if (op == 'pluginSetPdc') {
+        final pdc = m['pdc'] as bool;
+        final rc = AuraDspLib.pluginSetPdcWrap(lib, handle, pdc);
+        reply.send({'reqId': reqId, 'rc': rc});
+      } else if (op == 'pluginSlotSetBypass') {
+        final slot = (m['slot'] as num?)?.toInt() ?? 0;
+        final bypass = m['bypass'] as bool;
+        final rc = AuraDspLib.pluginSlotSetBypassWrap(
+          lib,
+          handle,
+          slot,
+          bypass,
+        );
+        final status = AuraDspLib.pluginSlotGetStatusJson(lib, handle, slot);
+        reply.send({'reqId': reqId, 'rc': rc, 'status': status});
+      } else if (op == 'pluginSlotGetStatus') {
+        final slot = (m['slot'] as num?)?.toInt() ?? 0;
+        final status = AuraDspLib.pluginSlotGetStatusJson(lib, handle, slot);
+        final stage = AuraDspLib.pluginSlotGetInsertStageWrap(
+          lib,
+          handle,
+          slot,
+        );
+        final editorOpen = AuraDspLib.pluginSlotIsEditorOpenWrap(
+          lib,
+          handle,
+          slot,
+        );
+        reply.send({
+          'reqId': reqId,
+          'rc': Status.ok,
+          'status': status,
+          'stage': stage,
+          'editorOpen': editorOpen,
+        });
+      } else if (op == 'pluginSlotSetInsertStage') {
+        final slot = (m['slot'] as num?)?.toInt() ?? 0;
+        final stage = (m['stage'] as num).toInt();
+        final rc = AuraDspLib.pluginSlotSetInsertStageWrap(
+          lib,
+          handle,
+          slot,
+          stage,
+        );
+        reply.send({'reqId': reqId, 'rc': rc});
+      } else if (op == 'pluginSlotSetChannels') {
+        final slot = (m['slot'] as num?)?.toInt() ?? 0;
+        final mask = (m['mask'] as num).toInt();
+        final rc = AuraDspLib.pluginSlotSetChannelsWrap(
+          lib,
+          handle,
+          slot,
+          mask,
+        );
+        reply.send({'reqId': reqId, 'rc': rc});
       } else if (op == 'bridgeSetParam') {
         final bridgeId = m['bridgeId'] as String;
         final id = m['id'] as String;
