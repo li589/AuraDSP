@@ -104,8 +104,11 @@ void main() {
     final src = stripSourceComments(
         readRepoSource('lib/engine/audio_isolate.dart'));
     final body = extractBodyAfter(src, 'Future<void> handleSetParamStr(');
-    expect(body, contains('bridgeSetParamStrOk('));
+    expect(body, contains('resolveBridgeStringResult('));
     expect(body, isNot(contains('brc <= 0')));
+    final mgr = stripSourceComments(
+        readRepoSource('lib/engine/bridge_manager.dart'));
+    expect(mgr, contains('bridgeSetParamStrOk(bridgeId, bridgeRc)'));
   });
 
   test('APP1-70 桥启动回放跳过 liveprog 字符串，避免同步编译', () {
@@ -152,5 +155,94 @@ void main() {
     expect(helper, contains('LiveprogCompileRequest('));
     expect(helper, contains('bridgeManager.activeId'));
     expect(helper, contains('bridgeManager.generation'));
+  });
+
+  test('M8 桥模式独立应用：本地失败但桥成功仍算已应用', () {
+    final localFailBridgeOk = resolveBridgeStringResult(
+      localRc: -1,
+      bridgeId: 'vaio',
+      bridgeRc: 0,
+      bridgeError: null,
+    );
+    expect(localFailBridgeOk.ok, isTrue);
+    expect(localFailBridgeOk.bridgeApplied, isTrue);
+
+    final vmOk = resolveBridgeStringResult(
+      localRc: -1,
+      bridgeId: 'vm',
+      bridgeRc: 2,
+      bridgeError: null,
+    );
+    expect(vmOk.ok, isTrue);
+    expect(vmOk.bridgeApplied, isTrue);
+
+    final vmZero = resolveBridgeStringResult(
+      localRc: -1,
+      bridgeId: 'vm',
+      bridgeRc: 0,
+      bridgeError: null,
+    );
+    expect(vmZero.ok, isFalse);
+    expect(vmZero.bridgeApplied, isFalse);
+
+    final localOkBridgeFail = resolveBridgeStringResult(
+      localRc: 0,
+      bridgeId: 'asio',
+      bridgeRc: -1,
+      bridgeError: null,
+    );
+    expect(localOkBridgeFail.ok, isTrue);
+    expect(localOkBridgeFail.bridgeApplied, isFalse);
+
+    final noBridge = resolveBridgeStringResult(
+      localRc: 0,
+      bridgeId: null,
+      bridgeRc: null,
+      bridgeError: null,
+    );
+    expect(noBridge.ok, isTrue);
+    expect(noBridge.bridgeApplied, isFalse);
+
+    final bridgeError = resolveBridgeStringResult(
+      localRc: -1,
+      bridgeId: 'vaio',
+      bridgeRc: null,
+      bridgeError: 'boom',
+    );
+    expect(bridgeError.ok, isFalse);
+    expect(bridgeError.bridgeApplied, isFalse);
+  });
+
+  test('M8 字符串参数回执显式携带本地/桥结果并按有效结果更新镜像', () {
+    final iso = stripSourceComments(
+      readRepoSource('lib/engine/audio_isolate.dart'),
+    );
+    final setStr = extractBodyAfter(iso, 'Future<void> handleSetParamStr(');
+    expect(setStr, contains('resolveBridgeStringResult('));
+    expect(setStr, contains("'localRc': localRc"));
+    expect(setStr, contains("'bridgeApplied': bridgeApplied"));
+    expect(setStr, contains('effectiveOk ? Status.ok : localRc'));
+    expect(setStr, contains('if (effectiveOk)'));
+    expect(setStr, contains('paramStrMirror[id] = text;'));
+
+    final lp = extractBodyAfter(iso, 'void handleLiveprogCompileResult(');
+    expect(lp, contains('resolveBridgeStringResult('));
+    expect(lp, contains("'localRc': localRc"));
+    expect(lp, contains("'bridgeApplied': bridgeApplied"));
+    expect(lp, contains('effectiveOk ? Status.ok : localRc'));
+    expect(lp, contains('if (effectiveOk)'));
+    expect(lp, contains('bridgeApplied &&'));
+
+    final worker = stripSourceComments(
+      readRepoSource('lib/engine/isolate/liveprog_compile_worker.dart'),
+    );
+    expect(worker, contains('bridgeSetParamStrOk(bridgeId, brc)'));
+    expect(worker, contains("bridgeStatus = bridge.getIntParam('liveprog.status')"));
+
+    final control = stripSourceComments(
+      readRepoSource('lib/engine/isolate/audio_control_worker.dart'),
+    );
+    expect(control, contains('final bridgeApplied = bridgeId != null &&'));
+    expect(control, contains('(rc == Status.ok || bridgeApplied)'));
   });
 }

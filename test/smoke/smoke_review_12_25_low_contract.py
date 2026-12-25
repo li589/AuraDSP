@@ -184,6 +184,49 @@ def main():
           "g_b.remoteFreed = false;" in vb_start[lock_at:memset_at + 4000],
           "L16 VM start 会话初始化与 memset 同锁")
 
+    # L18
+    vaio_start = function_body(vaio, "vaio_start")
+    vaio_stop = function_body(vaio, "vaio_stop")
+    vaio_status = function_body(vaio, "vaio_status")
+    check(vaio_start is not None and
+          "std::lock_guard<std::recursive_mutex> lifeLock(g_vaioLifecycleMutex);" in vaio_start,
+          "L18 VAIO start 持生命周期锁")
+    check(vaio_stop is not None and
+          "std::lock_guard<std::recursive_mutex> lifeLock(g_vaioLifecycleMutex);" in vaio_stop,
+          "L18 VAIO stop 持生命周期锁")
+    check(vaio_status is not None and
+          "std::unique_lock<std::recursive_mutex> lifeLock(" in vaio_status and
+          "std::try_to_lock" in vaio_status,
+          "L18 VAIO status forensics 用 try_lock 降级")
+    check(vaio_status is not None and "g_vaioEngineOk.load(" in vaio_status and
+          "g_vaio.pEngine != nullptr" not in vaio_status,
+          "L18 VAIO status engineOk 走原子快照")
+    check("g_vaioEngineOk.store(false" in vaio and
+          "g_vaioEngineOk.store(true" in vaio,
+          "L18 VAIO engineOk 快照随引擎生灭更新")
+
+    asio_start = function_body(asio, "asio_start_ex")
+    asio_stop = function_body(asio, "asio_stop")
+    asio_status = function_body(asio, "asio_status")
+    check(asio_start is not None and
+          "std::lock_guard<std::mutex> hostLife(g_asioHostMutex);" in asio_start,
+          "L18 ASIO start 持 host 生命周期锁")
+    check(asio_stop is not None and
+          "std::lock_guard<std::mutex> hostLife(g_asioHostMutex);" in asio_stop,
+          "L18 ASIO stop 持 host 生命周期锁")
+    check(asio_status is not None and
+          "std::unique_lock<std::mutex> hostLock(g_asioHostMutex, std::try_to_lock);" in asio_status and
+          "hostLock.owns_lock()" in asio_status,
+          "L18 ASIO status host 指标用 try_lock 快照")
+    check(asio_status is not None and
+          "g_asioSnapMaxCbTicks.load" in asio_status and
+          "g_asioSnapSwitches.load" in asio_status and
+          "g_asioSnapPeakIn.load" in asio_status and
+          "g_asioSnapPeakOut.load" in asio_status and
+          "g_asioSnapResetPending.load" in asio_status and
+          "g_asioSnapLatenciesChanged.load" in asio_status,
+          "L18 ASIO status 锁忙时回落六项指标快照")
+
     # L19
     engine = strip_comments(read("engine/auradsp_engine.cpp"))
     activate = lambda_body(engine, "const auto activate_pending = [&]")

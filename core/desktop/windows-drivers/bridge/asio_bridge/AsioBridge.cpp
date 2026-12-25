@@ -29,6 +29,7 @@
 #include <cstring>
 #include <functional>
 #include <mutex>
+#include <atomic>
 
 // ---- ASIO 控制线程（r57 P0）----
 // 【定罪 2026-11-19】IASIO 是 Apartment 模型 COM 类且无 proxy/stub，
@@ -206,6 +207,16 @@ struct BridgeCtl {
 };
 
 BridgeCtl g_b;
+
+// L18：start/stop 持 host 生命周期锁；status 用 try_lock 读取 host 指标，
+// 拿不到锁时回落到最近一次快照，不阻塞状态查询也不与 stop/close 竞态。
+std::mutex g_asioHostMutex;
+std::atomic<uint64_t> g_asioSnapMaxCbTicks{0};
+std::atomic<uint64_t> g_asioSnapSwitches{0};
+std::atomic<float> g_asioSnapPeakIn{0.0f};
+std::atomic<float> g_asioSnapPeakOut{0.0f};
+std::atomic<bool> g_asioSnapResetPending{false};
+std::atomic<bool> g_asioSnapLatenciesChanged{false};
 
 // APP1-70：插件 load/unload 与 stop 互斥；stop 用 try_lock，锁被占即
 // quarantine 返回失败，不阻塞音频 isolate。
@@ -533,6 +544,8 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
                   const char* params_json, long buf_size, long out_pair,
                   long channels) {
     if (InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等成功
+    std::lock_guard<std::mutex> hostLife(g_asioHostMutex);
+    if (InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 并发 start 二次确认
     // WIN-03：上次 stop 排空超时已整会话 quarantine——旧 host/engine/scratch
     // 可能仍被卡住的 RT 持有，绝不复用。整会话重建：把旧句柄从桥状态里
     // 摘掉（故意不 close/destroy，交给仍存活的 RT 自然结束时由 OS 回收），
@@ -768,6 +781,7 @@ int asio_start(const char* driver_name, const char* engine_dll,
 }
 
 int asio_stop() {
+    std::lock_guard<std::mutex> hostLife(g_asioHostMutex);
     return asioctl::Run([]() -> int {
         if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等
         InterlockedExchange(&g_b.running, 0);
@@ -902,13 +916,42 @@ static DawTelemetryView ReadDawTelemetry() {
 
 int asio_status(char* out, int cap) {
     if (!out || cap <= 0) return -1;
+    uint64_t maxCbTicks = 0;
+    uint64_t sw = 0;
+    float peakIn = 0.0f;
+    float peakOut = 0.0f;
+    bool resetPending = false;
+    bool latenciesChanged = false;
+    {
+        std::unique_lock<std::mutex> hostLock(g_asioHostMutex, std::try_to_lock);
+        if (hostLock.owns_lock()) {
+            maxCbTicks = g_b.host.max_cb_ticks();
+            sw = g_b.host.switch_count();
+            peakIn = g_b.host.peak_in();
+            peakOut = g_b.host.peak_out();
+            resetPending = g_b.host.reset_pending();
+            latenciesChanged = g_b.host.latencies_changed();
+            g_asioSnapMaxCbTicks.store(maxCbTicks, std::memory_order_relaxed);
+            g_asioSnapSwitches.store(sw, std::memory_order_relaxed);
+            g_asioSnapPeakIn.store(peakIn, std::memory_order_relaxed);
+            g_asioSnapPeakOut.store(peakOut, std::memory_order_relaxed);
+            g_asioSnapResetPending.store(resetPending, std::memory_order_relaxed);
+            g_asioSnapLatenciesChanged.store(latenciesChanged, std::memory_order_relaxed);
+        } else {
+            maxCbTicks = g_asioSnapMaxCbTicks.load(std::memory_order_relaxed);
+            sw = g_asioSnapSwitches.load(std::memory_order_relaxed);
+            peakIn = g_asioSnapPeakIn.load(std::memory_order_relaxed);
+            peakOut = g_asioSnapPeakOut.load(std::memory_order_relaxed);
+            resetPending = g_asioSnapResetPending.load(std::memory_order_relaxed);
+            latenciesChanged = g_asioSnapLatenciesChanged.load(std::memory_order_relaxed);
+        }
+    }
     LARGE_INTEGER qpf, qnow;
     double cbUs = 0;
     if (QueryPerformanceFrequency(&qpf) && qpf.QuadPart > 0)
-        cbUs = (double)g_b.host.max_cb_ticks() * 1000000.0 / (double)qpf.QuadPart;
+        cbUs = (double)maxCbTicks * 1000000.0 / (double)qpf.QuadPart;
     QueryPerformanceCounter(&qnow);
     const uint64_t nowQ = (uint64_t)qnow.QuadPart;
-    const uint64_t sw = g_b.host.switch_count();
     // Phase 4 掉线检测（控制面）：两次 status 间的 switches 增量低于期望的
     // 80%（且期望增量足够大，排除短窗口抖动）记一次欠载。RT 侧只写 QPC，
     // 判定全部在这里——误差容忍最后一次 status 之后的半帧。
@@ -949,13 +992,13 @@ int asio_status(char* out, int cap) {
         (unsigned long long)sw, g_b.sr, g_b.nbs,
         drvEsc, g_b.outPair, g_b.ioCh,
         g_b.inCh, g_b.outCh, g_b.inLat, g_b.outLat,
-        (double)g_b.host.peak_in(), (double)g_b.host.peak_out(), cbUs,
+        (double)peakIn, (double)peakOut, cbUs,
         g_b.startRc, noteEsc,
         (long)InterlockedCompareExchange(&g_b.userBypass, 0, 0),
         (long)InterlockedCompareExchange(&g_b.tc.testKind, 0, 0),
         g_b.paramsApplied, g_b.paramsFailed,
-        g_b.host.reset_pending() ? 1 : 0,
-        g_b.host.latencies_changed() ? 1 : 0,
+        resetPending ? 1 : 0,
+        latenciesChanged ? 1 : 0,
         g_b.dropouts,
         g_b.gate.enabled && g_b.gate.gated ? 1 : 0, g_b.gate.IdleMs(),
         eng,

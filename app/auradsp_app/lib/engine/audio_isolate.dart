@@ -2164,47 +2164,66 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final id = request.id;
     final text = request.text;
     final superseded = result['superseded'] == true;
-    final rc = (result['rc'] as num?)?.toInt() ?? Status.eState;
+    final localRc = (result['rc'] as num?)?.toInt() ?? Status.eState;
     final msg = result['msg'] as String?;
     final tookMs = (result['tookMs'] as num?)?.toInt() ?? 0;
-    if (!superseded && rc == Status.ok) {
+    final bridgeId = result['bridgeId'] as String?;
+    final brc = result['brc'] as int?;
+    final bridgeError = result['bridgeError'] as String?;
+    // M8（owner 裁定 A）：桥模式独立应用；本地编译失败不阻断桥，
+    // 桥成功即按已应用更新镜像/状态，并显式回传两侧结果。
+    final resolved = resolveBridgeStringResult(
+      localRc: localRc,
+      bridgeId: bridgeId,
+      bridgeRc: brc,
+      bridgeError: bridgeError,
+    );
+    final effectiveOk = !superseded && resolved.ok;
+    final bridgeApplied = resolved.bridgeApplied;
+    if (effectiveOk) {
       paramStrMirror[id] = text;
       fireControl({'op': 'onParamStr', 'id': id, 'text': text});
     }
     if (!superseded) {
-      logSetParamStr.admit('$id (${text.length}B) rc=$rc took=${tookMs}ms');
+      logSetParamStr.admit(
+        '$id (${text.length}B) rc=$localRc bridge=$brc '
+        'effective=${effectiveOk ? Status.ok : localRc} took=${tookMs}ms',
+      );
     }
     send({
       'evt': 'paramResult',
       'id': id,
       'value': 'len=${text.length}',
-      'rc': rc,
-      'msg': msg,
+      'rc': superseded ? localRc : (effectiveOk ? Status.ok : localRc),
+      'msg': superseded ? msg : (effectiveOk ? null : msg),
+      'localRc': localRc,
+      'localMsg': localRc == Status.ok ? null : msg,
+      'bridgeId': bridgeId,
+      'brc': brc,
+      'bridgeError': bridgeError,
+      'bridgeApplied': bridgeApplied,
       'tookMs': tookMs,
       if (superseded) 'superseded': true,
     });
     if (superseded) return;
-    if (rc == Status.ok && id == ParamId.lpCode) {
+    if (effectiveOk && id == ParamId.lpCode) {
       final activeId = bridgeManager.activeId;
       final bridgeStatus = result['bridgeStatus'];
       final localStatus = result['localStatus'];
       final st =
           activeId != null &&
-              activeId == result['bridgeId'] &&
+              activeId == bridgeId &&
+              bridgeApplied &&
               bridgeStatus is int
           ? bridgeStatus
           : (localStatus is int ? localStatus : 0);
       send({'evt': 'liveprog', 'status': st});
     }
-    if (rc == Status.ok) {
+    if (effectiveOk) {
       final activeId = bridgeManager.activeId;
-      final bridgeId = result['bridgeId'] as String?;
-      final brc = result['brc'] as int?;
       final bridgeChanged = bridgeManager.generation != request.bridgeEpoch;
       final bridgeFailed =
-          result['bridgeError'] != null ||
-          (bridgeId != null &&
-              (brc == null || !bridgeSetParamStrOk(bridgeId, brc)));
+          bridgeId != null && bridgeId.isNotEmpty && !bridgeApplied;
       if (activeId != null &&
           (bridgeChanged || bridgeFailed || activeId != bridgeId)) {
         syncLiveprogBridgeString(id, text, activeId);
@@ -3250,35 +3269,52 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'bridgeId': bridgeId,
       'bridgeEpoch': bridgeEpoch,
     });
-    final rc = (result['rc'] as num?)?.toInt() ?? Status.eState;
+    final localRc = (result['rc'] as num?)?.toInt() ?? Status.eState;
     final tookMs = (result['tookMs'] as num?)?.toInt() ?? 0;
     final err = result['msg'] as String?;
-    if (rc == Status.ok) {
+    final brc = result['brc'] as int?;
+    final bridgeError = result['bridgeError'] as String?;
+    // M8（owner 裁定 A）：桥模式独立应用；本地失败不阻断桥，桥成功即
+    // 视为已应用（更新镜像/状态），同时显式回传本地与桥两侧结果。
+    final resolved = resolveBridgeStringResult(
+      localRc: localRc,
+      bridgeId: bridgeId,
+      bridgeRc: brc,
+      bridgeError: bridgeError,
+    );
+    final effectiveOk = resolved.ok;
+    final bridgeApplied = resolved.bridgeApplied;
+    if (effectiveOk) {
       paramStrMirror[id] = text;
-      final brc = result['brc'] as int?;
-      final bridgeError = result['bridgeError'] as String?;
       final activeId = bridgeManager.activeId;
       final bridgeChanged =
           bridgeManager.generation != bridgeEpoch || activeId != bridgeId;
       final bridgeFailed =
-          bridgeError != null ||
-          (bridgeId != null &&
-              (brc == null || !bridgeSetParamStrOk(bridgeId, brc)));
+          bridgeId != null && bridgeId.isNotEmpty && !bridgeApplied;
       if (activeId != null &&
           (bridgeChanged || bridgeFailed || activeId != bridgeId)) {
         unawaited(resyncBridgeParamStr(id, text));
       }
     }
-    logSetParamStr.admit('$id (${text.length}B) rc=$rc took=${tookMs}ms');
+    logSetParamStr.admit(
+      '$id (${text.length}B) rc=$localRc bridge=$brc '
+      'effective=${effectiveOk ? Status.ok : localRc} took=${tookMs}ms',
+    );
     send({
       'evt': 'paramResult',
       'id': id,
       'value': 'len=${text.length}',
-      'rc': rc,
-      'msg': err,
+      'rc': effectiveOk ? Status.ok : localRc,
+      'msg': effectiveOk ? null : err,
+      'localRc': localRc,
+      'localMsg': localRc == Status.ok ? null : err,
+      'bridgeId': bridgeId,
+      'brc': brc,
+      'bridgeError': bridgeError,
+      'bridgeApplied': bridgeApplied,
       'tookMs': tookMs,
     });
-    if (rc == Status.ok && id == 'arbmag.string') {
+    if (effectiveOk && id == 'arbmag.string') {
       final nodes = result['arbmagNodes'] as int? ?? 0;
       final ready = result['arbmagReady'] as int? ?? 0;
       send({'evt': 'arbmag', 'nodes': nodes, 'ready': ready});

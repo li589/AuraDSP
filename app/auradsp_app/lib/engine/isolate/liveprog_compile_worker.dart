@@ -320,7 +320,10 @@ void _liveprogCompileWorkerMain(List<Object?> args) {
           try {
             final bridge = loadBridge(bridgeId);
             brc = bridge.setParamStr(id, text);
-            if (rc == Status.ok && id == 'liveprog.code') {
+            // M8（owner 裁定 A）：桥模式独立应用；桥成功即回读桥状态，
+            // 不因本地编译失败丢掉桥侧 liveprog.status。
+            if (id == 'liveprog.code' &&
+                bridgeSetParamStrOk(bridgeId, brc)) {
               bridgeStatus = bridge.getIntParam('liveprog.status');
             }
           } catch (e) {
