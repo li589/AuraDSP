@@ -23,7 +23,7 @@
 | APP1-17 | 确认 | 中 | 否 | M | 现有可钉 | pluginManager commandSender 直发 _toIso?.send（state.dart:1923-1927），绕过 send() 的就绪前暂存（state_core.dart:50-76，且该暂存也只收参数类）；load/unload 已乐观置 slotBusy（plugin_manager_slots.dart:40-50）且无超时，重启/连接窗口命令丢失即槽位永久 busy。 |
 | APP1-18 | 确认 | 中 | 否 | S | 现有可钉 | dispose 无条件 unloadLinuxVirtualSinkOnExit()（state.dart:2268），下游仅 Linux 平台守卫、无 _testing 守卫（linux_virtual_sink_cleanup.dart:13-16 按名卸模块），flutter test 与真 App 并行会卸掉真 App 的 auradsp_virtual。 |
 | APP1-19 | 确认 | 低 | 否 | S | 现有可钉 | _measuredLatencyMs 仅写入/探测失败移除（state_events.dart:1946-1948），componentLatency 实测优先恒返回缓存（state.dart:2147-2155），参数/IR/采样率变化无任何失效点（全仓 grep 无 remove 其他调用），仅延迟显示与全链合计陈旧，故降低。 |
-| APP1-20 | 存疑 | 中 | 否 | S | 现有可钉 | 代码属实：整数步进/enum 滑块每 tick _sendLiveprogCodeNow 绕过 35ms 节流（state.dart:1479-1483,1488-1512）；缺单次 EEL 编译耗时与泵 underrun 的定量证据，无法判定实际停泵程度，故存疑。 |
+| APP1-20 | 存疑 | 中 | 否 | S | 现有可钉 | 代码属实：整数步进/enum 滑块每 tick _sendLiveprogCodeNow 绕过 35ms 节流（state.dart:1479-1483,1488-1512）；缺单次 EEL 编译耗时与泵 underrun 的定量证据，无法判定实际停泵程度，故存疑。 **【后续：2026-12-13 转正确认并修法一；2026-12-25 修法二已完工（`2448ed1c`）】** |
 | APP1-21 | 确认 | 低 | 否 | S | 现有可钉 | 错误路由 `id == lpCode \|\| id.startsWith('liveprog.')`（state_events.dart:1026-1031）：liveprogmc.code 不命中、落通用抑制不落 lpMcError，liveprog.paramN 被拒反记立体声 lpError；仅提示错位/缺失，故降低。 |
 | APP1-22 | 确认 | 中 | 否 | S | 现有可钉 | vaiostatus 自动档每帧把桥宽写回 channelsCount（state_events.dart:1559-1564），与 _sendChCap 注释定案「手动镜像保持用户上次手动值、切回手动按它恢复」（state_audio_modes.dart:399-400）直接冲突，语义已有定案、非存疑；切回手动恢复的是桥宽。 |
 | APP1-23 | 确认 | 高 | 否 | M | 现有可钉 | WASAPI↔VAIO 输出轴同合成 vaio 模式走 applyPipelineChain（state_audio_pipeline.dart:658-674），捕获链分支仅 !captureActive 才下发载荷（562-567），运行中切换不重发 _captureCommand 的 outputEndpoint/mirrorEndpoint（360-421），渲染仍去旧端点、镜像不建/不拆。 |
