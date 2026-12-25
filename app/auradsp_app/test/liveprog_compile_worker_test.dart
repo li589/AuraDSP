@@ -124,4 +124,61 @@ void main() {
       lib.destroy(handle);
     }
   });
+
+  test('worker close 打断启动等待并返回结构化关闭回执', () async {
+    if (enginePath == null) {
+      markTestSkipped('engine dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    final worker = LiveprogCompileWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+    );
+    try {
+      final pending = worker.compile(const LiveprogCompileRequest(
+        id: 'liveprog.code',
+        text: '@init\ng = 1;\n@sample\nspl0 *= 0.5;\nspl1 *= 0.5;\n',
+      ));
+      final sw = Stopwatch()..start();
+      await worker.close();
+      final r = await pending.timeout(const Duration(seconds: 2));
+      expect(r['rc'], Status.eState);
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+    } finally {
+      lib.destroy(handle);
+    }
+  });
+
+  test('worker send 失败返回结构化错误并重置状态', () async {
+    if (enginePath == null) {
+      markTestSkipped('engine dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    final worker = LiveprogCompileWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+    );
+    try {
+      worker.debugFailSendForTest = true;
+      final failed = await worker.compile(const LiveprogCompileRequest(
+        id: 'liveprog.code',
+        text: '@init\ng = 1;\n@sample\nspl0 *= 0.5;\nspl1 *= 0.5;\n',
+      ));
+      expect(failed['rc'], Status.eState);
+      expect(failed['msg'], contains('send failed'));
+      worker.debugFailSendForTest = false;
+      final ok = await worker.compile(const LiveprogCompileRequest(
+        id: 'liveprog.code',
+        text: '@init\ng = 1;\n@sample\nspl0 *= 0.5;\nspl1 *= 0.5;\n',
+      ));
+      expect(ok['rc'], Status.ok);
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
 }

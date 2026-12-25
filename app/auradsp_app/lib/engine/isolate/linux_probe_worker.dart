@@ -25,6 +25,12 @@ class LinuxProbeWorker {
   Future<Map<String, dynamic>> Function(Map<String, dynamic> payload)?
       debugRequest;
 
+  /// 测试 seam：为 true 时不向 worker 发送请求，用于验证超时放弃/重启。
+  bool debugDropRequestsForTest = false;
+
+  /// 测试 seam：替代真实 isolate 启动；参数为父侧回执端口，返回 worker 侧接收端口。
+  Future<SendPort> Function(SendPort replyPort)? debugStart;
+
   Isolate? _isolate;
   SendPort? _toWorker;
   ReceivePort? _fromWorker;
@@ -67,7 +73,12 @@ class LinuxProbeWorker {
     }
     final override = debugRequest;
     if (override != null) return override(payload);
-    await _ensureStarted();
+    try {
+      await _ensureStarted();
+    } catch (e) {
+      if (_closed) return {'ok': false, 'error': 'worker closed'};
+      return {'ok': false, 'error': 'linux probe worker start failed: $e'};
+    }
     if (_closed) {
       return {'ok': false, 'error': 'worker closed'};
     }
@@ -75,18 +86,22 @@ class LinuxProbeWorker {
     final completer = Completer<Map<String, dynamic>>();
     _pending[reqId] = completer;
     try {
-      _toWorker!.send({...payload, 'reqId': reqId});
+      if (!debugDropRequestsForTest) {
+        _toWorker!.send({...payload, 'reqId': reqId});
+      }
     } catch (e) {
       _pending.remove(reqId);
-      _failAll(e);
+      _abandonWorker();
       return {'ok': false, 'error': '$e'};
     }
     try {
       return await completer.future.timeout(probeTimeout);
     } on TimeoutException {
       _pending.remove(reqId);
+      _abandonWorker();
       return {'ok': false, 'error': 'probe timeout'};
     } catch (e) {
+      _pending.remove(reqId);
       return {'ok': false, 'error': '$e'};
     }
   }
@@ -102,7 +117,37 @@ class LinuxProbeWorker {
     });
   }
 
+  void _abandonWorker() {
+    _failAll(StateError('linux probe worker abandoned'));
+  }
+
   Future<void> _start() async {
+    final debug = debugStart;
+    if (debug != null) {
+      final fromWorker = ReceivePort();
+      _fromWorker = fromWorker;
+      fromWorker.listen((msg) {
+        if (msg is Map && msg['reqId'] is int) {
+          final completer = _pending.remove(msg['reqId'] as int);
+          if (completer != null && !completer.isCompleted) {
+            completer.complete(Map<String, dynamic>.from(msg));
+          }
+        }
+      });
+      try {
+        final toWorker = await debug(fromWorker.sendPort);
+        if (_closed) {
+          fromWorker.close();
+          throw StateError('linux probe worker closed during start');
+        }
+        _toWorker = toWorker;
+        _ready = true;
+      } catch (e) {
+        _failAll(e);
+        rethrow;
+      }
+      return;
+    }
     final fromWorker = ReceivePort();
     final errorPort = ReceivePort();
     final exitPort = ReceivePort();
@@ -111,6 +156,8 @@ class LinuxProbeWorker {
     _exitPort = exitPort;
     final ready = Completer<void>();
     _readyCompleter = ready;
+    final readyFuture = ready.future.timeout(startTimeout);
+    readyFuture.ignore();
 
     fromWorker.listen((msg) {
       if (msg is Map && msg['ready'] != null) {
@@ -153,7 +200,7 @@ class LinuxProbeWorker {
         throw StateError('linux probe worker closed during start');
       }
       _isolate = isolate;
-      await ready.future.timeout(startTimeout);
+      await readyFuture;
     } catch (e) {
       _failAll(e);
       rethrow;

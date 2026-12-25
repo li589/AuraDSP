@@ -5809,7 +5809,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // 主 isolate 在 AppModel.dispose 里同名清理兜底。
       if (PlatformProfile.isLinux) {
         try {
-          linuxModes.dispose();
+          await linuxModes.dispose();
         } catch (e, st) {
           swallow(e, st);
         }

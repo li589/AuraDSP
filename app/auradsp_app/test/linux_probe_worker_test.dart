@@ -1,4 +1,6 @@
 // linux_probe_worker_test.dart — Phase 2a：Linux 周期状态探针离线程。
+import 'dart:isolate';
+
 import 'package:auradsp_app/engine/isolate/linux_probe_worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -152,5 +154,48 @@ void main() {
         extractBodyAfter(linux, 'Future<void> _rebuildVirtualAsync()');
     expect(rebuild, contains('_applyModeInnerAsync('));
     expect(rebuild, contains('_serializeMode('));
+  });
+
+  test('LinuxProbeWorker 启动失败返回结构化错误', () async {
+    final worker = LinuxProbeWorker();
+    worker.debugStart = (_) async => throw StateError('spawn failed');
+    final r = await worker.probe();
+    expect(r['ok'], isFalse);
+    expect(r['error'], contains('start failed'));
+    expect(r['error'], contains('spawn failed'));
+    await worker.close();
+  });
+
+  test('LinuxProbeWorker 超时放弃 worker 并在下次请求重启', () async {
+    final worker = LinuxProbeWorker(
+      probeTimeout: const Duration(milliseconds: 50),
+    );
+    final workerPort = ReceivePort();
+    SendPort? replyPort;
+    var starts = 0;
+    worker.debugStart = (reply) async {
+      starts++;
+      replyPort = reply;
+      return workerPort.sendPort;
+    };
+    worker.debugDropRequestsForTest = true;
+    final timedOut = await worker.probe();
+    expect(timedOut['ok'], isFalse);
+    expect(timedOut['error'], 'probe timeout');
+    expect(starts, 1);
+
+    worker.debugDropRequestsForTest = false;
+    workerPort.listen((raw) {
+      if (raw is! Map) return;
+      final m = Map<String, dynamic>.from(raw);
+      final reqId = m['reqId'];
+      if (reqId is! int) return;
+      replyPort?.send({'reqId': reqId, 'ok': true, 'snapshot': {}});
+    });
+    final restarted = await worker.probe();
+    expect(restarted['ok'], isTrue);
+    expect(starts, 2);
+    await worker.close();
+    workerPort.close();
   });
 }
