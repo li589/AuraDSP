@@ -28,13 +28,13 @@
 // 基线文件不在时整组显式 skip 并打印生成办法——不让门禁在基线缺位的
 // 机器上假红，也不让「没有基线」这件事悄无声息。
 //
-// 在哪台机器上算数：基线以**开发机 + Flutter 3.50.3** 为准（A5 升级后；
-// 2026-12-17 按 8987dd44 之后的 UI 改动重新再生过一次；2026-12-25 A4/M-13
-// 按 F-12 改名再生 effects.png）。CI 的 J6/J6b 已设 AURA_GOLDEN_ENFORCE=1
-// 强制比对（2026-12-25）；未设该变量的 CI 仍跳过，避免未证实的比对打红。
-// owner 2026-12-25 裁定 A：先在 Linux/Windows runner 实测再定；本机 enforce
-// 6/6 PASS，跨 runner 像素一致性待实测后决定是否按平台维护基线。
-// 若首次 CI 全绿，后续可删掉 main 里的 ci 判定把默认翻过来。
+// 在哪台机器上算数：基线按平台分目录维护（windows/linux），以对应平台 +
+// Flutter 3.50.3 为准（A5 升级后；2026-12-17 按 8987dd44 之后的 UI 改动
+// 重新再生过一次；2026-12-25 A4/M-13 按 F-12 改名再生 effects.png）。
+// 2026-12-25 CI 实测：Windows runner 与开发机基线 6/6 PASS；Linux runner
+// 五页均有 0.8%–2.2% 像素差异（字体光栅化/文本布局），故 owner 裁定 A
+// 实测后改为按平台维护基线（B）。CI 的 J6/J6b 均设 AURA_GOLDEN_ENFORCE=1
+// 强制比对；未设该变量的 CI 仍跳过。
 //
 // 镜内已知的方块字（都不影响判红——方块宽度仍随字数变，文字改动照样
 // 判红）：页眉分类下拉的选中项——`labelOf` 不带字体族，而 DropdownButton
@@ -60,12 +60,22 @@ import '_source_guard.dart';
 
 const Size _size = Size(1200, 900);
 
+/// 按平台分目录维护基线：不同平台的字体光栅化/文本布局存在像素差异
+/// （2026-12-25 CI 实测：Windows runner 与开发机基线一致，Linux runner
+/// 五页均有 0.8%–2.2% 差异）。目录名取 `Platform.operatingSystem`。
+String _goldenPlatformDir() {
+  if (Platform.isWindows) return 'windows';
+  if (Platform.isLinux) return 'linux';
+  if (Platform.isMacOS) return 'macos';
+  return 'other';
+}
+
 /// matchesGoldenFile 的路径相对**测试文件所在目录**（test/）。
-const String _goldenDir = 'goldens/desktop_1200x900';
+final String _goldenDir = 'goldens/desktop_1200x900/${_goldenPlatformDir()}';
 
 /// 同一目录的包内相对路径（做存在性检查用；此前漏了 test/ 前缀，导致
 /// 基线明明在却判「缺 5/5 张」）。
-const String _fsDir = 'test/$_goldenDir';
+final String _fsDir = 'test/$_goldenDir';
 
 /// 入镜的五页（可视化页排除，见文件头）。
 const List<AppPage> _pages = [
@@ -82,10 +92,10 @@ String _goldenAbs(AppPage page) => packageRoot().path +
     (_goldenPath(page).replaceFirst('$_goldenDir/', '$_fsDir/')
         .replaceAll('/', Platform.pathSeparator));
 
-const String _howTo =
+final String _howTo =
     '生成基线：cd app/auradsp_app && flutter test --update-goldens '
     'test/desktop_golden_baseline_test.dart，逐张目检 '
-    '$_fsDir/*.png 后再提交 PNG。';
+    '$_fsDir/*.png 后再提交 PNG（须在目标平台生成）。';
 
 /// App 自带字体 + Material 图标（测试环境默认都不加载）。
 Future<void> _loadFonts() async {
@@ -188,13 +198,15 @@ void main() {
     for (final p in _pages)
       if (!File(_goldenAbs(p)).existsSync()) p,
   ];
-  final skipReason = onCi
-      ? 'CI 默认不比对桌面像素基线（基线以开发机为准；'
-          '试强制比对请设 AURA_GOLDEN_ENFORCE=1）'
-      : (updateMode || missing.isEmpty)
-          ? null
-          : '桌面像素基线缺 ${missing.length}/${_pages.length} 张'
-              '（${missing.map((p) => p.name).join(', ')}）。$_howTo';
+  final skipReason = updateMode
+      ? null
+      : onCi
+          ? 'CI 默认不比对桌面像素基线（基线按平台维护；'
+              '试强制比对请设 AURA_GOLDEN_ENFORCE=1）'
+          : (missing.isEmpty || enforce)
+              ? null
+              : '桌面像素基线缺 ${missing.length}/${_pages.length} 张'
+                  '（${missing.map((p) => p.name).join(', ')}）。$_howTo';
 
   group('桌面像素基线 1200x900（P4-b）', () {
     setUpAll(_loadFonts);
