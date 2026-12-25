@@ -15,6 +15,8 @@ import '../apo_transit.dart';
 import '../auradsp_ffi.dart';
 import '../audio_isolate_apo.dart';
 import '../audio_isolate_asio.dart';
+import '../audio_out/audio_in_wasapi.dart';
+import '../audio_out/audio_out_wasapi.dart';
 import '../audio_vbridge.dart';
 import '../bridge_manager.dart';
 import '../debug_log.dart';
@@ -1024,6 +1026,33 @@ void _audioControlWorkerMain(List<Object?> args) {
           'reqId': reqId,
           'rc': Status.ok,
           'componentLatencyMs': readEngineComponentLatencies(lib, handle),
+        });
+      } else if (op == 'wasapiCreateOut') {
+        final endpointId = (m['endpointId'] as String?) ?? '';
+        final requestedSampleRate =
+            (m['requestedSampleRate'] as num?)?.toInt();
+        final out = WasapiOut()..endpointId = endpointId;
+        out.init(requestedSampleRate: requestedSampleRate);
+        reply.send({
+          'reqId': reqId,
+          'rc': Status.ok,
+          'raw': out.detachRaw(),
+        });
+      } else if (op == 'wasapiCreateCapture') {
+        final endpointId = (m['endpointId'] as String?) ?? '';
+        final loopback = m['loopback'] == true;
+        final requestedSampleRate =
+            (m['requestedSampleRate'] as num?)?.toInt();
+        final cap = WasapiCapture();
+        cap.init(
+          endpointId: endpointId,
+          loopback: loopback,
+          requestedSampleRate: requestedSampleRate,
+        );
+        reply.send({
+          'reqId': reqId,
+          'rc': Status.ok,
+          'raw': cap.detachRaw(),
         });
       } else {
         reply.send({

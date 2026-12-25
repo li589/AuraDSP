@@ -500,6 +500,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
   }
 
+  windowsCapture.request = controlRequest;
+
   void fireControl(Map<String, dynamic> payload) {
     unawaited(
       controlRequest(payload).then((r) {
@@ -1195,8 +1197,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
   }
 
-  void startVbBridge() {
-    windowsCapture.detach(restoreSaved: false);
+  Future<void> startVbBridge() async {
+    await windowsCapture.detach(restoreSaved: false);
     if (bridgeManager.isActive('vm')) {
       // 记账在跑但原生桥已自报死亡（泵自退）：先走正式 stop 全
       // 拆解再落入下方真启动，不再静默吞掉启动请求（2026-11-15
@@ -1361,13 +1363,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// driver/bufSize/outPair/channels 由主 isolate 随命令带参（config 真相源在主侧）。
   /// driver 为空则取清单第一个（零配置可用；清单也空则报 no-drivers）。
   /// [channels] ∈ {2,4,6,8} 为 io 声道数（B2c）；桥按驱动能力自动降级。
-  void startAsioBridge({
+  Future<void> startAsioBridge({
     required String driver,
     required int bufSize,
     required int outPair,
     int channels = 2,
-  }) {
-    windowsCapture.detach(restoreSaved: false);
+  }) async {
+    await windowsCapture.detach(restoreSaved: false);
     if (bridgeManager.isActive('asio')) {
       // 同 startVbBridge：记账在跑但桥已死时先回收再真启动。
       final st = ab?.status();
@@ -1569,13 +1571,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     });
   }
 
-  void startVaioBridge({
+  Future<void> startVaioBridge({
     String outputEndpointSubstr = '',
     bool monitorMirror = true,
     bool outputVaio = false,
     bool automaticRetry = false,
-  }) {
-    windowsCapture.detach(restoreSaved: false);
+  }) async {
+    await windowsCapture.detach(restoreSaved: false);
     if (bridgeManager.isActive('vaio')) {
       // 同 startVbBridge：记账在跑但桥已死时先回收再真启动。
       final st = vaio?.status();
@@ -1733,7 +1735,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 前的在用会话值（stop 会清掉 in-use 字段，先快照）。自动重
   /// 启由 BridgeDeathGate 限速：超限只拆不启并回明确状态，防
   /// 端点真死时无限打转。
-  void recycleDeadBridge(String backend, Map<String, dynamic> st) {
+  Future<void> recycleDeadBridge(String backend, Map<String, dynamic> st) async {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     dbgLog('$backend: unplanned death (note=${st['note']}) - recycling');
     final mayRestart = bridgeDeathGate.recordDeath(backend, nowMs);
@@ -1746,7 +1748,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       final ov = vaioOutputVaioInUse;
       stopVaioBridge();
       if (mayRestart) {
-        startVaioBridge(
+        await startVaioBridge(
           outputEndpointSubstr: ep,
           monitorMirror: mir,
           outputVaio: ov,
@@ -1754,7 +1756,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       }
     } else if (backend == 'vm') {
       stopVbBridge();
-      if (mayRestart) startVbBridge();
+      if (mayRestart) await startVbBridge();
     } else if (backend == 'asio') {
       final drv = asioDriverInUse;
       final bs = asioBufSize;
@@ -1764,7 +1766,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       final chSnapshot = asioCh;
       stopAsioBridge();
       if (mayRestart) {
-        startAsioBridge(
+        await startAsioBridge(
           driver: drv,
           bufSize: bs,
           outPair: op,
@@ -3128,7 +3130,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       'asiomode: fileCh=$ch != ioCh=$asioCh → restart bridge',
                     );
                     stopAsioBridge();
-                    startAsioBridge(
+                    await startAsioBridge(
                       driver: drv,
                       bufSize: bs,
                       outPair: op,
@@ -3251,8 +3253,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // 捕获链在跑时点测试源 = 用户显式接管本地链：先拆
           // 捕获链（状态经 capturestatus 回 state 对账），再
           // 按 kind 装新源/停源。
-          if (windowsCapture.active) {
-            windowsCapture.detach(restoreSaved: false);
+          if (windowsCapture.activeOrPending) {
+            await windowsCapture.detach(restoreSaved: false);
           }
           // Linux 同口径（2026-12-09，测试源走当下选择）：采集
           // 在挂时先让位给用户源，停止后按当前模式自动恢复。
@@ -3487,7 +3489,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // WASAPI 输出）。开链前先停任一在跑的桥（互斥）。
           if (m['on'] as bool) {
             stopOtherBridges('');
-            windowsCapture.attach(
+            await windowsCapture.attach(
               captureEndpoint: (m['captureEndpoint'] as String?) ?? '',
               loopback: (m['loopback'] as bool?) ?? true,
               outputEndpoint: (m['outputEndpoint'] as String?) ?? '',
@@ -3500,13 +3502,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // ENG-03 流边界：捕获链组建 = 新流（见 source 处注释）。
             if (handle != null) lib?.streamBoundary?.call(handle);
           } else {
-            windowsCapture.detach(restoreSaved: true);
+            await windowsCapture.detach(restoreSaved: true);
           }
           break;
         case 'capturerestart':
           // 端点参数变更：链在跑才热重建。
-          if (windowsCapture.active) {
-            windowsCapture.attach(
+          if (windowsCapture.activeOrPending) {
+            await windowsCapture.attach(
               captureEndpoint: (m['captureEndpoint'] as String?) ?? '',
               loopback: (m['loopback'] as bool?) ?? true,
               outputEndpoint: (m['outputEndpoint'] as String?) ?? '',
@@ -3522,7 +3524,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (m['on'] as bool) {
             bridgeDeathGate.reset('vm'); // 显式指令：死亡限速重新布防
             stopOtherBridges('vm');
-            startVbBridge();
+            await startVbBridge();
           } else {
             stopVbBridge();
           }
@@ -3556,7 +3558,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 asioControlMode = false;
                 fireControl({'op': 'asioDeactivate'});
               }
-              startAsioBridge(
+              await startAsioBridge(
                 driver: (m['driver'] as String?) ?? '',
                 bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
                 outPair: (m['outPair'] as num?)?.toInt() ?? 0,
@@ -3587,7 +3589,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           bridgeDeathGate.reset('asio');
           if (!bridgeManager.isActive('asio')) break;
           stopAsioBridge();
-          startAsioBridge(
+          await startAsioBridge(
             driver: (m['driver'] as String?) ?? '',
             bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
             outPair: (m['outPair'] as num?)?.toInt() ?? 0,
@@ -3617,7 +3619,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (m['on'] as bool) {
             bridgeDeathGate.reset('vaio');
             stopOtherBridges('vaio');
-            startVaioBridge(
+            await startVaioBridge(
               outputEndpointSubstr: (m['outputEndpoint'] as String?) ?? '',
               monitorMirror: (m['monitorMirror'] as bool?) ?? false,
               outputVaio: (m['outputVaio'] as bool?) ?? false,
@@ -3630,7 +3632,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           bridgeDeathGate.reset('vaio');
           if (!bridgeManager.isActive('vaio')) break;
           stopVaioBridge();
-          startVaioBridge(
+          await startVaioBridge(
             outputEndpointSubstr: (m['outputEndpoint'] as String?) ?? '',
             monitorMirror: (m['monitorMirror'] as bool?) ?? false,
             outputVaio: (m['outputVaio'] as bool?) ?? false,
@@ -4795,11 +4797,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         // 第二道防线（2026-12-02 真机定罪）：捕获链或其它桥在跑
         // 说明用户已经不在 VAIO 模式（登记未及清的残余路径）——
         // 取消重试，绝不触发 startVaioBridge 拆掉现管线。
-        if (windowsCapture.active || bridgeManager.active != null) {
+        if (windowsCapture.activeOrPending || bridgeManager.active != null) {
           dbgLog('vaiomode: retry cancelled - another pipeline is active');
         } else {
           dbgLog('vaiomode: retrying start (self-heal after failure)');
-          startVaioBridge(
+          await startVaioBridge(
             outputEndpointSubstr: vaioRetryEndpoint,
             monitorMirror: vaioRetryMirror,
             outputVaio: vaioRetryOutputVaio,
@@ -4984,7 +4986,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // 账在跑而桥自报已停（泵自判死亡）→ 回收重启；计划
               // 内停止同步清账、轮询看不到此态，命中必为非计划。
               if (st['running'] == false) {
-                recycleDeadBridge(backend, st);
+                await recycleDeadBridge(backend, st);
               }
             }
           }
@@ -5342,7 +5344,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (nowMs - outInvalidSince < kOutReinitWindowMs) {
             if (nowMs >= outReinitNextAt) {
               outReinitAttempts++;
-              if (windowsCapture.reinitOutput()) {
+              if (await windowsCapture.reinitOutput()) {
                 dbgLog(
                   'wasapi: out reinit ok '
                   '(attempt $outReinitAttempts)',

@@ -260,8 +260,9 @@ class WasapiCaptureSourceImpl implements WindowsCaptureSource, RawMultichannelSo
 
 /// Windows 捕获链管理（isolate 侧）。只经构造注入的回调触碰
 /// isolate 的局部状态（source 槽、audioOut 槽、事件口、引擎
-/// 率），自身持有捕获设备对象。所有方法同步调用（COM 会话），
-/// 只在命令处理里调用。
+/// 率），自身持有捕获设备对象。Phase 2c：COM 创建经控制面
+/// worker 异步完成，音频 isolate 只做轻量 wrapper 绑定与泵内
+/// 调用；attach/detach/reinit 串行排队，不阻塞泵事件循环。
 class WindowsCaptureController {
   WindowsCaptureController({
     required this._getSource,
@@ -279,6 +280,10 @@ class WindowsCaptureController {
   final void Function(Map<String, dynamic>) _send;
   final double Function() _engineRate;
 
+  /// Phase 2c：COM 创建请求通道（控制面 worker）。null = 直接同步创建
+  /// （仅测试/无 worker 场景）；生产由 audio_isolate 注入 controlRequest。
+  Future<Map<String, dynamic>> Function(Map<String, dynamic>)? request;
+
   WasapiCaptureSourceImpl? _capture;
   Source? _savedSource;
 
@@ -294,20 +299,97 @@ class WindowsCaptureController {
   /// 按监听开关与选择器裁决），reinitOutput 重建时沿用。
   String? _mirrorEndpoint;
 
+  /// 串行化 attach/detach/reinit：COM 创建在 worker 异步完成，
+  /// 期间新命令到达时按到达顺序排队，避免旧结果覆盖新状态。
+  Future<void> _opChain = Future<void>.value();
+
+  Future<T> _serialize<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _opChain = _opChain.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+
+  int _pendingAttach = 0;
+
   bool get active => _capture != null;
+
+  /// attach 已入队但尚未完成（COM 创建在 worker 异步进行）时也视为
+  /// 捕获链在场：capturerestart/测试源接管/VAIO 自愈重试据此排队或让位。
+  bool get activeOrPending => _capture != null || _pendingAttach > 0;
 
   void _sendStatus(bool activeNow, String note) {
     _send({'evt': 'capturestatus', 'active': activeNow, 'note': note});
   }
 
+  Future<WasapiOut> _createOut({
+    required String endpointId,
+    int? requestedSampleRate,
+  }) async {
+    final req = request;
+    if (req == null) {
+      final out = WasapiOut()..endpointId = endpointId;
+      out.init(requestedSampleRate: requestedSampleRate);
+      return out;
+    }
+    final r = await req({
+      'op': 'wasapiCreateOut',
+      'endpointId': endpointId,
+      'requestedSampleRate': requestedSampleRate,
+    });
+    final rc = (r['rc'] as num?)?.toInt();
+    if (rc != Status.ok) {
+      throw StateError('wasapiCreateOut failed: ${r['msg'] ?? 'rc=$rc'}');
+    }
+    final raw = r['raw'];
+    if (raw is! Map) throw StateError('wasapiCreateOut: missing raw');
+    return WasapiOut.fromRaw(Map<String, dynamic>.from(raw));
+  }
+
+  Future<WasapiCapture> _createCapture({
+    required String endpointId,
+    required bool loopback,
+    int? requestedSampleRate,
+  }) async {
+    final req = request;
+    if (req == null) {
+      final cap = WasapiCapture();
+      cap.init(
+        endpointId: endpointId,
+        loopback: loopback,
+        requestedSampleRate: requestedSampleRate,
+      );
+      return cap;
+    }
+    final r = await req({
+      'op': 'wasapiCreateCapture',
+      'endpointId': endpointId,
+      'loopback': loopback,
+      'requestedSampleRate': requestedSampleRate,
+    });
+    final rc = (r['rc'] as num?)?.toInt();
+    if (rc != Status.ok) {
+      throw StateError('wasapiCreateCapture failed: ${r['msg'] ?? 'rc=$rc'}');
+    }
+    final raw = r['raw'];
+    if (raw is! Map) throw StateError('wasapiCreateCapture: missing raw');
+    return WasapiCapture.fromRaw(Map<String, dynamic>.from(raw));
+  }
+
   /// 拆捕获链：存档源按 [restoreSaved] 恢复（显式关链时
   /// 恢复用户先前的测试源；被桥接管/被新源覆盖时不恢复），
   /// 并把组建时重建过的输出端点还回去（_restoreOutputIfRebuilt）。
-  void detach({required bool restoreSaved}) {
-    _mirrorEndpoint = null;
-    _detachCaptureOnly(restoreSaved: restoreSaved);
-    _restoreOutputIfRebuilt();
-  }
+  Future<void> detach({required bool restoreSaved}) =>
+      _serialize(() async {
+        _mirrorEndpoint = null;
+        _detachCaptureOnly(restoreSaved: restoreSaved);
+        await _restoreOutputIfRebuilt();
+      });
 
   void _detachCaptureOnly({required bool restoreSaved}) {
     final cap = _capture;
@@ -326,12 +408,12 @@ class WindowsCaptureController {
   /// _rebuildOutput）。桥接管路径下（start* 首行 detach）
   /// 恢复同样正确：交接会停掉该实例，桥停后 resumeWasapi
   /// 回升的正是用户原默认端点。
-  void _restoreOutputIfRebuilt() {
+  Future<void> _restoreOutputIfRebuilt() async {
     if (!_outputWasRebuilt) return;
     _outputWasRebuilt = false;
     final back = _preAttachOutputId;
     _preAttachOutputId = null;
-    _rebuildOutput(back ?? '', _engineRate());
+    await _rebuildOutput(back ?? '', _engineRate());
     dbgLog('capturemode: output restored to '
         '${back == null || back.isEmpty ? "(default)" : back}');
   }
@@ -342,155 +424,197 @@ class WindowsCaptureController {
   /// 组建前锚点 → 默认端点）。恢复判据 = 新实例已 started（落到
   /// 回滚端点也算恢复：原端点多半已消失）。捕获链在场时同样适
   /// 用：换入经 _setAudioOut 缝，捕获源不受影响。
-  bool reinitOutput() {
-    final cur = _getAudioOut();
-    final primary = cur is MirrorAudioOut ? cur.primary : cur;
-    final id = primary is WasapiOut ? primary.endpointId : '';
-    _rebuildOutput(id, _engineRate(),
-        rollbackTo: _preAttachOutputId, mirrorEndpoint: _mirrorEndpoint);
-    final now = _getAudioOut();
-    final ok = now != null && now.started;
-    dbgLog('wasapi: out reinit ${ok ? 'recovered' : 'still down'} '
-        '(target=${id.isEmpty ? '(default)' : id})');
-    return ok;
-  }
+  Future<bool> reinitOutput() => _serialize(() async {
+        final cur = _getAudioOut();
+        final primary = cur is MirrorAudioOut ? cur.primary : cur;
+        final id = primary is WasapiOut ? primary.endpointId : '';
+        await _rebuildOutput(id, _engineRate(),
+            rollbackTo: _preAttachOutputId, mirrorEndpoint: _mirrorEndpoint);
+        final now = _getAudioOut();
+        final ok = now != null && now.started;
+        dbgLog('wasapi: out reinit ${ok ? 'recovered' : 'still down'} '
+            '(target=${id.isEmpty ? '(default)' : id})');
+        return ok;
+      });
 
   /// 组建捕获链：输出端点对齐（必要时重建 WasapiOut 并校验
   /// 协商率 == 引擎率）→ 捕获设备 init/start → 装源。
   /// 任一步失败都回推 capturestatus(active:false, note)，
   /// 不抛（命令处理层无恢复语义，状态以事件为准）。
-  void attach({
+  Future<void> attach({
     required String captureEndpoint,
     required bool loopback,
     required String outputEndpoint,
     String? mirrorEndpoint,
   }) {
-    _detachCaptureOnly(restoreSaved: false);
-    _mirrorEndpoint = mirrorEndpoint;
-    _savedSource = _getSource();
-    final engineRate = _engineRate();
-
-    // 输出恢复锚：首次组建时记下当时的输出端点（capturerestart
-    // 连环 attach 时锚已在，不覆盖——锚必须是链外原始端点）。
-    if (!_outputWasRebuilt) {
-      final cur0 = _getAudioOut();
-      final prim0 = cur0 is MirrorAudioOut ? cur0.primary : cur0;
-      _preAttachOutputId = prim0 is WasapiOut ? prim0.endpointId : null;
-    }
-
-    final cur = _getAudioOut();
-    final prim = cur is MirrorAudioOut ? cur.primary : cur;
-    final curId = prim is WasapiOut ? prim.endpointId : null;
-    final curMirror = cur is MirrorAudioOut ? cur.mirror : null;
-    final curMirrorId =
-        curMirror is WasapiOut ? curMirror.endpointId : null;
-    if (cur == null ||
-        curId != outputEndpoint ||
-        curMirrorId != mirrorEndpoint) {
-      _outputWasRebuilt = true;
-      if (!_rebuildOutput(outputEndpoint, engineRate,
-          rollbackTo: _preAttachOutputId, mirrorEndpoint: mirrorEndpoint)) {
-        // _rebuildOutput 已回滚（优先回锚点）：以回滚结果为
-        // 新基线，锚点使命结束。
-        _outputWasRebuilt = false;
-        _preAttachOutputId = null;
-        _sendStatus(false, 'output-init-failed');
-        return;
-      }
-    }
-    final out = _getAudioOut();
-    // 降级态存量实例可能从未 Start（细审 R-A L2）：无重建
-    // 路径也要确保渲染侧已启动，否则链报 active 却无声。
-    if (out != null && !out.started) {
+    _pendingAttach++;
+    return _serialize(() async {
       try {
-        out.start();
-      } catch (e) {
-        dbgLog('capturemode: existing output start failed: $e');
-        _restoreOutputIfRebuilt();
-        _sendStatus(false, 'output-init-failed');
-        return;
-      }
-    }
-    if (out != null && engineRate > 0 && out.sampleRate != engineRate) {
-      // 设备拒绝以引擎率协商：本地链照常跑会变速变调，
-      // 拒绝起链（输出保持已重建状态，用户可换端点或改
-      // 引擎采样率后重试）。
-      dbgLog('capturemode: rate mismatch out=${out.sampleRate} '
-          'engine=$engineRate — refuse to attach');
-      _restoreOutputIfRebuilt();
-      _sendStatus(false, 'rate-mismatch');
-      return;
-    }
+        _detachCaptureOnly(restoreSaved: false);
+        _mirrorEndpoint = mirrorEndpoint;
+        _savedSource = _getSource();
+        final engineRate = _engineRate();
 
-    final cap = WasapiCapture();
-    try {
-      cap.init(
-        endpointId: captureEndpoint,
-        loopback: loopback,
-        requestedSampleRate: engineRate > 0 ? engineRate.toInt() : null,
-      );
-      cap.start();
-    } catch (e) {
-      dbgLog('capturemode: capture init failed: $e');
-      _restoreOutputIfRebuilt();
-      _sendStatus(false, 'capture-init-failed');
-      return;
-    }
-    final src = WasapiCaptureSourceImpl(cap)..onFailed = _sendCaptureLost;
-    _capture = src;
-    _setSource(src);
-    _sendStatus(true, '');
-    dbgLog('capturemode: attached cap='
-        '${captureEndpoint.isEmpty ? "(default)" : captureEndpoint} '
-        'loopback=$loopback capRate=${cap.sampleRate} '
-        'outRate=${out?.sampleRate}');
+        // 输出恢复锚：首次组建时记下当时的输出端点（capturerestart
+        // 连环 attach 时锚已在，不覆盖——锚必须是链外原始端点）。
+        if (!_outputWasRebuilt) {
+          final cur0 = _getAudioOut();
+          final prim0 = cur0 is MirrorAudioOut ? cur0.primary : cur0;
+          _preAttachOutputId = prim0 is WasapiOut ? prim0.endpointId : null;
+        }
+
+        final cur = _getAudioOut();
+        final prim = cur is MirrorAudioOut ? cur.primary : cur;
+        final curId = prim is WasapiOut ? prim.endpointId : null;
+        final curMirror = cur is MirrorAudioOut ? cur.mirror : null;
+        final curMirrorId =
+            curMirror is WasapiOut ? curMirror.endpointId : null;
+        if (cur == null ||
+            curId != outputEndpoint ||
+            curMirrorId != mirrorEndpoint) {
+          _outputWasRebuilt = true;
+          if (!await _rebuildOutput(outputEndpoint, engineRate,
+              rollbackTo: _preAttachOutputId,
+              mirrorEndpoint: mirrorEndpoint)) {
+            // _rebuildOutput 已回滚（优先回锚点）：以回滚结果为
+            // 新基线，锚点使命结束。
+            _outputWasRebuilt = false;
+            _preAttachOutputId = null;
+            _sendStatus(false, 'output-init-failed');
+            return;
+          }
+        }
+        final out = _getAudioOut();
+        // 降级态存量实例可能从未 Start（细审 R-A L2）：无重建
+        // 路径也要确保渲染侧已启动，否则链报 active 却无声。
+        if (out != null && !out.started) {
+          try {
+            out.start();
+          } catch (e) {
+            dbgLog('capturemode: existing output start failed: $e');
+            await _restoreOutputIfRebuilt();
+            _sendStatus(false, 'output-init-failed');
+            return;
+          }
+        }
+        if (out != null && engineRate > 0 && out.sampleRate != engineRate) {
+          // 设备拒绝以引擎率协商：本地链照常跑会变速变调，
+          // 拒绝起链（输出保持已重建状态，用户可换端点或改
+          // 引擎采样率后重试）。
+          dbgLog('capturemode: rate mismatch out=${out.sampleRate} '
+              'engine=$engineRate — refuse to attach');
+          await _restoreOutputIfRebuilt();
+          _sendStatus(false, 'rate-mismatch');
+          return;
+        }
+
+        WasapiCapture? cap;
+        try {
+          cap = await _createCapture(
+            endpointId: captureEndpoint,
+            loopback: loopback,
+            requestedSampleRate: engineRate > 0 ? engineRate.toInt() : null,
+          );
+          cap.start();
+        } catch (e) {
+          dbgLog('capturemode: capture init failed: $e');
+          try {
+            cap?.dispose();
+          } catch (e2, st2) {
+            swallow(e2, st2);
+          }
+          await _restoreOutputIfRebuilt();
+          _sendStatus(false, 'capture-init-failed');
+          return;
+        }
+        final c = cap;
+        final src = WasapiCaptureSourceImpl(c)..onFailed = _sendCaptureLost;
+        _capture = src;
+        _setSource(src);
+        _sendStatus(true, '');
+        dbgLog('capturemode: attached cap='
+            '${captureEndpoint.isEmpty ? "(default)" : captureEndpoint} '
+            'loopback=$loopback capRate=${c.sampleRate} '
+            'outRate=${out?.sampleRate}');
+      } finally {
+        _pendingAttach--;
+      }
+    });
   }
 
   /// 按端点 ID 重建本地输出（新 WasapiOut 实例；旧实例先
   /// stop）。失败时回滚到默认端点实例（尽力保住本地输出），
   /// 回滚也失败则置空（泵的降级路径接管）。
-  bool _rebuildOutput(String endpointId, double engineRate,
-      {String? rollbackTo, String? mirrorEndpoint}) {
+  void _disposeOut(AudioOut? o) {
+    if (o is WasapiOut) {
+      try {
+        o.dispose();
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    } else if (o is MirrorAudioOut) {
+      _disposeOut(o.primary);
+      _disposeOut(o.mirror);
+    }
+  }
+
+  Future<bool> _rebuildOutput(String endpointId, double engineRate,
+      {String? rollbackTo, String? mirrorEndpoint}) async {
     final old = _getAudioOut();
+    final oldMirror = old is MirrorAudioOut ? old.mirror : null;
     try {
       old?.stop();
     } catch (e, st) {
       swallow(e, st);
     }
-    final n = WasapiOut()..endpointId = endpointId;
+    _disposeOut(old);
+    if (oldMirror != null) _disposeOut(oldMirror);
+    final rate = engineRate > 0 ? engineRate.toInt() : null;
+    WasapiOut? created;
     try {
-      n.init(requestedSampleRate: engineRate > 0 ? engineRate.toInt() : null);
-      n.start();
+      created = await _createOut(
+          endpointId: endpointId, requestedSampleRate: rate);
+      created.start();
     } catch (e) {
       dbgLog('capturemode: output rebuild failed ($endpointId): $e');
+      try {
+        created?.dispose();
+      } catch (e2, st2) {
+        swallow(e2, st2);
+      }
       // 回滚优先回组建前锚点，其次默认端点（尽力保住本地
       // 输出，不让一次失败把输出带走）。
       final candidates = <String>[?rollbackTo, ''];
       var restored = false;
       for (final rb in candidates) {
-        final back = WasapiOut()..endpointId = rb;
+        WasapiOut? back;
         try {
-          back.init(
-              requestedSampleRate: engineRate > 0 ? engineRate.toInt() : null);
+          back = await _createOut(endpointId: rb, requestedSampleRate: rate);
           back.start();
           _setAudioOut(back);
           restored = true;
           break;
         } catch (e2, st2) {
           swallow(e2, st2);
+          try {
+            back?.dispose();
+          } catch (e3, st3) {
+            swallow(e3, st3);
+          }
         }
       }
       if (!restored) _setAudioOut(null);
       return false;
     }
+    final n = created;
     // 镜像（2×2 S3）：主输出已就绪后尽力挂镜像——挂不上/率不
     // 一致就主路单独跑，绝不因镜像失败回滚主输出。
     AudioOut out = n;
     if (mirrorEndpoint != null && mirrorEndpoint != endpointId) {
-      final mir = WasapiOut()..endpointId = mirrorEndpoint;
+      WasapiOut? mir;
       try {
-        mir.init(
-            requestedSampleRate: engineRate > 0 ? engineRate.toInt() : null);
+        mir = await _createOut(
+            endpointId: mirrorEndpoint, requestedSampleRate: rate);
         mir.start();
         if (mir.sampleRate == n.sampleRate) {
           out = MirrorAudioOut(n, mir, onMirrorError: (e, st) {
@@ -507,11 +631,21 @@ class WindowsCaptureController {
           } catch (e, st) {
             swallow(e, st);
           }
+          try {
+            mir.dispose();
+          } catch (e, st) {
+            swallow(e, st);
+          }
         }
       } catch (e, st) {
         swallow(e, st);
         dbgLog('capturemode: mirror init failed '
             '(${mirrorEndpoint.isEmpty ? "(default)" : mirrorEndpoint}): $e');
+        try {
+          mir?.dispose();
+        } catch (e2, st2) {
+          swallow(e2, st2);
+        }
       }
     }
     _setAudioOut(out);

@@ -137,9 +137,9 @@ void main() {
       reason: 'VB/ASIO/VAIO 三桥启动回放都必须跳过 liveprog 字符串',
     );
     for (final marker in [
-      'void startVbBridge()',
-      'void startAsioBridge(',
-      'void startVaioBridge(',
+      'Future<void> startVbBridge() async',
+      'Future<void> startAsioBridge(',
+      'Future<void> startVaioBridge(',
     ]) {
       final body = extractBodyAfter(src, marker);
       final unloadIdx = body.indexOf('unloadLocalSlotsWhileBridged()');
