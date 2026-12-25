@@ -56,6 +56,28 @@ SKIP_DIRS = {'.git', 'build', 'out', 'node_modules', '.dart_tool',
 
 PATCHES_REL = os.path.join('engine', 'legacy', 'PATCHES.md')
 
+# G6 反向检查豁免：这些登记项是预留编号、纯 UI/工具改动或历史条目，
+# 按设计没有 `[PATCHED-AuraDSP P-NNN]` 代码标记。新增登记项默认必须
+# 至少有一处代码标记，防止再出现 P-127 这类“登记了但代码无标记”。
+REVERSE_ALLOWLIST = {
+    'P-003': '预留编号，源码暂无补丁',
+    'P-008': '历史 legacy 补丁，标记缺失（登记保留）',
+    'P-009': '历史 legacy 补丁，标记缺失（登记保留）',
+    'P-031': 'UI/状态层历史补丁，无 legacy 标记',
+    'P-036': '预留编号，源码暂无补丁',
+    'P-041': '插件宿主/App 历史补丁，无 legacy 标记',
+    'P-042': '插件扫描目录 UI/工具历史补丁，无 legacy 标记',
+    'P-043': '插件扫描宿主/App 历史补丁，无 legacy 标记',
+    'P-098': 'dynamic.c 历史补丁，标记缺失（登记保留）',
+    'P-099': 'dynamic.c 历史补丁，标记缺失（登记保留）',
+    'P-100': 'dynamic.c 历史补丁，标记缺失（登记保留）',
+    'P-101': 'engine_param_table.h 历史补丁，标记缺失（登记保留）',
+    'P-102': '出厂预设生成器历史补丁，无 legacy 标记',
+    'P-104': '压缩器 UI/延迟历史补丁，无 legacy 标记',
+    'P-105': '动态均衡器 UI 历史补丁，无 legacy 标记',
+    'P-113': 'PATCHES.md 明示无 legacy 代码改动',
+}
+
 MARKER_RE = re.compile(r'\[PATCHED-AuraDSP([^\]]*)\]')
 ID_RE = re.compile(r'P-\d{3}(?!\d)')
 HEADING_RE = re.compile(r'^##\s+(P-\d{3})(?!\d)(.*)$', re.M)
@@ -161,6 +183,12 @@ def scan(root):
             })
     dup_viol = ['G4 登记表重复编号 %s' % d for d in dup]
     dup_viol += ['G5 文件读取失败 %s' % u for u in unreadable]
+    used = {s['id'] for s in sites if s['id']}
+    for num in sorted(set(reg) - used):
+        if num not in REVERSE_ALLOWLIST:
+            dup_viol.append(
+                'G6 登记项 %s 没有任何代码标记（如为预留/非代码项请加入 REVERSE_ALLOWLIST）'
+                % num)
     return sites, reg, dup_viol
 
 

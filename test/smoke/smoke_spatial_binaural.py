@@ -382,6 +382,90 @@ check('8ch 48k spatial chain averages <1ms', average_ms < 1.0,
       'average=%.4fms' % average_ms)
 check('192k full spatial parameter sweep stays finite', spatial_finite)
 
+# ---- Phase 2：用户 HRIR 导入（不依赖第三方数据，合成 impulse profile）----
+print("\n=== user HRIR import ===")
+
+
+def hrtf_impulse_handle(tap, dirs, left_taps, right_taps, taps=16):
+    h = make(6, binaural=1, room=0.0, mix=1.0)
+    rc = load_hrir(h, dirs, left_taps, right_taps, taps, SR)
+    check('hrtf_load accepted synthetic profile', rc == 0, 'rc=%d' % rc)
+    dll.auradsp_set_param(h, b'spatial.hrtf', ctypes.byref(i32(1)), 4)
+    return h
+
+
+def hrtf_first_nonzero(h, ch, idx, frames=BLOCK):
+    left, right = [], []
+    buf = (ctypes.c_float * (frames * ch))()
+    buf[idx] = 0.5
+    out = (ctypes.c_float * (frames * ch))()
+    dll.auradsp_process(h, buf, out, frames)
+    for i in range(frames):
+        left.append(out[i * ch + 0])
+        right.append(out[i * ch + 1])
+
+    def first(xs):
+        for i, v in enumerate(xs):
+            if abs(v) > 1e-5:
+                return i
+        return -1
+
+    return first(left), first(right)
+
+
+# C 中置方向：参数化路径首达在 0 采样；导入 tap10 后应整体延迟到 10。
+h_par = make(6, binaural=1, room=0.0, mix=1.0)
+p_l, p_r = hrtf_first_nonzero(h_par, 6, 2)
+dll.auradsp_destroy(h_par)
+taps = 16
+left = [0.0] * taps
+right = [0.0] * taps
+left[10] = 1.0
+right[10] = 1.0
+h_h = hrtf_impulse_handle(10, [0.0, 0.0], left, right, taps)
+h_l, h_r = hrtf_first_nonzero(h_h, 6, 2)
+check('parametric path first arrival at 0', p_l == 0 and p_r == 0,
+      'L=%d R=%d' % (p_l, p_r))
+check('imported HRIR replaces parametric delay (first arrival 10)',
+      h_l == 10 and h_r == 10, 'L=%d R=%d' % (h_l, h_r))
+
+# 方向选择：只有 -110 方向，L 有 impulse、R 全零；SL 必须只进左耳。
+dirs2 = [-110.0, 0.0]
+l2 = [0.0] * taps
+r2 = [0.0] * taps
+l2[2] = 1.0
+h_dir = hrtf_impulse_handle(2, dirs2, l2, r2, taps)
+
+
+def hrtf_channel_energy(h, ch, idx, frames=BLOCK * 8):
+    el = er = 0.0
+    buf = (ctypes.c_float * (frames * ch))()
+    buf[idx] = 0.5
+    out = (ctypes.c_float * (frames * ch))()
+    dll.auradsp_process(h, buf, out, frames)
+    for i in range(frames):
+        el += out[i * ch + 0] ** 2
+        er += out[i * ch + 1] ** 2
+    return el, er
+
+
+sl_l, sl_r = hrtf_channel_energy(h_dir, 6, 4)
+check('HRIR direction selection steers SL to left',
+      sl_l > sl_r * 2.0, 'L=%.3e R=%.3e' % (sl_l, sl_r))
+dll.auradsp_destroy(h_dir)
+
+# clear 在下一次 process 生效；之后回退参数化首达。
+dll.auradsp_hrtf_clear(h_h)
+h_l2, h_r2 = hrtf_first_nonzero(h_h, 6, 2)
+check('hrtf_clear falls back to parametric', h_l2 == 0 and h_r2 == 0,
+      'L=%d R=%d' % (h_l2, h_r2))
+dll.auradsp_destroy(h_h)
+
+h_bad = make(6, binaural=1)
+bad_rc = load_hrir(h_bad, [0.0, 0.0], [0.0] * 4, [0.0] * 4, 4)
+dll.auradsp_destroy(h_bad)
+check('hrtf_load rejects invalid taps', bad_rc != 0, 'rc=%d' % bad_rc)
+
 # ---- RV18-ENG-24：5.1.2 已移除，引擎拒绝 channels.layout=1 ----
 print("\n=== channels.layout retired ===")
 
@@ -430,7 +514,8 @@ def hrtf_legacy_choice():
     rr = [0.0] * (2 * taps2)
     ll[2] = 1.0
     rr[taps2 + 2] = 1.0
-    load_hrir(hh, dirs, ll, rr, taps2, SR)
+    rc = load_hrir(hh, dirs, ll, rr, taps2, SR)
+    check('legacy 7.1 HRIR load accepted', rc == 0, 'rc=%d' % rc)
     set_param_i(hh, 'spatial.hrtf', 1)
     el, er = height_energy(hh, 6)
     dll.auradsp_destroy(hh)

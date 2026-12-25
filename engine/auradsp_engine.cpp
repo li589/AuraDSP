@@ -38,6 +38,10 @@
 #include <xmmintrin.h>
 #endif
 
+/* M14 test-only gate (see engine_internal.h). */
+std::atomic<int> g_auradspCtrlTestGate{0};
+std::atomic<int> g_auradspCtrlTestGateEntered{0};
+
 namespace {
 
 /* 进程级全局初始化（NSEEL JIT 运行时），引用计数（对齐 Android 侧做法） */
@@ -220,6 +224,40 @@ static void cleanup_handle(auradsp_handle h) {
     cleanup_handle_resources(h);
     delete h;
 }
+
+/* M14：控制调用在途守卫。先计数再复检 destroying：destroy 置位后等待
+ * ctrl_in_flight 归零，因此已进入并等待 ctrl_mutex/lp_compile_mutex 的调用
+ * 不会被 delete 抢先；destroy 开始后新到的调用直接返回 E_STATE。 */
+struct ControlCallGuard {
+    auradsp_handle h;
+    bool entered = false;
+
+    explicit ControlCallGuard(auradsp_handle handle) : h(handle) {
+        if (!h) return;
+        h->ctrl_in_flight.fetch_add(1, std::memory_order_seq_cst);
+        if (h->destroying.load(std::memory_order_seq_cst)) {
+            h->ctrl_in_flight.fetch_sub(1, std::memory_order_seq_cst);
+            return;
+        }
+        entered = true;
+        if (g_auradspCtrlTestGate.load(std::memory_order_acquire)) {
+            g_auradspCtrlTestGateEntered.store(1, std::memory_order_release);
+            while (g_auradspCtrlTestGate.load(std::memory_order_acquire)) {
+                std::this_thread::sleep_for(std::chrono::microseconds(100));
+            }
+            g_auradspCtrlTestGateEntered.store(0, std::memory_order_release);
+        }
+    }
+
+    ~ControlCallGuard() {
+        if (entered) h->ctrl_in_flight.fetch_sub(1, std::memory_order_seq_cst);
+    }
+
+    ControlCallGuard(const ControlCallGuard&) = delete;
+    ControlCallGuard& operator=(const ControlCallGuard&) = delete;
+
+    bool ok() const { return entered; }
+};
 
 /* ================= ABI 实现 ================= */
 
@@ -414,6 +452,12 @@ void auradsp_destroy(auradsp_handle h) {
          waited_us += 100) {
         std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
+    /* M14：等待已进入的控制调用退出（含等待 lp_compile_mutex/ctrl_mutex
+     * 的调用）。不设上界：提前 delete 会 UAF；控制调用自身有界，最终会
+     * 释放计数。destroy 开始后新到的控制调用由 ControlCallGuard 拒绝。 */
+    while (h->ctrl_in_flight.load(std::memory_order_seq_cst) > 0) {
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
     {
         /* APP1-20 修法二：先等在途 EEL 编译（锁序 lp_compile_mutex ->
          * ctrl_mutex），再释放引擎资源；delete h 在锁外。 */
@@ -434,6 +478,8 @@ void auradsp_destroy(auradsp_handle h) {
 auradsp_status auradsp_request_geometry(auradsp_handle h, int32_t channels,
                                         int32_t mode, uint64_t* generation) {
     if (!h) return AURADSP_E_PARAM;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return AURADSP_E_STATE;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
     return request_geometry_locked(
         h, channels, mode,
@@ -444,6 +490,8 @@ auradsp_status auradsp_request_geometry(auradsp_handle h, int32_t channels,
 auradsp_status auradsp_get_active_geometry(auradsp_handle h,
                                            auradsp_geometry* out) {
     if (!h || !out) return AURADSP_E_PARAM;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return AURADSP_E_STATE;
     auradsp_detail::GeometrySnapshot snapshot;
     if (!auradsp_detail::load_active_geometry_snapshot(
             h->active_generation, h->active_channels, h->active_mode,
@@ -505,8 +553,8 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
     const auto activate_pending = [&] {
         h->channel_count.store(pending.channels, std::memory_order_seq_cst);
         h->p.channels_mode.store(pending.mode, std::memory_order_seq_cst);
-        h->active_layout.store(pending.layout, std::memory_order_seq_cst);
-        h->active_output.store(pending.output, std::memory_order_seq_cst);
+        // L19：active_layout/output 由 publish_active_geometry_snapshot
+        // 在 begin(gen=0) 之后统一写入，不得提前写破坏快照协议。
         auradsp_detail::publish_active_geometry_snapshot(
             h->active_generation, h->active_channels, h->active_mode,
             h->active_layout, h->active_output, pending.generation,
@@ -870,6 +918,8 @@ void auradsp_process(auradsp_handle h, const float* in, float* out, int frames) 
 
 auradsp_status auradsp_stream_boundary(auradsp_handle h) {
     if (!h) return AURADSP_E_PARAM;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return AURADSP_E_STATE;
     /* 同步清旧 latch_reconfig_req：翻转遗留的重配请求对应旧流，
      * RT 消费边界时会重新置位让 drain 按新流收敛。 */
     h->latch_reconfig_req.store(0, std::memory_order_release);
@@ -915,6 +965,8 @@ auradsp_status auradsp_process_geometry(auradsp_handle h, const float* in,
 auradsp_status auradsp_set_param(auradsp_handle h, const char* id,
                                  const void* value, uint32_t bytes) {
     if (!h || !id || !value) return AURADSP_E_PARAM;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return AURADSP_E_STATE;
     /* APP1-20 修法二（2026-12-25）：EEL 编译/卸载走
      * lp_compile_mutex -> ctrl_mutex 锁序；编译本身在 ctrl_mutex 外进行，
      * 其它参数路径仍只取 ctrl_mutex。 */
@@ -984,6 +1036,8 @@ auradsp_status auradsp_set_param(auradsp_handle h, const char* id,
 auradsp_status auradsp_get_param(auradsp_handle h, const char* id,
                                  void* out_value, uint32_t bytes) {
     if (!h || !id || !out_value) return AURADSP_E_PARAM;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return AURADSP_E_STATE;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
     drain_latch_reconfigure(h);
 
@@ -1012,11 +1066,16 @@ auradsp_status auradsp_get_param(auradsp_handle h, const char* id,
 }
 
 auradsp_state auradsp_get_state(auradsp_handle h) {
-    return h ? (auradsp_state)h->state.load() : AURADSP_STATE_ERROR;
+    if (!h) return AURADSP_STATE_ERROR;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return AURADSP_STATE_ERROR;
+    return (auradsp_state)h->state.load();
 }
 
 double auradsp_get_latency_ms(auradsp_handle h) {
     if (!h) return 0;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     /* E-03：jdsp.fs / enableASRC 由控制侧在 ASRC 重配时改写，读侧必须与
      * set_param 同锁才能避免形式上的数据竞争（块长已走原子快照）。 */
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
@@ -1029,6 +1088,8 @@ double auradsp_get_latency_ms(auradsp_handle h) {
 int auradsp_get_component_latency_ms(auradsp_handle h, const char* component,
                                      double* out_ms) {
     if (!h || !component || !out_ms) return -1;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return -1;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
     drain_latch_reconfigure(h);
     if (!latency_component_known(component)) return -1;
@@ -1038,6 +1099,8 @@ int auradsp_get_component_latency_ms(auradsp_handle h, const char* component,
 
 const char* auradsp_last_error(auradsp_handle h) {
     if (!h) return "null handle";
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return "engine destroyed";
     /* ENG-08: return a thread-local snapshot taken under the same
      * mutex set_error writes with — the caller can never observe a
      * half-written string, and the pointer stays valid until this
@@ -1052,6 +1115,8 @@ const char* auradsp_last_error(auradsp_handle h) {
 
 uint32_t auradsp_viz_read(auradsp_handle h, auradsp_viz_frame* out, uint32_t max_frames) {
     if (!h || !out || !max_frames) return 0;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     /* 控制安全入口：宿主的可视化轮询（应用内 10-50ms 一次）顺带消费
      * 粘滞翻转后的重配请求；try_lock 失败留给下一次或 set/get_param。 */
     if (h->latch_reconfig_req.load(std::memory_order_acquire) != 0) {
@@ -1063,6 +1128,8 @@ uint32_t auradsp_viz_read(auradsp_handle h, auradsp_viz_frame* out, uint32_t max
 
 int32_t auradsp_channel_peaks(auradsp_handle h, float* out, int32_t count) {
     if (!h || !out || count <= 0) return 0;
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     /* 门控生效时输出整块被清零，ch_out_peak 停留在门控前的旧值——
      * 直接返回 0（该组本块无贡献），否则桥的跨组合并会把静音期的
      * 陈旧峰值重新点亮成"有声"。 */
@@ -1076,7 +1143,9 @@ int32_t auradsp_channel_peaks(auradsp_handle h, float* out, int32_t count) {
 }
 
 uint32_t auradsp_pcm_read(auradsp_handle h, float* out, uint32_t frames) {
-    if (!h || !out || !frames || !h->pcm_hist) return 0;
+    if (!h || !out || !frames) return 0;
+    ControlCallGuard guard(h);
+    if (!guard.ok() || !h->pcm_hist) return 0;
     const uint64_t total = h->pcm_frames_written.load(std::memory_order_acquire);
     if (total == 0) return 0;
     uint32_t want = frames;

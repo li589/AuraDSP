@@ -70,7 +70,7 @@ def main():
     check("minAge" in transit, "collectOrphans has the age safety margin")
 
     apo = read("audio_isolate_apo.dart")
-    flush = func_span(apo, "void flushAll()")
+    flush = func_span(apo, "Future<void> flushAll()")
     flush_loop = func_span(apo, "Future<void> _runFlushLoop()")
     check("_scheduleFlush" in flush and
           "_convertFileEffectAsync(" in flush_loop,
@@ -134,11 +134,16 @@ def main():
           "plugin publisher tracks its current transit set")
 
     iso = read("audio_isolate.dart")
-    check("maybeCollectApoOrphans" in iso, "isolate wires the GC trigger")
-    check("ApoTransit.collectOrphans" in iso, "isolate calls collectOrphans")
-    pub = iso.index("case 'apopublish':")
-    check("maybeCollectApoOrphans();" in iso[pub:pub + 800],
+    ctrl = read("isolate/audio_control_worker.dart")
+    check("maybeCollectApoOrphans" in ctrl,
+          "control worker wires the GC trigger")
+    check("ApoTransit.collectOrphansOffThread" in ctrl,
+          "control worker calls collectOrphans off-thread")
+    pub = ctrl.index("op == 'apopublish'")
+    check("unawaited(flush.then((_) => maybeCollectApoOrphans()));" in ctrl[pub:pub + 800],
           "GC runs after the apopublish full publish")
+    check("fireControl({'op': 'apopublish'})" in iso,
+          "isolate forwards apopublish to the control worker")
     return finish("smoke_apo_transit_contract")
 
 

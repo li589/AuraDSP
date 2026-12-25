@@ -633,8 +633,9 @@ extension StateSession on AppModel {
             send({
               'cmd': 'pluginSlotLoad',
               'slot': item.slot,
-              'path': item.path,
+              'path': trusted.resolvedPath,
               'id': item.id,
+              'trusted': pluginManager.trustedSourcePayload(trusted),
             });
             if (item.channels != 0xFF) {
               send({
@@ -689,8 +690,9 @@ extension StateSession on AppModel {
           send({
             'cmd': 'pluginSlotLoad',
             'slot': 0,
-            'path': savedPluginPath!,
+            'path': trusted.resolvedPath,
             'id': savedPluginId,
+            'trusted': pluginManager.trustedSourcePayload(trusted),
           });
           // P-041：恒发保存的旁路值（挂载即旁路，激活槽必须显式解旁路）。
           send({'cmd': 'pluginSlotSetBypass', 'slot': 0, 'bypass': savedPluginBypass});

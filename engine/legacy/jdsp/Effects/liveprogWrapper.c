@@ -6,6 +6,8 @@ void NSEEL_HOSTSTUB_LeaveMutex() { }
 #ifdef _WIN32
 #include <intrin.h>
 #endif
+/* [PATCHED-AuraDSP P-127] LiveProg 编译/安装分离与环境快照（APP1-20 修法二）：
+ * LiveProgCompileInto/Prepare/Install 与 LiveProgSetChannels 只操作快照/目标槽。 */
 /* [PATCHED-AuraDSP P-016 B1] 影子 VM 编译（替代原「持 jdsp_lock 原地编译」）。
  *
  * 背景（全量审查 B1/P0）：原 LiveProgStringParser 持 jdsp_lock 调
@@ -371,7 +373,9 @@ static LiveProg *LiveProgPickSlot(JamesDSPLib *jdsp)
  * 旧调用方（LiveProgStringParser / 探针 / legacy jamesdsp.c）仍走
  * LiveProgCompileAndSwap：快照环境与活动滑块后立即编译并换入。
  * 引擎 API 路径在 ctrl_mutex 外调 LiveProgCompilePrepare，再在 ctrl_mutex
- * 内调 LiveProgInstall，避免编译期间阻塞其它控制调用。 */
+ * 内调 LiveProgInstall，避免编译期间阻塞其它控制调用。
+ * L14（owner 2026-12-25 裁定 A）：引擎 API 立体声路径的滑块初值取宿主
+ * h->p.lp_param 镜像，不读活动 VM 寄存器；脚本自改 slider 不跨重编译保留。 */
 static void LiveProgSnapshotActiveSliders(JamesDSPLib *jdsp, float *out)
 {
 	for (int i = 0; i < 64; ++i)

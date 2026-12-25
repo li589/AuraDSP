@@ -116,6 +116,9 @@ CRITICAL_SECTION g_mirrorCs;
 std::once_flag g_mirrorCsOnce;  // WIN-87：懒初始化竞态消除
 // 非 RT 控制侧专用：worker 与 Dart 控制调用串行化 engine 请求及发布。
 std::mutex g_geometryMutex;
+// L18：start/stop 生命周期串行化；status 取证回读用 try_lock 降级，不阻塞。
+std::recursive_mutex g_vaioLifecycleMutex;
+std::atomic<bool> g_vaioEngineOk{false};
 // APP1-70：插件 load/unload 与 stop 互斥；stop try_lock 失败即 quarantine。
 std::mutex g_pluginControlMutex;
 std::atomic<bool> g_vaioPluginQuarantine{false};
@@ -391,6 +394,7 @@ void DestroyEngine() {
         g_vaio.fnDestroy(g_vaio.pEngine);
     }
     g_vaio.pEngine = nullptr;
+    g_vaioEngineOk.store(false, std::memory_order_release);
     if (g_vaio.hEngineMod) {
         FreeLibrary(g_vaio.hEngineMod);
         g_vaio.hEngineMod = nullptr;
@@ -1913,6 +1917,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     struct StartingRelease {
         ~StartingRelease() { InterlockedExchange(&g_vaio.starting, 0); }
     } startingRelease;
+    std::lock_guard<std::recursive_mutex> lifeLock(g_vaioLifecycleMutex);
     if (g_vaioPluginQuarantine.load(std::memory_order_acquire)) {
         // H4：上次 stop 因插件控制锁忙而 quarantine；先重试 stop 回收
         // 引擎/环并清 flag，成功后再继续启动（失败保持 quarantine）。
@@ -2420,6 +2425,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         g_vaio.startRc = -12;  // VAIO-10：与 SetEventHandle 的 -10 分号
         return -12;
     }
+    g_vaioEngineOk.store(true, std::memory_order_release);
 
     auradsp_geometry initialActive{0, 0, 0};
     if (!g_vaio.fnGetActiveGeometry ||
@@ -2571,6 +2577,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
 }
 
 int vaio_stop() {
+    std::lock_guard<std::recursive_mutex> lifeLock(g_vaioLifecycleMutex);
     // 幂等退出仅当确无待拆对象（第四轮项 3 取证）：泵自判死时是
     // 它自己清的 running——此时 hPumpThread/pEngine/pAudioClient/
     // 环映射都还活着，旧逻辑在此早退会跳过全部拆解，下一次
@@ -2666,7 +2673,7 @@ int vaio_status(char* out, int cap) {
         g_vaio.startRc,
         noteEsc,
         outEpEsc,
-        (g_vaio.pEngine != nullptr) ? "true" : "false",
+        g_vaioEngineOk.load(std::memory_order_acquire) ? "true" : "false",
         engPathEsc,
         g_vaio.paramsApplied,
         g_vaio.paramsFailed,
@@ -2682,12 +2689,18 @@ int vaio_status(char* out, int cap) {
     // S4 取证对象（采集完成后才出现；键缺席即未采集，消费者勿猜）。
     if (InterlockedCompareExchange(&g_vaio.fxDone, 0, 0) == 1) {
         // 第三十九轮取证：status 侧回读引擎三值（与泵侧峰值保持同行）。
+        // L18：start/stop 持生命周期锁；status 只 try_lock，拿不到锁就跳过
+        // 回读（eng* 保持 -1），不阻塞状态查询也不碰正在销毁的引擎。
         int32_t engFill = -1, engMode = -1, engCount = -1;
-        if (g_vaio.pEngine && g_vaio.fnGetParam) {
-            int32_t v = 0;
-            if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.upmix_fill", &v, 4) == 0) engFill = v;
-            if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.mode", &v, 4) == 0) engMode = v;
-            if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.count", &v, 4) == 0) engCount = v;
+        {
+            std::unique_lock<std::recursive_mutex> lifeLock(
+                g_vaioLifecycleMutex, std::try_to_lock);
+            if (lifeLock.owns_lock() && g_vaio.pEngine && g_vaio.fnGetParam) {
+                int32_t v = 0;
+                if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.upmix_fill", &v, 4) == 0) engFill = v;
+                if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.mode", &v, 4) == 0) engMode = v;
+                if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.count", &v, 4) == 0) engCount = v;
+            }
         }
         const int m = _snprintf_s(
             out + total, (size_t)(cap - total), _TRUNCATE,
@@ -2836,7 +2849,9 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
         return 0; // 记录镜像成功，待启动时回放
     }
     if (g_vaio.fnSetParam(g_vaio.pEngine, id, v4, 4) != 0) return -2;
-    return RefreshEngineGeometry() ? 0 : -2;
+    // L15：几何刷新失败不得把已成功写入引擎的参数判失败。
+    (void)RefreshEngineGeometry();
+    return 0;
 }
 
 int vaio_set_param_str(const char* id, const char* utf8, int bytes) {

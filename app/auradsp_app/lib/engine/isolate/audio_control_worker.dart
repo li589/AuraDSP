@@ -381,6 +381,8 @@ void _audioControlWorkerMain(List<Object?> args) {
 
   void syncApoPlugins() {
     if (!apoPluginPublisher.active) return;
+    // L4：先确认映射可用，避免 _ensure 失败时仍先求值引擎 FFI。
+    if (!apoPluginPublisher.ensureReady()) return;
     apoPluginPublisher.syncFromMirror(
       pluginMirror,
       chainEnabled: AuraDspLib.pluginChainGetEnabledWrap(lib, handle),
@@ -397,6 +399,13 @@ void _audioControlWorkerMain(List<Object?> args) {
       return;
     }
     if (!apoPublisher.hasFlushed) return;
+    // M18：全量落块/文件效果转换/插件中转仍在途时不得回收——
+    // keep 集只含已完成引用，在途目标可能尚未进入集合。
+    if (apoPublisher.isFlushing ||
+        apoPublisher.hasInFlightFileEffects ||
+        apoPluginPublisher.hasInFlightTransit) {
+      return;
+    }
     lastOrphanCollectAt = now;
     final referenced = <String>{
       ...apoPublisher.referencedTransitPaths,
@@ -550,7 +559,11 @@ void _audioControlWorkerMain(List<Object?> args) {
         }
         int? arbmagNodes;
         int? arbmagReady;
-        if (rc == Status.ok && id == 'arbmag.string') {
+        final bridgeApplied = bridgeId != null &&
+            bridgeId.isNotEmpty &&
+            brc != null &&
+            bridgeSetParamStrOk(bridgeId, brc);
+        if ((rc == Status.ok || bridgeApplied) && id == 'arbmag.string') {
           if (bridgeId != null && bridgeId.isNotEmpty) {
             try {
               final bridge = loadBridge(bridgeId);
@@ -809,10 +822,11 @@ void _audioControlWorkerMain(List<Object?> args) {
         apoPublisher.onNumeric(id, value);
         reply.send({'reqId': reqId, 'rc': Status.ok});
       } else if (op == 'apopublish') {
-        apoPublisher.flushAll();
+        final flush = apoPublisher.flushAll();
         apoPluginPublisher.active = true;
         syncApoPlugins();
-        maybeCollectApoOrphans();
+        // M18：等本次全量落块（含文件效果转换）完成后再评估孤儿回收。
+        unawaited(flush.then((_) => maybeCollectApoOrphans()));
         reply.send({'reqId': reqId, 'rc': Status.ok});
       } else if (op == 'apotelemetry') {
         final on = m['on'] == true;

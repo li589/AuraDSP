@@ -47,6 +47,7 @@ APO_IDX = "core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h"
 ENGINE_PARAM_TABLE = "engine/engine_param_table.h"
 DART_ASIO = "app/auradsp_app/lib/engine/audio_isolate_asio.dart"
 DART_ISO = "app/auradsp_app/lib/engine/audio_isolate.dart"
+DART_CONTROL = "app/auradsp_app/lib/engine/isolate/audio_control_worker.dart"
 DART_VAIO = "app/auradsp_app/lib/engine/audio_vaio_bridge.dart"
 DART_VB = "app/auradsp_app/lib/engine/audio_vbridge.dart"
 DART_STATE = "app/auradsp_app/lib/core/state/state_events.dart"
@@ -111,6 +112,7 @@ apo_idx = read(APO_IDX)
 engine_table = read(ENGINE_PARAM_TABLE)
 dart_asio = read(DART_ASIO)
 dart_iso = read(DART_ISO)
+dart_control = read(DART_CONTROL)
 dart_vaio = read(DART_VAIO)
 dart_vb = read(DART_VB)
 dart_state = read(DART_STATE)
@@ -287,8 +289,8 @@ check("publisher packs through packAsioParamPayload and reports once per episode
       "packAsioParamPayload(_serialize(), _asioParamsPayloadCap)" in dart_asio
       and "if (change.started) _truncatedOf?.call(change.dropped.length);" in dart_asio)
 check("isolate forwards the truncation report as asioPayloadTruncated",
-      "truncatedOf: (count) =>" in dart_iso
-      and "send({'evt': 'asioPayloadTruncated', 'count': count})" in dart_iso)
+      "truncatedOf: (count) =>" in dart_control
+      and "sendEvent({'evt': 'asioPayloadTruncated', 'count': count})" in dart_control)
 check("state layer surfaces asioPayloadTruncated as a warning notice",
       case_posts_notice(dart_state, "asioPayloadTruncated"))
 

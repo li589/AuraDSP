@@ -15,7 +15,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 import '../platform/platform_profile.dart';
-import 'auradsp_ffi.dart' show VizFrame;
+import 'auradsp_ffi.dart' show Status, VizFrame;
 import 'audio_abridge.dart';
 import 'audio_bridge.dart' show abStart;
 import 'audio_vaio_bridge.dart';
@@ -102,6 +102,24 @@ bool bridgeSetParamOk(String? bridgeId, int rc) =>
 /// ASIO/VAIO 返回状态码（0 成功，含 VAIO 空串清除）。
 bool bridgeSetParamStrOk(String? bridgeId, int rc) =>
     bridgeId == 'vm' ? rc > 0 : rc == 0;
+
+/// M8（2026-12-25 owner 裁定 A）：桥模式独立应用。
+/// 本地引擎与桥引擎是两套句柄，本地失败不得阻断桥；只要桥成功，
+/// 字符串参数即视为已应用（用于镜像/状态回执），同时保留本地 rc 供诊断。
+({bool ok, bool bridgeApplied}) resolveBridgeStringResult({
+  required int localRc,
+  required String? bridgeId,
+  required int? bridgeRc,
+  required String? bridgeError,
+}) {
+  final localOk = localRc == Status.ok;
+  final bridgeRequested = bridgeId != null && bridgeId.isNotEmpty;
+  final bridgeApplied = bridgeRequested &&
+      bridgeError == null &&
+      bridgeRc != null &&
+      bridgeSetParamStrOk(bridgeId, bridgeRc);
+  return (ok: localOk || bridgeApplied, bridgeApplied: bridgeApplied);
+}
 
 /// 原生读数钳制（APP1-130）：返回值不得超过调用方缓冲容量，
 /// 负数/零归零——桥/引擎回归时防堆越界读。

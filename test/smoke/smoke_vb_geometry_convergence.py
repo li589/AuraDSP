@@ -96,6 +96,34 @@ check("看门狗比重对 active 与 stored", "getActiveGeometry" in body)
 body = func_body(vm, "static void GroupLoadWorker()")
 check("GroupLoadWorker 驱动看门狗", "GeometryWatchdogTick" in body)
 
+# 4. M16：几何事务串行化、固定锁序与句柄原子读
+check("g_geomMut 独立几何锁在位", "static std::mutex g_geomMut;" in vm)
+body = func_body(vm, "int ApplyWorkGeometry(")
+eng_lock = body.find("std::lock_guard<std::mutex> eng(g_engineMut)")
+geom_lock = body.find("std::lock_guard<std::mutex> geom(g_geomMut)")
+check("ApplyWorkGeometry 先锁引擎再锁几何",
+      0 <= eng_lock < geom_lock)
+check("ApplyWorkGeometry 调用 vmcore::VmApplyWorkGeometry",
+      "vmcore::VmApplyWorkGeometry" in body)
+body = func_body(vm, "int32_t RequestedWorkChannels()")
+check("RequestedWorkChannels 原子读句柄",
+      "InterlockedCompareExchangePointer" in body)
+body = func_body(vm, "int32_t RequestedWorkMode()")
+check("RequestedWorkMode 原子读句柄",
+      "InterlockedCompareExchangePointer" in body)
+body = func_body(vm, "static void GeometryWatchdogTick() {")
+check("GeometryWatchdogTick 锁内快照后锁外应用",
+      "applyCh" in body and "ApplyWorkGeometry(applyCh, applyMode)" in body)
+body = func_body(vm, "void SyncWorkChFromMirror(")
+check("SyncWorkChFromMirror 持镜像锁快照", "g_mirrorMutex" in body)
+body = func_body(vm, "int vb_set_param(")
+check("vb_set_param 几何刷新失败不判参数失败",
+      "(void)ApplyWorkGeometry(reqCh, reqMode);" in body and
+      "if (refreshGeometry && ApplyWorkGeometry" not in body)
+body = func_body(pump, "inline int VmLiveEngineCount(")
+check("VmLiveEngineCount 原子读句柄",
+      "InterlockedCompareExchangePointer" in body)
+
 print()
 if FAIL:
     print("smoke_vb_geometry_convergence: %d FAIL" % len(FAIL))

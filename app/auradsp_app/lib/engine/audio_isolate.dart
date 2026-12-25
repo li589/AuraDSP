@@ -194,6 +194,58 @@ typedef PluginProbeFn = int Function(
 /// isolate 里执行同一批 FFI：引擎句柄按地址传入（原生侧调用自带同步，
 /// 多线程进入安全；重活本就落在引擎控制/泵线程），结果以可发送的
 /// Map 回传。音频 isolate 只 await 结果，事件循环全程让给泵。
+/// M10：音频 isolate 加载前复核会话恢复下发的已解析插件身份。
+/// 拒绝路径被换成 symlink/目录形态变化/文件元数据变化；路径必须等于
+/// 已解析真实路径，避免加载侧再次跟随原始路径上的链接。
+bool verifyTrustedPluginLoadIdentity(String path, Map trusted) {
+  try {
+    final expectedPath = trusted['resolvedPath'] as String?;
+    if (expectedPath == null || expectedPath.isEmpty) return false;
+    if (PlatformProfile.pathKey(path) !=
+        PlatformProfile.pathKey(expectedPath)) {
+      return false;
+    }
+    final wantDir = trusted['isDirectory'] == true;
+    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    if (wantDir) {
+      if (type != FileSystemEntityType.directory) return false;
+    } else {
+      if (type != FileSystemEntityType.file) return false;
+    }
+    final resolved = wantDir
+        ? Directory(path).resolveSymbolicLinksSync()
+        : File(path).resolveSymbolicLinksSync();
+    if (PlatformProfile.pathKey(resolved) !=
+        PlatformProfile.pathKey(path)) {
+      return false;
+    }
+    final stat = FileStat.statSync(path);
+    if (stat.type != type) return false;
+    if (stat.size != (trusted['size'] as num?)?.toInt()) return false;
+    if (stat.modified.microsecondsSinceEpoch !=
+        (trusted['modifiedUs'] as num?)?.toInt()) {
+      return false;
+    }
+    if (stat.changed.microsecondsSinceEpoch !=
+        (trusted['changedUs'] as num?)?.toInt()) {
+      return false;
+    }
+    if (stat.mode != (trusted['mode'] as num?)?.toInt()) return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+File _uniqueApoTempFile(String kind, int slot) {
+  final nonce = '${DateTime.now().microsecondsSinceEpoch}_'
+      '${math.Random().nextInt(1 << 32)}';
+  return File(
+    '${Directory.systemTemp.path}${Platform.pathSeparator}'
+    'auradsp_apo_${kind}_${slot}_$nonce.bin',
+  );
+}
+
 Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
   try {
     final l = AuraDspLib.load();
@@ -235,30 +287,48 @@ Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
           'status': AuraDspLib.pluginSlotGetStatusJson(l, h, slot),
         };
       case 'apoHarvest':
-        final tmp = File(
-          '${Directory.systemTemp.path}/auradsp_apo_harvest_$slot.bin',
-        );
-        final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
-        if (rc == 1 && tmp.existsSync()) {
-          return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+        final tmp = _uniqueApoTempFile('harvest', slot);
+        try {
+          final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
+          if (rc == 1 && tmp.existsSync()) {
+            return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+          }
+          return {'ok': false};
+        } finally {
+          try {
+            if (tmp.existsSync()) tmp.deleteSync();
+          } catch (e) {
+            // swallow: 临时文件清理失败不改变本次结果
+          }
         }
-        return {'ok': false};
       case 'apoSnapshot':
-        final tmp = File(
-          '${Directory.systemTemp.path}/auradsp_apo_baseline_$slot.bin',
-        );
-        final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
-        if (rc == 1 && tmp.existsSync()) {
-          return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+        final tmp = _uniqueApoTempFile('baseline', slot);
+        try {
+          final rc = AuraDspLib.pluginSlotSavePresetWrap(l, h, slot, tmp.path);
+          if (rc == 1 && tmp.existsSync()) {
+            return {'ok': true, 'bytes': tmp.readAsBytesSync()};
+          }
+          return {'ok': false};
+        } finally {
+          try {
+            if (tmp.existsSync()) tmp.deleteSync();
+          } catch (e) {
+            // swallow: 临时文件清理失败不改变本次结果
+          }
         }
-        return {'ok': false};
       case 'apoRestore':
-        final tmp = File(
-          '${Directory.systemTemp.path}/auradsp_apo_baseline_$slot.bin',
-        );
-        tmp.writeAsBytesSync(args['bytes'] as List<int>, flush: true);
-        final rc = AuraDspLib.pluginSlotLoadPresetWrap(l, h, slot, tmp.path);
-        return {'ok': rc == 1};
+        final tmp = _uniqueApoTempFile('restore', slot);
+        try {
+          tmp.writeAsBytesSync(args['bytes'] as List<int>, flush: true);
+          final rc = AuraDspLib.pluginSlotLoadPresetWrap(l, h, slot, tmp.path);
+          return {'ok': rc == 1};
+        } finally {
+          try {
+            if (tmp.existsSync()) tmp.deleteSync();
+          } catch (e) {
+            // swallow: 临时文件清理失败不改变本次结果
+          }
+        }
     }
     return {'err': 'unknown-op'};
   } catch (e) {
@@ -2058,7 +2128,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   };
 
   /// APP1-20 修法二：编译在途期间桥切换/重启后，把最新字符串补发到当前桥。
-  /// 补发在队列继续派发下一份 pending 之前同步发出，保证 worker 内顺序。
+  /// 补发经 handleLifetime 异步发出（不阻塞队列继续派发），由 worker 串行化
+  /// 保证桥内顺序。
   void syncLiveprogBridgeString(String id, String text, String bridgeId) {
     final worker = liveprogWorker;
     if (worker == null || handleLifetime.closing) return;
@@ -2099,47 +2170,66 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final id = request.id;
     final text = request.text;
     final superseded = result['superseded'] == true;
-    final rc = (result['rc'] as num?)?.toInt() ?? Status.eState;
+    final localRc = (result['rc'] as num?)?.toInt() ?? Status.eState;
     final msg = result['msg'] as String?;
     final tookMs = (result['tookMs'] as num?)?.toInt() ?? 0;
-    if (!superseded && rc == Status.ok) {
+    final bridgeId = result['bridgeId'] as String?;
+    final brc = result['brc'] as int?;
+    final bridgeError = result['bridgeError'] as String?;
+    // M8（owner 裁定 A）：桥模式独立应用；本地编译失败不阻断桥，
+    // 桥成功即按已应用更新镜像/状态，并显式回传两侧结果。
+    final resolved = resolveBridgeStringResult(
+      localRc: localRc,
+      bridgeId: bridgeId,
+      bridgeRc: brc,
+      bridgeError: bridgeError,
+    );
+    final effectiveOk = !superseded && resolved.ok;
+    final bridgeApplied = resolved.bridgeApplied;
+    if (effectiveOk) {
       paramStrMirror[id] = text;
       fireControl({'op': 'onParamStr', 'id': id, 'text': text});
     }
     if (!superseded) {
-      logSetParamStr.admit('$id (${text.length}B) rc=$rc took=${tookMs}ms');
+      logSetParamStr.admit(
+        '$id (${text.length}B) rc=$localRc bridge=$brc '
+        'effective=${effectiveOk ? Status.ok : localRc} took=${tookMs}ms',
+      );
     }
     send({
       'evt': 'paramResult',
       'id': id,
       'value': 'len=${text.length}',
-      'rc': rc,
-      'msg': msg,
+      'rc': superseded ? localRc : (effectiveOk ? Status.ok : localRc),
+      'msg': superseded ? msg : (effectiveOk ? null : msg),
+      'localRc': localRc,
+      'localMsg': localRc == Status.ok ? null : msg,
+      'bridgeId': bridgeId,
+      'brc': brc,
+      'bridgeError': bridgeError,
+      'bridgeApplied': bridgeApplied,
       'tookMs': tookMs,
       if (superseded) 'superseded': true,
     });
     if (superseded) return;
-    if (rc == Status.ok && id == ParamId.lpCode) {
+    if (effectiveOk && id == ParamId.lpCode) {
       final activeId = bridgeManager.activeId;
       final bridgeStatus = result['bridgeStatus'];
       final localStatus = result['localStatus'];
       final st =
           activeId != null &&
-              activeId == result['bridgeId'] &&
+              activeId == bridgeId &&
+              bridgeApplied &&
               bridgeStatus is int
           ? bridgeStatus
           : (localStatus is int ? localStatus : 0);
       send({'evt': 'liveprog', 'status': st});
     }
-    if (rc == Status.ok) {
+    if (effectiveOk) {
       final activeId = bridgeManager.activeId;
-      final bridgeId = result['bridgeId'] as String?;
-      final brc = result['brc'] as int?;
       final bridgeChanged = bridgeManager.generation != request.bridgeEpoch;
       final bridgeFailed =
-          result['bridgeError'] != null ||
-          (bridgeId != null &&
-              (brc == null || !bridgeSetParamStrOk(bridgeId, brc)));
+          bridgeId != null && bridgeId.isNotEmpty && !bridgeApplied;
       if (activeId != null &&
           (bridgeChanged || bridgeFailed || activeId != bridgeId)) {
         syncLiveprogBridgeString(id, text, activeId);
@@ -2785,6 +2875,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     });
   }
 
+  final Map<int, Future<void>> apoSlotQueues = {};
+
+  Future<void> serializeApoSlot(int slot, Future<void> Function() task) {
+    final prev = apoSlotQueues[slot] ?? Future<void>.value();
+    final next = prev.then((_) => task(), onError: (Object e, StackTrace st) {
+      dbgLog('apo slot $slot previous task failed: $e');
+      return task();
+    });
+    apoSlotQueues[slot] = next;
+    unawaited(next.then((_) {
+      if (identical(apoSlotQueues[slot], next)) apoSlotQueues.remove(slot);
+    }, onError: (Object e, StackTrace st) {
+      if (identical(apoSlotQueues[slot], next)) apoSlotQueues.remove(slot);
+      dbgLog('apo slot $slot task failed: $e');
+    }));
+    return next;
+  }
+
   Future<void> handleApoHarvestState(Map m) async {
     final slot = (m['slot'] as num?)?.toInt() ?? 0;
     final auto = m['auto'] == true;
@@ -2870,32 +2978,37 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         'op': 'apoGetBaseline',
         'slot': slot,
       });
-      final rawBaseline = res['bytes'];
-      if (rawBaseline is! List) {
-        noBaseline = true;
+      if (res['rc'] != Status.ok) {
+        dbgLog('apo baseline restore: control failed rc=${res['rc']} '
+            'msg=${res['msg']}');
       } else {
-        final baseline = List<int>.from(rawBaseline);
-        try {
-          final hAddr = h.address;
-          final r = await handleLifetime.track(
-            () => _pluginFfiOffThread({
-              'op': 'apoRestore',
-              'handle': hAddr,
-              'slot': slot,
-              'bytes': baseline,
-            }),
-          );
-          if (r['ok'] == true) {
-            final pub = await controlRequest({
-              'op': 'apoPublishSlotState',
-              'slot': slot,
-              'bytes': baseline,
-              'auto': false,
-            });
-            ok = pub['ok'] == true;
+        final rawBaseline = res['bytes'];
+        if (rawBaseline is! List) {
+          noBaseline = true;
+        } else {
+          final baseline = List<int>.from(rawBaseline);
+          try {
+            final hAddr = h.address;
+            final r = await handleLifetime.track(
+              () => _pluginFfiOffThread({
+                'op': 'apoRestore',
+                'handle': hAddr,
+                'slot': slot,
+                'bytes': baseline,
+              }),
+            );
+            if (r['ok'] == true) {
+              final pub = await controlRequest({
+                'op': 'apoPublishSlotState',
+                'slot': slot,
+                'bytes': baseline,
+                'auto': false,
+              });
+              ok = pub['ok'] == true;
+            }
+          } catch (e) {
+            dbgLog('apo baseline restore failed slot=$slot: $e');
           }
-        } catch (e) {
-          dbgLog('apo baseline restore failed slot=$slot: $e');
         }
       }
     }
@@ -3162,35 +3275,52 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'bridgeId': bridgeId,
       'bridgeEpoch': bridgeEpoch,
     });
-    final rc = (result['rc'] as num?)?.toInt() ?? Status.eState;
+    final localRc = (result['rc'] as num?)?.toInt() ?? Status.eState;
     final tookMs = (result['tookMs'] as num?)?.toInt() ?? 0;
     final err = result['msg'] as String?;
-    if (rc == Status.ok) {
+    final brc = result['brc'] as int?;
+    final bridgeError = result['bridgeError'] as String?;
+    // M8（owner 裁定 A）：桥模式独立应用；本地失败不阻断桥，桥成功即
+    // 视为已应用（更新镜像/状态），同时显式回传本地与桥两侧结果。
+    final resolved = resolveBridgeStringResult(
+      localRc: localRc,
+      bridgeId: bridgeId,
+      bridgeRc: brc,
+      bridgeError: bridgeError,
+    );
+    final effectiveOk = resolved.ok;
+    final bridgeApplied = resolved.bridgeApplied;
+    if (effectiveOk) {
       paramStrMirror[id] = text;
-      final brc = result['brc'] as int?;
-      final bridgeError = result['bridgeError'] as String?;
       final activeId = bridgeManager.activeId;
       final bridgeChanged =
           bridgeManager.generation != bridgeEpoch || activeId != bridgeId;
       final bridgeFailed =
-          bridgeError != null ||
-          (bridgeId != null &&
-              (brc == null || !bridgeSetParamStrOk(bridgeId, brc)));
+          bridgeId != null && bridgeId.isNotEmpty && !bridgeApplied;
       if (activeId != null &&
           (bridgeChanged || bridgeFailed || activeId != bridgeId)) {
         unawaited(resyncBridgeParamStr(id, text));
       }
     }
-    logSetParamStr.admit('$id (${text.length}B) rc=$rc took=${tookMs}ms');
+    logSetParamStr.admit(
+      '$id (${text.length}B) rc=$localRc bridge=$brc '
+      'effective=${effectiveOk ? Status.ok : localRc} took=${tookMs}ms',
+    );
     send({
       'evt': 'paramResult',
       'id': id,
       'value': 'len=${text.length}',
-      'rc': rc,
-      'msg': err,
+      'rc': effectiveOk ? Status.ok : localRc,
+      'msg': effectiveOk ? null : err,
+      'localRc': localRc,
+      'localMsg': localRc == Status.ok ? null : err,
+      'bridgeId': bridgeId,
+      'brc': brc,
+      'bridgeError': bridgeError,
+      'bridgeApplied': bridgeApplied,
       'tookMs': tookMs,
     });
-    if (rc == Status.ok && id == 'arbmag.string') {
+    if (effectiveOk && id == 'arbmag.string') {
       final nodes = result['arbmagNodes'] as int? ?? 0;
       final ready = result['arbmagReady'] as int? ?? 0;
       send({'evt': 'arbmag', 'nodes': nodes, 'ready': ready});
@@ -3209,6 +3339,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   Future<void> handleBypass(Map m) async {
     final value = m['value'] as bool;
+    final previous = bypass;
     bypass = value;
     final bridgeId = bridgeManager.activeId;
     final bridgeEpoch = bridgeManager.generation;
@@ -3217,6 +3348,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'on': value,
       'bridgeId': bridgeId,
     });
+    if (result['rc'] != Status.ok) {
+      bypass = previous;
+      dbgLog('bypass failed rc=${result['rc']} msg=${result['msg']}');
+      return;
+    }
     if (bridgeId == null) return;
     final err = result['bridgeError'];
     final brc = result['brc'] as int?;
@@ -3233,8 +3369,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         'on': value,
         'bridgeId': activeId,
       });
-      final rerr = r['bridgeError'];
-      if (rerr != null) dbgLog('$activeId: bypass resync failed: $rerr');
+      if (r['rc'] != Status.ok) {
+        dbgLog('$activeId: bypass resync failed rc=${r['rc']} '
+            'msg=${r['msg']}');
+      } else {
+        final rerr = r['bridgeError'];
+        if (rerr != null) dbgLog('$activeId: bypass resync failed: $rerr');
+      }
     }
   }
 
@@ -3255,22 +3396,31 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       final loadSlot = (m['slot'] as num?)?.toInt() ?? 0;
       final loadGen = handleLifetime.beginSlotLoad(loadSlot);
       m['_loadGen'] = loadGen;
-      try {
-        final hAddr = handle.address;
-        final r = await handleLifetime.track(
-          () => _pluginFfiOffThread({
-              'op': 'probe',
-              'handle': hAddr,
-              'path': m['path'] as String,
-          }),
-        );
-        m['_probeOk'] = r['ok'];
-        m['_probePlugins'] = r['plugins'];
-        m['_probeErr'] = r['err'];
-      } catch (e) {
-        m['_probeOk'] = false;
-        m['_probePlugins'] = const <dynamic>[];
-        m['_probeErr'] = 'probe-exception: $e';
+      final trusted = m['trusted'];
+      if (trusted is Map &&
+          !verifyTrustedPluginLoadIdentity(
+            (m['path'] as String?) ?? '',
+            trusted,
+          )) {
+        m['_trustedRejected'] = true;
+      } else {
+        try {
+          final hAddr = handle.address;
+          final r = await handleLifetime.track(
+            () => _pluginFfiOffThread({
+                'op': 'probe',
+                'handle': hAddr,
+                'path': m['path'] as String,
+            }),
+          );
+          m['_probeOk'] = r['ok'];
+          m['_probePlugins'] = r['plugins'];
+          m['_probeErr'] = r['err'];
+        } catch (e) {
+          m['_probeOk'] = false;
+          m['_probePlugins'] = const <dynamic>[];
+          m['_probeErr'] = 'probe-exception: $e';
+        }
       }
       if (!handleLifetime.slotCurrent(loadSlot, loadGen)) {
         m['_loadStale'] = true;
@@ -4021,13 +4171,22 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             break;
           }
         case 'apoHarvestState':
-          unawaited(handleApoHarvestState(m));
+          unawaited(serializeApoSlot(
+            (m['slot'] as num?)?.toInt() ?? 0,
+            () => handleApoHarvestState(m),
+          ));
           break;
         case 'apoSnapshotBaseline':
-          unawaited(handleApoSnapshotBaseline(m));
+          unawaited(serializeApoSlot(
+            (m['slot'] as num?)?.toInt() ?? 0,
+            () => handleApoSnapshotBaseline(m),
+          ));
           break;
         case 'apoRestoreBaseline':
-          unawaited(handleApoRestoreBaseline(m));
+          unawaited(serializeApoSlot(
+            (m['slot'] as num?)?.toInt() ?? 0,
+            () => handleApoRestoreBaseline(m),
+          ));
           break;
         case 'source51':
           // 0=混缩（默认） 1=直通；桥注入（试音）恒走 fold stereo，本旗只管本地渲染。
@@ -4125,6 +4284,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             final path = m['path'] as String;
+            if (m['_trustedRejected'] == true) {
+              dbgLog('plugin: load slot $slot rejected (trusted identity changed)');
+              pluginMirror[slot] = PluginSlotCfg();
+              slotLoadInFlight.remove(slot);
+              send({
+                'evt': 'pluginSlotLoaded',
+                'slot': slot,
+                'path': path,
+                'rc': 0,
+                'status': '{}',
+                'stage': 3,
+                'busy': false,
+                'errorMessage': 'trusted-source-changed',
+              });
+              send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+              break;
+            }
             final id = (m['id'] as String?) ?? '';
             /* P1/P2（2026-12-07 修正）：挂载前预检必须在**两条**加载路径上都跑。
              *
@@ -5809,7 +5985,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // 主 isolate 在 AppModel.dispose 里同名清理兜底。
       if (PlatformProfile.isLinux) {
         try {
-          linuxModes.dispose();
+          await linuxModes.dispose();
         } catch (e, st) {
           swallow(e, st);
         }
