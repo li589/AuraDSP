@@ -1536,6 +1536,10 @@ void _onBackendStatus(Map raw) {
 
   /// E1（2026-12-16）拆分：原 `case 'params':` 分支，逐字搬运。
   void _onParams(Map raw) {
+    if (raw['failed'] == true) {
+      if (_readbackPending) _readbackPending = false;
+      return;
+    }
     // Root 经典模式：参数全走效果 HAL，本地 isolate 引擎停在缺省链；
     // 采纳它的回读会把 UI 的效果/脚本冲刷回关闭（2026-12-04 真机
     // 实报「打开约 0.5s 后自动关闭」）。attach 期间模型即真相源，

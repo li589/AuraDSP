@@ -36,13 +36,15 @@ void main() {
   group('ENG-03 isolate 内嵌调用', () {
     test('调用点总数与 handle 空守卫', () {
       // source / capturemode / capturerestart / linuxmode /
-      // linuxreopen / streamBoundary 命令 = 6 处，增删须同步本账。
-      expect(call.allMatches(isolate).length, 6);
+      // linuxreopen = 5 处；streamBoundary 命令已转控制 worker（1 处）。
+      expect(call.allMatches(isolate).length, 5);
       // 每处调用都带 handle != null 守卫（引擎未建/已毁时不崩）。
       final guarded = RegExp(
         r'handle != null\)?\s*\{?\s*' + RegExp.escape(call),
       );
-      expect(guarded.allMatches(isolate).length, 6);
+      expect(guarded.allMatches(isolate).length, 5);
+      final worker = _read('lib/engine/isolate/audio_control_worker.dart');
+      expect(worker.contains('lib.streamBoundary?.call(handle)'), isTrue);
     });
 
     test('source 本地路径：kind!=stop、赋值后 playing 回执前', () {
@@ -100,17 +102,22 @@ void main() {
       expect(reopen.indexOf(call), greaterThan(reopen.indexOf('.reopen(')));
     });
 
-    test("case 'streamBoundary' 在 shutdown 前、本地引擎调用", () {
+    test("case 'streamBoundary' 在 shutdown 前、转发控制 worker", () {
       final seg = _segment(
         isolate,
         "case 'streamBoundary':",
         "case 'shutdown':",
       );
-      expect(seg, contains(call));
+      expect(seg, contains('unawaited(handleStreamBoundary())'));
+      final helper = extractBodyAfter(isolate, 'Future<void> handleStreamBoundary()');
+      expect(helper, contains("'op': 'streamBoundary'"));
       expect(
         isolate.indexOf("case 'streamBoundary':"),
         lessThan(isolate.indexOf("case 'shutdown':")),
       );
+      final worker = _read('lib/engine/isolate/audio_control_worker.dart');
+      expect(worker, contains("op == 'streamBoundary'"));
+      expect(worker, contains('lib.streamBoundary?.call(handle)'));
     });
   });
 

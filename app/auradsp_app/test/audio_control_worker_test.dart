@@ -1,5 +1,6 @@
 // audio_control_worker_test.dart — S3-A1 控制面 worker 集成/生命周期测试。
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:auradsp_app/engine/isolate/audio_control_worker.dart';
@@ -90,9 +91,57 @@ void main() {
       expect(lat['rc'], Status.ok);
       expect(lat['componentLatencyMs'], isA<Map>());
 
+      final gp = await worker.request({'op': 'getParams', 'rid': 42});
+      expect(gp['rc'], Status.ok);
+      final params = gp['params'] as Map;
+      expect(params['evt'], 'params');
+      expect(params['rid'], 42);
+      expect(params['channelsCount'], isA<int>());
+      expect(params['lpCode'], isA<String>());
+
       final bypass = await worker.setBypass(on: true);
       expect(bypass['rc'], Status.ok);
       expect(bypass['brc'], isNull);
+
+      final dirs = Float32List.fromList([0.0, 0.0]);
+      final left = Float32List.fromList(List<double>.filled(8, 0.0));
+      final right = Float32List.fromList(List<double>.filled(8, 0.0));
+      final hrtf = await worker.request({
+        'op': 'hrtfUpload',
+        'dirs': dirs,
+        'left': left,
+        'right': right,
+        'count': 1,
+        'taps': 8,
+        'rate': 48000,
+      });
+      expect(hrtf['rc'], Status.ok);
+      expect(hrtf['error'], '');
+      final hrtfBad = await worker.request({
+        'op': 'hrtfUpload',
+        'dirs': dirs,
+        'left': left,
+        'right': right,
+        'count': 2,
+        'taps': 8,
+        'rate': 48000,
+      });
+      expect(hrtfBad['error'], 'hrtf_shape');
+      final hrtfClear = await worker.request({'op': 'hrtfClear'});
+      expect(hrtfClear['rc'], Status.ok);
+      expect(hrtfClear['error'], '');
+
+      final boundary = await worker.request({'op': 'streamBoundary'});
+      expect(boundary['rc'], Status.ok);
+
+      final ev = await worker.request({'op': 'enginevalues', 'rate': 48000});
+      expect(ev['rc'], Status.ok);
+      final values = ev['values'] as Map;
+      expect(values['evt'], 'enginevalues');
+      final local = values['local'] as Map;
+      expect(local['rate'], 48000);
+      expect(local['mode'], isA<int>());
+      expect(local['fill'], isA<int>());
     } finally {
       await worker.close();
       lib.destroy(handle);
@@ -155,6 +204,43 @@ void main() {
       expect(bypass['rc'], Status.ok);
       expect(bypass['brc'], 0);
       expect(bypass['bridgeError'], isNull);
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
+
+  test('worker 通过真实 VM 桥 DLL 执行掩码控制', () async {
+    final vmPath = _findBridgeDll('auravm_bridge.dll');
+    if (enginePath == null || vmPath == null) {
+      markTestSkipped('engine or vm bridge dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    expect(handle.address, isNot(0));
+    final worker = AudioControlWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+      bridgePaths: {'vm': vmPath},
+      startTimeout: const Duration(seconds: 5),
+    );
+    try {
+      final mask = await worker.request({'op': 'vmSetBusMask', 'mask': 0x03});
+      expect(mask['rc'], Status.ok);
+      expect(mask['brc'], isA<int>());
+      final group = await worker.request({
+        'op': 'vmPluginGroupEnable',
+        'mask': 0x03,
+      });
+      expect(group['rc'], Status.ok);
+      expect(group['brc'], isA<int>());
+      final protect = await worker.request({
+        'op': 'vmPluginAutoProtect',
+        'on': true,
+      });
+      expect(protect['rc'], Status.ok);
+      expect(protect['brc'], isA<int>());
     } finally {
       await worker.close();
       lib.destroy(handle);

@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -16,6 +17,7 @@ import '../audio_vbridge.dart';
 import '../bridge_manager.dart';
 import '../debug_log.dart';
 import 'audio_control_ops.dart';
+import 'hrtf_payload.dart';
 
 class AudioControlWorker {
   AudioControlWorker({
@@ -449,6 +451,126 @@ void _audioControlWorkerMain(List<Object?> args) {
           'arbmagNodes': arbmagNodes,
           'arbmagReady': arbmagReady,
         });
+      } else if (op == 'getParams') {
+        final params = readEngineParams(lib, handle, rid: m['rid']);
+        reply.send({'reqId': reqId, 'rc': Status.ok, 'params': params});
+      } else if (op == 'hrtfUpload') {
+        final dirs = m['dirs'] as Float32List;
+        final left = m['left'] as Float32List;
+        final right = m['right'] as Float32List;
+        final count = (m['count'] as num).toInt();
+        final taps = (m['taps'] as num).toInt();
+        final rate = (m['rate'] as num).toInt();
+        final shapeError = hrtfPayloadShapeError(
+          dirs: dirs,
+          left: left,
+          right: right,
+          count: count,
+          taps: taps,
+        );
+        if (shapeError != null) {
+          reply.send({
+            'reqId': reqId,
+            'rc': Status.eParam,
+            'error': 'hrtf_shape',
+            'detail': shapeError,
+          });
+        } else {
+          final dirsPtr = malloc<Float>(dirs.length);
+          final leftPtr = malloc<Float>(left.length);
+          final rightPtr = malloc<Float>(right.length);
+          try {
+            dirsPtr.asTypedList(dirs.length).setAll(0, dirs);
+            leftPtr.asTypedList(left.length).setAll(0, left);
+            rightPtr.asTypedList(right.length).setAll(0, right);
+            final rc = lib.hrtfLoad(
+              handle,
+              dirsPtr,
+              leftPtr,
+              rightPtr,
+              count,
+              taps,
+              rate,
+            );
+            final err =
+                rc == 0 ? '' : lib.lastError(handle).toDartString();
+            reply.send({
+              'reqId': reqId,
+              'rc': rc,
+              'count': count,
+              'taps': taps,
+              'error': err,
+            });
+          } finally {
+            malloc.free(dirsPtr);
+            malloc.free(leftPtr);
+            malloc.free(rightPtr);
+          }
+        }
+      } else if (op == 'hrtfClear') {
+        final rc = lib.hrtfClear(handle);
+        final err = rc == 0 ? '' : lib.lastError(handle).toDartString();
+        reply.send({
+          'reqId': reqId,
+          'rc': rc,
+          'count': 0,
+          'taps': 0,
+          'error': err,
+        });
+      } else if (op == 'streamBoundary') {
+        lib.streamBoundary?.call(handle);
+        reply.send({'reqId': reqId, 'rc': Status.ok});
+      } else if (op == 'enginevalues') {
+        final resp = <String, dynamic>{'evt': 'enginevalues'};
+        final mode = AuraDspLib.getInt(lib, handle, 'channels.mode');
+        final fill = AuraDspLib.getInt(lib, handle, 'channels.upmix_fill');
+        resp['local'] = {
+          'mode': mode == -999999 ? -1 : mode,
+          'fill': fill == -999999 ? -1 : fill,
+          'rate': (m['rate'] as num?)?.toInt() ?? 0,
+        };
+        final bridgeId = m['bridgeId'] as String?;
+        if (bridgeId != null && bridgeId.isNotEmpty) {
+          try {
+            final bridge = loadBridge(bridgeId);
+            final bst = bridge.status();
+            if (bst != null && bst['running'] == true) {
+              resp['bridge'] = {
+                'mode': bridge.getIntParam('channels.mode') ?? -1,
+                'fill': bridge.getIntParam('channels.upmix_fill') ?? -1,
+                'rate': (bst['sr'] as num?)?.toInt() ?? 0,
+                'ch': (bst['outCh'] as num?)?.toInt() ?? 0,
+              };
+            }
+          } catch (e) {
+            // swallow: 桥状态读取失败按未运行处理
+          }
+        }
+        reply.send({'reqId': reqId, 'rc': Status.ok, 'values': resp});
+      } else if (op == 'vmSetBusMask') {
+        try {
+          final vm = loadBridge('vm') as AuraVmBridge;
+          final brc = vm.setBusMask((m['mask'] as num).toInt() & 0xFF);
+          reply.send({'reqId': reqId, 'rc': Status.ok, 'brc': brc});
+        } catch (e) {
+          reply.send({'reqId': reqId, 'rc': Status.eState, 'msg': '$e'});
+        }
+      } else if (op == 'vmPluginGroupEnable') {
+        try {
+          final vm = loadBridge('vm') as AuraVmBridge;
+          final brc = vm.pluginGroupEnable((m['mask'] as num).toInt() & 0xFF);
+          reply.send({'reqId': reqId, 'rc': Status.ok, 'brc': brc});
+        } catch (e) {
+          reply.send({'reqId': reqId, 'rc': Status.eState, 'msg': '$e'});
+        }
+      } else if (op == 'vmPluginAutoProtect') {
+        try {
+          final vm = loadBridge('vm') as AuraVmBridge;
+          final brc = vm.pluginAutoProtect((m['on'] as bool) ? 1 : 0);
+          reply.send({'reqId': reqId, 'rc': Status.ok, 'brc': brc});
+        } catch (e) {
+          reply.send({'reqId': reqId, 'rc': Status.eState, 'msg': '$e'});
+        }
       } else if (op == 'bridgeSetParam') {
         final bridgeId = m['bridgeId'] as String;
         final id = m['id'] as String;

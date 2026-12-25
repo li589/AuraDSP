@@ -87,19 +87,27 @@ void main() {
   group('isolate 源码形状（接线）', () {
     test('hrtfUpload：形状校验在 malloc / FFI 之前，失败回 hrtf_shape 码', () {
       final src = _isolateSource();
-      final i = src.indexOf("case 'hrtfUpload':");
-      expect(i, greaterThan(0));
-      final j = src.indexOf("case 'hrtfClear':", i);
-      final block = src.substring(i, j);
-      final check = block.indexOf('hrtfPayloadShapeError(');
-      final malloc = block.indexOf('malloc<Float>(');
-      expect(check, greaterThanOrEqualTo(0), reason: '送 FFI 前必须校验载荷形状');
-      expect(malloc, greaterThan(check), reason: '校验必须在分配/拷贝缓冲之前');
+      final block = extractBodyAfter(src, 'Future<void> handleHrtfUpload(');
+      expect(block, contains('hrtfPayloadShapeError('),
+          reason: '送 FFI 前必须校验载荷形状');
       // 校验结果必须真的被用来拒收（只调用不看结果等于没校验）。
       expect(block, contains('if (shapeError != null)'));
       expect(block, contains("'error': 'hrtf_shape'"));
-      expect(block, contains("'error': 'hrtf_local_only'"), reason: 'isolate 不写文案，只回机器码');
-      expect(block, isNot(contains('仅支持本地引擎模式')), reason: '不得回退成硬编码文案');
+      expect(block, contains("'error': 'hrtf_local_only'"),
+          reason: 'isolate 不写文案，只回机器码');
+      expect(block, isNot(contains('仅支持本地引擎模式')),
+          reason: '不得回退成硬编码文案');
+      final worker = readRepoSource(
+          'lib/engine/isolate/audio_control_worker.dart');
+      final wStart = worker.indexOf("op == 'hrtfUpload'");
+      expect(wStart, greaterThanOrEqualTo(0));
+      final wEnd = worker.indexOf("op == 'hrtfClear'", wStart);
+      final wBlock = worker.substring(wStart, wEnd);
+      final wCheck = wBlock.indexOf('hrtfPayloadShapeError(');
+      final wMalloc = wBlock.indexOf('malloc<Float>(');
+      expect(wCheck, greaterThanOrEqualTo(0));
+      expect(wMalloc, greaterThan(wCheck),
+          reason: 'worker 校验必须在分配/拷贝缓冲之前');
     });
 
     test('sourceseek：桥文件 0 帧时不做帧换算（clamp(0, −1) 会抛）', () {
