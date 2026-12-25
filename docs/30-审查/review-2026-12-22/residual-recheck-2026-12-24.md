@@ -197,3 +197,63 @@
 - RV18-ENG 21 提交：`dd7ea592`（代码/测试/生成物/方案文档）；`7124d99b`（Android HAL 钉死几何
   快照 seqlock，避免 `setNamedParam` 重钉与 `process` 并发撕裂）；本文档与 memory 回写随后提交。
 - RV22-APP-14 提交：`87afaa58`（代码/测试/方案文档）；本文档与 memory 回写随后提交。
+
+
+## 六、2026-12-25 APP1-20 修法二：EEL 编译移出音频 isolate
+
+### 6.1 owner 裁定
+
+- 队列策略 **1A**：每 id 最多一个 in-flight，pending 只留最新；被顶掉的 pending
+  立即回 `paramResult`（`superseded: true`、`rc: Status.eState`、`msg: 'superseded'`），
+  不写 `lpError` / `lpCompileMs`、不触发 `getParams`。
+- 桥 **2A**：三桥 `setParamStr` 与本地编译同轮在 worker 内完成；桥切换/重启用
+  `BridgeManager.generation` 代际 + worker-only 补发纠正。
+- G2 **3A**：相对基线 + 无欠载（`underruns/starved/stalls == 0`，
+  `pumpIntervalMs.p99 <= 基线 p99 + 1 块预算`，`writeGapMs.max <= bufferMs`）。
+- S2 **4A**：S1 + S2 同轮完整修复（编译/安装分离、`ctrl_mutex` 收窄）。
+
+### 6.2 落地
+
+- Dart：新增 `liveprog_compile_queue.dart`（1A 队列）、`liveprog_compile_worker.dart`
+  （常驻 worker isolate，加载引擎库与桥 DLL）；`audio_isolate.dart` 对
+  `liveprog.code` / `liveprogmc.code` 入队并统一处理回执；`bridge_manager.dart`
+  新增 `generation`；`state_events.dart` 识别 `superseded`。
+- 引擎：`auradsp_handle_s` 新增 `lp_compile_mutex`（锁序
+  `lp_compile_mutex -> ctrl_mutex`）；`liveprog.code` / `liveprogmc.code` 在
+  `ctrl_mutex` 外编译影子槽，快照与安装两段短临界区；`liveprog.unload` /
+  `liveprogmc.unload` 同锁序；`auradsp_destroy` 先等在途编译再释放资源；
+  `LiveProgCompilePrepare` / `LiveProgInstall` 与 `mc_liveprog_prepare` /
+  `mc_liveprog_install` 落地；legacy 改动登记 `engine/legacy/PATCHES.md` P-127。
+- 方案与实施记录：`docs/20-执行/APP1-20修法二-EEL编译移出音频isolate-实施-2026-12-25.md`。
+
+### 6.3 验证
+
+- `flutter analyze` 0 issue；新增 `liveprog_compile_queue_test`（6）、
+  `liveprog_compile_worker_test`（1，真实加载 `auradsp_engine.dll`）、
+  `liveprog_superseded_event_test`（1）PASS；APP1-20 相关 8 文件 43 项 PASS；
+  回归 11 文件 82 项 PASS。
+- 引擎构建 `auradsp_engine` + `dsp_boundary_test` OK；`dsp_boundary_test liveprog`
+  PASS（含新增编译锁边界并发测试）；liveprog 系列 smoke 10 项 PASS；
+  `smoke_gmem_region_table` PASS。
+- G2：`wasapi_pump_stats_test` 5 项 PASS；`ui_perf_report.py --self-test` PASS；
+  `smoke_ui_perf_report` PASS；**真机 10 s 重脚本连续拖动 WASAPI 测量未执行**
+  （需 owner 机器），真机 `wasapi.latest` 相对基线数据待补。
+- 门禁：`check_doc_links` / `doc_path_scan` / `patch_id_scan` /
+  `hardcoded_path_scan` / `l10n_freshness` / `abi_consistency` /
+  `gen_param_contract --check` / `gen_apo_param_layout --check` 全 PASS。
+- 行尾：已修改 tracked 文件除 `engine/engine_param_table.h` 保持原始 mixed
+  （仅 1 行 LF）外均为 LF；新增文件均 LF；`git -c core.whitespace=cr-at-eol diff --check`
+  无输出。
+
+### 6.4 既有失败与未验证边界
+
+- **既有失败（非本项引入）**：`e1_onmessage_split_test.dart` 两项结构断言期望
+  `_onMessage` 56 个 case，但 HEAD `state_events.dart` 已有 58 个
+  （`b059b994` / `24edb166` 新增 `wasapiPerf` / `asioPayloadTruncated` 未同步测试）；
+  本项未改 `_onMessage` 分发器，未修改该测试掩盖。
+- 三桥 worker 路径未用真实桥 DLL 做集成测试（仅代码路径与本地引擎 worker 测试；
+  桥 DLL 可能未构建）；桥回执判读由 `bridge_replay_test` 覆盖。
+- `LiveProgCompileInto` 立体声滑块初值改为 host `p.lp_param` 快照（旧为活动 VM
+  快照）；现有 liveprog smokes 全绿，语义差异已记录。
+- 提交：`2448ed1c`（代码/测试/生成物/PATCHES/方案文档）；本复核记录与 memory
+  回写随后提交。

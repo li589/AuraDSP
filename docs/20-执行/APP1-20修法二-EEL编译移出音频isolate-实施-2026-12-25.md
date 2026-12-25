@@ -288,4 +288,4 @@
 - `set_liveprog_code` / `set_liveprogmc_code` 安装后只要 `open` 就调用
   `apply_liveprog` / `apply_liveprogmc`（禁用时等价于显式 Disable/SetEnabled(0)）；
   现有测试通过。
-- 提交：`（见下方回写）`。
+- 提交：`2448ed1c`（代码/测试/生成物/PATCHES/方案文档）；复核记录与 memory 回写随后提交。
