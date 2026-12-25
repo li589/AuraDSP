@@ -4473,6 +4473,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       ..onStarted = () {
         if (apoPluginActive || apoTelemetryOn || asioControlMode) {
           syncControlMirrors();
+          if (apoPluginActive || apoTelemetryOn) {
+            fireControl({'op': 'apopublish'});
+          }
+          if (asioControlMode) {
+            fireControl({'op': 'asioFlushAll'});
+          }
         }
       };
     bridgePluginWorker = BridgePluginWorker();
