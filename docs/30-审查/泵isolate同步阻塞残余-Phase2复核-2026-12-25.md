@@ -45,6 +45,10 @@ Phase 2 复核发现 1 个高危（异步重建窗口泵可能拿到已释放的
   - `source` 的 ASIO 多声道重启（队列内复验 ASIO 仍 active）。
 - 复核后仍保留：`source` 接管时对 `windowsCapture.detach` 的调用未纳入
   `runModeOp`（source 路径本身已是异步长流程，属于既有边界，见 §3）。
+  - 2026-12-25 补记：`e615d4a4` 已将 `source` 接管的 `windowsCapture.detach`
+    纳入 `runModeOp`（`yieldCaptureToLocalSource`），并在文件解码提交新源前
+    再次让位、重查 `reqId != sourceRequestId`，见
+    [Phase 3 实施记录](../20-执行/泵isolate同步阻塞残余-Phase3实施-2026-12-25.md) §3.5。
 
 ### 2.3 中危：Linux 模式/状态 PA 操作交错
 
@@ -57,6 +61,10 @@ Phase 2 复核发现 1 个高危（异步重建窗口泵可能拿到已释放的
   `_rebuildVirtualAsync`、`reportStatusAsync` 均经队列执行；`_applyModeInnerAsync`
   在每个 worker await 后补 `if (_disposed) return;`，避免 dispose 后继续
   `_attachCapture`。`_rebuildInFlight`/`_rebuildPending` 合并语义保留。
+  - 2026-12-25 补记：`e615d4a4` 已将 `userSourceStarted`/`userSourceStopped`
+    纳入 `_serializeMode`，`_sendStatusWithProbe` 在队列内执行并捕获探针异常；
+    `_applyModeInnerAsync` 的 `!ensured`/catch 分支 unload await 后补
+    `_disposed` 检查。
 
 ### 2.4 低危：`WavFormatEx.cloneWithRate` 在 worker handoff 后可能解引用空指针
 
@@ -92,6 +100,8 @@ Phase 2 复核发现 1 个高危（异步重建窗口泵可能拿到已释放的
   非热路径）；owner 尚未追加确认该折中。
 - **`source` 接管**：Windows `source` 路径的 `windowsCapture.detach` 未纳入
   `runModeOp`；与桥模式命令的极端交错仍属既有异步 source 边界。
+  - 2026-12-25 补记：Windows detach 与解码后采集源泄漏已由 `e615d4a4` 收口；
+    `source` 命令之间的极端并发与文件解码期间桥模式启动仍属既有边界。
 - **Phase 1 剩余同步路径**：`applyEngineChannels` 本地 `channels.count`
   setValue、VAIO 500 ms 格式同步 `getInt`/`syncFormatsDirect`、桥
   `start/stop/detect/status/viz_read` 与 `replaySession` 仍留在音频 isolate
@@ -105,3 +115,7 @@ Phase 2 复核发现 1 个高危（异步重建窗口泵可能拿到已释放的
   `backend_switch_test`、`bridge_replay_test`、`audio_control_worker_test` 等）。
 - `smoke_d4b_swallow.py` 31 checks PASS；`smoke_ui_perf_report.py` PASS；
   文档门禁全 PASS；修改文件均 LF。
+- 2026-12-25 补记（`e615d4a4`）：`flutter analyze --no-pub` 0 issue；定向回归
+  452 项 PASS（451 项基线 + 1 项复核契约测试）；`smoke_d4b_swallow.py`
+  31 checks PASS（catch 437：A=422/B=12/C=3，C 类与限流出口覆盖钉未变）；
+  `smoke_ui_perf_report.py` PASS；文档门禁全 PASS。
