@@ -38,7 +38,6 @@ import 'backend_switch.dart';
 import 'bridge_manager.dart';
 import 'bridge_death_gate.dart';
 import 'bridge_plugin_ffi.dart';
-import 'apo_param_index.dart';
 import 'apo_plugin_block.dart';
 import 'apo_transit.dart';
 import 'debug_log.dart';
@@ -56,17 +55,18 @@ import 'isolate/bridge_seek.dart';
 import 'isolate/hrtf_payload.dart';
 import 'isolate/vaio_format_sync.dart';
 import 'local_channel_policy.dart';
-import 'seqlock_seq.dart';
 
 import '../core/error_sink.dart';
 import '../platform/platform_profile.dart';
+import 'audio_isolate_apo.dart';
+import 'audio_isolate_asio.dart';
+export 'audio_isolate_apo.dart';
+export 'audio_isolate_asio.dart';
 part 'audio_wav.dart';
 part 'audio_sources.dart';
 part 'audio_slots.dart';
 part 'audio_isolate_linux.dart';
 part 'audio_isolate_windows.dart';
-part 'audio_isolate_apo.dart';
-part 'audio_isolate_asio.dart';
 
 /* ---------------- 消息协议 ---------------- */
 

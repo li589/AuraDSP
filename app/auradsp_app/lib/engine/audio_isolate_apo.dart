@@ -1,5 +1,18 @@
-part of 'audio_isolate.dart';
+// audio_isolate_apo.dart — System APO 真处理的 App 侧通道（设计 P1）
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
 
+import 'package:ffi/ffi.dart';
+
+import 'apo_param_index.dart';
+import 'apo_plugin_block.dart';
+import 'apo_transit.dart';
+import 'apo_win32.dart';
+import 'auradsp_ffi.dart';
+import 'bridge_manager.dart';
+import 'debug_log.dart';
+import 'seqlock_seq.dart';
 // audio_isolate_apo.dart — System APO 真处理的 App 侧通道（设计 P1）
 //
 // docs/10-架构/SystemAPO引擎嵌入设计-2026-11-10.md D4/D7：
@@ -26,68 +39,6 @@ bool apoParamBlockStale({
 }) =>
     blockVersion != localVersion || blockCount < localCount;
 
-/// kernel32/advapi32 的惰性绑定（映射与安全描述符 API）。
-class _ApoWin32 {
-  _ApoWin32() {
-    final k32 = DynamicLibrary.open('kernel32.dll');
-    final a32 = DynamicLibrary.open('advapi32.dll');
-    createFileMappingW = k32.lookupFunction<
-        Pointer<Void> Function(Pointer<Void>, Pointer<Void>,
-            Uint32, Uint32, Uint32, Pointer<Utf16>),
-        Pointer<Void> Function(Pointer<Void>, Pointer<Void>, int, int,
-            int, Pointer<Utf16>)>('CreateFileMappingW');
-    openFileMappingW = k32.lookupFunction<
-        Pointer<Void> Function(Uint32, Int32, Pointer<Utf16>),
-        Pointer<Void> Function(int, int, Pointer<Utf16>)>(
-        'OpenFileMappingW');
-    mapViewOfFile = k32.lookupFunction<
-        Pointer<Void> Function(Pointer<Void>, Uint32, Uint32, Uint32,
-            IntPtr),
-        Pointer<Void> Function(Pointer<Void>, int, int, int, int)>(
-        'MapViewOfFile');
-    unmapViewOfFile = k32.lookupFunction<Int32 Function(Pointer<Void>),
-        int Function(Pointer<Void>)>('UnmapViewOfFile');
-    closeHandle = k32.lookupFunction<Int32 Function(Pointer<Void>),
-        int Function(Pointer<Void>)>('CloseHandle');
-    localFree = k32.lookupFunction<Pointer<Void> Function(Pointer<Void>),
-        Pointer<Void> Function(Pointer<Void>)>('LocalFree');
-    convertSddl = a32.lookupFunction<
-        Int32 Function(Pointer<Utf16>, Uint32, Pointer<Pointer<Void>>,
-            Pointer<Uint32>),
-        int Function(Pointer<Utf16>, int, Pointer<Pointer<Void>>,
-            Pointer<Uint32>)>(
-        'ConvertStringSecurityDescriptorToSecurityDescriptorW');
-  }
-
-  late final Pointer<Void> Function(
-      Pointer<Void>, Pointer<Void>, int, int, int, Pointer<Utf16>)
-      createFileMappingW;
-  late final Pointer<Void> Function(int, int, Pointer<Utf16>)
-      openFileMappingW;
-  late final Pointer<Void> Function(Pointer<Void>, int, int, int, int)
-      mapViewOfFile;
-  late final int Function(Pointer<Void>) unmapViewOfFile;
-  late final int Function(Pointer<Void>) closeHandle;
-  late final Pointer<Void> Function(Pointer<Void>) localFree;
-  late final int Function(
-      Pointer<Utf16>, int, Pointer<Pointer<Void>>, Pointer<Uint32>)
-      convertSddl;
-}
-
-_ApoWin32? _apoWin32Cache;
-_ApoWin32 _apoWin32() => _apoWin32Cache ??= _ApoWin32();
-
-final class _ApoSecurityAttributes extends Struct {
-  @Uint32()
-  external int nLength;
-  external Pointer<Void> lpSecurityDescriptor;
-  @Int32()
-  external int bInheritHandle;
-}
-
-const int _apoPageReadWrite = 0x04;
-const int _apoFileMapAllAccess = 0x000F001F;
-const int _apoFileMapRead = 0x00000004;
 const String _apoParamsName = 'Global\\AuraDSP_ApoParams';
 const String _apoTelemetryName = 'Global\\AuraDSP_ApoTelemetry';
 
@@ -409,7 +360,7 @@ class ApoParamPublisher {
     _send = send;
   }
 
-  Pointer<Void> _createMapping(_ApoWin32 w, Pointer<Utf16> name) {
+  Pointer<Void> _createMapping(ApoWin32 w, Pointer<Utf16> name) {
     // 穿透安全描述符（audiodg 的 LPAC 身份必须能打开本块）。
     final sddl = _apoSharedSddl.toNativeUtf16();
     final pSd = calloc<Pointer<Void>>();
@@ -418,12 +369,12 @@ class ApoParamPublisher {
     try {
       if (w.convertSddl(sddl, 1, pSd, pSize) == 0) return nullptr;
       sd = pSd.value;
-      final sa = calloc<_ApoSecurityAttributes>();
-      sa.ref.nLength = sizeOf<_ApoSecurityAttributes>();
+      final sa = calloc<ApoSecurityAttributes>();
+      sa.ref.nLength = sizeOf<ApoSecurityAttributes>();
       sa.ref.lpSecurityDescriptor = sd;
       sa.ref.bInheritHandle = 0;
       try {
-        return w.createFileMappingW(nullptr, sa.cast(), _apoPageReadWrite,
+        return w.createFileMappingW(nullptr, sa.cast(), apoPageReadWrite,
             0, kApoBlockMappingBytes, name);
       } finally {
         calloc.free(sa);
@@ -443,11 +394,11 @@ class ApoParamPublisher {
       return false; // APP1-123 退避中
     }
     try {
-      final w = _apoWin32();
+      final w = apoWin32();
       final name = _apoParamsName.toNativeUtf16();
       Pointer<Void> handle;
       try {
-        handle = w.openFileMappingW(_apoFileMapAllAccess, 0, name);
+        handle = w.openFileMappingW(apoFileMapAllAccess, 0, name);
         if (handle.address == 0) handle = _createMapping(w, name);
       } finally {
         calloc.free(name);
@@ -461,7 +412,7 @@ class ApoParamPublisher {
         return false;
       }
       final view = w.mapViewOfFile(
-          handle, _apoFileMapAllAccess, 0, 0, kApoBlockMappingBytes);
+          handle, apoFileMapAllAccess, 0, 0, kApoBlockMappingBytes);
       if (view.address == 0) {
         w.closeHandle(handle); // APP1-123 不泄漏句柄
         _noteMapFailure('apo publisher: map view failed, will retry');
@@ -873,8 +824,8 @@ class ApoTelemetryReader {
 
   void _close() {
     try {
-      if (_view != null) _apoWin32().unmapViewOfFile(_view!.cast());
-      if (_mapping != null) _apoWin32().closeHandle(_mapping!);
+      if (_view != null) apoWin32().unmapViewOfFile(_view!.cast());
+      if (_mapping != null) apoWin32().closeHandle(_mapping!);
     } catch (e) {
       dbgLog('apo telemetry close: $e');
     }
@@ -895,12 +846,12 @@ class ApoTelemetryReader {
 
   bool _open() {
     try {
-      final w = _apoWin32();
+      final w = apoWin32();
       final blockName =
           _targetId.isEmpty ? _apoTelemetryName : apoTelemetryNameFor(_targetId);
       final name = blockName.toNativeUtf16();
       try {
-        _mapping = w.openFileMappingW(_apoFileMapRead, 0, name);
+        _mapping = w.openFileMappingW(apoFileMapRead, 0, name);
       } finally {
         calloc.free(name);
       }
@@ -908,7 +859,7 @@ class ApoTelemetryReader {
         _mapping = null;
         return false; // APO 尚未创建回传块，下个 tick 再试（非故障）
       }
-      final view = w.mapViewOfFile(_mapping!, _apoFileMapRead, 0, 0, 4096);
+      final view = w.mapViewOfFile(_mapping!, apoFileMapRead, 0, 0, 4096);
       if (view.address == 0) {
         _close();
         return false;
@@ -1368,7 +1319,7 @@ class ApoPluginPublisher {
   bool _pubChain = true;
   bool _pubPdc = false;
 
-  Pointer<Void> _createMapping(_ApoWin32 w, Pointer<Utf16> name) {
+  Pointer<Void> _createMapping(ApoWin32 w, Pointer<Utf16> name) {
     final sddl = _apoSharedSddl.toNativeUtf16();
     final pSd = calloc<Pointer<Void>>();
     final pSize = calloc<Uint32>();
@@ -1376,12 +1327,12 @@ class ApoPluginPublisher {
     try {
       if (w.convertSddl(sddl, 1, pSd, pSize) == 0) return nullptr;
       sd = pSd.value;
-      final sa = calloc<_ApoSecurityAttributes>();
-      sa.ref.nLength = sizeOf<_ApoSecurityAttributes>();
+      final sa = calloc<ApoSecurityAttributes>();
+      sa.ref.nLength = sizeOf<ApoSecurityAttributes>();
       sa.ref.lpSecurityDescriptor = sd;
       sa.ref.bInheritHandle = 0;
       try {
-        return w.createFileMappingW(nullptr, sa.cast(), _apoPageReadWrite,
+        return w.createFileMappingW(nullptr, sa.cast(), apoPageReadWrite,
             0, kApoPluginBlockBytes, name);
       } finally {
         calloc.free(sa);
@@ -1404,11 +1355,11 @@ class ApoPluginPublisher {
       return false; // APP1-123 退避中
     }
     try {
-      final w = _apoWin32();
+      final w = apoWin32();
       final name = _mappingName.toNativeUtf16();
       Pointer<Void> handle;
       try {
-        handle = w.openFileMappingW(_apoFileMapAllAccess, 0, name);
+        handle = w.openFileMappingW(apoFileMapAllAccess, 0, name);
         if (handle.address == 0) handle = _createMapping(w, name);
       } finally {
         calloc.free(name);
@@ -1421,7 +1372,7 @@ class ApoPluginPublisher {
         return false;
       }
       final view = w.mapViewOfFile(
-          handle, _apoFileMapAllAccess, 0, 0, kApoPluginBlockBytes);
+          handle, apoFileMapAllAccess, 0, 0, kApoPluginBlockBytes);
       if (view.address == 0) {
         w.closeHandle(handle);
         _noteMapFailure('apo plugin publisher: map view failed, will retry');
