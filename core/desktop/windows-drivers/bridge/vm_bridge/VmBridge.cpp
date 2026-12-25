@@ -1092,7 +1092,14 @@ bool DestroyEngines() {
     if (!canDestroy)
         snprintf(g_b.note, sizeof(g_b.note), "engines-busy-leak");
     // 与按路建/销串行：Dart 线程的 vb_set_bus_mask 可能同时在动单组句柄。
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    // APP1-70：插件卸载 teardown 可能长期持有 g_engineMut；stop 路径不得
+    // 阻塞在锁上（会把音频 isolate 楔死），try_lock 失败即整桥 quarantine。
+    std::unique_lock<std::mutex> eng(g_engineMut, std::try_to_lock);
+    if (!eng.owns_lock()) {
+        snprintf(g_b.note, sizeof(g_b.note), "engine-busy-quarantine");
+        g_quarantined.store(true, std::memory_order_release);
+        return false;
+    }
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
         if (canDestroy && g_b.ctx.eng[g] && g_b.ctx.destroy)
             g_b.ctx.destroy(g_b.ctx.eng[g]);
@@ -1956,7 +1963,7 @@ int vb_stop() {
         snprintf(g_b.note, sizeof(g_b.note), "monitor-busy-quarantine");
         g_quarantined.store(true, std::memory_order_release);
         InterlockedExchange(&g_b.running, 0);
-        return 0;
+        return -1;
     }
     if (g_b.stop) g_b.stop();
     FreeTestFile();
@@ -1969,7 +1976,7 @@ int vb_stop() {
         g_quarantined.store(true, std::memory_order_release);
         LeaveCtl(true);
         InterlockedExchange(&g_b.running, 0);
-        return 0;
+        return -1;
     }
     if (g_b.ctx.scratchIn) free(g_b.ctx.scratchIn);
     if (g_b.ctx.scratchOut) free(g_b.ctx.scratchOut);

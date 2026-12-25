@@ -50,6 +50,7 @@ import 'isolate/liveprog_compile_queue.dart';
 import 'isolate/liveprog_compile_worker.dart';
 import 'isolate/audio_control_ops.dart';
 import 'isolate/audio_control_worker.dart';
+import 'isolate/bridge_plugin_worker.dart';
 import 'isolate/bridge_file_transport.dart';
 import 'isolate/bridge_seek.dart';
 import 'isolate/hrtf_payload.dart';
@@ -535,6 +536,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// S3-A1：控制面 worker（引擎控制 FFI + 桥 setParam/setParamStr，懒启动）。
   AudioControlWorker? controlWorker;
 
+  /// APP1-70：桥插件控制面 worker（load/unload/editor/preset/replay，懒启动）。
+  BridgePluginWorker? bridgePluginWorker;
+
+  /// 桥插件控制面忙态（key = '<bridgeId>:<slot>'）：超时后仍保持忙态直到
+  /// worker 迟到回执，期间拒绝同槽并发 load/unload。
+  final Set<String> bridgePluginBusy = <String>{};
+
+  /// 卸载超时后标记桥需要重启（不调用同步 stop，避免楔死音频 isolate）。
+  final Set<String> bridgePluginNeedsRestart = <String>{};
+
   /// 镜像同步代际（APP1-54）：桥停同步进行中再进桥/新一轮
   /// 同步都会推进代际，旧同步在每槽前复验并放弃。
   int mirrorSyncGen = 0;
@@ -928,18 +939,25 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     } catch (e, st) {
       swallow(e, st);
     }
+    var stopRc = 0;
     try {
-      vb?.stop();
+      stopRc = vb?.stop() ?? 0;
     } catch (e, st) {
       swallow(e, st);
+    }
+    if (stopRc != 0) {
+      dbgLog('vbmode: stop rc=$stopRc (quarantined)');
     }
     bridgeManager.clearActive(vb!);
     final resumeErr = resumeWasapi('vbmode');
     unawaited(handleLifetime.track(() => syncPluginMirrorToLocal(lib, handle)));
+    final stopNote = resumeErr != null
+        ? 'wasapi-resume-failed: $resumeErr'
+        : (stopRc != 0 ? 'bridge-stop-quarantined: rc=$stopRc' : null);
     send({
       'evt': 'vbstatus',
       'running': false,
-      if (resumeErr != null) 'note': 'wasapi-resume-failed: $resumeErr',
+      'note': ?stopNote,
     });
   }
 
@@ -956,6 +974,170 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           text: text,
           bridgeId: bridgeManager.activeId,
           bridgeEpoch: bridgeManager.generation,
+        ),
+      );
+    }
+  }
+
+  Future<void> runBridgePluginOp({
+    required String bridgeId,
+    required int slot,
+    required Map<String, dynamic> payload,
+    required void Function(Map<String, dynamic> r) onResult,
+    required void Function() onTimeout,
+    required void Function(Object e) onError,
+    void Function(Map<String, dynamic> r)? onLate,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    if (bridgePluginNeedsRestart.contains(bridgeId)) {
+      onError(StateError('bridge needs restart'));
+      return;
+    }
+    final worker = bridgePluginWorker;
+    if (worker == null) {
+      onError(StateError('bridge plugin worker unavailable'));
+      return;
+    }
+    final future = worker.request({
+      ...payload,
+      'bridgeId': bridgeId,
+      'slot': slot,
+    });
+    try {
+      final r = await future.timeout(timeout);
+      onResult(r);
+    } on TimeoutException {
+      onTimeout();
+      if (onLate != null) {
+        unawaited(
+          future.then((r) => onLate(r)).catchError((Object e) {
+            dbgLog('bridge plugin late op failed: $e');
+          }),
+        );
+      }
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  Future<void> handleBridgePluginReplaySlot({
+    required String bridgeId,
+    required int slot,
+    required PluginSlotCfg cfg,
+  }) async {
+    final key = '$bridgeId:$slot';
+    if (bridgePluginBusy.contains(key)) return;
+    bridgePluginBusy.add(key);
+    final path = cfg.path;
+    final id = cfg.id;
+    final channels = cfg.channels;
+    final stage = cfg.stage;
+    final bypass = cfg.bypass;
+    void applyReplay(Map<String, dynamic> r) {
+      final rc = (r['rc'] as num?)?.toInt() ?? 0;
+      final status = (r['status'] as String?) ?? '';
+      final settersOk = r['settersOk'] == true;
+      if (rc == 1) {
+        final outStage = (r['stage'] as num?)?.toInt() ?? stage;
+        final outBypass = r['bypass'] == true;
+        final outChannels = (r['channels'] as num?)?.toInt() ?? channels;
+        pluginMirror[slot]
+          ..loaded = true
+          ..path = path
+          ..id = id
+          ..bypass = outBypass
+          ..stage = outStage
+          ..channels = outChannels;
+        send({
+          'evt': 'pluginSlotLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': settersOk ? 1 : 0,
+          'status': status,
+          'stage': outStage,
+          'busy': false,
+        });
+        send({
+          'evt': 'pluginSlotBypass',
+          'slot': slot,
+          'bypass': outBypass,
+          'rc': settersOk ? 1 : 0,
+          'status': status,
+        });
+      } else {
+        pluginMirror[slot].loaded = false;
+        send({
+          'evt': 'pluginSlotLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': 0,
+          'status': status,
+          'stage': 3,
+          'busy': false,
+        });
+      }
+      bridgePluginBusy.remove(key);
+    }
+
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {
+        'op': 'replaySlot',
+        'path': path,
+        'id': id,
+        'channels': channels,
+        'stage': stage,
+        'bypass': bypass,
+      },
+      onResult: applyReplay,
+      onTimeout: () {
+        pluginMirror[slot].loaded = false;
+        send({
+          'evt': 'pluginSlotLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': 0,
+          'status': '',
+          'stage': 3,
+          'busy': false,
+          'errorMessage': 'plugin replay timeout',
+        });
+      },
+      onError: (e) {
+        pluginMirror[slot].loaded = false;
+        send({
+          'evt': 'pluginSlotLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': 0,
+          'status': '',
+          'stage': 3,
+          'busy': false,
+          'errorMessage': 'plugin replay failed: $e',
+        });
+        bridgePluginBusy.remove(key);
+      },
+      onLate: applyReplay,
+    );
+  }
+
+  void replayBridgePluginMirror(String bridgeId) {
+    for (var i = 0; i < _kPluginSlots; i++) {
+      final c = pluginMirror[i];
+      if (!c.loaded) continue;
+      final snapshot = PluginSlotCfg()
+        ..loaded = c.loaded
+        ..path = c.path
+        ..id = c.id
+        ..bypass = c.bypass
+        ..stage = c.stage
+        ..channels = c.channels;
+      unawaited(
+        handleBridgePluginReplaySlot(
+          bridgeId: bridgeId,
+          slot: i,
+          cfg: snapshot,
         ),
       );
     }
@@ -1041,7 +1223,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     } catch (e) {
       dbgLog('vbmode: auto-protect sync failed (old bridge dll?): $e');
     }
-    bridgeManager.replayPluginMirror(vb!, pluginMirror, send);
+    replayBridgePluginMirror('vm');
     unloadLocalSlotsWhileBridged();
     submitLiveprogReplayToWorker();
     bridgeVizNullLogged = false;
@@ -1101,19 +1283,26 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     } catch (e, st) {
       swallow(e, st);
     }
+    var stopRc = 0;
     try {
-      ab?.stop();
+      stopRc = ab?.stop() ?? 0;
     } catch (e, st) {
       swallow(e, st);
+    }
+    if (stopRc != 0) {
+      dbgLog('asiomode: stop rc=$stopRc (quarantined)');
     }
     bridgeManager.clearActive(ab!);
     asioDriverInUse = '';
     final resumeErr = resumeWasapi('asiomode');
     unawaited(handleLifetime.track(() => syncPluginMirrorToLocal(lib, handle)));
+    final stopNote = resumeErr != null
+        ? 'wasapi-resume-failed: $resumeErr'
+        : (stopRc != 0 ? 'bridge-stop-quarantined: rc=$stopRc' : null);
     send({
       'evt': 'asiostatus',
       'running': false,
-      if (resumeErr != null) 'note': 'wasapi-resume-failed: $resumeErr',
+      'note': ?stopNote,
     });
   }
 
@@ -1225,7 +1414,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     asioDriverInUse = drv;
     asioBufSize = bufSize;
     asioOutPair = outPair;
-    bridgeManager.replayPluginMirror(ab!, pluginMirror, send);
+    replayBridgePluginMirror('asio');
     unloadLocalSlotsWhileBridged();
     submitLiveprogReplayToWorker();
     bridgeVizNullLogged = false;
@@ -1296,10 +1485,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     } catch (e, st) {
       swallow(e, st);
     }
+    var stopRc = 0;
     try {
-      vaio?.stop();
+      stopRc = vaio?.stop() ?? 0;
     } catch (e, st) {
       swallow(e, st);
+    }
+    if (stopRc != 0) {
+      dbgLog('vaiomode: stop rc=$stopRc (quarantined)');
     }
     bridgeManager.clearActive(vaio!);
     // 下一次 VAIO 会话是新的桥/环实例，即使目标格式相同也要重新确认
@@ -1314,10 +1507,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     vaioOutputVaioInUse = false;
     final resumeErr = resumeWasapi('vaiomode');
     unawaited(handleLifetime.track(() => syncPluginMirrorToLocal(lib, handle)));
+    final stopNote = resumeErr != null
+        ? 'wasapi-resume-failed: $resumeErr'
+        : (stopRc != 0 ? 'bridge-stop-quarantined: rc=$stopRc' : null);
     send({
       'evt': 'vaiostatus',
       'running': false,
-      if (resumeErr != null) 'note': 'wasapi-resume-failed: $resumeErr',
+      'note': ?stopNote,
     });
   }
 
@@ -1430,7 +1626,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     vaioOutputEndpointInUse = outputEndpointSubstr;
     vaioMirrorInUse = monitorMirror;
     vaioOutputVaioInUse = outputVaio;
-    bridgeManager.replayPluginMirror(vaio!, pluginMirror, send);
+    replayBridgePluginMirror('vaio');
     unloadLocalSlotsWhileBridged();
     submitLiveprogReplayToWorker();
     bridgeVizNullLogged = false;
@@ -1734,6 +1930,471 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         return;
       }
     }
+  }
+
+  Future<void> handleBridgePluginLoad({
+    required String bridgeId,
+    required int slot,
+    required String path,
+    required String loadId,
+  }) async {
+    final key = '$bridgeId:$slot';
+    if (bridgePluginBusy.contains(key)) {
+      dbgLog('plugin: bridge load slot $slot rejected (busy)');
+      send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
+      return;
+    }
+    bridgePluginBusy.add(key);
+    send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
+    void applyLoaded(Map<String, dynamic> r) {
+      final rc = (r['rc'] as num?)?.toInt() ?? 0;
+      final status = (r['status'] as String?) ?? '';
+      if (rc == 1) {
+        final stage = (r['stage'] as num?)?.toInt() ?? 3;
+        final bypass = r['bypass'] == true;
+        pluginMirror[slot]
+          ..loaded = true
+          ..path = path
+          ..id = loadId
+          ..bypass = bypass
+          ..stage = stage;
+        send({
+          'evt': 'pluginSlotLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': rc,
+          'status': status,
+          'stage': stage,
+          'busy': false,
+        });
+      } else {
+        pluginMirror[slot] = PluginSlotCfg();
+        send({
+          'evt': 'pluginSlotLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': rc,
+          'status': status,
+          'stage': 3,
+          'busy': false,
+        });
+      }
+      send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+      bridgePluginBusy.remove(key);
+    }
+
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'load', 'path': path, 'id': loadId},
+      onResult: applyLoaded,
+      onTimeout: () {
+        pluginMirror[slot] = PluginSlotCfg();
+        send({
+          'evt': 'pluginSlotLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': 0,
+          'status': '',
+          'stage': 3,
+          'busy': false,
+          'errorMessage': 'plugin load timeout',
+        });
+        send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+      },
+      onError: (e) {
+        pluginMirror[slot] = PluginSlotCfg();
+        send({
+          'evt': 'pluginSlotLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': 0,
+          'status': '',
+          'stage': 3,
+          'busy': false,
+          'errorMessage': 'plugin load failed: $e',
+        });
+        send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+        bridgePluginBusy.remove(key);
+      },
+      onLate: applyLoaded,
+    );
+  }
+
+  Future<void> handleBridgePluginUnload({
+    required String bridgeId,
+    required int slot,
+  }) async {
+    final key = '$bridgeId:$slot';
+    if (bridgePluginBusy.contains(key)) {
+      dbgLog('plugin: bridge unload slot $slot rejected (busy)');
+      send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
+      return;
+    }
+    bridgePluginBusy.add(key);
+    send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
+    void applyUnloaded(Map<String, dynamic> r) {
+      final rc = (r['rc'] as num?)?.toInt() ?? 0;
+      final status = (r['status'] as String?) ?? '';
+      if (rc == 1) {
+        pluginMirror[slot] = PluginSlotCfg();
+        bridgePluginNeedsRestart.remove(bridgeId);
+      }
+      send({
+        'evt': 'pluginSlotUnloaded',
+        'slot': slot,
+        'rc': rc,
+        'status': status,
+        'busy': false,
+      });
+      send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+      bridgePluginBusy.remove(key);
+    }
+
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'unload'},
+      onResult: applyUnloaded,
+      onTimeout: () {
+        bridgePluginNeedsRestart.add(bridgeId);
+        dbgLog(
+          'plugin: bridge $bridgeId unload slot $slot timeout; '
+          'mark needs-restart',
+        );
+        send({
+          'evt': 'pluginSlotUnloaded',
+          'slot': slot,
+          'rc': 0,
+          'status': '',
+          'busy': false,
+        });
+        send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+      },
+      onError: (e) {
+        send({
+          'evt': 'pluginSlotUnloaded',
+          'slot': slot,
+          'rc': 0,
+          'status': '',
+          'busy': false,
+        });
+        send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+        bridgePluginBusy.remove(key);
+      },
+      onLate: applyUnloaded,
+    );
+  }
+
+  Future<void> handleBridgePluginSetBypass({
+    required String bridgeId,
+    required int slot,
+    required bool bypass,
+  }) async {
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'setBypass', 'bypass': bypass},
+      onResult: (r) {
+        final rc = (r['rc'] as num?)?.toInt() ?? 0;
+        final status = (r['status'] as String?) ?? '';
+        if (rc == 1) pluginMirror[slot].bypass = bypass;
+        send({
+          'evt': 'pluginSlotBypass',
+          'slot': slot,
+          'bypass': bypass,
+          'rc': rc,
+          'status': status,
+        });
+      },
+      onTimeout: () {
+        send({
+          'evt': 'pluginSlotBypass',
+          'slot': slot,
+          'bypass': bypass,
+          'rc': 0,
+          'status': '',
+        });
+      },
+      onError: (e) {
+        send({
+          'evt': 'pluginSlotBypass',
+          'slot': slot,
+          'bypass': bypass,
+          'rc': 0,
+          'status': '',
+        });
+      },
+    );
+  }
+
+  Future<void> handleBridgePluginGetStatus({
+    required String bridgeId,
+    required int slot,
+  }) async {
+    if (bridgePluginBusy.contains('$bridgeId:$slot')) return;
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'getStatus'},
+      onResult: (r) {
+        send({
+          'evt': 'pluginSlotStatus',
+          'slot': slot,
+          'status': (r['status'] as String?) ?? '',
+          'stage': (r['stage'] as num?)?.toInt() ?? 3,
+          'editorOpen': r['editorOpen'] == true,
+        });
+      },
+      onTimeout: () {
+        send({
+          'evt': 'pluginSlotStatus',
+          'slot': slot,
+          'status': '',
+          'stage': 3,
+          'editorOpen': false,
+        });
+      },
+      onError: (e) {
+        send({
+          'evt': 'pluginSlotStatus',
+          'slot': slot,
+          'status': '',
+          'stage': 3,
+          'editorOpen': false,
+        });
+      },
+    );
+  }
+
+  Future<void> handleBridgePluginShowEditor({
+    required String bridgeId,
+    required int slot,
+    required int group,
+    required String title,
+  }) async {
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'showEditor', 'group': group, 'title': title},
+      onResult: (r) {
+        send({
+          'evt': 'pluginSlotEditorResult',
+          'slot': slot,
+          'action': 'show',
+          'rc': (r['rc'] as num?)?.toInt() ?? 0,
+        });
+      },
+      onTimeout: () {
+        send({
+          'evt': 'pluginSlotEditorResult',
+          'slot': slot,
+          'action': 'show',
+          'rc': 0,
+        });
+      },
+      onError: (e) {
+        send({
+          'evt': 'pluginSlotEditorResult',
+          'slot': slot,
+          'action': 'show',
+          'rc': 0,
+        });
+      },
+    );
+  }
+
+  Future<void> handleBridgePluginCloseEditor({
+    required String bridgeId,
+    required int slot,
+    required int group,
+  }) async {
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'closeEditor', 'group': group},
+      onResult: (r) {
+        send({
+          'evt': 'pluginSlotEditorResult',
+          'slot': slot,
+          'action': 'close',
+          'rc': (r['rc'] as num?)?.toInt() ?? 0,
+        });
+      },
+      onTimeout: () {
+        send({
+          'evt': 'pluginSlotEditorResult',
+          'slot': slot,
+          'action': 'close',
+          'rc': 0,
+        });
+      },
+      onError: (e) {
+        send({
+          'evt': 'pluginSlotEditorResult',
+          'slot': slot,
+          'action': 'close',
+          'rc': 0,
+        });
+      },
+    );
+  }
+
+  Future<void> handleBridgePluginSetInsertStage({
+    required String bridgeId,
+    required int slot,
+    required int stage,
+  }) async {
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'setInsertStage', 'stage': stage},
+      onResult: (r) {
+        final rc = (r['rc'] as num?)?.toInt() ?? 0;
+        if (rc == 1) pluginMirror[slot].stage = stage;
+        send({
+          'evt': 'pluginSlotInsertStage',
+          'slot': slot,
+          'stage': stage,
+          'rc': rc,
+        });
+      },
+      onTimeout: () {
+        send({
+          'evt': 'pluginSlotInsertStage',
+          'slot': slot,
+          'stage': stage,
+          'rc': 0,
+        });
+      },
+      onError: (e) {
+        send({
+          'evt': 'pluginSlotInsertStage',
+          'slot': slot,
+          'stage': stage,
+          'rc': 0,
+        });
+      },
+    );
+  }
+
+  Future<void> handleBridgePluginSetChannels({
+    required String bridgeId,
+    required int slot,
+    required int mask,
+    required int group,
+  }) async {
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'setChannels', 'mask': mask, 'group': group},
+      onResult: (r) {
+        final rc = (r['rc'] as num?)?.toInt() ?? 0;
+        if (rc == 1) pluginMirror[slot].channels = mask;
+        send({
+          'evt': 'pluginSlotChannels',
+          'slot': slot,
+          'mask': mask,
+          'group': group,
+          'rc': rc,
+        });
+      },
+      onTimeout: () {
+        send({
+          'evt': 'pluginSlotChannels',
+          'slot': slot,
+          'mask': mask,
+          'group': group,
+          'rc': 0,
+        });
+      },
+      onError: (e) {
+        send({
+          'evt': 'pluginSlotChannels',
+          'slot': slot,
+          'mask': mask,
+          'group': group,
+          'rc': 0,
+        });
+      },
+    );
+  }
+
+  Future<void> handleBridgePluginSavePreset({
+    required String bridgeId,
+    required int slot,
+    required int group,
+    required String path,
+  }) async {
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'savePreset', 'group': group, 'path': path},
+      onResult: (r) {
+        send({
+          'evt': 'pluginSlotPresetSaved',
+          'slot': slot,
+          'path': path,
+          'rc': (r['rc'] as num?)?.toInt() ?? 0,
+        });
+      },
+      onTimeout: () {
+        send({
+          'evt': 'pluginSlotPresetSaved',
+          'slot': slot,
+          'path': path,
+          'rc': 0,
+        });
+      },
+      onError: (e) {
+        send({
+          'evt': 'pluginSlotPresetSaved',
+          'slot': slot,
+          'path': path,
+          'rc': 0,
+        });
+      },
+    );
+  }
+
+  Future<void> handleBridgePluginLoadPreset({
+    required String bridgeId,
+    required int slot,
+    required int group,
+    required String path,
+  }) async {
+    await runBridgePluginOp(
+      bridgeId: bridgeId,
+      slot: slot,
+      payload: {'op': 'loadPreset', 'group': group, 'path': path},
+      onResult: (r) {
+        send({
+          'evt': 'pluginSlotPresetLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': (r['rc'] as num?)?.toInt() ?? 0,
+          'status': (r['status'] as String?) ?? '{}',
+        });
+      },
+      onTimeout: () {
+        send({
+          'evt': 'pluginSlotPresetLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': 0,
+          'status': '{}',
+        });
+      },
+      onError: (e) {
+        send({
+          'evt': 'pluginSlotPresetLoaded',
+          'slot': slot,
+          'path': path,
+          'rc': 0,
+          'status': '{}',
+        });
+      },
+    );
   }
 
   Future<void> handleHrtfUpload(Map m) async {
@@ -3122,44 +3783,18 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               dbgLog('probe: ${probe.err} -> continue original load');
             }
 
-            final pb = activePluginBridge();
-            if (pb != null) {
-              // 桥引擎才是当前音频路径：同步加载（RT 在原生线程，不受阻）。
-              send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
-              final rc = pb.load(slot, path, id: loadId);
-              if (rc == 1) {
-                final stage = pb.getInsertStage(slot);
-                final bypass = pb.getBypass(slot);
-                pluginMirror[slot]
-                  ..loaded = true
-                  ..path = path
-                  // 与本地加载分支同口径：空 id 时记录预检实际选中的条目，
-                  // 否则桥重建/切回本地会按空 id 重新选择。
-                  ..id = loadId
-                  ..bypass = bypass
-                  ..stage = stage;
-                send({
-                  'evt': 'pluginSlotLoaded',
-                  'slot': slot,
-                  'path': path,
-                  'rc': rc,
-                  'status': pb.getStatus(slot),
-                  'stage': stage,
-                  'busy': false,
-                });
-              } else {
-                pluginMirror[slot] = PluginSlotCfg();
-                send({
-                  'evt': 'pluginSlotLoaded',
-                  'slot': slot,
-                  'path': path,
-                  'rc': rc,
-                  'status': pb.getStatus(slot),
-                  'stage': 3,
-                  'busy': false,
-                });
-              }
-              send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              // APP1-70：桥插件加载走独立 worker，5 s 超时只标记槽失败，
+              // 不阻塞音频 isolate；迟到成功由 worker 回执补发。
+              unawaited(
+                handleBridgePluginLoad(
+                  bridgeId: bridgeId,
+                  slot: slot,
+                  path: path,
+                  loadId: loadId,
+                ),
+              );
               break;
             }
             if (l != null && h != null) {
@@ -3299,19 +3934,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
             handleLifetime.invalidateSlot(slot); // APP1-02
-            final pb = activePluginBridge();
-            if (pb != null) {
-              send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': true});
-              final rc = pb.unload(slot);
-              if (rc == 1) pluginMirror[slot] = PluginSlotCfg();
-              send({
-                'evt': 'pluginSlotUnloaded',
-                'slot': slot,
-                'rc': rc,
-                'status': pb.getStatus(slot),
-                'busy': false,
-              });
-              send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              unawaited(
+                handleBridgePluginUnload(bridgeId: bridgeId, slot: slot),
+              );
               break;
             }
             final l = lib;
@@ -3333,17 +3960,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
             final bypassVal = m['bypass'] as bool;
-            final pb = activePluginBridge();
-            if (pb != null) {
-              final rc = pb.setBypass(slot, bypassVal);
-              if (rc == 1) pluginMirror[slot].bypass = bypassVal;
-              send({
-                'evt': 'pluginSlotBypass',
-                'slot': slot,
-                'bypass': bypassVal,
-                'rc': rc,
-                'status': pb.getStatus(slot),
-              });
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              unawaited(
+                handleBridgePluginSetBypass(
+                  bridgeId: bridgeId,
+                  slot: slot,
+                  bypass: bypassVal,
+                ),
+              );
               break;
             }
             if (lib != null && handle != null) {
@@ -3386,21 +4011,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // diff 同步进插件块（发布者未激活时为空操作）。
             syncApoPlugins();
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
-            final pb = activePluginBridge();
-            if (pb != null) {
-              // P1-1 路由锁定轮询兜底：任一组编辑器开着即视为打开
-              // （用户直接点插件自带关闭按钮也能解锁）。
-              var editorOpen = false;
-              for (var g = 0; g < 8 && !editorOpen; g++) {
-                if (pb.isEditorOpen(slot, group: g)) editorOpen = true;
-              }
-              send({
-                'evt': 'pluginSlotStatus',
-                'slot': slot,
-                'status': pb.getStatus(slot),
-                'stage': pb.getInsertStage(slot),
-                'editorOpen': editorOpen,
-              });
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              unawaited(
+                handleBridgePluginGetStatus(bridgeId: bridgeId, slot: slot),
+              );
               break;
             }
             if (lib != null && handle != null) {
@@ -3434,14 +4049,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final title = (m['title'] as String?) ?? '';
             // v2：VB 多总线按路打开编辑器（group>=0 才有效；其余模式 -1）
             final group = (m['group'] as num?)?.toInt() ?? -1;
-            final pb = activePluginBridge();
-            if (pb != null) {
-              send({
-                'evt': 'pluginSlotEditorResult',
-                'slot': slot,
-                'action': 'show',
-                'rc': pb.showEditor(slot, group: group, title: title),
-              });
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              unawaited(
+                handleBridgePluginShowEditor(
+                  bridgeId: bridgeId,
+                  slot: slot,
+                  group: group,
+                  title: title,
+                ),
+              );
               break;
             }
             if (lib != null && handle != null) {
@@ -3483,14 +4100,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
             final group = (m['group'] as num?)?.toInt() ?? -1;
-            final pb = activePluginBridge();
-            if (pb != null) {
-              send({
-                'evt': 'pluginSlotEditorResult',
-                'slot': slot,
-                'action': 'close',
-                'rc': pb.closeEditor(slot, group: group),
-              });
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              unawaited(
+                handleBridgePluginCloseEditor(
+                  bridgeId: bridgeId,
+                  slot: slot,
+                  group: group,
+                ),
+              );
               break;
             }
             if (lib != null && handle != null) {
@@ -3530,16 +4148,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
             final stage = (m['stage'] as num).toInt();
-            final pb = activePluginBridge();
-            if (pb != null) {
-              final rc = pb.setInsertStage(slot, stage);
-              if (rc == 1) pluginMirror[slot].stage = stage;
-              send({
-                'evt': 'pluginSlotInsertStage',
-                'slot': slot,
-                'stage': stage,
-                'rc': rc,
-              });
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              unawaited(
+                handleBridgePluginSetInsertStage(
+                  bridgeId: bridgeId,
+                  slot: slot,
+                  stage: stage,
+                ),
+              );
               break;
             }
             if (lib != null && handle != null) {
@@ -3566,29 +4183,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // P1-3 per-group Ch：group>=0 只发该组（VB 具体路）；
             // -1 非 VB 单引擎 / VB 遗留 -1 路（见下方 A1 注释）。
             final group = (m['group'] as num?)?.toInt() ?? -1;
-            final pb = activePluginBridge();
-            if (pb != null) {
-              // A1（2026-10-22 审查）：VB 多组桥下 group<0 不是合法路
-              // （v3.3 已撤「全部」）。旧实现回落 pb.setChannels
-              // （vb_plugin_slot_set_channels = 全组扇出）——与 save 侧
-              // eng[0] 单发不对称，重挂时未编辑路被污染。新桥统一「单组 0」
-              // 语义；老桥（无 _g 导出）保持原回落。
-              int rc;
-              if (group >= 0) {
-                rc = pb.setChannelsG(slot, group, mask);
-              } else if (pb.hasSetChannelsG) {
-                rc = pb.setChannelsG(slot, 0, mask);
-              } else {
-                rc = pb.setChannels(slot, mask);
-              }
-              if (rc == 1) pluginMirror[slot].channels = mask;
-              send({
-                'evt': 'pluginSlotChannels',
-                'slot': slot,
-                'mask': mask,
-                'group': group, // A4：回执携带路由，Dart 按路归位
-                'rc': rc,
-              });
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              unawaited(
+                handleBridgePluginSetChannels(
+                  bridgeId: bridgeId,
+                  slot: slot,
+                  mask: mask,
+                  group: group,
+                ),
+              );
               break;
             }
             if (lib != null && handle != null) {
@@ -3616,28 +4220,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
             final group = (m['group'] as num?)?.toInt() ?? -1;
             final path = m['path'] as String;
-            final pb = activePluginBridge();
-            if (pb != null) {
-              // A1（2026-10-22 审查）：save 侧 pb.savePreset 仅 eng[0]
-              // （vb_plugin_slot_save_preset），load 侧 pb.loadPreset 却
-              // 全组扇出（vb_plugin_slot_load_preset）——不对称使重挂/模式
-              // 切换后未编辑路由被 eng[0] 状态污染。新桥统一「单组 0」。
-              int rc;
-              if (group >= 0) {
-                rc = pb.savePresetG(slot, group, path);
-              } else if (pb.hasSavePresetG) {
-                // F-5：save 侧按自身能力探测（中间态桥：只有 save_g 时
-                // 也走单组 0，不再整族回落 eng[0] 单发）。
-                rc = pb.savePresetG(slot, 0, path);
-              } else {
-                rc = pb.savePreset(slot, path);
-              }
-              send({
-                'evt': 'pluginSlotPresetSaved',
-                'slot': slot,
-                'path': path,
-                'rc': rc,
-              });
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              unawaited(
+                handleBridgePluginSavePreset(
+                  bridgeId: bridgeId,
+                  slot: slot,
+                  group: group,
+                  path: path,
+                ),
+              );
               break;
             }
             if (lib != null && handle != null) {
@@ -3680,26 +4272,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             final slot = (m['slot'] as num?)?.toInt() ?? 0;
             final group = (m['group'] as num?)?.toInt() ?? -1;
             final path = m['path'] as String;
-            final pb = activePluginBridge();
-            if (pb != null) {
-              // A1：与 save 侧对称——新桥 group<0 = 单组 0（不再全组扇出），
-              // 杜绝 eng[0] 状态污染未编辑路由；老桥保持原回落。
-              int rc;
-              if (group >= 0) {
-                rc = pb.loadPresetG(slot, group, path);
-              } else if (pb.hasLoadPresetG) {
-                // F-5：load 侧按自身能力探测（独立于 save_g）。
-                rc = pb.loadPresetG(slot, 0, path);
-              } else {
-                rc = pb.loadPreset(slot, path);
-              }
-              send({
-                'evt': 'pluginSlotPresetLoaded',
-                'slot': slot,
-                'path': path,
-                'rc': rc,
-                'status': pb.getStatus(slot),
-              });
+            final bridgeId = bridgeManager.activeId;
+            if (activePluginBridge() != null && bridgeId != null) {
+              unawaited(
+                handleBridgePluginLoadPreset(
+                  bridgeId: bridgeId,
+                  slot: slot,
+                  group: group,
+                  path: path,
+                ),
+              );
               break;
             }
             if (lib != null && handle != null) {
@@ -3837,6 +4419,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       enginePath: AuraDspLib.loadedPath ?? '',
       handleAddress: handle.address,
     );
+    bridgePluginWorker = BridgePluginWorker();
     // FileGate 资源上限来自 config（此前引擎写死 256MiB / 16M 帧）
     AuraDspLib.setValue(
       lib,
@@ -4782,6 +5365,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         // 预设/槽任务/编译 worker）排空；超时宁可漏句柄，绝不 use-after-free。
         handleLifetime.beginClosing();
         liveprogQueue?.close();
+        await bridgePluginWorker?.close();
         final drained = await handleLifetime.waitDrained(
           const Duration(seconds: 10),
         );

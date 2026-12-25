@@ -11,12 +11,11 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import '../auradsp_ffi.dart';
-import '../audio_abridge.dart';
-import '../audio_vaio_bridge.dart';
 import '../audio_vbridge.dart';
 import '../bridge_manager.dart';
 import '../debug_log.dart';
 import 'audio_control_ops.dart';
+import 'bridge_worker_common.dart';
 import 'hrtf_payload.dart';
 
 class AudioControlWorker {
@@ -277,37 +276,6 @@ class AudioControlWorker {
   }
 }
 
-AudioBridgeCommon _openBridgeAtPath(String id, String path) {
-  switch (id) {
-    case 'vm':
-      return AuraVmBridge.openPath(path);
-    case 'asio':
-      return AuraAsioBridge.openPath(path);
-    case 'vaio':
-      return AuraVaioBridge.openPath(path);
-    default:
-      throw StateError('unknown bridge: $id');
-  }
-}
-
-List<BridgeDesc> _bridgeDescs(Map<String, String> bridgePaths) {
-  if (bridgePaths.isEmpty) return builtinBridgeDescs();
-  return [
-    for (final d in builtinBridgeDescs())
-      if (bridgePaths.containsKey(d.id))
-        BridgeDesc(
-          id: d.id,
-          displayName: d.displayName,
-          dllName: d.dllName,
-          envVar: d.envVar,
-          prefix: d.prefix,
-          load: () => _openBridgeAtPath(d.id, bridgePaths[d.id]!),
-        )
-      else
-        d,
-  ];
-}
-
 void _audioControlWorkerMain(List<Object?> args) {
   debugLogUseRole('ctrl');
   final reply = args[0] as SendPort;
@@ -326,7 +294,7 @@ void _audioControlWorkerMain(List<Object?> args) {
     return;
   }
   final handle = Pointer<Void>.fromAddress(handleAddress);
-  final bridgeManager = BridgeManager(descs: _bridgeDescs(bridgePaths));
+  final bridgeManager = BridgeManager(descs: bridgeDescs(bridgePaths));
   final bridges = <String, AudioBridgeCommon>{};
   AudioBridgeCommon loadBridge(String id) => bridges.putIfAbsent(
         id,
