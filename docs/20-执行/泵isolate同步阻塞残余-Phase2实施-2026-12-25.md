@@ -153,6 +153,8 @@ Phase 2a/2b/2c 均已落地：
 - WASAPI COM 创建复用控制面 worker 队列：若驱动在 `Initialize`/`GetMixFormat`
   长时间阻塞，会阻塞后续控制请求（泵仍运行）；本轮未加超时或独立 WASAPI worker，
   后续如需彻底隔离可拆独立 worker。
+  - 2026-12-25 补记：Phase 3（`3718426d`）已拆专用 `WasapiComWorker` 并加
+    8 s 超时/放弃重启，见 [Phase 3 实施记录](泵isolate同步阻塞残余-Phase3实施-2026-12-25.md)。
 
 ## 6. 回退
 
