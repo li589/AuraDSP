@@ -647,6 +647,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   int mirrorSyncGen = 0;
   final Map<int, bool> slotPendingBypass = <int, bool>{};
 
+  /// 桥 stop/start 后清理该桥的插件控制面忙态与 needs-restart 标记：
+  /// 旧会话的迟到回执/超时不应把新会话永久卡在 busy 或 needs-restart。
+  void clearBridgePluginControlState(String bridgeId) {
+    bridgePluginNeedsRestart.remove(bridgeId);
+    bridgePluginBusy.removeWhere((key) => key.startsWith('$bridgeId:'));
+  }
+
   /// 当前真正处理音频的后端插件入口；未进桥返回 null（走本地引擎）。
   BridgePluginFfi? activePluginBridge() {
     try {
@@ -1054,6 +1061,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   }
 
   void stopVbBridge() {
+    clearBridgePluginControlState('vm');
     if (!bridgeManager.isActive('vm')) return;
     dbgLog('vbmode: stop requested');
     try {
@@ -1109,8 +1117,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     required void Function() onTimeout,
     required void Function(Object e) onError,
     void Function(Map<String, dynamic> r)? onLate,
+    void Function(Object e)? onLateError,
     Duration timeout = const Duration(seconds: 5),
   }) async {
+    if (handleLifetime.closing) {
+      onError(StateError('engine closing'));
+      return;
+    }
     if (bridgePluginNeedsRestart.contains(bridgeId)) {
       onError(StateError('bridge needs restart'));
       return;
@@ -1125,18 +1138,22 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'bridgeId': bridgeId,
       'slot': slot,
     });
+    // 超时只结束等待，不结束原生调用：track 必须跟到底层 future 完成，
+    // 否则 shutdown 的 waitDrained 会在原生 FFI 仍持桥引擎时放行 destroy。
+    final tracked = handleLifetime.track(() => future);
     try {
-      final r = await future.timeout(timeout);
+      final r = await tracked.timeout(timeout);
       onResult(r);
     } on TimeoutException {
       onTimeout();
-      if (onLate != null) {
-        unawaited(
-          future.then((r) => onLate(r)).catchError((Object e) {
-            dbgLog('bridge plugin late op failed: $e');
-          }),
-        );
-      }
+      unawaited(
+        tracked.then((r) {
+          onLate?.call(r);
+        }).catchError((Object e) {
+          dbgLog('bridge plugin late op failed: $e');
+          onLateError?.call(e);
+        }),
+      );
     } catch (e) {
       onError(e);
     }
@@ -1241,6 +1258,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         bridgePluginBusy.remove(key);
       },
       onLate: applyReplay,
+      onLateError: (e) {
+        bridgePluginBusy.remove(key);
+      },
     );
   }
 
@@ -1316,6 +1336,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       dbgLog('vbmode: start preempted by dead bridge - recycling first');
       stopVbBridge();
     }
+    clearBridgePluginControlState('vm');
     dbgLog('vbmode: start requested');
     try {
       vb ??= bridgeManager.load<AuraVmBridge>('vm');
@@ -1459,6 +1480,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   }
 
   void stopAsioBridge() {
+    clearBridgePluginControlState('asio');
     if (!bridgeManager.isActive('asio')) return;
     dbgLog('asiomode: stop requested');
     try {
@@ -1506,6 +1528,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       dbgLog('asiomode: start preempted by dead bridge - recycling first');
       stopAsioBridge();
     }
+    clearBridgePluginControlState('asio');
     dbgLog(
       'asiomode: start requested driver="$driver" '
       'buf=$bufSize pair=$outPair ch=$channels',
@@ -1683,6 +1706,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   }
 
   void stopVaioBridge() {
+    clearBridgePluginControlState('vaio');
     // 自愈重试登记先清（第四十七轮 S4）：桥从未启动成功时
     // 不在 active 记账里，下面的早退不能把重试留着。
     vaioRetryPending = false;
@@ -1739,6 +1763,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       dbgLog('vaiomode: start preempted by dead bridge - recycling first');
       stopVaioBridge();
     }
+    clearBridgePluginControlState('vaio');
     dbgLog(
       'vaiomode: start requested output="$outputEndpointSubstr" mirror=$monitorMirror outvaio=$outputVaio',
     );
@@ -2210,6 +2235,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         bridgePluginBusy.remove(key);
       },
       onLate: applyLoaded,
+      onLateError: (e) {
+        bridgePluginBusy.remove(key);
+      },
     );
   }
 
@@ -2275,6 +2303,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         bridgePluginBusy.remove(key);
       },
       onLate: applyUnloaded,
+      onLateError: (e) {
+        bridgePluginBusy.remove(key);
+      },
     );
   }
 
@@ -5601,21 +5632,37 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       dbgLog('wasapi-perf(final): ${wasapiPerf.summaryLine()}');
       send({'evt': 'wasapiPerf', 'stats': wasapiPerf.snapshot()});
     }
-    // 收尾：DLL 驻留但会话必须停。按 manager 的已加载表逐个停（比三份
-    // bool 更可靠：detect-only 实例也覆盖，记账漂移也不会漏停）。
+    // 收尾：先关闭句柄生命周期门并排空在途任务，再停桥/关 worker/destroy。
+    // 桥插件 worker 的原生 FFI 可能仍持桥引擎；若在途任务未排空就 b.stop()，
+    // 会与 worker 线程形成 UAF。超时宁可漏桥会话与引擎句柄，也不销毁。
+    var drained = false;
     try {
-      for (final b in bridgeManager.loadedBridges) {
-        try {
-          b.testStop();
-        } catch (e, st) {
-          swallow(e, st);
+      handleLifetime.beginClosing();
+      liveprogQueue?.close();
+      drained = await handleLifetime.waitDrained(
+        const Duration(seconds: 10),
+      );
+      if (!drained) {
+        dbgLog(
+          'shutdown: ${handleLifetime.inFlight} handle task(s) '
+          'still in flight; leaking bridge sessions and engine handle',
+        );
+      } else {
+        // DLL 驻留但会话必须停。按 manager 的已加载表逐个停（比三份
+        // bool 更可靠：detect-only 实例也覆盖，记账漂移也不会漏停）。
+        for (final b in bridgeManager.loadedBridges) {
+          try {
+            b.testStop();
+          } catch (e, st) {
+            swallow(e, st);
+          }
+          try {
+            b.stop();
+          } catch (e, st) {
+            swallow(e, st);
+          }
+          bridgeManager.clearActive(b);
         }
-        try {
-          b.stop();
-        } catch (e, st) {
-          swallow(e, st);
-        }
-        bridgeManager.clearActive(b);
       }
       // LNX-REV-03：Linux 模式控制器收尾（拆采集 + 卸载虚拟
       // sink）。此前 dispose 无任何调用点：isolate 停止后
@@ -5637,26 +5684,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       // destroy 自身再套一层 try（桥已死时可能抛），malloc.free 是不抛的，
       // 放在 destroy 之后保证 5 块缓冲一定归还。
       try {
-        // APP1-01/02：destroy 前等持句柄在途任务（扫描/预检/编辑器/
-        // 预设/槽任务/编译 worker）排空；超时宁可漏句柄，绝不 use-after-free。
-        handleLifetime.beginClosing();
-        liveprogQueue?.close();
+        // worker 关闭放在 waitDrained 之后：关闭会 kill isolate 并把 pending
+        // 以 worker closed 完成，提前关闭会让 drain 失去意义。
         await bridgePluginWorker?.close();
         await wasapiComWorker?.close();
-        final drained = await handleLifetime.waitDrained(
-          const Duration(seconds: 10),
-        );
-        if (!drained) {
-          dbgLog(
-            'shutdown: ${handleLifetime.inFlight} handle task(s) '
-            'still in flight; leaking engine handle instead of destroy',
-          );
-        } else {
-          await liveprogWorker?.close();
-          await controlWorker?.close();
-          if (handle != null) {
-            lib?.destroy(handle);
-          }
+        await liveprogWorker?.close();
+        await controlWorker?.close();
+        if (drained && handle != null) {
+          lib?.destroy(handle);
         }
       } catch (e, st) {
         swallow(e, st);
