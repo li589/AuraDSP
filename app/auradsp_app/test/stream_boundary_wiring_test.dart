@@ -92,7 +92,7 @@ void main() {
       );
       expect(
         mode.indexOf(call),
-        greaterThan(mode.indexOf('linuxModes.applyMode(')),
+        greaterThan(mode.indexOf('linuxModes.applyModeAsync(')),
       );
       final reopen = _segment(
         isolate,

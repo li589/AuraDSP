@@ -49,6 +49,48 @@ void main() {
     expect(closed['error'], 'worker closed');
   });
 
+  test('LinuxProbeWorker 模式管理 op 经 debugRequest 可注入', () async {
+    final worker = LinuxProbeWorker();
+    final seen = <String>[];
+    worker.debugRequest = (payload) async {
+      seen.add(payload['op'] as String);
+      switch (payload['op']) {
+        case 'ensureVirtualSink':
+          return {
+            'ok': true,
+            'ensured': true,
+            'channels': payload['channels'],
+          };
+        case 'unloadVirtualSink':
+          return {'ok': true, 'channels': 0};
+        case 'defaultSinkName':
+          return {'ok': true, 'name': 'alsa_output.x'};
+        case 'findLoopbackSource':
+          return {'ok': true, 'source': 'auradsp_virtual.monitor'};
+        case 'asoundLoopbackLoaded':
+          return {'ok': true, 'loaded': true};
+        default:
+          return {'ok': false, 'error': 'unknown'};
+      }
+    };
+    final ensured = await worker.ensureVirtualSink(8);
+    expect(ensured['ensured'], isTrue);
+    expect(ensured['channels'], 8);
+    expect((await worker.unloadVirtualSink())['channels'], 0);
+    expect((await worker.defaultSinkName())['name'], 'alsa_output.x');
+    expect((await worker.findLoopbackSource())['source'],
+        'auradsp_virtual.monitor');
+    expect((await worker.asoundLoopbackLoaded())['loaded'], isTrue);
+    expect(seen, [
+      'ensureVirtualSink',
+      'unloadVirtualSink',
+      'defaultSinkName',
+      'findLoopbackSource',
+      'asoundLoopbackLoaded',
+    ]);
+    await worker.close();
+  });
+
   test('linuxstatus 命令走异步探针，reportStatus 同步版本保留', () {
     final isolate = readRepoSource('lib/engine/audio_isolate.dart');
     final statusStart = isolate.indexOf("case 'linuxstatus':");
@@ -63,14 +105,49 @@ void main() {
     final linux = readRepoSource('lib/engine/audio_isolate_linux.dart');
     final asyncBody =
         extractBodyAfter(linux, 'Future<void> reportStatusAsync()');
-    expect(asyncBody, contains('LinuxProbeWorker'));
-    expect(asyncBody, contains('worker.probe()'));
-    expect(asyncBody, contains('_statusEvent(snapshot:'));
-    expect(asyncBody, contains('_statusEvent(useCache: true)'));
+    expect(asyncBody, contains('_probeSnapshot()'));
+    expect(asyncBody, contains('_statusEvent('));
+    final probeBody = extractBodyAfter(linux, 'Future<Map<String, dynamic>?> _probeSnapshot()');
+    expect(probeBody, contains('LinuxProbeWorker'));
+    expect(probeBody, contains('worker.probe()'));
     expect(linux, contains('void reportStatus()'));
     final captureLost =
         extractBodyAfter(linux, 'void _sendCaptureLost()');
     expect(captureLost, isNot(contains('probeAll')));
     expect(captureLost, isNot(contains('asoundLoopbackLoaded')));
+  });
+
+  test('Phase 2b linuxmode/宽度重建走异步 worker，采集流仍在音频 isolate', () {
+    final isolate = readRepoSource('lib/engine/audio_isolate.dart');
+    final modeStart = isolate.indexOf("case 'linuxmode':");
+    expect(modeStart, greaterThanOrEqualTo(0));
+    final modeEnd = isolate.indexOf("case 'linuxstatus':", modeStart);
+    final modeSeg = isolate.substring(modeStart, modeEnd);
+    expect(modeSeg, contains('linuxModes.applyModeAsync('));
+    expect(modeSeg, contains('lib?.streamBoundary?.call(handle)'));
+
+    final linux = readRepoSource('lib/engine/audio_isolate_linux.dart');
+    final applyAsync =
+        extractBodyAfter(linux, 'Future<void> applyModeAsync(String mode)');
+    expect(applyAsync, contains('_applyModeInnerAsync'));
+    final innerAsync =
+        extractBodyAfter(linux, 'Future<void> _applyModeInnerAsync(String mode)');
+    expect(innerAsync, contains('worker.ensureVirtualSink('));
+    expect(innerAsync, contains('worker.unloadVirtualSink()'));
+    expect(innerAsync, contains('worker.defaultSinkName()'));
+    expect(innerAsync, contains('worker.findLoopbackSource()'));
+    expect(innerAsync, contains('worker.asoundLoopbackLoaded()'));
+    expect(innerAsync, contains('_attachCapture('));
+    expect(innerAsync, contains('_sendStatusWithProbe('));
+    expect(innerAsync, isNot(contains('_service.probeAll')));
+    expect(innerAsync, isNot(contains('_service.ensureVirtualSink')));
+
+    final onChanged =
+        extractBodyAfter(linux, 'void onEngineChannelsChanged()');
+    expect(onChanged, contains('_rebuildVirtualAsync()'));
+    expect(onChanged, isNot(contains('_applyModeInner(')));
+    final rebuild =
+        extractBodyAfter(linux, 'Future<void> _rebuildVirtualAsync()');
+    expect(rebuild, contains('_applyModeInnerAsync('));
   });
 }

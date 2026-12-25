@@ -21,6 +21,10 @@ class LinuxProbeWorker {
   /// 测试 seam：绕过真实 PA 探测，直接返回快照/错误。
   Future<Map<String, dynamic>> Function()? debugProbe;
 
+  /// 测试 seam：绕过真实 worker，直接返回任意 op 的回执。
+  Future<Map<String, dynamic>> Function(Map<String, dynamic> payload)?
+      debugRequest;
+
   Isolate? _isolate;
   SendPort? _toWorker;
   ReceivePort? _fromWorker;
@@ -39,6 +43,30 @@ class LinuxProbeWorker {
     }
     final override = debugProbe;
     if (override != null) return override();
+    return _request({'op': 'probe'});
+  }
+
+  Future<Map<String, dynamic>> ensureVirtualSink(int channels) =>
+      _request({'op': 'ensureVirtualSink', 'channels': channels});
+
+  Future<Map<String, dynamic>> unloadVirtualSink() =>
+      _request({'op': 'unloadVirtualSink'});
+
+  Future<Map<String, dynamic>> defaultSinkName() =>
+      _request({'op': 'defaultSinkName'});
+
+  Future<Map<String, dynamic>> findLoopbackSource() =>
+      _request({'op': 'findLoopbackSource'});
+
+  Future<Map<String, dynamic>> asoundLoopbackLoaded() =>
+      _request({'op': 'asoundLoopbackLoaded'});
+
+  Future<Map<String, dynamic>> _request(Map<String, dynamic> payload) async {
+    if (_closed) {
+      return {'ok': false, 'error': 'worker closed'};
+    }
+    final override = debugRequest;
+    if (override != null) return override(payload);
     await _ensureStarted();
     if (_closed) {
       return {'ok': false, 'error': 'worker closed'};
@@ -47,7 +75,7 @@ class LinuxProbeWorker {
     final completer = Completer<Map<String, dynamic>>();
     _pending[reqId] = completer;
     try {
-      _toWorker!.send({'reqId': reqId});
+      _toWorker!.send({...payload, 'reqId': reqId});
     } catch (e) {
       _pending.remove(reqId);
       _failAll(e);
@@ -209,22 +237,59 @@ void _linuxProbeWorkerMain(SendPort reply) {
     }
     final reqId = m['reqId'];
     if (reqId is! int) return;
+    final op = m['op'] as String? ?? 'probe';
     try {
-      final driverLoaded = service.asoundLoopbackLoaded();
-      final probe = service.probeAll();
-      reply.send({
-        'reqId': reqId,
-        'ok': true,
-        'snapshot': {
-          'sinks': probe.sinks,
-          'sources': probe.sources,
-          'defaultSink': probe.defaultSink,
-          'defaultSinkChannels': probe.defaultSinkChannels,
-          'sinkChannels': probe.sinkChannels,
-          'sinkDescriptions': probe.sinkDescriptions,
-          'driverLoaded': driverLoaded,
-        },
-      });
+      if (op == 'ensureVirtualSink') {
+        final channels = (m['channels'] as num?)?.toInt() ?? 2;
+        final ensured = service.ensureVirtualSink(channels: channels);
+        reply.send({
+          'reqId': reqId,
+          'ok': true,
+          'ensured': ensured,
+          'channels': service.virtualSinkChannels,
+        });
+      } else if (op == 'unloadVirtualSink') {
+        service.unloadVirtualSink();
+        reply.send({
+          'reqId': reqId,
+          'ok': true,
+          'channels': service.virtualSinkChannels,
+        });
+      } else if (op == 'defaultSinkName') {
+        reply.send({
+          'reqId': reqId,
+          'ok': true,
+          'name': service.defaultSinkName(),
+        });
+      } else if (op == 'findLoopbackSource') {
+        reply.send({
+          'reqId': reqId,
+          'ok': true,
+          'source': service.findLoopbackSource(),
+        });
+      } else if (op == 'asoundLoopbackLoaded') {
+        reply.send({
+          'reqId': reqId,
+          'ok': true,
+          'loaded': service.asoundLoopbackLoaded(),
+        });
+      } else {
+        final driverLoaded = service.asoundLoopbackLoaded();
+        final probe = service.probeAll();
+        reply.send({
+          'reqId': reqId,
+          'ok': true,
+          'snapshot': {
+            'sinks': probe.sinks,
+            'sources': probe.sources,
+            'defaultSink': probe.defaultSink,
+            'defaultSinkChannels': probe.defaultSinkChannels,
+            'sinkChannels': probe.sinkChannels,
+            'sinkDescriptions': probe.sinkDescriptions,
+            'driverLoaded': driverLoaded,
+          },
+        });
+      }
     } catch (e) {
       reply.send({'reqId': reqId, 'ok': false, 'error': '$e'});
     }

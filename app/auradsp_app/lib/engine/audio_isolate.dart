@@ -3445,9 +3445,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           break;
         case 'linuxmode':
           // ADR-012 D-5：Linux 两模式切换（组建/拆除采集管线）。
-          linuxModes.applyMode(m['mode'] as String? ?? 'virtual');
-          // ENG-03 流边界：模式重组管线 = 新流（见 source 处注释）。
-          if (handle != null) lib?.streamBoundary?.call(handle);
+          // Phase 2b：PA 探测/建 sink 在探针 worker 执行，不阻塞泵。
+          unawaited(
+            linuxModes.applyModeAsync(m['mode'] as String? ?? 'virtual')
+                .whenComplete(() {
+              // ENG-03 流边界：模式重组管线 = 新流（见 source 处注释）。
+              if (!handleLifetime.closing && handle != null) {
+                lib?.streamBoundary?.call(handle);
+              }
+            }),
+          );
           break;
         case 'linuxstatus':
           unawaited(linuxModes.reportStatusAsync());
