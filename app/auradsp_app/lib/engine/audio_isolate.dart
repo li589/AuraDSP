@@ -3235,6 +3235,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           final kind = m['kind'] as String;
           final requestId = (m['sourceReqId'] as num?)?.toInt();
           sourceRequestId = requestId ?? sourceRequestId + 1;
+          final reqId = sourceRequestId;
           // 新源命令一律自未暂停态起（第四十四轮 S4）：暂停是
           // 独立 sourcepause 命令，不随源切换残留。
           filePaused = false;
@@ -3248,7 +3249,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           // 专属分支，行为与旧三份一致。
           final srcBridge = bridgeManager.active;
           if (srcBridge != null && kind != 'stop') {
-            final reqId = sourceRequestId;
             final tk = kind == 'tone'
                 ? 1
                 : kind == 'pink'
@@ -3331,6 +3331,17 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                         channels: ch,
                       );
                     });
+                    if (reqId != sourceRequestId) break;
+                    if (bridgeManager.active != srcBridge) {
+                      pendingTransport.clear(reqId);
+                      reportSourceStartFailure(
+                        reqId,
+                        bridgeManager.active != null
+                            ? '$label模式已切换，文件源未启动'
+                            : 'ASIO多声道重启失败',
+                      );
+                      break;
+                    }
                     if (!bridgeManager.isActive('asio') || ab == null) {
                       pendingTransport.clear(reqId);
                       reportSourceStartFailure(reqId, 'ASIO多声道重启失败');
@@ -3415,7 +3426,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               if (reportBridgeTestStart(
                 '波形',
                 injectBridgeWave(),
-                requestId: sourceRequestId,
+                requestId: reqId,
                 sourceStartFailure: true,
               )) {
                 stopBridgeAfterStartFailure(srcBridge);
@@ -3425,7 +3436,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               if (reportBridgeTestStart(
                 '测试音',
                 srcBridge.testStart(tk),
-                requestId: sourceRequestId,
+                requestId: reqId,
                 sourceStartFailure: true,
               )) {
                 stopBridgeAfterStartFailure(srcBridge);
@@ -3452,6 +3463,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           await yieldCaptureToLocalSource(
             notifyLinux: PlatformProfile.isLinux && kind != 'stop',
           );
+          if (reqId != sourceRequestId) return;
           // 同步解码/构造期间泵不会并发执行；先移除旧源，确保新文件
           // 解码失败后不会继续播放旧源而回执却是 playing=false。
           source = null;
@@ -3472,10 +3484,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               final fpath = m['path'] as String;
               final isMp3 = fpath.toLowerCase().endsWith('.mp3');
               if (isMp3 && lib == null) {
-                reportSourceStartFailure(sourceRequestId, 'MP3 解码需要引擎在线');
+                reportSourceStartFailure(reqId, 'MP3 解码需要引擎在线');
                 break;
               }
-              final reqId = sourceRequestId;
               pendingTransport.begin(reqId);
               final decoded = await decodePlaybackSourceOffThread(
                 path: fpath,
@@ -3535,7 +3546,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             'evt': 'playing',
             'playing': source != null,
             'srcCh': fs0?.fileCh ?? 2,
-            'sourceReqId': sourceRequestId,
+            'sourceReqId': reqId,
           });
           break;
         case 'sourceparam':
