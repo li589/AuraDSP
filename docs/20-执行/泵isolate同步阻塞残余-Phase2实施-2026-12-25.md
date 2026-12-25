@@ -147,6 +147,9 @@ Phase 2a/2b/2c 均已落地：
   连续拖动真机复测。
 - `reinitOutput` 异步化后，泵在重建期间暂停等待；这是输出已失效时的恢复路径，
   不阻塞事件循环，但恢复耗时取决于 worker 创建 COM 的时间。
+- WASAPI COM 创建复用控制面 worker 队列：若驱动在 `Initialize`/`GetMixFormat`
+  长时间阻塞，会阻塞后续控制请求（泵仍运行）；本轮未加超时或独立 WASAPI worker，
+  后续如需彻底隔离可拆独立 worker。
 
 ## 6. 回退
 
