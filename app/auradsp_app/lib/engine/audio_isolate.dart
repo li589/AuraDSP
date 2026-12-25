@@ -600,11 +600,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   ];
 
   void syncControlMirrors() {
+    // M2：控制 worker/APO 的 channels.count 是能力钳制后的生效值；
+    // 本地 paramMirror 保留用户原值，同步时只覆盖该键为生效值。
+    final effectiveCh = clampChannelsToCapability(userChCount, capabilityCh);
     fireControl({
       'op': 'syncMirrors',
       'params': {
         for (final e in paramMirror.entries)
-          e.key: {'isFloat': e.value.isFloat, 'value': e.value.value},
+          e.key: {
+            'isFloat': e.value.isFloat,
+            'value': e.key == ParamId.channelsCount
+                ? effectiveCh.toDouble()
+                : e.value.value,
+          },
       },
       'strs': Map<String, String>.from(paramStrMirror),
       'bypass': bypass,
@@ -2956,6 +2964,21 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       return;
     }
+    final rc = result['rc'] as int;
+    if (rc != Status.ok) {
+      final err = result['error'];
+      final msg = result['msg'];
+      send({
+        'evt': 'hrtfStatus',
+        'gen': m['gen'],
+        'error': err is String && err.isNotEmpty
+            ? err
+            : (msg is String && msg.isNotEmpty
+                ? msg
+                : 'hrtf_upload_failed'),
+      });
+      return;
+    }
     send({
       'evt': 'hrtfStatus',
       'gen': m['gen'],
@@ -2975,6 +2998,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         'count': 0,
         'taps': 0,
         'error': result['msg'] ?? 'control worker error',
+      });
+      return;
+    }
+    final rc = result['rc'] as int;
+    if (rc != Status.ok) {
+      final err = result['error'];
+      final msg = result['msg'];
+      send({
+        'evt': 'hrtfStatus',
+        'gen': m['gen'],
+        'count': 0,
+        'taps': 0,
+        'error': err is String && err.isNotEmpty
+            ? err
+            : (msg is String && msg.isNotEmpty
+                ? msg
+                : 'hrtf_clear_failed'),
       });
       return;
     }
