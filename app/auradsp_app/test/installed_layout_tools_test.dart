@@ -408,7 +408,11 @@ void main() {
 
     test('PDC 真值同步接线（F2/③）', () {
       final isolate = _read('app/auradsp_app/lib/engine/audio_isolate.dart');
-      expect('pluginGetPdcWrap'.allMatches(isolate).length,
+      // Phase 1 把 pluginGetPdcWrap 读取迁到控制面 worker；音频 isolate 仍
+      // 负责 pluginPdcSync 事件回推。锚点随迁移落到 worker，保留原断言意图。
+      final worker = _read(
+          'app/auradsp_app/lib/engine/isolate/audio_control_worker.dart');
+      expect('pluginGetPdcWrap'.allMatches(worker).length,
           greaterThanOrEqualTo(2));
       expect(isolate, contains("'pluginPdcSync'"));
       final events = _read('app/auradsp_app/lib/core/state/state_events.dart');

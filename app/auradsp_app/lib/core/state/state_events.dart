@@ -1537,7 +1537,13 @@ void _onBackendStatus(Map raw) {
   /// E1（2026-12-16）拆分：原 `case 'params':` 分支，逐字搬运。
   void _onParams(Map raw) {
     if (raw['failed'] == true) {
-      if (_readbackPending) _readbackPending = false;
+      if (_readbackPending) {
+        final rid = raw['rid'];
+        if (rid is num && rid.toInt() != _readbackRequestId) {
+          return; // 旧请求的失败回执：不得清掉当前回读租约
+        }
+        _readbackPending = false;
+      }
       return;
     }
     // Root 经典模式：参数全走效果 HAL，本地 isolate 引擎停在缺省链；

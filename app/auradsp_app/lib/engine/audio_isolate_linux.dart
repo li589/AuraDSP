@@ -312,21 +312,34 @@ class LinuxModeController {
   /// 装新源之前调用——拆掉在挂采集并记待恢复，用户源随后经当前
   /// 效果链从当前选定输出发声。与 Windows 捕获链「点测试源 =
   /// 用户显式接管本地链」同口径。
-  void userSourceStarted() {
-    if (_capture == null) return;
-    _detachCapture(restoreSaved: false);
-    _captureDeferred = true;
-    unawaited(_sendStatusWithProbe(active: false));
-    dbgLog('LINUXMODE capture yielded to user source');
+  /// Phase 3 复核：经 _serializeMode 串行，避免与 applyModeAsync 的
+  /// worker await 窗口交错；即使调用时 _capture 为空也入队，确保排在
+  /// 前面的模式重建挂上的采集链会被随后拆掉。
+  Future<void> userSourceStarted() {
+    if (_disposed) return Future<void>.value();
+    return _serializeMode(() async {
+      if (_disposed) return;
+      if (_capture == null) return;
+      _detachCapture(restoreSaved: false);
+      _captureDeferred = true;
+      await _sendStatusWithProbe(active: false);
+      if (_disposed) return;
+      dbgLog('LINUXMODE capture yielded to user source');
+    });
   }
 
   /// 用户源停止：采集待恢复时按当前模式补挂（模式在接管期间被
-  /// 切换过也以最新 _mode 为准）。
+  /// 切换过也以最新 _mode 为准）。经 _serializeMode 排队，保证在
+  /// 在途 userSourceStarted 之后执行；不阻塞 source stop 的 playing
+  /// 回执（保持旧时序）。
   void userSourceStopped() {
-    if (!_captureDeferred) return;
-    _captureDeferred = false;
-    unawaited(applyModeAsync(_mode));
-    dbgLog('LINUXMODE capture resumed after user source: mode=$_mode');
+    if (_disposed) return;
+    unawaited(_serializeMode(() async {
+      if (_disposed || !_captureDeferred) return;
+      _captureDeferred = false;
+      await _applyModeInnerAsync(_mode);
+      dbgLog('LINUXMODE capture resumed after user source: mode=$_mode');
+    }));
   }
 
   Map<String, dynamic> _statusEvent({
@@ -484,7 +497,12 @@ class LinuxModeController {
 
   Future<void> _sendStatusWithProbe({String? note, bool? active}) async {
     if (_disposed) return;
-    final snapshot = await _probeSnapshot();
+    Map<String, dynamic>? snapshot;
+    try {
+      snapshot = await _probeSnapshot();
+    } catch (e, st) {
+      swallow(e, st);
+    }
     if (_disposed) return;
     _send(_statusEvent(
       snapshot: snapshot,
@@ -646,6 +664,7 @@ class LinuxModeController {
               : 0;
           if (!ensured) {
             await worker.unloadVirtualSink();
+            if (_disposed) return;
             _virtualSinkChannels = 0;
             _detachCapture(restoreSaved: true);
             await _sendStatusWithProbe(
@@ -678,6 +697,7 @@ class LinuxModeController {
         } catch (e, st) {
           swallow(e, st);
         }
+        if (_disposed) return;
         _virtualSinkChannels = 0;
       }
       _detachCapture(restoreSaved: true);

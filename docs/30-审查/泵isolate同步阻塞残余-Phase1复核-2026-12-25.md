@@ -88,5 +88,7 @@ worker 与 APO/ASIO 发布者迁移的边界与立项口径一致。Phase 2a/2b/
   仍在音频 isolate（仅 liveprog 编译已旁路）；ASIO/VAIO `detect()` 仍在音频
   isolate（含 `startAsioBridge` 零配置 detect）。Phase 1 实施记录 §3.6 将其
   登记为 S3-A1 保留范围，若按 APP1-55 表口径需后续 S3-A2 或补 worker op。
+  - 2026-12-25 补记：Phase 3（`3718426d`）已把 `replaySession` 与 ASIO/VAIO
+    `detect()` 迁到控制 worker，见 [Phase 3 实施记录](../20-执行/泵isolate同步阻塞残余-Phase3实施-2026-12-25.md)。
 - 上述项不阻断 Phase 2；Phase 2 实施见
   [Phase 2 实施记录](../20-执行/泵isolate同步阻塞残余-Phase2实施-2026-12-25.md)。

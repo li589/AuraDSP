@@ -20,15 +20,21 @@
 
 #include <cstring>
 #include <mutex>
+#include <shared_mutex>
 
 #define AB_PASTE2(a, b) a##b
 #define AB_PASTE(a, b) AB_PASTE2(a, b)
 #define AB_OLD(name) AB_PASTE(AB_LEGACY, name)
 
-// S3-A1：控制面 worker 与音频 isolate 的桥生命周期并发访问。
-// 只串行化控制写操作与 start/stop；RT 回调与 status/viz_read 不取此锁，
-// 避免控制调用（尤其 liveprog 编译）阻塞音频泵。
-static std::mutex g_abControlMutex;
+// S3-A1 / H3（2026-12-25 复审）：控制面 worker 与音频 isolate 的桥生命周期
+// 并发访问。生命周期锁用读写锁：start/stop 独占，所有控制调用共享；
+// 这样 EEL 编译（set_param_str）不再阻塞音频泵的 get_param 回读。
+// 数值写与字符串写各用独立互斥：数值写串行化保护桥几何事务；字符串写
+// 串行化避免多组引擎交错编译；两者互不阻塞，也不阻塞 get_param。
+// RT 回调与 status/viz_read 不取此锁。
+static std::shared_mutex g_abLifecycleMutex;
+static std::mutex g_abParamWriteMutex;
+static std::mutex g_abStringWriteMutex;
 
 extern "C" {
 
@@ -48,34 +54,36 @@ int ab_detect(char* out, int cap) { return AB_OLD(_detect)(out, cap); }
 
 int ab_start(const char* engine_dll, const char* params_json,
              const char* config_json) {
-    std::lock_guard<std::mutex> lock(g_abControlMutex);
+    std::unique_lock<std::shared_mutex> lock(g_abLifecycleMutex);
     return AbStartAdapt(engine_dll, params_json, config_json);
 }
 
 int ab_stop(void) {
-    std::lock_guard<std::mutex> lock(g_abControlMutex);
+    std::unique_lock<std::shared_mutex> lock(g_abLifecycleMutex);
     return AB_OLD(_stop)();
 }
 
 int ab_status(char* out, int cap) { return AB_OLD(_status)(out, cap); }
 
 int ab_set_param(const char* id, int isFloat, const void* v4) {
-    std::lock_guard<std::mutex> lock(g_abControlMutex);
+    std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
+    std::lock_guard<std::mutex> write(g_abParamWriteMutex);
     return AB_OLD(_set_param)(id, isFloat, v4);
 }
 
 int ab_set_param_str(const char* id, const char* utf8, int bytes) {
-    std::lock_guard<std::mutex> lock(g_abControlMutex);
+    std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
+    std::lock_guard<std::mutex> write(g_abStringWriteMutex);
     return AB_OLD(_set_param_str)(id, utf8, bytes);
 }
 
 int ab_get_param(const char* id, int isFloat, void* out4) {
-    std::lock_guard<std::mutex> lock(g_abControlMutex);
+    std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
     return AB_OLD(_get_param)(id, isFloat, out4);
 }
 
 int ab_get_param_str(const char* id, char* out, int cap) {
-    std::lock_guard<std::mutex> lock(g_abControlMutex);
+    std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
     return AB_OLD(_get_param_str)(id, out, cap);
 }
 
@@ -90,14 +98,18 @@ int ab_pcm_read(void* out, int frames) {
 }
 
 int ab_bypass(int on) {
-    std::lock_guard<std::mutex> lock(g_abControlMutex);
+    std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
     return AB_OLD(_bypass)(on);
 }
 
 int ab_test_start(int kind, const float* pcm, int frames, int ch, int rate) {
+    std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
     return AB_OLD(_test_start)(kind, pcm, frames, ch, rate);
 }
 
-int ab_test_stop(void) { return AB_OLD(_test_stop)(); }
+int ab_test_stop(void) {
+    std::shared_lock<std::shared_mutex> life(g_abLifecycleMutex);
+    return AB_OLD(_test_stop)();
+}
 
 }  // extern "C"

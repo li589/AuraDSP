@@ -119,6 +119,10 @@ isolate；原生三桥卸载路径在控制锁被占时 try_lock 失败即 quara
 - 2026-12-25 补记：G2 编译窗口 3A 已由 owner 机器真机测量通过（见
   [残留项目单](../40-回顾/残留项目单-2026-12-19.md) 2026-12-25 回写）；另一次
   heavy 应用后继续拖到编译结束后的 128 ms 停顿不在编译窗口内，作为独立观察保留。
+- 2026-12-25 补记：Phase 3（`3718426d`）已把 `replaySession` 与 ASIO/VAIO
+  `detect()` 迁到控制 worker、VAIO `syncFormatsDirect` 迁专用 COM worker；
+  其余同步路径逐项处置见
+  [Phase 3 实施记录](泵isolate同步阻塞残余-Phase3实施-2026-12-25.md) §3.4。
 
 ## 4. 验证记录
 
