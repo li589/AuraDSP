@@ -194,6 +194,49 @@ typedef PluginProbeFn = int Function(
 /// isolate 里执行同一批 FFI：引擎句柄按地址传入（原生侧调用自带同步，
 /// 多线程进入安全；重活本就落在引擎控制/泵线程），结果以可发送的
 /// Map 回传。音频 isolate 只 await 结果，事件循环全程让给泵。
+/// M10：音频 isolate 加载前复核会话恢复下发的已解析插件身份。
+/// 拒绝路径被换成 symlink/目录形态变化/文件元数据变化；路径必须等于
+/// 已解析真实路径，避免加载侧再次跟随原始路径上的链接。
+bool verifyTrustedPluginLoadIdentity(String path, Map trusted) {
+  try {
+    final expectedPath = trusted['resolvedPath'] as String?;
+    if (expectedPath == null || expectedPath.isEmpty) return false;
+    if (PlatformProfile.pathKey(path) !=
+        PlatformProfile.pathKey(expectedPath)) {
+      return false;
+    }
+    final wantDir = trusted['isDirectory'] == true;
+    final type = FileSystemEntity.typeSync(path, followLinks: false);
+    if (wantDir) {
+      if (type != FileSystemEntityType.directory) return false;
+    } else {
+      if (type != FileSystemEntityType.file) return false;
+    }
+    final resolved = wantDir
+        ? Directory(path).resolveSymbolicLinksSync()
+        : File(path).resolveSymbolicLinksSync();
+    if (PlatformProfile.pathKey(resolved) !=
+        PlatformProfile.pathKey(path)) {
+      return false;
+    }
+    final stat = FileStat.statSync(path);
+    if (stat.type != type) return false;
+    if (stat.size != (trusted['size'] as num?)?.toInt()) return false;
+    if (stat.modified.microsecondsSinceEpoch !=
+        (trusted['modifiedUs'] as num?)?.toInt()) {
+      return false;
+    }
+    if (stat.changed.microsecondsSinceEpoch !=
+        (trusted['changedUs'] as num?)?.toInt()) {
+      return false;
+    }
+    if (stat.mode != (trusted['mode'] as num?)?.toInt()) return false;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 File _uniqueApoTempFile(String kind, int slot) {
   final nonce = '${DateTime.now().microsecondsSinceEpoch}_'
       '${math.Random().nextInt(1 << 32)}';
@@ -3294,22 +3337,31 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       final loadSlot = (m['slot'] as num?)?.toInt() ?? 0;
       final loadGen = handleLifetime.beginSlotLoad(loadSlot);
       m['_loadGen'] = loadGen;
-      try {
-        final hAddr = handle.address;
-        final r = await handleLifetime.track(
-          () => _pluginFfiOffThread({
-              'op': 'probe',
-              'handle': hAddr,
-              'path': m['path'] as String,
-          }),
-        );
-        m['_probeOk'] = r['ok'];
-        m['_probePlugins'] = r['plugins'];
-        m['_probeErr'] = r['err'];
-      } catch (e) {
-        m['_probeOk'] = false;
-        m['_probePlugins'] = const <dynamic>[];
-        m['_probeErr'] = 'probe-exception: $e';
+      final trusted = m['trusted'];
+      if (trusted is Map &&
+          !verifyTrustedPluginLoadIdentity(
+            (m['path'] as String?) ?? '',
+            trusted,
+          )) {
+        m['_trustedRejected'] = true;
+      } else {
+        try {
+          final hAddr = handle.address;
+          final r = await handleLifetime.track(
+            () => _pluginFfiOffThread({
+                'op': 'probe',
+                'handle': hAddr,
+                'path': m['path'] as String,
+            }),
+          );
+          m['_probeOk'] = r['ok'];
+          m['_probePlugins'] = r['plugins'];
+          m['_probeErr'] = r['err'];
+        } catch (e) {
+          m['_probeOk'] = false;
+          m['_probePlugins'] = const <dynamic>[];
+          m['_probeErr'] = 'probe-exception: $e';
+        }
       }
       if (!handleLifetime.slotCurrent(loadSlot, loadGen)) {
         m['_loadStale'] = true;
@@ -4173,6 +4225,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             final path = m['path'] as String;
+            if (m['_trustedRejected'] == true) {
+              dbgLog('plugin: load slot $slot rejected (trusted identity changed)');
+              pluginMirror[slot] = PluginSlotCfg();
+              slotLoadInFlight.remove(slot);
+              send({
+                'evt': 'pluginSlotLoaded',
+                'slot': slot,
+                'path': path,
+                'rc': 0,
+                'status': '{}',
+                'stage': 3,
+                'busy': false,
+                'errorMessage': 'trusted-source-changed',
+              });
+              send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+              break;
+            }
             final id = (m['id'] as String?) ?? '';
             /* P1/P2（2026-12-07 修正）：挂载前预检必须在**两条**加载路径上都跑。
              *

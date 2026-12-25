@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:auradsp_app/core/plugins/plugin_manager.dart';
+import 'package:auradsp_app/engine/audio_isolate.dart';
 import 'package:auradsp_app/core/session_memory.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -107,13 +108,72 @@ void main() {
     await m.replaySessionToEngine();
     await Future<void>.delayed(Duration.zero);
 
+    final resolvedInside = inside.resolveSymbolicLinksSync();
     final loads = p.sent
         .where((c) => c['cmd'] == 'pluginSlotLoad')
         .map((c) => c['path'])
         .toList();
-    expect(loads, contains(inside.path));
+    expect(loads, contains(resolvedInside));
     expect(loads, isNot(contains(evil.path)),
         reason: '扫描根外的会话插件路径不得自动加载');
+    final loadCmd = p.sent.firstWhere(
+      (c) => c['cmd'] == 'pluginSlotLoad' && c['path'] == resolvedInside,
+    );
+    final trusted = loadCmd['trusted'];
+    expect(trusted, isA<Map>());
+    expect((trusted as Map)['resolvedPath'], resolvedInside);
+    expect(trusted['isDirectory'], isFalse);
+  });
+
+  test('M10 会话恢复发送 resolvedPath，音频 isolate 复核身份', () async {
+    final root = Directory.systemTemp.createTempSync('auradsp_m10_root_');
+    addTearDown(() {
+      try {
+        root.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final manager = PluginManager(commandSender: (_) {});
+    addTearDown(manager.dispose);
+    manager.setScanDirs([root.path]);
+    final real = File('${root.path}/real.clap')..writeAsStringSync('x');
+    final link = Link('${root.path}/link.clap');
+    try {
+      link.createSync(real.path);
+    } on FileSystemException catch (e) {
+      markTestSkipped('symlink unavailable: $e');
+      return;
+    }
+    final resolvedReal = real.resolveSymbolicLinksSync();
+    final identity = await manager.resolveTrustedPluginSource(link.path);
+    expect(identity, isNotNull);
+    expect(identity!.resolvedPath, resolvedReal);
+    final payload = manager.trustedSourcePayload(identity);
+    expect(payload['resolvedPath'], resolvedReal);
+    expect(verifyTrustedPluginLoadIdentity(resolvedReal, payload), isTrue);
+    expect(verifyTrustedPluginLoadIdentity(link.path, payload), isFalse,
+        reason: '加载侧不得再接受原始 symlink 路径');
+
+    real.writeAsStringSync('changed-and-longer');
+    expect(verifyTrustedPluginLoadIdentity(resolvedReal, payload), isFalse,
+        reason: '文件元数据变化必须拒绝');
+
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    m.pluginManager.setScanDirs([root.path]);
+    final p = _Port(m);
+    addTearDown(p.close);
+    final restored = SessionMemory.restoreMemoryImage(m, {
+      'version': SessionMemory.schemaVersion,
+      'slots': [
+        {'slot': 0, 'path': link.path, 'id': 'inside'},
+      ],
+    });
+    expect(restored, isTrue);
+    await m.replaySessionToEngine();
+    await Future<void>.delayed(Duration.zero);
+    final load = p.sent.firstWhere((c) => c['cmd'] == 'pluginSlotLoad');
+    expect(load['path'], resolvedReal);
+    expect((load['trusted'] as Map)['resolvedPath'], resolvedReal);
   });
 
   test('加载前重新解析并比较文件 ID：symlink 换目标/文件变更均拒绝', () async {

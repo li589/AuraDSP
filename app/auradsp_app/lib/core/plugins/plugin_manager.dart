@@ -421,7 +421,8 @@ class PluginManager extends ChangeNotifier {
   /// 扫描根都解析到真实路径后按路径段比较；根内链接到根内仍允许。
   ///
   /// RV22-APP-13：返回解析后的文件身份，供加载前 [verifyTrustedPluginSource]
-  /// 重新解析并比较，堵住检查通过后 symlink 被换目标的 TOCTOU。
+  /// 重新解析并比较，缩小检查通过后 symlink 被换目标的 TOCTOU 窗口；
+  /// 会话恢复还会把 resolvedPath + 身份传给音频 isolate 再复核（M10）。
   Future<PluginSourceIdentity?> resolveTrustedPluginSource(String path) async =>
       _resolveTrustedPluginSourceSync(path);
 
@@ -430,6 +431,17 @@ class PluginManager extends ChangeNotifier {
     final now = _resolveTrustedPluginSourceSync(path);
     return now != null && now.matches(expected);
   }
+
+  /// 会话恢复下发给音频 isolate 的已解析身份：加载侧按此复核后再加载，
+  /// 避免只传原始路径时在 verify 与 native load 之间被 symlink 换目标。
+  Map<String, Object?> trustedSourcePayload(PluginSourceIdentity identity) => {
+    'resolvedPath': identity.resolvedPath,
+    'isDirectory': identity.type == FileSystemEntityType.directory,
+    'size': identity.size,
+    'modifiedUs': identity.modified.microsecondsSinceEpoch,
+    'changedUs': identity.changed.microsecondsSinceEpoch,
+    'mode': identity.mode,
+  };
 
   Future<bool> isTrustedPluginSource(String path) async =>
       _resolveTrustedPluginSourceSync(path) != null;

@@ -328,3 +328,20 @@
   原始累计 latest 为 `1/1/102`（100 启动空转 stalls + 1/1/62 ms 测试音起播瞬态，
   早于 heavy 编译）；另一次 heavy 应用后继续拖到编译结束后的 128 ms 停顿不在
   编译窗口内，见实施记录 §7.3。S3 按立项口径未启用、无需实施。
+
+### 6.8 2026-12-25 补记（M10 插件恢复 TOCTOU 口径订正）
+
+- 前文 §RV22-APP-13「已修（2026-12-25）」的「堵住」口径下调：UI 侧
+  `resolveTrustedPluginSource`/`verifyTrustedPluginSource` 与本次新增的
+  「会话恢复发送 `trusted.resolvedPath` + 音频 isolate 加载前复核身份」
+  只缩小了 verify 到 native load 之间的窗口；音频 isolate 复核后到原生
+  加载器打开文件之间仍存在 symlink/重解析点替换窗口，彻底闭合需原生
+  句柄不跟随重解析点打开（M10 选项 C，待 owner 裁定）。
+- 当前已落地：`state_session.dart` 恢复发送 `trusted.resolvedPath` 与
+  `trusted` 身份（resolvedPath/isDirectory/size/modifiedUs/changedUs/mode）；
+  `audio_isolate.dart` 在 probe/加载前用 `verifyTrustedPluginLoadIdentity`
+  复核路径、形态、真实路径与元数据，不匹配即拒绝并回
+  `trusted-source-changed`。
+- 测试：`plugin_restore_trust_test.dart` 扩展会话恢复载荷与 isolate 复核
+  用例；`smoke_spatial_binaural.py` 恢复 HRIR 合成 IR/延迟替换/方向选择/
+  clear 回退/非法 taps 覆盖并检查 `hrtf_legacy_choice` 的 `load_hrir` 返回。
