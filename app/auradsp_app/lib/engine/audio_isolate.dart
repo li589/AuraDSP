@@ -52,6 +52,7 @@ import 'isolate/bridge_plugin_worker.dart';
 import 'isolate/bridge_file_transport.dart';
 import 'isolate/bridge_seek.dart';
 import 'isolate/hrtf_payload.dart';
+import 'isolate/linux_probe_worker.dart';
 import 'isolate/vaio_format_sync.dart';
 import 'local_channel_policy.dart';
 
@@ -3449,7 +3450,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (handle != null) lib?.streamBoundary?.call(handle);
           break;
         case 'linuxstatus':
-          linuxModes.reportStatus();
+          unawaited(linuxModes.reportStatusAsync());
           break;
         case 'linuxreopen':
           // LNX-REV-01/05：默认 sink 或其声道布局运行时变化 →

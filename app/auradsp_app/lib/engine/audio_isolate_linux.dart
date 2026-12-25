@@ -191,6 +191,11 @@ class LinuxModeController {
 
   final PulseContextService _service = PulseContextService();
 
+  // Phase 2a：周期 linuxstatus 的 PA 探测走常驻 worker，单飞避免并发 PA 会话。
+  LinuxProbeWorker? _probeWorker;
+  bool _probeInFlight = false;
+  bool _disposed = false;
+
   String _mode = 'virtual';
   LinuxCaptureSource? _capture;
   Source? _savedSource;
@@ -304,37 +309,82 @@ class LinuxModeController {
     dbgLog('LINUXMODE capture resumed after user source: mode=$_mode');
   }
 
-  Map<String, dynamic> _statusEvent({String? note, bool? active}) {
-    bool driverLoaded = false;
-    bool virtualPresent = false;
-    String? loopbackSource;
-    String? defaultSink;
-    int sinkChannels = 0;
-    try {
-      driverLoaded = _service.asoundLoopbackLoaded();
-    } catch (e, st) {
-      swallow(e, st);
-    }
-    try {
-      // sink/source 名单、默认 sink 与其真实声道一次会话取齐
-      // （probeAll，2026-12-08 补线：原先多次独立查询各开一条
-      // pa_context 会话，服务端异常时超时翻倍）。
-      final probe = _service.probeAll();
-      defaultSink = probe.defaultSink;
-      sinkChannels = probe.defaultSinkChannels;
-      _lastSinks = probe.sinks;
-      _lastSinkChannelsMap = probe.sinkChannels;
-      _lastSinkDescriptions = probe.sinkDescriptions;
-      virtualPresent =
-          probe.sinks.contains(PulseContextService.virtualSinkName);
-      for (final n in probe.sources) {
+  Map<String, dynamic> _statusEvent({
+    String? note,
+    bool? active,
+    Map<String, dynamic>? snapshot,
+    bool useCache = false,
+  }) {
+    bool driverLoaded = _lastDriverLoaded;
+    bool virtualPresent = _lastVirtualPresent;
+    String? loopbackSource = _lastLoopbackSource;
+    String? defaultSink = _lastDefaultSink;
+    int sinkChannels = _lastSinkChannels;
+    if (snapshot != null) {
+      driverLoaded = snapshot['driverLoaded'] == true;
+      final sinks =
+          (snapshot['sinks'] as List?)?.whereType<String>().toList() ??
+              const <String>[];
+      final sources =
+          (snapshot['sources'] as List?)?.whereType<String>().toList() ??
+              const <String>[];
+      final sinkChannelsMap = <String, int>{};
+      final rawChannels = snapshot['sinkChannels'];
+      if (rawChannels is Map) {
+        for (final e in rawChannels.entries) {
+          if (e.key is String && e.value is num) {
+            sinkChannelsMap[e.key as String] = (e.value as num).toInt();
+          }
+        }
+      }
+      final sinkDescriptions = <String, String>{};
+      final rawDescriptions = snapshot['sinkDescriptions'];
+      if (rawDescriptions is Map) {
+        for (final e in rawDescriptions.entries) {
+          if (e.key is String && e.value is String) {
+            sinkDescriptions[e.key as String] = e.value as String;
+          }
+        }
+      }
+      defaultSink = snapshot['defaultSink'] as String?;
+      sinkChannels = (snapshot['defaultSinkChannels'] as num?)?.toInt() ?? 2;
+      _lastSinks = sinks;
+      _lastSinkChannelsMap = sinkChannelsMap;
+      _lastSinkDescriptions = sinkDescriptions;
+      virtualPresent = sinks.contains(PulseContextService.virtualSinkName);
+      for (final n in sources) {
         if (isLoopbackSourceName(n)) {
           loopbackSource = n;
           break;
         }
       }
-    } catch (e, st) {
-      swallow(e, st);
+    } else if (!useCache) {
+      try {
+        driverLoaded = _service.asoundLoopbackLoaded();
+      } catch (e, st) {
+        swallow(e, st);
+      }
+      try {
+        // sink/source 名单、默认 sink 与其真实声道一次会话取齐
+        // （probeAll，2026-12-08 补线：原先多次独立查询各开一条
+        // pa_context 会话，服务端异常时超时翻倍）。
+        final probe = _service.probeAll();
+        defaultSink = probe.defaultSink;
+        sinkChannels = probe.defaultSinkChannels;
+        _lastSinks = probe.sinks;
+        _lastSinkChannelsMap = probe.sinkChannels;
+        _lastSinkDescriptions = probe.sinkDescriptions;
+        virtualPresent =
+            probe.sinks.contains(PulseContextService.virtualSinkName);
+        for (final n in probe.sources) {
+          if (isLoopbackSourceName(n)) {
+            loopbackSource = n;
+            break;
+          }
+        }
+      } catch (e, st) {
+        swallow(e, st);
+      }
     }
     _lastDriverLoaded = driverLoaded;
     _lastVirtualPresent = virtualPresent;
@@ -398,6 +448,32 @@ class LinuxModeController {
   /// 只查询不改管线（设置页打开/isolate 就绪时用）。
   void reportStatus() {
     _send(_statusEvent());
+  }
+
+  /// Phase 2a：周期 linuxstatus 的异步版本——PA 探测在常驻 worker 执行，
+  /// 音频 isolate 只应用快照并回推事件；单飞避免并发 PA 会话。
+  Future<void> reportStatusAsync() async {
+    if (_disposed || _probeInFlight) return;
+    _probeInFlight = true;
+    try {
+      final worker = _probeWorker ??= LinuxProbeWorker();
+      final r = await worker.probe();
+      if (_disposed) return;
+      final snapshot = r['snapshot'];
+      if (r['ok'] == true && snapshot is Map) {
+        _send(_statusEvent(snapshot: Map<String, dynamic>.from(snapshot)));
+      } else {
+        dbgLog('LINUXMODE probe failed: ${r['error']}');
+        _send(_statusEvent(useCache: true));
+      }
+    } catch (e) {
+      if (!_disposed) {
+        dbgLog('LINUXMODE probe error: $e');
+        _send(_statusEvent(useCache: true));
+      }
+    } finally {
+      _probeInFlight = false;
+    }
   }
 
   /// 引擎工作声道变化通知（isolate 命令路径调用：channels.count
@@ -500,6 +576,10 @@ class LinuxModeController {
   }
 
   void dispose() {
+    _disposed = true;
+    final worker = _probeWorker;
+    _probeWorker = null;
+    if (worker != null) unawaited(worker.close());
     _detachCapture(restoreSaved: false);
     _service.unloadVirtualSink();
   }
