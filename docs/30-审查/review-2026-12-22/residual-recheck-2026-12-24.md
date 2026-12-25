@@ -24,7 +24,7 @@
 | RV22-APP-13 插件信任 symlink TOCTOU | **已修（2026-12-25）** | 加载前重新解析并比较文件 ID：`PluginSourceIdentity`（真实路径+类型/大小/mtime/changed/mode）+ `resolveTrustedPluginSource` / `verifyTrustedPluginSource`；`state_session.dart` 自动恢复在 `pluginSlotLoad` 前复核，symlink 换目标或文件变更即拒绝。`plugin_restore_trust_test.dart` 新增 symlink 换根内/根外目标与文件变更用例；`flutter analyze` 0 issue。 |
 | RV22-APP-14 同步读阻塞音频 isolate 控制路径 | **已修（2026-12-25）** | 文件效果中转与孤儿回收改走 `Isolate.run` worker（`transitFileEffectOffThread` / `collectOrphansOffThread`）；`ApoParamPublisher` 异步转换 + 异步全量 flush（按 id 序号/in-flight 复用防旧任务覆盖，flush 检测源/序号变化重跑）；`onNumeric`/`onString` 同步更新镜像；`maybeCollectApoOrphans` 离线程回收。同步 API 保留供测试/兼容。方案与验证见 `docs/20-执行/APO中转同步读移出音频isolate-立项-2026-12-25.md`。 |
 | RV22-APP-24 用户目录只读锁语义 | **已关闭（owner 2026-12-25 裁定 A）** | 只读锁=不可移除但可聚合（现状），不改代码；canonical 去重已修（`1993da92`）。 |
-| RV22-APP-46 桌面 golden 基线 | **已修** | `63e83ab3` 再生（home/liveprog 目检，其余三张逐字节一致）；`AURA_GOLDEN_ENFORCE` 仍未进 CI（M-13 待裁定）。 **【2026-12-25 复核已完成：见 §6.9；CI J6/J6b 已设 `AURA_GOLDEN_ENFORCE=1`，跨 runner 待 M12 实测（owner 2026-12-25 裁定 A：先 Linux/Windows runner 实测再定）】** |
+| RV22-APP-46 桌面 golden 基线 | **已修** | `63e83ab3` 再生（home/liveprog 目检，其余三张逐字节一致）；`AURA_GOLDEN_ENFORCE` 仍未进 CI（M-13 待裁定）。 **【2026-12-25 复核已完成：见 §6.9；CI J6/J6b 已设 `AURA_GOLDEN_ENFORCE=1`，跨 runner 待 M12 实测（owner 2026-12-25 裁定 A：先 Linux/Windows runner 实测再定）；2026-12-26 复核：M12 runner 实测完成，按平台分目录维护基线，J6/J6b golden 均 PASS（run 51813336754）】** |
 | RV22-APP-48..54 / 39..44 / 25..38 / 19..24 / 12..18 / 01..11 | **已修** | 对应 12-22 修复批提交（`37262ac9` / `3b28143c` / `70686073` / `8f28b2c8` / `9eb67368` / `c1e44253` / `3962a5f1` / `34741a52` / `3dc2d46d` / `90987ba2` / `d3d940cc` / `359bc786` 等）；RV22-APP-47 除外。 |
 | RV22-ENG A-07 limiter 中置/前瞻硬钳 | **已修（2026-12-24）** | `center_follows` 任一前置入掩码即启用；中置补偿增益对两路前置同时生效（含未选侧）；第二遍增益后加中置联合硬钳 `0.7071*(L+R)`，前瞻平滑/部分掩码下中置恒 ≤ 门限。未选侧单声道门限硬钳仍按 R-02 跳过（mask 外声道真直通）。`smoke_limiter_final_gate.py` [8] 新增部分掩码/前瞻阶跃瞬态/R-02 回归；引擎构建、limiter/MC smokes、`dsp_boundary` 17 项全 PASS。 |
 | RV22-ENG B-09 deesser 默认 -26dB 漂移 | **登记不改（owner 2026-12-24 确认）** | `dsp_deesser.cpp` 注释注明 0.021dB 已知漂移，不改默认。 |
@@ -369,3 +369,9 @@
 - **M10 残余（owner 裁定 A：接受现状）**：保留“UI verify + 音频 isolate 复核”的缩小窗口方案；native 加载器在复核后仍跟随重解析点的残余窗口登记待定，本轮不改加载器。
 - **M12（owner 裁定 A：先在 Linux/Windows runner 实测再定）**：CI J6/J6b 已配置 `AURA_GOLDEN_ENFORCE=1`；本机 enforce 6/6 PASS，跨 runner 像素一致性仍未实测，待 runner 结果决定是否按平台维护基线。
 - **M8/L12/L14/L18**：M8 桥模式独立应用、L12 接受 2 档 0.99 并订正注释/文档、L14 接受 host 快照语义并补文档、L18 VAIO forensics 加锁/快照 + ASIO host 指标快照降级，均已落实；详见 [12-25 全天修改复审](../12-25全天修改复审-2026-12-25.md) 与 [修复计划](../../20-执行/12-25全天修改复审修复计划-2026-12-25.md)。
+
+### 6.11 2026-12-26 补记（M12 runner 实测与按平台基线）
+
+- 2026-12-25 CI run `51805386577`：J6b Windows `desktop_golden_baseline_test.dart` 6/6 PASS；J6 Linux 五页均失败（0.81%–2.19% 差异）。
+- 按 owner 裁定 A 实测后采用 B：`desktop_golden_baseline_test.dart` 按平台选择 `goldens/desktop_1200x900/{windows,linux}/`；Linux 基线由 run `51811975627` 生成。
+- 2026-12-25 CI run `51813336754`：J6/J6b `desktop_golden_baseline_test.dart` 均 PASS；J6/J6b 仍有 4/6 项与 golden 无关的既有 Dart 测试失败。
