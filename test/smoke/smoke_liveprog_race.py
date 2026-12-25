@@ -274,6 +274,65 @@ check('script B took effect after race (peak ~0.1)', abs(peak_b - 0.1) < 0.01,
 st = get_i('liveprog.status')
 check('bad scripts did not kill active script (status==1)', st == 1, 'status=%d' % st)
 
+# ---- Phase 2b：S2 setter 延迟（无 RT 线程，避免 Python GIL 干扰） ----
+# 编译线程循环加载重脚本，setter 线程在编译窗口内反复写 liveprog.param1；
+# 断言普通 setter 不被 ctrl_mutex 阻塞（p99 <= 5ms）。
+SETTER_P99_LIMIT_MS = 5.0
+setter_stop = threading.Event()
+setter_compiling = threading.Event()
+setter_lat_ms = []
+setter_errors = []
+
+
+def setter_loop():
+    param = f32(0.5)
+    while not setter_stop.is_set():
+        if not setter_compiling.is_set():
+            time.sleep(0.001)
+            continue
+        try:
+            t0 = time.perf_counter()
+            rc = dll.auradsp_set_param(h, b'liveprog.param1',
+                                       ctypes.byref(param), 4)
+            dt = (time.perf_counter() - t0) * 1000.0
+            setter_lat_ms.append(dt)
+            if rc != 0:
+                setter_errors.append('rc=%d' % rc)
+        except OSError as e:
+            setter_errors.append(str(e))
+            break
+        time.sleep(0.001)
+
+
+def compile_loop():
+    for _ in range(12):
+        setter_compiling.set()
+        rc = dll.auradsp_set_param(h, b'liveprog.code', heavy_buf, len(heavy_b))
+        setter_compiling.clear()
+        if rc != 0:
+            setter_errors.append('compile rc=%d' % rc)
+        time.sleep(0.005)
+
+
+t_set = threading.Thread(target=setter_loop, daemon=True)
+t_cmp = threading.Thread(target=compile_loop, daemon=True)
+t_set.start()
+t_cmp.start()
+t_cmp.join(JOIN_TIMEOUT)
+setter_stop.set()
+t_set.join(JOIN_TIMEOUT)
+setter_sorted = sorted(setter_lat_ms)
+setter_p99 = (setter_sorted[max(0, int(math.ceil(0.99 * len(setter_sorted))) - 1)]
+              if setter_sorted else 0.0)
+check('setter no errors during compile', not setter_errors,
+      str(setter_errors[:3]))
+check('setter p99 %.2fms <= %.1fms during compile (n=%d)'
+      % (setter_p99, SETTER_P99_LIMIT_MS, len(setter_sorted)),
+      len(setter_sorted) >= 20 and setter_p99 <= SETTER_P99_LIMIT_MS,
+      'p99=%.2fms n=%d max=%.2fms'
+      % (setter_p99, len(setter_sorted),
+         setter_sorted[-1] if setter_sorted else 0.0))
+
 # ---- Phase 3：编译期间旧快照存活的语义验证（串行精确复刻） ----
 # 加载 A → 起 RT → 编译 HEAVY（sample 段增益同为 0.5，仅 @init 变大） →
 # 编译窗口内输出必须保持编译前增益（旧快照存活）；完成后才允许变化。

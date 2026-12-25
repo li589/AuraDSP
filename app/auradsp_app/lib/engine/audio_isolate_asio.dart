@@ -1,5 +1,14 @@
-part of 'audio_isolate.dart';
+// audio_isolate_asio.dart — ASIO 模式重构 S4：虚拟 ASIO 跨进程双线
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
+
+import 'apo_win32.dart';
+import 'debug_log.dart';
 // audio_isolate_asio.dart — ASIO 模式重构 S4：虚拟 ASIO 跨进程双线
 //
 // 契约单一真相：core/desktop/windows-drivers/04_asio_driver/
@@ -248,7 +257,7 @@ class AsioParamPublisher {
     _truncatedOf = truncatedOf;
   }
 
-  Pointer<Void> _createMapping(_ApoWin32 w, Pointer<Utf16> name) {
+  Pointer<Void> _createMapping(ApoWin32 w, Pointer<Utf16> name) {
     final sddl = _asioSharedSddl.toNativeUtf16();
     final pSd = calloc<Pointer<Void>>();
     final pSize = calloc<Uint32>();
@@ -256,12 +265,12 @@ class AsioParamPublisher {
     try {
       if (w.convertSddl(sddl, 1, pSd, pSize) == 0) return nullptr;
       sd = pSd.value;
-      final sa = calloc<_ApoSecurityAttributes>();
-      sa.ref.nLength = sizeOf<_ApoSecurityAttributes>();
+      final sa = calloc<ApoSecurityAttributes>();
+      sa.ref.nLength = sizeOf<ApoSecurityAttributes>();
       sa.ref.lpSecurityDescriptor = sd;
       sa.ref.bInheritHandle = 0;
       try {
-        return w.createFileMappingW(nullptr, sa.cast(), _apoPageReadWrite,
+        return w.createFileMappingW(nullptr, sa.cast(), apoPageReadWrite,
             0, _asioParamsBytes, name);
       } finally {
         calloc.free(sa);
@@ -290,11 +299,11 @@ class AsioParamPublisher {
     if (_permFail) return false;
     if (DateTime.now().millisecondsSinceEpoch < _retryAfterMs) return false;
     try {
-      final w = _apoWin32();
+      final w = apoWin32();
       final name = _asioParamsName.toNativeUtf16();
       Pointer<Void> handle;
       try {
-        handle = w.openFileMappingW(_apoFileMapAllAccess, 0, name);
+        handle = w.openFileMappingW(apoFileMapAllAccess, 0, name);
         if (handle.address == 0) handle = _createMapping(w, name);
       } finally {
         calloc.free(name);
@@ -304,7 +313,7 @@ class AsioParamPublisher {
         return false;
       }
       final view = w.mapViewOfFile(
-          handle, _apoFileMapAllAccess, 0, 0, _asioParamsBytes);
+          handle, apoFileMapAllAccess, 0, 0, _asioParamsBytes);
       if (view.address == 0) {
         _noteCreateFailure('asio publisher: map view failed');
         return false;
@@ -614,8 +623,8 @@ class AsioTelemetryReader {
 
   void _close() {
     try {
-      if (_view != null) _apoWin32().unmapViewOfFile(_view!.cast());
-      if (_mapping != null) _apoWin32().closeHandle(_mapping!);
+      if (_view != null) apoWin32().unmapViewOfFile(_view!.cast());
+      if (_mapping != null) apoWin32().closeHandle(_mapping!);
     } catch (e) {
       dbgLog('asio telemetry close: $e');
     }
@@ -627,17 +636,17 @@ class AsioTelemetryReader {
     if (_view != null) return true;
     if (_permFail) return false;
     try {
-      final w = _apoWin32();
+      final w = apoWin32();
       final name = _asioTelemetryName.toNativeUtf16();
       Pointer<Void> handle;
       try {
-        handle = w.openFileMappingW(_apoFileMapRead, 0, name);
+        handle = w.openFileMappingW(apoFileMapRead, 0, name);
       } finally {
         calloc.free(name);
       }
       if (handle.address == 0) return false; // DAW 未起：块缺席，下 tick 重试
       final view =
-          w.mapViewOfFile(handle, _apoFileMapRead, 0, 0, _asioTelemetryBytes);
+          w.mapViewOfFile(handle, apoFileMapRead, 0, 0, _asioTelemetryBytes);
       if (view.address == 0) {
         _permFail = true;
         dbgLog('asio telemetry: map view failed');

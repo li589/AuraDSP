@@ -1,0 +1,347 @@
+// liveprog_compile_worker.dart — APP1-20 修法二：常驻 EEL 编译 worker。
+//
+// 音频 isolate 只负责入队/回执转发；worker isolate 内加载引擎库与当前桥 DLL，
+// 按顺序执行本地 setString + 桥 setParamStr。worker 串行处理请求，首次编译时
+// 懒启动；关闭由音频 isolate 在 handleLifetime 排空后 kill。
+import 'dart:async';
+import 'dart:ffi';
+import 'dart:isolate';
+
+import 'package:ffi/ffi.dart';
+
+import '../auradsp_ffi.dart';
+import '../audio_abridge.dart';
+import '../audio_vaio_bridge.dart';
+import '../audio_vbridge.dart';
+import '../bridge_manager.dart';
+import 'liveprog_compile_queue.dart';
+
+class LiveprogCompileWorker {
+  LiveprogCompileWorker({
+    required this.enginePath,
+    required this.handleAddress,
+    this.bridgePaths = const {},
+  });
+
+  final String enginePath;
+  final int handleAddress;
+
+  /// 可选：按桥 id 指定 DLL 路径（测试/诊断用；生产留空走 BridgeManager 默认候选）。
+  final Map<String, String> bridgePaths;
+
+  Isolate? _isolate;
+  SendPort? _toWorker;
+  ReceivePort? _fromWorker;
+  ReceivePort? _errorPort;
+  ReceivePort? _exitPort;
+  Completer<void>? _readyCompleter;
+  Future<void>? _starting;
+  final Map<int, Completer<Map<String, dynamic>>> _pending = {};
+  int _nextReqId = 1;
+  bool _ready = false;
+  bool _closed = false;
+
+  Future<Map<String, dynamic>> compile(LiveprogCompileRequest request) =>
+      _request({
+        'op': 'compile',
+        'id': request.id,
+        'text': request.text,
+        'bridgeId': request.bridgeId,
+      });
+
+  Future<Map<String, dynamic>> bridgeSetParamStr({
+    required String bridgeId,
+    required String id,
+    required String text,
+  }) =>
+      _request({
+        'op': 'bridgeSetParamStr',
+        'bridgeId': bridgeId,
+        'id': id,
+        'text': text,
+      });
+
+  Future<Map<String, dynamic>> _request(Map<String, dynamic> payload) async {
+    if (_closed) {
+      return {'rc': Status.eState, 'msg': 'worker closed', 'tookMs': 0};
+    }
+    await _ensureStarted();
+    final reqId = _nextReqId++;
+    final completer = Completer<Map<String, dynamic>>();
+    _pending[reqId] = completer;
+    try {
+      _toWorker!.send({...payload, 'reqId': reqId});
+    } catch (e) {
+      _pending.remove(reqId);
+      rethrow;
+    }
+    return completer.future;
+  }
+
+  Future<void> _ensureStarted() {
+    if (_ready) return Future<void>.value();
+    final starting = _starting;
+    if (starting != null) return starting;
+    final future = _start();
+    _starting = future;
+    return future.whenComplete(() {
+      if (identical(_starting, future)) _starting = null;
+    });
+  }
+
+  Future<void> _start() async {
+    final fromWorker = ReceivePort();
+    final errorPort = ReceivePort();
+    final exitPort = ReceivePort();
+    _fromWorker = fromWorker;
+    _errorPort = errorPort;
+    _exitPort = exitPort;
+    final ready = Completer<void>();
+    _readyCompleter = ready;
+
+    fromWorker.listen((msg) {
+      if (msg is Map && msg['ready'] != null) {
+        if (msg['ready'] == true) {
+          _toWorker = msg['port'] as SendPort;
+          _ready = true;
+          _readyCompleter = null;
+          if (!ready.isCompleted) ready.complete();
+        } else {
+          if (!ready.isCompleted) {
+            ready.completeError(
+              StateError('liveprog worker init failed: ${msg['error']}'),
+            );
+          }
+        }
+        return;
+      }
+      if (msg is Map && msg['reqId'] is int) {
+        final completer = _pending.remove(msg['reqId'] as int);
+        if (completer != null && !completer.isCompleted) {
+          completer.complete(Map<String, dynamic>.from(msg));
+        }
+      }
+    });
+    errorPort.listen((msg) {
+      _failAll(StateError('liveprog worker error: $msg'));
+    });
+    exitPort.listen((_) {
+      if (!_closed) _failAll(StateError('liveprog worker exited'));
+    });
+
+    try {
+      final isolate = await Isolate.spawn(
+        _liveprogCompileWorkerMain,
+        [fromWorker.sendPort, enginePath, handleAddress, bridgePaths],
+        onError: errorPort.sendPort,
+        onExit: exitPort.sendPort,
+        errorsAreFatal: true,
+      );
+      _isolate = isolate;
+      await ready.future.timeout(const Duration(seconds: 10));
+    } catch (e) {
+      _failAll(e);
+      rethrow;
+    }
+  }
+
+  void _failAll(Object error) {
+    final ready = _readyCompleter;
+    _readyCompleter = null;
+    if (ready != null && !ready.isCompleted) ready.completeError(error);
+    final pending = Map<int, Completer<Map<String, dynamic>>>.of(_pending);
+    _pending.clear();
+    for (final completer in pending.values) {
+      if (!completer.isCompleted) completer.completeError(error);
+    }
+    _ready = false;
+    _toWorker = null;
+    _isolate?.kill(priority: Isolate.immediate);
+    _isolate = null;
+    _fromWorker?.close();
+    _fromWorker = null;
+    _errorPort?.close();
+    _errorPort = null;
+    _exitPort?.close();
+    _exitPort = null;
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    final toWorker = _toWorker;
+    if (toWorker != null) {
+      try {
+        toWorker.send({'op': 'close'});
+      } catch (e) {
+        // swallow: worker 已退出，下面 kill/close 兜底
+      }
+    }
+    _isolate?.kill(priority: Isolate.immediate);
+    _isolate = null;
+    _toWorker = null;
+    _ready = false;
+    _readyCompleter = null;
+    _fromWorker?.close();
+    _fromWorker = null;
+    _errorPort?.close();
+    _errorPort = null;
+    _exitPort?.close();
+    _exitPort = null;
+    final pending = Map<int, Completer<Map<String, dynamic>>>.of(_pending);
+    _pending.clear();
+    for (final completer in pending.values) {
+      if (!completer.isCompleted) {
+        completer.complete({
+          'rc': Status.eState,
+          'msg': 'worker closed',
+          'tookMs': 0,
+        });
+      }
+    }
+  }
+}
+
+AudioBridgeCommon _openBridgeAtPath(String id, String path) {
+  switch (id) {
+    case 'vm':
+      return AuraVmBridge.openPath(path);
+    case 'asio':
+      return AuraAsioBridge.openPath(path);
+    case 'vaio':
+      return AuraVaioBridge.openPath(path);
+    default:
+      throw StateError('unknown bridge: $id');
+  }
+}
+
+List<BridgeDesc> _bridgeDescs(Map<String, String> bridgePaths) {
+  if (bridgePaths.isEmpty) return builtinBridgeDescs();
+  return [
+    for (final d in builtinBridgeDescs())
+      if (bridgePaths.containsKey(d.id))
+        BridgeDesc(
+          id: d.id,
+          displayName: d.displayName,
+          dllName: d.dllName,
+          envVar: d.envVar,
+          prefix: d.prefix,
+          load: () => _openBridgeAtPath(d.id, bridgePaths[d.id]!),
+        )
+      else
+        d,
+  ];
+}
+
+void _liveprogCompileWorkerMain(List<Object?> args) {
+  final reply = args[0] as SendPort;
+  final enginePath = args[1] as String;
+  final handleAddress = args[2] as int;
+  final bridgePaths = (args.length > 3 && args[3] is Map)
+      ? Map<String, String>.from(args[3] as Map)
+      : const <String, String>{};
+  final port = ReceivePort();
+  AuraDspLib lib;
+  try {
+    lib = enginePath.isEmpty ? AuraDspLib.load() : AuraDspLib.load(enginePath);
+  } catch (e) {
+    reply.send({'ready': false, 'error': '$e'});
+    port.close();
+    return;
+  }
+  final handle = Pointer<Void>.fromAddress(handleAddress);
+  final bridgeManager = BridgeManager(descs: _bridgeDescs(bridgePaths));
+  final bridges = <String, AudioBridgeCommon>{};
+  AudioBridgeCommon loadBridge(String id) => bridges.putIfAbsent(
+        id,
+        () => bridgeManager.load<AudioBridgeCommon>(id),
+      );
+
+  reply.send({'ready': true, 'port': port.sendPort});
+  port.listen((raw) {
+    if (raw is! Map) return;
+    final m = Map<String, dynamic>.from(raw);
+    if (m['op'] == 'close') {
+      port.close();
+      return;
+    }
+    final reqId = m['reqId'];
+    if (reqId is! int) return;
+    try {
+      if (m['op'] == 'compile') {
+        final id = m['id'] as String;
+        final text = m['text'] as String;
+        final bridgeId = m['bridgeId'] as String?;
+        final t0 = DateTime.now();
+        final rc = AuraDspLib.setString(lib, handle, id, text);
+        String? err;
+        if (rc != Status.ok) {
+          final e = lib.lastError(handle);
+          err = e == nullptr ? null : e.toDartString();
+        }
+        int? brc;
+        String? bridgeError;
+        int? bridgeStatus;
+        if (bridgeId != null && bridgeId.isNotEmpty) {
+          try {
+            final bridge = loadBridge(bridgeId);
+            brc = bridge.setParamStr(id, text);
+            if (rc == Status.ok && id == 'liveprog.code') {
+              bridgeStatus = bridge.getIntParam('liveprog.status');
+            }
+          } catch (e) {
+            bridgeError = '$e';
+          }
+        }
+        int? localStatus;
+        if (rc == Status.ok && id == 'liveprog.code') {
+          localStatus = AuraDspLib.getInt(lib, handle, 'liveprog.status');
+        }
+        final tookMs = DateTime.now().difference(t0).inMilliseconds;
+        reply.send({
+          'reqId': reqId,
+          'rc': rc,
+          'msg': err,
+          'tookMs': tookMs,
+          'bridgeId': bridgeId,
+          'brc': brc,
+          'bridgeError': bridgeError,
+          'localStatus': localStatus,
+          'bridgeStatus': bridgeStatus,
+        });
+      } else if (m['op'] == 'bridgeSetParamStr') {
+        final bridgeId = m['bridgeId'] as String;
+        final id = m['id'] as String;
+        final text = m['text'] as String;
+        try {
+          final bridge = loadBridge(bridgeId);
+          final brc = bridge.setParamStr(id, text);
+          reply.send({
+            'reqId': reqId,
+            'bridgeId': bridgeId,
+            'brc': brc,
+          });
+        } catch (e) {
+          reply.send({
+            'reqId': reqId,
+            'bridgeId': bridgeId,
+            'bridgeError': '$e',
+          });
+        }
+      } else {
+        reply.send({
+          'reqId': reqId,
+          'rc': Status.eState,
+          'msg': 'unknown op',
+          'tookMs': 0,
+        });
+      }
+    } catch (e) {
+      reply.send({
+        'reqId': reqId,
+        'rc': Status.eState,
+        'msg': 'worker-exception: $e',
+        'tookMs': 0,
+      });
+    }
+  });
+}

@@ -158,7 +158,9 @@ class AlsaCaptureSource implements LinuxCaptureSource {
 
 /// Linux 模式管线管理（isolate 侧）。只经构造注入的四个回调触碰
 /// isolate 的局部状态（source 槽、事件口、设备率），自身持有 PA 侧
-/// 对象。所有方法同步阻塞（pa_context 会话），只在命令处理里调用。
+/// 对象。Phase 2a/2b：周期探针与模式重建的 PA 探测/建 sink/拆 sink
+/// 走常驻探针 worker；`_attachCapture` 仍留在音频 isolate（用户操作
+/// 路径）。同步 `reportStatus`/`applyMode` 保留供测试/兼容。
 class LinuxModeController {
   // 注入构造（私有命名 initializing formals；唯一调用点同在本 library）。
   LinuxModeController({
@@ -190,6 +192,29 @@ class LinuxModeController {
   final String alsaCaptureDevice;
 
   final PulseContextService _service = PulseContextService();
+
+  // Phase 2a：周期 linuxstatus 的 PA 探测走常驻 worker，单飞避免并发 PA 会话。
+  LinuxProbeWorker? _probeWorker;
+  bool _probeInFlight = false;
+  bool _disposed = false;
+  int _virtualSinkChannels = 0;
+  bool _rebuildInFlight = false;
+  bool _rebuildPending = false;
+
+  /// Phase 2b 复核：applyModeAsync 与宽度重建串行化，避免两条模式命令
+  /// 在 PA 探测/建 sink 的 await 窗口内交错。
+  Future<void> _modeChain = Future<void>.value();
+  Future<T> _serializeMode<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _modeChain = _modeChain.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   String _mode = 'virtual';
   LinuxCaptureSource? _capture;
@@ -291,7 +316,7 @@ class LinuxModeController {
     if (_capture == null) return;
     _detachCapture(restoreSaved: false);
     _captureDeferred = true;
-    _send(_statusEvent(active: false));
+    unawaited(_sendStatusWithProbe(active: false));
     dbgLog('LINUXMODE capture yielded to user source');
   }
 
@@ -300,41 +325,86 @@ class LinuxModeController {
   void userSourceStopped() {
     if (!_captureDeferred) return;
     _captureDeferred = false;
-    _applyModeInner(_mode);
+    unawaited(applyModeAsync(_mode));
     dbgLog('LINUXMODE capture resumed after user source: mode=$_mode');
   }
 
-  Map<String, dynamic> _statusEvent({String? note, bool? active}) {
-    bool driverLoaded = false;
-    bool virtualPresent = false;
-    String? loopbackSource;
-    String? defaultSink;
-    int sinkChannels = 0;
-    try {
-      driverLoaded = _service.asoundLoopbackLoaded();
-    } catch (e, st) {
-      swallow(e, st);
-    }
-    try {
-      // sink/source 名单、默认 sink 与其真实声道一次会话取齐
-      // （probeAll，2026-12-08 补线：原先多次独立查询各开一条
-      // pa_context 会话，服务端异常时超时翻倍）。
-      final probe = _service.probeAll();
-      defaultSink = probe.defaultSink;
-      sinkChannels = probe.defaultSinkChannels;
-      _lastSinks = probe.sinks;
-      _lastSinkChannelsMap = probe.sinkChannels;
-      _lastSinkDescriptions = probe.sinkDescriptions;
-      virtualPresent =
-          probe.sinks.contains(PulseContextService.virtualSinkName);
-      for (final n in probe.sources) {
+  Map<String, dynamic> _statusEvent({
+    String? note,
+    bool? active,
+    Map<String, dynamic>? snapshot,
+    bool useCache = false,
+  }) {
+    bool driverLoaded = _lastDriverLoaded;
+    bool virtualPresent = _lastVirtualPresent;
+    String? loopbackSource = _lastLoopbackSource;
+    String? defaultSink = _lastDefaultSink;
+    int sinkChannels = _lastSinkChannels;
+    if (snapshot != null) {
+      driverLoaded = snapshot['driverLoaded'] == true;
+      final sinks =
+          (snapshot['sinks'] as List?)?.whereType<String>().toList() ??
+              const <String>[];
+      final sources =
+          (snapshot['sources'] as List?)?.whereType<String>().toList() ??
+              const <String>[];
+      final sinkChannelsMap = <String, int>{};
+      final rawChannels = snapshot['sinkChannels'];
+      if (rawChannels is Map) {
+        for (final e in rawChannels.entries) {
+          if (e.key is String && e.value is num) {
+            sinkChannelsMap[e.key as String] = (e.value as num).toInt();
+          }
+        }
+      }
+      final sinkDescriptions = <String, String>{};
+      final rawDescriptions = snapshot['sinkDescriptions'];
+      if (rawDescriptions is Map) {
+        for (final e in rawDescriptions.entries) {
+          if (e.key is String && e.value is String) {
+            sinkDescriptions[e.key as String] = e.value as String;
+          }
+        }
+      }
+      defaultSink = snapshot['defaultSink'] as String?;
+      sinkChannels = (snapshot['defaultSinkChannels'] as num?)?.toInt() ?? 2;
+      _lastSinks = sinks;
+      _lastSinkChannelsMap = sinkChannelsMap;
+      _lastSinkDescriptions = sinkDescriptions;
+      virtualPresent = sinks.contains(PulseContextService.virtualSinkName);
+      for (final n in sources) {
         if (isLoopbackSourceName(n)) {
           loopbackSource = n;
           break;
         }
       }
-    } catch (e, st) {
-      swallow(e, st);
+    } else if (!useCache) {
+      try {
+        driverLoaded = _service.asoundLoopbackLoaded();
+      } catch (e, st) {
+        swallow(e, st);
+      }
+      try {
+        // sink/source 名单、默认 sink 与其真实声道一次会话取齐
+        // （probeAll，2026-12-08 补线：原先多次独立查询各开一条
+        // pa_context 会话，服务端异常时超时翻倍）。
+        final probe = _service.probeAll();
+        defaultSink = probe.defaultSink;
+        sinkChannels = probe.defaultSinkChannels;
+        _lastSinks = probe.sinks;
+        _lastSinkChannelsMap = probe.sinkChannels;
+        _lastSinkDescriptions = probe.sinkDescriptions;
+        virtualPresent =
+            probe.sinks.contains(PulseContextService.virtualSinkName);
+        for (final n in probe.sources) {
+          if (isLoopbackSourceName(n)) {
+            loopbackSource = n;
+            break;
+          }
+        }
+      } catch (e, st) {
+        swallow(e, st);
+      }
     }
     _lastDriverLoaded = driverLoaded;
     _lastVirtualPresent = virtualPresent;
@@ -400,6 +470,54 @@ class LinuxModeController {
     _send(_statusEvent());
   }
 
+  Future<Map<String, dynamic>?> _probeSnapshot() async {
+    if (_disposed) return null;
+    final worker = _probeWorker ??= LinuxProbeWorker();
+    final r = await worker.probe();
+    final snapshot = r['snapshot'];
+    if (r['ok'] == true && snapshot is Map) {
+      return Map<String, dynamic>.from(snapshot);
+    }
+    dbgLog('LINUXMODE probe failed: ${r['error']}');
+    return null;
+  }
+
+  Future<void> _sendStatusWithProbe({String? note, bool? active}) async {
+    if (_disposed) return;
+    final snapshot = await _probeSnapshot();
+    if (_disposed) return;
+    _send(_statusEvent(
+      snapshot: snapshot,
+      useCache: snapshot == null,
+      note: note,
+      active: active,
+    ));
+  }
+
+  /// Phase 2a：周期 linuxstatus 的异步版本——PA 探测在常驻 worker 执行，
+  /// 音频 isolate 只应用快照并回推事件；单飞避免并发 PA 会话。
+  Future<void> reportStatusAsync() {
+    if (_disposed || _probeInFlight) return Future<void>.value();
+    _probeInFlight = true;
+    return _serializeMode(() async {
+      try {
+        final snapshot = await _probeSnapshot();
+        if (_disposed) return;
+        _send(_statusEvent(
+          snapshot: snapshot,
+          useCache: snapshot == null,
+        ));
+      } catch (e) {
+        if (!_disposed) {
+          dbgLog('LINUXMODE probe error: $e');
+          _send(_statusEvent(useCache: true));
+        }
+      } finally {
+        _probeInFlight = false;
+      }
+    });
+  }
+
   /// 引擎工作声道变化通知（isolate 命令路径调用：channels.count
   /// 派发、chcap 能力重派之后）。virtual 管线已建成且新宽度与
   /// sink 在服宽度不一致时整管线重建（sink 卸载重建 + 采集重挂）；
@@ -407,14 +525,33 @@ class LinuxModeController {
   /// fill 路径调用——重建是阻塞 PA 会话。
   void onEngineChannelsChanged() {
     if (_mode != 'virtual') return;
-    final built = _service.virtualSinkChannels;
+    final built = _virtualSinkChannels;
     if (built == 0) return;
     final want = normEngineChannels(_engineChannels());
     if (want == built) return;
     dbgLog('LINUXMODE virtual sink width follow: $built -> $want; '
         'rebuilding pipeline');
-    _applyModeInner('virtual');
-    dbgLog('LINUXMODE applied: mode=$_mode capture=${_capture?.device}');
+    unawaited(_rebuildVirtualAsync());
+  }
+
+  Future<void> _rebuildVirtualAsync() {
+    if (_disposed) return Future<void>.value();
+    if (_rebuildInFlight) {
+      _rebuildPending = true;
+      return Future<void>.value();
+    }
+    _rebuildInFlight = true;
+    return _serializeMode(() async {
+      try {
+        do {
+          _rebuildPending = false;
+          await _applyModeInnerAsync('virtual');
+          dbgLog('LINUXMODE applied: mode=$_mode capture=${_capture?.device}');
+        } while (_rebuildPending && !_disposed);
+      } finally {
+        _rebuildInFlight = false;
+      }
+    });
   }
 
   /// 应用模式（'virtual' | 'driver'；其余值归一为 'virtual'——
@@ -424,10 +561,127 @@ class LinuxModeController {
     _mode = mode == 'driver' ? 'driver' : 'virtual';
     try {
       _applyModeInner(_mode);
+      _virtualSinkChannels = _service.virtualSinkChannels;
     } finally {
       // 每条路径（含各早退分支）都留一行结果日志：driver 缺模块这类
       // 「预期内不可用」与真故障在日志上必须可区分（S5a 实测教训）。
       dbgLog('LINUXMODE applied: mode=$_mode capture=${_capture?.device}');
+    }
+  }
+
+  /// Phase 2b：命令路径异步版本——PA 探测/建 sink/卸 sink 在常驻 worker
+  /// 执行；采集流 `_attachCapture` 仍留在音频 isolate（用户操作路径）。
+  Future<void> applyModeAsync(String mode) {
+    final target = mode == 'driver' ? 'driver' : 'virtual';
+    _mode = target;
+    return _serializeMode(() async {
+      try {
+        await _applyModeInnerAsync(target);
+      } finally {
+        dbgLog('LINUXMODE applied: mode=$_mode capture=${_capture?.device}');
+      }
+    });
+  }
+
+  Future<void> _applyModeInnerAsync(String mode) async {
+    if (_disposed) return;
+    final worker = _probeWorker ??= LinuxProbeWorker();
+    try {
+      switch (mode) {
+        case 'driver':
+          await worker.unloadVirtualSink();
+          if (_disposed) return;
+          _virtualSinkChannels = 0;
+          final loadedRes = await worker.asoundLoopbackLoaded();
+          if (_disposed) return;
+          final loaded =
+              loadedRes['ok'] == true && loadedRes['loaded'] == true;
+          if (!loaded) {
+            _detachCapture(restoreSaved: true);
+            await _sendStatusWithProbe(
+              note: 'snd-aloop-not-loaded',
+              active: false,
+            );
+            return;
+          }
+          if (alsaExpert) {
+            bool attached;
+            try {
+              attached = _attachAlsaCapture();
+            } catch (e) {
+              dbgLog('LINUXMODE driver ALSA attach failed: $e');
+              _detachCapture(restoreSaved: true);
+              await _sendStatusWithProbe(
+                note: 'alsa-capture-unavailable',
+                active: false,
+              );
+              return;
+            }
+            await _sendStatusWithProbe(active: attached);
+            break;
+          }
+          final srcRes = await worker.findLoopbackSource();
+          if (_disposed) return;
+          final src =
+              srcRes['ok'] == true ? srcRes['source'] as String? : null;
+          if (src == null) {
+            _detachCapture(restoreSaved: true);
+            await _sendStatusWithProbe(
+              note: 'loopback-source-unavailable',
+              active: false,
+            );
+            return;
+          }
+          await _sendStatusWithProbe(active: _attachCapture(src));
+          break;
+        case 'virtual':
+        default:
+          final width = normEngineChannels(_engineChannels());
+          final ensuredRes = await worker.ensureVirtualSink(width);
+          if (_disposed) return;
+          final ensured =
+              ensuredRes['ok'] == true && ensuredRes['ensured'] == true;
+          _virtualSinkChannels = ensured
+              ? ((ensuredRes['channels'] as num?)?.toInt() ?? width)
+              : 0;
+          if (!ensured) {
+            await worker.unloadVirtualSink();
+            _virtualSinkChannels = 0;
+            _detachCapture(restoreSaved: true);
+            await _sendStatusWithProbe(
+              note: 'virtual-sink-unavailable',
+              active: false,
+            );
+            return;
+          }
+          final defRes = await worker.defaultSinkName();
+          if (_disposed) return;
+          final def =
+              defRes['ok'] == true ? defRes['name'] as String? : null;
+          if (def == PulseContextService.virtualSinkName) {
+            dbgLog('LINUXMODE warning: default sink IS the virtual sink; '
+                'output would feed back into capture');
+          }
+          await _sendStatusWithProbe(
+            active: _attachCapture(
+              PulseContextService.virtualMonitorName,
+              channels: width,
+            ),
+          );
+          break;
+      }
+    } catch (e) {
+      dbgLog('LINUXMODE apply($mode) failed: $e');
+      if (mode == 'virtual') {
+        try {
+          await worker.unloadVirtualSink();
+        } catch (e, st) {
+          swallow(e, st);
+        }
+        _virtualSinkChannels = 0;
+      }
+      _detachCapture(restoreSaved: true);
+      await _sendStatusWithProbe(note: 'pulse-unavailable', active: false);
     }
   }
 
@@ -500,6 +754,10 @@ class LinuxModeController {
   }
 
   void dispose() {
+    _disposed = true;
+    final worker = _probeWorker;
+    _probeWorker = null;
+    if (worker != null) unawaited(worker.close());
     _detachCapture(restoreSaved: false);
     _service.unloadVirtualSink();
   }

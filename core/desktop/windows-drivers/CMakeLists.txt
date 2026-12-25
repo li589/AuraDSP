@@ -140,6 +140,16 @@ target_compile_options(silence_gate_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET silence_gate_test PROPERTY CXX_STANDARD 20)
 set_property(TARGET silence_gate_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
+# S3-A1 门禁：原生桥控制锁（ab_start/ab_stop/set_param/set_param_str/bypass/
+# get_param 串行化，无重叠进入 legacy 实现、无死锁）。驱动无关。
+add_executable(bridge_control_lock_test
+    "${BRIDGECOMMON}/bridge_control_lock_test.cpp"
+)
+target_include_directories(bridge_control_lock_test PRIVATE "${BRIDGECOMMON}")
+target_compile_options(bridge_control_lock_test PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET bridge_control_lock_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET bridge_control_lock_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+
 endif()  # AURADSP_DRIVERS_APO_ONLY（04/VM 段）
 
 add_library(auraapo_inspect STATIC

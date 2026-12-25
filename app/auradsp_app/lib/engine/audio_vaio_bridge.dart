@@ -28,6 +28,14 @@ class AuraVaioBridge implements AudioBridgeCommon {
 
   static AuraVaioBridge? _cached;
 
+  /// 按显式路径打开并校验桥 DLL（测试/诊断用；不写进程缓存）。
+  static AuraVaioBridge openPath(String path) {
+    final candidate = AuraVaioBridge._(DynamicLibrary.open(path));
+    AudioBridgeCore.verifyCoreSymbols(candidate.dylib);
+    BridgePluginFfi.assertBridgeAbi(candidate.dylib, 'vaio', path);
+    return candidate;
+  }
+
   static AuraVaioBridge load() {
     if (_cached != null) return _cached!;
     final candidates =

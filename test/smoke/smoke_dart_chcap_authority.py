@@ -109,8 +109,10 @@ check("VAIO kind3 injection widened to engine width",
       "injCh" in vaio and "testFileCh" in vaio)
 check("VAIO downstream remap uses inCh",
       "RemapInterleavedAudio(g_vaio.scratchIn, inCh," in vaio)
+wav = read(os.path.join(APP, "engine", "audio_wav.dart"))
 check("bridge file injection probes raw for all bridges",
-      "decodeWavFile(fpath, fold: false)" in iso)
+      "decodeWavFile(path, fold: false" in wav and
+      "decodePlaybackSourceOffThread(" in iso)
 
 if failures:
     print("CHCAP AUTHORITY FAILURES: %s" % failures)

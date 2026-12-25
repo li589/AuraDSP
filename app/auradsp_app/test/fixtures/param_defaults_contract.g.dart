@@ -561,11 +561,11 @@ const List<ParamRangeRow> kEngineRangeRows = [
 
 /// 引擎源码行数哨兵（param_table / internal / create 的行数）。
 /// header/create 变更而未重生 fixture → param_contract_test 行数断言失败。
-const String kContractLineCounts = 'param_table:2064;internal:1294;create:1063';
+const String kContractLineCounts = 'param_table:2146;internal:1307;create:1096';
 
 /// 三源内容哈希哨兵（sha256[:16] 拼接，CRLF 归一，
 /// 顺序 param_table/internal/create）。TLS-50/TST2-01：
 /// 同行内容变更（改默认值/range 不增删行）行数哨兵失明，
 /// param_contract_test Part D 按同口径重算比对。
-const String kContractSourceHashes = '5e5b4791d7ed8892:5f29cd98a6af60f8:bbd275f829adb876';
+const String kContractSourceHashes = 'c0de037c329e7a67:e8734f9c6e50ee1c:d52fb8eadf49b41e';
 

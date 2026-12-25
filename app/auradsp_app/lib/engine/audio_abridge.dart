@@ -26,6 +26,14 @@ class AuraAsioBridge implements AudioBridgeCommon {
 
   static AuraAsioBridge? _cached;
 
+  /// 按显式路径打开并校验桥 DLL（测试/诊断用；不写进程缓存）。
+  static AuraAsioBridge openPath(String path) {
+    final candidate = AuraAsioBridge._(DynamicLibrary.open(path));
+    AudioBridgeCore.verifyCoreSymbols(candidate.dylib);
+    BridgePluginFfi.assertBridgeAbi(candidate.dylib, 'asio', path);
+    return candidate;
+  }
+
   static AuraAsioBridge load() {
     if (_cached != null) return _cached!;
     final candidates =

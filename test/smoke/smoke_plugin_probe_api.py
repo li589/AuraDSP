@@ -173,7 +173,8 @@ def main():
           "'\u0000${p.id}" in cache or "${p.id}" in cache,
           "缓存键不含 id：同包条目会被 path 去重压成一条")
     check("落盘与读盘都走 pluginCacheKey",
-          cache.count("pluginCacheKey(p)") >= 2,
+          cache.count("pluginCacheKey(p)") >= 1 and
+          cache.count("pluginCacheKey(e)") >= 1,
           "仍有一处按 path+format 去重")
 
     print("P2 包裹（一包多插件在列表中的呈现）")

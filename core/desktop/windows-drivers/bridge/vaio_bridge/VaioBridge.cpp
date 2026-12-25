@@ -116,6 +116,9 @@ CRITICAL_SECTION g_mirrorCs;
 std::once_flag g_mirrorCsOnce;  // WIN-87：懒初始化竞态消除
 // 非 RT 控制侧专用：worker 与 Dart 控制调用串行化 engine 请求及发布。
 std::mutex g_geometryMutex;
+// APP1-70：插件 load/unload 与 stop 互斥；stop try_lock 失败即 quarantine。
+std::mutex g_pluginControlMutex;
+std::atomic<bool> g_vaioPluginQuarantine{false};
 
 void InitMirrorCs() {
     std::call_once(g_mirrorCsOnce,
@@ -1901,6 +1904,10 @@ int vaio_detect(char* out, int cap) {
 
 int vaio_start(const char* engine_dll, const char* params_json, const char* output_endpoint_substr,
                int monitor_mirror, int output_vaio) {
+    if (g_vaioPluginQuarantine.load(std::memory_order_acquire)) {
+        snprintf(g_vaio.note, sizeof(g_vaio.note), "bridge-quarantined");
+        return -7;
+    }
     /* [五域 T16] 启动占位用 CAS：原实现两次并发 start 都能通过 running==0。
        占位后任何失败出口由 RAII 守卫释放；成功路径 running=1 后再清。 */
     if (InterlockedCompareExchange(&g_vaio.starting, 1, 0) != 0) return -2;
@@ -2586,6 +2593,17 @@ int vaio_stop() {
     FreeTestFile();
     DestroyWasapi();
     {
+        // APP1-70：插件卸载 teardown 可能长期持锁；音频已停，锁被占即
+        // quarantine（不销毁引擎/不拆环，避免与在途卸载竞态），返回失败。
+        std::unique_lock<std::mutex> pluginLock(g_pluginControlMutex,
+                                                std::try_to_lock);
+        if (!pluginLock.owns_lock()) {
+            g_vaioPluginQuarantine.store(true, std::memory_order_release);
+            InterlockedExchange(&g_vaio.running, 0);
+            snprintf(g_vaio.note, sizeof(g_vaio.note),
+                     "stop quarantined: plugin control busy");
+            return -7;
+        }
         // 控制请求与销毁共用同一序列化边界，避免 stop 与在途请求并发。
         std::lock_guard<std::mutex> lock(g_geometryMutex);
         DestroyEngine();
@@ -2594,6 +2612,7 @@ int vaio_stop() {
     FreeScratchBuffers();
 
     InterlockedExchange(&g_vaio.running, 0);
+    g_vaioPluginQuarantine.store(false, std::memory_order_release);
     return 0;
 }
 
@@ -2926,12 +2945,14 @@ int vaio_test_stop() {
 // ---- 插件槽（单引擎）----
 int vaio_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     return auraplugin::SlotLoad(g_vaio.pEngine, g_pluginFns, g_pluginMirror,
                                 slot, path, plugin_id);
 }
 
 int vaio_plugin_slot_unload(int slot) {
     if (!InterlockedCompareExchange(&g_vaio.running, 0, 0)) return 0;
+    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
     return auraplugin::SlotUnload(g_vaio.pEngine, g_pluginFns, g_pluginMirror,
                                   slot);
 }

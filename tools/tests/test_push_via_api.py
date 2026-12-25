@@ -134,7 +134,8 @@ class IgnoredPrecheckRealRepo(unittest.TestCase):
             git("add", "-f", "gen/out.bin")
             git("commit", "-qm", "track gen")
             target = subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+                ["git", "rev-parse", "HEAD"], cwd=tmp, text=True,
+                encoding="utf-8", errors="replace").strip()
             git("reset", "-q", "--hard", "HEAD~1")
             # 本地 ignored 内容（porcelain 看不见）
             (root / "gen").mkdir(exist_ok=True)
@@ -142,7 +143,7 @@ class IgnoredPrecheckRealRepo(unittest.TestCase):
             self.assertEqual(
                 subprocess.check_output(
                     ["git", "status", "--porcelain"], cwd=tmp,
-                    text=True), "")
+                    text=True, encoding="utf-8", errors="replace"), "")
             old_cwd = os.getcwd()
             os.chdir(tmp)
             try:

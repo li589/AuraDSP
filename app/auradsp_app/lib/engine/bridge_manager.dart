@@ -470,9 +470,14 @@ class BridgeManager {
 
   AudioBridgeCommon? _active;
   String? _activeId;
+  int _generation = 0;
 
   AudioBridgeCommon? get active => _active;
   String? get activeId => _activeId;
+
+  /// 活动桥切换/清除代际（APP1-20 修法二）：编译在途期间桥切换或重启时，
+  /// 回执侧据此判断是否需要向当前桥补发字符串参数。
+  int get generation => _generation;
 
   /// 当前出声后端是否为 [id]（isolate 的唯一真相源；不再维护三份 bool）。
   bool isActive(String id) => _activeId == id && _active != null;
@@ -505,6 +510,7 @@ class BridgeManager {
     }
     _activeId = id;
     _active = bridge;
+    _generation++;
   }
 
   /// 清除当前后端（仅当仍是该实例时），stop 路径专用。
@@ -512,6 +518,7 @@ class BridgeManager {
     if (identical(_active, bridge)) {
       _active = null;
       _activeId = null;
+      _generation++;
     }
   }
 
@@ -524,9 +531,11 @@ class BridgeManager {
     required Map<String, String> paramsStr,
     required bool bypass,
     int capabilityCh = 8,
+    Set<String> skipStringIds = const <String>{},
   }) {
     var n = 0;
     var failed = 0;
+    var skipped = 0;
     ({bool isFloat, double value})? lpEnable;
     for (final e in params.entries) {
       // 脚本"已应用"位必须排在代码之后（加载顺序：效果器 → 编译 → 已应用）。
@@ -550,6 +559,10 @@ class BridgeManager {
     }
     var ns = 0;
     for (final e in paramsStr.entries) {
+      if (skipStringIds.contains(e.key)) {
+        ++skipped;
+        continue;
+      }
       final rc = b.setParamStr(e.key, e.value);
       if (bridgeSetParamStrOk(_activeId, rc)) {
         ++ns;
@@ -572,7 +585,7 @@ class BridgeManager {
     final bypassRc = b.setBypass(bypass);
     if (!bridgeSetParamOk(_activeId, bypassRc)) ++failed;
     dbgLog('bridge(${_activeId ?? '?'}): replay params=$n str=$ns '
-        'failed=$failed bypass=$bypass rc=$bypassRc');
+        'skipped=$skipped failed=$failed bypass=$bypass rc=$bypassRc');
   }
 
   /// 桥 start 成功后按插件槽镜像回放（桥内引擎是新建的空状态）。

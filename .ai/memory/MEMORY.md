@@ -652,9 +652,10 @@ tools/build/windows/sync_artifacts.ps1 分发 test/ 等三处。
   带理由的残留白名单。
 - **桌面像素基线**（P4-b）：`test/desktop_golden_baseline_test.dart` 钉住
   1200×900 五页。动过桌面布局后必跑；再生（`--update-goldens`）之后**逐张
-  目检**再提交 PNG。CI 默认不比对（`CI=true` 即跳过，`AURA_GOLDEN_ENFORCE=1`
-  强制），基线以开发机 + Flutter 3.47.9 为准，升级后须重生成。细则见
-  `.ai/rules/ui_design_spec.md` §7 与窄屏立项 §9.3 补记。
+  目检**再提交 PNG。CI J6/J6b 已设 `AURA_GOLDEN_ENFORCE=1` 强制比对
+  （2026-12-25 A4/M-13）；未设该变量的 CI 仍跳过。基线以开发机 + Flutter
+  3.50.3 为准，升级后须重生成。细则见 `.ai/rules/ui_design_spec.md` §7 与
+  窄屏立项 §9.3 补记。
 - **龙卷风黄金图**：`tornado_style_regression_test.dart` 的 `tornado_fixed_time` 是
   固定时刻（0.75s 起 30fps 走 91 帧）的 480×320 精确像素比对，2026-12-13 再生恢复
   （此前因 APP2-102 色相取模后基线过期被单用例 skip）。动过 `style_tornado.dart`
@@ -689,7 +690,7 @@ tools/build/windows/sync_artifacts.ps1 分发 test/ 等三处。
 - **`.vdc` 不在 git 里**（`.gitignore` 忽略 `/assets/**/*.vdc`）：改 VDC 资产必须同步 `assets/manifest.json` 的 `hash_md5` / `size_bytes`（`build_packages.py` 入包前逐文件核对，不一致直接拒绝出包）；没有 git 历史可回退，旧版本只在 `Downloads\assets.zip` 与 `校准\Output`。
 - **cal2vdc 现在每个采样率各自拟合**（TLS-149 方案 B，2026-12-14）：`SR_44100` 与 `SR_48000` 段互不相同；48k 段也是引擎对 96k / 192k 等非 44.1k 家族采样率的重采样来源（`vdc.c:430-449`）。报告列 `rms_48k_db` 等只登记、不拦截。
 - **变异校验脚本还原要按文件只取一次原件**：同一文件多处替换时若按单处替换取「原件」，第二次会把第一次替换后的内容记成原件——还原后文件停在半改状态（2026-12-13 实测把 `serializeAsioParamPayload` 还原成`graph.order` 缺失）。
-- **直接 `flutter test` 全量会跑 QUARANTINED 的 `recorded_2026_12_07_test.dart`（恒红）**：官方 Dart 门禁是 `tools/gates/run_dart_tests.py`（逐文件串行、隔离该文件、失败单文件重试两次）。录制基线是 Windows 真机几何与 flutter_test 渲染不等价，不是回归。
+- **直接 `flutter test` 全量会跑 QUARANTINED 的 `recorded_2026_12_07_test.dart`（恒红）**：官方 Dart 门禁是 `tools/gates/run_dart_tests.py`（逐文件串行、隔离该文件、失败单文件重试两次）。录制基线是 Windows 真机几何与 flutter_test 渲染不等价，不是回归。`my_scenario_test.dart` 已于 2026-12-25 重录（17 步）并移出隔离，直接运行通过；生成式回放必须用 `buildAuraTheme(AuraThemeId.auraDark)`（`ThemeData.dark()` 滑块高 48 vs 应用 44，3 个滑块把下方卡片推低 12px），并按录制 OS 设 `targetPlatform`、按 `env.locale` 设 `locale`。
 - **Flutter 3.50 把 Material 拆到 pub 包**（A5，2026-12-14）：新 Dart 文件一律 `import 'package:material_ui/material_ui.dart';`——`package:flutter/material.dart` 已弃用，`flutter analyze` 会红；生成器模板（uitest / theme）也要同步，否则「生成样例再 analyze」的门禁会红。
 - **A5 后的钉版口径**：Flutter 3.50.3 / Dart 3.14.3 / nativeapi 0.6.3；CI 五处钉版（ci.yml 的 J6/J6b/J8/J9 + windows-installer.yml）与 `toolchain.local.json` 的 flutter+dart 同切；Android 最低 AGP **9.1.1**（Gradle wrapper 9.3.1）。
 - **环境信息单一真相源（ENVCFG-1，2026-12-12 落地）**：仓库根 `toolchain.json`（模板，入库）+ `toolchain.local.json`（本机覆盖，`.gitignore` 忽略）**深合并**；统一读取器 `tools/lib/toolchain.py`，构建接缝 `tools/build/toolchain.ps1`，自检 `python tools/run.py check-toolchain --probe`（带 `[local]` 来源标记、缺工具 WARN 不阻断）。解析优先级＝显式路径 → `search_dirs` → PATH。**换机器只改 local，不改模板**。
@@ -708,4 +709,5 @@ tools/build/windows/sync_artifacts.ps1 分发 test/ 等三处。
 - **改 `engine_internal.h` 行数/内容后要重跑 `python tools/gen/gen_param_contract.py`**（2026-12-24，F-14 改签名触发）：fixture 带源码行数与哈希哨兵，不重生 `param_contract_test` Part D 直接红。
 - **smoke 里测正弦 RMS 的测量窗要取整数周期或高频**（2026-12-24）：4 块 × 512 样本对 30Hz 只有 1.28 周期，RMS 偏差可达 ~7%；通带声道用 1kHz（42.67 周期）或取整数周期，阻带声道才用 30Hz。
 - **WASAPI 泵诊断埋点口径（批 I，2026-12-24）**：只测量不修复。`WasapiPumpStats` 记录欠载（有音源且已写入后 padding==0）、饿死（写入间隔 > 缓冲时长）、泵迟到（轮询间隔 > 15ms）、间隔分布与缓冲水位；每 10s 落 `wasapi-perf:` dbgLog（iso 日志）并经 `wasapiPerf` → `DebugTrace.wasapiStats` → `perf/wasapi.stats`，`ui_perf_report.py` 有「WASAPI 泵诊断」段。新增 perf action 要同步 `smoke_ui_perf_report.py` 的 `ACTION_*` 精确集合、`EMITTERS` 与自检 needles。
+- **G2 真机 3A 测量口径（2026-12-25）**：`wasapi.stats` 是会话累计值；启动无音源空转（20ms 轮询 > 15ms stall 阈值）会先攒下大量 `stalls`，测试音起播也可能有 1 次瞬态。3A 必须按「测试音稳定后 → 编译窗口结束」的活动窗口增量判定，不能直接拿 `wasapi.latest` 原始累计值。2026-12-25 实测：baseline 稳定段 `0/0/704`（702 启动空转 + 2 活动）、p99 8.03ms；stress heavy 200,091B 编译 11.912s、编译窗口内拖 slider1，增量 `0/0/0`、p99 7.73ms、writeGap max 19.52ms ≤ bufferMs 40ms，3A 通过。另一次 heavy 应用后继续拖到编译结束后的 128ms 停顿不在编译窗口内（疑似 liveprog 响应探针 `Isolate.run` 二次编译收尾）。
 - **本机 Python 文本模式写文件会落 CRLF**（2026-12-24）：仓库 `.gitattributes` 统一 LF，脚本改完用 `git ls-files --eol -m` 查 `w/crlf` 并归一化，避免提交噪声。

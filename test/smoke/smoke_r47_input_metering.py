@@ -43,7 +43,8 @@ def main():
     check("emit_viz widens only stages 12/13 to block width",
           "c < ((i == 12 || i == 13) ? blkCh : h->stage_ch_active)" in viz)
     check("header documents 12/13 valid in both modes",
-          "12 gate 输入 / 13 gate 输出：**两模式下 [0..ch-1] 均有效**" in hdr)
+          "12 输入级 IN / 13 输入级 OUT" in hdr and
+          "两模式下 [0..ch-1] 均有效" in hdr)
 
     if FAILS:
         print("INPUT_METERING FAILURES:", FAILS)

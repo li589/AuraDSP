@@ -185,8 +185,10 @@ static bool geometry_valid(const auradsp_geometry& g) {
            (g.mode == 0 || g.mode == 1);
 }
 
-/* [PATCHED-AuraDSP P-060] Shared cleanup for partial create and destroy. */
-static void cleanup_handle(auradsp_handle h) {
+/* [PATCHED-AuraDSP P-060] Shared cleanup for partial create and destroy.
+ * APP1-20 修法二：拆出资源释放，destroy 在持有 lp_compile_mutex 时释放
+ * 引擎资源，再在锁外 delete h（避免持锁销毁 mutex）。 */
+static void cleanup_handle_resources(auradsp_handle h) {
     if (!h) return;
     auradsp::plugin_chain_reset(h);
     arbmag_pool_free(h);
@@ -202,11 +204,20 @@ static void cleanup_handle(auradsp_handle h) {
     delete[] h->mx_stereo;
     delete[] h->haas_ring;
     free(h->lp_code);
+    h->lp_code = nullptr;
     mc_liveprog_destroy(h->mc_lp);
     h->mc_lp = nullptr;
     free(h->lp_mc_code);
+    h->lp_mc_code = nullptr;
     free(h->eq_curve);
+    h->eq_curve = nullptr;
     free(h->arbmag_string);
+    h->arbmag_string = nullptr;
+}
+
+static void cleanup_handle(auradsp_handle h) {
+    if (!h) return;
+    cleanup_handle_resources(h);
     delete h;
 }
 
@@ -404,13 +415,19 @@ void auradsp_destroy(auradsp_handle h) {
         std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
     {
-        std::lock_guard<std::mutex> lk(h->ctrl_mutex);
-        if (h->open.load()) {
-            JamesDSPFree(&h->jdsp);
-            h->open.store(false);
+        /* APP1-20 修法二：先等在途 EEL 编译（锁序 lp_compile_mutex ->
+         * ctrl_mutex），再释放引擎资源；delete h 在锁外。 */
+        std::lock_guard<std::mutex> compile_lk(h->lp_compile_mutex);
+        {
+            std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+            if (h->open.load()) {
+                JamesDSPFree(&h->jdsp);
+                h->open.store(false);
+            }
         }
+        cleanup_handle_resources(h);
     }
-    cleanup_handle(h);
+    delete h;
     global_unref();
 }
 
@@ -898,6 +915,22 @@ auradsp_status auradsp_process_geometry(auradsp_handle h, const float* in,
 auradsp_status auradsp_set_param(auradsp_handle h, const char* id,
                                  const void* value, uint32_t bytes) {
     if (!h || !id || !value) return AURADSP_E_PARAM;
+    /* APP1-20 修法二（2026-12-25）：EEL 编译/卸载走
+     * lp_compile_mutex -> ctrl_mutex 锁序；编译本身在 ctrl_mutex 外进行，
+     * 其它参数路径仍只取 ctrl_mutex。 */
+    if (strcmp(id, "liveprog.code") == 0)
+        return set_liveprog_code(h, value, bytes);
+    if (strcmp(id, "liveprogmc.code") == 0)
+        return set_liveprogmc_code(h, value, bytes);
+    if (strcmp(id, "liveprog.unload") == 0 ||
+        strcmp(id, "liveprogmc.unload") == 0) {
+        std::lock_guard<std::mutex> compile_lk(h->lp_compile_mutex);
+        std::lock_guard<std::mutex> lk(h->ctrl_mutex);
+        drain_latch_reconfigure(h);
+        return strcmp(id, "liveprog.unload") == 0
+                   ? set_liveprog_unload(h, value, bytes)
+                   : set_liveprogmc_unload(h, value, bytes);
+    }
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
     drain_latch_reconfigure(h);
 

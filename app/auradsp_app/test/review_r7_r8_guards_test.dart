@@ -56,11 +56,12 @@ void main() {
     });
 
     test('getParams 不再维护手工释放白名单（源码审计）', () {
-      final src = readRepoSource('lib/engine/audio_isolate.dart');
+      final iso = readRepoSource('lib/engine/audio_isolate.dart');
+      expect(iso.contains('for (final q in ['), isFalse,
+          reason: '白名单式释放已由所有权容器取代（R7 的结构性根因）');
+      final src = readRepoSource('lib/engine/isolate/audio_control_ops.dart');
       expect(src.contains('final idArena = NativeIdArena();'), isTrue);
       expect(src.contains('idArena.dispose();'), isTrue);
-      expect(src.contains('for (final q in ['), isFalse,
-          reason: '白名单式释放已由所有权容器取代（R7 的结构性根因）');
     });
   });
 
