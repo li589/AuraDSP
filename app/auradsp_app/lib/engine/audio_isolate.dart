@@ -48,6 +48,8 @@ import 'isolate/capture_resample.dart';
 import 'isolate/handle_lifetime.dart';
 import 'isolate/liveprog_compile_queue.dart';
 import 'isolate/liveprog_compile_worker.dart';
+import 'isolate/audio_control_ops.dart';
+import 'isolate/audio_control_worker.dart';
 import 'isolate/bridge_file_transport.dart';
 import 'isolate/bridge_seek.dart';
 import 'isolate/hrtf_payload.dart';
@@ -64,34 +66,6 @@ part 'audio_isolate_linux.dart';
 part 'audio_isolate_windows.dart';
 part 'audio_isolate_apo.dart';
 part 'audio_isolate_asio.dart';
-
-/// 2026-12-21（A 路线）：从引擎读取分组件延迟表（固定 id 顺序见 auradsp_ffi）。
-/// 只在 ready/state 变化或手动刷新时调用，不在逐样本路径。
-Map<String, double> readEngineComponentLatencies(
-    AuraDspLib lib, Pointer<Void> handle) {
-  final out = calloc<Double>();
-  final result = <String, double>{};
-  try {
-    for (final id in kEngineLatencyComponents) {
-      final idPtr = id.toNativeUtf8();
-      try {
-        if (lib.getComponentLatencyMs(handle, idPtr, out) == 0) {
-          // RV22-APP-17：NaN/负值不入表（合并侧同过滤，双守）。
-          final v = out.value;
-          if (v.isFinite && v >= 0) result[id] = v;
-        }
-      } finally {
-        malloc.free(idPtr);
-      }
-    }
-  } catch (e) {
-    // swallow: 旧引擎缺少该导出时静默降级为空表，UI 回退探针
-    return <String, double>{};
-  } finally {
-    malloc.free(out);
-  }
-  return result;
-}
 
 /* ---------------- 消息协议 ---------------- */
 
@@ -345,8 +319,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   bool vizSuspended = false;
   int? lastViz;
   var vizCount = 0;
-  int? lastSentState;
-  double? lastSentLatency;
   // B2b：本地 handle 当前 channels.count 的影子（引擎默认 2；重建后归 2）。
   int engineChCount = 2;
   // 第四十二轮 S1 声道自动回退：userChCount = 用户设置值（参数
@@ -559,6 +531,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// APP1-20 修法二：EEL 编译 worker 与每 id 的 1A 队列（首次编译懒启动）。
   LiveprogCompileWorker? liveprogWorker;
   LiveprogCompileQueue? liveprogQueue;
+
+  /// S3-A1：控制面 worker（引擎控制 FFI + 桥 setParam/setParamStr，懒启动）。
+  AudioControlWorker? controlWorker;
 
   /// 镜像同步代际（APP1-54）：桥停同步进行中再进桥/新一轮
   /// 同步都会推进代际，旧同步在每槽前复验并放弃。
@@ -1669,6 +1644,275 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
   }
 
+  Future<Map<String, dynamic>> controlRequest(
+    Map<String, dynamic> payload,
+  ) async {
+    final worker = controlWorker;
+    if (worker == null || handleLifetime.closing) {
+      return {
+        'rc': Status.eState,
+        'msg': 'control worker unavailable',
+        'tookMs': 0,
+      };
+    }
+    try {
+      return await handleLifetime.track(() => worker.request(payload));
+    } catch (e) {
+      return {
+        'rc': Status.eState,
+        'msg': 'control worker error: $e',
+        'tookMs': 0,
+      };
+    }
+  }
+
+  Future<void> resyncBridgeParam(
+    String id,
+    bool isFloat,
+    double value,
+  ) async {
+    final worker = controlWorker;
+    if (worker == null || handleLifetime.closing) return;
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final current = bridgeManager.activeId;
+      if (current == null) return;
+      try {
+        final r = await handleLifetime.track(
+          () => worker.bridgeSetParam(
+            bridgeId: current,
+            id: id,
+            isFloat: isFloat,
+            value: value,
+          ),
+        );
+        final err = r['bridgeError'];
+        if (err != null) {
+          dbgLog('$current: setParam $id resync failed: $err');
+          return;
+        }
+        final brc = r['brc'] as int?;
+        if (brc == null || !bridgeSetParamOk(current, brc)) {
+          dbgLog('$current: setParam $id rc=$brc (post-control resync)');
+        }
+        if (bridgeManager.activeId == current) return;
+      } catch (e) {
+        dbgLog('$current: setParam $id resync error: $e');
+        return;
+      }
+    }
+  }
+
+  Future<void> resyncBridgeParamStr(
+    String id,
+    String text,
+  ) async {
+    final worker = controlWorker;
+    if (worker == null || handleLifetime.closing) return;
+    for (var attempt = 0; attempt < 4; attempt++) {
+      final current = bridgeManager.activeId;
+      if (current == null) return;
+      try {
+        final r = await handleLifetime.track(
+          () => worker.bridgeSetParamStr(
+            bridgeId: current,
+            id: id,
+            text: text,
+          ),
+        );
+        final err = r['bridgeError'];
+        if (err != null) {
+          dbgLog('$current: setParamStr $id resync failed: $err');
+          return;
+        }
+        final brc = r['brc'] as int?;
+        if (brc == null || !bridgeSetParamStrOk(current, brc)) {
+          dbgLog('$current: setParamStr $id rc=$brc (post-control resync)');
+        }
+        if (bridgeManager.activeId == current) return;
+      } catch (e) {
+        dbgLog('$current: setParamStr $id resync error: $e');
+        return;
+      }
+    }
+  }
+
+  Future<void> handleSetParam(Map m) async {
+    final id = m['id'] as String;
+    final isFloat = m['isFloat'] as bool;
+    final rawValue = (m['value'] as num).toDouble();
+    final isCount = id == 'channels.count';
+    var dispatchValue = rawValue;
+    if (isCount) {
+      userChCount = rawValue.toInt();
+      final clamped = clampChannelsToCapability(userChCount, capabilityCh);
+      if (clamped != userChCount) {
+        dbgLog(
+          'chcap: channels.count $userChCount -> $clamped '
+          '(cap=$capabilityCh)',
+        );
+      }
+      dispatchValue = clamped.toDouble();
+    }
+    final bridgeId = bridgeManager.activeId;
+    final bridgeEpoch = bridgeManager.generation;
+    final result = await controlRequest({
+      'op': 'setParam',
+      'id': id,
+      'isFloat': isFloat,
+      'value': dispatchValue,
+      'bridgeId': bridgeId,
+      'bridgeEpoch': bridgeEpoch,
+    });
+    final rc = (result['rc'] as num?)?.toInt() ?? Status.eState;
+    final tookMs = (result['tookMs'] as num?)?.toInt() ?? 0;
+    final err = result['msg'] as String?;
+    if (rc != Status.ok) {
+      dbgLog('setParam $id rc=$rc; mirror/dispatch skipped');
+    } else {
+      paramMirror[id] = (isFloat: isFloat, value: rawValue);
+      if (isCount) {
+        engineChCount = dispatchValue.toInt();
+        linuxModes.onEngineChannelsChanged();
+        followPulseOutputWidth();
+      }
+      apoPublisher.onNumeric(id, dispatchValue);
+      if (isCount) {
+        asioPublisher.setEffectiveChannels(dispatchValue.toInt());
+      } else {
+        asioPublisher.noteChanged();
+      }
+      final brc = result['brc'] as int?;
+      final bridgeError = result['bridgeError'] as String?;
+      final activeId = bridgeManager.activeId;
+      final bridgeChanged =
+          bridgeManager.generation != bridgeEpoch || activeId != bridgeId;
+      final bridgeFailed =
+          bridgeError != null ||
+          (bridgeId != null &&
+              (brc == null || !bridgeSetParamOk(bridgeId, brc)));
+      if (activeId != null &&
+          (bridgeChanged || bridgeFailed || activeId != bridgeId)) {
+        unawaited(resyncBridgeParam(id, isFloat, dispatchValue));
+      }
+      if (id == 'comp.enable' && activeId != null) {
+        dbgLog('$activeId: comp.enable=${m['value']} engines=${brc ?? 0}');
+      }
+    }
+    logSetParam.admit('$id=${m['value']} rc=$rc took=${tookMs}ms');
+    send({
+      'evt': 'paramResult',
+      'id': id,
+      'value': m['value'],
+      'rc': rc,
+      'msg': err,
+      'tookMs': tookMs,
+    });
+    if (rc == Status.ok && result['stateChanged'] == true) {
+      final st = result['state'] as int?;
+      final lat = (result['latencyMs'] as num?)?.toDouble();
+      if (st != null && lat != null) {
+        send({
+          'evt': 'state',
+          'state': st,
+          'latencyMs': lat,
+          'componentLatencyMs': result['componentLatencyMs'],
+        });
+      }
+    }
+  }
+
+  Future<void> handleSetParamStr(Map m) async {
+    final id = m['id'] as String;
+    final text = m['text'] as String;
+    final bridgeId = bridgeManager.activeId;
+    final bridgeEpoch = bridgeManager.generation;
+    final result = await controlRequest({
+      'op': 'setParamStr',
+      'id': id,
+      'text': text,
+      'bridgeId': bridgeId,
+      'bridgeEpoch': bridgeEpoch,
+    });
+    final rc = (result['rc'] as num?)?.toInt() ?? Status.eState;
+    final tookMs = (result['tookMs'] as num?)?.toInt() ?? 0;
+    final err = result['msg'] as String?;
+    if (rc == Status.ok) {
+      paramStrMirror[id] = text;
+      apoPublisher.onString(id, text);
+      asioPublisher.noteChanged();
+      final brc = result['brc'] as int?;
+      final bridgeError = result['bridgeError'] as String?;
+      final activeId = bridgeManager.activeId;
+      final bridgeChanged =
+          bridgeManager.generation != bridgeEpoch || activeId != bridgeId;
+      final bridgeFailed =
+          bridgeError != null ||
+          (bridgeId != null &&
+              (brc == null || !bridgeSetParamStrOk(bridgeId, brc)));
+      if (activeId != null &&
+          (bridgeChanged || bridgeFailed || activeId != bridgeId)) {
+        unawaited(resyncBridgeParamStr(id, text));
+      }
+    }
+    logSetParamStr.admit('$id (${text.length}B) rc=$rc took=${tookMs}ms');
+    send({
+      'evt': 'paramResult',
+      'id': id,
+      'value': 'len=${text.length}',
+      'rc': rc,
+      'msg': err,
+      'tookMs': tookMs,
+    });
+    if (rc == Status.ok && id == 'arbmag.string') {
+      final nodes = result['arbmagNodes'] as int? ?? 0;
+      final ready = result['arbmagReady'] as int? ?? 0;
+      send({'evt': 'arbmag', 'nodes': nodes, 'ready': ready});
+    }
+  }
+
+  Future<void> handleLatencyRefresh() async {
+    final result = await controlRequest({'op': 'latencyRefresh'});
+    if ((result['rc'] as num?)?.toInt() == Status.ok) {
+      send({
+        'evt': 'latencyTable',
+        'componentLatencyMs': result['componentLatencyMs'],
+      });
+    }
+  }
+
+  Future<void> handleBypass(Map m) async {
+    final value = m['value'] as bool;
+    bypass = value;
+    apoPublisher.onBypass(value);
+    asioPublisher.noteChanged();
+    final bridgeId = bridgeManager.activeId;
+    if (bridgeId == null) return;
+    final bridgeEpoch = bridgeManager.generation;
+    final result = await controlRequest({
+      'op': 'setBypass',
+      'on': value,
+      'bridgeId': bridgeId,
+    });
+    final err = result['bridgeError'];
+    final brc = result['brc'] as int?;
+    if (err != null) {
+      dbgLog('$bridgeId: bypass failed: $err');
+    } else if (brc != null && brc != 0) {
+      dbgLog('$bridgeId: bypass rc=$brc');
+    }
+    final activeId = bridgeManager.activeId;
+    if (activeId != null &&
+        (activeId != bridgeId || bridgeManager.generation != bridgeEpoch)) {
+      final r = await controlRequest({
+        'op': 'setBypass',
+        'on': value,
+        'bridgeId': activeId,
+      });
+      final rerr = r['bridgeError'];
+      if (rerr != null) dbgLog('$activeId: bypass resync failed: $rerr');
+    }
+  }
+
   fromMain.listen((raw) async {
     final m = raw as Map;
     if (vizProducerCommands.contains(m['cmd'])) {
@@ -1716,123 +1960,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     try {
       switch (m['cmd'] as String) {
         case 'setParam':
-          final t0 = DateTime.now();
-          // 第四十二轮 S1：channels.count 的派发值按当前输出路径
-          // 能力钳制（自动回退）；用户设置值只记 userChCount 与
-          // 参数镜像，不被钳制改写，能力恢复后重派自动回升。
-          final isCount = m['id'] == 'channels.count';
-          var dispatchValue = (m['value'] as num).toDouble();
-          if (isCount) {
-            userChCount = dispatchValue.toInt();
-            final clamped = clampChannelsToCapability(
-              userChCount,
-              capabilityCh,
-            );
-            if (clamped != userChCount) {
-              // 取证（2026-12-10 偶发「切声道数无效」）：把被能力钳掉
-              // 的每一次下发写进日志，复现时可直接对照用户设置值。
-              dbgLog(
-                'chcap: channels.count $userChCount -> $clamped '
-                '(cap=$capabilityCh)',
-              );
-            }
-            dispatchValue = clamped.toDouble();
-          }
-          final rc = AuraDspLib.setValue(
-            lib!,
-            handle!,
-            m['id'] as String,
-            isFloat: m['isFloat'] as bool,
-            value: dispatchValue,
-          );
-          if (isCount && rc == Status.ok) {
-            engineChCount = dispatchValue.toInt();
-          }
-          // APP1-57：setParam 失败不写镜像、不向 APO/桥派发、
-          // 不触发 sink/流重建（与 setParamStr 口径一致）；失败
-          // 回执在下方 paramResult 如实发出。
-          if (rc != Status.ok) {
-            dbgLog('setParam ${m['id']} rc=$rc; mirror/dispatch skipped');
-          } else if (isCount) {
-            // Linux virtual 宽度跟随：工作宽变化时虚拟 sink 与采集
-            // 整管线重建（命令路径调用，非泵内；控制器内部对
-            // 非 virtual/未建成/同宽恒无操作，Windows 侧永不触达）。
-            linuxModes.onEngineChannelsChanged();
-            // 输出流宽同步跟随（2026-12-09）：流宽不符即重开，
-            // 否则引擎多声道在出口被旧流宽截断。
-            followPulseOutputWidth();
-          }
-          // 参数镜像 + APO 发布 + 桥同路由（字符串侧 setParamStr
-          // 同口径：镜像 + onString 发布 + 桥路由，见其 case）。
-          // APP1-57：仅成功才记镜像/发布/路由。
-          if (rc == Status.ok) {
-          paramMirror[m['id'] as String] = (
-            isFloat: m['isFloat'] as bool,
-            value: (m['value'] as num).toDouble(),
-          );
-          apoPublisher.onNumeric(m['id'] as String, dispatchValue);
-          if (isCount) {
-            asioPublisher.setEffectiveChannels(dispatchValue.toInt());
-          } else {
-            asioPublisher.noteChanged();
-          }
-          final brcBridge = bridgeManager.active;
-          if (brcBridge != null) {
-            final bridgeId = bridgeManager.activeId ?? '?';
-            final brc = brcBridge.setParam(
-              m['id'] as String,
-              isFloat: m['isFloat'] as bool,
-              value: dispatchValue,
-            );
-            // 桥 handle 为空（如 CHANGE 重建间隙）会返回 0：记一笔备查。
-            if (brc == 0 || (bridgeId == 'vaio' && brc != 0)) {
-              dbgLog('$bridgeId: setParam ${m['id']} rc=$brc');
-            }
-            if (m['id'] == 'comp.enable') {
-              dbgLog('$bridgeId: comp.enable=${m['value']} engines=$brc');
-            }
-          }
-          } // rc == Status.ok
-          final tookMs = DateTime.now().difference(t0).inMilliseconds;
-          // 关键证据：引擎应用耗时。旧实现全量重建混响/EQ 时这里是几十~几百 ms。
-          logSetParam.admit('${m['id']}=${m['value']} rc=$rc took=${tookMs}ms');
-          String? err;
-          if (rc != Status.ok) {
-            final e = lib.lastError(handle);
-            err = e == nullptr ? null : e.toDartString();
-          }
-          send({
-            'evt': 'paramResult',
-            'id': m['id'],
-            'value': m['value'],
-            'rc': rc,
-            'msg': err,
-            'tookMs': tookMs,
-          });
-          if (rc == Status.ok) {
-            // 仅在状态/延迟真的变化时才回推，避免拖滑块时 UI 整页双倍重建
-            final st = lib.getState(handle);
-            final lat = lib.getLatencyMs(handle);
-            if (st != lastSentState || lat != lastSentLatency) {
-              lastSentState = st;
-              lastSentLatency = lat;
-              send({
-                'evt': 'state',
-                'state': st,
-                'latencyMs': lat,
-                'componentLatencyMs': readEngineComponentLatencies(lib, handle),
-              });
-            }
-          }
+          unawaited(handleSetParam(m));
           break;
         case 'latencyRefresh':
-          if (handle != null && lib != null) {
-            send({
-              'evt': 'latencyTable',
-              'componentLatencyMs':
-                  readEngineComponentLatencies(lib, handle),
-            });
-          }
+          unawaited(handleLatencyRefresh());
           break;
         case 'getParams':
           {
@@ -2475,65 +2606,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               );
               break;
             }
-            // 字符串参数（v1.1：liveprog.code）。rc!=0 时 lastError 带编译错误文案。
-            final t0 = DateTime.now();
-            final rc = AuraDspLib.setString(
-              lib!,
-              handle!,
-              id,
-              text,
-            );
-            // 字符串镜像 + VB 桥同路由（成功才记；桥内镜像应对 CHANGE 重建）。
-            if (rc == Status.ok) {
-              paramStrMirror[id] = text;
-              apoPublisher.onString(id, text);
-              asioPublisher.noteChanged();
-            }
-            final activeBridge = bridgeManager.active;
-            if (activeBridge != null) {
-              final brc = activeBridge.setParamStr(
-                id,
-                text,
-              );
-              // 成功判据与回放同源（APP1-68/APP1-131）：VB 回生效路数（>0
-              // 成功），ASIO/VAIO 回状态码（0 成功）。此前写成 `brc <= 0`
-              // 记一笔，把 ASIO/VAIO 的成功回执也当异常打日志。
-              if (!bridgeSetParamStrOk(bridgeManager.activeId, brc)) {
-                dbgLog(
-                  '${bridgeManager.activeId}: setParamStr $id '
-                  'rc=$brc',
-                );
-              }
-            }
-            final tookMs = DateTime.now().difference(t0).inMilliseconds;
-            logSetParamStr.admit(
-              '$id (${text.length}B) '
-              'rc=$rc took=${tookMs}ms',
-            );
-            String? err;
-            if (rc != Status.ok) {
-              final e = lib.lastError(handle);
-              err = e == nullptr ? null : e.toDartString();
-            }
-            send({
-              'evt': 'paramResult',
-              'id': id,
-              // 字符串只回长度，避免把脚本源码整段搬运到主 isolate。
-              'value': 'len=${text.length}',
-              'rc': rc,
-              'msg': err,
-              'tookMs': tookMs,
-            });
-            if (rc == Status.ok && id == 'arbmag.string') {
-              final activeBridge = bridgeManager.active;
-              final bNodes = activeBridge?.getIntParam('arbmag.nodeCount');
-              final bReady = activeBridge?.getIntParam('arbmag.ready');
-              final nodes =
-                  bNodes ?? AuraDspLib.getInt(lib, handle, 'arbmag.nodeCount');
-              final ready =
-                  bReady ?? AuraDspLib.getInt(lib, handle, 'arbmag.ready');
-              send({'evt': 'arbmag', 'nodes': nodes, 'ready': ready});
-            }
+            unawaited(handleSetParamStr(m));
             break;
           }
         case 'source':
@@ -3126,10 +3199,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           detectVaio();
           break;
         case 'bypass':
-          bypass = m['value'] as bool;
-          bridgeManager.active?.setBypass(bypass);
-          apoPublisher.onBypass(bypass);
-          asioPublisher.noteChanged();
+          unawaited(handleBypass(m));
           break;
         case 'apopublish':
           // 进 sysapo / 附加后全量重发参数块（镜像即全量真相）。
@@ -4269,6 +4339,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       ),
       onResult: handleLiveprogCompileResult,
     );
+    controlWorker = AudioControlWorker(
+      enginePath: AuraDspLib.loadedPath ?? '',
+      handleAddress: handle.address,
+    );
     // FileGate 资源上限来自 config（此前引擎写死 256MiB / 16M 帧）
     AuraDspLib.setValue(
       lib,
@@ -4309,8 +4383,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         'AudioOut started (${audioOut.runtimeType}), latency=${lib.getLatencyMs(handle)}ms',
       );
     }
-    lastSentState = lib.getState(handle);
-    lastSentLatency = lib.getLatencyMs(handle);
     send({
       'evt': 'ready',
       'abi': lib.abi(),
@@ -5226,6 +5298,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           );
         } else {
           await liveprogWorker?.close();
+          await controlWorker?.close();
           if (handle != null) {
             lib?.destroy(handle);
           }

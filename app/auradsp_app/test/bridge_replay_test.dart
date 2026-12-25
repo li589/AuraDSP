@@ -103,9 +103,7 @@ void main() {
     // 的成功回执（0）也当异常打日志，读日志的人会以为每次设置都失败。
     final src = stripSourceComments(
         readRepoSource('lib/engine/audio_isolate.dart'));
-    final start = src.indexOf("case 'setParamStr':");
-    expect(start, greaterThanOrEqualTo(0), reason: '找不到 setParamStr 分支');
-    final body = src.substring(start, src.indexOf("case '", start + 10));
+    final body = extractBodyAfter(src, 'Future<void> handleSetParamStr(');
     expect(body, contains('bridgeSetParamStrOk('));
     expect(body, isNot(contains('brc <= 0')));
   });

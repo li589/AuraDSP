@@ -1,0 +1,263 @@
+// audio_control_worker_test.dart — S3-A1 控制面 worker 集成/生命周期测试。
+import 'dart:io';
+
+import 'package:auradsp_app/engine/auradsp_ffi.dart';
+import 'package:auradsp_app/engine/isolate/audio_control_worker.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+String? _findEngineDll() {
+  final candidates = <String>[
+    r'core/desktop/windows/out/Release/auradsp_engine.dll',
+    r'..\..\core\desktop\windows\out\Release\auradsp_engine.dll',
+    r'..\core\desktop\windows\out\Release\auradsp_engine.dll',
+  ];
+  for (final c in candidates) {
+    final f = File(c);
+    if (f.existsSync()) return f.absolute.path;
+  }
+  return null;
+}
+
+String? _findBridgeDll(String name) {
+  final candidates = <String>[
+    '../../core/desktop/windows-drivers/out/Release/$name',
+    '../../test/binaries/windows/$name',
+    '../../dist/AuraDSP-Windows-x64/$name',
+    'build/windows/x64/runner/Release/$name',
+  ];
+  for (final c in candidates) {
+    final f = File(c);
+    if (f.existsSync()) return f.absolute.path;
+  }
+  return null;
+}
+
+void main() {
+  final enginePath = _findEngineDll();
+
+  test('worker 在独立 isolate 执行 setParam/setParamStr/latencyRefresh', () async {
+    if (enginePath == null) {
+      markTestSkipped('engine dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    expect(handle.address, isNot(0));
+    final worker = AudioControlWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+      startTimeout: const Duration(seconds: 5),
+    );
+    try {
+      final first = await worker.setParam(
+        id: 'gate.maxIrSeconds',
+        isFloat: true,
+        value: 2.0,
+      );
+      expect(first['rc'], Status.ok);
+      expect(first['tookMs'], isA<int>());
+      expect(first['stateChanged'], isTrue);
+      expect(first['state'], isA<int>());
+      expect(first['latencyMs'], isA<num>());
+      expect(first['componentLatencyMs'], isA<Map>());
+
+      final second = await worker.setParam(
+        id: 'gate.maxIrSeconds',
+        isFloat: true,
+        value: 2.0,
+      );
+      expect(second['rc'], Status.ok);
+      expect(second['stateChanged'], isFalse);
+
+      final count = await worker.setParam(
+        id: 'channels.count',
+        isFloat: false,
+        value: 2.0,
+      );
+      expect(count['rc'], Status.ok);
+      expect(AuraDspLib.getInt(lib, handle, 'channels.count'), 2);
+
+      final str = await worker.setParamStr(
+        id: 'liveprog.code',
+        text: '@init\ng = 1;\n@sample\nspl0 *= 0.5;\nspl1 *= 0.5;\n',
+      );
+      expect(str['rc'], Status.ok);
+      expect(str['tookMs'], isA<int>());
+      expect(str['brc'], isNull);
+      expect(AuraDspLib.getInt(lib, handle, 'liveprog.status'), 1);
+
+      final lat = await worker.latencyRefresh();
+      expect(lat['rc'], Status.ok);
+      expect(lat['componentLatencyMs'], isA<Map>());
+
+      final bypass = await worker.setBypass(on: true);
+      expect(bypass['rc'], Status.ok);
+      expect(bypass['brc'], isNull);
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
+
+  test('worker 通过真实桥 DLL 走 setParam/setParamStr/setBypass', () async {
+    final vaioPath = _findBridgeDll('auravaio_bridge.dll');
+    if (enginePath == null || vaioPath == null) {
+      markTestSkipped('engine or bridge dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    expect(handle.address, isNot(0));
+    final worker = AudioControlWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+      bridgePaths: {'vaio': vaioPath},
+      startTimeout: const Duration(seconds: 5),
+    );
+    try {
+      final p = await worker.setParam(
+        id: 'comp.enable',
+        isFloat: false,
+        value: 1.0,
+        bridgeId: 'vaio',
+      );
+      expect(p['rc'], Status.ok);
+      expect(p['brc'], 0);
+      expect(p['bridgeError'], isNull);
+
+      final s = await worker.setParamStr(
+        id: 'liveprog.code',
+        text: '@init\n@sample\nspl0 *= 0.5;\n',
+        bridgeId: 'vaio',
+      );
+      expect(s['rc'], Status.ok);
+      expect(s['brc'], 0);
+      expect(s['bridgeError'], isNull);
+
+      final direct = await worker.bridgeSetParam(
+        bridgeId: 'vaio',
+        id: 'comp.enable',
+        isFloat: false,
+        value: 1.0,
+      );
+      expect(direct['brc'], 0);
+      expect(direct['bridgeError'], isNull);
+
+      final directStr = await worker.bridgeSetParamStr(
+        bridgeId: 'vaio',
+        id: 'liveprog.code',
+        text: '@init\n@sample\nspl0 *= 0.5;\n',
+      );
+      expect(directStr['brc'], 0);
+      expect(directStr['bridgeError'], isNull);
+
+      final bypass = await worker.setBypass(on: true, bridgeId: 'vaio');
+      expect(bypass['rc'], Status.ok);
+      expect(bypass['brc'], 0);
+      expect(bypass['bridgeError'], isNull);
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
+
+  test('worker 串行处理并发请求并按发送顺序回执', () async {
+    if (enginePath == null) {
+      markTestSkipped('engine dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    expect(handle.address, isNot(0));
+    final worker = AudioControlWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+      startTimeout: const Duration(seconds: 5),
+    );
+    try {
+      final order = <int>[];
+      final futures = <Future<void>>[];
+      for (var i = 0; i < 5; i++) {
+        futures.add(
+          worker
+              .setParam(
+                id: 'gate.maxIrSeconds',
+                isFloat: true,
+                value: 1.0 + i,
+              )
+              .then((_) => order.add(i)),
+        );
+      }
+      await Future.wait(futures);
+      expect(order, [0, 1, 2, 3, 4]);
+
+      final unknown = await worker.request({'op': 'unknown'});
+      expect(unknown['rc'], Status.eState);
+      expect(unknown['msg'], 'unknown op');
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
+
+  test('worker 退出后在途请求失败，下次请求可重启', () async {
+    if (enginePath == null) {
+      markTestSkipped('engine dll not built');
+      return;
+    }
+    final lib = AuraDspLib.load(enginePath);
+    final handle = lib.create(48000.0, 480);
+    expect(handle.address, isNot(0));
+    final worker = AudioControlWorker(
+      enginePath: enginePath,
+      handleAddress: handle.address,
+      startTimeout: const Duration(seconds: 5),
+    );
+    try {
+      final first = await worker.setParam(
+        id: 'gate.maxIrSeconds',
+        isFloat: true,
+        value: 2.0,
+      );
+      expect(first['rc'], Status.ok);
+
+      final pending = worker.setParamStr(
+        id: 'liveprog.code',
+        text: '@init\ng = 1;\n@sample\nspl0 *= 0.5;\nspl1 *= 0.5;\n',
+      );
+      worker.debugKillForTest();
+      await expectLater(pending, throwsA(isA<Object>()));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      final restarted = await worker.setParam(
+        id: 'gate.maxIrSeconds',
+        isFloat: true,
+        value: 3.0,
+      );
+      expect(restarted['rc'], Status.ok);
+    } finally {
+      await worker.close();
+      lib.destroy(handle);
+    }
+  });
+
+  test('worker 启动失败返回错误，close 后请求返回关闭回执', () async {
+    final worker = AudioControlWorker(
+      enginePath: r'Z:\nonexistent\auradsp_engine.dll',
+      handleAddress: 0,
+      startTimeout: const Duration(seconds: 2),
+    );
+    await expectLater(
+      worker.setParam(id: 'gate.maxIrSeconds', isFloat: true, value: 2.0),
+      throwsA(isA<Object>()),
+    );
+    await worker.close();
+    final closed = await worker.setParam(
+      id: 'gate.maxIrSeconds',
+      isFloat: true,
+      value: 2.0,
+    );
+    expect(closed['rc'], Status.eState);
+    expect(closed['msg'], 'worker closed');
+  });
+}

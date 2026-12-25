@@ -19,10 +19,16 @@
 #include "aurabridge.h"
 
 #include <cstring>
+#include <mutex>
 
 #define AB_PASTE2(a, b) a##b
 #define AB_PASTE(a, b) AB_PASTE2(a, b)
 #define AB_OLD(name) AB_PASTE(AB_LEGACY, name)
+
+// S3-A1：控制面 worker 与音频 isolate 的桥生命周期并发访问。
+// 只串行化控制写操作与 start/stop；RT 回调与 status/viz_read 不取此锁，
+// 避免控制调用（尤其 liveprog 编译）阻塞音频泵。
+static std::mutex g_abControlMutex;
 
 extern "C" {
 
@@ -42,26 +48,34 @@ int ab_detect(char* out, int cap) { return AB_OLD(_detect)(out, cap); }
 
 int ab_start(const char* engine_dll, const char* params_json,
              const char* config_json) {
+    std::lock_guard<std::mutex> lock(g_abControlMutex);
     return AbStartAdapt(engine_dll, params_json, config_json);
 }
 
-int ab_stop(void) { return AB_OLD(_stop)(); }
+int ab_stop(void) {
+    std::lock_guard<std::mutex> lock(g_abControlMutex);
+    return AB_OLD(_stop)();
+}
 
 int ab_status(char* out, int cap) { return AB_OLD(_status)(out, cap); }
 
 int ab_set_param(const char* id, int isFloat, const void* v4) {
+    std::lock_guard<std::mutex> lock(g_abControlMutex);
     return AB_OLD(_set_param)(id, isFloat, v4);
 }
 
 int ab_set_param_str(const char* id, const char* utf8, int bytes) {
+    std::lock_guard<std::mutex> lock(g_abControlMutex);
     return AB_OLD(_set_param_str)(id, utf8, bytes);
 }
 
 int ab_get_param(const char* id, int isFloat, void* out4) {
+    std::lock_guard<std::mutex> lock(g_abControlMutex);
     return AB_OLD(_get_param)(id, isFloat, out4);
 }
 
 int ab_get_param_str(const char* id, char* out, int cap) {
+    std::lock_guard<std::mutex> lock(g_abControlMutex);
     return AB_OLD(_get_param_str)(id, out, cap);
 }
 
@@ -75,7 +89,10 @@ int ab_pcm_read(void* out, int frames) {
     return AB_OLD(_pcm_read)(out, frames);
 }
 
-int ab_bypass(int on) { return AB_OLD(_bypass)(on); }
+int ab_bypass(int on) {
+    std::lock_guard<std::mutex> lock(g_abControlMutex);
+    return AB_OLD(_bypass)(on);
+}
 
 int ab_test_start(int kind, const float* pcm, int frames, int ch, int rate) {
     return AB_OLD(_test_start)(kind, pcm, frames, ch, rate);
