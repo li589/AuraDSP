@@ -33,6 +33,7 @@ Phase 2a/2b/2c 均已落地：
 | `735d272f` | Phase 2a：新增 `linux_probe_worker.dart`；`linuxstatus` 改 `reportStatusAsync()`；`LinuxModeController` 用常驻探针 worker 串行执行 `probeAll`/`asoundLoopbackLoaded`，保留同步 `reportStatus()` |
 | `baa6edd8` | Phase 2b：`linuxmode` 改 `applyModeAsync()`；PA 探测/`ensureVirtualSink`/`unloadVirtualSink`/`defaultSinkName`/`findLoopbackSource`/`asoundLoopbackLoaded` 走探针 worker；`onEngineChannelsChanged` 改异步 `_rebuildVirtualAsync()`；`_attachCapture` 留在音频 isolate；同步 `applyMode()`/`_applyModeInner()` 保留；`stream_boundary_wiring_test.dart` 锚点改为 `linuxModes.applyModeAsync(` |
 | `f86c7cdb` | Phase 2c：`WasapiOut`/`WasapiCapture` 新增 `detachRaw()`/`fromRaw()`，`WavFormatEx.fromFields`；控制 worker 新增 `wasapiCreateOut`/`wasapiCreateCapture` op；`WindowsCaptureController` 的 `attach`/`detach`/`reinitOutput` 改异步串行队列并走 worker 创建 COM；`audio_isolate.dart` 注入 `windowsCapture.request = controlRequest` 并 await 捕获/桥/重建调用；新增 `phase2c_wasapi_handoff_test.dart`；`backend_switch_test.dart`/`bridge_replay_test.dart` 源码锚点适配异步桥启动签名 |
+| `0b1d6a7d` | Phase 2 复核修复：`_rebuildOutput` 释放旧 COM 前先摘除 `audioOut`；新增 `runModeOp` 串行化桥/捕获模式命令、`reinitOutput`、`recycleDeadBridge`、VAIO 重试与 source ASIO 重启；Linux `LinuxModeController` 新增 `_serializeMode` 串行化 `applyModeAsync`/`_rebuildVirtualAsync`/`reportStatusAsync` 并补 `_disposed` 检查；`WavFormatEx.cloneWithRate` 空指针守卫；复核见 [Phase 2 复核记录](../30-审查/泵isolate同步阻塞残余-Phase2复核-2026-12-25.md) |
 
 ## 3. 设计落地
 
