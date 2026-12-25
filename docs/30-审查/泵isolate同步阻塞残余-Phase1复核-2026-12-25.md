@@ -84,5 +84,9 @@ worker 与 APO/ASIO 发布者迁移的边界与立项口径一致。Phase 2a/2b/
 - G2 编译窗口 3A 已通过（2026-12-25 owner 机器真机测量，见
   [残留项目单](../40-回顾/残留项目单-2026-12-19.md) 2026-12-25 回写）；另一次
   heavy 应用后继续拖到编译结束后的 128 ms 停顿不在编译窗口内，作为独立观察保留。
+- APP1-55 原始表口径下仍有两项未离线程：桥启动 `replaySession` 数值/字符串回放
+  仍在音频 isolate（仅 liveprog 编译已旁路）；ASIO/VAIO `detect()` 仍在音频
+  isolate（含 `startAsioBridge` 零配置 detect）。Phase 1 实施记录 §3.6 将其
+  登记为 S3-A1 保留范围，若按 APP1-55 表口径需后续 S3-A2 或补 worker op。
 - 上述项不阻断 Phase 2；Phase 2 实施见
   [Phase 2 实施记录](../20-执行/泵isolate同步阻塞残余-Phase2实施-2026-12-25.md)。
