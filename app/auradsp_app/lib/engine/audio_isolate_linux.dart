@@ -158,7 +158,9 @@ class AlsaCaptureSource implements LinuxCaptureSource {
 
 /// Linux 模式管线管理（isolate 侧）。只经构造注入的四个回调触碰
 /// isolate 的局部状态（source 槽、事件口、设备率），自身持有 PA 侧
-/// 对象。所有方法同步阻塞（pa_context 会话），只在命令处理里调用。
+/// 对象。Phase 2a/2b：周期探针与模式重建的 PA 探测/建 sink/拆 sink
+/// 走常驻探针 worker；`_attachCapture` 仍留在音频 isolate（用户操作
+/// 路径）。同步 `reportStatus`/`applyMode` 保留供测试/兼容。
 class LinuxModeController {
   // 注入构造（私有命名 initializing formals；唯一调用点同在本 library）。
   LinuxModeController({
@@ -198,6 +200,21 @@ class LinuxModeController {
   int _virtualSinkChannels = 0;
   bool _rebuildInFlight = false;
   bool _rebuildPending = false;
+
+  /// Phase 2b 复核：applyModeAsync 与宽度重建串行化，避免两条模式命令
+  /// 在 PA 探测/建 sink 的 await 窗口内交错。
+  Future<void> _modeChain = Future<void>.value();
+  Future<T> _serializeMode<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _modeChain = _modeChain.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   String _mode = 'virtual';
   LinuxCaptureSource? _capture;
@@ -479,24 +496,26 @@ class LinuxModeController {
 
   /// Phase 2a：周期 linuxstatus 的异步版本——PA 探测在常驻 worker 执行，
   /// 音频 isolate 只应用快照并回推事件；单飞避免并发 PA 会话。
-  Future<void> reportStatusAsync() async {
-    if (_disposed || _probeInFlight) return;
+  Future<void> reportStatusAsync() {
+    if (_disposed || _probeInFlight) return Future<void>.value();
     _probeInFlight = true;
-    try {
-      final snapshot = await _probeSnapshot();
-      if (_disposed) return;
-      _send(_statusEvent(
-        snapshot: snapshot,
-        useCache: snapshot == null,
-      ));
-    } catch (e) {
-      if (!_disposed) {
-        dbgLog('LINUXMODE probe error: $e');
-        _send(_statusEvent(useCache: true));
+    return _serializeMode(() async {
+      try {
+        final snapshot = await _probeSnapshot();
+        if (_disposed) return;
+        _send(_statusEvent(
+          snapshot: snapshot,
+          useCache: snapshot == null,
+        ));
+      } catch (e) {
+        if (!_disposed) {
+          dbgLog('LINUXMODE probe error: $e');
+          _send(_statusEvent(useCache: true));
+        }
+      } finally {
+        _probeInFlight = false;
       }
-    } finally {
-      _probeInFlight = false;
-    }
+    });
   }
 
   /// 引擎工作声道变化通知（isolate 命令路径调用：channels.count
@@ -515,22 +534,24 @@ class LinuxModeController {
     unawaited(_rebuildVirtualAsync());
   }
 
-  Future<void> _rebuildVirtualAsync() async {
-    if (_disposed) return;
+  Future<void> _rebuildVirtualAsync() {
+    if (_disposed) return Future<void>.value();
     if (_rebuildInFlight) {
       _rebuildPending = true;
-      return;
+      return Future<void>.value();
     }
     _rebuildInFlight = true;
-    try {
-      do {
-        _rebuildPending = false;
-        await _applyModeInnerAsync('virtual');
-        dbgLog('LINUXMODE applied: mode=$_mode capture=${_capture?.device}');
-      } while (_rebuildPending && !_disposed);
-    } finally {
-      _rebuildInFlight = false;
-    }
+    return _serializeMode(() async {
+      try {
+        do {
+          _rebuildPending = false;
+          await _applyModeInnerAsync('virtual');
+          dbgLog('LINUXMODE applied: mode=$_mode capture=${_capture?.device}');
+        } while (_rebuildPending && !_disposed);
+      } finally {
+        _rebuildInFlight = false;
+      }
+    });
   }
 
   /// 应用模式（'virtual' | 'driver'；其余值归一为 'virtual'——
@@ -550,13 +571,16 @@ class LinuxModeController {
 
   /// Phase 2b：命令路径异步版本——PA 探测/建 sink/卸 sink 在常驻 worker
   /// 执行；采集流 `_attachCapture` 仍留在音频 isolate（用户操作路径）。
-  Future<void> applyModeAsync(String mode) async {
-    _mode = mode == 'driver' ? 'driver' : 'virtual';
-    try {
-      await _applyModeInnerAsync(_mode);
-    } finally {
-      dbgLog('LINUXMODE applied: mode=$_mode capture=${_capture?.device}');
-    }
+  Future<void> applyModeAsync(String mode) {
+    final target = mode == 'driver' ? 'driver' : 'virtual';
+    _mode = target;
+    return _serializeMode(() async {
+      try {
+        await _applyModeInnerAsync(target);
+      } finally {
+        dbgLog('LINUXMODE applied: mode=$_mode capture=${_capture?.device}');
+      }
+    });
   }
 
   Future<void> _applyModeInnerAsync(String mode) async {
@@ -566,8 +590,10 @@ class LinuxModeController {
       switch (mode) {
         case 'driver':
           await worker.unloadVirtualSink();
+          if (_disposed) return;
           _virtualSinkChannels = 0;
           final loadedRes = await worker.asoundLoopbackLoaded();
+          if (_disposed) return;
           final loaded =
               loadedRes['ok'] == true && loadedRes['loaded'] == true;
           if (!loaded) {
@@ -595,6 +621,7 @@ class LinuxModeController {
             break;
           }
           final srcRes = await worker.findLoopbackSource();
+          if (_disposed) return;
           final src =
               srcRes['ok'] == true ? srcRes['source'] as String? : null;
           if (src == null) {
@@ -611,6 +638,7 @@ class LinuxModeController {
         default:
           final width = normEngineChannels(_engineChannels());
           final ensuredRes = await worker.ensureVirtualSink(width);
+          if (_disposed) return;
           final ensured =
               ensuredRes['ok'] == true && ensuredRes['ensured'] == true;
           _virtualSinkChannels = ensured
@@ -627,6 +655,7 @@ class LinuxModeController {
             return;
           }
           final defRes = await worker.defaultSinkName();
+          if (_disposed) return;
           final def =
               defRes['ok'] == true ? defRes['name'] as String? : null;
           if (def == PulseContextService.virtualSinkName) {

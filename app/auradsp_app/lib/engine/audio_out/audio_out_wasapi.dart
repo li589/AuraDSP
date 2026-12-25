@@ -132,6 +132,9 @@ final class WavFormatEx {
   /// WASAPI 直接 E_INVALIDARG（0x80070057）——正是之前 44100 被拒的原因。
   /// shared 模式下 Windows 会自行重采样到设备原生率。
   Pointer<Uint8> cloneWithRate(int rate) {
+    if (raw == nullptr) {
+      throw StateError('WavFormatEx.cloneWithRate: raw format unavailable');
+    }
     final out = malloc<Uint8>(totalBytes);
     for (var i = 0; i < totalBytes; i++) {
       out[i] = raw[i];

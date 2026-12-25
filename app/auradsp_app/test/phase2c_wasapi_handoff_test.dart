@@ -53,6 +53,27 @@ void main() {
     expect(iso, contains('windowsCapture.request = controlRequest;'));
     expect(iso, contains('await windowsCapture.attach('));
     expect(iso, contains('await windowsCapture.detach('));
-    expect(iso, contains('await windowsCapture.reinitOutput()'));
+    expect(iso, contains('Future<T> runModeOp<T>('));
+    expect(iso, contains('await runModeOp(() async {'));
+    expect(iso, contains('await runModeOp(() => windowsCapture.reinitOutput())'));
+    for (final marker in const [
+      "case 'capturemode':",
+      "case 'capturerestart':",
+      "case 'vbmode':",
+      "case 'asiomode':",
+      "case 'asiorestart':",
+      "case 'vaiomode':",
+      "case 'vaiorestart':",
+    ]) {
+      final start = iso.indexOf(marker);
+      expect(start, greaterThanOrEqualTo(0), reason: '缺少 $marker');
+      final next = iso.indexOf("case '", start + marker.length);
+      final seg = next > start ? iso.substring(start, next) : iso.substring(start);
+      expect(seg, contains('runModeOp('),
+          reason: '$marker 必须经 runModeOp 串行化');
+    }
+    final recycle = extractBodyAfter(
+        iso, 'Future<void> recycleDeadBridge(String backend, Map<String, dynamic> st)');
+    expect(recycle, contains('runModeOp('));
   });
 }

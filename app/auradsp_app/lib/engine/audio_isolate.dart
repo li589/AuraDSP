@@ -502,6 +502,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   windowsCapture.request = controlRequest;
 
+  /// Phase 2c 复核：桥/捕获模式切换串行化。start*Bridge 现在会 await
+  /// windowsCapture.detach（COM 重建走 worker），若两条模式命令在
+  /// await 窗口内交错，会绕过 stopOtherBridges 的互斥。所有模式切换
+  /// （桥启停/捕获启停/reinit/自动回收）经本队列按到达顺序执行。
+  Future<void> modeOpChain = Future<void>.value();
+  Future<T> runModeOp<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    modeOpChain = modeOpChain.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
+
   void fireControl(Map<String, dynamic> payload) {
     unawaited(
       controlRequest(payload).then((r) {
@@ -1735,52 +1752,58 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   /// 前的在用会话值（stop 会清掉 in-use 字段，先快照）。自动重
   /// 启由 BridgeDeathGate 限速：超限只拆不启并回明确状态，防
   /// 端点真死时无限打转。
-  Future<void> recycleDeadBridge(String backend, Map<String, dynamic> st) async {
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    dbgLog('$backend: unplanned death (note=${st['note']}) - recycling');
-    final mayRestart = bridgeDeathGate.recordDeath(backend, nowMs);
-    final evt = backend == 'vm'
-        ? 'vbstatus'
-        : (backend == 'asio' ? 'asiostatus' : 'vaiostatus');
-    if (backend == 'vaio') {
-      final ep = vaioOutputEndpointInUse;
-      final mir = vaioMirrorInUse;
-      final ov = vaioOutputVaioInUse;
-      stopVaioBridge();
-      if (mayRestart) {
-        await startVaioBridge(
-          outputEndpointSubstr: ep,
-          monitorMirror: mir,
-          outputVaio: ov,
-        );
+  Future<void> recycleDeadBridge(String backend, Map<String, dynamic> st) {
+    return runModeOp(() async {
+      if (!bridgeManager.isActive(backend)) {
+        dbgLog('$backend: recycle skipped - bridge no longer active');
+        return;
       }
-    } else if (backend == 'vm') {
-      stopVbBridge();
-      if (mayRestart) await startVbBridge();
-    } else if (backend == 'asio') {
-      final drv = asioDriverInUse;
-      final bs = asioBufSize;
-      final op = asioOutPair;
-      // APP1-53：回收前快照 io 声道真值——stop 后 source 已空，
-      // asioChannelsFromSource 回落 2，多声道链被压成立体声。
-      final chSnapshot = asioCh;
-      stopAsioBridge();
-      if (mayRestart) {
-        await startAsioBridge(
-          driver: drv,
-          bufSize: bs,
-          outPair: op,
-          channels: chSnapshot,
-        );
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      dbgLog('$backend: unplanned death (note=${st['note']}) - recycling');
+      final mayRestart = bridgeDeathGate.recordDeath(backend, nowMs);
+      final evt = backend == 'vm'
+          ? 'vbstatus'
+          : (backend == 'asio' ? 'asiostatus' : 'vaiostatus');
+      if (backend == 'vaio') {
+        final ep = vaioOutputEndpointInUse;
+        final mir = vaioMirrorInUse;
+        final ov = vaioOutputVaioInUse;
+        stopVaioBridge();
+        if (mayRestart) {
+          await startVaioBridge(
+            outputEndpointSubstr: ep,
+            monitorMirror: mir,
+            outputVaio: ov,
+          );
+        }
+      } else if (backend == 'vm') {
+        stopVbBridge();
+        if (mayRestart) await startVbBridge();
+      } else if (backend == 'asio') {
+        final drv = asioDriverInUse;
+        final bs = asioBufSize;
+        final op = asioOutPair;
+        // APP1-53：回收前快照 io 声道真值——stop 后 source 已空，
+        // asioChannelsFromSource 回落 2，多声道链被压成立体声。
+        final chSnapshot = asioCh;
+        stopAsioBridge();
+        if (mayRestart) {
+          await startAsioBridge(
+            driver: drv,
+            bufSize: bs,
+            outPair: op,
+            channels: chSnapshot,
+          );
+        }
       }
-    }
-    if (!mayRestart) {
-      dbgLog(
-        '$backend: auto-restart suspended '
-        '(deaths=${bridgeDeathGate.deathCount(backend, nowMs)} in window)',
-      );
-      send({'evt': evt, 'running': false, 'note': 'bridge-died-repeatedly'});
-    }
+      if (!mayRestart) {
+        dbgLog(
+          '$backend: auto-restart suspended '
+          '(deaths=${bridgeDeathGate.deathCount(backend, nowMs)} in window)',
+        );
+        send({'evt': evt, 'running': false, 'note': 'bridge-died-repeatedly'});
+      }
+    });
   }
 
   /* 高频日志采样器：setParam / setParamStr 每帧都可能触发（拖滑块 ~60Hz），
@@ -3129,13 +3152,16 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                     dbgLog(
                       'asiomode: fileCh=$ch != ioCh=$asioCh → restart bridge',
                     );
-                    stopAsioBridge();
-                    await startAsioBridge(
-                      driver: drv,
-                      bufSize: bs,
-                      outPair: op,
-                      channels: ch,
-                    );
+                    await runModeOp(() async {
+                      if (!bridgeManager.isActive('asio')) return;
+                      stopAsioBridge();
+                      await startAsioBridge(
+                        driver: drv,
+                        bufSize: bs,
+                        outPair: op,
+                        channels: ch,
+                      );
+                    });
                     if (!bridgeManager.isActive('asio') || ab == null) {
                       pendingTransport.clear(reqId);
                       reportSourceStartFailure(reqId, 'ASIO多声道重启失败');
@@ -3485,98 +3511,106 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           }
           break;
         case 'capturemode':
-          // 全接线 W2：本地捕获链组建/拆除（管线 WASAPI 输入+
-          // WASAPI 输出）。开链前先停任一在跑的桥（互斥）。
-          if (m['on'] as bool) {
-            stopOtherBridges('');
-            await windowsCapture.attach(
-              captureEndpoint: (m['captureEndpoint'] as String?) ?? '',
-              loopback: (m['loopback'] as bool?) ?? true,
-              outputEndpoint: (m['outputEndpoint'] as String?) ?? '',
-              // 镜像键缺席 = 无镜像（2×2 S3）；在场时 '' 表示
-              // 默认端点镜像，与无镜像严格区分。
-              mirrorEndpoint: m.containsKey('mirrorEndpoint')
-                  ? (m['mirrorEndpoint'] as String?) ?? ''
-                  : null,
-            );
-            // ENG-03 流边界：捕获链组建 = 新流（见 source 处注释）。
-            if (handle != null) lib?.streamBoundary?.call(handle);
-          } else {
-            await windowsCapture.detach(restoreSaved: true);
-          }
+          await runModeOp(() async {
+            // 全接线 W2：本地捕获链组建/拆除（管线 WASAPI 输入+
+            // WASAPI 输出）。开链前先停任一在跑的桥（互斥）。
+            if (m['on'] as bool) {
+              stopOtherBridges('');
+              await windowsCapture.attach(
+                captureEndpoint: (m['captureEndpoint'] as String?) ?? '',
+                loopback: (m['loopback'] as bool?) ?? true,
+                outputEndpoint: (m['outputEndpoint'] as String?) ?? '',
+                // 镜像键缺席 = 无镜像（2×2 S3）；在场时 '' 表示
+                // 默认端点镜像，与无镜像严格区分。
+                mirrorEndpoint: m.containsKey('mirrorEndpoint')
+                    ? (m['mirrorEndpoint'] as String?) ?? ''
+                    : null,
+              );
+              // ENG-03 流边界：捕获链组建 = 新流（见 source 处注释）。
+              if (handle != null) lib?.streamBoundary?.call(handle);
+            } else {
+              await windowsCapture.detach(restoreSaved: true);
+            }
+          });
           break;
         case 'capturerestart':
-          // 端点参数变更：链在跑才热重建。
-          if (windowsCapture.activeOrPending) {
-            await windowsCapture.attach(
-              captureEndpoint: (m['captureEndpoint'] as String?) ?? '',
-              loopback: (m['loopback'] as bool?) ?? true,
-              outputEndpoint: (m['outputEndpoint'] as String?) ?? '',
-              mirrorEndpoint: m.containsKey('mirrorEndpoint')
-                  ? (m['mirrorEndpoint'] as String?) ?? ''
-                  : null,
-            );
-            // ENG-03 流边界：端点变更热重建捕获链 = 新流。
-            if (handle != null) lib?.streamBoundary?.call(handle);
-          }
+          await runModeOp(() async {
+            // 端点参数变更：链在跑才热重建。
+            if (windowsCapture.activeOrPending) {
+              await windowsCapture.attach(
+                captureEndpoint: (m['captureEndpoint'] as String?) ?? '',
+                loopback: (m['loopback'] as bool?) ?? true,
+                outputEndpoint: (m['outputEndpoint'] as String?) ?? '',
+                mirrorEndpoint: m.containsKey('mirrorEndpoint')
+                    ? (m['mirrorEndpoint'] as String?) ?? ''
+                    : null,
+              );
+              // ENG-03 流边界：端点变更热重建捕获链 = 新流。
+              if (handle != null) lib?.streamBoundary?.call(handle);
+            }
+          });
           break;
         case 'vbmode':
-          if (m['on'] as bool) {
-            bridgeDeathGate.reset('vm'); // 显式指令：死亡限速重新布防
-            stopOtherBridges('vm');
-            await startVbBridge();
-          } else {
-            stopVbBridge();
-          }
+          await runModeOp(() async {
+            if (m['on'] as bool) {
+              bridgeDeathGate.reset('vm'); // 显式指令：死亡限速重新布防
+              stopOtherBridges('vm');
+              await startVbBridge();
+            } else {
+              stopVbBridge();
+            }
+          });
           break;
         case 'asiomode':
-          if (m['on'] as bool) {
-            bridgeDeathGate.reset('asio');
-            // 三桥互斥由 stopOtherBridges 统一收口（主 isolate 的 setAudioMode
-            // 已保证一次只选一个模式，这里防御性再压一遍）。
-            stopOtherBridges('asio');
-            if ((m['flavor'] as String?) == 'virtual') {
-              // S4 虚拟形态 = 控制模式（方案 D1）：不自开自家驱
-              // 动会话（去假会话）——本地链全停，参数块发布 +
-              // 遥测读者即全部通道；残留的 Client 会话先收掉。
-              // 对账重发（asioActive 恒假）会重复命中本分支：
-              // 已在控制模式时只重发参数块，不重建读者。
-              asioMuted = m['muted'] == true;
-              if (!asioControlMode) {
-                if (bridgeManager.isActive('asio')) stopAsioBridge();
-                asioControlMode = true;
-                dbgLog('asiomode: virtual control mode on');
+          await runModeOp(() async {
+            if (m['on'] as bool) {
+              bridgeDeathGate.reset('asio');
+              // 三桥互斥由 stopOtherBridges 统一收口（主 isolate 的 setAudioMode
+              // 已保证一次只选一个模式，这里防御性再压一遍）。
+              stopOtherBridges('asio');
+              if ((m['flavor'] as String?) == 'virtual') {
+                // S4 虚拟形态 = 控制模式（方案 D1）：不自开自家驱
+                // 动会话（去假会话）——本地链全停，参数块发布 +
+                // 遥测读者即全部通道；残留的 Client 会话先收掉。
+                // 对账重发（asioActive 恒假）会重复命中本分支：
+                // 已在控制模式时只重发参数块，不重建读者。
+                asioMuted = m['muted'] == true;
+                if (!asioControlMode) {
+                  if (bridgeManager.isActive('asio')) stopAsioBridge();
+                  asioControlMode = true;
+                  dbgLog('asiomode: virtual control mode on');
+                }
+                syncControlMirrors();
+                fireControl({
+                  'op': 'asioControl',
+                  'on': true,
+                  'muted': asioMuted,
+                });
+              } else {
+                if (asioControlMode) {
+                  asioControlMode = false;
+                  fireControl({'op': 'asioDeactivate'});
+                }
+                await startAsioBridge(
+                  driver: (m['driver'] as String?) ?? '',
+                  bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
+                  outPair: (m['outPair'] as num?)?.toInt() ?? 0,
+                  channels:
+                      (m['channels'] as num?)?.toInt() ??
+                      asioChannelsFromSource(),
+                );
               }
-              syncControlMirrors();
-              fireControl({
-                'op': 'asioControl',
-                'on': true,
-                'muted': asioMuted,
-              });
             } else {
               if (asioControlMode) {
+                // 离开 ASIO 模式前先解静音再撤发布：驱动不留在
+                // mute 态（App 已无控制台可解，r61 验收修复）。
+                asioMuted = false;
                 asioControlMode = false;
-                fireControl({'op': 'asioDeactivate'});
+                fireControl({'op': 'asioControl', 'on': false});
               }
-              await startAsioBridge(
-                driver: (m['driver'] as String?) ?? '',
-                bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
-                outPair: (m['outPair'] as num?)?.toInt() ?? 0,
-                channels:
-                    (m['channels'] as num?)?.toInt() ??
-                    asioChannelsFromSource(),
-              );
+              stopAsioBridge();
             }
-          } else {
-            if (asioControlMode) {
-              // 离开 ASIO 模式前先解静音再撤发布：驱动不留在
-              // mute 态（App 已无控制台可解，r61 验收修复）。
-              asioMuted = false;
-              asioControlMode = false;
-              fireControl({'op': 'asioControl', 'on': false});
-            }
-            stopAsioBridge();
-          }
+          });
           break;
         case 'asiorestart':
           // 控制模式下无会话可重启：参数块全量重发即可。
@@ -3585,17 +3619,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             fireControl({'op': 'asioFlushAll'});
             break;
           }
-          // 驱动/缓冲/声道数变更：热切换（stop → start 新参数）。
-          bridgeDeathGate.reset('asio');
-          if (!bridgeManager.isActive('asio')) break;
-          stopAsioBridge();
-          await startAsioBridge(
-            driver: (m['driver'] as String?) ?? '',
-            bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
-            outPair: (m['outPair'] as num?)?.toInt() ?? 0,
-            channels:
-                (m['channels'] as num?)?.toInt() ?? asioChannelsFromSource(),
-          );
+          await runModeOp(() async {
+            // 驱动/缓冲/声道数变更：热切换（stop → start 新参数）。
+            bridgeDeathGate.reset('asio');
+            if (!bridgeManager.isActive('asio')) return;
+            stopAsioBridge();
+            await startAsioBridge(
+              driver: (m['driver'] as String?) ?? '',
+              bufSize: (m['bufSize'] as num?)?.toInt() ?? 0,
+              outPair: (m['outPair'] as num?)?.toInt() ?? 0,
+              channels:
+                  (m['channels'] as num?)?.toInt() ?? asioChannelsFromSource(),
+            );
+          });
           break;
         case 'asioendpointseq':
           // W7：输出端点变更 → 参数块 reserved1[0] 递增，驱动泵在块
@@ -3616,27 +3652,31 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           detectAsioDrivers();
           break;
         case 'vaiomode':
-          if (m['on'] as bool) {
+          await runModeOp(() async {
+            if (m['on'] as bool) {
+              bridgeDeathGate.reset('vaio');
+              stopOtherBridges('vaio');
+              await startVaioBridge(
+                outputEndpointSubstr: (m['outputEndpoint'] as String?) ?? '',
+                monitorMirror: (m['monitorMirror'] as bool?) ?? false,
+                outputVaio: (m['outputVaio'] as bool?) ?? false,
+              );
+            } else {
+              stopVaioBridge();
+            }
+          });
+          break;
+        case 'vaiorestart':
+          await runModeOp(() async {
             bridgeDeathGate.reset('vaio');
-            stopOtherBridges('vaio');
+            if (!bridgeManager.isActive('vaio')) return;
+            stopVaioBridge();
             await startVaioBridge(
               outputEndpointSubstr: (m['outputEndpoint'] as String?) ?? '',
               monitorMirror: (m['monitorMirror'] as bool?) ?? false,
               outputVaio: (m['outputVaio'] as bool?) ?? false,
             );
-          } else {
-            stopVaioBridge();
-          }
-          break;
-        case 'vaiorestart':
-          bridgeDeathGate.reset('vaio');
-          if (!bridgeManager.isActive('vaio')) break;
-          stopVaioBridge();
-          await startVaioBridge(
-            outputEndpointSubstr: (m['outputEndpoint'] as String?) ?? '',
-            monitorMirror: (m['monitorMirror'] as bool?) ?? false,
-            outputVaio: (m['outputVaio'] as bool?) ?? false,
-          );
+          });
           break;
         case 'vaiodetect':
           detectVaio();
@@ -4797,17 +4837,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         // 第二道防线（2026-12-02 真机定罪）：捕获链或其它桥在跑
         // 说明用户已经不在 VAIO 模式（登记未及清的残余路径）——
         // 取消重试，绝不触发 startVaioBridge 拆掉现管线。
-        if (windowsCapture.activeOrPending || bridgeManager.active != null) {
-          dbgLog('vaiomode: retry cancelled - another pipeline is active');
-        } else {
-          dbgLog('vaiomode: retrying start (self-heal after failure)');
-          await startVaioBridge(
-            outputEndpointSubstr: vaioRetryEndpoint,
-            monitorMirror: vaioRetryMirror,
-            outputVaio: vaioRetryOutputVaio,
-            automaticRetry: true,
-          );
-        }
+        await runModeOp(() async {
+          if (windowsCapture.activeOrPending || bridgeManager.active != null) {
+            dbgLog('vaiomode: retry cancelled - another pipeline is active');
+          } else {
+            dbgLog('vaiomode: retrying start (self-heal after failure)');
+            await startVaioBridge(
+              outputEndpointSubstr: vaioRetryEndpoint,
+              monitorMirror: vaioRetryMirror,
+              outputVaio: vaioRetryOutputVaio,
+              automaticRetry: true,
+            );
+          }
+        });
       }
       final brc = bridgeManager.active;
       if (brc != null) {
@@ -5344,7 +5386,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (nowMs - outInvalidSince < kOutReinitWindowMs) {
             if (nowMs >= outReinitNextAt) {
               outReinitAttempts++;
-              if (await windowsCapture.reinitOutput()) {
+              if (await runModeOp(() => windowsCapture.reinitOutput())) {
                 dbgLog(
                   'wasapi: out reinit ok '
                   '(attempt $outReinitAttempts)',

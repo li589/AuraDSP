@@ -107,6 +107,7 @@ void main() {
         extractBodyAfter(linux, 'Future<void> reportStatusAsync()');
     expect(asyncBody, contains('_probeSnapshot()'));
     expect(asyncBody, contains('_statusEvent('));
+    expect(asyncBody, contains('_serializeMode('));
     final probeBody = extractBodyAfter(linux, 'Future<Map<String, dynamic>?> _probeSnapshot()');
     expect(probeBody, contains('LinuxProbeWorker'));
     expect(probeBody, contains('worker.probe()'));
@@ -130,6 +131,7 @@ void main() {
     final applyAsync =
         extractBodyAfter(linux, 'Future<void> applyModeAsync(String mode)');
     expect(applyAsync, contains('_applyModeInnerAsync'));
+    expect(applyAsync, contains('_serializeMode('));
     final innerAsync =
         extractBodyAfter(linux, 'Future<void> _applyModeInnerAsync(String mode)');
     expect(innerAsync, contains('worker.ensureVirtualSink('));
@@ -149,5 +151,6 @@ void main() {
     final rebuild =
         extractBodyAfter(linux, 'Future<void> _rebuildVirtualAsync()');
     expect(rebuild, contains('_applyModeInnerAsync('));
+    expect(rebuild, contains('_serializeMode('));
   });
 }

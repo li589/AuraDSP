@@ -567,6 +567,9 @@ class WindowsCaptureController {
     } catch (e, st) {
       swallow(e, st);
     }
+    // 先摘掉 audioOut 再释放旧 COM：_createOut 会 await worker，泵循环
+    // 在等待期间仍会跑，不能让它拿到已 dispose 的旧实例。
+    _setAudioOut(null);
     _disposeOut(old);
     if (oldMirror != null) _disposeOut(oldMirror);
     final rate = engineRate > 0 ? engineRate.toInt() : null;
