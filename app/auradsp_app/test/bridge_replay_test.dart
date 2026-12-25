@@ -10,6 +10,7 @@ import '_source_guard.dart';
 
 class _FakeBridge implements AudioBridgeCommon {
   final List<({String id, double value})> params = [];
+  final List<String> strParams = [];
   final Map<String, int> paramRc = {};
   final Map<String, int> strRc = {};
   int bypassRc = 0;
@@ -27,7 +28,10 @@ class _FakeBridge implements AudioBridgeCommon {
   }
 
   @override
-  int setParamStr(String id, String text) => strRc[id] ?? 0;
+  int setParamStr(String id, String text) {
+    strParams.add(id);
+    return strRc[id] ?? 0;
+  }
   @override
   int setBypass(bool on) => bypassRc;
   @override
@@ -104,5 +108,51 @@ void main() {
     final body = src.substring(start, src.indexOf("case '", start + 10));
     expect(body, contains('bridgeSetParamStrOk('));
     expect(body, isNot(contains('brc <= 0')));
+  });
+
+  test('APP1-70 桥启动回放跳过 liveprog 字符串，避免同步编译', () {
+    final mgr = BridgeManager();
+    final b = _FakeBridge();
+    mgr.switchTo('asio', b);
+    mgr.replaySession(
+      b,
+      params: const {},
+      paramsStr: const {
+        'liveprog.code': 'desc:x;',
+        'liveprogmc.code': 'desc:x;',
+        'eq.curve': '20:0',
+      },
+      bypass: false,
+      skipStringIds: const {'liveprog.code', 'liveprogmc.code'},
+    );
+    expect(b.strParams, ['eq.curve']);
+  });
+
+  test('APP1-70 三桥启动回放跳过 liveprog 并交给编译 worker', () {
+    final src = stripSourceComments(
+        readRepoSource('lib/engine/audio_isolate.dart'));
+    expect(
+      RegExp(r'skipStringIds:\s*const\s*\{ParamId\.lpCode,\s*ParamId\.lpMcCode\}')
+          .allMatches(src)
+          .length,
+      3,
+      reason: 'VB/ASIO/VAIO 三桥启动回放都必须跳过 liveprog 字符串',
+    );
+    for (final marker in [
+      'void startVbBridge()',
+      'void startAsioBridge(',
+      'void startVaioBridge(',
+    ]) {
+      final body = extractBodyAfter(src, marker);
+      final unloadIdx = body.indexOf('unloadLocalSlotsWhileBridged()');
+      final submitIdx = body.indexOf('submitLiveprogReplayToWorker()');
+      expect(unloadIdx, greaterThanOrEqualTo(0), reason: '$marker 缺卸载本地槽');
+      expect(submitIdx, greaterThan(unloadIdx),
+          reason: '$marker 必须在桥就绪后提交 liveprog 编译');
+    }
+    final helper = extractBodyAfter(src, 'void submitLiveprogReplayToWorker()');
+    expect(helper, contains('LiveprogCompileRequest('));
+    expect(helper, contains('bridgeManager.activeId'));
+    expect(helper, contains('bridgeManager.generation'));
   });
 }

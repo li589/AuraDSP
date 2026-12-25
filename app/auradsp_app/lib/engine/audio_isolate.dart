@@ -968,6 +968,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     });
   }
 
+  /// APP1-70：桥启动回放跳过 liveprog 字符串，桥就绪后交给编译 worker。
+  void submitLiveprogReplayToWorker() {
+    final queue = liveprogQueue;
+    if (queue == null || handleLifetime.closing) return;
+    for (final id in const [ParamId.lpCode, ParamId.lpMcCode]) {
+      final text = paramStrMirror[id];
+      if (text == null || text.isEmpty) continue;
+      queue.submit(
+        LiveprogCompileRequest(
+          id: id,
+          text: text,
+          bridgeId: bridgeManager.activeId,
+          bridgeEpoch: bridgeManager.generation,
+        ),
+      );
+    }
+  }
+
   void startVbBridge() {
     windowsCapture.detach(restoreSaved: false);
     if (bridgeManager.isActive('vm')) {
@@ -1030,6 +1048,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       paramsStr: paramStrMirror,
       bypass: bypass,
       capabilityCh: capabilityCh, // APP1-14 回放钳制
+      skipStringIds: const {ParamId.lpCode, ParamId.lpMcCode},
     );
     // 总线掩码同步（model 持久化的选择；桥默认全开）。
     final maskRc = vb!.setBusMask(vbBusMask);
@@ -1049,6 +1068,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     }
     bridgeManager.replayPluginMirror(vb!, pluginMirror, send);
     unloadLocalSlotsWhileBridged();
+    submitLiveprogReplayToWorker();
     bridgeVizNullLogged = false;
     bridgeNoCbLogged = false;
     bridgeVizOkLogged = false;
@@ -1225,12 +1245,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       paramsStr: paramStrMirror,
       bypass: bypass,
       capabilityCh: channels, // APP1-14 先按请求 io 宽钳制
+      skipStringIds: const {ParamId.lpCode, ParamId.lpMcCode},
     );
     asioDriverInUse = drv;
     asioBufSize = bufSize;
     asioOutPair = outPair;
     bridgeManager.replayPluginMirror(ab!, pluginMirror, send);
     unloadLocalSlotsWhileBridged();
+    submitLiveprogReplayToWorker();
     bridgeVizNullLogged = false;
     bridgeNoCbLogged = false;
     bridgeVizOkLogged = false;
@@ -1428,12 +1450,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       paramsStr: paramStrMirror,
       bypass: bypass,
       capabilityCh: capabilityCh, // APP1-14 回放钳制
+      skipStringIds: const {ParamId.lpCode, ParamId.lpMcCode},
     );
     vaioOutputEndpointInUse = outputEndpointSubstr;
     vaioMirrorInUse = monitorMirror;
     vaioOutputVaioInUse = outputVaio;
     bridgeManager.replayPluginMirror(vaio!, pluginMirror, send);
     unloadLocalSlotsWhileBridged();
+    submitLiveprogReplayToWorker();
     bridgeVizNullLogged = false;
     bridgeNoCbLogged = false;
     bridgeVizOkLogged = false;

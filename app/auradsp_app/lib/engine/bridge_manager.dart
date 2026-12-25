@@ -531,9 +531,11 @@ class BridgeManager {
     required Map<String, String> paramsStr,
     required bool bypass,
     int capabilityCh = 8,
+    Set<String> skipStringIds = const <String>{},
   }) {
     var n = 0;
     var failed = 0;
+    var skipped = 0;
     ({bool isFloat, double value})? lpEnable;
     for (final e in params.entries) {
       // 脚本"已应用"位必须排在代码之后（加载顺序：效果器 → 编译 → 已应用）。
@@ -557,6 +559,10 @@ class BridgeManager {
     }
     var ns = 0;
     for (final e in paramsStr.entries) {
+      if (skipStringIds.contains(e.key)) {
+        ++skipped;
+        continue;
+      }
       final rc = b.setParamStr(e.key, e.value);
       if (bridgeSetParamStrOk(_activeId, rc)) {
         ++ns;
@@ -579,7 +585,7 @@ class BridgeManager {
     final bypassRc = b.setBypass(bypass);
     if (!bridgeSetParamOk(_activeId, bypassRc)) ++failed;
     dbgLog('bridge(${_activeId ?? '?'}): replay params=$n str=$ns '
-        'failed=$failed bypass=$bypass rc=$bypassRc');
+        'skipped=$skipped failed=$failed bypass=$bypass rc=$bypassRc');
   }
 
   /// 桥 start 成功后按插件槽镜像回放（桥内引擎是新建的空状态）。
