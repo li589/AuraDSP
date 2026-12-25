@@ -381,6 +381,8 @@ void _audioControlWorkerMain(List<Object?> args) {
 
   void syncApoPlugins() {
     if (!apoPluginPublisher.active) return;
+    // L4：先确认映射可用，避免 _ensure 失败时仍先求值引擎 FFI。
+    if (!apoPluginPublisher.ensureReady()) return;
     apoPluginPublisher.syncFromMirror(
       pluginMirror,
       chainEnabled: AuraDspLib.pluginChainGetEnabledWrap(lib, handle),

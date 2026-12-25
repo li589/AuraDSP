@@ -84,6 +84,8 @@ PLATFORM_ANY = {
     "smoke_bridge_plugin_slot_lock_contract.py",
     # H4（2026-12-25 复审）：VAIO/VM stop quarantine 恢复路径（纯源码扫描）。
     "smoke_bridge_stop_quarantine_recovery.py",
+    # B11（2026-12-25 复审低项）：原生/工具侧 L10/L11/L13/L15/L16/L19/L20 契约。
+    "smoke_review_12_25_low_contract.py",
     # PLG-04（2026-12-12）：编辑器隔离时状态推送失败必须拒绝打开，
     # 纯源码扫描（只用 pathlib/sys），跨平台可跑。
     "smoke_plugin_iso_push_contract.py",
@@ -872,6 +874,8 @@ smoke_files = [
     "smoke_bridge_plugin_slot_lock_contract.py",
     # H4（2026-12-25 复审）：VAIO/VM stop quarantine 恢复路径（纯源码扫描）。
     "smoke_bridge_stop_quarantine_recovery.py",
+    # B11（2026-12-25 复审低项）：原生/工具侧 L10/L11/L13/L15/L16/L19/L20 契约。
+    "smoke_review_12_25_low_contract.py",
     # T11（2026-12-17）：整脚本 SKIP=exit 2 与 runner 计数契约。
     "smoke_skip_contract.py",
     "smoke_convolver_spectrum.py",

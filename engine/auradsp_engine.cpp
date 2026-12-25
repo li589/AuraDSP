@@ -553,8 +553,8 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
     const auto activate_pending = [&] {
         h->channel_count.store(pending.channels, std::memory_order_seq_cst);
         h->p.channels_mode.store(pending.mode, std::memory_order_seq_cst);
-        h->active_layout.store(pending.layout, std::memory_order_seq_cst);
-        h->active_output.store(pending.output, std::memory_order_seq_cst);
+        // L19：active_layout/output 由 publish_active_geometry_snapshot
+        // 在 begin(gen=0) 之后统一写入，不得提前写破坏快照协议。
         auradsp_detail::publish_active_geometry_snapshot(
             h->active_generation, h->active_channels, h->active_mode,
             h->active_layout, h->active_output, pending.generation,

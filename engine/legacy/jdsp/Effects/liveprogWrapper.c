@@ -6,6 +6,8 @@ void NSEEL_HOSTSTUB_LeaveMutex() { }
 #ifdef _WIN32
 #include <intrin.h>
 #endif
+/* [PATCHED-AuraDSP P-127] LiveProg 编译/安装分离与环境快照（APP1-20 修法二）：
+ * LiveProgCompileInto/Prepare/Install 与 LiveProgSetChannels 只操作快照/目标槽。 */
 /* [PATCHED-AuraDSP P-016 B1] 影子 VM 编译（替代原「持 jdsp_lock 原地编译」）。
  *
  * 背景（全量审查 B1/P0）：原 LiveProgStringParser 持 jdsp_lock 调

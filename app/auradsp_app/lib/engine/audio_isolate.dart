@@ -2122,7 +2122,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   };
 
   /// APP1-20 修法二：编译在途期间桥切换/重启后，把最新字符串补发到当前桥。
-  /// 补发在队列继续派发下一份 pending 之前同步发出，保证 worker 内顺序。
+  /// 补发经 handleLifetime 异步发出（不阻塞队列继续派发），由 worker 串行化
+  /// 保证桥内顺序。
   void syncLiveprogBridgeString(String id, String text, String bridgeId) {
     final worker = liveprogWorker;
     if (worker == null || handleLifetime.closing) return;
@@ -2952,32 +2953,37 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         'op': 'apoGetBaseline',
         'slot': slot,
       });
-      final rawBaseline = res['bytes'];
-      if (rawBaseline is! List) {
-        noBaseline = true;
+      if (res['rc'] != Status.ok) {
+        dbgLog('apo baseline restore: control failed rc=${res['rc']} '
+            'msg=${res['msg']}');
       } else {
-        final baseline = List<int>.from(rawBaseline);
-        try {
-          final hAddr = h.address;
-          final r = await handleLifetime.track(
-            () => _pluginFfiOffThread({
-              'op': 'apoRestore',
-              'handle': hAddr,
-              'slot': slot,
-              'bytes': baseline,
-            }),
-          );
-          if (r['ok'] == true) {
-            final pub = await controlRequest({
-              'op': 'apoPublishSlotState',
-              'slot': slot,
-              'bytes': baseline,
-              'auto': false,
-            });
-            ok = pub['ok'] == true;
+        final rawBaseline = res['bytes'];
+        if (rawBaseline is! List) {
+          noBaseline = true;
+        } else {
+          final baseline = List<int>.from(rawBaseline);
+          try {
+            final hAddr = h.address;
+            final r = await handleLifetime.track(
+              () => _pluginFfiOffThread({
+                'op': 'apoRestore',
+                'handle': hAddr,
+                'slot': slot,
+                'bytes': baseline,
+              }),
+            );
+            if (r['ok'] == true) {
+              final pub = await controlRequest({
+                'op': 'apoPublishSlotState',
+                'slot': slot,
+                'bytes': baseline,
+                'auto': false,
+              });
+              ok = pub['ok'] == true;
+            }
+          } catch (e) {
+            dbgLog('apo baseline restore failed slot=$slot: $e');
           }
-        } catch (e) {
-          dbgLog('apo baseline restore failed slot=$slot: $e');
         }
       }
     }
@@ -3291,6 +3297,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   Future<void> handleBypass(Map m) async {
     final value = m['value'] as bool;
+    final previous = bypass;
     bypass = value;
     final bridgeId = bridgeManager.activeId;
     final bridgeEpoch = bridgeManager.generation;
@@ -3299,6 +3306,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'on': value,
       'bridgeId': bridgeId,
     });
+    if (result['rc'] != Status.ok) {
+      bypass = previous;
+      dbgLog('bypass failed rc=${result['rc']} msg=${result['msg']}');
+      return;
+    }
     if (bridgeId == null) return;
     final err = result['bridgeError'];
     final brc = result['brc'] as int?;
@@ -3315,8 +3327,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         'on': value,
         'bridgeId': activeId,
       });
-      final rerr = r['bridgeError'];
-      if (rerr != null) dbgLog('$activeId: bypass resync failed: $rerr');
+      if (r['rc'] != Status.ok) {
+        dbgLog('$activeId: bypass resync failed rc=${r['rc']} '
+            'msg=${r['msg']}');
+      } else {
+        final rerr = r['bridgeError'];
+        if (rerr != null) dbgLog('$activeId: bypass resync failed: $rerr');
+      }
     }
   }
 

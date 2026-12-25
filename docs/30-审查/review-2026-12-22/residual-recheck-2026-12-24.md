@@ -345,3 +345,21 @@
 - 测试：`plugin_restore_trust_test.dart` 扩展会话恢复载荷与 isolate 复核
   用例；`smoke_spatial_binaural.py` 恢复 HRIR 合成 IR/延迟替换/方向选择/
   clear 回退/非法 taps 覆盖并检查 `hrtf_legacy_choice` 的 `load_hrir` 返回。
+
+### 6.9 2026-12-25 补记（L22 文档状态/覆盖口径订正）
+
+- §6.5「RV22-APP-46 桌面 golden 基线」行内“`AURA_GOLDEN_ENFORCE` 仍未进 CI
+  （M-13 待裁定）”已过时：`.github/workflows/ci.yml` 的 J6/J6b 已设
+  `AURA_GOLDEN_ENFORCE=1`；本机 enforce 6/6 PASS。跨 runner（Linux/Windows）
+  像素一致性仍未实测，属 12-25 复审 M12 的 owner 裁定项，不把“本机通过”
+  表述为“CI 已验证”。
+- §6.6/§6.7 的 M-12/M-13“已闭合/已修”口径限定为：本机生成器断言与
+  `my_scenario_test.dart` 回放通过、本机 golden enforce 通过；CI runner 上的
+  首次实跑与像素一致性仍待验证。
+- §6.5「RV22-APP-13 插件信任 symlink TOCTOU」的“已修”口径以 §6.8 为准：
+  UI 侧与音频 isolate 复核已落地，但 isolate 复核后到 native 加载器打开文件
+  之间仍有重解析点替换窗口（M10 选项 C 待 owner 裁定）。
+- 12-25 复审低项 L1–L22 的逐项状态以
+  [12-25 全天修改复审](../12-25全天修改复审-2026-12-25.md) 与
+  [修复计划](../../20-执行/12-25全天修改复审修复计划-2026-12-25.md) 为准；
+  本文件历史段落保留当时口径，不再回改。

@@ -1807,27 +1807,32 @@ int vb_start(const char* engine_dll, const char* params_json) {
             return -5;
         }
     }
-    memset(&g_b.ctx, 0, sizeof(g_b.ctx));
-    // WIN-45：SilenceGate 含 atomic，memset 后 placement-new 重建。
-    for (int g = 0; g < PumpCtx::kMaxGroups; ++g)
-        new (&g_b.ctx.gate[g]) aurabridge::SilenceGate();
-    // memset 清掉了 busMask：从 session 级保管恢复（App 进桥后还会再推一次）。
-    InterlockedExchange(&g_b.ctx.busMask, (LONG)(g_b.busMask & 0xFF));
-    g_b.paramsApplied = 0;
-    g_b.paramsFailed = 0;
+    // L16：memset/会话初始化与 vb_set_param/vb_set_bus_mask 等控制路径
+    // 共用 g_engineMut，避免启动窗口内并发写 ctx 被清零。
     {
-        std::lock_guard<std::mutex> lk(g_mirrorMutex);
-        g_mirrorN = 0;  // 新会话：镜像由 App 侧 vb_start 后的重放重新填满
+        std::lock_guard<std::mutex> eng(g_engineMut);
+        memset(&g_b.ctx, 0, sizeof(g_b.ctx));
+        // WIN-45：SilenceGate 含 atomic，memset 后 placement-new 重建。
+        for (int g = 0; g < PumpCtx::kMaxGroups; ++g)
+            new (&g_b.ctx.gate[g]) aurabridge::SilenceGate();
+        // memset 清掉了 busMask：从 session 级保管恢复（App 进桥后还会再推一次）。
+        InterlockedExchange(&g_b.ctx.busMask, (LONG)(g_b.busMask & 0xFF));
+        g_b.paramsApplied = 0;
+        g_b.paramsFailed = 0;
+        {
+            std::lock_guard<std::mutex> lk(g_mirrorMutex);
+            g_mirrorN = 0;  // 新会话：镜像由 App 侧 vb_start 后的重放重新填满
+        }
+        StrMirrorReset();
+        // 插件镜像同理：新会话从空开始，避免上一次桥会话的旧插件在
+        // "用户已切走又切回"时抢跑。App 侧 start 成功后会按当前会话重放。
+        g_pluginMirror.Reset();
+        g_b.note[0] = '\0';
+        g_b.edition = 0;
+        g_b.startRc = -99;
+        g_b.stopEvent = 0;
+        g_b.remoteFreed = false;  // 复位：上一轮 stop 已释放，本轮重新计数
     }
-    StrMirrorReset();
-    // 插件镜像同理：新会话从空开始，避免上一次桥会话的旧插件在
-    // "用户已切走又切回"时抢跑。App 侧 start 成功后会按当前会话重放。
-    g_pluginMirror.Reset();
-    g_b.note[0] = '\0';
-    g_b.edition = 0;
-    g_b.startRc = -99;
-    g_b.stopEvent = 0;
-    g_b.remoteFreed = false;  // 复位：上一轮 stop 已释放，本轮重新计数
     // Remote DLL 定位（版本兼容关键）：优先用三级自省检出的安装目录——标准版/
     // 香蕉/土豆的默认与自定义安装路径都可能不同，写死 Program Files 会在自定义
     // 路径、新版本改目录时直接判死。内置两条默认路径只做兜底。

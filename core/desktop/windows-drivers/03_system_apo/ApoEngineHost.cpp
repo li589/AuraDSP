@@ -1288,8 +1288,8 @@ void ApoEngineHost::ApplySnapshot(const uint8_t* snap, const uint32_t* hdr) {
         }
     }
     // 生效宽决议（第四十六轮 S2）：有效 mode 定 gather 风格，
-    // 块 count 与流宽定引擎宽；每轮快照后统一收敛（无变化
-    // 时仅原子发布，零引擎调用）。
+    // 块 count 与流宽定引擎宽；每轮快照后统一收敛（无变化时
+    // 仍经 fnRequestGeometry_ 幂等确认，不重复下发参数）。
     effMode_ = modeOvr ? modeOvrVal : lastBlockMode_;
     const uint32_t geometryApplied = ApplyEngChResolution();
     if (geometryApplied & 1u) applied++;

@@ -322,6 +322,7 @@ class ApoParamPublisher {
   /// GC trusts the keep set only then.
   bool get hasFlushed => _hasFlushed;
   bool _hasFlushed = false;
+  int _flushGeneration = 0;
 
   /// 是否仍有全量落块/文件效果转换在途（M18：孤儿 GC 必须避开）。
   bool get isFlushing => _flushRunning || _flushPending;
@@ -594,14 +595,17 @@ class ApoParamPublisher {
   }
 
   Future<void> _onStringFileEffect(String id, String text) async {
+    final flushGen = _flushGeneration;
     final future = _convertFileEffectAsync(id, text);
     final seq = _fileEffectSeq[id];
     final effective = await future;
     if (_fileEffectSeq[id] != seq) return;
     if (!_ensure()) return;
-    // flush 在途时由全量快照写入最新镜像，避免同一字符串重复推进
-    // 发布序号；否则直接写本槽。
-    if (_flushRunning || _flushPending) return;
+    // flush 在途或转换期间已完成全量快照时，由快照写入最新镜像，
+    // 避免同一字符串重复推进发布序号（L1）；否则直接写本槽。
+    if (_flushRunning || _flushPending || _flushGeneration != flushGen) {
+      return;
+    }
     _writeSpan(() {
       _writeString(id, effective ?? '');
     });
@@ -720,6 +724,7 @@ class ApoParamPublisher {
           _writeOverrideTable();
         });
         _hasFlushed = true;
+        _flushGeneration++;
         dbgLog('apo publisher: full snapshot '
             '(${mirror.length} numeric, ${strMirror.length} strings)');
       }
@@ -1290,6 +1295,9 @@ class ApoPluginPublisher {
 
   /// 是否仍有插件中转任务在途（M18：孤儿 GC 必须避开）。
   bool get hasInFlightTransit => _transitTasks.isNotEmpty;
+
+  /// L4：调用方在求值引擎 FFI 参数前先确认共享块映射可用。
+  bool ensureReady() => _ensure();
 
   /// 显式加载前的中转准备（pluginSlotLoad 在 APO 激活时调用）：
   /// 返回中转结果（缓存命中即刻返回）；失败携带用户可见原因。调用方在

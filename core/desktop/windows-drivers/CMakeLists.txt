@@ -107,6 +107,8 @@ target_compile_options(vm_pump_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET vm_pump_test PROPERTY CXX_STANDARD 20)
 set_property(TARGET vm_pump_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
+endif()  # AURADSP_DRIVERS_APO_ONLY（04/VM 段）
+
 # Z17 组间并行验收：不链 auravm（不碰 02 冻结副本），直接包含共享头
 # VmPumpCore.h 驱动 OnVbCallback 串/并行双路对账（smoke_vm_parallel.py）。
 add_executable(vm_parallel_test
@@ -150,7 +152,7 @@ target_compile_options(bridge_control_lock_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET bridge_control_lock_test PROPERTY CXX_STANDARD 20)
 set_property(TARGET bridge_control_lock_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
-endif()  # AURADSP_DRIVERS_APO_ONLY（04/VM 段）
+
 
 add_library(auraapo_inspect STATIC
     "${APO}/ApoInspector.cpp"
