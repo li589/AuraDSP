@@ -60,9 +60,17 @@ def main():
               f"{job} needs build-engine-linux")
     # CI-3：新 job 落地时结构哨兵必须同步（此前清单停在旧 8 个，
     # 删新 job 或断其 needs 这道门不会红）。
-    for job in ("build-apo-windows", "dart-tests-windows"):
-        check("needs: build-engine-windows" in job_block(text, job),
-              f"{job} needs build-engine-windows")
+    check("needs: build-engine-windows" in job_block(
+        text, "build-apo-windows"),
+        "build-apo-windows needs build-engine-windows")
+    # RV27-D-01：J6b 除引擎外还要 J5b 产出的桥 DLL，needs 必须含
+    # build-apo-windows，否则桥产物下载无来源、桥用例回恒 skip。
+    j6b_needs = re.search(r"^    needs:(.*)$", job_block(
+        text, "dart-tests-windows"), re.M)
+    check(j6b_needs is not None
+          and "build-engine-windows" in j6b_needs.group(1)
+          and "build-apo-windows" in j6b_needs.group(1),
+          "dart-tests-windows needs 引擎与桥两个产物 job")
     # T15（2026-12-17 复审 finding-7）：CI 曾只在 workflow 里隐式依赖引擎，
     # 测试端默认 probeSkip、Dart runner 又只看退出码——产物损坏/ABI 不符会
     # 静默 skip 后全绿。两个 Dart job 必须显式强制（变量名与测试内一致），
@@ -76,6 +84,37 @@ def main():
               f"{job} 设置 AURADSP_CI=1（workflow 漏接变量时的兜底）")
         check("actions/download-artifact" in block and art in block,
               f"{job} 下载引擎产物 {art}")
+        # RV27-D-02：golden enforce 与 REQUIRE_ENGINE_LIB 同口径钉住，
+        # 删/改名即像素比对静默停摆、CI 仍全绿。
+        check("AURA_GOLDEN_ENFORCE: '1'" in block,
+              f"{job} 设置 AURA_GOLDEN_ENFORCE=1")
+    # RV27-D-01 残余：桥 DLL（vaio/vm，不依赖 ASIO SDK）由 J5b
+    # ci_check 构建上传、J6b 下载到 findBridgeDll 候选落点并设
+    # REQUIRE_BRIDGE 使 bridge_plugin_worker_test 真执行、缺失判红；
+    # ASIO 桥需 Steinberg SDK（CI 无）仍明示 skip，豁免口径钉在
+    # _engine_lib.dart，不得静默扩大到 vaio/vm。
+    j5b = job_block(text, "build-apo-windows")
+    check("actions/upload-artifact" in j5b
+          and "auradsp-bridge-windows" in j5b
+          and "auravaio_bridge.dll" in j5b
+          and "auravm_bridge.dll" in j5b,
+          "J5b 上传桥产物 auradsp-bridge-windows（vaio+vm）")
+    j6b = job_block(text, "dart-tests-windows")
+    check("actions/download-artifact" in j6b
+          and "auradsp-bridge-windows" in j6b
+          and "core/desktop/windows-drivers/out/Release" in j6b,
+          "J6b 下载桥产物到 windows-drivers/out/Release")
+    check("AURADSP_REQUIRE_BRIDGE_LIB: '1'" in j6b,
+          "J6b 设置 AURADSP_REQUIRE_BRIDGE_LIB=1")
+    check("AURADSP_REQUIRE_BRIDGE_LIB" not in job_block(
+        text, "dart-tests-linux"),
+        "J6（Linux）不设 REQUIRE_BRIDGE（桥为 Windows 专属）")
+    engine_lib = os.path.join(
+        ROOT, "app", "auradsp_app", "test", "_engine_lib.dart")
+    lib_text = (open(engine_lib, encoding="utf-8").read()
+                if os.path.isfile(engine_lib) else "")
+    check("AURADSP_REQUIRE_ASIO_BRIDGE_LIB" in lib_text,
+          "ASIO 桥豁免为显式单独开关（SDK 缺失明示 skip）")
     # CI-2：geometry atomic 步零匹配必须报错——ctest 默认零用例
     # 退出 0，J2 又是下游 needs 根，假绿会向全链传播。
     geo = [ln for ln in text.splitlines() if "geometry_atomic_test" in ln]

@@ -9,9 +9,12 @@
 // - AURADSP_ENGINE_LIB 环境变量可显式指定引擎库路径（本机/CI）；
 // - REQUIRE 口径与 eq_response_ui_test 一致：
 //   AURADSP_REQUIRE_ENGINE_LIB=1 或 AURADSP_CI=1 时引擎缺失判红，
-//   不得 skip 假绿。桥 DLL 为 Windows 专属，CI 暂不提供产物，
-//   缺失 skip 须明示原因；AURADSP_REQUIRE_BRIDGE_LIB=1 时判红，
-//   供 CI 补桥产物后开启。
+//   不得 skip 假绿。桥 DLL 为 Windows 专属：vaio/vm 两桥不依赖
+//   ASIO SDK，CI J5b ci_check 构建上传、J6b 下载并设
+//   AURADSP_REQUIRE_BRIDGE_LIB=1 使缺失判红、桥用例真执行
+//   （RV27-D-01）；ASIO 桥依赖 Steinberg SDK（CI 无）单独豁免，
+//   缺失明示 skip，只有 AURADSP_REQUIRE_ASIO_BRIDGE_LIB=1
+//   （本机有 SDK 时）才判红——豁免不得扩大到 vaio/vm。
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -21,9 +24,17 @@ bool get requireEngineLib =>
     Platform.environment['AURADSP_REQUIRE_ENGINE_LIB'] == '1' ||
     Platform.environment['AURADSP_CI'] == '1';
 
-/// 桥库强制开关（CI 提供桥产物后开启）；默认关，桥用例明示 skip。
+/// 桥库强制开关（CI J6b 开启）；默认关，桥用例明示 skip。
 bool get requireBridgeLib =>
     Platform.environment['AURADSP_REQUIRE_BRIDGE_LIB'] == '1';
+
+/// ASIO 桥单独强制开关：其构建需 Steinberg SDK，CI 无此产物，
+/// 不随 REQUIRE_BRIDGE 一起判红；本机有 SDK 时可显式开启。
+bool get requireAsioBridgeLib =>
+    Platform.environment['AURADSP_REQUIRE_ASIO_BRIDGE_LIB'] == '1';
+
+bool _isAsioBridge(String name) =>
+    name.contains('asio') || name.contains('auraio');
 
 String get _engineLibName {
   if (Platform.isWindows) return 'auradsp_engine.dll';
@@ -94,16 +105,28 @@ String? engineLibOrSkip(String? enginePath) {
   return null;
 }
 
-/// 桥 DLL 缺失处置：REQUIRE_BRIDGE 环境判红，否则明示 skip
-/// （桥为 Windows 专属，Linux CI 无产物属预期，但不得假装覆盖）。
+/// 桥 DLL 缺失处置：REQUIRE_BRIDGE 环境判红（ASIO 桥看单独
+/// 开关，见上），否则明示 skip（桥为 Windows 专属，Linux CI
+/// 无产物属预期，但不得假装覆盖）。
 String? bridgeDllOrSkip(String? bridgePath, String name) {
   if (bridgePath != null) return bridgePath;
+  if (_isAsioBridge(name)) {
+    if (requireAsioBridgeLib) {
+      fail('AURADSP_REQUIRE_ASIO_BRIDGE_LIB=1 但桥 DLL 未找到: $name');
+    }
+    markTestSkipped(
+      'bridge dll not built: $name '
+      '(ASIO 桥需 Steinberg SDK，CI 无产物明示 skip；'
+      '本机强制设 AURADSP_REQUIRE_ASIO_BRIDGE_LIB=1)',
+    );
+    return null;
+  }
   if (requireBridgeLib) {
     fail('AURADSP_REQUIRE_BRIDGE_LIB=1 但桥 DLL 未找到: $name');
   }
   markTestSkipped(
     'bridge dll not built: $name '
-    '(Windows 专属；CI 提供桥产物后设 AURADSP_REQUIRE_BRIDGE_LIB=1)',
+    '(Windows 专属；CI J6b 设 AURADSP_REQUIRE_BRIDGE_LIB=1 使缺失判红)',
   );
   return null;
 }

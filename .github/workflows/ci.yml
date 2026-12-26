@@ -274,9 +274,10 @@ jobs:
       - name: APO engine end-to-end smoke
         run: core/desktop/windows-drivers/out/Release/apo_engine_test.exe
       # 桥编译检查（第五轮 S4）：runner 无 ASIO SDK、全量配置 FATAL，
-      # 桥家族此前 CI 零覆盖；ci_check 工程以真实 MSVC 编译 VAIO 桥
-      # TU 并跑其等待原语测试（ASIO 桥依赖 SDK 仍只能本机验，缺口
-      # 登记在第五轮收口文档）。
+      # 桥家族此前 CI 零覆盖；ci_check 工程以真实 MSVC 构建不依赖
+      # SDK 的 VAIO/VM 两桥 DLL 并跑其等待原语测试（ASIO 桥依赖
+      # SDK 仍只能本机验，缺口登记在第五轮收口文档）。
+      # RV27-D-01：两桥 DLL 上传供 J6b 下载，桥 worker 用例真执行。
       - name: Configure (bridge check, no ASIO SDK)
         run: cmake -S core/desktop/windows-drivers/ci_check -B build/windows/bridge-check -G "Visual Studio 18 2026" -A x64
       - name: Build bridge check
@@ -285,6 +286,18 @@ jobs:
         run: build/windows/bridge-check/Release/vaio_pump_wait_test.exe
       - name: VAIO ring cursor test
         run: build/windows/bridge-check/Release/ring_cursor_test.exe
+      # RV27-D-01：桥产物供 J6b（bridge_plugin_worker_test 等）。
+      # if-no-files-found: error 使桥构建落点漂移时本 job 直接红，
+      # 不把空产物传给 J6b 静默 skip。
+      - name: Upload bridge artifact (for J6b)
+        uses: actions/upload-artifact@v4
+        with:
+          name: auradsp-bridge-windows
+          path: |
+            build/windows/bridge-check/Release/auravaio_bridge.dll
+            build/windows/bridge-check/Release/auravm_bridge.dll
+          if-no-files-found: error
+          retention-days: 7
 
   # J6 Linux Dart 测试 --------------------------------------------------
   dart-tests-linux:
@@ -354,7 +367,9 @@ jobs:
     name: J6b dart-tests-windows
     runs-on: windows-latest
     timeout-minutes: 90
-    needs: build-engine-windows
+    # RV27-D-01：桥产物来自 J5b（build-apo-windows 的 ci_check），
+    # needs 必须含它，否则下载无来源。
+    needs: [build-engine-windows, build-apo-windows]
     steps:
       - uses: actions/checkout@v4
       - name: Download engine artifact
@@ -362,6 +377,16 @@ jobs:
         with:
           name: libauradsp_engine-windows
           path: core/desktop/windows/out/Release
+      # RV27-D-01：vaio/vm 桥落 findBridgeDll 候选路径
+      # （core/desktop/windows-drivers/out/Release），与本机构建
+      # 落点一致；配合下方 AURADSP_REQUIRE_BRIDGE_LIB=1，缺失判红
+      # 而非 skip 假绿。ASIO 桥需 Steinberg SDK、CI 无产物，其
+      # 用例明示 skip（豁免口径见 test/_engine_lib.dart）。
+      - name: Download bridge artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: auradsp-bridge-windows
+          path: core/desktop/windows-drivers/out/Release
       # windows-latest 新镜像不再带 unzip，flutter-action 解压 SDK
       # 直接 127 退出（2026-12-12 两连红定罪）；先装 unzip 再装
       # Flutter，并开 cache 与 windows-installer 同口径。
@@ -384,6 +409,8 @@ jobs:
         env:
           AURADSP_REQUIRE_ENGINE_LIB: '1'
           AURADSP_CI: '1'
+          # RV27-D-01：桥 DLL 已下载（vaio/vm），缺失判红。
+          AURADSP_REQUIRE_BRIDGE_LIB: '1'
           # A4/M-13（2026-12-25）：同 J6，桌面像素基线强制比对。
           AURA_GOLDEN_ENFORCE: '1'
         run: python tools/run.py dart-tests
