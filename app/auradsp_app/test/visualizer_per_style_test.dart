@@ -44,15 +44,16 @@ void main() {
 
     test('覆盖里改全局域字段会同步落全局', () {
       final m = AppModel(testing: true);
+      // 用策略允许的 builtin 路径；未授权绝对路径会被 MilkdropPathPolicy 拒绝。
       m.setVisualizerStyleOverride(
         m.visualizerConfig.value.copyWith(
-          milkdropPresetPath: 'D:/presets/c.milk',
+          milkdropPresetPath: 'builtin:cosmic_warp',
         ),
       );
       expect(m.config.visualizerConfig.milkdropPresetPath,
-          'D:/presets/c.milk');
+          'builtin:cosmic_warp');
       expect(m.visualizerConfig.value.milkdropPresetPath,
-          'D:/presets/c.milk');
+          'builtin:cosmic_warp');
     });
 
     test('切换风格后各自覆盖互不影响，清除覆盖回全局', () {

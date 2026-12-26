@@ -207,6 +207,22 @@ f3_rl8.calc_peak(1000.0, 1.41, -3.0);
 f3_rl4.calc_peak(1000.0, 1.41, -3.0);
 
 @sample
+// Step 0: Clear filter history on channel-count change
+(num_ch != prev_num_ch) ? (
+  f1_a0.x1 = 0; f1_a0.x2 = 0; f1_a0.y1 = 0; f1_a0.y2 = 0;
+  f1_a1.x1 = 0; f1_a1.x2 = 0; f1_a1.y1 = 0; f1_a1.y2 = 0;
+  f1_a2.x1 = 0; f1_a2.x2 = 0; f1_a2.y1 = 0; f1_a2.y2 = 0;
+  f1_a3.x1 = 0; f1_a3.x2 = 0; f1_a3.y1 = 0; f1_a3.y2 = 0;
+  f1_a4.x1 = 0; f1_a4.x2 = 0; f1_a4.y1 = 0; f1_a4.y2 = 0;
+  f1_a5.x1 = 0; f1_a5.x2 = 0; f1_a5.y1 = 0; f1_a5.y2 = 0;
+  f1_a6.x1 = 0; f1_a6.x2 = 0; f1_a6.y1 = 0; f1_a6.y2 = 0;
+  f1_a7.x1 = 0; f1_a7.x2 = 0; f1_a7.y1 = 0; f1_a7.y2 = 0;
+  f2_c.x1 = 0; f2_c.x2 = 0; f2_c.y1 = 0; f2_c.y2 = 0;
+  f3_rl8.x1 = 0; f3_rl8.x2 = 0; f3_rl8.y1 = 0; f3_rl8.y2 = 0;
+  f3_rl4.x1 = 0; f3_rl4.x2 = 0; f3_rl4.y1 = 0; f3_rl4.y2 = 0;
+  prev_num_ch = num_ch;
+);
+
 // Step 2: Apply Preamp Gains
 spl0 *= gain_g;
 spl1 *= gain_g;

@@ -50,7 +50,7 @@ export const DOC_EXTRA = {
     `<h3>页面与职责</h3>
 <ul>
 <li><strong>主页</strong>：引擎连接、音频格式、频谱与电平，用于判断链路是否正常。</li>
-<li><strong>效果</strong>：23 个处理单元的参数与启停，单元按前级、经典链、后级分组。</li>
+<li><strong>效果</strong>：24 个处理单元的参数与启停，单元按前级、经典链、后级分组。</li>
 <li><strong>处理链</strong>：实际执行顺序、节点状态与插件插入点。</li>
 <li><strong>脚本</strong>：EEL2 编辑、编译与运行观察。</li>
 <li><strong>插件</strong>：扫描目录、加载桌面插件、选择插入级。</li>
@@ -64,7 +64,7 @@ export const DOC_EXTRA = {
     `<h3>Pages and responsibilities</h3>
 <ul>
 <li><strong>Home</strong>: engine connection, audio format, spectrum, and meters; use it to confirm the chain is alive.</li>
-<li><strong>Effects</strong>: parameters and switches for the 23 processors, grouped as pre-stage, classic chain, and post-stage.</li>
+<li><strong>Effects</strong>: parameters and switches for the 24 processors, grouped as pre-stage, classic chain, and post-stage.</li>
 <li><strong>Processing chain</strong>: actual execution order, stage status, and plug-in insertion points.</li>
 <li><strong>Script</strong>: EEL2 editing, compilation, and runtime observation.</li>
 <li><strong>Plug-ins</strong>: scan folders, load desktop plug-ins, and choose an insertion stage.</li>
@@ -78,7 +78,7 @@ export const DOC_EXTRA = {
     `<h3>各ページの役割</h3>
 <ul>
 <li><strong>ホーム</strong>：エンジン接続、音声形式、スペクトラム、メーター。経路が正常かを判断します。</li>
-<li><strong>エフェクト</strong>：23 の処理ユニットのパラメーターと有効化。前段、クラシックチェーン、後段のグループに分かれます。</li>
+<li><strong>エフェクト</strong>：24 の処理ユニットのパラメーターと有効化。前段、クラシックチェーン、後段のグループに分かれます。</li>
 <li><strong>処理チェーン</strong>：実際の実行順序、各段の状態、プラグイン挿入位置。</li>
 <li><strong>スクリプト</strong>：EEL2 の編集、コンパイル、動作確認。</li>
 <li><strong>プラグイン</strong>：フォルダーのスキャン、デスクトップ用プラグインの読み込み、挿入段の選択。</li>
@@ -92,7 +92,7 @@ export const DOC_EXTRA = {
   ],
   effects: [
     `<h3>处理链中的位置</h3>
-<p>23 个单元并非随意堆叠。噪声门、独立滤波、低音单声道与低频搁架固定在前级，动态均衡位于中段；哈斯、空间、激励在经典链之后，等响度补偿与输出级收尾。经典算法链的 12 个单元中，11 个可以在链内重排，输出级固定在末尾。</p>
+<p>24 个单元并非随意堆叠。独立滤波、齿音消除、噪声门、低音单声道与心理声学低音固定在前级；插件 Stage 0 之后是低频搁架与动态均衡；哈斯、空间、激励在经典链之后，等响度补偿与输出级收尾。经典算法链的 12 个单元中，11 个可以在链内重排，输出级固定在末尾。</p>
 <h3>按用途选单元</h3>
 <ul>
 <li><strong>修问题</strong>：噪声门、齿音消除、独立滤波、低音单声道。</li>
@@ -105,7 +105,7 @@ export const DOC_EXTRA = {
 <p>先让输入信号有足够余量，再逐级提升。每加一个提升类单元，都回头检查输出峰值；长时间贴着 0 dBFS 的素材，后续动态与空间处理几乎没有操作空间。</p>
 <div class="doc-callout">建议顺序：去噪、修频响、调动态、加空间、限幅收尾。顺序反过来，通常只是把问题往后推。</div>`,
     `<h3>Where the units sit</h3>
-<p>The 23 units are not a flat stack. The noise gate, standalone filter, bass mono, and low shelf are fixed in the pre-stage; the dynamic EQ sits mid-chain. Haas, spatial, and exciter run after the classic chain, and loudness compensation plus the output stage close the path. Of the 12 classic-chain units, 11 can be reordered; the output stage stays fixed at the end.</p>
+<p>The 24 units are not a flat stack. Standalone filter, de-esser, noise gate, bass mono, and psychoacoustic bass are fixed in the pre-stage; low shelf and dynamic EQ sit after plug-in Stage 0. Haas, spatial, and exciter run after the classic chain, and loudness compensation plus the output stage close the path. Of the 12 classic-chain units, 11 can be reordered; the output stage stays fixed at the end.</p>
 <h3>Choosing by task</h3>
 <ul>
 <li><strong>Fix problems</strong>: noise gate, de-esser, standalone filter, bass mono.</li>
@@ -118,7 +118,7 @@ export const DOC_EXTRA = {
 <p>Leave headroom at the input before boosting anything. After each boost stage, check the output peaks again; material that sits close to 0 dBFS leaves almost no room for dynamics and spatial processing downstream.</p>
 <div class="doc-callout">A workable order: reduce noise, correct response, shape dynamics, add space, limit last. Reversing it usually just pushes the problem downstream.</div>`,
     `<h3>チェーン内の位置</h3>
-<p>23 のユニットは単純な積み重ねではありません。ノイズゲート、独立フィルター、低音モノラル、低域シェルフは前段に固定され、ダイナミック EQ は中間に位置します。ハース、空間、エキサイターはクラシックチェーンの後、ラウドネス補正と出力段が最後を締めます。クラシックチェーン 12 段のうち 11 段は並べ替え可能で、出力段は末尾に固定されます。</p>
+<p>24 のユニットは単純な積み重ねではありません。独立フィルター、ディエッサー、ノイズゲート、低音モノラル、心理音響ベースは前段に固定され、低域シェルフとダイナミック EQ はプラグイン Stage 0 の後に位置します。ハース、空間、エキサイターはクラシックチェーンの後、ラウドネス補正と出力段が最後を締めます。クラシックチェーン 12 段のうち 11 段は並べ替え可能で、出力段は末尾に固定されます。</p>
 <h3>用途別の選択</h3>
 <ul>
 <li><strong>問題を直す</strong>：ノイズゲート、ディエッサー、独立フィルター、低音モノラル。</li>
@@ -253,7 +253,7 @@ export const DOC_EXTRA = {
   ],
   'signal-chain': [
     `<h3>实际执行顺序</h3>
-<p>桌面端的信号依次经过：噪声门 → 独立滤波 → 低音单声道 → 插件 Stage 0 → 低频搁架 → 动态均衡 → 插件 Stage 1 → 经典算法链（11 个可重排单元）→ 插件 Stage 2 → 哈斯环绕 → 空间音效 → 激励器 → 插件 Stage 3 → 等响度补偿 → 限幅器 → 插件 Stage 4。</p>
+<p>桌面端的信号依次经过：独立滤波 → 齿音消除 → 噪声门 → 低音单声道 → 心理声学低音 → 插件 Stage 0 → 低频搁架 → 动态均衡 → 插件 Stage 1 → 经典算法链（11 个可重排单元）→ 插件 Stage 2 → 哈斯环绕 → 空间音效 → 激励器 → 插件 Stage 3 → 等响度补偿 → 限幅器 → 插件 Stage 4。</p>
 <h3>可重排范围</h3>
 <p>只有经典链内部可以调整顺序；插件插入点固定在上述位置，不能移到链首或限幅器之后。限幅器位于等响度补偿之后，负责最终保护。</p>
 <h3>改序后的检查</h3>
@@ -263,7 +263,7 @@ export const DOC_EXTRA = {
 <li>保存会话，避免下次启动回到默认顺序。</li>
 </ol>`,
     `<h3>Actual execution order</h3>
-<p>On desktop the signal passes through: noise gate → standalone filter → bass mono → plug-in Stage 0 → low shelf → dynamic EQ → plug-in Stage 1 → classic chain (11 reorderable units) → plug-in Stage 2 → Haas surround → spatial → exciter → plug-in Stage 3 → loudness compensation → limiter → plug-in Stage 4.</p>
+<p>On desktop the signal passes through: standalone filter → de-esser → noise gate → bass mono → psychoacoustic bass → plug-in Stage 0 → low shelf → dynamic EQ → plug-in Stage 1 → classic chain (11 reorderable units) → plug-in Stage 2 → Haas surround → spatial → exciter → plug-in Stage 3 → loudness compensation → limiter → plug-in Stage 4.</p>
 <h3>What can move</h3>
 <p>Only the classic chain can be reordered. Plug-in insertion points stay at the positions above and cannot move to the head of the chain or after the limiter. The limiter follows loudness compensation and provides final protection.</p>
 <h3>After reordering</h3>
@@ -273,7 +273,7 @@ export const DOC_EXTRA = {
 <li>Save the session so the next launch does not revert to the default order.</li>
 </ol>`,
     `<h3>実際の実行順序</h3>
-<p>デスクトップ版では、信号は次の順に通ります：ノイズゲート → 独立フィルター → 低音モノラル → プラグイン Stage 0 → 低域シェルフ → ダイナミック EQ → プラグイン Stage 1 → クラシックチェーン（並べ替え可能な 11 ユニット）→ プラグイン Stage 2 → ハースサラウンド → 空間エフェクト → エキサイター → プラグイン Stage 3 → ラウドネス補正 → リミッター → プラグイン Stage 4。</p>
+<p>デスクトップ版では、信号は次の順に通ります：独立フィルター → ディエッサー → ノイズゲート → 低音モノラル → 心理音響ベース → プラグイン Stage 0 → 低域シェルフ → ダイナミック EQ → プラグイン Stage 1 → クラシックチェーン（並べ替え可能な 11 ユニット）→ プラグイン Stage 2 → ハースサラウンド → 空間エフェクト → エキサイター → プラグイン Stage 3 → ラウドネス補正 → リミッター → プラグイン Stage 4。</p>
 <h3>並べ替えできる範囲</h3>
 <p>並べ替えできるのはクラシックチェーン内だけです。プラグイン挿入位置は上記の位置に固定され、チェーン先頭やリミッター後ろへは移動できません。リミッターはラウドネス補正の後に位置し、最終保護を担います。</p>
 <h3>順序変更後の確認</h3>
