@@ -49,6 +49,23 @@ from installer.build.windows.build import (  # noqa: E402
 )
 
 
+def _mk_aidl_gen_ready(root: Path) -> None:
+    """RV27 C-06：带印章的就绪 aidl-gen 夹具（源清单+分组+产物）。"""
+    for _ver, dirs in android_build.AIDL_GEN_GROUPS:
+        for rel in dirs:
+            d = root / "core" / "android" / "platform-src" / rel
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "Sample.aidl").write_text("package x;\n", encoding="utf-8")
+    out = root / "core" / "android" / "aidl-gen"
+    (out / "gen-src").mkdir(parents=True, exist_ok=True)
+    (out / "include").mkdir(parents=True, exist_ok=True)
+    (out / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+    (out / "include" / "stub.h").write_text("// stub\n", encoding="utf-8")
+    (out / android_build.AIDL_GEN_STAMP).write_text(
+        json.dumps(android_build._aidl_gen_stamp(root, "/sdk/aidl")),
+        encoding="utf-8")
+
+
 class TestParams(unittest.TestCase):
     def test_unified_parse_and_validate(self):
         parser = create_build_parser()
@@ -1011,10 +1028,7 @@ class TestAndroidBuilder(unittest.TestCase):
             hal_src.mkdir(parents=True)
             (hal_src / "CMakeLists.txt").write_text("# cmake\n",
                                                     encoding="utf-8")
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src").mkdir(parents=True)
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            _mk_aidl_gen_ready(root)
             ndk = root / "ndk"
             (ndk / "build" / "cmake").mkdir(parents=True)
             (ndk / "build" / "cmake"
@@ -1091,10 +1105,7 @@ class TestAndroidBuilder(unittest.TestCase):
             hal_src.mkdir(parents=True)
             (hal_src / "CMakeLists.txt").write_text("# cmake\n",
                                                     encoding="utf-8")
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src").mkdir(parents=True)
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            _mk_aidl_gen_ready(root)
             ndk = root / "ndk"
             (ndk / "build" / "cmake").mkdir(parents=True)
             with self.assertRaises(android_build.HalUnavailable) as ctx:
@@ -1134,10 +1145,7 @@ class TestAndroidBuilder(unittest.TestCase):
             hal_src.mkdir(parents=True)
             (hal_src / "CMakeLists.txt").write_text("# cmake\n",
                                                     encoding="utf-8")
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src").mkdir(parents=True)
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            _mk_aidl_gen_ready(root)
             ndk = root / "ndk"
             (ndk / "build" / "cmake").mkdir(parents=True)
             (ndk / "build" / "cmake"
@@ -1308,10 +1316,7 @@ class TestAndroidBuilder(unittest.TestCase):
                     BuildParams(platform=Platform.ANDROID, ksu="require")))
                 self.assertFalse(builder.validate_environment(
                     BuildParams(platform=Platform.ANDROID, targets=["hal"])))
-            (builder.project_root / "core" / "android" / "aidl-gen"
-             / "gen-src").mkdir(parents=True)
-            (builder.project_root / "core" / "android" / "aidl-gen"
-             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            _mk_aidl_gen_ready(builder.project_root)
             builder.hal_src.mkdir(parents=True, exist_ok=True)
             (builder.hal_src / "CMakeLists.txt").write_text(
                 "# cmake\n", encoding="utf-8")
@@ -1347,10 +1352,7 @@ class TestAndroidBuilder(unittest.TestCase):
         root = Path(td)
         builder = android_build.AndroidBuilder(root)
         builder.app_dir.mkdir(parents=True)
-        (root / "core" / "android" / "aidl-gen" / "gen-src").mkdir(
-            parents=True)
-        (root / "core" / "android" / "aidl-gen" / "gen-src"
-         / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+        _mk_aidl_gen_ready(root)
         builder.hal_src.mkdir(parents=True)
         (builder.hal_src / "CMakeLists.txt").write_text(
             "# cmake\n", encoding="utf-8")
@@ -1707,6 +1709,124 @@ class TestPackkitThinShells(unittest.TestCase):
                 self.assertRaises(SystemExit) as ctx:
             ib.build_staging(args)
         self.assertIn("exit=9", str(ctx.exception))
+
+
+class TestRv27W2Android(unittest.TestCase):
+    """RV27 W2：C-06/E-01/E-02、C-09/E-08、E-06、E-07 回归。"""
+
+    def test_find_android_sdk_unescapes_local_properties(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            sdk = root / "sdk dir"
+            sdk.mkdir()
+            lp = root / "app" / "auradsp_app" / "android"
+            lp.mkdir(parents=True)
+            escaped = str(sdk).replace("\\", "\\\\").replace(":", "\\:").replace(" ", "\\ ")
+            (lp / "local.properties").write_text(
+                f"sdk.dir={escaped}\n", encoding="utf-8")
+            with mock.patch.object(android_build, "_toolchain_android_value",
+                                   return_value=""):
+                self.assertEqual(
+                    android_build.find_android_sdk({}, root), sdk)
+
+    def _aidl_fixture(self, root: Path):
+        for _ver, dirs in android_build.AIDL_GEN_GROUPS:
+            for rel in dirs:
+                d = root / "core" / "android" / "platform-src" / rel
+                d.mkdir(parents=True, exist_ok=True)
+                (d / "Sample.aidl").write_text("package x;\n",
+                                               encoding="utf-8")
+
+    def test_aidl_gen_stamp_gates_readiness(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._aidl_fixture(root)
+            # 无印章的旧生成物（任意 .cpp）不再判就绪
+            gen = root / "core" / "android" / "aidl-gen" / "gen-src"
+            gen.mkdir(parents=True)
+            (gen / "stub.cpp").write_text("// old\n", encoding="utf-8")
+            self.assertFalse(android_build._aidl_gen_ready(root))
+
+            def fake_run(cmd, **kwargs):
+                out = Path(cmd[cmd.index("-o") + 1])
+                hdr = Path(cmd[cmd.index("-h") + 1])
+                (out / "gen.cpp").write_text("// gen\n", encoding="utf-8")
+                (hdr / "gen.h").write_text("// gen\n", encoding="utf-8")
+                return SimpleNamespace(returncode=0)
+
+            android_build.generate_aidl_gen(
+                root=root, aidl_exe="/sdk/build-tools/35.0.0/aidl",
+                env={}, log_fn=lambda m: None, runner=fake_run)
+            self.assertTrue(android_build._aidl_gen_ready(root))
+            stamp = json.loads((root / "core" / "android" / "aidl-gen"
+                                / ".stamp.json").read_text(encoding="utf-8"))
+            self.assertIn("35.0.0", stamp["aidl"])
+            # platform-src 变更后印章失效
+            src = next((root / "core" / "android" / "platform-src")
+                       .rglob("Sample.aidl"))
+            src.write_text("package y;\n", encoding="utf-8")
+            self.assertFalse(android_build._aidl_gen_ready(root))
+
+    def test_aidl_gen_failure_preserves_previous(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._aidl_fixture(root)
+
+            def ok_run(cmd, **kwargs):
+                out = Path(cmd[cmd.index("-o") + 1])
+                hdr = Path(cmd[cmd.index("-h") + 1])
+                (out / "gen.cpp").write_text("// v1\n", encoding="utf-8")
+                (hdr / "gen.h").write_text("// v1\n", encoding="utf-8")
+                return SimpleNamespace(returncode=0)
+
+            android_build.generate_aidl_gen(
+                root=root, aidl_exe="/sdk/aidl", env={},
+                log_fn=lambda m: None, runner=ok_run)
+            with self.assertRaises(Exception):
+                android_build.generate_aidl_gen(
+                    root=root, aidl_exe="/sdk/aidl", env={},
+                    log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    runner=lambda *a, **kw: SimpleNamespace(returncode=3))
+            kept = (root / "core" / "android" / "aidl-gen" / "gen-src"
+                    / "gen.cpp")
+            self.assertEqual(kept.read_text(encoding="utf-8"), "// v1\n")
+            self.assertTrue(android_build._aidl_gen_ready(root))
+            leftovers = [p.name for p in (root / "core" / "android").iterdir()
+                         if ".tmp" in p.name or ".old" in p.name]
+            self.assertEqual(leftovers, [])
+
+    def test_ksu_freshness_covers_engine_and_platform_src(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "ksu_build_module_rv27",
+            ROOT / "core" / "android" / "ksu_module" / "build_module.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            so = base / "libauradsp_effect.so"
+            so.write_bytes(b"so")
+            old = so.stat().st_mtime - 100
+            os.utime(so, (old, old))
+            for rel in ("engine/core.cpp", "platform-src/x.aidl",
+                        "stubs/y.h", "aidl-gen/gen-src/z.cpp"):
+                f = base / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text("x", encoding="utf-8")
+                with mock.patch.object(mod, "ANDROID_DIR", str(base)):
+                    self.assertIsNotNone(mod.check_freshness(str(so)), rel)
+                f.unlink()
+            with mock.patch.object(mod, "ANDROID_DIR", str(base)):
+                self.assertIsNone(mod.check_freshness(str(so)))
+
+    def test_watch_dex_tool_versions_declared(self):
+        text = watch_dex.tool_versions(
+            "/sdk/platforms/android-35/android.jar",
+            "/sdk/build-tools/35.0.0/d8", "/usr/bin/javac")
+        self.assertIn("android-35", text)
+        self.assertIn("35.0.0", text)
+        self.assertIn("javac", text)
 
 
 if __name__ == "__main__":

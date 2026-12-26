@@ -111,7 +111,8 @@ def _preflight(args: argparse.Namespace, ver: dict[str, str],
                 gates.append(Gate("KSU 模块", "FAIL", detail))
             elif hal_exists:
                 gates.append(Gate("KSU 模块", "WARN",
-                                  detail + "（auto 将跳过 HAL 重建，沿用现有 .so）"))
+                                  detail + "（auto 将跳过 HAL 重建，沿用现有 .so；"
+                                  "KSU 打包仍做全输入新鲜度检查，陈旧即失败）"))
             else:
                 gates.append(Gate("KSU 模块", "WARN",
                                   detail + "（auto 将跳过 HAL/KSU）"))

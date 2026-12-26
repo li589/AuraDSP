@@ -23,10 +23,11 @@
 - `aidl-gen/` 由 `platform-src/` 的 `.aidl` 源生成：
   `aidl --lang=ndk --structured --stability=vintf --version {3|4|2|1|4} --min_sdk_version=34`。
   包→版本：effect=V3、audio.common=V4、hardware.common=V2、common.fmq=V1、
-  media.audio.common=V4。不入库（`.gitignore` 排除），tag `aidl-gen-backup-20261013`
+  media.audio.common=V4（含 media.audio.eraser、media.soundtrigger，
+  同为 V4）。不入库（`.gitignore` 排除），tag `aidl-gen-backup-20261013`
   留档；新机按 [platform-src/ORIGIN.md](platform-src/ORIGIN.md) 重建。
   构建层（`python tools/run.py build --platform android --targets hal` 或
-  `pack --platform android --build`）在 `aidl-gen/gen-src` 缺失时会自动调用
+  `pack --platform android --build`）在 `aidl-gen` 缺失/印章（`.stamp.json` 源清单哈希）失效时会自动调用
   SDK build-tools 的 `aidl` 生成；手工重建也可直接跑上述命令。
 - `hal/version_script.txt`：只导出 `createEffect` / `queryEffect` / `destroyEffect`，
   其余 `local: *` —— 与 vendor 进程内真库零符号冲突（`llvm-nm -D` 实测 3 条）。
