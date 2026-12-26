@@ -3,6 +3,13 @@
 // 音频 isolate 只负责泵/设备/桥生命周期；引擎控制 FFI 与桥 setParam/setParamStr
 // 在本 worker 串行执行。worker 懒启动，按 reqId 回执；异常/退出时在途请求以结构化
 // 错误完成，下一次请求可重启 worker（不静默回退到音频 isolate 同步执行）。
+//
+// RV27-A-01：请求带超时（沿用 WASAPI COM worker 口径）。单点 native 挂死
+// （桥 setParam/replay/detect 等）超时后放弃当前 isolate：在途请求以错误
+// 完成、本请求回结构化超时回执，下一次请求重启 worker 并经 onStarted
+// 恢复镜像/APO/ASIO 状态。注意 kill 不能中断正在执行的 native 调用，
+// 旧线程可能晚到写引擎——与 WASAPI/Linux 探针 worker 同为既定取舍；
+// 代际守卫保证旧 worker 的迟到事件/回执不串入新 worker。
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
@@ -30,6 +37,8 @@ class AudioControlWorker {
     required this.handleAddress,
     this.bridgePaths = const {},
     this.startTimeout = const Duration(seconds: 10),
+    this.requestTimeout = const Duration(seconds: 10),
+    this.longRequestTimeout = const Duration(seconds: 30),
   });
 
   final String enginePath;
@@ -41,6 +50,20 @@ class AudioControlWorker {
   /// worker 启动握手超时（测试可缩短）。
   final Duration startTimeout;
 
+  /// RV27-A-01：单请求超时。超时即放弃 worker 并在下次请求重启，
+  /// 防单点 native 挂死堵死串行控制队列。
+  final Duration requestTimeout;
+
+  /// 合法长 op（replaySession 全量回放、桥 detect 驱动枚举）的超时。
+  final Duration longRequestTimeout;
+
+  /// 测试 seam：为 true 时不向 worker 发送请求，用于验证超时放弃/重启。
+  bool debugDropRequestsForTest = false;
+
+  /// 测试 seam：替代真实 isolate 启动；参数为父侧回执端口，返回
+  /// worker 侧接收端口（同 LinuxProbeWorker.debugStart 口径）。
+  Future<SendPort> Function(SendPort replyPort)? debugStart;
+
   Isolate? _isolate;
   SendPort? _toWorker;
   ReceivePort? _fromWorker;
@@ -50,8 +73,18 @@ class AudioControlWorker {
   Future<void>? _starting;
   final Map<int, Completer<Map<String, dynamic>>> _pending = {};
   int _nextReqId = 1;
+  int _generation = 0;
   bool _ready = false;
   bool _closed = false;
+
+  /// op 的请求超时；null 表示不设超时。apoPreparePluginTransit 在
+  /// worker 内异步执行（不堵串行队列），文件复制时长不可预估，
+  /// 放弃 worker 对它无收益，故不设超时。
+  Duration? _timeoutFor(String? op) => switch (op) {
+    'apoPreparePluginTransit' => null,
+    'replaySession' || 'asioDetect' || 'vaioDetect' => longRequestTimeout,
+    _ => requestTimeout,
+  };
 
   /// 控制 worker 主动上报的事件（APO/ASIO 遥测、发布器提示等），由音频
   /// isolate 转发给主 isolate，保持事件单一出口。
@@ -127,7 +160,7 @@ class AudioControlWorker {
       _request({
         'op': 'setBypass',
         'on': on,
-        'bridgeId': bridgeId,
+        'bridgeId': bridgeId
       });
 
   Future<Map<String, dynamic>> latencyRefresh() =>
@@ -141,17 +174,38 @@ class AudioControlWorker {
     if (_closed) {
       return {'rc': Status.eState, 'msg': 'worker closed', 'tookMs': 0};
     }
+    final gen = _generation;
     final reqId = _nextReqId++;
     final completer = Completer<Map<String, dynamic>>();
     _pending[reqId] = completer;
     try {
+      if (!debugDropRequestsForTest) {
       _toWorker!.send({...payload, 'reqId': reqId});
+    }
     } catch (e) {
       _pending.remove(reqId);
-      _failAll(e);
+      _failAll(e, gen: gen);
       rethrow;
     }
-    return completer.future;
+    final timeout = _timeoutFor(payload['op'] as String?);
+    if (timeout == null) {
+      return completer.future;
+    }
+    try {
+      return await completer.future.timeout(timeout);
+    } on TimeoutException {
+      _pending.remove(reqId);
+      // RV27-A-01：放弃挂死的 worker（在途请求以错误完成），
+      // 下一次请求重启并经 onStarted 恢复状态。
+      _failAll(StateError('control worker abandoned after timeout'), gen: gen);
+      return {
+        'rc': Status.eState,
+        'msg':
+            'control worker timeout after ${timeout.inMilliseconds}ms '
+            '(op=${payload['op']})',
+        'tookMs': 0,
+      };
+    }
   }
 
   Future<void> _ensureStarted() {
@@ -166,6 +220,7 @@ class AudioControlWorker {
   }
 
   Future<void> _start() async {
+    final gen = ++_generation;
     final fromWorker = ReceivePort();
     final errorPort = ReceivePort();
     final exitPort = ReceivePort();
@@ -176,6 +231,9 @@ class AudioControlWorker {
     _readyCompleter = ready;
 
     fromWorker.listen((msg) {
+      // RV27-A-01 代际守卫：被放弃的旧 worker 迟到事件/回执不得
+      // 串入新 worker（遥测事件尤其如此）。
+      if (gen != _generation) return;
       if (msg is Map && msg['ready'] != null) {
         if (msg['ready'] == true) {
           _toWorker = msg['port'] as SendPort;
@@ -199,18 +257,36 @@ class AudioControlWorker {
       if (msg is Map && msg['reqId'] is int) {
         final completer = _pending.remove(msg['reqId'] as int);
         if (completer != null && !completer.isCompleted) {
-          completer.complete(Map<String, dynamic>.from(msg));
+          // RV27-A-06：回执带请求序号，音频 isolate 据此维护
+          // mirrorAckedSeq，syncMirrors 快照以其为 baseSeq。
+          completer.complete(Map<String, dynamic>.from(msg)..['seq'] = msg['reqId'],);
         }
       }
     });
     errorPort.listen((msg) {
-      _failAll(StateError('control worker error: $msg'));
+      if (gen == _generation) {
+      _failAll(StateError('control worker error: $msg'), gen: gen);
+      }
     });
     exitPort.listen((_) {
-      if (!_closed) _failAll(StateError('control worker exited'));
+      if (!_closed && gen == _generation) { _failAll(StateError('control worker exited'), gen: gen);
+      }
     });
 
     try {
+      final debug = debugStart;
+      if (debug != null) {
+        final toWorker = await debug(fromWorker.sendPort);
+        if (_closed) {
+          throw StateError('control worker closed during start');
+        }
+        _toWorker = toWorker;
+        _ready = true;
+        _readyCompleter = null;
+        if (!ready.isCompleted) ready.complete();
+        onStarted?.call();
+        return;
+      }
       final isolate = await Isolate.spawn(
         _audioControlWorkerMain,
         [fromWorker.sendPort, enginePath, handleAddress, bridgePaths],
@@ -225,12 +301,17 @@ class AudioControlWorker {
       _isolate = isolate;
       await ready.future.timeout(startTimeout);
     } catch (e) {
-      _failAll(e);
+      _failAll(e, gen: gen);
       rethrow;
     }
   }
 
-  void _failAll(Object error) {
+  /// 放弃/失败收尾：完成全部在途请求、kill isolate、关端口。
+  /// [gen] 非当前代际时直接忽略——旧 worker 的迟到失败不得
+  /// 误杀已重启的新 worker。
+
+  void _failAll(Object error, {int? gen}) {
+    if (gen != null && gen != _generation) return;
     final ready = _readyCompleter;
     _readyCompleter = null;
     if (ready != null && !ready.isCompleted) ready.completeError(error);
@@ -317,7 +398,7 @@ void _audioControlWorkerMain(List<Object?> args) {
   final bridges = <String, AudioBridgeCommon>{};
   AudioBridgeCommon loadBridge(String id) => bridges.putIfAbsent(
         id,
-        () => bridgeManager.load<AudioBridgeCommon>(id),
+        () => bridgeManager.load<AudioBridgeCommon>(id)
       );
   int? lastState;
   double? lastLatency;
@@ -326,6 +407,12 @@ void _audioControlWorkerMain(List<Object?> args) {
 
   final paramMirror = <String, ({bool isFloat, double value})>{};
   final paramStrMirror = <String, String>{};
+  // RV27-A-06：逐键最后应用序号（= 请求 reqId），syncMirrors 快照
+  // 合并时据此跳过已被在途更新请求改写的键，防旧快照回滚新值。
+  final paramSeq = <String, int>{};
+  final strSeq = <String, int>{};
+  var bypassSeq = 0;
+  var pluginSeq = 0;
   var bypass = false;
   var asioMuted = false;
   var apoEndpointId = '';
@@ -500,6 +587,7 @@ void _audioControlWorkerMain(List<Object?> args) {
         Map<String, double>? comp;
         if (rc == Status.ok) {
           paramMirror[id] = (isFloat: isFloat, value: value);
+          paramSeq[id] = reqId;
           apoPublisher.onNumeric(id, value);
           if (id == 'channels.count') {
             asioPublisher.setEffectiveChannels(value.toInt());
@@ -553,6 +641,7 @@ void _audioControlWorkerMain(List<Object?> args) {
         final tookMs = DateTime.now().difference(t0).inMilliseconds;
         if (rc == Status.ok) {
           paramStrMirror[id] = text;
+          strSeq[id] = reqId;
           apoPublisher.onString(id, text);
           asioPublisher.noteChanged();
           sendPumpState();
@@ -742,7 +831,7 @@ void _audioControlWorkerMain(List<Object?> args) {
           slot,
         );
         final bypass = AuraDspLib.pluginSlotGetBypassWrap(lib, handle, slot);
-        final channels = AuraDspLib.pluginSlotGetChannelsWrap(lib, handle, slot);
+        final channels = AuraDspLib.pluginSlotGetChannelsWrap(lib, handle, slot,);
         reply.send({
           'reqId': reqId,
           'rc': Status.ok,
@@ -773,30 +862,23 @@ void _audioControlWorkerMain(List<Object?> args) {
         );
         reply.send({'reqId': reqId, 'rc': rc});
       } else if (op == 'syncMirrors') {
-        final params = m['params'];
-        if (params is Map) {
-          paramMirror.clear();
-          for (final e in params.entries) {
-            final v = e.value;
-            if (v is Map) {
-              paramMirror[e.key as String] = (
-                isFloat: v['isFloat'] == true,
-                value: (v['value'] as num).toDouble(),
-              );
-            }
-          }
-        }
-        final strs = m['strs'];
-        if (strs is Map) {
-          paramStrMirror.clear();
-          for (final e in strs.entries) {
-            paramStrMirror[e.key as String] = e.value as String;
-          }
-        }
-        if (m['plugins'] != null) {
+        // RV27-A-06：序号守卫合并，禁止 clear+整表替换回滚在途新值。
+        final baseSeq = (m['baseSeq'] as num?)?.toInt() ?? 0;
+        applyMirrorSync(
+          paramMirror: paramMirror,
+          paramSeq: paramSeq,
+          strMirror: paramStrMirror,
+          strSeq: strSeq, params: m['params'],
+          strs: m['strs'],
+          baseSeq: baseSeq,);
+        if (m['plugins'] != null && pluginSeq <= baseSeq) {
           pluginMirror = pluginMirrorFromWire(m['plugins']);
+          if (baseSeq > pluginSeq) pluginSeq = baseSeq;
         }
+        if (bypassSeq <= baseSeq) {
         bypass = m['bypass'] == true;
+          if (baseSeq > bypassSeq) bypassSeq = baseSeq;
+        }
         asioMuted = m['asioMuted'] == true;
         apoEndpointId = (m['apoEndpointId'] as String?) ?? '';
         apoPluginActive = m['apoPluginActive'] == true;
@@ -813,6 +895,7 @@ void _audioControlWorkerMain(List<Object?> args) {
         final id = m['id'] as String;
         final text = m['text'] as String;
         paramStrMirror[id] = text;
+        strSeq[id] = reqId;
         apoPublisher.onString(id, text);
         asioPublisher.noteChanged();
         reply.send({'reqId': reqId, 'rc': Status.ok});
@@ -856,6 +939,7 @@ void _audioControlWorkerMain(List<Object?> args) {
       } else if (op == 'syncApoPlugins') {
         if (m['plugins'] != null) {
           pluginMirror = pluginMirrorFromWire(m['plugins']);
+          pluginSeq = reqId;
         }
         syncApoPlugins();
         reply.send({'reqId': reqId, 'rc': Status.ok});
@@ -873,7 +957,7 @@ void _audioControlWorkerMain(List<Object?> args) {
             reply.send({
               'reqId': reqId,
               'rc': Status.eState,
-              'msg': '$e',
+              'msg': '$e'
             });
           }),
         );
@@ -1015,6 +1099,7 @@ void _audioControlWorkerMain(List<Object?> args) {
         final bridgeId = m['bridgeId'] as String?;
         final on = m['on'] as bool;
         bypass = on;
+        bypassSeq = reqId;
         apoPublisher.onBypass(on);
         asioPublisher.noteChanged();
         sendPumpState();
