@@ -498,7 +498,7 @@ def read_module_prop(path: Path | None = None, *, die_fn=None) -> dict[str, str]
 def ksu_zip_path(prop: dict[str, str], out_dir: Path | None = None) -> Path:
     """KSU 模块 zip 产物路径（与 build_module.py 命名一致）。"""
     base = Path(out_dir) if out_dir is not None else ANDROID_KSU_OUT
-    return base / f"AuaraDSP_Engine_v{prop['version']}.zip"
+    return base / f"AuraDSP_Engine_v{prop['version']}.zip"
 
 
 def build_ksu(ksu: str = "auto",

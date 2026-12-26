@@ -234,6 +234,83 @@ def test_failed_publish_names_staging_dir():
               buf.getvalue()[-200:])
 
 
+def test_publish_release_wiring():
+    import types
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        art = base / "artifact.bin"
+        art.write_bytes(b"x")
+        sums = base / "SHA256SUMS-r7.txt"
+        sums.write_text("x", encoding="utf-8")
+        note = base / "RELEASE-r7.txt"
+        note.write_text("note", encoding="utf-8")
+        result = release.DeliveryResult(dir=base, files=[art], sums=sums,
+                                        note=note)
+        ver = {"AURADSP_TAG": "v0.1.0"}
+        calls = []
+
+        def runner(cmd, **kw):
+            calls.append((cmd, kw))
+            if cmd[1:3] == ["release", "view"]:
+                return types.SimpleNamespace(
+                    returncode=1, stdout="", stderr="release not found")
+            if cmd[1:3] == ["release", "create"]:
+                return types.SimpleNamespace(
+                    returncode=0, stdout="https://example/release",
+                    stderr="")
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        url = release.publish_release(result, ver, runner=runner,
+                                      which=lambda name: "gh")
+        check("publish 创建 Release 并返回 URL",
+              url == "https://example/release")
+        create = [c for c, _ in calls if c[1:3] == ["release", "create"]]
+        check("publish create 带 tag/资产/notes/verify-tag",
+              len(create) == 1 and "v0.1.0" in create[0]
+              and str(art) in create[0] and str(sums) in create[0]
+              and str(note) in create[0]
+              and "--notes-file" in create[0]
+              and "--verify-tag" in create[0], str(create))
+
+        calls.clear()
+
+        def runner2(cmd, **kw):
+            calls.append((cmd, kw))
+            if cmd[1:3] == ["release", "view"]:
+                return types.SimpleNamespace(
+                    returncode=0, stdout="https://example/existing\n",
+                    stderr="")
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        url2 = release.publish_release(result, ver, runner=runner2,
+                                       which=lambda name: "gh")
+        upload = [c for c, _ in calls if c[1:3] == ["release", "upload"]]
+        check("publish 已存在 Release 走 upload --clobber",
+              url2 == "https://example/existing" and len(upload) == 1
+              and "--clobber" in upload[0], str(upload))
+
+        try:
+            release.publish_release(result, ver, runner=runner,
+                                    which=lambda name: None)
+            check("publish 缺 gh 拒绝", False)
+        except SystemExit:
+            check("publish 缺 gh 拒绝", True)
+
+    gates = release.publish_gates(
+        {"AURADSP_TAG": "v0.1.0"}, head_full="a" * 40, dirty=False,
+        branch="main", tag_commit="a" * 40, gh_path="gh")
+    check("publish 门禁全绿",
+          all(g.status == "OK" for g in gates),
+          str([(g.name, g.status) for g in gates]))
+    bad = release.publish_gates(
+        {"AURADSP_TAG": "v0.1.0"}, head_full="a" * 40, dirty=True,
+        branch="feature/linux", tag_commit="b" * 40, gh_path=None)
+    check("publish 门禁拦截非 main/脏/tag/缺 gh",
+          {g.name for g in bad if g.status == "FAIL"}
+          == {"发布分支", "发布工作区", "发布标签", "发布工具"},
+          str([(g.name, g.status) for g in bad]))
+
+
 def test_dry_run_opens_no_progress_window():
     # INS-14-7：--dry-run 不落产物，与 --help/--plan 同口径不开窗。
     opened: list[str] = []
@@ -302,6 +379,7 @@ def main() -> int:
         test_existing_final_is_never_replaced,
         test_final_appearing_during_post_check_is_not_replaced,
         test_failed_publish_names_staging_dir,
+        test_publish_release_wiring,
         test_dry_run_opens_no_progress_window,
         test_build_fixable_gates_and_fresh_artifacts,
     )

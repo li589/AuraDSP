@@ -31,7 +31,7 @@ from ..paths import (
 from ..staging import check_staging
 from ..version import resolve_version
 from .driver import build_driver, check_driver_freshness, find_driver_dir
-from .installer_build import build_staging
+from .installer_build import build_installer_artifacts, build_staging
 from .modes import MODE_FUNCS
 from .payload import complete_payload_tree
 from .setup_image import verify as verify_setup
@@ -57,6 +57,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="构建配置（Release/Debug；--build-type 为兼容别名）")
     ap.add_argument("--skip-drivers", action="store_true",
                     help="透传 build_windows.ps1 -SkipDrivers")
+    ap.add_argument("--force", action="store_true",
+                    help="透传 build_windows.ps1 -Force（自动结束占用进程；"
+                         "默认显式 -NoForce）")
     ap.add_argument("--allow-unsigned-driver", action="store_true",
                     help="签名门降级为警告（仅供 pack fixture 测试用假驱动；"
                          "发行打包严禁使用）")
@@ -189,6 +192,9 @@ def _main_impl(argv: list[str]) -> int:
 
     if args.build_staging and not args.what_if:
         build_staging(args)
+    if args.build_installer and not args.what_if:
+        build_installer_artifacts(args)
+        args._installer_built = True
     if args.rebuild_resource_packs and not args.what_if:
         log("重建资源包（build_packages.py）…")
         subprocess.run([sys.executable, str(RESOURCE_PIPELINE)],

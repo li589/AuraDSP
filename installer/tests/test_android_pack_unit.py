@@ -304,12 +304,12 @@ def test_sources_and_manifest() -> None:
                      "app-release.apk"):
             (apk_dir / name).write_bytes(b"apk")
         (bundle_dir / "app-release.aab").write_bytes(b"aab")
-        # INS-84：真实产物名 AuaraDSP_Engine_v0.1.0.zip 字面量钉死。
-        (ksu_dir / "AuaraDSP_Engine_v0.1.0.zip").write_bytes(b"zip")
+        # INS-84：真实产物名 AuraDSP_Engine_v0.1.0.zip 字面量钉死。
+        (ksu_dir / "AuraDSP_Engine_v0.1.0.zip").write_bytes(b"zip")
         with mock.patch.object(paths, "ANDROID_KSU_OUT", ksu_dir):
             check("INS-84 ksu_zip_path 真实产物名",
                   artifacts.ksu_zip_path({"version": "0.1.0"}).name
-                  == "AuaraDSP_Engine_v0.1.0.zip")
+                  == "AuraDSP_Engine_v0.1.0.zip")
 
         with mock.patch.object(paths, "ANDROID_APK_DIR", apk_dir), \
                 mock.patch.object(paths, "ANDROID_BUNDLE_DIR", bundle_dir), \

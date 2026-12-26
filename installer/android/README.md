@@ -220,8 +220,8 @@ python test/runner.py --android                         # 全部 Android 静态�
 
 ---
 
-## 7. 尚未接线
+## 7. 发布与未接线项
 
-- `installer/release.py --publish` 仍明确失败：产物只归集，不上传、不投放。
+- `installer/release.py --publish` 已接线：经 `gh` CLI 上传 GitHub Release（main/干净/tag/gh 门禁）；未指定 `--publish` 时只归集不投放。
 - 真机 `adb install` / `logcat` / `dumpsys` 冒烟未接入（2026-12-04 裁定）。
 - Google Play 上架所需的 Play App Signing / 隐私清单等商店侧流程不在本目录。

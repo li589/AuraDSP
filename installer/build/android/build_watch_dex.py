@@ -10,7 +10,8 @@ App 首次开启增强模式时把该 asset 经 su 复制到设备并拉起。
     python tools/run.py build-watch-dex [--sdk <AndroidSDK>]
     python installer/build/android/build_watch_dex.py [--sdk <AndroidSDK>]
 
-SDK 解析顺序：--sdk > ANDROID_HOME > ANDROID_SDK_ROOT > 本机默认路径。
+SDK 解析顺序：--sdk > ANDROID_HOME > ANDROID_SDK_ROOT > ANDROID_SDK >
+toolchain android.sdk_root > local.properties > 本机默认路径。
 javac 必须在 PATH（本仓库约定 JDK 17）。
 """
 from __future__ import annotations
@@ -33,6 +34,8 @@ for _stream in (sys.stdout, sys.stderr):
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 APP = os.path.join(ROOT, "app", "auradsp_app")
 SRC = os.path.join(APP, "android", "daemon", "src")
 ASSET_DIR = os.path.join(APP, "android", "app", "src", "main", "assets")
@@ -40,15 +43,75 @@ ASSET = os.path.join(ASSET_DIR, "watch_daemon.dex")
 MIN_API = "26"
 
 
+def _unescape_properties(value: str) -> str:
+    out = []
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if ch == "\\" and i + 1 < len(value) and value[i + 1] in ":\\ ":
+            out.append(value[i + 1])
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _toolchain_sdk() -> str | None:
+    try:
+        from installer.build.common import load_toolchain_module
+
+        tc = load_toolchain_module()
+        if tc is None:
+            return None
+        raw = str(tc.android("sdk_root") or "").strip()
+        return raw or None
+    except Exception:
+        return None
+
+
+def _local_properties_sdk() -> str | None:
+    local = os.path.join(APP, "android", "local.properties")
+    if not os.path.isfile(local):
+        return None
+    try:
+        with open(local, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return None
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("sdk.dir="):
+            raw = _unescape_properties(line.split("=", 1)[1].strip())
+            if raw:
+                return raw
+    return None
+
+
+def _default_sdk_candidates():
+    local_app = os.environ.get("LOCALAPPDATA")
+    if local_app:
+        yield os.path.join(local_app, "Android", "Sdk")
+    home = os.path.expanduser("~")
+    yield os.path.join(home, "Android", "Sdk")
+    yield os.path.join(home, "Library", "Android", "sdk")
+
+
 def find_sdk(explicit: str | None) -> str:
-    for cand in (
+    candidates = [
         explicit,
         os.environ.get("ANDROID_HOME"),
         os.environ.get("ANDROID_SDK_ROOT"),
-    ):
+        os.environ.get("ANDROID_SDK"),
+        _toolchain_sdk(),
+        _local_properties_sdk(),
+        *_default_sdk_candidates(),
+    ]
+    for cand in candidates:
         if cand and os.path.isdir(os.path.join(cand, "platforms")):
             return cand
-    raise SystemExit("Android SDK not found; pass --sdk or set ANDROID_HOME")
+    raise SystemExit("Android SDK not found; pass --sdk, set ANDROID_HOME, "
+                     "or configure toolchain android.sdk_root / local.properties")
 
 
 def _version_key(path: str):

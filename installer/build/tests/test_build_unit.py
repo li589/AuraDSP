@@ -28,6 +28,7 @@ for _p in (str(ROOT), str(ROOT / "installer")):
 from installer.build import common, params  # noqa: E402
 from installer.build import build as build_mod  # noqa: E402
 from installer.build.android import build as android_build  # noqa: E402
+from installer.build.android import build_watch_dex as watch_dex  # noqa: E402
 from installer.build.build import BuildSystem, run_cli  # noqa: E402
 from installer.build.linux import build as linux_build  # noqa: E402
 from installer.build.params import (  # noqa: E402
@@ -214,11 +215,58 @@ class TestCommon(unittest.TestCase):
                     os.environ[key] = value
 
 
+class TestWatchDexSdk(unittest.TestCase):
+    @staticmethod
+    def _mk_sdk(base: Path, name: str) -> Path:
+        p = base / name
+        (p / "platforms").mkdir(parents=True)
+        return p
+
+    def test_find_sdk_fallbacks(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            explicit = self._mk_sdk(base, "explicit")
+            env_sdk = self._mk_sdk(base, "env")
+            tc_sdk = self._mk_sdk(base, "tc")
+            lp_sdk = self._mk_sdk(base, "lp")
+            app = base / "app"
+            (app / "android").mkdir(parents=True)
+            escaped = str(lp_sdk).replace(":", "\\:")
+            (app / "android" / "local.properties").write_text(
+                f"sdk.dir={escaped}\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"ANDROID_HOME": str(env_sdk)},
+                                 clear=True), \
+                    mock.patch.object(watch_dex, "APP", str(app)), \
+                    mock.patch.object(watch_dex, "_toolchain_sdk",
+                                      return_value=None), \
+                    mock.patch.object(watch_dex, "_default_sdk_candidates",
+                                      return_value=iter(())):
+                self.assertEqual(watch_dex.find_sdk(str(explicit)),
+                                 str(explicit))
+                self.assertEqual(watch_dex.find_sdk(None), str(env_sdk))
+            with mock.patch.dict(os.environ, {}, clear=True), \
+                    mock.patch.object(watch_dex, "APP", str(app)), \
+                    mock.patch.object(watch_dex, "_toolchain_sdk",
+                                      return_value=str(tc_sdk)), \
+                    mock.patch.object(watch_dex, "_default_sdk_candidates",
+                                      return_value=iter(())):
+                self.assertEqual(watch_dex.find_sdk(None), str(tc_sdk))
+            with mock.patch.dict(os.environ, {}, clear=True), \
+                    mock.patch.object(watch_dex, "APP", str(app)), \
+                    mock.patch.object(watch_dex, "_toolchain_sdk",
+                                      return_value=None), \
+                    mock.patch.object(watch_dex, "_default_sdk_candidates",
+                                      return_value=iter(())):
+                self.assertEqual(watch_dex.find_sdk(None), str(lp_sdk))
+
+
 class TestWindowsBuilder(unittest.TestCase):
     def test_staging_build_argv(self):
-        self.assertEqual(staging_build_argv("release"), ["-BuildType", "Release"])
-        self.assertEqual(staging_build_argv("Debug", True),
-                         ["-BuildType", "Debug", "-SkipDrivers"])
+        self.assertEqual(staging_build_argv("release"),
+                         ["-BuildType", "Release", "-NoForce"])
+        self.assertEqual(staging_build_argv("Debug", True, True),
+                         ["-BuildType", "Debug", "-SkipDrivers",
+                          "-Force"])
 
     def test_build_script_args_full_mapping(self):
         p = BuildParams(
@@ -250,7 +298,7 @@ class TestWindowsBuilder(unittest.TestCase):
         self.assertFalse(skips["host_x86"])
         self.assertEqual(build_script_args(p), [
             "-BuildType", "Release", "-SkipDrivers", "-SkipFlutter",
-            "-SkipTestTargets",
+            "-SkipTestTargets", "-NoForce",
         ])
 
     def test_build_delegates_to_ps_runner(self):
@@ -263,7 +311,8 @@ class TestWindowsBuilder(unittest.TestCase):
             builder.build(p)
         inv.assert_called_once()
         args, kwargs = inv.call_args
-        self.assertEqual(args[0], ["-BuildType", "Release", "-Package"])
+        self.assertEqual(args[0], ["-BuildType", "Release",
+                                    "-NoForce", "-Package"])
         self.assertEqual(kwargs["script"], builder.build_script)
         self.assertEqual(kwargs["cwd"], builder.project_root)
         self.assertTrue(kwargs["stream"])
@@ -785,7 +834,7 @@ class TestAndroidBuilder(unittest.TestCase):
     def test_ksu_zip_path_naming(self):
         out = android_build.ksu_zip_path(
             {"version": "0.1.0", "versionCode": "1000"}, out_dir=Path("x"))
-        self.assertEqual(out, Path("x") / "AuaraDSP_Engine_v0.1.0.zip")
+        self.assertEqual(out, Path("x") / "AuraDSP_Engine_v0.1.0.zip")
 
     def _ksu_fixture(self, td: Path):
         root = td / "repo"
@@ -840,7 +889,7 @@ class TestAndroidBuilder(unittest.TestCase):
 
             def fake_run(cmd, **kwargs):
                 calls.append((list(cmd), kwargs))
-                (out_dir / "AuaraDSP_Engine_v0.1.0.zip").write_bytes(b"PK")
+                (out_dir / "AuraDSP_Engine_v0.1.0.zip").write_bytes(b"PK")
                 return SimpleNamespace(returncode=0)
 
             result = android_build.build_ksu(
@@ -850,7 +899,7 @@ class TestAndroidBuilder(unittest.TestCase):
                 root=root, hal_so=hal, ksu_dir=ksu_dir, ksu_out=out_dir,
                 module_prop=prop, runner=fake_run)
             self.assertEqual(
-                result, out_dir / "AuaraDSP_Engine_v0.1.0.zip")
+                result, out_dir / "AuraDSP_Engine_v0.1.0.zip")
             self.assertEqual(calls[0][0],
                              [sys.executable, str(ksu_dir / "build_module.py")])
             self.assertEqual(calls[0][1]["cwd"], str(root))
@@ -1600,7 +1649,7 @@ class TestPackkitThinShells(unittest.TestCase):
             ib.build_staging(args)
         rpf.assert_called_once_with(
             ib.BUILD_WINDOWS_PS1,
-            ["-BuildType", "Release", "-SkipDrivers"],
+            ["-BuildType", "Release", "-SkipDrivers", "-NoForce"],
             cwd=ib.ROOT, stream=True)
 
     def test_windows_build_staging_failure_and_platform_gate(self):

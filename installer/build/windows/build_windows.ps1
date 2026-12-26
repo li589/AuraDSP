@@ -36,14 +36,21 @@ param(
     # switch 带默认值 $true 在 PowerShell 里会**让脚本无法被调用**
     # （报「多次指定了参数 'Force'」）。此处保留 switch 无默认值，
     # 函数体里按「未显式传入则视为开启」处理原意。
-    [switch]$Force
+    [switch]$Force,
+    # 统一 CLI 用 -NoForce 显式关闭（-File 模式不支持 -Force:$false）
+    [switch]$NoForce
 )
 
 $ErrorActionPreference = "Stop"
 
 # 保持原意：默认自动终止占用 DLL 的应用（原 [switch]$Force = $true 想表达的）。
-# switch 不能带默认值，故在函数体里显式赋值。
-if (-not $PSBoundParameters.ContainsKey('Force')) {
+# switch 不能带默认值，故在函数体里显式赋值；统一 CLI 传 -NoForce 可显式关闭。
+if ($NoForce -and $Force) {
+    throw "-Force 与 -NoForce 不能同时使用"
+}
+if ($NoForce) {
+    $Force = $false
+} elseif (-not $PSBoundParameters.ContainsKey('Force')) {
     $Force = $true
 }
 

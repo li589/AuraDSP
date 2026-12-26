@@ -13,8 +13,9 @@
   自己置为失效。调用方不需要任何防御代码。
 - 子进程读到管道 EOF（宿主退出或被杀）即自行收尾退出，不留孤儿窗。
 - 关闭开关：环境变量 `AURADSP_NO_UI=1` 全局禁用；release/pack/runner
-  均有 `--no-progress-ui` 命令行开关（等效）。非 Windows 平台默认
-  不拉起（`AURADSP_PROGRESS_UI=1` 可强制尝试，失败照样静默）。
+  均有 `--no-progress-ui` 命令行开关（等效）。Windows/Linux 默认拉起
+  （Linux 无 DISPLAY/WAYLAND_DISPLAY 时静默跳过；其他平台需
+  `AURADSP_PROGRESS_UI=1` 强制尝试，失败照样静默）。
 - **非交互会话中继**：脚本被计划任务/服务拉起时不在活动桌面会话，
   窗口建了也看不见——此时改走文件模式：事件写临时目录的
   events.jsonl，再用一次性 /IT 计划任务把查看器投到活动会话 tail
@@ -86,6 +87,11 @@ def _should_spawn() -> bool:
         return False
     if sys.platform == "win32":
         return True
+    if sys.platform.startswith("linux"):
+        if os.environ.get("AURADSP_PROGRESS_UI", "").strip() == "1":
+            return True
+        return bool(os.environ.get("DISPLAY")
+                    or os.environ.get("WAYLAND_DISPLAY"))
     return os.environ.get("AURADSP_PROGRESS_UI", "").strip() == "1"
 
 

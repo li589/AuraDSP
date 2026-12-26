@@ -42,7 +42,7 @@ python tools/run.py pack --platform windows --mode all --resources core
 
 `pack --platform windows --build` 等价于 `--build-staging --build-installer`（D4-A），
 需要细粒度控制时仍可单独使用 `--build-staging` / `--build-installer`。
-`--config` 统一构建配置（`Release`/`Debug`，大小写不敏感），`--build-type` 为兼容别名。
+`--config` 统一构建配置（`Release`/`Debug`，大小写不敏感），同时作用于 staging 与 installer（Debug 时 CMake `--config Debug`、Flutter `--debug`）；`--build-type` 为兼容别名。`--force` 透传 `build_windows.ps1 -Force`（默认显式 `-NoForce`）。
 资源包默认 `core`；如需 `full`/`addons` 策略，在构建后、打包前运行
 `python tools/run.py res-build`（可选步骤，`core` 不需要）。
 
@@ -69,7 +69,7 @@ python installer/release.py --round 60 --out-root D:\temp_desktop
 
 `release.py` 会自动跑驱动新鲜度/签名门、校验资源包档位、按交付名归集四件、
 写 `SHA256SUMS-rNN.txt`（大写、LF）与 `RELEASE-rNN.txt`，并对 Setup 做尾块自检。
-**发布未接线**：`--publish` 明确失败，投放仍需手工执行并复核哈希。
+**发布**：`--publish` 经 `gh` CLI 把交付目录资产上传到 GitHub Release（tag = 版本 tag；要求 main 分支、干净工作区、tag 指向 HEAD、gh 可用；已存在 Release 时 `upload --clobber`）。未指定 `--publish` 时只归集不投放。
 分层与命名规范见 `installer/docs/07_打包工具链分层与发布编排-2026-11-20.md`。
 
 ## 4. 覆盖升级与驱动签名（2026-11-06 追加）

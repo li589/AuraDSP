@@ -129,11 +129,11 @@ python tools/run.py list                      # 列出全部已注册工具与�
 | 一键构建并打包 | `python tools/run.py pack --platform windows --build --mode all --signature-mode test --sha256sums` | `python tools/run.py pack --platform linux --build` | `python tools/run.py pack --platform android --build --ksu require` |
 | 仅打包（已有产物） | `python tools/run.py pack --platform windows --mode all --signature-mode test --sha256sums` | `python tools/run.py pack --platform linux` | `python tools/run.py pack --platform android --ksu require` |
 
-- `--config Release|Debug` 三端同名同义；Windows 打包的 `--build-type` 为兼容别名。
+- `--config Release|Debug` 三端同名同义（Windows 同时作用于 staging 与 installer）；Windows 打包的 `--build-type` 为兼容别名。
 - `pack --platform windows --build` 等价 `--build-staging --build-installer`；`build-windows --package` 仅遗留兼容（只出便携 zip），不作为一键打包入口。
 - `pack all` 仍走 `pack` 分组（只打包、不自动构建）；统一入口是 `pack --platform <p>`。
 - 宿主限制：Windows 目标只能在 Windows 宿主构建/打包，Linux 目标只能在 Linux 宿主，Android 目标可在 Windows/Linux 交叉构建/打包。
-- 完整交付（预检→分档打包→交付归集→哈希清单）用 `python installer/release.py --platform <p> --round <NN>`。
+- 完整交付（预检→分档打包→交付归集→哈希清单）用 `python installer/release.py --platform <p> --round <NN>`；加 `--publish` 经 `gh` CLI 发布 GitHub Release（main/干净/tag/gh 门禁）。
 
 ### Windows
 
@@ -221,12 +221,12 @@ cd app/auradsp_app && flutter build apk --debug
 
 - 仅打包：`python tools/run.py pack --platform <p> ...`；已有产物时使用，缺产物由各包预检如实失败。
 - 一键构建并打包：`python tools/run.py pack --platform <p> --build ...`；Windows 等价 `--build-staging --build-installer`。
-- 完整交付：`python installer/release.py --platform <p> --round <NN>`（预检 → 可选构建 → 分档打包 → 归集 `deliver-rNN/` → 哈希清单 → 平台自检；发布通道未接线）。
+- 完整交付：`python installer/release.py --platform <p> --round <NN>`（预检 → 可选构建 → 分档打包 → 归集 `deliver-rNN/` → 哈希清单 → 平台自检；加 --publish 经 gh CLI 发布 GitHub Release）。
 - `python tools/run.py pack all` 只做归集打包、不自动构建；`pack --platform <p>` 才是单平台统一入口。
 - SDK 位置默认读仓库根 `toolchain.json` / `toolchain.local.json`（Android `android` 段与 `signing.android`、Linux `sdk.projectm_linux_x64`；显式环境变量仍最高优先），`GRADLE_USER_HOME` 等子进程环境由 toolchain 的 `env` 段注入，无需手写 `export`。
 - 正式签名：Android 走 `AURADSP_KEYSTORE*` 四环境变量（或 `toolchain.local.json` 的 `signing.android` 段，支持 `*_password_cmd` 避免明文），缺一则回退 debug 并**告警**（不可发布）；加 `--signature-mode production` 会把缺签名升级为**硬失败**（防 debug 签名溜进发布产物）。Windows Setup 走 `--signature-mode production`。私钥严禁入库（`certs/*.jks`、`certs/*.pw` 已被 .gitignore 排除）。
 - 真机部署：`python installer/android/deploy.py --status / --install-app / --flash-module`（设备须显式 `--serial`），操作口径与已知坑见 [`docs/20-执行/Android构建部署速查-2026-12-06.md`](docs/20-执行/Android构建部署速查-2026-12-06.md)。
-- 进度小窗：Windows 打包/发布与测试 runner 默认开启；`--no-progress-ui`（Windows 打包/发布）或 `AURADSP_NO_UI=1` 关闭；只读调用不开窗。
+- 进度小窗：Windows/Linux 打包/发布与测试 runner 默认开启（Linux 无显示环境静默跳过）；`--no-progress-ui`（Windows/Linux 打包/发布）或 `AURADSP_NO_UI=1` 关闭；只读调用不开窗。
 - 资源包独立版本线：`python tools/run.py res-build`（实现位于 `installer/build/resources/build_packages.py`），产物在 `dist/resources/`。
 
 ## 形态矩阵

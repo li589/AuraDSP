@@ -66,11 +66,13 @@ def invoke_build_script(argv: List[str], *, script: Path | None = None,
 
 
 def staging_build_argv(build_type: str = "Release",
-                       skip_drivers: bool = False) -> List[str]:
+                       skip_drivers: bool = False,
+                       force: bool = False) -> List[str]:
     """构造 `pack.py --build-staging` 透传给构建脚本的参数。"""
     argv = ["-BuildType", normalize_config(build_type)]
     if skip_drivers:
         argv.append("-SkipDrivers")
+    argv.append("-Force" if force else "-NoForce")
     return argv
 
 
@@ -106,8 +108,7 @@ def build_script_args(params: BuildParams) -> List[str]:
         argv.append("-SkipHostX86")
     if skips["test_targets"]:
         argv.append("-SkipTestTargets")
-    if params.force:
-        argv.append("-Force")
+    argv.append("-Force" if params.force else "-NoForce")
     if params.package:
         argv.append("-Package")
     if params.build_addons:

@@ -118,6 +118,7 @@ def main() -> int:
         # INS-26：复用 installer 目录必须带策略印章；fixture 按
         # pack 默认策略（unsigned+skip、无 pin）落章，哈希对齐假件。
         (inst / "installer-stamp.json").write_text(json.dumps({
+            "buildType": "Release",
             "signatureMode": "unsigned",
             "setupSignatureCheck": "skip",
             "publisherThumbprint": "",

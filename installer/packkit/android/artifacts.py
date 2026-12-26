@@ -212,10 +212,10 @@ def ksu_zip_path(prop: dict[str, str]) -> Path:
     """KSU 模块 zip 产物路径。
 
     命名以 `core/android/ksu_module/build_module.py` 为准
-    （`AuaraDSP_Engine_v<version>.zip`；旧格式
+    （`AuraDSP_Engine_v<version>.zip`；旧格式
     `auradsp_effect_<ver>_code<code>.zip` 已废弃）。
     """
-    return paths.ANDROID_KSU_OUT / f"AuaraDSP_Engine_v{prop['version']}.zip"
+    return paths.ANDROID_KSU_OUT / f"AuraDSP_Engine_v{prop['version']}.zip"
 
 
 def check_ksu_zip(path: Path, expected_version: str,

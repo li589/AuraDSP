@@ -51,7 +51,7 @@ def _run(argv: list[str], *, host: str = "windows",
 def test_help_and_usage() -> None:
     print("== 帮助与用法 ==")
     rc, out, err, calls = _run([])
-    check("无参数返回 2", rc == 2 and not calls, f"rc={rc}")
+    check("无参数返回 0", rc == 0 and not calls, f"rc={rc}")
     check("无参数打印用法", "用法:" in out and "--platform" in out)
     rc, out, err, calls = _run(["--help"])
     check("--help 返回 0", rc == 0 and "用法:" in out and not calls)

@@ -789,8 +789,10 @@ def test_ins10_projectm_stamp() -> None:
 def test_linux_pack_cli_config() -> None:
     print("== Linux pack CLI --config ==")
     from packkit.linux import cli as lcli
-    args = lcli.parse_args(["--build", "--config", "debug"])
+    args = lcli.parse_args(["--build", "--config", "debug",
+                            "--no-progress-ui"])
     check("--config 归一 Debug", args.build and args.config == "Debug")
+    check("--no-progress-ui 解析", args.no_progress_ui)
     args = lcli.parse_args([])
     check("默认 config Release", args.config == "Release")
     with tempfile.TemporaryDirectory() as td:
@@ -805,7 +807,8 @@ def test_linux_pack_cli_config() -> None:
                 mock.patch.object(lcli.modes, "run",
                                   return_value=SimpleNamespace(artifacts={})), \
                 mock.patch.object(lcli, "_check_reserved"):
-            rc = lcli.main(["--build", "--config", "Debug"])
+            rc = lcli.main(["--build", "--config", "Debug",
+                            "--no-progress-ui"])
     check("--config 透传到 build_linux_config",
           rc == 0 and blc.call_args.args == ("Debug",),
           str(blc.call_args))

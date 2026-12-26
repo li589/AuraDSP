@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args:
         print(HELP_TEXT)
-        return 2
+        return 0
     if args in (["-h"], ["--help"]):
         print(HELP_TEXT)
         return 0
