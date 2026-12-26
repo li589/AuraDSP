@@ -73,29 +73,6 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-/// 页面级平滑过渡组件：为 IndexedStack 子项赋予淡入淡出与微小位移
-class _PageTransitionChild extends StatelessWidget {
-  final bool active;
-  final Widget child;
-
-  const _PageTransitionChild({required this.active, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedSlide(
-      offset: active ? Offset.zero : const Offset(0, 0.012),
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      child: AnimatedOpacity(
-        opacity: active ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        child: child,
-      ),
-    );
-  }
-}
-
 class _AppShellState extends State<AppShell> {
   /// 语义页（不是数组下标）：宽/窄两套导航页集长度不同，用语义页跨断点
   /// 保位——1200→360 缩放时下标会错位到别的页，语义页不会。
@@ -130,6 +107,28 @@ class _AppShellState extends State<AppShell> {
   // 2026-12-03：不再在 initState 抢建 Home——窄屏根本没有主页，Android
   // 启动不该为它付 initState 成本；首帧由 build 里的 `_pageAt` 同步建。
   late final List<Widget?> _pages = List<Widget?>.filled(
+    AppPage.values.length,
+    null,
+  );
+
+  /// 每页包装器缓存：窗口缩放时复用同一包装器实例，避免离屏保活页
+  /// 被当作新子项更新（否则仍会重建/重排所有已访问页）。
+  final List<Widget?> _pageWrappers = List<Widget?>.filled(
+    AppPage.values.length,
+    null,
+  );
+  final List<bool> _pageWrapperActive = List<bool>.filled(
+    AppPage.values.length,
+    false,
+  );
+
+  /// 离屏页冻结的 MediaQuery 与页面区尺寸：窗口缩放时离屏保活页不随根
+  /// MediaQuery 重建，且用冻结约束跳过重排（切回时再按当前尺寸重排一次）。
+  final List<MediaQueryData?> _pageMediaQuery = List<MediaQueryData?>.filled(
+    AppPage.values.length,
+    null,
+  );
+  final List<Size?> _pageSize = List<Size?>.filled(
     AppPage.values.length,
     null,
   );
@@ -185,14 +184,17 @@ class _AppShellState extends State<AppShell> {
 
   /// 页位纠偏：不在 build 里改状态（会撞 setState-during-build），
   /// 排到帧后统一改 `_page` 与 `visiblePage` 门控。
+  /// 帧后重新按当前断点求目标，避免排队期间用户手动切页被旧目标覆盖。
   void _syncPageAfterFrame(AppPage target) {
     if (target == _page || _pageSyncQueued) return;
     _pageSyncQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _pageSyncQueued = false;
       if (!mounted) return;
-      setState(() => _page = target);
-      widget.model.visiblePage.value = target;
+      final current = _resolvePage(context.isMobile);
+      if (_page == current) return;
+      setState(() => _page = current);
+      widget.model.visiblePage.value = current;
     });
   }
 
@@ -211,6 +213,53 @@ class _AppShellState extends State<AppShell> {
     };
     _pages[i] = created;
     return created;
+  }
+
+  /// 取页面包装器：当前页跟随根 MediaQuery/当前尺寸；离屏页冻结最后一次
+  /// 可见时的 MediaQuery 与尺寸并复用包装器，窗口缩放时不再重建/重排离屏
+  /// 保活页（IndexedStack 仍保留元素树，切回零重建）。
+  Widget _pageWrapperAt(
+    int i,
+    bool active,
+    MediaQueryData current,
+    Size currentSize,
+  ) {
+    if (active) {
+      _pageMediaQuery[i] = current;
+      _pageSize[i] = currentSize;
+      _pageWrappers[i] = null;
+      _pageWrapperActive[i] = true;
+      return MediaQuery(
+        data: current,
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: 0,
+          maxWidth: currentSize.width,
+          minHeight: 0,
+          maxHeight: currentSize.height,
+          child: TickerMode(enabled: true, child: _pageAt(i)),
+        ),
+      );
+    }
+    if (_pages[i] == null) return const SizedBox.shrink();
+    final cached = _pageWrappers[i];
+    if (cached != null && !_pageWrapperActive[i]) return cached;
+    final frozenMq = _pageMediaQuery[i] ?? current;
+    final frozenSize = _pageSize[i] ?? currentSize;
+    final wrapper = MediaQuery(
+      data: frozenMq,
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: 0,
+        maxWidth: frozenSize.width,
+        minHeight: 0,
+        maxHeight: frozenSize.height,
+        child: TickerMode(enabled: false, child: _pageAt(i)),
+      ),
+    );
+    _pageWrappers[i] = wrapper;
+    _pageWrapperActive[i] = false;
+    return wrapper;
   }
 
   void _selectPage(AppPage page) {
@@ -304,6 +353,7 @@ class _AppShellState extends State<AppShell> {
     final p = paletteOf(context);
     final m = widget.model;
     final l = l10nOf(context);
+    final mediaQuery = MediaQuery.of(context);
     final isMobile = context.isMobile;
     final page = _resolvePage(isMobile);
     _syncPageAfterFrame(page);
@@ -388,26 +438,29 @@ class _AppShellState extends State<AppShell> {
                           Expanded(
                             // P0-1（2026-10-23）：AnimatedSwitcher → IndexedStack。
                             // 原实现切页销毁非当前页（initState 重跑、定时器重启、
-                            // settings 全量重建）；保活后切页零重建、滚动/展开态保留。
+                            // settings 全量重建）；保活后切页复用 State、滚动/展开态保留。
+                            // 2026-12-26：去掉每次切页的整页渐入/上浮动画（回访页
+                            // 重播从下往上渐入即来自旧 _PageTransitionChild）。
+                            // 窗口缩放/全屏时离屏页冻结 MediaQuery 与尺寸（见
+                            // _pageWrapperAt），不再随根 MediaQuery 重建/重排。
                             // 配套：离屏页仍在树上——1s 心跳改走 hbTick 级联（P0-2），
                             // 页面定时器按 model.visiblePage 门控，TickerMode 停离屏动画。
-                            child: IndexedStack(
-                              index: page.index,
-                              children: [
-                                for (var i = 0; i < _pages.length; i++)
-                                  TickerMode(
-                                    enabled: i == page.index,
-                                    // 页面切换过渡动效：保持 IndexedStack 零重建保活优势，
-                                    // 叠加 220ms 丝滑渐变与微上浮过渡，彻底消除突变生硬感。
-                                    child: _PageTransitionChild(
-                                      active: i == page.index,
-                                      child:
-                                          i == page.index || _pages[i] != null
-                                          ? _pageAt(i)
-                                          : const SizedBox.shrink(),
-                                    ),
-                                  ),
-                              ],
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final size = constraints.biggest;
+                                return IndexedStack(
+                                  index: page.index,
+                                  children: [
+                                    for (var i = 0; i < _pages.length; i++)
+                                      _pageWrapperAt(
+                                        i,
+                                        i == page.index,
+                                        mediaQuery,
+                                        size,
+                                      ),
+                                  ],
+                                );
+                              },
                             ),
                           ),
                         ],

@@ -273,6 +273,24 @@ class HelpVisibilityScope extends InheritedNotifier<HelpVisibilityController> {
   }
 }
 
+/// 卡片内紧凑布局作用域：由 SectionCard 按卡片内容宽度计算一次，
+/// 供内部滑块等控件复用，避免每个滑块各自套 LayoutBuilder。
+class AuraCompactScope extends InheritedWidget {
+  final bool compact;
+  const AuraCompactScope({
+    super.key,
+    required this.compact,
+    required super.child,
+  });
+
+  static bool? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AuraCompactScope>()?.compact;
+
+  @override
+  bool updateShouldNotify(AuraCompactScope oldWidget) =>
+      compact != oldWidget.compact;
+}
+
 /// 统一帮助徽标（带指向箭头的提示气泡）
 /// 触发：
 /// - 电脑端：持续常驻显示；悬停 300ms 弹出、移开即隐；点击可切换显示/关闭。

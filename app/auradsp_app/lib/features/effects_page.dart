@@ -589,57 +589,63 @@ class _ValueSliderState extends State<ValueSlider> {
       ),
     );
 
+    Widget buildColumn(bool compact) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (compact) ...[
+          Row(
+            children: [
+              Expanded(child: labelRow),
+              const SizedBox(width: AuraSpace.sm),
+              readoutWidget,
+              if (resetButton != null) ...[
+                const SizedBox(width: AuraSpace.xxs),
+                resetButton,
+              ],
+            ],
+          ),
+          sliderWidget,
+        ] else
+          Row(
+            children: [
+              SizedBox(width: 140, child: labelRow),
+              Expanded(child: sliderWidget),
+              // UX-FX-04：读数不再 FittedBox 缩小，允许撑宽。
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 60),
+                child: readoutWidget,
+              ),
+              if (resetButton != null) ...[
+                const SizedBox(width: AuraSpace.xs),
+                resetButton,
+              ],
+            ],
+          ),
+        if (widget.overridden && widget.overriddenNote != null)
+          Padding(
+            padding: EdgeInsets.only(left: compact ? 0 : 140),
+            child: Text(
+              widget.overriddenNote!,
+              style: captionOf(p, color: p.warning),
+            ),
+          ),
+      ],
+    );
+
+    final scopeCompact = AuraCompactScope.maybeOf(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AuraSpace.xxs),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // UX-FX-04/30：compact 断点随文字缩放提前触发两行布局。
-          final scaler = MediaQuery.textScalerOf(context).scale(1);
-          final compact = constraints.maxWidth < 380 * scaler.clamp(1, 1.6);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (compact) ...[
-                Row(
-                  children: [
-                    Expanded(child: labelRow),
-                    const SizedBox(width: AuraSpace.sm),
-                    readoutWidget,
-                    if (resetButton != null) ...[
-                      const SizedBox(width: AuraSpace.xxs),
-                      resetButton,
-                    ],
-                  ],
-                ),
-                sliderWidget,
-              ] else
-                Row(
-                  children: [
-                    SizedBox(width: 140, child: labelRow),
-                    Expanded(child: sliderWidget),
-                    // UX-FX-04：读数不再 FittedBox 缩小，允许撑宽。
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 60),
-                      child: readoutWidget,
-                    ),
-                    if (resetButton != null) ...[
-                      const SizedBox(width: AuraSpace.xs),
-                      resetButton,
-                    ],
-                  ],
-                ),
-              if (widget.overridden && widget.overriddenNote != null)
-                Padding(
-                  padding: EdgeInsets.only(left: compact ? 0 : 140),
-                  child: Text(
-                    widget.overriddenNote!,
-                    style: captionOf(p, color: p.warning),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
+      child: scopeCompact != null
+          ? buildColumn(scopeCompact)
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                // UX-FX-04/30：compact 断点随文字缩放提前触发两行布局。
+                final scaler = MediaQuery.textScalerOf(context).scale(1);
+                final compact =
+                    constraints.maxWidth < 380 * scaler.clamp(1, 1.6);
+                return buildColumn(compact);
+              },
+            ),
     );
   }
 }
