@@ -732,25 +732,10 @@ if ($DdcCount -eq 0 -or $LiveprogCount -eq 0 -or $ConvCount -eq 0) {
     Write-Host "  -> WARNING: $msg" -ForegroundColor DarkYellow
 }
 
-# 绿色目录自包含化：把 driver/ 驱动资产与根 ASIO 本体补进分发
-# 目录，使其与便携 zip / 安装载荷同布局——直接打开目录里的应用
-# 即可测全部驱动面板，不必再解压便携包（pack.py 的 staging
-# 模式与打包共用同一组装函数）。资产缺失（如 -SkipDrivers 未
-# 构建驱动）或驱动陈旧时仅警告不中断：目录仍可测非驱动功能。
-$PackPy = Join-Path $ProjectRoot "installer\windows\pack.py"
-if (Get-Command python -ErrorAction SilentlyContinue) {
-    Write-Host "  补齐 dist 目录驱动资产 (pack.py --mode staging)..."
-    # --no-progress-ui：本脚本是非交互全自动流水线，进度小窗会等待交互而
-    # 永久阻塞（2026-12-12 实测：--build-staging 卡在此步 2 分钟无输出）。
-    python $PackPy --mode staging --staging $DistPortable --no-progress-ui
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "  -> 警告: driver 资产补齐未完成，dist 目录可能缺 driver/（详见上方 pack 输出）" -ForegroundColor DarkYellow
-    }
-}
-else {
-    Write-Host "  -> 警告: 未找到 python，跳过 driver 资产补齐（dist 目录缺 driver/）" -ForegroundColor DarkYellow
-}
-
+# RV27-C-03 顺序：先落 projectM 桥对、再 pack staging 补 driver/。
+# pack 入口对 staging 模式同样先 check_staging 要求桥对在位
+# （PM-NORM-1 缺桥拒包门不豁免）；旧顺序干净机 runner 副本无桥对
+# 时 staging 补齐只警告、driver/ 不落位，dist 不自包含。
 # projectM 桥（发行必需件，PM-NORM-1）：编排归 installer/packkit——
 # packkit/windows/projectm.py 自 vendor 源码构建 libprojectM SDK
 # 并构建桥、把桥对落进 staging。失败即 throw 中止构建，不再有
@@ -769,6 +754,25 @@ if ($LASTEXITCODE -ne 0) {
     throw "projectM 构建失败（发行必需件）——查上方 [projectm] 输出，中止构建"
 }
 Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4.dll)" -ForegroundColor Green
+
+# 绿色目录自包含化：把 driver/ 驱动资产（ASIO 本体只进 driver/，根目录不放驱动）补进分发
+# 目录，使其与便携 zip / 安装载荷同布局——直接打开目录里的应用
+# 即可测全部驱动面板，不必再解压便携包（pack.py 的 staging
+# 模式与打包共用同一组装函数）。资产缺失（如 -SkipDrivers 未
+# 构建驱动）或驱动陈旧时仅警告不中断：目录仍可测非驱动功能。
+$PackPy = Join-Path $ProjectRoot "installer\windows\pack.py"
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    Write-Host "  补齐 dist 目录驱动资产 (pack.py --mode staging)..."
+    # --no-progress-ui：本脚本是非交互全自动流水线，进度小窗会等待交互而
+    # 永久阻塞（2026-12-12 实测：--build-staging 卡在此步 2 分钟无输出）。
+    python $PackPy --mode staging --staging $DistPortable --no-progress-ui
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  -> 警告: driver 资产补齐未完成，dist 目录可能缺 driver/（详见上方 pack 输出）" -ForegroundColor DarkYellow
+    }
+}
+else {
+    Write-Host "  -> 警告: 未找到 python，跳过 driver 资产补齐（dist 目录缺 driver/）" -ForegroundColor DarkYellow
+}
 
 # 产物的规范化（2026-11-05）：写 build-info.txt（版本 / 提交 / 分支 /
 # 工作区状态 / 受管产物 SHA256），使绿色包可追溯。清单自全库审查 R15 起

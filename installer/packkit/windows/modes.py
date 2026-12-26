@@ -125,7 +125,7 @@ def mode_staging(args, ver: dict[str, str], out: Path) -> Path:
     complete_payload_tree(args.staging, args, sign_warn_only=True)
     apply_defaults(args.staging, args.what_if)
     refresh_dist_manifest(args.staging)
-    log(f"staging: {args.staging} 已补齐（根 ASIO + driver/），"
+    log(f"staging: {args.staging} 已补齐（driver/ 含 ASIO 本体），"
         "可直接打开文件夹运行测试")
     return args.staging
 

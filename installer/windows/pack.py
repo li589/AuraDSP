@@ -23,7 +23,8 @@
            引导壳 PE + ZIP-W（向导运行时）+ ZIP-P（产品载荷）
            + 80B 尾块（magic/偏移/SHA256@载荷），--verify 可自检
   staging  就地补齐 staging 文件夹（dist/AuraDSP-Windows-x64）：
-           根 ASIO + driver/ 与便携/安装载荷同布局，使 dist 的文件夹
+           driver/（含 ASIO 本体，根目录不放驱动）与便携/安装载荷
+           同布局，使 dist 的文件夹
            产出本身即可直接打开运行测试；portable/setup 完成后亦自动
            对 staging 本体执行同一补齐。
 

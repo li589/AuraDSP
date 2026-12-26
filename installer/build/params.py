@@ -219,6 +219,14 @@ def create_build_parser(include_platform: bool = True,
     windows_group.add_argument("--force", action="store_true",
                                help="强制结束占用进程（PS1 -Force；"
                                     "默认不开启）")
+    # RV27-C-05：-NoForce 的新 CLI 对应物。与 --force 同 dest、
+    # 后出现者胜；default=SUPPRESS 防 store_false 的 True 默认
+    # 覆盖 --force 的 False 默认。
+    windows_group.add_argument("--no-force", dest="force",
+                               action="store_false",
+                               default=argparse.SUPPRESS,
+                               help="显式不强制结束占用进程"
+                                    "（PS1 -NoForce）")
     windows_group.add_argument("--package", action="store_true",
                                help="[遗留兼容] 构建后执行 Windows 便携 zip 校验/压缩"
                                     "（PS1 -Package）；完整打包请用 "
@@ -252,6 +260,12 @@ _OLD_SWITCH_FLAGS = {
     "-skiphostx86": "--skip-host-x86",
     "-skiptesttargets": "--skip-test-targets",
     "-force": "--force",
+    # RV27-C-05：显式关开关同样进转换表，:$true/1 -> --no-force、
+    # :$false/0 与既有开关同规不输出（ps1 中 -NoForce:$false 亦
+    # 只是不显式关闭，不等于开启 -Force）。
+    "-noforce": "--no-force",
+    "--noforce": "--no-force",
+    "--no-force": "--no-force",
 }
 
 
@@ -259,7 +273,7 @@ def convert_old_build_args(args: List[str]) -> List[str]:
     """把旧 PowerShell 风格构建参数转换为统一 CLI 参数。
 
     支持 `-BuildType Release`、`-BuildType:Release`、`-BuildType=Release`
-    以及开关 `-Package` / `-BuildAddons` / `-Skip*` / `-Force`
+    以及开关 `-Package` / `-BuildAddons` / `-Skip*` / `-Force` / `-NoForce`
     （大小写不敏感，开关也接受 `:$true/$false`）。
     """
     converted: List[str] = []

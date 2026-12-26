@@ -703,8 +703,11 @@ def test_installer_dir_stamp() -> None:
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
         (d / "bootstrapper.exe").write_bytes(b"MZshell")
-        (d / "wizard").mkdir()
+        (d / "wizard" / "data" / "flutter_assets").mkdir(parents=True)
         (d / "wizard" / "auradsp_setup.exe").write_bytes(b"MZwizard")
+        (d / "wizard" / "flutter_windows.dll").write_bytes(b"MZflutter")
+        (d / "wizard" / "data" / "app.so").write_bytes(b"app-so-v1")
+        (d / "wizard" / "data" / "flutter_assets" / "x.txt").write_bytes(b"x")
         args = types.SimpleNamespace(
             build_installer=False, installer_build_dir=str(d),
             signature_mode="test", sign=False, cert_thumbprint="",
@@ -740,6 +743,54 @@ def test_installer_dir_stamp() -> None:
                 check("INS-26 向导哈希变化拒绝", False)
             except SystemExit:
                 check("INS-26 向导哈希变化拒绝", True)
+            (d / "wizard" / "auradsp_setup.exe").write_bytes(b"MZwizard")
+            # RV27-C-02：印章覆盖 wizard 全树——Dart 改动主要落
+            # data/app.so、exe 常不变，只改 app.so 也必须拒绝复用。
+            (d / "wizard" / "data" / "app.so").write_bytes(b"app-so-v2")
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("RV27-C-02 app.so 变化拒绝复用", False)
+            except SystemExit:
+                check("RV27-C-02 app.so 变化拒绝复用", True)
+            (d / "wizard" / "data" / "app.so").write_bytes(b"app-so-v1")
+            # 全树清单：新增/删除文件同样拒绝（陈旧插件/资产混入）。
+            (d / "wizard" / "stale_plugin.dll").write_bytes(b"MZstale")
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("RV27-C-02 wizard 新增文件拒绝复用", False)
+            except SystemExit:
+                check("RV27-C-02 wizard 新增文件拒绝复用", True)
+            (d / "wizard" / "stale_plugin.dll").unlink()
+            (d / "wizard" / "flutter_windows.dll").unlink()
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("RV27-C-02 wizard 缺文件拒绝复用", False)
+            except SystemExit:
+                check("RV27-C-02 wizard 缺文件拒绝复用", True)
+            (d / "wizard" / "flutter_windows.dll").write_bytes(b"MZflutter")
+            # 旧格式印章（无 stampVersion/wizardFiles）即使两件哈希
+            # 相符也 fail-closed，要求 --build-installer 重建。
+            stamp_path = d / installer_build.STAMP_NAME
+            recorded = json.loads(stamp_path.read_text(encoding="utf-8"))
+            check("RV27-C-02 新印章带版本与全树清单",
+                  recorded.get("stampVersion") == 2
+                  and recorded.get("wizardFiles", {}).get("data/app.so")
+                  and recorded.get("wizardFiles", {}).get(
+                      "flutter_windows.dll")
+                  and recorded.get("wizardFiles", {}).get(
+                      "data/flutter_assets/x.txt"),
+                  str(sorted(recorded)))
+            for key in ("stampVersion", "wizardFiles"):
+                recorded.pop(key, None)
+            stamp_path.write_text(json.dumps(recorded), encoding="utf-8")
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("RV27-C-02 旧格式印章拒绝复用", False)
+            except SystemExit:
+                check("RV27-C-02 旧格式印章拒绝复用", True)
+            installer_build.write_installer_stamp(args, d)
+            check("RV27-C-02 重落新印章后可复用",
+                  installer_build.resolve_installer_dir(args) == d)
 
 
 def test_install_vaio_contract() -> None:

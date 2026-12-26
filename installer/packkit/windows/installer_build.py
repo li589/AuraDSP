@@ -119,6 +119,11 @@ def build_installer_artifacts(args) -> Path:
 
 
 STAMP_NAME = "installer-stamp.json"
+# RV27-C-02：印章 v2 覆盖 wizard 全树。v1 只记 bootstrapper 与
+# wizard exe 两件哈希，data/app.so（Dart 改动主要落点）/
+# flutter_windows.dll/插件资产陈旧时复用比对全过——r56「改了
+# 向导装的还是旧向导」同型残口。旧格式印章一律拒绝复用。
+STAMP_VERSION = 2
 
 
 def _sha256_file(path: Path) -> str:
@@ -129,15 +134,24 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _wizard_tree_hashes(dist: Path) -> dict[str, str]:
+    """wizard 全树相对路径（posix）→ SHA256，与 ZIP-W 清单同口径。"""
+    wizard = dist / "wizard"
+    return {f.relative_to(wizard).as_posix(): _sha256_file(f)
+            for f in sorted(wizard.rglob("*")) if f.is_file()}
+
+
 def _stamp_payload(args, dist: Path) -> dict:
     mode = resolve_signature_mode(args)
     return {
+        "stampVersion": STAMP_VERSION,
         "buildType": _installer_config(args),
         "signatureMode": mode,
         "setupSignatureCheck": resolve_setup_signature_check(args, mode),
         "publisherThumbprint": resolve_signer_thumbprint(args),
         "bootstrapperSha256": _sha256_file(dist / "bootstrapper.exe"),
         "wizardSha256": _sha256_file(dist / "wizard" / "auradsp_setup.exe"),
+        "wizardFiles": _wizard_tree_hashes(dist),
     }
 
 
@@ -170,6 +184,13 @@ def resolve_installer_dir(args) -> Path:
         recorded = json.loads(stamp.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise die(f"installer 印章不可读: {stamp}（{e}）；--build-installer 重建")
+    # RV27-C-02 fail-closed：旧格式印章（v1，无 wizard 全树清单）
+    # 即使两件哈希相符也不复用——数据面无从核对，必须重建落新章。
+    if not isinstance(recorded, dict) \
+            or recorded.get("stampVersion") != STAMP_VERSION \
+            or not isinstance(recorded.get("wizardFiles"), dict):
+        raise die(f"installer 印章为旧格式（需 stampVersion={STAMP_VERSION} "
+                  f"+ wizard 全树清单）: {stamp}；--build-installer 重建")
     expected = _stamp_payload(args, p)
     mismatched = [k for k, v in expected.items() if recorded.get(k) != v]
     if mismatched:
@@ -196,8 +217,9 @@ def build_staging(args) -> None:
     argv = staging_build_argv(args.build_type, args.skip_drivers,
                               force=bool(getattr(args, "force", False)))
     log(f"构建 staging: build_windows.ps1 {' '.join(argv)}")
-    # 经 run_ps_file：pwsh 优先。build_windows.ps1 无 BOM 含中文，5.1 按
-    # ANSI 解码会解析期报错；且 5.1 会继承 pwsh 7 的 PSModulePath 而加载错模块。
+    # 经 run_ps_file：pwsh 优先。build_windows.ps1 带 UTF-8 BOM 含中文，
+    # 5.1 可正确解码；但 5.1 会继承 pwsh 7 的 PSModulePath 而加载错模块，
+    # 故仍优先 pwsh。
     # stream=True：全量构建可达数分钟，实时输出到终端（构建脚本自身也写
     # build/reports/*.log），不把输出压到退出才吐（AGENT.md 构建输出口径）。
     r = invoke_build_script(

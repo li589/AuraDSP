@@ -16,7 +16,8 @@ param(
     [switch]$SkipFlutter = $false,
     [switch]$SkipHostX86 = $false,
     [switch]$SkipTestTargets = $false,
-    [switch]$Force
+    [switch]$Force,
+    [switch]$NoForce
 )
 
 $ErrorActionPreference = "Stop"

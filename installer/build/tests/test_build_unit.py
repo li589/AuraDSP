@@ -115,6 +115,46 @@ class TestParams(unittest.TestCase):
             convert_old_build_args(["--platform", "windows", "--targets", "engine"]),
             ["--platform", "windows", "--targets", "engine"])
 
+    def test_noforce_old_args_and_parser(self):
+        # RV27-C-05：-NoForce 是显式关开关，旧参转换与新 CLI 都要认；
+        # :$false 与既有开关同规（显式关闭该开关本身，不输出）。
+        self.assertEqual(convert_old_build_args(["-NoForce"]), ["--no-force"])
+        self.assertEqual(convert_old_build_args(["-noforce:$true"]),
+                         ["--no-force"])
+        self.assertEqual(convert_old_build_args(["-NoForce:$false"]), [])
+        self.assertEqual(convert_old_build_args(["-NoForce=1"]),
+                         ["--no-force"])
+        parser = create_build_parser(include_platform=False)
+        self.assertFalse(parser.parse_args([]).force)
+        self.assertFalse(parser.parse_args(["--no-force"]).force)
+        self.assertTrue(parser.parse_args(["--force"]).force)
+        # 后出现者胜（与 ps1 显式传参口径一致地可覆盖）。
+        self.assertFalse(
+            parser.parse_args(["--force", "--no-force"]).force)
+        self.assertTrue(
+            parser.parse_args(["--no-force", "--force"]).force)
+        args = parser.parse_args(convert_old_build_args(["-NoForce"]))
+        args.platform = Platform.WINDOWS.value
+        self.assertFalse(BuildParams.from_args(args).force)
+
+    def test_windows_script_contracts(self):
+        # RV27-C-03/C-05/C-11：ps1 静态契约（VM 无 MSVC/PS，待开发机复核）。
+        main_ps1 = ROOT / "installer/build/windows/build_windows.ps1"
+        thin_ps1 = ROOT / "tools/build/windows/build_windows.ps1"
+        toolchain_ps1 = ROOT / "tools/build/toolchain.ps1"
+        main_bytes = main_ps1.read_bytes()
+        self.assertTrue(main_bytes.startswith(b"\xef\xbb\xbf"),
+                        "主 build_windows.ps1 须带 UTF-8 BOM")
+        self.assertTrue(toolchain_ps1.read_bytes().startswith(
+            b"\xef\xbb\xbf"), "toolchain.ps1 含中文须带 UTF-8 BOM")
+        thin = thin_ps1.read_text(encoding="utf-8-sig")
+        self.assertIn("[switch]$NoForce", thin)
+        main = main_bytes.decode("utf-8-sig")
+        # Step 5 先落 projectM 桥对、再 pack staging 补 driver/：
+        # staging 模式的缺桥拒包门不豁免，干净机 dist 才能自包含。
+        self.assertLess(main.index('projectm.py" $DistPortable'),
+                        main.index("python $PackPy --mode staging"))
+
     def test_old_args_flow_into_parser(self):
         parser = create_build_parser(include_platform=False)
         converted = convert_old_build_args(
