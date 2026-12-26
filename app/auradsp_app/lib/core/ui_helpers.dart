@@ -67,13 +67,6 @@ extension AuraBreakpointX on BuildContext {
     AuraBreakpoint.desktop => AuraSpace.pageX,
   };
 
-  /// 卡片内边距：mobile 16 / tablet 18 / desktop 20（= AuraSpace.cardPad）
-  double get responsiveCardPad => switch (auraBreakpoint) {
-    AuraBreakpoint.mobile => AuraSpace.lg,
-    AuraBreakpoint.tablet => 18.0,
-    AuraBreakpoint.desktop => AuraSpace.cardPad,
-  };
-
   /// 内容区最大宽度：mobile 480 / tablet 720 / desktop 1080
   double get responsiveMaxW => switch (auraBreakpoint) {
     AuraBreakpoint.mobile => 480.0,
