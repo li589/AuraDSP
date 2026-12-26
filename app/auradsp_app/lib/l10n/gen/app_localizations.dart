@@ -8713,6 +8713,18 @@ abstract class AppLocalizations {
   /// **'VAIO 桥启动失败：{note}'**
   String noticeVaioBridgeStartFailed(String note);
 
+  /// No description provided for @noticeParamBridgePartial.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数 {id} 已在本地引擎生效，但桥引擎未接受，桥内仍是旧值'**
+  String noticeParamBridgePartial(String id);
+
+  /// No description provided for @noticeParamLocalPartial.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数 {id} 已在桥引擎生效，但本地引擎未接受，退出桥模式后将重试应用'**
+  String noticeParamLocalPartial(String id);
+
   /// No description provided for @noticeCaptureInterrupted.
   ///
   /// In zh, this message translates to:

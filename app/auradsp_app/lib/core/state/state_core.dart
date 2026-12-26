@@ -285,7 +285,7 @@ extension StateCore on AppModel {
     if (!kApoFileEffectEnables.contains(id)) return false;
     postNotice(
       l10n.noticeFileEffectUnavailableApo,
-      level: NoticeLevel.warning,
+      level: NoticeLevel.warning
     );
     return true;
   }
@@ -1090,6 +1090,14 @@ extension StateCore on AppModel {
     _connectRetry.reset();
   }
 
+  /// RV27-A-05：ready 到达只停连接计时并记时刻，不清零退避计数——
+  /// ready 后稳定窗口内崩溃仍属同一失败链，计数继续累积直至耗尽
+  /// 转 fatal；稳定满窗口后的崩溃由 noteExitAfterReady 清零重计。
+  void _onConnectReady() {
+    _cancelConnectTimers();
+    _connectRetry.noteReady(DateTime.now());
+  }
+
   void _armConnectWatchdog(int token) {
     _connectTimer?.cancel();
     _connectTimer = Timer(EngineConnectRetry.timeout, () {
@@ -1175,6 +1183,8 @@ extension StateCore on AppModel {
     if (conn == EngineConn.ready) {
       _cleanupIsolateHandles();
       setConn(EngineConn.connecting);
+      // RV27-A-05：稳定窗口内崩溃保留退避计数，防 ready 清零绕过上限。
+      _connectRetry.noteExitAfterReady(DateTime.now());
       _handleConnectFailure(token, 'isolate exited after ready');
       return;
     }
@@ -1407,7 +1417,7 @@ extension StateCore on AppModel {
     if (kind != 'stop' && asioInChain) {
       postNotice(
         l10n.noticeAsioTestSignalInvalid,
-        level: NoticeLevel.warning,
+        level: NoticeLevel.warning
       );
       return;
     }
@@ -1502,7 +1512,7 @@ extension StateCore on AppModel {
       sourceKind = '';
       playing = false;
       _notifyUi();
-      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning);
+      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning,);
     }
   }
 
@@ -1513,7 +1523,7 @@ extension StateCore on AppModel {
       sourceKind = '';
       playing = false;
       _notifyUi();
-      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning);
+      postNotice(l10n.noticeAndroidPreviewFailed(err), level: NoticeLevel.warning,);
       return;
     }
     _startAndroidTestPoll();

@@ -2738,6 +2738,22 @@
       }
     }
   },
+  "noticeParamBridgePartial": "参数 {id} 已在本地引擎生效，但桥引擎未接受，桥内仍是旧值",
+  "@noticeParamBridgePartial": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeParamLocalPartial": "参数 {id} 已在桥引擎生效，但本地引擎未接受，退出桥模式后将重试应用",
+  "@noticeParamLocalPartial": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
   "noticeCaptureInterrupted": "音频捕获中断（设备断开或被占用），捕获链已停止",
   "noticeCaptureRateMismatch": "输出设备拒绝以当前引擎采样率运行，捕获链未启动",
   "noticeOutputOpenFailed": "输出设备打开失败，捕获链未启动",

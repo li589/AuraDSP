@@ -1963,6 +1963,8 @@
   "noticeAsioBridgeStartFailed": "ASIOブリッジの開始に失敗しました：{note}",
   "noticeVaioBridgeStopped": "VAIOブリッジが停止しました：{note}",
   "noticeVaioBridgeStartFailed": "VAIOブリッジの開始に失敗しました：{note}",
+  "noticeParamBridgePartial": "パラメータ {id} はローカルエンジンに適用されましたが、ブリッジエンジンに拒否され、ブリッジ側は旧値のままです",
+  "noticeParamLocalPartial": "パラメータ {id} はブリッジエンジンに適用されましたが、ローカルエンジンに拒否されました。ブリッジモード終了時に再適用します",
   "noticeCaptureInterrupted": "音声キャプチャが中断されました（デバイス切断または使用中）。キャプチャチェーンを停止しました",
   "noticeCaptureRateMismatch": "出力デバイスが現在のエンジンサンプリングレートを拒否しました。キャプチャチェーンは開始していません",
   "noticeOutputOpenFailed": "出力デバイスを開けませんでした。キャプチャチェーンは開始していません",
