@@ -54,6 +54,10 @@ jobs:
       # 在 Linux 红了无人发现）。纯标准库，秒级。
       - name: Tools unit tests
         run: python3 tools/run.py test tools
+      - name: Build system unit tests
+        run: python3 installer/build/tests/test_build_unit.py
+      - name: Pack entry unit tests
+        run: python3 installer/tests/test_pack_entry_unit.py
       - name: Platform isolation gate
         run: python3 test/smoke/smoke_platform_isolation.py
       - name: Dart platform quarantine gate

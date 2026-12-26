@@ -24,7 +24,10 @@ import os
 import sys
 import tarfile
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 _INSTALLER = Path(__file__).resolve().parents[1]
 if str(_INSTALLER) not in sys.path:
@@ -790,6 +793,22 @@ def test_linux_pack_cli_config() -> None:
     check("--config 归一 Debug", args.build and args.config == "Debug")
     args = lcli.parse_args([])
     check("默认 config Release", args.config == "Release")
+    with tempfile.TemporaryDirectory() as td:
+        with mock.patch.object(lcli, "resolve_version",
+                               return_value={"AURADSP_VERSION": "0.1.0",
+                                             "AURADSP_TAG": "v0.1.0"}), \
+                mock.patch.object(lcli.modes, "parse_only", return_value=[]), \
+                mock.patch.object(lcli.build_mod, "build_linux_config") as blc, \
+                mock.patch.object(lcli.bundle_mod, "staged_bundle",
+                                  return_value=nullcontext(Path(td))), \
+                mock.patch.object(lcli, "refresh_dist_manifest"), \
+                mock.patch.object(lcli.modes, "run",
+                                  return_value=SimpleNamespace(artifacts={})), \
+                mock.patch.object(lcli, "_check_reserved"):
+            rc = lcli.main(["--build", "--config", "Debug"])
+    check("--config 透传到 build_linux_config",
+          rc == 0 and blc.call_args.args == ("Debug",),
+          str(blc.call_args))
 
 
 def main() -> int:

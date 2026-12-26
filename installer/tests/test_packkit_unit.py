@@ -19,6 +19,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _INSTALLER = Path(__file__).resolve().parents[1]
@@ -1008,6 +1009,27 @@ def test_windows_pack_cli_contract() -> None:
         check("--clean 已删除", False)
     except SystemExit:
         check("--clean 已删除", True)
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "out"
+        with mock.patch.object(
+                wcli, "resolve_version",
+                return_value={"AURADSP_VERSION": "0.1.0",
+                              "AURADSP_TAG": "v0.1.0"}), \
+                mock.patch.object(wcli, "build_staging") as bs, \
+                mock.patch.object(wcli, "check_staging"), \
+                mock.patch.object(wcli, "_run_driver_gates"), \
+                mock.patch.object(
+                    wcli, "MODE_FUNCS",
+                    {"staging": lambda args, ver, out: out / "x.bin"}), \
+                mock.patch.object(wcli, "sign_file"), \
+                mock.patch.object(wcli, "ui_cancelled", return_value=False), \
+                mock.patch.object(wcli, "ui_step"), \
+                mock.patch.object(wcli, "log"):
+            rc = wcli._main_impl(["--build", "--config", "Debug",
+                                  "--mode", "staging", "--out", str(out)])
+        check("--config 透传到 build_staging",
+              rc == 0 and bs.call_args.args[0].build_type == "Debug",
+              str(bs.call_args))
 
 
 def test_paths_exist() -> None:

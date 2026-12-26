@@ -18,6 +18,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _INSTALLER = Path(__file__).resolve().parents[1]
@@ -513,6 +514,117 @@ def test_cli() -> None:
     check("--config 归一 Debug", args.build and args.config == "Debug")
 
 
+def test_cli_config_forwarding() -> None:
+    print("== CLI --config 透传 ==")
+    ver = {"AURADSP_VERSION": "0.1.0", "AURADSP_TAG": "v0.1.0",
+           "AURADSP_BUILD": "1"}
+    prop = {"version": "0.1.0", "versionCode": "1000"}
+    names = SimpleNamespace(build=lambda mode: f"{mode}.bin")
+    with mock.patch.object(cli.artifacts, "resolve_all",
+                           return_value=(ver, prop, names)), \
+            mock.patch.object(cli, "_preflight",
+                              return_value=[cli.Gate("平台", "OK", "x")]), \
+            mock.patch.object(cli, "print_gates"), \
+            mock.patch.object(cli.signing, "child_signing_env",
+                              return_value={}), \
+            mock.patch.object(cli.build_mod, "build_all") as ba, \
+            mock.patch.object(cli.artifacts, "artifact_sources",
+                              return_value={}), \
+            mock.patch.object(cli.artifacts, "validate_sources",
+                              return_value=[]), \
+            mock.patch.object(cli.artifacts, "copy_artifacts",
+                              return_value={}), \
+            mock.patch.object(cli, "_signature_report", return_value={}), \
+            mock.patch.object(cli.artifacts, "write_sha256sums"), \
+            mock.patch.object(cli.artifacts, "write_manifest"):
+        rc = cli.main(["--build", "--config", "Debug", "--ksu", "skip"])
+    check("--config 透传到 build_all",
+          rc == 0 and ba.call_args.kwargs == {"ksu": "skip", "env": {},
+                                              "config": "Debug"},
+          str(ba.call_args))
+
+
+def test_preflight() -> None:
+    print("== 预检门禁 ==")
+    ver = {"AURADSP_TAG": "v0.1.0", "AURADSP_BUILD": "1000"}
+    prop = {"version": "0.1.0", "versionCode": "1000"}
+
+    def gates_for(*, build: bool, ksu: str, hal_exists: bool,
+                  missing: list[str] | None = None,
+                  what_if: bool = False):
+        args = SimpleNamespace(build=build, ksu=ksu, what_if=what_if)
+        with tempfile.TemporaryDirectory() as td:
+            hal = Path(td) / "libauradsp_effect.so"
+            if hal_exists:
+                hal.write_bytes(b"so")
+            with mock.patch.object(cli.paths, "ANDROID_HAL_EFFECT_SO", hal), \
+                    mock.patch.object(cli.build_mod, "flutter_exe",
+                                      return_value="/x/flutter"), \
+                    mock.patch.object(cli.signing, "find_android_sdk",
+                                      return_value=None), \
+                    mock.patch.object(cli.signing, "find_apksigner",
+                                      return_value=None), \
+                    mock.patch.object(cli.signing, "find_jarsigner",
+                                      return_value=None), \
+                    mock.patch.object(cli.signing, "signing_env_status",
+                                      return_value=(False, ["A"])), \
+                    mock.patch.object(cli.signing, "signing_env_detail",
+                                      return_value="缺 A"), \
+                    mock.patch.object(cli.signing, "child_signing_env",
+                                      return_value={}), \
+                    mock.patch.object(cli.build_mod, "hal_prerequisites",
+                                      return_value=(missing or [], {})) as hp:
+                gates = cli._preflight(args, ver, prop, {})
+        ksu_gate = [g for g in gates if g.name == "KSU 模块"][0]
+        return ksu_gate, hp
+
+    gate, hp = gates_for(build=True, ksu="require", hal_exists=False,
+                         missing=[])
+    check("--build --ksu require 缺 HAL 但前置齐备 → OK",
+          gate.status == "OK" and "构建阶段生成" in gate.detail, gate.detail)
+    check("前置齐备时检查了 hal_prerequisites", hp.called)
+    gate, _ = gates_for(build=True, ksu="require", hal_exists=False,
+                        missing=["NDK", "Ninja"])
+    check("--build --ksu require 缺前置 → FAIL",
+          gate.status == "FAIL" and "NDK" in gate.detail
+          and "Ninja" in gate.detail, gate.detail)
+    gate, _ = gates_for(build=True, ksu="auto", hal_exists=False,
+                        missing=["Ninja"])
+    check("--build --ksu auto 缺 Ninja → WARN 且提示跳过",
+          gate.status == "WARN" and "Ninja" in gate.detail
+          and "auto 将跳过" in gate.detail, gate.detail)
+    gate, _ = gates_for(build=True, ksu="auto", hal_exists=False, missing=[])
+    check("--build --ksu auto 前置齐备 → WARN 将生成",
+          gate.status == "WARN" and "构建阶段将生成" in gate.detail,
+          gate.detail)
+    gate, hp = gates_for(build=True, ksu="skip", hal_exists=False)
+    check("--ksu skip 不检查 HAL 前置",
+          gate.status == "OK" and not hp.called, gate.detail)
+    gate, hp = gates_for(build=False, ksu="require", hal_exists=False)
+    check("无 --build --ksu require 缺 HAL → FAIL",
+          gate.status == "FAIL" and not hp.called, gate.detail)
+    gate, _ = gates_for(build=False, ksu="auto", hal_exists=False)
+    check("无 --build --ksu auto 缺 HAL → WARN",
+          gate.status == "WARN" and "auto 模式将跳过" in gate.detail,
+          gate.detail)
+    gate, _ = gates_for(build=False, ksu="require", hal_exists=True)
+    check("HAL 在位 → OK", gate.status == "OK" and "在位" in gate.detail,
+          gate.detail)
+    gate, _ = gates_for(build=True, ksu="require", hal_exists=True,
+                        missing=["NDK"])
+    check("--build --ksu require HAL 在位但缺前置 → FAIL",
+          gate.status == "FAIL" and "NDK" in gate.detail, gate.detail)
+    gate, _ = gates_for(build=True, ksu="auto", hal_exists=True,
+                        missing=["NDK"])
+    check("--build --ksu auto HAL 在位但缺前置 → WARN 沿用现有 .so",
+          gate.status == "WARN" and "沿用现有 .so" in gate.detail,
+          gate.detail)
+    gate, _ = gates_for(build=True, ksu="require", hal_exists=True, missing=[])
+    check("--build --ksu require HAL 在位且前置齐备 → OK 将重建",
+          gate.status == "OK" and "构建阶段将重建" in gate.detail,
+          gate.detail)
+
+
 def test_release_plan() -> None:
     print("== AndroidPlan 策略 ==")
     plan = release_plan.AndroidPlan()
@@ -569,6 +681,8 @@ def main() -> int:
     test_signing_verify()
     test_signing_env()
     test_cli()
+    test_cli_config_forwarding()
+    test_preflight()
     test_release_plan()
     if FAILURES:
         print(f"\ntest_android_pack_unit: {len(FAILURES)} FAIL")

@@ -7,11 +7,17 @@
   1. `flutter build apk --release --split-per-abi`
   2. `flutter build apk --release`（universal）
   3. `flutter build appbundle --release`
-  4. `core/android/ksu_module/build_module.py`（有 HAL 效果库时）
+  4. HAL 效果库 `core/android/hal/effect`（NDK toolchain + SDK CMake + Ninja；
+     `aidl-gen/` 缺失时先用 SDK build-tools 的 `aidl` 自动生成）
+  5. `core/android/ksu_module/build_module.py`（有 HAL 效果库时）
 
 三条 Flutter 命令都带 `--no-tree-shake-icons`（动态 IconData 会被摇树
 裁成空白）与 `--target-platform android-arm,android-arm64`（发行只覆盖
 两个 ABI；x86_64 仅用于模拟器，不进入 split 包）。
+
+HAL 前置缺失（NDK / NDK toolchain / CMake / Ninja / aidl / HAL CMakeLists）
+抛 `HalUnavailable`：`ksu=auto` 告警跳过 HAL，`require` 或显式 `--targets hal`
+失败；配置/编译失败始终按普通构建错误抛出。
 
 KSU 模块是可选件：`ksu=auto` 时 HAL `.so` 缺失只告警跳过；`require`
 时缺失即失败；`skip` 时完全不碰。
@@ -34,6 +40,8 @@ from installer.build.common import (  # noqa: E402
     BuildError,
     build_environment,
     die,
+    host_platform,
+    host_supports,
     load_toolchain_module,
     log,
     resolve_tool,
@@ -61,7 +69,7 @@ FLUTTER_TARGETS = "android-arm,android-arm64"
 
 
 class HalUnavailable(BuildError):
-    """HAL 构建前置缺失（NDK / SDK CMake / aidl-gen）。
+    """HAL 构建前置缺失（NDK / NDK toolchain / CMake / Ninja / aidl / 源码）。
 
     与编译失败区分：`--ksu auto` 只对前置缺失告警跳过；真正的
     编译/配置失败仍向上抛出，避免把坏 HAL 静默当成「没有 HAL」。
@@ -193,17 +201,178 @@ def find_android_ninja(sdk: Path | None = None,
     return shutil.which("ninja") or shutil.which("ninja.exe")
 
 
+def find_android_aidl(sdk: Path | None = None,
+                      env: dict[str, str] | None = None) -> str | None:
+    """定位 aidl：SDK build-tools/<ver>/aidl → toolchain/PATH。"""
+    if sdk is not None:
+        bt_root = Path(sdk) / "build-tools"
+        if bt_root.is_dir():
+            dirs = [p for p in bt_root.iterdir() if p.is_dir()]
+            for d in sorted(dirs, key=lambda p: _version_key(p.name),
+                            reverse=True):
+                for name in ("aidl.exe", "aidl"):
+                    cand = d / name
+                    if cand.is_file():
+                        return str(cand)
+    return (resolve_tool("aidl") or shutil.which("aidl")
+            or shutil.which("aidl.exe"))
+
+
+# aidl-gen 生成分组：与 platform-src 的包→版本映射一致（core/android/README.md §2）。
+AIDL_GEN_GROUPS: tuple[tuple[int, tuple[str, ...]], ...] = (
+    (4, (
+        "platform_system_hardware_interfaces/media/aidl/android/media/audio/common",
+        "platform_system_hardware_interfaces/media/aidl/android/media/audio/eraser",
+        "platform_system_hardware_interfaces/media/aidl/android/media/soundtrigger",
+    )),
+    (3, (
+        "android_hardware_interfaces/audio/aidl/android/hardware/audio/effect",
+    )),
+    (4, (
+        "android_hardware_interfaces/audio/aidl/android/hardware/audio/common",
+    )),
+    (1, (
+        "android_hardware_interfaces/common/fmq/aidl/android/hardware/common/fmq",
+    )),
+    (2, (
+        "android_hardware_interfaces/common/aidl/android/hardware/common",
+    )),
+)
+AIDL_INCLUDE_DIRS: tuple[str, ...] = (
+    "android_hardware_interfaces/audio/aidl",
+    "android_hardware_interfaces/common/aidl",
+    "android_hardware_interfaces/common/fmq/aidl",
+    "platform_system_hardware_interfaces/media/aidl",
+)
+AIDL_CHUNK_SIZE = 25
+
+
 def _run(cmd: list[str], cwd: Path, what: str,
          env: dict[str, str] | None = None, *,
-         log_fn=None, die_fn=None, runner=None) -> None:
+         log_fn=None, die_fn=None, runner=None,
+         log_cmd: bool = True) -> None:
     logger = log_fn or log
     fail = die_fn or die
-    logger(f"{what}: {' '.join(cmd)}")
+    logger(f"{what}: {' '.join(cmd)}" if log_cmd else what)
     run_kwargs = {"env": env} if env is not None else {}
     run = runner or subprocess.run
     r = run(cmd, cwd=str(cwd), **run_kwargs)
     if r.returncode != 0:
         raise fail(f"{what} 失败（rc={r.returncode}）")
+
+
+def _aidl_gen_ready(root_p: Path) -> bool:
+    gen_src = root_p / "core" / "android" / "aidl-gen" / "gen-src"
+    return gen_src.is_dir() and any(gen_src.rglob("*.cpp"))
+
+
+def generate_aidl_gen(*, root: Path | None = None,
+                      aidl_exe: str | None = None,
+                      env: dict[str, str] | None = None,
+                      log_fn=None, die_fn=None, runner=None) -> Path:
+    """从 platform-src 的 .aidl 源生成 core/android/aidl-gen（include + gen-src）。
+
+    生成物不入库（.gitignore 排除）；构建层在 aidl-gen/gen-src 缺失时自动调用。
+    先写临时目录，全部成功后再替换，避免半成品被后续构建误判为已生成。
+    """
+    logger = log_fn or log
+    fail = die_fn or die
+    root_p = Path(root) if root is not None else ROOT
+    env_map = env if env is not None else build_environment()
+    sdk = find_android_sdk(env_map, root_p)
+    aidl = (str(aidl_exe) if aidl_exe is not None
+            else find_android_aidl(sdk, env_map))
+    if not aidl:
+        raise HalUnavailable(
+            "找不到 aidl（检查 Android SDK build-tools 或 PATH 的 aidl）")
+    platform_src = root_p / "core" / "android" / "platform-src"
+    out_root = root_p / "core" / "android" / "aidl-gen"
+    tmp_root = out_root.with_name(out_root.name + ".tmp")
+    if tmp_root.exists():
+        shutil.rmtree(tmp_root, ignore_errors=True)
+    gen_src = tmp_root / "gen-src"
+    include = tmp_root / "include"
+    gen_src.mkdir(parents=True, exist_ok=True)
+    include.mkdir(parents=True, exist_ok=True)
+    base = [aidl, "--lang=ndk", "--structured", "--stability=vintf",
+            "--min_sdk_version=34", "-o", str(gen_src), "-h", str(include)]
+    for rel in AIDL_INCLUDE_DIRS:
+        base.append(f"-I{platform_src / rel}")
+    try:
+        for version, dirs in AIDL_GEN_GROUPS:
+            files: list[Path] = []
+            for rel in dirs:
+                src_dir = platform_src / rel
+                if not src_dir.is_dir():
+                    raise HalUnavailable(f"AIDL 源目录缺失: {src_dir}")
+                files.extend(sorted(src_dir.glob("*.aidl")))
+            if not files:
+                raise HalUnavailable(
+                    f"AIDL 源目录无 .aidl 文件: {', '.join(dirs)}")
+            for i in range(0, len(files), AIDL_CHUNK_SIZE):
+                chunk = files[i:i + AIDL_CHUNK_SIZE]
+                cmd = [*base, "--version", str(version),
+                       *[str(f) for f in chunk]]
+                _run(cmd, root_p, f"AIDL 生成 v{version}（{len(chunk)} 文件）",
+                     env=env_map, log_fn=logger, die_fn=fail, runner=runner,
+                     log_cmd=False)
+    except BaseException:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        raise
+    try:
+        if out_root.exists():
+            shutil.rmtree(out_root)
+        tmp_root.rename(out_root)
+    except BaseException:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        raise
+    logger(f"aidl-gen 已生成: {out_root}")
+    return out_root
+
+
+def hal_prerequisites(env: dict[str, str] | None = None,
+                      root: Path | None = None,
+                      hal_src: Path | None = None
+                      ) -> tuple[list[str], dict[str, str]]:
+    """检查 HAL 构建前置，返回 (缺失项列表, 已解析路径)。"""
+    env_map = env if env is not None else build_environment()
+    root_p = Path(root) if root is not None else ROOT
+    src = (Path(hal_src) if hal_src is not None
+           else root_p / "core" / "android" / "hal" / "effect")
+    ndk = find_android_ndk(env_map, root_p)
+    sdk = find_android_sdk(env_map, root_p)
+    cmake = find_android_cmake(sdk, env_map)
+    ninja = find_android_ninja(sdk, env_map)
+    aidl_gen = root_p / "core" / "android" / "aidl-gen" / "gen-src"
+    missing: list[str] = []
+    details: dict[str, str] = {}
+    if not ndk:
+        missing.append("NDK")
+    else:
+        toolchain = ndk / "build" / "cmake" / "android.toolchain.cmake"
+        if not toolchain.is_file():
+            missing.append("NDK toolchain")
+        else:
+            details["ndk"] = str(ndk)
+    if not cmake:
+        missing.append("CMake")
+    else:
+        details["cmake"] = str(cmake)
+    if not ninja:
+        missing.append("Ninja")
+    else:
+        details["ninja"] = str(ninja)
+    if _aidl_gen_ready(root_p):
+        details["aidl"] = str(aidl_gen)
+    else:
+        aidl = find_android_aidl(sdk, env_map)
+        if aidl:
+            details["aidl"] = f"{aidl}（将生成 aidl-gen）"
+        else:
+            missing.append("aidl-gen/gen-src（且找不到 aidl）")
+    if not (src / "CMakeLists.txt").is_file():
+        missing.append("HAL CMakeLists.txt")
+    return missing, details
 
 
 def build_apks(env: dict[str, str] | None = None, *,
@@ -251,8 +420,10 @@ def build_hal(env: dict[str, str] | None = None, *,
               runner=None) -> Path:
     """用 toolchain 的 NDK/SDK CMake 构建 HAL 效果库（libauradsp_effect.so）。
 
-    前置缺失（NDK / CMake / aidl-gen）抛 HalUnavailable，供 `--ksu auto`
-    告警跳过；配置/编译命令失败按普通构建失败抛出。
+    前置缺失（NDK / NDK toolchain / CMake / Ninja / aidl / 源码）抛
+    HalUnavailable，供 `--ksu auto` 告警跳过；aidl-gen/gen-src 缺失时
+    先用 SDK build-tools 的 aidl 自动生成。配置/编译命令失败按普通构建
+    失败抛出。
     """
     logger = log_fn or log
     fail = die_fn or die
@@ -264,11 +435,13 @@ def build_hal(env: dict[str, str] | None = None, *,
     env_map = env if env is not None else build_environment()
 
     ndk = Path(ndk_root) if ndk_root is not None else find_android_ndk(env_map, root_p)
-    toolchain_file = (ndk / "build" / "cmake" / "android.toolchain.cmake") if ndk else None
-    if ndk is None or toolchain_file is None or not toolchain_file.is_file():
+    if ndk is None:
         raise HalUnavailable(
             "找不到 Android NDK（在 toolchain*.json 的 android.ndk_root 配置，"
             "或设置 ANDROID_NDK_ROOT）")
+    toolchain_file = ndk / "build" / "cmake" / "android.toolchain.cmake"
+    if not toolchain_file.is_file():
+        raise HalUnavailable(f"Android NDK 缺少 toolchain 文件: {toolchain_file}")
 
     sdk = find_android_sdk(env_map, root_p)
     cmake = str(cmake_exe) if cmake_exe is not None else find_android_cmake(sdk, env_map)
@@ -277,22 +450,22 @@ def build_hal(env: dict[str, str] | None = None, *,
             "找不到 Android SDK CMake（检查 SDK cmake/<ver>/bin 或 PATH 的 cmake）")
     if not (src / "CMakeLists.txt").is_file():
         raise HalUnavailable(f"HAL 源码目录缺失: {src}")
-    aidl_gen = root_p / "core" / "android" / "aidl-gen" / "gen-src"
-    if not aidl_gen.is_dir():
-        raise HalUnavailable(
-            "aidl-gen/gen-src 缺失（本地生成物，不入库）："
-            "按 core/android/README.md §2 用 aidl 重新生成")
-
     ninja = str(ninja_exe) if ninja_exe is not None else find_android_ninja(sdk, env_map)
+    if not ninja:
+        raise HalUnavailable(
+            "找不到 Ninja（检查 Android SDK cmake/<ver>/bin 或 PATH 的 ninja）")
+    if not _aidl_gen_ready(root_p):
+        generate_aidl_gen(root=root_p, env=env_map, log_fn=logger,
+                          die_fn=fail, runner=runner)
+
     configure = [
         cmake, "-S", str(src), "-B", str(build_dir), "-G", "Ninja",
         f"-DCMAKE_TOOLCHAIN_FILE={toolchain_file}",
         f"-DANDROID_ABI={ANDROID_HAL_ABI}",
         f"-DANDROID_PLATFORM={ANDROID_HAL_PLATFORM}",
         f"-DCMAKE_BUILD_TYPE={cfg}",
+        f"-DCMAKE_MAKE_PROGRAM={ninja}",
     ]
-    if ninja:
-        configure.append(f"-DCMAKE_MAKE_PROGRAM={ninja}")
     _run(configure, root_p, "HAL configure", env=env_map,
          log_fn=logger, die_fn=fail, runner=runner)
     _run([cmake, "--build", str(build_dir)], root_p, "HAL build",
@@ -415,44 +588,42 @@ class AndroidBuilder:
 
     def validate_environment(self, params: BuildParams | None = None) -> bool:
         log("验证 Android 构建环境")
+        if not host_supports("android"):
+            print(f"  失败: Android 构建只能在 Windows/Linux 宿主执行"
+                  f"（当前宿主: {host_platform()}）")
+            return False
         ok = True
-        if not self.app_dir.is_dir():
-            print(f"  失败: Flutter 应用目录缺失 {self.app_dir}")
-            ok = False
-        else:
-            print(f"  通过 应用目录 ({self.app_dir})")
-
-        flutter = find_flutter_exe()
-        if flutter:
-            print(f"  通过 flutter ({flutter})")
-        else:
-            print("  失败 flutter: 未找到（检查 toolchain.local.json 或 PATH）")
-            ok = False
-
-        # 展示构建子进程实际拿到的 SDK/JDK 解析（2026-12-24 补充计划：
-        # 默认从根 toolchain*.json 的 android 段读取，显式 env 最高优先）。
-        env = build_environment()
         targets = {t.lower() for t in ((params.targets if params else None)
                                        or ["all"])}
         want_all = "all" in targets
         explicit_hal = "hal" in targets and not want_all
         ksu_policy = params.ksu if params is not None else "auto"
+        want_flutter = (want_all or "flutter" in targets) and not (
+            params is not None and params.skip_flutter)
+        if want_flutter:
+            if not self.app_dir.is_dir():
+                print(f"  失败: Flutter 应用目录缺失 {self.app_dir}")
+                ok = False
+            else:
+                print(f"  通过 应用目录 ({self.app_dir})")
+            flutter = find_flutter_exe()
+            if flutter:
+                print(f"  通过 flutter ({flutter})")
+            else:
+                print("  失败 flutter: 未找到（检查 toolchain.local.json 或 PATH）")
+                ok = False
+        else:
+            print("  提示 跳过 Flutter 检查（--targets/--skip-flutter）")
+
+        # 展示构建子进程实际拿到的 SDK/JDK 解析（2026-12-24 补充计划：
+        # 默认从根 toolchain*.json 的 android 段读取，显式 env 最高优先）。
+        env = build_environment()
         want_hal = (want_all or "hal" in targets) and not (
             ksu_policy == "skip" and not explicit_hal)
         hal_ready = False
         if want_hal:
-            ndk = find_android_ndk(env, self.project_root)
-            sdk_path = find_android_sdk(env, self.project_root)
-            cmake = find_android_cmake(sdk_path, env)
-            aidl = (self.project_root / "core" / "android" / "aidl-gen"
-                    / "gen-src").is_dir()
-            missing = []
-            if not ndk:
-                missing.append("NDK")
-            if not cmake:
-                missing.append("CMake")
-            if not aidl:
-                missing.append("aidl-gen/gen-src")
+            missing, details = hal_prerequisites(
+                env, self.project_root, self.hal_src)
             if missing:
                 msg = "HAL 构建依赖缺失: " + ", ".join(missing)
                 if params is not None and (ksu_policy == "require" or explicit_hal):
@@ -462,12 +633,17 @@ class AndroidBuilder:
                     print(f"  提示 {msg}（--ksu auto 将跳过 HAL）")
             else:
                 hal_ready = True
-                print(f"  通过 Android NDK ({ndk})")
-                print(f"  通过 Android CMake ({cmake})")
+                print(f"  通过 Android NDK ({details['ndk']})")
+                print(f"  通过 Android CMake ({details['cmake']})")
+                print(f"  通过 Ninja ({details['ninja']})")
+                print(f"  通过 aidl/aidl-gen ({details['aidl']})")
 
         if params is not None:
             needs_ksu = want_all or "ksu" in targets
-            if needs_ksu and ksu_policy == "require" and not self.hal_so.is_file():
+            if ksu_policy == "skip":
+                if needs_ksu:
+                    print("  提示 KSU 模块跳过（--ksu skip）")
+            elif needs_ksu and ksu_policy == "require" and not self.hal_so.is_file():
                 if want_hal and hal_ready:
                     print("  提示 HAL 效果库将在构建阶段生成")
                 else:

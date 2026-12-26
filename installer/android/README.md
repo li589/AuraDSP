@@ -72,8 +72,9 @@ python tools/run.py pack --platform android
 
 **HAL 效果库自动构建（D7-A）**：`--build` 在 APK/AAB 之后、KSU 之前自动用
 NDK toolchain + SDK CMake + Ninja 构建 `core/android/hal/effect`（`arm64-v8a`，
-`android-34`，输出 `build/libauradsp_effect.so`）。NDK/CMake/aidl-gen 缺失时
-`--ksu auto` 告警跳过、`--ksu require` 失败；编译失败始终向上抛出。
+`android-34`，输出 `build/libauradsp_effect.so`）。`aidl-gen/gen-src` 缺失时
+先用 SDK build-tools 的 `aidl` 自动生成；NDK/NDK toolchain/CMake/Ninja/aidl
+缺失时 `--ksu auto` 告警跳过、`--ksu require` 失败；编译失败始终向上抛出。
 `build --platform android --targets` 支持 `all,flutter,hal,ksu`（默认 `all` 含 HAL；
 `--ksu skip` 且未显式指定 `hal` 时跳过 HAL；显式 `--targets hal` 缺依赖即失败）。
 
@@ -101,7 +102,7 @@ JDK 取 `JAVA_HOME` → toolchain `android.java_home` → `tools.java` → PATH�
 需要单独重跑 HAL 或手工控制构建步骤时：
 
 ```bash
-# 只构建 HAL 目标（缺 NDK/CMake/aidl-gen 直接失败）
+# 只构建 HAL 目标（缺 NDK/CMake/Ninja/aidl 直接失败；aidl-gen 缺失时自动生成）
 python tools/run.py build --platform android --targets hal --config Release
 # 只构建 Flutter APK/AAB
 python tools/run.py build --platform android --targets flutter --config Release

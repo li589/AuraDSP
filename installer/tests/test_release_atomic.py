@@ -252,12 +252,13 @@ def test_dry_run_opens_no_progress_window():
 def test_build_fixable_gates_and_fresh_artifacts():
     """INS-04/06：--build 不被 bundle 门挡；旧产物不冒充本轮；哈希比对。"""
     from packkit.release_api import Gate
-    gates = [Gate("bundle", "FAIL", "缺件"), Gate("平台", "FAIL", "x")]
-    check("INS-06 --build 时 bundle 门不阻塞",
+    gates = [Gate("bundle", "FAIL", "缺件"), Gate("平台", "FAIL", "x"),
+             Gate("KSU 模块", "FAIL", "缺 HAL 效果库")]
+    check("INS-06 --build 时 bundle/KSU 门不阻塞",
           [g.name for g in release.blocking_gates(gates, build=True)]
           == ["平台"])
-    check("INS-06 无 --build 时 bundle 门阻塞",
-          len(release.blocking_gates(gates, build=False)) == 2)
+    check("INS-06 无 --build 时 bundle/KSU 门阻塞",
+          len(release.blocking_gates(gates, build=False)) == 3)
     with tempfile.TemporaryDirectory() as td:
         base = Path(td)
         tier = base / "full"

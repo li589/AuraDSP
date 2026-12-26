@@ -26,6 +26,7 @@ for _p in (str(ROOT), str(ROOT / "installer")):
         sys.path.insert(0, _p)
 
 from installer.build import common, params  # noqa: E402
+from installer.build import build as build_mod  # noqa: E402
 from installer.build.android import build as android_build  # noqa: E402
 from installer.build.build import BuildSystem, run_cli  # noqa: E402
 from installer.build.linux import build as linux_build  # noqa: E402
@@ -663,21 +664,40 @@ class TestLinuxBuilder(unittest.TestCase):
             root = Path(td)
             (root / "app" / "auradsp_app").mkdir(parents=True)
             builder = linux_build.LinuxBuilder(root)
-            with mock.patch.object(linux_build, "resolve_tool",
-                                   side_effect=lambda n: f"/x/{n}"), \
+            with mock.patch.object(linux_build, "host_supports",
+                                   return_value=True), \
+                    mock.patch.object(linux_build, "resolve_tool",
+                                      side_effect=lambda n: f"/x/{n}"), \
                     redirect_stdout(io.StringIO()):
                 self.assertTrue(builder.validate_environment(
                     BuildParams(platform=Platform.LINUX)))
-            with mock.patch.object(linux_build, "resolve_tool",
-                                   return_value=None), \
+            with mock.patch.object(linux_build, "host_supports",
+                                   return_value=True), \
+                    mock.patch.object(linux_build, "resolve_tool",
+                                      return_value=None), \
                     redirect_stdout(io.StringIO()):
                 self.assertFalse(builder.validate_environment(
                     BuildParams(platform=Platform.LINUX)))
             params = BuildParams(platform=Platform.LINUX, skip_flutter=True)
-            with mock.patch.object(linux_build, "resolve_tool",
-                                   side_effect=lambda n: f"/x/{n}"), \
+            with mock.patch.object(linux_build, "host_supports",
+                                   return_value=True), \
+                    mock.patch.object(linux_build, "resolve_tool",
+                                      side_effect=lambda n: f"/x/{n}"), \
                     redirect_stdout(io.StringIO()):
                 self.assertTrue(builder.validate_environment(params))
+
+    def test_linux_validate_environment_rejects_non_linux_host(self):
+        with tempfile.TemporaryDirectory() as td:
+            builder = linux_build.LinuxBuilder(td)
+            out = io.StringIO()
+            with mock.patch.object(linux_build, "host_supports",
+                                   return_value=False), \
+                    mock.patch.object(linux_build, "host_platform",
+                                      return_value="windows"), \
+                    redirect_stdout(out):
+                self.assertFalse(builder.validate_environment(
+                    BuildParams(platform=Platform.LINUX)))
+            self.assertIn("只能在 Linux 宿主", out.getvalue())
 
     def test_linux_clean(self):
         with tempfile.TemporaryDirectory() as td:
@@ -904,6 +924,8 @@ class TestAndroidBuilder(unittest.TestCase):
                                                     encoding="utf-8")
             (root / "core" / "android" / "aidl-gen"
              / "gen-src").mkdir(parents=True)
+            (root / "core" / "android" / "aidl-gen"
+             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
             ndk = root / "ndk"
             (ndk / "build" / "cmake").mkdir(parents=True)
             (ndk / "build" / "cmake"
@@ -961,14 +983,176 @@ class TestAndroidBuilder(unittest.TestCase):
             (ndk / "build" / "cmake").mkdir(parents=True)
             (ndk / "build" / "cmake"
              / "android.toolchain.cmake").write_text("", encoding="utf-8")
+            with mock.patch.object(android_build, "find_android_aidl",
+                                   return_value=None), \
+                    self.assertRaises(android_build.HalUnavailable) as ctx:
+                android_build.build_hal(
+                    env={}, root=root, hal_src=hal_src,
+                    cmake_exe="/sdk/cmake", ndk_root=ndk,
+                    ninja_exe="/sdk/ninja",
+                    log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    runner=lambda *a, **kw: SimpleNamespace(returncode=0))
+            self.assertIn("aidl", str(ctx.exception))
+
+    def test_build_hal_missing_cmake_toolchain_and_cmakelists(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            hal_src = root / "core" / "android" / "hal" / "effect"
+            hal_src.mkdir(parents=True)
+            (hal_src / "CMakeLists.txt").write_text("# cmake\n",
+                                                    encoding="utf-8")
+            (root / "core" / "android" / "aidl-gen"
+             / "gen-src").mkdir(parents=True)
+            (root / "core" / "android" / "aidl-gen"
+             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            ndk = root / "ndk"
+            (ndk / "build" / "cmake").mkdir(parents=True)
             with self.assertRaises(android_build.HalUnavailable) as ctx:
+                android_build.build_hal(
+                    env={}, root=root, hal_src=hal_src,
+                    cmake_exe="/sdk/cmake", ndk_root=ndk,
+                    ninja_exe="/sdk/ninja", log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    runner=lambda *a, **kw: SimpleNamespace(returncode=0))
+            self.assertIn("toolchain", str(ctx.exception))
+            (ndk / "build" / "cmake"
+             / "android.toolchain.cmake").write_text("", encoding="utf-8")
+            with mock.patch.object(android_build, "find_android_cmake",
+                                   return_value=None), \
+                    self.assertRaises(android_build.HalUnavailable) as ctx:
+                android_build.build_hal(
+                    env={}, root=root, hal_src=hal_src,
+                    ndk_root=ndk, ninja_exe="/sdk/ninja",
+                    log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    runner=lambda *a, **kw: SimpleNamespace(returncode=0))
+            self.assertIn("CMake", str(ctx.exception))
+            (hal_src / "CMakeLists.txt").unlink()
+            with self.assertRaises(android_build.HalUnavailable) as ctx:
+                android_build.build_hal(
+                    env={}, root=root, hal_src=hal_src,
+                    cmake_exe="/sdk/cmake", ndk_root=ndk,
+                    ninja_exe="/sdk/ninja", log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    runner=lambda *a, **kw: SimpleNamespace(returncode=0))
+            self.assertIn("HAL 源码目录缺失", str(ctx.exception))
+
+    def test_build_hal_missing_ninja_raises_hal_unavailable(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            hal_src = root / "core" / "android" / "hal" / "effect"
+            hal_src.mkdir(parents=True)
+            (hal_src / "CMakeLists.txt").write_text("# cmake\n",
+                                                    encoding="utf-8")
+            (root / "core" / "android" / "aidl-gen"
+             / "gen-src").mkdir(parents=True)
+            (root / "core" / "android" / "aidl-gen"
+             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            ndk = root / "ndk"
+            (ndk / "build" / "cmake").mkdir(parents=True)
+            (ndk / "build" / "cmake"
+             / "android.toolchain.cmake").write_text("", encoding="utf-8")
+            with mock.patch.object(android_build, "find_android_ninja",
+                                   return_value=None), \
+                    self.assertRaises(android_build.HalUnavailable) as ctx:
                 android_build.build_hal(
                     env={}, root=root, hal_src=hal_src,
                     cmake_exe="/sdk/cmake", ndk_root=ndk,
                     log_fn=lambda m: None,
                     die_fn=lambda m: common.BuildError(m),
                     runner=lambda *a, **kw: SimpleNamespace(returncode=0))
-            self.assertIn("aidl-gen", str(ctx.exception))
+            self.assertIn("Ninja", str(ctx.exception))
+
+    def test_build_hal_auto_generates_aidl_gen(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            hal_src = root / "core" / "android" / "hal" / "effect"
+            hal_src.mkdir(parents=True)
+            (hal_src / "CMakeLists.txt").write_text("# cmake\n",
+                                                    encoding="utf-8")
+            platform_src = root / "core" / "android" / "platform-src"
+            for rel in (
+                "platform_system_hardware_interfaces/media/aidl/android/media/audio/common",
+                "platform_system_hardware_interfaces/media/aidl/android/media/audio/eraser",
+                "platform_system_hardware_interfaces/media/aidl/android/media/soundtrigger",
+                "android_hardware_interfaces/audio/aidl/android/hardware/audio/effect",
+                "android_hardware_interfaces/audio/aidl/android/hardware/audio/common",
+                "android_hardware_interfaces/common/fmq/aidl/android/hardware/common/fmq",
+                "android_hardware_interfaces/common/aidl/android/hardware/common",
+            ):
+                d = platform_src / rel
+                d.mkdir(parents=True)
+                (d / "Sample.aidl").write_text("package x;\n",
+                                               encoding="utf-8")
+            ndk = root / "ndk"
+            (ndk / "build" / "cmake").mkdir(parents=True)
+            (ndk / "build" / "cmake"
+             / "android.toolchain.cmake").write_text("", encoding="utf-8")
+            hal_build = hal_src / "build"
+            hal_so = hal_build / "libauradsp_effect.so"
+            calls = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append((list(cmd), kwargs))
+                if "--build" in cmd:
+                    hal_so.parent.mkdir(parents=True, exist_ok=True)
+                    hal_so.write_bytes(b"so")
+                return SimpleNamespace(returncode=0)
+
+            with mock.patch.object(android_build, "find_android_aidl",
+                                   return_value="/sdk/aidl"):
+                result = android_build.build_hal(
+                    env={}, root=root, hal_src=hal_src,
+                    hal_build=hal_build, hal_so=hal_so,
+                    cmake_exe="/sdk/cmake", ndk_root=ndk,
+                    ninja_exe="/sdk/ninja", log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m), runner=fake_run)
+            self.assertEqual(result, hal_so)
+            aidl_calls = [c for c, _kw in calls if c[0] == "/sdk/aidl"]
+            self.assertEqual(len(aidl_calls), 5)
+            self.assertTrue(all("--lang=ndk" in c for c in aidl_calls))
+            self.assertTrue(all("--min_sdk_version=34" in c for c in aidl_calls))
+            self.assertTrue(any("--version" in c and "4" in c
+                                for c in aidl_calls))
+            self.assertTrue(any("--version" in c and "3" in c
+                                for c in aidl_calls))
+            self.assertTrue(any("--version" in c and "1" in c
+                                for c in aidl_calls))
+            self.assertTrue(any("--version" in c and "2" in c
+                                for c in aidl_calls))
+            gen_src = root / "core" / "android" / "aidl-gen" / "gen-src"
+            self.assertTrue(gen_src.is_dir())
+            configure = [c for c, _kw in calls if "-S" in c][0]
+            self.assertIn("-DCMAKE_MAKE_PROGRAM=/sdk/ninja", configure)
+
+    def test_generate_aidl_gen_failure_leaves_no_partial_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            platform_src = root / "core" / "android" / "platform-src"
+            for rel in (
+                "platform_system_hardware_interfaces/media/aidl/android/media/audio/common",
+                "platform_system_hardware_interfaces/media/aidl/android/media/audio/eraser",
+                "platform_system_hardware_interfaces/media/aidl/android/media/soundtrigger",
+                "android_hardware_interfaces/audio/aidl/android/hardware/audio/effect",
+                "android_hardware_interfaces/audio/aidl/android/hardware/audio/common",
+                "android_hardware_interfaces/common/fmq/aidl/android/hardware/common/fmq",
+                "android_hardware_interfaces/common/aidl/android/hardware/common",
+            ):
+                d = platform_src / rel
+                d.mkdir(parents=True)
+                (d / "Sample.aidl").write_text("package x;\n",
+                                               encoding="utf-8")
+            with self.assertRaises(common.BuildError):
+                android_build.generate_aidl_gen(
+                    root=root, aidl_exe="/sdk/aidl",
+                    log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    runner=lambda *a, **kw: SimpleNamespace(returncode=1))
+            self.assertFalse(
+                (root / "core" / "android" / "aidl-gen").exists())
+            self.assertFalse(
+                (root / "core" / "android" / "aidl-gen.tmp").exists())
 
     def test_build_all_hal_policy(self):
         env = {"PATH": "/fake"}
@@ -1014,13 +1198,19 @@ class TestAndroidBuilder(unittest.TestCase):
             root = Path(td)
             builder = android_build.AndroidBuilder(root)
             builder.app_dir.mkdir(parents=True)
-            with mock.patch.object(android_build, "find_flutter_exe",
-                                   return_value="/x/flutter"), \
+            with mock.patch.object(android_build, "host_supports",
+                                   return_value=True), \
+                    mock.patch.object(android_build, "find_flutter_exe",
+                                      return_value="/x/flutter"), \
                     mock.patch.object(android_build, "find_android_ndk",
                                       return_value=None), \
                     mock.patch.object(android_build, "find_android_sdk",
                                       return_value=None), \
                     mock.patch.object(android_build, "find_android_cmake",
+                                      return_value=None), \
+                    mock.patch.object(android_build, "find_android_ninja",
+                                      return_value=None), \
+                    mock.patch.object(android_build, "find_android_aidl",
                                       return_value=None), \
                     redirect_stdout(io.StringIO()):
                 self.assertTrue(builder.validate_environment(
@@ -1031,18 +1221,27 @@ class TestAndroidBuilder(unittest.TestCase):
                     BuildParams(platform=Platform.ANDROID, targets=["hal"])))
             (builder.project_root / "core" / "android" / "aidl-gen"
              / "gen-src").mkdir(parents=True)
+            (builder.project_root / "core" / "android" / "aidl-gen"
+             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            builder.hal_src.mkdir(parents=True, exist_ok=True)
+            (builder.hal_src / "CMakeLists.txt").write_text(
+                "# cmake\n", encoding="utf-8")
             fake_ndk = builder.project_root / "ndk"
             (fake_ndk / "build" / "cmake").mkdir(parents=True)
             (fake_ndk / "build" / "cmake"
              / "android.toolchain.cmake").write_text("", encoding="utf-8")
-            with mock.patch.object(android_build, "find_flutter_exe",
-                                   return_value="/x/flutter"), \
+            with mock.patch.object(android_build, "host_supports",
+                                   return_value=True), \
+                    mock.patch.object(android_build, "find_flutter_exe",
+                                      return_value="/x/flutter"), \
                     mock.patch.object(android_build, "find_android_ndk",
                                       return_value=fake_ndk), \
                     mock.patch.object(android_build, "find_android_sdk",
                                       return_value=None), \
                     mock.patch.object(android_build, "find_android_cmake",
                                       return_value="/x/cmake"), \
+                    mock.patch.object(android_build, "find_android_ninja",
+                                      return_value="/x/ninja"), \
                     redirect_stdout(io.StringIO()):
                 self.assertTrue(builder.validate_environment(
                     BuildParams(platform=Platform.ANDROID, ksu="require")))
@@ -1054,6 +1253,158 @@ class TestAndroidBuilder(unittest.TestCase):
             self.assertFalse((builder.app_dir / "build").exists())
             self.assertFalse(builder.ksu_out.exists())
             self.assertFalse(builder.hal_build_dir.exists())
+
+    def _hal_ready_builder(self, td: str):
+        root = Path(td)
+        builder = android_build.AndroidBuilder(root)
+        builder.app_dir.mkdir(parents=True)
+        (root / "core" / "android" / "aidl-gen" / "gen-src").mkdir(
+            parents=True)
+        (root / "core" / "android" / "aidl-gen" / "gen-src"
+         / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+        builder.hal_src.mkdir(parents=True)
+        (builder.hal_src / "CMakeLists.txt").write_text(
+            "# cmake\n", encoding="utf-8")
+        fake_ndk = root / "ndk"
+        (fake_ndk / "build" / "cmake").mkdir(parents=True)
+        (fake_ndk / "build" / "cmake"
+         / "android.toolchain.cmake").write_text("", encoding="utf-8")
+        return builder, fake_ndk
+
+    def test_android_validate_environment_skips_flutter_when_not_needed(self):
+        with tempfile.TemporaryDirectory() as td:
+            builder, fake_ndk = self._hal_ready_builder(td)
+            with mock.patch.object(android_build, "host_supports",
+                                   return_value=True), \
+                    mock.patch.object(android_build, "find_flutter_exe",
+                                      return_value=None), \
+                    mock.patch.object(android_build, "find_android_ndk",
+                                      return_value=fake_ndk), \
+                    mock.patch.object(android_build, "find_android_sdk",
+                                      return_value=None), \
+                    mock.patch.object(android_build, "find_android_cmake",
+                                      return_value="/x/cmake"), \
+                    mock.patch.object(android_build, "find_android_ninja",
+                                      return_value="/x/ninja"), \
+                    redirect_stdout(io.StringIO()):
+                self.assertTrue(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID, targets=["hal"])))
+                self.assertTrue(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID, targets=["hal"],
+                                skip_flutter=True)))
+                self.assertTrue(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID, skip_flutter=True)))
+                self.assertFalse(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID)))
+                self.assertFalse(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID,
+                                targets=["flutter"])))
+                self.assertFalse(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID, targets=["ksu"],
+                                ksu="require")))
+            builder.hal_so.parent.mkdir(parents=True)
+            builder.hal_so.write_bytes(b"so")
+            with mock.patch.object(android_build, "host_supports",
+                                   return_value=True), \
+                    mock.patch.object(android_build, "find_flutter_exe",
+                                      return_value=None), \
+                    mock.patch.object(android_build, "find_android_ndk",
+                                      return_value=fake_ndk), \
+                    mock.patch.object(android_build, "find_android_sdk",
+                                      return_value=None), \
+                    mock.patch.object(android_build, "find_android_cmake",
+                                      return_value="/x/cmake"), \
+                    mock.patch.object(android_build, "find_android_ninja",
+                                      return_value="/x/ninja"), \
+                    redirect_stdout(io.StringIO()):
+                self.assertTrue(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID, targets=["ksu"],
+                                ksu="require")))
+
+    def test_android_validate_environment_hal_prerequisites(self):
+        with tempfile.TemporaryDirectory() as td:
+            builder, fake_ndk = self._hal_ready_builder(td)
+            common_patches = [
+                mock.patch.object(android_build, "host_supports",
+                                  return_value=True),
+                mock.patch.object(android_build, "find_flutter_exe",
+                                  return_value="/x/flutter"),
+                mock.patch.object(android_build, "find_android_ndk",
+                                  return_value=fake_ndk),
+                mock.patch.object(android_build, "find_android_sdk",
+                                  return_value=None),
+                mock.patch.object(android_build, "find_android_cmake",
+                                  return_value="/x/cmake"),
+            ]
+            for p in common_patches:
+                p.start()
+            try:
+                with mock.patch.object(android_build, "find_android_ninja",
+                                       return_value=None), \
+                        redirect_stdout(io.StringIO()):
+                    self.assertFalse(builder.validate_environment(
+                        BuildParams(platform=Platform.ANDROID,
+                                    targets=["hal"])))
+                with mock.patch.object(android_build, "find_android_ninja",
+                                       return_value="/x/ninja"), \
+                        redirect_stdout(io.StringIO()):
+                    self.assertTrue(builder.validate_environment(
+                        BuildParams(platform=Platform.ANDROID,
+                                    targets=["hal"])))
+                toolchain = (fake_ndk / "build" / "cmake"
+                             / "android.toolchain.cmake")
+                toolchain.unlink()
+                with mock.patch.object(android_build, "find_android_ninja",
+                                       return_value="/x/ninja"), \
+                        redirect_stdout(io.StringIO()):
+                    self.assertFalse(builder.validate_environment(
+                        BuildParams(platform=Platform.ANDROID,
+                                    targets=["hal"])))
+                toolchain.write_text("", encoding="utf-8")
+                cmake_lists = builder.hal_src / "CMakeLists.txt"
+                cmake_lists.unlink()
+                with mock.patch.object(android_build, "find_android_ninja",
+                                       return_value="/x/ninja"), \
+                        redirect_stdout(io.StringIO()):
+                    self.assertFalse(builder.validate_environment(
+                        BuildParams(platform=Platform.ANDROID,
+                                    targets=["hal"])))
+                cmake_lists.write_text("# cmake\n", encoding="utf-8")
+                aidl_gen = (builder.project_root / "core" / "android"
+                            / "aidl-gen" / "gen-src")
+                shutil.rmtree(aidl_gen)
+                with mock.patch.object(android_build, "find_android_ninja",
+                                       return_value="/x/ninja"), \
+                        mock.patch.object(android_build, "find_android_aidl",
+                                          return_value=None), \
+                        redirect_stdout(io.StringIO()):
+                    self.assertFalse(builder.validate_environment(
+                        BuildParams(platform=Platform.ANDROID,
+                                    targets=["hal"])))
+                with mock.patch.object(android_build, "find_android_ninja",
+                                       return_value="/x/ninja"), \
+                        mock.patch.object(android_build, "find_android_aidl",
+                                          return_value="/x/aidl"), \
+                        redirect_stdout(io.StringIO()):
+                    self.assertTrue(builder.validate_environment(
+                        BuildParams(platform=Platform.ANDROID,
+                                    targets=["hal"])))
+            finally:
+                for p in common_patches:
+                    p.stop()
+
+    def test_android_validate_environment_rejects_unsupported_host(self):
+        with tempfile.TemporaryDirectory() as td:
+            builder = android_build.AndroidBuilder(td)
+            out = io.StringIO()
+            with mock.patch.object(android_build, "host_supports",
+                                   return_value=False), \
+                    mock.patch.object(android_build, "host_platform",
+                                      return_value="macos"), \
+                    redirect_stdout(out):
+                self.assertFalse(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID)))
+            self.assertIn("Windows/Linux 宿主", out.getvalue())
 
 
 class TestBuildSystemAndCli(unittest.TestCase):
@@ -1093,8 +1444,10 @@ class TestBuildSystemAndCli(unittest.TestCase):
         system = BuildSystem()
         builder, calls = self._fake_builder()
         p = BuildParams(platform=Platform.WINDOWS, verify=True)
-        with mock.patch.object(system, "_create_builder",
-                               return_value=builder), \
+        with mock.patch.object(build_mod, "host_supports",
+                               return_value=True), \
+                mock.patch.object(system, "_create_builder",
+                                  return_value=builder), \
                 redirect_stdout(io.StringIO()):
             rc = system.build(p)
         self.assertEqual(rc, 0)
@@ -1104,8 +1457,10 @@ class TestBuildSystemAndCli(unittest.TestCase):
         system = BuildSystem()
         builder, calls = self._fake_builder()
         p = BuildParams(platform=Platform.WINDOWS, clean=True)
-        with mock.patch.object(system, "_create_builder",
-                               return_value=builder), \
+        with mock.patch.object(build_mod, "host_supports",
+                               return_value=True), \
+                mock.patch.object(system, "_create_builder",
+                                  return_value=builder), \
                 redirect_stdout(io.StringIO()):
             rc = system.build(p)
         self.assertEqual(rc, 0)
@@ -1120,11 +1475,37 @@ class TestBuildSystemAndCli(unittest.TestCase):
         with self.assertRaises(common.BuildError):
             system.build(BuildParams(platform=Platform.LINUX, package=True))
         builder, _ = self._fake_builder(env_ok=False)
-        with mock.patch.object(system, "_create_builder",
-                               return_value=builder), \
+        with mock.patch.object(build_mod, "host_supports",
+                               return_value=True), \
+                mock.patch.object(system, "_create_builder",
+                                  return_value=builder), \
                 redirect_stdout(io.StringIO()), \
                 self.assertRaises(common.BuildError):
             system.build(BuildParams(platform=Platform.WINDOWS))
+
+    def test_build_rejects_unsupported_host(self):
+        system = BuildSystem()
+        with mock.patch.object(build_mod, "host_supports",
+                               return_value=False), \
+                mock.patch.object(common, "host_platform",
+                                  return_value="windows"):
+            with self.assertRaises(common.BuildError) as ctx:
+                system.build(BuildParams(platform=Platform.LINUX, verify=True))
+        self.assertIn("只能在 Linux 宿主", str(ctx.exception))
+        with mock.patch.object(build_mod, "host_supports",
+                               return_value=False), \
+                mock.patch.object(common, "host_platform",
+                                  return_value="linux"):
+            with self.assertRaises(common.BuildError) as ctx:
+                system.build(BuildParams(platform=Platform.WINDOWS, verify=True))
+        self.assertIn("只能在 Windows 宿主", str(ctx.exception))
+        with mock.patch.object(build_mod, "host_supports",
+                               return_value=False), \
+                mock.patch.object(common, "host_platform",
+                                  return_value="macos"):
+            with self.assertRaises(common.BuildError) as ctx:
+                system.build(BuildParams(platform=Platform.ANDROID, verify=True))
+        self.assertIn("只能在 Windows/Linux 宿主", str(ctx.exception))
 
     def test_run_cli_platform_injection_and_old_args(self):
         captured = []
@@ -1187,6 +1568,7 @@ class TestPackkitThinShells(unittest.TestCase):
     def test_android_shell_preserves_patch_points_and_env(self):
         from packkit.android import build as shell
         for name in ("FLUTTER_TARGETS", "flutter_exe", "build_apks",
+                     "build_hal", "HalUnavailable", "hal_prerequisites",
                      "build_ksu", "build_all"):
             self.assertTrue(hasattr(shell, name), name)
         env = {"PATH": "/fake"}
@@ -1201,6 +1583,11 @@ class TestPackkitThinShells(unittest.TestCase):
             shell.build_apks(env=env)
         self.assertEqual(len(calls), 3)
         self.assertTrue(all(kw["env"] is env for _cmd, kw in calls))
+        with mock.patch.object(shell._impl, "build_hal",
+                               return_value=Path("/fake/so")) as bh:
+            shell.build_hal(env=env, config="Debug")
+        self.assertIs(bh.call_args.kwargs["env"], env)
+        self.assertEqual(bh.call_args.kwargs["config"], "Debug")
 
     def test_windows_build_staging_uses_build_layer(self):
         from packkit.windows import installer_build as ib

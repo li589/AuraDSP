@@ -30,6 +30,13 @@ def flutter_exe() -> str | None:
     return _impl.find_flutter_exe()
 
 
+def hal_prerequisites(env: dict[str, str] | None = None,
+                      root: Path | None = None,
+                      hal_src: Path | None = None
+                      ) -> tuple[list[str], dict[str, str]]:
+    return _impl.hal_prerequisites(env=env, root=root, hal_src=hal_src)
+
+
 def build_apks(env: dict[str, str] | None = None, *,
                config: str = "Release") -> None:
     _impl.build_apks(

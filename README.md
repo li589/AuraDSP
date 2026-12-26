@@ -179,7 +179,7 @@ python tools/run.py pack --platform android --ksu require
 
 - 仅构建等价别名：`python tools/run.py build-android`；仅打包等价别名：`python tools/run.py pack-android`。
 - 构建层 `--targets`：`all`（默认，含 `flutter` + `hal` + `ksu`）、`flutter`、`hal`、`ksu`；`--ksu auto` 缺 NDK/HAL 告警跳过，`require` 失败，`skip` 完全不碰。
-- HAL 效果库 `libauradsp_effect.so` 由构建层用 toolchain 的 NDK/SDK CMake 自动构建，无需先手工跑 NDK 命令；手工命令仅保留在排障附录。
+- HAL 效果库 `libauradsp_effect.so` 由构建层用 toolchain 的 NDK/SDK CMake/Ninja 自动构建，`aidl-gen` 缺失时自动用 SDK build-tools 的 `aidl` 生成，无需先手工跑 NDK 命令；手工命令仅保留在排障附录。
 - 签名：`AURADSP_KEYSTORE*` 四变量或 `toolchain.local.json` 的 `signing.android`；缺密钥回退 debug 并告警，`--signature-mode production` 将缺签名升级为硬失败。
 
 ### 排障与单组件

@@ -14,8 +14,9 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
+      - 'installer/pack.py'
+      - 'installer/build/**'
       - 'tools/themes/resource_pipeline/**'
-      - 'installer/build/resources/**'
       - 'tools/build/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   pull_request:
@@ -25,8 +26,9 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
+      - 'installer/pack.py'
+      - 'installer/build/**'
       - 'tools/themes/resource_pipeline/**'
-      - 'installer/build/resources/**'
       - 'tools/build/win_env_sanitize.py'
       - '.github/workflows/windows-installer.yml'
   merge_group:
@@ -153,6 +155,10 @@ jobs:
           }
           python installer/tests/test_release_atomic.py
           if ($LASTEXITCODE -ne 0) { throw "release atomic tests failed" }
+          python installer/tests/test_pack_entry_unit.py
+          if ($LASTEXITCODE -ne 0) { throw "pack entry tests failed" }
+          python installer/build/tests/test_build_unit.py
+          if ($LASTEXITCODE -ne 0) { throw "build unit tests failed" }
           # --plan 在无 staging 的 CI 上会把缺件标 FAIL 但退出 0（只读门禁表）。
           python installer/release.py --plan
           if ($LASTEXITCODE -ne 0) { throw "release plan failed" }

@@ -25,6 +25,9 @@
   包→版本：effect=V3、audio.common=V4、hardware.common=V2、common.fmq=V1、
   media.audio.common=V4。不入库（`.gitignore` 排除），tag `aidl-gen-backup-20261013`
   留档；新机按 [platform-src/ORIGIN.md](platform-src/ORIGIN.md) 重建。
+  构建层（`python tools/run.py build --platform android --targets hal` 或
+  `pack --platform android --build`）在 `aidl-gen/gen-src` 缺失时会自动调用
+  SDK build-tools 的 `aidl` 生成；手工重建也可直接跑上述命令。
 - `hal/version_script.txt`：只导出 `createEffect` / `queryEffect` / `destroyEffect`，
   其余 `local: *` —— 与 vendor 进程内真库零符号冲突（`llvm-nm -D` 实测 3 条）。
 
@@ -34,7 +37,7 @@
 
 | 目的 | 命令 |
 |---|---|
-| 构建正式效果库 | `hal/effect/CMakeLists.txt` 头注释中的 CMake 命令（→ `hal/effect/build/libauradsp_effect.so`） |
+| 构建正式效果库 | `python tools/run.py build --platform android --targets hal --config Release`（自动生成 `aidl-gen`；手工 CMake 命令见 `hal/effect/CMakeLists.txt` 头注释） |
 | 构建 hal 示例（spike_eq，⚠ 非正式产物） | `cd core/android/hal && bash build_spike_legacy.sh`（NDK r30 clang / `aarch64-linux-android34`） |
 | 打包 KSU 模块 | `python core/android/ksu_module/build_module.py`（.so 打包时 strip，36MB → ~2MB） |
 | 构建 App 内引擎 | 由 Flutter 侧 Gradle/CMake 驱动（`core/android/engine/CMakeLists.txt`） |

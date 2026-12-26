@@ -98,18 +98,39 @@ def _preflight(args: argparse.Namespace, ver: dict[str, str],
 
     if args.ksu == "skip":
         gates.append(Gate("KSU 模块", "OK", "跳过（--ksu skip）"))
+    elif args.build:
+        missing, _details = build_mod.hal_prerequisites(
+            env=signing.child_signing_env(), root=paths.ROOT,
+            hal_src=paths.ANDROID_HAL_EFFECT_DIR)
+        hal_exists = paths.ANDROID_HAL_EFFECT_SO.is_file()
+        if missing:
+            prefix = ("HAL 构建前置缺失: " if hal_exists
+                      else "缺 HAL 效果库且 HAL 构建前置缺失: ")
+            detail = prefix + ", ".join(missing)
+            if args.ksu == "require":
+                gates.append(Gate("KSU 模块", "FAIL", detail))
+            elif hal_exists:
+                gates.append(Gate("KSU 模块", "WARN",
+                                  detail + "（auto 将跳过 HAL 重建，沿用现有 .so）"))
+            else:
+                gates.append(Gate("KSU 模块", "WARN",
+                                  detail + "（auto 将跳过 HAL/KSU）"))
+        elif hal_exists:
+            gates.append(Gate("KSU 模块", "OK",
+                              f"HAL 效果库在位（{paths.ANDROID_HAL_EFFECT_SO.name}）；"
+                              "构建阶段将重建"))
+        elif args.ksu == "require":
+            gates.append(Gate("KSU 模块", "OK",
+                              "HAL 效果库将在构建阶段生成（--build，前置齐备）"))
+        else:
+            gates.append(Gate("KSU 模块", "WARN",
+                              "缺 HAL 效果库；构建阶段将生成（--build）"))
     elif paths.ANDROID_HAL_EFFECT_SO.is_file():
         gates.append(Gate("KSU 模块", "OK",
                           f"HAL 效果库在位（{paths.ANDROID_HAL_EFFECT_SO.name}）"))
-    elif args.build and args.ksu == "require":
-        gates.append(Gate("KSU 模块", "OK",
-                          "HAL 效果库将在构建阶段生成（--build）"))
     elif args.ksu == "require":
         gates.append(Gate("KSU 模块", "FAIL",
                           f"缺 HAL 效果库: {paths.ANDROID_HAL_EFFECT_SO}"))
-    elif args.build:
-        gates.append(Gate("KSU 模块", "WARN",
-                          "缺 HAL 效果库；构建阶段将尝试生成（缺 NDK 则跳过）"))
     else:
         gates.append(Gate("KSU 模块", "WARN",
                           "缺 HAL 效果库；auto 模式将跳过"))

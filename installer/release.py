@@ -192,8 +192,9 @@ def clean_work_dir(work_dir: Path, out_root: Path) -> None:
 
 
 # INS-06：--build 本身会产出的资产门（干净树 bundle/staging 不
-# 存在是常态），构建前不得阻塞；构建后复检全量强制。
-BUILD_FIXABLE_GATES = {"bundle", "staging", "构建产物"}
+# 存在是常态；Android 缺 HAL .so 的 KSU 门由构建阶段生成），构建前
+# 不得阻塞；构建后复检全量强制。
+BUILD_FIXABLE_GATES = {"bundle", "staging", "构建产物", "KSU 模块"}
 
 
 def blocking_gates(gates: list[Gate], *, build: bool) -> list[Gate]:
