@@ -2242,6 +2242,28 @@ int RunHrtfStagingHandshake() {
               AURADSP_OK,
           "a later load no longer hits a permanent E_STATE");
 
+    /* RV27-B-09：异采样率导入在控制线程预重采样，staging 即引擎
+     * 采样率（RT commit 只拷贝）；active 数值与原 commit 内重采样
+     * 同式：16 taps@44.1k → 17 taps@48k，冲激在 tap4，步长 15/16，
+     * dst[4]=interp(3.75)=0.75、dst[5]=interp(4.6875)=0.3125。 */
+    left.assign(16, 0.0f);
+    right.assign(16, 0.0f);
+    left[4] = 1.0f;
+    right[4] = 1.0f;
+    Check(auradsp_hrtf_load(h, dirs, left.data(), right.data(), 1, 16, 44100) ==
+              AURADSP_OK,
+          "RV27-B-09: cross-rate HRIR load accepted");
+    int count3 = 0, taps3 = 0, rate3 = 0;
+    auradsp_hrtf_info(h, &count3, &taps3, &rate3);
+    Check(count3 == 1 && taps3 == 17 && rate3 == 48000,
+          "RV27-B-09: info reports resampled taps at engine rate");
+    Check(h->hrtf_stage_rate.load(std::memory_order_relaxed) == 48000 &&
+              h->hrtf_stage_taps.load(std::memory_order_relaxed) == 17,
+          "RV27-B-09: staging already at engine rate (RT copies only)");
+    Check(std::fabs(h->hrtf_l[0][4] - 0.75f) < 1e-6f &&
+              std::fabs(h->hrtf_l[0][5] - 0.3125f) < 1e-6f,
+          "RV27-B-09: resampled tap values match linear interpolation");
+
     auradsp_destroy(h);
     return failures;
 }
