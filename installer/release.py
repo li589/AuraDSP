@@ -144,7 +144,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                          "Linux: cmake+flutter+sync；Android: Flutter APK/AAB+KSU）")
     ap.add_argument("--force", action="store_true",
                     help="Windows：--build 时透传 -Force（自动结束占用进程；"
-                         "默认显式 -NoForce）")
+                         "默认不开启）")
     ap.add_argument("--plan", action="store_true", help="只打印计划与门禁，不执行")
     ap.add_argument("--dry-run", action="store_true", help="用 --what-if 跑资产探测，不落产物")
     ap.add_argument("--strict", action="store_true", help="--plan 遇 FAIL 也以非零退出")

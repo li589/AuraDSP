@@ -42,7 +42,7 @@ python tools/run.py pack --platform windows --mode all --resources core
 
 `pack --platform windows --build` 等价于 `--build-staging --build-installer`（D4-A），
 需要细粒度控制时仍可单独使用 `--build-staging` / `--build-installer`。
-`--config` 统一构建配置（`Release`/`Debug`，大小写不敏感），同时作用于 staging 与 installer（Debug 时 CMake `--config Debug`、Flutter `--debug`）；`--build-type` 为兼容别名。`--force` 透传 `build_windows.ps1 -Force`（默认显式 `-NoForce`）。
+`--config` 统一构建配置（`Release`/`Debug`，大小写不敏感），同时作用于 staging 与 installer（Debug 时 CMake `--config Debug`、Flutter `--debug`）；`--build-type` 为兼容别名。`--force` 透传 `build_windows.ps1 -Force`（默认不开启；统一 CLI 显式传 `-Force`/`-NoForce`）。
 资源包默认 `core`；如需 `full`/`addons` 策略，在构建后、打包前运行
 `python tools/run.py res-build`（可选步骤，`core` 不需要）。
 

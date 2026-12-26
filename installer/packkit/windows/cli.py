@@ -59,7 +59,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="透传 build_windows.ps1 -SkipDrivers")
     ap.add_argument("--force", action="store_true",
                     help="透传 build_windows.ps1 -Force（自动结束占用进程；"
-                         "默认显式 -NoForce）")
+                         "默认不开启）")
     ap.add_argument("--allow-unsigned-driver", action="store_true",
                     help="签名门降级为警告（仅供 pack fixture 测试用假驱动；"
                          "发行打包严禁使用）")

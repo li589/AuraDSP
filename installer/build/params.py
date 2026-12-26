@@ -218,7 +218,7 @@ def create_build_parser(include_platform: bool = True,
                                help="跳过 smoke 测试目标构建")
     windows_group.add_argument("--force", action="store_true",
                                help="强制结束占用进程（PS1 -Force；"
-                                    "默认显式 -NoForce）")
+                                    "默认不开启）")
     windows_group.add_argument("--package", action="store_true",
                                help="[遗留兼容] 构建后执行 Windows 便携 zip 校验/压缩"
                                     "（PS1 -Package）；完整打包请用 "
