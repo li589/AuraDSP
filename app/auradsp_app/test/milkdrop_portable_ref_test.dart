@@ -363,5 +363,17 @@ void main() {
         reason: 'builtinDir setter 必须同步清 _metadataCache',
       );
     });
+
+    test('presetStem 支持 builtin 伪路径与 Windows 分隔符', () {
+      expect(
+        MilkdropPreset.presetStem('builtin:07_particles/串根探针.milk'),
+        '串根探针',
+      );
+      expect(MilkdropPreset.presetStem(r'C:\presets\foo.milkdrop'), 'foo');
+      expect(
+        MilkdropPreset.presetStem('builtin:cosmic_warp'),
+        'builtin:cosmic_warp',
+      );
+    });
   });
 }
