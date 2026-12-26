@@ -5,6 +5,7 @@
 //     (spatial_hrtf_commit_pending) 做一次重采样/拷贝换入 active；
 //   - DSP 线程只读 active，不分配/不加锁；
 //   - 不内置任何第三方 HRIR，只有用户显式导入的数据。
+#include "control_call_guard.h"
 #include "dsp/spatial/spatial_hrtf.h"
 
 #include <algorithm>
@@ -173,6 +174,10 @@ extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
                                  const float* left, const float* right,
                                  int count, int taps, int sample_rate) {
     if (!h || !dirs || !left || !right) return AURADSP_E_PARAM;
+    /* RV27-B-01：在途守卫先于 ctrl_mutex——已进入的 load（含等锁）
+     * 必须被 destroy 等待，destroy 后新到的直接拒绝。 */
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return AURADSP_E_STATE;
     /* RV18-ENG-04：与 destroy/并发控制调用串行化（destroy 持 ctrl_mutex
      * 等在途控制调用后才释放 handle）。 */
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);
@@ -235,6 +240,8 @@ extern "C" int auradsp_hrtf_load(auradsp_handle h, const float* dirs,
 
 extern "C" int auradsp_hrtf_clear(auradsp_handle h) {
     if (!h) return AURADSP_E_PARAM;
+    ControlCallGuard guard(h);  // RV27-B-01
+    if (!guard.ok()) return AURADSP_E_STATE;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);  // RV18-ENG-04
     /* RV18-ENG-19：clear 也观测 inflight 起点（供诊断计时）；超时不撤销所有权。 */
     hrtf_inflight_busy(h);
@@ -250,6 +257,8 @@ extern "C" int auradsp_hrtf_clear(auradsp_handle h) {
 extern "C" int auradsp_hrtf_info(auradsp_handle h, int* count, int* taps,
                                  int* sample_rate) {
     if (!h) return AURADSP_E_PARAM;
+    ControlCallGuard guard(h);  // RV27-B-01
+    if (!guard.ok()) return AURADSP_E_STATE;
     std::lock_guard<std::mutex> lk(h->ctrl_mutex);  // RV18-ENG-04
     /* RV18-ENG-19：三元组取自一次原子发布的打包值。逐个读三个原子量会在
      * 提交进行中拼出混合值（旧 count + 新 taps/rate）。 */
