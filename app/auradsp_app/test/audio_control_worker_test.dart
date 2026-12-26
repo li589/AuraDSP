@@ -1,46 +1,18 @@
 // audio_control_worker_test.dart — S3-A1 控制面 worker 集成/生命周期测试。
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:auradsp_app/engine/isolate/audio_control_worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String? _findEngineDll() {
-  final candidates = <String>[
-    r'core/desktop/windows/out/Release/auradsp_engine.dll',
-    r'..\..\core\desktop\windows\out\Release\auradsp_engine.dll',
-    r'..\core\desktop\windows\out\Release\auradsp_engine.dll',
-  ];
-  for (final c in candidates) {
-    final f = File(c);
-    if (f.existsSync()) return f.absolute.path;
-  }
-  return null;
-}
-
-String? _findBridgeDll(String name) {
-  final candidates = <String>[
-    '../../core/desktop/windows-drivers/out/Release/$name',
-    '../../test/binaries/windows/$name',
-    '../../dist/AuraDSP-Windows-x64/$name',
-    'build/windows/x64/runner/Release/$name',
-  ];
-  for (final c in candidates) {
-    final f = File(c);
-    if (f.existsSync()) return f.absolute.path;
-  }
-  return null;
-}
+import '_engine_lib.dart';
 
 void main() {
-  final enginePath = _findEngineDll();
+  final foundEnginePath = findEngineLib();
 
   test('worker 在独立 isolate 执行 setParam/setParamStr/latencyRefresh', () async {
-    if (enginePath == null) {
-      markTestSkipped('engine dll not built');
-      return;
-    }
+    final enginePath = engineLibOrSkip(foundEnginePath);
+    if (enginePath == null) { return; }
     final lib = AuraDspLib.load(enginePath);
     final handle = lib.create(48000.0, 480);
     expect(handle.address, isNot(0));
@@ -149,10 +121,8 @@ void main() {
   });
 
   test('worker 执行镜像同步/APO/ASIO 控制与编辑器名单 op', () async {
-    if (enginePath == null) {
-      markTestSkipped('engine dll not built');
-      return;
-    }
+    final enginePath = engineLibOrSkip(foundEnginePath);
+    if (enginePath == null) { return; }
     final lib = AuraDspLib.load(enginePath);
     final handle = lib.create(48000.0, 480);
     expect(handle.address, isNot(0));
@@ -219,7 +189,7 @@ void main() {
       expect(setBase['ok'], isTrue);
       final getBase = await worker.request({
         'op': 'apoGetBaseline',
-        'slot': 0,
+        'slot': 0
       });
       expect(getBase['rc'], Status.ok);
       expect(getBase['bytes'], [4, 5, 6]);
@@ -297,11 +267,13 @@ void main() {
   });
 
   test('worker 通过真实桥 DLL 走 setParam/setParamStr/setBypass', () async {
-    final vaioPath = _findBridgeDll('auravaio_bridge.dll');
-    if (enginePath == null || vaioPath == null) {
-      markTestSkipped('engine or bridge dll not built');
-      return;
-    }
+    final enginePath = engineLibOrSkip(foundEnginePath);
+    if (enginePath == null) { return; }
+    final vaioPath = bridgeDllOrSkip(
+      findBridgeDll('auravaio_bridge.dll'),
+      'auravaio_bridge.dll',
+    );
+    if (vaioPath == null) { return; }
     final lib = AuraDspLib.load(enginePath);
     final handle = lib.create(48000.0, 480);
     expect(handle.address, isNot(0));
@@ -359,13 +331,19 @@ void main() {
   });
 
   test('worker 执行 replaySession/asioDetect/vaioDetect', () async {
-    final vaioPath = _findBridgeDll('auravaio_bridge.dll');
-    final asioPath = _findBridgeDll('auraio_bridge.dll') ??
-        _findBridgeDll('auraasio_bridge.dll');
-    if (enginePath == null || vaioPath == null || asioPath == null) {
-      markTestSkipped('engine or bridge dll not built');
-      return;
-    }
+    final enginePath = engineLibOrSkip(foundEnginePath);
+    if (enginePath == null) { return; }
+    final vaioPath = bridgeDllOrSkip(
+      findBridgeDll('auravaio_bridge.dll'),
+      'auravaio_bridge.dll',
+    );
+    if (vaioPath == null) { return; }
+    final asioPath = bridgeDllOrSkip(
+      findBridgeDll('auraio_bridge.dll') ??
+          findBridgeDll('auraasio_bridge.dll'),
+      'auraasio_bridge.dll',
+    );
+    if (asioPath == null) { return; }
     final lib = AuraDspLib.load(enginePath);
     final handle = lib.create(48000.0, 480);
     expect(handle.address, isNot(0));
@@ -403,11 +381,13 @@ void main() {
   });
 
   test('worker 通过真实 VM 桥 DLL 执行掩码控制', () async {
-    final vmPath = _findBridgeDll('auravm_bridge.dll');
-    if (enginePath == null || vmPath == null) {
-      markTestSkipped('engine or vm bridge dll not built');
-      return;
-    }
+    final enginePath = engineLibOrSkip(foundEnginePath);
+    if (enginePath == null) { return; }
+    final vmPath = bridgeDllOrSkip(
+      findBridgeDll('auravm_bridge.dll'),
+      'auravm_bridge.dll',
+    );
+    if (vmPath == null) { return; }
     final lib = AuraDspLib.load(enginePath);
     final handle = lib.create(48000.0, 480);
     expect(handle.address, isNot(0));
@@ -440,10 +420,8 @@ void main() {
   });
 
   test('worker 串行处理并发请求并按发送顺序回执', () async {
-    if (enginePath == null) {
-      markTestSkipped('engine dll not built');
-      return;
-    }
+    final enginePath = engineLibOrSkip(foundEnginePath);
+    if (enginePath == null) { return; }
     final lib = AuraDspLib.load(enginePath);
     final handle = lib.create(48000.0, 480);
     expect(handle.address, isNot(0));
@@ -461,7 +439,7 @@ void main() {
               .setParam(
                 id: 'gate.maxIrSeconds',
                 isFloat: true,
-                value: 1.0 + i,
+                value: 1.0 + i
               )
               .then((_) => order.add(i)),
         );
@@ -479,10 +457,8 @@ void main() {
   });
 
   test('worker 退出后在途请求失败，下次请求可重启', () async {
-    if (enginePath == null) {
-      markTestSkipped('engine dll not built');
-      return;
-    }
+    final enginePath = engineLibOrSkip(foundEnginePath);
+    if (enginePath == null) { return; }
     final lib = AuraDspLib.load(enginePath);
     final handle = lib.create(48000.0, 480);
     expect(handle.address, isNot(0));
@@ -520,10 +496,8 @@ void main() {
   });
 
   test('worker 在 setParam 后发送 pumpState 事件', () async {
-    if (enginePath == null) {
-      markTestSkipped('engine dll not built');
-      return;
-    }
+    final enginePath = engineLibOrSkip(foundEnginePath);
+    if (enginePath == null) { return; }
     final lib = AuraDspLib.load(enginePath);
     final handle = lib.create(48000.0, 480);
     expect(handle.address, isNot(0));
@@ -554,10 +528,8 @@ void main() {
   });
 
   test('worker 就绪回调在首次启动与重启后触发', () async {
-    if (enginePath == null) {
-      markTestSkipped('engine dll not built');
-      return;
-    }
+    final enginePath = engineLibOrSkip(foundEnginePath);
+    if (enginePath == null) { return; }
     final lib = AuraDspLib.load(enginePath);
     final handle = lib.create(48000.0, 480);
     expect(handle.address, isNot(0));

@@ -1,31 +1,16 @@
 // bridge_plugin_worker_test.dart — APP1-70 桥插件控制面 worker 集成/生命周期测试。
-import 'dart:io';
 
 import 'package:auradsp_app/engine/isolate/bridge_plugin_worker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String? _findBridgeDll(String name) {
-  final candidates = <String>[
-    '../../core/desktop/windows-drivers/out/Release/$name',
-    '../../test/binaries/windows/$name',
-    '../../dist/AuraDSP-Windows-x64/$name',
-    'build/windows/x64/runner/Release/$name',
-  ];
-  for (final c in candidates) {
-    final f = File(c);
-    if (f.existsSync()) return f.absolute.path;
-  }
-  return null;
-}
+import '_engine_lib.dart';
 
 void main() {
-  final vaioPath = _findBridgeDll('auravaio_bridge.dll');
+  final foundVaioPath = findBridgeDll('auravaio_bridge.dll');
 
   test('worker 通过真实 VAIO 桥 DLL 执行插件控制面请求', () async {
-    if (vaioPath == null) {
-      markTestSkipped('bridge dll not built');
-      return;
-    }
+    final vaioPath = bridgeDllOrSkip(foundVaioPath, 'auravaio_bridge.dll');
+    if (vaioPath == null) { return; }
     final worker = BridgePluginWorker(
       bridgePaths: {'vaio': vaioPath},
       startTimeout: const Duration(seconds: 5),
@@ -113,10 +98,8 @@ void main() {
   });
 
   test('worker 串行处理并发请求并按发送顺序回执', () async {
-    if (vaioPath == null) {
-      markTestSkipped('bridge dll not built');
-      return;
-    }
+    final vaioPath = bridgeDllOrSkip(foundVaioPath, 'auravaio_bridge.dll');
+    if (vaioPath == null) { return; }
     final worker = BridgePluginWorker(
       bridgePaths: {'vaio': vaioPath},
       startTimeout: const Duration(seconds: 5),
@@ -139,10 +122,8 @@ void main() {
   });
 
   test('worker 退出后在途请求失败，下次请求可重启', () async {
-    if (vaioPath == null) {
-      markTestSkipped('bridge dll not built');
-      return;
-    }
+    final vaioPath = bridgeDllOrSkip(foundVaioPath, 'auravaio_bridge.dll');
+    if (vaioPath == null) { return; }
     final worker = BridgePluginWorker(
       bridgePaths: {'vaio': vaioPath},
       startTimeout: const Duration(seconds: 5),
@@ -164,10 +145,8 @@ void main() {
   });
 
   test('worker 未知桥/关闭后请求返回结构化错误', () async {
-    if (vaioPath == null) {
-      markTestSkipped('bridge dll not built');
-      return;
-    }
+    final vaioPath = bridgeDllOrSkip(foundVaioPath, 'auravaio_bridge.dll');
+    if (vaioPath == null) { return; }
     final worker = BridgePluginWorker(
       bridgePaths: {'vaio': vaioPath},
       startTimeout: const Duration(seconds: 5),

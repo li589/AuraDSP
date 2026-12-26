@@ -61,7 +61,7 @@ void main() {
           return {
             'ok': true,
             'ensured': true,
-            'channels': payload['channels'],
+            'channels': payload['channels']
           };
         case 'unloadVirtualSink':
           return {'ok': true, 'channels': 0};
@@ -81,7 +81,7 @@ void main() {
     expect((await worker.unloadVirtualSink())['channels'], 0);
     expect((await worker.defaultSinkName())['name'], 'alsa_output.x');
     expect((await worker.findLoopbackSource())['source'],
-        'auradsp_virtual.monitor');
+        'auradsp_virtual.monitor',);
     expect((await worker.asoundLoopbackLoaded())['loaded'], isTrue);
     expect(seen, [
       'ensureVirtualSink',
@@ -106,11 +106,11 @@ void main() {
 
     final linux = readRepoSource('lib/engine/audio_isolate_linux.dart');
     final asyncBody =
-        extractBodyAfter(linux, 'Future<void> reportStatusAsync()');
+        extractBodyAfter(linux, 'Future<void> reportStatusAsync()',);
     expect(asyncBody, contains('_probeSnapshot()'));
     expect(asyncBody, contains('_statusEvent('));
     expect(asyncBody, contains('_serializeMode('));
-    final probeBody = extractBodyAfter(linux, 'Future<Map<String, dynamic>?> _probeSnapshot()');
+    final probeBody = extractBodyAfter(linux, 'Future<Map<String, dynamic>?> _probeSnapshot()',);
     expect(probeBody, contains('LinuxProbeWorker'));
     expect(probeBody, contains('worker.probe()'));
     expect(linux, contains('void reportStatus()'));
@@ -131,11 +131,11 @@ void main() {
 
     final linux = readRepoSource('lib/engine/audio_isolate_linux.dart');
     final applyAsync =
-        extractBodyAfter(linux, 'Future<void> applyModeAsync(String mode)');
+        extractBodyAfter(linux, 'Future<void> applyModeAsync(String mode)',);
     expect(applyAsync, contains('_applyModeInnerAsync'));
     expect(applyAsync, contains('_serializeMode('));
     final innerAsync =
-        extractBodyAfter(linux, 'Future<void> _applyModeInnerAsync(String mode)');
+        extractBodyAfter(linux, 'Future<void> _applyModeInnerAsync(String mode)',);
     expect(innerAsync, contains('worker.ensureVirtualSink('));
     expect(innerAsync, contains('worker.unloadVirtualSink()'));
     expect(innerAsync, contains('worker.defaultSinkName()'));
@@ -151,7 +151,7 @@ void main() {
     expect(onChanged, contains('_rebuildVirtualAsync()'));
     expect(onChanged, isNot(contains('_applyModeInner(')));
     final rebuild =
-        extractBodyAfter(linux, 'Future<void> _rebuildVirtualAsync()');
+        extractBodyAfter(linux, 'Future<void> _rebuildVirtualAsync()',);
     expect(rebuild, contains('_applyModeInnerAsync('));
     expect(rebuild, contains('_serializeMode('));
   });
@@ -195,6 +195,53 @@ void main() {
     final restarted = await worker.probe();
     expect(restarted['ok'], isTrue);
     expect(starts, 2);
+    await worker.close();
+    workerPort.close();
+  });
+
+  test('RV27-A-08 ensure 超时放弃后安排状态对账重发期望状态', () async {
+    final worker = LinuxProbeWorker(
+      probeTimeout: const Duration(milliseconds: 50),
+      reconcileDelay: const Duration(milliseconds: 30),
+    );
+    final workerPort = ReceivePort();
+    SendPort? replyPort;
+    var starts = 0;
+    final seenOps = <String>[];
+    worker.debugStart = (reply) async {
+      starts++;
+      replyPort = reply;
+      return workerPort.sendPort;
+};
+    worker.debugDropRequestsForTest = true;
+    final timedOut = await worker.ensureVirtualSink(8);
+    expect(timedOut['ok'], isFalse);
+    expect(timedOut['error'], 'probe timeout');
+    expect(starts, 1);
+
+    // 对账轮：新 worker 收到 ensureVirtualSink(8) 并成功回执。
+    worker.debugDropRequestsForTest = false;
+    workerPort.listen((raw) {
+      if (raw is! Map) return;
+      final m = Map<String, dynamic>.from(raw);
+      seenOps.add('${m['op']}:${m['channels']}');
+      final reqId = m['reqId'];
+      if (reqId is! int) return;
+      replyPort?.send({
+        'reqId': reqId,
+        'ok': true,
+        'ensured': true,
+        'channels': m['channels'],
+      });
+    });
+    // 等对账至少跑一轮（有界轮数内自动收口）。
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(
+      seenOps,
+      contains('ensureVirtualSink:8'),
+      reason: '超时后必须以新 worker 重发期望状态对账',
+    );
+    expect(starts, greaterThanOrEqualTo(2));
     await worker.close();
     workerPort.close();
   });
