@@ -261,11 +261,11 @@ def clean_windows_env(env: Dict[str, str]) -> Dict[str, str]:
         if key_lower == "path":
             if "path" in seen:
                 existing_key = seen["path"]
-                existing = cleaned.get(existing_key, "").split(os.pathsep)
-                for item in value.split(os.pathsep):
+                existing = cleaned.get(existing_key, "").split(";")
+                for item in value.split(";"):
                     if item and item not in existing:
                         existing.append(item)
-                cleaned[existing_key] = os.pathsep.join(existing)
+                cleaned[existing_key] = ";".join(existing)
             else:
                 seen["path"] = path_key
                 cleaned[path_key] = value
