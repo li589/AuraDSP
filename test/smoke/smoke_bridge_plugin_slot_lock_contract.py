@@ -5,7 +5,8 @@
 H1（2026-12-25 复审）：桥插件 worker 的原生调用若与桥 stop 销毁引擎并发，
 会踩已释放的引擎句柄/模块。修复口径：
   * ASIO/VAIO 所有 *_plugin_slot_* 导出统一持有 g_pluginControlMutex，
-    且 running 检查与引擎/插件函数指针访问都在锁内；
+    且 running 检查与引擎/插件函数指针访问都在锁内（ASIO 经
+    PluginSessionGuard 持锁并复检会话代际+running，RV27-B-02）；
   * VM 所有 vb_plugin_slot_* 导出统一持有 g_engineMut（group_ready 仅读
     原子位图，不碰引擎，明确豁免），running 检查在锁内；
   * 三桥 stop 销毁路径用 try_lock 同一把锁，拿不到即 quarantine；
@@ -102,7 +103,7 @@ asio = read("core/desktop/windows-drivers/bridge/asio_bridge/AsioBridge.cpp")
 vaio = read("core/desktop/windows-drivers/bridge/vaio_bridge/VaioBridge.cpp")
 vm = read("core/desktop/windows-drivers/bridge/vm_bridge/VmBridge.cpp")
 
-asio_lock = "std::lock_guard<std::mutex> lock(g_pluginControlMutex);"
+asio_lock = "PluginSessionGuard guard;"
 vaio_lock = "std::lock_guard<std::mutex> lock(g_pluginControlMutex);"
 vm_lock = "std::lock_guard<std::mutex> eng(g_engineMut);"
 
@@ -119,7 +120,7 @@ for name in asio_names:
     body = function_body(asio, name)
     bad = slot_violations(
         body or "", asio_lock,
-        "InterlockedCompareExchange(&g_b.running, 0, 0)",
+        "guard.ok()",
         ("g_b.engine", "g_pluginFns", "auraplugin::Slot"))
     check(not bad, "ASIO %s 锁内检查/访问 (%s)" % (name, ",".join(bad) or "ok"))
 
@@ -138,6 +139,13 @@ for name in vm_names:
         "InterlockedCompareExchange(&g_b.running, 0, 0)",
         ("PluginEngine", "g_pluginFns", "auraplugin::Slot", "g_b.ctx.eng"))
     check(not bad, "VM %s 锁内检查/访问 (%s)" % (name, ",".join(bad) or "ok"))
+
+# PluginSessionGuard 本体必须真持 g_pluginControlMutex 且 ok() 复检
+# running+代际，否则上面的 token 判别会被空守卫骗过。
+check("lock(g_pluginControlMutex)" in asio
+      and "g_pluginSessionGen" in asio
+      and "InterlockedCompareExchange(&g_b.running, 0, 0) != 0" in asio,
+      "ASIO PluginSessionGuard 持锁且复检 running/代际")
 
 # group_ready 明确豁免：只读原子位图，不碰引擎；不得偷偷引入引擎访问。
 group_ready = function_body(vm, "vb_plugin_slot_group_ready") or ""
@@ -169,35 +177,31 @@ check("g_pluginFns.Resolve(nullptr);" in vm_destroy,
       "VM DestroyEngines 清空 g_pluginFns")
 
 # ---- 反向自检：判别器必须能抓住缺锁/锁后访问/重复锁 ----
-good = "void f() {\n  std::lock_guard<std::mutex> lock(g_pluginControlMutex);\n" \
-       "  if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;\n" \
+good = "void f() {\n  PluginSessionGuard guard;\n" \
+       "  if (!guard.ok()) return 0;\n" \
        "  return g_b.engine ? 1 : 0;\n}\n"
-bad_missing = "void f() {\n  if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;\n" \
+bad_missing = "void f() {\n  if (!guard.ok()) return 0;\n" \
               "  return g_b.engine ? 1 : 0;\n}\n"
-bad_order = "void f() {\n  if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;\n" \
-            "  std::lock_guard<std::mutex> lock(g_pluginControlMutex);\n" \
+bad_order = "void f() {\n  if (!guard.ok()) return 0;\n" \
+            "  PluginSessionGuard guard;\n" \
             "  return g_b.engine ? 1 : 0;\n}\n"
 bad_use = "void f() {\n  int x = g_b.engine ? 1 : 0;\n" \
-          "  std::lock_guard<std::mutex> lock(g_pluginControlMutex);\n" \
-          "  if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;\n" \
+          "  PluginSessionGuard guard;\n" \
+          "  if (!guard.ok()) return 0;\n" \
           "  return x;\n}\n"
-check(not slot_violations(good, asio_lock,
-                          "InterlockedCompareExchange(&g_b.running, 0, 0)",
-                          ("g_b.engine",)),
+check(not slot_violations(good, asio_lock, "guard.ok()", ("g_b.engine",)),
       "反向自检：合规样本不报违规")
-check("missing-lock" in slot_violations(bad_missing, asio_lock,
-                                        "InterlockedCompareExchange(&g_b.running, 0, 0)",
+check("missing-lock" in slot_violations(bad_missing, asio_lock, "guard.ok()",
                                         ("g_b.engine",)),
       "反向自检：缺锁样本判违规")
 check("running-check-outside-lock" in slot_violations(bad_order, asio_lock,
-                                                      "InterlockedCompareExchange(&g_b.running, 0, 0)",
+                                                      "guard.ok()",
                                                       ("g_b.engine",)),
       "反向自检：running 检查在锁外判违规")
 check("engine-use-outside-lock:g_b.engine" in slot_violations(bad_use, asio_lock,
-                                                              "InterlockedCompareExchange(&g_b.running, 0, 0)",
+                                                              "guard.ok()",
                                                               ("g_b.engine",)),
       "反向自检：引擎访问在锁外判违规")
-
 print()
 if FAIL:
     print("bridge plugin slot lock contract FAILURES:", FAIL)
