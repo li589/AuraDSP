@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ..common import die, log
+from ..common import die, log, normalize_config
 from .signing import (export_test_certificate, resolve_signature_mode,
                       resolve_setup_signature_check,
                       resolve_signer_thumbprint, run_ps_file, sign_file)
@@ -65,6 +65,14 @@ def installer_configure_args(args) -> list[str]:
     return configure
 
 
+def _installer_config(args) -> str:
+    return normalize_config(getattr(args, "build_type", "Release") or "Release")
+
+
+def _flutter_build_flag(config: str) -> str:
+    return "--debug" if config == "Debug" else "--release"
+
+
 def build_installer_artifacts(args) -> Path:
     """--build-installer：构建引导壳与向导，汇集到 build/installer/dist。"""
     if os.name != "nt":
@@ -72,26 +80,28 @@ def build_installer_artifacts(args) -> Path:
                   "（引导壳需 MSVC、向导需 flutter build windows）")
     dist = INSTALLER_BUILD_DIR
     signature_mode = resolve_signature_mode(args)
+    config = _installer_config(args)
     boot_build = BUILD_DIR / "installer" / "bootstrapper"
 
-    log("构建引导壳（cmake）…")
+    log(f"构建引导壳（cmake，{config}）…")
     configure = installer_configure_args(args)
     subprocess.run(configure, check=True)
-    subprocess.run(["cmake", "--build", str(boot_build), "--config", "Release"],
+    subprocess.run(["cmake", "--build", str(boot_build), "--config", config],
                    check=True)
-    shell = boot_build / "Release" / "bootstrapper.exe"
+    shell = boot_build / config / "bootstrapper.exe"
     if not shell.is_file():
         raise die(f"引导壳构建完成但产物缺失: {shell}")
-    log("构建向导（flutter build windows）…")
+    log(f"构建向导（flutter build windows，{config}）…")
     # 经 win_env_sanitize 启动：Windows 上 flutter 是 .bat 垫片，subprocess
     # 直接 spawn 批处理会 FileNotFoundError（CreateProcess 只补 .exe）；同时
     # 该脚本归一化环境变量大小写重复键——否则 MSBuild 会因
     # ArgumentException('path') 起不来编译器，编译"成功"却产出陈旧二进制。
     subprocess.run([sys.executable, str(ENV_SANITIZER), "flutter", "build",
-                    "windows", "--release", "--no-tree-shake-icons"],
+                    "windows", _flutter_build_flag(config),
+                    "--no-tree-shake-icons"],
                    cwd=WIZARD_DIR, check=True)
 
-    runner = WIZARD_DIR / "build" / "windows" / "x64" / "runner" / "Release"
+    runner = WIZARD_DIR / "build" / "windows" / "x64" / "runner" / config
     if not (runner / "auradsp_setup.exe").is_file():
         raise die(f"向导构建完成但产物缺失: {runner}")
 
@@ -122,6 +132,7 @@ def _sha256_file(path: Path) -> str:
 def _stamp_payload(args, dist: Path) -> dict:
     mode = resolve_signature_mode(args)
     return {
+        "buildType": _installer_config(args),
         "signatureMode": mode,
         "setupSignatureCheck": resolve_setup_signature_check(args, mode),
         "publisherThumbprint": resolve_signer_thumbprint(args),
@@ -141,6 +152,8 @@ def write_installer_stamp(args, dist: Path) -> Path:
 
 def resolve_installer_dir(args) -> Path:
     if args.build_installer:
+        if getattr(args, "_installer_built", False):
+            return INSTALLER_BUILD_DIR
         return build_installer_artifacts(args)
     p = Path(args.installer_build_dir) if args.installer_build_dir else INSTALLER_BUILD_DIR
     if not (p / "bootstrapper.exe").is_file() or not (p / "wizard" / "auradsp_setup.exe").is_file():
@@ -180,7 +193,8 @@ def build_staging(args) -> None:
         invoke_build_script,
         staging_build_argv,
     )
-    argv = staging_build_argv(args.build_type, args.skip_drivers)
+    argv = staging_build_argv(args.build_type, args.skip_drivers,
+                              force=bool(getattr(args, "force", False)))
     log(f"构建 staging: build_windows.ps1 {' '.join(argv)}")
     # 经 run_ps_file：pwsh 优先。build_windows.ps1 无 BOM 含中文，5.1 按
     # ANSI 解码会解析期报错；且 5.1 会继承 pwsh 7 的 PSModulePath 而加载错模块。

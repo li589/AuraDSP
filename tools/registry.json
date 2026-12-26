@@ -131,7 +131,7 @@
         "win"
       ],
       "interpreter": "python",
-      "desc": "Windows 全栈构建/产物整理/资源打包流水线（兼容旧参数）"
+      "desc": "Windows 全栈构建（build --platform windows 的等价别名；兼容旧参数）"
     },
     {
       "name": "build",
@@ -142,7 +142,7 @@
         "linux"
       ],
       "interpreter": "python",
-      "desc": "统一构建入口（--platform windows|linux|android）"
+      "desc": "统一构建入口（--platform windows|linux|android；build-<p> 为等价别名）"
     },
     {
       "name": "build-linux",
@@ -152,7 +152,7 @@
         "linux"
       ],
       "interpreter": "python",
-      "desc": "Linux 构建（CMake/projectM 桥/Flutter/sync）"
+      "desc": "Linux 构建（build --platform linux 的等价别名；CMake/projectM 桥/Flutter/sync）"
     },
     {
       "name": "build-android",
@@ -163,7 +163,18 @@
         "linux"
       ],
       "interpreter": "python",
-      "desc": "Android 构建（Flutter APK/AAB + KSU 模块）"
+      "desc": "Android 构建（build --platform android 的等价别名；Flutter APK/AAB + HAL + KSU）"
+    },
+    {
+      "name": "pack",
+      "path": "../installer/pack.py",
+      "group": "pack",
+      "platforms": [
+        "win",
+        "linux"
+      ],
+      "interpreter": "python",
+      "desc": "统一打包入口（--platform windows|linux|android；pack-<p> 为等价别名）"
     },
     {
       "name": "pack-windows",
@@ -173,7 +184,7 @@
         "win"
       ],
       "interpreter": "python",
-      "desc": "Windows 打包（driver/portable/setup/staging；契约不变）"
+      "desc": "Windows 打包（pack --platform windows 的等价别名；--build 一键构建并打包）"
     },
     {
       "name": "pack-linux",
@@ -183,7 +194,7 @@
         "linux"
       ],
       "interpreter": "python",
-      "desc": "Linux 打包（deb/driver/AppImage/portable；--build 先构建）"
+      "desc": "Linux 打包（pack --platform linux 的等价别名；--build 先构建）"
     },
     {
       "name": "pack-android",
@@ -194,7 +205,7 @@
         "linux"
       ],
       "interpreter": "python",
-      "desc": "Android 打包（APK/AAB/KSU；--build 先构建）"
+      "desc": "Android 打包（pack --platform android 的等价别名；--build 先构建）"
     },
     {
       "name": "theme",
@@ -321,8 +332,8 @@
     },
     {
       "name": "fetch-api",
-      "path": "build/fetch_via_api.py",
-      "group": "build",
+      "path": "remote/fetch_via_api.py",
+      "group": "remote",
       "desc": "受限网络下用 Git Data API 逐字重建远端提交",
       "platforms": [
         "win",
@@ -332,8 +343,8 @@
     },
     {
       "name": "fetch-release",
-      "path": "build/download_release.py",
-      "group": "build",
+      "path": "remote/download_release.py",
+      "group": "remote",
       "desc": "GitHub Release 资产多通道下载（官方+镜像兜底）与 SHA256SUMS 对账",
       "platforms": [
         "win",
@@ -343,8 +354,8 @@
     },
     {
       "name": "push-api",
-      "path": "build/push_via_api.py",
-      "group": "build",
+      "path": "remote/push_via_api.py",
+      "group": "remote",
       "desc": "受限网络下用 GitHub REST API 推送（组装 blob/tree/commit）",
       "platforms": [
         "win",
@@ -354,8 +365,8 @@
     },
     {
       "name": "scan-strings",
-      "path": "build/scan_engine_strings.py",
-      "group": "build",
+      "path": "probes/scan_engine_strings.py",
+      "group": "probe",
       "desc": "引擎内置字符串/预设数值扫描器",
       "platforms": [
         "win",
@@ -365,7 +376,7 @@
     },
     {
       "name": "build-watch-dex",
-      "path": "build/build_watch_dex.py",
+      "path": "../installer/build/android/build_watch_dex.py",
       "group": "build",
       "desc": "构建 watch_daemon.dex",
       "platforms": [
@@ -376,8 +387,8 @@
     },
     {
       "name": "patch-tester",
-      "path": "build/patch_flutter_tester_profiler.py",
-      "group": "build",
+      "path": "probes/patch_flutter_tester_profiler.py",
+      "group": "probe",
       "desc": "给 flutter_tester 打/还原 profiler 补丁",
       "platforms": [
         "win",
@@ -488,7 +499,7 @@
     },
     {
       "name": "res-build",
-      "path": "themes/resource_pipeline/build_packages.py",
+      "path": "../installer/build/resources/build_packages.py",
       "group": "themes",
       "desc": "按声学功能分类的四级分发资源包构建",
       "platforms": [

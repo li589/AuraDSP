@@ -3,7 +3,12 @@
 # AuraDSP 引擎的进程外效果库：registrar 核心（AIDL IEffect + FMQ 数据面）
 # + engine/ 唯一内核（auradsp C ABI，单核源表）+ AIDL NDK 生成桩。
 #
-# 构建（Windows Git Bash）：
+# 构建（推荐统一入口，自动解析 NDK/CMake/Ninja 并在 aidl-gen 缺失时生成）：
+#   python tools/run.py build --platform android --targets hal --config Release
+#   （或 python tools/run.py pack --platform android --build --ksu require）
+#   产物：core/android/hal/effect/build/libauradsp_effect.so
+#
+# 手工排障构建（Windows Git Bash）：
 #   NDK=/d/myPrograms/AndroidDevelop/Android-SDK/ndk/30.0.14904198
 #   CM=/d/myPrograms/AndroidDevelop/Android-SDK/cmake/3.22.1/bin/cmake.exe
 #   "$CM" -S core/android/hal/effect -B core/android/hal/effect/build -G Ninja \
@@ -15,7 +20,8 @@
 #
 # 约束：
 #   - NDK clang 与 registrar/build.sh 同档（android34 / C++20 / 16KB 页对齐）
-#   - aidl-gen/ 是本地生成物（gitignore），缺失时按 core/android/README.md §2 再生成
+#   - aidl-gen/ 是本地生成物（gitignore）；构建层会在缺失时自动生成，
+#     手工构建前按 core/android/README.md §2 再生成
 #   - 导出集只允许 createEffect/queryEffect/destroyEffect（version_script），
 #     引擎 C ABI 符号全部 local——audioserver 进程内零符号冲突
 cmake_minimum_required(VERSION 3.20)
@@ -39,7 +45,8 @@ set(STUBS_DIR "${ANDROID_DIR}/stubs")
 if(NOT EXISTS "${AIDL_GEN_DIR}/gen-src")
     message(FATAL_ERROR
         "aidl-gen/gen-src 缺失（本地生成物，不入库）："
-        "按 core/android/README.md §2 用 aidl 重新生成")
+        "先运行 python tools/run.py build --platform android --targets hal"
+        "（构建层自动生成），或按 core/android/README.md §2 手工生成")
 endif()
 
 # ---- 引擎唯一内核（单核源表，与 App/桌面同一份） ----

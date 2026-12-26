@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     此脚本整合 Windows 全流程构建与资源分发：
-    1. 进程自检：自动检查并解除正在运行的 auradsp_app.exe 文件锁定；
+    1. 进程自检：检查正在运行的 auradsp_app.exe；-Force 时自动结束进程解除文件锁定；
     2. C++ 核心引擎：自动编译/更新 auradsp_engine.dll；
     3. C++ 驱动常驻桥：编译 auravm_bridge.dll、auravaio_bridge.dll、auraasio_bridge.dll；
     4. Flutter 桌面端：编译 auradsp_app.exe 及其 Windows Runner 运行环境；
@@ -33,18 +33,20 @@ param(
     # 不进入发行包；3b 的 MSBuild 曾两次僵死卡住整条 -Package 流水线。
     # 门禁应另跑 run_smoke_relevant.bat；发行急用时可跳过本步。
     [switch]$SkipTestTargets = $false,
-    # switch 带默认值 $true 在 PowerShell 里会**让脚本无法被调用**
-    # （报「多次指定了参数 'Force'」）。此处保留 switch 无默认值，
-    # 函数体里按「未显式传入则视为开启」处理原意。
-    [switch]$Force
+    # 默认不自动终止占用进程；-Force 显式开启。
+    # 统一 CLI 用 -Force/-NoForce 显式传参（-File 模式不支持 -Force:$false）。
+    [switch]$Force,
+    [switch]$NoForce
 )
 
 $ErrorActionPreference = "Stop"
 
-# 保持原意：默认自动终止占用 DLL 的应用（原 [switch]$Force = $true 想表达的）。
-# switch 不能带默认值，故在函数体里显式赋值。
-if (-not $PSBoundParameters.ContainsKey('Force')) {
-    $Force = $true
+# 默认 $Force=$false；-Force 开启、-NoForce 显式关闭（兼容统一 CLI 传参）。
+if ($NoForce -and $Force) {
+    throw "-Force 与 -NoForce 不能同时使用"
+}
+if ($NoForce) {
+    $Force = $false
 }
 
 # TLS-111: Debug must not produce a same-named release zip with
@@ -805,9 +807,9 @@ else {
 # Step 6: 资源全量扩展包构建与最终打包归档
 # -------------------------------------------------------------------------
 if ($BuildAddons) {
-    Write-Host "`n[6/6] 生成独立扩展资源包 (tools/themes/resource_pipeline/build_packages.py)..." -ForegroundColor Yellow
+    Write-Host "`n[6/6] 生成独立扩展资源包 (installer/build/resources/build_packages.py)..." -ForegroundColor Yellow
 Send-UiStep "[6/6] 生成独立扩展资源包..."
-    python "$ProjectRoot\tools\themes\resource_pipeline\build_packages.py"
+    python "$ProjectRoot\installer\build\resources\build_packages.py"
     if ($LASTEXITCODE -ne 0) {
         throw "build_packages.py failed (exit=$LASTEXITCODE)"
     }

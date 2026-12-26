@@ -13,19 +13,19 @@ DNS 污染、TLS 握手超时、连接重置；api.github.com 相对稳定。本
 用法
 ----
     # 下载某 tag 的全部资产（默认输出到 dist/downloads/<tag>）
-    python tools/build/download_release.py resources-v0.0.2
+    python tools/remote/download_release.py resources-v0.0.2
 
     # 只下指定的两个文件
-    python tools/build/download_release.py resources-v0.0.2 -f SHA256SUMS.txt -f auradsp-resource-core.zip
+    python tools/remote/download_release.py resources-v0.0.2 -f SHA256SUMS.txt -f auradsp-resource-core.zip
 
     # 指定输出目录 / 超时 / 重试轮数
-    python tools/build/download_release.py resources-v0.0.2 -o D:\\dl --timeout 20 --rounds 2
+    python tools/remote/download_release.py resources-v0.0.2 -o D:\\dl --timeout 20 --rounds 2
 
     # 只校验本地已有文件（不下载）
-    python tools/build/download_release.py resources-v0.0.2 --check-only
+    python tools/remote/download_release.py resources-v0.0.2 --check-only
 
     # 不用 gh CLI，走 urllib 调 API（需要能连 api.github.com）
-    python tools/build/download_release.py resources-v0.0.2 --no-gh
+    python tools/remote/download_release.py resources-v0.0.2 --no-gh
 
 约定
 ----

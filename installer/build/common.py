@@ -60,6 +60,39 @@ def get_project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def host_platform() -> str:
+    """当前宿主平台：windows / linux / macos / other。"""
+    if os.name == "nt":
+        return "windows"
+    if sys.platform.startswith("linux"):
+        return "linux"
+    if sys.platform == "darwin":
+        return "macos"
+    return "other"
+
+
+def host_supports(platform: str) -> bool:
+    """目标平台是否允许在当前宿主构建（README 宿主限制口径）。"""
+    host = host_platform()
+    if platform == "windows":
+        return host == "windows"
+    if platform == "linux":
+        return host == "linux"
+    if platform == "android":
+        return host in ("windows", "linux")
+    return False
+
+
+def host_requirement(platform: str) -> str:
+    return {"windows": "Windows", "linux": "Linux",
+            "android": "Windows/Linux"}.get(platform, platform)
+
+
+def host_error(platform: str) -> str:
+    return (f"{platform} 目标只能在 {host_requirement(platform)} 宿主构建"
+            f"（当前宿主: {host_platform()}）")
+
+
 def get_toolchain_config() -> Dict:
     """读取工具链配置（模板 + 本机覆盖深合并）。"""
     project_root = get_project_root()
@@ -228,11 +261,11 @@ def clean_windows_env(env: Dict[str, str]) -> Dict[str, str]:
         if key_lower == "path":
             if "path" in seen:
                 existing_key = seen["path"]
-                existing = cleaned.get(existing_key, "").split(os.pathsep)
-                for item in value.split(os.pathsep):
+                existing = cleaned.get(existing_key, "").split(";")
+                for item in value.split(";"):
                     if item and item not in existing:
                         existing.append(item)
-                cleaned[existing_key] = os.pathsep.join(existing)
+                cleaned[existing_key] = ";".join(existing)
             else:
                 seen["path"] = path_key
                 cleaned[path_key] = value

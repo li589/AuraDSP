@@ -16,16 +16,22 @@ import unittest
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "themes" / "resource_pipeline"
+BP_PATH = (pathlib.Path(__file__).resolve().parents[2]
+           / "installer" / "build" / "resources" / "build_packages.py")
 
 
-def load(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / (name + ".py"))
+def load_path(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
-bp = load("build_packages")
+def load(name):
+    return load_path(name, ROOT / (name + ".py"))
+
+
+bp = load_path("build_packages", BP_PATH)
 co = load("clean_and_organize")
 
 

@@ -16,7 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ..common import die, log, open_progress_ui, ui_cancelled, ui_step
+from ..common import (argparse_config, die, log, open_progress_ui,
+                      ui_cancelled, ui_step)
 from ..hashing import merge_sha256sums
 from ..manifest import refresh_dist_manifest
 from ..naming import RESOURCE_TIERS
@@ -30,7 +31,7 @@ from ..paths import (
 from ..staging import check_staging
 from ..version import resolve_version
 from .driver import build_driver, check_driver_freshness, find_driver_dir
-from .installer_build import build_staging
+from .installer_build import build_installer_artifacts, build_staging
 from .modes import MODE_FUNCS
 from .payload import complete_payload_tree
 from .setup_image import verify as verify_setup
@@ -46,10 +47,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--rebuild-resource-packs", action="store_true")
     ap.add_argument("--packs-dir", type=Path, default=PACKS_DIR)
     ap.add_argument("--staging", type=Path, default=STAGING_DIR)
-    ap.add_argument("--build-staging", action="store_true")
-    ap.add_argument("--build-type", default="Release", choices=("Release", "Debug"))
+    ap.add_argument("--build", action="store_true",
+                    help="一键构建并打包（等价 --build-staging --build-installer）")
+    ap.add_argument("--build-staging", action="store_true",
+                    help="只构建 staging（全量 build_windows.ps1 流程）")
+    ap.add_argument("--config", "--build-type", dest="build_type",
+                    default="Release", type=argparse_config,
+                    choices=("Release", "Debug"),
+                    help="构建配置（Release/Debug；--build-type 为兼容别名）")
     ap.add_argument("--skip-drivers", action="store_true",
                     help="透传 build_windows.ps1 -SkipDrivers")
+    ap.add_argument("--force", action="store_true",
+                    help="透传 build_windows.ps1 -Force（自动结束占用进程；"
+                         "默认不开启）")
     ap.add_argument("--allow-unsigned-driver", action="store_true",
                     help="签名门降级为警告（仅供 pack fixture 测试用假驱动；"
                          "发行打包严禁使用）")
@@ -75,7 +85,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--signtool", default="signtool.exe")
     ap.add_argument("--cert-thumbprint")
     ap.add_argument("--sha256sums", action="store_true")
-    ap.add_argument("--clean", action="store_true")
     ap.add_argument("--what-if", action="store_true")
     ap.add_argument("--no-progress-ui", action="store_true",
                     help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
@@ -84,7 +93,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--require-driver", action="store_true",
                     help="verify 模式下 driver/ 缺失即失败（发行打包用；"
                          "TLS-108：此前缺 driver 会静默跳过签名门仍出包）")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    if args.build:
+        args.build_staging = True
+        args.build_installer = True
+    return args
 
 
 def _resolve_modes(raw: str) -> list[str]:
@@ -179,6 +192,9 @@ def _main_impl(argv: list[str]) -> int:
 
     if args.build_staging and not args.what_if:
         build_staging(args)
+    if args.build_installer and not args.what_if:
+        build_installer_artifacts(args)
+        args._installer_built = True
     if args.rebuild_resource_packs and not args.what_if:
         log("重建资源包（build_packages.py）…")
         subprocess.run([sys.executable, str(RESOURCE_PIPELINE)],

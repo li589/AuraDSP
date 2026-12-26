@@ -68,7 +68,7 @@ version: 0.1.0
 - `0.1.0` 为版本号 `Major.Minor.Patch`，格式受发布总则约束：对外标签写作 `v0.1.0`（`vXX.XX.X`——主、次版本各最多两位数，修订号一位起；修订号超过 9 时进位次版本）。首个正式版本即 `v0.1.0`。
 - 未显式书写 `+构建号` 时，`version_resolver` 默认 `BUILD_NUMBER=1`；对外版本与构建清单版本均保持 `0.1.0`，内部完整版本仍为 `0.1.0.1`。
 
-> **模块独立版本线（2026-12-08 起）**：Magisk / KernelSU 模块只含 HAL 引擎与挂载逻辑、不含 App，走独立版本线。首版同为 `0.1.0`，定义源为 `core/android/ksu_module/module.prop`（`version=` / `versionCode=`），产物名 `AuaraDSP_Engine_v{版本}.zip`。主线 App 与模块版本解耦、可各自演进；完整口径见 [`docs/10-架构/版本双线规范-2026-12-08.md`](../../docs/10-架构/版本双线规范-2026-12-08.md)。
+> **模块独立版本线（2026-12-08 起）**：Magisk / KernelSU 模块只含 HAL 引擎与挂载逻辑、不含 App，走独立版本线。首版同为 `0.1.0`，定义源为 `core/android/ksu_module/module.prop`（`version=` / `versionCode=`），产物名 `AuraDSP_Engine_v{版本}.zip`。主线 App 与模块版本解耦、可各自演进；完整口径见 [`docs/10-架构/版本双线规范-2026-12-08.md`](../../docs/10-架构/版本双线规范-2026-12-08.md)。
 
 在跨平台打包工具启动时，由 `installer/shared/version_resolver.py` 直接解析 `pubspec.yaml`，向各平台打包工具导出统一的环境变量：
 - `AURADSP_VERSION="0.1.0"`
@@ -117,7 +117,7 @@ Android 不套用桌面「驱动包 + 便携包 + 安装包」三件式：一次
 
 - **版本规则**：独立序列，格式同为 `X.Y.Z` 数字版本，**首版 `0.0.1`**，只随资源内容变更递增，与本体版本（如 `v0.1.0`）无对应关系。哪个本体版本配套哪个资源包版本，以本体 Release 说明中的「配套资源包」条目为准（见 §4 引用契约）。
 - **tag 命名**：`resources-v{版本}`（如 `resources-v0.0.1`）。前缀 `resources-` 与本体 tag `v{版本}` 严格区分、避免撞名；同时 §5 的本体发行流水线以 `v*` 为触发条件，`resources-v*` 不会误触发本体发行（将来资源包自动化时用独立的 `resources-v*` 触发条件，二者互不干扰）。
-- **Release 形态**：标题建议 `AuraDSP 资源包 resources-v{版本}`；资产为 `tools/themes/resource_pipeline/build_packages.py`（`python tools/run.py res-build`）的产出（文件名不含版本号，版本由 tag 承载）：`auradsp-resource-core.zip`、`auradsp-resource-full.zip`、`auradsp-addon-headphone-ddc.zip`、`auradsp-addon-acoustic-spaces.zip`、`auradsp-addon-community-tuning.zip`，外加该 Release 专属的 `SHA256SUMS.txt`（§3 同格式）。
+- **Release 形态**：标题建议 `AuraDSP 资源包 resources-v{版本}`；资产为 `installer/build/resources/build_packages.py`（`python tools/run.py res-build`）的产出（文件名不含版本号，版本由 tag 承载）：`auradsp-resource-core.zip`、`auradsp-resource-full.zip`、`auradsp-addon-headphone-ddc.zip`、`auradsp-addon-acoustic-spaces.zip`、`auradsp-addon-community-tuning.zip`，外加该 Release 专属的 `SHA256SUMS.txt`（§3 同格式）。
 - **何时发新版**：仅当资源内容真有变更（曲线 / IR / 脚本增删改）时；本体发版、修复、重打包均不触发资源包发版。
 - **历史 `v0.5.0` 的处置**：现有 `v0.5.0` Release 实为资源包性质的历史发行（2026-10-12），**先保留、不动**；待 `resources-v0.0.1` 建好并校验通过（资产齐全、SHA256 对得上、可正常下载）后，再由 owner 决定删除或保留，删除动作不在任何自动化流程内。在新资源包 Release 就绪前，文档与说明中不把 `v0.5.0` 作为规范引用目标，新引用一律指向 `resources-v*` 系列。
   - **处置结果（2026-11-20 owner 裁定并执行）**：既有 `v0.5.0` Release 已直接改名承接资源包版本线——在同一提交 `4fe1175c` 上新建 tag `resources-v0.0.1`（tag 说明沿用原文），Release 改指新 tag 并更名为「AuraDSP 资源包 0.0.1 — 统一声学资源库与分发包」（正文版本号一并订正，5 个资产原样保留），旧 tag `v0.5.0` 已删除。自此资源包版本线正式启用：资源包按 `x.x.x` 格式单独发版、tag 为 `resources-v{版本}`；软件包维持现行 `vxx.xx.xx`（每段最多两位数）口径不变。
@@ -147,7 +147,7 @@ AuraDSP 包含较为庞大的声学核心资源库（DDC 耳机校准曲线、IR
    - 随主程序安装包或便携包内置分发，保证开箱即用。
    - 存放在运行目录的 `resources/` 下。
 2. **独立资源包 Release (Standalone Resource Release)**：
-   - 由 `tools/themes/resource_pipeline/build_packages.py`（`python tools/run.py res-build`）生成（core 约 20MB / full 约 180MB / addons 若干，如 AutoEq 完整耳机库万条曲线），按 §2.4 的独立版本线单独发 Release，不塞入基础安装包以控制安装程序体积（建议主安装包控制在 60MB~90MB 以内），本体发版时不重复上传这些资产。
+   - 由 `installer/build/resources/build_packages.py`（`python tools/run.py res-build`）生成（core 约 20MB / full 约 180MB / addons 若干，如 AutoEq 完整耳机库万条曲线），按 §2.4 的独立版本线单独发 Release，不塞入基础安装包以控制安装程序体积（建议主安装包控制在 60MB~90MB 以内），本体发版时不重复上传这些资产。
    - **引用契约（本体如何指向资源包）**：
      - 每个本体 Release 的说明（`RELEASE_NOTES.md` 与 GitHub Release 正文）必须包含「配套资源包」条目：资源包版本号、tag、下载地址与 SHA-256 校验值（抄自资源包 Release 的 `SHA256SUMS.txt`）。
      - 下载地址为版本钉死的直链，不用浮动地址：`https://github.com/li589/AuraDSP/releases/download/resources-v{RESVER}/auradsp-resource-full.zip`（addons 同理换文件名）。钉死版本保证校验值长期有效、配套关系可复现。

@@ -4,18 +4,21 @@
 `--only deb,driver` 这类命令行，收编实现不能改调用方式。因此
 `installer/linux/pack.sh` 保留为转发壳，`--help` 文案也照抄原注释。
 
-新增两个原有 Windows 侧具备、Linux 侧缺失的能力（不改变旧参数语义）：
+新增三个原有 Windows 侧具备、Linux 侧缺失的能力（不改变旧参数语义）：
 
-  --what-if   只推演清单与路径，不落任何产物（release.py --dry-run 用）
-  --version   覆盖版本号（格式 vXX.XX.X 校验，同 pack.py）
+  --what-if          只推演清单与路径，不落任何产物（release.py --dry-run 用）
+  --version          覆盖版本号（格式 vXX.XX.X 校验，同 pack.py）
+  --no-progress-ui   不打开进度小窗（默认 Windows/Linux 桌面有显示时打开）
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
-from ..common import log, reconfigure_streams
+from ..common import (argparse_config, die, log, open_progress_ui,
+                      reconfigure_streams, ui_cancelled, ui_step)
 from ..manifest import refresh_dist_manifest
 from ..naming import LINUX_MODES, RESOURCE_TIERS
 from ..paths import (
@@ -37,6 +40,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         description="AuraDSP Linux 打包入口（产物构成见 installer/docs/03 §5）")
     ap.add_argument("--build", action="store_true",
                     help="先一键构建（引擎 → Flutter bundle → sync）再打包")
+    ap.add_argument("--config", default="Release", type=argparse_config,
+                    choices=("Release", "Debug"),
+                    help="构建配置（Release/Debug，默认 Release；仅 --build 生效）")
     ap.add_argument("--bundle", type=Path, default=LINUX_BUNDLE,
                     help="Flutter Linux bundle 目录")
     ap.add_argument("--out", type=Path, default=DIST_DIR, help="产物输出目录")
@@ -50,6 +56,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="覆盖版本号（vXX.XX.X）")
     ap.add_argument("--what-if", action="store_true",
                     help="只推演，不复制/不合并/不打包")
+    ap.add_argument("--no-progress-ui", action="store_true",
+                    help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     return ap.parse_args(argv)
 
 
@@ -63,6 +71,26 @@ def _check_reserved() -> None:
 
 
 def main(argv: list[str]) -> int:
+    if "--no-progress-ui" in argv:
+        os.environ["AURADSP_NO_UI"] = "1"
+    if any(a in argv for a in ("-h", "--help", "--what-if")):
+        return _main_impl(argv)
+    ui = open_progress_ui("AuraDSP 打包（Linux）")
+    try:
+        rc = _main_impl(argv)
+    except SystemExit as exc:
+        if ui is not None:
+            if exc.code in (0, None):
+                ui.done(ok=True, text="")
+            else:
+                ui.done(ok=False, text=str(exc)[:120])
+        raise
+    if ui is not None:
+        ui.done(ok=rc == 0, text="打包完成" if rc == 0 else f"退出码 {rc}")
+    return rc
+
+
+def _main_impl(argv: list[str]) -> int:
     reconfigure_streams()
     args = parse_args(argv)
 
@@ -73,7 +101,11 @@ def main(argv: list[str]) -> int:
     selected = modes.parse_only(args.only)
 
     if args.build and not args.what_if:
-        build_mod.build_linux()
+        ui_step("构建")
+        build_mod.build_linux_config(args.config)
+    if ui_cancelled():
+        raise die("用户从进度窗取消打包")
+    ui_step("打包")
 
     with bundle_mod.staged_bundle(args.bundle, args.out, args.resources,
                                   args.packs_dir, args.what_if) as work:

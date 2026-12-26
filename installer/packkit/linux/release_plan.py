@@ -173,7 +173,7 @@ class LinuxPlan:
                 f"{names.build('appimage')} 等四件）")
 
     # ---- 执行 ----
-    def prepare(self, build: bool) -> None:
+    def prepare(self, build: bool, force: bool = False) -> None:
         if not build:
             return
         from . import build as build_mod

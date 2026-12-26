@@ -4,7 +4,7 @@
 
 本项目目录汇总了 AuraDSP 面向所有支持平台的安装包制作、打包脚本、元数据管理，以及**自主研发的 Windows 安装向导子项目**。所有发行产物均遵循统一的工程标准，最终成果集中输出至根目录下的 `dist/` 目录。
 
-> **当前状态（2026-12-24 更新）**：**发布规范已裁定**（版本号 `vXX.XX.X`、首版 v0.1.0、发行平台 Win+Linux+Android、只从 `main` 构建、门禁全绿、每平台驱动包+便携包+正式安装包三件齐备，见 `docs/01_distribution_architecture.md` 发布总则）。**统一命令已就位**：构建层收进 `installer/build/`（统一 `build` + `build-windows|build-linux|build-android`），打包层收进 `installer/packkit/`，并在 `tools/run.py` 登记 `pack-windows|pack-linux|pack-android`（`group: pack`）与 `build-*` 成对；薄壳 `installer/<platform>/pack.py` 与旧参数契约不变。**三侧均已落地到「拉取即可构建发行包」**：Linux 一键 `python tools/run.py pack-linux --build`（引擎→bundle→同步→deb / 驱动配置包 / AppImage / tar.gz）；Windows 构建入口 `python tools/run.py build-windows`（底层 `installer/build/windows/build_windows.ps1`，引擎/桥/APO→Flutter→staging 补齐，非交互；`--package` 构建后打包），打包入口 `python tools/run.py pack-windows`（薄壳 `windows/pack.py`，实现见 `packkit/windows/`）；Android 一键 `python tools/run.py pack-android --build`（实现见 `packkit/android/`，split/universal/AAB + 可选 KSU 模块，签名走 `AURADSP_KEYSTORE*` / `toolchain.local.json` 的 `signing.android`，缺密钥回退 debug 并只告警）——**一轮完整交付**统一走 `release.py`（预检→分档打包→交付归集→哈希清单→平台自检；发布通道未接线），配自研两段式安装程序（C++ 引导壳 + Flutter 极光向导，见 `docs/02_windows_installer_design.md` 与 `docs/20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md`），由 `.github/workflows/windows-installer.yml` 在 windows-latest 持续验证编译与打包逻辑。资源包独立版本线（`resources-v*`，从 0.0.1 起）见 01 §2.4。
+> **当前状态（2026-12-26 更新）**：**发布规范已裁定**（版本号 `vXX.XX.X`、首版 v0.1.0、发行平台 Win+Linux+Android、只从 `main` 构建、门禁全绿、每平台驱动包+便携包+正式安装包三件齐备，见 `docs/01_distribution_architecture.md` 发布总则）。**统一命令已就位**：构建层收进 `installer/build/`（统一 `build --platform <p>`，`build-<p>` 为等价别名），打包层收进 `installer/packkit/` + 统一入口 `installer/pack.py`（`pack --platform <p>`，`pack-<p>` 为等价别名）；三端一键构建并打包统一为 `pack --platform <p> --build`（Windows 等价 `--build-staging --build-installer`），`--config Release|Debug` 三端同名同义。**三侧均已落地到「拉取即可构建发行包」**：Linux 一键 `python tools/run.py pack --platform linux --build`（引擎→bundle→同步→deb / 驱动配置包 / AppImage / tar.gz）；Windows 构建入口 `python tools/run.py build --platform windows`（底层 `installer/build/windows/build_windows.ps1`，引擎/桥/APO→Flutter→staging 补齐，非交互；`build-windows --package` 仅遗留便携 zip），打包入口 `python tools/run.py pack --platform windows`（实现见 `packkit/windows/`）；Android 一键 `python tools/run.py pack --platform android --build --ksu require`（实现见 `packkit/android/`，split/universal/AAB + HAL 效果库 + 可选 KSU 模块；HAL 由构建层用 toolchain NDK/SDK CMake 自动构建；签名走 `AURADSP_KEYSTORE*` / `toolchain.local.json` 的 `signing.android`，缺密钥回退 debug 并只告警）——**一轮完整交付**统一走 `release.py`（预检→分档打包→交付归集→哈希清单→平台自检；加 --publish 经 gh CLI 发布 GitHub Release），配自研两段式安装程序（C++ 引导壳 + Flutter 极光向导，见 `docs/02_windows_installer_design.md` 与 `docs/20-执行/Windows安装程序与打包脚本实施设计-2026-11-06.md`），由 `.github/workflows/windows-installer.yml` 在 windows-latest 持续验证编译与打包逻辑。资源包独立版本线（`resources-v*`，从 0.0.1 起）见 01 §2.4；资源包构建实现位于 `installer/build/resources/build_packages.py`（`python tools/run.py res-build`）。
 >
 > **SDK 归口（2026-12-24）**：Android SDK/NDK/JDK 默认读仓库根 `toolchain.json` / `toolchain.local.json` 的 `android` 段（`sdk_root` / `ndk_root` / `java_home`），显式环境变量最高优先；发布签名由 `signing.android` 段兜底（支持 `*_password_cmd`）；Linux projectM SDK 取 `sdk.projectm_linux_x64`，无效时回退本地 vendor 重编。
 >
@@ -20,7 +20,8 @@
 installer/
 ├── README.md                      # 本文档：发行与安装工程总纲
 ├── release.py                     # 统一发布编排（预检→构建→分档打包→交付归集；本轮不发布）
-├── build/                         # 构建层（2026-12-24 迁入）：统一 build.py + windows/linux/android 平台构建（Windows 全栈实现在 build/windows/）
+├── pack.py                        # 统一打包入口（pack --platform <p>；转发 packkit/<p>/cli.py）
+├── build/                         # 构建层：统一 build.py + windows/linux/android 平台构建（Windows 全栈实现在 build/windows/；资源包构建在 build/resources/；watch_daemon.dex 在 build/android/）
 ├── packkit/                       # 打包工具链内核（平台无关内核 + windows/ + linux/ + android/ 平台层，见 docs/07）
 ├── tests/                         # packkit 内核单测（windows/linux/android 三层，CI 同跑）
 ├── docs/                          # 详细架构与技术设计文档
@@ -106,15 +107,18 @@ installer/
 4. **统一命名与版本真相源 (Single Version Source)**：
    - 应用版本号统一从 `app/auradsp_app/pubspec.yaml`（或统一的 version 配置文件）动态解析提取，杜绝各平台打包脚本内硬编码版本号导致的分歧。
 
-### 发布入口（2026-11-20 收敛；2026-12-24 增补统一入口）
+### 发布入口（2026-12-26 统一口径）
 
-- **统一入口（推荐）**：`python tools/run.py pack-windows|pack-linux|pack-android ...`
-  （与 `build-windows|build-linux|build-android` 成对；一键构建并打包用
-  `pack-windows --build-staging --build-installer` / `pack-linux --build` /
-  `pack-android --build`，Windows 亦可 `build-windows --package`）。
+- **统一入口（推荐）**：`python tools/run.py pack --platform <windows|linux|android> ...`
+  （`pack-<p>` 为等价别名；一键构建并打包统一用 `pack --platform <p> --build`，
+  Windows 等价 `--build-staging --build-installer`；`--config Release|Debug` 三端同名同义（Windows 同时作用于 staging 与 installer），
+  Windows `--build-type` 为兼容别名）。
+- **仅构建**：`python tools/run.py build --platform <p> ...`（`build-<p>` 为等价别名）。
 - **单平台打包（薄壳，契约不变）**：`python installer/windows/pack.py ...` / `python installer/linux/pack.py ...`
   / `python installer/android/pack.py ...`
   （或历史入口 `bash installer/linux/pack.sh ...`、`bash installer/android/pack.sh ...`），命令行契约不变。
+- **遗留兼容**：`build-windows --package` 只做驱动签名校验并压出便携 zip，不产出 Setup/driver/portable 发行包；
+  完整打包请用 `pack --platform windows --build`。
 - **一轮完整交付**：`python installer/release.py [--platform windows|linux|android] --round <NN>`
   —— 预检门禁 → 分档打包 → 归集 `deliver-r<NN>/` → 大写哈希清单 + 说明卡 →
   平台自检。`--plan` 只读，`--dry-run` 只做资产探测。
@@ -127,8 +131,8 @@ installer/
     （或 `toolchain.local.json` 的 `signing.android` 段，支持 `*_password_cmd`），
     缺一即回退 debug 并只告警；加 `--signature-mode production` 则把缺签名升级为硬失败
     （防 debug 签名溜进发布产物；2026-12-16 起 Android 也接受该开关）。`--sign` 在 Android 上会被明确拒绝。
-- **发布未接线**：`--publish` 会明确失败。本轮（2026-11-20）只落工具，不产出、不上传、不投放。
-- **进度小窗**：`release.py` 与单平台 pack、测试 runner 默认打开进度小窗（`tools/build/progress_ui.py`），`--no-progress-ui` 或环境变量 `AURADSP_NO_UI=1` 可关；只读调用（`--help`/`--plan`/`--verify`）不开窗。
+- **发布**：`--publish` 经 `gh` CLI 把交付目录资产上传到 GitHub Release（tag = 版本 tag；要求 main 分支、干净工作区、tag 指向 HEAD、gh 可用；已存在 Release 时 `upload --clobber`）。未指定 `--publish` 时只归集不发布。
+- **进度小窗**：`release.py`、Windows/Linux 单平台 pack 与测试 runner 默认打开进度小窗（`tools/build/progress_ui.py`；Linux 无显示环境静默跳过），`--no-progress-ui`（Windows/Linux 打包/发布）或环境变量 `AURADSP_NO_UI=1` 可关；只读调用（`--help`/`--plan`/`--verify`/`--what-if`）不开窗。
 - 分层、命名规范与驱动门禁细则见 `docs/07_打包工具链分层与发布编排-2026-11-20.md`。
 
 ---

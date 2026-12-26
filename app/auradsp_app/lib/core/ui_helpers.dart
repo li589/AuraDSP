@@ -67,13 +67,6 @@ extension AuraBreakpointX on BuildContext {
     AuraBreakpoint.desktop => AuraSpace.pageX,
   };
 
-  /// 卡片内边距：mobile 16 / tablet 18 / desktop 20（= AuraSpace.cardPad）
-  double get responsiveCardPad => switch (auraBreakpoint) {
-    AuraBreakpoint.mobile => AuraSpace.lg,
-    AuraBreakpoint.tablet => 18.0,
-    AuraBreakpoint.desktop => AuraSpace.cardPad,
-  };
-
   /// 内容区最大宽度：mobile 480 / tablet 720 / desktop 1080
   double get responsiveMaxW => switch (auraBreakpoint) {
     AuraBreakpoint.mobile => 480.0,
@@ -278,6 +271,24 @@ class HelpVisibilityScope extends InheritedNotifier<HelpVisibilityController> {
         .dependOnInheritedWidgetOfExactType<HelpVisibilityScope>();
     return scope?.notifier?.isScrollingOrRecent ?? false;
   }
+}
+
+/// 卡片内紧凑布局作用域：由 SectionCard 按卡片内容宽度计算一次，
+/// 供内部滑块等控件复用，避免每个滑块各自套 LayoutBuilder。
+class AuraCompactScope extends InheritedWidget {
+  final bool compact;
+  const AuraCompactScope({
+    super.key,
+    required this.compact,
+    required super.child,
+  });
+
+  static bool? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AuraCompactScope>()?.compact;
+
+  @override
+  bool updateShouldNotify(AuraCompactScope oldWidget) =>
+      compact != oldWidget.compact;
 }
 
 /// 统一帮助徽标（带指向箭头的提示气泡）

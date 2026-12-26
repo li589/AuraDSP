@@ -363,6 +363,9 @@ class PackGroupDispatch(unittest.TestCase):
         run.check_requirements = lambda t: True
         other = "linux" if run.PLATFORM != "linux" else "win"
         run.load_registry = lambda: {"tools": [
+            {"name": "pack", "path": "../installer/pack.py",
+             "group": "pack", "desc": "统一打包",
+             "platforms": [run.PLATFORM], "interpreter": "python"},
             {"name": "pack-android", "path": "../installer/android/pack.py",
              "group": "pack", "desc": "android",
              "platforms": [run.PLATFORM], "interpreter": "python"},
@@ -382,6 +385,16 @@ class PackGroupDispatch(unittest.TestCase):
             return run.main()
         finally:
             sys.argv = orig
+
+    def test_pack_with_option_dispatches_tool(self):
+        self.assertEqual(
+            self._main("pack", "--platform", "linux", "--what-if"), 0)
+        self.assertEqual(self.calls,
+                         [("pack", ["--platform", "linux", "--what-if"])])
+
+    def test_pack_no_args_dispatches_tool(self):
+        self.assertEqual(self._main("pack"), 0)
+        self.assertEqual(self.calls, [("pack", [])])
 
     def test_pack_single_target_forwards_options(self):
         self.assertEqual(

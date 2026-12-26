@@ -97,6 +97,13 @@ class SectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final body = <Widget>[];
+    final wrappedChild = LayoutBuilder(
+      builder: (context, constraints) {
+        final scaler = MediaQuery.textScalerOf(context).scale(1);
+        final compact = constraints.maxWidth < 380 * scaler.clamp(1, 1.6);
+        return AuraCompactScope(compact: compact, child: child);
+      },
+    );
     if (title != null) {
       // 窄屏（<600）：效果器开关左侧的延迟徽标一律不显示（用户裁定
       // 2026-12-04）——窄屏每像素都紧张，延迟仍可在宽屏查看；宽屏不变。
@@ -143,28 +150,15 @@ class SectionCard extends StatelessWidget {
             Text(hint!, style: captionOf(p)),
           ],
           const SizedBox(height: AuraSpace.cardHeadGap),
-          child,
+          wrappedChild,
         ],
       );
 
       body.add(
-        ClipRect(
-          child: AnimatedAlign(
-            alignment: Alignment.topLeft,
-            duration: AuraDur.base,
-            curve: AuraCurve.standard,
-            heightFactor: collapsed ? 0.0 : 1.0,
-            child: AnimatedOpacity(
-              duration: AuraDur.fast,
-              curve: AuraCurve.standard,
-              opacity: collapsed ? 0.0 : 1.0,
-              child: TickerMode(enabled: !collapsed, child: content),
-            ),
-          ),
-        ),
+        _CollapsibleCardContent(collapsed: collapsed, child: content),
       );
     } else {
-      body.add(child);
+      body.add(wrappedChild);
     }
 
     final card = Container(
@@ -191,6 +185,50 @@ class SectionCard extends StatelessWidget {
     );
     // hover 微光：外发光 + accent 描边（仅 hover 存在，静态零成本）
     return _CardHover(child: card);
+  }
+}
+
+/// 折叠卡片内容：首次展开前不构建隐藏内容，避免首屏为关闭的效果卡付构建成本。
+class _CollapsibleCardContent extends StatefulWidget {
+  final bool collapsed;
+  final Widget child;
+  const _CollapsibleCardContent({
+    required this.collapsed,
+    required this.child,
+  });
+
+  @override
+  State<_CollapsibleCardContent> createState() =>
+      _CollapsibleCardContentState();
+}
+
+class _CollapsibleCardContentState extends State<_CollapsibleCardContent> {
+  late bool _hasExpanded = !widget.collapsed;
+
+  @override
+  void didUpdateWidget(_CollapsibleCardContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.collapsed) _hasExpanded = true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final collapsed = widget.collapsed;
+    final content = _hasExpanded ? widget.child : const SizedBox.shrink();
+    return ClipRect(
+      child: AnimatedAlign(
+        alignment: Alignment.topLeft,
+        duration: AuraDur.base,
+        curve: AuraCurve.standard,
+        heightFactor: collapsed ? 0.0 : 1.0,
+        child: AnimatedOpacity(
+          duration: AuraDur.fast,
+          curve: AuraCurve.standard,
+          opacity: collapsed ? 0.0 : 1.0,
+          child: TickerMode(enabled: !collapsed, child: content),
+        ),
+      ),
+    );
   }
 }
 

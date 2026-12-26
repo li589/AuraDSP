@@ -5,6 +5,8 @@ import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/features/widgets.dart';
+import 'package:auradsp_app/ui/chrome.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -383,6 +385,26 @@ void main() {
       expect(find.text('静态'), findsOneWidget);
       await tester.tap(find.text('静态'));
       await tester.pump();
+    });
+  });
+
+  group('AuraDropdown 字体', () {
+    testWidgets('选中项使用品牌字体族', (tester) async {
+      await tester.pumpWidget(
+        _app(
+          AuraDropdown<int>(
+            value: 0,
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('Zero')),
+              DropdownMenuItem(value: 1, child: Text('One')),
+            ],
+            onChanged: (_) {},
+          ),
+        ),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(find.text('Zero'));
+      expect(paragraph.text.style?.fontFamily, 'AuraDisplay');
+      expect(paragraph.text.style?.fontFamilyFallback, kBodyCjkFallback);
     });
   });
 

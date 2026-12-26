@@ -35,21 +35,34 @@
 
 ## 2. 用法
 
-```bash
-# 一键全量（推荐）：从干净拉取直接产出三件+便携补充形态
-# （内部串联：cmake 预设构建引擎/双宿主 → Flutter bundle → sync_artifacts → 打包）
-python tools/run.py pack-linux --build
-# 仅构建不打包：python tools/run.py build-linux
-# 需 cmake/ninja/flutter 与 multilib、libgtk-3-dev 等构建依赖在位（同 CI J2/J8 口径）
+统一命令（与 Windows/Android 同形；`build-linux` / `pack-linux` 为等价别名）：
 
-# 或分步：bundle 已构建好时直接打包
+```bash
+# 1) 环境自检（只读）
+python tools/run.py build --platform linux --verify
+# 2) 仅构建（引擎/双宿主 + Flutter bundle + sync_artifacts），不打包
+python tools/run.py build --platform linux --config Release
+# 3) 一键构建 + 打包（推荐）：从干净拉取直接产出三件+便携补充形态
+python tools/run.py pack --platform linux --build --config Release
+# 4) 只打包（复用现有 bundle；不触发构建）
+python tools/run.py pack --platform linux
+```
+
+`--config` 统一构建配置（`Release`/`Debug`，大小写不敏感，默认 `Release`）。
+需 cmake/ninja/flutter 与 multilib、libgtk-3-dev 等构建依赖在位（同 CI J2/J8 口径）。
+可选参数：`--bundle DIR` / `--out DIR` / `--only deb,driver,appimage,portable` /
+`--resources core|full|light|addons|none` / `--what-if` / `--version vXX.XX.X`；
+版本自动取自 pubspec，经 shared/version_resolver.py 校验格式。
+薄壳等价：`bash installer/linux/pack.sh` / `python installer/linux/pack.py`（契约不变）。
+
+### 2.1 排障与单组件（手工分步）
+
+bundle 已构建好或需要单独重跑某一步时：
+
+```bash
 flutter build linux --release --no-tree-shake-icons   # 在 app/auradsp_app/
 python tools/run.py sync-artifacts                    # 仓库根
-python tools/run.py pack-linux
-# 薄壳等价：bash installer/linux/pack.sh / python installer/linux/pack.py（契约不变）
-# 可选：--bundle DIR / --out DIR / --only deb,driver,appimage,portable
-#       --resources core|full|light|addons|none / --what-if / --version vXX.XX.X
-# 版本自动取自 pubspec，经 shared/version_resolver.py 校验格式
+python tools/run.py pack --platform linux             # 只归集打包
 ```
 
 **projectM SDK**：默认读仓库根 `toolchain*.json` 的 `sdk.projectm_linux_x64`（其次

@@ -17,8 +17,9 @@
 Windows 的「先 light 后 full」、Linux 的「单档位」与 Android 的
 「单档位 release」都是各自的硬约束，分别由策略模块保证（见各自 docstring）。
 
-发布（上传 Release / 投放）**未接线**：`--publish` 会明确失败，避免有人
-以为它已经把包传出去了。
+发布（上传 Release / 投放）：`--publish` 经 `gh` CLI 把交付目录资产上传到
+GitHub Release（tag = 版本真相源 `vXX.XX.X`）；仅允许 main 分支、干净工作区、
+tag 指向 HEAD 且 gh 可用。未指定 `--publish` 时只归集不发布。
 """
 
 from __future__ import annotations
@@ -141,12 +142,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--build", action="store_true",
                     help="先跑平台全栈构建（Windows: build_windows.ps1；"
                          "Linux: cmake+flutter+sync；Android: Flutter APK/AAB+KSU）")
+    ap.add_argument("--force", action="store_true",
+                    help="Windows：--build 时透传 -Force（自动结束占用进程；"
+                         "默认不开启）")
     ap.add_argument("--plan", action="store_true", help="只打印计划与门禁，不执行")
     ap.add_argument("--dry-run", action="store_true", help="用 --what-if 跑资产探测，不落产物")
     ap.add_argument("--strict", action="store_true", help="--plan 遇 FAIL 也以非零退出")
     ap.add_argument("--clean-work", action="store_true", help="完成后删除中间目录")
     ap.add_argument("--publish", action="store_true",
-                    help="发布（未接线；本轮只落工具）")
+                    help="归集后经 gh CLI 发布到 GitHub Release"
+                         "（要求 main 分支、干净工作区、tag 指向 HEAD）")
     ap.add_argument("--no-progress-ui", action="store_true",
                     help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     ap.add_argument("--sign", action="store_true",
@@ -192,8 +197,9 @@ def clean_work_dir(work_dir: Path, out_root: Path) -> None:
 
 
 # INS-06：--build 本身会产出的资产门（干净树 bundle/staging 不
-# 存在是常态），构建前不得阻塞；构建后复检全量强制。
-BUILD_FIXABLE_GATES = {"bundle", "staging", "构建产物"}
+# 存在是常态；Android 缺 HAL .so 的 KSU 门由构建阶段生成），构建前
+# 不得阻塞；构建后复检全量强制。
+BUILD_FIXABLE_GATES = {"bundle", "staging", "构建产物", "KSU 模块"}
 
 
 def blocking_gates(gates: list[Gate], *, build: bool) -> list[Gate]:
@@ -316,6 +322,79 @@ def publish_delivery(out_root: Path, round_no: int, items: list[DeliveryItem],
     return result
 
 
+def publish_gates(ver: dict[str, str], *, head_full: str, dirty: bool,
+                  branch: str, tag_commit: str,
+                  gh_path: str | None) -> list[Gate]:
+    """--publish 的发布门禁：main / 干净 / tag 指向 HEAD / gh 可用。"""
+    gates = [
+        Gate("发布分支", "OK" if branch == "main" else "FAIL",
+             branch or "unknown"),
+        Gate("发布工作区", "OK" if not dirty else "FAIL",
+             "干净" if not dirty else "有未提交改动"),
+    ]
+    tag = ver.get("AURADSP_TAG", "")
+    if not tag_commit:
+        gates.append(Gate("发布标签", "FAIL", f"tag {tag} 不存在"))
+    elif head_full and tag_commit != head_full:
+        gates.append(Gate("发布标签", "FAIL",
+                          f"tag {tag} 不指向 HEAD（{head_full[:12]}）"))
+    else:
+        gates.append(Gate("发布标签", "OK", tag))
+    gates.append(Gate("发布工具", "OK" if gh_path else "FAIL",
+                      gh_path or "找不到 gh CLI"))
+    return gates
+
+
+def publish_release(result: DeliveryResult, ver: dict[str, str], *,
+                    runner=subprocess.run, which=shutil.which) -> str:
+    """把交付目录资产上传到 GitHub Release；返回 Release URL。
+
+    Release 已存在时追加/覆盖同名资产（--clobber），不覆盖已有说明；
+    不存在时以交付说明卡为 notes 创建 Release（--verify-tag 要求 tag 已存在）。
+    """
+    tag = ver["AURADSP_TAG"]
+    gh = which("gh")
+    if not gh:
+        raise die("发布需要 gh CLI（未找到 gh）；请安装并登录后重试")
+    files = [p for p in [*result.files, result.sums, result.note]
+             if p is not None]
+    missing = [str(p) for p in files if not p.is_file()]
+    if missing:
+        raise die("发布资产缺失: " + ", ".join(missing))
+    view = runner([gh, "release", "view", tag, "--json", "url",
+                   "-q", ".url"],
+                  cwd=paths.ROOT, capture_output=True, text=True,
+                  encoding="utf-8", errors="replace")
+    if view.returncode == 0:
+        url = (view.stdout or "").strip()
+        log(f"GitHub Release {tag} 已存在，上传/覆盖 {len(files)} 个资产")
+        try:
+            runner([gh, "release", "upload", tag,
+                    *[str(p) for p in files], "--clobber"],
+                   cwd=paths.ROOT, check=True)
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or "").strip()
+            raise die(f"GitHub Release 上传失败: {detail[:300]}") from exc
+        return url or tag
+    err = (view.stderr or "").strip()
+    if "not found" not in err.lower():
+        raise die(f"查询 GitHub Release {tag} 失败: {err[:300]}")
+    log(f"创建 GitHub Release {tag} 并上传 {len(files)} 个资产")
+    try:
+        created = runner([gh, "release", "create", tag,
+                          *[str(p) for p in files],
+                          "--title", f"AuraDSP {tag}",
+                          "--notes-file", str(result.note),
+                          "--verify-tag"],
+                         cwd=paths.ROOT, check=True, capture_output=True,
+                         text=True, encoding="utf-8", errors="replace")
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "").strip()
+        raise die(f"GitHub Release 创建失败: {detail[:300]}") from exc
+    url = (created.stdout or "").strip()
+    return url or tag
+
+
 def main(argv: list[str]) -> int:
     # 进度小窗（2026-11-24）：编排层开窗，[pack] 日志自动镜像；子进程
     # （pack/build）置 AURADSP_UI_NESTED 抑制另开窗。UI 故障不影响编排。
@@ -354,9 +433,6 @@ def main(argv: list[str]) -> int:
 def _main_impl(argv: list[str]) -> int:
     reconfigure_streams()
     args = parse_args(argv)
-    if args.publish:
-        raise die("发布通道未接线（2026-11-20 裁定：本轮只落工具，不发布）。"
-                  "产物已归集，投放/上传请手工执行并复核哈希。")
 
     ver = resolve_version()
     plan = _plan_for(args.platform, args.bundle, args.android_ksu)
@@ -384,6 +460,14 @@ def _main_impl(argv: list[str]) -> int:
              Gate("git 头", "WARN" if dirty else "OK",
                   f"{head}{'（工作区有未提交改动）' if dirty else ''}"),
              *gates]
+    if args.publish:
+        branch = _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown"
+        head_full = _git("rev-parse", "HEAD")
+        tag_commit = _git("rev-parse", "-q", "--verify",
+                          f"refs/tags/{ver['AURADSP_TAG']}^{{commit}}")
+        gates.extend(publish_gates(
+            ver, head_full=head_full, dirty=dirty, branch=branch,
+            tag_commit=tag_commit, gh_path=shutil.which("gh")))
 
     order = " → ".join(t for t, _ in tier_plans)
     print(f"\nAuraDSP 发布计划 r{round_no}（{plan.name}）")
@@ -411,7 +495,7 @@ def _main_impl(argv: list[str]) -> int:
 
     if not args.dry_run:
         ui_step("构建" if args.build else "准备（复用现有产物）")
-        plan.prepare(args.build)
+        plan.prepare(args.build, force=args.force)
         if args.build:
             # INS-06：构建后复检全量门禁（含构建前放行的资产门）
             recheck = [g for g in plan.preflight(tiers) if g.status == "FAIL"]
@@ -465,6 +549,11 @@ def _main_impl(argv: list[str]) -> int:
     dest = result.dir
     compare_with_previous_round(args.out_root, round_no, result.files)
 
+    published_url = None
+    if args.publish:
+        ui_step("发布 GitHub Release")
+        published_url = publish_release(result, ver)
+
     if args.clean_work:
         clean_work_dir(work_dir, args.out_root)
 
@@ -472,7 +561,10 @@ def _main_impl(argv: list[str]) -> int:
     for p in result.files:
         print(f"  {sha256_file(p).upper()[:16]}…  {p.stat().st_size:>12}  {p.name}")
     print(f"  {result.sums.name} / {result.note.name}")
-    print("\n未发布（--publish 未接线）；投放请手工执行并复核哈希。")
+    if published_url:
+        print(f"\n已发布 GitHub Release: {published_url}")
+    else:
+        print("\n未发布（未指定 --publish）；投放请手工执行并复核哈希。")
     return 0
 
 

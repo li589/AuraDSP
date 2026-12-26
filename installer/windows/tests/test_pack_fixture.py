@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -95,8 +96,21 @@ def main() -> int:
             (drv / name).write_bytes(b"drv")
         # devcon.exe 在真实产物里带 ReadOnly；copy2 会保留属性，staging
         # 重复补齐时曾因裸 open(dst,'wb') 覆盖只读文件而 PermissionError。
+        # Windows 上复制系统已签名二进制，让未签名 .cat 的签名门测试能真正走到 .cat 校验而不是
+        # 先被 devcon 签名门拦住（CI 与本机均曾因假 devcon 失败）。
         devcon = drv / "devcon.exe"
-        devcon.write_bytes(b"MZ-devcon")
+        signed_devcon = None
+        if sys.platform == "win32":
+            system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+            for name in ("where.exe", "cmd.exe"):
+                cand = system_root / "System32" / name
+                if cand.is_file():
+                    signed_devcon = cand
+                    break
+        if signed_devcon is not None:
+            shutil.copy2(signed_devcon, devcon)
+        else:
+            devcon.write_bytes(b"MZ-devcon")
         os.chmod(devcon, 0o444)
         asio = base / "auraasio_driver.dll"
         asio.write_bytes(b"MZ-asio")
@@ -118,6 +132,7 @@ def main() -> int:
         # INS-26：复用 installer 目录必须带策略印章；fixture 按
         # pack 默认策略（unsigned+skip、无 pin）落章，哈希对齐假件。
         (inst / "installer-stamp.json").write_text(json.dumps({
+            "buildType": "Release",
             "signatureMode": "unsigned",
             "setupSignatureCheck": "skip",
             "publisherThumbprint": "",

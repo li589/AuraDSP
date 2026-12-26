@@ -18,7 +18,12 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from installer.build.common import BuildError, log  # noqa: E402
+from installer.build.common import (  # noqa: E402
+    BuildError,
+    host_error,
+    host_supports,
+    log,
+)
 from installer.build.params import (  # noqa: E402
     BuildConfig,
     BuildParams,
@@ -64,6 +69,8 @@ class BuildSystem:
         errors = validate_params(params)
         if errors:
             raise BuildError("参数错误:\n" + "\n".join(f"  - {e}" for e in errors))
+        if not host_supports(params.platform.value):
+            raise BuildError(host_error(params.platform.value))
 
         log(f"开始构建 {params.platform.value} ({params.config.value})")
         builder = self._create_builder(params.platform)

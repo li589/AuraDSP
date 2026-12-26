@@ -109,7 +109,7 @@ class WindowsPlan:
         return f"{ver['AURADSP_TAG']}（{names.build('portable')} 等）"
 
     # ---- 执行 ----
-    def prepare(self, build: bool) -> None:
+    def prepare(self, build: bool, force: bool = False) -> None:
         if not build:
             return
         if sys.platform != "win32":
@@ -118,7 +118,9 @@ class WindowsPlan:
         # 经 run_ps_file：pwsh 优先。裸 powershell 在 5.1 下会因继承 pwsh 7
         # 的 PSModulePath 加载错模块，且无 BOM 中文脚本按 ANSI 解析报错。
         # stream=True：全栈构建数分钟，实时输出（构建脚本自身写 build/reports 日志）。
-        r = run_ps_file(paths.BUILD_WINDOWS_PS1, ["-BuildType", "Release"],
+        argv = ["-BuildType", "Release",
+                "-Force" if force else "-NoForce"]
+        r = run_ps_file(paths.BUILD_WINDOWS_PS1, argv,
                         cwd=paths.ROOT, stream=True)
         if r.returncode != 0:
             raise die(

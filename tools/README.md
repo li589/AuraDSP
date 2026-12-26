@@ -16,8 +16,9 @@ python tools/run.py gate all              # 跑全部门禁（跳过 manual_only
 python tools/run.py gate abi              # 跑单项
 python tools/run.py test tools            # 跑工具自身的测试
 python tools/run.py check-toolchain --probe  # 探测工具链配置（新设备部署先跑这个）
-python tools/run.py build --platform linux   # 统一构建入口（windows|linux|android）
-python tools/run.py pack-android --build     # 平台打包（与 build-* 成对；缺产物预检如实失败）
+python tools/run.py build --platform linux   # 统一构建入口（windows|linux|android；build-<p> 为等价别名）
+python tools/run.py pack --platform android --build  # 统一打包入口（pack-<p> 为等价别名；--build 先构建）
+python tools/run.py pack-android --build     # 平台打包别名（缺产物预检如实失败）
 python tools/run.py <name> [args...]      # 调任意已注册工具，参数透传
 ```
 
@@ -45,16 +46,16 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 | `gates/` | 门禁扫描器：有断言、可无人值守跑完、进 `gate all` |
 | `lib/toolchain.py` | 工具链配置的 **Python 侧读取器**（与 `build/toolchain.ps1` 同源） |
 | `build/toolchain.ps1` | 工具链配置的 **PowerShell 侧读取器** |
-| `build/` | 构建与同步编排（`sync_artifacts`、`win_env_sanitize`、`progress_ui`、`verify_dll_copies`、API 推送/拉取…） |
+| `build/` | 共享构建 helper（`sync_artifacts`、`win_env_sanitize`、`progress_ui`、`verify_dll_copies`、`toolchain.ps1`）与旧入口薄壳（`build_watch_dex.py` 转发 `installer/build/android/`）；构建/打包实现均在 `installer/` |
 | `build/windows/` | Windows 旧入口兼容薄壳（转发 `installer/build/windows/` 实现；`sync_artifacts.ps1` 转发 `tools/build/sync_artifacts.py`） |
 | `gen/` | 生成器（`gen_theme`、`gen_apo_param_layout`、`gen_param_contract`、`l10n_cjk_scan`、`gen_reverb_presets`） |
 | `gen/uitest/` | UI 录制与坐标化用例生成（`ui_trace_collect` / `ui_case_gen`） |
 | `lib/` | 被 import 的共享模块（`viz_frame.py` = VizFrame 唯一 Python 镜像） |
-| `probes/` | 诊断探针（内存族、viz 开销、文件句柄、AOCI 维护工具） |
+| `probes/` | 诊断探针（内存族、viz 开销、文件句柄、AOCI 维护工具、`scan_engine_strings`、`patch_flutter_tester_profiler`） |
 | `probes/debug/` | 调试体系（`run_debug.ps1` + `summarize_trace.py`） |
-| `themes/` | 主题工具（`calibration/` 校准换算、`resource_pipeline/` 资源包流水线） |
+| `themes/` | 主题工具（`calibration/` 校准换算、`resource_pipeline/` 资源包流水线；`build_packages.py` 为转发 `installer/build/resources/` 的薄壳） |
 | `recovery/` | **恢复与急救**（`Emergency_Fix_Audio.cmd` 等，改动系统状态，不进 `gate all`） |
-| `remote/` | VM 远程执行/同步；`remote/agentd/` 是远程长任务监视器 |
+| `remote/` | VM 远程执行/同步、GitHub API 拉取/推送/Release 下载（`fetch_via_api`、`push_via_api`、`download_release`）；`remote/agentd/` 是远程长任务监视器 |
 | `tests/` | **工具自身测试**，经 `run.py test tools` 统一跑 |
 | `logs/` `data/` | 运行产物（gitignore，勿手工维护） |
 | `archive/` | 历史归档（gitignore）；`archive/tools-retired-2026-12/` 记已退役工具 |
@@ -108,8 +109,11 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 
 ## 4. 新增工具怎么做
 
-1. **判断归属**：有断言能无人值守跑完 → `gates/`；构建/同步 → `build/`；
-   生成产物 → `gen/`；只观测取证 → `probes/`。
+1. **判断归属**：有断言能无人值守跑完 → `gates/`；生成产物 → `gen/`；
+   只观测取证/开发机补丁 → `probes/`；远程/网络工具 → `remote/`。
+   构建/打包实现一律放 `installer/`（`installer/build/`、`installer/packkit/`），
+   `tools/` 只留薄壳/调用器与注册表；`tools/build/` 仅保留共享 helper
+   （`sync_artifacts`、`verify_dll_copies`、`win_env_sanitize`、`progress_ui`、`toolchain.ps1`）。
 2. **写脚本**：按所在深度推导仓库根——
    - `tools/<sub>/x.py`（如 `gates/`、`build/`、`gen/`、`probes/`）→
      `Path(__file__).resolve().parents[2]`
@@ -175,23 +179,27 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 
 | 工具 | 用途 |
 | :--- | :--- |
-| `build` | 统一构建入口：`--platform windows\|linux\|android`（`--package` 仅 Windows） |
-| `build-windows` | Windows 全栈构建/产物整理/资源打包流水线（兼容旧参数/旧路径；`--package` 构建后打包） |
-| `build-linux` | Linux 构建（CMake/projectM → Flutter/sync；仅 Linux） |
-| `build-android` | Android 构建（Flutter APK/AAB + KSU 模块；`--verify` 探测 SDK/NDK/JDK） |
+| `build` | 统一构建入口：`--platform windows\|linux\|android`（`build-<p>` 等价别名；`--package` 仅 Windows 遗留便携 zip） |
+| `build-windows` | Windows 全栈构建（`build --platform windows` 的等价别名；兼容旧参数/旧路径） |
+| `build-linux` | Linux 构建（`build --platform linux` 的等价别名；CMake/projectM → Flutter/sync） |
+| `build-android` | Android 构建（`build --platform android` 的等价别名；Flutter APK/AAB + HAL + KSU） |
+| `build-watch-dex` | 构建 `watch_daemon.dex`（实现位于 `installer/build/android/`） |
 | `sync-artifacts` | 引擎/宿主/桥产物分发改到 test/、app-runner、dist 三处 |
 | `verify-dll` | DLL 三处同哈希单向校验 |
 | `win-env` | Windows 环境变量大小写归一化启动器（构建链必经） |
+| `progress-ui` | 打包/发布/测试进度小窗（Windows 打包/发布与 runner 共用） |
 
 ### 打包（`group: pack`）
 
-与 `build-*` 成对；`pack all` 只做归集打包、不自动触发构建，缺产物时各包预检如实失败并汇总非零 rc。
+`pack` 同时是组名与统一打包工具名：`pack --platform <p>` 走工具，`pack all` / `pack <工具>` 走分组。
+`pack all` 只做归集打包、不自动触发构建，缺产物时各包预检如实失败并汇总非零 rc。
 
 | 工具 | 用途 |
 | :--- | :--- |
-| `pack-windows` | Windows 打包（driver/portable/setup/staging；CLI 契约不变） |
-| `pack-linux` | Linux 打包（deb/driver/AppImage/portable；`--build` 先构建；仅 Linux） |
-| `pack-android` | Android 打包（APK/AAB/KSU；`--build` 先构建） |
+| `pack` | 统一打包入口：`--platform windows\|linux\|android`（`pack-<p>` 等价别名；`--build` 先构建） |
+| `pack-windows` | Windows 打包（driver/portable/setup/staging；`--build` = `--build-staging --build-installer`；`--config` / `--build-type`） |
+| `pack-linux` | Linux 打包（deb/driver/AppImage/portable；`--build` 先构建；`--config`；仅 Linux） |
+| `pack-android` | Android 打包（APK/AAB/KSU；`--build` 先构建含 HAL；`--config`） |
 
 ### 生成器
 
@@ -204,7 +212,8 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 ### 探针与运维
 
 `mem` · `viz-cost` · `file-holders` · `aoci-e-report` · `aoci-efix` ·
-`jobctl` / `agentd`（远程长任务）
+`scan-strings`（引擎字符串/预设数值扫描）· `patch-tester`（开发机 Flutter SDK 补丁）·
+`jobctl` / `agentd`（远程长任务）· `fetch-api` / `push-api` / `fetch-release`（GitHub API 兜底）
 
 ## 7. 边界（勿越界）
 

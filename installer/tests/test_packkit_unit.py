@@ -19,6 +19,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _INSTALLER = Path(__file__).resolve().parents[1]
@@ -986,6 +987,124 @@ def test_windows_pack_gates() -> None:
         check("INS-37 大 PE 头签名包尾块定位", setup_image.verify(signed))
 
 
+def test_installer_build_config() -> None:
+    print("== installer 构建配置 ==")
+    check("Debug 归一",
+          installer_build._installer_config(SimpleNamespace(build_type="debug"))
+          == "Debug")
+    check("Release 默认",
+          installer_build._installer_config(SimpleNamespace()) == "Release")
+    check("Debug flutter 标志",
+          installer_build._flutter_build_flag("Debug") == "--debug")
+    check("Release flutter 标志",
+          installer_build._flutter_build_flag("Release") == "--release")
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        boot = base / "boot"
+        wiz = base / "wiz"
+        dist = base / "dist"
+        args = SimpleNamespace(build_type="Debug", signature_mode="unsigned",
+                               setup_signature_check="skip", sign=False,
+                               cert_thumbprint="")
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            if cmd[:2] == ["cmake", "--build"]:
+                out = base / "installer" / "bootstrapper" / "Debug" / "bootstrapper.exe"
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(b"MZ-shell")
+            elif "flutter" in cmd:
+                out = (wiz / "build" / "windows" / "x64" / "runner"
+                       / "Debug" / "auradsp_setup.exe")
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(b"MZ-wizard")
+            return SimpleNamespace(returncode=0)
+
+        with mock.patch.object(installer_build.os, "name", "nt"), \
+                mock.patch.object(installer_build, "BUILD_DIR", base), \
+                mock.patch.object(installer_build, "WIZARD_DIR", wiz), \
+                mock.patch.object(installer_build, "INSTALLER_BUILD_DIR", dist), \
+                mock.patch.object(installer_build, "BOOTSTRAPPER_SRC",
+                                  base / "src"), \
+                mock.patch.object(installer_build, "ENV_SANITIZER",
+                                  base / "sanitize.py"), \
+                mock.patch.object(installer_build, "resolve_signature_mode",
+                                  return_value="unsigned"), \
+                mock.patch.object(installer_build,
+                                  "resolve_setup_signature_check",
+                                  return_value="skip"), \
+                mock.patch.object(installer_build,
+                                  "resolve_signer_thumbprint",
+                                  return_value=""), \
+                mock.patch.object(installer_build.subprocess, "run",
+                                  side_effect=fake_run):
+            got = installer_build.build_installer_artifacts(args)
+        cmake_build = [c for c in calls if c[:2] == ["cmake", "--build"]]
+        check("Debug 引导壳 cmake --config Debug",
+              len(cmake_build) == 1
+              and cmake_build[0][cmake_build[0].index("--config") + 1]
+              == "Debug", str(cmake_build))
+        check("Debug 向导 flutter --debug",
+              any("flutter" in c and "--debug" in c for c in calls),
+              str(calls))
+        check("Debug 产物汇集",
+              got == dist
+              and (dist / "bootstrapper.exe").is_file()
+              and (dist / "wizard" / "auradsp_setup.exe").is_file())
+
+
+def test_windows_pack_cli_contract() -> None:
+    print("== Windows pack CLI --build/--config ==")
+    from packkit.windows import cli as wcli
+    args = wcli.parse_args(["--build", "--config", "debug"])
+    check("--build 聚合 staging+installer",
+          args.build_staging and args.build_installer)
+    check("--config 归一 Debug", args.build_type == "Debug")
+    args = wcli.parse_args(["--build", "--force"])
+    check("--force 透传开关", args.force)
+    args = wcli.parse_args(["--build-type", "Release"])
+    check("--build-type 兼容别名",
+          args.build_type == "Release" and not args.build_staging)
+    args = wcli.parse_args(["--build-staging"])
+    check("--build-staging 细粒度保留",
+          args.build_staging and not args.build_installer)
+    args = wcli.parse_args(["--build-installer"])
+    check("--build-installer 细粒度保留",
+          args.build_installer and not args.build_staging)
+    try:
+        with mock.patch("sys.stderr", new=io.StringIO()):
+            wcli.parse_args(["--clean"])
+        check("--clean 已删除", False)
+    except SystemExit:
+        check("--clean 已删除", True)
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "out"
+        with mock.patch.object(
+                wcli, "resolve_version",
+                return_value={"AURADSP_VERSION": "0.1.0",
+                              "AURADSP_TAG": "v0.1.0"}), \
+                mock.patch.object(wcli, "build_staging") as bs, \
+                mock.patch.object(wcli, "build_installer_artifacts") as bi, \
+                mock.patch.object(wcli, "check_staging"), \
+                mock.patch.object(wcli, "_run_driver_gates"), \
+                mock.patch.object(
+                    wcli, "MODE_FUNCS",
+                    {"staging": lambda args, ver, out: out / "x.bin"}), \
+                mock.patch.object(wcli, "sign_file"), \
+                mock.patch.object(wcli, "ui_cancelled", return_value=False), \
+                mock.patch.object(wcli, "ui_step"), \
+                mock.patch.object(wcli, "log"):
+            rc = wcli._main_impl(["--build", "--config", "Debug",
+                                  "--mode", "staging", "--out", str(out)])
+        check("--config 透传到 build_staging",
+              rc == 0 and bs.call_args.args[0].build_type == "Debug",
+              str(bs.call_args))
+        check("--build --mode staging 也构建 installer",
+              bi.called and bi.call_args.args[0].build_type == "Debug",
+              str(bi.call_args))
+
+
 def test_paths_exist() -> None:
     """工具脚本类路径常量必须指向真实文件（防「路径回潮」）。
 
@@ -1109,6 +1228,8 @@ def main() -> int:
                test_install_vaio_contract,
                test_wizard_elevation_guards_contract,
                test_windows_pack_gates,
+               test_installer_build_config,
+               test_windows_pack_cli_contract,
                test_paths_exist,
                test_run_ps_file_psmodulepath,
                test_run_ps_file_stream):

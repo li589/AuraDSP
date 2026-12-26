@@ -120,92 +120,114 @@ python tools/run.py list                      # 列出全部已注册工具与�
 
 ## 从源码构建
 
+> 统一命令矩阵（三端一致；`build-<p>` / `pack-<p>` 为等价别名）：
+
+| 场景 | Windows | Linux | Android |
+| :--- | :--- | :--- | :--- |
+| 环境检测 | `python tools/run.py build --platform windows --verify` | `python tools/run.py build --platform linux --verify` | `python tools/run.py build --platform android --verify` |
+| 仅构建 | `python tools/run.py build --platform windows --config Release` | `python tools/run.py build --platform linux --config Release` | `python tools/run.py build --platform android --config Release` |
+| 一键构建并打包 | `python tools/run.py pack --platform windows --build --mode all --signature-mode test --sha256sums` | `python tools/run.py pack --platform linux --build` | `python tools/run.py pack --platform android --build --ksu require` |
+| 仅打包（已有产物） | `python tools/run.py pack --platform windows --mode all --signature-mode test --sha256sums` | `python tools/run.py pack --platform linux` | `python tools/run.py pack --platform android --ksu require` |
+
+- `--config Release|Debug` 三端同名同义（Windows 同时作用于 staging 与 installer）；Windows 打包的 `--build-type` 为兼容别名。
+- `pack --platform windows --build` 等价 `--build-staging --build-installer`；`build-windows --package` 仅遗留兼容（只出便携 zip），不作为一键打包入口。
+- `pack all` 仍走 `pack` 分组（只打包、不自动构建）；统一入口是 `pack --platform <p>`。
+- 宿主限制：Windows 目标只能在 Windows 宿主构建/打包，Linux 目标只能在 Linux 宿主，Android 目标可在 Windows/Linux 交叉构建/打包。
+- 完整交付（预检→分档打包→交付归集→哈希清单）用 `python installer/release.py --platform <p> --round <NN>`；加 `--publish` 经 `gh` CLI 发布 GitHub Release（main/干净/tag/gh 门禁）。
+
 ### Windows
 
+前置条件：Windows 10/11、MSVC x64、Windows SDK/WDK、CMake/Ninja、Flutter 3.50.3、PowerShell（pwsh 优先）；工具路径写入 `toolchain.local.json`。
+
 ```powershell
-# 统一入口（推荐）：引擎 + 桥 + 引擎 APO + Flutter 桌面端 + 资源同步（非交互）
-python tools/run.py build-windows --config Release
-# 或直接调底层脚本（等价）：
-.\installer\build\windows\build_windows.ps1 -BuildType Release
-# 单组件手动构建
-cmake --preset windows-x64
-cmake --build --preset windows-x64-release --target auradsp_engine plugin_host_x64
-cd app/auradsp_app
-flutter build windows --release --no-tree-shake-icons   # 该 flag 必须带，否则图标被裁空白
+python tools/run.py build --platform windows --verify
+python tools/run.py build --platform windows --config Release
+python tools/run.py pack --platform windows --build --mode all --signature-mode test --sha256sums
+python tools/run.py pack --platform windows --mode all --signature-mode test --sha256sums
 ```
 
-`build_windows.ps1` 会自行前置工具目录到 PATH、处理文件锁并补齐 dist staging；是其内部调用的
-`pack.py` 一律以非交互方式运行，不会弹进度窗等待。
+- 仅构建等价别名：`python tools/run.py build-windows --config Release`。
+- 仅打包等价别名：`python tools/run.py pack-windows ...`；需要重建引导壳/向导时加 `--build-installer`，全量重建加 `--build-staging`。
+- `pack --platform windows --verify <Setup.exe>` 只校验已生成的 Setup exe；与构建层 `--verify`（只验证环境）不同。
+- 驱动签名：发行用 `--signature-mode production`；测试用 `--signature-mode test`；`--allow-unsigned-driver` 仅供 fixture 测试。
 
 ### Linux
 
-依赖口径与 CI 相同（`.github/workflows/ci.yml`）：Flutter 3.50.3、libgtk-3-dev 等桌面依赖、
-PulseAudio（运行时与门禁）。
+前置条件：Linux 宿主、Flutter 3.50.3、CMake/Ninja、GTK3 等桌面依赖、PulseAudio；projectM SDK 读 `toolchain*.json` 的 `sdk.projectm_linux_x64`，无效时回退本地 vendor 构建。
 
 ```bash
-# 一键构建（引擎/projectM → Flutter bundle → 同步产物；仅 Linux）
-python tools/run.py build-linux
-# 或分步：
-cmake --preset linux-x64
-cmake --build --preset linux-x64-release   # 产物 core/desktop/linux/out/Release/libauradsp_engine.so
-cd app/auradsp_app && flutter build linux --release --no-tree-shake-icons
-python tools/run.py sync-artifacts          # 引擎/宿主/桥产物同步进 bundle
+python tools/run.py build --platform linux --verify
+python tools/run.py build --platform linux --config Release
+python tools/run.py pack --platform linux --build
+python tools/run.py pack --platform linux
 ```
 
-projectM SDK 取 `toolchain*.json` 的 `sdk.projectm_linux_x64`（有效则跳过 vendor 重编），
-未登记或无效时回退本地 `build/projectm-sdk/linux-x64/install`。
+- 仅构建等价别名：`python tools/run.py build-linux`；仅打包等价别名：`python tools/run.py pack-linux`。
+- `--config Debug` 可用于开发验证；发行文档与签名门以 Release 为准。
+- 产物：deb / 驱动配置包 / AppImage / tar.gz；`--only` 可只产指定模式。
 
 ### Android
 
-```bash
-# 0) 环境探测（SDK/NDK/JDK/GRADLE_USER_HOME 来源；默认读 toolchain*.json 的 android 段）
-python tools/run.py build-android --verify
+前置条件：Flutter 3.50.3、Android SDK、NDK 30.0.14904198、JDK 17、Gradle wrapper；SDK/NDK/JDK 默认读 `toolchain*.json` 的 `android` 段（`sdk_root` / `ndk_root` / `java_home`），显式环境变量最高优先。
 
-# 1) HAL 效果库（Root 模块用，NDK 交叉编译）
+```bash
+python tools/run.py build --platform android --verify
+python tools/run.py build --platform android --config Release
+python tools/run.py pack --platform android --build --ksu require
+python tools/run.py pack --platform android --ksu require
+```
+
+- 仅构建等价别名：`python tools/run.py build-android`；仅打包等价别名：`python tools/run.py pack-android`。
+- 构建层 `--targets`：`all`（默认，含 `flutter` + `hal` + `ksu`）、`flutter`、`hal`、`ksu`；`--ksu auto` 缺 NDK/HAL 告警跳过，`require` 失败，`skip` 完全不碰。
+- HAL 效果库 `libauradsp_effect.so` 由构建层用 toolchain 的 NDK/SDK CMake/Ninja 自动构建，`aidl-gen` 缺失时自动用 SDK build-tools 的 `aidl` 生成，无需先手工跑 NDK 命令；手工命令仅保留在排障附录。
+- 签名：`AURADSP_KEYSTORE*` 四变量或 `toolchain.local.json` 的 `signing.android`；缺密钥回退 debug 并告警，`--signature-mode production` 将缺签名升级为硬失败。
+
+### 排障与单组件
+
+以下命令仅用于排障/单组件构建，日常请走上面的统一命令。
+
+```powershell
+# Windows 底层脚本直调（与统一构建等价）
+.\installer\build\windows\build_windows.ps1 -BuildType Release
+# Windows 单组件
+cmake --preset windows-x64
+cmake --build --preset windows-x64-release --target auradsp_engine plugin_host_x64
+cd app/auradsp_app; flutter build windows --release --no-tree-shake-icons
+```
+
+```bash
+# Linux 单组件
+cmake --preset linux-x64
+cmake --build --preset linux-x64-release
+cd app/auradsp_app && flutter build linux --release --no-tree-shake-icons
+python tools/run.py sync-artifacts
+
+# Android HAL 手工构建（排障用；正式构建由 build --platform android 自动完成）
 NDK=<Android SDK>/ndk/30.0.14904198
 CM=<Android SDK>/cmake/3.22.1/bin/cmake
 "$CM" -S core/android/hal/effect -B core/android/hal/effect/build -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DCMAKE_BUILD_TYPE=Release
 "$CM" --build core/android/hal/effect/build -j 8
-
-# 2) App（debug 快验或 release 正式）
 cd app/auradsp_app && flutter build apk --debug
-# 正式三形态由 pack-android --build 统一驱动，不要手工拼命令（见「打包发行」）
 ```
+
+- `build_windows.ps1` 会自行前置工具目录到 PATH、处理文件锁并补齐 dist staging；其内部调用的 `pack.py` 一律非交互运行。
+- `build-windows --package` 为遗留兼容开关：只做驱动签名校验并压出 `dist/AuraDSP-Windows-x64.zip`（便携 zip），不产出 Setup/driver/portable 发行包；完整打包请用 `pack --platform windows --build`。
 
 ## 打包发行
 
-打包体系只做搬运、校验、封装，不重新编译核心代码；产物统一归集到 `dist/`。
-构建层入口 `python tools/run.py build-<platform>`（或统一 `build --platform ...`），
-打包层 `python tools/run.py pack-<platform>`（与 `build-*` 成对；薄壳
-`installer/<platform>/pack.py` 与旧命令仍兼容），一轮完整交付用 `installer/release.py`。
+打包体系只做搬运、校验、封装，不重新编译核心代码；产物统一归集到 `dist/`。构建层入口 `build --platform <p>`（`build-<p>` 别名），打包层入口 `pack --platform <p>`（`pack-<p>` 别名），一轮完整交付用 `installer/release.py`。
 
-```bash
-# Windows：一键构建并打包（等价 build-windows --package；test 签名 + 测试证书默认免提权验签）
-python tools/run.py build-windows --package
-# 或只打包（已有构建产物时）：
-python tools/run.py pack-windows --mode all --signature-mode test --build-installer --sha256sums --no-progress-ui
-
-# Linux：deb / 驱动配置包 / AppImage / tar.gz 一键（先构建再打包）
-python tools/run.py pack-linux --build
-
-# Android：split + universal APK + AAB + 可选 KSU 模块（先构建再打包）
-python tools/run.py pack-android --build --ksu require
-```
-
-- SDK 位置默认读仓库根 `toolchain.json` / `toolchain.local.json`（Android `android` 段与
-  `signing.android`、Linux `sdk.projectm_linux_x64`；显式环境变量仍最高优先），
-  `GRADLE_USER_HOME` 等子进程环境由 toolchain 的 `env` 段注入，无需手写 `export`。
-- `python tools/run.py pack all` 只做归集打包、不自动构建（缺产物由各包预检如实失败）。
-
-- 正式签名：Android 走 `AURADSP_KEYSTORE*` 四环境变量（或 `toolchain.local.json` 的 `signing.android` 段，
-  支持 `*_password_cmd` 避免明文），缺一则回退 debug 并**告警**（不可发布）；
-  加 `--signature-mode production` 会把缺签名升级为**硬失败**（防 debug 签名溜进发布产物）。
-  Windows Setup 走 `--signature-mode production`。私钥严禁入库（`certs/*.jks`、`certs/*.pw` 已被 .gitignore 排除）。
-- 真机部署：`python installer/android/deploy.py --status / --install-app / --flash-module`（设备须显式 `--serial`），
-  操作口径与已知坑见 [`docs/20-执行/Android构建部署速查-2026-12-06.md`](docs/20-执行/Android构建部署速查-2026-12-06.md)。
-- 进度小窗默认开启，`--no-progress-ui` 或 `AURADSP_NO_UI=1` 关闭；只读调用不开窗。
+- 仅打包：`python tools/run.py pack --platform <p> ...`；已有产物时使用，缺产物由各包预检如实失败。
+- 一键构建并打包：`python tools/run.py pack --platform <p> --build ...`；Windows 等价 `--build-staging --build-installer`。
+- 完整交付：`python installer/release.py --platform <p> --round <NN>`（预检 → 可选构建 → 分档打包 → 归集 `deliver-rNN/` → 哈希清单 → 平台自检；加 --publish 经 gh CLI 发布 GitHub Release）。
+- `python tools/run.py pack all` 只做归集打包、不自动构建；`pack --platform <p>` 才是单平台统一入口。
+- SDK 位置默认读仓库根 `toolchain.json` / `toolchain.local.json`（Android `android` 段与 `signing.android`、Linux `sdk.projectm_linux_x64`；显式环境变量仍最高优先），`GRADLE_USER_HOME` 等子进程环境由 toolchain 的 `env` 段注入，无需手写 `export`。
+- 正式签名：Android 走 `AURADSP_KEYSTORE*` 四环境变量（或 `toolchain.local.json` 的 `signing.android` 段，支持 `*_password_cmd` 避免明文），缺一则回退 debug 并**告警**（不可发布）；加 `--signature-mode production` 会把缺签名升级为**硬失败**（防 debug 签名溜进发布产物）。Windows Setup 走 `--signature-mode production`。私钥严禁入库（`certs/*.jks`、`certs/*.pw` 已被 .gitignore 排除）。
+- 真机部署：`python installer/android/deploy.py --status / --install-app / --flash-module`（设备须显式 `--serial`），操作口径与已知坑见 [`docs/20-执行/Android构建部署速查-2026-12-06.md`](docs/20-执行/Android构建部署速查-2026-12-06.md)。
+- 进度小窗：Windows/Linux 打包/发布与测试 runner 默认开启（Linux 无显示环境静默跳过）；`--no-progress-ui`（Windows/Linux 打包/发布）或 `AURADSP_NO_UI=1` 关闭；只读调用不开窗。
+- 资源包独立版本线：`python tools/run.py res-build`（实现位于 `installer/build/resources/build_packages.py`），产物在 `dist/resources/`。
 
 ## 形态矩阵
 

@@ -38,6 +38,8 @@ from installer.build.common import (  # noqa: E402
     BuildError,
     build_environment,
     die,
+    host_platform,
+    host_supports,
     load_toolchain_module,
     log,
     resolve_tool,
@@ -556,6 +558,10 @@ class LinuxBuilder:
     def validate_environment(self, params: BuildParams | None = None) -> bool:
         """验证 Linux 构建环境（不做真实编译）。"""
         log("验证 Linux 构建环境")
+        if not host_supports("linux"):
+            print(f"  失败: Linux 构建只能在 Linux 宿主执行"
+                  f"（当前宿主: {host_platform()}）")
+            return False
         targets = (set(_normalize_targets(params.targets))
                    if params is not None else set(ALL_STEPS))
         if params is not None and params.skip_flutter:

@@ -18,7 +18,7 @@ import unicodedata
 from pathlib import Path
 
 from .. import paths
-from ..common import die, log, reconfigure_streams, warn
+from ..common import argparse_config, die, log, reconfigure_streams, warn
 from ..naming import AndroidArtifactNames
 from ..release_api import Gate
 from . import artifacts, build as build_mod, signing
@@ -29,7 +29,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         prog="pack.py (android)",
         description="AuraDSP Android 打包入口（APK/AAB/KSU；签名见 README）")
     ap.add_argument("--build", action="store_true",
-                    help="先构建 Flutter APK/AAB 与 KSU 模块，再归集")
+                    help="先构建 Flutter APK/AAB、HAL 与 KSU 模块，再归集")
+    ap.add_argument("--config", default="Release", type=argparse_config,
+                    choices=("Release", "Debug"),
+                    help="构建配置（Release/Debug，默认 Release；仅 --build 生效）")
     ap.add_argument("--out", type=Path, default=paths.ANDROID_DIST_DIR,
                     help="产物输出目录（默认 dist/android）")
     ap.add_argument("--ksu", choices=("auto", "require", "skip"), default="auto",
@@ -95,6 +98,33 @@ def _preflight(args: argparse.Namespace, ver: dict[str, str],
 
     if args.ksu == "skip":
         gates.append(Gate("KSU 模块", "OK", "跳过（--ksu skip）"))
+    elif args.build:
+        missing, _details = build_mod.hal_prerequisites(
+            env=signing.child_signing_env(), root=paths.ROOT,
+            hal_src=paths.ANDROID_HAL_EFFECT_DIR)
+        hal_exists = paths.ANDROID_HAL_EFFECT_SO.is_file()
+        if missing:
+            prefix = ("HAL 构建前置缺失: " if hal_exists
+                      else "缺 HAL 效果库且 HAL 构建前置缺失: ")
+            detail = prefix + ", ".join(missing)
+            if args.ksu == "require":
+                gates.append(Gate("KSU 模块", "FAIL", detail))
+            elif hal_exists:
+                gates.append(Gate("KSU 模块", "WARN",
+                                  detail + "（auto 将跳过 HAL 重建，沿用现有 .so）"))
+            else:
+                gates.append(Gate("KSU 模块", "WARN",
+                                  detail + "（auto 将跳过 HAL/KSU）"))
+        elif hal_exists:
+            gates.append(Gate("KSU 模块", "OK",
+                              f"HAL 效果库在位（{paths.ANDROID_HAL_EFFECT_SO.name}）；"
+                              "构建阶段将重建"))
+        elif args.ksu == "require":
+            gates.append(Gate("KSU 模块", "OK",
+                              "HAL 效果库将在构建阶段生成（--build，前置齐备）"))
+        else:
+            gates.append(Gate("KSU 模块", "WARN",
+                              "缺 HAL 效果库；构建阶段将生成（--build）"))
     elif paths.ANDROID_HAL_EFFECT_SO.is_file():
         gates.append(Gate("KSU 模块", "OK",
                           f"HAL 效果库在位（{paths.ANDROID_HAL_EFFECT_SO.name}）"))
@@ -178,7 +208,7 @@ def main(argv: list[str]) -> int:
 
     child_env = signing.child_signing_env()
     if args.build:
-        build_mod.build_all(ksu=args.ksu, env=child_env)
+        build_mod.build_all(ksu=args.ksu, env=child_env, config=args.config)
         sources = artifacts.artifact_sources(
             names, prop,
             split=not args.no_split,

@@ -25,6 +25,8 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
+      - 'installer/pack.py'
+      - 'installer/build/**'
       - 'tools/gates/dist_manifest.py'
       - 'tools/themes/resource_pipeline/**'
       - '.github/workflows/linux-pack.yml'
@@ -35,6 +37,8 @@ on:
       - 'installer/packkit/**'
       - 'installer/tests/**'
       - 'installer/release.py'
+      - 'installer/pack.py'
+      - 'installer/build/**'
       - 'tools/gates/dist_manifest.py'
       - 'tools/themes/resource_pipeline/**'
       - '.github/workflows/linux-pack.yml'
@@ -83,6 +87,8 @@ jobs:
           # 不连设备），在此接入；版本真相源命令行契约（INS-19）同批接入。
           python installer/tests/test_android_deploy_unit.py
           python installer/tests/test_version_resolver_unit.py
+          python installer/tests/test_pack_entry_unit.py
+          python installer/build/tests/test_build_unit.py
 
       - name: 合成 fake bundle（真实 ELF 载荷，免构建）
         run: |
