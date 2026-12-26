@@ -19,6 +19,11 @@ aoci.txt text eol=lf
 aoci.meta.txt text eol=lf
 aoci.code.txt text eol=lf
 
+# 生成物夹具/出厂资产按字节比对，必须 LF（Windows checkout 不得转 CRLF）
+app/auradsp_app/test/fixtures/apo_multichannel_generated.eel text eol=lf
+app/auradsp_app/assets/presets/defaults.json text eol=lf
+app/auradsp_app/assets/presets/factory/*.json text eol=lf
+
 # 二进制
 *.png binary
 *.jpg binary

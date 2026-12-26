@@ -6,7 +6,7 @@
 #   J3 smoke-linux        Linux smoke 全套（依赖 J2 产物）
 #   J4 abi-linux          ABI 一致性（含 S4 新增的 version script 校验）
 #   J5 build-engine-windows Windows 引擎构建（与 Linux 同等对待）
-#   J6 dart-tests         Dart 测试门禁（run_dart_tests.py 串行+重试）
+#   J6 dart-tests-linux   Dart 测试门禁（run_dart_tests.py 串行+重试）
 #   J6b dart-tests-windows Windows Dart 测试与静态分析（复用 J5 引擎产物）
 #   J7 asset-guard        资源守卫（.irs/.vdc 等不得入库）
 #   J8 build-app-linux    App 本体构建（Linux bundle + 无头启动冒烟；
@@ -282,9 +282,9 @@ jobs:
       - name: VAIO ring cursor test
         run: build/windows/bridge-check/Release/ring_cursor_test.exe
 
-  # J6 Dart 测试 --------------------------------------------------------
-  dart-tests:
-    name: J6 dart-tests
+  # J6 Linux Dart 测试 --------------------------------------------------
+  dart-tests-linux:
+    name: J6 dart-tests-linux
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # 依赖 J2 并取回引擎产物：ui_stereo_restore 等用例走引擎真探针

@@ -370,7 +370,7 @@ class MilkdropPreset {
 
   /// 文件名去扩展名（`.milk` / `.milkdrop`，大小写不敏感）。
   static String presetStem(String path) {
-    final segments = File(path).uri.pathSegments;
+    final segments = path.split(RegExp(r'[\\/]'));
     if (segments.isEmpty) return 'Unknown Preset';
     final name = segments.last.trim();
     final lower = name.toLowerCase();

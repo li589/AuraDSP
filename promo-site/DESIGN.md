@@ -211,3 +211,9 @@ URL 使用 `#chapter-01` 至 `#chapter-10`。数字索引输入 clamp 到 `0..9`
 - 下载卡版本 v0.4.0 → v0.1.0；Android 说明补充 Rootless 三模式、Root 模块与歌词同步需通知使用权。
 - 文档：`android-install` / `capability-matrix` / `android-roadmap` 与 FAQ 更新为 v0.1.0 双形态口径；`docs-extra.js` 发行状态同步。
 
+## 16. 第十阶段：效果单元 24 与文档口径同步（2026-12-26）
+
+- 效果单元口径由 23 改为 24：齿音消除（De-esser）从「噪声门 / 齿音消除」拆出为独立单元，PRE 由 6 增至 7，清单序号重排为 01–24；前级顺序按引擎实际链序排列为独立滤波、齿音消除、噪声门、低音单声道、心理声学低音、低频搁架、动态均衡。
+- 自研单元口径由 11 改为 12（前级 7 + 后级 5），经典算法链仍为 12 级、其中 11 级可重排、输出级固定收尾。
+- `index.html`、`assets/js/site.js` 与 `assets/js/docs-extra.js` 的三语计数、前级描述与桌面信号链顺序同步更新；`site.js` 中过时的 Android Root 研究版 / Rootless 开发中译名改为当前双形态全模式可用口径。
+- 测试断言同步为 24 条 `data-fx-unit`，并分别校验「噪声门」「齿音消除」译名；`node --test tests/*.test.mjs` 全绿。

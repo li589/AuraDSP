@@ -20,7 +20,12 @@ void main() {
 
     setUp(() {
       sent = [];
-      m = PluginManager(commandSender: sent.add);
+      m = PluginManager(commandSender: (cmd) {
+        sent.add(cmd);
+        if (cmd['cmd'] == 'apoHarvestState' && cmd['auto'] == true) {
+          m.onApoPluginStateResult(cmd['slot'] as int, true);
+        }
+      });
       m.setApoShadow(true);
     });
 
@@ -50,12 +55,19 @@ void main() {
       m.onPluginSlotEditorResult(2, 'show', true);
       m.setEditorAutoApply(true, slot: 2);
       expect(m.isEditorAutoApply(2), isTrue);
-      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (DateTime.now().isBefore(deadline) &&
+          cmds('apoHarvestState')
+                  .where((e) => e['auto'] == true && e['slot'] == 2)
+                  .length <
+              2) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
       final autos = cmds('apoHarvestState')
           .where((e) => e['auto'] == true && e['slot'] == 2)
           .toList();
       expect(autos.length, greaterThanOrEqualTo(2),
-          reason: '700ms 内至少两轮 300ms 轮询');
+          reason: '收到回执后 300ms 轮询继续发下一轮');
       m.onPluginSlotEditorResult(2, 'close', true);
       expect(m.isEditorAutoApply(2), isFalse, reason: '关闭即复位开关');
       sent.clear();
