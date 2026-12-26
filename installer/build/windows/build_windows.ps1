@@ -805,9 +805,9 @@ else {
 # Step 6: 资源全量扩展包构建与最终打包归档
 # -------------------------------------------------------------------------
 if ($BuildAddons) {
-    Write-Host "`n[6/6] 生成独立扩展资源包 (tools/themes/resource_pipeline/build_packages.py)..." -ForegroundColor Yellow
+    Write-Host "`n[6/6] 生成独立扩展资源包 (installer/build/resources/build_packages.py)..." -ForegroundColor Yellow
 Send-UiStep "[6/6] 生成独立扩展资源包..."
-    python "$ProjectRoot\tools\themes\resource_pipeline\build_packages.py"
+    python "$ProjectRoot\installer\build\resources\build_packages.py"
     if ($LASTEXITCODE -ne 0) {
         throw "build_packages.py failed (exit=$LASTEXITCODE)"
     }

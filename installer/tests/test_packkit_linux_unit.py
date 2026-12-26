@@ -783,12 +783,22 @@ def test_ins10_projectm_stamp() -> None:
             check("INS-10 vendor 更新后重编 SDK", rebuilt == [1])
 
 
+def test_linux_pack_cli_config() -> None:
+    print("== Linux pack CLI --config ==")
+    from packkit.linux import cli as lcli
+    args = lcli.parse_args(["--build", "--config", "debug"])
+    check("--config 归一 Debug", args.build and args.config == "Debug")
+    args = lcli.parse_args([])
+    check("默认 config Release", args.config == "Release")
+
+
 def main() -> int:
     for fn in (test_naming, test_modes, test_perms, test_deb_meta,
                test_tools_pins, test_textio, test_release_plan_contract,
                test_ins09_bundle_links, test_ins13_appimage_tools,
                test_ins14_post_check, test_ins15_atomic_outputs,
-               test_ins12_defaults, test_ins10_projectm_stamp):
+               test_ins12_defaults, test_ins10_projectm_stamp,
+               test_linux_pack_cli_config):
         fn()
         print()
     if SKIPPED:

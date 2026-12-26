@@ -986,6 +986,30 @@ def test_windows_pack_gates() -> None:
         check("INS-37 大 PE 头签名包尾块定位", setup_image.verify(signed))
 
 
+def test_windows_pack_cli_contract() -> None:
+    print("== Windows pack CLI --build/--config ==")
+    from packkit.windows import cli as wcli
+    args = wcli.parse_args(["--build", "--config", "debug"])
+    check("--build 聚合 staging+installer",
+          args.build_staging and args.build_installer)
+    check("--config 归一 Debug", args.build_type == "Debug")
+    args = wcli.parse_args(["--build-type", "Release"])
+    check("--build-type 兼容别名",
+          args.build_type == "Release" and not args.build_staging)
+    args = wcli.parse_args(["--build-staging"])
+    check("--build-staging 细粒度保留",
+          args.build_staging and not args.build_installer)
+    args = wcli.parse_args(["--build-installer"])
+    check("--build-installer 细粒度保留",
+          args.build_installer and not args.build_staging)
+    try:
+        with mock.patch("sys.stderr", new=io.StringIO()):
+            wcli.parse_args(["--clean"])
+        check("--clean 已删除", False)
+    except SystemExit:
+        check("--clean 已删除", True)
+
+
 def test_paths_exist() -> None:
     """工具脚本类路径常量必须指向真实文件（防「路径回潮」）。
 
@@ -1109,6 +1133,7 @@ def main() -> int:
                test_install_vaio_contract,
                test_wizard_elevation_guards_contract,
                test_windows_pack_gates,
+               test_windows_pack_cli_contract,
                test_paths_exist,
                test_run_ps_file_psmodulepath,
                test_run_ps_file_stream):

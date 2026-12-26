@@ -51,29 +51,31 @@ installer/android/
 
 ## 2. 打包入口
 
+统一命令（与 Windows/Linux 同形；`build-android` / `pack-android` 为等价别名）：
+
 ```bash
-# 统一入口（推荐；与 build-android 成对，参数与薄壳 pack.py 一致）
-python tools/run.py pack-android --build --ksu require
-python tools/run.py build-android --verify     # 只探测 SDK/NDK/JDK/GRADLE_USER_HOME
-python tools/run.py build-android              # 只构建（Flutter APK/AAB + KSU 模块）
-
-# 薄壳直调（与上面等价；命令行契约不变）
-# 只归集现有构建产物（默认；不触发 Flutter）
-python installer/android/pack.py
-
-# 先构建再归集：split APK + universal APK + AAB + 可选 KSU
-python installer/android/pack.py --build
-
-# KSU 策略：auto=有 HAL 效果库就打包（默认），require=缺则失败，skip=跳过
-python installer/android/pack.py --build --ksu require
-
-# 只推演路径与门禁，不构建/不复制/不写清单
-python installer/android/pack.py --what-if
-
-# 统一发布编排（单档位 release；产物归集到 deliver-rNN）
-python installer/release.py --platform android --round 1 --build
-python installer/release.py --platform android --round 1 --android-ksu skip
+# 1) 环境自检（只读）：SDK/NDK/JDK/GRADLE_USER_HOME
+python tools/run.py build --platform android --verify
+# 2) 仅构建（Flutter APK/AAB + HAL 效果库 + KSU 模块），不打包
+python tools/run.py build --platform android --config Release
+# 3) 一键构建 + 打包（推荐；正式发布用 --ksu require）
+python tools/run.py pack --platform android --build --ksu require --config Release
+# 4) 只归集现有构建产物（默认；不触发 Flutter/HAL/KSU 构建）
+python tools/run.py pack --platform android
 ```
+
+`--config` 统一构建配置（`Release`/`Debug`，大小写不敏感，默认 `Release`；仅 `--build` 生效）。
+`--ksu` 策略：`auto`（默认，有 HAL 效果库就打包，缺 NDK/HAL 告警跳过）、
+`require`（缺 HAL 效果库或构建前置失败即报错）、`skip`（跳过 HAL 与 KSU）。
+`--what-if` 只推演路径与门禁，不构建/不复制/不写清单。
+薄壳直调等价：`python installer/android/pack.py`（命令行契约不变）。
+
+**HAL 效果库自动构建（D7-A）**：`--build` 在 APK/AAB 之后、KSU 之前自动用
+NDK toolchain + SDK CMake + Ninja 构建 `core/android/hal/effect`（`arm64-v8a`，
+`android-34`，输出 `build/libauradsp_effect.so`）。NDK/CMake/aidl-gen 缺失时
+`--ksu auto` 告警跳过、`--ksu require` 失败；编译失败始终向上抛出。
+`build --platform android --targets` 支持 `all,flutter,hal,ksu`（默认 `all` 含 HAL；
+`--ksu skip` 且未显式指定 `hal` 时跳过 HAL；显式 `--targets hal` 缺依赖即失败）。
 
 **SDK 默认来自仓库根 `toolchain.json` / `toolchain.local.json` 的 `android` 段**
 （`sdk_root` / `ndk_root` / `java_home`）：显式 `ANDROID_HOME` → `ANDROID_SDK_ROOT` →
@@ -86,12 +88,30 @@ JDK 取 `JAVA_HOME` → toolchain `android.java_home` → `tools.java` → PATH�
 1. `flutter build apk --release --split-per-abi`
 2. `flutter build apk --release`（universal）
 3. `flutter build appbundle --release`
-4. `core/android/ksu_module/build_module.py`（HAL 效果库在位时）
+4. HAL 效果库（NDK toolchain + SDK CMake + Ninja；`--ksu auto` 缺前置告警跳过）
+5. `core/android/ksu_module/build_module.py`（HAL 效果库在位时）
 
 三条 Flutter 命令都带 `--target-platform android-arm,android-arm64` 与
 `--no-tree-shake-icons`（后者是仓库硬性要求：动态 `IconData` 会被摇树裁成
 空白）。`abiFilters` 只在非 split 构建生效——AGP 不允许它与
 `--split-per-abi` 的 splits 同时存在（2026-12-04 实跑定罪）。
+
+### 2.1 排障与单组件（手工 HAL / 发布编排）
+
+需要单独重跑 HAL 或手工控制构建步骤时：
+
+```bash
+# 只构建 HAL 目标（缺 NDK/CMake/aidl-gen 直接失败）
+python tools/run.py build --platform android --targets hal --config Release
+# 只构建 Flutter APK/AAB
+python tools/run.py build --platform android --targets flutter --config Release
+# 只构建 KSU 模块（要求 HAL 效果库已在位）
+python tools/run.py build --platform android --targets ksu --ksu require
+
+# 统一发布编排（单档位 release；产物归集到 deliver-rNN）
+python installer/release.py --platform android --round 1 --build
+python installer/release.py --platform android --round 1 --android-ksu skip
+```
 
 ---
 

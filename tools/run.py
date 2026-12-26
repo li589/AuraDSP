@@ -503,13 +503,15 @@ def main() -> int:
         return cmd_verify(reg)
 
     if first in ("gate", "test", "build", "gen", "pack"):
-        if first == "build":
-            # `build` 同时是组名与统一构建工具名：
-            #   无参或首参为选项 -> 调工具；否则（如 build all / build <工具>）
-            #   走原分组分派。
-            build_tool = find(reg, first)
-            if build_tool is not None and (not rest or rest[0].startswith("-")):
-                rc, _ = run_tool(build_tool, direct_args(build_tool, rest))
+        if first in ("build", "pack"):
+            # `build` / `pack` 同时是组名与统一入口工具名：
+            #   无参或首参为选项 -> 调工具；否则（如 build all / pack all /
+            #   pack <工具>）走原分组分派。
+            same_name_tool = find(reg, first)
+            if same_name_tool is not None and (
+                    not rest or rest[0].startswith("-")):
+                rc, _ = run_tool(same_name_tool,
+                                 direct_args(same_name_tool, rest))
                 return rc
         return cmd_group(reg, first, rest)
 

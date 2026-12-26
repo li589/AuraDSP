@@ -27,6 +27,7 @@ on:
       - 'installer/release.py'
       - 'tools/gates/dist_manifest.py'
       - 'tools/themes/resource_pipeline/**'
+      - 'installer/build/resources/**'
       - '.github/workflows/linux-pack.yml'
   pull_request:
     paths:
@@ -37,6 +38,7 @@ on:
       - 'installer/release.py'
       - 'tools/gates/dist_manifest.py'
       - 'tools/themes/resource_pipeline/**'
+      - 'installer/build/resources/**'
       - '.github/workflows/linux-pack.yml'
   merge_group:
   workflow_dispatch:

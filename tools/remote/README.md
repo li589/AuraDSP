@@ -38,6 +38,9 @@
 | `Restore-DriverCertTrust.ps1` | 开发机（提权） | 从已签名的 .cat 提取内嵌签名者证书，导入 LocalMachine Root + TrustedPublisher，恢复打包签名门所需的信任（2026-11-23 r66 事故的修复脚本） |
 | `sync_to_vm.py` / `vm_exec.py` | VM | 早期 vm-linux 同步/执行工具（paramiko），保留登记，现状以脚本头注为准。**历史问题（2026-11-24 审查 F-2）**：两脚本曾把 VM 登录口令硬编码为 `VM_PASS` 默认值随仓库分发，已删除默认值（凭据改走环境变量/密钥）；该口令已入 git 历史、按已泄露对待，VM 侧应轮换 |
 | `agentd/agentd.py` + `agentd/jobctl.py` | 目标机常驻 / VM 操作端 | **长任务默认通道（2026-12-09 起）**：文件投递式任务监视器。任务以 JSON 经 scp 投进目标机 `~/agentd/inbox/`，常驻监视器异步并发执行，状态/日志/退出码落 `~/agentd/runs/<id>/`；jobctl 只做秒级短连接（submit/status/log/wait/cancel/deploy），`wait` 为有界轮询。部署与纪律见 `agentd/README.md` |
+| `fetch_via_api.py` | 任意主机 | github.com:443 受限时用 Git Data API 逐字重建远端提交（SHA 一致）；`push_via_api.py` 的对偶 |
+| `push_via_api.py` | 任意主机 | github.com:443 受限时用 GitHub REST API 推送（blob/tree/commit）；目标分支须等于当前检出分支 |
+| `download_release.py` | 任意主机 | GitHub Release 资产多通道下载（官方直链 + 镜像兜底）与 SHA256SUMS 对账 |
 
 ## 通道分工（2026-12-09 登记）
 

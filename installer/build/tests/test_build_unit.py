@@ -32,12 +32,9 @@ from installer.build.linux import build as linux_build  # noqa: E402
 from installer.build.params import (  # noqa: E402
     BuildConfig,
     BuildParams,
-    PackParams,
     Platform,
     convert_old_build_args,
-    convert_old_pack_args,
     create_build_parser,
-    create_pack_parser,
     normalize_config,
     validate_params,
 )
@@ -55,29 +52,27 @@ class TestParams(unittest.TestCase):
         parser = create_build_parser()
         args = parser.parse_args([
             "--platform", "LINUX", "--config", "debug",
-            "--targets", "engine,flutter", "--clean", "--verbose",
-            "--log-file", "build.log",
+            "--targets", "engine,flutter", "--clean",
         ])
         p = BuildParams.from_args(args)
         self.assertEqual(p.platform, Platform.LINUX)
         self.assertEqual(p.config, BuildConfig.DEBUG)
         self.assertEqual(p.targets, ["engine", "flutter"])
         self.assertTrue(p.clean)
-        self.assertTrue(p.verbose)
-        self.assertEqual(p.log_file, "build.log")
         self.assertEqual(validate_params(p), [])
+        for removed in ("--verbose", "--quiet", "--log-file", "--no-progress-ui"):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parser.parse_args(["--platform", "linux", removed])
 
     def test_short_options_and_target_normalization(self):
         parser = create_build_parser()
         args = parser.parse_args([
             "-p", "Windows", "-c", "release", "-t", " ALL , all ",
-            "--no-progress-ui",
         ])
         p = BuildParams.from_args(args)
         self.assertEqual(p.platform, Platform.WINDOWS)
         self.assertEqual(p.config, BuildConfig.RELEASE)
         self.assertEqual(p.targets, ["all"])
-        self.assertTrue(p.no_progress_ui)
 
     def test_platform_required_on_unified_parser(self):
         parser = create_build_parser()
@@ -141,8 +136,9 @@ class TestParams(unittest.TestCase):
         self.assertTrue(errs(platform=Platform.ANDROID, build_addons=True))
         self.assertTrue(errs(targets=["bogus"]))
         self.assertTrue(errs(clean=True, verify=True))
-        self.assertTrue(errs(verbose=True, quiet=True))
         self.assertTrue(errs(ksu="nope"))
+        self.assertEqual(errs(platform=Platform.ANDROID, targets=["hal"]), [])
+        self.assertEqual(errs(platform=Platform.ANDROID, targets=["all"]), [])
 
     def test_normalize_config_case_insensitive(self):
         self.assertEqual(normalize_config("release"), "Release")
@@ -150,26 +146,11 @@ class TestParams(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_config("Profile")
 
-    def test_pack_params_compat_parser(self):
-        parser = create_pack_parser()
-        args = parser.parse_args([
-            "--mode", "portable,setup", "--resources", "full",
-            "--build-type", "debug", "--signature-mode", "test",
-            "--build", "--build-staging", "--skip-build", "--clean",
-            "--verify", "--what-if", "--sha256sums",
-            "--skip-drivers", "--build-driver", "--out", "out",
-        ])
-        p = PackParams.from_args(args)
-        self.assertEqual([m.value for m in p.mode], ["portable", "setup"])
-        self.assertEqual(p.resources.value, "full")
-        self.assertEqual(p.build_type, BuildConfig.DEBUG)
-        self.assertEqual(p.signature_mode.value, "test")
-        self.assertTrue(p.build and p.build_staging and p.skip_build)
-        self.assertTrue(p.verify and p.what_if and p.sha256sums)
-        self.assertTrue(p.skip_drivers and p.build_driver)
-        self.assertEqual(p.out_dir, "out")
-        self.assertEqual(convert_old_pack_args(["--build-type", "Release"]),
-                         ["--build-type", "Release"])
+    def test_legacy_pack_parser_removed(self):
+        for name in ("PackParams", "create_pack_parser",
+                     "convert_old_pack_args", "ResourceTier", "PackMode",
+                     "SignatureMode"):
+            self.assertFalse(hasattr(params, name), name)
 
 
 class TestCommon(unittest.TestCase):
@@ -881,6 +862,7 @@ class TestAndroidBuilder(unittest.TestCase):
             builder = android_build.AndroidBuilder(td)
             env = {"X": "1"}
             with mock.patch.object(android_build, "build_apks") as apks, \
+                    mock.patch.object(android_build, "build_hal") as hal, \
                     mock.patch.object(android_build, "build_ksu") as ksu, \
                     mock.patch.object(android_build, "build_environment",
                                       return_value=env), \
@@ -888,21 +870,144 @@ class TestAndroidBuilder(unittest.TestCase):
                 builder.build(BuildParams(platform=Platform.ANDROID,
                                           targets=["flutter"]))
                 apks.assert_called_once()
+                hal.assert_not_called()
                 ksu.assert_not_called()
                 apks.reset_mock()
                 builder.build(BuildParams(platform=Platform.ANDROID,
                                           targets=["ksu"], ksu="require"))
                 apks.assert_not_called()
+                hal.assert_not_called()
                 ksu.assert_called_once()
                 ksu.reset_mock()
                 builder.build(BuildParams(platform=Platform.ANDROID,
+                                          targets=["hal"]))
+                apks.assert_not_called()
+                hal.assert_called_once()
+                ksu.assert_not_called()
+                hal.reset_mock()
+                builder.build(BuildParams(platform=Platform.ANDROID,
                                           targets=["all"]))
                 apks.assert_called_once()
+                hal.assert_called_once()
                 ksu.assert_called_once()
-                for call in (apks.call_args, ksu.call_args):
+                for call in (apks.call_args, hal.call_args, ksu.call_args):
                     self.assertIs(call.kwargs["env"], env)
             with self.assertRaises(common.BuildError):
                 builder.build(BuildParams(platform=Platform.WINDOWS))
+
+    def test_build_hal_command_plan(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            hal_src = root / "core" / "android" / "hal" / "effect"
+            hal_src.mkdir(parents=True)
+            (hal_src / "CMakeLists.txt").write_text("# cmake\n",
+                                                    encoding="utf-8")
+            (root / "core" / "android" / "aidl-gen"
+             / "gen-src").mkdir(parents=True)
+            ndk = root / "ndk"
+            (ndk / "build" / "cmake").mkdir(parents=True)
+            (ndk / "build" / "cmake"
+             / "android.toolchain.cmake").write_text("", encoding="utf-8")
+            hal_build = hal_src / "build"
+            hal_so = hal_build / "libauradsp_effect.so"
+            calls = []
+            env = {"PATH": "/fake"}
+
+            def fake_run(cmd, **kwargs):
+                calls.append((list(cmd), kwargs))
+                if "--build" in cmd:
+                    hal_so.parent.mkdir(parents=True, exist_ok=True)
+                    hal_so.write_bytes(b"so")
+                return SimpleNamespace(returncode=0)
+
+            result = android_build.build_hal(
+                env=env, config="Debug", root=root, hal_src=hal_src,
+                hal_build=hal_build, hal_so=hal_so,
+                cmake_exe="/sdk/cmake", ndk_root=ndk,
+                ninja_exe="/sdk/ninja", log_fn=lambda m: None,
+                die_fn=lambda m: common.BuildError(m), runner=fake_run)
+            self.assertEqual(result, hal_so)
+            self.assertEqual(len(calls), 2)
+            configure = calls[0][0]
+            self.assertEqual(configure[:2], ["/sdk/cmake", "-S"])
+            self.assertIn("-G", configure)
+            self.assertIn("Ninja", configure)
+            self.assertIn(f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build' / 'cmake' / 'android.toolchain.cmake'}",
+                          configure)
+            self.assertIn("-DANDROID_ABI=arm64-v8a", configure)
+            self.assertIn("-DANDROID_PLATFORM=android-34", configure)
+            self.assertIn("-DCMAKE_BUILD_TYPE=Debug", configure)
+            self.assertIn("-DCMAKE_MAKE_PROGRAM=/sdk/ninja", configure)
+            self.assertEqual(calls[1][0],
+                             ["/sdk/cmake", "--build", str(hal_build)])
+            self.assertTrue(all(kw["env"] is env for _c, kw in calls))
+
+    def test_build_hal_missing_prerequisites(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            hal_src = root / "core" / "android" / "hal" / "effect"
+            hal_src.mkdir(parents=True)
+            (hal_src / "CMakeLists.txt").write_text("# cmake\n",
+                                                    encoding="utf-8")
+            with mock.patch.object(android_build, "find_android_ndk",
+                                   return_value=None), \
+                    self.assertRaises(android_build.HalUnavailable):
+                android_build.build_hal(
+                    env={}, root=root, hal_src=hal_src,
+                    log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    runner=lambda *a, **kw: SimpleNamespace(returncode=0))
+            ndk = root / "ndk"
+            (ndk / "build" / "cmake").mkdir(parents=True)
+            (ndk / "build" / "cmake"
+             / "android.toolchain.cmake").write_text("", encoding="utf-8")
+            with self.assertRaises(android_build.HalUnavailable) as ctx:
+                android_build.build_hal(
+                    env={}, root=root, hal_src=hal_src,
+                    cmake_exe="/sdk/cmake", ndk_root=ndk,
+                    log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    runner=lambda *a, **kw: SimpleNamespace(returncode=0))
+            self.assertIn("aidl-gen", str(ctx.exception))
+
+    def test_build_all_hal_policy(self):
+        env = {"PATH": "/fake"}
+        with mock.patch.object(android_build, "build_apks") as apks, \
+                mock.patch.object(android_build, "build_hal") as hal, \
+                mock.patch.object(android_build, "build_ksu") as ksu:
+            warnings = []
+            android_build.build_all(
+                ksu="auto", env=env, config="Debug",
+                log_fn=lambda m: None, warn_fn=warnings.append,
+                die_fn=lambda m: common.BuildError(m))
+            apks.assert_called_once()
+            hal.assert_called_once()
+            ksu.assert_called_once()
+            self.assertEqual(apks.call_args.kwargs["config"], "Debug")
+            self.assertEqual(hal.call_args.kwargs["config"], "Debug")
+            apks.reset_mock(); hal.reset_mock(); ksu.reset_mock()
+            hal.side_effect = android_build.HalUnavailable("no ndk")
+            android_build.build_all(
+                ksu="auto", env=env, log_fn=lambda m: None,
+                warn_fn=warnings.append,
+                die_fn=lambda m: common.BuildError(m))
+            self.assertTrue(any("no ndk" in w for w in warnings))
+            ksu.assert_called_once()
+            apks.reset_mock(); hal.reset_mock(); ksu.reset_mock()
+            with self.assertRaises(android_build.HalUnavailable):
+                android_build.build_all(
+                    ksu="require", env=env, log_fn=lambda m: None,
+                    warn_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m))
+            ksu.assert_not_called()
+            apks.reset_mock(); hal.reset_mock(); ksu.reset_mock()
+            hal.side_effect = None
+            android_build.build_all(
+                ksu="skip", env=env, log_fn=lambda m: None,
+                warn_fn=lambda m: None,
+                die_fn=lambda m: common.BuildError(m))
+            hal.assert_not_called()
+            ksu.assert_called_once()
 
     def test_android_builder_validate_and_clean(self):
         with tempfile.TemporaryDirectory() as td:
@@ -911,17 +1016,44 @@ class TestAndroidBuilder(unittest.TestCase):
             builder.app_dir.mkdir(parents=True)
             with mock.patch.object(android_build, "find_flutter_exe",
                                    return_value="/x/flutter"), \
+                    mock.patch.object(android_build, "find_android_ndk",
+                                      return_value=None), \
+                    mock.patch.object(android_build, "find_android_sdk",
+                                      return_value=None), \
+                    mock.patch.object(android_build, "find_android_cmake",
+                                      return_value=None), \
                     redirect_stdout(io.StringIO()):
                 self.assertTrue(builder.validate_environment(
                     BuildParams(platform=Platform.ANDROID)))
                 self.assertFalse(builder.validate_environment(
                     BuildParams(platform=Platform.ANDROID, ksu="require")))
+                self.assertFalse(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID, targets=["hal"])))
+            (builder.project_root / "core" / "android" / "aidl-gen"
+             / "gen-src").mkdir(parents=True)
+            fake_ndk = builder.project_root / "ndk"
+            (fake_ndk / "build" / "cmake").mkdir(parents=True)
+            (fake_ndk / "build" / "cmake"
+             / "android.toolchain.cmake").write_text("", encoding="utf-8")
+            with mock.patch.object(android_build, "find_flutter_exe",
+                                   return_value="/x/flutter"), \
+                    mock.patch.object(android_build, "find_android_ndk",
+                                      return_value=fake_ndk), \
+                    mock.patch.object(android_build, "find_android_sdk",
+                                      return_value=None), \
+                    mock.patch.object(android_build, "find_android_cmake",
+                                      return_value="/x/cmake"), \
+                    redirect_stdout(io.StringIO()):
+                self.assertTrue(builder.validate_environment(
+                    BuildParams(platform=Platform.ANDROID, ksu="require")))
             (builder.app_dir / "build").mkdir()
             builder.ksu_out.mkdir(parents=True)
+            builder.hal_build_dir.mkdir(parents=True)
             with redirect_stdout(io.StringIO()):
                 builder.clean("Debug")
             self.assertFalse((builder.app_dir / "build").exists())
             self.assertFalse(builder.ksu_out.exists())
+            self.assertFalse(builder.hal_build_dir.exists())
 
 
 class TestBuildSystemAndCli(unittest.TestCase):

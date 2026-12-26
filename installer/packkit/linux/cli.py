@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ..common import log, reconfigure_streams
+from ..common import argparse_config, log, reconfigure_streams
 from ..manifest import refresh_dist_manifest
 from ..naming import LINUX_MODES, RESOURCE_TIERS
 from ..paths import (
@@ -37,6 +37,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         description="AuraDSP Linux 打包入口（产物构成见 installer/docs/03 §5）")
     ap.add_argument("--build", action="store_true",
                     help="先一键构建（引擎 → Flutter bundle → sync）再打包")
+    ap.add_argument("--config", default="Release", type=argparse_config,
+                    choices=("Release", "Debug"),
+                    help="构建配置（Release/Debug，默认 Release；仅 --build 生效）")
     ap.add_argument("--bundle", type=Path, default=LINUX_BUNDLE,
                     help="Flutter Linux bundle 目录")
     ap.add_argument("--out", type=Path, default=DIST_DIR, help="产物输出目录")
@@ -73,7 +76,7 @@ def main(argv: list[str]) -> int:
     selected = modes.parse_only(args.only)
 
     if args.build and not args.what_if:
-        build_mod.build_linux()
+        build_mod.build_linux_config(args.config)
 
     with bundle_mod.staged_bundle(args.bundle, args.out, args.resources,
                                   args.packs_dir, args.what_if) as work:

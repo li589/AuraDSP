@@ -44,11 +44,11 @@ DRIVER_TEMPLATE_DIR = CUSTOM_INSTALLER_DIR / "driver"
 INSTALLER_BUILD_DIR = BUILD_DIR / "installer" / "dist"
 
 # 工具
-# 注意：构建脚本在 tools/build/ 下（提交 f7e36561 由 tools/ 根迁入）。
-# 迁移只同步了 tools/registry.json，paths.py 这两处曾漏改，导致
-# --build-staging 与 Linux sync 直接指向不存在的文件。
+# 构建/打包实现位于 installer/；tools/build/ 保留共享 helper
+# （sync_artifacts / verify_dll_copies / win_env_sanitize / progress_ui）
+# 与旧入口薄壳。路径常量必须指向真实文件（test_paths_exist 守）。
 BUILD_WINDOWS_PS1 = ROOT / "installer" / "build" / "windows" / "build_windows.ps1"
-RESOURCE_PIPELINE = ROOT / "tools" / "themes" / "resource_pipeline" / "build_packages.py"
+RESOURCE_PIPELINE = ROOT / "installer" / "build" / "resources" / "build_packages.py"
 DIST_MANIFEST = ROOT / "tools" / "gates" / "dist_manifest.py"
 ENV_SANITIZER = ROOT / "tools" / "build" / "win_env_sanitize.py"
 VERSION_RESOLVER = INSTALLER_DIR / "shared" / "version_resolver.py"
@@ -91,5 +91,5 @@ ANDROID_LOCAL_PROPERTIES = APP_DIR / "android" / "local.properties"
 ANDROID_KSU_DIR = ROOT / "core" / "android" / "ksu_module"
 ANDROID_KSU_OUT = ANDROID_KSU_DIR / "out"
 ANDROID_KSU_MODULE_PROP = ANDROID_KSU_DIR / "module.prop"
-ANDROID_HAL_EFFECT_SO = (ROOT / "core" / "android" / "hal" / "effect"
-                         / "build" / "libauradsp_effect.so")
+ANDROID_HAL_EFFECT_DIR = ROOT / "core" / "android" / "hal" / "effect"
+ANDROID_HAL_EFFECT_SO = ANDROID_HAL_EFFECT_DIR / "build" / "libauradsp_effect.so"

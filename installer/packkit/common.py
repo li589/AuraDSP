@@ -7,9 +7,27 @@ fixture 测试与 CI annotation 都按这两个前缀筛选，改名即破坏契
 
 from __future__ import annotations
 
+import argparse
 import sys
 
 LOG_PREFIX = "[pack]"
+
+
+def normalize_config(value: str) -> str:
+    """大小写无关地归一 Release/Debug（打包层与构建层同名同义）。"""
+    mapping = {"release": "Release", "debug": "Debug"}
+    key = str(value).strip().lower()
+    if key in mapping:
+        return mapping[key]
+    raise ValueError(f"不支持的构建配置: {value}（可选: Release, Debug）")
+
+
+def argparse_config(value: str) -> str:
+    """argparse 的 --config 类型转换（非法值转 argparse 错误）。"""
+    try:
+        return normalize_config(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def reconfigure_streams() -> None:

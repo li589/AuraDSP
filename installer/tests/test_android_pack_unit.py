@@ -509,6 +509,8 @@ def test_cli() -> None:
                            "--no-aab", "--no-universal", "--no-split"])
     check("参数透传", args.build and args.ksu == "require"
           and args.no_aab and args.no_universal and args.no_split)
+    args = cli.parse_args(["--build", "--config", "debug"])
+    check("--config 归一 Debug", args.build and args.config == "Debug")
 
 
 def test_release_plan() -> None:

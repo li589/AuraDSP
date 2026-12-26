@@ -16,7 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ..common import die, log, open_progress_ui, ui_cancelled, ui_step
+from ..common import (argparse_config, die, log, open_progress_ui,
+                      ui_cancelled, ui_step)
 from ..hashing import merge_sha256sums
 from ..manifest import refresh_dist_manifest
 from ..naming import RESOURCE_TIERS
@@ -46,8 +47,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--rebuild-resource-packs", action="store_true")
     ap.add_argument("--packs-dir", type=Path, default=PACKS_DIR)
     ap.add_argument("--staging", type=Path, default=STAGING_DIR)
-    ap.add_argument("--build-staging", action="store_true")
-    ap.add_argument("--build-type", default="Release", choices=("Release", "Debug"))
+    ap.add_argument("--build", action="store_true",
+                    help="一键构建并打包（等价 --build-staging --build-installer）")
+    ap.add_argument("--build-staging", action="store_true",
+                    help="只构建 staging（全量 build_windows.ps1 流程）")
+    ap.add_argument("--config", "--build-type", dest="build_type",
+                    default="Release", type=argparse_config,
+                    choices=("Release", "Debug"),
+                    help="构建配置（Release/Debug；--build-type 为兼容别名）")
     ap.add_argument("--skip-drivers", action="store_true",
                     help="透传 build_windows.ps1 -SkipDrivers")
     ap.add_argument("--allow-unsigned-driver", action="store_true",
@@ -75,7 +82,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--signtool", default="signtool.exe")
     ap.add_argument("--cert-thumbprint")
     ap.add_argument("--sha256sums", action="store_true")
-    ap.add_argument("--clean", action="store_true")
     ap.add_argument("--what-if", action="store_true")
     ap.add_argument("--no-progress-ui", action="store_true",
                     help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
@@ -84,7 +90,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--require-driver", action="store_true",
                     help="verify 模式下 driver/ 缺失即失败（发行打包用；"
                          "TLS-108：此前缺 driver 会静默跳过签名门仍出包）")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    if args.build:
+        args.build_staging = True
+        args.build_installer = True
+    return args
 
 
 def _resolve_modes(raw: str) -> list[str]:

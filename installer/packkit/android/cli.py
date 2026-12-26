@@ -18,7 +18,7 @@ import unicodedata
 from pathlib import Path
 
 from .. import paths
-from ..common import die, log, reconfigure_streams, warn
+from ..common import argparse_config, die, log, reconfigure_streams, warn
 from ..naming import AndroidArtifactNames
 from ..release_api import Gate
 from . import artifacts, build as build_mod, signing
@@ -29,7 +29,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         prog="pack.py (android)",
         description="AuraDSP Android 打包入口（APK/AAB/KSU；签名见 README）")
     ap.add_argument("--build", action="store_true",
-                    help="先构建 Flutter APK/AAB 与 KSU 模块，再归集")
+                    help="先构建 Flutter APK/AAB、HAL 与 KSU 模块，再归集")
+    ap.add_argument("--config", default="Release", type=argparse_config,
+                    choices=("Release", "Debug"),
+                    help="构建配置（Release/Debug，默认 Release；仅 --build 生效）")
     ap.add_argument("--out", type=Path, default=paths.ANDROID_DIST_DIR,
                     help="产物输出目录（默认 dist/android）")
     ap.add_argument("--ksu", choices=("auto", "require", "skip"), default="auto",
@@ -98,9 +101,15 @@ def _preflight(args: argparse.Namespace, ver: dict[str, str],
     elif paths.ANDROID_HAL_EFFECT_SO.is_file():
         gates.append(Gate("KSU 模块", "OK",
                           f"HAL 效果库在位（{paths.ANDROID_HAL_EFFECT_SO.name}）"))
+    elif args.build and args.ksu == "require":
+        gates.append(Gate("KSU 模块", "OK",
+                          "HAL 效果库将在构建阶段生成（--build）"))
     elif args.ksu == "require":
         gates.append(Gate("KSU 模块", "FAIL",
                           f"缺 HAL 效果库: {paths.ANDROID_HAL_EFFECT_SO}"))
+    elif args.build:
+        gates.append(Gate("KSU 模块", "WARN",
+                          "缺 HAL 效果库；构建阶段将尝试生成（缺 NDK 则跳过）"))
     else:
         gates.append(Gate("KSU 模块", "WARN",
                           "缺 HAL 效果库；auto 模式将跳过"))
@@ -178,7 +187,7 @@ def main(argv: list[str]) -> int:
 
     child_env = signing.child_signing_env()
     if args.build:
-        build_mod.build_all(ksu=args.ksu, env=child_env)
+        build_mod.build_all(ksu=args.ksu, env=child_env, config=args.config)
         sources = artifacts.artifact_sources(
             names, prop,
             split=not args.no_split,

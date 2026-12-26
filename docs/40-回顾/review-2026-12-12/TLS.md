@@ -1429,3 +1429,7 @@
 - 跳过：3 件 __pycache__/*.pyc（生成/二进制文件）。tools/ 共 92 文件 = 85 源 + 4 README + 3 pyc，无遗漏。
 - 实证方式：逐文件全文通读；多处只读实跑/探针复现（如 gen_apo/gen_theme/gen_engine_map --check、gen_param_contract/gen_reverb_presets /tmp 重生 diff、assets_untracked_scan/debug_log_scan/check_doc_links/l10n_cjk_scan 本机实跑、scan_engine_strings 解析探针、dart_swallow_scan 敷衍理由过 R4、patch_id_scan P-1234 绕过、dist_manifest libprojectM-4.so.4 漏收、aoci_e_scale_report 本 VM 必崩、manifest 46 组重复实测）。未实测项已在条目内标注存疑（TLS-06 旧模块、TLS-56 动态 id 口径、TLS-90 Windows dist/lib、TLS-104 内层脚本 exit、TLS-129 Kill 落盘、TLS-149 48k 偏差量级）；Windows 真机行为（计划任务、WER、计数器本地化等）为静态判读，未在开发机复跑。
 - 统计：171 条（高 25 / 中 112 / 低 34）；需 owner 裁定 31 条；存疑 6 条（TLS-06、56、90、104、129、149，其中 56/149 同时需裁定）。
+
+---
+
+> **2026-12-26 路径/命令口径更新**：`tools/build/{fetch_via_api,push_via_api,download_release}.py` → `tools/remote/`；`tools/build/{patch_flutter_tester_profiler,scan_engine_strings}.py` → `tools/probes/`；`tools/build/build_watch_dex.py` → `installer/build/android/build_watch_dex.py`；`tools/themes/resource_pipeline/build_packages.py` → `installer/build/resources/build_packages.py`（旧路径保留薄壳转发）；`sync_artifacts.py`、`verify_dll_copies.py`、`win_env_sanitize.py`、`progress_ui.py` 四个共享 helper 保留在 `tools/build/`。三端命令统一为 `build --platform <p>` / `pack --platform <p>`（`build-<p>` / `pack-<p>` 为等价别名），一键构建并打包统一 `pack --platform <p> --build`；`--config` 三端同名同义；Android HAL 由构建层自动构建；`build-windows --package` 仅遗留兼容。详见 `docs/10-架构/三端构建命令统一与README口径规范-2026-12-26.md` 与 `docs/10-架构/构建打包命令与参数总表-2026-12-26.md`。本文原文保留作历史记录。

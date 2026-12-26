@@ -19,7 +19,7 @@ Windows 平台支持两种平行的分发模式：
 
 ## 2. 目录结构
 
-- `pack.py`：**Windows 打包 CLI 薄壳**（2026-11-20 起实现拆到 `installer/packkit/`，本文件只保留命令行契约）。参数不变：`--mode driver,portable,setup,staging`（staging 就地补齐 dist 绿色目录的 driver 资产；portable/setup 后亦自动补齐）、`--resources core|full|light|addons|none`、`--build-staging`、`--build-installer`、`--sign` 钩子、`--verify` 自检。统一入口为 `python tools/run.py pack-windows`（参数直传）。CLI 行为契约自测在 `tests/test_pack_fixture.py`；内核纯函数单测在 `installer/tests/test_packkit_unit.py`。
+- `pack.py`：**Windows 打包 CLI 薄壳**（2026-11-20 起实现拆到 `installer/packkit/`，本文件只保留命令行契约）。参数：`--mode driver,portable,setup,staging`（staging 就地补齐 dist 绿色目录的 driver 资产；portable/setup 后亦自动补齐）、`--resources core|full|light|addons|none`、`--build`（= `--build-staging --build-installer`）、`--build-staging`、`--build-installer`、`--config Release|Debug`（`--build-type` 为兼容别名）、`--sign` 钩子、`--verify` 自检。统一入口为 `python tools/run.py pack --platform windows`（`pack-windows` 为等价别名，参数直传）。CLI 行为契约自测在 `tests/test_pack_fixture.py`；内核纯函数单测在 `installer/tests/test_packkit_unit.py`。
 - `portable/`：便携版说明（归档逻辑在 `packkit/windows/modes.py` 的 portable 模式内）。
 - `custom_installer/`：自研安装程序子项目——`bootstrapper/`（C++ 引导壳）+ `wizard/`（Flutter 向导 auradsp_setup）。
 
@@ -27,17 +27,29 @@ Windows 平台支持两种平行的分发模式：
 
 前置（一次性）：Visual Studio（MSVC）+ Flutter 3.50.3（Dart 3.14.3）+ Python 3；Steinberg ASIO SDK 解压到 `windows-drivers/CMakeLists.txt` 中 `ASIO_SDK_ROOT` 指向的路径（换机改该 cache 变量）；VAIO 内核驱动先在 VS + WDK 里构建 `01_vaio_driver/modern/AuraVaioDriver.vcxproj`（.sys/.inf/.cat 产物由 pack.py 自动发现）。
 
+统一命令（与 Linux/Android 同形；`build-windows` / `pack-windows` 为等价别名）：
+
 ```powershell
-# 1) 全量构建 staging（引擎/三桥/ASIO 驱动 auraasio_driver/App 本体）
-python tools/run.py build-windows --config Release
-# 2) 资源包（如需 full/addons 策略；core 策略不需要）
-python tools/run.py res-build
-# 3) 打包三件到 dist/（driver zip + portable zip + Setup exe；统一入口与 pack.py 等价）
-python tools/run.py pack-windows --build-installer --mode all --resources core
-# 或一步构建 + 打包：python tools/run.py build-windows --package
+# 1) 环境自检（只读）
+python tools/run.py build --platform windows --verify
+# 2) 全量构建 staging（引擎/三桥/ASIO 驱动 auraasio_driver/App 本体）
+python tools/run.py build --platform windows --config Release
+# 3) 一键构建 + 打包三件到 dist/（driver zip + portable zip + Setup exe）
+python tools/run.py pack --platform windows --build --mode all --resources core --config Release
+# 4) 只打包（复用现有 staging；不触发构建）
+python tools/run.py pack --platform windows --mode all --resources core
 ```
 
-要点（INS-97 操作纪律）：改向导必须带 `--build-installer` 并核对
+`pack --platform windows --build` 等价于 `--build-staging --build-installer`（D4-A），
+需要细粒度控制时仍可单独使用 `--build-staging` / `--build-installer`。
+`--config` 统一构建配置（`Release`/`Debug`，大小写不敏感），`--build-type` 为兼容别名。
+资源包默认 `core`；如需 `full`/`addons` 策略，在构建后、打包前运行
+`python tools/run.py res-build`（可选步骤，`core` 不需要）。
+
+> **遗留兼容**：`python tools/run.py build-windows --package` 仍可用，只产出便携 zip，
+> 不再作为主路径；新脚本请使用 `pack --platform windows --build`。
+
+要点（INS-97 操作纪律）：改向导必须带 `--build-installer`（或 `--build`）并核对
 installer 印章/向导哈希（复用旧构建目录时印章不符即拒绝）；pack
 输入是 staging（`dist/AuraDSP-Windows-x64/`）不是 runner 输出，
 直接打包前先同步 staging；打包后抽验包内 app.so/向导哈希与本轮

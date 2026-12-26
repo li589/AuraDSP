@@ -94,3 +94,7 @@
 - 第 2 条原登记标题为「自动声道档选 7.1 静默切手动 8 声道」，任务表述为 5.1.2；两者同根（布局选择器），5.1.2 移除后整面消失。
 - 第 3/9/10 条的残余均属待裁定面（支持面与编码、复核时点与预检、下限量级与手工条目策略），本轮只判状态、未动代码。
 - 本轮为静态代码复核，未运行构建/测试；测试证据引用仓内既有回归用例与契约 smoke 的存在与断言内容。
+
+---
+
+> **2026-12-26 路径/命令口径更新**：`tools/build/{fetch_via_api,push_via_api,download_release}.py` → `tools/remote/`；`tools/build/{patch_flutter_tester_profiler,scan_engine_strings}.py` → `tools/probes/`；`tools/build/build_watch_dex.py` → `installer/build/android/build_watch_dex.py`；`tools/themes/resource_pipeline/build_packages.py` → `installer/build/resources/build_packages.py`（旧路径保留薄壳转发）；`sync_artifacts.py`、`verify_dll_copies.py`、`win_env_sanitize.py`、`progress_ui.py` 四个共享 helper 保留在 `tools/build/`。三端命令统一为 `build --platform <p>` / `pack --platform <p>`（`build-<p>` / `pack-<p>` 为等价别名），一键构建并打包统一 `pack --platform <p> --build`；`--config` 三端同名同义；Android HAL 由构建层自动构建；`build-windows --package` 仅遗留兼容。详见 `docs/10-架构/三端构建命令统一与README口径规范-2026-12-26.md` 与 `docs/10-架构/构建打包命令与参数总表-2026-12-26.md`。本文原文保留作历史记录。
