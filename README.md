@@ -4,7 +4,7 @@
 ![platform](https://img.shields.io/badge/platform-Windows_10%2F11_%7C_Linux_%7C_Android-0078d6?style=flat-square)
 ![engine](https://img.shields.io/badge/engine-C%2B%2B20-00599c?style=flat-square)
 ![ui](https://img.shields.io/badge/UI-Flutter_3.50-02569b?style=flat-square)
-![dsp](https://img.shields.io/badge/DSP-23_units-8957e5?style=flat-square)
+![dsp](https://img.shields.io/badge/DSP-24_units-8957e5?style=flat-square)
 ![plugins](https://img.shields.io/badge/plugins-VST3_%7C_CLAP_%7C_VST2-4b8bbe?style=flat-square)
 ![license](https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square)
 
@@ -13,7 +13,7 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 
 ![AuraDSP 主页](promo-site/assets/images/home.webp)
 
-> **项目状态**：首个正式发行版 **v0.1.0** —— **Android / Linux / Windows 三平台同时发布**，
+> **项目状态**：首个正式发行版 **v0.1.0**（筹备中）—— **Android / Linux / Windows 三平台同时发布**，
 > 只从 `main` 构建。
 >
 > | 产品线 | 首版 | 说明 |
@@ -42,7 +42,7 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 ## 特性
 
 - **一套界面，多种形态**：Windows 桌面（WASAPI / AuraVAIO 虚拟声卡 / Voicemeeter / ASIO）、
-  Linux 桌面（虚拟声卡 / 内核驱动两模式 + ALSA 专家模式）、Android Rootless（普通独占 / Shizuku / 系统全局）与 Root（AIDL effects HAL 系统级注入）。
+  Linux 桌面（虚拟声卡 / 内核驱动两模式 + ALSA 专家模式）、Android Rootless（普通独占 / Shizuku / 系统全局）与 Root（经典 AIDL effects HAL 全局 / 增强按应用）。
 - **自研 DSP 链**：12 个自研效果 TU + 12 级经典算法链（可重排序）+ 卷积 / DDC / EEL2 可编程脚本；
   参数与预设全数据驱动，引擎参数表单一真源、双端对账门禁看守。
 - **真插件宿主**：VST3 / CLAP / VST2 三格式、4 槽 × 5 级插入；64 位进程内加载，
@@ -51,7 +51,7 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 - **多声道全链**：2 / 4 / 6 / 8 声道（立体声 / 4.0 / 5.1 / 7.1）从采集、处理到输出全程贯通，
   声道序以引擎 `channel_map.h` 为单一真相。
 - **系统级集成**：自研 AuraVAIO 内核虚拟声卡（多声道 WaveRT）、虚拟 ASIO、系统 APO、Voicemeeter 回调桥。
-- **工程纪律**：RT 线程零分配零锁零 IO；CI 12 个 job；262 个冒烟脚本与多道脚本门禁。
+- **工程纪律**：RT 线程零分配零锁零 IO；主 CI 12 个 job；288 个已登记冒烟脚本与多道脚本门禁。
 
 三条贯穿全仓的约束（细节见 [`AGENT.md`](AGENT.md)）：
 
@@ -70,7 +70,7 @@ UI 与引擎之间只有一层 **C ABI**（`engine/auradsp_engine.h`）：UI 不
 | Windows | `AuraDSP-Setup-x64-v<ver>.exe` | 单文件安装向导，含 AuraVAIO 驱动与系统 APO 注册；测试签名版本需在系统信任测试证书 |
 | Windows | `AuraDSP-Windows-x64-v<ver>.zip` | 绿色便携版，解压即用、不写注册表 |
 | Linux | `.deb` / `.AppImage` / `.tar.gz` | deb 面向 APT 系；AppImage 跨发行版免安装 |
-| Android | `AuraDSP-v<ver>-android-arm64-v8a.apk` | Rootless 普通安装即可；Root 全局效果另需 Magisk / KernelSU 模块 |
+| Android | `AuraDSP-v<ver>-android-arm64-v8a.apk` | Rootless 普通安装即可；Root 经典全局效果另需 Magisk / KernelSU 模块，Root 增强按应用无需刷模块 |
 
 > 测试签名 / debug 签名的包仅供本地功能验证，**不可作为正式发行**。正式版签名口径见
 > [`installer/android/README.md`](installer/android/README.md) 与
@@ -213,7 +213,7 @@ python tools/run.py pack-android --build --ksu require
 |---|---|---|---|
 | **Desktop** | Windows 10 / 11 | WASAPI 泵 + `auradsp_engine.dll` 进程内 FFI | ● 主力，全功能 |
 | **Linux** | Ubuntu（PulseAudio / PipeWire） | 同一 C ABI 的 `libauradsp_engine.so` + PA simple API（ALSA 直连为专家模式） | ● 已交付，与 Windows 功能对等 |
-| **Root** | Android（KSU / Magisk） | AIDL effects HAL 注入，系统级全局 | ● 模块 v0.1.0 可用（参数通道 + 反向上行） |
+| **Root** | Android（KSU / Magisk） | 经典 AIDL effects HAL 全局 / 增强 per-app 守护进程 | ● 模块 v0.1.0 可用（经典全局 + 增强按应用） |
 | **Rootless** | Android APK | 播放捕获 + 原生 DSP（普通独占 / Shizuku / 系统全局） | ● v0.1.0 可用，无需 Root |
 
 Windows 主卡三范式（ADR-014，`audio_modes.dart`）：**附加模式**（`sysapo` 系统 APO，默认）·
@@ -248,9 +248,9 @@ Post-Reverb / Post-Limiter），挂载即旁路、解旁路才进链。EEL2 脚�
 | 门禁 | 覆盖 |
 |---|---|
 | `flutter analyze` / Dart 单测 | 全量 lib + test 零问题；单测按文件串行跑（CI J6/J8，`python tools/run.py gate dart-tests`） |
-| 引擎冒烟 `test/runner.py` | 262 个冒烟脚本（含 EEL gmem 守卫与 47 资产 × 4 采样率矩阵）：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
+| 引擎冒烟 `test/runner.py` | 288 个已登记冒烟脚本（含 EEL gmem 守卫与 47 资产 × 4 采样率矩阵）：DSP 正确性、插件生命周期、桥 ABI、竞态；按平台自动切换 |
 | 脚本门禁 | `python tools/run.py gate all`：ABI 一致性 · 补丁编号 P-NNN · 静默异常留痕 · EEL 手册↔VM 对账 · 硬编码中文棘轮 · 资源守卫 |
-| CI（`.github/workflows/`） | 12 个 job（`ci.yml` 11 + `windows-installer.yml` 1）：静态门禁 / 双平台引擎构建 / APO 构建 / Linux 冒烟 / ABI / 双平台 Dart 测试 / 资源守卫 / Linux 与 Android App 打包 / 安装器 |
+| CI（`.github/workflows/`） | 主 CI 12 个 job（`ci.yml` 11 + `windows-installer.yml` 1）：静态门禁 / 双平台引擎构建 / APO 构建 / Linux 冒烟 / ABI / 双平台 Dart 测试 / 资源守卫 / Linux 与 Android App 打包 / 安装器；另有 `pages.yml`（官网发布）、`linux-pack.yml`（Linux 打包验证）、`branch-flow-guard.yml`（分支流守卫）辅助工作流 |
 | 文档链接 | `python tools/run.py gate doc-links`（owner 裁定不进 CI；大量文档更新后**必须手跑**，活文档须 0 missing） |
 
 ## 仓库结构
@@ -263,7 +263,7 @@ assets/        运行资源（convolver / ddc / liveprog + manifest.json）
 core/desktop/  windows CMake 与构建脚本 · windows-drivers/ VAIO/VM/APO/ASIO 与三桥 · linux CMake
 core/android/  HAL effects HAL · ksu_module/ Root 模块打包
 app/auradsp_app/  Flutter UI（效果卡 / 处理链 / 插件页 / 脚本 IDE / 可视化）
-promo-site/     AuraDSP 产品主页：单文件、零依赖静态 HTML；设计契约见 `promo-site/DESIGN.md`
+promo-site/     AuraDSP 产品主页：多文件、零构建、零外部运行时依赖静态站点（index.html + docs.html + assets/）；设计契约见 `promo-site/DESIGN.md`
 installer/     三平台发行：packkit 内核 + build/ 构建层 · windows 单文件向导 · linux deb/AppImage · android APK/KSU 模块
 test/          runner.py 唯一入口 · smoke/ 冒烟门禁 · ui/ 自动化与录制场景 · binaries/ 测试二进制
 tools/         run.py 唯一入口 + registry.json · gates/ 门禁 · build/ 构建 · gen/ 生成器 · probes/ 探针
@@ -287,7 +287,7 @@ source/        第三方参考仓库只读快照 · dist/ 发布产物（不进 
 | [`installer/docs/01_distribution_architecture.md`](installer/docs/01_distribution_architecture.md) | 发行架构：版本规范 / 双平台产物 / 资源包独立版本线 |
 | [`promo-site/DESIGN.md`](promo-site/DESIGN.md) | 产品主页设计契约：视觉、排版、交互、性能与静态发布约束 |
 
-`promo-site/index.html` 可直接在浏览器打开预览；该站点无构建步骤和运行时依赖。架构决策记录见 `docs/adr/`。
+`promo-site/index.html` 与 `docs.html` 可直接在浏览器打开预览；该站点无构建步骤和外部运行时依赖。架构决策记录见 `docs/adr/`。
 
 ## 参与贡献
 

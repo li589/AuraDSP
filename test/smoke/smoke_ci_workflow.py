@@ -7,9 +7,9 @@
   - 十一个 job id 齐全（J1..J8 与方案 §4.1 对应，另 J5b
     build-apo-windows、J6b dart-tests-windows、J9 build-app-android
     为后续增设，2026-12-04 M-A5 补进本清单）
-  - smoke-linux、dart-tests 与 build-app-linux 都 needs
+  - smoke-linux、dart-tests-linux 与 build-app-linux 都 needs
     build-engine-linux（App 的 linux CMake 按仓库相对路径引用引擎
-    产物 .so，与 dart-tests 的真探针同理）
+    产物 .so，与 dart-tests-linux 的真探针同理）
     （前者要引擎产物跑功能门禁，后者有真探针断言依赖 .so 在位）
   - J9 必须真的构建 release split/universal/AAB，并跑
     installer/android/pack.py 做验签与结构校验后上传（不能退回
@@ -26,7 +26,7 @@ ROOT = os.path.dirname(TEST_DIR)
 WF = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 
 JOBS = ["gate-static", "build-engine-linux", "smoke-linux", "abi-linux",
-        "build-engine-windows", "build-apo-windows", "dart-tests",
+        "build-engine-windows", "build-apo-windows", "dart-tests-linux",
         "dart-tests-windows", "asset-guard", "build-app-linux",
         "build-app-android"]
 
@@ -53,7 +53,9 @@ def main():
     for job in JOBS:
         check(re.search(rf"^  {re.escape(job)}:", text, re.M) is not None,
               f"job {job} 存在")
-    for job in ("smoke-linux", "dart-tests", "build-app-linux"):
+    check(re.search(r"^    name: J6 dart-tests-linux$", text, re.M) is not None,
+          "J6 job 显示名为 J6 dart-tests-linux")
+    for job in ("smoke-linux", "dart-tests-linux", "build-app-linux"):
         check("needs: build-engine-linux" in job_block(text, job),
               f"{job} needs build-engine-linux")
     # CI-3：新 job 落地时结构哨兵必须同步（此前清单停在旧 8 个，
@@ -65,7 +67,7 @@ def main():
     # 测试端默认 probeSkip、Dart runner 又只看退出码——产物损坏/ABI 不符会
     # 静默 skip 后全绿。两个 Dart job 必须显式强制（变量名与测试内一致），
     # 并下载对应引擎产物到解析候选路径。
-    for job, art in (("dart-tests", "libauradsp_engine-linux"),
+    for job, art in (("dart-tests-linux", "libauradsp_engine-linux"),
                      ("dart-tests-windows", "libauradsp_engine-windows")):
         block = job_block(text, job)
         check("AURADSP_REQUIRE_ENGINE_LIB: '1'" in block,
