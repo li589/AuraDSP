@@ -3,7 +3,7 @@ part of 'plugin_manager.dart';
 
 extension PluginManagerSlots on PluginManager {
   /// 加载插件到指定槽位（默认当前选中槽位）
-  void loadPlugin(PluginMetadata plugin, {int? slot, bool force = false, bool skipProbe = false}) {
+  void loadPlugin(PluginMetadata plugin, {int? slot, bool force = false, bool skipProbe = false,}) {
     final s = slot ?? _selectedSlot;
     // C3：该槽已有挂载/卸载任务进行中则不重复下发——引擎也会拒绝，
     // 但提前拦截可以让 UI 不闪一下再失败。
@@ -19,7 +19,7 @@ extension PluginManagerSlots on PluginManager {
     if (!force && isLoadCrashKnown(plugin)) {
       if (_lastBlockedByQuarantine == plugin) {
         _lastBlockedByQuarantine = null;
-        loadPlugin(plugin, slot: slot, force: true, skipProbe: skipProbe); // APP1-35
+        loadPlugin(plugin, slot: slot, force: true, skipProbe: skipProbe,); // APP1-35
         return;
       }
       _lastBlockedByQuarantine = plugin;
@@ -184,7 +184,7 @@ extension PluginManagerSlots on PluginManager {
   /// 自动应用收获回执：清除在途标记，下一轮 300ms 定时器才可再发。
   void onApoPluginStateResult(int slot, bool auto) {
     if (!auto) return;
-    if (_editorAutoApplyInFlight.remove(slot)) _notify();
+    if (_editorAutoApplyInFlight.remove(slot) != null) _notify();
   }
 
   /// 恢复回执：失败（尤其基线丢失）要让用户知道，不静默。
@@ -201,22 +201,30 @@ extension PluginManagerSlots on PluginManager {
 
   void _syncEditorAutoApplyTimer() {
     final any = _apoShadow &&
-        List.generate(PluginManager.kMaxSlots, (s) => s)
+        List.generate(PluginManager.kMaxSlots, (s) => s,)
             .any((s) => _slotEditorOpen[s] && _editorAutoApply[s]);
     if (any) {
       _editorAutoApplyTimer ??=
           Timer.periodic(const Duration(milliseconds: 300), (_) {
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
         for (var s = 0; s < PluginManager.kMaxSlots; s++) {
-          if (_slotEditorOpen[s] &&
-              _editorAutoApply[s] &&
-              _apoShadow &&
-              !_editorAutoApplyInFlight.contains(s)) {
-            _editorAutoApplyInFlight.add(s);
-            _commandSender
-                ?.call({'cmd': 'apoHarvestState', 'slot': s, 'auto': true});
+          if (!_slotEditorOpen[s] || !
+              _editorAutoApply[s] || !
+              _apoShadow) {
+              continue;
           }
+            final sentAt =
+            _editorAutoApplyInFlight[s];
+            // RV27-A-09：在途超时自愈——回执丢失不再永久停发。
+            if(sentAt != null &&
+                nowMs - sentAt < editorAutoApplyInFlightTimeoutMs) {
+              continue;
         }
-      });
+            _editorAutoApplyInFlight[s] = nowMs;
+            _commandSender
+                ?.call({'cmd': 'apoHarvestState', 'slot': s, 'auto': true,});
+          }
+        },);
     } else {
       _editorAutoApplyTimer?.cancel();
       _editorAutoApplyTimer = null;
@@ -272,7 +280,7 @@ extension PluginManagerSlots on PluginManager {
   void showEditor({
     int? slot,
     String? title,
-    int group = -1,
+    int group = -1
   }) {
     final s = slot ?? _selectedSlot;
     if (!isValidPluginGroup(group)) return; // APP1-34
