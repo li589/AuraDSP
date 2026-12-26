@@ -19,7 +19,8 @@ Windows 的「先 light 后 full」、Linux 的「单档位」与 Android 的
 
 发布（上传 Release / 投放）：`--publish` 经 `gh` CLI 把交付目录资产上传到
 GitHub Release（tag = 版本真相源 `vXX.XX.X`）；仅允许 main 分支、干净工作区、
-tag 指向 HEAD 且 gh 可用。未指定 `--publish` 时只归集不发布。
+tag 指向 HEAD 且 gh 可用，预检与发布前各现查一遍（构建/打包改脏工作区即
+拒绝发布，git 查询失败按脏处理）。未指定 `--publish` 时只归集不发布。
 """
 
 from __future__ import annotations
@@ -78,19 +79,29 @@ def _plan_for(platform: str, bundle: Path | None,
     raise die(f"未知平台: {platform}（可选 windows / linux / android）")
 
 
-def _git(*argv: str) -> str:
+def _git(*argv: str) -> str | None:
+    """跑 git 并返回 strip 后的 stdout；失败（无 git / 非零退出）返回 None。
+
+    None 与空串必须可区分（RV27-C-08）：`git status --porcelain` 干净时
+    输出为空串，若失败也返回空串，脏树判定会把「查不了」误判为「干净」。
+    调用方对 None 一律 fail-closed（按脏/缺失处理），不崩掉发布流程。
+    """
     try:
         r = subprocess.run(["git", *argv], cwd=paths.ROOT,
                            capture_output=True, text=True, errors="replace")
     except OSError:
         # 最小化环境可能没装 git：门禁退化为 unknown，不该因此崩掉发布
-        return ""
+        return None
+    if r.returncode != 0:
+        return None
     return (r.stdout or "").strip()
 
 
 def _head() -> tuple[str, bool]:
     head = _git("rev-parse", "--short", "HEAD") or "unknown"
-    dirty = bool(_git("status", "--porcelain"))
+    status = _git("status", "--porcelain")
+    # status 失败（None）按脏处理：查不了干净与否时不得报干净。
+    dirty = status is None or bool(status)
     return head, dirty
 
 
@@ -324,13 +335,15 @@ def publish_delivery(out_root: Path, round_no: int, items: list[DeliveryItem],
 
 def publish_gates(ver: dict[str, str], *, head_full: str, dirty: bool,
                   branch: str, tag_commit: str,
-                  gh_path: str | None) -> list[Gate]:
+                  gh_path: str | None,
+                  worktree_detail: str | None = None) -> list[Gate]:
     """--publish 的发布门禁：main / 干净 / tag 指向 HEAD / gh 可用。"""
     gates = [
         Gate("发布分支", "OK" if branch == "main" else "FAIL",
              branch or "unknown"),
         Gate("发布工作区", "OK" if not dirty else "FAIL",
-             "干净" if not dirty else "有未提交改动"),
+             worktree_detail
+             or ("干净" if not dirty else "有未提交改动")),
     ]
     tag = ver.get("AURADSP_TAG", "")
     if not tag_commit:
@@ -343,6 +356,41 @@ def publish_gates(ver: dict[str, str], *, head_full: str, dirty: bool,
     gates.append(Gate("发布工具", "OK" if gh_path else "FAIL",
                       gh_path or "找不到 gh CLI"))
     return gates
+
+
+def current_publish_gates(ver: dict[str, str], *, git=_git,
+                          which=shutil.which) -> list[Gate]:
+    """以当前工作区状态现查 publish_gates（预检与发布前复检共用）。
+
+    git 任一查询失败都 fail-closed：branch/tag 查不到即 FAIL，
+    status 查不到按脏处理并在 detail 明示（RV27-C-08）。
+    """
+    branch = git("rev-parse", "--abbrev-ref", "HEAD") or "unknown"
+    head_full = git("rev-parse", "HEAD") or ""
+    tag_commit = git("rev-parse", "-q", "--verify",
+                     f"refs/tags/{ver['AURADSP_TAG']}^{{commit}}") or ""
+    status = git("status", "--porcelain")
+    return publish_gates(
+        ver, head_full=head_full,
+        dirty=status is None or bool(status),
+        branch=branch, tag_commit=tag_commit, gh_path=which("gh"),
+        worktree_detail=("git status 失败，无法确认工作区干净（按脏处理）"
+                         if status is None else None))
+
+
+def assert_publishable(ver: dict[str, str], *, git=_git,
+                       which=shutil.which) -> None:
+    """发布前复检（RV27-C-08）：任一 publish 门禁 FAIL 即拒绝发布。
+
+    预检通过后 --build/打包可能改动工作区（生成物、l10n、预设再生），
+    分支/tag 也可能被并发操作挪动；只认发布这一刻的现查结果。
+    """
+    fails = [g for g in current_publish_gates(ver, git=git, which=which)
+             if g.status == "FAIL"]
+    if fails:
+        raise die("发布前复检未通过，拒绝发布："
+                  + "；".join(f"{g.name}={g.detail}" for g in fails)
+                  + "。交付目录已归集但未发布；处理后重跑 --publish。")
 
 
 def publish_release(result: DeliveryResult, ver: dict[str, str], *,
@@ -461,13 +509,7 @@ def _main_impl(argv: list[str]) -> int:
                   f"{head}{'（工作区有未提交改动）' if dirty else ''}"),
              *gates]
     if args.publish:
-        branch = _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown"
-        head_full = _git("rev-parse", "HEAD")
-        tag_commit = _git("rev-parse", "-q", "--verify",
-                          f"refs/tags/{ver['AURADSP_TAG']}^{{commit}}")
-        gates.extend(publish_gates(
-            ver, head_full=head_full, dirty=dirty, branch=branch,
-            tag_commit=tag_commit, gh_path=shutil.which("gh")))
+        gates.extend(current_publish_gates(ver))
 
     order = " → ".join(t for t, _ in tier_plans)
     print(f"\nAuraDSP 发布计划 r{round_no}（{plan.name}）")
@@ -552,6 +594,9 @@ def _main_impl(argv: list[str]) -> int:
     published_url = None
     if args.publish:
         ui_step("发布 GitHub Release")
+        # RV27-C-08：预检之后构建/打包可能已改动工作区，发布前复跑
+        # publish_gates 现查，脏树/分支/tag 变化一律拒绝发布。
+        assert_publishable(ver)
         published_url = publish_release(result, ver)
 
     if args.clean_work:
