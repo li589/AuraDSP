@@ -29,12 +29,6 @@
  * auradsp_abi() 强校验（见 auradsp_ffi.dart）。 */
 #define AURADSP_ABI 2
 
-/* M14 test-only gate: when non-zero, ControlCallGuard pauses after entering
- * (before taking ctrl_mutex/lp_compile_mutex) so dsp_boundary_test can
- * deterministically verify auradsp_destroy waits for in-flight control calls.
- * Production code leaves both atomics at 0. */
-extern std::atomic<int> g_auradspCtrlTestGate;
-extern std::atomic<int> g_auradspCtrlTestGateEntered;
 
 /* ABI 版本与帧尺寸联动哨兵：改 auradsp_viz_frame 尺寸必须同步升 ABI 号，
  * 否则 Dart 侧 kExpectedAbi 校验会放行错位绑定（定长 Struct 全字段静默错位）。

@@ -250,59 +250,104 @@ int RunLiveProgCompileLockBoundary() {
 }
 
 int RunDestroyControlBoundary() {
-    /* M14：destroy 必须等待已进入的控制调用（含等待 ctrl_mutex/
-     * lp_compile_mutex 的调用）退出后再释放句柄。测试门让控制调用在
-     * ControlCallGuard 内暂停，destroy 线程启动后必须保持未完成，
-     * 释放门后控制调用与 destroy 依次完成。 */
+    /* M14 / RV27-B-01/B-07：destroy 必须等待已进入的控制调用（含等待
+     * ctrl_mutex 的调用）退出后再释放句柄；destroy 开始后新到的控制
+     * 调用被守卫拒绝。原 test-only 全局门已移除（生产路径不留测试
+     * 分支）：主线程持 ctrl_mutex，控制线程套守卫后阻塞在锁上，
+     * 轮询 ctrl_in_flight 确认其已进入，再启动 destroy。 */
+    auto wait_in_flight = [](auradsp_handle hh) {
+        for (int i = 0; i < 5000 &&
+                        hh->ctrl_in_flight.load(std::memory_order_acquire) < 1;
+             ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return hh->ctrl_in_flight.load(std::memory_order_acquire) >= 1;
+    };
+
     auradsp_handle h = auradsp_create(48000.0f, 480);
     Check(h != nullptr, "create handle for destroy/control race test");
     if (!h) return failures;
 
-    g_auradspCtrlTestGateEntered.store(0, std::memory_order_release);
-    g_auradspCtrlTestGate.store(1, std::memory_order_release);
+    h->ctrl_mutex.lock();
     std::atomic<int> setRc{-999};
     std::thread control([&] {
         int32_t channels = 2;
         setRc.store(auradsp_set_param(h, "channels.count", &channels, 4),
                     std::memory_order_release);
     });
-    for (int i = 0; i < 5000 &&
-                    !g_auradspCtrlTestGateEntered.load(std::memory_order_acquire);
-         ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    const bool entered =
-        g_auradspCtrlTestGateEntered.load(std::memory_order_acquire) != 0;
+    const bool entered = wait_in_flight(h);
     Check(entered, "control call entered guard before destroy");
     if (!entered) {
-        g_auradspCtrlTestGate.store(0, std::memory_order_release);
+        h->ctrl_mutex.unlock();
         control.join();
         auradsp_destroy(h);
         return failures;
     }
 
-    std::atomic<bool> destroyStarted{false};
     std::atomic<bool> destroyDone{false};
     std::thread destroyer([&] {
-        destroyStarted.store(true, std::memory_order_release);
         auradsp_destroy(h);
         destroyDone.store(true, std::memory_order_release);
     });
+    /* 等 destroying 置位：此后新到的控制调用应被守卫拒绝（不碰锁）。 */
     for (int i = 0; i < 5000 &&
-                    !destroyStarted.load(std::memory_order_acquire);
+                    !h->destroying.load(std::memory_order_acquire);
          ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    Check(h->destroying.load(std::memory_order_acquire),
+          "destroy marked handle destroying");
+    int hc = -1, ht = -1, hr = -1;
+    Check(auradsp_hrtf_info(h, &hc, &ht, &hr) == AURADSP_E_STATE,
+          "RV27-B-01: hrtf entry rejected once destroy started");
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     Check(!destroyDone.load(std::memory_order_acquire),
           "destroy waits for in-flight control call");
-    g_auradspCtrlTestGate.store(0, std::memory_order_release);
+    h->ctrl_mutex.unlock();
     control.join();
     destroyer.join();
     Check(destroyDone.load(std::memory_order_acquire),
           "destroy completes after control call exits");
     Check(setRc.load(std::memory_order_acquire) == AURADSP_OK,
           "in-flight control call completes before destroy");
+
+    /* RV27-B-01：hrtf_load 同样在守卫内——已进入（等 ctrl_mutex）时
+     * destroy 必须等待；放行后 load 见 destroying 返回 E_STATE，
+     * destroy 随后完成（不 UAF、不挂死）。 */
+    auradsp_handle h2 = auradsp_create(48000.0f, 480);
+    Check(h2 != nullptr, "create handle for destroy/hrtf race test");
+    if (!h2) return failures;
+    float dirs[2] = {0.0f, 0.0f};
+    std::vector<float> ir(16, 0.0f);
+    ir[0] = 1.0f;
+    h2->ctrl_mutex.lock();
+    std::atomic<int> loadRc{-999};
+    std::thread loader([&] {
+        loadRc.store(auradsp_hrtf_load(h2, dirs, ir.data(), ir.data(), 1, 16,
+                                       48000),
+                     std::memory_order_release);
+    });
+    Check(wait_in_flight(h2), "hrtf load entered guard before destroy");
+    std::atomic<bool> destroy2Done{false};
+    std::thread destroyer2([&] {
+        auradsp_destroy(h2);
+        destroy2Done.store(true, std::memory_order_release);
+    });
+    for (int i = 0; i < 5000 &&
+                    !h2->destroying.load(std::memory_order_acquire);
+         ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    Check(!destroy2Done.load(std::memory_order_acquire),
+          "destroy waits for in-flight hrtf load");
+    h2->ctrl_mutex.unlock();
+    loader.join();
+    destroyer2.join();
+    Check(loadRc.load(std::memory_order_acquire) == AURADSP_E_STATE,
+          "in-flight hrtf load refused after destroy started");
+    Check(destroy2Done.load(std::memory_order_acquire),
+          "destroy completes after hrtf load exits");
     return failures;
 }
 
@@ -2196,6 +2241,28 @@ int RunHrtfStagingHandshake() {
     Check(auradsp_hrtf_load(h, dirs, left.data(), right.data(), 2, 16, 48000) ==
               AURADSP_OK,
           "a later load no longer hits a permanent E_STATE");
+
+    /* RV27-B-09：异采样率导入在控制线程预重采样，staging 即引擎
+     * 采样率（RT commit 只拷贝）；active 数值与原 commit 内重采样
+     * 同式：16 taps@44.1k → 17 taps@48k，冲激在 tap4，步长 15/16，
+     * dst[4]=interp(3.75)=0.75、dst[5]=interp(4.6875)=0.3125。 */
+    left.assign(16, 0.0f);
+    right.assign(16, 0.0f);
+    left[4] = 1.0f;
+    right[4] = 1.0f;
+    Check(auradsp_hrtf_load(h, dirs, left.data(), right.data(), 1, 16, 44100) ==
+              AURADSP_OK,
+          "RV27-B-09: cross-rate HRIR load accepted");
+    int count3 = 0, taps3 = 0, rate3 = 0;
+    auradsp_hrtf_info(h, &count3, &taps3, &rate3);
+    Check(count3 == 1 && taps3 == 17 && rate3 == 48000,
+          "RV27-B-09: info reports resampled taps at engine rate");
+    Check(h->hrtf_stage_rate.load(std::memory_order_relaxed) == 48000 &&
+              h->hrtf_stage_taps.load(std::memory_order_relaxed) == 17,
+          "RV27-B-09: staging already at engine rate (RT copies only)");
+    Check(std::fabs(h->hrtf_l[0][4] - 0.75f) < 1e-6f &&
+              std::fabs(h->hrtf_l[0][5] - 0.3125f) < 1e-6f,
+          "RV27-B-09: resampled tap values match linear interpolation");
 
     auradsp_destroy(h);
     return failures;

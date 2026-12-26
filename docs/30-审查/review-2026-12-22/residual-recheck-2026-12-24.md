@@ -375,3 +375,19 @@
 - 2026-12-25 CI run `51805386577`：J6b Windows `desktop_golden_baseline_test.dart` 6/6 PASS；J6 Linux 五页均失败（0.81%–2.19% 差异）。
 - 按 owner 裁定 A 实测后采用 B：`desktop_golden_baseline_test.dart` 按平台选择 `goldens/desktop_1200x900/{windows,linux}/`；Linux 基线由 run `51811975627` 生成。
 - 2026-12-25 CI run `51813336754`：J6/J6b `desktop_golden_baseline_test.dart` 均 PASS；J6/J6b 仍有 4/6 项与 golden 无关的既有 Dart 测试失败。2026-12-26 已修（`56d4ca1d`、`0ba02545`）；run `51881609081` 中 J6 PASS、J6b 仍有 3 项 Windows-only 失败，`0ba02545` 后 run `51887329322` 中 J6/J6b 均 PASS。
+
+### 6.12 2026-12-27 补记（RV27-F-03 / RV27-F-04 订正注）
+
+- **S3 状态订正（RV27-F-03）**：§6.5「S3 调研结论为暂不启动」与 §6.7「S3 按
+  立项口径未启用、无需实施」为 APP1-20 口径下的当时结论，原文保留不改。其后
+  同日泵 isolate 同步阻塞残余立项已把 S3-A1（控制面 worker + 原生桥控制锁）
+  纳入 Phase 1 并落地（`71a7ddb0` / `a16daa66` / `b03af6da` / `1cf27cc5`，
+  Phase 2/3 继续推进）；S3-A2/A3/B 仍未启用。详见
+  [S3 调研文档附录订正](../../10-架构/S3全控制离线程-调研与方案-2026-12-25.md)。
+- **APP-07 表述订正注（RV27-F-04）**：前文表格行与 §三「经典模式取消逐段权重
+  调节界面和功能、所有频段一致处理」的表述夸大了现状，原文保留不改、现状以
+  本注为准：实际只删除了逐段权重编辑入口（`comp_band_editor.dart` /
+  `compEffectiveRatio` 已不存在，零权重警告+恢复保留）；`comp.gain1..7`
+  参数、引擎逐段权重与会话/预设下发通道仍保留，旧预设或会话仍可产生非均匀
+  逐段权重，并非所有频段必然一致。裁定本意是「只取消入口、保留隐藏通道」
+  还是「功能一并取消（引擎侧钳为均匀）」仍待 owner 裁定，本注不预判。

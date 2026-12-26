@@ -10,6 +10,7 @@
   * L16 VM start memset/会话初始化持 g_engineMut；
   * L19 Android HAL activate_pending 不提前写 active_layout/output；
   * L20 Android HAL setEngineParam 先 pin 成功再记录影子。
+  * RV27-B-08 ASIO/VAIO status 快照扩覆盖（普通字段不再锁外裸读）。
 
 纯源码扫描，两平台可跑；附反向自检，证明判别器不是恒绿。
 """
@@ -209,13 +210,13 @@ def main():
     asio_stop = function_body(asio, "asio_stop")
     asio_status = function_body(asio, "asio_status")
     check(asio_start is not None and
-          "std::lock_guard<std::mutex> hostLife(g_asioHostMutex);" in asio_start,
+          "std::lock_guard<std::recursive_mutex> hostLife(g_asioHostMutex);" in asio_start,
           "L18 ASIO start 持 host 生命周期锁")
     check(asio_stop is not None and
-          "std::lock_guard<std::mutex> hostLife(g_asioHostMutex);" in asio_stop,
+          "std::lock_guard<std::recursive_mutex> hostLife(g_asioHostMutex);" in asio_stop,
           "L18 ASIO stop 持 host 生命周期锁")
     check(asio_status is not None and
-          "std::unique_lock<std::mutex> hostLock(g_asioHostMutex, std::try_to_lock);" in asio_status and
+          "std::unique_lock<std::recursive_mutex> hostLock(g_asioHostMutex, std::try_to_lock);" in asio_status and
           "hostLock.owns_lock()" in asio_status,
           "L18 ASIO status host 指标用 try_lock 快照")
     check(asio_status is not None and
@@ -226,6 +227,46 @@ def main():
           "g_asioSnapResetPending.load" in asio_status and
           "g_asioSnapLatenciesChanged.load" in asio_status,
           "L18 ASIO status 锁忙时回落六项指标快照")
+
+    # RV27-B-08：status 普通字段快照扩覆盖
+    check(asio_status is not None and "AsioStatusSnap snap;" in asio_status
+          and "snap.enginePath = g_b.enginePath;" in asio_status
+          and "g_asioStatusSnap = snap;" in asio_status
+          and "snap = g_asioStatusSnap;" in asio_status,
+          "RV27-B-08 ASIO status 生命周期字段整表快照+缓存回落")
+    check(asio_status is not None
+          and "PathForJson(g_b.enginePath" not in asio_status
+          and "EscapeJsonA(g_b.driverUtf8" not in asio_status
+          and "EscapeJsonA(g_b.note" not in asio_status
+          and "g_b.paramsApplied" in asio_status
+          and asio_status.count("g_b.paramsApplied") == 1,
+          "RV27-B-08 ASIO status JSON 不再锁外裸读字符串/计数")
+    check(vaio_status is not None and "VaioStatusSnap snap;" in vaio_status
+          and "snap.enginePath = g_vaio.enginePath;" in vaio_status
+          and "g_vaioStatusSnap = snap;" in vaio_status
+          and "snap = g_vaioStatusSnap;" in vaio_status,
+          "RV27-B-08 VAIO status 生命周期字段整表快照+缓存回落")
+    check(vaio_status is not None
+          and "PathForJson(g_vaio.enginePath" not in vaio_status
+          and "EscapeJsonA(g_vaio.outEndpointName" not in vaio_status
+          and "EscapeJsonA(g_vaio.note" not in vaio_status
+          and "g_vaio.totalPumpedFrames.load()" in vaio_status
+          and "g_vaio.peakIn.load()" in vaio_status,
+          "RV27-B-08 VAIO status JSON 不再裸读字符串/泵统计")
+    check("void SetVaioNote(const char* fmt, ...)" in vaio
+          and "std::mutex g_vaioNoteMutex;" in vaio
+          and vaio.count("vsnprintf(g_vaio.note") == 1
+          and " snprintf(g_vaio.note" not in vaio
+          and "\tsnprintf(g_vaio.note" not in vaio
+          and vaio.count("SetVaioNote(") >= 35,
+          "RV27-B-08 VAIO note 统一经 SetVaioNote 持锁写")
+    for decl in ("std::atomic<uint64_t> totalPumpedFrames{0};",
+                 "std::atomic<double> peakIn{0.0};",
+                 "std::atomic<double> maxPumpUs{0.0};",
+                 "std::atomic<ULONG> ringSampleRate{48000};",
+                 "std::atomic<ULONG> ringBits{32};",
+                 "std::atomic<UINT32> wasapiSampleRate{48000};"):
+        check(decl in vaio, "RV27-B-08 VAIO 泵写字段原子化 %s" % decl)
 
     # L19
     engine = strip_comments(read("engine/auradsp_engine.cpp"))

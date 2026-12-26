@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""smoke_bridge_stop_quarantine_recovery.py — H4 VAIO/VM stop quarantine 恢复契约。
+"""smoke_bridge_stop_quarantine_recovery.py — H4/RV27-B-02 三桥 stop quarantine 恢复契约。
 
 H4（2026-12-25 复审）：VAIO/VM stop 在插件控制锁忙时 try_lock 失败会进入
 quarantine；旧实现把瞬态锁忙升级成永久 quarantine，Dart stop 清 active 后
@@ -12,6 +12,10 @@ quarantine；旧实现把瞬态锁忙升级成永久 quarantine，Dart stop 清 
     清空已卸载模块的函数指针；bg worker 僵尸仍升级永久 quarantine。
   * Dart：stop 失败保留 pending stop，泵循环 2s 重试；start 前先 stop；
     VM 仅对瞬态 -2/busy 重试，永久 quarantine 不空转。
+  * ASIO（RV27-B-02）：插件锁忙 stop 置 pluginCleanupPending（瞬态，
+    不升级 abandon quarantine）；start 先重试 stop、整个 start 持
+    插件锁 try_lock 隔离镜像/函数表；插件入口会话代际复检拒绝
+    上一会话排队操作。RT 排空 quarantine 仍走 abandon 重建。
 
 纯源码扫描，两平台可跑。
 """
@@ -72,6 +76,7 @@ def function_body(text, name):
     return None
 
 
+asio = read("core/desktop/windows-drivers/bridge/asio_bridge/AsioBridge.cpp")
 vaio = read("core/desktop/windows-drivers/bridge/vaio_bridge/VaioBridge.cpp")
 vm = read("core/desktop/windows-drivers/bridge/vm_bridge/VmBridge.cpp")
 iso = read("app/auradsp_app/lib/engine/audio_isolate.dart")
@@ -118,6 +123,25 @@ check("vb_stop();" in vm_start and "bridge-busy-retry" in vm_start,
       "VM start 先重试 stop 清理 pending 引擎")
 check("return -5;" in vm_start and "engine-busy-retry" in vm_start,
       "VM start 清理失败中止启动（不 memset 旧 ctx）")
+
+# ---- ASIO 原生（RV27-B-02）----
+asio_start = function_body(asio, "asio_start_ex") or ""
+asio_stop = function_body(asio, "asio_stop") or ""
+check("pluginCleanupPending" in asio_stop
+      and "g_b.quarantined = true;" not in asio_stop.split(
+          "plugin control busy")[0].rsplit("try_to_lock", 1)[-1],
+      "ASIO stop 插件锁忙置 pluginCleanupPending 不升级 abandon")
+check("asio_stop();" in asio_start and "pluginCleanupPending" in asio_start
+      and "engine-busy-retry" in asio_start,
+      "ASIO start 先重试 stop 清理 pending 会话")
+check("std::try_to_lock" in asio_start
+      and asio_start.index("try_to_lock") < asio_start.index("host.abandon()"),
+      "ASIO start abandon 前先 try_lock 插件锁隔离镜像/函数表")
+check("g_pluginSessionGen" in asio and "PluginSessionGuard" in asio
+      and asio.count("PluginSessionGuard guard") >= 15,
+      "ASIO 插件入口会话代际复检（15 入口）")
+check("std::recursive_mutex g_asioHostMutex" in asio,
+      "ASIO host 生命周期锁 recursive（start 内重试 stop 不自死锁）")
 
 # ---- Dart ----
 check("bool vaioStopRetryPending = false;" in iso
