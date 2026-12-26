@@ -53,7 +53,7 @@ void main() {
       model.lpDraftCode = '@init\nx=2;\n@sample\nspl0*=x;';
       await pumpPage(model);
       // 状态徽标精确文案（编译胶囊另带 Ctrl+Enter 后缀）。
-      expect(find.text('未编译修改 (当前应用旧代码)'), findsOneWidget);
+      expect(find.text('未编译 (当前应用旧代码)'), findsOneWidget);
 
       // 未应用时同一脏状态不得宣称在跑旧代码。
       final idle = AppModel(testing: true);
@@ -63,7 +63,7 @@ void main() {
       idle.lpCode = '@init\nx=1;\n@sample\nspl0*=x;';
       idle.lpDraftCode = '@init\nx=2;\n@sample\nspl0*=x;';
       await pumpPage(idle);
-      expect(find.text('未编译修改'), findsOneWidget);
+      expect(find.text('未编译'), findsOneWidget);
       expect(find.textContaining('当前应用旧代码'), findsNothing);
     });
   });
