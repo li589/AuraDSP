@@ -227,6 +227,31 @@ std::atomic<float> g_asioSnapPeakOut{0.0f};
 std::atomic<bool> g_asioSnapResetPending{false};
 std::atomic<bool> g_asioSnapLatenciesChanged{false};
 
+// RV27-B-08：L18 快照扩覆盖。status 输出的普通字段（字符串、几何、
+// startRc/note、params 计数、dropouts、engineOk）此前在 host 锁外
+// 裸读，与 start/stop 在锁内的写竞态（std::string/wstring 裸读更是
+// UB 级）。现 status 在 try_lock 成功时于锁内整表读入本地快照并
+// 更新缓存；拿不到锁时复制缓存，JSON 只读本地快照。dropout 统计
+// 同样只在拿到 host 锁时推进，避免与 ResetSession 的 lastStatus*
+// 清零竞态；拿不到锁跳过本轮（下一轮窗口自然拉长，口径不变）。
+struct AsioStatusSnap {
+    std::wstring enginePath;
+    std::string driverUtf8;
+    std::string note;
+    double sr = 0.0;
+    long nbs = 0;
+    long outPair = 0;
+    int ioCh = 2;
+    long inCh = 0, outCh = 0, inLat = 0, outLat = 0;
+    int startRc = -99;
+    int paramsApplied = 0;
+    int paramsFailed = 0;
+    unsigned long dropouts = 0;
+    bool engineOk = false;
+};
+std::mutex g_asioStatusSnapMutex;
+AsioStatusSnap g_asioStatusSnap;
+
 // APP1-70：插件 load/unload 与 stop 互斥；stop 用 try_lock，锁被占即
 // quarantine 返回失败，不阻塞音频 isolate。
 std::mutex g_pluginControlMutex;
@@ -990,6 +1015,12 @@ int asio_status(char* out, int cap) {
     float peakOut = 0.0f;
     bool resetPending = false;
     bool latenciesChanged = false;
+    AsioStatusSnap snap;
+    LARGE_INTEGER qpf = {};
+    LARGE_INTEGER qnow = {};
+    QueryPerformanceFrequency(&qpf);
+    QueryPerformanceCounter(&qnow);
+    const uint64_t nowQ = (uint64_t)qnow.QuadPart;
     {
         std::unique_lock<std::recursive_mutex> hostLock(g_asioHostMutex, std::try_to_lock);
         if (hostLock.owns_lock()) {
@@ -1005,6 +1036,40 @@ int asio_status(char* out, int cap) {
             g_asioSnapPeakOut.store(peakOut, std::memory_order_relaxed);
             g_asioSnapResetPending.store(resetPending, std::memory_order_relaxed);
             g_asioSnapLatenciesChanged.store(latenciesChanged, std::memory_order_relaxed);
+            // Phase 4 掉线检测（控制面）：两次 status 间的 switches 增量
+            // 低于期望的 80%（且期望增量足够大，排除短窗口抖动）记一次
+            // 欠载。RT 侧只写 QPC，判定全部在这里——误差容忍最后一次
+            // status 之后的半帧。RV27-B-08：统计推进在 host 锁内，
+            // 与 ResetSession 串行。
+            if (InterlockedCompareExchange(&g_b.running, 0, 0) &&
+                g_b.lastStatusQpc != 0 && qpf.QuadPart > 0 &&
+                g_b.sr > 0.0 && g_b.nbs > 0 && sw >= g_b.lastStatusSwitches) {
+                const double elapsedSec =
+                    (double)(nowQ - g_b.lastStatusQpc) / (double)qpf.QuadPart;
+                const double expect = elapsedSec * g_b.sr / (double)g_b.nbs;
+                const double actual = (double)(sw - g_b.lastStatusSwitches);
+                if (expect > 4.0 && actual < expect * 0.8) ++g_b.dropouts;
+            }
+            g_b.lastStatusQpc = nowQ;
+            g_b.lastStatusSwitches = sw;
+            snap.enginePath = g_b.enginePath;
+            snap.driverUtf8 = g_b.driverUtf8;
+            snap.note = g_b.note;
+            snap.sr = g_b.sr;
+            snap.nbs = g_b.nbs;
+            snap.outPair = g_b.outPair;
+            snap.ioCh = g_b.ioCh;
+            snap.inCh = g_b.inCh;
+            snap.outCh = g_b.outCh;
+            snap.inLat = g_b.inLat;
+            snap.outLat = g_b.outLat;
+            snap.startRc = g_b.startRc;
+            snap.paramsApplied = g_b.paramsApplied;
+            snap.paramsFailed = g_b.paramsFailed;
+            snap.dropouts = g_b.dropouts;
+            snap.engineOk = g_b.engine && g_b.processGeometry;
+            std::lock_guard<std::mutex> snapLock(g_asioStatusSnapMutex);
+            g_asioStatusSnap = snap;
         } else {
             maxCbTicks = g_asioSnapMaxCbTicks.load(std::memory_order_relaxed);
             sw = g_asioSnapSwitches.load(std::memory_order_relaxed);
@@ -1012,34 +1077,19 @@ int asio_status(char* out, int cap) {
             peakOut = g_asioSnapPeakOut.load(std::memory_order_relaxed);
             resetPending = g_asioSnapResetPending.load(std::memory_order_relaxed);
             latenciesChanged = g_asioSnapLatenciesChanged.load(std::memory_order_relaxed);
+            std::lock_guard<std::mutex> snapLock(g_asioStatusSnapMutex);
+            snap = g_asioStatusSnap;
         }
     }
-    LARGE_INTEGER qpf, qnow;
     double cbUs = 0;
-    if (QueryPerformanceFrequency(&qpf) && qpf.QuadPart > 0)
+    if (qpf.QuadPart > 0)
         cbUs = (double)maxCbTicks * 1000000.0 / (double)qpf.QuadPart;
-    QueryPerformanceCounter(&qnow);
-    const uint64_t nowQ = (uint64_t)qnow.QuadPart;
-    // Phase 4 掉线检测（控制面）：两次 status 间的 switches 增量低于期望的
-    // 80%（且期望增量足够大，排除短窗口抖动）记一次欠载。RT 侧只写 QPC，
-    // 判定全部在这里——误差容忍最后一次 status 之后的半帧。
-    if (InterlockedCompareExchange(&g_b.running, 0, 0) &&
-        g_b.lastStatusQpc != 0 && qpf.QuadPart > 0 &&
-        g_b.sr > 0.0 && g_b.nbs > 0 && sw >= g_b.lastStatusSwitches) {
-        const double elapsedSec =
-            (double)(nowQ - g_b.lastStatusQpc) / (double)qpf.QuadPart;
-        const double expect = elapsedSec * g_b.sr / (double)g_b.nbs;
-        const double actual = (double)(sw - g_b.lastStatusSwitches);
-        if (expect > 4.0 && actual < expect * 0.8) ++g_b.dropouts;
-    }
-    g_b.lastStatusQpc = nowQ;
-    g_b.lastStatusSwitches = sw;
     char eng[512] = {0};
-    PathForJson(g_b.enginePath, eng, sizeof(eng));
+    PathForJson(snap.enginePath, eng, sizeof(eng));
     char drvEsc[512] = {0};
-    EscapeJsonA(g_b.driverUtf8, drvEsc, sizeof(drvEsc));
+    EscapeJsonA(snap.driverUtf8, drvEsc, sizeof(drvEsc));
     char noteEsc[512] = {0};
-    EscapeJsonA(g_b.note, noteEsc, sizeof(noteEsc));
+    EscapeJsonA(snap.note, noteEsc, sizeof(noteEsc));
     const DawTelemetryView daw = ReadDawTelemetry();
     const int n = snprintf(
         out, (size_t)cap,
@@ -1057,20 +1107,24 @@ int asio_status(char* out, int cap) {
         "\"dawSinkBits\":%u,\"dawSinkRate\":%u,\"dawSinkConfigured\":%d,"
         "\"dawSinkEndpoint\":\"%s\"}",
         InterlockedCompareExchange(&g_b.running, 0, 0) ? "true" : "false",
-        (unsigned long long)sw, g_b.sr, g_b.nbs,
-        drvEsc, g_b.outPair, g_b.ioCh,
-        g_b.inCh, g_b.outCh, g_b.inLat, g_b.outLat,
+        (unsigned long long)sw, snap.sr, snap.nbs,
+        drvEsc, snap.outPair, snap.ioCh,
+        snap.inCh, snap.outCh, snap.inLat, snap.outLat,
         (double)peakIn, (double)peakOut, cbUs,
-        g_b.startRc, noteEsc,
+        snap.startRc, noteEsc,
         (long)InterlockedCompareExchange(&g_b.userBypass, 0, 0),
         (long)InterlockedCompareExchange(&g_b.tc.testKind, 0, 0),
-        g_b.paramsApplied, g_b.paramsFailed,
+        snap.paramsApplied, snap.paramsFailed,
         resetPending ? 1 : 0,
         latenciesChanged ? 1 : 0,
-        g_b.dropouts,
-        g_b.gate.enabled && g_b.gate.gated ? 1 : 0, g_b.gate.IdleMs(),
+        snap.dropouts,
+        g_b.gate.enabled.load(std::memory_order_relaxed) &&
+                g_b.gate.gated.load(std::memory_order_relaxed)
+            ? 1
+            : 0,
+        g_b.gate.IdleMs(),
         eng,
-        (g_b.engine && g_b.processGeometry) ? "true" : "false",
+        snap.engineOk ? "true" : "false",
         daw.seen ? 1 : 0, daw.active ? 1 : 0,
         (unsigned long long)daw.frames,
         (double)daw.peakIn, (double)daw.peakOut, daw.sr, daw.ch,
