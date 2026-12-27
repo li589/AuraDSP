@@ -808,13 +808,13 @@ abstract class AppLocalizations {
   /// No description provided for @compScHpf.
   ///
   /// In zh, this message translates to:
-  /// **'侧链高通'**
+  /// **'侧链低切'**
   String get compScHpf;
 
   /// No description provided for @compHintScHpf.
   ///
   /// In zh, this message translates to:
-  /// **'仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。'**
+  /// **'六阶高通，-3 dB 点约为设定值的 2.86 倍；0 = 关闭。'**
   String get compHintScHpf;
 
   /// No description provided for @compMultibandSummary.
@@ -894,18 +894,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。'**
   String get compHintTiming;
-
-  /// No description provided for @compBandsFlatWarning.
-  ///
-  /// In zh, this message translates to:
-  /// **'频带压限权重全为 0：压限器不会产生任何增益衰减。'**
-  String get compBandsFlatWarning;
-
-  /// No description provided for @compBandsRestoreDefault.
-  ///
-  /// In zh, this message translates to:
-  /// **'恢复默认频带'**
-  String get compBandsRestoreDefault;
 
   /// No description provided for @eelUnclosedString.
   ///

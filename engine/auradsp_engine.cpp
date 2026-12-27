@@ -782,10 +782,11 @@ static auradsp_status process_impl(auradsp_handle h, const float* in, float* out
                  * 直到 ③ 双耳路径为其提供正确入口。 */
                 const bool skipMatrixSpatial =
                     ch >= 4 && spatialOutput == 2;
-                /* [ADR-010] 本链输出随后上混：中置按 C=0.7071*(L+R) 回填
-                 * （c9e1ba62），只看 L/R 限幅后中置仍可到门限的 1.414 倍。
-                 * 把「本块是否回填中置」交给链尾限幅器做上混感知检波；中置
-                 * 不回填（纯立体声内容）时不启用，不因此多压。 */
+                /* [ADR-010] 本链输出随后上混：中置按归一后系数
+                 * C=0.4472*(L+R) 回填（RV27 ENG-08）。全掩码下 L/R 压到
+                 * 门限后中置为 0.894× 门限，但部分掩码未选侧真直通时中置
+                 * 仍可越限；把「本块是否回填中置」交给链尾限幅器做上混感知
+                 * 检波，中置不回填（纯立体声内容）时不启用，不因此多压。 */
                 const bool upmixFollows =
                     mx_center_will_refill(h, h->mx_scratch, frames, ch);
                 process_stereo_chain(h, h->shelf_scratch, h->mx_stereo,

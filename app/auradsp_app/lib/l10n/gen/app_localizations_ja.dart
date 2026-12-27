@@ -402,10 +402,10 @@ class AppLocalizationsJa extends AppLocalizations {
       'システム全体モードではしきい値・レシオ・ニー・アタック・リリースのみ同期します。その他の項目はシステム側に対応機能がないため無効です。';
 
   @override
-  String get compScHpf => 'サイドチェーン HPF';
+  String get compScHpf => 'サイドチェーン ローカット';
 
   @override
-  String get compHintScHpf => '検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。';
+  String get compHintScHpf => '6次ハイパス。-3 dB 点は設定値の約 2.86 倍です。0 = オフ。';
 
   @override
   String compMultibandSummary(int n) {
@@ -452,12 +452,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get compHintTiming =>
       'フィルター時定数の方式。トランジェントは微細なダイナミクスを保持、バランスは汎用、ゼロレイテンシはバッファ遅延なし。';
-
-  @override
-  String get compBandsFlatWarning => '全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。';
-
-  @override
-  String get compBandsRestoreDefault => '既定のバンドに戻す';
 
   @override
   String get eelUnclosedString => '文字列が閉じていません（複数行）';

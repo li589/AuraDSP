@@ -464,9 +464,10 @@ def cmd_verify(reg: dict) -> int:
             rc = fn()
         except SystemExit as e:  # 子命令可能 sys.exit
             rc = e.code if isinstance(e.code, int) else 1
-        # T11：smoke 全跳过（rc=2）不是失败；runner 已把每项计入 SKIPPED。
+        # T11：平台不支持导致的全跳过（rc=2）不是失败；verify 已给
+        # runner 传 --strict-env-skip，环境跳过（缺产物等）在 runner 内判 FAIL。
         if rc == 2 and title == "smoke":
-            print(f"  SKIP {title}（整脚本跳过，见 runner 汇总）")
+            print(f"  SKIP {title}（平台不支持导致整脚本跳过，见 runner 汇总）")
             continue
         if rc != 0:
             failed.append(title)
@@ -499,7 +500,12 @@ def verify_steps(reg: dict) -> list[tuple[str, object]]:
 
 
 def _run_smoke_suite() -> int:
-    """调 test/runner.py（它自己会注入产物，见其 _inject_artifacts）。"""
+    """调 test/runner.py（它自己会注入产物，见其 _inject_artifacts）。
+
+    verify 是发布前门禁：传 --strict-env-skip，缺产物/缺环境导致的
+    rc=2 整脚本跳过判 FAIL；平台不支持的跳过仍由 runner 计 SKIP。
+    PR CI 的 J3 保持裸跑（宽松），不启用 strict。
+    """
     runner = os.path.join(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))), "test", "runner.py")
     if not os.path.isfile(runner):
@@ -507,7 +513,8 @@ def _run_smoke_suite() -> int:
         return 0
     env = dict(os.environ)
     env.setdefault("AURADSP_NO_UI", "1")
-    return subprocess.run([sys.executable, runner], env=env).returncode
+    return subprocess.run(
+        [sys.executable, runner, "--strict-env-skip"], env=env).returncode
 
 
 def main() -> int:

@@ -17,6 +17,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("run", TOOLS / "run.py")
@@ -468,6 +469,20 @@ class VerifySteps(unittest.TestCase):
 
     def test_missing_dart_tests_fails_loudly(self):
         self.assertEqual(run._run_registered_tool({"tools": []}, "dart-tests"), 1)
+
+    def test_smoke_suite_enables_strict_env_skip(self):
+        captured = {}
+
+        def fake_run(cmd, env=None, **kw):
+            captured["cmd"] = list(cmd)
+            captured["env"] = dict(env or {})
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(run.subprocess, "run", fake_run):
+            rc = run._run_smoke_suite()
+        self.assertEqual(rc, 0)
+        self.assertIn("--strict-env-skip", captured["cmd"])
+        self.assertEqual(captured["env"].get("AURADSP_NO_UI"), "1")
 
 
 if __name__ == "__main__":

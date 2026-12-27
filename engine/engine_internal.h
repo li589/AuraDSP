@@ -1224,8 +1224,9 @@ bool mx_has_true_multichannel(const float* in, int frames, int ch);
 void mx_upmix(auradsp_handle h, float* out, const float* stereo, int frames, int ch);
 /* 预测本块 mx_upmix 是否会回填中置：与 mx_upmix 的源活动门控同一判定，
  * 只读、不推进保持窗。矩阵路径在跑立体声链**之前**调用，结果交给限幅器做
- * 上混感知检波（ADR-010：中置 C = 0.7071*(L+R) 会把已限幅的 L/R 再抬最多
- * +3 dB，c9e1ba62 起限幅器在矩阵路径不再是最后一道门）。 */
+ * 上混感知检波（ADR-010：中置按归一后系数 0.4472*(L+R) 回填；全掩码下
+ * L/R 各自压到门限后中置为 0.894× 门限，但部分掩码未选侧真直通时中置
+ * 仍可越限，故保留上混感知检波）。 */
 bool mx_center_will_refill(auradsp_handle h, const float* keep, int frames, int ch);
 void front_state_reset_rt(auradsp_handle h);  /* RV18-ENG-09：process_impl 块首统一消费 */
 /* [upmix_follows]：本链输出随后会被 mx_upmix 上混（矩阵路径传
@@ -1283,8 +1284,8 @@ void tube_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void exciter_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void loudness_process_mc(auradsp_handle h, float* io, int frames, int ch);
 /* [upmix_follows]：io 是即将被 mx_upmix 上混的立体声对（且本块会回填中置）。
- * 检波除 L/R 真峰外还计入中置真峰 0.7071*(L+R)，保证上混后每一声道都不超
- * 门限——ADR-010「限幅器是链尾最后一道门」在矩阵路径同样成立。 */
+ * 检波除 L/R 真峰外还计入中置真峰 0.4472*(L+R)（归一后系数），保证上混后
+ * 每一声道都不超门限——ADR-010「限幅器是链尾最后一道门」在矩阵路径同样成立。 */
 void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                         bool upmix_follows = false);
 void post_gain_process_mc(auradsp_handle h, float* io, int frames, int ch);

@@ -421,11 +421,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'System-wide mode syncs threshold, ratio, knee, attack, and release only. Other controls have no system counterpart and are disabled.';
 
   @override
-  String get compScHpf => 'Sidechain HPF';
+  String get compScHpf => 'Sidechain low-cut';
 
   @override
   String get compHintScHpf =>
-      'Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.';
+      '6th-order high-pass; the -3 dB point is about 2.86× the set value; 0 = off.';
 
   @override
   String compMultibandSummary(int n) {
@@ -474,13 +474,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get compHintTiming =>
       'Filter time-constant strategy. Transient keeps micro-dynamics; Balanced is general purpose; Zero-latency adds no buffering delay.';
-
-  @override
-  String get compBandsFlatWarning =>
-      'All band weights are 0 — the compressor produces no gain reduction.';
-
-  @override
-  String get compBandsRestoreDefault => 'Restore default bands';
 
   @override
   String get eelUnclosedString => 'Unclosed string (spans lines)';

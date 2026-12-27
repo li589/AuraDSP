@@ -153,6 +153,30 @@
         "created_by": "qoder-agent",
         "order": 301,
         "enabled": true
+      },
+      {
+        "rule_id": "source-reference-clones",
+        "action": "exclude",
+        "pattern": "source/*/**",
+        "pattern_kind": "glob",
+        "reason": "source/ 下第三方只读参考克隆（.gitignore source/*，仅 ORIGIN.md 入库）；不进入代码认知索引，避免 baseline 混入未跟踪路径",
+        "decision_basis": "maintainer_direction",
+        "source": "user",
+        "created_by": "capy-agent",
+        "order": 302,
+        "enabled": true
+      },
+      {
+        "rule_id": "workspace-tmp",
+        "action": "exclude",
+        "pattern": ".tmp/**",
+        "pattern_kind": "glob",
+        "reason": "仓内唯一临时区（.gitignore 忽略，不提交）；不进入代码认知索引",
+        "decision_basis": "maintainer_direction",
+        "source": "user",
+        "created_by": "capy-agent",
+        "order": 303,
+        "enabled": true
       }
     ]
   },

@@ -392,10 +392,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。';
 
   @override
-  String get compScHpf => '侧链高通';
+  String get compScHpf => '侧链低切';
 
   @override
-  String get compHintScHpf => '仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。';
+  String get compHintScHpf => '六阶高通，-3 dB 点约为设定值的 2.86 倍；0 = 关闭。';
 
   @override
   String compMultibandSummary(int n) {
@@ -439,12 +439,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintTiming => '算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。';
-
-  @override
-  String get compBandsFlatWarning => '频带压限权重全为 0：压限器不会产生任何增益衰减。';
-
-  @override
-  String get compBandsRestoreDefault => '恢复默认频带';
 
   @override
   String get eelUnclosedString => '字符串未闭合（跨行）';
