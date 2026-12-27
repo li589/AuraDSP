@@ -63,7 +63,9 @@
 - PLG-50 [中] **仍在** — CLAP process 报错只写实例 m_bypassed `clap_instance.cpp:581`，isBypassedSlot 不读实例态 `plugin_host_manager.cpp:524-540`。
 - PLG-55 [中] **仍在** — 固定 .tmp 名、无 fsync `preset_io.h:17-19,44-63`。
 - PLG-57 [低] **仍在** — ARM64 判 64、peIs64Bit 未知回 true `win32_util.cpp:88-90,140-145`；ARM64 支持口径待裁定。
+- PLG-57 → **2026-12-28 复核＋清理**（路由走 `pluginBinaryBitness` 三态；零调用方的 `peIs64Bit` 已删；ARM64 口径待裁定）。
 - PLG-60 [低] **仍在** — abandon 仅登记、module_close 不查名单 `module_linux.cpp:80-95`。
+- PLG-60 → **2026-12-28 复核**（close 不查登记表是有意的；新增 `smoke_module_abandon_contract` 机检纪律；下沉强制待裁定）。
 - PLG-61 [低] **仍在** — SEH 覆盖面与字面口径不一致（vst2_instance.cpp:102-138 等），属表述裁定。
 - PLG-61 → **2026-12-28 复核已完成**（守卫覆盖面登记到 `engine/AGENT.md` §5；活文档无窄口径表述）。
 

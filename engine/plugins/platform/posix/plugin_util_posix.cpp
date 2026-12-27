@@ -268,23 +268,6 @@ bool peHasVst2Entry(const std::wstring& binaryPath) {
     return false;
 }
 
-bool peIs64Bit(const std::wstring& binaryPath) {
-    // Linux 对应物：判 ELF class（ELFCLASS64=2）。非 ELF/不可读
-    // 返回 false（与 PE 判定失败同口径：不进入加载尝试）。
-    const std::string path = wideToUtf8(binaryPath);
-    FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
-    unsigned char ident[5] = {0};
-    const size_t n = std::fread(ident, 1, 5, f);
-    std::fclose(f);
-    if (n < 5) return false;
-    if (ident[0] != 0x7F || ident[1] != 'E' || ident[2] != 'L' ||
-        ident[3] != 'F') {
-        return false;
-    }
-    return ident[4] == 2; // ELFCLASS64
-}
-
 // ELF 无 PE 版本资源对应物：返回空，元数据走工厂信息/路径回退。
 std::string extractCompanyFromVersionInfo(const std::wstring&) {
     return std::string();
