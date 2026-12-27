@@ -9,11 +9,11 @@
 // 既有探测/播种口径，绝不因登记文件问题影响启动。进程内缓存
 // 一份（登记在运行期不变）。
 
-import 'dart:convert';
 import 'dart:io';
 
 import '../../platform/platform_profile.dart';
 import '../error_sink.dart';
+import 'resource_gate.dart';
 
 class BuiltinDirs {
   BuiltinDirs._(this.byKind);
@@ -43,8 +43,12 @@ class BuiltinDirs {
       for (final resRoot in roots) {
         final f = File('$resRoot${sep}builtin_dirs.json');
         if (!f.existsSync()) continue;
-        final decoded = jsonDecode(f.readAsStringSync());
-        if (decoded is! Map || decoded['version'] != 1) continue;
+        // APP1-111（2026-12-28）：经 ResourceGate 读——带大小上限，坏文件
+        // 按读不动处理（continue → 空登记），不再是无限额的 readAsStringSync。
+        final read = ResourceGate.readJson(f.path);
+        if (!read.ok) continue;
+        final decoded = read.data!;
+        if (decoded['version'] != 1) continue;
         final out = <String, String>{};
         final dirs = decoded['dirs'];
         final baseRoot = Directory(resRoot).parent.path;

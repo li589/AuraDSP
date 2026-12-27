@@ -118,6 +118,8 @@
   "setUninstallDriver": "ドライバーをアンインストール",
   "setVaioUninstallOk": "AuraVAIO ドライバーをアンインストールしました",
   "setVaioUninstallUnverified": "ドライバーのアンインストールが反映されていません：AuraVAIO デバイスがまだ検出されます",
+  "setVaioUninstallNeedAdmin": "AuraVAIO のアンインストールが完了しませんでした (終了コード 2)：管理者権限が必要です。UAC のダイアログで許可してください",
+  "setVaioUninstallPkgLeft": "AuraVAIO のアンインストールが完了しませんでした (終了コード 9)：デバイスノードは削除されましたが、ドライバーパッケージが DriverStore に残っています。再起動後にもう一度アンインストールしてください。詳細: %TEMP%/auradsp-vaio-install.log",
   "setDriverUninstallFailed": "アンインストールが完了しませんでした",
   "setRedetect": "検出",
   "setWasapiDesc": "システム標準の WASAPI 共有/排他オーディオエンジン。追加ドライバー不要",

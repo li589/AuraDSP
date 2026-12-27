@@ -41,11 +41,13 @@
 - INS-24 [高] **已修** — 编排默认 production+verify `release_plan.py:155-165`（1d45a152）。
 - INS-27 [中] **仍在** — 仍 export_test_certificate `installer_build.py:105`，无消费者问题未变。
 - INS-38 [中] **仍在** — install_vaio.ps1 exit 0 多处 `:461,545,592`，分发前 Test-DriverFiles exit 4 `:468`。
+- INS-38 → **2026-12-28 已修**（exit 9；卸载不查驱动文件；头表／README／App 文案同步）。
 - INS-48 [中] **仍在** — CreateDirectoryW(nullptr) 后再 ApplyProtectedDacl `bootstrapper.cpp:563-569`；裁定点：父目录选址。
 - INS-49 [中] **部分修** — INS-24 后编排默认 production；但 SKIP 宏下 VerifyTrustedPublisher 恒 true `bootstrapper.cpp:283-287`，CMake OFF 无 WARNING 口径未变。
 - INS-51 [中] **仍在** — 无 GetExitCodeProcess（bootstrapper 全文无命中），向导 silent 恒 _closeWindow `app.dart:718,800`。
 - INS-77 [中] **仍在** — test_android_deploy_unit 仅 README 手跑 `installer/android/README.md:125`，不在 workflow。
 - INS-82 [中] **仍在** — --what-if 无条件 return 0 在 blocking 检查之前 `packkit/android/cli.py:168-175`。
+- INS-82 → **2026-12-28 已修**（what-if 有 FAIL 门 → 退出码 2；验签先于复制）。
 - INS-93 [中] **仍在** — CI 全 ubuntu-latest `.github/workflows/ci.yml`，deb Depends libc6>=2.35 `deb.py:70`，基线未强制。
 - INS-93 → **2026-12-28 文档部分已修**（01 §5 按实际工作流改写）；glibc 2.35 基线是否强制仍待裁定（待处理列表 §1.3）。
 

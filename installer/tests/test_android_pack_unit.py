@@ -17,6 +17,7 @@ import struct
 import sys
 import tempfile
 import zipfile
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -654,6 +655,96 @@ def test_preflight() -> None:
           gate.detail)
 
 
+def test_ins82_what_if_and_sign_before_copy() -> None:
+    """INS-82：--what-if 有 FAIL 门 → 退出码 2；验签先于复制（失败不留半成品）。"""
+    print("== INS-82 what-if 退出码 / 验签先于复制 ==")
+    ver = {"AURADSP_VERSION": "0.1.0", "AURADSP_TAG": "v0.1.0",
+           "AURADSP_BUILD": "1"}
+    prop = {"version": "0.1.0", "versionCode": "1000"}
+    names = SimpleNamespace(build=lambda mode: f"auradsp-{mode}.apk")
+    ok_gates = [cli.Gate("平台", "OK", "x")]
+    fail_gates = ok_gates + [cli.Gate("KSU 模块", "FAIL", "缺 HAL 效果库")]
+
+    def patched(gates, sources, verify):
+        return (
+            mock.patch.object(cli.artifacts, "resolve_all",
+                              return_value=(ver, prop, names)),
+            mock.patch.object(cli, "_preflight", return_value=gates),
+            mock.patch.object(cli, "print_gates"),
+            mock.patch.object(cli.signing, "child_signing_env",
+                              return_value={}),
+            mock.patch.object(cli.artifacts, "artifact_sources",
+                              return_value=sources),
+            mock.patch.object(cli.artifacts, "validate_sources",
+                              return_value=[]),
+            mock.patch.object(cli.signing, "verify_artifact",
+                              side_effect=verify),
+        )
+
+    def enter(stack, patches):
+        for p in patches:
+            stack.enter_context(p)
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        out = root / "out"
+        src = root / "app-release.apk"
+        src.write_bytes(b"apk")
+        sources = {"arm64-v8a": src}
+
+        # ---- what-if：只读，但要把「正式打包会失败」如实带出去
+        with ExitStack() as st:
+            enter(st, patched(ok_gates, sources, None))
+            rc_ok = cli.main(["--what-if", "--out", str(out)])
+        with ExitStack() as st:
+            enter(st, patched(fail_gates, sources, None))
+            rc_fail = cli.main(["--what-if", "--out", str(out)])
+        check("INS-82 what-if 无 FAIL 门 → 0", rc_ok == 0)
+        check("INS-82 what-if 有 FAIL 门 → 2（run_pack check=True 能拿到失败信号）",
+              rc_fail == 2, f"rc={rc_fail}")
+        check("INS-82 what-if 不落任何文件", not out.exists())
+
+        # ---- 验签失败：复制之前就退出，out 目录不出现新产物
+        bad = signing.SignatureInfo(available=True, ok=False,
+                                    detail="signature invalid")
+        with ExitStack() as st:
+            enter(st, patched(ok_gates, sources,
+                              lambda path, env=None: bad))
+            cp = st.enter_context(
+                mock.patch.object(cli.artifacts, "copy_artifacts",
+                                  wraps=cli.artifacts.copy_artifacts))
+            raised = None
+            try:
+                cli.main(["--out", str(out), "--no-progress-ui"])
+            except SystemExit as exc:
+                raised = exc
+        check("INS-82 验签失败 → 以错误退出",
+              raised is not None and raised.code not in (0, None),
+              repr(raised))
+        check("INS-82 验签失败时没有复制任何产物（此前是「新产物 + 旧清单」）",
+              not cp.called and not out.exists(),
+              f"copy called={cp.called} out exists={out.exists()}")
+
+        # ---- 验签通过：清单里的签名按交付名对上
+        good = signing.SignatureInfo(available=True, ok=True, dn="CN=Aura",
+                                     sha256="ab" * 32)
+        with ExitStack() as st:
+            enter(st, patched(ok_gates, sources,
+                              lambda path, env=None: good))
+            st.enter_context(
+                mock.patch.object(cli.artifacts, "write_sha256sums"))
+            wm = st.enter_context(
+                mock.patch.object(cli.artifacts, "write_manifest",
+                                  wraps=cli.artifacts.write_manifest))
+            rc = cli.main(["--out", str(out), "--no-progress-ui"])
+        check("INS-82 验签通过 → 0 且产物已交付",
+              rc == 0 and (out / "auradsp-arm64-v8a.apk").is_file())
+        sigs = wm.call_args.args[4] if wm.called else None
+        check("INS-82 清单按交付名记签名",
+              sigs == {"auradsp-arm64-v8a.apk": signing.describe(good)},
+              repr(sigs))
+
+
 def test_release_plan() -> None:
     print("== AndroidPlan 策略 ==")
     plan = release_plan.AndroidPlan()
@@ -712,6 +803,7 @@ def main() -> int:
     test_cli()
     test_cli_config_forwarding()
     test_preflight()
+    test_ins82_what_if_and_sign_before_copy()
     test_release_plan()
     if FAILURES:
         print(f"\ntest_android_pack_unit: {len(FAILURES)} FAIL")

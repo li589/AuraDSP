@@ -129,7 +129,10 @@ abstract final class VizWire {
       channelCount: chCount,
       channelLevels: _channels(raw['chLevels']),
       stageChLevels: _stageGrid(raw['stageCh'], chCount),
-      backend: raw['backend'] as String? ?? 'local',
+      // APP1-136：生产者标签只认字符串。此前 `as String?` 遇到非字符串
+      // 整帧抛 TypeError，一帧畸形数据把这一拍的全部计量一起丢掉；
+      // 类型不对按「没说」处理，回落 local。
+      backend: raw['backend'] is String ? raw['backend'] as String : 'local',
       seq: _int(raw['seq']) ?? 0,
       timestampMs: _num(raw['ts']) ?? 0.0,
     );

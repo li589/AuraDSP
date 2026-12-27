@@ -263,6 +263,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Driver uninstall had no effect: AuraVAIO device is still detected';
 
   @override
+  String get setVaioUninstallNeedAdmin =>
+      'AuraVAIO uninstall did not complete (exit code 2): administrator rights are required. Allow the UAC prompt';
+
+  @override
+  String get setVaioUninstallPkgLeft =>
+      'AuraVAIO uninstall did not complete (exit code 9): the device node was removed but the driver package is still staged in the DriverStore. Reboot and uninstall again. Details: %TEMP%/auradsp-vaio-install.log';
+
+  @override
   String get setDriverUninstallFailed => 'Uninstall incomplete';
 
   @override

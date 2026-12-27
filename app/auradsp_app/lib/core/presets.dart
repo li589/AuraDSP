@@ -511,9 +511,22 @@ abstract final class PresetLibrary {
     try {
       final read = DocumentStore.readJson(srcPath);
       if (!read.ok) return null;
-      final preset = AuraPreset.fromJson(read.data!);
+      // APP1-45（2026-12-28）：导入闸与列表闸同口径——列表只认「有 name +
+      // parameters/params」。源文件没给名字时 fromJson 会补 'Unnamed'，
+      // 落盘后是一个点一下就全量恢复默认的条目（误导入空文件的后果）；
+      // 只有空白名的同理（保存侧虽拒收，但口径应在这里说清）。
+      final src = read.data!;
+      final rawName = src['name'];
+      if (rawName is! String || rawName.trim().isEmpty) return null;
+      final preset = AuraPreset.fromJson(src);
       if (preset.schemaVersion != schemaVersionCurrent) {
         return null;
+      }
+      // 空 params 是合法形态：应用走 fullRewrite 合并默认，等于「一键恢复
+      // 默认」。但它同时也是误导入空文件清掉全部调音的入口，留一条日志。
+      if (preset.params.isEmpty) {
+        dbgLog('[PresetLibrary] import: "${preset.name}" has empty params '
+            '(applying it resets every section to defaults)');
       }
       // 导入后存入用户预设（出厂同名不受影响：出厂只读，改名只针对用户侧）
       final userPreset = AuraPreset(

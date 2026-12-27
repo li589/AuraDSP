@@ -118,6 +118,8 @@
   "setUninstallDriver": "Uninstall driver",
   "setVaioUninstallOk": "AuraVAIO driver uninstalled successfully",
   "setVaioUninstallUnverified": "Driver uninstall had no effect: AuraVAIO device is still detected",
+  "setVaioUninstallNeedAdmin": "AuraVAIO uninstall did not complete (exit code 2): administrator rights are required. Allow the UAC prompt",
+  "setVaioUninstallPkgLeft": "AuraVAIO uninstall did not complete (exit code 9): the device node was removed but the driver package is still staged in the DriverStore. Reboot and uninstall again. Details: %TEMP%/auradsp-vaio-install.log",
   "setDriverUninstallFailed": "Uninstall incomplete",
   "setRedetect": "Detect",
   "setWasapiDesc": "Uses the system's built-in WASAPI audio engine; no extra driver needed",
