@@ -1010,17 +1010,17 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
     const ULONG dataSize = g_vaio.ringDataSize;
     ULONG blockAlign = g_vaio.ringBlockAlign > 0 ? g_vaio.ringBlockAlign : 8;
     ULONG ringChannels = g_vaio.ringChannels.load() > 0 ? g_vaio.ringChannels.load() : 2;
-    const ULONG wasapiChannels = g_vaio.wasapiChannels > 0 ? g_vaio.wasapiChannels : 2;
+    const ULONG wasapiChannels = g_vaio.wasapiChannels.load() > 0 ? g_vaio.wasapiChannels.load() : 2;
     BYTE* const pPayload = g_vaio.pRingPayload;
 
     // 格式归一状态（§1.2）：位深/环速率随共享头动态跟随，输出侧
     // 格式在 start 时已定稿。inRatio = 环率/输出率（每输出帧消耗
     // 的环帧数），fracPhase 为重采样的跨块分数相位。
-    ULONG ringBits = g_vaio.ringBits > 0 ? g_vaio.ringBits : 32;
+    ULONG ringBits = g_vaio.ringBits.load() > 0 ? g_vaio.ringBits.load() : 32;
     ULONG ringFmtKind = g_vaio.ringFmtKind;      // 0 = 旧驱动，转换层推断
     ULONG ringValidBits = g_vaio.ringValidBits;  // 0 = 与容器位深相同
-    ULONG ringRate = g_vaio.ringSampleRate > 0 ? g_vaio.ringSampleRate : 48000;
-    const ULONG outRate = g_vaio.wasapiSampleRate > 0 ? g_vaio.wasapiSampleRate : 48000;
+    ULONG ringRate = g_vaio.ringSampleRate.load() > 0 ? g_vaio.ringSampleRate.load() : 48000;
+    const ULONG outRate = g_vaio.wasapiSampleRate.load() > 0 ? g_vaio.wasapiSampleRate.load() : 48000;
     const bool outIsFloat = g_vaio.wasapiIsFloat;
     const ULONG outBits = g_vaio.wasapiBits;
     double inRatio = (double)ringRate / (double)outRate;
@@ -1716,9 +1716,9 @@ int vaio_detect(char* out, int cap) {
         ver.KmdfMajor = g_vaio.drvKmdfMajor;
         ver.KmdfMinor = g_vaio.drvKmdfMinor;
         ver.Track = (DWORD)g_vaio.drvTrack;
-        st.SampleRate = g_vaio.ringSampleRate;
-        st.Channels = g_vaio.ringChannels;
-        st.BitsPerSample = g_vaio.ringBits;
+        st.SampleRate = g_vaio.ringSampleRate.load();
+        st.Channels = g_vaio.ringChannels.load();
+        st.BitsPerSample = g_vaio.ringBits.load();
     } else {
         HANDLE hDev = CreateFileW(
             AURA_VAIO_USER_DEVICE_PATH,
@@ -2116,7 +2116,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.ringDataSize = mapResp.DataSizeBytes ? mapResp.DataSizeBytes
                                                  : g_vaio.pRingHeader->DataSizeBytes;
     g_vaio.ringChannels = mapResp.Channels ? mapResp.Channels
-                                           : (g_vaio.hdrChannels ? g_vaio.hdrChannels : 2);
+                                           : (g_vaio.hdrChannels.load() ? g_vaio.hdrChannels.load() : 2);
     if (!ValidChannelCount(g_vaio.ringChannels.load())) {
         SetVaioNote(
                  "ring-channels-out-of-range: %lu",
@@ -2127,10 +2127,10 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
     g_vaio.ringSampleRate = mapResp.SampleRate
                                 ? mapResp.SampleRate
-                                : (g_vaio.hdrSampleRate ? g_vaio.hdrSampleRate : 48000);
+                                : (g_vaio.hdrSampleRate.load() ? g_vaio.hdrSampleRate.load() : 48000);
     g_vaio.ringBits = mapResp.BitsPerSample
                           ? mapResp.BitsPerSample
-                          : (g_vaio.hdrBits ? g_vaio.hdrBits : 32);
+                          : (g_vaio.hdrBits.load() ? g_vaio.hdrBits.load() : 32);
     // 格式升级一期：MAP 应答尾部追加的类别/有效位深仅当返回字节数
     // 覆盖新结构时才采信（旧驱动回短应答）；缺失则回落共享头字段，
     // 再缺（旧驱动）为 0 = 转换层按位深推断。
@@ -2144,7 +2144,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
                                 ? mapResp.BlockAlign
                                 : (g_vaio.pRingHeader->BlockAlign
                                        ? g_vaio.pRingHeader->BlockAlign
-                                       : (g_vaio.ringChannels * (g_vaio.ringBits >= 8 ? g_vaio.ringBits / 8 : sizeof(float))));
+                                       : (g_vaio.ringChannels.load() * (g_vaio.ringBits.load() >= 8 ? g_vaio.ringBits.load() / 8 : sizeof(float))));
 
     // 3. 动态加载 auradsp_engine.dll
     std::wstring used;
@@ -2335,7 +2335,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
 
     g_vaio.wasapiSampleRate = g_vaio.pMixFormat->nSamplesPerSec > 0 ? g_vaio.pMixFormat->nSamplesPerSec : 48000;
     g_vaio.wasapiChannels = g_vaio.pMixFormat->nChannels > 0 ? g_vaio.pMixFormat->nChannels : 2;
-    if (!ValidChannelCount(g_vaio.wasapiChannels)) {
+    if (!ValidChannelCount(g_vaio.wasapiChannels.load())) {
         SetVaioNote(
                  "wasapi-channels-out-of-range: %u",
                  (unsigned)g_vaio.wasapiChannels.load());
@@ -2430,7 +2430,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         // VAIO 出且镜像关：输出几何跟随驱动环——引擎按环率创建、
         // 泵环时钟自驱、处理后环即主路（见泵无客户端分支）。
         g_vaio.wasapiSampleRate =
-            g_vaio.ringSampleRate ? g_vaio.ringSampleRate : 48000;
+            g_vaio.ringSampleRate.load() ? g_vaio.ringSampleRate.load() : 48000;
         g_vaio.wasapiChannels = g_vaio.ringChannels.load() ? g_vaio.ringChannels.load() : 2;
         g_vaio.wasapiBufferFrames = 512;
         // 泵的无数据等待走 WaitAudioPeriod（D3：泵内零 Sleep）——
@@ -2447,7 +2447,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
 
     // 5. 创建 DSP 引擎 handle (采样率按物理输出采样率或 VAIO 采样率对齐)
-    const float engineSr = (float)g_vaio.wasapiSampleRate;
+    const float engineSr = (float)g_vaio.wasapiSampleRate.load();
     g_vaio.pEngine = g_vaio.fnCreate(engineSr, 2048);
     if (!g_vaio.pEngine) {
         SetVaioNote( "engine-create-failed");
@@ -2577,8 +2577,8 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     // 8. 启动 RT 音频泵线程
     // P3：采样率已定稿，配置静音门控（AURADSP_GATE=0 时禁用）。
     g_vaio.gate.Configure(
-        (long long)(g_vaio.wasapiSampleRate ? g_vaio.wasapiSampleRate
-                                            : g_vaio.ringSampleRate));
+        (long long)(g_vaio.wasapiSampleRate.load() ? g_vaio.wasapiSampleRate.load()
+                                            : g_vaio.ringSampleRate.load()));
     InterlockedExchange(&g_vaio.stopEvent, 0);
     if (!StartGeometryWorker()) {
         FreeScratchBuffers();
