@@ -545,7 +545,7 @@ def main():
         print(f"    —— 根因 = 上游 Flutter 引擎缺陷 {UPSTREAM_CRASH_ISSUE}")
         print("       （Windows flutter_tester 带 --enable-dart-profiling 启动，")
         print("        Dart VM 采样分析器与 lazy deopt 竞态 → 0xC0000005）;")
-        print("       处置：开发机打 tools/build/patch_flutter_tester_profiler.py；")
+        print("       处置：开发机打 tools/probes/patch_flutter_tester_profiler.py；")
         print("       根治：A5 升到 Flutter 3.50.3（上游已修）。非本仓产品回归。")
         for f in env_failed:
             print(f"    - {f}")

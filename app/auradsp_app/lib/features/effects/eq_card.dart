@@ -77,36 +77,17 @@ class _EqualizerAdvanced extends StatelessWidget {
                   child: compact
                       ? SizedBox(
                           width: 150,
-                          child: AuraDropdown<int>(
+                          child: AuraMenuDropdown<int>(
                             // 窄屏下拉与宽屏选项 chip 是同一个参数的两种呈现，
                             // 录制 id 同源：下拉 eq.filter，chip eq.filter#<序号>。
                             key: const ValueKey('eq.filter'),
                             traceSection: 'eq',
                             value: m.eqFilter,
-                            height: 30,
+                            isExpanded: true,
                             items: [
-                              DropdownMenuItem(
-                                value: 0,
-                                child: Text(
-                                  l.eqFilterMinphase,
-                                  style: monoOf(p, size: 11),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              DropdownMenuItem(
-                                value: 1,
-                                child: Text(
-                                  l.eqFilterIir6,
-                                  style: monoOf(p, size: 11),
-                                ),
-                              ),
-                              DropdownMenuItem(
-                                value: 2,
-                                child: Text(
-                                  l.eqFilterIir12,
-                                  style: monoOf(p, size: 11),
-                                ),
-                              ),
+                              AuraMenuOption(0, l.eqFilterMinphase),
+                              AuraMenuOption(1, l.eqFilterIir6),
+                              AuraMenuOption(2, l.eqFilterIir12),
                             ],
                             onChanged: (v) {
                               if (v != null) m.setEqFilter(v);
@@ -166,26 +147,14 @@ class _EqualizerAdvanced extends StatelessWidget {
                     child: compact
                         ? SizedBox(
                             width: 150,
-                            child: AuraDropdown<int>(
+                            child: AuraMenuDropdown<int>(
                               key: const ValueKey('eq.interp'),
                               traceSection: 'eq',
                               value: m.eqInterp,
-                              height: 30,
+                              isExpanded: true,
                               items: [
-                                DropdownMenuItem(
-                                  value: 1,
-                                  child: Text(
-                                    l.eqInterpMakima,
-                                    style: monoOf(p, size: 11),
-                                  ),
-                                ),
-                                DropdownMenuItem(
-                                  value: 0,
-                                  child: Text(
-                                    l.eqInterpPchip,
-                                    style: monoOf(p, size: 11),
-                                  ),
-                                ),
+                                AuraMenuOption(1, l.eqInterpMakima),
+                                AuraMenuOption(0, l.eqInterpPchip),
                               ],
                               onChanged: m.eqFilter == 0
                                   ? (v) {

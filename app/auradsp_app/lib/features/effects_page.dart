@@ -333,6 +333,19 @@ class ValueSlider extends StatefulWidget {
     this.infoMessage,
   });
 
+  /// 是否使用对数刻度（UI 映射与回放坐标换算共用同一判据）。
+  bool get isLogScale =>
+      logScale ??
+      ((unit == 'Hz' || unit == 'ms') && min > 0 && max / min >= 10);
+
+  /// 参数值 → Slider 归一化位置（0..1），线性/对数与渲染映射一致。
+  double fractionForValue(double v) {
+    final c = v.clamp(min, max).toDouble();
+    if (!isLogScale) return (c - min) / (max - min);
+    return (math.log(c) - math.log(min)) /
+        (math.log(max) - math.log(min));
+  }
+
   @override
   State<ValueSlider> createState() => _ValueSliderState();
 }
@@ -340,11 +353,7 @@ class ValueSlider extends StatefulWidget {
 class _ValueSliderState extends State<ValueSlider> {
   double? _dragging;
 
-  bool get _log =>
-      widget.logScale ??
-      ((widget.unit == 'Hz' || widget.unit == 'ms') &&
-          widget.min > 0 &&
-          widget.max / widget.min >= 10);
+  bool get _log => widget.isLogScale;
 
   double _snap(double v) {
     var out = v.clamp(widget.min, widget.max).toDouble();
@@ -542,6 +551,13 @@ class _ValueSliderState extends State<ValueSlider> {
     if (widget.controlId != null) {
       DebugTrace.instance.registerControl(traceId, kind: 'slider');
     }
+    final tickPositions = auraTickPositions(
+      min: widget.min,
+      max: widget.max,
+      divisions: widget.divisions,
+      step: widget.step,
+      logScale: _log,
+    );
     final sliderWidget = Builder(
       builder: (sliderContext) => Listener(
         // UX-FX-26：桌面滚轮悬停调参（按 step 步进，对数刻度按比例）。
@@ -556,90 +572,104 @@ class _ValueSliderState extends State<ValueSlider> {
           _emit(next);
           _emit(next, end: true);
         },
-        child: Slider(
-          key: widget.controlId == null ? null : ValueKey(traceId),
-          value: _toSlider(displayed),
-          min: _log ? 0 : widget.min,
-          max: _log ? 1 : widget.max,
-          divisions: _divisions,
-          onChanged: widget.enabled
-              ? (t) {
-                  final v = _fromSlider(t);
-                  setState(() => _dragging = v);
-                  DebugTrace.instance.controlHit(
-                    traceId,
-                    context: sliderContext,
-                    widget: widget.controlId == null ? 'rawSlider' : 'slider',
-                    section: widget.controlSection ?? 'effects',
-                    param: widget.controlParam,
-                    label: widget.label,
-                    value: v,
-                  );
-                  widget.onChanged(v);
-                }
-              : null,
-          onChangeEnd: widget.enabled
-              ? (t) {
-                  final v = _fromSlider(t);
-                  setState(() => _dragging = null);
-                  widget.onChangedEnd?.call(v);
-                }
-              : null,
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackShape: AuraTickSliderTrackShape(
+              tickPositions: tickPositions,
+            ),
+            tickMarkShape: SliderTickMarkShape.noTickMark,
+          ),
+          child: Slider(
+            key: widget.controlId == null ? null : ValueKey(traceId),
+            value: _toSlider(displayed),
+            min: _log ? 0 : widget.min,
+            max: _log ? 1 : widget.max,
+            divisions: _divisions,
+            onChanged: widget.enabled
+                ? (t) {
+                    final v = _fromSlider(t);
+                    setState(() => _dragging = v);
+                    DebugTrace.instance.controlHit(
+                      traceId,
+                      context: sliderContext,
+                      widget: widget.controlId == null ? 'rawSlider' : 'slider',
+                      section: widget.controlSection ?? 'effects',
+                      param: widget.controlParam,
+                      label: widget.label,
+                      value: v,
+                    );
+                    widget.onChanged(v);
+                  }
+                : null,
+            onChangeEnd: widget.enabled
+                ? (t) {
+                    final v = _fromSlider(t);
+                    setState(() => _dragging = null);
+                    widget.onChangedEnd?.call(v);
+                  }
+                : null,
+          ),
         ),
       ),
     );
 
+    Widget buildColumn(bool compact) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (compact) ...[
+          Row(
+            children: [
+              Expanded(child: labelRow),
+              const SizedBox(width: AuraSpace.sm),
+              readoutWidget,
+              if (resetButton != null) ...[
+                const SizedBox(width: AuraSpace.xxs),
+                resetButton,
+              ],
+            ],
+          ),
+          sliderWidget,
+        ] else
+          Row(
+            children: [
+              SizedBox(width: 140, child: labelRow),
+              Expanded(child: sliderWidget),
+              // UX-FX-04：读数不再 FittedBox 缩小，允许撑宽。
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 60),
+                child: readoutWidget,
+              ),
+              if (resetButton != null) ...[
+                const SizedBox(width: AuraSpace.xs),
+                resetButton,
+              ],
+            ],
+          ),
+        if (widget.overridden && widget.overriddenNote != null)
+          Padding(
+            padding: EdgeInsets.only(left: compact ? 0 : 140),
+            child: Text(
+              widget.overriddenNote!,
+              style: captionOf(p, color: p.warning),
+            ),
+          ),
+      ],
+    );
+
+    final scopeCompact = AuraCompactScope.maybeOf(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AuraSpace.xxs),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // UX-FX-04/30：compact 断点随文字缩放提前触发两行布局。
-          final scaler = MediaQuery.textScalerOf(context).scale(1);
-          final compact = constraints.maxWidth < 380 * scaler.clamp(1, 1.6);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (compact) ...[
-                Row(
-                  children: [
-                    Expanded(child: labelRow),
-                    const SizedBox(width: AuraSpace.sm),
-                    readoutWidget,
-                    if (resetButton != null) ...[
-                      const SizedBox(width: AuraSpace.xxs),
-                      resetButton,
-                    ],
-                  ],
-                ),
-                sliderWidget,
-              ] else
-                Row(
-                  children: [
-                    SizedBox(width: 140, child: labelRow),
-                    Expanded(child: sliderWidget),
-                    // UX-FX-04：读数不再 FittedBox 缩小，允许撑宽。
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(minWidth: 60),
-                      child: readoutWidget,
-                    ),
-                    if (resetButton != null) ...[
-                      const SizedBox(width: AuraSpace.xs),
-                      resetButton,
-                    ],
-                  ],
-                ),
-              if (widget.overridden && widget.overriddenNote != null)
-                Padding(
-                  padding: EdgeInsets.only(left: compact ? 0 : 140),
-                  child: Text(
-                    widget.overriddenNote!,
-                    style: captionOf(p, color: p.warning),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
+      child: scopeCompact != null
+          ? buildColumn(scopeCompact)
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                // UX-FX-04/30：compact 断点随文字缩放提前触发两行布局。
+                final scaler = MediaQuery.textScalerOf(context).scale(1);
+                final compact =
+                    constraints.maxWidth < 380 * scaler.clamp(1, 1.6);
+                return buildColumn(compact);
+              },
+            ),
     );
   }
 }

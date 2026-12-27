@@ -102,9 +102,9 @@ dart_events = read(DART_EVENTS)
 # ---- 契约头 ----
 check("params block name", "AuraDSP_AsioDriverParams" in shared)
 check("params magic AADP", "0x50444141" in shared)
-check("params version 3 (parity seqlock + string slots)",
-      "ASIO_DRIVER_PARAMS_VERSION 3u" in shared)
-check("params bytes 65536", "ASIO_DRIVER_PARAMS_BYTES 65536u" in shared)
+check("params version 4 (parity seqlock + expanded string slots)",
+      "ASIO_DRIVER_PARAMS_VERSION 4u" in shared)
+check("params bytes 1048576", "ASIO_DRIVER_PARAMS_BYTES 1048576u" in shared)
 check("payload offset 64", "ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET 64u" in shared)
 check("payload cap 8127", "ASIO_DRIVER_PARAMS_PAYLOAD_CAP 8127u" in shared)
 check("strings offset 8192", "ASIO_DRIVER_PARAMS_STRINGS_OFFSET 8192u" in shared)
@@ -242,10 +242,10 @@ check("publisher carries channels.count (W6 width authority)",
 check("publisher carries graph.order in payload",
       "strMirror?['graph.order']" in dart_asio)
 i_str = dart_asio.find("_u32![8] = strPack.mask;")
-check("publisher writes v3 string slots inside odd/even seq",
+check("publisher writes v4 string slots inside odd/even seq",
       0 <= i_odd < i_str < i_even,
       f"odd@{i_odd} strmask@{i_str} even@{i_even}")
-check("publisher carries v3 string slots",
+check("publisher carries v4 string slots",
       "_packStringSlots()" in dart_asio and
       "_asioStrSlotIds" in dart_asio and
       "packAsioStringSlot" in dart_asio)

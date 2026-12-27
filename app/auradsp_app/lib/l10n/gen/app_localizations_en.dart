@@ -61,16 +61,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routingChBr => 'Back R';
 
   @override
-  String routingSelectedCount(int count, int total) {
-    return '$count/$total Selected';
-  }
+  String get routingStatusAvailable => 'Available';
 
   @override
-  String get routingStereoPathSummary => 'Direct (Stereo/Matrix Path)';
+  String get routingStatusDisabledStereo => 'Disabled (Stereo)';
 
   @override
-  String get routingStereoPathHint =>
-      'Current path is stereo or matrix downmix; all channels are processed together and channel masks are inactive.';
+  String get routingStatusDisabledMatrix => 'Disabled (Matrix Downmix)';
+
+  @override
+  String get routingStatusDisabledBinaural => 'Disabled (Binaural)';
 
   @override
   String get flfrOnlyHint =>
@@ -421,11 +421,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'System-wide mode syncs threshold, ratio, knee, attack, and release only. Other controls have no system counterpart and are disabled.';
 
   @override
-  String get compScHpf => 'Sidechain HPF';
+  String get compScHpf => 'Sidechain low-cut';
 
   @override
   String get compHintScHpf =>
-      'Detector-only high-pass: sound below this frequency does not trigger compression; 0 = off.';
+      '6th-order high-pass; the -3 dB point is about 2.86× the set value; 0 = off.';
 
   @override
   String compMultibandSummary(int n) {
@@ -474,13 +474,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get compHintTiming =>
       'Filter time-constant strategy. Transient keeps micro-dynamics; Balanced is general purpose; Zero-latency adds no buffering delay.';
-
-  @override
-  String get compBandsFlatWarning =>
-      'All band weights are 0 — the compressor produces no gain reduction.';
-
-  @override
-  String get compBandsRestoreDefault => 'Restore default bands';
 
   @override
   String get eelUnclosedString => 'Unclosed string (spans lines)';
@@ -881,7 +874,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stereoHintWidth =>
-      'Stretches the stereo image. Moderate stretch = out-of-head speaker feel; too much thins the center.';
+      'Stretches the stereo image. Moderate stretch = out-of-head speaker feel; keeps the center intact.';
 
   @override
   String get tubeHintColor =>
@@ -2184,7 +2177,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stereoWidenHint =>
-      'Expansion is safely capped: extreme widening strips the center image (karaoke effect) and hollows the mix';
+      'Higher expansion boosts the side image while keeping the center intact and the overall level stable';
 
   @override
   String get railCollapseTip => 'Collapse sidebar';
@@ -4980,6 +4973,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String noticeVaioBridgeStartFailed(String note) {
     return 'VAIO bridge failed to start: $note';
+  }
+
+  @override
+  String noticeParamBridgePartial(String id) {
+    return 'Parameter $id applied on the local engine, but the bridge engine rejected it; the bridge still uses the old value';
+  }
+
+  @override
+  String noticeParamLocalPartial(String id) {
+    return 'Parameter $id applied on the bridge engine, but the local engine rejected it; it will be retried when leaving bridge mode';
   }
 
   @override

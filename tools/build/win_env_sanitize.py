@@ -60,6 +60,7 @@
 """
 import ctypes
 import ctypes.wintypes as wintypes
+import locale
 import os
 import subprocess
 import sys
@@ -71,7 +72,8 @@ import sys
 # 即把标准流重配为 UTF-8（errors=replace 兜底）。
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+        _stream.reconfigure(encoding="utf-8", errors="replace",
+                            line_buffering=True)
 
 
 def find_block_end(data):
@@ -276,6 +278,74 @@ def resolve_command(argv, env):
     return list(argv), _is_batch_path(exe)
 
 
+def _fallback_encoding() -> str:
+    """终端/子进程输出回退编码：控制台编码优先，其次系统首选编码。"""
+    try:
+        enc = os.device_encoding(sys.stdout.fileno())
+    except Exception:
+        enc = None
+    if enc:
+        return enc
+    try:
+        return locale.getpreferredencoding(False) or "utf-8"
+    except Exception:
+        return "utf-8"
+
+
+def _decode_output_line(raw: bytes, fallback: str) -> str:
+    """优先按 UTF-8 解码，失败再按本地代码页（MSBuild 中文输出）。"""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode(fallback, errors="replace")
+
+
+def _tee_child_output(proc, log_path: str) -> None:
+    """子进程 stdout/stderr 合流：原始字节写日志，同时逐行实时写终端。"""
+    log = open(log_path, "wb") if log_path else None
+    fallback = _fallback_encoding()
+    pending = b""
+    try:
+        while True:
+            read1 = getattr(proc.stdout, "read1", None)
+            chunk = (read1(4096) if read1 is not None
+                     else os.read(proc.stdout.fileno(), 4096))
+            if not chunk:
+                break
+            if log is not None:
+                log.write(chunk)
+                log.flush()
+            pending += chunk
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                text = _decode_output_line(line + b"\n", fallback)
+                if text.endswith("\r\n"):
+                    text = text[:-2] + "\n"
+                sys.stdout.write(text)
+                sys.stdout.flush()
+        if pending:
+            text = _decode_output_line(pending, fallback)
+            if text.endswith("\r"):
+                text = text[:-1]
+            sys.stdout.write(text)
+            sys.stdout.flush()
+    finally:
+        if log is not None:
+            log.close()
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
+
+
+def _run_with_log(cmd, env, log_path: str, *, shell: bool = False) -> int:
+    proc = subprocess.Popen(cmd, env=env, shell=shell,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT)
+    _tee_child_output(proc, log_path)
+    return proc.wait()
+
+
 def run_child(argv, env, log_path):
     """启动子进程；批处理经 cmd.exe 转发。返回退出码。"""
     resolved, is_batch = resolve_command(argv, env)
@@ -287,21 +357,17 @@ def run_child(argv, env, log_path):
         # cmd 会把它当字面量，批处理就找不到。
         quoted = " ".join(cmd_escape_arg(a) for a in resolved[1:])
         cmdline = '"%s" /d /s /c ""%s" %s"' % (comspec, resolved[0], quoted)
-        print("[run] 批处理转发: %s" % resolved[0])
+        print("[run] 批处理转发: %s" % resolved[0], flush=True)
         if log_path:
-            with open(log_path, "wb") as log:
-                proc = subprocess.run(cmdline, shell=True, env=env,
-                                      stdout=log, stderr=subprocess.STDOUT)
-            print("[log] 已写入 %s" % log_path)
-            return proc.returncode
+            rc = _run_with_log(cmdline, env, log_path, shell=True)
+            print("[log] 已写入 %s" % log_path, flush=True)
+            return rc
         return subprocess.run(cmdline, shell=True, env=env).returncode
 
     if log_path:
-        with open(log_path, "wb") as log:
-            proc = subprocess.run(resolved, env=env, stdout=log,
-                                  stderr=subprocess.STDOUT)
-        print("[log] 已写入 %s" % log_path)
-        return proc.returncode
+        rc = _run_with_log(resolved, env, log_path)
+        print("[log] 已写入 %s" % log_path, flush=True)
+        return rc
     return subprocess.run(resolved, env=env).returncode
 
 
@@ -338,12 +404,12 @@ def main(argv):
     # 否则构建日志会被淹没；需要逐条审计时加 --verbose。
     if verbose:
         for d in detail:
-            print("[env] %s" % d)
+            print("[env] %s" % d, flush=True)
     else:
         n_dup = len(detail)
         print("[env] 已归一化 %d 处大小写重复键（PATH 取并集，其余保留首次值）"
-              % n_dup)
-    print("[run] argv=%r" % (args,))
+              % n_dup, flush=True)
+    print("[run] argv=%r" % (args,), flush=True)
 
     # 日志走原始字节直写：MSBuild 的输出可能含非本地代码页字符，
     # 经 PowerShell 管道会被转码炸掉（UnicodeEncodeError: 'gbk' codec...）。

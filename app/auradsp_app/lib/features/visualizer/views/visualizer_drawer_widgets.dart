@@ -225,8 +225,11 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
               borderRadius: BorderRadius.circular(AuraRadius.sm),
               dropdownColor: p.panelRaised,
               icon: Icon(Icons.expand_more_rounded, size: 18, color: p.textDim),
-              style: TextStyle(
-                fontSize: 12.5,
+              // RV27-A-13：下拉字体统一走 labelOf（品牌字体 + CJK
+              // 回退），菜单路由下不再靠 ambient 兜底。
+              style: labelOf(
+                p,
+                size: 12.5,
                 color: enabled ? p.text : p.textDim,
               ),
               items: [
@@ -235,7 +238,7 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
                     value: source,
                     child: Text(
                       source.labelOf(l),
-                      style: TextStyle(fontSize: 12.5, color: p.text),
+                      style: labelOf(p, size: 12.5),
                     ),
                   ),
               ],

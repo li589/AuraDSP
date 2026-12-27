@@ -243,7 +243,7 @@ class _LinuxIoPanel extends StatelessWidget {
                         (model.config.linuxOutputSink ==
                                 model.linuxVirtualSinkName ||
                             !model.linuxSinks
-                                .contains(model.config.linuxOutputSink)))
+                                .contains(model.config.linuxOutputSink,)))
                       DropdownMenuItem<String>(
                         value: model.config.linuxOutputSink,
                         child: Text(
@@ -251,7 +251,7 @@ class _LinuxIoPanel extends StatelessWidget {
                                   model.linuxVirtualSinkName
                               ? '${model.config.linuxOutputSink} [${l.linuxVirtualDevice}]'
                               : l.setOfflineSuffix(
-                                  model.config.linuxOutputSink),
+                                  model.config.linuxOutputSink,),
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
@@ -409,8 +409,10 @@ class _LinuxIoPanel extends StatelessWidget {
     final enumerated = model.listAlsaDevices(capture: capture);
     final result = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title, style: const TextStyle(fontSize: 14)),
+      builder: (ctx) {
+        final p = paletteOf(ctx);
+        return AlertDialog(
+        title: Text(title, style: labelOf(p, size: 14)),
         content: StatefulBuilder(
           builder: (ctx, setLocal) => Column(
             mainAxisSize: MainAxisSize.min,
@@ -419,18 +421,21 @@ class _LinuxIoPanel extends StatelessWidget {
               if (enumerated.isNotEmpty)
                 DropdownButton<String>(
                   isExpanded: true,
+                    // RV27-A-13：下拉字体统一走 labelOf/monoOf（品牌
+                    // 字体 + CJK 回退），菜单路由下不再靠 ambient 兜底。
+                    style: monoOf(p, size: 12),
                   value: enumerated.contains(controller.text)
                       ? controller.text
                       : null,
                   hint: Text(
                     l.linuxAlsaDeviceUnset,
-                    style: const TextStyle(fontSize: 12),
+                    style: labelOf(p, size: 12, color: p.textDim),
                   ),
                   items: [
                     for (final n in enumerated)
                       DropdownMenuItem<String>(
                         value: n,
-                        child: Text(n, style: const TextStyle(fontSize: 12)),
+                        child: Text(n, style: monoOf(p, size: 12)),
                       ),
                   ],
                   onChanged: (v) {
@@ -458,7 +463,8 @@ class _LinuxIoPanel extends StatelessWidget {
             child: Text(l.dlgSave),
           ),
         ],
-      ),
+      );
+      },
     );
     WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
     if (result != null) onSave(result);
@@ -993,7 +999,7 @@ class _SystemApoPanel extends StatelessWidget {
                             l.setApoAttached,
                             style: TextStyle(
                               fontSize: 10,
-                              color: p.warning,
+                              color: p.warning
                             ),
                           ),
                         ],

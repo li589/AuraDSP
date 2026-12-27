@@ -36,7 +36,7 @@ void main() {
     final core = readRepoSource('lib/core/state/state_core.dart');
     final events = readRepoSource('lib/core/state/state_events.dart');
 
-    expect(state, contains('final EngineConnectRetry _connectRetry = EngineConnectRetry();'));
+    expect(state, contains('final EngineConnectRetry _connectRetry = EngineConnectRetry();',),);
     expect(state, contains('Timer? _connectTimer;'));
     expect(state, contains('Timer? _connectRetryTimer;'));
 
@@ -82,7 +82,14 @@ void main() {
     final fatal = events.lastIndexOf("case 'fatal':");
     expect(ready, greaterThanOrEqualTo(0));
     expect(fatal, greaterThan(ready));
-    expect(events.substring(ready, fatal), contains('_resetConnectWatchdog()'));
+    // RV27-A-05：ready 不再清零退避计数（稳定窗口内崩溃继续累积），
+    // 只停计时并记 ready 时刻；fatal 仍全复位。
+    expect(events.substring(ready, fatal), contains('_onConnectReady()'));
+    expect(
+      events.substring(ready, fatal),
+      isNot(contains('_resetConnectWatchdog()')),
+    );
+    expect(exit, contains('noteExitAfterReady'));
     final fatalEnd = events.lastIndexOf("case 'localBackendState':");
     expect(fatalEnd, greaterThan(fatal));
     expect(

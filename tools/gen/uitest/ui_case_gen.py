@@ -233,6 +233,43 @@ def _optional_value_literal(value, label: str) -> str:
     return _num_literal(value, label)
 
 
+def dart_literal(value, label: str) -> str:
+    """JSON 值 → Dart 字面量（bool / 数值 / 字符串 / null）。"""
+    if value is None:
+        return 'null'
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, (int, float)):
+        return _num_literal(value, label)
+    if isinstance(value, str):
+        return dart_str(value)
+    raise ValueError(f'{label} 必须是 bool/数值/字符串/null，实际为 {value!r}')
+
+
+def _tap_expected(step: dict, widget: str, repeat: int):
+    """点击类参数控件操作后的期望值；无法确定时返回 None（退回变化断言）。
+
+    开关的 control.hit value 是点按后的新值（AuraSwitch 传 !value）：
+    - 单次点击：期望值就是录制值（lastValue 优先，缺省 valueFrom）；
+    - 连续 repeat 次：valueFrom 是第一次点击后的值，第 N 次后为
+      valueFrom（N 奇）或 !valueFrom（N 偶）。旧采集器合并 repeat 时
+      不更新 lastValue，故不能直接拿 lastValue 当最终值。
+    滑块点击只录到命中值、没有可映射的终点（controlHit 的 localPoint
+    是控件中心而非真实点击点），保留「发生变化」断言。
+    """
+    if widget == 'slider':
+        return None
+    value_from = step.get('valueFrom')
+    last_value = step.get('lastValue')
+    if widget in ('auraSwitch', 'switch') and isinstance(value_from, bool):
+        if repeat > 1:
+            return value_from if repeat % 2 == 1 else (not value_from)
+        return last_value if isinstance(last_value, bool) else value_from
+    if last_value is not None:
+        return last_value
+    return value_from
+
+
 def _format_dart(text: str, dst: Path) -> str:
     """可用时以仓库同款 dart format 归一化，保证 --output=none 门禁零差异。
 
@@ -361,16 +398,17 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
         # TLS-123：未知 kind 报错，不静默按 tap 处理
         raise ValueError(f'步骤 {idx + 1} 未知 kind: {kind!r}')
 
-    # 参数绑定控件（录制带 param 字段）在回放后断言模型状态确实发生变化：
-    # 只断言 takeException()==null 时，点空/点错控件也能过。断言「操作后 !=
-    # 操作前」而不是等于录制值——回放环境的初始状态可能与录制时不同（例如
-    # 录制前用户已打开某开关，测试模型从默认值起步）。
+    # 参数绑定控件（录制带 param 字段）在回放后断言模型状态：
+    # - 开关/选项等点击类：恢复「等于录制值」断言；开关初态由 render_spec 预置。
+    # - 滑块拖动：先预置录制初态 valueFrom，再按 valueTo 精确拖到终点并断言等值。
+    # - 无录制值或滑块点击（无终点映射）：退回「操作前后发生变化」断言。
     param = step.get('param')
     if param is not None and not isinstance(param, str):
         raise ValueError('param 必须是字符串')
     if param == '':
         param = None
-    param_asserted_in_loop = False
+    param_changed_in_loop = False
+    param_expected = None
 
     if kind == 'drag':
         samples = _int_value(step.get('dragSamples'), 'dragSamples')
@@ -380,9 +418,15 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
             f'      // 录制为一次拖动（{samples} 个采样帧），'
             '回放拖到同一终点。\n'
         )
+        # 滑块预置初态：先写回录制起点值，再按轨道位置拖到录制终点。
+        if param is not None and value_from != 'null':
+            lines.append(
+                f'      setParamValue(model, {dart_str(param)}, {value_from});\n'
+            )
+            lines.append('      await tester.pumpAndSettle();\n')
         # 竖排形式：横排会超过 80 列，dart format 会重排，生成物就与
         # format 结果不一致（门禁要求两者相同）。
-        if param is not None:
+        if param is not None and value_to == 'null':
             lines.append(
                 f'      final before{idx} = readParamValue(model, {dart_str(param)});\n'
             )
@@ -396,10 +440,14 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
         lines.append(f'        valueFrom: {value_from},\n')
         lines.append(f'        valueTo: {value_to},\n')
         lines.append('      );\n')
+        if param is not None and value_to != 'null':
+            param_expected = step.get('valueTo')
     else:
         repeat = _int_value(step.get('repeat'), 'repeat')
         if repeat < 1:
             raise ValueError(f'步骤 {idx + 1} repeat 必须 >= 1')
+        if param is not None:
+            param_expected = _tap_expected(step, widget, repeat)
         if anchor != 'null':
             tap = ('      await tapControl(\n'
                    '        tester,\n'
@@ -430,10 +478,10 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
                     f'          reason: {dart_str(f"步骤 {idx + 1} 操作后模型参数 {param} 未发生变化")},\n'
                 )
                 lines.append('        );\n')
-                param_asserted_in_loop = True
+                param_changed_in_loop = True
             lines.append('      }\n')
         else:
-            if param is not None:
+            if param is not None and param_expected is None:
                 lines.append(
                     f'      final before{idx} = readParamValue(model, {dart_str(param)});\n'
                 )
@@ -449,15 +497,27 @@ def _build_body(step: dict, idx: int, strict: bool) -> str:
         f'        reason: {dart_str(f"步骤 {idx + 1} 不应引发布局溢出")},\n'
     )
     lines.append('      );\n')
-    if param is not None and not param_asserted_in_loop:
-        lines.append('      expectParamChanged(\n')
-        lines.append('        model,\n')
-        lines.append(f'        {dart_str(param)},\n')
-        lines.append(f'        before{idx},\n')
-        lines.append(
-            f'        reason: {dart_str(f"步骤 {idx + 1} 操作后模型参数 {param} 未发生变化")},\n'
-        )
-        lines.append('      );\n')
+    if param is not None:
+        if param_expected is not None:
+            lines.append('      expectParamValue(\n')
+            lines.append('        model,\n')
+            lines.append(f'        {dart_str(param)},\n')
+            lines.append(
+                f'        {dart_literal(param_expected, "param value")},\n'
+            )
+            lines.append(
+                f'        reason: {dart_str(f"步骤 {idx + 1} 操作后模型参数 {param} 未变为录制值")},\n'
+            )
+            lines.append('      );\n')
+        elif not param_changed_in_loop:
+            lines.append('      expectParamChanged(\n')
+            lines.append('        model,\n')
+            lines.append(f'        {dart_str(param)},\n')
+            lines.append(f'        before{idx},\n')
+            lines.append(
+                f'        reason: {dart_str(f"步骤 {idx + 1} 操作后模型参数 {param} 未发生变化")},\n'
+            )
+            lines.append('      );\n')
     lines.append('\n')
     return ''.join(lines)
 

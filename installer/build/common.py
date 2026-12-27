@@ -25,6 +25,9 @@ from typing import Dict, List, Optional, Tuple, Union
 
 LOG_PREFIX = "[build]"
 
+_ui = None
+_ui_cls = None
+
 
 class BuildError(Exception):
     """构建错误基类"""
@@ -42,12 +45,89 @@ class ProcessError(BuildError):
     """进程执行错误"""
 
 
+def reconfigure_streams() -> None:
+    """把标准流钉成 UTF-8 并开启行缓冲（管道下也逐行实时输出）。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace",
+                               line_buffering=True)  # type: ignore[union-attr]
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def log(msg: str) -> None:
-    print(f"{LOG_PREFIX} {msg}")
+    print(f"{LOG_PREFIX} {msg}", flush=True)
+    ui = _ui
+    if ui is not None:
+        try:
+            ui.log(msg)
+        except Exception:
+            pass
 
 
 def warn(msg: str) -> None:
-    print(f"{LOG_PREFIX} 警告: {msg}")
+    log(f"警告: {msg}")
+
+
+# ---------------------------------------------------------------------------
+# 进度小窗：tools/build/progress_ui.py 的 ProgressUI 按路径加载，注册后
+# log() 自动镜像、入口可用 ui_step() 推进度。UI 全程旁观：加载/发送失败
+# 都静默无窗，命令行输出语义不变。
+# ---------------------------------------------------------------------------
+
+
+def open_progress_ui(title: str, total: int | None = None):
+    """创建并注册进度窗，返回句柄（禁用/失败时返回 None，调用方无需防御）。"""
+    global _ui, _ui_cls
+    try:
+        if _ui_cls is None:
+            path = get_project_root() / "tools" / "build" / "progress_ui.py"
+            spec = importlib.util.spec_from_file_location(
+                "auradsp_progress_ui_build", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)  # type: ignore[union-attr]
+            _ui_cls = mod.ProgressUI
+            reconfigure_streams()
+        _ui = _ui_cls(title, total=total)
+        # 子进程（build_windows.ps1 / pack.py）复用同一窗口，不另开窗；
+        # 中继模式下把事件文件路径传下去，PS1 步骤横幅会追加进同一窗口。
+        os.environ.setdefault("AURADSP_UI_NESTED", "1")
+        events_path = getattr(_ui, "events_path", None)
+        if events_path:
+            os.environ["AURADSP_PROGRESS_EVENTS"] = events_path
+        return _ui
+    except Exception:
+        _ui = None
+        return None
+
+
+def set_ui(ui) -> None:
+    global _ui
+    _ui = ui
+
+
+def get_ui():
+    return _ui
+
+
+def ui_step(text: str) -> None:
+    ui = _ui
+    if ui is not None:
+        try:
+            ui.step(text)
+        except Exception:
+            pass
+
+
+def ui_cancelled() -> bool:
+    """进度窗「取消运行」是否已被按下（无窗时恒 False）。"""
+    ui = _ui
+    if ui is None:
+        return False
+    try:
+        return bool(ui.cancelled())
+    except Exception:
+        return False
 
 
 def die(msg: str) -> SystemExit:
@@ -58,6 +138,39 @@ def die(msg: str) -> SystemExit:
 def get_project_root() -> Path:
     """获取项目根目录（installer/build/common.py 向上两级）。"""
     return Path(__file__).resolve().parents[2]
+
+
+def host_platform() -> str:
+    """当前宿主平台：windows / linux / macos / other。"""
+    if os.name == "nt":
+        return "windows"
+    if sys.platform.startswith("linux"):
+        return "linux"
+    if sys.platform == "darwin":
+        return "macos"
+    return "other"
+
+
+def host_supports(platform: str) -> bool:
+    """目标平台是否允许在当前宿主构建（README 宿主限制口径）。"""
+    host = host_platform()
+    if platform == "windows":
+        return host == "windows"
+    if platform == "linux":
+        return host == "linux"
+    if platform == "android":
+        return host in ("windows", "linux")
+    return False
+
+
+def host_requirement(platform: str) -> str:
+    return {"windows": "Windows", "linux": "Linux",
+            "android": "Windows/Linux"}.get(platform, platform)
+
+
+def host_error(platform: str) -> str:
+    return (f"{platform} 目标只能在 {host_requirement(platform)} 宿主构建"
+            f"（当前宿主: {host_platform()}）")
 
 
 def get_toolchain_config() -> Dict:
@@ -228,11 +341,11 @@ def clean_windows_env(env: Dict[str, str]) -> Dict[str, str]:
         if key_lower == "path":
             if "path" in seen:
                 existing_key = seen["path"]
-                existing = cleaned.get(existing_key, "").split(os.pathsep)
-                for item in value.split(os.pathsep):
+                existing = cleaned.get(existing_key, "").split(";")
+                for item in value.split(";"):
                     if item and item not in existing:
                         existing.append(item)
-                cleaned[existing_key] = os.pathsep.join(existing)
+                cleaned[existing_key] = ";".join(existing)
             else:
                 seen["path"] = path_key
                 cleaned[path_key] = value
@@ -293,17 +406,17 @@ def copy_artifacts(src_patterns: List[str], dst_dir: Path,
 
 def log_step(step: str, status: str = "开始"):
     """记录构建步骤"""
-    print(f"[{status}] {step}")
+    print(f"[{status}] {step}", flush=True)
 
 
 def log_success(step: str):
     """记录成功步骤"""
-    print(f"[✓] {step}")
+    print(f"[✓] {step}", flush=True)
 
 
 def log_error(step: str, error: str):
     """记录错误"""
-    print(f"[✗] {step}: {error}", file=sys.stderr)
+    print(f"[✗] {step}: {error}", file=sys.stderr, flush=True)
 
 
 def create_temp_dir(prefix: str = "build_") -> Path:

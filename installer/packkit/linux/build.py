@@ -86,13 +86,17 @@ def _build_projectm(*, env=None, external_sdk=None) -> None:
 
 
 def build_linux() -> None:
+    build_linux_config("Release")
+
+
+def build_linux_config(config: str = "Release") -> None:
     env = build_environment()
     _impl.build_linux(
         root=ROOT,
         app_dir=APP_DIR,
         sync_artifacts=SYNC_ARTIFACTS,
         targets=["all"],
-        config="Release",
+        config=config,
         run=_run,
         build_projectm=_build_projectm,
         die_fn=die,

@@ -29,12 +29,6 @@
  * auradsp_abi() 强校验（见 auradsp_ffi.dart）。 */
 #define AURADSP_ABI 2
 
-/* M14 test-only gate: when non-zero, ControlCallGuard pauses after entering
- * (before taking ctrl_mutex/lp_compile_mutex) so dsp_boundary_test can
- * deterministically verify auradsp_destroy waits for in-flight control calls.
- * Production code leaves both atomics at 0. */
-extern std::atomic<int> g_auradspCtrlTestGate;
-extern std::atomic<int> g_auradspCtrlTestGateEntered;
 
 /* ABI 版本与帧尺寸联动哨兵：改 auradsp_viz_frame 尺寸必须同步升 ABI 号，
  * 否则 Dart 侧 kExpectedAbi 校验会放行错位绑定（定长 Struct 全字段静默错位）。
@@ -456,7 +450,7 @@ struct Params {
     std::atomic<int32_t>  comp_granularity{1};       /* [0, 4] 频带颗粒度 */
     std::atomic<int32_t>  comp_tfresolution{1};      /* [0, 3] 时频模式: 1=标准, 3=Gammatone零延迟 */
     std::atomic<float>    comp_freq[7];              /* 7频段频率(Hz) [20, 20000] */
-    std::atomic<float>    comp_gain[7];              /* 7频段压限数值 [-1.2, 1.2]，负=压缩，正=扩展 */
+    std::atomic<float>    comp_gain[7];              /* RV27-F-04：逐段权重功能取消，仅保留参数兼容；引擎忽略（统一 -1.0） */
     /* 任意响应均衡器（ArbMag / AutoEq GraphicEQ） */
     std::atomic<int32_t>  arbmag_enable{0};
     std::atomic<int32_t>  arbmag_ready{0};
@@ -1230,8 +1224,9 @@ bool mx_has_true_multichannel(const float* in, int frames, int ch);
 void mx_upmix(auradsp_handle h, float* out, const float* stereo, int frames, int ch);
 /* 预测本块 mx_upmix 是否会回填中置：与 mx_upmix 的源活动门控同一判定，
  * 只读、不推进保持窗。矩阵路径在跑立体声链**之前**调用，结果交给限幅器做
- * 上混感知检波（ADR-010：中置 C = 0.7071*(L+R) 会把已限幅的 L/R 再抬最多
- * +3 dB，c9e1ba62 起限幅器在矩阵路径不再是最后一道门）。 */
+ * 上混感知检波（ADR-010：中置按归一后系数 0.4472*(L+R) 回填；全掩码下
+ * L/R 各自压到门限后中置为 0.894× 门限，但部分掩码未选侧真直通时中置
+ * 仍可越限，故保留上混感知检波）。 */
 bool mx_center_will_refill(auradsp_handle h, const float* keep, int frames, int ch);
 void front_state_reset_rt(auradsp_handle h);  /* RV18-ENG-09：process_impl 块首统一消费 */
 /* [upmix_follows]：本链输出随后会被 mx_upmix 上混（矩阵路径传
@@ -1289,8 +1284,8 @@ void tube_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void exciter_process_mc(auradsp_handle h, float* io, int frames, int ch);
 void loudness_process_mc(auradsp_handle h, float* io, int frames, int ch);
 /* [upmix_follows]：io 是即将被 mx_upmix 上混的立体声对（且本块会回填中置）。
- * 检波除 L/R 真峰外还计入中置真峰 0.7071*(L+R)，保证上混后每一声道都不超
- * 门限——ADR-010「限幅器是链尾最后一道门」在矩阵路径同样成立。 */
+ * 检波除 L/R 真峰外还计入中置真峰 0.4472*(L+R)（归一后系数），保证上混后
+ * 每一声道都不超门限——ADR-010「限幅器是链尾最后一道门」在矩阵路径同样成立。 */
 void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                         bool upmix_follows = false);
 void post_gain_process_mc(auradsp_handle h, float* io, int frames, int ch);

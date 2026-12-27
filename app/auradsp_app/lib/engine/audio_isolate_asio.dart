@@ -39,10 +39,12 @@ const int _asioParamsMagic = 0x50444141; // 'AADP'
 // v3（2026-12-24，ENG-14）：参数块新增 6 个定长字符串槽，承载
 // eq.curve / arbmag.string / liveprog.code / liveprogmc.code /
 // convolver.ir.path / ddc.load；payload 仍放 graph.order / comp.bandpack /
-// 数值参数。v2 奇偶 seqlock 协议不变；旧 App/驱动版本全等拒绝，安全降级
-// 为默认参数。
-const int _asioParamsVersion = 3;
-const int _asioParamsBytes = 65536;
+// 数值参数。v4（2026-12-27，RV27-B-05）：字符串槽扩到引擎上限
+// （arbmag/liveprog/liveprogmc 各 256KiB，其余 4KiB），参数块扩到 1MiB，
+// 消除超限静默截断。v2 奇偶 seqlock 协议不变；旧 App/驱动版本全等拒绝，
+// 安全降级为默认参数。
+const int _asioParamsVersion = 4;
+const int _asioParamsBytes = 1048576;
 const int _asioParamsPayloadOffset = 64;
 const int _asioParamsPayloadCap = 8127;
 const int _asioParamsStringsOffset = 8192;
@@ -55,14 +57,14 @@ const List<String> _asioStrSlotIds = [
   'convolver.ir.path',
   'ddc.load',
 ];
-const List<int> _asioStrSlotCaps = [4096, 4096, 16384, 16384, 4096, 4096];
+const List<int> _asioStrSlotCaps = [4096, 262144, 262144, 262144, 4096, 4096];
 const List<int> _asioStrSlotOffsets = [
   8192,
   12288,
-  16384,
-  32768,
-  49152,
-  53248,
+  274432,
+  536576,
+  798720,
+  802816,
 ];
 
 /// 载荷上限（字节）。公开只为宿主侧单测测量长度（APP1-64）。
@@ -391,7 +393,7 @@ class AsioParamPublisher {
     return (slots: slots, lengths: lengths, mask: mask);
   }
 
-  /// 全量落块（v2 奇偶 seqlock 协议，v3 块含字符串槽，与 APO 参数块同协议）：
+  /// 全量落块（v2 奇偶 seqlock 协议，v4 块含扩容字符串槽，与 APO 参数块同协议）：
   /// seq 先置奇数（写入中）→ 写载荷/字节数/bypass/mute → 再置偶数
   /// （稳定）。读者前后各取一次 seq，两次相同且为偶数才采信，写者
   /// 中途改写必被识破。旧"写毕才递增"让读者可在写者未进入写入态时
@@ -430,7 +432,7 @@ class AsioParamPublisher {
     // reserved1[1]（u32[7]，offset 28）：声道档位请求代号。驱动只在
     // init() 捕获，必须与 payload 同处奇偶 seqlock 写入窗口。
     _u32![7] = _requestSeq;
-    // 字符串槽（v3）：槽内容 + 长度 + 有效位图全部在奇数窗口内写完。
+    // 字符串槽（v4）：槽内容 + 长度 + 有效位图全部在奇数窗口内写完。
     for (var s = 0; s < _asioStrSlotCount; s++) {
       final off = _asioStrSlotOffsets[s];
       final data = strPack.slots[s];

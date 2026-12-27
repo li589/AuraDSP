@@ -190,7 +190,9 @@ float CompressorDetectorGainDb(const FFTCompander *cm, unsigned int idx,
 	float thresholdDb = cm->thresholdDb;
 	float ratio = cm->ratio;
 	float kneeDb = cm->kneeDb;
-	float bandWeight = cm->DREmult[idx];
+	/* RV27-F-04：逐段权重功能取消，经典/多段统一按标准压制 -1.0 处理；
+	 * DREmult 仍保留供曲线/平滑参数计算，但不再进入增益律。 */
+	float bandWeight = -1.0f;
 	/* [PATCHED-AuraDSP P-097] P2 真多段：按段 threshold/ratio/knee，mute/disable/非 solo 段直通。 */
 	if (cm->mbEnabled) {
 		const int b = CompressorBandIndex(cm, idx);
@@ -199,8 +201,6 @@ float CompressorDetectorGainDb(const FFTCompander *cm, unsigned int idx,
 		thresholdDb = bp->thresholdDb;
 		ratio = bp->ratio;
 		kneeDb = bp->kneeDb;
-		/* 单段权重为负=压缩；P2 每段不使用频谱权重时取 -1 表示标准压制。 */
-		bandWeight = -1.0f;
 	}
 	const float overDb = detectorDb - thresholdDb;
 	/* [PATCHED-AuraDSP P-092] 软拐点：kneeDb=0 时逐值走旧硬拐点路径；
@@ -2342,6 +2342,9 @@ static void CompressorApplyParamTail(FFTCompander *cm, float fs)
  * （与原 SetGain 同式，fs 由调用方从 jdsp 传入） */
 static void CompressorApplyCurve(FFTCompander *cm, float fs)
 {
+	/* RV27-F-04：逐段权重功能取消，曲线统一按标准压制 -1.0 构建。 */
+	for (int i = 0; i < NUMPTS_DRS; ++i)
+		cm->gains2[i + 1] = -1.0;
 	cm->freq2[0] = 0.0;
 	cm->gains2[0] = cm->gains2[1];
 	cm->freq2[NUMPTS_DRS + 1] = 24000.0;
@@ -2483,7 +2486,9 @@ int CompressorCommit(JamesDSPLib *jdsp, int rateIdx, float tableFs, int granular
 		if (cpy && freq && gains)
 		{
 			memcpy(cm->freq2 + 1, freq, NUMPTS_DRS * sizeof(double));
-			memcpy(cm->gains2 + 1, gains, NUMPTS_DRS * sizeof(double));
+			/* RV27-F-04：忽略外部逐段权重，统一按 -1.0 写入。 */
+			for (int i = 0; i < NUMPTS_DRS; ++i)
+				cm->gains2[i + 1] = -1.0;
 		}
 		if (applyCurve)
 			CompressorApplyCurve(cm, tableFs);

@@ -15,6 +15,7 @@ import '../../../core/state.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui_helpers.dart';
 import '../../../l10n/gen/app_localizations.dart';
+import '../../../ui/widgets.dart';
 import '../eel_editor_support.dart';
 
 /// APP2-67: 枚举值域为 minVal + index*step，索引须扣除 minVal。
@@ -907,6 +908,12 @@ class _LpSliderRow extends StatelessWidget {
     final int? divisions = (totalSteps >= 2 && totalSteps <= 200)
         ? totalSteps
         : null;
+    final tickPositions = auraTickPositions(
+      min: minVal,
+      max: maxVal,
+      divisions: divisions,
+      step: step,
+    );
 
     String valueDisplay;
     if (step >= 1.0 && (minVal % 1.0 == 0) && (maxVal % 1.0 == 0)) {
@@ -943,6 +950,10 @@ class _LpSliderRow extends StatelessWidget {
             data: SliderTheme.of(context).copyWith(
               trackHeight: 3,
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6.5),
+              trackShape: AuraTickSliderTrackShape(
+                tickPositions: tickPositions,
+              ),
+              tickMarkShape: SliderTickMarkShape.noTickMark,
             ),
             child: Slider(
               value: currentVal,

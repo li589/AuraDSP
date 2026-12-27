@@ -127,25 +127,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(model.mirrorInt('eq.channels', 0), 0xFC);
-      expect(find.text('2/4 声道已选'), findsOneWidget);
+      expect(find.text('可用'), findsOneWidget);
 
       // 点选全选：布局内四声道全开，布局外位仍保留（APP2-36）→ 0xFF
       await tester.tap(find.text('全选'));
       await tester.pumpAndSettle();
 
       expect(model.mirrorInt('eq.channels', 0), 0xFF);
-      expect(find.text('4/4 声道已选'), findsOneWidget);
+      expect(find.text('可用'), findsOneWidget);
 
       // 单 chip 切换：FL 关 → 0xFE；再开 → 0xFF（布局外位保留）
       await tester.tap(find.text('FL'));
       await tester.pumpAndSettle();
       expect(model.mirrorInt('eq.channels', 0), 0xFE);
-      expect(find.text('3/4 声道已选'), findsOneWidget);
+      expect(find.text('可用'), findsOneWidget);
 
       await tester.tap(find.text('FL'));
       await tester.pumpAndSettle();
       expect(model.mirrorInt('eq.channels', 0), 0xFF);
-      expect(find.text('4/4 声道已选'), findsOneWidget);
+      expect(find.text('可用'), findsOneWidget);
     });
 
     testWidgets('6 声道模式仅渲染 6 个 chip 与无超低/仅环绕预设', (tester) async {
@@ -186,24 +186,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(model.mirrorInt('comp.channels', 0), 0xF0);
-      expect(find.text('2/6 声道已选'), findsOneWidget);
+      expect(find.text('可用'), findsOneWidget);
 
       // 点选无超低 (布局内 0x37，布局外 0xC0 保留 → 0xF7)
       await tester.tap(find.text('无超低'));
       await tester.pumpAndSettle();
 
       expect(model.mirrorInt('comp.channels', 0), 0xF7);
-      expect(find.text('5/6 声道已选'), findsOneWidget);
+      expect(find.text('可用'), findsOneWidget);
     });
   });
 
   group('WP9 U-6: 立体声与矩阵下混路径诚实性', () {
-    testWidgets('立体声路径 (2ch) 显示直通提示与摘要，禁止虚假计数', (tester) async {
+    testWidgets('立体声路径 (2ch) 显示禁用状态并置灰声道/快捷选项', (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
 
       model.setChannelsCountMode(1);
       model.setChannelsCount(2);
+      model.setParamById('limiter.channels', 0xFF);
 
       await tester.pumpWidget(_wrap(
         ChannelRoutingSelector(model: model, paramKey: 'limiter.channels'),
@@ -211,24 +212,29 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      // 摘要徽标诚实显示直通
-      expect(find.text('直通 (立体声/矩阵路径)'), findsOneWidget);
-      expect(find.textContaining('声道已选'), findsNothing);
+      expect(find.text('禁用（立体声）'), findsOneWidget);
+      expect(find.text('直通 (立体声/矩阵路径)'), findsNothing);
 
-      // 展开后显示直通提示卡
       await tester.tap(find.byType(InkWell).first);
       await tester.pumpAndSettle();
 
-      expect(find.text('当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'), findsOneWidget);
+      expect(find.text('当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'), findsNothing);
+      await tester.tap(find.text('FL'));
+      await tester.pumpAndSettle();
+      expect(model.getParamById('limiter.channels'), 0xFF);
+      await tester.tap(find.text('全选'));
+      await tester.pumpAndSettle();
+      expect(model.getParamById('limiter.channels'), 0xFF);
     });
 
-    testWidgets('矩阵下混路径 (channelsMode=0 且 6ch) 显示直通提示与摘要', (tester) async {
+    testWidgets('矩阵下混路径 (channelsMode=0 且 6ch) 显示禁用状态并置灰选项', (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
 
       model.setInt('channels.mode', 0); // 矩阵模式
       model.setChannelsCountMode(1);
       model.setChannelsCount(6);
+      model.setParamById('gate.channels', 0xFF);
 
       expect(model.isStereoPath, isTrue);
 
@@ -238,17 +244,19 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('直通 (立体声/矩阵路径)'), findsOneWidget);
-      expect(find.textContaining('声道已选'), findsNothing);
+      expect(find.text('禁用（矩阵下混）'), findsOneWidget);
+      expect(find.text('直通 (立体声/矩阵路径)'), findsNothing);
 
-      // 展开后显示直通提示卡
       await tester.tap(find.byType(InkWell).first);
       await tester.pumpAndSettle();
 
-      expect(find.text('当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'), findsOneWidget);
+      expect(find.text('当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'), findsNothing);
+      await tester.tap(find.text('FL'));
+      await tester.pumpAndSettle();
+      expect(model.getParamById('gate.channels'), 0xFF);
     });
 
-    testWidgets('双耳渲染路径 (spatialBinaural + 6ch) 同样诚实显示直通', (tester) async {
+    testWidgets('双耳渲染路径 (spatialBinaural + 6ch) 显示禁用（双耳渲染）', (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
 
@@ -266,8 +274,8 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('直通 (立体声/矩阵路径)'), findsOneWidget);
-      expect(find.textContaining('声道已选'), findsNothing);
+      expect(find.text('禁用（双耳渲染）'), findsOneWidget);
+      expect(find.text('直通 (立体声/矩阵路径)'), findsNothing);
     });
   });
 }

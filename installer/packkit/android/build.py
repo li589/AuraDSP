@@ -23,18 +23,44 @@ from ..common import die, log, warn  # noqa: E402
 from . import artifacts  # noqa: E402
 
 FLUTTER_TARGETS = _impl.FLUTTER_TARGETS
+HalUnavailable = _impl.HalUnavailable
 
 
 def flutter_exe() -> str | None:
     return _impl.find_flutter_exe()
 
 
-def build_apks(env: dict[str, str] | None = None) -> None:
+def hal_prerequisites(env: dict[str, str] | None = None,
+                      root: Path | None = None,
+                      hal_src: Path | None = None
+                      ) -> tuple[list[str], dict[str, str]]:
+    return _impl.hal_prerequisites(env=env, root=root, hal_src=hal_src)
+
+
+def build_apks(env: dict[str, str] | None = None, *,
+               config: str = "Release") -> None:
     _impl.build_apks(
         env=env,
         flutter_exe=flutter_exe(),
+        config=config,
         app_dir=paths.ANDROID_APP_DIR,
         log_fn=log,
+        die_fn=die,
+        runner=subprocess.run,
+    )
+
+
+def build_hal(env: dict[str, str] | None = None, *,
+              config: str = "Release") -> Path:
+    return _impl.build_hal(
+        env=env,
+        config=config,
+        root=paths.ROOT,
+        hal_src=paths.ANDROID_HAL_EFFECT_DIR,
+        hal_build=paths.ANDROID_HAL_EFFECT_DIR / "build",
+        hal_so=paths.ANDROID_HAL_EFFECT_SO,
+        log_fn=log,
+        warn_fn=warn,
         die_fn=die,
         runner=subprocess.run,
     )
@@ -60,6 +86,14 @@ def build_ksu(ksu: str = "auto",
 
 
 def build_all(ksu: str = "auto",
-              env: dict[str, str] | None = None) -> None:
-    build_apks(env=env)
+              env: dict[str, str] | None = None, *,
+              config: str = "Release") -> None:
+    build_apks(env=env, config=config)
+    if ksu != "skip":
+        try:
+            build_hal(env=env, config=config)
+        except HalUnavailable as exc:
+            if ksu == "require":
+                raise
+            warn(f"{exc}；跳过 HAL 构建（--ksu auto）")
     build_ksu(ksu, env=env)

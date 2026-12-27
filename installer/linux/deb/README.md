@@ -29,7 +29,7 @@
 
 ## 3. 构建（已实现）
 
-实现：`build_deb.sh`（由 `../pack.sh` 调用，版本经
+实现：`installer/packkit/linux/deb.py`（经 `pack.sh` → `pack.py` → `packkit.linux.cli` 调用；旧 `build_deb.sh` 已于 2026-12-27 删除；版本经
 `installer/shared/version_resolver.py` 从 `pubspec.yaml` 注入）：
 1. 校验 bundle 完整性（主程序 + 引擎 .so 在位）。
 2. 临时 staging 按 FHS 填充：bundle 原样进 `/usr/lib/auradsp/`

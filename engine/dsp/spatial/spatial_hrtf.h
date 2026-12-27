@@ -1,7 +1,8 @@
 // spatial_hrtf.h — 用户导入 HRIR 的音频线程侧接口（2026-12-17 Phase 2）
 //
-// 控制线程通过 auradsp_hrtf_load 写 staging；音频线程在块边界做一次
-// 重采样/拷贝并换入 active。DSP 侧只读 active，按方向最近邻选取 IR。
+// 控制线程通过 auradsp_hrtf_load 重采样到引擎采样率后写 staging
+// （RV27-B-09）；音频线程在块边界只做整行拷贝换入 active。
+// DSP 侧只读 active，按方向最近邻选取 IR。
 #pragma once
 
 #include "engine_internal.h"

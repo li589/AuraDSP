@@ -38,10 +38,12 @@ class EelSyntaxTextEditingController extends TextEditingController {
   Set<int> _errorLines = const {};
   Set<int> get errorLines => _errorLines;
   set errorLines(Set<int> value) {
-    if (_errorLines != value) {
-      _errorLines = value;
-      notifyListeners();
+    if (value.length == _errorLines.length &&
+        value.containsAll(_errorLines)) {
+      return;
     }
+    _errorLines = Set.unmodifiable(value);
+    notifyListeners();
   }
 
   /// 查找工具条回写的命中区间（升序、互不重叠的 [start, end) 偏移）。
@@ -76,14 +78,48 @@ class EelSyntaxTextEditingController extends TextEditingController {
     notifyListeners();
   }
 
+  int _searchCursor = 0;
+
   /// 0 = 非命中，1 = 命中，2 = 当前命中。
+  /// 调用方按偏移递增遍历，游标只前进，避免每个字符都从头扫命中表。
   int _matchKindAt(int offset) {
-    for (var i = 0; i < _searchMatches.length; i++) {
-      final m = _searchMatches[i];
-      if (offset < m.$1) break;
-      if (offset < m.$2) return i == _searchActive ? 2 : 1;
+    while (_searchCursor < _searchMatches.length &&
+        offset >= _searchMatches[_searchCursor].$2) {
+      _searchCursor++;
+    }
+    if (_searchCursor < _searchMatches.length) {
+      final m = _searchMatches[_searchCursor];
+      if (offset >= m.$1 && offset < m.$2) {
+        return _searchCursor == _searchActive ? 2 : 1;
+      }
     }
     return 0;
+  }
+
+  TextSpan? _cachedSpan;
+  String? _cachedText;
+  Set<int>? _cachedErrorLines;
+  List<(int, int)>? _cachedSearchMatches;
+  int? _cachedSearchActive;
+  bool? _cachedDark;
+  TextStyle? _cachedStyle;
+  bool? _cachedWithComposing;
+
+  void _cacheSpan(
+    TextSpan span,
+    String textVal,
+    bool isDark,
+    TextStyle? style,
+    bool withComposing,
+  ) {
+    _cachedSpan = span;
+    _cachedText = textVal;
+    _cachedErrorLines = _errorLines;
+    _cachedSearchMatches = _searchMatches;
+    _cachedSearchActive = _searchActive;
+    _cachedDark = isDark;
+    _cachedStyle = style;
+    _cachedWithComposing = withComposing;
   }
 
   static final RegExp _syntaxRegex = RegExp(
@@ -104,18 +140,28 @@ class EelSyntaxTextEditingController extends TextEditingController {
     required bool withComposing,
   }) {
     final textVal = text;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (_cachedSpan != null &&
+        _cachedText == textVal &&
+        identical(_cachedErrorLines, _errorLines) &&
+        identical(_cachedSearchMatches, _searchMatches) &&
+        _cachedSearchActive == _searchActive &&
+        _cachedDark == isDark &&
+        _cachedStyle == style &&
+        _cachedWithComposing == withComposing) {
+      return _cachedSpan!;
+    }
     if (textVal.isEmpty) {
-      return TextSpan(style: style, text: '');
+      final empty = TextSpan(style: style, text: '');
+      _cacheSpan(empty, textVal, isDark, style, withComposing);
+      return empty;
     }
 
-    final spans = <TextSpan>[];
-    var lastIndex = 0;
-    var currentLine = 1;
+    _searchCursor = 0;
 
     // 语法色彩方案（UX-LIB-38：随主题明暗两套，浅色下保证对比度）
     // 用 Theme.brightness（与 palette.isDark 同源）而非 paletteOf：
     // 无 Aura 扩展的嵌入场景不抛错。
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final commentStyle = TextStyle(
       color: isDark ? const Color(0xFF8B949E) : const Color(0xFF57606A),
       fontStyle: FontStyle.italic,
@@ -159,17 +205,62 @@ class EelSyntaxTextEditingController extends TextEditingController {
       fontWeight: FontWeight.bold,
     );
 
+    TextStyle? styleFor(RegExpMatch match) {
+      if (match.namedGroup('comment') != null) return commentStyle;
+      if (match.namedGroup('string') != null) return stringStyle;
+      if (match.namedGroup('directive') != null) return directiveStyle;
+      if (match.namedGroup('keyword') != null) return keywordStyle;
+      if (match.namedGroup('variable') != null) return variableStyle;
+      if (match.namedGroup('func') != null) return funcStyle;
+      if (match.namedGroup('number') != null) return numberStyle;
+      return null;
+    }
+
+    // 无错误行/无查找命中时走快路径：直接按词法匹配切段，不逐字符扫描。
+    if (_searchMatches.isEmpty && _errorLines.isEmpty) {
+      final spans = <TextSpan>[];
+      var lastIndex = 0;
+      for (final match in _syntaxRegex.allMatches(textVal)) {
+        if (match.start > lastIndex) {
+          spans.add(TextSpan(
+            text: textVal.substring(lastIndex, match.start),
+            style: style,
+          ));
+        }
+        final tokenStyle = styleFor(match);
+        spans.add(TextSpan(
+          text: match.group(0)!,
+          style: style?.merge(tokenStyle) ?? tokenStyle,
+        ));
+        lastIndex = match.end;
+      }
+      if (lastIndex < textVal.length) {
+        spans.add(TextSpan(
+          text: textVal.substring(lastIndex),
+          style: style,
+        ));
+      }
+      final result = TextSpan(children: spans);
+      _cacheSpan(result, textVal, isDark, style, withComposing);
+      return result;
+    }
+
+    final spans = <TextSpan>[];
+    var lastIndex = 0;
+    var currentLine = 1;
+    final hasErrors = _errorLines.isNotEmpty;
+
     void addPiece(String piece, int startOffset, TextStyle? tokenStyle) {
       if (piece.isEmpty) return;
       var local = 0;
       while (local < piece.length) {
         final absolute = startOffset + local;
         final kind = _matchKindAt(absolute);
-        final isErr = _errorLines.contains(currentLine);
+        final isErr = hasErrors && _errorLines.contains(currentLine);
         // 命中边界或换行处切段：换行段不跨行，行号/错误样式始终准确。
         var end = local + 1;
         while (end < piece.length) {
-          if (piece[end - 1] == '\n') break;
+          if (hasErrors && piece[end - 1] == '\n') break;
           if (_matchKindAt(startOffset + end) != kind) break;
           end++;
         }
@@ -186,8 +277,10 @@ class EelSyntaxTextEditingController extends TextEditingController {
               (finalStyle ?? const TextStyle()).merge(searchActiveStyle);
         }
         spans.add(TextSpan(text: part, style: finalStyle));
-        for (var k = 0; k < part.length; k++) {
-          if (part.codeUnitAt(k) == 0x0A) currentLine++;
+        if (hasErrors) {
+          for (var k = 0; k < part.length; k++) {
+            if (part.codeUnitAt(k) == 0x0A) currentLine++;
+          }
         }
         local = end;
       }
@@ -201,25 +294,7 @@ class EelSyntaxTextEditingController extends TextEditingController {
           null,
         );
       }
-
-      TextStyle? matchedStyle;
-      if (match.namedGroup('comment') != null) {
-        matchedStyle = commentStyle;
-      } else if (match.namedGroup('string') != null) {
-        matchedStyle = stringStyle;
-      } else if (match.namedGroup('directive') != null) {
-        matchedStyle = directiveStyle;
-      } else if (match.namedGroup('keyword') != null) {
-        matchedStyle = keywordStyle;
-      } else if (match.namedGroup('variable') != null) {
-        matchedStyle = variableStyle;
-      } else if (match.namedGroup('func') != null) {
-        matchedStyle = funcStyle;
-      } else if (match.namedGroup('number') != null) {
-        matchedStyle = numberStyle;
-      }
-
-      addPiece(match.group(0)!, match.start, matchedStyle);
+      addPiece(match.group(0)!, match.start, styleFor(match));
       lastIndex = match.end;
     }
 
@@ -227,7 +302,9 @@ class EelSyntaxTextEditingController extends TextEditingController {
       addPiece(textVal.substring(lastIndex), lastIndex, null);
     }
 
-    return TextSpan(children: spans);
+    final result = TextSpan(children: spans);
+    _cacheSpan(result, textVal, isDark, style, withComposing);
+    return result;
   }
 }
 

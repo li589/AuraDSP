@@ -12,13 +12,15 @@ jarsigner 返回非零）仍然失败。
 from __future__ import annotations
 
 import argparse
+import os
 import platform as platform_mod
 import sys
 import unicodedata
 from pathlib import Path
 
 from .. import paths
-from ..common import die, log, reconfigure_streams, warn
+from ..common import (argparse_config, die, log, open_progress_ui,
+                      reconfigure_streams, ui_cancelled, ui_step, warn)
 from ..naming import AndroidArtifactNames
 from ..release_api import Gate
 from . import artifacts, build as build_mod, signing
@@ -29,7 +31,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         prog="pack.py (android)",
         description="AuraDSP Android 打包入口（APK/AAB/KSU；签名见 README）")
     ap.add_argument("--build", action="store_true",
-                    help="先构建 Flutter APK/AAB 与 KSU 模块，再归集")
+                    help="先构建 Flutter APK/AAB、HAL 与 KSU 模块，再归集")
+    ap.add_argument("--config", default="Release", type=argparse_config,
+                    choices=("Release", "Debug"),
+                    help="构建配置（Release/Debug，默认 Release；--build 与产物源选择均按此配置）")
     ap.add_argument("--out", type=Path, default=paths.ANDROID_DIST_DIR,
                     help="产物输出目录（默认 dist/android）")
     ap.add_argument("--ksu", choices=("auto", "require", "skip"), default="auto",
@@ -42,6 +47,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="覆盖版本号（vXX.XX.X）")
     ap.add_argument("--what-if", action="store_true",
                     help="只推演路径与门禁，不构建/不复制/不写清单")
+    ap.add_argument("--no-progress-ui", action="store_true",
+                    help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     return ap.parse_args(argv)
 
 
@@ -95,6 +102,34 @@ def _preflight(args: argparse.Namespace, ver: dict[str, str],
 
     if args.ksu == "skip":
         gates.append(Gate("KSU 模块", "OK", "跳过（--ksu skip）"))
+    elif args.build:
+        missing, _details = build_mod.hal_prerequisites(
+            env=signing.child_signing_env(), root=paths.ROOT,
+            hal_src=paths.ANDROID_HAL_EFFECT_DIR)
+        hal_exists = paths.ANDROID_HAL_EFFECT_SO.is_file()
+        if missing:
+            prefix = ("HAL 构建前置缺失: " if hal_exists
+                      else "缺 HAL 效果库且 HAL 构建前置缺失: ")
+            detail = prefix + ", ".join(missing)
+            if args.ksu == "require":
+                gates.append(Gate("KSU 模块", "FAIL", detail))
+            elif hal_exists:
+                gates.append(Gate("KSU 模块", "WARN",
+                                  detail + "（auto 将跳过 HAL 重建，沿用现有 .so；"
+                                  "KSU 打包仍做全输入新鲜度检查，陈旧即失败）"))
+            else:
+                gates.append(Gate("KSU 模块", "WARN",
+                                  detail + "（auto 将跳过 HAL/KSU）"))
+        elif hal_exists:
+            gates.append(Gate("KSU 模块", "OK",
+                              f"HAL 效果库在位（{paths.ANDROID_HAL_EFFECT_SO.name}）；"
+                              "构建阶段将重建"))
+        elif args.ksu == "require":
+            gates.append(Gate("KSU 模块", "OK",
+                              "HAL 效果库将在构建阶段生成（--build，前置齐备）"))
+        else:
+            gates.append(Gate("KSU 模块", "WARN",
+                              "缺 HAL 效果库；构建阶段将生成（--build）"))
     elif paths.ANDROID_HAL_EFFECT_SO.is_file():
         gates.append(Gate("KSU 模块", "OK",
                           f"HAL 效果库在位（{paths.ANDROID_HAL_EFFECT_SO.name}）"))
@@ -147,6 +182,26 @@ def _signature_report(produced: dict[str, Path],
 
 
 def main(argv: list[str]) -> int:
+    if "--no-progress-ui" in argv:
+        os.environ["AURADSP_NO_UI"] = "1"
+    if any(a in argv for a in ("-h", "--help", "--what-if")):
+        return _main_impl(argv)
+    ui = open_progress_ui("AuraDSP 打包（Android）")
+    try:
+        rc = _main_impl(argv)
+    except SystemExit as exc:
+        if ui is not None:
+            if exc.code in (0, None):
+                ui.done(ok=True, text="")
+            else:
+                ui.done(ok=False, text=str(exc)[:120])
+        raise
+    if ui is not None:
+        ui.done(ok=rc == 0, text="打包完成" if rc == 0 else f"退出码 {rc}")
+    return rc
+
+
+def _main_impl(argv: list[str]) -> int:
     reconfigure_streams()
     args = parse_args(argv)
     ver, prop, names = artifacts.resolve_all(args.version_override)
@@ -156,6 +211,7 @@ def main(argv: list[str]) -> int:
         universal=not args.no_universal,
         aab=not args.no_aab,
         ksu=args.ksu,
+        config=args.config,
     )
 
     gates = _preflight(args, ver, prop, sources)
@@ -178,15 +234,22 @@ def main(argv: list[str]) -> int:
 
     child_env = signing.child_signing_env()
     if args.build:
-        build_mod.build_all(ksu=args.ksu, env=child_env)
+        if ui_cancelled():
+            raise die("用户从进度窗取消打包")
+        ui_step("构建")
+        build_mod.build_all(ksu=args.ksu, env=child_env, config=args.config)
         sources = artifacts.artifact_sources(
             names, prop,
             split=not args.no_split,
             universal=not args.no_universal,
             aab=not args.no_aab,
             ksu=args.ksu,
+            config=args.config,
         )
 
+    if ui_cancelled():
+        raise die("用户从进度窗取消打包")
+    ui_step("归集与校验")
     missing = [f"{mode}: {src}" for mode, src in sources.items()
                if not src.is_file()]
     if missing:

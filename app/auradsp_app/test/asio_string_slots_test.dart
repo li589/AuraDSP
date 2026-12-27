@@ -1,11 +1,13 @@
-// asio_string_slots_test.dart — ENG-14（2026-12-24）：虚拟 ASIO 参数块
-// v3 字符串槽的 Dart 侧契约与打包行为。
+// asio_string_slots_test.dart — ENG-14（2026-12-24）/ RV27-B-05（2026-12-27）：
+// 虚拟 ASIO 参数块 v4 字符串槽的 Dart 侧契约与打包行为。
 //
 // 背景：v2 载荷是 "id=value;..." 分隔格式，承载不了脚本代码/曲线/文件
 // 路径等任意文本，导致 eq.curve / arbmag.string / liveprog.code /
 // liveprogmc.code / convolver.ir.path / ddc.load 在虚拟 ASIO 下恒跑
-// 默认。v3 在块尾加 6 个定长字符串槽（AsioDriverShared.h 单一真相），
-// 本文件钉住 Dart 侧槽清单/容量/偏移与 UTF-8 边界截断。
+// 默认。v3 在块尾加 6 个定长字符串槽（AsioDriverShared.h 单一真相）；
+// v4 把槽扩到引擎上限（arbmag/liveprog/liveprogmc 各 256KiB，其余 4KiB）
+// 并把参数块扩到 1MiB，消除超限静默截断。本文件钉住 Dart 侧槽清单/
+// 容量/偏移与 UTF-8 边界截断。
 import 'dart:convert';
 
 import 'package:auradsp_app/engine/audio_isolate.dart';
@@ -13,7 +15,7 @@ import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('v3 字符串槽清单与共享块契约一致', () {
+  test('v4 字符串槽清单与共享块契约一致', () {
     expect(asioStrSlotIds, [
       'eq.curve',
       ParamId.arbmagString,
@@ -22,15 +24,16 @@ void main() {
       ParamId.convIrPath,
       ParamId.ddcLoad,
     ]);
-    expect(asioStrSlotCaps, [4096, 4096, 16384, 16384, 4096, 4096]);
-    expect(asioStrSlotOffsets, [8192, 12288, 16384, 32768, 49152, 53248]);
+    expect(asioStrSlotCaps, [4096, 262144, 262144, 262144, 4096, 4096]);
+    expect(asioStrSlotOffsets,
+        [8192, 12288, 274432, 536576, 798720, 802816]);
     expect(asioParamsStringsOffset, 8192);
     expect(asioParamsPayloadCap, 8127);
     // 载荷区 64..8191（cap 8127 + NUL），字符串槽从 8192 起。
     expect(64 + asioParamsPayloadCap + 1, asioParamsStringsOffset);
   });
 
-  test('槽容量/偏移单调且不越出 64 KiB 参数块', () {
+  test('槽容量/偏移单调且不越出 1 MiB 参数块', () {
     expect(asioStrSlotCaps.length, asioStrSlotOffsets.length);
     for (var i = 0; i < asioStrSlotCaps.length; i++) {
       expect(asioStrSlotCaps[i], greaterThanOrEqualTo(2));
@@ -42,7 +45,7 @@ void main() {
     }
     final last = asioStrSlotOffsets.length - 1;
     expect(asioStrSlotOffsets[last] + asioStrSlotCaps[last],
-        lessThanOrEqualTo(65536));
+        lessThanOrEqualTo(1048576));
   });
 
   test('packAsioStringSlot：ASCII 原样 + NUL，length 不含 NUL', () {
@@ -73,6 +76,14 @@ void main() {
     final packed = packAsioStringSlot(text, 4096);
     expect(packed.length, 4095);
     expect(packed.bytes.length, 4096);
+    expect(packed.bytes.last, 0);
+  });
+
+  test('packAsioStringSlot：256KiB 槽恰好 cap-1 字节不截断', () {
+    final text = 'x' * 262143;
+    final packed = packAsioStringSlot(text, 262144);
+    expect(packed.length, 262143);
+    expect(packed.bytes.length, 262144);
     expect(packed.bytes.last, 0);
   });
 

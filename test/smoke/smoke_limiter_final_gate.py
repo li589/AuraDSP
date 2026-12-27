@@ -25,10 +25,11 @@
     C. 限幅器 OFF 时输出峰值 == 输入峰值 × 10^(post.gain/20)（误差 < 0.1 dB）
     D. 限幅器 ON 时 gr.limiter > 0（限幅器确实动手了，不是直通）
 
-[7] 补遗（2026-12-19，c9e1ba62 回归）：矩阵路径的中置由上混按 C=0.7071×(L+R)
-    回填，链尾限幅器须按「本块是否回填中置」做上混感知检波——回填时中置 ≤ 门限
-    （P1：源中置有源 / 保持窗内 / upmix_fill=1 / 重新出现的瞬态）；不回填时
-    L/R 与立体声路径同一检波结果、不得多压（P2）。
+[7] 补遗（2026-12-19，c9e1ba62 回归；RV27 ENG-08 归一后系数 0.4472）：
+    矩阵路径的中置由上混按 C=0.4472×(L+R) 回填，链尾限幅器须按「本块是否
+    回填中置」做上混感知检波——回填时中置 ≤ 门限（P1：源中置有源 / 保持窗内 /
+    upmix_fill=1 / 重新出现的瞬态）；不回填时 L/R 与立体声路径同一检波结果、
+    不得多压（P2）。
 
 门禁不变量本身此前**只写在代码注释里，无任何测试执行**——与本仓反复出现的
 「契约写在标志/注释里但无人执行」同型（见 10-28 预设系统复检 P1）。
@@ -55,6 +56,7 @@ POST_DB = 12.0        # 总输出增益上推
 THRESH_DB = -6.0      # 限幅门限（dBFS）
 CEILING = 10.0 ** (THRESH_DB / 20.0)          # 0.501187
 BOOSTED = IN_AMP * 10.0 ** (POST_DB / 20.0)  # 0.796215
+MX_NORM = 0.63245553                         # 上混固定能量归一 1/sqrt(2.5)
 
 FAIL = []
 
@@ -260,8 +262,9 @@ check("输入超门限时输出被压到门限 (%.4f ≤ %.4f)" % (peak_on, CEIL
 # 回归背景：c9e1ba62 把中置回填定成 C = 0.7071×(L+R)，而矩阵路径只对下混
 # 立体声 L/R 做真峰限幅——L/R 各自刚好压到门限时，上混出来的中置仍到门限的
 # 1.414 倍（上方 [2] 因此常红，实测 0.698 > 0.501：限幅器不再是链尾最后一道门）。
-# 修复：链尾限幅器按「本块上混是否回填中置」把中置真峰一并算进检波
-# （engine_chain.cpp limiter_process_mc 的 center_follows）。
+# RV27 ENG-08 起上混全部输出乘固定能量归一 n=1/sqrt(2.5)，中置系数变为
+# 0.4472×(L+R)：全掩码下 L/R 压到门限后中置为 0.894× 门限；部分掩码未选侧
+# 真直通时中置仍可越限，故保留上混感知检波（center_follows）。
 #
 # 两条方向相反的性质都要钉住：
 #   P1 中置会回填（源中置有源 / 保持窗内 / upmix_fill=1 / 重新出现的瞬态）
@@ -318,7 +321,7 @@ def run_limited(block_amps, ch, link=1, fill=None, mask=None, lookahead=None):
 
 def run_limited_center_peaks(block_amps, ch, link=1, fill=1, mask=0xFF,
                              lookahead=1):
-    """逐块返回上混中置 |0.7071*(FL+FR)| 的样点峰值（用于瞬态硬钳验证）。"""
+    """逐块返回上混中置 |0.4472*(FL+FR)| 的样点峰值（用于瞬态硬钳验证）。"""
     e = Engine()
     if ch > 2:
         assert e.set_i("channels.count", ch) == 0
@@ -334,31 +337,35 @@ def run_limited_center_peaks(block_amps, ch, link=1, fill=1, mask=0xFF,
     for amps in block_amps:
         out = e.process(interleave(amps), BLOCK, ch)
         cpeak = max(abs((out[i * ch + CH_FL] + out[i * ch + CH_FR]) *
-                        math.sqrt(0.5)) for i in range(BLOCK))
+                        math.sqrt(0.5) * 0.63245553) for i in range(BLOCK))
         res.append(cpeak)
     e.close()
     return res
 
 
 def same_path(label, mx, st):
-    """矩阵路径的 FL/FR 与立体声路径基准逐路比对（同一路信号、同一套检波，
-    差值应只在浮点尾数；判据 < 0.05 dB）。"""
-    err_l = abs(db(mx[CH_FL]) - db(st[0]))
-    err_r = abs(db(mx[CH_FR]) - db(st[1]))
-    check("%s：FL/FR 与立体声路径同一检波结果 (ΔL=%.3f dB, ΔR=%.3f dB < 0.05)" %
+    """矩阵路径的 FL/FR 除以固定能量归一后与立体声路径基准逐路比对
+    （同一路信号、同一套检波，差值应只在浮点尾数；判据 < 0.05 dB）。"""
+    mx_l = mx[CH_FL] / MX_NORM
+    mx_r = mx[CH_FR] / MX_NORM
+    err_l = abs(db(mx_l) - db(st[0]))
+    err_r = abs(db(mx_r) - db(st[1]))
+    check("%s：FL/FR 归一还原后与立体声路径同一检波结果 (ΔL=%.3f dB, ΔR=%.3f dB < 0.05)" %
           (label, err_l, err_r),
           err_l < 0.05 and err_r < 0.05,
-          "matrix FL/FR=%.6f/%.6f, stereo=%.6f/%.6f" %
-          (mx[CH_FL], mx[CH_FR], st[0], st[1]))
+          "matrix FL/FR=%.6f/%.6f (÷n=%.6f/%.6f), stereo=%.6f/%.6f" %
+          (mx[CH_FL], mx[CH_FR], mx_l, mx_r, st[0], st[1]))
 
 
-def center_bounded(label, mx):
-    """回填的中置必须被门限兜住，且确实被压到门限附近（不是没回填）。"""
+def center_bounded(label, mx, min_ratio=0.85):
+    """回填的中置必须被门限兜住，且确实被压到门限附近（不是没回填）。
+    联动模式下较安静一侧被同增益过压，归一后中置会低于门限×0.85，
+    由调用方按输入比例传入更低的 min_ratio。"""
     c = mx[CH_C]
     check("%s：回填的中置 ≤ 门限 (%.6f ≤ %.6f)" % (label, c, CEILING),
           c <= CEILING * 1.02, "C=%.6f" % c)
-    check("%s：中置确实被压到门限附近 (≥ 门限×0.85)" % label,
-          c >= CEILING * 0.85, "C=%.6f" % c)
+    check("%s：中置确实被压到门限附近 (≥ 门限×%.2f)" % (label, min_ratio),
+          c >= CEILING * min_ratio, "C=%.6f" % c)
 
 
 print("\n=== [7] ADR-010 补遗：矩阵路径上混感知检波（中置回填 vs 不回填） ===")
@@ -371,9 +378,12 @@ print("    立体声基准 FL/FR=%.6f/%.6f；矩阵·中置无源 FL/FR=%.6f/%.6
 check("[P2] 矩阵·中置无源：源活动门控下中置不回填 (C == 0)",
       mx_off[CH_C] == 0.0, "C=%.6f" % mx_off[CH_C])
 same_path("[P2] 矩阵·中置无源", mx_off, stereo_ref)
-check("[P2] 矩阵·中置无源：FL/FR 仍被压到门限附近 (≥ 门限×0.85)",
-      mx_off[CH_FL] >= CEILING * 0.85 and mx_off[CH_FR] >= CEILING * 0.85,
-      "FL/FR=%.6f/%.6f" % (mx_off[CH_FL], mx_off[CH_FR]))
+check("[P2] 矩阵·中置无源：FL/FR 归一还原后仍被压到门限附近 (≥ 门限×0.85)",
+      mx_off[CH_FL] / MX_NORM >= CEILING * 0.85 and
+      mx_off[CH_FR] / MX_NORM >= CEILING * 0.85,
+      "FL/FR=%.6f/%.6f (÷n=%.6f/%.6f)" %
+      (mx_off[CH_FL], mx_off[CH_FR],
+       mx_off[CH_FL] / MX_NORM, mx_off[CH_FR] / MX_NORM))
 
 for link in (1, 0):
     tag = LINK_NAME[link]
@@ -396,7 +406,8 @@ for link in (1, 0):
     center_bounded("[P1] 矩阵·upmix_fill=1·%s" % LINK_NAME[link],
                    run_limited([CENTER_OFF] * SETTLE, 6, link=link, fill=1)[-1])
     center_bounded("[P1] 矩阵·upmix_fill=1·L≠R·%s" % LINK_NAME[link],
-                   run_limited([ASYM_OFF] * SETTLE, 6, link=link, fill=1)[-1])
+                   run_limited([ASYM_OFF] * SETTLE, 6, link=link, fill=1)[-1],
+                   min_ratio=0.6 if link == 1 else 0.85)
 
 mx_fill = run_limited([CENTER_OFF] * SETTLE, 6, fill=1)[-1]
 check("[P1] 矩阵·upmix_fill=1·中置无源：前提——无条件回填生效 (C > 0)",
@@ -428,18 +439,14 @@ check("[P1] 离散粘滞·中置重新出现：瞬态各块中置 ≤ 门限",
 
 
 # ===========================================================================
-# [8] RV22 A-07 补遗（2026-12-24）：部分掩码与前瞻平滑下的中置保护
+# [8] RV22 A-07 / RV27 B-03：部分掩码与前瞻平滑下的中置保护
 #
-# 原残余：
-#   · 单侧掩码时未选侧按 g=1 计入上界，独立模式只压已选侧，未选侧单独
-#     超限时中置仍可越过门限；
-#   · 前瞻模式增益平滑滞后于目标，L/R 各自硬钳到门限后中置仍可到
-#     1.414×门限。
-# 修复：中置补偿增益对两路前置同时生效（含未选侧）；第二遍后对
-# 0.7071*(L+R) 做联合硬钳（两路同乘缩放，保持声像）。未选侧的单声道
-# 门限硬钳仍按 R-02 跳过（mask 外声道真直通）。
+# RV27-B-03 owner 裁定（2026-12-27）：中置补偿与联合硬钳只压已选侧
+# （mask 内），未选侧按 R-02 保持真直通、绝不缩放。因此单侧掩码且未选侧
+# 单独超限时，中置仍可能越限——这是 R-02 真直通的已知边界，不再用缩放
+# 未选侧来掩盖。前瞻平滑滞后时，已选侧仍由联合硬钳兜住。
 # ===========================================================================
-print("\n=== [8] RV22 A-07：部分掩码与前瞻平滑下的中置保护 ===")
+print("\n=== [8] RV22 A-07 / RV27 B-03：部分掩码与前瞻平滑下的中置保护 ===")
 
 for lookahead in (0, 1):
     for link in (1, 0):
@@ -448,12 +455,20 @@ for lookahead in (0, 1):
                 mask, LINK_NAME[link], "前瞻" if lookahead else "零延迟")
             mx = run_limited([CENTER_OFF] * SETTLE, 6, link=link, fill=1,
                              mask=mask, lookahead=lookahead)[-1]
-            center_bounded("[A-07] 部分掩码·%s" % tag, mx)
+            sel = CH_FL if mask == 1 else CH_FR
+            unsel = CH_FR if mask == 1 else CH_FL
+            check("[B-03] 部分掩码·%s：已选侧 ≤ 门限 (%.6f ≤ %.6f)" %
+                  (tag, mx[sel], CEILING),
+                  mx[sel] <= CEILING * 1.02,
+                  "sel=%.6f" % mx[sel])
+            check("[B-03/R-02] 部分掩码·%s：未选侧真直通 (> 门限×1.25)" % tag,
+                  mx[unsel] > CEILING * 1.25,
+                  "unsel=%.6f, ceiling=%.6f" % (mx[unsel], CEILING))
 
 # 前瞻阶跃瞬态：先低电平（仅 L/R 有源，保持矩阵路径不触发真多声道粘滞）
 # 让 post.gain 平滑器收敛，再突然大幅超载——限幅器入口是真阶跃，平滑
-# 起音滞后时联合硬钳必须兜住中置（无联合硬钳时 L/R 各自硬钳到门限，
-# 中置仍会到 1.414×门限）
+# 起音滞后时联合硬钳必须兜住已选侧（无联合硬钳时已选侧各自硬钳到门限，
+# 归一后中置为 0.894×门限；部分掩码未选侧按 R-02 真直通，不参与中置保护）。
 STEP_AMP = 5.0
 STEP_SEQ = [[0.01, 0.01, 0.0, 0.0, 0.0, 0.0]] * 4 + \
            [[STEP_AMP, STEP_AMP, 0.0, 0.0, 0.0, 0.0]] * 4
@@ -466,12 +481,17 @@ for link in (1, 0):
           "peaks=%s" % ["%.4f" % p for p in peaks])
 
 for mask in (1, 2):
-    peaks = run_limited_center_peaks(STEP_SEQ, 6, link=0, fill=1,
-                                     mask=mask, lookahead=1)
-    check("[A-07] 前瞻阶跃瞬态·mask=%d：逐块中置峰值 ≤ 门限 (max=%.6f)" %
-          (mask, max(peaks)),
-          max(peaks) <= CEILING * 1.02,
-          "peaks=%s" % ["%.4f" % p for p in peaks])
+    seq = run_limited(STEP_SEQ, 6, link=0, fill=1, mask=mask, lookahead=1)
+    mx = seq[-1]
+    sel = CH_FL if mask == 1 else CH_FR
+    unsel = CH_FR if mask == 1 else CH_FL
+    check("[B-03] 前瞻阶跃瞬态·mask=%d：已选侧 ≤ 门限 (%.6f ≤ %.6f)" %
+          (mask, mx[sel], CEILING),
+          mx[sel] <= CEILING * 1.02,
+          "sel=%.6f" % mx[sel])
+    check("[B-03/R-02] 前瞻阶跃瞬态·mask=%d：未选侧真直通 (> 门限×1.25)" % mask,
+          mx[unsel] > CEILING * 1.25,
+          "unsel=%.6f, ceiling=%.6f" % (mx[unsel], CEILING))
 
 # R-02 回归：中置不回填时，mask 外声道仍真直通（不得被单声道门限硬钳）
 for lookahead in (0, 1):

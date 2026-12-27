@@ -8,7 +8,7 @@ import '../auradsp_ffi.dart';
 /// 2026-12-21（A 路线）：从引擎读取分组件延迟表（固定 id 顺序见 auradsp_ffi）。
 /// 只在 ready/state 变化或手动刷新时调用，不在逐样本路径。
 Map<String, double> readEngineComponentLatencies(
-    AuraDspLib lib, Pointer<Void> handle) {
+    AuraDspLib lib, Pointer<Void> handle,) {
   final out = calloc<Double>();
   final result = <String, double>{};
   try {
@@ -308,7 +308,7 @@ Map<String, dynamic> readEngineParams(
     final eqBandsCountRb = AuraDspLib.getIntNullable(
       p,
       h,
-      'eq.bandsCount',
+      'eq.bandsCount'
     );
     final eqFilterRb = AuraDspLib.getIntNullable(p, h, 'eq.filter');
     final eqInterpRb = AuraDspLib.getIntNullable(p, h, 'eq.interp');
@@ -324,18 +324,18 @@ Map<String, dynamic> readEngineParams(
       p,
       h,
       'graph.order',
-      2048,
+      2048
     );
     final stBandsRb = <double>[];
     for (var i = 1; i <= 5; i++) {
       stBandsRb.add(
-        AuraDspLib.getFloat(p, h, 'stereo.band$i') ?? 0.0,
+        AuraDspLib.getFloat(p, h, 'stereo.band$i') ?? 0.0
       );
     }
     final lpParamsRb = <double>[];
     for (var i = 1; i <= 8; i++) {
       lpParamsRb.add(
-        AuraDspLib.getFloat(p, h, 'liveprog.param$i') ?? 0.0,
+        AuraDspLib.getFloat(p, h, 'liveprog.param$i') ?? 0.0
       );
     }
 
@@ -514,13 +514,13 @@ Map<String, dynamic> readEngineParams(
         for (var i = 0; i < 7; i++) rdFloat(iBT[i]) ?? -18.0,
       ],
       'compBandRatios': [
-        for (var i = 0; i < 7; i++) rdFloat(iBR[i]) ?? 4.0,
+        for (var i = 0; i < 7; i++) rdFloat(iBR[i]) ?? 4.0
       ],
       'compBandKnees': [
-        for (var i = 0; i < 7; i++) rdFloat(iBK[i]) ?? 0.0,
+        for (var i = 0; i < 7; i++) rdFloat(iBK[i]) ?? 0.0
       ],
       'compBandAttacks': [
-        for (var i = 0; i < 7; i++) rdFloat(iBA[i]) ?? 0.14,
+        for (var i = 0; i < 7; i++) rdFloat(iBA[i]) ?? 0.14
       ],
       'compBandReleases': [
         for (var i = 0; i < 7; i++) rdFloat(iBRel[i]) ?? 0.14,
@@ -529,10 +529,10 @@ Map<String, dynamic> readEngineParams(
         for (var i = 0; i < 7; i++) (rdInt(iBE[i]) ?? 1) != 0,
       ],
       'compBandSolos': [
-        for (var i = 0; i < 7; i++) (rdInt(iBS[i]) ?? 0) != 0,
+        for (var i = 0; i < 7; i++) (rdInt(iBS[i]) ?? 0) != 0
       ],
       'compBandMutes': [
-        for (var i = 0; i < 7; i++) (rdInt(iBM[i]) ?? 0) != 0,
+        for (var i = 0; i < 7; i++) (rdInt(iBM[i]) ?? 0) != 0
       ],
       'compFreqs': [
         for (var i = 0; i < 7; i++)
@@ -540,7 +540,7 @@ Map<String, dynamic> readEngineParams(
               [95.0, 200.0, 400.0, 800.0, 1600.0, 3400.0, 7500.0][i],
       ],
       'compGains': [
-        for (var i = 0; i < 7; i++) rdFloat(iCpGn[i]) ?? -0.35,
+        for (var i = 0; i < 7; i++) rdFloat(iCpGn[i]) ?? -0.35
       ],
       'arbmagEnable': rdInt(iArbE) ?? 0,
       'arbmagReady': rdInt(iArbR) ?? 0,
@@ -570,5 +570,49 @@ Map<String, dynamic> readEngineParams(
     };
   } finally {
     idArena.dispose();
+  }
+}
+
+/// RV27-A-06：syncMirrors 快照合并（序号守卫，禁止整表回滚）。
+///
+/// 音频 isolate 的镜像只在控制请求 ack 后更新；快照可能在某 setParam
+/// 已入 worker 队列、ack 未回时拍下——旧实现 clear+整表替换会把该
+/// 在途新值回滚成快照旧值，APO/ASIO 参数块随之撕裂。
+///
+/// 口径：每个镜像变更请求带单调序号（worker reqId）；worker 逐键记录
+/// 最后应用序号；快照带 baseSeq（拍快照时音频侧已 ack 的最大序号）。
+/// 键的 worker 序号 > baseSeq 说明 worker 已应用比快照更新的请求，
+/// 跳过该键；否则快照至少同新，应用并推进键序号。快照缺失的键保留
+/// （音频侧镜像从不删键，缺失只可能是在途新键）。
+void applyMirrorSync({
+  required Map<String, ({bool isFloat, double value})> paramMirror,
+  required Map<String, int> paramSeq,
+  required Map<String, String> strMirror,
+  required Map<String, int> strSeq,
+  required Object? params,
+  required Object? strs,
+  required int baseSeq,
+}) {
+  if (params is Map) {
+    for (final e in params.entries) {
+      final key = e.key as String;
+      if ((paramSeq[key] ?? 0) > baseSeq) continue;
+      final v = e.value;
+      if (v is Map) {
+        paramMirror[key] = (
+          isFloat: v['isFloat'] == true,
+          value: (v['value'] as num).toDouble(),
+        );
+        if (baseSeq > (paramSeq[key] ?? 0)) paramSeq[key] = baseSeq;
+      }
+    }
+  }
+  if (strs is Map) {
+    for (final e in strs.entries) {
+      final key = e.key as String;
+      if ((strSeq[key] ?? 0) > baseSeq) continue;
+      strMirror[key] = e.value as String;
+      if (baseSeq > (strSeq[key] ?? 0)) strSeq[key] = baseSeq;
+    }
   }
 }

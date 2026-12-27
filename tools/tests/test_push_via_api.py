@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 
-SRC = pathlib.Path(__file__).resolve().parents[1] / "build" / "push_via_api.py"
+SRC = pathlib.Path(__file__).resolve().parents[1] / "remote" / "push_via_api.py"
 spec = importlib.util.spec_from_file_location("push_via_api", SRC)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)

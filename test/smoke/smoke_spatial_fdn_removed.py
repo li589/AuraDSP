@@ -297,6 +297,20 @@ check("deprecated aliases pinned at same slots both sides",
       "spatial.fdn" in dart_slots and "spatial.late" in dart_slots and
       dart_slots["spatial.fdn"] == c_slots.get("spatial.fdn") and
       dart_slots["spatial.late"] == c_slots.get("spatial.late"))
+# 全量绝对槽位比对（RV27-D-05）：上面的 active 序列相等过滤掉了
+# retired 槽，retired 移位导致其余 active id 绝对槽号漂移时序列仍
+# 相等、只有 2 个别名被钉住。Dart _pairs 现成带槽号，逐个与 C 侧
+# 绝对下标（含 retired 占位）比对，消除对 smoke_apo_param_layout
+# 生成器 --check 的异处依赖；槽号重复/越界同样判红。
+_slot_mismatch = [
+    "%s dart=%d c=%s" % (k, v, c_slots.get(k))
+    for k, v in sorted(dart_slots.items()) if c_slots.get(k) != v]
+check("APO param index Dart slots == C absolute slots (full)",
+      bool(dart_slots) and not _slot_mismatch
+      and len(set(dart_slots.values())) == len(dart_slots)
+      and max(dart_slots.values()) < len(c_ids),
+      "; ".join(_slot_mismatch[:8])
+      or "dart=%d c_total=%d" % (len(dart_slots), len(c_ids)))
 
 arb_hits = []
 for path in arb_files:

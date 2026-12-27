@@ -20,7 +20,7 @@
 
 ## 2. AppDir 目录结构
 
-实现：`build_appimage.sh`（由 `../pack.sh` 调用）。AppDir 布局与 deb
+实现：`installer/packkit/linux/appimage.py`（经 `pack.sh` → `pack.py` → `packkit.linux.cli` 调用；旧 `build_appimage.sh` 已于 2026-12-27 删除）。AppDir 布局与 deb
 一致地保留 bundle 原生结构（整包位于 `usr/lib/auradsp/`，AppRun 直启
 主程序），与 §2 的早期示意（usr/bin 拆分）不同，以 runner 的相对路径
 要求为准。

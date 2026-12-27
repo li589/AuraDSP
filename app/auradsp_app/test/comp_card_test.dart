@@ -3,7 +3,6 @@ import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/features/effects_page.dart';
-import 'package:auradsp_app/features/effects/compressor_ui_contract.dart';
 import 'package:auradsp_app/ui/widgets.dart' show AuraChoiceChip;
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -343,7 +342,7 @@ void main() {
   });
 
   testWidgets(
-    'classic comp with all-zero band weights warns and restores defaults',
+    'classic comp ignores legacy band weights (no zero-weight warning)',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -356,21 +355,12 @@ void main() {
       for (var i = 0; i < 7; i++) {
         model.setCompGain(i, 0.0);
       }
-      model.setCompFreq(0, 12000.0);
       await tester.pumpWidget(_compApp(model));
       await tester.pumpAndSettle();
-      final l = _en(tester);
-      expect(find.text(l.compBandsFlatWarning), findsOneWidget);
-      final restore = find.byKey(const ValueKey('compBandsRestoreButton'));
-      expect(restore, findsOneWidget);
-      await tester.ensureVisible(restore);
-      await tester.tap(restore);
-      await tester.pumpAndSettle();
-      expect(model.compGains, equals(kCompDefaultGains));
-      // RV22-APP-34：恢复默认只恢复 gains，用户自定义分频点保留。
-      expect(model.compFreqs[0], closeTo(12000.0, 1e-6),
-          reason: '恢复默认频段不得清掉自定义频率');
-      expect(find.text(l.compBandsFlatWarning), findsNothing);
+      expect(find.byKey(const ValueKey('compBandsFlatWarningRow')), findsNothing);
+      expect(find.byKey(const ValueKey('compBandsRestoreButton')), findsNothing);
+      expect(model.compGains, everyElement(0.0),
+          reason: '旧会话/预设的 compGains 仍保留兼容，但不再驱动 UI 告警');
     },
   );
 

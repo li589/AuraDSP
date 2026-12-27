@@ -125,7 +125,7 @@ Map<String, dynamic> mergeAbMetaSlots(
 
 /// journal 追加（APP1-33，纯函数）：多槽并发各记一条不互覆；
 /// 同 pid+path+id 重写视为更新。
-List<dynamic> journalAppend(List<dynamic> existing, Map<String, dynamic> entry) {
+List<dynamic> journalAppend(List<dynamic> existing, Map<String, dynamic> entry,) {
   final out = existing.where((e) {
     if (e is! Map) return false;
     return !(e['pid'] == entry['pid'] &&
@@ -139,7 +139,7 @@ List<dynamic> journalAppend(List<dynamic> existing, Map<String, dynamic> entry) 
 /// journal 清除（APP1-11/33，纯函数）：只删本进程且 path 匹配
 /// 的条目（path 为空删本进程全部），外国条目保留。
 List<dynamic> journalRemoveOwn(List<dynamic> existing,
-    {required int pid, String? path}) {
+    {required int pid, String? path,}) {
   return existing.where((e) {
     if (e is! Map) return false;
     if (e['pid'] != pid) return true;
@@ -279,9 +279,15 @@ class PluginManager extends ChangeNotifier {
   /// 开 + 影子模式」时运行，无满足者即停表。
   Timer? _editorAutoApplyTimer;
 
-  /// 自动应用在途槽位：上一轮收获回执未回前不重复下发，避免慢插件
-  /// 把 isolate 侧按槽队列堆满（M17）。
-  final Set<int> _editorAutoApplyInFlight = {};
+  /// 自动应用在途槽位（槽 → 下发时刻 ms）：上一轮收获回执未回前
+  /// 不重复下发，避免慢插件把 isolate 侧按槽队列堆满（M17）。
+  /// RV27-A-09：回执丢失（控制 worker 挂死/isolate 重启窗口）时
+  /// 在途标记超时自愈清除，不再永久停发。
+  final Map<int,int> _editorAutoApplyInFlight = {};
+
+  /// 自动应用在途超时：超过此时长未收到收获回执即视为丢失，
+  /// 清除标记允许下一轮重新下发（测试可缩短）。
+  int editorAutoApplyInFlightTimeoutMs = 5000;
 
   int _selectedSlot = 0;
 
@@ -589,8 +595,7 @@ class PluginManager extends ChangeNotifier {
             a.name,
             b.name,
             a.path,
-            b.path,
-          ));
+            b.path),);
     }
     final keys = map.keys.toList()
       ..sort((a, b) {
@@ -598,7 +603,7 @@ class PluginManager extends ChangeNotifier {
         return TextCollation.compare(a, b);
       });
     return <String, List<PluginMetadata>>{
-      for (final k in keys) k: map[k]!,
+      for (final k in keys) k: map[k]!
     };
   }
 
@@ -728,7 +733,7 @@ class PluginManager extends ChangeNotifier {
 
   /// 各槽预设归属的插件 id（换插件即换预设库）。
   final List<String?> _abPluginId =
-      List.filled(kMaxSlots, null, growable: true);
+      List.filled(kMaxSlots, null, growable: true,);
 
   /// 内部通知代理：part 扩展里直接调 notifyListeners 会触发
   /// invalid_use_of_protected_member（Flutter 元数据限制），统一走这里。

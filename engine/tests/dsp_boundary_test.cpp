@@ -250,59 +250,104 @@ int RunLiveProgCompileLockBoundary() {
 }
 
 int RunDestroyControlBoundary() {
-    /* M14：destroy 必须等待已进入的控制调用（含等待 ctrl_mutex/
-     * lp_compile_mutex 的调用）退出后再释放句柄。测试门让控制调用在
-     * ControlCallGuard 内暂停，destroy 线程启动后必须保持未完成，
-     * 释放门后控制调用与 destroy 依次完成。 */
+    /* M14 / RV27-B-01/B-07：destroy 必须等待已进入的控制调用（含等待
+     * ctrl_mutex 的调用）退出后再释放句柄；destroy 开始后新到的控制
+     * 调用被守卫拒绝。原 test-only 全局门已移除（生产路径不留测试
+     * 分支）：主线程持 ctrl_mutex，控制线程套守卫后阻塞在锁上，
+     * 轮询 ctrl_in_flight 确认其已进入，再启动 destroy。 */
+    auto wait_in_flight = [](auradsp_handle hh) {
+        for (int i = 0; i < 5000 &&
+                        hh->ctrl_in_flight.load(std::memory_order_acquire) < 1;
+             ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return hh->ctrl_in_flight.load(std::memory_order_acquire) >= 1;
+    };
+
     auradsp_handle h = auradsp_create(48000.0f, 480);
     Check(h != nullptr, "create handle for destroy/control race test");
     if (!h) return failures;
 
-    g_auradspCtrlTestGateEntered.store(0, std::memory_order_release);
-    g_auradspCtrlTestGate.store(1, std::memory_order_release);
+    h->ctrl_mutex.lock();
     std::atomic<int> setRc{-999};
     std::thread control([&] {
         int32_t channels = 2;
         setRc.store(auradsp_set_param(h, "channels.count", &channels, 4),
                     std::memory_order_release);
     });
-    for (int i = 0; i < 5000 &&
-                    !g_auradspCtrlTestGateEntered.load(std::memory_order_acquire);
-         ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    const bool entered =
-        g_auradspCtrlTestGateEntered.load(std::memory_order_acquire) != 0;
+    const bool entered = wait_in_flight(h);
     Check(entered, "control call entered guard before destroy");
     if (!entered) {
-        g_auradspCtrlTestGate.store(0, std::memory_order_release);
+        h->ctrl_mutex.unlock();
         control.join();
         auradsp_destroy(h);
         return failures;
     }
 
-    std::atomic<bool> destroyStarted{false};
     std::atomic<bool> destroyDone{false};
     std::thread destroyer([&] {
-        destroyStarted.store(true, std::memory_order_release);
         auradsp_destroy(h);
         destroyDone.store(true, std::memory_order_release);
     });
+    /* 等 destroying 置位：此后新到的控制调用应被守卫拒绝（不碰锁）。 */
     for (int i = 0; i < 5000 &&
-                    !destroyStarted.load(std::memory_order_acquire);
+                    !h->destroying.load(std::memory_order_acquire);
          ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    Check(h->destroying.load(std::memory_order_acquire),
+          "destroy marked handle destroying");
+    int hc = -1, ht = -1, hr = -1;
+    Check(auradsp_hrtf_info(h, &hc, &ht, &hr) == AURADSP_E_STATE,
+          "RV27-B-01: hrtf entry rejected once destroy started");
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     Check(!destroyDone.load(std::memory_order_acquire),
           "destroy waits for in-flight control call");
-    g_auradspCtrlTestGate.store(0, std::memory_order_release);
+    h->ctrl_mutex.unlock();
     control.join();
     destroyer.join();
     Check(destroyDone.load(std::memory_order_acquire),
           "destroy completes after control call exits");
     Check(setRc.load(std::memory_order_acquire) == AURADSP_OK,
           "in-flight control call completes before destroy");
+
+    /* RV27-B-01：hrtf_load 同样在守卫内——已进入（等 ctrl_mutex）时
+     * destroy 必须等待；放行后 load 见 destroying 返回 E_STATE，
+     * destroy 随后完成（不 UAF、不挂死）。 */
+    auradsp_handle h2 = auradsp_create(48000.0f, 480);
+    Check(h2 != nullptr, "create handle for destroy/hrtf race test");
+    if (!h2) return failures;
+    float dirs[2] = {0.0f, 0.0f};
+    std::vector<float> ir(16, 0.0f);
+    ir[0] = 1.0f;
+    h2->ctrl_mutex.lock();
+    std::atomic<int> loadRc{-999};
+    std::thread loader([&] {
+        loadRc.store(auradsp_hrtf_load(h2, dirs, ir.data(), ir.data(), 1, 16,
+                                       48000),
+                     std::memory_order_release);
+    });
+    Check(wait_in_flight(h2), "hrtf load entered guard before destroy");
+    std::atomic<bool> destroy2Done{false};
+    std::thread destroyer2([&] {
+        auradsp_destroy(h2);
+        destroy2Done.store(true, std::memory_order_release);
+    });
+    for (int i = 0; i < 5000 &&
+                    !h2->destroying.load(std::memory_order_acquire);
+         ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    Check(!destroy2Done.load(std::memory_order_acquire),
+          "destroy waits for in-flight hrtf load");
+    h2->ctrl_mutex.unlock();
+    loader.join();
+    destroyer2.join();
+    Check(loadRc.load(std::memory_order_acquire) == AURADSP_E_STATE,
+          "in-flight hrtf load refused after destroy started");
+    Check(destroy2Done.load(std::memory_order_acquire),
+          "destroy completes after hrtf load exits");
     return failures;
 }
 
@@ -1350,8 +1395,8 @@ void test_compressor() {
           "different bands must produce different GR at 100/900/8000Hz");
     cm->mbEnabled = 0;
 
-    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-3.15f)) < 1e-5f,
-          "gain must use threshold and ratio");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-9.0f)) < 1e-5f,
+          "gain must use threshold and ratio with uniform -1.0 weight");
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -30.0f)) < 1e-6f,
           "below threshold must be unity");
 
@@ -1361,8 +1406,8 @@ void test_compressor() {
 
     cm->ratio = 4.0f;
     cm->DREmult[0] = 0.35f;
-    Check(CompressorDetectorGainDb(cm.get(), 0, -6.0f) > 0.0f,
-          "positive band coefficient must still expand");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-9.0f)) < 1e-5f,
+          "legacy band coefficient must be ignored (uniform -1.0)");
 
     // P1a：knee=6 dB 的二次过渡；knee=0 仍逐值走旧硬拐点。
     cm->kneeDb = 6.0f;
@@ -1371,11 +1416,11 @@ void test_compressor() {
           "soft knee below threshold-knee/2 must be unity");
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -21.0f)) < 1e-6f,
           "soft knee lower edge must be unity");
-    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -18.0f) - (-0.196875f)) < 1e-5f,
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -18.0f) - (-0.5625f)) < 1e-5f,
           "soft knee at threshold must be half-strength");
-    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -15.0f) - (-0.7875f)) < 1e-5f,
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -15.0f) - (-2.25f)) < 1e-5f,
           "soft knee upper edge must match hard slope");
-    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -12.0f) - (-1.575f)) < 1e-5f,
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -12.0f) - (-4.5f)) < 1e-5f,
           "soft knee above upper edge must match hard slope");
 
     auto initialized = std::make_unique<FFTCompander>();
@@ -1406,10 +1451,10 @@ void test_compressor() {
     for (int i = 0; i < 7; ++i) {
         identityPreserved = identityPreserved &&
             identity->jdsp.compActive[0][0]->freq2[i + 1] == expectedFreqs[i] &&
-            std::fabs(identity->jdsp.compActive[0][0]->gains2[i + 1] - identityGains[i]) < 1e-6;
+            std::fabs(identity->jdsp.compActive[0][0]->gains2[i + 1] + 1.0) < 1e-6;
     }
     Check(identityPreserved,
-          "compressor frequency clamping must not reorder band gains");
+          "compressor frequency clamping preserves frequencies and ignores legacy band gains");
     Check(identity->jdsp.compActive[0][0]->kneeDb == 6.0f,
           "compressor commit must publish kneeDb");
     Check(std::fabs(identity->jdsp.compActive[0][0]->mix - 0.6f) < 1e-6f,
@@ -1468,10 +1513,13 @@ void test_matrix_source_gate() {
  * 纯 C/SL/FL 输入，验证上混合成系数与 7.1 相关度。
  * [RV22-ENG-04] 源保留分支删除后，C/环绕恒由下混立体声对合成：
  * 纯 SL 的 SL 只得 0.5×（下混 k×SL 入 FL、上混再 ×k），与 FL 的
- * k×SL 合计功率 0.75×，不再双计成 1.5×。 */
+ * k×SL 合计功率 0.75×，不再双计成 1.5×。
+ * [RV27 ENG-08] 上混全部输出（含 FL/FR）再乘固定能量归一
+ * n=1/sqrt(2.5)≈0.63245553，L=R 单声道内容总功率从 2.5× 归一到 1×。 */
 void test_matrix_coeffs() {
     constexpr int frames = 256;
     constexpr float k = 0.70710678f;
+    constexpr float n = 0.63245553f;
     auradsp_handle h = auradsp_create(48000.0f, frames);
     Check(h != nullptr, "matrix coeff: create handle");
     if (!h) return;
@@ -1488,38 +1536,38 @@ void test_matrix_coeffs() {
         mx_upmix(h, out.data(), stereo.data(), frames, ch);
     };
 
-    // 纯 C：下混 L=R=k×C，上混合成 C=(L+R)×k 恰恢复 1.0×，
-    // FL/FR 得下混的 k×C（合成语义，非源保留）。
+    // 纯 C：下混 L=R=k×C，上混合成 C=(L+R)×k×n=0.632×C（固定能量归一），
+    // FL/FR 得下混的 k×C×n（合成语义，非源保留）。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 2] = 0.25f;
     run(6, 0);
-    Check(std::fabs(out[2] - 0.25f) < 1e-5f,
-          "matrix coeff: pure C synthesized back to 1.0x");
-    Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
-          std::fabs(out[1] - 0.25f * k) < 1e-5f,
-          "matrix coeff: pure C downmix reaches FL/FR");
+    Check(std::fabs(out[2] - 0.25f * n) < 1e-5f,
+          "matrix coeff: pure C synthesized at fixed energy norm 0.632x");
+    Check(std::fabs(out[0] - 0.25f * k * n) < 1e-5f &&
+          std::fabs(out[1] - 0.25f * k * n) < 1e-5f,
+          "matrix coeff: pure C downmix reaches FL/FR with norm");
 
-    // 纯 SL：下混 L=k×SL，上混合成 SL=L×k=0.5×SL；FL 得 k×SL，
-    // FR/SR 不串扰。功率 FL 0.5×+SL 0.25×=0.75×，无双计。
+    // 纯 SL：下混 L=k×SL，上混合成 SL=L×k×n=0.5×n×SL；FL 得 k×n×SL，
+    // FR/SR 不串扰。功率 FL 0.2×+SL 0.1×=0.3×，无双计。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 4] = 0.25f;
     run(6, 0);
-    Check(std::fabs(out[4] - 0.125f) < 1e-5f,
-          "matrix coeff: pure SL synthesized at 0.5x (no double count)");
-    Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
+    Check(std::fabs(out[4] - 0.125f * n) < 1e-5f,
+          "matrix coeff: pure SL synthesized at 0.5x*n (no double count)");
+    Check(std::fabs(out[0] - 0.25f * k * n) < 1e-5f &&
           std::fabs(out[1]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
           "matrix coeff: pure SL isolated to FL, no right mirror");
 
-    // 纯 FL：仅 FL 输出，C/SL 等不凭空出现（默认门控）。
+    // 纯 FL：仅 FL 输出（乘 n），C/SL 等不凭空出现（默认门控）。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6] = 0.25f;
     run(6, 0);
-    Check(std::fabs(out[0] - 0.25f) < 1e-5f &&
+    Check(std::fabs(out[0] - 0.25f * n) < 1e-5f &&
           std::fabs(out[1]) < 1e-6f && std::fabs(out[2]) < 1e-6f &&
           std::fabs(out[4]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
-          "matrix coeff: pure FL passes without phantom C/surround");
+          "matrix coeff: pure FL passes with norm without phantom C/surround");
 
-    // 7.1 双环绕有源：下混 L=k×(SL+BL)，合成 SL=L×k、BL=(L-R)×0.5，
+    // 7.1 双环绕有源：下混 L=k×(SL+BL)，合成 SL=L×k×n、BL=(L-R)×0.5×n，
     // 两者量级不同、不复制成同一信号。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) {
@@ -1527,9 +1575,9 @@ void test_matrix_coeffs() {
         src[(size_t)i * 8 + 6] = 0.125f;
     }
     run(8, 0);
-    Check(std::fabs(out[4] - 0.1875f) < 1e-5f &&
-          std::fabs(out[6] - 0.1875f * k) < 1e-5f,
-          "matrix coeff: 7.1 SL/BL synthesized at distinct levels");
+    Check(std::fabs(out[4] - 0.1875f * n) < 1e-5f &&
+          std::fabs(out[6] - 0.1875f * k * n) < 1e-5f,
+          "matrix coeff: 7.1 SL/BL synthesized at distinct normalized levels");
 
     // 立体声源 fill=1：7.1 前/后环绕为不同信号，相关度有界。
     std::fill(src.begin(), src.end(), 0.0f);
@@ -1546,11 +1594,13 @@ void test_matrix_coeffs() {
     for (int i = 0; i < frames; ++i) {
         const size_t b = (size_t)i * 8;
         const float l = src[b], r = src[b + 1];
-        if (std::fabs(out[b + 2] - (l + r) * k) >= 2e-5f ||
-            std::fabs(out[b + 4] - l * k) >= 2e-5f ||
-            std::fabs(out[b + 5] - r * k) >= 2e-5f ||
-            std::fabs(out[b + 6] - (l - r) * 0.5f) >= 2e-5f ||
-            std::fabs(out[b + 7] - (r - l) * 0.5f) >= 2e-5f) {
+        if (std::fabs(out[b] - l * n) >= 2e-5f ||
+            std::fabs(out[b + 1] - r * n) >= 2e-5f ||
+            std::fabs(out[b + 2] - (l + r) * k * n) >= 2e-5f ||
+            std::fabs(out[b + 4] - l * k * n) >= 2e-5f ||
+            std::fabs(out[b + 5] - r * k * n) >= 2e-5f ||
+            std::fabs(out[b + 6] - (l - r) * 0.5f * n) >= 2e-5f ||
+            std::fabs(out[b + 7] - (r - l) * 0.5f * n) >= 2e-5f) {
             exact = false;
         }
         sl2 += (double)out[b + 4] * out[b + 4];
@@ -1560,7 +1610,7 @@ void test_matrix_coeffs() {
         slbl += (double)out[b + 4] * out[b + 6];
         srbr += (double)out[b + 5] * out[b + 7];
     }
-    Check(exact, "matrix coeff: stereo fill=1 exact C/SL/SR/BL/BR");
+    Check(exact, "matrix coeff: stereo fill=1 exact FL/FR/C/SL/SR/BL/BR");
     if (sl2 > 0 && bl2 > 0) corr_sl_bl = slbl / std::sqrt(sl2 * bl2);
     if (sr2 > 0 && br2 > 0) corr_sr_br = srbr / std::sqrt(sr2 * br2);
     Check(std::fabs(corr_sl_bl) < 0.9 && std::fabs(corr_sr_br) < 0.9,
@@ -1685,8 +1735,8 @@ void test_compressor_gr_units() {
 
     set_gains(0.35f);
     run_tone(0.5f, 40);
-    Check(h->jdsp.comp_gr < 0.01f,
-          "tf-resolution=3 expansion must not masquerade as compression");
+    Check(h->jdsp.comp_gr > 0.1f,
+          "legacy positive band weights must be ignored (uniform -1.0 compression)");
 
     set_gains(-0.35f);
     run_tone(0.01f, 60);
@@ -2196,6 +2246,28 @@ int RunHrtfStagingHandshake() {
     Check(auradsp_hrtf_load(h, dirs, left.data(), right.data(), 2, 16, 48000) ==
               AURADSP_OK,
           "a later load no longer hits a permanent E_STATE");
+
+    /* RV27-B-09：异采样率导入在控制线程预重采样，staging 即引擎
+     * 采样率（RT commit 只拷贝）；active 数值与原 commit 内重采样
+     * 同式：16 taps@44.1k → 17 taps@48k，冲激在 tap4，步长 15/16，
+     * dst[4]=interp(3.75)=0.75、dst[5]=interp(4.6875)=0.3125。 */
+    left.assign(16, 0.0f);
+    right.assign(16, 0.0f);
+    left[4] = 1.0f;
+    right[4] = 1.0f;
+    Check(auradsp_hrtf_load(h, dirs, left.data(), right.data(), 1, 16, 44100) ==
+              AURADSP_OK,
+          "RV27-B-09: cross-rate HRIR load accepted");
+    int count3 = 0, taps3 = 0, rate3 = 0;
+    auradsp_hrtf_info(h, &count3, &taps3, &rate3);
+    Check(count3 == 1 && taps3 == 17 && rate3 == 48000,
+          "RV27-B-09: info reports resampled taps at engine rate");
+    Check(h->hrtf_stage_rate.load(std::memory_order_relaxed) == 48000 &&
+              h->hrtf_stage_taps.load(std::memory_order_relaxed) == 17,
+          "RV27-B-09: staging already at engine rate (RT copies only)");
+    Check(std::fabs(h->hrtf_l[0][4] - 0.75f) < 1e-6f &&
+              std::fabs(h->hrtf_l[0][5] - 0.3125f) < 1e-6f,
+          "RV27-B-09: resampled tap values match linear interpolation");
 
     auradsp_destroy(h);
     return failures;

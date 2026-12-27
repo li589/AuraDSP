@@ -59,8 +59,8 @@ class PlatformPlan(Protocol):
     def versions_note(self, ver: dict[str, str]) -> str:
         """计划表「版本」行的人话说明。"""
 
-    def prepare(self, build: bool) -> None:
-        """可选的前置构建（--build）。"""
+    def prepare(self, build: bool, force: bool = False) -> None:
+        """可选的前置构建（--build）；force 仅 Windows 透传 ps1 -Force。"""
 
     def run_pack(self, tier: str, modes: tuple[str, ...], out_dir: Path,
                  what_if: bool, sign: bool = False,

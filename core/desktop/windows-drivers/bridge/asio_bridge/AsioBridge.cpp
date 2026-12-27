@@ -194,6 +194,13 @@ struct BridgeCtl {
     // 会话不可复用；下次 start 检测到该标志即整会话重建（丢弃旧句柄而非
     // 复用），用可控句柄泄漏换不可控崩溃。
     bool quarantined = false;
+    // RV27-B-02：stop 因插件控制锁忙未完成清理（host 已停、引擎未毁）。
+    // 与 RT 排空 quarantine 分开：这是瞬态，下次 start 先重试 stop
+    // 清理成功才启动（对齐 VAIO/VM H4），不走 abandon 重建——旧插件
+    // 线程仍持锁操作旧引擎时 abandon 会与新会话共享
+    // g_pluginMirror/g_pluginFns（Resolve 先清表再填，旧线程读到
+    // nullptr/写镜像污染新会话）。
+    bool pluginCleanupPending = false;
     int startRc = -99;
     char note[128] = {};
     int paramsApplied = 0;
@@ -210,13 +217,40 @@ BridgeCtl g_b;
 
 // L18：start/stop 持 host 生命周期锁；status 用 try_lock 读取 host 指标，
 // 拿不到锁时回落到最近一次快照，不阻塞状态查询也不与 stop/close 竞态。
-std::mutex g_asioHostMutex;
+// RV27-B-02：recursive——asio_start 在持锁状态下重试 asio_stop 清理
+// pluginCleanupPending（对齐 VAIO g_vaioLifecycleMutex 口径）。
+std::recursive_mutex g_asioHostMutex;
 std::atomic<uint64_t> g_asioSnapMaxCbTicks{0};
 std::atomic<uint64_t> g_asioSnapSwitches{0};
 std::atomic<float> g_asioSnapPeakIn{0.0f};
 std::atomic<float> g_asioSnapPeakOut{0.0f};
 std::atomic<bool> g_asioSnapResetPending{false};
 std::atomic<bool> g_asioSnapLatenciesChanged{false};
+
+// RV27-B-08：L18 快照扩覆盖。status 输出的普通字段（字符串、几何、
+// startRc/note、params 计数、dropouts、engineOk）此前在 host 锁外
+// 裸读，与 start/stop 在锁内的写竞态（std::string/wstring 裸读更是
+// UB 级）。现 status 在 try_lock 成功时于锁内整表读入本地快照并
+// 更新缓存；拿不到锁时复制缓存，JSON 只读本地快照。dropout 统计
+// 同样只在拿到 host 锁时推进，避免与 ResetSession 的 lastStatus*
+// 清零竞态；拿不到锁跳过本轮（下一轮窗口自然拉长，口径不变）。
+struct AsioStatusSnap {
+    std::wstring enginePath;
+    std::string driverUtf8;
+    std::string note;
+    double sr = 0.0;
+    long nbs = 0;
+    long outPair = 0;
+    int ioCh = 2;
+    long inCh = 0, outCh = 0, inLat = 0, outLat = 0;
+    int startRc = -99;
+    int paramsApplied = 0;
+    int paramsFailed = 0;
+    unsigned long dropouts = 0;
+    bool engineOk = false;
+};
+std::mutex g_asioStatusSnapMutex;
+AsioStatusSnap g_asioStatusSnap;
 
 // APP1-70：插件 load/unload 与 stop 互斥；stop 用 try_lock，锁被占即
 // quarantine 返回失败，不阻塞音频 isolate。
@@ -228,6 +262,24 @@ static aurabridge::SilentVizEmitter g_silentViz;
 // 插件槽转发：单引擎（g_b.engine），Dart 在 start 成功后按会话镜像重放。
 auraplugin::Fns g_pluginFns;
 auraplugin::Mirror g_pluginMirror;
+
+// RV27-B-02：插件会话代际。stop（running 1→0）与 start 的
+// ResetSession 各递增一次；插件入口在取锁前捕获代际，锁后复检——
+// 上一会话排队等锁的操作即使在新会话 running=1 后才拿到锁，也被
+// 拒绝，不会把旧请求作用到新引擎/新镜像上。
+std::atomic<uint64_t> g_pluginSessionGen{0};
+
+struct PluginSessionGuard {
+    uint64_t gen;
+    std::lock_guard<std::mutex> lock;
+    PluginSessionGuard()
+        : gen(g_pluginSessionGen.load(std::memory_order_acquire)),
+          lock(g_pluginControlMutex) {}
+    bool ok() const {
+        return gen == g_pluginSessionGen.load(std::memory_order_acquire) &&
+               InterlockedCompareExchange(&g_b.running, 0, 0) != 0;
+    }
+};
 
 void FreeEngineScratch() {
     if (g_b.engIn) _aligned_free(g_b.engIn);
@@ -502,6 +554,7 @@ void ResetSession() {
     g_b.sr = 0.0;
     g_b.nbs = 0;
     g_pluginMirror.Reset();  // 新会话：等 App 侧 start 后按当前会话重放
+    g_pluginSessionGen.fetch_add(1, std::memory_order_acq_rel);  // RV27-B-02
 }
 
 }  // namespace
@@ -540,12 +593,38 @@ int asio_detect(char* out, int cap) {
     });
 }
 
+int asio_stop();
+
 int asio_start_ex(const char* driver_name, const char* engine_dll,
                   const char* params_json, long buf_size, long out_pair,
                   long channels) {
     if (InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等成功
-    std::lock_guard<std::mutex> hostLife(g_asioHostMutex);
+    std::lock_guard<std::recursive_mutex> hostLife(g_asioHostMutex);
     if (InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 并发 start 二次确认
+    // RV27-B-02：上次 stop 因插件锁忙留下待清理会话——先重试 stop
+    // 回收 host/引擎（对齐 VAIO/VM H4），清理成功才继续启动；仍忙
+    // 则拒绝启动，绝不 abandon 重建与旧插件线程共享镜像/函数表。
+    if (g_b.pluginCleanupPending) {
+        asio_stop();
+        if (g_b.pluginCleanupPending) {
+            snprintf(g_b.note, sizeof(g_b.note),
+                     "engine-busy-retry: plugin control busy");
+            g_b.startRc = -8;
+            return -8;
+        }
+    }
+    // RV27-B-02：整个 start 持插件控制锁（try_lock，不阻塞）：abandon
+    // 摘句柄、ResetSession 清镜像、Resolve 重填函数表都不得与在途
+    // 插件操作并发；锁忙说明旧会话插件线程仍在途，拒绝启动待重试。
+    // 排队等锁的旧会话操作由会话代际在锁后拒绝（PluginSessionGuard）。
+    std::unique_lock<std::mutex> pluginLock(g_pluginControlMutex,
+                                            std::try_to_lock);
+    if (!pluginLock.owns_lock()) {
+        snprintf(g_b.note, sizeof(g_b.note),
+                 "engine-busy-retry: plugin control busy");
+        g_b.startRc = -8;
+        return -8;
+    }
     // WIN-03：上次 stop 排空超时已整会话 quarantine——旧 host/engine/scratch
     // 可能仍被卡住的 RT 持有，绝不复用。整会话重建：把旧句柄从桥状态里
     // 摘掉（故意不 close/destroy，交给仍存活的 RT 自然结束时由 OS 回收），
@@ -781,34 +860,48 @@ int asio_start(const char* driver_name, const char* engine_dll,
 }
 
 int asio_stop() {
-    std::lock_guard<std::mutex> hostLife(g_asioHostMutex);
+    std::lock_guard<std::recursive_mutex> hostLife(g_asioHostMutex);
     return asioctl::Run([]() -> int {
-        if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;  // 幂等
-        InterlockedExchange(&g_b.running, 0);
-        // 停止时序（防 RT 踩已释放引擎，同 05）：stop → 等在途回调 → dispose/exit
-        g_b.host.stop();
+        const bool wasRunning =
+            InterlockedCompareExchange(&g_b.running, 0, 0) != 0;
+        // 幂等：未运行且无待清理会话。RV27-B-02：pluginCleanupPending
+        // 时 running 已为 0，但 host/引擎仍待回收，必须继续走清理
+        // （start 重试 stop 与 Dart 再次 stop 都靠这条）。
+        if (!wasRunning && !g_b.pluginCleanupPending) return 0;
+        if (wasRunning) {
+            InterlockedExchange(&g_b.running, 0);
+            // RV27-B-02：会话代际递增，排队等插件锁的旧操作锁后被拒。
+            g_pluginSessionGen.fetch_add(1, std::memory_order_acq_rel);
+            // 停止时序（防 RT 踩已释放引擎，同 05）：stop → 等在途回调 → dispose/exit
+            g_b.host.stop();
+        }
         const bool drained = FreeTestFile();
         if (!drained) {
             // WIN-03：RT 仍卡在 BridgeSink→processGeometry，此时 close()/
             // DestroyEngine() 会释放 scratch/DLL，回调返回即踩已释放内存。
             // 整会话 quarantine：不 close、不销毁引擎、不释放驱动对象，
             // 全部句柄故意保留（可控泄漏）；标记会话不可复用，下次 start
-            // 据此整会话重建（丢弃旧句柄而非复用）。
+            // 据此整会话重建（丢弃旧句柄而非复用）。插件线程若同时在途，
+            // start 的插件锁 try_lock 会挡住 abandon 直到其退出。
             g_b.quarantined = true;
+            g_b.pluginCleanupPending = false;
             snprintf(g_b.note, sizeof(g_b.note),
                      "stop quarantined: RT drain timeout, session not reusable");
             return 0;
         }
-        // APP1-70：插件卸载 teardown 可能长期持锁；音频已停，锁被占即整会话
-        // quarantine（下次 start 走 abandon 重建），不阻塞、不销毁引擎。
+        // APP1-70 + RV27-B-02：插件卸载 teardown 可能长期持锁；音频已
+        // 停，锁被占即置 pluginCleanupPending 返回失败（瞬态，可重试
+        // stop；对齐 VAIO/VM H4），不再升级为 abandon quarantine——
+        // 旧插件线程与新会话共享 g_pluginMirror/g_pluginFns 会污染。
         std::unique_lock<std::mutex> pluginLock(g_pluginControlMutex,
                                                 std::try_to_lock);
         if (!pluginLock.owns_lock()) {
-            g_b.quarantined = true;
+            g_b.pluginCleanupPending = true;
             snprintf(g_b.note, sizeof(g_b.note),
                      "stop quarantined: plugin control busy");
             return -1;
         }
+        g_b.pluginCleanupPending = false;
         g_b.host.close();
         // 显式释放驱动 COM 对象（SDK 单例 asioDrivers 仍在，下次 start 的
         // loadDriver 会自行 removeCurrentDriver；此处主动释放避免跨会话占着驱动）。
@@ -922,8 +1015,14 @@ int asio_status(char* out, int cap) {
     float peakOut = 0.0f;
     bool resetPending = false;
     bool latenciesChanged = false;
+    AsioStatusSnap snap;
+    LARGE_INTEGER qpf = {};
+    LARGE_INTEGER qnow = {};
+    QueryPerformanceFrequency(&qpf);
+    QueryPerformanceCounter(&qnow);
+    const uint64_t nowQ = (uint64_t)qnow.QuadPart;
     {
-        std::unique_lock<std::mutex> hostLock(g_asioHostMutex, std::try_to_lock);
+        std::unique_lock<std::recursive_mutex> hostLock(g_asioHostMutex, std::try_to_lock);
         if (hostLock.owns_lock()) {
             maxCbTicks = g_b.host.max_cb_ticks();
             sw = g_b.host.switch_count();
@@ -937,6 +1036,40 @@ int asio_status(char* out, int cap) {
             g_asioSnapPeakOut.store(peakOut, std::memory_order_relaxed);
             g_asioSnapResetPending.store(resetPending, std::memory_order_relaxed);
             g_asioSnapLatenciesChanged.store(latenciesChanged, std::memory_order_relaxed);
+            // Phase 4 掉线检测（控制面）：两次 status 间的 switches 增量
+            // 低于期望的 80%（且期望增量足够大，排除短窗口抖动）记一次
+            // 欠载。RT 侧只写 QPC，判定全部在这里——误差容忍最后一次
+            // status 之后的半帧。RV27-B-08：统计推进在 host 锁内，
+            // 与 ResetSession 串行。
+            if (InterlockedCompareExchange(&g_b.running, 0, 0) &&
+                g_b.lastStatusQpc != 0 && qpf.QuadPart > 0 &&
+                g_b.sr > 0.0 && g_b.nbs > 0 && sw >= g_b.lastStatusSwitches) {
+                const double elapsedSec =
+                    (double)(nowQ - g_b.lastStatusQpc) / (double)qpf.QuadPart;
+                const double expect = elapsedSec * g_b.sr / (double)g_b.nbs;
+                const double actual = (double)(sw - g_b.lastStatusSwitches);
+                if (expect > 4.0 && actual < expect * 0.8) ++g_b.dropouts;
+            }
+            g_b.lastStatusQpc = nowQ;
+            g_b.lastStatusSwitches = sw;
+            snap.enginePath = g_b.enginePath;
+            snap.driverUtf8 = g_b.driverUtf8;
+            snap.note = g_b.note;
+            snap.sr = g_b.sr;
+            snap.nbs = g_b.nbs;
+            snap.outPair = g_b.outPair;
+            snap.ioCh = g_b.ioCh;
+            snap.inCh = g_b.inCh;
+            snap.outCh = g_b.outCh;
+            snap.inLat = g_b.inLat;
+            snap.outLat = g_b.outLat;
+            snap.startRc = g_b.startRc;
+            snap.paramsApplied = g_b.paramsApplied;
+            snap.paramsFailed = g_b.paramsFailed;
+            snap.dropouts = g_b.dropouts;
+            snap.engineOk = g_b.engine && g_b.processGeometry;
+            std::lock_guard<std::mutex> snapLock(g_asioStatusSnapMutex);
+            g_asioStatusSnap = snap;
         } else {
             maxCbTicks = g_asioSnapMaxCbTicks.load(std::memory_order_relaxed);
             sw = g_asioSnapSwitches.load(std::memory_order_relaxed);
@@ -944,34 +1077,19 @@ int asio_status(char* out, int cap) {
             peakOut = g_asioSnapPeakOut.load(std::memory_order_relaxed);
             resetPending = g_asioSnapResetPending.load(std::memory_order_relaxed);
             latenciesChanged = g_asioSnapLatenciesChanged.load(std::memory_order_relaxed);
+            std::lock_guard<std::mutex> snapLock(g_asioStatusSnapMutex);
+            snap = g_asioStatusSnap;
         }
     }
-    LARGE_INTEGER qpf, qnow;
     double cbUs = 0;
-    if (QueryPerformanceFrequency(&qpf) && qpf.QuadPart > 0)
+    if (qpf.QuadPart > 0)
         cbUs = (double)maxCbTicks * 1000000.0 / (double)qpf.QuadPart;
-    QueryPerformanceCounter(&qnow);
-    const uint64_t nowQ = (uint64_t)qnow.QuadPart;
-    // Phase 4 掉线检测（控制面）：两次 status 间的 switches 增量低于期望的
-    // 80%（且期望增量足够大，排除短窗口抖动）记一次欠载。RT 侧只写 QPC，
-    // 判定全部在这里——误差容忍最后一次 status 之后的半帧。
-    if (InterlockedCompareExchange(&g_b.running, 0, 0) &&
-        g_b.lastStatusQpc != 0 && qpf.QuadPart > 0 &&
-        g_b.sr > 0.0 && g_b.nbs > 0 && sw >= g_b.lastStatusSwitches) {
-        const double elapsedSec =
-            (double)(nowQ - g_b.lastStatusQpc) / (double)qpf.QuadPart;
-        const double expect = elapsedSec * g_b.sr / (double)g_b.nbs;
-        const double actual = (double)(sw - g_b.lastStatusSwitches);
-        if (expect > 4.0 && actual < expect * 0.8) ++g_b.dropouts;
-    }
-    g_b.lastStatusQpc = nowQ;
-    g_b.lastStatusSwitches = sw;
     char eng[512] = {0};
-    PathForJson(g_b.enginePath, eng, sizeof(eng));
+    PathForJson(snap.enginePath, eng, sizeof(eng));
     char drvEsc[512] = {0};
-    EscapeJsonA(g_b.driverUtf8, drvEsc, sizeof(drvEsc));
+    EscapeJsonA(snap.driverUtf8, drvEsc, sizeof(drvEsc));
     char noteEsc[512] = {0};
-    EscapeJsonA(g_b.note, noteEsc, sizeof(noteEsc));
+    EscapeJsonA(snap.note, noteEsc, sizeof(noteEsc));
     const DawTelemetryView daw = ReadDawTelemetry();
     const int n = snprintf(
         out, (size_t)cap,
@@ -989,20 +1107,24 @@ int asio_status(char* out, int cap) {
         "\"dawSinkBits\":%u,\"dawSinkRate\":%u,\"dawSinkConfigured\":%d,"
         "\"dawSinkEndpoint\":\"%s\"}",
         InterlockedCompareExchange(&g_b.running, 0, 0) ? "true" : "false",
-        (unsigned long long)sw, g_b.sr, g_b.nbs,
-        drvEsc, g_b.outPair, g_b.ioCh,
-        g_b.inCh, g_b.outCh, g_b.inLat, g_b.outLat,
+        (unsigned long long)sw, snap.sr, snap.nbs,
+        drvEsc, snap.outPair, snap.ioCh,
+        snap.inCh, snap.outCh, snap.inLat, snap.outLat,
         (double)peakIn, (double)peakOut, cbUs,
-        g_b.startRc, noteEsc,
+        snap.startRc, noteEsc,
         (long)InterlockedCompareExchange(&g_b.userBypass, 0, 0),
         (long)InterlockedCompareExchange(&g_b.tc.testKind, 0, 0),
-        g_b.paramsApplied, g_b.paramsFailed,
+        snap.paramsApplied, snap.paramsFailed,
         resetPending ? 1 : 0,
         latenciesChanged ? 1 : 0,
-        g_b.dropouts,
-        g_b.gate.enabled && g_b.gate.gated ? 1 : 0, g_b.gate.IdleMs(),
+        snap.dropouts,
+        g_b.gate.enabled.load(std::memory_order_relaxed) &&
+                g_b.gate.gated.load(std::memory_order_relaxed)
+            ? 1
+            : 0,
+        g_b.gate.IdleMs(),
         eng,
-        (g_b.engine && g_b.processGeometry) ? "true" : "false",
+        snap.engineOk ? "true" : "false",
         daw.seen ? 1 : 0, daw.active ? 1 : 0,
         (unsigned long long)daw.frames,
         (double)daw.peakIn, (double)daw.peakOut, daw.sr, daw.ch,
@@ -1139,43 +1261,43 @@ int asio_test_stop() {
 
 // ---- 插件槽（单引擎）----
 int asio_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     return auraplugin::SlotLoad(g_b.engine, g_pluginFns, g_pluginMirror,
                                 slot, path, plugin_id);
 }
 
 int asio_plugin_slot_unload(int slot) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     return auraplugin::SlotUnload(g_b.engine, g_pluginFns, g_pluginMirror,
                                   slot);
 }
 
 int asio_plugin_slot_set_bypass(int slot, int bypass) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     return auraplugin::SlotSetBypass(g_b.engine, g_pluginFns,
                                      g_pluginMirror, slot, bypass);
 }
 
 int asio_plugin_slot_get_bypass(int slot) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.getBypass(g_b.engine, slot);
 }
 
 unsigned asio_plugin_slot_get_latency(int slot) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.getLatency(g_b.engine, slot);
 }
 
 int asio_plugin_slot_get_status(int slot, char* out, int cap) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) {
+    PluginSessionGuard guard;  // RV27-B-02
+    if (!guard.ok()) {
         if (out && cap > 0) out[0] = 0;
         return 0;
     }
@@ -1183,64 +1305,64 @@ int asio_plugin_slot_get_status(int slot, char* out, int cap) {
 }
 
 int asio_plugin_slot_show_editor(int slot, const char* title) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.showEditor(g_b.engine, slot, title);
 }
 
 int asio_plugin_slot_close_editor(int slot) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.closeEditor(g_b.engine, slot);
 }
 
 int asio_plugin_slot_is_editor_open(int slot) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.isEditorOpen(g_b.engine, slot);
 }
 
 int asio_plugin_slot_save_preset(int slot, const char* path) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.savePreset(g_b.engine, slot, path);
 }
 
 int asio_plugin_slot_load_preset(int slot, const char* path) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     if (!g_b.engine || !g_pluginFns.Ready()) return 0;
     return g_pluginFns.loadPreset(g_b.engine, slot, path);
 }
 
 int asio_plugin_slot_set_insert_stage(int slot, int stage) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     return auraplugin::SlotSetStage(g_b.engine, g_pluginFns,
                                     g_pluginMirror, slot, stage);
 }
 
 int asio_plugin_slot_get_insert_stage(int slot) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 3;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 3;
     if (!g_b.engine || !g_pluginFns.Ready()) return 3;
     return g_pluginFns.getStage(g_b.engine, slot);
 }
 
 int asio_plugin_slot_set_channels(int slot, int channels) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0;
     return auraplugin::SlotSetChannels(g_b.engine, g_pluginFns,
                                        g_pluginMirror, slot, channels);
 }
 
 int asio_plugin_slot_get_channels(int slot) {
-    std::lock_guard<std::mutex> lock(g_pluginControlMutex);
-    if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0xFF;
+    PluginSessionGuard guard;  // RV27-B-02 代际+running 复检
+    if (!guard.ok()) return 0xFF;
     return auraplugin::SlotGetChannels(g_b.engine, g_pluginFns, slot);
 }
 

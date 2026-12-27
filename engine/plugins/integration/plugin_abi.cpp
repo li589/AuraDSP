@@ -1,3 +1,4 @@
+#include "control_call_guard.h"
 #include "engine_internal.h"
 #include "plugins/driver/plugin_chain_component.h"
 
@@ -16,6 +17,8 @@ auradsp::PluginHostManager* plugin_host(auradsp_handle h) {
 extern "C" {
 
 int auradsp_plugin_scan(auradsp_handle h, const char* extra_dirs_json, int deep_scan) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
 #ifdef AURADSP_NO_PLUGIN_EDITOR
     // APO 风味（Part I D1/Q0-5）：扫描与编辑器永留 App 侧，
     // 本风味在 ABI 边界返回与 stub 一致的不支持口径。
@@ -30,6 +33,8 @@ int auradsp_plugin_scan(auradsp_handle h, const char* extra_dirs_json, int deep_
 }
 
 int auradsp_plugin_scan_begin(auradsp_handle h, const char* extra_dirs_json, int deep_scan) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
 #ifdef AURADSP_NO_PLUGIN_EDITOR
     (void)h; (void)extra_dirs_json; (void)deep_scan;
     return 0;
@@ -42,6 +47,8 @@ int auradsp_plugin_scan_begin(auradsp_handle h, const char* extra_dirs_json, int
 }
 
 int auradsp_plugin_scan_step(auradsp_handle h, int max_items) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
 #ifdef AURADSP_NO_PLUGIN_EDITOR
     (void)h; (void)max_items;
     return 0;
@@ -53,6 +60,8 @@ int auradsp_plugin_scan_step(auradsp_handle h, int max_items) {
 }
 
 int auradsp_plugin_scan_progress(auradsp_handle h, int* out_total) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) { if (out_total) *out_total = 0; return -1; }
 #ifdef AURADSP_NO_PLUGIN_EDITOR
     (void)h;
     if (out_total) *out_total = 0;
@@ -67,6 +76,8 @@ int auradsp_plugin_scan_progress(auradsp_handle h, int* out_total) {
 }
 
 int auradsp_plugin_scan_end(auradsp_handle h) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
 #ifdef AURADSP_NO_PLUGIN_EDITOR
     (void)h;
     return 0;
@@ -78,12 +89,16 @@ int auradsp_plugin_scan_end(auradsp_handle h) {
 }
 
 int auradsp_plugin_get_count(auradsp_handle h) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host) return 0;
     return (int)host->getScannedCount();
 }
 
 int auradsp_plugin_get_item(auradsp_handle h, int index, char* out_json, int max_len) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || !out_json || max_len <= 1 || index < 0) return 0;
     std::string json = host->getScannedItemJson((size_t)index);
@@ -98,6 +113,8 @@ int auradsp_plugin_get_item(auradsp_handle h, int index, char* out_json, int max
 }
 
 int auradsp_plugin_get_all(auradsp_handle h, char* out_json, int max_len) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || !out_json || max_len <= 1) return 0;
     std::string json = host->getAllScannedJson();
@@ -112,6 +129,8 @@ int auradsp_plugin_get_all(auradsp_handle h, char* out_json, int max_len) {
 }
 
 int auradsp_plugin_get_num_slots(auradsp_handle h) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return (int)auradsp::PluginHostManager::kMaxPluginSlots;
     (void)h;
     return (int)auradsp::PluginHostManager::kMaxPluginSlots;
 }
@@ -131,6 +150,8 @@ int auradsp_plugin_probe(auradsp_handle h, const char* path,
         }
         return 0;
     };
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return write_err("invalid-arg");
     auto* host = plugin_host(h);
     if (!host || !path || !*path) return write_err("invalid-arg");
     if (!out_json || out_cap <= 1) return write_err("buffer-too-small");
@@ -155,6 +176,8 @@ int auradsp_plugin_probe(auradsp_handle h, const char* path,
 }
 
 int auradsp_plugin_slot_load(auradsp_handle h, int slot, const char* path, const char* plugin_id) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || !path || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -171,6 +194,8 @@ int auradsp_plugin_slot_load(auradsp_handle h, int slot, const char* path, const
 }
 
 int auradsp_plugin_slot_unload(auradsp_handle h, int slot) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -179,6 +204,8 @@ int auradsp_plugin_slot_unload(auradsp_handle h, int slot) {
 }
 
 int auradsp_plugin_slot_load_async(auradsp_handle h, int slot, const char* path, const char* plugin_id) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -193,6 +220,8 @@ int auradsp_plugin_slot_load_async(auradsp_handle h, int slot, const char* path,
 }
 
 int auradsp_plugin_slot_unload_async(auradsp_handle h, int slot) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -200,6 +229,8 @@ int auradsp_plugin_slot_unload_async(auradsp_handle h, int slot) {
 }
 
 int auradsp_plugin_slot_task_state(auradsp_handle h, int slot) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -207,6 +238,8 @@ int auradsp_plugin_slot_task_state(auradsp_handle h, int slot) {
 }
 
 int auradsp_plugin_slot_set_bypass(auradsp_handle h, int slot, int bypass) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -215,6 +248,8 @@ int auradsp_plugin_slot_set_bypass(auradsp_handle h, int slot, int bypass) {
 }
 
 int auradsp_plugin_slot_get_bypass(auradsp_handle h, int slot) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 1;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 1;
@@ -222,6 +257,8 @@ int auradsp_plugin_slot_get_bypass(auradsp_handle h, int slot) {
 }
 
 uint32_t auradsp_plugin_slot_get_latency(auradsp_handle h, int slot) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -229,6 +266,8 @@ uint32_t auradsp_plugin_slot_get_latency(auradsp_handle h, int slot) {
 }
 
 int auradsp_plugin_slot_get_status(auradsp_handle h, int slot, char* out_json, int max_len) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || !out_json || max_len <= 1 || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -244,6 +283,8 @@ int auradsp_plugin_slot_get_status(auradsp_handle h, int slot, char* out_json, i
 }
 
 int auradsp_plugin_slot_show_editor(auradsp_handle h, int slot, const char* title) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
 #ifdef AURADSP_NO_PLUGIN_EDITOR
     (void)h; (void)slot; (void)title;
     return 0;
@@ -256,6 +297,8 @@ int auradsp_plugin_slot_show_editor(auradsp_handle h, int slot, const char* titl
 }
 
 int auradsp_plugin_slot_close_editor(auradsp_handle h, int slot) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
 #ifdef AURADSP_NO_PLUGIN_EDITOR
     (void)h; (void)slot;
     return 0;
@@ -269,6 +312,8 @@ int auradsp_plugin_slot_close_editor(auradsp_handle h, int slot) {
 }
 
 int auradsp_plugin_slot_is_editor_open(auradsp_handle h, int slot) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
 #ifdef AURADSP_NO_PLUGIN_EDITOR
     (void)h; (void)slot;
     return 0;
@@ -281,6 +326,8 @@ int auradsp_plugin_slot_is_editor_open(auradsp_handle h, int slot) {
 }
 
 int auradsp_plugin_slot_save_preset(auradsp_handle h, int slot, const char* path) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || !path || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -288,6 +335,8 @@ int auradsp_plugin_slot_save_preset(auradsp_handle h, int slot, const char* path
 }
 
 int auradsp_plugin_slot_load_preset(auradsp_handle h, int slot, const char* path) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || !path || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -295,6 +344,8 @@ int auradsp_plugin_slot_load_preset(auradsp_handle h, int slot, const char* path
 }
 
 int auradsp_plugin_slot_set_insert_stage(auradsp_handle h, int slot, int stage) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -303,6 +354,8 @@ int auradsp_plugin_slot_set_insert_stage(auradsp_handle h, int slot, int stage) 
 }
 
 int auradsp_plugin_slot_get_insert_stage(auradsp_handle h, int slot) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 3;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 3;
@@ -310,6 +363,8 @@ int auradsp_plugin_slot_get_insert_stage(auradsp_handle h, int slot) {
 }
 
 int auradsp_plugin_slot_set_channels(auradsp_handle h, int slot, int mask) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0;
@@ -318,12 +373,16 @@ int auradsp_plugin_slot_set_channels(auradsp_handle h, int slot, int mask) {
 }
 
 int auradsp_plugin_slot_get_channels(auradsp_handle h, int slot) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0xFF;
     auto* host = plugin_host(h);
     if (!host || slot < 0 ||
         slot >= (int)auradsp::PluginHostManager::kMaxPluginSlots) return 0xFF;
     return (int)host->getChannelMaskSlot((size_t)slot);
 }
 
+/* RV27-B-01：以下 legacy 单槽包装全部转调已套守卫的 slot_* 入口，
+ * 不再重复套守卫（嵌套计数虽无害，但无必要）。 */
 int auradsp_plugin_load(auradsp_handle h, const char* path, const char* plugin_id) {
     return auradsp_plugin_slot_load(h, 0, path, plugin_id);
 }
@@ -349,12 +408,16 @@ int auradsp_plugin_get_status(auradsp_handle h, char* out_json, int max_len) {
 }
 
 int auradsp_plugin_set_pdc(auradsp_handle h, int enable) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     if (!h || !h->plugin.chain) return 0;
     h->plugin.chain->setPdc(enable != 0);
     return 1;
 }
 
 int auradsp_plugin_get_pdc(auradsp_handle h) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     if (!h || !h->plugin.chain) return 0;
     return h->plugin.chain->pdc() ? 1 : 0;
 }
@@ -363,17 +426,23 @@ int auradsp_plugin_get_pdc(auradsp_handle h) {
  * （含 PDC）不进音频路径，槽位挂载状态保留、厂商 DSP 不受影响。
  * 原子布尔，桥控制线程调用安全（音频线程 acquire 读）。 */
 int auradsp_plugin_chain_set_enabled(auradsp_handle h, int enabled) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     if (!h || !h->plugin.chain) return 0;
     h->plugin.chain->setEnabled(enabled != 0);
     return 1;
 }
 
 int auradsp_plugin_chain_get_enabled(auradsp_handle h) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     if (!h || !h->plugin.chain) return 0;
     return h->plugin.chain->enabled() ? 1 : 0;
 }
 
 uint32_t auradsp_plugin_get_total_latency(auradsp_handle h) {
+    ControlCallGuard guard(h);
+    if (!guard.ok()) return 0;
     if (!h || !h->plugin.chain) return 0;
     return h->plugin.chain->totalLatency();
 }

@@ -80,7 +80,7 @@ typedef _ChPeaksC = Int32 Function(Pointer<Float>, Int32);
 typedef _ChPeaksDart = int Function(Pointer<Float>, int);
 typedef _PcmReadC = Int32 Function(Pointer<Float>, Int32);
 typedef _PcmReadDart = int Function(Pointer<Float>, int);
-typedef _TestStartC = Int32 Function(Int32, Pointer<Float>, Int32, Int32, Int32);
+typedef _TestStartC = Int32 Function(Int32, Pointer<Float>, Int32, Int32, Int32,);
 typedef _TestStartDart = int Function(int, Pointer<Float>, int, int, int);
 typedef _TestStopC = Int32 Function();
 typedef _TestStopDart = int Function();
@@ -103,10 +103,21 @@ bool bridgeSetParamOk(String? bridgeId, int rc) =>
 bool bridgeSetParamStrOk(String? bridgeId, int rc) =>
     bridgeId == 'vm' ? rc > 0 : rc == 0;
 
+/// RV27-A-03：桥侧未生效是否算「真失败」需分侧提示。VB rc=0 是
+/// 无客户端引擎在服（待机常态，镜像会在客户端接入时回放），
+/// 不算失败、不提示；负 rc / 异常 / ASIO·VAIO 非零才是真失败。
+bool bridgeFailureIsReal(String? bridgeId, int? rc, Object? error) =>
+    error != null || rc == null || rc < 0 || bridgeId != 'vm';
+
 /// M8（2026-12-25 owner 裁定 A）：桥模式独立应用。
 /// 本地引擎与桥引擎是两套句柄，本地失败不得阻断桥；只要桥成功，
 /// 字符串参数即视为已应用（用于镜像/状态回执），同时保留本地 rc 供诊断。
-({bool ok, bool bridgeApplied}) resolveBridgeStringResult({
+///
+/// RV27-A-03：回执分侧——ok 仍为任一侧成功（M8 语义不变），但
+/// localOk/bridgeFailed 必须随回执上送状态层分侧呈现，单侧失败
+/// 不得被合并布尔掩盖；镜像分侧记账见 audio_isolate 的
+/// localStrStale（桥成功本地失败时退桥重放）。
+({bool ok, bool bridgeApplied, bool localOk, bool bridgeFailed}) resolveBridgeStringResult({
   required int localRc,
   required String? bridgeId,
   required int? bridgeRc,
@@ -118,7 +129,11 @@ bool bridgeSetParamStrOk(String? bridgeId, int rc) =>
       bridgeError == null &&
       bridgeRc != null &&
       bridgeSetParamStrOk(bridgeId, bridgeRc);
-  return (ok: localOk || bridgeApplied, bridgeApplied: bridgeApplied);
+  return (ok: localOk || bridgeApplied, bridgeApplied: bridgeApplied,
+    localOk: localOk,
+    bridgeFailed: bridgeRequested &&
+        !bridgeApplied &&
+        bridgeFailureIsReal(bridgeId, bridgeRc, bridgeError),);
 }
 
 /// 原生读数钳制（APP1-130）：返回值不得超过调用方缓冲容量，
@@ -160,11 +175,11 @@ class AudioBridgeCore {
 
   late final BridgePluginFfi plugin = BridgePluginFfi(dylib, prefix);
   late final _DetectDart _detect =
-      dylib.lookupFunction<_DetectC, _DetectDart>('ab_detect');
+      dylib.lookupFunction<_DetectC, _DetectDart>('ab_detect',);
   late final _StopDart _stop =
-      dylib.lookupFunction<_StopC, _StopDart>('ab_stop');
+      dylib.lookupFunction<_StopC, _StopDart>('ab_stop',);
   late final _StatusDart _status =
-      dylib.lookupFunction<_StatusC, _StatusDart>('ab_status');
+      dylib.lookupFunction<_StatusC, _StatusDart>('ab_status',);
   late final _SetParamDart _setParam =
       dylib.lookupFunction<_SetParamC, _SetParamDart>('ab_set_param');
   late final _VizReadDart _vizRead =
@@ -194,7 +209,7 @@ class AudioBridgeCore {
   late final _TestStopDart _testStop =
       dylib.lookupFunction<_TestStopC, _TestStopDart>('ab_test_stop');
   late final _BypassDart _bypass =
-      dylib.lookupFunction<_BypassC, _BypassDart>('ab_bypass');
+      dylib.lookupFunction<_BypassC, _BypassDart>('ab_bypass',);
   late final _SetParamStrDart _setParamStr = dylib.lookupFunction<
       _SetParamStrC, _SetParamStrDart>('ab_set_param_str');
   late final _GetParamDart _getParam =
@@ -271,7 +286,7 @@ class AudioBridgeCore {
       _chPeaksProbed = true;
       try {
         _chPeaks = dylib.lookupFunction<_ChPeaksC, _ChPeaksDart>(
-            'ab_viz_channel_peaks');
+            'ab_viz_channel_peaks',);
       } catch (e, st) {
         swallow(e, st);
         _chPeaks = null;
@@ -351,7 +366,7 @@ class AudioBridgeCore {
   /// 测试注入：kind 1=正弦440 2=粉噪 3=文件（pcm 交织立体声 float32）。
   /// bridge 内拷贝，返回后调用方可释放。
   int testStart(int kind,
-      {Pointer<Float>? pcm, int frames = 0, int ch = 2, int rate = 0}) {
+      {Pointer<Float>? pcm, int frames = 0, int ch = 2, int rate = 0,}) {
     final p = pcm ?? nullptr;
     return _testStart(kind, p, frames, ch, rate);
   }
@@ -498,7 +513,7 @@ void replayBridgeSession(
       continue;
     }
     final value = e.key == 'channels.count'
-        ? clampChannelsToCapability(e.value.value.toInt(), capabilityCh)
+        ? clampChannelsToCapability(e.value.value.toInt(), capabilityCh,)
             .toDouble()
         : e.value.value;
     final rc = b.setParam(e.key, isFloat: e.value.isFloat, value: value);
@@ -526,7 +541,7 @@ void replayBridgeSession(
   }
   if (lpEnable != null) {
     final rc = b.setParam('liveprog.enable',
-        isFloat: lpEnable.isFloat, value: lpEnable.value);
+        isFloat: lpEnable.isFloat, value: lpEnable.value,);
     if (bridgeSetParamOk(bridgeId, rc)) {
       ++n;
     } else {
@@ -537,7 +552,7 @@ void replayBridgeSession(
   final bypassRc = b.setBypass(bypass);
   if (!bridgeSetParamOk(bridgeId, bypassRc)) ++failed;
   dbgLog('bridge($tag): replay params=$n str=$ns '
-      'skipped=$skipped failed=$failed bypass=$bypass rc=$bypassRc');
+      'skipped=$skipped failed=$failed bypass=$bypass rc=$bypassRc',);
 }
 
 /// 桥生命周期与互斥的唯一入口（音频 isolate 内使用）。
@@ -632,7 +647,7 @@ class BridgeManager {
   /// 桥 start 成功后按插件槽镜像回放（桥内引擎是新建的空状态）。
   /// [send] 用于把回执事件发回主 isolate（事件名/字段与旧实现一致）。
   void replayPluginMirror(AudioBridgeCommon b,
-      List<PluginSlotCfg> slots, void Function(Map<String, dynamic>) send) {
+      List<PluginSlotCfg> slots, void Function(Map<String, dynamic>) send,) {
     final pb = b.plugin;
     var ok = 0;
     var failed = 0;
@@ -650,7 +665,7 @@ class BridgeManager {
         final settersOk = chRc == 1 && stageRc == 1 && bypassRc == 1;
         if (!settersOk) {
           dbgLog('plugin: bridge replay slot $i setter rc '
-              'ch=$chRc stage=$stageRc bypass=$bypassRc');
+              'ch=$chRc stage=$stageRc bypass=$bypassRc',);
           ++failed;
         } else {
           c.stage = pb.getInsertStage(i);

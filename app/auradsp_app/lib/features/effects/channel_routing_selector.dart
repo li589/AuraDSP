@@ -93,22 +93,11 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
     return code;
   }
 
-  String _getSummaryText(
-    AppLocalizations l,
-    int mask,
-    int ch,
-    bool isStereoPath,
-  ) {
-    if (isStereoPath) {
-      return l.routingStereoPathSummary;
-    }
-    final layout = widget.model.channelsLayout;
-    final activeChannels = channelLayoutFor(ch, layout: layout);
-    int selected = 0;
-    for (final c in activeChannels) {
-      if ((mask & (1 << c.bit)) != 0) selected++;
-    }
-    return l.routingSelectedCount(selected, activeChannels.length);
+  String _getStatusText(AppLocalizations l, AppModel m) {
+    if (m.effectiveChannelCount == 2) return l.routingStatusDisabledStereo;
+    if (m.channelsMode == 0) return l.routingStatusDisabledMatrix;
+    if (m.spatialBinauralActive) return l.routingStatusDisabledBinaural;
+    return l.routingStatusAvailable;
   }
 
   @override
@@ -123,13 +112,8 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
         final layout = widget.model.channelsLayout;
         final isStereo = widget.model.isStereoPath;
         final mask = _mask;
-        final summary = _getSummaryText(l, mask, ch, isStereo);
+        final status = _getStatusText(l, widget.model);
         final activeChannels = channelLayoutFor(ch, layout: layout);
-        int selected = 0;
-        for (final c in activeChannels) {
-          if ((mask & (1 << c.bit)) != 0) selected++;
-        }
-        final isFull = selected == activeChannels.length;
 
         return Container(
           margin: const EdgeInsets.only(top: AuraSpace.sm),
@@ -181,22 +165,20 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: (isStereo || isFull)
+                          color: isStereo
                               ? p.panelRaised
                               : p.accent.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                            color: (isStereo || isFull)
+                            color: isStereo
                                 ? p.hairline
                                 : p.accent.withValues(alpha: 0.4),
                           ),
                         ),
                         child: Text(
-                          summary,
+                          status,
                           style: captionOf(p,
-                                  color: (isStereo || isFull)
-                                      ? p.textDim
-                                      : p.accent)
+                                  color: isStereo ? p.textDim : p.accent)
                               .copyWith(
                             fontWeight: FontWeight.bold,
                             fontSize: 10,
@@ -217,35 +199,6 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                     children: [
                       Divider(height: 1, thickness: 0.5, color: p.hairline),
                       const SizedBox(height: 8),
-
-                      // U-6: 立体声/矩阵路径诚实提示
-                      if (isStereo) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 6),
-                          margin: const EdgeInsets.only(bottom: 8),
-                          decoration: BoxDecoration(
-                            color: p.panelRaised.withValues(alpha: 0.5),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: p.hairline),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(Icons.info_outline_rounded,
-                                  size: 14, color: p.textDim),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  l.routingStereoPathHint,
-                                  style: captionOf(p, color: p.textDim)
-                                      .copyWith(fontSize: 11),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
 
                       // 同行显示：左侧为当前布局存在的声道 Chips，右侧并排右对齐小字快捷按钮（不显示“快速选择”字样）
                       // 窄屏（用户裁定 2026-12-04）：快捷按钮整组隐藏，声道按钮只留 FL/FR/C 等英文缩写。
@@ -332,61 +285,73 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
     ({int bit, String code}) ch,
     int mask,
   ) {
-    final isSelected = (mask & (1 << ch.bit)) != 0;
+    final enabled = !widget.model.isStereoPath;
+    final isSelected = enabled && (mask & (1 << ch.bit)) != 0;
     final name = _channelName(l10nOf(context), ch.code);
     // 窄屏只显示 FL/FR/C 等英文缩写（用户裁定 2026-12-04），宽屏保留中文名。
     final compact = context.isMobile;
 
     return Semantics(
-      button: true,
+      button: enabled,
+      enabled: enabled,
       selected: isSelected,
       label: '${ch.code} $name',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: () => _updateMask(_toggleBit(mask, ch.bit)),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            // UX-FX-14：触屏纵 padding 抬到整 chip ≥44 高。
-            padding: EdgeInsets.symmetric(
-                horizontal: 8, vertical: context.usesTouchInput ? 14 : 5),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? p.accent.withValues(alpha: 0.18)
-                : p.panelRaised.withValues(alpha: 0.4),
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
             borderRadius: BorderRadius.circular(6),
-            border: Border.all(
-              color: isSelected ? p.accent : p.hairline,
-              width: isSelected ? 1.2 : 1.0,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                size: 13,
-                color: isSelected ? p.accent : p.textDim,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                ch.code,
-                style: monoOf(p).copyWith(
-                  color: isSelected ? p.text : p.textDim,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                  fontSize: 11,
+            mouseCursor: enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onTap: enabled ? () => _updateMask(_toggleBit(mask, ch.bit)) : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              // UX-FX-14：触屏纵 padding 抬到整 chip ≥44 高。
+              padding: EdgeInsets.symmetric(
+                  horizontal: 8, vertical: context.usesTouchInput ? 14 : 5),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? p.accent.withValues(alpha: 0.18)
+                    : p.panelRaised.withValues(alpha: 0.4),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: isSelected ? p.accent : p.hairline,
+                  width: isSelected ? 1.2 : 1.0,
                 ),
               ),
-              const SizedBox(width: 3),
-              if (!compact)
-                Text(
-                  name,
-                  style: captionOf(p, color: isSelected ? p.text : p.textDim).copyWith(
-                    fontSize: 10,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isSelected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 13,
+                    color: isSelected ? p.accent : p.textDim,
                   ),
-                ),
-            ],
+                  const SizedBox(width: 5),
+                  Text(
+                    ch.code,
+                    style: monoOf(p).copyWith(
+                      color: isSelected ? p.text : p.textDim,
+                      fontWeight:
+                          isSelected ? FontWeight.bold : FontWeight.normal,
+                      fontSize: 11,
+                    ),
+                  ),
+                  const SizedBox(width: 3),
+                  if (!compact)
+                    Text(
+                      name,
+                      style: captionOf(
+                        p,
+                        color: isSelected ? p.text : p.textDim,
+                      ).copyWith(fontSize: 10),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -396,36 +361,52 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
 
   Widget _buildPresetChip(BuildContext context, AuraPalette p, String label,
       int targetMask, int currentMask, int layoutMask) {
-    final isCurrent = ChannelRoutingSelector.presetIsCurrent(
-        currentMask: currentMask,
-        targetMask: targetMask,
-        layoutMask: layoutMask);
-    return Semantics(
-      button: true,
-      selected: isCurrent,
-      label: label,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(4),
-        onTap: () => _updateMask(ChannelRoutingSelector.applyPreset(
+    final enabled = !widget.model.isStereoPath;
+    final isCurrent = enabled &&
+        ChannelRoutingSelector.presetIsCurrent(
             currentMask: currentMask,
             targetMask: targetMask,
-            layoutMask: layoutMask)),
-        child: Container(
-          padding: EdgeInsets.symmetric(
-              horizontal: 8, vertical: context.usesTouchInput ? 14 : 2),
-        decoration: BoxDecoration(
-          color: isCurrent ? p.accent.withValues(alpha: 0.12) : Colors.transparent,
+            layoutMask: layoutMask);
+    return Semantics(
+      button: enabled,
+      enabled: enabled,
+      selected: isCurrent,
+      label: label,
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.45,
+        child: InkWell(
           borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: isCurrent ? p.accent.withValues(alpha: 0.4) : p.hairline.withValues(alpha: 0.6),
-          ),
-        ),
-        child: Text(
-          label,
-          style: captionOf(p, color: isCurrent ? p.accent : p.textDim).copyWith(
-            fontSize: 10,
-            fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-          ),
+          mouseCursor: enabled
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
+          onTap: enabled
+              ? () => _updateMask(ChannelRoutingSelector.applyPreset(
+                  currentMask: currentMask,
+                  targetMask: targetMask,
+                  layoutMask: layoutMask))
+              : null,
+          child: Container(
+            padding: EdgeInsets.symmetric(
+                horizontal: 8, vertical: context.usesTouchInput ? 14 : 2),
+            decoration: BoxDecoration(
+              color: isCurrent
+                  ? p.accent.withValues(alpha: 0.12)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(
+                color: isCurrent
+                    ? p.accent.withValues(alpha: 0.4)
+                    : p.hairline.withValues(alpha: 0.6),
+              ),
+            ),
+            child: Text(
+              label,
+              style: captionOf(p, color: isCurrent ? p.accent : p.textDim)
+                  .copyWith(
+                fontSize: 10,
+                fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
           ),
         ),
       ),

@@ -2555,8 +2555,12 @@ legacy Enable/SetParam/SetGain 双提交、RT 立体声读工作集/MC 读设备
 `dsp/spatial/spatial_late.cpp`（reset 只清有效延迟长度）、
 `dsp/dsp_spatial.cpp`（rollTilt/airA/airG/全通长度/HRIR taps 块首外提；
 HRIR 卷积拆不回绕+回绕两段去逐 tap while）。非 legacy 条目，按门禁
-G2 仍在本册登记编号。行为逐值不变（求和顺序与系数同式），仅去 RT
-热路径重复除法/超越函数与回绕分支。
+G2 仍在本册登记编号。行为基本不变、仅去 RT 热路径重复除法/超越
+函数与回绕分支；订正（RV27-B-09）：linear_tap 步长预计算
+（n*step 代替 n*(src-1)/(dst-1)）使重采样 tap 末位可与旧式差
+1 ulp 量级，「逐值不变」不成立（听感无关）。其余求和顺序与
+系数同式。RV27-B-09 起 HRIR 重采样整体移到控制线程 load，
+RT commit 只做整行拷贝。
 
 ## P-125 采样率相关兜底（2026-12-24，RV18-F-08）
 
@@ -2623,3 +2627,11 @@ rateScale 由 1.00 改为 0.99（alpha 约 -1%）；3/4 档保持 1.00。owner
 **测试**：`dsp_boundary_test liveprog` 新增编译线程 + setter 线程 + RT 线程
 并发断言（setter p99 ≤ 5ms、RT 块有界、输出有限）；`smoke_liveprog_race.py`
 新增 Phase 2b setter p99 断言；liveprog 系列 smoke 全绿。
+
+## P-128 stereoEnhancement.c — 真展宽：保留中置、只放大侧向分量（2026-12-27）
+
+- **位置**：`jdsp/Effects/stereoEnhancement.c` `StereoEnhancementSetParam`、`StereoEnhancementProcess`。
+- **动机**：旧算法把 `mix` 当作 center/side 交叉淡化：`out = side*mix + centre*(1-mix)`，在 `mix=0.5` 输出恰为原信号一半（-6 dB），`mix=1` 把纯中置信号完全消掉；用户反馈“立体声扩展打开后声音随扩展强度变小、开大损伤音质”。P-015 的 +1.4 dB 补偿无法抵消该电平跌落。
+- **内容**：`mix` 改为侧向增益：`out = centre + (band - centre) * (1 + mix)`；`mix=0` 为原信号，`mix=1` 侧向分量 2×，中置不变；`gain` 固定 1.0，不再做 center/side 交叉淡化。分带路径同样按 `bandMix[j]` 放大侧向分量。
+- **行为影响**：单声道/中置内容不再随扩展度衰减；高扩展度不再剥离中置人声；侧向分量增强，整体响度不降。`smoke_stereo.py` 增加单声道电平保持与中置保持断言。
+- **上游同步冲突风险**：低（单文件两处函数内修改）。

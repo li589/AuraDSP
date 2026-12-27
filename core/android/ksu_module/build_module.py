@@ -2,15 +2,15 @@
 """build_module.py — package the AuraDSP KSU module zip.
 
 Inputs:  ksu_module/ (module skeleton) + ../hal/effect/build/libauradsp_effect.so
-Output:  ksu_module/out/AuaraDSP_Engine_v<ver>.zip
+Output:  ksu_module/out/AuraDSP_Engine_v<ver>.zip
 
 版本双线规范（docs/10-架构/版本双线规范-2026-12-08.md）：
 本模块走独立版本线，与 Win/Linux/Android App 的主线版本解耦。
 version / versionCode 由 module.prop 读取，文件名自动生成为
-AuaraDSP_Engine_v{version}.zip（例如 0.1.0 -> AuaraDSP_Engine_v0.1.0.zip）。
+AuraDSP_Engine_v{version}.zip（例如 0.1.0 -> AuraDSP_Engine_v0.1.0.zip）。
 
-Install: adb push out/AuaraDSP_Engine_v*.zip /data/local/tmp/
-         su -c 'ksud module install /data/local/tmp/AuaraDSP_Engine_v*.zip'
+Install: adb push out/AuraDSP_Engine_v*.zip /data/local/tmp/
+         su -c 'ksud module install /data/local/tmp/AuraDSP_Engine_v*.zip'
 Reboot to activate (post-fs-data.sh runs before audio services start).
 
 The .so is stripped at packaging time (the build keeps symbols for addr2line).
@@ -156,13 +156,26 @@ def validate_so(path):
 
 
 def check_freshness(so_path):
-    """AND-35：.so 不得旧于 HAL 源码（陈旧产物假绿进包）。"""
-    hal = Path(ANDROID_DIR) / "hal"
+    """AND-35/RV27 E-07：.so 不得旧于全部 HAL 输入（陈旧产物假绿进包）。
+
+    基线含 hal 源码、engine 内核、platform-src AIDL 源、aidl-gen 生成桩
+    与 stubs——仅引擎侧变更 + 缺 NDK 时 auto 沿用旧 .so 也在此判红，
+    不再只看 hal/{effect,src,include}。"""
+    root = Path(ANDROID_DIR)
+    hal = root / "hal"
     newest = 0.0
     newest_name = ""
-    for base in (hal / "effect", hal / "src", hal / "include"):
+    bases = (hal / "effect", hal / "src", hal / "include",
+             root / "engine", root / "platform-src",
+             root / "aidl-gen", root / "stubs")
+    for base in bases:
+        if not base.is_dir():
+            continue
         for f in base.rglob("*"):
-            if f.is_file() and f.suffix in (".cpp", ".h", ".txt"):
+            if "build" in f.parts:
+                continue
+            if f.is_file() and f.suffix in (
+                    ".cpp", ".h", ".hpp", ".c", ".txt", ".aidl", ".cmake"):
                 mtime = f.stat().st_mtime
                 if mtime > newest:
                     newest, newest_name = mtime, str(f)
@@ -230,7 +243,7 @@ def main() -> int:
 
     # 双线版本规范：文件名只带版本号，不带 code（模块名 AuraDSP Engine）。
     # 老格式 auradsp_effect_<ver>_code<code>.zip 已废弃。
-    zip_path = os.path.join(OUT, f"AuaraDSP_Engine_v{ver}.zip")
+    zip_path = os.path.join(OUT, f"AuraDSP_Engine_v{ver}.zip")
     if os.path.exists(zip_path):
         os.remove(zip_path)
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:

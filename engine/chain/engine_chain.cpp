@@ -985,7 +985,9 @@ void apply_comp(auradsp_handle h) {
         double gains[7];
         for (int i = 0; i < 7; ++i) {
             freqs[i] = (double)h->p.comp_freq[i].load(std::memory_order_relaxed);
-            gains[i] = (double)h->p.comp_gain[i].load(std::memory_order_relaxed);
+            /* RV27-F-04：逐段权重功能取消，经典模式与多段一致按标准压制
+             * （-1.0）处理；comp.gain1..7 仅保留参数兼容，不再参与增益律。 */
+            gains[i] = -1.0;
         }
         clamp_comp_bands(freqs);
         /* 仅在初次启用或挂起全量刷新（如采样率变更）时触发 forceRefresh；
@@ -1696,6 +1698,7 @@ void lp_sync_sliders_rt(auradsp_handle h) {
  *   LFE **直通**，完全不进 DSP（保护低频主干与超低音相位）
  *   上混：FL/FR 写处理后的 L/R；C/环绕一律由立体声对合成
  *         C=(L+R)*k、SL=L*k、SR=R*k、BL=(L-R)*0.5、BR=(R-L)*0.5
+ *         全部上混输出再乘固定能量归一 1/sqrt(2.5)（RV27 ENG-08）
  *         （RV22-ENG-04：源保留分支已删，理由见 mx_upmix 头注）
  *
  * 已知局限（ADR-003 已载明）：Phase A 下"立体声增强/Crossfeed"对 C/SL/SR
@@ -1705,6 +1708,14 @@ void lp_sync_sliders_rt(auradsp_handle h) {
 
 /* 各声道的标准 -3dB 下混/上混系数 (1 / sqrt(2) ≈ 0.70710678) */
 constexpr float kMxSqrtHalf = 0.70710678f;
+
+/* [RV27 ENG-08] 上混固定能量归一：2→M 合成矩阵的列范数为 sqrt(2.5)，
+ * 全部上混输出统一乘 1/sqrt(2.5) ≈ 0.63245553，使单声道/立体声内容的
+ * 总输出功率与下混立体声对一致（此前 L=R 时 C=1.414×、总功率 2.5×）。
+ * 固定系数不随布局变化；LFE 直通不缩放。 */
+constexpr float kMxEnergyNorm = 0.63245553f;
+/* 上混中置/侧环绕系数 = k × 归一（0.4472136），限幅器上混感知检波与硬钳共用。 */
+constexpr float kMxCenterCoeff = kMxSqrtHalf * kMxEnergyNorm;
 
 /* [channels.upmix_fill] 源活动门控的活动阈值（约 -80 dBFS）。严格判零
  * 会被 int16 链路的量化抖动击穿：Windows 混音器向 int16 端点（如 VAIO
@@ -1799,9 +1810,12 @@ bool mx_has_true_multichannel(const float* in, int frames, int ch) {
 
 /* 2→M 上混：前置写处理后 L/R，中置取和，LFE 原样还原。
  * [L-9 2026-12-22 / BUG-S02 系数 Phase]
- * - 立体声上混：SL/SR 维持 0.7071×；7.1 后环绕取侧向差信号
+ * - 立体声上混：SL/SR 取 0.7071×；7.1 后环绕取侧向差信号
  *   BL=(L-R)*0.5、BR=(R-L)*0.5，避免两对环绕完全相同（不做延迟/自适应
- *   去相关，属 Phase 1）；C=(L+R)*0.7071 保持居中恢复约 1.0×。
+ *   去相关，属 Phase 1）；C=(L+R)*0.7071 保持居中。
+ * [RV27 ENG-08] 全部上混输出（FL/FR/C/SL/SR/BL/BR/BC）统一乘
+ *   kMxEnergyNorm=1/sqrt(2.5)，把 L=R 单声道内容的总功率从 2.5×
+ *   归一到 1×；LFE 直通不缩放。
  * [RV22-ENG-04 2026-12-22] 删除「有源 C/SL/SR/BL/BR 保留源信号」分支：
  * 生产唯一调用点（auradsp_engine.cpp 矩阵路径）在本函数之前已用同一
  * mx_scratch、同一 1e-4 阈值做 mx_has_true_multichannel 粘滞判定——
@@ -1860,11 +1874,11 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
             continue;
         }
 
-        dp[ly.fl] = l;
-        dp[ly.fr] = r;
+        dp[ly.fl] = l * kMxEnergyNorm;
+        dp[ly.fr] = r * kMxEnergyNorm;
         if (ly.c >= 0) {
             const bool emit = !gated || fill[ly.c];
-            dp[ly.c] = emit ? (l + r) * kMxSqrtHalf : 0.0f;
+            dp[ly.c] = emit ? (l + r) * kMxCenterCoeff : 0.0f;
         }
         if (ly.lfe >= 0) {
             dp[ly.lfe] = std::isfinite(sp[ly.lfe]) ? sp[ly.lfe] : 0.0f;
@@ -1872,22 +1886,22 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         const float side = (l - r) * 0.5f;
         if (ly.sl >= 0) {
             const bool emit = !gated || fill[ly.sl];
-            dp[ly.sl] = emit ? l * kMxSqrtHalf : 0.0f;
+            dp[ly.sl] = emit ? l * kMxCenterCoeff : 0.0f;
         }
         if (ly.sr >= 0) {
             const bool emit = !gated || fill[ly.sr];
-            dp[ly.sr] = emit ? r * kMxSqrtHalf : 0.0f;
+            dp[ly.sr] = emit ? r * kMxCenterCoeff : 0.0f;
         }
         if (ly.bl >= 0) {
             const bool emit = !gated || fill[ly.bl];
-            dp[ly.bl] = emit ? side : 0.0f;
+            dp[ly.bl] = emit ? side * kMxEnergyNorm : 0.0f;
         }
         if (ly.br >= 0) {
             const bool emit = !gated || fill[ly.br];
-            dp[ly.br] = emit ? -side : 0.0f;
+            dp[ly.br] = emit ? -side * kMxEnergyNorm : 0.0f;
         }
         if (ly.bc >= 0) { /* [RV22 B-10] BC 必写出，不留宿主缓冲残留 */
-            dp[ly.bc] = (l + r) * 0.5f * kMxSqrtHalf;
+            dp[ly.bc] = (l + r) * 0.5f * kMxCenterCoeff;
         }
     }
 }
@@ -2020,18 +2034,22 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
     h->mc_limiter_la_active = use_la;
 
     /* [ADR-010] 矩阵路径上混感知检波：本对立体声随后被 mx_upmix 上混，中置
-     * 按 C = 0.7071*(L+R) 回填（c9e1ba62），仅看 L/R 真峰限幅后中置仍可到
-     * 门限的 1.414 倍。把中置真峰（按各路真峰之和的上界估）一并算进检波：
-     * 联动模式直接进联动目标；独立增益模式下中置 = 0.7071*(gL*|L|+gR*|R|)，
-     * 超门限时两路同乘一个补偿增益。只在本块确实回填中置时启用
+     * 按归一后系数 C = 0.4472*(L+R) 回填（RV27 ENG-08；旧 0.7071 系数下
+     * L/R 各自压到门限后中置仍可到 1.414× 门限）。把中置真峰（按各路真峰
+     * 之和的上界估）一并算进检波：联动模式直接进联动目标；独立增益模式下
+     * 中置 = 0.4472*(gL*|L|+gR*|R|)，超门限时两路同乘一个补偿增益。全掩码
+     * 下 L/R 压到门限后中置为 0.894× 门限，检波不再额外压；部分掩码未选侧
+     * 真直通时中置仍可越限，故仍只在本块确实回填中置时启用
      * （mx_center_will_refill），立体声内容走矩阵不因此多压。 */
-    /* [RV22 A-07] 单侧掩码时中置仍含未限幅侧，同样须检波：
-     * 任一前置入掩码即启用；中置是 L/R 的联合派生量，补偿增益对两路
-     * 前置同时生效（含未选侧），否则未选侧单独超限时中置压不动。
-     * 前瞻平滑可能让实际增益滞后于目标，第二遍后再做一次中置联合硬钳，
-     * 保证任何模式下上混中置都不超过门限。未选侧的「单声道门限硬钳」
-     * 仍按 R-02 裁定跳过（前视下 mask 外声道真直通），只有中置联合保护
-     * 会按需缩放两路前置。 */
+    /* [RV22 A-07 / RV27 B-03] 单侧掩码时中置仍含未限幅侧，同样须检波：
+     * 任一前置入掩码即启用；中置是 L/R 的联合派生量，补偿增益与联合硬钳
+     * 只作用于已选侧（mask 内），未选侧按 R-02 裁定保持真直通、绝不缩放。
+     * 因此单侧掩码且未选侧单独超限时，中置仍可能越限——这是 R-02 真直通
+     * 的已知边界，不再用缩放未选侧来掩盖。前瞻平滑可能让实际增益滞后于
+     * 目标，第二遍后再做一次中置联合硬钳（仅已选侧），保证已选侧贡献下
+     * 上混中置样本值不超过门限（RV27-B-04：硬钳按样本值 0.4472*(L+R)
+     * 缩放，只保证样本域；检波侧 4x ISP 真峰平滑滞后时，样本间中置真峰
+     * 仍可越限，不在此保证内）。 */
     const bool center_follows =
         upmix_follows && max_c == 2 && (mask & 3u) != 0u;
 
@@ -2080,12 +2098,13 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                     ? (link_mode ? linked_target : step_targets[c])
                     : 1.0f;
             }
-            const float center_after = kMxSqrtHalf *
+            const float center_after = kMxCenterCoeff *
                 (front_gain[0] * step_peaks[0] + front_gain[1] * step_peaks[1]);
             if (center_after > threshold && center_after > 1e-9f) {
                 const float extra = threshold / center_after;
-                front_gain[0] *= extra;
-                front_gain[1] *= extra;
+                for (int c = 0; c < 2; ++c) {
+                    if (mask & (1u << c)) front_gain[c] *= extra;
+                }
                 if (link_mode) linked_target *= extra;
             }
         }
@@ -2093,17 +2112,18 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
         // 第二遍：增益施加 (分支：1.5ms 高精母带前瞻模式 vs 0ms 零延迟实时模式)
         for (int c = 0; c < max_c; ++c) {
             const bool in_mask = (mask & (1u << c)) != 0;
-            const bool center_front = center_follows && c < 2;
-            if (!in_mask && !center_front && !use_la) {
+            if (!in_mask && !use_la) {
                 // 零延迟模式下未入掩码的声道直接保持原样直通
                 continue;
             }
 
             float g_target;
-            if (center_front) {
-                g_target = front_gain[c];
+            if (in_mask) {
+                g_target = center_follows
+                    ? front_gain[c]
+                    : (link_mode ? linked_target : step_targets[c]);
             } else {
-                g_target = in_mask ? (link_mode ? linked_target : step_targets[c]) : 1.0f;
+                g_target = 1.0f;
             }
             float final_s = 0.0f;
             float current_gain = 1.0f;
@@ -2117,7 +2137,7 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                 int read_pos = (pos + 1) % la_len;
                 float delayed_s = h->mc_limiter_la_buf[c][read_pos];
 
-                if (!in_mask && !center_front) {
+                if (!in_mask) {
                     h->mc_limiter_la_pos[c] = read_pos;
                     io[i * ch + c] = delayed_s;
                     continue;
@@ -2198,16 +2218,17 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
             }
         }
 
-        // 中置联合硬钳：前瞻平滑/部分掩码下，上混中置 = 0.7071*(L+R)
-        // 仍可能越过门限；两路前置同乘缩放保持声像，且保证中置 ≤ 门限。
+        // 中置联合硬钳：前瞻平滑/部分掩码下，上混中置 = 0.4472*(L+R)
+        // 仍可能越过门限；只缩放已选侧（mask 内），未选侧按 R-02 真直通。
+        // 单侧掩码且未选侧单独超限时中置仍可越限，属 R-02 已知边界。
         if (center_follows) {
             float l = io[i * ch + 0];
             float r = io[i * ch + 1];
-            const float center = (l + r) * kMxSqrtHalf;
+            const float center = (l + r) * kMxCenterCoeff;
             if (std::fabs(center) > threshold) {
                 const float scale = threshold / std::fabs(center);
-                io[i * ch + 0] = l * scale;
-                io[i * ch + 1] = r * scale;
+                if (mask & 1u) io[i * ch + 0] = l * scale;
+                if (mask & 2u) io[i * ch + 1] = r * scale;
             }
         }
     }

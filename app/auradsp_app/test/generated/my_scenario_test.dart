@@ -70,15 +70,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.filter.enable 位置偏离录制位置',
     );
-    final before1 = readParamValue(model, 'filter.enable');
     await tapControl(tester, finder1, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 2 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'filter.enable',
-      before1,
-      reason: '步骤 2 操作后模型参数 filter.enable 未发生变化',
+      true,
+      reason: '步骤 2 操作后模型参数 filter.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -99,15 +98,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.filter.enable 位置偏离录制位置',
     );
-    final before2 = readParamValue(model, 'filter.enable');
     await tapControl(tester, finder2, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 3 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'filter.enable',
-      before2,
-      reason: '步骤 3 操作后模型参数 filter.enable 未发生变化',
+      false,
+      reason: '步骤 3 操作后模型参数 filter.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -128,15 +126,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.filter.enable 位置偏离录制位置',
     );
-    final before3 = readParamValue(model, 'filter.enable');
     await tapControl(tester, finder3, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 4 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'filter.enable',
-      before3,
-      reason: '步骤 4 操作后模型参数 filter.enable 未发生变化',
+      true,
+      reason: '步骤 4 操作后模型参数 filter.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -157,15 +154,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.filter.enable 位置偏离录制位置',
     );
-    final before4 = readParamValue(model, 'filter.enable');
     await tapControl(tester, finder4, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 5 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'filter.enable',
-      before4,
-      reason: '步骤 5 操作后模型参数 filter.enable 未发生变化',
+      false,
+      reason: '步骤 5 操作后模型参数 filter.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -186,15 +182,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.deesser.enable 位置偏离录制位置',
     );
-    final before5 = readParamValue(model, 'deesser.enable');
     await tapControl(tester, finder5, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 6 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'deesser.enable',
-      before5,
-      reason: '步骤 6 操作后模型参数 deesser.enable 未发生变化',
+      false,
+      reason: '步骤 6 操作后模型参数 deesser.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -215,15 +210,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.deesser.enable 位置偏离录制位置',
     );
-    final before6 = readParamValue(model, 'deesser.enable');
     await tapControl(tester, finder6, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 7 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'deesser.enable',
-      before6,
-      reason: '步骤 7 操作后模型参数 deesser.enable 未发生变化',
+      true,
+      reason: '步骤 7 操作后模型参数 deesser.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -244,15 +238,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.deesser.enable 位置偏离录制位置',
     );
-    final before7 = readParamValue(model, 'deesser.enable');
     await tapControl(tester, finder7, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 8 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'deesser.enable',
-      before7,
-      reason: '步骤 8 操作后模型参数 deesser.enable 未发生变化',
+      false,
+      reason: '步骤 8 操作后模型参数 deesser.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -273,15 +266,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.deesser.enable 位置偏离录制位置',
     );
-    final before8 = readParamValue(model, 'deesser.enable');
     await tapControl(tester, finder8, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 9 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'deesser.enable',
-      before8,
-      reason: '步骤 9 操作后模型参数 deesser.enable 未发生变化',
+      true,
+      reason: '步骤 9 操作后模型参数 deesser.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -302,15 +294,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.gate.enable 位置偏离录制位置',
     );
-    final before9 = readParamValue(model, 'gate.enable');
     await tapControl(tester, finder9, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 10 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'gate.enable',
-      before9,
-      reason: '步骤 10 操作后模型参数 gate.enable 未发生变化',
+      true,
+      reason: '步骤 10 操作后模型参数 gate.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -331,15 +322,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.gate.enable 位置偏离录制位置',
     );
-    final before10 = readParamValue(model, 'gate.enable');
     await tapControl(tester, finder10, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 11 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'gate.enable',
-      before10,
-      reason: '步骤 11 操作后模型参数 gate.enable 未发生变化',
+      false,
+      reason: '步骤 11 操作后模型参数 gate.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -360,15 +350,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.gate.enable 位置偏离录制位置',
     );
-    final before11 = readParamValue(model, 'gate.enable');
     await tapControl(tester, finder11, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 12 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'gate.enable',
-      before11,
-      reason: '步骤 12 操作后模型参数 gate.enable 未发生变化',
+      true,
+      reason: '步骤 12 操作后模型参数 gate.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(
@@ -389,15 +378,14 @@ void main() {
       expectedWidthPx: 40.0,
       reason: 'param.gate.enable 位置偏离录制位置',
     );
-    final before12 = readParamValue(model, 'gate.enable');
     await tapControl(tester, finder12, anchor: Offset(0.5, 0.5));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull, reason: '步骤 13 不应引发布局溢出');
-    expectParamChanged(
+    expectParamValue(
       model,
       'gate.enable',
-      before12,
-      reason: '步骤 13 操作后模型参数 gate.enable 未发生变化',
+      false,
+      reason: '步骤 13 操作后模型参数 gate.enable 未变为录制值',
     );
 
     await ensureAuraTestPage(

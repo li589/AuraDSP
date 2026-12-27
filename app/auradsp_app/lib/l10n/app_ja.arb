@@ -17,19 +17,10 @@
   "routingChSr": "サラウンドR",
   "routingChBl": "バックL",
   "routingChBr": "バックR",
-  "routingSelectedCount": "{count}/{total} 選択",
-  "@routingSelectedCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "routingStereoPathSummary": "直通 (ステレオ/マトリクス)",
-  "routingStereoPathHint": "ステレオまたはマトリクスダウンミックス経路のため、全チャンネルが一括処理され、個別チャンネルマスクは無効です。",
+  "routingStatusAvailable": "利用可能",
+  "routingStatusDisabledStereo": "無効（ステレオ）",
+  "routingStatusDisabledMatrix": "無効（マトリックスダウンミックス）",
+  "routingStatusDisabledBinaural": "無効（バイノーラル）",
   "flfrOnlyHint": "フロント FL/FR ペアにのみ適用（マルチチャンネル独立時、サラウンドと LFE は直通）",
   "channelRouting": "詳細チャンネルルーティング",
   "routingPresetAll": "全て",
@@ -172,8 +163,8 @@
   "compChannelModeChannel": "チャンネル単位",
   "compChannelModePair": "ペア単位",
   "compSystemFxPartialHint": "システム全体モードではしきい値・レシオ・ニー・アタック・リリースのみ同期します。その他の項目はシステム側に対応機能がないため無効です。",
-  "compScHpf": "サイドチェーン HPF",
-  "compHintScHpf": "検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。",
+  "compScHpf": "サイドチェーン ローカット",
+  "compHintScHpf": "6次ハイパス。-3 dB 点は設定値の約 2.86 倍です。0 = オフ。",
   "compMultibandSummary": "マルチバンド · {n} バンド参加",
   "compMultiband": "マルチバンド圧縮",
   "compMultibandUnsupported": "Android のシステム音声では真のマルチバンドは未対応です。デスクトップ/Windows で使用してください。",
@@ -187,8 +178,6 @@
   "compHintRelease": "圧縮後の回復速度。短いほど俊敏でトランジェントが強調され、長いほど滑らかで透明感が出ます。",
   "compHintBandwidth": "周波数分析の分解能。粗い設定は応答が速く電子音楽向き、精密設定は帯域分離が良くボーカル・器楽向き。",
   "compHintTiming": "フィルター時定数の方式。トランジェントは微細なダイナミクスを保持、バランスは汎用、ゼロレイテンシはバッファ遅延なし。",
-  "compBandsFlatWarning": "全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。",
-  "compBandsRestoreDefault": "既定のバンドに戻す",
   "eelUnclosedString": "文字列が閉じていません（複数行）",
   "eelUnmatchedClose": "余分な \"{ch}\"（対応する開き括弧なし）",
   "eelBlockCommentUnclosed": "ブロックコメントが閉じていません（対応する */ なし）",
@@ -315,7 +304,7 @@
   "spatialHintFocus": "センターの声の結像を制御。適度に上げるとボーカルが明瞭に中央へ。",
   "spatialHintGain": "静的等エネルギー正規化に基づく出力ゲイン微調整（-12〜+6 dB）。",
   "spatialHintLoudness": "任意の自動ゲイン（既定オフ）：本コンポーネントの入出力 RMS をゆっくり平衡し、空間化で全体音量が変わるのを防ぎます。測定級の等ラウドネス校正ではありません。",
-  "stereoHintWidth": "ステレオ像の広がり。適度でスピーカーのような抜け、強すぎるとセンターが薄れます。",
+  "stereoHintWidth": "ステレオ像の広がり。適度でスピーカーのような抜け、センターは保たれます。",
   "tubeHintColor": "真空管の偶数次高調波サチュレーション。温かみのあるアナログ的トーン。",
   "tubeHintTrim": "チューブ演出後の手動レベル調整（ウェットのみ）。モード切替時の音量合わせに。",
   "noAvailableDevice": "利用可能なデバイスなし",
@@ -794,7 +783,7 @@
   "visualizerThemeAuroraGlow": "オーロラグロー",
   "visualizerThemeEmeraldMist": "エメラルドミスト",
   "themeSwitchTip": "配色を切り替え",
-  "stereoWidenHint": "過度な拡張は中央ボーカル等を打ち消すため上限保護されています",
+  "stereoWidenHint": "拡張度を上げると側面成分が強まり、センターは保たれ音量は変わりません",
   "railCollapseTip": "サイドバーを折りたたむ",
   "railExpandTip": "サイドバーを展開",
   "navLiveprog": "スクリプト",
@@ -1963,6 +1952,8 @@
   "noticeAsioBridgeStartFailed": "ASIOブリッジの開始に失敗しました：{note}",
   "noticeVaioBridgeStopped": "VAIOブリッジが停止しました：{note}",
   "noticeVaioBridgeStartFailed": "VAIOブリッジの開始に失敗しました：{note}",
+  "noticeParamBridgePartial": "パラメータ {id} はローカルエンジンに適用されましたが、ブリッジエンジンに拒否され、ブリッジ側は旧値のままです",
+  "noticeParamLocalPartial": "パラメータ {id} はブリッジエンジンに適用されましたが、ローカルエンジンに拒否されました。ブリッジモード終了時に再適用します",
   "noticeCaptureInterrupted": "音声キャプチャが中断されました（デバイス切断または使用中）。キャプチャチェーンを停止しました",
   "noticeCaptureRateMismatch": "出力デバイスが現在のエンジンサンプリングレートを拒否しました。キャプチャチェーンは開始していません",
   "noticeOutputOpenFailed": "出力デバイスを開けませんでした。キャプチャチェーンは開始していません",

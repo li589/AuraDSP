@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   toolchain.ps1 — 读取仓库根 toolchain.json 的 PowerShell 侧实现。
 

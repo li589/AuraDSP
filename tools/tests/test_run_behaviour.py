@@ -16,7 +16,9 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 TOOLS = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("run", TOOLS / "run.py")
@@ -71,6 +73,55 @@ class ArgsAndExitCode(unittest.TestCase):
         text = max(new, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8")
         self.assertIn("rc=3", text, "日志未记录真实退出码")
         self.assertIn("echoargs", text)
+
+
+class StreamingOutput(unittest.TestCase):
+    """log=True 时终端输出必须随子进程进度实时出现，不能等退出才一次性吐。"""
+
+    def test_output_streams_before_process_exits(self):
+        class Recorder:
+            def __init__(self):
+                self.events = []
+
+            def write(self, text):
+                self.events.append((time.monotonic(), text))
+                return len(text)
+
+            def flush(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as td:
+            script = make_script(
+                pathlib.Path(td), "slowprint.py",
+                "import time\n"
+                "print('first-line', flush=True)\n"
+                "time.sleep(0.6)\n"
+                "print('second-line', flush=True)\n")
+            tool = {"name": "slowprint", "path": str(script),
+                    "platforms": [run.PLATFORM], "interpreter": "python"}
+            rec = Recorder()
+            saved_dir = run.LOG_DIR
+            run.LOG_DIR = pathlib.Path(td) / "logs"
+            try:
+                with mock.patch.object(run.sys, "stdout", rec):
+                    rc, _ = run.run_tool(tool, [], log=True)
+                returned = time.monotonic()
+            finally:
+                run.LOG_DIR = saved_dir
+            self.assertEqual(rc, 0)
+            text = "".join(t for _ts, t in rec.events)
+            self.assertIn("first-line", text)
+            self.assertIn("second-line", text)
+            first_ts = next(ts for ts, t in rec.events if "first-line" in t)
+            self.assertGreaterEqual(
+                returned - first_ts, 0.3,
+                "首行输出应早于进程结束出现（流式），而非退出后一次性输出")
+            logs = list((pathlib.Path(td) / "logs").glob("slowprint-*.log"))
+            self.assertTrue(logs)
+            log_text = logs[0].read_text(encoding="utf-8")
+            self.assertIn("first-line", log_text)
+            self.assertIn("second-line", log_text)
+            self.assertIn("rc=0", log_text)
 
 
 class Requirements(unittest.TestCase):
@@ -337,10 +388,19 @@ class BuildNameCollision(unittest.TestCase):
         self.assertEqual(self._main("build"), 0)
         self.assertEqual(self.calls, [("build", [])])
 
-    def test_build_all_runs_group_without_same_name_tool(self):
-        self.assertEqual(self._main("build", "all"), 0)
-        self.assertEqual(self.calls, [("sync-artifacts", [])],
-                         "build all 必须排除同名 build 工具，否则自调用")
+    def test_build_all_is_rejected(self):
+        self.assertEqual(self._main("build", "all"), 2)
+        self.assertEqual(self.calls, [],
+                         "C-13：build all 已取消，不得再顺序跑组内全部工具")
+
+    def test_build_platform_target_dispatches_tool(self):
+        self.assertEqual(self._main("build", "windows", "--verify"), 0)
+        self.assertEqual(self.calls,
+                         [("build", ["--platform", "windows", "--verify"])])
+
+    def test_build_platform_target_rejects_duplicate_platform(self):
+        self.assertEqual(self._main("build", "linux", "--platform", "android"), 2)
+        self.assertEqual(self.calls, [])
 
     def test_build_group_single_target_dispatches(self):
         self.assertEqual(self._main("build", "sync-artifacts"), 0)
@@ -363,6 +423,9 @@ class PackGroupDispatch(unittest.TestCase):
         run.check_requirements = lambda t: True
         other = "linux" if run.PLATFORM != "linux" else "win"
         run.load_registry = lambda: {"tools": [
+            {"name": "pack", "path": "../installer/pack.py",
+             "group": "pack", "desc": "统一打包",
+             "platforms": [run.PLATFORM], "interpreter": "python"},
             {"name": "pack-android", "path": "../installer/android/pack.py",
              "group": "pack", "desc": "android",
              "platforms": [run.PLATFORM], "interpreter": "python"},
@@ -383,6 +446,16 @@ class PackGroupDispatch(unittest.TestCase):
         finally:
             sys.argv = orig
 
+    def test_pack_with_option_dispatches_tool(self):
+        self.assertEqual(
+            self._main("pack", "--platform", "linux", "--what-if"), 0)
+        self.assertEqual(self.calls,
+                         [("pack", ["--platform", "linux", "--what-if"])])
+
+    def test_pack_no_args_dispatches_tool(self):
+        self.assertEqual(self._main("pack"), 0)
+        self.assertEqual(self.calls, [("pack", [])])
+
     def test_pack_single_target_forwards_options(self):
         self.assertEqual(
             self._main("pack", "pack-android", "--build", "--ksu", "require"),
@@ -390,15 +463,51 @@ class PackGroupDispatch(unittest.TestCase):
         self.assertEqual(self.calls,
                          [("pack-android", ["--build", "--ksu", "require"])])
 
-    def test_pack_all_only_runs_current_platform(self):
-        self.assertEqual(self._main("pack", "all"), 0)
-        self.assertEqual(self.calls, [("pack-android", [])],
-                         "pack all 不得跑其他平台条目，也不自动追加 --build")
+    def test_pack_all_is_rejected(self):
+        self.assertEqual(self._main("pack", "all"), 2)
+        self.assertEqual(self.calls, [],
+                         "C-13：pack all 已取消，不得再批量打包当前平台全部条目")
+
+    def test_pack_platform_target_dispatches_tool(self):
+        self.assertEqual(self._main("pack", "android", "--build"), 0)
+        self.assertEqual(self.calls,
+                         [("pack", ["--platform", "android", "--build"])])
 
     def test_pack_direct_alias_without_group(self):
         # `run.py pack-android --build` 仍按注册工具直达。
         self.assertEqual(self._main("pack-android", "--build"), 0)
         self.assertEqual(self.calls, [("pack-android", ["--build"])])
+
+
+class GroupZeroExecution(unittest.TestCase):
+    """TLS-05：组批量零执行（无可跑项/全跳过）必须返回 2，不得判绿。"""
+
+    def setUp(self):
+        self._orig = (run.run_tool, run.check_requirements)
+        self.calls = []
+
+        def fake(tool, extra, log=False, quiet=False):
+            self.calls.append((tool["name"], list(extra)))
+            return (0, 0.0)
+
+        run.run_tool = fake
+        run.check_requirements = lambda t: True
+
+    def tearDown(self):
+        run.run_tool, run.check_requirements = self._orig
+
+    def test_gate_all_no_members_returns_2(self):
+        self.assertEqual(run.cmd_group({"tools": []}, "gate", ["all"]), 2)
+        self.assertEqual(self.calls, [])
+
+    def test_gate_all_all_skipped_returns_2(self):
+        run.check_requirements = lambda t: False
+        reg = {"tools": [
+            {"name": "x", "path": "x", "group": "gate", "desc": "x",
+             "platforms": [run.PLATFORM]},
+        ]}
+        self.assertEqual(run.cmd_group(reg, "gate", ["all"]), 2)
+        self.assertEqual(self.calls, [])
 
 
 class VerifySteps(unittest.TestCase):
@@ -410,6 +519,20 @@ class VerifySteps(unittest.TestCase):
 
     def test_missing_dart_tests_fails_loudly(self):
         self.assertEqual(run._run_registered_tool({"tools": []}, "dart-tests"), 1)
+
+    def test_smoke_suite_enables_strict_env_skip(self):
+        captured = {}
+
+        def fake_run(cmd, env=None, **kw):
+            captured["cmd"] = list(cmd)
+            captured["env"] = dict(env or {})
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(run.subprocess, "run", fake_run):
+            rc = run._run_smoke_suite()
+        self.assertEqual(rc, 0)
+        self.assertIn("--strict-env-skip", captured["cmd"])
+        self.assertEqual(captured["env"].get("AURADSP_NO_UI"), "1")
 
 
 if __name__ == "__main__":

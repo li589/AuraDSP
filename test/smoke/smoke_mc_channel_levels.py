@@ -367,9 +367,10 @@ feed(h2, 8, st_amps, blocks=8)
 f2 = read_last_frame(h2)
 check(f2 is not None, "viz 帧可读（纯 FL/FR 矩阵）")
 if f2:
-    check(abs(f2.channel_levels[0] - db(st_amps[0])) <= TOL and
-          abs(f2.channel_levels[1] - db(st_amps[1])) <= TOL,
-          "矩阵模式纯 FL/FR：channel_levels[0]/[1] == 输入幅值",
+    n_mx = 0.63245553
+    check(abs(f2.channel_levels[0] - db(st_amps[0] * n_mx)) <= TOL and
+          abs(f2.channel_levels[1] - db(st_amps[1] * n_mx)) <= TOL,
+          "矩阵模式纯 FL/FR：channel_levels[0]/[1] == 输入幅值×固定能量归一",
           f"got {f2.channel_levels[0]:.2f}/{f2.channel_levels[1]:.2f}")
     check(all(f2.channel_levels[c] == -120.0 for c in range(2, 8)),
           "矩阵模式纯 FL/FR + 默认门控：channel_levels[2..7] == -120（不铺幻象）")
@@ -388,9 +389,10 @@ f3 = read_last_frame(h3)
 check(f3 is not None, "viz 帧可读（矩阵 upmix_fill=1）")
 if f3:
     kS = 0.70710678
-    exp_c = db((st_amps[0] + st_amps[1]) * kS)
+    n_mx = 0.63245553
+    exp_c = db((st_amps[0] + st_amps[1]) * kS * n_mx)
     check(abs(f3.channel_levels[2] - exp_c) <= 1.0,
-          "channel_levels[2]（C 矩阵回填）== 矩阵系数预期",
+          "channel_levels[2]（C 矩阵回填）== 矩阵系数×固定能量归一预期",
           f"got {f3.channel_levels[2]:.2f} want {exp_c:.2f}")
     check(abs(f3.channel_levels[3] - (-120.0)) < 1e-6,
           "channel_levels[3]（LFE 无源）== -120",

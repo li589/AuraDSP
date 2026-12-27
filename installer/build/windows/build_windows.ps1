@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     此脚本整合 Windows 全流程构建与资源分发：
-    1. 进程自检：自动检查并解除正在运行的 auradsp_app.exe 文件锁定；
+    1. 进程自检：检查正在运行的 auradsp_app.exe；-Force 时自动结束进程解除文件锁定；
     2. C++ 核心引擎：自动编译/更新 auradsp_engine.dll；
     3. C++ 驱动常驻桥：编译 auravm_bridge.dll、auravaio_bridge.dll、auraasio_bridge.dll；
     4. Flutter 桌面端：编译 auradsp_app.exe 及其 Windows Runner 运行环境；
@@ -33,18 +33,20 @@ param(
     # 不进入发行包；3b 的 MSBuild 曾两次僵死卡住整条 -Package 流水线。
     # 门禁应另跑 run_smoke_relevant.bat；发行急用时可跳过本步。
     [switch]$SkipTestTargets = $false,
-    # switch 带默认值 $true 在 PowerShell 里会**让脚本无法被调用**
-    # （报「多次指定了参数 'Force'」）。此处保留 switch 无默认值，
-    # 函数体里按「未显式传入则视为开启」处理原意。
-    [switch]$Force
+    # 默认不自动终止占用进程；-Force 显式开启。
+    # 统一 CLI 用 -Force/-NoForce 显式传参（-File 模式不支持 -Force:$false）。
+    [switch]$Force,
+    [switch]$NoForce
 )
 
 $ErrorActionPreference = "Stop"
 
-# 保持原意：默认自动终止占用 DLL 的应用（原 [switch]$Force = $true 想表达的）。
-# switch 不能带默认值，故在函数体里显式赋值。
-if (-not $PSBoundParameters.ContainsKey('Force')) {
-    $Force = $true
+# 默认 $Force=$false；-Force 开启、-NoForce 显式关闭（兼容统一 CLI 传参）。
+if ($NoForce -and $Force) {
+    throw "-Force 与 -NoForce 不能同时使用"
+}
+if ($NoForce) {
+    $Force = $false
 }
 
 # TLS-111: Debug must not produce a same-named release zip with
@@ -730,25 +732,10 @@ if ($DdcCount -eq 0 -or $LiveprogCount -eq 0 -or $ConvCount -eq 0) {
     Write-Host "  -> WARNING: $msg" -ForegroundColor DarkYellow
 }
 
-# 绿色目录自包含化：把 driver/ 驱动资产与根 ASIO 本体补进分发
-# 目录，使其与便携 zip / 安装载荷同布局——直接打开目录里的应用
-# 即可测全部驱动面板，不必再解压便携包（pack.py 的 staging
-# 模式与打包共用同一组装函数）。资产缺失（如 -SkipDrivers 未
-# 构建驱动）或驱动陈旧时仅警告不中断：目录仍可测非驱动功能。
-$PackPy = Join-Path $ProjectRoot "installer\windows\pack.py"
-if (Get-Command python -ErrorAction SilentlyContinue) {
-    Write-Host "  补齐 dist 目录驱动资产 (pack.py --mode staging)..."
-    # --no-progress-ui：本脚本是非交互全自动流水线，进度小窗会等待交互而
-    # 永久阻塞（2026-12-12 实测：--build-staging 卡在此步 2 分钟无输出）。
-    python $PackPy --mode staging --staging $DistPortable --no-progress-ui
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "  -> 警告: driver 资产补齐未完成，dist 目录可能缺 driver/（详见上方 pack 输出）" -ForegroundColor DarkYellow
-    }
-}
-else {
-    Write-Host "  -> 警告: 未找到 python，跳过 driver 资产补齐（dist 目录缺 driver/）" -ForegroundColor DarkYellow
-}
-
+# RV27-C-03 顺序：先落 projectM 桥对、再 pack staging 补 driver/。
+# pack 入口对 staging 模式同样先 check_staging 要求桥对在位
+# （PM-NORM-1 缺桥拒包门不豁免）；旧顺序干净机 runner 副本无桥对
+# 时 staging 补齐只警告、driver/ 不落位，dist 不自包含。
 # projectM 桥（发行必需件，PM-NORM-1）：编排归 installer/packkit——
 # packkit/windows/projectm.py 自 vendor 源码构建 libprojectM SDK
 # 并构建桥、把桥对落进 staging。失败即 throw 中止构建，不再有
@@ -767,6 +754,25 @@ if ($LASTEXITCODE -ne 0) {
     throw "projectM 构建失败（发行必需件）——查上方 [projectm] 输出，中止构建"
 }
 Write-Host "  -> projectM 桥已随包 (auradsp_projectm_bridge.dll + projectM-4.dll)" -ForegroundColor Green
+
+# 绿色目录自包含化：把 driver/ 驱动资产（ASIO 本体只进 driver/，根目录不放驱动）补进分发
+# 目录，使其与便携 zip / 安装载荷同布局——直接打开目录里的应用
+# 即可测全部驱动面板，不必再解压便携包（pack.py 的 staging
+# 模式与打包共用同一组装函数）。资产缺失（如 -SkipDrivers 未
+# 构建驱动）或驱动陈旧时仅警告不中断：目录仍可测非驱动功能。
+$PackPy = Join-Path $ProjectRoot "installer\windows\pack.py"
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    Write-Host "  补齐 dist 目录驱动资产 (pack.py --mode staging)..."
+    # --no-progress-ui：本脚本是非交互全自动流水线，进度小窗会等待交互而
+    # 永久阻塞（2026-12-12 实测：--build-staging 卡在此步 2 分钟无输出）。
+    python $PackPy --mode staging --staging $DistPortable --config $BuildType --no-progress-ui
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  -> 警告: driver 资产补齐未完成，dist 目录可能缺 driver/（详见上方 pack 输出）" -ForegroundColor DarkYellow
+    }
+}
+else {
+    Write-Host "  -> 警告: 未找到 python，跳过 driver 资产补齐（dist 目录缺 driver/）" -ForegroundColor DarkYellow
+}
 
 # 产物的规范化（2026-11-05）：写 build-info.txt（版本 / 提交 / 分支 /
 # 工作区状态 / 受管产物 SHA256），使绿色包可追溯。清单自全库审查 R15 起
@@ -805,9 +811,9 @@ else {
 # Step 6: 资源全量扩展包构建与最终打包归档
 # -------------------------------------------------------------------------
 if ($BuildAddons) {
-    Write-Host "`n[6/6] 生成独立扩展资源包 (tools/themes/resource_pipeline/build_packages.py)..." -ForegroundColor Yellow
+    Write-Host "`n[6/6] 生成独立扩展资源包 (installer/build/resources/build_packages.py)..." -ForegroundColor Yellow
 Send-UiStep "[6/6] 生成独立扩展资源包..."
-    python "$ProjectRoot\tools\themes\resource_pipeline\build_packages.py"
+    python "$ProjectRoot\installer\build\resources\build_packages.py"
     if ($LASTEXITCODE -ne 0) {
         throw "build_packages.py failed (exit=$LASTEXITCODE)"
     }

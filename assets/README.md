@@ -7,7 +7,7 @@
 > 仍为空占位目录）
 > + `manifest.json`（1MB，清单位级别盘点，版本化）。
 > 工具：`tools/themes/resource_pipeline/clean_and_organize.py`（盘点入库）+
-> `tools/themes/resource_pipeline/build_packages.py`（分级打包 + 沙箱覆盖演练；
+> `installer/build/resources/build_packages.py`（分级打包 + 沙箱覆盖演练；
 > 经 `python tools/run.py res-build` 调用）。
 
 ## 命名冻结（改前三思）

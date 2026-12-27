@@ -263,13 +263,13 @@ void _safeShowMenu<T>(
     if (box != null && box.hasSize && screen.width > 0 && screen.height > 0) {
       position =
           RelativeRect.fromRect(box.localToGlobal(Offset.zero) & box.size,
-              Offset.zero & screen);
+              Offset.zero & screen,);
     } else {
       position = RelativeRect.fromLTRB(screen.width / 2, screen.height / 2,
-          screen.width / 2, screen.height / 2);
+          screen.width / 2, screen.height / 2,);
     }
   } catch (e, st) { swallow(e, st); }
-  showMenu<T>(context: context, position: position, items: items)
+  showMenu<T>(context: context, position: position, items: items,)
       .then(onSelected)
       .catchError((_) {});
 }
@@ -312,7 +312,7 @@ class _AbPresetBar extends StatelessWidget {
     final items = <PopupMenuEntry<String>>[
       PopupMenuItem<String>(
         value: 'auto',
-        child: Text(l.abAutoSave),
+        child: Text(l.abAutoSave)
       ),
       // 继承项：全部 route×AB 除自身槽（复制语义无循环，排除自身即防呆）。
       for (var r = 0; r < routeNames.length && r < 8; r++)
@@ -529,7 +529,7 @@ class _ActivePluginHero extends StatelessWidget {
     final status = manager.getSlotStatus(slot);
     // 插件延迟是「样本数」，必须按设备实际采样率换算，不是固定 48k。
     final latencyMs =
-        LatencyPresenter.number(samplesToMs(latencySamples, model.deviceRate));
+        LatencyPresenter.number(samplesToMs(latencySamples, model.deviceRate),);
     // Z15 诚实化：VB 模式下若当前编辑器目标路被 Z12 超预算保护旁路
     // （该路不进插件链、仅 vizStick 热组存活），「生效中」按钮如实
     // 显示「部分旁路」警示态。点击逻辑不变：点本按钮 → 全旁路；
@@ -649,7 +649,7 @@ class _ActivePluginHero extends StatelessWidget {
                             : l10nOf(context).plugRouteBypassed,
                         style: labelOf(p, size: 12, color: p.textDim),
                       ),
-                      icon: Icon(Icons.arrow_drop_down_rounded, color: p.accent),
+                      icon: Icon(Icons.arrow_drop_down_rounded, color: p.accent,),
                       items: [
                         for (var g = 0; g < routeCount; g++)
                           if ((routeMask & (1 << g)) != 0)
@@ -850,7 +850,7 @@ class _ActivePluginHero extends StatelessWidget {
                             child: Text(active.name,
                                 style: sectionOf(p),
                                 maxLines: 1,
-                                overflow: TextOverflow.ellipsis),
+                                overflow: TextOverflow.ellipsis,),
                           ),
                           const SizedBox(width: AuraSpace.sm),
                           if (active.version.isNotEmpty)
@@ -925,7 +925,7 @@ class _ActivePluginHero extends StatelessWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.speed_rounded, size: 14, color: p.accent),
+                          Icon(Icons.speed_rounded, size: 14, color: p.accent,),
                           const SizedBox(width: 4),
                           Text(
                             '$latencySamples spl ($latencyMs ms)',
@@ -988,11 +988,15 @@ class _ActivePluginHero extends StatelessWidget {
                                   value: stg,
                                   child: Text(
                                     PluginInsertStage.labelOf(stg),
-                                    style: TextStyle(
-                                      fontSize: 12.5,
+                                    // RV27-A-13：下拉项字体走 labelOf。
+                                    style:
+                                        labelOf(
+                                          p,
+                                          size: 12.5,
                                       color: stg == currentStage
                                           ? p.accent
                                           : p.text,
+                                        ).copyWith(
                                       fontWeight: stg == currentStage
                                           ? FontWeight.bold
                                           : FontWeight.normal,
@@ -1030,7 +1034,7 @@ class _ActivePluginHero extends StatelessWidget {
                       const SizedBox(height: AuraSpace.xs),
                       Align(
                         alignment: Alignment.centerRight,
-                        child: abBar,
+                        child: abBar
                       ),
                     ],
                   );

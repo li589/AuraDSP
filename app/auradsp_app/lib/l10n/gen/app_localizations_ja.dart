@@ -61,16 +61,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get routingChBr => 'バックR';
 
   @override
-  String routingSelectedCount(int count, int total) {
-    return '$count/$total 選択';
-  }
+  String get routingStatusAvailable => '利用可能';
 
   @override
-  String get routingStereoPathSummary => '直通 (ステレオ/マトリクス)';
+  String get routingStatusDisabledStereo => '無効（ステレオ）';
 
   @override
-  String get routingStereoPathHint =>
-      'ステレオまたはマトリクスダウンミックス経路のため、全チャンネルが一括処理され、個別チャンネルマスクは無効です。';
+  String get routingStatusDisabledMatrix => '無効（マトリックスダウンミックス）';
+
+  @override
+  String get routingStatusDisabledBinaural => '無効（バイノーラル）';
 
   @override
   String get flfrOnlyHint => 'フロント FL/FR ペアにのみ適用（マルチチャンネル独立時、サラウンドと LFE は直通）';
@@ -402,10 +402,10 @@ class AppLocalizationsJa extends AppLocalizations {
       'システム全体モードではしきい値・レシオ・ニー・アタック・リリースのみ同期します。その他の項目はシステム側に対応機能がないため無効です。';
 
   @override
-  String get compScHpf => 'サイドチェーン HPF';
+  String get compScHpf => 'サイドチェーン ローカット';
 
   @override
-  String get compHintScHpf => '検波のみに作用。この周波数以下の音は圧縮をトリガーしません。0 = オフ。';
+  String get compHintScHpf => '6次ハイパス。-3 dB 点は設定値の約 2.86 倍です。0 = オフ。';
 
   @override
   String compMultibandSummary(int n) {
@@ -452,12 +452,6 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get compHintTiming =>
       'フィルター時定数の方式。トランジェントは微細なダイナミクスを保持、バランスは汎用、ゼロレイテンシはバッファ遅延なし。';
-
-  @override
-  String get compBandsFlatWarning => '全バンドの圧縮量が 0 のため、コンプレッサーはゲインを下げません。';
-
-  @override
-  String get compBandsRestoreDefault => '既定のバンドに戻す';
 
   @override
   String get eelUnclosedString => '文字列が閉じていません（複数行）';
@@ -829,7 +823,7 @@ class AppLocalizationsJa extends AppLocalizations {
       '任意の自動ゲイン（既定オフ）：本コンポーネントの入出力 RMS をゆっくり平衡し、空間化で全体音量が変わるのを防ぎます。測定級の等ラウドネス校正ではありません。';
 
   @override
-  String get stereoHintWidth => 'ステレオ像の広がり。適度でスピーカーのような抜け、強すぎるとセンターが薄れます。';
+  String get stereoHintWidth => 'ステレオ像の広がり。適度でスピーカーのような抜け、センターは保たれます。';
 
   @override
   String get tubeHintColor => '真空管の偶数次高調波サチュレーション。温かみのあるアナログ的トーン。';
@@ -2083,7 +2077,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get themeSwitchTip => '配色を切り替え';
 
   @override
-  String get stereoWidenHint => '過度な拡張は中央ボーカル等を打ち消すため上限保護されています';
+  String get stereoWidenHint => '拡張度を上げると側面成分が強まり、センターは保たれ音量は変わりません';
 
   @override
   String get railCollapseTip => 'サイドバーを折りたたむ';
@@ -4787,6 +4781,16 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String noticeVaioBridgeStartFailed(String note) {
     return 'VAIOブリッジの開始に失敗しました：$note';
+  }
+
+  @override
+  String noticeParamBridgePartial(String id) {
+    return 'パラメータ $id はローカルエンジンに適用されましたが、ブリッジエンジンに拒否され、ブリッジ側は旧値のままです';
+  }
+
+  @override
+  String noticeParamLocalPartial(String id) {
+    return 'パラメータ $id はブリッジエンジンに適用されましたが、ローカルエンジンに拒否されました。ブリッジモード終了時に再適用します';
   }
 
   @override

@@ -19,6 +19,7 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 _INSTALLER = Path(__file__).resolve().parents[1]
@@ -702,8 +703,11 @@ def test_installer_dir_stamp() -> None:
     with tempfile.TemporaryDirectory() as td:
         d = Path(td)
         (d / "bootstrapper.exe").write_bytes(b"MZshell")
-        (d / "wizard").mkdir()
+        (d / "wizard" / "data" / "flutter_assets").mkdir(parents=True)
         (d / "wizard" / "auradsp_setup.exe").write_bytes(b"MZwizard")
+        (d / "wizard" / "flutter_windows.dll").write_bytes(b"MZflutter")
+        (d / "wizard" / "data" / "app.so").write_bytes(b"app-so-v1")
+        (d / "wizard" / "data" / "flutter_assets" / "x.txt").write_bytes(b"x")
         args = types.SimpleNamespace(
             build_installer=False, installer_build_dir=str(d),
             signature_mode="test", sign=False, cert_thumbprint="",
@@ -739,6 +743,54 @@ def test_installer_dir_stamp() -> None:
                 check("INS-26 向导哈希变化拒绝", False)
             except SystemExit:
                 check("INS-26 向导哈希变化拒绝", True)
+            (d / "wizard" / "auradsp_setup.exe").write_bytes(b"MZwizard")
+            # RV27-C-02：印章覆盖 wizard 全树——Dart 改动主要落
+            # data/app.so、exe 常不变，只改 app.so 也必须拒绝复用。
+            (d / "wizard" / "data" / "app.so").write_bytes(b"app-so-v2")
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("RV27-C-02 app.so 变化拒绝复用", False)
+            except SystemExit:
+                check("RV27-C-02 app.so 变化拒绝复用", True)
+            (d / "wizard" / "data" / "app.so").write_bytes(b"app-so-v1")
+            # 全树清单：新增/删除文件同样拒绝（陈旧插件/资产混入）。
+            (d / "wizard" / "stale_plugin.dll").write_bytes(b"MZstale")
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("RV27-C-02 wizard 新增文件拒绝复用", False)
+            except SystemExit:
+                check("RV27-C-02 wizard 新增文件拒绝复用", True)
+            (d / "wizard" / "stale_plugin.dll").unlink()
+            (d / "wizard" / "flutter_windows.dll").unlink()
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("RV27-C-02 wizard 缺文件拒绝复用", False)
+            except SystemExit:
+                check("RV27-C-02 wizard 缺文件拒绝复用", True)
+            (d / "wizard" / "flutter_windows.dll").write_bytes(b"MZflutter")
+            # 旧格式印章（无 stampVersion/wizardFiles）即使两件哈希
+            # 相符也 fail-closed，要求 --build-installer 重建。
+            stamp_path = d / installer_build.STAMP_NAME
+            recorded = json.loads(stamp_path.read_text(encoding="utf-8"))
+            check("RV27-C-02 新印章带版本与全树清单",
+                  recorded.get("stampVersion") == 2
+                  and recorded.get("wizardFiles", {}).get("data/app.so")
+                  and recorded.get("wizardFiles", {}).get(
+                      "flutter_windows.dll")
+                  and recorded.get("wizardFiles", {}).get(
+                      "data/flutter_assets/x.txt"),
+                  str(sorted(recorded)))
+            for key in ("stampVersion", "wizardFiles"):
+                recorded.pop(key, None)
+            stamp_path.write_text(json.dumps(recorded), encoding="utf-8")
+            try:
+                installer_build.resolve_installer_dir(args)
+                check("RV27-C-02 旧格式印章拒绝复用", False)
+            except SystemExit:
+                check("RV27-C-02 旧格式印章拒绝复用", True)
+            installer_build.write_installer_stamp(args, d)
+            check("RV27-C-02 重落新印章后可复用",
+                  installer_build.resolve_installer_dir(args) == d)
 
 
 def test_install_vaio_contract() -> None:
@@ -986,6 +1038,205 @@ def test_windows_pack_gates() -> None:
         check("INS-37 大 PE 头签名包尾块定位", setup_image.verify(signed))
 
 
+def test_installer_build_config() -> None:
+    print("== installer 构建配置 ==")
+    check("Debug 归一",
+          installer_build._installer_config(SimpleNamespace(build_type="debug"))
+          == "Debug")
+    check("Release 默认",
+          installer_build._installer_config(SimpleNamespace()) == "Release")
+    check("Debug flutter 标志",
+          installer_build._flutter_build_flag("Debug") == "--debug")
+    check("Release flutter 标志",
+          installer_build._flutter_build_flag("Release") == "--release")
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        boot = base / "boot"
+        wiz = base / "wiz"
+        dist = base / "dist"
+        args = SimpleNamespace(build_type="Debug", signature_mode="unsigned",
+                               setup_signature_check="skip", sign=False,
+                               cert_thumbprint="")
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            if cmd[:2] == ["cmake", "--build"]:
+                out = base / "installer" / "bootstrapper" / "Debug" / "bootstrapper.exe"
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(b"MZ-shell")
+            elif "flutter" in cmd:
+                out = (wiz / "build" / "windows" / "x64" / "runner"
+                       / "Debug" / "auradsp_setup.exe")
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(b"MZ-wizard")
+            return SimpleNamespace(returncode=0)
+
+        with mock.patch.object(installer_build.os, "name", "nt"), \
+                mock.patch.object(installer_build, "BUILD_DIR", base), \
+                mock.patch.object(installer_build, "WIZARD_DIR", wiz), \
+                mock.patch.object(installer_build, "INSTALLER_BUILD_DIR", dist), \
+                mock.patch.object(installer_build, "BOOTSTRAPPER_SRC",
+                                  base / "src"), \
+                mock.patch.object(installer_build, "ENV_SANITIZER",
+                                  base / "sanitize.py"), \
+                mock.patch.object(installer_build, "resolve_signature_mode",
+                                  return_value="unsigned"), \
+                mock.patch.object(installer_build,
+                                  "resolve_setup_signature_check",
+                                  return_value="skip"), \
+                mock.patch.object(installer_build,
+                                  "resolve_signer_thumbprint",
+                                  return_value=""), \
+                mock.patch.object(installer_build.subprocess, "run",
+                                  side_effect=fake_run):
+            got = installer_build.build_installer_artifacts(args)
+        cmake_build = [c for c in calls if c[:2] == ["cmake", "--build"]]
+        check("Debug 引导壳 cmake --config Debug",
+              len(cmake_build) == 1
+              and cmake_build[0][cmake_build[0].index("--config") + 1]
+              == "Debug", str(cmake_build))
+        check("Debug 向导 flutter --debug",
+              any("flutter" in c and "--debug" in c for c in calls),
+              str(calls))
+        check("Debug 产物汇集",
+              got == dist
+              and (dist / "bootstrapper.exe").is_file()
+              and (dist / "wizard" / "auradsp_setup.exe").is_file())
+
+
+def test_windows_pack_cli_contract() -> None:
+    print("== Windows pack CLI --build/--config ==")
+    from packkit.windows import cli as wcli
+    args = wcli.parse_args(["--build", "--config", "debug"])
+    check("--build 聚合 staging+installer",
+          args.build_staging and args.build_installer)
+    check("--config 归一 Debug", args.build_type == "Debug")
+    args = wcli.parse_args(["--build", "--force"])
+    check("--force 透传开关", args.force)
+    args = wcli.parse_args(["--build-type", "Release"])
+    check("--build-type 兼容别名",
+          args.build_type == "Release" and not args.build_staging)
+    args = wcli.parse_args(["--build-staging"])
+    check("--build-staging 细粒度保留",
+          args.build_staging and not args.build_installer)
+    args = wcli.parse_args(["--build-installer"])
+    check("--build-installer 细粒度保留",
+          args.build_installer and not args.build_staging)
+    try:
+        with mock.patch("sys.stderr", new=io.StringIO()):
+            wcli.parse_args(["--clean"])
+        check("--clean 已删除", False)
+    except SystemExit:
+        check("--clean 已删除", True)
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "out"
+        with mock.patch.object(
+                wcli, "resolve_version",
+                return_value={"AURADSP_VERSION": "0.1.0",
+                              "AURADSP_TAG": "v0.1.0"}), \
+                mock.patch.object(wcli, "build_staging") as bs, \
+                mock.patch.object(wcli, "build_installer_artifacts") as bi, \
+                mock.patch.object(wcli, "check_staging"), \
+                mock.patch.object(wcli, "_run_driver_gates"), \
+                mock.patch.object(
+                    wcli, "MODE_FUNCS",
+                    {"staging": lambda args, ver, out: out / "x.bin"}), \
+                mock.patch.object(wcli, "sign_file"), \
+                mock.patch.object(wcli, "ui_cancelled", return_value=False), \
+                mock.patch.object(wcli, "ui_step"), \
+                mock.patch.object(wcli, "log"):
+            rc = wcli._main_impl(["--build", "--config", "Debug",
+                                  "--mode", "staging", "--out", str(out)])
+        check("--config 透传到 build_staging",
+              rc == 0 and bs.call_args.args[0].build_type == "Debug",
+              str(bs.call_args))
+        check("--build --mode staging 也构建 installer",
+              bi.called and bi.call_args.args[0].build_type == "Debug",
+              str(bi.call_args))
+
+
+def test_windows_config_discovery() -> None:
+    print("== RV27-C-01 Windows Debug 资产发现 ==")
+    from packkit.windows import driver as driver_mod
+    from packkit.windows import toolchain as tc_mod
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td)
+        rel = base / "out" / "Release"
+        dbg = base / "out" / "Debug"
+        rel.mkdir(parents=True)
+        dbg.mkdir(parents=True)
+        (rel / "auraasio_driver.dll").write_bytes(b"rel")
+        (dbg / "auraasio_driver.dll").write_bytes(b"dbg")
+        with mock.patch.object(tc_mod, "DRIVERS_ROOT", base / "out"):
+            got_rel = tc_mod.find_asio_driver(None)
+            got_dbg = tc_mod.find_asio_driver(None, "Debug")
+        check("Release 仍优先 Release",
+              got_rel is not None and "Release" in str(got_rel), str(got_rel))
+        check("Debug 只取 Debug ASIO",
+              got_dbg is not None and "Debug" in str(got_dbg), str(got_dbg))
+
+        bridges = base / "bridges"
+        engine = base / "engine"
+        for root in (bridges, engine):
+            (root / "Release").mkdir(parents=True)
+            (root / "Debug").mkdir(parents=True)
+        for name in ("apo_inspect.exe", "apo_config.exe", "AuraApo.dll"):
+            (bridges / "Release" / name).write_bytes(b"rel")
+            (bridges / "Debug" / name).write_bytes(b"dbg")
+        (engine / "Release" / "auradsp_engine_apo.dll").write_bytes(b"rel")
+        (engine / "Debug" / "auradsp_engine_apo.dll").write_bytes(b"dbg")
+        with mock.patch.object(tc_mod, "BRIDGES_OUT", bridges), \
+                mock.patch.object(tc_mod, "ENGINE_OUT", engine):
+            got_built = tc_mod.find_built("apo_config.exe", None, "Debug")
+            got_engine = tc_mod.find_engine_apo(None, "Debug")
+            args = SimpleNamespace(
+                build_type="Debug", apo_inspect=None, apo_config=None,
+                apo_dll=None, apo_engine=None)
+            apo = tc_mod.resolve_apo_assets(args)
+            check("Debug find_built 取 Debug",
+                  got_built is not None and "Debug" in str(got_built),
+                  str(got_built))
+            check("Debug find_engine_apo 取 Debug",
+                  got_engine is not None and "Debug" in str(got_engine),
+                  str(got_engine))
+            check("Debug resolve_apo_assets 全取 Debug",
+                  all("Debug" in str(p) for p in apo),
+                  str(apo))
+        # Debug 缺失时不得回落 Release
+        (dbg / "auraasio_driver.dll").unlink()
+        with mock.patch.object(tc_mod, "DRIVERS_ROOT", base / "out"):
+            check("Debug 缺 ASIO 不回落 Release",
+                  tc_mod.find_asio_driver(None, "Debug") is None)
+        with mock.patch.object(tc_mod, "BRIDGES_OUT", bridges):
+            (bridges / "Debug" / "apo_config.exe").unlink()
+            check("Debug 缺 apo_config 不回落 Release",
+                  tc_mod.find_built("apo_config.exe", None, "Debug") is None)
+
+        drv_root = base / "drv"
+        for cfg in ("Release", "Debug"):
+            d = drv_root / "modern" / "x64" / cfg / "AuraVaioDriver"
+            d.mkdir(parents=True)
+            (d / driver_mod.DRIVER_SYS_NAME).write_bytes(b"sys")
+            (d / driver_mod.DRIVER_CAT_NAME).write_bytes(b"cat")
+            (d / driver_mod.DRIVER_INF_NAME).write_bytes(b"inf")
+        with mock.patch.object(driver_mod, "DRIVER_SRC_ROOT", drv_root):
+            got_drv_dbg = driver_mod.find_driver_dir(None, "Debug")
+            got_drv_rel = driver_mod.find_driver_dir(None, "Release")
+            check("Debug 驱动目录取 Debug",
+                  got_drv_dbg is not None and "Debug" in str(got_drv_dbg),
+                  str(got_drv_dbg))
+            check("Release 驱动目录仍优先 Release",
+                  got_drv_rel is not None and "Release" in str(got_drv_rel),
+                  str(got_drv_rel))
+            dbg_dir = drv_root / "modern" / "x64" / "Debug" / "AuraVaioDriver"
+            for f in dbg_dir.iterdir():
+                f.unlink()
+            dbg_dir.rmdir()
+            check("Debug 缺驱动目录不回落 Release",
+                  driver_mod.find_driver_dir(None, "Debug") is None)
+
+
 def test_paths_exist() -> None:
     """工具脚本类路径常量必须指向真实文件（防「路径回潮」）。
 
@@ -1109,6 +1360,9 @@ def main() -> int:
                test_install_vaio_contract,
                test_wizard_elevation_guards_contract,
                test_windows_pack_gates,
+               test_installer_build_config,
+               test_windows_pack_cli_contract,
+               test_windows_config_discovery,
                test_paths_exist,
                test_run_ps_file_psmodulepath,
                test_run_ps_file_stream):

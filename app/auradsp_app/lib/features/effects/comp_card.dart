@@ -21,26 +21,6 @@ class _CompressorCardState extends State<_CompressorCard> {
 
   AppModel get model => widget.model;
 
-  /// 频带权重的宽带平均（换算在 compressor_ui_contract，有数值单测）。
-  double get _bandWeight => compBandWeightAverage(model.compGains);
-
-  /// 7 段频带权重全为 0：classic 模式引擎按 DREmult=0 不会产生任何衰减。
-  /// 工厂预设「All Effects Off」会把 comp.gain1..7 置 0，之后重新启用
-  /// 压缩器时若没有恢复入口，即使阈值/比率已配置也毫无效果。
-  bool get _bandsFlat => model.compGains.every((g) => g.abs() < 0.02);
-
-  /// RV22-APP-34：只恢复 gains。触发条件是 gains 全≈0，频率可能是
-  /// 用户精心调过的自定义分频点，一并重置无确认无撤销——保留频率。
-  void _restoreDefaultBands() {
-    for (
-      var i = 0;
-      i < model.compGains.length && i < kCompDefaultGains.length;
-      i++
-    ) {
-      model.setCompGain(i, kCompDefaultGains[i]);
-    }
-  }
-
   /// MB 主卡摘要：enable + mute/solo 之后的实际参与段数。
   int get _activeBandCount {
     final anySolo = model.compBandSolos.any((v) => v);
@@ -191,7 +171,7 @@ class _CompressorCardState extends State<_CompressorCard> {
           ],
           _CompressorTransferScope(
             model: model,
-            bandWeight: mb ? -1.0 : _bandWeight,
+            bandWeight: kCompUniformBandWeight,
             bandIndex: mb ? band : null,
           ),
           // RV18-APP-18：分频曲线按选中段绘制，高级区折叠时段号不可见
@@ -210,30 +190,6 @@ class _CompressorCardState extends State<_CompressorCard> {
                 style: captionOf(p, color: p.textDim),
               ),
             ),
-          if (!mb && model.compOn && !sysFx && _bandsFlat) ...[
-            const SizedBox(height: AuraSpace.xs),
-            Row(
-              key: const ValueKey('compBandsFlatWarningRow'),
-              children: [
-                Icon(Icons.warning_amber_rounded, size: 12, color: p.warning),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    l.compBandsFlatWarning,
-                    style: captionOf(p, color: p.warning).copyWith(fontSize: 10),
-                  ),
-                ),
-                TextButton(
-                  key: const ValueKey('compBandsRestoreButton'),
-                  onPressed: _restoreDefaultBands,
-                  child: Text(
-                    l.compBandsRestoreDefault,
-                    style: captionOf(p, color: p.accent).copyWith(fontSize: 10),
-                  ),
-                ),
-              ],
-            ),
-          ],
           const SizedBox(height: AuraSpace.xs),
           const SizedBox(height: AuraSpace.sm),
           ParamSlider(
@@ -779,7 +735,7 @@ class _OptionChip extends StatelessWidget {
 class _CompressorTransferScope extends StatefulWidget {
   final AppModel model;
 
-  /// 7 段频带权重的宽带平均（DREmult），决定传输曲线实际斜率。
+  /// 传输曲线使用的统一频带权重（RV27-F-04：固定 -1.0，不再取 compGains 平均）。
   final double bandWeight;
   final int? bandIndex;
 

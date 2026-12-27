@@ -23,14 +23,15 @@ void StereoEnhancementRefresh(JamesDSPLib *jdsp)
 }
 void StereoEnhancementSetParam(JamesDSPLib *jdsp, float mix)
 {
+	if (mix < 0.0f) mix = 0.0f;
+	if (mix > 1.0f) mix = 1.0f;
 	jdsp->sterEnh.mix = mix;
-	jdsp->sterEnh.minusMix = 1.0f - jdsp->sterEnh.mix;
-	/* [PATCHED-AuraDSP P-015 2026-10-17] 平滑等功率增益补偿：在 mix=0.5 处温和补偿约 +1.4 dB，
-	 * 消除此前原算法在中间位置硬放大 2.0 倍 (+6 dB) 导致的滑块像音量调节器剧烈暴跳问题 */
-	float x = jdsp->sterEnh.mix;
-	if (x < 0.0f) x = 0.0f;
-	if (x > 1.0f) x = 1.0f;
-	jdsp->sterEnh.gain = 1.0f + 0.75f * (x * (1.0f - x));
+	jdsp->sterEnh.minusMix = 1.0f - mix;
+	/* [PATCHED-AuraDSP P-015] 旧增益补偿已由 P-128 真展宽取代（保留编号登记）。 */
+	/* [PATCHED-AuraDSP P-128 2026-12-27] 真展宽：mix 只放大侧向分量，
+	 * 中置保持不动；不再做 center/side 交叉淡化，也不再用增益补偿掩盖
+	 * 电平跌落（旧算法在 mix=1 会把纯中置信号完全消掉）。 */
+	jdsp->sterEnh.gain = 1.0f;
 }
 
 /* [PATCHED-AuraDSP P-002 2026-10-09] 分带展宽：每子带独立 mix。
@@ -93,15 +94,14 @@ void StereoEnhancementProcess(JamesDSPLib *jdsp, size_t n)
 				float centre = 0.0f;
 				if (sumSq > FLT_EPSILON)
 					centre = (0.5f - sqrtf(snh->diffStates[j] / snh->sumStates[j]) * 0.5f) * sum;
-				/* [PATCHED-AuraDSP P-002] 分带 mix：bandMixUsed=1 时按带取值 */
-				float aura_m = snh->mix, aura_mm = snh->minusMix;
+				/* [PATCHED-AuraDSP P-002/P-128] 分带真展宽：mix 只放大侧向分量，
+				 * 中置保持；bandMixUsed=1 时按带取值。 */
+				float aura_m = snh->mix;
 				if (snh->bandMixUsed)
-				{
 					aura_m = snh->bandMix[j];
-					aura_mm = 1.0f - aura_m;
-				}
-				bandLeft[j] = (bandLeft[j] - centre) * aura_m + centre * aura_mm;
-				bandRight[j] = (bandRight[j] - centre) * aura_m + centre * aura_mm;
+				const float aura_side_gain = 1.0f + aura_m;
+				bandLeft[j] = centre + (bandLeft[j] - centre) * aura_side_gain;
+				bandRight[j] = centre + (bandRight[j] - centre) * aura_side_gain;
 			}
 		}
 		synthesisWarpedPFBStereo(subband0, subband1, &y1, &y2);

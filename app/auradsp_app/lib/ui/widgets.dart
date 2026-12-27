@@ -97,6 +97,13 @@ class SectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final body = <Widget>[];
+    final wrappedChild = LayoutBuilder(
+      builder: (context, constraints) {
+        final scaler = MediaQuery.textScalerOf(context).scale(1);
+        final compact = constraints.maxWidth < 380 * scaler.clamp(1, 1.6);
+        return AuraCompactScope(compact: compact, child: child);
+      },
+    );
     if (title != null) {
       // 窄屏（<600）：效果器开关左侧的延迟徽标一律不显示（用户裁定
       // 2026-12-04）——窄屏每像素都紧张，延迟仍可在宽屏查看；宽屏不变。
@@ -143,28 +150,15 @@ class SectionCard extends StatelessWidget {
             Text(hint!, style: captionOf(p)),
           ],
           const SizedBox(height: AuraSpace.cardHeadGap),
-          child,
+          wrappedChild,
         ],
       );
 
       body.add(
-        ClipRect(
-          child: AnimatedAlign(
-            alignment: Alignment.topLeft,
-            duration: AuraDur.base,
-            curve: AuraCurve.standard,
-            heightFactor: collapsed ? 0.0 : 1.0,
-            child: AnimatedOpacity(
-              duration: AuraDur.fast,
-              curve: AuraCurve.standard,
-              opacity: collapsed ? 0.0 : 1.0,
-              child: TickerMode(enabled: !collapsed, child: content),
-            ),
-          ),
-        ),
+        _CollapsibleCardContent(collapsed: collapsed, child: content),
       );
     } else {
-      body.add(child);
+      body.add(wrappedChild);
     }
 
     final card = Container(
@@ -191,6 +185,50 @@ class SectionCard extends StatelessWidget {
     );
     // hover 微光：外发光 + accent 描边（仅 hover 存在，静态零成本）
     return _CardHover(child: card);
+  }
+}
+
+/// 折叠卡片内容：首次展开前不构建隐藏内容，避免首屏为关闭的效果卡付构建成本。
+class _CollapsibleCardContent extends StatefulWidget {
+  final bool collapsed;
+  final Widget child;
+  const _CollapsibleCardContent({
+    required this.collapsed,
+    required this.child,
+  });
+
+  @override
+  State<_CollapsibleCardContent> createState() =>
+      _CollapsibleCardContentState();
+}
+
+class _CollapsibleCardContentState extends State<_CollapsibleCardContent> {
+  late bool _hasExpanded = !widget.collapsed;
+
+  @override
+  void didUpdateWidget(_CollapsibleCardContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.collapsed) _hasExpanded = true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final collapsed = widget.collapsed;
+    final content = _hasExpanded ? widget.child : const SizedBox.shrink();
+    return ClipRect(
+      child: AnimatedAlign(
+        alignment: Alignment.topLeft,
+        duration: AuraDur.base,
+        curve: AuraCurve.standard,
+        heightFactor: collapsed ? 0.0 : 1.0,
+        child: AnimatedOpacity(
+          duration: AuraDur.fast,
+          curve: AuraCurve.standard,
+          opacity: collapsed ? 0.0 : 1.0,
+          child: TickerMode(enabled: !collapsed, child: content),
+        ),
+      ),
+    );
   }
 }
 
@@ -1158,10 +1196,9 @@ class _SpectrumPainter extends CustomPainter {
         final y = size.height * i / 4;
         canvas.drawLine(Offset(0, y), Offset(size.width, y), _gridPaint);
       }
-      // 竖网格线必须落在对数刻度上（100/1k/10k 三个十倍频程），
-      // 否则与下方 FreqAxis 的频率标签对不齐。
+      // 竖网格线走与柱体/FreqAxis 同一套显示映射（100/1k/10k 三个十倍频程）。
       for (final hz in const [100.0, 1000.0, 10000.0]) {
-        final x = VizBands.logX(hz) * size.width;
+        final x = VizBands.displayX(hz) * size.width;
         canvas.drawLine(Offset(x, 0), Offset(x, size.height), _gridPaint);
       }
     }
@@ -1170,26 +1207,15 @@ class _SpectrumPainter extends CustomPainter {
     final n = bands.length.clamp(1, VizBands.count);
     final pk = peaks?.value;
 
-    // 统一柱宽：所有频带共用同一宽度（取最窄对数频带跨度减去间隙），
-    // 柱体在各自频带内居中——避免高频窄带与低频宽带柱宽不一致。
-    var minSpan = 1.0;
-    for (var i = 0; i < n; i++) {
-      final s = VizBands.edgeX(i + 1) - VizBands.edgeX(i);
-      if (s > 0 && s < minSpan) minSpan = s;
-    }
-    final uniformBw = math
-        .max(_minBarWidth, minSpan * size.width - gap)
-        .toDouble();
+    // 等宽槽位：32 条频带各占一个等宽槽，柱宽 = 槽宽 - 间隙，
+    // 柱体在槽内居中——柱宽与间距同时统一，不再出现高频间距偏小。
+    final slotW = size.width / VizBands.count;
+    final bw = math.max(_minBarWidth, slotW - gap).toDouble();
 
     for (var i = 0; i < n; i++) {
       final v = bands[i].clamp(0.0, 1.0);
       final h = v * size.height;
-      // 横坐标取该频带的真实对数跨度，不再均分 —— 与 FreqAxis 同一套刻度。
-      final x0 = VizBands.edgeX(i) * size.width;
-      final x1 = VizBands.edgeX(i + 1) * size.width;
-      final span = x1 - x0;
-      final bw = uniformBw;
-      final x = x0 + (span - bw) / 2;
+      final x = i * slotW + (slotW - bw) / 2;
       final radius = Radius.circular(math.min(2.0, bw / 2).toDouble());
       if (h > 0.5) {
         final rect = Rect.fromLTWH(
@@ -1197,7 +1223,7 @@ class _SpectrumPainter extends CustomPainter {
           size.height - h,
           bw,
           h,
-        ).deflate(bw < 6 ? 0 : 0.5);
+        );
         canvas.drawRRect(
           RRect.fromRectAndCorners(rect, topLeft: radius, topRight: radius),
           _barPaint,
@@ -1231,8 +1257,8 @@ class _SpectrumPainter extends CustomPainter {
       old.showGrid != showGrid;
 }
 
-/// 频谱频率轴：对数额点标签，按 log10(f/20) / log10(20000/20) 定位，
-/// 与引擎 32 个对数频带的真实横坐标对齐（不是均分！）。
+/// 频谱频率轴：对数额点标签，按 VizBands.displayX 定位，
+/// 与柱体/网格线共用同一套等宽频带槽位映射。
 class FreqAxis extends StatelessWidget {
   static const _marks = [
     (hz: 60.0, label: '60'),
@@ -1254,7 +1280,7 @@ class FreqAxis extends StatelessWidget {
             children: [
               for (final m in _marks)
                 Positioned(
-                  left: VizBands.logX(m.hz) * box.maxWidth,
+                  left: VizBands.displayX(m.hz) * box.maxWidth,
                   child: FractionalTranslation(
                     translation: const Offset(-0.5, 0),
                     child: Text(
@@ -1272,6 +1298,138 @@ class FreqAxis extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+/* ---- 滑块刻度 ---- */
+
+/// 计算滑块刻度位置（0..1 归一化）。
+///
+/// 有显式 divisions 或 step 才返回刻度；无粒度返回空列表。
+/// 对数滑块按 step 对应的真实值换算到对数位置；刻度过密时按整数倍抽稀，
+/// 最多约 maxTicks 个，避免超大范围滑块绘制上万个小点。
+List<double> auraTickPositions({
+  required double min,
+  required double max,
+  int? divisions,
+  double? step,
+  bool logScale = false,
+  int maxTicks = 200,
+}) {
+  if (!(max > min)) return const [];
+  final span = max - min;
+  List<double> finish(List<double> out) {
+    if (out.isNotEmpty && out.last < 1.0 - 1e-9) out.add(1.0);
+    return out;
+  }
+
+  if (divisions != null && divisions >= 1) {
+    final n = divisions;
+    final stride = n > maxTicks ? (n / maxTicks).ceil() : 1;
+    return finish([
+      for (var i = 0; i <= n; i += stride) i / n,
+    ]);
+  }
+  if (step == null || step <= 0) return const [];
+  final totalSteps = (span / step).round();
+  if (totalSteps < 1) return const [];
+  final stride = totalSteps > maxTicks ? (totalSteps / maxTicks).ceil() : 1;
+  final out = <double>[];
+  if (logScale && min > 0) {
+    final logMin = math.log(min);
+    final logSpan = math.log(max) - logMin;
+    for (var i = 0; i <= totalSteps; i += stride) {
+      final v = (min + i * step).clamp(min, max).toDouble();
+      if (v <= 0) continue;
+      out.add(((math.log(v) - logMin) / logSpan).clamp(0.0, 1.0));
+    }
+  } else {
+    for (var i = 0; i <= totalSteps; i += stride) {
+      final v = (min + i * step).clamp(min, max).toDouble();
+      out.add(((v - min) / span).clamp(0.0, 1.0));
+    }
+  }
+  return finish(out);
+}
+
+/// 带刻度的滑块轨道：在默认轨道上叠加刻度圆点。
+///
+/// Flutter 默认在 divisions 过密时会自动隐藏全部刻度；这里由调用方传入
+/// 精确的归一化刻度位置，并按最小像素间距抽稀，保证有粒度的滑块始终可见。
+class AuraTickSliderTrackShape extends RoundedRectSliderTrackShape {
+  final List<double> tickPositions;
+  final double minTickSpacing;
+
+  const AuraTickSliderTrackShape({
+    required this.tickPositions,
+    this.minTickSpacing = 3.0,
+  });
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+    double additionalActiveTrackHeight = 2,
+  }) {
+    super.paint(
+      context,
+      offset,
+      parentBox: parentBox,
+      sliderTheme: sliderTheme,
+      enableAnimation: enableAnimation,
+      textDirection: textDirection,
+      thumbCenter: thumbCenter,
+      secondaryOffset: secondaryOffset,
+      isDiscrete: isDiscrete,
+      isEnabled: isEnabled,
+      additionalActiveTrackHeight: additionalActiveTrackHeight,
+    );
+    if (tickPositions.isEmpty) return;
+    final rect = getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+    if (rect.width <= 0) return;
+    final activeColor = ColorTween(
+      begin: sliderTheme.disabledActiveTickMarkColor,
+      end: sliderTheme.activeTickMarkColor,
+    ).evaluate(enableAnimation) ??
+        sliderTheme.activeTrackColor ??
+        Colors.white;
+    final inactiveColor = ColorTween(
+      begin: sliderTheme.disabledInactiveTickMarkColor,
+      end: sliderTheme.inactiveTickMarkColor,
+    ).evaluate(enableAnimation) ??
+        sliderTheme.inactiveTrackColor ??
+        Colors.white;
+    final activePaint = Paint()..color = activeColor;
+    final inactivePaint = Paint()..color = inactiveColor;
+    final radius =
+        math.max(0.8, (sliderTheme.trackHeight ?? 4) / 4).toDouble();
+    final isLtr = textDirection == TextDirection.ltr;
+    double? lastX;
+    for (final t in tickPositions) {
+      final x = rect.left + t.clamp(0.0, 1.0) * rect.width;
+      if (lastX != null && (x - lastX).abs() < minTickSpacing) continue;
+      lastX = x;
+      final active = isLtr ? x <= thumbCenter.dx : x >= thumbCenter.dx;
+      context.canvas.drawCircle(
+        Offset(x, rect.center.dy),
+        radius,
+        active ? activePaint : inactivePaint,
+      );
+    }
   }
 }
 

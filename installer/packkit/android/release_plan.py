@@ -142,7 +142,7 @@ class AndroidPlan:
                 f"code{prop['versionCode']}）")
 
     # ---- 执行 ----
-    def prepare(self, build: bool) -> None:
+    def prepare(self, build: bool, force: bool = False) -> None:
         if not build:
             return
         # toolchain.local.json / *_password_cmd 合成的签名变量也必须到达

@@ -2,12 +2,12 @@
 #
 # 仅发布 promo-site 的静态内容（index/docs + assets），
 # 不包含设计契约、测试脚本与旧站归档 tar.gz。
-# 启用手动 dispatch 便于从非默认分支先行验证发布链路。
+# 仅从 main 分支发布；手动 dispatch 同样限制在 main（job 级 if 守卫）。
 name: pages
 
 on:
   push:
-    branches: [main, feature/linux]
+    branches: [main]
     paths:
       - 'promo-site/**'
       - '.github/workflows/pages.yml'
@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

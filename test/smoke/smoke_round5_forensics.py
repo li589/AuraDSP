@@ -33,10 +33,16 @@ def main():
                 'peak', 'meanAbs', 'peakShift', 'meanAbsShift',
                 'forensics']:
         check(f'\\"{key}\\"' in vaio, f"VaioBridge forensics 键 {key} 在场")
-    check("fxDone" in vaio and "InterlockedExchange(&g_vaio.fxDone, 1)" in vaio,
-          "取证一次性置位（fxDone）在场")
-    check("vaio_start" in vaio and "InterlockedExchange(&g_vaio.fxDone, 0)" in vaio,
+    check("fxDone" in vaio and
+          "g_vaio.fxDone.store(1, std::memory_order_release)" in vaio,
+          "取证一次性置位（fxDone release）在场")
+    check("vaio_start" in vaio and
+          "g_vaio.fxDone.store(0, std::memory_order_release)" in vaio,
           "vaio_start 复位 fxDone 在场")
+    check("std::atomic<ULONGLONG> fxTw0" in vaio and
+          "std::atomic<char> fxRawHex[33]" in vaio and
+          "std::atomic<double> fxChInPk[8]" in vaio,
+          "RV27-B-08 残余：forensics 字段原子快照在场")
 
     iso = read("app/auradsp_app/lib/engine/audio_isolate.dart")
     check("vaio-forensics:" in iso, "isolate 落盘行 vaio-forensics 在场")

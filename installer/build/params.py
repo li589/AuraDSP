@@ -29,35 +29,6 @@ class BuildConfig(Enum):
     DEBUG = "Debug"
 
 
-class ResourceTier(Enum):
-    """资源档位"""
-
-    CORE = "core"
-    FULL = "full"
-    LIGHT = "light"
-    ADDONS = "addons"
-    NONE = "none"
-
-
-class PackMode(Enum):
-    """打包模式"""
-
-    DRIVER = "driver"
-    PORTABLE = "portable"
-    SETUP = "setup"
-    STAGING = "staging"
-    VERIFY = "verify"
-    ALL = "all"
-
-
-class SignatureMode(Enum):
-    """签名模式"""
-
-    TEST = "test"
-    PRODUCTION = "production"
-    UNSIGNED = "unsigned"
-
-
 CONFIG_VALUES = ("Release", "Debug")
 PLATFORM_VALUES = tuple(p.value for p in Platform)
 KSU_VALUES = ("skip", "auto", "require")
@@ -66,7 +37,7 @@ KSU_VALUES = ("skip", "auto", "require")
 ALLOWED_TARGETS: Dict[Platform, tuple[str, ...]] = {
     Platform.WINDOWS: ("all", "engine", "drivers", "flutter", "test-targets"),
     Platform.LINUX: ("all", "engine", "projectm", "flutter", "sync"),
-    Platform.ANDROID: ("all", "flutter", "ksu"),
+    Platform.ANDROID: ("all", "flutter", "hal", "ksu"),
 }
 
 
@@ -116,6 +87,7 @@ class BuildParams:
     targets: List[str] = field(default_factory=lambda: ["all"])
     clean: bool = False
     verify: bool = False
+    no_progress_ui: bool = False
 
     # Windows 特定参数（兼容旧 PowerShell 参数）
     skip_engine: bool = False
@@ -129,12 +101,6 @@ class BuildParams:
 
     # Android 特定参数
     ksu: str = "auto"
-
-    # 输出控制
-    verbose: bool = False
-    quiet: bool = False
-    log_file: Optional[str] = None
-    no_progress_ui: bool = False
 
     @classmethod
     def from_args(cls, args: argparse.Namespace) -> "BuildParams":
@@ -169,6 +135,7 @@ class BuildParams:
             targets=_parse_targets(getattr(args, "targets", "all")),
             clean=bool(getattr(args, "clean", False)),
             verify=bool(getattr(args, "verify", False)),
+            no_progress_ui=bool(getattr(args, "no_progress_ui", False)),
             skip_engine=bool(getattr(args, "skip_engine", False)),
             skip_drivers=bool(getattr(args, "skip_drivers", False)),
             skip_flutter=bool(getattr(args, "skip_flutter", False)),
@@ -178,71 +145,6 @@ class BuildParams:
             package=bool(getattr(args, "package", False)),
             build_addons=bool(getattr(args, "build_addons", False)),
             ksu=ksu,
-            verbose=bool(getattr(args, "verbose", False)),
-            quiet=bool(getattr(args, "quiet", False)),
-            log_file=getattr(args, "log_file", None),
-            no_progress_ui=bool(getattr(args, "no_progress_ui", False)),
-        )
-
-
-@dataclass
-class PackParams:
-    """打包参数规范"""
-
-    # 核心参数
-    mode: List[PackMode] = field(default_factory=lambda: [PackMode.ALL])
-    resources: ResourceTier = ResourceTier.CORE
-    build_type: BuildConfig = BuildConfig.RELEASE
-    signature_mode: SignatureMode = SignatureMode.UNSIGNED
-    version: Optional[str] = None
-    out_dir: str = "dist"
-
-    # 构建相关
-    build: bool = False
-    build_staging: bool = False
-    skip_build: bool = False
-    clean: bool = False
-
-    # 验证相关
-    verify: bool = False
-    what_if: bool = False
-    sha256sums: bool = False
-
-    # Windows 特定
-    skip_drivers: bool = False
-    build_driver: bool = False
-
-    @classmethod
-    def from_args(cls, args: argparse.Namespace) -> "PackParams":
-        """从 argparse 参数创建打包参数。"""
-        raw_modes = [m.strip() for m in str(args.mode).split(",") if m.strip()]
-        if not raw_modes:
-            raise ValueError("--mode 不能为空")
-        modes: List[PackMode] = []
-        for raw in raw_modes:
-            try:
-                modes.append(PackMode(raw))
-            except ValueError as exc:
-                raise ValueError(
-                    f"不支持的打包模式: {raw}"
-                    f"（可选: {', '.join(m.value for m in PackMode)}）"
-                ) from exc
-        return cls(
-            mode=modes,
-            resources=ResourceTier(args.resources),
-            build_type=BuildConfig(normalize_config(args.build_type)),
-            signature_mode=SignatureMode(args.signature_mode),
-            version=args.version,
-            out_dir=args.out,
-            build=args.build,
-            build_staging=args.build_staging,
-            skip_build=args.skip_build,
-            clean=args.clean,
-            verify=args.verify,
-            what_if=args.what_if,
-            sha256sums=args.sha256sums,
-            skip_drivers=args.skip_drivers,
-            build_driver=args.build_driver,
         )
 
 
@@ -259,9 +161,10 @@ def create_build_parser(include_platform: bool = True,
 示例:
   %(prog)s --platform windows --config Release
   %(prog)s --platform linux --targets engine,flutter
-  %(prog)s --platform android --clean --config Debug
+  %(prog)s --platform android --targets all --ksu require
+  %(prog)s --platform android --targets hal --config Debug
   %(prog)s --platform windows --verify
-  %(prog)s --platform windows --package --build-addons
+  %(prog)s --platform windows --package --build-addons   # --package 为遗留便携 zip 开关
         """
     else:
         epilog = """
@@ -270,7 +173,7 @@ def create_build_parser(include_platform: bool = True,
   %(prog)s --targets engine,flutter
   %(prog)s --clean --config Debug
   %(prog)s --verify
-  %(prog)s --package --build-addons
+  %(prog)s --package --build-addons   # --package 为遗留便携 zip 开关
   %(prog)s -BuildType Release -SkipDrivers
         """
     parser = argparse.ArgumentParser(
@@ -303,6 +206,8 @@ def create_build_parser(include_platform: bool = True,
     )
     parser.add_argument("--clean", action="store_true", help="构建前清理")
     parser.add_argument("--verify", action="store_true", help="只验证环境，不构建")
+    parser.add_argument("--no-progress-ui", action="store_true",
+                        help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
 
     windows_group = parser.add_argument_group("Windows 特定参数")
     windows_group.add_argument("--skip-engine", action="store_true",
@@ -316,66 +221,29 @@ def create_build_parser(include_platform: bool = True,
     windows_group.add_argument("--skip-test-targets", action="store_true",
                                help="跳过 smoke 测试目标构建")
     windows_group.add_argument("--force", action="store_true",
-                               help="强制清理占用文件（PS1 -Force）")
+                               help="强制结束占用进程（PS1 -Force；"
+                                    "默认不开启）")
+    # RV27-C-05：-NoForce 的新 CLI 对应物。与 --force 同 dest、
+    # 后出现者胜；default=SUPPRESS 防 store_false 的 True 默认
+    # 覆盖 --force 的 False 默认。
+    windows_group.add_argument("--no-force", dest="force",
+                               action="store_false",
+                               default=argparse.SUPPRESS,
+                               help="显式不强制结束占用进程"
+                                    "（PS1 -NoForce）")
     windows_group.add_argument("--package", action="store_true",
-                               help="构建后执行 Windows 发行打包校验/压缩（PS1 -Package）")
+                               help="[遗留兼容] 构建后执行 Windows 便携 zip 校验/压缩"
+                                    "（PS1 -Package）；完整打包请用 "
+                                    "pack --platform windows --build")
     windows_group.add_argument("--build-addons", action="store_true",
                                help="构建并打包追加资源（PS1 -BuildAddons）")
 
     android_group = parser.add_argument_group("Android 特定参数")
     android_group.add_argument(
         "--ksu", default="auto", type=str.lower, choices=list(KSU_VALUES),
-        help="KSU 模块构建策略（skip/auto/require，默认 auto）",
+        help="KSU 模块构建策略（skip/auto/require，默认 auto；"
+             "auto 缺 NDK/HAL 告警跳过，require 失败）",
     )
-
-    output_group = parser.add_argument_group("输出控制")
-    output_group.add_argument("--verbose", action="store_true", help="详细输出")
-    output_group.add_argument("--quiet", action="store_true", help="安静模式")
-    output_group.add_argument("--log-file", help="日志文件路径")
-    output_group.add_argument("--no-progress-ui", action="store_true",
-                              help="无进度界面")
-
-    return parser
-
-
-def create_pack_parser() -> argparse.ArgumentParser:
-    """创建打包系统参数解析器（保留兼容）。"""
-    parser = argparse.ArgumentParser(
-        description="AuraDSP 统一打包系统",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument("--mode", default="all",
-                        help="打包模式: driver,portable,setup,staging,verify,all (默认: all)")
-    parser.add_argument("--resources", default="core",
-                        choices=[r.value for r in ResourceTier], help="资源档位")
-    parser.add_argument("--build-type", default="Release",
-                        type=_argparse_config,
-                        choices=[c.value for c in BuildConfig], help="构建类型")
-    parser.add_argument("--signature-mode", default="unsigned",
-                        choices=[s.value for s in SignatureMode], help="签名模式")
-    parser.add_argument("--version", help="版本号 (覆盖自动检测)")
-    parser.add_argument("--out", default="dist", help="输出目录")
-
-    build_group = parser.add_argument_group("构建相关")
-    build_group.add_argument("--build", action="store_true", help="打包前构建")
-    build_group.add_argument("--build-staging", action="store_true",
-                             help="构建 staging 目录")
-    build_group.add_argument("--skip-build", action="store_true",
-                             help="跳过构建（即使 --build 已指定）")
-    build_group.add_argument("--clean", action="store_true", help="构建前清理")
-
-    verify_group = parser.add_argument_group("验证相关")
-    verify_group.add_argument("--verify", action="store_true", help="验证模式")
-    verify_group.add_argument("--what-if", action="store_true",
-                              help="模拟运行，不实际打包")
-    verify_group.add_argument("--sha256sums", action="store_true",
-                              help="生成 SHA256 校验文件")
-    verify_group.add_argument("--no-progress-ui", action="store_true",
-                              help="无进度界面")
-
-    windows_group = parser.add_argument_group("Windows 特定")
-    windows_group.add_argument("--skip-drivers", action="store_true", help="跳过驱动")
-    windows_group.add_argument("--build-driver", action="store_true", help="构建驱动")
 
     return parser
 
@@ -396,6 +264,12 @@ _OLD_SWITCH_FLAGS = {
     "-skiphostx86": "--skip-host-x86",
     "-skiptesttargets": "--skip-test-targets",
     "-force": "--force",
+    # RV27-C-05：显式关开关同样进转换表，:$true/1 -> --no-force、
+    # :$false/0 与既有开关同规不输出（ps1 中 -NoForce:$false 亦
+    # 只是不显式关闭，不等于开启 -Force）。
+    "-noforce": "--no-force",
+    "--noforce": "--no-force",
+    "--no-force": "--no-force",
 }
 
 
@@ -403,7 +277,7 @@ def convert_old_build_args(args: List[str]) -> List[str]:
     """把旧 PowerShell 风格构建参数转换为统一 CLI 参数。
 
     支持 `-BuildType Release`、`-BuildType:Release`、`-BuildType=Release`
-    以及开关 `-Package` / `-BuildAddons` / `-Skip*` / `-Force`
+    以及开关 `-Package` / `-BuildAddons` / `-Skip*` / `-Force` / `-NoForce`
     （大小写不敏感，开关也接受 `:$true/$false`）。
     """
     converted: List[str] = []
@@ -452,20 +326,6 @@ def convert_old_build_args(args: List[str]) -> List[str]:
     return converted
 
 
-def convert_old_pack_args(args: List[str]) -> List[str]:
-    """转换旧的打包参数到新格式（保留兼容，不改变现有语义）。"""
-    conversion_map = {
-        "--build-type": "--build-type",
-        "--skip-drivers": "--skip-drivers",
-        "--build-driver": "--build-driver",
-        "--signature-mode": "--signature-mode",
-        "--sha256sums": "--sha256sums",
-        "--what-if": "--what-if",
-        "--no-progress-ui": "--no-progress-ui",
-    }
-    return [conversion_map.get(arg, arg) for arg in args]
-
-
 def validate_params(params: BuildParams) -> List[str]:
     """验证构建参数的有效性，返回错误列表。"""
     errors: List[str] = []
@@ -497,8 +357,6 @@ def validate_params(params: BuildParams) -> List[str]:
 
     if params.clean and params.verify:
         errors.append("不能同时指定 --clean 和 --verify")
-    if params.verbose and params.quiet:
-        errors.append("不能同时指定 --verbose 和 --quiet")
 
     return errors
 

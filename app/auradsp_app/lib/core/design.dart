@@ -132,6 +132,8 @@ TextStyle sectionOf(AuraPalette p, {Color? color}) => TextStyle(
 
 /// 正文 / 控件标签
 TextStyle labelOf(AuraPalette p, {Color? color, double size = 13}) => TextStyle(
+      fontFamily: 'AuraDisplay',
+      fontFamilyFallback: kBodyCjkFallback,
       fontSize: size,
       height: 1.3,
       color: color ?? p.text,

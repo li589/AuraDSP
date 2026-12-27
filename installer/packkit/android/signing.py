@@ -38,6 +38,11 @@ SIGNING_ENV_VARS = (
 
 DEBUG_DN_MARKER = "CN=Android Debug"
 
+# RV27 E-09：toolchain 读取失败原因（与「未配置」区分，进告警文案）。
+_TOOLCHAIN_ERROR = ""
+# RV27 C-12：password_cmd 进程内缓存（取密命令只执行一次）。
+_password_cmd_cache: dict[str, str] = {}
+
 
 def _load_toolchain():
     """加载仓库根 `tools/lib/toolchain.py`；不可用返回 None（绝不抛异常）。
@@ -59,7 +64,9 @@ def _load_toolchain():
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        global _TOOLCHAIN_ERROR
+        _TOOLCHAIN_ERROR = f"toolchain.py 加载失败: {exc}"
         return None
 
 
@@ -75,7 +82,7 @@ def _toolchain_signing() -> dict:
             "store_password_cmd": "python tools/lib/secret.py get ks",
             "key_alias": "auradsp",
             "key_password_cmd": "..." } }
-    `*_password_cmd` 取命令 stdout 末行作密码（避免明文入库）。
+    `*_password_cmd` 取命令 stdout 首行作密码（避免明文入库）。
     """
     mod = _load_toolchain()
     if mod is None:
@@ -86,7 +93,9 @@ def _toolchain_signing() -> dict:
             android = sec.get("android")
             return android if isinstance(android, dict) else {}
         return {}
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        global _TOOLCHAIN_ERROR
+        _TOOLCHAIN_ERROR = f"toolchain 签名配置解析失败: {exc}"
         return {}
 
 
@@ -154,21 +163,30 @@ def effective_signing_env(
     origins: dict[str, str] = {}
 
     for var in SIGNING_ENV_VARS:
-        v = (source.get(var) or "").strip()
-        if v:
-            merged[var] = v
-            origins[var] = "env"
+        is_password = var in _PASSWORD_KEYS
+        if var in source:
+            # RV27 C-12：显式空值 = 禁用（不回退 toolchain）；密码不 trim
+            # （首尾空格是密码的一部分），keystore/alias 仍 trim。
+            raw = source.get(var) or ""
+            v = raw if is_password else raw.strip()
+            if v:
+                merged[var] = v
+                origins[var] = "env"
+            else:
+                origins[var] = "disabled"
             continue
-        if var in _PASSWORD_KEYS:
+        if is_password:
             plain, cmd_key = _PASSWORD_KEYS[var]
-            p = str(cfg.get(plain) or "").strip()
+            p = str(cfg.get(plain) or "")
             if p:
                 merged[var] = p
                 origins[var] = "toolchain"
                 continue
             c = str(cfg.get(cmd_key) or "").strip()
             if c:
-                pv = _password_from_cmd(c)
+                if c not in _password_cmd_cache:
+                    _password_cmd_cache[c] = _password_from_cmd(c)
+                pv = _password_cmd_cache[c]
                 if pv:
                     merged[var] = pv
                     origins[var] = "toolchain_cmd"
@@ -227,11 +245,15 @@ def child_signing_env(env: dict[str, str] | None = None) -> dict[str, str]:
     叠加顺序：父环境 → toolchain overlay（env 段 + 缺失的标准变量回填）
     → 签名四变量（显式 env 最高，toolchain signing 兜底）。
     """
-    merged, _origins = effective_signing_env(env)
+    merged, origins = effective_signing_env(env)
     child = _overlay_toolchain_env(dict(os.environ if env is None else env))
     for name, value in merged.items():
         if value:
             child[name] = value
+    # RV27 C-12：显式空值禁用须穿透 overlay，子进程不得被回填。
+    for name, origin in origins.items():
+        if origin == "disabled":
+            child.pop(name, None)
     return child
 
 
@@ -249,13 +271,35 @@ def signing_env_status(env: dict[str, str] | None = None) -> tuple[bool, list[st
 
 def signing_env_detail(env: dict[str, str] | None = None) -> str:
     merged, origins = effective_signing_env(env)
-    complete, missing = signing_env_status(env)
-    if complete:
+    missing = [name for name in SIGNING_ENV_VARS
+               if not (merged.get(name) or "")]
+    if not missing:
         srcs = sorted({origins.get(v, "?") for v in SIGNING_ENV_VARS})
         via = "环境变量" if srcs == ["env"] else "toolchain.json"
         return f"四变量齐备（{via}，release 使用正式签名）"
-    return ("缺 " + ", ".join(missing)
-            + "；Gradle 将回退 debug 签名（仅本地验证，发布产物必须带齐）")
+    detail = ("缺 " + ", ".join(missing)
+              + "；Gradle 将回退 debug 签名（仅本地验证，发布产物必须带齐）")
+    disabled = [v for v in SIGNING_ENV_VARS if origins.get(v) == "disabled"]
+    if disabled:
+        detail += f"（{', '.join(disabled)} 被显式空值禁用）"
+    if _TOOLCHAIN_ERROR:
+        detail += f"（{_TOOLCHAIN_ERROR}）"
+    return detail
+
+
+def _unescape_properties(value: str) -> str:
+    """properties 转义反转义（RV27 C-09/E-08，与 watch-dex 同口径）。"""
+    out = []
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if ch == "\\" and i + 1 < len(value) and value[i + 1] in ":\\ ":
+            out.append(value[i + 1])
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def find_android_sdk() -> Path | None:
@@ -287,7 +331,8 @@ def find_android_sdk() -> Path | None:
         for line in text.splitlines():
             line = line.strip()
             if line.startswith("sdk.dir="):
-                p = Path(line.split("=", 1)[1].strip()).expanduser()
+                p = Path(_unescape_properties(
+                    line.split("=", 1)[1].strip())).expanduser()
                 if p.is_dir():
                     return p
     return None

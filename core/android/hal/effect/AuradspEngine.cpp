@@ -49,8 +49,9 @@ bool isPinnedGeometryId(const char* id) {
     return std::strcmp(id, "channels.count") == 0 || std::strcmp(id, "channels.mode") == 0;
 }
 
-/* layout/output 属于完整几何但可经参数面下发：成功后必须重钉 mPinned，
- * 否则旧代号会让 process_geometry 持续 E_STATE（HAL 退化为直通）。 */
+/* layout/output 属于完整几何但可经参数面下发：成功后必须重钉 mPinned
+ * 采纳新代号；不重钉时按 ENG-24 契约旧 expected 保留旧 active 继续处理
+ * （不直通、不 E_STATE），只是新 layout/output 永不切换。 */
 bool isGeometryPayloadId(const char* id) {
     return std::strcmp(id, "spatial.output") == 0 ||
            std::strcmp(id, "channels.layout") == 0;
@@ -153,17 +154,18 @@ void AuradspEngine::process(const float* in, float* out, size_t frames, int chan
      * 前返回错误，这里保持缓冲原样（同址即直通，异址则拷贝）。 */
     auradsp_geometry expected{};
     bool haveExpected = false;
+    /* RV27 E-03：与引擎 geometry_snapshot.h 同口径全 seq_cst——relaxed
+     * payload + release fence 形式上不保证 payload 写排在奇数 seq 之后。 */
     for (int attempt = 0; attempt < 8; ++attempt) {
-        const uint32_t s1 = mPinnedSeq.load(std::memory_order_acquire);
+        const uint32_t s1 = mPinnedSeq.load(std::memory_order_seq_cst);
         if ((s1 & 1u) != 0) continue;
         const uint64_t generation =
-                mPinnedGeneration.load(std::memory_order_relaxed);
+                mPinnedGeneration.load(std::memory_order_seq_cst);
         const int32_t pinnedChannels =
-                mPinnedChannels.load(std::memory_order_relaxed);
+                mPinnedChannels.load(std::memory_order_seq_cst);
         const int32_t pinnedMode =
-                mPinnedMode.load(std::memory_order_relaxed);
-        std::atomic_thread_fence(std::memory_order_acquire);
-        const uint32_t s2 = mPinnedSeq.load(std::memory_order_relaxed);
+                mPinnedMode.load(std::memory_order_seq_cst);
+        const uint32_t s2 = mPinnedSeq.load(std::memory_order_seq_cst);
         if (s1 != s2) continue;
         if (generation == 0) break;
         expected.generation = generation;
@@ -346,13 +348,14 @@ void AuradspEngine::closeLocked() {
 
 void AuradspEngine::storePinnedLocked(const auradsp_geometry& g) {
     mPinned = g;
-    const uint32_t seq = mPinnedSeq.load(std::memory_order_relaxed);
-    mPinnedSeq.store(seq + 1, std::memory_order_relaxed);
-    std::atomic_thread_fence(std::memory_order_release);
-    mPinnedGeneration.store(g.generation, std::memory_order_relaxed);
-    mPinnedChannels.store(g.channels, std::memory_order_relaxed);
-    mPinnedMode.store(g.mode, std::memory_order_relaxed);
-    mPinnedSeq.store(seq + 2, std::memory_order_release);
+    /* RV27 E-03：seq_cst 发布（同 geometry_snapshot.h）——奇数 seq 先于
+     * payload、偶数 seq 后于 payload 的全序由 seq_cst 本身保证。 */
+    const uint32_t seq = mPinnedSeq.load(std::memory_order_seq_cst);
+    mPinnedSeq.store(seq + 1, std::memory_order_seq_cst);
+    mPinnedGeneration.store(g.generation, std::memory_order_seq_cst);
+    mPinnedChannels.store(g.channels, std::memory_order_seq_cst);
+    mPinnedMode.store(g.mode, std::memory_order_seq_cst);
+    mPinnedSeq.store(seq + 2, std::memory_order_seq_cst);
 }
 
 bool AuradspEngine::pinGeometryLocked(int channels, int mode) {
@@ -451,11 +454,16 @@ bool AuradspEngine::setEngineParam(const char* id, const void* value, uint32_t b
     }
     if (isGeometryPayloadId(id) &&
         !pinGeometryLocked(mChannels, mPinned.mode)) {
-        ALOGW("setParam %s: cannot repin geometry after payload change", id);
+        /* RV27 E-05：payload 已被引擎接受、pending 代已发布，只是 mPinned
+         * 未采纳（旧 active 按 ENG-24 继续处理）。值已生效就必须入影子，
+         * 否则 reset 重放丢它、下次成功重钉又让它「复活」，两侧不一致。
+         * 仍返回 false 让调用方知道采纳未完成。 */
+        ALOGW("setParam %s: payload accepted but repin failed; "
+              "recorded in shadow, pending generation not yet adopted", id);
+        recordParamLocked(id, value, bytes);
         return false;
     }
-    /* 成功的写入才进影子：失败值不会在 reset 后凭空出现（T6）；
-     * L20：几何重钉失败时也不得先把失败值记入影子。 */
+    /* 成功的写入才进影子：失败值不会在 reset 后凭空出现（T6）。 */
     recordParamLocked(id, value, bytes);
     return true;
 }

@@ -13,7 +13,7 @@ void main() {
     final iso = stripSourceComments(
       readRepoSource('lib/engine/audio_isolate.dart'),
     );
-    final worker = extractBodyAfter(iso, 'Map<String, Object?> _pluginFfiWorker(');
+    final worker = extractBodyAfter(iso, 'Map<String, Object?> _pluginFfiWorker(',);
     expect(worker, contains("_uniqueApoTempFile('harvest', slot)"));
     expect(worker, contains("_uniqueApoTempFile('baseline', slot)"));
     expect(worker, contains("_uniqueApoTempFile('restore', slot)"));
@@ -31,8 +31,10 @@ void main() {
       readRepoSource('lib/core/plugins/plugin_manager_slots.dart'),
     );
     final timer = extractBodyAfter(slots, 'void _syncEditorAutoApplyTimer()');
-    expect(timer, contains('_editorAutoApplyInFlight.contains(s)'));
-    expect(timer, contains('_editorAutoApplyInFlight.add(s)'));
+    // RV27-A-09：在途标记改带时刻的 Map 并超时自愈（原 Set 形态
+    // 回执丢失即永久停发）。
+    expect(timer, contains('_editorAutoApplyInFlight[s]'));
+    expect(timer, contains('editorAutoApplyInFlightTimeoutMs'));
     expect(slots, contains('void onApoPluginStateResult('));
     final events = stripSourceComments(
       readRepoSource('lib/core/state/state_events.dart'),

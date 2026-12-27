@@ -250,7 +250,7 @@ public:
         return applied;
     }
 
-    // v3（ENG-14）：应用参数块尾部的定长字符串槽。槽文本是任意 UTF-8
+    // v4（ENG-14 / RV27-B-05）：应用参数块尾部的定长字符串槽。槽文本是任意 UTF-8
     // （脚本/曲线/文件路径），不走 "id=value;" 分隔载荷。按槽 id 与上次
     // 成功应用值比较，未变化不重发——避免每次数值参数变更都重编译脚本
     // 或重载 IR。失败不记 applied，下一次参数块发布自动重试。
@@ -286,7 +286,7 @@ private:
 
     // String-valued parameter ids carried inside the "id=value;" payload.
     // Arbitrary-text strings (scripts/curves/file paths) travel through the
-    // v3 fixed string slots and are applied by ApplyStringSlots instead.
+    // v4 fixed string slots and are applied by ApplyStringSlots instead.
     // Source of truth for the engine side: the string carrier set
     // (APO string slots in 03_system_apo/ApoParamIndex.h plus custom text
     // params). Add an id here whenever the App starts mirroring that string
