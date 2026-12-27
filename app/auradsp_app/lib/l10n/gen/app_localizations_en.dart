@@ -61,16 +61,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routingChBr => 'Back R';
 
   @override
-  String routingSelectedCount(int count, int total) {
-    return '$count/$total Selected';
-  }
+  String get routingStatusAvailable => 'Available';
 
   @override
-  String get routingStereoPathSummary => 'Direct (Stereo/Matrix Path)';
+  String get routingStatusDisabledStereo => 'Disabled (Stereo)';
 
   @override
-  String get routingStereoPathHint =>
-      'Current path is stereo or matrix downmix; all channels are processed together and channel masks are inactive.';
+  String get routingStatusDisabledMatrix => 'Disabled (Matrix Downmix)';
+
+  @override
+  String get routingStatusDisabledBinaural => 'Disabled (Binaural)';
 
   @override
   String get flfrOnlyHint =>

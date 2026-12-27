@@ -17,19 +17,10 @@
   "routingChSr": "Surround R",
   "routingChBl": "Back L",
   "routingChBr": "Back R",
-  "routingSelectedCount": "{count}/{total} Selected",
-  "@routingSelectedCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "routingStereoPathSummary": "Direct (Stereo/Matrix Path)",
-  "routingStereoPathHint": "Current path is stereo or matrix downmix; all channels are processed together and channel masks are inactive.",
+  "routingStatusAvailable": "Available",
+  "routingStatusDisabledStereo": "Disabled (Stereo)",
+  "routingStatusDisabledMatrix": "Disabled (Matrix Downmix)",
+  "routingStatusDisabledBinaural": "Disabled (Binaural)",
   "flfrOnlyHint": "Applies to the front FL/FR pair only (surrounds and LFE pass through in discrete multichannel)",
   "channelRouting": "Channel Routing",
   "routingPresetAll": "All",

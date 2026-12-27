@@ -274,12 +274,24 @@ class _InteractiveSpectrumEQPanelState
               Text(_freqLabel(model.eqFrequencies[sel]),
                   style: monoOf(p, size: 11, color: p.text)),
               Expanded(
-                child: Slider(
-                  value: model.eqGains[sel].clamp(-18.0, 18.0),
-                  min: -18,
-                  max: 18,
-                  divisions: 72,
-                  onChanged: (v) => model.setEqBandGain(sel, v),
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackShape: AuraTickSliderTrackShape(
+                      tickPositions: auraTickPositions(
+                        min: -18,
+                        max: 18,
+                        divisions: 72,
+                      ),
+                    ),
+                    tickMarkShape: SliderTickMarkShape.noTickMark,
+                  ),
+                  child: Slider(
+                    value: model.eqGains[sel].clamp(-18.0, 18.0),
+                    min: -18,
+                    max: 18,
+                    divisions: 72,
+                    onChanged: (v) => model.setEqBandGain(sel, v),
+                  ),
                 ),
               ),
               Text(
@@ -316,20 +328,14 @@ class _InteractiveSpectrumEQPanelState
             const Spacer(),
             SizedBox(
               width: 96,
-              child: AuraDropdown<int>(
+              child: AuraMenuDropdown<int>(
                 key: const ValueKey('eq.bandsCount'),
                 traceSection: 'eq',
                 value: model.eqBandsCount,
-                height: 30,
+                isExpanded: true,
                 items: [
                   for (final b in const [7, 10, 15, 31])
-                    DropdownMenuItem<int>(
-                      value: b,
-                      child: Text(
-                        l.eqBands(b),
-                        style: monoOf(p, size: 11, color: p.text),
-                      ),
-                    ),
+                    AuraMenuOption(b, l.eqBands(b)),
                 ],
                 onChanged: (v) {
                   if (v != null) model.setEqBandsCount(v);
@@ -473,61 +479,18 @@ class _PresetDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = paletteOf(context);
     final presets = _presetsOf(context);
     final curId = _matchedStyle(model);
-    final cur = presets.firstWhere(
-      (e) => e.$1 == curId,
-      orElse: () => ('custom', l10nOf(context).eqPresetCustom),
-    );
-
-    // PopupMenuButton 菜单本身按可用高度纵向滚动，移动端不显示滚动条。
-    return PopupMenuButton<String>(
-      tooltip: l10nOf(context).eqPresetPick,
-      color: p.panelRaised,
-      elevation: 6,
-      constraints: const BoxConstraints(maxHeight: 420),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AuraRadius.sm),
-        side: BorderSide(color: p.hairline),
-      ),
-      onSelected: model.applyEqPreset,
-      itemBuilder: (context) => [
-        for (final item in presets)
-          PopupMenuItem<String>(
-            value: item.$1,
-            child: Row(
-              children: [
-                if (item.$1 == curId)
-                  Icon(Icons.check_rounded, size: 14, color: p.accent)
-                else
-                  const SizedBox(width: 14),
-                const SizedBox(width: 6),
-                Text(item.$2, style: monoOf(p, size: 12)),
-              ],
-            ),
-          ),
+    return AuraMenuDropdown<String>(
+      value: curId,
+      items: [
+        for (final item in presets) AuraMenuOption(item.$1, item.$2),
       ],
-      child: Container(
-        // UX-FX-15：触屏触发器命中高 ≥44。
-        padding: EdgeInsets.symmetric(
-            horizontal: 10, vertical: context.usesTouchInput ? 13 : 4),
-        decoration: BoxDecoration(
-          color: p.panel,
-          borderRadius: BorderRadius.circular(AuraRadius.xs),
-          border: Border.all(color: p.hairline),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.tune_rounded, size: 13, color: p.accent),
-            const SizedBox(width: 6),
-            Text(cur.$2, style: monoOf(p, size: 11, color: p.text)),
-            const SizedBox(width: 4),
-            Icon(Icons.arrow_drop_down_rounded, size: 16, color: p.textDim),
-          ],
-        ),
-      ),
+      onChanged: (v) {
+        if (v != null) model.applyEqPreset(v);
+      },
+      tooltip: l10nOf(context).eqPresetPick,
+      hint: l10nOf(context).eqPresetCustom,
     );
   }
 }
@@ -1300,6 +1263,14 @@ class _EqEditDialogState extends State<_EqEditDialog> {
                   overlayShape:
                       const RoundSliderOverlayShape(overlayRadius: 14),
                   showValueIndicator: ShowValueIndicator.never,
+                  trackShape: AuraTickSliderTrackShape(
+                    tickPositions: auraTickPositions(
+                      min: -18,
+                      max: 18,
+                      divisions: 72,
+                    ),
+                  ),
+                  tickMarkShape: SliderTickMarkShape.noTickMark,
                 ),
                 child: Slider(
                   key: const ValueKey('eq.gainSlider'),

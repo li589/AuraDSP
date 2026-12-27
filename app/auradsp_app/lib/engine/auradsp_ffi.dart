@@ -319,6 +319,30 @@ abstract final class VizBands {
   /// 第 b 条频带的中心横坐标。
   static double centerX(int b) => (edgeX(b) + edgeX(b + 1)) / 2.0;
 
+  /// 显示横坐标：把 32 条频带映射到等宽槽位（第 b 带占 [b/count,(b+1)/count]），
+  /// 带内仍按对数插值。引擎频带边界并非严格等比（中低频约 1.25、高频约 1.19），
+  /// 直接按真实对数跨度画柱会让柱宽一致时间距不一致；等宽槽位让柱宽与间距同时
+  /// 统一，FreqAxis/网格线与柱体共用本映射以保持对齐。
+  static double displayX(double hz) {
+    final clamped = hz.clamp(minHz, maxHz).toDouble();
+    for (var b = 0; b < count; b++) {
+      final lo = edges[b];
+      final hi = edges[b + 1];
+      if (clamped <= hi || b == count - 1) {
+        final span = math.log(hi / lo);
+        final t = span <= 1e-12 ? 0.0 : math.log(clamped / lo) / span;
+        return (b + t.clamp(0.0, 1.0)) / count;
+      }
+    }
+    return 1.0;
+  }
+
+  /// 第 b 条频带在显示坐标中的等宽槽位左边界。
+  static double slotLeftX(int b) => b.clamp(0, count) / count;
+
+  /// 第 b 条频带在显示坐标中的等宽槽位中心。
+  static double slotCenterX(int b) => (b.clamp(0, count - 1) + 0.5) / count;
+
   /// b 段频带的中心频率（Hz）。对数刻度频带用几何平均才对齐中点，
   /// 算术平均会系统性偏高（同一组边界下 20–25Hz 算术中点是 22.5Hz，
   /// 但它在对数轴上对应的视觉中点更接近 22.2Hz，误差在高频段更明显）。

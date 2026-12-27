@@ -61,16 +61,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get routingChBr => 'バックR';
 
   @override
-  String routingSelectedCount(int count, int total) {
-    return '$count/$total 選択';
-  }
+  String get routingStatusAvailable => '利用可能';
 
   @override
-  String get routingStereoPathSummary => '直通 (ステレオ/マトリクス)';
+  String get routingStatusDisabledStereo => '無効（ステレオ）';
 
   @override
-  String get routingStereoPathHint =>
-      'ステレオまたはマトリクスダウンミックス経路のため、全チャンネルが一括処理され、個別チャンネルマスクは無効です。';
+  String get routingStatusDisabledMatrix => '無効（マトリックスダウンミックス）';
+
+  @override
+  String get routingStatusDisabledBinaural => '無効（バイノーラル）';
 
   @override
   String get flfrOnlyHint => 'フロント FL/FR ペアにのみ適用（マルチチャンネル独立時、サラウンドと LFE は直通）';

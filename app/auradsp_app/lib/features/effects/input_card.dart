@@ -1028,6 +1028,14 @@ class _ChannelBalanceBar extends StatelessWidget {
               thumbColor: p.accent,
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+              trackShape: AuraTickSliderTrackShape(
+                tickPositions: auraTickPositions(
+                  min: 0.0,
+                  max: 2.0,
+                  divisions: 200,
+                ),
+              ),
+              tickMarkShape: SliderTickMarkShape.noTickMark,
             ),
             child: Slider(
               value: value.clamp(0.0, 2.0),

@@ -307,7 +307,7 @@ void main() {
       expect(model.bassmonoPairs, 0x09); // 0x01 | 0x08 = 0x09
     });
 
-    testWidgets('F-05：立体声/矩阵路径下低频搁架声道路由显示直通提示', (tester) async {
+    testWidgets('F-05：立体声/矩阵路径下低频搁架声道路由不显示提示并置灰', (tester) async {
       tester.view.physicalSize = const Size(1280, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -319,6 +319,7 @@ void main() {
       model.setChannelsCountMode(1);
       model.setChannelsCount(8);
       model.channelsMode = 1;
+      model.setParamById('shelf.channels', 0xFF);
 
       await tester.pumpWidget(_wrap(BassShapingCard(model: model), model));
       await tester.pumpAndSettle();
@@ -326,15 +327,22 @@ void main() {
         find.text('当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'),
         findsNothing,
       );
+      await tester.tap(find.text('FL'));
+      await tester.pumpAndSettle();
+      expect(model.getParamById('shelf.channels'), 0xFE);
 
-      // 矩阵下混路径：shelf 掩码不生效，行内明示直通提示
+      // 矩阵下混路径：shelf 掩码不生效，不显示提示且声道 chip 置灰不可点
       model.channelsMode = 0;
+      model.setParamById('shelf.channels', 0xFF);
       await tester.pumpWidget(_wrap(BassShapingCard(model: model), model));
       await tester.pumpAndSettle();
       expect(
         find.text('当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'),
-        findsOneWidget,
+        findsNothing,
       );
+      await tester.tap(find.text('FL'));
+      await tester.pumpAndSettle();
+      expect(model.getParamById('shelf.channels'), 0xFF);
     });
 
     testWidgets('响应式无溢出断言：360, 480, 720 宽度', (tester) async {

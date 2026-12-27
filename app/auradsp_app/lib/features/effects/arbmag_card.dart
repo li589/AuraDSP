@@ -208,7 +208,7 @@ class _ArbmagCardState extends State<_ArbmagCard> {
               const Spacer(),
               SizedBox(
                 width: context.isMobile ? 148 : 180,
-                child: AuraDropdown<String>(
+                child: AuraMenuDropdown<String>(
                   key: const ValueKey('arbmag.preset'),
                   traceSection: 'arbmag',
                   value: m.arbmagString == _kPresetHarman
@@ -219,23 +219,12 @@ class _ArbmagCardState extends State<_ArbmagCard> {
                                   m.arbmagString.isEmpty)
                               ? 'flat'
                               : 'custom',
+                  isExpanded: true,
                   items: [
-                    DropdownMenuItem(
-                      value: 'flat',
-                      child: Text(l.arbmagPresetFlat),
-                    ),
-                    DropdownMenuItem(
-                      value: 'harman',
-                      child: Text(l.arbmagPresetHarman),
-                    ),
-                    DropdownMenuItem(
-                      value: 'diffuse',
-                      child: Text(l.arbmagPresetDiffuse),
-                    ),
-                    DropdownMenuItem(
-                      value: 'custom',
-                      child: Text(l.reverbCustom),
-                    ),
+                    AuraMenuOption('flat', l.arbmagPresetFlat),
+                    AuraMenuOption('harman', l.arbmagPresetHarman),
+                    AuraMenuOption('diffuse', l.arbmagPresetDiffuse),
+                    AuraMenuOption('custom', l.reverbCustom),
                   ],
                   onChanged: (v) {
                     switch (v) {

@@ -199,23 +199,29 @@ abstract class AppLocalizations {
   /// **'右后'**
   String get routingChBr;
 
-  /// No description provided for @routingSelectedCount.
+  /// No description provided for @routingStatusAvailable.
   ///
   /// In zh, this message translates to:
-  /// **'{count}/{total} 声道已选'**
-  String routingSelectedCount(int count, int total);
+  /// **'可用'**
+  String get routingStatusAvailable;
 
-  /// No description provided for @routingStereoPathSummary.
+  /// No description provided for @routingStatusDisabledStereo.
   ///
   /// In zh, this message translates to:
-  /// **'直通 (立体声/矩阵路径)'**
-  String get routingStereoPathSummary;
+  /// **'禁用（立体声）'**
+  String get routingStatusDisabledStereo;
 
-  /// No description provided for @routingStereoPathHint.
+  /// No description provided for @routingStatusDisabledMatrix.
   ///
   /// In zh, this message translates to:
-  /// **'当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'**
-  String get routingStereoPathHint;
+  /// **'禁用（矩阵下混）'**
+  String get routingStatusDisabledMatrix;
+
+  /// No description provided for @routingStatusDisabledBinaural.
+  ///
+  /// In zh, this message translates to:
+  /// **'禁用（双耳渲染）'**
+  String get routingStatusDisabledBinaural;
 
   /// No description provided for @flfrOnlyHint.
   ///

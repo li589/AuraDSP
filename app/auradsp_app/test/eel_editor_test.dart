@@ -1,4 +1,5 @@
 import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
+import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -362,6 +363,75 @@ spl0 = spl0;
 
       ctrl.clearSearchHighlights();
       expect(ctrl.searchMatches, isEmpty);
+    });
+
+    test('errorLines 内容不变时不重复通知', () {
+      final ctrl = EelSyntaxTextEditingController(text: '@init\nx = 1;\n');
+      var notifications = 0;
+      ctrl.addListener(() => notifications++);
+
+      ctrl.errorLines = {2};
+      expect(notifications, 1);
+      ctrl.errorLines = {2};
+      expect(notifications, 1);
+      ctrl.errorLines = {3};
+      expect(notifications, 2);
+      ctrl.dispose();
+    });
+
+    testWidgets('buildTextSpan 缓存命中并随错误行/查找命中失效', (tester) async {
+      final ctrl = EelSyntaxTextEditingController(
+        text: '@init\nx = 1;\n@sample\nspl0 = 1;\n',
+      );
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: TextField(controller: ctrl)),
+      ));
+      final ctx = tester.element(find.byType(TextField));
+      const style = TextStyle(color: Colors.white);
+
+      final first = ctrl.buildTextSpan(
+        context: ctx,
+        style: style,
+        withComposing: false,
+      );
+      final second = ctrl.buildTextSpan(
+        context: ctx,
+        style: style,
+        withComposing: false,
+      );
+      expect(identical(first, second), isTrue);
+
+      ctrl.errorLines = {2};
+      final withError = ctrl.buildTextSpan(
+        context: ctx,
+        style: style,
+        withComposing: false,
+      );
+      expect(identical(first, withError), isFalse);
+
+      ctrl.setSearchHighlights(const [(0, 5)], 0);
+      final withSearch = ctrl.buildTextSpan(
+        context: ctx,
+        style: style,
+        withComposing: false,
+      );
+      expect(identical(withError, withSearch), isFalse);
+      ctrl.dispose();
+    });
+
+    testWidgets('超长单行仍能快速算出有限行高', (tester) async {
+      final metrics = EditorLineMetrics.compute(
+        text: 'a' * 50000,
+        style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+        strutStyle: const StrutStyle(fontSize: 12, height: 1.2),
+        textWidth: 400,
+        textScaler: TextScaler.noScaling,
+        fallbackLineAdvance: 14.4,
+      );
+      expect(metrics.tops, [0.0]);
+      expect(metrics.heights.single, greaterThan(0));
+      expect(metrics.heights.single.isFinite, isTrue);
+      expect(metrics.lineAdvance, greaterThan(0));
     });
   });
 }

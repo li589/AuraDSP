@@ -61,15 +61,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routingChBr => '右后';
 
   @override
-  String routingSelectedCount(int count, int total) {
-    return '$count/$total 声道已选';
-  }
+  String get routingStatusAvailable => '可用';
 
   @override
-  String get routingStereoPathSummary => '直通 (立体声/矩阵路径)';
+  String get routingStatusDisabledStereo => '禁用（立体声）';
 
   @override
-  String get routingStereoPathHint => '当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。';
+  String get routingStatusDisabledMatrix => '禁用（矩阵下混）';
+
+  @override
+  String get routingStatusDisabledBinaural => '禁用（双耳渲染）';
 
   @override
   String get flfrOnlyHint => '仅作用于前置 FL/FR 对（多声道离散时环绕与 LFE 直通）';

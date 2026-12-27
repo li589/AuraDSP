@@ -33,6 +33,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -340,6 +341,21 @@ def _aidl_gen_ready(root_p: Path) -> bool:
     return manifest is not None and stamp.get("sources") == manifest
 
 
+def _rename_dir(src: Path, dst: Path, *, attempts: int = 8,
+                delay: float = 0.25) -> None:
+    """Windows 上目录重命名可能被 Defender/索引器短暂占用（WinError 5/32），
+    重试而不是把一次瞬时扫描误判成构建失败。"""
+    for i in range(attempts):
+        try:
+            src.rename(dst)
+            return
+        except OSError as exc:
+            transient = getattr(exc, "winerror", None) in (5, 32)
+            if not transient or i == attempts - 1:
+                raise
+            time.sleep(delay * (i + 1))
+
+
 def generate_aidl_gen(*, root: Path | None = None,
                       aidl_exe: str | None = None,
                       env: dict[str, str] | None = None,
@@ -399,12 +415,12 @@ def generate_aidl_gen(*, root: Path | None = None,
     backup = out_root.with_name(f"{out_root.name}.old-{suffix}")
     try:
         if out_root.exists():
-            out_root.rename(backup)
+            _rename_dir(out_root, backup)
         try:
-            tmp_root.rename(out_root)
+            _rename_dir(tmp_root, out_root)
         except BaseException:
             if backup.exists() and not out_root.exists():
-                backup.rename(out_root)
+                _rename_dir(backup, out_root)
             raise
     except BaseException:
         shutil.rmtree(tmp_root, ignore_errors=True)

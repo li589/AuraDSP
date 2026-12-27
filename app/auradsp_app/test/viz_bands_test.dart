@@ -10,6 +10,8 @@
  * 把低频拉宽、高频压扁。本测试锁死正确映射。
  */
 
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:auradsp_app/ui/chrome.dart' show AmbientEnvelope;
@@ -54,6 +56,24 @@ void main() {
         expect(c, greaterThan(l));
         expect(c, lessThan(r));
         prev = r;
+      }
+    });
+
+    test('displayX 把 32 条频带映射到等宽槽位且边界对齐', () {
+      expect(VizBands.displayX(20), closeTo(0.0, 1e-12));
+      expect(VizBands.displayX(20000), closeTo(1.0, 1e-12));
+      for (var b = 0; b <= VizBands.count; b++) {
+        expect(VizBands.displayX(VizBands.edges[b]),
+            closeTo(b / VizBands.count, 1e-9));
+      }
+      var prev = -1.0;
+      for (var i = 0; i <= 200; i++) {
+        final hz = VizBands.minHz *
+            math.pow(VizBands.maxHz / VizBands.minHz, i / 200);
+        final x = VizBands.displayX(hz);
+        expect(x, greaterThanOrEqualTo(prev));
+        expect(x, inInclusiveRange(0.0, 1.0));
+        prev = x;
       }
     });
 

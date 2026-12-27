@@ -17,19 +17,10 @@
   "routingChSr": "サラウンドR",
   "routingChBl": "バックL",
   "routingChBr": "バックR",
-  "routingSelectedCount": "{count}/{total} 選択",
-  "@routingSelectedCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "routingStereoPathSummary": "直通 (ステレオ/マトリクス)",
-  "routingStereoPathHint": "ステレオまたはマトリクスダウンミックス経路のため、全チャンネルが一括処理され、個別チャンネルマスクは無効です。",
+  "routingStatusAvailable": "利用可能",
+  "routingStatusDisabledStereo": "無効（ステレオ）",
+  "routingStatusDisabledMatrix": "無効（マトリックスダウンミックス）",
+  "routingStatusDisabledBinaural": "無効（バイノーラル）",
   "flfrOnlyHint": "フロント FL/FR ペアにのみ適用（マルチチャンネル独立時、サラウンドと LFE は直通）",
   "channelRouting": "詳細チャンネルルーティング",
   "routingPresetAll": "全て",

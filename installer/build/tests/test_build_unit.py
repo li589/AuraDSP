@@ -1993,6 +1993,30 @@ class TestRv27W2Android(unittest.TestCase):
                          if ".tmp" in p.name or ".old" in p.name]
             self.assertEqual(leftovers, [])
 
+    def test_rename_dir_retries_transient_windows_permission(self):
+        class _TransientPermissionError(PermissionError):
+            winerror = 5
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "src"
+            dst = root / "dst"
+            src.mkdir()
+            real_rename = Path.rename
+            calls = {"n": 0}
+
+            def flaky_rename(self_path, target):
+                if self_path == src and target == dst and calls["n"] == 0:
+                    calls["n"] += 1
+                    raise _TransientPermissionError(13, "Access is denied")
+                return real_rename(self_path, target)
+
+            with mock.patch.object(Path, "rename", flaky_rename), \
+                    mock.patch.object(android_build.time, "sleep"):
+                android_build._rename_dir(src, dst)
+            self.assertTrue(dst.is_dir())
+            self.assertEqual(calls["n"], 1)
+
     def test_ksu_freshness_covers_engine_and_platform_src(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location(
