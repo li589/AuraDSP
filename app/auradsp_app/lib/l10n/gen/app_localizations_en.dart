@@ -874,7 +874,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stereoHintWidth =>
-      'Stretches the stereo image. Moderate stretch = out-of-head speaker feel; too much thins the center.';
+      'Stretches the stereo image. Moderate stretch = out-of-head speaker feel; keeps the center intact.';
 
   @override
   String get tubeHintColor =>
@@ -2177,7 +2177,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stereoWidenHint =>
-      'Expansion is safely capped: extreme widening strips the center image (karaoke effect) and hollows the mix';
+      'Higher expansion boosts the side image while keeping the center intact and the overall level stable';
 
   @override
   String get railCollapseTip => 'Collapse sidebar';

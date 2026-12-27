@@ -805,7 +805,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '可选自动增益（默认关闭）：按本组件输入/输出 RMS 慢速平衡，避免空间化改变整体音量；不是测量级等响度校准。';
 
   @override
-  String get stereoHintWidth => '拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱，拉太大可能削弱中央人声聚焦。';
+  String get stereoHintWidth => '拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱；保持中置人声，不随扩展度衰减。';
 
   @override
   String get tubeHintColor => '模拟经典电子管偶次谐波失真。带来醇厚耐听的模拟胶片暖色调，消除数码干冷感。';
@@ -2042,7 +2042,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeSwitchTip => '切换配色方案';
 
   @override
-  String get stereoWidenHint => '扩展度已做安全上限保护：过高比例会剥离中置人声（类卡拉OK效应），导致声像空洞';
+  String get stereoWidenHint => '扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降';
 
   @override
   String get railCollapseTip => '收起导航栏';

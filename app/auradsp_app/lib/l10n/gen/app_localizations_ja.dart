@@ -823,7 +823,7 @@ class AppLocalizationsJa extends AppLocalizations {
       '任意の自動ゲイン（既定オフ）：本コンポーネントの入出力 RMS をゆっくり平衡し、空間化で全体音量が変わるのを防ぎます。測定級の等ラウドネス校正ではありません。';
 
   @override
-  String get stereoHintWidth => 'ステレオ像の広がり。適度でスピーカーのような抜け、強すぎるとセンターが薄れます。';
+  String get stereoHintWidth => 'ステレオ像の広がり。適度でスピーカーのような抜け、センターは保たれます。';
 
   @override
   String get tubeHintColor => '真空管の偶数次高調波サチュレーション。温かみのあるアナログ的トーン。';
@@ -2077,7 +2077,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get themeSwitchTip => '配色を切り替え';
 
   @override
-  String get stereoWidenHint => '過度な拡張は中央ボーカル等を打ち消すため上限保護されています';
+  String get stereoWidenHint => '拡張度を上げると側面成分が強まり、センターは保たれ音量は変わりません';
 
   @override
   String get railCollapseTip => 'サイドバーを折りたたむ';

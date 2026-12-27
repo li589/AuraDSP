@@ -1552,7 +1552,7 @@ abstract class AppLocalizations {
   /// No description provided for @stereoHintWidth.
   ///
   /// In zh, this message translates to:
-  /// **'拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱，拉太大可能削弱中央人声聚焦。'**
+  /// **'拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱；保持中置人声，不随扩展度衰减。'**
   String get stereoHintWidth;
 
   /// No description provided for @tubeHintColor.
@@ -3892,7 +3892,7 @@ abstract class AppLocalizations {
   /// No description provided for @stereoWidenHint.
   ///
   /// In zh, this message translates to:
-  /// **'扩展度已做安全上限保护：过高比例会剥离中置人声（类卡拉OK效应），导致声像空洞'**
+  /// **'扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降'**
   String get stereoWidenHint;
 
   /// No description provided for @railCollapseTip.
