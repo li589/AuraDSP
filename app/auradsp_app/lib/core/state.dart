@@ -1752,7 +1752,7 @@ class AppModel extends ChangeNotifier {
   final vizHub = VizHub();
 
   ValueNotifier<List<double>> get spectrum => vizHub.spectrum;
-  final projectmPcmSnapshot = ValueNotifier<List<double>>(<double>[]);
+  final projectmPcmSnapshot = ValueNotifier<List<double>>(const <double>[]);
 
   /// vendor 链入口（= 均衡器输入）的 32 段频谱，口径与 [spectrum] 相同。
   ///

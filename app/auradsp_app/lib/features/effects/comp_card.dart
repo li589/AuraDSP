@@ -758,6 +758,23 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
   double _smoothInDb = -48.0;
   double _targetInDb = -48.0;
   Duration _lastElapsed = Duration.zero;
+  bool _pageActive = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.valuesOf(context).enabled;
+    if (active == _pageActive) return;
+    _pageActive = active;
+    if (!active) {
+      if (_ticker.isActive) {
+        _ticker.stop();
+        _lastElapsed = Duration.zero;
+      }
+    } else {
+      _updateTarget();
+    }
+  }
 
   @override
   void initState() {
@@ -782,7 +799,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
         _ticker.stop();
         _lastElapsed = Duration.zero;
       }
-    } else if (widget.model.compOn) {
+    } else if (widget.model.compOn && _pageActive) {
       _updateTarget();
     }
   }
@@ -806,6 +823,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
   void _onModelChanged() {
     _updateTarget();
     if (mounted &&
+        _pageActive &&
         widget.model.compOn &&
         PlatformAdapters.instance.window.isVisible) {
       setState(() {});
@@ -870,6 +888,7 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
   }
 
   void _updateTarget() {
+    if (!_pageActive) return;
     final model = widget.model;
     if (!model.compOn) {
       _resetMeter();
@@ -938,7 +957,9 @@ class _CompressorTransferScopeState extends State<_CompressorTransferScope>
 
   void _onTick(Duration elapsed) {
     if (!mounted) return;
-    if (!widget.model.compOn || !PlatformAdapters.instance.window.isVisible) {
+    if (!_pageActive ||
+        !widget.model.compOn ||
+        !PlatformAdapters.instance.window.isVisible) {
       if (_ticker.isActive) {
         _ticker.stop();
         _lastElapsed = Duration.zero;

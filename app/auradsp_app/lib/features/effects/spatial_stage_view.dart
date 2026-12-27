@@ -59,8 +59,13 @@ class _SpatialStageViewState extends State<_SpatialStageView>
       vsync: this,
       duration: const Duration(seconds: 8),
     );
+    PlatformAdapters.instance.window.visibleListenable.addListener(
+      _onVisibilityChanged,
+    );
     _syncOrbit();
   }
+
+  void _onVisibilityChanged() => _syncOrbit();
 
   @override
   void didUpdateWidget(covariant _SpatialStageView oldWidget) {
@@ -75,7 +80,8 @@ class _SpatialStageViewState extends State<_SpatialStageView>
   void _syncOrbit() {
     if (widget.active &&
         widget.motion == 2 &&
-        widget.motionSpeed != 0.0) {
+        widget.motionSpeed != 0.0 &&
+        PlatformAdapters.instance.window.isVisible) {
       // RV18-APP-06：负速=逆时针，时长取绝对值、方向由 _displayYaw 符号表达。
       final ms = math.max(300, (360000 / widget.motionSpeed.abs()).round()).toInt();
       _orbit.duration = Duration(milliseconds: ms);
@@ -104,6 +110,9 @@ class _SpatialStageViewState extends State<_SpatialStageView>
 
   @override
   void dispose() {
+    PlatformAdapters.instance.window.visibleListenable.removeListener(
+      _onVisibilityChanged,
+    );
     _orbit.dispose();
     super.dispose();
   }

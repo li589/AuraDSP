@@ -51,6 +51,70 @@ class FullChainResponseResult {
   });
 }
 
+/// 固定频率轴的三角值缓存（按采样率缓存，避免每个频带/频点重复算 sin/cos）。
+class _FreqTrig {
+  final List<double> cosW;
+  final List<double> sinW;
+  final List<double> cos2W;
+  final List<double> sin2W;
+
+  _FreqTrig(List<double> freqs, int sampleRate)
+    : cosW = List<double>.filled(freqs.length, 0.0),
+      sinW = List<double>.filled(freqs.length, 0.0),
+      cos2W = List<double>.filled(freqs.length, 0.0),
+      sin2W = List<double>.filled(freqs.length, 0.0) {
+    for (var i = 0; i < freqs.length; i++) {
+      final w = 2.0 * math.pi * freqs[i] / sampleRate;
+      cosW[i] = math.cos(w);
+      sinW[i] = math.sin(w);
+      cos2W[i] = math.cos(2.0 * w);
+      sin2W[i] = math.sin(2.0 * w);
+    }
+  }
+
+  int get length => cosW.length;
+}
+
+/// 归一化前的二阶传递函数系数（b0,b1,b2,a0,a1,a2）。
+class _BiquadCoeffs {
+  final double b0, b1, b2, a0, a1, a2;
+  const _BiquadCoeffs(this.b0, this.b1, this.b2, this.a0, this.a1, this.a2);
+
+  double _magSq(double cosW, double sinW, double cos2W, double sin2W) {
+    final numRe = b0 + b1 * cosW + b2 * cos2W;
+    final numIm = -(b1 * sinW + b2 * sin2W);
+    final denRe = a0 + a1 * cosW + a2 * cos2W;
+    final denIm = -(a1 * sinW + a2 * sin2W);
+    return (numRe * numRe + numIm * numIm) /
+        (denRe * denRe + denIm * denIm);
+  }
+
+  double magSqAt(double f, int sampleRate) {
+    final w = 2.0 * math.pi * f / sampleRate;
+    return _magSq(
+      math.cos(w),
+      math.sin(w),
+      math.cos(2.0 * w),
+      math.sin(2.0 * w),
+    );
+  }
+
+  double magSqAtTrig(_FreqTrig trig, int i) =>
+      _magSq(trig.cosW[i], trig.sinW[i], trig.cos2W[i], trig.sin2W[i]);
+
+  double dbAt(double f, int sampleRate) {
+    final magSq = magSqAt(f, sampleRate);
+    if (!magSq.isFinite || magSq <= 0) return 0.0;
+    return 10.0 * math.log(magSq) / math.ln10;
+  }
+
+  double dbAtTrig(_FreqTrig trig, int i) {
+    final magSq = magSqAtTrig(trig, i);
+    if (!magSq.isFinite || magSq <= 0) return 0.0;
+    return 10.0 * math.log(magSq) / math.ln10;
+  }
+}
+
 /// 纯静音频响分析计算器（绝不发声，内存数学传递函数解析）
 class FullChainTransferCalculator {
   static const int kPointCount = 256;
@@ -62,14 +126,51 @@ class FullChainTransferCalculator {
   static List<List<double>> _cachedVdcBiquads = [];
   static DateTime? _cachedVdcAt;
 
-  /// 生成等比对数频率点
-  static List<double> getLogFrequencies() {
-    final logMin = math.log(kMinFreq);
-    final logMax = math.log(kMaxFreq);
-    return List<double>.generate(kPointCount, (i) {
+  /// 等比对数频率点（固定 256 点，只算一次）。
+  /// 旧实现每次 compute/构建都重新做 256 次 exp 并分配列表。
+  static final List<double> _logFrequencies = List<double>.unmodifiable(
+    List<double>.generate(kPointCount, (i) {
+      final logMin = math.log(kMinFreq);
+      final logMax = math.log(kMaxFreq);
       final t = i / (kPointCount - 1);
       return math.exp(logMin + t * (logMax - logMin));
-    });
+    }),
+  );
+
+  /// 生成等比对数频率点
+  static List<double> getLogFrequencies() => _logFrequencies;
+
+  static int? _trigRate;
+  static _FreqTrig? _trigCache;
+
+  static _FreqTrig _trigFor(int sampleRate) {
+    if (_trigRate == sampleRate && _trigCache != null) return _trigCache!;
+    final trig = _FreqTrig(_logFrequencies, sampleRate);
+    _trigRate = sampleRate;
+    _trigCache = trig;
+    return trig;
+  }
+
+  static _BiquadCoeffs? _peakingCoeffs({
+    required double center,
+    required double gainDb,
+    required double q,
+    required int sampleRate,
+  }) {
+    if (!gainDb.isFinite || gainDb.abs() < 1e-9) return null;
+    if (center <= 0 || sampleRate <= 0) return null;
+    final qq = q.isFinite ? q.clamp(0.3, 10.0).toDouble() : 0.707;
+    final a = math.pow(10.0, gainDb / 40.0).toDouble();
+    final w0 = 2.0 * math.pi * center / sampleRate;
+    final alpha = math.sin(w0) / (2.0 * qq);
+    final cosW0 = math.cos(w0);
+    final b0 = 1.0 + alpha * a;
+    final b1 = -2.0 * cosW0;
+    final b2 = 1.0 - alpha * a;
+    final a0 = 1.0 + alpha / a;
+    final a1 = -2.0 * cosW0;
+    final a2 = 1.0 - alpha / a;
+    return _BiquadCoeffs(b0, b1, b2, a0, a1, a2);
   }
 
   /// RBJ Peaking EQ 增益计算 (dB)
@@ -80,45 +181,26 @@ class FullChainTransferCalculator {
     required double q,
     required int sampleRate,
   }) {
-    if (!gainDb.isFinite || gainDb.abs() < 1e-9) return 0.0;
-    if (f <= 0 || center <= 0 || sampleRate <= 0) return 0.0;
-    final qq = q.isFinite ? q.clamp(0.3, 10.0) : 0.707;
-    final a = math.pow(10.0, gainDb / 40.0);
-    final w0 = 2.0 * math.pi * center / sampleRate;
-    final alpha = math.sin(w0) / (2.0 * qq);
-    final cosW0 = math.cos(w0);
-    final b0 = 1.0 + alpha * a;
-    final b1 = -2.0 * cosW0;
-    final b2 = 1.0 - alpha * a;
-    final a0 = 1.0 + alpha / a;
-    final a1 = -2.0 * cosW0;
-    final a2 = 1.0 - alpha / a;
-    final w = 2.0 * math.pi * f / sampleRate;
-    final cosW = math.cos(w);
-    final cos2W = math.cos(2.0 * w);
-    final sinW = math.sin(w);
-    final sin2W = math.sin(2.0 * w);
-    final numRe = b0 + b1 * cosW + b2 * cos2W;
-    final numIm = -(b1 * sinW + b2 * sin2W);
-    final denRe = a0 + a1 * cosW + a2 * cos2W;
-    final denIm = -(a1 * sinW + a2 * sin2W);
-    final magSq =
-        (numRe * numRe + numIm * numIm) / (denRe * denRe + denIm * denIm);
-    if (!magSq.isFinite || magSq <= 0) return 0.0;
-    return 10.0 * math.log(magSq) / math.ln10;
+    if (f <= 0) return 0.0;
+    final coeffs = _peakingCoeffs(
+      center: center,
+      gainDb: gainDb,
+      q: q,
+      sampleRate: sampleRate,
+    );
+    if (coeffs == null) return 0.0;
+    return coeffs.dbAt(f, sampleRate);
   }
 
-  /// RBJ Low-Shelf 滤波器传递函数增益 (dB)
-  static double calcLowShelfDb({
-    required double f,
+  static _BiquadCoeffs? _lowShelfCoeffs({
     required double cutoff,
     required double gainDb,
     required double q,
     required int sampleRate,
   }) {
-    if (!gainDb.isFinite || gainDb.abs() < 1e-9) return 0.0;
-    if (f <= 0 || cutoff <= 0 || sampleRate <= 0) return 0.0;
-    final a = math.pow(10.0, gainDb / 40.0);
+    if (!gainDb.isFinite || gainDb.abs() < 1e-9) return null;
+    if (cutoff <= 0 || sampleRate <= 0) return null;
+    final a = math.pow(10.0, gainDb / 40.0).toDouble();
     final w0 = 2.0 * math.pi * cutoff / sampleRate;
     final cosW0 = math.cos(w0);
     final sinW0 = math.sin(w0);
@@ -133,20 +215,26 @@ class FullChainTransferCalculator {
     final a0 = (a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha;
     final a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0);
     final a2 = (a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha;
+    return _BiquadCoeffs(b0, b1, b2, a0, a1, a2);
+  }
 
-    final w = 2.0 * math.pi * f / sampleRate;
-    final cosW = math.cos(w);
-    final cos2W = math.cos(2.0 * w);
-    final sinW = math.sin(w);
-    final sin2W = math.sin(2.0 * w);
-    final numRe = b0 + b1 * cosW + b2 * cos2W;
-    final numIm = -(b1 * sinW + b2 * sin2W);
-    final denRe = a0 + a1 * cosW + a2 * cos2W;
-    final denIm = -(a1 * sinW + a2 * sin2W);
-    final magSq =
-        (numRe * numRe + numIm * numIm) / (denRe * denRe + denIm * denIm);
-    if (!magSq.isFinite || magSq <= 0) return 0.0;
-    return 10.0 * math.log(magSq) / math.ln10;
+  /// RBJ Low-Shelf 滤波器传递函数增益 (dB)
+  static double calcLowShelfDb({
+    required double f,
+    required double cutoff,
+    required double gainDb,
+    required double q,
+    required int sampleRate,
+  }) {
+    if (f <= 0) return 0.0;
+    final coeffs = _lowShelfCoeffs(
+      cutoff: cutoff,
+      gainDb: gainDb,
+      q: q,
+      sampleRate: sampleRate,
+    );
+    if (coeffs == null) return 0.0;
+    return coeffs.dbAt(f, sampleRate);
   }
 
   /// RBJ High-Shelf 滤波器传递函数增益 (dB)
@@ -816,14 +904,13 @@ class FullChainTransferCalculator {
   }
 
   /// 二阶通用滤波传递函数增益 (HPF, LPF, BPF)
-  static double calcFilterDb({
-    required double f,
+  static _BiquadCoeffs? _filterCoeffs({
     required double cutoff,
     required int type, // 0 = HPF, 1 = LPF, 2 = BPF
     required double q,
     required int sampleRate,
   }) {
-    if (f <= 0 || cutoff <= 0 || sampleRate <= 0) return 0.0;
+    if (cutoff <= 0 || sampleRate <= 0) return null;
     final w0 = 2.0 * math.pi * cutoff / sampleRate;
     final cosW0 = math.cos(w0);
     final sinW0 = math.sin(w0);
@@ -851,20 +938,81 @@ class FullChainTransferCalculator {
         b2 = -alpha;
         break;
     }
+    return _BiquadCoeffs(b0, b1, b2, a0, a1, a2);
+  }
 
-    final w = 2.0 * math.pi * f / sampleRate;
-    final cosW = math.cos(w);
-    final cos2W = math.cos(2.0 * w);
-    final sinW = math.sin(w);
-    final sin2W = math.sin(2.0 * w);
-    final numRe = b0 + b1 * cosW + b2 * cos2W;
-    final numIm = -(b1 * sinW + b2 * sin2W);
-    final denRe = a0 + a1 * cosW + a2 * cos2W;
-    final denIm = -(a1 * sinW + a2 * sin2W);
-    final magSq =
-        (numRe * numRe + numIm * numIm) / (denRe * denRe + denIm * denIm);
+  static double calcFilterDb({
+    required double f,
+    required double cutoff,
+    required int type, // 0 = HPF, 1 = LPF, 2 = BPF
+    required double q,
+    required int sampleRate,
+  }) {
+    if (f <= 0) return 0.0;
+    final coeffs = _filterCoeffs(
+      cutoff: cutoff,
+      type: type,
+      q: q,
+      sampleRate: sampleRate,
+    );
+    if (coeffs == null) return 0.0;
+    final magSq = coeffs.magSqAt(f, sampleRate);
     if (magSq <= 1e-12) return -60.0;
     return (10.0 * math.log(magSq) / math.ln10).clamp(-60.0, 40.0);
+  }
+
+  static void _addBiquadGains(
+    List<double> gains,
+    _FreqTrig trig,
+    _BiquadCoeffs coeffs,
+  ) {
+    for (var i = 0; i < trig.length; i++) {
+      gains[i] += coeffs.dbAtTrig(trig, i);
+    }
+  }
+
+  static void _addFilterGains(
+    List<double> gains,
+    _FreqTrig trig,
+    _BiquadCoeffs coeffs,
+  ) {
+    for (var i = 0; i < trig.length; i++) {
+      final magSq = coeffs.magSqAtTrig(trig, i);
+      if (magSq <= 1e-12) {
+        gains[i] += -60.0;
+      } else {
+        gains[i] += (10.0 * math.log(magSq) / math.ln10).clamp(-60.0, 40.0);
+      }
+    }
+  }
+
+  static void _addRawBiquadGains(
+    List<double> gains,
+    _FreqTrig trig,
+    double b0,
+    double b1,
+    double b2,
+    double a1,
+    double a2,
+  ) {
+    for (var i = 0; i < trig.length; i++) {
+      final cosW = trig.cosW[i];
+      final sinW = trig.sinW[i];
+      final cos2W = trig.cos2W[i];
+      final sin2W = trig.sin2W[i];
+      final numRe = b0 + b1 * cosW + b2 * cos2W;
+      final numIm = -(b1 * sinW + b2 * sin2W);
+      final denRe = 1.0 + a1 * cosW + a2 * cos2W;
+      final denIm = -(a1 * sinW + a2 * sin2W);
+      final denMagSq = denRe * denRe + denIm * denIm;
+      if (denMagSq < 1e-12) continue;
+      final magSq = (numRe * numRe + numIm * numIm) / denMagSq;
+      if (magSq <= 1e-12) {
+        gains[i] += -60.0;
+      } else {
+        gains[i] += (10.0 * math.log(magSq) / math.ln10).clamp(-30.0, 30.0);
+      }
+    }
   }
 
   /// 通用标准 Biquad (SOS) 传递函数增益计算 (b0, b1, b2, a1, a2)
@@ -983,6 +1131,7 @@ class FullChainTransferCalculator {
     final freqs = getLogFrequencies();
     final gains = List<double>.filled(freqs.length, 0.0);
     final sampleRate = model.engineRate > 0 ? model.engineRate : 48000;
+    final trig = _trigFor(sampleRate);
 
     // 1. Voicemeeter 总线路由判定
     // VB 总线掩码语义：合成模式为 VB（routeSelector）或附加
@@ -1010,41 +1159,35 @@ class FullChainTransferCalculator {
     if (!isBypassed) {
       // 2. 核心滤波与前置阶段
       if (model.isStageEnabled('filter')) {
-        for (var i = 0; i < freqs.length; i++) {
-          gains[i] += calcFilterDb(
-            f: freqs[i],
-            cutoff: model.filterFreq,
-            type: model.filterType,
-            q: model.filterQ,
-            sampleRate: sampleRate,
-          );
-        }
+        final coeffs = _filterCoeffs(
+          cutoff: model.filterFreq,
+          type: model.filterType,
+          q: model.filterQ,
+          sampleRate: sampleRate,
+        );
+        if (coeffs != null) _addFilterGains(gains, trig, coeffs);
       }
 
       // 低架滤波 (Shelf)
       if (model.isStageEnabled('shelf') && model.shelfGain != 0) {
-        for (var i = 0; i < freqs.length; i++) {
-          gains[i] += calcLowShelfDb(
-            f: freqs[i],
-            cutoff: model.shelfFreq,
-            gainDb: model.shelfGain,
-            q: 0.707,
-            sampleRate: sampleRate,
-          );
-        }
+        final coeffs = _lowShelfCoeffs(
+          cutoff: model.shelfFreq,
+          gainDb: model.shelfGain,
+          q: 0.707,
+          sampleRate: sampleRate,
+        );
+        if (coeffs != null) _addBiquadGains(gains, trig, coeffs);
       }
 
       // 低音增强 (Bass Boost) - LFE 默认直通或按主声道
       if (model.isStageEnabled('bass') && model.bassGain != 0) {
-        for (var i = 0; i < freqs.length; i++) {
-          gains[i] += calcPeakingDb(
-            f: freqs[i],
-            center: model.bassCutoff,
-            gainDb: model.bassGain,
-            q: 1.0,
-            sampleRate: sampleRate,
-          );
-        }
+        final coeffs = _peakingCoeffs(
+          center: model.bassCutoff,
+          gainDb: model.bassGain,
+          q: 1.0,
+          sampleRate: sampleRate,
+        );
+        if (coeffs != null) _addBiquadGains(gains, trig, coeffs);
       }
 
       // 参量均衡器 (EQ)
@@ -1059,54 +1202,44 @@ class FullChainTransferCalculator {
         for (var b = 0; b < n; b++) {
           final g = eqGains[b];
           if (g.abs() < 1e-6) continue;
-          final cf = eqFreqs[b];
-          final q = eqQs[b];
-          for (var i = 0; i < freqs.length; i++) {
-            gains[i] += calcPeakingDb(
-              f: freqs[i],
-              center: cf,
-              gainDb: g,
-              q: q,
-              sampleRate: sampleRate,
-            );
-          }
+          final coeffs = _peakingCoeffs(
+            center: eqFreqs[b],
+            gainDb: g,
+            q: eqQs[b],
+            sampleRate: sampleRate,
+          );
+          if (coeffs != null) _addBiquadGains(gains, trig, coeffs);
         }
       }
 
       // 动态均衡器 (Dynamic EQ 静态基底) - 引擎默认排除 LFE (0xF7)
       if (model.isStageEnabled('dyneq') && !isLfe) {
         if (model.dyneqLowOn && model.dyneqLowGain.abs() > 1e-6) {
-          for (var i = 0; i < freqs.length; i++) {
-            gains[i] += calcPeakingDb(
-              f: freqs[i],
-              center: model.dyneqLowFreq,
-              gainDb: model.dyneqLowGain,
-              q: model.dyneqLowQ,
-              sampleRate: sampleRate,
-            );
-          }
+          final coeffs = _peakingCoeffs(
+            center: model.dyneqLowFreq,
+            gainDb: model.dyneqLowGain,
+            q: model.dyneqLowQ,
+            sampleRate: sampleRate,
+          );
+          if (coeffs != null) _addBiquadGains(gains, trig, coeffs);
         }
         if (model.dyneqMidOn && model.dyneqMidGain.abs() > 1e-6) {
-          for (var i = 0; i < freqs.length; i++) {
-            gains[i] += calcPeakingDb(
-              f: freqs[i],
-              center: model.dyneqMidFreq,
-              gainDb: model.dyneqMidGain,
-              q: model.dyneqMidQ,
-              sampleRate: sampleRate,
-            );
-          }
+          final coeffs = _peakingCoeffs(
+            center: model.dyneqMidFreq,
+            gainDb: model.dyneqMidGain,
+            q: model.dyneqMidQ,
+            sampleRate: sampleRate,
+          );
+          if (coeffs != null) _addBiquadGains(gains, trig, coeffs);
         }
         if (model.dyneqHighOn && model.dyneqHighGain.abs() > 1e-6) {
-          for (var i = 0; i < freqs.length; i++) {
-            gains[i] += calcPeakingDb(
-              f: freqs[i],
-              center: model.dyneqHighFreq,
-              gainDb: model.dyneqHighGain,
-              q: model.dyneqHighQ,
-              sampleRate: sampleRate,
-            );
-          }
+          final coeffs = _peakingCoeffs(
+            center: model.dyneqHighFreq,
+            gainDb: model.dyneqHighGain,
+            q: model.dyneqHighQ,
+            sampleRate: sampleRate,
+          );
+          if (coeffs != null) _addBiquadGains(gains, trig, coeffs);
         }
       }
 
@@ -1116,17 +1249,15 @@ class FullChainTransferCalculator {
           final biquads = _getVdcBiquads(model.ddcPath!, sampleRate);
           if (biquads.isNotEmpty) {
             for (final bq in biquads) {
-              for (var i = 0; i < freqs.length; i++) {
-                gains[i] += calcBiquadDb(
-                  f: freqs[i],
-                  b0: bq[0],
-                  b1: bq[1],
-                  b2: bq[2],
-                  a1: bq[3],
-                  a2: bq[4],
-                  sampleRate: sampleRate,
-                );
-              }
+              _addRawBiquadGains(
+                gains,
+                trig,
+                bq[0],
+                bq[1],
+                bq[2],
+                bq[3],
+                bq[4],
+              );
             }
           } else {
             // 默认耳机校准响应（中频抚平与高频延伸）

@@ -573,6 +573,16 @@ class _VisualizerPageState extends State<VisualizerPage> {
       _queueSystemFullscreen(isImmersive);
     }
     _updateInnerBack();
+    _requestVisualizerFocus();
+  }
+
+  /// 全屏/档位切换后把键盘焦点还给页面，保证 Esc/F11 在桌面端可用。
+  void _requestVisualizerFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.model.visiblePage.value != AppPage.visualizer) return;
+      _focusNode.requestFocus();
+    });
   }
 
   void _cycleDisplayMode() {
@@ -602,6 +612,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
               enable ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
             );
           }
+          _requestVisualizerFocus();
         })
         .catchError((Object e, StackTrace st) => swallow(e, st));
   }

@@ -20,6 +20,9 @@ import '../platform/adapters.dart';
 import 'chrome.dart';
 import 'widgets.dart';
 
+/// 离屏页（IndexedStack + TickerMode=false）不订阅模型通知。
+final Listenable _silentListenable = Listenable.merge(const <Listenable>[]);
+
 class HomePage extends StatefulWidget {
   final AppModel model;
   const HomePage({super.key, required this.model});
@@ -48,10 +51,11 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final model = widget.model;
+    final tickerActive = TickerMode.valuesOf(context).enabled;
     return ValueListenableBuilder<AppPage>(
       valueListenable: model.visiblePage,
       builder: (_, page, _) {
-        final active = page == AppPage.home;
+        final active = page == AppPage.home && tickerActive;
         // 氛围开关走独立 ValueListenable：本页被外壳 IndexedStack 保活、
         // 实例缓存，模型 notifyListeners 不会让 build 重跑；设置页又是模态
         // 覆盖层，visiblePage 也不会变 —— 只听 model 的话开关按了不生效。
@@ -67,7 +71,7 @@ class _HomePageState extends State<HomePage> {
                 : (active ? model.spectrum : HomePage._frozenSpectrum),
             children: [
               _SpectrumCard(model: model, active: active, audible: _activity),
-              _Hero(model: model, audible: _activity),
+              _Hero(model: model, audible: _activity, active: active),
             ],
           ),
         );
@@ -98,12 +102,29 @@ class _HomeActivityGate extends ValueNotifier<bool> {
   final AppModel _model;
   Timer? _hold;
   bool _visible = PlatformAdapters.instance.window.isVisible;
+  bool _pageActive;
 
-  _HomeActivityGate(this._model) : super(false) {
+  _HomeActivityGate(this._model)
+    : _pageActive = _model.visiblePage.value == AppPage.home,
+      super(false) {
     _model.spectrum.addListener(_onFrame);
+    _model.visiblePage.addListener(_onPageChanged);
     PlatformAdapters.instance.window.visibleListenable.addListener(
       _onVisibility,
     );
+  }
+
+  void _onPageChanged() {
+    final active = _model.visiblePage.value == AppPage.home;
+    if (active == _pageActive) return;
+    _pageActive = active;
+    if (!active) {
+      _hold?.cancel();
+      _hold = null;
+      // 离屏页不消费频谱帧，也不保留呼吸点活动态；回页由下一帧有声
+      // 数据重新拉起，避免 IndexedStack 保活时主页仍以 20–30Hz 扫频。
+      if (value) value = false;
+    }
   }
 
   void _onVisibility() {
@@ -117,7 +138,7 @@ class _HomeActivityGate extends ValueNotifier<bool> {
   }
 
   void _onFrame() {
-    if (!_visible) return;
+    if (!_visible || !_pageActive) return;
     final bands = _model.spectrum.value;
     var peak = 0.0;
     for (final v in bands) {
@@ -143,6 +164,7 @@ class _HomeActivityGate extends ValueNotifier<bool> {
   void dispose() {
     _hold?.cancel();
     _model.spectrum.removeListener(_onFrame);
+    _model.visiblePage.removeListener(_onPageChanged);
     PlatformAdapters.instance.window.visibleListenable.removeListener(
       _onVisibility,
     );
@@ -157,14 +179,21 @@ class _Hero extends StatelessWidget {
 
   /// 主页活动门：连接态 ≠ 有音频。呼吸点只在这份门为真时产帧。
   final ValueListenable<bool> audible;
-  const _Hero({required this.model, required this.audible});
+  final bool active;
+  const _Hero({
+    required this.model,
+    required this.audible,
+    required this.active,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([model, audible]),
+      listenable: active
+          ? Listenable.merge([model, audible])
+          : _silentListenable,
       builder: (_, _) {
         // 与 StateBadge 同口径，见 AppModel.engineDisplay。
         final disp = model.engineDisplay;
@@ -223,7 +252,7 @@ class _Hero extends StatelessWidget {
               const Spacer()
             else
               const SizedBox(width: AuraSpace.xl),
-            _PowerButton(model: model),
+            _PowerButton(model: model, active: active),
           ],
         );
         return SectionCard(
@@ -261,7 +290,8 @@ class _Hero extends StatelessWidget {
 
 class _PowerButton extends StatefulWidget {
   final AppModel model;
-  const _PowerButton({required this.model});
+  final bool active;
+  const _PowerButton({required this.model, required this.active});
 
   @override
   State<_PowerButton> createState() => _PowerButtonState();
@@ -276,7 +306,7 @@ class _PowerButtonState extends State<_PowerButton> {
     final p = paletteOf(context);
     final l = l10nOf(context);
     return ListenableBuilder(
-      listenable: widget.model,
+      listenable: widget.active ? widget.model : _silentListenable,
       builder: (_, _) {
         // [用户裁定 2026-11-30] 由「旁路」按钮改为无文字电源开关，语义取反：
         // 亮 = 处理中。桌面取 !bypass；Android 取真实捕获态（powerOn 单点
@@ -378,7 +408,10 @@ class _SpectrumCardState extends State<_SpectrumCard> {
     widget.model.spectrum.addListener(_onSpectrumFrame);
   }
 
-  void _onSpectrumFrame() => _syncGate();
+  void _onSpectrumFrame() {
+    if (!widget.active) return;
+    _syncGate();
+  }
 
   /// 门控唯一入口：不满足条件即停止转发非零帧（保留最后一帧）；
   /// 但来源切换/停止产生的零帧即使活动门已关闭也必须透传，清除
@@ -424,7 +457,7 @@ class _SpectrumCardState extends State<_SpectrumCard> {
           SizedBox(
             height: 140,
             child: ListenableBuilder(
-              listenable: widget.model,
+              listenable: widget.active ? widget.model : _silentListenable,
               builder: (_, _) {
                 if (!widget.model.liveSpectrum) {
                   return _EmptySpectrum(text: l.noAudio);
@@ -446,7 +479,7 @@ class _SpectrumCardState extends State<_SpectrumCard> {
           const FreqAxis(),
           const SizedBox(height: AuraSpace.lg),
           // 总线轴标识：8 根柱是「当前最热总线」的声道轴，不是 A1–B3 总线轴。
-          if (widget.model.vbActive) ...[
+          if (widget.model.vbActive && widget.active) ...[
             _MeterBusScope(model: widget.model),
             const SizedBox(height: AuraSpace.xs),
           ],

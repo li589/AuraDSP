@@ -38,6 +38,7 @@ class _GainReductionMeterState extends State<GainReductionMeter>
   double _currentGr = 0.0;
   double _peakGr = 0.0;
   int _peakHoldFrames = 0;
+  bool _pageActive = true;
   static const int kHoldFrames = 25; // ~400ms peak hold at 60fps
 
   @override
@@ -50,7 +51,21 @@ class _GainReductionMeterState extends State<GainReductionMeter>
     _peakGr = v;
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = TickerMode.valuesOf(context).enabled;
+    if (active == _pageActive) return;
+    _pageActive = active;
+    if (!active) {
+      if (_ticker.isActive) _ticker.stop();
+    } else {
+      _onGrChanged();
+    }
+  }
+
   void _onGrChanged() {
+    if (!_pageActive) return;
     final v = widget.grListenable.value.abs().clamp(0.0, widget.maxDb);
     _currentGr = v;
     if (v >= _peakGr) {
@@ -67,7 +82,7 @@ class _GainReductionMeterState extends State<GainReductionMeter>
 
   void _onTick(Duration elapsed) {
     if (!mounted) return;
-    if (!PlatformAdapters.instance.window.isVisible) {
+    if (!_pageActive || !PlatformAdapters.instance.window.isVisible) {
       if (_ticker.isActive) _ticker.stop();
       return;
     }

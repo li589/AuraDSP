@@ -17,6 +17,7 @@ import 'package:auradsp_app/features/visualizer_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/ui/chrome.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -177,6 +178,33 @@ void main() {
         reason: '移动端不显示底部 L/R 电平与 dBFS');
     expect(find.byKey(const ValueKey('visualizer-meters')), findsNothing);
     expect(find.byType(VisualizerStage), findsOneWidget);
+  });
+
+  testWidgets('Esc 从沉浸全屏逐级退回（桌面键事件）', (tester) async {
+    await pumpPage(tester);
+    await tester.pump();
+
+    await tester.tap(find.byIcon(VisualizerDisplayMode.restore.icon));
+    await tester.pump();
+    await tester.tap(find.byIcon(VisualizerDisplayMode.stage.icon));
+    await tester.pump();
+    expect(find.byIcon(VisualizerDisplayMode.immersive.icon), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(
+      find.byIcon(VisualizerDisplayMode.stage.icon),
+      findsOneWidget,
+      reason: 'Esc 应把沉浸全屏退回软件全屏',
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(
+      find.byIcon(VisualizerDisplayMode.restore.icon),
+      findsOneWidget,
+      reason: '再次 Esc 应退回还原档',
+    );
   });
 }
 

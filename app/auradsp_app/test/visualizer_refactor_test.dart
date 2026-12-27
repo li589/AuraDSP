@@ -24,6 +24,7 @@ import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_viewport.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/platform/platform_profile.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 
 void main() {
@@ -743,6 +744,60 @@ void main() {
       final border = decoration.border! as Border;
       expect(border.top.color, Colors.transparent);
       expect(border.top.width, 0);
+    });
+
+    testWidgets('桌面全屏静止后隐藏鼠标光标，移动后恢复', (tester) async {
+      if (!PlatformProfile.supportsWindowManagement) return;
+      final spectrum = ValueNotifier<List<double>>(
+        List<double>.filled(64, 0.0),
+      );
+      final levelL = ValueNotifier<double>(-90.0);
+      final levelR = ValueNotifier<double>(-90.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(levelL.dispose);
+      addTearDown(levelR.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: VisualizerStage(
+              playing: false,
+              spectrum: spectrum,
+              levelL: levelL,
+              levelR: levelR,
+              config: const VisualizerConfig(),
+              displayMode: VisualizerDisplayMode.immersive,
+              onStyleChanged: (_) {},
+              onToggleStageMode: () {},
+              onDisplayModeChanged: (_) {},
+              onToggleLyrics: () {},
+              onOpenDrawer: () {},
+              emptyText: 'empty',
+              active: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Finder hiddenCursor() => find.byWidgetPredicate(
+        (w) => w is MouseRegion && w.cursor == SystemMouseCursors.none,
+      );
+      expect(hiddenCursor(), findsNothing);
+
+      await tester.pump(const Duration(seconds: 2, milliseconds: 100));
+      expect(hiddenCursor(), findsOneWidget, reason: '全屏静止 2s 后隐藏光标');
+
+      final gesture = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(gesture.removePointer);
+      await gesture.moveTo(tester.getCenter(find.byType(VisualizerStage)));
+      await tester.pump();
+      expect(hiddenCursor(), findsNothing, reason: '鼠标移动后恢复光标');
     });
   });
 }

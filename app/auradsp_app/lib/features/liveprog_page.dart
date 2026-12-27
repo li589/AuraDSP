@@ -342,10 +342,16 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _pristineCode = initialCode;
   }
 
+  bool _tickerEnabled = true;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    final wasEnabled = _tickerEnabled;
+    _tickerEnabled = enabled;
     _runLint();
+    if (enabled && !wasEnabled) _onModelTick();
   }
 
   @override
@@ -363,6 +369,9 @@ class _LiveprogPageState extends State<LiveprogPage> {
 
   /// 引擎回了编译结果（成功或失败）→ 松开状态并刷新错误飘红
   void _onModelTick() {
+    // 外壳 IndexedStack 离屏页 TickerMode=false：不随模型通知做
+    // 错误行重算/文本同步；回页时 didChangeDependencies 补一次。
+    if (!_tickerEnabled) return;
     if (_compiling && (_tStatus == 1 || _tError != null)) {
       _compileFallback?.cancel();
       if (mounted) {

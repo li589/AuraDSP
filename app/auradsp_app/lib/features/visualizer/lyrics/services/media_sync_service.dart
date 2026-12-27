@@ -223,6 +223,16 @@ class MediaSyncService {
     _sessionSub?.cancel();
     _sessionSub = null;
     _provider.stop();
+    // P1-4：停止监听后不再有会话更新来触发 _syncTicker，必须在这里
+    // 主动释放 50ms 行同步 ticker 并冻结播放态；否则离开页面后计时器
+    // 常驻空转，越过行边界还会驱动离屏歌词层重建。
+    _ticker?.cancel();
+    _ticker = null;
+    if (_isPlaying) {
+      _basePosition = _estimatedPosition();
+    }
+    _isPlaying = false;
+    _lastSyncTime = null;
   }
 
   /// 仅在播放时启动 20Hz 行同步 ticker，停播即释放，避免页面常驻空转。
