@@ -194,7 +194,6 @@
       }
     }
   },
-  "compMultiband": "真多段压缩",
   "compMultibandUnsupported": "Android 系统音效暂不支持真多段；请在桌面/Windows 使用。",
   "compBandEnable": "启用",
   "compBandSolo": "单听",
@@ -551,15 +550,7 @@
     }
   },
   "latencyLabel": "延迟",
-  "latencyMs": "延迟 {n}ms",
   "latencyTip": "算法附加延迟：仅统计引入延迟的效果（如混响 +30ms）；低延迟效果计 0ms",
-  "@latencyMs": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "dspBypassHint": "DSP 已旁路 · 点击激活处理",
   "dspActiveHint": "DSP 正在处理 · 点击切换全局旁路",
   "pdcLatencyTooltip": "DSP 链总延迟: {ms} ms\n点击逐个重新测量已启用效果器组件的脉冲延迟",
@@ -630,8 +621,6 @@
     }
   },
   "bassBoost": "低音增强",
-  "bassGain": "增强量",
-  "reverb": "混响",
   "reverbPreset": "预设",
   "stereoWiden": "立体声扩展",
   "postGain": "输出增益",
@@ -1009,11 +998,9 @@
   "themeMore": "更多配色方案",
   "themeGalleryTitle": "配色方案库",
   "themeGalleryHint": "选择一套界面配色，浅色与深色主题会即时应用。",
-  "stereoWidenHint": "扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降",
   "railCollapseTip": "收起导航栏",
   "railExpandTip": "展开导航栏",
   "navLiveprog": "脚本",
-  "lpUnload": "卸载",
   "lpStatusOk": "运行中",
   "lpStatusIdle": "未加载",
   "lpStatusError": "编译失败",
@@ -1311,7 +1298,6 @@
   "spatialHeadPitchInfo": "手动垂直角（第二自由度）；自动跟随时由外部数据覆盖。",
   "spatialHeadPort": "端口",
   "spatialHeadNoData": "自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。",
-  "spatialHeadRoll": "头部侧倾",
   "spatialHeadPortInvalid": "端口须为 1–65535 的整数",
   "@spatialHeadPortInvalid": {
     "description": "OpenTrack 端口输入非法（非整数或越界）时的提示（APP-21）"

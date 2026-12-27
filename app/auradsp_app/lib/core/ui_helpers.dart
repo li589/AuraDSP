@@ -219,8 +219,8 @@ const _bubbleSlack = 2.0;
 /// Row(children: [
 ///   Text(l.stereoWiden, style: sectionOf(p)),
 ///   const SizedBox(width: AuraSpace.xs),
-///   InfoBadge(message: l.stereoWidenHint),
-/// ])
+///   InfoBadge(message: l.stereoHintWidth),
+/// ]),
 /// ```
 ///
 /// 全局/页面级帮助徽标（问号）可见性控制器

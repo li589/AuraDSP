@@ -8,9 +8,13 @@
  * 设计口径（业主 2026-12-10 对预检超时弹框的要求，抽成本基础控件）：
  *   - 屏幕居中弹出（Dialog 默认即居中）；
  *   - 需要用户选择，不自动消失；
- *   - 是否阻塞 UI 可选：blocking=true 时用模态遮罩吞掉背景点击/滚动
- *     （用户必须先处理）；blocking=false 时仍居中显示但不拦背景，
- *     用户可先去看别处、稍后回来点按钮。
+ *   - 点背景/返回键能否关闭可选（[blocking]）。两种模式都是模态路由：弹框
+ *     在台上时背景一律不可交互（showDialog 的遮罩吞掉背景点击/滚动）。
+ *     区别只在屏障与返回键——blocking=true 时点背景、ESC/返回键都不关闭，
+ *     用户必须点一个按钮；blocking=false 时点背景或返回键关闭，返回 null。
+ *     （APP3-06 / NEW-15，2026-12-28：此处原先写「非阻塞时不拦背景、可先
+ *     去看别处稍后回来点」，与实现不符，已改成与实现一致；真要后台可交互
+ *     的非模态形态须另立项，不要靠这里的 blocking=false。）
  *
  * 用法（阻塞式，等用户选，返回所选按钮的 value）：
  *   final choice = await showAuraChoiceDialog<bool>(
@@ -23,8 +27,8 @@
  *     ],
  *   );
  *
- * 非阻塞式（不拦背景）：showAuraChoiceDialog(..., blocking: false)。
- * 无论如何返回值都是「用户最后点的按钮 value」，点背景/ESC 视 blocking 而定。
+ * 可被屏障/返回键关闭（仍是模态）：showAuraChoiceDialog(..., blocking: false)。
+ * 返回值是「用户点的按钮 value」；blocking=false 时点背景/ESC 关闭则返回 null。
  */
 import 'package:material_ui/material_ui.dart';
 
@@ -47,6 +51,9 @@ class AuraChoiceAction<T> {
 
 /// 显示基础选择框，返回用户选中按钮的 value；被屏障/ESC 关闭时返回 null
 /// （非阻塞模式），阻塞模式点背景不关闭。
+///
+/// [blocking] 只决定屏障与返回键能否关闭弹框；两种模式都是模态 `showDialog`，
+/// 弹框在台上时背景不可交互（APP3-06）。
 ///
 /// [onBlockedPop]：UX-LIB-43 拦截返回键时给轻提示——走宿主投递（如
 /// `model.postNotice`，`NoticeHost` 呈现）。2026-12-17：不再在对话框内自行

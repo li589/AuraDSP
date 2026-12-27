@@ -99,6 +99,7 @@
 - 需裁定：否
 
 ### APP2-14 [中] EQ 旁路时节点画在 0dB 但命中测试仍用真实增益，拖拽目标与视觉错位
+**【2026-12-28 复核已完成：未改产品，属裁定点——旁路对比期间禁用画布交互，还是按 0 dB 视觉位置命中（后者节点不跟随拖动，仍所见非所抓）。原在待处理列表 §3.3 列为小修，复核后改列 §1.4；拿到口径前不动】**
 - 位置：app/auradsp_app/lib/features/interactive_eq.dart:1231-1239（_drawNodes 旁路时 g=0）、881-893（_hitTestNode 用 gains[i] 原值）
 - 类别：正确性
 - 证据 / 影响：eqBypass 时节点视觉在 0 线上，用户点/拖视觉节点无反应，反而在原增益高度处能抓到隐形节点并改增益（旁路中改曲线无感知，取消旁路后曲线已变）。
@@ -755,6 +756,7 @@
 - 需裁定：否
 
 ### APP2-96 [低] _EngineEffectiveBlock 折叠态构建即请求引擎回读
+**【2026-12-28 复核已完成：按设计保留，不改——收起态标题行的指示灯「绿＝主引擎有回读」是第三十七轮业主裁定，依赖 initState 这一次回读；改成「展开才请求」会让指示灯在展开前永远不亮。代价是每进一次设置页向音频 isolate 发一条 enginevalues，收起期间不轮询。待处理列表改列 §6】**
 - 位置：app/auradsp_app/lib/features/settings/panels/hardware_drivers.dart:176-178、186-198
 - 类别：性能
 - 证据：`initState` 无条件 `requestEngineValues()`（向 isolate 发 `enginevalues` 命令），而该块默认折叠、仅调试模式显示；打开音频页即触发一次回读往返，展开时又请求一次。注释自承「首次构建时单发一次」，属有意但与「展开才轮询」的其余口径不一致。
@@ -897,6 +899,7 @@
 - 需裁定：否
 
 ### APP2-113 [中] CyberGrid 的 animationTime 从未被 paint 读取，却因 TimeAware 每帧全屏重绘
+**【2026-12-28 已修复：CyberGridPainter 删除 animationTime 字段／构造参数／setVisualizerTime，不再实现 VisualizerTimeAware（视口不再为它挂时间轴），dispatcher 不再传 time；测试 visualizer_refactor_test「cyberGrid is data-driven」，变异（重新接上协议）判红】**
 - 位置：styles/style_cyber_grid.dart:9-72（字段与 setter）、74-160（paint 全文无 animationTime 引用）
 - 类别：性能/死代码与冗余
 - 证据：grep 确认 animationTime 仅出现在声明/构造/setter。实现 VisualizerTimeAware 使 viewport 为其挂时间轴（基类文档第 5 条明说纯数据驱动不要实现，否则按帧率空转重绘），静音/暂停数据不变时仍每 tick 重算 14×65 网格+贝塞尔全屏重绘。地形本身只随 bands 变。
