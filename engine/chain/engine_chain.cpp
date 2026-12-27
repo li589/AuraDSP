@@ -2025,15 +2025,15 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
      * 联动模式直接进联动目标；独立增益模式下中置 = 0.7071*(gL*|L|+gR*|R|)，
      * 超门限时两路同乘一个补偿增益。只在本块确实回填中置时启用
      * （mx_center_will_refill），立体声内容走矩阵不因此多压。 */
-    /* [RV22 A-07] 单侧掩码时中置仍含未限幅侧，同样须检波：
-     * 任一前置入掩码即启用；中置是 L/R 的联合派生量，补偿增益对两路
-     * 前置同时生效（含未选侧），否则未选侧单独超限时中置压不动。
-     * 前瞻平滑可能让实际增益滞后于目标，第二遍后再做一次中置联合硬钳，
-     * 保证任何模式下上混中置的样本值不超过门限（RV27-B-04：硬钳按
-     * 样本值 0.7071*(L+R) 缩放，只保证样本域；检波侧 4x ISP 真峰
-     * 平滑滞后时，样本间中置真峰仍可越限，不在此保证内）。未选侧的「单声道门限硬钳」
-     * 仍按 R-02 裁定跳过（前视下 mask 外声道真直通），只有中置联合保护
-     * 会按需缩放两路前置。 */
+    /* [RV22 A-07 / RV27 B-03] 单侧掩码时中置仍含未限幅侧，同样须检波：
+     * 任一前置入掩码即启用；中置是 L/R 的联合派生量，补偿增益与联合硬钳
+     * 只作用于已选侧（mask 内），未选侧按 R-02 裁定保持真直通、绝不缩放。
+     * 因此单侧掩码且未选侧单独超限时，中置仍可能越限——这是 R-02 真直通
+     * 的已知边界，不再用缩放未选侧来掩盖。前瞻平滑可能让实际增益滞后于
+     * 目标，第二遍后再做一次中置联合硬钳（仅已选侧），保证已选侧贡献下
+     * 上混中置样本值不超过门限（RV27-B-04：硬钳按样本值 0.7071*(L+R)
+     * 缩放，只保证样本域；检波侧 4x ISP 真峰平滑滞后时，样本间中置真峰
+     * 仍可越限，不在此保证内）。 */
     const bool center_follows =
         upmix_follows && max_c == 2 && (mask & 3u) != 0u;
 
@@ -2086,8 +2086,9 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                 (front_gain[0] * step_peaks[0] + front_gain[1] * step_peaks[1]);
             if (center_after > threshold && center_after > 1e-9f) {
                 const float extra = threshold / center_after;
-                front_gain[0] *= extra;
-                front_gain[1] *= extra;
+                for (int c = 0; c < 2; ++c) {
+                    if (mask & (1u << c)) front_gain[c] *= extra;
+                }
                 if (link_mode) linked_target *= extra;
             }
         }
@@ -2095,17 +2096,18 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
         // 第二遍：增益施加 (分支：1.5ms 高精母带前瞻模式 vs 0ms 零延迟实时模式)
         for (int c = 0; c < max_c; ++c) {
             const bool in_mask = (mask & (1u << c)) != 0;
-            const bool center_front = center_follows && c < 2;
-            if (!in_mask && !center_front && !use_la) {
+            if (!in_mask && !use_la) {
                 // 零延迟模式下未入掩码的声道直接保持原样直通
                 continue;
             }
 
             float g_target;
-            if (center_front) {
-                g_target = front_gain[c];
+            if (in_mask) {
+                g_target = center_follows
+                    ? front_gain[c]
+                    : (link_mode ? linked_target : step_targets[c]);
             } else {
-                g_target = in_mask ? (link_mode ? linked_target : step_targets[c]) : 1.0f;
+                g_target = 1.0f;
             }
             float final_s = 0.0f;
             float current_gain = 1.0f;
@@ -2119,7 +2121,7 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
                 int read_pos = (pos + 1) % la_len;
                 float delayed_s = h->mc_limiter_la_buf[c][read_pos];
 
-                if (!in_mask && !center_front) {
+                if (!in_mask) {
                     h->mc_limiter_la_pos[c] = read_pos;
                     io[i * ch + c] = delayed_s;
                     continue;
@@ -2201,16 +2203,16 @@ void limiter_process_mc(auradsp_handle h, float* io, int frames, int ch,
         }
 
         // 中置联合硬钳：前瞻平滑/部分掩码下，上混中置 = 0.7071*(L+R)
-        // 仍可能越过门限；两路前置同乘缩放保持声像，保证样本中置
-        // ≤ 门限（样本间真峰不在此保证内，见 RV27-B-04 注释）。
+        // 仍可能越过门限；只缩放已选侧（mask 内），未选侧按 R-02 真直通。
+        // 单侧掩码且未选侧单独超限时中置仍可越限，属 R-02 已知边界。
         if (center_follows) {
             float l = io[i * ch + 0];
             float r = io[i * ch + 1];
             const float center = (l + r) * kMxSqrtHalf;
             if (std::fabs(center) > threshold) {
                 const float scale = threshold / std::fabs(center);
-                io[i * ch + 0] = l * scale;
-                io[i * ch + 1] = r * scale;
+                if (mask & 1u) io[i * ch + 0] = l * scale;
+                if (mask & 2u) io[i * ch + 1] = r * scale;
             }
         }
     }

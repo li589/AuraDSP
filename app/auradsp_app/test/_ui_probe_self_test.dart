@@ -10,8 +10,14 @@
  * 为什么文件名以 _ 开头：它是辅助库的测试，不是场景测试；`flutter test`
  * 会跑它，但生成器不会把它的产物混进场景目录。
  */
+import 'dart:math' as math;
+
+import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/nav.dart';
+import 'package:auradsp_app/core/state.dart';
+import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/chain_page.dart';
+import 'package:auradsp_app/features/effects_page.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/features/plugins_page.dart';
 import 'package:auradsp_app/features/settings_page.dart';
@@ -254,5 +260,128 @@ void main() {
     await ensureAuraTestPage(tester, model, page: AuraTestPage.chain);
     expect(model.visiblePage.value, AppPage.chain);
     expect(tester.takeException(), isNull);
+  });
+
+  test('expectParamValue 数值容差与布尔等值', () {
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    setParamValue(model, 'gate.threshold', -30.5);
+    expectParamValue(model, 'gate.threshold', -30.5);
+    expect(
+      () => expectParamValue(model, 'gate.threshold', -30.0),
+      throwsA(isA<TestFailure>()),
+    );
+    setParamValue(model, 'gate.enable', true);
+    expectParamValue(model, 'gate.enable', true);
+    expect(
+      () => expectParamValue(model, 'gate.enable', false),
+      throwsA(isA<TestFailure>()),
+    );
+  });
+
+  test('ValueSlider.fractionForValue 线性与对数映射', () {
+    ValueSlider make({
+      required double min,
+      required double max,
+      required String unit,
+    }) => ValueSlider(
+      label: 'x',
+      value: min,
+      defaultValue: min,
+      min: min,
+      max: max,
+      unit: unit,
+      onChanged: (_) {},
+    );
+    final linear = make(min: -60, max: 0, unit: 'dB');
+    expect(linear.isLogScale, isFalse);
+    expect(linear.fractionForValue(-60), closeTo(0, 1e-9));
+    expect(linear.fractionForValue(-30), closeTo(0.5, 1e-9));
+    expect(linear.fractionForValue(0), closeTo(1, 1e-9));
+    final log = make(min: 40, max: 400, unit: 'Hz');
+    expect(log.isLogScale, isTrue);
+    expect(log.fractionForValue(40), closeTo(0, 1e-9));
+    expect(log.fractionForValue(400), closeTo(1, 1e-9));
+    expect(
+      log.fractionForValue(160),
+      closeTo(math.log(160 / 40) / math.log(400 / 40), 1e-9),
+    );
+  });
+
+  testWidgets('dragControl 按 valueTo 精确拖到 Slider 轨道位置', (tester) async {
+    var value = 10.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: withAuraExtension(
+          buildAuraTheme(AuraThemeId.auraDark),
+          auraDark,
+        ),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 400,
+              height: 60,
+              child: StatefulBuilder(
+                builder: (context, setState) => Slider(
+                  key: const ValueKey('probe.slider'),
+                  value: value,
+                  min: 0,
+                  max: 100,
+                  divisions: 100,
+                  onChanged: (v) => setState(() => value = v),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await dragControl(
+      tester,
+      find.byKey(const ValueKey('probe.slider')),
+      valueFrom: 10,
+      valueTo: 70,
+    );
+    expect(value, closeTo(70, 1e-6));
+  });
+
+  testWidgets('dragControl 对 ValueSlider 对数刻度按值映射', (tester) async {
+    var value = 40.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: withAuraExtension(
+          buildAuraTheme(AuraThemeId.auraDark),
+          auraDark,
+        ),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 500,
+              height: 80,
+              child: StatefulBuilder(
+                builder: (context, setState) => ValueSlider(
+                  label: 'freq',
+                  controlId: 'param.probe.freq',
+                  value: value,
+                  defaultValue: 40,
+                  min: 40,
+                  max: 400,
+                  step: 1,
+                  unit: 'Hz',
+                  onChanged: (v) => setState(() => value = v),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await dragControl(
+      tester,
+      find.byKey(const ValueKey('param.probe.freq')),
+      valueFrom: 40,
+      valueTo: 160,
+    );
+    expect(value, closeTo(160, 1e-6));
   });
 }

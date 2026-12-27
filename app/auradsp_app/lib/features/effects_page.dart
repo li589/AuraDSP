@@ -333,6 +333,19 @@ class ValueSlider extends StatefulWidget {
     this.infoMessage,
   });
 
+  /// 是否使用对数刻度（UI 映射与回放坐标换算共用同一判据）。
+  bool get isLogScale =>
+      logScale ??
+      ((unit == 'Hz' || unit == 'ms') && min > 0 && max / min >= 10);
+
+  /// 参数值 → Slider 归一化位置（0..1），线性/对数与渲染映射一致。
+  double fractionForValue(double v) {
+    final c = v.clamp(min, max).toDouble();
+    if (!isLogScale) return (c - min) / (max - min);
+    return (math.log(c) - math.log(min)) /
+        (math.log(max) - math.log(min));
+  }
+
   @override
   State<ValueSlider> createState() => _ValueSliderState();
 }
@@ -340,11 +353,7 @@ class ValueSlider extends StatefulWidget {
 class _ValueSliderState extends State<ValueSlider> {
   double? _dragging;
 
-  bool get _log =>
-      widget.logScale ??
-      ((widget.unit == 'Hz' || widget.unit == 'ms') &&
-          widget.min > 0 &&
-          widget.max / widget.min >= 10);
+  bool get _log => widget.isLogScale;
 
   double _snap(double v) {
     var out = v.clamp(widget.min, widget.max).toDouble();

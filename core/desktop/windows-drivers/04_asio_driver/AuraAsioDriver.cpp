@@ -715,7 +715,7 @@ void AuraAsioDriver::PullParamsFromBlock() {
     const char* payload = reinterpret_cast<const char*>(m_params) +
                           ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET;
     std::string snapshot(payload, payload + bytes);
-    // v3（ENG-14）：字符串槽与载荷同处 seqlock 保护下。有效位图/长度
+    // v4（ENG-14 / RV27-B-05）：字符串槽与载荷同处 seqlock 保护下。有效位图/长度
     // 只作边界提示，实际文本以槽内 NUL 为准（最多 cap-1 字节）。
     const uint32_t strMask =
         m_params->reserved1[ASIO_DRIVER_PARAMS_STR_MASK_SLOT];

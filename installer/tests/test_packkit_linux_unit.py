@@ -802,7 +802,7 @@ def test_linux_pack_cli_config() -> None:
                 mock.patch.object(lcli.modes, "parse_only", return_value=[]), \
                 mock.patch.object(lcli.build_mod, "build_linux_config") as blc, \
                 mock.patch.object(lcli.bundle_mod, "staged_bundle",
-                                  return_value=nullcontext(Path(td))), \
+                                  return_value=nullcontext(Path(td))) as sb, \
                 mock.patch.object(lcli, "refresh_dist_manifest"), \
                 mock.patch.object(lcli.modes, "run",
                                   return_value=SimpleNamespace(artifacts={})), \
@@ -812,6 +812,25 @@ def test_linux_pack_cli_config() -> None:
     check("--config 透传到 build_linux_config",
           rc == 0 and blc.call_args.args == ("Debug",),
           str(blc.call_args))
+    check("Debug 默认选 debug bundle",
+          rc == 0 and sb.call_args.args[0] == lcli.LINUX_BUNDLE_DEBUG,
+          str(sb.call_args))
+    with tempfile.TemporaryDirectory() as td:
+        with mock.patch.object(lcli, "resolve_version",
+                               return_value={"AURADSP_VERSION": "0.1.0",
+                                             "AURADSP_TAG": "v0.1.0"}), \
+                mock.patch.object(lcli.modes, "parse_only", return_value=[]), \
+                mock.patch.object(lcli.bundle_mod, "staged_bundle",
+                                  return_value=nullcontext(Path(td))) as sb, \
+                mock.patch.object(lcli, "refresh_dist_manifest"), \
+                mock.patch.object(lcli.modes, "run",
+                                  return_value=SimpleNamespace(artifacts={})), \
+                mock.patch.object(lcli, "_check_reserved"):
+            rc = lcli.main(["--config", "Debug", "--bundle", td,
+                            "--no-progress-ui"])
+    check("显式 --bundle 覆盖 config 默认",
+          rc == 0 and sb.call_args.args[0] == Path(td),
+          str(sb.call_args))
 
 
 def main() -> int:

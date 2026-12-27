@@ -16,8 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ..common import (argparse_config, die, log, open_progress_ui,
-                      ui_cancelled, ui_step)
+from ..common import (argparse_config, die, log, normalize_config,
+                      open_progress_ui, ui_cancelled, ui_step)
 from ..hashing import merge_sha256sums
 from ..manifest import refresh_dist_manifest
 from ..naming import RESOURCE_TIERS
@@ -115,8 +115,9 @@ def _run_driver_gates(args, modes: list[str]) -> None:
     （portable 载荷同样组装 driver/，F-6 审查 2026-11-24：此前
     portable-only 调用整段跳过本门，陈旧驱动可静默出包）。
     """
+    cfg = normalize_config(getattr(args, "build_type", "Release") or "Release")
     if modes == ["staging"]:
-        ddir = find_driver_dir(args.driver_dir)
+        ddir = find_driver_dir(args.driver_dir, cfg)
         if ddir is not None:
             for problem in check_driver_freshness(ddir):
                 log(f"警告: {problem}（staging 不拦截；发行打包仍会拒绝）")
@@ -124,8 +125,8 @@ def _run_driver_gates(args, modes: list[str]) -> None:
     if "driver" not in modes and "setup" not in modes and "portable" not in modes:
         return
     if args.build_driver and not args.what_if:
-        build_driver()
-    ddir = find_driver_dir(args.driver_dir)
+        build_driver(config=cfg)
+    ddir = find_driver_dir(args.driver_dir, cfg)
     if ddir is None:
         return
     problems = check_driver_freshness(ddir)
@@ -135,7 +136,7 @@ def _run_driver_gates(args, modes: list[str]) -> None:
             + "\n  - ".join(problems)
             + "\n  修法：加 --build-driver 自动重编并签名；或先跑 "
               "core/desktop/windows-drivers/01_vaio_driver/build_drivers.ps1 "
-              "-Track modern -Config Release")
+              f"-Track modern -Config {cfg}")
     log(f"驱动新鲜度校验通过: {ddir}")
 
 

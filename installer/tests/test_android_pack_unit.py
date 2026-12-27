@@ -297,13 +297,16 @@ def test_sources_and_manifest() -> None:
         base = Path(td)
         apk_dir = base / "apk"
         bundle_dir = base / "bundle"
+        bundle_dir_debug = base / "bundle-debug"
         ksu_dir = base / "ksu"
-        for d in (apk_dir, bundle_dir, ksu_dir):
+        for d in (apk_dir, bundle_dir, bundle_dir_debug, ksu_dir):
             d.mkdir()
         for name in ("app-arm64-v8a-release.apk", "app-armeabi-v7a-release.apk",
-                     "app-release.apk"):
+                     "app-release.apk", "app-arm64-v8a-debug.apk",
+                     "app-armeabi-v7a-debug.apk", "app-debug.apk"):
             (apk_dir / name).write_bytes(b"apk")
         (bundle_dir / "app-release.aab").write_bytes(b"aab")
+        (bundle_dir_debug / "app-debug.aab").write_bytes(b"aab")
         # INS-84：真实产物名 AuraDSP_Engine_v0.1.0.zip 字面量钉死。
         (ksu_dir / "AuraDSP_Engine_v0.1.0.zip").write_bytes(b"zip")
         with mock.patch.object(paths, "ANDROID_KSU_OUT", ksu_dir):
@@ -313,6 +316,8 @@ def test_sources_and_manifest() -> None:
 
         with mock.patch.object(paths, "ANDROID_APK_DIR", apk_dir), \
                 mock.patch.object(paths, "ANDROID_BUNDLE_DIR", bundle_dir), \
+                mock.patch.object(paths, "ANDROID_BUNDLE_DIR_DEBUG",
+                                  bundle_dir_debug), \
                 mock.patch.object(paths, "ANDROID_KSU_OUT", ksu_dir):
             sources = artifacts.artifact_sources(names, prop, ksu="auto")
             check("auto 纳入已存在的 KSU zip", set(sources) == {
@@ -320,6 +325,22 @@ def test_sources_and_manifest() -> None:
             check("split 源名", sources["arm64-v8a"].name
                   == "app-arm64-v8a-release.apk")
             check("AAB 源名", sources["aab"].name == "app-release.aab")
+            dbg_sources = artifacts.artifact_sources(
+                names, prop, ksu="skip", config="Debug")
+            check("Debug split 源名",
+                  dbg_sources["arm64-v8a"].name
+                  == "app-arm64-v8a-debug.apk"
+                  and dbg_sources["armeabi-v7a"].name
+                  == "app-armeabi-v7a-debug.apk")
+            check("Debug universal 源名",
+                  dbg_sources["universal"].name == "app-debug.apk")
+            check("Debug AAB 源名与目录",
+                  dbg_sources["aab"].name == "app-debug.aab"
+                  and dbg_sources["aab"].parent == bundle_dir_debug)
+            check("config 大小写归一",
+                  artifacts.artifact_sources(
+                      names, prop, ksu="skip", config="debug")["aab"]
+                  == dbg_sources["aab"])
             check("ksu skip 排除",
                   "ksu" not in artifacts.artifact_sources(
                       names, prop, ksu="skip"))
@@ -529,7 +550,7 @@ def test_cli_config_forwarding() -> None:
                               return_value={}), \
             mock.patch.object(cli.build_mod, "build_all") as ba, \
             mock.patch.object(cli.artifacts, "artifact_sources",
-                              return_value={}), \
+                              return_value={}) as asrc, \
             mock.patch.object(cli.artifacts, "validate_sources",
                               return_value=[]), \
             mock.patch.object(cli.artifacts, "copy_artifacts",
@@ -542,6 +563,11 @@ def test_cli_config_forwarding() -> None:
           rc == 0 and ba.call_args.kwargs == {"ksu": "skip", "env": {},
                                               "config": "Debug"},
           str(ba.call_args))
+    check("--config 透传到 artifact_sources",
+          asrc.call_count == 2
+          and all(c.kwargs.get("config") == "Debug"
+                  for c in asrc.call_args_list),
+          str(asrc.call_args_list))
 
 
 def test_preflight() -> None:

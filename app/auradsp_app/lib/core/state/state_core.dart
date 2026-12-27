@@ -1221,6 +1221,7 @@ extension StateCore on AppModel {
       // LNX-REV-02：用户选定的 Pulse 输出 sink（'' = 跟随默认）；
       // isolate 生成时定死初始绑定，运行中改选走 linuxreopen。
       'linuxOutputSink': config.linuxOutputSink,
+      'debugMode': config.debugMode,
       // Linux 输出流初始协商宽（状态层能力值，与 _capabilityChForMode
       // 同一口径）。isolate 生成时定死（改它须重启 isolate，与后端切换
       // 同路径）；0 = 未指定（跟随默认/未选定），PulseAudioOut 先探
@@ -1687,6 +1688,7 @@ extension StateCore on AppModel {
   void setDebugMode(bool on) {
     if (config.debugMode == on) return;
     config.debugMode = on;
+    send({'cmd': 'setDebugMode', 'value': on});
     if (!_testing) {
       ConfigManager.save(config);
       DebugTrace.instance.setEnabledRuntime(on);

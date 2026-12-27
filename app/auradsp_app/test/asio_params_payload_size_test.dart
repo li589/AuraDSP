@@ -3,7 +3,7 @@
 //
 // AsioParamPublisher.flushAll 把参数镜像序列化成 "id=value;…" 写进
 // Local\AuraDSP_AsioDriverParams，载荷上限 8127 字节（载荷区 8192 −
-// 头 64 − 终止符 1；v3 块 65536，字符串槽从偏移 8192 起）。装不下时在
+// 头 64 − 终止符 1；v4 块 1048576，字符串槽从偏移 8192 起）。装不下时在
 // cap 内最后一个 ';' 处截断，丢的是载荷尾部。
 //
 // 2026-12-13 修（owner 裁定只改 App 侧，不动驱动契约）：graph.order 从

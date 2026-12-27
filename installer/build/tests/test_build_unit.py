@@ -585,10 +585,22 @@ class TestLinuxBuilder(unittest.TestCase):
                 self.assertIsNone(linux_build._external_projectm_sdk())
             self.assertTrue(seen.get("valid"))
 
-    def test_build_projectm_uses_external_sdk_without_rebuild(self):
+    def test_build_projectm_ignores_external_sdk_and_uses_vendor(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
-            _src, external = self._make_sdk_layout(base)
+            src, external = self._make_sdk_layout(base)
+            root = base / "repo"
+            vendor_src = root / "vendor" / "libprojectm" / "source"
+            vendor_src.parent.mkdir(parents=True)
+            shutil.copytree(src, vendor_src)
+            local_install = base / "local-install"
+            (local_install / "lib").mkdir(parents=True)
+            (local_install / "include" / "projectM-4").mkdir(parents=True)
+            (local_install / "include" / "projectM-4" / "core.h").write_text(
+                "", encoding="utf-8")
+            (local_install / "lib" / "libprojectM-4.so").write_bytes(b"so")
+            (local_install / "lib" / "libprojectM-4.so.4").write_bytes(b"so")
+            linux_build._write_sdk_stamp(local_install, vendor_src)
             bridge_build = base / "bridge-build"
             bridge_so = base / "bridge.so"
             bridge_so.write_bytes(b"so")
@@ -598,27 +610,77 @@ class TestLinuxBuilder(unittest.TestCase):
                 calls.append((list(cmd), cwd, what, kw))
 
             def fail_rebuild(*args, **kwargs):
-                raise AssertionError("外部 SDK 有效时不应重编")
+                raise AssertionError("本地 vendor 印章相符时不应重编")
 
-            linux_build._build_projectm(
-                root=base / "repo",
-                pm_sdk_install=base / "local-install",
-                pm_bridge_src=base / "bridge-src",
-                pm_bridge_build=bridge_build,
-                pm_bridge_so=bridge_so,
-                run=fake_run, build_pm_sdk=fail_rebuild,
-                die_fn=lambda m: common.BuildError(m),
-                log_fn=lambda m: None,
-                env={"TOOLCHAIN_MARK": "1"},
-                external_sdk=external,
-            )
+            with mock.patch.object(linux_build, "_external_projectm_sdk",
+                                   return_value=external):
+                linux_build._build_projectm(
+                    root=root,
+                    pm_sdk_install=local_install,
+                    pm_bridge_src=base / "bridge-src",
+                    pm_bridge_build=bridge_build,
+                    pm_bridge_so=bridge_so,
+                    run=fake_run, build_pm_sdk=fail_rebuild,
+                    die_fn=lambda m: common.BuildError(m),
+                    log_fn=lambda m: None,
+                    env={"TOOLCHAIN_MARK": "1"},
+                    external_sdk=external,
+                )
             configure = [c for c, _cwd, what, _kw in calls
                          if what == "projectM bridge configure"]
             self.assertEqual(len(configure), 1)
-            self.assertIn(f"-DAURADSP_PROJECTM_ROOT={external}",
+            self.assertIn(f"-DAURADSP_PROJECTM_ROOT={local_install}",
                           configure[0])
+            self.assertNotIn(f"-DAURADSP_PROJECTM_ROOT={external}",
+                             configure[0])
             self.assertTrue(all(kw.get("env") == {"TOOLCHAIN_MARK": "1"}
                                 for _c, _cwd, _w, kw in calls))
+
+    def test_build_projectm_rebuilds_vendor_even_with_external_sdk(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            src, external = self._make_sdk_layout(base)
+            root = base / "repo"
+            vendor_src = root / "vendor" / "libprojectm" / "source"
+            vendor_src.parent.mkdir(parents=True)
+            shutil.copytree(src, vendor_src)
+            local_install = base / "local-install"
+            (local_install / "lib").mkdir(parents=True)
+            (local_install / "include" / "projectM-4").mkdir(parents=True)
+            (local_install / "include" / "projectM-4" / "core.h").write_text(
+                "", encoding="utf-8")
+            (local_install / "lib" / "libprojectM-4.so").write_bytes(b"so")
+            (local_install / "lib" / "libprojectM-4.so.4").write_bytes(b"so")
+            bridge_build = base / "bridge-build"
+            bridge_so = base / "bridge.so"
+            bridge_so.write_bytes(b"so")
+            calls = []
+            rebuilt = []
+
+            def fake_run(cmd, cwd, what, **kw):
+                calls.append((list(cmd), cwd, what, kw))
+
+            def fake_rebuild(*args, **kwargs):
+                rebuilt.append(1)
+                linux_build._write_sdk_stamp(local_install, vendor_src)
+
+            linux_build._build_projectm(
+                root=root,
+                pm_sdk_install=local_install,
+                pm_bridge_src=base / "bridge-src",
+                pm_bridge_build=bridge_build,
+                pm_bridge_so=bridge_so,
+                run=fake_run, build_pm_sdk=fake_rebuild,
+                die_fn=lambda m: common.BuildError(m),
+                log_fn=lambda m: None,
+                external_sdk=external,
+            )
+            self.assertEqual(rebuilt, [1])
+            configure = [c for c, _cwd, what, _kw in calls
+                         if what == "projectM bridge configure"]
+            self.assertEqual(len(configure), 1)
+            self.assertIn(f"-DAURADSP_PROJECTM_ROOT={local_install}",
+                          configure[0])
 
     def test_build_linux_env_passthrough(self):
         with tempfile.TemporaryDirectory() as td:
@@ -649,8 +711,13 @@ class TestLinuxBuilder(unittest.TestCase):
                 )
             self.assertEqual(pm_kwargs, [{"env": marker}])
             self.assertTrue(calls)
-            self.assertTrue(all(kw.get("env") == marker
-                                for _c, _cwd, _w, kw in calls))
+            engine_env = dict(marker)
+            engine_env["AURADSP_BUILD_PROJECTM_BRIDGE"] = "OFF"
+            for _c, _cwd, what, kw in calls:
+                if what in ("configure", "engine"):
+                    self.assertEqual(kw.get("env"), engine_env)
+                else:
+                    self.assertEqual(kw.get("env"), marker)
 
     def test_linux_builder_build_passes_build_environment(self):
         with tempfile.TemporaryDirectory() as td:
@@ -693,7 +760,9 @@ class TestLinuxBuilder(unittest.TestCase):
             self.assertEqual(projectm_called, [1])
             self.assertEqual(calls[0][0],
                              ["cmake", "--preset", "linux-x64",
-                              "-DAURADSP_BUILD_HOST_X86=ON"])
+                              "-DAURADSP_BUILD_HOST_X86=ON",
+                              "-DAURADSP_BUILD_PROJECTM_BRIDGE=OFF",
+                              "-DAURADSP_PROJECTM_ROOT="])
             self.assertEqual(calls[1][0],
                              ["cmake", "--build", "--preset",
                               "linux-x64-release"])
@@ -701,8 +770,43 @@ class TestLinuxBuilder(unittest.TestCase):
                              ["flutter", "build", "linux", "--release",
                               "--no-tree-shake-icons"])
             self.assertEqual(calls[2][1], app)
-            self.assertEqual(calls[3][0], [sys.executable, str(sync)])
+            self.assertEqual(calls[3][0],
+                             [sys.executable, str(sync), "--config", "Release"])
             self.assertEqual(calls[3][1], root)
+
+    def test_build_linux_debug_command_plan(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            app = root / "app"
+            sync = root / "sync.py"
+            calls = []
+
+            def fake_run(cmd, cwd, what):
+                calls.append((list(cmd), Path(cwd), what))
+
+            def fake_runner(cmd, cwd=None):
+                calls.append((list(cmd), Path(cwd or "."), "sync-exec"))
+                return SimpleNamespace(returncode=0)
+
+            with mock.patch.object(linux_build, "resolve_tool",
+                                   side_effect=lambda n: n):
+                linux_build.build_linux(
+                    root=root, app_dir=app, sync_artifacts=sync,
+                    targets=["engine", "flutter", "sync"], config="Debug",
+                    run=fake_run,
+                    build_projectm=lambda: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    log_fn=lambda m: None, warn_fn=lambda m: None,
+                    runner=fake_runner,
+                )
+            self.assertEqual(calls[1][0],
+                             ["cmake", "--build", "--preset",
+                              "linux-x64-debug"])
+            self.assertEqual(calls[2][0],
+                             ["flutter", "build", "linux", "--debug",
+                              "--no-tree-shake-icons"])
+            self.assertEqual(calls[3][0],
+                             [sys.executable, str(sync), "--config", "Debug"])
 
     def test_build_linux_sync_rc_tolerance(self):
         with tempfile.TemporaryDirectory() as td:
@@ -815,6 +919,35 @@ class TestLinuxBuilder(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 builder.clean("Release")
             self.assertFalse(builder.pm_bridge_build.exists())
+
+    def test_sync_artifacts_platform_layout_config(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "sync_artifacts_under_test",
+            ROOT / "tools" / "build" / "sync_artifacts.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with mock.patch.object(mod.sys, "platform", "linux"):
+            sources, targets, dedicated, dist = mod.platform_layout("Debug")
+            self.assertEqual(sources[0][0],
+                             mod.ROOT / "core/desktop/linux/out/Debug")
+            self.assertIn(mod.ROOT / "app/auradsp_app/build/linux/x64/debug/bundle/lib",
+                          targets)
+            self.assertEqual(sources[3][0],
+                             mod.ROOT / "build/projectm-bridge-linux")
+            self.assertIsNone(dedicated)
+            self.assertEqual(dist, "AuraDSP-Linux-x64")
+        with mock.patch.object(mod.sys, "platform", "win32"):
+            sources, targets, dedicated, dist = mod.platform_layout("Debug")
+            self.assertEqual(sources[0][0],
+                             mod.ROOT / "core/desktop/windows/out/Debug")
+            self.assertEqual(sources[3][0],
+                             mod.ROOT / "core/desktop/windows-drivers/out/Debug")
+            self.assertIn(mod.ROOT / "app/auradsp_app/build/windows/x64/runner/Debug",
+                          targets)
+            self.assertEqual(dedicated[1],
+                             mod.ROOT / "core/desktop/windows-drivers/out/Debug/auradsp_engine.dll")
+            self.assertEqual(dist, "AuraDSP-Windows-x64")
 
 
 class TestAndroidBuilder(unittest.TestCase):

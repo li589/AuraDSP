@@ -40,7 +40,7 @@
 #define ASIO_DRIVER_TELEMETRY_VERSION 4u
 #define ASIO_DRIVER_TELEMETRY_BYTES 4096u
 
-// ---- 参数块（S4；v2 奇偶 seqlock；v3 字符串槽）：App 写、驱动读 ----
+// ---- 参数块（S4；v2 奇偶 seqlock；v4 字符串槽扩容）：App 写、驱动读 ----
 // App（isolate 内的 AsioParamPublisher）是唯一写者：把数值参数镜像
 // 序列化为引擎 ApplyParamsString 同格式的 "id=value;..." 载荷，并把
 // 分隔格式承载不了的任意文本（脚本代码、EQ/arbmag 曲线、文件路径）
@@ -56,14 +56,16 @@
 // v3（2026-12-24，ENG-14）：新增 6 个定长字符串槽，承载 eq.curve /
 // arbmag.string / liveprog.code / liveprogmc.code / convolver.ir.path /
 // ddc.load；payload 仍只放 graph.order / comp.bandpack / 数值参数。
-// 版本全等拒绝 v2 块，旧 App/驱动组合安全降级为默认参数。
+// v4（2026-12-27，RV27-B-05）：字符串槽扩到引擎上限（arbmag/liveprog/
+// liveprogmc 各 256KiB，其余 4KiB），参数块扩到 1MiB；消除超限静默
+// 截断。版本全等拒绝 v3 及更旧块，旧 App/驱动组合安全降级为默认参数。
 // bypass 独立成字段（不经参数串）。mute 同为独立字段（r61 验收
 // 修复）：App 在 ASIO 模式内关链路总闸时置 1，驱动泵整体静音——
 // 与 bypass 分工（bypass 是处理直通，mute 是无声）。
 #define ASIO_DRIVER_PARAMS_NAME L"Local\\AuraDSP_AsioDriverParams"
 #define ASIO_DRIVER_PARAMS_MAGIC 0x50444141u  // 'AADP'
-#define ASIO_DRIVER_PARAMS_VERSION 3u
-#define ASIO_DRIVER_PARAMS_BYTES 65536u
+#define ASIO_DRIVER_PARAMS_VERSION 4u
+#define ASIO_DRIVER_PARAMS_BYTES 1048576u
 #define ASIO_DRIVER_PARAMS_PAYLOAD_OFFSET 64u
 #define ASIO_DRIVER_PARAMS_PAYLOAD_CAP 8127u
 #define ASIO_DRIVER_PARAMS_STRINGS_OFFSET 8192u
@@ -74,9 +76,9 @@
 
 // 字符串槽顺序/容量/块内偏移（与 Dart audio_isolate_asio.dart 三方一致，
 // smoke_asio_string_params.py 交叉断言）。容量含结尾 NUL；有效文本最长
-// cap-1 字节（UTF-8 边界截断）。convolver.ir.path / ddc.load 取引擎上限
-// 4096（APO 因块小取 1024）；liveprog.code / liveprogmc.code 取 16384
-// （与 APO liveprog.code 同档）；arbmag.string 取 4096（与 APO 同档）。
+// cap-1 字节（UTF-8 边界截断）。RV27-B-05：全部取引擎上限——
+// eq.curve / convolver.ir.path / ddc.load 4096；arbmag.string /
+// liveprog.code / liveprogmc.code 各 262144（256KiB）。
 inline constexpr const char* kAsioStrSlotIds[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
     "eq.curve",
     "arbmag.string",
@@ -86,10 +88,10 @@ inline constexpr const char* kAsioStrSlotIds[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] 
     "ddc.load"
 };
 inline constexpr uint32_t kAsioStrSlotCaps[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
-    4096u, 4096u, 16384u, 16384u, 4096u, 4096u
+    4096u, 262144u, 262144u, 262144u, 4096u, 4096u
 };
 inline constexpr uint32_t kAsioStrSlotOffsets[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
-    8192u, 12288u, 16384u, 32768u, 49152u, 53248u
+    8192u, 12288u, 274432u, 536576u, 798720u, 802816u
 };
 
 struct AsioDriverParamsBlock {

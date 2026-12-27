@@ -90,6 +90,15 @@ class CollectMergeTest(unittest.TestCase):
         self.assertEqual(len(steps), 2)
         self.assertEqual(steps[0].get("repeat"), 2)
 
+    def test_repeat_merge_keeps_last_value(self):
+        m = self.m
+        rows = [hit("2026-12-12T00:00:00", value=False),
+                hit("2026-12-12T00:00:01", value=True)]
+        steps = m.build_steps(rows, self.stats())
+        self.assertEqual(steps[0].get("repeat"), 2)
+        self.assertEqual(steps[0].get("valueFrom"), False)
+        self.assertEqual(steps[0].get("lastValue"), True)
+
     def test_intervening_event_breaks_merge(self):
         m = self.m
         rows = [hit("2026-12-12T00:00:00"),
@@ -278,27 +287,64 @@ class ParamStateAssertionTest(unittest.TestCase):
         steps = self.collect.build_steps([empty], self.stats())
         self.assertNotIn("param", steps[0])
 
-    def test_gen_emits_expect_param_changed_for_tap(self):
+    def test_gen_emits_expect_param_value_for_tap(self):
         body = self.gen._build_body(
             self.step(param="gate.enable", valueFrom=True, lastValue=True),
             0, False)
-        self.assertIn("final before0 = readParamValue(model, 'gate.enable');", body)
-        self.assertIn("expectParamChanged(", body)
+        self.assertIn("expectParamValue(", body)
         self.assertIn("'gate.enable'", body)
-        self.assertIn("before0", body)
-        self.assertIn("步骤 1 操作后模型参数 gate.enable 未发生变化", body)
+        self.assertIn("true,", body)
+        self.assertIn("步骤 1 操作后模型参数 gate.enable 未变为录制值", body)
+        self.assertNotIn("readParamValue", body)
 
-    def test_gen_emits_expect_param_changed_for_drag(self):
+    def test_gen_emits_preset_and_expect_param_value_for_drag(self):
         body = self.gen._build_body(
             self.step(id="param.gate.threshold", widget="slider", kind="drag",
                       param="gate.threshold", valueFrom=-60.0, valueTo=-30.0,
                       lastValue=-30.0, dragSamples=3),
             0, False)
-        self.assertIn("final before0 = readParamValue(model, 'gate.threshold');",
-                      body)
-        self.assertIn("expectParamChanged(", body)
+        self.assertIn("setParamValue(model, 'gate.threshold', -60.0);", body)
+        self.assertIn("expectParamValue(", body)
         self.assertIn("'gate.threshold'", body)
-        self.assertIn("before0", body)
+        self.assertIn("-30.0,", body)
+        self.assertIn("步骤 1 操作后模型参数 gate.threshold 未变为录制值", body)
+        self.assertNotIn("expectParamChanged(", body)
+        self.assertLess(body.index("setParamValue("),
+                        body.index("await dragControl("))
+
+    def test_gen_slider_tap_falls_back_to_change_assertion(self):
+        body = self.gen._build_body(
+            self.step(id="param.gate.threshold", widget="slider",
+                      param="gate.threshold", valueFrom=-30.0,
+                      lastValue=-30.0),
+            0, False)
+        self.assertIn("expectParamChanged(", body)
+        self.assertNotIn("expectParamValue(", body)
+        self.assertNotIn("setParamValue(", body)
+
+    def test_gen_drag_without_value_to_falls_back_to_change_assertion(self):
+        body = self.gen._build_body(
+            self.step(id="param.gate.threshold", widget="slider", kind="drag",
+                      param="gate.threshold", valueFrom=-60.0,
+                      dragSamples=3),
+            0, False)
+        self.assertIn("setParamValue(model, 'gate.threshold', -60.0);", body)
+        self.assertIn("expectParamChanged(", body)
+        self.assertNotIn("expectParamValue(", body)
+
+    def test_gen_repeat_switch_expected_value_uses_parity(self):
+        even = self.gen._build_body(
+            self.step(param="gate.enable", repeat=4,
+                      valueFrom=False, lastValue=False),
+            0, False)
+        self.assertIn("expectParamValue(", even)
+        self.assertIn("true,", even)
+        odd = self.gen._build_body(
+            self.step(param="gate.enable", repeat=3,
+                      valueFrom=False, lastValue=False),
+            0, False)
+        self.assertIn("expectParamValue(", odd)
+        self.assertIn("false,", odd)
 
     def test_gen_emits_change_assertion_without_recorded_value(self):
         body = self.gen._build_body(

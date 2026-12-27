@@ -230,10 +230,15 @@ def main():
           "缺少 logicalSize" in gen)
     check("文件名不重复追加 _test",
           "stem[:-5] if stem.endswith('_test')" in gen)
-    check("生成器为带 param 的步骤产出模型状态变化断言",
-          "expectParamChanged(" in gen and "readParamValue(model," in gen
-          and "param_asserted_in_loop" in gen,
+    check("生成器为带 param 的步骤产出模型状态断言（等值/变化）",
+          "expectParamValue(" in gen and "expectParamChanged(" in gen
+          and "readParamValue(model," in gen
+          and "param_changed_in_loop" in gen,
           "M-12：只断言 takeException()==null 时点空/点错也能过")
+    check("滑块拖动生成预置初态 + 终点等值断言",
+          "setParamValue(model," in gen and "_tap_expected" in gen
+          and "value_to != 'null'" in gen,
+          "C-10/D-03：滑块预置初态后等值")
     check("采集器保留 control.hit 的 param 字段",
           "step['param'] = param" in collect,
           "丢了 param 生成器就无法断言模型状态")
@@ -271,16 +276,17 @@ def main():
         valueFrom=True, lastValue=True)
     state_rendered, _ = ui_case_gen.render_spec(
         base_spec([state_step]), "state")
-    check("带 param 的步骤生成模型状态变化断言",
-          "expectParamChanged(" in state_rendered
-          and "readParamValue(model, 'gate.enable')" in state_rendered
-          and "before0" in state_rendered)
+    check("带 param 的开关步骤生成等值断言",
+          "expectParamValue(" in state_rendered
+          and "'gate.enable'" in state_rendered
+          and "true," in state_rendered)
     check("开关首次命中反推前态并预置（回放与录制同态）",
           "setParamValue(model, 'gate.enable', false);" in state_rendered)
     plain_rendered, _ = ui_case_gen.render_spec(
         base_spec([base_step("gate.enable")]), "plain")
     check("无 param 的步骤不生成模型状态断言",
-          "expectParamChanged(" not in plain_rendered)
+          "expectParamChanged(" not in plain_rendered
+          and "expectParamValue(" not in plain_rendered)
     win_spec = base_spec([base_step("gate.enable")])
     win_spec["env"]["os"] = "Windows 10 Pro"
     win_rendered, _ = ui_case_gen.render_spec(win_spec, "win")
@@ -372,13 +378,19 @@ def main():
     check("tapControl 支持控件内锚点",
           "anchor.dx * rect.width" in probe,
           "只点中心：滑块类控件的值会与录制不一致")
-    check("回放辅助库提供模型状态变化断言（expectParamChanged）",
-          "void expectParamChanged(" in probe
+    check("回放辅助库提供模型状态等值/变化断言",
+          "void expectParamValue(" in probe
+          and "void expectParamChanged(" in probe
           and "Object? readParamValue(" in probe
           and "void setParamValue(" in probe
           and "model.getParamById(paramId)" in probe
-          and "isNot(equals(before))" in probe,
-          "M-12：点按后必须核对模型参数确实发生变化")
+          and "isNot(equals(before))" in probe
+          and "closeTo(expected.toDouble(), 1e-6)" in probe,
+          "M-12：点按后必须核对模型参数确实变为录制值")
+    check("dragControl 按 Slider 轨道几何与值域映射终点",
+          "getPreferredRect(" in probe and "fractionForValue(" in probe
+          and "trackShape" in probe,
+          "C-10/D-03：滑块预置初态后等值")
     for enum_name in ("liveprog", "chain", "settings"):
         check(f"AuraTestPage.{enum_name} 已接入",
               re.search(rf"\b{enum_name}\b", probe) is not None)

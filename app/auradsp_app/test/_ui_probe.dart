@@ -271,12 +271,35 @@ void setParamValue(AppModel model, String paramId, Object? value) {
   model.setParamById(paramId, value);
 }
 
+/// 断言参数绑定控件操作后的模型值等于录制值。
+///
+/// 录制 `control.hit` 的 `value` 是操作后的值（开关是 `!value`，滑块是拖动
+/// 终点值）。生成器只在步骤带 `param` 且录到值时产出本断言：点空/点错
+/// 控件时模型值不会变，断言会失败，而不是只靠 `takeException()==null`。
+/// 数值用 1e-6 容差比较（滑块经 step 吸附后为 6 位小数）。
+void expectParamValue(
+  AppModel model,
+  String paramId,
+  Object? expected, {
+  String? reason,
+}) {
+  final actual = model.getParamById(paramId);
+  if (expected is num) {
+    expect(actual, isA<num>(), reason: reason);
+    expect(
+      (actual as num).toDouble(),
+      closeTo(expected.toDouble(), 1e-6),
+      reason: reason,
+    );
+  } else {
+    expect(actual, expected, reason: reason);
+  }
+}
+
 /// 断言参数绑定控件操作后模型值确实发生变化。
 ///
-/// 录制 `control.hit` 的 `value` 是操作后的值，但回放环境的初始状态可能与
-/// 录制时不同（例如录制前用户已打开某开关，测试模型从默认值起步）。因此
-/// 断言「操作后 != 操作前」而不是「等于录制值」：点空/点错控件时模型值
-/// 不变，断言会失败；开关/滑块/选项只要命中就会改变。
+/// 用于没有录制值可比的步骤（例如滑块点击只录到命中值、没有可映射的终点，
+/// 或旧录制缺 valueFrom/lastValue）：点空/点错控件时模型值不变，断言会失败。
 void expectParamChanged(
   AppModel model,
   String paramId,
@@ -341,13 +364,14 @@ Future<void> tapControl(
 
 /// 把一次拖动回放成「按下 → 移动到终点 → 抬起」。
 ///
-/// [valueFrom] / [valueTo] 是录制时的起止值，用它们反推终点坐标：
-/// 连续型控件的值域映射到控件宽度，`valueTo` 落在哪个比例位置就是终点
-/// 在哪。这比"从锚点拖固定像素"更贴近录制——不同参数的值域不同（
-/// 阈值 -80..0 dB、频率 20..20000 Hz），固定像素会拖到完全不同的值。
+/// [valueFrom] / [valueTo] 是录制时的起止值，用它们反推起止坐标：
+/// 找到真实 `Slider` 的轨道矩形（与 `_RenderSlider._trackRect` 同口径），
+/// 再按 `ValueSlider.fractionForValue`（线性/对数）把值映射到轨道位置。
+/// 这比"从锚点拖固定像素"更贴近录制——不同参数的值域不同（阈值
+/// -80..0 dB、频率 20..20000 Hz），固定像素会拖到完全不同的值。
 ///
-/// 若只知道锚点不知道值域，退化为「从锚点拖到对侧」（cover 最常见的
-/// 单向调节意图），并在测试名里标注方向。
+/// 若控件不是 `Slider` 或值域未知，退化为「从锚点拖到对侧」（cover 最常见
+/// 的单向调节意图）。
 Future<void> dragControl(
   WidgetTester tester,
   Finder finder, {
@@ -357,26 +381,145 @@ Future<void> dragControl(
 }) async {
   expect(finder, findsOneWidget);
   final rect = tester.getRect(finder);
-  final start = Offset(
-    rect.left + anchor.dx * rect.width,
-    rect.top + anchor.dy * rect.height,
+  final sliderFinder = find.descendant(
+    of: finder,
+    matching: find.byType(Slider),
+    matchRoot: true,
   );
+  Offset start;
+  Offset end;
+  double? targetFraction;
+  double Function()? currentFraction;
+  double Function()? currentTrackWidth;
+  double Function()? currentTrackLeft;
+  double Function()? currentTrackRight;
+  if (sliderFinder.evaluate().isNotEmpty) {
+    final slider = tester.widget<Slider>(sliderFinder.first);
+    final box = tester.renderObject<RenderBox>(sliderFinder.first);
+    final context = tester.element(sliderFinder.first);
+    final theme = SliderTheme.of(context);
+    final trackShape = theme.trackShape ?? const RoundedRectSliderTrackShape();
+    Rect trackRectNow() {
+      final b = tester.renderObject<RenderBox>(sliderFinder.first);
+      return trackShape.getPreferredRect(
+        parentBox: b,
+        sliderTheme: theme,
+        isEnabled: false,
+        isDiscrete: false,
+      );
+    }
 
-  // 终点：优先按值域比例反推；值域未知时用起点对侧。
-  var endDx = anchor.dx < 0.5 ? 1.0 : 0.0;
-  if (valueFrom != null && valueTo != null && valueFrom != valueTo) {
-    // 录制只给了值，没给值域；用「起止值在当前控件上的相对变化方向」
-    // 决定拖向哪一侧，比例取 0.9 / 0.1 避免拖到边界后又被夹住。
-    endDx = valueTo > valueFrom ? 0.9 : 0.1;
+    final trackRect = trackRectNow();
+    final trackOrigin = box.localToGlobal(trackRect.topLeft);
+    final trackCenterY = box.localToGlobal(trackRect.center).dy;
+    final vsFinder = find.ancestor(
+      of: sliderFinder,
+      matching: find.byType(ValueSlider),
+    );
+    final valueSlider = vsFinder.evaluate().isEmpty
+        ? null
+        : tester.widget<ValueSlider>(vsFinder.first);
+    double? fractionOf(num v) {
+      if (valueSlider != null) {
+        return valueSlider.fractionForValue(v.toDouble());
+      }
+      if (slider.max > slider.min) {
+        return ((v.toDouble() - slider.min) / (slider.max - slider.min))
+            .clamp(0.0, 1.0);
+      }
+      return null;
+    }
+
+    Offset pointAt(double f) => Offset(
+      trackOrigin.dx + f * trackRect.width,
+      trackCenterY,
+    );
+
+    final startFraction = valueFrom == null ? null : fractionOf(valueFrom);
+    final endFraction = valueTo == null ? null : fractionOf(valueTo);
+    start = startFraction != null
+        ? pointAt(startFraction)
+        : Offset(
+            rect.left + anchor.dx * rect.width,
+            rect.top + anchor.dy * rect.height,
+          );
+    if (endFraction != null) {
+      end = pointAt(endFraction);
+      targetFraction = endFraction;
+      currentFraction = () {
+        final s = tester.widget<Slider>(sliderFinder.first);
+        if (s.max > s.min) {
+          return ((s.value - s.min) / (s.max - s.min)).clamp(0.0, 1.0);
+        }
+        return 0.0;
+      };
+      currentTrackWidth = () => trackRectNow().width;
+      currentTrackLeft = () {
+        final b = tester.renderObject<RenderBox>(sliderFinder.first);
+        return b.localToGlobal(trackRectNow().topLeft).dx;
+      };
+      currentTrackRight = () {
+        final b = tester.renderObject<RenderBox>(sliderFinder.first);
+        return b.localToGlobal(trackRectNow().topRight).dx;
+      };
+    } else {
+      var endDx = anchor.dx < 0.5 ? 1.0 : 0.0;
+      if (valueFrom != null && valueTo != null && valueFrom != valueTo) {
+        endDx = valueTo > valueFrom ? 0.9 : 0.1;
+      }
+      end = Offset(rect.left + endDx * rect.width, start.dy);
+    }
+  } else {
+    start = Offset(
+      rect.left + anchor.dx * rect.width,
+      rect.top + anchor.dy * rect.height,
+    );
+    var endDx = anchor.dx < 0.5 ? 1.0 : 0.0;
+    if (valueFrom != null && valueTo != null && valueFrom != valueTo) {
+      endDx = valueTo > valueFrom ? 0.9 : 0.1;
+    }
+    end = Offset(rect.left + endDx * rect.width, start.dy);
   }
-  final end = Offset(rect.left + endDx * rect.width, start.dy);
 
   final gesture = await tester.startGesture(start);
-  // 分步移动：单步瞬移会被部分控件的拖动逻辑当成噪声丢掉。
-  const steps = 6;
-  for (var i = 1; i <= steps; i++) {
-    await gesture.moveTo(Offset.lerp(start, end, i / steps)!);
-    await tester.pump(const Duration(milliseconds: 16));
+  if (targetFraction != null &&
+      currentFraction != null &&
+      currentTrackWidth != null &&
+      currentTrackLeft != null &&
+      currentTrackRight != null) {
+    // 目标值已知：按当前轨道宽度闭环修正。滑块读数宽度可能随数值变化
+    // （如 "80 Hz" → "100 Hz"），轨道宽度在拖动中途会变，固定终点会偏。
+    var pointer = start;
+    final width0 = currentTrackWidth();
+    final delta0 = (targetFraction - currentFraction()) * width0;
+    if (delta0.abs() < 20.0) {
+      final dir = targetFraction >= currentFraction() ? 1.0 : -1.0;
+      final nextX = (pointer.dx + dir * 20.0)
+          .clamp(currentTrackLeft(), currentTrackRight());
+      if ((nextX - pointer.dx).abs() > 0.01) {
+        pointer = Offset(nextX, pointer.dy);
+        await gesture.moveTo(pointer);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+    for (var i = 0; i < 4; i++) {
+      final width = currentTrackWidth();
+      final remaining = targetFraction - currentFraction();
+      if (remaining.abs() * width < 0.25) break;
+      final nextX = (pointer.dx + remaining * width)
+          .clamp(currentTrackLeft(), currentTrackRight());
+      if ((nextX - pointer.dx).abs() < 0.01) break;
+      pointer = Offset(nextX, pointer.dy);
+      await gesture.moveTo(pointer);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+  } else {
+    // 分步移动：单步瞬移会被部分控件的拖动逻辑当成噪声丢掉。
+    const steps = 6;
+    for (var i = 1; i <= steps; i++) {
+      await gesture.moveTo(Offset.lerp(start, end, i / steps)!);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
   }
   await gesture.up();
   await tester.pumpAndSettle();

@@ -765,7 +765,7 @@ if (Get-Command python -ErrorAction SilentlyContinue) {
     Write-Host "  补齐 dist 目录驱动资产 (pack.py --mode staging)..."
     # --no-progress-ui：本脚本是非交互全自动流水线，进度小窗会等待交互而
     # 永久阻塞（2026-12-12 实测：--build-staging 卡在此步 2 分钟无输出）。
-    python $PackPy --mode staging --staging $DistPortable --no-progress-ui
+    python $PackPy --mode staging --staging $DistPortable --config $BuildType --no-progress-ui
     if ($LASTEXITCODE -ne 0) {
         Write-Host "  -> 警告: driver 资产补齐未完成，dist 目录可能缺 driver/（详见上方 pack 输出）" -ForegroundColor DarkYellow
     }

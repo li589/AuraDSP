@@ -428,18 +428,14 @@ check("[P1] 离散粘滞·中置重新出现：瞬态各块中置 ≤ 门限",
 
 
 # ===========================================================================
-# [8] RV22 A-07 补遗（2026-12-24）：部分掩码与前瞻平滑下的中置保护
+# [8] RV22 A-07 / RV27 B-03：部分掩码与前瞻平滑下的中置保护
 #
-# 原残余：
-#   · 单侧掩码时未选侧按 g=1 计入上界，独立模式只压已选侧，未选侧单独
-#     超限时中置仍可越过门限；
-#   · 前瞻模式增益平滑滞后于目标，L/R 各自硬钳到门限后中置仍可到
-#     1.414×门限。
-# 修复：中置补偿增益对两路前置同时生效（含未选侧）；第二遍后对
-# 0.7071*(L+R) 做联合硬钳（两路同乘缩放，保持声像）。未选侧的单声道
-# 门限硬钳仍按 R-02 跳过（mask 外声道真直通）。
+# RV27-B-03 owner 裁定（2026-12-27）：中置补偿与联合硬钳只压已选侧
+# （mask 内），未选侧按 R-02 保持真直通、绝不缩放。因此单侧掩码且未选侧
+# 单独超限时，中置仍可能越限——这是 R-02 真直通的已知边界，不再用缩放
+# 未选侧来掩盖。前瞻平滑滞后时，已选侧仍由联合硬钳兜住。
 # ===========================================================================
-print("\n=== [8] RV22 A-07：部分掩码与前瞻平滑下的中置保护 ===")
+print("\n=== [8] RV22 A-07 / RV27 B-03：部分掩码与前瞻平滑下的中置保护 ===")
 
 for lookahead in (0, 1):
     for link in (1, 0):
@@ -448,12 +444,20 @@ for lookahead in (0, 1):
                 mask, LINK_NAME[link], "前瞻" if lookahead else "零延迟")
             mx = run_limited([CENTER_OFF] * SETTLE, 6, link=link, fill=1,
                              mask=mask, lookahead=lookahead)[-1]
-            center_bounded("[A-07] 部分掩码·%s" % tag, mx)
+            sel = CH_FL if mask == 1 else CH_FR
+            unsel = CH_FR if mask == 1 else CH_FL
+            check("[B-03] 部分掩码·%s：已选侧 ≤ 门限 (%.6f ≤ %.6f)" %
+                  (tag, mx[sel], CEILING),
+                  mx[sel] <= CEILING * 1.02,
+                  "sel=%.6f" % mx[sel])
+            check("[B-03/R-02] 部分掩码·%s：未选侧真直通 (> 门限×1.25)" % tag,
+                  mx[unsel] > CEILING * 1.25,
+                  "unsel=%.6f, ceiling=%.6f" % (mx[unsel], CEILING))
 
 # 前瞻阶跃瞬态：先低电平（仅 L/R 有源，保持矩阵路径不触发真多声道粘滞）
 # 让 post.gain 平滑器收敛，再突然大幅超载——限幅器入口是真阶跃，平滑
-# 起音滞后时联合硬钳必须兜住中置（无联合硬钳时 L/R 各自硬钳到门限，
-# 中置仍会到 1.414×门限）
+# 起音滞后时联合硬钳必须兜住已选侧（无联合硬钳时已选侧各自硬钳到门限，
+# 中置仍会到 1.414×门限；未选侧按 R-02 真直通，不参与中置保护）。
 STEP_AMP = 5.0
 STEP_SEQ = [[0.01, 0.01, 0.0, 0.0, 0.0, 0.0]] * 4 + \
            [[STEP_AMP, STEP_AMP, 0.0, 0.0, 0.0, 0.0]] * 4
@@ -466,12 +470,17 @@ for link in (1, 0):
           "peaks=%s" % ["%.4f" % p for p in peaks])
 
 for mask in (1, 2):
-    peaks = run_limited_center_peaks(STEP_SEQ, 6, link=0, fill=1,
-                                     mask=mask, lookahead=1)
-    check("[A-07] 前瞻阶跃瞬态·mask=%d：逐块中置峰值 ≤ 门限 (max=%.6f)" %
-          (mask, max(peaks)),
-          max(peaks) <= CEILING * 1.02,
-          "peaks=%s" % ["%.4f" % p for p in peaks])
+    seq = run_limited(STEP_SEQ, 6, link=0, fill=1, mask=mask, lookahead=1)
+    mx = seq[-1]
+    sel = CH_FL if mask == 1 else CH_FR
+    unsel = CH_FR if mask == 1 else CH_FL
+    check("[B-03] 前瞻阶跃瞬态·mask=%d：已选侧 ≤ 门限 (%.6f ≤ %.6f)" %
+          (mask, mx[sel], CEILING),
+          mx[sel] <= CEILING * 1.02,
+          "sel=%.6f" % mx[sel])
+    check("[B-03/R-02] 前瞻阶跃瞬态·mask=%d：未选侧真直通 (> 门限×1.25)" % mask,
+          mx[unsel] > CEILING * 1.25,
+          "unsel=%.6f, ceiling=%.6f" % (mx[unsel], CEILING))
 
 # R-02 回归：中置不回填时，mask 外声道仍真直通（不得被单声道门限硬钳）
 for lookahead in (0, 1):

@@ -42,6 +42,7 @@ class _AutoDiscoverArgs:
     apo_config = None
     apo_dll = None
     apo_engine = None
+    build_type = "Release"
 
 
 class WindowsPlan:

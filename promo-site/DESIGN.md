@@ -217,3 +217,9 @@ URL 使用 `#chapter-01` 至 `#chapter-10`。数字索引输入 clamp 到 `0..9`
 - 自研单元口径由 11 改为 12（前级 7 + 后级 5），经典算法链仍为 12 级、其中 11 级可重排、输出级固定收尾。
 - `index.html`、`assets/js/site.js` 与 `assets/js/docs-extra.js` 的三语计数、前级描述与桌面信号链顺序同步更新；`site.js` 中过时的 Android Root 研究版 / Rootless 开发中译名改为当前双形态全模式可用口径。
 - 测试断言同步为 24 条 `data-fx-unit`，并分别校验「噪声门」「齿音消除」译名；`node --test tests/*.test.mjs` 全绿。
+
+## 17. 第十一阶段：v0.1.0 发行状态改为「即将发布」（2026-12-27）
+
+- 官网对外口径由「Windows / Linux 正式发行」「已发布」改为「即将发布」：Hero 版本行、平台徽标、路线图标题与桌面卡、下载卡范围说明、meta 描述与 docs-extra.js 能力矩阵三语同步；桌面徽标/状态胶囊改用 is-dev 样式。
+- site.js 三语翻译与 docs-extra.js 口径说明同步：新增「即将发布 / Coming soon / 近日公開」，移除「已发布」定义；Android 仍按「可用 / 模块可用」能力口径展示。
+- 测试断言改为校验 status-pill is-dev 的「即将发布」，并禁止页面残留「正式发行」「已发布」；node --test 全绿。

@@ -275,9 +275,9 @@ class WasapiPumpStats {
     };
   }
 
-  /// 单行摘要（dbgLog 用）。
-  String summaryLine() {
-    final s = snapshot();
+  /// 单行摘要（dbgLog 用）；可传入已算好的 snapshot，避免重复排序。
+  String summaryLine([Map<String, Object?>? precomputed]) {
+    final s = precomputed ?? snapshot();
     final pump = s['pumpIntervalMs'] as Map<String, Object?>;
     final gap = s['writeGapMs'] as Map<String, Object?>;
     final lvl = s['bufferLevel'] as Map<String, Object?>;

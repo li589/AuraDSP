@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from ..common import die, log
+from ..common import die, log, normalize_config
 from ..paths import DRIVER_SRC_ROOT
 from .signing import run_ps_file
 
@@ -26,15 +26,18 @@ DRIVER_CER_NAME = "AuraDSP_TestSign.cer"
 DRIVER_PAYLOAD_SUFFIXES = (".sys", ".inf", ".cat", ".cer")
 
 
-def find_driver_dir(explicit: str | None) -> Path | None:
+def find_driver_dir(explicit: str | None,
+                    config: str = "Release") -> Path | None:
     """定位 VAIO 驱动构建产物目录（含 .sys/.inf/.cat 的目录）。
 
     多份候选时取「文件类型最全（sys+inf+cat 齐备）且最新」的那份——构建
     树里常同时存在裸输出目录与打包目录，只有后者才带 .cat。
+    RV27-C-01：Debug 配置只接受 Debug 目录（无则 None），不回落 Release。
     """
     if explicit:
         p = Path(explicit)
         return p if p.is_dir() else None
+    cfg = normalize_config(config)
     parents = {sysfile.parent for sysfile in DRIVER_SRC_ROOT.rglob("*.sys")
                if "legacy" not in sysfile.parts}  # legacy 驱动不进发行包
 
@@ -51,6 +54,9 @@ def find_driver_dir(explicit: str | None) -> Path | None:
             return False
 
     candidates = [d for d in parents if has_payload(d)]
+    if cfg == "Debug":
+        candidates = [d for d in candidates
+                      if "debug" in (part.lower() for part in d.parts)]
     if not candidates:
         return None
 
@@ -127,12 +133,13 @@ def build_driver(track: str = "modern", config: str = "Release") -> None:
     修退出码传播；这里再加一条与签名无关的硬断言：构建脚本跑完后 .sys
     必须被本次构建实际重写（mtime 不早于构建开始），否则中止。
     """
-    ddir = find_driver_dir(None)
+    cfg = normalize_config(config)
+    ddir = find_driver_dir(None, cfg)
     sys_path = (ddir / DRIVER_SYS_NAME) if ddir else None
     build_started = time.time()
 
     for script, argv in (
-        ("build_drivers.ps1", ["-Track", track, "-Config", config]),
+        ("build_drivers.ps1", ["-Track", track, "-Config", cfg]),
         ("sign_drivers.ps1", []),
     ):
         p = DRIVER_SRC_ROOT / script
@@ -152,7 +159,7 @@ def build_driver(track: str = "modern", config: str = "Release") -> None:
             if sys_path is None:
                 # 处女树（构建前全树无 .sys）时 sys_path 捕获为 None；
                 # 构建已产出产物，重新定位一次再判（审查 F-10）。
-                ddir = find_driver_dir(None)
+                ddir = find_driver_dir(None, cfg)
                 sys_path = (ddir / DRIVER_SYS_NAME) if ddir else None
             if sys_path is None or not sys_path.is_file():
                 raise die("驱动构建后未找到 AuraVaioDriver.sys，中止打包")

@@ -411,6 +411,46 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // 引擎仍照常跑 fold 版供 viz/电平表，零额外开销）。设备声道不足时自动回落 fold。
   bool passthrough51 = false;
   bool running = true;
+  // RV27-C-07：WASAPI 泵诊断埋点仅在调试开关开启时采集；快照/日志/事件
+  // 由独立 Timer 在泵循环外产出，不进入 5ms 泵热路径。
+  var debugMode = cfg['debugMode'] == true;
+  final wasapiPerf = WasapiPumpStats();
+  final wasapiPerfClock = Stopwatch();
+  AudioOut? wasapiPerfOut;
+  Timer? wasapiPerfTimer;
+  bool wasapiPerfActive = false;
+
+  void emitWasapiPerf({bool finalSnapshot = false}) {
+    if (!debugMode || !wasapiPerfActive || wasapiPerf.writes <= 0) return;
+    final snap = wasapiPerf.snapshot();
+    final line = wasapiPerf.summaryLine(snap);
+    dbgLog(finalSnapshot ? 'wasapi-perf(final): $line' : 'wasapi-perf: $line');
+    send({'evt': 'wasapiPerf', 'stats': snap});
+  }
+
+  void stopWasapiPerf() {
+    wasapiPerfTimer?.cancel();
+    wasapiPerfTimer = null;
+    wasapiPerfActive = false;
+    wasapiPerfOut = null;
+    wasapiPerfClock
+      ..stop()
+      ..reset();
+    wasapiPerf.reset();
+  }
+
+  void startWasapiPerf() {
+    wasapiPerfTimer?.cancel();
+    wasapiPerf.reset();
+    wasapiPerfClock
+      ..reset()
+      ..start();
+    wasapiPerfActive = true;
+    wasapiPerfTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      emitWasapiPerf();
+    });
+  }
+
   bool vizSuspended = false;
   int? lastViz;
   var vizCount = 0;
@@ -5057,6 +5097,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         case 'setVizSuspended':
           vizSuspended = (m['value'] as bool?) ?? false;
           break;
+        case 'setDebugMode':
+          final on = (m['value'] as bool?) ?? false;
+          if (debugMode != on) {
+            debugMode = on;
+            if (!on) stopWasapiPerf();
+          }
+          break;
         case 'streamBoundary':
           // ENG-03 流边界（state 侧收口下发）：桥/APO 模式与设备
           // 变更等无 isolate 内嵌调用点的路径经此清本地 handle
@@ -5291,13 +5338,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   var outReinitNextAt = 0;
   var pumpRounds = 0;
   var procRounds = 0;
-  // 批 I（2026-12-24）：WASAPI 泵卡顿诊断埋点——只测量不修复。
-  // 每 10s 落一行 dbgLog（auradsp_debug_iso.log）并经 wasapiPerf 事件
-  // 送主 isolate → DebugTrace perf/wasapi.stats → ui_perf_report.py。
-  final wasapiPerf = WasapiPumpStats();
-  final wasapiPerfClock = Stopwatch()..start();
-  AudioOut? wasapiPerfOut;
-  int lastWasapiPerfLogUs = 0;
   // 桥 viz 断流守卫（三桥共用：同一时刻只有一个后端出声）：桥引擎停产（VB
   // 退出/暂停无声/组 idle）时 vizRead 持续 null，之前是什么都不发，UI 永冻在
   // 最后一帧。超 1.5s 无新帧：补一帧全零让频谱/电平回落（只补一次）。
@@ -5771,13 +5811,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
         }
-        final wasapiStatsOn =
+        final wasapiStatsOn = debugMode &&
             w.started && (w is WasapiOut || w is MirrorAudioOut);
-        if (!w.started) {
-          // 停播后重新开始视为新一段统计（避免把停播间隔算成饿死）。
-          wasapiPerfOut = null;
-        } else if (wasapiStatsOn && !identical(w, wasapiPerfOut)) {
+        if (!wasapiStatsOn) {
+          if (wasapiPerfActive) stopWasapiPerf();
+        } else if (!wasapiPerfActive) {
+          startWasapiPerf();
+          wasapiPerfOut = w;
+        } else if (!identical(w, wasapiPerfOut)) {
+          // 停播后重新开始/换输出视为新一段统计（避免把停播间隔算成饿死）。
           wasapiPerf.reset();
+          wasapiPerfClock
+            ..reset()
+            ..start();
           wasapiPerfOut = w;
         }
         final padding = w.currentPadding();
@@ -5979,18 +6025,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             w.write(bypass ? srcBuf : engOut, frames: frames);
           }
           if (wasapiStatsOn) {
-            final nowUs = wasapiPerfClock.elapsedMicroseconds;
             wasapiPerf.onWrite(
-              nowUs: nowUs,
+              nowUs: wasapiPerfClock.elapsedMicroseconds,
               frames: frames,
               bufferFrames: w.bufferFrames,
               sampleRate: w.sampleRate,
             );
-            if (nowUs - lastWasapiPerfLogUs >= 10000000) {
-              lastWasapiPerfLogUs = nowUs;
-              dbgLog('wasapi-perf: ${wasapiPerf.summaryLine()}');
-              send({'evt': 'wasapiPerf', 'stats': wasapiPerf.snapshot()});
-            }
           }
 
           // 可视化节流拉取：引擎 ~33ms 产一帧（30Hz，仍高于 UI 消费），
@@ -6139,10 +6179,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         }
       }
     }
-    // 批 I：收尾落一次最终诊断快照（只测量不修复）。
-    if (wasapiPerf.writes > 0) {
-      dbgLog('wasapi-perf(final): ${wasapiPerf.summaryLine()}');
-      send({'evt': 'wasapiPerf', 'stats': wasapiPerf.snapshot()});
+    // 批 I：收尾落一次最终诊断快照（只测量不修复；仅调试开启时）。
+    if (wasapiPerfActive) {
+      emitWasapiPerf(finalSnapshot: true);
+      stopWasapiPerf();
     }
     // 收尾：先关闭句柄生命周期门并排空在途任务，再停桥/关 worker/destroy。
     // 桥插件 worker 的原生 FFI 可能仍持桥引擎；若在途任务未排空就 b.stop()，

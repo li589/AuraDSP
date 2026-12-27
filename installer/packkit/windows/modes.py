@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 from ..archives import zip_dir
-from ..common import die, log
+from ..common import die, log, normalize_config
 from ..defaults import apply_defaults
 from ..manifest import refresh_dist_manifest
 from ..naming import ArtifactNames
@@ -26,10 +26,15 @@ from .signing import check_driver_payload_signed
 from .toolchain import find_asio_driver, resolve_apo_assets
 
 
+def _config(args) -> str:
+    return normalize_config(getattr(args, "build_type", "Release") or "Release")
+
+
 def mode_driver(args, ver: dict[str, str], out: Path) -> Path:
     names = ArtifactNames(ver["AURADSP_TAG"])
-    driver_dir = find_driver_dir(args.driver_dir)
-    asio = find_asio_driver(args.asio_driver)
+    cfg = _config(args)
+    driver_dir = find_driver_dir(args.driver_dir, cfg)
+    asio = find_asio_driver(args.asio_driver, cfg)
     if driver_dir is None:
         raise die("找不到 VAIO 驱动产物目录（含 .sys 的目录）；"
                   "先在 Windows 构建驱动，或用 --driver-dir 指定")
@@ -121,7 +126,7 @@ def mode_staging(args, ver: dict[str, str], out: Path) -> Path:
             f"（build_driver={bool(getattr(args, 'build_driver', False))}）")
         return args.staging
     if getattr(args, "build_driver", False):
-        build_driver()
+        build_driver(config=_config(args))
     complete_payload_tree(args.staging, args, sign_warn_only=True)
     apply_defaults(args.staging, args.what_if)
     refresh_dist_manifest(args.staging)
@@ -134,11 +139,12 @@ def mode_setup(args, ver: dict[str, str], out: Path) -> Path:
     names = ArtifactNames(ver["AURADSP_TAG"])
     dest = out / names.build("setup")
 
-    asio = find_asio_driver(args.asio_driver)
+    cfg = _config(args)
+    asio = find_asio_driver(args.asio_driver, cfg)
     if asio is None:
         raise die("setup 模式必须有 auraasio_driver.dll；先跑 build_windows.ps1 "
                   "全量构建（含 auraasio_driver 目标），或用 --asio-driver 指定")
-    driver_dir = find_driver_dir(args.driver_dir)
+    driver_dir = find_driver_dir(args.driver_dir, cfg)
     if driver_dir is None:
         raise die("setup 模式必须有 VAIO 驱动产物（payload 的 driver/ 子目录）；"
                   "用 --driver-dir 指定")
