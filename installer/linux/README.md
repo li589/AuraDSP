@@ -4,7 +4,7 @@
 
 **实现位置（2026-11-20 起）**：打包逻辑已收进
 [`../packkit/linux/`](../packkit/linux/)，与 Windows 侧共用同一个
-`packkit` 内核（版本、命名、哈希、资源档位、默认层、交付归集）。
+`packkit` 内核（版本、命名、哈希、资源档位、默认层、交付归集）。旧 `appimage/build_appimage.sh`、`deb/build_deb.sh`、`driver/build_driver_deb.sh`、`portable/build_portable.sh` 已于 2026-12-27 删除（INS-02），`packkit/linux/` 为唯一实现。
 
 | 文件 | 角色 |
 | :--- | :--- |

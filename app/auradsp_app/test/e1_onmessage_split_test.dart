@@ -156,7 +156,7 @@ void main() {
         }
         if (started && depth == 0) break;
       }
-      expect(cases.length, 58, reason: '分发器 case 数应为 58');
+      expect(cases.length, 59, reason: '分发器 case 数应为 59（RV27-A-03 新增 paramPartialFailure）');
       for (final entry in cases.entries) {
         final target = entry.value;
         final methodStart = src.indexOf('void $target(');
@@ -180,7 +180,7 @@ void main() {
       }
     });
 
-    test('分发器仍保留 58 个 case（case 数不变）', () {
+    test('分发器仍保留 59 个 case（RV27-A-03 新增 paramPartialFailure）', () {
       final lines = src.split('\n');
       // 从 _onMessage 起点到其结束行之间数 case
       var start = -1;
@@ -207,7 +207,7 @@ void main() {
         if (started && depth == 0) break;
       }
       // 注：事件族内层 switch 另有 case；本测试只看 _onMessage 分发器内部。
-      expect(cases, 58,
+      expect(cases, 59,
           reason: 'E1 拆分：分发器 case 数应与当前 _onMessage 一致');
     });
   });

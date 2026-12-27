@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..common import die
+from ..common import die, normalize_config
 from ..paths import INSTALL_DRIVER_PS1
 from .driver import find_driver_dir
 from .driver_payload import stage_driver_files
@@ -25,9 +25,10 @@ def complete_payload_tree(work: Path, args, *, sign_warn_only: bool = False) -> 
     if not INSTALL_DRIVER_PS1.is_file():
         raise die(f"缺 install_driver.ps1: {INSTALL_DRIVER_PS1}")
 
+    cfg = normalize_config(getattr(args, "build_type", "Release") or "Release")
     apo = resolve_apo_assets(args)
-    asio = find_asio_driver(args.asio_driver)
-    driver_dir = find_driver_dir(args.driver_dir)
+    asio = find_asio_driver(args.asio_driver, cfg)
+    driver_dir = find_driver_dir(args.driver_dir, cfg)
     if asio is None:
         raise die("找不到 auraasio_driver.dll；先跑 build_windows.ps1 全量构建"
                   "（含 auraasio_driver 目标），或用 --asio-driver 指定")

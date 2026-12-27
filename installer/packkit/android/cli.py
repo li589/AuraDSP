@@ -32,7 +32,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="先构建 Flutter APK/AAB、HAL 与 KSU 模块，再归集")
     ap.add_argument("--config", default="Release", type=argparse_config,
                     choices=("Release", "Debug"),
-                    help="构建配置（Release/Debug，默认 Release；仅 --build 生效）")
+                    help="构建配置（Release/Debug，默认 Release；--build 与产物源选择均按此配置）")
     ap.add_argument("--out", type=Path, default=paths.ANDROID_DIST_DIR,
                     help="产物输出目录（默认 dist/android）")
     ap.add_argument("--ksu", choices=("auto", "require", "skip"), default="auto",
@@ -111,7 +111,8 @@ def _preflight(args: argparse.Namespace, ver: dict[str, str],
                 gates.append(Gate("KSU 模块", "FAIL", detail))
             elif hal_exists:
                 gates.append(Gate("KSU 模块", "WARN",
-                                  detail + "（auto 将跳过 HAL 重建，沿用现有 .so）"))
+                                  detail + "（auto 将跳过 HAL 重建，沿用现有 .so；"
+                                  "KSU 打包仍做全输入新鲜度检查，陈旧即失败）"))
             else:
                 gates.append(Gate("KSU 模块", "WARN",
                                   detail + "（auto 将跳过 HAL/KSU）"))
@@ -186,6 +187,7 @@ def main(argv: list[str]) -> int:
         universal=not args.no_universal,
         aab=not args.no_aab,
         ksu=args.ksu,
+        config=args.config,
     )
 
     gates = _preflight(args, ver, prop, sources)
@@ -215,6 +217,7 @@ def main(argv: list[str]) -> int:
             universal=not args.no_universal,
             aab=not args.no_aab,
             ksu=args.ksu,
+            config=args.config,
         )
 
     missing = [f"{mode}: {src}" for mode, src in sources.items()

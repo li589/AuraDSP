@@ -389,7 +389,7 @@ try:
     # ---- 参数块（S4 生产控制面）：本冒烟扮演 App 写者 ----
     # 布局与 AsioDriverShared.h 的 AsioDriverParamsBlock 逐字对齐：
     # magic@0 version@4 seq@8 bypass@12 payloadBytes@16 mute@20，
-    # payload@64（NUL 结尾 UTF-8 参数串，cap 8127），v3 字符串槽从
+    # payload@64（NUL 结尾 UTF-8 参数串，cap 8127），v4 字符串槽从
     # 8192 起（6 槽，见 AsioDriverShared.h）。写序与 Dart 发布者一致：
     # v2 奇偶 seqlock：seq 奇数开窗 -> 写载荷/字节数/bypass/mute ->
     # seq 偶数发布（驱动以稳定偶数 seq 变化为应用触发）。驱动只
@@ -413,8 +413,8 @@ try:
     _PARAMS_MAGIC = 0x50444141  # 'AADP'
     _STR_SLOT_IDS = ['eq.curve', 'arbmag.string', 'liveprog.code',
                      'liveprogmc.code', 'convolver.ir.path', 'ddc.load']
-    _STR_SLOT_CAPS = [4096, 4096, 16384, 16384, 4096, 4096]
-    _STR_SLOT_OFFSETS = [8192, 12288, 16384, 32768, 49152, 53248]
+    _STR_SLOT_CAPS = [4096, 262144, 262144, 262144, 4096, 4096]
+    _STR_SLOT_OFFSETS = [8192, 12288, 274432, 536576, 798720, 802816]
     _params_buf = None
     _params_view = None
     _params_handle = None
@@ -426,31 +426,31 @@ try:
         global _params_buf, _params_view, _params_handle, _params_original
         if _params_buf is not None:
             return True
-        h = _kernel32.CreateFileMappingW(ctypes.c_void_p(-1), None, 0x04, 0, 65536,
+        h = _kernel32.CreateFileMappingW(ctypes.c_void_p(-1), None, 0x04, 0, 1048576,
                                          'Local\\AuraDSP_AsioDriverParams')
         if not h:
             _params_err[0] = ctypes.get_last_error()
             return False
         already = ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
         view = _kernel32.MapViewOfFile(ctypes.c_void_p(h), 0x000F001F,
-                                       0, 0, 65536)
+                                       0, 0, 1048576)
         if not view:
             _params_err[0] = ctypes.get_last_error()
             _kernel32.CloseHandle(ctypes.c_void_p(h))
             return False
         _params_handle = h
         _params_view = view
-        _params_buf = (ctypes.c_char * 65536).from_address(view)
+        _params_buf = (ctypes.c_char * 1048576).from_address(view)
         if not already:
-            ctypes.memset(view, 0, 65536)
-            struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 3)
+            ctypes.memset(view, 0, 1048576)
+            struct.pack_into('<II', _params_buf, 0, _PARAMS_MAGIC, 4)
             _params_original = None
             return True
         # 撞上既有块：先验块头再写。magic/version 不符说明不是
         # 本协议的块（或版本已演进），拒绝劫持写入、判 FAIL，
         # 不得按旧号继续发布（TST1-15/47 相邻硬化）。
         magic, version = struct.unpack_from('<II', _params_buf, 0)
-        if magic != _PARAMS_MAGIC or version != 3:
+        if magic != _PARAMS_MAGIC or version != 4:
             _params_err[0] = -1
             _restore_params_block()
             return False
@@ -813,7 +813,7 @@ try:
         params_publish('bass.enable=0;bass.gain=0.0;post.gain=0.0', 0)
         time.sleep(0.15)
 
-        # 测试 D3（ENG-14，2026-12-24）：v3 字符串槽端到端。liveprog.code
+        # 测试 D3（ENG-14，2026-12-24；RV27-B-05 扩到 v4）：v4 字符串槽端到端。liveprog.code
         # 含分号/换行，分隔载荷承载不了；写入块尾字符串槽后，DAW 进程内
         # 引擎应编译并执行脚本（增益 0.5），输出峰值相对 0dB 基线减半。
         LP_CODE = ('desc:asio_slot_gain\n'
@@ -828,7 +828,7 @@ try:
         copy_block(pAsio.value, blk, 'liveprog.code string slot')
         pk_lp = peak_of(out_l)
         ratio_lp = pk_lp / pk_0db if pk_0db != 0 else 0.0
-        check('v3 string slot liveprog.code reaches DAW-side engine (gain 0.5 -> ratio ~0.5 +-5%)',
+        check('v4 string slot liveprog.code reaches DAW-side engine (gain 0.5 -> ratio ~0.5 +-5%)',
               abs(ratio_lp - 0.5) < 0.05,
               f'peak={pk_lp:.4f}, ratio={ratio_lp:.4f}')
         params_publish('liveprog.enable=0;post.gain=0.0', 0,
@@ -933,7 +933,7 @@ try:
     # 与引擎无关）；peakOutCh[4] 须显著压过其余声道（折叠前逐声道）。
     tele_ver = telemetry_u32(4)
     if tele_ver is None and not _block_ok:
-        print('NOTE telemetry v3 per-channel check skipped: telemetry '
+        print('NOTE telemetry v4 per-channel check skipped: telemetry '
               'block unavailable in this environment')
     else:
         check('telemetry version == 4', tele_ver == 4, f'ver={tele_ver}')

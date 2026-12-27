@@ -53,6 +53,8 @@ void main() {
           20);
       expect(s.summaryLine(), contains('polls=20'));
       expect(s.summaryLine(), contains('underruns=0'));
+      expect(s.summaryLine(snap), s.summaryLine(),
+          reason: '预计算快照与内部 snapshot 摘要一致');
     });
 
     test('泵迟到：间隔超过阈值计 stalls，分布记录 max/p95', () {

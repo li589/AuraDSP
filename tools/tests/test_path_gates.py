@@ -158,6 +158,86 @@ class CheckDocLinks(unittest.TestCase):
         self.assertNotIn("missing.md", stripped)
         self.assertIn("[ok](docs/ok.md)", stripped)
 
+    def test_historical_doc_classification(self):
+        """RV27-F-02：dated/归档文档判历史，活文档不判。"""
+        for rel in (
+            "docs/30-审查/code_review_2026_12_05.md",
+            "docs/30-审查/引擎层全面审查与架构评估报告-2026-11-28.md",
+            "docs/30-审查/review-2026-12-27/C-tools-installer.md",
+            "docs/10-架构/Android开发路线方案-2026-12-02.md",
+            "docs/90-归档/00-总览/全平台发行业务的深度调研与方案设计.md",
+        ):
+            self.assertTrue(dl.is_historical_doc(rel), rel)
+        for rel in (
+            "docs/README.md",
+            "README.md",
+            "AGENT.md",
+            "docs/00-总览/项目架构与开发规范.md",
+            "docs/30-审查/无日期的审查记录.md",
+            "engine/AGENT.md",
+        ):
+            self.assertFalse(dl.is_historical_doc(rel), rel)
+
+    def _scan_tree(self, files):
+        """在临时仓里造 docs 树，跑 scan 并返回 (checked, live, hist)。"""
+        import os
+        import tempfile
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        root = pathlib.Path(td.name)
+        for rel, text in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        paths = [str(root / rel) for rel in files if rel.endswith(".md")]
+        return dl.scan_markdown(paths, str(root))
+
+    def test_live_missing_still_red_historical_classified(self):
+        """RV27-F-02：活文档 missing 判红类；dated 内 file:/// 与
+        未跟踪 source/ 链接单列历史类，不判红。"""
+        checked, live, hist = self._scan_tree({
+            "docs/README.md": "[ok](ok.md) [bad](gone.md) "
+                              "[abs](file:///d:/temp_desktop/x.md)\n",
+            "docs/ok.md": "ok\n",
+            "docs/30-审查/report-2026-12-05.md":
+                "[abs](file:///d:/temp_desktop/Proj/JamesDSP/a.md) "
+                "[src](../../source/RootlessJamesDSP/A.kt)\n",
+            "docs/90-归档/old.md": "[dist](../../../dist)\n",
+        })
+        self.assertEqual(checked, 6)
+        self.assertEqual({src for src, _raw, _dst in live},
+                         {"docs/README.md"})
+        self.assertEqual(len(live), 2)  # 相对断链 + 活文档 file:///
+        self.assertEqual(len(hist), 3)  # dated file:/// + source/ + 归档 dist
+        self.assertEqual({src for src, _raw, _dst in hist},
+                         {"docs/30-审查/report-2026-12-05.md",
+                          "docs/90-归档/old.md"})
+
+    def test_main_exit_codes_clean_clone_vs_strict(self):
+        """RV27-F-02：只有历史 missing 时干净克隆口径 rc=0；
+        --strict 时历史 missing 也判红；活文档 missing 恒判红。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "docs" / "30-审查").mkdir(parents=True)
+            (root / "docs" / "README.md").write_text(
+                "[ok](ok.md)\n", encoding="utf-8")
+            (root / "docs" / "ok.md").write_text("ok\n", encoding="utf-8")
+            (root / "docs" / "30-审查" / "report-2026-12-05.md").write_text(
+                "[abs](file:///d:/temp_desktop/a.md)\n", encoding="utf-8")
+            saved = (dl.ROOT, dl.DOCS, dl.EXTRA)
+            dl.ROOT = str(root)
+            dl.DOCS = str(root / "docs")
+            dl.EXTRA = []
+            try:
+                self.assertEqual(dl.main([]), 0)
+                self.assertEqual(dl.main(["--strict"]), 1)
+                (root / "docs" / "README.md").write_text(
+                    "[bad](gone.md)\n", encoding="utf-8")
+                self.assertEqual(dl.main([]), 1)
+            finally:
+                dl.ROOT, dl.DOCS, dl.EXTRA = saved
+
 
 class HardcodedPathScan(unittest.TestCase):
     def setUp(self):

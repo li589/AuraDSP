@@ -38,10 +38,15 @@ test('states platform and product capability facts', () => {
   assert.match(html, /MilkDrop 实时可视化/);
 });
 
-test('separates released and in-development status on the roadmap', () => {
+test('separates coming-soon and in-development status on the roadmap', () => {
   assert.match(html, /id="roadmap"/);
-  assert.match(html, /class="status-pill is-released">已发布/);
+  assert.match(html, /class="status-pill is-dev">即将发布/);
   assert.match(html, /class="status-pill is-released">已可用/);
+  assert.match(html, /即将发布/);
+  assert.doesNotMatch(html, /正式发行/);
+  assert.doesNotMatch(html, /已发布/);
+  assert.match(docsExtra, /即将发布/);
+  assert.doesNotMatch(docsExtra, /已发布/);
   assert.match(html, /class="status-pill is-research">模块可用/);
   assert.match(html, /M-A3/);
   assert.match(html, /M-A1<\/span>[\s\S]{0,200}?已完成<\/span>/);

@@ -3,6 +3,12 @@
 // 音频 isolate 只负责入队/回执转发；worker isolate 内加载引擎库与当前桥 DLL，
 // 按顺序执行本地 setString + 桥 setParamStr。worker 串行处理请求，首次编译时
 // 懒启动；关闭由音频 isolate 在 handleLifetime 排空后 kill。
+//
+// RV27-A-01：请求带超时（沿用 WASAPI COM worker 口径）。EEL 编译或桥
+// setParamStr native 挂死超时后放弃当前 isolate：在途请求以错误完成、
+// 本请求回结构化超时回执，下一次请求重启 worker。kill 不能中断正在
+// 执行的 native 调用，旧线程可能晚到应用旧脚本——既定取舍；代际守卫
+// 保证旧 worker 迟到回执不串入新 worker。
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
@@ -21,6 +27,7 @@ class LiveprogCompileWorker {
     required this.enginePath,
     required this.handleAddress,
     this.bridgePaths = const {},
+    this.requestTimeout = const Duration(seconds: 10),
   });
 
   final String enginePath;
@@ -29,8 +36,19 @@ class LiveprogCompileWorker {
   /// 可选：按桥 id 指定 DLL 路径（测试/诊断用；生产留空走 BridgeManager 默认候选）。
   final Map<String, String> bridgePaths;
 
+  /// RV27-A-01：单请求超时。超时即放弃 worker 并在下次请求重启，
+  /// 防编译/桥 native 挂死堵死串行编译队列。
+  final Duration requestTimeout;
+
   /// 测试 seam：为 true 时模拟发送失败，验证状态重置与下次重启。
   bool debugFailSendForTest = false;
+
+  /// 测试 seam：为 true 时不向 worker 发送请求，用于验证超时放弃/重启。
+  bool debugDropRequestsForTest = false;
+
+  /// 测试 seam：替代真实 isolate 启动；参数为父侧回执端口，返回
+  /// worker 侧接收端口（同 LinuxProbeWorker.debugStart 口径）。
+  Future<SendPort> Function(SendPort replyPort)? debugStart;
 
   Isolate? _isolate;
   SendPort? _toWorker;
@@ -41,6 +59,7 @@ class LiveprogCompileWorker {
   Future<void>? _starting;
   final Map<int, Completer<Map<String, dynamic>>> _pending = {};
   int _nextReqId = 1;
+  int _generation = 0;
   bool _ready = false;
   bool _closed = false;
 
@@ -83,6 +102,7 @@ class LiveprogCompileWorker {
     if (_closed) {
       return {'rc': Status.eState, 'msg': 'worker closed', 'tookMs': 0};
     }
+    final gen = _generation;
     final reqId = _nextReqId++;
     final completer = Completer<Map<String, dynamic>>();
     _pending[reqId] = completer;
@@ -90,17 +110,33 @@ class LiveprogCompileWorker {
       if (debugFailSendForTest) {
         throw StateError('debug send failure');
       }
+      if (!debugDropRequestsForTest) {
       _toWorker!.send({...payload, 'reqId': reqId});
+    }
     } catch (e) {
       _pending.remove(reqId);
-      _failAll(e);
+      _failAll(e, gen: gen);
       return {
         'rc': Status.eState,
         'msg': 'liveprog worker send failed: $e',
         'tookMs': 0,
       };
     }
-    return completer.future;
+    try {
+    return await completer.future.timeout(requestTimeout);
+    } on TimeoutException {
+      _pending.remove(reqId);
+      // RV27-A-01：放弃挂死的 worker（在途请求以错误完成），
+      // 下一次请求重启。
+      _failAll(StateError('liveprog worker abandoned after timeout'), gen: gen);
+      return {
+        'rc': Status.eState,
+        'msg':
+            'liveprog worker timeout after '
+            '${requestTimeout.inMilliseconds}ms (op=${payload['op']})',
+        'tookMs': 0,
+      };
+    }
   }
 
   Future<void> _ensureStarted() {
@@ -115,6 +151,7 @@ class LiveprogCompileWorker {
   }
 
   Future<void> _start() async {
+    final gen = ++_generation;
     final fromWorker = ReceivePort();
     final errorPort = ReceivePort();
     final exitPort = ReceivePort();
@@ -127,6 +164,8 @@ class LiveprogCompileWorker {
     readyFuture.ignore();
 
     fromWorker.listen((msg) {
+      // RV27-A-01 代际守卫：被放弃的旧 worker 迟到回执不得串入新 worker。
+      if (gen != _generation) return;
       if (msg is Map && msg['ready'] != null) {
         if (msg['ready'] == true) {
           _toWorker = msg['port'] as SendPort;
@@ -150,13 +189,28 @@ class LiveprogCompileWorker {
       }
     });
     errorPort.listen((msg) {
-      _failAll(StateError('liveprog worker error: $msg'));
+      if (gen == _generation) {
+      _failAll(StateError('liveprog worker error: $msg'), gen: gen);
+      }
     });
     exitPort.listen((_) {
-      if (!_closed) _failAll(StateError('liveprog worker exited'));
+      if (!_closed && gen == _generation) { _failAll(StateError('liveprog worker exited'), gen: gen);
+      }
     });
 
     try {
+      final debug = debugStart;
+      if (debug != null) {
+        final toWorker = await debug(fromWorker.sendPort);
+        if (_closed) {
+          throw StateError('liveprog worker closed during start');
+        }
+        _toWorker = toWorker;
+        _ready = true;
+        _readyCompleter = null;
+        if (!ready.isCompleted) ready.complete();
+        return;
+      }
       final isolate = await Isolate.spawn(
         _liveprogCompileWorkerMain,
         [fromWorker.sendPort, enginePath, handleAddress, bridgePaths],
@@ -171,12 +225,16 @@ class LiveprogCompileWorker {
       _isolate = isolate;
       await readyFuture;
     } catch (e) {
-      _failAll(e);
+      _failAll(e, gen: gen);
       rethrow;
     }
   }
 
-  void _failAll(Object error) {
+  /// 放弃/失败收尾。[gen] 非当前代际时忽略，防旧 worker 迟到
+  /// 失败误杀已重启的新 worker。
+
+  void _failAll(Object error, {int? gen}) {
+    if (gen != null && gen != _generation) return;
     final ready = _readyCompleter;
     _readyCompleter = null;
     if (ready != null && !ready.isCompleted) ready.completeError(error);
@@ -288,7 +346,7 @@ void _liveprogCompileWorkerMain(List<Object?> args) {
   final bridges = <String, AudioBridgeCommon>{};
   AudioBridgeCommon loadBridge(String id) => bridges.putIfAbsent(
         id,
-        () => bridgeManager.load<AudioBridgeCommon>(id),
+        () => bridgeManager.load<AudioBridgeCommon>(id)
       );
 
   reply.send({'ready': true, 'port': port.sendPort});
@@ -356,7 +414,7 @@ void _liveprogCompileWorkerMain(List<Object?> args) {
           reply.send({
             'reqId': reqId,
             'bridgeId': bridgeId,
-            'brc': brc,
+            'brc': brc
           });
         } catch (e) {
           reply.send({

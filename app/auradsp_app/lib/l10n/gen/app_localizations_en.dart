@@ -4983,6 +4983,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeParamBridgePartial(String id) {
+    return 'Parameter $id applied on the local engine, but the bridge engine rejected it; the bridge still uses the old value';
+  }
+
+  @override
+  String noticeParamLocalPartial(String id) {
+    return 'Parameter $id applied on the bridge engine, but the local engine rejected it; it will be retried when leaving bridge mode';
+  }
+
+  @override
   String get noticeCaptureInterrupted =>
       'Audio capture interrupted (device disconnected or busy) — capture chain stopped';
 

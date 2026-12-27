@@ -1963,6 +1963,8 @@
   "noticeAsioBridgeStartFailed": "ASIO bridge failed to start: {note}",
   "noticeVaioBridgeStopped": "VAIO bridge stopped: {note}",
   "noticeVaioBridgeStartFailed": "VAIO bridge failed to start: {note}",
+  "noticeParamBridgePartial": "Parameter {id} applied on the local engine, but the bridge engine rejected it; the bridge still uses the old value",
+  "noticeParamLocalPartial": "Parameter {id} applied on the bridge engine, but the local engine rejected it; it will be retried when leaving bridge mode",
   "noticeCaptureInterrupted": "Audio capture interrupted (device disconnected or busy) — capture chain stopped",
   "noticeCaptureRateMismatch": "The output device refuses the current engine sample rate — capture chain not started",
   "noticeOutputOpenFailed": "Couldn't open the output device — capture chain not started",

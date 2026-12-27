@@ -106,6 +106,7 @@ extension StateEvents on AppModel {
       case 'sourceStartFailed': _onIsoLifecycle(raw); break;
       case 'sourcepos': _onIsoLifecycle(raw); break;
       case 'paramResult': _onParamResult(raw); break;
+      case 'paramPartialFailure': _onParamResult(raw); break;
       case 'apotelemetry': _onTelemetry(raw); break;
       case 'enginevalues': _onTelemetry(raw); break;
       case 'viz': _onViz(raw); break;
@@ -194,6 +195,16 @@ extension StateEvents on AppModel {
   /// E1（2026-12-16）拆分：原 `_onMessage` 里的事件族分支，逐字搬运（按 evt 内层分发）。
   void _onParamResult(Map raw) {
     switch (raw['evt'] as String) {
+      case 'paramPartialFailure':
+        // RV27-A-03：桥补发最终失败的分侧提示（与 paramResult 的
+        // bridgeFailed 共用同因抑制键，不重复刷屏）。
+        final id = raw['id'] as String;
+        if (!_admitEngineEvent('partial|$id|bridge')) return;
+        postNotice(
+          l10n.noticeParamBridgePartial(id),
+          level: NoticeLevel.warning,
+        );
+        _notifyUi();
       case 'paramResult':
         final rc = raw['rc'] as int;
         final id = raw['id'] as String;
@@ -263,6 +274,26 @@ extension StateEvents on AppModel {
           // IR 加载成功 → 回读 meta（frames/channels/srcRate/peak）
           _toIso?.send({'cmd': 'getParams'});
         }
+        // RV27-A-03：分侧呈现。rc=ok 只代表任一侧生效（M8 独立
+        // 应用）；单侧失败必须提示，不得显示为完全生效。桥侧失败
+        // 已有补发在途、本地侧失败退桥时重放，提示说明当前真相。
+        if (rc == 0 && raw['bridgeFailed'] == true) {
+          if (_admitEngineEvent('partial|$id|bridge')) {
+            postNotice(
+              l10n.noticeParamBridgePartial(id),
+              level: NoticeLevel.warning,
+            );
+            _notifyUi();
+          }
+        } else if (rc == 0 && raw['localOk'] == false) {
+          if (_admitEngineEvent('partial|$id|local')) {
+            postNotice(
+              l10n.noticeParamLocalPartial(id),
+              level: NoticeLevel.warning,
+            );
+            _notifyUi();
+          }
+        }
       default:
         break;
     }
@@ -295,7 +326,7 @@ extension StateEvents on AppModel {
           final error = raw['lastFileError']?.toString() ?? '';
           var changed = false;
           if (error.isNotEmpty && error != apoLastFileError) {
-            postNotice(l10n.noticeApoFileTransitFailed(error), level: NoticeLevel.error);
+            postNotice(l10n.noticeApoFileTransitFailed(error), level: NoticeLevel.error,);
             apoLastFileError = error;
             lastApoError = error;
             changed = true;
@@ -412,7 +443,7 @@ extension StateEvents on AppModel {
           if (fileStatusValidN && stopStatusN != 0 && apoStopStatus == 0) {
             postNotice(
               l10n.noticeApoWorkerStuck,
-              level: NoticeLevel.warning,
+              level: NoticeLevel.warning
             );
           }
           // The existing inline APO error row is shared with attach/detach
@@ -518,11 +549,11 @@ extension StateEvents on AppModel {
         }
         if (raw['sinkChannels'] is Map) {
           linuxSinkChannels = (raw['sinkChannels'] as Map).map(
-              (k, v) => MapEntry(k.toString(), (v as num).toInt()));
+              (k, v) => MapEntry(k.toString(), (v as num).toInt()),);
         }
         if (raw['sinkDescriptions'] is Map) {
           linuxSinkDescriptions = (raw['sinkDescriptions'] as Map).map(
-              (k, v) => MapEntry(k.toString(), v.toString()));
+              (k, v) => MapEntry(k.toString(), v.toString()),);
         }
         linuxVirtualSinkName =
             (raw['virtualSinkName'] as String?) ?? linuxVirtualSinkName;
@@ -558,7 +589,7 @@ extension StateEvents on AppModel {
               if (effCh > 0) 'sinkCh': effCh,
             });
             dbgLog('linux out reopen: $effSinkBefore -> '
-                '$linuxEffectiveOutputSink, ch $effChBefore -> $effCh');
+                '$linuxEffectiveOutputSink, ch $effChBefore -> $effCh',);
           }
         }
         // S5：新真值同步 Linux 监听基线（避免下一轮重复分类）。
@@ -588,7 +619,7 @@ extension StateEvents on AppModel {
         // 真实设备缓冲段（一个 endpoint buffer 的上界）；引擎值不再冒充路径。
         pathLatencyMs = deviceBufferLatencyMs;
         setConn(EngineConn.ready);
-        _resetConnectWatchdog();
+        _onConnectReady();
         // 第四十五轮 S2：新 isolate 的钳制器从缺省 8 起步——把
         // 当前分模式能力补发一遍（重启恢复口径，幂等）。
         _sendChCap();
@@ -818,7 +849,7 @@ extension StateEvents on AppModel {
       case 'hrtf_shape':
         final detail = raw['detail'];
         return l10n.spatialHrtfShapeError(
-            detail is String && detail.isNotEmpty ? detail : l10n.spatialHrtfError);
+            detail is String && detail.isNotEmpty ? detail : l10n.spatialHrtfError,);
       default:
         return error;
     }
@@ -996,13 +1027,13 @@ void _onBackendStatus(Map raw) {
         captureNote = (raw['note'] as String?) ?? '';
         if (!captureActive) {
           if (captureNote == 'capture-lost') {
-            postNotice(l10n.noticeCaptureInterrupted, level: NoticeLevel.warning);
+            postNotice(l10n.noticeCaptureInterrupted, level: NoticeLevel.warning,);
           } else if (captureNote == 'rate-mismatch') {
-            postNotice(l10n.noticeCaptureRateMismatch, level: NoticeLevel.warning);
+            postNotice(l10n.noticeCaptureRateMismatch, level: NoticeLevel.warning,);
           } else if (captureNote == 'output-init-failed') {
             postNotice(l10n.noticeOutputOpenFailed, level: NoticeLevel.error);
           } else if (captureNote == 'capture-init-failed') {
-            postNotice(l10n.noticeCaptureDeviceOpenFailed, level: NoticeLevel.error);
+            postNotice(l10n.noticeCaptureDeviceOpenFailed, level: NoticeLevel.error,);
           }
         }
         hbTick.value++;
@@ -1086,7 +1117,7 @@ void _onBackendStatus(Map raw) {
       case 'outRecovering':
         // 全面复审 S1（ENG-9）：WASAPI 失效进 30s 恢复窗此前全
         // 静默（界面仍显正常播放）——进窗通知一次。
-        postNotice(l10n.noticeOutputDeviceRecovering, level: NoticeLevel.warning);
+        postNotice(l10n.noticeOutputDeviceRecovering, level: NoticeLevel.warning,);
       case 'outRecovered':
         postNotice(l10n.noticeOutputDeviceRecovered, level: NoticeLevel.info);
       case 'asioPayloadTruncated':
@@ -1235,7 +1266,7 @@ void _onBackendStatus(Map raw) {
           for (final e in pluginManager.takeLocalFaultEdges()) {
             postNotice(
               l10n.noticePluginFaultBypassed(
-                  e.slot + 1, pluginFaultCategoryText(l10n, e.category)),
+                  e.slot + 1, pluginFaultCategoryText(l10n, e.category),),
               level: NoticeLevel.warning,
             );
           }
@@ -1269,7 +1300,7 @@ void _onBackendStatus(Map raw) {
           for (final e in edges) {
             postNotice(
               l10n.noticePluginFaultBypassed(
-                  e.slot + 1, pluginFaultCategoryText(l10n, e.category)),
+                  e.slot + 1, pluginFaultCategoryText(l10n, e.category),),
               level: NoticeLevel.warning,
             );
           }
@@ -1351,7 +1382,7 @@ void _onBackendStatus(Map raw) {
         if (((raw['rc'] as num?)?.toInt() ?? 0) != 1) {
           postNotice(
             l10n.noticePluginPresetSaveFailed(
-                  ((raw['slot'] as num?)?.toInt() ?? 0) + 1),
+                  ((raw['slot'] as num?)?.toInt() ?? 0) + 1,),
             level: NoticeLevel.error,
           );
         }
@@ -1359,7 +1390,7 @@ void _onBackendStatus(Map raw) {
         if (((raw['rc'] as num?)?.toInt() ?? 0) != 1) {
           postNotice(
             l10n.noticePluginPresetLoadFailed(
-                  ((raw['slot'] as num?)?.toInt() ?? 0) + 1),
+                  ((raw['slot'] as num?)?.toInt() ?? 0) + 1,),
             level: NoticeLevel.error,
           );
         }
@@ -1543,8 +1574,10 @@ void _onBackendStatus(Map raw) {
     if (raw['failed'] == true) {
       if (_readbackPending) {
         final rid = raw['rid'];
-        if (rid is num && rid.toInt() != _readbackRequestId) {
-          return; // 旧请求的失败回执：不得清掉当前回读租约
+        // RV27-A-04：无 rid 回包（仓内多处 getParams 不带 rid）同样
+        // 不得消费当前租约——只认 rid 恰为当前租约的回执。
+        if (rid is! num || rid.toInt() != _readbackRequestId) {
+          return; // 旧/无 rid 请求的失败回执：不得清掉当前回读租约
         }
         _readbackPending = false;
       }
@@ -1560,8 +1593,11 @@ void _onBackendStatus(Map raw) {
     // 连接期/重放期回读（_readbackPending=false）不设防，照常全量采用。
     if (_readbackPending) {
       final rid = raw['rid'];
-      if (rid is num && rid.toInt() != _readbackRequestId) {
-        return; // 旧请求的迟到回包：不得消费当前租约
+      // RV27-A-04：无 rid 回包不得消费租约、也不得绕过过期判定
+      // 全量采纳——否则无 rid 回包先清租约，真正的 rid 回包到达时
+      // pending 已为 false，过期快照按连接期口径回滚新编辑。
+      if (rid is! num || rid.toInt() != _readbackRequestId) {
+        return; // 旧/无 rid 请求的迟到回包：不得消费当前租约
       }
       _readbackPending = false;
       if (_lastEditAt > _readbackRequestedAt) return;
@@ -1602,7 +1638,7 @@ void _onBackendStatus(Map raw) {
     }
     if (stereoOn && raw['stereoMix'] != null) {
       stereoMix = ((raw['stereoMix'] as num).toDouble() / stereoWidenMax)
-          .clamp(0.0, 1.0);
+          .clamp(0.0, 1.0,);
     }
     eqOn = (raw['eqEnable'] as int) != 0;
     // [P-031] 声道模式回读此前无人消费：引擎已回读 channelsMode
@@ -2106,7 +2142,7 @@ void _onBackendStatus(Map raw) {
       compMultiband = (raw['compMultiband'] as int) != 0;
     }
     void readBandDoubles(Object? source, List<double> target, double min,
-        double max) {
+        double max,) {
       if (source is! List) return;
       for (var i = 0; i < source.length && i < target.length; i++) {
         final v = source[i];

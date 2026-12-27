@@ -26,4 +26,4 @@ Linux 无自研内核驱动；AuraDSP「驱动模式」依赖发行版自带的
   配置仍在下次开机生效）。
 - 与主包 `auradsp` 无硬依赖，可独立安装/卸载；主包将其列为
   Recommends。
-- 构建：`build_driver_deb.sh`（由 `../pack.sh` 调用）。
+- 构建：`installer/packkit/linux/driver_deb.py`（经 `pack.sh` → `pack.py` → `packkit.linux.cli` 调用；旧 `build_driver_deb.sh` 已于 2026-12-27 删除）。

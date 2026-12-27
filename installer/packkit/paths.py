@@ -55,6 +55,7 @@ VERSION_RESOLVER = INSTALLER_DIR / "shared" / "version_resolver.py"
 
 # ---- Linux 平台（packkit/linux 的输入） ----
 LINUX_BUNDLE = ROOT / "app" / "auradsp_app" / "build" / "linux" / "x64" / "release" / "bundle"
+LINUX_BUNDLE_DEBUG = ROOT / "app" / "auradsp_app" / "build" / "linux" / "x64" / "debug" / "bundle"
 LINUX_SHARED = LINUX_DIR / "shared"
 LINUX_APPRUN = LINUX_DIR / "appimage" / "AppRun"
 LINUX_TOOLS_PINS = LINUX_DIR / "appimage" / "tools.pins"
@@ -87,6 +88,7 @@ ANDROID_APP_DIR = APP_DIR
 ANDROID_DIST_DIR = DIST_DIR / "android"
 ANDROID_APK_DIR = APP_DIR / "build" / "app" / "outputs" / "flutter-apk"
 ANDROID_BUNDLE_DIR = APP_DIR / "build" / "app" / "outputs" / "bundle" / "release"
+ANDROID_BUNDLE_DIR_DEBUG = APP_DIR / "build" / "app" / "outputs" / "bundle" / "debug"
 ANDROID_LOCAL_PROPERTIES = APP_DIR / "android" / "local.properties"
 ANDROID_KSU_DIR = ROOT / "core" / "android" / "ksu_module"
 ANDROID_KSU_OUT = ANDROID_KSU_DIR / "out"

@@ -26,7 +26,9 @@
 // 真实也不确定；对话框尚未纳入（下一步）。这两点如实登记，不充数。
 //
 // 基线文件不在时整组显式 skip 并打印生成办法——不让门禁在基线缺位的
-// 机器上假红，也不让「没有基线」这件事悄无声息。
+// 机器上假红，也不让「没有基线」这件事悄无声息。windows/linux 两已
+// 维护平台的目录完整性由文末对应性用例钉死（整组缺失也判红，
+// RV27-D-04）；0 张只许尚无基线维护的 macos/other。
 //
 // 在哪台机器上算数：基线按平台分目录维护（windows/linux），以对应平台 +
 // Flutter 3.50.3 为准（A5 升级后；2026-12-17 按 8987dd44 之后的 UI 改动
@@ -241,16 +243,35 @@ void main() {
   test('基线文件与入镜页一一对应（不多不少）', () {
     // 有人加了页却忘了生成/删基线时，这条先红，免得 skip 长期挂着的
     // 那组被当成「已覆盖」。
-    final dir = Directory(packageRoot().path +
-        Platform.pathSeparator +
-        _fsDir.replaceAll('/', Platform.pathSeparator));
-    final present = <String>{
-      for (final p in _pages)
-        if (File(_goldenAbs(p)).existsSync()) p.name,
-    };
-    expect(present.length, anyOf(0, _pages.length),
-        reason: '基线只有一部分（$present）：$_howTo');
-    expect(dir.existsSync() ? dir.listSync().length : 0, present.length,
-        reason: '$_fsDir 下有不在入镜清单里的文件');
+    // 平台维度收紧（RV27-D-04）：windows/linux 是已维护基线的平台，
+    // 目录必须恰好 _pages.length 张——整组缺失（0 张）也判红，不再
+    // anyOf(0, len) 放行，否则「删基线 + 删 enforce」组合能无声停摆。
+    // 0 张只许 macos/other（尚无基线维护，明示），且一旦有基线就
+    // 必须齐全、不许只有一部分。
+    const maintained = ['windows', 'linux'];
+    const unmaintained = ['macos', 'other'];
+    for (final platform in [...maintained, ...unmaintained]) {
+      final fsDir = 'test/goldens/desktop_1200x900/$platform';
+      final dir = Directory(packageRoot().path +
+          Platform.pathSeparator +
+          fsDir.replaceAll('/', Platform.pathSeparator));
+      final present = <String>{
+        for (final p in _pages)
+          if (File('${dir.path}${Platform.pathSeparator}${p.name}.png')
+              .existsSync())
+            p.name,
+      };
+      if (maintained.contains(platform)) {
+        expect(present.length, _pages.length,
+            reason: '$platform 基线须恰好 ${_pages.length} 张'
+                '（现有 $present）：$_howTo');
+      } else {
+        expect(present.length, anyOf(0, _pages.length),
+            reason: '$platform 尚无基线维护，0 张可接受；'
+                '已有基线则须齐全（现有 $present）：$_howTo');
+      }
+      expect(dir.existsSync() ? dir.listSync().length : 0, present.length,
+          reason: '$fsDir 下有不在入镜清单里的文件');
+    }
   });
 }

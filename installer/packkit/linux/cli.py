@@ -24,6 +24,7 @@ from ..naming import LINUX_MODES, RESOURCE_TIERS
 from ..paths import (
     DIST_DIR,
     LINUX_BUNDLE,
+    LINUX_BUNDLE_DEBUG,
     LINUX_RESERVED_MANIFESTS,
     PACKS_DIR,
     ROOT,
@@ -42,9 +43,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="先一键构建（引擎 → Flutter bundle → sync）再打包")
     ap.add_argument("--config", default="Release", type=argparse_config,
                     choices=("Release", "Debug"),
-                    help="构建配置（Release/Debug，默认 Release；仅 --build 生效）")
-    ap.add_argument("--bundle", type=Path, default=LINUX_BUNDLE,
-                    help="Flutter Linux bundle 目录")
+                    help="构建配置（Release/Debug，默认 Release；--build 与默认 --bundle 均按此配置）")
+    ap.add_argument("--bundle", type=Path, default=None,
+                    help="Flutter Linux bundle 目录（默认按 --config 选 release/debug bundle）")
     ap.add_argument("--out", type=Path, default=DIST_DIR, help="产物输出目录")
     ap.add_argument("--only", default="",
                     help=f"只产指定模式，逗号分隔（可选 {','.join(LINUX_MODES)}）")
@@ -107,7 +108,11 @@ def _main_impl(argv: list[str]) -> int:
         raise die("用户从进度窗取消打包")
     ui_step("打包")
 
-    with bundle_mod.staged_bundle(args.bundle, args.out, args.resources,
+    bundle = args.bundle
+    if bundle is None:
+        bundle = (LINUX_BUNDLE_DEBUG if args.config == "Debug"
+                  else LINUX_BUNDLE)
+    with bundle_mod.staged_bundle(bundle, args.out, args.resources,
                                   args.packs_dir, args.what_if) as work:
         if args.what_if:
             log(f"what-if: 将产出 {', '.join(selected)}（档位 {args.resources}）")

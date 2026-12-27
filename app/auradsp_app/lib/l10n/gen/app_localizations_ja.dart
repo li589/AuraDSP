@@ -4790,6 +4790,16 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String noticeParamBridgePartial(String id) {
+    return 'パラメータ $id はローカルエンジンに適用されましたが、ブリッジエンジンに拒否され、ブリッジ側は旧値のままです';
+  }
+
+  @override
+  String noticeParamLocalPartial(String id) {
+    return 'パラメータ $id はブリッジエンジンに適用されましたが、ローカルエンジンに拒否されました。ブリッジモード終了時に再適用します';
+  }
+
+  @override
   String get noticeCaptureInterrupted =>
       '音声キャプチャが中断されました（デバイス切断または使用中）。キャプチャチェーンを停止しました';
 

@@ -338,14 +338,14 @@ def _build_projectm(*, root: Path | None = None,
                     external_sdk=None) -> None:
     """确保 libprojectM SDK 在位并构建 projectM 桥。
 
-    2026-12-24 补充计划（B2.2）：优先使用根 toolchain 登记的**有效**外部
-    projectM SDK（跳过本地印章校验与 vendor 重编）；无效或未登记时回退
-    本地 `build/projectm-sdk/linux-x64/install` 的印章校验 + vendor 重编。
+    RV27-C-04（owner 2026-12-27 裁定）：发行强制 vendor 同源。始终使用
+    本地 `build/projectm-sdk/linux-x64/install` 的印章校验 + vendor 重编，
+    不再采用 toolchain 登记的外部 projectM SDK；`external_sdk` 仅为旧调用
+    兼容保留并忽略。
 
     桥照 Windows 范式独立 configure——桥 CMake 只认 AURADSP_PROJECTM_ROOT
     下的 include/ 与 lib/。桥是发行必需件（bundle 门禁同口径），构建失败
     或产物缺失直接失败，不降级。
-    `external_sdk=False` 强制走本地路径（测试密封注入点）。
     """
     root_p = ROOT if root is None else Path(root)
     install = PM_SDK_INSTALL if pm_sdk_install is None else Path(pm_sdk_install)
@@ -362,29 +362,18 @@ def _build_projectm(*, root: Path | None = None,
     rebuild_reason_fn = sdk_rebuild_reason or _sdk_rebuild_reason
     cmake = _cmake_exe()
 
-    if external_sdk is None:
-        external: Path | None = _external_projectm_sdk()
-    elif external_sdk is False:
-        external = None
-    else:
-        external = _normalize_projectm_sdk_root(external_sdk)
-
-    if external is not None:
-        logger(f"使用外部 projectM SDK：{external}")
-        sdk_root = external
-    else:
-        # INS-10：现存 SDK 先验印章，不符即自 vendor 重编（cmake 增量，
-        # 便宜）；重编后仍不符说明构建产出异常，不带病编桥。
-        vendor_src = root_p / "vendor" / "libprojectm" / "source"
+    # INS-10：现存 SDK 先验印章，不符即自 vendor 重编（cmake 增量，
+    # 便宜）；重编后仍不符说明构建产出异常，不带病编桥。
+    vendor_src = root_p / "vendor" / "libprojectm" / "source"
+    reason = rebuild_reason_fn(install, vendor_src)
+    if reason is not None:
+        logger(f"libprojectM SDK 需重编：{reason}")
+        _call_fn(rebuild_sdk, env)
         reason = rebuild_reason_fn(install, vendor_src)
         if reason is not None:
-            logger(f"libprojectM SDK 需重编：{reason}")
-            _call_fn(rebuild_sdk, env)
-            reason = rebuild_reason_fn(install, vendor_src)
-            if reason is not None:
-                raise fail(f"libprojectM SDK 重编后仍不合格：{reason}"
-                           f"（{install}）")
-        sdk_root = install
+            raise fail(f"libprojectM SDK 重编后仍不合格：{reason}"
+                       f"（{install}）")
+    sdk_root = install
 
     # RUNPATH 必须钉 $ORIGIN：桥与 libprojectM 在 bundle lib/ 同目录
     # 并置，不钉时 CMake 会把 SDK 安装目录的绝对路径写进构建 rpath，
@@ -435,8 +424,8 @@ def build_linux(*, root: Path | None = None,
 
     env 非 None 时透传给 cmake / flutter / sync / projectM 各子进程（构建
     入口与 packkit 薄壳注入 `common.build_environment()`）；为 None 时保持
-    旧调用形态，兼容既有 3 参 run 替身契约。`external_sdk=False` 密封
-    外部 projectM SDK 解析（测试注入点）。
+    旧调用形态，兼容既有 3 参 run 替身契约。`external_sdk` 仅为旧调用兼容
+    保留并忽略：发行强制 vendor 同源（RV27-C-04）。
     """
     root_p = ROOT if root is None else Path(root)
     app_p = APP_DIR if app_dir is None else Path(app_dir)
@@ -459,24 +448,28 @@ def build_linux(*, root: Path | None = None,
 
     if "engine" in steps:
         cmake = resolve_tool("cmake") or "cmake"
+        # RV27-C-04：引擎 configure 不接 projectM 桥，且清掉外部 SDK 变量，
+        # 防止 toolchain/环境注入的外部 projectM 参与引擎构建。
+        engine_env = None
+        if env is not None:
+            engine_env = dict(env)
+            engine_env.pop("AURADSP_PROJECTM_ROOT", None)
+            engine_env["AURADSP_BUILD_PROJECTM_BRIDGE"] = "OFF"
         _call_run(run_fn, [cmake, "--preset", "linux-x64",
-                           "-DAURADSP_BUILD_HOST_X86=ON"],
-                  root_p, "configure", env)
+                           "-DAURADSP_BUILD_HOST_X86=ON",
+                           "-DAURADSP_BUILD_PROJECTM_BRIDGE=OFF",
+                           "-DAURADSP_PROJECTM_ROOT="],
+                  root_p, "configure", engine_env)
         _call_run(run_fn, [cmake, "--build", "--preset",
                            f"linux-x64-{cfg_suffix}"],
-                  root_p, "engine", env)
+                  root_p, "engine", engine_env)
 
     if "projectm" in steps:
         projectm_fn = build_projectm or _build_projectm
-        if external_sdk is None and env is None:
+        if env is None:
             projectm_fn()
         else:
-            kwargs = {}
-            if env is not None:
-                kwargs["env"] = env
-            if external_sdk is not None:
-                kwargs["external_sdk"] = external_sdk
-            projectm_fn(**kwargs)
+            projectm_fn(env=env)
 
     if "flutter" in steps:
         flutter = _require_tool(
@@ -492,8 +485,8 @@ def build_linux(*, root: Path | None = None,
         logger(f"sync: {sync_p}")
         sync_run = runner or subprocess.run
         sync_kwargs = {"env": env} if env is not None else {}
-        r = sync_run([sys.executable, str(sync_p)], cwd=str(root_p),
-                     **sync_kwargs)
+        r = sync_run([sys.executable, str(sync_p), "--config", cfg],
+                     cwd=str(root_p), **sync_kwargs)
         if r.returncode not in (0, 2):
             raise fail(f"sync_artifacts 失败（rc={r.returncode}）")
         if r.returncode == 2:
@@ -586,15 +579,13 @@ class LinuxBuilder:
             missing.append("app_dir")
 
         if "projectm" in targets:
-            external = _external_projectm_sdk()
-            if external is not None:
-                print(f"  通过 projectM SDK (外部): {external}")
+            raw = _registered_projectm_sdk_raw()
+            if raw:
+                print(f"  提示 projectM SDK: 发行强制 vendor 同源，忽略 toolchain "
+                      f"登记 {raw}；使用本地自编 {self.pm_sdk_install}")
             else:
-                raw = _registered_projectm_sdk_raw()
-                why = (f"登记路径无效: {raw}" if raw
-                       else "未登记 sdk.projectm_linux_x64")
-                print(f"  提示 projectM SDK: {why}；"
-                      f"回退本地自编 {self.pm_sdk_install}")
+                print(f"  提示 projectM SDK: 发行强制 vendor 同源；"
+                      f"使用本地自编 {self.pm_sdk_install}")
 
         if missing:
             print(f"[build] 缺失: {', '.join(missing)}")
@@ -616,17 +607,9 @@ class LinuxBuilder:
             self.pm_bridge_build,
             self.app_dir / "build" / "linux",
         ]
-        external = _external_projectm_sdk()
         for dir_path in dirs:
             if not dir_path.exists():
                 continue
-            # 外部 projectM SDK 由用户自己管理，clean 绝不删除其路径。
-            if external is not None:
-                ext = external.resolve()
-                target = dir_path.resolve()
-                if ext == target or target in ext.parents:
-                    print(f"  跳过外部 projectM SDK: {ext}")
-                    continue
             try:
                 shutil.rmtree(dir_path)
                 try:

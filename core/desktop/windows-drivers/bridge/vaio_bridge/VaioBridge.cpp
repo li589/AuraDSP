@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -185,18 +186,18 @@ struct VaioBridgeCtl {
     /* [五域 T16] 环宽在泵线程写、控制面/状态读：改原子消除跨线程非原子读
        （x86 上不会撕裂，属形式修正；与 chanMode 同批）。 */
     std::atomic<ULONG> ringChannels{2};
-    ULONG ringSampleRate = 48000;
+    std::atomic<ULONG> ringSampleRate{48000};  // RV27-B-08 泵写/status 读
     ULONG ringBlockAlign = 8;
-    ULONG ringBits = 32;
+    std::atomic<ULONG> ringBits{32};  // RV27-B-08
     // 格式升级一期：格式类别与有效位深（0 = 旧驱动未给，转换层推断）。
     ULONG ringFmtKind = 0;
     ULONG ringValidBits = 0;
     // 共享头几何旁观值（第四轮项 3 取证）：工作几何改以 MAP 应答
     // 的内核真值为准（DRV-03 口径），头字段仅留档对照——status
     // 同时输出两份，噪声复现时一招分辨几何来源分歧。
-    ULONG hdrChannels = 0;
-    ULONG hdrSampleRate = 0;
-    ULONG hdrBits = 0;
+    std::atomic<ULONG> hdrChannels{0};  // RV27-B-08
+    std::atomic<ULONG> hdrSampleRate{0};  // RV27-B-08
+    std::atomic<ULONG> hdrBits{0};  // RV27-B-08
     ULONG hdrFmtKind = 0;
     ULONG hdrValidBits = 0;
 
@@ -205,22 +206,28 @@ struct VaioBridgeCtl {
     // 转换 vs 错位一字节重释）。status 以 forensics 对象输出，
     // isolate 首见即落日志：正位统计干净而错位统计呈音乐形态 =
     // 读游标错位定罪；两口径皆噪 = 环内容本身已噪（源侧）。
-    ULONGLONG fxTw0 = 0;       // start 时 TotalBytesWritten
-    ULONGLONG fxCur0 = 0;      // 泵初始消费指针
-    ULONG fxDataSize = 0;
-    ULONG fxBlockAlign = 0;
-    ULONG fxBits = 0, fxRate = 0, fxCh = 0;  // 首块采样到的几何
-    char fxRawHex[33] = {0};   // 首块前 16 原始字节（hex）
-    double fxPeak = 0, fxMeanAbs = 0;             // 正位转换统计
-    double fxPeakShift = -1, fxMeanAbsShift = -1; // 错位统计（仅 PCM16）
-    volatile LONG fxDone = 0;  // 0 未采集 1 已采集（泵写、status 读）
+    // RV27-B-08 残余：泵写/status 读的 forensics 字段全部原子化；
+    // fxDone 用 release/acquire 发布首块快照，status 只读原子快照。
+    std::atomic<ULONGLONG> fxTw0{0};       // start 时 TotalBytesWritten
+    std::atomic<ULONGLONG> fxCur0{0};      // 泵初始消费指针
+    std::atomic<ULONG> fxDataSize{0};
+    std::atomic<ULONG> fxBlockAlign{0};
+    std::atomic<ULONG> fxBits{0};
+    std::atomic<ULONG> fxRate{0};
+    std::atomic<ULONG> fxCh{0};            // 首块采样到的几何
+    std::atomic<char> fxRawHex[33];        // 首块前 16 原始字节（hex）
+    std::atomic<double> fxPeak{0};
+    std::atomic<double> fxMeanAbs{0};      // 正位转换统计
+    std::atomic<double> fxPeakShift{-1};
+    std::atomic<double> fxMeanAbsShift{-1}; // 错位统计（仅 PCM16）
+    std::atomic<LONG> fxDone{0};           // 0 未采集 1 已采集（泵写、status 读）
 
     // 第三十九轮取证：引擎入/出逐声道峰值保持（start 清零，泵在
     // 引擎路径逐块累积，status 读）。与 status 侧 fnGetParam 回读
     // 的 engFill/engMode/engCount 同行输出，一次判清「喂给引擎的
     // 数据已填」与「引擎在填」——矩阵下混填充门控差异定位用。
-    double fxChInPk[8] = {};
-    double fxChOutPk[8] = {};
+    std::atomic<double> fxChInPk[8]{};
+    std::atomic<double> fxChOutPk[8]{};
 
     // 第七轮 S3：格式切换重同步计数（帧长相关几何变化时泵把消费
     // 游标重对齐到最新写入位置、弃旧格式尾巴；status 恒输出，
@@ -287,12 +294,12 @@ struct VaioBridgeCtl {
     WAVEFORMATEX* pMixFormat = nullptr;
     std::string outEndpointName;
     UINT32 wasapiBufferFrames = 0;
-    UINT32 wasapiChannels = 2;
+    std::atomic<UINT32> wasapiChannels{2};  // RV27-B-08
     // WIN-42：COM 初始化结果配平——DestroyWasapi 只在本次 start 的
     // CoInitializeEx 成功时 CoUninitialize，失败（RPC_E_CHANGED_MODE
     // 等）不得乱减宿主计数。E_FAIL = 本轮未初始化。
     HRESULT comInitHr = E_FAIL;
-    UINT32 wasapiSampleRate = 48000;
+    std::atomic<UINT32> wasapiSampleRate{48000};  // RV27-B-08
 
     // 预分配 RT 临时缓冲 (最大 4096 帧 * 8 声道 float32)
     static constexpr int kMaxFrames = 4096;
@@ -351,10 +358,10 @@ struct VaioBridgeCtl {
     // P3 静音门控（单组语义：整个环块一组）。start 时按物理输出采样率配置。
     aurabridge::SilenceGate gate;
 
-    uint64_t totalPumpedFrames = 0;
-    double peakIn = 0.0;
-    double peakOut = 0.0;
-    double maxPumpUs = 0.0;
+    std::atomic<uint64_t> totalPumpedFrames{0};  // RV27-B-08 泵累加/status 读
+    std::atomic<double> peakIn{0.0};  // RV27-B-08
+    std::atomic<double> peakOut{0.0};  // RV27-B-08
+    std::atomic<double> maxPumpUs{0.0};  // RV27-B-08
     int startRc = -99;
     char note[128] = {};
     int paramsApplied = 0;
@@ -372,6 +379,36 @@ static aurabridge::SilentVizEmitter g_silentViz;
 // 插件槽转发：单引擎（g_vaio.pEngine），Dart 在 start 成功后按会话镜像重放。
 auraplugin::Fns g_pluginFns;
 auraplugin::Mirror g_pluginMirror;
+
+// RV27-B-08：note 由 start/stop（生命周期锁）与泵线程（错误/重试
+// 路径，非逐块热路径）共同写、status 读。此前 status 裸读 char[]
+// 与 snprintf 写竞态。统一经 SetVaioNote 持专用 mutex 写，status
+// 在同一 mutex 下拷贝。
+std::mutex g_vaioNoteMutex;
+void SetVaioNote(const char* fmt, ...) {
+    std::lock_guard<std::mutex> lock(g_vaioNoteMutex);
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(g_vaio.note, sizeof(g_vaio.note), fmt, ap);
+    va_end(ap);
+}
+
+// RV27-B-08：L18 快照扩覆盖。生命周期字段（enginePath/
+// outEndpointName/startRc/params 计数/wasapiBits）只在 start/stop
+// 持 g_vaioLifecycleMutex 时写；status 此前锁外裸读（string 裸读
+// 为 UB 级竞态）。现 status try_lock 成功时锁内整表读入并更新
+// 缓存，拿不到锁复制缓存，JSON 只读本地快照。泵写字段另行
+// 原子化（totalPumpedFrames/peak*/maxPumpUs/ring*/hdr*/wasapi*）。
+struct VaioStatusSnap {
+    std::wstring enginePath;
+    std::string outEndpointName;
+    int startRc = -99;
+    int paramsApplied = 0;
+    int paramsFailed = 0;
+    ULONG wasapiBits = 32;
+};
+std::mutex g_vaioStatusSnapMutex;
+VaioStatusSnap g_vaioStatusSnap;
 
 void FreeTestFile() {
     // D2：清 kind 后**确定性**等在途块退出，替代原来的 Sleep(50) 猜测。
@@ -422,14 +459,14 @@ DWORD WINAPI VaioGeometryWorkerThreadProc(LPVOID);
 bool StartGeometryWorker() {
     g_vaio.hGeometryStop = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (!g_vaio.hGeometryStop) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note),
+        SetVaioNote(
                  "create-geometry-stop-failed: %lu", GetLastError());
         return false;
     }
     g_vaio.hGeometryThread = CreateThread(
         nullptr, 0, VaioGeometryWorkerThreadProc, nullptr, 0, nullptr);
     if (!g_vaio.hGeometryThread) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note),
+        SetVaioNote(
                  "create-geometry-worker-failed: %lu", GetLastError());
         CloseHandle(g_vaio.hGeometryStop);
         g_vaio.hGeometryStop = nullptr;
@@ -443,7 +480,7 @@ bool StopGeometryWorker() {
     if (g_vaio.hGeometryThread) {
         const DWORD waitRc = WaitForSingleObject(g_vaio.hGeometryThread, 2000);
         if (waitRc != WAIT_OBJECT_0) {
-            snprintf(g_vaio.note, sizeof(g_vaio.note),
+            SetVaioNote(
                      "geometry-worker-stop-timeout: teardown deferred");
             return false;
         }
@@ -979,17 +1016,17 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
     const ULONG dataSize = g_vaio.ringDataSize;
     ULONG blockAlign = g_vaio.ringBlockAlign > 0 ? g_vaio.ringBlockAlign : 8;
     ULONG ringChannels = g_vaio.ringChannels.load() > 0 ? g_vaio.ringChannels.load() : 2;
-    const ULONG wasapiChannels = g_vaio.wasapiChannels > 0 ? g_vaio.wasapiChannels : 2;
+    const ULONG wasapiChannels = g_vaio.wasapiChannels.load() > 0 ? g_vaio.wasapiChannels.load() : 2;
     BYTE* const pPayload = g_vaio.pRingPayload;
 
     // 格式归一状态（§1.2）：位深/环速率随共享头动态跟随，输出侧
     // 格式在 start 时已定稿。inRatio = 环率/输出率（每输出帧消耗
     // 的环帧数），fracPhase 为重采样的跨块分数相位。
-    ULONG ringBits = g_vaio.ringBits > 0 ? g_vaio.ringBits : 32;
+    ULONG ringBits = g_vaio.ringBits.load() > 0 ? g_vaio.ringBits.load() : 32;
     ULONG ringFmtKind = g_vaio.ringFmtKind;      // 0 = 旧驱动，转换层推断
     ULONG ringValidBits = g_vaio.ringValidBits;  // 0 = 与容器位深相同
-    ULONG ringRate = g_vaio.ringSampleRate > 0 ? g_vaio.ringSampleRate : 48000;
-    const ULONG outRate = g_vaio.wasapiSampleRate > 0 ? g_vaio.wasapiSampleRate : 48000;
+    ULONG ringRate = g_vaio.ringSampleRate.load() > 0 ? g_vaio.ringSampleRate.load() : 48000;
+    const ULONG outRate = g_vaio.wasapiSampleRate.load() > 0 ? g_vaio.wasapiSampleRate.load() : 48000;
     const bool outIsFloat = g_vaio.wasapiIsFloat;
     const ULONG outBits = g_vaio.wasapiBits;
     double inRatio = (double)ringRate / (double)outRate;
@@ -999,10 +1036,10 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
     ULONGLONG userBytesRead = pHeader ? pHeader->TotalBytesWritten : 0;
 
     // S4 取证锚点（首块统计在真实数据分支内补齐后置 fxDone）。
-    g_vaio.fxTw0 = userBytesRead;
-    g_vaio.fxCur0 = userBytesRead;
-    g_vaio.fxDataSize = dataSize;
-    g_vaio.fxBlockAlign = blockAlign;
+    g_vaio.fxTw0.store(userBytesRead, std::memory_order_relaxed);
+    g_vaio.fxCur0.store(userBytesRead, std::memory_order_relaxed);
+    g_vaio.fxDataSize.store(dataSize, std::memory_order_relaxed);
+    g_vaio.fxBlockAlign.store(blockAlign, std::memory_order_relaxed);
 
     // 相位锚（第八轮项 3 定罪）：逻辑字节 T 的物理环偏移不得再
     // 假设 WriteOffset ≡ TotalBytesWritten (mod dataSize)——
@@ -1062,7 +1099,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         const HRESULT hrStart = g_vaio.pAudioClient->Start();
         if (FAILED(hrStart)) {
             lastRenderHr = hrStart;
-            snprintf(g_vaio.note, sizeof(g_vaio.note),
+            SetVaioNote(
                      "wasapi-render-start-failed: 0x%08lX", hrStart);
         } else {
             renderStarted = true;
@@ -1078,7 +1115,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         if (!renderStarted) {
             renderFailRounds++;
             if (renderFailRounds >= 400) {
-                snprintf(g_vaio.note, sizeof(g_vaio.note),
+                SetVaioNote(
                          "wasapi-output-lost: 0x%08lX", lastRenderHr);
                 InterlockedExchange(&g_vaio.running, 0);
                 break;
@@ -1088,7 +1125,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 if (SUCCEEDED(hrRetry)) {
                     renderStarted = true;
                     renderFailRounds = 0;
-                    g_vaio.note[0] = '\0';
+                    SetVaioNote("");
                 } else {
                     lastRenderHr = hrRetry;
                 }
@@ -1202,7 +1239,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
             renderFailRounds++;
             lastRenderHr = hr;
             if (renderFailRounds >= 400) {
-                snprintf(g_vaio.note, sizeof(g_vaio.note),
+                SetVaioNote(
                          "wasapi-output-lost: 0x%08lX", lastRenderHr);
                 InterlockedExchange(&g_vaio.running, 0);
                 break;
@@ -1378,19 +1415,21 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 // 不在持续热路径上）。错位统计把同一批字节按 +1
                 // 字节重释为 int16——若错位口径反而呈低峰/结构化，
                 // 即读游标错位一字节的定罪证据。
-                if (InterlockedCompareExchange(&g_vaio.fxDone, 0, 0) == 0) {
+                if (g_vaio.fxDone.load(std::memory_order_acquire) == 0) {
                     static const char kHex[] = "0123456789abcdef";
-                    g_vaio.fxBits = ringBits;
-                    g_vaio.fxRate = ringRate;
-                    g_vaio.fxCh = ringChannels;
+                    g_vaio.fxBits.store(ringBits, std::memory_order_relaxed);
+                    g_vaio.fxRate.store(ringRate, std::memory_order_relaxed);
+                    g_vaio.fxCh.store(ringChannels, std::memory_order_relaxed);
                     const ULONG hn = rawBytes < 16 ? rawBytes : 16;
                     for (ULONG i = 0; i < hn; i++) {
-                        g_vaio.fxRawHex[i * 2] =
-                            kHex[(g_vaio.scratchRaw[i] >> 4) & 0xF];
-                        g_vaio.fxRawHex[i * 2 + 1] =
-                            kHex[g_vaio.scratchRaw[i] & 0xF];
+                        g_vaio.fxRawHex[i * 2].store(
+                            kHex[(g_vaio.scratchRaw[i] >> 4) & 0xF],
+                            std::memory_order_relaxed);
+                        g_vaio.fxRawHex[i * 2 + 1].store(
+                            kHex[g_vaio.scratchRaw[i] & 0xF],
+                            std::memory_order_relaxed);
                     }
-                    g_vaio.fxRawHex[hn * 2] = 0;
+                    g_vaio.fxRawHex[hn * 2].store(0, std::memory_order_relaxed);
                     const int sn = (int)readInFrames * (int)ringChannels;
                     double pk = 0, sum = 0;
                     for (int i = 0; i < sn; i++) {
@@ -1398,8 +1437,9 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                         if (a > pk) pk = a;
                         sum += a;
                     }
-                    g_vaio.fxPeak = pk;
-                    g_vaio.fxMeanAbs = sn > 0 ? sum / sn : 0;
+                    g_vaio.fxPeak.store(pk, std::memory_order_relaxed);
+                    g_vaio.fxMeanAbs.store(sn > 0 ? sum / sn : 0,
+                                           std::memory_order_relaxed);
                     if (ringBits == 16 && rawBytes >= 4) {
                         const ULONG cnt = (rawBytes - 1) / 2;
                         double pk2 = 0, sum2 = 0;
@@ -1411,10 +1451,12 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                             if (a > pk2) pk2 = a;
                             sum2 += a;
                         }
-                        g_vaio.fxPeakShift = pk2;
-                        g_vaio.fxMeanAbsShift = cnt > 0 ? sum2 / (double)cnt : 0;
+                        g_vaio.fxPeakShift.store(pk2, std::memory_order_relaxed);
+                        g_vaio.fxMeanAbsShift.store(
+                            cnt > 0 ? sum2 / (double)cnt : 0,
+                            std::memory_order_relaxed);
                     }
-                    InterlockedExchange(&g_vaio.fxDone, 1);
+                    g_vaio.fxDone.store(1, std::memory_order_release);
                 }
                 if (inRatio == 1.0) {
                     memcpy(g_vaio.scratchIn, g_vaio.scratchRing,
@@ -1431,7 +1473,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 // note，环消费照常推进（数据格式不可用但时序要维持）。
                 if (!bitsNoteWritten) {
                     bitsNoteWritten = true;
-                    snprintf(g_vaio.note, sizeof(g_vaio.note),
+                    SetVaioNote(
                              "ring-format-unsupported: kind=%lu bits=%lu valid=%lu",
                              ringFmtKind, ringBits, ringValidBits);
                 }
@@ -1538,7 +1580,8 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                     const float* spk = g_vaio.scratchProcIn + (size_t)f * safeEngineCh;
                     for (int c = 0; c < safeEngineCh && c < 8; ++c) {
                         const double a = fabs((double)spk[c]);
-                        if (a > g_vaio.fxChInPk[c]) g_vaio.fxChInPk[c] = a;
+                        if (a > g_vaio.fxChInPk[c].load(std::memory_order_relaxed))
+                            g_vaio.fxChInPk[c].store(a, std::memory_order_relaxed);
                     }
                 }
 
@@ -1563,7 +1606,8 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                     const float* spk = g_vaio.scratchProcOut + (size_t)f * safeEngineCh;
                     for (int c = 0; c < safeEngineCh && c < 8; ++c) {
                         const double a = fabs((double)spk[c]);
-                        if (a > g_vaio.fxChOutPk[c]) g_vaio.fxChOutPk[c] = a;
+                        if (a > g_vaio.fxChOutPk[c].load(std::memory_order_relaxed))
+                            g_vaio.fxChOutPk[c].store(a, std::memory_order_relaxed);
                     }
                 }
 
@@ -1645,7 +1689,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
             renderFailRounds++;
             if (FAILED(hr)) lastRenderHr = hr;
             if (renderFailRounds >= 400) {
-                snprintf(g_vaio.note, sizeof(g_vaio.note),
+                SetVaioNote(
                          "wasapi-output-lost: 0x%08lX", lastRenderHr);
                 InterlockedExchange(&g_vaio.running, 0);
                 break;
@@ -1685,9 +1729,9 @@ int vaio_detect(char* out, int cap) {
         ver.KmdfMajor = g_vaio.drvKmdfMajor;
         ver.KmdfMinor = g_vaio.drvKmdfMinor;
         ver.Track = (DWORD)g_vaio.drvTrack;
-        st.SampleRate = g_vaio.ringSampleRate;
-        st.Channels = g_vaio.ringChannels;
-        st.BitsPerSample = g_vaio.ringBits;
+        st.SampleRate = g_vaio.ringSampleRate.load();
+        st.Channels = g_vaio.ringChannels.load();
+        st.BitsPerSample = g_vaio.ringBits.load();
     } else {
         HANDLE hDev = CreateFileW(
             AURA_VAIO_USER_DEVICE_PATH,
@@ -1924,7 +1968,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         const int stopRc = vaio_stop();
         if (stopRc != 0 ||
             g_vaioPluginQuarantine.load(std::memory_order_acquire)) {
-            snprintf(g_vaio.note, sizeof(g_vaio.note),
+            SetVaioNote(
                      "bridge-quarantined: stop rc=%d", stopRc);
             return -7;
         }
@@ -1943,7 +1987,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.peakOut = 0.0;
     g_vaio.maxPumpUs = 0.0;
     g_vaio.startRc = -99;
-    g_vaio.note[0] = '\0';
+    SetVaioNote("");
     g_vaio.paramsApplied = 0;
     g_vaio.paramsFailed = 0;
     /* [五域 T17] countMode/manualChannels/engineChannels 的复位已移到
@@ -1951,7 +1995,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
        可回读状态，失败重试时所见即上次稳定值。 */
     g_vaio.geometryIntents.Clear();
     // S4 取证复位（泵线程启动后重新采集本会话的首块证据）。
-    InterlockedExchange(&g_vaio.fxDone, 0);
+    g_vaio.fxDone.store(0, std::memory_order_release);
     InterlockedExchange(&g_vaio.fmtResyncs, 0);
     InterlockedExchange(&g_vaio.cursorResets, 0);
     InterlockedExchange(&g_vaio.overrunDrops, 0);
@@ -1961,11 +2005,11 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     InterlockedExchange(&g_vaio.phaseFlips, 0);
     g_vaio.ringPhaseShift = 0;
     g_vaio.phaseVote = 0;
-    g_vaio.fxPeak = 0;
-    g_vaio.fxMeanAbs = 0;
-    g_vaio.fxPeakShift = -1;
-    g_vaio.fxMeanAbsShift = -1;
-    g_vaio.fxRawHex[0] = 0;
+    g_vaio.fxPeak.store(0, std::memory_order_relaxed);
+    g_vaio.fxMeanAbs.store(0, std::memory_order_relaxed);
+    g_vaio.fxPeakShift.store(-1, std::memory_order_relaxed);
+    g_vaio.fxMeanAbsShift.store(-1, std::memory_order_relaxed);
+    g_vaio.fxRawHex[0].store(0, std::memory_order_relaxed);
     g_pluginMirror.Reset();  // 新会话：等 App 侧 start 后按当前会话重放
 
     // 1. 打开内核驱动控制设备
@@ -1980,7 +2024,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     );
 
     if (g_vaio.hControlDev == INVALID_HANDLE_VALUE) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "open-control-dev-failed: %lu", GetLastError());
+        SetVaioNote( "open-control-dev-failed: %lu", GetLastError());
         g_vaio.startRc = -1;
         return -1;
     }
@@ -2015,7 +2059,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     );
 
     if (!ok || mapResp.UserAddress == nullptr) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "map-shared-ring-failed: %lu", GetLastError());
+        SetVaioNote( "map-shared-ring-failed: %lu", GetLastError());
         UnmapAndCloseRing();
         g_vaio.startRc = -2;
         return -2;
@@ -2043,7 +2087,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
             nullptr
         );
         if (!pok || procResp.UserAddress == nullptr) {
-            snprintf(g_vaio.note, sizeof(g_vaio.note),
+            SetVaioNote(
                      "map-processed-ring-failed: %lu", GetLastError());
             UnmapAndCloseRing();
             g_vaio.startRc = -14;
@@ -2085,9 +2129,9 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.ringDataSize = mapResp.DataSizeBytes ? mapResp.DataSizeBytes
                                                  : g_vaio.pRingHeader->DataSizeBytes;
     g_vaio.ringChannels = mapResp.Channels ? mapResp.Channels
-                                           : (g_vaio.hdrChannels ? g_vaio.hdrChannels : 2);
+                                           : (g_vaio.hdrChannels.load() ? g_vaio.hdrChannels.load() : 2);
     if (!ValidChannelCount(g_vaio.ringChannels.load())) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note),
+        SetVaioNote(
                  "ring-channels-out-of-range: %lu",
                  g_vaio.ringChannels.load());
         UnmapAndCloseRing();
@@ -2096,10 +2140,10 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
     g_vaio.ringSampleRate = mapResp.SampleRate
                                 ? mapResp.SampleRate
-                                : (g_vaio.hdrSampleRate ? g_vaio.hdrSampleRate : 48000);
+                                : (g_vaio.hdrSampleRate.load() ? g_vaio.hdrSampleRate.load() : 48000);
     g_vaio.ringBits = mapResp.BitsPerSample
                           ? mapResp.BitsPerSample
-                          : (g_vaio.hdrBits ? g_vaio.hdrBits : 32);
+                          : (g_vaio.hdrBits.load() ? g_vaio.hdrBits.load() : 32);
     // 格式升级一期：MAP 应答尾部追加的类别/有效位深仅当返回字节数
     // 覆盖新结构时才采信（旧驱动回短应答）；缺失则回落共享头字段，
     // 再缺（旧驱动）为 0 = 转换层按位深推断。
@@ -2113,7 +2157,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
                                 ? mapResp.BlockAlign
                                 : (g_vaio.pRingHeader->BlockAlign
                                        ? g_vaio.pRingHeader->BlockAlign
-                                       : (g_vaio.ringChannels * (g_vaio.ringBits >= 8 ? g_vaio.ringBits / 8 : sizeof(float))));
+                                       : (g_vaio.ringChannels.load() * (g_vaio.ringBits.load() >= 8 ? g_vaio.ringBits.load() / 8 : sizeof(float))));
 
     // 3. 动态加载 auradsp_engine.dll
     std::wstring used;
@@ -2143,7 +2187,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         engAbiFn = (FnEngAbi)GetProcAddress(g_vaio.hEngineMod, "auradsp_abi");
         engAbi = engAbiFn ? engAbiFn() : 0;
         if (engAbiFn && engAbi != vmcore::kEngineAbiExpected)
-            snprintf(g_vaio.note, sizeof(g_vaio.note),
+            SetVaioNote(
                      "engine-abi-mismatch: bridge=%u engine=%u",
                      vmcore::kEngineAbiExpected, engAbi);
         g_pluginFns.Resolve(g_vaio.hEngineMod);
@@ -2154,7 +2198,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         !g_vaio.fnGetActiveGeometry || !engAbiFn ||
         engAbi != vmcore::kEngineAbiExpected) {
         if (!engAbiFn || engAbi == vmcore::kEngineAbiExpected)
-            snprintf(g_vaio.note, sizeof(g_vaio.note), "engine-load-failed");
+            SetVaioNote( "engine-load-failed");
         UnmapAndCloseRing();
         DestroyEngine();
         g_vaio.startRc = -3;
@@ -2173,7 +2217,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     );
 
     if (FAILED(hr) || !g_vaio.pEnum) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "wasapi-co-create-failed: 0x%08lX", hr);
+        SetVaioNote( "wasapi-co-create-failed: 0x%08lX", hr);
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();  // WIN-42：配平本轮 CoInitializeEx
@@ -2267,7 +2311,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
 
     if (!pFoundDev) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "no-physical-render-endpoint-found");
+        SetVaioNote( "no-physical-render-endpoint-found");
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2284,7 +2328,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     );
 
     if (FAILED(hr) || !g_vaio.pAudioClient) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "activate-audioclient-failed: 0x%08lX", hr);
+        SetVaioNote( "activate-audioclient-failed: 0x%08lX", hr);
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2294,7 +2338,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
 
     hr = g_vaio.pAudioClient->GetMixFormat(&g_vaio.pMixFormat);
     if (FAILED(hr) || !g_vaio.pMixFormat) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "get-mix-format-failed: 0x%08lX", hr);
+        SetVaioNote( "get-mix-format-failed: 0x%08lX", hr);
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2304,9 +2348,10 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
 
     g_vaio.wasapiSampleRate = g_vaio.pMixFormat->nSamplesPerSec > 0 ? g_vaio.pMixFormat->nSamplesPerSec : 48000;
     g_vaio.wasapiChannels = g_vaio.pMixFormat->nChannels > 0 ? g_vaio.pMixFormat->nChannels : 2;
-    if (!ValidChannelCount(g_vaio.wasapiChannels)) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note),
-                 "wasapi-channels-out-of-range: %u", g_vaio.wasapiChannels);
+    if (!ValidChannelCount(g_vaio.wasapiChannels.load())) {
+        SetVaioNote(
+                 "wasapi-channels-out-of-range: %u",
+                 (unsigned)g_vaio.wasapiChannels.load());
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2321,7 +2366,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         WORD fmtBits = 0;
         if (!ClassifyMixFormat(g_vaio.pMixFormat, &g_vaio.wasapiIsFloat,
                                &g_vaio.wasapiBits, &tag, &fmtBits)) {
-            snprintf(g_vaio.note, sizeof(g_vaio.note),
+            SetVaioNote(
                      "wasapi-mix-format-unsupported: tag=0x%04lX bits=%u",
                      (unsigned long)tag, (unsigned)fmtBits);
             UnmapAndCloseRing();
@@ -2346,7 +2391,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     );
 
     if (FAILED(hr)) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "init-audioclient-failed: 0x%08lX", hr);
+        SetVaioNote( "init-audioclient-failed: 0x%08lX", hr);
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2358,7 +2403,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
      * 直接 Start 会失败（AUDCLNT_E_EVENTHANDLE_NOT_SET）。 */
     g_vaio.hAudioEvent = CreateEventW(nullptr, FALSE /*auto-reset*/, FALSE, nullptr);
     if (!g_vaio.hAudioEvent) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "create-audio-event-failed: %lu", GetLastError());
+        SetVaioNote( "create-audio-event-failed: %lu", GetLastError());
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2367,7 +2412,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
     hr = g_vaio.pAudioClient->SetEventHandle(g_vaio.hAudioEvent);
     if (FAILED(hr)) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "set-event-handle-failed: 0x%08lX", hr);
+        SetVaioNote( "set-event-handle-failed: 0x%08lX", hr);
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();  // 内含 CloseHandle(hAudioEvent)
@@ -2385,7 +2430,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     );
 
     if (FAILED(hr) || !g_vaio.pRenderClient) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "get-render-client-failed: 0x%08lX", hr);
+        SetVaioNote( "get-render-client-failed: 0x%08lX", hr);
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2398,7 +2443,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         // VAIO 出且镜像关：输出几何跟随驱动环——引擎按环率创建、
         // 泵环时钟自驱、处理后环即主路（见泵无客户端分支）。
         g_vaio.wasapiSampleRate =
-            g_vaio.ringSampleRate ? g_vaio.ringSampleRate : 48000;
+            g_vaio.ringSampleRate.load() ? g_vaio.ringSampleRate.load() : 48000;
         g_vaio.wasapiChannels = g_vaio.ringChannels.load() ? g_vaio.ringChannels.load() : 2;
         g_vaio.wasapiBufferFrames = 512;
         // 泵的无数据等待走 WaitAudioPeriod（D3：泵内零 Sleep）——
@@ -2406,7 +2451,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         // 的等待句柄（DestroyWasapi 统一回收 hAudioEvent）。
         g_vaio.hAudioEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (!g_vaio.hAudioEvent) {
-            snprintf(g_vaio.note, sizeof(g_vaio.note),
+            SetVaioNote(
                      "create-audio-event-failed: %lu", GetLastError());
             UnmapAndCloseRing();
             g_vaio.startRc = -9;
@@ -2415,10 +2460,10 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
 
     // 5. 创建 DSP 引擎 handle (采样率按物理输出采样率或 VAIO 采样率对齐)
-    const float engineSr = (float)g_vaio.wasapiSampleRate;
+    const float engineSr = (float)g_vaio.wasapiSampleRate.load();
     g_vaio.pEngine = g_vaio.fnCreate(engineSr, 2048);
     if (!g_vaio.pEngine) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "engine-create-failed");
+        SetVaioNote( "engine-create-failed");
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2432,7 +2477,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         g_vaio.fnGetActiveGeometry(g_vaio.pEngine, &initialActive) != AURADSP_OK ||
         !aurahost::ValidGeometry({initialActive.generation, initialActive.channels,
                                   initialActive.mode})) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "engine-geometry-query-failed");
+        SetVaioNote( "engine-geometry-query-failed");
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2443,7 +2488,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     if (!g_vaio.requestedGeometry.Publish({initialActive.generation,
                                            initialActive.channels,
                                            initialActive.mode})) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "engine-geometry-publish-failed");
+        SetVaioNote( "engine-geometry-publish-failed");
         UnmapAndCloseRing();
         DestroyEngine();
         DestroyWasapi();
@@ -2466,7 +2511,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.scratchRaw = (BYTE*)malloc(scratchBytes);
     if (!g_vaio.scratchIn || !g_vaio.scratchOut || !g_vaio.scratchProcIn || !g_vaio.scratchProcOut ||
         !g_vaio.scratchRing || !g_vaio.scratchRaw) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "malloc-scratch-failed");
+        SetVaioNote( "malloc-scratch-failed");
         FreeScratchBuffers();
         UnmapAndCloseRing();
         DestroyEngine();
@@ -2487,7 +2532,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
         g_vaio.scratchProcRaw = (BYTE*)malloc(scratchBytes);
         if (!g_vaio.scratchProcRate || !g_vaio.scratchProcRing ||
             !g_vaio.scratchProcRaw) {
-            snprintf(g_vaio.note, sizeof(g_vaio.note), "malloc-scratch-failed");
+            SetVaioNote( "malloc-scratch-failed");
             FreeScratchBuffers();
             UnmapAndCloseRing();
             DestroyEngine();
@@ -2501,8 +2546,8 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
     // 第三十九轮取证：逐声道峰值保持随 start 清零（单次起桥一轮观测）。
     for (int c = 0; c < 8; ++c) {
-        g_vaio.fxChInPk[c] = 0;
-        g_vaio.fxChOutPk[c] = 0;
+        g_vaio.fxChInPk[c].store(0, std::memory_order_relaxed);
+        g_vaio.fxChOutPk[c].store(0, std::memory_order_relaxed);
     }
 
     // 7. 应用初始参数
@@ -2545,8 +2590,8 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     // 8. 启动 RT 音频泵线程
     // P3：采样率已定稿，配置静音门控（AURADSP_GATE=0 时禁用）。
     g_vaio.gate.Configure(
-        (long long)(g_vaio.wasapiSampleRate ? g_vaio.wasapiSampleRate
-                                            : g_vaio.ringSampleRate));
+        (long long)(g_vaio.wasapiSampleRate.load() ? g_vaio.wasapiSampleRate.load()
+                                            : g_vaio.ringSampleRate.load()));
     InterlockedExchange(&g_vaio.stopEvent, 0);
     if (!StartGeometryWorker()) {
         FreeScratchBuffers();
@@ -2558,7 +2603,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
     g_vaio.hPumpThread = CreateThread(nullptr, 0, VaioPumpThreadProc, nullptr, 0, nullptr);
     if (!g_vaio.hPumpThread) {
-        snprintf(g_vaio.note, sizeof(g_vaio.note), "create-pump-thread-failed: %lu", GetLastError());
+        SetVaioNote( "create-pump-thread-failed: %lu", GetLastError());
         if (!StopGeometryWorker()) {
             g_vaio.startRc = -12;
             return -12;
@@ -2599,7 +2644,7 @@ int vaio_stop() {
             // ——在活泵脚下解映射/毁引擎正是第六轮项 1 的死亡形
             // 态。中止本次 stop（stopEvent 已置位，泵迟早自退；
             // 句柄与映射原样保留），由后续 stop 调用收尾。
-            snprintf(g_vaio.note, sizeof(g_vaio.note),
+            SetVaioNote(
                      "pump-stop-timeout: teardown deferred");
             return -6;
         }
@@ -2618,7 +2663,7 @@ int vaio_stop() {
         if (!pluginLock.owns_lock()) {
             g_vaioPluginQuarantine.store(true, std::memory_order_release);
             InterlockedExchange(&g_vaio.running, 0);
-            snprintf(g_vaio.note, sizeof(g_vaio.note),
+            SetVaioNote(
                      "stop quarantined: plugin control busy");
             return -7;
         }
@@ -2637,12 +2682,37 @@ int vaio_stop() {
 int vaio_status(char* out, int cap) {
     if (!out || cap <= 0) return -1;
 
+    // RV27-B-08：生命周期字段快照（见 VaioStatusSnap 注释）。
+    VaioStatusSnap snap;
+    {
+        std::unique_lock<std::recursive_mutex> lifeLock(
+            g_vaioLifecycleMutex, std::try_to_lock);
+        if (lifeLock.owns_lock()) {
+            snap.enginePath = g_vaio.enginePath;
+            snap.outEndpointName = g_vaio.outEndpointName;
+            snap.startRc = g_vaio.startRc;
+            snap.paramsApplied = g_vaio.paramsApplied;
+            snap.paramsFailed = g_vaio.paramsFailed;
+            snap.wasapiBits = g_vaio.wasapiBits;
+            std::lock_guard<std::mutex> snapLock(g_vaioStatusSnapMutex);
+            g_vaioStatusSnap = snap;
+        } else {
+            std::lock_guard<std::mutex> snapLock(g_vaioStatusSnapMutex);
+            snap = g_vaioStatusSnap;
+        }
+    }
+    std::string noteCopy;
+    {
+        std::lock_guard<std::mutex> noteLock(g_vaioNoteMutex);
+        noteCopy = g_vaio.note;
+    }
+
     char engPathEsc[MAX_PATH * 2] = {0};
-    PathForJson(g_vaio.enginePath, engPathEsc, sizeof(engPathEsc));
+    PathForJson(snap.enginePath, engPathEsc, sizeof(engPathEsc));
     char outEpEsc[1024] = {0};
-    EscapeJsonA(g_vaio.outEndpointName, outEpEsc, sizeof(outEpEsc));
+    EscapeJsonA(snap.outEndpointName, outEpEsc, sizeof(outEpEsc));
     char noteEsc[512] = {0};
-    EscapeJsonA(g_vaio.note, noteEsc, sizeof(noteEsc));
+    EscapeJsonA(noteCopy, noteEsc, sizeof(noteEsc));
 
     const bool isRunning = (InterlockedCompareExchange(&g_vaio.running, 0, 0) == 1);
     const LONG effEngCh = InterlockedCompareExchange((volatile LONG*)&g_vaio.engineChannels, 0, 0);
@@ -2656,30 +2726,36 @@ int vaio_status(char* out, int cap) {
         "\"paramsApplied\":%d,\"paramsFailed\":%d,\"bypass\":%ld,\"testKind\":%ld,"
         "\"gated\":%d,\"idleMs\":%lld,\"chanMode\":%ld",
         isRunning ? "true" : "false",
-        (unsigned long long)g_vaio.totalPumpedFrames,
-        g_vaio.wasapiSampleRate ? g_vaio.wasapiSampleRate : g_vaio.ringSampleRate,
+        (unsigned long long)g_vaio.totalPumpedFrames.load(),
+        (unsigned long)(g_vaio.wasapiSampleRate.load()
+                           ? g_vaio.wasapiSampleRate.load()
+                           : g_vaio.ringSampleRate.load()),
         reportedCh,
-        g_vaio.ringBits,
-        g_vaio.ringSampleRate,
+        (unsigned long)g_vaio.ringBits.load(),
+        (unsigned long)g_vaio.ringSampleRate.load(),
         (unsigned long)g_vaio.ringChannels.load(),
-        g_vaio.hdrSampleRate,
-        g_vaio.hdrChannels,
-        g_vaio.hdrBits,
-        g_vaio.wasapiChannels,
-        g_vaio.wasapiBits,
-        g_vaio.peakIn,
-        g_vaio.peakOut,
-        g_vaio.maxPumpUs,
-        g_vaio.startRc,
+        (unsigned long)g_vaio.hdrSampleRate.load(),
+        (unsigned long)g_vaio.hdrChannels.load(),
+        (unsigned long)g_vaio.hdrBits.load(),
+        (unsigned long)g_vaio.wasapiChannels.load(),
+        (unsigned long)snap.wasapiBits,
+        g_vaio.peakIn.load(),
+        g_vaio.peakOut.load(),
+        g_vaio.maxPumpUs.load(),
+        snap.startRc,
         noteEsc,
         outEpEsc,
         g_vaioEngineOk.load(std::memory_order_acquire) ? "true" : "false",
         engPathEsc,
-        g_vaio.paramsApplied,
-        g_vaio.paramsFailed,
+        snap.paramsApplied,
+        snap.paramsFailed,
         InterlockedCompareExchange(&g_vaio.userBypass, 0, 0),
         InterlockedCompareExchange(&g_vaio.tc.testKind, 0, 0),
-        (isRunning && g_vaio.gate.enabled && g_vaio.gate.gated) ? 1 : 0,
+        (isRunning &&
+         g_vaio.gate.enabled.load(std::memory_order_relaxed) &&
+         g_vaio.gate.gated.load(std::memory_order_relaxed))
+            ? 1
+            : 0,
         g_vaio.gate.IdleMs(),
         (long)g_vaio.chanMode.load()
     );
@@ -2687,7 +2763,43 @@ int vaio_status(char* out, int cap) {
     if (n < 0 || n >= cap) return -1;
     int total = n;
     // S4 取证对象（采集完成后才出现；键缺席即未采集，消费者勿猜）。
-    if (InterlockedCompareExchange(&g_vaio.fxDone, 0, 0) == 1) {
+    if (g_vaio.fxDone.load(std::memory_order_acquire) == 1) {
+        // RV27-B-08 残余：先原子快照，再拼 JSON；泵线程可继续更新
+        // fxChInPk/fxChOutPk，但本对象内部自洽且无数据竞争。
+        const unsigned long long fxTw0 =
+            g_vaio.fxTw0.load(std::memory_order_relaxed);
+        const unsigned long long fxCur0 =
+            g_vaio.fxCur0.load(std::memory_order_relaxed);
+        const unsigned long fxDataSize =
+            g_vaio.fxDataSize.load(std::memory_order_relaxed);
+        const unsigned long fxBlockAlign =
+            g_vaio.fxBlockAlign.load(std::memory_order_relaxed);
+        const unsigned long fxBits =
+            g_vaio.fxBits.load(std::memory_order_relaxed);
+        const unsigned long fxRate =
+            g_vaio.fxRate.load(std::memory_order_relaxed);
+        const unsigned long fxCh =
+            g_vaio.fxCh.load(std::memory_order_relaxed);
+        char fxRawHex[33] = {0};
+        for (int i = 0; i < 32; ++i) {
+            const char ch =
+                g_vaio.fxRawHex[i].load(std::memory_order_relaxed);
+            fxRawHex[i] = ch;
+            if (ch == '\0') break;
+        }
+        const double fxPeak =
+            g_vaio.fxPeak.load(std::memory_order_relaxed);
+        const double fxMeanAbs =
+            g_vaio.fxMeanAbs.load(std::memory_order_relaxed);
+        const double fxPeakShift =
+            g_vaio.fxPeakShift.load(std::memory_order_relaxed);
+        const double fxMeanAbsShift =
+            g_vaio.fxMeanAbsShift.load(std::memory_order_relaxed);
+        double chInPk[8], chOutPk[8];
+        for (int i = 0; i < 8; ++i) {
+            chInPk[i] = g_vaio.fxChInPk[i].load(std::memory_order_relaxed);
+            chOutPk[i] = g_vaio.fxChOutPk[i].load(std::memory_order_relaxed);
+        }
         // 第三十九轮取证：status 侧回读引擎三值（与泵侧峰值保持同行）。
         // L18：start/stop 持生命周期锁；status 只 try_lock，拿不到锁就跳过
         // 回读（eng* 保持 -1），不阻塞状态查询也不碰正在销毁的引擎。
@@ -2711,19 +2823,13 @@ int vaio_status(char* out, int cap) {
             "\"chInPk\":\"%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\","
             "\"chOutPk\":\"%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\","
             "\"engFill\":%ld,\"engMode\":%ld,\"engCount\":%ld}",
-            (unsigned long long)g_vaio.fxTw0,
-            (unsigned long long)g_vaio.fxCur0,
-            g_vaio.fxDataSize, g_vaio.fxBlockAlign,
-            g_vaio.fxBits, g_vaio.fxRate, g_vaio.fxCh,
-            g_vaio.fxRawHex,
-            g_vaio.fxPeak, g_vaio.fxMeanAbs,
-            g_vaio.fxPeakShift, g_vaio.fxMeanAbsShift,
-            g_vaio.fxChInPk[0], g_vaio.fxChInPk[1], g_vaio.fxChInPk[2],
-            g_vaio.fxChInPk[3], g_vaio.fxChInPk[4], g_vaio.fxChInPk[5],
-            g_vaio.fxChInPk[6], g_vaio.fxChInPk[7],
-            g_vaio.fxChOutPk[0], g_vaio.fxChOutPk[1], g_vaio.fxChOutPk[2],
-            g_vaio.fxChOutPk[3], g_vaio.fxChOutPk[4], g_vaio.fxChOutPk[5],
-            g_vaio.fxChOutPk[6], g_vaio.fxChOutPk[7],
+            fxTw0, fxCur0, fxDataSize, fxBlockAlign,
+            fxBits, fxRate, fxCh, fxRawHex,
+            fxPeak, fxMeanAbs, fxPeakShift, fxMeanAbsShift,
+            chInPk[0], chInPk[1], chInPk[2], chInPk[3],
+            chInPk[4], chInPk[5], chInPk[6], chInPk[7],
+            chOutPk[0], chOutPk[1], chOutPk[2], chOutPk[3],
+            chOutPk[4], chOutPk[5], chOutPk[6], chOutPk[7],
             (long)engFill, (long)engMode, (long)engCount);
         if (m < 0) return -1;
         total += m;

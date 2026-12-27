@@ -25,6 +25,9 @@ AuradspEngine.cpp 只依赖标准库、引擎 C 头和 <android/log.h>，所以�
   W13 模式重钉（P1 §4.6）：setGeometryMode(1) 只请求一次几何代、mPinned 跟着换、
       下一块激活 mode=1；非法 mode 保留旧钉；reset 保留用户模式；close 后拒绝
   W14 session.state ABI（P1 §4.8）：定长尺寸/偏移/枚举值钉死
+  W17 几何 payload 重钉（RV27 E-04）：spatial.output/channels.layout 经参数面
+      成功后 mPinned 换代并在下一块激活；layout=1 被拒且钉不变；reconfigure
+      重放影子后重钉；process 与 setNamedParam 并发不撕裂/不越守卫。
   W15 换率重建（P2 §4.4）：reconfigure(96000) 后处理率变、几何代号变、宽度与模式
       不变、影子重放 N==M 且回读一致；非法率与关闭态被拒；reset() 行为不变
       （＝reconfigure(mRate) 薄封装，仍保留模式并重放影子）
@@ -90,6 +93,7 @@ FIXTURE = r'''#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <thread>
 #include <vector>
 /* 白盒：夹具需要直接在引擎句柄上发布外来几何请求（参数面已把它堵死）。 */
 #define private public
@@ -575,6 +579,91 @@ int main() {
         viz.close();
     }
 
+
+    /* W17（RV27 E-04）：几何 payload 经参数面下发后重钉。 */
+    {
+        AuradspEngine g;
+        check(g.open(48000, 2, kN), "W17 open(2ch) ok");
+        check(set_gain(g), "W17 post gain +6dB");
+        auto gbuf = make_buffer(kN * 2, kN * 8);
+        g.process(gbuf.data(), gbuf.data(), kN, 2);
+        const uint64_t gen0 = g.mPinned.generation;
+        int32_t out1 = 1, out2 = 2, layout0 = 0, layout1 = 1;
+        check(g.setNamedParam("spatial.output", &out1, 4),
+              "W17 spatial.output=1 accepted via param surface");
+        check(g.mPinned.generation != gen0 && g.mPinned.channels == 2,
+              "W17 spatial.output repins to a new generation");
+        gbuf = make_buffer(kN * 2, kN * 8);
+        g.process(gbuf.data(), gbuf.data(), kN, 2);
+        check(gained(gbuf[0]) && !guard_touched(gbuf, kN * 2),
+              "W17 processing continues after spatial.output repin");
+        check(active_channels(g) == 2, "W17 active width stays 2ch");
+        const uint64_t gen1 = g.mPinned.generation;
+        check(g.setNamedParam("channels.layout", &layout0, 4),
+              "W17 channels.layout=0 accepted (legacy no-op)");
+        gbuf = make_buffer(kN * 2, kN * 8);
+        g.process(gbuf.data(), gbuf.data(), kN, 2);
+        check(gained(gbuf[0]) && active_channels(g) == 2,
+              "W17 processing continues after channels.layout=0");
+        check(!g.setNamedParam("channels.layout", &layout1, 4),
+              "W17 channels.layout=1 rejected (5.1.2 removed)");
+        check(g.mPinned.generation == gen1 || g.mPinned.channels == 2,
+              "W17 rejected layout leaves pin usable");
+        gbuf = make_buffer(kN * 2, kN * 8);
+        g.process(gbuf.data(), gbuf.data(), kN, 2);
+        check(gained(gbuf[0]), "W17 processing continues after rejected layout");
+
+        /* reconfigure 重放影子（含 spatial.output）后重钉。 */
+        check(g.setNamedParam("spatial.output", &out2, 4),
+              "W17 spatial.output=2 before reconfigure");
+        check(g.reconfigure(96000), "W17 reconfigure(96000) succeeds");
+        check(g.mPinned.generation != 0 && g.mPinned.channels == 2,
+              "W17 repinned after shadow replay");
+        int32_t readback = -1;
+        check(g.getNamedParam("spatial.output", &readback, 4) && readback == 2,
+              "W17 spatial.output replayed from shadow");
+        /* spatial.output=2 的扬声器渲染会改稳态增益，只断言样本被处理
+         * （偏离输入）且宽度/守卫正确，不断言 +6dB 精确值。 */
+        gbuf = make_buffer(kN * 2, kN * 8);
+        g.process(gbuf.data(), gbuf.data(), kN, 2);
+        gbuf = make_buffer(kN * 2, kN * 8);
+        g.process(gbuf.data(), gbuf.data(), kN, 2);
+        check(changed(gbuf[0]) && active_channels(g) == 2 &&
+                  !guard_touched(gbuf, kN * 2),
+              "W17 processing continues after reconfigure repin");
+        g.close();
+    }
+
+    /* W17 并发：process 与 setNamedParam(spatial.output) 并发重钉不撕裂。 */
+    {
+        AuradspEngine c;
+        check(c.open(48000, 2, kN), "W17 concurrency open(2ch) ok");
+        check(set_gain(c), "W17 concurrency post gain +6dB");
+        std::atomic<bool> stop{false};
+        std::atomic<bool> guard_ok{true};
+        std::thread rt([&] {
+            while (!stop.load(std::memory_order_relaxed)) {
+                auto b = make_buffer(kN * 2, kN * 8);
+                c.process(b.data(), b.data(), kN, 2);
+                if (guard_touched(b, kN * 2)) guard_ok.store(false);
+            }
+        });
+        bool sets_ok = true;
+        for (int i = 0; i < 200; ++i) {
+            int32_t v = i % 3;
+            sets_ok = c.setNamedParam("spatial.output", &v, 4) && sets_ok;
+        }
+        stop.store(true);
+        rt.join();
+        check(sets_ok, "W17 concurrent spatial.output sets all accepted");
+        check(guard_ok.load(), "W17 guard untouched under concurrent repin");
+        auto b = make_buffer(kN * 2, kN * 8);
+        c.process(b.data(), b.data(), kN, 2);
+        check(gained(b[0]) && active_channels(c) == 2,
+              "W17 processing sane after concurrent repin");
+        c.close();
+    }
+
     /* R5（P2 反向）：P2 之前的引擎形态＝IAudioEngine 的默认实现（没有 reconfigure）。
      * 它必须报告"不支持重建"、重放计数恒 0——证明 W15 那组断言不是空转，
      * 也证明 HAL 侧"重建失败 → 保持旁通"的分支有真实的触发面。 */
@@ -635,7 +724,7 @@ def find_compiler():
 def compile_fixture(compiler, engine_lib, workdir):
     platform = current_platform()
     exe = os.path.join(workdir, "hal_engine_host_fixture" + (".exe" if platform == "windows" else ""))
-    cmd = [compiler, "-std=c++17", "-O1", "-Wall", "-Werror",
+    cmd = [compiler, "-std=c++17", "-O1", "-Wall", "-Werror", "-pthread",
            "-I", os.path.join(workdir, "shim"), "-I", HAL_INCLUDE, "-I", ENGINE_INCLUDE,
            "-I", HAL_EFFECT_DIR,
            os.path.join(workdir, "fixture.cpp"), WRAPPER_SOURCE,

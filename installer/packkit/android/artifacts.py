@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import paths
-from ..common import die, log
+from ..common import die, log, normalize_config
 from ..hashing import sha256_file
 from ..naming import AndroidArtifactNames
 from ..version import resolve_version
@@ -262,16 +262,25 @@ def check_ksu_zip(path: Path, expected_version: str,
 
 def artifact_sources(names: AndroidArtifactNames, prop: dict[str, str],
                      *, split: bool = True, universal: bool = True,
-                     aab: bool = True, ksu: str = "auto") -> dict[str, Path]:
-    """按模式给出构建输出路径；`ksu=auto` 仅在 zip 已存在时纳入。"""
+                     aab: bool = True, ksu: str = "auto",
+                     config: str = "Release") -> dict[str, Path]:
+    """按模式给出构建输出路径；`ksu=auto` 仅在 zip 已存在时纳入。
+
+    `config` 决定 Flutter/Gradle 的构建变体（Release/Debug），源文件名与
+    AAB 目录随之切换，避免 `--config Debug` 归集到旧 Release 产物。
+    """
+    cfg = normalize_config(config)
+    suffix = "debug" if cfg == "Debug" else "release"
+    bundle_dir = (paths.ANDROID_BUNDLE_DIR_DEBUG if cfg == "Debug"
+                  else paths.ANDROID_BUNDLE_DIR)
     sources: dict[str, Path] = {}
     if split:
-        sources["arm64-v8a"] = paths.ANDROID_APK_DIR / "app-arm64-v8a-release.apk"
-        sources["armeabi-v7a"] = paths.ANDROID_APK_DIR / "app-armeabi-v7a-release.apk"
+        sources["arm64-v8a"] = paths.ANDROID_APK_DIR / f"app-arm64-v8a-{suffix}.apk"
+        sources["armeabi-v7a"] = paths.ANDROID_APK_DIR / f"app-armeabi-v7a-{suffix}.apk"
     if universal:
-        sources["universal"] = paths.ANDROID_APK_DIR / "app-release.apk"
+        sources["universal"] = paths.ANDROID_APK_DIR / f"app-{suffix}.apk"
     if aab:
-        sources["aab"] = paths.ANDROID_BUNDLE_DIR / "app-release.aab"
+        sources["aab"] = bundle_dir / f"app-{suffix}.aab"
     if ksu != "skip":
         ksu_path = ksu_zip_path(prop)
         if ksu == "require" or ksu_path.is_file():

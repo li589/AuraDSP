@@ -411,6 +411,46 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // 引擎仍照常跑 fold 版供 viz/电平表，零额外开销）。设备声道不足时自动回落 fold。
   bool passthrough51 = false;
   bool running = true;
+  // RV27-C-07：WASAPI 泵诊断埋点仅在调试开关开启时采集；快照/日志/事件
+  // 由独立 Timer 在泵循环外产出，不进入 5ms 泵热路径。
+  var debugMode = cfg['debugMode'] == true;
+  final wasapiPerf = WasapiPumpStats();
+  final wasapiPerfClock = Stopwatch();
+  AudioOut? wasapiPerfOut;
+  Timer? wasapiPerfTimer;
+  bool wasapiPerfActive = false;
+
+  void emitWasapiPerf({bool finalSnapshot = false}) {
+    if (!debugMode || !wasapiPerfActive || wasapiPerf.writes <= 0) return;
+    final snap = wasapiPerf.snapshot();
+    final line = wasapiPerf.summaryLine(snap);
+    dbgLog(finalSnapshot ? 'wasapi-perf(final): $line' : 'wasapi-perf: $line');
+    send({'evt': 'wasapiPerf', 'stats': snap});
+  }
+
+  void stopWasapiPerf() {
+    wasapiPerfTimer?.cancel();
+    wasapiPerfTimer = null;
+    wasapiPerfActive = false;
+    wasapiPerfOut = null;
+    wasapiPerfClock
+      ..stop()
+      ..reset();
+    wasapiPerf.reset();
+  }
+
+  void startWasapiPerf() {
+    wasapiPerfTimer?.cancel();
+    wasapiPerf.reset();
+    wasapiPerfClock
+      ..reset()
+      ..start();
+    wasapiPerfActive = true;
+    wasapiPerfTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      emitWasapiPerf();
+    });
+  }
+
   bool vizSuspended = false;
   int? lastViz;
   var vizCount = 0;
@@ -493,6 +533,24 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   // 字符串参数镜像（liveprog.code / arbmag.string）：成功才记；进 VB 时全量
   // 回放，桥内另有镜像应对 CHANGE 重建（与 paramMirror 同口径）。
   final Map<String, String> paramStrMirror = {};
+
+  // RV27-A-06：控制请求已 ack 的最大序号。syncMirrors 快照以其为
+  // baseSeq 下发，worker 据此跳过已被在途更新请求改写的键，
+  // 防旧快照回滚新值撕裂 APO/ASIO 镜像。
+  int mirrorAckedSeq = 0;
+
+  // RV27-A-07：控制 worker 重启恢复不完整——APO 插件基线与 ASIO
+  // requestSeq 原只存 worker 内发布器，重启即丢。改由音频 isolate
+  // 持有副本：onStarted 重放，基线恢复时 worker 缺失则以副本兜底。
+  // 基线带插件身份（path+id），身份变化后副本作废不误恢复。
+  final Map<int, ({String path, String id, List<int> bytes})>
+  apoBaselineMirror = {};
+  int? asioRequestSeqMirror;
+
+  // RV27-A-03：镜像分侧记账。桥成功、本地失败的字符串参数在此登记
+  // （paramStrMirror 记期望值供桥回放/APO 发布）；退桥时重放到本地
+  // 引擎，成功后清除。本地成功即清除对应登记。
+  final Map<String, String> localStrStale = {};
 
   // APO/ASIO 发布者与遥测读者已迁入常驻控制 worker（S3-A1b-3）：
   // 音频 isolate 只保留激活状态与镜像，经控制命令驱动 worker。
@@ -581,7 +639,26 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       };
     }
     try {
-      return await handleLifetime.track(() => worker.request(payload));
+      final result = await handleLifetime.track(() => worker.request(payload));
+      // RV27-A-06：镜像变更 op 成功 ack 后推进已确认序号。
+      // setParamStr 本地失败但桥成功时 rc 非 ok、不推进——worker
+      // 字符串镜像同样未更新，后续快照仍可应用该键，口径一致。
+      const mirrorOps = {
+        'setParam',
+        'setParamStr',
+        'onParamStr',
+        'setBypass',
+        'syncApoPlugins',
+        'syncMirrors',
+      };
+      final seq = (result['seq'] as num?)?.toInt();
+      if (seq != null &&
+          mirrorOps.contains(payload['op']) &&
+          (result['rc'] as num?)?.toInt() == Status.ok &&
+          seq > mirrorAckedSeq) {
+        mirrorAckedSeq = seq;
+      }
+      return result;
     } catch (e) {
       return {
         'rc': Status.eState,
@@ -657,6 +734,63 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     );
   }
 
+  /// RV27-A-03 分侧记账：按两侧结果维护 localStrStale。
+  void noteStringSides(
+    String id,
+    String text, {
+    required bool localOk,
+    required bool bridgeApplied,
+  }) {
+    if (localOk) {
+      localStrStale.remove(id);
+    } else if (bridgeApplied) {
+      localStrStale[id] = text;
+    }
+  }
+
+  /// RV27-A-03：退桥后把本地陈旧字符串重放到本地引擎。
+  /// liveprog 代码走编译队列（带状态回执），其余走控制 worker。
+  void replayLocalStaleStrings() {
+    if (localStrStale.isEmpty || handleLifetime.closing) return;
+    final stale = Map<String, String>.of(localStrStale);
+    for (final e in stale.entries) {
+      if (e.key == ParamId.lpCode || e.key == ParamId.lpMcCode) {
+        liveprogQueue?.submit(
+          LiveprogCompileRequest(
+            id: e.key,
+            text: e.value,
+            bridgeId: bridgeManager.activeId,
+            bridgeEpoch: bridgeManager.generation,
+          ),
+        );
+      } else {
+        unawaited(
+          handleLifetime
+              .track(() async {
+                final r = await controlRequest({
+                  'op': 'setParamStr',
+                  'id': e.key,
+                  'text': e.value,
+                });
+                if ((r['rc'] as num?)?.toInt() == Status.ok) {
+                  if (localStrStale[e.key] == e.value) {
+                    localStrStale.remove(e.key);
+                  }
+                } else {
+                  dbgLog(
+                    'local stale string replay ${e.key} failed '
+                    'rc=${r['rc']} msg=${r['msg']}',
+                  );
+                }
+              })
+              .catchError((Object err) {
+                dbgLog('local stale string replay ${e.key} error: $err');
+              }),
+        );
+      }
+    }
+  }
+
   List<Map<String, dynamic>> serializePluginMirror() => [
     for (final c in pluginMirror)
       {
@@ -675,6 +809,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final effectiveCh = clampChannelsToCapability(userChCount, capabilityCh);
     fireControl({
       'op': 'syncMirrors',
+      'baseSeq': mirrorAckedSeq,
       'params': {
         for (final e in paramMirror.entries)
           e.key: {
@@ -927,9 +1062,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       capabilityCh: capabilityCh,
       applyEngineChannels: applyEngineChannels,
       publishApo: (ch) =>
-          fireControl({'op': 'apoOnNumeric', 'id': 'channels.count', 'value': ch}),
+          fireControl({'op': 'apoOnNumeric', 'id': 'channels.count', 'value': ch,}),
       publishAsio: (ch) =>
-          fireControl({'op': 'asioSetEffectiveChannels', 'channels': ch.toInt()}),
+          fireControl({'op': 'asioSetEffectiveChannels', 'channels': ch.toInt(),}),
       publishBridge: (ch) {
         final bridgeId = bridgeManager.activeId;
         if (bridgeId == null) return;
@@ -1168,6 +1303,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       if (stopRc != 0) dbgLog('vbmode: stop rc=$stopRc (quarantined)');
     }
     bridgeManager.clearActive(vb!);
+    replayLocalStaleStrings();
     final resumeErr = resumeWasapi('vbmode');
     unawaited(handleLifetime.track(() => syncPluginMirrorToLocal(lib, handle)));
     final stopNote = resumeErr != null
@@ -1176,7 +1312,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     send({
       'evt': 'vbstatus',
       'running': false,
-      'note': ?stopNote,
+      'note': ?stopNote
     });
   }
 
@@ -1609,6 +1745,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       dbgLog('asiomode: stop rc=$stopRc (quarantined)');
     }
     bridgeManager.clearActive(ab!);
+    replayLocalStaleStrings();
     asioDriverInUse = '';
     final resumeErr = resumeWasapi('asiomode');
     unawaited(handleLifetime.track(() => syncPluginMirrorToLocal(lib, handle)));
@@ -1618,7 +1755,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     send({
       'evt': 'asiostatus',
       'running': false,
-      'note': ?stopNote,
+      'note': ?stopNote
     });
   }
 
@@ -1842,6 +1979,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       vaioStopRetryPending = false;
     }
     bridgeManager.clearActive(vaio!);
+    replayLocalStaleStrings();
     // 下一次 VAIO 会话是新的桥/环实例，即使目标格式相同也要重新确认
     // 捕获端点，不能沿用上一会话的成功快照或失败退避。
     resetVaioSync();
@@ -1860,7 +1998,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     send({
       'evt': 'vaiostatus',
       'running': false,
-      'note': ?stopNote,
+      'note': ?stopNote
     });
   }
 
@@ -2127,6 +2265,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     'apotarget',
   };
 
+  /// RV27-A-03：桥补发最终失败上送状态层分侧提示（此前仅 dbgLog，
+  /// UI 显示已生效而桥内仍是旧值）。与 paramResult 的 bridgeFailed
+  /// 共用状态层同因抑制键，重复失败不刷屏。
+  void sendBridgePartialFailure(String id) {
+    send({'evt': 'paramPartialFailure', 'id': id, 'side': 'bridge'});
+  }
+
   /// APP1-20 修法二：编译在途期间桥切换/重启后，把最新字符串补发到当前桥。
   /// 补发经 handleLifetime 异步发出（不阻塞队列继续派发），由 worker 串行化
   /// 保证桥内顺序。
@@ -2148,11 +2293,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           final err = r['bridgeError'];
           if (err != null) {
             dbgLog('liveprog bridge sync $target failed: $err');
+                sendBridgePartialFailure(id);
             return;
           }
           final brc = r['brc'] as int?;
           if (brc == null || !bridgeSetParamStrOk(target, brc)) {
             dbgLog('$target: setParamStr $id rc=$brc (post-compile sync)');
+                if (bridgeManager.activeId == target) {
+                  sendBridgePartialFailure(id);
+                }
           }
           if (bridgeManager.activeId == target) return;
         }
@@ -2186,6 +2335,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     );
     final effectiveOk = !superseded && resolved.ok;
     final bridgeApplied = resolved.bridgeApplied;
+    if (!superseded) {
+      noteStringSides(
+        id,
+        text,
+        localOk: resolved.localOk,
+        bridgeApplied: bridgeApplied,
+      );
+    }
     if (effectiveOk) {
       paramStrMirror[id] = text;
       fireControl({'op': 'onParamStr', 'id': id, 'text': text});
@@ -2208,6 +2365,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'brc': brc,
       'bridgeError': bridgeError,
       'bridgeApplied': bridgeApplied,
+      // RV27-A-03：分侧结果随回执上送，状态层分侧呈现。
+      'localOk': resolved.localOk,
+      'bridgeFailed': resolved.bridgeFailed,
       'tookMs': tookMs,
       if (superseded) 'superseded': true,
     });
@@ -2240,7 +2400,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   Future<void> resyncBridgeParam(
     String id,
     bool isFloat,
-    double value,
+    double value
   ) async {
     final worker = controlWorker;
     if (worker == null || handleLifetime.closing) return;
@@ -2259,15 +2419,23 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         final err = r['bridgeError'];
         if (err != null) {
           dbgLog('$current: setParam $id resync failed: $err');
+          if (bridgeFailureIsReal(current, null, err)) {
+            sendBridgePartialFailure(id);
+          }
           return;
         }
         final brc = r['brc'] as int?;
         if (brc == null || !bridgeSetParamOk(current, brc)) {
           dbgLog('$current: setParam $id rc=$brc (post-control resync)');
+          if (bridgeManager.activeId == current &&
+              bridgeFailureIsReal(current, brc, null)) {
+            sendBridgePartialFailure(id);
+          }
         }
         if (bridgeManager.activeId == current) return;
       } catch (e) {
         dbgLog('$current: setParam $id resync error: $e');
+        sendBridgePartialFailure(id);
         return;
       }
     }
@@ -2275,7 +2443,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
 
   Future<void> resyncBridgeParamStr(
     String id,
-    String text,
+    String text
   ) async {
     final worker = controlWorker;
     if (worker == null || handleLifetime.closing) return;
@@ -2287,21 +2455,29 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           () => worker.bridgeSetParamStr(
             bridgeId: current,
             id: id,
-            text: text,
+            text: text
           ),
         );
         final err = r['bridgeError'];
         if (err != null) {
           dbgLog('$current: setParamStr $id resync failed: $err');
+          if (bridgeFailureIsReal(current, null, err)) {
+            sendBridgePartialFailure(id);
+          }
           return;
         }
         final brc = r['brc'] as int?;
         if (brc == null || !bridgeSetParamStrOk(current, brc)) {
           dbgLog('$current: setParamStr $id rc=$brc (post-control resync)');
+          if (bridgeManager.activeId == current &&
+              bridgeFailureIsReal(current, brc, null)) {
+            sendBridgePartialFailure(id);
+          }
         }
         if (bridgeManager.activeId == current) return;
       } catch (e) {
         dbgLog('$current: setParamStr $id resync error: $e');
+        sendBridgePartialFailure(id);
         return;
       }
     }
@@ -2882,14 +3058,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final next = prev.then((_) => task(), onError: (Object e, StackTrace st) {
       dbgLog('apo slot $slot previous task failed: $e');
       return task();
-    });
+    },);
     apoSlotQueues[slot] = next;
     unawaited(next.then((_) {
       if (identical(apoSlotQueues[slot], next)) apoSlotQueues.remove(slot);
     }, onError: (Object e, StackTrace st) {
       if (identical(apoSlotQueues[slot], next)) apoSlotQueues.remove(slot);
       dbgLog('apo slot $slot task failed: $e');
-    }));
+    },),);
     return next;
   }
 
@@ -2960,6 +3136,15 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             'bytes': bytes,
           });
           ok = res['ok'] == true;
+          if (ok) {
+            // RV27-A-07：音频 isolate 留副本供 worker 重启重放/兜底。
+            final cfg = slot < pluginMirror.length ? pluginMirror[slot] : null;
+            apoBaselineMirror[slot] = (
+              path: cfg?.path ?? '',
+              id: cfg?.id ?? '',
+              bytes: List<int>.of(bytes),
+            );
+          }
         }
       } catch (e) {
         dbgLog('apo baseline snapshot failed slot=$slot: $e');
@@ -2976,13 +3161,30 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     if (lib != null && h != null && apoPluginActive) {
       final res = await controlRequest({
         'op': 'apoGetBaseline',
-        'slot': slot,
+        'slot': slot
       });
       if (res['rc'] != Status.ok) {
         dbgLog('apo baseline restore: control failed rc=${res['rc']} '
-            'msg=${res['msg']}');
+            'msg=${res['msg']}',);
       } else {
-        final rawBaseline = res['bytes'];
+        var rawBaseline = res['bytes'];
+        if (rawBaseline is! List) {
+          // RV27-A-07：worker 重启后基线丢失时以音频 isolate 副本
+          // 兜底（插件身份须与快照时一致），并回填 worker。
+          final cached = apoBaselineMirror[slot];
+          final cfg = slot < pluginMirror.length ? pluginMirror[slot] : null;
+          if (cached != null &&
+              cfg != null &&
+              cached.path == cfg.path &&
+              cached.id == cfg.id) {
+            rawBaseline = cached.bytes;
+            fireControl({
+              'op': 'apoSetBaseline',
+              'slot': slot,
+              'bytes': cached.bytes,
+            });
+          }
+        }
         if (rawBaseline is! List) {
           noBaseline = true;
         } else {
@@ -3025,7 +3227,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       send({
         'evt': 'hrtfStatus',
         'gen': m['gen'],
-        'error': 'hrtf_local_only',
+        'error': 'hrtf_local_only'
       });
       return;
     }
@@ -3173,7 +3375,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   Future<void> handleGetParams(Map m) async {
     final result = await controlRequest({
       'op': 'getParams',
-      'rid': m['rid'],
+      'rid': m['rid']
     });
     final params = result['params'];
     if (params is Map) {
@@ -3214,6 +3416,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     final rc = (result['rc'] as num?)?.toInt() ?? Status.eState;
     final tookMs = (result['tookMs'] as num?)?.toInt() ?? 0;
     final err = result['msg'] as String?;
+    var numericBridgeFailed = false;
     if (rc != Status.ok) {
       dbgLog('setParam $id rc=$rc; mirror/dispatch skipped');
     } else {
@@ -3232,6 +3435,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           bridgeError != null ||
           (bridgeId != null &&
               (brc == null || !bridgeSetParamOk(bridgeId, brc)));
+      numericBridgeFailed = bridgeFailed &&
+          bridgeFailureIsReal(bridgeId, brc, bridgeError);
       if (activeId != null &&
           (bridgeChanged || bridgeFailed || activeId != bridgeId)) {
         unawaited(resyncBridgeParam(id, isFloat, dispatchValue));
@@ -3247,6 +3452,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'value': m['value'],
       'rc': rc,
       'msg': err,
+      // RV27-A-03：数值参数同样分侧回执（本地成功桥失败不掩盖）。
+      'localOk': rc == Status.ok,
+      'bridgeFailed': numericBridgeFailed,
       'tookMs': tookMs,
     });
     if (rc == Status.ok && result['stateChanged'] == true) {
@@ -3290,6 +3498,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     );
     final effectiveOk = resolved.ok;
     final bridgeApplied = resolved.bridgeApplied;
+    noteStringSides(
+      id,
+      text,
+      localOk: resolved.localOk,
+      bridgeApplied: bridgeApplied,
+    );
     if (effectiveOk) {
       paramStrMirror[id] = text;
       final activeId = bridgeManager.activeId;
@@ -3318,6 +3532,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'brc': brc,
       'bridgeError': bridgeError,
       'bridgeApplied': bridgeApplied,
+      // RV27-A-03：分侧结果随回执上送，状态层分侧呈现。
+      'localOk': resolved.localOk,
+      'bridgeFailed': resolved.bridgeFailed,
       'tookMs': tookMs,
     });
     if (effectiveOk && id == 'arbmag.string') {
@@ -3371,7 +3588,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       });
       if (r['rc'] != Status.ok) {
         dbgLog('$activeId: bypass resync failed rc=${r['rc']} '
-            'msg=${r['msg']}');
+            'msg=${r['msg']}',);
       } else {
         final rerr = r['bridgeError'];
         if (rerr != null) dbgLog('$activeId: bypass resync failed: $rerr');
@@ -3643,7 +3860,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 if (intent != null && bridgeFileFrames > 0) {
                   var frame = 0;
                   if (intent.seekRatio != null) {
-                    frame = bridgeSeekFrame(intent.seekRatio!, bridgeFileFrames);
+                    frame = bridgeSeekFrame(intent.seekRatio!, bridgeFileFrames,);
                     if (intent.paused != true) {
                       final rc = injectBridgeFileAt(frame);
                       if (!bridgeTransport.completeStart(
@@ -3696,7 +3913,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             send({
             'evt': 'playing',
             'playing': true,
-            'sourceReqId': reqId,
+            'sourceReqId': reqId
             });
             break;
           }
@@ -4075,10 +4292,11 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           break;
         case 'asioRequestSeq':
           // 虚拟档位请求代号 → reserved1[1]，驱动 init 时捕获。
+          asioRequestSeqMirror = (m['requestSeq'] as num).toInt();
           syncControlMirrors();
           fireControl({
             'op': 'asioSetRequestSeq',
-            'requestSeq': (m['requestSeq'] as num).toInt(),
+            'requestSeq': asioRequestSeqMirror,
           });
           break;
         case 'asiodetect':
@@ -4174,19 +4392,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           unawaited(serializeApoSlot(
             (m['slot'] as num?)?.toInt() ?? 0,
             () => handleApoHarvestState(m),
-          ));
+          ),);
           break;
         case 'apoSnapshotBaseline':
           unawaited(serializeApoSlot(
             (m['slot'] as num?)?.toInt() ?? 0,
             () => handleApoSnapshotBaseline(m),
-          ));
+          ),);
           break;
         case 'apoRestoreBaseline':
           unawaited(serializeApoSlot(
             (m['slot'] as num?)?.toInt() ?? 0,
             () => handleApoRestoreBaseline(m),
-          ));
+          ),);
           break;
         case 'source51':
           // 0=混缩（默认） 1=直通；桥注入（试音）恒走 fold stereo，本旗只管本地渲染。
@@ -4285,7 +4503,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             final path = m['path'] as String;
             if (m['_trustedRejected'] == true) {
-              dbgLog('plugin: load slot $slot rejected (trusted identity changed)');
+              dbgLog('plugin: load slot $slot rejected (trusted identity changed)',);
               pluginMirror[slot] = PluginSlotCfg();
               slotLoadInFlight.remove(slot);
               send({
@@ -4507,7 +4725,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   final pdcRes = await controlRequest({'op': 'pluginGetPdc'});
                   send({
                     'evt': 'pluginPdcSync',
-                    'pdc': pdcRes['pdc'],
+                    'pdc': pdcRes['pdc']
                   });
                 } catch (e) {
                   dbgLog('plugin: pdc sync read failed: $e');
@@ -4589,7 +4807,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               unawaited(
                 handleLocalPluginSlotSetBypass(
                   slot: slot,
-                  bypass: bypassVal,
+                  bypass: bypassVal
                 ),
               );
             }
@@ -4879,6 +5097,13 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         case 'setVizSuspended':
           vizSuspended = (m['value'] as bool?) ?? false;
           break;
+        case 'setDebugMode':
+          final on = (m['value'] as bool?) ?? false;
+          if (debugMode != on) {
+            debugMode = on;
+            if (!on) stopWasapiPerf();
+          }
+          break;
         case 'streamBoundary':
           // ENG-03 流边界（state 侧收口下发）：桥/APO 模式与设备
           // 变更等无 isolate 内嵌调用点的路径经此清本地 handle
@@ -4964,7 +5189,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     );
     liveprogQueue = LiveprogCompileQueue(
       run: (request) => handleLifetime.track(
-        () => liveprogWorker!.compile(request),
+        () => liveprogWorker!.compile(request)
       ),
       onResult: handleLiveprogCompileResult,
     );
@@ -4988,6 +5213,26 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (asioControlMode) {
             fireControl({'op': 'asioFlushAll'});
           }
+        }
+            // RV27-A-07：worker 重启后重放基线与 requestSeq。基线必须
+            // 排在 apopublish（syncFromMirror 身份变化会作废基线）之后；
+            // requestSeq 排在 asioFlushAll 之前/之后均可（setRequestSeq
+            // 激活时自带 flush），统一在此无条件重放，未激活时只存字段、
+            // 激活后 flush 发布。基线若仍被后续身份同步作废，恢复路径
+            // 以 apoBaselineMirror 副本兜底。
+            for (final e in apoBaselineMirror.entries) {
+              fireControl({
+                'op': 'apoSetBaseline',
+                'slot': e.key,
+                'bytes': e.value.bytes,
+              });
+            }
+            final requestSeq = asioRequestSeqMirror;
+            if (requestSeq != null) {
+              fireControl({
+                'op': 'asioSetRequestSeq',
+                'requestSeq': requestSeq,
+              });
         }
       };
     wasapiComWorker = WasapiComWorker();
@@ -5093,13 +5338,6 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   var outReinitNextAt = 0;
   var pumpRounds = 0;
   var procRounds = 0;
-  // 批 I（2026-12-24）：WASAPI 泵卡顿诊断埋点——只测量不修复。
-  // 每 10s 落一行 dbgLog（auradsp_debug_iso.log）并经 wasapiPerf 事件
-  // 送主 isolate → DebugTrace perf/wasapi.stats → ui_perf_report.py。
-  final wasapiPerf = WasapiPumpStats();
-  final wasapiPerfClock = Stopwatch()..start();
-  AudioOut? wasapiPerfOut;
-  int lastWasapiPerfLogUs = 0;
   // 桥 viz 断流守卫（三桥共用：同一时刻只有一个后端出声）：桥引擎停产（VB
   // 退出/暂停无声/组 idle）时 vizRead 持续 null，之前是什么都不发，UI 永冻在
   // 最后一帧。超 1.5s 无新帧：补一帧全零让频谱/电平回落（只补一次）。
@@ -5279,7 +5517,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   final rc = workerRc == Status.ok
                       ? ((r['syncRc'] as num?)?.toInt() ?? -98)
                       : -98;
-                  dbgLog('vaio sync done: rate=$syncRate ch=$syncCh rc=$rc');
+                  dbgLog('vaio sync done: rate=$syncRate ch=$syncCh rc=$rc',);
                   if (rc == 0) {
                     vaioSync.onSuccess(rate: syncRate, channels: syncCh);
                   } else {
@@ -5573,13 +5811,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           noteIdle(DateTime.now().millisecondsSinceEpoch);
           continue;
         }
-        final wasapiStatsOn =
+        final wasapiStatsOn = debugMode &&
             w.started && (w is WasapiOut || w is MirrorAudioOut);
-        if (!w.started) {
-          // 停播后重新开始视为新一段统计（避免把停播间隔算成饿死）。
-          wasapiPerfOut = null;
-        } else if (wasapiStatsOn && !identical(w, wasapiPerfOut)) {
+        if (!wasapiStatsOn) {
+          if (wasapiPerfActive) stopWasapiPerf();
+        } else if (!wasapiPerfActive) {
+          startWasapiPerf();
+          wasapiPerfOut = w;
+        } else if (!identical(w, wasapiPerfOut)) {
+          // 停播后重新开始/换输出视为新一段统计（避免把停播间隔算成饿死）。
           wasapiPerf.reset();
+          wasapiPerfClock
+            ..reset()
+            ..start();
           wasapiPerfOut = w;
         }
         final padding = w.currentPadding();
@@ -5781,18 +6025,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             w.write(bypass ? srcBuf : engOut, frames: frames);
           }
           if (wasapiStatsOn) {
-            final nowUs = wasapiPerfClock.elapsedMicroseconds;
             wasapiPerf.onWrite(
-              nowUs: nowUs,
+              nowUs: wasapiPerfClock.elapsedMicroseconds,
               frames: frames,
               bufferFrames: w.bufferFrames,
               sampleRate: w.sampleRate,
             );
-            if (nowUs - lastWasapiPerfLogUs >= 10000000) {
-              lastWasapiPerfLogUs = nowUs;
-              dbgLog('wasapi-perf: ${wasapiPerf.summaryLine()}');
-              send({'evt': 'wasapiPerf', 'stats': wasapiPerf.snapshot()});
-            }
           }
 
           // 可视化节流拉取：引擎 ~33ms 产一帧（30Hz，仍高于 UI 消费），
@@ -5941,10 +6179,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         }
       }
     }
-    // 批 I：收尾落一次最终诊断快照（只测量不修复）。
-    if (wasapiPerf.writes > 0) {
-      dbgLog('wasapi-perf(final): ${wasapiPerf.summaryLine()}');
-      send({'evt': 'wasapiPerf', 'stats': wasapiPerf.snapshot()});
+    // 批 I：收尾落一次最终诊断快照（只测量不修复；仅调试开启时）。
+    if (wasapiPerfActive) {
+      emitWasapiPerf(finalSnapshot: true);
+      stopWasapiPerf();
     }
     // 收尾：先关闭句柄生命周期门并排空在途任务，再停桥/关 worker/destroy。
     // 桥插件 worker 的原生 FFI 可能仍持桥引擎；若在途任务未排空就 b.stop()，
@@ -5954,7 +6192,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       handleLifetime.beginClosing();
       liveprogQueue?.close();
       drained = await handleLifetime.waitDrained(
-        const Duration(seconds: 10),
+        const Duration(seconds: 10)
       );
       if (!drained) {
         dbgLog(

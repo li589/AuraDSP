@@ -25,8 +25,11 @@ KSU 模块是可选件：`ksu=auto` 时 HAL `.so` 缺失只告警跳过；`requi
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -112,6 +115,22 @@ def _toolchain_android_value(key: str) -> str:
         return ""
 
 
+def _unescape_properties(value: str) -> str:
+    """properties 转义反转义（与 build_watch_dex/build_module 同口径）：
+    Windows local.properties 的 `sdk.dir=D\\:\\Android\\Sdk` 还原为真路径。"""
+    out = []
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if ch == "\\" and i + 1 < len(value) and value[i + 1] in ":\\ ":
+            out.append(value[i + 1])
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def find_android_sdk(env: dict[str, str] | None = None,
                      root: Path | None = None) -> Path | None:
     """定位 Android SDK：显式 env → toolchain android.sdk_root → local.properties。"""
@@ -137,7 +156,8 @@ def find_android_sdk(env: dict[str, str] | None = None,
         for line in text.splitlines():
             line = line.strip()
             if line.startswith("sdk.dir="):
-                p = Path(line.split("=", 1)[1].strip()).expanduser()
+                p = Path(_unescape_properties(
+                    line.split("=", 1)[1].strip())).expanduser()
                 if p.is_dir():
                     return p
     return None
@@ -261,9 +281,62 @@ def _run(cmd: list[str], cwd: Path, what: str,
         raise fail(f"{what} 失败（rc={r.returncode}）")
 
 
+AIDL_GEN_STAMP = ".stamp.json"
+
+
+def _aidl_source_manifest(root_p: Path) -> dict[str, str] | None:
+    """platform-src 中参与生成的 .aidl 清单哈希（相对路径 → sha256）。
+
+    任一分组源目录缺失返回 None（生成必然失败，就绪判定按未就绪）。"""
+    platform_src = root_p / "core" / "android" / "platform-src"
+    manifest: dict[str, str] = {}
+    for _version, dirs in AIDL_GEN_GROUPS:
+        for rel in dirs:
+            src_dir = platform_src / rel
+            if not src_dir.is_dir():
+                return None
+            for f in sorted(src_dir.glob("*.aidl")):
+                manifest[str(f.relative_to(platform_src))] = hashlib.sha256(
+                    f.read_bytes()).hexdigest()
+    return manifest or None
+
+
+def _aidl_gen_stamp(root_p: Path, aidl: str) -> dict:
+    return {
+        "schema": 1,
+        "aidl": aidl,
+        "groups": [[v, list(dirs)] for v, dirs in AIDL_GEN_GROUPS],
+        "include_dirs": list(AIDL_INCLUDE_DIRS),
+        "sources": _aidl_source_manifest(root_p),
+    }
+
+
 def _aidl_gen_ready(root_p: Path) -> bool:
-    gen_src = root_p / "core" / "android" / "aidl-gen" / "gen-src"
-    return gen_src.is_dir() and any(gen_src.rglob("*.cpp"))
+    """RV27 C-06/E-01：就绪 = 印章在场且源清单/分组与当前一致、产物非空。
+
+    无印章的旧生成物、半成品、platform-src 更新后的陈旧桩一律未就绪，
+    触发自动重生，不再「有任意 .cpp 就算数」。"""
+    out_root = root_p / "core" / "android" / "aidl-gen"
+    gen_src = out_root / "gen-src"
+    include = out_root / "include"
+    if not (gen_src.is_dir() and any(gen_src.rglob("*.cpp"))):
+        return False
+    if not (include.is_dir() and any(include.rglob("*.h"))):
+        return False
+    try:
+        stamp = json.loads((out_root / AIDL_GEN_STAMP).read_text(
+            encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if stamp.get("schema") != 1:
+        return False
+    if stamp.get("groups") != [[v, list(dirs)]
+                                for v, dirs in AIDL_GEN_GROUPS]:
+        return False
+    if stamp.get("include_dirs") != list(AIDL_INCLUDE_DIRS):
+        return False
+    manifest = _aidl_source_manifest(root_p)
+    return manifest is not None and stamp.get("sources") == manifest
 
 
 def generate_aidl_gen(*, root: Path | None = None,
@@ -287,9 +360,9 @@ def generate_aidl_gen(*, root: Path | None = None,
             "找不到 aidl（检查 Android SDK build-tools 或 PATH 的 aidl）")
     platform_src = root_p / "core" / "android" / "platform-src"
     out_root = root_p / "core" / "android" / "aidl-gen"
-    tmp_root = out_root.with_name(out_root.name + ".tmp")
-    if tmp_root.exists():
-        shutil.rmtree(tmp_root, ignore_errors=True)
+    # RV27 E-02：唯一 tmp 名防并发构建互删；替换走备份回滚非先删后移。
+    suffix = f"{os.getpid()}-{secrets.token_hex(4)}"
+    tmp_root = out_root.with_name(f"{out_root.name}.tmp-{suffix}")
     gen_src = tmp_root / "gen-src"
     include = tmp_root / "include"
     gen_src.mkdir(parents=True, exist_ok=True)
@@ -319,14 +392,24 @@ def generate_aidl_gen(*, root: Path | None = None,
     except BaseException:
         shutil.rmtree(tmp_root, ignore_errors=True)
         raise
+    (tmp_root / AIDL_GEN_STAMP).write_text(
+        json.dumps(_aidl_gen_stamp(root_p, aidl), ensure_ascii=False,
+                   indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    backup = out_root.with_name(f"{out_root.name}.old-{suffix}")
     try:
         if out_root.exists():
-            shutil.rmtree(out_root)
-        tmp_root.rename(out_root)
+            out_root.rename(backup)
+        try:
+            tmp_root.rename(out_root)
+        except BaseException:
+            if backup.exists() and not out_root.exists():
+                backup.rename(out_root)
+            raise
     except BaseException:
         shutil.rmtree(tmp_root, ignore_errors=True)
         raise
-    logger(f"aidl-gen 已生成: {out_root}")
+    shutil.rmtree(backup, ignore_errors=True)
+    logger(f"aidl-gen 已生成: {out_root}（aidl: {aidl}）")
     return out_root
 
 

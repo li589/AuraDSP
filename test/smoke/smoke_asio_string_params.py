@@ -15,7 +15,7 @@ This smoke pins the three-way contract:
      plus explicitly registered custom text params (comp.bandpack compact channel,
      liveprogmc.code which APO does not carry)
   2. driver loader string id list - 04_asio_driver/AuraAsioEngineLoader.h
-     (payload strings) and 04_asio_driver/AsioDriverShared.h (v3 string slots)
+     (payload strings) and 04_asio_driver/AsioDriverShared.h (v4 string slots)
   3. App-side string ids mirrored into the ASIO payload / string slots
      - app/auradsp_app/lib/engine/audio_isolate_asio.dart
 Required: loader payload list superset-of App payload ids subset-of engine
@@ -57,7 +57,7 @@ BRIDGE_VM = "core/desktop/windows-drivers/bridge/vm_bridge/VmBridge.cpp"
 
 # 不进 APO 字符串槽、但引擎按字符串解析的 custom 参数。必须同时满足：
 # ① 已登记在引擎参数表（PARAM_CUSTOM*）；② App 确实把它们写进 ASIO payload
-# 或 v3 字符串槽。2026-12-18 审查 H-1：comp.bandpack 正是这类盲区（旧抽取
+# 或 v4 字符串槽。2026-12-18 审查 H-1：comp.bandpack 正是这类盲区（旧抽取
 # 只认 strMirror）；liveprogmc.code 是 APO 不支持的 MC 脚本槽（ENG-14）。
 ENGINE_TEXT_CUSTOM_IDS = ["comp.bandpack", "liveprogmc.code"]
 
@@ -155,9 +155,9 @@ check("payload builder has no dynamic strMirror access",
 check("App ASIO payload mirrors a non-empty string id set",
       app_ids is not None and len(app_ids) > 0, f"ids={app_ids}")
 
-check("shared declares v3 string slot ids",
+check("shared declares v4 string slot ids",
       shared_ids is not None and len(shared_ids) > 0, f"ids={shared_ids}")
-check("App declares v3 string slot ids",
+check("App declares v4 string slot ids",
       app_slot_ids is not None and len(app_slot_ids) > 0,
       f"ids={app_slot_ids}")
 check("App string slot ids match shared contract",
@@ -173,9 +173,13 @@ check("string slot caps/offsets are well-formed",
       and all(o >= 8192 for o in shared_offsets)
       and all(shared_offsets[i] + shared_caps[i] <= shared_offsets[i + 1]
               for i in range(len(shared_offsets) - 1))
-      and shared_offsets[-1] + shared_caps[-1] <= 65536,
+      and shared_offsets[-1] + shared_caps[-1] <= 1048576,
       f"caps={shared_caps}, offs={shared_offsets}")
-check("payload string ids and v3 string slots are disjoint",
+check("v4 string slot caps/offsets match engine limits",
+      shared_caps == [4096, 262144, 262144, 262144, 4096, 4096]
+      and shared_offsets == [8192, 12288, 274432, 536576, 798720, 802816],
+      f"caps={shared_caps}, offs={shared_offsets}")
+check("payload string ids and v4 string slots are disjoint",
       not (set(loader_ids or []) & set(shared_ids or [])),
       f"overlap={sorted(set(loader_ids or []) & set(shared_ids or []))}")
 
@@ -233,19 +237,19 @@ check("loader no longer hardcodes a single string id special case",
       'strcmp(id, "graph.order")' not in loader)
 check("loader sends string params as NUL-terminated text (strlen+1)",
       "strlen(vs) + 1" in loader)
-check("loader applies v3 string slots via kAsioStrSlotIds",
+check("loader applies v4 string slots via kAsioStrSlotIds",
       "ApplyStringSlots" in loader and "kAsioStrSlotIds" in loader
       and "text.size() + 1" in loader)
 check("driver reads v3 string slots under seqlock",
       "ASIO_DRIVER_PARAMS_STR_MASK_SLOT" in driver
       and "kAsioStrSlotOffsets" in driver and "kAsioStrSlotCaps" in driver
       and "ApplyStringSlots(m_engine, strMask, strSnapshot)" in driver)
-check("App publisher writes v3 string slots under seqlock",
+check("App publisher writes v4 string slots under seqlock",
       "_packStringSlots()" in dart_asio and "packAsioStringSlot" in dart_asio
       and "_u32![8] = strPack.mask" in dart_asio
       and "_u32![9 + s] = strPack.lengths[s]" in dart_asio
-      and "_asioParamsVersion = 3" in dart_asio
-      and "_asioParamsBytes = 65536" in dart_asio
+      and "_asioParamsVersion = 4" in dart_asio
+      and "_asioParamsBytes = 1048576" in dart_asio
       and "_asioParamsPayloadCap = 8127" in dart_asio
       and "_asioParamsStringsOffset = 8192" in dart_asio)
 

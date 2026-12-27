@@ -10,7 +10,14 @@ class EngineConnectRetry {
     Duration(seconds: 8),
   ];
 
+  /// RV27-A-05：ready 后稳定窗口。ready 后在此窗口内崩溃视为同一次
+  /// 连接失败链，退避计数不清零——否则「ready 后随即崩溃」每轮都先
+  /// 清零再崩溃，3 次上限永不触发、无限重启。稳定运行满窗口后崩溃
+  /// 才视为新故障链，计数重新开始。
+  static const Duration stableWindow = Duration(seconds: 60);
+
   int _attempts = 0;
+  DateTime? _readyAt;
 
   int get attempts => _attempts;
 
@@ -21,7 +28,23 @@ class EngineConnectRetry {
     return retryDelays[_attempts++];
   }
 
+  /// isolate 到达 ready：只记录时刻，不清零退避计数（RV27-A-05）。
+  void noteReady(DateTime now) {
+    _readyAt = now;
+  }
+
+  /// isolate 在 ready 后退出：ready 持续时间满 [stableWindow] 才清零
+  /// 计数；窗口内崩溃保留计数，继续既有退避序列直至耗尽转 fatal。
+  void noteExitAfterReady(DateTime now) {
+    final readyAt = _readyAt;
+    _readyAt = null;
+    if (readyAt != null && now.difference(readyAt) >= stableWindow) {
+      _attempts = 0;
+    }
+  }
+
   void reset() {
     _attempts = 0;
+    _readyAt = null;
   }
 }

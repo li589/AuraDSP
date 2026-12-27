@@ -337,10 +337,19 @@ class BuildNameCollision(unittest.TestCase):
         self.assertEqual(self._main("build"), 0)
         self.assertEqual(self.calls, [("build", [])])
 
-    def test_build_all_runs_group_without_same_name_tool(self):
-        self.assertEqual(self._main("build", "all"), 0)
-        self.assertEqual(self.calls, [("sync-artifacts", [])],
-                         "build all 必须排除同名 build 工具，否则自调用")
+    def test_build_all_is_rejected(self):
+        self.assertEqual(self._main("build", "all"), 2)
+        self.assertEqual(self.calls, [],
+                         "C-13：build all 已取消，不得再顺序跑组内全部工具")
+
+    def test_build_platform_target_dispatches_tool(self):
+        self.assertEqual(self._main("build", "windows", "--verify"), 0)
+        self.assertEqual(self.calls,
+                         [("build", ["--platform", "windows", "--verify"])])
+
+    def test_build_platform_target_rejects_duplicate_platform(self):
+        self.assertEqual(self._main("build", "linux", "--platform", "android"), 2)
+        self.assertEqual(self.calls, [])
 
     def test_build_group_single_target_dispatches(self):
         self.assertEqual(self._main("build", "sync-artifacts"), 0)
@@ -403,15 +412,51 @@ class PackGroupDispatch(unittest.TestCase):
         self.assertEqual(self.calls,
                          [("pack-android", ["--build", "--ksu", "require"])])
 
-    def test_pack_all_only_runs_current_platform(self):
-        self.assertEqual(self._main("pack", "all"), 0)
-        self.assertEqual(self.calls, [("pack-android", [])],
-                         "pack all 不得跑其他平台条目，也不自动追加 --build")
+    def test_pack_all_is_rejected(self):
+        self.assertEqual(self._main("pack", "all"), 2)
+        self.assertEqual(self.calls, [],
+                         "C-13：pack all 已取消，不得再批量打包当前平台全部条目")
+
+    def test_pack_platform_target_dispatches_tool(self):
+        self.assertEqual(self._main("pack", "android", "--build"), 0)
+        self.assertEqual(self.calls,
+                         [("pack", ["--platform", "android", "--build"])])
 
     def test_pack_direct_alias_without_group(self):
         # `run.py pack-android --build` 仍按注册工具直达。
         self.assertEqual(self._main("pack-android", "--build"), 0)
         self.assertEqual(self.calls, [("pack-android", ["--build"])])
+
+
+class GroupZeroExecution(unittest.TestCase):
+    """TLS-05：组批量零执行（无可跑项/全跳过）必须返回 2，不得判绿。"""
+
+    def setUp(self):
+        self._orig = (run.run_tool, run.check_requirements)
+        self.calls = []
+
+        def fake(tool, extra, log=False, quiet=False):
+            self.calls.append((tool["name"], list(extra)))
+            return (0, 0.0)
+
+        run.run_tool = fake
+        run.check_requirements = lambda t: True
+
+    def tearDown(self):
+        run.run_tool, run.check_requirements = self._orig
+
+    def test_gate_all_no_members_returns_2(self):
+        self.assertEqual(run.cmd_group({"tools": []}, "gate", ["all"]), 2)
+        self.assertEqual(self.calls, [])
+
+    def test_gate_all_all_skipped_returns_2(self):
+        run.check_requirements = lambda t: False
+        reg = {"tools": [
+            {"name": "x", "path": "x", "group": "gate", "desc": "x",
+             "platforms": [run.PLATFORM]},
+        ]}
+        self.assertEqual(run.cmd_group(reg, "gate", ["all"]), 2)
+        self.assertEqual(self.calls, [])
 
 
 class VerifySteps(unittest.TestCase):

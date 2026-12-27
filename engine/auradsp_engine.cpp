@@ -18,6 +18,7 @@
  */
 #include "auradsp_engine.h"
 #include "chain/channel_map.h"
+#include "control_call_guard.h"
 #include "dsp/spatial/spatial_hrtf.h"
 #include "engine_internal.h"
 #include "geometry_snapshot.h"
@@ -37,10 +38,6 @@
 #if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
 #include <xmmintrin.h>
 #endif
-
-/* M14 test-only gate (see engine_internal.h). */
-std::atomic<int> g_auradspCtrlTestGate{0};
-std::atomic<int> g_auradspCtrlTestGateEntered{0};
 
 namespace {
 
@@ -225,39 +222,23 @@ static void cleanup_handle(auradsp_handle h) {
     delete h;
 }
 
-/* M14：控制调用在途守卫。先计数再复检 destroying：destroy 置位后等待
- * ctrl_in_flight 归零，因此已进入并等待 ctrl_mutex/lp_compile_mutex 的调用
- * 不会被 delete 抢先；destroy 开始后新到的调用直接返回 E_STATE。 */
-struct ControlCallGuard {
-    auradsp_handle h;
-    bool entered = false;
-
-    explicit ControlCallGuard(auradsp_handle handle) : h(handle) {
-        if (!h) return;
-        h->ctrl_in_flight.fetch_add(1, std::memory_order_seq_cst);
-        if (h->destroying.load(std::memory_order_seq_cst)) {
-            h->ctrl_in_flight.fetch_sub(1, std::memory_order_seq_cst);
-            return;
-        }
-        entered = true;
-        if (g_auradspCtrlTestGate.load(std::memory_order_acquire)) {
-            g_auradspCtrlTestGateEntered.store(1, std::memory_order_release);
-            while (g_auradspCtrlTestGate.load(std::memory_order_acquire)) {
-                std::this_thread::sleep_for(std::chrono::microseconds(100));
-            }
-            g_auradspCtrlTestGateEntered.store(0, std::memory_order_release);
-        }
+/* M14 / RV27-B-01：守卫声明见 control_call_guard.h（plugin/hrtf 导出面
+ * 共用）；实现留本 TU。RV27-B-07：原 test-only 全局门自旋已移除——
+ * dsp_boundary_test 改为持 ctrl_mutex + 轮询 ctrl_in_flight 构造在途
+ * 窗口，生产路径不再常驻测试分支。 */
+ControlCallGuard::ControlCallGuard(auradsp_handle handle) : h(handle) {
+    if (!h) return;
+    h->ctrl_in_flight.fetch_add(1, std::memory_order_seq_cst);
+    if (h->destroying.load(std::memory_order_seq_cst)) {
+        h->ctrl_in_flight.fetch_sub(1, std::memory_order_seq_cst);
+        return;
     }
+    entered = true;
+}
 
-    ~ControlCallGuard() {
-        if (entered) h->ctrl_in_flight.fetch_sub(1, std::memory_order_seq_cst);
-    }
-
-    ControlCallGuard(const ControlCallGuard&) = delete;
-    ControlCallGuard& operator=(const ControlCallGuard&) = delete;
-
-    bool ok() const { return entered; }
-};
+ControlCallGuard::~ControlCallGuard() {
+    if (entered) h->ctrl_in_flight.fetch_sub(1, std::memory_order_seq_cst);
+}
 
 /* ================= ABI 实现 ================= */
 
@@ -453,9 +434,15 @@ void auradsp_destroy(auradsp_handle h) {
         std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
     /* M14：等待已进入的控制调用退出（含等待 lp_compile_mutex/ctrl_mutex
-     * 的调用）。不设上界：提前 delete 会 UAF；控制调用自身有界，最终会
-     * 释放计数。destroy 开始后新到的控制调用由 ControlCallGuard 拒绝。 */
-    while (h->ctrl_in_flight.load(std::memory_order_seq_cst) > 0) {
+     * 的调用与插件长调用）。RV27-B-07：等待有界（30s，远超正常插件
+     * load/scan）——楔死的控制调用不得让 destroy 永久挂起宿主；超时
+     * 整句柄泄漏保命（destroying 保持置位，新调用全被守卫拒绝，在途
+     * 调用退出时只递减计数），绝不提前 delete 制造 UAF。global 引用
+     * 同样不回收：泄漏句柄仍可能触碰全局 NSEEL 运行时。 */
+    for (int waited_us = 0;
+         h->ctrl_in_flight.load(std::memory_order_seq_cst) > 0;
+         waited_us += 100) {
+        if (waited_us >= 30000000) return;  // 泄漏保命，见上
         std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
     {

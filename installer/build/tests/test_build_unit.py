@@ -49,6 +49,23 @@ from installer.build.windows.build import (  # noqa: E402
 )
 
 
+def _mk_aidl_gen_ready(root: Path) -> None:
+    """RV27 C-06：带印章的就绪 aidl-gen 夹具（源清单+分组+产物）。"""
+    for _ver, dirs in android_build.AIDL_GEN_GROUPS:
+        for rel in dirs:
+            d = root / "core" / "android" / "platform-src" / rel
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "Sample.aidl").write_text("package x;\n", encoding="utf-8")
+    out = root / "core" / "android" / "aidl-gen"
+    (out / "gen-src").mkdir(parents=True, exist_ok=True)
+    (out / "include").mkdir(parents=True, exist_ok=True)
+    (out / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+    (out / "include" / "stub.h").write_text("// stub\n", encoding="utf-8")
+    (out / android_build.AIDL_GEN_STAMP).write_text(
+        json.dumps(android_build._aidl_gen_stamp(root, "/sdk/aidl")),
+        encoding="utf-8")
+
+
 class TestParams(unittest.TestCase):
     def test_unified_parse_and_validate(self):
         parser = create_build_parser()
@@ -114,6 +131,46 @@ class TestParams(unittest.TestCase):
         self.assertEqual(
             convert_old_build_args(["--platform", "windows", "--targets", "engine"]),
             ["--platform", "windows", "--targets", "engine"])
+
+    def test_noforce_old_args_and_parser(self):
+        # RV27-C-05：-NoForce 是显式关开关，旧参转换与新 CLI 都要认；
+        # :$false 与既有开关同规（显式关闭该开关本身，不输出）。
+        self.assertEqual(convert_old_build_args(["-NoForce"]), ["--no-force"])
+        self.assertEqual(convert_old_build_args(["-noforce:$true"]),
+                         ["--no-force"])
+        self.assertEqual(convert_old_build_args(["-NoForce:$false"]), [])
+        self.assertEqual(convert_old_build_args(["-NoForce=1"]),
+                         ["--no-force"])
+        parser = create_build_parser(include_platform=False)
+        self.assertFalse(parser.parse_args([]).force)
+        self.assertFalse(parser.parse_args(["--no-force"]).force)
+        self.assertTrue(parser.parse_args(["--force"]).force)
+        # 后出现者胜（与 ps1 显式传参口径一致地可覆盖）。
+        self.assertFalse(
+            parser.parse_args(["--force", "--no-force"]).force)
+        self.assertTrue(
+            parser.parse_args(["--no-force", "--force"]).force)
+        args = parser.parse_args(convert_old_build_args(["-NoForce"]))
+        args.platform = Platform.WINDOWS.value
+        self.assertFalse(BuildParams.from_args(args).force)
+
+    def test_windows_script_contracts(self):
+        # RV27-C-03/C-05/C-11：ps1 静态契约（VM 无 MSVC/PS，待开发机复核）。
+        main_ps1 = ROOT / "installer/build/windows/build_windows.ps1"
+        thin_ps1 = ROOT / "tools/build/windows/build_windows.ps1"
+        toolchain_ps1 = ROOT / "tools/build/toolchain.ps1"
+        main_bytes = main_ps1.read_bytes()
+        self.assertTrue(main_bytes.startswith(b"\xef\xbb\xbf"),
+                        "主 build_windows.ps1 须带 UTF-8 BOM")
+        self.assertTrue(toolchain_ps1.read_bytes().startswith(
+            b"\xef\xbb\xbf"), "toolchain.ps1 含中文须带 UTF-8 BOM")
+        thin = thin_ps1.read_text(encoding="utf-8-sig")
+        self.assertIn("[switch]$NoForce", thin)
+        main = main_bytes.decode("utf-8-sig")
+        # Step 5 先落 projectM 桥对、再 pack staging 补 driver/：
+        # staging 模式的缺桥拒包门不豁免，干净机 dist 才能自包含。
+        self.assertLess(main.index('projectm.py" $DistPortable'),
+                        main.index("python $PackPy --mode staging"))
 
     def test_old_args_flow_into_parser(self):
         parser = create_build_parser(include_platform=False)
@@ -528,10 +585,22 @@ class TestLinuxBuilder(unittest.TestCase):
                 self.assertIsNone(linux_build._external_projectm_sdk())
             self.assertTrue(seen.get("valid"))
 
-    def test_build_projectm_uses_external_sdk_without_rebuild(self):
+    def test_build_projectm_ignores_external_sdk_and_uses_vendor(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
-            _src, external = self._make_sdk_layout(base)
+            src, external = self._make_sdk_layout(base)
+            root = base / "repo"
+            vendor_src = root / "vendor" / "libprojectm" / "source"
+            vendor_src.parent.mkdir(parents=True)
+            shutil.copytree(src, vendor_src)
+            local_install = base / "local-install"
+            (local_install / "lib").mkdir(parents=True)
+            (local_install / "include" / "projectM-4").mkdir(parents=True)
+            (local_install / "include" / "projectM-4" / "core.h").write_text(
+                "", encoding="utf-8")
+            (local_install / "lib" / "libprojectM-4.so").write_bytes(b"so")
+            (local_install / "lib" / "libprojectM-4.so.4").write_bytes(b"so")
+            linux_build._write_sdk_stamp(local_install, vendor_src)
             bridge_build = base / "bridge-build"
             bridge_so = base / "bridge.so"
             bridge_so.write_bytes(b"so")
@@ -541,27 +610,77 @@ class TestLinuxBuilder(unittest.TestCase):
                 calls.append((list(cmd), cwd, what, kw))
 
             def fail_rebuild(*args, **kwargs):
-                raise AssertionError("外部 SDK 有效时不应重编")
+                raise AssertionError("本地 vendor 印章相符时不应重编")
 
-            linux_build._build_projectm(
-                root=base / "repo",
-                pm_sdk_install=base / "local-install",
-                pm_bridge_src=base / "bridge-src",
-                pm_bridge_build=bridge_build,
-                pm_bridge_so=bridge_so,
-                run=fake_run, build_pm_sdk=fail_rebuild,
-                die_fn=lambda m: common.BuildError(m),
-                log_fn=lambda m: None,
-                env={"TOOLCHAIN_MARK": "1"},
-                external_sdk=external,
-            )
+            with mock.patch.object(linux_build, "_external_projectm_sdk",
+                                   return_value=external):
+                linux_build._build_projectm(
+                    root=root,
+                    pm_sdk_install=local_install,
+                    pm_bridge_src=base / "bridge-src",
+                    pm_bridge_build=bridge_build,
+                    pm_bridge_so=bridge_so,
+                    run=fake_run, build_pm_sdk=fail_rebuild,
+                    die_fn=lambda m: common.BuildError(m),
+                    log_fn=lambda m: None,
+                    env={"TOOLCHAIN_MARK": "1"},
+                    external_sdk=external,
+                )
             configure = [c for c, _cwd, what, _kw in calls
                          if what == "projectM bridge configure"]
             self.assertEqual(len(configure), 1)
-            self.assertIn(f"-DAURADSP_PROJECTM_ROOT={external}",
+            self.assertIn(f"-DAURADSP_PROJECTM_ROOT={local_install}",
                           configure[0])
+            self.assertNotIn(f"-DAURADSP_PROJECTM_ROOT={external}",
+                             configure[0])
             self.assertTrue(all(kw.get("env") == {"TOOLCHAIN_MARK": "1"}
                                 for _c, _cwd, _w, kw in calls))
+
+    def test_build_projectm_rebuilds_vendor_even_with_external_sdk(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            src, external = self._make_sdk_layout(base)
+            root = base / "repo"
+            vendor_src = root / "vendor" / "libprojectm" / "source"
+            vendor_src.parent.mkdir(parents=True)
+            shutil.copytree(src, vendor_src)
+            local_install = base / "local-install"
+            (local_install / "lib").mkdir(parents=True)
+            (local_install / "include" / "projectM-4").mkdir(parents=True)
+            (local_install / "include" / "projectM-4" / "core.h").write_text(
+                "", encoding="utf-8")
+            (local_install / "lib" / "libprojectM-4.so").write_bytes(b"so")
+            (local_install / "lib" / "libprojectM-4.so.4").write_bytes(b"so")
+            bridge_build = base / "bridge-build"
+            bridge_so = base / "bridge.so"
+            bridge_so.write_bytes(b"so")
+            calls = []
+            rebuilt = []
+
+            def fake_run(cmd, cwd, what, **kw):
+                calls.append((list(cmd), cwd, what, kw))
+
+            def fake_rebuild(*args, **kwargs):
+                rebuilt.append(1)
+                linux_build._write_sdk_stamp(local_install, vendor_src)
+
+            linux_build._build_projectm(
+                root=root,
+                pm_sdk_install=local_install,
+                pm_bridge_src=base / "bridge-src",
+                pm_bridge_build=bridge_build,
+                pm_bridge_so=bridge_so,
+                run=fake_run, build_pm_sdk=fake_rebuild,
+                die_fn=lambda m: common.BuildError(m),
+                log_fn=lambda m: None,
+                external_sdk=external,
+            )
+            self.assertEqual(rebuilt, [1])
+            configure = [c for c, _cwd, what, _kw in calls
+                         if what == "projectM bridge configure"]
+            self.assertEqual(len(configure), 1)
+            self.assertIn(f"-DAURADSP_PROJECTM_ROOT={local_install}",
+                          configure[0])
 
     def test_build_linux_env_passthrough(self):
         with tempfile.TemporaryDirectory() as td:
@@ -592,8 +711,13 @@ class TestLinuxBuilder(unittest.TestCase):
                 )
             self.assertEqual(pm_kwargs, [{"env": marker}])
             self.assertTrue(calls)
-            self.assertTrue(all(kw.get("env") == marker
-                                for _c, _cwd, _w, kw in calls))
+            engine_env = dict(marker)
+            engine_env["AURADSP_BUILD_PROJECTM_BRIDGE"] = "OFF"
+            for _c, _cwd, what, kw in calls:
+                if what in ("configure", "engine"):
+                    self.assertEqual(kw.get("env"), engine_env)
+                else:
+                    self.assertEqual(kw.get("env"), marker)
 
     def test_linux_builder_build_passes_build_environment(self):
         with tempfile.TemporaryDirectory() as td:
@@ -636,7 +760,9 @@ class TestLinuxBuilder(unittest.TestCase):
             self.assertEqual(projectm_called, [1])
             self.assertEqual(calls[0][0],
                              ["cmake", "--preset", "linux-x64",
-                              "-DAURADSP_BUILD_HOST_X86=ON"])
+                              "-DAURADSP_BUILD_HOST_X86=ON",
+                              "-DAURADSP_BUILD_PROJECTM_BRIDGE=OFF",
+                              "-DAURADSP_PROJECTM_ROOT="])
             self.assertEqual(calls[1][0],
                              ["cmake", "--build", "--preset",
                               "linux-x64-release"])
@@ -644,8 +770,43 @@ class TestLinuxBuilder(unittest.TestCase):
                              ["flutter", "build", "linux", "--release",
                               "--no-tree-shake-icons"])
             self.assertEqual(calls[2][1], app)
-            self.assertEqual(calls[3][0], [sys.executable, str(sync)])
+            self.assertEqual(calls[3][0],
+                             [sys.executable, str(sync), "--config", "Release"])
             self.assertEqual(calls[3][1], root)
+
+    def test_build_linux_debug_command_plan(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            app = root / "app"
+            sync = root / "sync.py"
+            calls = []
+
+            def fake_run(cmd, cwd, what):
+                calls.append((list(cmd), Path(cwd), what))
+
+            def fake_runner(cmd, cwd=None):
+                calls.append((list(cmd), Path(cwd or "."), "sync-exec"))
+                return SimpleNamespace(returncode=0)
+
+            with mock.patch.object(linux_build, "resolve_tool",
+                                   side_effect=lambda n: n):
+                linux_build.build_linux(
+                    root=root, app_dir=app, sync_artifacts=sync,
+                    targets=["engine", "flutter", "sync"], config="Debug",
+                    run=fake_run,
+                    build_projectm=lambda: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    log_fn=lambda m: None, warn_fn=lambda m: None,
+                    runner=fake_runner,
+                )
+            self.assertEqual(calls[1][0],
+                             ["cmake", "--build", "--preset",
+                              "linux-x64-debug"])
+            self.assertEqual(calls[2][0],
+                             ["flutter", "build", "linux", "--debug",
+                              "--no-tree-shake-icons"])
+            self.assertEqual(calls[3][0],
+                             [sys.executable, str(sync), "--config", "Debug"])
 
     def test_build_linux_sync_rc_tolerance(self):
         with tempfile.TemporaryDirectory() as td:
@@ -758,6 +919,35 @@ class TestLinuxBuilder(unittest.TestCase):
             with redirect_stdout(io.StringIO()):
                 builder.clean("Release")
             self.assertFalse(builder.pm_bridge_build.exists())
+
+    def test_sync_artifacts_platform_layout_config(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "sync_artifacts_under_test",
+            ROOT / "tools" / "build" / "sync_artifacts.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with mock.patch.object(mod.sys, "platform", "linux"):
+            sources, targets, dedicated, dist = mod.platform_layout("Debug")
+            self.assertEqual(sources[0][0],
+                             mod.ROOT / "core/desktop/linux/out/Debug")
+            self.assertIn(mod.ROOT / "app/auradsp_app/build/linux/x64/debug/bundle/lib",
+                          targets)
+            self.assertEqual(sources[3][0],
+                             mod.ROOT / "build/projectm-bridge-linux")
+            self.assertIsNone(dedicated)
+            self.assertEqual(dist, "AuraDSP-Linux-x64")
+        with mock.patch.object(mod.sys, "platform", "win32"):
+            sources, targets, dedicated, dist = mod.platform_layout("Debug")
+            self.assertEqual(sources[0][0],
+                             mod.ROOT / "core/desktop/windows/out/Debug")
+            self.assertEqual(sources[3][0],
+                             mod.ROOT / "core/desktop/windows-drivers/out/Debug")
+            self.assertIn(mod.ROOT / "app/auradsp_app/build/windows/x64/runner/Debug",
+                          targets)
+            self.assertEqual(dedicated[1],
+                             mod.ROOT / "core/desktop/windows-drivers/out/Debug/auradsp_engine.dll")
+            self.assertEqual(dist, "AuraDSP-Windows-x64")
 
 
 class TestAndroidBuilder(unittest.TestCase):
@@ -971,10 +1161,7 @@ class TestAndroidBuilder(unittest.TestCase):
             hal_src.mkdir(parents=True)
             (hal_src / "CMakeLists.txt").write_text("# cmake\n",
                                                     encoding="utf-8")
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src").mkdir(parents=True)
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            _mk_aidl_gen_ready(root)
             ndk = root / "ndk"
             (ndk / "build" / "cmake").mkdir(parents=True)
             (ndk / "build" / "cmake"
@@ -1051,10 +1238,7 @@ class TestAndroidBuilder(unittest.TestCase):
             hal_src.mkdir(parents=True)
             (hal_src / "CMakeLists.txt").write_text("# cmake\n",
                                                     encoding="utf-8")
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src").mkdir(parents=True)
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            _mk_aidl_gen_ready(root)
             ndk = root / "ndk"
             (ndk / "build" / "cmake").mkdir(parents=True)
             with self.assertRaises(android_build.HalUnavailable) as ctx:
@@ -1094,10 +1278,7 @@ class TestAndroidBuilder(unittest.TestCase):
             hal_src.mkdir(parents=True)
             (hal_src / "CMakeLists.txt").write_text("# cmake\n",
                                                     encoding="utf-8")
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src").mkdir(parents=True)
-            (root / "core" / "android" / "aidl-gen"
-             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            _mk_aidl_gen_ready(root)
             ndk = root / "ndk"
             (ndk / "build" / "cmake").mkdir(parents=True)
             (ndk / "build" / "cmake"
@@ -1268,10 +1449,7 @@ class TestAndroidBuilder(unittest.TestCase):
                     BuildParams(platform=Platform.ANDROID, ksu="require")))
                 self.assertFalse(builder.validate_environment(
                     BuildParams(platform=Platform.ANDROID, targets=["hal"])))
-            (builder.project_root / "core" / "android" / "aidl-gen"
-             / "gen-src").mkdir(parents=True)
-            (builder.project_root / "core" / "android" / "aidl-gen"
-             / "gen-src" / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+            _mk_aidl_gen_ready(builder.project_root)
             builder.hal_src.mkdir(parents=True, exist_ok=True)
             (builder.hal_src / "CMakeLists.txt").write_text(
                 "# cmake\n", encoding="utf-8")
@@ -1307,10 +1485,7 @@ class TestAndroidBuilder(unittest.TestCase):
         root = Path(td)
         builder = android_build.AndroidBuilder(root)
         builder.app_dir.mkdir(parents=True)
-        (root / "core" / "android" / "aidl-gen" / "gen-src").mkdir(
-            parents=True)
-        (root / "core" / "android" / "aidl-gen" / "gen-src"
-         / "stub.cpp").write_text("// stub\n", encoding="utf-8")
+        _mk_aidl_gen_ready(root)
         builder.hal_src.mkdir(parents=True)
         (builder.hal_src / "CMakeLists.txt").write_text(
             "# cmake\n", encoding="utf-8")
@@ -1667,6 +1842,124 @@ class TestPackkitThinShells(unittest.TestCase):
                 self.assertRaises(SystemExit) as ctx:
             ib.build_staging(args)
         self.assertIn("exit=9", str(ctx.exception))
+
+
+class TestRv27W2Android(unittest.TestCase):
+    """RV27 W2：C-06/E-01/E-02、C-09/E-08、E-06、E-07 回归。"""
+
+    def test_find_android_sdk_unescapes_local_properties(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            sdk = root / "sdk dir"
+            sdk.mkdir()
+            lp = root / "app" / "auradsp_app" / "android"
+            lp.mkdir(parents=True)
+            escaped = str(sdk).replace("\\", "\\\\").replace(":", "\\:").replace(" ", "\\ ")
+            (lp / "local.properties").write_text(
+                f"sdk.dir={escaped}\n", encoding="utf-8")
+            with mock.patch.object(android_build, "_toolchain_android_value",
+                                   return_value=""):
+                self.assertEqual(
+                    android_build.find_android_sdk({}, root), sdk)
+
+    def _aidl_fixture(self, root: Path):
+        for _ver, dirs in android_build.AIDL_GEN_GROUPS:
+            for rel in dirs:
+                d = root / "core" / "android" / "platform-src" / rel
+                d.mkdir(parents=True, exist_ok=True)
+                (d / "Sample.aidl").write_text("package x;\n",
+                                               encoding="utf-8")
+
+    def test_aidl_gen_stamp_gates_readiness(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._aidl_fixture(root)
+            # 无印章的旧生成物（任意 .cpp）不再判就绪
+            gen = root / "core" / "android" / "aidl-gen" / "gen-src"
+            gen.mkdir(parents=True)
+            (gen / "stub.cpp").write_text("// old\n", encoding="utf-8")
+            self.assertFalse(android_build._aidl_gen_ready(root))
+
+            def fake_run(cmd, **kwargs):
+                out = Path(cmd[cmd.index("-o") + 1])
+                hdr = Path(cmd[cmd.index("-h") + 1])
+                (out / "gen.cpp").write_text("// gen\n", encoding="utf-8")
+                (hdr / "gen.h").write_text("// gen\n", encoding="utf-8")
+                return SimpleNamespace(returncode=0)
+
+            android_build.generate_aidl_gen(
+                root=root, aidl_exe="/sdk/build-tools/35.0.0/aidl",
+                env={}, log_fn=lambda m: None, runner=fake_run)
+            self.assertTrue(android_build._aidl_gen_ready(root))
+            stamp = json.loads((root / "core" / "android" / "aidl-gen"
+                                / ".stamp.json").read_text(encoding="utf-8"))
+            self.assertIn("35.0.0", stamp["aidl"])
+            # platform-src 变更后印章失效
+            src = next((root / "core" / "android" / "platform-src")
+                       .rglob("Sample.aidl"))
+            src.write_text("package y;\n", encoding="utf-8")
+            self.assertFalse(android_build._aidl_gen_ready(root))
+
+    def test_aidl_gen_failure_preserves_previous(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._aidl_fixture(root)
+
+            def ok_run(cmd, **kwargs):
+                out = Path(cmd[cmd.index("-o") + 1])
+                hdr = Path(cmd[cmd.index("-h") + 1])
+                (out / "gen.cpp").write_text("// v1\n", encoding="utf-8")
+                (hdr / "gen.h").write_text("// v1\n", encoding="utf-8")
+                return SimpleNamespace(returncode=0)
+
+            android_build.generate_aidl_gen(
+                root=root, aidl_exe="/sdk/aidl", env={},
+                log_fn=lambda m: None, runner=ok_run)
+            with self.assertRaises(Exception):
+                android_build.generate_aidl_gen(
+                    root=root, aidl_exe="/sdk/aidl", env={},
+                    log_fn=lambda m: None,
+                    die_fn=lambda m: common.BuildError(m),
+                    runner=lambda *a, **kw: SimpleNamespace(returncode=3))
+            kept = (root / "core" / "android" / "aidl-gen" / "gen-src"
+                    / "gen.cpp")
+            self.assertEqual(kept.read_text(encoding="utf-8"), "// v1\n")
+            self.assertTrue(android_build._aidl_gen_ready(root))
+            leftovers = [p.name for p in (root / "core" / "android").iterdir()
+                         if ".tmp" in p.name or ".old" in p.name]
+            self.assertEqual(leftovers, [])
+
+    def test_ksu_freshness_covers_engine_and_platform_src(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "ksu_build_module_rv27",
+            ROOT / "core" / "android" / "ksu_module" / "build_module.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            so = base / "libauradsp_effect.so"
+            so.write_bytes(b"so")
+            old = so.stat().st_mtime - 100
+            os.utime(so, (old, old))
+            for rel in ("engine/core.cpp", "platform-src/x.aidl",
+                        "stubs/y.h", "aidl-gen/gen-src/z.cpp"):
+                f = base / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text("x", encoding="utf-8")
+                with mock.patch.object(mod, "ANDROID_DIR", str(base)):
+                    self.assertIsNotNone(mod.check_freshness(str(so)), rel)
+                f.unlink()
+            with mock.patch.object(mod, "ANDROID_DIR", str(base)):
+                self.assertIsNone(mod.check_freshness(str(so)))
+
+    def test_watch_dex_tool_versions_declared(self):
+        text = watch_dex.tool_versions(
+            "/sdk/platforms/android-35/android.jar",
+            "/sdk/build-tools/35.0.0/d8", "/usr/bin/javac")
+        self.assertIn("android-35", text)
+        self.assertIn("35.0.0", text)
+        self.assertIn("javac", text)
 
 
 if __name__ == "__main__":

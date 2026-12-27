@@ -311,6 +311,109 @@ def test_publish_release_wiring():
           str([(g.name, g.status) for g in bad]))
 
 
+def test_publish_recheck_and_git_fail_closed():
+    """RV27-C-08：发布前复跑 publish_gates；git status 失败按脏处理。"""
+    import types
+    ver = {"AURADSP_TAG": "v0.1.0"}
+    head = "a" * 40
+
+    def fake_git(*, branch="main", status="", tag=head, head_full=head):
+        def git(*argv):
+            if argv[:2] == ("rev-parse", "--abbrev-ref"):
+                return branch
+            if argv == ("rev-parse", "HEAD"):
+                return head_full
+            if argv[:2] == ("rev-parse", "-q"):
+                return tag
+            if argv[:1] == ("status",):
+                return status
+            raise AssertionError(f"unexpected git argv: {argv}")
+        return git
+
+    gates = release.current_publish_gates(
+        ver, git=fake_git(), which=lambda name: "gh")
+    check("C-08 复检干净树全绿", all(g.status == "OK" for g in gates),
+          str([(g.name, g.status, g.detail) for g in gates]))
+
+    dirty = release.current_publish_gates(
+        ver, git=fake_git(status=" M app/l10n/gen/x.dart"),
+        which=lambda name: "gh")
+    check("C-08 构建后变脏复检判红",
+          [g.name for g in dirty if g.status == "FAIL"] == ["发布工作区"],
+          str([(g.name, g.status) for g in dirty]))
+
+    # git status 单独失败（None）：不得误判干净，detail 须明示失败原因。
+    failed = release.current_publish_gates(
+        ver, git=fake_git(status=None), which=lambda name: "gh")
+    worktree = [g for g in failed if g.name == "发布工作区"]
+    check("C-08 git status 失败按脏处理（fail-closed）",
+          len(worktree) == 1 and worktree[0].status == "FAIL"
+          and "status" in worktree[0].detail,
+          str([(g.name, g.status, g.detail) for g in failed]))
+
+    moved = release.current_publish_gates(
+        ver, git=fake_git(branch="feature/linux", tag="b" * 40),
+        which=lambda name: None)
+    check("C-08 复检拦截分支/tag/gh 变化",
+          {g.name for g in moved if g.status == "FAIL"}
+          == {"发布分支", "发布标签", "发布工具"},
+          str([(g.name, g.status) for g in moved]))
+
+    # assert_publishable：全绿放行，任一 FAIL 抛 die（SystemExit）。
+    release.assert_publishable(ver, git=fake_git(), which=lambda name: "gh")
+    check("C-08 assert_publishable 干净放行", True)
+    try:
+        release.assert_publishable(
+            ver, git=fake_git(status="?? stray.txt"),
+            which=lambda name: "gh")
+        check("C-08 assert_publishable 脏树拒绝发布", False)
+    except SystemExit:
+        check("C-08 assert_publishable 脏树拒绝发布", True)
+
+    # _git 本身：非零退出 / OSError 返回 None（与空输出可区分）。
+    orig_run = release.subprocess.run
+    try:
+        release.subprocess.run = lambda *a, **kw: types.SimpleNamespace(
+            returncode=128, stdout="", stderr="fatal")
+        check("C-08 _git 非零退出返回 None",
+              release._git("status", "--porcelain") is None)
+        release.subprocess.run = lambda *a, **kw: types.SimpleNamespace(
+            returncode=0, stdout="  \n", stderr="")
+        check("C-08 _git 干净空输出返回空串",
+              release._git("status", "--porcelain") == "")
+
+        def _raise_oserror(*a, **kw):
+            raise OSError("no git")
+        release.subprocess.run = _raise_oserror
+        check("C-08 _git OSError 返回 None",
+              release._git("status", "--porcelain") is None)
+    finally:
+        release.subprocess.run = orig_run
+
+    # _head：status 失败 -> dirty=True；status 干净 -> dirty=False。
+    orig_git = release._git
+    try:
+        release._git = lambda *argv: (
+            "abc1234" if argv[:1] == ("rev-parse",) else None)
+        check("C-08 _head status 失败判脏", release._head() == ("abc1234", True),
+              str(release._head()))
+        release._git = lambda *argv: (
+            "abc1234" if argv[:1] == ("rev-parse",) else "")
+        check("C-08 _head status 干净判净",
+              release._head() == ("abc1234", False), str(release._head()))
+    finally:
+        release._git = orig_git
+
+    # 接线：_main_impl 必须在 publish_release 之前调用 assert_publishable，
+    # 否则复检函数存在也挡不住脏树发布。
+    src = (_INSTALLER / "release.py").read_text(encoding="utf-8")
+    impl = src[src.index("def _main_impl"):]
+    check("C-08 发布前复检接线（assert 在 publish 之前）",
+          "assert_publishable(ver)" in impl
+          and impl.index("assert_publishable(ver)")
+          < impl.index("publish_release(result, ver)"))
+
+
 def test_dry_run_opens_no_progress_window():
     # INS-14-7：--dry-run 不落产物，与 --help/--plan 同口径不开窗。
     opened: list[str] = []
@@ -380,6 +483,7 @@ def main() -> int:
         test_final_appearing_during_post_check_is_not_replaced,
         test_failed_publish_names_staging_dir,
         test_publish_release_wiring,
+        test_publish_recheck_and_git_fail_closed,
         test_dry_run_opens_no_progress_window,
         test_build_fixable_gates_and_fresh_artifacts,
     )

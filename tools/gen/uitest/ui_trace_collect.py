@@ -230,6 +230,9 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
                     continue
                 if same_point:
                     prev['repeat'] = prev.get('repeat', 1) + 1
+                    # 合并后 lastValue 必须是最后一次点击后的值（旧实现保留
+                    # 首次值，repeat 偶数次时生成器等值断言会拿到过期值）。
+                    prev['lastValue'] = data.get('value')
                     stats['merged_repeats'] += 1
                     last_ts = ts
                     continue

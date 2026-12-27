@@ -132,6 +132,7 @@ def main() -> int:
         # INS-26：复用 installer 目录必须带策略印章；fixture 按
         # pack 默认策略（unsigned+skip、无 pin）落章，哈希对齐假件。
         (inst / "installer-stamp.json").write_text(json.dumps({
+            "stampVersion": 2,
             "buildType": "Release",
             "signatureMode": "unsigned",
             "setupSignatureCheck": "skip",
@@ -141,6 +142,13 @@ def main() -> int:
             "wizardSha256": hashlib.sha256(
                 (inst / "wizard" / "auradsp_setup.exe").read_bytes()
             ).hexdigest(),
+            # RV27-C-02：印章 v2 覆盖 wizard 全树，fixture 同口径落章。
+            "wizardFiles": {
+                f.relative_to(inst / "wizard").as_posix():
+                hashlib.sha256(f.read_bytes()).hexdigest()
+                for f in sorted((inst / "wizard").rglob("*"))
+                if f.is_file()
+            },
         }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
         out = base / "out"

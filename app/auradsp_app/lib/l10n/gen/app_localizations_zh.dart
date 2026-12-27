@@ -4713,6 +4713,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String noticeParamBridgePartial(String id) {
+    return '参数 $id 已在本地引擎生效，但桥引擎未接受，桥内仍是旧值';
+  }
+
+  @override
+  String noticeParamLocalPartial(String id) {
+    return '参数 $id 已在桥引擎生效，但本地引擎未接受，退出桥模式后将重试应用';
+  }
+
+  @override
   String get noticeCaptureInterrupted => '音频捕获中断（设备断开或被占用），捕获链已停止';
 
   @override

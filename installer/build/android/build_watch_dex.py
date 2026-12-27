@@ -137,6 +137,17 @@ def pick_d8(sdk: str) -> str:
     return max(cands, key=_version_key)
 
 
+def tool_versions(android_jar: str, d8: str, javac: str | None) -> str:
+    """RV27 E-06：声明实际选用的工具版本（最高版本策略的可见性）。
+
+    dex 字节随 android.jar/d8/javac 版本漂移，--check 假红时先看这里
+    是否与入库 dex 的生成机一致，再判断源码是否真漂移。"""
+    jar_ver = os.path.basename(os.path.dirname(android_jar))
+    d8_ver = os.path.basename(os.path.dirname(d8))
+    return (f"android.jar={jar_ver} d8={d8_ver} "
+            f"javac={javac or '未找到'}")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sdk")
@@ -149,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     javac = shutil.which("javac")
     if not javac:
         raise SystemExit("javac not found on PATH")
+    print(f"watch-dex 工具: {tool_versions(android_jar, d8, javac)}")
 
     sources = sorted(glob.glob(
         os.path.join(SRC, "com", "auradsp", "watch", "*.java")))
@@ -183,7 +195,8 @@ def main(argv: list[str] | None = None) -> int:
             def _sha(path):
                 return hashlib.sha256(open(path, "rb").read()).hexdigest()
             if not os.path.isfile(ASSET) or _sha(dex) != _sha(ASSET):
-                print("watch_daemon.dex 与源码不一致，请重跑 "
+                print("watch_daemon.dex 与源码不一致（或工具版本与生成机"
+                      "不同，见上方工具行），请重跑 "
                       "python tools/run.py build-watch-dex")
                 return 1
             print("watch_daemon.dex 新鲜度 OK")

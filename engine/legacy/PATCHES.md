@@ -2555,8 +2555,12 @@ legacy Enable/SetParam/SetGain 双提交、RT 立体声读工作集/MC 读设备
 `dsp/spatial/spatial_late.cpp`（reset 只清有效延迟长度）、
 `dsp/dsp_spatial.cpp`（rollTilt/airA/airG/全通长度/HRIR taps 块首外提；
 HRIR 卷积拆不回绕+回绕两段去逐 tap while）。非 legacy 条目，按门禁
-G2 仍在本册登记编号。行为逐值不变（求和顺序与系数同式），仅去 RT
-热路径重复除法/超越函数与回绕分支。
+G2 仍在本册登记编号。行为基本不变、仅去 RT 热路径重复除法/超越
+函数与回绕分支；订正（RV27-B-09）：linear_tap 步长预计算
+（n*step 代替 n*(src-1)/(dst-1)）使重采样 tap 末位可与旧式差
+1 ulp 量级，「逐值不变」不成立（听感无关）。其余求和顺序与
+系数同式。RV27-B-09 起 HRIR 重采样整体移到控制线程 load，
+RT commit 只做整行拷贝。
 
 ## P-125 采样率相关兜底（2026-12-24，RV18-F-08）
 

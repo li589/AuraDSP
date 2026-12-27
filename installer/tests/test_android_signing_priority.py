@@ -352,6 +352,87 @@ def test_child_signing_env_overlays_toolchain_then_signing():
             assert child["GRADLE_USER_HOME"] == "/gradle"
 
 
+def test_rv27_empty_env_disables_toolchain_signing():
+    """C-12：显式空 env = 禁用该变量，不回退 toolchain。"""
+    cfg = {"keystore": "/k.jks", "store_password": "sp",
+           "key_alias": "a", "key_password": "kp"}
+    env = {v: "" for v in ALL_VARS}
+    with mock.patch.object(signing, "_toolchain_signing", return_value=cfg):
+        merged, origins = signing.effective_signing_env(env)
+    assert merged == {}, merged
+    assert all(o == "disabled" for o in origins.values()), origins
+
+
+def test_rv27_password_spaces_preserved():
+    """C-12：密码首尾空格不 trim；keystore/alias 仍 trim。"""
+    env = {"AURADSP_KEYSTORE": "  /k.jks  ",
+           "AURADSP_KEYSTORE_PASSWORD": "  sp  ",
+           "AURADSP_KEY_ALIAS": " a ",
+           "AURADSP_KEY_PASSWORD": " kp "}
+    with mock.patch.object(signing, "_toolchain_signing", return_value={}):
+        merged, _ = signing.effective_signing_env(env)
+    assert merged["AURADSP_KEYSTORE_PASSWORD"] == "  sp  "
+    assert merged["AURADSP_KEY_PASSWORD"] == " kp "
+    assert merged["AURADSP_KEYSTORE"] == "/k.jks"
+    assert merged["AURADSP_KEY_ALIAS"] == "a"
+    cfg = {"store_password": "  tc-sp  "}
+    with mock.patch.object(signing, "_toolchain_signing", return_value=cfg):
+        merged, _ = signing.effective_signing_env({})
+    assert merged["AURADSP_KEYSTORE_PASSWORD"] == "  tc-sp  "
+
+
+def test_rv27_password_cmd_cached_across_calls():
+    """C-12：同一 password_cmd 一次进程内只执行一次。"""
+    cfg = {"keystore": "/k.jks", "key_alias": "a",
+           "store_password_cmd": "get-sp", "key_password_cmd": "get-kp"}
+    calls = []
+
+    def fake_cmd(cmd):
+        calls.append(cmd)
+        return "pw-" + cmd
+
+    signing._password_cmd_cache.clear()
+    try:
+        with mock.patch.object(signing, "_toolchain_signing",
+                               return_value=cfg), \
+                mock.patch.object(signing, "_password_from_cmd", fake_cmd), \
+                mock.patch.object(signing, "_overlay_toolchain_env",
+                                  side_effect=lambda base: dict(base)):
+            signing.signing_env_detail({})
+            signing.child_signing_env({})
+            signing.signing_env_status({})
+        assert sorted(calls) == ["get-kp", "get-sp"], calls
+    finally:
+        signing._password_cmd_cache.clear()
+
+
+def test_rv27_toolchain_parse_error_surfaced_in_detail():
+    """E-09：toolchain 解析失败原因进告警文案，不与未配置混同。"""
+    bad = SimpleNamespace(
+        load=mock.Mock(side_effect=ValueError("bad json at line 3")))
+    with mock.patch.object(signing, "_load_toolchain", return_value=bad):
+        detail = signing.signing_env_detail({})
+    assert "bad json at line 3" in detail, detail
+
+
+def test_rv27_find_android_sdk_unescapes_local_properties():
+    """C-09/E-08：sdk.dir 转义反转义。"""
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        sdk = td / "sdk dir"
+        sdk.mkdir()
+        local = td / "local.properties"
+        escaped = (str(sdk).replace("\\", "\\\\")
+                   .replace(":", "\\:").replace(" ", "\\ "))
+        local.write_text(f"sdk.dir={escaped}\n", encoding="utf-8")
+        with mock.patch.dict("os.environ", {}, clear=True), \
+                mock.patch.object(signing, "_toolchain_android",
+                                  return_value={}), \
+                mock.patch.object(signing.paths,
+                                  "ANDROID_LOCAL_PROPERTIES", local):
+            assert signing.find_android_sdk() == sdk
+
+
 def main() -> int:
     # RV18-TLS-01 附带：本文件此前无 __main__ 入口、CI 亦未接线，
     # `python <file>` 直跑零执行（假绿）。补直跑入口与同目录口径一致。
