@@ -96,8 +96,29 @@ OS 头（`windows.h` / `mmdeviceapi.h` 等）与平台符号（`_WIN32` / `_wfop
 
 - `engine/legacy/` 视同 vendor 只读；补丁必须 `[PATCHED-AuraDSP P-xxx]` +
   `engine/legacy/PATCHES.md` 登记；comment 级改动也要登记。升级 = 重提覆盖。
-  当前登记 14 条（P-001~P-014，P-003 保留编号），源码内 38 处标记（以 PATCHES.md 实测为准）。
+  当前登记 128 条（编号单调递增、永不复用；P-003／P-036 为预留编号），源码内 527 处标记——以 `engine/legacy/PATCHES.md` 与 `python tools/gates/patch_id_scan.py` 的实测为准（2026-12-28 核对）。
 - legacy 黑盒内的效果（如 tube），engine 侧只能开关+调参；要动音色必须走 legacy 补丁
   （P-011 范例），禁止在 engine 侧“包一层假装”。
 - 目录内 include 一律相对/裸名；engine 侧引用 legacy 头必须写 `legacy/jdsp/...`
   （依赖 `${API}` 即 `engine/` 在包含路径上），勿再写裸 `jdsp/...`。
+
+## 5. 插件宿主崩溃隔离守卫的覆盖面（PLG-61，2026-12-28 登记）
+
+守卫按**调用面逐处设防**，不是「只在 process 与 load/activate」——那是审查转述里的窄口径，
+活文档从未这样规定；按窄口径删守卫会重新打开已实测过的崩溃面。Windows 走 SEH `__try`，
+非 MSVC 同构 `try/catch(...)`。MSVC 的 `__try` 不能出现在需要 C++ 对象展开的函数里（C2712），
+所以一律隔离到参数全为指针/POD 的无对象函数，再由调用方按返回值闩锁或旁路。现存守卫：
+
+| 调用面 | 守卫函数（位置） | 防的是什么 |
+|---|---|---|
+| 逐槽 process | `processSlotGuarded`／`processInterleavedGuarded`（`plugins/driver/plugin_host_manager.cpp`） | RT 内插件异常：按槽闩锁故障、其余槽照常 |
+| load / activate / reactivate | `loadActivateGuarded`／`reactivateGuarded`（同上） | 加载与激活路径的异常，回传失败类别 |
+| 泵任务 | `runTaskGuarded`（`plugins/platform/win32/module_pump.h`） | save/loadPreset/unload 等任务内异常 → 泵毒化，各实例超时后自行隔离，不炸进程 |
+| 深扫元数据 | `queryMetadataGuarded`（`plugins/platform/win32/host/auradsp_plugin_host_main.cpp`） | 探针 AV 只废掉该候选，不杀宿主、不丢整轮进度 |
+| VST2 实例 | `safeCallMainProc`／`safeCallDispatcher`／`safeCallProcess{,Float}`／`safeCallGetParameter`／`safeCallSetParameter`（`plugins/formats/vst2/vst2_instance.cpp`） | 全 opcode 的 dispatcher 与 get/setParameter |
+| VST2 元数据 | `safeCallMainProc`／`safeCallControl`（`plugins/formats/vst2/vst2_metadata.cpp`） | 扫描期实例化与控制查询 |
+| VST3 | 连接点 `connect`（lambda `safeConnect`）；编辑器 `setFrame(nullptr)`／`removed()`／`release()`（`plugins/formats/vst3/vst3_instance.cpp`） | 编辑器 teardown 实测会崩 |
+| CLAP | 编辑器 `gui->hide`／`gui->destroy`（`plugins/formats/clap/clap_instance.cpp`） | 同上 |
+
+- 不要以「SEH 只该在 process 与 load/activate」为由删上表任何一处；新增守卫在上表补一行（调用面／位置／理由）。
+- 守卫只收同步硬件异常与 C++ 异常；挂死（死循环／等锁）仍靠超时与杀宿主，CFG 快速失败类（如 0xC0000409）兜不住。

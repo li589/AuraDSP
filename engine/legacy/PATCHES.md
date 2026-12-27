@@ -6,11 +6,20 @@
 > **编号是唯一真相源**（D6，2026-10-24）：`P-NNN` 单调递增、永不复用，每条在下方有
 > `## P-NNN` 章节。工程专项代号（`B1-c` / `D7` / `Z13` / `M3.5-c` …）一律**降级为别名**，
 > 写在编号之后（如 `P-018 B1-c`），只用于和审查报告章节对照，**不再单独充当编号**。
-> 收录口径（RV18-ENG-30 订正）：P-031/P-041/P-042/P-043/P-101..P-105/P-113 为非 legacy 条目
-> （app/UI/参数表/预设/探针），历史混入本册保留编号不迁移；新条目非 legacy 改动应登记到对应审查册。
+> 收录口径（RV18-ENG-30 订正；2026-12-28 按各条「位置」全量复核）：门禁 G2 只认代码标记——
+> 不论目录，代码里有 `[PATCHED-AuraDSP P-NNN]` 就必须在本册有 `## P-NNN` 章节，所以本册不只收 legacy 改动。
+> **纯非 legacy 条目**（改动全在 `engine/legacy/` 之外：app/UI、参数表、预设、探针、桥、自研 DSP 链）：
+> P-026～P-032、P-035、P-040～P-043、P-047、P-101、P-102、P-104、P-105、P-113、P-124、P-125——
+> 历史混入本册，保留编号不迁移；其余条目都含 `engine/legacy/` 改动（不少同时改了宿主侧，不逐条区分）。
+> 订正：旧口径把 P-103 记作非 legacy（`CompBandParams.kneeDb` 在 `jdsp_header.h`），并漏了
+> P-030／P-035／P-124／P-125。新条目非 legacy 改动应登记到对应审查册；若代码里仍打了标记，按 G2 在本册登记。
 >
-> 门禁 `tools/gates/patch_id_scan.py`（随 `smoke_d6_patch_ids.py` 运行）强制三件事：
-> 每个代码标记必须紧跟 `P-\d{3}`；该编号必须在本文件有登记；同一别名不得映射到两个编号。
+> 门禁 `tools/gates/patch_id_scan.py`（随 `smoke_d6_patch_ids.py` 运行，即 `gate all` 的一环）强制六件事：
+> G1 每个代码标记必须紧跟 `P-\d{3}`；G2 该编号必须在本文件有 `## P-NNN` 章节；
+> G3 同一别名不得映射到两个编号；G4 本文件不得有重复的 `## P-NNN` 章节；G5 代码文件读取失败即报错；
+> G6 每条登记至少要有一处以它开头的代码标记（预留编号等例外列在门禁的 `REVERSE_ALLOWLIST` 并写明理由）。
+> 注意 G6 只认标记里的**第一个**编号：`[PATCHED-AuraDSP P-096/P-098/P-099]` 只给 P-096 记账，
+> 其余编号要各自另起一处标记。
 
 ## P-001 liveprogWrapper.c — 宿主滑块注册（2026-10-09）
 
@@ -2209,6 +2218,10 @@ v11/349 槽、`apo_engine_test` PASS。
 **边界（已登记）**：这是频域检波加权近似，不是时域侧链滤波；强低频
 经分析窗泄漏到高频带时仍可能有限触发，未加入低/高频行为断言。
 
+> **superseded 附录（2026-12-28）**：本条的「一阶幅频加权 `|H|=f/sqrt(f²+fc²)`」
+> 已被 P-100（低于截止的 bin 硬门）再被 P-118（连续六阶）取代；参数 `comp.sc_hpf`
+> 与「只衰减检波、主音频路径不变」的口径不变。正文保留作历史。
+
 **验收**：`dsp_boundary_compressor`（布局/提交）、`smoke_comp` 默认/
 roundtrip/clamp/NaN、`smoke_apo_param_layout` v12/350 槽、`apo_engine_test` PASS。
 
@@ -2253,7 +2266,16 @@ octaveSmooth 的归一化网格位置，不是 `idx*spectralRate`；按线性率
 把 60Hz 映射到 1.7kHz、整段错位。已由 P-098 修复，60Hz/1kHz 分带 smoke
 通过。
 
+> **superseded 附录（2026-12-28）**：正文「7×7 band 参数」已被 P-103 的每段 knee
+> 扩为 7×8（`CompBandParams.kneeDb`、`comp.bandN.knee`）；「完整 APO/会话镜像与逐段
+> 行为 smoke 仍属 P2 后续」已由 P-103～P-105 及 P-114「压缩器 P2 收口」落实。此后对提交
+> 与增益律的修正见 P-109（拒绝非有限）、P-112（影子槽 FIFO／attack 重建）、P-121（范围
+> 钳制）、P-123（路径率双表）。正文保留作历史。
+
 ## P-098 jdsp/Effects/dynamic.c — CWT/STFT 段映射频率修复（2026-12-17）
+
+**位置**：`jdsp/Effects/dynamic.c` — `comp_bin_freq`（公式本体，代码标记 `P-098`／`P-099`）
+与 `CompressorBandIndex`（消费方，标记 `P-096/P-098/P-099`）。
 
 **根因**：CWT/STFT（tfresolution 0..2）的 `CompressorBandIndex` /
 `comp_detector_db` 把 smallGrid `idx` 当成 `idx*spectralRate`；实际
@@ -2271,6 +2293,9 @@ P1d scHpf 与 P2 段映射共用该函数。
 
 ## P-099 jdsp/Effects/dynamic.c — CWT 96k 段映射修正（2026-12-17）
 
+**位置**：`jdsp/Effects/dynamic.c` — `comp_bin_freq` 的 CWT/STFT 分支
+（`lv1 * procUpTo * fs / fftLen`，代码标记 `P-098`／`P-099`）。
+
 **根因**：`lv1[]` 按 `xLim=procUpTo` 归一化，不是按 `fs/2`。48k 下
 `procUpTo≈halfLen` 时原公式近似成立，96k 下 `procUpTo` 只有约一半，
 `lv1*fs/2` 会把 60Hz/1kHz 映射到一半频率，7 段整体错位。
@@ -2279,6 +2304,14 @@ P1d scHpf 与 P2 段映射共用该函数。
 音频回归（60Hz 压缩 / 1kHz 通过）。
 
 ## P-100 jdsp/Effects/dynamic.c + test/smoke/smoke_comp.py — Sidechain HPF 硬门与音频断言（2026-12-17）
+
+**位置**：`jdsp/Effects/dynamic.c` — 检波侧链高通（`comp_detector_db`）；
+`test/smoke/smoke_comp.py`（200 Hz 截止下的真实音频断言）。
+
+> **superseded 附录（2026-12-28）**：本条的「低于 cutoff 的 bin 硬门」实现已被
+> P-118（连续六阶 + 预计算衰减表 `scHpfDb[]`）取代，代码里不再有硬门可锚；函数头
+> 保留 `P-095/P-100` 标记作历史。门禁反向检查据此豁免（见 `patch_id_scan.py`
+> 的 `REVERSE_ALLOWLIST`）。正文保留作历史。
 
 **改动**：检波侧链高通从一阶幅频权重改为“低于 cutoff 的 bin 硬门 +
 高于 cutoff 一阶权重”，仍只作用检波；`smoke_comp` 新增 200Hz 截止下

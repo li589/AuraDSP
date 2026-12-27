@@ -137,6 +137,7 @@ POSIX 泵/HRIR 握手/链序/IIR 三集的 Linux 分支无 ctest 覆盖。建议
 - **RV18-ENG-28** convolver 刷新路径忽略 -3，ir_ready 元数据仍称就绪（jdspController.c:588-594；现唯一调用方 benchmark）。 **【2026-12-24 已修复 · 批 F 行为档：刷新路径返回 convRc（提交 4fed7136）】**
 - **RV18-ENG-29** CompressorDisable 控制线程直写 comp_gr_band[7] 与 RT 数据竞争（dynamic.c:2422-2426；实际后果限 GR 读数混合）。 **【2026-12-21 复核已完成 · 批 F 防御档：CompressorDisable 不再跨线程写 GR 计量（P-108）】**
 - **RV18-ENG-30** PATCHES 登记核对 4 条：P-097..P-100/P-103 核心代码无 [PATCHED-AuraDSP] 标记（尤其 comp_bin_freq 公式无锚点）；P-095/096/097/101 正文已被后续推翻未标 superseded；P-101..P-105 非 legacy 条目混入 legacy 登记册；反向核对残余（格式/实现细节）。详见 part-legacy-chain §3。
+  - **2026-12-28 残余闭合**：`PATCHES.md` 头部「收录口径」按 128 条「位置」全量复核重写（纯非 legacy 20 条；订正 P-103 误列、补漏 P-030／P-035／P-124／P-125）；`comp_bin_freq` 补 P-098／P-099 代码锚点并移出 G6 豁免表，P-100 的豁免理由订正为「实现已被 P-118 取代、无存留代码可锚」；P-095／P-097／P-100 补 superseded 附注。
 - **RV18-ENG-31** ASIO 契约 smoke 抽取面仍可被动态 id 绕过（strMirror.entries/插值 id 盲视）。
 - **RV18-ENG-32** ensureScanClient 复用判据与 alive() 初态矛盾，锁内析构最长阻塞 ~2.5s；析构未显式关停扫描宿主。
 - **RV18-ENG-33** 新测试断言强度：applied 首段竞态自证、outcome 未测取消/迟到两态（注释声称三态）。

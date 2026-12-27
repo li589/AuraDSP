@@ -45,6 +45,22 @@ def _tool_missing() -> list[str]:
             if shutil.which(c) is None]
 
 
+# 驱动包 modprobe 配置必须带齐的选项（INS-03：与 App 提示、三语 l10n、
+# installer/linux/driver/README.md 同口径；少任何一项都会让「开机加载」与
+# 「照提示手动加载」得到不同的卡）。
+ALOOP_REQUIRED_OPTIONS = ("index=2", "enable=1")
+
+
+def aloop_options(conf: str) -> list[str]:
+    """取 modprobe 配置里生效的 `options snd-aloop …` 选项（跳过注释行）。"""
+    out: list[str] = []
+    for line in conf.splitlines():
+        parts = line.split("#", 1)[0].split()
+        if len(parts) >= 3 and parts[:2] == ["options", "snd-aloop"]:
+            out.extend(parts[2:])
+    return out
+
+
 def _bundle_problems(bundle: Path) -> list[str]:
     """逐项列出 bundle 缺件，不抛异常（预检要一次看全，而不是看第一条）。"""
     if not bundle.is_dir():
@@ -322,6 +338,15 @@ class LinuxPlan:
             if not conf or "options snd-aloop" not in conf:
                 raise die(f"driver deb 的 modprobe 配置不对: {p.name}"
                           "（缺 options snd-aloop）")
+            # INS-03（2026-12-28）：卡号固定 index=2 是驱动包规格（03 §6）——
+            # App 提示与三语 l10n 都写 `modprobe snd-aloop index=2 enable=1`。
+            # 此前只查子串，配置漏了 index 照样放行（这正是漂移四周末被
+            # 发现的原因）。按生效行（去注释）里的选项逐项核对。
+            opts = aloop_options(conf)
+            lack = [o for o in ALOOP_REQUIRED_OPTIONS if o not in opts]
+            if lack:
+                raise die(f"driver deb 的 modprobe 配置不对: {p.name}"
+                          f"（options snd-aloop 缺 {' '.join(lack)}）")
 
     @staticmethod
     def _check_portable(p: Path) -> None:

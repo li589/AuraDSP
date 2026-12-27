@@ -22,6 +22,8 @@
 - 需裁定：是（删 vs 保留参考形态）
 
 ### INS-03 [中] 驱动 deb 的 Python 实现漏 index=2、自检脚本漏卡号检查，且同版本修复无法经 apt 升级到达（原 A-03）
+**【2026-12-28 工程部分已修：`driver_deb.py` 的 modprobe 配置补 `index=2`、自检脚本补卡号自检（卡号不是 2 判 MISS 并报实际卡号）；发布自检 `release_plan.post_check` 改为逐项核对生效配置（此前只查子串，漏 index 照样放行）；单测 `test_packkit_linux_unit` 增放行／拒绝／注释三例与脚本实跑四例（POSIX）。驱动包 Version 无修订号（同版本修复无法经 apt 升级到达）仍待裁定，见待处理列表 §1.3】**
+
 - 位置：installer/packkit/linux/driver_deb.py:95-99,22-53,72-74,143-144；对照 installer/linux/driver/build_driver_deb.sh:19-33,48-55；installer/linux/driver/README.md:12-19
 - 类别：正确性
 - 证据：实际打包路径的 `MODPROBE_CONF` 是 `options snd-aloop enable=1`，缺 `index=2`；而 driver README、旧 shell、App 三语 l10n 提示均为 `index=2 enable=1`，README 明言「本包必须一致……2026-11-02 裁定；本包四天后新增时漏掉了 index」——修复只落进了旧 shell，没落进收编后的 Python。`CHECK_SCRIPT` 同样缺旧 shell 的卡号 WARN 段。另 control/changelog 的 Version 直接用 app 版本、无 Debian 修订号（主包是 `{version}-1`）：即便修好 index=2，只要 app 版本不变，包版本不变，已装用户 apt 不会升级、内容变更无从投递。
@@ -760,6 +762,8 @@
 - 证据：照 04 产物矩阵或 installer README 去 dist/ 根找 APK/AAB 会扑空。建议：统一为 dist/android 并注明 release 归集。需裁定：否
 
 ### INS-93 [中] 01 §5 CI 矩阵与现实不符：不存在的 package-* job、macos pack.sh、ubuntu-22.04（原 E-08）
+**【2026-12-28 文档部分已修：01 §5 改写为仓库里实际存在的工作流（`windows-installer.yml`／`linux-pack.yml` 的 fixture 级打包冒烟、`ci.yml` 的两个 App 构建 job），明示 tag 触发的正式打包、macOS 打包与汇集发布 job 尚未自动化；正式产物经 `installer/release.py` 编排。glibc 2.35 基线是否强制（CI 用 ubuntu-latest、deb 却写 `libc6>=2.35`）仍待裁定，见待处理列表 §1.3】**
+
 - 位置：installer/docs/01_distribution_architecture.md:163-171 + .github/workflows/ci.yml:29-446（11 job 为 gate/build/smoke 等，无 package-windows/linux/macos/release-publish；linux 构建 ubuntu-latest）、installer/macos/ 仅 README.md（无 pack.sh）
 - 类别：契约一致性
 - 证据：矩阵以「后续」起头但表格写成既定流水线，且 package-android 行把 J9 说成打包 job；03 §1 的 Ubuntu 22.04/glibc 2.35 基线在 CI（ubuntu-latest）与 packkit/linux/build.py 均无强制，deb Depends 却写 libc6>=2.35。影响：误以为标签推送自动发行、误以为 glibc 基线有保障。建议：矩阵标注未接线/预留，glibc 基线标注人工纪律或落 CI pin。需裁定：是（基线是否强制）

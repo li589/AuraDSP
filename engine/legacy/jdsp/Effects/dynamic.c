@@ -266,8 +266,13 @@ static inline float comp_time_fac(float timeSec, float rate)
 	return (float)(1.0 - exp(-1.0 / (timeSec * rate)));
 }
 
-/* CWT/STFT 的 DREmult 网格频率 = idx * fs/fftLen * 0.25；ovpCount=8 时
- * 恰为 spectralRate/32。不能直接用 spectralRate（那会把 60Hz 映射到
+/* [PATCHED-AuraDSP P-098] P2 真多段：CWT/STFT 的小网格 idx 是 octaveSmooth 的
+ * 归一化位置 lv1[idx]，真实频率 = lv1 * procUpTo * fs / fftLen（纠正按线性率
+ * 换算把 60Hz 映射到 1.7kHz 的整段错位）。
+ * [PATCHED-AuraDSP P-099] 96k 订正：lv1 按 xLim=procUpTo 归一化，换算要用
+ * procUpTo 而不是 fs/2（96k 下 procUpTo 只有 halfLen 的一半，否则频段折半）。
+ * 以下为 noGrid 回退口径：CWT/STFT 的 DREmult 网格频率 = idx * fs/fftLen * 0.25；
+ * ovpCount=8 时恰为 spectralRate/32。不能直接用 spectralRate（那会把 60Hz 映射到
  * 1.7kHz，P2 真多段会整段错位）。tf=3 的 Gammatone 用 gmtFreq。 */
 static inline float comp_bin_freq(const FFTCompander *cm, unsigned int idx)
 {
