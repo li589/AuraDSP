@@ -138,6 +138,10 @@ def main():
           "J9 跑 installer/android/pack.py")
     check("actions/upload-artifact" in j9 and "retention-days: 7" in j9,
           "J9 上传产物且保留 7 天")
+    # RV27-A-11：Dart 静默异常扫描必须进 J1，不能只在本地 gate all 跑。
+    j1 = job_block(text, "gate-static")
+    check("tools/run.py swallow" in j1,
+          "J1 运行 Dart swallow 扫描门禁")
     check("feature/linux" in text, "触发分支含 feature/linux")
     print("smoke_ci_workflow: " + ("FAIL" if FAILS else "PASS"))
     return 1 if FAILS else 0

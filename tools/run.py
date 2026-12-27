@@ -298,6 +298,9 @@ def cmd_list(reg: dict, group: str | None) -> int:
     return 0
 
 
+PLATFORM_TARGETS = ("windows", "linux", "android")
+
+
 def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
     """gate all / test tools 这类分组批量执行。"""
     # 复核（2026-12-17）：`test <name>` 此前被无条件短路成工具单测，
@@ -306,8 +309,28 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
     if group == "test" and (not targets or targets == ["tools"]):
         # test 组按需跑：test tools => tools/tests 下的 unittest
         return run_tool_tests()
+    # C-13（2026-12-27）：build/pack 取消 `all` 批量语义，改为显式平台名
+    # （windows/linux/android）直达统一入口；`all` 明确拒绝，避免把组内
+    # 平台专属/需参工具顺序跑一遍的脚枪。
+    if group in ("build", "pack"):
+        if not targets or targets[0].lower() == "all":
+            print(f"[run.py] 已取消 `{group} all`；请用 `{group} windows|linux|android` "
+                  f"或 `{group} --platform <p>`")
+            return 2
+        if targets[0].lower() in PLATFORM_TARGETS:
+            tool = find(reg, group)
+            if tool is None:
+                sys.exit(f"[run.py] 未注册的工具：{group}")
+            platform = targets[0].lower()
+            rest = targets[1:]
+            if any(a in ("--platform", "-p") or a.startswith("--platform=")
+                   or a.startswith("-p=") for a in rest):
+                print(f"[run.py] `{group} {platform}` 不能与 --platform 同时使用")
+                return 2
+            rc, _ = run_tool(tool, ["--platform", platform, *rest])
+            return rc
     # 分组与工具同名时（如 `build`），批量执行必须排除同名工具本尊，
-    # 避免 `run.py build all` 递归调用自己。
+    # 避免递归调用自己。
     members = [t for t in reg["tools"]
                if t["group"] == group and t["name"] != group
                and not t.get("manual_only")]
@@ -316,7 +339,7 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
     if targets == ["all"] or not targets:
         if not members:
             print(f"[run.py] 组 {group} 在当前平台没有可跑项")
-            return 0
+            return 2
         results = []
         print(f"[run.py] 跑 {group} 组：{len(members)} 项\n")
         skipped = []
@@ -337,6 +360,11 @@ def cmd_group(reg: dict, group: str, targets: list[str]) -> int:
             results.append((t["name"], rc))
         failed = [n for n, rc in results if rc != 0]
         print("=" * 50)
+        if not results:
+            print(f"{group} 汇总结论：0/0 执行（全部跳过，零执行不判绿）")
+            if skipped:
+                print("跳过：" + ", ".join(skipped))
+            return 2
         print(f"{group} 汇总结论：{len(results) - len(failed)}/{len(results)} 通过"
               + (f"，{len(skipped)} 项跳过（缺前置）" if skipped else ""))
         if skipped:
@@ -505,8 +533,8 @@ def main() -> int:
     if first in ("gate", "test", "build", "gen", "pack"):
         if first in ("build", "pack"):
             # `build` / `pack` 同时是组名与统一入口工具名：
-            #   无参或首参为选项 -> 调工具；否则（如 build all / pack all /
-            #   pack <工具>）走原分组分派。
+            #   无参或首参为选项 -> 调工具；首参为平台名 -> 统一入口 +
+            #   --platform；否则（如 build sync-artifacts）走分组单目标。
             same_name_tool = find(reg, first)
             if same_name_tool is not None and (
                     not rest or rest[0].startswith("-")):

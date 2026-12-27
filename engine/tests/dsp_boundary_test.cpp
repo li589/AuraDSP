@@ -1395,8 +1395,8 @@ void test_compressor() {
           "different bands must produce different GR at 100/900/8000Hz");
     cm->mbEnabled = 0;
 
-    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-3.15f)) < 1e-5f,
-          "gain must use threshold and ratio");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-9.0f)) < 1e-5f,
+          "gain must use threshold and ratio with uniform -1.0 weight");
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -30.0f)) < 1e-6f,
           "below threshold must be unity");
 
@@ -1406,8 +1406,8 @@ void test_compressor() {
 
     cm->ratio = 4.0f;
     cm->DREmult[0] = 0.35f;
-    Check(CompressorDetectorGainDb(cm.get(), 0, -6.0f) > 0.0f,
-          "positive band coefficient must still expand");
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -6.0f) - (-9.0f)) < 1e-5f,
+          "legacy band coefficient must be ignored (uniform -1.0)");
 
     // P1a：knee=6 dB 的二次过渡；knee=0 仍逐值走旧硬拐点。
     cm->kneeDb = 6.0f;
@@ -1416,11 +1416,11 @@ void test_compressor() {
           "soft knee below threshold-knee/2 must be unity");
     Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -21.0f)) < 1e-6f,
           "soft knee lower edge must be unity");
-    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -18.0f) - (-0.196875f)) < 1e-5f,
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -18.0f) - (-0.5625f)) < 1e-5f,
           "soft knee at threshold must be half-strength");
-    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -15.0f) - (-0.7875f)) < 1e-5f,
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -15.0f) - (-2.25f)) < 1e-5f,
           "soft knee upper edge must match hard slope");
-    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -12.0f) - (-1.575f)) < 1e-5f,
+    Check(std::fabs(CompressorDetectorGainDb(cm.get(), 0, -12.0f) - (-4.5f)) < 1e-5f,
           "soft knee above upper edge must match hard slope");
 
     auto initialized = std::make_unique<FFTCompander>();
@@ -1451,10 +1451,10 @@ void test_compressor() {
     for (int i = 0; i < 7; ++i) {
         identityPreserved = identityPreserved &&
             identity->jdsp.compActive[0][0]->freq2[i + 1] == expectedFreqs[i] &&
-            std::fabs(identity->jdsp.compActive[0][0]->gains2[i + 1] - identityGains[i]) < 1e-6;
+            std::fabs(identity->jdsp.compActive[0][0]->gains2[i + 1] + 1.0) < 1e-6;
     }
     Check(identityPreserved,
-          "compressor frequency clamping must not reorder band gains");
+          "compressor frequency clamping preserves frequencies and ignores legacy band gains");
     Check(identity->jdsp.compActive[0][0]->kneeDb == 6.0f,
           "compressor commit must publish kneeDb");
     Check(std::fabs(identity->jdsp.compActive[0][0]->mix - 0.6f) < 1e-6f,
@@ -1730,8 +1730,8 @@ void test_compressor_gr_units() {
 
     set_gains(0.35f);
     run_tone(0.5f, 40);
-    Check(h->jdsp.comp_gr < 0.01f,
-          "tf-resolution=3 expansion must not masquerade as compression");
+    Check(h->jdsp.comp_gr > 0.1f,
+          "legacy positive band weights must be ignored (uniform -1.0 compression)");
 
     set_gains(-0.35f);
     run_tone(0.01f, 60);

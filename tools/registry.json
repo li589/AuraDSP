@@ -142,7 +142,7 @@
         "linux"
       ],
       "interpreter": "python",
-      "desc": "统一构建入口（--platform windows|linux|android；build-<p> 为等价别名）"
+      "desc": "统一构建入口（--platform windows|linux|android；build-<p> 为等价别名）; also: build windows|linux|android"
     },
     {
       "name": "build-linux",
@@ -174,7 +174,7 @@
         "linux"
       ],
       "interpreter": "python",
-      "desc": "统一打包入口（--platform windows|linux|android；pack-<p> 为等价别名）"
+      "desc": "统一打包入口（--platform windows|linux|android；pack-<p> 为等价别名）; also: pack windows|linux|android"
     },
     {
       "name": "pack-windows",

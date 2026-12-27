@@ -206,22 +206,28 @@ struct VaioBridgeCtl {
     // 转换 vs 错位一字节重释）。status 以 forensics 对象输出，
     // isolate 首见即落日志：正位统计干净而错位统计呈音乐形态 =
     // 读游标错位定罪；两口径皆噪 = 环内容本身已噪（源侧）。
-    ULONGLONG fxTw0 = 0;       // start 时 TotalBytesWritten
-    ULONGLONG fxCur0 = 0;      // 泵初始消费指针
-    ULONG fxDataSize = 0;
-    ULONG fxBlockAlign = 0;
-    ULONG fxBits = 0, fxRate = 0, fxCh = 0;  // 首块采样到的几何
-    char fxRawHex[33] = {0};   // 首块前 16 原始字节（hex）
-    double fxPeak = 0, fxMeanAbs = 0;             // 正位转换统计
-    double fxPeakShift = -1, fxMeanAbsShift = -1; // 错位统计（仅 PCM16）
-    volatile LONG fxDone = 0;  // 0 未采集 1 已采集（泵写、status 读）
+    // RV27-B-08 残余：泵写/status 读的 forensics 字段全部原子化；
+    // fxDone 用 release/acquire 发布首块快照，status 只读原子快照。
+    std::atomic<ULONGLONG> fxTw0{0};       // start 时 TotalBytesWritten
+    std::atomic<ULONGLONG> fxCur0{0};      // 泵初始消费指针
+    std::atomic<ULONG> fxDataSize{0};
+    std::atomic<ULONG> fxBlockAlign{0};
+    std::atomic<ULONG> fxBits{0};
+    std::atomic<ULONG> fxRate{0};
+    std::atomic<ULONG> fxCh{0};            // 首块采样到的几何
+    std::atomic<char> fxRawHex[33];        // 首块前 16 原始字节（hex）
+    std::atomic<double> fxPeak{0};
+    std::atomic<double> fxMeanAbs{0};      // 正位转换统计
+    std::atomic<double> fxPeakShift{-1};
+    std::atomic<double> fxMeanAbsShift{-1}; // 错位统计（仅 PCM16）
+    std::atomic<LONG> fxDone{0};           // 0 未采集 1 已采集（泵写、status 读）
 
     // 第三十九轮取证：引擎入/出逐声道峰值保持（start 清零，泵在
     // 引擎路径逐块累积，status 读）。与 status 侧 fnGetParam 回读
     // 的 engFill/engMode/engCount 同行输出，一次判清「喂给引擎的
     // 数据已填」与「引擎在填」——矩阵下混填充门控差异定位用。
-    double fxChInPk[8] = {};
-    double fxChOutPk[8] = {};
+    std::atomic<double> fxChInPk[8]{};
+    std::atomic<double> fxChOutPk[8]{};
 
     // 第七轮 S3：格式切换重同步计数（帧长相关几何变化时泵把消费
     // 游标重对齐到最新写入位置、弃旧格式尾巴；status 恒输出，
@@ -1030,10 +1036,10 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
     ULONGLONG userBytesRead = pHeader ? pHeader->TotalBytesWritten : 0;
 
     // S4 取证锚点（首块统计在真实数据分支内补齐后置 fxDone）。
-    g_vaio.fxTw0 = userBytesRead;
-    g_vaio.fxCur0 = userBytesRead;
-    g_vaio.fxDataSize = dataSize;
-    g_vaio.fxBlockAlign = blockAlign;
+    g_vaio.fxTw0.store(userBytesRead, std::memory_order_relaxed);
+    g_vaio.fxCur0.store(userBytesRead, std::memory_order_relaxed);
+    g_vaio.fxDataSize.store(dataSize, std::memory_order_relaxed);
+    g_vaio.fxBlockAlign.store(blockAlign, std::memory_order_relaxed);
 
     // 相位锚（第八轮项 3 定罪）：逻辑字节 T 的物理环偏移不得再
     // 假设 WriteOffset ≡ TotalBytesWritten (mod dataSize)——
@@ -1409,19 +1415,21 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 // 不在持续热路径上）。错位统计把同一批字节按 +1
                 // 字节重释为 int16——若错位口径反而呈低峰/结构化，
                 // 即读游标错位一字节的定罪证据。
-                if (InterlockedCompareExchange(&g_vaio.fxDone, 0, 0) == 0) {
+                if (g_vaio.fxDone.load(std::memory_order_acquire) == 0) {
                     static const char kHex[] = "0123456789abcdef";
-                    g_vaio.fxBits = ringBits;
-                    g_vaio.fxRate = ringRate;
-                    g_vaio.fxCh = ringChannels;
+                    g_vaio.fxBits.store(ringBits, std::memory_order_relaxed);
+                    g_vaio.fxRate.store(ringRate, std::memory_order_relaxed);
+                    g_vaio.fxCh.store(ringChannels, std::memory_order_relaxed);
                     const ULONG hn = rawBytes < 16 ? rawBytes : 16;
                     for (ULONG i = 0; i < hn; i++) {
-                        g_vaio.fxRawHex[i * 2] =
-                            kHex[(g_vaio.scratchRaw[i] >> 4) & 0xF];
-                        g_vaio.fxRawHex[i * 2 + 1] =
-                            kHex[g_vaio.scratchRaw[i] & 0xF];
+                        g_vaio.fxRawHex[i * 2].store(
+                            kHex[(g_vaio.scratchRaw[i] >> 4) & 0xF],
+                            std::memory_order_relaxed);
+                        g_vaio.fxRawHex[i * 2 + 1].store(
+                            kHex[g_vaio.scratchRaw[i] & 0xF],
+                            std::memory_order_relaxed);
                     }
-                    g_vaio.fxRawHex[hn * 2] = 0;
+                    g_vaio.fxRawHex[hn * 2].store(0, std::memory_order_relaxed);
                     const int sn = (int)readInFrames * (int)ringChannels;
                     double pk = 0, sum = 0;
                     for (int i = 0; i < sn; i++) {
@@ -1429,8 +1437,9 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                         if (a > pk) pk = a;
                         sum += a;
                     }
-                    g_vaio.fxPeak = pk;
-                    g_vaio.fxMeanAbs = sn > 0 ? sum / sn : 0;
+                    g_vaio.fxPeak.store(pk, std::memory_order_relaxed);
+                    g_vaio.fxMeanAbs.store(sn > 0 ? sum / sn : 0,
+                                           std::memory_order_relaxed);
                     if (ringBits == 16 && rawBytes >= 4) {
                         const ULONG cnt = (rawBytes - 1) / 2;
                         double pk2 = 0, sum2 = 0;
@@ -1442,10 +1451,12 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                             if (a > pk2) pk2 = a;
                             sum2 += a;
                         }
-                        g_vaio.fxPeakShift = pk2;
-                        g_vaio.fxMeanAbsShift = cnt > 0 ? sum2 / (double)cnt : 0;
+                        g_vaio.fxPeakShift.store(pk2, std::memory_order_relaxed);
+                        g_vaio.fxMeanAbsShift.store(
+                            cnt > 0 ? sum2 / (double)cnt : 0,
+                            std::memory_order_relaxed);
                     }
-                    InterlockedExchange(&g_vaio.fxDone, 1);
+                    g_vaio.fxDone.store(1, std::memory_order_release);
                 }
                 if (inRatio == 1.0) {
                     memcpy(g_vaio.scratchIn, g_vaio.scratchRing,
@@ -1569,7 +1580,8 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                     const float* spk = g_vaio.scratchProcIn + (size_t)f * safeEngineCh;
                     for (int c = 0; c < safeEngineCh && c < 8; ++c) {
                         const double a = fabs((double)spk[c]);
-                        if (a > g_vaio.fxChInPk[c]) g_vaio.fxChInPk[c] = a;
+                        if (a > g_vaio.fxChInPk[c].load(std::memory_order_relaxed))
+                            g_vaio.fxChInPk[c].store(a, std::memory_order_relaxed);
                     }
                 }
 
@@ -1594,7 +1606,8 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                     const float* spk = g_vaio.scratchProcOut + (size_t)f * safeEngineCh;
                     for (int c = 0; c < safeEngineCh && c < 8; ++c) {
                         const double a = fabs((double)spk[c]);
-                        if (a > g_vaio.fxChOutPk[c]) g_vaio.fxChOutPk[c] = a;
+                        if (a > g_vaio.fxChOutPk[c].load(std::memory_order_relaxed))
+                            g_vaio.fxChOutPk[c].store(a, std::memory_order_relaxed);
                     }
                 }
 
@@ -1982,7 +1995,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
        可回读状态，失败重试时所见即上次稳定值。 */
     g_vaio.geometryIntents.Clear();
     // S4 取证复位（泵线程启动后重新采集本会话的首块证据）。
-    InterlockedExchange(&g_vaio.fxDone, 0);
+    g_vaio.fxDone.store(0, std::memory_order_release);
     InterlockedExchange(&g_vaio.fmtResyncs, 0);
     InterlockedExchange(&g_vaio.cursorResets, 0);
     InterlockedExchange(&g_vaio.overrunDrops, 0);
@@ -1992,11 +2005,11 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     InterlockedExchange(&g_vaio.phaseFlips, 0);
     g_vaio.ringPhaseShift = 0;
     g_vaio.phaseVote = 0;
-    g_vaio.fxPeak = 0;
-    g_vaio.fxMeanAbs = 0;
-    g_vaio.fxPeakShift = -1;
-    g_vaio.fxMeanAbsShift = -1;
-    g_vaio.fxRawHex[0] = 0;
+    g_vaio.fxPeak.store(0, std::memory_order_relaxed);
+    g_vaio.fxMeanAbs.store(0, std::memory_order_relaxed);
+    g_vaio.fxPeakShift.store(-1, std::memory_order_relaxed);
+    g_vaio.fxMeanAbsShift.store(-1, std::memory_order_relaxed);
+    g_vaio.fxRawHex[0].store(0, std::memory_order_relaxed);
     g_pluginMirror.Reset();  // 新会话：等 App 侧 start 后按当前会话重放
 
     // 1. 打开内核驱动控制设备
@@ -2533,8 +2546,8 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
     // 第三十九轮取证：逐声道峰值保持随 start 清零（单次起桥一轮观测）。
     for (int c = 0; c < 8; ++c) {
-        g_vaio.fxChInPk[c] = 0;
-        g_vaio.fxChOutPk[c] = 0;
+        g_vaio.fxChInPk[c].store(0, std::memory_order_relaxed);
+        g_vaio.fxChOutPk[c].store(0, std::memory_order_relaxed);
     }
 
     // 7. 应用初始参数
@@ -2750,7 +2763,43 @@ int vaio_status(char* out, int cap) {
     if (n < 0 || n >= cap) return -1;
     int total = n;
     // S4 取证对象（采集完成后才出现；键缺席即未采集，消费者勿猜）。
-    if (InterlockedCompareExchange(&g_vaio.fxDone, 0, 0) == 1) {
+    if (g_vaio.fxDone.load(std::memory_order_acquire) == 1) {
+        // RV27-B-08 残余：先原子快照，再拼 JSON；泵线程可继续更新
+        // fxChInPk/fxChOutPk，但本对象内部自洽且无数据竞争。
+        const unsigned long long fxTw0 =
+            g_vaio.fxTw0.load(std::memory_order_relaxed);
+        const unsigned long long fxCur0 =
+            g_vaio.fxCur0.load(std::memory_order_relaxed);
+        const unsigned long fxDataSize =
+            g_vaio.fxDataSize.load(std::memory_order_relaxed);
+        const unsigned long fxBlockAlign =
+            g_vaio.fxBlockAlign.load(std::memory_order_relaxed);
+        const unsigned long fxBits =
+            g_vaio.fxBits.load(std::memory_order_relaxed);
+        const unsigned long fxRate =
+            g_vaio.fxRate.load(std::memory_order_relaxed);
+        const unsigned long fxCh =
+            g_vaio.fxCh.load(std::memory_order_relaxed);
+        char fxRawHex[33] = {0};
+        for (int i = 0; i < 32; ++i) {
+            const char ch =
+                g_vaio.fxRawHex[i].load(std::memory_order_relaxed);
+            fxRawHex[i] = ch;
+            if (ch == '\0') break;
+        }
+        const double fxPeak =
+            g_vaio.fxPeak.load(std::memory_order_relaxed);
+        const double fxMeanAbs =
+            g_vaio.fxMeanAbs.load(std::memory_order_relaxed);
+        const double fxPeakShift =
+            g_vaio.fxPeakShift.load(std::memory_order_relaxed);
+        const double fxMeanAbsShift =
+            g_vaio.fxMeanAbsShift.load(std::memory_order_relaxed);
+        double chInPk[8], chOutPk[8];
+        for (int i = 0; i < 8; ++i) {
+            chInPk[i] = g_vaio.fxChInPk[i].load(std::memory_order_relaxed);
+            chOutPk[i] = g_vaio.fxChOutPk[i].load(std::memory_order_relaxed);
+        }
         // 第三十九轮取证：status 侧回读引擎三值（与泵侧峰值保持同行）。
         // L18：start/stop 持生命周期锁；status 只 try_lock，拿不到锁就跳过
         // 回读（eng* 保持 -1），不阻塞状态查询也不碰正在销毁的引擎。
@@ -2774,19 +2823,13 @@ int vaio_status(char* out, int cap) {
             "\"chInPk\":\"%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\","
             "\"chOutPk\":\"%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\","
             "\"engFill\":%ld,\"engMode\":%ld,\"engCount\":%ld}",
-            (unsigned long long)g_vaio.fxTw0,
-            (unsigned long long)g_vaio.fxCur0,
-            g_vaio.fxDataSize, g_vaio.fxBlockAlign,
-            g_vaio.fxBits, g_vaio.fxRate, g_vaio.fxCh,
-            g_vaio.fxRawHex,
-            g_vaio.fxPeak, g_vaio.fxMeanAbs,
-            g_vaio.fxPeakShift, g_vaio.fxMeanAbsShift,
-            g_vaio.fxChInPk[0], g_vaio.fxChInPk[1], g_vaio.fxChInPk[2],
-            g_vaio.fxChInPk[3], g_vaio.fxChInPk[4], g_vaio.fxChInPk[5],
-            g_vaio.fxChInPk[6], g_vaio.fxChInPk[7],
-            g_vaio.fxChOutPk[0], g_vaio.fxChOutPk[1], g_vaio.fxChOutPk[2],
-            g_vaio.fxChOutPk[3], g_vaio.fxChOutPk[4], g_vaio.fxChOutPk[5],
-            g_vaio.fxChOutPk[6], g_vaio.fxChOutPk[7],
+            fxTw0, fxCur0, fxDataSize, fxBlockAlign,
+            fxBits, fxRate, fxCh, fxRawHex,
+            fxPeak, fxMeanAbs, fxPeakShift, fxMeanAbsShift,
+            chInPk[0], chInPk[1], chInPk[2], chInPk[3],
+            chInPk[4], chInPk[5], chInPk[6], chInPk[7],
+            chOutPk[0], chOutPk[1], chOutPk[2], chOutPk[3],
+            chOutPk[4], chOutPk[5], chOutPk[6], chOutPk[7],
             (long)engFill, (long)engMode, (long)engCount);
         if (m < 0) return -1;
         total += m;

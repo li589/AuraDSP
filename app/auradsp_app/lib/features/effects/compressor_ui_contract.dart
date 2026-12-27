@@ -15,7 +15,8 @@ const List<double> kCompDefaultFrequencies = [
   7500,
 ];
 
-/// Canonical compressor band gains used when a node is reset.
+/// Legacy default values for `comp.gain1..7` (kept for preset/session
+/// compatibility; the engine ignores these parameters since RV27-F-04).
 const List<double> kCompDefaultGains = [
   -0.35,
   -0.35,
@@ -26,18 +27,15 @@ const List<double> kCompDefaultGains = [
   -0.35,
 ];
 
+/// RV27-F-04：逐段权重功能已取消，经典/多段统一按标准压制 -1.0 处理。
+/// `comp.gain1..7` 仅保留参数兼容，引擎不再读取；UI 曲线与小球固定使用
+/// 该统一权重，不再从 `compGains` 推导。
+const double kCompUniformBandWeight = -1.0;
+
 /// 引擎实际斜率 = 1 + (1 − 1/ratio) × bandWeight（压缩段斜率约定）。
 /// 逐段权重编辑入口已随 APP-07 取消：`comp_band_editor.dart` 与
 /// `compEffectiveRatio` 已删除（2026-12-21，批 E18）；owner 2026-12-24
-/// 裁定不恢复，经典模式以阈值/比率等为准、所有频段一致处理。下面两个
-/// 函数保留为当前 UI/曲线共用的替换/混合换算（comp.gain1..7 仍由引擎
-/// 读取，旧预设全零时由零权重警告+恢复按钮兜底）。
-
-/// 频带权重的宽带平均，作为传输曲线斜率与小球位置的等效权重
-/// （RV22-APP-48：从 comp_card 私有 getter 抽出，数值语义有单测守卫；
-/// 空表回 0 = 无压缩方向）。
-double compBandWeightAverage(List<double> gains) =>
-    gains.isEmpty ? 0.0 : gains.reduce((a, b) => a + b) / gains.length;
+/// 裁定不恢复，2026-12-27 进一步裁定功能一并取消（RV27-F-04）。
 
 int compTfresEngineToUi(int engineValue) =>
     kCompTfresEngineOrder.indexOf(engineValue).clamp(0, 3);

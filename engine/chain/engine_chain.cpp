@@ -985,7 +985,9 @@ void apply_comp(auradsp_handle h) {
         double gains[7];
         for (int i = 0; i < 7; ++i) {
             freqs[i] = (double)h->p.comp_freq[i].load(std::memory_order_relaxed);
-            gains[i] = (double)h->p.comp_gain[i].load(std::memory_order_relaxed);
+            /* RV27-F-04：逐段权重功能取消，经典模式与多段一致按标准压制
+             * （-1.0）处理；comp.gain1..7 仅保留参数兼容，不再参与增益律。 */
+            gains[i] = -1.0;
         }
         clamp_comp_bands(freqs);
         /* 仅在初次启用或挂起全量刷新（如采样率变更）时触发 forceRefresh；

@@ -50,6 +50,9 @@ jobs:
         run: python3 tools/run.py doc-paths
       - name: Hardcoded toolchain path gate
         run: python3 tools/run.py hardcoded-paths
+      # RV27-A-11：Dart 静默异常扫描（R1-R4）接入 J1，避免只在本地 gate all 跑。
+      - name: Dart swallow scan gate
+        run: python3 tools/run.py swallow
       # RV22-TLS-02: 门禁自身的回归测试也要受门禁保护（此前 test_path_gates
       # 在 Linux 红了无人发现）。纯标准库，秒级。
       - name: Tools unit tests

@@ -87,3 +87,10 @@
 6. **DLL 落点/搜索顺序**：本区间新增代码未见写死系统目录落 DLL；桥/引擎落 App 同目录、驱动与 ASIO/APO 四件落 driver/、projectM 桥对落 staging 根，与裁定一致；`test_pack_fixture` 复制 System32 已签名件仅作测试夹具、不进发行载荷。资产发现为显式参数 > 标准输出目录 > 递归最新（config 维度问题见 C-01）。
 7. **宿主校验与 PATH 分隔符**：`host_supports` 三端限制在构建层与 pack 入口均生效，`--help` 豁免宿主校验；`78c3816e` 把 Windows PATH 合并分隔符钉死 `;` 属实。Android HAL 前置（NDK toolchain/CMake/Ninja/aidl/CMakeLists）与 `HalUnavailable` 分级（auto 跳过、require/显式 hal 失败、编译失败不吞）实现属实，pack 预检与 release build-fixable 门接线属实；aidl-gen 生成物不入库一致（问题见 C-06）。
 8. **A4 golden enforce（tools 侧）**：`6bdd5f1b` tools 侧仅 param 透传与生成器断言（见 C-10），golden 本体在 app/test 区，不在本区重复登记。
+
+
+## RV27-C-13 处置补记（2026-12-27）
+
+- 按 owner 裁定取消 `run.py build all` / `pack all`（返回 2，不再顺序跑组内全部工具）。
+- 新增显式平台目标：`run.py build windows|linux|android` 与 `run.py pack windows|linux|android`，等价于 `--platform <p>`；分组保留单目标 `build <工具>` / `pack <工具>`。
+- `tools/tests/test_run_behaviour.py` 已更新为拒绝 `all` + 平台目标分派回归；`README.md`、`tools/README.md` 与相关架构文档已同步。

@@ -223,7 +223,9 @@ check('disabled passthrough', abs(p - 0.9) < 0.02, 'peak=%.4f' % p)
 set_i('comp.enable', 1)
 _, p_hot = run_sine(1000.0, 0.5, blocks=80)
 check('hot signal compressed (<0.5)', p_hot < 0.5, 'peak=%.4f' % p_hot)
-check('hot signal remains non-zero', p_hot > 0.02, 'peak=%.4f' % p_hot)
+# RV27-F-04：逐段权重取消后统一按标准压制 -1.0，稳态深度比旧默认 -0.35 更深；
+# 下限只用于确认未静音，不改变「压缩但非零」的判据。
+check('hot signal remains non-zero', p_hot > 0.005, 'peak=%.4f' % p_hot)
 set_f('comp.mix', 0.0)
 _, p_dry = run_sine(1000.0, 0.5, blocks=80)
 check('mix=0 keeps dry signal (+-2%)', abs(p_dry - 0.5) / 0.5 < 0.02,
@@ -262,7 +264,7 @@ check('sidechain HPF passes 60Hz and still compresses 1kHz',
 _, p_hpf_190 = run_sine(190.0, 0.5, blocks=80)
 _, p_hpf_210 = run_sine(210.0, 0.5, blocks=80)
 check('sidechain HPF is continuous at fc (190/210Hz)',
-      p_hpf_190 > 0.05 and p_hpf_210 > 0.05 and
+      p_hpf_190 > 0.01 and p_hpf_210 > 0.01 and
       abs(p_hpf_190 - p_hpf_210) < 0.05,
       '190=%.4f 210=%.4f' % (p_hpf_190, p_hpf_210))
 set_f('comp.sc_hpf', 0.0)
@@ -305,20 +307,21 @@ dll.auradsp_destroy(quiet_h)
 check('below-threshold detector stays unity (+-3%)',
       abs(p_below - 0.005) / 0.005 < 0.03, 'peak=%.6f' % p_below)
 
-# 4. 七段系数符号独立于全局 threshold/ratio：负系数压缩，正系数扩展
+# 4. RV27-F-04：逐段权重功能取消，comp.gain1..7 仅保留参数兼容；
+#    正/负系数都不再改变增益方向，统一按标准压制 -1.0 处理。
 for i in range(1, 8):
     set_f('comp.gain%d' % i, 0.35)
-_, p_expand = run_sine(1000.0, 0.5, blocks=80)
+_, p_pos = run_sine(1000.0, 0.5, blocks=80)
 for i in range(1, 8):
     set_f('comp.gain%d' % i, -0.35)
-_, p_compress = run_sine(1000.0, 0.5, blocks=80)
-check('positive band coefficients expand', p_expand > 0.5,
-      'peak=%.4f' % p_expand)
-check('negative band coefficients compress', p_compress < 0.5,
-      'peak=%.4f' % p_compress)
-check('band coefficient sign changes gain direction',
-      p_expand > p_compress * 1.5,
-      'expand=%.4f compress=%.4f' % (p_expand, p_compress))
+_, p_neg = run_sine(1000.0, 0.5, blocks=80)
+check('legacy positive band coefficients do not expand', p_pos < 0.5,
+      'peak=%.4f' % p_pos)
+check('legacy negative band coefficients compress', p_neg < 0.5,
+      'peak=%.4f' % p_neg)
+check('band coefficient sign no longer changes gain direction',
+      abs(p_pos - p_neg) < 0.05,
+      'pos=%.4f neg=%.4f' % (p_pos, p_neg))
 
 # 4. outgain 声学：同条件 0 vs +6dB 精确翻倍（压缩量与电平无关时比值只剩门增益）
 set_f('comp.outgain', 0.0)

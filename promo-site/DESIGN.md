@@ -154,7 +154,7 @@ URL 使用 `#chapter-01` 至 `#chapter-10`。数字索引输入 clamp 到 `0..9`
 ## 9. 工程与验收约束
 
 - 零构建、零后端、零外部运行时请求；整目录可直接由 GitHub Pages 托管。
-- Pages 发布（2026-12-03）：`.github/workflows/pages.yml` 以 Actions 构建型 Pages 发布站点，仅上传 `index.html`、`docs.html` 与 `assets/`；触发分支 `main` 与 `feature/linux`，支持手动 dispatch。
+- Pages 发布（2026-12-03；2026-12-27 修订）：`.github/workflows/pages.yml` 以 Actions 构建型 Pages 发布站点，仅上传 `index.html`、`docs.html` 与 `assets/`；仅从 `main` 分支发布（push 仅 `main`，手动 dispatch 也由 job 级 `if` 限制在 `main`）。
 - 所有资源使用相对路径；Three.js 与字体许可随站点保留。
 - Node 内置测试覆盖章节数据、相机拟合、几何、信号动画、暂停与资源释放。
 - Edge headless + SwiftShader 验收真实 WebGL2、桌面/手机、触摸、键盘、200% 字号、

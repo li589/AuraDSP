@@ -33,22 +33,14 @@ void main() {
     expect(model.compScHpf, 0.0);
   });
 
-  test('RV22-APP-48：band weight average is the mean of band gains', () {
-    // 2026-12-21（批 E18 / APP-07）：compEffectiveRatio 与 comp_band_editor
-    // 成孤儿已删除，旧用例名「effective ratio…」与弱化后的常量断言名实
-    // 不符。现守卫 comp_card 摘要实际在用的权重折算（平均）数值语义：
-    expect(compBandWeightAverage(const []), 0.0, reason: '空表 = 无压缩方向');
-    expect(compBandWeightAverage(kCompDefaultGains), closeTo(-0.35, 1e-12),
-        reason: '默认 7 段等权平均 = -0.35（压缩方向）');
-    expect(compBandWeightAverage(const [-1.0, 0.0, 0.5]),
-        closeTo(-0.5 / 3, 1e-12));
-    expect(compBandWeightAverage(const [0.35]), 0.35,
-        reason: '正权 = 扩张方向，符号不得被吞');
-    // 权重进传输曲线：负权压缩、正权扩张、零权恒等（斜率约定）。
+  test('RV27-F-04：逐段权重取消，统一权重固定为 -1.0', () {
+    expect(kCompUniformBandWeight, -1.0);
     double out(double w) => compCompressedDb(10,
         threshold: 0, ratio: 4, knee: 0, bandWeight: w);
+    expect(out(kCompUniformBandWeight),
+        closeTo(10 - 10 * 0.75, 1e-12),
+        reason: '标准压制：过阈值 10 dB、ratio 4 衰减 7.5 dB');
     expect(out(0), 10);
-    expect(out(-0.35), closeTo(10 - 10 * 0.75 * 0.35, 1e-12));
     expect(out(0.35), greaterThan(10));
   });
 

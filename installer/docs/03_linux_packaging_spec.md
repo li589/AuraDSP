@@ -34,7 +34,7 @@ AuraDSP 是核心音频效果器应用，与 Linux 底层音频架构（PulseAud
 > 保持 bundle 原生相对结构，下方示意树中的引擎/宿主实际随 bundle 的
 > `lib/` 子目录装入 `/usr/lib/auradsp/lib/`，不拆平到 `/usr/lib/auradsp/`
 > 根下；其余（bin 链接、share 布局）与示意一致。实现见
-> `installer/linux/deb/build_deb.sh`。
+> `installer/packkit/linux/deb.py`（旧 `installer/linux/deb/build_deb.sh` 已于 2026-12-27 删除）。
 ```text
 auradsp_0.1.0-1_amd64/
 ├── DEBIAN/

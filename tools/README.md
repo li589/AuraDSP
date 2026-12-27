@@ -177,6 +177,8 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 
 实现位于 `installer/build/`（统一入口 + windows/linux/android 平台层；Windows 全栈脚本与 perf/gpu/批处理实现在 `installer/build/windows/`），构建层不反向依赖 packkit。
 
+`build` 同时是组名与统一构建工具名：`build --platform <p>` 或 `build windows|linux|android` 走统一工具，`build <工具>` 走分组单目标；`build all` 已取消（C-13，返回 2）。
+
 | 工具 | 用途 |
 | :--- | :--- |
 | `build` | 统一构建入口：`--platform windows\|linux\|android`（`build-<p>` 等价别名；`--package` 仅 Windows 遗留便携 zip） |
@@ -191,8 +193,7 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 
 ### 打包（`group: pack`）
 
-`pack` 同时是组名与统一打包工具名：`pack --platform <p>` 走工具，`pack all` / `pack <工具>` 走分组。
-`pack all` 只做归集打包、不自动触发构建，缺产物时各包预检如实失败并汇总非零 rc。
+`pack` 同时是组名与统一打包工具名：`pack --platform <p>` 或 `pack windows|linux|android` 走统一工具，`pack <工具>` 走分组单目标；`pack all` 已取消（C-13，返回 2）。
 
 | 工具 | 用途 |
 | :--- | :--- |
