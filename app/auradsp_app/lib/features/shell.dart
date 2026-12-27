@@ -1078,7 +1078,7 @@ class _BottomNavItem extends StatelessWidget {
                     fontFamily: 'AuraDisplay',
                     fontFamilyFallback: kBodyCjkFallback,
                     fontSize: 11,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: FontWeight.w500,
                     color: fg,
                   ),
                   ),
@@ -1404,9 +1404,7 @@ class _NavItemState extends State<_NavItem> {
                               fontFamily: 'AuraDisplay',
                               fontFamilyFallback: kBodyCjkFallback,
                               fontSize: 13,
-                              fontWeight: widget.selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
+                              fontWeight: FontWeight.w500,
                               color: fg,
                             ),
                             child: Text(
@@ -1517,11 +1515,7 @@ class _TopBar extends StatelessWidget {
             key: const ValueKey<String>('shell.topAction.theme'),
             icon: Icons.palette_outlined,
             tooltip:
-                '${l.themeSwitchTip} · ${switch (model.themeId) {
-                  AuraThemeId.auraDark => l.themeAuraDark,
-                  AuraThemeId.auraLight => l.themeAuraLight,
-                  AuraThemeId.aurora => l.themeAurora,
-                }}',
+                '${l.themeSwitchTip} · ${model.themeId.labelOf(l)}',
             onTap: onCycleTheme,
           ),
         ),

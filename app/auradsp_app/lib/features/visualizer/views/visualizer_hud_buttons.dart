@@ -158,9 +158,7 @@ class VisualizerMenuItem extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: isSelected
-                        ? FontWeight.w600
-                        : FontWeight.normal,
+                    fontWeight: FontWeight.w500,
                     color: isSelected ? p.accent : p.text,
                   ),
                 ),
@@ -228,7 +226,7 @@ class CategoryTabButton extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: FontWeight.w500,
                     color: selected ? p.accent : p.textDim,
                   ),
                 ),
@@ -323,7 +321,7 @@ class MilkdropCategoryMenuItem extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    fontWeight: FontWeight.w600,
                     color: isSelected ? p.accent : color,
                   ),
                 ),
@@ -412,9 +410,7 @@ class MilkdropPresetMenuItem extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: isSelected
-                              ? FontWeight.w600
-                              : FontWeight.normal,
+                          fontWeight: FontWeight.w500,
                           color: isSelected ? p.accent : p.text,
                         ),
                       ),

@@ -497,7 +497,7 @@ class HqOversampleBadge extends StatelessWidget {
                 p,
                 size: 10,
                 color: color,
-              ).copyWith(fontWeight: active ? FontWeight.w700 : FontWeight.w500),
+              ).copyWith(fontWeight: FontWeight.w500),
             ),
           ],
         ),

@@ -1100,6 +1100,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeAurora => 'Aura 极光';
 
   @override
+  String get themeMist => '晨雾';
+
+  @override
+  String get themePaper => '纸墨';
+
+  @override
+  String get themeNord => '北境';
+
+  @override
+  String get themeTokyoNight => '东京夜';
+
+  @override
+  String get themeRosePine => '玫瑰松';
+
+  @override
   String get language => '语言';
 
   @override
@@ -2041,6 +2056,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get themeSwitchTip => '切换配色方案';
+
+  @override
+  String get themeMore => '更多配色方案';
+
+  @override
+  String get themeGalleryTitle => '配色方案库';
+
+  @override
+  String get themeGalleryHint => '选择一套界面配色，浅色与深色主题会即时应用。';
 
   @override
   String get stereoWidenHint => '扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降';

@@ -977,9 +977,7 @@ class _ChannelBalanceBar extends StatelessWidget {
                         size: 10,
                         color: isCustom ? p.accent : p.textDim,
                       ).copyWith(
-                        fontWeight: isCustom
-                            ? FontWeight.bold
-                            : FontWeight.normal,
+                        fontWeight: FontWeight.normal,
                       ),
                 ),
               ),

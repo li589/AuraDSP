@@ -227,9 +227,7 @@ class _SlotTab extends StatelessWidget {
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontSize: 12.5,
-                                          fontWeight: isSelected
-                                              ? FontWeight.bold
-                                              : FontWeight.w500,
+                                          fontWeight: FontWeight.w500,
                                           color: isSelected ? p.accent : p.text,
                                         ),
                                       ),

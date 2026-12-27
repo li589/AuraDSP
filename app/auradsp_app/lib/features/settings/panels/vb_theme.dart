@@ -566,6 +566,7 @@ class _ThemeCard extends StatefulWidget {
   final List<Color> swatch;
   final VoidCallback onTap;
   const _ThemeCard({
+    super.key,
     required this.name,
     required this.selected,
     required this.swatch,
@@ -628,8 +629,7 @@ class _ThemeCardState extends State<_ThemeCard> {
                 duration: AuraDur.fast,
                 style: TextStyle(
                   fontSize: 11.5,
-                  fontWeight:
-                      widget.selected ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: FontWeight.w500,
                   color: widget.selected ? p.text : p.textDim,
                 ),
                 child: Row(

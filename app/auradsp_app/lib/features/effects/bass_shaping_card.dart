@@ -204,7 +204,7 @@ class BassShapingCard extends StatelessWidget {
             child: Text(
               code,
               style: monoOf(p, size: 11, color: textColor).copyWith(
-                fontWeight: isSelected && enabled ? FontWeight.w600 : FontWeight.w400,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),

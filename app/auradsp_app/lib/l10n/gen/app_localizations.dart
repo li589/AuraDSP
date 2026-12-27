@@ -2083,6 +2083,36 @@ abstract class AppLocalizations {
   /// **'Aura 极光'**
   String get themeAurora;
 
+  /// No description provided for @themeMist.
+  ///
+  /// In zh, this message translates to:
+  /// **'晨雾'**
+  String get themeMist;
+
+  /// No description provided for @themePaper.
+  ///
+  /// In zh, this message translates to:
+  /// **'纸墨'**
+  String get themePaper;
+
+  /// No description provided for @themeNord.
+  ///
+  /// In zh, this message translates to:
+  /// **'北境'**
+  String get themeNord;
+
+  /// No description provided for @themeTokyoNight.
+  ///
+  /// In zh, this message translates to:
+  /// **'东京夜'**
+  String get themeTokyoNight;
+
+  /// No description provided for @themeRosePine.
+  ///
+  /// In zh, this message translates to:
+  /// **'玫瑰松'**
+  String get themeRosePine;
+
   /// No description provided for @language.
   ///
   /// In zh, this message translates to:
@@ -3894,6 +3924,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'切换配色方案'**
   String get themeSwitchTip;
+
+  /// No description provided for @themeMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'更多配色方案'**
+  String get themeMore;
+
+  /// No description provided for @themeGalleryTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'配色方案库'**
+  String get themeGalleryTitle;
+
+  /// No description provided for @themeGalleryHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择一套界面配色，浅色与深色主题会即时应用。'**
+  String get themeGalleryHint;
 
   /// No description provided for @stereoWidenHint.
   ///

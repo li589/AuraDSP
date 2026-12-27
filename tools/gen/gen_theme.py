@@ -30,7 +30,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 SRC = os.path.join(ROOT, "app", "auradsp_app", "design", "tokens", "aura.tokens.json")
 OUT = os.path.join(ROOT, "app", "auradsp_app", "lib", "core", "tokens.g.dart")
 
-PALETTES = {"aura-dark": "auraDark", "aura-light": "auraLight", "aurora": "aurora"}
+PALETTES = {
+    "aura-dark": "auraDark",
+    "aura-light": "auraLight",
+    "aurora": "aurora",
+    "mist": "mist",
+    "paper": "paper",
+    "nord": "nord",
+    "tokyo-night": "tokyoNight",
+    "rose-pine": "rosePine",
+}
 COLOR_KEYS = {
     "bg": "bg", "panel": "panel", "panel-raised": "panelRaised",
     "hairline": "hairline", "text": "text", "text-dim": "textDim",
@@ -102,7 +111,7 @@ def build(tokens):
     L.append("")
     L.append("import 'package:material_ui/material_ui.dart';")
     L.append("")
-    L.append("/// 配色（3 套主题 × 14 色）。")
+    L.append("/// 配色（多套主题 × 14 色）。")
     L.append("class TokColor {")
     L.append("  const TokColor._();")
     for pk, pv in PALETTES.items():

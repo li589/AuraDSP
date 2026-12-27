@@ -1189,6 +1189,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeAurora => 'Aurora';
 
   @override
+  String get themeMist => 'Morning Mist';
+
+  @override
+  String get themePaper => 'Paper & Ink';
+
+  @override
+  String get themeNord => 'Nord';
+
+  @override
+  String get themeTokyoNight => 'Tokyo Night';
+
+  @override
+  String get themeRosePine => 'Rosé Pine';
+
+  @override
   String get language => 'Language';
 
   @override
@@ -2174,6 +2189,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get themeSwitchTip => 'Cycle color scheme';
+
+  @override
+  String get themeMore => 'More color schemes';
+
+  @override
+  String get themeGalleryTitle => 'Color scheme gallery';
+
+  @override
+  String get themeGalleryHint =>
+      'Pick a UI color scheme. Light and dark themes apply instantly.';
 
   @override
   String get stereoWidenHint =>

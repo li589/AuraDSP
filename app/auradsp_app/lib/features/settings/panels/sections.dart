@@ -84,9 +84,7 @@ class _CatBar extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: i == selected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+                            fontWeight: FontWeight.w500,
                             color: i == selected ? p.text : p.textDim,
                           ),
                         ),

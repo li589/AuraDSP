@@ -1245,15 +1245,11 @@ class AuraSegmented<T> extends StatelessWidget {
                                                     : p.textDim)
                                               : p.textDim,
                                         ).copyWith(
-                                          fontWeight: k == i
-                                              ? FontWeight.w600
-                                              : FontWeight.w400,
+                                          fontWeight: FontWeight.w500,
                                         )
                                       : TextStyle(
                                           fontSize: 12.5,
-                                          fontWeight: k == i
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
+                                          fontWeight: FontWeight.w500,
                                           color: k == i
                                               ? (enabled
                                                     ? p.accentContrast
@@ -1487,9 +1483,7 @@ class _AuraChipState extends State<AuraChip>
                           duration: AuraDur.fast,
                           style: TextStyle(
                             fontSize: 12.5,
-                            fontWeight: widget.selected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
+                            fontWeight: FontWeight.w500,
                             fontFamilyFallback: kBodyCjkFallback,
                             letterSpacing: 0.1,
                             color: tint,

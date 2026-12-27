@@ -129,9 +129,7 @@ class _NewScriptWizardDialogState extends State<NewScriptWizardDialog> {
                                   title,
                                   style: TextStyle(
                                     fontSize: 12,
-                              fontWeight: isSelected
-                                  ? FontWeight.bold
-                                  : FontWeight.w500,
+                              fontWeight: FontWeight.w500,
                                     color: isSelected ? p.accent : p.text,
                                   ),
                                 ),
