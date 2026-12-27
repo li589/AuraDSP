@@ -96,6 +96,11 @@ class EelSyntaxTextEditingController extends TextEditingController {
     return 0;
   }
 
+  /// 超过该字符数的超大脚本关闭逐 token 语法高亮：数万个 TextSpan 会让
+  /// TextField 首次排版耗时到秒级（2026-12-27 首次进入脚本页卡顿）。
+  /// 仍保留错误行/查找命中的少量分段高亮。
+  static const int maxSyntaxHighlightChars = 32 * 1024;
+
   TextSpan? _cachedSpan;
   String? _cachedText;
   Set<int>? _cachedErrorLines;
@@ -216,6 +221,18 @@ class EelSyntaxTextEditingController extends TextEditingController {
       return null;
     }
 
+    if (textVal.length > maxSyntaxHighlightChars) {
+      final result = _buildLargeTextSpan(
+        textVal,
+        style,
+        errorDecoration,
+        searchHitStyle,
+        searchActiveStyle,
+      );
+      _cacheSpan(result, textVal, isDark, style, withComposing);
+      return result;
+    }
+
     // 无错误行/无查找命中时走快路径：直接按词法匹配切段，不逐字符扫描。
     if (_searchMatches.isEmpty && _errorLines.isEmpty) {
       final spans = <TextSpan>[];
@@ -305,6 +322,74 @@ class EelSyntaxTextEditingController extends TextEditingController {
     final result = TextSpan(children: spans);
     _cacheSpan(result, textVal, isDark, style, withComposing);
     return result;
+  }
+
+  /// 超大脚本的轻量高亮：不逐 token 切段，只按错误行/查找命中边界分段。
+  TextSpan _buildLargeTextSpan(
+    String textVal,
+    TextStyle? style,
+    TextStyle errorDecoration,
+    TextStyle searchHitStyle,
+    TextStyle searchActiveStyle,
+  ) {
+    if (_searchMatches.isEmpty && _errorLines.isEmpty) {
+      return TextSpan(style: style, text: textVal);
+    }
+
+    final errorRanges = <(int, int)>[];
+    if (_errorLines.isNotEmpty) {
+      var line = 1;
+      var start = 0;
+      for (var i = 0; i < textVal.length; i++) {
+        if (textVal.codeUnitAt(i) == 0x0A) {
+          if (_errorLines.contains(line)) errorRanges.add((start, i + 1));
+          line++;
+          start = i + 1;
+        }
+      }
+      if (_errorLines.contains(line)) {
+        errorRanges.add((start, textVal.length));
+      }
+    }
+
+    final boundaries = <int>{0, textVal.length};
+    for (final r in errorRanges) {
+      boundaries.add(r.$1);
+      boundaries.add(r.$2);
+    }
+    for (final m in _searchMatches) {
+      boundaries.add(m.$1.clamp(0, textVal.length));
+      boundaries.add(m.$2.clamp(0, textVal.length));
+    }
+    final sorted = boundaries.toList()..sort();
+
+    _searchCursor = 0;
+    var errorIdx = 0;
+    final spans = <TextSpan>[];
+    for (var i = 0; i + 1 < sorted.length; i++) {
+      final a = sorted[i];
+      final b = sorted[i + 1];
+      if (b <= a) continue;
+      while (errorIdx < errorRanges.length && errorRanges[errorIdx].$2 <= a) {
+        errorIdx++;
+      }
+      final isErr = errorIdx < errorRanges.length &&
+          errorRanges[errorIdx].$1 <= a &&
+          a < errorRanges[errorIdx].$2;
+      final kind = _matchKindAt(a);
+      var finalStyle = style;
+      if (isErr) {
+        finalStyle = (finalStyle ?? const TextStyle()).merge(errorDecoration);
+      }
+      if (kind == 1) {
+        finalStyle = (finalStyle ?? const TextStyle()).merge(searchHitStyle);
+      } else if (kind == 2) {
+        finalStyle =
+            (finalStyle ?? const TextStyle()).merge(searchActiveStyle);
+      }
+      spans.add(TextSpan(text: textVal.substring(a, b), style: finalStyle));
+    }
+    return TextSpan(children: spans);
   }
 }
 

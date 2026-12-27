@@ -419,6 +419,56 @@ spl0 = spl0;
       ctrl.dispose();
     });
 
+    testWidgets('超大脚本关闭逐 token 高亮但保留错误行/查找命中', (tester) async {
+      final big = '@sample\nline2\n${'spl0 = spl0 * 0.5; ' * 3000}';
+      expect(big.length, greaterThan(EelSyntaxTextEditingController.maxSyntaxHighlightChars));
+      final ctrl = EelSyntaxTextEditingController(text: big);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: TextField(controller: ctrl)),
+      ));
+      final ctx = tester.element(find.byType(TextField));
+      const style = TextStyle(color: Colors.white);
+
+      final plain = ctrl.buildTextSpan(
+        context: ctx,
+        style: style,
+        withComposing: false,
+      );
+      expect(plain.text, big, reason: '超大脚本无错误/搜索时应退化为单个纯文本 span');
+
+      ctrl.errorLines = {2};
+      ctrl.setSearchHighlights(const [(0, 7)], 0);
+      final span = ctrl.buildTextSpan(
+        context: ctx,
+        style: style,
+        withComposing: false,
+      );
+      expect(span.children, isNotNull);
+      expect(span.children!.length, lessThan(20),
+          reason: '超大脚本只按错误行/查找边界分段，不逐 token 生成数万 span');
+
+      final backgrounds = <int, Color?>{};
+      var offset = 0;
+      void walk(InlineSpan s) {
+        if (s is! TextSpan) return;
+        final text = s.text;
+        if (text != null) {
+          for (var i = 0; i < text.length; i++) {
+            backgrounds[offset + i] = s.style?.backgroundColor;
+          }
+          offset += text.length;
+        }
+        for (final child in s.children ?? const <InlineSpan>[]) {
+          walk(child);
+        }
+      }
+      walk(span);
+      expect(backgrounds[0], isNotNull, reason: '查找命中仍需高亮');
+      expect(backgrounds[8], isNotNull, reason: '错误行仍需红色背景');
+      expect(backgrounds[20], isNull, reason: '普通行不应被染色');
+      ctrl.dispose();
+    });
+
     testWidgets('超长单行仍能快速算出有限行高', (tester) async {
       final metrics = EditorLineMetrics.compute(
         text: 'a' * 50000,

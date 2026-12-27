@@ -1053,5 +1053,46 @@ spl0 = 0;
       );
       expect(model.lpDraftCode, code);
     });
+
+    testWidgets('19. 超大脚本首次进入脚本页不再逐 token 高亮（首帧预算）', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      final code =
+          '@sample\n${'spl0 = spl0 * 0.5 + sin(2*PI*440*t) * 0.1; ' * 2500}';
+      expect(code.length, greaterThan(32 * 1024));
+      model.lpDraftCode = code;
+      model.lpStatus = -1;
+      model.lpError = 'compile failed';
+
+      final sw = Stopwatch()..start();
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('zh'),
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: AppShell(model: model),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('shell.railNav.liveprog')),
+      );
+      await tester.pump();
+      sw.stop();
+      expect(find.byType(LiveprogPage), findsOneWidget);
+      expect(
+        sw.elapsedMilliseconds,
+        lessThan(5000),
+        reason: '超大脚本首次进入应走轻量高亮路径（旧逐 token 实现约 11s）',
+      );
+    });
   });
 }

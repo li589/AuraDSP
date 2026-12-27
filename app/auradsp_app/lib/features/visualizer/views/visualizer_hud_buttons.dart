@@ -529,7 +529,8 @@ class _VisualizerActionButtonState extends State<VisualizerActionButton> {
   }
 }
 
-/// 上一个 / 下一个预设的方形步进按钮（2026-12-16 业主裁定）。
+/// 上一个 / 下一个预设的窄长矩形步进按钮（2026-12-16 业主裁定；
+/// 2026-12-27 用户反馈改为纵向撑满、横向略窄的圆角矩形）。
 ///
 /// 与「打开 / 导入」并排放在底栏菜单底部：MilkDrop 页跨分类循环预设，
 /// 原生页在 VisualizerStyle 内循环。**不跨这两个库**。
@@ -552,6 +553,10 @@ class VisualizerStepButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final enabled = onPressed != null;
+    // 2026-12-27 用户反馈：上一/下一预设按钮改为纵向撑满、横向略窄的
+    // 圆角长条矩形（旧 OutlinedButton 默认 StadiumBorder 呈圆形，占宽大）。
+    final height = context.touchTargetAtLeast(32);
+    final width = height * 0.78;
     return Semantics(
       button: true,
       enabled: enabled,
@@ -559,16 +564,18 @@ class VisualizerStepButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: SizedBox(
-          width: context.touchTargetAtLeast(30),
-          height: context.touchTargetAtLeast(30),
+          width: width,
+          height: height,
           child: OutlinedButton(
             onPressed: onPressed,
             style: OutlinedButton.styleFrom(
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,
-              minimumSize: Size(
-                context.touchTargetAtLeast(30),
-                context.touchTargetAtLeast(30),
+              fixedSize: Size(width, height),
+              minimumSize: Size(width, height),
+              maximumSize: Size(width, height),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AuraRadius.sm),
               ),
               foregroundColor: enabled ? p.text : p.textDim,
               side: BorderSide(color: p.hairline),

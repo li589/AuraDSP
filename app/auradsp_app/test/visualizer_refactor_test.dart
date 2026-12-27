@@ -814,4 +814,31 @@ void main() {
       expect(hiddenCursor(), findsNothing, reason: '鼠标移动后恢复光标');
     });
   });
+
+  testWidgets('预设步进按钮为纵向撑满、横向略窄的圆角矩形', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        home: Scaffold(
+          body: Center(
+            child: VisualizerStepButton(
+              icon: Icons.chevron_left_rounded,
+              tooltip: 'prev',
+              onPressed: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final rect = tester.getRect(find.byType(OutlinedButton));
+    expect(rect.height, greaterThan(rect.width), reason: '应为纵向长条矩形');
+    expect(rect.height, greaterThanOrEqualTo(32));
+    expect(rect.width, lessThan(32));
+    final button = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
+    final shape = button.style?.shape?.resolve(<WidgetState>{});
+    expect(shape, isA<RoundedRectangleBorder>());
+    final radius = (shape as RoundedRectangleBorder).borderRadius;
+    expect(radius, isNot(BorderRadius.circular(999)));
+  });
 }

@@ -993,42 +993,55 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   }
 
   Widget _buildFooter(AuraPalette p) {
-    // UX-LIB-34：窄屏底栏改 Wrap 折行，不再单行挤爆。
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      spacing: AuraSpace.sm,
-      runSpacing: AuraSpace.xs,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    // 2026-12-27 用户反馈：关闭按钮固定右对齐，其余操作按钮左对齐；
+    // 左侧按钮在自身 Wrap 内折行，窄屏不挤爆。
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (widget.enableSaveCurrent)
-          AuraChip(
-            widget.saveButtonLabel,
-            icon: Icons.save_outlined,
-            onTap: _handleSave,
-          ),
-        if (widget.showImportFile)
-          OutlinedButton.icon(
-            onPressed: _handleImportFile,
-            icon: const Icon(Icons.file_open_outlined, size: 15),
-            label: Text(widget.importFileLabel),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: p.accent,
-              side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-              minimumSize: Size(96, context.touchTargetAtLeast(34)),
-              padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
-            ),
-          ),
-        OutlinedButton.icon(
-          onPressed: _handleImportDir,
-          icon: const Icon(Icons.create_new_folder_rounded, size: 15),
-          label: Text(widget.importDirLabel),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: p.accent,
-            side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-            minimumSize: Size(110, context.touchTargetAtLeast(34)),
-            padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.start,
+            spacing: AuraSpace.sm,
+            runSpacing: AuraSpace.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (widget.enableSaveCurrent)
+                AuraChip(
+                  widget.saveButtonLabel,
+                  icon: Icons.save_outlined,
+                  onTap: _handleSave,
+                ),
+              if (widget.showImportFile)
+                OutlinedButton.icon(
+                  onPressed: _handleImportFile,
+                  icon: const Icon(Icons.file_open_outlined, size: 15),
+                  label: Text(widget.importFileLabel),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.accent,
+                    side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+                    minimumSize: Size(96, context.touchTargetAtLeast(34)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AuraSpace.md,
+                    ),
+                  ),
+                ),
+              OutlinedButton.icon(
+                onPressed: _handleImportDir,
+                icon: const Icon(Icons.create_new_folder_rounded, size: 15),
+                label: Text(widget.importDirLabel),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: p.accent,
+                  side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+                  minimumSize: Size(110, context.touchTargetAtLeast(34)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AuraSpace.md,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
+        const SizedBox(width: AuraSpace.sm),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
           style: FilledButton.styleFrom(

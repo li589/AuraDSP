@@ -8,6 +8,7 @@ import 'package:auradsp_app/core/selection/resource_library.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
+import 'package:auradsp_app/ui/aura_dialog.dart';
 import 'package:auradsp_app/ui/resource_library_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -132,5 +133,16 @@ void main() {
       ),
       findsOneWidget,
     );
+
+    // 2026-12-27 用户反馈：底部“关闭”固定右对齐，其余按钮左对齐。
+    final contentRect = tester.getRect(find.byType(AuraDialogConstraints));
+    final closeRect = tester.getRect(find.widgetWithText(FilledButton, '关闭'));
+    final importButtons = find.byType(OutlinedButton);
+    expect(importButtons, findsNWidgets(2));
+    final firstImportRect = tester.getRect(importButtons.first);
+    final lastImportRect = tester.getRect(importButtons.last);
+    expect(closeRect.right, closeTo(contentRect.right, 1.5));
+    expect(firstImportRect.left, closeTo(contentRect.left, 1.5));
+    expect(closeRect.left, greaterThan(lastImportRect.right));
   });
 }
