@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
@@ -792,12 +793,52 @@ void main() {
       await tester.pump(const Duration(seconds: 2, milliseconds: 100));
       expect(hiddenCursor(), findsOneWidget, reason: '全屏静止 2s 后隐藏光标');
 
+      final center = tester.getCenter(find.byType(VisualizerStage));
+      // 滚轮/点击只唤回 HUD，不得让已隐藏的光标重新出现。
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: center, scrollDelta: const Offset(0, -60)),
+      );
+      await tester.pump();
+      expect(hiddenCursor(), findsOneWidget,
+          reason: '滚轮唤回底栏不得显示光标');
+      await tester.tapAt(center);
+      await tester.pump();
+      expect(hiddenCursor(), findsOneWidget,
+          reason: '点击唤回底栏不得显示光标');
+
       final gesture = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
       await gesture.addPointer(location: Offset.zero);
       addTearDown(gesture.removePointer);
-      await gesture.moveTo(tester.getCenter(find.byType(VisualizerStage)));
+      await gesture.moveTo(center);
       await tester.pump();
       expect(hiddenCursor(), findsNothing, reason: '鼠标移动后恢复光标');
     });
+  });
+
+  testWidgets('预设步进按钮为纵向撑满、横向略窄的圆角矩形', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        home: Scaffold(
+          body: Center(
+            child: VisualizerStepButton(
+              icon: Icons.chevron_left_rounded,
+              tooltip: 'prev',
+              onPressed: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final rect = tester.getRect(find.byType(OutlinedButton));
+    expect(rect.height, greaterThan(rect.width), reason: '应为纵向长条矩形');
+    expect(rect.height, greaterThanOrEqualTo(32));
+    expect(rect.width, lessThan(32));
+    final button = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
+    final shape = button.style?.shape?.resolve(<WidgetState>{});
+    expect(shape, isA<RoundedRectangleBorder>());
+    final radius = (shape as RoundedRectangleBorder).borderRadius;
+    expect(radius, isNot(BorderRadius.circular(999)));
   });
 }

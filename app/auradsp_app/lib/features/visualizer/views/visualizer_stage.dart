@@ -377,10 +377,14 @@ class _VisualizerStageState extends State<VisualizerStage> {
   ///   * **只在状态真正翻转时 setState**。底栏已可见时重复调用不带任何
   ///     重建，因此高频事件不会引入额外帧，也不会产生明暗跳变。
   ///
+  /// 光标显示与底栏唤回解耦（2026-12-27 用户裁定）：只有鼠标自身移动
+  /// （[showCursor] 为 true，来自 MouseRegion.onHover）才恢复光标；滚轮、
+  /// 点击、歌词自动滚动等只唤回底栏，不得让已隐藏的光标重新出现。
+  ///
   /// Timer 的 cancel+新建在 Dart 里是廉价操作，且每帧至多几次，
   /// 不需要额外节流；可靠性优先于这点开销。
-  void _onUserPointerActivity() {
-    _showCursor();
+  void _onUserPointerActivity({bool showCursor = false}) {
+    if (showCursor) _showCursor();
     if (!_hudVisible) {
       _startHudTimer();
       if (mounted) setState(() => _hudVisible = true);
@@ -660,6 +664,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
                           document: doc,
                           activeIndex: activeIndex,
                           showTranslation: widget.config.showTranslation,
+                          hoverEnabled: !_cursorHidden,
                           onLineCalibrate: sync.calibrateToLine,
                         ),
                       ),
@@ -697,7 +702,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
         cursor: _cursorHidden
             ? SystemMouseCursors.none
             : MouseCursor.defer,
-        onHover: (_) => _onUserPointerActivity(),
+        onHover: (_) => _onUserPointerActivity(showCursor: true),
         child: Listener(
           onPointerDown: (_) => _onUserPointerActivity(),
           // 空白处（不可滚动区域）滚轮也要能唤回：Scrollable 只在自己的

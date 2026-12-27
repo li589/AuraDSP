@@ -44,9 +44,7 @@ class VisualizerThemeChips extends StatelessWidget {
             labelStyle: TextStyle(
               fontSize: 12,
               color: selectedTheme == theme ? p.accentContrast : p.text,
-              fontWeight: selectedTheme == theme
-                  ? FontWeight.w600
-                  : FontWeight.w500,
+              fontWeight: FontWeight.w500,
             ),
             side: BorderSide(
               color: selectedTheme == theme

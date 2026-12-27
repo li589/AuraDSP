@@ -212,7 +212,12 @@ abstract final class LrcParser {
       List<LyricLine> lines, Duration origOffset, String transLrc) {
     final transDoc = parse(transLrc);
     if (transDoc.isEmpty) return;
-    final transLines = transDoc.lines;
+    // 网易云等源会返回带时间戳但正文为空的译文骨架行；空行不参与匹配，
+    // 否则会把原文行标成空译文并挡住真正可用的译文。
+    final transLines = transDoc.lines
+        .where((l) => l.text.trim().isNotEmpty)
+        .toList(growable: false);
+    if (transLines.isEmpty) return;
     Duration effective(LyricLine l, Duration off) => l.startTime - off;
 
     for (var i = 0; i < lines.length; i++) {

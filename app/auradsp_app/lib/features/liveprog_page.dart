@@ -54,13 +54,27 @@ import 'widgets.dart';
 // 向下兼容导出
 export 'liveprog/liveprog_library.dart';
 
+/// 编辑器右侧滚动条独立槽宽：与主题滚动条（厚 8 + 两侧 margin 2）匹配，
+/// 代码区止于槽位左侧，滚动条贴编辑区右缘而不覆盖代码。
+const double _kEditorScrollbarGutter = 12.0;
+
 /// UX-X-05 整合：全局鼠标拖拽滚动与编辑器拖选同轴竞争，编辑区局部
 /// 去掉 mouse dragDevice，保留拖选；滚轮滚动不受影响。
+///
+/// 编辑器滚动条由外层 [Scrollbar] 画在右侧独立槽位，禁用 Material
+/// 默认在 TextField 视口内叠加的滚动条，避免遮住代码末列。
 class _EditorScrollBehavior extends MaterialScrollBehavior {
   const _EditorScrollBehavior();
   @override
   Set<PointerDeviceKind> get dragDevices =>
       super.dragDevices.difference({PointerDeviceKind.mouse});
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }
 
 class LiveprogPage extends StatefulWidget {
@@ -101,12 +115,15 @@ Widget _capsuleBody(
         ),
         if (err != null && err.isNotEmpty && !text.contains(err))
           Flexible(
-            child: Text(
-              err,
-              style: monoOf(p, size: 11, color: p.textDim),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                err,
+                style: monoOf(p, size: 11, color: p.textDim),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+              ),
             ),
           ),
       ],
@@ -347,11 +364,18 @@ class _LiveprogPageState extends State<LiveprogPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final enabled = TickerMode.valuesOf(context).enabled;
+    _runLint();
+  }
+
+  /// TickerMode 变化由独立探针回调，避免本页因依赖 TickerMode 在每次
+  /// 切页时整页重建（超大脚本下重建/重排会掉帧）。
+  void _onTickerModeChanged(bool enabled) {
     final wasEnabled = _tickerEnabled;
     _tickerEnabled = enabled;
-    _runLint();
-    if (enabled && !wasEnabled) _onModelTick();
+    if (enabled && !wasEnabled) {
+      _onModelTick();
+      _runLint();
+    }
   }
 
   @override
@@ -370,7 +394,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
   /// 引擎回了编译结果（成功或失败）→ 松开状态并刷新错误飘红
   void _onModelTick() {
     // 外壳 IndexedStack 离屏页 TickerMode=false：不随模型通知做
-    // 错误行重算/文本同步；回页时 didChangeDependencies 补一次。
+    // 错误行重算/文本同步；回页时由 TickerMode 探针补一次。
     if (!_tickerEnabled) return;
     if (_compiling && (_tStatus == 1 || _tError != null)) {
       _compileFallback?.cancel();
@@ -451,8 +475,16 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _onEditorTick();
   }
 
+  String? _lintedText;
+  Locale? _lintedLocale;
+
   void _runLint() {
-    final issues = EelLinter.lint(l10nOf(context), _code.text);
+    final text = _code.text;
+    final locale = Localizations.localeOf(context);
+    if (_lintedText == text && _lintedLocale == locale) return;
+    final issues = EelLinter.lint(l10nOf(context), text);
+    _lintedText = text;
+    _lintedLocale = locale;
     setState(() {
       _issues = issues;
       _updateErrorLines();
@@ -1086,6 +1118,7 @@ dbg = 0;
                               textWidth:
                                   (box.maxWidth -
                                       gutterWidth -
+                                      _kEditorScrollbarGutter -
                                       AuraSpace.md * 2)
                                   .clamp(1.0, double.infinity),
                               textScaler: MediaQuery.textScalerOf(context),
@@ -1106,48 +1139,68 @@ dbg = 0;
                                   editorFontSize: _editorFontSize,
                                 ),
                                 Expanded(
-                                  child: Theme(
-                                    data: Theme.of(context).copyWith(
-                                      textSelectionTheme:
-                                          TextSelectionThemeData(
-                                            cursorColor: p.accent,
-                                            selectionColor: p.accent.withValues(
-                                              alpha: 0.28,
+                                  child: Scrollbar(
+                                    controller: _fullscreenEditorScrollCtrl,
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Expanded(
+                                          child: Theme(
+                                            data: Theme.of(context).copyWith(
+                                              textSelectionTheme:
+                                                  TextSelectionThemeData(
+                                                    cursorColor: p.accent,
+                                                    selectionColor: p.accent
+                                                        .withValues(alpha: 0.28),
+                                                    selectionHandleColor:
+                                                        p.accent,
+                                                  ),
                                             ),
-                                            selectionHandleColor: p.accent,
+                                            child: ScrollConfiguration(
+                                              behavior:
+                                                  const _EditorScrollBehavior(),
+                                              child: TextField(
+                                                autocorrect: false,
+                                              enableSuggestions: false,
+                                              smartDashesType:
+                                                  SmartDashesType.disabled,
+                                              smartQuotesType:
+                                                  SmartQuotesType.disabled,
+                                              controller: _code,
+                                              focusNode: fullscreenFocus,
+                                              autofocus: true,
+                                              scrollController:
+                                                  _fullscreenEditorScrollCtrl,
+                                              maxLines: null,
+                                              expands: true,
+                                              style: codeStyle,
+                                              strutStyle: codeStrut,
+                                              cursorColor: p.accent,
+                                              cursorWidth: 2.5,
+                                              cursorRadius:
+                                                  const Radius.circular(2),
+                                              cursorOpacityAnimates: false,
+                                              decoration: const InputDecoration(
+                                                border: InputBorder.none,
+                                                visualDensity:
+                                                    VisualDensity.standard,
+                                                contentPadding: EdgeInsets.all(
+                                                  AuraSpace.md,
+                                                ),
+                                              ),
+                                              onChanged: (text) {
+                                                _onCodeChanged(text);
+                                                setDialogState(() {});
+                                              },
+                                            )),
                                           ),
-                                    ),
-                                    child: ScrollConfiguration(
-behavior: const _EditorScrollBehavior(),
-child: TextField(
-                                      autocorrect: false,
-                                      enableSuggestions: false,
-                                      smartDashesType: SmartDashesType.disabled,
-                                      smartQuotesType: SmartQuotesType.disabled,
-                                      controller: _code,
-                                      focusNode: fullscreenFocus,
-                                      autofocus: true,
-                                      scrollController:
-                                          _fullscreenEditorScrollCtrl,
-                                      maxLines: null,
-                                      expands: true,
-                                      style: codeStyle,
-                                      strutStyle: codeStrut,
-                                      cursorColor: p.accent,
-                                      cursorWidth: 2.5,
-                                      cursorRadius: const Radius.circular(2),
-                                      cursorOpacityAnimates: false,
-                                      decoration: const InputDecoration(
-                                        border: InputBorder.none,
-                                        contentPadding: EdgeInsets.all(
-                                          AuraSpace.md,
                                         ),
-                                      ),
-                                      onChanged: (text) {
-                                        _onCodeChanged(text);
-                                        setDialogState(() {});
-                                      },
-                                    )),
+                                        const SizedBox(
+                                          width: _kEditorScrollbarGutter,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1599,7 +1652,6 @@ child: TextField(
           constraints: BoxConstraints(
             minHeight: context.touchTargetAtLeast(17),
           ),
-          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1622,7 +1674,6 @@ child: TextField(
           constraints: BoxConstraints(
             minHeight: context.touchTargetAtLeast(17),
           ),
-          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1658,32 +1709,41 @@ child: TextField(
       );
     }
 
-    // 宽窄屏统一：状态提示与 [行,列,字数,A-/A+] 同行右对齐；
-    // 只有放不下时才整体换行（换行后状态仍靠右）。
-    final metrics = Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: AuraSpace.sm,
+    // 2026-12-27 用户裁定：状态（就绪/未编译/编译失败）右对齐；坐标、字符
+    // 统计、字号调整左对齐。左侧指标放不下时在自身 Wrap 内换行，状态始终
+    // 贴右缘。
+    return Row(
+      key: const ValueKey('liveprog-status-bar'),
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          l.libLnCol(_cursorLine, _cursorCol),
-          style: monoOf(p, size: 11, color: p.textDim),
+        Expanded(
+          child: Wrap(
+            key: const ValueKey('liveprog-status-metrics'),
+            alignment: WrapAlignment.start,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AuraSpace.sm,
+            runSpacing: 2,
+            children: [
+              Text(
+                l.libLnCol(_cursorLine, _cursorCol),
+                style: monoOf(p, size: 11, color: p.textDim),
+              ),
+              Text(
+                l.lpChars(_code.text.length),
+                style: monoOf(p, size: 11, color: p.textDim),
+              ),
+              // UX-LIB-26：触屏字号缩放按钮（桌面 Ctrl+滚轮之外的人口）；
+              // 非默认字号时同一组内追加复位按钮（替代编辑区左上角悬浮 chip）。
+              ..._editorFontButtons(context, p, l),
+            ],
+          ),
         ),
-        Text(
-          l.lpChars(_code.text.length),
-          style: monoOf(p, size: 11, color: p.textDim),
+        const SizedBox(width: AuraSpace.sm),
+        KeyedSubtree(
+          key: const ValueKey('liveprog-status-badge'),
+          child: statusBadge,
         ),
-        // UX-LIB-26：触屏字号缩放按钮（桌面 Ctrl+滚轮之外的人口）；
-        // 非默认字号时同一组内追加复位按钮（替代编辑区左上角悬浮 chip）。
-        ..._editorFontButtons(context, p, l),
       ],
-    );
-
-    return OverflowBar(
-      alignment: MainAxisAlignment.spaceBetween,
-      overflowAlignment: OverflowBarAlignment.end,
-      spacing: AuraSpace.sm,
-      overflowSpacing: 2,
-      children: [metrics, statusBadge],
     );
   }
 
@@ -1713,7 +1773,10 @@ child: TextField(
     );
     final textScaler = MediaQuery.textScalerOf(context);
 
-    return PageScaffold(
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        PageScaffold(
       eyebrow: l.lpEyebrowDsp,
       title: l.lpTitleEditor,
       pageId: 'liveprog',
@@ -1845,6 +1908,7 @@ child: TextField(
                                 (box.maxWidth -
                                         (inlineOutline ? 201.0 : 0.0) -
                                         gutterWidth -
+                                        _kEditorScrollbarGutter -
                                         AuraSpace.md * 2)
                                     .clamp(1.0, double.infinity);
                             final lineMetrics = _resolveLineMetrics(
@@ -1885,89 +1949,126 @@ child: TextField(
                                   editorFontSize: _editorFontSize,
                                 ),
                                 Expanded(
-                                  child: CallbackShortcuts(
-                                    bindings: <ShortcutActivator, VoidCallback>{
-                                      const SingleActivator(
-                                        LogicalKeyboardKey.keyF,
-                                        control: true,
-                                      ): () {
-                                        setState(
-                                          () => _showFindReplace =
-                                              !_showFindReplace,
-                                        );
-                                      },
-                                      const SingleActivator(
-                                        LogicalKeyboardKey.keyS,
-                                        control: true,
-                                      ): _saveAs,
-                                      const SingleActivator(
-                                        LogicalKeyboardKey.enter,
-                                        control: true,
-                                      ): _compile,
-                                    },
-                                    child: Actions(
-                                      actions: <Type, Action<Intent>>{
-                                        _EelTabIntent: _EelTabAction(),
-                                      },
-                                      child: Shortcuts(
-                                        shortcuts:
-                                            const <ShortcutActivator, Intent>{
-                                              SingleActivator(
-                                                LogicalKeyboardKey.tab,
-                                              ): _EelTabIntent(
-                                                shift: false,
-                                              ),
-                                              SingleActivator(
-                                                LogicalKeyboardKey.tab,
-                                                shift: true,
-                                              ): _EelTabIntent(
-                                                shift: true,
-                                              ),
-                                            },
-                                        child: Theme(
-                                          data: Theme.of(context).copyWith(
-                                            textSelectionTheme:
-                                                TextSelectionThemeData(
-                                                  cursorColor: p.accent,
-                                                  selectionColor: p.accent
-                                                      .withValues(alpha: 0.28),
-                                                  selectionHandleColor:
-                                                      p.accent,
+                                  child: Scrollbar(
+                                    controller: _editorScrollCtrl,
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Expanded(
+                                          child: CallbackShortcuts(
+                                            bindings:
+                                                <
+                                                  ShortcutActivator,
+                                                  VoidCallback
+                                                >{
+                                                  const SingleActivator(
+                                                    LogicalKeyboardKey.keyF,
+                                                    control: true,
+                                                  ): () {
+                                                    setState(
+                                                      () => _showFindReplace =
+                                                          !_showFindReplace,
+                                                    );
+                                                  },
+                                                  const SingleActivator(
+                                                    LogicalKeyboardKey.keyS,
+                                                    control: true,
+                                                  ): _saveAs,
+                                                  const SingleActivator(
+                                                    LogicalKeyboardKey.enter,
+                                                    control: true,
+                                                  ): _compile,
+                                                },
+                                            child: Actions(
+                                              actions: <Type, Action<Intent>>{
+                                                _EelTabIntent: _EelTabAction(),
+                                              },
+                                              child: Shortcuts(
+                                                shortcuts:
+                                                    const <
+                                                      ShortcutActivator,
+                                                      Intent
+                                                    >{
+                                                      SingleActivator(
+                                                        LogicalKeyboardKey.tab,
+                                                      ): _EelTabIntent(
+                                                        shift: false,
+                                                      ),
+                                                      SingleActivator(
+                                                        LogicalKeyboardKey.tab,
+                                                        shift: true,
+                                                      ): _EelTabIntent(
+                                                        shift: true,
+                                                      ),
+                                                    },
+                                                child: Theme(
+                                                  data: Theme.of(context).copyWith(
+                                                    textSelectionTheme:
+                                                        TextSelectionThemeData(
+                                                          cursorColor: p.accent,
+                                                          selectionColor: p
+                                                              .accent
+                                                              .withValues(
+                                                                alpha: 0.28,
+                                                              ),
+                                                          selectionHandleColor:
+                                                              p.accent,
+                                                        ),
+                                                  ),
+                                                  child: ScrollConfiguration(
+                                                    behavior:
+                                                        const _EditorScrollBehavior(),
+                                                    child: TextField(
+                                                      autocorrect: false,
+                                                      enableSuggestions: false,
+                                                      smartDashesType:
+                                                          SmartDashesType
+                                                              .disabled,
+                                                      smartQuotesType:
+                                                          SmartQuotesType
+                                                              .disabled,
+                                                      controller: _code,
+                                                      focusNode: _editorFocus,
+                                                      scrollController:
+                                                          _editorScrollCtrl,
+                                                      maxLines: null,
+                                                      expands: true,
+                                                      style: codeStyle,
+                                                      strutStyle: codeStrut,
+                                                      cursorColor: p.accent,
+                                                      cursorWidth: 2.5,
+                                                      cursorRadius:
+                                                          const Radius.circular(
+                                                            2,
+                                                          ),
+                                                      cursorOpacityAnimates:
+                                                          false,
+                                                      decoration:
+                                                          const InputDecoration(
+                                                            isDense: true,
+                                                            border: InputBorder
+                                                                .none,
+                                                            visualDensity:
+                                                                VisualDensity
+                                                                    .standard,
+                                                            contentPadding:
+                                                                EdgeInsets.all(
+                                                                  AuraSpace.md,
+                                                                ),
+                                                          ),
+                                                      onChanged: _onCodeChanged,
+                                                    ),
+                                                  ),
                                                 ),
-                                          ),
-                                          child: ScrollConfiguration(
-behavior: const _EditorScrollBehavior(),
-child: TextField(
-                        autocorrect: false,
-                        enableSuggestions: false,
-                                            smartDashesType:
-                                                SmartDashesType.disabled,
-                                            smartQuotesType:
-                                                SmartQuotesType.disabled,
-                                            controller: _code,
-                                            focusNode: _editorFocus,
-                                            scrollController: _editorScrollCtrl,
-                                            maxLines: null,
-                                            expands: true,
-                                            style: codeStyle,
-                                            strutStyle: codeStrut,
-                                            cursorColor: p.accent,
-                                            cursorWidth: 2.5,
-                                            cursorRadius: const Radius.circular(
-                                              2,
-                                            ),
-                                            cursorOpacityAnimates: false,
-                                            decoration: const InputDecoration(
-                                              isDense: true,
-                                              border: InputBorder.none,
-                                              contentPadding: EdgeInsets.all(
-                                                AuraSpace.md,
                                               ),
                                             ),
-                                            onChanged: _onCodeChanged,
-                                          )),
+                                          ),
                                         ),
-                                      ),
+                                        const SizedBox(
+                                          width: _kEditorScrollbarGutter,
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -2037,8 +2138,38 @@ child: TextField(
           mcTarget: _mc,
         ),
       ],
+    ),
+        _TickerModeObserver(onChanged: _onTickerModeChanged),
+      ],
     );
   }
+}
+
+/// 只订阅 TickerMode 的零尺寸探针：切页时仅它重建，不带动整页。
+class _TickerModeObserver extends StatefulWidget {
+  final ValueChanged<bool> onChanged;
+  const _TickerModeObserver({required this.onChanged});
+
+  @override
+  State<_TickerModeObserver> createState() => _TickerModeObserverState();
+}
+
+class _TickerModeObserverState extends State<_TickerModeObserver> {
+  bool? _last;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_last == enabled) return;
+    _last = enabled;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onChanged(enabled);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /* ---- Tab 缩进意图 ---- */

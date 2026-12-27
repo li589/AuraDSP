@@ -89,10 +89,10 @@ class OnlineLyricsService {
     }
   }
 
-  /// auto 模式的单源预算（并发竞速）：弱网下每个源最多等 5s。
+  /// auto 模式的单源预算（并发竞速）：弱网下每个源最多等 6s。
   /// 网易云/QQ/酷狗均为「检索 → 歌词」两次顺序请求，旧 3s 预算会在慢网
   /// 把本来能成功的源整套掐死（用户实测「经常加载不出来」）。
-  static const Duration _sourceBudget = Duration(seconds: 5);
+  static const Duration _sourceBudget = Duration(seconds: 6);
 
   /// auto 模式的总预算：并发竞速的最终兜底，防止异常源绕开单源预算。
   /// 须小于 MediaSyncService 的 8s 检索预算，给解析/回传留余量。
@@ -158,11 +158,14 @@ class OnlineLyricsService {
 
   /// 检索同步歌词（按 preference 分派；auto 模式依次回退）。
   /// [force] = 用户手动重试，跳过负命中缓存。
+  /// [onTranslation] = auto 模式下先返回无译文结果后，带译文的源迟到时回调；
+  /// 调用方据此原地升级当前歌词，不必让首屏歌词等待慢源。
   Future<LyricDocument?> fetchLyrics({
     required String trackName,
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) async {
     final cleanTrack = trackName.trim();
     final cleanArtist = artistName.trim();
@@ -180,19 +183,52 @@ class OnlineLyricsService {
         : <LyricsSource>[preference];
 
     // auto 模式并发竞速：弱网下串行回退会逐个吃满超时（用户看到长时间
-    // “加载歌词”）；并发后每个源最多 3s，任一源命中立即返回。
+    // “加载歌词”）；并发后每个源最多 6s，任一源命中立即返回。
+    //
+    // 译文升级（2026-12-27 真机反馈）：LrcLib 最快但没有译文，若直接返回
+    // 用户永远看不到翻译。首屏仍立即返回最快结果；带译文的源（网易云/QQ）
+    // 迟到时覆盖缓存并通过 [onTranslation] 原地升级当前歌词。
     final completer = Completer<LyricDocument?>();
     var pending = sources.length;
+    var initialTranslated = false;
+    var upgraded = false;
+    var callerDone = false;
+    LyricDocument? pendingUpgrade;
+
     void settle(LyricDocument? doc) {
+      pending--;
       if (doc != null && doc.isNotEmpty) {
-        // APP2-135: 总超时后迟到成功仍入正缓存，不记负命中。
-        _cacheStore(queryKey, doc);
-        _missCache.remove(queryKey);
-        if (!completer.isCompleted) completer.complete(doc);
-        pending--;
+        if (doc.hasTranslation) {
+          _cacheStore(queryKey, doc);
+          _missCache.remove(queryKey);
+          if (!completer.isCompleted) {
+            initialTranslated = true;
+            completer.complete(doc);
+            if (callerDone) {
+              upgraded = true;
+              onTranslation?.call(doc);
+            }
+          } else if (!initialTranslated && !upgraded) {
+            if (callerDone) {
+              upgraded = true;
+              onTranslation?.call(doc);
+            } else {
+              pendingUpgrade = doc;
+            }
+          }
+          return;
+        }
+        if (!completer.isCompleted) {
+          _cacheStore(queryKey, doc);
+          _missCache.remove(queryKey);
+          completer.complete(doc);
+        } else if (!initialTranslated && !upgraded) {
+          // APP2-135: 总超时后迟到成功仍入正缓存，不记负命中。
+          _cacheStore(queryKey, doc);
+          _missCache.remove(queryKey);
+        }
         return;
       }
-      pending--;
       if (pending == 0 && !completer.isCompleted) completer.complete(null);
     }
 
@@ -207,8 +243,16 @@ class OnlineLyricsService {
 
     final doc = await completer.future.timeout(
       _totalBudget,
-      onTimeout: () => null,
+      onTimeout: () {
+        callerDone = true;
+        return null;
+      },
     );
+    callerDone = true;
+    if (pendingUpgrade != null && !initialTranslated && !upgraded) {
+      upgraded = true;
+      onTranslation?.call(pendingUpgrade!);
+    }
     if (doc != null && doc.isNotEmpty) {
       _cacheStore(queryKey, doc);
       _missCache.remove(queryKey);
@@ -327,7 +371,7 @@ class OnlineLyricsService {
   Future<Map<String, dynamic>?> _getJson(
     Uri uri, {
     Map<String, String>? headers,
-    Duration timeout = const Duration(seconds: 2),
+    Duration timeout = const Duration(seconds: 3),
   }) async {
     try {
       final req = await _client.getUrl(uri).timeout(timeout);
@@ -413,7 +457,7 @@ class OnlineLyricsService {
   Future<List<dynamic>?> _getJsonList(
     Uri uri, {
     Map<String, String>? headers,
-    Duration timeout = const Duration(seconds: 2),
+    Duration timeout = const Duration(seconds: 3),
   }) async {
     try {
       final req = await _client.getUrl(uri).timeout(timeout);
@@ -451,8 +495,10 @@ class OnlineLyricsService {
       'cookie': 'os=pc; appver=2.0.3',
     };
 
+    // 2026-12-27 实测：/api/search/get/web 已改为返回加密串（result 为 hex），
+    // 解析不到 songs 导致网易云源整体失效、译文永远取不到；旧接口仍返回明文。
     final search = await _getJson(
-      Uri.https('music.163.com', '/api/search/get/web', {
+      Uri.https('music.163.com', '/api/search/get', {
         's': keyword,
         'type': '1',
         'offset': '0',

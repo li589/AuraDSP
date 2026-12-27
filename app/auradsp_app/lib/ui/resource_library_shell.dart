@@ -190,6 +190,32 @@ abstract class ResourceLibraryShell extends StatefulWidget {
   State<ResourceLibraryShell> createState() => _ResourceLibraryShellState();
 }
 
+sealed class _EntryRow {
+  const _EntryRow();
+}
+
+class _GroupHeaderRow extends _EntryRow {
+  const _GroupHeaderRow(this.group);
+
+  final ({String name, bool isCommon, List<ResourceLibraryItem> items}) group;
+}
+
+class _ItemEntryRow extends _EntryRow {
+  const _ItemEntryRow(
+    this.item, {
+    required this.inCommon,
+    this.indent = AuraSpace.lg,
+  });
+
+  final ResourceLibraryItem item;
+  final bool inCommon;
+  final double indent;
+}
+
+class _DividerEntryRow extends _EntryRow {
+  const _DividerEntryRow();
+}
+
 class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   late final TextEditingController _searchCtrl;
 
@@ -704,8 +730,35 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     return out;
   }
 
+  /// 把分组/条目/分隔线扁平化成单一列表行，交给 ListView.builder 虚拟化。
+  /// 旧实现每个分组是一个 Column，会一次性构建组内全部条目；文件很多时
+  /// 拖动滚动条会明显卡顿（2026-12-27 真机反馈）。
+  List<_EntryRow> _buildEntryRows(
+    List<({String name, bool isCommon, List<ResourceLibraryItem> items})>
+        groups,
+  ) {
+    if (groups.length == 1 && groups.first.isCommon) {
+      return [
+        for (final e in groups.first.items)
+          _ItemEntryRow(e, inCommon: true, indent: AuraSpace.sm),
+      ];
+    }
+    final rows = <_EntryRow>[];
+    for (final g in groups) {
+      rows.add(_GroupHeaderRow(g));
+      if (!_collapsedGroups.contains(g.name)) {
+        for (final e in g.items) {
+          rows.add(_ItemEntryRow(e, inCommon: g.isCommon));
+        }
+      }
+      rows.add(const _DividerEntryRow());
+    }
+    return rows;
+  }
+
   Widget _buildEntryList(AuraPalette p, List<ResourceLibraryItem> filtered) {
     final groups = _grouped;
+    final rows = _buildEntryRows(groups);
     return Container(
       decoration: BoxDecoration(
         color: p.panelRaised,
@@ -751,31 +804,29 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
               : Scrollbar(
                   controller: _entryScrollCtrl,
                   child: ListView.builder(
-                  controller: _entryScrollCtrl,
-                  itemCount: groups.length,
-                  itemBuilder: (ctx, idx) {
-                    final g = groups[idx];
-                    // 只有一个 Common 分组时（如 EEL2 脚本库单目录语义），
-                    // 不显示分组标题，避免多出一行无意义的「Common」。
-                    if (groups.length == 1 && g.isCommon) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final e in g.items)
-                            _buildItemRow(p, e, true, indent: AuraSpace.sm),
-                        ],
-                      );
-                    }
-                    return _buildGroup(p, g);
-                  },
+                    controller: _entryScrollCtrl,
+                    itemCount: rows.length,
+                    itemBuilder: (ctx, idx) {
+                      final row = rows[idx];
+                      return switch (row) {
+                        _GroupHeaderRow() => _buildGroupHeader(p, row.group),
+                        _ItemEntryRow() => _buildItemRow(
+                          p,
+                          row.item,
+                          row.inCommon,
+                          indent: row.indent,
+                        ),
+                        _DividerEntryRow() =>
+                          Divider(color: p.hairline, height: 1),
+                      };
+                    },
                   ),
                 ),
     );
   }
 
-  /// 一个分组：可点标题行折叠/展开；展开时列出组内条目。
-  Widget _buildGroup(
+  /// 分组标题行：可点折叠/展开；条目行由扁平列表单独构建。
+  Widget _buildGroupHeader(
     AuraPalette p,
     ({String name, bool isCommon, List<ResourceLibraryItem> items}) group,
   ) {
@@ -784,64 +835,54 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
     final headerColor = group.isCommon ? p.textDim : p.accent;
     final count = group.items.length;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // 组标题行（可点击折叠）
-        InkWell(
-          onTap: () => setState(() {
-            if (collapsed) {
-              _collapsedGroups.remove(group.name);
-            } else {
-              _collapsedGroups.add(group.name);
-            }
-          }),
-          child: Container(
-            constraints: BoxConstraints(
-              minHeight: context.touchTargetAtLeast(25),
-            ),
-            alignment: Alignment.centerLeft,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AuraSpace.sm,
-              vertical: 5,
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  collapsed
-                      ? Icons.chevron_right_rounded
-                      : Icons.expand_more_rounded,
-                  size: 15,
-                  color: headerColor,
-                ),
-                const SizedBox(width: 2),
-                Icon(
-                  group.isCommon
-                      ? Icons.folder_open_rounded
-                      : Icons.folder_rounded,
-                  size: 14,
-                  color: headerColor,
-                ),
-                const SizedBox(width: AuraSpace.xs),
-                Expanded(
-                  child: Text(
-                    group.isCommon ? widget.l.libShellCommonGroup : group.name,
-                    style: monoOf(p, size: 11.5, color: headerColor),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                // 组内条目数
-                Text('$count', style: captionOf(p, color: p.textDim)),
-              ],
-            ),
-          ),
+    return InkWell(
+      onTap: () => setState(() {
+        if (collapsed) {
+          _collapsedGroups.remove(group.name);
+        } else {
+          _collapsedGroups.add(group.name);
+        }
+      }),
+      child: Container(
+        constraints: BoxConstraints(
+          minHeight: context.touchTargetAtLeast(25),
         ),
-        if (!collapsed)
-          for (final e in group.items) _buildItemRow(p, e, group.isCommon),
-        Divider(color: p.hairline, height: 1),
-      ],
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AuraSpace.sm,
+          vertical: 5,
+        ),
+        child: Row(
+          children: [
+            Icon(
+              collapsed
+                  ? Icons.chevron_right_rounded
+                  : Icons.expand_more_rounded,
+              size: 15,
+              color: headerColor,
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              group.isCommon
+                  ? Icons.folder_open_rounded
+                  : Icons.folder_rounded,
+              size: 14,
+              color: headerColor,
+            ),
+            const SizedBox(width: AuraSpace.xs),
+            Expanded(
+              child: Text(
+                group.isCommon ? widget.l.libShellCommonGroup : group.name,
+                style: monoOf(p, size: 11.5, color: headerColor),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            // 组内条目数
+            Text('$count', style: captionOf(p, color: p.textDim)),
+          ],
+        ),
+      ),
     );
   }
 
@@ -952,42 +993,55 @@ class _ResourceLibraryShellState extends State<ResourceLibraryShell> {
   }
 
   Widget _buildFooter(AuraPalette p) {
-    // UX-LIB-34：窄屏底栏改 Wrap 折行，不再单行挤爆。
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      spacing: AuraSpace.sm,
-      runSpacing: AuraSpace.xs,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    // 2026-12-27 用户反馈：关闭按钮固定右对齐，其余操作按钮左对齐；
+    // 左侧按钮在自身 Wrap 内折行，窄屏不挤爆。
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        if (widget.enableSaveCurrent)
-          AuraChip(
-            widget.saveButtonLabel,
-            icon: Icons.save_outlined,
-            onTap: _handleSave,
-          ),
-        if (widget.showImportFile)
-          OutlinedButton.icon(
-            onPressed: _handleImportFile,
-            icon: const Icon(Icons.file_open_outlined, size: 15),
-            label: Text(widget.importFileLabel),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: p.accent,
-              side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-              minimumSize: Size(96, context.touchTargetAtLeast(34)),
-              padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
-            ),
-          ),
-        OutlinedButton.icon(
-          onPressed: _handleImportDir,
-          icon: const Icon(Icons.create_new_folder_rounded, size: 15),
-          label: Text(widget.importDirLabel),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: p.accent,
-            side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
-            minimumSize: Size(110, context.touchTargetAtLeast(34)),
-            padding: const EdgeInsets.symmetric(horizontal: AuraSpace.md),
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.start,
+            spacing: AuraSpace.sm,
+            runSpacing: AuraSpace.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (widget.enableSaveCurrent)
+                AuraChip(
+                  widget.saveButtonLabel,
+                  icon: Icons.save_outlined,
+                  onTap: _handleSave,
+                ),
+              if (widget.showImportFile)
+                OutlinedButton.icon(
+                  onPressed: _handleImportFile,
+                  icon: const Icon(Icons.file_open_outlined, size: 15),
+                  label: Text(widget.importFileLabel),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: p.accent,
+                    side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+                    minimumSize: Size(96, context.touchTargetAtLeast(34)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AuraSpace.md,
+                    ),
+                  ),
+                ),
+              OutlinedButton.icon(
+                onPressed: _handleImportDir,
+                icon: const Icon(Icons.create_new_folder_rounded, size: 15),
+                label: Text(widget.importDirLabel),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: p.accent,
+                  side: BorderSide(color: p.accent.withValues(alpha: 0.4)),
+                  minimumSize: Size(110, context.touchTargetAtLeast(34)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AuraSpace.md,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
+        const SizedBox(width: AuraSpace.sm),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
           style: FilledButton.styleFrom(

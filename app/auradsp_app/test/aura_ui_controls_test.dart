@@ -1,5 +1,8 @@
 // aura_ui_controls_test.dart — 统一滑块刻度与菜单式下拉基类回归。
 import 'package:auradsp_app/core/design.dart';
+import 'package:auradsp_app/core/param_schema.dart';
+import 'package:auradsp_app/features/effects_page.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/ui/chrome.dart';
 import 'package:auradsp_app/ui/widgets.dart';
@@ -57,6 +60,97 @@ void main() {
     test('非法范围返回空列表', () {
       expect(auraTickPositions(min: 1, max: 1, divisions: 4), isEmpty);
       expect(auraTickPositions(min: 2, max: 1, step: 0.1), isEmpty);
+    });
+  });
+
+  group('滑块滚轮与刻度', () {
+    testWidgets('悬停滑块滚轮只改数值，不滚动页面；滑块外仍滚页面', (tester) async {
+      final pageCtrl = ScrollController();
+      addTearDown(pageCtrl.dispose);
+      var value = 0.5;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              controller: pageCtrl,
+              child: Column(
+                children: [
+                  const SizedBox(height: 120),
+                  ValueSlider(
+                    label: 'Test',
+                    value: value,
+                    defaultValue: 0.5,
+                    min: 0,
+                    max: 1,
+                    step: 0.01,
+                    unit: '',
+                    onChanged: (v) => value = v,
+                  ),
+                  const SizedBox(height: 1200),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final center = tester.getCenter(find.byType(Slider));
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(
+          position: center,
+          scrollDelta: const Offset(0, 120),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(value, lessThan(0.5), reason: '滚轮应修改滑块数值');
+      expect(pageCtrl.offset, 0, reason: '悬停滑块时滚轮不得同时滚动页面');
+
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(
+          position: const Offset(20, 540),
+          scrollDelta: const Offset(0, 120),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(pageCtrl.offset, greaterThan(0), reason: '滑块外滚轮仍应滚动页面');
+    });
+
+    testWidgets('空间效果等带 step 的滑块显示对比色刻度', (tester) async {
+      await tester.pumpWidget(
+        _host(
+          ValueSlider(
+            label: 'Room',
+            value: 0.5,
+            defaultValue: 0.5,
+            min: 0,
+            max: 1,
+            step: 0.01,
+            unit: '%',
+            onChanged: (_) {},
+          ),
+        ),
+      );
+      final sliderTheme = tester.widget<SliderTheme>(
+        find.byType(SliderTheme).last,
+      );
+      expect(sliderTheme.data.activeTickMarkColor, isNotNull);
+      expect(sliderTheme.data.inactiveTickMarkColor, isNotNull);
+      final shape = sliderTheme.data.trackShape;
+      expect(shape, isA<AuraTickSliderTrackShape>());
+      expect(
+        (shape as AuraTickSliderTrackShape).tickPositions.length,
+        greaterThan(1),
+      );
+      expect(
+        auraTickPositions(
+          min: ParamRegistry.spatialRoom.min,
+          max: ParamRegistry.spatialRoom.max,
+          step: ParamRegistry.spatialRoom.step,
+        ).length,
+        greaterThan(1),
+        reason: '空间效果参数有 step，必须能生成刻度',
+      );
     });
   });
 

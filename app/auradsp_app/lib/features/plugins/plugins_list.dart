@@ -201,7 +201,7 @@ class _FilterPill extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                fontWeight: FontWeight.w500,
                 color: selected ? p.accent : p.text,
               ),
             ),
@@ -1025,9 +1025,7 @@ class _PluginListItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: isLoadedInThisSlot
-                          ? FontWeight.bold
-                          : FontWeight.w500,
+                      fontWeight: FontWeight.w500,
                       color: isLoadedInThisSlot ? p.accent : p.text,
                     ),
                     ),

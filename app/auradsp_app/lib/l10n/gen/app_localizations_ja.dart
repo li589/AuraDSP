@@ -1120,6 +1120,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get themeAurora => 'Aurora';
 
   @override
+  String get themeMist => '朝霧';
+
+  @override
+  String get themePaper => '紙墨';
+
+  @override
+  String get themeNord => 'ノルド';
+
+  @override
+  String get themeTokyoNight => '東京ナイト';
+
+  @override
+  String get themeRosePine => 'ローズパイン';
+
+  @override
   String get language => '言語';
 
   @override
@@ -2075,6 +2090,15 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get themeSwitchTip => '配色を切り替え';
+
+  @override
+  String get themeMore => 'その他の配色';
+
+  @override
+  String get themeGalleryTitle => '配色ギャラリー';
+
+  @override
+  String get themeGalleryHint => 'UI の配色を選択します。ライト/ダークテーマは即時に反映されます。';
 
   @override
   String get stereoWidenHint => '拡張度を上げると側面成分が強まり、センターは保たれ音量は変わりません';

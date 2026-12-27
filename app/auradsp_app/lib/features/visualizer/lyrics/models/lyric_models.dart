@@ -43,6 +43,10 @@ class LyricLine {
 
   bool get isKaraoke => syllables != null && syllables!.isNotEmpty;
 
+  /// 译文非空（空白译文行按无译文处理，避免渲染空行占位）。
+  bool get hasTranslation =>
+      translation != null && translation!.trim().isNotEmpty;
+
   /// Overall line progress [0.0, 1.0]
   double lineProgress(Duration position) {
     if (position < startTime) return 0.0;
@@ -90,6 +94,9 @@ class LyricDocument {
 
   bool get isEmpty => lines.isEmpty;
   bool get isNotEmpty => lines.isNotEmpty;
+
+  /// 文档中至少有一行带非空译文。
+  bool get hasTranslation => lines.any((l) => l.hasTranslation);
 
   /// Find active line index using binary search
   int findLineIndex(Duration position) {
