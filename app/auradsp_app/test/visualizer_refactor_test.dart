@@ -11,6 +11,7 @@ import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.
 import 'package:auradsp_app/features/visualizer/controllers/waveform_synthesizer.dart';
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_preset.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_atmosphere.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_cyber_grid.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_fluid.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_goniometer.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_gpu_shader.dart';
@@ -18,6 +19,7 @@ import 'package:auradsp_app/features/visualizer/styles/style_milkdrop.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_nebula_flow.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_tornado.dart';
 import 'package:auradsp_app/features/visualizer/styles/visualizer_painter_dispatcher.dart';
+import 'package:auradsp_app/features/visualizer/styles/visualizer_time_aware.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_drawer.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud_buttons.dart';
@@ -307,6 +309,39 @@ void main() {
         }
       },
     );
+
+    // APP2-113（2026-12-28）：地形只随 bands 变、不随时间滚动，画笔却实现
+    // 着时间协议、留着一个 paint 从不读的 animationTime（写而不读）。
+    // 时间协议只给时间驱动风格——视口靠 `is VisualizerTimeAware` 决定是否
+    // 逐帧推时间；接了协议却不读，就是这次的死字段。
+    test('cyberGrid is data-driven: the dispatcher hands it no time protocol', () {
+      final painter = buildVisualizerPainter(
+        style: VisualizerStyle.cyberGrid,
+        config: const VisualizerConfig(style: VisualizerStyle.cyberGrid),
+        palette: VisualizerPalette.resolve(VisualizerColorTheme.neonCyber, auraDark),
+        rawBands: List<double>.generate(32, (i) => (i % 7) / 7.0),
+        peaks: List<double>.filled(32, 0.5),
+        waveformSynth: WaveformSynthesizer(),
+        time: 12.5,
+      );
+      expect(painter, isA<CyberGridPainter>());
+      expect(
+        painter,
+        isNot(isA<VisualizerTimeAware>()),
+        reason: 'cyberGrid 的 paint 不读时间；要接时间协议就得真的随时间滚动',
+      );
+      // 对照：时间驱动风格确实接了协议，上面的否定断言不是因为类型判断失效。
+      final pulse = buildVisualizerPainter(
+        style: VisualizerStyle.pulseOrb,
+        config: const VisualizerConfig(style: VisualizerStyle.pulseOrb),
+        palette: VisualizerPalette.resolve(VisualizerColorTheme.neonCyber, auraDark),
+        rawBands: List<double>.filled(32, 0.5),
+        peaks: List<double>.filled(32, 0.6),
+        waveformSynth: WaveformSynthesizer(),
+        time: 12.5,
+      );
+      expect(pulse, isA<VisualizerTimeAware>());
+    });
   });
 
   testWidgets('fluid delegate survives equal palette rebuilds and resize', (

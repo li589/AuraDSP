@@ -228,12 +228,39 @@ extension StateEvents on AppModel {
           value: raw['value'],
           msg: (raw['msg'] as String?) ?? '',
         );
+        // 2026-12-27：编译回执认领（见 LiveprogCompileTracker）。superseded
+        // 回执也必须销在途账，否则「编译中」永远不结束。
+        final compileTracker = switch (id) {
+          ParamId.lpCode => lpCompile,
+          ParamId.lpMcCode => lpMcCompile,
+          _ => null,
+        };
+        if (compileTracker != null) {
+          compileTracker.onResult(
+            seq: raw['reqSeq'] as int?,
+            superseded: superseded,
+            ok: rc == 0,
+            tookMs: raw['tookMs'] is int ? raw['tookMs'] as int : -1,
+            timedOut: raw['timedOut'] == true,
+          );
+        }
         // APP1-20 修法二（1A）：被更新请求顶替的编译不是失败，不写
-        // lpError / lpCompileMs，也不触发 getParams 回读。
-        if (superseded) return;
-        // v3：脚本编译耗时回传（成功失败都记，供胶囊展示）
-        if (id == ParamId.lpCode && raw['tookMs'] is int) {
-          lpCompileMs = raw['tookMs'] as int;
+        // lpError，也不触发 getParams 回读。
+        if (superseded) {
+          if (compileTracker != null) _notifyUi();
+          return;
+        }
+        if (compileTracker != null) {
+          // 这次编译成功 → 上一份代码的报错作废。
+          if (rc == 0) {
+            if (id == ParamId.lpCode) {
+              lpError = null;
+            } else {
+              lpMcError = null;
+            }
+          }
+          // 界面据此刻结束「编译中」或切换成败。
+          _notifyUi();
         }
         final pendingLoads = _pendingResourcePathLoads[id];
         if (pendingLoads != null && pendingLoads.isNotEmpty) {
@@ -257,9 +284,18 @@ extension StateEvents on AppModel {
           // 回写与提示解耦：被同因抑制时依然要回读。
           _toIso?.send({'cmd': 'getParams'});
           // Liveprog 脚本编译报错必须直达状态模型与 IDE，不能被 SnackBar 同因抑制吞掉
-          if (id == ParamId.lpCode || id.startsWith('liveprog.')) {
+          // 2026-12-27：多声道目标（liveprogmc.*）同样落 lpMcError——此前只有
+          // 立体声落 lpError，MC 编译失败在编辑页无任何呈现。
+          final isMc = id == ParamId.lpMcCode || id.startsWith('liveprogmc.');
+          if (id == ParamId.lpCode ||
+              isMc ||
+              id.startsWith('liveprog.')) {
             lastGuard = GuardRejection(id, msg, rc);
-            lpError = lastGuard!.message;
+            if (isMc) {
+              lpMcError = lastGuard!.message;
+            } else {
+              lpError = lastGuard!.message;
+            }
             eventSeq.value = ++_guardSeq;
             _notifyUi();
             return;
@@ -511,6 +547,22 @@ extension StateEvents on AppModel {
     switch (raw['evt'] as String) {
       case 'isoReady':
         _toIso = raw['port'] as SendPort;
+        // 2026-12-27：旧 isolate 里在途的编译回执随重启丢失——不再宣称
+        // 在编译，结果按「未载入 + 中断」记（见 LiveprogCompileTracker。
+        // markLost）。只动确有在途编译的追踪器：空闲时 markLost 会把
+        // 「从未编译」写成「编译失败」。就绪前被暂存、马上要由
+        // _flushPreReadyParams 补发的前台编译不在此列。
+        var compileLost = false;
+        if (lpCompile.pending &&
+            _preReadyParamQueue[ParamId.lpCode]?['reqSeq'] == null) {
+          lpCompile.markLost();
+          compileLost = true;
+        }
+        if (lpMcCompile.pending &&
+            _preReadyParamQueue[ParamId.lpMcCode]?['reqSeq'] == null) {
+          lpMcCompile.markLost();
+          compileLost = true;
+        }
         // 新 isolate 的 AsioParamPublisher._requestSeq 从 0 重置；先重放
         // AppModel 当前有效 token（含已确认请求），后续 ready/asiomode
         // 才能激活并落块。
@@ -528,6 +580,9 @@ extension StateEvents on AppModel {
         // isolate 由引擎自行排队。放在分支末尾以保住「asio 请求先于
         // asiomode」的顺序。队列清空，故 ready 分支的再次调用是空操作。
   _flushPreReadyParams();
+  // 在途编译被判丢失：立刻通知界面（本分支末尾没有统一 _notifyUi，
+  // 否则胶囊会停在「编译中」直到下一个无关事件到来）。
+  if (compileLost) _notifyUi();
   // HRIR profile 在会话回放（新引擎实例）里按 force=true 上传；
   // 这里不再做一次性上传，避免与 ready 回放重复/时序错位。
       case 'linuxstatus':

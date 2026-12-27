@@ -159,15 +159,15 @@ AuraDSP 包含较为庞大的声学核心资源库（DDC 耳机校准曲线、IR
 
 ## 5. CI/CD 自动化发布集成路线 (CI/CD Matrix)
 
-后续在 GitHub Actions 流水线中，当检测到 Git Tag（例如 `v*`）被推送时，自动化流水线将并行拉起各平台打包作业：
+**现状（2026-12-28 订正，INS-93）**：CI 只做 **fixture 级**的打包冒烟——用合成产物走通 `pack.py`／packkit 与发布自检，**不产出可发布的安装包**。正式产物由维护者在各平台本机经 `installer/release.py` 编排产出（见 `installer/README.md`「发布入口」；`--publish` 经 `gh` 上传，要求 `main`、干净工作区、tag 指向 HEAD）。仓库里实际存在的工作流：
 
-| CI Job | 执行环境 | 打包入口 | 产物上传目标 |
+| 工作流（job） | 执行环境 | 做什么 | 与发行的关系 |
 | :--- | :--- | :--- | :--- |
-| **package-windows** | `windows-latest` | `python installer/windows/pack.py` | `dist/AuraDSP-Windows-*.zip`, `dist/AuraDSP-Setup-*.exe` |
-| **package-linux** | `ubuntu-22.04` | `bash installer/linux/pack.sh` | `dist/*.deb`, `dist/*.AppImage` |
-| **package-android** | `ubuntu-latest` | `python3 installer/android/pack.py`（J9 `build-app-android`） | `dist/android/*.apk`, `dist/android/*.aab`, `dist/android/SHA256SUMS.txt`, `dist/android/android-manifest.txt` |
-| **package-macos** | `macos-latest` | `bash installer/macos/pack.sh` | `dist/*.dmg` |
-| **release-publish** | `ubuntu-latest` | 汇集全部 Artifacts 并生成 `SHA256SUMS.txt` | 自动发布到 GitHub Release |
+| `windows-installer.yml`（`build-and-pack`） | `windows-latest` | 构建向导与引导壳 → packkit 单测与发布计划冒烟 → `pack.py` fixture 全模式冒烟（含 Setup 拼装与 `--verify`） | 不出正式包；验证 Windows 打包链无回归 |
+| `linux-pack.yml`（`pack`） | `ubuntu-latest` | packkit 内核与 Linux 平台层单测 → 合成 fake bundle → 打 deb／驱动 deb／tar.gz → 结构与权限断言 → `release.py --platform linux` 端到端（四件 + deliver-r1 + 哈希自校验） → 多档位必须被拒 | 不出正式包；验证 Linux 打包链与发布编排 |
+| `ci.yml`（`build-app-linux`／`build-app-android`） | `ubuntu-latest` | 只构建 App（Android 另把构建产物作为 artifact 上传） | 构建产物，不是发行包 |
+
+**尚未自动化（规划，未排期）**：tag 触发的各平台正式打包 job、macOS 打包（`installer/macos/` 目前只有 README）、汇集各平台产物生成 `SHA256SUMS.txt` 并发布 GitHub Release 的 job。旧版本文档里的 `package-windows`／`package-linux`（`ubuntu-22.04`）／`package-android`／`package-macos`（`bash installer/macos/pack.sh`）／`release-publish` 五个 job **都不存在**，勿按它们排错；2026-11 的两份实施计划（`installer/docs/05_…`、`docs/20-执行/Windows安装程序与打包脚本实施计划-…`）提到的同名 job 指的也是这项未落地的规划。
 
 **发行门禁（与发布总则一致，CI 流水线必须强制）**：
 

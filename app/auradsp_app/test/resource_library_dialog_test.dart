@@ -57,6 +57,50 @@ void main() {
     );
   });
 
+  test('scan 每个根目录内按名排序，不依赖文件系统的枚举顺序', () {
+    final a = Directory('${tmp.path}/a')..createSync();
+    final b = Directory('${tmp.path}/b')..createSync();
+    // 子目录 a_sub 排在根目录直放文件 b.vdc / z.vdc 之前（NTFS 按名枚举目录项，
+    // 子目录与文件交错）：不排序时先收到 n、再收到 b —— 与按名顺序相反；
+    // ext4 上枚举顺序是哈希序，更没有保证。
+    Directory('${a.path}/a_sub').createSync();
+    File('${a.path}${Platform.pathSeparator}a_sub${Platform.pathSeparator}n.vdc')
+        .writeAsBytesSync([1]);
+    File('${a.path}/b.vdc').writeAsBytesSync([1]);
+    File('${a.path}/z.vdc').writeAsBytesSync([1]);
+    File('${b.path}/beta.vdc').writeAsBytesSync([1]);
+    final spec = specFor(a, b);
+
+    expect(
+      ResourceLibrary.scan(spec, onlyDir: a.path).map((e) => e.name),
+      ['b', 'n', 'z'],
+      reason: '按名；子目录条目与根目录条目一起排',
+    );
+    expect(
+      ResourceLibrary.scan(spec).map((e) => e.name),
+      ['b', 'n', 'z', 'beta'],
+      reason: '根目录之间保持 内置 → 回退 的先后，不跨目录重排',
+    );
+  });
+
+  test('sortEntries：大小写不敏感按名、同名按路径、与输入顺序无关', () {
+    ResourceLibraryEntry e(String name, String path) => ResourceLibraryEntry(
+          name: name,
+          path: path,
+          source: 'builtin',
+          bytes: 1,
+          modified: DateTime(2026),
+        );
+    final all = [e('Zeta', '/z'), e('alpha', '/a2'), e('Beta', '/b'), e('alpha', '/a1')];
+    ResourceLibrary.sortEntries(all);
+    expect(all.map((x) => x.path), ['/a1', '/a2', '/b', '/z']);
+
+    final part = [e('b', '/2'), e('a', '/1'), e('y', '/4'), e('x', '/3')];
+    ResourceLibrary.sortEntries(part, 2);
+    expect(part.map((x) => x.path), ['/2', '/1', '/3', '/4'],
+        reason: '只排下标 2 起的部分');
+  });
+
   testWidgets('目录前有单选圆点可切换，大量条目只构建可见行', (tester) async {
     tester.view.physicalSize = const Size(1000, 800);
     tester.view.devicePixelRatio = 1.0;

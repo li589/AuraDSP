@@ -195,7 +195,15 @@ class _EqualizerAdvanced extends StatelessWidget {
           ),
           const SizedBox(height: AuraSpace.md),
 
-          // 3. 输出级外框（自动增益补偿与输出增益门）
+          // 3. 声道路由（2026-12-27：与 gate 的 F-11 同口径，移到输出增益外框
+          //    之前——OutputGainFrame 必须固定置于卡片最末尾，AGENT.md §3.5-2）
+          ChannelRoutingSelector(
+            model: model,
+            paramKey: 'eq.channels',
+          ),
+          const SizedBox(height: AuraSpace.sm),
+
+          // 4. 输出级外框（自动增益补偿与输出增益门）
           OutputGainFrame(
             child: Column(
               children: [
@@ -228,11 +236,6 @@ class _EqualizerAdvanced extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: AuraSpace.sm),
-          ChannelRoutingSelector(
-            model: model,
-            paramKey: 'eq.channels',
           ),
         ],
       ),

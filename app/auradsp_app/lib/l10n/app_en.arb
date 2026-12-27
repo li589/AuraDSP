@@ -166,7 +166,6 @@
   "compScHpf": "Sidechain low-cut",
   "compHintScHpf": "6th-order high-pass; the -3 dB point is about 2.86× the set value; 0 = off.",
   "compMultibandSummary": "Multiband · {n} bands active",
-  "compMultiband": "Multiband compressor",
   "compMultibandUnsupported": "True multiband is not available in Android system effects yet; use desktop/Windows.",
   "compBandEnable": "Enable",
   "compBandSolo": "Solo",
@@ -386,15 +385,7 @@
   "channelWidthNotApplied": "Channel count didn't take effect: {reason}",
   "sessionReplayFailedHint": "{n} parameters were not replayed successfully",
   "latencyLabel": "Latency",
-  "latencyMs": "Latency {n}ms",
   "latencyTip": "Added algorithmic latency: only latency-introducing effects count (e.g. reverb +30ms); low-latency effects add 0ms",
-  "@latencyMs": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "dspBypassHint": "DSP bypassed · Click to resume processing",
   "dspActiveHint": "DSP processing · Click to toggle global bypass",
   "pdcLatencyTooltip": "Total DSP-chain latency: {ms} ms\nClick to re-measure enabled components with pulse probes",
@@ -433,8 +424,6 @@
     }
   },
   "bassBoost": "Bass Boost",
-  "bassGain": "Amount",
-  "reverb": "Reverb",
   "reverbPreset": "Preset",
   "stereoWiden": "Stereo Expansion",
   "postGain": "Post Gain",
@@ -792,11 +781,9 @@
   "themeMore": "More color schemes",
   "themeGalleryTitle": "Color scheme gallery",
   "themeGalleryHint": "Pick a UI color scheme. Light and dark themes apply instantly.",
-  "stereoWidenHint": "Higher expansion boosts the side image while keeping the center intact and the overall level stable",
   "railCollapseTip": "Collapse sidebar",
   "railExpandTip": "Expand sidebar",
   "navLiveprog": "Scripts",
-  "lpUnload": "Unload",
   "lpStatusOk": "Running",
   "lpStatusIdle": "Not loaded",
   "lpStatusError": "Compile failed",
@@ -807,7 +794,6 @@
   "lpBlockedByLint": "Fix the highlighted structural problems before compiling",
   "lpCodeMismatch": "Preset was saved with different script code; slider values may not match",
   "lpCompiling": "Compiling…",
-  "lpCompileTook": "Last compile took {t}",
   "@lpCompileTook": {
     "placeholders": {
       "t": {
@@ -1102,7 +1088,6 @@
   "spatialHeadPitchInfo": "Manual pitch (second degree of freedom); overridden by external data while auto follow is on.",
   "spatialHeadPort": "Port",
   "spatialHeadNoData": "While auto follow is on and no data arrives, the head stays at 0°; the sliders are read-only.",
-  "spatialHeadRoll": "Head roll",
   "spatialHeadPortInvalid": "Port must be an integer from 1 to 65535",
   "spatialHeadRecenter": "Recenter head",
   "spatialDistance": "Source distance",
@@ -1654,6 +1639,8 @@
   "lpCollapseEditor": "Collapse",
   "lpUncompiled": "Uncompiled",
   "lpRunningOldCode": "Running previous code",
+  "lpCompileTimeout": "Compile timed out: the engine did not finish in time; the script was not loaded",
+  "lpCompileInterrupted": "Compile interrupted (the audio engine restarted); the script was not loaded — compile again",
   "lpCompileSuccess": "Compiled successfully",
   "lpCompilingScript": "Compiling script…",
   "lpEyebrowDsp": "Programmable DSP",

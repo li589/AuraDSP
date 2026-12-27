@@ -86,10 +86,29 @@ class _CompressorCardState extends State<_CompressorCard> {
                   ),
                 ],
               );
+              // L-38 残余（2026-12-28）：多段总开关是 Material 分段按钮，不在
+              // 自报的基础控件之列，此前既不登记也不上报——comp 的 22 个参数
+              // 只有它不进单通道对账。口径与 AuraSegmented 相同：每段一枚 id
+              // （`<控件 key>#<序号>`）、构建期登记、点到时带引擎参数 id 自报。
+              // 整条控件的 key 保留（测试按它取几何）。
+              final mbSpec = ParamRegistry.compMbEnable;
+              for (var k = 0; k < 2; k++) {
+                registerBaseControl('compModeSelector#$k', widget: 'segment');
+              }
+              // 各段用自己标签的内层 context 取几何：整条控件的中心落在两段
+              // 交界，录到整条就分不出点了哪一段，回放会点错段。
+              final segCtxs = <BuildContext?>[null, null];
+              Widget segLabel(int k, String text) => Builder(
+                    key: ValueKey('compModeSelector#$k'),
+                    builder: (ctx) {
+                      segCtxs[k] = ctx;
+                      return Text(text);
+                    },
+                  );
               final selector =
-              // APP-13（2026-12-21）：新控件套 AuraTouchTarget——触屏命中盒抬到
-              // 44（指针环境仍 24），不再绕过 R7 触控目标规范。
-              AuraTouchTarget(
+                  // APP-13（2026-12-21）：新控件套 AuraTouchTarget——触屏命中盒抬到
+                  // 44（指针环境仍 24），不再绕过 R7 触控目标规范。
+                  AuraTouchTarget(
                 child: SegmentedButton<bool>(
                 key: const ValueKey('compModeSelector'),
                 style: ButtonStyle(
@@ -111,16 +130,34 @@ class _CompressorCardState extends State<_CompressorCard> {
                 segments: [
                   ButtonSegment(
                     value: false,
-                    label: Text(l.compModeClassic),
+                    label: segLabel(0, l.compModeClassic),
                   ),
                   ButtonSegment(
                     value: true,
-                    label: Text(l.compModeCrossover),
+                    label: segLabel(1, l.compModeCrossover),
                   ),
                 ],
                 selected: {model.compMultiband && supportsMultiband},
+                // 已选中的那一段点下去没有回调（空选不允许），也就不上报：
+                // 模型值不变，与 ParamChoiceChips 已选项不带 param 同理。
                 onSelectionChanged: supportsMultiband && !sysFx
-                    ? (values) => model.setCompMultiband(values.first)
+                    ? (values) {
+                        final v = values.first;
+                        final k = v ? 1 : 0;
+                        final segCtx = segCtxs[k];
+                        if (segCtx != null) {
+                          baseControlHit(
+                            'compModeSelector#$k',
+                            context: segCtx,
+                            widget: 'segment',
+                            section: mbSpec.section,
+                            param: mbSpec.id,
+                            label: v ? l.compModeCrossover : l.compModeClassic,
+                            value: v,
+                          );
+                        }
+                        model.setCompMultiband(v);
+                      }
                     : null,
                 showSelectedIcon: false,
                 ),

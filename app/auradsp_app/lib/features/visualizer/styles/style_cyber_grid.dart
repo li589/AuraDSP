@@ -3,14 +3,16 @@ import 'dart:typed_data';
 import 'dart:ui' show PointMode;
 import 'package:material_ui/material_ui.dart';
 import '../models/visualizer_themes.dart';
-import 'visualizer_time_aware.dart';
 
 /// 3D 透视赛博音频网格渲染画笔（高密度平滑地形样条与低频共振）
-class CyberGridPainter extends CustomPainter implements VisualizerTimeAware {
+///
+/// 纯数据驱动：地形只随 bands 变，不随时间滚动，所以不实现
+/// VisualizerTimeAware（APP2-113，2026-12-28：此前留着一个从不被 paint
+/// 读取的 `animationTime`，写而不读的死字段）。
+class CyberGridPainter extends CustomPainter {
   final List<double> bands;
   final VisualizerPalette palette;
   final double bloom;
-  double animationTime;
   final double lineWidth;
 
   static const int _cols = 64;
@@ -47,7 +49,6 @@ class CyberGridPainter extends CustomPainter implements VisualizerTimeAware {
     required this.bands,
     required this.palette,
     required this.bloom,
-    required this.animationTime,
     this.lineWidth = 1.5,
   })  : _rowColors = List.generate(_rows, (i) {
           final z = math.pow((i + 1) / _rows, 2.2).toDouble();
@@ -67,9 +68,6 @@ class CyberGridPainter extends CustomPainter implements VisualizerTimeAware {
       ..strokeWidth = lineWidth * 0.9;
     _sunPaint.color = palette.secondary.withValues(alpha: 0.25);
   }
-
-  @override
-  void setVisualizerTime(double time) => animationTime = time;
 
   @override
   void paint(Canvas canvas, Size size) {

@@ -1,0 +1,78 @@
+# 桌面像素基线再生（Linux runner，手动触发）
+#
+# 背景（2026-12-27）：桌面金样按平台分目录维护（test/goldens/desktop_1200x900/
+# {windows,linux}/）。开发机是 Windows，UI 改动后只能本地重生 Windows 金样，
+# Linux 金样要等 J6 判红才知道漂了，且 J6 失败时没有 diff 图可看。本工作流
+# 在 GitHub 的 Linux runner 上重生五页基线并作为产物上传：下载后覆盖
+# test/goldens/desktop_1200x900/linux/ 提交即可。
+#
+# 只做生成，不判红、不写仓库；compare=true 时改为强制比对（不生成），
+# 用来在不改任何文件的情况下确认当前 HEAD 是否漂移。
+# 步骤与 J6（ci.yml dart-tests-linux）的依赖安装口径一致（Dart 原生构建钩子
+# 需要 clang/cmake/ninja）。首次启用后请先跑一次 compare=true 验证环境。
+name: golden-regen
+
+on:
+  workflow_dispatch:
+    inputs:
+      compare:
+        description: 'true = 只比对不生成（判红即漂移）；false = 重生并上传'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+permissions:
+  contents: read
+
+jobs:
+  regen:
+    name: Linux desktop goldens
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build deps
+        run: |
+          # 与 J6 同口径：apt 带三次重试（runner 源抖动假红）。
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config \
+              libgtk-3-dev liblzma-dev libstdc++-14-dev; then
+              break
+            fi
+            if [ "$attempt" = "3" ]; then
+              echo "apt failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          # 同 J6：钉 3.50.3（A5），勿随 stable 漂移——Flutter 版本不同像素必不同。
+          flutter-version: '3.50.3'
+          cache: true
+      - name: Pub get
+        working-directory: app/auradsp_app
+        run: flutter pub get
+      - name: Regenerate or compare desktop goldens
+        working-directory: app/auradsp_app
+        env:
+          # 比对模式下强制比对（CI=true 时默认跳过）；再生模式下该变量无影响。
+          AURA_GOLDEN_ENFORCE: '1'
+        run: |
+          if [ "${{ github.event.inputs.compare }}" = "true" ]; then
+            flutter test --no-pub test/desktop_golden_baseline_test.dart
+          else
+            flutter test --no-pub --update-goldens test/desktop_golden_baseline_test.dart
+          fi
+      - name: Upload Linux goldens
+        if: ${{ github.event.inputs.compare != 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-goldens-linux
+          path: app/auradsp_app/test/goldens/desktop_1200x900/linux/
+          if-no-files-found: error
+          retention-days: 14

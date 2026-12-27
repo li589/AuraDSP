@@ -364,6 +364,16 @@ jobs:
           # enforce；CI 首次强制比对，若 runner 像素与开发机不一致再按平台处理。
           AURA_GOLDEN_ENFORCE: '1'
         run: python3 tools/run.py dart-tests
+      # 金样比对失败时把 diff 图留作产物（2026-12-27）：没有它只能靠日志里的
+      # 「N px diff」猜改了什么，Linux 金样漂移也无从判断是否为预期变化。
+      - name: Upload Dart test failure images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dart-test-failures-linux
+          path: app/auradsp_app/test/failures/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # J6b Windows Dart 测试与静态分析 -------------------------------------
   dart-tests-windows:
@@ -417,6 +427,16 @@ jobs:
           # A4/M-13（2026-12-25）：同 J6，桌面像素基线强制比对。
           AURA_GOLDEN_ENFORCE: '1'
         run: python tools/run.py dart-tests
+      # 金样比对失败时把 diff 图留作产物（2026-12-27）：没有它只能靠日志里的
+      # 「N px diff」猜改了什么，Linux 金样漂移也无从判断是否为预期变化。
+      - name: Upload Dart test failure images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dart-test-failures-windows
+          path: app/auradsp_app/test/failures/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # J7 资源守卫 ---------------------------------------------------------
   asset-guard:

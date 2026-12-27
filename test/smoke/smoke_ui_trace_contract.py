@@ -481,13 +481,17 @@ def main():
           "void registerBaseControl(" in trace and
           "void baseControlHit(" in trace and
           "没接 key 的实例不上报" in trace)
-    check("AuraSwitch / AuraChip / AuraSegmented / AuraDropdown / AuraChoiceChip 都自报",
-          chrome.count("baseControlHit(") == 4 and
+    # 2026-12-27：AuraMenuDropdown（菜单式下拉，3d479336 引入）与 AuraDropdown
+    # 同属基础控件、同一套约定（widget 标签同为 'dropdown'），计数由 4/4 增至
+    # 5/5。只加控件不改这里会让 J3 与本机冒烟必红（第七轮后 HEAD 即如此）。
+    check("AuraSwitch / AuraChip / AuraSegmented / AuraDropdown / AuraMenuDropdown / AuraChoiceChip 都自报",
+          chrome.count("baseControlHit(") == 5 and
+          chrome.count("class AuraMenuDropdown<T>") == 1 and
           all(k in chrome for k in ("widget: 'auraSwitch'", "widget: 'chip'",
                                     "widget: 'segment'", "widget: 'dropdown'")) and
           "widget: 'choice'" in widgets)
-    check("id 取自 ValueKey<String>：五个控件都用 baseControlTraceId",
-          chrome.count("baseControlTraceId(") == 4 and
+    check("id 取自 ValueKey<String>：六个控件都用 baseControlTraceId",
+          chrome.count("baseControlTraceId(") == 5 and
           "baseControlTraceId(key)" in widgets)
     check("分段控件每段一枚 key（#序号），用分段内层 context",
           "ValueKey('$traceId#$k')" in chrome and "context: segContext" in chrome,
@@ -496,9 +500,9 @@ def main():
     # 未接 key 时发（2026-12-13 之前基础控件接了 key 也两条都发）。
     tap_guard = re.compile(r"if \(traceId == null\)(?:\s*\{)?\s*DebugTrace\.instance\.tap\(")
     check("已接 key 的基础控件只出 control.hit（tap 仅作未接 key 的兜底）",
-          chrome.count("DebugTrace.instance.tap(") == 3 and
+          chrome.count("DebugTrace.instance.tap(") == 4 and
           widgets.count("DebugTrace.instance.tap(") == 1 and
-          len(tap_guard.findall(chrome)) == 3 and len(tap_guard.findall(widgets)) == 1,
+          len(tap_guard.findall(chrome)) == 4 and len(tap_guard.findall(widgets)) == 1,
           "接了 key 还发 tap 就是同一次交互两条事件")
     print("单通道（2026-12-13）：ui 控件事件只有 control.hit 一条通道")
     lib_ui_calls = []

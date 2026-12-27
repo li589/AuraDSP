@@ -47,6 +47,7 @@ import 'io/builtin_dirs.dart';
 import 'notice.dart';
 import 'audio_modes.dart';
 import 'eel_slider_parser.dart';
+import 'liveprog/compile_tracker.dart';
 import 'plugins/plugin_manager.dart';
 import 'error_sink.dart';
 import 'io/resource_gate.dart';
@@ -1185,9 +1186,15 @@ class AppModel extends ChangeNotifier {
   int lpStatus = 0;
   String? lpError; // 最近一次编译错误文案（事件条已显示，这里供编辑页内联标红）
   final List<double> lpParams = List.filled(8, 0);
-  // v3：上次 liveprog.code 下发的引擎侧编译耗时（ms），-1 = 未知。
-  // isolate 早已实测 tookMs（此前只记日志），现回传供胶囊展示与慢编译提醒。
-  int lpCompileMs = -1;
+  // 引擎侧编译耗时（ms），-1 = 未知；由编译回执认领（见 LiveprogCompileTracker）。
+  // isolate 早已实测 tookMs（此前只记日志），现回传供控制台诊断与慢编译提醒。
+  int get lpCompileMs => lpCompile.tookMs;
+  // 2026-12-27：编译在途 / 结果追踪。lpStatus 是「引擎此刻在跑哪份代码」的
+  // 全局量，不能回答「我刚点的那次编译完成了吗」——那是回执的事。
+  final LiveprogCompileTracker lpCompile = LiveprogCompileTracker();
+  Timer? _lpCompileWatchdog;
+  /// testing 模式是否挂编译看门狗（默认关：widget 测试结束不得留挂起 Timer）。
+  bool liveprogCompileWatchdogForTesting = false;
   // v2：预设存档时的代码指纹与当前编辑器代码不一致（全文不在预设里，
   // 恢复的滑块可能对不上号；UI 预留徽标位，当前仅置位不展示）。
   bool lpPresetCodeMismatch = false;
@@ -1200,7 +1207,9 @@ class AppModel extends ChangeNotifier {
   int lpMcStatus = 0;
   String? lpMcError;
   final List<double> lpMcParams = List.filled(8, 0);
-  int lpMcCompileMs = -1;
+  int get lpMcCompileMs => lpMcCompile.tookMs;
+  final LiveprogCompileTracker lpMcCompile = LiveprogCompileTracker();
+  Timer? _lpMcCompileWatchdog;
   bool lpMcPresetCodeMismatch = false;
 
   // 卷积 / IR（v1.1 M4）：meta 由引擎门卫校验后回读
@@ -2712,6 +2721,8 @@ class AppModel extends ChangeNotifier {
     _trayVisibilitySubscribed = false;
     _debounceSaveTimer?.cancel();
     _lpCodeReloadTimer?.cancel();
+    _lpCompileWatchdog?.cancel();
+    _lpMcCompileWatchdog?.cancel();
     _vizWatchdogTimer?.cancel();
     _vizWatchdogTimer = null;
     _sysMonitor?.stop();

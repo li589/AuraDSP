@@ -433,9 +433,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get compMultiband => 'Multiband compressor';
-
-  @override
   String get compMultibandUnsupported =>
       'True multiband is not available in Android system effects yet; use desktop/Windows.';
 
@@ -1073,11 +1070,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get latencyLabel => 'Latency';
 
   @override
-  String latencyMs(int n) {
-    return 'Latency ${n}ms';
-  }
-
-  @override
   String get latencyTip =>
       'Added algorithmic latency: only latency-introducing effects count (e.g. reverb +30ms); low-latency effects add 0ms';
 
@@ -1141,12 +1133,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bassBoost => 'Bass Boost';
-
-  @override
-  String get bassGain => 'Amount';
-
-  @override
-  String get reverb => 'Reverb';
 
   @override
   String get reverbPreset => 'Preset';
@@ -2201,10 +2187,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Pick a UI color scheme. Light and dark themes apply instantly.';
 
   @override
-  String get stereoWidenHint =>
-      'Higher expansion boosts the side image while keeping the center intact and the overall level stable';
-
-  @override
   String get railCollapseTip => 'Collapse sidebar';
 
   @override
@@ -2212,9 +2194,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get navLiveprog => 'Scripts';
-
-  @override
-  String get lpUnload => 'Unload';
 
   @override
   String get lpStatusOk => 'Running';
@@ -2247,11 +2226,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpCompiling => 'Compiling…';
-
-  @override
-  String lpCompileTook(String t) {
-    return 'Last compile took $t';
-  }
 
   @override
   String get lpCompileSlow => 'slow — hammering Apply may stall audio';
@@ -2985,9 +2959,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get spatialHeadNoData =>
       'While auto follow is on and no data arrives, the head stays at 0°; the sliders are read-only.';
-
-  @override
-  String get spatialHeadRoll => 'Head roll';
 
   @override
   String get spatialHeadPortInvalid =>
@@ -4081,6 +4052,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpRunningOldCode => 'Running previous code';
+
+  @override
+  String get lpCompileTimeout =>
+      'Compile timed out: the engine did not finish in time; the script was not loaded';
+
+  @override
+  String get lpCompileInterrupted =>
+      'Compile interrupted (the audio engine restarted); the script was not loaded — compile again';
 
   @override
   String get lpCompileSuccess => 'Compiled successfully';

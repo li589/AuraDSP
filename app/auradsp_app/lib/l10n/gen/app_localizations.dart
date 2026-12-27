@@ -829,12 +829,6 @@ abstract class AppLocalizations {
   /// **'多段 · {n} 段参与'**
   String compMultibandSummary(int n);
 
-  /// No description provided for @compMultiband.
-  ///
-  /// In zh, this message translates to:
-  /// **'真多段压缩'**
-  String get compMultiband;
-
   /// No description provided for @compMultibandUnsupported.
   ///
   /// In zh, this message translates to:
@@ -1879,12 +1873,6 @@ abstract class AppLocalizations {
   /// **'延迟'**
   String get latencyLabel;
 
-  /// No description provided for @latencyMs.
-  ///
-  /// In zh, this message translates to:
-  /// **'延迟 {n}ms'**
-  String latencyMs(int n);
-
   /// No description provided for @latencyTip.
   ///
   /// In zh, this message translates to:
@@ -1992,18 +1980,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'低音增强'**
   String get bassBoost;
-
-  /// No description provided for @bassGain.
-  ///
-  /// In zh, this message translates to:
-  /// **'增强量'**
-  String get bassGain;
-
-  /// No description provided for @reverb.
-  ///
-  /// In zh, this message translates to:
-  /// **'混响'**
-  String get reverb;
 
   /// No description provided for @reverbPreset.
   ///
@@ -3943,12 +3919,6 @@ abstract class AppLocalizations {
   /// **'选择一套界面配色，浅色与深色主题会即时应用。'**
   String get themeGalleryHint;
 
-  /// No description provided for @stereoWidenHint.
-  ///
-  /// In zh, this message translates to:
-  /// **'扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降'**
-  String get stereoWidenHint;
-
   /// No description provided for @railCollapseTip.
   ///
   /// In zh, this message translates to:
@@ -3966,12 +3936,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'脚本'**
   String get navLiveprog;
-
-  /// No description provided for @lpUnload.
-  ///
-  /// In zh, this message translates to:
-  /// **'卸载'**
-  String get lpUnload;
 
   /// No description provided for @lpStatusOk.
   ///
@@ -4032,12 +3996,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'编译中…'**
   String get lpCompiling;
-
-  /// No description provided for @lpCompileTook.
-  ///
-  /// In zh, this message translates to:
-  /// **'上次编译耗时 {t}'**
-  String lpCompileTook(String t);
 
   /// No description provided for @lpCompileSlow.
   ///
@@ -5400,12 +5358,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。'**
   String get spatialHeadNoData;
-
-  /// No description provided for @spatialHeadRoll.
-  ///
-  /// In zh, this message translates to:
-  /// **'头部侧倾'**
-  String get spatialHeadRoll;
 
   /// OpenTrack 端口输入非法（非整数或越界）时的提示（APP-21）
   ///
@@ -7266,6 +7218,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前应用旧代码'**
   String get lpRunningOldCode;
+
+  /// 脚本页顶部编译胶囊：worker 超时放弃的结构化文案（2026-12-27，替代原始日志串）
+  ///
+  /// In zh, this message translates to:
+  /// **'编译超时，引擎未在限时内完成，脚本未载入'**
+  String get lpCompileTimeout;
+
+  /// 脚本页顶部编译胶囊：在途编译因音频 isolate 重启而丢失的结构化文案（2026-12-27，结果未知按未载入处理）
+  ///
+  /// In zh, this message translates to:
+  /// **'编译中断（音频引擎已重启），脚本未载入，请重新编译'**
+  String get lpCompileInterrupted;
 
   /// No description provided for @lpCompileSuccess.
   ///

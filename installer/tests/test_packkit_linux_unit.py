@@ -208,6 +208,13 @@ def test_deb_meta() -> None:
           '"remove"' in deb.POSTRM and '"purge"' in deb.POSTRM)
     check("驱动 postinst 尽力加载 snd-aloop",
           "modprobe snd-aloop" in driver_deb.POSTINST)
+    # INS-03（2026-12-28）：卡号固定 index=2 是驱动包规格（03 §6 / driver
+    # README，2026-11-02 裁定）——此前配置只有 enable=1，与 App 提示和三语
+    # l10n 的 `modprobe snd-aloop index=2 enable=1` 不是同一张卡。
+    check("INS-03 驱动 modprobe 配置固定 index=2 且单卡",
+          "options snd-aloop index=2 enable=1" in driver_deb.MODPROBE_CONF)
+    check("INS-03 自检脚本含卡号自检",
+          "expected 2" in driver_deb.CHECK_SCRIPT)
 
 
 # ---------------------------------------------------------------------------
@@ -524,14 +531,28 @@ def test_ins14_post_check() -> None:
                 "./etc/modules-load.d/auradsp-loopback.conf",
                 "./etc/modprobe.d/auradsp-loopback.conf",
                 "./usr/lib/auradsp-driver-loopback/auradsp-loopback-check"))
+        # INS-03：放行样本用产品里的真实配置——发布自检必须接受
+        # driver_deb 自己生成的内容，两边才不会各说各话。
         with mock.patch("packkit.linux.release_plan.subprocess.run",
                         fake_dpkg(drv_info, drv_contents,
-                                  b"options snd-aloop enable=1\n")):
+                                  driver_deb.MODPROBE_CONF.encode("utf-8"))):
             try:
                 plan.post_check([drv], ver)
                 check("INS-14 driver deb 内容齐备放行", True)
             except SystemExit as exc:
                 check("INS-14 driver deb 内容齐备放行", False, str(exc))
+        # INS-03：漏 index 的配置（漂移四周末被发现的那个形态）必须被拒。
+        with mock.patch("packkit.linux.release_plan.subprocess.run",
+                        fake_dpkg(drv_info, drv_contents,
+                                  b"options snd-aloop enable=1\n")):
+            _expect_die("INS-14 driver modprobe 缺 index=2 die",
+                        lambda: plan.post_check([drv], ver))
+        # 注释掉的 options 不算生效配置。
+        with mock.patch("packkit.linux.release_plan.subprocess.run",
+                        fake_dpkg(drv_info, drv_contents,
+                                  b"# options snd-aloop index=2 enable=1\n")):
+            _expect_die("INS-14 driver modprobe 只有注释 die",
+                        lambda: plan.post_check([drv], ver))
         with mock.patch("packkit.linux.release_plan.subprocess.run",
                         fake_dpkg(drv_info, drv_contents, b"# empty\n")):
             _expect_die("INS-14 driver modprobe 内容不对 die",
@@ -833,11 +854,68 @@ def test_linux_pack_cli_config() -> None:
           str(sb.call_args))
 
 
+def test_ins03_check_script() -> None:
+    """INS-03：自检脚本的卡号自检（合成 /proc/asound 经 $AURA_PROC_ASOUND 喂入）。
+
+    只在 POSIX + bash 上实跑（CI 的 ubuntu job 覆盖）；其余平台记 SKIP。
+    断言只看卡号行——模块在位 / aplay 两项取决于宿主环境，不在这里判。
+    """
+    print("== INS-03 驱动自检脚本卡号自检 ==")
+    import shutil
+    import subprocess as sp
+    if not POSIX or shutil.which("bash") is None:
+        print("  SKIP INS-03 自检脚本实跑（需 POSIX + bash）")
+        SKIPPED.append("INS-03 auradsp-loopback-check 实跑")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        script = root / "auradsp-loopback-check"
+        script.write_bytes(driver_deb.CHECK_SCRIPT.encode("utf-8"))
+        syntax = sp.run(["bash", "-n", str(script)], capture_output=True,
+                        text=True, encoding="utf-8", errors="replace")
+        check("INS-03 自检脚本语法合法", syntax.returncode == 0,
+              syntax.stderr.strip()[-200:])
+
+        seq = [0]
+
+        def run(cards: dict) -> str:
+            """cards: {卡号: 卡 id}，另建 Loopback 目录项模拟 /proc/asound/Loopback。"""
+            seq[0] += 1
+            asound = root / f"asound{seq[0]}"
+            asound.mkdir()
+            for idx, cid in cards.items():
+                (asound / f"card{idx}").mkdir()
+                (asound / f"card{idx}" / "id").write_text(cid + "\n",
+                                                         encoding="utf-8")
+            if "Loopback" in cards.values():
+                (asound / "Loopback").mkdir()
+            env = dict(os.environ, AURA_PROC_ASOUND=str(asound))
+            r = sp.run(["bash", str(script)], env=env, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace")
+            return r.stdout + r.stderr
+
+        out = run({"0": "HDA", "2": "Loopback"})
+        check("INS-03 卡号为 2 → OK", "OK   Loopback card is at index 2" in out,
+              out)
+        check("INS-03 卡号为 2 时无卡号 MISS 行",
+              "MISS Loopback card is at index" not in out, out)
+        out = run({"0": "Loopback"})
+        check("INS-03 卡号漂移到 0 → MISS 并报出实际卡号",
+              "MISS Loopback card is at index 0, expected 2" in out, out)
+        out = run({"0": "HDA", "12": "Loopback"})
+        check("INS-03 两位数卡号也认得出",
+              "MISS Loopback card is at index 12, expected 2" in out, out)
+        out = run({"0": "HDA"})
+        check("INS-03 没有 Loopback 卡时不冒出卡号行",
+              "Loopback card is at index" not in out, out)
+
+
 def main() -> int:
     for fn in (test_naming, test_modes, test_perms, test_deb_meta,
                test_tools_pins, test_textio, test_release_plan_contract,
                test_ins09_bundle_links, test_ins13_appimage_tools,
                test_ins14_post_check, test_ins15_atomic_outputs,
+               test_ins03_check_script,
                test_ins12_defaults, test_ins10_projectm_stamp,
                test_linux_pack_cli_config):
         fn()

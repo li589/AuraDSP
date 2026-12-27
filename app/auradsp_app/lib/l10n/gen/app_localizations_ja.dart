@@ -413,9 +413,6 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
-  String get compMultiband => 'マルチバンド圧縮';
-
-  @override
   String get compMultibandUnsupported =>
       'Android のシステム音声では真のマルチバンドは未対応です。デスクトップ/Windows で使用してください。';
 
@@ -1008,11 +1005,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get latencyLabel => '遅延';
 
   @override
-  String latencyMs(int n) {
-    return '遅延 ${n}ms';
-  }
-
-  @override
   String get latencyTip => 'アルゴリズム追加レイテンシ：遅延を生む効果のみ加算（例：リバーブ +30ms）。低遅延効果は 0ms';
 
   @override
@@ -1073,12 +1065,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get bassBoost => 'ベースブースト';
-
-  @override
-  String get bassGain => 'ブースト量';
-
-  @override
-  String get reverb => 'リバーブ';
 
   @override
   String get reverbPreset => 'プリセット';
@@ -2101,9 +2087,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get themeGalleryHint => 'UI の配色を選択します。ライト/ダークテーマは即時に反映されます。';
 
   @override
-  String get stereoWidenHint => '拡張度を上げると側面成分が強まり、センターは保たれ音量は変わりません';
-
-  @override
   String get railCollapseTip => 'サイドバーを折りたたむ';
 
   @override
@@ -2111,9 +2094,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get navLiveprog => 'スクリプト';
-
-  @override
-  String get lpUnload => '解放';
 
   @override
   String get lpStatusOk => '実行中';
@@ -2144,11 +2124,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpCompiling => 'コンパイル中…';
-
-  @override
-  String lpCompileTook(String t) {
-    return '前回コンパイル $t';
-  }
 
   @override
   String get lpCompileSlow => '遅いです。連続適用は音切れの恐れ';
@@ -2864,9 +2839,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get spatialHeadNoData => '自動追従中にデータがない場合、頭部は 0° を保持し、スライダーは操作できません。';
-
-  @override
-  String get spatialHeadRoll => '頭部ロール';
 
   @override
   String get spatialHeadPortInvalid => 'ポートは 1〜65535 の整数で入力してください';
@@ -3933,6 +3905,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpRunningOldCode => '前回のコードを実行中';
+
+  @override
+  String get lpCompileTimeout => 'コンパイルがタイムアウト：エンジンが時間内に完了せず、スクリプトは読み込まれていません';
+
+  @override
+  String get lpCompileInterrupted =>
+      'コンパイルが中断されました（オーディオエンジンが再起動）。スクリプトは読み込まれていません。再度コンパイルしてください';
 
   @override
   String get lpCompileSuccess => 'コンパイル成功';

@@ -510,6 +510,8 @@
 - 需裁定：是（是否下沉强制）
 
 ### PLG-61 [低] 泵 SEH 覆盖面与铁律表述不一致（存疑）
+**【2026-12-28 复核已完成：活文档里没有「SEH 仅 process 与 load/activate」的表述，窄口径只存在于本审查的转述，无需改铁律。为防维护者按窄口径删守卫，已把全部守卫点（逐槽 process、load/activate/reactivate、泵任务、深扫元数据、VST2 实例与元数据、VST3 连接点与编辑器 teardown、CLAP 编辑器 teardown）登记到 `engine/AGENT.md` §5，并约定新增守卫须补表】**
+
 - 位置：engine/plugins/platform/win32/module_pump.h:232-248；宿主 queryMetadataGuarded；formats/vst2/vst2_instance.cpp:109-158,924（dispatcher/get/setParameter 全 opcode SEH）；formats/clap/clap_instance.cpp（gui hide/destroy SEH）；formats/vst3/vst3_instance.cpp（detachView SEH）
 - 类别：契约一致性
 - 证据：铁律称 SEH 仅 process 与 load/activate，但泵任务和元数据查询均有 SEH 守卫；设计理由是毒化隔离/编辑器 teardown 实测需要，但与铁律字面不一致。

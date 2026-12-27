@@ -188,8 +188,11 @@ void main() {
       // APP2-60 后不再冒充编译成功，显示 idle 提示。
       expect(find.textContaining('Hz · '), findsOneWidget);
       expect(find.textContaining('VM: EEL2/NSEEL'), findsNothing);
-      // 状态栏与控制台各一处 idle 文案（APP2-60 后不再冒充编译成功）。
-      expect(find.textContaining('Not loaded'), findsNWidgets(2));
+      // 控制台一处 idle 文案（APP2-60 后不再冒充编译成功）；顶部胶囊与右下
+      // 徽标各一处「未编译」（2026-12-27：尚未编译过的文本统一说 Uncompiled，
+      // 只有 VM 里没有代码才说 Not loaded）。
+      expect(find.textContaining('Not loaded'), findsOneWidget);
+      expect(find.textContaining('Uncompiled'), findsNWidgets(2));
       expect(find.textContaining('Script compiled successfully'), findsNothing);
 
       // 再次点击关闭控制台
@@ -421,10 +424,24 @@ void main() {
       expect(model.lpCode, isNotEmpty);
       expect(model.lpCode!.length, codeSends.single['len'],
           reason: '下发长度与模型代码一致');
-      // 模拟引擎编译完成
-      model.lpStatus = 1;
-      model.notifyListeners();
+      // 模拟引擎编译完成。2026-12-27：完成与否只认这次请求自己的回执
+      // （paramResult 带提交序号）+ 其后的运行状态事件——只写 lpStatus=1
+      // 是全局运行状态，不代表「我刚点的这次编译」完成，页面不再认它。
+      expect(model.lpCompile.pending, isTrue,
+          reason: '下发后、回执前必须处于编译中');
+      expect(model.lpCompile.seq, greaterThan(0));
+      model.handleMessageForTesting({
+        'evt': 'paramResult',
+        'id': 'liveprog.code',
+        'value': 'len=${model.lpCode!.length}',
+        'rc': 0,
+        'tookMs': 3,
+        'reqSeq': model.lpCompile.seq,
+      });
+      model.handleMessageForTesting({'evt': 'liveprog', 'status': 1});
       await tester.pumpAndSettle();
+      expect(model.lpCompile.pending, isFalse);
+      expect(model.lpCompileMs, 3);
 
       // 编译成功后，应用按钮解锁，点击可切换为 Applied
       await tester.tap(find.text('Apply'));

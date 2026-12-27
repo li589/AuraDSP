@@ -108,7 +108,7 @@ spl0 *= gain_l;
         _wrap(
           LineNumberGutter(
             editorScrollCtrl: scroll,
-            metrics: EditorLineMetrics(
+            geometry: EditorLineMetrics(
               tops: List<double>.generate(5, (i) => i * 20.0),
               heights: List<double>.filled(5, 20.0),
               lineAdvance: 20.0,
@@ -458,7 +458,7 @@ spl0 = 0;
             height: 400,
             child: LineNumberGutter(
               editorScrollCtrl: scroll,
-              metrics: EditorLineMetrics(
+              geometry: EditorLineMetrics(
                 tops: List<double>.generate(100, (i) => i * 19.0),
                 heights: List<double>.filled(100, 19.0),
                 lineAdvance: 19.0,
