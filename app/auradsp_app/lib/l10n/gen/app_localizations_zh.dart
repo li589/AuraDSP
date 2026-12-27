@@ -2112,11 +2112,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lpCompiling => '编译中…';
 
   @override
-  String lpCompileTook(String t) {
-    return '上次编译耗时 $t';
-  }
-
-  @override
   String get lpCompileSlow => '偏慢，连击应用可能卡音频';
 
   @override
@@ -3885,6 +3880,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpRunningOldCode => '当前应用旧代码';
+
+  @override
+  String get lpCompileTimeout => '编译超时，引擎未在限时内完成，脚本未载入';
+
+  @override
+  String get lpCompileInterrupted => '编译中断（音频引擎已重启），脚本未载入，请重新编译';
 
   @override
   String get lpCompileSuccess => '编译成功';

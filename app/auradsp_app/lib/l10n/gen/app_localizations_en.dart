@@ -2249,11 +2249,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lpCompiling => 'Compiling…';
 
   @override
-  String lpCompileTook(String t) {
-    return 'Last compile took $t';
-  }
-
-  @override
   String get lpCompileSlow => 'slow — hammering Apply may stall audio';
 
   @override
@@ -4081,6 +4076,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpRunningOldCode => 'Running previous code';
+
+  @override
+  String get lpCompileTimeout =>
+      'Compile timed out: the engine did not finish in time; the script was not loaded';
+
+  @override
+  String get lpCompileInterrupted =>
+      'Compile interrupted (the audio engine restarted); the script was not loaded — compile again';
 
   @override
   String get lpCompileSuccess => 'Compiled successfully';

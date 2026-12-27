@@ -1024,14 +1024,6 @@
   "lpBlockedByLint": "先修复标红的结构问题再编译",
   "lpCodeMismatch": "预设存档时的脚本与当前代码不一致，滑块值可能对不上号",
   "lpCompiling": "编译中…",
-  "lpCompileTook": "上次编译耗时 {t}",
-  "@lpCompileTook": {
-    "placeholders": {
-      "t": {
-        "type": "String"
-      }
-    }
-  },
   "lpCompileSlow": "偏慢，连击应用可能卡音频",
   "lpCompiledIdle": "点击顶栏应用生效",
   "lpLibraryEmpty": "库为空 — 用下方名称框保存当前代码",
@@ -2207,6 +2199,14 @@
   "lpCollapseEditor": "收起",
   "lpUncompiled": "未编译",
   "lpRunningOldCode": "当前应用旧代码",
+  "lpCompileTimeout": "编译超时，引擎未在限时内完成，脚本未载入",
+  "@lpCompileTimeout": {
+    "description": "脚本页顶部编译胶囊：worker 超时放弃的结构化文案（2026-12-27，替代原始日志串）"
+  },
+  "lpCompileInterrupted": "编译中断（音频引擎已重启），脚本未载入，请重新编译",
+  "@lpCompileInterrupted": {
+    "description": "脚本页顶部编译胶囊：在途编译因音频 isolate 重启而丢失的结构化文案（2026-12-27，结果未知按未载入处理）"
+  },
   "lpCompileSuccess": "编译成功",
   "lpCompilingScript": "正在编译脚本…",
   "lpEyebrowDsp": "可编程 DSP",

@@ -806,7 +806,6 @@
   "lpBlockedByLint": "赤く表示された構造上の問題を修正してからコンパイルしてください",
   "lpCodeMismatch": "プリセット保存時とスクリプトが異なります。スライダー値が対応しない可能性があります",
   "lpCompiling": "コンパイル中…",
-  "lpCompileTook": "前回コンパイル {t}",
   "@lpCompileTook": {
     "placeholders": {
       "t": {
@@ -1653,6 +1652,8 @@
   "lpCollapseEditor": "折りたたむ",
   "lpUncompiled": "未コンパイル",
   "lpRunningOldCode": "前回のコードを実行中",
+  "lpCompileTimeout": "コンパイルがタイムアウト：エンジンが時間内に完了せず、スクリプトは読み込まれていません",
+  "lpCompileInterrupted": "コンパイルが中断されました（オーディオエンジンが再起動）。スクリプトは読み込まれていません。再度コンパイルしてください",
   "lpCompileSuccess": "コンパイル成功",
   "lpCompilingScript": "スクリプトをコンパイル中…",
   "lpEyebrowDsp": "プログラマブル DSP",

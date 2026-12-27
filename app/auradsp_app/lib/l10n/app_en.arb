@@ -807,7 +807,6 @@
   "lpBlockedByLint": "Fix the highlighted structural problems before compiling",
   "lpCodeMismatch": "Preset was saved with different script code; slider values may not match",
   "lpCompiling": "Compiling…",
-  "lpCompileTook": "Last compile took {t}",
   "@lpCompileTook": {
     "placeholders": {
       "t": {
@@ -1654,6 +1653,8 @@
   "lpCollapseEditor": "Collapse",
   "lpUncompiled": "Uncompiled",
   "lpRunningOldCode": "Running previous code",
+  "lpCompileTimeout": "Compile timed out: the engine did not finish in time; the script was not loaded",
+  "lpCompileInterrupted": "Compile interrupted (the audio engine restarted); the script was not loaded — compile again",
   "lpCompileSuccess": "Compiled successfully",
   "lpCompilingScript": "Compiling script…",
   "lpEyebrowDsp": "Programmable DSP",

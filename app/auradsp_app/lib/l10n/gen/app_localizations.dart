@@ -4033,12 +4033,6 @@ abstract class AppLocalizations {
   /// **'编译中…'**
   String get lpCompiling;
 
-  /// No description provided for @lpCompileTook.
-  ///
-  /// In zh, this message translates to:
-  /// **'上次编译耗时 {t}'**
-  String lpCompileTook(String t);
-
   /// No description provided for @lpCompileSlow.
   ///
   /// In zh, this message translates to:
@@ -7266,6 +7260,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'当前应用旧代码'**
   String get lpRunningOldCode;
+
+  /// 脚本页顶部编译胶囊：worker 超时放弃的结构化文案（2026-12-27，替代原始日志串）
+  ///
+  /// In zh, this message translates to:
+  /// **'编译超时，引擎未在限时内完成，脚本未载入'**
+  String get lpCompileTimeout;
+
+  /// 脚本页顶部编译胶囊：在途编译因音频 isolate 重启而丢失的结构化文案（2026-12-27，结果未知按未载入处理）
+  ///
+  /// In zh, this message translates to:
+  /// **'编译中断（音频引擎已重启），脚本未载入，请重新编译'**
+  String get lpCompileInterrupted;
 
   /// No description provided for @lpCompileSuccess.
   ///

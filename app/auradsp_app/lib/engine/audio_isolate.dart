@@ -2369,6 +2369,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'localOk': resolved.localOk,
       'bridgeFailed': resolved.bridgeFailed,
       'tookMs': tookMs,
+      // 2026-12-27：认领回执——状态层按提交序号认定「这一次」编译的结果，
+      // 不再拿全局运行状态推断。
+      'reqSeq': ?request.reqSeq,
+      if (result['timedOut'] == true) 'timedOut': true,
       if (superseded) 'superseded': true,
     });
     if (superseded) return;
@@ -3673,6 +3677,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // APP1-20 修法二：EEL 编译（含三桥 setParamStr）移出音频 isolate，
             // 经常驻 worker + 每 id 1A 队列（最新待编 + superseded）执行。
             if (id == ParamId.lpCode || id == ParamId.lpMcCode) {
+              final reqSeq = (m['reqSeq'] as num?)?.toInt();
               final queue = liveprogQueue;
               if (queue == null || lib == null || handle == null) {
                 send({
@@ -3682,6 +3687,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   'rc': Status.eState,
                   'msg': 'engine not ready',
                   'tookMs': 0,
+                  'reqSeq': ?reqSeq,
                 });
                 break;
               }
@@ -3691,6 +3697,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   text: text,
                   bridgeId: bridgeManager.activeId,
                   bridgeEpoch: bridgeManager.generation,
+                  reqSeq: reqSeq,
                 ),
               );
               break;

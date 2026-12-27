@@ -2146,11 +2146,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get lpCompiling => 'コンパイル中…';
 
   @override
-  String lpCompileTook(String t) {
-    return '前回コンパイル $t';
-  }
-
-  @override
   String get lpCompileSlow => '遅いです。連続適用は音切れの恐れ';
 
   @override
@@ -3933,6 +3928,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpRunningOldCode => '前回のコードを実行中';
+
+  @override
+  String get lpCompileTimeout => 'コンパイルがタイムアウト：エンジンが時間内に完了せず、スクリプトは読み込まれていません';
+
+  @override
+  String get lpCompileInterrupted =>
+      'コンパイルが中断されました（オーディオエンジンが再起動）。スクリプトは読み込まれていません。再度コンパイルしてください';
 
   @override
   String get lpCompileSuccess => 'コンパイル成功';

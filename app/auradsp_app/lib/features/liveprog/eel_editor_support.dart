@@ -31,6 +31,387 @@ class EelLintIssue {
   const EelLintIssue(this.line, this.col, this.message, {this.blocking = false});
 }
 
+/// 文本行索引：每个逻辑行首的偏移（0 基），供「偏移 ⇄ 行列」换算。
+///
+/// 大脚本下旧实现每次光标移动都 `substring(0, offset).split('\n')`——
+/// 200KB 脚本每次分配上千个字符串；行索引只在文本变化时扫一遍，
+/// 之后一律二分（2026-12-27）。
+class EelLineIndex {
+  EelLineIndex._(this._starts, this._length);
+
+  /// 各逻辑行首偏移；`_starts[0] == 0`。
+  final List<int> _starts;
+  final int _length;
+
+  int get count => _starts.length;
+  int get textLength => _length;
+
+  /// 各行首偏移（只读视图；`[0] == 0`）。
+  List<int> get starts => _starts;
+
+  static EelLineIndex build(String text) {
+    final starts = <int>[0];
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 0x0A) starts.add(i + 1);
+    }
+    return EelLineIndex._(starts, text.length);
+  }
+
+  /// 行首偏移（[line] 0 基，越界钳位）。
+  int startOfLine(int line) => _starts[line.clamp(0, _starts.length - 1)];
+
+  /// 偏移所在的逻辑行（0 基）。行尾换行符归该行。
+  int lineOfOffset(int offset) {
+    final o = offset.clamp(0, _length);
+    var lo = 0;
+    var hi = _starts.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi + 1) >> 1;
+      if (_starts[mid] <= o) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return lo;
+  }
+}
+
+/// 一条语法 token：[kind] 见 [EelSyntaxHighlighter.kComment] 等常量。
+class EelToken {
+  const EelToken(this.start, this.end, this.kind);
+  final int start;
+  final int end;
+  final int kind;
+}
+
+/// EEL2 语法高亮：把全文切成「样式互不相同」的平铺 span。
+///
+/// 2026-12-27 重做。此前两条路径都有硬伤：
+///   - 超过 32KiB 直接放弃语法着色（真实的大脚本——卷积/HRTF 里塞了
+///     几十 KB base64 的那种——恰恰是最需要高亮的）；
+///   - 有错误行或查找命中时逐字符扫描切段，查找一个常见字母能切出
+///     数万个 span。
+///
+/// 成本模型（Windows / SkParagraph，本机实测，脚本页字号 12.5）：
+///   - 纯文本段落排版很快（200KB 约 25–45ms）；每多一个「仅改颜色」的
+///     run，开销随全文长度增长：约 10µs（40KB 内）、23µs（80KB）、
+///     33µs（200KB）；
+///   - 改字重/斜体的 run（粗体关键字/段指令、斜体注释）贵得多：小脚本
+///     里是纯颜色 run 的 3–4 倍，80KB 起到 6–10 倍——80KB 稠密代码全量
+///     加粗要 0.8s，全部只改颜色只要 0.25s。
+/// 所以按 **加权 run 预算**（[EelSyntaxHighlighter.tokenBudget]）分三档：
+///   1) 全部 token 用完整样式（含字重/斜体）在预算内 → 全着色；
+///   2) 否则全部 token 仅改颜色在预算内 → 仍全着色，去掉字重/斜体；
+///   3) 否则仅颜色、按类别优先级**整类**放行（注释/字符串/段指令 →
+///      关键字 → 函数 → 内置变量 → 数字）。
+/// 数据块型大脚本（几行代码 + 一整条 base64）token 很少，恒为第 1 档。
+/// 第 3 档里一个类别要么全着色要么全放弃：按前缀截断会让前 100 行有
+/// 高亮、后面全灰，看起来仍像高亮坏了；一类都放不下时最高优先级的
+/// 类别取前缀。错误行是用户驱动的，永远着色。查找命中**不进段落**：
+/// 命中样式一变就是整段重排，改由 `SearchHighlightPainter`
+/// （editor_search_overlay.dart）画在文字下面，命中再多也不触发重排。
+abstract final class EelSyntaxHighlighter {
+  static const int kComment = 1;
+  static const int kString = 2;
+  static const int kDirective = 3;
+  static const int kKeyword = 4;
+  static const int kVariable = 5;
+  static const int kFunc = 6;
+  static const int kNumber = 7;
+
+  /// 预算耗尽时的放行顺序。
+  static const List<int> _budgetPriority = [
+    kComment,
+    kString,
+    kDirective,
+    kKeyword,
+    kFunc,
+    kVariable,
+    kNumber,
+  ];
+
+  /// 完整样式下会改字重/斜体的类别（贵 run）。
+  static const Set<int> _fontEffectKinds = {
+    kComment,
+    kDirective,
+    kKeyword,
+    kVariable,
+  };
+
+  /// 贵 run 在预算里的权重（相对仅改颜色的 run；实测 3–10 倍，取小端，
+  /// 让「退到仅颜色」发生在成本真正上来之前）。
+  static const int kFontRunWeight = 4;
+
+  /// 段落排版额外开销的目标上限（微秒）。按裸 TextField 里单个段落的
+  /// 实测成本定；脚本页（TextField/InputDecorator 包装 + 整页重建）每次
+  /// 重排的实际耗时约为它的两倍，所以这里只给 40ms。
+  static const int _kBudgetTargetMicros = 40000;
+
+  /// 每个仅改颜色的 run 的实测排版开销（微秒）随全文长度的锚点，段内
+  /// 线性插值；末段之后按末段斜率外推。
+  static const List<(int, double)> _kRunCostAnchors = [
+    (0, 9.5),
+    (40 * 1024, 10.7),
+    (80 * 1024, 23.5),
+    (200 * 1024, 33.0),
+  ];
+
+  static const int kMinTokenBudget = 240;
+  // 上界 = 目标开销 / 最小单 run 成本（40ms / 9.5µs）。
+  static const int kMaxTokenBudget = 4200;
+
+  /// 每个仅改颜色的 run 的排版开销估计（微秒）。
+  static double runCostMicros(int textLength) {
+    final n = textLength < 0 ? 0 : textLength;
+    final last = _kRunCostAnchors.length - 1;
+    var i = 0;
+    // 停在最后一个区间内（n 超过末锚点时沿末段斜率外推）。
+    while (i < last - 1 && _kRunCostAnchors[i + 1].$1 <= n) {
+      i++;
+    }
+    final (n0, c0) = _kRunCostAnchors[i];
+    final (n1, c1) = _kRunCostAnchors[i + 1];
+    return c0 + (n - n0) * (c1 - c0) / (n1 - n0);
+  }
+
+  /// 给定全文长度时最多着色多少「加权 run」：仅改颜色的 run 记 1，
+  /// 改字重/斜体的 run 记 [kFontRunWeight]。
+  static int tokenBudget(int textLength) => (_kBudgetTargetMicros /
+          runCostMicros(textLength))
+      .floor()
+      .clamp(kMinTokenBudget, kMaxTokenBudget);
+
+  static final RegExp _syntaxRegex = RegExp(
+    r'(?<comment>/\*[\s\S]*?\*/|//[^\n]*)'
+    r'|(?<string>"(\\.|[^"\\])*")'
+    r'|(?<directive>@(init|sample|slider|block)\b)'
+    r'|(?<keyword>\b(if|else|while|loop|function|local|global|instance)\b)'
+    r'|(?<variable>\b(spl[01]|slider\d+|srate|num_ch|tempo|play_state)\b)'
+    r'|(?<func>\b(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|sqrt|log|log10|exp|abs|min|max|floor|ceil|sign|rand|freembuf|memcpy|memset)\b)'
+    r'|(?<number>\b\d+(\.\d+)?([eE][+-]?\d+)?\b|0x[0-9a-fA-F]+|\$[0-9a-fA-F]+)',
+    multiLine: true,
+  );
+
+  /// 全文词法分析（互不重叠、按出现顺序排列的 token）。
+  static List<EelToken> tokenize(String text) {
+    if (text.isEmpty) return const [];
+    final out = <EelToken>[];
+    for (final m in _syntaxRegex.allMatches(text)) {
+      final kind = m.namedGroup('comment') != null
+          ? kComment
+          : m.namedGroup('string') != null
+              ? kString
+              : m.namedGroup('directive') != null
+                  ? kDirective
+                  : m.namedGroup('keyword') != null
+                      ? kKeyword
+                      : m.namedGroup('variable') != null
+                          ? kVariable
+                          : m.namedGroup('func') != null
+                              ? kFunc
+                              : kNumber;
+      out.add(EelToken(m.start, m.end, kind));
+    }
+    return out;
+  }
+
+  /// 按类别优先级在预算（token 个数）内挑选要着色的 token；返回值仍按
+  /// 出现顺序排列。整类放行或整类放弃；一类都放不下时最高优先级的类别
+  /// 按出现顺序取前缀（保证还有着色）。
+  static List<EelToken> selectWithinBudget(
+    List<EelToken> tokens,
+    int budget,
+  ) {
+    if (tokens.length <= budget) return tokens;
+    final byKind = <int, List<EelToken>>{};
+    for (final t in tokens) {
+      byKind.putIfAbsent(t.kind, () => <EelToken>[]).add(t);
+    }
+    final kept = <EelToken>[];
+    var used = 0;
+    for (final kind in _budgetPriority) {
+      final list = byKind[kind];
+      if (list == null || list.isEmpty) continue;
+      if (used + list.length <= budget) {
+        kept.addAll(list);
+        used += list.length;
+        continue;
+      }
+      if (kept.isNotEmpty) continue;
+      // 一类都放不下：最高优先级的类别按出现顺序取前缀，预算用尽。
+      kept.addAll(list.take(budget - used));
+      used = budget;
+    }
+    kept.sort((a, b) => a.start.compareTo(b.start));
+    return kept;
+  }
+
+  /// 着色方案：选中的 token，以及是否使用字重/斜体（见类注释的三档）。
+  static ({List<EelToken> tokens, bool fontEffects}) plan(
+    String text,
+    List<EelToken> tokens,
+  ) {
+    if (tokens.isEmpty) return (tokens: tokens, fontEffects: true);
+    final budget = tokenBudget(text.length);
+    var full = 0;
+    for (final t in tokens) {
+      full += _fontEffectKinds.contains(t.kind) ? kFontRunWeight : 1;
+    }
+    if (full <= budget) return (tokens: tokens, fontEffects: true);
+    if (tokens.length <= budget) {
+      return (tokens: tokens, fontEffects: false);
+    }
+    return (
+      tokens: selectWithinBudget(tokens, budget),
+      fontEffects: false,
+    );
+  }
+
+  /// 构建平铺 span：每段样式 = 基础样式 ⊕ token 类别 ⊕ 错误行，
+  /// 相邻同样式的段已合并。纯函数，便于单测。
+  ///
+  /// 查找命中**不**在这里着色：命中样式一变就是整段重排（200KB 单行脚本
+  /// 每敲一个查找字符重排 ~1.2s），改由 [SearchHighlightPainter] 在编辑器
+  /// 下方直接画矩形，不碰段落。
+  static TextSpan build({
+    required String text,
+    required TextStyle? baseStyle,
+    required bool isDark,
+    required Set<int> errorLines,
+  }) {
+    if (text.isEmpty) return TextSpan(style: baseStyle, text: '');
+
+    // 两层互不重叠的区间，各自内部按起点排序。
+    final (:tokens, fontEffects: fontEffects) = plan(text, tokenize(text));
+
+    final errorRanges = <(int, int)>[];
+    if (errorLines.isNotEmpty) {
+      var line = 1;
+      var start = 0;
+      for (var i = 0; i < text.length; i++) {
+        if (text.codeUnitAt(i) == 0x0A) {
+          if (errorLines.contains(line)) errorRanges.add((start, i + 1));
+          line++;
+          start = i + 1;
+        }
+      }
+      if (errorLines.contains(line)) errorRanges.add((start, text.length));
+    }
+
+    if (tokens.isEmpty && errorRanges.isEmpty) {
+      return TextSpan(style: baseStyle, text: text);
+    }
+
+    // 语法色彩方案（UX-LIB-38：随主题明暗两套，浅色下保证对比度）。
+    // 字重/斜体只在大脚本预算不够时整体去掉（见 plan），颜色不变。
+    final italicComment = fontEffects ? FontStyle.italic : FontStyle.normal;
+    final bold = fontEffects ? FontWeight.bold : FontWeight.normal;
+    final semiBold = fontEffects ? FontWeight.w600 : FontWeight.normal;
+    TextStyle tokenStyle(int kind) => switch (kind) {
+          kComment => TextStyle(
+              color: isDark ? const Color(0xFF8B949E) : const Color(0xFF57606A),
+              fontStyle: italicComment,
+            ),
+          kString => TextStyle(
+              color: isDark ? const Color(0xFFA5D6FF) : const Color(0xFF0A3069),
+            ),
+          kDirective => TextStyle(
+              color: isDark ? const Color(0xFFFF7B72) : const Color(0xFFCF222E),
+              fontWeight: bold,
+            ),
+          kKeyword => TextStyle(
+              color: isDark ? const Color(0xFFD2A8FF) : const Color(0xFF8250DF),
+              fontWeight: bold,
+            ),
+          kVariable => TextStyle(
+              color: isDark ? const Color(0xFF7EE787) : const Color(0xFF116329),
+              fontWeight: semiBold,
+            ),
+          kFunc => TextStyle(
+              color: isDark ? const Color(0xFF79C0FF) : const Color(0xFF0550AE),
+            ),
+          _ => TextStyle(
+              color: isDark ? const Color(0xFFFFA657) : const Color(0xFF953800),
+            ),
+        };
+
+    // 错误行醒目标红样式（行背景柔红 + 波浪红下划线，直接直观飘红）
+    const errorDecoration = TextStyle(
+      backgroundColor: Color(0x38FF4D4D),
+      decoration: TextDecoration.underline,
+      decorationColor: Color(0xFFFF4D4D),
+      decorationStyle: TextDecorationStyle.wavy,
+    );
+
+    // 边界 = 全部区间的起止点 ∪ {0, len}；逐段用两层指针判定状态。
+    final bounds = <int>{0, text.length};
+    for (final t in tokens) {
+      bounds
+        ..add(t.start)
+        ..add(t.end);
+    }
+    for (final r in errorRanges) {
+      bounds
+        ..add(r.$1)
+        ..add(r.$2);
+    }
+    final cuts = bounds.toList()..sort();
+
+    final spans = <TextSpan>[];
+    var ti = 0, ei = 0;
+    var lastKind = 0, lastErr = false;
+    TextStyle? lastStyle;
+    var lastStart = 0;
+    var lastEnd = 0;
+    var haveLast = false;
+
+    for (var i = 0; i + 1 < cuts.length; i++) {
+      final a = cuts[i];
+      final b = cuts[i + 1];
+      if (b <= a) continue;
+
+      while (ti < tokens.length && tokens[ti].end <= a) {
+        ti++;
+      }
+      while (ei < errorRanges.length && errorRanges[ei].$2 <= a) {
+        ei++;
+      }
+      final token = ti < tokens.length && tokens[ti].start <= a ? tokens[ti] : null;
+      final kind = token?.kind ?? 0;
+      final isErr =
+          ei < errorRanges.length && errorRanges[ei].$1 <= a;
+
+      if (haveLast && kind == lastKind && isErr == lastErr) {
+        lastEnd = b;
+        continue;
+      }
+      if (haveLast) {
+        spans.add(TextSpan(
+          text: text.substring(lastStart, lastEnd),
+          style: lastStyle,
+        ));
+      }
+      var s = baseStyle;
+      if (kind != 0) s = s?.merge(tokenStyle(kind)) ?? tokenStyle(kind);
+      if (isErr) s = (s ?? const TextStyle()).merge(errorDecoration);
+      lastKind = kind;
+      lastErr = isErr;
+      lastStyle = s;
+      lastStart = a;
+      lastEnd = b;
+      haveLast = true;
+    }
+    if (haveLast) {
+      spans.add(TextSpan(
+        text: text.substring(lastStart, lastEnd),
+        style: lastStyle,
+      ));
+    }
+    return TextSpan(children: spans);
+  }
+}
+
 /// EEL2 语法高亮文本控制器
 class EelSyntaxTextEditingController extends TextEditingController {
   EelSyntaxTextEditingController({super.text});
@@ -46,8 +427,9 @@ class EelSyntaxTextEditingController extends TextEditingController {
     notifyListeners();
   }
 
-  /// 查找工具条回写的命中区间（升序、互不重叠的 [start, end) 偏移）。
-  /// 控制器只负责渲染：非当前命中淡色底，当前命中亮色底。
+  /// 查找工具条回写的命中区间（升序、互不重叠的 [start, end) 偏移）与
+  /// 当前项下标。只存数据供 [SearchHighlightPainter] 绘制——不进 span
+  /// （见 [EelSyntaxHighlighter.build]）。
   List<(int, int)> _searchMatches = const [];
   int _searchActive = -1;
   List<(int, int)> get searchMatches => _searchMatches;
@@ -78,34 +460,24 @@ class EelSyntaxTextEditingController extends TextEditingController {
     notifyListeners();
   }
 
-  int _searchCursor = 0;
+  EelLineIndex? _lineIndex;
+  String? _lineIndexText;
 
-  /// 0 = 非命中，1 = 命中，2 = 当前命中。
-  /// 调用方按偏移递增遍历，游标只前进，避免每个字符都从头扫命中表。
-  int _matchKindAt(int offset) {
-    while (_searchCursor < _searchMatches.length &&
-        offset >= _searchMatches[_searchCursor].$2) {
-      _searchCursor++;
+  /// 当前行索引；文本变化时重建（单遍扫描），否则复用。
+  EelLineIndex get lineIndex {
+    final t = text;
+    if (!identical(_lineIndexText, t) ||
+        _lineIndex == null ||
+        _lineIndex!.textLength != t.length) {
+      _lineIndex = EelLineIndex.build(t);
+      _lineIndexText = t;
     }
-    if (_searchCursor < _searchMatches.length) {
-      final m = _searchMatches[_searchCursor];
-      if (offset >= m.$1 && offset < m.$2) {
-        return _searchCursor == _searchActive ? 2 : 1;
-      }
-    }
-    return 0;
+    return _lineIndex!;
   }
-
-  /// 超过该字符数的超大脚本关闭逐 token 语法高亮：数万个 TextSpan 会让
-  /// TextField 首次排版耗时到秒级（2026-12-27 首次进入脚本页卡顿）。
-  /// 仍保留错误行/查找命中的少量分段高亮。
-  static const int maxSyntaxHighlightChars = 32 * 1024;
 
   TextSpan? _cachedSpan;
   String? _cachedText;
   Set<int>? _cachedErrorLines;
-  List<(int, int)>? _cachedSearchMatches;
-  int? _cachedSearchActive;
   bool? _cachedDark;
   TextStyle? _cachedStyle;
   bool? _cachedWithComposing;
@@ -120,23 +492,10 @@ class EelSyntaxTextEditingController extends TextEditingController {
     _cachedSpan = span;
     _cachedText = textVal;
     _cachedErrorLines = _errorLines;
-    _cachedSearchMatches = _searchMatches;
-    _cachedSearchActive = _searchActive;
     _cachedDark = isDark;
     _cachedStyle = style;
     _cachedWithComposing = withComposing;
   }
-
-  static final RegExp _syntaxRegex = RegExp(
-    r'(?<comment>/\*[\s\S]*?\*/|//[^\n]*)'
-    r'|(?<string>"(\\.|[^"\\])*")'
-    r'|(?<directive>@(init|sample|slider|block)\b)'
-    r'|(?<keyword>\b(if|else|while|loop|function|local|global|instance)\b)'
-    r'|(?<variable>\b(spl[01]|slider\d+|srate|num_ch|tempo|play_state)\b)'
-    r'|(?<func>\b(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|sqrt|log|log10|exp|abs|min|max|floor|ceil|sign|rand|freembuf|memcpy|memset)\b)'
-    r'|(?<number>\b\d+(\.\d+)?([eE][+-]?\d+)?\b|0x[0-9a-fA-F]+|\$[0-9a-fA-F]+)',
-    multiLine: true,
-  );
 
   @override
   TextSpan buildTextSpan({
@@ -149,247 +508,21 @@ class EelSyntaxTextEditingController extends TextEditingController {
     if (_cachedSpan != null &&
         _cachedText == textVal &&
         identical(_cachedErrorLines, _errorLines) &&
-        identical(_cachedSearchMatches, _searchMatches) &&
-        _cachedSearchActive == _searchActive &&
         _cachedDark == isDark &&
         _cachedStyle == style &&
         _cachedWithComposing == withComposing) {
       return _cachedSpan!;
     }
-    if (textVal.isEmpty) {
-      final empty = TextSpan(style: style, text: '');
-      _cacheSpan(empty, textVal, isDark, style, withComposing);
-      return empty;
-    }
-
-    _searchCursor = 0;
-
-    // 语法色彩方案（UX-LIB-38：随主题明暗两套，浅色下保证对比度）
     // 用 Theme.brightness（与 palette.isDark 同源）而非 paletteOf：
     // 无 Aura 扩展的嵌入场景不抛错。
-    final commentStyle = TextStyle(
-      color: isDark ? const Color(0xFF8B949E) : const Color(0xFF57606A),
-      fontStyle: FontStyle.italic,
+    final result = EelSyntaxHighlighter.build(
+      text: textVal,
+      baseStyle: style,
+      isDark: isDark,
+      errorLines: _errorLines,
     );
-    final stringStyle = TextStyle(
-      color: isDark ? const Color(0xFFA5D6FF) : const Color(0xFF0A3069),
-    );
-    final directiveStyle = TextStyle(
-      color: isDark ? const Color(0xFFFF7B72) : const Color(0xFFCF222E),
-      fontWeight: FontWeight.bold,
-    );
-    final keywordStyle = TextStyle(
-      color: isDark ? const Color(0xFFD2A8FF) : const Color(0xFF8250DF),
-      fontWeight: FontWeight.bold,
-    );
-    final variableStyle = TextStyle(
-      color: isDark ? const Color(0xFF7EE787) : const Color(0xFF116329),
-      fontWeight: FontWeight.w600,
-    );
-    final funcStyle = TextStyle(
-      color: isDark ? const Color(0xFF79C0FF) : const Color(0xFF0550AE),
-    );
-    final numberStyle = TextStyle(
-      color: isDark ? const Color(0xFFFFA657) : const Color(0xFF953800),
-    );
-
-    // 错误行醒目标红样式（行背景柔红 + 波浪红下划线，直接直观飘红）
-    const errorDecoration = TextStyle(
-      backgroundColor: Color(0x38FF4D4D),
-      decoration: TextDecoration.underline,
-      decorationColor: Color(0xFFFF4D4D),
-      decorationStyle: TextDecorationStyle.wavy,
-    );
-
-    // 查找命中：非当前项淡蓝底，当前项琥珀底 + 深色文字，保证在
-    // 任意语法色上都能一眼看到（旧实现只改 selection，无视觉标记）。
-    const searchHitStyle = TextStyle(backgroundColor: Color(0x5579C0FF));
-    const searchActiveStyle = TextStyle(
-      backgroundColor: Color(0xCCFFB74D),
-      color: Color(0xFF1E1400),
-      fontWeight: FontWeight.bold,
-    );
-
-    TextStyle? styleFor(RegExpMatch match) {
-      if (match.namedGroup('comment') != null) return commentStyle;
-      if (match.namedGroup('string') != null) return stringStyle;
-      if (match.namedGroup('directive') != null) return directiveStyle;
-      if (match.namedGroup('keyword') != null) return keywordStyle;
-      if (match.namedGroup('variable') != null) return variableStyle;
-      if (match.namedGroup('func') != null) return funcStyle;
-      if (match.namedGroup('number') != null) return numberStyle;
-      return null;
-    }
-
-    if (textVal.length > maxSyntaxHighlightChars) {
-      final result = _buildLargeTextSpan(
-        textVal,
-        style,
-        errorDecoration,
-        searchHitStyle,
-        searchActiveStyle,
-      );
-      _cacheSpan(result, textVal, isDark, style, withComposing);
-      return result;
-    }
-
-    // 无错误行/无查找命中时走快路径：直接按词法匹配切段，不逐字符扫描。
-    if (_searchMatches.isEmpty && _errorLines.isEmpty) {
-      final spans = <TextSpan>[];
-      var lastIndex = 0;
-      for (final match in _syntaxRegex.allMatches(textVal)) {
-        if (match.start > lastIndex) {
-          spans.add(TextSpan(
-            text: textVal.substring(lastIndex, match.start),
-            style: style,
-          ));
-        }
-        final tokenStyle = styleFor(match);
-        spans.add(TextSpan(
-          text: match.group(0)!,
-          style: style?.merge(tokenStyle) ?? tokenStyle,
-        ));
-        lastIndex = match.end;
-      }
-      if (lastIndex < textVal.length) {
-        spans.add(TextSpan(
-          text: textVal.substring(lastIndex),
-          style: style,
-        ));
-      }
-      final result = TextSpan(children: spans);
-      _cacheSpan(result, textVal, isDark, style, withComposing);
-      return result;
-    }
-
-    final spans = <TextSpan>[];
-    var lastIndex = 0;
-    var currentLine = 1;
-    final hasErrors = _errorLines.isNotEmpty;
-
-    void addPiece(String piece, int startOffset, TextStyle? tokenStyle) {
-      if (piece.isEmpty) return;
-      var local = 0;
-      while (local < piece.length) {
-        final absolute = startOffset + local;
-        final kind = _matchKindAt(absolute);
-        final isErr = hasErrors && _errorLines.contains(currentLine);
-        // 命中边界或换行处切段：换行段不跨行，行号/错误样式始终准确。
-        var end = local + 1;
-        while (end < piece.length) {
-          if (hasErrors && piece[end - 1] == '\n') break;
-          if (_matchKindAt(startOffset + end) != kind) break;
-          end++;
-        }
-        final part = piece.substring(local, end);
-        var finalStyle = style?.merge(tokenStyle) ?? tokenStyle;
-        if (isErr) {
-          finalStyle = (finalStyle ?? const TextStyle()).merge(errorDecoration);
-        }
-        if (kind == 1) {
-          finalStyle =
-              (finalStyle ?? const TextStyle()).merge(searchHitStyle);
-        } else if (kind == 2) {
-          finalStyle =
-              (finalStyle ?? const TextStyle()).merge(searchActiveStyle);
-        }
-        spans.add(TextSpan(text: part, style: finalStyle));
-        if (hasErrors) {
-          for (var k = 0; k < part.length; k++) {
-            if (part.codeUnitAt(k) == 0x0A) currentLine++;
-          }
-        }
-        local = end;
-      }
-    }
-
-    for (final match in _syntaxRegex.allMatches(textVal)) {
-      if (match.start > lastIndex) {
-        addPiece(
-          textVal.substring(lastIndex, match.start),
-          lastIndex,
-          null,
-        );
-      }
-      addPiece(match.group(0)!, match.start, styleFor(match));
-      lastIndex = match.end;
-    }
-
-    if (lastIndex < textVal.length) {
-      addPiece(textVal.substring(lastIndex), lastIndex, null);
-    }
-
-    final result = TextSpan(children: spans);
     _cacheSpan(result, textVal, isDark, style, withComposing);
     return result;
-  }
-
-  /// 超大脚本的轻量高亮：不逐 token 切段，只按错误行/查找命中边界分段。
-  TextSpan _buildLargeTextSpan(
-    String textVal,
-    TextStyle? style,
-    TextStyle errorDecoration,
-    TextStyle searchHitStyle,
-    TextStyle searchActiveStyle,
-  ) {
-    if (_searchMatches.isEmpty && _errorLines.isEmpty) {
-      return TextSpan(style: style, text: textVal);
-    }
-
-    final errorRanges = <(int, int)>[];
-    if (_errorLines.isNotEmpty) {
-      var line = 1;
-      var start = 0;
-      for (var i = 0; i < textVal.length; i++) {
-        if (textVal.codeUnitAt(i) == 0x0A) {
-          if (_errorLines.contains(line)) errorRanges.add((start, i + 1));
-          line++;
-          start = i + 1;
-        }
-      }
-      if (_errorLines.contains(line)) {
-        errorRanges.add((start, textVal.length));
-      }
-    }
-
-    final boundaries = <int>{0, textVal.length};
-    for (final r in errorRanges) {
-      boundaries.add(r.$1);
-      boundaries.add(r.$2);
-    }
-    for (final m in _searchMatches) {
-      boundaries.add(m.$1.clamp(0, textVal.length));
-      boundaries.add(m.$2.clamp(0, textVal.length));
-    }
-    final sorted = boundaries.toList()..sort();
-
-    _searchCursor = 0;
-    var errorIdx = 0;
-    final spans = <TextSpan>[];
-    for (var i = 0; i + 1 < sorted.length; i++) {
-      final a = sorted[i];
-      final b = sorted[i + 1];
-      if (b <= a) continue;
-      while (errorIdx < errorRanges.length && errorRanges[errorIdx].$2 <= a) {
-        errorIdx++;
-      }
-      final isErr = errorIdx < errorRanges.length &&
-          errorRanges[errorIdx].$1 <= a &&
-          a < errorRanges[errorIdx].$2;
-      final kind = _matchKindAt(a);
-      var finalStyle = style;
-      if (isErr) {
-        finalStyle = (finalStyle ?? const TextStyle()).merge(errorDecoration);
-      }
-      if (kind == 1) {
-        finalStyle = (finalStyle ?? const TextStyle()).merge(searchHitStyle);
-      } else if (kind == 2) {
-        finalStyle =
-            (finalStyle ?? const TextStyle()).merge(searchActiveStyle);
-      }
-      spans.add(TextSpan(text: textVal.substring(a, b), style: finalStyle));
-    }
-    return TextSpan(children: spans);
   }
 }
 
@@ -869,8 +1002,10 @@ abstract final class EelLinter {
   static List<EelLintIssue> _structuralChecks(AppLocalizations t, String src) {
     final issues = <EelLintIssue>[];
     final code = _stripNonCode(src);
-    int lineOf(int offset) =>
-        '\n'.allMatches(code.substring(0, offset)).length + 1;
+    // 2026-12-27：逐个匹配点各截一次前缀数换行是 O(n·m)；行索引一次
+    // 扫描后二分。_stripNonCode 保留换行，偏移与原文一致。
+    final lines = EelLineIndex.build(code);
+    int lineOf(int offset) => lines.lineOfOffset(offset) + 1;
 
     final hasInit = RegExp(r'@init\b').hasMatch(code);
     final hasSample = RegExp(r'@sample\b').hasMatch(code);

@@ -5,11 +5,16 @@ import 'dart:typed_data';
 import 'package:auradsp_app/engine/audio_isolate.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+// 临时文件放每条用例独占的一次性目录（系统保证唯一名），目录内用递增序号。
+// 此前用微秒时间戳拼文件名：Windows 系统时钟刻度较粗，同一刻度内的两次
+// writeRaw 会拿到同一路径，先结束的那条用例删掉文件后，另一条的 teardown
+// 就报 PathNotFoundException（2026-12-27 本机全量门禁首跑即如此，重试才过）。
+late Directory _tmp;
+var _seq = 0;
+
 String writeRaw(List<int> bytes) {
-  final f = File(
-      '${Directory.systemTemp.path}/app1_wav_${DateTime.now().microsecondsSinceEpoch}.wav');
+  final f = File('${_tmp.path}${Platform.pathSeparator}app1_wav_${_seq++}.wav');
   f.writeAsBytesSync(bytes);
-  addTearDown(() => f.deleteSync());
   return f.path;
 }
 
@@ -38,6 +43,14 @@ List<int> wavHeader({required int fmtTag, required int ch, int fmtSz = 16}) {
 }
 
 void main() {
+  setUp(() {
+    _tmp = Directory.systemTemp.createTempSync('aura_app1_wav_');
+    _seq = 0;
+  });
+  tearDown(() {
+    if (_tmp.existsSync()) _tmp.deleteSync(recursive: true);
+  });
+
   test('APP1-128 畸形 fmt 不 RangeError、非 PCM 拒绝', () {
     // fmt sz 声称 16 但文件截断
     expect(decodeWavFile(writeRaw(wavHeader(fmtTag: 1, ch: 2).sublist(0, 30))),

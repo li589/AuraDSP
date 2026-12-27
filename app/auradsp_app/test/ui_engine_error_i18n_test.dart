@@ -2,6 +2,7 @@ import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/engine_error_map.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/features/notice_host.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -109,8 +110,11 @@ void main() {
 
     test('失败胶囊的第二行经 scrubEngineError 后才传入，没有任何胶囊直显原文', () {
       final src = readRepoSource('lib/features/liveprog_page.dart');
-      final failed = RegExp(r'Icons\.error_outline_rounded,\s*t,\s*'
-              r'err:\s*([^;]+?)\);')
+      // 2026-12-27：失败胶囊的第 4 个参数由字面量 t 改成表达式（结构化文案 +
+      // 运行旧代码括注），匹配不再钉死参数形状，只钉「图标 → … err: … );」
+      // 这一段；脱敏要求本身不变。
+      final failed = RegExp(r'Icons\.error_outline_rounded,\s*[^;]*?err:\s*'
+              r'([^;]+?)\);')
           .firstMatch(src);
       expect(failed, isNotNull, reason: '找不到编译失败胶囊的构造');
       expect(failed![1], contains('scrubEngineError('),
@@ -119,6 +123,37 @@ void main() {
         expect(m[1]!.trim(), isNot(anyOf('err', '_tError')),
             reason: '不得把引擎原文原样塞进胶囊第二行');
       }
+    });
+
+    testWidgets('失败胶囊在界面上不出现盘符路径与内部配置名（行为级，不依赖调用形状）',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final l = await _zh();
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      const code = '@init\nx = 1;\n@sample\nspl0 *= x;\n';
+      model.lpStatus = -1;
+      model.lpCode = code;
+      model.lpDraftCode = code;
+      final raw = 'Syntax error at D:\\presets\\x.eel:12 (see C:\\data\\gate.maxFileMb)';
+      model.lpError = raw;
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+
+      // 胶囊确实处于失败态，第二行是脱敏后的原文（EEL 原文透传）。
+      final scrubbed = scrubEngineError(raw);
+      expect(scrubbed, contains('Syntax error'));
+      expect(scrubbed, isNot(contains(r'\')));
+      expect(scrubbed, isNotEmpty);
+      expect(find.textContaining(l.lpStatusError), findsWidgets);
+      expect(find.textContaining(scrubbed), findsOneWidget);
+      expect(find.textContaining('gate.maxFileMb'), findsNothing);
+      expect(find.textContaining(r'C:\data'), findsNothing);
+      expect(find.textContaining(r'D:\presets'), findsNothing);
     });
   });
 }
