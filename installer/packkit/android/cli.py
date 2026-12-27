@@ -12,13 +12,15 @@ jarsigner 返回非零）仍然失败。
 from __future__ import annotations
 
 import argparse
+import os
 import platform as platform_mod
 import sys
 import unicodedata
 from pathlib import Path
 
 from .. import paths
-from ..common import argparse_config, die, log, reconfigure_streams, warn
+from ..common import (argparse_config, die, log, open_progress_ui,
+                      reconfigure_streams, ui_cancelled, ui_step, warn)
 from ..naming import AndroidArtifactNames
 from ..release_api import Gate
 from . import artifacts, build as build_mod, signing
@@ -45,6 +47,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="覆盖版本号（vXX.XX.X）")
     ap.add_argument("--what-if", action="store_true",
                     help="只推演路径与门禁，不构建/不复制/不写清单")
+    ap.add_argument("--no-progress-ui", action="store_true",
+                    help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     return ap.parse_args(argv)
 
 
@@ -178,6 +182,26 @@ def _signature_report(produced: dict[str, Path],
 
 
 def main(argv: list[str]) -> int:
+    if "--no-progress-ui" in argv:
+        os.environ["AURADSP_NO_UI"] = "1"
+    if any(a in argv for a in ("-h", "--help", "--what-if")):
+        return _main_impl(argv)
+    ui = open_progress_ui("AuraDSP 打包（Android）")
+    try:
+        rc = _main_impl(argv)
+    except SystemExit as exc:
+        if ui is not None:
+            if exc.code in (0, None):
+                ui.done(ok=True, text="")
+            else:
+                ui.done(ok=False, text=str(exc)[:120])
+        raise
+    if ui is not None:
+        ui.done(ok=rc == 0, text="打包完成" if rc == 0 else f"退出码 {rc}")
+    return rc
+
+
+def _main_impl(argv: list[str]) -> int:
     reconfigure_streams()
     args = parse_args(argv)
     ver, prop, names = artifacts.resolve_all(args.version_override)
@@ -210,6 +234,9 @@ def main(argv: list[str]) -> int:
 
     child_env = signing.child_signing_env()
     if args.build:
+        if ui_cancelled():
+            raise die("用户从进度窗取消打包")
+        ui_step("构建")
         build_mod.build_all(ksu=args.ksu, env=child_env, config=args.config)
         sources = artifacts.artifact_sources(
             names, prop,
@@ -220,6 +247,9 @@ def main(argv: list[str]) -> int:
             config=args.config,
         )
 
+    if ui_cancelled():
+        raise die("用户从进度窗取消打包")
+    ui_step("归集与校验")
     missing = [f"{mode}: {src}" for mode, src in sources.items()
                if not src.is_file()]
     if missing:

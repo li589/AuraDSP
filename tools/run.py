@@ -28,11 +28,13 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import json
 import os
 import platform
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -52,7 +54,8 @@ LOG_KEEP_PER_TOOL = 5
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         try:
-            _stream.reconfigure(encoding="utf-8", errors="replace")
+            _stream.reconfigure(encoding="utf-8", errors="replace",
+                                line_buffering=True)
         except (ValueError, OSError):
             pass  # 已被重定向到不支持重配的流时保持原样
 
@@ -126,6 +129,44 @@ def check_requirements(tool: dict) -> bool:
     return False
 
 
+def _pump_stream(pipe, sink, parts: list[str], quiet: bool) -> None:
+    """边读子进程管道边写终端/累积日志，避免长构建输出压到退出才吐。"""
+    decoder = codecs.getincrementaldecoder("utf-8")("replace")
+    try:
+        while True:
+            read1 = getattr(pipe, "read1", None)
+            chunk = (read1(4096) if read1 is not None
+                     else os.read(pipe.fileno(), 4096))
+            if not chunk:
+                break
+            text = decoder.decode(chunk)
+            if not text:
+                continue
+            parts.append(text)
+            if not quiet:
+                try:
+                    sink.write(text)
+                    sink.flush()
+                except Exception:
+                    pass
+        tail = decoder.decode(b"", final=True)
+        if tail:
+            parts.append(tail)
+            if not quiet:
+                try:
+                    sink.write(tail)
+                    sink.flush()
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    finally:
+        try:
+            pipe.close()
+        except Exception:
+            pass
+
+
 def run_tool(tool: dict, extra: list[str], quiet: bool = False,
              log: bool = True) -> tuple[int, float]:
     check_platform(tool)
@@ -135,6 +176,9 @@ def run_tool(tool: dict, extra: list[str], quiet: bool = False,
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
+    # 子进程 stdout 是管道时 Python 默认块缓冲；强制无缓冲，配合下面的
+    # 流式读取让构建日志逐行实时出现。
+    env["PYTHONUNBUFFERED"] = "1"
     # 剥离不完整的 GIT_CONFIG_* 环境：宿主/沙箱可能只设 GIT_CONFIG_COUNT
     # 而缺 GIT_CONFIG_KEY_0，使任何 git 命令以
     # 「missing config key GIT_CONFIG_KEY_0」退出 128，让依赖 git 的门禁假红。
@@ -164,25 +208,53 @@ def run_tool(tool: dict, extra: list[str], quiet: bool = False,
         pass
 
     started = time.time()
-    proc = subprocess.run(cmd, cwd=str(ROOT), env=env,
-                          capture_output=log, text=True,
-                          encoding="utf-8", errors="replace")
+    if not log:
+        proc = subprocess.run(cmd, cwd=str(ROOT), env=env, text=True,
+                              encoding="utf-8", errors="replace")
+        return proc.returncode, time.time() - started
+
+    proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE)
+    out_parts: list[str] = []
+    err_parts: list[str] = []
+    threads = [
+        threading.Thread(target=_pump_stream,
+                         args=(proc.stdout, sys.stdout, out_parts, quiet),
+                         daemon=True),
+        threading.Thread(target=_pump_stream,
+                         args=(proc.stderr, sys.stderr, err_parts, quiet),
+                         daemon=True),
+    ]
+    for t in threads:
+        t.start()
+    try:
+        rc = proc.wait()
+    except KeyboardInterrupt:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+        try:
+            proc.wait()
+        except Exception:
+            pass
+        raise
+    finally:
+        for t in threads:
+            t.join()
     elapsed = time.time() - started
 
-    if log:
-        if not quiet and (proc.stdout or proc.stderr):
-            sys.stdout.write(proc.stdout or "")
-            sys.stderr.write(proc.stderr or "")
-        LOG_DIR.mkdir(exist_ok=True)
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        logfile = LOG_DIR / f"{tool['name']}-{stamp}.log"
-        logfile.write_text(
-            f"# {tool['name']} -> {tool['path']}\n"
-            f"# argv: {' '.join(cmd)}\n"
-            f"# rc={proc.returncode} {elapsed:.1f}s\n\n"
-            f"{proc.stdout or ''}{proc.stderr or ''}", encoding="utf-8")
-        prune_logs(tool["name"])
-    return proc.returncode, elapsed
+    LOG_DIR.mkdir(exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    logfile = LOG_DIR / f"{tool['name']}-{stamp}.log"
+    logfile.write_text(
+        f"# {tool['name']} -> {tool['path']}\n"
+        f"# argv: {' '.join(cmd)}\n"
+        f"# rc={rc} {elapsed:.1f}s\n\n"
+        f"{''.join(out_parts)}{''.join(err_parts)}", encoding="utf-8")
+    prune_logs(tool["name"])
+    return rc, elapsed
 
 
 def _toolchain():
@@ -403,7 +475,8 @@ def run_tool_tests() -> int:
         print(f"── {f.relative_to(TOOLS)}")
         proc = subprocess.run([sys.executable, str(f)], cwd=str(ROOT),
                               env={**os.environ, "PYTHONIOENCODING": "utf-8",
-                                   "PYTHONUTF8": "1"},
+                                   "PYTHONUTF8": "1",
+                                   "PYTHONUNBUFFERED": "1"},
                               text=True, encoding="utf-8", errors="replace")
         print(f"   {'PASS' if proc.returncode == 0 else 'FAIL'} "
               f"(rc={proc.returncode})\n")

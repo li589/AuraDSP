@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-21T02:23:05Z",
-  "updated_at": "2026-12-27T05:01:06Z",
+  "updated_at": "2026-12-27T05:22:29Z",
   "files": {
     ".ai/README.md": {
       "role": "index",
@@ -365,15 +365,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "c6da7e245746b59c075e4cb0111e663babc9918c2b361e4071bcb4f21d3f2e4d",
-      "size": 25339,
-      "normalized_sha256": "4fa0f9524e9435f8ce57fcab9c374f7bc9378b4241f286800abb26dc01799c56"
+      "sha256": "1254d94023da0c5050b38692e5a3fee6c8413cd7e0b3a9ad5915ec09af9428ea",
+      "size": 25514,
+      "normalized_sha256": "1eb69589c6dd64fc1c5384805a1b4cfeab45165838d8209575aabb172dd23760"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "f1172d690592baf08ac698289ea2b2f5dd77f395ff232aa88fccae30bd474934",
-      "size": 1196879,
-      "normalized_sha256": "f1172d690592baf08ac698289ea2b2f5dd77f395ff232aa88fccae30bd474934"
+      "sha256": "6c570afadeebf9ae7e45f92a83bf6efd7166b3be8728ad7267a4753acbef5245",
+      "size": 1197501,
+      "normalized_sha256": "6c570afadeebf9ae7e45f92a83bf6efd7166b3be8728ad7267a4753acbef5245"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -7862,9 +7862,9 @@
     },
     "docs/10-架构/三端构建命令统一与README口径规范-2026-12-26.md": {
       "role": "index",
-      "sha256": "7d5af8ed644260e3d67da12735af125d03c419423ee961cc49ccbbad17810c4e",
-      "size": 33175,
-      "normalized_sha256": "7d5af8ed644260e3d67da12735af125d03c419423ee961cc49ccbbad17810c4e"
+      "sha256": "6d8cae7aa8192c1777231bd0df0520f14d3218e468b0d1909ef4e75465b83d39",
+      "size": 33658,
+      "normalized_sha256": "6d8cae7aa8192c1777231bd0df0520f14d3218e468b0d1909ef4e75465b83d39"
     },
     "docs/10-架构/全链路数据驱动预设与参数系统架构方案-2026-10-17.md": {
       "role": "index",
@@ -7940,9 +7940,9 @@
     },
     "docs/10-架构/构建打包命令与参数总表-2026-12-26.md": {
       "role": "index",
-      "sha256": "11d785e7ea44369393ab759cbd0e830e6385cd65d4e2402e50d6d511e6d976fc",
-      "size": 38292,
-      "normalized_sha256": "11d785e7ea44369393ab759cbd0e830e6385cd65d4e2402e50d6d511e6d976fc"
+      "sha256": "aceb2450d9e0e53f3f777177e0dde69cf306b85fd74569fd2d47cd92026f4041",
+      "size": 39056,
+      "normalized_sha256": "aceb2450d9e0e53f3f777177e0dde69cf306b85fd74569fd2d47cd92026f4041"
     },
     "docs/10-架构/构建打包系统与项目工具套件重组与规范-2026-12-24.md": {
       "role": "index",
@@ -12338,9 +12338,9 @@
     },
     "installer/README.md": {
       "role": "index",
-      "sha256": "9de1fffdb5a8085d60946daae912a8a4f6a52803650429559d834228e8356626",
-      "size": 15496,
-      "normalized_sha256": "72e6148bc76af4779ff5ca313a417231f190a0df62789049b9402b61d98a86a0"
+      "sha256": "a8acf189055ec4de57f72bb5ce83d239d15d872c1802cc25725ad124dad6a48c",
+      "size": 15595,
+      "normalized_sha256": "f1957d51ffd83fb16c213b8fe92681f63a4bde4cc0f9091a3a487e8887676110"
     },
     "installer/android/README.md": {
       "role": "index",
@@ -12380,9 +12380,9 @@
     },
     "installer/build/android/build.py": {
       "role": "index",
-      "sha256": "76eb61d567f5003cb5c0a1032d4b40a9e2f4445ea72902951baf0c0134da6514",
-      "size": 32930,
-      "normalized_sha256": "76eb61d567f5003cb5c0a1032d4b40a9e2f4445ea72902951baf0c0134da6514"
+      "sha256": "f9af0c40a5e9d2845985f235dce42e39c066fcca29da58c779f84c5f3b74541f",
+      "size": 33053,
+      "normalized_sha256": "f9af0c40a5e9d2845985f235dce42e39c066fcca29da58c779f84c5f3b74541f"
     },
     "installer/build/android/build_watch_dex.py": {
       "role": "index",
@@ -12392,15 +12392,15 @@
     },
     "installer/build/build.py": {
       "role": "index",
-      "sha256": "c11abeb41f98869008fddd80885370da62869ef03b71f29de61f72b33282cff2",
-      "size": 5278,
-      "normalized_sha256": "c11abeb41f98869008fddd80885370da62869ef03b71f29de61f72b33282cff2"
+      "sha256": "6b31dfe50394954330d0b4bfb86db16240b22d54cc0e916cd9c19b661b2f9424",
+      "size": 6677,
+      "normalized_sha256": "6b31dfe50394954330d0b4bfb86db16240b22d54cc0e916cd9c19b661b2f9424"
     },
     "installer/build/common.py": {
       "role": "index",
-      "sha256": "35e8106f6840a6096475aa0e58d2706d5a6475725f886024651950f2c89dd544",
-      "size": 10232,
-      "normalized_sha256": "35e8106f6840a6096475aa0e58d2706d5a6475725f886024651950f2c89dd544"
+      "sha256": "cfa8568e592b5fbc26db51382f6709fe3bf20c7b2c0812e8a6226b6b03cafbbf",
+      "size": 12825,
+      "normalized_sha256": "cfa8568e592b5fbc26db51382f6709fe3bf20c7b2c0812e8a6226b6b03cafbbf"
     },
     "installer/build/linux/__init__.py": {
       "role": "index",
@@ -12410,15 +12410,15 @@
     },
     "installer/build/linux/build.py": {
       "role": "index",
-      "sha256": "3ce001f97e785e6dae4070cd791c5b60de9d7fd005cf3ed18c851c3327081707",
-      "size": 26076,
-      "normalized_sha256": "3ce001f97e785e6dae4070cd791c5b60de9d7fd005cf3ed18c851c3327081707"
+      "sha256": "0650566eb0a249acd368c308942cd5fcef9aabbdeb58516031949fed04a172c9",
+      "size": 26224,
+      "normalized_sha256": "0650566eb0a249acd368c308942cd5fcef9aabbdeb58516031949fed04a172c9"
     },
     "installer/build/params.py": {
       "role": "index",
-      "sha256": "cd648a3eec54fcc425b18ee9c6c33611b5036fe4e1d2376ac8393de530becda2",
-      "size": 13574,
-      "normalized_sha256": "cd648a3eec54fcc425b18ee9c6c33611b5036fe4e1d2376ac8393de530becda2"
+      "sha256": "8be4a65c1b69fd590bdc03298d6ef5cc0da4f1927c5c99c6d85559c4b85bb560",
+      "size": 13842,
+      "normalized_sha256": "8be4a65c1b69fd590bdc03298d6ef5cc0da4f1927c5c99c6d85559c4b85bb560"
     },
     "installer/build/resources/build_packages.py": {
       "role": "index",
@@ -12440,9 +12440,9 @@
     },
     "installer/build/windows/build.py": {
       "role": "index",
-      "sha256": "ae7db9b30e20be68471133ab309abf3fe50c2d184597163be0ff6891725a046a",
-      "size": 10099,
-      "normalized_sha256": "ae7db9b30e20be68471133ab309abf3fe50c2d184597163be0ff6891725a046a"
+      "sha256": "b88d7de90718a9c78cdb00607a070670686f01dfe35c71c9fd780f53cfaf0c38",
+      "size": 10156,
+      "normalized_sha256": "b88d7de90718a9c78cdb00607a070670686f01dfe35c71c9fd780f53cfaf0c38"
     },
     "installer/build/windows/build_host_x86.bat": {
       "role": "index",
@@ -12674,9 +12674,9 @@
     },
     "installer/packkit/android/cli.py": {
       "role": "index",
-      "sha256": "02ba12dc2f6f660a9e663a90304bb48d807cd62ef2b5d5aceb91536338158993",
-      "size": 10797,
-      "normalized_sha256": "02ba12dc2f6f660a9e663a90304bb48d807cd62ef2b5d5aceb91536338158993"
+      "sha256": "c3ce3c9645b0c1d7358119ec4e0d1b00a4e73e374066729db41e4aaf4fd22eb3",
+      "size": 11894,
+      "normalized_sha256": "c3ce3c9645b0c1d7358119ec4e0d1b00a4e73e374066729db41e4aaf4fd22eb3"
     },
     "installer/packkit/android/deploy.py": {
       "role": "index",
@@ -12710,9 +12710,9 @@
     },
     "installer/packkit/common.py": {
       "role": "index",
-      "sha256": "6f344a41a3a493099bca25a7632a74bd4f8fbd7c5991005a2ac2ee603a269b09",
-      "size": 3664,
-      "normalized_sha256": "6f344a41a3a493099bca25a7632a74bd4f8fbd7c5991005a2ac2ee603a269b09"
+      "sha256": "ff6b32934ef0ed38719ebbcb66b059c4e4fb0811f458712401e87e8e63413be8",
+      "size": 4142,
+      "normalized_sha256": "ff6b32934ef0ed38719ebbcb66b059c4e4fb0811f458712401e87e8e63413be8"
     },
     "installer/packkit/defaults.py": {
       "role": "index",
@@ -12758,9 +12758,9 @@
     },
     "installer/packkit/linux/cli.py": {
       "role": "index",
-      "sha256": "18b4ccb292c78a73dd0cde8d4c1c15710297e25d659cb530a9238bc8192901da",
-      "size": 5746,
-      "normalized_sha256": "18b4ccb292c78a73dd0cde8d4c1c15710297e25d659cb530a9238bc8192901da"
+      "sha256": "e51726188965026ef05344e0f5496864bedee3db2862abead55b564da613b2d5",
+      "size": 5829,
+      "normalized_sha256": "e51726188965026ef05344e0f5496864bedee3db2862abead55b564da613b2d5"
     },
     "installer/packkit/linux/deb.py": {
       "role": "index",
@@ -12860,9 +12860,9 @@
     },
     "installer/packkit/windows/cli.py": {
       "role": "index",
-      "sha256": "761f75ebe0b0bd7ec3da61701901085ee368e74ac325056c5ca0fc9048679ccf",
-      "size": 10193,
-      "normalized_sha256": "761f75ebe0b0bd7ec3da61701901085ee368e74ac325056c5ca0fc9048679ccf"
+      "sha256": "d1e74835e431a2cf2433627591dbb4b2545a571da2de51cdfe0f728d88259f20",
+      "size": 10615,
+      "normalized_sha256": "d1e74835e431a2cf2433627591dbb4b2545a571da2de51cdfe0f728d88259f20"
     },
     "installer/packkit/windows/driver.py": {
       "role": "index",
@@ -16059,9 +16059,9 @@
     },
     "tools/README.md": {
       "role": "index",
-      "sha256": "84b23e2c7931582f04f6925eb6bc35ff4867a7d83094720ac535e589969045b6",
-      "size": 13697,
-      "normalized_sha256": "84b23e2c7931582f04f6925eb6bc35ff4867a7d83094720ac535e589969045b6"
+      "sha256": "c00205be93b16ba00c2951ee05923e05f56217b56ca50686b449f2fdbdc0c8b1",
+      "size": 13706,
+      "normalized_sha256": "c00205be93b16ba00c2951ee05923e05f56217b56ca50686b449f2fdbdc0c8b1"
     },
     "tools/archive/tools-retired-2026-12/dart_tester_crash_probe.py": {
       "role": "index",
@@ -16101,9 +16101,9 @@
     },
     "tools/build/progress_ui.py": {
       "role": "index",
-      "sha256": "d42ca71153806292246286bfccb6abb46bf06b413cf71585eb6256a2948bd121",
-      "size": 28341,
-      "normalized_sha256": "d42ca71153806292246286bfccb6abb46bf06b413cf71585eb6256a2948bd121"
+      "sha256": "f595bb44cf3664a1eca1d4bde3eefaafa2ab860f5e7da6e77f31cc1935870df7",
+      "size": 28347,
+      "normalized_sha256": "f595bb44cf3664a1eca1d4bde3eefaafa2ab860f5e7da6e77f31cc1935870df7"
     },
     "tools/build/sync_artifacts.py": {
       "role": "index",
@@ -16125,9 +16125,9 @@
     },
     "tools/build/win_env_sanitize.py": {
       "role": "index",
-      "sha256": "c34012d752289757881a398670c3bd8f41862b1e9df20f936616a2b346f6a4ae",
-      "size": 15204,
-      "normalized_sha256": "c34012d752289757881a398670c3bd8f41862b1e9df20f936616a2b346f6a4ae"
+      "sha256": "03ec4c2eebc7d7e0e1148c632f5414dda46e7f5333f69cb4dec7b297834d1506",
+      "size": 17356,
+      "normalized_sha256": "03ec4c2eebc7d7e0e1148c632f5414dda46e7f5333f69cb4dec7b297834d1506"
     },
     "tools/build/windows/build_host_x86.bat": {
       "role": "index",
@@ -16611,9 +16611,9 @@
     },
     "tools/run.py": {
       "role": "index",
-      "sha256": "d15becc4e7ca32679124f5c7402665452fc26344e67df89ea6122313a3e37c6e",
-      "size": 23986,
-      "normalized_sha256": "d15becc4e7ca32679124f5c7402665452fc26344e67df89ea6122313a3e37c6e"
+      "sha256": "25dc279466e1a8a467e0d1729ffc1c62f5edf95526740d76d9d970a019330f25",
+      "size": 26200,
+      "normalized_sha256": "25dc279466e1a8a467e0d1729ffc1c62f5edf95526740d76d9d970a019330f25"
     },
     "tools/tests/test_abi_consistency.py": {
       "role": "observe",

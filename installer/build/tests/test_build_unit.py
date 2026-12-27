@@ -79,9 +79,12 @@ class TestParams(unittest.TestCase):
         self.assertEqual(p.targets, ["engine", "flutter"])
         self.assertTrue(p.clean)
         self.assertEqual(validate_params(p), [])
-        for removed in ("--verbose", "--quiet", "--log-file", "--no-progress-ui"):
+        for removed in ("--verbose", "--quiet", "--log-file"):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 parser.parse_args(["--platform", "linux", removed])
+        self.assertFalse(parser.parse_args(["--platform", "linux"]).no_progress_ui)
+        self.assertTrue(parser.parse_args(
+            ["--platform", "linux", "--no-progress-ui"]).no_progress_ui)
 
     def test_short_options_and_target_normalization(self):
         parser = create_build_parser()
@@ -1749,20 +1752,81 @@ class TestBuildSystemAndCli(unittest.TestCase):
         self.assertTrue(captured[0].verify)
 
     def test_run_cli_error_mapping(self):
+        class FakeUI:
+            def __init__(self):
+                self.done_calls = []
+
+            def done(self, ok=True, text=""):
+                self.done_calls.append((ok, text))
+
         err = io.StringIO()
-        with mock.patch.object(BuildSystem, "build",
-                               side_effect=common.BuildError("boom")), \
+        ui = FakeUI()
+        with mock.patch.object(build_mod, "open_progress_ui",
+                               return_value=ui), \
+                mock.patch.object(BuildSystem, "build",
+                                  side_effect=common.BuildError("boom")), \
                 redirect_stderr(err):
             self.assertEqual(run_cli(platform=Platform.LINUX, argv=[]), 1)
         self.assertIn("boom", err.getvalue())
-        with mock.patch.object(BuildSystem, "build",
-                               side_effect=SystemExit("bad")), \
+        self.assertEqual(ui.done_calls[-1][0], False)
+        with mock.patch.object(build_mod, "open_progress_ui",
+                               return_value=FakeUI()), \
+                mock.patch.object(BuildSystem, "build",
+                                  side_effect=SystemExit("bad")), \
                 redirect_stderr(io.StringIO()):
             self.assertEqual(run_cli(platform=Platform.LINUX, argv=[]), 1)
-        with mock.patch.object(BuildSystem, "build",
-                               side_effect=KeyboardInterrupt), \
+        with mock.patch.object(build_mod, "open_progress_ui",
+                               return_value=FakeUI()), \
+                mock.patch.object(BuildSystem, "build",
+                                  side_effect=KeyboardInterrupt), \
                 redirect_stderr(io.StringIO()):
             self.assertEqual(run_cli(platform=Platform.LINUX, argv=[]), 130)
+
+    def test_run_cli_progress_ui_default_and_disable(self):
+        opened = []
+
+        class FakeUI:
+            def __init__(self):
+                self.done_calls = []
+
+            def done(self, ok=True, text=""):
+                self.done_calls.append((ok, text))
+
+        def fake_open(title, total=None):
+            ui = FakeUI()
+            opened.append((title, ui))
+            return ui
+
+        saved = os.environ.pop("AURADSP_NO_UI", None)
+        try:
+            with mock.patch.object(build_mod, "open_progress_ui",
+                                   side_effect=fake_open), \
+                    mock.patch.object(BuildSystem, "build", return_value=0):
+                self.assertEqual(run_cli(platform=Platform.LINUX, argv=[]), 0)
+            self.assertEqual(len(opened), 1)
+            self.assertIn("linux", opened[0][0])
+            self.assertEqual(opened[0][1].done_calls[-1][0], True)
+
+            opened.clear()
+            with mock.patch.object(build_mod, "open_progress_ui",
+                                   side_effect=fake_open), \
+                    mock.patch.object(BuildSystem, "build", return_value=0):
+                self.assertEqual(run_cli(platform=Platform.LINUX,
+                                         argv=["--verify"]), 0)
+            self.assertEqual(opened, [], "--verify 只读不开窗")
+
+            opened.clear()
+            with mock.patch.object(build_mod, "open_progress_ui",
+                                   side_effect=fake_open), \
+                    mock.patch.object(BuildSystem, "build", return_value=0):
+                self.assertEqual(run_cli(platform=Platform.LINUX,
+                                         argv=["--no-progress-ui"]), 0)
+            self.assertEqual(os.environ.get("AURADSP_NO_UI"), "1")
+        finally:
+            if saved is None:
+                os.environ.pop("AURADSP_NO_UI", None)
+            else:
+                os.environ["AURADSP_NO_UI"] = saved
 
     def test_clean_and_verify_helpers(self):
         system = BuildSystem()

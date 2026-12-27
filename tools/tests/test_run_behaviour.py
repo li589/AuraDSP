@@ -16,6 +16,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -72,6 +73,55 @@ class ArgsAndExitCode(unittest.TestCase):
         text = max(new, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8")
         self.assertIn("rc=3", text, "日志未记录真实退出码")
         self.assertIn("echoargs", text)
+
+
+class StreamingOutput(unittest.TestCase):
+    """log=True 时终端输出必须随子进程进度实时出现，不能等退出才一次性吐。"""
+
+    def test_output_streams_before_process_exits(self):
+        class Recorder:
+            def __init__(self):
+                self.events = []
+
+            def write(self, text):
+                self.events.append((time.monotonic(), text))
+                return len(text)
+
+            def flush(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as td:
+            script = make_script(
+                pathlib.Path(td), "slowprint.py",
+                "import time\n"
+                "print('first-line', flush=True)\n"
+                "time.sleep(0.6)\n"
+                "print('second-line', flush=True)\n")
+            tool = {"name": "slowprint", "path": str(script),
+                    "platforms": [run.PLATFORM], "interpreter": "python"}
+            rec = Recorder()
+            saved_dir = run.LOG_DIR
+            run.LOG_DIR = pathlib.Path(td) / "logs"
+            try:
+                with mock.patch.object(run.sys, "stdout", rec):
+                    rc, _ = run.run_tool(tool, [], log=True)
+                returned = time.monotonic()
+            finally:
+                run.LOG_DIR = saved_dir
+            self.assertEqual(rc, 0)
+            text = "".join(t for _ts, t in rec.events)
+            self.assertIn("first-line", text)
+            self.assertIn("second-line", text)
+            first_ts = next(ts for ts, t in rec.events if "first-line" in t)
+            self.assertGreaterEqual(
+                returned - first_ts, 0.3,
+                "首行输出应早于进程结束出现（流式），而非退出后一次性输出")
+            logs = list((pathlib.Path(td) / "logs").glob("slowprint-*.log"))
+            self.assertTrue(logs)
+            log_text = logs[0].read_text(encoding="utf-8")
+            self.assertIn("first-line", log_text)
+            self.assertIn("second-line", log_text)
+            self.assertIn("rc=0", log_text)
 
 
 class Requirements(unittest.TestCase):

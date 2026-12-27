@@ -43,6 +43,7 @@ from installer.build.common import (  # noqa: E402
     load_toolchain_module,
     log,
     resolve_tool,
+    ui_step,
     warn,
 )
 from installer.build.params import (  # noqa: E402
@@ -447,6 +448,7 @@ def build_linux(*, root: Path | None = None,
         )
 
     if "engine" in steps:
+        ui_step("引擎（cmake）")
         cmake = resolve_tool("cmake") or "cmake"
         # RV27-C-04：引擎 configure 不接 projectM 桥，且清掉外部 SDK 变量，
         # 防止 toolchain/环境注入的外部 projectM 参与引擎构建。
@@ -465,6 +467,7 @@ def build_linux(*, root: Path | None = None,
                   root_p, "engine", engine_env)
 
     if "projectm" in steps:
+        ui_step("projectM 桥")
         projectm_fn = build_projectm or _build_projectm
         if env is None:
             projectm_fn()
@@ -472,6 +475,7 @@ def build_linux(*, root: Path | None = None,
             projectm_fn(env=env)
 
     if "flutter" in steps:
+        ui_step("Flutter bundle")
         flutter = _require_tool(
             "flutter",
             "找不到 flutter（先安装 Flutter 并加入 PATH）",
@@ -482,6 +486,7 @@ def build_linux(*, root: Path | None = None,
                   app_p, "flutter bundle", env)
 
     if "sync" in steps:
+        ui_step("同步产物")
         logger(f"sync: {sync_p}")
         sync_run = runner or subprocess.run
         sync_kwargs = {"env": env} if env is not None else {}

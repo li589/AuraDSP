@@ -132,7 +132,7 @@ installer/
     缺一即回退 debug 并只告警；加 `--signature-mode production` 则把缺签名升级为硬失败
     （防 debug 签名溜进发布产物；2026-12-16 起 Android 也接受该开关）。`--sign` 在 Android 上会被明确拒绝。
 - **发布**：`--publish` 经 `gh` CLI 把交付目录资产上传到 GitHub Release（tag = 版本 tag；要求 main 分支、干净工作区、tag 指向 HEAD、gh 可用；已存在 Release 时 `upload --clobber`）。未指定 `--publish` 时只归集不发布。
-- **进度小窗**：`release.py`、Windows/Linux 单平台 pack 与测试 runner 默认打开进度小窗（`tools/build/progress_ui.py`；Linux 无显示环境静默跳过），`--no-progress-ui`（Windows/Linux 打包/发布）或环境变量 `AURADSP_NO_UI=1` 可关；只读调用（`--help`/`--plan`/`--verify`/`--what-if`）不开窗。
+- **进度小窗**：构建（`build`/`build-*`）、三端打包（`pack`/`pack-*`）、`release.py` 与测试 runner 默认打开进度小窗（`tools/build/progress_ui.py`；Linux 无显示环境静默跳过），`--no-progress-ui`（构建/打包/发布）或环境变量 `AURADSP_NO_UI=1` 可关；只读调用（`--help`/`--plan`/`--verify`/`--what-if`）不开窗。终端日志随构建进度实时输出，不压到结束才打印。
 - 分层、命名规范与驱动门禁细则见 `docs/07_打包工具链分层与发布编排-2026-11-20.md`。
 
 ---

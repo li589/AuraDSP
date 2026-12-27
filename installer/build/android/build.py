@@ -48,6 +48,7 @@ from installer.build.common import (  # noqa: E402
     load_toolchain_module,
     log,
     resolve_tool,
+    ui_step,
     warn,
 )
 from installer.build.params import (  # noqa: E402
@@ -785,10 +786,12 @@ class AndroidBuilder:
         fail = self._fail
         env = build_environment()
         if do_flutter:
+            ui_step("Flutter APK/AAB")
             build_apks(env=env, config=params.config.value,
                        app_dir=self.app_dir, log_fn=log,
                        die_fn=fail)
         if do_hal:
+            ui_step("HAL 效果库")
             try:
                 build_hal(env=env, config=params.config.value,
                           root=self.project_root, hal_src=self.hal_src,
@@ -800,6 +803,7 @@ class AndroidBuilder:
                 else:
                     raise
         if do_ksu:
+            ui_step("KSU 模块")
             build_ksu(params.ksu, env=env, log_fn=log, warn_fn=warn,
                       die_fn=fail, root=self.project_root,
                       hal_so=self.hal_so, ksu_dir=self.ksu_dir,
