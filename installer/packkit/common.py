@@ -8,6 +8,7 @@ fixture 测试与 CI annotation 都按这两个前缀筛选，改名即破坏契
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 LOG_PREFIX = "[pack]"
@@ -39,13 +40,14 @@ def reconfigure_streams() -> None:
     """
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
-        except (AttributeError, ValueError):
+            stream.reconfigure(encoding="utf-8", errors="replace",
+                               line_buffering=True)  # type: ignore[union-attr]
+        except (AttributeError, ValueError, OSError):
             pass
 
 
 def log(msg: str) -> None:
-    print(f"{LOG_PREFIX} {msg}")
+    print(f"{LOG_PREFIX} {msg}", flush=True)
     ui = _ui
     if ui is not None:
         try:
@@ -79,6 +81,12 @@ def open_progress_ui(title: str, total: int | None = None):
             spec.loader.exec_module(mod)  # type: ignore[union-attr]
             _ui_cls = mod.ProgressUI
         _ui = _ui_cls(title, total=total)
+        # 子进程（pack/build/ps1）复用同一窗口，不另开窗；中继模式下把
+        # 事件文件路径传下去，build_windows.ps1 的步骤横幅会追加进同一窗口。
+        os.environ.setdefault("AURADSP_UI_NESTED", "1")
+        events_path = getattr(_ui, "events_path", None)
+        if events_path:
+            os.environ["AURADSP_PROGRESS_EVENTS"] = events_path
         return _ui
     except Exception:
         _ui = None

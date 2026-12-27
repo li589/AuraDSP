@@ -61,15 +61,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get routingChBr => '右后';
 
   @override
-  String routingSelectedCount(int count, int total) {
-    return '$count/$total 声道已选';
-  }
+  String get routingStatusAvailable => '可用';
 
   @override
-  String get routingStereoPathSummary => '直通 (立体声/矩阵路径)';
+  String get routingStatusDisabledStereo => '禁用（立体声）';
 
   @override
-  String get routingStereoPathHint => '当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。';
+  String get routingStatusDisabledMatrix => '禁用（矩阵下混）';
+
+  @override
+  String get routingStatusDisabledBinaural => '禁用（双耳渲染）';
 
   @override
   String get flfrOnlyHint => '仅作用于前置 FL/FR 对（多声道离散时环绕与 LFE 直通）';
@@ -392,10 +393,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。';
 
   @override
-  String get compScHpf => '侧链高通';
+  String get compScHpf => '侧链低切';
 
   @override
-  String get compHintScHpf => '仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。';
+  String get compHintScHpf => '六阶高通，-3 dB 点约为设定值的 2.86 倍；0 = 关闭。';
 
   @override
   String compMultibandSummary(int n) {
@@ -439,12 +440,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get compHintTiming => '算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。';
-
-  @override
-  String get compBandsFlatWarning => '频带压限权重全为 0：压限器不会产生任何增益衰减。';
-
-  @override
-  String get compBandsRestoreDefault => '恢复默认频带';
 
   @override
   String get eelUnclosedString => '字符串未闭合（跨行）';
@@ -811,7 +806,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '可选自动增益（默认关闭）：按本组件输入/输出 RMS 慢速平衡，避免空间化改变整体音量；不是测量级等响度校准。';
 
   @override
-  String get stereoHintWidth => '拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱，拉太大可能削弱中央人声聚焦。';
+  String get stereoHintWidth => '拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱；保持中置人声，不随扩展度衰减。';
 
   @override
   String get tubeHintColor => '模拟经典电子管偶次谐波失真。带来醇厚耐听的模拟胶片暖色调，消除数码干冷感。';
@@ -2048,7 +2043,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeSwitchTip => '切换配色方案';
 
   @override
-  String get stereoWidenHint => '扩展度已做安全上限保护：过高比例会剥离中置人声（类卡拉OK效应），导致声像空洞';
+  String get stereoWidenHint => '扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降';
 
   @override
   String get railCollapseTip => '收起导航栏';

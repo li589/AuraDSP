@@ -10,6 +10,8 @@
  * 5. 完整保留 InkWell、Icon 与 Text 原生交互，支持错误行标红与点击跳转。
  */
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design.dart';
@@ -54,21 +56,63 @@ class EditorLineMetrics {
 
     var y = 0.0;
     var lineAdvance = 0.0;
-    for (final line in lines) {
+    const longLineThreshold = 4096;
+
+    double layoutLine(String line) {
       // 空行也必须占一个可视行：用空格驱动排版，避免 0 高度
-      painter.text = TextSpan(text: line.isEmpty ? ' ' : line, style: style);
+      if (line.length <= longLineThreshold) {
+        painter.text = TextSpan(text: line.isEmpty ? ' ' : line, style: style);
+        if (textWidth > 1) {
+          painter.layout(maxWidth: textWidth);
+        } else {
+          painter.layout();
+        }
+        final lineMetrics = painter.computeLineMetrics();
+        final advance =
+            lineMetrics.isEmpty ? fallbackLineAdvance : lineMetrics.first.height;
+        if (advance > 0) lineAdvance = advance;
+        final visualCount = lineMetrics.isEmpty ? 1 : lineMetrics.length;
+        return advance > 0 ? advance * visualCount : fallbackLineAdvance;
+      }
+
+      // 超大单行（如 200KB 压缩脚本）整行 layout 会阻塞数百毫秒；
+      // 先量一段样本估算每可视行字符数，再按约 16 个可视行分块累加高度。
+      final sampleLen = math.min(line.length, 2000);
+      painter.text = TextSpan(text: line.substring(0, sampleLen), style: style);
       if (textWidth > 1) {
         painter.layout(maxWidth: textWidth);
       } else {
         painter.layout();
       }
-      final lineMetrics = painter.computeLineMetrics();
-      final advance =
-          lineMetrics.isEmpty ? fallbackLineAdvance : lineMetrics.first.height;
-      if (advance > 0) lineAdvance = advance;
-      final visualCount = lineMetrics.isEmpty ? 1 : lineMetrics.length;
-      final total = advance > 0 ? advance * visualCount : fallbackLineAdvance;
+      final sampleMetrics = painter.computeLineMetrics();
+      final sampleAdvance =
+          sampleMetrics.isEmpty ? fallbackLineAdvance : sampleMetrics.first.height;
+      if (sampleAdvance > 0) lineAdvance = sampleAdvance;
+      final sampleVisual = sampleMetrics.isEmpty ? 1 : sampleMetrics.length;
+      final charsPerLine = sampleLen / sampleVisual;
+      final chunkChars = math.max(256, (charsPerLine * 16).round());
 
+      var total = 0.0;
+      for (var start = 0; start < line.length; start += chunkChars) {
+        final end = math.min(start + chunkChars, line.length);
+        painter.text = TextSpan(text: line.substring(start, end), style: style);
+        if (textWidth > 1) {
+          painter.layout(maxWidth: textWidth);
+        } else {
+          painter.layout();
+        }
+        final lineMetrics = painter.computeLineMetrics();
+        final advance =
+            lineMetrics.isEmpty ? fallbackLineAdvance : lineMetrics.first.height;
+        if (advance > 0) lineAdvance = advance;
+        final visualCount = lineMetrics.isEmpty ? 1 : lineMetrics.length;
+        total += advance > 0 ? advance * visualCount : fallbackLineAdvance;
+      }
+      return total;
+    }
+
+    for (final line in lines) {
+      final total = layoutLine(line);
       tops.add(y);
       heights.add(total);
       y += total;

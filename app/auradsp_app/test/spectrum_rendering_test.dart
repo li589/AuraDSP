@@ -280,14 +280,19 @@ void main() {
           ..sort((a, b) => a.left.compareTo(b.left));
         expect(bars.length, VizBands.count,
             reason: 'canvas=$canvasW 应画满 32 柱');
+        final slotW = canvasW / VizBands.count;
         for (var i = 0; i < VizBands.count; i++) {
-          final x0 = VizBands.edgeX(i) * canvasW;
-          final x1 = VizBands.edgeX(i + 1) * canvasW;
           expect(bars[i].width, greaterThanOrEqualTo(3.0),
               reason: 'canvas=$canvasW band=$i 柱宽 ${bars[i].width} '
                   '低于最小柱宽 3px 会塌成发丝');
-          expect(bars[i].center.dx, closeTo((x0 + x1) / 2, 0.6),
-              reason: 'canvas=$canvasW band=$i 柱必须在带内居中');
+          expect(bars[i].center.dx, closeTo((i + 0.5) * slotW, 0.6),
+              reason: 'canvas=$canvasW band=$i 柱必须在等宽槽位内居中');
+        }
+        if (canvasW >= 320) {
+          for (var i = 1; i < bars.length; i++) {
+            expect(bars[i].left - bars[i - 1].right, closeTo(3.0, 0.01),
+                reason: 'canvas=$canvasW band=$i 与前一柱间距应统一为 barGap');
+          }
         }
       }
     });

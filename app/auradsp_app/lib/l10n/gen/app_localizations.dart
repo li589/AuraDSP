@@ -199,23 +199,29 @@ abstract class AppLocalizations {
   /// **'右后'**
   String get routingChBr;
 
-  /// No description provided for @routingSelectedCount.
+  /// No description provided for @routingStatusAvailable.
   ///
   /// In zh, this message translates to:
-  /// **'{count}/{total} 声道已选'**
-  String routingSelectedCount(int count, int total);
+  /// **'可用'**
+  String get routingStatusAvailable;
 
-  /// No description provided for @routingStereoPathSummary.
+  /// No description provided for @routingStatusDisabledStereo.
   ///
   /// In zh, this message translates to:
-  /// **'直通 (立体声/矩阵路径)'**
-  String get routingStereoPathSummary;
+  /// **'禁用（立体声）'**
+  String get routingStatusDisabledStereo;
 
-  /// No description provided for @routingStereoPathHint.
+  /// No description provided for @routingStatusDisabledMatrix.
   ///
   /// In zh, this message translates to:
-  /// **'当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。'**
-  String get routingStereoPathHint;
+  /// **'禁用（矩阵下混）'**
+  String get routingStatusDisabledMatrix;
+
+  /// No description provided for @routingStatusDisabledBinaural.
+  ///
+  /// In zh, this message translates to:
+  /// **'禁用（双耳渲染）'**
+  String get routingStatusDisabledBinaural;
 
   /// No description provided for @flfrOnlyHint.
   ///
@@ -808,13 +814,13 @@ abstract class AppLocalizations {
   /// No description provided for @compScHpf.
   ///
   /// In zh, this message translates to:
-  /// **'侧链高通'**
+  /// **'侧链低切'**
   String get compScHpf;
 
   /// No description provided for @compHintScHpf.
   ///
   /// In zh, this message translates to:
-  /// **'仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。'**
+  /// **'六阶高通，-3 dB 点约为设定值的 2.86 倍；0 = 关闭。'**
   String get compHintScHpf;
 
   /// No description provided for @compMultibandSummary.
@@ -894,18 +900,6 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。'**
   String get compHintTiming;
-
-  /// No description provided for @compBandsFlatWarning.
-  ///
-  /// In zh, this message translates to:
-  /// **'频带压限权重全为 0：压限器不会产生任何增益衰减。'**
-  String get compBandsFlatWarning;
-
-  /// No description provided for @compBandsRestoreDefault.
-  ///
-  /// In zh, this message translates to:
-  /// **'恢复默认频带'**
-  String get compBandsRestoreDefault;
 
   /// No description provided for @eelUnclosedString.
   ///
@@ -1564,7 +1558,7 @@ abstract class AppLocalizations {
   /// No description provided for @stereoHintWidth.
   ///
   /// In zh, this message translates to:
-  /// **'拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱，拉太大可能削弱中央人声聚焦。'**
+  /// **'拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱；保持中置人声，不随扩展度衰减。'**
   String get stereoHintWidth;
 
   /// No description provided for @tubeHintColor.
@@ -3904,7 +3898,7 @@ abstract class AppLocalizations {
   /// No description provided for @stereoWidenHint.
   ///
   /// In zh, this message translates to:
-  /// **'扩展度已做安全上限保护：过高比例会剥离中置人声（类卡拉OK效应），导致声像空洞'**
+  /// **'扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降'**
   String get stereoWidenHint;
 
   /// No description provided for @railCollapseTip.

@@ -25,6 +25,7 @@ from installer.build.common import (  # noqa: E402
     BuildError,
     log,
     resolve_tool,
+    ui_step,
     warn,
 )
 from installer.build.params import (  # noqa: E402
@@ -238,6 +239,7 @@ class WindowsBuilder:
 
         argv = build_script_args(p)
         log(f"Windows 构建: {self.build_script.name} {' '.join(argv)}")
+        ui_step("调用 build_windows.ps1")
         result = invoke_build_script(
             argv, script=self.build_script, cwd=self.project_root, stream=True)
         if result.returncode != 0:

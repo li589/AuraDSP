@@ -187,16 +187,19 @@ def engine_fixtures():
         finally:
             lib.auradsp_destroy(h)
 
-    # mx_upmix 精确口径（L-9 2026-12-22）：C=(L+R)*k、SL=L*k、SR=R*k、
-    # BL=(L-R)*0.5、BR=(R-L)*0.5（7.1 两对环绕去重）；fill=0 且源声道
-    # 无活动时 C/SL/SR/BL/BR 写 0。Phase 0 后 LFE 有源会走离散，
-    # 所以矩阵用例喂 FL/FR 并在干净实例上验证；LFE 直通由离散用例覆盖。
+    # mx_upmix 精确口径（L-9 2026-12-22 + RV27 ENG-08 固定能量归一）：
+    # C=(L+R)*k*n、SL=L*k*n、SR=R*k*n、BL=(L-R)*0.5*n、BR=(R-L)*0.5*n，
+    # FL/FR 也乘 n（n=1/sqrt(2.5)≈0.63245553）；fill=0 且源声道无活动时
+    # C/SL/SR/BL/BR 写 0。Phase 0 后 LFE 有源会走离散，所以矩阵用例喂
+    # FL/FR 并在干净实例上验证；LFE 直通由离散用例覆盖。
     k = 0.70710678
+    n = 0.63245553
     fl, fr, lfe = 0.125, 0.25, 0.375
     matrix_cases = [
-        (0, [fl, fr, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-        (1, [fl, fr, (fl + fr) * k, 0.0,
-             fl * k, fr * k, (fl - fr) * 0.5, (fr - fl) * 0.5]),
+        (0, [fl * n, fr * n, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        (1, [fl * n, fr * n, (fl + fr) * k * n, 0.0,
+             fl * k * n, fr * k * n,
+             (fl - fr) * 0.5 * n, (fr - fl) * 0.5 * n]),
     ]
     for fill, frame in matrix_cases:
         got = process(0, fill, fl, fr, 0.0)

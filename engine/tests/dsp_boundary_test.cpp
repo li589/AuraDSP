@@ -1513,10 +1513,13 @@ void test_matrix_source_gate() {
  * 纯 C/SL/FL 输入，验证上混合成系数与 7.1 相关度。
  * [RV22-ENG-04] 源保留分支删除后，C/环绕恒由下混立体声对合成：
  * 纯 SL 的 SL 只得 0.5×（下混 k×SL 入 FL、上混再 ×k），与 FL 的
- * k×SL 合计功率 0.75×，不再双计成 1.5×。 */
+ * k×SL 合计功率 0.75×，不再双计成 1.5×。
+ * [RV27 ENG-08] 上混全部输出（含 FL/FR）再乘固定能量归一
+ * n=1/sqrt(2.5)≈0.63245553，L=R 单声道内容总功率从 2.5× 归一到 1×。 */
 void test_matrix_coeffs() {
     constexpr int frames = 256;
     constexpr float k = 0.70710678f;
+    constexpr float n = 0.63245553f;
     auradsp_handle h = auradsp_create(48000.0f, frames);
     Check(h != nullptr, "matrix coeff: create handle");
     if (!h) return;
@@ -1533,38 +1536,38 @@ void test_matrix_coeffs() {
         mx_upmix(h, out.data(), stereo.data(), frames, ch);
     };
 
-    // 纯 C：下混 L=R=k×C，上混合成 C=(L+R)×k 恰恢复 1.0×，
-    // FL/FR 得下混的 k×C（合成语义，非源保留）。
+    // 纯 C：下混 L=R=k×C，上混合成 C=(L+R)×k×n=0.632×C（固定能量归一），
+    // FL/FR 得下混的 k×C×n（合成语义，非源保留）。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 2] = 0.25f;
     run(6, 0);
-    Check(std::fabs(out[2] - 0.25f) < 1e-5f,
-          "matrix coeff: pure C synthesized back to 1.0x");
-    Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
-          std::fabs(out[1] - 0.25f * k) < 1e-5f,
-          "matrix coeff: pure C downmix reaches FL/FR");
+    Check(std::fabs(out[2] - 0.25f * n) < 1e-5f,
+          "matrix coeff: pure C synthesized at fixed energy norm 0.632x");
+    Check(std::fabs(out[0] - 0.25f * k * n) < 1e-5f &&
+          std::fabs(out[1] - 0.25f * k * n) < 1e-5f,
+          "matrix coeff: pure C downmix reaches FL/FR with norm");
 
-    // 纯 SL：下混 L=k×SL，上混合成 SL=L×k=0.5×SL；FL 得 k×SL，
-    // FR/SR 不串扰。功率 FL 0.5×+SL 0.25×=0.75×，无双计。
+    // 纯 SL：下混 L=k×SL，上混合成 SL=L×k×n=0.5×n×SL；FL 得 k×n×SL，
+    // FR/SR 不串扰。功率 FL 0.2×+SL 0.1×=0.3×，无双计。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6 + 4] = 0.25f;
     run(6, 0);
-    Check(std::fabs(out[4] - 0.125f) < 1e-5f,
-          "matrix coeff: pure SL synthesized at 0.5x (no double count)");
-    Check(std::fabs(out[0] - 0.25f * k) < 1e-5f &&
+    Check(std::fabs(out[4] - 0.125f * n) < 1e-5f,
+          "matrix coeff: pure SL synthesized at 0.5x*n (no double count)");
+    Check(std::fabs(out[0] - 0.25f * k * n) < 1e-5f &&
           std::fabs(out[1]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
           "matrix coeff: pure SL isolated to FL, no right mirror");
 
-    // 纯 FL：仅 FL 输出，C/SL 等不凭空出现（默认门控）。
+    // 纯 FL：仅 FL 输出（乘 n），C/SL 等不凭空出现（默认门控）。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) src[(size_t)i * 6] = 0.25f;
     run(6, 0);
-    Check(std::fabs(out[0] - 0.25f) < 1e-5f &&
+    Check(std::fabs(out[0] - 0.25f * n) < 1e-5f &&
           std::fabs(out[1]) < 1e-6f && std::fabs(out[2]) < 1e-6f &&
           std::fabs(out[4]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
-          "matrix coeff: pure FL passes without phantom C/surround");
+          "matrix coeff: pure FL passes with norm without phantom C/surround");
 
-    // 7.1 双环绕有源：下混 L=k×(SL+BL)，合成 SL=L×k、BL=(L-R)×0.5，
+    // 7.1 双环绕有源：下混 L=k×(SL+BL)，合成 SL=L×k×n、BL=(L-R)×0.5×n，
     // 两者量级不同、不复制成同一信号。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) {
@@ -1572,9 +1575,9 @@ void test_matrix_coeffs() {
         src[(size_t)i * 8 + 6] = 0.125f;
     }
     run(8, 0);
-    Check(std::fabs(out[4] - 0.1875f) < 1e-5f &&
-          std::fabs(out[6] - 0.1875f * k) < 1e-5f,
-          "matrix coeff: 7.1 SL/BL synthesized at distinct levels");
+    Check(std::fabs(out[4] - 0.1875f * n) < 1e-5f &&
+          std::fabs(out[6] - 0.1875f * k * n) < 1e-5f,
+          "matrix coeff: 7.1 SL/BL synthesized at distinct normalized levels");
 
     // 立体声源 fill=1：7.1 前/后环绕为不同信号，相关度有界。
     std::fill(src.begin(), src.end(), 0.0f);
@@ -1591,11 +1594,13 @@ void test_matrix_coeffs() {
     for (int i = 0; i < frames; ++i) {
         const size_t b = (size_t)i * 8;
         const float l = src[b], r = src[b + 1];
-        if (std::fabs(out[b + 2] - (l + r) * k) >= 2e-5f ||
-            std::fabs(out[b + 4] - l * k) >= 2e-5f ||
-            std::fabs(out[b + 5] - r * k) >= 2e-5f ||
-            std::fabs(out[b + 6] - (l - r) * 0.5f) >= 2e-5f ||
-            std::fabs(out[b + 7] - (r - l) * 0.5f) >= 2e-5f) {
+        if (std::fabs(out[b] - l * n) >= 2e-5f ||
+            std::fabs(out[b + 1] - r * n) >= 2e-5f ||
+            std::fabs(out[b + 2] - (l + r) * k * n) >= 2e-5f ||
+            std::fabs(out[b + 4] - l * k * n) >= 2e-5f ||
+            std::fabs(out[b + 5] - r * k * n) >= 2e-5f ||
+            std::fabs(out[b + 6] - (l - r) * 0.5f * n) >= 2e-5f ||
+            std::fabs(out[b + 7] - (r - l) * 0.5f * n) >= 2e-5f) {
             exact = false;
         }
         sl2 += (double)out[b + 4] * out[b + 4];
@@ -1605,7 +1610,7 @@ void test_matrix_coeffs() {
         slbl += (double)out[b + 4] * out[b + 6];
         srbr += (double)out[b + 5] * out[b + 7];
     }
-    Check(exact, "matrix coeff: stereo fill=1 exact C/SL/SR/BL/BR");
+    Check(exact, "matrix coeff: stereo fill=1 exact FL/FR/C/SL/SR/BL/BR");
     if (sl2 > 0 && bl2 > 0) corr_sl_bl = slbl / std::sqrt(sl2 * bl2);
     if (sr2 > 0 && br2 > 0) corr_sr_br = srbr / std::sqrt(sr2 * br2);
     Check(std::fabs(corr_sl_bl) < 0.9 && std::fabs(corr_sr_br) < 0.9,

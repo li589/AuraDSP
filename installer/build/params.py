@@ -87,6 +87,7 @@ class BuildParams:
     targets: List[str] = field(default_factory=lambda: ["all"])
     clean: bool = False
     verify: bool = False
+    no_progress_ui: bool = False
 
     # Windows 特定参数（兼容旧 PowerShell 参数）
     skip_engine: bool = False
@@ -134,6 +135,7 @@ class BuildParams:
             targets=_parse_targets(getattr(args, "targets", "all")),
             clean=bool(getattr(args, "clean", False)),
             verify=bool(getattr(args, "verify", False)),
+            no_progress_ui=bool(getattr(args, "no_progress_ui", False)),
             skip_engine=bool(getattr(args, "skip_engine", False)),
             skip_drivers=bool(getattr(args, "skip_drivers", False)),
             skip_flutter=bool(getattr(args, "skip_flutter", False)),
@@ -204,6 +206,8 @@ def create_build_parser(include_platform: bool = True,
     )
     parser.add_argument("--clean", action="store_true", help="构建前清理")
     parser.add_argument("--verify", action="store_true", help="只验证环境，不构建")
+    parser.add_argument("--no-progress-ui", action="store_true",
+                        help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
 
     windows_group = parser.add_argument_group("Windows 特定参数")
     windows_group.add_argument("--skip-engine", action="store_true",

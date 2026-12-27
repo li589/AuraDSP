@@ -6,6 +6,7 @@
     python tools/gen/l10n_cjk_scan.py            # 打印各文件当前硬编码中文条数
     python tools/gen/l10n_cjk_scan.py --baseline # 重写 test/l10n_cjk_baseline.txt
 
+扫描面：lib/features、lib/ui、lib/core 与 lib/main.dart。
 规则（与 test/l10n_cjk_guard_test.dart 完全一致）：
     1. 去掉 /* ... */ 块注释；
     2. 跳过以 // 或 /// 开头的整行（注释里的示例串不算）；
@@ -29,8 +30,9 @@ for _stream in (sys.stdout, sys.stderr):
         pass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/gen/<x>.py -> <repo>
-SCAN_DIRS = [os.path.join(ROOT, "app", "auradsp_app", "lib", d)
-              for d in ("features", "ui")]
+APP_LIB = os.path.join(ROOT, "app", "auradsp_app", "lib")
+SCAN_DIRS = [os.path.join(APP_LIB, d) for d in ("features", "ui", "core")]
+SCAN_FILES = [os.path.join(APP_LIB, "main.dart")]
 BASE = os.path.join(ROOT, "app", "auradsp_app", "test", "l10n_cjk_baseline.txt")
 
 BLOCK = re.compile(r"/\*.*?\*/", re.S)
@@ -57,16 +59,24 @@ def count_text(text):
 
 def scan():
     out = {}
+    app_root = os.path.join(ROOT, "app", "auradsp_app")
     for base in SCAN_DIRS:
         for dirpath, _dirs, files in os.walk(base):
             for f in files:
                 if not f.endswith(".dart"):
                     continue
                 p = os.path.join(dirpath, f)
-                rel = os.path.relpath(p, os.path.join(ROOT, "app", "auradsp_app")).replace("\\", "/")
+                rel = os.path.relpath(p, app_root).replace("\\", "/")
                 n = count_text(io.open(p, encoding="utf-8").read())
                 if n > 0:
                     out[rel] = n
+    for p in SCAN_FILES:
+        if not os.path.isfile(p):
+            continue
+        rel = os.path.relpath(p, app_root).replace("\\", "/")
+        n = count_text(io.open(p, encoding="utf-8").read())
+        if n > 0:
+            out[rel] = n
     return out
 
 

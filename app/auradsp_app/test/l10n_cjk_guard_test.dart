@@ -65,15 +65,12 @@ Map<String, int> _baseline() {
 }
 
 void main() {
-  test('lib/features + lib/ui 硬编码中文不超过基线（棘轮只降不升）', () {
+  test('lib/features + lib/ui + lib/core + lib/main.dart 硬编码中文不超过基线（棘轮只降不升）', () {
     final base = _baseline();
     // 基线无条目 = 债务已清零，属合法状态（仍继续扫描，防新增）。
     final offenders = <String>[];
     final stale = <String>[];
-    final dir = Directory('lib/features');
-    for (final e in dir.listSync(recursive: true)) {
-      if (e is! File || !e.path.endsWith('.dart')) continue;
-      final rel = e.path.replaceAll('\\', '/');
+    void checkFile(File e, String rel) {
       final n = _count(e.readAsStringSync());
       final allow = base[rel] ?? 0;
       if (n > allow) {
@@ -82,9 +79,21 @@ void main() {
         stale.add('$rel: $n < 基线 $allow');
       }
     }
-    // 基线里有、磁盘上已不存在的条目同样过期。注：扫描面外的
-    // 基线条目（如 lib/ui，见 TST2-03）文件存在时不在此判过期，
-    // 其计数核验待扫描面扩围时一并处理。
+
+    for (final d in const ['lib/features', 'lib/ui', 'lib/core']) {
+      final dir = Directory(d);
+      if (!dir.existsSync()) continue;
+      for (final e in dir.listSync(recursive: true)) {
+        if (e is! File || !e.path.endsWith('.dart')) continue;
+        checkFile(e, e.path.replaceAll('\\', '/'));
+      }
+    }
+    for (final f in const ['lib/main.dart']) {
+      final file = File(f);
+      if (!file.existsSync()) continue;
+      checkFile(file, f.replaceAll('\\', '/'));
+    }
+    // 基线里有、磁盘上已不存在的条目同样过期。
     for (final k in base.keys) {
       if (!File(k).existsSync()) stale.add('$k: 文件已不存在');
     }

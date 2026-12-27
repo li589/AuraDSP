@@ -533,6 +533,8 @@ def test_cli() -> None:
           and args.no_aab and args.no_universal and args.no_split)
     args = cli.parse_args(["--build", "--config", "debug"])
     check("--config 归一 Debug", args.build and args.config == "Debug")
+    args = cli.parse_args(["--build", "--no-progress-ui"])
+    check("--no-progress-ui 解析", args.no_progress_ui)
 
 
 def test_cli_config_forwarding() -> None:
@@ -558,7 +560,8 @@ def test_cli_config_forwarding() -> None:
             mock.patch.object(cli, "_signature_report", return_value={}), \
             mock.patch.object(cli.artifacts, "write_sha256sums"), \
             mock.patch.object(cli.artifacts, "write_manifest"):
-        rc = cli.main(["--build", "--config", "Debug", "--ksu", "skip"])
+        rc = cli.main(["--build", "--config", "Debug", "--ksu", "skip",
+                       "--no-progress-ui"])
     check("--config 透传到 build_all",
           rc == 0 and ba.call_args.kwargs == {"ksu": "skip", "env": {},
                                               "config": "Debug"},

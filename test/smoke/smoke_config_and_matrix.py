@@ -373,8 +373,10 @@ lib.auradsp_destroy(e)
 # ---------------------------------------------------------------- [4c] 输出目标
 print("\n=== [4c] spatial.output / 矩阵安全 ===")
 
-# C-only 回填电平：下混 C→L/R 各 0.7071，上混必须恢复约 1.0×（BUG-S02
-# 的 C 半量问题）。前置泄漏是矩阵法的已知限制，由真多声道走离散覆盖。
+# C-only 真多声道：Phase 0 源活动门控把 C 有源内容路由到离散链，
+# 中置逐声道直通约 1.0×（不再经矩阵上混）。矩阵 C 系数（固定能量归一
+# n=1/sqrt(2.5)，RV27 ENG-08）由 smoke_asio_driver_channel_map 的
+# FL/FR-only fill=1 精确帧与 smoke_mc_channel_levels [8c] 覆盖。
 e = new_engine()
 set_i32(e, "channels.count", 6)
 set_i32(e, "channels.mode", 0)
@@ -387,7 +389,7 @@ lib.auradsp_process(e, sp_, dp_, F3)
 c_rms = math.sqrt(sum(d[i * 6 + 2] ** 2 for i in range(F3)) / F3)
 check(c_rms > 0.8 * (0.25 / math.sqrt(2.0)) and
       c_rms < 1.2 * (0.25 / math.sqrt(2.0)),
-      f"C-only 回填恢复约 1.0× (rms={c_rms:.4f})")
+      f"C-only 真多声道走离散直通约 1.0×（Phase 0）(rms={c_rms:.4f})")
 lib.auradsp_destroy(e)
 
 

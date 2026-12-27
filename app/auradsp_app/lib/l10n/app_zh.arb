@@ -17,19 +17,10 @@
   "routingChSr": "右环",
   "routingChBl": "左后",
   "routingChBr": "右后",
-  "routingSelectedCount": "{count}/{total} 声道已选",
-  "@routingSelectedCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "routingStereoPathSummary": "直通 (立体声/矩阵路径)",
-  "routingStereoPathHint": "当前处于立体声或矩阵下混路径，所有声道统一处理，独立声道掩码不生效。",
+  "routingStatusAvailable": "可用",
+  "routingStatusDisabledStereo": "禁用（立体声）",
+  "routingStatusDisabledMatrix": "禁用（矩阵下混）",
+  "routingStatusDisabledBinaural": "禁用（双耳渲染）",
   "flfrOnlyHint": "仅作用于前置 FL/FR 对（多声道离散时环绕与 LFE 直通）",
   "channelRouting": "高级声道路由",
   "routingPresetAll": "全选",
@@ -193,8 +184,8 @@
   "compChannelModeChannel": "逐声道",
   "compChannelModePair": "逐对",
   "compSystemFxPartialHint": "系统全局模式只同步压缩阈值、比率、软拐点、起效与释放；其余控件在系统侧无对应能力，已禁用。",
-  "compScHpf": "侧链高通",
-  "compHintScHpf": "仅对检波器生效：低于此频率的声音不触发压缩；0 = 关闭。",
+  "compScHpf": "侧链低切",
+  "compHintScHpf": "六阶高通，-3 dB 点约为设定值的 2.86 倍；0 = 关闭。",
   "compMultibandSummary": "多段 · {n} 段参与",
   "@compMultibandSummary": {
     "placeholders": {
@@ -215,8 +206,6 @@
   "compHintRelease": "压缩后的恢复速度。越短越敏捷、瞬态更突出；越长越平滑通透。",
   "compHintBandwidth": "频域分析带宽精细度。粗糙模式响应极快、适合电子流行；精细模式分频更精准、适合人声器乐。",
   "compHintTiming": "算法滤波器时间常数策略。瞬态模式保留微动态；平衡模式通用；零延迟模式无缓冲延迟。",
-  "compBandsFlatWarning": "频带压限权重全为 0：压限器不会产生任何增益衰减。",
-  "compBandsRestoreDefault": "恢复默认频带",
   "eelUnclosedString": "字符串未闭合（跨行）",
   "eelUnmatchedClose": "多余的 \"{ch}\"（无匹配的开括号）",
   "@eelUnmatchedClose": {
@@ -425,7 +414,7 @@
   "spatialHintFocus": "控制中央人声与对白结像实体聚焦感。适度提升可令人声居中清晰且不被环绕声掩盖。",
   "spatialHintGain": "在静态能量归一化基础上的输出增益微调（−12 ~ +6 dB）。",
   "spatialHintLoudness": "可选自动增益（默认关闭）：按本组件输入/输出 RMS 慢速平衡，避免空间化改变整体音量；不是测量级等响度校准。",
-  "stereoHintWidth": "拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱，拉太大可能削弱中央人声聚焦。",
+  "stereoHintWidth": "拉伸左右耳声像边界。适度拉伸让耳机如大音箱脱箱；保持中置人声，不随扩展度衰减。",
   "tubeHintColor": "模拟经典电子管偶次谐波失真。带来醇厚耐听的模拟胶片暖色调，消除数码干冷感。",
   "tubeHintTrim": "电子管染色后的手动电平微调，只作用于湿信号（干声不动）。切换音色风格导致响度变化时用它找平。",
   "noAvailableDevice": "无可用设备",
@@ -1012,7 +1001,7 @@
   "visualizerThemeAuroraGlow": "极光",
   "visualizerThemeEmeraldMist": "翡翠雾",
   "themeSwitchTip": "切换配色方案",
-  "stereoWidenHint": "扩展度已做安全上限保护：过高比例会剥离中置人声（类卡拉OK效应），导致声像空洞",
+  "stereoWidenHint": "扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降",
   "railCollapseTip": "收起导航栏",
   "railExpandTip": "展开导航栏",
   "navLiveprog": "脚本",

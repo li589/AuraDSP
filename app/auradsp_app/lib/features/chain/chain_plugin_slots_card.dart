@@ -117,26 +117,12 @@ class _PluginSlotChainCard extends StatelessWidget {
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AuraDropdown<int>(
+              AuraMenuDropdown<int>(
                 value: currentStage,
-                isExpanded: false,
-                items: PluginInsertStage.values.map<DropdownMenuItem<int>>((
-                  stg,
-                ) {
-                  return DropdownMenuItem<int>(
-                    value: stg,
-                    child: Text(
-                      PluginInsertStage.labelOf(stg),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: stg == currentStage ? p.accent : p.text,
-                        fontWeight: stg == currentStage
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                      ),
-                    ),
-                  );
-                }).toList(),
+                items: [
+                  for (final stg in PluginInsertStage.values)
+                    AuraMenuOption(stg, PluginInsertStage.labelOf(stg)),
+                ],
                 onChanged: (val) {
                   if (val != null) {
                     manager.setInsertStage(val, slot: slot);

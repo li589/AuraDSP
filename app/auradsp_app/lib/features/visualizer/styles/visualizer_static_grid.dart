@@ -88,7 +88,7 @@ void paintBarsGrid(
     lines[o++] = y;
   }
   for (final hz in const [100.0, 1000.0, 10000.0]) {
-    final x = _logX(hz) * size.width;
+    final x = VizBands.displayX(hz) * size.width;
     lines[o++] = x;
     lines[o++] = 0;
     lines[o++] = x;
@@ -166,6 +166,3 @@ void paintPolarGrid(
   lines[15] = center.dy - diagonal;
   canvas.drawRawPoints(PointMode.lines, lines, axisPaint);
 }
-
-/// 对数频率轴坐标：复用引擎侧同一映射，保证与动态画笔内的网格像素一致。
-double _logX(double hz) => VizBands.logX(hz);

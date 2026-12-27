@@ -17,7 +17,8 @@ import sys
 from pathlib import Path
 
 from ..common import (argparse_config, die, log, normalize_config,
-                      open_progress_ui, ui_cancelled, ui_step)
+                      open_progress_ui, reconfigure_streams, ui_cancelled,
+                      ui_step)
 from ..hashing import merge_sha256sums
 from ..manifest import refresh_dist_manifest
 from ..naming import RESOURCE_TIERS
@@ -181,6 +182,7 @@ def main(argv: list[str]) -> int:
 
 
 def _main_impl(argv: list[str]) -> int:
+    reconfigure_streams()
     args = parse_args(argv)
 
     if args.verify:
@@ -192,11 +194,20 @@ def _main_impl(argv: list[str]) -> int:
         f"资源 {args.resources}")
 
     if args.build_staging and not args.what_if:
+        if ui_cancelled():
+            raise die("用户从进度窗取消打包")
+        ui_step("构建 staging")
         build_staging(args)
     if args.build_installer and not args.what_if:
+        if ui_cancelled():
+            raise die("用户从进度窗取消打包")
+        ui_step("构建安装器")
         build_installer_artifacts(args)
         args._installer_built = True
     if args.rebuild_resource_packs and not args.what_if:
+        if ui_cancelled():
+            raise die("用户从进度窗取消打包")
+        ui_step("重建资源包")
         log("重建资源包（build_packages.py）…")
         subprocess.run([sys.executable, str(RESOURCE_PIPELINE)],
                        check=True, cwd=ROOT)

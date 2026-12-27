@@ -102,6 +102,8 @@ def _main_impl(argv: list[str]) -> int:
     selected = modes.parse_only(args.only)
 
     if args.build and not args.what_if:
+        if ui_cancelled():
+            raise die("用户从进度窗取消打包")
         ui_step("构建")
         build_mod.build_linux_config(args.config)
     if ui_cancelled():

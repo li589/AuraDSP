@@ -226,7 +226,7 @@ cd app/auradsp_app && flutter build apk --debug
 - SDK 位置默认读仓库根 `toolchain.json` / `toolchain.local.json`（Android `android` 段与 `signing.android`、Linux `sdk.projectm_linux_x64`；显式环境变量仍最高优先），`GRADLE_USER_HOME` 等子进程环境由 toolchain 的 `env` 段注入，无需手写 `export`。
 - 正式签名：Android 走 `AURADSP_KEYSTORE*` 四环境变量（或 `toolchain.local.json` 的 `signing.android` 段，支持 `*_password_cmd` 避免明文），缺一则回退 debug 并**告警**（不可发布）；加 `--signature-mode production` 会把缺签名升级为**硬失败**（防 debug 签名溜进发布产物）。Windows Setup 走 `--signature-mode production`。私钥严禁入库（`certs/*.jks`、`certs/*.pw` 已被 .gitignore 排除）。
 - 真机部署：`python installer/android/deploy.py --status / --install-app / --flash-module`（设备须显式 `--serial`），操作口径与已知坑见 [`docs/20-执行/Android构建部署速查-2026-12-06.md`](docs/20-执行/Android构建部署速查-2026-12-06.md)。
-- 进度小窗：Windows/Linux 打包/发布与测试 runner 默认开启（Linux 无显示环境静默跳过）；`--no-progress-ui`（Windows/Linux 打包/发布）或 `AURADSP_NO_UI=1` 关闭；只读调用不开窗。
+- 进度小窗：构建、三端打包、发布编排与测试 runner 默认开启（Linux 无显示环境静默跳过）；`--no-progress-ui`（构建/打包/发布）或 `AURADSP_NO_UI=1` 关闭；只读调用（`--help`/`--verify`/`--plan`/`--what-if`）不开窗。终端日志随构建进度实时输出（`tools/run.py` 流式转发，`win_env_sanitize --log` 同时写日志与终端）。
 - 资源包独立版本线：`python tools/run.py res-build`（实现位于 `installer/build/resources/build_packages.py`），产物在 `dist/resources/`。
 
 ## 形态矩阵

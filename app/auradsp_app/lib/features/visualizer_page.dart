@@ -88,6 +88,10 @@ class _VisualizerPageState extends State<VisualizerPage> {
   /// 造成 UI 不跟手与大量短命对象。此处只在“是否在播放”翻转时触发重建。
   final ValueNotifier<bool> _playing = ValueNotifier<bool>(false);
 
+  /// 本页是否处于前台：只在 true/false 翻转时重建，避免切到其它页时
+  /// 每次 visiblePage 变化都重建整棵可视化子树。
+  final ValueNotifier<bool> _active = ValueNotifier<bool>(false);
+
   /// 扫描或载入的 MilkDrop 预设列表。首帧为空，随后从安装目录/
   /// 用户数据目录的 milkdrop 分类库全量载入；不再写死三只内置项。
   List<MilkdropPreset> _milkdropPresets = const [];
@@ -104,6 +108,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     super.initState();
     // 页面保活在 IndexedStack 中：切到其它页时兜底复位，避免整应用停留在沉浸态。
     widget.model.visiblePage.addListener(_onVisiblePageChanged);
+    _active.value = widget.model.visiblePage.value == AppPage.visualizer;
     _menuOpen.addListener(_updateInnerBack);
     _playing.value = widget.model.liveSpectrum;
     widget.model.addListener(_onModelChanged);
@@ -126,6 +131,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
     widget.model.removeListener(_onModelChanged);
     widget.model.visualizerConfig.removeListener(_onVisualizerConfigChanged);
     _playing.dispose();
+    _active.dispose();
     _menuOpen.removeListener(_updateInnerBack);
     _menuOpen.dispose();
     // M-14：页面销毁后不得再声称「有内层可退」——否则外壳永久不接管返回键。
@@ -166,7 +172,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
 
   void _onVisiblePageChanged() {
     if (!mounted) return;
-    if (widget.model.visiblePage.value == AppPage.visualizer) {
+    final active = widget.model.visiblePage.value == AppPage.visualizer;
+    if (_active.value != active) _active.value = active;
+    if (active) {
       _mediaSync.startAutoSync();
       // 回到页面时恢复键盘焦点，F11 / Esc 立即可用
       _focusNode.requestFocus();
@@ -629,13 +637,13 @@ class _VisualizerPageState extends State<VisualizerPage> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<AppPage>(
-      valueListenable: widget.model.visiblePage,
-      builder: (_, page, _) => ValueListenableBuilder<VisualizerConfig>(
+    return ValueListenableBuilder<bool>(
+      valueListenable: _active,
+      builder: (_, active, _) => ValueListenableBuilder<VisualizerConfig>(
         valueListenable: widget.model.visualizerConfig,
         builder: (_, config, _) => _buildBody(
           context,
-          active: page == AppPage.visualizer,
+          active: active,
           config: config,
         ),
       ),

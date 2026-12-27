@@ -12,7 +12,7 @@
 - 宿主侧所有公开方法**永不抛异常**：内部全包 try/except，发送失败只把
   自己置为失效。调用方不需要任何防御代码。
 - 子进程读到管道 EOF（宿主退出或被杀）即自行收尾退出，不留孤儿窗。
-- 关闭开关：环境变量 `AURADSP_NO_UI=1` 全局禁用；release/pack/runner
+- 关闭开关：环境变量 `AURADSP_NO_UI=1` 全局禁用；build/pack/release/runner
   均有 `--no-progress-ui` 命令行开关（等效）。Windows/Linux 默认拉起
   （Linux 无 DISPLAY/WAYLAND_DISPLAY 时静默跳过；其他平台需
   `AURADSP_PROGRESS_UI=1` 强制尝试，失败照样静默）。

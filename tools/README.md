@@ -189,7 +189,7 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 | `sync-artifacts` | 引擎/宿主/桥产物分发改到 test/、app-runner、dist 三处 |
 | `verify-dll` | DLL 三处同哈希单向校验 |
 | `win-env` | Windows 环境变量大小写归一化启动器（构建链必经） |
-| `progress-ui` | 打包/发布/测试进度小窗（Windows 打包/发布与 runner 共用） |
+| `progress-ui` | 构建/打包/发布/测试进度小窗（build、pack、release 与 runner 共用） |
 
 ### 打包（`group: pack`）
 

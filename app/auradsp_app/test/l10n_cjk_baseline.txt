@@ -1,3 +1,22 @@
 # 硬编码中文基线（P2-2 棘轮）：条目只允许减少。
 # 重生成：python tools/gen/l10n_cjk_scan.py --baseline
 # 格式：<相对路径> <条数>
+lib/core/error_sink.dart 1
+lib/core/hrtf_profile.dart 49
+lib/core/liveprog/eel_manual_registry.dart 203
+lib/core/liveprog/eel_templates.dart 12
+lib/core/param_schema.dart 22
+lib/core/plugins/plugin_manager_cache.dart 7
+lib/core/plugins/plugin_manager_events.dart 2
+lib/core/plugins/plugin_manager_slots.dart 6
+lib/core/plugins/plugin_models.dart 6
+lib/core/plugins/text_collation.dart 2
+lib/core/presets.dart 1
+lib/core/spatial_stage_layout.dart 1
+lib/core/state.dart 2
+lib/core/state/state_audio_pipeline.dart 35
+lib/core/state/state_effects.dart 1
+lib/core/state/state_events.dart 5
+lib/core/state/state_models.dart 1
+lib/core/state/state_session.dart 1
+lib/main.dart 4

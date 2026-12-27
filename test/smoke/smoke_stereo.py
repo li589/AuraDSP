@@ -97,6 +97,22 @@ def run_quad(freq=440.0, amp=0.3, blocks=120):
     return math.sqrt(ms), math.sqrt(sd)
 
 
+def run_mono(blocks=120):
+    """单声道/中置信号：L=R=sin，返回输出 L 的 RMS。"""
+    n0 = 0
+    for b in range(blocks):
+        buf = (ctypes.c_float * (BLOCK * 2))()
+        for i in range(BLOCK):
+            t = (n0 + i) / SR
+            v = 0.3 * math.sin(2 * math.pi * 440.0 * t)
+            buf[i * 2] = v
+            buf[i * 2 + 1] = v
+        out = (ctypes.c_float * (BLOCK * 2))()
+        dll.auradsp_process(h, buf, out, BLOCK)
+        n0 += BLOCK
+    return math.sqrt(sum(out[i * 2] ** 2 for i in range(BLOCK)) / BLOCK)
+
+
 # 0. 回读
 check('mix set/get', set_f('stereo.mix', 0.5) == 0 and abs(get_f('stereo.mix')[1] - 0.5) < 1e-6)
 check('enable set/get (was E_PARAM)', set_i('stereo.enable', 0) == 0 and
@@ -118,12 +134,26 @@ m0, s0 = run_quad()
 check('mix=0 passthrough', abs(m0 - 0.15) / 0.15 < 0.05 and abs(s0 - 0.15) / 0.15 < 0.05,
       'mid=%.4f side=%.4f' % (m0, s0))
 
-# 2. mix=1.0 展宽方向：side/mid 上升（vendor 包络有瞬态，只断言端点方向）
+# 2. mix=1.0 展宽方向：side 上升且 mid 不被衰减（vendor 包络有瞬态，只断言端点方向）
 set_f('stereo.mix', 1.0)
 m1, s1 = run_quad()
-r0, r1 = (s0 / m0) if m0 > 0 else 0, (s1 / m1) if m1 > 0 else 0
-check('mix=1.0 widens (side/mid rises >5%)', r1 > r0 * 1.05,
-      'r0=%.3f r1=%.3f' % (r0, r1))
+check('mix=1.0 widens (side rises >5%, mid not attenuated)',
+      s1 > s0 * 1.05 and m1 >= m0 * 0.9,
+      'm0=%.4f s0=%.4f m1=%.4f s1=%.4f' % (m0, s0, m1, s1))
+
+# 2a. mix=0.5 不应衰减总电平（旧 center/side 交叉淡化会掉到约一半）
+set_f('stereo.mix', 0.5)
+m05, s05 = run_quad()
+check('mix=0.5 does not attenuate', math.hypot(m05, s05) >= 0.9 * math.hypot(m0, s0),
+      'rms0=%.4f rms05=%.4f' % (math.hypot(m0, s0), math.hypot(m05, s05)))
+
+# 2b. 单声道/中置保持：扩展只放大侧向分量，不应衰减中置
+for _mix in (0.375, 0.5, 0.75, 1.0):
+    set_f('stereo.mix', _mix)
+    mono_rms = run_mono()
+    check('mono level preserved at mix=%.3f' % _mix,
+          abs(mono_rms - 0.3 / math.sqrt(2.0)) / (0.3 / math.sqrt(2.0)) < 0.05,
+          'rms=%.4f' % mono_rms)
 
 # 3. enable 总开关：关 + mix=1 → 直通（与 mix=0 同形）
 set_i('stereo.enable', 0)

@@ -551,6 +551,13 @@ class _ValueSliderState extends State<ValueSlider> {
     if (widget.controlId != null) {
       DebugTrace.instance.registerControl(traceId, kind: 'slider');
     }
+    final tickPositions = auraTickPositions(
+      min: widget.min,
+      max: widget.max,
+      divisions: widget.divisions,
+      step: widget.step,
+      logScale: _log,
+    );
     final sliderWidget = Builder(
       builder: (sliderContext) => Listener(
         // UX-FX-26：桌面滚轮悬停调参（按 step 步进，对数刻度按比例）。
@@ -565,35 +572,43 @@ class _ValueSliderState extends State<ValueSlider> {
           _emit(next);
           _emit(next, end: true);
         },
-        child: Slider(
-          key: widget.controlId == null ? null : ValueKey(traceId),
-          value: _toSlider(displayed),
-          min: _log ? 0 : widget.min,
-          max: _log ? 1 : widget.max,
-          divisions: _divisions,
-          onChanged: widget.enabled
-              ? (t) {
-                  final v = _fromSlider(t);
-                  setState(() => _dragging = v);
-                  DebugTrace.instance.controlHit(
-                    traceId,
-                    context: sliderContext,
-                    widget: widget.controlId == null ? 'rawSlider' : 'slider',
-                    section: widget.controlSection ?? 'effects',
-                    param: widget.controlParam,
-                    label: widget.label,
-                    value: v,
-                  );
-                  widget.onChanged(v);
-                }
-              : null,
-          onChangeEnd: widget.enabled
-              ? (t) {
-                  final v = _fromSlider(t);
-                  setState(() => _dragging = null);
-                  widget.onChangedEnd?.call(v);
-                }
-              : null,
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackShape: AuraTickSliderTrackShape(
+              tickPositions: tickPositions,
+            ),
+            tickMarkShape: SliderTickMarkShape.noTickMark,
+          ),
+          child: Slider(
+            key: widget.controlId == null ? null : ValueKey(traceId),
+            value: _toSlider(displayed),
+            min: _log ? 0 : widget.min,
+            max: _log ? 1 : widget.max,
+            divisions: _divisions,
+            onChanged: widget.enabled
+                ? (t) {
+                    final v = _fromSlider(t);
+                    setState(() => _dragging = v);
+                    DebugTrace.instance.controlHit(
+                      traceId,
+                      context: sliderContext,
+                      widget: widget.controlId == null ? 'rawSlider' : 'slider',
+                      section: widget.controlSection ?? 'effects',
+                      param: widget.controlParam,
+                      label: widget.label,
+                      value: v,
+                    );
+                    widget.onChanged(v);
+                  }
+                : null,
+            onChangeEnd: widget.enabled
+                ? (t) {
+                    final v = _fromSlider(t);
+                    setState(() => _dragging = null);
+                    widget.onChangedEnd?.call(v);
+                  }
+                : null,
+          ),
         ),
       ),
     );

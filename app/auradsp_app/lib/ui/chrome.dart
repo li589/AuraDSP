@@ -1754,3 +1754,170 @@ class _AuraDropdownState<T> extends State<AuraDropdown<T>> {
     );
   }
 }
+
+/// 菜单式下拉选项（AuraMenuDropdown 用）。
+class AuraMenuOption<T> {
+  final T value;
+  final String label;
+  final IconData? icon;
+  final bool enabled;
+
+  const AuraMenuOption(
+    this.value,
+    this.label, {
+    this.icon,
+    this.enabled = true,
+  });
+}
+
+/// 统一菜单式下拉：多段图形均衡器预设下拉的通用基类。
+///
+/// 触发器为「图标 + 当前项 + 下拉箭头」的紧凑面板，菜单项带选中勾；
+/// 效果器页/均衡器/低音塑形等下拉统一走本控件，避免各处样式漂移。
+class AuraMenuDropdown<T> extends StatelessWidget {
+  final T? value;
+  final List<AuraMenuOption<T>> items;
+  final ValueChanged<T?>? onChanged;
+  final String? tooltip;
+  final IconData? icon;
+  final bool isExpanded;
+  final String? hint;
+  final String? traceSection;
+
+  const AuraMenuDropdown({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.tooltip,
+    this.icon,
+    this.isExpanded = false,
+    this.hint,
+    this.traceSection,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    final enabled = onChanged != null && items.isNotEmpty;
+    AuraMenuOption<T>? selected;
+    for (final item in items) {
+      if (item.value == value) {
+        selected = item;
+        break;
+      }
+    }
+    final label = selected?.label ?? hint ?? '';
+    final traceId = baseControlTraceId(key);
+    registerBaseControl(traceId, widget: 'dropdown');
+
+    final trigger = Container(
+      // UX-FX-15：触屏触发器命中高 ≥44。
+      padding: EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: context.usesTouchInput ? 13 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: enabled ? p.panel : p.panel.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(AuraRadius.xs),
+        border: Border.all(
+          color: enabled ? p.hairline : p.hairline.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: isExpanded ? MainAxisSize.max : MainAxisSize.min,
+        children: [
+          Icon(
+            icon ?? Icons.tune_rounded,
+            size: 13,
+            color: enabled ? p.accent : p.textDim,
+          ),
+          const SizedBox(width: 6),
+          if (isExpanded)
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: monoOf(
+                  p,
+                  size: 11,
+                  color: enabled ? p.text : p.textDim,
+                ),
+              ),
+            )
+          else
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: monoOf(
+                p,
+                size: 11,
+                color: enabled ? p.text : p.textDim,
+              ),
+            ),
+          const SizedBox(width: 4),
+          Icon(
+            Icons.arrow_drop_down_rounded,
+            size: 16,
+            color: enabled ? p.textDim : p.textDim.withValues(alpha: 0.4),
+          ),
+        ],
+      ),
+    );
+
+    return PopupMenuButton<T>(
+      tooltip: tooltip ?? '',
+      enabled: enabled,
+      color: p.panelRaised,
+      elevation: 6,
+      constraints: const BoxConstraints(maxHeight: 420),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AuraRadius.sm),
+        side: BorderSide(color: p.hairline),
+      ),
+      onSelected: (v) {
+        if (traceId == null) {
+          DebugTrace.instance.tap('dropdown', '${value ?? '-'} -> $v');
+        }
+        baseControlHit(
+          traceId,
+          context: context,
+          widget: 'dropdown',
+          section: traceSection,
+          value: v,
+        );
+        onChanged?.call(v);
+      },
+      itemBuilder: (context) => [
+        for (final item in items)
+          PopupMenuItem<T>(
+            value: item.value,
+            enabled: item.enabled,
+            child: Row(
+              children: [
+                if (item.value == value)
+                  Icon(Icons.check_rounded, size: 14, color: p.accent)
+                else
+                  const SizedBox(width: 14),
+                const SizedBox(width: 6),
+                if (item.icon != null) ...[
+                  Icon(item.icon, size: 14, color: p.textDim),
+                  const SizedBox(width: 6),
+                ],
+                Flexible(
+                  child: Text(
+                    item.label,
+                    style: monoOf(p, size: 12),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Opacity(opacity: enabled ? 1.0 : 0.55, child: trigger),
+    );
+  }
+}
