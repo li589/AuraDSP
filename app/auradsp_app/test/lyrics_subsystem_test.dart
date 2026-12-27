@@ -837,6 +837,42 @@ void main() {
         reason: 'stopAutoSync 后校准不得重新启动 ticker',
       );
     });
+
+    test('播放中无时间轴广播时单调时钟仍推进，stopAutoSync 才冻结', () async {
+      final doc = LrcParser.parse('''
+[00:00.00]L0
+[00:00.10]L1
+[00:00.20]L2
+[00:00.30]L3
+''');
+      final service = MediaSyncService(
+        provider: MockMediaSessionProvider(),
+        onlineService: _FakeOnlineLyricsService(doc),
+      );
+      addTearDown(service.dispose);
+
+      service.loadLyricDocument(doc);
+      service.updatePlaybackState(position: Duration.zero, isPlaying: true);
+      // 模拟不广播时间轴的播放器：此后不再 updatePlaybackState。
+      await _until(
+        () => service.activeLineIndex.value >= 1,
+        '无时间轴广播时 50ms ticker 仍应推进歌词行',
+      );
+      expect(
+        service.displayPosition,
+        greaterThanOrEqualTo(const Duration(milliseconds: 120)),
+        reason: '播放中无快照时 displayPosition 必须按单调时钟推进',
+      );
+
+      service.stopAutoSync();
+      final frozen = service.displayPosition;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(
+        service.displayPosition,
+        frozen,
+        reason: '只有 stopAutoSync 才冻结时钟',
+      );
+    });
   });
 
   group('OnlineLyricsService cache', () {
