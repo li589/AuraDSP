@@ -638,9 +638,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
         _closeDrawer();
       } else if (_menuOpen.value) {
         _menuOpen.value = false;
-      } else if (_displayMode == VisualizerDisplayMode.immersive) {
-        _applyDisplayMode(VisualizerDisplayMode.stage);
-      } else if (_displayMode == VisualizerDisplayMode.stage) {
+      } else if (_displayMode != VisualizerDisplayMode.restore) {
         _applyDisplayMode(VisualizerDisplayMode.restore);
       }
     }
@@ -856,8 +854,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
         ),
       ),
     );
-    // UX-VIZ-01：Android 返回键逐级回退（抽屉 → 菜单 → 沉浸 → 软件
-    // 全屏），都无才放行给外壳根层（回主页/退出由 shell 分区决定）。
+    // UX-VIZ-01：Android 返回键逐级回退（抽屉 → 菜单 → 还原档），
+    // 沉浸/软件全屏都直接退回还原档，都无才放行给外壳根层
+    // （回主页/退出由 shell 分区决定）。
     // 页面不在前台时不拦截，避免 IndexedStack 保活页吞掉别页的返回。
     return ValueListenableBuilder<bool>(
       valueListenable: _menuOpen,
@@ -875,9 +874,7 @@ class _VisualizerPageState extends State<VisualizerPage> {
             _closeDrawer();
           } else if (_menuOpen.value) {
             _menuOpen.value = false;
-          } else if (_displayMode == VisualizerDisplayMode.immersive) {
-            _applyDisplayMode(VisualizerDisplayMode.stage);
-          } else if (_displayMode == VisualizerDisplayMode.stage) {
+          } else if (_displayMode != VisualizerDisplayMode.restore) {
             _applyDisplayMode(VisualizerDisplayMode.restore);
           }
         },

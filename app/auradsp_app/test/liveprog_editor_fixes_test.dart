@@ -21,6 +21,8 @@ import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -805,6 +807,167 @@ spl0 = 0;
       await tester.tap(resetBtn);
       await tester.pumpAndSettle();
       expect(resetBtn, findsNothing);
+    });
+
+    testWidgets('14. 桌面平台（visualDensity=compact）行号与代码行首行严格对齐', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.lpDraftCode = 'line1 = 1;\nline2 = 2;\nline3 = 3;';
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+
+      final gutter = find.byType(LineNumberGutter);
+      final editableState = tester.state<EditableTextState>(
+        find.byType(EditableText),
+      );
+      final renderEditable = editableState.renderEditable;
+      final line2Offset = model.lpDraftCode!.indexOf('line2');
+      final caretRect = renderEditable.getLocalRectForCaret(
+        TextPosition(offset: line2Offset),
+      );
+      final codeTop = renderEditable
+          .localToGlobal(caretRect.topLeft)
+          .dy;
+      final gutterTop = tester
+          .getTopLeft(
+            find.descendant(of: gutter, matching: find.text('2')),
+          )
+          .dy;
+      expect(
+        gutterTop,
+        closeTo(codeTop, 1.0),
+        reason: '桌面 compact 密度下行号 2 必须与代码第 2 行同顶',
+      );
+    });
+
+    testWidgets('15. 编辑器滚动条位于右侧独立槽位，不覆盖代码视口', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.lpDraftCode = List.generate(80, (i) => 'val$i = $i;').join('\n');
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+
+      final field = find.byWidgetPredicate(
+        (w) => w is TextField && w.expands == true && w.maxLines == null,
+      );
+      final editableState = tester.state<EditableTextState>(
+        find.descendant(of: field, matching: find.byType(EditableText)),
+      );
+      final scrollbar = find.byWidgetPredicate(
+        (w) =>
+            w is Scrollbar &&
+            w.controller == editableState.widget.scrollController,
+      );
+      expect(scrollbar, findsOneWidget);
+      expect(
+        find.descendant(of: field, matching: find.byType(Scrollbar)),
+        findsNothing,
+        reason: 'TextField 视口内不得再叠加默认滚动条',
+      );
+      final fieldRect = tester.getRect(field);
+      final barRect = tester.getRect(scrollbar);
+      expect(
+        barRect.right - fieldRect.right,
+        greaterThanOrEqualTo(12.0 - 0.5),
+        reason: '代码区右侧必须留出滚动条独立槽位',
+      );
+    });
+
+    testWidgets('16. 编译失败胶囊右侧原文右对齐，底部状态与指标同行右对齐', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.lpDraftCode = '@init\nx = 1;\n@sample\nspl0 = x;';
+      model.lpStatus = -1;
+      model.lpError = 'liveprog worker timeout after 10000ms (op=compile)';
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+
+      final errText = find.textContaining('liveprog worker timeout');
+      expect(errText, findsOneWidget);
+      final capsule = find
+          .ancestor(of: errText, matching: find.byType(Container))
+          .first;
+      expect(
+        tester.getRect(errText).right,
+        closeTo(tester.getRect(capsule).right - 10.0, 1.0),
+        reason: '顶部编译失败胶囊的英文原文必须贴右对齐',
+      );
+
+      final statusText = find.text(_zh.lpStatusError);
+      final lnCol = find.text(_zh.libLnCol(1, 1));
+      final chars = find.text(_zh.lpChars(model.lpDraftCode!.length));
+      expect(statusText, findsOneWidget);
+      expect(lnCol, findsOneWidget);
+      expect(chars, findsOneWidget);
+      final statusWrap = find
+          .ancestor(of: statusText, matching: find.byType(Wrap))
+          .first;
+      expect(
+        tester.widget<Wrap>(statusWrap).alignment,
+        WrapAlignment.end,
+        reason: '底部状态行必须整体右对齐',
+      );
+      final statusRect = tester.getRect(statusText);
+      final lnRect = tester.getRect(lnCol);
+      expect(
+        (statusRect.center.dy - lnRect.center.dy).abs(),
+        lessThan(4.0),
+        reason: '编译状态与坐标/字数/字号按钮应同行显示',
+      );
+      final plusButton = find
+          .ancestor(
+            of: find.byIcon(Icons.text_increase_rounded),
+            matching: find.byType(IconButton),
+          )
+          .first;
+      expect(
+        tester.getRect(plusButton).right,
+        closeTo(tester.getRect(statusWrap).right, 1.0),
+        reason: '状态行最右指标应贴右缘',
+      );
+    });
+
+    testWidgets('17. 窄屏底部状态行不溢出且仍整体右对齐', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.lpDraftCode = '@init\nx = 1;\n@sample\nspl0 = x;';
+      model.lpStatus = -1;
+      model.lpError = 'compile failed';
+      await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final statusText = find.text(_zh.lpStatusError);
+      expect(statusText, findsOneWidget);
+      final statusWrap = find
+          .ancestor(of: statusText, matching: find.byType(Wrap))
+          .first;
+      expect(tester.widget<Wrap>(statusWrap).alignment, WrapAlignment.end);
     });
   });
 }
