@@ -111,22 +111,24 @@ abstract final class VizWire {
     final l = _num(raw['l']);
     final r = _num(raw['r']);
     if (l == null || r == null) return null;
+    final rawStageL = raw['stageL'];
+    final chCount = _int(raw['chCount']) ?? 0;
 
     return VizFrame(
       spectrum: spectrum,
       eqInSpectrum: _bands(raw['eqIn']) ?? _zeroBands(),
       levelL: l,
       levelR: r,
-      stageL: _stages(raw['stageL']),
+      stageL: _stages(rawStageL),
       stageR: _stages(raw['stageR']),
-      hasGr: raw['stageL'] is List && (raw['stageL'] as List).length >= 30,
+      hasGr: rawStageL is List && rawStageL.length >= 30,
       inputInL: _num(raw['inputInL']) ?? kVizFloorDb,
       inputInR: _num(raw['inputInR']) ?? kVizFloorDb,
       inputOutL: _num(raw['inputOutL']) ?? kVizFloorDb,
       inputOutR: _num(raw['inputOutR']) ?? kVizFloorDb,
-      channelCount: _int(raw['chCount']) ?? 0,
+      channelCount: chCount,
       channelLevels: _channels(raw['chLevels']),
-      stageChLevels: _stageGrid(raw['stageCh'], _int(raw['chCount']) ?? 0),
+      stageChLevels: _stageGrid(raw['stageCh'], chCount),
       backend: raw['backend'] as String? ?? 'local',
       seq: _int(raw['seq']) ?? 0,
       timestampMs: _num(raw['ts']) ?? 0.0,
@@ -318,7 +320,13 @@ class VizChannelView {
       return const <String>['FL', 'FR', 'BL', 'BR'];
     }
     const full = <String>['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR'];
-    return full.sublist(0, count.clamp(0, full.length));
+    return switch (count.clamp(0, full.length)) {
+      3 => const <String>['FL', 'FR', 'C'],
+      5 => const <String>['FL', 'FR', 'C', 'LFE', 'SL'],
+      6 => const <String>['FL', 'FR', 'C', 'LFE', 'SL', 'SR'],
+      7 => const <String>['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL'],
+      _ => full,
+    };
   }
 }
 
@@ -403,7 +411,7 @@ class VizHub {
       grComp.value = frame.stageL[25];
       // 后端未填充的预留槽是 -120（无电平），不是 GR。负值/非有限一律归零。
       double bandGr(double v) => v.isFinite && v > 0 ? v : 0.0;
-      _publishGrCompBands([
+      _publishGrCompBandsValues(
         bandGr(frame.stageL[22]),
         bandGr(frame.stageR[22]),
         bandGr(frame.stageL[23]),
@@ -411,7 +419,7 @@ class VizHub {
         bandGr(frame.stageL[30]),
         bandGr(frame.stageR[30]),
         bandGr(frame.stageL[31]),
-      ]);
+      );
       grGate.value = frame.stageL[26];
       grDyneqLow.value = frame.stageL[27];
       grDyneqMid.value = frame.stageL[28];
@@ -419,7 +427,7 @@ class VizHub {
     } else {
       grLimiter.value = 0.0;
       grComp.value = 0.0;
-      _publishGrCompBands(List<double>.filled(7, 0.0));
+      _publishGrCompBandsValues(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
       grGate.value = 0.0;
       grDyneqLow.value = 0.0;
       grDyneqMid.value = 0.0;
@@ -440,22 +448,30 @@ class VizHub {
     );
   }
 
-  /// 分频压缩表（APP-37）：值逐项相等时不通知。每帧 new List 会让监听方
-  /// （压缩表的 7 个增益缩减表）在未压缩时也每帧重建；频谱等逐帧必然
-  /// 变化的面不走这条。
-  void _publishGrCompBands(List<double> next) {
+  /// 分频压缩表（APP-37）：值逐项相等时不通知，且未变化时不分配新 List。
+  /// 每帧 new List 会让监听方（压缩表的 7 个增益缩减表）在未压缩时也
+  /// 每帧重建；频谱等逐帧必然变化的面不走这条。
+  void _publishGrCompBandsValues(
+    double v0,
+    double v1,
+    double v2,
+    double v3,
+    double v4,
+    double v5,
+    double v6,
+  ) {
     final cur = grCompBands.value;
-    if (cur.length == next.length) {
-      var same = true;
-      for (var i = 0; i < cur.length; i++) {
-        if (cur[i] != next[i]) {
-          same = false;
-          break;
-        }
-      }
-      if (same) return;
+    if (cur.length == 7 &&
+        cur[0] == v0 &&
+        cur[1] == v1 &&
+        cur[2] == v2 &&
+        cur[3] == v3 &&
+        cur[4] == v4 &&
+        cur[5] == v5 &&
+        cur[6] == v6) {
+      return;
     }
-    grCompBands.value = next;
+    grCompBands.value = <double>[v0, v1, v2, v3, v4, v5, v6];
   }
 
   /// 清屏：所有消费面回到文档化地板值。

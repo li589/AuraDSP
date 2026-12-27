@@ -6052,21 +6052,28 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // （auradsp_pcm_read 沿 viz 节奏拉最近 512 帧）；
               // 旧引擎无此导出时回落输入快照（pcmSource='source'）。
               var pcmSource = 'source';
-              var pcmSnapshot = srcPaused
-                  ? const <double>[]
-                  : List<double>.of(srcBuf.take(math.min(frames, 512) * 2));
-              if (!srcPaused && pcmReadUsable) {
-                try {
-                  final got = lib.pcmRead(handle, pcmBufEng, 512);
-                  if (got > 0) {
-                    pcmSnapshot = List<double>.of(
-                      pcmBufEng.asTypedList(got * 2),
-                    );
-                    pcmSource = 'engine';
+              List<double> pcmSnapshot = const <double>[];
+              if (!srcPaused) {
+                var gotEnginePcm = false;
+                if (pcmReadUsable) {
+                  try {
+                    final got = lib.pcmRead(handle, pcmBufEng, 512);
+                    if (got > 0) {
+                      pcmSnapshot = List<double>.of(
+                        pcmBufEng.asTypedList(got * 2),
+                      );
+                      pcmSource = 'engine';
+                      gotEnginePcm = true;
+                    }
+                  } catch (e, st) {
+                    swallow(e, st);
+                    pcmReadUsable = false;
                   }
-                } catch (e, st) {
-                  swallow(e, st);
-                  pcmReadUsable = false;
+                }
+                if (!gotEnginePcm) {
+                  pcmSnapshot = List<double>.of(
+                    srcBuf.take(math.min(frames, 512) * 2),
+                  );
                 }
               }
               lastSpectrumLen = sp.length;

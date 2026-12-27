@@ -179,6 +179,10 @@ Widget _fxHitBox(BuildContext context, Widget child, {double base = 24}) {
   );
 }
 
+/// 离屏页（IndexedStack + TickerMode=false）不订阅模型通知：
+/// 保活页在其它页拖动滑块/收事件时不再整页重建。
+final Listenable _silentListenable = Listenable.merge(const <Listenable>[]);
+
 class EffectsPage extends StatelessWidget {
   final AppModel model;
   const EffectsPage({super.key, required this.model});
@@ -202,12 +206,17 @@ class EffectsPage extends StatelessWidget {
     final l = l10nOf(context);
     // 下拉顺序由卡片注册表派生（分类首次出现顺序）。
     final order = kEffectCategories.keys;
+    // 外壳 IndexedStack 离屏页包在 TickerMode(false) 中；独立测试/当前页
+    // TickerMode 为 true，行为不变。离屏时换静默 Listenable，避免模型
+    // 通知驱动整页卡片重建。
+    final active = TickerMode.valuesOf(context).enabled;
+    final listenable = active ? model : _silentListenable;
     return PageScaffold(
       eyebrow: l.pageEffectsEyebrow,
       title: l.pageEffectsTitle,
       pageId: 'effects',
       trailing: ListenableBuilder(
-        listenable: model,
+        listenable: listenable,
         builder: (_, _) => SizedBox(
           // UX-FX-05：宽度随文字缩放自适应，窄屏不与标题争宽。
           width: (168 * MediaQuery.textScalerOf(context).scale(1))
@@ -235,22 +244,21 @@ class EffectsPage extends StatelessWidget {
       ),
       children: [
         ListenableBuilder(
-          listenable: model,
+          listenable: listenable,
           builder: (_, _) {
             final ids =
                 kEffectCategories[model.effectsCategory] ??
                 kEffectCategories['front']!;
             // 卡片间留空（用户反馈：全类连排过密无间距）。
-            // 每卡独立 ListenableBuilder：拖动某卡滑块只重建该卡，
-            // 不重建整类卡片（分类只影响列表构成，不影响卡片内部响应）。
+            // 卡片列表由本 builder 统一重建；离屏时 listenable 为静默，
+            // 不再随模型通知重建整类卡片。
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (var i = 0; i < ids.length; i++) ...[
-                  ListenableBuilder(
+                  KeyedSubtree(
                     key: ValueKey(ids[i]),
-                    listenable: model,
-                    builder: (_, _) => _cardFor(ids[i], model),
+                    child: _cardFor(ids[i], model),
                   ),
                   if (i < ids.length - 1) const SizedBox(height: AuraSpace.md),
                 ],

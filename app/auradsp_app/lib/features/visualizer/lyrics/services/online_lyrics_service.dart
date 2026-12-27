@@ -9,13 +9,13 @@
  *
  * 只接受**带时间轴**的歌词（LrcParser 天然丢弃无时间戳行），避免逐行
  * 高亮错位；任何请求失败都留痕（swallow）并回退下一个源，绝不抛给 UI。
- * 测试可通过 preference 注入或子类覆写 fetchLyrics 完全离线。
+ * 测试可通过 preference 注入或子类覆写 fetchLyrics / fetchFromSource 完全离线。
  */
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show protected, visibleForTesting;
 
 import '../../../../core/error_sink.dart';
 import '../../../../core/visualizer_types.dart';
@@ -35,6 +35,14 @@ class OnlineLyricsService {
   static const String _ua =
       'AuraDSP-Lyrics-Client/1.0 (https://github.com/li589/AuraDSP)';
 
+  /// 正缓存上限：长会话切歌时按 LRU 淘汰最久未用的歌词文档，
+  /// 避免每个文档持有全部行文本导致内存单调增长（P2-8）。
+  static const int _maxCacheEntries = 32;
+
+  /// 负命中缓存上限：TTL 过期清理之外再兜一层容量上限，
+  /// 防止大量无歌词曲目在 TTL 内把 Map 撑大。
+  static const int _maxMissEntries = 128;
+
   final Map<String, LyricDocument> _cache = {};
 
   /// 负命中缓存：同一曲目在 TTL 内不再重复请求。
@@ -42,6 +50,44 @@ class OnlineLyricsService {
   /// 现在把「确实没有」也记住，避免 UI 反复进入 searching。
   final Map<String, DateTime> _missCache = {};
   static const Duration _missTtl = Duration(minutes: 3);
+
+  /// 读取正缓存并刷新 LRU 顺序（Dart Map 保持插入序）。
+  LyricDocument? _cacheLookup(String key) {
+    final doc = _cache.remove(key);
+    if (doc == null) return null;
+    _cache[key] = doc;
+    return doc;
+  }
+
+  /// 写入正缓存并淘汰最久未用条目。
+  void _cacheStore(String key, LyricDocument doc) {
+    _cache.remove(key);
+    _cache[key] = doc;
+    while (_cache.length > _maxCacheEntries) {
+      _cache.remove(_cache.keys.first);
+    }
+  }
+
+  /// 负命中是否仍在 TTL 内；过期条目顺手移除。
+  bool _isMissCached(String key, DateTime now) {
+    final at = _missCache[key];
+    if (at == null) return false;
+    if (now.difference(at) >= _missTtl) {
+      _missCache.remove(key);
+      return false;
+    }
+    return true;
+  }
+
+  /// 记录负命中：先清过期条目，再按容量上限淘汰最旧记录。
+  void _rememberMiss(String key, DateTime now) {
+    _missCache.remove(key);
+    _missCache[key] = now;
+    _missCache.removeWhere((_, at) => now.difference(at) >= _missTtl);
+    while (_missCache.length > _maxMissEntries) {
+      _missCache.remove(_missCache.keys.first);
+    }
+  }
 
   /// auto 模式的单源预算（并发竞速）：弱网下每个源最多等 5s。
   /// 网易云/QQ/酷狗均为「检索 → 歌词」两次顺序请求，旧 3s 预算会在慢网
@@ -124,16 +170,10 @@ class OnlineLyricsService {
 
     final queryKey =
         '${preference.id}|${cleanTrack.toLowerCase()}_${cleanArtist.toLowerCase()}|${duration?.inSeconds ?? 0}';
-    final cached = _cache[queryKey];
+    final cached = _cacheLookup(queryKey);
     // APP2-136: 手动重试绕过正缓存，错歌词可刷新。
     if (cached != null && !force) return cached;
-    if (!force) {
-      final missAt = _missCache[queryKey];
-      if (missAt != null &&
-          DateTime.now().difference(missAt) < _missTtl) {
-        return null;
-      }
-    }
+    if (!force && _isMissCached(queryKey, DateTime.now())) return null;
 
     final sources = preference == LyricsSource.auto
         ? LyricsSource.autoOrder
@@ -146,7 +186,7 @@ class OnlineLyricsService {
     void settle(LyricDocument? doc) {
       if (doc != null && doc.isNotEmpty) {
         // APP2-135: 总超时后迟到成功仍入正缓存，不记负命中。
-        _cache[queryKey] = doc;
+        _cacheStore(queryKey, doc);
         _missCache.remove(queryKey);
         if (!completer.isCompleted) completer.complete(doc);
         pending--;
@@ -157,7 +197,7 @@ class OnlineLyricsService {
     }
 
     for (final source in sources) {
-      _fetchFrom(source, cleanTrack, cleanArtist, duration)
+      fetchFromSource(source, cleanTrack, cleanArtist, duration)
           .timeout(_sourceBudget, onTimeout: () => null)
           .then(settle, onError: (e, st) {
         swallow(e, st);
@@ -170,16 +210,19 @@ class OnlineLyricsService {
       onTimeout: () => null,
     );
     if (doc != null && doc.isNotEmpty) {
-      _cache[queryKey] = doc;
+      _cacheStore(queryKey, doc);
       _missCache.remove(queryKey);
       return doc;
     }
     // 仍有源在途（总超时）时不记负命中，迟到结果由 settle 入缓存。
-    if (pending == 0) _missCache[queryKey] = DateTime.now();
+    if (pending == 0) _rememberMiss(queryKey, DateTime.now());
     return null;
   }
 
-  Future<LyricDocument?> _fetchFrom(
+  /// 按来源分派实际网络检索。子类可覆写此方法在测试中完全离线，
+  /// 同时复用 [fetchLyrics] 的缓存/LRU/负命中逻辑。
+  @protected
+  Future<LyricDocument?> fetchFromSource(
     LyricsSource source,
     String track,
     String artist,

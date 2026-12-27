@@ -79,6 +79,26 @@ class _CountingOnlineLyricsService extends OnlineLyricsService {
   }
 }
 
+/// 可注入曲目文档的离线源：走真实 fetchLyrics 缓存/LRU 路径，
+/// 仅覆写 fetchFromSource 避免触网。
+class _MapOnlineLyricsService extends OnlineLyricsService {
+  _MapOnlineLyricsService(this.docs) : super(preference: LyricsSource.lrclib);
+
+  final Map<String, LyricDocument> docs;
+  final List<String> calls = [];
+
+  @override
+  Future<LyricDocument?> fetchFromSource(
+    LyricsSource source,
+    String track,
+    String artist,
+    Duration? duration,
+  ) async {
+    calls.add(track);
+    return docs[track];
+  }
+}
+
 /// 永不返回的歌词源：验证弱网/挂起时检索预算能收敛 UI 状态
 class _HangingOnlineLyricsService extends OnlineLyricsService {
   final Completer<LyricDocument?> never = Completer<LyricDocument?>();
@@ -770,6 +790,147 @@ void main() {
         ),
         const Duration(seconds: 40),
       );
+    });
+
+    test('stopAutoSync cancels lyric ticker and freezes playback clock', () async {
+      final doc = LrcParser.parse('''
+[00:00.00]L0
+[00:00.10]L1
+[00:00.20]L2
+[00:00.30]L3
+[00:00.40]L4
+''');
+      final service = MediaSyncService(
+        provider: MockMediaSessionProvider(),
+        onlineService: _FakeOnlineLyricsService(doc),
+      );
+      addTearDown(service.dispose);
+
+      service.updatePlaybackState(position: Duration.zero, isPlaying: true);
+      service.loadLyricDocument(doc);
+      await _until(
+        () => service.activeLineIndex.value >= 1,
+        '50ms ticker 应推进歌词行',
+      );
+
+      service.stopAutoSync();
+      final frozenIndex = service.activeLineIndex.value;
+      final frozenPos = service.displayPosition;
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      expect(
+        service.activeLineIndex.value,
+        frozenIndex,
+        reason: 'stopAutoSync 必须取消 50ms 行同步 ticker',
+      );
+      expect(
+        service.displayPosition,
+        frozenPos,
+        reason: 'stopAutoSync 后播放时钟应冻结，不再随真实时间推进',
+      );
+
+      // 若 _isPlaying 未复位，calibrateToLine 会重新拉起 ticker。
+      service.calibrateToLine(0);
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      expect(
+        service.activeLineIndex.value,
+        0,
+        reason: 'stopAutoSync 后校准不得重新启动 ticker',
+      );
+    });
+  });
+
+  group('OnlineLyricsService cache', () {
+    LyricDocument doc(String text) => LrcParser.parse('[00:00.00]$text');
+
+    test('positive cache is bounded LRU and refreshes recency on hit', () async {
+      final docs = {
+        for (var i = 0; i < 40; i++) 'track$i': doc('line$i'),
+      };
+      final service = _MapOnlineLyricsService(docs);
+
+      for (var i = 0; i < 32; i++) {
+        expect(
+          await service.fetchLyrics(trackName: 'track$i', artistName: 'a'),
+          isNotNull,
+        );
+      }
+      expect(service.calls.length, 32);
+
+      // 命中 track0 刷新其 LRU 位置，不触发新检索。
+      expect(
+        await service.fetchLyrics(trackName: 'track0', artistName: 'a'),
+        isNotNull,
+      );
+      expect(service.calls.length, 32);
+
+      // 写入第 33 首：淘汰最久未用的 track1，而不是刚命中的 track0。
+      expect(
+        await service.fetchLyrics(trackName: 'track32', artistName: 'a'),
+        isNotNull,
+      );
+      expect(service.calls.length, 33);
+      expect(
+        await service.fetchLyrics(trackName: 'track0', artistName: 'a'),
+        isNotNull,
+      );
+      expect(service.calls.length, 33);
+      expect(
+        await service.fetchLyrics(trackName: 'track1', artistName: 'a'),
+        isNotNull,
+      );
+      expect(service.calls.length, 34);
+    });
+
+    test('miss cache dedupes, force bypasses, clear resets', () async {
+      final service = _MapOnlineLyricsService({});
+      expect(
+        await service.fetchLyrics(trackName: 'missing', artistName: 'a'),
+        isNull,
+      );
+      expect(service.calls.length, 1);
+      expect(
+        await service.fetchLyrics(trackName: 'missing', artistName: 'a'),
+        isNull,
+      );
+      expect(service.calls.length, 1);
+      expect(
+        await service.fetchLyrics(
+          trackName: 'missing',
+          artistName: 'a',
+          force: true,
+        ),
+        isNull,
+      );
+      expect(service.calls.length, 2);
+      service.clearCache();
+      expect(
+        await service.fetchLyrics(trackName: 'missing', artistName: 'a'),
+        isNull,
+      );
+      expect(service.calls.length, 3);
+    });
+
+    test('force bypasses positive cache and refreshes document', () async {
+      final docs = {'track': doc('old')};
+      final service = _MapOnlineLyricsService(docs);
+      final first = await service.fetchLyrics(
+        trackName: 'track',
+        artistName: 'a',
+      );
+      expect(first!.lines.first.text, 'old');
+      docs['track'] = doc('new');
+      final cached = await service.fetchLyrics(
+        trackName: 'track',
+        artistName: 'a',
+      );
+      expect(cached!.lines.first.text, 'old');
+      final forced = await service.fetchLyrics(
+        trackName: 'track',
+        artistName: 'a',
+        force: true,
+      );
+      expect(forced!.lines.first.text, 'new');
+      expect(service.calls.length, 2);
     });
   });
 

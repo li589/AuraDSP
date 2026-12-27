@@ -33,7 +33,7 @@ extension StateEvents on AppModel {
     // 数据面清零统一由 VizHub 完成（与旧逐字段实现等价）；声道数
     // 回填仍走显示合成，保证布局在清屏瞬间不闪空。
     _vizClearCount++;
-    projectmPcmSnapshot.value = <double>[];
+    projectmPcmSnapshot.value = const <double>[];
     vizHub.clear();
     _vizDisplayCleared = true;
     refreshDisplayChannelCount();
@@ -1536,12 +1536,12 @@ void _onBackendStatus(Map raw) {
           }
           samples.add(sample);
         }
-        projectmPcmSnapshot.value = valid ? samples : <double>[];
+        projectmPcmSnapshot.value = valid ? samples : const <double>[];
       } else {
-        projectmPcmSnapshot.value = <double>[];
+        projectmPcmSnapshot.value = const <double>[];
       }
     } else {
-      projectmPcmSnapshot.value = <double>[];
+      projectmPcmSnapshot.value = const <double>[];
     }
     // [Phase B 多声道电平] 声道数准入：S3 登记流真值与到达时刻，
     // 显示宽按生效宽钳制；形态切换前生成的迟到帧只更新电平，

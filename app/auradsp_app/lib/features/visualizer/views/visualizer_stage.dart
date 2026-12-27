@@ -98,6 +98,12 @@ class _VisualizerStageState extends State<VisualizerStage> {
   /// 舞台空白点击先关菜单（UX-VIZ-08）。
   bool _menuOpen = false;
 
+  /// 歌词层外层监听器缓存：避免每次 stage 重建都新建 Listenable.merge
+  /// 并重挂监听（旧审计 P2-7）。activeLineIndex 单独下沉到 LyricView，
+  /// 行切换不再重建整层渐变/头部。
+  Listenable? _lyricsListenable;
+  MediaSyncService? _lyricsListenableSync;
+
   /// 动画时间轴（秒）。必须是可监听量：父级 build 只在播放态/配置变化时
   /// 执行，若把裸 double 传进视口，时间会被冻结在最后一次 build 的数值
   /// （2026-10-31 审查发现的“背景不动/旋转跳变”根因）。
@@ -306,6 +312,10 @@ class _VisualizerStageState extends State<VisualizerStage> {
       widget.spectrum.addListener(_onSpectrumFrame);
       _gatedSpectrum.value = widget.spectrum.value;
     }
+    if (oldWidget.mediaSync != widget.mediaSync) {
+      _lyricsListenable = null;
+      _lyricsListenableSync = null;
+    }
     final shouldRun = widget.active && widget.playing;
     final wasRunning = oldWidget.active && oldWidget.playing;
     if (shouldRun != wasRunning) {
@@ -395,6 +405,21 @@ class _VisualizerStageState extends State<VisualizerStage> {
     }
   }
 
+  Listenable _lyricsListenableFor(MediaSyncService sync) {
+    if (identical(_lyricsListenableSync, sync) && _lyricsListenable != null) {
+      return _lyricsListenable!;
+    }
+    _lyricsListenableSync = sync;
+    final permission = sync.sessionPermission;
+    _lyricsListenable = Listenable.merge([
+      sync.currentLyrics,
+      sync.currentTrack,
+      sync.lyricsState,
+      ?permission,
+    ]);
+    return _lyricsListenable!;
+  }
+
   /// 构建歌词叠加层：头部展示曲目/检索状态与操作，正文展示歌词或空态反馈。
   Widget _buildLyricsLayer(BuildContext context, AuraPalette p) {
     final sync = widget.mediaSync!;
@@ -402,13 +427,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
     final permission = sync.sessionPermission;
 
     return AnimatedBuilder(
-      animation: Listenable.merge([
-        sync.currentLyrics,
-        sync.currentTrack,
-        sync.activeLineIndex,
-        sync.lyricsState,
-        ?permission,
-      ]),
+      animation: _lyricsListenableFor(sync),
       builder: (context, _) {
         final doc = sync.currentLyrics.value;
         final track = sync.currentTrack.value;
@@ -590,11 +609,14 @@ class _VisualizerStageState extends State<VisualizerStage> {
                               )
                             : null,
                       )
-                    : LyricView(
-                        document: doc,
-                        activeIndex: sync.activeLineIndex.value,
-                        showTranslation: widget.config.showTranslation,
-                        onLineCalibrate: sync.calibrateToLine,
+                    : ValueListenableBuilder<int>(
+                        valueListenable: sync.activeLineIndex,
+                        builder: (_, activeIndex, _) => LyricView(
+                          document: doc,
+                          activeIndex: activeIndex,
+                          showTranslation: widget.config.showTranslation,
+                          onLineCalibrate: sync.calibrateToLine,
+                        ),
                       ),
               ),
             ],
@@ -710,28 +732,33 @@ class _VisualizerStageState extends State<VisualizerStage> {
                   else if (!widget.config.showLyrics)
                     VisualizerIdlePlaceholder(emptyText: widget.emptyText),
 
-                  // 歌词层：开启后始终渲染；即使无歌词也显示曲目、检索状态与重试入口
+                  // 歌词层：开启后始终渲染；即使无歌词也显示曲目、检索状态与重试入口。
+                  // 独立 RepaintBoundary：视口 30Hz 重绘只更新画布层，
+                  // 不把整屏歌词文本/渐变一起拖入每帧光栅化；歌词自身滚动/
+                  // 行切换也只重绘本层。
                   if (widget.config.showLyrics && widget.mediaSync != null)
                     Positioned.fill(
-                      child: _menuOpen
-                          // 菜单开时歌词层点击先关菜单（UX-VIZ-08），
-                          // 不让歌词滚动与菜单浏览互相打架。
-                          ? GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                _closeMenu();
-                                _onUserPointerActivity();
-                              },
-                              child: _buildLyricsLayer(context, p),
-                            )
-                          // UX-VIZ-17：歌词滚动不冒泡唤回底栏（读歌词
-                          // 时底栏反复弹出遮挡底部行）；唤回仍可点
-                          // 空白/移动指针。代价：歌词滚动也不再触发
-                          // 页面级 InfoBadge 短暂可见，可接受。
-                          : NotificationListener<ScrollNotification>(
-                              onNotification: (_) => true,
-                              child: _buildLyricsLayer(context, p),
-                            ),
+                      child: RepaintBoundary(
+                        child: _menuOpen
+                            // 菜单开时歌词层点击先关菜单（UX-VIZ-08），
+                            // 不让歌词滚动与菜单浏览互相打架。
+                            ? GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  _closeMenu();
+                                  _onUserPointerActivity();
+                                },
+                                child: _buildLyricsLayer(context, p),
+                              )
+                            // UX-VIZ-17：歌词滚动不冒泡唤回底栏（读歌词
+                            // 时底栏反复弹出遮挡底部行）；唤回仍可点
+                            // 空白/移动指针。代价：歌词滚动也不再触发
+                            // 页面级 InfoBadge 短暂可见，可接受。
+                            : NotificationListener<ScrollNotification>(
+                                onNotification: (_) => true,
+                                child: _buildLyricsLayer(context, p),
+                              ),
+                      ),
                     ),
 
                   // 底部悬浮控制岛 HUD：独立 RepaintBoundary，HUD 自身淡入淡出
