@@ -327,9 +327,32 @@ abstract final class ResourceLibrary {
     for (final root in roots) {
       var source = root.source;
       if (source == 'user') source = 'user:${userIndex++}';
+      final start = out.length;
       _collect(root.path, spec, source, out);
+      // 目录枚举顺序是平台事实（NTFS 按名、ext4 哈希序），UI 只按分组名
+      // 排序、组内沿用扫描顺序：不排序时 Windows 上看着有序，Linux 上
+      // 资源库条目是乱序的。每个根目录内按名排，根目录之间保持
+      // 内置 → 回退 → 用户的先后（2026-12-27，J6 resource_library_dialog 红）。
+      sortEntries(out, start);
     }
     return out;
+  }
+
+  /// 对 [entries] 自下标 [start] 起的部分按 [compareEntries] 原地排序。
+  ///
+  /// 单独成函数便于单测直接喂乱序输入；默认整表排序。
+  static void sortEntries(List<ResourceLibraryEntry> entries, [int start = 0]) {
+    final tail = entries.sublist(start)..sort(compareEntries);
+    entries.replaceRange(start, entries.length, tail);
+  }
+
+  /// 条目定序：显示名大小写不敏感优先，同名按路径。
+  ///
+  /// Dart 的 `List.sort` 不保证稳定，同名条目必须用路径定序，结果才与
+  /// 平台和枚举顺序都无关。
+  static int compareEntries(ResourceLibraryEntry a, ResourceLibraryEntry b) {
+    final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    return byName != 0 ? byName : a.path.compareTo(b.path);
   }
 
   /// 未分组条目的分组名（与 UI 层 ResourceLibraryItem.commonGroup 同值）。

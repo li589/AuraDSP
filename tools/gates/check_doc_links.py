@@ -56,11 +56,14 @@ INLINE_CODE_RE = re.compile(r"(?<!`)(`+)([^\n]+?)\1(?!`)")
 # dated 记录：路径任一段（目录名或文件名）含日期即为历史快照，
 # 如 docs/30-审查/review-2026-12-27/x.md、code_review_2026_12_05.md。
 DATED_RE = re.compile(r"(?:19|20)\d{2}[-_]\d{2}[-_]\d{2}")
-ARCHIVE_PREFIX = os.path.join("docs", "90-归档") + os.sep
+# 归档前缀按正斜杠书写：判定前先把分隔符归一，Windows 的 os.sep 才不会让
+# 正斜杠写法的路径（单测夹具、CI 日志）漏判为活文档（2026-12-27）。
+ARCHIVE_PREFIX = "docs/90-归档/"
 
 
 def is_historical_doc(relpath: str) -> bool:
-    """dated/归档文档判定（相对仓根路径，os.sep 分隔）。"""
+    """dated/归档文档判定（相对仓根路径，/ 或 os.sep 分隔均可）。"""
+    relpath = relpath.replace("\\", "/")
     return relpath.startswith(ARCHIVE_PREFIX) or bool(DATED_RE.search(relpath))
 
 
@@ -105,6 +108,20 @@ def resolve(src: str, raw: str):
     return os.path.normpath(os.path.join(os.path.dirname(src), target))
 
 
+def _display_rel(path: str, root: str) -> str:
+    """清单里相对仓根的展示路径（统一正斜杠，与输出/单测断言跨平台一致）。
+
+    file:/// 链接可以指向另一个盘符（开发机上的绝对路径），此时
+    os.path.relpath 在 Windows 上抛 ValueError（"path is on mount 'd:',
+    start on mount 'C:'"），整条门禁随之崩溃；跨盘时退回规范化原路径。
+    """
+    try:
+        rel = os.path.relpath(path, root)
+    except ValueError:
+        rel = os.path.normpath(path)
+    return rel.replace(os.sep, "/")
+
+
 def scan_markdown(paths, root: str):
     """扫描给定 markdown 文件，返回 (checked, live_missing, historical)。
 
@@ -119,7 +136,7 @@ def scan_markdown(paths, root: str):
         except OSError as exc:
             print(f"[READFAIL] {src}: {exc}")
             continue
-        src_rel = os.path.relpath(src, root)
+        src_rel = _display_rel(src, root)
         bucket = historical if is_historical_doc(src_rel) else live_missing
         for m in LINK_RE.finditer(strip_code_fences(text)):
             raw = m.group(2)
@@ -128,7 +145,7 @@ def scan_markdown(paths, root: str):
                 continue
             checked += 1
             if not os.path.exists(dst):
-                bucket.append((src_rel, raw, os.path.relpath(dst, root)))
+                bucket.append((src_rel, raw, _display_rel(dst, root)))
     return checked, live_missing, historical
 
 
