@@ -60,7 +60,7 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
           title: spec.displayName.isEmpty ? l10n.libResKindGeneric : spec.displayName,
           dirsProvider: () => _dirsFor(spec),
           entriesProvider: (dir) async => (
-            items: _entriesFor(spec, l10n),
+            items: _entriesFor(spec, l10n, dir),
             skipped: 0,
           ),
           showDirSectionTitle: true,
@@ -77,6 +77,9 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
           emptyHint: l10n.libShellNoEntry,
           maxWidth: 760,
           maxHeight: 560,
+          // 2026-12-27 真机反馈：VDC/卷积库与 EEL2 脚本库一致，目录前给单选
+          // 圆点，点目录只列该目录条目。
+          filterEntriesByDir: true,
         );
 
   final AppModel model;
@@ -109,8 +112,9 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
   static List<ResourceLibraryItem> _entriesFor(
     ResourceLibrarySpec spec,
     AppLocalizations l,
+    String? dir,
   ) {
-    return ResourceLibrary.scan(spec)
+    return ResourceLibrary.scan(spec, onlyDir: dir)
         .map((e) => ResourceLibraryItem(
               name: e.name,
               path: e.path,
@@ -215,11 +219,13 @@ class ResourceLibraryDialog extends ResourceLibraryShell {
     BuildContext context,
     ResourceLibraryItem item,
   ) async {
-    // 点击发生在当前已构建的条目上；仍重新扫描确认文件未在后台被删除或
-    // 因大小/扩展名变化而失效。找不到时返回 false，由基类重扫清理。
-    final hit = ResourceLibrary.scan(spec)
-        .cast<ResourceLibraryEntry?>()
-        .firstWhere((e) => e?.path == item.path, orElse: () => null);
+    // 点击发生在当前已构建的条目上；只复核该文件本身，避免大库点击时
+    // 重新扫描全部目录。找不到时返回 false，由基类重扫清理。
+    final hit = ResourceLibrary.entryForPath(
+      item.path,
+      spec: spec,
+      source: 'import',
+    );
     if (hit == null) {
       _showMessage(l.pathPickerErrFileNotExist,
           level: NoticeLevel.warning);

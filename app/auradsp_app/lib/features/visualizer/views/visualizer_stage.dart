@@ -664,6 +664,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
                           document: doc,
                           activeIndex: activeIndex,
                           showTranslation: widget.config.showTranslation,
+                          hoverEnabled: !_cursorHidden,
                           onLineCalibrate: sync.calibrateToLine,
                         ),
                       ),

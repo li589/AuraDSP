@@ -42,6 +42,7 @@ class _FakeOnlineLyricsService extends OnlineLyricsService {
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) async => document;
 }
 
@@ -56,6 +57,7 @@ class _DeferredOnlineLyricsService extends OnlineLyricsService {
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) {
     calls++;
     return completer.future;
@@ -73,6 +75,7 @@ class _CountingOnlineLyricsService extends OnlineLyricsService {
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) async {
     calls++;
     lastForce = force;
@@ -111,6 +114,7 @@ class _HangingOnlineLyricsService extends OnlineLyricsService {
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) {
     calls++;
     return never.future;
@@ -1540,6 +1544,100 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byTooltip('Retry'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '全屏自动隐藏光标在歌词滚动/悬停歌词行时保持隐藏',
+      (tester) async {
+        tester.view.physicalSize = const Size(900, 560);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final buffer = StringBuffer();
+        for (var i = 0; i < 40; i++) {
+          final sec = (i * 2).toString().padLeft(2, '0');
+          buffer.writeln('[00:$sec.00]Line $i');
+        }
+        final service = MediaSyncService(
+          provider: MockMediaSessionProvider(),
+          onlineService: _FakeOnlineLyricsService(),
+          hasSystemMediaSession: false,
+        );
+        addTearDown(service.dispose);
+        service.currentLyrics.value = LrcParser.parse(buffer.toString());
+        service.activeLineIndex.value = 0;
+
+        final spectrum = ValueNotifier<List<double>>(
+          List<double>.filled(32, 0.0),
+        );
+        final level = ValueNotifier<double>(-60.0);
+        addTearDown(spectrum.dispose);
+        addTearDown(level.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: withAuraExtension(ThemeData.dark(), auraDark),
+            home: Scaffold(
+              body: VisualizerStage(
+                playing: false,
+                spectrum: spectrum,
+                levelL: level,
+                levelR: level,
+                config: const VisualizerConfig(
+                  showLyrics: true,
+                  showTranslation: true,
+                ),
+                displayMode: VisualizerDisplayMode.immersive,
+                onStyleChanged: (_) {},
+                onToggleStageMode: () {},
+                onDisplayModeChanged: (_) {},
+                onToggleLyrics: () {},
+                onOpenDrawer: () {},
+                onOpenLocalLrc: () {},
+                mediaSync: service,
+                emptyText: 'No audio',
+                active: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final center = tester.getCenter(find.byType(VisualizerStage));
+        final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await gesture.addPointer(location: center);
+        addTearDown(gesture.removePointer);
+        await gesture.moveTo(center + const Offset(1, 0));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2, milliseconds: 100));
+        expect(
+          tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+          SystemMouseCursors.none,
+          reason: '全屏静止后光标必须隐藏（含悬停在歌词行上）',
+        );
+
+        // 歌词自动滚动到下一行：鼠标未动，光标不得重新出现。
+        service.activeLineIndex.value = 20;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+          SystemMouseCursors.none,
+          reason: '歌词滚动/换行不得让隐藏的光标重新出现',
+        );
+
+        // 鼠标自身移动才恢复光标。
+        await gesture.moveTo(center + const Offset(20, 0));
+        await tester.pump();
+        expect(
+          tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+          isNot(SystemMouseCursors.none),
+          reason: '鼠标移动后应恢复可见光标',
+        );
       },
     );
 

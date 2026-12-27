@@ -293,7 +293,12 @@ abstract final class ResourceLibrary {
   /// 一级子目录名作为分组（group），直接放在根目录下的文件归入
   /// `Common`（由 UI 层用不同颜色区分真正的同名子目录）。
   /// `spec.recursive` 为 true 时仍按递归全扫（milkdrop 分类树语义）。
-  static List<ResourceLibraryEntry> scan(ResourceLibrarySpec spec) {
+  /// [onlyDir] 非空时只扫描该目录（目录单选筛选语义）；目录按平台路径键
+  /// 匹配，未命中任何根目录时返回空列表。
+  static List<ResourceLibraryEntry> scan(
+    ResourceLibrarySpec spec, {
+    String? onlyDir,
+  }) {
     final out = <ResourceLibraryEntry>[];
     final seen = <String>{};
     final roots = <({String path, String source})>[];
@@ -311,6 +316,11 @@ abstract final class ResourceLibrary {
     for (final d in customDirs(spec)) {
       // 已作为只读来源扫描过的同一路径不再以用户来源重复收集。
       addRoot(d, source: 'user');
+    }
+
+    if (onlyDir != null && onlyDir.trim().isNotEmpty) {
+      final targetKey = dirKey(_trimTrailingSeparators(onlyDir));
+      roots.removeWhere((r) => dirKey(r.path) != targetKey);
     }
 
     var userIndex = 0;

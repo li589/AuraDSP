@@ -21,6 +21,10 @@ class LyricView extends StatefulWidget {
   final LyricDocument document;
   final int activeIndex;
   final bool showTranslation;
+
+  /// 舞台光标自动隐藏期间关闭 hover 态（定位圆标/行高亮），避免歌词滚动
+  /// 经过静止鼠标时在不同行上反复显示 hover 反馈。
+  final bool hoverEnabled;
   final ValueChanged<int>? onLineTap;
 
   /// 悬停行右侧“校准”入口：点击后把该行对齐到当前播放位置
@@ -31,6 +35,7 @@ class LyricView extends StatefulWidget {
     required this.document,
     required this.activeIndex,
     this.showTranslation = true,
+    this.hoverEnabled = true,
     this.onLineTap,
     this.onLineCalibrate,
   });
@@ -354,7 +359,7 @@ class _LyricViewState extends State<LyricView> {
             children: [
               MouseRegion(
                 onHover: (event) {
-                  final nearRightEdge =
+                  final nearRightEdge = widget.hoverEnabled &&
                       event.localPosition.dx >= constraints.maxWidth - 14;
                   if (nearRightEdge != _barHovered) {
                     setState(() => _barHovered = nearRightEdge);
@@ -414,6 +419,7 @@ class _LyricViewState extends State<LyricView> {
                               line: line,
                               isActive: isActive,
                               showTranslation: widget.showTranslation,
+                              hoverEnabled: widget.hoverEnabled,
                               showCalibrate: _userActive,
                               onTap: () => widget.onLineTap?.call(index),
                               onCalibrate: widget.onLineCalibrate == null
@@ -455,6 +461,7 @@ class _LyricLineTile extends StatefulWidget {
   final LyricLine line;
   final bool isActive;
   final bool showTranslation;
+  final bool hoverEnabled;
   final bool showCalibrate;
   final VoidCallback onTap;
   final VoidCallback? onCalibrate;
@@ -464,6 +471,7 @@ class _LyricLineTile extends StatefulWidget {
     required this.line,
     required this.isActive,
     required this.showTranslation,
+    required this.hoverEnabled,
     required this.showCalibrate,
     required this.onTap,
     this.onCalibrate,
@@ -492,14 +500,16 @@ class _LyricLineTileState extends State<_LyricLineTile> {
         ? p.textDim.withValues(alpha: 0.30)
         : p.text.withValues(alpha: 0.70);
 
-    final hovered = !context.usesTouchInput && _hovered;
+    final hovered =
+        widget.hoverEnabled && !context.usesTouchInput && _hovered;
     final showCalibrate =
         hovered || (context.usesTouchInput && widget.showCalibrate);
 
     // 只有行右侧定位圆标触发校准；点行本身不再跳转（用户 2026-12-27 反馈）。
     return MouseRegion(
       onEnter: (_) {
-        if (!context.usesTouchInput &&
+        if (widget.hoverEnabled &&
+            !context.usesTouchInput &&
             widget.onCalibrate != null &&
             !_hovered) {
           setState(() => _hovered = true);
@@ -510,6 +520,9 @@ class _LyricLineTileState extends State<_LyricLineTile> {
       },
       child: InkWell(
         onTap: widget.onTap,
+        // 桌面默认 InkWell 光标为 basic，会覆盖舞台外层的 none 光标，
+        // 导致全屏自动隐藏光标在歌词区域失效（2026-12-27 真机反馈）。
+        mouseCursor: MouseCursor.defer,
         borderRadius: BorderRadius.circular(AuraRadius.sm),
         hoverColor: p.accent.withValues(alpha: 0.06),
         child: AnimatedContainer(
@@ -545,7 +558,7 @@ class _LyricLineTileState extends State<_LyricLineTile> {
 
                     // Optional translation
                     if (widget.showTranslation &&
-                        widget.line.translation != null) ...[
+                        widget.line.hasTranslation) ...[
                       const SizedBox(height: 4),
                       AnimatedDefaultTextStyle(
                         duration: const Duration(milliseconds: 280),
@@ -558,7 +571,7 @@ class _LyricLineTileState extends State<_LyricLineTile> {
                               : inactiveTranslationColor,
                           height: 1.25,
                         ),
-                        child: Text(widget.line.translation!),
+                        child: Text(widget.line.translation!.trim()),
                       ),
                     ],
                   ],
@@ -581,6 +594,9 @@ class _LyricLineTileState extends State<_LyricLineTile> {
                         child: Tooltip(
                           message: l10nOf(context).visualizerLyricsCalibrate,
                           child: IconButton(
+                            // 同歌词行 InkWell：桌面默认 basic 光标会覆盖舞台
+                            // 外层的 none，导致全屏隐藏光标在定位圆标上失效。
+                            mouseCursor: MouseCursor.defer,
                             icon: const Icon(
                               Icons.my_location_rounded,
                               size: 16,

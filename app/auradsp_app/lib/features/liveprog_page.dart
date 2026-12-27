@@ -364,11 +364,18 @@ class _LiveprogPageState extends State<LiveprogPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final enabled = TickerMode.valuesOf(context).enabled;
+    _runLint();
+  }
+
+  /// TickerMode 变化由独立探针回调，避免本页因依赖 TickerMode 在每次
+  /// 切页时整页重建（超大脚本下重建/重排会掉帧）。
+  void _onTickerModeChanged(bool enabled) {
     final wasEnabled = _tickerEnabled;
     _tickerEnabled = enabled;
-    _runLint();
-    if (enabled && !wasEnabled) _onModelTick();
+    if (enabled && !wasEnabled) {
+      _onModelTick();
+      _runLint();
+    }
   }
 
   @override
@@ -387,7 +394,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
   /// 引擎回了编译结果（成功或失败）→ 松开状态并刷新错误飘红
   void _onModelTick() {
     // 外壳 IndexedStack 离屏页 TickerMode=false：不随模型通知做
-    // 错误行重算/文本同步；回页时 didChangeDependencies 补一次。
+    // 错误行重算/文本同步；回页时由 TickerMode 探针补一次。
     if (!_tickerEnabled) return;
     if (_compiling && (_tStatus == 1 || _tError != null)) {
       _compileFallback?.cancel();
@@ -468,8 +475,16 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _onEditorTick();
   }
 
+  String? _lintedText;
+  Locale? _lintedLocale;
+
   void _runLint() {
-    final issues = EelLinter.lint(l10nOf(context), _code.text);
+    final text = _code.text;
+    final locale = Localizations.localeOf(context);
+    if (_lintedText == text && _lintedLocale == locale) return;
+    final issues = EelLinter.lint(l10nOf(context), text);
+    _lintedText = text;
+    _lintedLocale = locale;
     setState(() {
       _issues = issues;
       _updateErrorLines();
@@ -1694,26 +1709,40 @@ dbg = 0;
       );
     }
 
-    // 宽窄屏统一：状态提示与 [行,列,字数,A-/A+] 全部右对齐并尽量同行；
-    // 只有实在放不下时才逐项换行（每个 run 仍靠右）。
-    return Wrap(
-      alignment: WrapAlignment.end,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: AuraSpace.sm,
-      runSpacing: 2,
+    // 2026-12-27 用户裁定：状态（就绪/未编译/编译失败）右对齐；坐标、字符
+    // 统计、字号调整左对齐。左侧指标放不下时在自身 Wrap 内换行，状态始终
+    // 贴右缘。
+    return Row(
+      key: const ValueKey('liveprog-status-bar'),
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        statusBadge,
-        Text(
-          l.libLnCol(_cursorLine, _cursorCol),
-          style: monoOf(p, size: 11, color: p.textDim),
+        Expanded(
+          child: Wrap(
+            key: const ValueKey('liveprog-status-metrics'),
+            alignment: WrapAlignment.start,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AuraSpace.sm,
+            runSpacing: 2,
+            children: [
+              Text(
+                l.libLnCol(_cursorLine, _cursorCol),
+                style: monoOf(p, size: 11, color: p.textDim),
+              ),
+              Text(
+                l.lpChars(_code.text.length),
+                style: monoOf(p, size: 11, color: p.textDim),
+              ),
+              // UX-LIB-26：触屏字号缩放按钮（桌面 Ctrl+滚轮之外的人口）；
+              // 非默认字号时同一组内追加复位按钮（替代编辑区左上角悬浮 chip）。
+              ..._editorFontButtons(context, p, l),
+            ],
+          ),
         ),
-        Text(
-          l.lpChars(_code.text.length),
-          style: monoOf(p, size: 11, color: p.textDim),
+        const SizedBox(width: AuraSpace.sm),
+        KeyedSubtree(
+          key: const ValueKey('liveprog-status-badge'),
+          child: statusBadge,
         ),
-        // UX-LIB-26：触屏字号缩放按钮（桌面 Ctrl+滚轮之外的人口）；
-        // 非默认字号时同一组内追加复位按钮（替代编辑区左上角悬浮 chip）。
-        ..._editorFontButtons(context, p, l),
       ],
     );
   }
@@ -1744,7 +1773,10 @@ dbg = 0;
     );
     final textScaler = MediaQuery.textScalerOf(context);
 
-    return PageScaffold(
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        PageScaffold(
       eyebrow: l.lpEyebrowDsp,
       title: l.lpTitleEditor,
       pageId: 'liveprog',
@@ -2106,8 +2138,38 @@ dbg = 0;
           mcTarget: _mc,
         ),
       ],
+    ),
+        _TickerModeObserver(onChanged: _onTickerModeChanged),
+      ],
     );
   }
+}
+
+/// 只订阅 TickerMode 的零尺寸探针：切页时仅它重建，不带动整页。
+class _TickerModeObserver extends StatefulWidget {
+  final ValueChanged<bool> onChanged;
+  const _TickerModeObserver({required this.onChanged});
+
+  @override
+  State<_TickerModeObserver> createState() => _TickerModeObserverState();
+}
+
+class _TickerModeObserverState extends State<_TickerModeObserver> {
+  bool? _last;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_last == enabled) return;
+    _last = enabled;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onChanged(enabled);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /* ---- Tab 缩进意图 ---- */

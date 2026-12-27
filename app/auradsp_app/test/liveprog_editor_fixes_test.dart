@@ -17,6 +17,7 @@ import 'package:auradsp_app/features/liveprog/find_replace_bar.dart';
 import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
 import 'package:auradsp_app/features/liveprog/sliders/liveprog_sliders_panel.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
+import 'package:auradsp_app/features/shell.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 
 import 'dart:ui';
@@ -887,7 +888,7 @@ spl0 = 0;
       );
     });
 
-    testWidgets('16. 编译失败胶囊右侧原文右对齐，底部状态与指标同行右对齐', (
+    testWidgets('16. 编译失败胶囊右侧原文右对齐，底部指标左对齐、状态右对齐', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1200, 900);
@@ -920,20 +921,34 @@ spl0 = 0;
       expect(statusText, findsOneWidget);
       expect(lnCol, findsOneWidget);
       expect(chars, findsOneWidget);
-      final statusWrap = find
-          .ancestor(of: statusText, matching: find.byType(Wrap))
+      final metricsWrap = find
+          .ancestor(of: lnCol, matching: find.byType(Wrap))
           .first;
       expect(
-        tester.widget<Wrap>(statusWrap).alignment,
-        WrapAlignment.end,
-        reason: '底部状态行必须整体右对齐',
+        tester.widget<Wrap>(metricsWrap).alignment,
+        WrapAlignment.start,
+        reason: '坐标/字数/字号按钮必须左对齐',
       );
+      final statusBar = find.byKey(const ValueKey('liveprog-status-bar'));
+      final statusBadge = find.byKey(const ValueKey('liveprog-status-badge'));
+      expect(statusBar, findsOneWidget);
+      expect(statusBadge, findsOneWidget);
       final statusRect = tester.getRect(statusText);
       final lnRect = tester.getRect(lnCol);
       expect(
         (statusRect.center.dy - lnRect.center.dy).abs(),
         lessThan(4.0),
         reason: '编译状态与坐标/字数/字号按钮应同行显示',
+      );
+      expect(
+        tester.getRect(statusBadge).right,
+        closeTo(tester.getRect(statusBar).right, 1.0),
+        reason: '状态胶囊必须贴右缘',
+      );
+      expect(
+        lnRect.left,
+        closeTo(tester.getRect(metricsWrap).left, 1.0),
+        reason: '坐标指标必须贴左缘',
       );
       final plusButton = find
           .ancestor(
@@ -943,12 +958,12 @@ spl0 = 0;
           .first;
       expect(
         tester.getRect(plusButton).right,
-        closeTo(tester.getRect(statusWrap).right, 1.0),
-        reason: '状态行最右指标应贴右缘',
+        lessThanOrEqualTo(tester.getRect(statusBadge).left),
+        reason: '字号按钮属于左侧指标组，不得越过右侧状态',
       );
     });
 
-    testWidgets('17. 窄屏底部状态行不溢出且仍整体右对齐', (tester) async {
+    testWidgets('17. 窄屏底部状态行不溢出且指标左对齐、状态右对齐', (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -964,10 +979,79 @@ spl0 = 0;
       expect(tester.takeException(), isNull);
       final statusText = find.text(_zh.lpStatusError);
       expect(statusText, findsOneWidget);
-      final statusWrap = find
-          .ancestor(of: statusText, matching: find.byType(Wrap))
+      final lnCol = find.text(_zh.libLnCol(1, 1));
+      final metricsWrap = find
+          .ancestor(of: lnCol, matching: find.byType(Wrap))
           .first;
-      expect(tester.widget<Wrap>(statusWrap).alignment, WrapAlignment.end);
+      expect(tester.widget<Wrap>(metricsWrap).alignment, WrapAlignment.start);
+      final statusBar = find.byKey(const ValueKey('liveprog-status-bar'));
+      final statusBadge = find.byKey(const ValueKey('liveprog-status-badge'));
+      expect(
+        tester.getRect(statusBadge).right,
+        closeTo(tester.getRect(statusBar).right, 1.0),
+      );
+      expect(
+        tester.getRect(lnCol).left,
+        closeTo(tester.getRect(metricsWrap).left, 1.0),
+      );
+    });
+
+    testWidgets('18. 超大脚本切页不重建脚本页（TickerMode 切换仅探针重建）', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      final code =
+          '@sample\n${'spl0 = spl0 * 0.5 + sin(2*PI*440*t) * 0.1; ' * 1000}';
+      model.lpDraftCode = code;
+      model.lpStatus = -1;
+      model.lpError = 'compile failed';
+
+      var builds = 0;
+      final prev = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        if (element.widget is LiveprogPage) builds++;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = prev);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('zh'),
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: AppShell(model: model),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('shell.railNav.liveprog')),
+      );
+      await tester.pump();
+      expect(find.byType(LiveprogPage), findsOneWidget);
+      expect(builds, 1, reason: '首次进入脚本页只构建一次');
+
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(
+          find.byKey(const ValueKey<String>('shell.railNav.effects')),
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('shell.railNav.liveprog')),
+        );
+        await tester.pump();
+      }
+      expect(
+        builds,
+        1,
+        reason: '超大脚本切页不得重建整页（TickerMode 变化只应重建零尺寸探针）',
+      );
+      expect(model.lpDraftCode, code);
     });
   });
 }
