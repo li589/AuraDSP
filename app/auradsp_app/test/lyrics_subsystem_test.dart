@@ -11,6 +11,7 @@ import 'package:auradsp_app/features/visualizer/lyrics/services/online_lyrics_se
 import 'package:auradsp_app/features/visualizer/lyrics/views/lyric_view.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
@@ -1084,6 +1085,173 @@ void main() {
       await tester.pump();
 
       expect(calibrated, 0);
+    });
+
+    testWidgets('点歌词行不触发校准，只有右侧定位圆标触发', (tester) async {
+      final doc = LrcParser.parse('''
+[00:01.00]Hello world
+[00:05.00]Welcome to AuraDSP
+''');
+      int? calibrated;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: Scaffold(
+            body: SizedBox(
+              height: 360,
+              child: LyricView(
+                document: doc,
+                activeIndex: 0,
+                onLineCalibrate: (i) => calibrated = i,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Hello world'));
+      await tester.pump();
+      expect(calibrated, isNull, reason: '点歌词行不得跳转/校准');
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(gesture.removePointer);
+      await gesture.moveTo(tester.getCenter(find.text('Hello world')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byIcon(Icons.my_location_rounded).first);
+      await tester.pump();
+      expect(calibrated, 0, reason: '只有右侧定位圆标触发校准');
+    });
+
+    testWidgets('触屏定位圆标仅在用户活动后显示并自动隐藏', (tester) async {
+      final doc = LrcParser.parse('''
+[00:01.00]Hello world
+[00:05.00]Welcome to AuraDSP
+''');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: AuraInputScope(
+            child: Scaffold(
+              body: SizedBox(
+                height: 360,
+                child: LyricView(
+                  document: doc,
+                  activeIndex: 0,
+                  onLineCalibrate: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      double iconOpacity() => tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: find.byIcon(Icons.my_location_rounded).first,
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity;
+
+      expect(iconOpacity(), 0.0, reason: '触屏初始不显示定位圆标');
+
+      await tester.tapAt(tester.getCenter(find.text('Hello world')));
+      await tester.pump();
+      expect(iconOpacity(), 0.55, reason: '用户点击屏幕后显示定位圆标');
+
+      await tester.pump(const Duration(seconds: 3));
+      expect(iconOpacity(), 0.0, reason: '无操作后定位圆标自动隐藏');
+    });
+
+    testWidgets('歌词自动滚动不显示滚动条，用户拖动才显示', (tester) async {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 40; i++) {
+        buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
+      }
+      final doc = LrcParser.parse(buffer.toString());
+
+      Widget build(int active) => MaterialApp(
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            height: 320,
+            child: LyricView(document: doc, activeIndex: active),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(build(0));
+      await tester.pump();
+
+      Color? thumbColor() => tester
+          .widget<ScrollbarTheme>(find.byType(ScrollbarTheme))
+          .data
+          .thumbColor
+          ?.resolve(const <WidgetState>{});
+
+      expect(thumbColor(), Colors.transparent);
+
+      // 程序自动滚动到新行：不得显示滚动条。
+      await tester.pumpWidget(build(20));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(thumbColor(), Colors.transparent, reason: '歌词自动滚动不显示滚动条');
+
+      // 用户拖动：短暂显示滚动条，随后自动隐藏。
+      await tester.drag(find.byType(ListView), const Offset(0, -120));
+      await tester.pump();
+      expect(thumbColor(), isNot(Colors.transparent), reason: '用户拖动时显示滚动条');
+      await tester.pump(const Duration(seconds: 1));
+      expect(thumbColor(), Colors.transparent, reason: '停止拖动后滚动条自动隐藏');
+    });
+
+    testWidgets('末尾当前行仍可滚到居中位置', (tester) async {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 40; i++) {
+        buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
+      }
+      final doc = LrcParser.parse(buffer.toString());
+
+      Widget build(int active) => MaterialApp(
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            height: 320,
+            child: LyricView(document: doc, activeIndex: active),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(build(0));
+      await tester.pump();
+      await tester.pumpWidget(build(39));
+      await tester.pumpAndSettle();
+
+      final viewRect = tester.getRect(find.byType(LyricView));
+      final lineRect = tester.getRect(find.text('Line 39'));
+      final expectedCenter = viewRect.top + viewRect.height * 0.45;
+      expect(
+        (lineRect.center.dy - expectedCenter).abs(),
+        lessThan(40),
+        reason: '末尾当前行应滚到居中位置，而不是卡在底部',
+      );
     });
 
     // UX-VIZ-17：不再松手 900ms 自动拉回（浏览歌词会被拽走），

@@ -9,6 +9,7 @@ import '../../../core/design.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui_helpers.dart';
 import '../../../platform/adapters.dart';
+import '../../../platform/platform_profile.dart';
 import '../controllers/peak_physics_engine.dart';
 import '../controllers/waveform_synthesizer.dart';
 import '../lyrics/services/media_sync_service.dart';
@@ -94,6 +95,11 @@ class _VisualizerStageState extends State<VisualizerStage> {
   Timer? _hudHideTimer;
   bool _hudVisible = true;
 
+  /// 桌面全屏（软件全屏/仅视效）下鼠标静止后自动隐藏光标。
+  Timer? _cursorHideTimer;
+  bool _cursorHidden = false;
+  static const Duration _cursorHideDelay = Duration(seconds: 2);
+
   /// 菜单开合镜像：打开期间暂停底栏自动隐退（UX-VIZ-02），
   /// 舞台空白点击先关菜单（UX-VIZ-08）。
   bool _menuOpen = false;
@@ -146,6 +152,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
     _menuOpen = widget.menuOpenListenable?.value ?? false;
     widget.menuOpenListenable?.addListener(_onMenuOpenChanged);
     _startHudTimer();
+    _syncCursorAutoHide();
   }
 
   void _onMenuOpenChanged() {
@@ -185,6 +192,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
     if (visible == _windowVisible) return;
     _windowVisible = visible;
     _syncTimeline();
+    _syncCursorAutoHide();
   }
 
   /// 时间轴启停的唯一入口：四者同时成立才产帧（页面可见、窗口可见、
@@ -307,6 +315,10 @@ class _VisualizerStageState extends State<VisualizerStage> {
       // 回到页面：重开完整的 3s 可见窗口。
       _startHudTimer();
     }
+    if (oldWidget.displayMode != widget.displayMode ||
+        oldWidget.active != widget.active) {
+      _syncCursorAutoHide();
+    }
     if (oldWidget.spectrum != widget.spectrum) {
       oldWidget.spectrum.removeListener(_onSpectrumFrame);
       widget.spectrum.addListener(_onSpectrumFrame);
@@ -338,6 +350,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
   void dispose() {
     widget.menuOpenListenable?.removeListener(_onMenuOpenChanged);
     _hudHideTimer?.cancel();
+    _cursorHideTimer?.cancel();
     _timelineTimer?.cancel();
     _silenceTimer?.cancel();
     _stallTimer?.cancel();
@@ -367,6 +380,7 @@ class _VisualizerStageState extends State<VisualizerStage> {
   /// Timer 的 cancel+新建在 Dart 里是廉价操作，且每帧至多几次，
   /// 不需要额外节流；可靠性优先于这点开销。
   void _onUserPointerActivity() {
+    _showCursor();
     if (!_hudVisible) {
       _startHudTimer();
       if (mounted) setState(() => _hudVisible = true);
@@ -374,6 +388,37 @@ class _VisualizerStageState extends State<VisualizerStage> {
     }
     // 已可见：只续命，不重建。
     _startHudTimer();
+  }
+
+  bool get _shouldAutoHideCursor =>
+      widget.active &&
+      widget.displayMode.isExpanded &&
+      PlatformProfile.supportsWindowManagement &&
+      _windowVisible;
+
+  void _scheduleCursorHide() {
+    _cursorHideTimer?.cancel();
+    _cursorHideTimer = null;
+    if (!_shouldAutoHideCursor) return;
+    _cursorHideTimer = Timer(_cursorHideDelay, () {
+      if (!mounted || !_shouldAutoHideCursor) return;
+      if (!_cursorHidden) setState(() => _cursorHidden = true);
+    });
+  }
+
+  void _showCursor() {
+    if (_cursorHidden && mounted) setState(() => _cursorHidden = false);
+    _scheduleCursorHide();
+  }
+
+  void _syncCursorAutoHide() {
+    if (!_shouldAutoHideCursor) {
+      _cursorHideTimer?.cancel();
+      _cursorHideTimer = null;
+      if (_cursorHidden && mounted) setState(() => _cursorHidden = false);
+      return;
+    }
+    _scheduleCursorHide();
   }
 
   void _startHudTimer() {
@@ -649,6 +694,9 @@ class _VisualizerStageState extends State<VisualizerStage> {
         return false;
       },
       child: MouseRegion(
+        cursor: _cursorHidden
+            ? SystemMouseCursors.none
+            : MouseCursor.defer,
         onHover: (_) => _onUserPointerActivity(),
         child: Listener(
           onPointerDown: (_) => _onUserPointerActivity(),
