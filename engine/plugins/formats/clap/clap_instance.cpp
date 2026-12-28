@@ -1001,22 +1001,15 @@ public:
                 fs::create_directories(p.parent_path());
             }
 
-            // 原子写（审计·预设中2）：先写同目录 .tmp，插件保存成功且
-            // 写流无误、关闭无误后才 rename 覆盖目标。
-            const std::string tmpPath = preset_io::tmpPathFor(filePath);
-            std::ofstream ofs(tmpPath, std::ios::binary | std::ios::trunc);
-            if (!ofs) return;
-            ClapOstreamContext ctx{&ofs, false};
-            clap_ostream_t ostream = { &ctx, clapOstreamWrite };
-            bool savedOk = stateExt->save(m_plugin, &ostream) &&
+            // 原子写（审计·预设中2 + PLG-55）：唯一 .tmp + fsync + rename；
+            // 插件保存成功且写流无误、关闭无误后才覆盖目标。
+            ok = preset_io::writeFileAtomic(
+                filePath, [&](std::ofstream& ofs) {
+                    ClapOstreamContext ctx{&ofs, false};
+                    clap_ostream_t ostream = { &ctx, clapOstreamWrite };
+                    return stateExt->save(m_plugin, &ostream) &&
                            !ctx.failed && ofs.good();
-            ofs.close();
-            savedOk = savedOk && !ofs.fail();
-            if (savedOk) {
-                ok = preset_io::commitTmpFile(tmpPath, filePath);
-            } else {
-                preset_io::discardTmpFile(tmpPath);
-            }
+                });
         }, 5000);
         if (!done) m_threadAbandoned.store(true, std::memory_order_release);
         return done && ok;

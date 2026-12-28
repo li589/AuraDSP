@@ -15,6 +15,7 @@
 //   ASIOStop → 清 testKind → 等 rtInBlock 归零（墙钟 3s 上界，超限则保留
 //   缓冲不 free）→ dispose/exit → 毁引擎。
 #include "AsioBridge.h"
+#include "AsioControlQueue.h"
 
 #include "PluginBridge.h"
 #include "VizSilence.h"
@@ -44,66 +45,8 @@
 // 该线程串行执行，驱动对象在同一套间内生灭。RT 回调、引擎参数面、
 // status/viz 原子读不经此线程（零新增 RT 风险）。线程随进程存活
 // （与 SDK 单例同生命周期；桥 DLL 不中途卸载）。
-namespace asioctl {
-
-struct Job {
-    std::function<int()> fn;
-    int result = 0;
-    HANDLE done = nullptr;
-};
-
-HANDLE g_thread = nullptr;
-DWORD g_tid = 0;
-HANDLE g_ready = nullptr;
-INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
-constexpr UINT kJobMsg = WM_APP + 0x51;
-
-DWORD WINAPI ThreadMain(void*) {
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    MSG msg;
-    PeekMessage(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // 先建队列
-    SetEvent(g_ready);
-    while (GetMessage(&msg, nullptr, 0, 0) > 0) {
-        if (msg.message == kJobMsg) {
-            Job* j = (Job*)msg.lParam;
-            j->result = j->fn();
-            SetEvent(j->done);
-        } else {
-            TranslateMessage(&msg);
-            DispatchMessage(&msg);
-        }
-    }
-    CoUninitialize();
-    return 0;
-}
-
-BOOL CALLBACK InitCtl(PINIT_ONCE, PVOID, PVOID*) {
-    g_ready = CreateEvent(nullptr, TRUE, FALSE, nullptr);
-    g_thread = CreateThread(nullptr, 0, &ThreadMain, nullptr, 0, &g_tid);
-    if (g_thread && g_ready) WaitForSingleObject(g_ready, INFINITE);
-    return TRUE;
-}
-
-// 在控制线程上同步执行 f 并返回其结果。投递失败（线程未起）时退化为
-// 调用线程直接执行——保持旧行为兜底，绝不悬挂调用方。
-template <typename F>
-int Run(F&& f) {
-    InitOnceExecuteOnce(&g_once, &InitCtl, nullptr, nullptr);
-    if (!g_thread) return f();
-    Job j;
-    j.fn = std::forward<F>(f);
-    j.done = CreateEvent(nullptr, TRUE, FALSE, nullptr);
-    if (!j.done) return j.fn();
-    if (!PostThreadMessage(g_tid, kJobMsg, 0, (LPARAM)&j)) {
-        CloseHandle(j.done);
-        return j.fn();
-    }
-    WaitForSingleObject(j.done, INFINITE);
-    CloseHandle(j.done);
-    return j.result;
-}
-
-}  // namespace asioctl
+// asioctl 控制线程与有界等待已抽到 AsioControlQueue.h（WIN-59，2026-12-28）；
+// 本文件只保留桥内使用点。
 
 
 namespace {
@@ -725,8 +668,8 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
 
     // 3)-8) 在 STA 控制线程上执行（r57 P0，见 asioctl 定罪注释）。
     // 引擎 DLL 已在调用线程预加载完毕，loader lock 序不变；本 lambda
-    // 同步执行（Run 阻塞等待），引用捕获的局部量在等待期间均存活。
-    return asioctl::Run([&, buf_size, out_pair, channels]() -> int {
+    // 同步执行（Run 有界等待，WIN-59），引用捕获的局部量在等待期间均存活。
+    const int rc = asioctl::Run([&, buf_size, out_pair, channels]() -> int {
         // 3) 打开驱动（loadAsioDriver + ASIOInit）
         //    sysRef 传 GetConsoleWindow()：与 asio_tone 一致。FL Studio ASIO
         //    （ilwasapi2asio，WASAPI 包装驱动）实测对 sysRef=nullptr 敏感——
@@ -851,6 +794,11 @@ int asio_start_ex(const char* driver_name, const char* engine_dll,
         InterlockedExchange(&g_b.running, 1);
         return 0;
     });
+    if (rc == asioctl::kJobTimeout) {
+        snprintf(g_b.note, sizeof(g_b.note), "control-timeout");
+        g_b.startRc = rc;
+    }
+    return rc;
 }
 
 int asio_start(const char* driver_name, const char* engine_dll,
@@ -861,7 +809,7 @@ int asio_start(const char* driver_name, const char* engine_dll,
 
 int asio_stop() {
     std::lock_guard<std::recursive_mutex> hostLife(g_asioHostMutex);
-    return asioctl::Run([]() -> int {
+    const int rc = asioctl::Run([]() -> int {
         const bool wasRunning =
             InterlockedCompareExchange(&g_b.running, 0, 0) != 0;
         // 幂等：未运行且无待清理会话。RV27-B-02：pluginCleanupPending
@@ -909,6 +857,10 @@ int asio_stop() {
         DestroyEngine();
         return 0;
     });
+    if (rc == asioctl::kJobTimeout) {
+        snprintf(g_b.note, sizeof(g_b.note), "control-timeout");
+    }
+    return rc;
 }
 
 // ---------------------------------------------------------------------------

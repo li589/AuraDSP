@@ -152,6 +152,15 @@ target_compile_options(bridge_control_lock_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET bridge_control_lock_test PROPERTY CXX_STANDARD 20)
 set_property(TARGET bridge_control_lock_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
+# WIN-59（2026-12-28）：ASIO STA 控制队列有界等待单测（不依赖 ASIO SDK）。
+add_executable(asio_control_queue_test
+    "${ASIOBRIDGE}/asio_control_queue_test.cpp"
+)
+target_include_directories(asio_control_queue_test PRIVATE "${ASIOBRIDGE}")
+target_compile_options(asio_control_queue_test PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET asio_control_queue_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET asio_control_queue_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+
 
 
 add_library(auraapo_inspect STATIC

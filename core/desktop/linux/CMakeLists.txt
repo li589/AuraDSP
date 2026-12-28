@@ -424,7 +424,7 @@ if(AURADSP_ENABLE_PLUGINS)
         m
     )
     foreach(case_name pump bypass status hint reuse fallback generation ready applied outcome interleaved
-        interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
+        interleaved_unload unload_lock unbypass reactivate_fail queue_stats process_bypass)
         add_test(NAME plugin_control_async_${case_name}
             COMMAND test_plugin_control_async ${case_name})
     endforeach()
@@ -434,8 +434,17 @@ if(AURADSP_ENABLE_PLUGINS)
         plugin_control_async_applied plugin_control_async_outcome
         plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
-    plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
+    plugin_control_async_reactivate_fail plugin_control_async_process_bypass PROPERTIES TIMEOUT 15)
     set_tests_properties(plugin_control_async_queue_stats PROPERTIES TIMEOUT 30)
+
+    # PLG-55（2026-12-28）：预设原子写单测（唯一 tmp + fsync + 失败不覆盖）。
+    add_executable(test_preset_io
+        "${API}/plugins/tests/preset_io_test.cpp"
+    )
+    set_property(TARGET test_preset_io PROPERTY CXX_STANDARD 20)
+    target_include_directories(test_preset_io PRIVATE "${API}")
+    add_test(NAME preset_io_atomic COMMAND test_preset_io)
+    set_tests_properties(preset_io_atomic PROPERTIES TIMEOUT 15)
 
     # PLG-24/63/74 钉子：delay 0 历史、JSON UTF-8 校验、POSIX Sleep/线程 id/UTF 严格。
     add_executable(test_plugin_util_nails
