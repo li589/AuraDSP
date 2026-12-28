@@ -23,6 +23,7 @@
 #include "../../04_asio_client/AsioHost.h"
 #include "AsioDriverShared.h"  // 虚拟 ASIO 驱动遥测契约（S3）
 #include "../../common/HostGeometry.h"
+#include "../../common/SehEngineGuard.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"  // TryLoadEngine / FillTestSignal / FnEng*
 
 #include <cstdio>
@@ -132,6 +133,8 @@ struct BridgeCtl {
     // 运行态
     volatile LONG running = 0;
     volatile LONG userBypass = 0;
+    // WIN-04：引擎调用 SEH 异常闩锁；置位后 RT 直通、控制面不再进引擎。
+    volatile LONG engineFault = 0;
     // WIN-03 quarantine：stop 排空超时（RT 卡在已释放路径）时整会话隔离。
     // 置位后跳过 close/DestroyEngine（不释放 RT 仍可能踩的 scratch/代码），
     // 会话不可复用；下次 start 检测到该标志即整会话重建（丢弃旧句柄而非
@@ -314,8 +317,9 @@ void BridgeSink(void* ctx, float* in, float* out, int frames) {
         // B2c：桥按 io 声道数交织填充，文件多声道直通/立体声铺前对）。
         vmcore::FillTestSignalN(&c->tc, in, frames, ch);
     }
-    if (c->userBypass) {
-        // 用户旁路：跳过 process，输入直通（测试信号同样直通）。
+    if (c->userBypass ||
+        InterlockedCompareExchange(&c->engineFault, 0, 0) != 0) {
+        // 用户旁路或引擎故障闩锁：跳过 process，输入直通（测试信号同样直通）。
         memcpy(out, in, bytes);
         return;
     }
@@ -356,8 +360,13 @@ void BridgeSink(void* ctx, float* in, float* out, int frames) {
         }
         const auradsp_geometry expectedAbi{
             expected.generation, expected.channels, expected.mode};
-        if (c->processGeometry(c->engine, engineIn, engineOut, frames,
-                               &expectedAbi) != AURADSP_OK) {
+        const int prc = aura_seh::ProcessGeometry(
+            c->processGeometry, c->engine, engineIn, engineOut, frames,
+            &expectedAbi);
+        if (prc < 0) {
+            InterlockedExchange(&c->engineFault, 1);
+        }
+        if (prc != 1) {
             // 控制请求竞争中 expected 可能已不再是 active/pending；失败关闭，
             // 不猜宽度、不触碰错误 stride 的输出缓冲。
             memset(out, 0, bytes);
@@ -383,7 +392,8 @@ void BridgeSink(void* ctx, float* in, float* out, int frames) {
 
 // "id=f1.5;gain=i3" 解析并下发引擎 handle（Dart 线程，无 RT 约束）。
 void ApplyParamsString(const char* s, int forcedChannels) {
-    if (!g_b.setParam || !g_b.engine || !g_b.requestGeometry) {
+    if (!g_b.setParam || !g_b.engine || !g_b.requestGeometry ||
+        InterlockedCompareExchange(&g_b.engineFault, 0, 0) != 0) {
         ++g_b.paramsFailed;
         return;
     }
@@ -417,11 +427,25 @@ void ApplyParamsString(const char* s, int forcedChannels) {
         }
         if (strchr(vs, '.') || strchr(vs, 'e') || strchr(vs, 'E')) {
             const float f = (float)atof(vs);
-            if (g_b.setParam(g_b.engine, id, &f, 4) != 0) ++g_b.paramsFailed;
+            const int rc = aura_seh::SetParam(g_b.setParam, g_b.engine, id, &f,
+                                              sizeof(float));
+            if (rc < 0) {
+                InterlockedExchange(&g_b.engineFault, 1);
+                ++g_b.paramsFailed;
+                return;
+            }
+            if (rc == 0) ++g_b.paramsFailed;
             else ++g_b.paramsApplied;
         } else {
             const int32_t iv = (int32_t)atoi(vs);
-            if (g_b.setParam(g_b.engine, id, &iv, 4) != 0) ++g_b.paramsFailed;
+            const int rc = aura_seh::SetParam(g_b.setParam, g_b.engine, id, &iv,
+                                              sizeof(int32_t));
+            if (rc < 0) {
+                InterlockedExchange(&g_b.engineFault, 1);
+                ++g_b.paramsFailed;
+                return;
+            }
+            if (rc == 0) ++g_b.paramsFailed;
             else ++g_b.paramsApplied;
         }
     }
@@ -435,6 +459,7 @@ void ApplyParamsString(const char* s, int forcedChannels) {
 void DestroyEngine() {
     if (g_b.engine && g_b.destroy) g_b.destroy(g_b.engine);
     g_b.engine = nullptr;
+    InterlockedExchange(&g_b.engineFault, 0);
     if (g_b.engMod) FreeLibrary(g_b.engMod);
     g_b.engMod = nullptr;
     g_b.create = nullptr;
@@ -482,6 +507,7 @@ void ResetSession() {
     // start 入口/停止出口的会话态复位（不动 host——由 open/close 自理）。
     memset(&g_b.tc, 0, sizeof(g_b.tc));
     g_b.userBypass = 0;
+    InterlockedExchange(&g_b.engineFault, 0);
     g_b.startRc = -99;
     g_b.note[0] = '\0';
     g_b.paramsApplied = 0;
@@ -1097,7 +1123,12 @@ int asio_set_param(const char* id, int isFloat, const void* v4) {
                             : RequestBridgeMode(value != 0 ? 1 : 0);
         return ok ? 0 : -3;
     }
-    if (g_b.setParam(g_b.engine, id, v4, 4) != 0) return -3;
+    const int rc = aura_seh::SetParam(g_b.setParam, g_b.engine, id, v4, 4);
+    if (rc < 0) {
+        InterlockedExchange(&g_b.engineFault, 1);
+        return -3;
+    }
+    if (rc == 0) return -3;
     // 参数面可能发布新几何代（spatial.output / channels.layout）；刷新宿主
     // requested 代号，下一块才能按新代激活，而不是停在旧 active。
     // L15：几何刷新失败不得把已成功写入引擎的参数判失败。
@@ -1113,22 +1144,38 @@ int asio_set_param_str(const char* id, const char* utf8, int bytes) {
     if (!id || !utf8 || bytes < 0 || bytes > 256 * 1024) return -2;
     if (!g_b.setParam || !g_b.engine) return -3;
     // 引擎内部拷贝编译，返回后调用方缓冲可释放；失败时引擎保留旧程序。
-    return (g_b.setParam(g_b.engine, id, utf8, (unsigned)bytes) == 0) ? 0
-                                                                     : -4;
+    const int rc =
+        aura_seh::SetParam(g_b.setParam, g_b.engine, id, utf8, (unsigned)bytes);
+    if (rc < 0) {
+        InterlockedExchange(&g_b.engineFault, 1);
+        return -4;
+    }
+    return rc == 1 ? 0 : -4;
 }
 
 int asio_get_param(const char* id, int isFloat, void* out4) {
     (void)isFloat;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return -1;
     if (!id || !out4 || !g_b.getParam || !g_b.engine) return -2;
-    return (g_b.getParam(g_b.engine, id, out4, 4) == 0) ? 0 : -3;
+    const int rc = aura_seh::GetParam(g_b.getParam, g_b.engine, id, out4, 4);
+    if (rc < 0) {
+        InterlockedExchange(&g_b.engineFault, 1);
+        return -3;
+    }
+    return rc == 1 ? 0 : -3;
 }
 
 int asio_get_param_str(const char* id, char* out, int cap) {
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return -1;
     if (!id || !out || cap <= 1 || !g_b.getParam || !g_b.engine) return -2;
     out[0] = 0;
-    if (g_b.getParam(g_b.engine, id, out, (unsigned)cap) != 0) return -3;
+    const int rc =
+        aura_seh::GetParam(g_b.getParam, g_b.engine, id, out, (unsigned)cap);
+    if (rc < 0) {
+        InterlockedExchange(&g_b.engineFault, 1);
+        return -3;
+    }
+    if (rc == 0) return -3;
     out[cap - 1] = 0;  // 引擎保证 NUL 结尾，这里再兜一层
     return (int)strlen(out);
 }
@@ -1137,7 +1184,11 @@ int asio_viz_read(void* out1600, int count) {
     if (!out1600 || count <= 0) return -1;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.vizRead || !g_b.engine) return 0;
-    const int n = (int)g_b.vizRead(g_b.engine, out1600, (uint32_t)count);
+    const int n = aura_seh::VizRead(g_b.vizRead, g_b.engine, out1600, count);
+    if (n < 0) {
+        InterlockedExchange(&g_b.engineFault, 1);
+        return 0;
+    }
     if (n > 0) return n;
     // P3 收口：GATED 时不跑 process，引擎 ring 无新帧；补一帧合法静音帧。
     // 旁路/测试注入期间门控不 Tick（gated 可能是旧值），一律不补。
@@ -1155,7 +1206,13 @@ int asio_pcm_read(void* out, int frames) {
     if (!out || frames <= 0) return -1;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_b.pcmRead || !g_b.engine) return 0;
-    return (int)g_b.pcmRead(g_b.engine, (float*)out, (uint32_t)frames);
+    const int n =
+        aura_seh::PcmRead(g_b.pcmRead, g_b.engine, (float*)out, (uint32_t)frames);
+    if (n < 0) {
+        InterlockedExchange(&g_b.engineFault, 1);
+        return 0;
+    }
+    return n;
 }
 
 // §7-2（P-028）桥 ABI 协商：返回桥编译所依据的引擎 ABI 版本（viz 帧布局代际）。

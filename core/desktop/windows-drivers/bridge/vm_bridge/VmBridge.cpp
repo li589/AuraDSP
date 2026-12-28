@@ -10,6 +10,7 @@
 #include "PluginBridge.h"
 #include "VizSilence.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"
+#include "../../common/SehEngineGuard.h"
 #include "../../02_voicemeeter_client/VmRemoteLoader.h"
 
 #include <cstdio>
@@ -90,6 +91,27 @@ struct BridgeCtl {
 };
 
 BridgeCtl g_b;
+
+// WIN-04：引擎控制面调用 SEH 守卫；异常置 ctx.engineFault 闩锁。
+static int VmSetParam(FnEngSetParam fn, void* eng, const char* id,
+                      const void* v, unsigned int bytes) {
+    const int rc = aura_seh::SetParam(fn, eng, id, v, bytes);
+    if (rc < 0) InterlockedExchange(&g_b.ctx.engineFault, 1);
+    return rc;
+}
+
+static int VmGetParam(FnEngGetParam fn, void* eng, const char* id, void* out,
+                      unsigned int bytes) {
+    const int rc = aura_seh::GetParam(fn, eng, id, out, bytes);
+    if (rc < 0) InterlockedExchange(&g_b.ctx.engineFault, 1);
+    return rc;
+}
+
+static int VmVizRead(FnEngVizRead fn, void* eng, void* out, int count) {
+    const int rc = aura_seh::VizRead(fn, eng, out, count);
+    if (rc < 0) InterlockedExchange(&g_b.ctx.engineFault, 1);
+    return rc;
+}
 
 // 插件槽转发（BUGFIX 2026-10-22：由「仅 A1 = eng[0]」改为**全部组引擎**）。
 // 根因：VM 多总线版面（Banana/Potato）每组 8 声道独立 handle，用户监听的
@@ -987,7 +1009,8 @@ void MirrorReplay(FnEngSetParam setParam) {
         bool all = LiveEngineCount() > 0;
         for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
             if (!g_b.ctx.eng[g]) continue;  // 关掉的路没有句柄
-            if (setParam(g_b.ctx.eng[g], e.id, v, 4) != 0) {
+            const int rc = VmSetParam(setParam, g_b.ctx.eng[g], e.id, v, 4);
+            if (rc != 1) {
                 all = false;
                 break;
             }
@@ -1082,9 +1105,8 @@ int StrMirrorReplay(FnEngSetParam setParam) {
         bool all = LiveEngineCount() > 0;
         for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
             if (!g_b.ctx.eng[g]) continue;
-            if (setParam(g_b.ctx.eng[g], e.id, e.text.c_str(),
-                         (unsigned)e.text.size()) !=
-                0) {
+            if (VmSetParam(setParam, g_b.ctx.eng[g], e.id, e.text.c_str(),
+                           (unsigned)e.text.size()) != 1) {
                 all = false;
                 break;
             }
@@ -1264,7 +1286,7 @@ static bool MirrorReplayOne(int g, void* e, FnEngSetParam setP) {
             continue;
         }
         const void* v = m.isFloat ? (const void*)&m.f : (const void*)&m.i;
-        setP(e, m.id, v, 4);
+        if (VmSetParam(setP, e, m.id, v, 4) < 0) return false;
     }
     channels = (channels == 4 || channels == 6 || channels == 8) ? channels : 2;
     return RequestGroupGeometry(g, e, channels, mode == 1 ? 1 : 0);
@@ -1287,7 +1309,7 @@ static void ApplyLiveprogEnable(void* e, FnEngSetParam setP) {
             }
         }
     }
-    if (found) setP(e, "liveprog.enable", &on, 4);
+    if (found) (void)VmSetParam(setP, e, "liveprog.enable", &on, 4);
 }
 
 // CHANGE 重建路径：代码回放完成后，对全部在用句柄落"已应用"状态。
@@ -1332,7 +1354,7 @@ static bool CreateGroupEngineLocked(int g, float sr) {
     // 2) 脚本：先编译代码；编译成功后才按"已应用"状态启用。
     for (int i = 0; i < g_strMirrorN; ++i) {
         const StrMirrorEnt& s = g_strMirror[i];
-        if (setP) setP(e, s.id, s.text, (unsigned)s.bytes);
+        if (setP) (void)VmSetParam(setP, e, s.id, s.text, (unsigned)s.bytes);
     }
     ApplyLiveprogEnable(e, setP);
     // 3) 插件由后台线程装载（重插件 2-4s，期间该路链关闭=直通）。
@@ -1571,7 +1593,7 @@ void ApplyParamsString(const char* s) {
                 okAll = LiveEngineCount() > 0;
                 for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
                     if (!g_b.ctx.eng[g]) continue;
-                    if (setParam(g_b.ctx.eng[g], id, &f, 4) != 0) {
+                    if (VmSetParam(setParam, g_b.ctx.eng[g], id, &f, 4) != 1) {
                         okAll = false;
                         break;
                     }
@@ -1595,7 +1617,7 @@ void ApplyParamsString(const char* s) {
                 okAll = LiveEngineCount() > 0;
                 for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
                     if (!g_b.ctx.eng[g]) continue;
-                    if (setParam(g_b.ctx.eng[g], id, &iv, 4) != 0) {
+                    if (VmSetParam(setParam, g_b.ctx.eng[g], id, &iv, 4) != 1) {
                         okAll = false;
                         break;
                     }
@@ -2361,7 +2383,9 @@ int vb_set_param(const char* id, int isFloat, const void* v4) {
     {
         std::lock_guard<std::mutex> eng(g_engineMut);
         for (int g = 0; g < g_b.ctx.nEng; ++g) {
-            if (g_b.ctx.eng[g] && setParam(g_b.ctx.eng[g], id, v4, 4) == 0) ++ok;
+            if (g_b.ctx.eng[g] &&
+                VmSetParam(setParam, g_b.ctx.eng[g], id, v4, 4) == 1)
+                ++ok;
         }
         // 双耳是否真正生效由泵按“两个开关 && 工作声道数>=4”判定（与引擎同口径）。
         if (!isFloat && strcmp(id, "spatial.binaural") == 0)
@@ -2393,7 +2417,8 @@ int vb_set_param_str(const char* id, const char* utf8, int bytes) {
     if (!setParam) return -4;
     int ok = 0;
     for (int g = 0; g < g_b.ctx.nEng; ++g) {
-        if (g_b.ctx.eng[g] && setParam(g_b.ctx.eng[g], id, utf8, (unsigned)bytes) == 0)
+        if (g_b.ctx.eng[g] &&
+            VmSetParam(setParam, g_b.ctx.eng[g], id, utf8, (unsigned)bytes) == 1)
             ++ok;
     }
     // 全成功才记镜像（编译失败时引擎保留旧程序，镜像必须跟这个语义对齐，
@@ -2409,7 +2434,8 @@ int vb_get_param(const char* id, int isFloat, void* out4) {
     // A1 关路后 eng[0] 为空：读操作回落到第一个在用句柄（不再因关 A1 读不到）。
     void* e = PluginEngine();
     if (!id || !out4 || !g_b.getParam || !e) return -2;
-    return g_b.getParam(e, id, out4, 4) == 0 ? 0 : -3;
+    const int rc = VmGetParam(g_b.getParam, e, id, out4, 4);
+    return rc == 1 ? 0 : -3;
 }
 
 int vb_get_param_str(const char* id, char* out, int cap) {
@@ -2417,7 +2443,7 @@ int vb_get_param_str(const char* id, char* out, int cap) {
     void* e = PluginEngine();
     if (!id || !out || cap <= 1 || !g_b.getParam || !e) return -2;
     out[0] = 0;
-    if (g_b.getParam(e, id, out, (unsigned)cap) != 0) return -3;
+    if (VmGetParam(g_b.getParam, e, id, out, (unsigned)cap) != 1) return -3;
     out[cap - 1] = 0;  // 引擎保证 NUL 结尾，这里再兜一层
     return (int)strlen(out);
 }
@@ -2480,7 +2506,7 @@ int vb_viz_read(void* out1600, int count) {
         return g_silentViz.Emit(
             out1600, 0, vmcore::NormalizeWorkCh(g_b.ctx.workCh));
     }
-    const int n = g_b.vizRead(g_b.ctx.eng[g], out1600, count);
+    const int n = VmVizRead(g_b.vizRead, g_b.ctx.eng[g], out1600, count);
     if (n > 0) return n;
     // P3 收口：门控 GATED 后桥不再调 process，引擎 ring 不再产帧。整桥静音
     // 时补一帧合法静音帧，UI 不再先冻结 1.5s 等 stale 兜底。旁路/测试注入

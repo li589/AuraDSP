@@ -136,7 +136,8 @@ check("driver stability re-check", "m_params->writeSeq != s1" in driver)
 check("driver version parity guard",
       "m_params->version != ASIO_DRIVER_PARAMS_VERSION" in driver)
 check("driver applies via ApplyParamsString",
-      "ApplyParamsString(m_engine, snapshot" in driver)
+      "ApplyParamsStringGuarded(&m_engineLoader, m_engine" in driver and
+      "snapshot.c_str()" in driver)
 check("driver snapshots string slots under seqlock",
       "ASIO_DRIVER_PARAMS_STR_MASK_SLOT" in driver and
       "kAsioStrSlotOffsets" in driver and
@@ -144,8 +145,9 @@ check("driver snapshots string slots under seqlock",
       "m_pendingStrings" in driver and
       "m_pendingStrMask" in driver)
 check("driver applies string slots after payload",
-      "ApplyStringSlots(m_engine, strMask, strSnapshot)" in driver and
-      "ApplyStringSlots(m_engine, strMaskSnapshot, strSnapshot)" in driver)
+      "ApplyStringSlotsGuarded(&m_engineLoader, m_engine, strMask," in driver and
+      "ApplyStringSlotsGuarded(&m_engineLoader, m_engine, strMaskSnapshot," in driver and
+      "strSnapshot)" in driver)
 check("loader applies string slots with NUL-terminated text",
       "ApplyStringSlots" in loader and
       "kAsioStrSlotIds" in loader and
@@ -165,9 +167,19 @@ check("driver bypass from block",
       "m_bypass.store(bypass != 0" in driver)
 check("driver absent-block retry", "m_paramsRetry" in driver)
 pump_body = func_body(driver, "DWORD AuraAsioDriver::PumpLoop()")
+control_body = func_body(driver, "DWORD AuraAsioDriver::ControlLoop()")
 check("non-RT control worker pulls params",
       "PullParamsFromBlock();" in driver and
       "PullParamsFromBlock();" not in pump_body)
+check("WIN-54 sink reopen moved to control thread double-buffer handoff",
+      "m_sinkHost.Reload();" in control_body and
+      "m_sinkHost.Acquire()" in pump_body and
+      "m_sinkHost.Release(" in pump_body and
+      "m_wasapiSink" not in pump_body and
+      "m_sinkReloadReq" not in pump_body)
+check("WIN-54 pump tail spin uses YieldProcessor + QPC",
+      "YieldProcessor();" in pump_body and
+      "WaitForSingleObject(m_hStopEvent, 0) != WAIT_TIMEOUT" in pump_body)
 check("MMCSS pump never applies params or requests geometry",
       bool(pump_body) and
       "ApplyParamsString" not in pump_body and

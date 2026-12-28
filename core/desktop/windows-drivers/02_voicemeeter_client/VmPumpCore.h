@@ -25,6 +25,7 @@
 
 #include "auradsp_engine.h"  // 几何 ABI 类型；函数仍由宿主运行期解析
 #include "../common/DllSearch.h"  // auradll::LibraryCandidates（统一搜索口径 2026-12-02）
+#include "../common/SehEngineGuard.h"  // WIN-04 引擎调用 SEH 守卫
 #include "SilenceGate.h"
 #include "chain/channel_map.h"  // 声道适配统一表（第五十五轮）
 
@@ -163,6 +164,8 @@ struct PumpCtx {
     // 用户旁路（bridge 用；pump 不碰，恒 0 即原行为）：置位时跳过 process，
     // 输入直通输出（测试注入仍生效：先填 scratchIn 再直通，与进程内 bypass?src:eng 同义）。
     volatile LONG userBypass = 0;
+    // WIN-04：引擎调用 SEH 异常闩锁；置位后该组转直通、不再进引擎。
+    volatile LONG engineFault = 0;
     // 总线处理掩码（bit g = 第 g 组进 DSP；0 = 该总线直通）。桥经 vb_set_bus_mask
     // 下发；电平表照常计量（仅跳过 process），重开即恢复，无需等 idle 退出。
     // 出厂只开 A1/A2（0x03）：其余总线按需建句柄，未建组走主对透传。
@@ -601,10 +604,17 @@ inline LONG SyncGeometryAtBlockStart(PumpCtx* c, int groups, long mask,
         const int32_t mode = InterlockedCompareExchange(
             &c->requestedMode[g], 0, 0);
         auradsp_geometry expected{requested, channels, mode};
-        const bool matches = c->getActiveGeometry &&
-            c->getActiveGeometry(c->eng[g], &active) == AURADSP_OK &&
-            requested != 0 && active.generation == requested &&
-            active.channels == channels && active.mode == mode;
+        int activeRc = 0;
+        if (c->getActiveGeometry) {
+            activeRc = aura_seh::GetActiveGeometry(c->getActiveGeometry,
+                                                   c->eng[g], &active);
+            if (activeRc < 0) {
+                InterlockedExchange(&c->engineFault, 1);
+            }
+        }
+        const bool matches = activeRc == 1 && requested != 0 &&
+            active.generation == requested && active.channels == channels &&
+            active.mode == mode;
         if (matches) {
             expected = active;
         } else {
@@ -632,10 +642,22 @@ inline LONG SyncGeometryAtBlockStart(PumpCtx* c, int groups, long mask,
 inline bool ProcessEngineGeometry(PumpCtx* c, void* eng, const float* in,
                                   float* out, int frames,
                                   const auradsp_geometry& expected) {
-    if (c->processGeometry)
-        return c->processGeometry(eng, in, out, frames, &expected) == AURADSP_OK;
+    if (InterlockedCompareExchange(&c->engineFault, 0, 0) != 0) return false;
+    if (c->processGeometry) {
+        const int rc = aura_seh::ProcessGeometry(c->processGeometry, eng, in,
+                                                 out, frames, &expected);
+        if (rc < 0) {
+            InterlockedExchange(&c->engineFault, 1);
+            return false;
+        }
+        return rc == 1;
+    }
     if (c->process) {
-        c->process(eng, in, out, frames);
+        const int rc = aura_seh::Process(c->process, eng, in, out, frames);
+        if (rc < 0) {
+            InterlockedExchange(&c->engineFault, 1);
+            return false;
+        }
         return true;
     }
     return false;
@@ -841,6 +863,7 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
         // 用户旁路本就直通，两者都不门控）。GATED 时整组 8 通道输出写零——
         // 严禁留 VB 缓冲旧数据（那会变成嗡嗡声，方案风险清单 6）。
         if (c->gate[g].enabled && testKind == 0 && !c->userBypass &&
+            InterlockedCompareExchange(&c->engineFault, 0, 0) == 0 &&
             c->gate[g].Tick(gateInPeak, n)) {
             for (long ch = base; ch < base + 8; ++ch) {
                 if (ab->w[ch]) memset(ab->w[ch], 0, (size_t)n * sizeof(float));
@@ -849,8 +872,9 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
             return;
         }
         bool outSilent = true;
-        if (c->userBypass) {
-            // 用户旁路：跳过 process，输入直通（测试信号同样直通）。
+        if (c->userBypass ||
+            InterlockedCompareExchange(&c->engineFault, 0, 0) != 0) {
+            // 用户旁路或引擎故障闩锁：跳过 process，输入直通（测试信号同样直通）。
             for (long i = 0; i < n; ++i) {
                 outL[i] = inL[i];
                 outR[i] = inR[i];

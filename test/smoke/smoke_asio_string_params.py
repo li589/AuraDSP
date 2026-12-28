@@ -266,7 +266,8 @@ check("loader applies v4 string slots via kAsioStrSlotIds",
 check("driver reads v3 string slots under seqlock",
       "ASIO_DRIVER_PARAMS_STR_MASK_SLOT" in driver
       and "kAsioStrSlotOffsets" in driver and "kAsioStrSlotCaps" in driver
-      and "ApplyStringSlots(m_engine, strMask, strSnapshot)" in driver)
+      and "ApplyStringSlotsGuarded(&m_engineLoader, m_engine, strMask," in driver
+      and "strSnapshot)" in driver)
 check("App publisher writes v4 string slots under seqlock",
       "_packStringSlots()" in dart_asio and "packAsioStringSlot" in dart_asio
       and "_u32![8] = strPack.mask" in dart_asio

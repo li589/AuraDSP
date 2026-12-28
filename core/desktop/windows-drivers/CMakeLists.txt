@@ -142,6 +142,17 @@ target_compile_options(silence_gate_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET silence_gate_test PROPERTY CXX_STANDARD 20)
 set_property(TARGET silence_gate_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
+# WIN-04（2026-12-28）：原生引擎调用 SEH 守卫单测（注入访问违例）。
+add_executable(seh_engine_guard_test
+    "${CMAKE_CURRENT_SOURCE_DIR}/common/seh_engine_guard_test.cpp"
+)
+target_include_directories(seh_engine_guard_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/common"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
+target_compile_options(seh_engine_guard_test PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET seh_engine_guard_test PROPERTY CXX_STANDARD 20)
+set_property(TARGET seh_engine_guard_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+
 # S3-A1 门禁：原生桥控制锁（ab_start/ab_stop/set_param/set_param_str/bypass/
 # get_param 串行化，无重叠进入 legacy 实现、无死锁）。驱动无关。
 add_executable(bridge_control_lock_test
