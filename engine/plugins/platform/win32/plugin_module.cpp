@@ -226,42 +226,61 @@ void module_set_thread_trust(const ModuleTrustedIdentity* identity) {
     g_thread_trust = identity;
 }
 
-void* module_open_utf8(const char* utf8_path) {
+ModuleLoadToken module_open_utf8(const char* utf8_path) {
+    ModuleLoadToken token;
     if (!utf8_path) {
         clear_trust_error();
         SetLastError(ERROR_INVALID_PARAMETER);
-        return nullptr;
+        return token;
     }
     if (const ModuleTrustedIdentity* trust = module_thread_trust()) {
-        return open_trusted(utf8_path, *trust);
+        token.handle = open_trusted(utf8_path, *trust);
+        return token;
     }
     clear_trust_error();
     const std::wstring wide = utf8ToWide(utf8_path);
-    return reinterpret_cast<void*>(
+    token.handle = reinterpret_cast<void*>(
         LoadLibraryExW(wide.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH));
+    return token;
 }
 
-void* module_symbol(void* module, const char* symbol_name) {
-    if (!module || !symbol_name) return nullptr;
+void* module_symbol(ModuleLoadToken& token, const char* symbol_name) {
+    if (!module_token_valid(token) || !symbol_name) return nullptr;
     return reinterpret_cast<void*>(
-        GetProcAddress(reinterpret_cast<HMODULE>(module), symbol_name));
+        GetProcAddress(reinterpret_cast<HMODULE>(token.handle), symbol_name));
 }
 
-void module_close(void* module) {
-    if (module) FreeLibrary(reinterpret_cast<HMODULE>(module));
+void module_mark_abandoned(ModuleLoadToken& token) {
+    if (module_token_valid(token)) token.releaseMode = ModuleReleaseMode::Abandon;
 }
 
-void module_abandon(void* module) {
-    // 保命泄漏（port/module.h 2026-12-10 定罪）：登记后永不 FreeLibrary。
-    // 同一 DLL 再被 LoadLibrary 时引用计数复用同一映像，登记仅作去重。
-    if (!module) return;
-    static std::mutex s_mutex;
-    static std::vector<void*> s_abandoned;
-    std::lock_guard<std::mutex> lock(s_mutex);
-    for (void* h : s_abandoned) {
-        if (h == module) return;
+ModuleReleaseOutcome module_release(ModuleLoadToken& token) {
+    if (!module_token_valid(token)) {
+        token.handle = nullptr;
+        token.released = true;
+        return ModuleReleaseOutcome::Invalid;
     }
-    s_abandoned.push_back(module);
+    void* handle = token.handle;
+    token.handle = nullptr;
+    token.released = true;
+    if (token.releaseMode == ModuleReleaseMode::Abandon) {
+        // 保命泄漏（port/module.h 2026-12-10 定罪）：登记后永不 FreeLibrary。
+        // 同一 DLL 再被 LoadLibrary 时引用计数复用同一映像，登记仅作去重。
+        static std::mutex s_mutex;
+        static std::vector<void*> s_abandoned;
+        std::lock_guard<std::mutex> lock(s_mutex);
+        bool seen = false;
+        for (void* h : s_abandoned) {
+            if (h == handle) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) s_abandoned.push_back(handle);
+        return ModuleReleaseOutcome::Abandoned;
+    }
+    FreeLibrary(reinterpret_cast<HMODULE>(handle));
+    return ModuleReleaseOutcome::Closed;
 }
 
 unsigned long module_last_error() {

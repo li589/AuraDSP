@@ -326,6 +326,10 @@ public:
             return fail("Failed to load VST2 DLL: " +
                         std::string(platform::module_last_error_text()));
         }
+        // PLG-60：VST2 实例层接管 token 后一律 Abandon（含未走到
+        // VSTPluginMain 的失败路径，保持旧 module_abandon 行为）；
+        // 释放只走 module_release，由 port 层强制不真卸载。
+        platform::module_mark_abandoned(m_module);
 
         auto mainProc = reinterpret_cast<VstPluginMainProc>(
             platform::module_symbol(m_module, "VSTPluginMain"));
@@ -334,8 +338,7 @@ public:
                 platform::module_symbol(m_module, "main"));
         }
         if (!mainProc) {
-            platform::module_abandon(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             releaseDllDirs();
             return fail("Missing VSTPluginMain/main export in VST2 binary");
         }
@@ -344,8 +347,7 @@ public:
         m_pump = ModulePumpThread::acquire(m_moduleKey);
         if (!m_pump || !m_pump->isReady()) {
             m_pump.reset();
-            platform::module_abandon(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             releaseDllDirs();
             return fail("VST2 main thread failed to start");
         }
@@ -409,7 +411,10 @@ public:
             m_active.store(false, std::memory_order_release);
             m_loaded.store(false, std::memory_order_release);
             m_effect = nullptr;
-            m_module = nullptr;
+            if (m_module) {
+                platform::module_mark_abandoned(m_module);
+                platform::module_release(m_module);
+            }
             m_pump.reset();
             return;
         }
@@ -446,9 +451,8 @@ public:
             if (m_module) {
                 // 2026-12-10 定罪：已实例化模块禁止真卸载（dlclose 后
                 // DPF/JUCE 系插件的进程级状态销毁会毒化宿主 GLib），
-                // 一律 module_abandon 泄漏保命，见 port/module.h。
-                platform::module_abandon(m_module);
-                m_module = nullptr;
+                // token 已标记 Abandon，module_release 只登记泄漏。
+                platform::module_release(m_module);
             }
             m_effect = nullptr;
             m_pump.reset();
@@ -456,7 +460,10 @@ public:
             // 挂死线程仍可能引用 module/effect；只断开本实例的引用，不释放。
             m_effect = nullptr;
             m_pump.reset();
-            m_module = nullptr;
+            if (m_module) {
+                platform::module_mark_abandoned(m_module);
+                platform::module_release(m_module);
+            }
         }
 
         releaseDllDirs();
@@ -989,9 +996,11 @@ private:
                 m_threadAbandoned.store(true, std::memory_order_release);
             }
         }
+        if (m_module) {
+            platform::module_mark_abandoned(m_module);
+            platform::module_release(m_module);
+        }
         if (!m_threadAbandoned.load(std::memory_order_acquire)) {
-            if (m_module) platform::module_abandon(m_module);
-            m_module = nullptr;
             m_pump.reset();
         }
         releaseDllDirs();
@@ -1356,7 +1365,7 @@ private:
     }
 
     vst_effect_t* m_effect = nullptr;
-    void* m_module = nullptr;
+    platform::ModuleLoadToken m_module;
     std::shared_ptr<ModulePumpThread> m_pump;
     std::string m_moduleKey;
     PluginMetadata m_meta;

@@ -129,19 +129,11 @@ intptr_t VST_FUNCTION_INTERFACE descriptorCallback(vst_effect_t* effect, int32_t
 }
 
 struct TempModule {
-    void* module = nullptr;
-    bool instantiated = false;
+    platform::ModuleLoadToken module;
     ~TempModule() {
-        if (!module) return;
-        // PLG-06: once VSTPluginMain has run, the module is
-        // instantiated -- true unload (dlclose) poisons host
-        // process state (Carla conviction); abandon like the
-        // instance layer. Never-instantiated modules may close.
-        if (instantiated) {
-            platform::module_abandon(module);
-        } else {
-            platform::module_close(module);
-        }
+        // PLG-60：释放策略由 token 承载——VSTPluginMain 前保持 Close，
+        // 调用前标记 Abandon；析构只调 module_release，由 port 层强制。
+        platform::module_release(module);
     }
 };
 
@@ -221,7 +213,10 @@ bool queryVst2Metadata(const std::string& bundlePath, const std::string& binaryP
     const fs::path p(binaryPath);
     g_descriptorDirectory = p.parent_path().string();
 
-    module.instantiated = true;  // PLG-06: from here, abandon only
+    // PLG-06/PLG-60: once VSTPluginMain runs, true unload (dlclose) poisons
+    // host process state (Carla conviction); mark token Abandon so
+    // module_release leaks instead of unloading.
+    platform::module_mark_abandoned(module.module);
     vst_effect_t* effect = safeCallMainProc(
         mainProc, reinterpret_cast<vst_host_callback_t>(&descriptorCallback));
     if (!effect || effect->magic_number != static_cast<int32_t>(VST_MAGICNUMBER) ||

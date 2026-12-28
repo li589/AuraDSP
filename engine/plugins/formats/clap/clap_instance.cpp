@@ -120,8 +120,7 @@ public:
         if (!m_entry) {
             m_meta.isCompatible = false;
             m_meta.errorMessage = "Missing 'clap_entry' symbol in CLAP binary";
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             return false;
         }
 
@@ -142,8 +141,7 @@ public:
             m_meta.isCompatible = false;
             m_meta.errorMessage = "CLAP main thread failed to start";
             m_pump.reset();
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             m_entry = nullptr;
             return false;
         }
@@ -243,8 +241,7 @@ public:
             // init 正常返回错误：线程健康，先释放共享泵引用（可能顺带停线程），
             // 再卸载模块。与 VST3 侧失败路径对齐（B3 时 CLAP 漏了停线程）。
             m_pump.reset();
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             return false;
         }
 
@@ -327,9 +324,8 @@ public:
         m_pump.reset();
         if (m_module) {
             AURADSP_DBG("[DBG CLAP unload] step 5: FreeLibrary");
-            platform::module_close(m_module);
+            platform::module_release(m_module);
             AURADSP_DBG("[DBG CLAP unload] step 5 done");
-            m_module = nullptr;
         }
         // F1：回收本插件登记过的 DLL 搜索目录（AddDllDirectory 的 cookie）。
         // 在 FreeLibrary 之后执行：目录只影响后续 LoadLibrary 解析。
@@ -1274,7 +1270,7 @@ private:
         if (!posted) self->m_callbackPending.store(false, std::memory_order_release);
     }
 
-    void* m_module = nullptr;
+    platform::ModuleLoadToken m_module;
     const clap_plugin_entry_t* m_entry = nullptr;
     // 模块级入口会话（entry init/deinit 的引用计数持有，见
     // module_entry_session.h）：load 成功后持有至 unload 释放。

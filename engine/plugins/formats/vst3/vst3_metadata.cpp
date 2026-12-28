@@ -226,7 +226,7 @@ bool queryVst3Metadata(const std::string& bundlePath,
     std::wstring wpath = utf8ToWide(binaryPath);
     // PLG-11: probe loads the module too; register DLL dirs like load.
     setupPluginDllDirectories(bundlePath);
-    void* module = platform::module_open_utf8(binaryPath.c_str());
+    platform::ModuleLoadToken module = platform::module_open_utf8(binaryPath.c_str());
     if (!module) {
         releasePluginDllDirectories(bundlePath);
         return false;
@@ -238,7 +238,7 @@ bool queryVst3Metadata(const std::string& bundlePath,
     // metadata); init/exit strictly paired by refcount, init result
     // checked, exception rolls back partial results.
     auto session = moduleEntrySessions().acquire(
-        normalizeModuleKey(wpath), static_cast<const void*>(module));
+        normalizeModuleKey(wpath), static_cast<const void*>(platform::module_handle(module)));
     bool held = false;
     auto callExit = [&]() {
 #if defined(_WIN32)
@@ -276,10 +276,10 @@ bool queryVst3Metadata(const std::string& bundlePath,
                 typedef bool (*ModuleEntryFunc)(void*);
                 auto moduleEntry = reinterpret_cast<ModuleEntryFunc>(
                     platform::module_symbol(module, "ModuleEntry"));
-                if (moduleEntry) initOk = moduleEntry(module);
+                if (moduleEntry) initOk = moduleEntry(platform::module_handle(module));
 #endif
                 if (!initOk) {
-                    platform::module_close(module);
+                    platform::module_release(module);
                     releasePluginDllDirectories(bundlePath);
                     return false;
                 }
@@ -323,7 +323,7 @@ bool queryVst3Metadata(const std::string& bundlePath,
         success = false;
     }
     releaseHold();
-    platform::module_close(module);
+    platform::module_release(module);
     releasePluginDllDirectories(bundlePath);
     return success;
 }

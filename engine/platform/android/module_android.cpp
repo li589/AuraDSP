@@ -489,44 +489,62 @@ void module_set_thread_trust(const ModuleTrustedIdentity* identity) {
     g_thread_trust = identity;
 }
 
-void* module_open_utf8(const char* utf8_path) {
+ModuleLoadToken module_open_utf8(const char* utf8_path) {
+    ModuleLoadToken token;
     if (!utf8_path) {
         g_err_text[0] = '\0';
         g_err_code = static_cast<unsigned long>(EINVAL);
-        return nullptr;
+        return token;
     }
     if (const ModuleTrustedIdentity* trust = module_thread_trust()) {
-        return open_trusted(utf8_path, *trust);
+        token.handle = open_trusted(utf8_path, *trust);
+        return token;
     }
     clear_error();
     errno = 0;
-    void* h = dlopen(utf8_path, RTLD_NOW | RTLD_LOCAL);
-    if (!h) snapshot_error();
-    return h;
+    token.handle = dlopen(utf8_path, RTLD_NOW | RTLD_LOCAL);
+    if (!token.handle) snapshot_error();
+    return token;
 }
 
-void* module_symbol(void* module, const char* symbol_name) {
-    if (!module || !symbol_name) return nullptr;
+void* module_symbol(ModuleLoadToken& token, const char* symbol_name) {
+    if (!module_token_valid(token) || !symbol_name) return nullptr;
     clear_error();
     errno = 0;
-    void* sym = dlsym(module, symbol_name);
+    void* sym = dlsym(token.handle, symbol_name);
     if (!sym) snapshot_error();
     return sym;
 }
 
-void module_close(void* module) {
-    if (module) dlclose(module);
+void module_mark_abandoned(ModuleLoadToken& token) {
+    if (module_token_valid(token)) token.releaseMode = ModuleReleaseMode::Abandon;
 }
 
-void module_abandon(void* module) {
-    if (!module) return;
-    static std::mutex s_mutex;
-    static std::vector<void*> s_abandoned;
-    std::lock_guard<std::mutex> lock(s_mutex);
-    for (void* h : s_abandoned) {
-        if (h == module) return;
+ModuleReleaseOutcome module_release(ModuleLoadToken& token) {
+    if (!module_token_valid(token)) {
+        token.handle = nullptr;
+        token.released = true;
+        return ModuleReleaseOutcome::Invalid;
     }
-    s_abandoned.push_back(module);
+    void* handle = token.handle;
+    token.handle = nullptr;
+    token.released = true;
+    if (token.releaseMode == ModuleReleaseMode::Abandon) {
+        static std::mutex s_mutex;
+        static std::vector<void*> s_abandoned;
+        std::lock_guard<std::mutex> lock(s_mutex);
+        bool seen = false;
+        for (void* h : s_abandoned) {
+            if (h == handle) {
+                seen = true;
+                break;
+            }
+        }
+        if (!seen) s_abandoned.push_back(handle);
+        return ModuleReleaseOutcome::Abandoned;
+    }
+    dlclose(handle);
+    return ModuleReleaseOutcome::Closed;
 }
 
 unsigned long module_last_error() {

@@ -875,8 +875,7 @@ public:
         if (!getFactory) {
             m_meta.isCompatible = false;
             m_meta.errorMessage = "Missing GetPluginFactory export in VST3 binary";
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             return false;
         }
 
@@ -897,8 +896,7 @@ public:
             m_meta.isCompatible = false;
             m_meta.errorMessage = "VST3 main thread failed to start";
             m_pump.reset();
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             return false;
         }
 
@@ -1106,8 +1104,7 @@ public:
             releaseEntrySession();
             // init 正常返回错误：线程健康，先释放共享泵引用再卸载模块。
             m_pump.reset();
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             return false;
         }
 
@@ -1132,7 +1129,7 @@ public:
     // 线程口径不变）。
     bool acquireEntrySession(std::string& err) {
         auto session = moduleEntrySessions().acquire(
-            m_moduleKey, static_cast<const void*>(m_module));
+            m_moduleKey, static_cast<const void*>(platform::module_handle(m_module)));
         std::lock_guard<std::mutex> lock(session->mutex);
         if (!session->initialized) {
 #if defined(_WIN32)
@@ -1147,7 +1144,7 @@ public:
             typedef bool (*ModuleEntryFunc)(void*);
             auto moduleEntry = reinterpret_cast<ModuleEntryFunc>(
                 platform::module_symbol(m_module, "ModuleEntry"));
-            if (moduleEntry && !moduleEntry(m_module)) {
+            if (moduleEntry && !moduleEntry(platform::module_handle(m_module))) {
                 err = "ModuleEntry returned false";
                 return false;
             }
@@ -1252,8 +1249,7 @@ public:
         // FreeLibrary——确保卸载 DLL 时其中代码已无人执行。
         m_pump.reset();
         if (m_module) {
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
         }
         // F1：回收本插件登记过的 DLL 搜索目录（AddDllDirectory 的 cookie）。
         // 放在 FreeLibrary 之后：目录只影响后续 LoadLibrary 解析，此时插件
@@ -2327,7 +2323,7 @@ public:
     }
 
 private:
-    void* m_module = nullptr;
+    platform::ModuleLoadToken m_module;
     // 模块级入口会话（InitDll/ExitDll 的引用计数持有，见
     // module_entry_session.h）：load 成功后持有至 unload 释放。
     std::shared_ptr<ModuleEntrySession> m_entrySession;

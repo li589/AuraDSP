@@ -113,9 +113,9 @@ int runModuleTrustTests() {
                                std::filesystem::copy_options::overwrite_existing, ec);
     check(!ec, "fixture copy version.dll");
 
-    void* h = auradsp::platform::module_open_utf8(plain.c_str());
-    check(h != nullptr, "untrusted load still works");
-    if (h) auradsp::platform::module_close(h);
+    auradsp::platform::ModuleLoadToken h = auradsp::platform::module_open_utf8(plain.c_str());
+    check(auradsp::platform::module_token_valid(h), "untrusted load still works");
+    if (h) auradsp::platform::module_release(h);
 
     auradsp::platform::ModuleTrustedIdentity id;
     check(makeTrustedIdentity(plain, "", id), "make file identity");
@@ -123,8 +123,8 @@ int runModuleTrustTests() {
         auradsp::platform::ScopedModuleTrust guard(&id);
         h = auradsp::platform::module_open_utf8(plain.c_str());
     }
-    check(h != nullptr, "trusted file load succeeds");
-    if (h) auradsp::platform::module_close(h);
+    check(auradsp::platform::module_token_valid(h), "trusted file load succeeds");
+    if (h) auradsp::platform::module_release(h);
 
     const std::string tampered = dir + "\\tampered.dll";
     std::filesystem::copy_file(versionW, auradsp::utf8ToWide(tampered),
@@ -138,7 +138,7 @@ int runModuleTrustTests() {
         auradsp::platform::ScopedModuleTrust guard(&id);
         h = auradsp::platform::module_open_utf8(tampered.c_str());
     }
-    check(h == nullptr, "tampered file rejected");
+    check(!h, "tampered file rejected");
     check(std::string(auradsp::platform::module_last_error_text())
               .find("trusted plugin identity check failed") != std::string::npos,
           "tampered error text");
@@ -148,7 +148,7 @@ int runModuleTrustTests() {
         auradsp::platform::ScopedModuleTrust guard(&id);
         h = auradsp::platform::module_open_utf8(tampered.c_str());
     }
-    check(h == nullptr, "path mismatch rejected");
+    check(!h, "path mismatch rejected");
 
     const std::string bundle = dir + "\\Bundle.vst3";
     const std::string innerDir = bundle + "\\Contents\\x86_64-win";
@@ -162,8 +162,8 @@ int runModuleTrustTests() {
         auradsp::platform::ScopedModuleTrust guard(&bundleId);
         h = auradsp::platform::module_open_utf8(inner.c_str());
     }
-    check(h != nullptr, "trusted bundle load succeeds");
-    if (h) auradsp::platform::module_close(h);
+    check(auradsp::platform::module_token_valid(h), "trusted bundle load succeeds");
+    if (h) auradsp::platform::module_release(h);
 
     {
         std::ofstream f(auradsp::utf8ToWide(inner), std::ios::binary | std::ios::app);
@@ -173,7 +173,7 @@ int runModuleTrustTests() {
         auradsp::platform::ScopedModuleTrust guard(&bundleId);
         h = auradsp::platform::module_open_utf8(inner.c_str());
     }
-    check(h == nullptr, "tampered bundle binary rejected");
+    check(!h, "tampered bundle binary rejected");
 
     const std::string emptyBundle = dir + "\\Empty.vst3";
     std::filesystem::create_directories(auradsp::utf8ToWide(emptyBundle), ec);
@@ -184,7 +184,7 @@ int runModuleTrustTests() {
         h = auradsp::platform::module_open_utf8(
             (emptyBundle + "\\Contents\\x86_64-win\\Empty.vst3").c_str());
     }
-    check(h == nullptr, "bundle without binary rejected");
+    check(!h, "bundle without binary rejected");
 
     // 句柄锁定：DllMain 延迟 800ms，加载期间尝试写入/重命名/删除必须被拒。
     wchar_t exePath[MAX_PATH] = {};
@@ -200,9 +200,9 @@ int runModuleTrustTests() {
     std::atomic<bool> slowLoaded{false};
     std::thread loader([&] {
         auradsp::platform::ScopedModuleTrust guard(&slowId);
-        void* m = auradsp::platform::module_open_utf8(slow.c_str());
-        slowLoaded.store(m != nullptr);
-        if (m) auradsp::platform::module_close(m);
+        auradsp::platform::ModuleLoadToken m = auradsp::platform::module_open_utf8(slow.c_str());
+        slowLoaded.store(auradsp::platform::module_token_valid(m));
+        if (m) auradsp::platform::module_release(m);
     });
     Sleep(250);
     bool writeDenied = false;
@@ -224,6 +224,52 @@ int runModuleTrustTests() {
     check(writeDenied, "handle lock blocks write during load");
     check(renameEc.value() != 0, "handle lock blocks rename during load");
     check(deleteEc.value() != 0, "handle lock blocks delete during load");
+
+    // PLG-60：按次加载 token/所有权 API 行为测试。
+    {
+        auradsp::platform::ModuleLoadToken t1 =
+            auradsp::platform::module_open_utf8(slow.c_str());
+        auradsp::platform::ModuleLoadToken t2 =
+            auradsp::platform::module_open_utf8(slow.c_str());
+        check(auradsp::platform::module_token_valid(t1) &&
+                  auradsp::platform::module_token_valid(t2),
+              "token: two loads succeed");
+        check(auradsp::platform::module_handle(t1) ==
+                  auradsp::platform::module_handle(t2),
+              "token: same image shares handle");
+        auradsp::platform::module_mark_abandoned(t1);
+        check(auradsp::platform::module_is_abandoned(t1) &&
+                  !auradsp::platform::module_is_abandoned(t2),
+              "token: abandon is per-load");
+        check(auradsp::platform::module_release(t1) ==
+                  auradsp::platform::ModuleReleaseOutcome::Abandoned,
+              "token: abandoned release leaks");
+        check(auradsp::platform::module_release(t2) ==
+                  auradsp::platform::ModuleReleaseOutcome::Closed,
+              "token: close release returns its own ref");
+        check(auradsp::platform::module_release(t1) ==
+                  auradsp::platform::ModuleReleaseOutcome::Invalid,
+              "token: double release invalid");
+        check(auradsp::platform::module_symbol(t1, "DllMain") == nullptr,
+              "token: released token symbol rejected");
+        check(GetModuleHandleW(L"SlowDll.dll") != nullptr,
+              "token: abandoned image stays loaded");
+    }
+    {
+        const std::string tokenClose = dir + "\\TokenClose.dll";
+        std::filesystem::copy_file(slowFixture, auradsp::utf8ToWide(tokenClose),
+                                   std::filesystem::copy_options::overwrite_existing, ec);
+        check(!ec, "fixture copy TokenClose.dll");
+        auradsp::platform::ModuleLoadToken tc =
+            auradsp::platform::module_open_utf8(tokenClose.c_str());
+        check(auradsp::platform::module_token_valid(tc),
+              "token: close load succeeds");
+        check(auradsp::platform::module_release(tc) ==
+                  auradsp::platform::ModuleReleaseOutcome::Closed,
+              "token: default release closes");
+        check(GetModuleHandleW(L"TokenClose.dll") == nullptr,
+              "token: closed image unloaded");
+    }
 
     std::filesystem::remove_all(dirW, ec);
     return failures;
