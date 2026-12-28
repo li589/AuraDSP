@@ -210,6 +210,9 @@ PLATFORM_ANY = {
     # 不得出现 32 位字样，Dart 侧须按 binaryPlatform 分类而非匹配错误文本。
     # 纯源码审计 + 逻辑表驱动，无设备、无编译器，两平台可跑。
     "smoke_plugin_platform_truth.py",
+    # PLG-57（2026-12-28）：ARM64 原生宿主与架构路由——源码/构建/分发清单
+    # 不变量 + Windows 合成 PE 行为（非 Windows/缺引擎时行为段自 SKIP）。
+    "smoke_plugin_arm64_host.py",
     # 2026-12-07 UI 测试体系：录制 → 场景脚本 → 生成测试的离线链路契约。
     # 这条链路一旦失守会静默失效（坐标全偏或跑不起来），不报错的坏比报错
     # 的更危险。含端到端实跑（采集器 → 生成器），无设备、无编译器可跑。
@@ -1406,6 +1409,7 @@ smoke_files = [
     "smoke_android_deploy_hygiene.py",
     "smoke_plugin_bitness_truth.py",
     "smoke_plugin_platform_truth.py",
+    "smoke_plugin_arm64_host.py",
     "smoke_ui_trace_contract.py",
     "smoke_ui_perf_report.py",
     "smoke_plugin_probe_api.py",

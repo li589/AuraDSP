@@ -2,14 +2,17 @@
 # -*- coding: utf-8 -*-
 """smoke_plugin_scan_host_isolation.py — T8（2026-12-17，owner 裁定 A）。
 
-扫描/预检必须使用**独立宿主 client**，不能复用槽位加载的 m_remoteClient /
-m_remoteClientX86：后者被扫描超时 killHostOnTimeout 杀掉时，已挂槽的
-32 位/远程插件会全体旁路，需手动重载。
+扫描/预检必须使用**独立宿主 client**，不能复用槽位加载的 m_remoteClients：
+后者被扫描超时 killHostOnTimeout 杀掉时，已挂槽的远程插件会全体旁路，
+需手动重载。
+
+PLG-57（2026-12-28）扩展为三架构（x64/x86/arm64）：扫描分派按插件架构
+调用 ensureScanClient(HostArch)，独立扫描 client 仍按架构懒创建/复用。
 
 本门禁为源码契约（真实“扫描超时杀宿主”需可挂起插件夹具，另行补行为测试）：
   * remoteScanClientFor 只调 ensureScanClient，不返回槽位 client；
-  * ensureScanClient 懒创建独立 PluginHostClient(start(true)) 并按位数复用；
-  * 管理器头文件声明独立的 m_scanClient/m_scanClientX86。
+  * ensureScanClient 懒创建独立 PluginHostClient 并按架构复用；
+  * 管理器头文件声明独立的 m_scanClients 数组。
 附反向自检，证明检查器不是恒绿。
 """
 import os
@@ -57,13 +60,11 @@ scan = body_of(scanner, "PluginHostManager::remoteScanClientFor")
 ensure = body_of(scanner, "PluginHostManager::ensureScanClient")
 check("remoteScanClientFor 找到函数体", bool(scan))
 check("ensureScanClient 找到函数体", bool(ensure))
-check("扫描分派调用 ensureScanClient(32)",
-      "ensureScanClient(32)" in scan)
-check("扫描分派调用 ensureScanClient(64)",
-      "ensureScanClient(64)" in scan)
+check("扫描分派按架构调用 ensureScanClient",
+      "ensureScanClient(hostArchForPluginArch(arch))" in scan)
 def returns_slot_client(body):
     """扫描分派退回共享（槽位）client 即违规。"""
-    return "return m_remoteClient;" in body or "return m_remoteClientX86;" in body
+    return "return m_remoteClients" in body
 
 
 def creates_dedicated_scan_client(body):
@@ -77,15 +78,13 @@ def creates_dedicated_scan_client(body):
     return ("make_shared<PluginHostClient>" in body and
             ("start(true)" in body or
              ("start(allowScanOnly)" in body and
-              "allowScanOnly = (bits == 32) || deepScanHostEnabled()" in body)))
+              "allowScanOnly = (arch != hostNativeHostArch()) || deepScanHostEnabled()" in body)))
 
 
-check("扫描分派不再返回槽位 x64 client",
-      "return m_remoteClient;" not in scan)
-check("扫描分派不再返回槽位 x86 client",
-      "return m_remoteClientX86;" not in scan)
-check("管理头声明独立 scan client",
-      "m_scanClient" in header and "m_scanClientX86" in header)
+check("扫描分派不再返回槽位 client",
+      "return m_remoteClients" not in scan)
+check("管理头声明独立 scan client 数组",
+      "m_scanClients" in header and "m_remoteClients" in header)
 check("ensureScanClient 新建独立 client",
       creates_dedicated_scan_client(ensure))
 check("ensureScanClient 按存活复用/死亡重建",
@@ -96,7 +95,7 @@ check("ensureScanClient 按存活复用/死亡重建",
 # 判别器被改坏也不会红。这里用同一批函数判合成样本。
 synthetic_shared = (
     "std::shared_ptr<PluginHostClient> f(const std::string&) {\n"
-    "    if (bits == 64) return m_remoteClient;\n"
+    "    if (bits == 64) return m_remoteClients[0];\n"
     "    return nullptr;\n}\n")
 check("反向自检：共享槽位 client 的样本判定为违规",
       returns_slot_client(synthetic_shared))
