@@ -24,7 +24,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart'
-    show BoxParentData, RenderEditable, RenderObject;
+    show BoxParentData, RenderBox, RenderEditable, RenderObject;
 
 import '../../core/design.dart';
 import '../../core/theme.dart';
@@ -276,7 +276,17 @@ class EditorParagraphGeometry extends EditorLineGeometry {
   List<ui.TextBox> boxesForSelection(TextSelection selection) {
     if (!_ready) return const [];
     final s = _segmented;
-    if (s != null) return s.boxesForSelection(selection);
+    if (s != null) {
+      final root = _root;
+      if (root is RenderBox) {
+        return s.boxesForSelection(
+          selection,
+          viewportTop: 0,
+          viewportBottom: root.size.height,
+        );
+      }
+      return s.boxesForSelection(selection);
+    }
     final e = _editable;
     if (e == null) return const [];
     return e.getBoxesForSelection(selection);
@@ -350,7 +360,14 @@ class EditorParagraphGeometry extends EditorLineGeometry {
     final lineStarts = _lineStarts;
     if (lineStarts.isEmpty || !_ready) {
       if (lineStarts.isNotEmpty) onDeferred?.call();
-      return _lastVisible ?? const [];
+      final last = _lastVisible;
+      if (last == null) return const [];
+      final maxIndex = lineStarts.length - 1;
+      if (last.isEmpty || last.last.index <= maxIndex) return last;
+      return [
+        for (final line in last)
+          if (line.index <= maxIndex) line,
+      ];
     }
     final s = _segmented;
     if (s != null) {

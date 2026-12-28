@@ -1,17 +1,21 @@
 /*
  * liveprog_segmented_editor_test.dart — 大单行脚本分段段落编辑器（2026-12-28 立项）
  *
- * 首期只接管「无换行且 >= 64KB」的脚本：显示层按 8KB 左右切段分别排版，
+ * 接管长度 >= 64KB 的脚本（单行与多行）：显示层按 8KB 左右切段分别排版，
  * 输入层用不可见超宽 EditableText 代理键盘/IME/剪贴板。本文件覆盖：
- *   1. 阈值与单行判定；
+ *   1. 阈值判定（单行与多行均接管，小脚本仍走 TextField）；
  *   2. 200KB 单行确实走分段编辑器、分段数 > 1、总高接近整段排版、行号对齐；
- *   3. 点选/拖选/双击选词/三击选行（大选区不崩）；
- *   4. 上下/PageUp/PageDown 与 Ctrl+A；
- *   5. 输入文本、输入换行切回 TextField、删换行切回分段，输入连接保持；
- *   6. 滚轮滚动与 A+ 缩放后行号仍对齐；
- *   7. 查找高亮只画视口内命中，查找定位滚动到末尾命中；
- *   8. compact 全屏编辑器同样走分段；
- *   9. 非 ASCII / UTF-16 代理对不崩溃且可输入。
+ *   3. 大脚本多行分段、总高与整段排版一致、段边界行号对齐；
+ *   4. 点选/拖选/双击选词/三击选行（大选区不崩）；
+ *   5. 跨段选区、Shift+点击扩选、跨段复制剪切粘贴与语义动作；
+ *   6. 上下/PageUp/PageDown 与 Ctrl+A；
+ *   7. 输入文本、输入换行保持分段编辑器，输入连接保持；
+ *   8. IME 组合态下划线与提交；
+ *   9. 选择手柄命中与拖动、拖拽自动滚动；
+ *  10. 滚轮滚动、Scrollbar 拇指拖动与 A+ 缩放后行号仍对齐；
+ *  11. 查找高亮只画视口内命中，查找定位滚动到末尾命中；
+ *  12. compact 全屏编辑器同样走分段；
+ *  13. 非 ASCII / UTF-16 代理对不崩溃且可输入。
  */
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
@@ -24,6 +28,7 @@ import 'package:auradsp_app/features/liveprog/segmented_editor.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,6 +50,16 @@ String _bigSingleLine({int minLength = 200 * 1024, String prefix = '', String su
     sb.write(base);
   }
   sb.write(suffix);
+  return sb.toString();
+}
+
+String _bigMultiline({int minLength = 80 * 1024}) {
+  final sb = StringBuffer();
+  var i = 0;
+  while (sb.length < minLength) {
+    sb.writeln('line $i: x = spl0 * 0.5 + sin(i * 0.1); // comment');
+    i++;
+  }
   return sb.toString();
 }
 
@@ -77,13 +92,28 @@ SearchHighlightPainter _searchPainter(WidgetTester tester) {
 }
 
 void _expectGutterAligned(WidgetTester tester, RenderSegmentedEditor ro) {
+  _expectGutterLineAligned(tester, ro, 0);
+}
+
+void _expectGutterLineAligned(
+    WidgetTester tester, RenderSegmentedEditor ro, int lineIndex) {
   final gutter = find.byType(LineNumberGutter).first;
-  final line1 = find.descendant(of: gutter, matching: find.text('1'));
-  if (line1.evaluate().isEmpty) return;
-  final expected = ro.localToGlobal(Offset(0, ro.topOfLine(0)!)).dy;
-  final actual = tester.getRect(line1).top;
+  final label = find.descendant(of: gutter, matching: find.text('${lineIndex + 1}'));
+  if (label.evaluate().isEmpty) return;
+  final expected = ro.localToGlobal(Offset(0, ro.topOfLine(lineIndex)!)).dy;
+  final actual = tester.getRect(label).top;
   expect((actual - expected).abs(), lessThanOrEqualTo(1.0),
-      reason: '行号 1 与分段正文行顶错位');
+      reason: '行号 ${lineIndex + 1} 与分段正文行顶错位');
+}
+
+SemanticsNode? _findEditorSemanticsNode(SemanticsNode node) {
+  if (node.getSemanticsData().hasAction(SemanticsAction.copy)) return node;
+  SemanticsNode? result;
+  node.visitChildren((child) {
+    result ??= _findEditorSemanticsNode(child);
+    return result == null;
+  });
+  return result;
 }
 
 Future<void> _tapAtTime(WidgetTester tester, Offset pos, Duration t) async {
@@ -104,12 +134,13 @@ Future<void> _dragAtTime(
 
 void main() {
   group('shouldUseSegmentedEditor', () {
-    test('阈值与单行条件', () {
+    test('阈值条件（单行与多行均接管，小脚本仍走 TextField）', () {
       expect(shouldUseSegmentedEditor(''), isFalse);
       expect(shouldUseSegmentedEditor('x' * (kSegmentedEditorThreshold - 1)), isFalse);
       expect(shouldUseSegmentedEditor('x' * kSegmentedEditorThreshold), isTrue);
-      expect(shouldUseSegmentedEditor('${'x' * kSegmentedEditorThreshold}\n'), isFalse);
-      expect(shouldUseSegmentedEditor('${'x' * (kSegmentedEditorThreshold + 10)}\n'), isFalse);
+      expect(shouldUseSegmentedEditor('${'x' * kSegmentedEditorThreshold}\n'), isTrue);
+      expect(shouldUseSegmentedEditor('${'x' * (kSegmentedEditorThreshold + 10)}\n'), isTrue);
+      expect(shouldUseSegmentedEditor('a\nb\n'), isFalse);
     });
   });
 
@@ -148,6 +179,60 @@ void main() {
           reason: '分段边界只应引入少量额外换行');
 
       _expectGutterAligned(tester, ro);
+    });
+
+    testWidgets('大脚本多行分段渲染，总高与整段排版一致，段边界行号对齐', (tester) async {
+      final code = _bigMultiline();
+      expect(shouldUseSegmentedEditor(code), isTrue);
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await _pumpPage(tester, model, code);
+
+      expect(find.byType(SegmentedCodeEditor), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      final ro = _segmented(tester);
+      expect(ro.segmentCount, greaterThan(1));
+      final ranges = ro.segmentRanges;
+      expect(ranges.first.$1, 0);
+      expect(ranges.last.$2, code.length);
+      for (var i = 0; i < ranges.length; i++) {
+        expect(ranges[i].$2, greaterThan(ranges[i].$1));
+        if (i > 0) expect(ranges[i].$1, ranges[i - 1].$2);
+        if (i < ranges.length - 1) {
+          final last = code.codeUnitAt(ranges[i].$2 - 1);
+          expect(last == 0x0A || last == 0x0D, isTrue,
+              reason: '多行脚本段尾应落在换行处');
+        }
+      }
+
+      final seg = tester.widget<SegmentedCodeEditor>(find.byType(SegmentedCodeEditor));
+      final fullSpan = EelSyntaxHighlighter.build(
+        text: code,
+        baseStyle: seg.style,
+        isDark: true,
+        errorLines: const {},
+      );
+      final tp = TextPainter(
+        text: fullSpan,
+        strutStyle: seg.strutStyle,
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.noScaling,
+        maxLines: null,
+      )..layout(maxWidth: ro.size.width - seg.padding.horizontal);
+      final expected = tp.height + seg.padding.vertical;
+      tp.dispose();
+      expect((ro.size.height - expected).abs(), lessThan(0.01),
+          reason: '多行分段总高应与整段排版一致');
+
+      _expectGutterAligned(tester, ro);
+
+      final boundary = ranges[1].$1;
+      final boundaryLine = '\n'.allMatches(code.substring(0, boundary)).length;
+      final scroll = seg.scrollController;
+      final top = ro.topOfLine(boundaryLine)!;
+      scroll.jumpTo((top - 60).clamp(0.0, scroll.position.maxScrollExtent));
+      await tester.pumpAndSettle();
+      _expectGutterLineAligned(tester, ro, boundaryLine);
     });
 
     testWidgets('点选、拖选、双击选词、三击选行', (tester) async {
@@ -236,7 +321,7 @@ void main() {
       expect(ctrl.selection.end, code.length);
     });
 
-    testWidgets('输入文本、输入换行切到 TextField、删换行切回分段，输入连接保持', (tester) async {
+    testWidgets('输入文本、输入换行保持分段编辑器，输入连接保持', (tester) async {
       final code = _bigSingleLine();
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
@@ -261,8 +346,9 @@ void main() {
         selection: TextSelection.collapsed(offset: withNl.length),
       ));
       await tester.pumpAndSettle();
-      expect(find.byType(SegmentedCodeEditor), findsNothing);
-      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byType(SegmentedCodeEditor), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(ctrl.text, withNl);
       expect(tester.testTextInput.hasAnyClients, isTrue);
 
       final withY = '${ctrl.text}y';
@@ -291,6 +377,250 @@ void main() {
       ));
       await tester.pump();
       expect(ctrl.text.endsWith('z'), isTrue);
+    });
+
+    testWidgets('跨段选区、Shift+点击扩选、跨段复制剪切与语义动作', (tester) async {
+      final code = _bigMultiline();
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await _pumpPage(tester, model, code);
+
+      final ro = _segmented(tester);
+      final ctrl = _controller(tester);
+      final seg = tester.widget<SegmentedCodeEditor>(find.byType(SegmentedCodeEditor));
+      final scroll = seg.scrollController;
+      final rect = tester.getRect(find.byType(SegmentedCodeEditor));
+      final ranges = ro.segmentRanges;
+      expect(ranges.length, greaterThan(1));
+      final start = ranges[0].$2 - 4;
+      final end = ranges[1].$1 + 4;
+
+      ctrl.selection = TextSelection(baseOffset: start, extentOffset: end);
+      await tester.pump();
+      final boxes = ro.boxesForSelection(ctrl.selection);
+      expect(boxes.length, greaterThanOrEqualTo(2));
+      expect(
+        ro.boxesForSelection(ctrl.selection, viewportTop: 0, viewportBottom: 10),
+        isEmpty,
+      );
+
+      scroll.jumpTo((ro.topOfOffset(start)! - 80).clamp(0.0, scroll.position.maxScrollExtent));
+      await tester.pumpAndSettle();
+      final startCaret = ro.caretRect(start);
+      await tester.tapAt(rect.topLeft + Offset(startCaret.left + 1, startCaret.top + startCaret.height / 2));
+      await tester.pump();
+      expect(ctrl.selection.isCollapsed, isTrue);
+      final anchor = ctrl.selection.baseOffset;
+      expect(anchor, start);
+
+      scroll.jumpTo((ro.topOfOffset(end)! - 80).clamp(0.0, scroll.position.maxScrollExtent));
+      await tester.pumpAndSettle();
+      final endCaret = ro.caretRect(end);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.tapAt(rect.topLeft + Offset(endCaret.left + 1, endCaret.top + endCaret.height / 2));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(ctrl.selection.start, anchor);
+      expect(ctrl.selection.end, greaterThan(ranges[1].$1));
+      expect(ctrl.selection.start, lessThan(ranges[0].$2));
+
+      final semantics = tester.ensureSemantics();
+      SemanticsNode currentNode() => _findEditorSemanticsNode(
+            tester.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!,
+          )!;
+      final data = currentNode().getSemanticsData();
+      expect(data.hasAction(SemanticsAction.copy), isTrue);
+      expect(data.hasAction(SemanticsAction.cut), isTrue);
+      expect(data.hasAction(SemanticsAction.paste), isTrue);
+      expect(data.hasAction(SemanticsAction.setText), isTrue);
+      expect(data.hasAction(SemanticsAction.setSelection), isTrue);
+
+      final calls = <MethodCall>[];
+      String? clipboardText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        calls.add(call);
+        if (call.method == 'Clipboard.setData') {
+          clipboardText = (call.arguments as Map)['text'] as String?;
+          return null;
+        }
+        if (call.method == 'Clipboard.getData') {
+          return clipboardText == null
+              ? null
+              : <String, dynamic>{'text': clipboardText};
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final owner = tester.binding.renderViews.first.owner!.semanticsOwner!;
+      final selected = code.substring(ctrl.selection.start, ctrl.selection.end);
+      owner.performAction(currentNode().id, SemanticsAction.copy);
+      await tester.pump();
+      expect(clipboardText, selected);
+
+      final beforeCut = ctrl.text;
+      final cutStart = ctrl.selection.start;
+      final cutEnd = ctrl.selection.end;
+      final cutText = beforeCut.substring(cutStart, cutEnd);
+      owner.performAction(currentNode().id, SemanticsAction.cut);
+      await tester.pump();
+      expect(clipboardText, cutText);
+      expect(ctrl.text, beforeCut.replaceRange(cutStart, cutEnd, ''));
+      expect(ctrl.selection.isCollapsed, isTrue);
+
+      clipboardText = 'PASTED';
+      owner.performAction(currentNode().id, SemanticsAction.paste);
+      await tester.pumpAndSettle();
+      expect(ctrl.text, contains('PASTED'));
+
+      final semanticText = 'semantic text${'x' * kSegmentedEditorThreshold}';
+      owner.performAction(currentNode().id, SemanticsAction.setText, semanticText);
+      await tester.pump();
+      expect(ctrl.text, semanticText);
+
+      owner.performAction(
+        currentNode().id,
+        SemanticsAction.setSelection,
+        <String, int>{'base': 2, 'extent': 5},
+      );
+      await tester.pump();
+      expect(ctrl.selection.baseOffset, 2);
+      expect(ctrl.selection.extentOffset, 5);
+
+      owner.performAction(
+        currentNode().id,
+        SemanticsAction.moveCursorForwardByCharacter,
+        true,
+      );
+      await tester.pump();
+      expect(ctrl.selection.extentOffset, 6);
+      expect(calls, isNotEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('IME 组合态下划线与提交', (tester) async {
+      final code = _bigMultiline();
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await _pumpPage(tester, model, code);
+
+      final rect = tester.getRect(find.byType(SegmentedCodeEditor));
+      await tester.tapAt(rect.topLeft + const Offset(120, 80));
+      await tester.pump();
+      final ctrl = _controller(tester);
+      final ro = _segmented(tester);
+      final boundary = ro.segmentRanges[1].$1;
+      final text = ctrl.text;
+      final composingText = text.replaceRange(boundary, boundary, 'ni');
+      final crossStart = boundary - 2;
+      final crossEnd = boundary + 2;
+
+      tester.testTextInput.updateEditingValue(TextEditingValue(
+        text: composingText,
+        selection: TextSelection.collapsed(offset: crossEnd),
+        composing: TextRange(start: crossStart, end: crossEnd),
+      ));
+      await tester.pump();
+      expect(ctrl.value.composing, TextRange(start: crossStart, end: crossEnd));
+      final boxes = ro.boxesForComposing(ctrl.value.composing);
+      expect(boxes.length, greaterThanOrEqualTo(2));
+
+      tester.testTextInput.updateEditingValue(TextEditingValue(
+        text: composingText,
+        selection: TextSelection.collapsed(offset: crossEnd),
+        composing: TextRange.empty,
+      ));
+      await tester.pump();
+      expect(ctrl.value.composing, TextRange.empty);
+      expect(ctrl.text, composingText);
+    });
+
+    testWidgets('选择手柄命中拖动与拖拽自动滚动', (tester) async {
+      final code = _bigSingleLine();
+      final ctrl = EelSyntaxTextEditingController(text: code);
+      addTearDown(ctrl.dispose);
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(_wrap(SizedBox(
+        height: 400,
+        child: SegmentedCodeEditor(
+          controller: ctrl,
+          focusNode: focus,
+          scrollController: scroll,
+          style: const TextStyle(fontSize: 12.5, height: 1.5),
+          strutStyle: const StrutStyle(fontSize: 12.5, height: 1.5, forceStrutHeight: true),
+          cursorColor: Colors.blue,
+          selectionColor: Colors.blue,
+          showSelectionHandles: true,
+        ),
+      )));
+      await tester.pumpAndSettle();
+      final ro = tester.allRenderObjects.whereType<RenderSegmentedEditor>().first;
+      final rect = tester.getRect(find.byType(SegmentedCodeEditor));
+      await tester.tapAt(rect.topLeft + const Offset(80, 40));
+      await tester.pump();
+      ctrl.selection = const TextSelection(baseOffset: 10, extentOffset: 40);
+      await tester.pump();
+      final handles = ro.selectionHandleRects();
+      expect(handles.length, 2);
+      expect(ro.selectionHandleAt(handles[1].center), 1);
+
+      final target = rect.topLeft + ro.caretRect(80).center;
+      final handleDrag = await tester.startGesture(rect.topLeft + handles[1].center);
+      await tester.pump();
+      await handleDrag.moveTo(target);
+      await tester.pump();
+      await handleDrag.up();
+      await tester.pump();
+      expect(ctrl.selection.start, 10);
+      expect(ctrl.selection.end, greaterThan(40));
+
+      scroll.jumpTo(0);
+      ctrl.selection = const TextSelection.collapsed(offset: 0);
+      await tester.pump();
+      final dragStart = rect.topLeft + const Offset(200, 100);
+      final dragEdge = rect.topLeft + Offset(200, rect.height - 4);
+      final drag = await tester.startGesture(dragStart);
+      await tester.pump();
+      await drag.moveTo(dragEdge);
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(scroll.offset, greaterThan(0));
+      expect(ctrl.selection.isCollapsed, isFalse);
+      await drag.up();
+      await tester.pump();
+    });
+
+    testWidgets('页面 Scrollbar 拇指可拖动', (tester) async {
+      final code = _bigSingleLine();
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await _pumpPage(tester, model, code);
+
+      final seg = tester.widget<SegmentedCodeEditor>(find.byType(SegmentedCodeEditor));
+      final scroll = seg.scrollController;
+      expect(scroll.offset, 0);
+      final rawFinder = find.byWidgetPredicate(
+        (w) => w is RawScrollbar && w.controller == scroll,
+      );
+      expect(rawFinder, findsOneWidget);
+      final rect = tester.getRect(rawFinder);
+      final mouse = TestPointer(1, PointerDeviceKind.mouse);
+      final thumb = Offset(rect.right - 4, rect.top + 20);
+      await tester.sendEventToBinding(mouse.hover(thumb));
+      await tester.pumpAndSettle();
+      final g = await tester.startGesture(thumb, kind: PointerDeviceKind.touch);
+      await tester.pump();
+      await g.moveBy(const Offset(0, 120));
+      await tester.pump();
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(scroll.offset, greaterThan(0));
     });
 
     testWidgets('滚轮滚动与 A+ 缩放后行号仍对齐', (tester) async {

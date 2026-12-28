@@ -6,29 +6,32 @@
  * 断行上（见 .ai/memory/2026-12-27.md）。根治方向是把文本切成多个
  * 段落分别排版：每个段落只做局部断行，成本随段长而不是全文长度增长。
  *
- * 首期范围（本文件）：
- *   - 只接管「大单行」脚本（无换行且长度 >= kSegmentedEditorThreshold）；
- *     普通多行脚本仍走 TextField，行为与既有测试不变。
+ * 当前范围（本文件）：
+ *   - 接管长度 >= kSegmentedEditorThreshold 的脚本（单行与多行均支持）；
+ *     小脚本仍走 TextField，避免一次性迁移全部既有交互测试。
  *   - 显示层：RenderSegmentedEditor 把文本按 8KB 左右切成段（优先在
- *     空白/换行处切），每段一个 TextPainter，按段高累加布局；只绘制
+ *     换行/空白处切），每段一个 TextPainter，按段高累加布局；只绘制
  *     视口内的段。语法高亮由 EelSyntaxHighlighter.buildRuns 一次算出，
  *     再按段切片，跨段 token 的样式不会丢。
  *   - 输入层：一个不可见、超宽（maxWidth 1e6、maxLines: null）的
  *     EditableText 作为输入代理，复用 Flutter 的键盘/IME/剪贴板/撤销栈；
- *     超宽布局让 200KB 单行文本不发生软换行，同时保留换行输入能力（输入
- *     换行后页面切回普通 TextField）。它只负责文本与选区状态，不参与显示。
- *     显示层监听同一个 EelSyntaxTextEditingController。
+ *     超宽布局让 200KB 单行文本不发生软换行，同时保留换行输入能力。
+ *     它只负责文本与选区状态，不参与显示。显示层监听同一个
+ *     EelSyntaxTextEditingController。
  *   - 指针/键盘：显示层自己处理点选、拖选、双击选词、三击选行、滚轮
- *     滚动与上下方向键（按分段后的可视行移动）；左右/Home/End/复制粘贴
- *     等交给输入代理。
+ *     滚动、拖拽自动滚动、选择手柄与上下方向键（按分段后的可视行移动）；
+ *     左右/Home/End/复制粘贴等交给输入代理。
+ *   - 可访问性：显示层提供 Semantics 文本域节点与 setText/setSelection/
+ *     光标移动/复制剪切粘贴动作；隐藏输入代理排除语义避免重复朗读。
  *
- * 后续阶段：把多行脚本也切到本架构、替换 EditorParagraphGeometry 的
- * RenderEditable 分支、补齐跨段选区与 IME 组合态绘制。
+ * 后续阶段：小脚本也切到本架构并移除 TextField 路径、真实输入法候选窗
+ * 定位与真机性能复测。
  */
 // ignore_for_file: prefer_initializing_formals
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -36,7 +39,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'eel_editor_support.dart';
 
-/// 启用分段段落编辑器的最小文本长度（仅单行脚本）。
+/// 启用分段段落编辑器的最小文本长度（单行与多行脚本共用）。
 const int kSegmentedEditorThreshold = 64 * 1024;
 
 /// 单段目标字符数。段越小单段排版越快，但段边界会引入额外换行；
@@ -45,7 +48,7 @@ const int kSegmentedChunkChars = 8 * 1024;
 
 /// 是否应使用分段段落编辑器。
 bool shouldUseSegmentedEditor(String text) =>
-    text.length >= kSegmentedEditorThreshold && !text.contains('\n');
+    text.length >= kSegmentedEditorThreshold;
 
 /// 一条已排版段落。
 class _TextSegment {
@@ -89,6 +92,17 @@ List<(int, int)> _splitSegments(String text) {
           end++;
         }
       }
+      // 段尾若停在换行符前，把换行并入本段：下一段以换行开头会被
+      // TextPainter 排成一个额外空行，行号与总高都会错位。
+      if (end < text.length) {
+        final unit = text.codeUnitAt(end);
+        if (unit == 0x0A) {
+          end++;
+        } else if (unit == 0x0D) {
+          end++;
+          if (end < text.length && text.codeUnitAt(end) == 0x0A) end++;
+        }
+      }
     }
     if (end <= start) end = math.min(start + 1, text.length);
     out.add((start, end));
@@ -114,6 +128,7 @@ class RenderSegmentedEditor extends RenderBox {
     required double viewportHeight,
     required bool showCursor,
     required bool hasFocus,
+    required bool showSelectionHandles,
     required double cursorWidth,
   })  : _controller = controller,
         _style = style,
@@ -129,6 +144,7 @@ class RenderSegmentedEditor extends RenderBox {
         _viewportHeight = viewportHeight,
         _showCursor = showCursor,
         _hasFocus = hasFocus,
+        _showSelectionHandles = showSelectionHandles,
         _cursorWidth = cursorWidth;
 
   EelSyntaxTextEditingController _controller;
@@ -145,6 +161,7 @@ class RenderSegmentedEditor extends RenderBox {
   double _viewportHeight;
   bool _showCursor;
   bool _hasFocus;
+  bool _showSelectionHandles;
   double _cursorWidth;
 
   final List<_TextSegment> _segments = [];
@@ -273,6 +290,13 @@ class RenderSegmentedEditor extends RenderBox {
     markNeedsPaint();
   }
 
+  bool get showSelectionHandles => _showSelectionHandles;
+  set showSelectionHandles(bool value) {
+    if (_showSelectionHandles == value) return;
+    _showSelectionHandles = value;
+    markNeedsPaint();
+  }
+
   double get cursorWidth => _cursorWidth;
   set cursorWidth(double value) {
     if (_cursorWidth == value) return;
@@ -283,6 +307,10 @@ class RenderSegmentedEditor extends RenderBox {
   double get preferredLineHeight => _lineHeight;
 
   int get segmentCount => _segments.length;
+
+  /// 各段覆盖的文本区间（测试与诊断用）。
+  List<(int, int)> get segmentRanges =>
+      [for (final s in _segments) (s.start, s.end)];
 
   @override
   void attach(PipelineOwner owner) {
@@ -399,7 +427,16 @@ class RenderSegmentedEditor extends RenderBox {
         strutStyle: _strutStyle,
         maxLines: null,
       )..layout(maxWidth: contentWidth);
-      final height = painter.height;
+      var height = painter.height;
+      // 非末段若以换行结尾，TextPainter 会把换行后的空行也算进高度；
+      // 这个空行由下一段的首行承接，这里扣掉一行，避免每个段边界多一行。
+      if (end < text.length && end > start) {
+        final lastUnit = text.codeUnitAt(end - 1);
+        if (lastUnit == 0x0A || lastUnit == 0x0D) {
+          final lineHeight = painter.preferredLineHeight;
+          if (height > lineHeight) height -= lineHeight;
+        }
+      }
       _segments.add(_TextSegment(
         start: start,
         end: end,
@@ -494,6 +531,31 @@ class RenderSegmentedEditor extends RenderBox {
   Rect caretRect(int offset) =>
       _caretRectInContent(offset).shift(Offset(0, -_scrollOffset()));
 
+  Rect _handleRectFor(int offset) {
+    final caret = caretRect(offset);
+    return Rect.fromCircle(
+      center: Offset(caret.left, caret.bottom + 8),
+      radius: 7,
+    );
+  }
+
+  /// 选择手柄矩形（视口局部坐标）；无选区或未显示手柄时为空。
+  List<Rect> selectionHandleRects() {
+    final sel = _controller.selection;
+    if (!sel.isValid || sel.isCollapsed) return const [];
+    return [_handleRectFor(sel.start), _handleRectFor(sel.end)];
+  }
+
+  /// 命中测试：返回 0 表示起点手柄、1 表示终点手柄、null 表示未命中。
+  int? selectionHandleAt(Offset viewportPosition) {
+    if (!_showSelectionHandles || !_hasFocus) return null;
+    final sel = _controller.selection;
+    if (!sel.isValid || sel.isCollapsed) return null;
+    if (_handleRectFor(sel.start).inflate(5).contains(viewportPosition)) return 0;
+    if (_handleRectFor(sel.end).inflate(5).contains(viewportPosition)) return 1;
+    return null;
+  }
+
   /// 内容坐标（含 padding）下任意偏移的光标顶边。
   double? topOfOffset(int offset) {
     if (_segments.isEmpty) return null;
@@ -514,19 +576,37 @@ class RenderSegmentedEditor extends RenderBox {
     return _padding.top + seg.top + caret.dy;
   }
 
-  /// 视口局部坐标（相对渲染对象原点、已减滚动偏移）下的选区矩形。
-  List<TextBox> boxesForSelection(TextSelection selection) {
-    if (!selection.isValid || selection.isCollapsed) return const [];
+  /// 段内选区矩形：裁掉段尾换行产生的空行盒，避免跨段选区在下一段
+  /// 首行重复画一层。
+  List<TextBox> _boxesForSegment(_TextSegment seg, TextSelection local) {
+    final out = <TextBox>[];
+    for (final box in seg.painter.getBoxesForSelection(local)) {
+      if (box.top >= seg.height - 0.01) continue;
+      final top = math.min(box.top, seg.height);
+      final bottom = math.min(box.bottom, seg.height);
+      if (bottom <= top) continue;
+      out.add(TextBox.fromLTRBD(box.left, top, box.right, bottom, box.direction));
+    }
+    return out;
+  }
+
+  List<TextBox> _boxesForRange(
+    int start,
+    int end, {
+    double? viewportTop,
+    double? viewportBottom,
+  }) {
+    if (_segments.isEmpty || end <= start) return const [];
     final textLen = _controller.text.length;
-    final start = selection.start.clamp(0, textLen);
-    final end = selection.end.clamp(0, textLen);
-    if (end <= start) return const [];
+    final s = start.clamp(0, textLen);
+    final e = end.clamp(0, textLen);
+    if (e <= s) return const [];
     final scroll = _scrollOffset();
     final out = <TextBox>[];
     var lo = 0, hi = _segments.length - 1;
     while (lo < hi) {
       final mid = (lo + hi) >> 1;
-      if (_segments[mid].end <= start) {
+      if (_segments[mid].end <= s) {
         lo = mid + 1;
       } else {
         hi = mid;
@@ -534,15 +614,19 @@ class RenderSegmentedEditor extends RenderBox {
     }
     for (var i = lo; i < _segments.length; i++) {
       final seg = _segments[i];
-      if (seg.start >= end) break;
-      final a = math.max(start, seg.start);
-      final b = math.min(end, seg.end);
+      if (seg.start >= e) break;
+      final segTop = _padding.top + seg.top - scroll;
+      final segBottom = segTop + seg.height;
+      if (viewportTop != null && segBottom < viewportTop) continue;
+      if (viewportBottom != null && segTop > viewportBottom) continue;
+      final a = math.max(s, seg.start);
+      final b = math.min(e, seg.end);
       if (b <= a) continue;
       final local = TextSelection(
         baseOffset: a - seg.start,
         extentOffset: b - seg.start,
       );
-      for (final box in seg.painter.getBoxesForSelection(local)) {
+      for (final box in _boxesForSegment(seg, local)) {
         out.add(TextBox.fromLTRBD(
           _padding.left + box.left,
           _padding.top + seg.top + box.top - scroll,
@@ -553,6 +637,27 @@ class RenderSegmentedEditor extends RenderBox {
       }
     }
     return out;
+  }
+
+  /// 视口局部坐标（相对渲染对象原点、已减滚动偏移）下的选区矩形。
+  List<TextBox> boxesForSelection(
+    TextSelection selection, {
+    double? viewportTop,
+    double? viewportBottom,
+  }) {
+    if (!selection.isValid || selection.isCollapsed) return const [];
+    return _boxesForRange(
+      selection.start,
+      selection.end,
+      viewportTop: viewportTop,
+      viewportBottom: viewportBottom,
+    );
+  }
+
+  /// 视口局部坐标下的 IME 组合态矩形（组合态下划线绘制与测试共用）。
+  List<TextBox> boxesForComposing(TextRange composing) {
+    if (!composing.isValid || composing.isCollapsed) return const [];
+    return _boxesForRange(composing.start, composing.end);
   }
 
   /// 当前视口覆盖的文本区间 [start, end)；用于查找高亮只处理可见命中。
@@ -714,7 +819,7 @@ class RenderSegmentedEditor extends RenderBox {
           baseOffset: a - seg.start,
           extentOffset: b - seg.start,
         );
-        for (final box in seg.painter.getBoxesForSelection(local)) {
+        for (final box in _boxesForSegment(seg, local)) {
           canvas.drawRect(
             Rect.fromLTRB(
               offset.dx + _padding.left + box.left,
@@ -749,7 +854,7 @@ class RenderSegmentedEditor extends RenderBox {
           baseOffset: a - seg.start,
           extentOffset: b - seg.start,
         );
-        for (final box in seg.painter.getBoxesForSelection(local)) {
+        for (final box in _boxesForSegment(seg, local)) {
           final y = offset.dy + _padding.top + seg.top + box.bottom - 1;
           canvas.drawLine(
             Offset(offset.dx + _padding.left + box.left, y),
@@ -768,6 +873,23 @@ class RenderSegmentedEditor extends RenderBox {
         Rect.fromLTWH(rect.left, rect.top, _cursorWidth, rect.height),
         paint,
       );
+    }
+
+    // 选择手柄（触屏/显式开启时）：画在光标下方，命中测试在 State 里。
+    if (_showSelectionHandles &&
+        _hasFocus &&
+        selection.isValid &&
+        !selection.isCollapsed) {
+      final handlePaint = Paint()..color = _cursorColor;
+      final stemPaint = Paint()
+        ..color = _cursorColor
+        ..strokeWidth = 1.5;
+      for (final caretOffset in [selection.start, selection.end]) {
+        final caret = caretRect(caretOffset).shift(offset);
+        final center = Offset(caret.left, caret.bottom + 8);
+        canvas.drawLine(Offset(caret.left, caret.bottom), center, stemPaint);
+        canvas.drawCircle(center, 6, handlePaint);
+      }
     }
   }
 
@@ -792,6 +914,7 @@ class _SegmentedText extends LeafRenderObjectWidget {
     required this.viewportHeight,
     required this.showCursor,
     required this.hasFocus,
+    required this.showSelectionHandles,
     required this.cursorWidth,
   });
 
@@ -809,6 +932,7 @@ class _SegmentedText extends LeafRenderObjectWidget {
   final double viewportHeight;
   final bool showCursor;
   final bool hasFocus;
+  final bool showSelectionHandles;
   final double cursorWidth;
 
   @override
@@ -828,6 +952,7 @@ class _SegmentedText extends LeafRenderObjectWidget {
       viewportHeight: viewportHeight,
       showCursor: showCursor,
       hasFocus: hasFocus,
+      showSelectionHandles: showSelectionHandles,
       cursorWidth: cursorWidth,
     );
   }
@@ -852,11 +977,12 @@ class _SegmentedText extends LeafRenderObjectWidget {
       ..viewportHeight = viewportHeight
       ..showCursor = showCursor
       ..hasFocus = hasFocus
+      ..showSelectionHandles = showSelectionHandles
       ..cursorWidth = cursorWidth;
   }
 }
 
-/// 大单行脚本的分段段落编辑器。
+/// 大脚本（单行或多行）的分段段落编辑器。
 class SegmentedCodeEditor extends StatefulWidget {
   const SegmentedCodeEditor({
     super.key,
@@ -871,6 +997,8 @@ class SegmentedCodeEditor extends StatefulWidget {
     this.autofocus = false,
     this.onChanged,
     this.cursorWidth = 2.5,
+    this.showSelectionHandles,
+    this.semanticsLabel,
   });
 
   final EelSyntaxTextEditingController controller;
@@ -884,6 +1012,12 @@ class SegmentedCodeEditor extends StatefulWidget {
   final bool autofocus;
   final ValueChanged<String>? onChanged;
   final double cursorWidth;
+
+  /// 是否绘制/响应选择手柄；缺省按平台（Android/iOS 显示，桌面不显示）。
+  final bool? showSelectionHandles;
+
+  /// 语义树文本域标签（屏幕阅读器用）。
+  final String? semanticsLabel;
 
   @override
   State<SegmentedCodeEditor> createState() => _SegmentedCodeEditorState();
@@ -899,6 +1033,10 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   Duration? _lastTapTime;
   int? _dragAnchor;
   bool _dragging = false;
+  Offset? _lastDragPosition;
+  Timer? _autoScrollTimer;
+  int _autoScrollDirection = 0;
+  double _viewportHeight = 0;
   KeyEventResult Function(FocusNode, KeyEvent)? _previousOnKeyEvent;
 
   RenderSegmentedEditor? get _renderObject {
@@ -942,6 +1080,7 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     widget.focusNode.removeListener(_onFocusChanged);
     _restoreKeyHandler(widget.focusNode);
     widget.controller.removeListener(_onControllerChanged);
+    _stopAutoScroll();
     _blinkTimer?.cancel();
     _cursorVisible.dispose();
     super.dispose();
@@ -1050,21 +1189,38 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     final ro = _renderObject;
     if (ro == null) return;
     widget.focusNode.requestFocus();
+    _stopAutoScroll();
     final pos = event.localPosition;
+    _lastDragPosition = pos;
+    final handle = ro.selectionHandleAt(pos);
+    if (handle != null) {
+      final sel = widget.controller.selection;
+      _dragging = true;
+      _dragAnchor = handle == 0 ? sel.end : sel.start;
+      _startBlink();
+      return;
+    }
+    final shift = HardwareKeyboard.instance.isShiftPressed;
     final now = event.timeStamp;
-    if (_lastTapTime != null &&
+    if (shift) {
+      // Shift+点击是扩选，不参与双击/三击计数。
+      _tapCount = 1;
+      _lastTapTime = null;
+      _lastTapPosition = null;
+    } else if (_lastTapTime != null &&
         _lastTapPosition != null &&
         now - _lastTapTime! < const Duration(milliseconds: 300) &&
         (pos - _lastTapPosition!).distance < 20) {
       _tapCount++;
+      _lastTapTime = now;
+      _lastTapPosition = pos;
     } else {
       _tapCount = 1;
+      _lastTapTime = now;
+      _lastTapPosition = pos;
     }
-    _lastTapTime = now;
-    _lastTapPosition = pos;
     final textPos = ro.getPositionForViewportOffset(pos);
     final offset = textPos.offset;
-    final shift = HardwareKeyboard.instance.isShiftPressed;
     if (_tapCount == 1) {
       if (shift) {
         final base = widget.controller.selection.isValid
@@ -1105,6 +1261,7 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    _lastDragPosition = event.localPosition;
     if (!_dragging || _dragAnchor == null) return;
     final ro = _renderObject;
     if (ro == null) return;
@@ -1113,16 +1270,155 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
       baseOffset: _dragAnchor!,
       extentOffset: pos.offset,
     );
+    _updateAutoScroll(event.localPosition);
   }
 
   void _onPointerUp(PointerUpEvent event) {
+    _stopAutoScroll();
     _dragging = false;
     _dragAnchor = null;
+    _lastDragPosition = null;
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
+    _stopAutoScroll();
     _dragging = false;
     _dragAnchor = null;
+    _lastDragPosition = null;
+  }
+
+  void _updateAutoScroll(Offset localPosition) {
+    if (!_dragging) {
+      _stopAutoScroll();
+      return;
+    }
+    final height = _viewportHeight;
+    if (height <= 0) return;
+    const edge = 28.0;
+    int direction = 0;
+    if (localPosition.dy < edge) {
+      direction = -1;
+    } else if (localPosition.dy > height - edge) {
+      direction = 1;
+    }
+    if (direction == 0) {
+      _stopAutoScroll();
+      return;
+    }
+    _autoScrollDirection = direction;
+    _autoScrollTimer ??= Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) => _autoScrollTick(),
+    );
+  }
+
+  void _stopAutoScroll() {
+    _autoScrollTimer?.cancel();
+    _autoScrollTimer = null;
+    _autoScrollDirection = 0;
+  }
+
+  void _autoScrollTick() {
+    if (!_dragging || _autoScrollDirection == 0) {
+      _stopAutoScroll();
+      return;
+    }
+    final ctrl = widget.scrollController;
+    if (!ctrl.hasClients) return;
+    final pos = ctrl.position;
+    final target = (pos.pixels + _autoScrollDirection * 24.0)
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        .toDouble();
+    if ((target - pos.pixels).abs() <= 0.01) return;
+    ctrl.jumpTo(target);
+    final ro = _renderObject;
+    final pointer = _lastDragPosition;
+    if (ro != null && pointer != null && _dragAnchor != null) {
+      final textPos = ro.getPositionForViewportOffset(pointer);
+      widget.controller.selection = TextSelection(
+        baseOffset: _dragAnchor!,
+        extentOffset: textPos.offset,
+      );
+    }
+  }
+
+  void _setSelectionFromSemantics(TextSelection selection) {
+    final text = widget.controller.text;
+    final base = selection.baseOffset.clamp(0, text.length);
+    final extent = selection.extentOffset.clamp(0, text.length);
+    widget.controller.selection = TextSelection(
+      baseOffset: base,
+      extentOffset: extent,
+      affinity: selection.affinity,
+      isDirectional: selection.isDirectional,
+    );
+    widget.focusNode.requestFocus();
+  }
+
+  void _setTextFromSemantics(String text) {
+    widget.controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    widget.onChanged?.call(text);
+    widget.focusNode.requestFocus();
+  }
+
+  void _moveCursorByCharacter(bool extendSelection, int delta) {
+    final text = widget.controller.text;
+    final sel = widget.controller.selection;
+    final base = sel.isValid ? sel.baseOffset : 0;
+    final extent = sel.isValid ? sel.extentOffset : 0;
+    final target = (extent + delta).clamp(0, text.length);
+    widget.controller.selection = extendSelection
+        ? TextSelection(baseOffset: base, extentOffset: target)
+        : TextSelection.collapsed(offset: target);
+    widget.focusNode.requestFocus();
+  }
+
+  void _copySelection() {
+    final sel = widget.controller.selection;
+    if (!sel.isValid || sel.isCollapsed) return;
+    final text = widget.controller.text;
+    final start = sel.start.clamp(0, text.length);
+    final end = sel.end.clamp(0, text.length);
+    if (end <= start) return;
+    unawaited(Clipboard.setData(ClipboardData(text: text.substring(start, end))));
+  }
+
+  void _cutSelection() {
+    final sel = widget.controller.selection;
+    if (!sel.isValid || sel.isCollapsed) return;
+    final text = widget.controller.text;
+    final start = sel.start.clamp(0, text.length);
+    final end = sel.end.clamp(0, text.length);
+    if (end <= start) return;
+    final selected = text.substring(start, end);
+    unawaited(Clipboard.setData(ClipboardData(text: selected)));
+    final next = text.replaceRange(start, end, '');
+    widget.controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start),
+    );
+    widget.onChanged?.call(next);
+  }
+
+  void _pasteClipboard() {
+    unawaited(() async {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final pasted = data?.text;
+      if (pasted == null || pasted.isEmpty) return;
+      final text = widget.controller.text;
+      final sel = widget.controller.selection;
+      final start = sel.isValid ? sel.start.clamp(0, text.length) : text.length;
+      final end = sel.isValid ? sel.end.clamp(0, text.length) : text.length;
+      final next = text.replaceRange(start, end, pasted);
+      widget.controller.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: start + pasted.length),
+      );
+      widget.onChanged?.call(next);
+    }());
   }
 
   @override
@@ -1135,6 +1431,41 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
       builder: (context, constraints) {
         final viewportHeight =
             constraints.maxHeight.isFinite ? constraints.maxHeight : 0.0;
+        _viewportHeight = viewportHeight;
+        final showHandles = widget.showSelectionHandles ??
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS);
+        final display = ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: const <PointerDeviceKind>{},
+          ),
+          child: SingleChildScrollView(
+            controller: widget.scrollController,
+            physics: const ClampingScrollPhysics(),
+            child: ValueListenableBuilder<bool>(
+            valueListenable: _cursorVisible,
+            builder: (context, cursorVisible, _) => _SegmentedText(
+              key: _renderKey,
+              controller: widget.controller,
+              style: widget.style,
+              strutStyle: widget.strutStyle,
+              textDirection: textDirection,
+              textScaler: textScaler,
+              locale: locale,
+              isDark: isDark,
+              padding: widget.padding,
+              cursorColor: widget.cursorColor,
+              selectionColor: widget.selectionColor,
+              scrollController: widget.scrollController,
+              viewportHeight: viewportHeight,
+              showCursor: cursorVisible && _hasFocus,
+              hasFocus: _hasFocus,
+              showSelectionHandles: showHandles,
+              cursorWidth: widget.cursorWidth,
+            ),
+          ),
+          ),
+        );
         return Listener(
           behavior: HitTestBehavior.opaque,
           onPointerSignal: _onPointerSignal,
@@ -1144,29 +1475,30 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
           onPointerCancel: _onPointerCancel,
           child: Stack(
             children: [
-              SingleChildScrollView(
-                controller: widget.scrollController,
-                physics: const NeverScrollableScrollPhysics(),
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: _cursorVisible,
-                  builder: (context, cursorVisible, _) => _SegmentedText(
-                    key: _renderKey,
-                    controller: widget.controller,
-                    style: widget.style,
-                    strutStyle: widget.strutStyle,
-                    textDirection: textDirection,
-                    textScaler: textScaler,
-                    locale: locale,
-                    isDark: isDark,
-                    padding: widget.padding,
-                    cursorColor: widget.cursorColor,
-                    selectionColor: widget.selectionColor,
-                    scrollController: widget.scrollController,
-                    viewportHeight: viewportHeight,
-                    showCursor: cursorVisible && _hasFocus,
-                    hasFocus: _hasFocus,
-                    cursorWidth: widget.cursorWidth,
-                  ),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: widget.controller,
+                child: display,
+                builder: (context, value, child) => Semantics(
+                  container: true,
+                  textField: true,
+                  multiline: true,
+                  readOnly: false,
+                  focusable: true,
+                  focused: _hasFocus,
+                  textDirection: textDirection,
+                  label: widget.semanticsLabel,
+                  value: value.text,
+                  onTap: () => widget.focusNode.requestFocus(),
+                  onSetSelection: _setSelectionFromSemantics,
+                  onSetText: _setTextFromSemantics,
+                  onMoveCursorForwardByCharacter: (extend) =>
+                      _moveCursorByCharacter(extend, 1),
+                  onMoveCursorBackwardByCharacter: (extend) =>
+                      _moveCursorByCharacter(extend, -1),
+                  onCopy: _copySelection,
+                  onCut: _cutSelection,
+                  onPaste: _pasteClipboard,
+                  child: child,
                 ),
               ),
               Positioned(
@@ -1178,37 +1510,45 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
                   child: OverflowBox(
                     alignment: Alignment.topLeft,
                     maxWidth: 1000000,
-                    maxHeight: 100,
-                    child: IgnorePointer(
-                      child: Opacity(
-                        opacity: 0,
-                        child: EditableText(
-                          controller: widget.controller,
-                          focusNode: widget.focusNode,
-                          autofocus: widget.autofocus,
-                          style: widget.style.copyWith(color: Colors.transparent),
-                          strutStyle: widget.strutStyle,
-                          textDirection: textDirection,
-                          locale: locale,
-                          textScaler: textScaler,
-                          cursorColor: Colors.transparent,
-                          backgroundCursorColor: Colors.transparent,
-                          selectionColor: Colors.transparent,
-                          showCursor: false,
-                          maxLines: null,
-                          minLines: null,
-                          expands: false,
-                          scrollPhysics: const NeverScrollableScrollPhysics(),
-                          rendererIgnoresPointer: true,
-                          enableInteractiveSelection: true,
-                          showSelectionHandles: false,
-                          keyboardType: TextInputType.multiline,
-                          textInputAction: TextInputAction.newline,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          smartDashesType: SmartDashesType.disabled,
-                          smartQuotesType: SmartQuotesType.disabled,
-                          onChanged: widget.onChanged,
+                    maxHeight: double.infinity,
+                    child: ExcludeSemantics(
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: 0,
+                          child: NotificationListener<ScrollMetricsNotification>(
+                            onNotification: (_) => true,
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: (_) => true,
+                              child: EditableText(
+                            controller: widget.controller,
+                            focusNode: widget.focusNode,
+                            autofocus: widget.autofocus,
+                            style: widget.style.copyWith(color: Colors.transparent),
+                            strutStyle: widget.strutStyle,
+                            textDirection: textDirection,
+                            locale: locale,
+                            textScaler: textScaler,
+                            cursorColor: Colors.transparent,
+                            backgroundCursorColor: Colors.transparent,
+                            selectionColor: Colors.transparent,
+                            showCursor: false,
+                            maxLines: null,
+                            minLines: null,
+                            expands: false,
+                            scrollPhysics: const NeverScrollableScrollPhysics(),
+                            rendererIgnoresPointer: true,
+                            enableInteractiveSelection: true,
+                            showSelectionHandles: false,
+                            keyboardType: TextInputType.multiline,
+                            textInputAction: TextInputAction.newline,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            smartDashesType: SmartDashesType.disabled,
+                            smartQuotesType: SmartQuotesType.disabled,
+                            onChanged: widget.onChanged,
+                          ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

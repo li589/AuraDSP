@@ -413,6 +413,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _layoutFontSize = _editorFontSize;
     _code = EelSyntaxTextEditingController(text: initialCode);
     _segmentedMode = shouldUseSegmentedEditor(initialCode);
+    DebugTrace.instance.event('perf', 'editor.mode', data: {
+      'segmented': _segmentedMode,
+      'len': initialCode.length,
+    });
     widget.model.addListener(_onModelTick);
     _code.addListener(_onEditorTick);
     _activeSliders = EelSliderParser.parse(_code.text);
@@ -1205,6 +1209,11 @@ dbg = 0;
     );
     Widget editor = Scrollbar(
       controller: scrollCtrl,
+      interactive: true,
+      // 编辑器嵌在页面滚动视图内，ScrollNotification.depth 不为 0；
+      // 默认谓词只收 depth==0，会让编辑器滚动条永远拿不到 metrics。
+      notificationPredicate: (notification) =>
+          notification.metrics.axis == Axis.vertical,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1233,6 +1242,7 @@ dbg = 0;
                         padding: EdgeInsets.all(AuraSpace.md),
                         autofocus: autofocus,
                         onChanged: onChanged,
+                        semanticsLabel: l10nOf(context).lpTitleEditor,
                       )
                     : TextField(
                         autocorrect: false,

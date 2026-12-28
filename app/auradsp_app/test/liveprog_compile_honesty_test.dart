@@ -19,7 +19,7 @@ import 'package:auradsp_app/core/liveprog/compile_tracker.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/engine/auradsp_ffi.dart' show Status;
-import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
+import 'package:auradsp_app/features/liveprog/segmented_editor.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/features/liveprog/toolbar/liveprog_ide_toolbar.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
@@ -366,9 +366,12 @@ void main() {
       // 失败的在途记录必须已清：此后由模型侧发起的编译（预设/会话回放）
       // 要把「在编译的是哪份文本」记成新代码，成功后才如实显示就绪。
       const nextCode = '@init\nnext = 2;\n@sample\nspl0 *= next;\n';
-      final editor = find.byWidgetPredicate((w) =>
-          w is TextField && w.controller is EelSyntaxTextEditingController);
-      final ctrl = tester.widget<TextField>(editor).controller!;
+      final editor = find.byWidgetPredicate(
+          (w) => w is SegmentedCodeEditor || w is TextField);
+      final editorWidget = editor.evaluate().first.widget;
+      final ctrl = editorWidget is SegmentedCodeEditor
+          ? editorWidget.controller
+          : (editorWidget as TextField).controller!;
       ctrl.value = TextEditingValue(
         text: nextCode,
         selection: TextSelection.collapsed(offset: nextCode.length),
