@@ -56,9 +56,9 @@ inline std::string normalizeModuleKey(const std::wstring& wpath) {
 std::vector<std::string> defaultPluginSearchPaths();
 
 std::string extractVendorFromPath(const std::string& filePath);
-// 二进制位数探测（双宿主路由用）：64 / 32 / 0（未知或不可读）。
-// peIs64Bit 对未知格式回退 true 不适合路由决策，故另设本函数
-// 以 PE Machine 给出三态。
+// 二进制位数探测（双宿主路由用）：64 / 32 / 0（未知或不可读），以 PE Machine
+// 给出三态。（历史上的 bool peIs64Bit 对未知格式回退 true、不适合路由决策，
+// 全仓零调用方——PLG-57，2026-12-28 已删除。）
 int pluginBinaryBitness(const std::wstring& binaryPath);
 
 /* 二进制目标平台（2026-12-07）：插件文件自身编译的目标 OS。
@@ -79,7 +79,6 @@ const char* pluginBinaryPlatformName(PluginBinaryPlatform platform);
 /// 当前编译目标平台名（"windows" / "linux" / "macos"）。
 const char* hostBinaryPlatformName();
 
-bool peIs64Bit(const std::wstring& binaryPath);
 /* VST2（2026-11-03）：只看 PE 导出表是否含 VSTPluginMain 或旧式 main，
  * 不 LoadLibrary。用于扫描阶段把普通依赖 DLL 从 VST2 候选里剔掉。 */
 bool peHasVst2Entry(const std::wstring& binaryPath);

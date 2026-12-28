@@ -309,6 +309,7 @@
 - 需裁定：否
 
 ### APP1-37 [中] 隔离名单读入不规范化：空串模式匹配一切、大写恒假、含逗号名被引擎拆分误伤
+**【2026-12-28 残余已修：close／open 名单的读入、资产播种与落盘三处统一走规范化（trim／小写／去空／去重，非字符串丢弃）——空串在引擎侧匹配一切，大写或带空白的模式永不命中，此前只有保存侧去了空串、手改过的配置原样进内存。含逗号模式的处置（转义还是拒绝）仍待裁定，见待处理列表 §1.5】**
 - 位置：app/auradsp_app/lib/core/plugins/plugin_manager_tables.dart:148-162,203-223,245-264
 - 类别：正确性/安全
 - 证据：名单读入不做规范化：空串模式匹配一切插件；大写模式恒不匹配；含逗号插件名下发被引擎按逗号拆分。
@@ -373,6 +374,7 @@
 - 需裁定：否
 
 ### APP1-45 [中] 预设导入只验版本，空预设可入列且应用时全量复写默认；保存失败仍返回成功
+**【2026-12-28 已修：导入闸与列表闸同口径——源文件没有非空 `name` 的直接拒绝。此前 `fromJson` 给缺名文件补 `Unnamed`，`{"schemaVersion":4}` 会以「Unnamed」入列，点一下全量恢复默认。空 `params` 核实为合法形态（应用走 fullRewrite 合并默认，等于「恢复出厂」），保留并在导入时记一条日志；保存失败返回 null 早已如此】**
 - 位置：app/auradsp_app/lib/core/presets.dart:53-65,291-330,437-463
 - 类别：正确性/错误处理
 - 证据：导入仅验 schemaVersion，{"schemaVersion":4} 空预设可入列，应用时全量复写默认；保存失败仍返回成功。
@@ -405,6 +407,7 @@
 - 需裁定：否
 
 ### APP1-49 [中] EEL 对齐改写全部同名赋值且把 displayName 当变量名，可能静默改脚本语义并落盘
+**【2026-12-28 复核改列裁定：「把 displayName 当变量名」是有意设计——脚本约定 `slider1:0<0,18,1{…}>dPreset` 配 `@init` 里的 `dPreset = 18;`，宿主据此把滑块值写回脚本变量（`liveprog_slider_realtime_sync_test` 9 条用例钉住，删掉候选即全红）。「只改写 @init」会改变存量脚本语义，未动，见待处理列表 §1.5】**
 - 位置：app/auradsp_app/lib/core/eel_slider_parser.dart:162-197
 - 类别：正确性/数据错
 - 证据：对齐逻辑改写脚本中全部同名赋值，并以 displayName 作为变量名匹配。
@@ -544,6 +547,7 @@
 - 需裁定：是（扩块/分片契约版本）
 
 ### APP1-65 [中] 捕获失效后 active 仍按 _capture!=null 报 true，UI 显示已建立但恒静音
+**【2026-12-28 已修：`active` 判据并入采集源自己的 `failed` 标志（两种采集源都是先置位再回调 onFailed）——Linux `_statusEvent` 与 Windows `active` 取值器同口径；失效后 `reportStatus`（设置页打开／isolate 就绪）不再翻回「已建立」。自动恢复未做（现有口径：capture-lost 提示用户重选模式），见待处理列表 §1.5】**
 - 位置：app/auradsp_app/lib/engine/audio_isolate_linux.dart:349,399-401；app/auradsp_app/lib/engine/audio_isolate_windows.dart:297-300
 - 类别：错误处理/正确性
 - 证据：捕获 failed 后 active 判据不含 failed 标志。
@@ -905,6 +909,7 @@
 - 需裁定：否
 
 ### APP1-111 [低] 默认层/登记文件绕过 ResourceGate 无上限读，manifest 版本从不校验
+**【2026-12-28 已修：默认层的 manifest／config／presets 与 `builtin_dirs.json` 一律经 ResourceGate 读（JSON 上限 4 MiB，此前 readAsStringSync 无上限）；配置或任一预设被闸门拒收 → 整层作废（与坏 JSON 同口径）。`manifest.json` 的 defaultsVersion／appVersion 是否作兼容门仍待裁定（`builtin_dirs.json` 的 version 本就校验），见待处理列表 §1.5】**
 - 位置：app/auradsp_app/lib/core/defaults/defaults_layer.dart:39-71；app/auradsp_app/lib/core/io/builtin_dirs.dart:46
 - 类别：安全/性能
 - 证据：读取无大小上限；manifest 版本字段从不校验。
@@ -968,6 +973,7 @@
 - 需裁定：否
 
 ### APP1-120 [低][存疑] resource_locator subFolder 未校验且含 CWD 相对候选
+**【2026-12-28 已修：`subFolder` 只收单段目录名（分隔符／盘符冒号／控制字符／`.`／`..` 一律拒绝，返回空候选）；CWD 相对的工程 assets 与仓库 assets 两项并入开发期开关 `PlatformProfile.devCandidatesEnabled`（flutter test 或 `AURADSP_DEV_LIBRARY_CANDIDATES=1` 才追加，口径同库候选 APP3-01），正式包候选全为绝对路径。仓库 assets 候选是否仍有必要（存疑项）保持现状，见待处理列表 §1.5】**
 - 位置：app/auradsp_app/lib/core/io/resource_locator.dart:21-47
 - 类别：安全
 - 证据：subFolder 未校验穿越；候选含 CWD 相对路径，初始目录可被伪造 assets 引导。缺工程 assets 候选必要性定案，故存疑。
@@ -1084,6 +1090,7 @@
 - 需裁定：否
 
 ### APP1-136 [低] Viz 解码/发布对畸形帧不设防，奇数声道标签给出错误布局
+**【2026-12-28 已修：`VizWire.decode` 与状态层 `_onViz` 两处 `backend` 改为类型检查，非字符串按 local 处理（此前抛 TypeError，分发器兜底把整帧丢弃）；publish 越界一项核实为已被定长补齐挡住（`_stages` 恒 32 槽）。奇数声道（3／5／7）标签是否属合法显示形态仍待裁定，见待处理列表 §1.5】**
 - 位置：app/auradsp_app/lib/engine/viz/viz_hub.dart:102-133,310-322,390-407
 - 类别：错误处理/契约一致性
 - 证据：decode 中 raw['backend'] as String? 非字符串时抛 TypeError 而非返回 null；labelsFor(3/5/7) 返回 8 表前缀如 5ch=FL/FR/C/LFE/SL 不对称布局；publish 仅凭 hasGr 索引 stageL[24..29]，短 stage 帧可越界。

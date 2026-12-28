@@ -46,7 +46,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--version", dest="version_override",
                     help="覆盖版本号（vXX.XX.X）")
     ap.add_argument("--what-if", action="store_true",
-                    help="只推演路径与门禁，不构建/不复制/不写清单")
+                    help="只推演路径与门禁，不构建/不复制/不写清单；"
+                         "有阻塞门时退出码 2（可当门禁用）")
     ap.add_argument("--no-progress-ui", action="store_true",
                     help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     return ap.parse_args(argv)
@@ -161,15 +162,20 @@ def _preflight(args: argparse.Namespace, ver: dict[str, str],
     return gates
 
 
-def _signature_report(produced: dict[str, Path],
+def _signature_report(sources: dict[str, Path],
                       env: dict[str, str] | None = None) -> dict[str, str]:
+    """逐模式验签，返回 {模式: 签名描述}。
+
+    INS-82（2026-12-28）：对**复制前的源产物**做（见 _main_impl 的调用点）；
+    按模式而不是文件名返回，交付名由调用方按复制结果换算。
+    """
     signatures: dict[str, str] = {}
-    for mode, path in produced.items():
+    for mode, path in sources.items():
         if path.suffix.lower() not in (".apk", ".aab"):
-            signatures[path.name] = "KSU module（无 APK 签名）"
+            signatures[mode] = "KSU 模块（无 APK 签名）"
             continue
         info = signing.verify_artifact(path, env=env)
-        signatures[path.name] = signing.describe(info)
+        signatures[mode] = signing.describe(info)
         if not info.available:
             warn(f"{path.name}: {signing.describe(info)}")
         elif not info.ok:
@@ -225,6 +231,15 @@ def _main_impl(argv: list[str]) -> int:
         print("\n（--what-if 只读；未构建、未复制、未写清单）")
         for mode, src in sources.items():
             print(f"  {mode:<12} {src.name} → {args.out / names.build(mode)}")
+        blocking = [g for g in gates if g.status == "FAIL"]
+        if blocking:
+            # INS-82：只读推演也要如实报告「正式打包会在这里失败」。
+            # 此前无条件 return 0，release_plan.run_pack(what_if=True) 以
+            # check=True 调它也拿不到失败信号，--what-if 当不了门禁用。
+            print(f"\n--what-if：{len(blocking)} 项阻塞"
+                  f"（{', '.join(g.name for g in blocking)}），"
+                  "正式打包会在这里失败。退出码 2。")
+            return 2
         return 0
 
     blocking = [g for g in gates if g.status == "FAIL"]
@@ -261,11 +276,16 @@ def _main_impl(argv: list[str]) -> int:
     if problems:
         raise die("Android 产物结构校验失败：\n  " + "\n  ".join(problems))
 
+    # INS-82（2026-12-28）：验签在复制之前、对源产物做。此前先 copy 再对
+    # 交付件验签：验签失败时新产物已经落进 out 目录，而 SHA256SUMS 与
+    # manifest 还是旧的——「新产物 + 旧清单」的混合态可能被后续步骤
+    # （release.py 的 collect/post_check）当交付物取走。
+    signatures = _signature_report(sources, env=child_env)
     produced = artifacts.copy_artifacts(sources, args.out, names)
-    signatures = _signature_report(produced, env=child_env)
     artifacts.write_sha256sums(args.out, list(produced.values()))
-    artifacts.write_manifest(args.out, ver, prop, list(produced.values()),
-                             signatures)
+    artifacts.write_manifest(
+        args.out, ver, prop, list(produced.values()),
+        {produced[mode].name: sig for mode, sig in signatures.items()})
 
     print(f"\ndone. artifacts in {args.out}:")
     for mode in ("arm64-v8a", "armeabi-v7a", "universal", "aab", "ksu"):

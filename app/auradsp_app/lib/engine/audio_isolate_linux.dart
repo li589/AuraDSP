@@ -248,6 +248,24 @@ class LinuxModeController {
 
   String get mode => _mode;
 
+  /// 采集是否真在供数（APP1-65，2026-12-28）：有采集对象，且它没失效。
+  ///
+  /// 采集失败回推 capture-lost 时不拆链（等模式重选重建），Source 对象
+  /// 留在原位；此前状态判据只看 `_capture != null`，下一次 reportStatus
+  /// （设置页打开／isolate 就绪）就把状态翻回「已建立」——UI 显示已建立
+  /// 却恒静音。失效标志取采集源自己的 `failed`（两种采集源都是先置位
+  /// 再回调 onFailed），不另设一份会漂移的标志。
+  bool get _captureActive {
+    final cap = _capture;
+    return cap != null && !cap.failed;
+  }
+
+  /// 仅供测试：直接装一个采集对象。真实挂载要开 PA／ALSA 会话，
+  /// 测试环境没有；生产代码只经 _attachCapture／_attachAlsaCapture。
+  void debugAttachCaptureForTesting(LinuxCaptureSource cap) {
+    _capture = cap;
+  }
+
   void _detachCapture({required bool restoreSaved}) {
     final cap = _capture;
     if (cap == null) return;
@@ -436,7 +454,7 @@ class LinuxModeController {
     return {
       'evt': 'linuxstatus',
       'mode': _mode,
-      'active': active ?? (_capture != null),
+      'active': active ?? _captureActive,
       'virtualSink': virtualPresent,
       'driverLoaded': driverLoaded,
       'loopbackSource': loopbackSource,

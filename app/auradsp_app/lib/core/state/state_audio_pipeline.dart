@@ -1321,8 +1321,14 @@ extension AudioPipelineState on AppModel {
       } else if (!scriptOk) {
         // 与安装侧对称（细审 R-D L11）：旧实现卸载脚本失败
         // 不写 lastVaioError，只剩面板通用文案兜底。
-        lastVaioError =
-            'AuraVAIO 卸载未完成 (退出码: ${res.exitCode})，请在 UAC 弹窗中选择允许提权';
+        // INS-38（2026-12-28）：退出码口径见随包 install_vaio.ps1 文件头。
+        // 9 = 设备节点已移除、DriverStore 包没删掉——脚本此前对这种
+        // 残留一律 exit 0，上层把残留报成「卸载成功」。
+        lastVaioError = switch (res.exitCode) {
+          2 => l10n.setVaioUninstallNeedAdmin,
+          9 => l10n.setVaioUninstallPkgLeft,
+          _ => 'AuraVAIO 卸载未完成 (退出码: ${res.exitCode})，请在 UAC 弹窗中选择允许提权',
+        };
       }
       _notifyUi();
       return ok;

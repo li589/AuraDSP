@@ -146,13 +146,11 @@ extension PluginManagerTables on PluginManager {
           : {};
       final defQRaw = defaults['editorQuarantine'];
       final defQ = defQRaw is Map ? defQRaw : const {};
-      List<String> strList(Object? v) =>
-          v is List ? v.whereType<String>().toList() : const [];
       // 隔离名单：config 持久化优先；首次运行从资产默认值播种。
       if (!PluginManager._quarantineConfigFile().existsSync()) {
         _saveQuarantineLists(
-          close: strList(defQ['close']),
-          open: strList(defQ['open']),
+          close: _normPatterns(defQ['close']),
+          open: _normPatterns(defQ['open']),
           load: (defQ['load'] is List ? defQ['load'] as List : const [])
               .map(LoadQuarantineEntry.fromJson)
               .where((e) => !e.isEmpty)
@@ -160,12 +158,16 @@ extension PluginManagerTables on PluginManager {
         );
       }
       final cfg = _readQuarantineConfig();
+      // APP1-37（残余，2026-12-28）：读入即规范化（trim／小写／去空／去重）。
+      // 引擎按小写子串匹配、多个模式以逗号拼接下发：空串在引擎侧匹配
+      // 一切（等于隔离全部插件的编辑器），带空白或大写的模式永不命中。
+      // 此前只有保存侧去了空串，手改过的配置文件原样进内存。
       _closeQuarantine
         ..clear()
-        ..addAll((cfg['close'] ?? const []).map((e) => e.toString()));
+        ..addAll(_normPatterns(cfg['close']));
       _openQuarantine
         ..clear()
-        ..addAll((cfg['open'] ?? const []).map((e) => e.toString()));
+        ..addAll(_normPatterns(cfg['open']));
       _loadQuarantine
         ..clear()
         ..addAll(
@@ -259,6 +261,16 @@ extension PluginManagerTables on PluginManager {
     }
   }
 
+  /// 隔离模式规范化：trim、转小写、去空、去重（保持原序）。只认字符串——
+  /// 配置里的数字等其它类型不是模式，丢弃。含逗号的模式原样保留：
+  /// 引擎按逗号拆分模式，这种模式会被拆开（转义还是拒绝属裁定，未动）。
+  static List<String> _normPatterns(dynamic raw) => raw is List
+      ? {
+          for (final e in raw)
+            if (e is String && e.trim().isNotEmpty) e.trim().toLowerCase(),
+        }.toList()
+      : const [];
+
   void _saveQuarantineLists({
     required List<String> close,
     required List<String> open,
@@ -266,8 +278,8 @@ extension PluginManagerTables on PluginManager {
   }) {
     try {
       ConfigManager.writeJsonFile(PluginManager._quarantineConfigFile().path, {
-        'close': close.where((p) => p.isNotEmpty).toSet().toList(),
-        'open': open.where((p) => p.isNotEmpty).toSet().toList(),
+        'close': _normPatterns(close),
+        'open': _normPatterns(open),
         // P3：load 段统一写条目对象；旧字符串条目由 fromJson 归一化后
         // 在这里自然升级为新格式（读旧写新，不丢数据）。
         'load': (load ?? _loadQuarantine)

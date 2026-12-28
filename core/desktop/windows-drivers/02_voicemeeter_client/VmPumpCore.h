@@ -877,11 +877,17 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
                 const float oR = sOut[i * procCh + 1];
                 outL[i] = oL;
                 outR[i] = oR;
-                if (oL != 0.0f || oR != 0.0f) outSilent = false;
                 const double dL = (double)oL - (double)inL[i];
                 const double dR = (double)oR - (double)inR[i];
                 const double d = dL < 0 ? -dL : (dR < 0 ? -dR : (dL > dR ? dL : dR));
                 if (d > grpDiff) grpDiff = d;
+            }
+            // WIN-48（2026-12-28）：idle 的「输出残量」看全部 procCh 槽，不只
+            // FL/FR——主对静音、输入也精确静音时，环绕声道上的混响尾音同样是
+            // 有声输出；只看主对会让泵在尾音放完之前转 idle 把它切掉（口径同
+            // SilenceGate 的全声道 outPeak）。首个非零样本即停，成本可忽略。
+            for (long i = 0; outSilent && i < n * procCh; ++i) {
+                if (sOut[i] != 0.0f) outSilent = false;
             }
             // P3：记录引擎实际输出峰值，供下一块门控的「尾音已衰完」判据。
             if (c->gate[g].enabled) {

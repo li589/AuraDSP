@@ -1497,7 +1497,10 @@ void _onBackendStatus(Map raw) {
     // 第二十三轮（按数据来源治理）：只收当前模式预期来源的
     // 帧。切换后旧源的迟到帧（含其断流补帧）不得把已清零的
     // 显示面重新涂回；进程内泵帧无 backend 键，按 'local'。
-    final vizBackend = raw['backend'] as String? ?? 'local';
+    // APP1-136：backend 只认字符串，类型不对按「没说」处理（同 VizWire.decode）；
+    // 此前 `as String?` 遇非字符串整帧处理抛 TypeError。
+    final rawBackend = raw['backend'];
+    final vizBackend = rawBackend is String ? rawBackend : 'local';
     if (vizBackend != expectedVizBackend) {
       if (_lastDroppedVizBackend != vizBackend) {
         _lastDroppedVizBackend = vizBackend;

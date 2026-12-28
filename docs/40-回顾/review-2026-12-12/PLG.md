@@ -478,6 +478,7 @@
 - 需裁定：否
 
 ### PLG-57 [低] Win32 位数/PE 判读边角（ARM64 项存疑）
+**【2026-12-28 复核＋清理：位数路由早已走 `pluginBinaryBitness` 三态（未知＝0，`smoke_plugin_bitness_truth` 钉住），`peIs64Bit` 全仓零调用方——它的「未知回 true」不进任何决策，已连 POSIX 对应物一并删除（Win32／POSIX 各一处实现与声明）。其余各项（`peHasVst2Entry` 的可选头跨度、版本串按长度字段截断）不在待处理列表这一行的范围里，本次未动。ARM64 判 64 位后的路由属支持口径裁定，见待处理列表 §1.2】**
 - 位置：engine/plugins/platform/win32/plugin_util_win32.cpp（peIs64Bit/peHasVst2Entry/版本字符串）
 - 类别：平台条件/内存安全
 - 证据：ARM64 判 64 后可能路由到 x64 宿主（ARM64 是否支持缺证据，存疑）；`peIs64Bit` 未知回 true；`peHasVst2Entry` 不验 `SizeOfOptionalHeader`、RVA span 可溢出；版本字符串不尊重长度字段，畸形资源可越界读；产品版本不走 Translation 表。
@@ -502,6 +503,7 @@
 - 需裁定：否
 
 ### PLG-60 [低] module_abandon 只是登记、无强制力
+**【2026-12-28 复核：`module_close` 不查登记表是有意的——同一映像之后被元数据扫描再次 LoadLibrary／dlopen 时引用计数 +1，那次扫描结束必须照常 close 还回自己这一份；close 见登记句柄就拒绝会让每次扫描多留一份引用。纪律本身新增 `test/smoke/smoke_module_abandon_contract.py` 钉成可机检契约（VST2 实例层零 module_close、扫描只在未实例化分支 close、各平台 abandon 体内无 dlclose／FreeLibrary）。是否改成 port 层强制属裁定，见待处理列表 §1.2。另：本条「位置」写的 `plugins/platform/plugin_module.cpp`不存在，Win32 实现在 `plugins/platform/win32/plugin_module.cpp`】**
 - 位置：engine/plugins/platform/plugin_module.cpp:32-46
 - 类别：契约一致性
 - 证据：不 AddRef，`module_close` 不查弃置名单；「已实例化 VST2 永不真卸载」靠调用方纪律，任一路径对同一引用再 close 即真卸载。静态登记表注释称泄漏实为普通 static，退出时析构。

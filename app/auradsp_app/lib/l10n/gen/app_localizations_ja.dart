@@ -258,6 +258,14 @@ class AppLocalizationsJa extends AppLocalizations {
       'ドライバーのアンインストールが反映されていません：AuraVAIO デバイスがまだ検出されます';
 
   @override
+  String get setVaioUninstallNeedAdmin =>
+      'AuraVAIO のアンインストールが完了しませんでした (終了コード 2)：管理者権限が必要です。UAC のダイアログで許可してください';
+
+  @override
+  String get setVaioUninstallPkgLeft =>
+      'AuraVAIO のアンインストールが完了しませんでした (終了コード 9)：デバイスノードは削除されましたが、ドライバーパッケージが DriverStore に残っています。再起動後にもう一度アンインストールしてください。詳細: %TEMP%/auradsp-vaio-install.log';
+
+  @override
   String get setDriverUninstallFailed => 'アンインストールが完了しませんでした';
 
   @override

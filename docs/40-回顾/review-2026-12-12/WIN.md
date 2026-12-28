@@ -411,6 +411,7 @@
 - 需裁定：是（Dart 是否 start 后补发 set_param）
 
 ### WIN-48 [中] VM idle 判定只看 FL/FR 输出可能截断环绕尾音；旁路下测试信号未真正输出
+**【2026-12-28 前半已修：引擎生效路径 idle 判定的「输出残量」改看全部 procCh 槽（首个非零样本即停），主对静音而环绕有混响尾音时不再提前转 idle 切尾音；`smoke_r47_vb_channel_discipline` 增契约检查。后半（旁路＋测试信号时听到的是主输入而非测试信号）属预期行为裁定，未动，见待处理列表 §1.2。真机听感归 owner】**
 - 位置：windows-drivers/02_voicemeeter_client/VmPumpCore.h:920-928,932-933
 - 类别：正确性
 - 证据：outSilent 只由主对决定，输入进料集已扩全部 feed slots 而输出残量未扩；FL/FR 零、环绕有混响尾音且输入精确静音满 idle 后进 idle 直通切尾音，与 SilenceGate 全声道 outPeak 口径不一致。旁路写回原始 inL/inR 而非 scratch 测试信号，与注释预期不符。

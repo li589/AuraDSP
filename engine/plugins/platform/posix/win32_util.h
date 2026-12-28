@@ -6,7 +6,8 @@
 // include 路径（二选一），源码零改动。语义按 Linux 重表达：
 //   - 路径原生 UTF-8，宽字符仅作编解码过桥（Linux wchar_t 为
 //     UTF-32）；
-//   - peIs64Bit 改判 ELF class（与双宿主架构的位数路由同语义）；
+//   - 位数探测 pluginBinaryBitness 改判 ELF class（与双宿主架构的
+//     位数路由同语义）；
 //   - PE 版本资源在 ELF 无对应物，三个提取函数返回空——插件
 //     元数据的主路径是加载后查工厂信息（CLAP/VST3 皆然），本组
 //     函数在 Windows 也只是预加载富化，缺失不改变元数据正确性；
@@ -103,9 +104,9 @@ inline std::string normalizeModuleKey(const std::wstring& wpath) {
 std::vector<std::string> defaultPluginSearchPaths();
 
 std::string extractVendorFromPath(const std::string& filePath);
-// 二进制位数探测（双宿主路由用）：64 / 32 / 0（未知或不可读）。
-// peIs64Bit 对未知格式回退 true 不适合路由决策，故另设本函数
-// 以 ELF class 给出三态。
+// 二进制位数探测（双宿主路由用）：64 / 32 / 0（未知或不可读），以 ELF class
+// 给出三态。（与 Win32 版同名的 bool peIs64Bit 全仓零调用方——PLG-57，
+// 2026-12-28 已删除，两个平台一并。）
 int pluginBinaryBitness(const std::wstring& binaryPath);
 
 /* 二进制目标平台（2026-12-07）：插件文件自身编译的目标 OS。
@@ -123,7 +124,6 @@ const char* pluginBinaryPlatformName(PluginBinaryPlatform platform);
 /// 当前编译目标平台名（"windows" / "linux" / "macos"）。
 const char* hostBinaryPlatformName();
 
-bool peIs64Bit(const std::wstring& binaryPath);
 // VST2 入口判定（PE 版解析导出表；POSIX 版解析 ELF 动态符号表，
 // 同口径：只读文件、零代码执行）。查 VSTPluginMain / main。
 bool peHasVst2Entry(const std::wstring& binaryPath);

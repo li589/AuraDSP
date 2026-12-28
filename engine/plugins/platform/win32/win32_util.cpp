@@ -137,13 +137,6 @@ const char* hostBinaryPlatformName() {
     return "windows";
 }
 
-bool peIs64Bit(const std::wstring& binaryPath) {
-    const WORD m = peMachineType(binaryPath);
-    if (m == IMAGE_FILE_MACHINE_I386) return false;
-    if (m == IMAGE_FILE_MACHINE_AMD64 || m == IMAGE_FILE_MACHINE_ARM64) return true;
-    return true;
-}
-
 namespace {
 
 bool readExactAt(std::ifstream& f, std::uint64_t off, void* buf, std::size_t n) {

@@ -328,6 +328,7 @@
 - 需裁定：否
 
 ### INS-38 [中] install_vaio.ps1 uninstall 失败仍 exit 0，且驱动文件缺失时连卸载都被拒绝（原 B-15）
+**【2026-12-28 已修：随包驱动文件检查只管 install（卸载靠已发布包名 + 硬件 ID，文件坏了也能卸）；卸载时 DriverStore 包删不掉改为 exit 9（此前 exit 0 加一行 warnings），脚本头与 README 退出码表补齐 8／9；App 卸载侧按码给文案（2 需管理员／9 包残留，l10n 三语）。向导回滚路径对非零退出码本就记 warning，未改。契约测试增三项，换回旧脚本三项全红】**
 - 位置：installer/windows/custom_installer/driver/install_vaio.ps1:144-148,213-290
 - 类别：契约一致性
 - 证据：包删除失败只置 `$pkgDeleteFailed` 写日志，结尾无条件 `exit 0`（:284-289）；devcon 缺失/删除失败、未找到已发布包同样 0。调用方（向导/App）按退出码判成败，会把残留 DriverStore 包/设备节点报成卸载成功。另一面，uninstall 在分发前先 `Test-DriverFiles`，安装目录里 .sys/.cat 被删或损坏时 exit 4，连枚举删包这条不依赖随包文件的路径也走不了。
@@ -686,6 +687,7 @@
 - 需裁定：否
 
 ### INS-82 [中] Android cli --what-if 门禁 FAIL 仍 rc=0；验签在复制之后失败留半成品（原 D-16）
+**【2026-12-28 已修：`--what-if` 有 FAIL 门时退出码 2（仍只读，不构建不复制不写清单），`release_plan.run_pack(what_if=True)` 的 check=True 从此拿得到失败信号；验签移到复制之前、对源产物做，签名描述按模式返回、落清单时换算成交付名——验签失败不再留下「新产物 + 旧清单」。`main` 级行为测试 7 项，换回旧实现 2 项关键断言全红】**
 - 位置：installer/packkit/android/cli.py:145-210
 - 类别：错误处理/契约一致性
 - 证据：what-if 打印门禁后无条件 `return 0`，哪怕有 FAIL 门——release_plan.run_pack(what_if) 以 check=True 调它也拿不到失败信号，what-if 不能当门禁用。正常路径先 `copy_artifacts` 再 `_signature_report`，验签失败时新产物已落 out 目录、SHA256SUMS/manifest 未更新，目录里是「新产物 + 旧清单」的混合态。cli.main 与 release_plan.post_check/collect/expected_artifacts 分区内均无行为测试（只测 parse_args 与 tier 归一）。

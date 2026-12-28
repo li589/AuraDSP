@@ -18,6 +18,11 @@
     8  installed, reboot required for the new driver to take effect
        (devcon exits 1 when the previous driver image is still loaded
        and cannot unload until reboot; the install itself succeeded)
+    9  uninstall: the device node was removed, but one or more staged
+       DriverStore packages could not be deleted (see WARN lines)
+       (INS-38, 2026-12-28: this used to be exit 0 "with warnings")
+  Exit 4 is install-only: uninstall works from the published package and
+  the hardware ID, so a missing .inf/.cat/.sys must not block removal.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File .\install_vaio.ps1 -Action status
@@ -465,7 +470,11 @@ if (-not (Test-Admin)) {
     Write-Log 'ERROR: run this script as Administrator (install/uninstall).'
     exit 2
 }
-if (-not (Test-DriverFiles)) { exit 4 }
+# INS-38: only install needs the shipped .inf/.cat/.sys. Uninstall removes
+# the already-published package by name and the device node by hardware ID,
+# so a damaged or incomplete driver folder must not make the driver
+# un-removable (it used to exit 4 here before even trying).
+if ($Action -eq 'install' -and -not (Test-DriverFiles)) { exit 4 }
 
 if ($Action -eq 'install') {
     if (-not $SkipSignCheck -and -not (Get-TestSigning)) {
@@ -585,9 +594,13 @@ if ($Action -eq 'uninstall') {
     }
 
     if ($pkgDeleteFailed) {
-        Write-Log 'Done with warnings: device node removed, but one or more DriverStore packages could not be deleted (see WARN lines above).'
-    } else {
-        Write-Log 'Done. Device node and DriverStore package removed.'
+        # INS-38: a package left in the DriverStore is a failed uninstall,
+        # not a warning. The App and the wizard judge by exit code; exit 0
+        # here used to report a still-staged package as removed.
+        Write-Log 'ERROR: device node removed, but one or more DriverStore packages could not be deleted (see WARN lines above).'
+        Write-Log '       Re-run -Action uninstall after a reboot (the package may be held by the loaded driver image).'
+        exit 9
     }
+    Write-Log 'Done. Device node and DriverStore package removed.'
     exit 0
 }

@@ -794,8 +794,8 @@ def test_installer_dir_stamp() -> None:
 
 
 def test_install_vaio_contract() -> None:
-    """INS-29/39：ps1 静态契约（VM 无 Windows，待集成验证）。"""
-    print("== install_vaio.ps1 契约 (INS-29/39) ==")
+    """INS-29/38/39：ps1 静态契约（VM 无 Windows，待集成验证）。"""
+    print("== install_vaio.ps1 契约 (INS-29/38/39) ==")
     ps1 = (_INSTALLER / "windows" / "custom_installer" / "driver"
            / "install_vaio.ps1").read_bytes().decode("utf-8-sig")
     install = ps1.split("if ($Action -eq 'install')", 1)[1] \
@@ -804,6 +804,21 @@ def test_install_vaio_contract() -> None:
           "Remove-StagedVaioPackages" in install
           and install.index("Remove-StagedVaioPackages")
           < install.index("/add-driver"))
+    # INS-38：随包驱动文件只在 install 前置检查（卸载靠已发布包名 + 硬件
+    # ID，文件坏了也得能卸）；卸载时包删不掉必须以独立退出码上报。
+    uninstall = ps1.split("if ($Action -eq 'uninstall')", 1)[1]
+    check("INS-38 驱动文件检查只管 install",
+          "if ($Action -eq 'install' -and -not (Test-DriverFiles)) { exit 4 }"
+          in ps1
+          and "if (-not (Test-DriverFiles)) { exit 4 }" not in ps1
+          and "Test-DriverFiles" not in uninstall)
+    tail = uninstall.split("if ($pkgDeleteFailed) {", 1)
+    check("INS-38 卸载包删不掉 → exit 9，且不再无条件 exit 0",
+          len(tail) == 2 and "exit 9" in tail[1]
+          and tail[1].index("exit 9") < tail[1].rindex("exit 0")
+          and "Done with warnings" not in ps1)
+    check("INS-38 退出码 9 写进文件头",
+          "9  uninstall" in ps1.split(".EXAMPLE", 1)[0])
     check("INS-39 PnP 枚举只看 PresentOnly", "-PresentOnly" in ps1)
     check("INS-39 bcdedit 退出码被检查",
           "Get-TestSigning" in ps1 and "$LASTEXITCODE" in

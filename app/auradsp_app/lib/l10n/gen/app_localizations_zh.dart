@@ -252,6 +252,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get setVaioUninstallUnverified => '驱动卸载未生效：仍检测到 AuraVAIO 设备';
 
   @override
+  String get setVaioUninstallNeedAdmin =>
+      'AuraVAIO 卸载未完成 (退出码: 2)：需要管理员权限，请在 UAC 弹窗中选择允许提权';
+
+  @override
+  String get setVaioUninstallPkgLeft =>
+      'AuraVAIO 卸载未完成 (退出码: 9)：设备节点已移除，但驱动包仍残留在驱动存储 (DriverStore)，重启后再试一次卸载；详情见 %TEMP%/auradsp-vaio-install.log';
+
+  @override
   String get setDriverUninstallFailed => '卸载未完成';
 
   @override

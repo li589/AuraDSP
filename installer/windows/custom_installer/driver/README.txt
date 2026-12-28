@@ -31,8 +31,11 @@ the driver checkboxes were cleared during setup. You can install them later.
   不传该开关则保留证书（多版本共存时避免互相影响）。
 
   日志：%TEMP%\auradsp-vaio-install.log
-  退出码：0 成功 / 2 需管理员 / 3 需先开启测试签名 / 4 缺驱动文件
+  退出码：0 成功 / 2 需管理员 / 3 需先开启测试签名 / 4 缺驱动文件（仅 install；
+          卸载不依赖随包驱动文件）
           5 pnputil 失败 / 6 devcon 失败 / 7 缺 devcon.exe
+          8 已安装、需重启生效 / 9 卸载：设备节点已移除，但驱动包仍残留在
+          DriverStore（看日志里的 WARN 行；重启后再卸载一次）
 
   Register / unregister AuraASIO (user-mode, no signing needed):
       powershell -NoProfile -ExecutionPolicy Bypass -File .\register_asio.ps1
