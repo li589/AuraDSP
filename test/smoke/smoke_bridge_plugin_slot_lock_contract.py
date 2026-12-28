@@ -7,8 +7,10 @@ H1（2026-12-25 复审）：桥插件 worker 的原生调用若与桥 stop 销�
   * ASIO/VAIO 所有 *_plugin_slot_* 导出统一持有 g_pluginControlMutex，
     且 running 检查与引擎/插件函数指针访问都在锁内（ASIO 经
     PluginSessionGuard 持锁并复检会话代际+running，RV27-B-02）；
-  * VM 所有 vb_plugin_slot_* 导出统一持有 g_engineMut（group_ready 仅读
-    原子位图，不碰引擎，明确豁免），running 检查在锁内；
+  * VM 所有 vb_plugin_slot_* 导出统一持有 PluginOpGuard（独立
+    g_pluginControlMutex + g_engineLifecycle 共享锁；B-10 起不再长时间占
+    g_engineMut，避免阻塞 vb_set_param/几何看门狗；group_ready 仅读原子
+    位图，不碰引擎，明确豁免），running 检查在锁内；
   * 三桥 stop 销毁路径用 try_lock 同一把锁，拿不到即 quarantine；
   * DestroyEngine/DestroyEngines 清空 g_pluginFns，避免卸载模块后残留
     悬空函数指针。
@@ -105,7 +107,7 @@ vm = read("core/desktop/windows-drivers/bridge/vm_bridge/VmBridge.cpp")
 
 asio_lock = "PluginSessionGuard guard;"
 vaio_lock = "std::lock_guard<std::mutex> lock(g_pluginControlMutex);"
-vm_lock = "std::lock_guard<std::mutex> eng(g_engineMut);"
+vm_lock = "PluginOpGuard op;"
 
 asio_names = slot_names(asio, "asio")
 vaio_names = slot_names(vaio, "vaio")
@@ -165,6 +167,21 @@ check("std::unique_lock<std::mutex> pluginLock(g_pluginControlMutex," in vaio_st
       "VAIO stop try_lock g_pluginControlMutex")
 check("std::unique_lock<std::mutex> eng(g_engineMut, std::try_to_lock)" in vm_destroy,
       "VM DestroyEngines try_lock g_engineMut")
+check("std::unique_lock<std::shared_mutex> life(g_engineLifecycle," in vm_destroy
+      and "std::try_to_lock" in vm_destroy,
+      "VM DestroyEngines try_lock g_engineLifecycle")
+check("lock_guard<std::mutex> plugin" in vm
+      and "shared_lock<std::shared_mutex> life" in vm
+      and "g_pluginControlMutex" in vm and "g_engineLifecycle" in vm,
+      "VM PluginOpGuard 持插件控制锁 + 生命周期共享锁")
+for name in ("vb_plugin_slot_load", "vb_plugin_slot_unload"):
+    body = function_body(vm, name) or ""
+    check("g_engineMut" not in body,
+          "VM %s 不再长时间持 g_engineMut（B-10）" % name)
+load_group = function_body(vm, "LoadGroupForSlot") or ""
+check("PluginOpGuard op;" in load_group
+      and "std::lock_guard<std::mutex> eng(g_engineMut)" not in load_group,
+      "VM LoadGroupForSlot 走 PluginOpGuard 不占 g_engineMut（B-10）")
 
 # 销毁引擎后清空插件函数指针，避免模块卸载后残留悬空指针。
 asio_destroy = function_body(asio, "DestroyEngine") or ""

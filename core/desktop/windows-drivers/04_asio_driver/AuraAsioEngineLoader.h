@@ -6,6 +6,7 @@
 #pragma once
 
 #include "AsioDriverShared.h"  // ASIO_DRIVER_PARAMS_PAYLOAD_CAP (ApplyParamsString buffer)
+#include "AuraAsioStringParams.generated.h"  // payload 字符串参数 id 表（同源生成）
 #include "../common/DllSearch.h"  // auradll::LibraryCandidates（统一搜索口径 2026-12-02）
 
 #define WIN32_LEAN_AND_MEAN
@@ -299,14 +300,10 @@ private:
         // 的数值启发式，atof 只会取到第一个数并以 4 字节 float 下发，引擎
         // set_comp_bandpack 必然判 E_PARAM，ASIO 后端的多段参数全部静默丢失
         // （2026-12-18 审查 H-1）。
-        // 注意：本表由 smoke_asio_string_params.py 的 quoted_ids 逐字解析，
-        // 数组体内不要再写带双引号的说明文字（会被当成 id）。
-        static const char* const kStringParamIds[] = {
-            "graph.order",
-            "comp.bandpack",
-        };
-        for (size_t i = 0;
-             i < sizeof(kStringParamIds) / sizeof(kStringParamIds[0]); ++i) {
+        // 表由 tools/gen/gen_asio_string_params.py 从
+        // tools/gen/asio_string_params.json 生成（AuraAsioStringParams.generated.h），
+        // smoke_asio_string_params.py 交叉断言。
+        for (size_t i = 0; i < kStringParamIdsCount; ++i) {
             if (strcmp(id, kStringParamIds[i]) == 0) return true;
         }
         return false;

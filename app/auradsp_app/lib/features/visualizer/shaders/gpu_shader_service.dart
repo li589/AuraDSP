@@ -48,11 +48,11 @@ class GpuShaderService extends ChangeNotifier {
   /// 在 Windows/Skia 下会持续占用原生内存并触发频繁的着色器状态重建。
   final Map<GpuShaderType, FragmentShader> _shaderCache = {};
 
-  bool get isReady =>
-      _initialized &&
-      _compileStatus.values.every(
-        (status) => status == GpuShaderCompileStatus.compiled,
-      );
+  /// 按需编译口径（APP2-110）：只要任一着色器已编译完成即视为可用；
+  /// 不再要求四类全部 compiled（生产路径只编译当前风格）。
+  bool get isReady => _compileStatus.values.any(
+    (status) => status == GpuShaderCompileStatus.compiled,
+  );
 
   FragmentProgram? getProgram(GpuShaderType type) => _programs[type];
 
@@ -76,8 +76,10 @@ class GpuShaderService extends ChangeNotifier {
       return shader;
     } catch (e, st) {
       swallow(e, st);
+      _shaderCache.remove(type)?.dispose();
       _compileStatus[type] = GpuShaderCompileStatus.failed;
       _errors[type] = e.toString();
+      notifyListeners();
       return null;
     }
   }
@@ -87,9 +89,6 @@ class GpuShaderService extends ChangeNotifier {
   Future<bool> ensureCompiled(GpuShaderType type) {
     if (_compileStatus[type] == GpuShaderCompileStatus.compiled) {
       return Future<bool>.value(true);
-    }
-    if (_compileStatus[type] == GpuShaderCompileStatus.failed) {
-      return Future<bool>.value(false);
     }
     final existing = _inFlight[type];
     if (existing != null) return existing;
@@ -113,7 +112,7 @@ class GpuShaderService extends ChangeNotifier {
     } catch (e, st) {
       swallow(e, st);
       _programs.remove(type);
-      _shaderCache.remove(type);
+      _shaderCache.remove(type)?.dispose();
       _compileStatus[type] = GpuShaderCompileStatus.failed;
       _errors[type] = e.toString();
       notifyListeners();
@@ -130,5 +129,15 @@ class GpuShaderService extends ChangeNotifier {
     );
     _initialized = true;
     return results.every((ready) => ready);
+  }
+
+  @override
+  void dispose() {
+    for (final shader in _shaderCache.values) {
+      shader.dispose();
+    }
+    _shaderCache.clear();
+    _programs.clear();
+    super.dispose();
   }
 }

@@ -26,6 +26,7 @@ def read(rel):
 
 
 SHARED = "core/desktop/windows-drivers/04_asio_driver/AsioDriverShared.h"
+SHARED_SLOTS = "core/desktop/windows-drivers/04_asio_driver/AsioStringSlots.generated.h"
 DRIVER = "core/desktop/windows-drivers/04_asio_driver/AuraAsioDriver.cpp"
 LOADER = "core/desktop/windows-drivers/04_asio_driver/AuraAsioEngineLoader.h"
 BRIDGE = "core/desktop/windows-drivers/bridge/asio_bridge/AsioBridge.cpp"
@@ -84,6 +85,7 @@ def check(name, cond, detail=""):
 
 
 shared = read(SHARED)
+shared_slots = read(SHARED_SLOTS)
 driver = read(DRIVER)
 loader = read(LOADER)
 bridge = read(BRIDGE)
@@ -110,11 +112,12 @@ check("payload cap 8127", "ASIO_DRIVER_PARAMS_PAYLOAD_CAP 8127u" in shared)
 check("strings offset 8192", "ASIO_DRIVER_PARAMS_STRINGS_OFFSET 8192u" in shared)
 check("string slot count 6", "ASIO_DRIVER_PARAMS_STR_SLOT_COUNT 6u" in shared)
 check("string slot ids table",
-      all('"' + name + '"' in shared for name in (
+      '#include "AsioStringSlots.generated.h"' in shared and
+      all('"' + name + '"' in shared_slots for name in (
           "eq.curve", "arbmag.string", "liveprog.code", "liveprogmc.code",
           "convolver.ir.path", "ddc.load")) and
-      "kAsioStrSlotIds" in shared and "kAsioStrSlotCaps" in shared and
-      "kAsioStrSlotOffsets" in shared)
+      "kAsioStrSlotIds" in shared_slots and "kAsioStrSlotCaps" in shared_slots and
+      "kAsioStrSlotOffsets" in shared_slots)
 check("header writeSeq field", "volatile long writeSeq;" in shared)
 check("header channel request token slot",
       "reserved1[1]" in shared and "offset 28" in shared)

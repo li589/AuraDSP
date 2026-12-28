@@ -21,6 +21,7 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <utility>
@@ -296,6 +297,17 @@ static void EndBgActive() {
 
 // 引擎级互斥：后台补齐与 unload/同步 load 不得并发碰同一组引擎。
 static std::mutex g_engineMut;
+// B-10（2026-12-28）：插件槽操作与引擎句柄生命周期解耦。插件 load/unload
+// 只持独立插件控制锁 + 引擎生命周期共享锁，不再长时间占 g_engineMut，
+// 避免阻塞 vb_set_param 与几何看门狗；建/销句柄持生命周期独占锁。
+static std::mutex g_pluginControlMutex;
+static std::shared_mutex g_engineLifecycle;
+struct PluginOpGuard {
+    std::lock_guard<std::mutex> plugin;
+    std::shared_lock<std::shared_mutex> life;
+    PluginOpGuard()
+        : plugin(g_pluginControlMutex), life(g_engineLifecycle) {}
+};
 // M16：几何事务独立串行锁。固定锁序 g_engineMut -> g_geomMut：
 // ApplyWorkGeometry 先取 g_engineMut 保护句柄生命周期，再取 g_geomMut
 // 串行化多组 pending 事务；调用方不得在已持 g_engineMut 时调用它
@@ -491,9 +503,9 @@ static void EndLoadSuspensionIfIdle() {
 // 返回 true = 该组已就绪。
 static bool LoadGroupForSlot(int g, int slot, const char* path, const char* id) {
     if (!path || !*path) return false;
-    // 句柄必须在本互斥内读取：关路销毁会持同一把锁并置空指针，锁外取出的
-    // e 可能在锁内已失效（UAF）。
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    // B-10：插件操作串行 + 生命周期共享锁保句柄不被销毁；不再占
+    // g_engineMut，后台加载期间 vb_set_param/几何看门狗照常运行。
+    PluginOpGuard op;
     void* e = PluginEngineAt(g);
     if (!e) return false;
     // 不写镜像（SlotLoad 内部会把镜像改成引擎出厂态，这里改为直调 load）。
@@ -1136,6 +1148,14 @@ bool DestroyEngines() {
         g_engineBusy.store(true, std::memory_order_release);
         return false;
     }
+    // B-10：插件操作可能正持生命周期共享锁；stop 不阻塞，锁忙按瞬态重试。
+    std::unique_lock<std::shared_mutex> life(g_engineLifecycle,
+                                             std::try_to_lock);
+    if (!life.owns_lock()) {
+        snprintf(g_b.note, sizeof(g_b.note), "engine-busy-retry");
+        g_engineBusy.store(true, std::memory_order_release);
+        return false;
+    }
     g_engineBusy.store(false, std::memory_order_release);
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
         if (canDestroy && g_b.ctx.eng[g] && g_b.ctx.destroy)
@@ -1280,6 +1300,7 @@ static void ApplyLiveprogEnableAll(FnEngSetParam setP) {
 
 static bool CreateGroupEngineLocked(int g, float sr) {
     if (g < 0 || g >= PumpCtx::kMaxGroups) return false;
+    std::unique_lock<std::shared_mutex> life(g_engineLifecycle);
     if (g_b.ctx.eng[g]) {
         EnqueueGroupLoads(g);
         return true;
@@ -1326,6 +1347,7 @@ static bool CreateGroupEngineLocked(int g, float sr) {
 
 static void DestroyGroupEngineLocked(int g) {
     if (g < 0 || g >= PumpCtx::kMaxGroups) return;
+    std::unique_lock<std::shared_mutex> life(g_engineLifecycle);
     // 作废排队中的补齐任务（代际递增；在途任务会在引擎互斥上先完成）。
     g_bgGen.fetch_add(1, std::memory_order_acq_rel);
     // 卸载反向序（用户明确 2026-11-07）：先把该组已加载槽位全部内部旁路，
@@ -1451,6 +1473,7 @@ void RebuildEngines(int groups, float sr) {
         // 懒建句柄：只为路开关打开的组建 DSP 链路（出厂 A1/A2）。
         // 关掉的路不建句柄 = 不占 DSP/效果器/脚本/插件内存；按需开路再建。
         std::lock_guard<std::mutex> eng(g_engineMut);
+        std::unique_lock<std::shared_mutex> life(g_engineLifecycle);
         const int bm = InterlockedCompareExchange(&g_b.ctx.busMask, 0, 0);
         const int want = groups < PumpCtx::kMaxGroups ? groups
                                                      : PumpCtx::kMaxGroups;
@@ -1953,6 +1976,7 @@ int vb_start(const char* engine_dll, const char* params_json) {
             else if (g_b.edition == 2)
                 want = 5;
             g_b.groupCount = want;  // CHANGE 重建沿用版型应建数，不看会漂的 ctx.groups
+            std::unique_lock<std::shared_mutex> life(g_engineLifecycle);
             const float sr0 = 48000.0f;
             // 出厂只建路开关打开的路（A1/A2 = 0x03）；其余按需开路再建。
             const int bm0 =
@@ -2651,7 +2675,7 @@ static bool ValidPluginSlot(int slot) {
 
 int vb_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_pluginFns.Ready()) return 0;
     if (!path || !*path) return 0;
@@ -2732,7 +2756,7 @@ int vb_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
 
 int vb_plugin_slot_unload(int slot) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     // 取消在途/排队中的后台补齐（代际递增），并与其互斥（不得并发碰引擎）。
     g_bgGen.fetch_add(1);
@@ -2780,7 +2804,7 @@ int vb_plugin_slot_unload(int slot) {
 
 int vb_plugin_slot_set_bypass(int slot, int bypass) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     // 槽旁路只是处理层开关（2026-11-07 用户明确）：任何情况下都不卸载实例。
     // 没有在用句柄时仅更新镜像（下次开路按该状态落位）。
@@ -2799,7 +2823,7 @@ int vb_plugin_slot_set_bypass(int slot, int bypass) {
 
 int vb_plugin_slot_get_bypass(int slot) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     int by = 1;
     if (!g_pluginMirror.GetSlot(slot, nullptr, &by, nullptr)) return 0;
@@ -2816,7 +2840,7 @@ int vb_plugin_slot_get_bypass(int slot) {
 
 unsigned vb_plugin_slot_get_latency(int slot) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2825,7 +2849,7 @@ unsigned vb_plugin_slot_get_latency(int slot) {
 
 int vb_plugin_slot_get_status(int slot, char* out, int cap) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) {
         if (out && cap > 0) out[0] = 0;
         return 0;
@@ -2836,7 +2860,7 @@ int vb_plugin_slot_get_status(int slot, char* out, int cap) {
 
 int vb_plugin_slot_show_editor(int slot, const char* title) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2846,7 +2870,7 @@ int vb_plugin_slot_show_editor(int slot, const char* title) {
 /* 按路编辑器（作用于组 g 的引擎实例；group 越界/该组无引擎返回 0）。 */
 int vb_plugin_slot_show_editor_g(int slot, int group, const char* title) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2855,7 +2879,7 @@ int vb_plugin_slot_show_editor_g(int slot, int group, const char* title) {
 
 int vb_plugin_slot_close_editor(int slot) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2864,7 +2888,7 @@ int vb_plugin_slot_close_editor(int slot) {
 
 int vb_plugin_slot_close_editor_g(int slot, int group) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2873,7 +2897,7 @@ int vb_plugin_slot_close_editor_g(int slot, int group) {
 
 int vb_plugin_slot_is_editor_open(int slot) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2882,7 +2906,7 @@ int vb_plugin_slot_is_editor_open(int slot) {
 
 int vb_plugin_slot_is_editor_open_g(int slot, int group) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2891,7 +2915,7 @@ int vb_plugin_slot_is_editor_open_g(int slot, int group) {
 
 int vb_plugin_slot_save_preset(int slot, const char* path) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2900,7 +2924,7 @@ int vb_plugin_slot_save_preset(int slot, const char* path) {
 
 int vb_plugin_slot_load_preset(int slot, const char* path) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     if (!g_pluginFns.Ready()) return 0;
     // 预设改变插件状态，必须同步到全部组引擎（与 load 同语义）
@@ -2919,7 +2943,7 @@ int vb_plugin_slot_load_preset(int slot, const char* path) {
  * (slot, route) 独立存储，save/load 只作用该组实例；group 越界/无引擎 0。 */
 int vb_plugin_slot_save_preset_g(int slot, int group, const char* path) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2928,7 +2952,7 @@ int vb_plugin_slot_save_preset_g(int slot, int group, const char* path) {
 
 int vb_plugin_slot_load_preset_g(int slot, int group, const char* path) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
@@ -2955,7 +2979,7 @@ int vb_plugin_slot_load_preset_g(int slot, int group, const char* path) {
 
 int vb_plugin_slot_set_insert_stage(int slot, int stage) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     // 镜像先行（无在用路时也只记状态，开路后按它落位）。
     g_pluginMirror.SetStage(slot, stage);
@@ -2974,7 +2998,7 @@ int vb_plugin_slot_set_insert_stage(int slot, int stage) {
 
 int vb_plugin_slot_get_insert_stage(int slot) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 3;
     // 优先读"已装完该槽"的组；否则回答镜像（未开路/装载中）。
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
@@ -2989,7 +3013,7 @@ int vb_plugin_slot_get_insert_stage(int slot) {
 
 int vb_plugin_slot_set_channels(int slot, int channels) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     g_pluginMirror.SetChannels(slot, channels);
     const int n = PluginEngineCount();
@@ -3008,7 +3032,7 @@ int vb_plugin_slot_set_channels(int slot, int channels) {
 
 int vb_plugin_slot_get_channels(int slot) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0xFF;
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
         if (!(g_grpLoaded[g].load(std::memory_order_acquire) & (1u << slot)))
@@ -3023,7 +3047,7 @@ int vb_plugin_slot_get_channels(int slot) {
 /* P1-3 per-group Ch 下发（VB 具体路独立记忆；group 越界/无引擎返回 0）。 */
 int vb_plugin_slot_set_channels_g(int slot, int group, int channels) {
     if (!ValidPluginSlot(slot)) return 0;
-    std::lock_guard<std::mutex> eng(g_engineMut);
+    PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;

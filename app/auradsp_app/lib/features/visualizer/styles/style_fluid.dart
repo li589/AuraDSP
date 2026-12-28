@@ -918,7 +918,10 @@ class _FluidField {
   ) {
     _atlas.ensureImage();
     final atlas = _atlas.imageOrNull;
-    if (atlas == null) return;
+    if (atlas == null) {
+      _paintFallback(canvas, size, palette, backgroundColor);
+      return;
+    }
 
     final table = _resolveColorTable(palette, bloom, backgroundColor);
 
@@ -992,6 +995,45 @@ class _FluidField {
   }
 
   /// 染料浓度 → ARGB 查找表（含透明度渐变），仅在配色或辉光参数变化时重建。
+  Paint? _fallbackPaint;
+  Size? _fallbackSize;
+  VisualizerPalette? _fallbackPalette;
+  Color? _fallbackBackground;
+
+  /// APP2-109：图集未就绪/解码失败时的廉价底色兜底，避免 Fluid 整屏空白。
+  /// 按尺寸/调色板/底色缓存渐变 shader，不逐帧新建。
+  void _paintFallback(
+    Canvas canvas,
+    Size size,
+    VisualizerPalette palette,
+    Color? backgroundColor,
+  ) {
+    if (_fallbackPaint == null ||
+        _fallbackSize != size ||
+        _fallbackPalette != palette ||
+        _fallbackBackground != backgroundColor) {
+      final base = backgroundColor ?? const Color(0xFF01030A);
+      final colors = palette.gradient.isNotEmpty
+          ? palette.gradient
+          : <Color>[palette.primary, palette.secondary];
+      _fallbackPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            base,
+            Color.lerp(base, colors.first, 0.18)!,
+            Color.lerp(base, colors.last, 0.28)!,
+          ],
+          stops: const [0.0, 0.55, 1.0],
+        ).createShader(Offset.zero & size);
+      _fallbackSize = size;
+      _fallbackPalette = palette;
+      _fallbackBackground = backgroundColor;
+    }
+    canvas.drawRect(Offset.zero & size, _fallbackPaint!);
+  }
+
   Int32List _resolveColorTable(
     VisualizerPalette palette,
     double bloom,

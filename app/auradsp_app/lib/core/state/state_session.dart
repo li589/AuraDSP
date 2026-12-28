@@ -186,6 +186,9 @@ extension StateSession on AppModel {
   /// autosave：RV22-APP-01 起它不得解除 quarantine hold（原件保护
   /// 只认显式用户编辑），hold 期间也不排防抖落盘。
   void scheduleAutoSave({bool userEdit = true}) {
+    // APP1-46：预设 apply 期间 setter 的 autosave 请求全部抑制，
+    // 由 loadPreset 在确认完整应用后再排一次；部分应用不落盘。
+    if (_isApplyingPreset) return;
     // RV18-APP-04：回放窗口内的真实编辑 autosave 不得被吞——记账，
     // 回放结束补存。回放自身的 setter 调用也会记账，补存一次无害
     // （快照即当前真相）。回放期一律不解除 quarantine hold：补存
@@ -743,11 +746,22 @@ extension StateSession on AppModel {
 
   /// 返回被跳过（部分应用）的节数；>0 时面板必须提示而非谎报「已载入」。
   int loadPreset(AuraPreset preset) {
-    final skipped = PresetLibrary.apply(this, preset);
+    _isApplyingPreset = true;
+    int skipped;
+    try {
+      skipped = PresetLibrary.apply(this, preset);
+    } finally {
+      _isApplyingPreset = false;
+    }
     if (skipped > 0) {
       // 部分应用不是「干净应用」：保留名字但标记脏，预设面板不高亮。
+      // APP1-46：取消此前排队的防抖保存，半应用状态不得被自动固化。
       presetPartiallyApplied = true;
       presetDirty = true;
+      _debounceSaveTimer?.cancel();
+      _debounceSaveTimer = null;
+      _notifyUi();
+      return skipped;
     }
     _notifyUi();
     scheduleAutoSave();

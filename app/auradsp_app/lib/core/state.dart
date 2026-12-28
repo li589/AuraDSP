@@ -1710,6 +1710,10 @@ class AppModel extends ChangeNotifier {
   Timer? _debounceSaveTimer;
   bool _isReplayingSession = false;
 
+  /// APP1-46（2026-12-28）：预设 apply 期间抑制 setter 触发的 autosave，
+  /// 部分应用（坏节跳过）不得把半应用状态固化进会话。
+  bool _isApplyingPreset = false;
+
   /// RV18-APP-04：会话回放代际。await 窗口后只有最新一代继续下发，
   /// 旧一代不得复活旧 profile/清掉新一代的回放标志。
   int _replayGeneration = 0;
