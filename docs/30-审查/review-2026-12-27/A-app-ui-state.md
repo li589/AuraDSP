@@ -54,6 +54,7 @@
 - 需 user 裁定：否。加在途超时（如 5 s）自动清除即可。
 
 ### RV27-A-10 低｜插件信任身份复核与 native load 之间仍有 TOCTOU 窗口，目录型插件只验目录元数据
+**【2026-12-28 已修复】** native 按句柄锁定加载：Windows 用共享读句柄 + `GetFileInformationByHandle` 校验后持句柄 `LoadLibraryExW`；POSIX 用 `open`+`fstat` 校验后优先 `dlopen("/proc/self/fd/N")`，`$ORIGIN` 依赖解析失败时复核 `fstat` 回退原路径；目录型 `.vst3` bundle 同时校验目录与内层二进制（Dart/native 同口径解析）。新增 C ABI `auradsp_plugin_probe_trusted`/`auradsp_plugin_slot_load[_async]_trusted`、宿主 IPC v6 `LoadTrusted`/`QueryMetadataTrusted`、Dart trusted payload 二进制字段与加载侧复核。提交 `04a616a7e`；验证：`test_plugin_direct --trust-test` 20 项 PASS（含句柄锁定期间写入/重命名/删除被拒）、`plugin_trusted_load_test` 2 项 + 既有 trust/probe 测试 PASS、Windows 引擎/宿主/测试目标构建通过、WSL Linux 可信加载与 `$ORIGIN` 回退 PASS、`flutter analyze --no-pub` 0 issue、`python tools/run.py gate all` 13/13。残余：POSIX 回退仍为路径 `dlopen`（复核 `fstat` 后，窗口极小），Android 真机 linker 未验。
 - 文件：`lib/core/plugins/plugin_manager.dart:421`、`lib/engine/audio_isolate.dart:3401`、`:4287`
 - 证据：8f384dba/36804684 的身份复核（resolvedPath+size/mtime/changed/mode）在 probe/load 的 await 之前执行，复核通过到 native 真正打开文件之间仍可被换 symlink/替换文件；bundle 目录型插件身份只含目录自身 stat，目录内文件替换不改变身份。提交信息已自述「缩小窗口」，与实际一致，属已知残余而非虚假声称。
 - 需 user 裁定：否（若要根除需 native 侧按句柄加载，属另立项）。
