@@ -210,6 +210,56 @@ def driver_os_isolation():
           not hits, "; ".join(hits[:6]))
 
 
+LINUX_ANDROID_PAIRS = ("env", "fs", "log", "module")
+
+
+def _normalize_platform_pair(name, platform, src):
+    """把 Linux/Android 成对实现归一成可比较文本。
+
+    允许的差异只有：文件头注释、#error 里的文件名、log 的输出通道。
+    其余代码逐行归一（去空行、压空白）后必须完全一致。"""
+    code = strip_comments(src)
+    code = re.sub(r'#error\s+"[^"]*"', '#error "<platform>"', code)
+    if name == "log":
+        if platform == "linux":
+            code = re.sub(
+                r'char out\[640\];\s*snprintf\(out, sizeof\(out\), '
+                r'"\[AuraDSP\]\[%s:%d\] %s\\n", base, line, msg \? msg : ""\);'
+                r'\s*fputs\(out, stderr\);',
+                "LOG_CHANNEL;", code)
+        else:
+            code = code.replace("#include <android/log.h>", "")
+            code = re.sub(
+                r"const int prio = .*?__android_log_print\([^;]*\);",
+                "LOG_CHANNEL;", code, flags=re.DOTALL)
+    lines = [re.sub(r"\s+", " ", line).strip() for line in code.splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
+def linux_android_parity():
+    """PLT-21（2026-12-28）：Linux/Android 平台成对实现一致性门禁。"""
+    base = os.path.join(ENGINE, "platform")
+    for name in LINUX_ANDROID_PAIRS:
+        lf = os.path.join(base, "linux", f"{name}_linux.cpp")
+        af = os.path.join(base, "android", f"{name}_android.cpp")
+        if not os.path.isfile(lf) or not os.path.isfile(af):
+            check(f"PLT-21 成对实现存在: {name}", False, f"{lf} / {af}")
+            continue
+        lsrc = open(lf, encoding="utf-8", errors="replace").read()
+        asrc = open(af, encoding="utf-8", errors="replace").read()
+        ln = _normalize_platform_pair(name, "linux", lsrc)
+        an = _normalize_platform_pair(name, "android", asrc)
+        check(f"PLT-21 {name} Linux/Android 归一后一致", ln == an,
+              f"{name}_linux.cpp 与 {name}_android.cpp 出现未登记差异")
+        if name == "log":
+            check("PLT-21 log Linux 通道为 stderr",
+                  "fputs(out, stderr);" in strip_comments(lsrc))
+            check("PLT-21 log Android 通道为 logcat tag AURADSP",
+                  "__android_log_print" in strip_comments(asrc)
+                  and '"AURADSP"' in strip_comments(asrc)
+                  and "#include <android/log.h>" in strip_comments(asrc))
+
+
 def negative_self_test():
     bad = '#include <windows.h>\n#ifdef _WIN32\n'
     check("自检：扫描器能判红 OS 头", bool(OS_INCLUDE.search(bad)))
@@ -220,6 +270,13 @@ def negative_self_test():
     commented = "// #include <windows.h>\n"
     check("自检：注释里的 OS 头不误报",
           not OS_INCLUDE.search(strip_comments(commented)))
+    base = "int f() { return 0; }\n"
+    check("自检：PLT-21 归一后相同放行",
+          _normalize_platform_pair("env", "linux", base)
+          == _normalize_platform_pair("android", "env", base))
+    check("自检：PLT-21 归一后差异判红",
+          _normalize_platform_pair("env", "linux", base)
+          != _normalize_platform_pair("android", "env", "int f() { return 1; }\n"))
 
 
 def _cmake_call_block(src, start_pat):
@@ -388,6 +445,7 @@ if __name__ == "__main__":
     m2_layout()
     driver_os_isolation()
     cmake_layering()
+    linux_android_parity()
     negative_self_test()
     if FAIL:
         print(f"\n{len(FAIL)} FAIL: {FAIL}")

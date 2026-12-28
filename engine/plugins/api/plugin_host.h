@@ -258,6 +258,10 @@ public:
         /* [审查 M7 2026-11-24] 传输失联的原子快照：由 process 路径在
          * 在途守卫内每块发布，isBypassedSlot 只读快照不再解引用实例。 */
         std::atomic<bool> transportFailed{false};
+        /* PLG-50（2026-12-28）：实例自报旁路（CLAP/VST3 process 出错置
+         * m_bypassed）在 process 路径发布到本原子，isBypassedSlot 只读
+         * 快照即可见，不再只认手动旁路/故障闩锁/传输失联。 */
+        std::atomic<bool> instanceBypassed{false};
         std::atomic<int> insertStage{3}; // 0=Pre-DSP, 1=Pre-Vendor, 2=Post-Vendor, 3=Post-Reverb, 4=Post-Limiter
         std::atomic<uint32_t> channelMask{
             (1u << auradsp::limits::kBusChannels) - 1u};

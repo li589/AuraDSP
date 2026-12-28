@@ -22,7 +22,7 @@
 #include "asio.h"
 #include "iasiodrv.h"
 
-#include "AuraAsioWasapiSink.h"
+#include "AuraAsioSinkHost.h"
 #include "AuraAsioEngineLoader.h"
 #include "AsioDriverShared.h"
 #include "../common/HostGeometry.h"
@@ -142,12 +142,14 @@ private:
     int m_toggle = 0;
 
     // Phase 2：WASAPI 默认端点直通渲染汇
-    AuraAsioWasapiSink m_wasapiSink;
+    AuraAsioSinkHost m_sinkHost;
 
     // Phase 3：外部动态 DSP 引擎与旁路控制
     AuraAsioEngineLoader m_engineLoader;
     void* m_engine = nullptr;
     std::atomic<bool> m_bypass{false};
+    // WIN-04：引擎调用 SEH 异常闩锁；置位后泵转直通、控制面不再进引擎。
+    std::atomic<bool> m_engineFault{false};
     std::atomic<uint64_t> m_dspProcessedFrames{0};
     std::string m_pendingParamString;
     // v4（ENG-14 / RV27-B-05）：参数块字符串槽快照，与 m_pendingParamString 同锁。

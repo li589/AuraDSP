@@ -8,20 +8,9 @@
 /// 直连，业务层一律经本端口。
 library;
 
-import '../system/linux_audio_devices.dart' as linux;
-
 abstract interface class AudioDeviceEnumPort {
   /// ALSA PCM 设备名列表；无后端/失败返回空表。
   List<String> listAlsaPcmNames({bool capture = false});
-}
-
-/// 原生实现（Linux）：经 libasound device_name_hint 枚举。
-class NativeAudioDeviceEnum implements AudioDeviceEnumPort {
-  const NativeAudioDeviceEnum();
-
-  @override
-  List<String> listAlsaPcmNames({bool capture = false}) =>
-      linux.listAlsaPcmDevices(capture: capture);
 }
 
 /// 无原生枚举平台的空实现。

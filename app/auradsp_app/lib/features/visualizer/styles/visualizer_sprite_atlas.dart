@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../../../core/error_sink.dart';
@@ -49,7 +50,7 @@ export 'visualizer_atlas_bake.dart' show SpriteSlice;
 /// - star        64×64 ×4 四档亮度星点（运行期按种子挑选，形成亮度分布）
 /// - funnelWide  448×448 龙卷风外层锥体
 /// - funnelCore  352×448 龙卷风内层亮锥
-class VisualizerSpriteAtlas {
+class VisualizerSpriteAtlas extends ChangeNotifier {
   static final VisualizerSpriteAtlas instance = VisualizerSpriteAtlas._();
 
   /// 构建期生成的图集资源（1024×1024 PNG，透明底，白色密度）。
@@ -105,6 +106,7 @@ class VisualizerSpriteAtlas {
     _image = null;
     _loading = null;
     img?.dispose();
+    if (img != null) notifyListeners();
   }
 
   /// 加载构建期生成的图集 PNG：只解码一次，绝不退回同步烘焙。
@@ -125,12 +127,16 @@ class VisualizerSpriteAtlas {
         return;
       }
       _image = frame.image;
+      notifyListeners();
     } catch (e, st) {
       // D4-b 口径（2026-11-08 全修轮次顺带修复）：匿名丢弃异常是
       // R3 违规——图集损坏必须在调试日志里留痕，不能静默失踪。
       swallow(e, st);
       // APP2-108: 旧代次失败不得毒化新代次。
-      if (gen == _generation) _failed = true;
+      if (gen == _generation) {
+        _failed = true;
+        notifyListeners();
+      }
     } finally {
       // APP2-108: 旧代次 finally 不得清新代次的在飞标记。
       if (gen == _generation) _loading = null;

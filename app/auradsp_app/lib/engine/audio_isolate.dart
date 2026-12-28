@@ -4509,7 +4509,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             final path = m['path'] as String;
-            if (m['_trustedRejected'] == true) {
+            void rejectTrustedLoad() {
               dbgLog('plugin: load slot $slot rejected (trusted identity changed)',);
               pluginMirror[slot] = PluginSlotCfg();
               slotLoadInFlight.remove(slot);
@@ -4524,6 +4524,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'errorMessage': 'trusted-source-changed',
               });
               send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+            }
+            if (m['_trustedRejected'] == true) {
+              rejectTrustedLoad();
               break;
             }
             final id = (m['id'] as String?) ?? '';
@@ -4616,6 +4619,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             } else if (!probe.ok) {
               dbgLog('probe: ${probe.err} -> continue original load');
+            }
+            // A-10（2026-12-28）：probe 是 await 窗口，期间文件仍可能被
+            // 替换；native 打开前再复核一次已解析身份，缩小 TOCTOU 窗口。
+            final trustedAfterProbe = m['trusted'];
+            if (trustedAfterProbe is Map &&
+                !verifyTrustedPluginLoadIdentity(path, trustedAfterProbe)) {
+              rejectTrustedLoad();
+              break;
             }
 
             final bridgeId = bridgeManager.activeId;

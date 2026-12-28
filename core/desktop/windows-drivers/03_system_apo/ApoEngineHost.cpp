@@ -545,6 +545,7 @@ bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
         return false;
     }
     requestedGeometry_.Reset();
+    geometryStallBlocks_.store(0, std::memory_order_relaxed);
     if (!requestedGeometry_.Publish({initialActive.generation,
                                      initialActive.channels,
                                      initialActive.mode})) {
@@ -624,8 +625,9 @@ bool ApoEngineHost::TryStartInner(UINT32 rate, UINT32 streamChannels,
 
     // 缓冲按流宽分配：运行中 engCh 可在 [2, streamCh_] 内
     // 随参数块变化（第四十六轮 S2），不得按初始 engCh_ 收窄。
-    inBuf_ = new float[(size_t)kMaxBlock * (streamCh_ > 2 ? streamCh_ : 2)];
-    outBuf_ = new float[(size_t)kMaxBlock * (streamCh_ > 2 ? streamCh_ : 2)];
+    const UINT32 scratchCh = streamCh_ > 8 ? streamCh_ : 8;
+    inBuf_ = new float[(size_t)kMaxBlock * scratchCh];
+    outBuf_ = new float[(size_t)kMaxBlock * scratchCh];
 
     // telemetry 座位信息（App 面板/读者据此判定引擎在位）。
     tele_->ownerPid = GetCurrentProcessId();
@@ -800,8 +802,7 @@ bool ApoEngineHost::DestroyEngineGuarded() {
 
 bool ApoEngineHost::ProcessGuarded(const float* src, float* dst, UINT32 frames) {
     __try {
-        ProcessDirect(src, dst, frames);
-        return true;
+        return ProcessDirect(src, dst, frames);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         LatchFault();
         return false;
@@ -863,39 +864,11 @@ static void FoldGather(const float* s, float* in, UINT32 srcCh, UINT32 engCh,
 // engine/chain/channel_map.h 的 chmap_stream_pos，本文件经
 // chmap_gather_discrete / chmap_scatter_discrete 直接使用。
 
-void ApoEngineHost::ProcessDirect(const float* src, float* dst, UINT32 frames) {
-    auradsp_geometry active{0, 0, 0};
-    if (fnGetActiveGeometry_(engine_, &active) != AURADSP_OK) {
-        ZeroMemory(dst, (size_t)frames * streamCh_ * sizeof(float));
-        return;
-    }
-    aurahost::GeometrySnapshot requestedSnapshot{};
-    const bool haveRequested = requestedGeometry_.Load(&requestedSnapshot);
-    const auradsp_geometry requested{requestedSnapshot.generation,
-                                     requestedSnapshot.channels,
-                                     requestedSnapshot.mode};
-    if (!haveRequested || active.generation != requested.generation ||
-        active.channels != requested.channels || active.mode != requested.mode) {
-        // 过渡块只推进完整 active/request，不发布新步进。固定 scratch
-        // 无分配/锁；请求发布中则用旧 active 安全推进。
-        const auradsp_geometry* advance = haveRequested ? &requested : &active;
-        float scratchIn[256 * 8];
-        float scratchOut[256 * 8];
-        UINT32 left = frames;
-        while (left > 0) {
-            const UINT32 chunk = left > 256 ? 256 : left;
-            ZeroMemory(scratchIn, sizeof(scratchIn));
-            (void)fnProcessGeometry_(engine_, scratchIn, scratchOut, (int)chunk,
-                                     advance);
-            left -= chunk;
-        }
-        ZeroMemory(dst, (size_t)frames * streamCh_ * sizeof(float));
-        return;
-    }
-    liveEngCh_.store((UINT32)active.channels, std::memory_order_relaxed);
-    liveTrunc_.store(active.mode == 1, std::memory_order_relaxed);
-    const UINT32 eng = (UINT32)active.channels;
-    const bool trunc = active.mode == 1;
+bool ApoEngineHost::ProcessBlockWithGeometry(const float* src, float* dst,
+                                              UINT32 frames,
+                                              const auradsp_geometry& geometry) {
+    const UINT32 eng = (UINT32)geometry.channels;
+    const bool trunc = geometry.mode == 1;
     const UINT32 strm = streamCh_;
     UINT32 done = 0;
     while (done < frames) {
@@ -903,16 +876,28 @@ void ApoEngineHost::ProcessDirect(const float* src, float* dst, UINT32 frames) {
         if (n > (UINT32)kMaxBlock) n = (UINT32)kMaxBlock;
         const float* s = src + (size_t)done * strm;
         float* d = dst + (size_t)done * strm;
+        auradsp_status status = AURADSP_OK;
         if (eng == strm) {
-            (void)fnProcessGeometry_(engine_, s, d, (int)n, &active);
+            status = fnProcessGeometry_(engine_, s, d, (int)n, &geometry);
         } else if (strm == 1) {
             // mono 流：复制成立体声喂引擎（eng 恒 2），回写取 L。
             for (UINT32 i = 0; i < n; i++) {
                 inBuf_[i * 2] = s[i];
                 inBuf_[i * 2 + 1] = s[i];
             }
-            (void)fnProcessGeometry_(engine_, inBuf_, outBuf_, (int)n, &active);
-            for (UINT32 i = 0; i < n; i++) d[i] = outBuf_[i * 2];
+            status = fnProcessGeometry_(engine_, inBuf_, outBuf_, (int)n,
+                                        &geometry);
+            if (status == AURADSP_OK) {
+                for (UINT32 i = 0; i < n; i++) d[i] = outBuf_[i * 2];
+            }
+        } else if (eng > strm) {
+            // 窄流→宽引擎：按流位置散布到引擎槽，处理后按位置取回。
+            chmap_scatter_discrete(s, (int)strm, inBuf_, (int)eng, (int)n);
+            status = fnProcessGeometry_(engine_, inBuf_, outBuf_, (int)n,
+                                        &geometry);
+            if (status == AURADSP_OK) {
+                chmap_gather_discrete(outBuf_, (int)eng, d, (int)strm, (int)n);
+            }
         } else {
             // eng < strm（设置封顶或奇数流宽决议）：gather 到
             // 引擎宽 → 处理 → scatter 回引擎声道对应的流位置，
@@ -926,11 +911,67 @@ void ApoEngineHost::ProcessDirect(const float* src, float* dst, UINT32 frames) {
             } else {
                 FoldGather(s, inBuf_, strm, eng, n);
             }
-            (void)fnProcessGeometry_(engine_, inBuf_, outBuf_, (int)n, &active);
-            chmap_scatter_discrete(outBuf_, (int)eng, d, (int)strm, (int)n);
+            status = fnProcessGeometry_(engine_, inBuf_, outBuf_, (int)n,
+                                        &geometry);
+            if (status == AURADSP_OK) {
+                chmap_scatter_discrete(outBuf_, (int)eng, d, (int)strm, (int)n);
+            }
         }
+        if (status != AURADSP_OK) return false;
         done += n;
     }
+    return true;
+}
+
+bool ApoEngineHost::ProcessDirect(const float* src, float* dst, UINT32 frames) {
+    auradsp_geometry active{0, 0, 0};
+    if (fnGetActiveGeometry_(engine_, &active) != AURADSP_OK ||
+        !aurahost::ValidGeometry({active.generation, active.channels,
+                                  active.mode})) {
+        const uint32_t stalls =
+            geometryStallBlocks_.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (stalls >= kGeometryStallLimitBlocks) LatchFault();
+        return false;
+    }
+    aurahost::GeometrySnapshot requestedSnapshot{};
+    const bool haveRequested = requestedGeometry_.Load(&requestedSnapshot);
+    const auradsp_geometry requested{requestedSnapshot.generation,
+                                     requestedSnapshot.channels,
+                                     requestedSnapshot.mode};
+    const bool requestedValid =
+        haveRequested &&
+        aurahost::ValidGeometry({requested.generation, requested.channels,
+                                 requested.mode});
+    const bool transitioning =
+        requestedValid &&
+        (active.generation != requested.generation ||
+         active.channels != requested.channels || active.mode != requested.mode);
+    if (transitioning) {
+        const uint32_t stalls =
+            geometryStallBlocks_.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (stalls >= kGeometryStallLimitBlocks) {
+            LatchFault();
+            return false;
+        }
+        // WIN-29：过渡块按 pending 几何处理真实输入（引擎在该块激活
+        // pending），不再喂零静音；若 pending 在查询后又被顶替导致
+        // E_STATE，则本块回落到 active 几何继续出声，下一块重试。
+        if (ProcessBlockWithGeometry(src, dst, frames, requested)) {
+            geometryStallBlocks_.store(0, std::memory_order_relaxed);
+            return true;
+        }
+        if (ProcessBlockWithGeometry(src, dst, frames, active)) return true;
+        LatchFault();
+        return false;
+    }
+    geometryStallBlocks_.store(0, std::memory_order_relaxed);
+    liveEngCh_.store((UINT32)active.channels, std::memory_order_relaxed);
+    liveTrunc_.store(active.mode == 1, std::memory_order_relaxed);
+    if (!ProcessBlockWithGeometry(src, dst, frames, active)) {
+        LatchFault();
+        return false;
+    }
+    return true;
 }
 
 double ApoEngineHost::LatencyMs() {

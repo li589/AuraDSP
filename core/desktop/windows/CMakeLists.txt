@@ -585,6 +585,28 @@ set_target_properties(test_vst2_fixture PROPERTIES
 )
 target_compile_options(test_vst2_fixture PRIVATE /utf-8 /W1 /EHsc)
 
+# 自建 VST3 探针（2026-12-28）：单组件增益 0.5，Windows 导出 InitDll/ExitDll，
+# 产物落 out/<Config>/auradsp_test_vst3/ProbeVST3.vst3，供
+# test_cross_system_verify.py 作为 AURADSP_REQUIRE_VST3=1 的自建夹具。
+add_library(auradsp_test_vst3 SHARED
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../test/smoke/probe_vst3.cpp"
+)
+target_include_directories(auradsp_test_vst3 PRIVATE "${PLUGIN_API}")
+target_compile_options(auradsp_test_vst3 PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET auradsp_test_vst3 PROPERTY CXX_STANDARD 20)
+set_property(TARGET auradsp_test_vst3 PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+set_target_properties(auradsp_test_vst3 PROPERTIES
+    OUTPUT_NAME "ProbeVST3"
+    PREFIX ""
+    SUFFIX ".vst3"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out/$<CONFIG>/auradsp_test_vst3"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/out/Release/auradsp_test_vst3"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/out/Debug/auradsp_test_vst3"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out/$<CONFIG>/auradsp_test_vst3"
+    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/out/Release/auradsp_test_vst3"
+    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/out/Debug/auradsp_test_vst3"
+)
+
 # 坏 magic 探针：导出 VSTPluginMain 但返回非法 AEffect，验证拒绝路径不崩溃。
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     set(VST2_BAD_OUT "${VST2_FIXTURE_OUT}")
@@ -693,7 +715,7 @@ target_link_libraries(test_plugin_control_async PRIVATE
     auradsp_engine auradsp_wincompat version)
 # pump 用例在测试源码内 #ifndef _WIN32（Win32 泵 API 不同），仅 Linux 注册。
 foreach(case_name bypass status hint reuse fallback generation ready applied outcome interleaved
-        interleaved_unload unload_lock unbypass reactivate_fail queue_stats)
+        interleaved_unload unload_lock unbypass reactivate_fail queue_stats process_bypass)
     add_test(NAME plugin_control_async_${case_name}
         COMMAND test_plugin_control_async ${case_name})
 endforeach()
@@ -703,8 +725,19 @@ set_tests_properties(plugin_control_async_bypass plugin_control_async_status
     plugin_control_async_applied plugin_control_async_outcome
     plugin_control_async_interleaved plugin_control_async_interleaved_unload
     plugin_control_async_unload_lock plugin_control_async_unbypass
-    plugin_control_async_reactivate_fail PROPERTIES TIMEOUT 15)
+    plugin_control_async_reactivate_fail plugin_control_async_process_bypass PROPERTIES TIMEOUT 15)
 set_tests_properties(plugin_control_async_queue_stats PROPERTIES TIMEOUT 30)
+
+# PLG-55（2026-12-28）：预设原子写单测（唯一 tmp + fsync + 失败不覆盖）。
+add_executable(test_preset_io
+    "${API}/plugins/tests/preset_io_test.cpp"
+)
+target_include_directories(test_preset_io PRIVATE "${API}")
+target_compile_options(test_preset_io PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET test_preset_io PROPERTY CXX_STANDARD 20)
+set_property(TARGET test_preset_io PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+add_test(NAME preset_io_atomic COMMAND test_preset_io)
+set_tests_properties(preset_io_atomic PROPERTIES TIMEOUT 15)
 
 # PLG-24/63/74 钉子（与 Linux 同源）：delay 0 历史、JSON UTF-8、Sleep/线程 id/UTF。
 add_executable(test_plugin_util_nails

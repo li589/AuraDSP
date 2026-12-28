@@ -589,11 +589,30 @@ StragglerResult RunStragglerScenario() {
     bool resumed = false;
     for (int b = 0; b < kBlocks; ++b) {
         if (b == kFrozen) {
+            // WIN-40：冻结窗口结束前记录旧 VB 输出缓冲；放行后掉队 worker
+            // 只能写自己的暂存，不得再写已被 VB 复用的旧 ab->w。
+            std::vector<float> oldG7(8 * 128);
+            for (int ch = kHangG * 8; ch < kHangG * 8 + 8; ++ch)
+                memcpy(oldG7.data() + (ch - kHangG * 8) * 128,
+                       par.wStore.data() + static_cast<size_t>(ch) * 128,
+                       128 * sizeof(float));
             // 冻结窗口结束：放行卡死的 worker（模拟"插件最终自己回来了"）。
             // 主线程非 RT，可睡；给 worker 完成 + 解冻留裕量（恢复检测是
             // 动态的，这点裕量不影响断言正确性）。
             SetEvent(g_hangGate);
             Sleep(100);
+            bool oldChanged = false;
+            for (int ch = kHangG * 8; ch < kHangG * 8 + 8 && !oldChanged; ++ch)
+                for (int i = 0; i < 128; ++i)
+                    if (par.wStore[static_cast<size_t>(ch) * 128 + i] !=
+                        oldG7[(ch - kHangG * 8) * 128 + i]) {
+                        oldChanged = true;
+                        break;
+                    }
+            if (oldChanged) {
+                r.ok = false;
+                r.why = "straggler wrote old VB buffer after timeout";
+            }
         }
         ser.FillInputs(b, 8, -1);
         par.FillInputs(b, 8, -1);

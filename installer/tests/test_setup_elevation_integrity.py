@@ -78,7 +78,9 @@ static auto RealCreateDirectoryW = &::CreateDirectoryW;
 #define GetTempPathW TestGetTempPathW
 #define BCryptGenRandom TestBCryptGenRandom
 #define CreateDirectoryW TestCreateDirectoryW
+#define CreateDirectoryExW TestCreateDirectoryExW
 #define CreateFileW TestCreateFileW
+#define SHGetFolderPathW TestSHGetFolderPathW
 #define CreateProcessW TestCreateProcessW
 #define MessageBoxW TestMessageBoxW
 #define OpenMutexW TestOpenMutexW
@@ -121,11 +123,12 @@ static int g_security_queries = 0;
 static int g_reparse_queries = 0;
 static int g_final_path_queries = 0;
 static bool g_creation_sd_valid = true;
+static int g_creation_sd_checks = 0;
 static std::map<HANDLE, std::wstring> g_handle_paths;
 static std::map<HANDLE, DWORD> g_handle_shares;
 
 static std::wstring ProtectedBase() {
-    return g_temp + L"AuraDSP-Setup-";
+    return g_program_data + L"\\AuraDSP-Setup-";
 }
 static bool IsProtectedPath(const std::wstring& path) {
     std::wstring base = ProtectedBase();
@@ -170,10 +173,39 @@ static NTSTATUS WINAPI TestBCryptGenRandom(BCRYPT_ALG_HANDLE, PUCHAR buffer,
     return 0;
 }
 static BOOL TestCreateDirectoryW(LPCWSTR path, LPSECURITY_ATTRIBUTES attributes) {
-    // Production intentionally creates with default attributes, then applies
-    // the protected owner/DACL through SetNamedSecurityInfoW. An explicit SDDL
-    // here would fail on real tokens with ERROR_PRIVILEGE_NOT_HELD.
     return RealCreateDirectoryW(path, attributes);
+}
+static BOOL TestCreateDirectoryExW(LPCWSTR, LPCWSTR path,
+                                  LPSECURITY_ATTRIBUTES attributes) {
+    // INS-48：创建时必须带受保护 DACL（D:P SY/BA），但测试环境不真正
+    // 应用 ACL（否则临时目录清理会被拒绝）；只校验 SD 形状后建普通目录。
+    if (!attributes || !attributes->lpSecurityDescriptor) {
+        g_creation_sd_valid = false;
+    } else {
+        LPWSTR sddl = nullptr;
+        if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                attributes->lpSecurityDescriptor, SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION, &sddl, nullptr) || !sddl) {
+            g_creation_sd_valid = false;
+        } else {
+            if (wcsstr(sddl, L"D:P") == nullptr ||
+                wcsstr(sddl, L";;;SY)") == nullptr ||
+                wcsstr(sddl, L";;;BA)") == nullptr) {
+                g_creation_sd_valid = false;
+            } else {
+                ++g_creation_sd_checks;
+            }
+            LocalFree(sddl);
+        }
+    }
+    return RealCreateDirectoryW(path, nullptr);
+}
+static HRESULT WINAPI TestSHGetFolderPathW(HWND, int, HANDLE, DWORD,
+                                           LPWSTR path) {
+    if (!path || g_program_data.empty()) return E_FAIL;
+    if (g_program_data.size() + 1 > MAX_PATH) return E_FAIL;
+    wcscpy_s(path, MAX_PATH, g_program_data.c_str());
+    return S_OK;
 }
 static DWORD WINAPI TestWaitForSingleObject(HANDLE, DWORD) {
     return WAIT_OBJECT_0;
@@ -412,6 +444,7 @@ int wmain(int argc, wchar_t** argv) {
               << "\nFINAL_PATH_QUERIES=" << g_final_path_queries
               << "\nOWNER_UPDATES=" << g_owner_updates
               << "\nCREATION_SD_VALID=" << (g_creation_sd_valid ? 1 : 0)
+              << "\nCREATION_SD_CHECKS=" << g_creation_sd_checks
               << "\nVERIFY_HAD_HANDLE=" << (g_verify_had_handle ? 1 : 0)
               << "\nVERIFY_SHARE_READ_ONLY=" << (g_verify_share_read_only ? 1 : 0)
               << "\nREPLACE_ATTEMPTED=" << (g_replace_attempted ? 1 : 0)
@@ -797,7 +830,8 @@ def test_native_elevation(tmp_path: Path) -> None:
                  and '--resume-options "' not in r.stdout
                  and "SECURITY_QUERIES=2" in r.stdout
                  and "CREATION_SD_VALID=1" in r.stdout
-                 and not list((root / "Temp").glob("AuraDSP-Setup-*")))
+                 and "CREATION_SD_CHECKS=2" in r.stdout
+                 and not list((root / "program-data").glob("AuraDSP-Setup-*")))
         check("提权直启安装走受保护会话并携带 --elevated --protected-session",
               valid, r.stdout.strip())
 
@@ -814,7 +848,7 @@ def test_native_elevation(tmp_path: Path) -> None:
                  and "--uninstall-dir" in r.stdout
                  and "--elevated --protected-session" in r.stdout
                  and '--resume-options "' not in r.stdout
-                 and not list((root / "Temp").glob("AuraDSP-Setup-*")))
+                 and not list((root / "program-data").glob("AuraDSP-Setup-*")))
         check("提权直启卸载（设置入口）通并保护清单/会话",
               valid, r.stdout.strip())
 
@@ -824,16 +858,19 @@ def test_native_elevation(tmp_path: Path) -> None:
         stale = root / "program-data" / "AuraDSP-Setup-Protected"
         stale.mkdir()
         r = run_case(harness, root, sha, existing_mutex=True)
+        remaining = [p for p in (root / "program-data").glob("AuraDSP-Setup-*")
+                     if p != stale]
         valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
-                 and str(root / "Temp" / "AuraDSP-Setup-").lower() in r.stdout.lower()
+                 and str(root / "program-data" / "AuraDSP-Setup-").lower() in r.stdout.lower()
                  and "SECURITY_QUERIES=2" in r.stdout
                  and "REPARSE_QUERIES=2" in r.stdout
                  and "FINAL_PATH_QUERIES=2" in r.stdout
                  and "OWNER_UPDATES=2" in r.stdout
                  and "CREATION_SD_VALID=1" in r.stdout
-                 and not list((root / "Temp").glob("AuraDSP-Setup-*"))
+                 and "CREATION_SD_CHECKS=2" in r.stdout
+                 and not remaining
                  and stale.is_dir())
-        check("随机 Temp 保护会话独立于历史 ProgramData 并在退出后清理",
+        check("随机 ProgramData 保护会话独立于历史固定目录并在退出后清理",
               valid, r.stdout.strip())
 
     with tempfile.TemporaryDirectory(dir=work) as td:
@@ -850,7 +887,7 @@ def test_native_elevation(tmp_path: Path) -> None:
         valid = (r.returncode == 0 and "LAUNCHED=1" in r.stdout
                  and "--protected-session" in r.stdout
                  and f"--payload-sha256 \"{sha}\"" in r.stdout.lower()
-                 and str(root / "Temp" / "AuraDSP-Setup-").lower() in r.stdout.lower()
+                 and str(root / "program-data" / "AuraDSP-Setup-").lower() in r.stdout.lower()
                  and "SECURITY_QUERIES=2" in r.stdout
                  and "REPARSE_QUERIES=2" in r.stdout
                  and "FINAL_PATH_QUERIES=2" in r.stdout
@@ -887,7 +924,7 @@ def test_native_elevation(tmp_path: Path) -> None:
         captured_image = root / "captured-setup-image.exe"
         r = run_case(harness, root, sha, setup_path=uninstall,
                      capture=captured_image)
-        sessions = list((root / "Temp").glob("AuraDSP-Setup-*"))
+        sessions = list((root / "program-data").glob("AuraDSP-Setup-*"))
         image_bytes = (captured_image.read_bytes()
                        if captured_image.is_file() else b"")
         image = Path(re.search(r'--setup-exe "([^"]+)"', r.stdout).group(1)) \

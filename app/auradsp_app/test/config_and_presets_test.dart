@@ -1247,6 +1247,26 @@ void main() {
           reason: '风暴平息后必须回读对账（决策 #4）');
     });
 
+    test('APP1-46: 预设 apply 期间抑制 autosave，部分应用不排保存', () {
+      final src = _readStateLibrary();
+      final sched = extractBodyAfter(
+          src, 'void scheduleAutoSave({bool userEdit = true})');
+      expect(sched.contains('if (_isApplyingPreset) return;'), isTrue,
+          reason: 'apply 期间 setter 触发的 autosave 必须被抑制');
+      final load = extractBodyAfter(src, 'int loadPreset(AuraPreset preset)');
+      expect(load.contains('_isApplyingPreset = true;'), isTrue);
+      expect(load.contains('_isApplyingPreset = false;'), isTrue);
+      final partialAt = load.indexOf('if (skipped > 0)');
+      final saveAt = load.indexOf('scheduleAutoSave();');
+      expect(partialAt, greaterThan(-1));
+      expect(saveAt, greaterThan(partialAt));
+      final partialBody = load.substring(partialAt, saveAt);
+      expect(partialBody.contains('return skipped;'), isTrue,
+          reason: '部分应用分支必须在 scheduleAutoSave 之前返回');
+      expect(partialBody.contains('_debounceSaveTimer?.cancel();'), isTrue,
+          reason: '部分应用还要取消此前排队的防抖保存');
+    });
+
     test('scheduleReadback 有 _testing/_isReplayingSession 短路 + 置 pending', () {
       final src = _readStateLibrary();
       final body = extractBodyAfter(src, 'void scheduleReadback()');

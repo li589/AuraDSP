@@ -24,12 +24,14 @@
 
 import argparse
 import datetime
+import json
 import os
 import re
 import signal
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -310,9 +312,62 @@ def _kill_tree(proc):
             pass
 
 
+_SKIP_MARK = "[run_dart_tests] SKIPPED_TEST="
+
+
+def parse_json_report(path):
+    """解析 flutter test --file-reporter=json 的 testDone 事件。
+
+    返回非 hidden 且 skipped=true 的测试名列表（保持事件顺序）。
+    文件缺失/坏行按空处理：JSON 报告只是补充信息，不得让门禁本身崩。
+    """
+    skipped = []
+    names = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                typ = ev.get("type")
+                if typ == "testStart":
+                    test = ev.get("test")
+                    if isinstance(test, dict) and test.get("id") is not None:
+                        names[test["id"]] = str(test.get("name") or "")
+                elif typ == "testDone":
+                    if ev.get("hidden"):
+                        continue
+                    if ev.get("skipped"):
+                        tid = ev.get("testID")
+                        skipped.append(names.get(tid, f"test#{tid}"))
+    except OSError:
+        return []
+    return skipped
+
+
+def extract_skipped(out):
+    """从 run_one 输出尾部提取 skipped 测试名（供 main 汇总/严格模式）。"""
+    return [line[len(_SKIP_MARK):] for line in out.splitlines()
+            if line.startswith(_SKIP_MARK)]
+
+
 def run_one(rel, timeout_s=90, wall_limit_s=_WALL_LIMIT_S):
+    fd, report_path = tempfile.mkstemp(prefix="auradsp_dart_report_",
+                                       suffix=".json")
+    os.close(fd)
+    try:
+        os.unlink(report_path)
+    except OSError:
+        pass
     cmd = [FLUTTER, "test", rel, "--concurrency=1",
-           f"--timeout={timeout_s}s", "--reporter=compact"]
+           f"--timeout={timeout_s}s", "--reporter=compact",
+           f"--file-reporter=json:{report_path}"]
     t0 = time.perf_counter()
     kwargs = {}
     if os.name == "nt":
@@ -382,6 +437,15 @@ def run_one(rel, timeout_s=90, wall_limit_s=_WALL_LIMIT_S):
         text = dnc_hit[0] + text
     if killed:
         text += f"[run_dart_tests] 进程{kill_reason}，已整树强杀（{rel}）"
+    skipped = parse_json_report(report_path)
+    try:
+        os.unlink(report_path)
+    except OSError:
+        pass
+    if skipped:
+        text += "\n[run_dart_tests] SKIPPED_TESTS=%d\n" % len(skipped)
+        for name in skipped:
+            text += _SKIP_MARK + name.replace("\n", " ") + "\n"
     rc = proc.returncode if proc.returncode is not None else -1
     return rc, time.perf_counter() - t0, text
 
@@ -422,6 +486,8 @@ def main():
                     help="单文件墙钟上限秒数（防工具侧失联无限挂，默认 1800）")
     ap.add_argument("--no-l10n-fresh", action="store_true",
                     help="跳过 l10n 生成物新鲜度校验（单文件迭代提速；会打印 SKIP，不算已验证）")
+    ap.add_argument("--strict-skips", action="store_true",
+                    help="任一非 hidden 用例被 testDone.skipped 跳过即判失败（默认只汇总；仓内有合法平台跳过，故不默认开启）")
     args = ap.parse_args()
     if args.self_check:
         return run_self_check()
@@ -442,6 +508,7 @@ def main():
     print("=" * 56)
 
     passed, retried, failed, env_failed, skipped_platform = [], [], [], [], []
+    skipped_by_file = {}
     quarantined = [f for f in files if f in QUARANTINED]
     files = [f for f in files if f not in QUARANTINED]
     for f in quarantined:
@@ -495,7 +562,16 @@ def main():
         started_at = datetime.datetime.now()
         rc, dt, out = run_one(rel, args.timeout, args.wall_timeout)
         if rc == 0:
-            print(f"[PASS] {rel} ({dt:.1f}s)")
+            skips = extract_skipped(out)
+            if skips:
+                skipped_by_file[rel] = skips
+            if args.strict_skips and skips:
+                print(f"[FAIL-SKIP] {rel} ({dt:.1f}s) 有 {len(skips)} 条用例被跳过"
+                      f"（--strict-skips）")
+                failed.append(rel)
+                continue
+            suffix = f", skipped {len(skips)}" if skips else ""
+            print(f"[PASS] {rel} ({dt:.1f}s{suffix})")
             passed.append(rel)
             continue
         env_shape = classify_shape(out) == SHAPE_ENV
@@ -513,7 +589,16 @@ def main():
             time.sleep(3)
             rc, dt, out = run_one(rel, args.timeout, args.wall_timeout)
             if rc == 0:
-                print(f"[PASS-RETRY] {rel} ({dt:.1f}s)")
+                skips = extract_skipped(out)
+                if skips:
+                    skipped_by_file[rel] = skips
+                if args.strict_skips and skips:
+                    print(f"[FAIL-SKIP] {rel} ({dt:.1f}s) 有 {len(skips)} 条用例被跳过"
+                          f"（--strict-skips）")
+                    failed.append(rel)
+                    break
+                suffix = f", skipped {len(skips)}" if skips else ""
+                print(f"[PASS-RETRY] {rel} ({dt:.1f}s{suffix})")
                 retried.append(rel)
                 break
             env_shape = env_shape or (classify_shape(out) == SHAPE_ENV)
@@ -530,11 +615,18 @@ def main():
     total = time.perf_counter() - t_start
     print("\n" + "=" * 56)
     executed = len(passed) + len(retried) + len(failed) + len(env_failed)
+    skipped_total = sum(len(v) for v in skipped_by_file.values())
     print(f"  EXECUTED {executed} | PASS {len(passed)} | "
           f"RETRY-PASS {len(retried)} | "
           f"FAIL {len(failed)} | WINDOWS-ONLY {windows_only_executed} | "
           f"SKIP-PLATFORM {len(skipped_platform)} | "
+          f"SKIPPED-TESTS {skipped_total} | "
           f"QUARANTINE {len(quarantined)} | {total:.0f}s")
+    if skipped_by_file:
+        print("  跳过用例（testDone.skipped，未执行）:")
+        for f, names in skipped_by_file.items():
+            for name in names:
+                print(f"    - {f}: {name}")
     if retried:
         print("  首跑失败但单文件复跑通过（并发串扰，非回归）:")
         for f in retried:

@@ -39,7 +39,7 @@ ROOT = os.path.dirname(TEST_DIR)
 
 # 候选夹具：
 #   1) 显式环境变量（测试/CI 注入，必选优先）；
-#   2) 仓内自建 VST3 探针（Windows 构建产物；待 CMake target 接入后生效）；
+#   2) 仓内自建 VST3 探针（Windows CMake 目标 auradsp_test_vst3 构建产物）；
 #   3) 本机已装的 ConvologyXT（历史夹具，仅作为可选回退）。
 FIXTURE_CANDIDATES = [
     os.path.join(ROOT, "core", "desktop", "windows", "out", "Release",

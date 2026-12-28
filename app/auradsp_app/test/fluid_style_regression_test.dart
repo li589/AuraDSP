@@ -121,6 +121,13 @@ class _SpriteSample {
 
 class _FluidRecordingCanvas extends TestRecordingCanvas {
   int atlasCalls = 0;
+  int drawRectCalls = 0;
+
+  @override
+  void drawRect(Rect rect, Paint paint) {
+    drawRectCalls++;
+    super.drawRect(rect, paint);
+  }
   int submittedCapacity = 0;
   ui.FilterQuality? filterQuality;
   Float32List? transforms;
@@ -668,5 +675,21 @@ void main() {
       reason: 'a value change within the fluid style must reuse the '
           'painter so its velocity/dye field is preserved',
     );
+  });
+
+  test('图集未就绪时 Fluid 仍绘制底色兜底（APP2-109）', () async {
+    final atlas = VisualizerSpriteAtlas.instance;
+    atlas.releaseImage();
+    final painter = _painter(
+      _activeBands(),
+      _FrameClock(),
+      backgroundColor: _lightStageBackground,
+    );
+    final canvas = _FluidRecordingCanvas();
+    painter.setVisualizerTime(0.1);
+    painter.paint(canvas, _size);
+    expect(canvas.atlasCalls, 0);
+    expect(canvas.drawRectCalls, greaterThan(0),
+        reason: '图集缺失时不得整屏空白，必须画底色兜底');
   });
 }

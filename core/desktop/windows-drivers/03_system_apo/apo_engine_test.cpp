@@ -2025,6 +2025,17 @@ int RunApoEngineSuite(bool trustedFixture) {
             return false;
         };
         rt->APOProcess(1, pin8Props, 1, pout8Props);
+        double transitionOutPeak = 0.0;
+        for (int i = 0; i < kFrames * 8; ++i) {
+            const double a = fabs((double)out8Buf[i]);
+            if (a > transitionOutPeak) transitionOutPeak = a;
+        }
+        {
+            char d[96];
+            snprintf(d, sizeof(d), "peak=%.6f", transitionOutPeak);
+            check("8ch transition processes real audio (not muted)",
+                  transitionOutPeak > 0.01, d);
+        }
         const bool transitioned8 = waitEngineCh(8);
         char transition8Detail[128];
         snprintf(transition8Detail, sizeof(transition8Detail),

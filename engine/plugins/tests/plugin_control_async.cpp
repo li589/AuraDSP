@@ -322,6 +322,99 @@ private:
     PluginMetadata m_meta;
 };
 
+class SelfBypassInstance : public CountingScaleInstance {
+public:
+    explicit SelfBypassInstance(bool interleaved)
+        : CountingScaleInstance(interleaved) {}
+    void process(float* const* inCh, float* const* outCh, uint32_t n) override {
+        CountingScaleInstance::process(inCh, outCh, n);
+        m_selfBypassed.store(true, std::memory_order_release);
+    }
+    void processInterleaved(float* interleaved, uint32_t n,
+                            uint32_t channels, uint32_t mask) override {
+        CountingScaleInstance::processInterleaved(interleaved, n, channels, mask);
+        m_selfBypassed.store(true, std::memory_order_release);
+    }
+    bool isBypassed() const override {
+        return m_selfBypassed.load(std::memory_order_acquire);
+    }
+
+private:
+    std::atomic<bool> m_selfBypassed{false};
+};
+
+/* PLG-50（2026-12-28）：CLAP/VST3 process 出错只置实例 m_bypassed；
+ * manager 必须把实例自报旁路发布到槽快照，isBypassedSlot/状态 JSON
+ * 与后续音频块都按旁路处理（不再只认手动旁路/故障闩锁）。 */
+int RunProcessBypass() {
+    for (bool interleaved : {false, true}) {
+        PluginHostManager manager;
+        if (!manager.ensureChannelScratch(64)) return 1;
+        auto* inst = new SelfBypassInstance(interleaved);
+        manager.m_slots[0].instance.reset(inst);
+        manager.m_slots[0].hasActive.store(true, std::memory_order_release);
+        manager.m_slots[0].bypassed.store(false, std::memory_order_release);
+        manager.m_slots[0].bypassReady.store(true, std::memory_order_release);
+        manager.m_channelHintApplying.store(false, std::memory_order_seq_cst);
+
+        float inL[8], inR[8], outL[8], outR[8];
+        for (int i = 0; i < 8; ++i) {
+            inL[i] = 1.0f;
+            inR[i] = -1.0f;
+            outL[i] = 0.0f;
+            outR[i] = 0.0f;
+        }
+        if (interleaved) {
+            float buf[16];
+            for (int i = 0; i < 8; ++i) {
+                buf[i * 2] = 1.0f;
+                buf[i * 2 + 1] = -1.0f;
+            }
+            manager.processSlotInterleaved(0, buf, 8, 2, 0x3u);
+            if (inst->Calls() != 1 || buf[0] != 0.5f) {
+                std::fprintf(stderr, "FAIL: PLG-50 interleaved first block (mode=%d)\n",
+                             interleaved ? 1 : 0);
+                return 1;
+            }
+            for (int i = 0; i < 8; ++i) {
+                buf[i * 2] = 1.0f;
+                buf[i * 2 + 1] = -1.0f;
+            }
+            manager.processSlotInterleaved(0, buf, 8, 2, 0x3u);
+            if (inst->Calls() != 1 || buf[0] != 1.0f) {
+                std::fprintf(stderr, "FAIL: PLG-50 interleaved self-bypass not gated (mode=%d)\n",
+                             interleaved ? 1 : 0);
+                return 1;
+            }
+        } else {
+            float* inPtrs[2] = {inL, inR};
+            float* outPtrs[2] = {outL, outR};
+            manager.processSlot(0, inPtrs, outPtrs, 8, 2, 2);
+            if (inst->Calls() != 1 || outL[0] != 0.5f) {
+                std::fprintf(stderr, "FAIL: PLG-50 flat first block (mode=%d)\n",
+                             interleaved ? 1 : 0);
+                return 1;
+            }
+            manager.processSlot(0, inPtrs, outPtrs, 8, 2, 2);
+            if (inst->Calls() != 1 || outL[0] != 1.0f || outR[0] != -1.0f) {
+                std::fprintf(stderr, "FAIL: PLG-50 flat self-bypass not gated (mode=%d)\n",
+                             interleaved ? 1 : 0);
+                return 1;
+            }
+        }
+        const bool bypassed = manager.isBypassedSlot(0);
+        const std::string status = manager.getStatusJsonSlot(0);
+        if (!bypassed || status.find("\"bypassed\":true") == std::string::npos) {
+            std::fprintf(stderr, "FAIL: PLG-50 instance bypass not published (mode=%d)\n",
+                         interleaved ? 1 : 0);
+            return 1;
+        }
+        manager.unloadPluginSlot(0);
+    }
+    puts("plugin process self-bypass: published to slot snapshot");
+    return 0;
+}
+
 int RunBypassFastReady() {
     PluginHostManager manager;
     manager.m_slots[0].instance = std::make_unique<BlockingInstance>(nullptr, nullptr);
@@ -880,6 +973,7 @@ int main(int argc, char** argv) {
     if (strcmp(mode, "generation") == 0) return RunBypassGeneration();
     if (strcmp(mode, "ready") == 0) return RunBypassFastReady();
     if (strcmp(mode, "applied") == 0) return RunBypassApplied();
+    if (strcmp(mode, "process_bypass") == 0) return RunProcessBypass();
     if (strcmp(mode, "outcome") == 0) return RunPumpOutcome();
     if (strcmp(mode, "interleaved") == 0) return RunInterleavedGate();
     if (strcmp(mode, "interleaved_unload") == 0) return RunInterleavedUnload();

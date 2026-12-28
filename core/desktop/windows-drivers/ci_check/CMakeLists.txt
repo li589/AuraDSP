@@ -48,6 +48,13 @@ target_include_directories(vaio_pump_wait_test PRIVATE "${ROOT}/bridge/vaio_brid
 target_compile_options(vaio_pump_wait_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET vaio_pump_wait_test PROPERTY CXX_STANDARD 20)
 
+add_executable(asio_control_queue_test
+    "${ROOT}/bridge/asio_bridge/asio_control_queue_test.cpp")
+target_include_directories(asio_control_queue_test PRIVATE
+    "${ROOT}/bridge/asio_bridge")
+target_compile_options(asio_control_queue_test PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET asio_control_queue_test PROPERTY CXX_STANDARD 20)
+
 add_executable(ring_cursor_test "ring_cursor_test.cpp")
 target_include_directories(ring_cursor_test PRIVATE
     "${ROOT}/01_vaio_driver/src"

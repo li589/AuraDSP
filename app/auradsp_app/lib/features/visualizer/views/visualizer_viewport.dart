@@ -21,6 +21,7 @@ import '../styles/style_atmosphere.dart';
 import '../styles/style_nebula_flow.dart';
 import '../styles/style_fluid.dart';
 import '../styles/style_tornado.dart';
+import '../styles/visualizer_sprite_atlas.dart';
 import '../styles/visualizer_painter_dispatcher.dart';
 import '../styles/visualizer_static_grid.dart';
 import '../styles/visualizer_time_aware.dart';
@@ -183,11 +184,16 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   /// CAVA 音频特征引擎 (对数分频、感知加权、重力平滑与 AGC 动态灵敏度)
   final CavaFeatureEngine _cavaEngine = CavaFeatureEngine();
 
+  late Listenable _paintListenable;
+
   @override
   void initState() {
     super.initState();
     _ambienceTime.value = widget.time.value;
     widget.time.addListener(_onTime);
+    _paintListenable = Listenable.merge(
+      [widget.spectrum, VisualizerSpriteAtlas.instance],
+    );
     _syncProjectmSession();
   }
 
@@ -205,6 +211,11 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     if (oldWidget.time != widget.time) {
       oldWidget.time.removeListener(_onTime);
       widget.time.addListener(_onTime);
+    }
+    if (!identical(oldWidget.spectrum, widget.spectrum)) {
+      _paintListenable = Listenable.merge(
+        [widget.spectrum, VisualizerSpriteAtlas.instance],
+      );
     }
     if (!identical(oldWidget.projectMBridge, widget.projectMBridge)) {
       _setProjectmActive(false, bridge: oldWidget.projectMBridge);
@@ -679,7 +690,7 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
       valueListenable: _pmSelectionState,
       builder: (context, selection, _) {
         final paintLayer = ListenableBuilder(
-          listenable: widget.spectrum,
+          listenable: _paintListenable,
           builder: (context, _) {
             final rawBands = widget.spectrum.value;
             _cavaEngine.configure(barCount: widget.config.barCount);

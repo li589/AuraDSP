@@ -352,6 +352,7 @@ std::unique_ptr<IPluginInstance> PluginHostManager::unloadPluginSlotLocked(size_
      * （smoke_plugin_host_process [7] 定罪）。卸载 choke point 在此
      * 清零，落座点（loadSlot/reactivateSlot）以新实例活读回填。 */
     s.transportFailed.store(false, std::memory_order_relaxed);
+    s.instanceBypassed.store(false, std::memory_order_relaxed);
     s.remoteClientKind.store(0, std::memory_order_relaxed);
     s.latency.store(0, std::memory_order_relaxed);
     s.editorOpen.store(false, std::memory_order_relaxed);
@@ -528,6 +529,7 @@ bool PluginHostManager::isBypassedSlot(size_t slot) const {
     // 与手动旁路同形（文案恒「旁路」），成因只经 fault 字段区分。
     if (m_slots[slot].fault.load(std::memory_order_acquire)) return true;
     if (m_slots[slot].bypassed.load(std::memory_order_acquire)) return true;
+    if (m_slots[slot].instanceBypassed.load(std::memory_order_acquire)) return true;
     if (!m_slots[slot].bypassReady.load(std::memory_order_acquire)) return true;
     if (m_channelHintApplying.load(std::memory_order_seq_cst)) return true;
     /* [审查 M7 2026-11-24] 传输失联读原子快照（process 路径每块在
@@ -792,6 +794,7 @@ void PluginHostManager::processSlot(size_t slot, float* const* inChannels, float
     const int copyChannels = (std::max)(0, (std::min)(inChannelCount, outChannelCount));
     const int outCount = (std::max)(0, outChannelCount);
     if (!s.hasActive.load(std::memory_order_acquire) || s.bypassed.load(std::memory_order_acquire) ||
+        s.instanceBypassed.load(std::memory_order_acquire) ||
         !s.bypassReady.load(std::memory_order_acquire) ||
         m_channelHintApplying.load(std::memory_order_seq_cst) ||
         s.fault.load(std::memory_order_acquire)) {
@@ -814,6 +817,8 @@ void PluginHostManager::processSlot(size_t slot, float* const* inChannels, float
     if (s.instance) {
         s.transportFailed.store(s.instance->hostTransportFailed(),
                                 std::memory_order_relaxed);
+        s.instanceBypassed.store(s.instance->isBypassed(),
+                                 std::memory_order_relaxed);
         s.latency.store(s.instance->getLatency(), std::memory_order_relaxed);
     }
     if (guardedRc != 0) {
@@ -884,6 +889,7 @@ void PluginHostManager::processSlotInterleaved(size_t slot, float* interleaved,
     InFlightGuard guard(s.inFlight, s.destroyPending);
     if (!s.hasActive.load(std::memory_order_acquire) ||
         s.bypassed.load(std::memory_order_acquire) ||
+        s.instanceBypassed.load(std::memory_order_acquire) ||
         !s.bypassReady.load(std::memory_order_acquire) ||
         m_channelHintApplying.load(std::memory_order_seq_cst) ||
         s.fault.load(std::memory_order_acquire)) {
@@ -927,6 +933,7 @@ void PluginHostManager::processSlotInterleaved(size_t slot, float* interleaved,
         s.processCalls.fetch_add(1, std::memory_order_relaxed);
         if (s.hasActive.load(std::memory_order_acquire) &&
             !s.bypassed.load(std::memory_order_acquire) &&
+            !s.instanceBypassed.load(std::memory_order_acquire) &&
             s.bypassReady.load(std::memory_order_acquire) &&
             !m_channelHintApplying.load(std::memory_order_seq_cst) &&
             !s.fault.load(std::memory_order_acquire)) {
@@ -943,6 +950,8 @@ void PluginHostManager::processSlotInterleaved(size_t slot, float* interleaved,
             if (s.instance) {
                 s.transportFailed.store(s.instance->hostTransportFailed(),
                                         std::memory_order_relaxed);
+                s.instanceBypassed.store(s.instance->isBypassed(),
+                                         std::memory_order_relaxed);
                 s.latency.store(s.instance->getLatency(),
                                 std::memory_order_relaxed);
             }
@@ -1200,8 +1209,11 @@ void PluginHostManager::reactivateSlot(size_t slot, int channelHint,
         std::memory_order_relaxed);
     {
         std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
-        if (s.instance.get() == instance)
+        if (s.instance.get() == instance) {
+            s.instanceBypassed.store(instance->isBypassed(),
+                                     std::memory_order_relaxed);
             s.hasActive.store(true, std::memory_order_release);
+        }
     }
     // PLG-21: a bypass sync deferred during the inactive window
     // must be retried now that the slot is active again.
@@ -1391,6 +1403,8 @@ void PluginHostManager::commitInstanceLocked(size_t slot, std::unique_ptr<IPlugi
      * 同步/异步两条挂载路都经本函数，一处覆盖。 */
     s.transportFailed.store(s.instance->hostTransportFailed(),
                             std::memory_order_relaxed);
+    s.instanceBypassed.store(s.instance->isBypassed(),
+                             std::memory_order_relaxed);
     const PluginBusInfo bus = s.instance->busInfo();
     s.mainInChannels.store(bus.mainInChannels > 0 ? bus.mainInChannels : 2,
                            std::memory_order_relaxed);
@@ -1458,6 +1472,7 @@ std::unique_ptr<IPluginInstance> PluginHostManager::detachInstanceLocked(size_t 
     /* M7 补漏二（同 unloadPluginSlotLocked 口径）：拆卸路径清
      * 传输失联快照，防新实例被旧快照判旁路恒直通。 */
     s.transportFailed.store(false, std::memory_order_relaxed);
+    s.instanceBypassed.store(false, std::memory_order_relaxed);
     s.remoteClientKind.store(0, std::memory_order_relaxed);
 
     std::unique_ptr<IPluginInstance> instance = std::move(s.instance);
@@ -1605,6 +1620,8 @@ bool PluginHostManager::processPendingBypass() {
                 InFlightGuard execGuard(s.execInFlight, s.destroyPending);
                 std::lock_guard<std::mutex> execLock(s.controlExecMutex);
                 instance->setBypass(desired);
+                s.instanceBypassed.store(instance->isBypassed(),
+                                         std::memory_order_relaxed);
                 const bool applied = instance->bypassApplied();
                 {
                     std::lock_guard<std::mutex> stateLock(s.bypassStateMutex);

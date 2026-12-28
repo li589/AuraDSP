@@ -1,0 +1,38 @@
+{
+  "payloadStringIds": [
+    "graph.order",
+    "comp.bandpack"
+  ],
+  "stringSlots": [
+    {
+      "id": "eq.curve",
+      "cap": 4096,
+      "offset": 8192
+    },
+    {
+      "id": "arbmag.string",
+      "cap": 262144,
+      "offset": 12288
+    },
+    {
+      "id": "liveprog.code",
+      "cap": 262144,
+      "offset": 274432
+    },
+    {
+      "id": "liveprogmc.code",
+      "cap": 262144,
+      "offset": 536576
+    },
+    {
+      "id": "convolver.ir.path",
+      "cap": 4096,
+      "offset": 798720
+    },
+    {
+      "id": "ddc.load",
+      "cap": 4096,
+      "offset": 802816
+    }
+  ]
+}
