@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import tempfile
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from ..paths import INSTALL_DRIVER_PS1
 from ..staging import prepare_staging_copy
 from .driver import build_driver, find_driver_dir
 from .driver_payload import stage_driver_files
-from .installer_build import resolve_installer_dir
+from .installer_build import STAMP_NAME, resolve_installer_dir
 from .payload import complete_payload_tree
 from .setup_image import assemble, build_wizard_zip
 from .signing import check_driver_payload_signed
@@ -173,8 +174,14 @@ def mode_setup(args, ver: dict[str, str], out: Path) -> Path:
         payload_bytes = payload_zip.read_bytes()
         payload_sha = hashlib.sha256(payload_bytes).hexdigest()
 
+        stamp = json.loads((inst_dir / STAMP_NAME).read_text(encoding="utf-8"))
+        setup_check = stamp.get("setupSignatureCheck", "verify")
+        if setup_check == "skip":
+            log("警告: 本 Setup 为 skip 验签构建（提权续跑不校验发布者，"
+                "仅限测试/未签名包）")
         wizard_zip = Path(td.name) / "wizard.zip"
-        build_wizard_zip(inst_dir / "wizard", wizard_zip, ver, payload_bytes)
+        build_wizard_zip(inst_dir / "wizard", wizard_zip, ver, payload_bytes,
+                         setup_signature_check=setup_check)
         wizard_bytes = wizard_zip.read_bytes()
         shell_bytes = (inst_dir / "bootstrapper.exe").read_bytes()
 

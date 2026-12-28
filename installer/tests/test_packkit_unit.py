@@ -269,6 +269,17 @@ def test_setup_image() -> None:
         check("构建器写入真实 ZIP-P 完整清单",
               built_manifest["payloadFiles"] ==
               setup_image.payload_file_manifest(payload))
+        check("构建器写入 setupSignatureCheck 默认 verify",
+              built_manifest.get("setupSignatureCheck") == "verify")
+        setup_image.build_wizard_zip(
+            wizard_src, base / "skip-wizard.zip",
+            {"AURADSP_VERSION": "0.1.0",
+             "AURADSP_FULL_VERSION": "0.1.0.1"}, payload,
+            setup_signature_check="skip")
+        with zipfile.ZipFile(base / "skip-wizard.zip") as built:
+            skip_manifest = json.loads(built.read("wizard_manifest.json"))
+        check("构建器写入 setupSignatureCheck skip 标记",
+              skip_manifest.get("setupSignatureCheck") == "skip")
 
         bad_wizard = _stored_zip({
             "auradsp_setup.exe": b"MZ-wizard",
@@ -353,6 +364,19 @@ def test_installer_unsigned_test_mode() -> None:
         except SystemExit as exc:
             check("production+verify 缺证书配置阶段明确报错",
                   "未配置证书" in str(exc), str(exc))
+
+    prod_skip = mock.Mock(signature_mode="production",
+                          setup_signature_check="skip",
+                          sign=False, cert_thumbprint="")
+    with mock.patch.object(installer_build, "resolve_signer_thumbprint",
+                           return_value="00112233445566778899AABBCCDDEEFF00112233"), \
+            mock.patch.dict(os.environ, {}, clear=True):
+        try:
+            installer_build.installer_configure_args(prod_skip)
+            check("production+skip 配置阶段拒绝", False)
+        except SystemExit as exc:
+            check("production+skip 配置阶段拒绝",
+                  "不得关闭" in str(exc), str(exc))
 
     bad_env = mock.Mock(signature_mode="production", setup_signature_check="verify",
                         sign=False, cert_thumbprint="")

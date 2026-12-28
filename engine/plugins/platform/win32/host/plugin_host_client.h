@@ -156,6 +156,7 @@ private:
     // 保护写（launchLocked / closeHostHandlesLocked）。
     sem_t* m_wakeEvent = nullptr;
     std::string m_pipeName;      // socket 文件系统路径
+    std::string m_socketDir;     // 本次启动的 0700 私有 socket 目录
     std::string m_shmName;       // shm_open 名称（/ 开头）
 #endif
     bool m_pipeHealthy = false;

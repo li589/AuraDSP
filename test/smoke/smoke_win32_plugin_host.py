@@ -121,6 +121,15 @@ def test_invariants():
         client = f.read()
     check("plugin_host_x86.exe" in client and "plugin_host_x64.exe" in client,
           "plugin_host_client.cpp 包含 x86 与 x64 宿主路径分派")
+    shared_cpp = os.path.join(ROOT, "engine", "plugins", "platform", "win32", "host", "plugin_shared_region.cpp")
+    with open(shared_cpp, encoding="utf-8") as f:
+        shared = f.read()
+    check("ERROR_ALREADY_EXISTS" in shared and "hostPid.store(0" in shared,
+          "PLG-14 Win32 共享区已存在失败关闭并重置宿主状态")
+    check("hostPid.load" in client,
+          "PLG-14 客户端 Hello 后核对共享头 hostPid")
+    check(r'dir + L"\\..\\"' not in client,
+          "PLG-15 Win32 宿主 exe 定位不含 .. 父目录候选")
 
     scanner_cpp = os.path.join(ROOT, "engine", "plugins", "driver", "plugin_scanner.cpp")
     with open(scanner_cpp, encoding="utf-8") as f:

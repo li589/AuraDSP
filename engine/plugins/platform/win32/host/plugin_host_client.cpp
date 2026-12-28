@@ -77,22 +77,29 @@ void killHostOnTimeout(HANDLE& proc) {
 std::wstring moduleDirectory() {
     HMODULE mod = GetModuleHandleW(L"auradsp_engine.dll");
     if (!mod) mod = GetModuleHandleW(nullptr);
-    wchar_t path[MAX_PATH] = {};
-    const DWORD n = GetModuleFileNameW(mod, path, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) return {};
-    std::wstring dir(path, n);
-    const size_t slash = dir.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) return {};
-    return dir.substr(0, slash);
+    std::vector<wchar_t> path(MAX_PATH);
+    for (;;) {
+        const DWORD n = GetModuleFileNameW(
+            mod, path.data(), static_cast<DWORD>(path.size()));
+        if (n == 0) return {};
+        if (n < path.size()) {
+            std::wstring dir(path.data(), n);
+            const size_t slash = dir.find_last_of(L"\\/");
+            if (slash == std::wstring::npos) return {};
+            return dir.substr(0, slash);
+        }
+        if (path.size() >= 32768) return {};
+        path.resize(path.size() * 2);
+    }
 }
 
 std::wstring hostExecutablePath(HostArch arch) {
     const std::wstring dir = moduleDirectory();
     if (dir.empty()) return {};
     const std::wstring exeName = (arch == HostArch::X86) ? L"plugin_host_x86.exe" : L"plugin_host_x64.exe";
+    // PLG-15：不再尝试父目录 `..` 候选，避免执行产品树外的同名 exe。
     const std::wstring candidates[] = {
         dir + L"\\" + exeName,
-        dir + L"\\..\\" + exeName,
         dir + L"\\bin\\" + exeName,
         dir + L"\\lib\\" + exeName
     };
@@ -267,6 +274,13 @@ bool PluginHostClient::launchLocked() {
     std::string hello;
     int32_t status = 0;
     if (!requestLocked(ipc::Op::Hello, {}, &hello, &status) || status != 1) {
+        closeHostHandlesLocked();
+        m_region.reset();
+        return false;
+    }
+    // PLG-14：确认共享头里的宿主 pid 就是本次拉起的进程，拒绝旧映射/预占。
+    if (m_region->header()->hostPid.load(std::memory_order_acquire) !=
+        pi.dwProcessId) {
         closeHostHandlesLocked();
         m_region.reset();
         return false;
