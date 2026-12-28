@@ -36,12 +36,17 @@ state-layer notice instead of only being logged.
 """
 import os
 import re
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 LOADER = "core/desktop/windows-drivers/04_asio_driver/AuraAsioEngineLoader.h"
 SHARED = "core/desktop/windows-drivers/04_asio_driver/AsioDriverShared.h"
+LOADER_IDS = "core/desktop/windows-drivers/04_asio_driver/AuraAsioStringParams.generated.h"
+SHARED_SLOTS = "core/desktop/windows-drivers/04_asio_driver/AsioStringSlots.generated.h"
+DART_SLOTS = "app/auradsp_app/lib/engine/audio_isolate_asio_string_slots.g.dart"
+GEN_SCRIPT = "tools/gen/gen_asio_string_params.py"
 DRIVER = "core/desktop/windows-drivers/04_asio_driver/AuraAsioDriver.cpp"
 APO_IDX = "core/desktop/windows-drivers/03_system_apo/ApoParamIndex.h"
 ENGINE_PARAM_TABLE = "engine/engine_param_table.h"
@@ -107,6 +112,9 @@ def dart_int_list(text, name):
 
 loader = read(LOADER)
 shared = read(SHARED)
+loader_ids_text = read(LOADER_IDS)
+shared_slots_text = read(SHARED_SLOTS)
+dart_slots_text = read(DART_SLOTS)
 driver = read(DRIVER)
 apo_idx = read(APO_IDX)
 engine_table = read(ENGINE_PARAM_TABLE)
@@ -117,13 +125,13 @@ dart_vaio = read(DART_VAIO)
 dart_vb = read(DART_VB)
 dart_state = read(DART_STATE)
 
-loader_ids = quoted_ids(loader, "kStringParamIds")
-shared_ids = quoted_ids(shared, "kAsioStrSlotIds")
-shared_caps = int_list(shared, "kAsioStrSlotCaps")
-shared_offsets = int_list(shared, "kAsioStrSlotOffsets")
-app_slot_ids = dart_string_list(dart_asio, "_asioStrSlotIds")
-app_slot_caps = dart_int_list(dart_asio, "_asioStrSlotCaps")
-app_slot_offsets = dart_int_list(dart_asio, "_asioStrSlotOffsets")
+loader_ids = quoted_ids(loader_ids_text, "kStringParamIds")
+shared_ids = quoted_ids(shared_slots_text, "kAsioStrSlotIds")
+shared_caps = int_list(shared_slots_text, "kAsioStrSlotCaps")
+shared_offsets = int_list(shared_slots_text, "kAsioStrSlotOffsets")
+app_slot_ids = dart_string_list(dart_slots_text, "_asioStrSlotIds")
+app_slot_caps = dart_int_list(dart_slots_text, "_asioStrSlotCaps")
+app_slot_offsets = dart_int_list(dart_slots_text, "_asioStrSlotOffsets")
 engine_ids = quoted_ids(apo_idx, "kApoStrSlotIds")
 
 # Slice the payload builder body (its parameter list ends with "}) {",
@@ -141,6 +149,17 @@ if _body:
 
 check("loader declares a string parameter id list",
       loader_ids is not None and len(loader_ids) > 0, f"ids={loader_ids}")
+check("loader includes the generated payload string id table",
+      '#include "AuraAsioStringParams.generated.h"' in loader
+      and "kStringParamIdsCount" in loader)
+check("shared includes the generated v4 string slot table",
+      '#include "AsioStringSlots.generated.h"' in shared
+      and "kAsioStrSlotIds" not in shared)
+check("App includes the generated v4 string slot part",
+      "part 'audio_isolate_asio_string_slots.g.dart';" in dart_asio
+      and "const List<String> _asioStrSlotIds" not in dart_asio
+      and "const List<int> _asioStrSlotCaps" not in dart_asio
+      and "const List<int> _asioStrSlotOffsets" not in dart_asio)
 check("engine exposes a string carrier set (APO string slots)",
       engine_ids is not None and len(engine_ids) > 0, f"ids={engine_ids}")
 # [RV18-ENG-31] 负向检查：动态 id 形态不得绕过字面量抽取——
@@ -157,6 +176,10 @@ check("App ASIO payload mirrors a non-empty string id set",
 
 check("shared declares v4 string slot ids",
       shared_ids is not None and len(shared_ids) > 0, f"ids={shared_ids}")
+check("generated ASIO string tables are up to date",
+      subprocess.run([sys.executable, os.path.join(ROOT, GEN_SCRIPT), "--check"],
+                     cwd=ROOT, capture_output=True, text=True).returncode == 0,
+      "run python tools/gen/gen_asio_string_params.py")
 check("App declares v4 string slot ids",
       app_slot_ids is not None and len(app_slot_ids) > 0,
       f"ids={app_slot_ids}")
@@ -243,7 +266,8 @@ check("loader applies v4 string slots via kAsioStrSlotIds",
 check("driver reads v3 string slots under seqlock",
       "ASIO_DRIVER_PARAMS_STR_MASK_SLOT" in driver
       and "kAsioStrSlotOffsets" in driver and "kAsioStrSlotCaps" in driver
-      and "ApplyStringSlots(m_engine, strMask, strSnapshot)" in driver)
+      and "ApplyStringSlotsGuarded(&m_engineLoader, m_engine, strMask," in driver
+      and "strSnapshot)" in driver)
 check("App publisher writes v4 string slots under seqlock",
       "_packStringSlots()" in dart_asio and "packAsioStringSlot" in dart_asio
       and "_u32![8] = strPack.mask" in dart_asio

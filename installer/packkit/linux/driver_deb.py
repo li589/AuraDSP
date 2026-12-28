@@ -22,7 +22,9 @@ MAINTAINER = "AuraDSP Project <3119317786@qq.com>"
 CHECK_SCRIPT = """\
 #!/bin/bash
 # AuraDSP 回环驱动自检：snd-aloop 模块与 Loopback 声卡可见性报告。
+# $AURA_PROC_ASOUND 可覆盖 /proc/asound 的位置（仅供单测喂合成目录树）。
 set -u
+proc_asound="${AURA_PROC_ASOUND:-/proc/asound}"
 fail=0
 if grep -q '^snd_aloop ' /proc/modules; then
     echo "OK   snd_aloop module is loaded"
@@ -30,11 +32,33 @@ else
     echo "MISS snd_aloop module is not loaded (try: sudo modprobe snd-aloop)"
     fail=1
 fi
-if [ -d /proc/asound/Loopback ]; then
-    echo "OK   Loopback card is present (/proc/asound/Loopback)"
+if [ -d "$proc_asound/Loopback" ]; then
+    echo "OK   Loopback card is present ($proc_asound/Loopback)"
 else
-    echo "MISS Loopback card not found in /proc/asound"
+    echo "MISS Loopback card not found in $proc_asound"
     fail=1
+fi
+# 卡号自检（规格 03 §6 / installer/linux/driver/README.md）：本包固定
+# index=2——App 内提示与三语 l10n 都写 `modprobe snd-aloop index=2 enable=1`，
+# 「开机加载」与「用户照提示手动加载」必须是同一张卡，否则用户按 hw:2
+# 填设备会失配。模块已加载但卡号不是 2 = 本包的 modprobe 配置没生效
+# （加载早于配置落盘），重载模块或重启即可。
+lb_index=""
+for idf in "$proc_asound"/card[0-9]*/id; do
+    [ -r "$idf" ] || continue
+    if [ "$(cat "$idf" 2>/dev/null)" = "Loopback" ]; then
+        lb_index="${idf##*/card}"
+        lb_index="${lb_index%/id}"
+        break
+    fi
+done
+if [ -n "$lb_index" ]; then
+    if [ "$lb_index" = "2" ]; then
+        echo "OK   Loopback card is at index 2 (hw:2 == hw:Loopback)"
+    else
+        echo "MISS Loopback card is at index $lb_index, expected 2 (options snd-aloop index=2 not in effect; reload snd-aloop or reboot)"
+        fail=1
+    fi
 fi
 if command -v aplay >/dev/null 2>&1; then
     if aplay -l 2>/dev/null | grep -qi 'loopback'; then
@@ -95,7 +119,10 @@ MODULES_LOAD = "snd-aloop\n"
 MODPROBE_CONF = """\
 # AuraDSP driver mode (snd-aloop loopback sound card, hw:Loopback).
 # enable=1 keeps the module loadable on demand; the card appears as "Loopback".
-options snd-aloop enable=1
+# index=2 pins the card number (spec 03 section 6): the in-app hint and all
+# three l10n strings say `modprobe snd-aloop index=2 enable=1`, so "loaded at
+# boot" and "loaded by hand per the hint" must produce the very same card.
+options snd-aloop index=2 enable=1
 """
 
 

@@ -249,7 +249,6 @@ extension StateChain on AppModel {
   void setLiveprogCode(String text) {
     lpError = null;
     final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-    lpCompileMs = -1;
     lpPresetCodeMismatch = false;
 
     // 单一默认值源（v2 §3.2）：脚本内 sliderN: 声明优先。
@@ -287,7 +286,16 @@ extension StateChain on AppModel {
     // （音频 isolate 里多一次同步编译），没有任何待送达的值。
     _lpCodeReloadTimer?.cancel();
     _lpCodeReloadTimer = null;
-    send({'cmd': 'setParamStr', 'id': ParamId.lpCode, 'text': alignedCode});
+    // 2026-12-27：登记在途并带上提交序号——完成与否只认这次请求自己的
+    // 回执（见 LiveprogCompileTracker）。看门狗兜底传输失联：到期仍未
+    // 回执就解除「编译中」，但结果保持未知，不伪造成功。
+    final lpSeq = _submitLiveprogCompile(mc: false);
+    send({
+      'cmd': 'setParamStr',
+      'id': ParamId.lpCode,
+      'text': alignedCode,
+      'reqSeq': lpSeq,
+    });
 
     for (final meta in metas.values) {
       final v = lpSliderValues[meta.index] ?? meta.defaultVal;
@@ -331,7 +339,8 @@ extension StateChain on AppModel {
     lpStatus = 0;
     lpError = null;
     lpPresetCodeMismatch = false;
-    lpCompileMs = -1;
+    lpCompile.reset();
+    _lpCompileWatchdog?.cancel();
     // v2 §3.2：不再清 lpCode——编辑器内容即真相，卸载只关使能；
     // 下次应用同签名代码时滑块值予以保留（见 setLiveprogCode）。
     _notifyUi();
@@ -373,7 +382,8 @@ extension StateChain on AppModel {
     lpMcStatus = 0;
     lpMcError = null;
     lpMcPresetCodeMismatch = false;
-    lpMcCompileMs = -1;
+    lpMcCompile.reset();
+    _lpMcCompileWatchdog?.cancel();
     _notifyUi();
     _markSent(ParamId.lpMcUnload);
     send({
@@ -398,7 +408,6 @@ extension StateChain on AppModel {
   void setLiveprogMcCode(String text) {
     lpMcError = null;
     final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-    lpMcCompileMs = -1;
     lpMcPresetCodeMismatch = false;
     // 与立体声同口径：脚本内 sliderN: 声明为默认值单一来源——首次
     // 出现（或声明变化）时采纳声明默认，用户已调值保留。
@@ -419,10 +428,41 @@ extension StateChain on AppModel {
     }
     lpMcCode = normalized;
     lpMcDraftCode = normalized;
-    send({'cmd': 'setParamStr', 'id': ParamId.lpMcCode, 'text': normalized});
+    final mcSeq = _submitLiveprogCompile(mc: true);
+    send({
+      'cmd': 'setParamStr',
+      'id': ParamId.lpMcCode,
+      'text': normalized,
+      'reqSeq': mcSeq,
+    });
     _notifyUi();
     scheduleLiveprogProbe(multichannel: true, immediate: true);
     scheduleAutoSave();
+  }
+
+  /// 前台编译下发前的在途登记 + 看门狗（立体声 / 多声道共用）。
+  /// 看门狗上限覆盖 worker 启动（10s）与单请求（10s）两段超时之和。
+  /// testing 模式默认不挂定时器（widget 测试结束时不得留挂起 Timer），
+  /// [liveprogCompileWatchdogForTesting] 供单测显式打开。
+  int _submitLiveprogCompile({required bool mc}) {
+    final tracker = mc ? lpMcCompile : lpCompile;
+    final seq = tracker.submit();
+    if (_testing && !liveprogCompileWatchdogForTesting) return seq;
+    final watchdog = Timer(const Duration(seconds: 30), () {
+      if (_disposed || !tracker.pending) return;
+      // 到期仍无回执：不再宣称在编译，记「未载入 + 超时」而非留未知
+      // （未知会让页面退回看引擎全局状态，把上一份代码的成功当成本次）。
+      tracker.markLost(timedOut: true);
+      _notifyUi();
+    });
+    if (mc) {
+      _lpMcCompileWatchdog?.cancel();
+      _lpMcCompileWatchdog = watchdog;
+    } else {
+      _lpCompileWatchdog?.cancel();
+      _lpCompileWatchdog = watchdog;
+    }
+    return seq;
   }
 
   void setLiveprogParam(int index, double v) {

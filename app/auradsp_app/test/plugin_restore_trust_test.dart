@@ -12,6 +12,8 @@ import 'package:auradsp_app/core/session_memory.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '_source_guard.dart';
+
 class _Port {
   final ReceivePort port = ReceivePort();
   final List<Map<String, dynamic>> sent = [];
@@ -174,6 +176,23 @@ void main() {
     final load = p.sent.firstWhere((c) => c['cmd'] == 'pluginSlotLoad');
     expect(load['path'], resolvedReal);
     expect((load['trusted'] as Map)['resolvedPath'], resolvedReal);
+  });
+
+  test('A-10: probe await 后、native 加载前再次复核可信身份', () {
+    final src = readRepoSource('lib/engine/audio_isolate.dart');
+    final probeAt = src.indexOf('final probe = skipProbe');
+    final recheckAt = src.indexOf(
+      'verifyTrustedPluginLoadIdentity(path, trustedAfterProbe)',
+    );
+    final bridgeAt = src.indexOf(
+      'final bridgeId = bridgeManager.activeId;',
+      recheckAt,
+    );
+    expect(probeAt, greaterThan(-1));
+    expect(recheckAt, greaterThan(probeAt),
+        reason: 'probe 的 await 窗口结束后必须再复核一次身份');
+    expect(bridgeAt, greaterThan(recheckAt),
+        reason: '复核必须发生在桥/本地 native 加载之前');
   });
 
   test('加载前重新解析并比较文件 ID：symlink 换目标/文件变更均拒绝', () async {

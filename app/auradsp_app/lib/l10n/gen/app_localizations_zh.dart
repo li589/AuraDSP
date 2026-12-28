@@ -252,6 +252,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get setVaioUninstallUnverified => '驱动卸载未生效：仍检测到 AuraVAIO 设备';
 
   @override
+  String get setVaioUninstallNeedAdmin =>
+      'AuraVAIO 卸载未完成 (退出码: 2)：需要管理员权限，请在 UAC 弹窗中选择允许提权';
+
+  @override
+  String get setVaioUninstallPkgLeft =>
+      'AuraVAIO 卸载未完成 (退出码: 9)：设备节点已移除，但驱动包仍残留在驱动存储 (DriverStore)，重启后再试一次卸载；详情见 %TEMP%/auradsp-vaio-install.log';
+
+  @override
   String get setDriverUninstallFailed => '卸载未完成';
 
   @override
@@ -402,9 +410,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String compMultibandSummary(int n) {
     return '多段 · $n 段参与';
   }
-
-  @override
-  String get compMultiband => '真多段压缩';
 
   @override
   String get compMultibandUnsupported => 'Android 系统音效暂不支持真多段；请在桌面/Windows 使用。';
@@ -988,11 +993,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get latencyLabel => '延迟';
 
   @override
-  String latencyMs(int n) {
-    return '延迟 ${n}ms';
-  }
-
-  @override
   String get latencyTip => '算法附加延迟：仅统计引入延迟的效果（如混响 +30ms）；低延迟效果计 0ms';
 
   @override
@@ -1055,12 +1055,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bassBoost => '低音增强';
 
   @override
-  String get bassGain => '增强量';
-
-  @override
-  String get reverb => '混响';
-
-  @override
   String get reverbPreset => '预设';
 
   @override
@@ -1098,6 +1092,21 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get themeAurora => 'Aura 极光';
+
+  @override
+  String get themeMist => '晨雾';
+
+  @override
+  String get themePaper => '纸墨';
+
+  @override
+  String get themeNord => '北境';
+
+  @override
+  String get themeTokyoNight => '东京夜';
+
+  @override
+  String get themeRosePine => '玫瑰松';
 
   @override
   String get language => '语言';
@@ -2043,7 +2052,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeSwitchTip => '切换配色方案';
 
   @override
-  String get stereoWidenHint => '扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降';
+  String get themeMore => '更多配色方案';
+
+  @override
+  String get themeGalleryTitle => '配色方案库';
+
+  @override
+  String get themeGalleryHint => '选择一套界面配色，浅色与深色主题会即时应用。';
 
   @override
   String get railCollapseTip => '收起导航栏';
@@ -2053,9 +2068,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get navLiveprog => '脚本';
-
-  @override
-  String get lpUnload => '卸载';
 
   @override
   String get lpStatusOk => '运行中';
@@ -2086,11 +2098,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpCompiling => '编译中…';
-
-  @override
-  String lpCompileTook(String t) {
-    return '上次编译耗时 $t';
-  }
 
   @override
   String get lpCompileSlow => '偏慢，连击应用可能卡音频';
@@ -2802,9 +2809,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spatialHeadNoData => '自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。';
-
-  @override
-  String get spatialHeadRoll => '头部侧倾';
 
   @override
   String get spatialHeadPortInvalid => '端口须为 1–65535 的整数';
@@ -3861,6 +3865,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lpRunningOldCode => '当前应用旧代码';
+
+  @override
+  String get lpCompileTimeout => '编译超时，引擎未在限时内完成，脚本未载入';
+
+  @override
+  String get lpCompileInterrupted => '编译中断（音频引擎已重启），脚本未载入，请重新编译';
 
   @override
   String get lpCompileSuccess => '编译成功';

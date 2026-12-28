@@ -2,6 +2,7 @@
 #include "AuraAsioDriver.h"
 #include "AuraAsioDriverGuid.h"
 #include "chain/channel_map.h"  // 声道适配统一表（第五十五轮）
+#include "../bridge/common/SehEngineGuard.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -32,6 +33,126 @@ int ParseParamInt(const std::string& s, const char* id, int def) {
     return def;
 }
 
+// WIN-04：引擎调用 SEH 守卫。自由函数只含 POD 局部量（防 MSVC C2712），
+// 返回 1=成功 / 0=引擎失败 / -1=SEH 异常；调用方在 -1 时置 m_engineFault。
+int ProcessGeometryGuarded(AuraAsioEngineLoader* loader, void* engine,
+                           const float* in, float* out, int frames,
+                           const auradsp_geometry* expected) {
+#if defined(_MSC_VER)
+    __try {
+        return loader->ProcessGeometry(engine, in, out, frames, expected) ==
+                       AURADSP_OK
+                   ? 1
+                   : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+#else
+    return loader->ProcessGeometry(engine, in, out, frames, expected) ==
+                   AURADSP_OK
+               ? 1
+               : 0;
+#endif
+}
+
+int VizReadGuarded(AuraAsioEngineLoader* loader, void* engine,
+                   auradsp_viz_frame* out, uint32_t maxFrames) {
+#if defined(_MSC_VER)
+    __try {
+        return (int)loader->VizRead(engine, out, maxFrames);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+#else
+    return (int)loader->VizRead(engine, out, maxFrames);
+#endif
+}
+
+int ApplyParamsStringGuarded(AuraAsioEngineLoader* loader, void* engine,
+                             const char* s) {
+#if defined(_MSC_VER)
+    __try {
+        return loader->ApplyParamsString(engine, s);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+#else
+    return loader->ApplyParamsString(engine, s);
+#endif
+}
+
+int ApplyStringSlotsGuarded(AuraAsioEngineLoader* loader, void* engine,
+                            uint32_t strMask, const std::string* strings) {
+#if defined(_MSC_VER)
+    __try {
+        return loader->ApplyStringSlots(engine, strMask, strings);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+#else
+    return loader->ApplyStringSlots(engine, strMask, strings);
+#endif
+}
+
+int RequestGeometryGuarded(AuraAsioEngineLoader* loader, void* engine,
+                           int32_t channels, int32_t mode,
+                           uint64_t* generation) {
+#if defined(_MSC_VER)
+    __try {
+        return loader->RequestGeometry(engine, channels, mode, generation) ==
+                       AURADSP_OK
+                   ? 1
+                   : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+#else
+    return loader->RequestGeometry(engine, channels, mode, generation) ==
+                   AURADSP_OK
+               ? 1
+               : 0;
+#endif
+}
+
+int GetActiveGeometryGuarded(AuraAsioEngineLoader* loader, void* engine,
+                             auradsp_geometry* out) {
+#if defined(_MSC_VER)
+    __try {
+        return loader->GetActiveGeometry(engine, out) == AURADSP_OK ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+#else
+    return loader->GetActiveGeometry(engine, out) == AURADSP_OK ? 1 : 0;
+#endif
+}
+
+int DestroyEngineGuarded(AuraAsioEngineLoader* loader, void* engine) {
+#if defined(_MSC_VER)
+    __try {
+        loader->DestroyEngine(engine);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+#else
+    loader->DestroyEngine(engine);
+    return 1;
+#endif
+}
+
+int StreamBoundaryGuarded(AuraAsioEngineLoader* loader, void* engine) {
+#if defined(_MSC_VER)
+    __try {
+        return loader->StreamBoundary(engine) == AURADSP_OK ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+#else
+    return loader->StreamBoundary(engine) == AURADSP_OK ? 1 : 0;
+#endif
+}
+
 // 引擎只接受 2/4/6/8。非法/奇数输入先钳到 [2,8]，再向上取最近偶数：
 // 1→2、3→4、5→6、7→8；请求失败时宿主仍保留上一份完整 active 几何。
 int ClampEngineChannels(int ch) {
@@ -50,7 +171,9 @@ AuraAsioDriver::AuraAsioDriver() {
 AuraAsioDriver::~AuraAsioDriver() {
     stop();
     disposeBuffers();
-    m_engineLoader.Unload();
+    if (!m_engineFault.load(std::memory_order_acquire)) {
+        m_engineLoader.Unload();
+    }
     s_instanceCount.fetch_sub(1, std::memory_order_relaxed);
 }
 
@@ -216,9 +339,17 @@ void AuraAsioDriver::FinishEngineSetup() {
         }
     }
     if (!paramsSnapshot.empty()) {
-        m_engineLoader.ApplyParamsString(m_engine, paramsSnapshot.c_str());
+        if (ApplyParamsStringGuarded(&m_engineLoader, m_engine,
+                                     paramsSnapshot.c_str()) < 0) {
+            m_engineFault.store(true, std::memory_order_release);
+        }
     }
-    m_engineLoader.ApplyStringSlots(m_engine, strMaskSnapshot, strSnapshot);
+    if (!m_engineFault.load(std::memory_order_acquire) &&
+        ApplyStringSlotsGuarded(&m_engineLoader, m_engine, strMaskSnapshot,
+                                strSnapshot) < 0) {
+        m_engineFault.store(true, std::memory_order_release);
+    }
+    if (m_engineFault.load(std::memory_order_acquire)) return;
     // [修复 2026-12-11 ASIO BR/BL] 引擎宽度必须以驱动档位 m_channels 为权威
     // （=泵采集/分发用的 ch）。参数串 channels.count 若与 m_channels 分叉（如
     // 运行的 App 当前 UI 档位与 DAW 协商档位不一致），旧实现会让引擎宽度跟随
@@ -244,10 +375,13 @@ bool AuraAsioDriver::RequestEngineGeometry(int32_t channels, int32_t mode) {
     aurahost::GeometrySnapshot current{};
     const bool haveCurrent = m_requestedGeometry.Load(&current);
     uint64_t generation = 0;
-    if (m_engineLoader.RequestGeometry(m_engine, channels, mode, &generation) !=
-            AURADSP_OK ||
-        generation == 0)
+    const int req = RequestGeometryGuarded(&m_engineLoader, m_engine, channels,
+                                           mode, &generation);
+    if (req < 0) {
+        m_engineFault.store(true, std::memory_order_release);
         return false;
+    }
+    if (req == 0 || generation == 0) return false;
     if (haveCurrent && current.generation == generation &&
         current.channels == channels && current.mode == mode)
         return true;
@@ -259,9 +393,14 @@ ASIOError AuraAsioDriver::setSampleRate(ASIOSampleRate sampleRate) {
     if (m_started) return ASE_InvalidMode;
     m_sampleRate = sampleRate;
     if (m_engine) {
-        m_engineLoader.DestroyEngine(m_engine);
+        if (!m_engineFault.load(std::memory_order_acquire)) {
+            if (DestroyEngineGuarded(&m_engineLoader, m_engine) < 0) {
+                m_engineFault.store(true, std::memory_order_release);
+            }
+        }
         m_engine = nullptr;
         m_requestedGeometry.Reset();
+        m_engineFault.store(false, std::memory_order_release);
         m_engine = m_engineLoader.CreateEngine((float)m_sampleRate, (int)m_bufferSize);
         FinishEngineSetup();
     }
@@ -390,6 +529,7 @@ ASIOError AuraAsioDriver::createBuffers(ASIOBufferInfo* bufferInfos, long numCha
     }
     if (m_engineLoader.IsLoaded()) {
         m_requestedGeometry.Reset();
+        m_engineFault.store(false, std::memory_order_release);
         m_engine = m_engineLoader.CreateEngine((float)m_sampleRate, (int)m_bufferSize);
         FinishEngineSetup();
     }
@@ -439,10 +579,14 @@ ASIOError AuraAsioDriver::disposeBuffers() {
     // 线程可能仍在触碰引擎与缓冲——必须中止销毁、保留一切供
     // 重试，绝不在活线程下 DestroyEngine/释放缓冲（UAF）。
     if (stop() != ASE_OK) return ASE_HWMalfunction;
-    m_wasapiSink.Close();
+    m_sinkHost.CloseAll();
 
     if (m_engine) {
-        m_engineLoader.DestroyEngine(m_engine);
+        if (!m_engineFault.load(std::memory_order_acquire)) {
+            if (DestroyEngineGuarded(&m_engineLoader, m_engine) < 0) {
+                m_engineFault.store(true, std::memory_order_release);
+            }
+        }
         m_engine = nullptr;
     }
     m_requestedGeometry.Reset();
@@ -526,19 +670,19 @@ ASIOError AuraAsioDriver::future(long selector, void* opt) {
     // 未知选择子一律 ASE_NotPresent。
     case kAuraAsioFutureGetWasapiRenderedFrames:
         if (opt) {
-            *reinterpret_cast<uint64_t*>(opt) = m_wasapiSink.GetTotalFramesRendered();
+            *reinterpret_cast<uint64_t*>(opt) = m_sinkHost.GetTotalFramesRendered();
             return ASE_SUCCESS;
         }
         return ASE_InvalidParameter;
     case kAuraAsioFutureGetWasapiTargetRate:
         if (opt) {
-            *reinterpret_cast<double*>(opt) = m_wasapiSink.GetTargetSampleRate();
+            *reinterpret_cast<double*>(opt) = m_sinkHost.GetTargetSampleRate();
             return ASE_SUCCESS;
         }
         return ASE_InvalidParameter;
     case kAuraAsioFutureIsWasapiOpen:
         if (opt) {
-            *reinterpret_cast<long*>(opt) = m_wasapiSink.IsOpen() ? 1 : 0;
+            *reinterpret_cast<long*>(opt) = m_sinkHost.IsOpen() ? 1 : 0;
             return ASE_SUCCESS;
         }
         return ASE_InvalidParameter;
@@ -765,11 +909,17 @@ void AuraAsioDriver::PullParamsFromBlock() {
     }
     m_paramsMuted.store(mute != 0, std::memory_order_release);
     m_bypass.store(bypass != 0, std::memory_order_relaxed);
-    if (m_engine) {
-        if (!snapshot.empty()) {
-            m_engineLoader.ApplyParamsString(m_engine, snapshot.c_str());
+    if (m_engine && !m_engineFault.load(std::memory_order_acquire)) {
+        if (!snapshot.empty() &&
+            ApplyParamsStringGuarded(&m_engineLoader, m_engine,
+                                     snapshot.c_str()) < 0) {
+            m_engineFault.store(true, std::memory_order_release);
         }
-        m_engineLoader.ApplyStringSlots(m_engine, strMask, strSnapshot);
+        if (!m_engineFault.load(std::memory_order_acquire) &&
+            ApplyStringSlotsGuarded(&m_engineLoader, m_engine, strMask,
+                                    strSnapshot) < 0) {
+            m_engineFault.store(true, std::memory_order_release);
+        }
     }
     if (!RequestEngineGeometry(requestedChannels, requestedMode)) {
         m_geometryRetry = true;
@@ -785,14 +935,14 @@ void AuraAsioDriver::PublishTelemetrySinkState() {
     m_telemetry->sampleRate = (uint32_t)(m_sampleRate + 0.5);
     m_telemetry->channels = (uint32_t)m_channels;
     m_telemetry->bufferSize = (uint32_t)m_bufferSize;
-    m_telemetry->sinkOpen = m_wasapiSink.IsOpen() ? 1u : 0u;
-    m_telemetry->sinkRate = (uint32_t)(m_wasapiSink.GetTargetSampleRate() + 0.5);
-    m_telemetry->sinkChannels = (uint32_t)m_wasapiSink.GetTargetChannels();
-    m_telemetry->sinkBits = (uint32_t)m_wasapiSink.GetValidBitsPerSample();
+    m_telemetry->sinkOpen = m_sinkHost.IsOpen() ? 1u : 0u;
+    m_telemetry->sinkRate = (uint32_t)(m_sinkHost.GetTargetSampleRate() + 0.5);
+    m_telemetry->sinkChannels = (uint32_t)m_sinkHost.GetTargetChannels();
+    m_telemetry->sinkBits = (uint32_t)m_sinkHost.GetValidBitsPerSample();
     m_telemetry->sinkUsedConfigured =
-        m_wasapiSink.UsedConfiguredEndpoint() ? 1u : 0u;
-    wcsncpy_s(m_telemetry->sinkEndpointId,
-              m_wasapiSink.GetEndpointId(), _TRUNCATE);
+        m_sinkHost.UsedConfiguredEndpoint() ? 1u : 0u;
+    const std::wstring endpointId = m_sinkHost.GetEndpointIdCopy();
+    wcsncpy_s(m_telemetry->sinkEndpointId, endpointId.c_str(), _TRUNCATE);
     m_telemetry->running = 1;
 }
 
@@ -840,7 +990,9 @@ ASIOError AuraAsioDriver::start() {
     // ENG-03：每次完整 start 都是新流——泵线程创建前通知引擎清流级
     // 粘滞判定，首块按新流内容重新判定矩阵/离散。已 started 的短路
     // 返回在上方，不重复通知；旧引擎无符号时 loader 内降级跳过。
-    m_engineLoader.StreamBoundary(m_engine);
+    if (StreamBoundaryGuarded(&m_engineLoader, m_engine) < 0) {
+        m_engineFault.store(true, std::memory_order_release);
+    }
 
     m_hThread = CreateThread(nullptr, 0, AudioPumpThreadProc, this, 0, nullptr);
     if (!m_hThread) {
@@ -894,6 +1046,7 @@ ASIOError AuraAsioDriver::stop() {
         CloseHandle(m_hStopEvent);
         m_hStopEvent = nullptr;
     }
+    m_sinkHost.CloseAll();
     CloseTelemetry();
     CloseParams();
     return ASE_OK;
@@ -910,8 +1063,16 @@ DWORD WINAPI AuraAsioDriver::AudioControlThreadProc(LPVOID param) {
 }
 
 DWORD AuraAsioDriver::ControlLoop() {
+    // WIN-54：汇的首次打开与端点切换重开都在控制线程（COM 已初始化），
+    // 泵线程只消费 active 槽，不再在 RT 里做 Close/Open。
+    m_sinkHost.Reload();
+    PublishTelemetrySinkState();
     while (WaitForSingleObject(m_hControlStopEvent, 2) == WAIT_TIMEOUT) {
         PullParamsFromBlock();
+        if (m_sinkReloadReq.exchange(false, std::memory_order_acq_rel)) {
+            m_sinkHost.Reload();
+            PublishTelemetrySinkState();
+        }
     }
     return 0;
 }
@@ -931,9 +1092,6 @@ DWORD AuraAsioDriver::PumpLoop() {
     DWORD taskIndex = 0;
     HANDLE hMmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
 
-    m_wasapiSink.Open();
-    PublishTelemetrySinkState();
-
     LARGE_INTEGER qpcFreq;
     QueryPerformanceFrequency(&qpcFreq);
     const double qpcFreqD = (double)qpcFreq.QuadPart;
@@ -949,15 +1107,8 @@ DWORD AuraAsioDriver::PumpLoop() {
 
         // 参数/几何应用已移到非 RT control worker；pump 只读取完整快照。
 
-        // W7：端点序号变化 → 块边界重开汇。重开会阻塞几十 ms
-        // （COM + Initialize），换输出设备本来就要断音，DAW 侧只
-        // 表现为一次 dropout；比"必须重开 DAW"好得多。
-        if (m_sinkReloadReq) {
-            m_sinkReloadReq = false;
-            m_wasapiSink.Close();
-            m_wasapiSink.Open();
-            PublishTelemetrySinkState();
-        }
+        // W7/WIN-54：端点序号变化由控制线程重开汇并双缓冲交接；
+        // 泵线程只读 active 槽，绝不在 RT 里 Close/Open。
 
         const long currentToggle = m_toggle;
         m_toggle = 1 - m_toggle;
@@ -970,8 +1121,12 @@ DWORD AuraAsioDriver::PumpLoop() {
         aurahost::GeometrySnapshot active{};
         auradsp_geometry activeAbi{};
         const bool haveRequested = m_requestedGeometry.Load(&requested);
-        bool haveActive =
-            m_engineLoader.GetActiveGeometry(m_engine, &activeAbi) == AURADSP_OK;
+        const int activeRc =
+            GetActiveGeometryGuarded(&m_engineLoader, m_engine, &activeAbi);
+        if (activeRc < 0) {
+            m_engineFault.store(true, std::memory_order_release);
+        }
+        bool haveActive = activeRc == 1;
         if (haveActive) {
             active = {activeAbi.generation, activeAbi.channels, activeAbi.mode};
         }
@@ -1009,7 +1164,8 @@ DWORD AuraAsioDriver::PumpLoop() {
                 // 链路总闸静音（参数块 mute）：汇与回环均零，
                 // 遥测峰值随折叠归零、频谱走清零分支。
                 memset(m_proc, 0, (size_t)m_bufferSize * (size_t)ch * sizeof(float));
-            } else if (m_engine && !m_bypass.load(std::memory_order_relaxed)) {
+            } else if (m_engine && !m_bypass.load(std::memory_order_relaxed) &&
+                       !m_engineFault.load(std::memory_order_acquire)) {
                 if (!geometryReady) {
                     // 过渡块只用固定 scratch 以零输入激活完整 requested；
                     // 宿主仍保留上一份 active 步进并输出静音。请求竞争导致
@@ -1024,9 +1180,12 @@ DWORD AuraAsioDriver::PumpLoop() {
                         const auradsp_geometry expected{
                             requested.generation, requested.channels,
                             requested.mode};
-                        if (m_engineLoader.ProcessGeometry(
-                                m_engine, m_engIn, m_engOut,
-                                (int)m_bufferSize, &expected) == AURADSP_OK) {
+                        const int trc = ProcessGeometryGuarded(
+                            &m_engineLoader, m_engine, m_engIn, m_engOut,
+                            (int)m_bufferSize, &expected);
+                        if (trc < 0) {
+                            m_engineFault.store(true, std::memory_order_release);
+                        } else if (trc == 1) {
                             m_dspProcessedFrames.fetch_add(
                                 (uint64_t)m_bufferSize,
                                 std::memory_order_relaxed);
@@ -1061,9 +1220,13 @@ DWORD AuraAsioDriver::PumpLoop() {
                     }
                     const auradsp_geometry expected{
                         active.generation, active.channels, active.mode};
-                    const auradsp_status status = m_engineLoader.ProcessGeometry(
-                        m_engine, engIn, engOut, (int)m_bufferSize, &expected);
-                    if (status != AURADSP_OK) {
+                    const int status = ProcessGeometryGuarded(
+                        &m_engineLoader, m_engine, engIn, engOut,
+                        (int)m_bufferSize, &expected);
+                    if (status < 0) {
+                        m_engineFault.store(true, std::memory_order_release);
+                    }
+                    if (status != 1) {
                         memset(m_proc, 0,
                                (size_t)m_bufferSize * (size_t)ch * sizeof(float));
                     } else if (!widthAdapt) {
@@ -1076,7 +1239,7 @@ DWORD AuraAsioDriver::PumpLoop() {
                         chmap_scatter_discrete(engOut, engCh, m_proc, (int)ch,
                                                (int)m_bufferSize);
                     }
-                    if (status == AURADSP_OK) {
+                    if (status == 1) {
                         m_dspProcessedFrames.fetch_add(
                             (uint64_t)m_bufferSize, std::memory_order_relaxed);
                     }
@@ -1114,29 +1277,32 @@ DWORD AuraAsioDriver::PumpLoop() {
             // 端点声明 >8 声道时汇 FIFO stride 回落 2（见 sink Open），
             // 此处同口径按立体声折叠推流，避免 m_multiOut（8 宽上限
             // 分配）被 sinkCh 步进写穿。
-            const int sinkChRaw = m_wasapiSink.GetTargetChannels();
+            const int sinkIdx = m_sinkHost.Acquire();
+            AuraAsioWasapiSink* sink = m_sinkHost.SinkAt(sinkIdx);
+            const int sinkChRaw = sink->GetTargetChannels();
             const int sinkCh = (sinkChRaw > (int)kMaxChannels) ? 2 : sinkChRaw;
             if (sinkCh <= 2) {
-                m_wasapiSink.PushSamples(m_foldL, m_foldR, m_bufferSize, m_sampleRate);
+                sink->PushSamples(m_foldL, m_foldR, m_bufferSize, m_sampleRate);
             } else if (ch < sinkCh) {
                 // WIN-01：窄流进宽端点必须按 channel_map 离散放置，
                 // 前缀直推会把 4 宽 BL/BR 落到 6/8 宽 C/LFE 位。
                 chmap_scatter_discrete(m_proc, (int)ch, m_multiOut, sinkCh,
                                        (int)m_bufferSize);
-                m_wasapiSink.PushSamplesInterleaved(m_multiOut, sinkCh,
-                                                    m_bufferSize, m_sampleRate);
+                sink->PushSamplesInterleaved(m_multiOut, sinkCh,
+                                             m_bufferSize, m_sampleRate);
             } else if (ch == sinkCh) {
-                m_wasapiSink.PushSamplesInterleaved(m_proc, (int)ch,
-                                                    m_bufferSize, m_sampleRate);
+                sink->PushSamplesInterleaved(m_proc, (int)ch,
+                                             m_bufferSize, m_sampleRate);
             } else {
                 for (long i = 0; i < m_bufferSize; ++i) {
                     chmap_fold_frame(m_proc + i * ch, (int)ch,
                                      m_multiOut + (size_t)i * (size_t)sinkCh,
                                      sinkCh);
                 }
-                m_wasapiSink.PushSamplesInterleaved(m_multiOut, sinkCh,
-                                                    m_bufferSize, m_sampleRate);
+                sink->PushSamplesInterleaved(m_multiOut, sinkCh,
+                                             m_bufferSize, m_sampleRate);
             }
+            m_sinkHost.Release(sinkIdx);
 
             // 2. 将处理后各通道提供给输入通道（标准虚拟驱动 Loopback 回录）
             for (long c = 0; c < ch; ++c) {
@@ -1194,11 +1360,19 @@ DWORD AuraAsioDriver::PumpLoop() {
             // UI；处理中但本块无新帧则保留上一帧（防闪烁）。
             if (!m_paramsMuted &&
                 !m_bypass.load(std::memory_order_relaxed) && m_engine &&
+                !m_engineFault.load(std::memory_order_acquire) &&
                 m_engineLoader.HasViz()) {
                 auradsp_viz_frame frame;
                 int guard = 0;
-                while (m_engineLoader.VizRead(m_engine, &frame, 1) > 0 &&
-                       ++guard <= 32) {
+                while (guard <= 32) {
+                    const int vrc =
+                        VizReadGuarded(&m_engineLoader, m_engine, &frame, 1);
+                    if (vrc < 0) {
+                        m_engineFault.store(true, std::memory_order_release);
+                        break;
+                    }
+                    if (vrc == 0) break;
+                    ++guard;
                     std::memcpy(m_telemetry->spectrum, frame.spectrum,
                                 sizeof(m_telemetry->spectrum));
                     std::memcpy(m_telemetry->eqInSpectrum,
@@ -1250,11 +1424,17 @@ DWORD AuraAsioDriver::PumpLoop() {
                 DWORD waitRes = WaitForSingleObject(m_hStopEvent, sleepMs);
                 if (waitRes != WAIT_TIMEOUT) break;
             }
-            // 微秒级自旋收尾
-            do {
+            // 微秒级自旋收尾：YieldProcessor + QPC，停止事件每 64 次
+            // 自旋才查一次，避免每圈一次 syscall 烧满同核（WIN-54）。
+            int spin = 0;
+            while (qpcNow.QuadPart < qpcNext.QuadPart) {
+                YieldProcessor();
+                if ((++spin & 0x3F) == 0 &&
+                    WaitForSingleObject(m_hStopEvent, 0) != WAIT_TIMEOUT) {
+                    break;
+                }
                 QueryPerformanceCounter(&qpcNow);
-            } while (qpcNow.QuadPart < qpcNext.QuadPart &&
-                     WaitForSingleObject(m_hStopEvent, 0) == WAIT_TIMEOUT);
+            }
         } else {
             // 超载时步进跟上，防止雪崩
             qpcNext.QuadPart = qpcNow.QuadPart;
@@ -1262,7 +1442,6 @@ DWORD AuraAsioDriver::PumpLoop() {
     }
 
     if (m_telemetry) m_telemetry->running = 0;
-    m_wasapiSink.Close();
 
     if (hMmcss) AvRevertMmThreadCharacteristics(hMmcss);
     timeEndPeriod(1);

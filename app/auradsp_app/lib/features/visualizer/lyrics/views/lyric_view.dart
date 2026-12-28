@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
@@ -20,6 +21,10 @@ class LyricView extends StatefulWidget {
   final LyricDocument document;
   final int activeIndex;
   final bool showTranslation;
+
+  /// 舞台光标自动隐藏期间关闭 hover 态（定位圆标/行高亮），避免歌词滚动
+  /// 经过静止鼠标时在不同行上反复显示 hover 反馈。
+  final bool hoverEnabled;
   final ValueChanged<int>? onLineTap;
 
   /// 悬停行右侧“校准”入口：点击后把该行对齐到当前播放位置
@@ -30,6 +35,7 @@ class LyricView extends StatefulWidget {
     required this.document,
     required this.activeIndex,
     this.showTranslation = true,
+    this.hoverEnabled = true,
     this.onLineTap,
     this.onLineCalibrate,
   });
@@ -54,11 +60,40 @@ class _LyricViewState extends State<LyricView> {
   /// 改显示「回到当前行」按钮；浏览期间切行也不强行拽回。
   bool _browsing = false;
 
-  /// UX-VIZ-22：滚动进行中（触屏滚动条短暂指示）。
-  bool _scrolling = false;
+  /// 用户最近一次触摸/点击/滚动活动：触屏下用于显示行右侧定位圆标，
+  /// 一段时间无操作自动隐藏（Android 实报常驻不隐藏）。
+  bool _userActive = false;
+  Timer? _userActiveTimer;
+  static const Duration _userActiveHold = Duration(seconds: 2);
+
+  /// 用户主动滚动/拖动/触摸滑动时短暂显示纵向滚动条；
+  /// 歌词自动滚动（animateTo）不触发，避免每次切行都闪滚动条。
+  bool _userScrollVisible = false;
+  Timer? _userScrollTimer;
+  static const Duration _userScrollHold = Duration(milliseconds: 900);
 
   /// 右侧滚动条条带 hover 态（仅此时显示/可拖）
   bool _barHovered = false;
+
+  void _markUserActive() {
+    _userActiveTimer?.cancel();
+    _userActiveTimer = Timer(_userActiveHold, () {
+      if (!mounted) return;
+      if (_userActive) setState(() => _userActive = false);
+    });
+    if (!_userActive && mounted) setState(() => _userActive = true);
+  }
+
+  void _markUserScrollVisible() {
+    _userScrollTimer?.cancel();
+    _userScrollTimer = Timer(_userScrollHold, () {
+      if (!mounted) return;
+      if (_userScrollVisible) setState(() => _userScrollVisible = false);
+    });
+    if (!_userScrollVisible && mounted) {
+      setState(() => _userScrollVisible = true);
+    }
+  }
 
   @override
   void initState() {
@@ -249,23 +284,29 @@ class _LyricViewState extends State<LyricView> {
   /// 「回到当前行」按钮，不再自动拉回（UX-VIZ-17）。
   bool _onScrollNotification(ScrollNotification n) {
     if (n is ScrollStartNotification) {
-      if (!_scrolling && mounted) setState(() => _scrolling = true);
-      if (n.dragDetails != null) _userDragging = true;
+      if (n.dragDetails != null) {
+        _userDragging = true;
+        _markUserActive();
+        _markUserScrollVisible();
+      }
     } else if (n is ScrollEndNotification) {
       final wasDragging = _userDragging;
       _userDragging = false;
-      if (_scrolling && mounted) setState(() => _scrolling = false);
       // 滚动结束顺手刷新行锚点，供后续“滚远后估算归位”使用
       _recordKnownOffsets();
       if (wasDragging && mounted) {
         setState(() => _browsing = !_isActiveLineVisible());
       }
     }
-    return false;
+    // 程序自动滚动（切行居中）不冒泡到舞台：否则会误唤回 HUD 并重置
+    // 全屏光标隐藏计时。用户滚动/拖动/触摸滑动仍正常冒泡。
+    return !(_userDragging || _userScrollVisible);
   }
 
   @override
   void dispose() {
+    _userActiveTimer?.cancel();
+    _userScrollTimer?.cancel();
     _scrollController.dispose();
     super.dispose();
   }
@@ -299,101 +340,117 @@ class _LyricViewState extends State<LyricView> {
       builder: (context, constraints) {
         // UX-VIZ-10：横屏矮高时比例 padding 吃掉上下文，设 dp 上限。
         final topPad = (constraints.maxHeight * 0.35).clamp(0.0, 160.0);
-        final botPad = (constraints.maxHeight * 0.45).clamp(0.0, 200.0);
+        // 末尾留足 55% 视口高度（扣半行高），最后一行也能滚到 45% 居中位。
+        final botPad = math.max(0.0, constraints.maxHeight * 0.55 - 24.0);
 
-        // 滚动条显隐：鼠标进入右侧 14px 条带才淡入，离开立即淡出。
-        // 用整块 MouseRegion 追踪指针（不额外盖一层可命中区域，避免挡住
-        // 歌词行的点击），Scrollbar 的 thumb 自己在右侧绘制。
-        return Stack(
-          children: [
-            MouseRegion(
-              onHover: (event) {
-                final nearRightEdge =
-                    event.localPosition.dx >= constraints.maxWidth - 14;
-                if (nearRightEdge != _barHovered) {
-                  setState(() => _barHovered = nearRightEdge);
-                }
-              },
-              onExit: (_) {
-                if (_barHovered) setState(() => _barHovered = false);
-              },
-              child: NotificationListener<ScrollNotification>(
-                onNotification: _onScrollNotification,
-                child: ScrollbarTheme(
-                  data: ScrollbarThemeData(
-                    thickness: const WidgetStatePropertyAll(6),
-                    radius: const Radius.circular(3),
-                    crossAxisMargin: 2,
-                    mainAxisMargin: 4,
-                    trackColor: const WidgetStatePropertyAll(
-                      Colors.transparent,
+        // 滚动条显隐：鼠标进入右侧 14px 条带或用户主动滚动/拖动时淡入；
+        // 歌词自动滚动（程序 animateTo）没有指针事件，不触发滚动条。
+        return Listener(
+          onPointerDown: (_) => _markUserActive(),
+          onPointerMove: (_) {
+            _markUserActive();
+            _markUserScrollVisible();
+          },
+          onPointerSignal: (_) {
+            _markUserActive();
+            _markUserScrollVisible();
+          },
+          child: Stack(
+            children: [
+              MouseRegion(
+                onHover: (event) {
+                  final nearRightEdge = widget.hoverEnabled &&
+                      event.localPosition.dx >= constraints.maxWidth - 14;
+                  if (nearRightEdge != _barHovered) {
+                    setState(() => _barHovered = nearRightEdge);
+                  }
+                },
+                onExit: (_) {
+                  if (_barHovered) setState(() => _barHovered = false);
+                },
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onScrollNotification,
+                  child: ScrollbarTheme(
+                    data: ScrollbarThemeData(
+                      thickness: const WidgetStatePropertyAll(6),
+                      radius: const Radius.circular(3),
+                      crossAxisMargin: 2,
+                      mainAxisMargin: 4,
+                      trackColor: const WidgetStatePropertyAll(
+                        Colors.transparent,
+                      ),
+                      // 未 hover 且非用户滚动时 thumb 完全透明：歌词自动滚动
+                      // 不闪现滚动条；用户滚动/拖动/触摸滑动时短暂显示。
+                      thumbColor: WidgetStatePropertyAll(
+                        (_barHovered || _userScrollVisible)
+                            ? p.textDim.withValues(alpha: 0.55)
+                            : Colors.transparent,
+                      ),
                     ),
-                    // 未 hover 时 thumb 完全透明：滚动过程中也不会闪现滚动条。
-                    // UX-VIZ-22：hover 或滚动进行中显示 thumb，触屏
-                    // 滚歌词时有位置指示；静止时仍透明不打扰。
-                    thumbColor: WidgetStatePropertyAll(
-                      (_barHovered || _scrolling)
-                          ? p.textDim.withValues(alpha: 0.55)
-                          : Colors.transparent,
-                    ),
-                  ),
-                  child: Scrollbar(
-                    controller: _scrollController,
-                    thumbVisibility: true,
-                    interactive: _barHovered || context.usesTouchInput,
-                    // 关闭桌面默认的“滚动即闪现”滚动条，只保留上面这条。
-                    child: ScrollConfiguration(
-                      behavior: ScrollConfiguration.of(context)
-                          .copyWith(scrollbars: false),
-                      child: ListView.builder(
-                        controller: _scrollController,
-                        padding: EdgeInsets.fromLTRB(20, topPad, 20, botPad),
-                        // UX-VIZ-22：Android 用钳制物理，不借 iOS 回弹手感。
-                        physics: PlatformProfile.isAndroid
-                            ? const ClampingScrollPhysics()
-                            : const BouncingScrollPhysics(),
-                        // 放大缓存：用户滚开数屏后当前行仍可能保留在树里，
-                        // 精确归位（getOffsetToReveal）不必依赖估算。
-                        scrollCacheExtent: const ScrollCacheExtent.pixels(4000),
-                        itemCount: widget.document.lines.length,
-                        itemBuilder: (context, index) {
-                          final line = widget.document.lines[index];
-                          final isActive = index == widget.activeIndex;
+                    child: Scrollbar(
+                      controller: _scrollController,
+                      thumbVisibility: true,
+                      interactive: _barHovered || context.usesTouchInput,
+                      // 关闭桌面默认的“滚动即闪现”滚动条，只保留上面这条。
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(context)
+                            .copyWith(scrollbars: false),
+                        child: ListView.builder(
+                          controller: _scrollController,
+                          // 左右 8px：右侧定位圆标紧贴屏幕右缘；文本列内部
+                          // 再留 14px，保持歌词视觉居中。
+                          padding: EdgeInsets.fromLTRB(8, topPad, 8, botPad),
+                          // UX-VIZ-22：Android 用钳制物理，不借 iOS 回弹手感。
+                          physics: PlatformProfile.isAndroid
+                              ? const ClampingScrollPhysics()
+                              : const BouncingScrollPhysics(),
+                          // 放大缓存：用户滚开数屏后当前行仍可能保留在树里，
+                          // 精确归位（getOffsetToReveal）不必依赖估算。
+                          scrollCacheExtent: const ScrollCacheExtent.pixels(
+                            4000,
+                          ),
+                          itemCount: widget.document.lines.length,
+                          itemBuilder: (context, index) {
+                            final line = widget.document.lines[index];
+                            final isActive = index == widget.activeIndex;
 
-                          return _LyricLineTile(
-                            key: _lineKeys[index],
-                            line: line,
-                            isActive: isActive,
-                            showTranslation: widget.showTranslation,
-                            onTap: () => widget.onLineTap?.call(index),
-                            onCalibrate: widget.onLineCalibrate == null
-                                ? null
-                                : () => widget.onLineCalibrate!(index),
-                          );
-                        },
+                            return _LyricLineTile(
+                              key: _lineKeys[index],
+                              line: line,
+                              isActive: isActive,
+                              showTranslation: widget.showTranslation,
+                              hoverEnabled: widget.hoverEnabled,
+                              showCalibrate: _userActive,
+                              onTap: () => widget.onLineTap?.call(index),
+                              onCalibrate: widget.onLineCalibrate == null
+                                  ? null
+                                  : () => widget.onLineCalibrate!(index),
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-            if (_browsing)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 84,
-                child: Center(
-                  child: FilledButton.tonalIcon(
-                    onPressed: () {
-                      setState(() => _browsing = false);
-                      _ensureActiveVisible(force: true);
-                    },
-                    icon: const Icon(Icons.my_location_rounded, size: 16),
-                    label: Text(l10nOf(context).vizLyricsBackToCurrent),
+              if (_browsing)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 84,
+                  child: Center(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () {
+                        setState(() => _browsing = false);
+                        _ensureActiveVisible(force: true);
+                      },
+                      icon: const Icon(Icons.my_location_rounded, size: 16),
+                      label: Text(l10nOf(context).vizLyricsBackToCurrent),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -404,6 +461,8 @@ class _LyricLineTile extends StatefulWidget {
   final LyricLine line;
   final bool isActive;
   final bool showTranslation;
+  final bool hoverEnabled;
+  final bool showCalibrate;
   final VoidCallback onTap;
   final VoidCallback? onCalibrate;
 
@@ -412,6 +471,8 @@ class _LyricLineTile extends StatefulWidget {
     required this.line,
     required this.isActive,
     required this.showTranslation,
+    required this.hoverEnabled,
+    required this.showCalibrate,
     required this.onTap,
     this.onCalibrate,
   });
@@ -439,11 +500,18 @@ class _LyricLineTileState extends State<_LyricLineTile> {
         ? p.textDim.withValues(alpha: 0.30)
         : p.text.withValues(alpha: 0.70);
 
-    // UX-VIZ-05：点行/长按行即校准到该行（触屏可达，不再 hover-only）；
-    // 校准优先于普通点按（舞台未传 onLineTap 时点行不再是空动作）。
+    final hovered =
+        widget.hoverEnabled && !context.usesTouchInput && _hovered;
+    final showCalibrate =
+        hovered || (context.usesTouchInput && widget.showCalibrate);
+
+    // 只有行右侧定位圆标触发校准；点行本身不再跳转（用户 2026-12-27 反馈）。
     return MouseRegion(
       onEnter: (_) {
-        if (widget.onCalibrate != null && !_hovered) {
+        if (widget.hoverEnabled &&
+            !context.usesTouchInput &&
+            widget.onCalibrate != null &&
+            !_hovered) {
           setState(() => _hovered = true);
         }
       },
@@ -451,59 +519,67 @@ class _LyricLineTileState extends State<_LyricLineTile> {
         if (_hovered) setState(() => _hovered = false);
       },
       child: InkWell(
-        onTap: widget.onCalibrate ?? widget.onTap,
-        onLongPress: widget.onCalibrate,
+        onTap: widget.onTap,
+        // 桌面默认 InkWell 光标为 basic，会覆盖舞台外层的 none 光标，
+        // 导致全屏自动隐藏光标在歌词区域失效（2026-12-27 真机反馈）。
+        mouseCursor: MouseCursor.defer,
         borderRadius: BorderRadius.circular(AuraRadius.sm),
         hoverColor: p.accent.withValues(alpha: 0.06),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 280),
           curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Stack(
             alignment: Alignment.center,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  // Main lyric text
-                  AnimatedDefaultTextStyle(
-                    duration: const Duration(milliseconds: 280),
-                    curve: Curves.easeOutCubic,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: widget.isActive ? 20 : 15,
-                      fontWeight: widget.isActive
-                          ? FontWeight.w700
-                          : FontWeight.w400,
-                      color: widget.isActive ? p.text : inactiveTextColor,
-                      letterSpacing: 0.3,
-                      height: 1.35,
-                    ),
-                    child: Text(widget.line.text),
-                  ),
-
-                  // Optional translation
-                  if (widget.showTranslation &&
-                      widget.line.translation != null) ...[
-                    const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    // Main lyric text
                     AnimatedDefaultTextStyle(
                       duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutCubic,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: widget.isActive ? 13 : 11,
-                        fontWeight: FontWeight.w400,
-                        color: widget.isActive
-                            ? p.accent.withValues(alpha: 0.88)
-                            : inactiveTranslationColor,
-                        height: 1.25,
+                        fontSize: widget.isActive ? 20 : 15,
+                        fontWeight: widget.isActive
+                            ? FontWeight.w700
+                            : FontWeight.w400,
+                        color: widget.isActive ? p.text : inactiveTextColor,
+                        letterSpacing: 0.3,
+                        height: 1.35,
                       ),
-                      child: Text(widget.line.translation!),
+                      child: Text(widget.line.text),
                     ),
+
+                    // Optional translation
+                    if (widget.showTranslation &&
+                        widget.line.hasTranslation) ...[
+                      const SizedBox(height: 4),
+                      AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 280),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: widget.isActive ? 13 : 11,
+                          fontWeight: FontWeight.w400,
+                          color: widget.isActive
+                              ? p.accent.withValues(alpha: 0.88)
+                              : inactiveTranslationColor,
+                          height: 1.25,
+                        ),
+                        child: Text(widget.line.translation!.trim()),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
 
-              // 悬停校准图标：浮在行右侧，不参与文本布局，出现时不挤动歌词
+              // 行右侧定位圆标：浮在行右侧，不参与文本布局；桌面 hover 显示，
+              // 触屏在用户滚动/点击后短暂显示并自动隐藏。
               if (widget.onCalibrate != null)
                 Positioned(
                   right: 0,
@@ -511,21 +587,22 @@ class _LyricLineTileState extends State<_LyricLineTile> {
                   bottom: 0,
                   child: Center(
                     child: AnimatedOpacity(
-                      // 触屏无 hover：校准钮常驻半显，点行也可校准。
-                      opacity: _hovered
-                          ? 1.0
-                          : (context.usesTouchInput ? 0.55 : 0.0),
+                      opacity: showCalibrate ? (hovered ? 1.0 : 0.55) : 0.0,
                       duration: const Duration(milliseconds: 140),
                       child: IgnorePointer(
-                        ignoring: !_hovered && !context.usesTouchInput,
+                        ignoring: !showCalibrate,
                         child: Tooltip(
                           message: l10nOf(context).visualizerLyricsCalibrate,
                           child: IconButton(
+                            // 同歌词行 InkWell：桌面默认 basic 光标会覆盖舞台
+                            // 外层的 none，导致全屏隐藏光标在定位圆标上失效。
+                            mouseCursor: MouseCursor.defer,
                             icon: const Icon(
                               Icons.my_location_rounded,
                               size: 16,
                             ),
                             color: p.accent,
+                            alignment: Alignment.centerRight,
                             visualDensity: VisualDensity.compact,
                             padding: EdgeInsets.zero,
                             constraints: BoxConstraints(

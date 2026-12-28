@@ -25,6 +25,7 @@
 
 #include "auradsp_engine.h"  // 几何 ABI 类型；函数仍由宿主运行期解析
 #include "../common/DllSearch.h"  // auradll::LibraryCandidates（统一搜索口径 2026-12-02）
+#include "../bridge/common/SehEngineGuard.h"  // WIN-04 引擎调用 SEH 守卫
 #include "SilenceGate.h"
 #include "chain/channel_map.h"  // 声道适配统一表（第五十五轮）
 
@@ -163,6 +164,8 @@ struct PumpCtx {
     // 用户旁路（bridge 用；pump 不碰，恒 0 即原行为）：置位时跳过 process，
     // 输入直通输出（测试注入仍生效：先填 scratchIn 再直通，与进程内 bypass?src:eng 同义）。
     volatile LONG userBypass = 0;
+    // WIN-04：引擎调用 SEH 异常闩锁；置位后该组转直通、不再进引擎。
+    volatile LONG engineFault = 0;
     // 总线处理掩码（bit g = 第 g 组进 DSP；0 = 该总线直通）。桥经 vb_set_bus_mask
     // 下发；电平表照常计量（仅跳过 process），重开即恢复，无需等 idle 退出。
     // 出厂只开 A1/A2（0x03）：其余总线按需建句柄，未建组走主对透传。
@@ -203,6 +206,12 @@ struct PumpCtx {
     // （RT 禁分配）。共享 scratchIn/Out 保留给串行旧径与 02 对账。
     float* scratchInG[kMaxGroups] = {};
     float* scratchOutG[kMaxGroups] = {};
+    // WIN-40（2026-12-28）：并行 worker 的输入/输出暂存（每组 8 声道平面）。
+    // 掉队 worker 只读写本组暂存，不再触碰 VB 下一块会复用的 ab->r/w；
+    // RT 在发布前拷贝输入、fan-in 后只把已完成组的暂存输出拷回 ab->w。
+    float* stageInG[kMaxGroups][8] = {};
+    float* stageOutG[kMaxGroups][8] = {};
+    VbAudioBuffer stageBufG[kMaxGroups] = {};
     HANDLE workerWake = nullptr;               // 手工复位事件：RT 发布 Set / worker 等待
     HANDLE workerThreads[kMaxGroups - 1] = {}; // 常驻 worker（RT 自身也是 claimer）
     volatile LONG nWorkers = 0;                // 实建 worker 数
@@ -595,10 +604,17 @@ inline LONG SyncGeometryAtBlockStart(PumpCtx* c, int groups, long mask,
         const int32_t mode = InterlockedCompareExchange(
             &c->requestedMode[g], 0, 0);
         auradsp_geometry expected{requested, channels, mode};
-        const bool matches = c->getActiveGeometry &&
-            c->getActiveGeometry(c->eng[g], &active) == AURADSP_OK &&
-            requested != 0 && active.generation == requested &&
-            active.channels == channels && active.mode == mode;
+        int activeRc = 0;
+        if (c->getActiveGeometry) {
+            activeRc = aura_seh::GetActiveGeometry(c->getActiveGeometry,
+                                                   c->eng[g], &active);
+            if (activeRc < 0) {
+                InterlockedExchange(&c->engineFault, 1);
+            }
+        }
+        const bool matches = activeRc == 1 && requested != 0 &&
+            active.generation == requested && active.channels == channels &&
+            active.mode == mode;
         if (matches) {
             expected = active;
         } else {
@@ -626,10 +642,22 @@ inline LONG SyncGeometryAtBlockStart(PumpCtx* c, int groups, long mask,
 inline bool ProcessEngineGeometry(PumpCtx* c, void* eng, const float* in,
                                   float* out, int frames,
                                   const auradsp_geometry& expected) {
-    if (c->processGeometry)
-        return c->processGeometry(eng, in, out, frames, &expected) == AURADSP_OK;
+    if (InterlockedCompareExchange(&c->engineFault, 0, 0) != 0) return false;
+    if (c->processGeometry) {
+        const int rc = aura_seh::ProcessGeometry(c->processGeometry, eng, in,
+                                                 out, frames, &expected);
+        if (rc < 0) {
+            InterlockedExchange(&c->engineFault, 1);
+            return false;
+        }
+        return rc == 1;
+    }
     if (c->process) {
-        c->process(eng, in, out, frames);
+        const int rc = aura_seh::Process(c->process, eng, in, out, frames);
+        if (rc < 0) {
+            InterlockedExchange(&c->engineFault, 1);
+            return false;
+        }
         return true;
     }
     return false;
@@ -835,6 +863,7 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
         // 用户旁路本就直通，两者都不门控）。GATED 时整组 8 通道输出写零——
         // 严禁留 VB 缓冲旧数据（那会变成嗡嗡声，方案风险清单 6）。
         if (c->gate[g].enabled && testKind == 0 && !c->userBypass &&
+            InterlockedCompareExchange(&c->engineFault, 0, 0) == 0 &&
             c->gate[g].Tick(gateInPeak, n)) {
             for (long ch = base; ch < base + 8; ++ch) {
                 if (ab->w[ch]) memset(ab->w[ch], 0, (size_t)n * sizeof(float));
@@ -843,8 +872,9 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
             return;
         }
         bool outSilent = true;
-        if (c->userBypass) {
-            // 用户旁路：跳过 process，输入直通（测试信号同样直通）。
+        if (c->userBypass ||
+            InterlockedCompareExchange(&c->engineFault, 0, 0) != 0) {
+            // 用户旁路或引擎故障闩锁：跳过 process，输入直通（测试信号同样直通）。
             for (long i = 0; i < n; ++i) {
                 outL[i] = inL[i];
                 outR[i] = inR[i];
@@ -877,11 +907,17 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
                 const float oR = sOut[i * procCh + 1];
                 outL[i] = oL;
                 outR[i] = oR;
-                if (oL != 0.0f || oR != 0.0f) outSilent = false;
                 const double dL = (double)oL - (double)inL[i];
                 const double dR = (double)oR - (double)inR[i];
                 const double d = dL < 0 ? -dL : (dR < 0 ? -dR : (dL > dR ? dL : dR));
                 if (d > grpDiff) grpDiff = d;
+            }
+            // WIN-48（2026-12-28）：idle 的「输出残量」看全部 procCh 槽，不只
+            // FL/FR——主对静音、输入也精确静音时，环绕声道上的混响尾音同样是
+            // 有声输出；只看主对会让泵在尾音放完之前转 idle 把它切掉（口径同
+            // SilenceGate 的全声道 outPeak）。首个非零样本即停，成本可忽略。
+            for (long i = 0; outSilent && i < n * procCh; ++i) {
+                if (sOut[i] != 0.0f) outSilent = false;
             }
             // P3：记录引擎实际输出峰值，供下一块门控的「尾音已衰完」判据。
             if (c->gate[g].enabled) {
@@ -1097,6 +1133,35 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         LONG todo = 0;
         for (int g = 0; g < ng; ++g) todo |= (1L << g);
         todo &= ~stuck;
+        // WIN-40：把本块输入拷进每组暂存，worker 只读暂存；输出暂存先
+        // 以输入初始化，保证早退路径也有确定内容。只处理本块 todo 组。
+        for (int g = 0; g < ng; ++g) {
+            if (!(todo & (1L << g))) continue;
+            const long base = (long)g * 8;
+            auto& sb = c->stageBufG[g];
+            sb.sr = ab->sr;
+            sb.nbs = ab->nbs;
+            sb.nbi = ab->nbi;
+            sb.nbo = ab->nbo;
+            for (int s = 0; s < 8; ++s) {
+                const float* src = ab->r[base + s];
+                float* dst = ab->w[base + s];
+                if (src) {
+                    memcpy(c->stageInG[g][s], src,
+                           (size_t)n * sizeof(float));
+                    memcpy(c->stageOutG[g][s], src,
+                           (size_t)n * sizeof(float));
+                    sb.r[base + s] = c->stageInG[g][s];
+                } else {
+                    memset(c->stageInG[g][s], 0,
+                           (size_t)n * sizeof(float));
+                    memset(c->stageOutG[g][s], 0,
+                           (size_t)n * sizeof(float));
+                    sb.r[base + s] = nullptr;
+                }
+                sb.w[base + s] = dst ? c->stageOutG[g][s] : nullptr;
+            }
+        }
         LONG testRdy = 0;
         // 测试信号预填：FillTestSignal 写共享 testPhase/testRng/testPink/
         // testPos，且各组按 g 顺序消费同一信号流——必须 RT 单线程同序执行，
@@ -1163,8 +1228,8 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
                 continue;
             int g = 0;
             for (LONG b = bit; !(b & 1); b >>= 1) ++g;
-            ProcessGroupVm(c, ab, g, n, mask, haveEng, procCh, binaural,
-                           testKind, (testRdy & bit) != 0, chanMode,
+            ProcessGroupVm(c, &c->stageBufG[g], g, n, mask, haveEng, procCh,
+                           binaural, testKind, (testRdy & bit) != 0, chanMode,
                            geometryReady, (geometryAdvance & bit) != 0,
                            snapshot.expected[g]);
             VmWorkComplete(c, newGen, bit, snapshotIndex);
@@ -1199,6 +1264,7 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         }
         uint64_t spins = 0;
         bool timedOut = false;
+        LONG completed = todo;
         for (;;) {
             const LONGLONG cur =
                 InterlockedCompareExchange64(&c->workDonePacked, 0, 0);
@@ -1231,12 +1297,29 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
             const LONG done =
                 (LONG)(InterlockedCompareExchange64(&c->workDonePacked, 0, 0) &
                        0xFFFFFFFFLL);
+            completed = todo & done;
             InterlockedAnd(&snapshot.pendingMask, ~unclaimed);
             // 只冻结已认领未完成组。VmMarkStuck 内部 recheck 消除"完成方
             // 先清位、RT 后置位"的永久误冻窗口；此后才完成的 straggler 走
             // 代际不匹配路径自行解冻。
             c->curTodo = claimed & ~done;
             VmMarkStuck(c, c->curTodo);
+        }
+        // WIN-40：只把已完成组的暂存输出拷回 VB 缓冲；掉队/未认领组
+        // 的 ab->w 保持不动，掉队 worker 之后只写自己的暂存，不再污染
+        // 已被 VB 复用的旧缓冲。
+        for (int g = 0; g < ng; ++g) {
+            if (!(completed & (1L << g))) continue;
+            const long base = (long)g * 8;
+            if (!ab->r[base] || !ab->r[base + 1] || !ab->w[base] ||
+                !ab->w[base + 1])
+                continue;
+            for (int s = 0; s < 8; ++s) {
+                float* dst = ab->w[base + s];
+                if (dst)
+                    memcpy(dst, c->stageOutG[g][s],
+                           (size_t)n * sizeof(float));
+            }
         }
         ResetEvent(c->workerWake);
     } else {
@@ -1255,7 +1338,11 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         c->curTodo = 0;  // 本块无并行发布：清账，防下一块误判 straggler
     }
     // 共享量归约（串/并行共用；max/OR 与组间顺序无关，逐位同义）。
+    // WIN-40：冻结组可能仍有掉队 worker 在写 per-group 中间槽，跳过
+    // 归约避免 RT 与掉队者竞争；解冻后的下一块会重新写入。
+    const LONG stuckNow = InterlockedCompareExchange(&c->workStuck, 0, 0);
     for (int g = 0; g < ng; ++g) {
+        if (stuckNow & (1L << g)) continue;
         if (c->peakInGrp[g] > c->peakIn) c->peakIn = c->peakInGrp[g];
         if (c->maxDiffGrp[g] > c->maxDiff) c->maxDiff = c->maxDiffGrp[g];
         if (c->grpBypass[g]) c->bypassEntered = true;
@@ -1348,8 +1435,8 @@ static DWORD WINAPI VmWorkerMain(LPVOID param) {
                 VmWorkComplete(c, gen, bit, -1);
                 continue;
             }
-            ProcessGroupVm(c, ab, g, n, mask, haveEng, procCh, binaural,
-                           testKind, (testRdy & bit) != 0, chanMode,
+            ProcessGroupVm(c, &c->stageBufG[g], g, n, mask, haveEng, procCh,
+                           binaural, testKind, (testRdy & bit) != 0, chanMode,
                            geometryReady, (geometryAdvance & bit) != 0,
                            snapshot.expected[g]);
             VmWorkComplete(c, gen, bit, snapshotIndex);
@@ -1369,13 +1456,21 @@ inline bool VmParallelInit(PumpCtx* c) {
     if (c->nWorkers > 0) return true;
     // per-group scratch（串/并行都用；RT 禁分配，主线程一次性建）
     for (int g = 0; g < PumpCtx::kMaxGroups; ++g) {
-        if (c->scratchInG[g]) continue;
-        c->scratchInG[g] = (float*)malloc(sizeof(float) * 8 * kMaxNbs);
-        c->scratchOutG[g] = (float*)malloc(sizeof(float) * 8 * kMaxNbs);
-        if (!c->scratchInG[g] || !c->scratchOutG[g]) {
-            // 不回收已分配的：串行路径可回退共享 scratch（par 判定按组检查
-            // 齐备性，缺槽的组不会进并行）；统一回收只发生在显式 Shutdown。
-            return false;
+        if (!c->scratchInG[g]) {
+            c->scratchInG[g] = (float*)malloc(sizeof(float) * 8 * kMaxNbs);
+            c->scratchOutG[g] = (float*)malloc(sizeof(float) * 8 * kMaxNbs);
+            if (!c->scratchInG[g] || !c->scratchOutG[g]) {
+                // 不回收已分配的：串行路径可回退共享 scratch（par 判定按组检查
+                // 齐备性，缺槽的组不会进并行）；统一回收只发生在显式 Shutdown。
+                return false;
+            }
+        }
+        if (!c->stageInG[g][0]) {
+            for (int s = 0; s < 8; ++s) {
+                c->stageInG[g][s] = (float*)malloc(sizeof(float) * kMaxNbs);
+                c->stageOutG[g][s] = (float*)malloc(sizeof(float) * kMaxNbs);
+                if (!c->stageInG[g][s] || !c->stageOutG[g][s]) return false;
+            }
         }
     }
     // 逃生阀：环境变量强制串行（A/B 对账/排障用）
@@ -1452,6 +1547,12 @@ inline bool VmParallelShutdown(PumpCtx* c) {
         c->scratchInG[g] = nullptr;
         free(c->scratchOutG[g]);
         c->scratchOutG[g] = nullptr;
+        for (int s = 0; s < 8; ++s) {
+            free(c->stageInG[g][s]);
+            c->stageInG[g][s] = nullptr;
+            free(c->stageOutG[g][s]);
+            c->stageOutG[g][s] = nullptr;
+        }
     }
     return true;
 }

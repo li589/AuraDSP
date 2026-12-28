@@ -277,6 +277,8 @@ class TrayService implements WindowPort {
     if (!supportsFullScreen) return;
     try {
       _window?.isFullScreen = enabled;
+      // 全屏切换后把焦点还给窗口，避免桌面端 Esc/F11 键事件丢失。
+      _window?.focus();
     } catch (e, st) {
       swallow(e, st);
     }

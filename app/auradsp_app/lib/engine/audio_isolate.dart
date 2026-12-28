@@ -2369,6 +2369,10 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       'localOk': resolved.localOk,
       'bridgeFailed': resolved.bridgeFailed,
       'tookMs': tookMs,
+      // 2026-12-27：认领回执——状态层按提交序号认定「这一次」编译的结果，
+      // 不再拿全局运行状态推断。
+      'reqSeq': ?request.reqSeq,
+      if (result['timedOut'] == true) 'timedOut': true,
       if (superseded) 'superseded': true,
     });
     if (superseded) return;
@@ -3673,6 +3677,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             // APP1-20 修法二：EEL 编译（含三桥 setParamStr）移出音频 isolate，
             // 经常驻 worker + 每 id 1A 队列（最新待编 + superseded）执行。
             if (id == ParamId.lpCode || id == ParamId.lpMcCode) {
+              final reqSeq = (m['reqSeq'] as num?)?.toInt();
               final queue = liveprogQueue;
               if (queue == null || lib == null || handle == null) {
                 send({
@@ -3682,6 +3687,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   'rc': Status.eState,
                   'msg': 'engine not ready',
                   'tookMs': 0,
+                  'reqSeq': ?reqSeq,
                 });
                 break;
               }
@@ -3691,6 +3697,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   text: text,
                   bridgeId: bridgeManager.activeId,
                   bridgeEpoch: bridgeManager.generation,
+                  reqSeq: reqSeq,
                 ),
               );
               break;
@@ -4502,7 +4509,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             }
             final path = m['path'] as String;
-            if (m['_trustedRejected'] == true) {
+            void rejectTrustedLoad() {
               dbgLog('plugin: load slot $slot rejected (trusted identity changed)',);
               pluginMirror[slot] = PluginSlotCfg();
               slotLoadInFlight.remove(slot);
@@ -4517,6 +4524,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'errorMessage': 'trusted-source-changed',
               });
               send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
+            }
+            if (m['_trustedRejected'] == true) {
+              rejectTrustedLoad();
               break;
             }
             final id = (m['id'] as String?) ?? '';
@@ -4609,6 +4619,14 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               break;
             } else if (!probe.ok) {
               dbgLog('probe: ${probe.err} -> continue original load');
+            }
+            // A-10（2026-12-28）：probe 是 await 窗口，期间文件仍可能被
+            // 替换；native 打开前再复核一次已解析身份，缩小 TOCTOU 窗口。
+            final trustedAfterProbe = m['trusted'];
+            if (trustedAfterProbe is Map &&
+                !verifyTrustedPluginLoadIdentity(path, trustedAfterProbe)) {
+              rejectTrustedLoad();
+              break;
             }
 
             final bridgeId = bridgeManager.activeId;
@@ -6052,21 +6070,28 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               // （auradsp_pcm_read 沿 viz 节奏拉最近 512 帧）；
               // 旧引擎无此导出时回落输入快照（pcmSource='source'）。
               var pcmSource = 'source';
-              var pcmSnapshot = srcPaused
-                  ? const <double>[]
-                  : List<double>.of(srcBuf.take(math.min(frames, 512) * 2));
-              if (!srcPaused && pcmReadUsable) {
-                try {
-                  final got = lib.pcmRead(handle, pcmBufEng, 512);
-                  if (got > 0) {
-                    pcmSnapshot = List<double>.of(
-                      pcmBufEng.asTypedList(got * 2),
-                    );
-                    pcmSource = 'engine';
+              List<double> pcmSnapshot = const <double>[];
+              if (!srcPaused) {
+                var gotEnginePcm = false;
+                if (pcmReadUsable) {
+                  try {
+                    final got = lib.pcmRead(handle, pcmBufEng, 512);
+                    if (got > 0) {
+                      pcmSnapshot = List<double>.of(
+                        pcmBufEng.asTypedList(got * 2),
+                      );
+                      pcmSource = 'engine';
+                      gotEnginePcm = true;
+                    }
+                  } catch (e, st) {
+                    swallow(e, st);
+                    pcmReadUsable = false;
                   }
-                } catch (e, st) {
-                  swallow(e, st);
-                  pcmReadUsable = false;
+                }
+                if (!gotEnginePcm) {
+                  pcmSnapshot = List<double>.of(
+                    srcBuf.take(math.min(frames, 512) * 2),
+                  );
                 }
               }
               lastSpectrumLen = sp.length;

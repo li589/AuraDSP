@@ -129,12 +129,19 @@ class FindReplaceBarState extends State<FindReplaceBar> {
       var foundIdx = -1;
       if (newMatches.isNotEmpty) {
         if (sel.isValid) {
-          for (var i = 0; i < newMatches.length; i++) {
-            if (newMatches[i].$1 >= sel.start) {
-              foundIdx = i;
-              break;
+          // 首个起点 ≥ 选区起点的命中；命中按起点升序，二分而非线性扫
+          //（大脚本里一个常见词能有上万条命中）。
+          var lo = 0;
+          var hi = newMatches.length;
+          while (lo < hi) {
+            final mid = (lo + hi) >> 1;
+            if (newMatches[mid].$1 < sel.start) {
+              lo = mid + 1;
+            } else {
+              hi = mid;
             }
           }
+          foundIdx = lo < newMatches.length ? lo : -1;
         }
         if (foundIdx < 0) foundIdx = 0;
       }

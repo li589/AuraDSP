@@ -22,6 +22,8 @@
 - 需裁定：是（删 vs 保留参考形态）
 
 ### INS-03 [中] 驱动 deb 的 Python 实现漏 index=2、自检脚本漏卡号检查，且同版本修复无法经 apt 升级到达（原 A-03）
+**【2026-12-28 工程部分已修：`driver_deb.py` 的 modprobe 配置补 `index=2`、自检脚本补卡号自检（卡号不是 2 判 MISS 并报实际卡号）；发布自检 `release_plan.post_check` 改为逐项核对生效配置（此前只查子串，漏 index 照样放行）；单测 `test_packkit_linux_unit` 增放行／拒绝／注释三例与脚本实跑四例（POSIX）。驱动包 Version 无修订号（同版本修复无法经 apt 升级到达）仍待裁定，见待处理列表 §1.3】**
+
 - 位置：installer/packkit/linux/driver_deb.py:95-99,22-53,72-74,143-144；对照 installer/linux/driver/build_driver_deb.sh:19-33,48-55；installer/linux/driver/README.md:12-19
 - 类别：正确性
 - 证据：实际打包路径的 `MODPROBE_CONF` 是 `options snd-aloop enable=1`，缺 `index=2`；而 driver README、旧 shell、App 三语 l10n 提示均为 `index=2 enable=1`，README 明言「本包必须一致……2026-11-02 裁定；本包四天后新增时漏掉了 index」——修复只落进了旧 shell，没落进收编后的 Python。`CHECK_SCRIPT` 同样缺旧 shell 的卡号 WARN 段。另 control/changelog 的 Version 直接用 app 版本、无 Debian 修订号（主包是 `{version}-1`）：即便修好 index=2，只要 app 版本不变，包版本不变，已装用户 apt 不会升级、内容变更无从投递。
@@ -326,6 +328,7 @@
 - 需裁定：否
 
 ### INS-38 [中] install_vaio.ps1 uninstall 失败仍 exit 0，且驱动文件缺失时连卸载都被拒绝（原 B-15）
+**【2026-12-28 已修：随包驱动文件检查只管 install（卸载靠已发布包名 + 硬件 ID，文件坏了也能卸）；卸载时 DriverStore 包删不掉改为 exit 9（此前 exit 0 加一行 warnings），脚本头与 README 退出码表补齐 8／9；App 卸载侧按码给文案（2 需管理员／9 包残留，l10n 三语）。向导回滚路径对非零退出码本就记 warning，未改。契约测试增三项，换回旧脚本三项全红】**
 - 位置：installer/windows/custom_installer/driver/install_vaio.ps1:144-148,213-290
 - 类别：契约一致性
 - 证据：包删除失败只置 `$pkgDeleteFailed` 写日志，结尾无条件 `exit 0`（:284-289）；devcon 缺失/删除失败、未找到已发布包同样 0。调用方（向导/App）按退出码判成败，会把残留 DriverStore 包/设备节点报成卸载成功。另一面，uninstall 在分发前先 `Test-DriverFiles`，安装目录里 .sys/.cat 被删或损坏时 exit 4，连枚举删包这条不依赖随包文件的路径也走不了。
@@ -684,6 +687,7 @@
 - 需裁定：否
 
 ### INS-82 [中] Android cli --what-if 门禁 FAIL 仍 rc=0；验签在复制之后失败留半成品（原 D-16）
+**【2026-12-28 已修：`--what-if` 有 FAIL 门时退出码 2（仍只读，不构建不复制不写清单），`release_plan.run_pack(what_if=True)` 的 check=True 从此拿得到失败信号；验签移到复制之前、对源产物做，签名描述按模式返回、落清单时换算成交付名——验签失败不再留下「新产物 + 旧清单」。`main` 级行为测试 7 项，换回旧实现 2 项关键断言全红】**
 - 位置：installer/packkit/android/cli.py:145-210
 - 类别：错误处理/契约一致性
 - 证据：what-if 打印门禁后无条件 `return 0`，哪怕有 FAIL 门——release_plan.run_pack(what_if) 以 check=True 调它也拿不到失败信号，what-if 不能当门禁用。正常路径先 `copy_artifacts` 再 `_signature_report`，验签失败时新产物已落 out 目录、SHA256SUMS/manifest 未更新，目录里是「新产物 + 旧清单」的混合态。cli.main 与 release_plan.post_check/collect/expected_artifacts 分区内均无行为测试（只测 parse_args 与 tier 归一）。
@@ -760,6 +764,8 @@
 - 证据：照 04 产物矩阵或 installer README 去 dist/ 根找 APK/AAB 会扑空。建议：统一为 dist/android 并注明 release 归集。需裁定：否
 
 ### INS-93 [中] 01 §5 CI 矩阵与现实不符：不存在的 package-* job、macos pack.sh、ubuntu-22.04（原 E-08）
+**【2026-12-28 文档部分已修：01 §5 改写为仓库里实际存在的工作流（`windows-installer.yml`／`linux-pack.yml` 的 fixture 级打包冒烟、`ci.yml` 的两个 App 构建 job），明示 tag 触发的正式打包、macOS 打包与汇集发布 job 尚未自动化；正式产物经 `installer/release.py` 编排。glibc 2.35 基线是否强制（CI 用 ubuntu-latest、deb 却写 `libc6>=2.35`）仍待裁定，见待处理列表 §1.3】**
+
 - 位置：installer/docs/01_distribution_architecture.md:163-171 + .github/workflows/ci.yml:29-446（11 job 为 gate/build/smoke 等，无 package-windows/linux/macos/release-publish；linux 构建 ubuntu-latest）、installer/macos/ 仅 README.md（无 pack.sh）
 - 类别：契约一致性
 - 证据：矩阵以「后续」起头但表格写成既定流水线，且 package-android 行把 J9 说成打包 job；03 §1 的 Ubuntu 22.04/glibc 2.35 基线在 CI（ubuntu-latest）与 packkit/linux/build.py 均无强制，deb Depends 却写 libc6>=2.35。影响：误以为标签推送自动发行、误以为 glibc 基线有保障。建议：矩阵标注未接线/预留，glibc 基线标注人工纪律或落 CI pin。需裁定：是（基线是否强制）

@@ -63,11 +63,12 @@ CustomPainter buildVisualizerPainter({
       );
 
     case VisualizerStyle.cyberGrid:
+      // 纯数据驱动，不吃 time（APP2-113：此前传了一个 paint 从不读的
+      // animationTime）。
       return CyberGridPainter(
         bands: rawBands,
         palette: palette,
         bloom: config.bloom,
-        animationTime: time,
         lineWidth: config.lineWidth,
       );
 

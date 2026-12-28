@@ -293,7 +293,12 @@ abstract final class ResourceLibrary {
   /// 一级子目录名作为分组（group），直接放在根目录下的文件归入
   /// `Common`（由 UI 层用不同颜色区分真正的同名子目录）。
   /// `spec.recursive` 为 true 时仍按递归全扫（milkdrop 分类树语义）。
-  static List<ResourceLibraryEntry> scan(ResourceLibrarySpec spec) {
+  /// [onlyDir] 非空时只扫描该目录（目录单选筛选语义）；目录按平台路径键
+  /// 匹配，未命中任何根目录时返回空列表。
+  static List<ResourceLibraryEntry> scan(
+    ResourceLibrarySpec spec, {
+    String? onlyDir,
+  }) {
     final out = <ResourceLibraryEntry>[];
     final seen = <String>{};
     final roots = <({String path, String source})>[];
@@ -313,13 +318,41 @@ abstract final class ResourceLibrary {
       addRoot(d, source: 'user');
     }
 
+    if (onlyDir != null && onlyDir.trim().isNotEmpty) {
+      final targetKey = dirKey(_trimTrailingSeparators(onlyDir));
+      roots.removeWhere((r) => dirKey(r.path) != targetKey);
+    }
+
     var userIndex = 0;
     for (final root in roots) {
       var source = root.source;
       if (source == 'user') source = 'user:${userIndex++}';
+      final start = out.length;
       _collect(root.path, spec, source, out);
+      // 目录枚举顺序是平台事实（NTFS 按名、ext4 哈希序），UI 只按分组名
+      // 排序、组内沿用扫描顺序：不排序时 Windows 上看着有序，Linux 上
+      // 资源库条目是乱序的。每个根目录内按名排，根目录之间保持
+      // 内置 → 回退 → 用户的先后（2026-12-27，J6 resource_library_dialog 红）。
+      sortEntries(out, start);
     }
     return out;
+  }
+
+  /// 对 [entries] 自下标 [start] 起的部分按 [compareEntries] 原地排序。
+  ///
+  /// 单独成函数便于单测直接喂乱序输入；默认整表排序。
+  static void sortEntries(List<ResourceLibraryEntry> entries, [int start = 0]) {
+    final tail = entries.sublist(start)..sort(compareEntries);
+    entries.replaceRange(start, entries.length, tail);
+  }
+
+  /// 条目定序：显示名大小写不敏感优先，同名按路径。
+  ///
+  /// Dart 的 `List.sort` 不保证稳定，同名条目必须用路径定序，结果才与
+  /// 平台和枚举顺序都无关。
+  static int compareEntries(ResourceLibraryEntry a, ResourceLibraryEntry b) {
+    final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    return byName != 0 ? byName : a.path.compareTo(b.path);
   }
 
   /// 未分组条目的分组名（与 UI 层 ResourceLibraryItem.commonGroup 同值）。

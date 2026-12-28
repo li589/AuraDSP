@@ -51,6 +51,7 @@
 ## 中
 
 ### APP3-06 [中] 选择框 `blocking=false` 仍是模态路由，并非注释承诺的“不拦背景”
+**【2026-12-28 契约部分已修：aura_choice_dialog.dart 头注释／用法示例／函数文档改成与实现一致（两种模式都是模态，blocking 只决定屏障与返回键能否关闭）；aura_choice_dialog_test 新增阻塞／非阻塞两例（背景不可交互、屏障与返回键同口径、onBlockedPop 回调）。是否要做真非模态仍待裁定（待处理列表 §1.4）】**
 - 位置：app/auradsp_app/lib/ui/aura_choice_dialog.dart:8-13、26-27、50-66；app/auradsp_app/test/aura_choice_dialog_test.dart:79-98
 - 类别：契约一致性
 - 证据：文件头称非阻塞时“不拦背景、用户可先去看别处、稍后回来点按钮”，实现却始终 `showDialog`；`barrierDismissible:!blocking` 只允许点背景关闭，模态遮罩仍吞掉背景点击与滚动。现有测试只验证点背景关闭，没有验证背景控件可操作。当前生产调用点均为阻塞式，非阻塞只有测试使用。

@@ -559,10 +559,12 @@ class _RotaryQKnobState extends State<_RotaryQKnob> {
     // UX-FX-16：竖拖+横拖、滚轮、可见重置钮；对数映射缩短全程行程。
     return Listener(
       onPointerSignal: (signal) {
-        if (signal is PointerScrollEvent) {
-          final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
-          widget.onChanged(
-              (widget.q * (dir > 0 ? 1.1 : 1 / 1.1)).clamp(0.3, 10.0));
+        if (signal is PointerScrollEvent && signal.scrollDelta.dy != 0) {
+          consumePointerScroll(signal, () {
+            final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+            widget.onChanged(
+                (widget.q * (dir > 0 ? 1.1 : 1 / 1.1)).clamp(0.3, 10.0));
+          });
         }
       },
       child: GestureDetector(
@@ -908,19 +910,23 @@ class _EqCanvasState extends State<_EqCanvas> {
           },
           child: Listener(
             onPointerSignal: (signal) {
-              if (signal is! PointerScrollEvent) return;
+              if (signal is! PointerScrollEvent || signal.scrollDelta.dy == 0) {
+                return;
+              }
               final idx = _effectiveSelection;
               if (idx == null || idx >= model.eqGains.length) return;
-              final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
-              if (HardwareKeyboard.instance.isControlPressed) {
-                model.setEqBandQ(
-                    idx,
-                    (model.eqQs[idx] * (dir > 0 ? 1.1 : 1 / 1.1))
-                        .clamp(0.3, 10.0));
-              } else {
-                model.setEqBandGain(idx, model.eqGains[idx] + dir * 0.5);
-              }
-              widget.onEdited?.call();
+              consumePointerScroll(signal, () {
+                final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+                if (HardwareKeyboard.instance.isControlPressed) {
+                  model.setEqBandQ(
+                      idx,
+                      (model.eqQs[idx] * (dir > 0 ? 1.1 : 1 / 1.1))
+                          .clamp(0.3, 10.0));
+                } else {
+                  model.setEqBandGain(idx, model.eqGains[idx] + dir * 0.5);
+                }
+                widget.onEdited?.call();
+              });
             },
             child: Semantics(
               label: selIdx != null && selIdx < model.eqFrequencies.length

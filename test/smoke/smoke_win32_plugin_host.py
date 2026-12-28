@@ -113,6 +113,8 @@ def test_invariants():
         cmake = f.read()
     check("plugin_host_x64" in cmake, "CMakeLists.txt 包含 plugin_host_x64 目标")
     check("plugin_host_x86" in cmake, "CMakeLists.txt 包含 plugin_host_x86 目标")
+    check("auradsp_test_vst3" in cmake and "ProbeVST3" in cmake,
+          "CMakeLists.txt 包含自建 VST3 探针目标 auradsp_test_vst3")
 
     client_cpp = os.path.join(ROOT, "engine", "plugins", "platform", "win32", "host", "plugin_host_client.cpp")
     with open(client_cpp, encoding="utf-8") as f:

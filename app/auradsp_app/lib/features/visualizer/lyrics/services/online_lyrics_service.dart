@@ -9,13 +9,13 @@
  *
  * 只接受**带时间轴**的歌词（LrcParser 天然丢弃无时间戳行），避免逐行
  * 高亮错位；任何请求失败都留痕（swallow）并回退下一个源，绝不抛给 UI。
- * 测试可通过 preference 注入或子类覆写 fetchLyrics 完全离线。
+ * 测试可通过 preference 注入或子类覆写 fetchLyrics / fetchFromSource 完全离线。
  */
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show protected, visibleForTesting;
 
 import '../../../../core/error_sink.dart';
 import '../../../../core/visualizer_types.dart';
@@ -35,6 +35,14 @@ class OnlineLyricsService {
   static const String _ua =
       'AuraDSP-Lyrics-Client/1.0 (https://github.com/li589/AuraDSP)';
 
+  /// 正缓存上限：长会话切歌时按 LRU 淘汰最久未用的歌词文档，
+  /// 避免每个文档持有全部行文本导致内存单调增长（P2-8）。
+  static const int _maxCacheEntries = 32;
+
+  /// 负命中缓存上限：TTL 过期清理之外再兜一层容量上限，
+  /// 防止大量无歌词曲目在 TTL 内把 Map 撑大。
+  static const int _maxMissEntries = 128;
+
   final Map<String, LyricDocument> _cache = {};
 
   /// 负命中缓存：同一曲目在 TTL 内不再重复请求。
@@ -43,10 +51,48 @@ class OnlineLyricsService {
   final Map<String, DateTime> _missCache = {};
   static const Duration _missTtl = Duration(minutes: 3);
 
-  /// auto 模式的单源预算（并发竞速）：弱网下每个源最多等 5s。
+  /// 读取正缓存并刷新 LRU 顺序（Dart Map 保持插入序）。
+  LyricDocument? _cacheLookup(String key) {
+    final doc = _cache.remove(key);
+    if (doc == null) return null;
+    _cache[key] = doc;
+    return doc;
+  }
+
+  /// 写入正缓存并淘汰最久未用条目。
+  void _cacheStore(String key, LyricDocument doc) {
+    _cache.remove(key);
+    _cache[key] = doc;
+    while (_cache.length > _maxCacheEntries) {
+      _cache.remove(_cache.keys.first);
+    }
+  }
+
+  /// 负命中是否仍在 TTL 内；过期条目顺手移除。
+  bool _isMissCached(String key, DateTime now) {
+    final at = _missCache[key];
+    if (at == null) return false;
+    if (now.difference(at) >= _missTtl) {
+      _missCache.remove(key);
+      return false;
+    }
+    return true;
+  }
+
+  /// 记录负命中：先清过期条目，再按容量上限淘汰最旧记录。
+  void _rememberMiss(String key, DateTime now) {
+    _missCache.remove(key);
+    _missCache[key] = now;
+    _missCache.removeWhere((_, at) => now.difference(at) >= _missTtl);
+    while (_missCache.length > _maxMissEntries) {
+      _missCache.remove(_missCache.keys.first);
+    }
+  }
+
+  /// auto 模式的单源预算（并发竞速）：弱网下每个源最多等 6s。
   /// 网易云/QQ/酷狗均为「检索 → 歌词」两次顺序请求，旧 3s 预算会在慢网
   /// 把本来能成功的源整套掐死（用户实测「经常加载不出来」）。
-  static const Duration _sourceBudget = Duration(seconds: 5);
+  static const Duration _sourceBudget = Duration(seconds: 6);
 
   /// auto 模式的总预算：并发竞速的最终兜底，防止异常源绕开单源预算。
   /// 须小于 MediaSyncService 的 8s 检索预算，给解析/回传留余量。
@@ -112,11 +158,14 @@ class OnlineLyricsService {
 
   /// 检索同步歌词（按 preference 分派；auto 模式依次回退）。
   /// [force] = 用户手动重试，跳过负命中缓存。
+  /// [onTranslation] = auto 模式下先返回无译文结果后，带译文的源迟到时回调；
+  /// 调用方据此原地升级当前歌词，不必让首屏歌词等待慢源。
   Future<LyricDocument?> fetchLyrics({
     required String trackName,
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) async {
     final cleanTrack = trackName.trim();
     final cleanArtist = artistName.trim();
@@ -124,40 +173,67 @@ class OnlineLyricsService {
 
     final queryKey =
         '${preference.id}|${cleanTrack.toLowerCase()}_${cleanArtist.toLowerCase()}|${duration?.inSeconds ?? 0}';
-    final cached = _cache[queryKey];
+    final cached = _cacheLookup(queryKey);
     // APP2-136: 手动重试绕过正缓存，错歌词可刷新。
     if (cached != null && !force) return cached;
-    if (!force) {
-      final missAt = _missCache[queryKey];
-      if (missAt != null &&
-          DateTime.now().difference(missAt) < _missTtl) {
-        return null;
-      }
-    }
+    if (!force && _isMissCached(queryKey, DateTime.now())) return null;
 
     final sources = preference == LyricsSource.auto
         ? LyricsSource.autoOrder
         : <LyricsSource>[preference];
 
     // auto 模式并发竞速：弱网下串行回退会逐个吃满超时（用户看到长时间
-    // “加载歌词”）；并发后每个源最多 3s，任一源命中立即返回。
+    // “加载歌词”）；并发后每个源最多 6s，任一源命中立即返回。
+    //
+    // 译文升级（2026-12-27 真机反馈）：LrcLib 最快但没有译文，若直接返回
+    // 用户永远看不到翻译。首屏仍立即返回最快结果；带译文的源（网易云/QQ）
+    // 迟到时覆盖缓存并通过 [onTranslation] 原地升级当前歌词。
     final completer = Completer<LyricDocument?>();
     var pending = sources.length;
+    var initialTranslated = false;
+    var upgraded = false;
+    var callerDone = false;
+    LyricDocument? pendingUpgrade;
+
     void settle(LyricDocument? doc) {
+      pending--;
       if (doc != null && doc.isNotEmpty) {
-        // APP2-135: 总超时后迟到成功仍入正缓存，不记负命中。
-        _cache[queryKey] = doc;
-        _missCache.remove(queryKey);
-        if (!completer.isCompleted) completer.complete(doc);
-        pending--;
+        if (doc.hasTranslation) {
+          _cacheStore(queryKey, doc);
+          _missCache.remove(queryKey);
+          if (!completer.isCompleted) {
+            initialTranslated = true;
+            completer.complete(doc);
+            if (callerDone) {
+              upgraded = true;
+              onTranslation?.call(doc);
+            }
+          } else if (!initialTranslated && !upgraded) {
+            if (callerDone) {
+              upgraded = true;
+              onTranslation?.call(doc);
+            } else {
+              pendingUpgrade = doc;
+            }
+          }
+          return;
+        }
+        if (!completer.isCompleted) {
+          _cacheStore(queryKey, doc);
+          _missCache.remove(queryKey);
+          completer.complete(doc);
+        } else if (!initialTranslated && !upgraded) {
+          // APP2-135: 总超时后迟到成功仍入正缓存，不记负命中。
+          _cacheStore(queryKey, doc);
+          _missCache.remove(queryKey);
+        }
         return;
       }
-      pending--;
       if (pending == 0 && !completer.isCompleted) completer.complete(null);
     }
 
     for (final source in sources) {
-      _fetchFrom(source, cleanTrack, cleanArtist, duration)
+      fetchFromSource(source, cleanTrack, cleanArtist, duration)
           .timeout(_sourceBudget, onTimeout: () => null)
           .then(settle, onError: (e, st) {
         swallow(e, st);
@@ -167,19 +243,30 @@ class OnlineLyricsService {
 
     final doc = await completer.future.timeout(
       _totalBudget,
-      onTimeout: () => null,
+      onTimeout: () {
+        callerDone = true;
+        return null;
+      },
     );
+    callerDone = true;
+    if (pendingUpgrade != null && !initialTranslated && !upgraded) {
+      upgraded = true;
+      onTranslation?.call(pendingUpgrade!);
+    }
     if (doc != null && doc.isNotEmpty) {
-      _cache[queryKey] = doc;
+      _cacheStore(queryKey, doc);
       _missCache.remove(queryKey);
       return doc;
     }
     // 仍有源在途（总超时）时不记负命中，迟到结果由 settle 入缓存。
-    if (pending == 0) _missCache[queryKey] = DateTime.now();
+    if (pending == 0) _rememberMiss(queryKey, DateTime.now());
     return null;
   }
 
-  Future<LyricDocument?> _fetchFrom(
+  /// 按来源分派实际网络检索。子类可覆写此方法在测试中完全离线，
+  /// 同时复用 [fetchLyrics] 的缓存/LRU/负命中逻辑。
+  @protected
+  Future<LyricDocument?> fetchFromSource(
     LyricsSource source,
     String track,
     String artist,
@@ -284,7 +371,7 @@ class OnlineLyricsService {
   Future<Map<String, dynamic>?> _getJson(
     Uri uri, {
     Map<String, String>? headers,
-    Duration timeout = const Duration(seconds: 2),
+    Duration timeout = const Duration(seconds: 3),
   }) async {
     try {
       final req = await _client.getUrl(uri).timeout(timeout);
@@ -370,7 +457,7 @@ class OnlineLyricsService {
   Future<List<dynamic>?> _getJsonList(
     Uri uri, {
     Map<String, String>? headers,
-    Duration timeout = const Duration(seconds: 2),
+    Duration timeout = const Duration(seconds: 3),
   }) async {
     try {
       final req = await _client.getUrl(uri).timeout(timeout);
@@ -408,8 +495,10 @@ class OnlineLyricsService {
       'cookie': 'os=pc; appver=2.0.3',
     };
 
+    // 2026-12-27 实测：/api/search/get/web 已改为返回加密串（result 为 hex），
+    // 解析不到 songs 导致网易云源整体失效、译文永远取不到；旧接口仍返回明文。
     final search = await _getJson(
-      Uri.https('music.163.com', '/api/search/get/web', {
+      Uri.https('music.163.com', '/api/search/get', {
         's': keyword,
         'type': '1',
         'offset': '0',

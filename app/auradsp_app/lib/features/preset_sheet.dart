@@ -26,7 +26,7 @@ Future<void> showPresetSheet(BuildContext context, AppModel model) {
     backgroundColor: Colors.transparent,
     // M-15（2026-12-21）：禁用下滑关闭。下滑由 BottomSheet 直接 pop，
     // 绕过 PopScope 与 _requestClose 的丢弃确认——已输入未保存名字时
-    // 会静默丢失输入。关闭入口统一走关闭按钮 / 把手点击 / 返回键。
+    // 会静默丢失输入。关闭入口统一走标题栏关闭按钮 / 返回键。
     enableDrag: false,
     // UX-SHELL-27：宽屏限宽居中，不横贯整窗。
     constraints: const BoxConstraints(maxWidth: 560),
@@ -213,35 +213,9 @@ class _PresetSheetState extends State<PresetSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // M-15（2026-12-21）：把手是可视的关闭入口——面板已禁用下滑
-          // 关闭（下滑会绕过丢弃确认），点击把手走 _requestClose。
-          // RV22-APP-41：触屏命中高抬到 44；InkWell 可键盘聚焦
-          // （Enter/Space 激活），中心条仍 36×4。
-          Semantics(
-            button: true,
-            label: l.dlgClose,
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                key: const ValueKey('presetSheet.handle'),
-                onTap: _requestClose,
-                child: SizedBox(
-                  width: double.infinity,
-                  height: context.touchTargetAtLeast(32),
-                  child: Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: p.hairline,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          // M-15（2026-12-21）：面板已禁用下滑关闭（下滑会绕过丢弃确认），
+          // 标题栏关闭按钮是唯一可视关闭入口，点击走 _requestClose；
+          // 返回键走 PopScope 的丢弃确认。
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 AuraSpace.xl, AuraSpace.md, AuraSpace.md, AuraSpace.sm),
@@ -251,10 +225,15 @@ class _PresetSheetState extends State<PresetSheet> {
                 const SizedBox(width: AuraSpace.sm),
                 Text(l.presetTitle, style: sectionOf(p)),
                 const Spacer(),
-                IconButton(
-                  tooltip: l.dlgClose,
-                  icon: Icon(Icons.close_rounded, size: 18, color: p.textDim),
-                  onPressed: _requestClose,
+                Semantics(
+                  button: true,
+                  label: l.dlgClose,
+                  child: IconButton(
+                    key: const ValueKey('presetSheet.close'),
+                    tooltip: l.dlgClose,
+                    icon: Icon(Icons.close_rounded, size: 18, color: p.textDim),
+                    onPressed: _requestClose,
+                  ),
                 ),
               ],
             ),

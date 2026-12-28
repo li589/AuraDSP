@@ -32,11 +32,16 @@ void main() {
   final Map<String, dynamic> tokens =
       jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
 
-  group('配色：三主题 × 14 色', () {
+  group('配色：多主题 × 14 色', () {
     final palettes = <String, (AuraPalette, String)>{
       'aura-dark': (auraDark, 'auraDark'),
       'aura-light': (auraLight, 'auraLight'),
       'aurora': (aurora, 'aurora'),
+      'mist': (mist, 'mist'),
+      'paper': (paper, 'paper'),
+      'nord': (nord, 'nord'),
+      'tokyo-night': (tokyoNight, 'tokyoNight'),
+      'rose-pine': (rosePine, 'rosePine'),
     };
     final fields = <String, Color Function(AuraPalette)>{
       'bg': (p) => p.bg,
@@ -65,6 +70,51 @@ void main() {
         });
       });
     });
+  });
+
+  group('配色可读性与层级', () {
+    double contrast(Color a, Color b) {
+      final la = a.computeLuminance();
+      final lb = b.computeLuminance();
+      final hi = la > lb ? la : lb;
+      final lo = la > lb ? lb : la;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    for (final id in AuraThemeId.values) {
+      test('${id.name} 文本/强调/语义色对比度达标', () {
+        final p = id.palette;
+        expect(contrast(p.text, p.bg), greaterThanOrEqualTo(7.0),
+            reason: '${id.name} text/bg');
+        expect(contrast(p.textDim, p.panel), greaterThanOrEqualTo(4.5),
+            reason: '${id.name} textDim/panel');
+        expect(contrast(p.accent, p.panel), greaterThanOrEqualTo(4.5),
+            reason: '${id.name} accent/panel');
+        expect(contrast(p.accentContrast, p.accent), greaterThanOrEqualTo(4.5),
+            reason: '${id.name} accentContrast/accent');
+        expect(contrast(p.accent2, p.panel), greaterThanOrEqualTo(4.5),
+            reason: '${id.name} accent2/panel');
+        expect(contrast(p.success, p.panel), greaterThanOrEqualTo(4.5),
+            reason: '${id.name} success/panel');
+        expect(contrast(p.warning, p.panel), greaterThanOrEqualTo(4.5),
+            reason: '${id.name} warning/panel');
+        expect(contrast(p.error, p.panel), greaterThanOrEqualTo(4.5),
+            reason: '${id.name} error/panel');
+      });
+      test('${id.name} 明暗层级：bg < panel < panelRaised', () {
+        final p = id.palette;
+        final bg = p.bg.computeLuminance();
+        final panel = p.panel.computeLuminance();
+        final raised = p.panelRaised.computeLuminance();
+        if (p.isDark) {
+          expect(bg, lessThan(panel), reason: '${id.name} dark bg<panel');
+          expect(panel, lessThan(raised), reason: '${id.name} dark panel<raised');
+        } else {
+          expect(bg, lessThan(panel), reason: '${id.name} light bg<panel');
+          expect(panel, lessThan(raised), reason: '${id.name} light panel<raised');
+        }
+      });
+    }
   });
 
   group('间距 / 语义留白', () {

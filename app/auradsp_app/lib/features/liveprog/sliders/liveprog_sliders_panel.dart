@@ -308,9 +308,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                       size: 11,
                       color: isSelected ? palette.accent : palette.textDim,
                     ).copyWith(
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
+                      fontWeight: FontWeight.normal,
                     ),
               ),
               if (count != null) ...[
@@ -527,9 +525,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                     size: 11,
                     color: (bal - 1.0).abs() > 0.01 ? p.accent : p.textDim,
                   ).copyWith(
-                    fontWeight: (bal - 1.0).abs() > 0.01
-                        ? FontWeight.bold
-                        : FontWeight.normal,
+                    fontWeight: FontWeight.normal,
                   ),
               ),
             ),
@@ -666,9 +662,7 @@ class _LiveprogSlidersPanelState extends State<LiveprogSlidersPanel> {
                     size: 11,
                     color: trim.abs() > 0.01 ? p.accent : p.textDim,
                   ).copyWith(
-                    fontWeight: trim.abs() > 0.01
-                        ? FontWeight.bold
-                        : FontWeight.normal,
+                    fontWeight: FontWeight.normal,
                   ),
               ),
             ),

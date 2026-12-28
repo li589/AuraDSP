@@ -17,12 +17,18 @@ class LiveprogCompileRequest {
     required this.text,
     this.bridgeId,
     this.bridgeEpoch = 0,
+    this.reqSeq,
   });
 
   final String id;
   final String text;
   final String? bridgeId;
   final int bridgeEpoch;
+
+  /// 状态层为每次提交登记的序号（LiveprogCompileTracker.submit），随回执
+  /// 原样回传——页面据此认领「这一次」编译的结果，不再拿全局运行状态
+  /// 推断（2026-12-27）。不回传的旧传输为 null。
+  final int? reqSeq;
 }
 
 typedef LiveprogCompileRunner = Future<Map<String, dynamic>> Function(

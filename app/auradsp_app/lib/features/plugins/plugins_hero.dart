@@ -660,9 +660,7 @@ class _ActivePluginHero extends StatelessWidget {
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   color: g == editorGroup ? p.accent : p.text,
-                                  fontWeight: g == editorGroup
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
+                                  fontWeight: FontWeight.normal,
                                 ),
                               ),
                             ),
@@ -996,10 +994,8 @@ class _ActivePluginHero extends StatelessWidget {
                                       color: stg == currentStage
                                           ? p.accent
                                           : p.text,
-                                        ).copyWith(
-                                      fontWeight: stg == currentStage
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
+                                    ).copyWith(
+                                      fontWeight: FontWeight.normal,
                                     ),
                                   ),
                                 );

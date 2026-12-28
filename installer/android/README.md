@@ -67,7 +67,7 @@ python tools/run.py pack --platform android
 `--config` 统一构建配置（`Release`/`Debug`，大小写不敏感，默认 `Release`；仅 `--build` 生效）。
 `--ksu` 策略：`auto`（默认，有 HAL 效果库就打包，缺 NDK/HAL 告警跳过）、
 `require`（缺 HAL 效果库或构建前置失败即报错）、`skip`（跳过 HAL 与 KSU）。
-`--what-if` 只推演路径与门禁，不构建/不复制/不写清单。
+`--what-if` 只推演路径与门禁，不构建/不复制/不写清单；有阻塞门（FAIL）时退出码 2、否则 0（INS-82，2026-12-28：此前恒为 0，`release.py` 以 check=True 调它拿不到失败信号）。签名校验在复制之前对源产物做：验签失败不会在 `--out` 留下「新产物 + 旧清单」。
 薄壳直调等价：`python installer/android/pack.py`（命令行契约不变）。
 
 **HAL 效果库自动构建（D7-A）**：`--build` 在 APK/AAB 之后、KSU 之前自动用

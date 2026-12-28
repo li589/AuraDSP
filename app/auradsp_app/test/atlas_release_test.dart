@@ -33,6 +33,21 @@ void main() {
     atlas.releaseImage();
   });
 
+  test('图集就绪/释放会通知监听者（APP2-109）', () async {
+    atlas.releaseImage();
+    var notifications = 0;
+    void listener() => notifications++;
+    atlas.addListener(listener);
+    addTearDown(() => atlas.removeListener(listener));
+    atlas.ensureImage();
+    await waitImage(atlas, present: true);
+    expect(notifications, greaterThan(0), reason: '解码完成必须通知重绘');
+    final beforeRelease = notifications;
+    atlas.releaseImage();
+    expect(notifications, greaterThan(beforeRelease),
+        reason: '释放图集也必须通知监听者');
+  });
+
   test('解码在飞时释放：落地结果被代次作废', () async {
     atlas.releaseImage();
     atlas.ensureImage();

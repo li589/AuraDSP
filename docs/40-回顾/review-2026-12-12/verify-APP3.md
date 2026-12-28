@@ -79,3 +79,9 @@
 - APP3-26 路径选择框在原生选择器返回时可能操作已 dispose 的 controller
 
 （中而需裁定者：APP3-31 AuraDropdown 静默显示首项冒充当前值。）
+
+---
+
+## 2026-12-28 订正
+
+- **APP3-06 行「生产调用全为阻塞式，非阻塞仅测试使用」已过时**：当前 HEAD 有 4 处生产调用 `blocking: false`（`plugins_list.dart:120`、`settings_audio_tab.dart:767`、`plugin_scan_dirs_section.dart:270`、`settings_page.dart:66`）。`AuraChoiceDialog` 的两种模式都是模态，`blocking` 只决定屏障／返回键能否关闭；行为已由 `aura_choice_dialog_test` 钉住（见待处理列表 §3.3 NEW-15）。

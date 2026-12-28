@@ -26,6 +26,7 @@ import '../core/design.dart';
 import '../core/engine_error_map.dart';
 import '../core/error_sink.dart';
 import '../core/io/resource_gate.dart';
+import '../core/liveprog/compile_tracker.dart';
 import '../core/path_memory.dart';
 import '../core/notice.dart';
 import '../core/state.dart';
@@ -39,6 +40,7 @@ import 'liveprog/code_outline_panel.dart';
 import 'liveprog/console/liveprog_console_panel.dart';
 import 'liveprog/eel_editor_support.dart';
 import 'liveprog/eel_manual_panel.dart';
+import 'liveprog/editor_search_overlay.dart';
 import 'liveprog/equalizer_apo_dialog.dart';
 import 'liveprog/find_replace_bar.dart';
 import 'liveprog/library/liveprog_library_dialog.dart';
@@ -54,13 +56,27 @@ import 'widgets.dart';
 // 向下兼容导出
 export 'liveprog/liveprog_library.dart';
 
+/// 编辑器右侧滚动条独立槽宽：与主题滚动条（厚 8 + 两侧 margin 2）匹配，
+/// 代码区止于槽位左侧，滚动条贴编辑区右缘而不覆盖代码。
+const double _kEditorScrollbarGutter = 12.0;
+
 /// UX-X-05 整合：全局鼠标拖拽滚动与编辑器拖选同轴竞争，编辑区局部
 /// 去掉 mouse dragDevice，保留拖选；滚轮滚动不受影响。
+///
+/// 编辑器滚动条由外层 [Scrollbar] 画在右侧独立槽位，禁用 Material
+/// 默认在 TextField 视口内叠加的滚动条，避免遮住代码末列。
 class _EditorScrollBehavior extends MaterialScrollBehavior {
   const _EditorScrollBehavior();
   @override
   Set<PointerDeviceKind> get dragDevices =>
       super.dragDevices.difference({PointerDeviceKind.mouse});
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }
 
 class LiveprogPage extends StatefulWidget {
@@ -101,12 +117,15 @@ Widget _capsuleBody(
         ),
         if (err != null && err.isNotEmpty && !text.contains(err))
           Flexible(
-            child: Text(
-              err,
-              style: monoOf(p, size: 11, color: p.textDim),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                err,
+                style: monoOf(p, size: 11, color: p.textDim),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+              ),
             ),
           ),
       ],
@@ -140,6 +159,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
   String? get _tCode => _mc ? widget.model.lpMcCode : widget.model.lpCode;
   int get _tCompileMs =>
       _mc ? widget.model.lpMcCompileMs : widget.model.lpCompileMs;
+
+  /// 当前目标的编译在途 / 结果追踪（「编译中」「编译成功/失败」的唯一依据）。
+  LiveprogCompileTracker get _tCompile =>
+      _mc ? widget.model.lpMcCompile : widget.model.lpCompile;
   bool get _tMismatch => _mc
       ? widget.model.lpMcPresetCodeMismatch
       : widget.model.lpPresetCodeMismatch;
@@ -182,25 +205,32 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _lastCompiledCode = applied ?? '';
     _isCodeDirty = text != _lastCompiledCode;
     _activeSliders = EelSliderParser.parse(text);
-    _compiling = false;
+    // 每个目标各有一份回执追踪；切换后按新目标的在途状态重新认领。
+    _pendingCompileCode = null;
     _runLint();
     setState(() {});
   }
 
-  // 编译与应用互锁状态
-  bool _compiling = false;
+  // 编译与应用互锁状态。
+  //
+  // 2026-12-27：是否「编译中」不再由页面自己计时，而是模型侧的回执追踪
+  // （LiveprogCompileTracker）。旧实现的两个不诚实来源都已删除：
+  //   - 拿全局运行状态 lpStatus 当「这次编译完成」——新代码还在 worker 里
+  //     编译时它回报的是上一份代码的状态，大脚本一点编译就显示成功；
+  //   - 5 秒兜底定时器强行清掉「编译中」，随后 worker 10 秒超时回执到达，
+  //     顶部仍是成功、右下仍是就绪。
+  /// 本次编译提交时的编辑器文本；收到成功回执后才把它记为「已编译」。
   String? _pendingCompileCode;
 
   /// UX-LIB-40：未保存判定基线 = 最近一次载入（库/文件/模板）或保存
   /// 成功时的文本。编译成功不更新基线（已编译≠已保存）；与基线一致
   /// 时覆盖不弹确认，不一致才弹。
   /// L-39（2026-12-21）：模板文本不再是“恒已保存”特例——基线已覆盖
-  /// 初始模板；用户把已载入脚本改回模板文本时仍应保留覆盖确认。
+  /// 初始模板；用户把已载入脚本改回模板文本时仍保留覆盖确认。
   String _pristineCode = '';
   bool get _hasUnsavedChanges =>
       _code.text.trim().isNotEmpty &&
       _code.text != _pristineCode;
-  Timer? _compileFallback;
   String _lastCompiledCode = '';
   bool _isCodeDirty = true; // 初始未编译前，置为 dirty，要求先点编译
 
@@ -216,101 +246,141 @@ class _LiveprogPageState extends State<LiveprogPage> {
   static const double _kMaxFontSize = 26.0;
   double _editorFontSize = _kDefaultFontSize;
 
-  // 逻辑行排版几何缓存（按内嵌/全屏编辑器分槽；文本/字号变化才整体失效）。
-  // 分槽避免全屏弹窗打开时父页重建把全屏槽的宽度几何覆盖成内嵌宽度。
-  final Map<String, EditorLineMetrics> _lineMetricsBySlot = {};
-  final Map<String, double> _lineMetricsWidthBySlot = {};
-  String? _lineMetricsText;
-  double? _lineMetricsScaledFont;
+  /// 真正参与排版的字号。缩放连击（Ctrl+滚轮一格多事件）时目标字号
+  /// [_editorFontSize] 即时更新、排版字号等手势停稳后一次到位——大脚本
+  /// 每次改字号都是整段重排（200KB 单行脚本 ~0.5s），连击 N 次重排 N 次
+  /// 会把界面卡死几秒。
+  double _layoutFontSize = _kDefaultFontSize;
+  bool _zoomBurstActive = false;
+  Timer? _zoomBurstWindow;
+  Timer? _zoomApply;
 
-  /// 取得与编辑器同参量的逐逻辑行几何；命中缓存时直接复用
-  EditorLineMetrics _resolveLineMetrics({
-    required String slot,
-    required String text,
-    required TextStyle style,
-    required StrutStyle strutStyle,
-    required double textWidth,
-    required TextScaler textScaler,
-    required double fallbackLineAdvance,
-  }) {
-    final scaledFont = textScaler.scale(style.fontSize ?? 0);
-    if (_lineMetricsText != text || _lineMetricsScaledFont != scaledFont) {
-      _lineMetricsBySlot.clear();
-      _lineMetricsWidthBySlot.clear();
-      _lineMetricsText = text;
-      _lineMetricsScaledFont = scaledFont;
-    }
-    final cached = _lineMetricsBySlot[slot];
-    if (cached != null && _lineMetricsWidthBySlot[slot] == textWidth) {
-      return cached;
-    }
-    final metrics = EditorLineMetrics.compute(
-      text: text,
-      style: style,
-      strutStyle: strutStyle,
-      textWidth: textWidth,
-      textScaler: textScaler,
-      fallbackLineAdvance: fallbackLineAdvance,
-    );
-    _lineMetricsBySlot[slot] = metrics;
-    _lineMetricsWidthBySlot[slot] = textWidth;
-    return metrics;
-  }
+  /// 连击窗口：距上一步不足此时长视为同一手势；停稳超过 [_kZoomSettle]
+  /// 后把目标字号应用到排版。
+  static const Duration _kZoomBurstWindow = Duration(milliseconds: 280);
+  static const Duration _kZoomSettle = Duration(milliseconds: 120);
 
-  double _calculateLineHeight(TextStyle style) {
-    final tp = TextPainter(
-      text: TextSpan(text: '0', style: style),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    return tp.preferredLineHeight;
+  // 行号栏几何：内嵌与全屏两个编辑器槽各自的段落（同一个控制器）。
+  // 几何直接查编辑器真实段落（EditorParagraphGeometry），不再预排全文。
+  final GlobalKey _inlineEditorKey = GlobalKey();
+  final GlobalKey _fullscreenEditorKey = GlobalKey();
+  late final EditorParagraphGeometry _inlineGeometry = EditorParagraphGeometry(
+    editorKey: _inlineEditorKey,
+    lineStartsOf: () => _code.lineIndex.starts,
+    onDeferred: _refreshGutterAfterFrame,
+  );
+  late final EditorParagraphGeometry _fullscreenGeometry =
+      EditorParagraphGeometry(
+    editorKey: _fullscreenEditorKey,
+    lineStartsOf: () => _code.lineIndex.starts,
+    onDeferred: _refreshGutterAfterFrame,
+  );
+  /// 行号栏的帧后刷新信号（见 [_refreshGutterAfterFrame]）。
+  final ValueNotifier<int> _gutterEpoch = ValueNotifier<int>(0);
+  bool _gutterRefreshScheduled = false;
+
+  /// 编辑器本帧还要重排时行号栏取不到最新几何：帧后让行号栏自己重建一次
+  /// 再取。只发信号、不整页 setState——页面重建会让编辑器再次标脏，整页
+  /// 重建就成「等一帧→重建→编辑器又标脏→再等一帧」的死循环。
+  /// 调用发生在布局阶段，只登记帧后回调。
+  void _refreshGutterAfterFrame() {
+    if (_gutterRefreshScheduled) return;
+    _gutterRefreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _gutterRefreshScheduled = false;
+      if (mounted) _gutterEpoch.value++;
+    });
   }
 
   void _onEditorPointerSignal(PointerSignalEvent event) {
     if (event is PointerScrollEvent &&
         HardwareKeyboard.instance.isControlPressed) {
-      final currentOffset = _editorScrollCtrl.hasClients
-          ? _editorScrollCtrl.offset
-          : 0.0;
       if (event.scrollDelta.dy < 0) {
         _zoomEditor(0.5);
       } else if (event.scrollDelta.dy > 0) {
         _zoomEditor(-0.5);
       }
-      if (_editorScrollCtrl.hasClients) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_editorScrollCtrl.hasClients) {
-            _editorScrollCtrl.jumpTo(
-              currentOffset.clamp(
-                0.0,
-                _editorScrollCtrl.position.maxScrollExtent,
-              ),
-            );
-          }
-        });
-      }
     }
   }
 
-  void _zoomEditor(double delta) {
+  /// 字号变化后保持视口位置：记下重排前的像素偏移，重排后一帧还原。
+  void _keepEditorScrollAfterRelayout() {
+    final top = _editorScrollCtrl.hasClients ? _editorScrollCtrl.offset : null;
+    final full = _fullscreenEditorScrollCtrl.hasClients
+        ? _fullscreenEditorScrollCtrl.offset
+        : null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (top != null && _editorScrollCtrl.hasClients) {
+        _editorScrollCtrl.jumpTo(
+          top.clamp(0.0, _editorScrollCtrl.position.maxScrollExtent),
+        );
+      }
+      if (full != null && _fullscreenEditorScrollCtrl.hasClients) {
+        _fullscreenEditorScrollCtrl.jumpTo(
+          full.clamp(0.0, _fullscreenEditorScrollCtrl.position.maxScrollExtent),
+        );
+      }
+    });
+  }
+
+  /// 缩放一步。[immediate] 为按钮点按 / 连击的第一步：立刻重排。
+  /// 连击窗口内的后续步只更新目标字号，排版等手势停稳后一次到位——
+  /// 大脚本每改一次字号都是整段重排，连击 N 次重排 N 次会卡死几秒。
+  void _zoomEditor(double delta, {bool immediate = false}) {
     final newSize = (_editorFontSize + delta).clamp(
       _kMinFontSize,
       _kMaxFontSize,
     );
     if ((newSize - _editorFontSize).abs() > 0.001) {
-      setState(() {
-        _editorFontSize = double.parse(newSize.toStringAsFixed(1));
-      });
+      _editorFontSize = double.parse(newSize.toStringAsFixed(1));
       _persistEditorFontSize();
     }
+    if (_layoutFontSize == _editorFontSize) {
+      if (immediate || !_zoomBurstActive) {
+        setState(() {});
+      }
+      return;
+    }
+    if (immediate || !_zoomBurstActive) {
+      _zoomBurstActive = true;
+      _zoomBurstWindow?.cancel();
+      _zoomBurstWindow = Timer(_kZoomBurstWindow, () {
+        _zoomBurstActive = false;
+        // 窗口关闭时若仍有未应用的目标字号（_zoomApply 尚未到点），兜底应用。
+        if (_layoutFontSize != _editorFontSize) {
+          _applyLayoutFontSize(_editorFontSize);
+        }
+      });
+      _applyLayoutFontSize(_editorFontSize);
+      return;
+    }
+    // 连击中：状态栏/提示里的目标字号即时更新，排版字号滞后。
+    setState(() {});
+    _zoomApply?.cancel();
+    _zoomApply = Timer(
+      _kZoomSettle,
+      () => _applyLayoutFontSize(_editorFontSize),
+    );
+  }
+
+  void _applyLayoutFontSize(double size) {
+    _zoomApply?.cancel();
+    _zoomApply = null;
+    if ((size - _layoutFontSize).abs() <= 0.001) return;
+    _keepEditorScrollAfterRelayout();
+    if (mounted) setState(() => _layoutFontSize = size);
   }
 
   void _resetEditorFontSize() {
+    _zoomBurstActive = false;
+    _zoomBurstWindow?.cancel();
     if ((_editorFontSize - _kDefaultFontSize).abs() > 0.001) {
-      setState(() {
-        _editorFontSize = _kDefaultFontSize;
-      });
+      _editorFontSize = _kDefaultFontSize;
       _persistEditorFontSize();
     }
+    _applyLayoutFontSize(_kDefaultFontSize);
+    if (mounted) setState(() {});
   }
 
   /// UX-LIB-26：字号落盘（config ui.liveprogEditorFontSize）。
@@ -333,6 +403,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
       _kMinFontSize,
       _kMaxFontSize,
     );
+    _layoutFontSize = _editorFontSize;
     _code = EelSyntaxTextEditingController(text: initialCode);
     widget.model.addListener(_onModelTick);
     _code.addListener(_onEditorTick);
@@ -342,17 +413,32 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _pristineCode = initialCode;
   }
 
+  bool _tickerEnabled = true;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _runLint();
   }
 
+  /// TickerMode 变化由独立探针回调，避免本页因依赖 TickerMode 在每次
+  /// 切页时整页重建（超大脚本下重建/重排会掉帧）。
+  void _onTickerModeChanged(bool enabled) {
+    final wasEnabled = _tickerEnabled;
+    _tickerEnabled = enabled;
+    if (enabled && !wasEnabled) {
+      _onModelTick();
+      _runLint();
+    }
+  }
+
   @override
   void dispose() {
     widget.model.removeListener(_onModelTick);
     _code.removeListener(_onEditorTick);
-    _compileFallback?.cancel();
+    _zoomBurstWindow?.cancel();
+    _zoomApply?.cancel();
+    _gutterEpoch.dispose();
     _code.dispose();
     _editorScrollCtrl.dispose();
     _fullscreenEditorScrollCtrl.dispose();
@@ -361,57 +447,74 @@ class _LiveprogPageState extends State<LiveprogPage> {
     super.dispose();
   }
 
-  /// 引擎回了编译结果（成功或失败）→ 松开状态并刷新错误飘红
+  /// 模型通知：认领编译回执（结束「编译中」/ 切换成败）、刷新错误飘红，
+  /// 并在模型侧代码热更新且编辑器干净时同步文本。
   void _onModelTick() {
-    if (_compiling && (_tStatus == 1 || _tError != null)) {
-      _compileFallback?.cancel();
-      if (mounted) {
-        setState(() {
-          _compiling = false;
-          // APP2-18: 成功回执才清 dirty；失败保持未编译口径。
-          if (_tStatus == 1 && _tError == null && _pendingCompileCode != null) {
-            _lastCompiledCode = _pendingCompileCode!;
-          }
-          _pendingCompileCode = null;
-          _isCodeDirty = _code.text != _lastCompiledCode;
-          _updateErrorLines();
-        });
+    // 外壳 IndexedStack 离屏页 TickerMode=false：不随模型通知做
+    // 错误行重算/文本同步；回页时由 TickerMode 探针补一次。
+    if (!_tickerEnabled || !mounted) return;
+
+    var needBuild = false;
+    final tr = _tCompile;
+    if (tr.pending) {
+      // 模型侧发起的编译（预设 / 会话回放）没有经过 _compile()：
+      // 首次看到在途时从模型代码补记「在编译的是哪份文本」。
+      _pendingCompileCode ??= _tCode;
+    } else if (_pendingCompileCode != null) {
+      // APP2-18：成功回执才清 dirty；失败保持未编译口径。
+      // 没有逐请求回执的传输（Android Root HAL，outcome 恒为 null）以读回
+      // 的引擎状态为准；引擎尚未回报成功就继续等——保持「未编译」，
+      // 绝不因为等不到回执就当成成功。
+      final ok = tr.outcomeOk ?? (_tStatus == 1 && _tError == null);
+      if (ok) {
+        _lastCompiledCode = _pendingCompileCode!;
+        _pendingCompileCode = null;
+      } else if (tr.outcomeOk == false) {
+        _pendingCompileCode = null;
       }
-    } else if (mounted) {
-      _updateErrorLines();
+      needBuild = true;
     }
-    // 当模型侧代码因滑块/预设调节热更新，且编辑器未处于未编译修改状态时，平滑同步文本
+    final dirty = _code.text != _lastCompiledCode;
+    if (dirty != _isCodeDirty) {
+      _isCodeDirty = dirty;
+      needBuild = true;
+    }
+
+    // 当模型侧代码因滑块/预设调节热更新，且编辑器未处于未编译修改状态时，
+    // 平滑同步文本。前台编译在途时只换文本、不记为已编译（等回执）。
     final modelCode = _tCode;
-    if (mounted &&
-        modelCode != null &&
+    if (modelCode != null &&
         modelCode.isNotEmpty &&
-        modelCode != _lastCompiledCode) {
-      if (!_isCodeDirty) {
-        final oldSel = _code.selection;
-        _code.value = TextEditingValue(
-          text: modelCode,
-          selection: oldSel.isValid && oldSel.end <= modelCode.length
-              ? oldSel
-              : TextSelection.collapsed(offset: modelCode.length),
-        );
+        modelCode != _lastCompiledCode &&
+        !dirty) {
+      final oldSel = _code.selection;
+      _code.value = TextEditingValue(
+        text: modelCode,
+        selection: oldSel.isValid && oldSel.end <= modelCode.length
+            ? oldSel
+            : TextSelection.collapsed(offset: modelCode.length),
+      );
+      _pristineCode = modelCode;
+      _activeSliders = EelSliderParser.parse(modelCode);
+      if (tr.pending) {
+        _pendingCompileCode = modelCode;
+      } else {
         _lastCompiledCode = modelCode;
-        _pristineCode = modelCode;
-        _isCodeDirty = false;
-        _activeSliders = EelSliderParser.parse(modelCode);
       }
+      needBuild = true;
     }
+    _updateErrorLines();
+    if (needBuild) setState(() {});
   }
 
   /// 由文本与选区换算 1-based 行/列（内嵌状态栏与全屏状态栏共用）。
+  /// 走控制器行索引二分；不再 substring + split 整段前缀。
   (int, int) _lineColFor(String text, TextSelection sel) {
     if (!sel.isValid) return (1, 1);
-    final before = text.substring(0, sel.baseOffset.clamp(0, text.length));
-    final nl = before.lastIndexOf('\n');
-    final line = nl < 0 ? 1 : before.split('\n').length;
-    // L-31（2026-12-21）：首行 nl<0 时旧式 col=before.length 是 0 基（开头为 0），
-    // 其余行是 1 基；统一成 1 基（行首 = 1）。
-    final col = before.length - (nl < 0 ? -1 : nl);
-    return (line, col);
+    final lines = _code.lineIndex;
+    final offset = sel.baseOffset.clamp(0, text.length);
+    final line0 = lines.lineOfOffset(offset);
+    return (line0 + 1, offset - lines.startOfLine(line0) + 1);
   }
 
   /// 光标移动与选择变化时的极速响应
@@ -442,8 +545,16 @@ class _LiveprogPageState extends State<LiveprogPage> {
     _onEditorTick();
   }
 
+  String? _lintedText;
+  Locale? _lintedLocale;
+
   void _runLint() {
-    final issues = EelLinter.lint(l10nOf(context), _code.text);
+    final text = _code.text;
+    final locale = Localizations.localeOf(context);
+    if (_lintedText == text && _lintedLocale == locale) return;
+    final issues = EelLinter.lint(l10nOf(context), text);
+    _lintedText = text;
+    _lintedLocale = locale;
     setState(() {
       _issues = issues;
       _updateErrorLines();
@@ -455,9 +566,9 @@ class _LiveprogPageState extends State<LiveprogPage> {
     final lines = <int>{};
     final st = _tStatus;
     final err = _tError;
+    // 若当前代码在引擎中已编译成功且未被修改，则不产生报错飘红
     final hasCompiledCleanly = st == 1 && err == null && !_isCodeDirty;
 
-    // 若当前代码在引擎中已编译成功且未被修改，则不产生报错飘红
     if (!hasCompiledCleanly) {
       for (final issue in _issues) {
         if (issue.line > 0 && issue.blocking) {
@@ -465,7 +576,9 @@ class _LiveprogPageState extends State<LiveprogPage> {
         }
       }
     }
-    if (st < 0 || (st == 0 && err != null)) {
+    // 编译回执明确失败（或引擎运行期报错）→ 引擎报错行飘红。回执失败时
+    // lpStatus 可能仍是上一份代码的 1，所以不能只看状态码。
+    if (st < 0 || (st == 0 && err != null) || _tCompile.outcomeOk == false) {
       if (err != null) {
         // l10n-ignore
         final match = RegExp(
@@ -483,7 +596,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
         if (target != null) {
           final idx = text.indexOf(target);
           if (idx >= 0) {
-            lines.add(text.substring(0, idx).split('\n').length);
+            lines.add(_code.lineIndex.lineOfOffset(idx) + 1);
           }
         }
       }
@@ -492,42 +605,30 @@ class _LiveprogPageState extends State<LiveprogPage> {
   }
 
   void _gotoLine(int line) {
-    final text = _code.text;
-    var offset = 0;
-    for (var i = 1; i < line; i++) {
-      final nl = text.indexOf('\n', offset);
-      if (nl < 0) {
-        offset = text.length;
-        break;
-      }
-      offset = nl + 1;
-    }
-    _code.selection = TextSelection.collapsed(offset: offset);
+    final lines = _code.lineIndex;
+    final idx = (line - 1).clamp(0, lines.count - 1);
+    _code.selection = TextSelection.collapsed(offset: lines.startOfLine(idx));
     // M-24：按当前编辑器槽选焦点节点（全屏对话框里不抢身后内嵌编辑器的焦点）。
     (_fullscreenEditorOpen ? _fullscreenFocus : _editorFocus).requestFocus();
     _scrollEditorToLine(line);
   }
 
   /// UX-LIB-27：把目标行滚进视口（大纲/控制台/徽标/查找跳转共用）。
-  /// 几何取行号栏同源 metrics（按内嵌/全屏分槽）；缓存未就绪时按字号估算行高。
+  /// 几何直接问编辑器段落（与行号栏同源）；段落尚未排版时按字号估算。
   void _scrollEditorToLine(int line) {
     // 延迟到微任务再挂 postFrame：
-    // 1) 同帧内 selection 变更触发的重建已完成，行号 metrics 为最新文本；
+    // 1) 同帧内 selection 变更触发的重建已完成；
     // 2) 若刚 requestFocus，EditableText 的 caret 自动滚动在微任务里排队 postFrame，
     //    我们排在其后，避免我们的 animateTo 被其 caret 滚动取消/抢走视口。
     scheduleMicrotask(() {
       if (!mounted) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _animateEditorToLine(
-          _editorScrollCtrl,
-          line,
-          _lineMetricsBySlot['inline'],
-        );
+        _animateEditorToLine(_editorScrollCtrl, _inlineGeometry, line);
         _animateEditorToLine(
           _fullscreenEditorScrollCtrl,
+          _fullscreenGeometry,
           line,
-          _lineMetricsBySlot['fullscreen'],
         );
       });
       WidgetsBinding.instance.ensureVisualUpdate();
@@ -536,17 +637,18 @@ class _LiveprogPageState extends State<LiveprogPage> {
 
   void _animateEditorToLine(
     ScrollController ctrl,
+    EditorParagraphGeometry geometry,
     int line,
-    EditorLineMetrics? metrics,
   ) {
     if (!ctrl.hasClients) return;
     final pos = ctrl.position;
     final double top;
-    if (metrics != null && metrics.tops.isNotEmpty) {
-      final idx = (line - 1).clamp(0, metrics.tops.length - 1).toInt();
-      top = metrics.tops[idx];
+    final exact = geometry.topOfLine(line - 1);
+    if (exact != null) {
+      top = exact;
     } else {
-      top = (line - 1).clamp(0, 1 << 30).toInt() * _editorFontSize * 1.5;
+      top =
+          (line - 1).clamp(0, 1 << 30) * _layoutFontSize * 1.5;
     }
     final target = (top + AuraSpace.md - pos.viewportDimension / 3)
         .clamp(pos.minScrollExtent, pos.maxScrollExtent)
@@ -561,9 +663,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
 
   /// 查找跳转揭示：偏移 → 行号 → 滚动。
   void _revealOffset(int offset) {
-    final text = _code.text;
-    final upto = text.substring(0, offset.clamp(0, text.length));
-    _scrollEditorToLine(upto.split('\n').length);
+    final lines = _code.lineIndex;
+    _scrollEditorToLine(
+      lines.lineOfOffset(offset.clamp(0, lines.textLength)) + 1,
+    );
   }
 
   void _formatCode() {
@@ -699,13 +802,12 @@ class _LiveprogPageState extends State<LiveprogPage> {
       return;
     }
 
-    if (_compiling) return;
+    if (_tCompile.pending) return;
 
-    setState(() {
-      _compiling = true;
-      _pendingCompileCode = text;
-    });
-
+    // 在编译的是「现在编辑器里的这份文本」；成功回执到达后才记为已编译。
+    // 完成与否只认回执（LiveprogCompileTracker）——不再挂 5 秒兜底定时器
+    // 把「编译中」强行清掉。
+    _pendingCompileCode = text;
     try {
       if (_mc) {
         widget.model.setLiveprogMcCode(text);
@@ -714,12 +816,9 @@ class _LiveprogPageState extends State<LiveprogPage> {
       }
     } catch (e, st) {
       swallow(e, st);
-      _compileFallback?.cancel();
+      _pendingCompileCode = null;
       if (mounted) {
-        setState(() {
-          _compiling = false;
-          _pendingCompileCode = null;
-        });
+        setState(() {});
         widget.model.postNotice(
           l10nOf(context).errIoFailed,
           level: NoticeLevel.error,
@@ -727,11 +826,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
       }
       return;
     }
-
-    _compileFallback?.cancel();
-    _compileFallback = Timer(const Duration(seconds: 5), () {
-      if (mounted) setState(() => _compiling = false);
-    });
+    if (mounted) setState(() {});
   }
 
   /// 切换应用状态（未编译无法应用；已应用允许点击关闭）
@@ -754,7 +849,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
       return;
     }
     final hasCompiled = _tStatus == 1 && _tError == null;
-    if (_isCodeDirty || _compiling || !hasCompiled) {
+    if (_isCodeDirty || _tCompile.pending || !hasCompiled) {
       widget.model.postNotice(
         l10nOf(context).lpTooltipCompileFirst,
         level: NoticeLevel.warning,
@@ -986,6 +1081,109 @@ dbg = 0;
     EelManualDialog.show(context, onInsertSnippet: _insertSnippet);
   }
 
+  /// 编辑器行：[大纲 | 行号栏 | 编辑器 + 滚动条槽]（内嵌与全屏共用）。
+  Widget _buildEditorRow({
+    required AuraPalette p,
+    required EditorParagraphGeometry geometry,
+    required ScrollController scrollCtrl,
+    required FocusNode focusNode,
+    required bool autofocus,
+    required bool dense,
+    required Widget? outline,
+    required ValueChanged<String>? onChanged,
+    required TextStyle codeStyle,
+    required StrutStyle codeStrut,
+    Widget Function(Widget editor)? wrapEditor,
+  }) {
+    final gutterFontSize = (_layoutFontSize - 1.0).clamp(9.0, 22.0);
+    final gutterWidth = LineNumberGutter.widthFor(
+      lineCount: geometry.lineCount,
+      fontSize: gutterFontSize,
+    );
+    Widget editor = Scrollbar(
+      controller: scrollCtrl,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Theme(
+              data: Theme.of(context).copyWith(
+                textSelectionTheme: TextSelectionThemeData(
+                  cursorColor: p.accent,
+                  selectionColor: p.accent.withValues(alpha: 0.28),
+                  selectionHandleColor: p.accent,
+                ),
+              ),
+              child: ScrollConfiguration(
+                behavior: const _EditorScrollBehavior(),
+                child: TextField(
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  smartDashesType: SmartDashesType.disabled,
+                  smartQuotesType: SmartQuotesType.disabled,
+                  controller: _code,
+                  focusNode: focusNode,
+                  autofocus: autofocus,
+                  scrollController: scrollCtrl,
+                  maxLines: null,
+                  expands: true,
+                  style: codeStyle,
+                  strutStyle: codeStrut,
+                  cursorColor: p.accent,
+                  cursorWidth: 2.5,
+                  cursorRadius: const Radius.circular(2),
+                  cursorOpacityAnimates: false,
+                  decoration: InputDecoration(
+                    isDense: dense ? true : null,
+                    border: InputBorder.none,
+                    visualDensity: VisualDensity.standard,
+                    contentPadding: EdgeInsets.all(AuraSpace.md),
+                  ),
+                  onChanged: onChanged,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: _kEditorScrollbarGutter),
+        ],
+      ),
+    );
+    if (wrapEditor != null) editor = wrapEditor(editor);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ?outline,
+        SizedBox(
+          width: gutterWidth,
+          child: LineNumberGutter(
+            editorScrollCtrl: scrollCtrl,
+            geometry: geometry,
+            refreshListenable: _gutterEpoch,
+            errorLines: _code.errorLines,
+            activeLine: _cursorLine,
+            onSelectLine: _gotoLine,
+            fontSize: gutterFontSize,
+            editorFontSize: _layoutFontSize,
+          ),
+        ),
+        Expanded(
+          // 编辑器子树根：行号栏与查找高亮层都从这里读同一个段落的几何。
+          child: KeyedSubtree(
+            key: geometry.editorKey,
+            // 查找命中画在文字下面，不进 span——查找框输入不再触发重排。
+            child: SearchHighlightOverlay(
+              controller: _code,
+              geometry: geometry,
+              scrollController: scrollCtrl,
+              refresh: _gutterEpoch,
+              child: editor,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _showCompactFullscreenEditor() async {
     // UX-LIB-31：全屏编辑器独立 FocusNode，不与内嵌编辑器抢焦点；
     // 补行号栏与字号缩放，Ln/Col 走 l10n。
@@ -1006,7 +1204,7 @@ dbg = 0;
             builder: (context, setDialogState) {
               final codeStyle = monoOf(
                 p,
-                size: _editorFontSize,
+                size: _layoutFontSize,
                 color: p.text,
               ).copyWith(height: 1.5);
               final codeStrut = StrutStyle(
@@ -1014,11 +1212,6 @@ dbg = 0;
                 fontSize: codeStyle.fontSize,
                 height: codeStyle.height,
                 forceStrutHeight: true,
-              );
-              final gutterFontSize = (_editorFontSize - 1.0).clamp(9.0, 22.0);
-              final gutterWidth = LineNumberGutter.widthFor(
-                lineCount: _code.text.split('\n').length,
-                fontSize: gutterFontSize,
               );
               return Dialog.fullscreen(
                 child: SafeArea(
@@ -1066,83 +1259,22 @@ dbg = 0;
                             setState(() => _showFindReplace = false);
                           },
                         ),
+                      // 全屏编辑器行：与内嵌共用 _buildEditorRow——行号栏
+                      // 几何同样直接读本编辑器刚排好的段落。
                       Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, box) {
-                            final metrics = _resolveLineMetrics(
-                              slot: 'fullscreen',
-                              text: _code.text,
-                              style: codeStyle,
-                              strutStyle: codeStrut,
-                              textWidth:
-                                  (box.maxWidth -
-                                      gutterWidth -
-                                      AuraSpace.md * 2)
-                                  .clamp(1.0, double.infinity),
-                              textScaler: MediaQuery.textScalerOf(context),
-                              fallbackLineAdvance: _calculateLineHeight(
-                                codeStyle,
-                              ),
-                            );
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                LineNumberGutter(
-                                  editorScrollCtrl: _fullscreenEditorScrollCtrl,
-                                  metrics: metrics,
-                                  errorLines: _code.errorLines,
-                                  activeLine: _cursorLine,
-                                  onSelectLine: _gotoLine,
-                                  fontSize: gutterFontSize,
-                                  editorFontSize: _editorFontSize,
-                                ),
-                                Expanded(
-                                  child: Theme(
-                                    data: Theme.of(context).copyWith(
-                                      textSelectionTheme:
-                                          TextSelectionThemeData(
-                                            cursorColor: p.accent,
-                                            selectionColor: p.accent.withValues(
-                                              alpha: 0.28,
-                                            ),
-                                            selectionHandleColor: p.accent,
-                                          ),
-                                    ),
-                                    child: ScrollConfiguration(
-behavior: const _EditorScrollBehavior(),
-child: TextField(
-                                      autocorrect: false,
-                                      enableSuggestions: false,
-                                      smartDashesType: SmartDashesType.disabled,
-                                      smartQuotesType: SmartQuotesType.disabled,
-                                      controller: _code,
-                                      focusNode: fullscreenFocus,
-                                      autofocus: true,
-                                      scrollController:
-                                          _fullscreenEditorScrollCtrl,
-                                      maxLines: null,
-                                      expands: true,
-                                      style: codeStyle,
-                                      strutStyle: codeStrut,
-                                      cursorColor: p.accent,
-                                      cursorWidth: 2.5,
-                                      cursorRadius: const Radius.circular(2),
-                                      cursorOpacityAnimates: false,
-                                      decoration: const InputDecoration(
-                                        border: InputBorder.none,
-                                        contentPadding: EdgeInsets.all(
-                                          AuraSpace.md,
-                                        ),
-                                      ),
-                                      onChanged: (text) {
-                                        _onCodeChanged(text);
-                                        setDialogState(() {});
-                                      },
-                                    )),
-                                  ),
-                                ),
-                              ],
-                            );
+                        child: _buildEditorRow(
+                          p: p,
+                          geometry: _fullscreenGeometry,
+                          scrollCtrl: _fullscreenEditorScrollCtrl,
+                          focusNode: fullscreenFocus,
+                          autofocus: true,
+                          dense: false,
+                          outline: null,
+                          codeStyle: codeStyle,
+                          codeStrut: codeStrut,
+                          onChanged: (text) {
+                            _onCodeChanged(text);
+                            setDialogState(() {});
                           },
                         ),
                       ),
@@ -1262,97 +1394,94 @@ child: TextField(
     );
   }
 
+  /// 顶部编译状态胶囊。状态优先级（2026-12-27 用户裁定，诚实口径）：
+  /// 编译中 → 编译失败 → 未编译 → 编译成功/运行中。
+  /// 「编译中」只认回执追踪；「成功」不再附带编译耗时。
   Widget _buildCompileCapsule(
     BuildContext context,
     AuraPalette p,
     AppLocalizations l,
     AppModel m,
   ) {
-    if (_compiling) {
-      final lineCount = _code.text.split('\n').length;
-      return _capsuleBody(
-        p,
-        p.accent,
-        Icons.sync_rounded,
-        '${l.lpCompilingScript} (Ln $lineCount)',
-      );
+    final tr = _tCompile;
+    if (tr.pending) {
+      return _capsuleBody(p, p.accent, Icons.sync_rounded, l.lpCompiling);
     }
 
     final st = _tStatus;
     final err = _tError;
-    final failed = st < 0 || (st == 0 && err != null);
-    final ok = st == 1;
-    final running = ok && _tEnabled;
-    final slow = running && _tCompileMs >= 2000;
-
-    String? tookStr;
-    if (_tCompileMs >= 0) {
-      tookStr = _tCompileMs >= 1000
-          ? '${(_tCompileMs / 1000).toStringAsFixed(1)}s'
-          : '${_tCompileMs}ms';
-    }
-
-    if (failed) {
-      final mapped = switch (st) {
-        0 => l.lpErrInitMissing,
-        -1 => l.lpErrInitSyntax,
-        -2 => l.lpErrSampleMissing,
-        -3 => l.lpErrSampleSyntax,
-        _ => null,
-      };
-      final t =
-          '${l.lpStatusError}：${mapped ?? (err == null ? '' : localizeEngineError(err, l))}';
+    final runtimeFailed = st < 0 || (st == 0 && err != null);
+    if (runtimeFailed || tr.outcomeOk == false) {
+      final String detail;
+      // 超时回执的结构化文案；原文（liveprog worker timeout after …）只进日志。
+      if (tr.outcomeTimedOut) {
+        detail = l.lpCompileTimeout;
+      } else if (tr.outcomeLost) {
+        // 回执丢失（音频 isolate 重启）：引擎此刻的 err 属于上一份代码，
+        // 不能当作这次的失败原因。
+        detail = l.lpCompileInterrupted;
+      } else {
+        final mapped = switch (st) {
+          0 => l.lpErrInitMissing,
+          -1 => l.lpErrInitSyntax,
+          -2 => l.lpErrSampleMissing,
+          -3 => l.lpErrSampleSyntax,
+          _ => null,
+        };
+        detail =
+            mapped ?? (err == null ? l.lpStatusError : localizeEngineError(err, l));
+      }
+      final runningOld = _tEnabled ? ' (${l.lpRunningOldCode})' : '';
       // APP2-23（2026-12-20）：原文第二行同样过 scrub——内部配置名（gate.xxx）
       // 与盘符路径不得直达界面，与通知层（notice_host）口径一致；脱敏后为空
       // 则不显示第二行。
-      return _capsuleBody(p, p.error, Icons.error_outline_rounded, t,
-          err: err == null ? null : scrubEngineError(err));
-    }
-
-    if (ok) {
-      if (_isCodeDirty) {
-        final tookPart = tookStr != null
-            ? ' · ${l.lpCompileTook(tookStr)}'
-            : '';
-        final runningOld = _tEnabled ? ' (${l.lpRunningOldCode})' : '';
-        return _capsuleBody(
-          p,
-          p.warning,
-          Icons.edit_note_rounded,
-          '${l.lpUncompiled}$runningOld$tookPart${context.usesTouchInput ? '' : ' · Ctrl+Enter'}',
-        );
-      }
-      if (running) {
-        var t = l.lpStatusOk;
-        if (tookStr != null) t = '$t · ${l.lpCompileTook(tookStr)}';
-        if (slow) t = '$t · ${l.lpCompileSlow}';
-        return _capsuleBody(
-          p,
-          slow ? p.warning : p.success,
-          Icons.check_circle_outline_rounded,
-          t,
-        );
-      } else {
-        var t = l.lpCompileSuccess;
-        if (tookStr != null) t = '$t ($tookStr)';
-        t = '$t · ${l.lpCompiledIdle}';
-        return _capsuleBody(p, p.accent, Icons.check_circle_outline_rounded, t);
-      }
+      return _capsuleBody(
+        p,
+        p.error,
+        Icons.error_outline_rounded,
+        '${l.lpStatusError}：$detail$runningOld',
+        err: (err == null || tr.outcomeTimedOut || tr.outcomeLost)
+            ? null
+            : scrubEngineError(err),
+      );
     }
 
     if (_isCodeDirty) {
+      final runningOld = _tEnabled ? ' (${l.lpRunningOldCode})' : '';
+      return _capsuleBody(
+        p,
+        p.warning,
+        Icons.edit_note_rounded,
+        '${l.lpUncompiled}$runningOld${context.usesTouchInput ? '' : ' · Ctrl+Enter'}',
+      );
+    }
+
+    // 已卸载 / 引擎未回报编译通过：文本虽与上次编译一致，但没有在跑的代码。
+    if (st != 1) {
       return _capsuleBody(
         p,
         p.textDim,
-        Icons.help_outline_rounded,
-        '${l.lpStatusIdle}${context.usesTouchInput ? '' : ' · Ctrl+Enter'}',
+        Icons.radio_button_unchecked_rounded,
+        l.lpStatusIdle,
+      );
+    }
+
+    final running = _tEnabled;
+    if (running) {
+      // 慢编译提醒保留（它不是耗时展示）：编译超过 2s 的脚本连击应用可能卡音频。
+      final slow = _tCompileMs >= 2000;
+      return _capsuleBody(
+        p,
+        slow ? p.warning : p.success,
+        Icons.check_circle_outline_rounded,
+        slow ? '${l.lpStatusOk} · ${l.lpCompileSlow}' : l.lpStatusOk,
       );
     }
     return _capsuleBody(
       p,
-      p.textDim,
-      Icons.radio_button_unchecked_rounded,
-      l.lpStatusIdle,
+      p.accent,
+      Icons.check_circle_outline_rounded,
+      '${l.lpCompileSuccess} · ${l.lpCompiledIdle}',
     );
   }
 
@@ -1523,7 +1652,7 @@ child: TextField(
           height: context.touchTargetAtLeast(28),
         ),
         onPressed: () {
-          _zoomEditor(-0.5);
+          _zoomEditor(-0.5, immediate: true);
           onChanged?.call();
         },
       ),
@@ -1536,7 +1665,7 @@ child: TextField(
           height: context.touchTargetAtLeast(28),
         ),
         onPressed: () {
-          _zoomEditor(0.5);
+          _zoomEditor(0.5, immediate: true);
           onChanged?.call();
         },
       ),
@@ -1576,7 +1705,10 @@ child: TextField(
   Widget _buildStatusBar(AuraPalette p, AppLocalizations l, AppModel m) {
     final st = _tStatus;
     final err = _tError;
-    final failed = st < 0 || (st == 0 && err != null);
+    final tr = _tCompile;
+    final pending = tr.pending;
+    // 回执明确失败也算失败：此时 lpStatus 可能仍是上一份代码的 1。
+    final failed = st < 0 || (st == 0 && err != null) || tr.outcomeOk == false;
 
     final Widget statusBadge;
     if (_issues.isNotEmpty) {
@@ -1590,7 +1722,6 @@ child: TextField(
           constraints: BoxConstraints(
             minHeight: context.touchTargetAtLeast(17),
           ),
-          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1613,7 +1744,6 @@ child: TextField(
           constraints: BoxConstraints(
             minHeight: context.touchTargetAtLeast(17),
           ),
-          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1626,6 +1756,8 @@ child: TextField(
         ),
       );
     } else if (_isCodeDirty) {
+      // 编译在途时文本尚未编译通过，同样走这里（2026-12-27 用户裁定：
+      // 大脚本编译期间右下角必须是「未编译」，不得显示「就绪」）。
       final runningOld = _tEnabled ? ' (${l.lpRunningOldCode})' : '';
       statusBadge = Row(
         mainAxisSize: MainAxisSize.min,
@@ -1636,6 +1768,16 @@ child: TextField(
             '${l.lpUncompiled}$runningOld',
             style: monoOf(p, size: 11, color: p.accent),
           ),
+        ],
+      );
+    } else if (pending) {
+      // 文本此前编译过、这次是原地重编：不能说「未编译」，如实报「编译中」。
+      statusBadge = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.sync_rounded, size: 13, color: p.accent),
+          const SizedBox(width: 4),
+          Text(l.lpCompiling, style: monoOf(p, size: 11, color: p.accent)),
         ],
       );
     } else {
@@ -1649,32 +1791,41 @@ child: TextField(
       );
     }
 
-    // 宽窄屏统一：状态提示与 [行,列,字数,A-/A+] 同行右对齐；
-    // 只有放不下时才整体换行（换行后状态仍靠右）。
-    final metrics = Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: AuraSpace.sm,
+    // 2026-12-27 用户裁定：状态（就绪/未编译/编译失败）右对齐；坐标、字符
+    // 统计、字号调整左对齐。左侧指标放不下时在自身 Wrap 内换行，状态始终
+    // 贴右缘。
+    return Row(
+      key: const ValueKey('liveprog-status-bar'),
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          l.libLnCol(_cursorLine, _cursorCol),
-          style: monoOf(p, size: 11, color: p.textDim),
+        Expanded(
+          child: Wrap(
+            key: const ValueKey('liveprog-status-metrics'),
+            alignment: WrapAlignment.start,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AuraSpace.sm,
+            runSpacing: 2,
+            children: [
+              Text(
+                l.libLnCol(_cursorLine, _cursorCol),
+                style: monoOf(p, size: 11, color: p.textDim),
+              ),
+              Text(
+                l.lpChars(_code.text.length),
+                style: monoOf(p, size: 11, color: p.textDim),
+              ),
+              // UX-LIB-26：触屏字号缩放按钮（桌面 Ctrl+滚轮之外的人口）；
+              // 非默认字号时同一组内追加复位按钮（替代编辑区左上角悬浮 chip）。
+              ..._editorFontButtons(context, p, l),
+            ],
+          ),
         ),
-        Text(
-          l.lpChars(_code.text.length),
-          style: monoOf(p, size: 11, color: p.textDim),
+        const SizedBox(width: AuraSpace.sm),
+        KeyedSubtree(
+          key: const ValueKey('liveprog-status-badge'),
+          child: statusBadge,
         ),
-        // UX-LIB-26：触屏字号缩放按钮（桌面 Ctrl+滚轮之外的人口）；
-        // 非默认字号时同一组内追加复位按钮（替代编辑区左上角悬浮 chip）。
-        ..._editorFontButtons(context, p, l),
       ],
-    );
-
-    return OverflowBar(
-      alignment: MainAxisAlignment.spaceBetween,
-      overflowAlignment: OverflowBarAlignment.end,
-      spacing: AuraSpace.sm,
-      overflowSpacing: 2,
-      children: [metrics, statusBadge],
     );
   }
 
@@ -1684,9 +1835,10 @@ child: TextField(
     final l = AppLocalizations.of(context)!;
     final m = widget.model;
 
+    // 排版字号（连击缩放时滞后于目标字号，见 _layoutFontSize）。
     final codeStyle = monoOf(
       p,
-      size: _editorFontSize,
+      size: _layoutFontSize,
       color: p.text,
     ).copyWith(height: 1.5);
     final codeStrut = StrutStyle(
@@ -1695,16 +1847,17 @@ child: TextField(
       height: codeStyle.height,
       forceStrutHeight: true,
     );
-    final calculatedLineHeight = _calculateLineHeight(codeStyle);
-    final gutterFontSize = (_editorFontSize - 1.0).clamp(9.0, 22.0);
-    final lineCount = _code.text.split('\n').length;
-    final gutterWidth = LineNumberGutter.widthFor(
-      lineCount: lineCount,
-      fontSize: gutterFontSize,
-    );
-    final textScaler = MediaQuery.textScalerOf(context);
+    final compilePending = _tCompile.pending;
+    final hasCompiledSuccessfully = !_isCodeDirty &&
+        !compilePending &&
+        _tStatus == 1 &&
+        _tError == null &&
+        _tCompile.outcomeOk != false;
 
-    return PageScaffold(
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        PageScaffold(
       eyebrow: l.lpEyebrowDsp,
       title: l.lpTitleEditor,
       pageId: 'liveprog',
@@ -1738,10 +1891,9 @@ child: TextField(
                 listenable: m,
                 builder: (_, _) => LiveprogIdeToolbar(
                   isApplied: _tEnabled,
-                  isCompiling: _compiling,
+                  isCompiling: compilePending,
                   isCodeDirty: _isCodeDirty,
-                  hasCompiledSuccessfully:
-                      _tStatus == 1 && _tError == null && !_isCodeDirty,
+                  hasCompiledSuccessfully: hasCompiledSuccessfully,
                   isConsoleOpen: _showConsole,
                   isOutlineOpen: _showOutline,
                   isFindReplaceOpen: _showFindReplace,
@@ -1828,141 +1980,80 @@ child: TextField(
                         ),
                         child: LayoutBuilder(
                           builder: (context, box) {
-                            // 编辑区文本可用宽度 = 内容区 − 大纲栏 − 行号栏 − 左右 contentPadding
                             // UX-LIB-35：窄屏大纲改覆盖层，不占编辑区宽度。
                             final inlineOutline =
                                 _showOutline && box.maxWidth >= 600;
-                            final editorTextWidth =
-                                (box.maxWidth -
-                                        (inlineOutline ? 201.0 : 0.0) -
-                                        gutterWidth -
-                                        AuraSpace.md * 2)
-                                    .clamp(1.0, double.infinity);
-                            final lineMetrics = _resolveLineMetrics(
-                              slot: 'inline',
-                              text: _code.text,
-                              style: codeStyle,
-                              strutStyle: codeStrut,
-                              textWidth: editorTextWidth,
-                              textScaler: textScaler,
-                              fallbackLineAdvance: calculatedLineHeight,
-                            );
-
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (inlineOutline) ...[
-                                  SizedBox(
-                                    width: 200,
-                                    child: CodeOutlinePanel(
-                                      code: _code.text,
-                                      activeLine: _cursorLine,
-                                      onSelectLine: _gotoLine,
-                                    ),
-                                  ),
-                                  VerticalDivider(
-                                    width: 1,
-                                    thickness: 1,
-                                    color: p.hairline,
-                                  ),
-                                ],
-                                LineNumberGutter(
-                                  editorScrollCtrl: _editorScrollCtrl,
-                                  metrics: lineMetrics,
-                                  errorLines: _code.errorLines,
-                                  activeLine: _cursorLine,
-                                  onSelectLine: _gotoLine,
-                                  fontSize: gutterFontSize,
-                                  editorFontSize: _editorFontSize,
-                                ),
-                                Expanded(
-                                  child: CallbackShortcuts(
-                                    bindings: <ShortcutActivator, VoidCallback>{
-                                      const SingleActivator(
-                                        LogicalKeyboardKey.keyF,
-                                        control: true,
-                                      ): () {
-                                        setState(
-                                          () => _showFindReplace =
-                                              !_showFindReplace,
-                                        );
-                                      },
-                                      const SingleActivator(
-                                        LogicalKeyboardKey.keyS,
-                                        control: true,
-                                      ): _saveAs,
-                                      const SingleActivator(
-                                        LogicalKeyboardKey.enter,
-                                        control: true,
-                                      ): _compile,
-                                    },
-                                    child: Actions(
-                                      actions: <Type, Action<Intent>>{
-                                        _EelTabIntent: _EelTabAction(),
-                                      },
-                                      child: Shortcuts(
-                                        shortcuts:
-                                            const <ShortcutActivator, Intent>{
-                                              SingleActivator(
-                                                LogicalKeyboardKey.tab,
-                                              ): _EelTabIntent(
-                                                shift: false,
-                                              ),
-                                              SingleActivator(
-                                                LogicalKeyboardKey.tab,
-                                                shift: true,
-                                              ): _EelTabIntent(
-                                                shift: true,
-                                              ),
-                                            },
-                                        child: Theme(
-                                          data: Theme.of(context).copyWith(
-                                            textSelectionTheme:
-                                                TextSelectionThemeData(
-                                                  cursorColor: p.accent,
-                                                  selectionColor: p.accent
-                                                      .withValues(alpha: 0.28),
-                                                  selectionHandleColor:
-                                                      p.accent,
-                                                ),
+                            return _buildEditorRow(
+                              p: p,
+                              geometry: _inlineGeometry,
+                              scrollCtrl: _editorScrollCtrl,
+                              focusNode: _editorFocus,
+                              autofocus: false,
+                              dense: true,
+                              outline: inlineOutline
+                                  ? Row(
+                                      children: [
+                                        SizedBox(
+                                          width: 200,
+                                          child: CodeOutlinePanel(
+                                            code: _code.text,
+                                            activeLine: _cursorLine,
+                                            onSelectLine: _gotoLine,
                                           ),
-                                          child: ScrollConfiguration(
-behavior: const _EditorScrollBehavior(),
-child: TextField(
-                        autocorrect: false,
-                        enableSuggestions: false,
-                                            smartDashesType:
-                                                SmartDashesType.disabled,
-                                            smartQuotesType:
-                                                SmartQuotesType.disabled,
-                                            controller: _code,
-                                            focusNode: _editorFocus,
-                                            scrollController: _editorScrollCtrl,
-                                            maxLines: null,
-                                            expands: true,
-                                            style: codeStyle,
-                                            strutStyle: codeStrut,
-                                            cursorColor: p.accent,
-                                            cursorWidth: 2.5,
-                                            cursorRadius: const Radius.circular(
-                                              2,
-                                            ),
-                                            cursorOpacityAnimates: false,
-                                            decoration: const InputDecoration(
-                                              isDense: true,
-                                              border: InputBorder.none,
-                                              contentPadding: EdgeInsets.all(
-                                                AuraSpace.md,
-                                              ),
-                                            ),
-                                            onChanged: _onCodeChanged,
-                                          )),
                                         ),
-                                      ),
-                                    ),
+                                        VerticalDivider(
+                                          width: 1,
+                                          thickness: 1,
+                                          color: p.hairline,
+                                        ),
+                                      ],
+                                    )
+                                  : null,
+                              codeStyle: codeStyle,
+                              codeStrut: codeStrut,
+                              onChanged: _onCodeChanged,
+                              wrapEditor: (editor) => CallbackShortcuts(
+                                bindings: <
+                                  ShortcutActivator,
+                                  VoidCallback
+                                >{
+                                  const SingleActivator(
+                                    LogicalKeyboardKey.keyF,
+                                    control: true,
+                                  ): () {
+                                    setState(() =>
+                                        _showFindReplace = !_showFindReplace);
+                                  },
+                                  const SingleActivator(
+                                    LogicalKeyboardKey.keyS,
+                                    control: true,
+                                  ): _saveAs,
+                                  const SingleActivator(
+                                    LogicalKeyboardKey.enter,
+                                    control: true,
+                                  ): _compile,
+                                },
+                                child: Actions(
+                                  actions: <Type, Action<Intent>>{
+                                    _EelTabIntent: _EelTabAction(),
+                                  },
+                                  child: Shortcuts(
+                                    shortcuts: const <
+                                      ShortcutActivator,
+                                      Intent
+                                    >{
+                                      SingleActivator(
+                                        LogicalKeyboardKey.tab,
+                                      ): _EelTabIntent(shift: false),
+                                      SingleActivator(
+                                        LogicalKeyboardKey.tab,
+                                        shift: true,
+                                      ): _EelTabIntent(shift: true),
+                                    },
+                                    child: editor,
                                   ),
                                 ),
-                              ],
+                              ),
                             );
                           },
                         ),
@@ -2010,7 +2101,7 @@ child: TextField(
                   status: _tStatus,
                   error: _tError,
                   compileMs: _tCompileMs,
-                  isCompiling: _compiling,
+                  isCompiling: _tCompile.pending,
                   activeSliders: _activeSliders,
                   issues: _issues,
                   onGotoLine: _gotoLine,
@@ -2028,8 +2119,38 @@ child: TextField(
           mcTarget: _mc,
         ),
       ],
+    ),
+        _TickerModeObserver(onChanged: _onTickerModeChanged),
+      ],
     );
   }
+}
+
+/// 只订阅 TickerMode 的零尺寸探针：切页时仅它重建，不带动整页。
+class _TickerModeObserver extends StatefulWidget {
+  final ValueChanged<bool> onChanged;
+  const _TickerModeObserver({required this.onChanged});
+
+  @override
+  State<_TickerModeObserver> createState() => _TickerModeObserverState();
+}
+
+class _TickerModeObserverState extends State<_TickerModeObserver> {
+  bool? _last;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (_last == enabled) return;
+    _last = enabled;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onChanged(enabled);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /* ---- Tab 缩进意图 ---- */

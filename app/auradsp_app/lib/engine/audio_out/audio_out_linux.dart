@@ -29,6 +29,7 @@ import 'package:ffi/ffi.dart';
 import '../debug_log.dart';
 import '../native_library_loader.dart';
 import 'audio_out.dart';
+import 'linux_channel_map.dart';
 import 'pulse_context.dart';
 import 'pulse_simple_ffi.dart';
 
@@ -91,6 +92,9 @@ class PulseAudioOut implements AudioOut {
   Pointer<Void> _stream = nullptr;
   Pointer<Float>? _stage;
   int _stageFrames = 0;
+  LinuxChannelPlan? _plan;
+  int _planSrcCh = 0;
+  int _planOutCh = 0;
 
   @override
   bool started = false;
@@ -230,6 +234,15 @@ class PulseAudioOut implements AudioOut {
     }
   }
 
+  LinuxChannelPlan _planFor(int srcCh, int outCh) {
+    if (_plan == null || _planSrcCh != srcCh || _planOutCh != outCh) {
+      _plan = LinuxChannelPlan.forWidths(srcCh, outCh);
+      _planSrcCh = srcCh;
+      _planOutCh = outCh;
+    }
+    return _plan!;
+  }
+
   @override
   void write(Float32List src, {required int frames, int srcCh = 2}) {
     final lib = _lib;
@@ -245,37 +258,16 @@ class PulseAudioOut implements AudioOut {
       _stageFrames = frames;
     }
     final stage = _stage!;
+    final stageView = stage.asTypedList(need);
     if (srcCh == outCh) {
       // 源宽与设备宽一致：整块直拷（多声道直出，不做任何折叠）。
       for (var i = 0; i < need && i < src.length; i++) {
-        stage[i] = src[i];
-      }
-    } else if (outCh == 2) {
-      // 设备只有立体声：多声道下混到 L/R（取 FL/FR，其余丢弃）。
-      // 这是「设备兜不住」的诚实降级，不是把文件折成 2 声道——
-      // 文件的多声道处理仍由引擎按 channels.count 跑。
-      if (srcCh == 1) {
-        for (var i = 0; i < frames; i++) {
-          stage[i * 2] = src[i];
-          stage[i * 2 + 1] = src[i];
-        }
-      } else {
-        for (var i = 0; i < frames; i++) {
-          stage[i * 2] = src[i * srcCh];
-          stage[i * 2 + 1] = src[i * srcCh + 1];
-        }
+        stageView[i] = src[i];
       }
     } else {
-      // 设备有多声道但源是立体声：FL/FR 落前两声道，其余补零
-      // （环绕静默是正确语义——不复制立体声到环绕，免成伪环绕）。
-      for (var i = 0; i < frames; i++) {
-        stage[i * outCh] = src[i * srcCh];
-        stage[i * outCh + 1] =
-            srcCh > 1 ? src[i * srcCh + 1] : src[i * srcCh];
-        for (var c = 2; c < outCh; c++) {
-          stage[i * outCh + c] = 0;
-        }
-      }
+      // APP1-74：不等宽走统一声道表（散射/下混与 engine/chain/channel_map.h
+      // 同口径），不再把多声道内容整组清零。
+      _planFor(srcCh, outCh).writeFloat(src, 0, stageView, 0, frames);
     }
     final pErr = malloc<Int32>();
     try {

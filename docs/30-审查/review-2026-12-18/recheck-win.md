@@ -32,6 +32,8 @@
 
 - INS-02 [中] **仍在** — 四支 build_*.sh 仍在 `installer/linux/{appimage,deb,driver,portable}/`；裁定点：删 vs 保留。
 - INS-03 [中] **仍在** — packkit 仍 `enable=1` 无 index `driver_deb.py:98`，驱动包 Version 无修订号 `:74`（主包 deb.py:79 有 -1）。
+- INS-03 → **2026-12-28 工程部分已修**（配置补 `index=2` + 自检卡号检查 + 发布自检逐项核对 + 单测）；Version 修订号仍待裁定。
+
 - INS-05 [中] **仍在** — dirty 仅 WARN `release.py:382`，不查分支/tag/CI；裁定点：硬门 vs 档位。
 - INS-11 [中] **部分修** — addons 缺包已 die `resources.py:190`；SHA256SUMS 缺失仍整段跳过对账 `:196-205`，user_data 隔离仍只认正斜杠 `:148`。
 - INS-17 [低] **仍在** — archives.py:4 仍称逐字节可复现，zf.write 写 mtime `:31,43`。
@@ -39,12 +41,16 @@
 - INS-24 [高] **已修** — 编排默认 production+verify `release_plan.py:155-165`（1d45a152）。
 - INS-27 [中] **仍在** — 仍 export_test_certificate `installer_build.py:105`，无消费者问题未变。
 - INS-38 [中] **仍在** — install_vaio.ps1 exit 0 多处 `:461,545,592`，分发前 Test-DriverFiles exit 4 `:468`。
+- INS-38 → **2026-12-28 已修**（exit 9；卸载不查驱动文件；头表／README／App 文案同步）。
 - INS-48 [中] **仍在** — CreateDirectoryW(nullptr) 后再 ApplyProtectedDacl `bootstrapper.cpp:563-569`；裁定点：父目录选址。
 - INS-49 [中] **部分修** — INS-24 后编排默认 production；但 SKIP 宏下 VerifyTrustedPublisher 恒 true `bootstrapper.cpp:283-287`，CMake OFF 无 WARNING 口径未变。
 - INS-51 [中] **仍在** — 无 GetExitCodeProcess（bootstrapper 全文无命中），向导 silent 恒 _closeWindow `app.dart:718,800`。
 - INS-77 [中] **仍在** — test_android_deploy_unit 仅 README 手跑 `installer/android/README.md:125`，不在 workflow。
 - INS-82 [中] **仍在** — --what-if 无条件 return 0 在 blocking 检查之前 `packkit/android/cli.py:168-175`。
+- INS-82 → **2026-12-28 已修**（what-if 有 FAIL 门 → 退出码 2；验签先于复制）。
 - INS-93 [中] **仍在** — CI 全 ubuntu-latest `.github/workflows/ci.yml`，deb Depends libc6>=2.35 `deb.py:70`，基线未强制。
+- INS-93 → **2026-12-28 文档部分已修**（01 §5 按实际工作流改写）；glibc 2.35 基线是否强制仍待裁定（待处理列表 §1.3）。
+
 
 ## PLG（12）
 
@@ -57,8 +63,12 @@
 - PLG-50 [中] **仍在** — CLAP process 报错只写实例 m_bypassed `clap_instance.cpp:581`，isBypassedSlot 不读实例态 `plugin_host_manager.cpp:524-540`。
 - PLG-55 [中] **仍在** — 固定 .tmp 名、无 fsync `preset_io.h:17-19,44-63`。
 - PLG-57 [低] **仍在** — ARM64 判 64、peIs64Bit 未知回 true `win32_util.cpp:88-90,140-145`；ARM64 支持口径待裁定。
+- PLG-57 → **2026-12-28 复核＋清理**（路由走 `pluginBinaryBitness` 三态；零调用方的 `peIs64Bit` 已删；ARM64 口径待裁定）。
 - PLG-60 [低] **仍在** — abandon 仅登记、module_close 不查名单 `module_linux.cpp:80-95`。
+- PLG-60 → **2026-12-28 复核**（close 不查登记表是有意的；新增 `smoke_module_abandon_contract` 机检纪律；下沉强制待裁定）。
 - PLG-61 [低] **仍在** — SEH 覆盖面与字面口径不一致（vst2_instance.cpp:102-138 等），属表述裁定。
+- PLG-61 → **2026-12-28 复核已完成**（守卫覆盖面登记到 `engine/AGENT.md` §5；活文档无窄口径表述）。
+
 - PLG-77 [低] **仍在** — 音乐位置恒 0 标 valid `vst3_instance.cpp:1712-1726`、`vst2_instance.cpp:1220,1232`。
 
 ## 计数

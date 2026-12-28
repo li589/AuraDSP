@@ -118,6 +118,8 @@
   "setUninstallDriver": "ドライバーをアンインストール",
   "setVaioUninstallOk": "AuraVAIO ドライバーをアンインストールしました",
   "setVaioUninstallUnverified": "ドライバーのアンインストールが反映されていません：AuraVAIO デバイスがまだ検出されます",
+  "setVaioUninstallNeedAdmin": "AuraVAIO のアンインストールが完了しませんでした (終了コード 2)：管理者権限が必要です。UAC のダイアログで許可してください",
+  "setVaioUninstallPkgLeft": "AuraVAIO のアンインストールが完了しませんでした (終了コード 9)：デバイスノードは削除されましたが、ドライバーパッケージが DriverStore に残っています。再起動後にもう一度アンインストールしてください。詳細: %TEMP%/auradsp-vaio-install.log",
   "setDriverUninstallFailed": "アンインストールが完了しませんでした",
   "setRedetect": "検出",
   "setWasapiDesc": "システム標準の WASAPI 共有/排他オーディオエンジン。追加ドライバー不要",
@@ -166,7 +168,6 @@
   "compScHpf": "サイドチェーン ローカット",
   "compHintScHpf": "6次ハイパス。-3 dB 点は設定値の約 2.86 倍です。0 = オフ。",
   "compMultibandSummary": "マルチバンド · {n} バンド参加",
-  "compMultiband": "マルチバンド圧縮",
   "compMultibandUnsupported": "Android のシステム音声では真のマルチバンドは未対応です。デスクトップ/Windows で使用してください。",
   "compBandEnable": "有効",
   "compBandSolo": "ソロ",
@@ -386,15 +387,7 @@
   "channelWidthNotApplied": "幅は未適用：{reason}",
   "sessionReplayFailedHint": "{n} 件のパラメータの再適用に失敗しました",
   "latencyLabel": "遅延",
-  "latencyMs": "遅延 {n}ms",
   "latencyTip": "アルゴリズム追加レイテンシ：遅延を生む効果のみ加算（例：リバーブ +30ms）。低遅延効果は 0ms",
-  "@latencyMs": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "dspBypassHint": "DSP バイパス中 · クリックで処理を再開",
   "dspActiveHint": "DSP 処理中 · クリックでグローバルバイパスを切り替え",
   "pdcLatencyTooltip": "DSPチェーン総遅延: {ms} ms\nクリックで有効なエフェクトのパルス遅延を個別に再測定",
@@ -433,8 +426,6 @@
     }
   },
   "bassBoost": "ベースブースト",
-  "bassGain": "ブースト量",
-  "reverb": "リバーブ",
   "reverbPreset": "プリセット",
   "stereoWiden": "ステレオ拡張",
   "postGain": "出力ゲイン",
@@ -448,6 +439,11 @@
   "themeAuraDark": "Aura ダーク",
   "themeAuraLight": "Aura ライト",
   "themeAurora": "Aurora",
+  "themeMist": "朝霧",
+  "themePaper": "紙墨",
+  "themeNord": "ノルド",
+  "themeTokyoNight": "東京ナイト",
+  "themeRosePine": "ローズパイン",
   "language": "言語",
   "spectrum": "リアルタイムスペクトル",
   "noAudio": "アイドル — エンジンに音声ストリームなし",
@@ -783,11 +779,12 @@
   "visualizerThemeAuroraGlow": "オーロラグロー",
   "visualizerThemeEmeraldMist": "エメラルドミスト",
   "themeSwitchTip": "配色を切り替え",
-  "stereoWidenHint": "拡張度を上げると側面成分が強まり、センターは保たれ音量は変わりません",
+  "themeMore": "その他の配色",
+  "themeGalleryTitle": "配色ギャラリー",
+  "themeGalleryHint": "UI の配色を選択します。ライト/ダークテーマは即時に反映されます。",
   "railCollapseTip": "サイドバーを折りたたむ",
   "railExpandTip": "サイドバーを展開",
   "navLiveprog": "スクリプト",
-  "lpUnload": "解放",
   "lpStatusOk": "実行中",
   "lpStatusIdle": "未読込",
   "lpStatusError": "コンパイル失敗",
@@ -798,7 +795,6 @@
   "lpBlockedByLint": "赤く表示された構造上の問題を修正してからコンパイルしてください",
   "lpCodeMismatch": "プリセット保存時とスクリプトが異なります。スライダー値が対応しない可能性があります",
   "lpCompiling": "コンパイル中…",
-  "lpCompileTook": "前回コンパイル {t}",
   "@lpCompileTook": {
     "placeholders": {
       "t": {
@@ -1093,7 +1089,6 @@
   "spatialHeadPitchInfo": "手動ピッチ角（2 自由度目）。自動追従オン時は外部データで上書き。",
   "spatialHeadPort": "ポート",
   "spatialHeadNoData": "自動追従中にデータがない場合、頭部は 0° を保持し、スライダーは操作できません。",
-  "spatialHeadRoll": "頭部ロール",
   "spatialHeadPortInvalid": "ポートは 1〜65535 の整数で入力してください",
   "spatialHeadRecenter": "頭部をリセンター",
   "spatialDistance": "音源距離",
@@ -1645,6 +1640,8 @@
   "lpCollapseEditor": "折りたたむ",
   "lpUncompiled": "未コンパイル",
   "lpRunningOldCode": "前回のコードを実行中",
+  "lpCompileTimeout": "コンパイルがタイムアウト：エンジンが時間内に完了せず、スクリプトは読み込まれていません",
+  "lpCompileInterrupted": "コンパイルが中断されました（オーディオエンジンが再起動）。スクリプトは読み込まれていません。再度コンパイルしてください",
   "lpCompileSuccess": "コンパイル成功",
   "lpCompilingScript": "スクリプトをコンパイル中…",
   "lpEyebrowDsp": "プログラマブル DSP",

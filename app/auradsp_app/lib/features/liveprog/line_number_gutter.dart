@@ -1,24 +1,78 @@
 /*
  * line_number_gutter.dart — Liveprog IDE 编辑器行号栏
  *
- * 架构重构（单一直驱虚拟化视口）：
- * 1. 彻底移除 Scrollable/ListView，根绝系统在行号列自动生成二次死滑动条；
- * 2. 由 editorScrollCtrl 单一直驱，仅渲染视口内可见行（startIdx..endIdx）；
- * 3. 几何坐标与 TextField 排版管线共用同一份 EditorLineMetrics（逐逻辑行实测），
- *    长行软换行后行号仍与对应逻辑行首行严格对齐，后续行号依次顺延；
- * 4. 行号文字的 strut 高度强制等于实测行高，消除“行号比正文略偏下”的累积漂移；
+ * 架构（单一直驱虚拟化视口）：
+ * 1. 不用 Scrollable/ListView，根绝系统在行号列自动生成二次死滑动条；
+ * 2. 由 editorScrollCtrl 单一直驱，仅渲染视口内可见行；
+ * 3. 几何来源是 [EditorLineGeometry]：
+ *    - [EditorParagraphGeometry]（生产）：直接查编辑器 RenderEditable 刚排好的
+ *      段落——每个可见逻辑行问一次光标矩形，零预排。字号缩放、软换行、
+ *      超长单行、CJK 回退字体全都与正文严格同源，不可能错位；
+ *    - [EditorLineMetrics]（预排几何表）：外部已算好逐行 top/height 的场合。
+ * 4. 行号文字的 strut 高度强制等于正文行高，消除「行号比正文略偏下」的
+ *    累积漂移；
  * 5. 完整保留 InkWell、Icon 与 Text 原生交互，支持错误行标红与点击跳转。
+ *
+ * 2026-12-27 重做几何来源。此前 [EditorLineMetrics.compute] 对全文逐逻辑行
+ * 各起一次 TextPainter 排版：200KB / 3400 行脚本要 170ms，每次字号缩放、
+ * 每次编辑都重跑；超长单行走「采样估算」，估算误差随缩放累积成行号错位。
+ * 现在这些成本与误差都不再存在——行号栏读的就是正文段落的真实几何。
  */
 
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart'
+    show BoxParentData, RenderEditable, RenderObject;
 
 import '../../core/design.dart';
 import '../../core/theme.dart';
 
-/// 逻辑行排版几何：由与编辑器同款 TextPainter 预量，行号栏与编辑器共用一份
-class EditorLineMetrics {
+/// 一条可见逻辑行在行号栏坐标系里的几何（y = 0 为行号栏顶边）。
+class EditorVisibleLine {
+  const EditorVisibleLine({
+    required this.index,
+    required this.top,
+    required this.height,
+    required this.advance,
+  });
+
+  /// 逻辑行下标（0 基）。
+  final int index;
+
+  /// 逻辑行顶边（行号栏坐标）。
+  final double top;
+
+  /// 逻辑行总高（含软换行折出的可视行）。
+  final double height;
+
+  /// 单个可视行高。
+  final double advance;
+}
+
+/// 行号栏几何来源。
+abstract class EditorLineGeometry {
+  const EditorLineGeometry();
+
+  /// 逻辑行总数（空文本按 1 行计）。
+  int get lineCount;
+
+  /// 单个可视行高；尚未排版时为 0。
+  double get lineAdvance;
+
+  /// 文本坐标系（未减滚动偏移）下逻辑行 [index]（0 基）的顶边；
+  /// 几何尚不可用时返回 null。
+  double? topOfLine(int index);
+
+  /// 当前视口内的逻辑行（按行号升序）。[scrollOffset] 为编辑器滚动偏移。
+  List<EditorVisibleLine> visibleLines({
+    required double viewportHeight,
+    required double scrollOffset,
+  });
+}
+
+/// 预排几何表：逐逻辑行的文本坐标 top / 总高，以及统一的可视行高。
+class EditorLineMetrics extends EditorLineGeometry {
   const EditorLineMetrics({
     required this.tops,
     required this.heights,
@@ -32,99 +86,15 @@ class EditorLineMetrics {
   final List<double> heights;
 
   /// 单个可视行的精确行高（strut 强制，全文本一致）
+  @override
   final double lineAdvance;
 
+  @override
   int get lineCount => tops.length;
 
-  /// 与 TextField 完全同参量排版，逐逻辑行累计高度
-  static EditorLineMetrics compute({
-    required String text,
-    required TextStyle style,
-    required StrutStyle strutStyle,
-    required double textWidth,
-    required TextScaler textScaler,
-    required double fallbackLineAdvance,
-  }) {
-    final lines = text.split('\n');
-    final tops = <double>[];
-    final heights = <double>[];
-    final painter = TextPainter(
-      textDirection: TextDirection.ltr,
-      strutStyle: strutStyle,
-      textScaler: textScaler,
-    );
-
-    var y = 0.0;
-    var lineAdvance = 0.0;
-    const longLineThreshold = 4096;
-
-    double layoutLine(String line) {
-      // 空行也必须占一个可视行：用空格驱动排版，避免 0 高度
-      if (line.length <= longLineThreshold) {
-        painter.text = TextSpan(text: line.isEmpty ? ' ' : line, style: style);
-        if (textWidth > 1) {
-          painter.layout(maxWidth: textWidth);
-        } else {
-          painter.layout();
-        }
-        final lineMetrics = painter.computeLineMetrics();
-        final advance =
-            lineMetrics.isEmpty ? fallbackLineAdvance : lineMetrics.first.height;
-        if (advance > 0) lineAdvance = advance;
-        final visualCount = lineMetrics.isEmpty ? 1 : lineMetrics.length;
-        return advance > 0 ? advance * visualCount : fallbackLineAdvance;
-      }
-
-      // 超大单行（如 200KB 压缩脚本）整行 layout 会阻塞数百毫秒；
-      // 先量一段样本估算每可视行字符数，再按约 16 个可视行分块累加高度。
-      final sampleLen = math.min(line.length, 2000);
-      painter.text = TextSpan(text: line.substring(0, sampleLen), style: style);
-      if (textWidth > 1) {
-        painter.layout(maxWidth: textWidth);
-      } else {
-        painter.layout();
-      }
-      final sampleMetrics = painter.computeLineMetrics();
-      final sampleAdvance =
-          sampleMetrics.isEmpty ? fallbackLineAdvance : sampleMetrics.first.height;
-      if (sampleAdvance > 0) lineAdvance = sampleAdvance;
-      final sampleVisual = sampleMetrics.isEmpty ? 1 : sampleMetrics.length;
-      final charsPerLine = sampleLen / sampleVisual;
-      final chunkChars = math.max(256, (charsPerLine * 16).round());
-
-      var total = 0.0;
-      for (var start = 0; start < line.length; start += chunkChars) {
-        final end = math.min(start + chunkChars, line.length);
-        painter.text = TextSpan(text: line.substring(start, end), style: style);
-        if (textWidth > 1) {
-          painter.layout(maxWidth: textWidth);
-        } else {
-          painter.layout();
-        }
-        final lineMetrics = painter.computeLineMetrics();
-        final advance =
-            lineMetrics.isEmpty ? fallbackLineAdvance : lineMetrics.first.height;
-        if (advance > 0) lineAdvance = advance;
-        final visualCount = lineMetrics.isEmpty ? 1 : lineMetrics.length;
-        total += advance > 0 ? advance * visualCount : fallbackLineAdvance;
-      }
-      return total;
-    }
-
-    for (final line in lines) {
-      final total = layoutLine(line);
-      tops.add(y);
-      heights.add(total);
-      y += total;
-    }
-    painter.dispose();
-
-    return EditorLineMetrics(
-      tops: tops,
-      heights: heights,
-      lineAdvance: lineAdvance > 0 ? lineAdvance : fallbackLineAdvance,
-    );
-  }
+  @override
+  double? topOfLine(int index) =>
+      index < 0 || index >= tops.length ? null : tops[index];
 
   /// 二分查找首个起点 ≥ [y] 的行索引（可能等于 lineCount，由调用方钳位）
   int indexAtOrAfter(double y) {
@@ -140,11 +110,204 @@ class EditorLineMetrics {
     }
     return lo;
   }
+
+  @override
+  List<EditorVisibleLine> visibleLines({
+    required double viewportHeight,
+    required double scrollOffset,
+  }) {
+    if (viewportHeight <= 0 || tops.isEmpty) return const [];
+    // 与正文 contentPadding.top（AuraSpace.md）对齐。
+    double topOf(int i) => AuraSpace.md + tops[i] - scrollOffset;
+    // 从视口上方最近一行开始，以覆盖「起于视口上方、仍向下折行进入视口」的长行。
+    final startIdx =
+        (indexAtOrAfter(scrollOffset - AuraSpace.md) - 1).clamp(0, tops.length - 1);
+    final out = <EditorVisibleLine>[];
+    for (var i = startIdx; i < tops.length; i++) {
+      final top = topOf(i);
+      if (top > viewportHeight) break;
+      out.add(EditorVisibleLine(
+        index: i,
+        top: top,
+        height: math.max(lineAdvance, heights[i]),
+        advance: lineAdvance,
+      ));
+    }
+    return out;
+  }
+}
+
+/// 编辑器真实段落几何：只查可见行，零预排。
+///
+/// [editorKey] 挂在编辑器子树根上；[lineStartsOf] 提供各逻辑行首的当前文本
+/// 偏移（`[0] == 0`）。
+///
+/// 查询时机（2026-12-27）：RenderEditable 的光标矩形要做物理像素对齐，内部
+/// 走 localToGlobal，要求整条祖先链都已排版——编辑器自己还在等本帧重排
+/// （首帧 / 改字号 / 改文本）时读到的是旧段落，首帧还会触发断言。所以查询
+/// 前先看 `debugNeedsLayout`：在等就沿用上一轮结果并回调 [onDeferred]
+/// （宿主帧后重建一次再取最新）；不在等才真正查询。纯滚动不改段落，永远
+/// 走即时路径。
+class EditorParagraphGeometry extends EditorLineGeometry {
+  EditorParagraphGeometry({
+    required this.editorKey,
+    required this.lineStartsOf,
+    this.onDeferred,
+  });
+
+  final GlobalKey editorKey;
+  final List<int> Function() lineStartsOf;
+
+  /// 段落尚待排版、本轮只能沿用旧几何时的回调（在布局阶段调用：宿主应
+  /// 安排帧后重建，不得同步 setState）。
+  final VoidCallback? onDeferred;
+
+  List<int> get _lineStarts => lineStartsOf();
+
+  List<EditorVisibleLine>? _lastVisible;
+
+  @override
+  int get lineCount {
+    final s = _lineStarts;
+    return s.isEmpty ? 1 : s.length;
+  }
+
+  RenderObject? get _root => editorKey.currentContext?.findRenderObject();
+
+  RenderEditable? get _editable {
+    final root = _root;
+    if (root == null) return null;
+    RenderEditable? found;
+    void visit(RenderObject o) {
+      if (found != null) return;
+      if (o is RenderEditable) {
+        found = o;
+        return;
+      }
+      o.visitChildren(visit);
+    }
+
+    visit(root);
+    return found;
+  }
+
+  /// 编辑器子树根（[editorKey] 所在子树的 RenderObject）。
+  RenderObject? get root => _root;
+
+  /// 当前编辑器的 RenderEditable（尚未挂载时为 null）。供同样只读段落
+  /// 几何的调用方使用（如 [SearchHighlightPainter]）；调用方自行判断
+  /// 是否可查（见 [ready]）。
+  RenderEditable? get editable => _editable;
+
+  /// 编辑器段落此刻是否可查（已排版且本帧不再重排）。
+  bool get _ready => ready;
+
+  /// 对外可查性判断（含义同 [_ready]）。
+  bool get ready {
+    final e = _editable;
+    return e != null && e.attached && !e.debugNeedsLayout;
+  }
+
+  @override
+  double get lineAdvance {
+    if (!_ready) return 0;
+    return _editable!.preferredLineHeight;
+  }
+
+  /// [editable] 各逻辑行首偏移的当前取值（`[0] == 0`）。
+  List<int> get lineStarts => _lineStarts;
+
+  /// RenderEditable 左上角相对编辑器子树根的偏移（contentPadding 等）。
+  /// 编辑器子树上一帧已整体排完并定位，逐级 parentData 相加即得。
+  static Offset insetOf(RenderEditable editable, RenderObject root) {
+    var dx = 0.0, dy = 0.0;
+    RenderObject? n = editable;
+    while (n != null && !identical(n, root)) {
+      final pd = n.parentData;
+      if (pd is BoxParentData) {
+        dx += pd.offset.dx;
+        dy += pd.offset.dy;
+      }
+      n = n.parent;
+    }
+    return Offset(dx, dy);
+  }
+
+  /// 逻辑行顶边（编辑器局部坐标：已含滚动，y=0 为视口顶）。
+  ///
+  /// 取行首光标矩形：矩形高等于行高（非 web 平台 cursorHeight 回落
+  /// preferredLineHeight），故 `bottom - 行高` 即行顶边，不依赖平台常量；
+  /// 误差仅剩引擎自己的物理像素对齐（≤ 1 物理像素，与正文光标同栅格）。
+  static double _localTopOf(RenderEditable e, int lineStart, double advance) =>
+      e
+          .getLocalRectForCaret(TextPosition(offset: lineStart))
+          .bottom -
+      advance;
+
+  @override
+  double? topOfLine(int index) {
+    if (!_ready || index < 0 || index >= _lineStarts.length) return null;
+    final e = _editable!;
+    final advance = e.preferredLineHeight;
+    if (!(advance > 0)) return null;
+    return _localTopOf(e, _lineStarts[index], advance) + e.offset.pixels;
+  }
+
+  @override
+  List<EditorVisibleLine> visibleLines({
+    required double viewportHeight,
+    required double scrollOffset,
+  }) {
+    final lineStarts = _lineStarts;
+    if (lineStarts.isEmpty || !_ready) {
+      if (lineStarts.isNotEmpty) onDeferred?.call();
+      return _lastVisible ?? const [];
+    }
+    final e = _editable!;
+    final root = _root!;
+    final advance = e.preferredLineHeight;
+    if (!(advance > 0) || viewportHeight <= 0) return const [];
+
+    final inset = insetOf(e, root).dy;
+    // 视口底在编辑器局部坐标里的位置。
+    final limit = viewportHeight - inset;
+    double topOf(int i) => _localTopOf(e, lineStarts[i], advance);
+
+    // 二分找视口顶所在逻辑行：行顶边单调递增，取最后一个顶边 ≤ 0 的行
+    // （它可能起于视口上方、仍向下折行进入视口）。
+    var lo = 0;
+    var hi = lineStarts.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi + 1) >> 1;
+      if (topOf(mid) <= 0) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    final out = <EditorVisibleLine>[];
+    for (var i = lo; i < lineStarts.length; i++) {
+      final top = topOf(i);
+      if (top > limit) break;
+      final nextTop = i + 1 < lineStarts.length ? topOf(i + 1) : top + advance;
+      out.add(EditorVisibleLine(
+        index: i,
+        top: inset + top,
+        height: math.max(advance, nextTop - top),
+        advance: advance,
+      ));
+    }
+    _lastVisible = out;
+    return out;
+  }
 }
 
 class LineNumberGutter extends StatelessWidget {
   final ScrollController editorScrollCtrl;
-  final EditorLineMetrics metrics;
+
+  /// 行号几何来源（见 [EditorLineGeometry]）。
+  final EditorLineGeometry geometry;
   final Set<int> errorLines;
   final int activeLine;
   final ValueChanged<int> onSelectLine;
@@ -155,15 +318,21 @@ class LineNumberGutter extends StatelessWidget {
   /// 在初始渲染及 A+/A- 缩放后出现基线/行高偏离。缺省时保留旧行为。
   final double? editorFontSize;
 
+  /// 额外的重建信号：几何来源在编辑器尚待重排的帧里只能沿用旧结果，宿主
+  /// 在帧后触发它，行号栏自己重建一次取最新段落（不整页重建——页面重建
+  /// 会让编辑器再次标脏，形成「等一帧→重建→再等一帧」的死循环）。
+  final Listenable? refreshListenable;
+
   const LineNumberGutter({
     super.key,
     required this.editorScrollCtrl,
-    required this.metrics,
+    required this.geometry,
     required this.errorLines,
     required this.activeLine,
     required this.onSelectLine,
     this.fontSize = 11.5,
     this.editorFontSize,
+    this.refreshListenable,
   });
 
   /// 自适应行号宽度：随字号与行数位数动态调整（页面需提前用它算编辑区可用宽度）
@@ -176,7 +345,7 @@ class LineNumberGutter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
-    final count = metrics.lineCount < 1 ? 1 : metrics.lineCount;
+    final count = geometry.lineCount < 1 ? 1 : geometry.lineCount;
     final gutterWidth = widthFor(lineCount: count, fontSize: fontSize);
 
     // 行号文字的行盒高度强制等于实测行高 → 与正文同一基线比例，无累积漂移。
@@ -185,7 +354,9 @@ class LineNumberGutter extends StatelessWidget {
     final double strutFontSize = editorFontSize ?? fontSize;
     final double textHeight = editorFontSize != null
         ? 1.5
-        : (metrics.lineAdvance > 0 ? metrics.lineAdvance / fontSize : 1.5);
+        : (geometry.lineAdvance > 0
+            ? geometry.lineAdvance / fontSize
+            : 1.5);
 
     return Container(
       width: gutterWidth,
@@ -206,112 +377,105 @@ class LineNumberGutter extends StatelessWidget {
           );
         },
         child: ClipRect(
-        child: AnimatedBuilder(
-          animation: editorScrollCtrl,
-          builder: (context, _) {
-            final scrollOffset =
-                editorScrollCtrl.hasClients ? editorScrollCtrl.offset : 0.0;
+          child: AnimatedBuilder(
+            animation: refreshListenable == null
+                ? editorScrollCtrl
+                : Listenable.merge([editorScrollCtrl, refreshListenable]),
+            builder: (context, _) {
+              final scrollOffset =
+                  editorScrollCtrl.hasClients ? editorScrollCtrl.offset : 0.0;
 
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final height = constraints.maxHeight;
-                if (height <= 0 || metrics.lineCount == 0) {
-                  return const SizedBox.shrink();
-                }
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  final height = constraints.maxHeight;
+                  final lines = height <= 0 || geometry.lineCount == 0
+                      ? const <EditorVisibleLine>[]
+                      : geometry.visibleLines(
+                          viewportHeight: height,
+                          scrollOffset: scrollOffset,
+                        );
 
-                // 仅渲染视口内可见的逻辑行（0-based）；从视口上方最近一行开始，
-                // 以覆盖“起于视口上方、仍向下折行进入视口”的长行。
-                final startIdx =
-                    (metrics.indexAtOrAfter(scrollOffset - AuraSpace.md) - 1)
-                        .clamp(0, metrics.lineCount - 1);
-                final endIdx = (metrics
-                            .indexAtOrAfter(
-                                scrollOffset + height - AuraSpace.md) -
-                        1)
-                    .clamp(startIdx, metrics.lineCount - 1);
+                  final children = <Widget>[];
+                  for (final line in lines) {
+                    final lineNum = line.index + 1;
+                    final isError = errorLines.contains(lineNum);
+                    final isActive = lineNum == activeLine;
 
-                final children = <Widget>[];
-                for (int i = startIdx; i <= endIdx; i++) {
-                  final lineNum = i + 1;
-                  final top = AuraSpace.md +
-                      metrics.tops[i] -
-                      scrollOffset;
-                  final isError = errorLines.contains(lineNum);
-                  final isActive = lineNum == activeLine;
+                    Color numColor;
+                    FontWeight weight = FontWeight.normal;
+                    if (isError) {
+                      numColor = p.error;
+                      weight = FontWeight.bold;
+                    } else if (isActive) {
+                      numColor = p.text;
+                      weight = FontWeight.w600;
+                    } else {
+                      numColor = p.textDim;
+                    }
 
-                  Color numColor;
-                  FontWeight weight = FontWeight.normal;
-                  if (isError) {
-                    numColor = p.error;
-                    weight = FontWeight.bold;
-                  } else if (isActive) {
-                    numColor = p.text;
-                    weight = FontWeight.w600;
-                  } else {
-                    numColor = p.textDim;
-                  }
-
-                  children.add(
-                    Positioned(
-                      top: top,
-                      left: 0,
-                      right: 0,
-                      height: metrics.heights[i],
-                      child: InkWell(
-                        onTap: () => onSelectLine(lineNum),
-                        child: Align(
-                          alignment: Alignment.topRight,
-                          child: SizedBox(
-                            // 行号只占逻辑行首行（换行折出的后续可视行留空）
-                            height: metrics.lineAdvance,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  if (isError) ...[
-                                    Icon(
-                                      Icons.error_outline_rounded,
-                                      size: (fontSize * 0.85).clamp(8.0, 13.0),
-                                      color: p.error,
+                    children.add(
+                      Positioned(
+                        top: line.top,
+                        left: 0,
+                        right: 0,
+                        height: line.height,
+                        child: InkWell(
+                          onTap: () => onSelectLine(lineNum),
+                          child: Align(
+                            alignment: Alignment.topRight,
+                            child: SizedBox(
+                              // 行号只占逻辑行首行（换行折出的后续可视行留空）
+                              height: line.advance,
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.center,
+                                  children: [
+                                    if (isError) ...[
+                                      Icon(
+                                        Icons.error_outline_rounded,
+                                        size:
+                                            (fontSize * 0.85).clamp(8.0, 13.0),
+                                        color: p.error,
+                                      ),
+                                      const SizedBox(width: 2),
+                                    ],
+                                    Text(
+                                      '$lineNum',
+                                      strutStyle: StrutStyle(
+                                        fontFamily: monoOf(p, size: fontSize)
+                                            .fontFamily,
+                                        fontSize: strutFontSize,
+                                        height: textHeight,
+                                        forceStrutHeight: true,
+                                      ),
+                                      style: monoOf(p,
+                                              size: fontSize, color: numColor)
+                                          .copyWith(
+                                        fontWeight: weight,
+                                        height: textHeight,
+                                      ),
                                     ),
-                                    const SizedBox(width: 2),
                                   ],
-                                  Text(
-                                    '$lineNum',
-                                    strutStyle: StrutStyle(
-                                      fontFamily: monoOf(p, size: fontSize)
-                                          .fontFamily,
-                                      fontSize: strutFontSize,
-                                      height: textHeight,
-                                      forceStrutHeight: true,
-                                    ),
-                                    style: monoOf(p,
-                                            size: fontSize, color: numColor)
-                                        .copyWith(
-                                      fontWeight: weight,
-                                      height: textHeight,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                }
+                    );
+                  }
 
-                return Stack(
-                  clipBehavior: Clip.hardEdge,
-                  children: children,
-                );
-              },
-            );
-          },
-        ),
+                  return Stack(
+                    clipBehavior: Clip.hardEdge,
+                    children: children,
+                  );
+                },
+              );
+            },
+          ),
         ),
       ),
     );

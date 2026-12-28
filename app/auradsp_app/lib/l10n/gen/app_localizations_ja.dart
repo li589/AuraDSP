@@ -258,6 +258,14 @@ class AppLocalizationsJa extends AppLocalizations {
       'ドライバーのアンインストールが反映されていません：AuraVAIO デバイスがまだ検出されます';
 
   @override
+  String get setVaioUninstallNeedAdmin =>
+      'AuraVAIO のアンインストールが完了しませんでした (終了コード 2)：管理者権限が必要です。UAC のダイアログで許可してください';
+
+  @override
+  String get setVaioUninstallPkgLeft =>
+      'AuraVAIO のアンインストールが完了しませんでした (終了コード 9)：デバイスノードは削除されましたが、ドライバーパッケージが DriverStore に残っています。再起動後にもう一度アンインストールしてください。詳細: %TEMP%/auradsp-vaio-install.log';
+
+  @override
   String get setDriverUninstallFailed => 'アンインストールが完了しませんでした';
 
   @override
@@ -411,9 +419,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String compMultibandSummary(int n) {
     return 'マルチバンド · $n バンド参加';
   }
-
-  @override
-  String get compMultiband => 'マルチバンド圧縮';
 
   @override
   String get compMultibandUnsupported =>
@@ -1008,11 +1013,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get latencyLabel => '遅延';
 
   @override
-  String latencyMs(int n) {
-    return '遅延 ${n}ms';
-  }
-
-  @override
   String get latencyTip => 'アルゴリズム追加レイテンシ：遅延を生む効果のみ加算（例：リバーブ +30ms）。低遅延効果は 0ms';
 
   @override
@@ -1075,12 +1075,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get bassBoost => 'ベースブースト';
 
   @override
-  String get bassGain => 'ブースト量';
-
-  @override
-  String get reverb => 'リバーブ';
-
-  @override
   String get reverbPreset => 'プリセット';
 
   @override
@@ -1118,6 +1112,21 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get themeAurora => 'Aurora';
+
+  @override
+  String get themeMist => '朝霧';
+
+  @override
+  String get themePaper => '紙墨';
+
+  @override
+  String get themeNord => 'ノルド';
+
+  @override
+  String get themeTokyoNight => '東京ナイト';
+
+  @override
+  String get themeRosePine => 'ローズパイン';
 
   @override
   String get language => '言語';
@@ -2077,7 +2086,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get themeSwitchTip => '配色を切り替え';
 
   @override
-  String get stereoWidenHint => '拡張度を上げると側面成分が強まり、センターは保たれ音量は変わりません';
+  String get themeMore => 'その他の配色';
+
+  @override
+  String get themeGalleryTitle => '配色ギャラリー';
+
+  @override
+  String get themeGalleryHint => 'UI の配色を選択します。ライト/ダークテーマは即時に反映されます。';
 
   @override
   String get railCollapseTip => 'サイドバーを折りたたむ';
@@ -2087,9 +2102,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get navLiveprog => 'スクリプト';
-
-  @override
-  String get lpUnload => '解放';
 
   @override
   String get lpStatusOk => '実行中';
@@ -2120,11 +2132,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpCompiling => 'コンパイル中…';
-
-  @override
-  String lpCompileTook(String t) {
-    return '前回コンパイル $t';
-  }
 
   @override
   String get lpCompileSlow => '遅いです。連続適用は音切れの恐れ';
@@ -2840,9 +2847,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get spatialHeadNoData => '自動追従中にデータがない場合、頭部は 0° を保持し、スライダーは操作できません。';
-
-  @override
-  String get spatialHeadRoll => '頭部ロール';
 
   @override
   String get spatialHeadPortInvalid => 'ポートは 1〜65535 の整数で入力してください';
@@ -3909,6 +3913,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get lpRunningOldCode => '前回のコードを実行中';
+
+  @override
+  String get lpCompileTimeout => 'コンパイルがタイムアウト：エンジンが時間内に完了せず、スクリプトは読み込まれていません';
+
+  @override
+  String get lpCompileInterrupted =>
+      'コンパイルが中断されました（オーディオエンジンが再起動）。スクリプトは読み込まれていません。再度コンパイルしてください';
 
   @override
   String get lpCompileSuccess => 'コンパイル成功';

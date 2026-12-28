@@ -142,10 +142,12 @@ class _InputMasterGainKnobState extends State<_InputMasterGainKnob> {
     // UX-FX-16：竖拖+横拖、滚轮步进、双击旋钮复位。
     return Listener(
       onPointerSignal: (signal) {
-        if (signal is PointerScrollEvent) {
-          final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
-          final v = (widget.gain + dir * 0.5).clamp(-15.0, 15.0);
-          widget.onChanged((v * 10).round() / 10.0);
+        if (signal is PointerScrollEvent && signal.scrollDelta.dy != 0) {
+          consumePointerScroll(signal, () {
+            final dir = signal.scrollDelta.dy > 0 ? -1 : 1;
+            final v = (widget.gain + dir * 0.5).clamp(-15.0, 15.0);
+            widget.onChanged((v * 10).round() / 10.0);
+          });
         }
       },
       child: GestureDetector(
@@ -975,9 +977,7 @@ class _ChannelBalanceBar extends StatelessWidget {
                         size: 10,
                         color: isCustom ? p.accent : p.textDim,
                       ).copyWith(
-                        fontWeight: isCustom
-                            ? FontWeight.bold
-                            : FontWeight.normal,
+                        fontWeight: FontWeight.normal,
                       ),
                 ),
               ),

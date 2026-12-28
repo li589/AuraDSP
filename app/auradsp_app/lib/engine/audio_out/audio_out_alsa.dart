@@ -30,6 +30,7 @@ import 'package:ffi/ffi.dart';
 import '../debug_log.dart';
 import 'alsa_ffi.dart';
 import 'audio_out.dart';
+import 'linux_channel_map.dart';
 
 class AlsaAudioOut implements AudioOut {
   AlsaAudioOut({required String device, this.requestedChannels = 2})
@@ -52,6 +53,10 @@ class AlsaAudioOut implements AudioOut {
   Pointer<Uint8>? _stage;
   int _stageFrames = 0;
   int _xrunCount = 0;
+  LinuxChannelPlan? _plan;
+  int _planSrcCh = 0;
+  int _planOutCh = 0;
+  bool _planAlsaOrder = false;
 
   @override
   bool started = false;
@@ -132,6 +137,21 @@ class AlsaAudioOut implements AudioOut {
     }
   }
 
+  LinuxChannelPlan _planFor(int srcCh, int outCh,
+      {bool alsaDeviceOrder = false}) {
+    if (_plan == null ||
+        _planSrcCh != srcCh ||
+        _planOutCh != outCh ||
+        _planAlsaOrder != alsaDeviceOrder) {
+      _plan = LinuxChannelPlan.forWidths(srcCh, outCh,
+          alsaDeviceOrder: alsaDeviceOrder);
+      _planSrcCh = srcCh;
+      _planOutCh = outCh;
+      _planAlsaOrder = alsaDeviceOrder;
+    }
+    return _plan!;
+  }
+
   @override
   void write(Float32List src, {required int frames, int srcCh = 2}) {
     final lib = _lib;
@@ -148,102 +168,30 @@ class AlsaAudioOut implements AudioOut {
     }
     final stage = _stage!;
     // 按协商格式落轨：float32 直拷贝 / s16 做 [-1,1] 钳位量化。
-    // 声道布局（2026-12-08）：
-    //   源宽==设备宽 → 整块直拷（多声道直出）；
-    //   设备 2ch   → 多声道下混取 FL/FR（设备兜不住的诚实降级）；
-    //   设备宽 > 源 → FL/FR 落前两声道、其余补零（不复制成立体声，
-    //                免成伪环绕）。
+    // APP1-74：不等宽与 ALSA 8ch 设备序（FL FR C LFE BL BR SL SR）统一走
+    // linux_channel_map.dart；与 engine/chain/channel_map.h 同口径。
     if (_format == alsaFormatFloatLe) {
-      final f = stage.cast<Float>();
-      if (srcCh == outCh) {
-        if (outCh == 8) {
-          // LNX-REV-04：引擎 8ch 序 SL/SR 在第 5/6 声道，ALSA
-          // 设备序 BL/BR 在第 5/6 声道——等宽直拷须置换后四路：
-          // out[4,5]=src[6,7]（BL/BR）、out[6,7]=src[4,5]（SL/SR）。
-          final n = needSamples <= src.length ? frames : src.length ~/ 8;
-          for (var i = 0; i < n; i++) {
-            final b = i * 8;
-            f[b] = src[b];
-            f[b + 1] = src[b + 1];
-            f[b + 2] = src[b + 2];
-            f[b + 3] = src[b + 3];
-            f[b + 4] = src[b + 6];
-            f[b + 5] = src[b + 7];
-            f[b + 6] = src[b + 4];
-            f[b + 7] = src[b + 5];
-          }
-        } else {
-          for (var i = 0; i < needSamples && i < src.length; i++) {
-            f[i] = src[i];
-          }
-        }
-      } else if (outCh == 2) {
-        if (srcCh == 1) {
-          for (var i = 0; i < frames; i++) {
-            f[i * 2] = src[i];
-            f[i * 2 + 1] = src[i];
-          }
-        } else {
-          for (var i = 0; i < frames; i++) {
-            f[i * 2] = src[i * srcCh];
-            f[i * 2 + 1] = src[i * srcCh + 1];
-          }
+      final f = stage.cast<Float>().asTypedList(needSamples);
+      if (srcCh == outCh && outCh != 8) {
+        for (var i = 0; i < needSamples && i < src.length; i++) {
+          f[i] = src[i];
         }
       } else {
-        for (var i = 0; i < frames; i++) {
-          f[i * outCh] = src[i * srcCh];
-          f[i * outCh + 1] =
-              srcCh > 1 ? src[i * srcCh + 1] : src[i * srcCh];
-          for (var c = 2; c < outCh; c++) {
-            f[i * outCh + c] = 0;
-          }
-        }
+        _planFor(srcCh, outCh, alsaDeviceOrder: true)
+            .writeFloat(src, 0, f, 0, frames);
       }
     } else {
-      final s = stage.cast<Int16>();
-      double q(double v) => v < -1.0 ? -1.0 : (v > 1.0 ? 1.0 : v);
-      void put(int idx, double v) => s[idx] = (q(v) * 32767.0).round();
-      if (srcCh == outCh) {
-        if (outCh == 8) {
-          // LNX-REV-04：同 float 分支的 8ch 置换（SL/SR ↔ BL/BR）。
-          final n = needSamples <= src.length ? frames : src.length ~/ 8;
-          for (var i = 0; i < n; i++) {
-            final b = i * 8;
-            put(b, src[b]);
-            put(b + 1, src[b + 1]);
-            put(b + 2, src[b + 2]);
-            put(b + 3, src[b + 3]);
-            put(b + 4, src[b + 6]);
-            put(b + 5, src[b + 7]);
-            put(b + 6, src[b + 4]);
-            put(b + 7, src[b + 5]);
-          }
-        } else {
-          for (var i = 0; i < needSamples && i < src.length; i++) {
-            put(i, src[i]);
-          }
-        }
-      } else if (outCh == 2) {
-        if (srcCh == 1) {
-          for (var i = 0; i < frames; i++) {
-            put(i * 2, src[i]);
-            put(i * 2 + 1, src[i]);
-          }
-        } else {
-          for (var i = 0; i < frames; i++) {
-            put(i * 2, src[i * srcCh]);
-            put(i * 2 + 1, src[i * srcCh + 1]);
-          }
+      final s = stage.cast<Int16>().asTypedList(needSamples);
+      if (srcCh == outCh && outCh != 8) {
+        for (var i = 0; i < needSamples && i < src.length; i++) {
+          var v = src[i];
+          if (v < -1.0) v = -1.0;
+          if (v > 1.0) v = 1.0;
+          s[i] = (v * 32767.0).round();
         }
       } else {
-        for (var i = 0; i < frames; i++) {
-          put(i * outCh, src[i * srcCh]);
-          put(i * outCh + 1,
-              srcCh > 1 ? src[i * srcCh + 1] : src[i * srcCh]);
-          for (var c = 2; c < outCh; c++) {
-            put(i * outCh + c, 0);
-          }
-        }
+        _planFor(srcCh, outCh, alsaDeviceOrder: true)
+            .writeInt16(src, 0, s, 0, frames);
       }
     }
     var offset = 0;

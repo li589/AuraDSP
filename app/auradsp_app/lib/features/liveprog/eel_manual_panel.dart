@@ -795,9 +795,7 @@ class _CategoryTabItem extends StatelessWidget {
                       size: 11.5,
                       color: isSelected ? p.accent : p.textDim,
                     ).copyWith(
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
+                      fontWeight: FontWeight.normal,
                     ),
               ),
               const SizedBox(width: 5),
@@ -819,9 +817,7 @@ class _CategoryTabItem extends StatelessWidget {
                             ? p.accent
                             : p.textDim.withValues(alpha: 0.7),
                       ).copyWith(
-                        fontWeight: isSelected
-                            ? FontWeight.bold
-                            : FontWeight.normal,
+                        fontWeight: FontWeight.normal,
                       ),
                 ),
               ),

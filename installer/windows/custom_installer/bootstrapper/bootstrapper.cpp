@@ -558,13 +558,25 @@ bool ValidateProtectedDirectory(const std::wstring& path, std::wstring* finalPat
     return ok;
 }
 
-bool CreateProtectedDirectory(const std::wstring& path) {
-    // Create with the current token's default owner. SetNamedSecurityInfoW
-    // below transfers ownership to Administrators and applies the protected
-    // DACL. Passing O:BA to CreateDirectoryW requires SeTakeOwnershipPrivilege
-    // at creation time and fails with ERROR_PRIVILEGE_NOT_HELD on ordinary
-    // elevated tokens.
-    return CreateDirectoryW(path.c_str(), nullptr) != FALSE;
+bool CreateProtectedDirectory(const std::wstring& path,
+                              const std::wstring& templateDir) {
+    // INS-48（2026-12-28）：创建时即带受保护 DACL（D:P SY/BA），不再先建
+    // 默认 ACL 目录再事后补 DACL。SD 不写 O:BA，避免普通提权令牌在创建
+    // 阶段因 SeTakeOwnershipPrivilege 缺失报 ERROR_PRIVILEGE_NOT_HELD；
+    // 所有者随后由 ApplyProtectedDacl 的 SetNamedSecurityInfoW 改为 BA。
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", SDDL_REVISION_1,
+            &sd, nullptr)) {
+        return false;
+    }
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.lpSecurityDescriptor = sd;
+    sa.bInheritHandle = FALSE;
+    const BOOL ok = CreateDirectoryExW(templateDir.c_str(), path.c_str(), &sa);
+    LocalFree(sd);
+    return ok != FALSE;
 }
 
 bool ApplyProtectedDacl(const std::wstring& path,
@@ -613,7 +625,7 @@ bool ApplyProtectedDacl(const std::wstring& path,
 
 enum class ProtectedSessionFailure {
     none,
-    temp_directory,
+    program_data,
     root_create,
     root_secure,
     root_validate,
@@ -624,7 +636,7 @@ enum class ProtectedSessionFailure {
 
 const wchar_t* ProtectedSessionFailureName(ProtectedSessionFailure failure) {
     switch (failure) {
-    case ProtectedSessionFailure::temp_directory: return L"resolve temp directory";
+    case ProtectedSessionFailure::program_data: return L"resolve ProgramData";
     case ProtectedSessionFailure::root_create: return L"create protected root";
     case ProtectedSessionFailure::root_secure: return L"secure protected root";
     case ProtectedSessionFailure::root_validate: return L"validate protected root";
@@ -652,11 +664,12 @@ bool CreateProtectedSession(const std::wstring& tag, std::wstring* out,
         if (error) *error = code;
         return false;
     };
-    wchar_t tempRoot[MAX_PATH];
-    DWORD tempLength = GetTempPathW((DWORD)std::size(tempRoot), tempRoot);
-    if (!tempLength || tempLength >= std::size(tempRoot))
-        return fail(ProtectedSessionFailure::temp_directory, L"GetTempPathW",
-                    GetLastError());
+    wchar_t programData[MAX_PATH];
+    const HRESULT hr = SHGetFolderPathW(nullptr, CSIDL_COMMON_APPDATA, nullptr,
+                                        0, programData);
+    if (FAILED(hr))
+        return fail(ProtectedSessionFailure::program_data,
+                    L"SHGetFolderPathW", static_cast<DWORD>(hr));
     std::uint8_t random[16];
     if (BCryptGenRandom(nullptr, random, sizeof(random),
                         BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0)
@@ -668,9 +681,10 @@ bool CreateProtectedSession(const std::wstring& tag, std::wstring* out,
         nonce[2 * i] = kHex[random[i] >> 4];
         nonce[2 * i + 1] = kHex[random[i] & 15];
     }
-    std::wstring base = std::wstring(tempRoot) + L"AuraDSP-Setup-" + nonce;
-    if (!CreateProtectedDirectory(base))
-        return fail(ProtectedSessionFailure::root_create, L"CreateDirectoryW",
+    const std::wstring programDataRoot(programData);
+    std::wstring base = programDataRoot + L"\\AuraDSP-Setup-" + nonce;
+    if (!CreateProtectedDirectory(base, programDataRoot))
+        return fail(ProtectedSessionFailure::root_create, L"CreateDirectoryExW",
                     GetLastError());
     ProtectedDirectoryFailure securityFailure;
     DWORD createCode = ERROR_SUCCESS;
@@ -688,9 +702,9 @@ bool CreateProtectedSession(const std::wstring& tag, std::wstring* out,
     }
     std::wstring session = base + L"\\" + tag + L"-" +
                            std::to_wstring(GetCurrentProcessId());
-    if (!CreateProtectedDirectory(session)) {
+    if (!CreateProtectedDirectory(session, base)) {
         DeleteTreeBestEffort(base);
-        return fail(ProtectedSessionFailure::session_create, L"CreateDirectoryW",
+        return fail(ProtectedSessionFailure::session_create, L"CreateDirectoryExW",
                     GetLastError());
     }
     ProtectedDirectoryFailure sessionSecurityFailure;

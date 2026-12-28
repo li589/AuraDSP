@@ -366,7 +366,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    testWidgets('三主题视觉渲染与对比度断言', (tester) async {
+    testWidgets('多主题视觉渲染与对比度断言', (tester) async {
       tester.view.physicalSize = const Size(1280, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);

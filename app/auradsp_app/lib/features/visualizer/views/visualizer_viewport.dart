@@ -21,6 +21,7 @@ import '../styles/style_atmosphere.dart';
 import '../styles/style_nebula_flow.dart';
 import '../styles/style_fluid.dart';
 import '../styles/style_tornado.dart';
+import '../styles/visualizer_sprite_atlas.dart';
 import '../styles/visualizer_painter_dispatcher.dart';
 import '../styles/visualizer_static_grid.dart';
 import '../styles/visualizer_time_aware.dart';
@@ -153,6 +154,18 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   CustomPainter? _delegate;
   Object? _delegateKey;
 
+  /// 时间驱动风格的单层画笔缓存：主视效由时间轴 30Hz 驱动，频谱帧到达时
+  /// 若 delegate/基底/氛围/网格均未变化，复用同一 painter 实例即可避免
+  /// 频谱帧额外触发一次整屏重绘（旧实现每帧新建 painter + shouldRepaint
+  /// 恒真，30Hz 时间轴与 20Hz 频谱叠加成 ~50Hz 重绘）。数据驱动风格仍
+  /// 每帧新建 painter 以推进帧。
+  _SingleLayerPainter? _cachedSingleLayerPainter;
+  CustomPainter? _cachedMain;
+  CustomPainter? _cachedBackdrop;
+  CustomPainter? _cachedAmbience;
+  CustomPainter? _cachedGrid;
+  ValueListenable<double>? _cachedMainTime;
+
   CustomPainter? _ambience;
   Object? _ambienceKey;
 
@@ -171,11 +184,16 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   /// CAVA 音频特征引擎 (对数分频、感知加权、重力平滑与 AGC 动态灵敏度)
   final CavaFeatureEngine _cavaEngine = CavaFeatureEngine();
 
+  late Listenable _paintListenable;
+
   @override
   void initState() {
     super.initState();
     _ambienceTime.value = widget.time.value;
     widget.time.addListener(_onTime);
+    _paintListenable = Listenable.merge(
+      [widget.spectrum, VisualizerSpriteAtlas.instance],
+    );
     _syncProjectmSession();
   }
 
@@ -193,6 +211,11 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
     if (oldWidget.time != widget.time) {
       oldWidget.time.removeListener(_onTime);
       widget.time.addListener(_onTime);
+    }
+    if (!identical(oldWidget.spectrum, widget.spectrum)) {
+      _paintListenable = Listenable.merge(
+        [widget.spectrum, VisualizerSpriteAtlas.instance],
+      );
     }
     if (!identical(oldWidget.projectMBridge, widget.projectMBridge)) {
       _setProjectmActive(false, bridge: oldWidget.projectMBridge);
@@ -219,6 +242,11 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
   bool _pmInitInFlight = false;
   DateTime? _pmInitFailedAt;
   String? _pmLoadedPath;
+
+  /// 已加载预设的落盘文件低频复核倒计时（33ms tick 约 2s 一次）。
+  /// 快路径不再每 tick 做 resolveFilePath + existsSync，但仍保留运行中
+  /// 文件被删后的自愈窗口。
+  int _pmPresetRecheckCountdown = 0;
 
   /// 本次实际交给原生层的真实文件路径（与配置里的持久化值可能
   /// 不同：可移植引用解析后、或存量死路径愈合后的落点）。
@@ -397,6 +425,24 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
       _pmEffectivePath = null;
       return;
     }
+    // 已确认加载且配置路径未变：直接返回，避免 33ms tick 每帧做
+    // resolveFilePath + File.existsSync 同步文件系统检查。
+    final currentController = _pmPresetSelection;
+    final currentSelection = currentController?.selection.value;
+    final loadedEffective = _pmEffectivePath;
+    if (path == _pmLoadedPath &&
+        currentController != null &&
+        loadedEffective != null &&
+        currentSelection?.requestedPath == loadedEffective &&
+        currentSelection?.status == PresetSelectionStatus.ready &&
+        currentController.confirmedPath == loadedEffective) {
+      if (_pmPresetRecheckCountdown > 0) {
+        _pmPresetRecheckCountdown--;
+        return;
+      }
+      _pmPresetRecheckCountdown = 60;
+      if (File(loadedEffective).existsSync()) return;
+    }
     // 内置预设先解析落盘路径（桥只接真实文件）；尚未落盘时本
     // tick 跳过且不记失败（落盘在页面 init 时已触发，稍后自愈）。
     final resolved = MilkdropPreset.resolveFilePath(path);
@@ -429,8 +475,6 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
         }
       }
     }
-    final currentController = _pmPresetSelection;
-    final currentSelection = currentController?.selection.value;
     if (path == _pmLoadedPath &&
         currentController != null &&
         currentSelection?.requestedPath == effective &&
@@ -639,70 +683,107 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([widget.spectrum, _pmSelectionState]),
-      builder: (context, _) {
-        final rawBands = widget.spectrum.value;
-        _cavaEngine.configure(barCount: widget.config.barCount);
-        final cavaBands = _cavaEngine.process(
-          rawBands,
-          manualSensitivity: widget.config.sensitivity,
-        );
+    // 外层只跟随 projectM 预设选择状态（错误横幅，低频）；频谱帧只驱动
+    // 内层 CustomPaint 重建，Padding/Row/Column/FreqAxis/DbScale 等静态
+    // 布局不再以 20–30Hz 逐帧重建（旧审计 P2-11）。
+    return ValueListenableBuilder<PresetSelection>(
+      valueListenable: _pmSelectionState,
+      builder: (context, selection, _) {
+        final paintLayer = ListenableBuilder(
+          listenable: _paintListenable,
+          builder: (context, _) {
+            final rawBands = widget.spectrum.value;
+            _cavaEngine.configure(barCount: widget.config.barCount);
+            final cavaBands = _cavaEngine.process(
+              rawBands,
+              manualSensitivity: widget.config.sensitivity,
+            );
 
-        final peaks = widget.peakEngine.update(
-          cavaBands,
-          targetBands: widget.config.barCount,
-          sensitivity: 1.0,
-          gravity: widget.config.gravity,
-          decay: widget.config.decayRate,
-        );
+            final peaks = widget.peakEngine.update(
+              cavaBands,
+              targetBands: widget.config.barCount,
+              sensitivity: 1.0,
+              gravity: widget.config.gravity,
+              decay: widget.config.decayRate,
+            );
 
-        widget.waveformSynth.update(
-          cavaBands,
-          levelLDbfs: widget.levelL.value,
-          levelRDbfs: widget.levelR.value,
-          sensitivity: widget.config.sensitivity,
-        );
+            widget.waveformSynth.update(
+              cavaBands,
+              levelLDbfs: widget.levelL.value,
+              levelRDbfs: widget.levelR.value,
+              sensitivity: widget.config.sensitivity,
+            );
 
-        final renderedBands = widget.peakEngine.renderedBands.isNotEmpty
-            ? widget.peakEngine.renderedBands
-            : cavaBands;
+            final renderedBands = widget.peakEngine.renderedBands.isNotEmpty
+                ? widget.peakEngine.renderedBands
+                : cavaBands;
 
-        final gridPainter = _gridFor();
-        final delegate = _delegateFor(
-          renderedBands,
-          peaks,
-          separateGrid: gridPainter != null,
-        );
-        final bool usesAmbience = _usesAmbience(widget.config.style);
-        final ambiencePainter = usesAmbience
-            ? _ambienceFor(renderedBands)
-            : null;
-        final backdropPainter = _backdropFor();
+            final gridPainter = _gridFor();
+            final delegate = _delegateFor(
+              renderedBands,
+              peaks,
+              separateGrid: gridPainter != null,
+            );
+            final bool usesAmbience = _usesAmbience(widget.config.style);
+            final ambiencePainter = usesAmbience
+                ? _ambienceFor(renderedBands)
+                : null;
+            final backdropPainter = _backdropFor();
 
-        // 单层绘制（2026-12-08 第三轮修复）：
-        // 基底 backdrop → 氛围 → 网格 → 主视效 全部在同一个 paint 里按序画完，
-        // 整个视口**只有一个 CustomPaint**。
-        //
-        // 三轮实测的结论演进：
-        //   1. 动态层挂 RepaintBoundary → 1450MB（每层一张 40MB MSAA target）
-        //   2. 拆三层、去 boundary     → 频谱/示波器/相位仪反升至 1.5GB
-        //   3. 合并为单层              → 本轮目标
-        // 数据规律：内存与 CustomPaint 层数严格线性相关，每多一层 +300~400MB
-        //（流体 1 层 370MB / 龙卷风 2 层 770MB / 频谱 3 层 1500MB）。
-        // 说明 Impeller 会为每个 RenderCustomPaint 建立并反复重建离屏目标。
-        // 因此正确方向不是"分层缓存"，而是"合并成一层、零 boundary"。
-        final paintLayer = LayoutBuilder(
-          builder: (context, constraints) {
-            return CustomPaint(
-              painter: _SingleLayerPainter(
+            // 单层绘制（2026-12-08 第三轮修复）：
+            // 基底 backdrop → 氛围 → 网格 → 主视效 全部在同一个 paint 里按序画完，
+            // 整个视口**只有一个 CustomPaint**。
+            //
+            // 三轮实测的结论演进：
+            //   1. 动态层挂 RepaintBoundary → 1450MB（每层一张 40MB MSAA target）
+            //   2. 拆三层、去 boundary     → 频谱/示波器/相位仪反升至 1.5GB
+            //   3. 合并为单层              → 本轮目标
+            // 数据规律：内存与 CustomPaint 层数严格线性相关，每多一层 +300~400MB
+            //（流体 1 层 370MB / 龙卷风 2 层 770MB / 频谱 3 层 1500MB）。
+            // 说明 Impeller 会为每个 RenderCustomPaint 建立并反复重建离屏目标。
+            // 因此正确方向不是"分层缓存"，而是"合并成一层、零 boundary"。
+            // 原 LayoutBuilder 未使用 constraints，只是每帧多一层布局；
+            // CustomPaint 自身按父约束铺满，直接返回即可。
+            final mainTime = delegate is VisualizerTimeAware
+                ? widget.time
+                : null;
+            final cached = _cachedSingleLayerPainter;
+            final _SingleLayerPainter painter;
+            if (mainTime != null &&
+                cached != null &&
+                identical(_cachedMain, delegate) &&
+                identical(_cachedBackdrop, backdropPainter) &&
+                identical(_cachedAmbience, ambiencePainter) &&
+                identical(_cachedGrid, gridPainter) &&
+                identical(_cachedMainTime, mainTime)) {
+              painter = cached;
+            } else {
+              painter = _SingleLayerPainter(
                 main: delegate,
-                mainTime: delegate is VisualizerTimeAware ? widget.time : null,
+                mainTime: mainTime,
                 ambienceTime: _ambienceTime,
                 backdrop: backdropPainter,
                 ambience: ambiencePainter,
                 grid: gridPainter,
-              ),
+              );
+              if (mainTime != null) {
+                _cachedSingleLayerPainter = painter;
+                _cachedMain = delegate;
+                _cachedBackdrop = backdropPainter;
+                _cachedAmbience = ambiencePainter;
+                _cachedGrid = gridPainter;
+                _cachedMainTime = mainTime;
+              } else {
+                _cachedSingleLayerPainter = null;
+                _cachedMain = null;
+                _cachedBackdrop = null;
+                _cachedAmbience = null;
+                _cachedGrid = null;
+                _cachedMainTime = null;
+              }
+            }
+            return CustomPaint(
+              painter: painter,
               child: const SizedBox.expand(),
             );
           },
@@ -743,7 +824,6 @@ class _VisualizerCanvasViewportState extends State<VisualizerCanvasViewport> {
           body = paintLayer;
         }
 
-        final selection = _pmSelectionState.value;
         final requested = widget.config.milkdropPresetPath;
         final matchesRequest =
             requested != null &&

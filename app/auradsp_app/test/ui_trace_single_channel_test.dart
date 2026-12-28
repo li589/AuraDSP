@@ -41,6 +41,19 @@ int _lastSeq() {
   return events.isEmpty ? 0 : events.last.seq;
 }
 
+/// [seq] 之后的 ui **交互**事件：不含根级 pointer 兜底，也不含构建期的
+/// control.register（点击后新出现的控件会登记，不是这次点击的控件事件）。
+List<DebugEvent> _interactionEventsAfter(int seq) =>
+    DebugTrace.instance.lastEvents
+        .where(
+          (e) =>
+              e.cat == 'ui' &&
+              e.action != 'pointer' &&
+              e.action != 'control.register' &&
+              e.seq > seq,
+        )
+        .toList();
+
 /// 录制矩形（逻辑像素）；录制端保留 1 位小数，比较要带容差。
 Rect _recordedRect(DebugEvent e) {
   final rect = (_data(e)['geo'] as Map)['rect'] as Map;
@@ -57,9 +70,15 @@ Rect _recordedRect(DebugEvent e) {
 /// [drag] 是连续控件，会有多条，但不得夹杂别的 ui 控件事件）；
 /// `param` 字段按控件类型出现或不出现；需要时录制矩形等于带 key 的矩形。
 ///
+/// 只数**交互**事件：pointer 是根级指针兜底，control.register 是构建期
+/// 登记点击后新出现的控件（切换模式会让卡片重建出一批控件），都不是
+/// 这次点击的控件事件；采集器同样只把 control.hit 当步骤。
+///
 /// 滑块要用 [drag]：Material Slider 只在值变化时才回调 onChanged，点在
 /// 滑块正中（值不变）不会有任何事件。
-Future<void> _tapExpectSingleHit(
+///
+/// 返回这次交互的那条 `control.hit`，调用方要核对 `value` 等字段时用。
+Future<DebugEvent> _tapExpectSingleHit(
   WidgetTester tester,
   Finder finder, {
   required String id,
@@ -83,10 +102,7 @@ Future<void> _tapExpectSingleHit(
     await tester.tap(finder);
   }
   await tester.pump();
-  // pointer 是根级指针兜底，不是控件事件，不在这里的计数之内。
-  final ui = DebugTrace.instance.lastEvents
-      .where((e) => e.cat == 'ui' && e.action != 'pointer' && e.seq > seq)
-      .toList();
+  final ui = _interactionEventsAfter(seq);
   expect(ui, isNotEmpty, reason: '$id：这次交互必须产生 control.hit');
   expect(
     ui.every((e) => e.action == 'control.hit'),
@@ -116,6 +132,7 @@ Future<void> _tapExpectSingleHit(
     expect(r.width, closeTo(rect.width, 0.06), reason: '$id 录制矩形宽');
     expect(r.height, closeTo(rect.height, 0.06), reason: '$id 录制矩形高');
   }
+  return hit;
 }
 
 Widget _host(Widget child) => MaterialApp(
@@ -314,6 +331,83 @@ void main() {
         ]),
         reason: '点击不会往登记集合里塞新 id（旧 uiControl 会）',
       );
+    });
+
+    testWidgets('特效页·压缩器多段总开关：两段各一枚 id，命中带 comp.mb_enable', (tester) async {
+      // L-38 残余（2026-12-28）：这个开关是 Material SegmentedButton，不在
+      // 自报的基础控件之列，此前 comp 的 22 个参数只有它不进单通道对账。
+      final model = AppModel(testing: true);
+      model.setCompEnabled(true);
+      await pumpAuraApp(
+        tester,
+        size: const Size(1280, 2400),
+        page: AuraTestPage.effects,
+        model: model,
+        effectsCategory: 'core',
+        // 多段总开关在 Android 上整体禁用（PlatformProfile.uiIsAndroid）；
+        // flutter_test 的默认平台正是 Android，回放生成器也按录制 OS 覆写。
+        targetPlatform: TargetPlatform.windows,
+      );
+      await tester.pumpAndSettle();
+
+      final mb = ParamRegistry.compMbEnable;
+      // 没点到也在分母里；序号口径同 AuraSegmented（#0 经典 / #1 分频）。
+      expect(
+        DebugTrace.instance.controls,
+        containsAll(['compModeSelector#0', 'compModeSelector#1']),
+      );
+      final crossover = find.byKey(const ValueKey<String>('compModeSelector#1'));
+      final hitOn = await _tapExpectSingleHit(
+        tester,
+        crossover,
+        id: 'compModeSelector#1',
+        param: mb.id,
+        expectRect: true,
+      );
+      expect(model.compMultiband, isTrue, reason: '点了分频段须真的切到多段');
+      expect(
+        _data(hitOn)['value'],
+        isTrue,
+        reason: 'value 是操作后的值：回放按它断言模型（expectParamValue）',
+      );
+      // 录到的矩形是这一段的，不是整条控件：整条的中心落在两段交界，
+      // 回放时分不出点了哪一段。
+      final whole = tester.getRect(
+        find.byKey(const ValueKey<String>('compModeSelector')),
+      );
+      final recordedOn = _recordedRect(hitOn);
+      expect(
+        recordedOn.width,
+        lessThan(whole.width * 0.75),
+        reason: '录制矩形宽 ${recordedOn.width} 接近整条 ${whole.width}',
+      );
+      expect(
+        recordedOn.center.dx,
+        greaterThan(whole.center.dx),
+        reason: '#1 是右半段（分频）',
+      );
+
+      // 切回经典：另一段是另一枚 id，各自一条，值随之翻转。
+      final hitOff = await _tapExpectSingleHit(
+        tester,
+        find.byKey(const ValueKey<String>('compModeSelector#0')),
+        id: 'compModeSelector#0',
+        param: mb.id,
+        expectRect: true,
+      );
+      expect(model.compMultiband, isFalse);
+      expect(_data(hitOff)['value'], isFalse);
+
+      // 已选中的那一段再点：没有回调（空选不允许），不得冒出任何 ui 控件
+      // 事件——模型值没变，对账里不该出现一条「命中」。
+      final seq = _lastSeq();
+      await tester.tap(find.byKey(const ValueKey<String>('compModeSelector#0')));
+      await tester.pump();
+      final stray = _interactionEventsAfter(seq);
+      expect(stray, isEmpty,
+          reason: '点已选中的分段不应产生 ui 控件事件，'
+              '实际 ${stray.map((e) => e.action).toList()}');
+      expect(model.compMultiband, isFalse);
     });
 
     testWidgets('外壳（窄屏）：电源键与底部导航项', (tester) async {

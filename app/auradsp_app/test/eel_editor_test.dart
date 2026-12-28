@@ -1,10 +1,28 @@
 import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
-import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final AppLocalizations _zh = lookupAppLocalizations(const Locale('zh'));
+
+/// 稠密代码脚本：每 4 行一轮关键字/内置变量/函数/数字/字符串/注释，
+/// 约 111 个 token / KB（与性能基准同构）。
+String _denseCode(int target) {
+  const block = <String>[
+    'function fx(a, b) local(c) c = a * 0.5 + sin(b) * 2.0; return c;',
+    'loop(10, spl0 += 0.001 * slider1; while (spl0 > 1.0) spl0 -= 1.0;);',
+    'x = sqrt(abs(spl1)) + floor(rand(1)) + min(spl0, spl1); // comment',
+    'y = "str" + sprintf(0x1F, 3A);',
+  ];
+  final sb = StringBuffer('@init\n');
+  while (sb.length < target) {
+    for (final l in block) {
+      sb.writeln(l);
+    }
+  }
+  sb.write('\n@sample\nspl0 = spl0 * 0.5;\n');
+  return sb.toString();
+}
 
 void main() {
   group('EelLinter', () {
@@ -318,7 +336,7 @@ spl0 = spl0;
       expect(ctrl.errorLines.contains(1), isFalse);
     });
 
-    testWidgets('搜索命中应用背景高亮，当前项与非当前项可区分', (tester) async {
+    testWidgets('搜索命中只存数据、不进 span：当前项下标可区分，span 对象不变', (tester) async {
       final ctrl = EelSyntaxTextEditingController(
         text: '@init\nx = 1;\n@sample\n',
       );
@@ -328,41 +346,28 @@ spl0 = spl0;
         ),
       ));
       final ctx = tester.element(find.byType(TextField));
+      const style = TextStyle(color: Colors.white);
 
-      ctrl.setSearchHighlights(const [(0, 5), (13, 20)], 0);
-      final span = ctrl.buildTextSpan(
+      final before = ctrl.buildTextSpan(
         context: ctx,
-        style: const TextStyle(color: Colors.white),
+        style: style,
         withComposing: false,
       );
-
-      final backgrounds = <int, Color?>{};
-      var offset = 0;
-      void walk(InlineSpan s) {
-        if (s is! TextSpan) return;
-        final text = s.text;
-        if (text != null) {
-          for (var i = 0; i < text.length; i++) {
-            backgrounds[offset + i] = s.style?.backgroundColor;
-          }
-          offset += text.length;
-        }
-        for (final child in s.children ?? const <InlineSpan>[]) {
-          walk(child);
-        }
-      }
-
-      walk(span);
-
-      // 当前命中（@init）与普通命中（@sample）都必须有背景色，且不同。
-      expect(backgrounds[0], isNotNull);
-      expect(backgrounds[13], isNotNull);
-      expect(backgrounds[0], isNot(equals(backgrounds[13])));
-      // 未命中位置保持无背景。
-      expect(backgrounds[6], isNull);
+      ctrl.setSearchHighlights(const [(0, 5), (13, 20)], 0);
+      expect(ctrl.searchMatches, const [(0, 5), (13, 20)]);
+      expect(ctrl.activeSearchMatch, 0);
+      // 命中样式不再合进段落：查找框输入不触发整段重排。
+      final after = ctrl.buildTextSpan(
+        context: ctx,
+        style: style,
+        withComposing: false,
+      );
+      expect(identical(before, after), isTrue);
 
       ctrl.clearSearchHighlights();
       expect(ctrl.searchMatches, isEmpty);
+      expect(ctrl.activeSearchMatch, -1);
+      ctrl.dispose();
     });
 
     test('errorLines 内容不变时不重复通知', () {
@@ -379,7 +384,7 @@ spl0 = spl0;
       ctrl.dispose();
     });
 
-    testWidgets('buildTextSpan 缓存命中并随错误行/查找命中失效', (tester) async {
+    testWidgets('buildTextSpan 缓存命中并随错误行失效；查找命中不影响缓存', (tester) async {
       final ctrl = EelSyntaxTextEditingController(
         text: '@init\nx = 1;\n@sample\nspl0 = 1;\n',
       );
@@ -415,23 +420,263 @@ spl0 = spl0;
         style: style,
         withComposing: false,
       );
-      expect(identical(withError, withSearch), isFalse);
+      expect(identical(withError, withSearch), isTrue,
+          reason: '命中样式不进段落，span 缓存不受影响');
       ctrl.dispose();
     });
 
-    testWidgets('超长单行仍能快速算出有限行高', (tester) async {
-      final metrics = EditorLineMetrics.compute(
-        text: 'a' * 50000,
-        style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-        strutStyle: const StrutStyle(fontSize: 12, height: 1.2),
-        textWidth: 400,
-        textScaler: TextScaler.noScaling,
-        fallbackLineAdvance: 14.4,
+    testWidgets('大脚本仍做语法高亮：着色 token 不超预算，错误行/查找命中永远着色', (tester) async {
+      // 37KB、6001 个 token 的脚本。旧实现在 32KiB 以上直接放弃着色；
+      // 新实现按加权 run 预算放行（见 EelSyntaxHighlighter）。
+      final big = '@sample\nline2\n${'spl0 = spl0 * 0.5; ' * 2000}';
+      final budget = EelSyntaxHighlighter.tokenBudget(big.length);
+      expect(budget, lessThan(6001), reason: '这份脚本的 token 数必须超预算，才有预算可验');
+
+      final ctrl = EelSyntaxTextEditingController(text: big);
+      addTearDown(ctrl.dispose);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: TextField(controller: ctrl)),
+      ));
+      final ctx = tester.element(find.byType(TextField));
+      const style = TextStyle(color: Colors.white);
+
+      final span = ctrl.buildTextSpan(
+        context: ctx,
+        style: style,
+        withComposing: false,
       );
-      expect(metrics.tops, [0.0]);
-      expect(metrics.heights.single, greaterThan(0));
-      expect(metrics.heights.single.isFinite, isTrue);
-      expect(metrics.lineAdvance, greaterThan(0));
+
+      final runs = <(int, int, TextStyle?)>[];
+      {
+        var offset = 0;
+        void walk(InlineSpan s) {
+          if (s is! TextSpan) return;
+          final text = s.text;
+          if (text != null) {
+            runs.add((offset, offset + text.length, s.style));
+            offset += text.length;
+          }
+          for (final child in s.children ?? const <InlineSpan>[]) {
+            walk(child);
+          }
+        }
+
+        walk(span);
+        expect(offset, big.length, reason: '平铺 span 必须无缝拼回全文');
+      }
+
+      // 浅色主题下的类别色（MaterialApp 默认 brightness = light）。
+      const directiveColor = Color(0xFFCF222E);
+      const variableColor = Color(0xFF116329);
+      const numberColor = Color(0xFF953800);
+      String textOf(Color c) =>
+          runs.where((r) => r.$3?.color == c).map((r) => big.substring(r.$1, r.$2)).join();
+      // 预算优先级：段指令 → … → 内置变量 → 数字，整类放行或整类放弃。
+      // 6001 个 token 超预算（[budget]）：段指令 1 条放行；4000 条内置
+      // 变量整类放不下 → 整类放弃（不取前缀，避免前半有高亮后半全灰）；
+      // 更低优先级但整类放得下的 2000 条数字全部着色。
+      expect(textOf(directiveColor), '@sample');
+      expect(textOf(variableColor), isEmpty,
+          reason: '整类放不下的类别不取前缀');
+      expect(
+        RegExp('0.5').allMatches(textOf(numberColor)).length,
+        2000,
+        reason: '放得下的类别必须整类着色',
+      );
+      expect(
+        runs.where((r) => r.$3?.color == numberColor).length +
+            runs.where((r) => r.$3?.color == directiveColor).length,
+        lessThanOrEqualTo(budget),
+      );
+      // 不逐字符切段：span 数以预算为上界，而不是以字符数为上界。
+      expect(runs.length, lessThanOrEqualTo(budget * 2 + 1));
+
+      // 错误行是用户驱动的：永远着色（查找命中由绘制层负责，不进 span）。
+      ctrl.errorLines = {2};
+      ctrl.setSearchHighlights(const [(0, 7)], 0);
+      final marked = ctrl.buildTextSpan(
+        context: ctx,
+        style: style,
+        withComposing: false,
+      );
+      final backgrounds = <int, Color?>{};
+      {
+        var offset = 0;
+        void walk(InlineSpan s) {
+          if (s is! TextSpan) return;
+          final text = s.text;
+          if (text != null) {
+            for (var i = 0; i < text.length; i++) {
+              backgrounds[offset + i] = s.style?.backgroundColor;
+            }
+            offset += text.length;
+          }
+          for (final child in s.children ?? const <InlineSpan>[]) {
+            walk(child);
+          }
+        }
+
+        walk(marked);
+      }
+      expect(backgrounds[8], isNotNull, reason: '错误行仍需红色背景');
+      expect(backgrounds[0], isNull, reason: '查找命中不进段落背景');
+      expect(backgrounds[20], isNull, reason: '普通行不应被染色');
+    });
+
+    test('token 预算随文本长度递减且有上下界', () {
+      final small = EelSyntaxHighlighter.tokenBudget(0);
+      final mid = EelSyntaxHighlighter.tokenBudget(40 * 1024);
+      final huge = EelSyntaxHighlighter.tokenBudget(5 * 1024 * 1024);
+      expect(small, EelSyntaxHighlighter.kMaxTokenBudget,
+          reason: '小脚本预算封顶，全部着色');
+      expect(EelSyntaxHighlighter.tokenBudget(2000), lessThanOrEqualTo(small));
+      expect(mid, lessThan(small));
+      expect(huge, lessThan(mid));
+      expect(huge, EelSyntaxHighlighter.kMinTokenBudget, reason: '超大脚本落到下界');
+      expect(EelSyntaxHighlighter.tokenBudget(0), small);
+      // 每个 run 的成本估计单调不减，锚点处取实测值。
+      var prev = 0.0;
+      for (var n = 0; n <= 300 * 1024; n += 1024) {
+        final c = EelSyntaxHighlighter.runCostMicros(n);
+        expect(c, greaterThanOrEqualTo(prev));
+        prev = c;
+      }
+      expect(EelSyntaxHighlighter.runCostMicros(40 * 1024), closeTo(10.7, 1e-9));
+      expect(EelSyntaxHighlighter.runCostMicros(200 * 1024), closeTo(33.0, 1e-9));
+    });
+
+    test('selectWithinBudget：整类放行或整类放弃；一类都放不下才取前缀', () {
+      // 位置 0..9：注释×3、字符串×2、段指令×1、关键字×4（按出现顺序交错）。
+      const kinds = [
+        EelSyntaxHighlighter.kKeyword,
+        EelSyntaxHighlighter.kComment,
+        EelSyntaxHighlighter.kString,
+        EelSyntaxHighlighter.kKeyword,
+        EelSyntaxHighlighter.kDirective,
+        EelSyntaxHighlighter.kComment,
+        EelSyntaxHighlighter.kKeyword,
+        EelSyntaxHighlighter.kString,
+        EelSyntaxHighlighter.kComment,
+        EelSyntaxHighlighter.kKeyword,
+      ];
+      final tokens = [
+        for (var i = 0; i < kinds.length; i++) EelToken(i, i + 1, kinds[i]),
+      ];
+      String kindsOf(List<EelToken> ts) =>
+          ts.map((t) => t.kind.toString()).join();
+
+      // 放得下：原样返回。
+      expect(EelSyntaxHighlighter.selectWithinBudget(tokens, 10), tokens);
+      // 位置 0..9（注释 1、2、字符串 3、段指令 4、关键字 5 放行）按起点排序：
+      // 预算 6：注释 3 + 字符串 2 + 段指令 1 = 6；关键字整类放弃。
+      expect(kindsOf(EelSyntaxHighlighter.selectWithinBudget(tokens, 6)), '123121');
+      // 预算 4：注释 3 放行；字符串 2 放不下 → 整类放弃；段指令 1 放行。
+      expect(kindsOf(EelSyntaxHighlighter.selectWithinBudget(tokens, 4)), '1311');
+      // 预算 1：一类都放不下 → 最高优先级的注释取前缀（1 条）。
+      expect(kindsOf(EelSyntaxHighlighter.selectWithinBudget(tokens, 1)), '1');
+    });
+
+    test('着色三档：完整样式 → 全量仅颜色 → 按类别整类放行', () {
+      Map<int, int> byKind(List<EelToken> ts) {
+        final m = <int, int>{};
+        for (final t in ts) {
+          m[t.kind] = (m[t.kind] ?? 0) + 1;
+        }
+        return m;
+      }
+
+      // 10KB 稠密代码：完整样式（粗体关键字、斜体注释都保留）。
+      final small = _denseCode(10 * 1024);
+      final p1 = EelSyntaxHighlighter.plan(small, EelSyntaxHighlighter.tokenize(small));
+      expect(p1.tokens.length, EelSyntaxHighlighter.tokenize(small).length);
+      expect(p1.fontEffects, isTrue);
+
+      // 25KB：加粗太贵 → 全部 token 仍着色，但去掉字重/斜体。
+      final mid = _denseCode(25 * 1024);
+      final p2 = EelSyntaxHighlighter.plan(mid, EelSyntaxHighlighter.tokenize(mid));
+      expect(p2.tokens.length, EelSyntaxHighlighter.tokenize(mid).length,
+          reason: '仅颜色在预算内：全部着色');
+      expect(p2.fontEffects, isFalse);
+
+      // 40KB：全部 token 仅颜色也超预算 → 整类放行：注释/字符串/段指令/
+      // 关键字/函数/内置变量全着色，最低优先级的数字整类放弃。
+      final m40 = _denseCode(40 * 1024);
+      final p25 = EelSyntaxHighlighter.plan(m40, EelSyntaxHighlighter.tokenize(m40));
+      expect(p25.fontEffects, isFalse);
+      expect(p25.tokens.length, lessThan(EelSyntaxHighlighter.tokenize(m40).length));
+      final k40 = byKind(p25.tokens);
+      final a40 = byKind(EelSyntaxHighlighter.tokenize(m40));
+      for (final k in [
+        EelSyntaxHighlighter.kComment,
+        EelSyntaxHighlighter.kString,
+        EelSyntaxHighlighter.kDirective,
+        EelSyntaxHighlighter.kKeyword,
+        EelSyntaxHighlighter.kFunc,
+        EelSyntaxHighlighter.kVariable,
+      ]) {
+        expect(k40[k], a40[k], reason: 'kind $k 应整类放行');
+      }
+      expect(k40[EelSyntaxHighlighter.kNumber], isNull, reason: '数字整类放弃');
+
+      // 200KB：注释 + 段指令整类放行；字符串、关键字起整类放弃（没有半截）。
+      final big = _denseCode(200 * 1024);
+      final all = byKind(EelSyntaxHighlighter.tokenize(big));
+      final p3 = EelSyntaxHighlighter.plan(big, EelSyntaxHighlighter.tokenize(big));
+      expect(p3.fontEffects, isFalse);
+      final kept = byKind(p3.tokens);
+      expect(kept[EelSyntaxHighlighter.kComment], all[EelSyntaxHighlighter.kComment]);
+      expect(kept[EelSyntaxHighlighter.kDirective], all[EelSyntaxHighlighter.kDirective]);
+      expect(kept[EelSyntaxHighlighter.kString], isNull, reason: '字符串整类放弃');
+      expect(kept[EelSyntaxHighlighter.kKeyword], isNull, reason: '关键字整类放弃');
+      expect(p3.tokens.length, lessThanOrEqualTo(EelSyntaxHighlighter.tokenBudget(big.length)));
+
+      // 数据块型大脚本（几行代码 + 一整条 base64）：token 很少，恒为完整样式。
+      final blob = '@init\ns = "${'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=' * 2400}";\n'
+          '@sample\nspl0 = x * spl1;\n';
+      final p4 = EelSyntaxHighlighter.plan(blob, EelSyntaxHighlighter.tokenize(blob));
+      expect(p4.fontEffects, isTrue);
+      expect(p4.tokens.length, EelSyntaxHighlighter.tokenize(blob).length);
+    });
+
+    test('仅颜色档：类别色齐全、没有任何字重/斜体', () {
+      final text = _denseCode(25 * 1024);
+      final span = EelSyntaxHighlighter.build(
+        text: text,
+        baseStyle: const TextStyle(color: Colors.white),
+        isDark: true,
+        errorLines: const {},
+      );
+      final colors = <int?>{};
+      final weights = <FontWeight?>{};
+      final styles = <FontStyle?>{};
+      var offset = 0;
+      void walk(InlineSpan s) {
+        if (s is! TextSpan) return;
+        final t = s.text;
+        if (t != null) {
+          colors.add(s.style?.color?.toARGB32());
+          weights.add(s.style?.fontWeight);
+          styles.add(s.style?.fontStyle);
+          offset += t.length;
+        }
+        for (final c in s.children ?? const <InlineSpan>[]) {
+          walk(c);
+        }
+      }
+
+      walk(span);
+      expect(offset, text.length);
+      // 关键字 / 函数 / 内置变量 / 数字 / 注释 全部有颜色。
+      expect(colors, containsAll(<int?>[
+        const Color(0xFFD2A8FF).toARGB32(),
+        const Color(0xFF79C0FF).toARGB32(),
+        const Color(0xFF7EE787).toARGB32(),
+        const Color(0xFFFFA657).toARGB32(),
+        const Color(0xFF8B949E).toARGB32(),
+      ]));
+      expect(weights, isNot(contains(FontWeight.bold)));
+      expect(weights, isNot(contains(FontWeight.w600)));
+      expect(styles, isNot(contains(FontStyle.italic)));
     });
   });
 }

@@ -15,11 +15,11 @@
 // save→reload 回归钉死）。默认层缺失/损坏 → 空层，基线回落
 // 代码默认，全链行为与分层前完全一致。
 
-import 'dart:convert';
 import 'dart:io';
 
 import '../../platform/platform_profile.dart';
 import '../error_sink.dart';
+import '../io/resource_gate.dart';
 
 abstract final class DefaultsLayer {
   static bool _loaded = false;
@@ -51,18 +51,30 @@ abstract final class DefaultsLayer {
     _loaded = true;
     try {
       final sep = Platform.pathSeparator;
+      // APP1-111（2026-12-28）：安装目录下的三份文件一律经 ResourceGate
+      // 读（大小上限 + 坏文件判读）。此前 readAsStringSync 无上限——一个
+      // 手滑写成几个 GB 的 config.default.json 会在启动路径上整读进内存。
+      // 口径：config 或任一预设读不动 → 整层作废（坏 JSON 本就如此）；manifest
+      // 只是元数据，读不动则忽略（同此前的不成形即忽略）。
       final manifestFile = File('$dir${sep}manifest.json');
       if (manifestFile.existsSync()) {
-        final m = jsonDecode(manifestFile.readAsStringSync());
-        if (m is Map) {
-          defaultsVersion = (m['defaultsVersion'] as num?)?.toInt() ?? 0;
-          appVersion = m['version']?.toString() ?? '';
+        final m = ResourceGate.readJson(manifestFile.path);
+        // manifest 只是元数据：缺失或不成形不影响默认层本身。
+        if (m.ok) {
+          defaultsVersion =
+              (m.data!['defaultsVersion'] as num?)?.toInt() ?? 0;
+          appVersion = m.data!['version']?.toString() ?? '';
         }
       }
       final cfgFile = File('$dir${sep}config.default.json');
       if (cfgFile.existsSync()) {
-        final decoded = jsonDecode(cfgFile.readAsStringSync());
-        if (decoded is Map<String, dynamic>) _configDefaults = decoded;
+        final cfg = ResourceGate.readJson(cfgFile.path);
+        // 配置在却读不动 → 整层作废（与坏 JSON 同口径：默认层损坏 → 空层）。
+        if (!cfg.ok) {
+          throw StateError('defaults layer config rejected by ResourceGate '
+              '(${cfg.issue})');
+        }
+        _configDefaults = cfg.data!;
       }
       final presetsDir = Directory('$dir${sep}presets');
       _presetsPresent = presetsDir.existsSync();
@@ -70,7 +82,15 @@ abstract final class DefaultsLayer {
         final out = <String, String>{};
         for (final e in presetsDir.listSync().whereType<File>()) {
           if (!e.path.toLowerCase().endsWith('.json')) continue;
-          out[e.uri.pathSegments.last] = e.readAsStringSync();
+          final read = ResourceGate.readText(
+            e.path,
+            maxBytes: ResourceGate.maxJsonBytes,
+          );
+          if (!read.ok) {
+            throw StateError('defaults layer file rejected by ResourceGate: '
+                '${e.path} (${read.issue})');
+          }
+          out[e.uri.pathSegments.last] = read.text!;
         }
         _presetFiles = out;
       }

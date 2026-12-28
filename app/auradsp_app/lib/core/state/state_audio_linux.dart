@@ -82,7 +82,7 @@ extension AudioLinuxState on AppModel {
     // F12：原生音频后端不许 core 直连，退出卸载经 platform/port
     // 端口（实现内部自带平台守卫与异常留痕）。带前缀调用以避开
     // 与本方法同名。
-    linux_audio.unloadLinuxVirtualSinkOnExit();
+    linuxAudio.unloadVirtualSinkOnExit();
   }
 
   /// Linux 音频后端切换（D-6 二期）：'pulse' | 'alsa'。后端在
@@ -137,7 +137,7 @@ extension AudioLinuxState on AppModel {
   void startLinuxSystemMonitor() {
     if (_testing || !PlatformProfile.isLinux) return;
     if (_linuxSysMonitor != null) return;
-    _linuxSysMonitor = createLinuxSystemMonitor(
+    _linuxSysMonitor = systemMonitorFactory.createLinux(
       probe: () => LinuxAudioSnapshot(
         defaultSink: linuxDefaultSink,
         captureSource: linuxCaptureSource,

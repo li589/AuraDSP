@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/debug/debug_trace.dart';
@@ -17,6 +18,7 @@ import '../core/state.dart';
 import '../core/theme.dart';
 import '../core/ui_helpers.dart';
 import '../engine/auradsp_ffi.dart' show VizBands;
+import '../platform/adapters.dart';
 
 // l10nOf 上移后 re-export：既有 `import ...widgets.dart` 的调用方零改动。
 export '../core/ui_helpers.dart' show l10nOf;
@@ -1301,6 +1303,15 @@ class FreqAxis extends StatelessWidget {
   }
 }
 
+/// 让悬停控件独占本次滚轮事件，阻止祖先 Scrollable 同时滚动页面。
+/// 必须在 `Listener.onPointerSignal` 的事件派发期间调用。
+void consumePointerScroll(PointerScrollEvent event, VoidCallback action) {
+  GestureBinding.instance.pointerSignalResolver.register(
+    event,
+    (_) => action(),
+  );
+}
+
 /* ---- 滑块刻度 ---- */
 
 /// 计算滑块刻度位置（0..1 归一化）。
@@ -1401,18 +1412,31 @@ class AuraTickSliderTrackShape extends RoundedRectSliderTrackShape {
       isDiscrete: isDiscrete,
     );
     if (rect.width <= 0) return;
+    // 主题未显式给刻度色时，不能回退到轨道色（同色会完全看不见）；
+    // 按轨道明暗选对比色，保证空间效果等所有带 step 的滑块都能看到粒度。
+    Color contrastTick(Color? trackColor, {required bool disabled}) {
+      final base = trackColor ?? Colors.white;
+      final light = base.computeLuminance() > 0.5;
+      final color = light ? Colors.black : Colors.white;
+      return color.withValues(alpha: disabled ? 0.28 : 0.55);
+    }
+
     final activeColor = ColorTween(
       begin: sliderTheme.disabledActiveTickMarkColor,
       end: sliderTheme.activeTickMarkColor,
     ).evaluate(enableAnimation) ??
-        sliderTheme.activeTrackColor ??
-        Colors.white;
+        contrastTick(
+          sliderTheme.activeTrackColor,
+          disabled: !isEnabled,
+        );
     final inactiveColor = ColorTween(
       begin: sliderTheme.disabledInactiveTickMarkColor,
       end: sliderTheme.inactiveTickMarkColor,
     ).evaluate(enableAnimation) ??
-        sliderTheme.inactiveTrackColor ??
-        Colors.white;
+        contrastTick(
+          sliderTheme.inactiveTrackColor,
+          disabled: !isEnabled,
+        );
     final activePaint = Paint()..color = activeColor;
     final inactivePaint = Paint()..color = inactiveColor;
     final radius =
@@ -1630,7 +1654,20 @@ class _AuraScanProgressState extends State<AuraScanProgress>
       vsync: this,
       duration: const Duration(milliseconds: 1500),
     );
-    if (widget.total <= 0) _ctrl.repeat();
+    PlatformAdapters.instance.window.visibleListenable.addListener(
+      _syncAnimation,
+    );
+    _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    final shouldRun =
+        widget.total <= 0 && PlatformAdapters.instance.window.isVisible;
+    if (shouldRun) {
+      if (!_ctrl.isAnimating) _ctrl.repeat();
+    } else if (_ctrl.isAnimating) {
+      _ctrl.stop();
+    }
   }
 
   @override
@@ -1642,13 +1679,16 @@ class _AuraScanProgressState extends State<AuraScanProgress>
     if (wasIndeterminate && !isIndeterminate) {
       _ctrl.stop();
       _ctrl.value = 0;
-    } else if (!wasIndeterminate && isIndeterminate && !_ctrl.isAnimating) {
-      _ctrl.repeat();
+    } else if (!wasIndeterminate && isIndeterminate) {
+      _syncAnimation();
     }
   }
 
   @override
   void dispose() {
+    PlatformAdapters.instance.window.visibleListenable.removeListener(
+      _syncAnimation,
+    );
     _ctrl.dispose();
     super.dispose();
   }

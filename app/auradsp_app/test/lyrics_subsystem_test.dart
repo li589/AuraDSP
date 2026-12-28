@@ -11,6 +11,7 @@ import 'package:auradsp_app/features/visualizer/lyrics/services/online_lyrics_se
 import 'package:auradsp_app/features/visualizer/lyrics/views/lyric_view.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
@@ -41,6 +42,7 @@ class _FakeOnlineLyricsService extends OnlineLyricsService {
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) async => document;
 }
 
@@ -55,6 +57,7 @@ class _DeferredOnlineLyricsService extends OnlineLyricsService {
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) {
     calls++;
     return completer.future;
@@ -72,10 +75,31 @@ class _CountingOnlineLyricsService extends OnlineLyricsService {
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) async {
     calls++;
     lastForce = force;
     return null;
+  }
+}
+
+/// 可注入曲目文档的离线源：走真实 fetchLyrics 缓存/LRU 路径，
+/// 仅覆写 fetchFromSource 避免触网。
+class _MapOnlineLyricsService extends OnlineLyricsService {
+  _MapOnlineLyricsService(this.docs) : super(preference: LyricsSource.lrclib);
+
+  final Map<String, LyricDocument> docs;
+  final List<String> calls = [];
+
+  @override
+  Future<LyricDocument?> fetchFromSource(
+    LyricsSource source,
+    String track,
+    String artist,
+    Duration? duration,
+  ) async {
+    calls.add(track);
+    return docs[track];
   }
 }
 
@@ -90,6 +114,7 @@ class _HangingOnlineLyricsService extends OnlineLyricsService {
     required String artistName,
     Duration? duration,
     bool force = false,
+    void Function(LyricDocument doc)? onTranslation,
   }) {
     calls++;
     return never.future;
@@ -771,6 +796,183 @@ void main() {
         const Duration(seconds: 40),
       );
     });
+
+    test('stopAutoSync cancels lyric ticker and freezes playback clock', () async {
+      final doc = LrcParser.parse('''
+[00:00.00]L0
+[00:00.10]L1
+[00:00.20]L2
+[00:00.30]L3
+[00:00.40]L4
+''');
+      final service = MediaSyncService(
+        provider: MockMediaSessionProvider(),
+        onlineService: _FakeOnlineLyricsService(doc),
+      );
+      addTearDown(service.dispose);
+
+      service.updatePlaybackState(position: Duration.zero, isPlaying: true);
+      service.loadLyricDocument(doc);
+      await _until(
+        () => service.activeLineIndex.value >= 1,
+        '50ms ticker 应推进歌词行',
+      );
+
+      service.stopAutoSync();
+      final frozenIndex = service.activeLineIndex.value;
+      final frozenPos = service.displayPosition;
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      expect(
+        service.activeLineIndex.value,
+        frozenIndex,
+        reason: 'stopAutoSync 必须取消 50ms 行同步 ticker',
+      );
+      expect(
+        service.displayPosition,
+        frozenPos,
+        reason: 'stopAutoSync 后播放时钟应冻结，不再随真实时间推进',
+      );
+
+      // 若 _isPlaying 未复位，calibrateToLine 会重新拉起 ticker。
+      service.calibrateToLine(0);
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      expect(
+        service.activeLineIndex.value,
+        0,
+        reason: 'stopAutoSync 后校准不得重新启动 ticker',
+      );
+    });
+
+    test('播放中无时间轴广播时单调时钟仍推进，stopAutoSync 才冻结', () async {
+      final doc = LrcParser.parse('''
+[00:00.00]L0
+[00:00.10]L1
+[00:00.20]L2
+[00:00.30]L3
+''');
+      final service = MediaSyncService(
+        provider: MockMediaSessionProvider(),
+        onlineService: _FakeOnlineLyricsService(doc),
+      );
+      addTearDown(service.dispose);
+
+      service.loadLyricDocument(doc);
+      service.updatePlaybackState(position: Duration.zero, isPlaying: true);
+      // 模拟不广播时间轴的播放器：此后不再 updatePlaybackState。
+      await _until(
+        () => service.activeLineIndex.value >= 1,
+        '无时间轴广播时 50ms ticker 仍应推进歌词行',
+      );
+      expect(
+        service.displayPosition,
+        greaterThanOrEqualTo(const Duration(milliseconds: 120)),
+        reason: '播放中无快照时 displayPosition 必须按单调时钟推进',
+      );
+
+      service.stopAutoSync();
+      final frozen = service.displayPosition;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(
+        service.displayPosition,
+        frozen,
+        reason: '只有 stopAutoSync 才冻结时钟',
+      );
+    });
+  });
+
+  group('OnlineLyricsService cache', () {
+    LyricDocument doc(String text) => LrcParser.parse('[00:00.00]$text');
+
+    test('positive cache is bounded LRU and refreshes recency on hit', () async {
+      final docs = {
+        for (var i = 0; i < 40; i++) 'track$i': doc('line$i'),
+      };
+      final service = _MapOnlineLyricsService(docs);
+
+      for (var i = 0; i < 32; i++) {
+        expect(
+          await service.fetchLyrics(trackName: 'track$i', artistName: 'a'),
+          isNotNull,
+        );
+      }
+      expect(service.calls.length, 32);
+
+      // 命中 track0 刷新其 LRU 位置，不触发新检索。
+      expect(
+        await service.fetchLyrics(trackName: 'track0', artistName: 'a'),
+        isNotNull,
+      );
+      expect(service.calls.length, 32);
+
+      // 写入第 33 首：淘汰最久未用的 track1，而不是刚命中的 track0。
+      expect(
+        await service.fetchLyrics(trackName: 'track32', artistName: 'a'),
+        isNotNull,
+      );
+      expect(service.calls.length, 33);
+      expect(
+        await service.fetchLyrics(trackName: 'track0', artistName: 'a'),
+        isNotNull,
+      );
+      expect(service.calls.length, 33);
+      expect(
+        await service.fetchLyrics(trackName: 'track1', artistName: 'a'),
+        isNotNull,
+      );
+      expect(service.calls.length, 34);
+    });
+
+    test('miss cache dedupes, force bypasses, clear resets', () async {
+      final service = _MapOnlineLyricsService({});
+      expect(
+        await service.fetchLyrics(trackName: 'missing', artistName: 'a'),
+        isNull,
+      );
+      expect(service.calls.length, 1);
+      expect(
+        await service.fetchLyrics(trackName: 'missing', artistName: 'a'),
+        isNull,
+      );
+      expect(service.calls.length, 1);
+      expect(
+        await service.fetchLyrics(
+          trackName: 'missing',
+          artistName: 'a',
+          force: true,
+        ),
+        isNull,
+      );
+      expect(service.calls.length, 2);
+      service.clearCache();
+      expect(
+        await service.fetchLyrics(trackName: 'missing', artistName: 'a'),
+        isNull,
+      );
+      expect(service.calls.length, 3);
+    });
+
+    test('force bypasses positive cache and refreshes document', () async {
+      final docs = {'track': doc('old')};
+      final service = _MapOnlineLyricsService(docs);
+      final first = await service.fetchLyrics(
+        trackName: 'track',
+        artistName: 'a',
+      );
+      expect(first!.lines.first.text, 'old');
+      docs['track'] = doc('new');
+      final cached = await service.fetchLyrics(
+        trackName: 'track',
+        artistName: 'a',
+      );
+      expect(cached!.lines.first.text, 'old');
+      final forced = await service.fetchLyrics(
+        trackName: 'track',
+        artistName: 'a',
+        force: true,
+      );
+      expect(forced!.lines.first.text, 'new');
+      expect(service.calls.length, 2);
+    });
   });
 
   group('LyricView Widget Tests', () {
@@ -887,6 +1089,173 @@ void main() {
       await tester.pump();
 
       expect(calibrated, 0);
+    });
+
+    testWidgets('点歌词行不触发校准，只有右侧定位圆标触发', (tester) async {
+      final doc = LrcParser.parse('''
+[00:01.00]Hello world
+[00:05.00]Welcome to AuraDSP
+''');
+      int? calibrated;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: Scaffold(
+            body: SizedBox(
+              height: 360,
+              child: LyricView(
+                document: doc,
+                activeIndex: 0,
+                onLineCalibrate: (i) => calibrated = i,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Hello world'));
+      await tester.pump();
+      expect(calibrated, isNull, reason: '点歌词行不得跳转/校准');
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(gesture.removePointer);
+      await gesture.moveTo(tester.getCenter(find.text('Hello world')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byIcon(Icons.my_location_rounded).first);
+      await tester.pump();
+      expect(calibrated, 0, reason: '只有右侧定位圆标触发校准');
+    });
+
+    testWidgets('触屏定位圆标仅在用户活动后显示并自动隐藏', (tester) async {
+      final doc = LrcParser.parse('''
+[00:01.00]Hello world
+[00:05.00]Welcome to AuraDSP
+''');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          home: AuraInputScope(
+            child: Scaffold(
+              body: SizedBox(
+                height: 360,
+                child: LyricView(
+                  document: doc,
+                  activeIndex: 0,
+                  onLineCalibrate: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      double iconOpacity() => tester
+          .widget<AnimatedOpacity>(
+            find
+                .ancestor(
+                  of: find.byIcon(Icons.my_location_rounded).first,
+                  matching: find.byType(AnimatedOpacity),
+                )
+                .first,
+          )
+          .opacity;
+
+      expect(iconOpacity(), 0.0, reason: '触屏初始不显示定位圆标');
+
+      await tester.tapAt(tester.getCenter(find.text('Hello world')));
+      await tester.pump();
+      expect(iconOpacity(), 0.55, reason: '用户点击屏幕后显示定位圆标');
+
+      await tester.pump(const Duration(seconds: 3));
+      expect(iconOpacity(), 0.0, reason: '无操作后定位圆标自动隐藏');
+    });
+
+    testWidgets('歌词自动滚动不显示滚动条，用户拖动才显示', (tester) async {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 40; i++) {
+        buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
+      }
+      final doc = LrcParser.parse(buffer.toString());
+
+      Widget build(int active) => MaterialApp(
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            height: 320,
+            child: LyricView(document: doc, activeIndex: active),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(build(0));
+      await tester.pump();
+
+      Color? thumbColor() => tester
+          .widget<ScrollbarTheme>(find.byType(ScrollbarTheme))
+          .data
+          .thumbColor
+          ?.resolve(const <WidgetState>{});
+
+      expect(thumbColor(), Colors.transparent);
+
+      // 程序自动滚动到新行：不得显示滚动条。
+      await tester.pumpWidget(build(20));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(thumbColor(), Colors.transparent, reason: '歌词自动滚动不显示滚动条');
+
+      // 用户拖动：短暂显示滚动条，随后自动隐藏。
+      await tester.drag(find.byType(ListView), const Offset(0, -120));
+      await tester.pump();
+      expect(thumbColor(), isNot(Colors.transparent), reason: '用户拖动时显示滚动条');
+      await tester.pump(const Duration(seconds: 1));
+      expect(thumbColor(), Colors.transparent, reason: '停止拖动后滚动条自动隐藏');
+    });
+
+    testWidgets('末尾当前行仍可滚到居中位置', (tester) async {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 40; i++) {
+        buffer.writeln('[00:${(i * 2).toString().padLeft(2, '0')}.00]Line $i');
+      }
+      final doc = LrcParser.parse(buffer.toString());
+
+      Widget build(int active) => MaterialApp(
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            height: 320,
+            child: LyricView(document: doc, activeIndex: active),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(build(0));
+      await tester.pump();
+      await tester.pumpWidget(build(39));
+      await tester.pumpAndSettle();
+
+      final viewRect = tester.getRect(find.byType(LyricView));
+      final lineRect = tester.getRect(find.text('Line 39'));
+      final expectedCenter = viewRect.top + viewRect.height * 0.45;
+      expect(
+        (lineRect.center.dy - expectedCenter).abs(),
+        lessThan(40),
+        reason: '末尾当前行应滚到居中位置，而不是卡在底部',
+      );
     });
 
     // UX-VIZ-17：不再松手 900ms 自动拉回（浏览歌词会被拽走），
@@ -1175,6 +1544,100 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byTooltip('Retry'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '全屏自动隐藏光标在歌词滚动/悬停歌词行时保持隐藏',
+      (tester) async {
+        tester.view.physicalSize = const Size(900, 560);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final buffer = StringBuffer();
+        for (var i = 0; i < 40; i++) {
+          final sec = (i * 2).toString().padLeft(2, '0');
+          buffer.writeln('[00:$sec.00]Line $i');
+        }
+        final service = MediaSyncService(
+          provider: MockMediaSessionProvider(),
+          onlineService: _FakeOnlineLyricsService(),
+          hasSystemMediaSession: false,
+        );
+        addTearDown(service.dispose);
+        service.currentLyrics.value = LrcParser.parse(buffer.toString());
+        service.activeLineIndex.value = 0;
+
+        final spectrum = ValueNotifier<List<double>>(
+          List<double>.filled(32, 0.0),
+        );
+        final level = ValueNotifier<double>(-60.0);
+        addTearDown(spectrum.dispose);
+        addTearDown(level.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: withAuraExtension(ThemeData.dark(), auraDark),
+            home: Scaffold(
+              body: VisualizerStage(
+                playing: false,
+                spectrum: spectrum,
+                levelL: level,
+                levelR: level,
+                config: const VisualizerConfig(
+                  showLyrics: true,
+                  showTranslation: true,
+                ),
+                displayMode: VisualizerDisplayMode.immersive,
+                onStyleChanged: (_) {},
+                onToggleStageMode: () {},
+                onDisplayModeChanged: (_) {},
+                onToggleLyrics: () {},
+                onOpenDrawer: () {},
+                onOpenLocalLrc: () {},
+                mediaSync: service,
+                emptyText: 'No audio',
+                active: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final center = tester.getCenter(find.byType(VisualizerStage));
+        final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await gesture.addPointer(location: center);
+        addTearDown(gesture.removePointer);
+        await gesture.moveTo(center + const Offset(1, 0));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2, milliseconds: 100));
+        expect(
+          tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+          SystemMouseCursors.none,
+          reason: '全屏静止后光标必须隐藏（含悬停在歌词行上）',
+        );
+
+        // 歌词自动滚动到下一行：鼠标未动，光标不得重新出现。
+        service.activeLineIndex.value = 20;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+          SystemMouseCursors.none,
+          reason: '歌词滚动/换行不得让隐藏的光标重新出现',
+        );
+
+        // 鼠标自身移动才恢复光标。
+        await gesture.moveTo(center + const Offset(20, 0));
+        await tester.pump();
+        expect(
+          tester.binding.mouseTracker.debugDeviceActiveCursor(1),
+          isNot(SystemMouseCursors.none),
+          reason: '鼠标移动后应恢复可见光标',
+        );
       },
     );
 

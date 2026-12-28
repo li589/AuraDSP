@@ -274,12 +274,14 @@ abstract final class PlatformProfile {
         : '/path/to/file.${extension ?? 'ext'}';
   }
 
-  /// 开发期仓库相对候选是否启用（APP3-01）：正式包恒关——候选
-  /// 一律锚定可执行文件目录，裸名/CWD 相对路径不再交给系统
-  /// 加载器（CWD 种植同名库即可劫持）。flutter test 与显式
-  /// 环境变量 AURADSP_DEV_LIBRARY_CANDIDATES=1 时才追加开发
-  /// 候选，且仍以绝对路径形式给出。
-  static bool get _devLibraryCandidates =>
+  /// 开发期 CWD 相对候选是否启用（APP3-01 库候选、APP1-120 资源候选
+  /// 共用）：正式包恒关——候选一律锚定可执行文件目录，裸名/CWD 相对
+  /// 路径不再交给系统加载器（CWD 种植同名库即可劫持）；资源候选同理，
+  /// 伪造的 assets/ 目录不能引导初始资源目录。flutter test 与显式
+  /// 环境变量 AURADSP_DEV_LIBRARY_CANDIDATES=1 时才追加开发候选
+  /// （库候选仍以绝对路径形式给出）。环境变量沿用库候选的历史命名，
+  /// 资源候选不另设开关——两者表达的是同一件事：「我在仓库里跑」。
+  static bool get devCandidatesEnabled =>
       isTestRun ||
       Platform.environment['AURADSP_DEV_LIBRARY_CANDIDATES'] == '1';
 
@@ -313,7 +315,7 @@ abstract final class PlatformProfile {
         executableDir: executableDir,
         installedRelative: installedRelative,
         devRelative: devRelative,
-        includeDevCandidates: _devLibraryCandidates,
+        includeDevCandidates: devCandidatesEnabled,
       );
 
   /// 引擎库候选（按加载顺序，APP3-01 后恒为绝对路径；

@@ -614,9 +614,13 @@ extension AudioAndroidState on AppModel {
     if (mc) {
       lpMcStatus = status;
       if (status == 1) lpMcError = null;
+      // Root HAL 没有逐请求回执：读回状态即收口「编译中」（见
+      // LiveprogCompileTracker）。
+      lpMcCompile.settle();
     } else {
       lpStatus = status;
       if (status == 1) lpError = null;
+      lpCompile.settle();
     }
     _notifyUi();
   }

@@ -37,6 +37,7 @@
 #include "JsonEscape.h"
 #include "../../common/AuraVaioIpc.h"
 #include "../../common/HostGeometry.h"
+#include "../common/SehEngineGuard.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"
 #include "vaio_pump_wait.h"
 
@@ -354,6 +355,8 @@ struct VaioBridgeCtl {
     volatile LONG starting = 0;
     volatile LONG stopEvent = 0;
     volatile LONG userBypass = 0;
+    // WIN-04：引擎调用 SEH 异常闩锁；置位后泵转直通、控制面不再进引擎。
+    volatile LONG engineFault = 0;
 
     // P3 静音门控（单组语义：整个环块一组）。start 时按物理输出采样率配置。
     aurabridge::SilenceGate gate;
@@ -427,10 +430,14 @@ void FreeTestFile() {
 }
 
 void DestroyEngine() {
-    if (g_vaio.pEngine && g_vaio.fnDestroy) {
-        g_vaio.fnDestroy(g_vaio.pEngine);
+    if (g_vaio.pEngine && g_vaio.fnDestroy &&
+        InterlockedCompareExchange(&g_vaio.engineFault, 0, 0) == 0) {
+        if (aura_seh::Destroy(g_vaio.fnDestroy, g_vaio.pEngine) < 0) {
+            InterlockedExchange(&g_vaio.engineFault, 1);
+        }
     }
     g_vaio.pEngine = nullptr;
+    InterlockedExchange(&g_vaio.engineFault, 0);
     g_vaioEngineOk.store(false, std::memory_order_release);
     if (g_vaio.hEngineMod) {
         FreeLibrary(g_vaio.hEngineMod);
@@ -852,10 +859,19 @@ void ReplayMirroredParams() {
             continue;
         }
         const void* v = e.isFloat ? (const void*)&e.f : (const void*)&e.i;
-        g_vaio.fnSetParam(g_vaio.pEngine, e.id, v, 4);
+        if (aura_seh::SetParam(g_vaio.fnSetParam, g_vaio.pEngine, e.id, v, 4) < 0) {
+            InterlockedExchange(&g_vaio.engineFault, 1);
+            LeaveCriticalSection(&g_mirrorCs);
+            return;
+        }
     }
     for (const auto& s : g_strMirror) {
-        g_vaio.fnSetParam(g_vaio.pEngine, s.id, s.val.data(), (unsigned int)s.val.size());
+        if (aura_seh::SetParam(g_vaio.fnSetParam, g_vaio.pEngine, s.id,
+                               s.val.data(), (unsigned int)s.val.size()) < 0) {
+            InterlockedExchange(&g_vaio.engineFault, 1);
+            LeaveCriticalSection(&g_mirrorCs);
+            return;
+        }
     }
     LeaveCriticalSection(&g_mirrorCs);
     (void)RefreshEngineGeometry();
@@ -900,7 +916,14 @@ void ApplyParamsString(const char* s) {
                 const int32_t cnt = (int32_t)f;
                 if (cnt == 2 || cnt == 4 || cnt == 6 || cnt == 8) g_vaio.manualChannels = cnt;
             } else if (strcmp(id, "channels.mode") != 0) {
-                if (g_vaio.fnSetParam(g_vaio.pEngine, id, &f, 4) != 0) {
+                const int rc = aura_seh::SetParam(g_vaio.fnSetParam,
+                                                  g_vaio.pEngine, id, &f, 4);
+                if (rc < 0) {
+                    InterlockedExchange(&g_vaio.engineFault, 1);
+                    ++g_vaio.paramsFailed;
+                    return;
+                }
+                if (rc == 0) {
                     ++g_vaio.paramsFailed;
                 } else {
                     ++g_vaio.paramsApplied;
@@ -921,7 +944,14 @@ void ApplyParamsString(const char* s) {
             } else if (strcmp(id, "channels.count") == 0) {
                 if (iv == 2 || iv == 4 || iv == 6 || iv == 8) g_vaio.manualChannels = iv;
             } else if (strcmp(id, "channels.mode") != 0) {
-                if (g_vaio.fnSetParam(g_vaio.pEngine, id, &iv, 4) != 0) {
+                const int rc = aura_seh::SetParam(g_vaio.fnSetParam,
+                                                  g_vaio.pEngine, id, &iv, 4);
+                if (rc < 0) {
+                    InterlockedExchange(&g_vaio.engineFault, 1);
+                    ++g_vaio.paramsFailed;
+                    return;
+                }
+                if (rc == 0) {
                     ++g_vaio.paramsFailed;
                 } else {
                     ++g_vaio.paramsApplied;
@@ -1502,8 +1532,16 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         g_vaio.peakIn = (double)curPeakIn;
 
         auradsp_geometry activeGeometry{0, 0, 0};
-        const bool haveActive = g_vaio.fnGetActiveGeometry &&
-            g_vaio.fnGetActiveGeometry(g_vaio.pEngine, &activeGeometry) == AURADSP_OK;
+        int activeRc = 0;
+        if (g_vaio.fnGetActiveGeometry) {
+            activeRc = aura_seh::GetActiveGeometry(g_vaio.fnGetActiveGeometry,
+                                                   g_vaio.pEngine,
+                                                   &activeGeometry);
+            if (activeRc < 0) {
+                InterlockedExchange(&g_vaio.engineFault, 1);
+            }
+        }
+        const bool haveActive = activeRc == 1;
         aurahost::GeometrySnapshot requestedSnapshot{};
         const bool haveRequested = g_vaio.requestedGeometry.Load(&requestedSnapshot);
         auradsp_geometry expectedGeometry = activeGeometry;
@@ -1526,7 +1564,8 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         const int safeEngineCh = (engineCh == 4 || engineCh == 6 || engineCh == 8) ? engineCh : 2;
 
         bool enginePathRan = false;
-        if (g_vaio.userBypass) {
+        if (g_vaio.userBypass ||
+            InterlockedCompareExchange(&g_vaio.engineFault, 0, 0) != 0) {
             // 用户旁路：直通，不跑 DSP
             RemapInterleavedAudio(g_vaio.scratchIn, inCh, g_vaio.scratchOut, (int)wasapiChannels, (int)framesToProcess);
             // VAIO 出时处理后环的源恒为 scratchProcOut：旁路的
@@ -1549,9 +1588,13 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                     while (left > 0) {
                         const UINT32 chunk = left > 256 ? 256 : left;
                         memset(transitionIn, 0, sizeof(transitionIn));
-                        (void)g_vaio.fnProcessGeometry(
-                            g_vaio.pEngine, transitionIn, transitionOut, (int)chunk,
+                        const int trc = aura_seh::ProcessGeometry(
+                            g_vaio.fnProcessGeometry, g_vaio.pEngine,
+                            transitionIn, transitionOut, (int)chunk,
                             &expectedGeometry);
+                        if (trc < 0) {
+                            InterlockedExchange(&g_vaio.engineFault, 1);
+                        }
                         left -= chunk;
                     }
                 }
@@ -1586,9 +1629,16 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 }
 
                 // 2. 21 项音效链处理（交织 float32，严格按 safeEngineCh 步进）
-                (void)g_vaio.fnProcessGeometry(
-                    g_vaio.pEngine, g_vaio.scratchProcIn, g_vaio.scratchProcOut,
+                const int prc = aura_seh::ProcessGeometry(
+                    g_vaio.fnProcessGeometry, g_vaio.pEngine,
+                    g_vaio.scratchProcIn, g_vaio.scratchProcOut,
                     (int)framesToProcess, &expectedGeometry);
+                if (prc < 0) {
+                    InterlockedExchange(&g_vaio.engineFault, 1);
+                    memset(g_vaio.scratchProcOut, 0,
+                           (size_t)framesToProcess * safeEngineCh *
+                               sizeof(float));
+                }
 
                 // 3. 计算引擎真实输出峰值
                 float curPeakOut = 0.0f;
@@ -1978,6 +2028,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     // 复位状态
     memset(&g_vaio.tc, 0, sizeof(g_vaio.tc));
     g_vaio.userBypass = 0;
+    InterlockedExchange(&g_vaio.engineFault, 0);
     // 本地监听门（2026-11-23 B 案）：start 配置即决议，无运行期状态。
     g_vaio.monitorEnabled = (monitor_mirror != 0);
     // 2×2 输出轴（r65 S2）：start 配置即决议。
@@ -2474,7 +2525,8 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
 
     auradsp_geometry initialActive{0, 0, 0};
     if (!g_vaio.fnGetActiveGeometry ||
-        g_vaio.fnGetActiveGeometry(g_vaio.pEngine, &initialActive) != AURADSP_OK ||
+        aura_seh::GetActiveGeometry(g_vaio.fnGetActiveGeometry, g_vaio.pEngine,
+                                    &initialActive) != 1 ||
         !aurahost::ValidGeometry({initialActive.generation, initialActive.channels,
                                   initialActive.mode})) {
         SetVaioNote( "engine-geometry-query-failed");
@@ -2809,9 +2861,12 @@ int vaio_status(char* out, int cap) {
                 g_vaioLifecycleMutex, std::try_to_lock);
             if (lifeLock.owns_lock() && g_vaio.pEngine && g_vaio.fnGetParam) {
                 int32_t v = 0;
-                if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.upmix_fill", &v, 4) == 0) engFill = v;
-                if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.mode", &v, 4) == 0) engMode = v;
-                if (g_vaio.fnGetParam(g_vaio.pEngine, "channels.count", &v, 4) == 0) engCount = v;
+                if (aura_seh::GetParam(g_vaio.fnGetParam, g_vaio.pEngine,
+                                       "channels.upmix_fill", &v, 4) == 1) engFill = v;
+                if (aura_seh::GetParam(g_vaio.fnGetParam, g_vaio.pEngine,
+                                       "channels.mode", &v, 4) == 1) engMode = v;
+                if (aura_seh::GetParam(g_vaio.fnGetParam, g_vaio.pEngine,
+                                       "channels.count", &v, 4) == 1) engCount = v;
             }
         }
         const int m = _snprintf_s(
@@ -2954,7 +3009,12 @@ int vaio_set_param(const char* id, int isFloat, const void* v4) {
     if (!EngineRunningOrStarting() || !g_vaio.pEngine || !g_vaio.fnSetParam) {
         return 0; // 记录镜像成功，待启动时回放
     }
-    if (g_vaio.fnSetParam(g_vaio.pEngine, id, v4, 4) != 0) return -2;
+    const int rc = aura_seh::SetParam(g_vaio.fnSetParam, g_vaio.pEngine, id, v4, 4);
+    if (rc < 0) {
+        InterlockedExchange(&g_vaio.engineFault, 1);
+        return -2;
+    }
+    if (rc == 0) return -2;
     // L15：几何刷新失败不得把已成功写入引擎的参数判失败。
     (void)RefreshEngineGeometry();
     return 0;
@@ -2966,7 +3026,13 @@ int vaio_set_param_str(const char* id, const char* utf8, int bytes) {
     if (!EngineRunningOrStarting() || !g_vaio.pEngine || !g_vaio.fnSetParam) {
         return 0;
     }
-    return (g_vaio.fnSetParam(g_vaio.pEngine, id, utf8, (unsigned int)bytes) == 0) ? 0 : -2;
+    const int rc = aura_seh::SetParam(g_vaio.fnSetParam, g_vaio.pEngine, id,
+                                      utf8, (unsigned int)bytes);
+    if (rc < 0) {
+        InterlockedExchange(&g_vaio.engineFault, 1);
+        return -2;
+    }
+    return rc == 1 ? 0 : -2;
 }
 
 int vaio_get_param(const char* id, int isFloat, void* out4) {
@@ -2995,7 +3061,12 @@ int vaio_get_param(const char* id, int isFloat, void* out4) {
         return 0;
     }
     if (!g_vaio.pEngine || !g_vaio.fnGetParam) return -1;
-    return (g_vaio.fnGetParam(g_vaio.pEngine, id, out4, 4) == 0) ? 0 : -2;
+    const int rc = aura_seh::GetParam(g_vaio.fnGetParam, g_vaio.pEngine, id, out4, 4);
+    if (rc < 0) {
+        InterlockedExchange(&g_vaio.engineFault, 1);
+        return -2;
+    }
+    return rc == 1 ? 0 : -2;
 }
 
 int vaio_get_param_str(const char* id, char* out, int cap) {
@@ -3005,7 +3076,13 @@ int vaio_get_param_str(const char* id, char* out, int cap) {
      * smoke_vaio_bridge 坐实）。 */
     if (!id || !out || cap <= 1 || !g_vaio.pEngine || !g_vaio.fnGetParam) return -1;
     out[0] = 0;
-    if (g_vaio.fnGetParam(g_vaio.pEngine, id, out, (unsigned int)cap) != 0) return -2;
+    const int rc = aura_seh::GetParam(g_vaio.fnGetParam, g_vaio.pEngine, id, out,
+                                      (unsigned int)cap);
+    if (rc < 0) {
+        InterlockedExchange(&g_vaio.engineFault, 1);
+        return -2;
+    }
+    if (rc == 0) return -2;
     out[cap - 1] = 0;  // 引擎保证 NUL 结尾，这里再兜一层
     return (int)strlen(out);
 }
@@ -3020,7 +3097,11 @@ int vaio_pcm_read(void* out, int frames) {
 
 int vaio_viz_read(void* out1600, int count) {
     if (!out1600 || count <= 0 || !g_vaio.pEngine || !g_vaio.fnVizRead) return 0;
-    const int n = g_vaio.fnVizRead(g_vaio.pEngine, out1600, count);
+    const int n = aura_seh::VizRead(g_vaio.fnVizRead, g_vaio.pEngine, out1600, count);
+    if (n < 0) {
+        InterlockedExchange(&g_vaio.engineFault, 1);
+        return 0;
+    }
     if (n > 0) return n;
     // P3 收口：GATED 时不跑 process，引擎 ring 无新帧；补一帧合法静音帧。
     // 旁路/测试注入期间门控不 Tick（gated 可能是旧值），一律不补。

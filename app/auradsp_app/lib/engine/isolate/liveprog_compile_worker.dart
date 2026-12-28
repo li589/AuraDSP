@@ -135,6 +135,9 @@ class LiveprogCompileWorker {
             'liveprog worker timeout after '
             '${requestTimeout.inMilliseconds}ms (op=${payload['op']})',
         'tookMs': 0,
+        // 结构化标记（2026-12-27）：状态层据此给出「编译超时」文案，
+        // 不必解析 msg。
+        'timedOut': true,
       };
     }
   }

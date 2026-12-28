@@ -166,7 +166,7 @@ class _PairRouteSelectorState extends State<PairRouteSelector> {
           Text(
             code,
             style: monoOf(p, size: 11, color: textColor).copyWith(
-              fontWeight: isSelected && isAvail ? FontWeight.w600 : FontWeight.w400,
+              fontWeight: FontWeight.w400,
             ),
           ),
           const SizedBox(width: AuraSpace.xxs),
@@ -174,7 +174,7 @@ class _PairRouteSelectorState extends State<PairRouteSelector> {
             name,
             style: captionOf(p, color: textColor).copyWith(
               fontSize: 10,
-              fontWeight: isSelected && isAvail ? FontWeight.w600 : FontWeight.w400,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ],

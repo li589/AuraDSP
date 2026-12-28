@@ -9,6 +9,8 @@ import 'package:ffi/ffi.dart';
 
 import 'apo_win32.dart';
 import 'debug_log.dart';
+
+part 'audio_isolate_asio_string_slots.g.dart';
 // audio_isolate_asio.dart — ASIO 模式重构 S4：虚拟 ASIO 跨进程双线
 //
 // 契约单一真相：core/desktop/windows-drivers/04_asio_driver/
@@ -48,24 +50,9 @@ const int _asioParamsBytes = 1048576;
 const int _asioParamsPayloadOffset = 64;
 const int _asioParamsPayloadCap = 8127;
 const int _asioParamsStringsOffset = 8192;
-const int _asioStrSlotCount = 6;
-const List<String> _asioStrSlotIds = [
-  'eq.curve',
-  'arbmag.string',
-  'liveprog.code',
-  'liveprogmc.code',
-  'convolver.ir.path',
-  'ddc.load',
-];
-const List<int> _asioStrSlotCaps = [4096, 262144, 262144, 262144, 4096, 4096];
-const List<int> _asioStrSlotOffsets = [
-  8192,
-  12288,
-  274432,
-  536576,
-  798720,
-  802816,
-];
+// 字符串槽表由 tools/gen/gen_asio_string_params.py 生成到
+// audio_isolate_asio_string_slots.g.dart（part），与 AsioDriverShared.h
+// 同源。
 
 /// 载荷上限（字节）。公开只为宿主侧单测测量长度（APP1-64）。
 int get asioParamsPayloadCap => _asioParamsPayloadCap;

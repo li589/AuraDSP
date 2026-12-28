@@ -954,7 +954,7 @@ class _DynamicEqPainter extends CustomPainter {
           text: bandLabels[b],
           style: labelOf(palette, color: color).copyWith(
             fontSize: (9.0 * textScale).clamp(9.0, 14.0),
-            fontWeight: selectedBand == b ? FontWeight.w700 : FontWeight.w500,
+            fontWeight: FontWeight.w500,
           ),
         ),
         textDirection: TextDirection.ltr,

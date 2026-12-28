@@ -223,6 +223,16 @@ class MediaSyncService {
     _sessionSub?.cancel();
     _sessionSub = null;
     _provider.stop();
+    // P1-4：停止监听后不再有会话更新来触发 _syncTicker，必须在这里
+    // 主动释放 50ms 行同步 ticker 并冻结播放态；否则离开页面后计时器
+    // 常驻空转，越过行边界还会驱动离屏歌词层重建。
+    _ticker?.cancel();
+    _ticker = null;
+    if (_isPlaying) {
+      _basePosition = _estimatedPosition();
+    }
+    _isPlaying = false;
+    _lastSyncTime = null;
   }
 
   /// 仅在播放时启动 20Hz 行同步 ticker，停播即释放，避免页面常驻空转。
@@ -435,6 +445,19 @@ class MediaSyncService {
             artistName: track.artist,
             duration: track.duration,
             force: manual,
+            onTranslation: (upgraded) {
+              // auto 模式先返回无译文结果、带译文源迟到：原地升级当前歌词。
+              if (_disposed ||
+                  gen != _searchGen ||
+                  _trackKey != key ||
+                  _manualLyrics) {
+                return;
+              }
+              if (currentLyrics.value.hasTranslation) return;
+              currentLyrics.value = upgraded;
+              activeLineIndex.value = upgraded.findLineIndex(displayPosition);
+              lyricsState.value = LyricsSyncState.ready;
+            },
           )
           .timeout(_searchBudget, onTimeout: () => null);
 
@@ -442,8 +465,13 @@ class MediaSyncService {
       if (_disposed || gen != _searchGen || _trackKey != key || _manualLyrics) return;
 
       if (doc != null && doc.isNotEmpty) {
-        currentLyrics.value = doc;
-        activeLineIndex.value = doc.findLineIndex(displayPosition);
+        // 迟到译文可能已先一步写入 currentLyrics，不能用无译文结果覆盖。
+        if (!currentLyrics.value.hasTranslation || !doc.hasTranslation) {
+          currentLyrics.value = doc;
+          activeLineIndex.value = doc.findLineIndex(displayPosition);
+        }
+        lyricsState.value = LyricsSyncState.ready;
+      } else if (currentLyrics.value.hasTranslation) {
         lyricsState.value = LyricsSyncState.ready;
       } else {
         currentLyrics.value = LyricDocument.empty;

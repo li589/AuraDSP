@@ -59,6 +59,76 @@ Set<String> _expectedParams(Map<String, dynamic> arb, String key) {
 /// `\"`）。含占位符/引号/$/反斜杠/换行的消息走 ICU 插值或多种转义，不在此比对。
 final _simpleLiteral = RegExp(r"^[^'\$\\\{\}\r\n]+$");
 
+/// 去掉注释与字符串字面量，只留代码；字符串插值 `${...}` 里的表达式原样保留
+/// （递归处理，插值里还可以再嵌字符串）。换行保留，行号不漂移。
+///
+/// 比「正则删注释」稳：URL 里的 `//`、相邻字符串引号的配对都不会误伤后面的代码。
+String _codeOnly(String src) {
+  final out = StringBuffer();
+  var i = 0;
+  final n = src.length;
+  while (i < n) {
+    final c = src[i];
+    final next = i + 1 < n ? src[i + 1] : '';
+    if (c == '/' && next == '/') {
+      final end = src.indexOf('\n', i);
+      i = end < 0 ? n : end;
+    } else if (c == '/' && next == '*') {
+      final end = src.indexOf('*/', i + 2);
+      final stop = end < 0 ? n : end + 2;
+      out.write('\n' * '\n'.allMatches(src.substring(i, stop)).length);
+      i = stop;
+    } else if (c == '"' || c == "'") {
+      final quote = c;
+      final triple = src.startsWith(quote * 3, i);
+      var j = i + (triple ? 3 : 1);
+      out.write(' ');
+      while (j < n) {
+        final d = src[j];
+        if (d == '\\' && !triple) {
+          j += 2;
+          continue;
+        }
+        if (triple) {
+          if (src.startsWith(quote * 3, j)) {
+            j += 3;
+            break;
+          }
+        } else if (d == quote || d == '\n') {
+          j += d == quote ? 1 : 0;
+          break;
+        }
+        if (d == r'$' && j + 1 < n && src[j + 1] == '{') {
+          var depth = 1;
+          var k = j + 2;
+          final inner = StringBuffer();
+          while (k < n && depth > 0) {
+            final e = src[k];
+            if (e == '{') depth++;
+            if (e == '}') {
+              depth--;
+              if (depth == 0) break;
+            }
+            inner.write(e);
+            k++;
+          }
+          out.write(' ');
+          out.write(_codeOnly(inner.toString()));
+          out.write(' ');
+          j = k + 1;
+          continue;
+        }
+        j++;
+      }
+      i = j;
+    } else {
+      out.write(c);
+      i++;
+    }
+  }
+  return out.toString();
+}
+
 void main() {
   final arbs = {
     for (final l in ['zh', 'en', 'ja']) l: _arb(l),
@@ -155,23 +225,65 @@ void main() {
     }
   });
 
-  test('无未使用键：每键须在 lib/test 源码被引用（RV18-APP-36）', () {
+  test('无未使用键：每键须在 lib 源码经 l10n 接收者被引用（RV18-APP-36）', () {
     // 死键会携带过期口径文案（如 compQuickHintMultiband 称 knee 全局，
-    // 与分频现状矛盾）误导后续接线。词集扫描：lib（除 gen）+ test
-    // 全部标识符；字符串字面量里的键名同样计引用（动态查表不误杀）。
-    final tokens = <String>{};
-    final ident = RegExp(r'[A-Za-z_][A-Za-z0-9_]*');
-    for (final root in ['lib', 'test']) {
-      for (final e in Directory(root).listSync(recursive: true)) {
-        if (e is! File || !e.path.endsWith('.dart')) continue;
-        if (e.path.replaceAll('\\', '/').contains('l10n/gen/')) continue;
-        tokens.addAll(
-            ident.allMatches(e.readAsStringSync()).map((m) => m[0]!));
+    // 与分频现状矛盾）误导后续接线。
+    //
+    // 判据（2026-12-27 收紧）：此前的「任意标识符出现即算引用」过松——注释里的
+    // 示例、同名的状态字段／参数 id（model.compMultiband、ParamId.lpUnload）
+    // 都能让死键存活，实测 7 个零引用键就是这样漏网的。生成代码只有 getter，
+    // 不存在按字符串动态查表，所以只认「经 l10n 接收者限定的成员访问」：
+    //   l.key / l10n.key / t.key / widget.l.key
+    //   AppLocalizations.of(context)!.key / context.l10n.key / l10nOf(ctx).key
+    // 以及把链式调用拆到下一行的写法（接收者行尾 + 行首 `.key`）。
+    final sources = <String>[];
+    for (final e in Directory('lib').listSync(recursive: true)) {
+      if (e is! File || !e.path.endsWith('.dart')) continue;
+      if (e.path.replaceAll('\\', '/').contains('l10n/gen/')) continue;
+      sources.add(e.readAsStringSync());
+    }
+    expect(sources.length, greaterThan(200), reason: '前提：lib 源码已扫到');
+    // 去注释与字符串字面量（字面量里的键名不算引用），但保留字符串插值
+    // `${...}` 里的表达式——那是代码。
+    final code = [for (final s in sources) _codeOnly(s)];
+    final receivers = <String>{
+      'l',
+      'l10n',
+      't',
+      'loc',
+      'strings',
+    };
+    final recvAlt = receivers.join('|');
+    final chainTail = RegExp(
+        '(\\b(?:$recvAlt)\\s*[!?]?)\\s+\\n\\s*\\.\\s*(?=[A-Za-z_])', multiLine: true);
+    final used = <String>{};
+    final member = RegExp(
+        '(?:^|[^\\w\$])(?:(?:$recvAlt)\\s*[!?]?'
+        '|AppLocalizations\\.of\\([^()]*\\)\\s*[!?]?'
+        '|lookupAppLocalizations\\([^()]*\\)\\s*[!?]?'
+        '|[\\w.]+\\.l10n\\s*[!?]?'
+        '|[\\w.]*l10nOf\\([^()]*\\)\\s*[!?]?)'
+        '\\.([A-Za-z_][A-Za-z0-9_]*)',
+        multiLine: true);
+    final keys = _keys(arbs['zh']!).toSet();
+    for (final c in code) {
+      for (final m in member.allMatches(c)) {
+        final k = m[1]!;
+        if (keys.contains(k)) used.add(k);
+      }
+      // 两行链：`l\n  .key(`——把换行粘回去再扫一遍。
+      final joined = c.replaceAllMapped(chainTail, (m) => '${m[1]}.');
+      if (!identical(joined, c)) {
+        for (final m in member.allMatches(joined)) {
+          final k = m[1]!;
+          if (keys.contains(k)) used.add(k);
+        }
       }
     }
-    final unused = _keys(arbs['zh']!).difference(tokens).toList()..sort();
+    final unused = keys.difference(used).toList()..sort();
     expect(unused, isEmpty,
-        reason: '未使用 l10n 键 ${unused.length} 个（删键三语+gen，或接线）：'
+        reason: '未使用 l10n 键 ${unused.length} 个（删键三语+gen，或接线；'
+            '若经别的接收者名访问，把该名字加进本用例的 receivers）：'
             '${unused.take(12).join(', ')}');
   });
 }

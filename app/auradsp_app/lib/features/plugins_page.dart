@@ -39,6 +39,10 @@ part 'plugins/plugins_list.dart';
 part 'plugins/plugins_trace.dart';
 
 
+/// 离屏页（IndexedStack + TickerMode=false）不订阅模型通知：
+/// 保活页在其它页操作时不再重建整页插件列表。
+final Listenable _silentListenable = Listenable.merge(const <Listenable>[]);
+
 /// UX-SET-03：路径中间省略——保留末两段（区分同名目录的关键），
 /// 前段以 … 代替。Flutter TextOverflow 无 middle 档，故字符串层做。
 String middleEllipsisPath(String path) {
@@ -206,8 +210,9 @@ class _PluginsPageState extends State<PluginsPage> with WidgetsBindingObserver {
         ],
       );
     }
+    final active = TickerMode.valuesOf(context).enabled;
     return ListenableBuilder(
-      listenable: widget.model,
+      listenable: active ? widget.model : _silentListenable,
       builder: (context, _) {
         // BUGFIX（2026-10-22）：manager/currentSlot 必须在 builder 闭包内读取。
         // 原实现把 `final currentSlot = manager.selectedSlot` 放在外层

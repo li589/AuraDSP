@@ -119,9 +119,14 @@ class ApoEngineHost {
     bool WorkerTickGuarded(uint8_t* snap);
     bool DestroyEngineGuarded();  // false=故障，调用方泄漏 DLL 保命
     void LatchFault();
-    void ProcessDirect(const float* src, float* dst, UINT32 frames);
+    bool ProcessDirect(const float* src, float* dst, UINT32 frames);
+    bool ProcessBlockWithGeometry(const float* src, float* dst, UINT32 frames,
+                                  const auradsp_geometry& geometry);
 
     static constexpr int kMaxBlock = 8192;
+    // WIN-29：几何过渡/查询失败连续超过该块数即闩锁故障，APOProcess
+    // 回落透传，避免 pending 永不激活时长期静音或卡在旧代。
+    static constexpr uint32_t kGeometryStallLimitBlocks = 64;
 
     std::atomic<bool> active_{false};
     std::atomic<bool> fault_{false};
@@ -182,6 +187,7 @@ class ApoEngineHost {
     std::atomic<UINT32> liveEngCh_{2};
     std::atomic<bool> liveTrunc_{false};
     aurahost::GeometryState requestedGeometry_;
+    std::atomic<uint32_t> geometryStallBlocks_{0};
     UINT32 ResolveEngCh() const;
     // 返回成功应用的有效几何分量位：bit0=count，bit1=mode。
     uint32_t ApplyEngChResolution();

@@ -292,6 +292,8 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         rootEffect: adapters.rootEffect,
         systemFx: adapters.systemFx,
           testSource: adapters.testSource,
+          linuxAudio: adapters.linuxAudio,
+          systemMonitorFactory: adapters.systemMonitorFactory,
         ),
       );
     } catch (e, st) {

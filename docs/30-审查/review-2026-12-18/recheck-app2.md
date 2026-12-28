@@ -23,6 +23,7 @@
 - 裁定点：虚构轮廓是删（无数据不画该级）还是保留但标题/徽标明示估算；loudness/crossfeed/tube 是否按真实参数建模。
 
 ### APP2-14 — 仍在（中）
+**【2026-12-28 复核已完成：属裁定点，改列待处理列表 §1.4，未改产品】**
 - 绘制：旁路时节点画在 0dB：`app/auradsp_app/lib/features/interactive_eq.dart:1531`（`g = isBypassed ? 0.0 : gains[i]`），曲线同 `:1480`；`isBypassed: !model.isEqActive` 在 `:873`。
 - 命中：`_hitTestNode` 用真实增益坐标、无旁路判断：`interactive_eq.dart:1102-1112`。
 - 拖拽/双击无旁路守卫，可拖/重置隐形节点：`:999-1022`（onUpdate 直接 `setEqBandGain`）、`:1030-1045`（双击归零/拉平）。
@@ -145,6 +146,7 @@
 - 裁定点：清会话失败是否报 error 通知；reset 连带清会话是否写入确认文案或拆开。
 
 ## APP2-96 — 仍在
+**【2026-12-28 复核已完成：按设计保留（收起态指示灯依赖这次回读），改列待处理列表 §6】**
 
 原文：initState 无条件 requestEngineValues 而块默认折叠，展开又请求一次。
 
@@ -180,6 +182,7 @@
 - 裁定点：failed 是否可重试（切风格/重进页面时），isReady 改按需口径还是删除。
 
 ## APP2-113 — 仍在
+**【2026-12-28 已修复：删死字段并摘掉 VisualizerTimeAware，见 APP2.md 同条】**
 
 原文：animationTime 仅声明/构造/setter，paint 全文不读；时间轴仅有声时运行、地形随 bands 变，为死字段+帧率口径问题。
 

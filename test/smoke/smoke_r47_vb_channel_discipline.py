@@ -12,7 +12,8 @@ channels.mode 无关恒顺序截断，矩阵模式在引擎入口即与离散
   2. 矩阵模式 gather 为折叠表（6/4/2 三档，系数同 APO 表）；
   3. 引擎生效路径 scatter 后未写槽一律清零（透传只属非处理
      路径）；
-  4. VmBridge 两条参数路径（ApplyParamsString 实时 +
+  4. 引擎生效路径 idle 判定的输出残量看全部 procCh 槽（WIN-48，2026-12-28）；
+  5. VmBridge 两条参数路径（ApplyParamsString 实时 +
      SyncWorkChFromMirror 重建）只请求 pending 几何；workCh/chanMode
      由泵在完整 active geometry 匹配后统一发布。
 
@@ -62,6 +63,12 @@ def main():
     check("engine path zeroes unwritten bus slots",
           "if (!written) {" in pump and
           "memset(dst, 0, (size_t)n * sizeof(float));" in pump)
+    # WIN-48（2026-12-28）：idle 的输出残量看全部 procCh 槽。此前只看 FL/FR，
+    # 主对静音而环绕有混响尾音时泵提前转 idle 把尾音切掉。
+    check("engine path idle verdict scans every procCh output slot",
+          "for (long i = 0; outSilent && i < n * procCh; ++i)" in pump and
+          "if (sOut[i] != 0.0f) outSilent = false;" in pump and
+          "oR != 0.0f) outSilent = false;" not in pump)
     check("bridge live path requests pending channels.mode geometry",
           'strcmp(id, "channels.mode") == 0' in bridge and
           "ApplyWorkGeometry(RequestedWorkChannels(), value)" in bridge and

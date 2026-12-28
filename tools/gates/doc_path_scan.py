@@ -46,8 +46,10 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -380,12 +382,28 @@ def scan(root: str = ROOT) -> tuple[list[dict], list[str], list[str], dict]:
 def self_check() -> int:
     """合成样本自检：规则必须咬合，且不得误伤正常写法。"""
     bt = chr(96)
-    repo = Repo([
-        "tools/run.py", "tools/gates/check_doc_links.py",
-        "tools/tests/test_toolchain.py", "tools/gates/",
-        "app/auradsp_app/test/preset_defaults_contract_test.dart",
-        "engine/dsp/dsp_mc_reverb.cpp", "docs/00-总览/项目架构与开发规范.md",
-    ])
+    # 合成仓根放在临时目录里，「盘上已在位」只认这里新建的那一个文件。
+    # 此前直接用真实仓根：在大小写不敏感的文件系统（Windows / macOS）
+    # 上 tools/RUN.py 也算盘上在位，大小写用例永远咬不住（2026-12-27
+    # 本机 --self-check 必红）。
+    tmp_root = tempfile.mkdtemp(prefix="doc_path_scan_self_check_")
+    try:
+        os.makedirs(os.path.join(tmp_root, "tools", "gates"), exist_ok=True)
+        with open(os.path.join(tmp_root, "tools", "gates",
+                               "doc_path_scan.py"), "wb"):
+            pass
+        repo = Repo([
+            "tools/run.py", "tools/gates/check_doc_links.py",
+            "tools/tests/test_toolchain.py", "tools/gates/",
+            "app/auradsp_app/test/preset_defaults_contract_test.dart",
+            "engine/dsp/dsp_mc_reverb.cpp", "docs/00-总览/项目架构与开发规范.md",
+        ], root=tmp_root)
+        return _self_check_cases(repo, bt)
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
+
+
+def _self_check_cases(repo: "Repo", bt: str) -> int:
     cases = [
         ("命令：" + bt + "python tools/run.py gate all" + bt, 0,
          "存在的路径不判红"),

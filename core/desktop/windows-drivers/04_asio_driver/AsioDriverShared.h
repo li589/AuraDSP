@@ -74,25 +74,13 @@
 #define ASIO_DRIVER_PARAMS_STR_MASK_SLOT 2u
 #define ASIO_DRIVER_PARAMS_STR_LEN_SLOT_BASE 3u
 
-// 字符串槽顺序/容量/块内偏移（与 Dart audio_isolate_asio.dart 三方一致，
-// smoke_asio_string_params.py 交叉断言）。容量含结尾 NUL；有效文本最长
+// 字符串槽顺序/容量/块内偏移由 tools/gen/gen_asio_string_params.py 从
+// tools/gen/asio_string_params.json 生成（与 Dart audio_isolate_asio.dart
+// 及 smoke_asio_string_params.py 同源）。容量含结尾 NUL；有效文本最长
 // cap-1 字节（UTF-8 边界截断）。RV27-B-05：全部取引擎上限——
 // eq.curve / convolver.ir.path / ddc.load 4096；arbmag.string /
 // liveprog.code / liveprogmc.code 各 262144（256KiB）。
-inline constexpr const char* kAsioStrSlotIds[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
-    "eq.curve",
-    "arbmag.string",
-    "liveprog.code",
-    "liveprogmc.code",
-    "convolver.ir.path",
-    "ddc.load"
-};
-inline constexpr uint32_t kAsioStrSlotCaps[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
-    4096u, 262144u, 262144u, 262144u, 4096u, 4096u
-};
-inline constexpr uint32_t kAsioStrSlotOffsets[ASIO_DRIVER_PARAMS_STR_SLOT_COUNT] = {
-    8192u, 12288u, 274432u, 536576u, 798720u, 802816u
-};
+#include "AsioStringSlots.generated.h"
 
 struct AsioDriverParamsBlock {
     uint32_t magic;          // ASIO_DRIVER_PARAMS_MAGIC

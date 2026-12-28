@@ -17,6 +17,7 @@ import 'package:auradsp_app/features/visualizer_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:auradsp_app/ui/chrome.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -177,6 +178,53 @@ void main() {
         reason: '移动端不显示底部 L/R 电平与 dBFS');
     expect(find.byKey(const ValueKey('visualizer-meters')), findsNothing);
     expect(find.byType(VisualizerStage), findsOneWidget);
+  });
+
+  testWidgets('Esc 从沉浸全屏直接退回还原档，再点浮岛按钮进入软件全屏', (tester) async {
+    await pumpPage(tester);
+    await tester.pump();
+
+    await tester.tap(find.byIcon(VisualizerDisplayMode.restore.icon));
+    await tester.pump();
+    await tester.tap(find.byIcon(VisualizerDisplayMode.stage.icon));
+    await tester.pump();
+    expect(find.byIcon(VisualizerDisplayMode.immersive.icon), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(
+      find.byIcon(VisualizerDisplayMode.restore.icon),
+      findsOneWidget,
+      reason: 'Esc 应把沉浸全屏直接退回还原档（一阶段）',
+    );
+
+    // 回到还原档后再点浮岛按钮，应从一阶段进入二阶段，而不是跳回三阶段。
+    await tester.tap(find.byIcon(VisualizerDisplayMode.restore.icon));
+    await tester.pump();
+    expect(
+      find.byIcon(VisualizerDisplayMode.stage.icon),
+      findsOneWidget,
+      reason: '退出全屏后浮岛按钮应重新从还原档开始循环',
+    );
+  });
+
+  testWidgets('返回键从沉浸全屏直接退回还原档', (tester) async {
+    await pumpPage(tester);
+    await tester.pump();
+
+    await tester.tap(find.byIcon(VisualizerDisplayMode.restore.icon));
+    await tester.pump();
+    await tester.tap(find.byIcon(VisualizerDisplayMode.stage.icon));
+    await tester.pump();
+    expect(find.byIcon(VisualizerDisplayMode.immersive.icon), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(
+      find.byIcon(VisualizerDisplayMode.restore.icon),
+      findsOneWidget,
+      reason: '返回键应把沉浸全屏直接退回还原档（一阶段）',
+    );
   });
 }
 

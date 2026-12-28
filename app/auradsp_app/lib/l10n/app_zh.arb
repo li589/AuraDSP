@@ -139,6 +139,8 @@
   "setUninstallDriver": "卸载驱动",
   "setVaioUninstallOk": "AuraVAIO 驱动已成功卸载",
   "setVaioUninstallUnverified": "驱动卸载未生效：仍检测到 AuraVAIO 设备",
+  "setVaioUninstallNeedAdmin": "AuraVAIO 卸载未完成 (退出码: 2)：需要管理员权限，请在 UAC 弹窗中选择允许提权",
+  "setVaioUninstallPkgLeft": "AuraVAIO 卸载未完成 (退出码: 9)：设备节点已移除，但驱动包仍残留在驱动存储 (DriverStore)，重启后再试一次卸载；详情见 %TEMP%/auradsp-vaio-install.log",
   "setDriverUninstallFailed": "卸载未完成",
   "setRedetect": "检测",
   "setWasapiDesc": "用系统自带的 WASAPI 音频引擎，不用装额外驱动",
@@ -194,7 +196,6 @@
       }
     }
   },
-  "compMultiband": "真多段压缩",
   "compMultibandUnsupported": "Android 系统音效暂不支持真多段；请在桌面/Windows 使用。",
   "compBandEnable": "启用",
   "compBandSolo": "单听",
@@ -551,15 +552,7 @@
     }
   },
   "latencyLabel": "延迟",
-  "latencyMs": "延迟 {n}ms",
   "latencyTip": "算法附加延迟：仅统计引入延迟的效果（如混响 +30ms）；低延迟效果计 0ms",
-  "@latencyMs": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
   "dspBypassHint": "DSP 已旁路 · 点击激活处理",
   "dspActiveHint": "DSP 正在处理 · 点击切换全局旁路",
   "pdcLatencyTooltip": "DSP 链总延迟: {ms} ms\n点击逐个重新测量已启用效果器组件的脉冲延迟",
@@ -630,8 +623,6 @@
     }
   },
   "bassBoost": "低音增强",
-  "bassGain": "增强量",
-  "reverb": "混响",
   "reverbPreset": "预设",
   "stereoWiden": "立体声扩展",
   "postGain": "输出增益",
@@ -645,6 +636,11 @@
   "themeAuraDark": "Aura 暗色",
   "themeAuraLight": "Aura 亮色",
   "themeAurora": "Aura 极光",
+  "themeMist": "晨雾",
+  "themePaper": "纸墨",
+  "themeNord": "北境",
+  "themeTokyoNight": "东京夜",
+  "themeRosePine": "玫瑰松",
   "language": "语言",
   "spectrum": "实时频谱",
   "noAudio": "空闲 — 无音频流经引擎",
@@ -1001,11 +997,12 @@
   "visualizerThemeAuroraGlow": "极光",
   "visualizerThemeEmeraldMist": "翡翠雾",
   "themeSwitchTip": "切换配色方案",
-  "stereoWidenHint": "扩展度越高，侧向成分越强；中置人声保持不动，整体音量不降",
+  "themeMore": "更多配色方案",
+  "themeGalleryTitle": "配色方案库",
+  "themeGalleryHint": "选择一套界面配色，浅色与深色主题会即时应用。",
   "railCollapseTip": "收起导航栏",
   "railExpandTip": "展开导航栏",
   "navLiveprog": "脚本",
-  "lpUnload": "卸载",
   "lpStatusOk": "运行中",
   "lpStatusIdle": "未加载",
   "lpStatusError": "编译失败",
@@ -1016,14 +1013,6 @@
   "lpBlockedByLint": "先修复标红的结构问题再编译",
   "lpCodeMismatch": "预设存档时的脚本与当前代码不一致，滑块值可能对不上号",
   "lpCompiling": "编译中…",
-  "lpCompileTook": "上次编译耗时 {t}",
-  "@lpCompileTook": {
-    "placeholders": {
-      "t": {
-        "type": "String"
-      }
-    }
-  },
   "lpCompileSlow": "偏慢，连击应用可能卡音频",
   "lpCompiledIdle": "点击顶栏应用生效",
   "lpLibraryEmpty": "库为空 — 用下方名称框保存当前代码",
@@ -1311,7 +1300,6 @@
   "spatialHeadPitchInfo": "手动垂直角（第二自由度）；自动跟随时由外部数据覆盖。",
   "spatialHeadPort": "端口",
   "spatialHeadNoData": "自动跟随时若端口无数据，头部保持 0°；滑块不可手动修改。",
-  "spatialHeadRoll": "头部侧倾",
   "spatialHeadPortInvalid": "端口须为 1–65535 的整数",
   "@spatialHeadPortInvalid": {
     "description": "OpenTrack 端口输入非法（非整数或越界）时的提示（APP-21）"
@@ -2199,6 +2187,14 @@
   "lpCollapseEditor": "收起",
   "lpUncompiled": "未编译",
   "lpRunningOldCode": "当前应用旧代码",
+  "lpCompileTimeout": "编译超时，引擎未在限时内完成，脚本未载入",
+  "@lpCompileTimeout": {
+    "description": "脚本页顶部编译胶囊：worker 超时放弃的结构化文案（2026-12-27，替代原始日志串）"
+  },
+  "lpCompileInterrupted": "编译中断（音频引擎已重启），脚本未载入，请重新编译",
+  "@lpCompileInterrupted": {
+    "description": "脚本页顶部编译胶囊：在途编译因音频 isolate 重启而丢失的结构化文案（2026-12-27，结果未知按未载入处理）"
+  },
   "lpCompileSuccess": "编译成功",
   "lpCompilingScript": "正在编译脚本…",
   "lpEyebrowDsp": "可编程 DSP",

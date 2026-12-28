@@ -263,6 +263,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Driver uninstall had no effect: AuraVAIO device is still detected';
 
   @override
+  String get setVaioUninstallNeedAdmin =>
+      'AuraVAIO uninstall did not complete (exit code 2): administrator rights are required. Allow the UAC prompt';
+
+  @override
+  String get setVaioUninstallPkgLeft =>
+      'AuraVAIO uninstall did not complete (exit code 9): the device node was removed but the driver package is still staged in the DriverStore. Reboot and uninstall again. Details: %TEMP%/auradsp-vaio-install.log';
+
+  @override
   String get setDriverUninstallFailed => 'Uninstall incomplete';
 
   @override
@@ -431,9 +439,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String compMultibandSummary(int n) {
     return 'Multiband · $n bands active';
   }
-
-  @override
-  String get compMultiband => 'Multiband compressor';
 
   @override
   String get compMultibandUnsupported =>
@@ -1073,11 +1078,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get latencyLabel => 'Latency';
 
   @override
-  String latencyMs(int n) {
-    return 'Latency ${n}ms';
-  }
-
-  @override
   String get latencyTip =>
       'Added algorithmic latency: only latency-introducing effects count (e.g. reverb +30ms); low-latency effects add 0ms';
 
@@ -1143,12 +1143,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bassBoost => 'Bass Boost';
 
   @override
-  String get bassGain => 'Amount';
-
-  @override
-  String get reverb => 'Reverb';
-
-  @override
   String get reverbPreset => 'Preset';
 
   @override
@@ -1187,6 +1181,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get themeAurora => 'Aurora';
+
+  @override
+  String get themeMist => 'Morning Mist';
+
+  @override
+  String get themePaper => 'Paper & Ink';
+
+  @override
+  String get themeNord => 'Nord';
+
+  @override
+  String get themeTokyoNight => 'Tokyo Night';
+
+  @override
+  String get themeRosePine => 'Rosé Pine';
 
   @override
   String get language => 'Language';
@@ -2176,8 +2185,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeSwitchTip => 'Cycle color scheme';
 
   @override
-  String get stereoWidenHint =>
-      'Higher expansion boosts the side image while keeping the center intact and the overall level stable';
+  String get themeMore => 'More color schemes';
+
+  @override
+  String get themeGalleryTitle => 'Color scheme gallery';
+
+  @override
+  String get themeGalleryHint =>
+      'Pick a UI color scheme. Light and dark themes apply instantly.';
 
   @override
   String get railCollapseTip => 'Collapse sidebar';
@@ -2187,9 +2202,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get navLiveprog => 'Scripts';
-
-  @override
-  String get lpUnload => 'Unload';
 
   @override
   String get lpStatusOk => 'Running';
@@ -2222,11 +2234,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpCompiling => 'Compiling…';
-
-  @override
-  String lpCompileTook(String t) {
-    return 'Last compile took $t';
-  }
 
   @override
   String get lpCompileSlow => 'slow — hammering Apply may stall audio';
@@ -2960,9 +2967,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get spatialHeadNoData =>
       'While auto follow is on and no data arrives, the head stays at 0°; the sliders are read-only.';
-
-  @override
-  String get spatialHeadRoll => 'Head roll';
 
   @override
   String get spatialHeadPortInvalid =>
@@ -4056,6 +4060,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lpRunningOldCode => 'Running previous code';
+
+  @override
+  String get lpCompileTimeout =>
+      'Compile timed out: the engine did not finish in time; the script was not loaded';
+
+  @override
+  String get lpCompileInterrupted =>
+      'Compile interrupted (the audio engine restarted); the script was not loaded — compile again';
 
   @override
   String get lpCompileSuccess => 'Compiled successfully';

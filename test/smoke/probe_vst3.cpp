@@ -8,8 +8,10 @@
  * Linux 入口 ModuleEntry/ModuleExit 为空转。行为与 probe_gain.c
  * 对齐：默认增益 0.5，参数 id=100 的 normalized 值即增益。
  *
- * 由 smoke_linux_plugin_host.py 在临时目录现编（g++，可加 -m32），
- * 不入仓库构建。
+ * Linux 由 smoke_linux_plugin_host.py 在临时目录现编（g++，可加 -m32）；
+ * Windows 由 core/desktop/windows/CMakeLists.txt 的 auradsp_test_vst3 目标
+ * 构建到 out/<Config>/auradsp_test_vst3/ProbeVST3.vst3，供
+ * test_cross_system_verify.py 作为自建夹具（延迟模型：恒 0）。
  */
 #include <algorithm>
 #include <atomic>
@@ -381,16 +383,12 @@ private:
 
 extern "C" {
 
-#if defined(_WIN32)
-#define PROBE_EXPORT __declspec(dllexport)
-#else
-#define PROBE_EXPORT __attribute__((visibility("default")))
-#endif
+// Windows 导出 InitDll/ExitDll，Linux 导出 ModuleEntry/ModuleExit；
+// GetPluginFactory 按平台 ABI 导出（Windows 为 __stdcall）。
+STMG_INIT_FUNCTION { return true; }
+STMG_FINI_FUNCTION { return true; }
 
-PROBE_EXPORT bool ModuleEntry(void*) { return true; }
-PROBE_EXPORT bool ModuleExit() { return true; }
-
-PROBE_EXPORT st::IPluginFactory* GetPluginFactory() {
+STMG_GET_PLUGIN_FACTORY_FUNCTION {
     // 静态单例（TST1-58）：旧实现堆工厂 release 到 0 后 delete this
     // 却不清 g_factory，下次调用返回悬垂指针。
     static ProbeFactory factory;

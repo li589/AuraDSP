@@ -317,7 +317,17 @@ class WindowsCaptureController {
 
   int _pendingAttach = 0;
 
-  bool get active => _capture != null;
+  /// 捕获链是否真在供数（APP1-65，2026-12-28）：有采集对象且它没失效。
+  /// 失败回推 capture-lost 后对象留在原位等重建，光看 `_capture != null`
+  /// 会把已失效的链报成在场（Linux 侧同一判据）。
+  ///
+  /// [activeOrPending] 没有跟着改：那条口径供 capturerestart／测试源
+  /// 接管／VAIO 自愈重试排队或让位，失效链在那里仍算「在场」；改它会
+  /// 动到真机上的自愈时序，没有实机验证不动。
+  bool get active {
+    final cap = _capture;
+    return cap != null && !cap.failed;
+  }
 
   /// attach 已入队但尚未完成（COM 创建在 worker 异步进行）时也视为
   /// 捕获链在场：capturerestart/测试源接管/VAIO 自愈重试据此排队或让位。

@@ -1,5 +1,5 @@
 /*
- * theme.dart — AuraDSP 三主题（真相源：app/auradsp_app/design/tokens/aura.tokens.json）
+ * theme.dart — AuraDSP 多主题（真相源：app/auradsp_app/design/tokens/aura.tokens.json）
  *
  * 设计原则（docs/APP-架构与设计方案.md §7）：
  *   - 扁平但有不平：层次靠明度阶梯 + 1px hairline，禁用阴影堆叠
@@ -10,6 +10,7 @@
  */
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/gen/app_localizations.dart';
 import 'tokens.g.dart';
 
 class AuraPalette {
@@ -90,7 +91,101 @@ const aurora = AuraPalette(
   vizGrid: TokColor.auroraVizGrid,
 );
 
-enum AuraThemeId { auraDark, auraLight, aurora }
+const mist = AuraPalette(
+  bg: TokColor.mistBg,
+  panel: TokColor.mistPanel,
+  panelRaised: TokColor.mistPanelRaised,
+  hairline: TokColor.mistHairline,
+  text: TokColor.mistText,
+  textDim: TokColor.mistTextDim,
+  accent: TokColor.mistAccent,
+  accentContrast: TokColor.mistAccentContrast,
+  accent2: TokColor.mistAccent2,
+  success: TokColor.mistSuccess,
+  warning: TokColor.mistWarning,
+  error: TokColor.mistError,
+  vizSpectrum: TokColor.mistVizSpectrum,
+  vizGrid: TokColor.mistVizGrid,
+);
+
+const paper = AuraPalette(
+  bg: TokColor.paperBg,
+  panel: TokColor.paperPanel,
+  panelRaised: TokColor.paperPanelRaised,
+  hairline: TokColor.paperHairline,
+  text: TokColor.paperText,
+  textDim: TokColor.paperTextDim,
+  accent: TokColor.paperAccent,
+  accentContrast: TokColor.paperAccentContrast,
+  accent2: TokColor.paperAccent2,
+  success: TokColor.paperSuccess,
+  warning: TokColor.paperWarning,
+  error: TokColor.paperError,
+  vizSpectrum: TokColor.paperVizSpectrum,
+  vizGrid: TokColor.paperVizGrid,
+);
+
+const nord = AuraPalette(
+  bg: TokColor.nordBg,
+  panel: TokColor.nordPanel,
+  panelRaised: TokColor.nordPanelRaised,
+  hairline: TokColor.nordHairline,
+  text: TokColor.nordText,
+  textDim: TokColor.nordTextDim,
+  accent: TokColor.nordAccent,
+  accentContrast: TokColor.nordAccentContrast,
+  accent2: TokColor.nordAccent2,
+  success: TokColor.nordSuccess,
+  warning: TokColor.nordWarning,
+  error: TokColor.nordError,
+  vizSpectrum: TokColor.nordVizSpectrum,
+  vizGrid: TokColor.nordVizGrid,
+);
+
+const tokyoNight = AuraPalette(
+  bg: TokColor.tokyoNightBg,
+  panel: TokColor.tokyoNightPanel,
+  panelRaised: TokColor.tokyoNightPanelRaised,
+  hairline: TokColor.tokyoNightHairline,
+  text: TokColor.tokyoNightText,
+  textDim: TokColor.tokyoNightTextDim,
+  accent: TokColor.tokyoNightAccent,
+  accentContrast: TokColor.tokyoNightAccentContrast,
+  accent2: TokColor.tokyoNightAccent2,
+  success: TokColor.tokyoNightSuccess,
+  warning: TokColor.tokyoNightWarning,
+  error: TokColor.tokyoNightError,
+  vizSpectrum: TokColor.tokyoNightVizSpectrum,
+  vizGrid: TokColor.tokyoNightVizGrid,
+);
+
+const rosePine = AuraPalette(
+  bg: TokColor.rosePineBg,
+  panel: TokColor.rosePinePanel,
+  panelRaised: TokColor.rosePinePanelRaised,
+  hairline: TokColor.rosePineHairline,
+  text: TokColor.rosePineText,
+  textDim: TokColor.rosePineTextDim,
+  accent: TokColor.rosePineAccent,
+  accentContrast: TokColor.rosePineAccentContrast,
+  accent2: TokColor.rosePineAccent2,
+  success: TokColor.rosePineSuccess,
+  warning: TokColor.rosePineWarning,
+  error: TokColor.rosePineError,
+  vizSpectrum: TokColor.rosePineVizSpectrum,
+  vizGrid: TokColor.rosePineVizGrid,
+);
+
+enum AuraThemeId {
+  auraDark,
+  auraLight,
+  aurora,
+  mist,
+  paper,
+  nord,
+  tokyoNight,
+  rosePine,
+}
 
 extension AuraThemeIdX on AuraThemeId {
   AuraPalette get palette {
@@ -101,11 +196,34 @@ extension AuraThemeIdX on AuraThemeId {
         return auraLight;
       case AuraThemeId.aurora:
         return aurora;
+      case AuraThemeId.mist:
+        return mist;
+      case AuraThemeId.paper:
+        return paper;
+      case AuraThemeId.nord:
+        return nord;
+      case AuraThemeId.tokyoNight:
+        return tokyoNight;
+      case AuraThemeId.rosePine:
+        return rosePine;
     }
   }
 
   Brightness get brightness =>
-      this == AuraThemeId.auraLight ? Brightness.light : Brightness.dark;
+      palette.isDark ? Brightness.dark : Brightness.light;
+}
+
+extension AuraThemeIdL10n on AuraThemeId {
+  String labelOf(AppLocalizations l) => switch (this) {
+    AuraThemeId.auraDark => l.themeAuraDark,
+    AuraThemeId.auraLight => l.themeAuraLight,
+    AuraThemeId.aurora => l.themeAurora,
+    AuraThemeId.mist => l.themeMist,
+    AuraThemeId.paper => l.themePaper,
+    AuraThemeId.nord => l.themeNord,
+    AuraThemeId.tokyoNight => l.themeTokyoNight,
+    AuraThemeId.rosePine => l.themeRosePine,
+  };
 }
 
 class AuraRadius {
@@ -165,13 +283,45 @@ ThemeData buildAuraTheme(AuraThemeId id) {
       brightness: id.brightness,
       primary: p.accent,
       onPrimary: p.accentContrast,
+      primaryContainer: Color.alphaBlend(
+        p.accent.withValues(alpha: 0.16),
+        p.panel,
+      ),
+      onPrimaryContainer: p.text,
       secondary: p.accent2,
       onSecondary: p.accentContrast,
-      surface: p.panel,
-      onSurface: p.text,
-      surfaceContainerHighest: p.panelRaised,
+      secondaryContainer: Color.alphaBlend(
+        p.accent2.withValues(alpha: 0.16),
+        p.panel,
+      ),
+      onSecondaryContainer: p.text,
+      tertiary: p.success,
+      onTertiary: p.accentContrast,
       error: p.error,
       onError: p.accentContrast,
+      errorContainer: Color.alphaBlend(
+        p.error.withValues(alpha: 0.16),
+        p.panel,
+      ),
+      onErrorContainer: p.text,
+      surface: p.panel,
+      onSurface: p.text,
+      surfaceDim: p.bg,
+      surfaceBright: p.panelRaised,
+      surfaceContainerLowest: p.panel,
+      surfaceContainerLow: p.panel,
+      surfaceContainer: p.panel,
+      surfaceContainerHigh: p.panelRaised,
+      surfaceContainerHighest: p.panelRaised,
+      onSurfaceVariant: p.textDim,
+      outline: p.hairline,
+      outlineVariant: p.hairline,
+      shadow: Colors.black,
+      scrim: Colors.black,
+      inverseSurface: p.text,
+      onInverseSurface: p.panel,
+      inversePrimary: p.accent,
+      surfaceTint: p.accent,
     ),
     dividerColor: p.hairline,
     dividerTheme: DividerThemeData(color: p.hairline, thickness: 1, space: 1),
@@ -243,8 +393,8 @@ ThemeData buildAuraTheme(AuraThemeId id) {
       indicatorColor: p.accent.withValues(alpha: 0.14),
       selectedIconTheme: IconThemeData(color: p.accent),
       unselectedIconTheme: IconThemeData(color: p.textDim),
-      selectedLabelTextStyle: TextStyle(color: p.text, fontWeight: FontWeight.w600),
-      unselectedLabelTextStyle: TextStyle(color: p.textDim),
+      selectedLabelTextStyle: TextStyle(color: p.text, fontWeight: FontWeight.w500),
+      unselectedLabelTextStyle: TextStyle(color: p.textDim, fontWeight: FontWeight.w500),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(

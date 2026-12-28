@@ -98,6 +98,10 @@ String stageCategoryLabelOf(BuildContext ctx, String id) {
   };
 }
 
+/// 离屏页（IndexedStack + TickerMode=false）不订阅模型通知：
+/// 保活页在其它页操作时不再重建整页并重算复合频响。
+final Listenable _silentListenable = Listenable.merge(const <Listenable>[]);
+
 /// 处理链主页面
 class ChainPage extends StatelessWidget {
   final AppModel model;
@@ -109,8 +113,9 @@ class ChainPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final active = TickerMode.valuesOf(context).enabled;
     return ListenableBuilder(
-      listenable: model,
+      listenable: active ? model : _silentListenable,
       builder: (context, _) => PageScaffold(
         title: l10nOf(context).chainTitle,
         pageId: 'chain',

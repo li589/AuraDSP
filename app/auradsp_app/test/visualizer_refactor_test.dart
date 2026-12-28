@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
@@ -10,6 +11,7 @@ import 'package:auradsp_app/features/visualizer/controllers/peak_physics_engine.
 import 'package:auradsp_app/features/visualizer/controllers/waveform_synthesizer.dart';
 import 'package:auradsp_app/features/visualizer/plugins/milkdrop_preset.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_atmosphere.dart';
+import 'package:auradsp_app/features/visualizer/styles/style_cyber_grid.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_fluid.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_goniometer.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_gpu_shader.dart';
@@ -17,6 +19,7 @@ import 'package:auradsp_app/features/visualizer/styles/style_milkdrop.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_nebula_flow.dart';
 import 'package:auradsp_app/features/visualizer/styles/style_tornado.dart';
 import 'package:auradsp_app/features/visualizer/styles/visualizer_painter_dispatcher.dart';
+import 'package:auradsp_app/features/visualizer/styles/visualizer_time_aware.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_drawer.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud_buttons.dart';
@@ -24,6 +27,7 @@ import 'package:auradsp_app/features/visualizer/views/visualizer_stage.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_viewport.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/platform/platform_profile.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 
 void main() {
@@ -305,6 +309,39 @@ void main() {
         }
       },
     );
+
+    // APP2-113（2026-12-28）：地形只随 bands 变、不随时间滚动，画笔却实现
+    // 着时间协议、留着一个 paint 从不读的 animationTime（写而不读）。
+    // 时间协议只给时间驱动风格——视口靠 `is VisualizerTimeAware` 决定是否
+    // 逐帧推时间；接了协议却不读，就是这次的死字段。
+    test('cyberGrid is data-driven: the dispatcher hands it no time protocol', () {
+      final painter = buildVisualizerPainter(
+        style: VisualizerStyle.cyberGrid,
+        config: const VisualizerConfig(style: VisualizerStyle.cyberGrid),
+        palette: VisualizerPalette.resolve(VisualizerColorTheme.neonCyber, auraDark),
+        rawBands: List<double>.generate(32, (i) => (i % 7) / 7.0),
+        peaks: List<double>.filled(32, 0.5),
+        waveformSynth: WaveformSynthesizer(),
+        time: 12.5,
+      );
+      expect(painter, isA<CyberGridPainter>());
+      expect(
+        painter,
+        isNot(isA<VisualizerTimeAware>()),
+        reason: 'cyberGrid 的 paint 不读时间；要接时间协议就得真的随时间滚动',
+      );
+      // 对照：时间驱动风格确实接了协议，上面的否定断言不是因为类型判断失效。
+      final pulse = buildVisualizerPainter(
+        style: VisualizerStyle.pulseOrb,
+        config: const VisualizerConfig(style: VisualizerStyle.pulseOrb),
+        palette: VisualizerPalette.resolve(VisualizerColorTheme.neonCyber, auraDark),
+        rawBands: List<double>.filled(32, 0.5),
+        peaks: List<double>.filled(32, 0.6),
+        waveformSynth: WaveformSynthesizer(),
+        time: 12.5,
+      );
+      expect(pulse, isA<VisualizerTimeAware>());
+    });
   });
 
   testWidgets('fluid delegate survives equal palette rebuilds and resize', (
@@ -744,5 +781,99 @@ void main() {
       expect(border.top.color, Colors.transparent);
       expect(border.top.width, 0);
     });
+
+    testWidgets('桌面全屏静止后隐藏鼠标光标，移动后恢复', (tester) async {
+      if (!PlatformProfile.supportsWindowManagement) return;
+      final spectrum = ValueNotifier<List<double>>(
+        List<double>.filled(64, 0.0),
+      );
+      final levelL = ValueNotifier<double>(-90.0);
+      final levelR = ValueNotifier<double>(-90.0);
+      addTearDown(spectrum.dispose);
+      addTearDown(levelL.dispose);
+      addTearDown(levelR.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          theme: withAuraExtension(ThemeData.dark(), auraDark),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: VisualizerStage(
+              playing: false,
+              spectrum: spectrum,
+              levelL: levelL,
+              levelR: levelR,
+              config: const VisualizerConfig(),
+              displayMode: VisualizerDisplayMode.immersive,
+              onStyleChanged: (_) {},
+              onToggleStageMode: () {},
+              onDisplayModeChanged: (_) {},
+              onToggleLyrics: () {},
+              onOpenDrawer: () {},
+              emptyText: 'empty',
+              active: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      Finder hiddenCursor() => find.byWidgetPredicate(
+        (w) => w is MouseRegion && w.cursor == SystemMouseCursors.none,
+      );
+      expect(hiddenCursor(), findsNothing);
+
+      await tester.pump(const Duration(seconds: 2, milliseconds: 100));
+      expect(hiddenCursor(), findsOneWidget, reason: '全屏静止 2s 后隐藏光标');
+
+      final center = tester.getCenter(find.byType(VisualizerStage));
+      // 滚轮/点击只唤回 HUD，不得让已隐藏的光标重新出现。
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: center, scrollDelta: const Offset(0, -60)),
+      );
+      await tester.pump();
+      expect(hiddenCursor(), findsOneWidget,
+          reason: '滚轮唤回底栏不得显示光标');
+      await tester.tapAt(center);
+      await tester.pump();
+      expect(hiddenCursor(), findsOneWidget,
+          reason: '点击唤回底栏不得显示光标');
+
+      final gesture = await tester.createGesture(kind: ui.PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(gesture.removePointer);
+      await gesture.moveTo(center);
+      await tester.pump();
+      expect(hiddenCursor(), findsNothing, reason: '鼠标移动后恢复光标');
+    });
+  });
+
+  testWidgets('预设步进按钮为纵向撑满、横向略窄的圆角矩形', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: withAuraExtension(ThemeData.dark(), auraDark),
+        home: Scaffold(
+          body: Center(
+            child: VisualizerStepButton(
+              icon: Icons.chevron_left_rounded,
+              tooltip: 'prev',
+              onPressed: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final rect = tester.getRect(find.byType(OutlinedButton));
+    expect(rect.height, greaterThan(rect.width), reason: '应为纵向长条矩形');
+    expect(rect.height, greaterThanOrEqualTo(32));
+    expect(rect.width, lessThan(32));
+    final button = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
+    final shape = button.style?.shape?.resolve(<WidgetState>{});
+    expect(shape, isA<RoundedRectangleBorder>());
+    final radius = (shape as RoundedRectangleBorder).borderRadius;
+    expect(radius, isNot(BorderRadius.circular(999)));
   });
 }

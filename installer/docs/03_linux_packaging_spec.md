@@ -188,17 +188,18 @@ Linux 无自研内核驱动；AuraDSP 的「驱动模式」依赖内核自带模
 auradsp-driver-loopback/
 ├── etc/
 │   ├── modules-load.d/auradsp-loopback.conf   # 内容：snd-aloop（开机自启）
-│   └── modprobe.d/auradsp-loopback.conf       # options snd-aloop enable=1（参数固化）
+│   └── modprobe.d/auradsp-loopback.conf       # options snd-aloop index=2 enable=1（卡号固定 2 + 单卡）
 └── usr/
     └── lib/auradsp-driver-loopback/
-        └── auradsp-loopback-check             # 自检脚本：模块在位/声卡可见性报告
+        └── auradsp-loopback-check             # 自检脚本：模块在位/声卡可见/卡号是否为 2/aplay 可见
 ```
 
 - 架构 `all`（纯配置，无二进制）；与主包无硬依赖，可独立安装/卸载。
 - `postinst` 尽力即时加载一次（`modprobe snd-aloop`，失败不中断安装——
   如容器/无权限环境，配置仍会在下次开机生效）。
+- **卡号固定 `index=2`**（2026-11-02 裁定；2026-12-28 补齐实现，INS-03）：App 内提示与三语 l10n 都写 `modprobe snd-aloop index=2 enable=1`，「开机加载」与「照提示手动加载」必须是同一张卡，否则用户按 `hw:2` 填设备会失配。`auradsp-loopback-check` 会报出实际卡号，不是 2 判 MISS。发布自检（`release_plan.post_check`）逐项核对生效配置须同时带 `index=2` 与 `enable=1`（此前只查 `options snd-aloop` 子串，漏 index 照样放行）。
 - 卸载（`postrm`）只移除配置，不强制卸载正在使用的模块。
-- 实现：`installer/linux/driver/`，由 `pack.sh` 一并构建。
+- 实现：`installer/packkit/linux/driver_deb.py`（经 `pack.sh` → `pack.py` → packkit 调用）；行为说明见 `installer/linux/driver/README.md`。
 
 
 ## 附记（2026-12-08，PM-NORM-1）：projectM 口径

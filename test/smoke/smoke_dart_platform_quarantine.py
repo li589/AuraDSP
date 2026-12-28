@@ -67,6 +67,8 @@ PLATFORM_ENV = re.compile(r"\bPlatform\.(?:environment|resolvedExecutable)\b")
 # F11：core 只能依赖 platform_profile 与 port 契约。
 CORE_PLATFORM_IMPORT = re.compile(
     r"\b(?:import|export)\s+['\"]([^'\"]*platform/[^'\"]*)['\"]")
+# APP3-12（2026-12-28）：port 契约文件不得直引 system/ 实现或组合根。
+PORT_IMPORT = re.compile(r"\b(?:import|export)\s+['\"]([^'\"]+)['\"]")
 # F12（B2，2026-12-03）：audio_out 原生后端 FFI 只许 engine/ 内部直连；
 # 业务层（core/features/ui）一律经 platform/port 端口，否则平台拆分回潮。
 NATIVE_AUDIO_IMPORT = re.compile(
@@ -294,6 +296,39 @@ def android_quarantine_checks():
           not bare_linux, ", ".join(bare_linux))
 
 
+def port_purity():
+    """APP3-12：port/ 只放契约，不得 import/export system/ 实现或组合根。"""
+    port_dir = os.path.join(APP_LIB, "platform", "port")
+    hits = []
+    files = 0
+    if os.path.isdir(port_dir):
+        for fn in sorted(os.listdir(port_dir)):
+            if not fn.endswith(".dart"):
+                continue
+            files += 1
+            fp = os.path.join(port_dir, fn)
+            rel = os.path.relpath(fp, APP_LIB).replace(os.sep, "/")
+            for n, code in enumerate(strip_comments(read(fp)).splitlines(), 1):
+                for m in PORT_IMPORT.finditer(code):
+                    target = m.group(1)
+                    if not _port_import_allowed(target):
+                        hits.append(f"{rel}:{n} -> {target}")
+    check("APP3-12 port 扫描面非空", files >= 10, "共 %d 个" % files)
+    check("APP3-12 platform/port 零直引 system/ 实现或组合根",
+          not hits, "; ".join(hits[:8]))
+
+
+def _port_import_allowed(target):
+    """port 只允许 dart:/package:、core 契约与 port 内相对引用。"""
+    if target.startswith("dart:") or target.startswith("package:"):
+        return True
+    if target.startswith("../../core/"):
+        return True
+    if target.startswith("../"):
+        return target == "../platform_profile.dart"
+    return True
+
+
 def negative_self_test():
     bad = "if (Platform.isWindows) {}\nfinal p = defaultTargetPlatform;\n"
     check("自检：扫描器能判红 Platform.is", bool(PLATFORM_API.search(bad)))
@@ -314,6 +349,12 @@ def negative_self_test():
           not _core_platform_allowed("../platform/adapters.dart"))
     check("自检：F11 放行 core→port",
           _core_platform_allowed("../../platform/port/file_dialog.dart"))
+    check("自检：APP3-12 判红 port→system",
+          not _port_import_allowed("../system/windows_system_tools.dart"))
+    check("自检：APP3-12 判红 port→adapters",
+          not _port_import_allowed("../adapters.dart"))
+    check("自检：APP3-12 放行 port→core 契约",
+          _port_import_allowed("../../core/media_track.dart"))
     check("自检：F12 判红 core→alsa_ffi",
           bool(NATIVE_AUDIO_IMPORT.search(
               "import '../engine/audio_out/alsa_ffi.dart' as alsa_ffi;")))
@@ -327,6 +368,7 @@ if __name__ == "__main__":
     dependency_direction()
     platform_implementation_quarantine()
     core_port_boundary()
+    port_purity()
     native_backend_isolation()
     profile_contract()
     m4_structure()

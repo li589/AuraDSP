@@ -336,8 +336,7 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
                     ch.code,
                     style: monoOf(p).copyWith(
                       color: isSelected ? p.text : p.textDim,
-                      fontWeight:
-                          isSelected ? FontWeight.bold : FontWeight.normal,
+                      fontWeight: FontWeight.normal,
                       fontSize: 11,
                     ),
                   ),
@@ -404,7 +403,7 @@ class _ChannelRoutingSelectorState extends State<ChannelRoutingSelector> {
               style: captionOf(p, color: isCurrent ? p.accent : p.textDim)
                   .copyWith(
                 fontSize: 10,
-                fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                fontWeight: FontWeight.normal,
               ),
             ),
           ),

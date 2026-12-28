@@ -123,6 +123,45 @@ void main() {
         service.compileStatusFor(GpuShaderType.tunnel),
         GpuShaderCompileStatus.idle,
       );
+      expect(service.isReady, isTrue,
+          reason: '按需编译口径：任一着色器可用即 isReady');
+      service.dispose();
+    });
+
+    testWidgets('failed shader retries on next ensureCompiled (APP2-110)',
+        (tester) async {
+      var loads = 0;
+      final service = GpuShaderService.test(loader: (assetPath) async {
+        loads++;
+        if (loads == 1) throw StateError('transient compile failure');
+        return FragmentProgram.fromAsset(assetPath);
+      });
+      await tester.runAsync(() async {
+        expect(await service.ensureCompiled(GpuShaderType.aurora), isFalse);
+        expect(
+          service.compileStatusFor(GpuShaderType.aurora),
+          GpuShaderCompileStatus.failed,
+        );
+        expect(await service.ensureCompiled(GpuShaderType.aurora), isTrue);
+      });
+      expect(loads, 2, reason: '失败后再次请求必须重试');
+      expect(
+        service.compileStatusFor(GpuShaderType.aurora),
+        GpuShaderCompileStatus.compiled,
+      );
+      service.dispose();
+    });
+
+    testWidgets('dispose releases cached shaders (APP2-110)', (tester) async {
+      final service = GpuShaderService.test(
+        loader: FragmentProgram.fromAsset,
+      );
+      await tester.runAsync(
+        () => service.ensureCompiled(GpuShaderType.aurora),
+      );
+      expect(service.shaderFor(GpuShaderType.aurora), isNotNull);
+      service.dispose();
+      expect(service.getProgram(GpuShaderType.aurora), isNull);
     });
 
     test('duplicate shader requests share one in-flight compile', () async {
