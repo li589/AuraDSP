@@ -144,10 +144,10 @@ set_property(TARGET silence_gate_test PROPERTY MSVC_RUNTIME_LIBRARY "MultiThread
 
 # WIN-04（2026-12-28）：原生引擎调用 SEH 守卫单测（注入访问违例）。
 add_executable(seh_engine_guard_test
-    "${CMAKE_CURRENT_SOURCE_DIR}/common/seh_engine_guard_test.cpp"
+    "${BRIDGECOMMON}/seh_engine_guard_test.cpp"
 )
 target_include_directories(seh_engine_guard_test PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/common"
+    "${BRIDGECOMMON}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../engine")
 target_compile_options(seh_engine_guard_test PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET seh_engine_guard_test PROPERTY CXX_STANDARD 20)

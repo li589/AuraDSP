@@ -2,7 +2,7 @@
 #include "AuraAsioDriver.h"
 #include "AuraAsioDriverGuid.h"
 #include "chain/channel_map.h"  // 声道适配统一表（第五十五轮）
-#include "../common/SehEngineGuard.h"
+#include "../bridge/common/SehEngineGuard.h"
 
 #include <cmath>
 #include <cstdlib>

@@ -37,7 +37,7 @@
 #include "JsonEscape.h"
 #include "../../common/AuraVaioIpc.h"
 #include "../../common/HostGeometry.h"
-#include "../../common/SehEngineGuard.h"
+#include "../common/SehEngineGuard.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"
 #include "vaio_pump_wait.h"
 

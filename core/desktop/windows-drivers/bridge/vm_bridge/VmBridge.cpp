@@ -10,7 +10,7 @@
 #include "PluginBridge.h"
 #include "VizSilence.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"
-#include "../../common/SehEngineGuard.h"
+#include "../common/SehEngineGuard.h"
 #include "../../02_voicemeeter_client/VmRemoteLoader.h"
 
 #include <cstdio>

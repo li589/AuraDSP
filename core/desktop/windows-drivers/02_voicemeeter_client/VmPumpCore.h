@@ -25,7 +25,7 @@
 
 #include "auradsp_engine.h"  // 几何 ABI 类型；函数仍由宿主运行期解析
 #include "../common/DllSearch.h"  // auradll::LibraryCandidates（统一搜索口径 2026-12-02）
-#include "../common/SehEngineGuard.h"  // WIN-04 引擎调用 SEH 守卫
+#include "../bridge/common/SehEngineGuard.h"  // WIN-04 引擎调用 SEH 守卫
 #include "SilenceGate.h"
 #include "chain/channel_map.h"  // 声道适配统一表（第五十五轮）
 

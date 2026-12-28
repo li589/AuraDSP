@@ -23,7 +23,7 @@
 #include "../../04_asio_client/AsioHost.h"
 #include "AsioDriverShared.h"  // 虚拟 ASIO 驱动遥测契约（S3）
 #include "../../common/HostGeometry.h"
-#include "../../common/SehEngineGuard.h"
+#include "../common/SehEngineGuard.h"
 #include "../../02_voicemeeter_client/VmPumpCore.h"  // TryLoadEngine / FillTestSignal / FnEng*
 
 #include <cstdio>
