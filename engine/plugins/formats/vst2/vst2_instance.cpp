@@ -25,6 +25,7 @@
 #include "platform/port/module.h"
 #include "plugin_metadata_util.h"
 #include "plugins/plugin_limits.h"
+#include "plugins/formats/transport_clock.h"
 #include "plugins/preset_io.h"
 #include "win32_util.h"
 
@@ -69,23 +70,6 @@ struct Vst2TimeInfo {
     int32_t flags;
 };
 #pragma pack(pop)
-
-enum Vst2TimeInfoFlags {
-    kVstTransportChanged     = 1,
-    kVstTransportPlaying     = 1 << 1,
-    kVstTransportCycleActive = 1 << 2,
-    kVstTransportRecording   = 1 << 3,
-    kVstAutomationWriting    = 1 << 6,
-    kVstAutomationReading    = 1 << 7,
-    kVstNanosValid           = 1 << 8,
-    kVstPpqPosValid          = 1 << 9,
-    kVstTempoValid           = 1 << 10,
-    kVstBarsValid            = 1 << 11,
-    kVstCyclePosValid        = 1 << 12,
-    kVstTimeSigValid         = 1 << 13,
-    kVstSmpteValid           = 1 << 14,
-    kVstClockValid           = 1 << 15
-};
 
 using VstPluginMainProc = vst_effect_t*(VST_FUNCTION_INTERFACE*)(vst_host_callback_t);
 
@@ -649,6 +633,7 @@ public:
                             static_cast<int32_t>(numFrames));
         }
         m_inProcess.store(false, std::memory_order_release);
+        m_continuousSamples += static_cast<int64_t>(numFrames);
 
         if (monoOut) {
             for (int c = 0; c < chHint; ++c) {
@@ -1226,9 +1211,13 @@ private:
     }
 
     void updateTimeInfo() {
-        m_timeInfo.samplePos = 0.0;
-        m_timeInfo.sampleRate = m_sampleRate > 0 ? m_sampleRate : 48000.0;
-        m_timeInfo.nanoSeconds = 0.0;
+        const double sr = m_sampleRate > 0 ? m_sampleRate : 48000.0;
+        // PLG-77（2026-12-28）：自由运行宿主只给连续采样/秒时间轴与
+        // 固定 120/4-4 事实；音乐位置（ppq）与小节位置不再声明有效。
+        m_timeInfo.samplePos = transport::Vst2SamplePos(m_continuousSamples);
+        m_timeInfo.sampleRate = sr;
+        m_timeInfo.nanoSeconds =
+            transport::Vst2NanoSeconds(m_continuousSamples, sr);
         m_timeInfo.ppqPos = 0.0;
         m_timeInfo.tempo = 120.0;
         m_timeInfo.barStartPos = 0.0;
@@ -1239,8 +1228,7 @@ private:
         m_timeInfo.smpteOffset = 0;
         m_timeInfo.smpteFrameRate = 1;
         m_timeInfo.samplesToNextClock = 0;
-        m_timeInfo.flags = kVstTransportPlaying | kVstPpqPosValid | kVstTempoValid |
-                           kVstBarsValid | kVstTimeSigValid;
+        m_timeInfo.flags = transport::kVst2Flags;
     }
 
     intptr_t handleHostCallback(int32_t opcode, int32_t index, intptr_t value, void* ptr,
@@ -1383,6 +1371,7 @@ private:
 
     double m_sampleRate = 48000.0;
     uint32_t m_maxBlockSize = 1024;
+    int64_t m_continuousSamples = 0;
     std::vector<float> m_monoScratch;
     std::vector<float> m_zeroBuffer;
     std::vector<float> m_discardBuffer;

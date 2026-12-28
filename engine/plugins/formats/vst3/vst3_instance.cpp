@@ -7,6 +7,7 @@
 #include "plugin_bundle.h"
 #include "plugin_metadata_util.h"
 #include "plugins/plugin_limits.h"
+#include "plugins/formats/transport_clock.h"
 #include "plugins/preset_io.h"
 #include "vst3_metadata.h"
 #include "win32_util.h"
@@ -1707,23 +1708,21 @@ public:
             }
         }
 
+        static_assert(
+            transport::kVst3Playing == Steinberg::Vst::ProcessContext::kPlaying &&
+            transport::kVst3SystemTimeValid == Steinberg::Vst::ProcessContext::kSystemTimeValid &&
+            transport::kVst3TempoValid == Steinberg::Vst::ProcessContext::kTempoValid &&
+            transport::kVst3TimeSigValid == Steinberg::Vst::ProcessContext::kTimeSigValid &&
+            transport::kVst3ContTimeValid == Steinberg::Vst::ProcessContext::kContTimeValid,
+            "transport_clock VST3 flags drifted from SDK");
         Steinberg::Vst::ProcessContext context = {};
-        context.state = Steinberg::Vst::ProcessContext::kPlaying |
-                        Steinberg::Vst::ProcessContext::kProjectTimeMusicValid |
-                        Steinberg::Vst::ProcessContext::kBarPositionValid |
-                        Steinberg::Vst::ProcessContext::kCycleValid |
-                        Steinberg::Vst::ProcessContext::kTempoValid |
-                        Steinberg::Vst::ProcessContext::kTimeSigValid |
-                        Steinberg::Vst::ProcessContext::kContTimeValid |
-                        Steinberg::Vst::ProcessContext::kSystemTimeValid;
+        // PLG-77（2026-12-28）：自由运行宿主无音乐位置/小节/循环，
+        // 只声明播放态、连续采样时间轴、系统时间与固定 120/4-4 事实。
+        context.state = transport::kVst3Flags;
         context.sampleRate = m_sampleRate;
         context.tempo = 120.0;
         context.timeSigNumerator = 4;
         context.timeSigDenominator = 4;
-        context.barPositionMusic = 0.0;
-        context.cycleStartMusic = 0.0;
-        context.cycleEndMusic = 4.0;
-        context.projectTimeMusic = 0.0;
         // 连续时间轴推进：同步类/动画类插件依赖（与官方 hosting 参考实现的
         // AudioClient::preprocess 行为一致）。
         context.continousTimeSamples = m_continuousTimeSamples;

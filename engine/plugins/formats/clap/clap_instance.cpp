@@ -8,6 +8,7 @@
 #include "plugin_bundle.h"
 #include "plugin_metadata_util.h"
 #include "plugins/plugin_limits.h"
+#include "plugins/formats/transport_clock.h"
 #include "plugins/preset_io.h"
 #include "win32_util.h"
 
@@ -549,11 +550,21 @@ public:
             }
         }
 
+        static_assert(
+            transport::kClapIsPlaying == CLAP_TRANSPORT_IS_PLAYING &&
+            transport::kClapHasTempo == CLAP_TRANSPORT_HAS_TEMPO &&
+            transport::kClapHasTimeSignature == CLAP_TRANSPORT_HAS_TIME_SIGNATURE &&
+            transport::kClapHasSecondsTimeline == CLAP_TRANSPORT_HAS_SECONDS_TIMELINE,
+            "transport_clock CLAP flags drifted from SDK");
         clap_event_transport_t transport = {};
         transport.header.size = sizeof(transport);
         transport.header.type = CLAP_EVENT_TRANSPORT;
         transport.header.time = 0;
-        transport.flags = CLAP_TRANSPORT_IS_PLAYING | CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+        // PLG-77（2026-12-28）：自由运行宿主只声明播放/固定 120-4/4
+        // 与秒时间轴；不置 HAS_BEATS_TIMELINE（无音乐拍点位置）。
+        transport.flags = transport::kClapFlags;
+        transport.song_pos_seconds = transport::ClapSecondsFromSamples(
+            m_continuousSamples, m_sampleRate);
         transport.tempo = 120.0;
         transport.tsig_num = 4;
         transport.tsig_denom = 4;
@@ -562,7 +573,7 @@ public:
         clap_output_events_t emptyOut = { nullptr, emptyOutEventsTryPush };
 
         clap_process_t proc = {};
-        proc.steady_time = -1;
+        proc.steady_time = transport::SteadyTime(m_continuousSamples);
         proc.frames_count = numFrames;
         proc.transport = &transport;
         proc.audio_inputs = m_inBufs.empty() ? nullptr : m_inBufs.data();
@@ -575,6 +586,7 @@ public:
         m_inPluginProcess.store(true, std::memory_order_release);
         clap_process_status status = m_plugin->process(m_plugin, &proc);
         m_inPluginProcess.store(false, std::memory_order_release);
+        m_continuousSamples += static_cast<int64_t>(numFrames);
         if (status == CLAP_PROCESS_ERROR) {
             // Bypass on error：只写请求态。生命周期切换绝不在音频线程做
             // （F-2）——用户下次切换旁路时由泵线程补齐，期间本槽直通。
@@ -1298,6 +1310,7 @@ private:
     std::atomic<bool> m_restartPending{false};   // PLG-44
     double m_sampleRate = 48000.0;
     uint32_t m_maxBlockSize = 1024;
+    int64_t m_continuousSamples = 0;
 
     uint32_t m_numInputPorts = 0;
     uint32_t m_numOutputPorts = 0;

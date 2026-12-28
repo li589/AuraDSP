@@ -776,6 +776,17 @@ set_property(TARGET test_plugin_util_nails PROPERTY MSVC_RUNTIME_LIBRARY "MultiT
 add_test(NAME plugin_util_nails COMMAND test_plugin_util_nails)
 set_tests_properties(plugin_util_nails PROPERTIES TIMEOUT 15)
 
+# PLG-77（2026-12-28）：传输时间轴诚实口径单测（三格式 flags + VST2 samplePos 推进）。
+add_executable(test_plugin_transport_clock
+    "${API}/plugins/tests/plugin_transport_clock_test.cpp"
+)
+target_include_directories(test_plugin_transport_clock PRIVATE "${API}")
+target_compile_options(test_plugin_transport_clock PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET test_plugin_transport_clock PROPERTY CXX_STANDARD 20)
+set_property(TARGET test_plugin_transport_clock PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+add_test(NAME plugin_transport_clock COMMAND test_plugin_transport_clock)
+set_tests_properties(plugin_transport_clock PROPERTIES TIMEOUT 15)
+
 # B3 验收（2026-10-24）：RT 异常滞留时卸载必须隔离实例而不是硬清零后销毁。
 # 假实例 process() 阻塞注入"插件死锁在音频线程内"，断言 dtor 未跑、
 # 实例方法未被调用、计数清零且不下溢、槽可复用（smoke_plugin_quarantine.py）。
