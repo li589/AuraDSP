@@ -108,14 +108,25 @@ const char* hostNativeArchName() {
 }
 
 bool hostArchRunnable(PluginBinaryArch arch) {
+    // 可运行性取决于 OS 原生架构，而不是当前进程架构：ARM64 Windows 上的
+    // x64 引擎进程仍可拉起原生 ARM64 宿主（plugin_host_arm64.exe）。
+    SYSTEM_INFO si{};
+    GetNativeSystemInfo(&si);
+    PluginBinaryArch osArch = hostNativeArch();
+    switch (si.wProcessorArchitecture) {
+        case PROCESSOR_ARCHITECTURE_ARM64: osArch = PluginBinaryArch::Arm64; break;
+        case PROCESSOR_ARCHITECTURE_AMD64: osArch = PluginBinaryArch::X64; break;
+        case PROCESSOR_ARCHITECTURE_INTEL: osArch = PluginBinaryArch::X86; break;
+        default: break;
+    }
     switch (arch) {
         case PluginBinaryArch::X86:
             return true;  // x86 可在 x86 / x64 / ARM64 Windows 运行
         case PluginBinaryArch::X64:
-            return hostNativeArch() == PluginBinaryArch::X64 ||
-                   hostNativeArch() == PluginBinaryArch::Arm64;
+            return osArch == PluginBinaryArch::X64 ||
+                   osArch == PluginBinaryArch::Arm64;
         case PluginBinaryArch::Arm64:
-            return hostNativeArch() == PluginBinaryArch::Arm64;
+            return osArch == PluginBinaryArch::Arm64;
         default:
             return false;
     }

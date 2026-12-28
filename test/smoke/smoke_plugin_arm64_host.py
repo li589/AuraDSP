@@ -4,7 +4,8 @@
 锁四件事：
   1. 引擎/宿主/扫描/构建/分发清单具备 ARM64 架构识别与路由；
   2. Windows 上合成 ARM64/x64/x86 PE 与 arm64-win bundle 的扫描行为：
-     ARM64 插件必须 binaryArch=arm64、is64Bit=true；在非 ARM64 宿主上
+     ARM64 插件必须 binaryArch=arm64、is64Bit=true；无 ARM64 宿主可运行
+     （非 ARM64 Windows，或 ARM64 Windows 缺 plugin_host_arm64.exe）时
      isCompatible=false 且文案点名 ARM64 宿主，加载返回 0；
   3. 若 plugin_host_arm64.exe 在位，必须是 ARM64 PE (0xAA64)；x64 构建机
      缺失该可选产物不判红；
@@ -74,6 +75,34 @@ def engine_arch(dll_path):
     if m == 0x14C:
         return "x86"
     return ""
+
+
+def os_native_arch():
+    """OS 原生架构（GetNativeSystemInfo）：ARM64 Windows 上的 x64 进程
+    仍返回 arm64，用于判断能否拉起 ARM64 宿主。"""
+    if not sys.platform.startswith("win"):
+        return ""
+    import ctypes
+
+    class SYSTEM_INFO(ctypes.Structure):
+        _fields_ = [
+            ("wProcessorArchitecture", ctypes.c_ushort),
+            ("wReserved", ctypes.c_ushort),
+            ("dwPageSize", ctypes.c_uint32),
+            ("lpMinimumApplicationAddress", ctypes.c_void_p),
+            ("lpMaximumApplicationAddress", ctypes.c_void_p),
+            ("dwActiveProcessorMask", ctypes.c_void_p),
+            ("dwNumberOfProcessors", ctypes.c_uint32),
+            ("dwProcessorType", ctypes.c_uint32),
+            ("dwAllocationGranularity", ctypes.c_uint32),
+            ("wProcessorLevel", ctypes.c_ushort),
+            ("wProcessorRevision", ctypes.c_ushort),
+        ]
+
+    si = SYSTEM_INFO()
+    ctypes.windll.kernel32.GetNativeSystemInfo(ctypes.byref(si))
+    return {12: "arm64", 9: "x64", 0: "x86"}.get(
+        si.wProcessorArchitecture, "")
 
 
 def source_checks():
@@ -208,6 +237,11 @@ def behavior_checks():
     host_x64 = os.path.join(engine_dir, "plugin_host_x64.exe")
     host_arm64 = os.path.join(engine_dir, "plugin_host_arm64.exe")
     arch = engine_arch(dll_path)
+    os_arch = os_native_arch()
+    # ARM64 插件可加载：ARM64 原生引擎（进程内/原生宿主），或 ARM64 Windows
+    # 上的非 ARM64 引擎 + 在位 plugin_host_arm64.exe（跨架构远程宿主）。
+    arm64_compatible = (arch == "arm64") or (
+        os_arch == "arm64" and os.path.isfile(host_arm64))
 
     root = tempfile.mkdtemp(prefix="auradsp_arm64_")
     h = None
@@ -248,12 +282,12 @@ def behavior_checks():
                 check(arm["is64Bit"] is True, f"{label}: Arm64.clap is64Bit=true")
                 check(arm["binaryPlatform"] == "windows",
                       f"{label}: Arm64.clap binaryPlatform=windows")
-                if arch == "arm64":
+                if arm64_compatible:
                     check(arm["isCompatible"] is True,
-                          f"{label}: ARM64 宿主上 Arm64.clap 兼容")
+                          f"{label}: ARM64 可运行环境上 Arm64.clap 兼容")
                 else:
                     check(arm["isCompatible"] is False,
-                          f"{label}: 非 ARM64 宿主上 Arm64.clap 不兼容")
+                          f"{label}: 无 ARM64 宿主时 Arm64.clap 不兼容")
                     check("ARM64" in arm["errorMessage"] and
                           ("plugin_host_arm64" in arm["errorMessage"] or
                            "无法运行 ARM64 宿主" in arm["errorMessage"]),
@@ -266,10 +300,14 @@ def behavior_checks():
                 if arch == "x64":
                     check(x64["isCompatible"] is True,
                           f"{label}: x64 宿主上 X64.clap 兼容")
-                elif arch == "arm64" and not os.path.isfile(host_x64):
-                    check(x64["isCompatible"] is False and
-                          "plugin_host_x64" in x64["errorMessage"],
-                          f"{label}: ARM64 宿主缺 x64 宿主时 X64.clap 不兼容")
+                elif arch == "arm64":
+                    if os.path.isfile(host_x64):
+                        check(x64["isCompatible"] is True,
+                              f"{label}: ARM64 宿主 + x64 模拟宿主时 X64.clap 兼容")
+                    else:
+                        check(x64["isCompatible"] is False and
+                              "plugin_host_x64" in x64["errorMessage"],
+                              f"{label}: ARM64 宿主缺 x64 宿主时 X64.clap 不兼容")
 
             x86 = by_name.get("X86")
             check(x86 is not None and x86["binaryArch"] == "x86",
@@ -287,9 +325,13 @@ def behavior_checks():
             arm_bundle = by_name.get("Arm64Bundle")
             check(arm_bundle is not None and arm_bundle["binaryArch"] == "arm64",
                   f"{label}: arm64-win bundle 被发现且 binaryArch=arm64")
-            if arm_bundle and arch != "arm64":
-                check(arm_bundle["isCompatible"] is False,
-                      f"{label}: 非 ARM64 宿主上 arm64-win bundle 不兼容")
+            if arm_bundle:
+                if arm64_compatible:
+                    check(arm_bundle["isCompatible"] is True,
+                          f"{label}: ARM64 可运行环境上 arm64-win bundle 兼容")
+                else:
+                    check(arm_bundle["isCompatible"] is False,
+                          f"{label}: 无 ARM64 宿主时 arm64-win bundle 不兼容")
 
             both = by_name.get("Both")
             check(both is not None, f"{label}: 双架构 bundle 被发现")
@@ -300,10 +342,10 @@ def behavior_checks():
                       f"{label}: 双架构 bundle 按宿主架构优先（期望 {expected}，"
                       f"实测 {both['binaryArch']!r}）")
 
-        if arch != "arm64":
+        if not arm64_compatible:
             rc = dll.auradsp_plugin_slot_load(
                 h, 0, os.path.join(root, "Arm64.clap").encode("utf-8"), None)
-            check(rc == 0, f"非 ARM64 宿主加载 ARM64 插件被拒绝（rc={rc}）")
+            check(rc == 0, f"无 ARM64 宿主时加载 ARM64 插件被拒绝（rc={rc}）")
 
         if os.path.isfile(host_arm64):
             m = pe_machine(host_arm64)

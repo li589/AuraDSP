@@ -73,8 +73,9 @@ const char* pluginBinaryArchName(PluginBinaryArch arch);
 PluginBinaryArch hostNativeArch();
 /// 当前编译目标架构名（"x86" / "x64" / "arm64"）。
 const char* hostNativeArchName();
-/// 当前 OS 是否能运行该架构的宿主可执行体（Windows x64 不能运行 ARM64；
-/// Windows ARM64 可模拟运行 x64/x86；POSIX 仅原生架构）。
+/// 当前 OS 是否能运行该架构的宿主可执行体（按 OS 原生架构判定：Windows x64
+/// 不能运行 ARM64；Windows ARM64 可模拟运行 x64/x86 并原生运行 ARM64，
+/// 即使当前进程是 x64 模拟进程；POSIX 仅原生架构）。
 bool hostArchRunnable(PluginBinaryArch arch);
 
 /* 二进制目标平台（2026-12-07）：插件文件自身编译的目标 OS。
