@@ -171,6 +171,82 @@ void main() {
       _expectGutterAligned(tester, ro);
     });
 
+    testWidgets('computeDryLayout 不修改已提交段落且不触发几何回调', (tester) async {
+      final ctrl = EelSyntaxTextEditingController(text: _bigMultiline(minLength: 24 * 1024));
+      final focus = FocusNode();
+      final scroll = ScrollController();
+      addTearDown(ctrl.dispose);
+      addTearDown(focus.dispose);
+      addTearDown(scroll.dispose);
+      final style = monoOf(auraDark, size: 12.5, color: auraDark.text)
+          .copyWith(height: 1.5);
+      final strut = StrutStyle(
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize,
+        height: style.height,
+        forceStrutHeight: true,
+      );
+      var geometryCalls = 0;
+      await tester.pumpWidget(_wrap(SizedBox(
+        width: 600,
+        height: 400,
+        child: SegmentedCodeEditor(
+          controller: ctrl,
+          focusNode: focus,
+          scrollController: scroll,
+          style: style,
+          strutStyle: strut,
+          cursorColor: Colors.white,
+          selectionColor: Colors.blue,
+          onGeometryChanged: () => geometryCalls++,
+        ),
+      )));
+      await tester.pumpAndSettle();
+      final ro = _segmented(tester);
+      final beforeRanges = ro.segmentRanges;
+      final beforeSize = ro.size;
+      final beforeLineHeight = ro.preferredLineHeight;
+      geometryCalls = 0;
+
+      final dry = ro.getDryLayout(const BoxConstraints(maxWidth: 300));
+      await tester.pump();
+      expect(dry.height, greaterThan(0));
+      expect(ro.segmentRanges, beforeRanges,
+          reason: 'dry layout 不得替换已提交段落');
+      expect(ro.size, beforeSize);
+      expect(ro.preferredLineHeight, beforeLineHeight);
+      expect(geometryCalls, 0, reason: 'dry layout 不得触发几何刷新回调');
+
+      final sameWidth = ro.getDryLayout(BoxConstraints(maxWidth: ro.size.width));
+      expect(sameWidth.height, closeTo(ro.size.height, 0.01));
+    });
+
+    testWidgets('超大选区按视口裁剪：只返回可见矩形且数量显著减少', (tester) async {
+      final code = _bigSingleLine(minLength: 80 * 1024);
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await _pumpPage(tester, model, code);
+      final ro = _segmented(tester);
+      final ctrl = _controller(tester);
+      ctrl.selection = TextSelection(baseOffset: 0, extentOffset: ctrl.text.length);
+      await tester.pump();
+
+      final all = ro.boxesForSelection(ctrl.selection);
+      final visible = ro.boxesForSelection(
+        ctrl.selection,
+        viewportTop: 0,
+        viewportBottom: 200,
+      );
+      expect(all.length, greaterThan(100));
+      expect(visible, isNotEmpty);
+      expect(visible.length, lessThan(all.length ~/ 4),
+          reason: '视口裁剪应只生成可见行矩形');
+      for (final box in visible) {
+        expect(box.bottom, greaterThanOrEqualTo(-0.01));
+        expect(box.top, lessThanOrEqualTo(200.01));
+      }
+    });
+
     testWidgets('大脚本多行分段渲染，总高与整段排版一致，段边界行号对齐', (tester) async {
       final code = _bigMultiline();
       final model = AppModel(testing: true);

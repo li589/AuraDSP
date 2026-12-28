@@ -57,6 +57,68 @@ class _TextSegment {
   double height;
 }
 
+/// 一次分段排版的结果；可先由 dry layout 构建，再由 performLayout 接管，
+/// 避免 dry layout 修改已提交的段落或重复排版。
+class _SegmentBuild {
+  _SegmentBuild({
+    required this.segments,
+    required this.totalHeight,
+    required this.lineHeight,
+    required this.contentWidth,
+    required this.text,
+    required this.errorLines,
+    required this.style,
+    required this.strutStyle,
+    required this.textDirection,
+    required this.textScaler,
+    required this.locale,
+    required this.isDark,
+  });
+
+  final List<_TextSegment> segments;
+  final double totalHeight;
+  final double lineHeight;
+  final double contentWidth;
+  final String text;
+  final Set<int> errorLines;
+  final TextStyle style;
+  final StrutStyle strutStyle;
+  final TextDirection textDirection;
+  final TextScaler textScaler;
+  final Locale? locale;
+  final bool isDark;
+
+  bool matches({
+    required double contentWidth,
+    required String text,
+    required Set<int> errorLines,
+    required TextStyle style,
+    required StrutStyle strutStyle,
+    required TextDirection textDirection,
+    required TextScaler textScaler,
+    required Locale? locale,
+    required bool isDark,
+  }) {
+    return this.contentWidth == contentWidth &&
+        this.text == text &&
+        this.errorLines.length == errorLines.length &&
+        this.errorLines.containsAll(errorLines) &&
+        this.style == style &&
+        this.strutStyle == strutStyle &&
+        this.textDirection == textDirection &&
+        this.textScaler == textScaler &&
+        this.locale == locale &&
+        this.isDark == isDark;
+  }
+
+  void dispose() {
+    for (final s in segments) {
+      s.painter.dispose();
+    }
+    segments.clear();
+  }
+}
+
 /// 把全文切成段：优先在换行处切；单行脚本在空白处切；都没有则硬切。
 List<(int, int)> _splitSegments(String text) {
   if (text.isEmpty) return const [(0, 0)];
@@ -159,6 +221,7 @@ class RenderSegmentedEditor extends RenderBox {
   bool _geometryCallbackScheduled = false;
 
   final List<_TextSegment> _segments = [];
+  _SegmentBuild? _dryCache;
   double _totalHeight = 0;
   double _lineHeight = 0;
   double _contentWidth = 0;
@@ -328,8 +391,14 @@ class RenderSegmentedEditor extends RenderBox {
 
   @override
   void dispose() {
+    _disposeDryCache();
     _disposeSegments();
     super.dispose();
+  }
+
+  void _disposeDryCache() {
+    _dryCache?.dispose();
+    _dryCache = null;
   }
 
   void _disposeSegments() {
@@ -363,36 +432,29 @@ class RenderSegmentedEditor extends RenderBox {
     return 0;
   }
 
-  void _ensureSegments(double width) {
-    final contentWidth = math.max(1.0, width - _padding.horizontal);
+  bool _inputsMatch({
+    required double contentWidth,
+    required String text,
+    required Set<int> errorLines,
+  }) {
+    final lastErrors = _lastErrorLines;
+    return !_segmentsDirty &&
+        _lastContentWidth == contentWidth &&
+        _lastText == text &&
+        lastErrors != null &&
+        lastErrors.length == errorLines.length &&
+        lastErrors.containsAll(errorLines) &&
+        _lastStyle == _style &&
+        _lastStrutStyle == _strutStyle &&
+        _lastTextDirection == _textDirection &&
+        _lastTextScaler == _textScaler &&
+        _lastLocale == _locale &&
+        _lastIsDark == _isDark;
+  }
+
+  _SegmentBuild _buildSegments(double contentWidth) {
     final text = _controller.text;
     final errors = _controller.errorLines;
-    final needs = _segmentsDirty ||
-        _lastText != text ||
-        _lastErrorLines == null ||
-        errors.length != _lastErrorLines!.length ||
-        !errors.containsAll(_lastErrorLines!) ||
-        _lastStyle != _style ||
-        _lastStrutStyle != _strutStyle ||
-        _lastTextDirection != _textDirection ||
-        _lastTextScaler != _textScaler ||
-        _lastLocale != _locale ||
-        _lastIsDark != _isDark ||
-        _lastContentWidth != contentWidth;
-    if (!needs) return;
-
-    _disposeSegments();
-    _contentWidth = contentWidth;
-    _lastText = text;
-    _lastErrorLines = Set<int>.unmodifiable(errors);
-    _lastStyle = _style;
-    _lastStrutStyle = _strutStyle;
-    _lastTextDirection = _textDirection;
-    _lastTextScaler = _textScaler;
-    _lastLocale = _locale;
-    _lastIsDark = _isDark;
-    _lastContentWidth = contentWidth;
-
     final runs = EelSyntaxHighlighter.buildRuns(
       text: text,
       baseStyle: _style,
@@ -400,6 +462,7 @@ class RenderSegmentedEditor extends RenderBox {
       errorLines: errors,
     );
     final ranges = _splitSegments(text);
+    final segments = <_TextSegment>[];
     var top = 0.0;
     for (final (start, end) in ranges) {
       final children = <InlineSpan>[];
@@ -437,7 +500,7 @@ class RenderSegmentedEditor extends RenderBox {
           if (height > lineHeight) height -= lineHeight;
         }
       }
-      _segments.add(_TextSegment(
+      segments.add(_TextSegment(
         start: start,
         end: end,
         painter: painter,
@@ -446,8 +509,84 @@ class RenderSegmentedEditor extends RenderBox {
       ));
       top += height;
     }
-    _totalHeight = _padding.vertical + top;
-    _lineHeight = _measureLineHeight();
+    var lineHeight = 0.0;
+    if (segments.isNotEmpty) {
+      lineHeight = segments.first.painter.preferredLineHeight;
+    }
+    if (!(lineHeight > 0)) {
+      final tp = TextPainter(
+        text: TextSpan(text: ' ', style: _style),
+        textDirection: _textDirection,
+        textScaler: _textScaler,
+        locale: _locale,
+        strutStyle: _strutStyle,
+        maxLines: 1,
+      )..layout(maxWidth: contentWidth);
+      lineHeight = tp.preferredLineHeight;
+      tp.dispose();
+    }
+    return _SegmentBuild(
+      segments: segments,
+      totalHeight: _padding.vertical + top,
+      lineHeight: lineHeight,
+      contentWidth: contentWidth,
+      text: text,
+      errorLines: Set<int>.unmodifiable(errors),
+      style: _style,
+      strutStyle: _strutStyle,
+      textDirection: _textDirection,
+      textScaler: _textScaler,
+      locale: _locale,
+      isDark: _isDark,
+    );
+  }
+
+  void _ensureSegments(double width) {
+    final contentWidth = math.max(1.0, width - _padding.horizontal);
+    final text = _controller.text;
+    final errors = _controller.errorLines;
+    if (_inputsMatch(
+      contentWidth: contentWidth,
+      text: text,
+      errorLines: errors,
+    )) {
+      return;
+    }
+    final dry = _dryCache;
+    _SegmentBuild build;
+    if (dry != null &&
+        dry.matches(
+          contentWidth: contentWidth,
+          text: text,
+          errorLines: errors,
+          style: _style,
+          strutStyle: _strutStyle,
+          textDirection: _textDirection,
+          textScaler: _textScaler,
+          locale: _locale,
+          isDark: _isDark,
+        )) {
+      _dryCache = null;
+      build = dry;
+    } else {
+      _disposeDryCache();
+      build = _buildSegments(contentWidth);
+    }
+    _disposeSegments();
+    _segments.addAll(build.segments);
+    build.segments.clear();
+    _totalHeight = build.totalHeight;
+    _lineHeight = build.lineHeight;
+    _contentWidth = build.contentWidth;
+    _lastText = build.text;
+    _lastErrorLines = build.errorLines;
+    _lastStyle = build.style;
+    _lastStrutStyle = build.strutStyle;
+    _lastTextDirection = build.textDirection;
+    _lastTextScaler = build.textScaler;
+    _lastLocale = build.locale;
+    _lastIsDark = build.isDark;
+    _lastContentWidth = build.contentWidth;
     _segmentsDirty = false;
     if (_onGeometryChanged != null && !_geometryCallbackScheduled) {
       _geometryCallbackScheduled = true;
@@ -458,29 +597,42 @@ class RenderSegmentedEditor extends RenderBox {
     }
   }
 
-  double _measureLineHeight() {
-    if (_segments.isNotEmpty) {
-      final h = _segments.first.painter.preferredLineHeight;
-      if (h > 0) return h;
-    }
-    final tp = TextPainter(
-      text: TextSpan(text: ' ', style: _style),
-      textDirection: _textDirection,
-      textScaler: _textScaler,
-      locale: _locale,
-      strutStyle: _strutStyle,
-      maxLines: 1,
-    )..layout(maxWidth: _contentWidth);
-    final h = tp.preferredLineHeight;
-    tp.dispose();
-    return h;
-  }
-
   @override
   Size computeDryLayout(covariant BoxConstraints constraints) {
     final width = _widthFor(constraints);
-    _ensureSegments(width);
-    return constraints.constrain(Size(width, _totalHeight));
+    final contentWidth = math.max(1.0, width - _padding.horizontal);
+    final text = _controller.text;
+    final errors = _controller.errorLines;
+    final double height;
+    if (_inputsMatch(
+      contentWidth: contentWidth,
+      text: text,
+      errorLines: errors,
+    )) {
+      height = _totalHeight;
+    } else {
+      final dry = _dryCache;
+      if (dry != null &&
+          dry.matches(
+            contentWidth: contentWidth,
+            text: text,
+            errorLines: errors,
+            style: _style,
+            strutStyle: _strutStyle,
+            textDirection: _textDirection,
+            textScaler: _textScaler,
+            locale: _locale,
+            isDark: _isDark,
+          )) {
+        height = dry.totalHeight;
+      } else {
+        _disposeDryCache();
+        final build = _buildSegments(contentWidth);
+        _dryCache = build;
+        height = build.totalHeight;
+      }
+    }
+    return constraints.constrain(Size(width, height));
   }
 
   @override
@@ -618,6 +770,37 @@ class RenderSegmentedEditor extends RenderBox {
     return out;
   }
 
+  /// 把段内选区裁剪到视口可见的文本范围；返回 null 表示该段不在视口内。
+  /// 超大选区跨很多行时，避免对整段调用 getBoxesForSelection 生成视口外矩形。
+  TextSelection? _visibleLocalSelection(
+    _TextSegment seg,
+    TextSelection local,
+    double segTop, {
+    double? viewportTop,
+    double? viewportBottom,
+  }) {
+    if (viewportTop != null && segTop + seg.height < viewportTop) {
+      return null;
+    }
+    if (viewportBottom != null && segTop > viewportBottom) {
+      return null;
+    }
+    var a = local.start;
+    var b = local.end;
+    if (viewportTop != null && segTop < viewportTop) {
+      final y = (viewportTop - segTop).clamp(0.0, seg.height);
+      final pos = seg.painter.getPositionForOffset(Offset(0, y));
+      a = math.max(a, pos.offset);
+    }
+    if (viewportBottom != null && segTop + seg.height > viewportBottom) {
+      final y = (viewportBottom - segTop).clamp(0.0, seg.height);
+      final pos = seg.painter.getPositionForOffset(Offset(_contentWidth, y));
+      b = math.min(b, pos.offset);
+    }
+    if (b <= a) return null;
+    return TextSelection(baseOffset: a, extentOffset: b);
+  }
+
   List<TextBox> _boxesForRange(
     int start,
     int end, {
@@ -644,9 +827,6 @@ class RenderSegmentedEditor extends RenderBox {
       final seg = _segments[i];
       if (seg.start >= e) break;
       final segTop = _padding.top + seg.top - scroll;
-      final segBottom = segTop + seg.height;
-      if (viewportTop != null && segBottom < viewportTop) continue;
-      if (viewportBottom != null && segTop > viewportBottom) continue;
       final a = math.max(s, seg.start);
       final b = math.min(e, seg.end);
       if (b <= a) continue;
@@ -654,12 +834,24 @@ class RenderSegmentedEditor extends RenderBox {
         baseOffset: a - seg.start,
         extentOffset: b - seg.start,
       );
-      for (final box in _boxesForSegment(seg, local)) {
+      final visibleLocal = _visibleLocalSelection(
+        seg,
+        local,
+        segTop,
+        viewportTop: viewportTop,
+        viewportBottom: viewportBottom,
+      );
+      if (visibleLocal == null) continue;
+      for (final box in _boxesForSegment(seg, visibleLocal)) {
+        final top = segTop + box.top;
+        final bottom = segTop + box.bottom;
+        if (viewportTop != null && bottom < viewportTop - 0.01) continue;
+        if (viewportBottom != null && top > viewportBottom + 0.01) continue;
         out.add(TextBox.fromLTRBD(
           _padding.left + box.left,
-          _padding.top + seg.top + box.top - scroll,
+          top,
           _padding.left + box.right,
-          _padding.top + seg.top + box.bottom - scroll,
+          bottom,
           box.direction,
         ));
       }
@@ -836,24 +1028,36 @@ class RenderSegmentedEditor extends RenderBox {
       visible.add(seg);
     }
 
-    // 选区（画在文字下面），只算视口内的段。
+    // 选区（画在文字下面），只算视口内的段与可见行。
     if (selection.isValid && !selection.isCollapsed) {
       final paint = Paint()..color = _selectionColor;
       for (final seg in visible) {
         final a = math.max(selection.start, seg.start);
         final b = math.min(selection.end, seg.end);
         if (b <= a) continue;
+        final segTop = _padding.top + seg.top;
         final local = TextSelection(
           baseOffset: a - seg.start,
           extentOffset: b - seg.start,
         );
-        for (final box in _boxesForSegment(seg, local)) {
+        final visibleLocal = _visibleLocalSelection(
+          seg,
+          local,
+          segTop,
+          viewportTop: visibleTop,
+          viewportBottom: visibleBottom,
+        );
+        if (visibleLocal == null) continue;
+        for (final box in _boxesForSegment(seg, visibleLocal)) {
+          final top = segTop + box.top;
+          final bottom = segTop + box.bottom;
+          if (bottom < visibleTop || top > visibleBottom) continue;
           canvas.drawRect(
             Rect.fromLTRB(
               offset.dx + _padding.left + box.left,
-              offset.dy + _padding.top + seg.top + box.top,
+              offset.dy + top,
               offset.dx + _padding.left + box.right,
-              offset.dy + _padding.top + seg.top + box.bottom,
+              offset.dy + bottom,
             ),
             paint,
           );
@@ -878,12 +1082,23 @@ class RenderSegmentedEditor extends RenderBox {
         final a = math.max(composing.start, seg.start);
         final b = math.min(composing.end, seg.end);
         if (b <= a) continue;
+        final segTop = _padding.top + seg.top;
         final local = TextSelection(
           baseOffset: a - seg.start,
           extentOffset: b - seg.start,
         );
-        for (final box in _boxesForSegment(seg, local)) {
-          final y = offset.dy + _padding.top + seg.top + box.bottom - 1;
+        final visibleLocal = _visibleLocalSelection(
+          seg,
+          local,
+          segTop,
+          viewportTop: visibleTop,
+          viewportBottom: visibleBottom,
+        );
+        if (visibleLocal == null) continue;
+        for (final box in _boxesForSegment(seg, visibleLocal)) {
+          final bottom = segTop + box.bottom;
+          if (bottom < visibleTop || segTop + box.top > visibleBottom) continue;
+          final y = offset.dy + bottom - 1;
           canvas.drawLine(
             Offset(offset.dx + _padding.left + box.left, y),
             Offset(offset.dx + _padding.left + box.right, y),
