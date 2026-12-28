@@ -76,6 +76,10 @@ class PluginMetadata {
   /// 与 [is64Bit] 正交：别的平台的 64 位插件一样不可加载。
   final String binaryPlatform;
 
+  /// 二进制架构（PLG-57，2026-12-28）：`x86` / `x64` / `arm64`；空串 = 未探测。
+  /// 与 [is64Bit] 正交：ARM64 与 x64 同为 64 位，但宿主路由与兼容提示不同。
+  final String binaryArch;
+
   /// 该条目是否来自快扫（纯文件头启发式，未加载模块）。
   ///
   /// 保留为数据事实：加载路据此跳过「快扫种子压过描述符真值」。
@@ -101,6 +105,7 @@ class PluginMetadata {
     this.is64Bit = true,
     this.errorMessage = '',
     this.binaryPlatform = '',
+    this.binaryArch = '',
     this.fromQuickScan = false,
     this.hasEditor = true,
   });
@@ -124,6 +129,7 @@ class PluginMetadata {
               : true),
       errorMessage: json['errorMessage'] as String? ?? '',
       binaryPlatform: json['binaryPlatform'] as String? ?? '',
+      binaryArch: json['binaryArch'] as String? ?? '',
       fromQuickScan: json['fromQuickScan'] as bool? ?? false,
       hasEditor: json['hasEditor'] as bool? ?? true,
     );
@@ -143,6 +149,7 @@ class PluginMetadata {
     'is64Bit': is64Bit,
     'errorMessage': errorMessage,
     'binaryPlatform': binaryPlatform,
+    'binaryArch': binaryArch,
     'fromQuickScan': fromQuickScan,
     'hasEditor': hasEditor,
   };
@@ -175,6 +182,9 @@ class PluginMetadata {
     if (isSupported) return PluginCompatIssue.none;
     if (isForeignPlatform) return PluginCompatIssue.foreignPlatform;
     if (!is64Bit) return PluginCompatIssue.bit32;
+    if (binaryArch == 'arm64' || binaryArch == 'x64') {
+      return PluginCompatIssue.archUnsupported;
+    }
     return PluginCompatIssue.unreadable;
   }
 
@@ -200,6 +210,7 @@ class PluginMetadata {
     bool? is64Bit,
     String? errorMessage,
     String? binaryPlatform,
+    String? binaryArch,
   }) => PluginMetadata(
     id: id,
     name: name,
@@ -214,14 +225,15 @@ class PluginMetadata {
     is64Bit: is64Bit ?? this.is64Bit,
     errorMessage: errorMessage ?? this.errorMessage,
     binaryPlatform: binaryPlatform ?? this.binaryPlatform,
+    binaryArch: binaryArch ?? this.binaryArch,
     fromQuickScan: fromQuickScan,
   );
 }
 
 /// 插件不可加载的原因分类（2026-12-07）。
 ///
-/// 这三类在引擎侧都可能表现为「位数读不出」，但用户看到的原因必须不同：
-/// 装错平台的包、装了 32 位包、文件真的坏了是三件不同的事。
+/// 这几类在引擎侧都可能表现为「不可加载」，但用户看到的原因必须不同：
+/// 装错平台的包、装了 32 位包、架构与宿主不匹配、文件真的坏了是四件不同的事。
 enum PluginCompatIssue {
   /// 可加载。
   none,
@@ -231,6 +243,9 @@ enum PluginCompatIssue {
 
   /// 本平台但只有 32 位，且位桥不可用。
   bit32,
+
+  /// 本平台但架构与当前宿主不匹配（如 x64 宿主上的 ARM64 插件）。
+  archUnsupported,
 
   /// 格式无法识别或文件损坏。
   unreadable,

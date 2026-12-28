@@ -113,8 +113,13 @@ String _pathStem(String path) {
 /// `resolvePluginBundleBinary` 对齐（架构目录优先级、常规文件过滤、排序后
 /// 优先与 bundle 同名 stem）。返回空串表示目录内没有可加载二进制。
 String _resolvePluginBundleBinary(String bundlePath) {
+  final hostArch = PlatformProfile.hostArch;
   final archDirs = PlatformProfile.isWindows
-      ? const ['x86_64-win', 'x86-win']
+      ? (hostArch == 'arm64'
+          ? const ['arm64-win', 'x86_64-win', 'x86-win']
+          : hostArch == 'x86'
+              ? const ['x86-win', 'x86_64-win', 'arm64-win']
+              : const ['x86_64-win', 'x86-win', 'arm64-win'])
       : (PlatformProfile.isLinux || PlatformProfile.isAndroid)
           ? const ['x86_64-linux', 'i686-linux', 'i386-linux', 'x86-linux']
           : const <String>[];

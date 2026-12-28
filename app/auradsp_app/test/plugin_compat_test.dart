@@ -27,6 +27,7 @@ PluginMetadata _meta({
   bool is64Bit = true,
   String errorMessage = '',
   String binaryPlatform = '',
+  String binaryArch = '',
 }) {
   return PluginMetadata(
     id: 'test.plugin',
@@ -37,6 +38,7 @@ PluginMetadata _meta({
     is64Bit: is64Bit,
     errorMessage: errorMessage,
     binaryPlatform: binaryPlatform,
+    binaryArch: binaryArch,
   );
 }
 
@@ -104,6 +106,36 @@ void main() {
     });
   });
 
+  group('架构不兼容（PLG-57）', () {
+    test('ARM64 插件在非 ARM64 宿主上归为 archUnsupported，不谎报 32 位', () {
+      final m = _meta(
+        isCompatible: false,
+        is64Bit: true,
+        binaryArch: 'arm64',
+        errorMessage: 'ARM64 插件需要 ARM64 宿主：当前系统无法运行 ARM64 宿主',
+      );
+      expect(m.isForeignPlatform, isFalse);
+      expect(m.isSupported, isFalse);
+      expect(m.compatIssue, PluginCompatIssue.archUnsupported);
+      expect(m.is64Bit, isTrue);
+    });
+
+    test('x64 插件在缺少 x64 宿主的 ARM64 宿主上归为 archUnsupported', () {
+      final m = _meta(
+        isCompatible: false,
+        is64Bit: true,
+        binaryArch: 'x64',
+      );
+      expect(m.compatIssue, PluginCompatIssue.archUnsupported);
+    });
+
+    test('可加载的 ARM64 插件没有不兼容原因', () {
+      final m = _meta(isCompatible: true, binaryArch: 'arm64');
+      expect(m.compatIssue, PluginCompatIssue.none);
+      expect(m.isSupported, isTrue);
+    });
+  });
+
   group('序列化', () {
     test('binaryPlatform 经 JSON 往返保留', () {
       final m = _meta(
@@ -121,6 +153,19 @@ void main() {
       final round = PluginMetadata.fromJson(json);
       expect(round.binaryPlatform, '');
       expect(round.isForeignPlatform, isFalse);
+    });
+
+    test('binaryArch 经 JSON 往返保留', () {
+      final m = _meta(isCompatible: false, binaryArch: 'arm64');
+      final round = PluginMetadata.fromJson(m.toJson());
+      expect(round.binaryArch, 'arm64');
+      expect(round.compatIssue, PluginCompatIssue.archUnsupported);
+    });
+
+    test('旧缓存无 binaryArch 字段时按空串读入，不抛异常', () {
+      final json = _meta().toJson()..remove('binaryArch');
+      final round = PluginMetadata.fromJson(json);
+      expect(round.binaryArch, '');
     });
   });
 }

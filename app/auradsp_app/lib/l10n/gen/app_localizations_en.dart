@@ -3660,6 +3660,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String plugArchIncompatibleBadge(String arch) {
+    return '$arch incompatible';
+  }
+
+  @override
+  String plugArchIncompatibleHint(String arch) {
+    return 'This plugin is built for $arch. The current host cannot load it; install the matching host or plugin build.';
+  }
+
+  @override
   String get plugUnreadableBadge => 'Unsupported';
 
   @override

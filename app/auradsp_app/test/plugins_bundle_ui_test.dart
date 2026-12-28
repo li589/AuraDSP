@@ -103,6 +103,47 @@ void main() {
     expect(find.text(l.plugIncompatibleBadge), findsNothing);
   });
 
+  testWidgets('ARM64 插件在非 ARM64 宿主上显示架构角标（PLG-57）', (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final tempDir = Directory.systemTemp.createTempSync('auradsp_arch_ui');
+    ConfigManager.baseDirOverride = tempDir.path;
+    addTearDown(() => ConfigManager.baseDirOverride = null);
+
+    final host = PlatformProfile.os == 'android' ? 'linux' : PlatformProfile.os;
+    final model = AppModel(testing: true);
+    model.pluginManager.onPluginScanned(
+      1,
+      jsonEncode([
+        {
+          'id': 'arm64-1',
+          'name': 'ARM64 CLAP',
+          'vendor': 'Native',
+          'version': '1.0',
+          'format': 'CLAP',
+          'path': '/plugins/arm64.clap',
+          'isCompatible': false,
+          'is64Bit': true,
+          'binaryPlatform': host,
+          'binaryArch': 'arm64',
+          'errorMessage': 'ARM64 插件需要 ARM64 宿主：当前系统无法运行 ARM64 宿主',
+        },
+      ]),
+    );
+
+    await tester.pumpWidget(_app(model));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final l = AppLocalizations.of(tester.element(find.byType(PluginsPage)))!;
+    expect(find.text(l.plugArchIncompatibleBadge('ARM64')), findsOneWidget);
+    expect(find.text(l.plugIncompatibleBadge), findsNothing);
+    expect(find.text(l.plugUnreadableBadge), findsNothing);
+  });
+
   testWidgets('快扫文件级条目不标「包」：扫描期不该给数量结论', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;

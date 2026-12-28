@@ -3480,6 +3480,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String plugArchIncompatibleBadge(String arch) {
+    return '$arch 不兼容';
+  }
+
+  @override
+  String plugArchIncompatibleHint(String arch) {
+    return '该插件为 $arch 架构，当前宿主无法加载；请安装对应架构的宿主或插件版本。';
+  }
+
+  @override
   String get plugUnreadableBadge => '无法加载';
 
   @override

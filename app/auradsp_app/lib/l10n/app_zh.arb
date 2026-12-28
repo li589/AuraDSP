@@ -2005,6 +2005,22 @@
       }
     }
   },
+  "plugArchIncompatibleBadge": "{arch} 不兼容",
+  "@plugArchIncompatibleBadge": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
+  "plugArchIncompatibleHint": "该插件为 {arch} 架构，当前宿主无法加载；请安装对应架构的宿主或插件版本。",
+  "@plugArchIncompatibleHint": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
   "plugUnreadableBadge": "无法加载",
   "plugUnreadableHint": "无法识别的二进制格式或文件已损坏。",
   "plugBundleContains": "含 {count} 个",

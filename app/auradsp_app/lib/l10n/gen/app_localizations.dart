@@ -6493,6 +6493,18 @@ abstract class AppLocalizations {
   /// **'该插件是 {platform} 平台的二进制，当前 {host} 版本无法加载；请安装对应平台的版本。'**
   String plugPlatformIncompatibleHint(String platform, String host);
 
+  /// No description provided for @plugArchIncompatibleBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'{arch} 不兼容'**
+  String plugArchIncompatibleBadge(String arch);
+
+  /// No description provided for @plugArchIncompatibleHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'该插件为 {arch} 架构，当前宿主无法加载；请安装对应架构的宿主或插件版本。'**
+  String plugArchIncompatibleHint(String arch);
+
   /// No description provided for @plugUnreadableBadge.
   ///
   /// In zh, this message translates to:

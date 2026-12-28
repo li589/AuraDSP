@@ -1452,6 +1452,22 @@
       }
     }
   },
+  "plugArchIncompatibleBadge": "{arch} incompatible",
+  "@plugArchIncompatibleBadge": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
+  "plugArchIncompatibleHint": "This plugin is built for {arch}. The current host cannot load it; install the matching host or plugin build.",
+  "@plugArchIncompatibleHint": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
   "plugUnreadableBadge": "Unsupported",
   "plugUnreadableHint": "Unrecognized binary format or the file is corrupted.",
   "plugBundleContains": "{count} plugins",

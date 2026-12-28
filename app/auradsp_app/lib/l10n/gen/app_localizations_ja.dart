@@ -3524,6 +3524,16 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String plugArchIncompatibleBadge(String arch) {
+    return '$arch非対応';
+  }
+
+  @override
+  String plugArchIncompatibleHint(String arch) {
+    return 'このプラグインは$archアーキテクチャ用です。現在のホストでは読み込めません。対応するホストまたはプラグイン版をインストールしてください。';
+  }
+
+  @override
   String get plugUnreadableBadge => '読み込み不可';
 
   @override

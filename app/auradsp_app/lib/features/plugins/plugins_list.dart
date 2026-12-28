@@ -936,6 +936,16 @@ class _PluginListItem extends StatelessWidget {
           label: l.plugIncompatibleBadge,
           tooltip: l.plugIncompatibleHint,
         );
+      case PluginCompatIssue.archUnsupported:
+        final arch = _archLabel(plugin.binaryArch);
+        return _CompatBadge(
+          color: p.error,
+          icon: Icons.memory_rounded,
+          label: l.plugArchIncompatibleBadge(arch),
+          tooltip: plugin.errorMessage.isNotEmpty
+              ? plugin.errorMessage
+              : l.plugArchIncompatibleHint(arch),
+        );
       case PluginCompatIssue.unreadable:
         return _CompatBadge(
           color: p.error,
@@ -1228,6 +1238,21 @@ String _platformLabel(String tag) {
       return 'macOS';
     case 'android':
       return 'Android';
+    default:
+      return tag.isEmpty ? 'Unknown' : tag;
+  }
+}
+
+/// 架构标签：把引擎的规范标识转成用户可读名（PLG-57）。
+/// 只做展示，不参与判定——判定一律用 [PluginMetadata.binaryArch]。
+String _archLabel(String tag) {
+  switch (tag) {
+    case 'x86':
+      return 'x86';
+    case 'x64':
+      return 'x64';
+    case 'arm64':
+      return 'ARM64';
     default:
       return tag.isEmpty ? 'Unknown' : tag;
   }
