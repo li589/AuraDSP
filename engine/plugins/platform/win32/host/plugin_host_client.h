@@ -68,7 +68,8 @@ public:
 
     bool load(uint32_t slot, const std::string& path, const std::string& pluginId,
               double sampleRate, uint32_t maxBlockSize,
-              ipc::RemotePluginInfo& outInfo, std::string& outError);
+              ipc::RemotePluginInfo& outInfo, std::string& outError,
+              const platform::ModuleTrustedIdentity* trusted = nullptr);
     /* 深扫元数据查询（v5，2026-11-04）：宿主内 driver->queryMetadata 直出，
      * 一次可返回多条（VST3 一包多插件）。timeoutMs 与进程内深扫的 3000ms 同口径；
      * 超时/失败返回 false 且 out 保持为空，调用方按各自策略回退。
@@ -80,7 +81,8 @@ public:
     bool queryMetadata(const std::string& path,
                        std::vector<ipc::RemotePluginInfo>& out,
                        int timeoutMs = 3000,
-                       bool* timedOut = nullptr);
+                       bool* timedOut = nullptr,
+                       const platform::ModuleTrustedIdentity* trusted = nullptr);
     bool unload(uint32_t slot);
     bool setBypass(uint32_t slot, bool bypass);
     bool getBypass(uint32_t slot, bool& bypass);

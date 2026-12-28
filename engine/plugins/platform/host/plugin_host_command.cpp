@@ -7,6 +7,7 @@
 
 #include "plugin_host_command.h"
 
+#include "platform/port/module.h"
 #include "plugin_format_driver.h"
 
 #include <algorithm>
@@ -101,6 +102,70 @@ bool handleHostCommand(const HostTransport& transport,
     int32_t status = 0;
     const auto op = static_cast<Op>(header.op);
 
+    auto handleLoad = [&](uint32_t slot, double sampleRate, uint32_t maxBlock,
+                          const std::string& path, const std::string& pluginId,
+                          const platform::ModuleTrustedIdentity* trusted) {
+        RemotePluginInfo info = {};
+        if (slot < PluginHostManager::kMaxPluginSlots) {
+            /* R-1：经 updateFormat 入口落地格式——它内部 ensureChannelScratch。
+             * 宿主侧 scratch 缺失时 processSlotInterleaved 会在入口静默返回
+             * （不写输出缓冲 → 输入原样回声 → 近似单位增益直通，且
+             * remoteFailed=false、无溢出，故障完全不可观测）。此前此处只手动
+             * 赋值 m_sampleRate/m_maxBlockSize，依赖引擎 create 期转发的
+             * Op::UpdateFormat 分配 scratch；但宿主是懒启动的（首个客户端
+             * 请求才 launch），create 期转发被 alive() 守卫跳过且此后不再补发，
+             * 于是宿主 scratch 永远为零。 */
+            manager.updateFormat(sampleRate, maxBlock);
+            std::lock_guard<std::mutex> lifecycleLock(manager.m_slotLifecycleMutex[slot]);
+            auto instance = manager.prepareInstance(slot, path, pluginId, sampleRate, maxBlock, trusted);
+            if (instance) {
+                std::unique_ptr<IPluginInstance> oldInstance;
+                {
+                    std::lock_guard<std::recursive_mutex> lock(manager.m_hostMutex);
+                    oldInstance = manager.detachInstanceLocked(slot);
+                    manager.commitInstanceLocked(slot, std::move(instance));
+                }
+                manager.destroyInstance(slot, std::move(oldInstance));
+                if (manager.m_slots[slot].instance) {
+                    fillRemoteInfo(manager.m_slots[slot].instance->getMetadata(),
+                                   manager.m_slots[slot].instance->busInfo(), info);
+                    status = 1;
+                }
+            }
+        }
+        if (status != 1) {
+            copyFixed(info.errorMessage, sizeof(info.errorMessage),
+                      "plugin load failed in host process");
+            status = 0;
+        }
+        body.resize(sizeof(info));
+        std::memcpy(body.data(), &info, sizeof(info));
+    };
+
+    auto handleQueryMetadata = [&](const std::string& path,
+                                   const platform::ModuleTrustedIdentity* trusted) {
+        std::vector<RemotePluginInfo> infos;
+        bool ok = false;
+        if (trusted) {
+            platform::ScopedModuleTrust guard(trusted);
+            ok = queryMetadata(path, infos);
+        } else {
+            ok = queryMetadata(path, infos);
+        }
+        if (ok && !infos.empty()) {
+            /* [审查 L8 2026-11-25] 组响应 count 按协议批上限钳制：
+             * 客户端本就拒收超 kMaxMetadataBatch 的响应，宿主侧
+             * 不钳只会整批失败；钳后至少前 512 条可用。 */
+            const uint32_t count = static_cast<uint32_t>(
+                std::min(infos.size(), static_cast<size_t>(kMaxMetadataBatch)));
+            const size_t bytes = static_cast<size_t>(count) * sizeof(RemotePluginInfo);
+            body.resize(sizeof(count) + bytes);
+            std::memcpy(body.data(), &count, sizeof(count));
+            std::memcpy(body.data() + sizeof(count), infos.data(), bytes);
+            status = 1;
+        }
+    };
+
     try {
         switch (op) {
         case Op::Hello:
@@ -174,41 +239,22 @@ bool handleHostCommand(const HostTransport& transport,
                 !r.str(path) || !r.str(pluginId)) {
                 break;
             }
-            RemotePluginInfo info = {};
-            if (slot < PluginHostManager::kMaxPluginSlots) {
-                /* R-1：经 updateFormat 入口落地格式——它内部 ensureChannelScratch。
-                 * 宿主侧 scratch 缺失时 processSlotInterleaved 会在入口静默返回
-                 * （不写输出缓冲 → 输入原样回声 → 近似单位增益直通，且
-                 * remoteFailed=false、无溢出，故障完全不可观测）。此前此处只手动
-                 * 赋值 m_sampleRate/m_maxBlockSize，依赖引擎 create 期转发的
-                 * Op::UpdateFormat 分配 scratch；但宿主是懒启动的（首个客户端
-                 * 请求才 launch），create 期转发被 alive() 守卫跳过且此后不再补发，
-                 * 于是宿主 scratch 永远为零。 */
-                manager.updateFormat(sampleRate, maxBlock);
-                std::lock_guard<std::mutex> lifecycleLock(manager.m_slotLifecycleMutex[slot]);
-                auto instance = manager.prepareInstance(slot, path, pluginId, sampleRate, maxBlock);
-                if (instance) {
-                    std::unique_ptr<IPluginInstance> oldInstance;
-                    {
-                        std::lock_guard<std::recursive_mutex> lock(manager.m_hostMutex);
-                        oldInstance = manager.detachInstanceLocked(slot);
-                        manager.commitInstanceLocked(slot, std::move(instance));
-                    }
-                    manager.destroyInstance(slot, std::move(oldInstance));
-                    if (manager.m_slots[slot].instance) {
-                        fillRemoteInfo(manager.m_slots[slot].instance->getMetadata(),
-                                       manager.m_slots[slot].instance->busInfo(), info);
-                        status = 1;
-                    }
-                }
+            handleLoad(slot, sampleRate, maxBlock, path, pluginId, nullptr);
+            break;
+        }
+        case Op::LoadTrusted: {
+            uint32_t slot = 0;
+            double sampleRate = 48000.0;
+            uint32_t maxBlock = 1024;
+            std::string path;
+            std::string pluginId;
+            platform::ModuleTrustedIdentity trusted;
+            if (!r.u32(slot) || !r.f64(sampleRate) || !r.u32(maxBlock) ||
+                !r.str(path) || !r.str(pluginId) ||
+                !readTrustedIdentity(r, trusted)) {
+                break;
             }
-            if (status != 1) {
-                copyFixed(info.errorMessage, sizeof(info.errorMessage),
-                          "plugin load failed in host process");
-                status = 0;
-            }
-            body.resize(sizeof(info));
-            std::memcpy(body.data(), &info, sizeof(info));
+            handleLoad(slot, sampleRate, maxBlock, path, pluginId, &trusted);
             break;
         }
         case Op::QueryMetadata: {
@@ -216,19 +262,14 @@ bool handleHostCommand(const HostTransport& transport,
              * 失败一律 status=0（不带半成品），引擎侧按格式各自的策略回退。 */
             std::string path;
             if (!r.str(path)) break;
-            std::vector<RemotePluginInfo> infos;
-            if (queryMetadata(path, infos) && !infos.empty()) {
-                /* [审查 L8 2026-11-25] 组响应 count 按协议批上限钳制：
-                 * 客户端本就拒收超 kMaxMetadataBatch 的响应，宿主侧
-                 * 不钳只会整批失败；钳后至少前 512 条可用。 */
-                const uint32_t count = static_cast<uint32_t>(
-                    std::min(infos.size(), static_cast<size_t>(kMaxMetadataBatch)));
-                const size_t bytes = static_cast<size_t>(count) * sizeof(RemotePluginInfo);
-                body.resize(sizeof(count) + bytes);
-                std::memcpy(body.data(), &count, sizeof(count));
-                std::memcpy(body.data() + sizeof(count), infos.data(), bytes);
-                status = 1;
-            }
+            handleQueryMetadata(path, nullptr);
+            break;
+        }
+        case Op::QueryMetadataTrusted: {
+            std::string path;
+            platform::ModuleTrustedIdentity trusted;
+            if (!r.str(path) || !readTrustedIdentity(r, trusted)) break;
+            handleQueryMetadata(path, &trusted);
             break;
         }
         case Op::Unload: {

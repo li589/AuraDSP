@@ -571,7 +571,8 @@ std::shared_ptr<PluginHostClient> PluginHostManager::ensureScanClient(int bits) 
 
 bool PluginHostManager::probePluginViaHost(const std::string& path,
                                            std::vector<PluginMetadata>& out,
-                                           std::string& err) {
+                                           std::string& err,
+                                           const platform::ModuleTrustedIdentity* trusted) {
     out.clear();
     err.clear();
     if (path.empty()) {
@@ -588,7 +589,8 @@ bool PluginHostManager::probePluginViaHost(const std::string& path,
     }
     std::vector<ipc::RemotePluginInfo> infos;
     bool timedOut = false;
-    if (!client->queryMetadata(path, infos, kScanItemTimeoutMs, &timedOut)) {
+    if (!client->queryMetadata(path, infos, kScanItemTimeoutMs, &timedOut,
+                               trusted)) {
         /* 区分「宿主死了」与「插件拒绝/超时」：前者必须进加载隔离名单，
          * 后者只是这一条元数据读不到，不该影响后续挂载。alive() 是进程
          * 存活检测（WaitForSingleObject / kill(0) 同义）。

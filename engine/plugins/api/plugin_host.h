@@ -28,6 +28,7 @@
 #include <thread>
 #include <condition_variable>
 
+#include "platform/port/module.h"
 #include "plugins/plugin_limits.h"
 
 namespace auradsp {
@@ -347,7 +348,8 @@ public:
     std::string getAllScannedJson() const;
 
     // Slot-Aware Lifecycle & Control (slot = 0 .. kMaxPluginSlots-1)
-    bool loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize);
+    bool loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize,
+                        const platform::ModuleTrustedIdentity* trusted = nullptr);
 
     /* 挂载前预检（P1，2026-12-07）：**强制**经外部宿主解析目标元数据。
      *
@@ -369,7 +371,8 @@ public:
      */
     bool probePluginViaHost(const std::string& path,
                             std::vector<PluginMetadata>& out,
-                            std::string& err);
+                            std::string& err,
+                            const platform::ModuleTrustedIdentity* trusted = nullptr);
     void unloadPluginSlot(size_t slot);
     void setBypassSlot(size_t slot, bool bypass);
     bool isBypassedSlot(size_t slot) const;
@@ -408,7 +411,8 @@ public:
      *       （靠 inFlight/hasActive 无锁握手），于是全程不阻塞。
      * 调用方：提交后立即返回，之后轮询 slotTaskState 直到终态。 */
     bool submitSlotLoadAsync(size_t slot, const std::string& path, const std::string& pluginId,
-                             double sampleRate, uint32_t maxBlockSize);
+                             double sampleRate, uint32_t maxBlockSize,
+                             const platform::ModuleTrustedIdentity* trusted = nullptr);
     bool submitSlotUnloadAsync(size_t slot);
     int slotTaskState(size_t slot) const;   // 0=无 1=进行中 2=成功 3=失败
     bool slotTaskPending(size_t slot) const;
@@ -461,7 +465,8 @@ public:
      * createInstance / activate），在锁外执行；commit 只把指针挂进槽位。 */
     std::unique_ptr<IPluginInstance> prepareInstance(size_t slot, const std::string& path,
                                                      const std::string& pluginId,
-                                                     double sampleRate, uint32_t maxBlockSize);
+                                                     double sampleRate, uint32_t maxBlockSize,
+                                                     const platform::ModuleTrustedIdentity* trusted = nullptr);
     void commitInstanceLocked(size_t slot, std::unique_ptr<IPluginInstance> instance);
 
     // ---- C3 异步挂载/卸载：控制线程 + 任务队列 ----
@@ -473,6 +478,8 @@ public:
         std::string pluginId;
         double sampleRate = 48000.0;
         uint32_t maxBlockSize = 1024;
+        platform::ModuleTrustedIdentity trusted;
+        bool hasTrusted = false;
     };
     bool submitTaskLocked(ControlTask task);
     bool enqueueControlTask(ControlTask task);

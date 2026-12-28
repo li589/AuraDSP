@@ -1,8 +1,16 @@
 #include <windows.h>
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <string>
+#include <thread>
+#include "platform/port/module.h"
 #include "plugin_host.h"
+#include "win32_util.h"
 
 // 实时落盘。默认 std::cout 重定向到文件时是全缓冲，进程若被超时杀掉，
 // 缓冲区内容全部丢失——日志会停在最后一个 flush 点，把真正的卡点掩盖成
@@ -21,10 +29,213 @@ void stage(const char* what) {
     g_stageStart = now;
 }
 
+uint64_t filetimeToUs(const FILETIME& ft) {
+    ULARGE_INTEGER u{};
+    u.LowPart = ft.dwLowDateTime;
+    u.HighPart = ft.dwHighDateTime;
+    return u.QuadPart / 10ULL;
+}
+
+bool statTrustPath(const std::string& path, uint64_t& size, uint64_t& modifiedUs,
+                   uint64_t& changedUs, uint32_t& mode, bool& isDir) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    const std::wstring wide = auradsp::utf8ToWide(path);
+    if (!GetFileAttributesExW(wide.c_str(), GetFileExInfoStandard, &data)) return false;
+    isDir = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    size = (static_cast<uint64_t>(data.nFileSizeHigh) << 32) |
+           static_cast<uint64_t>(data.nFileSizeLow);
+    modifiedUs = filetimeToUs(data.ftLastWriteTime);
+    changedUs = filetimeToUs(data.ftCreationTime);
+    mode = isDir ? 040777u : 0100666u;
+    return true;
+}
+
+bool makeTrustedIdentity(const std::string& resolved, const std::string& binary,
+                         auradsp::platform::ModuleTrustedIdentity& out) {
+    uint64_t size = 0, modifiedUs = 0, changedUs = 0;
+    uint32_t mode = 0;
+    bool isDir = false;
+    if (!statTrustPath(resolved, size, modifiedUs, changedUs, mode, isDir)) return false;
+    out.resolvedPath = resolved;
+    out.isDirectory = isDir;
+    out.size = size;
+    out.modifiedUs = modifiedUs;
+    out.changedUs = changedUs;
+    out.mode = mode;
+    if (isDir) {
+        if (binary.empty()) {
+            out.binaryPath.clear();
+            out.hasBinary = false;
+            return true;
+        }
+        uint64_t bsize = 0, bmodifiedUs = 0, bchangedUs = 0;
+        uint32_t bmode = 0;
+        bool bdir = false;
+        if (!statTrustPath(binary, bsize, bmodifiedUs, bchangedUs, bmode, bdir) || bdir) {
+            return false;
+        }
+        out.binaryPath = binary;
+        out.hasBinary = true;
+        out.binarySize = bsize;
+        out.binaryModifiedUs = bmodifiedUs;
+        out.binaryChangedUs = bchangedUs;
+        out.binaryMode = bmode;
+    } else {
+        out.binaryPath = resolved;
+        out.hasBinary = true;
+        out.binarySize = size;
+        out.binaryModifiedUs = modifiedUs;
+        out.binaryChangedUs = changedUs;
+        out.binaryMode = mode;
+    }
+    return true;
+}
+
+int runModuleTrustTests() {
+    int failures = 0;
+    auto check = [&](bool cond, const char* what) {
+        std::cout << (cond ? "PASS " : "FAIL ") << what << std::endl;
+        if (!cond) ++failures;
+    };
+    wchar_t tmp[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, tmp);
+    const std::wstring dirW = std::wstring(tmp) +
+        L"auradsp_trust_test_" + std::to_wstring(GetCurrentProcessId());
+    std::error_code ec;
+    std::filesystem::remove_all(dirW, ec);
+    std::filesystem::create_directories(dirW, ec);
+    const std::string dir = auradsp::wideToUtf8(dirW);
+    wchar_t sys[MAX_PATH] = {};
+    GetSystemDirectoryW(sys, MAX_PATH);
+    const std::wstring versionW = std::wstring(sys) + L"\\version.dll";
+    const std::string plain = dir + "\\plain.dll";
+    std::filesystem::copy_file(versionW, auradsp::utf8ToWide(plain),
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    check(!ec, "fixture copy version.dll");
+
+    void* h = auradsp::platform::module_open_utf8(plain.c_str());
+    check(h != nullptr, "untrusted load still works");
+    if (h) auradsp::platform::module_close(h);
+
+    auradsp::platform::ModuleTrustedIdentity id;
+    check(makeTrustedIdentity(plain, "", id), "make file identity");
+    {
+        auradsp::platform::ScopedModuleTrust guard(&id);
+        h = auradsp::platform::module_open_utf8(plain.c_str());
+    }
+    check(h != nullptr, "trusted file load succeeds");
+    if (h) auradsp::platform::module_close(h);
+
+    const std::string tampered = dir + "\\tampered.dll";
+    std::filesystem::copy_file(versionW, auradsp::utf8ToWide(tampered),
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    check(makeTrustedIdentity(tampered, "", id), "make tampered identity");
+    {
+        std::ofstream f(auradsp::utf8ToWide(tampered), std::ios::binary | std::ios::app);
+        f.put('x');
+    }
+    {
+        auradsp::platform::ScopedModuleTrust guard(&id);
+        h = auradsp::platform::module_open_utf8(tampered.c_str());
+    }
+    check(h == nullptr, "tampered file rejected");
+    check(std::string(auradsp::platform::module_last_error_text())
+              .find("trusted plugin identity check failed") != std::string::npos,
+          "tampered error text");
+
+    check(makeTrustedIdentity(plain, "", id), "remake file identity");
+    {
+        auradsp::platform::ScopedModuleTrust guard(&id);
+        h = auradsp::platform::module_open_utf8(tampered.c_str());
+    }
+    check(h == nullptr, "path mismatch rejected");
+
+    const std::string bundle = dir + "\\Bundle.vst3";
+    const std::string innerDir = bundle + "\\Contents\\x86_64-win";
+    std::filesystem::create_directories(auradsp::utf8ToWide(innerDir), ec);
+    const std::string inner = innerDir + "\\Bundle.vst3";
+    std::filesystem::copy_file(versionW, auradsp::utf8ToWide(inner),
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    auradsp::platform::ModuleTrustedIdentity bundleId;
+    check(makeTrustedIdentity(bundle, inner, bundleId), "make bundle identity");
+    {
+        auradsp::platform::ScopedModuleTrust guard(&bundleId);
+        h = auradsp::platform::module_open_utf8(inner.c_str());
+    }
+    check(h != nullptr, "trusted bundle load succeeds");
+    if (h) auradsp::platform::module_close(h);
+
+    {
+        std::ofstream f(auradsp::utf8ToWide(inner), std::ios::binary | std::ios::app);
+        f.put('x');
+    }
+    {
+        auradsp::platform::ScopedModuleTrust guard(&bundleId);
+        h = auradsp::platform::module_open_utf8(inner.c_str());
+    }
+    check(h == nullptr, "tampered bundle binary rejected");
+
+    const std::string emptyBundle = dir + "\\Empty.vst3";
+    std::filesystem::create_directories(auradsp::utf8ToWide(emptyBundle), ec);
+    auradsp::platform::ModuleTrustedIdentity emptyId;
+    check(makeTrustedIdentity(emptyBundle, "", emptyId), "make empty bundle identity");
+    {
+        auradsp::platform::ScopedModuleTrust guard(&emptyId);
+        h = auradsp::platform::module_open_utf8(
+            (emptyBundle + "\\Contents\\x86_64-win\\Empty.vst3").c_str());
+    }
+    check(h == nullptr, "bundle without binary rejected");
+
+    // 句柄锁定：DllMain 延迟 800ms，加载期间尝试写入/重命名/删除必须被拒。
+    wchar_t exePath[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    const std::wstring slowFixture = (std::filesystem::path(exePath).parent_path() /
+        L"auradsp_test_slow_dll" / L"SlowDll.dll").wstring();
+    const std::string slow = dir + "\\SlowDll.dll";
+    std::filesystem::copy_file(slowFixture, auradsp::utf8ToWide(slow),
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    check(!ec, "fixture copy SlowDll.dll");
+    auradsp::platform::ModuleTrustedIdentity slowId;
+    check(makeTrustedIdentity(slow, "", slowId), "make slow identity");
+    std::atomic<bool> slowLoaded{false};
+    std::thread loader([&] {
+        auradsp::platform::ScopedModuleTrust guard(&slowId);
+        void* m = auradsp::platform::module_open_utf8(slow.c_str());
+        slowLoaded.store(m != nullptr);
+        if (m) auradsp::platform::module_close(m);
+    });
+    Sleep(250);
+    bool writeDenied = false;
+    {
+        std::ofstream f(auradsp::utf8ToWide(slow), std::ios::binary | std::ios::app);
+        writeDenied = !f.is_open();
+        if (f.is_open()) {
+            f.put('x');
+            writeDenied = !f.good();
+        }
+    }
+    std::error_code renameEc;
+    std::filesystem::rename(auradsp::utf8ToWide(slow),
+                            auradsp::utf8ToWide(slow + ".moved"), renameEc);
+    std::error_code deleteEc;
+    std::filesystem::remove(auradsp::utf8ToWide(slow), deleteEc);
+    loader.join();
+    check(slowLoaded.load(), "slow trusted load succeeds");
+    check(writeDenied, "handle lock blocks write during load");
+    check(renameEc.value() != 0, "handle lock blocks rename during load");
+    check(deleteEc.value() != 0, "handle lock blocks delete during load");
+
+    std::filesystem::remove_all(dirW, ec);
+    return failures;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     std::cout << std::unitbuf; // 每条输出立即 flush，避免缓冲区吞掉卡点现场
+    if (argc > 1 && std::string(argv[1]) == "--trust-test") {
+        return runModuleTrustTests() == 0 ? 0 : 1;
+    }
     OleInitialize(NULL);
     std::cout << "Starting diagnostic test..." << std::endl;
     auradsp::PluginHostManager mgr;

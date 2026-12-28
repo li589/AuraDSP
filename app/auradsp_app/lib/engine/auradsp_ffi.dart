@@ -15,6 +15,76 @@ import 'package:ffi/ffi.dart';
 import '../platform/platform_profile.dart';
 import 'native_library_loader.dart';
 
+/// A-10（2026-12-28）：C ABI `auradsp_plugin_trusted_identity` 的 Dart 镜像。
+/// 字段顺序/对齐与 engine/auradsp_engine.h 一致。
+final class AuradspPluginTrustedIdentity extends Struct {
+  external Pointer<Utf8> resolvedPath;
+  external Pointer<Utf8> binaryPath;
+  @Int32()
+  external int isDirectory;
+  @Int32()
+  external int reserved;
+  @Uint64()
+  external int size;
+  @Uint64()
+  external int modifiedUs;
+  @Uint64()
+  external int changedUs;
+  @Uint32()
+  external int mode;
+  @Uint32()
+  external int reserved2;
+  @Uint64()
+  external int binarySize;
+  @Uint64()
+  external int binaryModifiedUs;
+  @Uint64()
+  external int binaryChangedUs;
+  @Uint32()
+  external int binaryMode;
+  @Uint32()
+  external int reserved3;
+}
+
+/// 分配并填充可信身份结构；`keep` 收集需在调用后释放的 UTF-8 字符串指针。
+Pointer<AuradspPluginTrustedIdentity> allocTrustedIdentity(
+  Map<String, Object?> trusted,
+  List<Pointer<Utf8>> keep,
+) {
+  final p = calloc<AuradspPluginTrustedIdentity>();
+  final pResolved = ((trusted['resolvedPath'] as String?) ?? '').toNativeUtf8();
+  final pBinary = ((trusted['binaryPath'] as String?) ?? '').toNativeUtf8();
+  keep.add(pResolved);
+  keep.add(pBinary);
+  p.ref
+    ..resolvedPath = pResolved
+    ..binaryPath = pBinary
+    ..isDirectory = trusted['isDirectory'] == true ? 1 : 0
+    ..reserved = 0
+    ..size = (trusted['size'] as num?)?.toInt() ?? 0
+    ..modifiedUs = (trusted['modifiedUs'] as num?)?.toInt() ?? 0
+    ..changedUs = (trusted['changedUs'] as num?)?.toInt() ?? 0
+    ..mode = (trusted['mode'] as num?)?.toInt() ?? 0
+    ..reserved2 = 0
+    ..binarySize = (trusted['binarySize'] as num?)?.toInt() ?? 0
+    ..binaryModifiedUs =
+        (trusted['binaryModifiedUs'] as num?)?.toInt() ?? 0
+    ..binaryChangedUs = (trusted['binaryChangedUs'] as num?)?.toInt() ?? 0
+    ..binaryMode = (trusted['binaryMode'] as num?)?.toInt() ?? 0
+    ..reserved3 = 0;
+  return p;
+}
+
+void freeTrustedIdentity(
+  Pointer<AuradspPluginTrustedIdentity> p,
+  List<Pointer<Utf8>> keep,
+) {
+  if (p != nullptr) calloc.free(p);
+  for (final s in keep) {
+    malloc.free(s);
+  }
+}
+
 /// 引擎分组件延迟表的固定 id 顺序（与 C++ latency_component_known 同步）。
 const List<String> kEngineLatencyComponents = [
   'bass', 'limiter', 'reverb', 'convolver', 'crossfeed', 'ddc',
@@ -832,6 +902,17 @@ final class AuraDspLib {
                   Pointer<Uint8>, Int32)>>('auradsp_plugin_probe')
       .asFunction();
 
+  /// A-10：带可信身份的预检（宿主按句柄锁定并复核身份）。
+  late final int Function(Pointer<Void>, Pointer<Utf8>,
+      Pointer<AuradspPluginTrustedIdentity>, Pointer<Uint8>, int,
+      Pointer<Uint8>, int) pluginProbeTrusted = dylib
+      .lookup<
+          NativeFunction<
+              Int32 Function(Pointer<Void>, Pointer<Utf8>,
+                  Pointer<AuradspPluginTrustedIdentity>, Pointer<Uint8>, Int32,
+                  Pointer<Uint8>, Int32)>>('auradsp_plugin_probe_trusted')
+      .asFunction();
+
   late final int Function(Pointer<Void>, int, Pointer<Utf8>, Pointer<Utf8>) pluginSlotLoad =
       dylib
           .lookup<
@@ -855,6 +936,26 @@ final class AuraDspLib {
                   Int32 Function(Pointer<Void>, Int32, Pointer<Utf8>,
                       Pointer<Utf8>)>>('auradsp_plugin_slot_load_async')
           .asFunction();
+
+  /// A-10：带可信身份的异步槽位加载。
+  late final int Function(Pointer<Void>, int, Pointer<Utf8>, Pointer<Utf8>,
+      Pointer<AuradspPluginTrustedIdentity>) pluginSlotLoadAsyncTrusted = dylib
+      .lookup<
+          NativeFunction<
+              Int32 Function(Pointer<Void>, Int32, Pointer<Utf8>, Pointer<Utf8>,
+                  Pointer<AuradspPluginTrustedIdentity>)>>(
+          'auradsp_plugin_slot_load_async_trusted')
+      .asFunction();
+
+  /// A-10：带可信身份的同步槽位加载。
+  late final int Function(Pointer<Void>, int, Pointer<Utf8>, Pointer<Utf8>,
+      Pointer<AuradspPluginTrustedIdentity>) pluginSlotLoadTrusted = dylib
+      .lookup<
+          NativeFunction<
+              Int32 Function(Pointer<Void>, Int32, Pointer<Utf8>, Pointer<Utf8>,
+                  Pointer<AuradspPluginTrustedIdentity>)>>(
+          'auradsp_plugin_slot_load_trusted')
+      .asFunction();
 
   late final int Function(Pointer<Void>, int) pluginSlotUnloadAsync = dylib
       .lookup<NativeFunction<Int32 Function(Pointer<Void>, Int32)>>(
@@ -1476,6 +1577,41 @@ late final int Function(
     try {
       return lib.pluginSlotLoadAsync(handle, slot, pathPtr, idPtr);
     } finally {
+      malloc.free(pathPtr);
+      malloc.free(idPtr);
+    }
+  }
+
+  /// A-10：带可信身份的同步槽位加载。
+  static int pluginSlotLoadTrustedWrap(AuraDspLib lib, Pointer<Void> handle,
+      int slot, String path,
+      {String id = '', required Map<String, Object?> trusted}) {
+    final pathPtr = path.toNativeUtf8();
+    final idPtr = id.toNativeUtf8();
+    final keep = <Pointer<Utf8>>[];
+    final pTrusted = allocTrustedIdentity(trusted, keep);
+    try {
+      return lib.pluginSlotLoadTrusted(handle, slot, pathPtr, idPtr, pTrusted);
+    } finally {
+      freeTrustedIdentity(pTrusted, keep);
+      malloc.free(pathPtr);
+      malloc.free(idPtr);
+    }
+  }
+
+  /// A-10：带可信身份的异步槽位加载。
+  static int pluginSlotLoadAsyncTrustedWrap(AuraDspLib lib, Pointer<Void> handle,
+      int slot, String path,
+      {String id = '', required Map<String, Object?> trusted}) {
+    final pathPtr = path.toNativeUtf8();
+    final idPtr = id.toNativeUtf8();
+    final keep = <Pointer<Utf8>>[];
+    final pTrusted = allocTrustedIdentity(trusted, keep);
+    try {
+      return lib.pluginSlotLoadAsyncTrusted(
+          handle, slot, pathPtr, idPtr, pTrusted);
+    } finally {
+      freeTrustedIdentity(pTrusted, keep);
       malloc.free(pathPtr);
       malloc.free(idPtr);
     }

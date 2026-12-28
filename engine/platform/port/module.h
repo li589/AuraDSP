@@ -8,8 +8,53 @@
  * 句柄是不透明指针，仅可回传给 module_symbol / module_close。 */
 #pragma once
 
+#include <cstdint>
+#include <string>
+
 namespace auradsp {
 namespace platform {
+
+/* A-10（2026-12-28）：可信插件身份。由 Dart 信任判定产出，经 C ABI / 宿主 IPC
+ * 传到真正调用 module_open_utf8 的线程；存在时加载器必须按句柄锁定并复核身份，
+ * 关闭「信任复核 → native load」之间的 TOCTOU 窗口。
+ *
+ * resolvedPath：解析后的真实路径（文件或 .vst3 bundle 目录）。
+ * binaryPath：实际要加载的二进制路径；文件型等于 resolvedPath，目录型为
+ *             Contents/<arch>/<name>.vst3（或 .so）。
+ * 目录型同时校验目录句柄与内层二进制句柄；文件型校验文件句柄。
+ * Windows 比较 size/LastWrite/Creation；POSIX 比较 st_size/st_mtim/st_ctim/st_mode。 */
+struct ModuleTrustedIdentity {
+    std::string resolvedPath;
+    std::string binaryPath;
+    bool isDirectory = false;
+    uint64_t size = 0;
+    uint64_t modifiedUs = 0;
+    uint64_t changedUs = 0;
+    uint32_t mode = 0;
+    bool hasBinary = false;
+    uint64_t binarySize = 0;
+    uint64_t binaryModifiedUs = 0;
+    uint64_t binaryChangedUs = 0;
+    uint32_t binaryMode = 0;
+};
+
+/* 线程局部可信加载上下文：仅控制线程在加载/探测调用期间设置。 */
+const ModuleTrustedIdentity* module_thread_trust();
+void module_set_thread_trust(const ModuleTrustedIdentity* identity);
+
+class ScopedModuleTrust {
+public:
+    explicit ScopedModuleTrust(const ModuleTrustedIdentity* identity)
+        : previous_(module_thread_trust()) {
+        module_set_thread_trust(identity);
+    }
+    ~ScopedModuleTrust() { module_set_thread_trust(previous_); }
+    ScopedModuleTrust(const ScopedModuleTrust&) = delete;
+    ScopedModuleTrust& operator=(const ScopedModuleTrust&) = delete;
+
+private:
+    const ModuleTrustedIdentity* previous_;
+};
 
 void* module_open_utf8(const char* utf8_path);
 void* module_symbol(void* module, const char* symbol_name);

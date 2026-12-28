@@ -607,6 +607,25 @@ set_target_properties(auradsp_test_vst3 PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/out/Debug/auradsp_test_vst3"
 )
 
+# A-10 测试夹具：DllMain 延迟 800ms，验证可信加载句柄锁定期间替换/删除被拒。
+add_library(auradsp_test_slow_dll SHARED
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../test/fixtures/slow_dll/slow_dll.cpp"
+)
+target_compile_options(auradsp_test_slow_dll PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET auradsp_test_slow_dll PROPERTY CXX_STANDARD 20)
+set_property(TARGET auradsp_test_slow_dll PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+set_target_properties(auradsp_test_slow_dll PROPERTIES
+    OUTPUT_NAME "SlowDll"
+    PREFIX ""
+    SUFFIX ".dll"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out/$<CONFIG>/auradsp_test_slow_dll"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/out/Release/auradsp_test_slow_dll"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/out/Debug/auradsp_test_slow_dll"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out/$<CONFIG>/auradsp_test_slow_dll"
+    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/out/Release/auradsp_test_slow_dll"
+    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/out/Debug/auradsp_test_slow_dll"
+)
+
 # 坏 magic 探针：导出 VSTPluginMain 但返回非法 AEffect，验证拒绝路径不崩溃。
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     set(VST2_BAD_OUT "${VST2_FIXTURE_OUT}")

@@ -27,17 +27,33 @@ std::string resolvePluginBundleBinary(const std::string& bundlePath,
 #if defined(_WIN32)
         // 探测顺序即偏好顺序：本进程架构（x86_64-win）优先，32 位（x86-win）
         // 作为"能发现但不能加载"的条目进入列表（isCompatible=false）。
+        // A-10（2026-12-28）：与 Linux 分支同口径——过滤常规文件、排序并
+        // 优先与 bundle 同名的二进制，保证 Dart 信任身份与 native 加载解析
+        // 出同一个内层二进制（目录迭代序不确定）。
         static const char* const kArchDirs[] = {"x86_64-win", "x86-win"};
+        const std::string bundleStem = fs::path(bundlePath).stem().string();
         for (const char* arch : kArchDirs) {
             fs::path subBinary = fs::path(bundlePath) / "Contents" / arch;
             if (!fs::exists(subBinary, ec)) continue;
+            std::vector<fs::path> matches;
             for (const auto& entry : fs::directory_iterator(subBinary, ec)) {
+                if (!entry.is_regular_file(ec)) continue;
                 // 大小写不敏感：内层二进制叫 Upper.VST3 时严格比较会漏掉整包。
                 if (extensionEqualsCI(entry.path(), lowerExtension)) {
-                    if (outArch) *outArch = arch;
-                    return entry.path().string();
+                    matches.push_back(entry.path());
                 }
             }
+            if (matches.empty()) continue;
+            std::sort(matches.begin(), matches.end());
+            fs::path pick = matches.front();
+            for (const auto& m : matches) {
+                if (m.stem().string() == bundleStem) {
+                    pick = m;
+                    break;
+                }
+            }
+            if (outArch) *outArch = arch;
+            return pick.string();
         }
 #else
         // Linux bundle 布局（Steinberg 规范）：内层二进制是共享库

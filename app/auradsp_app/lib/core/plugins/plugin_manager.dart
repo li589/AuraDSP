@@ -103,6 +103,54 @@ bool _isInsideDir(String root, String target) {
   return norm(target).startsWith(norm(root));
 }
 
+String _pathStem(String path) {
+  final base = path.replaceAll('\\', '/').split('/').last;
+  final dot = base.lastIndexOf('.');
+  return dot > 0 ? base.substring(0, dot) : base;
+}
+
+/// A-10（2026-12-28）：解析目录型 .vst3 bundle 的内层二进制，口径与 native
+/// `resolvePluginBundleBinary` 对齐（架构目录优先级、常规文件过滤、排序后
+/// 优先与 bundle 同名 stem）。返回空串表示目录内没有可加载二进制。
+String _resolvePluginBundleBinary(String bundlePath) {
+  final archDirs = PlatformProfile.isWindows
+      ? const ['x86_64-win', 'x86-win']
+      : (PlatformProfile.isLinux || PlatformProfile.isAndroid)
+          ? const ['x86_64-linux', 'i686-linux', 'i386-linux', 'x86-linux']
+          : const <String>[];
+  if (archDirs.isEmpty) return '';
+  final bundleStem = _pathStem(bundlePath);
+  for (final arch in archDirs) {
+    final subDir = Directory(
+      '$bundlePath${Platform.pathSeparator}Contents'
+      '${Platform.pathSeparator}$arch',
+    );
+    if (!subDir.existsSync()) continue;
+    final matches = <String>[];
+    for (final e in subDir.listSync(followLinks: false)) {
+      if (FileSystemEntity.typeSync(e.path) != FileSystemEntityType.file) {
+        continue;
+      }
+      final lower = e.path.toLowerCase();
+      final ok = PlatformProfile.isWindows
+          ? lower.endsWith('.vst3')
+          : (lower.endsWith('.so') || lower.endsWith('.vst3'));
+      if (ok) matches.add(e.path);
+    }
+    if (matches.isEmpty) continue;
+    matches.sort();
+    var pick = matches.first;
+    for (final m in matches) {
+      if (_pathStem(m) == bundleStem) {
+        pick = m;
+        break;
+      }
+    }
+    return pick;
+  }
+  return '';
+}
+
 /// A/B meta 落盘合并（APP1-09，纯函数）：文件结构为
 /// {slots: {slot: {routeKey: {...}}}}，写本槽时保留同插件
 /// 其它槽的 meta（旧实现只写当前槽且 route 键错位，重启
@@ -159,6 +207,11 @@ class PluginSourceIdentity {
   final DateTime modified;
   final DateTime changed;
   final int mode;
+  final String binaryPath;
+  final int binarySize;
+  final DateTime binaryModified;
+  final DateTime binaryChanged;
+  final int binaryMode;
 
   const PluginSourceIdentity({
     required this.resolvedPath,
@@ -167,6 +220,11 @@ class PluginSourceIdentity {
     required this.modified,
     required this.changed,
     required this.mode,
+    required this.binaryPath,
+    required this.binarySize,
+    required this.binaryModified,
+    required this.binaryChanged,
+    required this.binaryMode,
   });
 
   bool matches(PluginSourceIdentity other) =>
@@ -176,7 +234,13 @@ class PluginSourceIdentity {
       size == other.size &&
       modified == other.modified &&
       changed == other.changed &&
-      mode == other.mode;
+      mode == other.mode &&
+      PlatformProfile.pathKey(binaryPath) ==
+          PlatformProfile.pathKey(other.binaryPath) &&
+      binarySize == other.binarySize &&
+      binaryModified == other.binaryModified &&
+      binaryChanged == other.binaryChanged &&
+      binaryMode == other.binaryMode;
 }
 
 /// 插件管理器
@@ -444,11 +508,16 @@ class PluginManager extends ChangeNotifier {
   /// 避免只传原始路径时在 verify 与 native load 之间被 symlink 换目标。
   Map<String, Object?> trustedSourcePayload(PluginSourceIdentity identity) => {
     'resolvedPath': identity.resolvedPath,
+    'binaryPath': identity.binaryPath,
     'isDirectory': identity.type == FileSystemEntityType.directory,
     'size': identity.size,
     'modifiedUs': identity.modified.microsecondsSinceEpoch,
     'changedUs': identity.changed.microsecondsSinceEpoch,
     'mode': identity.mode,
+    'binarySize': identity.binarySize,
+    'binaryModifiedUs': identity.binaryModified.microsecondsSinceEpoch,
+    'binaryChangedUs': identity.binaryChanged.microsecondsSinceEpoch,
+    'binaryMode': identity.binaryMode,
   };
 
   Future<bool> isTrustedPluginSource(String path) async =>
@@ -485,6 +554,36 @@ class PluginManager extends ChangeNotifier {
         if (_isInsideDir(rootReal, target)) {
           final stat = FileStat.statSync(target);
           if (stat.type == FileSystemEntityType.notFound) return null;
+          var binaryPath = target;
+          var binarySize = stat.size;
+          var binaryModified = stat.modified;
+          var binaryChanged = stat.changed;
+          var binaryMode = stat.mode;
+          if (stat.type == FileSystemEntityType.directory) {
+            final resolvedBinary = _resolvePluginBundleBinary(target);
+            if (resolvedBinary.isNotEmpty) {
+              if (FileSystemEntity.typeSync(resolvedBinary) !=
+                  FileSystemEntityType.file) {
+                return null;
+              }
+              final binaryReal =
+                  File(resolvedBinary).resolveSymbolicLinksSync();
+              if (!_isInsideDir(target, binaryReal)) return null;
+              final bstat = FileStat.statSync(resolvedBinary);
+              if (bstat.type != FileSystemEntityType.file) return null;
+              binaryPath = resolvedBinary;
+              binarySize = bstat.size;
+              binaryModified = bstat.modified;
+              binaryChanged = bstat.changed;
+              binaryMode = bstat.mode;
+            } else {
+              binaryPath = '';
+              binarySize = 0;
+              binaryModified = DateTime.fromMicrosecondsSinceEpoch(0);
+              binaryChanged = DateTime.fromMicrosecondsSinceEpoch(0);
+              binaryMode = 0;
+            }
+          }
           return PluginSourceIdentity(
             resolvedPath: target,
             type: stat.type,
@@ -492,6 +591,11 @@ class PluginManager extends ChangeNotifier {
             modified: stat.modified,
             changed: stat.changed,
             mode: stat.mode,
+            binaryPath: binaryPath,
+            binarySize: binarySize,
+            binaryModified: binaryModified,
+            binaryChanged: binaryChanged,
+            binaryMode: binaryMode,
           );
         }
       }

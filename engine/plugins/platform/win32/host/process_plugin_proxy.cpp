@@ -40,12 +40,18 @@ ProcessPluginProxy::~ProcessPluginProxy() = default;
 bool ProcessPluginProxy::load(const std::string& path, const std::string& pluginId,
                               const PluginMetadata* scanSeed) {
     (void)scanSeed;
+    return loadTrusted(path, pluginId, nullptr);
+}
+
+bool ProcessPluginProxy::loadTrusted(const std::string& path,
+                                     const std::string& pluginId,
+                                     const platform::ModuleTrustedIdentity* trusted) {
     if (!m_client) return false;
 
     ipc::RemotePluginInfo info = {};
     std::string error;
     if (!m_client->load(static_cast<uint32_t>(m_slot), path, pluginId,
-                        m_sampleRate, m_maxBlock, info, error)) {
+                        m_sampleRate, m_maxBlock, info, error, trusted)) {
         m_failed.store(true, std::memory_order_release);
         return false;
     }

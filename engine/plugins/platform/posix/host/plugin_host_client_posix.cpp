@@ -478,17 +478,20 @@ bool PluginHostClient::simple(ipc::Op op, const std::vector<uint8_t>& payload,
 bool PluginHostClient::load(uint32_t slot, const std::string& path,
                             const std::string& pluginId, double sampleRate,
                             uint32_t maxBlockSize, ipc::RemotePluginInfo& outInfo,
-                            std::string& outError) {
+                            std::string& outError,
+                            const platform::ModuleTrustedIdentity* trusted) {
     ipc::Writer w;
     w.u32(slot);
     w.f64(sampleRate);
     w.u32(maxBlockSize);
     w.str(path);
     w.str(pluginId);
+    const ipc::Op op = trusted ? ipc::Op::LoadTrusted : ipc::Op::Load;
+    if (trusted) ipc::writeTrustedIdentity(w, *trusted);
 
     std::string body;
     int32_t status = 0;
-    if (!request(ipc::Op::Load, w.data(), &body, &status) || status != 1) {
+    if (!request(op, w.data(), &body, &status) || status != 1) {
         outError = "plugin host load failed";
         return false;
     }
@@ -515,16 +518,19 @@ bool PluginHostClient::load(uint32_t slot, const std::string& path,
 
 bool PluginHostClient::queryMetadata(const std::string& path,
                                      std::vector<ipc::RemotePluginInfo>& out,
-                                     int timeoutMs, bool* timedOut) {
+                                     int timeoutMs, bool* timedOut,
+                                     const platform::ModuleTrustedIdentity* trusted) {
     out.clear();
     if (timedOut) *timedOut = false;
     if (path.empty()) return false;
     ipc::Writer w;
     w.str(path);
+    const ipc::Op op = trusted ? ipc::Op::QueryMetadataTrusted : ipc::Op::QueryMetadata;
+    if (trusted) ipc::writeTrustedIdentity(w, *trusted);
 
     std::string body;
     int32_t status = 0;
-    if (!request(ipc::Op::QueryMetadata, w.data(), &body, &status, timeoutMs,
+    if (!request(op, w.data(), &body, &status, timeoutMs,
                  timedOut) || status != 1) {
         return false;
     }

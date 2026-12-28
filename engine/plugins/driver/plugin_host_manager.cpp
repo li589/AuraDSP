@@ -409,7 +409,8 @@ void PluginHostManager::unloadPluginSlot(size_t slot) {
     destroyInstance(slot, std::move(instance));
 }
 
-bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize) {
+bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize,
+                                      const platform::ModuleTrustedIdentity* trusted) {
     if (slot >= kMaxPluginSlots) return false;
 #ifndef AURADSP_HOST_INPROC
     /* PLUG-ISO-1：同 submitSlotLoadAsync，换载前先收隔离会话。 */
@@ -441,7 +442,7 @@ bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, con
             static_cast<uint32_t>(m_channelHint.load(std::memory_order_relaxed)));
         auto instance = std::make_unique<ProcessPluginProxy>(
             client, slot, sampleRate, maxBlockSize);
-        if (!instance->load(path, pluginId)) {
+        if (!instance->loadTrusted(path, pluginId, trusted)) {
             // Q1：远端加载失败同样闩锁（类别粒度到 load_failed：
             // 宿主内的细分类在其自身状态里，本侧只表「加载失败」）。
             m_slots[slot].lastLoadCategory.store(
@@ -481,7 +482,7 @@ bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, con
     destroyInstance(slot, std::move(oldInstance));
     std::unique_ptr<IPluginInstance> instance;
     try {
-        instance = prepareInstance(slot, path, pluginId, sampleRate, maxBlockSize);
+        instance = prepareInstance(slot, path, pluginId, sampleRate, maxBlockSize, trusted);
     } catch (...) {
         instance.reset();
     }
@@ -1273,7 +1274,8 @@ void PluginHostManager::updateFormat(double sampleRate, uint32_t maxBlockSize) {
 // C3 两段式拆分：prepare（重活，锁外） / commit（微秒级，锁内）
 
 std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot, const std::string& path, const std::string& pluginId,
-                                                                     double sampleRate, uint32_t maxBlockSize) {
+                                                                     double sampleRate, uint32_t maxBlockSize,
+                                                                     const platform::ModuleTrustedIdentity* trusted) {
 #ifndef AURADSP_HOST_INPROC
     auto client = remoteClientFor(path);
     if (client && (m_remoteMode || client == m_remoteClientX86)) {
@@ -1295,7 +1297,7 @@ std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot,
             static_cast<uint32_t>(m_channelHint.load(std::memory_order_relaxed)));
         auto instance = std::make_unique<ProcessPluginProxy>(
             client, slot, sampleRate, maxBlockSize);
-        if (!instance->load(path, pluginId)) {
+        if (!instance->loadTrusted(path, pluginId, trusted)) {
             m_slots[slot].lastLoadCategory.store(
                 static_cast<int>(PluginFaultCategory::LoadFailed),
                 std::memory_order_relaxed);
@@ -1308,6 +1310,7 @@ std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot,
     (void)slot;
 #endif
 
+    platform::ScopedModuleTrust trustGuard(trusted);
     auto* driver = PluginDriverRegistry::instance().findForPath(path);
     if (!driver) {
         m_slots[slot].lastLoadCategory.store(
@@ -1774,7 +1777,8 @@ void PluginHostManager::runControlTask(const ControlTask& t) {
                 rate = m_sampleRate;
                 block = m_maxBlockSize;
             }
-            auto instance = prepareInstance(t.slot, t.path, t.pluginId, rate, block);
+            auto instance = prepareInstance(t.slot, t.path, t.pluginId, rate, block,
+                                            t.hasTrusted ? &t.trusted : nullptr);
             std::unique_ptr<IPluginInstance> oldInstance;
             double currentRate;
             uint32_t currentBlock;
@@ -1830,7 +1834,8 @@ void PluginHostManager::runControlTask(const ControlTask& t) {
 // C3 公开 API
 
 bool PluginHostManager::submitSlotLoadAsync(size_t slot, const std::string& path, const std::string& pluginId,
-                                             double sampleRate, uint32_t maxBlockSize) {
+                                             double sampleRate, uint32_t maxBlockSize,
+                                             const platform::ModuleTrustedIdentity* trusted) {
     if (slot >= kMaxPluginSlots) return false;
 #ifndef AURADSP_HOST_INPROC
     /* PLUG-ISO-1：换载前先收隔离会话（影子属于旧插件）。同步卸载
@@ -1848,6 +1853,10 @@ bool PluginHostManager::submitSlotLoadAsync(size_t slot, const std::string& path
     task.pluginId = pluginId;
     task.sampleRate = sampleRate;
     task.maxBlockSize = maxBlockSize;
+    if (trusted) {
+        task.trusted = *trusted;
+        task.hasTrusted = true;
+    }
     return submitTaskLocked(std::move(task));
 }
 
