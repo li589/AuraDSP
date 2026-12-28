@@ -135,9 +135,17 @@ def build_steps(rows: list[dict], stats: dict) -> list[dict]:
         action = r.get('action')
         data = r.get('data') or {}
         if action != 'control.hit':
-            # 跨事件不合并：中间发生过别的操作
-            last_id = ''
-            last_ts = None
+            # 跨事件不合并：中间发生过别的操作。派生事件（param/engine/
+            # command/perf/lifecycle/debug 与构建期 control.register、指针
+            # 按下）不是独立操作，不能打断同一次点击/拖动的合并。
+            passive = (
+                action in ('control.register', 'pointer')
+                or r.get('cat') in ('param', 'engine', 'command', 'perf',
+                                    'lifecycle', 'debug')
+            )
+            if not passive:
+                last_id = ''
+                last_ts = None
 
         if action == 'control.hit':
             cid = data.get('id') or ''

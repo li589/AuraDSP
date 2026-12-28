@@ -114,6 +114,7 @@ Future<void> ensureAuraTestPage(
   // 时即为正确状态。null 表示该步骤不指定分类，保持前序选择。
   if (effectsCategory != null && model.effectsCategory != effectsCategory) {
     model.setEffectsCategory(effectsCategory);
+    await tester.pumpAndSettle();
   }
 
   if (page == AuraTestPage.settings) {
