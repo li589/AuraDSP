@@ -7,6 +7,7 @@
 import '../../core/error_sink.dart';
 import '../../engine/audio_out/pulse_context.dart';
 import '../platform_profile.dart';
+import '../port/linux_audio.dart';
 
 /// 非 Linux 直接返回；PA 清理异常经 swallow 留痕后吞掉（退出
 /// 路径不许抛；sink 残留由下次启动的 ensureVirtualSink 按名收敛）。
@@ -17,4 +18,12 @@ void unloadLinuxVirtualSinkOnExit() {
   } catch (e, st) {
     swallow(e, st);
   }
+}
+
+/// 端口实现：仅 Linux 执行清理，其余平台空转。
+final class LinuxVirtualSinkCleanup implements LinuxAudioPort {
+  const LinuxVirtualSinkCleanup();
+
+  @override
+  void unloadVirtualSinkOnExit() => unloadLinuxVirtualSinkOnExit();
 }

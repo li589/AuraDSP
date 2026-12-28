@@ -23,7 +23,7 @@ import '../engine/local_channel_policy.dart';
 import '../engine/viz/viz_hub.dart';
 import '../platform/port/system_monitor.dart';
 import '../platform/port/audio_devices.dart';
-import '../platform/port/linux_audio.dart' as linux_audio;
+import '../platform/port/linux_audio.dart';
 import 'debug/debug_trace.dart';
 import 'effect_registry.dart';
 import 'plugins/plugin_scan_dirs.dart';
@@ -137,6 +137,12 @@ class AppModel extends ChangeNotifier {
 
   /// 原生音频设备枚举端口（Linux ALSA）；其余平台空实现。
   final AudioDeviceEnumPort audioDevices;
+
+  /// Linux 退出清理端口（虚拟 sink 卸载）；其余平台空实现。
+  final LinuxAudioPort linuxAudio;
+
+  /// 系统监听实现工厂（Windows/Linux 监听器装配）。
+  final SystemMonitorFactory systemMonitorFactory;
 
   /// Shizuku 端口（B5b）；其余平台空实现。
   final ShizukuPort shizuku;
@@ -2069,6 +2075,8 @@ class AppModel extends ChangeNotifier {
     WindowPort? window,
     AudioCapturePort? audioCapture,
     AudioDeviceEnumPort? audioDevices,
+    LinuxAudioPort? linuxAudio,
+    SystemMonitorFactory? systemMonitorFactory,
     ShizukuPort? shizuku,
     RootEffectPort? rootEffect,
     SystemFxPort? systemFx,
@@ -2080,6 +2088,9 @@ class AppModel extends ChangeNotifier {
        window = window ?? NullWindowPort(),
        audioCapture = audioCapture ?? const NullAudioCapture(),
        audioDevices = audioDevices ?? const NullAudioDeviceEnum(),
+       linuxAudio = linuxAudio ?? const NullLinuxAudioPort(),
+       systemMonitorFactory =
+           systemMonitorFactory ?? const NullSystemMonitorFactory(),
        shizuku = shizuku ?? const NullShizukuPort(),
        rootEffect = rootEffect ?? const NullRootEffectPort(),
        systemFx = systemFx ?? const NullSystemFxPort(),

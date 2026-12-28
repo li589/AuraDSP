@@ -1045,7 +1045,7 @@ extension AudioPipelineState on AppModel {
   void startDeviceWatch() {
     if (_testing || !PlatformProfile.supportsBridges) return;
     if (_sysMonitor != null) return;
-    _sysMonitor = createWindowsSystemMonitor(
+    _sysMonitor = systemMonitorFactory.createWindows(
       scanProbe: _probeDeviceScan,
       apoProbe: _probeApoAttachedIds,
       onEvent: _onSysMonEvent,

@@ -23,7 +23,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 
 import '../platform/platform_profile.dart';
-import '../platform/port/windows_system.dart';
+import '../platform/windows_system_factory.dart';
 import 'debug_log.dart';
 
 final class ApoFileTransitResult {

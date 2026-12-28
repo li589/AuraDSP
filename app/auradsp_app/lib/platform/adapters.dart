@@ -28,6 +28,7 @@ import 'port/audio_capture.dart';
 import 'port/audio_devices.dart';
 import 'port/autostart.dart';
 import 'port/foreground_service.dart';
+import 'port/linux_audio.dart';
 import 'port/media_session.dart';
 import 'port/plugin_dirs.dart';
 import 'port/plugin_host.dart';
@@ -36,6 +37,7 @@ import 'port/root_effect.dart';
 import 'port/system_fx.dart';
 import 'systemfx/android_system_fx.dart';
 import 'port/shizuku.dart';
+import 'port/system_monitor.dart';
 import 'port/shell_open.dart';
 import 'port/test_source.dart';
 import 'port/window.dart';
@@ -44,6 +46,9 @@ import 'registry/registry_windows.dart';
 import 'service/foreground_service_android.dart';
 import 'shell/shell_open_desktop.dart';
 import 'storage/app_storage_android.dart';
+import 'system/linux_audio_devices.dart';
+import 'system/linux_virtual_sink_cleanup.dart';
+import 'system/system_monitor_factory.dart';
 import 'system/windows_system_tools.dart';
 import 'test_source/android_test_source.dart';
 import 'tray/tray_service.dart';
@@ -67,6 +72,8 @@ final class PlatformAdapters {
     this.rootEffect = const NullRootEffectPort(),
     this.systemFx = const NullSystemFxPort(),
     this.testSource = const NullTestSource(),
+    this.linuxAudio = const NullLinuxAudioPort(),
+    this.systemMonitorFactory = const NullSystemMonitorFactory(),
   });
 
   final ShellOpenPort shell;
@@ -100,6 +107,12 @@ final class PlatformAdapters {
 
   /// 测试源直通播放（波形/文件）；只有 Android 有真实实现（本地引擎无输出）。
   final TestSourcePort testSource;
+
+  /// Linux 退出清理端口（虚拟 sink 卸载）；其余平台空实现。
+  final LinuxAudioPort linuxAudio;
+
+  /// 系统监听实现工厂（Windows/Linux 监听器装配）。
+  final SystemMonitorFactory systemMonitorFactory;
 
   /// 「选择/打开」统一入口（对话框端口 + 校验 + 路径记忆）。
   final ResourcePicker picker;
@@ -179,6 +192,10 @@ final class PlatformAdapters {
           os == 'android' ? AndroidSystemFx() : const NullSystemFxPort(),
       testSource:
           os == 'android' ? AndroidTestSource() : const NullTestSource(),
+      linuxAudio: os == 'linux'
+          ? const LinuxVirtualSinkCleanup()
+          : const NullLinuxAudioPort(),
+      systemMonitorFactory: const PlatformSystemMonitorFactory(),
     );
   }
 }

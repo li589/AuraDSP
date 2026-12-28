@@ -4,8 +4,6 @@
 // platform/system/windows_system_monitor.dart 与
 // linux_system_monitor.dart；core 只依赖本端口与工厂，
 // 不直连具体实现（F11 隔离门禁）。
-import '../system/linux_system_monitor.dart';
-import '../system/windows_system_monitor.dart';
 
 /// 系统监听事件类别（Win/Linux 同词汇）。
 enum SysMonEventKind {
@@ -116,36 +114,74 @@ abstract interface class LinuxSystemMonitorPort {
   void noteExternalSnapshot(LinuxAudioSnapshot snap);
 }
 
-/// Windows 监听实现装配（参数语义见实现类）。
-WindowsSystemMonitorPort createWindowsSystemMonitor({
-  required SysMonScanProbe scanProbe,
-  required void Function(SysMonEvent) onEvent,
-  SysMonApoProbe? apoProbe,
-  void Function(Map<String, dynamic> scan)? onTick,
-  bool Function()? gate,
-  Duration interval = const Duration(seconds: 4),
-  int apoEveryTicks = 3,
-}) =>
-    WindowsSystemMonitor(
-      scanProbe: scanProbe,
-      onEvent: onEvent,
-      apoProbe: apoProbe,
-      onTick: onTick,
-      gate: gate,
-      interval: interval,
-      apoEveryTicks: apoEveryTicks,
-    );
+/// 系统监听实现工厂（组合根注入；port 不直引 system 实现）。
+abstract interface class SystemMonitorFactory {
+  WindowsSystemMonitorPort createWindows({
+    required SysMonScanProbe scanProbe,
+    required void Function(SysMonEvent) onEvent,
+    SysMonApoProbe? apoProbe,
+    void Function(Map<String, dynamic> scan)? onTick,
+    bool Function()? gate,
+    Duration interval = const Duration(seconds: 4),
+    int apoEveryTicks = 3,
+  });
 
-/// Linux 监听实现装配（参数语义见实现类）。
-LinuxSystemMonitorPort createLinuxSystemMonitor({
-  required LinuxAudioSnapshot Function() probe,
-  required void Function(SysMonEvent) onEvent,
-  void Function()? onTick,
-  Duration interval = const Duration(seconds: 5),
-}) =>
-    LinuxSystemMonitor(
-      probe: probe,
-      onEvent: onEvent,
-      onTick: onTick,
-      interval: interval,
-    );
+  LinuxSystemMonitorPort createLinux({
+    required LinuxAudioSnapshot Function() probe,
+    required void Function(SysMonEvent) onEvent,
+    void Function()? onTick,
+    Duration interval = const Duration(seconds: 5),
+  });
+}
+
+final class _NullWindowsSystemMonitor implements WindowsSystemMonitorPort {
+  const _NullWindowsSystemMonitor();
+
+  @override
+  void start() {}
+
+  @override
+  void stop() {}
+
+  @override
+  void noteExternalScan(Map<String, dynamic> json) {}
+}
+
+final class _NullLinuxSystemMonitor implements LinuxSystemMonitorPort {
+  const _NullLinuxSystemMonitor();
+
+  @override
+  void start() {}
+
+  @override
+  void stop() {}
+
+  @override
+  void noteExternalSnapshot(LinuxAudioSnapshot snap) {}
+}
+
+/// 无监听实现的平台/测试默认工厂。
+final class NullSystemMonitorFactory implements SystemMonitorFactory {
+  const NullSystemMonitorFactory();
+
+  @override
+  WindowsSystemMonitorPort createWindows({
+    required SysMonScanProbe scanProbe,
+    required void Function(SysMonEvent) onEvent,
+    SysMonApoProbe? apoProbe,
+    void Function(Map<String, dynamic> scan)? onTick,
+    bool Function()? gate,
+    Duration interval = const Duration(seconds: 4),
+    int apoEveryTicks = 3,
+  }) =>
+      const _NullWindowsSystemMonitor();
+
+  @override
+  LinuxSystemMonitorPort createLinux({
+    required LinuxAudioSnapshot Function() probe,
+    required void Function(SysMonEvent) onEvent,
+    void Function()? onTick,
+    Duration interval = const Duration(seconds: 5),
+  }) =>
+      const _NullLinuxSystemMonitor();
+}

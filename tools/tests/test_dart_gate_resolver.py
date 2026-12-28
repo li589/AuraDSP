@@ -108,5 +108,72 @@ class QuarantineRegistry(unittest.TestCase):
                          set(gate.QUARANTINED))
 
 
+class SkippedReport(unittest.TestCase):
+    """testDone.skipped 解析：非 hidden 跳过计入，hidden 加载事件忽略。"""
+
+    def test_parse_json_report_collects_visible_skips_only(self):
+        gate = load_gate()
+        lines = [
+            '{"type":"testStart","test":{"id":1,"name":"loading x"}}',
+            '{"type":"testDone","testID":1,"result":"success","skipped":true,"hidden":true}',
+            '{"type":"testStart","test":{"id":2,"name":"real skip"}}',
+            '{"type":"testDone","testID":2,"result":"success","skipped":true,"hidden":false}',
+            '{"type":"testStart","test":{"id":3,"name":"pass"}}',
+            '{"type":"testDone","testID":3,"result":"success","skipped":false,"hidden":false}',
+            'not json',
+        ]
+        with tempfile.TemporaryDirectory(prefix="aura_report_") as td:
+            fp = pathlib.Path(td) / "report.json"
+            fp.write_text("\n".join(lines), encoding="utf-8")
+            self.assertEqual(gate.parse_json_report(str(fp)), ["real skip"])
+
+    def test_parse_json_report_missing_file_is_empty(self):
+        gate = load_gate()
+        self.assertEqual(gate.parse_json_report("/no/such/report.json"), [])
+
+    def test_extract_skipped_reads_markers(self):
+        gate = load_gate()
+        out = "ok\n[run_dart_tests] SKIPPED_TEST=a\n[run_dart_tests] SKIPPED_TEST=b c\n"
+        self.assertEqual(gate.extract_skipped(out), ["a", "b c"])
+
+    def test_strict_skips_fails_file_without_retry(self):
+        gate = load_gate()
+        calls, out = [], io.StringIO()
+
+        def fake_run_one(rel, *_a, **_k):
+            calls.append(rel)
+            return 0, 0.1, "ok\n[run_dart_tests] SKIPPED_TEST=platform case\n"
+
+        argv = ["run_dart_tests.py", "--filter", "l10n_arb_consistency",
+                "--no-l10n-fresh", "--strict-skips"]
+        with mock.patch.object(gate, "run_one", fake_run_one), \
+                mock.patch.object(gate, "FLUTTER", "/fake/flutter"), \
+                mock.patch.object(gate.sys, "argv", argv), \
+                contextlib.redirect_stdout(out):
+            rc = gate.main()
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(calls), 1, "strict skip 是确定性失败，不应重试")
+        self.assertIn("FAIL-SKIP", out.getvalue())
+        self.assertIn("platform case", out.getvalue())
+
+    def test_default_reports_skips_but_passes(self):
+        gate = load_gate()
+        out = io.StringIO()
+
+        def fake_run_one(rel, *_a, **_k):
+            return 0, 0.1, "ok\n[run_dart_tests] SKIPPED_TEST=platform case\n"
+
+        argv = ["run_dart_tests.py", "--filter", "l10n_arb_consistency",
+                "--no-l10n-fresh"]
+        with mock.patch.object(gate, "run_one", fake_run_one), \
+                mock.patch.object(gate, "FLUTTER", "/fake/flutter"), \
+                mock.patch.object(gate.sys, "argv", argv), \
+                contextlib.redirect_stdout(out):
+            rc = gate.main()
+        self.assertEqual(rc, 0)
+        self.assertIn("SKIPPED-TESTS 1", out.getvalue())
+        self.assertIn("platform case", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

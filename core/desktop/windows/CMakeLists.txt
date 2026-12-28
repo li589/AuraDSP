@@ -585,6 +585,28 @@ set_target_properties(test_vst2_fixture PROPERTIES
 )
 target_compile_options(test_vst2_fixture PRIVATE /utf-8 /W1 /EHsc)
 
+# 自建 VST3 探针（2026-12-28）：单组件增益 0.5，Windows 导出 InitDll/ExitDll，
+# 产物落 out/<Config>/auradsp_test_vst3/ProbeVST3.vst3，供
+# test_cross_system_verify.py 作为 AURADSP_REQUIRE_VST3=1 的自建夹具。
+add_library(auradsp_test_vst3 SHARED
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../test/smoke/probe_vst3.cpp"
+)
+target_include_directories(auradsp_test_vst3 PRIVATE "${PLUGIN_API}")
+target_compile_options(auradsp_test_vst3 PRIVATE /utf-8 /W1 /EHsc)
+set_property(TARGET auradsp_test_vst3 PROPERTY CXX_STANDARD 20)
+set_property(TARGET auradsp_test_vst3 PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+set_target_properties(auradsp_test_vst3 PROPERTIES
+    OUTPUT_NAME "ProbeVST3"
+    PREFIX ""
+    SUFFIX ".vst3"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out/$<CONFIG>/auradsp_test_vst3"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/out/Release/auradsp_test_vst3"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/out/Debug/auradsp_test_vst3"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/out/$<CONFIG>/auradsp_test_vst3"
+    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/out/Release/auradsp_test_vst3"
+    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/out/Debug/auradsp_test_vst3"
+)
+
 # 坏 magic 探针：导出 VSTPluginMain 但返回非法 AEffect，验证拒绝路径不崩溃。
 if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     set(VST2_BAD_OUT "${VST2_FIXTURE_OUT}")

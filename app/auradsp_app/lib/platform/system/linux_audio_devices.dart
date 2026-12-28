@@ -4,6 +4,16 @@
 library;
 
 import '../../engine/audio_out/alsa_ffi.dart' as alsa_ffi;
+import '../port/audio_devices.dart';
 
 List<String> listAlsaPcmDevices({bool capture = false}) =>
     alsa_ffi.listAlsaPcmDeviceNames(capture: capture);
+
+/// 原生实现（Linux）：经 libasound device_name_hint 枚举。
+class NativeAudioDeviceEnum implements AudioDeviceEnumPort {
+  const NativeAudioDeviceEnum();
+
+  @override
+  List<String> listAlsaPcmNames({bool capture = false}) =>
+      listAlsaPcmDevices(capture: capture);
+}
