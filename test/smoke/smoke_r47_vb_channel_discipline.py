@@ -22,6 +22,10 @@ channels.mode 无关恒顺序截断，矩阵模式在引擎入口即与离散
 chmap_fold_frame——第 2 项的钉法由 r47 期泵内字面公式改为「泵
 委托 + channel_map 表体口径（8→6 SL 主 BL 折、8→4 BL 主 SL 折、
 折入 ×k、LFE 不入折）」，纪律本身不变。
+
+2026-12-28 修订：channel_map 改为按扬声器身份折叠（WIN-20/56），
+第 2 项改钉 speaker-identity 折叠与 LFE 丢弃；几何匹配表达式按
+const bool matches 块取，避免换行漂移。
 """
 import os
 import sys
@@ -53,13 +57,20 @@ def main():
           "c->curChanMode = chanMode;" in pump and
           "const long chanMode = c->curChanMode;" in pump)
     chmap = read("engine/chain/channel_map.h")
+    fold = chmap.split("inline void chmap_fold_frame(", 1)[1].split(
+        "inline void chmap_fold(", 1)[0]
     check("matrix fold gather for procCh 6/4",
           "chmap_fold_frame(b, 8, &sIn[i * procCh], procCh);" in pump
-          and "out[4] = in[4] + in[6] * k;" in chmap
-          and "out[2] = in[6] + in[4] * k;" in chmap)
+          and "const int spk = chmap_engine_speaker_at(srcCh, c);" in fold
+          and "const int pos = chmap_engine_pos_of_speaker(dstCh, spk);" in fold
+          and "const float f = srcHasBL ? k : 1.0f;" in fold
+          and "out[spk == CHSPK_SL ? dstBL : dstBR] += v * f;" in fold
+          and "out[spk == CHSPK_BL ? dstSL : dstSR] += v * k;" in fold)
     check("matrix fold gather for stereo (8->2, LFE excluded)",
           "chmap_fold_frame(b, 8, &sIn[i * 2], 2);" in pump
-          and "if (ly.sl >= 0) l += in[ly.sl] * k;" in chmap)
+          and "case CHSPK_LFE:" in fold
+          and "if (dstFL >= 0) out[dstFL] += v * k;" in fold
+          and "if (dstFR >= 0) out[dstFR] += v * k;" in fold)
     check("engine path zeroes unwritten bus slots",
           "if (!written) {" in pump and
           "memset(dst, 0, (size_t)n * sizeof(float));" in pump)
@@ -83,10 +94,12 @@ def main():
     sync = pump.split("inline LONG SyncGeometryAtBlockStart(", 1)[1].split(
         "inline bool ProcessEngineGeometry(", 1)[0]
     guarded = sync.split("if (ready && haveGeometry)", 1)
+    matches = sync.split("const bool matches", 1)[1].split(";", 1)[0]
     check("pump publishes workCh/chanMode only after full active match",
           len(guarded) == 2
-          and "active.generation == requested" in sync
-          and "active.channels == channels && active.mode == mode" in sync
+          and "active.generation == requested" in matches
+          and "active.channels == channels" in matches
+          and "active.mode == mode" in matches
           and "InterlockedExchange(&c->workCh, common.channels)" in guarded[1]
           and "InterlockedExchange(&c->chanMode, common.mode)" in guarded[1])
 
