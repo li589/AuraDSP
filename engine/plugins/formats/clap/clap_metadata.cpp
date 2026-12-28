@@ -172,6 +172,7 @@ bool queryClapMetadata(const std::string& bundlePath,
                     meta.path = bundlePath;
                     const int binBitness = pluginBinaryBitness(wpath);
                     meta.is64Bit = (binBitness != 32);
+                    meta.binaryArch = pluginBinaryArchName(pluginBinaryArch(wpath));
                     meta.isCompatible = true;
                     applyClapDescriptor(meta, d, wpath, bundlePath);
                     outPlugins.push_back(meta);

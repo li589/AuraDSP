@@ -301,12 +301,19 @@ public:
         const std::wstring wpath = utf8ToWide(path);
         const int hostBits = (sizeof(void*) == 8) ? 64 : 32;
         const int binBits = pluginBinaryBitness(wpath);
+        const PluginBinaryArch binArch = pluginBinaryArch(wpath);
         m_meta.is64Bit = (binBits != 32);
+        m_meta.binaryArch = pluginBinaryArchName(binArch);
         if (binBits != 0 && binBits != hostBits) {
             releaseDllDirs();
             return fail(hostBits == 64
                             ? "32 位插件无法在 64 位宿主加载：请使用 32 位位桥宿主"
                             : "64 位插件无法在 32 位位桥宿主加载");
+        }
+        if (binArch != PluginBinaryArch::Unknown && binArch != hostNativeArch()) {
+            releaseDllDirs();
+            return fail(std::string(pluginBinaryArchName(binArch)) +
+                        " 插件无法在 " + hostNativeArchName() + " 宿主加载");
         }
         if (!peHasVst2Entry(wpath)) {
             releaseDllDirs();

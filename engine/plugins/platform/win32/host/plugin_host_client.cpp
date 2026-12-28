@@ -1,5 +1,7 @@
 #include "plugin_host_client.h"
 
+#include "win32_util.h"
+
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -96,7 +98,10 @@ std::wstring moduleDirectory() {
 std::wstring hostExecutablePath(HostArch arch) {
     const std::wstring dir = moduleDirectory();
     if (dir.empty()) return {};
-    const std::wstring exeName = (arch == HostArch::X86) ? L"plugin_host_x86.exe" : L"plugin_host_x64.exe";
+    const std::wstring exeName = (arch == HostArch::X86)
+        ? L"plugin_host_x86.exe"
+        : (arch == HostArch::Arm64 ? L"plugin_host_arm64.exe"
+                                   : L"plugin_host_x64.exe");
     // PLG-15：不再尝试父目录 `..` 候选，避免执行产品树外的同名 exe。
     const std::wstring candidates[] = {
         dir + L"\\" + exeName,
@@ -117,6 +122,10 @@ void enableKillOnClose(HANDLE job) {
 
 } // namespace
 
+bool hostClientArchRunnable(HostArch arch) {
+    return hostArchRunnable(pluginArchForHostArch(arch));
+}
+
 PluginHostClient::PluginHostClient(HostArch arch) : m_arch(arch) {}
 
 PluginHostClient::~PluginHostClient() {
@@ -124,19 +133,22 @@ PluginHostClient::~PluginHostClient() {
 }
 
 bool PluginHostClient::start(bool allowScanHost) {
+    if (!hostClientArchRunnable(m_arch)) return false;
     const char* mode = std::getenv("AURA_PLUGIN_HOST_MODE");
+    const HostArch native = hostNativeHostArch();
     bool processMode = false;
-    if (m_arch == HostArch::X64) {
+    if (m_arch == native) {
         processMode = (mode && _stricmp(mode, "process") == 0);
-        /* allowScanHost：非 process 模式下也允许拉起 X64 宿主，但那只用于
+        /* allowScanHost：非 process 模式下也允许拉起本机架构宿主，但那只用于
          * 深扫隔离——processMode() 仍为 false，管理器的加载分支因此保持进程内。 */
         if (!processMode && !allowScanHost) return false;
     } else {
-        // x86 位桥是跨架构必需机制，只要二进制在位即自适应启用；仅当显式禁用时才关闭。
+        // 跨架构宿主是必需机制，只要二进制在位且 OS 可运行即自适应启用；
+        // 仅当显式禁用时才关闭。
         if (mode && (_stricmp(mode, "disabled") == 0 || _stricmp(mode, "off") == 0 || _stricmp(mode, "none") == 0)) {
             return false;
         }
-        // 位桥客户端永远是"远程"（32 位插件只能跨进程），如实置位。
+        // 跨架构客户端永远是"远程"（本进程无法加载该架构插件），如实置位。
         processMode = true;
     }
     const std::wstring exe = hostExecutablePath(m_arch);

@@ -34,15 +34,21 @@ namespace fs = std::filesystem;
 namespace auradsp {
 namespace {
 
-/* 位桥可用性（2026-11-04）：PluginHostManager 构造时写入一次，供快扫判定
- * 32 位条目能否被加载。默认 false（保守：没有桥就说清楚缺什么）。 */
-std::atomic<bool> g_archBridgeAvailable{false};
+/* 架构宿主可用性（PLG-57，2026-12-28）：PluginHostManager 构造时写入一次。
+ * 本机架构恒可用（可进程内加载）；跨架构仅在对应宿主客户端成功启动后可用。
+ * 默认 false（保守：没有宿主就说清楚缺什么）。 */
+std::atomic<bool> g_archHostAvailableX64{false};
+std::atomic<bool> g_archHostAvailableX86{false};
+std::atomic<bool> g_archHostAvailableArm64{false};
 
-/// 32 位插件的"可发现但不可加载"条目（D2）。
-/// 不 LoadLibrary —— x64 进程加载 32 位 DLL 必然 ERROR_BAD_EXE_FORMAT(193)，
-/// 旧路把 193 当普通"加载失败"抛出，用户无法区分架构问题与文件损坏；
-/// 这里仅用 PE 版本资源与路径推导描述性字段，产出留在扫描结果里的
-/// 不兼容条目。errorMessage 文案与 load() 的 32 位拒绝保持一致。
+std::atomic<bool>& archHostSlot(HostArch arch) {
+    switch (arch) {
+        case HostArch::X86:   return g_archHostAvailableX86;
+        case HostArch::Arm64: return g_archHostAvailableArm64;
+        default:              return g_archHostAvailableX64;
+    }
+}
+
 std::string platformDisplayName(PluginBinaryPlatform p) {
     switch (p) {
         case PluginBinaryPlatform::Windows: return "Windows";
@@ -65,6 +71,58 @@ bool isHostBinaryPlatform(PluginBinaryPlatform p) {
     return std::strcmp(name, hostBinaryPlatformName()) == 0;
 }
 
+std::string archIncompatibleMessage(PluginBinaryArch arch) {
+    switch (arch) {
+        case PluginBinaryArch::X86:
+            return "32 位插件需要 plugin_host_x86：位桥缺失或被禁用";
+        case PluginBinaryArch::Arm64:
+            if (!hostArchRunnable(PluginBinaryArch::Arm64)) {
+                return "ARM64 插件需要 ARM64 宿主：当前系统无法运行 ARM64 宿主";
+            }
+            return "ARM64 插件需要 plugin_host_arm64：ARM64 宿主缺失或不可用";
+        case PluginBinaryArch::X64:
+            if (!hostArchRunnable(PluginBinaryArch::X64)) {
+                return "x64 插件需要 x64 宿主：当前系统无法运行 x64 宿主";
+            }
+            return "x64 插件需要 plugin_host_x64：x64 宿主缺失或不可用";
+        default:
+            return "插件架构与当前宿主不兼容";
+    }
+}
+
+/* 架构不兼容的"可发现但不可加载"条目（PLG-57）：不 LoadLibrary，
+ * 仅用 PE/ELF 版本资源与路径推导描述性字段。32 位沿用既有文案，
+ * ARM64/x64 跨架构缺失宿主时点名所需宿主。 */
+void fillArchIncompatible(PluginMetadata& meta, const std::string& filePath,
+                          PluginFormat format, const std::wstring& wpath,
+                          PluginBinaryArch arch) {
+    meta.path = filePath;
+    meta.format = format;
+    meta.name = fs::path(filePath).stem().string();
+    // 与 makeQuickMeta / applyClapDescriptor 同一规则：bundleName = 路径 stem。
+    meta.bundleName = meta.name;
+    meta.fromQuickScan = true;
+    meta.binaryPlatform = hostBinaryPlatformName();
+    meta.binaryArch = pluginBinaryArchName(arch);
+    meta.is64Bit = (arch != PluginBinaryArch::X86);
+    meta.isCompatible = false;
+    meta.errorMessage = archIncompatibleMessage(arch);
+
+    // vendor 兜底链与 makeQuickMeta / applyClapDescriptor 完全一致：
+    // PE CompanyName -> LegalCopyright -> 上级目录 -> "Unknown"。
+    // 不再含硬编码厂商签名表（2026-10-19：厂商识别数据移往 UI 层 vendor_table）。
+    std::string vendor = extractCompanyFromVersionInfo(wpath);
+    if (vendor.empty()) vendor = extractVendorFromLegalCopyright(wpath);
+    if (vendor.empty()) vendor = extractVendorFromPath(filePath);
+    if (vendor.empty()) vendor = "Unknown";
+    meta.vendor = vendor;
+
+    std::string peVer = extractProductVersionFromVersionInfo(wpath);
+    meta.version = !peVer.empty() ? peVer : "1.0";
+    // 与 makeQuickMeta 快扫缺省一致；深扫才有 subCategories，不兼容条目拿不到。
+    meta.category = "AudioEffect";
+}
+
 /* 位数读不出（bits==0）时的归类（2026-12-07）。
  *
  * 0 同时覆盖三种完全不同的情况：另一个平台的插件、本平台但头部损坏、
@@ -80,6 +138,7 @@ void fillUnreadableBinary(PluginMetadata& meta, const std::wstring& wpath) {
 
     meta.is64Bit = true;
     meta.isCompatible = false;
+    meta.binaryArch.clear();
     if (bpName[0] == '\0') {
         meta.errorMessage = "无法识别的二进制格式或文件已损坏";
         return;
@@ -95,39 +154,16 @@ void fillUnreadableBinary(PluginMetadata& meta, const std::wstring& wpath) {
 
 void fill32BitIncompatible(PluginMetadata& meta, const std::string& filePath,
                            PluginFormat format, const std::wstring& wpath) {
-    meta.path = filePath;
-    meta.format = format;
-    meta.name = fs::path(filePath).stem().string();
-    // 与 makeQuickMeta / applyClapDescriptor 同一规则：bundleName = 路径 stem。
-    meta.bundleName = meta.name;
+    fillArchIncompatible(meta, filePath, format, wpath, PluginBinaryArch::X86);
     const int bits = pluginBinaryBitness(wpath);
-    meta.fromQuickScan = true;
-    meta.binaryPlatform = hostBinaryPlatformName();
     if (bits == 0) {
         fillUnreadableBinary(meta, wpath);
-    } else {
-        meta.is64Bit = false;
-        if (PluginScanner::archBridgeAvailable()) {
-            meta.isCompatible = true;
-        } else {
-            meta.isCompatible = false;
-            meta.errorMessage = "32 位插件需要 plugin_host_x86：位桥缺失或被禁用";
-        }
+        return;
     }
-
-    // vendor 兜底链与 makeQuickMeta / applyClapDescriptor 完全一致：
-    // PE CompanyName -> LegalCopyright -> 上级目录 -> "Unknown"。
-    // 不再含硬编码厂商签名表（2026-10-19：厂商识别数据移往 UI 层 vendor_table）。
-    std::string vendor = extractCompanyFromVersionInfo(wpath);
-    if (vendor.empty()) vendor = extractVendorFromLegalCopyright(wpath);
-    if (vendor.empty()) vendor = extractVendorFromPath(filePath);
-    if (vendor.empty()) vendor = "Unknown";
-    meta.vendor = vendor;
-
-    std::string peVer = extractProductVersionFromVersionInfo(wpath);
-    meta.version = !peVer.empty() ? peVer : "1.0";
-    // 与 makeQuickMeta 快扫缺省一致；深扫才有 subCategories，32 位拿不到。
-    meta.category = "AudioEffect";
+    if (PluginScanner::archBridgeAvailable()) {
+        meta.isCompatible = true;
+        meta.errorMessage.clear();
+    }
 }
 
 // 快扫元数据：PE 版本资源 + 路径/名称启发式（不加载 DLL）。
@@ -156,17 +192,25 @@ PluginMetadata makeQuickMeta(const std::string& pStr, const std::string& binaryP
     // 2026-12-07：bits==0 不再笼统当成「不可执行」——先探测目标平台，
     // 跨平台插件与头部损坏必须给出不同原因（见 fillUnreadableBinary）。
     const int bits = pluginBinaryBitness(wp);
+    const PluginBinaryArch arch = pluginBinaryArch(wp);
     if (bits == 0) {
         fillUnreadableBinary(q, wp);
     } else if (bits == 64) {
         q.binaryPlatform = hostBinaryPlatformName();
         q.is64Bit = true;
+        q.binaryArch = pluginBinaryArchName(arch);
+        if (arch != PluginBinaryArch::Unknown && arch != hostNativeArch() &&
+            !PluginScanner::archHostAvailable(hostArchForPluginArch(arch))) {
+            q.isCompatible = false;
+            q.errorMessage = archIncompatibleMessage(arch);
+        }
     } else {
         q.binaryPlatform = hostBinaryPlatformName();
         q.is64Bit = false;
-        if (!PluginScanner::archBridgeAvailable()) {
+        q.binaryArch = pluginBinaryArchName(PluginBinaryArch::X86);
+        if (!PluginScanner::archHostAvailable(HostArch::X86)) {
             q.isCompatible = false;
-            q.errorMessage = "32 位插件需要 plugin_host_x86：位桥缺失或被禁用";
+            q.errorMessage = archIncompatibleMessage(PluginBinaryArch::X86);
         }
     }
     q.vendor = vendor;
@@ -319,6 +363,15 @@ PluginMetadata fromRemoteInfo(const ipc::RemotePluginInfo& r, const std::string&
     m.latency = r.latency;
     m.isCompatible = r.isCompatible != 0;
     m.errorMessage = r.errorMessage;
+    m.binaryPlatform = hostBinaryPlatformName();
+    {
+        std::string bin = m.path;
+        if (auto* driver = PluginDriverRegistry::instance().findForPath(m.path)) {
+            const std::string resolved = driver->resolveBinary(m.path);
+            if (!resolved.empty()) bin = resolved;
+        }
+        m.binaryArch = pluginBinaryArchName(pluginBinaryArch(utf8ToWide(bin)));
+    }
     if (m.bundleName.empty()) m.bundleName = fs::path(m.path).stem().string();
     if (m.name.empty()) m.name = m.bundleName;
     return m;
@@ -327,12 +380,21 @@ PluginMetadata fromRemoteInfo(const ipc::RemotePluginInfo& r, const std::string&
 
 } // namespace
 
+void PluginScanner::setArchHostAvailable(HostArch arch, bool available) {
+    archHostSlot(arch).store(available, std::memory_order_release);
+}
+
+bool PluginScanner::archHostAvailable(HostArch arch) {
+    if (arch == hostNativeHostArch()) return true;
+    return archHostSlot(arch).load(std::memory_order_acquire);
+}
+
 void PluginScanner::setArchBridgeAvailable(bool available) {
-    g_archBridgeAvailable.store(available, std::memory_order_release);
+    setArchHostAvailable(HostArch::X86, available);
 }
 
 bool PluginScanner::archBridgeAvailable() {
-    return g_archBridgeAvailable.load(std::memory_order_acquire);
+    return archHostAvailable(HostArch::X86);
 }
 
 std::vector<std::string> PluginScanner::getDefaultSearchPaths() {
@@ -370,6 +432,18 @@ bool PluginScanner::queryMetadata(const std::string& filePath, PluginFormat form
         fill32BitIncompatible(meta, filePath, format, wpath);
         outPlugins.push_back(meta);
         return true;
+    }
+
+    const PluginBinaryArch arch = pluginBinaryArch(wpath);
+    if (arch != PluginBinaryArch::Unknown && arch != hostNativeArch()) {
+        if (!PluginScanner::archHostAvailable(hostArchForPluginArch(arch))) {
+            PluginMetadata meta;
+            fillArchIncompatible(meta, filePath, format, wpath, arch);
+            outPlugins.push_back(meta);
+            return true;
+        }
+        // 跨架构插件有可用宿主：绝不在本进程加载，交给 scanStep 的宿主路径。
+        return false;
     }
 
     return driver->queryMetadata(filePath, binaryPath, outPlugins);
@@ -472,24 +546,26 @@ PluginHostManager::PluginHostManager() {
     }
 #endif
 #ifndef AURADSP_HOST_INPROC
-    /* D-2（2026-11-04）：X64 客户端允许「仅扫描」启动——AURA_PLUGIN_HOST_MODE
-     * 未设 = 加载仍是进程内（m_remoteMode=false），但深扫可以借宿主做隔离。
-     * processMode() 如实区分两种角色，加载分支只认它。 */
-    m_remoteClient = std::make_shared<PluginHostClient>();
-    if (m_remoteClient->start(deepScanHostEnabled())) {
-        m_remoteMode = m_remoteClient->processMode();
-    } else {
-        m_remoteClient.reset();
-        m_remoteMode = false;
+    /* 多架构宿主（PLG-57）：本机架构客户端遵循 AURA_PLUGIN_HOST_MODE=process
+     * 与仅扫描语义；跨架构客户端只要 OS 可运行且 exe 在位即恒为远程。 */
+    const HostArch native = hostNativeHostArch();
+    for (HostArch arch : {HostArch::X64, HostArch::X86, HostArch::Arm64}) {
+        auto client = std::make_shared<PluginHostClient>(arch);
+        const bool allowScan = (arch != native) || deepScanHostEnabled();
+        if (client->start(allowScan)) {
+            m_remoteClients[static_cast<size_t>(arch)] = client;
+            if (arch == native) m_remoteMode = client->processMode();
+        }
     }
-    // 独立探测与启动 32 位桥宿主客户端（plugin_host_x86）：
-    // 即使 64 位插件走进程内模式，只要 x86 宿主在位，32 位插件也能透明经位桥运行。
-    auto x86 = std::make_shared<PluginHostClient>(HostArch::X86);
-    if (x86->start()) {
-        m_remoteClientX86 = std::move(x86);
+    for (HostArch arch : {HostArch::X64, HostArch::X86, HostArch::Arm64}) {
+        const bool available = (arch == native) ||
+            (m_remoteClients[static_cast<size_t>(arch)] != nullptr);
+        PluginScanner::setArchHostAvailable(arch, available);
     }
     // 位桥可用性一次性写入（快扫的 32 位标记依赖它，见 D-5）。
-    PluginScanner::setArchBridgeAvailable(m_remoteClientX86 != nullptr);
+    PluginScanner::setArchBridgeAvailable(
+        native == HostArch::X86 ||
+        m_remoteClients[static_cast<size_t>(HostArch::X86)] != nullptr);
 #endif
     m_controlRunning.store(true, std::memory_order_release);
     m_controlThread = std::thread([this]() { controlLoop(); });
@@ -498,32 +574,29 @@ PluginHostManager::PluginHostManager() {
 #ifndef AURADSP_HOST_INPROC
 std::shared_ptr<PluginHostClient> PluginHostManager::remoteClientFor(
         const std::string& path) {
-    // 双宿主分派：仅当 x86 桥客户端就绪且目标二进制确证为 32 位
-    // 时走桥；位数未知/64 位/桥缺位一律 x64 客户端（单宿主时代
-    // 的原行为）。bundle 路径先经驱动 resolveBinary 落到真实
-    // 二进制再探测（与进程内分支的解析口径一致）。
-    if (m_remoteClientX86) {
-        std::string bin = path;
-        if (auto* driver = PluginDriverRegistry::instance().findForPath(path)) {
-            const std::string resolved = driver->resolveBinary(path);
-            if (!resolved.empty()) bin = resolved;
-        }
-        if (pluginBinaryBitness(utf8ToWide(bin)) == 32) {
-            return m_remoteClientX86;
-        }
+    // 多架构分派（PLG-57）：按插件二进制架构选宿主；架构未知回落到
+    // 本机架构客户端（保持单宿主时代的原行为）。bundle 路径先经驱动
+    // resolveBinary 落到真实二进制再探测（与进程内分支的解析口径一致）。
+    std::string bin = path;
+    if (auto* driver = PluginDriverRegistry::instance().findForPath(path)) {
+        const std::string resolved = driver->resolveBinary(path);
+        if (!resolved.empty()) bin = resolved;
     }
-    return m_remoteClient;
+    const PluginBinaryArch arch = pluginBinaryArch(utf8ToWide(bin));
+    if (arch == PluginBinaryArch::Unknown) {
+        return m_remoteClients[static_cast<size_t>(hostNativeHostArch())];
+    }
+    return m_remoteClients[static_cast<size_t>(hostArchForPluginArch(arch))];
 }
 
 std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
         const std::string& binaryPath) {
     /* D-1（2026-11-04）：深扫分派按「谁能加载这个 DLL」选宿主，与加载的
-     * env 开关解耦。32 位 → 桥（在位即可）；64 位 → x64 宿主（process 模式
-     * 的加载宿主，或 deepScanHostEnabled() 允许的仅扫描实例——构造时已按
-     * 开关决定 ensureScanClient 是否拉起，64 位在此读 deepScanHostEnabled）。位数未知 →
-     * nullptr：宁可回退快扫，不做一次注定失败的 LoadLibrary。 */
+     * env 开关解耦。PLG-57 扩展为三架构：x86 → 桥；x64 → x64 宿主；
+     * arm64 → ARM64 宿主。架构未知 → nullptr：宁可回退快扫，不做一次
+     * 注定失败的 LoadLibrary。 */
     /* 2026-12-09 修复：bundle 路径（VST3 目录型）必须先经驱动
-     * resolveBinary 落到真实二进制再判位数——与 remoteClientFor 同口径。
+     * resolveBinary 落到真实二进制再判架构——与 remoteClientFor 同口径。
      * 旧实现直接拿目录路径读文件头，位数恒为未知 → 返回 nullptr →
      * 预检/深扫对全部 VST3 恒报 host-unavailable（用户实测 VST3 展开与
      * 加载预检全灭，引擎本体加载却正常，故障面只在分派层）。 */
@@ -532,33 +605,31 @@ std::shared_ptr<PluginHostClient> PluginHostManager::remoteScanClientFor(
         const std::string resolved = driver->resolveBinary(binaryPath);
         if (!resolved.empty()) bin = resolved;
     }
-    const int bits = pluginBinaryBitness(utf8ToWide(bin));
-    if (bits == 32) return ensureScanClient(32);
-    if (bits == 64) return ensureScanClient(64);
-    return nullptr;
+    const PluginBinaryArch arch = pluginBinaryArch(utf8ToWide(bin));
+    if (arch == PluginBinaryArch::Unknown) return nullptr;
+    return ensureScanClient(hostArchForPluginArch(arch));
 }
 
 /* T8（2026-12-17，owner 裁定 A）：扫描/预检使用独立宿主 client。
- * 与 m_remoteClient/m_remoteClientX86（槽加载）生命周期完全分离：
- * - 懒创建：首次该位数的深扫/预检才拉起，避免空闲常驻进程；
- * - 同位数复用：多次扫描不再反复起进程；
+ * 与 m_remoteClients（槽加载）生命周期完全分离：
+ * - 懒创建：首次该架构的深扫/预检才拉起，避免空闲常驻进程；
+ * - 同架构复用：多次扫描不再反复起进程；
  * - 进程死亡（超时被杀/崩溃）后下次扫描重建，不影响已挂槽宿主。 */
-std::shared_ptr<PluginHostClient> PluginHostManager::ensureScanClient(int bits) {
+std::shared_ptr<PluginHostClient> PluginHostManager::ensureScanClient(HostArch arch) {
     std::shared_ptr<PluginHostClient> retired;
     std::shared_ptr<PluginHostClient> result;
     {
     std::lock_guard<std::mutex> lock(m_scanClientMutex);
-    auto& slot = (bits == 32) ? m_scanClientX86 : m_scanClient;
+    auto& slot = m_scanClients[static_cast<size_t>(arch)];
     /* [RV18-ENG-32] start() 只验 exe 不拉进程，alive() 初态恒 false：
      * 未拉起过（generation==0）的已 start client 是可复用的，不得
      * 未查询就被换掉；拉起过且已死才重建。 */
     if (slot && (slot->alive() || slot->generation() == 0)) return slot;
-    const HostArch arch = (bits == 32) ? HostArch::X86 : HostArch::X64;
     auto client = std::make_shared<PluginHostClient>(arch);
-    /* RV18-ENG-13：64 位扫描宿主尊重 AURA_PLUGIN_DEEP_SCAN=inproc
+    /* RV18-ENG-13：本机架构扫描宿主尊重 AURA_PLUGIN_DEEP_SCAN=inproc
      * 退出口径（用户显式要求进程内深扫时不拉起宿主，调用方回退）；
-     * 32 位桥无进程内替代（位数不符无法加载），保持允许仅扫描拉起。 */
-    const bool allowScanOnly = (bits == 32) || deepScanHostEnabled();
+     * 跨架构宿主无进程内替代（架构不符无法加载），保持允许仅扫描拉起。 */
+    const bool allowScanOnly = (arch != hostNativeHostArch()) || deepScanHostEnabled();
     if (!client->start(allowScanOnly)) return nullptr;
     retired = std::move(slot); /* 旧 client 移出锁外析构（shutdown 可等 ~2.5s） */
     slot = client;
@@ -638,11 +709,13 @@ PluginHostManager::~PluginHostManager() {
         unloadPluginSlot(s);
     }
 #ifndef AURADSP_HOST_INPROC
-    if (m_remoteClient) m_remoteClient->shutdown();
-    if (m_remoteClientX86) m_remoteClientX86->shutdown();
+    for (auto& client : m_remoteClients) {
+        if (client) client->shutdown();
+    }
     /* [RV18-ENG-32] 扫描 client 显式关停，不靠成员析构兜底。 */
-    if (m_scanClient) m_scanClient->shutdown();
-    if (m_scanClientX86) m_scanClientX86->shutdown();
+    for (auto& client : m_scanClients) {
+        if (client) client->shutdown();
+    }
     if (m_editorClient) m_editorClient->shutdown();
 #endif
 }
@@ -743,7 +816,36 @@ int PluginHostManager::scanStep(int maxItems) {
         bool timedOutItem = false;
 #ifndef AURADSP_HOST_INPROC
         if (deep) {
-            if (auto client = remoteScanClientFor(c.binaryPath)) {
+            const PluginBinaryArch arch = pluginBinaryArch(utf8ToWide(c.binaryPath));
+            const bool crossArch = arch != PluginBinaryArch::Unknown &&
+                                   arch != hostNativeArch();
+            if (crossArch) {
+                if (auto client = remoteScanClientFor(c.binaryPath)) {
+                    std::vector<ipc::RemotePluginInfo> infos;
+                    if (client->queryMetadata(c.path, infos, kScanItemTimeoutMs)) {
+                        for (const auto& info : infos) {
+                            metas.push_back(fromRemoteInfo(info, c.path));
+                        }
+                    }
+                    remoteHandled = true;
+                    if (metas.empty()) {
+                        metas.push_back(makeQuickMeta(c.path, c.binaryPath,
+                                                      c.displayName, c.format));
+                    }
+                }
+                if (!remoteHandled) {
+                    if (!PluginScanner::archHostAvailable(hostArchForPluginArch(arch))) {
+                        PluginMetadata meta;
+                        fillArchIncompatible(meta, c.path, c.format,
+                                             utf8ToWide(c.binaryPath), arch);
+                        metas.push_back(meta);
+                    } else {
+                        metas.push_back(makeQuickMeta(c.path, c.binaryPath,
+                                                      c.displayName, c.format));
+                    }
+                    remoteHandled = true;
+                }
+            } else if (auto client = remoteScanClientFor(c.binaryPath)) {
                 std::vector<ipc::RemotePluginInfo> infos;
                 if (client->queryMetadata(c.path, infos, kScanItemTimeoutMs)) {
                     for (const auto& info : infos) {

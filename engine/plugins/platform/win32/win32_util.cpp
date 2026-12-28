@@ -52,7 +52,8 @@ std::string extractVendorFromPath(const std::string& filePath) {
                extensionEqualsCI(p, ".dll") || extensionEqualsCI(p, ".so") ||
                extensionEqualsCI(p, ".vst") ||
                p.filename() == "Contents" || p.filename() == "x86_64-win" ||
-               p.filename() == "x86-win" || p.filename() == "Resources")) {
+               p.filename() == "x86-win" || p.filename() == "arm64-win" ||
+               p.filename() == "Resources")) {
             p = p.parent_path();
         }
 
@@ -81,13 +82,54 @@ std::string extractVendorFromPath(const std::string& filePath) {
     return "";
 }
 
-/// 由 PE 头判定是否为 64 位二进制。解析失败时按 64 位处理
-/// （本进程是 x64；历史行为即默认 true，缺失 PE 信息不应把插件误判为不兼容）。
-int pluginBinaryBitness(const std::wstring& binaryPath) {
+PluginBinaryArch pluginBinaryArch(const std::wstring& binaryPath) {
     const WORD m = peMachineType(binaryPath);
-    if (m == IMAGE_FILE_MACHINE_I386) return 32;
-    if (m == IMAGE_FILE_MACHINE_AMD64 || m == IMAGE_FILE_MACHINE_ARM64) return 64;
-    return 0;
+    if (m == IMAGE_FILE_MACHINE_I386) return PluginBinaryArch::X86;
+    if (m == IMAGE_FILE_MACHINE_AMD64) return PluginBinaryArch::X64;
+    if (m == IMAGE_FILE_MACHINE_ARM64) return PluginBinaryArch::Arm64;
+    return PluginBinaryArch::Unknown;
+}
+
+const char* pluginBinaryArchName(PluginBinaryArch arch) {
+    switch (arch) {
+        case PluginBinaryArch::X86:   return "x86";
+        case PluginBinaryArch::X64:   return "x64";
+        case PluginBinaryArch::Arm64: return "arm64";
+        default:                      return "";
+    }
+}
+
+PluginBinaryArch hostNativeArch() {
+    return pluginArchForHostArch(hostNativeHostArch());
+}
+
+const char* hostNativeArchName() {
+    return pluginBinaryArchName(hostNativeArch());
+}
+
+bool hostArchRunnable(PluginBinaryArch arch) {
+    switch (arch) {
+        case PluginBinaryArch::X86:
+            return true;  // x86 可在 x86 / x64 / ARM64 Windows 运行
+        case PluginBinaryArch::X64:
+            return hostNativeArch() == PluginBinaryArch::X64 ||
+                   hostNativeArch() == PluginBinaryArch::Arm64;
+        case PluginBinaryArch::Arm64:
+            return hostNativeArch() == PluginBinaryArch::Arm64;
+        default:
+            return false;
+    }
+}
+
+/// 由 PE 头判定位数（32 / 64 / 0）。ARM64 与 AMD64 同为 64 位；
+/// 架构区分走 pluginBinaryArch()。
+int pluginBinaryBitness(const std::wstring& binaryPath) {
+    switch (pluginBinaryArch(binaryPath)) {
+        case PluginBinaryArch::X86:   return 32;
+        case PluginBinaryArch::X64:
+        case PluginBinaryArch::Arm64: return 64;
+        default:                      return 0;
+    }
 }
 
 /* 目标平台探测（2026-12-07）：只看文件头 magic。

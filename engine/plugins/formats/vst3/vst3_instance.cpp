@@ -842,7 +842,9 @@ public:
         // 位数判定与架构匹配（支持 64 位与 32 位双宿主）：
         const int hostBitness = (sizeof(void*) == 8) ? 64 : 32;
         const int binBitness = pluginBinaryBitness(wpath);
+        const PluginBinaryArch binArch = pluginBinaryArch(wpath);
         m_meta.is64Bit = (binBitness == 64);
+        m_meta.binaryArch = pluginBinaryArchName(binArch);
         if (binBitness != 0 && binBitness != hostBitness) {
             m_meta.isCompatible = false;
             if (hostBitness == 64) {
@@ -850,6 +852,12 @@ public:
             } else {
                 m_meta.errorMessage = "64 位插件无法在 32 位位桥宿主加载";
             }
+            return false;
+        }
+        if (binArch != PluginBinaryArch::Unknown && binArch != hostNativeArch()) {
+            m_meta.isCompatible = false;
+            m_meta.errorMessage = std::string(pluginBinaryArchName(binArch)) +
+                " 插件无法在 " + hostNativeArchName() + " 宿主加载";
             return false;
         }
         m_module = platform::module_open_utf8(binaryPath.c_str());

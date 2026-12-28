@@ -305,6 +305,7 @@ bool queryVst3Metadata(const std::string& bundlePath,
                     PluginMetadata meta;
                     meta.path = bundlePath;
                     meta.is64Bit = (binBitness != 32);
+                    meta.binaryArch = pluginBinaryArchName(pluginBinaryArch(wpath));
                     meta.isCompatible = true;
                     if (applyVstAudioEffectClass(meta, factory, factory2, factory3, i, wpath, bundlePath)) {
                         outPlugins.push_back(meta);

@@ -1,5 +1,8 @@
 #include "process_plugin_proxy.h"
 
+#include "plugin_format_driver.h"
+#include "win32_util.h"
+
 #include <algorithm>
 #include <cstring>
 #if !defined(_WIN32)
@@ -24,6 +27,15 @@ void copyInfoToMetadata(const ipc::RemotePluginInfo& info, PluginMetadata& meta)
     meta.is64Bit = info.is64Bit != 0;
     meta.isCompatible = info.isCompatible != 0;
     meta.latency = info.latency;
+}
+
+std::string resolveBinaryArch(const std::string& path) {
+    std::string bin = path;
+    if (auto* driver = PluginDriverRegistry::instance().findForPath(path)) {
+        const std::string resolved = driver->resolveBinary(path);
+        if (!resolved.empty()) bin = resolved;
+    }
+    return pluginBinaryArchName(pluginBinaryArch(utf8ToWide(bin)));
 }
 } // namespace
 
@@ -80,6 +92,8 @@ bool ProcessPluginProxy::loadTrusted(const std::string& path,
      * SetEvent 无需再加锁；load 成功前的失败路径不会走到这里。 */
     m_wakeEvent = m_client->wakeEvent();
     copyInfoToMetadata(info, m_metadata);
+    m_metadata.binaryPlatform = hostBinaryPlatformName();
+    m_metadata.binaryArch = resolveBinaryArch(path);
     m_busInfo = PluginBusInfo{};
     m_busInfo.inputBuses = static_cast<int>(info.inputBuses);
     m_busInfo.outputBuses = static_cast<int>(info.outputBuses);

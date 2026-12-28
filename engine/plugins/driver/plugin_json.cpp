@@ -74,6 +74,7 @@ std::string PluginMetadata::toJson() const {
        << "\"isCompatible\":" << (isCompatible ? "true" : "false") << ","
        << "\"errorMessage\":\"" << escapeJsonString(errorMessage) << "\","
        << "\"binaryPlatform\":\"" << escapeJsonString(binaryPlatform) << "\","
+       << "\"binaryArch\":\"" << escapeJsonString(binaryArch) << "\","
        << "\"fromQuickScan\":" << (fromQuickScan ? "true" : "false") << ","
        << "\"hasEditor\":" << (hasEditor ? "true" : "false")
        << "}";

@@ -247,6 +247,7 @@ bool queryVst2Metadata(const std::string& bundlePath, const std::string& binaryP
     meta.format = PluginFormat::VST2;
     meta.bundleName = fs::path(bundlePath).stem().string();
     meta.is64Bit = pluginBinaryBitness(wpath) != 32;
+    meta.binaryArch = pluginBinaryArchName(pluginBinaryArch(wpath));
     meta.isCompatible = true;
     meta.hasEditor = (effect->flags & VST_EFFECT_FLAG_EDITOR) != 0;
 

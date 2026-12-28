@@ -17,6 +17,8 @@
 //     超时杀宿主的隔离语义与 Win32 版一致。
 #include "plugin_host_client.h"
 
+#include "win32_util.h"
+
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -146,7 +148,10 @@ std::string moduleDirectory() {
 std::string hostExecutablePath(HostArch arch) {
     const std::string dir = moduleDirectory();
     if (dir.empty()) return {};
-    const std::string exeName = (arch == HostArch::X86) ? "plugin_host_x86" : "plugin_host_x64";
+    const std::string exeName = (arch == HostArch::X86)
+        ? "plugin_host_x86"
+        : (arch == HostArch::Arm64 ? "plugin_host_arm64"
+                                   : "plugin_host_x64");
     // PLG-15：不再尝试父目录 `../` 候选，避免执行产品树外的同名 exe。
     const std::string candidates[] = {
         dir + "/" + exeName,
@@ -161,9 +166,9 @@ std::string hostExecutablePath(HostArch arch) {
 
 static std::string unusedLegacyHostPath(HostArch arch) {
     const std::string dir = moduleDirectory();
-    // 双宿主架构命名（《插件双宿主架构与跨格式扩展方案》§2.2）：
-    // Linux 宿主为无扩展名 ELF，按位数分名。
+    // 多架构宿主命名（PLG-57）：Linux 宿主为无扩展名 ELF，按架构分名。
     if (arch == HostArch::X86) return dir + "/plugin_host_x86";
+    if (arch == HostArch::Arm64) return dir + "/plugin_host_arm64";
     return dir + "/plugin_host_x64";
 }
 
@@ -201,6 +206,10 @@ std::string createSocketDir() {
 
 } // namespace
 
+bool hostClientArchRunnable(HostArch arch) {
+    return hostArchRunnable(pluginArchForHostArch(arch));
+}
+
 PluginHostClient::PluginHostClient(HostArch arch) : m_arch(arch) {}
 
 PluginHostClient::~PluginHostClient() {
@@ -208,15 +217,18 @@ PluginHostClient::~PluginHostClient() {
 }
 
 bool PluginHostClient::start(bool allowScanHost) {
+    if (!hostClientArchRunnable(m_arch)) return false;
     const char* mode = std::getenv("AURA_PLUGIN_HOST_MODE");
+    const HostArch native = hostNativeHostArch();
     bool processMode = false;
-    if (m_arch == HostArch::X64) {
+    if (m_arch == native) {
         processMode = (mode && strcasecmp(mode, "process") == 0);
-        /* allowScanHost（2026-11-04）：非 process 模式下也允许拉起 X64 宿主，
+        /* allowScanHost（2026-11-04）：非 process 模式下也允许拉起本机架构宿主，
          * 但那只是深扫借宿主做隔离——processMode() 仍为 false，加载保持进程内。 */
         if (!processMode && !allowScanHost) return false;
     } else {
-        // x86 位桥是跨架构必需机制，只要二进制在位即自适应启用；仅当显式禁用时才关闭。
+        // 跨架构宿主是必需机制，只要二进制在位且 OS 可运行即自适应启用；
+        // 仅当显式禁用时才关闭。
         if (mode && (strcasecmp(mode, "disabled") == 0 || strcasecmp(mode, "off") == 0 || strcasecmp(mode, "none") == 0)) {
             return false;
         }
