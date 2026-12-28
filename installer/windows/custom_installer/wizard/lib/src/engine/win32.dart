@@ -765,6 +765,7 @@ const kGuardedImages = <String>[
   'auradsp_app.exe',
   'plugin_host_x64.exe',
   'plugin_host_x86.exe',
+  'plugin_host_arm64.exe',
 ];
 
 /// 解析 PowerShell 输出的 `pid|可执行文件路径` 行（与系统语言无关）。

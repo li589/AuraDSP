@@ -15,6 +15,7 @@ param(
     [switch]$SkipDrivers = $false,
     [switch]$SkipFlutter = $false,
     [switch]$SkipHostX86 = $false,
+    [switch]$SkipHostArm64 = $false,
     [switch]$SkipTestTargets = $false,
     [switch]$Force,
     [switch]$NoForce

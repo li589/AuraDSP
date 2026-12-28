@@ -94,6 +94,7 @@ class BuildParams:
     skip_drivers: bool = False
     skip_flutter: bool = False
     skip_host_x86: bool = False
+    skip_host_arm64: bool = False
     skip_test_targets: bool = False
     force: bool = False
     package: bool = False
@@ -140,6 +141,7 @@ class BuildParams:
             skip_drivers=bool(getattr(args, "skip_drivers", False)),
             skip_flutter=bool(getattr(args, "skip_flutter", False)),
             skip_host_x86=bool(getattr(args, "skip_host_x86", False)),
+            skip_host_arm64=bool(getattr(args, "skip_host_arm64", False)),
             skip_test_targets=bool(getattr(args, "skip_test_targets", False)),
             force=bool(getattr(args, "force", False)),
             package=bool(getattr(args, "package", False)),
@@ -218,6 +220,8 @@ def create_build_parser(include_platform: bool = True,
                                help="跳过 Flutter 构建")
     windows_group.add_argument("--skip-host-x86", action="store_true",
                                help="跳过 32 位宿主构建")
+    windows_group.add_argument("--skip-host-arm64", action="store_true",
+                               help="跳过 ARM64 原生宿主构建")
     windows_group.add_argument("--skip-test-targets", action="store_true",
                                help="跳过 smoke 测试目标构建")
     windows_group.add_argument("--force", action="store_true",
@@ -262,6 +266,7 @@ _OLD_SWITCH_FLAGS = {
     "-skipdrivers": "--skip-drivers",
     "-skipflutter": "--skip-flutter",
     "-skiphostx86": "--skip-host-x86",
+    "-skiphostarm64": "--skip-host-arm64",
     "-skiptesttargets": "--skip-test-targets",
     "-force": "--force",
     # RV27-C-05：显式关开关同样进转换表，:$true/1 -> --no-force、

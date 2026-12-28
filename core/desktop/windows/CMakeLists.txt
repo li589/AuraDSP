@@ -21,6 +21,16 @@ if(NOT AURADSP_ENABLE_PLUGINS)
     set(AURADSP_PLUGIN_HOST_REMOTE OFF CACHE BOOL "Build out-of-process plugin host (Windows only)" FORCE)
 endif()
 
+# PLG-57（2026-12-28）：目标架构归一化，供宿主目标名与 VST2 夹具目录使用。
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(AURADSP_TARGET_ARCH "x86")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$" OR
+       CMAKE_GENERATOR_PLATFORM MATCHES "^(ARM64|arm64)$")
+    set(AURADSP_TARGET_ARCH "arm64")
+else()
+    set(AURADSP_TARGET_ARCH "x64")
+endif()
+
 # M3（2026-10-29）：产物路径保持 out/<Config>/（build_engine.sh、verify_dll_copies.py、
 # Flutter runner 同步与历史 smoke 都依赖它）；构建中间文件由根工程统一到
 # build/<platform>/<arch>/（本子工程单独配置时仍落在 out/）。
@@ -510,8 +520,10 @@ if(AURADSP_BUILD_APO_ENGINE)
 endif()
 
 if(AURADSP_ENABLE_PLUGINS AND AURADSP_PLUGIN_HOST_REMOTE)
-    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+    if(AURADSP_TARGET_ARCH STREQUAL "x86")
         set(HOST_EXE_TARGET_NAME "plugin_host_x86")
+    elseif(AURADSP_TARGET_ARCH STREQUAL "arm64")
+        set(HOST_EXE_TARGET_NAME "plugin_host_arm64")
     else()
         set(HOST_EXE_TARGET_NAME "plugin_host_x64")
     endif()
@@ -554,15 +566,19 @@ if(AURADSP_ENABLE_PLUGINS AND AURADSP_PLUGIN_HOST_REMOTE)
     # R1：plugin_scanner.cpp 用 <filesystem> → 必须带 Win7 CreateFile2 回退。
     target_link_libraries(${HOST_EXE_TARGET_NAME} PRIVATE auradsp_wincompat version)
 
-    # 双宿主架构：64 位产出 plugin_host_x64.exe，32 位产出 plugin_host_x86.exe。
+    # 多架构宿主（PLG-57）：x64 产出 plugin_host_x64.exe，x86 产出
+    # plugin_host_x86.exe，ARM64 产出 plugin_host_arm64.exe。
 endif()  # AURADSP_PLUGIN_HOST_REMOTE
 
 # CP-02：三个插件测试 EXE 直接编译 AURADSP_PLUGIN_HOST_SOURCES，裁剪构建不产出。
 if(AURADSP_ENABLE_PLUGINS)
 # VST2 探针（2026-11-03）：最小增益插件，64 位与 32 位各产一份。
-# 产物落 test/vst2/（x64）或 test/vst2/x86/（Win32），供 smoke_plugin_vst2.py 使用。
-if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+# 产物落 test/vst2/（x64）、test/vst2/x86/（Win32）或 test/vst2/arm64/（ARM64），
+# 供 smoke_plugin_vst2.py 使用。
+if(AURADSP_TARGET_ARCH STREQUAL "x86")
     set(VST2_FIXTURE_OUT "${CMAKE_CURRENT_SOURCE_DIR}/../../../test/vst2/x86")
+elseif(AURADSP_TARGET_ARCH STREQUAL "arm64")
+    set(VST2_FIXTURE_OUT "${CMAKE_CURRENT_SOURCE_DIR}/../../../test/vst2/arm64")
 else()
     set(VST2_FIXTURE_OUT "${CMAKE_CURRENT_SOURCE_DIR}/../../../test/vst2/x64")
 endif()
@@ -627,8 +643,10 @@ set_target_properties(auradsp_test_slow_dll PROPERTIES
 )
 
 # 坏 magic 探针：导出 VSTPluginMain 但返回非法 AEffect，验证拒绝路径不崩溃。
-if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+if(AURADSP_TARGET_ARCH STREQUAL "x86")
     set(VST2_BAD_OUT "${VST2_FIXTURE_OUT}")
+elseif(AURADSP_TARGET_ARCH STREQUAL "arm64")
+    set(VST2_BAD_OUT "${CMAKE_CURRENT_SOURCE_DIR}/../../../test/vst2/bad-arm64")
 else()
     set(VST2_BAD_OUT "${CMAKE_CURRENT_SOURCE_DIR}/../../../test/vst2/bad")
 endif()
