@@ -103,7 +103,8 @@ AuraControlDevice_OnFormatChange(
     _In_ ULONG Channels,
     _In_ ULONG BitsPerSample,
     _In_ ULONG FormatKind,
-    _In_ ULONG ValidBitsPerSample
+    _In_ ULONG ValidBitsPerSample,
+    _In_ ULONG ChannelMask
     );
 
 //

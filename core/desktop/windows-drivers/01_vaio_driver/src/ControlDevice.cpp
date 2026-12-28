@@ -1033,7 +1033,8 @@ AuraControlDevice_OnFormatChange(
     _In_ ULONG Channels,
     _In_ ULONG BitsPerSample,
     _In_ ULONG FormatKind,
-    _In_ ULONG ValidBitsPerSample
+    _In_ ULONG ValidBitsPerSample,
+    _In_ ULONG ChannelMask
     )
 {
     KIRQL oldIrql;
@@ -1062,6 +1063,7 @@ AuraControlDevice_OnFormatChange(
     pHeader->BlockAlign      = Channels * (BitsPerSample / 8);
     pHeader->FormatKind      = FormatKind;
     pHeader->ValidBitsPerSample = ValidBitsPerSample;
+    pHeader->ChannelMask     = ChannelMask;
     // 处理后环格式恒跟随渲染流（桥按渲染协商格式写入），同批镜像。
     if (g_pProcRingBuffer != NULL)
     {
@@ -1073,6 +1075,7 @@ AuraControlDevice_OnFormatChange(
         pProcHeader->BlockAlign         = Channels * (BitsPerSample / 8);
         pProcHeader->FormatKind         = FormatKind;
         pProcHeader->ValidBitsPerSample = ValidBitsPerSample;
+        pProcHeader->ChannelMask        = ChannelMask;
     }
     KeReleaseSpinLock(&g_RingLock, oldIrql);
 }

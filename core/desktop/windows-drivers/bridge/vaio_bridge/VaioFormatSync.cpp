@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "VaioBridge.h"
+#include "chain/channel_mask.h"
 
 namespace {
 
@@ -56,7 +57,9 @@ void FillFormat(WAVEFORMATEXTENSIBLE* f, int rate, int ch, int bits, bool isFloa
     f->Format.nAvgBytesPerSec = (DWORD)rate * f->Format.nBlockAlign;
     f->Format.cbSize = (WORD)(sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX));
     f->Samples.wValidBitsPerSample = (WORD)bits;
-    f->dwChannelMask = (ch == 2) ? 0x3 : (ch == 8) ? 0x63F : 0;
+    // WIN-20（2026-12-28）：按宽度写规范 Windows 掩码（6ch 5.1
+    // Surround 0x60F、4ch Quad 0x33 等），不再给 6ch 留 0。
+    f->dwChannelMask = chmap_mask_canonical(ch);
     f->SubFormat = isFloat ? kSubFloat : kSubPcm;
 }
 
