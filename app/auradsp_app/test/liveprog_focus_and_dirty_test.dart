@@ -13,6 +13,7 @@ import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/features/liveprog/library/liveprog_library_dialog.dart';
 import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
+import 'package:auradsp_app/features/liveprog/segmented_editor.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,7 +42,7 @@ void main() {
     await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
     await tester.pumpAndSettle();
 
-    final inlineField = find.byType(TextField).first;
+    final inlineField = find.byType(SegmentedCodeEditor).first;
     await tester.enterText(inlineField, 'a=1;\nb=2;\nc=3;\nd=4;\n');
     await tester.pumpAndSettle();
     final inlineNode = tester
@@ -55,7 +56,7 @@ void main() {
     final dialog = find.byType(Dialog);
     expect(dialog, findsOneWidget);
     final fullscreenField =
-        find.descendant(of: dialog, matching: find.byType(TextField));
+        find.descendant(of: dialog, matching: find.byType(SegmentedCodeEditor));
     expect(fullscreenField, findsOneWidget);
     final fullscreenNode = tester
         .widget<EditableText>(find.descendant(

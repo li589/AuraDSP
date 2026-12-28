@@ -18,11 +18,11 @@ import 'package:auradsp_app/features/liveprog/editor_search_overlay.dart';
 import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
 import 'package:auradsp_app/features/liveprog/find_replace_bar.dart';
 import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
+import 'package:auradsp_app/features/liveprog/segmented_editor.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -50,13 +50,13 @@ String _sampleCode() {
 
 /// 代码编辑器本体：按控制器类型找，不受查找栏（树序在编辑器之前）影响。
 final _editorFinder = find.byWidgetPredicate(
-    (w) => w is TextField && w.controller is EelSyntaxTextEditingController);
+    (w) => w is SegmentedCodeEditor);
 
-RenderEditable _editableOf(WidgetTester tester) {
-  RenderEditable? found;
+RenderSegmentedEditor _editableOf(WidgetTester tester) {
+  RenderSegmentedEditor? found;
   void visit(RenderObject o) {
     if (found != null) return;
-    if (o is RenderEditable) {
+    if (o is RenderSegmentedEditor) {
       found = o;
       return;
     }
@@ -67,11 +67,8 @@ RenderEditable _editableOf(WidgetTester tester) {
   return found!;
 }
 
-double? _laidOutFontSize(WidgetTester tester) => tester
-    .widget<EditableText>(find.descendant(
-        of: _editorFinder, matching: find.byType(EditableText)))
-    .style
-    .fontSize;
+double? _laidOutFontSize(WidgetTester tester) =>
+    tester.widget<SegmentedCodeEditor>(_editorFinder).style.fontSize;
 
 /// 行号栏里每个可见行号 Text 的顶边，必须等于编辑器里对应逻辑行的顶边
 /// （真值取行首光标矩形的顶边，与行号栏的实现路径无关）。
@@ -83,8 +80,7 @@ void _expectGutterAligned(WidgetTester tester, String code) {
   for (var i = 0; i < starts.count; i++) {
     final f = find.descendant(of: gutter, matching: find.text('${i + 1}'));
     if (f.evaluate().isEmpty) continue;
-    final caret =
-        e.getLocalRectForCaret(TextPosition(offset: starts.starts[i]));
+    final caret = e.caretRectInContent(starts.starts[i]);
     final lineTop = e.localToGlobal(Offset(0, caret.top)).dy;
     final numTop = tester.getRect(f).top;
     expect((numTop - lineTop).abs(), lessThanOrEqualTo(1.0),
@@ -148,7 +144,10 @@ void main() {
       _expectGutterAligned(tester, code);
 
       // 滚过那条软换行长行，再核对。
-      await tester.drag(_editorFinder, const Offset(0, -240));
+      final scroll = tester
+          .widget<SegmentedCodeEditor>(_editorFinder)
+          .scrollController;
+      scroll.jumpTo(240);
       await tester.pumpAndSettle();
       _expectGutterAligned(tester, code);
 
@@ -171,7 +170,7 @@ void main() {
 
       // 在第 2 行行首插入换行（输入法路径，与真实回车一致）：下方所有
       // 行号下移一行。
-      final ctrl = tester.widget<TextField>(_editorFinder).controller!;
+      final ctrl = tester.widget<SegmentedCodeEditor>(_editorFinder).controller;
       final starts = EelLineIndex.build(code);
       tester.testTextInput.updateEditingValue(TextEditingValue(
         text:
@@ -302,7 +301,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final ctrl =
-          tester.widget<TextField>(_editorFinder).controller! as EelSyntaxTextEditingController;
+          tester.widget<SegmentedCodeEditor>(_editorFinder).controller;
       expect(ctrl.searchMatches.length, 400);
       final painter = painterOf(tester);
       final rects = painter.visibleRects();
@@ -322,7 +321,7 @@ void main() {
       }
       // 矩形与真实文字对位：第 1 条命中的左边 = 编辑器里偏移 6 的光标 x。
       final e = _editableOf(tester);
-      final caret0 = e.getLocalRectForCaret(const TextPosition(offset: 6));
+      final caret0 = e.caretRectInContent(6);
       final globalRect0 = e.localToGlobal(caret0.topLeft);
       final local0 = paintBox.globalToLocal(globalRect0);
       expect((rects.first.$1.left - local0.dx).abs(), lessThan(1.5));
@@ -359,7 +358,10 @@ void main() {
       expect(before, isNotEmpty);
       expect(before.where((r) => r.$2).length, 1, reason: '当前项（首行）在视口里');
 
-      await tester.drag(_editorFinder, const Offset(0, -300));
+      final scroll = tester
+          .widget<SegmentedCodeEditor>(_editorFinder)
+          .scrollController;
+      scroll.jumpTo(300);
       await tester.pumpAndSettle();
       final after = painter.visibleRects();
       expect(after, isNotEmpty);
@@ -399,7 +401,7 @@ void main() {
       expect(find.byType(FindReplaceBar), findsOneWidget);
 
       // 光标放到文末（所有命中之后）。
-      final ctrl = tester.widget<TextField>(_editorFinder).controller!;
+      final ctrl = tester.widget<SegmentedCodeEditor>(_editorFinder).controller;
       expect(ctrl.text, code);
       ctrl.selection =
           TextSelection.collapsed(offset: ctrl.text.length);
@@ -427,7 +429,7 @@ void main() {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
       await _pumpPage(tester, model, code);
-      final ctrl = tester.widget<TextField>(_editorFinder).controller!;
+      final ctrl = tester.widget<SegmentedCodeEditor>(_editorFinder).controller;
 
       final starts = EelLineIndex.build(code);
       // 第 4 行第 5 列（跳过中间的空行）。

@@ -65,7 +65,7 @@ const double _kEditorScrollbarGutter = 12.0;
 /// 去掉 mouse dragDevice，保留拖选；滚轮滚动不受影响。
 ///
 /// 编辑器滚动条由外层 [Scrollbar] 画在右侧独立槽位，禁用 Material
-/// 默认在 TextField 视口内叠加的滚动条，避免遮住代码末列。
+/// 编辑器右侧独立滚动条槽位，避免遮住代码末列。
 class _EditorScrollBehavior extends MaterialScrollBehavior {
   const _EditorScrollBehavior();
   @override
@@ -145,10 +145,6 @@ class _LiveprogPageState extends State<LiveprogPage> {
   final ScrollController _editorScrollCtrl = ScrollController();
   final ScrollController _fullscreenEditorScrollCtrl = ScrollController();
   int _cursorLine = 1, _cursorCol = 1;
-  bool _segmentedMode = false;
-  bool _editorSwapping = false;
-  bool _pendingSegmentedMode = false;
-  bool _hadFocusBeforeSwap = false;
   List<EelLintIssue> _issues = const [];
 
   late final EelSyntaxTextEditingController _code;
@@ -272,14 +268,12 @@ class _LiveprogPageState extends State<LiveprogPage> {
   late final EditorParagraphGeometry _inlineGeometry = EditorParagraphGeometry(
     editorKey: _inlineEditorKey,
     lineStartsOf: () => _code.lineIndex.starts,
-    textLengthOf: () => _code.text.length,
     onDeferred: _refreshGutterAfterFrame,
   );
   late final EditorParagraphGeometry _fullscreenGeometry =
       EditorParagraphGeometry(
     editorKey: _fullscreenEditorKey,
     lineStartsOf: () => _code.lineIndex.starts,
-    textLengthOf: () => _code.text.length,
     onDeferred: _refreshGutterAfterFrame,
   );
   /// 行号栏的帧后刷新信号（见 [_refreshGutterAfterFrame]）。
@@ -412,9 +406,8 @@ class _LiveprogPageState extends State<LiveprogPage> {
     );
     _layoutFontSize = _editorFontSize;
     _code = EelSyntaxTextEditingController(text: initialCode);
-    _segmentedMode = shouldUseSegmentedEditor(initialCode);
     DebugTrace.instance.event('perf', 'editor.mode', data: {
-      'segmented': _segmentedMode,
+      'segmented': true,
       'len': initialCode.length,
     });
     widget.model.addListener(_onModelTick);
@@ -534,60 +527,6 @@ class _LiveprogPageState extends State<LiveprogPage> {
     final text = _code.text;
     final (line, col) = _lineColFor(text, _code.selection);
     final dirty = text != _lastCompiledCode;
-    final segmented = shouldUseSegmentedEditor(text);
-    if (_editorSwapping) {
-      _pendingSegmentedMode = segmented;
-      if (mounted &&
-          (_cursorLine != line || _cursorCol != col || _isCodeDirty != dirty)) {
-        setState(() {
-          _cursorLine = line;
-          _cursorCol = col;
-          _isCodeDirty = dirty;
-        });
-      }
-      return;
-    }
-    final modeChanged = _segmentedMode != segmented;
-    if (modeChanged) {
-      // TextField 与 SegmentedCodeEditor 共用同一个 ScrollController。
-      // 直接在同一帧替换会让新旧 Scrollable 同时挂到控制器上（断言
-      // "attached to multiple scroll views"）；先卸下旧编辑器一帧，
-      // 等它 dispose 后再挂新编辑器。
-      _editorSwapping = true;
-      _pendingSegmentedMode = segmented;
-      _hadFocusBeforeSwap =
-          _fullscreenEditorOpen ? _fullscreenFocus.hasFocus : _editorFocus.hasFocus;
-      if (mounted) {
-        setState(() {
-          _cursorLine = line;
-          _cursorCol = col;
-          _isCodeDirty = dirty;
-        });
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          setState(() {
-            _segmentedMode = _pendingSegmentedMode;
-            _editorSwapping = false;
-          });
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted || !_hadFocusBeforeSwap) return;
-            final node = _fullscreenEditorOpen ? _fullscreenFocus : _editorFocus;
-            if (!node.hasFocus) {
-              node.requestFocus();
-            } else {
-              // FocusNode 仍处于 focused 时新 EditableText 拿不到 keyboard
-              // token，不会重开输入连接；先失焦再聚焦强制重连。
-              node.unfocus();
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted) return;
-                node.requestFocus();
-              });
-            }
-          });
-        });
-      }
-      return;
-    }
     if (_cursorLine != line || _cursorCol != col || _isCodeDirty != dirty) {
       if (mounted) {
         setState(() {
@@ -716,8 +655,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
       top =
           (line - 1).clamp(0, 1 << 30) * _layoutFontSize * 1.5;
     }
-    final extra = geometry.isSegmented ? 0.0 : AuraSpace.md;
-    final target = (top + extra - pos.viewportDimension / 3)
+    final target = (top - pos.viewportDimension / 3)
         .clamp(pos.minScrollExtent, pos.maxScrollExtent)
         .toDouble();
     if ((pos.pixels - target).abs() < 0.5) return;
@@ -745,8 +683,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
       );
       return;
     }
-    final extra = geometry.isSegmented ? 0.0 : AuraSpace.md;
-    final target = (exact + extra - pos.viewportDimension / 3)
+    final target = (exact - pos.viewportDimension / 3)
         .clamp(pos.minScrollExtent, pos.maxScrollExtent)
         .toDouble();
     if ((pos.pixels - target).abs() < 0.5) return;
@@ -1195,7 +1132,6 @@ dbg = 0;
     required ScrollController scrollCtrl,
     required FocusNode focusNode,
     required bool autofocus,
-    required bool dense,
     required Widget? outline,
     required ValueChanged<String>? onChanged,
     required TextStyle codeStyle,
@@ -1228,47 +1164,20 @@ dbg = 0;
               ),
               child: ScrollConfiguration(
                 behavior: const _EditorScrollBehavior(),
-                child: _editorSwapping
-                    ? const SizedBox.expand()
-                    : _segmentedMode
-                    ? SegmentedCodeEditor(
-                        controller: _code,
-                        focusNode: focusNode,
-                        scrollController: scrollCtrl,
-                        style: codeStyle,
-                        strutStyle: codeStrut,
-                        cursorColor: p.accent,
-                        selectionColor: p.accent.withValues(alpha: 0.28),
-                        padding: EdgeInsets.all(AuraSpace.md),
-                        autofocus: autofocus,
-                        onChanged: onChanged,
-                        semanticsLabel: l10nOf(context).lpTitleEditor,
-                      )
-                    : TextField(
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        smartDashesType: SmartDashesType.disabled,
-                        smartQuotesType: SmartQuotesType.disabled,
-                        controller: _code,
-                        focusNode: focusNode,
-                        autofocus: autofocus,
-                        scrollController: scrollCtrl,
-                        maxLines: null,
-                        expands: true,
-                        style: codeStyle,
-                        strutStyle: codeStrut,
-                        cursorColor: p.accent,
-                        cursorWidth: 2.5,
-                        cursorRadius: const Radius.circular(2),
-                        cursorOpacityAnimates: false,
-                        decoration: InputDecoration(
-                          isDense: dense ? true : null,
-                          border: InputBorder.none,
-                          visualDensity: VisualDensity.standard,
-                          contentPadding: EdgeInsets.all(AuraSpace.md),
-                        ),
-                        onChanged: onChanged,
-                      ),
+                child: SegmentedCodeEditor(
+                  controller: _code,
+                  focusNode: focusNode,
+                  scrollController: scrollCtrl,
+                  style: codeStyle,
+                  strutStyle: codeStrut,
+                  cursorColor: p.accent,
+                  selectionColor: p.accent.withValues(alpha: 0.28),
+                  padding: EdgeInsets.all(AuraSpace.md),
+                  autofocus: autofocus,
+                  onChanged: onChanged,
+                  semanticsLabel: l10nOf(context).lpTitleEditor,
+                  onGeometryChanged: _refreshGutterAfterFrame,
+                ),
               ),
             ),
           ),
@@ -1316,7 +1225,7 @@ dbg = 0;
     // UX-LIB-31：全屏编辑器独立 FocusNode，不与内嵌编辑器抢焦点；
     // 补行号栏与字号缩放，Ln/Col 走 l10n。
     // M-24（2026-12-21）：节点上提到 State；打开期间 _gotoLine 选它，
-    // 打开后 TextField autofocus 取得初始焦点。
+    // 打开后编辑器 autofocus 取得初始焦点。
     final fullscreenFocus = _fullscreenFocus;
     _fullscreenEditorOpen = true;
     try {
@@ -1330,11 +1239,10 @@ dbg = 0;
           final l = l10nOf(dialogContext);
           return StatefulBuilder(
             builder: (context, setDialogState) {
-              final codeStyle = monoOf(
-                p,
-                size: _layoutFontSize,
-                color: p.text,
-              ).copyWith(height: 1.5);
+              final codeStyle = Theme.of(dialogContext).textTheme.bodyLarge!.merge(
+                    monoOf(p, size: _layoutFontSize, color: p.text)
+                        .copyWith(height: 1.5),
+                  );
               final codeStrut = StrutStyle(
                 fontFamily: codeStyle.fontFamily,
                 fontSize: codeStyle.fontSize,
@@ -1396,7 +1304,6 @@ dbg = 0;
                           scrollCtrl: _fullscreenEditorScrollCtrl,
                           focusNode: fullscreenFocus,
                           autofocus: true,
-                          dense: false,
                           outline: null,
                           codeStyle: codeStyle,
                           codeStrut: codeStrut,
@@ -1964,11 +1871,10 @@ dbg = 0;
     final m = widget.model;
 
     // 排版字号（连击缩放时滞后于目标字号，见 _layoutFontSize）。
-    final codeStyle = monoOf(
-      p,
-      size: _layoutFontSize,
-      color: p.text,
-    ).copyWith(height: 1.5);
+    final codeStyle = Theme.of(context).textTheme.bodyLarge!.merge(
+          monoOf(p, size: _layoutFontSize, color: p.text)
+              .copyWith(height: 1.5),
+        );
     final codeStrut = StrutStyle(
       fontFamily: codeStyle.fontFamily,
       fontSize: codeStyle.fontSize,
@@ -2117,7 +2023,6 @@ dbg = 0;
                               scrollCtrl: _editorScrollCtrl,
                               focusNode: _editorFocus,
                               autofocus: false,
-                              dense: true,
                               outline: inlineOutline
                                   ? Row(
                                       children: [

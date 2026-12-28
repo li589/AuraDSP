@@ -5,7 +5,7 @@
  * 每敲一个字、每按一次「下一个」都换一份 span，整段重新排版——200KB
  * 单行脚本约 1.2s/键，83KB 约 80ms。段落只认语法着色与错误行（这些只在
  * 文本/字号变化时才变，本来就要重排）；查找命中在编辑器**下方**直接画
- * 矩形：几何取自同一个 RenderEditable（[EditorParagraphGeometry]），
+ * 矩形：几何取自同一个 RenderSegmentedEditor（[EditorParagraphGeometry]），
  * 只算视口内的命中，命中再多也只画看得见的那几条。
  *
  * 画在编辑器下方的做法：CustomPaint 带子树时先画 painter 再画 child，

@@ -1,9 +1,10 @@
 /*
- * liveprog_segmented_editor_test.dart — 大单行脚本分段段落编辑器（2026-12-28 立项）
+ * liveprog_segmented_editor_test.dart — 脚本分段段落编辑器（2026-12-28 立项）
  *
- * 接管长度 >= 64KB 的脚本（单行与多行）：显示层按 8KB 左右切段分别排版，
- * 输入层用不可见超宽 EditableText 代理键盘/IME/剪贴板。本文件覆盖：
- *   1. 阈值判定（单行与多行均接管，小脚本仍走 TextField）；
+ * 全部脚本（单行/多行、小脚本/大脚本）都走分段段落编辑器：显示层按 8KB
+ * 左右切段分别排版，输入层用不可见超宽 EditableText 代理键盘/IME/剪贴板。
+ * 本文件覆盖：
+ *   1. 小脚本/空文本同样走 SegmentedCodeEditor；
  *   2. 200KB 单行确实走分段编辑器、分段数 > 1、总高接近整段排版、行号对齐；
  *   3. 大脚本多行分段、总高与整段排版一致、段边界行号对齐；
  *   4. 点选/拖选/双击选词/三击选行（大选区不崩）；
@@ -133,17 +134,6 @@ Future<void> _dragAtTime(
 }
 
 void main() {
-  group('shouldUseSegmentedEditor', () {
-    test('阈值条件（单行与多行均接管，小脚本仍走 TextField）', () {
-      expect(shouldUseSegmentedEditor(''), isFalse);
-      expect(shouldUseSegmentedEditor('x' * (kSegmentedEditorThreshold - 1)), isFalse);
-      expect(shouldUseSegmentedEditor('x' * kSegmentedEditorThreshold), isTrue);
-      expect(shouldUseSegmentedEditor('${'x' * kSegmentedEditorThreshold}\n'), isTrue);
-      expect(shouldUseSegmentedEditor('${'x' * (kSegmentedEditorThreshold + 10)}\n'), isTrue);
-      expect(shouldUseSegmentedEditor('a\nb\n'), isFalse);
-    });
-  });
-
   group('大单行脚本分段渲染', () {
     testWidgets('200KB 单行走 SegmentedCodeEditor，分段数 > 1，总高接近整段排版，行号对齐', (tester) async {
       final code = _bigSingleLine();
@@ -183,7 +173,6 @@ void main() {
 
     testWidgets('大脚本多行分段渲染，总高与整段排版一致，段边界行号对齐', (tester) async {
       final code = _bigMultiline();
-      expect(shouldUseSegmentedEditor(code), isTrue);
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
       await _pumpPage(tester, model, code);
@@ -477,7 +466,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(ctrl.text, contains('PASTED'));
 
-      final semanticText = 'semantic text${'x' * kSegmentedEditorThreshold}';
+      final semanticText = 'semantic text${'x' * (70 * 1024)}';
       owner.performAction(currentNode().id, SemanticsAction.setText, semanticText);
       await tester.pump();
       expect(ctrl.text, semanticText);
@@ -723,7 +712,6 @@ void main() {
         sb.write(base);
       }
       final code = sb.toString();
-      expect(shouldUseSegmentedEditor(code), isTrue);
 
       final model = AppModel(testing: true);
       addTearDown(model.dispose);

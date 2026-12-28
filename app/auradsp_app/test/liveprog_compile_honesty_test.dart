@@ -366,12 +366,8 @@ void main() {
       // 失败的在途记录必须已清：此后由模型侧发起的编译（预设/会话回放）
       // 要把「在编译的是哪份文本」记成新代码，成功后才如实显示就绪。
       const nextCode = '@init\nnext = 2;\n@sample\nspl0 *= next;\n';
-      final editor = find.byWidgetPredicate(
-          (w) => w is SegmentedCodeEditor || w is TextField);
-      final editorWidget = editor.evaluate().first.widget;
-      final ctrl = editorWidget is SegmentedCodeEditor
-          ? editorWidget.controller
-          : (editorWidget as TextField).controller!;
+      final editor = find.byType(SegmentedCodeEditor);
+      final ctrl = tester.widget<SegmentedCodeEditor>(editor).controller;
       ctrl.value = TextEditingValue(
         text: nextCode,
         selection: TextSelection.collapsed(offset: nextCode.length),
