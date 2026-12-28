@@ -44,26 +44,21 @@ class SearchHighlightPainter extends CustomPainter {
   /// 行号栏那样在帧后让绘制层重画一次）。
   List<(Rect, bool)> visibleRects() {
     final matches = controller.searchMatches;
-    final e = geometry.editable;
     final root = geometry.root;
-    if (matches.isEmpty || e == null || root == null || !geometry.ready) {
+    if (matches.isEmpty || root == null || !geometry.ready) {
       return const [];
     }
     if (root is! RenderBox || !scrollController.hasClients) return const [];
 
-    final starts = geometry.lineStarts;
-    if (starts.isEmpty) return const [];
-    final lines = geometry.visibleLines(
+    // 视口覆盖的文本区间 [startOff, endOff)。
+    final range = geometry.visibleTextRange(
       viewportHeight: root.size.height,
       scrollOffset: scrollController.offset,
     );
-    if (lines.isEmpty) return const [];
-
-    // 视口覆盖的文本区间 [startOff, endOff)。
+    if (range == null) return const [];
     final textLen = controller.text.length;
-    final startOff = starts[lines.first.index];
-    final last = lines.last.index;
-    final endOff = last + 1 < starts.length ? starts[last + 1] : textLen;
+    final startOff = range.$1;
+    final endOff = range.$2;
 
     // 首个起点 ≥ startOff 的命中，再回退一条（起点在区间前、延伸进来的）。
     var lo = 0, hi = matches.length;
@@ -77,7 +72,7 @@ class SearchHighlightPainter extends CustomPainter {
     }
     var i = lo > 0 ? lo - 1 : 0;
 
-    final origin = EditorParagraphGeometry.insetOf(e, root);
+    final origin = geometry.inset;
     final out = <(Rect, bool)>[];
     final active = controller.activeSearchMatch;
     for (; i < matches.length; i++) {
@@ -88,7 +83,7 @@ class SearchHighlightPainter extends CustomPainter {
         baseOffset: s.clamp(0, textLen),
         extentOffset: en.clamp(0, textLen),
       );
-      for (final box in e.getBoxesForSelection(selection)) {
+      for (final box in geometry.boxesForSelection(selection)) {
         out.add((
           Rect.fromLTRB(
             box.left + origin.dx,
@@ -107,11 +102,9 @@ class SearchHighlightPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rects = visibleRects();
     if (rects.isEmpty) return;
-    final e = geometry.editable!;
-    final origin = EditorParagraphGeometry.insetOf(e, geometry.root!);
     // 命中矩形裁在编辑器视口里：半露在视口上/下沿的行不能画到留白上。
     canvas.save();
-    canvas.clipRect(origin & e.size);
+    canvas.clipRect(Offset.zero & size);
     final hitPaint = Paint()..color = hitColor;
     final activePaint = Paint()..color = activeColor;
     for (final (r, isActive) in rects) {

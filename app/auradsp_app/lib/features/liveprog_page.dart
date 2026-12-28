@@ -47,6 +47,7 @@ import 'liveprog/library/liveprog_library_dialog.dart';
 import 'liveprog/line_number_gutter.dart';
 import 'liveprog/liveprog_library.dart';
 import 'liveprog/new_script_wizard_dialog.dart';
+import 'liveprog/segmented_editor.dart';
 import 'liveprog/sliders/liveprog_sliders_panel.dart';
 import 'liveprog/toolbar/liveprog_ide_toolbar.dart';
 import 'widgets.dart';
@@ -144,6 +145,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
   final ScrollController _editorScrollCtrl = ScrollController();
   final ScrollController _fullscreenEditorScrollCtrl = ScrollController();
   int _cursorLine = 1, _cursorCol = 1;
+  bool _segmentedMode = false;
+  bool _editorSwapping = false;
+  bool _pendingSegmentedMode = false;
+  bool _hadFocusBeforeSwap = false;
   List<EelLintIssue> _issues = const [];
 
   late final EelSyntaxTextEditingController _code;
@@ -267,12 +272,14 @@ class _LiveprogPageState extends State<LiveprogPage> {
   late final EditorParagraphGeometry _inlineGeometry = EditorParagraphGeometry(
     editorKey: _inlineEditorKey,
     lineStartsOf: () => _code.lineIndex.starts,
+    textLengthOf: () => _code.text.length,
     onDeferred: _refreshGutterAfterFrame,
   );
   late final EditorParagraphGeometry _fullscreenGeometry =
       EditorParagraphGeometry(
     editorKey: _fullscreenEditorKey,
     lineStartsOf: () => _code.lineIndex.starts,
+    textLengthOf: () => _code.text.length,
     onDeferred: _refreshGutterAfterFrame,
   );
   /// 行号栏的帧后刷新信号（见 [_refreshGutterAfterFrame]）。
@@ -405,6 +412,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
     );
     _layoutFontSize = _editorFontSize;
     _code = EelSyntaxTextEditingController(text: initialCode);
+    _segmentedMode = shouldUseSegmentedEditor(initialCode);
     widget.model.addListener(_onModelTick);
     _code.addListener(_onEditorTick);
     _activeSliders = EelSliderParser.parse(_code.text);
@@ -522,6 +530,60 @@ class _LiveprogPageState extends State<LiveprogPage> {
     final text = _code.text;
     final (line, col) = _lineColFor(text, _code.selection);
     final dirty = text != _lastCompiledCode;
+    final segmented = shouldUseSegmentedEditor(text);
+    if (_editorSwapping) {
+      _pendingSegmentedMode = segmented;
+      if (mounted &&
+          (_cursorLine != line || _cursorCol != col || _isCodeDirty != dirty)) {
+        setState(() {
+          _cursorLine = line;
+          _cursorCol = col;
+          _isCodeDirty = dirty;
+        });
+      }
+      return;
+    }
+    final modeChanged = _segmentedMode != segmented;
+    if (modeChanged) {
+      // TextField 与 SegmentedCodeEditor 共用同一个 ScrollController。
+      // 直接在同一帧替换会让新旧 Scrollable 同时挂到控制器上（断言
+      // "attached to multiple scroll views"）；先卸下旧编辑器一帧，
+      // 等它 dispose 后再挂新编辑器。
+      _editorSwapping = true;
+      _pendingSegmentedMode = segmented;
+      _hadFocusBeforeSwap =
+          _fullscreenEditorOpen ? _fullscreenFocus.hasFocus : _editorFocus.hasFocus;
+      if (mounted) {
+        setState(() {
+          _cursorLine = line;
+          _cursorCol = col;
+          _isCodeDirty = dirty;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _segmentedMode = _pendingSegmentedMode;
+            _editorSwapping = false;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_hadFocusBeforeSwap) return;
+            final node = _fullscreenEditorOpen ? _fullscreenFocus : _editorFocus;
+            if (!node.hasFocus) {
+              node.requestFocus();
+            } else {
+              // FocusNode 仍处于 focused 时新 EditableText 拿不到 keyboard
+              // token，不会重开输入连接；先失焦再聚焦强制重连。
+              node.unfocus();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                node.requestFocus();
+              });
+            }
+          });
+        });
+      }
+      return;
+    }
     if (_cursorLine != line || _cursorCol != col || _isCodeDirty != dirty) {
       if (mounted) {
         setState(() {
@@ -650,7 +712,8 @@ class _LiveprogPageState extends State<LiveprogPage> {
       top =
           (line - 1).clamp(0, 1 << 30) * _layoutFontSize * 1.5;
     }
-    final target = (top + AuraSpace.md - pos.viewportDimension / 3)
+    final extra = geometry.isSegmented ? 0.0 : AuraSpace.md;
+    final target = (top + extra - pos.viewportDimension / 3)
         .clamp(pos.minScrollExtent, pos.maxScrollExtent)
         .toDouble();
     if ((pos.pixels - target).abs() < 0.5) return;
@@ -661,12 +724,52 @@ class _LiveprogPageState extends State<LiveprogPage> {
     );
   }
 
-  /// 查找跳转揭示：偏移 → 行号 → 滚动。
+  void _animateEditorToOffset(
+    ScrollController ctrl,
+    EditorParagraphGeometry geometry,
+    int offset,
+  ) {
+    if (!ctrl.hasClients) return;
+    final pos = ctrl.position;
+    final exact = geometry.topOfOffset(offset);
+    if (exact == null) {
+      final lines = _code.lineIndex;
+      _animateEditorToLine(
+        ctrl,
+        geometry,
+        lines.lineOfOffset(offset.clamp(0, lines.textLength)) + 1,
+      );
+      return;
+    }
+    final extra = geometry.isSegmented ? 0.0 : AuraSpace.md;
+    final target = (exact + extra - pos.viewportDimension / 3)
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        .toDouble();
+    if ((pos.pixels - target).abs() < 0.5) return;
+    ctrl.animateTo(
+      target,
+      duration: AuraDur.fast,
+      curve: AuraCurve.standard,
+    );
+  }
+
+  /// 查找跳转揭示：偏移 → 精确滚动到命中位置（单行软换行也生效）。
   void _revealOffset(int offset) {
     final lines = _code.lineIndex;
-    _scrollEditorToLine(
-      lines.lineOfOffset(offset.clamp(0, lines.textLength)) + 1,
-    );
+    final target = offset.clamp(0, lines.textLength);
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _animateEditorToOffset(_editorScrollCtrl, _inlineGeometry, target);
+        _animateEditorToOffset(
+          _fullscreenEditorScrollCtrl,
+          _fullscreenGeometry,
+          target,
+        );
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    });
   }
 
   void _formatCode() {
@@ -1116,31 +1219,46 @@ dbg = 0;
               ),
               child: ScrollConfiguration(
                 behavior: const _EditorScrollBehavior(),
-                child: TextField(
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  smartDashesType: SmartDashesType.disabled,
-                  smartQuotesType: SmartQuotesType.disabled,
-                  controller: _code,
-                  focusNode: focusNode,
-                  autofocus: autofocus,
-                  scrollController: scrollCtrl,
-                  maxLines: null,
-                  expands: true,
-                  style: codeStyle,
-                  strutStyle: codeStrut,
-                  cursorColor: p.accent,
-                  cursorWidth: 2.5,
-                  cursorRadius: const Radius.circular(2),
-                  cursorOpacityAnimates: false,
-                  decoration: InputDecoration(
-                    isDense: dense ? true : null,
-                    border: InputBorder.none,
-                    visualDensity: VisualDensity.standard,
-                    contentPadding: EdgeInsets.all(AuraSpace.md),
-                  ),
-                  onChanged: onChanged,
-                ),
+                child: _editorSwapping
+                    ? const SizedBox.expand()
+                    : _segmentedMode
+                    ? SegmentedCodeEditor(
+                        controller: _code,
+                        focusNode: focusNode,
+                        scrollController: scrollCtrl,
+                        style: codeStyle,
+                        strutStyle: codeStrut,
+                        cursorColor: p.accent,
+                        selectionColor: p.accent.withValues(alpha: 0.28),
+                        padding: EdgeInsets.all(AuraSpace.md),
+                        autofocus: autofocus,
+                        onChanged: onChanged,
+                      )
+                    : TextField(
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        smartDashesType: SmartDashesType.disabled,
+                        smartQuotesType: SmartQuotesType.disabled,
+                        controller: _code,
+                        focusNode: focusNode,
+                        autofocus: autofocus,
+                        scrollController: scrollCtrl,
+                        maxLines: null,
+                        expands: true,
+                        style: codeStyle,
+                        strutStyle: codeStrut,
+                        cursorColor: p.accent,
+                        cursorWidth: 2.5,
+                        cursorRadius: const Radius.circular(2),
+                        cursorOpacityAnimates: false,
+                        decoration: InputDecoration(
+                          isDense: dense ? true : null,
+                          border: InputBorder.none,
+                          visualDensity: VisualDensity.standard,
+                          contentPadding: EdgeInsets.all(AuraSpace.md),
+                        ),
+                        onChanged: onChanged,
+                      ),
               ),
             ),
           ),
