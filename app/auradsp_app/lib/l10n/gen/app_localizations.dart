@@ -8731,6 +8731,12 @@ abstract class AppLocalizations {
   /// **'VAIO 桥启动失败：{note}'**
   String noticeVaioBridgeStartFailed(String note);
 
+  /// No description provided for @noticeVaioEndpointFallback.
+  ///
+  /// In zh, this message translates to:
+  /// **'VAIO 输出端点“{requested}”不可用，已自动回落到“{actual}”'**
+  String noticeVaioEndpointFallback(String requested, String actual);
+
   /// No description provided for @noticeParamBridgePartial.
   ///
   /// In zh, this message translates to:

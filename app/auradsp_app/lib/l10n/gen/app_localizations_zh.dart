@@ -4718,6 +4718,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String noticeVaioEndpointFallback(String requested, String actual) {
+    return 'VAIO 输出端点“$requested”不可用，已自动回落到“$actual”';
+  }
+
+  @override
   String noticeParamBridgePartial(String id) {
     return '参数 $id 已在本地引擎生效，但桥引擎未接受，桥内仍是旧值';
   }

@@ -4795,6 +4795,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String noticeVaioEndpointFallback(String requested, String actual) {
+    return 'VAIO 出力エンドポイント「$requested」が利用できないため、「$actual」に自動で切り替えました';
+  }
+
+  @override
   String noticeParamBridgePartial(String id) {
     return 'パラメータ $id はローカルエンジンに適用されましたが、ブリッジエンジンに拒否され、ブリッジ側は旧値のままです';
   }

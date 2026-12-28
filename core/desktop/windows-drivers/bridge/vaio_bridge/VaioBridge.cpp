@@ -299,6 +299,10 @@ struct VaioBridgeCtl {
     HANDLE hAudioEvent = nullptr;
     WAVEFORMATEX* pMixFormat = nullptr;
     std::string outEndpointName;
+    // WIN-41（2026-12-28）：请求的端点子串、是否发生回落与原因。
+    std::string requestedEndpoint;
+    std::string fallbackReason;
+    bool endpointFallback = false;
     UINT32 wasapiBufferFrames = 0;
     std::atomic<UINT32> wasapiChannels{2};  // RV27-B-08
     // WIN-42：COM 初始化结果配平——DestroyWasapi 只在本次 start 的
@@ -410,6 +414,9 @@ void SetVaioNote(const char* fmt, ...) {
 struct VaioStatusSnap {
     std::wstring enginePath;
     std::string outEndpointName;
+    std::string requestedEndpoint;
+    std::string fallbackReason;
+    bool endpointFallback = false;
     int startRc = -99;
     int paramsApplied = 0;
     int paramsFailed = 0;
@@ -2075,6 +2082,12 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.maxPumpUs = 0.0;
     g_vaio.startRc = -99;
     SetVaioNote("");
+    g_vaio.requestedEndpoint =
+        (output_endpoint_substr && *output_endpoint_substr)
+            ? output_endpoint_substr
+            : "";
+    g_vaio.fallbackReason.clear();
+    g_vaio.endpointFallback = false;
     g_vaio.paramsApplied = 0;
     g_vaio.paramsFailed = 0;
     /* [五域 T17] countMode/manualChannels/engineChannels 的复位已移到
@@ -2318,8 +2331,11 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     // 匹配物理音频端点
     IMMDevice* pFoundDev = nullptr;
     std::string matchedName;
+    const bool hasRequestedEndpoint =
+        output_endpoint_substr && *output_endpoint_substr;
+    bool requestedEndpointMatched = false;
 
-    if (output_endpoint_substr && *output_endpoint_substr) {
+    if (hasRequestedEndpoint) {
         IMMDeviceCollection* pCol = nullptr;
         if (SUCCEEDED(g_vaio.pEnum->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &pCol)) && pCol) {
             UINT count = 0;
@@ -2343,6 +2359,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
                 if (!nm.empty() && ContainsCI(nm, output_endpoint_substr) && !ContainsCI(nm, "AuraVAIO")) {
                     pFoundDev = pDev;
                     matchedName = nm;
+                    requestedEndpointMatched = true;
                     break;
                 }
                 pDev->Release();
@@ -2398,6 +2415,13 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
                 }
             }
         }
+    }
+
+    if (pFoundDev && hasRequestedEndpoint && !requestedEndpointMatched) {
+        // WIN-41（2026-12-28）：请求的端点未匹配，已回落到默认/首个
+        // 非 AuraVAIO 物理端点；状态 JSON 与界面提示据此告知用户。
+        g_vaio.endpointFallback = true;
+        g_vaio.fallbackReason = "requested-endpoint-not-found";
     }
 
     if (!pFoundDev) {
@@ -2781,6 +2805,9 @@ int vaio_status(char* out, int cap) {
         if (lifeLock.owns_lock()) {
             snap.enginePath = g_vaio.enginePath;
             snap.outEndpointName = g_vaio.outEndpointName;
+            snap.requestedEndpoint = g_vaio.requestedEndpoint;
+            snap.fallbackReason = g_vaio.fallbackReason;
+            snap.endpointFallback = g_vaio.endpointFallback;
             snap.startRc = g_vaio.startRc;
             snap.paramsApplied = g_vaio.paramsApplied;
             snap.paramsFailed = g_vaio.paramsFailed;
@@ -2802,6 +2829,10 @@ int vaio_status(char* out, int cap) {
     PathForJson(snap.enginePath, engPathEsc, sizeof(engPathEsc));
     char outEpEsc[1024] = {0};
     EscapeJsonA(snap.outEndpointName, outEpEsc, sizeof(outEpEsc));
+    char reqEpEsc[1024] = {0};
+    EscapeJsonA(snap.requestedEndpoint, reqEpEsc, sizeof(reqEpEsc));
+    char fbReasonEsc[256] = {0};
+    EscapeJsonA(snap.fallbackReason, fbReasonEsc, sizeof(fbReasonEsc));
     char noteEsc[512] = {0};
     EscapeJsonA(noteCopy, noteEsc, sizeof(noteEsc));
 
@@ -2813,7 +2844,7 @@ int vaio_status(char* out, int cap) {
         out, (size_t)cap, _TRUNCATE,
         "{\"running\":%s,\"frames\":%llu,\"sr\":%lu,\"channels\":%lu,\"bits\":%lu,\"ringSr\":%lu,\"ringCh\":%lu,\"ringMask\":%lu,\"hdrSr\":%lu,\"hdrCh\":%lu,\"hdrBits\":%lu,\"hdrMask\":%lu,\"outCh\":%lu,\"outBits\":%lu,"
         "\"peakIn\":%.4f,\"peakOut\":%.4f,\"maxPumpUs\":%.2f,\"startRc\":%d,\"note\":\"%s\","
-        "\"outputEndpoint\":\"%s\",\"engineOk\":%s,\"enginePath\":\"%s\","
+        "\"outputEndpoint\":\"%s\",\"requestedEndpoint\":\"%s\",\"fallback\":%s,\"fallbackReason\":\"%s\",\"engineOk\":%s,\"enginePath\":\"%s\","
         "\"paramsApplied\":%d,\"paramsFailed\":%d,\"bypass\":%ld,\"testKind\":%ld,"
         "\"gated\":%d,\"idleMs\":%lld,\"chanMode\":%ld",
         isRunning ? "true" : "false",
@@ -2838,6 +2869,9 @@ int vaio_status(char* out, int cap) {
         snap.startRc,
         noteEsc,
         outEpEsc,
+        reqEpEsc,
+        snap.endpointFallback ? "true" : "false",
+        fbReasonEsc,
         g_vaioEngineOk.load(std::memory_order_acquire) ? "true" : "false",
         engPathEsc,
         snap.paramsApplied,

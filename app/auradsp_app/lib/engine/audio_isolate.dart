@@ -5841,7 +5841,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 // 桥 status 自带的 outputEndpoint（实际落地端点名）；
                 // 此前覆盖使自动选择时面板端点行恒空、具名时显示的
                 // 也是请求值而非桥核实值。
-                if (backend == 'vaio')
+                if (backend == 'vaio' &&
+                    !st.containsKey('requestedEndpoint'))
                   'requestedEndpoint': vaioOutputEndpointInUse,
                 if (backend == 'vaio') 'requestedMirror': vaioMirrorInUse,
               });

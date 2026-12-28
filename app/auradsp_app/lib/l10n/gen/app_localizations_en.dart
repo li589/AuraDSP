@@ -4988,6 +4988,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeVaioEndpointFallback(String requested, String actual) {
+    return 'VAIO output endpoint “$requested” is unavailable — switched to “$actual”';
+  }
+
+  @override
   String noticeParamBridgePartial(String id) {
     return 'Parameter $id applied on the local engine, but the bridge engine rejected it; the bridge still uses the old value';
   }

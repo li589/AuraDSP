@@ -825,6 +825,11 @@ class AppModel extends ChangeNotifier {
   Map<String, String> linuxSinkDescriptions = const {};
   String linuxVirtualSinkName = '';
   Map<String, dynamic> vaioInfo = {};
+  // WIN-41（2026-12-28）：VAIO 输出端点回落状态（桥 status 解析）。
+  bool vaioEndpointFallback = false;
+  String vaioRequestedEndpoint = '';
+  String vaioFallbackReason = '';
+  String lastVaioFallbackKey = '';
   Map<String, dynamic> vaioDetectInfo = {};
 
   /// 桥失败通知去重锚（全面复审 S1，VAIO-5/ASIO-3）：桥状态以约
