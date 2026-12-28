@@ -141,8 +141,8 @@ inline bool module_is_abandoned(const ModuleLoadToken& token);
 
 | 项 | 提交 | 结果与验证 | 残余/备注 |
 |---|---|---|---|
-| 立项文档 | — | 本文落盘 | — |
-| port token API 与三平台实现 | — | 待实施 | — |
-| VST2/CLAP/VST3 调用方迁移 | — | 待实施 | — |
-| 测试与门禁更新 | — | 待实施 | — |
-| 文档收尾 | — | 待实施 | — |
+| 立项文档 | `143d476f4` | 本文落盘 | — |
+| port token API 与三平台实现 | `fd677e70b` | `module.h` 新增 `ModuleLoadToken`/`ModuleReleaseMode`/`ModuleReleaseOutcome`/`module_mark_abandoned`/`module_release`，移除裸 `module_close`/`module_abandon`；Win32/Linux/Android 三平台实现按 token 策略强制 Close/Abandon；VST2 实例层打开即 Abandon、VST2 元数据 `VSTPluginMain` 前标记 Abandon、CLAP/VST3 保持默认 Close；`plugin_host_direct.cpp` 迁移并新增 token 行为测试 | — |
+| VST2/CLAP/VST3 调用方迁移 | `fd677e70b` | 同提交完成；x64 `auradsp_engine`/`plugin_host_x64`/`test_plugin_direct`/`test_plugin_chain`/`test_plugin_control_async` 与 ARM64 `plugin_host_arm64` 构建通过；`test_plugin_direct --trust-test` 32 项 PASS；WSL Debian `g++ -std=c++20 -fsyntax-only` 覆盖 `module_linux.cpp`/`module_android.cpp` 与 6 个格式源通过 | — |
+| 测试与门禁更新 | `6c5289018` | `smoke_module_abandon_contract.py` 改为 token/所有权契约门禁；反向验证 3 处变异（Abandon 分支加 FreeLibrary、VST2 实例改裸 close、VST2 元数据析构改裸 close）全部判红；既有插件 smoke（`smoke_plugin_vst2*`、`smoke_plugin_host*`、`smoke_plugin_metadata`、`smoke_plugin_probe_api`、`smoke_plugin_scan_host_isolation`、`smoke_plugin_arm64_host`、`smoke_win32_plugin_host`）通过；`smoke_platform_isolation`/`smoke_linux_source_table`/`smoke_android_source_table` 通过 | — |
+| 文档收尾 | 本提交 | 更新本文执行记录、待处理列表、残留项目单、LP 计划注记与 `.ai/memory/2026-12-28.md`；`gate all` 13/13、`check_doc_links`/`doc_path_scan`/`git diff --check` 通过 | — |
