@@ -444,7 +444,43 @@ void main() {
 
     expect(readerCalls, 0);
     expect(engine.options, isNull);
-    // INS-51：auto-start 按静默口径退出 1，不挂错误页。
+    // 交互提权续跑（无 --silent）显示错误页，不静默退出。
+    expect(exits, isEmpty);
+    expect(find.text('Something went wrong'), findsOneWidget);
+  });
+
+  testWidgets('silent corrupt elevated resume exits 1 without error page', (
+    tester,
+  ) async {
+    final session = Directory.systemTemp.createTempSync('auradsp-resume-');
+    addTearDown(() => session.deleteSync(recursive: true));
+    final resume = File('${session.path}\\resume_options.json')
+      ..writeAsStringSync('{broken');
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    var readerCalls = 0;
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse([
+        '--session-dir',
+        '',
+        '--resume-options',
+        resume.path,
+        '--elevated',
+        '--auto-start',
+        '--silent',
+      ]),
+      installedInfoReader: () async {
+        readerCalls++;
+        return null;
+      },
+      engineFactory: () => engine,
+      protectedSessionValidator: () {},
+      exitHandler: exits.add,
+    );
+
+    expect(readerCalls, 0);
+    expect(engine.options, isNull);
     expect(exits, [kExitFailure]);
     expect(find.text('Something went wrong'), findsNothing);
   });
@@ -477,8 +513,87 @@ void main() {
 
     expect(readerCalls, 0);
     expect(engine.options, isNull);
-    expect(exits, [kExitFailure]);
-    expect(find.text('Something went wrong'), findsNothing);
+    expect(exits, isEmpty);
+    expect(find.text('Something went wrong'), findsOneWidget);
+  });
+
+  testWidgets('elevated auto-start install shows finish page instead of exiting', (
+    tester,
+  ) async {
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--auto-start', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevated: true,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(engine.options, isNotNull);
+    expect(exits, isEmpty);
+    expect(find.text('Installation complete'), findsOneWidget);
+  });
+
+  testWidgets('elevated auto-uninstall shows finish page instead of exiting', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('auradsp-uninstall-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final setupExe = '${temp.path}\\uninstall.exe';
+    File(setupExe).writeAsStringSync('setup');
+    File('${temp.path}\\install_manifest.json')
+        .writeAsStringSync(_manifest(temp.path).encode());
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse([
+        '--auto-uninstall',
+        '--mode',
+        'uninstall',
+        '--setup-exe',
+        setupExe,
+        '--session-dir',
+        temp.path,
+      ]),
+      elevated: true,
+      engineFactory: () => engine,
+      exitHandler: exits.add,
+    );
+
+    expect(exits, isEmpty);
+    expect(find.text('Uninstall complete'), findsOneWidget);
+  });
+
+  testWidgets('interactive auto-start target access error shows error page', (
+    tester,
+  ) async {
+    final temp = Directory.systemTemp.createTempSync('auradsp-flow-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final inspector = _FakeTargetInspector()
+      ..writeError = const FileSystemException(
+        'denied',
+        'probe',
+        OSError('denied', 5),
+      );
+    final engine = _FakeEngine(args: SetupArgs.parse([]), wizard: _wizard);
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--auto-start', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevated: true,
+      engineFactory: () => engine,
+      targetInspector: inspector,
+      exitHandler: exits.add,
+    );
+
+    expect(engine.options, isNull);
+    expect(exits, isEmpty);
+    expect(find.text('Something went wrong'), findsOneWidget);
+    expect(find.textContaining(defaultInstallDir(false)), findsOneWidget);
   });
 
   testWidgets('elevation exception clears waiting state and shows error', (

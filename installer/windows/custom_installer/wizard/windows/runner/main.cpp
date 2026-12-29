@@ -38,21 +38,30 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                        token) != command_line_arguments.end();
     };
     const bool resume = has_arg("--resume-options");
+    const bool handover = resume && has_arg("--elevated");
     const bool silent =
         has_arg("--silent") || has_arg("/silent") || has_arg("/S");
     HANDLE setup_mutex = nullptr;
-    for (int attempt = 0;; ++attempt) {
-      setup_mutex = ::CreateMutexW(nullptr, TRUE, L"AuraDSP-Setup-Instance");
-      if (setup_mutex != nullptr &&
-          ::GetLastError() != ERROR_ALREADY_EXISTS) {
-        break;
+    // 提权续跑是同一安装流程的第二个进程：未提权向导仍持有互斥量并
+    // 等待提权子进程退出，子进程若再抢同一互斥量必然自锁 15s 后弹
+    // 「已运行」。提权交接直接跳过单实例互斥量；其他并发实例仍被
+    // 原向导持有的互斥量挡住。
+    if (!handover) {
+      for (int attempt = 0;; ++attempt) {
+        setup_mutex = ::CreateMutexW(nullptr, TRUE, L"AuraDSP-Setup-Instance");
+        if (setup_mutex != nullptr &&
+            ::GetLastError() != ERROR_ALREADY_EXISTS) {
+          break;
+        }
+        if (setup_mutex != nullptr) {
+          ::CloseHandle(setup_mutex);
+          setup_mutex = nullptr;
+        }
+        if (!resume || attempt >= 60) break;
+        ::Sleep(250);
       }
-      if (setup_mutex != nullptr) {
-        ::CloseHandle(setup_mutex);
-        setup_mutex = nullptr;
-      }
-      if (!resume || attempt >= 60) break;
-      ::Sleep(250);
+    } else {
+      setup_mutex = ::CreateMutexW(nullptr, FALSE, L"AuraDSP-Setup-Instance");
     }
     if (setup_mutex == nullptr) {
       if (!silent) {
