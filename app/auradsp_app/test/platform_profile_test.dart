@@ -48,6 +48,19 @@ void main() {
     expect(PlatformProfile.builtinResourcesDirOverride, isNull);
   });
 
+  test('portableStorageDir 只在便携标记在位时返回包内 portable_data', () {
+    final sep = Platform.pathSeparator;
+    final exeDir = '${sep}opt${sep}AuraDSP-Windows-x64';
+    expect(
+      PlatformProfile.portableStorageDir(exeDir: exeDir, flagPresent: false),
+      isNull,
+    );
+    expect(
+      PlatformProfile.portableStorageDir(exeDir: exeDir, flagPresent: true),
+      '$exeDir${sep}portable_data',
+    );
+  });
+
   test('AndroidAppStorage decodes filesDir from com.auradsp/storage channel', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(

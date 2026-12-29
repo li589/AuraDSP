@@ -200,8 +200,33 @@ abstract final class PlatformProfile {
   static bool get supportsWindowManagement =>
       Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-  /// 配置根目录（Windows: %APPDATA%/AuraDSP；Linux: XDG，见下；其它:
-  /// ~/.config/auradsp）。
+  /// Windows 便携包标记文件名（与 `auradsp_app.exe` 同目录，由打包器
+  /// 写入便携 zip / dist 绿色目录；Setup 载荷剥离）。存在时配置与数据
+  /// 落包内 `portable_data/`，不再与安装版共享 %APPDATA%/AuraDSP
+  /// （2026-12-29 owner 第一批反馈：便携包继承安装版 System APO 配置）。
+  static const String portableFlagName = 'portable.flag';
+  static const String portableDataDirName = 'portable_data';
+
+  /// 纯路径解析（可单测）：标记在位时返回 `<exeDir>/portable_data`。
+  @visibleForTesting
+  static String? portableStorageDir({
+    required String exeDir,
+    required bool flagPresent,
+  }) {
+    if (!flagPresent) return null;
+    return '$exeDir${Platform.pathSeparator}$portableDataDirName';
+  }
+
+  static String? _windowsPortableDir() {
+    final dir = executableDir;
+    final flag = File(
+      '$dir${Platform.pathSeparator}$portableFlagName',
+    );
+    return portableStorageDir(exeDir: dir, flagPresent: flag.existsSync());
+  }
+
+  /// 配置根目录（Windows: %APPDATA%/AuraDSP，便携包为 exe 同目录
+  /// portable_data/；Linux: XDG，见下；其它: ~/.config/auradsp）。
   ///
   /// Linux 按 XDG Base Directory 规范（S5b）：`$XDG_CONFIG_HOME/auradsp`，
   /// 未设时 `~/.config/auradsp`。XDG 变量为相对路径时按规范忽略。
@@ -211,6 +236,8 @@ abstract final class PlatformProfile {
     final over = _overrideConfigDir;
     if (over != null && over.isNotEmpty) return over;
     if (Platform.isWindows) {
+      final portable = _windowsPortableDir();
+      if (portable != null) return portable;
       final appData = Platform.environment['APPDATA'];
       return appData != null
           ? '$appData${Platform.pathSeparator}AuraDSP'

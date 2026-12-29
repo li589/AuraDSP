@@ -26,6 +26,22 @@ from .setup_image import assemble, build_wizard_zip
 from .signing import check_driver_payload_signed
 from .toolchain import find_asio_driver, resolve_apo_assets
 
+# 2026-12-29 owner 第一批反馈：便携包共享 %APPDATA%/AuraDSP 会继承
+# 安装版的 System APO/VB 模式配置。便携 zip 与 dist 绿色目录写
+# portable.flag（App 侧据此把配置/数据落 exe 同目录 portable_data/）；
+# Setup 载荷组装前剥离标记，安装版继续用 %APPDATA%。
+PORTABLE_FLAG = "portable.flag"
+
+
+def _write_portable_flag(work: Path) -> None:
+    (work / PORTABLE_FLAG).write_text("1\n", encoding="utf-8")
+
+
+def _strip_portable_flag(work: Path) -> None:
+    flag = work / PORTABLE_FLAG
+    if flag.is_file():
+        flag.unlink()
+
 
 def _config(args) -> str:
     return normalize_config(getattr(args, "build_type", "Release") or "Release")
@@ -80,6 +96,7 @@ def mode_portable(args, ver: dict[str, str], out: Path) -> Path:
         # 跑同一个 app，缺 driver/ 时 VAIO/ASIO/APO 面板找不到随包工具
         # （真机报告 2026-11-09：便携包无 apo_config.exe）。
         complete_payload_tree(work, args)
+        _write_portable_flag(work)
         n = zip_dir(work, dest, args.zip_level)
     log(f"portable: {dest.name}（{n} 条目，{dest.stat().st_size / 1e6:.1f} MB）")
     return dest
@@ -130,6 +147,7 @@ def mode_staging(args, ver: dict[str, str], out: Path) -> Path:
         build_driver(config=_config(args))
     complete_payload_tree(args.staging, args, sign_warn_only=True)
     apply_defaults(args.staging, args.what_if)
+    _write_portable_flag(args.staging)
     refresh_dist_manifest(args.staging)
     log(f"staging: {args.staging} 已补齐（driver/ 含 ASIO 本体），"
         "可直接打开文件夹运行测试")
@@ -168,6 +186,9 @@ def mode_setup(args, ver: dict[str, str], out: Path) -> Path:
         # 脚本、驱动与签名说明；2026-12-02 起 ASIO 本体只进 driver/，
         # 向导按 driver/ 路径注册，根目录不再放驱动）。
         complete_payload_tree(work, args)
+        # 安装版不得带便携标记：否则装到 Program Files 后配置会尝试写
+        # 安装目录 portable_data/（无权限）。
+        _strip_portable_flag(work)
 
         payload_zip = Path(td.name) / "payload.zip"
         zip_dir(work, payload_zip, args.zip_level, arc_prefix="payload/")
