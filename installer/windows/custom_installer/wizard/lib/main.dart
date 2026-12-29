@@ -14,7 +14,9 @@ Future<void> main(List<String> argv) async {
   final args = SetupArgs.parse(argv);
   // 窗口（0.7 native API）：先隐藏，配置完成后首帧再显示——替代 0.5 的
   // waitUntilReadyToShow（无边框/固定尺寸就绪前不露白）。
-  final window = WindowManager.instance.getCurrent();
+  // 静默模式全程无窗口：既不配置/隐藏也不在首帧显示或抢焦点，
+  // 避免静默安装/卸载出现等待遮罩或卡死的可见窗口。
+  final window = args.silentLike ? null : WindowManager.instance.getCurrent();
   if (window != null) {
     window.hide();
     window.setSize(const Size(920, 600).toNative(), false);
@@ -35,10 +37,12 @@ Future<void> main(List<String> argv) async {
     if (args.silentLike) exit(kExitFailure);
     runApp(_FatalApp(message: '$e'));
   }
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    window?.show();
-    window?.focus();
-  });
+  if (!args.silentLike) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      window?.show();
+      window?.focus();
+    });
+  }
 }
 
 /// 读向导运行时根目录的 wizard_manifest.json（pack.py 写入 ZIP-W）。

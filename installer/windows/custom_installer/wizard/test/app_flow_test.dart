@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:auradsp_setup/l10n/app_localizations.dart';
@@ -942,5 +943,33 @@ void main() {
     );
 
     expect(exits, [kExitDegraded]);
+  });
+
+  testWidgets('silent elevation never shows the awaiting-UAC overlay', (
+    tester,
+  ) async {
+    final completer = Completer<int?>();
+    final exits = <int>[];
+    await _pumpShell(
+      tester,
+      args: SetupArgs.parse(['--silent', '--session-dir', '']),
+      installedInfoReader: () async => null,
+      elevationRequester:
+          ({required autoStart, required autoUninstall}) => completer.future,
+      exitHandler: exits.add,
+    );
+
+    expect(
+      find.text(
+        'Waiting for Windows administrator approval... '
+        'Please click Yes in the UAC prompt.',
+      ),
+      findsNothing,
+      reason: '静默模式无窗口，不得渲染等待授权遮罩',
+    );
+    expect(exits, isEmpty);
+    completer.complete(kExitElevationRequired);
+    await _pumpFrames(tester);
+    expect(exits, [kExitElevationRequired]);
   });
 }

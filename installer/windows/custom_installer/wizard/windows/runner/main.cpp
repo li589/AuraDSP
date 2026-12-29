@@ -24,6 +24,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
+  auto has_arg = [&command_line_arguments](const char* token) {
+    return std::find(command_line_arguments.begin(),
+                     command_line_arguments.end(),
+                     token) != command_line_arguments.end();
+  };
+  const bool silent =
+      has_arg("--silent") || has_arg("/silent") || has_arg("/S");
+
   // Single-instance guard (2026-11-14): two Setup wizards writing
   // into the same install directory corrupt each other, so the
   // wizard holds a session-local named mutex for its whole
@@ -32,15 +40,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // is the elevation handover: it carries --resume-options and
   // retries briefly while the unelevated instance exits.
   {
-    auto has_arg = [&command_line_arguments](const char* token) {
-      return std::find(command_line_arguments.begin(),
-                       command_line_arguments.end(),
-                       token) != command_line_arguments.end();
-    };
     const bool resume = has_arg("--resume-options");
     const bool handover = resume && has_arg("--elevated");
-    const bool silent =
-        has_arg("--silent") || has_arg("/silent") || has_arg("/S");
     HANDLE setup_mutex = nullptr;
     // 提权续跑是同一安装流程的第二个进程：未提权向导仍持有互斥量并
     // 等待提权子进程退出，子进程若再抢同一互斥量必然自锁 15s 后弹
@@ -81,7 +82,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, !silent);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(920, 600);
   if (!window.Create(L"AuraDSP Setup", origin, size)) {

@@ -563,7 +563,7 @@ class _SetupShellState extends State<SetupShell> {
   /// ShellExecute 是同步 FFI：先把「等待授权」层渲染出来再调用，
   /// 否则 UAC 弹窗期间 UI isolate 被阻塞，界面看起来就是卡在进度页。
   Future<void> _showElevationWait() async {
-    if (!mounted) return;
+    if (!mounted || _silentMode) return;
     setState(() => _awaitingElevation = true);
     await Future<void>.delayed(const Duration(milliseconds: 80));
   }
