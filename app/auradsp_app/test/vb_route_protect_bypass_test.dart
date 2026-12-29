@@ -55,5 +55,20 @@ void main() {
       expect(
           vbRouteProtectBypassed({'protect': 1.0, 'hotGrp': 2.0}, 3), true);
     });
+
+    test('protectAll on → every group bypassed including hotGrp', () {
+      expect(
+          vbRouteProtectBypassed(
+              {'protect': 1, 'protectAll': 1, 'hotGrp': 2}, 2),
+          true);
+      expect(
+          vbRouteProtectBypassed(
+              {'protect': 1, 'protectAll': 1, 'hotGrp': 2}, 5),
+          true);
+      expect(
+          vbRouteProtectBypassed(
+              {'protect': 1, 'protectAll': 0, 'hotGrp': 2}, 2),
+          false);
+    });
   });
 }
