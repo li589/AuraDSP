@@ -304,6 +304,11 @@ void main() {
     testWidgets('声道：数量与模式两档均禁用 + 两行说明（宽度/HAL）', (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
+      // 新默认（Windows 管线范式）下 displayChannelCount 走管线自动档；
+      // 本用例模拟 Android 钉死态，显式置平台范式（与 Android 运行一致）。
+      model.audioMode = 'rootless';
+      model.config.audioMode = 'rootless';
+      model.config.modeCategory = AudioModes.categoryPlatform;
       model.info = EngineInfo(1, 'test', 48000, 0, 256);
 
       await tester.pumpWidget(

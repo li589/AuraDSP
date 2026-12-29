@@ -24,6 +24,7 @@
  */
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:auradsp_app/core/audio_modes.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
@@ -59,6 +60,11 @@ void main() {
       (tester) async {
     final model = AppModel(testing: true);
     addTearDown(model.dispose);
+    // 新默认（Windows 管线范式）下未扫到设备时显示 8 声道多路电平；
+    // 本用例验证立体声 L/R 电平表的主题传播，钉住平台范式保持 2 声道。
+    model.audioMode = 'rootless';
+    model.config.audioMode = 'rootless';
+    model.config.modeCategory = AudioModes.categoryPlatform;
 
     Future<void> pumpApp() async {
       await tester.pumpWidget(MaterialApp(

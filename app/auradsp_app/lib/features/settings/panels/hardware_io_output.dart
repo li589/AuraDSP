@@ -20,15 +20,21 @@ class _OutputLayer extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Icon(Icons.output_rounded, size: 15, color: p.accent),
-                const SizedBox(width: AuraSpace.xs),
-                Text(l.outputLayerTitle,
-                    style: sectionOf(p, color: p.text)),
-                const SizedBox(width: AuraSpace.xs),
-                InfoBadge(message: l.tooltipOutputWasapi),
-              ],
+            Expanded(
+              child: Row(
+                children: [
+                  Icon(Icons.output_rounded, size: 15, color: p.accent),
+                  const SizedBox(width: AuraSpace.xs),
+                  Flexible(
+                    child: Text(l.outputLayerTitle,
+                        style: sectionOf(p, color: p.text),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: AuraSpace.xs),
+                  InfoBadge(message: l.tooltipOutputWasapi),
+                ],
+              ),
             ),
             AuraSwitch(
               value: enabled,
@@ -128,122 +134,138 @@ class _WasapiOutputSubpanel extends StatelessWidget {
       );
     }
 
+    final outputDeviceLabel = SizedBox(
+      width: context.isCompactWidth ? 72 : 104, // UX-SET-27
+      child: Text(l.outputDeviceLabel,
+          style: labelOf(p, size: 12, color: p.textDim)),
+    );
+    final outputDeviceDropdown = Expanded(
+      child: AuraDropdown<String>(
+        value: selectedValue,
+        items: [
+          if (!inputBlocksDefault)
+          DropdownMenuItem<String>(
+            value: '',
+            child: Row(
+              children: [
+                Icon(Icons.auto_mode_rounded,
+                    size: 14,
+                    color: curDev.isEmpty ? p.accent : p.textDim),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l.defaultOutputDevice,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: curDev.isEmpty ? p.accent : p.text,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (offlineShown)
+            DropdownMenuItem<String>(
+              value: curDev,
+              child: Row(
+                children: [
+                  Icon(Icons.link_off_rounded,
+                      size: 14, color: p.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l.setOfflineSuffix(_formatOfflineDeviceName(l, curDev, outputs)),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: p.warning,
+                        fontStyle: FontStyle.italic,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          for (final item in outputs)
+            DropdownMenuItem<String>(
+              value: item.id.isNotEmpty ? item.id : item.name,
+              child: Row(
+                children: [
+                  Icon(
+                    _getAudioDeviceIcon(item.name, isRender: true),
+                    size: 14,
+                    color: (item.id == curDev || item.name == curDev)
+                        ? p.accent
+                        : p.textDim,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item.friendlyName,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: (item.id == curDev || item.name == curDev)
+                            ? p.accent
+                            : p.text,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+        // 无任何可选时控件按空 items 呈置灰态，文案按成因
+        // 区分：枚举里连渲染端点都没有是「无输出设备」；有
+        // 渲染端点但全是虚拟端点（被名字过滤）是「仅有虚拟
+        // 输出端点」（第七轮 S2 项 5 极端口径）；被互斥撤
+        // 空是用户规格的「无可用声卡」。
+        hint: noItems
+            ? (model.filteredWasapiOutputs.isEmpty
+                ? (model.wasapiDevices.any((d) => d.isRender)
+                    ? l.ioOnlyVirtualOutputs
+                    : l.ioNoOutputDevices)
+                : l.ioNoAvailableSoundCard)
+            : (outputs.isEmpty && !inputBlocksDefault
+                ? l.ioNoOutputDevices
+                : null),
+        onChanged: (v) {
+          if (v != null) model.setPipelineOutputDevice(v);
+        },
+      ),
+    );
+    final outputDeviceRefresh = AuraChip(
+      l.ioRefreshDevice,
+      icon: Icons.refresh_rounded,
+      onTap: () => model.refreshAudioDevices(),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _InfoRow(l.ioModeLabel, l.outputWasapi),
         const SizedBox(height: AuraSpace.xs),
-        Row(
-          children: [
-            SizedBox(
-              width: context.isCompactWidth ? 72 : 104, // UX-SET-27
-              child: Text(l.outputDeviceLabel,
-                  style: labelOf(p, size: 12, color: p.textDim)),
-            ),
-            Expanded(
-              child: AuraDropdown<String>(
-                value: selectedValue,
-                items: [
-                  if (!inputBlocksDefault)
-                  DropdownMenuItem<String>(
-                    value: '',
-                    child: Row(
-                      children: [
-                        Icon(Icons.auto_mode_rounded,
-                            size: 14,
-                            color: curDev.isEmpty ? p.accent : p.textDim),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            l.defaultOutputDevice,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: curDev.isEmpty ? p.accent : p.text,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (offlineShown)
-                    DropdownMenuItem<String>(
-                      value: curDev,
-                      child: Row(
-                        children: [
-                          Icon(Icons.link_off_rounded,
-                              size: 14, color: p.warning),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              l.setOfflineSuffix(_formatOfflineDeviceName(l, curDev, outputs)),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: p.warning,
-                                fontStyle: FontStyle.italic,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  for (final item in outputs)
-                    DropdownMenuItem<String>(
-                      value: item.id.isNotEmpty ? item.id : item.name,
-                      child: Row(
-                        children: [
-                          Icon(
-                            _getAudioDeviceIcon(item.name, isRender: true),
-                            size: 14,
-                            color: (item.id == curDev || item.name == curDev)
-                                ? p.accent
-                                : p.textDim,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              item.friendlyName,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: (item.id == curDev || item.name == curDev)
-                                    ? p.accent
-                                    : p.text,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-                // 无任何可选时控件按空 items 呈置灰态，文案按成因
-                // 区分：枚举里连渲染端点都没有是「无输出设备」；有
-                // 渲染端点但全是虚拟端点（被名字过滤）是「仅有虚拟
-                // 输出端点」（第七轮 S2 项 5 极端口径）；被互斥撤
-                // 空是用户规格的「无可用声卡」。
-                hint: noItems
-                    ? (model.filteredWasapiOutputs.isEmpty
-                        ? (model.wasapiDevices.any((d) => d.isRender)
-                            ? l.ioOnlyVirtualOutputs
-                            : l.ioNoOutputDevices)
-                        : l.ioNoAvailableSoundCard)
-                    : (outputs.isEmpty && !inputBlocksDefault
-                        ? l.ioNoOutputDevices
-                        : null),
-                onChanged: (v) {
-                  if (v != null) model.setPipelineOutputDevice(v);
-                },
-              ),
-            ),
-            const SizedBox(width: AuraSpace.xs),
-            AuraChip(
-              l.ioRefreshDevice,
-              icon: Icons.refresh_rounded,
-              onTap: () => model.refreshAudioDevices(),
-            ),
-          ],
-        ),
+        if (context.isCompactWidth) ...[
+          Row(
+            children: [
+              outputDeviceLabel,
+              outputDeviceDropdown,
+            ],
+          ),
+          const SizedBox(height: AuraSpace.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: outputDeviceRefresh,
+          ),
+        ] else
+          Row(
+            children: [
+              outputDeviceLabel,
+              outputDeviceDropdown,
+              const SizedBox(width: AuraSpace.xs),
+              outputDeviceRefresh,
+            ],
+          ),
         if (info != null) ...[
           _InfoRow(
               l.sampleRate, '${info.deviceRate} Hz / ${info.deviceCh} ch'),
