@@ -147,6 +147,43 @@ bool launchUnelevated(
   }
 }
 
+/// 打开 Windows「设置 → 系统 → 声音」小面板（W-01，2026-12-29）。
+///
+/// 不能经 explorer.exe 代理传 control.exe mmsys.cpl：explorer 会把参数
+/// 当普通路径解析失败并打开「文档」。ms-settings URI 直接交给 Settings
+/// 应用；提权向导下经 explorer 代理以中等完整性打开，避免 Settings
+/// 拒绝提权调用。失败时退回经典 mmsys.cpl 面板。
+bool openWindowsSoundSettings() {
+  if (!Platform.isWindows) return false;
+  if (!isElevated()) {
+    if (_shellOpen('ms-settings:sound', const [])) return true;
+    return _shellOpen(systemToolPath('control'), const ['mmsys.cpl']);
+  }
+  if (sizeOf<IntPtr>() == 8 &&
+      _launchWithLinkedToken(
+        systemToolPath('explorer'),
+        const ['ms-settings:sound'],
+        null,
+      )) {
+    return true;
+  }
+  final op = 'open'.toNativeUtf16();
+  final file = systemToolPath('explorer').toNativeUtf16();
+  final params =
+      windowsCommandLine('ms-settings:sound', const []).toNativeUtf16();
+  try {
+    if (ShellExecute(0, op, file, params, nullptr, 1) > 32) return true;
+  } finally {
+    calloc.free(op);
+    calloc.free(file);
+    calloc.free(params);
+  }
+  if (launchUnelevated(systemToolPath('control'), const ['mmsys.cpl'])) {
+    return true;
+  }
+  return _shellOpen(systemToolPath('control'), const ['mmsys.cpl']);
+}
+
 bool _shellOpen(String exe, List<String> args, {String? workingDirectory}) {
   final op = 'open'.toNativeUtf16();
   final file = exe.toNativeUtf16();

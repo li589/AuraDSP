@@ -914,7 +914,7 @@ class _SetupShellState extends State<SetupShell> {
         }
       }
       if (widget.args.mode == SetupMode.install && _openSound) {
-        await _launchExternal(systemToolPath('control'), const ['mmsys.cpl']);
+        openWindowsSoundSettings();
       }
     }
     await _closeWindow();

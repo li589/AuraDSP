@@ -22,10 +22,6 @@ Future<void> main(List<String> argv) async {
     window.setSize(const Size(920, 600).toNative(), false);
     window.center();
     window.title = 'AuraDSP Setup';
-    window.isWindowControlButtonsVisible = false;
-    window.titleBarStyle = TitleBarStyle.hidden;
-    window.setFrameless(true);
-    window.isResizable = false;
   }
   // INS-60：提权校验失败关闭，但须给用户可见说明——此前抛错未捕获，
   // 进程以未处理异常退出、无从诊断（右键以管理员运行向导即命中）。
