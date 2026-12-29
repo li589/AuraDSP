@@ -169,9 +169,9 @@
 
 **【2026-12-13 已修复】**按修法一：`setLiveprogSliderVal` 的整数/enum 分支改走 `_scheduleLiveprogCodeReload`，与浮点滑块同一套先发后补节流（35 ms）；`setLiveprogCode` 开头取消挂起的补发定时器，避免新代码已应用、旧代码的补发随后又到。`liveprog_slider_realtime_sync_test.dart` 新增 4 例（enum 窗口合并且补发末值；整数步进 5 tick → 2 次下发；一组离散滑块 → 2 次；应用新代码取消挂起补发），文件 10/10；三条变异（恢复旁路、去掉补发、去掉取消）各变红。残留：每次下发仍在音频 isolate 内同步编译，只是频次降到至多每 35 ms 一次；修法二（把 EEL 编译移出音频 isolate）是架构项，未做。
 
-**【2026-12-14 修法二已立项（owner 裁定）】** 见 [APP1-20 修法二立项](../../10-架构/APP1-20修法二-EEL编译移出音频isolate-立项-2026-12-14.md)：S1 App 编译 worker（`audio_slots.dart` 同型，handle 按地址传入）、S1b 桥模式、S2 引擎编译不持 `ctrl_mutex`（快速 setter 不再等编译）、S3 可选全控制离线程；含 G1–G5 验收判据与四项待裁定。开工待 owner 排期。
+**【2026-12-14 修法二已立项（owner 裁定）】** 见 [APP1-20 修法二立项](../../90-归档/10-架构/APP1-20修法二-EEL编译移出音频isolate-立项-2026-12-14.md)：S1 App 编译 worker（`audio_slots.dart` 同型，handle 按地址传入）、S1b 桥模式、S2 引擎编译不持 `ctrl_mutex`（快速 setter 不再等编译）、S3 可选全控制离线程；含 G1–G5 验收判据与四项待裁定。开工待 owner 排期。
 
-**【2026-12-25 已完工】** 修法二已按 owner 裁定 1A/2A/3A/4A 落地（提交 `2448ed1c`）：EEL 编译移出音频 isolate（常驻 worker + 1A 队列）、三桥同轮 worker 化、引擎编译/安装分离与 `ctrl_mutex` 收窄；实施记录见 [APP1-20 修法二实施](../../20-执行/APP1-20修法二-EEL编译移出音频isolate-实施-2026-12-25.md)。真机编译窗口 3A 测量通过（2026-12-25；增量 0/0/0、p99 7.73 ms、writeGap max 19.52 ms ≤ 40 ms）。
+**【2026-12-25 已完工】** 修法二已按 owner 裁定 1A/2A/3A/4A 落地（提交 `2448ed1c`）：EEL 编译移出音频 isolate（常驻 worker + 1A 队列）、三桥同轮 worker 化、引擎编译/安装分离与 `ctrl_mutex` 收窄；实施记录见 [APP1-20 修法二实施](../../90-归档/20-执行/APP1-20修法二-EEL编译移出音频isolate-实施-2026-12-25.md)。真机编译窗口 3A 测量通过（2026-12-25；增量 0/0/0、p99 7.73 ms、writeGap max 19.52 ms ≤ 40 ms）。
 
 - 位置：app/auradsp_app/lib/core/state.dart:1476,1488
 - 类别：性能/并发与RT

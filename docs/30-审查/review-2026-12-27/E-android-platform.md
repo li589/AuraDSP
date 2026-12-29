@@ -22,6 +22,8 @@
 | RV27-E-08 | 低 | `installer/build/android/build.py:139`、`installer/packkit/android/signing.py:289` | 两处 `find_android_sdk` 解析 `local.properties` 的 `sdk.dir=` 未做 properties 反转义（Windows `D\:\\...` 形态得到假路径），而 `build_watch_dex.py:84`/`build_module.py` 已有 `_unescape_properties`；env/toolchain 均缺失时回退链断裂。 | 否：复用既有反转义函数。 |
 | RV27-E-09 | 低 | `installer/packkit/android/signing.py:42` | `_load_toolchain` 及各 toolchain 读取全吞异常返回空，toolchain 签名配置写坏与未配置不可区分，自动升 production 静默降级为 debug 告警交付；单测全 mock 该层，真实解析路径无端到端覆盖。 | 否：保留「缺失只告警」裁定，仅需把解析失败原因打进告警。 |
 
+**【2026-12-29 复核已完成】** RV27-E-01～E-09 全部已修：E-01/E-02/E-06/E-07/E-08/E-09 由 `ededc7cd5` 落地（aidl-gen 印章与原子替换、dex 工具版本声明、KSU 全输入新鲜度、sdk.dir 反转义、toolchain 错误显形）；E-03/E-04/E-05 由 `2b0d7172c` 落地（HAL seqlock 全 seq_cst、W17 夹具、重钉失败入影子与注释订正）。验证见《完整代码审查-2026-12-27》修复总账 W2 与 `smoke_android_hal_engine_host`。
+
 ## 声称修复核查结论
 
 - **f0653ffe（HAL 前置 + aidl-gen 自动生成）**：大部属实。`hal_prerequisites` 覆盖 NDK/toolchain/CMake/Ninja/aidl/HAL CMakeLists，`build_hal` 缺 Ninja 抛 `HalUnavailable`、aidl-gen 缺失自动生成，`cli._preflight` 在 `--build` 时查前置且 require 缺前置 FAIL、auto WARN；单测覆盖生成分组（5 组调用）与失败不留半成品。但「临时目录原子替换」不成立（E-02），生成物新鲜度无校验（E-01），且 `release_plan.AndroidPlan.preflight` 未同步查 HAL 前置（只看 .so 是否在位，`release_plan.py:102`）——require 路径靠 prepare 阶段 `build_hal` 抛错兜底，不静默，但预检结论与 cli 口径不一致（并入 E-07 背景，未单列）。

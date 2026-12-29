@@ -35,6 +35,7 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 ## 中
 
 ### RV18-APP-02 Android systemFx 新 comp 参数只进签名、DP 桥不消费
+**【2026-12-29 复核已完成】** 已修：Android `SystemFxBridge` 已消费 `compAttack`/`compRelease`/`compKnee`（当前 Kotlin 读取三键；见 `state_audio_android.dart` 快照）。
 - 位置：`lib/core/state/state_audio_android.dart:128-135,888-897`；`SystemFxBridge.kt:190-214`
 - 证据：快照/签名新增 knee/mix/attack/release/scHpf，Kotlin 仍只读 threshold/ratio/timeconstant，attack 硬编码 20ms、knee 6dB。（2026-12-21：compTimeconstant 已从签名/快照退役，Kotlin release 缺失固定回退 0.14s，见 `21f5bafb`）
 - 影响：systemFx 下改这些参数触发同步却不改变处理，UI 与系统处理静默分叉。
@@ -54,27 +55,32 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 - 建议：replay 代际 token，await 后复验；或 HRIR 恢复移出关键段串行化。
 
 ### RV18-APP-05 HeadTracker 并发 start 失败回调误关已开启头追
+**【2026-12-29 复核已完成】** 已修：`HeadTracker` 增加 `_generation` 代际，旧 start 失败不再关闭后发成功实例（`head_tracker.dart:27,52,62`）。
 - 位置：`lib/core/state/state_effects.dart:338-352,490-521`
 - 证据：bind pending/failed 时改端口不重启/不重试；start 回调 `!ok` 无条件关 spatialHeadTrack，不校验代际，先发者被 supersede 返回 false 会关掉后发者已成功的头追。
 - 建议：回调带启动代际；pending/failed 态端口变更也重启。
 
 ### RV18-APP-06 3D 环绕逆时针时声场图完全冻结
+**【2026-12-29 复核已完成】** 已修：`motionSpeed != 0` 门控、时长取 `abs()`、yaw 带符号（`spatial_stage_view.dart:80-97`）。
 - 位置：`lib/features/effects/spatial_stage_view.dart:76-88,216`；`spatial_card.dart:306-320`
 - 证据：`_syncOrbit`/`showOrbit` 要求 `motionSpeed > 0`，负速 stop+归零；新增逆时针按钮正是置负速，状态行显示 -30°/s 图却不动。速度 0 时 chip 仍显示顺时针已选。
 - 建议：以 `!= 0` 门控、时长 abs()、yaw 带符号；补负速测试。
 
 ### RV18-APP-07 经典模式频带权重编辑入口被删，零权重不可见不可修
+**【2026-12-29 复核已完成】** 已闭合：owner 2026-12-24 裁定取消逐段权重入口；2026-12-27 F-04 进一步取消逐段权重功能（提交 `18d857e00`）。
 **【2026-12-21 复核已完成】** 批 E18 已删孤儿 comp_band_editor / compEffectiveRatio。
 - 位置：`lib/features/effects/comp_card.dart:179-231`；`effects_page.dart`（comp_band_editor 成孤儿）
 - 证据：compGains 仍是真实引擎参数，但 lib 无 UI 调用 setCompGain（仅 param_schema setter）；全零警告/恢复按钮与对应测试一并删除，l10n 键成死键。出厂预设 All Effects Off 的 gain1..7 全 0，从该预设单独开压缩器经典模式静默无衰减。
 - 建议：恢复权重编辑或零权重警告+恢复；或经典模式规范化权重并明示；删孤儿文件/死键。
 
 ### RV18-APP-08 MB 段频率滑块线性刻度，低段不可调
+**【2026-12-29 复核已完成】** 已修：`comp.freq1..7` 的 ParamSpec 已补 `unit: 'Hz'`（`param_schema.dart:1885-1937`）。
 - 位置：`comp_card.dart:327-332`；`param_schema.dart:1815-1875`；`effects_page.dart:336-339`
 - 证据：compFreqs unit 为空，ValueSlider 不走对数；95Hz 在轨道前 0.4%，拖 1px 跳约 60Hz；数值编辑标题显示 `Frequency ()`。
 - 建议：spec 补 unit Hz 或 ParamSlider 加 logScale 透传。
 
 ### RV18-APP-09 撤销通知被同文去重吞掉，过期撤销可覆盖后续编辑
+**【2026-12-29 复核已完成】** 已修：带 `onAction` 的通知绕过去重，撤销回调判 `mounted`（`state.dart:1910-1922`、`find_replace_bar.dart:258-267`）。
 - 位置：`lib/features/liveprog/find_replace_bar.dart:249-258`；`liveprog_page.dart:1223-1236`；`lib/core/state.dart:1745-1762`
 - 证据：postNotice 以 (level|text) 10 秒去重，不考虑 onAction；两次同文替换第二次撤销被丢，剩下的撤销指向第一次 prevValue。撤销闭包不校验当前文本；查找栏关闭后回调还会对已释放 State 调 _performSearch（setState/disposed controller）。
 - 影响：一次撤销回退两次编辑、覆盖新编辑或抛 FlutterError。
@@ -87,6 +93,7 @@ M-3/M-8/M-9/M-10/M-11/M-16 及 H-2/H-3 的修复点不在 app/ 内，未在本�
 - 建议：放宽上限或与客户端活跃度挂钩；封顶后继续排空；ping 被拒短暂重试 spawn。
 
 ### RV18-APP-11 自动声道档选 7.1 静默切手动 8 声道
+**【2026-12-29 复核已完成】** 已修：5.1.2 布局整体移除，自动档不再静默切手动（`d0d8dae2`；见 `residual-recheck-2026-12-24.md`）。
 - 位置：`lib/features/settings/settings_audio_tab.dart:421-441`；`state_core.dart:1571-1584`
 - 证据：布局控件只看 effectiveChannelCount==8；自动档点击调用 setChannelsLayout(1) 内部 setManualChannelsCount(8)，静默改模式；存量手动值恰为 8 时又保留自动档，与 setChannelsCountMode(0) 清布局口径不一致。
 - 建议：布局仅手动 8 时出现，或选择前明示将锁定手动；统一自动档布局保留口径。

@@ -21,6 +21,7 @@ APP1-42 [中] 仍在 — app/auradsp_app/lib/core/liveprog/eel_templates.dart:17
 APP1-45 [中] 部分修 — app/auradsp_app/lib/core/presets.dart:510 saveUserPreset 返回值已查、保存失败返回 null；但导入 :491 仍只验 schemaVersion、空 params 可入列，应用 :591 _mergeDefaults 全量复写默认。
 - APP1-45 → **2026-12-28 已修**（无名文件拒绝导入；空 params 为合法的「恢复默认」形态，加日志）。
 APP1-46 [中] 部分修 — app/auradsp_app/lib/core/presets.dart:709 节级失败已置 presetDirty/presetPartiallyApplied 且 loadPreset 返回 skipped、面板提示；但 :699,704 仍锚定 active 并重算指纹、节内已应用不回滚，state_session.dart:652 loadPreset 仍无条件 scheduleAutoSave 固化半应用状态。
+- **【2026-12-29 复核已完成】** 已修：预设应用期禁自动保存（提交 `3bf3afb65`；见待处理列表 §2）。
 APP1-49 [中] 仍在 — app/auradsp_app/lib/core/eel_slider_parser.dart:165,169 replaceVariableValue 仍 replaceAllMapped 改写全部同名数值赋值（不限 @init 声明行），候选名含 displayName 首个标识符，对齐结果写入 lpCode/lpDraftCode（state.dart:1535）并自动保存，裁定点：限定声明行/候选名来源。
 - APP1-49 → **2026-12-28 复核改列裁定**（displayName 候选是有意设计，9 条测试钉住；收紧改写范围未动）。
 
@@ -31,12 +32,14 @@ APP1-49 [中] 仍在 — app/auradsp_app/lib/core/eel_slider_parser.dart:165,169
 仓库 `~/workspace/AuraDSP`，HEAD `62c4c6f7`。证据路径相对 `app/auradsp_app/lib/`。
 
 APP1-55 [中] 仍在 — `engine/audio_isolate.dart:1498,2912,2962,3004,3233,3409,2494,2228,1018,530,4121` 命令监听与泵同 isolate，harvest/baseline save/loadPreset、桥插件 load/unload、文件解码、setParamStr、ASIO detect、四槽卸载仍同步执行，泵仍 `await Future.delayed` 轮询；裁定点为是否把这些慢操作移出泵 isolate。
+- **【2026-12-29 复核已完成】** 代码侧闭合：残余 `replaySession`/`detect` 已迁控制 worker（见残留项目单 §5.2 与待处理列表 §4 真机项）。
 APP1-58 [低] 仍在 — `engine/audio_isolate.dart:1342,4214,4228,1433` VAIO 启动失败恒登记 5 秒后自动重试且无计数/退避，`BridgeDeathGate` 只用于桥死亡回收，WASAPI 未恢复时可无限循环；裁定点为重试上限/退避策略。
 APP1-60 [中] 仍在 — `engine/audio_isolate_apo.dart:174-175` 转换缓存仍只比 id 对应源路径文本，`engine/apo_transit.dart:76-84,519,534` 的 `isTransitPath` 不验存在/类型且 `_copied` 命中不验 dest 存在，副本被删仍可发布悬空路径；裁定点为缓存失效与存在性校验口径。 **【2026-12-22 复核完成（部分修）· bf1de5f9：源仅普通文件、64MiB 上限、目标扩展名 basename 白名单与根内二次校验】** **【2026-12-22 已修存在性：51d5be23 isTransitPath 验普通文件存在、_copied 命中验目标存在并重写】** **【2026-12-22 已修缓存失效：bf254e71 源 size/mtime/changed stamp + 目标存在性命中校验 + 复制前后复验，源覆盖/删除/目标删除均失效；仅 size 与 mtime 同时被手工还原的极端替换不覆盖】**
 APP1-65 [中] 仍在 — `engine/audio_isolate_linux.dart:245,279,349,399` 捕获失败只发 capture-lost 而 `_capture` 不清空，`reportStatus/_statusEvent` 仍以 `_capture != null` 报 active，`core/state/state_audio_linux.dart:149` 系统监听周期发 `linuxstatus` 会把状态翻回已建立而源恒静音；裁定点为失效态是否入状态真值。
 - APP1-65 → **2026-12-28 已修**（active 并入采集源 failed 标志；Linux 与 Windows 同口径）。
 APP1-66 [中] 仍在 — `engine/audio_isolate.dart:2623,2626,4736,2237,2804` 命令/泵路径同步调用 Linux `applyMode/reportStatus`、Windows `reinitOutput`、APO `onString/flushAll`，其内含 `engine/audio_isolate_linux.dart:322,475` 的 probeAll/ensureVirtualSink、`engine/audio_isolate_windows.dart:345-349` 的 COM 输出重建、`engine/audio_isolate_apo.dart:446,513` 的中转读哈希复制；裁定点同 APP1-55 的 isolate 分工。
 APP1-70 [中] 仍在 — `engine/bridge_plugin_ffi.dart:207-218` 桥插件 load/unload 仍为无超时同步 FFI，`engine/audio_isolate.dart:3233,3409` 命令路径与 `engine/bridge_manager.dart:580-588` 的 `replayPluginMirror` 均在音频 isolate 直接调用，插件挂死可楔死泵；裁定点为隔离/超时方案。
+- **【2026-12-29 复核已完成】** 代码侧闭合：桥插件 worker 与超时落地（见残留项目单 §5.2；真机时序待验）。
 APP1-71 [中] 仍在 — `engine/audio_wav.dart:15,127` `decodeWavFile` 仍整文件 `readAsBytesSync` 且无大小上限（MP3 对照 64MB），`engine/audio_isolate.dart:2494,2503` 多声道 fold+raw 两遍解码仍在泵 isolate 同步执行，`engine/audio_isolate.dart:3933` 的 `maxFileMb` 只喂引擎 `gate.maxFileMb`；裁定点为 WAV 上限与解码移出泵 isolate。 **【2026-12-22 复核完成 · 仍开；计划见《APP中优先级修复计划-2026-12-22》】** **【2026-12-22 已修：10cdc6e2 解码前按 maxFileSizeMb 闸大小；42eec83a 播放源 WAV/MP3 解码全部改到一次性 worker isolate，音频 isolate 仅 await 并丢弃旧 sourceReqId 结果】**
 APP1-72 [中] 仍在 — `engine/audio_out/pulse_context.dart:674` 残留模块仍以 `arg.contains(virtualSinkName)||arg.contains(virtualSinkDescription)` 子串判定而未解析 `sink_name` token，`:34-53` 的 `pickLoopbackSource` 仍首个含 loopback/snd_aloop 的 `.monitor` 胜出，`:28-29` 卡表只查子串 `Loopback`，无精确匹配守卫；裁定点为匹配严格度。
 APP1-74 [中] 仍在 — `engine/audio_out/audio_out_linux.dart:234-279` 与 `engine/audio_out/audio_out_alsa.dart:136-248` 的 write 仍仅等宽直拷、目标 2ch 取 FL/FR、其余不等宽只写前两声道补零，未对齐 `engine/audio_out/audio_out_wasapi.dart:159` 的 `wasapiInverseChannelMap`，不等宽时 C/LFE/环绕整组清零；裁定点为 Linux 两路是否做完整声道映射/下混。
