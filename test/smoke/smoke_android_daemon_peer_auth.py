@@ -42,6 +42,7 @@ DAEMON_DIR = os.path.join(APP, "android", "daemon", "src", "com", "auradsp", "wa
 DAEMON_MAIN = os.path.join(DAEMON_DIR, "WatchDaemon.java")
 PEER_AUTH = os.path.join(DAEMON_DIR, "PeerAuth.java")
 PACKAGE_WATCH = os.path.join(DAEMON_DIR, "PackageWatch.java")
+SESSION_PARSER = os.path.join(DAEMON_DIR, "SessionParser.java")
 DAEMON_CLIENT = os.path.join(APP, "android", "app", "src", "main", "kotlin",
                              "com", "auradsp", "app", "WatchDaemonClient.kt")
 DAEMON_DEX = os.path.join(APP, "android", "app", "src", "main", "assets",
@@ -88,6 +89,7 @@ print("== [A] 源码接线 ==")
 daemon = read(DAEMON_MAIN)
 peer_auth = read(PEER_AUTH)
 package_watch = read(PACKAGE_WATCH)
+session_parser = read(SESSION_PARSER)
 client = read(DAEMON_CLIENT)
 serve = method_body(daemon, "private void serve(LocalSocket client) {")
 main_body = method_body(daemon, "public static void main(String[] args) {")
@@ -123,6 +125,27 @@ check("客户端拉起脚本在类名后带本进程 uid",
 # 纯判定类不得依赖 Android API（否则主机夹具编译不出来）。
 check("PeerAuth 不依赖 Android API", "import android" not in peer_auth)
 check("PackageWatch 不依赖 Android API", "import android" not in package_watch)
+check("SessionParser 不依赖 Android API", "import android" not in session_parser)
+
+# AND-20：守护进程排除 App 自身（ownerUid）与 audioserver（1047），
+# 不再用守护进程自己的 root uid 0 作排除。
+check("SessionParser 定义 AID_AUDIOSERVER=1047 并统一排除",
+      "AID_AUDIOSERVER = 1047" in session_parser
+      and "isExcludedUid(uid, selfUid)" in session_parser
+      and "uid == selfUid || uid == AID_AUDIOSERVER" in session_parser)
+check("EffectCore.sessionList 接收 selfUid 并传给 SessionParser",
+      "public List<SessionParser.Entry> sessionList(int selfUid)" in read(
+          os.path.join(DAEMON_DIR, "EffectCore.java"))
+      and "SessionParser.parse(dump, selfUid, pkgMap)" in read(
+          os.path.join(DAEMON_DIR, "EffectCore.java")))
+check("WatchDaemon 用 ownerUid 调 sessionList",
+      "core.sessionList(ownerUid)" in daemon)
+session_dump = read(os.path.join(
+    APP, "android", "app", "src", "main", "kotlin", "com", "auradsp", "app",
+    "SessionDump.kt"))
+check("App 侧 SessionDump 同步排除 audioserver",
+      "AID_AUDIOSERVER = 1047" in session_dump
+      and "uid == selfUid || uid == AID_AUDIOSERVER" in session_dump)
 
 check("finding-20 巡检查询包 UID 并限定 owner 用户",
       "pm list packages --user " in watchdog
@@ -178,6 +201,7 @@ print("\n== [B] PeerAuth + PackageWatch 行为夹具（主机 JVM） ==")
 DRIVER = r'''
 import com.auradsp.watch.PeerAuth;
 import com.auradsp.watch.PackageWatch;
+import com.auradsp.watch.SessionParser;
 
 public final class PeerAuthDriver {
     private static int fails = 0;
@@ -259,6 +283,33 @@ public final class PeerAuthDriver {
                   && flaky.failureCount() == 0
                   && flaky.observe(1, "", owner) == PackageWatch.RETRY);
 
+        final String dump =
+            "Players:\n"
+            + "  Player 0:\n"
+            + "    Session Id: 11 UID: 10234 Attributes: a Content type: MUSIC Usage: MEDIA\n"
+            + "    Session Id: 12 UID: 1047 Attributes: a Content type: MUSIC Usage: MEDIA\n"
+            + "    Session Id: 13 UID: 1000 Attributes: a Content type: MUSIC Usage: MEDIA\n"
+            + "    Session Id: 14 UID: 10345 Attributes: a Content type: MUSIC Usage: MEDIA\n"
+            + "    Session Id: 15 UID: 0 Attributes: a Content type: MUSIC Usage: MEDIA\n";
+        java.util.HashMap<Integer, String> pkgOfUid = new java.util.HashMap<>();
+        pkgOfUid.put(10234, "com.auradsp.app");
+        pkgOfUid.put(1047, "audioserver");
+        pkgOfUid.put(1000, "android");
+        pkgOfUid.put(10345, "com.example.player");
+        pkgOfUid.put(0, "root");
+        java.util.List<SessionParser.Entry> parsed = SessionParser.parse(dump, owner, pkgOfUid);
+        java.util.Set<Integer> uids = new java.util.HashSet<>();
+        for (SessionParser.Entry e : parsed) uids.add(e.uid);
+        check("SessionParser excludes owner uid", !uids.contains(owner));
+        check("SessionParser excludes audioserver 1047", !uids.contains(1047));
+        check("SessionParser keeps other app uid", uids.contains(10345));
+        check("SessionParser keeps system uid 1000", uids.contains(1000));
+        check("SessionParser keeps root uid 0 when selfUid is app", uids.contains(0));
+        check("SessionParser.isExcludedUid matches owner and audioserver",
+              SessionParser.isExcludedUid(owner, owner)
+              && SessionParser.isExcludedUid(1047, owner)
+              && !SessionParser.isExcludedUid(1000, owner));
+
         if (fails == 0) {
             System.out.println("==== ALL PASS (fail=0)");
         } else {
@@ -300,6 +351,12 @@ EXPECTED_PASS = (
     "first two transient failures only retry",
     "third consecutive transient failure becomes unavailable",
     "successful same-uid observation resets failure streak",
+    "SessionParser excludes owner uid",
+    "SessionParser excludes audioserver 1047",
+    "SessionParser keeps other app uid",
+    "SessionParser keeps system uid 1000",
+    "SessionParser keeps root uid 0 when selfUid is app",
+    "SessionParser.isExcludedUid matches owner and audioserver",
 )
 # 反向对照必须红在这些判别断言上（编译失败、驱动没跑起来不算信号活）。
 DISCRIMINATING_ALWAYS_ALLOW = (
@@ -328,13 +385,17 @@ def find_jdk():
     return javac, java
 
 
-def compile_and_run(javac, java, peer_auth_source, package_watch_source, workdir):
+def compile_and_run(javac, java, peer_auth_source, package_watch_source,
+                    session_parser_source, workdir):
     with open(os.path.join(workdir, "PeerAuth.java"), "w", encoding="utf-8",
               newline="\n") as handle:
         handle.write(peer_auth_source)
     with open(os.path.join(workdir, "PackageWatch.java"), "w", encoding="utf-8",
               newline="\n") as handle:
         handle.write(package_watch_source)
+    with open(os.path.join(workdir, "SessionParser.java"), "w",
+              encoding="utf-8", newline="\n") as handle:
+        handle.write(session_parser_source)
     with open(os.path.join(workdir, "PeerAuthDriver.java"), "w",
               encoding="utf-8", newline="\n") as handle:
         handle.write(DRIVER)
@@ -344,6 +405,7 @@ def compile_and_run(javac, java, peer_auth_source, package_watch_source, workdir
         [javac, "-encoding", "UTF-8", "-d", out_dir,
          os.path.join(workdir, "PeerAuth.java"),
          os.path.join(workdir, "PackageWatch.java"),
+         os.path.join(workdir, "SessionParser.java"),
          os.path.join(workdir, "PeerAuthDriver.java")],
         capture_output=True, timeout=COMPILE_SECONDS)
     if build.returncode != 0:
@@ -359,13 +421,15 @@ def fixture_failing_labels(output):
     return [label for label in EXPECTED_PASS if ("FAIL  " + label) in output.splitlines()]
 
 
-def run_behavior_fixture(peer_auth_source, package_watch_source, tag):
+def run_behavior_fixture(peer_auth_source, package_watch_source,
+                         session_parser_source, tag):
     """返回 (rc, 输出)；编译失败或驱动没跑起来时 rc=None。"""
     javac, java = find_jdk()
     workdir = tempfile.mkdtemp(prefix="auradsp_peer_auth_%s_" % tag)
     try:
         rc, output = compile_and_run(javac, java, peer_auth_source,
-                                     package_watch_source, workdir)
+                                     package_watch_source,
+                                     session_parser_source, workdir)
     except subprocess.TimeoutExpired:
         return None, "timeout"
     finally:
@@ -389,7 +453,8 @@ else:
               "PackageWatch.java 里找不到 UID 比较，反向对照需同步更新")
         anchors_ok = False
     if anchors_ok:
-        rc, output = run_behavior_fixture(peer_auth, package_watch, "current")
+        rc, output = run_behavior_fixture(peer_auth, package_watch,
+                                          session_parser, "current")
         for line in output.splitlines():
             if line.startswith(("PASS", "FAIL", "====")):
                 print("  " + line)
@@ -407,7 +472,7 @@ else:
         # 反向对照 1：判定改成恒放行（= 修前无鉴权的等价物）。
         rc, output = run_behavior_fixture(
             peer_auth.replace(REAL_DECISION, "return true;"),
-            package_watch, "always_allow")
+            package_watch, session_parser, "always_allow")
         red = fixture_failing_labels(output)
         check("反向对照：恒放行必须在判别断言上变红",
               rc == 1 and all(label in red for label in DISCRIMINATING_ALWAYS_ALLOW),
@@ -416,7 +481,7 @@ else:
         # 反向对照 2：去掉无主拒绝（没有所有者时 peerUid == ownerUid 仍可能成立）。
         rc, output = run_behavior_fixture(
             peer_auth.replace(REAL_DECISION, "return peerUid == ownerUid;"),
-            package_watch, "no_owner_guard")
+            package_watch, session_parser, "no_owner_guard")
         red = fixture_failing_labels(output)
         check("反向对照：去掉无主拒绝必须判红",
               rc == 1 and all(label in red for label in DISCRIMINATING_NO_OWNER_GUARD),
@@ -426,7 +491,7 @@ else:
         rc, output = run_behavior_fixture(
             peer_auth,
             package_watch.replace(UID_DECISION, "if (false) {"),
-            "ignore_uid_change")
+            session_parser, "ignore_uid_change")
         red = fixture_failing_labels(output)
         check("反向对照：忽略 UID 变化必须判红",
               rc == 1 and all(label in red
