@@ -277,6 +277,39 @@ void main() {
         isTrue,
       );
     });
+
+    test('exitCodeForResult 退出码契约（INS-51）', () {
+      expect(exitCodeForResult(null), kExitFailure);
+      expect(exitCodeForResult(const EngineResult(ok: false)), kExitFailure);
+      expect(exitCodeForResult(const EngineResult(ok: true)), kExitSuccess);
+      expect(
+        exitCodeForResult(
+          const EngineResult(ok: true, degradedReasons: ['x']),
+        ),
+        kExitDegraded,
+      );
+      expect(
+        exitCodeForResult(const EngineResult(ok: true, rebootRequired: true)),
+        kExitRebootRequired,
+      );
+      // 优先级：需重启 > 降级；失败 > 需重启。
+      expect(
+        exitCodeForResult(
+          const EngineResult(
+            ok: true,
+            rebootRequired: true,
+            degradedReasons: ['x'],
+          ),
+        ),
+        kExitRebootRequired,
+      );
+      expect(
+        exitCodeForResult(
+          const EngineResult(ok: false, rebootRequired: true),
+        ),
+        kExitFailure,
+      );
+    });
   });
 
   group('SetupArgs.parse', () {
@@ -405,6 +438,15 @@ void main() {
     test('缺参数不崩', () {
       final a = SetupArgs.parse([]);
       expect(a.hasPayload, isFalse);
+    });
+
+    test('silentLike 覆盖 --silent 与提权续跑（INS-51）', () {
+      expect(SetupArgs.parse([]).silentLike, isFalse);
+      expect(SetupArgs.parse(['--silent']).silentLike, isTrue);
+      expect(SetupArgs.parse(['/silent']).silentLike, isTrue);
+      expect(SetupArgs.parse(['/S']).silentLike, isTrue);
+      expect(SetupArgs.parse(['--auto-start']).silentLike, isTrue);
+      expect(SetupArgs.parse(['--auto-uninstall']).silentLike, isTrue);
     });
   });
 

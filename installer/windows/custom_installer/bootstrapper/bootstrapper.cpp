@@ -45,8 +45,28 @@ constexpr std::uint64_t kFooterSize = 80;
 constexpr std::uint64_t kMaxWizardBytes = 512ull << 20;   // sanity cap
 constexpr std::uint64_t kMaxPayloadBytes = 4ull << 30;    // sanity cap
 
+bool HasSilentFlag(const wchar_t* cmdLine) {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(cmdLine, &argc);
+    if (!argv) return false;
+    bool silent = false;
+    for (int i = 1; i < argc; ++i) {
+        if (wcscmp(argv[i], L"--silent") == 0 ||
+            wcscmp(argv[i], L"/silent") == 0 ||
+            wcscmp(argv[i], L"/S") == 0) {
+            silent = true;
+            break;
+        }
+    }
+    LocalFree(argv);
+    return silent;
+}
+
 int Fail(const wchar_t* msg) {
-    MessageBoxW(nullptr, msg, L"AuraDSP Setup", MB_OK | MB_ICONERROR);
+    // INS-51：静默/无人值守失败不弹模态框（会挂死），直接返回失败码。
+    if (!HasSilentFlag(GetCommandLineW())) {
+        MessageBoxW(nullptr, msg, L"AuraDSP Setup", MB_OK | MB_ICONERROR);
+    }
     return 1;
 }
 
@@ -1049,11 +1069,7 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
             OpenMutexW(SYNCHRONIZE, FALSE, L"AuraDSP-Setup-Instance");
         if (existing) {
             CloseHandle(existing);
-            std::wstring tail0 = CommandLineTail(GetCommandLineW());
-            bool silent =
-                tail0.find(L"/silent") != std::wstring::npos ||
-                tail0.find(L"--silent") != std::wstring::npos ||
-                tail0.find(L"/S") != std::wstring::npos;
+            const bool silent = HasSilentFlag(GetCommandLineW());
             if (!silent) {
                 MessageBoxW(
                     nullptr,
@@ -1304,10 +1320,18 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
         return Fail(L"Failed to launch the setup wizard.");
     }
     CloseHandle(pi.hThread);
+    const bool silent = HasSilentFlag(GetCommandLineW());
+    int wizardExitCode = 0;
+    bool haveWizardExitCode = false;
     if (protectedMode) {
         // 受保护会话由 bootstrapper 创建，收尾也由 bootstrapper 负责
         // （elevated resume 与提权直启同口径）。
         WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD code = 0;
+        if (GetExitCodeProcess(pi.hProcess, &code)) {
+            wizardExitCode = static_cast<int>(code);
+            haveWizardExitCode = true;
+        }
         // Give the protected-session cleanup script time to remove locked files
         // and its own session before the bootstrapper applies the final sweep.
         for (int attempt = 0; attempt < 100 &&
@@ -1316,7 +1340,18 @@ int APIENTRY wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
             Sleep(100);
         }
         CleanupSession(session, protectedMode);
+    } else if (silent) {
+        // INS-51：非受保护静默安装/卸载等待向导结束并透传退出码。
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD code = 0;
+        if (GetExitCodeProcess(pi.hProcess, &code)) {
+            wizardExitCode = static_cast<int>(code);
+            haveWizardExitCode = true;
+        }
     }
     CloseHandle(pi.hProcess);
+    if (elevation.resume || silent) {
+        return haveWizardExitCode ? wizardExitCode : 1;
+    }
     return 0;
 }
