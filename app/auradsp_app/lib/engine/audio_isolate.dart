@@ -6096,21 +6096,68 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       channelsMode: cm,
                       binauralActive: binauralOn,
                     );
+              final actual = applyEngineChannels(want);
               if (rawMulti != null &&
-                  want > 2 &&
-                  applyEngineChannels(want) == rawMulti.rawCh) {
-                if (srcPaused) {
-                  inBufEng.fillRange(0, frames * rawMulti.rawCh, 0);
+                  rawMulti.hasRaw &&
+                  rawMulti.rawCh > 0 &&
+                  rawMulti.rawCh <= 8) {
+                final rawCh = rawMulti.rawCh;
+                if (rawCh == actual) {
+                  if (srcPaused) {
+                    inBufEng.fillRange(0, frames * rawCh, 0);
+                  } else {
+                    rawMulti.fillRaw(inBufEng, frames, engineRateInt);
+                  }
                 } else {
-                  rawMulti.fillRaw(inBufEng, frames, engineRateInt);
+                  // outBufEng 先作 raw scratch；按 channels.mode 统一重映射
+                  // （矩阵折叠 / 离散截断），随后 process 覆写 outBufEng。
+                  if (srcPaused) {
+                    outBufEng.fillRange(0, frames * rawCh, 0);
+                  } else {
+                    rawMulti.fillRaw(outBufEng, frames, engineRateInt);
+                  }
+                  final rc = lib!.remapChannels(
+                    outPtrEng8,
+                    rawCh,
+                    inPtrEng,
+                    actual,
+                    frames,
+                    cm,
+                  );
+                  if (rc != 0) {
+                    throw StateError(
+                      'channel remap failed: rawCh=$rawCh '
+                      'engineCh=$actual mode=$cm rc=$rc',
+                    );
+                  }
                 }
-                lib!.process(handle!, inPtrEng, outPtrEng8, frames);
+                if (actual > 2) {
+                  lib!.process(handle!, inPtrEng, outPtrEng8, frames);
+                  engineMulti = true;
+                  if (procRounds == 1) {
+                    dbgLog('first process(multi ch=$actual)');
+                  }
+                } else {
+                  lib!.process(handle!, inPtrEng, outPtrEng, frames);
+                }
+              } else if (actual > 2) {
+                final rc = lib!.remapChannels(
+                  srcPtr,
+                  2,
+                  inPtrEng,
+                  actual,
+                  frames,
+                  cm,
+                );
+                if (rc != 0) {
+                  throw StateError(
+                    'stereo channel expansion failed: '
+                    'engineCh=$actual mode=$cm rc=$rc',
+                  );
+                }
+                lib.process(handle!, inPtrEng, outPtrEng8, frames);
                 engineMulti = true;
-                if (procRounds == 1) {
-                  dbgLog('first process(multi ch=$want)');
-                }
               } else {
-                applyEngineChannels(2);
                 if (procRounds == 1) {
                   dbgLog('first process: in0=${srcBuf[0]} in1=${srcBuf[1]}');
                 }
@@ -6215,8 +6262,32 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             }
             writtenDevFrames = writeDevice(inBufEng, rawSrc.rawCh);
           } else if (engineMulti) {
-            // 引擎输出 Nch：devCh==2 写 L/R；devCh>=N 写全部（环绕监听）。
-            writtenDevFrames = writeDevice(outBufEng, engineChCount);
+            // 引擎输出 Nch：devCh>=N 写全部（环绕监听）；引擎宽 > 设备宽时
+            // 按 channels.mode 统一重映射（矩阵折叠 / 离散截断），不交给
+            // 输出层做无条件折叠——离散逐声道绝不折叠。
+            var outSrc = outBufEng;
+            var outChCount = engineChCount;
+            if (engineChCount > w.channels) {
+              final outMode =
+                  paramMirror[ParamId.channelsMode]?.value.toInt() ?? 0;
+              final rc = lib!.remapChannels(
+                outPtrEng8,
+                engineChCount,
+                inPtrEng,
+                w.channels,
+                frames,
+                outMode,
+              );
+              if (rc != 0) {
+                throw StateError(
+                  'output channel remap failed: engineCh=$engineChCount '
+                  'devCh=${w.channels} mode=$outMode rc=$rc',
+                );
+              }
+              outSrc = inBufEng;
+              outChCount = w.channels;
+            }
+            writtenDevFrames = writeDevice(outSrc, outChCount);
           } else {
             writtenDevFrames = writeDevice(bypass ? srcBuf : engOut, 2);
           }

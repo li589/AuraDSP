@@ -11,16 +11,12 @@
  * 供 auradsp_get_component_latency_ms 与音频 isolate 的组件表使用；总延迟仍由
  * compute_latency 汇总。compute_latency 保持原有顺序，二者由测试交叉校验。 */
 /* 该拓扑下 comp 是否在设备率上消费（comp_process_mc / 设备率频段表）：
- *   - 离散多声道（mode=1, ch>2）或矩阵模式下流级粘滞判定为真多声道
- *     （mode=0, ch>2, mx_true_mc_latched）且非双耳折叠；
- *   - 其余（2ch 任意模式、矩阵立体声源、双耳折叠）走立体声链工作率。 */
+ *   - 离散多声道（mode=1, ch>2）且非双耳折叠；
+ *   - 其余（2ch 任意模式、矩阵模式任意输入宽度、双耳折叠）走立体声链工作率。 */
 static inline bool comp_runs_device_rate(auradsp_handle h, bool binaural_fold) {
     if (!h || binaural_fold) return false;
     if (h->pending_channels.load(std::memory_order_relaxed) <= 2) return false;
-    const int32_t mode = h->pending_mode.load(std::memory_order_relaxed);
-    if (mode == 1) return true;
-    return mode == 0 &&
-           h->mx_true_mc_latched.load(std::memory_order_relaxed) != 0;
+    return h->pending_mode.load(std::memory_order_relaxed) == 1;
 }
 
 namespace {
@@ -430,11 +426,10 @@ void apply_reverb(auradsp_handle h) {
 
 /* WP0 脚手架：混响路径判定（工程文档 §2）。
  *   0 = vendor Progenitor2 立体声路径：2ch（任意模式，process_impl 对
- *       ch<=2 一律走立体声链）、矩阵模式立体声源（mode=0 且未触发
- *       真多声道粘滞）、或双耳路径（spatial.binaural && spatial.enable
- *       && count>=4）。
- *   1 = 离散多声道 MC FDN 路径：mode=1 && count>2，或 mode=0 && count>2
- *       且本流已粘滞为真多声道（与 process_impl 的自动离散路由同源）。
+ *       ch<=2 一律走立体声链）、矩阵模式（mode=0，含真多声道输入，
+ *       第三轮 owner 裁定矩阵恒走矩阵链）、或双耳路径（spatial.binaural
+ *       && spatial.enable && count>=4）。
+ *   1 = 离散多声道 MC FDN 路径：mode=1 && count>2。
  * 注意：mode=1 + count=2 实际仍走立体声链（multichannel = ch>2），故按
  * vendor 路径计 30ms，与真实活跃的混响引擎一致。
  * reverb.engine 只读参数与 WP1 的 apply_reverb 必须共用本判定。 */
@@ -447,8 +442,7 @@ int reverb_path_kind(auradsp_handle h) {
         h->p.spatial_output.load(std::memory_order_relaxed) != 2 &&
         h->pending_channels.load(std::memory_order_relaxed) >= 4;
     if (binaural) return 0;
-    if (h->pending_mode.load(std::memory_order_relaxed) == 1) return 1;
-    return h->mx_true_mc_latched.load(std::memory_order_relaxed) != 0 ? 1 : 0;
+    return h->pending_mode.load(std::memory_order_relaxed) == 1 ? 1 : 0;
 }
 
 /* WP0 脚手架：拓扑变化（channels.mode/count、binaural、spatial.enable）
@@ -484,8 +478,8 @@ int reverb_path_kind(auradsp_handle h) {
 void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
     if (!h) return;
 
-    /* 0. 拓扑变更/重置：流级真多声道粘滞判定从头再判（控制侧先清，
-     * RT 侧在 reset_channel_state_rt 同样清零，防旧流判定泄入新流）。 */
+    /* 0. 拓扑变更/重置：清掉历史流级粘滞字段（字段保留兼容，
+     * 路由已改由 channels.mode 单判，不再读该字段）。 */
     h->mx_true_mc_latched.store(0, std::memory_order_relaxed);
     h->latch_reconfig_req.store(0, std::memory_order_relaxed);
 
@@ -528,7 +522,7 @@ void reset_channel_state(auradsp_handle h, uint64_t target_generation) {
 void reset_channel_state_rt(auradsp_handle h) {
     if (!h) return;
 
-    /* 0. 流级真多声道粘滞判定清零（新拓扑从首块重新判定） */
+    /* 0. 历史流级粘滞字段清零（路由只由 channels.mode 决定） */
     h->mx_true_mc_latched.store(0, std::memory_order_relaxed);
 
     /* 1. gate + deesser（2026-12-18 拆出独立 deesser，状态一并清理） */
@@ -1106,11 +1100,10 @@ void drain_latch_reconfigure(auradsp_handle h) {
     if (h->latch_reconfig_req.load(std::memory_order_acquire) == 0) return;
     h->latch_reconfig_req.store(0, std::memory_order_release);
     if (!h->open.load(std::memory_order_acquire)) return;
-    /* [ENG-02/03 收口 2026-12-22] 粘滞翻转/流边界后 drain 只收敛
-     * reverb 归属与延迟：comp 双表预置（P-123）使表率翻转当块即对，
-     * 不再靠 drain 重建；流边界清粘滞由 auradsp_stream_boundary
-     * 请求位在 RT 块首消费（同几何切歌/切源恢复上混），几何变化
-     * 由拓扑重置兜底。reverb/延迟零窗口化明确不做（设计 §5）。 */
+    /* [ENG-02/03 收口 2026-12-22] 流边界后 drain 只收敛 reverb 归属
+     * 与延迟：第三轮 owner 裁定撤销内容粘滞后，路由不再随流内容
+     * 翻转；auradsp_stream_boundary 仍保留导出与 upmix_hold 清理。
+     * reverb/延迟零窗口化明确不做（设计 §5）。 */
     apply_reverb(h);
     if (h->p.comp_enable.load(std::memory_order_relaxed)) apply_comp(h);
     compute_latency(h, &h->latency_ms);
@@ -1809,21 +1802,14 @@ bool mx_has_true_multichannel(const float* in, int frames, int ch) {
 
 
 /* 2→M 上混：前置写处理后 L/R，中置取和，LFE 原样还原。
- * [L-9 2026-12-22 / BUG-S02 系数 Phase]
- * - 立体声上混：SL/SR 取 0.7071×；7.1 后环绕取侧向差信号
- *   BL=(L-R)*0.5、BR=(R-L)*0.5，避免两对环绕完全相同（不做延迟/自适应
- *   去相关，属 Phase 1）；C=(L+R)*0.7071 保持居中。
+ * [第三轮 owner 裁定 2026-12-29] 环绕成对同侧合成：
+ *   SL=BL=L*kMxCenterCoeff，SR=BR=R*kMxCenterCoeff，C=(L+R)*kMxCenterCoeff；
+ *   单声道亮灯预期：FL→FL/C/SL/BL；FR→FR/C/SR/BR；C→全七声道；
+ *   LFE→仅 LFE；SL/BL→FL/C/SL/BL；SR/BR→FR/C/SR/BR。
  * [RV27 ENG-08] 全部上混输出（FL/FR/C/SL/SR/BL/BR/BC）统一乘
  *   kMxEnergyNorm=1/sqrt(2.5)，把 L=R 单声道内容的总功率从 2.5×
  *   归一到 1×；LFE 直通不缩放。
- * [RV22-ENG-04 2026-12-22] 删除「有源 C/SL/SR/BL/BR 保留源信号」分支：
- * 生产唯一调用点（auradsp_engine.cpp 矩阵路径）在本函数之前已用同一
- * mx_scratch、同一 1e-4 阈值做 mx_has_true_multichannel 粘滞判定——
- * C/环绕任一活动（下标恒 >=2）必先翻转走离散链，源保留在生产恒不可达；
- * 且其语义双计（纯 SL：下混已把 k×SL 折入 FL，上混再原量写回 SL，
- * 总功率 1.5×），路由一旦放宽即变活。删除后 C/环绕恒由立体声对合成，
- * 生产行为逐字节不变。LFE 直通保留：LFE 不折入下混、无双计，阈值下
- * 的 LFE 仍经此原样还原。 */
+ * 矩阵模式恒由立体声对合成（不再因真多声道输入自动切离散链）。 */
 void mx_upmix(auradsp_handle h, float* out, const float* stereo,
                             int frames, int ch) {
     const float* keep = h->mx_scratch;
@@ -1883,7 +1869,6 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         if (ly.lfe >= 0) {
             dp[ly.lfe] = std::isfinite(sp[ly.lfe]) ? sp[ly.lfe] : 0.0f;
         }
-        const float side = (l - r) * 0.5f;
         if (ly.sl >= 0) {
             const bool emit = !gated || fill[ly.sl];
             dp[ly.sl] = emit ? l * kMxCenterCoeff : 0.0f;
@@ -1894,11 +1879,11 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
         }
         if (ly.bl >= 0) {
             const bool emit = !gated || fill[ly.bl];
-            dp[ly.bl] = emit ? side * kMxEnergyNorm : 0.0f;
+            dp[ly.bl] = emit ? l * kMxCenterCoeff : 0.0f;
         }
         if (ly.br >= 0) {
             const bool emit = !gated || fill[ly.br];
-            dp[ly.br] = emit ? -side * kMxEnergyNorm : 0.0f;
+            dp[ly.br] = emit ? r * kMxCenterCoeff : 0.0f;
         }
         if (ly.bc >= 0) { /* [RV22 B-10] BC 必写出，不留宿主缓冲残留；
                            * fill=0 时按源活动门控，与 C/环绕同口径。 */

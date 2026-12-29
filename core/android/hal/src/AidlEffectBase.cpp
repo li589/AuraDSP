@@ -186,6 +186,11 @@ AidlEffectBase::~AidlEffectBase() {
     }
 }
 
+uint32_t layoutMaskOf(const AudioChannelLayout& layout) {
+    if (layout.getTag() != AudioChannelLayout::layoutMask) return 0;
+    return static_cast<uint32_t>(layout.get<AudioChannelLayout::layoutMask>());
+}
+
 int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
     switch (layout.getTag()) {
         case AudioChannelLayout::indexMask:
@@ -350,6 +355,13 @@ int AidlEffectBase::channelCount(const AudioChannelLayout& layout) {
             ALOGE("%s open: engine rejected %dch/%dHz -> degraded PASS_THROUGH session",
                   mName.c_str(), inCh, rate);
         } else {
+            try {
+                mEngine->setChannelLayout(
+                        layoutMaskOf(common.input.base.channelMask),
+                        layoutMaskOf(common.output.base.channelMask));
+            } catch (...) {
+                ALOGW("%s open: setChannelLayout failed (identity order)", mName.c_str());
+            }
             mPassThrough = false;
             mSessionState = SessionStateCode::kProcessing;
         }

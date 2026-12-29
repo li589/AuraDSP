@@ -3231,16 +3231,25 @@ int vaio_bypass(int on) {
 int vaio_test_start(int kind, const float* pcm, int frames, int ch, int rate) {
     if (kind <= 0 || kind > 3) return -1;
     if (kind == 3) {
-        if (!pcm || frames <= 0 || ch != 2 || rate <= 0) return -2;
-        const size_t bytes = (size_t)frames * 2 * sizeof(float);
+        // 与 VB/ASIO 桥同语义：支持 1..8 声道源（单声道铺双声道，多声道
+        // 按 ch 原样存储并写 testFileCh；泵侧 FillTestSignalN 按注入宽取用）。
+        if (!pcm || frames <= 0 || rate <= 0) return -2;
+        if (ch < 1 || ch > 8) return -2;
+        const int storeCh = (ch <= 1) ? 2 : ch;
+        const size_t bytes = (size_t)frames * (size_t)storeCh * sizeof(float);
         float* copy = (float*)malloc(bytes);
         if (!copy) return -3;
-        memcpy(copy, pcm, bytes);
+        if (ch <= 1) {
+            for (int i = 0; i < frames; ++i) copy[i * 2] = copy[i * 2 + 1] = pcm[i];
+        } else {
+            memcpy(copy, pcm, bytes);
+        }
 
         FreeTestFile();
         g_vaio.tc.testFile = copy;
         g_vaio.tc.testFrames = (uint64_t)frames;
         g_vaio.tc.testRate = rate;
+        g_vaio.tc.testFileCh = storeCh;
         g_vaio.tc.testPos = 0.0;
     } else {
         FreeTestFile();

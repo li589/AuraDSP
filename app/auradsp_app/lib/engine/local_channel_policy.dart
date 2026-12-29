@@ -1,16 +1,18 @@
 // B2b：本地播放时引擎工作声道策略（纯函数，无副作用，便于单测）。
 //
-// 本地文件源若带 raw 多声道（4/6/8），默认把真实 Nch 送入引擎多声道路径
+// 本地文件源若带 raw 多声道（4/6/8），把真实 Nch 送入引擎多声道路径
 // （`channels.count` + `spatial.binaural`/矩阵），替代 Dart 侧预折叠；直通
 // （passthrough51，true-bypass 到多声道端点）与旁路（bypass，无 DSP）仍走
 // 立体声 fold。引擎 `channels.count` 只接受 2/4/6/8——3/5/7 声道文件回落
 // Dart fold（decodeWavFile 已支持 3/>=5 折叠）。
 //
-// 立体声设备上还要看引擎会不会把 Nch 折成 L/R：矩阵模式（0）本身下混、
-// binaural 分支优先于模式且恒出立体声；离散模式（1）则原样逐声道输出，
-// 喂给立体声设备会丢中置/环绕——此时回落 Dart fold。
+// 第三轮 owner 裁定（2026-12-29）：自动档生效宽 = 流宽受设备能力封顶
+// （min(rawCh, devCh) 归一到合法集）；矩阵/离散的宽适配统一在泵内由
+// auradsp_remap_channels 按 channels.mode 完成——矩阵收窄折叠（chmap_fold）、
+// 离散收窄按扬声器位置截断（chmap_gather_discrete，绝不折叠）。binaural
+// 需要完整 Nch 输入，仍按 rawCh 送引擎（输出恒立体声）。
 //
-// 返回引擎应设置的 `channels.count`；2 表示立体声（fold）路径。
+// 返回引擎应设置的 `channels.count`；2 表示立体声工作宽。
 int localEngineChannels({
   required bool hasRaw,
   required int rawCh,
@@ -22,11 +24,8 @@ int localEngineChannels({
 }) {
   if (bypass || passthrough51 || !hasRaw) return 2;
   if (rawCh != 4 && rawCh != 6 && rawCh != 8) return 2;
-  // 设备声道兜得住 → 原样多声道（矩阵/离散监听均可）。
-  if (devCh >= rawCh) return rawCh;
-  // 立体声设备：仅当引擎会把 Nch 折成 L/R 时才喂多声道。
-  if (channelsMode == 0 || binauralActive) return rawCh;
-  return 2;
+  if (binauralActive) return rawCh;
+  return clampChannelsToCapability(rawCh, devCh);
 }
 
 /// chcap 命令值（APP1-06）：null 表示当前路径不钳制。命令层必须显式

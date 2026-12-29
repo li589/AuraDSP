@@ -8,6 +8,8 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart' show Utf8;
 
+import '../channel_map.dart';
+
 const paStreamPlayback = 1; // PA_STREAM_PLAYBACK
 const paStreamRecord = 2; // PA_STREAM_RECORD
 const paSampleFloat32Le = 5; // PA_SAMPLE_FLOAT32LE
@@ -42,59 +44,53 @@ final class PaChannelMap extends Struct {
   external Array<Int32> map;
 }
 
-/// 引擎声道序（engine/chain/channel_map.h）在各宽度下的 PA 位置表：
+/// 扬声器 → PulseAudio 位置/名称表（数据驱动；各宽度布局取
+/// channel_map.dart 的 kChmapEngineLayouts，与 C++ 规范序同源）。
+const Map<int, int> _paPosBySpeaker = <int, int>{
+  chSpkFL: paPosFrontLeft,
+  chSpkFR: paPosFrontRight,
+  chSpkC: paPosFrontCenter,
+  chSpkLFE: paPosLfe,
+  chSpkSL: paPosSideLeft,
+  chSpkSR: paPosSideRight,
+  chSpkBL: paPosRearLeft,
+  chSpkBR: paPosRearRight,
+};
+
+const Map<int, String> _paNameBySpeaker = <int, String>{
+  chSpkFL: 'front-left',
+  chSpkFR: 'front-right',
+  chSpkC: 'front-center',
+  chSpkLFE: 'lfe',
+  chSpkSL: 'side-left',
+  chSpkSR: 'side-right',
+  chSpkBL: 'rear-left',
+  chSpkBR: 'rear-right',
+};
+
+List<int> _paPositionsFor(int ch) => <int>[
+      for (final spk in kChmapEngineLayouts[ch]!) _paPosBySpeaker[spk]!,
+    ];
+
+List<String> _paNamesFor(int ch) => <String>[
+      for (final spk in kChmapEngineLayouts[ch]!) _paNameBySpeaker[spk]!,
+    ];
+
+/// 引擎声道序（channel_map.dart 规范序）在各宽度下的 PA 位置表：
 /// 2=FL,FR；4=FL,FR,BL,BR；6=FL,FR,C,LFE,SL,SR；
 /// 8=FL,FR,C,LFE,SL,SR,BL,BR。PA 默认 7.1 序把 BL/BR 放在
 /// 5/6 位，与引擎序不一致——开流必须显式传本表（LNX-REV-04），
 /// 否则侧环绕与后环绕互换出声。
-const engineChannelPositions = <int, List<int>>{
-  2: [paPosFrontLeft, paPosFrontRight],
-  4: [paPosFrontLeft, paPosFrontRight, paPosRearLeft, paPosRearRight],
-  6: [
-    paPosFrontLeft,
-    paPosFrontRight,
-    paPosFrontCenter,
-    paPosLfe,
-    paPosSideLeft,
-    paPosSideRight,
-  ],
-  8: [
-    paPosFrontLeft,
-    paPosFrontRight,
-    paPosFrontCenter,
-    paPosLfe,
-    paPosSideLeft,
-    paPosSideRight,
-    paPosRearLeft,
-    paPosRearRight,
-  ],
+final Map<int, List<int>> engineChannelPositions = <int, List<int>>{
+  for (final ch in <int>[2, 4, 6, 8]) ch: _paPositionsFor(ch),
 };
 
 /// 引擎序位置的 PA 名称表（与 [engineChannelPositions] 同序同宽）：
 /// module-null-sink 的 channel_map 模块参数只认名称串，建虚拟 sink
-/// 时用它把 sink 布局钉成引擎序（数值位置与名称必须逐位对应，
-/// 改一处必须同改另一处）。
-const engineChannelPositionNames = <int, List<String>>{
-  2: ['front-left', 'front-right'],
-  4: ['front-left', 'front-right', 'rear-left', 'rear-right'],
-  6: [
-    'front-left',
-    'front-right',
-    'front-center',
-    'lfe',
-    'side-left',
-    'side-right',
-  ],
-  8: [
-    'front-left',
-    'front-right',
-    'front-center',
-    'lfe',
-    'side-left',
-    'side-right',
-    'rear-left',
-    'rear-right',
-  ],
+/// 时用它把 sink 布局钉成引擎序（数值位置与名称必须逐位对应，改一处
+/// 必须同改另一处）。
+final Map<int, List<String>> engineChannelPositionNames = <int, List<String>>{
+  for (final ch in <int>[2, 4, 6, 8]) ch: _paNamesFor(ch),
 };
 
 /// 宽度归一到引擎合法集 {2,4,6,8}（其余按 2，与全仓钳制口径一致）。

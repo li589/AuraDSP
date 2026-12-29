@@ -9,6 +9,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'channel_map.dart';
+
 const int kChMaskWinFL = 0x1;
 const int kChMaskWinFR = 0x2;
 const int kChMaskWinC = 0x4;
@@ -22,45 +24,32 @@ const int kChMaskWinSL = 0x200;
 const int kChMaskWinSR = 0x400;
 const int kChMaskWinKnown = 0x7FF;
 
-const int _spkNone = -1;
-const int _spkFL = 0;
-const int _spkFR = 1;
-const int _spkC = 2;
-const int _spkLFE = 3;
-const int _spkSL = 4;
-const int _spkSR = 5;
-const int _spkBL = 6;
-const int _spkBR = 7;
-const int _spkBC = 8;
-const int _spkFLC = 9;
-const int _spkFRC = 10;
-
 int _winBitSpeaker(int bit) {
   switch (bit) {
     case kChMaskWinFL:
-      return _spkFL;
+      return chSpkFL;
     case kChMaskWinFR:
-      return _spkFR;
+      return chSpkFR;
     case kChMaskWinC:
-      return _spkC;
+      return chSpkC;
     case kChMaskWinLFE:
-      return _spkLFE;
+      return chSpkLFE;
     case kChMaskWinBL:
-      return _spkBL;
+      return chSpkBL;
     case kChMaskWinBR:
-      return _spkBR;
+      return chSpkBR;
     case kChMaskWinFLC:
-      return _spkFLC;
+      return chSpkFLC;
     case kChMaskWinFRC:
-      return _spkFRC;
+      return chSpkFRC;
     case kChMaskWinBC:
-      return _spkBC;
+      return chSpkBC;
     case kChMaskWinSL:
-      return _spkSL;
+      return chSpkSL;
     case kChMaskWinSR:
-      return _spkSR;
+      return chSpkSR;
     default:
-      return _spkNone;
+      return chSpkNone;
   }
 }
 
@@ -71,61 +60,10 @@ List<int>? _maskSpeakers(int mask) {
   for (var bit = 1; bit <= kChMaskWinSR; bit <<= 1) {
     if ((mask & bit) == 0) continue;
     final spk = _winBitSpeaker(bit);
-    if (spk == _spkNone) return null;
+    if (spk == chSpkNone) return null;
     out.add(spk);
   }
   return out;
-}
-
-int _engineSpeakerAt(int ch, int pos) {
-  if (pos < 0) return _spkNone;
-  switch (ch) {
-    case 1:
-      return pos == 0 ? _spkFL : _spkNone;
-    case 2:
-      return pos < 2 ? const [_spkFL, _spkFR][pos] : _spkNone;
-    case 3:
-      return pos < 3 ? const [_spkFL, _spkFR, _spkC][pos] : _spkNone;
-    case 4:
-      return pos < 4
-          ? const [_spkFL, _spkFR, _spkBL, _spkBR][pos]
-          : _spkNone;
-    case 5:
-      return pos < 5
-          ? const [_spkFL, _spkFR, _spkC, _spkSL, _spkSR][pos]
-          : _spkNone;
-    case 6:
-      return pos < 6
-          ? const [_spkFL, _spkFR, _spkC, _spkLFE, _spkSL, _spkSR][pos]
-          : _spkNone;
-    case 7:
-      return pos < 7
-          ? const [_spkFL, _spkFR, _spkC, _spkLFE, _spkSL, _spkSR, _spkBC][pos]
-          : _spkNone;
-    case 8:
-      return pos < 8
-          ? const [
-              _spkFL,
-              _spkFR,
-              _spkC,
-              _spkLFE,
-              _spkSL,
-              _spkSR,
-              _spkBL,
-              _spkBR,
-            ][pos]
-          : _spkNone;
-    default:
-      return _spkNone;
-  }
-}
-
-int _enginePosOfSpeaker(int ch, int speaker) {
-  if (speaker == _spkNone) return -1;
-  for (var i = 0; i < ch && i < 8; i++) {
-    if (_engineSpeakerAt(ch, i) == speaker) return i;
-  }
-  return -1;
 }
 
 /// 各宽度规范 Windows 掩码（与 channel_map.h 规范序对应；8 宽取 7.1 Surround）。
@@ -271,15 +209,15 @@ List<int>? chmapMaskWinToEng(int ch, int mask) {
   final used = List<bool>.filled(8, false);
   for (var i = 0; i < ch; i++) {
     final spk = win[i];
-    var pos = _enginePosOfSpeaker(ch, spk);
+    var pos = chmapEnginePosOfSpeaker(ch, spk);
     if (pos < 0) {
-      if (spk == _spkBL || spk == _spkBR) {
-        pos = _enginePosOfSpeaker(ch, spk == _spkBL ? _spkSL : _spkSR);
-      } else if (spk == _spkSL || spk == _spkSR) {
-        pos = _enginePosOfSpeaker(ch, spk == _spkSL ? _spkBL : _spkBR);
-      } else if (spk == _spkFLC || spk == _spkFRC) {
-        pos = _enginePosOfSpeaker(ch, spk == _spkFLC ? _spkSL : _spkSR);
-      } else if (spk == _spkC && ch == 1) {
+      if (spk == chSpkBL || spk == chSpkBR) {
+        pos = chmapEnginePosOfSpeaker(ch, spk == chSpkBL ? chSpkSL : chSpkSR);
+      } else if (spk == chSpkSL || spk == chSpkSR) {
+        pos = chmapEnginePosOfSpeaker(ch, spk == chSpkSL ? chSpkBL : chSpkBR);
+      } else if (spk == chSpkFLC || spk == chSpkFRC) {
+        pos = chmapEnginePosOfSpeaker(ch, spk == chSpkFLC ? chSpkSL : chSpkSR);
+      } else if (spk == chSpkC && ch == 1) {
         pos = 0;
       }
     }
@@ -359,9 +297,5 @@ List<int> wasapiOutputChannelMap(int srcCh, int devCh, int channelMask) {
 
 /// 与 audio_out_wasapi.dart 的 wasapiEngineSlotPos 同式（避免循环导入）。
 int wasapiEngineSlotPosDart(int srcCh, int devCh, int slot) {
-  if (srcCh == 4 && slot >= 2) {
-    if (devCh == 8) return slot + 4;
-    if (devCh == 6) return slot + 2;
-  }
-  return slot;
+  return chmapStreamPos(srcCh, devCh, slot);
 }
