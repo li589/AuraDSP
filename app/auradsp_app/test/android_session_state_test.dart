@@ -105,7 +105,11 @@ class _FakeRootEffect implements RootEffectPort {
 AppModel _rootModel(_FakeRootEffect root) {
   final model = AppModel(testing: true, rootEffect: root);
   // 直接置字段绕过平台归一（host 是 windows，Android id 会被折回）。
+  // 同步把范式钉到 platform：Windows 默认管线范式下 displayChannelCount
+  // 会走管线自动档（与 effectiveChannelCount 脱钩），与 Android 语义不符。
   model.audioMode = 'root';
+  model.config.audioMode = 'root';
+  model.config.modeCategory = AudioModes.categoryPlatform;
   model.rootEffectAttached = true;
   return model;
 }
@@ -341,6 +345,8 @@ void main() {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
       model.audioMode = 'root';
+      model.config.audioMode = 'root';
+      model.config.modeCategory = AudioModes.categoryPlatform;
       // 兜底值先取（无遥测时的现状口径，跨平台都一样）。
       final fallbackRate = model.engineRate;
       final fallbackCh = model.displayChannelCount;

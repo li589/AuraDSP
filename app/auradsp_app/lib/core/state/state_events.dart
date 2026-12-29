@@ -857,6 +857,10 @@ extension StateEvents on AppModel {
           fileChannels = (raw['srcCh'] as int).clamp(1, 8);
         }
         _notifyUi();
+        // 测试源停止后恢复被让位的捕获链（2026-12-29 owner 第一批反馈）。
+        if (!playing && sourceKind.isEmpty) {
+          restoreCaptureChainAfterSource();
+        }
       case 'sourceStartFailed':
         // 只回滚仍属于该请求的乐观状态。用户已切到新源/停止时，
         // 旧请求失败既不能清 sourceKind，也不能改 playing。
@@ -866,6 +870,7 @@ extension StateEvents on AppModel {
         sourcePaused = false;
         sourcePosRatio = (raw['ratio'] as num?)?.toDouble() ?? 0;
         _notifyUi();
+        restoreCaptureChainAfterSource();
       case 'sourcepos':
         // 测试源位置回执（第四十四轮 S4）：驱动文件进度条与
         // 暂停态呈现（本地真游标/桥墙钟估算，isolate 侧节流）。

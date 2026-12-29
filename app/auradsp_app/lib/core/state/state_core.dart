@@ -31,6 +31,15 @@ extension StateCore on AppModel {
             m['cmd'] == 'sourceseek')) {
       sentSourceCommandsForTesting.add(Map<String, dynamic>.from(m));
     }
+    if (_testing &&
+        (m['cmd'] == 'capturemode' ||
+            m['cmd'] == 'capturerestart' ||
+            m['cmd'] == 'vaiomode' ||
+            m['cmd'] == 'vaiorestart' ||
+            m['cmd'] == 'asiomode' ||
+            m['cmd'] == 'vbmode')) {
+      sentPipelineCommandsForTesting.add(Map<String, dynamic>.from(m));
+    }
     // 调试总线：所有真正发往音频 isolate 的命令都留痕。setParam 单独成类，
     // 便于和 state_events 的 paramResult 回执按 id 对齐；长文本已截断。
     final cmd = m['cmd'];

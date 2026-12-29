@@ -57,6 +57,9 @@ void main() {
     testWidgets('non-vaio mode does not render the VAIO panel', (tester) async {
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
+      // 2026-12-29：Windows 默认模式改为管线 vaio（进程内 WASAPI），
+      // 本用例须显式切到非 vaio 模式，不依赖平台默认。
+      model.setAudioMode('vbcallback');
       await tester.pumpWidget(_app(model));
       await tester.pumpAndSettle();
       expect(find.text('物理输出'), findsNothing);

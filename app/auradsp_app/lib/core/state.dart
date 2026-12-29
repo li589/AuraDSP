@@ -2039,6 +2039,11 @@ class AppModel extends ChangeNotifier {
   @visibleForTesting
   final List<Map<String, dynamic>> sentSourceCommandsForTesting = [];
 
+  /// testing 模式记录管线/桥类 viz 生产命令（capturemode/vaiomode/
+  /// asiomode/vbmode 等），供测试源结束后恢复捕获链等链路断言。
+  @visibleForTesting
+  final List<Map<String, dynamic>> sentPipelineCommandsForTesting = [];
+
   @visibleForTesting
   int get debugSourceReqId => _sourceReqId;
 
@@ -2140,16 +2145,24 @@ class AppModel extends ChangeNotifier {
             config.headTrackerPort <= 65535
         ? config.headTrackerPort
         : 4242;
-    // 存量 audioMode 归一化到当前平台合法集（未知回平台默认并落盘）。
-    audioMode = AudioModes.normalize(config.audioMode);
-    final normalizedCat = AudioModes.categoryForMode(audioMode);
-    if (audioMode != config.audioMode ||
-        (normalizedCat == AudioModes.categoryPlatform &&
-            config.modeCategory != normalizedCat)) {
+    // 存量 audioMode 归一化到当前平台合法集，并收口范式类别一致性
+    // （2026-12-29 owner 第一批反馈：旧默认 sysapo × pipeline 混合态
+    // 让状态层按 APO 能力/影子运行而界面仍显示管线范式）。
+    final modeFix = AudioModes.reconcileMode(
+      audioMode: config.audioMode,
+      modeCategory: config.modeCategory,
+      attachmentMode: config.attachmentMode,
+      pipelineInput: config.pipelineInput,
+      pipelineOutput: config.pipelineOutput,
+      asioFlavor: config.asioFlavor,
+    );
+    audioMode = modeFix.audioMode;
+    if (config.audioMode != audioMode ||
+        config.modeCategory != modeFix.modeCategory ||
+        config.asioFlavor != modeFix.asioFlavor) {
       config.audioMode = audioMode;
-      if (normalizedCat == AudioModes.categoryPlatform) {
-        config.modeCategory = normalizedCat;
-      }
+      config.modeCategory = modeFix.modeCategory;
+      config.asioFlavor = modeFix.asioFlavor;
       ConfigManager.save(config);
     }
     if (!testing) {
