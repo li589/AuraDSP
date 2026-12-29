@@ -314,7 +314,8 @@ struct VaioBridgeCtl {
     // 预分配 RT 临时缓冲 (最大 4096 帧 * 8 声道 float32)
     static constexpr int kMaxFrames = 4096;
     float* scratchIn = nullptr;       // 驱动环直接读入 (frames * ringChannels)
-    float* scratchOut = nullptr;      // 写入 WASAPI (frames * wasapiChannels)
+    float* scratchOut = nullptr;      // 写入 WASAPI (frames * wasapiChannels，规范序)
+    float* scratchOutDev = nullptr;   // 物理端点掩码序写出暂存（同 scratchOut 容量）
     float* scratchProcIn = nullptr;   // 喂入 auradsp_process (frames * engineChannels)
     float* scratchProcOut = nullptr;  // 从 auradsp_process 产出 (frames * engineChannels)
     float* scratchRing = nullptr;     // 环字节归一后的 float 帧 (重采样源)
@@ -607,6 +608,10 @@ void FreeScratchBuffers() {
     if (g_vaio.scratchOut) {
         free(g_vaio.scratchOut);
         g_vaio.scratchOut = nullptr;
+    }
+    if (g_vaio.scratchOutDev) {
+        free(g_vaio.scratchOutDev);
+        g_vaio.scratchOutDev = nullptr;
     }
     if (g_vaio.scratchProcIn) {
         free(g_vaio.scratchProcIn);
@@ -1736,6 +1741,30 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
         double pumpUs = (double)(t1.QuadPart - t0.QuadPart) * qpcToUs;
         if (pumpUs > g_vaio.maxPumpUs) g_vaio.maxPumpUs = pumpUs;
 
+        // WIN-20：物理端点写出前按混音格式 dwChannelMask 把规范序
+        // 转成 Windows 位序（8 宽 7.1 Surround 的 BL/BR 与 SL/SR
+        // 对调；6 宽 5.1 back 同理；非 EXTENSIBLE 按宽度取规范掩码）。
+        const float* physOut = g_vaio.scratchOut;
+        {
+            const int outCh = (int)wasapiChannels;
+            if (outCh >= 1 && outCh <= 8 && g_vaio.scratchOutDev &&
+                g_vaio.pMixFormat) {
+                unsigned outMask = 0;
+                if (g_vaio.pMixFormat->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+                    g_vaio.pMixFormat->cbSize >= 22) {
+                    outMask = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(
+                        g_vaio.pMixFormat)->dwChannelMask;
+                }
+                unsigned norm = chmap_mask_normalize(outCh, outMask);
+                if (norm == 0) norm = chmap_mask_canonical(outCh);
+                if (norm != 0) {
+                    chmap_mask_remap(g_vaio.scratchOut, outCh,
+                                     g_vaio.scratchOutDev, outCh, norm,
+                                     (int)framesToProcess);
+                    physOut = g_vaio.scratchOutDev;
+                }
+            }
+        }
         // 写入输出（2×2 分流，r65 S2）：VAIO 出 = 处理后环为
         // 主路、物理端点仅镜像；WASAPI 出 = 物理端点主路——
         // r64 的主路静音门控退役，本格恒发声（§五对齐）。
@@ -1754,7 +1783,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 if (SUCCEEDED(hrw) && pDst) {
                     const int outSamples =
                         (int)(framesToProcess * wasapiChannels);
-                    WriteFramesConverted(pDst, g_vaio.scratchOut, outSamples,
+                    WriteFramesConverted(pDst, physOut, outSamples,
                                          outIsFloat, outBits);
                     g_vaio.pRenderClient->ReleaseBuffer(framesToProcess, 0);
                 }
@@ -1768,7 +1797,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
             // 写侧与读侧对称（§1.2）：物理端点混音格式为 PCM 时
             // 必须转换，直接灌 float 字节是同一类格式误读。
             const int outSamples = (int)(framesToProcess * wasapiChannels);
-            WriteFramesConverted(pDst, g_vaio.scratchOut, outSamples,
+            WriteFramesConverted(pDst, physOut, outSamples,
                                  outIsFloat, outBits);
             g_vaio.pRenderClient->ReleaseBuffer(framesToProcess, 0);
             // 帧数只计成功写出（细审 R-B 8）：旧实现在
@@ -2620,11 +2649,13 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     const size_t scratchBytes = (size_t)VaioBridgeCtl::kMaxFrames * 8 * sizeof(float);
     g_vaio.scratchIn = (float*)malloc(scratchBytes);
     g_vaio.scratchOut = (float*)malloc(scratchBytes);
+    g_vaio.scratchOutDev = (float*)malloc(scratchBytes);
     g_vaio.scratchProcIn = (float*)malloc(scratchBytes);
     g_vaio.scratchProcOut = (float*)malloc(scratchBytes);
     g_vaio.scratchRing = (float*)malloc(scratchBytes);
     g_vaio.scratchRaw = (BYTE*)malloc(scratchBytes);
-    if (!g_vaio.scratchIn || !g_vaio.scratchOut || !g_vaio.scratchProcIn || !g_vaio.scratchProcOut ||
+    if (!g_vaio.scratchIn || !g_vaio.scratchOut || !g_vaio.scratchOutDev ||
+        !g_vaio.scratchProcIn || !g_vaio.scratchProcOut ||
         !g_vaio.scratchRing || !g_vaio.scratchRaw) {
         SetVaioNote( "malloc-scratch-failed");
         FreeScratchBuffers();
@@ -2636,6 +2667,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     }
     memset(g_vaio.scratchIn, 0, scratchBytes);
     memset(g_vaio.scratchOut, 0, scratchBytes);
+    memset(g_vaio.scratchOutDev, 0, scratchBytes);
     memset(g_vaio.scratchProcIn, 0, scratchBytes);
     memset(g_vaio.scratchProcOut, 0, scratchBytes);
     memset(g_vaio.scratchRing, 0, scratchBytes);

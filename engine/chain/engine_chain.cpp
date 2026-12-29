@@ -1900,8 +1900,10 @@ void mx_upmix(auradsp_handle h, float* out, const float* stereo,
             const bool emit = !gated || fill[ly.br];
             dp[ly.br] = emit ? -side * kMxEnergyNorm : 0.0f;
         }
-        if (ly.bc >= 0) { /* [RV22 B-10] BC 必写出，不留宿主缓冲残留 */
-            dp[ly.bc] = (l + r) * 0.5f * kMxCenterCoeff;
+        if (ly.bc >= 0) { /* [RV22 B-10] BC 必写出，不留宿主缓冲残留；
+                           * fill=0 时按源活动门控，与 C/环绕同口径。 */
+            const bool emit = !gated || fill[ly.bc];
+            dp[ly.bc] = emit ? (l + r) * 0.5f * kMxCenterCoeff : 0.0f;
         }
     }
 }

@@ -226,11 +226,15 @@ Widget _sampleRateCard(BuildContext context, AppModel model,
             const SizedBox(height: AuraSpace.xs),
             Text(l.sessionReplayFailedHint(replayFailed), style: caption),
           ],
-        ] else if (model.engineRate > 0 &&
-            model.engineRate != model.config.sampleRate) ...[
-          // 诚实标注实际协商率
+        ] else if (model.outputDeviceRate > 0 &&
+            model.outputDeviceRate != model.config.sampleRate) ...[
+          // 诚实标注设备实际率（WASAPI 输出设备回落原生率 / VAIO 桥 sr
+          // 变化都经 outputInfo / vaiostatus 刷新，不再停留在旧值）
           const SizedBox(height: AuraSpace.sm),
-          Text(l.sampleRateDeviceActual(model.engineRate), style: caption),
+          Text(
+            l.sampleRateDeviceActual(model.outputDeviceRate),
+            style: caption,
+          ),
         ],
       ],
     ),

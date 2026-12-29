@@ -42,6 +42,21 @@ int main() {
           chmap_stream_pos(2, 8, 0) == 0 && chmap_stream_pos(2, 8, 1) == 1);
     Check("pos eng8 identity",
           chmap_stream_pos(8, 8, 6) == 6 && chmap_stream_pos(8, 8, 7) == 7);
+    Check("pos eng8/strm4 drops side pair (no collision with BL/BR)",
+          chmap_stream_pos(8, 4, 4) == -1 &&
+          chmap_stream_pos(8, 4, 5) == -1 &&
+          chmap_stream_pos(8, 4, 6) == 2 &&
+          chmap_stream_pos(8, 4, 7) == 3);
+    Check("pos eng8/strm5 keeps side pair, drops back pair",
+          chmap_stream_pos(8, 5, 4) == 3 &&
+          chmap_stream_pos(8, 5, 5) == 4 &&
+          chmap_stream_pos(8, 5, 6) == -1 &&
+          chmap_stream_pos(8, 5, 7) == -1);
+    Check("pos eng8/strm7 keeps side pair, drops back pair",
+          chmap_stream_pos(8, 7, 4) == 4 &&
+          chmap_stream_pos(8, 7, 5) == 5 &&
+          chmap_stream_pos(8, 7, 6) == -1 &&
+          chmap_stream_pos(8, 7, 7) == -1);
 
     // ---- 离散 gather/scatter ----
     {
@@ -73,6 +88,24 @@ int main() {
         chmap_scatter_discrete(e4, 4, d6, 6, 1);
         const float want6[6] = {10, 20, 0, 0, 30, 40};
         Check("scatter 4->6 writes pos 1,2,5,6 only", FrameNear(d6, want6, 6));
+    }
+    {
+        const float e8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        float d4[4] = {};
+        chmap_scatter_discrete(e8, 8, d4, 4, 1);
+        const float want4[4] = {1, 2, 7, 8};
+        Check("scatter 8->4 keeps BL/BR, drops SL/SR without overwrite",
+              FrameNear(d4, want4, 4));
+        float d5[5] = {};
+        chmap_scatter_discrete(e8, 8, d5, 5, 1);
+        const float want5[5] = {1, 2, 3, 5, 6};
+        Check("scatter 8->5 drops BL/BR, keeps SL/SR",
+              FrameNear(d5, want5, 5));
+        float d7[7] = {};
+        chmap_scatter_discrete(e8, 8, d7, 7, 1);
+        const float want7[7] = {1, 2, 3, 4, 5, 6, 0};
+        Check("scatter 8->7 drops BL/BR, keeps SL/SR/BC",
+              FrameNear(d7, want7, 7));
     }
 
     // ---- 矩阵下混 ----

@@ -20,6 +20,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import '../../core/error_sink.dart';
+import '../channel_mask.dart';
 import '../debug_log.dart';
 import 'audio_out_wasapi.dart' show Guid, WavFormatEx;
 
@@ -193,6 +194,7 @@ final class WasapiCapture {
         'sampleRate': mix.sampleRate,
         'bitsPerSample': mix.bitsPerSample,
         'isFloat': mix.isFloat,
+        'channelMask': mix.channelMask,
       },
     };
     _comHeld.clear();
@@ -222,6 +224,7 @@ final class WasapiCapture {
         sampleRate: (mixMap['sampleRate'] as num).toInt(),
         bitsPerSample: (mixMap['bitsPerSample'] as num).toInt(),
         isFloat: mixMap['isFloat'] == true,
+        channelMask: (mixMap['channelMask'] as num?)?.toInt() ?? 0,
       );
       bufferFrames = (raw['bufferFrames'] as num).toInt();
       flow = (raw['flow'] as String?) ?? '';
@@ -629,11 +632,13 @@ final class WasapiCapture {
           break;
         }
         try {
+          final maskMap = chmapMaskWinToEng(ch, mix.channelMask);
           for (var f = 0; f < frames; f++) {
             final base = f * ch;
             final outBase = (written + f) * ch;
             for (var c = 0; c < ch; c++) {
-              out[outBase + c] = silent ? 0.0 : _sample(data, base + c);
+              final dst = maskMap != null ? maskMap[c] : c;
+              out[outBase + dst] = silent ? 0.0 : _sample(data, base + c);
             }
           }
         } finally {

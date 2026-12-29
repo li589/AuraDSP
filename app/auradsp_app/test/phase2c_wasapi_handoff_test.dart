@@ -1,5 +1,8 @@
 // Phase 2c：WASAPI COM 创建移控制面 worker、音频 isolate 轻量 wrapper。
+import 'dart:ffi';
+
 import 'package:auradsp_app/engine/audio_out/audio_out_wasapi.dart';
+import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '_source_guard.dart';
@@ -12,12 +15,67 @@ void main() {
       sampleRate: 48000,
       bitsPerSample: 32,
       isFloat: true,
+      channelMask: 0x63F,
     );
     expect(f.formatTag, 0xFFFE);
     expect(f.channels, 8);
     expect(f.sampleRate, 48000);
     expect(f.bitsPerSample, 32);
     expect(f.isFloat, isTrue);
+    expect(f.channelMask, 0x63F);
+  });
+
+  test('WavFormatEx.read 解析 WAVEFORMATEXTENSIBLE dwChannelMask 且 cloneWithRate 保留', () {
+    final p = calloc<Uint8>(40);
+    try {
+      final b = p.asTypedList(40);
+      void u16(int o, int v) {
+        b[o] = v & 0xFF;
+        b[o + 1] = (v >> 8) & 0xFF;
+      }
+
+      void u32(int o, int v) {
+        b[o] = v & 0xFF;
+        b[o + 1] = (v >> 8) & 0xFF;
+        b[o + 2] = (v >> 16) & 0xFF;
+        b[o + 3] = (v >> 24) & 0xFF;
+      }
+
+      u16(0, 0xFFFE);
+      u16(2, 8);
+      u32(4, 48000);
+      u32(8, 48000 * 8 * 4);
+      u16(12, 32);
+      u16(14, 32);
+      u16(16, 22);
+      u16(18, 32);
+      u32(20, 0x63F);
+      const floatGuid = [
+        0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+        0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
+      ];
+      for (var i = 0; i < floatGuid.length; i++) {
+        b[24 + i] = floatGuid[i];
+      }
+      final f = WavFormatEx.read(p.cast());
+      expect(f.formatTag, 0xFFFE);
+      expect(f.channels, 8);
+      expect(f.sampleRate, 48000);
+      expect(f.bitsPerSample, 32);
+      expect(f.isFloat, isTrue);
+      expect(f.channelMask, 0x63F);
+      final cloned = f.cloneWithRate(44100);
+      try {
+        final f2 = WavFormatEx.read(cloned.cast());
+        expect(f2.sampleRate, 44100);
+        expect(f2.channelMask, 0x63F);
+        expect(f2.isFloat, isTrue);
+      } finally {
+        malloc.free(cloned);
+      }
+    } finally {
+      calloc.free(p);
+    }
   });
 
   test('Phase 2c/3 源码契约：COM 创建在专用 WASAPI worker，音频 isolate 只绑定原始指针', () {

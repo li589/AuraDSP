@@ -1615,6 +1615,22 @@ void test_matrix_coeffs() {
     if (sr2 > 0 && br2 > 0) corr_sr_br = srbr / std::sqrt(sr2 * br2);
     Check(std::fabs(corr_sl_bl) < 0.9 && std::fabs(corr_sr_br) < 0.9,
           "matrix coeff: 7.1 side/back correlation below 0.9");
+
+    // 7ch (6.1) stereo source: fill=0 must not synthesize BC from silence;
+    // fill=1 writes BC=(L+R)*0.5*k*n.
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) {
+        src[(size_t)i * 7] = 0.25f;
+        src[(size_t)i * 7 + 1] = 0.125f;
+    }
+    run(7, 0);
+    Check(std::fabs(out[6]) < 1e-6f && std::fabs(out[2]) < 1e-6f &&
+          std::fabs(out[4]) < 1e-6f && std::fabs(out[5]) < 1e-6f &&
+          std::fabs(out[0] - 0.25f * n) < 1e-5f,
+          "matrix coeff: 7ch stereo fill=0 keeps BC/C/surround silent");
+    run(7, 1);
+    Check(std::fabs(out[6] - (0.25f + 0.125f) * 0.5f * k * n) < 1e-5f,
+          "matrix coeff: 7ch stereo fill=1 writes BC at half sum");
     auradsp_destroy(h);
 }
 

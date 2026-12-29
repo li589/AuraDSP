@@ -179,12 +179,14 @@ class AppModel extends ChangeNotifier {
   String? fatalMsg;
   EngineInfo? info;
 
-  /// 设备实际采样率（插件延迟、IR 时长等「样本 → 毫秒」换算的唯一依据）。
-  /// 引擎创建后固定不变；info 尚未就绪时回退 48k。
-  ///
-  /// Android 没有本地输出设备（上报 0），引擎按捕获率 48k 建——这里必须
-  /// 回同一个值，否则采样率换算（EQ 网格、IR 时长）会按 0 或配置值算错。
-  int get deviceRate {
+  /// 输出设备当前实际采样率（设备切换/回落后由 outputInfo / vaiostatus 刷新）。
+  /// 与 [engineRate] 可能不同：本地捕获链输出设备拒绝引擎率回落原生率时，
+  /// 引擎仍按 engineRate 处理，泵写设备前重采样。
+  int get outputDeviceRate {
+    if (vaioActive) {
+      final sr = (vaioInfo['sr'] as num?)?.toInt() ?? 0;
+      if (sr > 0) return sr;
+    }
     final negotiated = info?.deviceRate ?? 0;
     if (negotiated > 0) return negotiated;
     if (PlatformProfile.supportsAppAudioCapture) return kAndroidCaptureRate;
@@ -193,14 +195,25 @@ class AppModel extends ChangeNotifier {
     return info == null ? 48000 : 0;
   }
 
+  /// DSP 采样率（插件延迟、IR 时长等「样本 → 毫秒」换算的唯一依据）。
+  /// 本地捕获链输出设备回落原生率时仍按引擎率换算；VAIO 桥激活时
+  /// 桥内引擎按物理输出 mix 率运行（status.sr），优先该真值。
+  int get deviceRate => engineRate;
+
   /// EQ 建模必须使用的采样率：协商后的实际引擎采样率。
   ///
   /// `config.sampleRate` 只是发给设备的请求值，设备可能拒绝并回退到原生采样率。
   /// 频率网格、曲线钳位和响应探针都必须用实际值，否则三者在不同的采样率假设下
   /// 各自为政。info 尚未就绪时暂时用配置值，`ready` 事件到达后会按实际值重建。
   int get engineRate {
-    final negotiated = info?.deviceRate ?? 0;
+    if (vaioActive) {
+      final sr = (vaioInfo['sr'] as num?)?.toInt() ?? 0;
+      if (sr > 0) return sr;
+    }
+    final negotiated = info?.engineRate ?? 0;
     if (negotiated > 0) return negotiated;
+    final dev = info?.deviceRate ?? 0;
+    if (dev > 0) return dev;
     // P3（2026-12-06）：Root 模式下 DSP 跑在效果 HAL 进程，引擎实际按
     // 系统会话的率在处理（可能被系统换到 44.1k/96k）。会话遥测是唯一
     // 真值，必须先于平台常量判定——否则「已按 96k 处理」时界面仍报 48k。
