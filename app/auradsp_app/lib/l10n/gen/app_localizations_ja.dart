@@ -985,6 +985,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String sampleRatePinnedReplayFailed(int rate) {
+    return 'システムセッション実測：$rate Hz · 一部のパラメータが復元されませんでした';
+  }
+
+  @override
   String get sessionReasonUnsupportedWidth => 'この出力形式はまだ未対応';
 
   @override
@@ -995,6 +1000,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get sessionReasonGeometryMismatch => 'チャンネル幅はその場では変更できません';
+
+  @override
+  String get sessionReasonReplayFailed => '一部のパラメータが復元されませんでした';
 
   @override
   String get sessionReasonUnspecified => '具体的な理由は未報告';

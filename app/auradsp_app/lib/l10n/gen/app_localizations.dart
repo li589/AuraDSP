@@ -1837,6 +1837,12 @@ abstract class AppLocalizations {
   /// **'已旁通（{reason}）· 会话 {rate} Hz'**
   String sampleRatePinnedBypassed(String reason, int rate);
 
+  /// HAL 会话状态为 degraded(replay_failed) 时，采样率钉死态的卡内说明行；引擎仍在处理，只是部分参数未回放成功（条数由下方 sessionReplayFailedHint 显示）。
+  ///
+  /// In zh, this message translates to:
+  /// **'系统会话在用 {rate} Hz · 部分参数未恢复'**
+  String sampleRatePinnedReplayFailed(int rate);
+
   /// HAL 会话原因码 unsupported_width：该输出格式（采样率/格式组合）暂不支持。
   ///
   /// In zh, this message translates to:
@@ -1860,6 +1866,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'声道数不能直接改（要重建会话）'**
   String get sessionReasonGeometryMismatch;
+
+  /// HAL 会话原因码 replay_failed：换率/RESET 后部分参数未回放成功，引擎仍在处理。
+  ///
+  /// In zh, this message translates to:
+  /// **'部分参数未恢复'**
+  String get sessionReasonReplayFailed;
 
   /// HAL 会话原因码未知/为 none 时的兜底文案（旁通或降级但未给出成因）。
   ///

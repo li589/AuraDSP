@@ -965,6 +965,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String sampleRatePinnedReplayFailed(int rate) {
+    return '系统会话在用 $rate Hz · 部分参数未恢复';
+  }
+
+  @override
   String get sessionReasonUnsupportedWidth => '这个输出格式还不支持';
 
   @override
@@ -975,6 +980,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionReasonGeometryMismatch => '声道数不能直接改（要重建会话）';
+
+  @override
+  String get sessionReasonReplayFailed => '部分参数未恢复';
 
   @override
   String get sessionReasonUnspecified => '没说明原因';

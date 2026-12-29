@@ -54,7 +54,7 @@ constexpr const char* kSessionStateParam = "session.state";
 namespace SessionStateCode {
 constexpr int32_t kProcessing  = 0;  /* 引擎按 open 宽度处理 */
 constexpr int32_t kPassThrough = 1;  /* 挂上了但原声直通（不支持的几何/越界率） */
-constexpr int32_t kDegraded    = 2;  /* 引擎没建成（create/pin 失败，含 OOM） */
+constexpr int32_t kDegraded    = 2;  /* 引擎未完整可用（未建成，或参数重放部分失败） */
 constexpr int32_t kRebuilding  = 3;  /* 换率重建窗口（P2 才会出现） */
 }  // namespace SessionStateCode
 
@@ -64,6 +64,7 @@ constexpr int32_t kUnsupportedWidth = 1;  /* 1/3/5/7ch：引擎无该几何 */
 constexpr int32_t kRateOutOfRange    = 2;  /* rate ∉ [8000,192000] */
 constexpr int32_t kEngineReject      = 3;  /* 引擎 open 失败（含 OOM） */
 constexpr int32_t kGeometryMismatch  = 4;  /* 宽度不可原地改 / 模式重钉失败 */
+constexpr int32_t kReplayFailed      = 5;  /* 换率/RESET 后部分参数未回放成功（引擎仍处理） */
 }  // namespace SessionReasonCode
 
 struct SessionStateFrame {
@@ -74,7 +75,7 @@ struct SessionStateFrame {
     int32_t mode;               /* 几何代号里的 0=矩阵 / 1=离散 */
     uint64_t pinnedGeneration;  /* 引擎钉死的几何代号；直通会话为 0 */
     int32_t clampedParamCount;  /* P2 填；本轮 0 */
-    int32_t replayFailed;       /* P2 填；本轮 0 */
+    int32_t replayFailed;       /* 回放失败的参数条数（0=全部成功） */
 };
 static_assert(sizeof(SessionStateFrame) == 40,
               "session.state ABI：尺寸变了必须同步 App 侧结构");

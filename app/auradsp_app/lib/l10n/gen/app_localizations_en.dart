@@ -1048,6 +1048,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String sampleRatePinnedReplayFailed(int rate) {
+    return 'The system session is running at $rate Hz · some parameters weren\'t restored';
+  }
+
+  @override
   String get sessionReasonUnsupportedWidth =>
       'this output format isn\'t supported yet';
 
@@ -1060,6 +1065,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sessionReasonGeometryMismatch =>
       'the channel count can\'t be changed in place (needs a rebuild)';
+
+  @override
+  String get sessionReasonReplayFailed => 'some parameters weren\'t restored';
 
   @override
   String get sessionReasonUnspecified => 'no reason given';
