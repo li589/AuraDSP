@@ -51,7 +51,7 @@ class AndroidPlan:
         self.ksu = ksu
 
     # ---- 门禁 ----
-    def preflight(self, tiers: list[str]) -> list[Gate]:
+    def preflight(self, tiers: list[str], *, strict: bool = False) -> list[Gate]:
         gates: list[Gate] = [
             Gate("平台", "OK", f"{sys.platform}/{platform_mod.machine()}"),
         ]

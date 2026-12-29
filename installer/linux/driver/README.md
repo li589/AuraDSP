@@ -26,4 +26,5 @@ Linux 无自研内核驱动；AuraDSP「驱动模式」依赖发行版自带的
   配置仍在下次开机生效）。
 - 与主包 `auradsp` 无硬依赖，可独立安装/卸载；主包将其列为
   Recommends。
+- **版本号带独立 Debian revision**（INS-03，2026-12-29）：`Version: {app_version}-{DRIVER_REVISION}`，当前 `DRIVER_REVISION = 2`（`0.1.0-2`）；主包仍为 `{app_version}-1`。同版本驱动内容修复（如 `index=2`）可经 apt 升级到达；驱动内容变更时递增 revision，app 版本升级时 revision 可重置为 1。产物名同步为 `auradsp-driver-loopback_{app_version}-{DRIVER_REVISION}_all.deb`。
 - 构建：`installer/packkit/linux/driver_deb.py`（经 `pack.sh` → `pack.py` → `packkit.linux.cli` 调用；旧 `build_driver_deb.sh` 已于 2026-12-27 删除）。

@@ -21,6 +21,7 @@ AuraDSP 是核心音频效果器应用，与 Linux 底层音频架构（PulseAud
 2. **GLIBC 兼容性基线**：
    Linux 动态链接器（`ld-linux`）具有向下兼容、向上不兼容的特性。
    **规约：官方 Linux CI 构建必须在 Ubuntu 22.04 LTS (glibc 2.35) 环境下进行**，确保打包出来的 AppImage 与 DEB 能够在几乎所有现代主流 Linux 发行版（Ubuntu 22.04/24.04, Debian 12, Fedora 38+, Arch, openSUSE）上开箱即跑。
+   打包预检（`LinuxPlan.preflight`）读取宿主 glibc：高于 2.35 默认 WARN，`--publish`/`--strict` 时 FAIL；交付说明卡记录 `host_glibc`（INS-03，2026-12-29）。
 
 ---
 
@@ -170,7 +171,7 @@ bundle + 引擎产物，见 `installer/linux/README.md`。
 `python installer/release.py --platform linux`，见 docs/07 §5。
 所有打包产物统一输出到根目录 `dist/`：
 - `dist/auradsp_0.1.0_amd64.deb`（正式安装包）
-- `dist/auradsp-driver-loopback_0.1.0_all.deb`（驱动包，见 §6）
+- `dist/auradsp-driver-loopback_0.1.0-2_all.deb`（驱动包，见 §6；独立 revision）
 - `dist/AuraDSP-v0.1.0-x86_64.AppImage`（便携包）
 - `dist/AuraDSP-Linux-x64-v0.1.0.tar.gz`（便携包补充形态）
 - `dist/org.auradsp.AuraDSP.flatpak` (预留，manifest 已备)
@@ -195,6 +196,7 @@ auradsp-driver-loopback/
 ```
 
 - 架构 `all`（纯配置，无二进制）；与主包无硬依赖，可独立安装/卸载。
+- **版本号带独立 Debian revision**（INS-03，2026-12-29）：驱动包 `Version: {app_version}-{DRIVER_REVISION}`，当前 `DRIVER_REVISION = 2`（`0.1.0-2`）；主包仍为 `{app_version}-1`。同版本驱动内容修复（如 `index=2`）可经 apt 升级到达；驱动内容变更时递增 revision，app 版本升级时 revision 可重置为 1。产物名同步为 `auradsp-driver-loopback_{app_version}-{DRIVER_REVISION}_all.deb`。
 - `postinst` 尽力即时加载一次（`modprobe snd-aloop`，失败不中断安装——
   如容器/无权限环境，配置仍会在下次开机生效）。
 - **卡号固定 `index=2`**（2026-11-02 裁定；2026-12-28 补齐实现，INS-03）：App 内提示与三语 l10n 都写 `modprobe snd-aloop index=2 enable=1`，「开机加载」与「照提示手动加载」必须是同一张卡，否则用户按 `hw:2` 填设备会失配。`auradsp-loopback-check` 会报出实际卡号，不是 2 判 MISS。发布自检（`release_plan.post_check`）逐项核对生效配置须同时带 `index=2` 与 `enable=1`（此前只查 `options snd-aloop` 子串，漏 index 照样放行）。

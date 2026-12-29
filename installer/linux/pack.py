@@ -16,7 +16,7 @@
 产物（03 号规格 §5）：
 
   deb       auradsp_<ver>_amd64.deb                 正式安装包
-  driver    auradsp-driver-loopback_<ver>_all.deb   snd-aloop 配置包
+  driver    auradsp-driver-loopback_<ver>-<rev>_all.deb  snd-aloop 配置包（独立 revision）
   appimage  AuraDSP-v<ver>-x86_64.AppImage          便携包
   portable  AuraDSP-Linux-x64-v<ver>.tar.gz         便携包（补充形态）
 

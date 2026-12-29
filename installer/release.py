@@ -26,6 +26,7 @@ tag 指向 HEAD 且 gh 可用，预检与发布前各现查一遍（构建/打�
 from __future__ import annotations
 
 import argparse
+import platform
 import re
 import time
 import shutil
@@ -95,6 +96,17 @@ def _git(*argv: str) -> str | None:
     if r.returncode != 0:
         return None
     return (r.stdout or "").strip()
+
+
+def _host_glibc() -> str:
+    """交付说明卡记录宿主 glibc（Linux 构建兼容性取证；其它平台 n/a）。"""
+    try:
+        lib, ver = platform.libc_ver()
+    except Exception:
+        return "n/a"
+    if lib == "glibc" and ver:
+        return f"{lib} {ver}"
+    return "n/a"
 
 
 def _head() -> tuple[str, bool]:
@@ -494,7 +506,7 @@ def _main_impl(argv: list[str]) -> int:
     deliver_dir = args.out_root / f"deliver-r{round_no}"
     work_dir = args.work_dir or (args.out_root / f".release-r{round_no}")
 
-    gates = plan.preflight(tiers)
+    gates = plan.preflight(tiers, strict=args.publish or args.strict)
 
     # 版本/提交不属于任何平台，编排层统一补在最前面，门禁表读起来完整
     try:
@@ -540,7 +552,8 @@ def _main_impl(argv: list[str]) -> int:
         plan.prepare(args.build, force=args.force)
         if args.build:
             # INS-06：构建后复检全量门禁（含构建前放行的资产门）
-            recheck = [g for g in plan.preflight(tiers) if g.status == "FAIL"]
+            recheck = [g for g in plan.preflight(
+                tiers, strict=args.publish or args.strict) if g.status == "FAIL"]
             if recheck:
                 raise die("构建后复检未通过："
                           + "；".join(f"{g.name}={g.detail}" for g in recheck))
@@ -583,6 +596,7 @@ def _main_impl(argv: list[str]) -> int:
             "commit": head,
             "worktree_dirty": "yes" if dirty else "no",
             "resources_tiers": ",".join(tiers),
+            "host_glibc": _host_glibc(),
             "generated_by": "installer/release.py",
         },
         ver=ver,

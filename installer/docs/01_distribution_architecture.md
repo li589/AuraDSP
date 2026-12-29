@@ -93,7 +93,7 @@ AuraDSP-v{VERSION}.aab                      # Android Google Play 商店包
 AuraDSP-KSU-v{MODULE_VERSION}-code{CODE}.zip # Android KSU 模块（独立版本线）
 AuraDSP-v{VERSION}-macOS-Universal.dmg      # macOS 通用架构 DMG 安装镜像
 AuraDSP-Driver-x64-v{VERSION}.zip           # Windows 驱动包（AuraVAIO 驱动 + install_driver.ps1）
-auradsp-driver-loopback_{VERSION}_all.deb   # Linux 驱动包（snd-aloop 自启配置，见 03 §6）
+auradsp-driver-loopback_{VERSION}-{DRIVER_REVISION}_all.deb   # Linux 驱动包（snd-aloop 自启配置，独立 revision，见 03 §6）
 AuraDSP-Linux-x64-v{VERSION}.tar.gz         # Linux 便携包（AppImage 的等价补充形态）
 ```
 
@@ -102,7 +102,7 @@ AuraDSP-Linux-x64-v{VERSION}.tar.gz         # Linux 便携包（AppImage 的等�
 | 平台 | 驱动包 | 便携包 | 正式安装包 |
 | :--- | :--- | :--- | :--- |
 | Windows | `AuraDSP-Driver-x64-v{VERSION}.zip`（AuraVAIO 驱动 + `install_driver.ps1`，含 DRV 规约残留清理） | `AuraDSP-Windows-x64-v{VERSION}.zip`（绿色包） | `AuraDSP-Setup-x64-v{VERSION}.exe`（自研安装向导，见 02） |
-| Linux | `auradsp-driver-loopback_{VERSION}_all.deb`（snd-aloop 模块自启 + 参数配置，见 03 §6） | `AuraDSP-v{VERSION}-x86_64.AppImage` + `AuraDSP-Linux-x64-v{VERSION}.tar.gz` | `auradsp_{VERSION}_amd64.deb`（见 03 §2） |
+| Linux | `auradsp-driver-loopback_{VERSION}-{DRIVER_REVISION}_all.deb`（snd-aloop 模块自启 + 参数配置，独立 revision，见 03 §6） | `AuraDSP-v{VERSION}-x86_64.AppImage` + `AuraDSP-Linux-x64-v{VERSION}.tar.gz` | `auradsp_{VERSION}_amd64.deb`（见 03 §2） |
 
 Android 不套用桌面「驱动包 + 便携包 + 安装包」三件式：一次 `release` 档位
 产出 split APK（arm64-v8a / armeabi-v7a）+ universal APK + AAB，KSU 模块
