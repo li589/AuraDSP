@@ -29,6 +29,19 @@ void main() {
     expect(shutdown, contains('leaking bridge sessions and engine handle'));
   });
 
+  test('桥插件重型加载/回放超时 30s，超时回执 status 为合法空 JSON', () {
+    final iso = stripSourceComments(
+        readRepoSource('lib/engine/audio_isolate.dart'));
+    final load = extractBodyAfter(iso, 'Future<void> handleBridgePluginLoad(');
+    expect(load, contains('timeout: const Duration(seconds: 30)'),
+        reason: 'Ozone 12 首次加载实测 8.6s，5s 超时必假失败');
+    final replay =
+        extractBodyAfter(iso, 'Future<void> handleBridgePluginReplaySlot(');
+    expect(replay, contains('timeout: const Duration(seconds: 30)'));
+    expect(iso, isNot(contains("'status': '',")),
+        reason: '空串状态会触发 PluginManager FormatException 噪声');
+  });
+
   test('桥 stop/start 清理插件控制面忙态与 needs-restart，迟到错误清理 busy', () {
     final iso = stripSourceComments(
         readRepoSource('lib/engine/audio_isolate.dart'));

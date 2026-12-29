@@ -1437,7 +1437,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     required void Function(Object e) onError,
     void Function(Map<String, dynamic> r)? onLate,
     void Function(Object e)? onLateError,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     if (handleLifetime.closing) {
       onError(StateError('engine closing'));
@@ -1548,6 +1548,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         'stage': stage,
         'bypass': bypass,
       },
+      // 桥重启/会话回放同样触发重型插件实例化，与 load 同超时口径。
+      timeout: const Duration(seconds: 30),
       onResult: applyReplay,
       onTimeout: () {
         pluginMirror[slot].loaded = false;
@@ -1556,7 +1558,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'path': path,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'busy': false,
           'errorMessage': 'plugin replay timeout',
@@ -1569,7 +1571,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'path': path,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'busy': false,
           'errorMessage': 'plugin replay failed: $e',
@@ -2636,6 +2638,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       bridgeId: bridgeId,
       slot: slot,
       payload: {'op': 'load', 'path': path, 'id': loadId},
+      // Ozone 12 等重型 VST3 首次加载实测 8.6s（后续 4.5s），5s 超时
+      // 会先回失败再迟到成功（2026-12-29 owner 第一批反馈）。
+      timeout: const Duration(seconds: 30),
       onResult: applyLoaded,
       onTimeout: () {
         pluginMirror[slot] = PluginSlotCfg();
@@ -2644,7 +2649,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'path': path,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'busy': false,
           'errorMessage': 'plugin load timeout',
@@ -2658,7 +2663,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'path': path,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'busy': false,
           'errorMessage': 'plugin load failed: $e',
@@ -2718,7 +2723,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'evt': 'pluginSlotUnloaded',
           'slot': slot,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'busy': false,
         });
         send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
@@ -2728,7 +2733,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'evt': 'pluginSlotUnloaded',
           'slot': slot,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'busy': false,
         });
         send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
@@ -2768,7 +2773,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'bypass': bypass,
           'rc': 0,
-          'status': '',
+          'status': '{}',
         });
       },
       onError: (e) {
@@ -2777,7 +2782,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'bypass': bypass,
           'rc': 0,
-          'status': '',
+          'status': '{}',
         });
       },
     );
@@ -2805,7 +2810,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         send({
           'evt': 'pluginSlotStatus',
           'slot': slot,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'editorOpen': false,
         });
@@ -2814,7 +2819,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         send({
           'evt': 'pluginSlotStatus',
           'slot': slot,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'editorOpen': false,
         });
