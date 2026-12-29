@@ -142,6 +142,8 @@ PLATFORM_ANY = {
     "smoke_android_daemon_peer_auth.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
+    # AND-48（2026-12-29）：Android 备份白名单契约（Manifest + 两份 XML 规则）。
+    "smoke_android_backup_policy.py",
     # M-A5 发版工程化（2026-12-04）：installer/android 套件、CI J9、签名
     # 口径与 runner 注册的静态契约；纯源码/文本扫描，任意平台可跑。
     "smoke_android_installer_contract.py",
@@ -349,6 +351,8 @@ ANDROID_SMOKES = {
     "smoke_android_daemon_peer_auth.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
+    # AND-48（2026-12-29）：Android 备份白名单契约（Manifest + 两份 XML 规则）。
+    "smoke_android_backup_policy.py",
     "smoke_android_installer_contract.py",
     "smoke_android_hal_contract.py",
     "smoke_android_hal_engine_host.py",
@@ -1155,6 +1159,8 @@ smoke_files = [
     "smoke_android_daemon_peer_auth.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
+    # AND-48（2026-12-29）：Android 备份白名单契约（Manifest + 两份 XML 规则）。
+    "smoke_android_backup_policy.py",
     # M-A5 发版工程化（2026-12-04）：installer/android、CI J9、签名与
     # 平台注册的静态契约，防止打包套件回退成空头。
     "smoke_android_installer_contract.py",

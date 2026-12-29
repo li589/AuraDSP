@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AND-48（2026-12-29）：Android 11 及以下 Auto Backup 白名单（与
+  data_extraction_rules.xml 同口径；Android 12+ 由后者接管）。
+-->
+<full-backup-content>
+    <include domain="file" path="auradsp" />
+    <exclude domain="file" path="auradsp/plugins" />
+    <exclude domain="file" path="auradsp/milkdrop_builtins" />
+    <exclude domain="file" path="auradsp_resources" />
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>
