@@ -167,11 +167,20 @@ inline unsigned chmap_mask_normalize(int ch, unsigned mask) {
 }
 
 /* Windows 位序位置 i → 引擎规范序位置 map[i]。5.1 back 的 BL/BR 落到
- * 引擎 SL/SR 槽；7.1 wide 的 FLC/FRC 落到引擎 SL/SR 槽；7.1 surround
- * 的 BL/BR 与 SL/SR 对调；7 宽 BC 从 Windows 第 5 位移到引擎第 7 位。 */
+ * 引擎 SL/SR 槽；7.1 wide 的 FLC/FRC 落到引擎 SL/SR 槽；7 宽 BC 从
+ * Windows 第 5 位移到引擎第 7 位。
+ * 2026-12-30 owner 真机裁定：项目 7.1（0x63F）按 FL FR C LFE SL SR BL BR
+ * 顺序直通（8 通道从左向右依次亮起），WAV/设备/VB 总线与引擎同为恒等
+ * 映射，不再按 Windows 掩码位序对调 SL/SR 与 BL/BR。 */
 inline int chmap_mask_win_to_eng(int ch, unsigned mask, int* map) {
     const unsigned norm = chmap_mask_normalize(ch, mask);
     if (norm == 0) return 0;
+    if (ch == 8 && norm == (kChMaskWinFL | kChMaskWinFR | kChMaskWinC |
+                            kChMaskWinLFE | kChMaskWinSL | kChMaskWinSR |
+                            kChMaskWinBL | kChMaskWinBR)) {
+        for (int i = 0; i < 8; ++i) map[i] = i;
+        return 1;
+    }
     int win[8];
     const int n = chmap_mask_speakers(norm, win, 8);
     if (n != ch) return 0;

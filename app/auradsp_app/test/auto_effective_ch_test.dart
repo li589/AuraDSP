@@ -99,6 +99,19 @@ void main() {
     expect(m.autoEffectiveChannelCount, 2);
   });
 
+  test('vb auto: 默认 8（未协商），协商 6 后取 6', () {
+    final m = AppModel(testing: true);
+    addTearDown(m.dispose);
+    m.channelsCountMode = 0;
+    m.config.channelsCountMode = 0;
+    m.audioMode = 'vbcallback';
+    m.config.audioMode = 'vbcallback';
+    m.config.modeCategory = 'attachment';
+    expect(m.autoEffectiveChannelCount, 8);
+    m.vbNegotiatedCh = 6;
+    expect(m.autoEffectiveChannelCount, 6);
+  });
+
   test('manual mode: no auto eff', () {
     final m = _captureModel(inCh: 8, outCh: 6);
     addTearDown(m.dispose);

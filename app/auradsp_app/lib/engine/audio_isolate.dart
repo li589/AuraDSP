@@ -1660,7 +1660,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     );
   }
 
-  Future<void> startVbBridge() async {
+  Future<void> startVbBridge({int? desiredChannels}) async {
     await windowsCapture.detach(restoreSaved: false);
     if (bridgeManager.isActive('vm')) {
       // 记账在跑但原生桥已自报死亡（泵自退）：先走正式 stop 全
@@ -1748,6 +1748,19 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       capabilityCh: capabilityCh, // APP1-14 回放钳制
       skipStringIds: const {ParamId.lpCode, ParamId.lpMcCode},
     );
+    // 启动/进入 VB 时显式落一次目标声道宽：vbmode 与 chcap/setParam
+    // 可能跨 isolate 异步竞态，回放若早于状态层 channels.count 到达，
+    // 引擎会停在 2ch（仅 FL/FR 输出）。desiredChannels 由状态层按当前
+    // 模式/能力钳制后随命令带入，回放后再补一次确保几何落定。
+    if (desiredChannels != null && desiredChannels > 0) {
+      final wantCh = clampChannelsToCapability(desiredChannels, capabilityCh);
+      final chRc = vb!.setParam(
+        'channels.count',
+        isFloat: false,
+        value: wantCh.toDouble(),
+      );
+      dbgLog('vbmode: channel width sync want=$wantCh rc=$chRc');
+    }
     // 总线掩码同步（model 持久化的选择；桥默认全开）。
     final maskRc = vb!.setBusMask(vbBusMask);
     dbgLog('vbmode: busmask sync isolate=$vbBusMask rc=$maskRc');
@@ -4327,7 +4340,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
             if (m['on'] as bool) {
               bridgeDeathGate.reset('vm'); // 显式指令：死亡限速重新布防
               stopOtherBridges('vm');
-              await startVbBridge();
+              await startVbBridge(
+                desiredChannels: (m['channels'] as num?)?.toInt(),
+              );
             } else {
               stopVbBridge();
             }

@@ -191,11 +191,11 @@ int main() {
               map[3] == 3 && map[4] == 4 && map[5] == 5 &&
               chmap_mask_win_to_eng(6, 0x60F, map) &&
               map[4] == 4 && map[5] == 5);
-        Check("mask map 7.1 surround/wide swaps BL/BR with SL/SR",
+        Check("mask map 7.1 surround is identity; wide swaps SL/SR into wide slots",
               chmap_mask_win_to_eng(8, 0x63F, map) &&
               map[0] == 0 && map[1] == 1 && map[2] == 2 &&
-              map[3] == 3 && map[4] == 6 && map[5] == 7 &&
-              map[6] == 4 && map[7] == 5 &&
+              map[3] == 3 && map[4] == 4 && map[5] == 5 &&
+              map[6] == 6 && map[7] == 7 &&
               chmap_mask_win_to_eng(8, 0xFF, map) &&
               map[4] == 6 && map[5] == 7 && map[6] == 4 && map[7] == 5);
         Check("mask map 7ch moves BC after SL/SR",
@@ -209,10 +209,11 @@ int main() {
         const float s8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
         float d[8] = {};
         chmap_mask_remap_frame(s8, 8, d, 8, 0x63F);
-        const float w63f[8] = {1, 2, 3, 4, 7, 8, 5, 6};
-        Check("mask remap 8->8 7.1 surround order", FrameNear(d, w63f, 8));
+        const float w63f[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        Check("mask remap 8->8 7.1 surround identity", FrameNear(d, w63f, 8));
         chmap_mask_remap_frame(s8, 8, d, 8, 0xFF);
-        Check("mask remap 8->8 7.1 wide order", FrameNear(d, w63f, 8));
+        const float wff[8] = {1, 2, 3, 4, 7, 8, 5, 6};
+        Check("mask remap 8->8 7.1 wide order", FrameNear(d, wff, 8));
         chmap_mask_remap_frame(s8, 8, d, 6, 0x3F);
         const float w86b[6] = {1, 2, 3, 4, 5 + 7 * k, 6 + 8 * k};
         Check("mask remap 8->6 5.1 back", FrameNear(d, w86b, 6));
@@ -247,7 +248,7 @@ int main() {
         const float w76[6] = {1, 2, 3, 4, 5 + 7 * k, 6 + 7 * k};
         Check("mask remap 7->6 odd width", FrameNear(d, w76, 6));
         chmap_mask_remap_frame(s7, 7, d, 8, 0x63F);
-        const float w78[8] = {1, 2, 3, 4, 7 * k, 7 * k, 5, 6};
+        const float w78[8] = {1, 2, 3, 4, 5, 6, 7 * k, 7 * k};
         Check("mask remap 7->8 odd width", FrameNear(d, w78, 8));
         chmap_mask_remap_frame(s4, 4, d, 4, 0x0F);
         const float w4fallback[4] = {1 + 3 * k, 2 + 4 * k, 0, 0};
@@ -256,10 +257,10 @@ int main() {
     }
 
     {
-        float p[8] = {1, 2, 3, 4, 7, 8, 5, 6};
+        float p[8] = {1, 2, 3, 4, 5, 6, 7, 8};
         chmap_mask_permute_to_engine(p, 8, 0x63F, 1);
         const float w[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-        Check("mask permute 7.1 surround -> engine order", FrameNear(p, w, 8));
+        Check("mask permute 7.1 surround is identity", FrameNear(p, w, 8));
         float p2[8] = {1, 2, 3, 4, 7, 8, 5, 6};
         chmap_mask_permute_to_engine(p2, 8, 0xFF, 1);
         Check("mask permute 7.1 wide -> engine order", FrameNear(p2, w, 8));

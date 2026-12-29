@@ -1,9 +1,9 @@
 // wav_channel_mask_test.dart — WAV 解码按 dwChannelMask 归一到引擎规范序。
 //
-// WAVE_FORMAT_EXTENSIBLE 的 7.1 Surround（0x63F）文件按 Windows 位序
-// FL FR C LFE BL BR SL SR 存放，引擎规范序为 FL FR C LFE SL SR BL BR；
-// 7ch（0x70F）BC 在 Windows 位序先于 SL/SR。raw 直通必须重排，否则
-// 8 宽设备上 SL/SR 与 BL/BR 对调。普通 PCM（无掩码）保持既有规范序。
+// 2026-12-30 owner 真机裁定：7.1 Surround（0x63F）按项目序
+// FL FR C LFE SL SR BL BR 恒等直通（WAV/设备/VB 总线与引擎同序，
+// 8 通道从左向右依次亮起）。7ch（0x70F）BC 在 Windows 位序先于
+// SL/SR，仍按规范序移到末位。普通 PCM（无掩码）保持既有规范序。
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -76,18 +76,14 @@ void main() {
     }
   });
 
-  test('8ch 7.1 Surround (0x63F) raw 按规范序重排 SL/SR 与 BL/BR', () {
+  test('8ch 7.1 Surround (0x63F) raw 保持项目序（SL/SR 4/5，BL/BR 6/7）', () {
     final vals = List<double>.generate(8, (i) => (i + 1) / 16.0);
     final path = _writeWav(8, 0x63F, [vals]);
     final d = decodeWavFile(path, fold: false);
     expect(d, isNotNull);
     expect(d!.channels, 8);
-    final want = [
-      vals[0], vals[1], vals[2], vals[3],
-      vals[6], vals[7], vals[4], vals[5],
-    ];
     for (var c = 0; c < 8; c++) {
-      expect(d.data[c], closeTo(want[c], 1e-6), reason: 'ch$c');
+      expect(d.data[c], closeTo(vals[c], 1e-6), reason: 'ch$c');
     }
   });
 

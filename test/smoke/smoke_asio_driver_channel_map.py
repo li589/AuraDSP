@@ -126,8 +126,8 @@ int main() {
     {
         float p8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
         chmap_mask_permute_to_engine(p8, 8, 0x63F, 1);
-        const float want8[8] = {1, 2, 3, 4, 7, 8, 5, 6};
-        check("mask permute 7.1 surround Windows -> engine order",
+        const float want8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        check("mask permute 7.1 surround identity",
               frame_near(p8, want8, 8));
         float p8w[8] = {1, 2, 3, 4, 5, 6, 7, 8};
         chmap_mask_permute_to_engine(p8w, 8, 0xFF, 1);
@@ -143,13 +143,14 @@ int main() {
         const float canon8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
         float out8[8] = {};
         chmap_mask_remap(canon8, 8, out8, 8, 0x63F, 1);
-        const float wantOut8[8] = {1, 2, 3, 4, 7, 8, 5, 6};
-        check("mask remap engine -> 7.1 surround endpoint order",
+        const float wantOut8[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+        check("mask remap engine -> 7.1 surround identity",
               frame_near(out8, wantOut8, 8));
         float out8w[8] = {};
         chmap_mask_remap(canon8, 8, out8w, 8, 0xFF, 1);
+        const float wantOut8w[8] = {1, 2, 3, 4, 7, 8, 5, 6};
         check("mask remap engine -> 7.1 wide endpoint order",
-              frame_near(out8w, wantOut8, 8));
+              frame_near(out8w, wantOut8w, 8));
     }
 
     std::printf(failures ? "NATIVE CHANNEL MAP FAILURES: %d\n" : "NATIVE CHANNEL MAP ALL PASS\n", failures);

@@ -1532,7 +1532,11 @@ extension AudioPipelineState on AppModel {
   /// asio 协商），返回 null 表示不归本口径。
   int? get autoEffectiveChannelCount {
     if (channelsCountMode != 0) return null;
-    if (audioMode == 'vbcallback' || audioMode == 'sysapo') return null;
+    if (audioMode == 'vbcallback') {
+      final cap = _capabilityChForMode();
+      return AudioModesState._normCh(cap ?? 8);
+    }
+    if (audioMode == 'sysapo') return null;
     if (modeCategory != AudioModes.categoryPipeline &&
         modeCategory != AudioModes.categoryAsio) {
       return null;
