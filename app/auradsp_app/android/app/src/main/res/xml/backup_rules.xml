@@ -8,5 +8,6 @@
     <exclude domain="file" path="auradsp/plugins" />
     <exclude domain="file" path="auradsp/milkdrop_builtins" />
     <exclude domain="file" path="auradsp_resources" />
-    <exclude domain="sharedpref" path="." />
+    <!-- sharedpref 不在 include 白名单内，按白名单语义隐式排除；Android lint
+         禁止 exclude 未 include 的路径，故不写 sharedpref exclude。 -->
 </full-backup-content>

@@ -7,9 +7,11 @@
   2. Android 12+ 的 data_extraction_rules.xml 同时覆盖 cloud-backup 与
      device-transfer，Android 11- 的 backup_rules.xml 覆盖 full-backup-content；
   3. 三处规则同口径：只 include filesDir/auradsp，排除可再生的
-     auradsp/plugins、auradsp/milkdrop_builtins、auradsp_resources 与
-     sharedpref（独占模式设备音量状态）；
-  4. 不得 include sharedpref / auradsp_resources / auradsp/plugins。
+     auradsp/plugins、auradsp/milkdrop_builtins、auradsp_resources；
+     sharedpref（独占模式设备音量状态）不在 include 白名单内，按白名单语义
+     隐式排除，不写 exclude（Android lint 禁止 exclude 未 include 的路径）；
+  4. 不得 include sharedpref / auradsp_resources / auradsp/plugins，也不得
+     出现 sharedpref 的 include/exclude 规则。
 
 纯源码/XML 扫描，任意平台可跑。
 """
@@ -30,7 +32,6 @@ EXCLUDES = {
     ("file", "auradsp/plugins"),
     ("file", "auradsp/milkdrop_builtins"),
     ("file", "auradsp_resources"),
-    ("sharedpref", "."),
 }
 
 FAIL = []
@@ -69,6 +70,9 @@ def check_section(label, section):
           f"missing={sorted(EXCLUDES - exc)}")
     check(f"{label} 不 include 排除项",
           not (inc & EXCLUDES), f"overlap={sorted(inc & EXCLUDES)}")
+    check(f"{label} 不出现 sharedpref 规则（隐式排除，避免 lint 拒绝）",
+          not any(domain == "sharedpref" for domain, _ in inc | exc),
+          f"sharedpref={sorted(p for p in inc | exc if p[0] == 'sharedpref')}")
 
 
 def main():
