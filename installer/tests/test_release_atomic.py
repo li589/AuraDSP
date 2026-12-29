@@ -360,12 +360,13 @@ def test_publish_recheck_and_git_fail_closed():
           str([(g.name, g.status) for g in moved]))
 
     # assert_publishable：全绿放行，任一 FAIL 抛 die（SystemExit）。
-    release.assert_publishable(ver, git=fake_git(), which=lambda name: "gh")
+    release.assert_publishable(ver, git=fake_git(), which=lambda name: "gh",
+                               check_ci=False)
     check("C-08 assert_publishable 干净放行", True)
     try:
         release.assert_publishable(
             ver, git=fake_git(status="?? stray.txt"),
-            which=lambda name: "gh")
+            which=lambda name: "gh", check_ci=False)
         check("C-08 assert_publishable 脏树拒绝发布", False)
     except SystemExit:
         check("C-08 assert_publishable 脏树拒绝发布", True)
@@ -412,6 +413,113 @@ def test_publish_recheck_and_git_fail_closed():
           "assert_publishable(ver)" in impl
           and impl.index("assert_publishable(ver)")
           < impl.index("publish_release(result, ver)"))
+
+
+def test_ins05_delivery_and_ci_gates():
+    """INS-05：交付轮次硬门、--dev 逃生、--publish CI 绿检查。"""
+    import types
+    ver = {"AURADSP_TAG": "v0.1.0"}
+    head = "a" * 40
+
+    ok = release.delivery_gates(
+        ver, head_full=head, dirty=False, branch="main", tag_commit=head)
+    check("INS-05 交付门禁全绿", all(g.status == "OK" for g in ok),
+          str([(g.name, g.status) for g in ok]))
+    bad = release.delivery_gates(
+        ver, head_full=head, dirty=True, branch="feature/linux",
+        tag_commit="b" * 40)
+    check("INS-05 交付门禁拦截非 main/脏/tag",
+          {g.name for g in bad if g.status == "FAIL"}
+          == {"交付分支", "交付工作区", "交付标签"},
+          str([(g.name, g.status) for g in bad]))
+    dev = release.delivery_gates(
+        ver, head_full=head, dirty=True, branch="feature/linux",
+        tag_commit="", dev=True)
+    check("INS-05 --dev 降为 WARN 并明示放行",
+          all(g.status == "WARN" and "--dev 放行" in g.detail for g in dev),
+          str([(g.name, g.status, g.detail) for g in dev]))
+
+    def fake_git(*, branch="main", status="", tag=head, head_full=head):
+        def git(*argv):
+            if argv[:2] == ("rev-parse", "--abbrev-ref"):
+                return branch
+            if argv == ("rev-parse", "HEAD"):
+                return head_full
+            if argv[:2] == ("rev-parse", "-q"):
+                return tag
+            if argv[:1] == ("status",):
+                return status
+            raise AssertionError(f"unexpected git argv: {argv}")
+        return git
+
+    gates = release.current_delivery_gates(
+        ver, git=fake_git(), dev=False)
+    check("INS-05 current_delivery_gates 干净放行",
+          all(g.status == "OK" for g in gates))
+    failed = release.current_delivery_gates(
+        ver, git=fake_git(status=None), dev=False)
+    check("INS-05 git status 失败按脏 FAIL",
+          any(g.name == "交付工作区" and g.status == "FAIL"
+              and "status" in g.detail for g in failed),
+          str([(g.name, g.status, g.detail) for g in failed]))
+
+    def fake_runner(payload, rc=0, stderr=""):
+        def run(cmd, **kw):
+            return types.SimpleNamespace(
+                returncode=rc, stdout=payload, stderr=stderr)
+        return run
+
+    ok_ci = release.ci_gate(
+        ver, head,
+        runner=fake_runner(
+            '[{"workflowName":"CI","status":"completed","conclusion":"success"}]'),
+        which=lambda name: "gh")
+    check("INS-05 CI 全绿 OK", ok_ci.status == "OK", ok_ci.detail)
+    cases = [
+        ("失败", '[{"workflowName":"CI","status":"completed","conclusion":"failure"}]', 0),
+        ("未完成", '[{"workflowName":"CI","status":"in_progress","conclusion":""}]', 0),
+        ("无记录", "[]", 0),
+        ("查询失败", "", 1),
+        ("非 JSON", "not json", 0),
+    ]
+    for label, payload, rc in cases:
+        g = release.ci_gate(
+            ver, head, runner=fake_runner(payload, rc=rc, stderr="boom" if rc else ""),
+            which=lambda name: "gh")
+        check(f"INS-05 CI {label} FAIL", g.status == "FAIL", g.detail)
+    g = release.ci_gate(ver, head, runner=fake_runner("[]"),
+                        which=lambda name: None)
+    check("INS-05 CI 缺 gh FAIL", g.status == "FAIL", g.detail)
+
+    gates = release.current_publish_gates(
+        ver, git=fake_git(), which=lambda name: "gh", check_ci=True,
+        ci_runner=fake_runner(
+            '[{"workflowName":"CI","status":"completed","conclusion":"success"}]'))
+    check("INS-05 publish 门禁含 CI 状态",
+          any(g.name == "CI 状态" and g.status == "OK" for g in gates),
+          str([(g.name, g.status) for g in gates]))
+    try:
+        release.assert_publishable(
+            ver, git=fake_git(), which=lambda name: "gh", check_ci=True,
+            ci_runner=fake_runner(
+                '[{"workflowName":"CI","status":"completed","conclusion":"failure"}]'))
+        check("INS-05 assert_publishable CI 红拒绝", False)
+    except SystemExit:
+        check("INS-05 assert_publishable CI 红拒绝", True)
+
+    args = release.parse_args(["--dev"])
+    check("INS-05 --dev 解析", args.dev is True and args.publish is False)
+    try:
+        release.parse_args(["--dev", "--publish"])
+        check("INS-05 --dev 与 --publish 互斥", False)
+    except SystemExit:
+        check("INS-05 --dev 与 --publish 互斥", True)
+
+    src = (_INSTALLER / "release.py").read_text(encoding="utf-8")
+    check("INS-05 交付/CI 门禁接线",
+          "current_delivery_gates(ver, dev=args.dev)" in src
+          and "current_publish_gates(ver, check_ci=True)" in src
+          and '"dev": "yes" if args.dev else "no"' in src)
 
 
 def test_dry_run_opens_no_progress_window():
@@ -484,6 +592,7 @@ def main() -> int:
         test_failed_publish_names_staging_dir,
         test_publish_release_wiring,
         test_publish_recheck_and_git_fail_closed,
+        test_ins05_delivery_and_ci_gates,
         test_dry_run_opens_no_progress_window,
         test_build_fixable_gates_and_fresh_artifacts,
     )

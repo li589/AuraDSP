@@ -15,11 +15,13 @@
 # 与方案的一处口径扩展：方案把 J4/J5/J6/J7 定为 PR 触发；这里 push
 # 同样触发，让 feature/linux 在提 PR 之前就先全绿一遍（分支策略：
 # feature/linux 只向 dev 提 PR，PR 时同一套 job 再跑一次）。
+# main 同样在 push 时触发：INS-05 的 --publish 门禁要求 HEAD 提交存在
+# 全绿 CI 运行记录，dev→main 合并后必须在 main 上跑完同一套 job。
 name: CI
 
 on:
   push:
-    branches: [feature/linux, dev]
+    branches: [feature/linux, dev, main]
   pull_request:
 
 concurrency:

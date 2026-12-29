@@ -159,7 +159,7 @@ AuraDSP 包含较为庞大的声学核心资源库（DDC 耳机校准曲线、IR
 
 ## 5. CI/CD 自动化发布集成路线 (CI/CD Matrix)
 
-**现状（2026-12-28 订正，INS-93）**：CI 只做 **fixture 级**的打包冒烟——用合成产物走通 `pack.py`／packkit 与发布自检，**不产出可发布的安装包**。正式产物由维护者在各平台本机经 `installer/release.py` 编排产出（见 `installer/README.md`「发布入口」；`--publish` 经 `gh` 上传，要求 `main`、干净工作区、tag 指向 HEAD）。仓库里实际存在的工作流：
+**现状（2026-12-28 订正，INS-93）**：CI 只做 **fixture 级**的打包冒烟——用合成产物走通 `pack.py`／packkit 与发布自检，**不产出可发布的安装包**。正式产物由维护者在各平台本机经 `installer/release.py` 编排产出（见 `installer/README.md`「发布入口」；交付轮次默认要求 `main`、干净工作区、tag 指向 HEAD，`--dev` 可放行本地试打；`--publish` 另要求 HEAD 提交的 CI 全绿）。仓库里实际存在的工作流：
 
 | 工作流（job） | 执行环境 | 做什么 | 与发行的关系 |
 | :--- | :--- | :--- | :--- |
@@ -174,6 +174,7 @@ AuraDSP 包含较为庞大的声学核心资源库（DDC 耳机校准曲线、IR
 1. 发行构建只接受 `main` 分支上、且标签为 `vXX.XX.X` 格式的提交；标签版本必须与 `pubspec.yaml` 一致（由 version_resolver 校验，不一致即中止）。
 2. 触发发行前，该提交的 CI 十一个 job 必须全绿（success），且各平台冒烟（Windows 全量 / Linux 口径 / Android 静态契约）与 Dart 单测无 FAIL。
 3. 每平台产物齐备且通过 `dist_manifest.py --check` 与 SHA256 清单校验后，才允许 publish 到 GitHub Release；Android 的完整交付为 split APK ×2 + universal APK + AAB（KSU 模块可选）。
+4. 工具强制（INS-05，2026-12-29）：`installer/release.py` 的交付轮次（未加 `--publish`）同样执行 main 分支、干净工作区、tag 指向 HEAD 三项硬门（预检与构建后复检，git 查询失败按不通过处理）；本地试打用 `--dev` 降为 WARN 并在说明卡标记 `dev=yes`（与 `--publish` 互斥）。`--publish` 额外要求 HEAD 提交存在 CI 运行记录且全部完成并成功（`gh run list --commit HEAD`，fail-closed：缺 gh、查询失败、无记录、未完成、失败/取消均拒绝）。`ci.yml` 的 push 触发分支已含 `main`，保证 dev→main 合并后该提交有 CI 运行记录。
 
 **存储与配额注记（勿混淆）**：GitHub Release 资产与 Actions artifacts 是两套独立存储，互不占用——
 - **Release 资产**：单个文件 <2 GiB、单个 Release 最多 1000 个资产，**总容量与下载带宽官方明确不限**。资源包按 §2.4 独立发 Release，不受 artifacts 配额影响，本体发版不重复附带它纯粹是为省带宽与用户下载量，不是空间不够。

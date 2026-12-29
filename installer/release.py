@@ -17,15 +17,21 @@
 Windows 的「先 light 后 full」、Linux 的「单档位」与 Android 的
 「单档位 release」都是各自的硬约束，分别由策略模块保证（见各自 docstring）。
 
+交付门禁（INS-05）：未指定 `--publish` 的交付轮次同样要求 main 分支、干净
+工作区、tag 指向 HEAD，预检与构建后各现查一遍；`--dev` 仅用于本地试打，
+把三项降为 WARN 并在说明卡标记 dev=yes（与 `--publish` 互斥）。
+
 发布（上传 Release / 投放）：`--publish` 经 `gh` CLI 把交付目录资产上传到
 GitHub Release（tag = 版本真相源 `vXX.XX.X`）；仅允许 main 分支、干净工作区、
-tag 指向 HEAD 且 gh 可用，预检与发布前各现查一遍（构建/打包改脏工作区即
-拒绝发布，git 查询失败按脏处理）。未指定 `--publish` 时只归集不发布。
+tag 指向 HEAD、gh 可用且 HEAD 提交的 CI 运行全绿，预检与发布前各现查一遍
+（构建/打包改脏工作区即拒绝发布，git 查询失败按脏处理，CI 查询失败/无记录
+按未通过处理）。未指定 `--publish` 时只归集不发布。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import platform
 import re
 import time
@@ -172,9 +178,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--dry-run", action="store_true", help="用 --what-if 跑资产探测，不落产物")
     ap.add_argument("--strict", action="store_true", help="--plan 遇 FAIL 也以非零退出")
     ap.add_argument("--clean-work", action="store_true", help="完成后删除中间目录")
-    ap.add_argument("--publish", action="store_true",
-                    help="归集后经 gh CLI 发布到 GitHub Release"
-                         "（要求 main 分支、干净工作区、tag 指向 HEAD）")
+    publish_group = ap.add_mutually_exclusive_group()
+    publish_group.add_argument("--publish", action="store_true",
+                               help="归集后经 gh CLI 发布到 GitHub Release"
+                                    "（要求 main 分支、干净工作区、tag 指向 HEAD、"
+                                    "HEAD 的 CI 全绿）")
+    publish_group.add_argument("--dev", action="store_true",
+                               help="本地试打：交付门禁（main/干净/tag）降为 WARN，"
+                                    "说明卡标记 dev=yes；与 --publish 互斥")
     ap.add_argument("--no-progress-ui", action="store_true",
                     help="不打开进度小窗（默认打开；等效 AURADSP_NO_UI=1）")
     ap.add_argument("--sign", action="store_true",
@@ -370,35 +381,135 @@ def publish_gates(ver: dict[str, str], *, head_full: str, dirty: bool,
     return gates
 
 
+def delivery_gates(ver: dict[str, str], *, head_full: str, dirty: bool,
+                   branch: str, tag_commit: str, dev: bool = False,
+                   worktree_detail: str | None = None) -> list[Gate]:
+    """交付轮次门禁（INS-05）：main / 干净 / tag 指向 HEAD。
+
+    默认三项任一不满足即 FAIL；`--dev` 时降为 WARN 并在 detail 明示放行。
+    """
+    soft = "WARN" if dev else "FAIL"
+    suffix = "；--dev 放行" if dev else ""
+    branch_ok = branch == "main"
+    gates = [
+        Gate("交付分支", "OK" if branch_ok else soft,
+             branch or "unknown" if branch_ok
+             else f"{branch or 'unknown'}（要求 main）{suffix}"),
+        Gate("交付工作区", "OK" if not dirty else soft,
+             "干净" if not dirty
+             else (worktree_detail or "有未提交改动") + suffix),
+    ]
+    tag = ver.get("AURADSP_TAG", "")
+    if not tag_commit:
+        gates.append(Gate("交付标签", soft, f"tag {tag} 不存在{suffix}"))
+    elif head_full and tag_commit != head_full:
+        gates.append(Gate("交付标签", soft,
+                          f"tag {tag} 不指向 HEAD（{head_full[:12]}）{suffix}"))
+    else:
+        gates.append(Gate("交付标签", "OK", tag))
+    return gates
+
+
+def current_delivery_gates(ver: dict[str, str], *, git=_git,
+                           dev: bool = False) -> list[Gate]:
+    """以当前工作区状态现查交付门禁（预检与构建后复检共用）。"""
+    branch = git("rev-parse", "--abbrev-ref", "HEAD") or "unknown"
+    head_full = git("rev-parse", "HEAD") or ""
+    tag_commit = git("rev-parse", "-q", "--verify",
+                     f"refs/tags/{ver['AURADSP_TAG']}^{{commit}}") or ""
+    status = git("status", "--porcelain")
+    return delivery_gates(
+        ver, head_full=head_full,
+        dirty=status is None or bool(status),
+        branch=branch, tag_commit=tag_commit, dev=dev,
+        worktree_detail=("git status 失败，无法确认工作区干净（按脏处理）"
+                         if status is None else None))
+
+
+def ci_gate(ver: dict[str, str], head_full: str, *,
+            runner=subprocess.run, which=shutil.which) -> Gate:
+    """发布前 CI 状态门禁（INS-05）：HEAD 提交的 workflow 运行必须全绿。
+
+    fail-closed：gh 缺失、查询失败、无运行记录、未完成、失败/取消均 FAIL。
+    """
+    gh = which("gh")
+    if not gh:
+        return Gate("CI 状态", "FAIL", "找不到 gh CLI")
+    if not head_full:
+        return Gate("CI 状态", "FAIL", "HEAD 提交未知，无法查询 CI")
+    try:
+        r = runner([gh, "run", "list", "--commit", head_full,
+                    "--limit", "100",
+                    "--json", "workflowName,status,conclusion"],
+                   cwd=paths.ROOT, capture_output=True, text=True,
+                   encoding="utf-8", errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return Gate("CI 状态", "FAIL", f"gh 查询失败: {exc}")
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout or "").strip().replace("\n", " ")[:160]
+        return Gate("CI 状态", "FAIL", f"gh run list 失败: {detail}")
+    try:
+        runs = json.loads(r.stdout or "[]")
+    except (ValueError, TypeError) as exc:
+        return Gate("CI 状态", "FAIL", f"gh 输出不是 JSON: {exc}")
+    if not isinstance(runs, list):
+        return Gate("CI 状态", "FAIL", "gh 输出不是运行列表")
+    if not runs:
+        return Gate("CI 状态", "FAIL",
+                    "HEAD 提交没有 CI 运行记录（需先让 CI 在该提交上全绿）")
+    bad: list[str] = []
+    for item in runs:
+        if not isinstance(item, dict):
+            bad.append("非法记录")
+            continue
+        name = item.get("workflowName") or item.get("name") or "workflow"
+        status = item.get("status") or ""
+        conclusion = item.get("conclusion") or ""
+        if status != "completed":
+            bad.append(f"{name}({status or 'unknown'})")
+        elif conclusion not in ("success", "neutral", "skipped"):
+            bad.append(f"{name}({conclusion or 'unknown'})")
+    if bad:
+        return Gate("CI 状态", "FAIL", "未全绿: " + ", ".join(bad[:6]))
+    return Gate("CI 状态", "OK", f"{len(runs)} 个 workflow 全绿")
+
+
 def current_publish_gates(ver: dict[str, str], *, git=_git,
-                          which=shutil.which) -> list[Gate]:
+                          which=shutil.which, check_ci: bool = False,
+                          ci_runner=subprocess.run) -> list[Gate]:
     """以当前工作区状态现查 publish_gates（预检与发布前复检共用）。
 
     git 任一查询失败都 fail-closed：branch/tag 查不到即 FAIL，
     status 查不到按脏处理并在 detail 明示（RV27-C-08）。
+    check_ci=True 时追加 HEAD 提交的 CI 状态门禁（INS-05）。
     """
     branch = git("rev-parse", "--abbrev-ref", "HEAD") or "unknown"
     head_full = git("rev-parse", "HEAD") or ""
     tag_commit = git("rev-parse", "-q", "--verify",
                      f"refs/tags/{ver['AURADSP_TAG']}^{{commit}}") or ""
     status = git("status", "--porcelain")
-    return publish_gates(
+    gates = publish_gates(
         ver, head_full=head_full,
         dirty=status is None or bool(status),
         branch=branch, tag_commit=tag_commit, gh_path=which("gh"),
         worktree_detail=("git status 失败，无法确认工作区干净（按脏处理）"
                          if status is None else None))
+    if check_ci:
+        gates.append(ci_gate(ver, head_full, runner=ci_runner, which=which))
+    return gates
 
 
 def assert_publishable(ver: dict[str, str], *, git=_git,
-                       which=shutil.which) -> None:
+                       which=shutil.which, check_ci: bool = True,
+                       ci_runner=subprocess.run) -> None:
     """发布前复检（RV27-C-08）：任一 publish 门禁 FAIL 即拒绝发布。
 
     预检通过后 --build/打包可能改动工作区（生成物、l10n、预设再生），
     分支/tag 也可能被并发操作挪动；只认发布这一刻的现查结果。
     """
-    fails = [g for g in current_publish_gates(ver, git=git, which=which)
-             if g.status == "FAIL"]
+    fails = [g for g in current_publish_gates(
+        ver, git=git, which=which, check_ci=check_ci, ci_runner=ci_runner)
+        if g.status == "FAIL"]
     if fails:
         raise die("发布前复检未通过，拒绝发布："
                   + "；".join(f"{g.name}={g.detail}" for g in fails)
@@ -521,7 +632,9 @@ def _main_impl(argv: list[str]) -> int:
                   f"{head}{'（工作区有未提交改动）' if dirty else ''}"),
              *gates]
     if args.publish:
-        gates.extend(current_publish_gates(ver))
+        gates.extend(current_publish_gates(ver, check_ci=True))
+    else:
+        gates.extend(current_delivery_gates(ver, dev=args.dev))
 
     order = " → ".join(t for t, _ in tier_plans)
     print(f"\nAuraDSP 发布计划 r{round_no}（{plan.name}）")
@@ -554,6 +667,13 @@ def _main_impl(argv: list[str]) -> int:
             # INS-06：构建后复检全量门禁（含构建前放行的资产门）
             recheck = [g for g in plan.preflight(
                 tiers, strict=args.publish or args.strict) if g.status == "FAIL"]
+            # INS-05：构建可能改动工作区/生成物，交付/发布门禁同样复检。
+            if args.publish:
+                recheck += [g for g in current_publish_gates(
+                    ver, check_ci=True) if g.status == "FAIL"]
+            else:
+                recheck += [g for g in current_delivery_gates(
+                    ver, dev=args.dev) if g.status == "FAIL"]
             if recheck:
                 raise die("构建后复检未通过："
                           + "；".join(f"{g.name}={g.detail}" for g in recheck))
@@ -597,6 +717,7 @@ def _main_impl(argv: list[str]) -> int:
             "worktree_dirty": "yes" if dirty else "no",
             "resources_tiers": ",".join(tiers),
             "host_glibc": _host_glibc(),
+            "dev": "yes" if args.dev else "no",
             "generated_by": "installer/release.py",
         },
         ver=ver,
