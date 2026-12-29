@@ -40,10 +40,68 @@ void main() {
   });
 
   test('defaults are safe per platform', () {
-    expect(AudioModes.defaultFor('windows'), 'sysapo');
+    // 2026-12-29 owner 第一批反馈：Windows 鲜装默认改为管线范式
+    // （composeMode 产出 vaio → 进程内 WASAPI-WASAPI 捕获链）。
+    expect(AudioModes.defaultFor('windows'), 'vaio');
     expect(AudioModes.defaultFor('android'), 'rootless');
     expect(AudioModes.defaultFor('linux'), 'virtual');
     expect(AudioModes.defaultFor('macos'), 'system');
+  });
+
+  test('reconcileMode 收口 Windows 旧默认 sysapo × pipeline 混合态', () {
+    // 旧默认鲜装产物：audioMode 归一为 sysapo，类别仍是 pipeline。
+    var fix = AudioModes.reconcileMode(
+      audioMode: 'sysapo',
+      modeCategory: AudioModes.categoryPipeline,
+      attachmentMode: AudioModes.attachSysApo,
+      pipelineInput: AudioModes.inputWasapi,
+      pipelineOutput: AudioModes.outputWasapi,
+      os: 'windows',
+    );
+    expect(fix.audioMode, 'vaio');
+    expect(fix.modeCategory, AudioModes.categoryPipeline);
+
+    // 真正的附加范式 sysapo 保持不变。
+    fix = AudioModes.reconcileMode(
+      audioMode: 'sysapo',
+      modeCategory: AudioModes.categoryAttachment,
+      attachmentMode: AudioModes.attachSysApo,
+      pipelineOutput: AudioModes.outputWasapi,
+      os: 'windows',
+    );
+    expect(fix.audioMode, 'sysapo');
+    expect(fix.modeCategory, AudioModes.categoryAttachment);
+
+    // 类别缺失/非法时由 audioMode 推导；管线对含 ASIO 升 ASIO 范式。
+    fix = AudioModes.reconcileMode(
+      audioMode: 'vbcallback',
+      modeCategory: 'bogus',
+      attachmentMode: AudioModes.attachVoicemeeterApi,
+      os: 'windows',
+    );
+    expect(fix.audioMode, 'vbcallback');
+    expect(fix.modeCategory, AudioModes.categoryAttachment);
+    fix = AudioModes.reconcileMode(
+      audioMode: 'sysapo',
+      modeCategory: AudioModes.categoryPipeline,
+      attachmentMode: AudioModes.attachSysApo,
+      pipelineInput: AudioModes.inputAsioDriver,
+      pipelineOutput: AudioModes.outputWasapi,
+      os: 'windows',
+    );
+    expect(fix.audioMode, 'asio');
+    expect(fix.modeCategory, AudioModes.categoryAsio);
+    expect(fix.asioFlavor, AudioModes.asioVirtual);
+
+    // 非 Windows 维持原平台模式归一，不参与范式合成。
+    fix = AudioModes.reconcileMode(
+      audioMode: 'driver',
+      modeCategory: AudioModes.categoryPipeline,
+      attachmentMode: AudioModes.attachSysApo,
+      os: 'linux',
+    );
+    expect(fix.audioMode, 'driver');
+    expect(fix.modeCategory, AudioModes.categoryPlatform);
   });
 
   test('asio mode is among windows options and normalizes safely', () {

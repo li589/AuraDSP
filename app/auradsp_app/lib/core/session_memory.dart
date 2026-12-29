@@ -327,6 +327,27 @@ abstract final class SessionMemory {
       );
       m.config.modeCategory = mig.category;
       m.config.asioFlavor = mig.flavor;
+      // 模式一致性收口（2026-12-29 owner 第一批反馈）：旧会话可能
+      // 存着 audioMode='sysapo' + modeCategory='pipeline' 的混合态
+      // （旧默认归一化产物）；恢复后与 config 加载同口径以类别为准
+      // 重算，避免会话把修复后的配置又拉回 APO 影子。
+      final modeFix = AudioModes.reconcileMode(
+        audioMode: m.config.audioMode,
+        modeCategory: m.config.modeCategory,
+        attachmentMode: m.config.attachmentMode,
+        pipelineInput: m.config.pipelineInput,
+        pipelineOutput: m.config.pipelineOutput,
+        asioFlavor: m.config.asioFlavor,
+      );
+      m.audioMode = modeFix.audioMode;
+      m.config.audioMode = modeFix.audioMode;
+      m.config.modeCategory = modeFix.modeCategory;
+      m.config.asioFlavor = modeFix.asioFlavor;
+      m.pluginManager.setVbMultiBus(m.audioMode == 'vbcallback');
+      m.pluginManager.setApoShadow(
+        AudioModes.capsFor(m.audioMode).pluginProcessing ==
+            PluginProcessing.apo,
+      );
       if (session['asioDriver'] is String) {
         m.config.asioDriver = session['asioDriver'] as String;
       }

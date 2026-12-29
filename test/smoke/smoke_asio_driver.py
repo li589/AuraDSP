@@ -978,9 +978,10 @@ try:
     # 路径曾漏钉 channels.count，引擎声道数回落默认 2——8 声道流
     # 被当成立体声处理、声道模式拨动全程无效（宾机 REAPER 实测）。
     # 本段按 REAPER 的顺序（createBuffers → setSampleRate → start）
-    # 在档位 8 下复演，并以逐声道遥测钉 Phase 0 后的真实分布：
-    # 只喂输出声道 4（SL）是**真多声道源**，无论 mode 0/1 都走离散，
-    # 输出应只有 SL 0.05（不再折入 FL、不再减半回填）。
+    # 在档位 8 下复演，并以逐声道遥测钉第三轮 owner 裁定后的真实分布：
+    # 只喂输出声道 4（SL）时，mode 0 恒走矩阵下混→上混（SL 折入 L：
+    # FL=0.05×0.7071×0.6325≈0.0224，SL=0.05×0.7071×0.4472≈0.0158，
+    # 其余无源门控为 0）；mode 1 才逐声道离散（仅 SL=0.05）。
     if not _block_ok:
         print('NOTE REAPER-order regression skipped: params block '
               'inaccessible in this environment')
@@ -1051,10 +1052,11 @@ try:
             check('REAPER-order matrix peaks readable', False,
                   f'pout={pout_m}')
         else:
-            check('REAPER-order: Phase0 true-MC SL stays discrete after recreate '
-                  '(SL only 0.05, no FL fold)',
-                  0.045 < pout_m[4] < 0.055 and pout_m[0] < 0.005
-                  and pout_m[1] < 0.005 and pout_m[2] < 0.005,
+            check('REAPER-order: matrix mode SL-only folds into L then upmixes '
+                  '(FL≈0.0224, SL≈0.0158, no discrete passthrough)',
+                  0.020 < pout_m[0] < 0.025 and 0.014 < pout_m[4] < 0.018
+                  and pout_m[1] < 0.005 and pout_m[2] < 0.005
+                  and pout_m[3] < 0.005 and pout_m[5] < 0.005,
                   'pout=[' + ' '.join(f'{v:.4f}' for v in pout_m) + ']')
         params_publish('channels.mode=1', 0)
         time.sleep(0.45)

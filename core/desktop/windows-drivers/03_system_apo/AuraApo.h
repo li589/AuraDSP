@@ -77,6 +77,7 @@ class CAuraApo : public IAudioProcessingObject,
     UINT32 channels_ = 2;
     UINT32 rate_ = 48000;
     UINT32 blockAlign_ = 8;
+    UINT32 channel_mask_ = 0;
     HANDLE hMap_ = nullptr;
     void* hbView_ = nullptr;
     // 真处理宿主（设计 P2）：抢不到座位/引擎不可用时恒惰性，

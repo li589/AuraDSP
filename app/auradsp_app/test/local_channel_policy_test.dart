@@ -27,11 +27,13 @@ void main() {
       expect(_ch(hasRaw: true, rawCh: 2), 2);
     });
 
-    test('4/6/8 raw on stereo device (matrix) → engine channels', () {
+    test('auto engine width is capped by device capability (matrix)', () {
       for (final ch in [4, 6, 8]) {
-        expect(_ch(rawCh: ch, devCh: 2, mode: 0), ch,
-            reason: 'matrix downmix folds rawCh=$ch to L/R');
+        expect(_ch(rawCh: ch, devCh: 2, mode: 0), 2,
+            reason: 'auto width = min(rawCh, devCap); pump folds raw→engine');
       }
+      expect(_ch(rawCh: 8, devCh: 6, mode: 0), 6);
+      expect(_ch(rawCh: 8, devCh: 4, mode: 0), 4);
     });
 
     test('multichannel device (devCh>=rawCh) → engine channels', () {
@@ -39,9 +41,11 @@ void main() {
       expect(_ch(rawCh: 8, devCh: 8, mode: 1), 8);
     });
 
-    test('discrete mode on stereo device without binaural → 2 (fold)', () {
+    test('discrete mode is capped by device width, no fold in policy', () {
       expect(_ch(rawCh: 6, devCh: 2, mode: 1, binaural: false), 2,
-          reason: 'discrete keeps channels separate → C/LFE/surround lost');
+          reason: 'pump gathers discrete FL/FR; surround dropped, not folded');
+      expect(_ch(rawCh: 8, devCh: 6, mode: 1, binaural: false), 6);
+      expect(_ch(rawCh: 8, devCh: 4, mode: 1, binaural: false), 4);
     });
 
     test('binaural folds Nch to stereo regardless of mode → engine channels',

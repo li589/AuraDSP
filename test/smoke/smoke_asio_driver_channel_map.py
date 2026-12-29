@@ -244,7 +244,7 @@ def engine_fixtures():
         (0, [fl * n, fr * n, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
         (1, [fl * n, fr * n, (fl + fr) * k * n, 0.0,
              fl * k * n, fr * k * n,
-             (fl - fr) * 0.5 * n, (fr - fl) * 0.5 * n]),
+             fl * k * n, fr * k * n]),
     ]
     for fill, frame in matrix_cases:
         got = process(0, fill, fl, fr, 0.0)
@@ -378,8 +378,8 @@ def main():
     check("manual WASAPI pump reuses one full-capacity output/raw buffer",
           "final outBufEng = outPtrEng8.asTypedList(maxBlock * 8);" in isolate and
           isolate.count("outPtrEng8.asTypedList(") == 1 and
-          "rawMulti.fillRaw(outBufEng, frames, w.sampleRate);" in isolate and
-          "w.write(outBufEng, frames: frames, srcCh: engineChCount)" in isolate)
+          "rawMulti.fillRaw(outBufEng, frames, engineRateInt);" in isolate and
+          "writtenDevFrames = writeDevice(outSrc, outChCount);" in isolate)
 
     print("RESULT:", "FAIL " + ",".join(FAIL) if FAIL else "PASS")
     return 1 if FAIL else 0

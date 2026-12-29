@@ -331,9 +331,9 @@ if f:
 
 # ---------------------------------------------------------------- [8] 矩阵模式
 print("=== [8] 矩阵模式（mode=0，默认值）per-channel 诚实性 ===")
-# L-9（2026-12-22）：真多声道源（FL/FR 之外有活动）即使 mode=0 也自动
-# 走离散链；矩阵链只留给纯 FL/FR 立体声内容。因此分三段验证：
-#   [8a] 真多声道源 → 自动离散，全声道逐声道实测；
+# 第三轮 owner 裁定（2026-12-29）：矩阵模式恒走矩阵下混→上混，真多声道源
+# 不再自动切离散（L-9 流级粘滞已撤销）；离散只由 mode=1 决定。分三段验证：
+#   [8a] 真多声道源 + mode=0 → 矩阵折叠/上混系数写实（非离散）；
 #   [8b] 纯 FL/FR 源 → 矩阵链，默认 upmix_fill=0 源活动门控不铺幻象；
 #   [8c] 纯 FL/FR 源 + upmix_fill=1 → 矩阵上混回填，C/环绕按系数写实。
 assert set_i32(h, "channels.count", 8) == 0
@@ -344,15 +344,28 @@ check(f is not None, "viz 帧可读")
 if f:
     check(f.channel_count == 8, "channel_count == 8（设备真实声道数）",
           f"got {f.channel_count}")
-    okmc = all(abs(f.channel_levels[c] - db(amps8[c])) <= TOL for c in range(8))
-    check(okmc, "L-9 真多声道源在 mode=0 下自动离散：channel_levels 全 8 路 == 输入幅值",
-          f"got {[round(f.channel_levels[c], 2) for c in range(8)]}")
+    kS = 0.70710678
+    n_mx = 0.63245553
+    l_mx = amps8[0] + kS * (amps8[2] + amps8[4] + amps8[6])
+    r_mx = amps8[1] + kS * (amps8[2] + amps8[5] + amps8[7])
+    want_mx = [
+        db(l_mx * n_mx), db(r_mx * n_mx),
+        db((l_mx + r_mx) * kS * n_mx), db(amps8[3]),
+        db(l_mx * kS * n_mx), db(r_mx * kS * n_mx),
+        db(l_mx * kS * n_mx), db(r_mx * kS * n_mx),
+    ]
+    okmc = all(abs(f.channel_levels[c] - want_mx[c]) <= TOL for c in range(8))
+    check(okmc, "mode=0 真多声道源走矩阵折叠/上混：channel_levels == 系数预期",
+          f"got {[round(f.channel_levels[c], 2) for c in range(8)]} want {[round(x, 2) for x in want_mx]}")
+    check(abs(f.channel_levels[4] - db(amps8[4])) > 1.0,
+          "mode=0 真多声道源不自动离散（SL 不等于原输入幅值）",
+          f"got {f.channel_levels[4]:.2f} input {db(amps8[4]):.2f}")
     okst = all(abs(ch_level(f, 13, c) - db(amps8[c])) <= TOL for c in range(2, 8))
     check(okst, "stage_ch[13][2..7] == 输入幅值（r47 S5 链首全宽计量）")
     ok12 = all(abs(ch_level(f, 12, c) - db(amps8[c])) <= TOL for c in range(2, 8))
     check(ok12, "stage_ch[12][2..7] == 输入幅值（r47 S5 链首全宽计量）")
-    okchain = all(abs(ch_level(f, 15, c) - db(amps8[c])) <= TOL for c in range(2, 8))
-    check(okchain, "stage_ch[15][2..7] == 输入幅值（自动离散链全宽作用域）")
+    okchain = all(ch_level(f, 15, c) == -120.0 for c in range(2, 8))
+    check(okchain, "stage_ch[15][2..7] == -120（矩阵立体声链作用域，不自动离散）")
     check(abs(ch_level(f, 13, 0) - f.stage_levels_l[13]) < 1e-6 and
           abs(ch_level(f, 13, 1) - f.stage_levels_r[13]) < 1e-6,
           "stage_ch[13][0]/[1] == stage_levels_l/r[13]")

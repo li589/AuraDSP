@@ -38,6 +38,7 @@ import 'backend_switch.dart';
 import 'bridge_manager.dart';
 import 'bridge_death_gate.dart';
 import 'bridge_plugin_ffi.dart';
+import 'channel_mask.dart';
 import 'apo_plugin_block.dart';
 import 'debug_log.dart';
 import 'isolate/capture_viz_freshness.dart';
@@ -51,6 +52,7 @@ import 'isolate/audio_control_worker.dart';
 import 'isolate/bridge_plugin_worker.dart';
 import 'isolate/bridge_file_transport.dart';
 import 'isolate/bridge_seek.dart';
+import 'isolate/block_resampler.dart';
 import 'isolate/hrtf_payload.dart';
 import 'isolate/linux_probe_worker.dart';
 import 'isolate/vaio_format_sync.dart';
@@ -1363,9 +1365,21 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   ///
   /// 注意：本函数是 isolate 里的**局部函数**，Dart 局部函数不提升——必须声明
   /// 在首个调用点（stopVbBridge）之前，且名字不能带前导下划线。
+  void sendOutputInfo(AudioOut? o) {
+    final primary = o is MirrorAudioOut ? o.primary : o;
+    send({
+      'evt': 'outputInfo',
+      'deviceRate': primary?.sampleRate ?? 0,
+      'deviceCh': primary?.channels ?? 0,
+      'bufferFrames': primary?.bufferFrames ?? 0,
+      'engineRate': engineRateHz,
+    });
+  }
+
   String? resumeWasapi(String tag) {
     try {
       audioOut?.start();
+      sendOutputInfo(audioOut);
       return null;
     } catch (e) {
       dbgLog('$tag: audioOut resume failed: $e');
@@ -1437,7 +1451,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
     required void Function(Object e) onError,
     void Function(Map<String, dynamic> r)? onLate,
     void Function(Object e)? onLateError,
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 15),
   }) async {
     if (handleLifetime.closing) {
       onError(StateError('engine closing'));
@@ -1548,6 +1562,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         'stage': stage,
         'bypass': bypass,
       },
+      // 桥重启/会话回放同样触发重型插件实例化，与 load 同超时口径。
+      timeout: const Duration(seconds: 30),
       onResult: applyReplay,
       onTimeout: () {
         pluginMirror[slot].loaded = false;
@@ -1556,7 +1572,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'path': path,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'busy': false,
           'errorMessage': 'plugin replay timeout',
@@ -1569,7 +1585,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'path': path,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'busy': false,
           'errorMessage': 'plugin replay failed: $e',
@@ -2636,6 +2652,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
       bridgeId: bridgeId,
       slot: slot,
       payload: {'op': 'load', 'path': path, 'id': loadId},
+      // Ozone 12 等重型 VST3 首次加载实测 8.6s（后续 4.5s），5s 超时
+      // 会先回失败再迟到成功（2026-12-29 owner 第一批反馈）。
+      timeout: const Duration(seconds: 30),
       onResult: applyLoaded,
       onTimeout: () {
         pluginMirror[slot] = PluginSlotCfg();
@@ -2644,7 +2663,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'path': path,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'busy': false,
           'errorMessage': 'plugin load timeout',
@@ -2658,7 +2677,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'path': path,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'busy': false,
           'errorMessage': 'plugin load failed: $e',
@@ -2718,7 +2737,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'evt': 'pluginSlotUnloaded',
           'slot': slot,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'busy': false,
         });
         send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
@@ -2728,7 +2747,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'evt': 'pluginSlotUnloaded',
           'slot': slot,
           'rc': 0,
-          'status': '',
+          'status': '{}',
           'busy': false,
         });
         send({'evt': 'pluginSlotBusy', 'slot': slot, 'busy': false});
@@ -2768,7 +2787,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'bypass': bypass,
           'rc': 0,
-          'status': '',
+          'status': '{}',
         });
       },
       onError: (e) {
@@ -2777,7 +2796,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           'slot': slot,
           'bypass': bypass,
           'rc': 0,
-          'status': '',
+          'status': '{}',
         });
       },
     );
@@ -2805,7 +2824,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         send({
           'evt': 'pluginSlotStatus',
           'slot': slot,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'editorOpen': false,
         });
@@ -2814,7 +2833,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
         send({
           'evt': 'pluginSlotStatus',
           'slot': slot,
-          'status': '',
+          'status': '{}',
           'stage': 3,
           'editorOpen': false,
         });
@@ -5435,6 +5454,12 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
   final inBufEng = inPtrEng.asTypedList(maxBlock * 8);
   final outPtrEng8 = malloc<Float>(maxBlock * 8);
   final outBufEng = outPtrEng8.asTypedList(maxBlock * 8);
+  final resamplePtr = malloc<Float>(maxBlock * 8);
+  final resampleBuf = resamplePtr.asTypedList(maxBlock * 8);
+  final outputResampler = BlockResampler();
+  AudioOut? resamplerOutRef;
+  int resamplerEngineRate = 0;
+  int resamplerDeviceRate = 0;
   final vizBuf = malloc<VizFrame>(8); // 持久化复用，零运行时堆分配
   final pcmBufEng = malloc<Float>(512 * 2); // [W2] PCM tap 拉取缓冲
   var pcmReadUsable = true; // 旧引擎无 auradsp_pcm_read 时首访抛错后关停
@@ -5959,7 +5984,39 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           continue;
         }
         idleGate.markActive();
-        final frames = math.min(avail, maxBlock);
+        final wRate = w.sampleRate;
+        final engineRateInt = engineRateHz > 0 ? engineRateHz.round() : wRate;
+        final rateDiffers = engineRateInt != wRate;
+        if (resamplerOutRef != null &&
+            (!identical(resamplerOutRef, w) ||
+                resamplerEngineRate != engineRateInt ||
+                resamplerDeviceRate != wRate)) {
+          outputResampler.reset();
+        }
+        resamplerOutRef = w;
+        resamplerEngineRate = engineRateInt;
+        resamplerDeviceRate = wRate;
+        var devFrames = math.min(avail, maxBlock);
+        var frames = devFrames;
+        if (rateDiffers) {
+          final ratio = engineRateInt / wRate;
+          if (ratio > 1) {
+            final maxDev = (maxBlock / ratio).floor();
+            if (devFrames > maxDev) devFrames = maxDev;
+          }
+          if (devFrames <= 0) {
+            noteIdle(DateTime.now().millisecondsSinceEpoch);
+            continue;
+          }
+          outputResampler.configure(engineRateInt, wRate);
+          frames = outputResampler.inputFramesFor(
+            devFrames,
+            engineRateInt,
+            wRate,
+          );
+          if (frames > maxBlock) frames = maxBlock;
+          if (frames < 1) frames = 1;
+        }
         if (pumpRounds <= 30 || pumpRounds % 2000 == 0) {
           dbgLog(
             'pump#$pumpRounds padding=$padding avail=$avail frames=$frames '
@@ -5974,7 +6031,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
           if (srcPaused) {
             srcBuf.fillRange(0, frames * 2, 0);
           } else {
-            source!.fill(srcBuf, frames, w.sampleRate);
+            source!.fill(srcBuf, frames, engineRateInt);
           }
           if (source is FileSource && !srcPaused) {
             final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -6039,21 +6096,68 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                       channelsMode: cm,
                       binauralActive: binauralOn,
                     );
+              final actual = applyEngineChannels(want);
               if (rawMulti != null &&
-                  want > 2 &&
-                  applyEngineChannels(want) == rawMulti.rawCh) {
-                if (srcPaused) {
-                  inBufEng.fillRange(0, frames * rawMulti.rawCh, 0);
+                  rawMulti.hasRaw &&
+                  rawMulti.rawCh > 0 &&
+                  rawMulti.rawCh <= 8) {
+                final rawCh = rawMulti.rawCh;
+                if (rawCh == actual) {
+                  if (srcPaused) {
+                    inBufEng.fillRange(0, frames * rawCh, 0);
+                  } else {
+                    rawMulti.fillRaw(inBufEng, frames, engineRateInt);
+                  }
                 } else {
-                  rawMulti.fillRaw(inBufEng, frames, w.sampleRate);
+                  // outBufEng 先作 raw scratch；按 channels.mode 统一重映射
+                  // （矩阵折叠 / 离散截断），随后 process 覆写 outBufEng。
+                  if (srcPaused) {
+                    outBufEng.fillRange(0, frames * rawCh, 0);
+                  } else {
+                    rawMulti.fillRaw(outBufEng, frames, engineRateInt);
+                  }
+                  final rc = lib!.remapChannels(
+                    outPtrEng8,
+                    rawCh,
+                    inPtrEng,
+                    actual,
+                    frames,
+                    cm,
+                  );
+                  if (rc != 0) {
+                    throw StateError(
+                      'channel remap failed: rawCh=$rawCh '
+                      'engineCh=$actual mode=$cm rc=$rc',
+                    );
+                  }
                 }
-                lib!.process(handle!, inPtrEng, outPtrEng8, frames);
+                if (actual > 2) {
+                  lib!.process(handle!, inPtrEng, outPtrEng8, frames);
+                  engineMulti = true;
+                  if (procRounds == 1) {
+                    dbgLog('first process(multi ch=$actual)');
+                  }
+                } else {
+                  lib!.process(handle!, inPtrEng, outPtrEng, frames);
+                }
+              } else if (actual > 2) {
+                final rc = lib!.remapChannels(
+                  srcPtr,
+                  2,
+                  inPtrEng,
+                  actual,
+                  frames,
+                  cm,
+                );
+                if (rc != 0) {
+                  throw StateError(
+                    'stereo channel expansion failed: '
+                    'engineCh=$actual mode=$cm rc=$rc',
+                  );
+                }
+                lib.process(handle!, inPtrEng, outPtrEng8, frames);
                 engineMulti = true;
-                if (procRounds == 1) {
-                  dbgLog('first process(multi ch=$want)');
-                }
               } else {
-                applyEngineChannels(2);
                 if (procRounds == 1) {
                   dbgLog('first process: in0=${srcBuf[0]} in1=${srcBuf[1]}');
                 }
@@ -6076,7 +6180,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   if (srcPaused) {
                     inBufEng.fillRange(0, frames * rawCh, 0);
                   } else {
-                    rawMulti.fillRaw(inBufEng, frames, w.sampleRate);
+                    rawMulti.fillRaw(inBufEng, frames, engineRateInt);
                   }
                 } else {
                   // outBufEng 先作 raw scratch；重映射完成后才由 process 覆写。
@@ -6084,7 +6188,7 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                   if (srcPaused) {
                     outBufEng.fillRange(0, frames * rawCh, 0);
                   } else {
-                    rawMulti.fillRaw(outBufEng, frames, w.sampleRate);
+                    rawMulti.fillRaw(outBufEng, frames, engineRateInt);
                   }
                   final rc = lib!.remapChannels(
                     outPtrEng8,
@@ -6129,25 +6233,70 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
               }
             }
           }
+          int writeDevice(Float32List buf, int srcCh) {
+            if (!rateDiffers) {
+              w.write(buf, frames: frames, srcCh: srcCh);
+              return frames;
+            }
+            final n = outputResampler.process(
+              buf,
+              frames,
+              engineRateInt,
+              wRate,
+              srcCh,
+              resampleBuf,
+              devFrames,
+            );
+            if (n > 0) {
+              w.write(resampleBuf, frames: n, srcCh: srcCh);
+            }
+            return n;
+          }
+
+          var writtenDevFrames = 0;
           if (rawSrc != null) {
             if (srcPaused) {
               inBufEng.fillRange(0, frames * rawSrc.rawCh, 0);
             } else {
-              rawSrc.fillRaw(inBufEng, frames, w.sampleRate);
+              rawSrc.fillRaw(inBufEng, frames, engineRateInt);
             }
-            w.write(inBufEng, frames: frames, srcCh: rawSrc.rawCh);
+            writtenDevFrames = writeDevice(inBufEng, rawSrc.rawCh);
           } else if (engineMulti) {
-            // 引擎输出 Nch：devCh==2 写 L/R；devCh>=N 写全部（环绕监听）。
-            w.write(outBufEng, frames: frames, srcCh: engineChCount);
+            // 引擎输出 Nch：devCh>=N 写全部（环绕监听）；引擎宽 > 设备宽时
+            // 按 channels.mode 统一重映射（矩阵折叠 / 离散截断），不交给
+            // 输出层做无条件折叠——离散逐声道绝不折叠。
+            var outSrc = outBufEng;
+            var outChCount = engineChCount;
+            if (engineChCount > w.channels) {
+              final outMode =
+                  paramMirror[ParamId.channelsMode]?.value.toInt() ?? 0;
+              final rc = lib!.remapChannels(
+                outPtrEng8,
+                engineChCount,
+                inPtrEng,
+                w.channels,
+                frames,
+                outMode,
+              );
+              if (rc != 0) {
+                throw StateError(
+                  'output channel remap failed: engineCh=$engineChCount '
+                  'devCh=${w.channels} mode=$outMode rc=$rc',
+                );
+              }
+              outSrc = inBufEng;
+              outChCount = w.channels;
+            }
+            writtenDevFrames = writeDevice(outSrc, outChCount);
           } else {
-            w.write(bypass ? srcBuf : engOut, frames: frames);
+            writtenDevFrames = writeDevice(bypass ? srcBuf : engOut, 2);
           }
           if (wasapiStatsOn) {
             wasapiPerf.onWrite(
               nowUs: wasapiPerfClock.elapsedMicroseconds,
-              frames: frames,
+              frames: writtenDevFrames,
               bufferFrames: w.bufferFrames,
-              sampleRate: w.sampleRate,
+              sampleRate: wRate,
             );
           }
 

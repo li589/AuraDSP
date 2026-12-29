@@ -31,13 +31,21 @@ class EngineInfo {
   final int abi;
   final String version;
   final int deviceRate, deviceCh, bufferFrames;
+
+  /// 引擎 DSP 实际处理采样率。设备拒绝引擎请求率并回落原生率时
+  /// deviceRate 与 engineRate 可不同（泵在写设备前重采样）；旧事件
+  /// 缺省时等于 deviceRate。
+  final int engineRate;
   EngineInfo(
     this.abi,
     this.version,
     this.deviceRate,
     this.deviceCh,
-    this.bufferFrames,
-  );
+    this.bufferFrames, {
+    int? engineRate,
+  }) : engineRate = (engineRate ?? deviceRate) > 0
+            ? (engineRate ?? deviceRate)
+            : deviceRate;
 }
 
 class AudioDeviceItem {

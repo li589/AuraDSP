@@ -1567,8 +1567,8 @@ void test_matrix_coeffs() {
           std::fabs(out[4]) < 1e-6f && std::fabs(out[5]) < 1e-6f,
           "matrix coeff: pure FL passes with norm without phantom C/surround");
 
-    // 7.1 双环绕有源：下混 L=k×(SL+BL)，合成 SL=L×k×n、BL=(L-R)×0.5×n，
-    // 两者量级不同、不复制成同一信号。
+    // 7.1 双环绕有源：下混 L=k×(SL+BL)，第三轮 owner 裁定 SL 与 BL 同取
+    // L×kMxCenterCoeff（同侧同信号），SR/BR 同取 R×kMxCenterCoeff。
     std::fill(src.begin(), src.end(), 0.0f);
     for (int i = 0; i < frames; ++i) {
         src[(size_t)i * 8 + 4] = 0.25f;
@@ -1576,8 +1576,9 @@ void test_matrix_coeffs() {
     }
     run(8, 0);
     Check(std::fabs(out[4] - 0.1875f * n) < 1e-5f &&
-          std::fabs(out[6] - 0.1875f * k * n) < 1e-5f,
-          "matrix coeff: 7.1 SL/BL synthesized at distinct normalized levels");
+          std::fabs(out[6] - 0.1875f * n) < 1e-5f &&
+          std::fabs(out[5]) < 1e-6f && std::fabs(out[7]) < 1e-6f,
+          "matrix coeff: 7.1 SL/BL same-side synthesized at 0.5x*n");
 
     // 立体声源 fill=1：7.1 前/后环绕为不同信号，相关度有界。
     std::fill(src.begin(), src.end(), 0.0f);
@@ -1599,8 +1600,8 @@ void test_matrix_coeffs() {
             std::fabs(out[b + 2] - (l + r) * k * n) >= 2e-5f ||
             std::fabs(out[b + 4] - l * k * n) >= 2e-5f ||
             std::fabs(out[b + 5] - r * k * n) >= 2e-5f ||
-            std::fabs(out[b + 6] - (l - r) * 0.5f * n) >= 2e-5f ||
-            std::fabs(out[b + 7] - (r - l) * 0.5f * n) >= 2e-5f) {
+            std::fabs(out[b + 6] - l * k * n) >= 2e-5f ||
+            std::fabs(out[b + 7] - r * k * n) >= 2e-5f) {
             exact = false;
         }
         sl2 += (double)out[b + 4] * out[b + 4];
@@ -1613,8 +1614,25 @@ void test_matrix_coeffs() {
     Check(exact, "matrix coeff: stereo fill=1 exact FL/FR/C/SL/SR/BL/BR");
     if (sl2 > 0 && bl2 > 0) corr_sl_bl = slbl / std::sqrt(sl2 * bl2);
     if (sr2 > 0 && br2 > 0) corr_sr_br = srbr / std::sqrt(sr2 * br2);
-    Check(std::fabs(corr_sl_bl) < 0.9 && std::fabs(corr_sr_br) < 0.9,
-          "matrix coeff: 7.1 side/back correlation below 0.9");
+    Check(std::fabs(corr_sl_bl - 1.0) < 1e-6 &&
+          std::fabs(corr_sr_br - 1.0) < 1e-6,
+          "matrix coeff: 7.1 SL=BL and SR=BR same-side identity");
+
+    // 7ch (6.1) stereo source: fill=0 must not synthesize BC from silence;
+    // fill=1 writes BC=(L+R)*0.5*k*n.
+    std::fill(src.begin(), src.end(), 0.0f);
+    for (int i = 0; i < frames; ++i) {
+        src[(size_t)i * 7] = 0.25f;
+        src[(size_t)i * 7 + 1] = 0.125f;
+    }
+    run(7, 0);
+    Check(std::fabs(out[6]) < 1e-6f && std::fabs(out[2]) < 1e-6f &&
+          std::fabs(out[4]) < 1e-6f && std::fabs(out[5]) < 1e-6f &&
+          std::fabs(out[0] - 0.25f * n) < 1e-5f,
+          "matrix coeff: 7ch stereo fill=0 keeps BC/C/surround silent");
+    run(7, 1);
+    Check(std::fabs(out[6] - (0.25f + 0.125f) * 0.5f * k * n) < 1e-5f,
+          "matrix coeff: 7ch stereo fill=1 writes BC at half sum");
     auradsp_destroy(h);
 }
 

@@ -179,9 +179,16 @@ static volatile LONG g_protectActive = 0;      // 1 = 已收窄到热组
 static volatile LONG g_protectHot = 0;         // 保护期放行的组
 static volatile LONG g_protectUnderWakes = 0;  // EMA<50% 连续轮询计数
 static volatile LONG g_protectManualAt = 0;    // 用户手动改掩码时刻（秒，冷却用）
+static volatile LONG g_protectAllOff = 0;      // 1 = 保护二期：热组链也旁路（热组自身仍超预算）
+static volatile LONG g_protectOverWakes = 0;   // 保护激活后连续超限轮询计数（二期进入）
+static volatile LONG g_protectLastExitS = 0;   // 上次自动恢复时刻（秒，防抖）
+static volatile LONG g_protectLatch = 0;       // 快速二次进入锁存：延长恢复观察期
 static const LONG kProtectEnterStreak = 64;    // 连续超限块数（@48k/128 ≈ 170ms）
 static const LONG kProtectEnterPct = 85;       // 进入阈值（EMA/预算 %）
 static const LONG kProtectExitWakes = 12;      // 12 × 500ms = 6s 低于 50% 才恢复
+static const LONG kProtectAllOffWakes = 4;     // 保护期内持续 >85% 4×500ms → 热组也旁路
+static const LONG kProtectLatchExitWakes = 120; // 锁存后需 60s 低于 50% 才恢复
+static const LONG kProtectReenterWindowS = 120; // 恢复后 120s 内再次进入视为反复
 
 // 把掩码下发到全部组引擎（引擎链级开关，原子布尔，RT 安全）。
 // 引擎 DLL 无链开关符号（旧版本）时静默跳过——掩码仍被记录，
@@ -198,7 +205,9 @@ static void ApplyPluginGroupMask() {
     if (!g_pluginFns.HasChainEnable()) return;
     int eff = InterlockedCompareExchange(&g_pluginGroupMask, 0, 0);
     if (InterlockedCompareExchange(&g_protectActive, 0, 0)) {
-        eff = 1 << InterlockedCompareExchange(&g_protectHot, 0, 0);
+        eff = InterlockedCompareExchange(&g_protectAllOff, 0, 0)
+                  ? 0
+                  : (1 << InterlockedCompareExchange(&g_protectHot, 0, 0));
     }
     // 加载期：全部链旁路。Ozone 初始化与在跑实例争用会令 process 峰值
     // 冲到 5-6ms；旁路让 RT 只做透传，补挂结束后由 EndLoadSuspension
@@ -214,6 +223,14 @@ static void ApplyPluginGroupMask() {
     }
 }
 
+// 配置变化（换/卸插件、旁路切换、路掩码变化）后解除锁存：让守卫按新负载
+// 重新评估恢复；不直接撤保护，避免配置动作本身把过载链放回来。
+static void NoteProtectConfigChanged() {
+    InterlockedExchange(&g_protectLatch, 0);
+    InterlockedExchange(&g_protectUnderWakes, 0);
+    InterlockedExchange(&g_protectOverWakes, 0);
+}
+
 // 引擎构建点调用：观测基准重算 + 保护态作废（热组/句柄可能已变）。
 static void InitProtectObs() {
     LARGE_INTEGER qpf;
@@ -226,6 +243,10 @@ static void InitProtectObs() {
     InterlockedExchange(&g_b.ctx.protectTestMode, 0);
     InterlockedExchange(&g_protectActive, 0);
     InterlockedExchange(&g_protectUnderWakes, 0);
+    InterlockedExchange(&g_protectAllOff, 0);
+    InterlockedExchange(&g_protectOverWakes, 0);
+    InterlockedExchange(&g_protectLastExitS, 0);
+    InterlockedExchange(&g_protectLatch, 0);
     InterlockedExchange(&g_loadSuspending, 0);
 }
 
@@ -250,14 +271,34 @@ static void ProtectTick() {
     const long streak = g_b.ctx.cbOverStreak;
     if (InterlockedCompareExchange(&g_protectActive, 0, 0)) {
         if (ema * 100 < budgetUs * 50) {
-            if (InterlockedIncrement(&g_protectUnderWakes) >=
-                kProtectExitWakes) {
+            InterlockedExchange(&g_protectOverWakes, 0);
+            const LONG need = InterlockedCompareExchange(&g_protectLatch, 0, 0)
+                                  ? kProtectLatchExitWakes
+                                  : kProtectExitWakes;
+            if (InterlockedIncrement(&g_protectUnderWakes) >= need) {
                 InterlockedExchange(&g_protectActive, 0);
+                InterlockedExchange(&g_protectAllOff, 0);
                 InterlockedExchange(&g_protectUnderWakes, 0);
+                InterlockedExchange(&g_protectOverWakes, 0);
+                InterlockedExchange(&g_protectLastExitS,
+                                    (LONG)(GetTickCount64() / 1000ULL));
                 ApplyPluginGroupMask();  // 恢复用户掩码
             }
         } else {
             InterlockedExchange(&g_protectUnderWakes, 0);
+            if (ema * 100 > budgetUs * kProtectEnterPct) {
+                if (InterlockedIncrement(&g_protectOverWakes) >=
+                        kProtectAllOffWakes &&
+                    !InterlockedCompareExchange(&g_protectAllOff, 0, 0)) {
+                    // 二期：热组自身仍持续超预算 → 热组链也旁路（全插件链
+                    // 关闭，保厂商 DSP 与基本出声），避免"保护激活但热组仍
+                    // 爆音"的僵持；恢复仍走下方统一退出条件。
+                    InterlockedExchange(&g_protectAllOff, 1);
+                    ApplyPluginGroupMask();
+                }
+            } else {
+                InterlockedExchange(&g_protectOverWakes, 0);
+            }
         }
         return;
     }
@@ -268,9 +309,18 @@ static void ProtectTick() {
         return;  // 用户手动接管后的 60s 冷却
     if (streak < kProtectEnterStreak || ema * 100 <= budgetUs * kProtectEnterPct)
         return;
+    const LONG lastExit = InterlockedCompareExchange(&g_protectLastExitS, 0, 0);
+    if (lastExit != 0 &&
+        (LONG)(nowS & 0x7FFFFFFF) - lastExit < kProtectReenterWindowS) {
+        // 刚自动恢复就又超限：说明全掩码负载稳定超预算，锁存保护并
+        // 延长恢复观察期，避免 6s 恢复 → 170ms 再进入的反复报红。
+        InterlockedExchange(&g_protectLatch, 1);
+    }
     int hot = g_b.ctx.vizStick;
     if (hot < 0 || hot >= g_b.ctx.nEng) hot = 0;
     InterlockedExchange(&g_protectHot, hot);
+    InterlockedExchange(&g_protectAllOff, 0);
+    InterlockedExchange(&g_protectOverWakes, 0);
     InterlockedExchange(&g_protectActive, 1);
     InterlockedExchange(&g_protectUnderWakes, 0);
     ApplyPluginGroupMask();
@@ -564,6 +614,7 @@ static bool LoadGroupForSlot(int g, int slot, const char* path, const char* id) 
     g_grpLoaded[g].fetch_or(1u << slot);
     NoteGroupPlugin(g, slot, path, id);
     // 该组集齐后才允许开链（加载期间保持旁路，避免半套插件出声）。
+    NoteProtectConfigChanged();
     if (PluginsReadyForGroup(g)) ApplyPluginGroupMask();
     return true;
 }
@@ -2311,7 +2362,7 @@ int vb_status(char* out, int cap) {
                      "\"maxCbUs\":%.1f,\"startRc\":%d,\"note\":\"%s\","
                      "\"testKind\":%ld,\"bypass\":%ld,\"vizGrp\":%d,"
                      "\"changes\":%lld,\"mirrorN\":%d,\"busMask\":%d,\"grpLive\":%d,"
-                     "\"protect\":%d,\"cbEmaUs\":%ld,\"budgetUs\":%ld,"
+                     "\"protect\":%d,\"protectAll\":%d,\"cbEmaUs\":%ld,\"budgetUs\":%ld,"
                      "\"hotGrp\":%d,\"plugMask\":%d,\"loadSuspend\":%d,"
                      "\"parallel\":%d,\"workers\":%d,"
                      "\"stuckG\":%ld,\"fanTimeouts\":%ld,"
@@ -2331,7 +2382,11 @@ int vb_status(char* out, int cap) {
                       (int)(InterlockedCompareExchange(&g_b.ctx.busMask, 0, 0) &
                             0xFF),
                       liveMask,
-                      protOn, g_b.ctx.cbEmaUs, budgetUs,
+                      protOn,
+                      protOn ? (int)InterlockedCompareExchange(
+                                   &g_protectAllOff, 0, 0)
+                             : 0,
+                      g_b.ctx.cbEmaUs, budgetUs,
                       protOn ? InterlockedCompareExchange(&g_protectHot, 0, 0)
                              : -1,
                      InterlockedCompareExchange(&g_pluginGroupMask, 0, 0),
@@ -2617,6 +2672,7 @@ int vb_bypass(int on) {
 
 int vb_set_bus_mask(int mask) {
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return -1;
+    NoteProtectConfigChanged();
     mask &= 0xFF;
     const int oldBus = g_b.busMask & 0xFF;
     // 先切掩码：RT 新块立刻不再进即将被拆的组（关路语义的第一道闸）。
@@ -2703,6 +2759,7 @@ int vb_plugin_slot_load(int slot, const char* path, const char* plugin_id) {
     if (!ValidPluginSlot(slot)) return 0;
     PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    NoteProtectConfigChanged();
     if (!g_pluginFns.Ready()) return 0;
     if (!path || !*path) return 0;
     // 本次加载起，此前排队/在途的后台补齐一律作废（代际递增）。
@@ -2784,6 +2841,7 @@ int vb_plugin_slot_unload(int slot) {
     if (!ValidPluginSlot(slot)) return 0;
     PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    NoteProtectConfigChanged();
     // 取消在途/排队中的后台补齐（代际递增），并与其互斥（不得并发碰引擎）。
     g_bgGen.fetch_add(1);
     // 卸载 teardown 同样是重操作；已有其它实例在跑时同样先旁路，避免
@@ -2832,6 +2890,7 @@ int vb_plugin_slot_set_bypass(int slot, int bypass) {
     if (!ValidPluginSlot(slot)) return 0;
     PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
+    NoteProtectConfigChanged();
     // 槽旁路只是处理层开关（2026-11-07 用户明确）：任何情况下都不卸载实例。
     // 没有在用句柄时仅更新镜像（下次开路按该状态落位）。
     g_pluginMirror.SetBypass(slot, bypass ? 1 : 0);
@@ -3095,8 +3154,12 @@ int vb_plugin_group_enable(int mask) {
     if (mask != (int)oldMask) {
         if (InterlockedCompareExchange(&g_protectActive, 0, 0)) {
             InterlockedExchange(&g_protectActive, 0);
+            InterlockedExchange(&g_protectAllOff, 0);
             InterlockedExchange(&g_protectUnderWakes, 0);
+            InterlockedExchange(&g_protectOverWakes, 0);
         }
+        InterlockedExchange(&g_protectLatch, 0);
+        InterlockedExchange(&g_protectLastExitS, 0);
         InterlockedExchange(&g_protectManualAt,
                             (LONG)(GetTickCount64() / 1000ULL));
     }
@@ -3128,8 +3191,12 @@ int vb_plugin_auto_protect(int on) {
     if (on < 0) return InterlockedCompareExchange(&g_autoProtect, 0, 0);
     std::lock_guard<std::mutex> eng(g_engineMut);
     InterlockedExchange(&g_autoProtect, on ? 1 : 0);
+    InterlockedExchange(&g_protectLatch, 0);
+    InterlockedExchange(&g_protectLastExitS, 0);
+    InterlockedExchange(&g_protectOverWakes, 0);
     if (!on && InterlockedCompareExchange(&g_protectActive, 0, 0)) {
         InterlockedExchange(&g_protectActive, 0);
+        InterlockedExchange(&g_protectAllOff, 0);
         InterlockedExchange(&g_protectUnderWakes, 0);
         ApplyPluginGroupMask();
     }
@@ -3145,6 +3212,9 @@ int vb_protect_test(int emaUs, int overStreak) {
         InterlockedExchange(&g_b.ctx.protectTestMode, 0);
         InterlockedExchange(&g_b.ctx.cbEmaUs, 0);
         InterlockedExchange(&g_b.ctx.cbOverStreak, 0);
+        InterlockedExchange(&g_protectLatch, 0);
+        InterlockedExchange(&g_protectLastExitS, 0);
+        InterlockedExchange(&g_protectOverWakes, 0);
         return 1;
     }
     InterlockedExchange(&g_b.ctx.protectTestMode, 1);

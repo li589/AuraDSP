@@ -528,6 +528,8 @@ class _SetupShellState extends State<SetupShell> {
       params.write(' --auto-uninstall --mode uninstall');
       params.write(_keepData ? ' --keep-data' : ' --no-keep-data');
     }
+    // 只传播显式静默：交互提权续跑必须继续显示完成页/错误页。
+    if (widget.args.silent) params.write(' --silent');
     return params.toString();
   }
 
@@ -561,7 +563,7 @@ class _SetupShellState extends State<SetupShell> {
   /// ShellExecute 是同步 FFI：先把「等待授权」层渲染出来再调用，
   /// 否则 UAC 弹窗期间 UI isolate 被阻塞，界面看起来就是卡在进度页。
   Future<void> _showElevationWait() async {
-    if (!mounted) return;
+    if (!mounted || _silentMode) return;
     setState(() => _awaitingElevation = true);
     await Future<void>.delayed(const Duration(milliseconds: 80));
   }
@@ -912,7 +914,7 @@ class _SetupShellState extends State<SetupShell> {
         }
       }
       if (widget.args.mode == SetupMode.install && _openSound) {
-        await _launchExternal(systemToolPath('control'), const ['mmsys.cpl']);
+        openWindowsSoundSettings();
       }
     }
     await _closeWindow();
@@ -935,6 +937,9 @@ class _SetupShellState extends State<SetupShell> {
     // 用户就看到一个永远关不掉的黑窗口。脚本顺便重试删除被占用文件。
     final session = widget.args.sessionDir ?? '';
     final leftovers = _result?.leftoverPaths ?? const <String>[];
+    final removeDir = widget.args.mode == SetupMode.uninstall
+        ? _uninstallManifest?.installDir
+        : null;
     // INS-59：提权且无 session 时 leftover 不得静默丢弃。脚本正文
     // 优先走 -EncodedCommand 不落盘（提权执行用户可写 %TEMP% 里的
     // 脚本文件可被同用户进程改写）；正文过长才落盘到 session，
@@ -945,6 +950,8 @@ class _SetupShellState extends State<SetupShell> {
           session: session,
           leftovers: leftovers,
           selfDelete: false,
+          waitPid: pid,
+          removeDir: removeDir,
         );
         if (cleanupFitsEncodedCommand(body)) {
           spawnHiddenCleanupScript(body);
@@ -961,7 +968,7 @@ class _SetupShellState extends State<SetupShell> {
           // Windows PowerShell 5.1 按 ANSI 读取无 BOM 脚本，中文路径
           // 会乱码；手写 BOM + utf8 等价于 Python 的 utf-8-sig。
           script.writeAsStringSync(
-            '\uFEFF${buildCleanupScript(session: session, leftovers: leftovers)}',
+            '\uFEFF${buildCleanupScript(session: session, leftovers: leftovers, waitPid: pid, removeDir: removeDir)}',
             encoding: utf8,
           );
           spawnHiddenCleanup(script.path);

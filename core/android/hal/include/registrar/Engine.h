@@ -89,6 +89,17 @@ public:
     /* Configure the engine. Returns false on unsupported config. */
     virtual bool open(int sampleRate, int channels, size_t framesPerBuffer) = 0;
 
+    /* Optional channel layout hook (Android AudioChannelLayout layoutMask,
+     * bit order identical to Windows dwChannelMask). Called once after a
+     * successful open, before any process(); mask 0 means unknown/index
+     * layout and keeps identity order. Implementations map stream order to
+     * the engine's canonical speaker order and back without allocation on
+     * the audio path. Default no-op for engines that do not remap. */
+    virtual void setChannelLayout(uint32_t inputMask, uint32_t outputMask) {
+        (void)inputMask;
+        (void)outputMask;
+    }
+
     /* In-place-capable processing: 'out' may alias 'in'. */
     virtual void process(const float* in, float* out, size_t frames, int channels) = 0;
 

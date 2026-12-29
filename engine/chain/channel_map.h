@@ -38,11 +38,22 @@ inline int chmap_stream_pos(int engCh, int streamCh, int c) {
     if (spk == CHSPK_NONE) return -1;
     const int pos = chmap_engine_pos_of_speaker(streamCh, spk);
     if (pos >= 0) return pos;
+    /* SL/SR ↔ BL/BR 回退只在引擎布局不含另一对时成立：8 宽引擎
+     * 同时含两对，若仍回退，streamCh 缺一对（4/5/7 宽）时两对会
+     * 撞到同一 stream 槽——gather 重复灌入、scatter 后写覆盖先写。 */
     if (spk == CHSPK_BL || spk == CHSPK_BR) {
+        if (chmap_engine_pos_of_speaker(engCh, CHSPK_SL) >= 0 ||
+            chmap_engine_pos_of_speaker(engCh, CHSPK_SR) >= 0) {
+            return -1;
+        }
         return chmap_engine_pos_of_speaker(
             streamCh, spk == CHSPK_BL ? CHSPK_SL : CHSPK_SR);
     }
     if (spk == CHSPK_SL || spk == CHSPK_SR) {
+        if (chmap_engine_pos_of_speaker(engCh, CHSPK_BL) >= 0 ||
+            chmap_engine_pos_of_speaker(engCh, CHSPK_BR) >= 0) {
+            return -1;
+        }
         return chmap_engine_pos_of_speaker(
             streamCh, spk == CHSPK_SL ? CHSPK_BL : CHSPK_BR);
     }
@@ -171,7 +182,7 @@ inline void chmap_scatter_discrete(const float* src, int engCh,
     for (int f = 0; f < frames; ++f) {
         for (int c = 0; c < engCh; ++c) {
             const int pos = chmap_stream_pos(engCh, streamCh, c);
-            if (pos < streamCh) {
+            if (pos >= 0 && pos < streamCh) {
                 dst[(size_t)f * streamCh + pos] = src[(size_t)f * engCh + c];
             }
         }

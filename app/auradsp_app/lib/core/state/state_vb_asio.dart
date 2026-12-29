@@ -16,6 +16,9 @@ bool vbRouteProtectBypassed(Map<String, dynamic> info, int group) {
   if (group < 0) return false;
   final protRaw = info['protect'];
   if (protRaw is! num || protRaw.toInt() != 1) return false;
+  // 保护二期（热组自身仍超预算）：全插件链旁路，任何路都被旁路。
+  final allRaw = info['protectAll'];
+  if (allRaw is num && allRaw.toInt() == 1) return true;
   final hotRaw = info['hotGrp'];
   final hot = hotRaw is num ? hotRaw.toInt() : -1;
   return group != hot;

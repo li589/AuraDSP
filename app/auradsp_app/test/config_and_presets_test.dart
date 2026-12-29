@@ -1005,8 +1005,23 @@ void main() {
     test('守护：音频引擎选择随会话记忆（四种 Windows 模式 round-trip）', () {
       for (final mode in AudioModes.windows) {
         final m = AppModel(testing: true);
+        // 2026-12-29 模式一致性收口：裸写 audioMode 会造出
+        // audioMode × modeCategory 混合态（恢复时按类别重算不再
+        // 保留裸值）；此处直接写一致字段而不经 setAudioMode，避免
+        // persistRoutingChange 污染共享沙箱 config。
         m.audioMode = mode;
         m.config.audioMode = mode;
+        m.config.modeCategory = AudioModes.categoryForMode(mode);
+        if (m.config.modeCategory == AudioModes.categoryAttachment) {
+          m.config.attachmentMode = mode == 'vbcallback'
+              ? AudioModes.attachVoicemeeterApi
+              : AudioModes.attachSysApo;
+        }
+        if (mode == 'asio') {
+          m.config.pipelineOutput = AudioModes.outputAsioClient;
+        } else if (mode == 'vaio') {
+          m.config.pipelineOutput = AudioModes.outputWasapi;
+        }
         expect(SessionMemory.save(m), isTrue, reason: 'mode=$mode');
         final session = SessionMemory.load()!;
         expect(session['audioMode'], mode, reason: 'mode=$mode');

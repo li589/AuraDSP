@@ -131,9 +131,10 @@ NoRepair = 1
 URLInfoAbout = "https://github.com/AuraDSP/AuraDSP"
 ```
 
-**静默/自动模式退出码（INS-51）**：`/silent`、`--silent`、`/S` 以及提权续跑
-`--auto-start` / `--auto-uninstall` 统一按以下退出码结束；bootstrapper 等待
-向导结束并透传其退出码（交互模式保持原行为：正常关闭返回 0，错误页由用户关闭）。
+**静默模式退出码（INS-51）**：仅 `/silent`、`--silent`、`/S` 按以下退出码无交互
+结束；`--auto-start` / `--auto-uninstall` 只是提权续跑标志，交互提权后仍显示完成页
+与错误页，显式 `--silent` 会随提权参数传播。bootstrapper 等待向导结束并透传其
+退出码（交互模式保持原行为：正常关闭返回 0，错误页由用户关闭）。
 
 | 码 | 含义 | 触发条件 |
 |---|---|---|

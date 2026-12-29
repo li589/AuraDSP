@@ -227,32 +227,35 @@ check(sl_rms < fl_rms, "SL 回填增益小于前置 (0.707 < 1.0)")
 
 lib.auradsp_destroy(h)
 
-# Phase 0：真多声道（仅 SL/SR）自动走离散，不再折入 FL/FR 或镜像。
+# 第三轮 owner 裁定（2026-12-29）：矩阵模式真多声道不再自动切离散；
+# SL/SR 有源也走 mx_downmix→立体声链→mx_upmix，按同侧系数合成。
 h = new_engine()
 set_i32(h, "channels.count", CH)
 set_i32(h, "channels.mode", 0)
+set_i32(h, "channels.upmix_fill", 1)
+
+def rms6(d, c):
+    return math.sqrt(sum(d[i * CH + c] ** 2 for i in range(F)) / F)
 
 for i in range(F):
     for c in range(CH):
         src[i * CH + c] = 0.0
     src[i * CH + 4] = 0.5
 lib.auradsp_process(h, sp, dp, F)
-check(abs(dst[0 * CH + 4] - 0.5) < 1e-5, "仅 SL：Phase0 离散保留源 SL 1.0×")
-check(abs(dst[0 * CH + 0]) < 1e-6, "仅 SL：Phase0 不再折入 FL")
-check(abs(dst[0 * CH + 1]) < 1e-6, "仅 SL 时 FR 严格静音")
-check(abs(dst[0 * CH + 5]) < 1e-6, "仅 SL 时 SR 严格静音")
-check(abs(dst[0 * CH + 3]) < 1e-6, "仅 SL 有信号时 LFE 保持静音")
+check(rms6(dst, 0) > 1e-4 and rms6(dst, 2) > 1e-4 and rms6(dst, 4) > 1e-4,
+      "仅 SL（矩阵 fill=1）：FL/C/SL 合成有能量")
+check(rms6(dst, 1) < 1e-6 and rms6(dst, 5) < 1e-6 and rms6(dst, 3) < 1e-6,
+      "仅 SL（矩阵 fill=1）：FR/SR/LFE 严格静音")
 
-# 核心验证 2：仅在 SR（右环绕）有信号时，右前(FR)与右环绕(SR)有输出，左侧(FL, SL)严格静音！
 for i in range(F):
     for c in range(CH):
         src[i * CH + c] = 0.0
     src[i * CH + 5] = 0.5
 lib.auradsp_process(h, sp, dp, F)
-check(abs(dst[0 * CH + 5] - 0.5) < 1e-5, "仅 SR：Phase0 离散保留源 SR 1.0×")
-check(abs(dst[0 * CH + 1]) < 1e-6, "仅 SR：Phase0 不再折入 FR")
-check(abs(dst[0 * CH + 0]) < 1e-6, "仅 SR 时 FL 严格静音")
-check(abs(dst[0 * CH + 4]) < 1e-6, "仅 SR 时 SL 严格静音")
+check(rms6(dst, 1) > 1e-4 and rms6(dst, 2) > 1e-4 and rms6(dst, 5) > 1e-4,
+      "仅 SR（矩阵 fill=1）：FR/C/SR 合成有能量")
+check(rms6(dst, 0) < 1e-6 and rms6(dst, 4) < 1e-6 and rms6(dst, 3) < 1e-6,
+      "仅 SR（矩阵 fill=1）：FL/SL/LFE 严格静音")
 lib.auradsp_destroy(h)
 
 # ---------------------------------------------------------------- [4b] upmix_fill
@@ -362,21 +365,48 @@ def run_matrix8_quiet():
     return e, d
 
 
-# 阈值不得吞真实微弱信号：2e-3 仍判真多声道 → SL 保留，FL 不折入
+# 阈值不得吞真实微弱信号：2e-3 仍判有源 → 矩阵门控回填 SL，FL 收到下混
 e, d = run_matrix8_quiet()
 sl_rms = math.sqrt(sum(d[i * 8 + 4] ** 2 for i in range(F3)) / F3)
 fl_rms = math.sqrt(sum(d[i * 8 + 0] ** 2 for i in range(F3)) / F3)
+fr_rms = math.sqrt(sum(d[i * 8 + 1] ** 2 for i in range(F3)) / F3)
 check(sl_rms > 1e-4, f"微弱真实信号（2e-3）仍判有源：SL 回填出现 (rms={sl_rms:.2e})")
-check(fl_rms < 1e-6, f"微弱真实信号（2e-3）：Phase0 走离散，FL 不折入 (rms={fl_rms:.2e})")
+check(fl_rms > 1e-4, f"微弱真实信号（2e-3）矩阵：FL 收到下混 (rms={fl_rms:.2e})")
+check(fr_rms < 1e-6, f"微弱真实信号（2e-3）矩阵：FR 不串扰 (rms={fr_rms:.2e})")
 lib.auradsp_destroy(e)
+
+# 第三轮 owner 裁定：8ch 矩阵 fill=1 单声道亮灯模式（同侧 SL=BL、SR=BR）
+print("\n=== [4b-2] 矩阵上混单声道亮灯模式（fill=1） ===")
+LIT = {
+    0: ({0, 2, 4, 6}, {1, 3, 5, 7}, "FL"),
+    1: ({1, 2, 5, 7}, {0, 3, 4, 6}, "FR"),
+    2: ({0, 1, 2, 4, 5, 6, 7}, {3}, "C"),
+    3: ({3}, {0, 1, 2, 4, 5, 6, 7}, "LFE"),
+    4: ({0, 2, 4, 6}, {1, 3, 5, 7}, "SL"),
+    5: ({1, 2, 5, 7}, {0, 3, 4, 6}, "SR"),
+    6: ({0, 2, 4, 6}, {1, 3, 5, 7}, "BL"),
+    7: ({1, 2, 5, 7}, {0, 3, 4, 6}, "BR"),
+}
+for ch_in, (lit, dark, name) in LIT.items():
+    e, d = run_matrix8(1, {ch_in})
+    rms = [math.sqrt(sum(d[i * 8 + c] ** 2 for i in range(F3)) / F3)
+           for c in range(8)]
+    ok_lit = all(rms[c] > 1e-4 for c in lit)
+    ok_dark = all(rms[c] < 1e-6 for c in dark)
+    check(ok_lit and ok_dark,
+          f"矩阵 fill=1 仅 {name}：亮灯 {sorted(lit)}，其余静音 "
+          f"(rms={[round(v, 4) for v in rms]})")
+    if ch_in in (4, 6):
+        check(abs(d[4] - d[6]) < 1e-6, "矩阵 fill=1：SL 与 BL 同取 L")
+    if ch_in in (5, 7):
+        check(abs(d[5] - d[7]) < 1e-6, "矩阵 fill=1：SR 与 BR 同取 R")
+    lib.auradsp_destroy(e)
 
 # ---------------------------------------------------------------- [4c] 输出目标
 print("\n=== [4c] spatial.output / 矩阵安全 ===")
 
-# C-only 真多声道：Phase 0 源活动门控把 C 有源内容路由到离散链，
-# 中置逐声道直通约 1.0×（不再经矩阵上混）。矩阵 C 系数（固定能量归一
-# n=1/sqrt(2.5)，RV27 ENG-08）由 smoke_asio_driver_channel_map 的
-# FL/FR-only fill=1 精确帧与 smoke_mc_channel_levels [8c] 覆盖。
+# C-only 真多声道在矩阵模式下按矩阵系数合成：C=(L+R)*0.4472，
+# L=R=C*0.7071 → C_out=C*0.63245553（固定能量归一 n=1/sqrt(2.5)）。
 e = new_engine()
 set_i32(e, "channels.count", 6)
 set_i32(e, "channels.mode", 0)
@@ -387,9 +417,11 @@ for i in range(F3):
     s[i * 6 + 2] = 0.25 * math.sin(2 * math.pi * 440.0 * i / 48000.0)
 lib.auradsp_process(e, sp_, dp_, F3)
 c_rms = math.sqrt(sum(d[i * 6 + 2] ** 2 for i in range(F3)) / F3)
-check(c_rms > 0.8 * (0.25 / math.sqrt(2.0)) and
-      c_rms < 1.2 * (0.25 / math.sqrt(2.0)),
-      f"C-only 真多声道走离散直通约 1.0×（Phase 0）(rms={c_rms:.4f})")
+want_c = 0.63245553 * (0.25 / math.sqrt(2.0))
+check(0.8 * want_c < c_rms < 1.2 * want_c,
+      f"C-only 矩阵模式按 0.632x 合成 (rms={c_rms:.4f} want~{want_c:.4f})")
+fl_rms = math.sqrt(sum(d[i * 6 + 0] ** 2 for i in range(F3)) / F3)
+check(fl_rms > 1e-4, f"C-only 矩阵模式 FL 收到下混 (rms={fl_rms:.4f})")
 lib.auradsp_destroy(e)
 
 
@@ -556,8 +588,8 @@ check(abs(get_f32(h, "dyneq.b3.release")[1] - 120.0) < 1e-6,
       f"dyneq.b3.release 默认 120 (got {get_f32(h, 'dyneq.b3.release')[1]})")
 lib.auradsp_destroy(h)
 
-# ------------------------------------------------ [4d] 真多声道粘滞路由
-print("\n=== [4d] 矩阵模式真多声道粘滞路由（流级稳定，不随块间静音回切） ===")
+# ------------------------------------------------ [4d] 矩阵/离散路由由 mode 单判
+print("\n=== [4d] 矩阵模式恒矩阵、离散模式恒离散（第三轮 owner 裁定） ===")
 F4 = 256
 CH4 = 6
 
@@ -586,32 +618,23 @@ check(get_i32(e, "reverb.engine")[1] == 0 and
 _feed_6(e, {0, 1})
 check(get_i32(e, "reverb.engine")[1] == 0,
       "纯 FL/FR 块后仍矩阵 vendor")
-# 含 SL 活动的一块 → 流级粘滞翻转：自动离散（MC FDN 0ms，vendor 关）
+# 矩阵模式真多声道块（SL 有源）不再自动切离散：仍 vendor 0 / +30ms
+_feed_6(e, {0, 4})
+check(get_i32(e, "reverb.engine")[1] == 0 and
+      abs(lib.auradsp_get_latency_ms(e) - base_lat4 - 30.0) < 0.01,
+      "矩阵模式真多声道仍 vendor 0 / +30ms（不自动离散）")
+# 显式切离散 → MC FDN 1 / 0ms
+set_i32(e, "channels.mode", 1)
 _feed_6(e, {0, 4})
 check(get_i32(e, "reverb.engine")[1] == 1 and
       abs(lib.auradsp_get_latency_ms(e) - base_lat4) < 0.01,
-      "检出真多声道后：MC FDN 1 / 0ms（混响与延迟同步收敛）")
-# 环绕静默的后续块：粘滞保持离散，不按块回切矩阵 vendor
-sticky_ok = True
-for _ in range(4):
-    _feed_6(e, {0, 1})
-    if get_i32(e, "reverb.engine")[1] != 1:
-        sticky_ok = False
-check(sticky_ok and
-      abs(lib.auradsp_get_latency_ms(e) - base_lat4) < 0.01,
-      "环绕静默后仍固定离散链（无块间来回切换）")
-# 拓扑变更重置粘滞：切到 8ch 后仅 FL/FR 活动应重新按矩阵 vendor 处理
-set_i32(e, "channels.count", 8)
-n8 = F4 * 8
-s8 = (ctypes.c_float * n8)()
-d8 = (ctypes.c_float * n8)()
-for i in range(F4):
-    v = 0.25 * math.sin(2 * math.pi * 440.0 * i / 48000.0)
-    s8[i * 8] = v
-    s8[i * 8 + 1] = v
-lib.auradsp_process(e, s8, d8, F4)
-check(get_i32(e, "reverb.engine")[1] == 0,
-      "拓扑变更（count 6→8）后粘滞清零：新流立体声内容回到矩阵 vendor")
+      "离散模式：MC FDN 1 / 0ms")
+# 切回矩阵 → vendor 0 / +30ms
+set_i32(e, "channels.mode", 0)
+_feed_6(e, {0, 4})
+check(get_i32(e, "reverb.engine")[1] == 0 and
+      abs(lib.auradsp_get_latency_ms(e) - base_lat4 - 30.0) < 0.01,
+      "切回矩阵：vendor 0 / +30ms")
 lib.auradsp_destroy(e)
 
 try:

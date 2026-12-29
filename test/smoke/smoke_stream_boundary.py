@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""smoke_stream_boundary.py — ENG-03 流边界清粘滞（2026-12-22）。
+"""smoke_stream_boundary.py — ENG-03 流边界清理（第三轮 owner 裁定口径）。
 
-场景（8ch 矩阵模式 + upmix_fill=1）：
-  1. 真多声道块（环绕有源）→ 粘滞置位走离散链；
-  2. 随后纯立体声块：粘滞未清时环绕恒 0（上混失效，对照组）；
-  3. auradsp_stream_boundary 后纯立体声块：矩阵上混恢复，
-     C/SL/SR/BL/BR 有填充能量；
-  4. 几何兜底：粘滞后改 channels.count（拓扑重置）同样清粘滞；
-  5. 空句柄返回 E_PARAM（非 0）。
+第三轮 owner 裁定（2026-12-29）撤销 L-9 内容粘滞自动离散：矩阵模式恒
+走矩阵上混，真多声道块不再把后续纯立体声块锁死为离散链。auradsp_stream_boundary
+仍保留导出与符号契约，负责清 upmix_hold（新流不继承旧流门控保持窗）。
+
+场景：
+  1. 8ch 矩阵 + fill=1：真多声道块后纯立体声块仍按矩阵上混（无粘滞）；
+     stream_boundary 返回 OK，随后仍上混；
+  2. fill=0：有源块后保持窗内环绕回填；stream_boundary 清保持窗，
+     下一静音块不再回填；
+  3. 空句柄返回 E_PARAM（非 0）。
 """
 import ctypes
 import math
@@ -58,13 +61,14 @@ def set_i32(h, pid, v):
     return lib.auradsp_set_param(h, pid.encode(), ctypes.byref(x), 4)
 
 
-def run_block(h, ch, active):
+def run_block(h, ch, active, silence=False):
     src = (ctypes.c_float * (F * ch))()
     dst = (ctypes.c_float * (F * ch))()
-    for i in range(F):
-        v = 0.25 * math.sin(2 * math.pi * 440.0 * i / 48000.0)
-        for c in range(ch):
-            src[i * ch + c] = v if c in active else 0.0
+    if not silence:
+        for i in range(F):
+            v = 0.25 * math.sin(2 * math.pi * 440.0 * i / 48000.0)
+            for c in range(ch):
+                src[i * ch + c] = v if c in active else 0.0
     lib.auradsp_process(h, src, dst, F)
     return dst
 
@@ -74,39 +78,37 @@ def fill_rms(dst, ch, chans):
                          for i in range(F) for c in chans) / (F * len(chans)))
 
 
-def new_matrix(ch):
+def new_matrix(ch, fill):
     h = ctypes.c_void_p(lib.auradsp_create(ctypes.c_float(48000.0), 2048))
     assert h
     set_i32(h, "channels.count", ch)
     set_i32(h, "channels.mode", 0)
-    set_i32(h, "channels.upmix_fill", 1)
+    set_i32(h, "channels.upmix_fill", fill)
     return h
 
 
-# --- 主场景：粘滞 → 对照（环绕 0）→ boundary → 上混恢复 ---
-h = new_matrix(8)
-run_block(h, 8, {0, 1, 4, 5})            # 真多声道：粘滞置位
-d = run_block(h, 8, {0, 1})              # 纯立体声：粘滞恒离散
+# --- 1. 矩阵模式恒上混：真多声道块不锁死后续立体声块 ---
+h = new_matrix(8, 1)
+run_block(h, 8, {0, 1, 4, 5})            # 真多声道块（矩阵上混）
+d = run_block(h, 8, {0, 1})              # 纯立体声块
 r = fill_rms(d, 8, (2, 4, 5, 6, 7))
-check(r < 1e-6, "粘滞未清时立体声块环绕恒 0（对照组）", f"rms={r:.2e}")
+check(r > 1e-3, "真多声道块后纯立体声仍按矩阵上混（无粘滞）", f"rms={r:.2e}")
 check(lib.auradsp_stream_boundary(h) == 0, "stream_boundary 返回 OK")
-d = run_block(h, 8, {0, 1})              # 新流立体声：矩阵上混
-r = fill_rms(d, 8, (2, 4, 5, 6, 7))
-check(r > 1e-3, "boundary 后上混恢复（填充能量）", f"rms={r:.2e}")
-# 新流再来真多声道仍应重新粘滞
-run_block(h, 8, {0, 1, 4, 5})
 d = run_block(h, 8, {0, 1})
 r = fill_rms(d, 8, (2, 4, 5, 6, 7))
-check(r < 1e-6, "boundary 后真多声道可重新粘滞", f"rms={r:.2e}")
+check(r > 1e-3, "boundary 后纯立体声继续矩阵上混（填充能量）", f"rms={r:.2e}")
 lib.auradsp_destroy(h)
 
-# --- 几何兜底：拓扑重置清粘滞 ---
-h = new_matrix(8)
-run_block(h, 8, {0, 1, 4, 5})
-set_i32(h, "channels.count", 6)
-d = run_block(h, 6, {0, 1})
-r = fill_rms(d, 6, (2, 4, 5))
-check(r > 1e-3, "几何变化（拓扑重置）清粘滞，上混恢复", f"rms={r:.2e}")
+# --- 2. fill=0：stream_boundary 清 upmix_hold 保持窗 ---
+h = new_matrix(8, 0)
+run_block(h, 8, {0, 1, 4})               # SL 有源，置 250ms 保持窗
+d = run_block(h, 8, {0, 1})              # 立体声块：保持窗内 SL 仍回填
+r = fill_rms(d, 8, (4,))
+check(r > 1e-4, "fill=0 保持窗内环绕仍回填（对照组）", f"rms={r:.2e}")
+check(lib.auradsp_stream_boundary(h) == 0, "stream_boundary 再次返回 OK")
+d = run_block(h, 8, {0, 1})
+r = fill_rms(d, 8, (2, 4, 5, 6, 7))
+check(r < 1e-6, "boundary 清保持窗后立体声块不回填", f"rms={r:.2e}")
 lib.auradsp_destroy(h)
 
 check(lib.auradsp_stream_boundary(None) != 0, "空句柄返回错误")

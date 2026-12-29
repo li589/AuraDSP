@@ -1,6 +1,7 @@
 // channel_count_setting_test.dart — WP9 (U-1, X-8): 声道数量选择器与参数钳制测试
 import 'dart:io';
 
+import 'package:auradsp_app/core/audio_modes.dart';
 import 'package:auradsp_app/core/config.dart';
 import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/state.dart';
@@ -215,6 +216,11 @@ void main() {
 
       final model = AppModel(testing: true);
       addTearDown(model.dispose);
+      // 新默认（Windows 管线范式）下未扫到设备时自动档能力回退 8；
+      // 本用例验证平台范式（旧默认/Android 口径）的声道选择器，钉住类别。
+      model.audioMode = 'rootless';
+      model.config.audioMode = 'rootless';
+      model.config.modeCategory = AudioModes.categoryPlatform;
 
       await tester.pumpWidget(_app(model));
       await tester.pumpAndSettle();

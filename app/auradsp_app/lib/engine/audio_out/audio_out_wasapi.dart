@@ -14,6 +14,7 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../core/error_sink.dart';
+import '../channel_mask.dart';
 import '../debug_log.dart';
 import 'audio_out.dart';
 
@@ -89,9 +90,10 @@ int _rawAddress(Map<String, dynamic> raw, String key) {
 final class WavFormatEx {
   final int formatTag, channels, sampleRate, bitsPerSample;
   final bool isFloat;
+  final int channelMask;
   final Pointer<Uint8> raw;
   WavFormatEx._(this.raw, this.formatTag, this.channels, this.sampleRate,
-      this.bitsPerSample, this.isFloat);
+      this.bitsPerSample, this.isFloat, this.channelMask);
 
   static WavFormatEx read(Pointer<Void> p) {
     final b = p.cast<Uint8>();
@@ -104,7 +106,9 @@ final class WavFormatEx {
     final bits = u16(14);
     final cbSize = u16(16);
     var isFloat = tag == 3;
+    var mask = 0;
     if (tag == 0xFFFE && cbSize >= 22) {
+      mask = u32(20);
       // EXTENSIBLE: SubFormat GUID @ 偏移 24；Data1/2/3 在内存为小端，按小端字节比较
       if (_matchLe(b, 24, _subFloatLe)) {
         isFloat = true;
@@ -112,7 +116,8 @@ final class WavFormatEx {
         isFloat = false;
       }
     }
-    return WavFormatEx._(b, tag, ch, rate, bits, isFloat).._cbSize = cbSize;
+    return WavFormatEx._(b, tag, ch, rate, bits, isFloat, mask)
+      .._cbSize = cbSize;
   }
 
   /// 从 worker 回传的字段重建（COM 对象在 worker 创建，音频 isolate
@@ -123,6 +128,7 @@ final class WavFormatEx {
     required int sampleRate,
     required int bitsPerSample,
     required bool isFloat,
+    int channelMask = 0,
   }) => WavFormatEx._(
     nullptr,
     formatTag,
@@ -130,6 +136,7 @@ final class WavFormatEx {
     sampleRate,
     bitsPerSample,
     isFloat,
+    channelMask,
   );
 
   /// 结构总字节数（18 字节固定头 + cbSize 扩展），用于整块复制后改采样率。
@@ -231,11 +238,11 @@ void _writeToDevice(WavFormatEx mix, Pointer<Float> devOut, int frames,
     }
     return;
   }
-  final inv = wasapiInverseChannelMap(srcCh, devCh);
+  final map = wasapiOutputChannelMap(srcCh, devCh, mix.channelMask);
   for (var f = 0; f < frames; f++) {
     for (var d = 0; d < devCh; d++) {
-      final c = inv[d];
-      put(f * devCh + d, c >= 0 ? src[f * srcCh + c] : 0.0);
+      final c = d < map.length ? map[d] : -1;
+      put(f * devCh + d, c >= 0 && c < srcCh ? src[f * srcCh + c] : 0.0);
     }
   }
 }
@@ -366,6 +373,7 @@ final class WasapiOut implements AudioOut {
         'sampleRate': mix.sampleRate,
         'bitsPerSample': mix.bitsPerSample,
         'isFloat': mix.isFloat,
+        'channelMask': mix.channelMask,
       },
     };
     _comHeld.clear();
@@ -395,6 +403,7 @@ final class WasapiOut implements AudioOut {
         sampleRate: (mixMap['sampleRate'] as num).toInt(),
         bitsPerSample: (mixMap['bitsPerSample'] as num).toInt(),
         isFloat: mixMap['isFloat'] == true,
+        channelMask: (mixMap['channelMask'] as num?)?.toInt() ?? 0,
       );
       bufferFrames = (raw['bufferFrames'] as num).toInt();
       endpointName = (raw['endpointName'] as String?) ?? '';

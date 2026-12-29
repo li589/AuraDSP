@@ -646,6 +646,21 @@ extension AudioPipelineState on AppModel {
     }
   }
 
+  /// 测试源结束/失败后恢复捕获链（2026-12-29 owner 第一批反馈）：
+  /// 捕获链在测试源起播时经 yieldCaptureToLocalSource 让位并拆链，
+  /// 停止/失败回执只清 source 不重建采集——WASAPI-WASAPI 静音直到
+  /// 用户重选模式。条件与 applyPipelineChain 同口径；capturemode on
+  /// 已在途时（_lastCapturePayloadSig 非空）不重复下发。
+  void restoreCaptureChainAfterSource() {
+    if (!PlatformProfile.supportsBridges) return;
+    if (pipelineChain != PipelineChain.capture) return;
+    if (_pipelineIoSuppressed) return;
+    if (playing || sourceKind.isNotEmpty) return;
+    if (captureActive || _lastCapturePayloadSig != null) return;
+    dbgLog('pipeline.capture: restore after source ended');
+    applyPipelineChain();
+  }
+
   /// 设备下拉变更（输入/输出端点）：捕获链在跑时热重建，
   /// 未跑但合成结果是捕获链时顺势起链；其余链路不消费
   /// 这两个字段（VAIO 落点是 vaioOutputEndpoint、ASIO 是

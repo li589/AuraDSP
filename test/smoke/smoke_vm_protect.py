@@ -2,8 +2,8 @@
 """smoke_vm_protect.py — VM 桥超预算自动保护（Z12）冒烟（需 Voicemeeter 在线）。
 
 能证明什么：守卫状态机端到端——注入超预算观测值 → 保护激活（status.protect=1、
-用户掩码 plugMask 不被改写）→ 观测回落 6s → 自动恢复；用户手动改掩码立即取消
-保护；关闭自动保护后不再进入。
+用户掩码 plugMask 不被改写）→ 保护期持续超限 → 二期全链旁路（protectAll=1）→
+观测回落 6s → 自动恢复；用户手动改掩码立即取消保护；关闭自动保护后不再进入。
 不能证明什么：真实 Ozone 过载下的音频连续性（那需要真实重插件 + 监听，人工验证）。
 
 测试注入口：vb_protect_test(emaUs, overStreak)——protectTestMode 下 RT 停更
@@ -156,11 +156,26 @@ try:
     hot = st.get("hotGrp", -1)
     check("hotGrp valid", isinstance(hot, int) and 0 <= hot < n_eng, f"hotGrp={hot} handles={n_eng}")
 
+    # ---- ①b 保护期内仍持续超预算 → 二期热组也旁路（protectAll=1）----
+    check("inject over-budget while protected",
+          b.vb_protect_test(budget * 2, 200) == 1)
+    ok_all = False
+    _dl = time.time() + 5.0
+    while time.time() < _dl:
+        if get_status().get("protectAll", 0) == 1:
+            ok_all = True
+            break
+        time.sleep(0.2)
+    st = get_status()
+    check("protect stage2 all-off", ok_all and st.get("protect") == 1,
+          f"protect={st.get('protect')} protectAll={st.get('protectAll')}")
+
     # ---- ② 观测回落 → 6s 后自动恢复 ----
     check("under-feed exits test mode", b.vb_protect_test(100, -1) == 1)
     ok = wait_protect(0, 9.0)
     st = get_status()
-    check("protect auto-recovers", ok, f"protect={st.get('protect')} ema={st.get('cbEmaUs')}")
+    check("protect auto-recovers", ok and st.get("protectAll", 0) == 0,
+          f"protect={st.get('protect')} protectAll={st.get('protectAll')} ema={st.get('cbEmaUs')}")
 
     # ---- ③ 保护激活期手动改掩码 → 立即取消保护（用户接管）----
     check("re-enter", b.vb_protect_test(budget * 2, 200) == 1 and wait_protect(1, 3.0))

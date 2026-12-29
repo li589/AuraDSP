@@ -36,6 +36,7 @@ class _EngineInfo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = paletteOf(context);
     final l = l10nOf(context);
     final info = model.info;
     // 状态行与主页徽标同口径（engineDisplay 四态），随模型通知
@@ -53,7 +54,11 @@ class _EngineInfo extends StatelessWidget {
         _InfoRow(l.statusLabel, stateText),
         _InfoRow(l.audioMode, _modeLabel(l)),
         _InfoRow(l.sampleRate, '${model.engineRate} Hz'),
-        _InfoRow(l.latencyLabel, LatencyPresenter.format(model.latencyMs)),
+        _InfoRow(
+          l.latencyLabel,
+          LatencyPresenter.format(model.latencyMs),
+          valueColor: model.pluginChainLatencyMs >= 100 ? p.warning : null,
+        ),
         if (info != null) _InfoRow('ABI', 'v${info.abi} · ${info.version}'),
         // 第四十四轮 S3（user 裁定）：操作系统行自音频页驱动
         // 区移入本卡，串经平台层清洗（去 Dart 原串的引号）。

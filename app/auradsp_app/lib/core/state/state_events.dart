@@ -114,6 +114,7 @@ extension StateEvents on AppModel {
       case 'vbstatus': _onBackendStatus(raw); break;
       case 'asiostatus': _onBackendStatus(raw); break;
       case 'capturestatus': _onBackendStatus(raw); break;
+      case 'outputInfo': _onBackendStatus(raw); break;
       case 'vaiostatus': _onBackendStatus(raw); break;
       case 'vaiodetect': _onBackendStatus(raw); break;
       case 'asiodrivers': _onBackendStatus(raw); break;
@@ -665,6 +666,7 @@ extension StateEvents on AppModel {
           raw['deviceRate'] as int,
           raw['deviceCh'] as int,
           raw['bufferFrames'] as int,
+          engineRate: (raw['engineRate'] as num?)?.toInt(),
         );
         // 协商采样率可能与请求值不同：EQ 网格必须按实际引擎采样率重建，
         // 否则曲线、响应和生产链使用三套不同的频率假设。
@@ -857,6 +859,10 @@ extension StateEvents on AppModel {
           fileChannels = (raw['srcCh'] as int).clamp(1, 8);
         }
         _notifyUi();
+        // 测试源停止后恢复被让位的捕获链（2026-12-29 owner 第一批反馈）。
+        if (!playing && sourceKind.isEmpty) {
+          restoreCaptureChainAfterSource();
+        }
       case 'sourceStartFailed':
         // 只回滚仍属于该请求的乐观状态。用户已切到新源/停止时，
         // 旧请求失败既不能清 sourceKind，也不能改 playing。
@@ -866,6 +872,7 @@ extension StateEvents on AppModel {
         sourcePaused = false;
         sourcePosRatio = (raw['ratio'] as num?)?.toDouble() ?? 0;
         _notifyUi();
+        restoreCaptureChainAfterSource();
       case 'sourcepos':
         // 测试源位置回执（第四十四轮 S4）：驱动文件进度条与
         // 暂停态呈现（本地真游标/桥墙钟估算，isolate 侧节流）。
@@ -1075,6 +1082,25 @@ void _onBackendStatus(Map raw) {
         }
         hbTick.value++;
         if (wasA != asioActive) _notifyUi();
+      case 'outputInfo':
+        final devRate = (raw['deviceRate'] as num?)?.toInt() ?? 0;
+        final devCh = (raw['deviceCh'] as num?)?.toInt() ?? 0;
+        final bufFrames = (raw['bufferFrames'] as num?)?.toInt() ?? 0;
+        final cur = info;
+        final engRate = (raw['engineRate'] as num?)?.toInt() ??
+            cur?.engineRate ??
+            devRate;
+        info = EngineInfo(
+          cur?.abi ?? 0,
+          cur?.version ?? '',
+          devRate,
+          devCh,
+          bufFrames,
+          engineRate: engRate,
+        );
+        pathLatencyMs = deviceBufferLatencyMs;
+        if (devRate > 0) wasapiError = '';
+        _notifyUi();
       case 'capturestatus':
         final wasCap = captureActive;
         captureActive = (raw['active'] as bool?) ?? false;
@@ -1095,8 +1121,25 @@ void _onBackendStatus(Map raw) {
         if (wasCap != captureActive) _notifyUi();
       case 'vaiostatus':
         final wasV = vaioActive;
+        final prevVaioSr = (vaioInfo['sr'] as num?)?.toInt() ?? 0;
         vaioActive = (raw['running'] as bool?) ?? false;
         vaioInfo = Map<String, dynamic>.from(raw);
+        final newVaioSr = (raw['sr'] as num?)?.toInt() ?? 0;
+        final vaioOutCh = (raw['outCh'] as num?)?.toInt() ?? 0;
+        if (vaioActive && newVaioSr > 0 && newVaioSr != prevVaioSr) {
+          final cur = info;
+          info = EngineInfo(
+            cur?.abi ?? 0,
+            cur?.version ?? '',
+            newVaioSr,
+            vaioOutCh > 0 ? vaioOutCh : (cur?.deviceCh ?? 0),
+            cur?.bufferFrames ?? 0,
+            engineRate: newVaioSr,
+          );
+          _rebuildEqGridForSampleRate(notify: false);
+          pathLatencyMs = deviceBufferLatencyMs;
+          _notifyUi();
+        }
         // WIN-41（2026-12-28）：解析桥的端点回落状态；回落时底部
         // 提示一次（按请求/实际/原因去重），实际端点仍以桥为准。
         vaioEndpointFallback = raw['fallback'] == true;

@@ -207,10 +207,14 @@ class AppConfig {
                 ? AudioModes.attachVoicemeeterApi
                 : AudioModes.attachSysApo),
         pipelineInput = pipelineInput ?? AudioModes.inputWasapi,
+        // 2026-12-29 owner 第一批反馈：缺省管线输出恒为 WASAPI（与
+        // composeMode 的 vaio 簿记对齐）。旧口径按 audioMode=='vaio'
+        // 回填 outputVaio，稀疏落盘省略 pipelineOutput 后重载会把
+        // 默认 WASAPI-WASAPI 链偷换成 VAIO 输出（无驱动即起链失败）。
         pipelineOutput = pipelineOutput ??
             (audioMode == 'asio'
                 ? AudioModes.outputAsioClient
-                : (audioMode == 'vaio' ? AudioModes.outputVaio : AudioModes.outputWasapi)),
+                : AudioModes.outputWasapi),
         asioFlavor = asioFlavor ?? AudioModes.asioClient,
         pluginScanDirs = pluginScanDirs ?? [],
         customScriptDirs = customScriptDirs ?? [],

@@ -134,8 +134,14 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
-  HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+  // Borderless popup from creation (W-01, 2026-12-29): the wizard is a fixed-size
+  // frameless window. Creating a standard WS_OVERLAPPEDWINDOW and switching to
+  // frameless at runtime lets DWM/non-client painting flash the classic Win7
+  // frame on focus changes. WS_POPUP + WS_EX_APPWINDOW keeps the taskbar/Alt-Tab
+  // entry with no non-client area to paint.
+  HWND window = CreateWindowEx(
+      WS_EX_APPWINDOW, window_class, title.c_str(),
+      WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
@@ -179,6 +185,16 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_NCCALCSIZE:
+      if (wparam) {
+        return 0;
+      }
+      break;
+    case WM_NCACTIVATE:
+      return TRUE;
+    case WM_NCPAINT:
+      return 0;
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();
