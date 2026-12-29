@@ -1097,6 +1097,11 @@ void _onBackendStatus(Map raw) {
         final wasV = vaioActive;
         vaioActive = (raw['running'] as bool?) ?? false;
         vaioInfo = Map<String, dynamic>.from(raw);
+        // WIN-41（2026-12-28）：解析桥的端点回落状态；回落时底部
+        // 提示一次（按请求/实际/原因去重），实际端点仍以桥为准。
+        vaioEndpointFallback = raw['fallback'] == true;
+        vaioRequestedEndpoint = (raw['requestedEndpoint'] as String?) ?? '';
+        vaioFallbackReason = (raw['fallbackReason'] as String?) ?? '';
         // 全面复审 S1（VAIO-5）：起桥失败/泵端点死亡此前只落面板
         // note 行，不在面板就无感——与 capturestatus 的通知口径对
         // 齐：未运行且 note 非空（桥 note 恒为失败形字符串，干净
@@ -1120,6 +1125,23 @@ void _onBackendStatus(Map raw) {
           }
         } else if (vaioActive) {
           lastVaioFailNote = '';
+          if (vaioEndpointFallback) {
+            final actual = (raw['outputEndpoint'] as String?) ?? '';
+            final key =
+                '$vaioRequestedEndpoint|$actual|$vaioFallbackReason';
+            if (key != lastVaioFallbackKey) {
+              lastVaioFallbackKey = key;
+              postNotice(
+                l10n.noticeVaioEndpointFallback(
+                    vaioRequestedEndpoint, actual),
+                level: NoticeLevel.warning,
+              );
+            }
+          } else {
+            lastVaioFallbackKey = '';
+          }
+        } else {
+          lastVaioFallbackKey = '';
         }
         // APP1-22：自动档桥宽不回写 channelsCount 手动镜像
         // （定案：手动镜像保持用户上次手动值，切回手动按它恢复；

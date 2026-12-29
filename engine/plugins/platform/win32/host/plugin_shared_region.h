@@ -37,17 +37,20 @@ public:
 
 private:
 #if defined(_WIN32)
-    SharedRegion(Name name, HANDLE mapping, void* view)
-        : m_name(std::move(name)), m_mapping(mapping), m_view(view) {}
+    SharedRegion(Name name, HANDLE mapping, void* view, bool ownsName)
+        : m_name(std::move(name)), m_mapping(mapping), m_view(view),
+          m_ownsName(ownsName) {}
     HANDLE m_mapping = nullptr;
 #else
-    SharedRegion(Name name, int fd, void* view)
-        : m_name(std::move(name)), m_fd(fd), m_view(view) {}
+    SharedRegion(Name name, int fd, void* view, bool ownsName)
+        : m_name(std::move(name)), m_fd(fd), m_view(view),
+          m_ownsName(ownsName) {}
     int m_fd = -1;
 #endif
 
     Name m_name;
     void* m_view = nullptr;
+    bool m_ownsName = false;
 };
 
 } // namespace auradsp

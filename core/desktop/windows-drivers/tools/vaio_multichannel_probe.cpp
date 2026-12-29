@@ -318,12 +318,15 @@ int main() {
     TestFormat(pClient, "Quad 4.0 (PCM16)", 4, 48000, 16, KSAUDIO_SPEAKER_QUAD, false);
 
     TestFormat(pClient, "5.1 Surround (48k)", 6, 48000, 32, KSAUDIO_SPEAKER_5POINT1_SURROUND, true);
-    TestFormat(pClient, "5.1 Traditional", 6, 48000, 32, KSAUDIO_SPEAKER_5POINT1, true);
+    TestFormat(pClient, "5.1 Back (48k)", 6, 48000, 32, KSAUDIO_SPEAKER_5POINT1, true);
     TestFormat(pClient, "5.1 Surround (PCM16)", 6, 48000, 16, KSAUDIO_SPEAKER_5POINT1_SURROUND, false);
 
     TestFormat(pClient, "7.1 Surround (48k)", 8, 48000, 32, KSAUDIO_SPEAKER_7POINT1_SURROUND, true);
+    TestFormat(pClient, "7.1 Wide (48k)", 8, 48000, 32, KSAUDIO_SPEAKER_7POINT1, true);
     TestFormat(pClient, "7.1 Surround (96k)", 8, 96000, 32, KSAUDIO_SPEAKER_7POINT1_SURROUND, true);
     TestFormat(pClient, "7.1 Surround (PCM16)", 8, 48000, 16, KSAUDIO_SPEAKER_7POINT1_SURROUND, false);
+    // WIN-20：非法掩码（6ch 只声明 4 个扬声器位）必须被驱动拒绝。
+    TestFormat(pClient, "5.1 Invalid mask", 6, 48000, 32, KSAUDIO_SPEAKER_QUAD, true);
     printf("============================================================\n");
 
     HANDLE hControl = CreateFileW(L"\\\\.\\AuraVaioControl", GENERIC_READ | GENERIC_WRITE,

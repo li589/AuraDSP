@@ -126,6 +126,17 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
     if (!DebugTrace.instance.enabled) return;
     _frameTimingsCallback = (timings) {
       _frameTimings.addAll(timings);
+      for (final t in timings) {
+        final b = t.buildDuration.inMicroseconds / 1000.0;
+        final r = t.rasterDuration.inMicroseconds / 1000.0;
+        if (b + r >= 50) {
+          DebugTrace.instance.event('perf', 'frame.slow', data: {
+            'buildMs': b,
+            'rasterMs': r,
+            'route': _perfRoute,
+          });
+        }
+      }
     };
     WidgetsBinding.instance.addTimingsCallback(_frameTimingsCallback!);
     _frameFlushTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
@@ -134,6 +145,8 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
       if (batch.isEmpty) return;
       var buildUs = 0.0;
       var rasterUs = 0.0;
+      var maxBuildUs = 0.0;
+      var maxRasterUs = 0.0;
       var jank = 0;
 
       // 真实窗口跨度（2026-12-07 实测修正）：addTimingsCallback 的批次
@@ -160,8 +173,12 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
           : 16700.0;
 
       for (final t in batch) {
-        buildUs += t.buildDuration.inMicroseconds.toDouble();
-        rasterUs += t.rasterDuration.inMicroseconds.toDouble();
+        final buildFrameUs = t.buildDuration.inMicroseconds.toDouble();
+        final rasterFrameUs = t.rasterDuration.inMicroseconds.toDouble();
+        buildUs += buildFrameUs;
+        rasterUs += rasterFrameUs;
+        if (buildFrameUs > maxBuildUs) maxBuildUs = buildFrameUs;
+        if (rasterFrameUs > maxRasterUs) maxRasterUs = rasterFrameUs;
         // 卡顿判定用「build + raster」，不含 vsync 等待——等下一帧的空闲
         // 不是卡顿。真实卡顿是「这一帧的工作量超过了它的预算」。
         final workUs =
@@ -173,6 +190,8 @@ class _AuraAppState extends State<AuraApp> with WidgetsBindingObserver {
         fps: n / (spanMs / 1000.0),
         buildMs: buildUs / n / 1000.0,
         rasterMs: rasterUs / n / 1000.0,
+        maxBuildMs: maxBuildUs / 1000.0,
+        maxRasterMs: maxRasterUs / 1000.0,
         jankFrames: jank,
         windowMs: spanMs.round(),
         route: _perfRoute,

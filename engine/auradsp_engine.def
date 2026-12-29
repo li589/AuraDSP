@@ -31,8 +31,10 @@ EXPORTS
     auradsp_plugin_get_item
     auradsp_plugin_get_all
     auradsp_plugin_slot_load
+    auradsp_plugin_slot_load_trusted
     auradsp_plugin_slot_unload
     auradsp_plugin_slot_load_async
+    auradsp_plugin_slot_load_async_trusted
     auradsp_plugin_slot_unload_async
     auradsp_plugin_slot_task_state
     auradsp_plugin_slot_set_bypass
@@ -61,6 +63,7 @@ EXPORTS
     auradsp_plugin_get_status
     auradsp_plugin_get_num_slots
     auradsp_plugin_probe
+    auradsp_plugin_probe_trusted
     auradsp_plugin_set_editor_quarantine_list
     auradsp_plugin_set_editor_isolation_list
     auradsp_probe_component

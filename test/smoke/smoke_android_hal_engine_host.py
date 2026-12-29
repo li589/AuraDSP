@@ -433,7 +433,8 @@ int main() {
           "W14 state enum values");
     check(SessionReasonCode::kNone == 0 && SessionReasonCode::kUnsupportedWidth == 1 &&
               SessionReasonCode::kRateOutOfRange == 2 && SessionReasonCode::kEngineReject == 3 &&
-              SessionReasonCode::kGeometryMismatch == 4,
+              SessionReasonCode::kGeometryMismatch == 4 &&
+              SessionReasonCode::kReplayFailed == 5,
           "W14 reason enum values");
     check(std::strcmp(kSessionStateParam, "session.state") == 0,
           "W14 telemetry named param is 'session.state'");

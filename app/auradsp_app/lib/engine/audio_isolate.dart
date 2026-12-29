@@ -119,6 +119,17 @@ typedef PluginProbeFn = int Function(
   int errCap,
 );
 
+/// A-10：带可信身份的预检函数形态（`auradsp_plugin_probe_trusted`）。
+typedef PluginProbeTrustedFn = int Function(
+  Pointer<Void> h,
+  Pointer<Utf8> path,
+  Pointer<AuradspPluginTrustedIdentity> trusted,
+  Pointer<Uint8> out,
+  int outCap,
+  Pointer<Uint8> err,
+  int errCap,
+);
+
 /// [probePluginPath] 的扩容阶梯本体：探针函数作参，生产传引擎导出、
 /// 测试传假引擎（TST2-21——阶梯此前只有函数体字样守卫，因为
 /// `AuraDspLib` 是 final class、构造器私有、`pluginProbe` 为 late FFI
@@ -126,8 +137,10 @@ typedef PluginProbeFn = int Function(
 ({bool ok, List<dynamic> plugins, String err}) probePluginWith(
   PluginProbeFn probe,
   Pointer<Void> h,
-  String path,
-) {
+  String path, {
+  PluginProbeTrustedFn? trustedProbe,
+  Map<String, Object?>? trusted,
+}) {
   /* 缓冲按需扩容（2026-12-07 业主实测）：一包多插件可能上百条——
    * LSP 的 lsp-plugins-clap-win.clap 有 198 个插件，JSON 约 122 KiB，
    * 固定 64 KiB 会返回 buffer-too-small，调用方据此「继续原加载」，
@@ -139,12 +152,18 @@ typedef PluginProbeFn = int Function(
   const maxCap = 4 * 1024 * 1024;
   var outCap = 64 * 1024;
   final pPath = path.toNativeUtf8();
+  final trustedKeep = <Pointer<Utf8>>[];
+  final pTrusted = (trustedProbe != null && trusted != null)
+      ? allocTrustedIdentity(trusted, trustedKeep)
+      : nullptr;
   try {
     while (true) {
       final pOut = malloc<Uint8>(outCap);
       final pErr = malloc<Uint8>(errCap);
       try {
-        final rc = probe(h, pPath, pOut, outCap, pErr, errCap);
+        final rc = pTrusted != nullptr
+            ? trustedProbe!(h, pPath, pTrusted, pOut, outCap, pErr, errCap)
+            : probe(h, pPath, pOut, outCap, pErr, errCap);
         final err = pErr.cast<Utf8>().toDartString();
         if (rc == 1) {
           final decoded = jsonDecode(pOut.cast<Utf8>().toDartString());
@@ -168,6 +187,7 @@ typedef PluginProbeFn = int Function(
   } catch (e) {
     return (ok: false, plugins: const <dynamic>[], err: 'probe-exception: $e');
   } finally {
+    if (pTrusted != nullptr) freeTrustedIdentity(pTrusted, trustedKeep);
     malloc.free(pPath);
   }
 }
@@ -186,6 +206,20 @@ typedef PluginProbeFn = int Function(
   Pointer<Void> h,
   String path,
 ) => probePluginWith(l.pluginProbe, h, path);
+
+/// A-10：带可信身份的挂载前预检（宿主侧按句柄锁定并复核身份）。
+({bool ok, List<dynamic> plugins, String err}) probePluginPathTrusted(
+  AuraDspLib l,
+  Pointer<Void> h,
+  String path,
+  Map<String, Object?> trusted,
+) => probePluginWith(
+  l.pluginProbe,
+  h,
+  path,
+  trustedProbe: l.pluginProbeTrusted,
+  trusted: trusted,
+);
 
 /// 慢插件 FFI 的离线程执行体（2026-12-09 ③）：probe 宿主往返、编辑器
 /// 开关、预设存取都是同步阻塞调用（实测 showEditor 约 238ms、probe 慢
@@ -231,6 +265,58 @@ bool verifyTrustedPluginLoadIdentity(String path, Map trusted) {
       return false;
     }
     if (stat.mode != (trusted['mode'] as num?)?.toInt()) return false;
+    final binaryPath = trusted['binaryPath'] as String? ?? '';
+    if (wantDir) {
+      if (binaryPath.isEmpty) return false;
+      String norm(String p) {
+        var s = p.replaceAll('\\', '/');
+        if (!s.endsWith('/')) s = '$s/';
+        return PlatformProfile.pathKey(s);
+      }
+
+      if (!norm(binaryPath).startsWith(norm(path))) return false;
+      if (FileSystemEntity.typeSync(binaryPath) !=
+          FileSystemEntityType.file) {
+        return false;
+      }
+      final binaryReal = File(binaryPath).resolveSymbolicLinksSync();
+      if (!norm(binaryReal).startsWith(norm(path))) return false;
+      final bstat = FileStat.statSync(binaryPath);
+      if (bstat.type != FileSystemEntityType.file) return false;
+      if (bstat.size != (trusted['binarySize'] as num?)?.toInt()) {
+        return false;
+      }
+      if (bstat.modified.microsecondsSinceEpoch !=
+          (trusted['binaryModifiedUs'] as num?)?.toInt()) {
+        return false;
+      }
+      if (bstat.changed.microsecondsSinceEpoch !=
+          (trusted['binaryChangedUs'] as num?)?.toInt()) {
+        return false;
+      }
+      if (bstat.mode != (trusted['binaryMode'] as num?)?.toInt()) {
+        return false;
+      }
+    } else if (binaryPath.isNotEmpty) {
+      if (PlatformProfile.pathKey(binaryPath) !=
+          PlatformProfile.pathKey(path)) {
+        return false;
+      }
+      if (stat.size != (trusted['binarySize'] as num?)?.toInt()) {
+        return false;
+      }
+      if (stat.modified.microsecondsSinceEpoch !=
+          (trusted['binaryModifiedUs'] as num?)?.toInt()) {
+        return false;
+      }
+      if (stat.changed.microsecondsSinceEpoch !=
+          (trusted['binaryChangedUs'] as num?)?.toInt()) {
+        return false;
+      }
+      if (stat.mode != (trusted['binaryMode'] as num?)?.toInt()) {
+        return false;
+      }
+    }
     return true;
   } catch (e) {
     return false;
@@ -253,7 +339,15 @@ Map<String, Object?> _pluginFfiWorker(Map<String, Object?> args) {
     final slot = (args['slot'] as int?) ?? 0;
     switch (args['op'] as String) {
       case 'probe':
-        final r = probePluginPath(l, h, args['path'] as String);
+        final trusted = args['trusted'];
+        final r = trusted is Map
+            ? probePluginPathTrusted(
+                l,
+                h,
+                args['path'] as String,
+                Map<String, Object?>.from(trusted),
+              )
+            : probePluginPath(l, h, args['path'] as String);
         return {'ok': r.ok, 'plugins': r.plugins, 'err': r.err};
       case 'showEditor':
         return {
@@ -3632,6 +3726,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 'op': 'probe',
                 'handle': hAddr,
                 'path': m['path'] as String,
+                if (trusted is Map)
+                  'trusted': Map<String, Object?>.from(trusted),
             }),
           );
           m['_probeOk'] = r['ok'];
@@ -4702,6 +4798,9 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                     path,
                     loadId,
                     send,
+                    trusted: trustedAfterProbe is Map
+                        ? Map<String, Object?>.from(trustedAfterProbe)
+                        : null,
                   );
                 if (rc == 1) {
                   final stRes = await controlRequest({
@@ -5742,7 +5841,8 @@ void audioIsolateMain(Map<String, dynamic> cfg) {
                 // 桥 status 自带的 outputEndpoint（实际落地端点名）；
                 // 此前覆盖使自动选择时面板端点行恒空、具名时显示的
                 // 也是请求值而非桥核实值。
-                if (backend == 'vaio')
+                if (backend == 'vaio' &&
+                    !st.containsKey('requestedEndpoint'))
                   'requestedEndpoint': vaioOutputEndpointInUse,
                 if (backend == 'vaio') 'requestedMirror': vaioMirrorInUse,
               });

@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "plugin_host_arch.h"
+
 namespace fs = std::filesystem;
 
 namespace auradsp {
@@ -60,6 +62,21 @@ std::string extractVendorFromPath(const std::string& filePath);
 // 给出三态。（历史上的 bool peIs64Bit 对未知格式回退 true、不适合路由决策，
 // 全仓零调用方——PLG-57，2026-12-28 已删除。）
 int pluginBinaryBitness(const std::wstring& binaryPath);
+
+/* 二进制架构（PLG-57，2026-12-28）：区分 x86 / x64 / ARM64。
+ * pluginBinaryBitness() 仍保持 32/64/0 三态；本函数用于宿主路由与
+ * 「架构不兼容」文案，避免把 ARM64 插件误送进 x64 宿主。只读文件头。 */
+PluginBinaryArch pluginBinaryArch(const std::wstring& binaryPath);
+/// 规范小写名："x86" / "x64" / "arm64"；Unknown 返回空串。
+const char* pluginBinaryArchName(PluginBinaryArch arch);
+/// 当前编译目标架构。
+PluginBinaryArch hostNativeArch();
+/// 当前编译目标架构名（"x86" / "x64" / "arm64"）。
+const char* hostNativeArchName();
+/// 当前 OS 是否能运行该架构的宿主可执行体（按 OS 原生架构判定：Windows x64
+/// 不能运行 ARM64；Windows ARM64 可模拟运行 x64/x86 并原生运行 ARM64，
+/// 即使当前进程是 x64 模拟进程；POSIX 仅原生架构）。
+bool hostArchRunnable(PluginBinaryArch arch);
 
 /* 二进制目标平台（2026-12-07）：插件文件自身编译的目标 OS。
  *

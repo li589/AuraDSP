@@ -379,10 +379,12 @@
   "channelModePendingHal": "This unlocks once system-level multichannel support is ready",
   "sampleRatePinnedRebuilding": "Rebuilding the session at the new rate… ({rate} Hz)",
   "sampleRatePinnedBypassed": "Bypassed ({reason}) · session {rate} Hz",
+  "sampleRatePinnedReplayFailed": "The system session is running at {rate} Hz · some parameters weren't restored",
   "sessionReasonUnsupportedWidth": "this output format isn't supported yet",
   "sessionReasonRateOutOfRange": "the sample rate is out of range",
   "sessionReasonEngineReject": "the engine isn't ready yet",
   "sessionReasonGeometryMismatch": "the channel count can't be changed in place (needs a rebuild)",
+  "sessionReasonReplayFailed": "some parameters weren't restored",
   "sessionReasonUnspecified": "no reason given",
   "channelWidthNotApplied": "Channel count didn't take effect: {reason}",
   "sessionReplayFailedHint": "{n} parameters were not replayed successfully",
@@ -1452,6 +1454,22 @@
       }
     }
   },
+  "plugArchIncompatibleBadge": "{arch} incompatible",
+  "@plugArchIncompatibleBadge": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
+  "plugArchIncompatibleHint": "This plugin is built for {arch}. The current host cannot load it; install the matching host or plugin build.",
+  "@plugArchIncompatibleHint": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
   "plugUnreadableBadge": "Unsupported",
   "plugUnreadableHint": "Unrecognized binary format or the file is corrupted.",
   "plugBundleContains": "{count} plugins",
@@ -1949,6 +1967,7 @@
   "noticeAsioBridgeStartFailed": "ASIO bridge failed to start: {note}",
   "noticeVaioBridgeStopped": "VAIO bridge stopped: {note}",
   "noticeVaioBridgeStartFailed": "VAIO bridge failed to start: {note}",
+  "noticeVaioEndpointFallback": "VAIO output endpoint “{requested}” is unavailable — switched to “{actual}”",
   "noticeParamBridgePartial": "Parameter {id} applied on the local engine, but the bridge engine rejected it; the bridge still uses the old value",
   "noticeParamLocalPartial": "Parameter {id} applied on the bridge engine, but the local engine rejected it; it will be retried when leaving bridge mode",
   "noticeCaptureInterrupted": "Audio capture interrupted (device disconnected or busy) — capture chain stopped",

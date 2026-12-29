@@ -379,10 +379,12 @@
   "channelModePendingHal": "システムレベルのマルチチャンネル対応が入るとチャンネルモードを変更できます",
   "sampleRatePinnedRebuilding": "新しいサンプルレートでシステムセッションを再構築しています…（{rate} Hz）",
   "sampleRatePinnedBypassed": "バイパス中（{reason}）· セッション {rate} Hz",
+  "sampleRatePinnedReplayFailed": "システムセッション実測：{rate} Hz · 一部のパラメータが復元されませんでした",
   "sessionReasonUnsupportedWidth": "この出力形式はまだ未対応",
   "sessionReasonRateOutOfRange": "サンプルレートがエンジンの範囲外",
   "sessionReasonEngineReject": "エンジンが未準備",
   "sessionReasonGeometryMismatch": "チャンネル幅はその場では変更できません",
+  "sessionReasonReplayFailed": "一部のパラメータが復元されませんでした",
   "sessionReasonUnspecified": "具体的な理由は未報告",
   "channelWidthNotApplied": "幅は未適用：{reason}",
   "sessionReplayFailedHint": "{n} 件のパラメータの再適用に失敗しました",
@@ -1451,6 +1453,22 @@
       }
     }
   },
+  "plugArchIncompatibleBadge": "{arch}非対応",
+  "@plugArchIncompatibleBadge": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
+  "plugArchIncompatibleHint": "このプラグインは{arch}アーキテクチャ用です。現在のホストでは読み込めません。対応するホストまたはプラグイン版をインストールしてください。",
+  "@plugArchIncompatibleHint": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
   "plugUnreadableBadge": "読み込み不可",
   "plugUnreadableHint": "バイナリ形式を認識できないか、ファイルが破損しています。",
   "plugBundleContains": "{count}個",
@@ -1949,6 +1967,7 @@
   "noticeAsioBridgeStartFailed": "ASIOブリッジの開始に失敗しました：{note}",
   "noticeVaioBridgeStopped": "VAIOブリッジが停止しました：{note}",
   "noticeVaioBridgeStartFailed": "VAIOブリッジの開始に失敗しました：{note}",
+  "noticeVaioEndpointFallback": "VAIO 出力エンドポイント「{requested}」が利用できないため、「{actual}」に自動で切り替えました",
   "noticeParamBridgePartial": "パラメータ {id} はローカルエンジンに適用されましたが、ブリッジエンジンに拒否され、ブリッジ側は旧値のままです",
   "noticeParamLocalPartial": "パラメータ {id} はブリッジエンジンに適用されましたが、ローカルエンジンに拒否されました。ブリッジモード終了時に再適用します",
   "noticeCaptureInterrupted": "音声キャプチャが中断されました（デバイス切断または使用中）。キャプチャチェーンを停止しました",

@@ -513,6 +513,15 @@
       }
     }
   },
+  "sampleRatePinnedReplayFailed": "系统会话在用 {rate} Hz · 部分参数未恢复",
+  "@sampleRatePinnedReplayFailed": {
+    "description": "HAL 会话状态为 degraded(replay_failed) 时，采样率钉死态的卡内说明行；引擎仍在处理，只是部分参数未回放成功（条数由下方 sessionReplayFailedHint 显示）。",
+    "placeholders": {
+      "rate": {
+        "type": "int"
+      }
+    }
+  },
   "sessionReasonUnsupportedWidth": "这个输出格式还不支持",
   "@sessionReasonUnsupportedWidth": {
     "description": "HAL 会话原因码 unsupported_width：该输出格式（采样率/格式组合）暂不支持。"
@@ -528,6 +537,10 @@
   "sessionReasonGeometryMismatch": "声道数不能直接改（要重建会话）",
   "@sessionReasonGeometryMismatch": {
     "description": "HAL 会话原因码 geometry_mismatch：声道宽度（数据面几何）无法在原地重建，需重建会话。"
+  },
+  "sessionReasonReplayFailed": "部分参数未恢复",
+  "@sessionReasonReplayFailed": {
+    "description": "HAL 会话原因码 replay_failed：换率/RESET 后部分参数未回放成功，引擎仍在处理。"
   },
   "sessionReasonUnspecified": "没说明原因",
   "@sessionReasonUnspecified": {
@@ -2005,6 +2018,22 @@
       }
     }
   },
+  "plugArchIncompatibleBadge": "{arch} 不兼容",
+  "@plugArchIncompatibleBadge": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
+  "plugArchIncompatibleHint": "该插件为 {arch} 架构，当前宿主无法加载；请安装对应架构的宿主或插件版本。",
+  "@plugArchIncompatibleHint": {
+    "placeholders": {
+      "arch": {
+        "type": "String"
+      }
+    }
+  },
   "plugUnreadableBadge": "无法加载",
   "plugUnreadableHint": "无法识别的二进制格式或文件已损坏。",
   "plugBundleContains": "含 {count} 个",
@@ -2719,6 +2748,17 @@
   "@noticeVaioBridgeStartFailed": {
     "placeholders": {
       "note": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeVaioEndpointFallback": "VAIO 输出端点“{requested}”不可用，已自动回落到“{actual}”",
+  "@noticeVaioEndpointFallback": {
+    "placeholders": {
+      "requested": {
+        "type": "String"
+      },
+      "actual": {
         "type": "String"
       }
     }

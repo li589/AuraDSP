@@ -10,7 +10,7 @@
 - **主可执行程序**：`auradsp_app.exe`
 - **核心音效引擎**：`auradsp_engine.dll`（App 同目录）
 - **projectM 桥对**（发行必需，缺桥拒包）：`auradsp_projectm_bridge.dll` + `projectM-4.dll`
-- **插件隔离宿主**：`plugin_host_x64.exe`, `plugin_host_x86.exe`
+- **插件隔离宿主**：`plugin_host_x64.exe`, `plugin_host_x86.exe`, `plugin_host_arm64.exe`（ARM64 原生宿主，按构建产物随包）
 - **Flutter 运行时**：`flutter_windows.dll` 及插件 DLLs
 - **驱动目录**：`driver/`（只放驱动：`auraasio_driver.dll`、
   VAIO `.sys`/`.inf`/`.cat`、`install_vaio.ps1`、`apo_config.exe`、

@@ -7,6 +7,7 @@
 #include "plugin_bundle.h"
 #include "plugin_metadata_util.h"
 #include "plugins/plugin_limits.h"
+#include "plugins/formats/transport_clock.h"
 #include "plugins/preset_io.h"
 #include "vst3_metadata.h"
 #include "win32_util.h"
@@ -841,7 +842,9 @@ public:
         // 位数判定与架构匹配（支持 64 位与 32 位双宿主）：
         const int hostBitness = (sizeof(void*) == 8) ? 64 : 32;
         const int binBitness = pluginBinaryBitness(wpath);
+        const PluginBinaryArch binArch = pluginBinaryArch(wpath);
         m_meta.is64Bit = (binBitness == 64);
+        m_meta.binaryArch = pluginBinaryArchName(binArch);
         if (binBitness != 0 && binBitness != hostBitness) {
             m_meta.isCompatible = false;
             if (hostBitness == 64) {
@@ -849,6 +852,12 @@ public:
             } else {
                 m_meta.errorMessage = "64 位插件无法在 32 位位桥宿主加载";
             }
+            return false;
+        }
+        if (binArch != PluginBinaryArch::Unknown && binArch != hostNativeArch()) {
+            m_meta.isCompatible = false;
+            m_meta.errorMessage = std::string(pluginBinaryArchName(binArch)) +
+                " 插件无法在 " + hostNativeArchName() + " 宿主加载";
             return false;
         }
         m_module = platform::module_open_utf8(binaryPath.c_str());
@@ -866,8 +875,7 @@ public:
         if (!getFactory) {
             m_meta.isCompatible = false;
             m_meta.errorMessage = "Missing GetPluginFactory export in VST3 binary";
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             return false;
         }
 
@@ -888,8 +896,7 @@ public:
             m_meta.isCompatible = false;
             m_meta.errorMessage = "VST3 main thread failed to start";
             m_pump.reset();
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             return false;
         }
 
@@ -1097,8 +1104,7 @@ public:
             releaseEntrySession();
             // init 正常返回错误：线程健康，先释放共享泵引用再卸载模块。
             m_pump.reset();
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             return false;
         }
 
@@ -1123,7 +1129,7 @@ public:
     // 线程口径不变）。
     bool acquireEntrySession(std::string& err) {
         auto session = moduleEntrySessions().acquire(
-            m_moduleKey, static_cast<const void*>(m_module));
+            m_moduleKey, static_cast<const void*>(platform::module_handle(m_module)));
         std::lock_guard<std::mutex> lock(session->mutex);
         if (!session->initialized) {
 #if defined(_WIN32)
@@ -1138,7 +1144,7 @@ public:
             typedef bool (*ModuleEntryFunc)(void*);
             auto moduleEntry = reinterpret_cast<ModuleEntryFunc>(
                 platform::module_symbol(m_module, "ModuleEntry"));
-            if (moduleEntry && !moduleEntry(m_module)) {
+            if (moduleEntry && !moduleEntry(platform::module_handle(m_module))) {
                 err = "ModuleEntry returned false";
                 return false;
             }
@@ -1243,8 +1249,7 @@ public:
         // FreeLibrary——确保卸载 DLL 时其中代码已无人执行。
         m_pump.reset();
         if (m_module) {
-            platform::module_close(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
         }
         // F1：回收本插件登记过的 DLL 搜索目录（AddDllDirectory 的 cookie）。
         // 放在 FreeLibrary 之后：目录只影响后续 LoadLibrary 解析，此时插件
@@ -1707,23 +1712,21 @@ public:
             }
         }
 
+        static_assert(
+            transport::kVst3Playing == Steinberg::Vst::ProcessContext::kPlaying &&
+            transport::kVst3SystemTimeValid == Steinberg::Vst::ProcessContext::kSystemTimeValid &&
+            transport::kVst3TempoValid == Steinberg::Vst::ProcessContext::kTempoValid &&
+            transport::kVst3TimeSigValid == Steinberg::Vst::ProcessContext::kTimeSigValid &&
+            transport::kVst3ContTimeValid == Steinberg::Vst::ProcessContext::kContTimeValid,
+            "transport_clock VST3 flags drifted from SDK");
         Steinberg::Vst::ProcessContext context = {};
-        context.state = Steinberg::Vst::ProcessContext::kPlaying |
-                        Steinberg::Vst::ProcessContext::kProjectTimeMusicValid |
-                        Steinberg::Vst::ProcessContext::kBarPositionValid |
-                        Steinberg::Vst::ProcessContext::kCycleValid |
-                        Steinberg::Vst::ProcessContext::kTempoValid |
-                        Steinberg::Vst::ProcessContext::kTimeSigValid |
-                        Steinberg::Vst::ProcessContext::kContTimeValid |
-                        Steinberg::Vst::ProcessContext::kSystemTimeValid;
+        // PLG-77（2026-12-28）：自由运行宿主无音乐位置/小节/循环，
+        // 只声明播放态、连续采样时间轴、系统时间与固定 120/4-4 事实。
+        context.state = transport::kVst3Flags;
         context.sampleRate = m_sampleRate;
         context.tempo = 120.0;
         context.timeSigNumerator = 4;
         context.timeSigDenominator = 4;
-        context.barPositionMusic = 0.0;
-        context.cycleStartMusic = 0.0;
-        context.cycleEndMusic = 4.0;
-        context.projectTimeMusic = 0.0;
         // 连续时间轴推进：同步类/动画类插件依赖（与官方 hosting 参考实现的
         // AudioClient::preprocess 行为一致）。
         context.continousTimeSamples = m_continuousTimeSamples;
@@ -2320,7 +2323,7 @@ public:
     }
 
 private:
-    void* m_module = nullptr;
+    platform::ModuleLoadToken m_module;
     // 模块级入口会话（InitDll/ExitDll 的引用计数持有，见
     // module_entry_session.h）：load 成功后持有至 unload 释放。
     std::shared_ptr<ModuleEntrySession> m_entrySession;

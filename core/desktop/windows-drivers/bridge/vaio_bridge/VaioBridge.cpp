@@ -193,6 +193,10 @@ struct VaioBridgeCtl {
     // 格式升级一期：格式类别与有效位深（0 = 旧驱动未给，转换层推断）。
     ULONG ringFmtKind = 0;
     ULONG ringValidBits = 0;
+    // WIN-20（2026-12-28）：环数据 Windows dwChannelMask（规范化后；
+    // 0 = 旧驱动未给，按宽度取规范掩码）。泵据此把 Windows 位序环
+    // 输入转成引擎规范序，status 输出供取证。
+    std::atomic<ULONG> ringChannelMask{0};
     // 共享头几何旁观值（第四轮项 3 取证）：工作几何改以 MAP 应答
     // 的内核真值为准（DRV-03 口径），头字段仅留档对照——status
     // 同时输出两份，噪声复现时一招分辨几何来源分歧。
@@ -201,6 +205,7 @@ struct VaioBridgeCtl {
     std::atomic<ULONG> hdrBits{0};  // RV27-B-08
     ULONG hdrFmtKind = 0;
     ULONG hdrValidBits = 0;
+    std::atomic<ULONG> hdrChannelMask{0};
 
     // 第五轮 S4 白噪取证：每次 start 采集一次——起始写计数/消费
     // 指针/环几何 + 首个真实数据块的原始字节与双口径统计（正位
@@ -294,6 +299,10 @@ struct VaioBridgeCtl {
     HANDLE hAudioEvent = nullptr;
     WAVEFORMATEX* pMixFormat = nullptr;
     std::string outEndpointName;
+    // WIN-41（2026-12-28）：请求的端点子串、是否发生回落与原因。
+    std::string requestedEndpoint;
+    std::string fallbackReason;
+    bool endpointFallback = false;
     UINT32 wasapiBufferFrames = 0;
     std::atomic<UINT32> wasapiChannels{2};  // RV27-B-08
     // WIN-42：COM 初始化结果配平——DestroyWasapi 只在本次 start 的
@@ -405,6 +414,9 @@ void SetVaioNote(const char* fmt, ...) {
 struct VaioStatusSnap {
     std::wstring enginePath;
     std::string outEndpointName;
+    std::string requestedEndpoint;
+    std::string fallbackReason;
+    bool endpointFallback = false;
     int startRc = -99;
     int paramsApplied = 0;
     int paramsFailed = 0;
@@ -1003,12 +1015,24 @@ static void WriteProcessedRingBlock(UINT32 framesToProcess, int safeEngineCh,
         RemapInterleavedAudio(g_vaio.scratchProcRate, safeEngineCh,
                               g_vaio.scratchProcRing, ringCh, dstFrames);
     }
+    // 2b) WIN-20（2026-12-28）：处理后环按捕获流 Windows
+    // dwChannelMask 位序写出（引擎/流序为规范序；6/8 宽 BL/BR 与
+    // SL/SR 位序不同）。掩码非法/宽度不符时按环宽取规范掩码。
+    unsigned procMask = chmap_mask_normalize(
+        ringCh, g_vaio.pProcHeader->ChannelMask);
+    if (procMask == 0) procMask = chmap_mask_canonical(ringCh);
+    const float* procOut = g_vaio.scratchProcRing;
+    if (procMask != 0) {
+        chmap_mask_remap(g_vaio.scratchProcRing, ringCh,
+                         g_vaio.scratchProcRate, ringCh, procMask, dstFrames);
+        procOut = g_vaio.scratchProcRate;
+    }
     // 3) 量化到环格式并写入载荷（环绕两段拷贝），最后推进计数。
     const ULONG bytes = (ULONG)dstFrames * effBlockAlign;
     if (!VaioRingFormatSupported(ringFmtKind, ringBits, ringValidBits)) {
         memset(g_vaio.scratchProcRaw, 0, bytes);
     } else {
-        VaioConvertFloatToRing(g_vaio.scratchProcRing, g_vaio.scratchProcRaw,
+        VaioConvertFloatToRing(procOut, g_vaio.scratchProcRaw,
                                dstFrames, ringCh, ringFmtKind, ringBits,
                                ringValidBits);
     }
@@ -1055,6 +1079,7 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
     ULONG ringBits = g_vaio.ringBits.load() > 0 ? g_vaio.ringBits.load() : 32;
     ULONG ringFmtKind = g_vaio.ringFmtKind;      // 0 = 旧驱动，转换层推断
     ULONG ringValidBits = g_vaio.ringValidBits;  // 0 = 与容器位深相同
+    ULONG ringChannelMask = g_vaio.ringChannelMask.load();
     ULONG ringRate = g_vaio.ringSampleRate.load() > 0 ? g_vaio.ringSampleRate.load() : 48000;
     const ULONG outRate = g_vaio.wasapiSampleRate.load() > 0 ? g_vaio.wasapiSampleRate.load() : 48000;
     const bool outIsFloat = g_vaio.wasapiIsFloat;
@@ -1185,25 +1210,30 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
             // 不触发重同步。
             const ULONG snapKind = pHeader->FormatKind;
             const ULONG snapValid = pHeader->ValidBitsPerSample;
+            const ULONG snapMaskRaw = pHeader->ChannelMask;
             const bool snapConsistent =
                 snapCh == pHeader->Channels &&
                 snapBits == pHeader->BitsPerSample &&
                 snapRate == pHeader->SampleRate &&
                 snapAlign == pHeader->BlockAlign &&
                 snapKind == pHeader->FormatKind &&
-                snapValid == pHeader->ValidBitsPerSample;
+                snapValid == pHeader->ValidBitsPerSample &&
+                snapMaskRaw == pHeader->ChannelMask;
             if (snapConsistent) {
                 // C2 驱动审计（2026-11-18）：帧形判定补入 BlockAlign 本身。
                 // 旧口径只认声道/位深/kind/valid——若某格式的 BlockAlign
                 // 单独漂移（非常规/畸形格式，或驱动换格式路径只改了
                 // BlockAlign），桥会继续按旧块宽读环，帧内永久错位。
                 // snapAlign==0 是旧驱动的空值，不采纳、不触发。
+                const ULONG snapMask =
+                    chmap_mask_normalize((int)snapCh, snapMaskRaw);
                 const bool frameShapeChanged =
                     (ValidChannelCount(snapCh) && snapCh != ringChannels) ||
                     (snapBits > 0 && snapBits != ringBits) ||
                     (snapKind != 0 && snapKind != ringFmtKind) ||
                     (snapKind != 0 && snapValid != ringValidBits) ||
-                    (snapAlign > 0 && snapAlign != g_vaio.ringBlockAlign);
+                    (snapAlign > 0 && snapAlign != g_vaio.ringBlockAlign) ||
+                    (ValidChannelCount(snapCh) && snapMask != ringChannelMask);
                 if (ValidChannelCount(snapCh) && snapCh != ringChannels) {
                     ringChannels = snapCh;
                     g_vaio.ringChannels = ringChannels;
@@ -1222,6 +1252,10 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                 if (snapKind != 0 && snapValid != ringValidBits) {
                     ringValidBits = snapValid;
                     g_vaio.ringValidBits = ringValidBits;
+                }
+                if (ValidChannelCount(snapCh) && snapMask != ringChannelMask) {
+                    ringChannelMask = snapMask;
+                    g_vaio.ringChannelMask.store(ringChannelMask);
                 }
                 if (frameShapeChanged) {
                     blockAlign = snapAlign > 0
@@ -1496,6 +1530,15 @@ DWORD WINAPI VaioPumpThreadProc(LPVOID) {
                                    g_vaio.scratchIn, (int)framesToProcess,
                                    (int)ringChannels, fracPhase, inRatio);
                 }
+                // WIN-20（2026-12-28）：环数据按 Windows dwChannelMask
+                // 位序写入，下游引擎/流序按 channel_map.h 规范序解释。
+                // 6/8 宽的 BL/BR 与 SL/SR 位序不同，必须在此显式置换；
+                // mask 0（旧驱动）按宽度取规范掩码，同样覆盖旧驱动
+                // 7.1 Surround 的位序错位。
+                chmap_mask_permute_to_engine(g_vaio.scratchIn,
+                                             (int)ringChannels,
+                                             ringChannelMask,
+                                             (int)framesToProcess);
             } else {
                 // 格式契约外（细审 R-B 6；格式升级一期改按格式模型
                 // 判定）：VaioRingFormatSupported 之外的组合绝不猜
@@ -2039,6 +2082,12 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.maxPumpUs = 0.0;
     g_vaio.startRc = -99;
     SetVaioNote("");
+    g_vaio.requestedEndpoint =
+        (output_endpoint_substr && *output_endpoint_substr)
+            ? output_endpoint_substr
+            : "";
+    g_vaio.fallbackReason.clear();
+    g_vaio.endpointFallback = false;
     g_vaio.paramsApplied = 0;
     g_vaio.paramsFailed = 0;
     /* [五域 T17] countMode/manualChannels/engineChannels 的复位已移到
@@ -2177,6 +2226,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.hdrBits = g_vaio.pRingHeader->BitsPerSample;
     g_vaio.hdrFmtKind = g_vaio.pRingHeader->FormatKind;
     g_vaio.hdrValidBits = g_vaio.pRingHeader->ValidBitsPerSample;
+    g_vaio.hdrChannelMask = g_vaio.pRingHeader->ChannelMask;
     g_vaio.ringDataSize = mapResp.DataSizeBytes ? mapResp.DataSizeBytes
                                                  : g_vaio.pRingHeader->DataSizeBytes;
     g_vaio.ringChannels = mapResp.Channels ? mapResp.Channels
@@ -2195,6 +2245,8 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     g_vaio.ringBits = mapResp.BitsPerSample
                           ? mapResp.BitsPerSample
                           : (g_vaio.hdrBits.load() ? g_vaio.hdrBits.load() : 32);
+    g_vaio.ringChannelMask = chmap_mask_normalize(
+        (int)g_vaio.ringChannels.load(), g_vaio.hdrChannelMask.load());
     // 格式升级一期：MAP 应答尾部追加的类别/有效位深仅当返回字节数
     // 覆盖新结构时才采信（旧驱动回短应答）；缺失则回落共享头字段，
     // 再缺（旧驱动）为 0 = 转换层按位深推断。
@@ -2279,8 +2331,11 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
     // 匹配物理音频端点
     IMMDevice* pFoundDev = nullptr;
     std::string matchedName;
+    const bool hasRequestedEndpoint =
+        output_endpoint_substr && *output_endpoint_substr;
+    bool requestedEndpointMatched = false;
 
-    if (output_endpoint_substr && *output_endpoint_substr) {
+    if (hasRequestedEndpoint) {
         IMMDeviceCollection* pCol = nullptr;
         if (SUCCEEDED(g_vaio.pEnum->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &pCol)) && pCol) {
             UINT count = 0;
@@ -2304,6 +2359,7 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
                 if (!nm.empty() && ContainsCI(nm, output_endpoint_substr) && !ContainsCI(nm, "AuraVAIO")) {
                     pFoundDev = pDev;
                     matchedName = nm;
+                    requestedEndpointMatched = true;
                     break;
                 }
                 pDev->Release();
@@ -2359,6 +2415,13 @@ int vaio_start(const char* engine_dll, const char* params_json, const char* outp
                 }
             }
         }
+    }
+
+    if (pFoundDev && hasRequestedEndpoint && !requestedEndpointMatched) {
+        // WIN-41（2026-12-28）：请求的端点未匹配，已回落到默认/首个
+        // 非 AuraVAIO 物理端点；状态 JSON 与界面提示据此告知用户。
+        g_vaio.endpointFallback = true;
+        g_vaio.fallbackReason = "requested-endpoint-not-found";
     }
 
     if (!pFoundDev) {
@@ -2742,6 +2805,9 @@ int vaio_status(char* out, int cap) {
         if (lifeLock.owns_lock()) {
             snap.enginePath = g_vaio.enginePath;
             snap.outEndpointName = g_vaio.outEndpointName;
+            snap.requestedEndpoint = g_vaio.requestedEndpoint;
+            snap.fallbackReason = g_vaio.fallbackReason;
+            snap.endpointFallback = g_vaio.endpointFallback;
             snap.startRc = g_vaio.startRc;
             snap.paramsApplied = g_vaio.paramsApplied;
             snap.paramsFailed = g_vaio.paramsFailed;
@@ -2763,6 +2829,10 @@ int vaio_status(char* out, int cap) {
     PathForJson(snap.enginePath, engPathEsc, sizeof(engPathEsc));
     char outEpEsc[1024] = {0};
     EscapeJsonA(snap.outEndpointName, outEpEsc, sizeof(outEpEsc));
+    char reqEpEsc[1024] = {0};
+    EscapeJsonA(snap.requestedEndpoint, reqEpEsc, sizeof(reqEpEsc));
+    char fbReasonEsc[256] = {0};
+    EscapeJsonA(snap.fallbackReason, fbReasonEsc, sizeof(fbReasonEsc));
     char noteEsc[512] = {0};
     EscapeJsonA(noteCopy, noteEsc, sizeof(noteEsc));
 
@@ -2772,9 +2842,9 @@ int vaio_status(char* out, int cap) {
 
     const int n = _snprintf_s(
         out, (size_t)cap, _TRUNCATE,
-        "{\"running\":%s,\"frames\":%llu,\"sr\":%lu,\"channels\":%lu,\"bits\":%lu,\"ringSr\":%lu,\"ringCh\":%lu,\"hdrSr\":%lu,\"hdrCh\":%lu,\"hdrBits\":%lu,\"outCh\":%lu,\"outBits\":%lu,"
+        "{\"running\":%s,\"frames\":%llu,\"sr\":%lu,\"channels\":%lu,\"bits\":%lu,\"ringSr\":%lu,\"ringCh\":%lu,\"ringMask\":%lu,\"hdrSr\":%lu,\"hdrCh\":%lu,\"hdrBits\":%lu,\"hdrMask\":%lu,\"outCh\":%lu,\"outBits\":%lu,"
         "\"peakIn\":%.4f,\"peakOut\":%.4f,\"maxPumpUs\":%.2f,\"startRc\":%d,\"note\":\"%s\","
-        "\"outputEndpoint\":\"%s\",\"engineOk\":%s,\"enginePath\":\"%s\","
+        "\"outputEndpoint\":\"%s\",\"requestedEndpoint\":\"%s\",\"fallback\":%s,\"fallbackReason\":\"%s\",\"engineOk\":%s,\"enginePath\":\"%s\","
         "\"paramsApplied\":%d,\"paramsFailed\":%d,\"bypass\":%ld,\"testKind\":%ld,"
         "\"gated\":%d,\"idleMs\":%lld,\"chanMode\":%ld",
         isRunning ? "true" : "false",
@@ -2786,9 +2856,11 @@ int vaio_status(char* out, int cap) {
         (unsigned long)g_vaio.ringBits.load(),
         (unsigned long)g_vaio.ringSampleRate.load(),
         (unsigned long)g_vaio.ringChannels.load(),
+        (unsigned long)g_vaio.ringChannelMask.load(),
         (unsigned long)g_vaio.hdrSampleRate.load(),
         (unsigned long)g_vaio.hdrChannels.load(),
         (unsigned long)g_vaio.hdrBits.load(),
+        (unsigned long)g_vaio.hdrChannelMask.load(),
         (unsigned long)g_vaio.wasapiChannels.load(),
         (unsigned long)snap.wasapiBits,
         g_vaio.peakIn.load(),
@@ -2797,6 +2869,9 @@ int vaio_status(char* out, int cap) {
         snap.startRc,
         noteEsc,
         outEpEsc,
+        reqEpEsc,
+        snap.endpointFallback ? "true" : "false",
+        fbReasonEsc,
         g_vaioEngineOk.load(std::memory_order_acquire) ? "true" : "false",
         engPathEsc,
         snap.paramsApplied,

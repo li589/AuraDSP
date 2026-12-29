@@ -131,7 +131,9 @@ installer/
     （或 `toolchain.local.json` 的 `signing.android` 段，支持 `*_password_cmd`），
     缺一即回退 debug 并只告警；加 `--signature-mode production` 则把缺签名升级为硬失败
     （防 debug 签名溜进发布产物；2026-12-16 起 Android 也接受该开关）。`--sign` 在 Android 上会被明确拒绝。
-- **发布**：`--publish` 经 `gh` CLI 把交付目录资产上传到 GitHub Release（tag = 版本 tag；要求 main 分支、干净工作区、tag 指向 HEAD、gh 可用；已存在 Release 时 `upload --clobber`）。未指定 `--publish` 时只归集不发布。
+- **交付门禁（INS-05）**：未指定 `--publish` 的交付轮次同样要求 main 分支、干净工作区、tag 指向 HEAD（预检与构建后各查一遍）；本地试打用 `--dev` 把三项降为 WARN 并在说明卡标记 `dev=yes`（与 `--publish` 互斥）。
+- **发布**：`--publish` 经 `gh` CLI 把交付目录资产上传到 GitHub Release（tag = 版本 tag；要求 main 分支、干净工作区、tag 指向 HEAD、gh 可用、HEAD 提交的 CI 运行全绿；已存在 Release 时 `upload --clobber`）。未指定 `--publish` 时只归集不发布。
+- **静默/自动安装退出码（INS-51）**：`/silent`、`--silent`、`/S` 与提权续跑 `--auto-start` / `--auto-uninstall` 统一按 0 成功 / 1 失败 / 2 降级完成 / 3 需重启 / 4 需提权且无法继续退出，bootstrapper 透传向导退出码；`QuietUninstallString` 保持 `"<InstallDir>\uninstall.exe" /silent`。详见 `docs/02_windows_installer_design.md` §4.3。
 - **进度小窗**：构建（`build`/`build-*`）、三端打包（`pack`/`pack-*`）、`release.py` 与测试 runner 默认打开进度小窗（`tools/build/progress_ui.py`；Linux 无显示环境静默跳过），`--no-progress-ui`（构建/打包/发布）或环境变量 `AURADSP_NO_UI=1` 可关；只读调用（`--help`/`--plan`/`--verify`/`--what-if`）不开窗。终端日志随构建进度实时输出，不压到结束才打印。
 - 分层、命名规范与驱动门禁细则见 `docs/07_打包工具链分层与发布编排-2026-11-20.md`。
 

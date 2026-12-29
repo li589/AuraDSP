@@ -259,6 +259,11 @@
 - App 与日志同源，UI 只许照抄，不许自行推断（杜绝"显示处理中实则直通"）。
 - 与 `viz.frame` 的 `channel_count` 交叉校验：两者不一致即判缺陷。
 
+> **2026-12-29 AND-17 补记**：`reason` 新增 `replay_failed=5`；换率/RESET 后
+> `replay_failed>0` 时发布 `state=degraded`、`reason=replay_failed`（bypass 仍清，
+> 引擎继续处理）；`degraded(replay_failed)` 不算旁通，UI 显示「部分参数未恢复」+
+> 条数提示。详见 [AND-17 执行记录](AND-17-重放失败降级状态-2026-12-29.md)。
+
 ---
 
 ## 5. 分期落地

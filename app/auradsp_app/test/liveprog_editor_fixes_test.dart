@@ -15,6 +15,7 @@ import 'package:auradsp_app/core/liveprog/rbj_biquad_generator.dart';
 import 'package:auradsp_app/features/liveprog/eel_editor_support.dart';
 import 'package:auradsp_app/features/liveprog/find_replace_bar.dart';
 import 'package:auradsp_app/features/liveprog/line_number_gutter.dart';
+import 'package:auradsp_app/features/liveprog/segmented_editor.dart';
 import 'package:auradsp_app/features/liveprog/sliders/liveprog_sliders_panel.dart';
 import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/features/shell.dart';
@@ -363,7 +364,7 @@ spl1 = spl1 * 0.5;
       expect(find.textContaining('Gain (dB)'), findsNothing);
 
       // 验证在界面编辑修改时，实时同步更新 model.lpDraftCode
-      final textField = find.byType(TextField);
+      final textField = find.byType(SegmentedCodeEditor);
       expect(textField, findsOneWidget);
       await tester.enterText(textField, '''@init
 draft_v2 = 99;
@@ -509,13 +510,13 @@ spl0 = 0;
       await tester.tap(find.byIcon(Icons.fullscreen_rounded));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byType(TextField), findsNWidgets(2));
+      expect(find.byType(SegmentedCodeEditor), findsNWidgets(2));
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byType(SegmentedCodeEditor), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -534,7 +535,7 @@ spl0 = 0;
       expect(find.byIcon(Icons.restart_alt_rounded), findsNothing);
 
       // 找到编辑器区域
-      final editorFinder = find.byType(TextField);
+      final editorFinder = find.byType(SegmentedCodeEditor);
       expect(editorFinder, findsOneWidget);
 
       // 模拟按住 Ctrl 键并向上滚轮（放大）
@@ -579,9 +580,9 @@ spl0 = 0;
         findsNothing,
       );
 
-      final editableFinder = find.byType(EditableText);
-      final editableState = tester.state<EditableTextState>(editableFinder);
-      final scroll = editableState.widget.scrollController!;
+      final scroll = tester
+          .widget<SegmentedCodeEditor>(find.byType(SegmentedCodeEditor))
+          .scrollController;
 
       // TST2-44：读 gutter 真实几何（旧版只断言算术恒等式）。
       Finder lineNum(String n) => find.descendant(
@@ -640,8 +641,8 @@ spl0 = 0;
           tester
               .getTopLeft(find.descendant(of: gutter, matching: find.text('1')))
               .dy;
-      EditableText editor() =>
-          tester.widget<EditableText>(find.byType(EditableText).first);
+      SegmentedCodeEditor editor() =>
+          tester.widget<SegmentedCodeEditor>(find.byType(SegmentedCodeEditor));
 
       // 初始：行号保留小字号，但 strut 复用编辑器 codeStyle 字号与 height 1.5
       expect(gutterNum('1').style!.fontSize, closeTo(11.5, 0.01));
@@ -687,13 +688,10 @@ spl0 = 0;
       await tester.pumpAndSettle();
       expect(find.byType(FindReplaceBar), findsOneWidget);
 
-      final editorField = find.byWidgetPredicate(
-        (w) => w is TextField && w.expands == true && w.maxLines == null,
-      );
-      final editorState = tester.state<EditableTextState>(
-        find.descendant(of: editorField, matching: find.byType(EditableText)),
-      );
-      final scroll = editorState.widget.scrollController!;
+      final editorField = find.byType(SegmentedCodeEditor);
+      final scroll = tester
+          .widget<SegmentedCodeEditor>(editorField)
+          .scrollController;
 
       final findInput = find
           .descendant(
@@ -754,7 +752,7 @@ spl0 = 0;
       expect(dialog, findsOneWidget);
       final fullscreenField = find.descendant(
         of: dialog,
-        matching: find.byType(TextField),
+        matching: find.byType(SegmentedCodeEditor),
       );
       expect(fullscreenField, findsOneWidget);
 
@@ -827,16 +825,10 @@ spl0 = 0;
       await tester.pumpAndSettle();
 
       final gutter = find.byType(LineNumberGutter);
-      final editableState = tester.state<EditableTextState>(
-        find.byType(EditableText),
-      );
-      final renderEditable = editableState.renderEditable;
+      final ro = tester.allRenderObjects.whereType<RenderSegmentedEditor>().first;
       final line2Offset = model.lpDraftCode!.indexOf('line2');
-      final caretRect = renderEditable.getLocalRectForCaret(
-        TextPosition(offset: line2Offset),
-      );
-      final codeTop = renderEditable
-          .localToGlobal(caretRect.topLeft)
+      final codeTop = ro
+          .localToGlobal(ro.caretRectInContent(line2Offset).topLeft)
           .dy;
       final gutterTop = tester
           .getTopLeft(
@@ -862,22 +854,18 @@ spl0 = 0;
       await tester.pumpWidget(_wrap(LiveprogPage(model: model)));
       await tester.pumpAndSettle();
 
-      final field = find.byWidgetPredicate(
-        (w) => w is TextField && w.expands == true && w.maxLines == null,
-      );
-      final editableState = tester.state<EditableTextState>(
-        find.descendant(of: field, matching: find.byType(EditableText)),
-      );
+      final field = find.byType(SegmentedCodeEditor);
+      final scroll = tester
+          .widget<SegmentedCodeEditor>(field)
+          .scrollController;
       final scrollbar = find.byWidgetPredicate(
-        (w) =>
-            w is Scrollbar &&
-            w.controller == editableState.widget.scrollController,
+        (w) => w is Scrollbar && w.controller == scroll,
       );
       expect(scrollbar, findsOneWidget);
       expect(
         find.descendant(of: field, matching: find.byType(Scrollbar)),
         findsNothing,
-        reason: 'TextField 视口内不得再叠加默认滚动条',
+        reason: '编辑器视口内不得再叠加默认滚动条',
       );
       final fieldRect = tester.getRect(field);
       final barRect = tester.getRect(scrollbar);

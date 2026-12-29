@@ -29,8 +29,25 @@ def main():
     sys.stdout.write(r.stdout)
     if r.stderr:
         sys.stderr.write(r.stderr)
-    print('smoke_apo_plan: ' + ('PASS' if r.returncode == 0 else 'FAIL'))
-    return r.returncode
+    cfg_path = os.path.join(ROOT, 'core', 'desktop', 'windows-drivers',
+                            '03_system_apo', 'apo_config.cpp')
+    with open(cfg_path, encoding='utf-8', errors='replace') as f:
+        cfg = f.read()
+    checks = [
+        ('associationOverwritten in install result',
+         '"associationOverwritten"' in cfg),
+        ('composite seeds REG_SZ list',
+         'SeedGuidList(false, existing->sz' in cfg),
+        ('ProcessingModes merges existing entries',
+         'MergeProcessingModes(modes, kDefaultMode)' in cfg),
+    ]
+    ok = r.returncode == 0
+    for label, cond in checks:
+        print(('PASS  ' if cond else 'FAIL  ') + label)
+        if not cond:
+            ok = False
+    print('smoke_apo_plan: ' + ('PASS' if ok else 'FAIL'))
+    return 0 if ok else 1
 
 
 if __name__ == '__main__':

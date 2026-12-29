@@ -85,6 +85,14 @@ class EelToken {
   final int kind;
 }
 
+/// 一条已合并样式的文本 run（[start, end) 为全文偏移）。
+class EelTextRun {
+  const EelTextRun(this.start, this.end, this.style);
+  final int start;
+  final int end;
+  final TextStyle? style;
+}
+
 /// EEL2 语法高亮：把全文切成「样式互不相同」的平铺 span。
 ///
 /// 2026-12-27 重做。此前两条路径都有硬伤：
@@ -268,19 +276,19 @@ abstract final class EelSyntaxHighlighter {
     );
   }
 
-  /// 构建平铺 span：每段样式 = 基础样式 ⊕ token 类别 ⊕ 错误行，
-  /// 相邻同样式的段已合并。纯函数，便于单测。
+  /// 构建平铺样式 run：每段样式 = 基础样式 ⊕ token 类别 ⊕ 错误行，
+  /// 相邻同样式的段已合并。纯函数，便于单测与分段段落编辑器按区间切片。
   ///
   /// 查找命中**不**在这里着色：命中样式一变就是整段重排（200KB 单行脚本
   /// 每敲一个查找字符重排 ~1.2s），改由 [SearchHighlightPainter] 在编辑器
   /// 下方直接画矩形，不碰段落。
-  static TextSpan build({
+  static List<EelTextRun> buildRuns({
     required String text,
     required TextStyle? baseStyle,
     required bool isDark,
     required Set<int> errorLines,
   }) {
-    if (text.isEmpty) return TextSpan(style: baseStyle, text: '');
+    if (text.isEmpty) return const [];
 
     // 两层互不重叠的区间，各自内部按起点排序。
     final (:tokens, fontEffects: fontEffects) = plan(text, tokenize(text));
@@ -300,7 +308,7 @@ abstract final class EelSyntaxHighlighter {
     }
 
     if (tokens.isEmpty && errorRanges.isEmpty) {
-      return TextSpan(style: baseStyle, text: text);
+      return [EelTextRun(0, text.length, baseStyle)];
     }
 
     // 语法色彩方案（UX-LIB-38：随主题明暗两套，浅色下保证对比度）。
@@ -358,7 +366,7 @@ abstract final class EelSyntaxHighlighter {
     }
     final cuts = bounds.toList()..sort();
 
-    final spans = <TextSpan>[];
+    final runs = <EelTextRun>[];
     var ti = 0, ei = 0;
     var lastKind = 0, lastErr = false;
     TextStyle? lastStyle;
@@ -387,10 +395,7 @@ abstract final class EelSyntaxHighlighter {
         continue;
       }
       if (haveLast) {
-        spans.add(TextSpan(
-          text: text.substring(lastStart, lastEnd),
-          style: lastStyle,
-        ));
+        runs.add(EelTextRun(lastStart, lastEnd, lastStyle));
       }
       var s = baseStyle;
       if (kind != 0) s = s?.merge(tokenStyle(kind)) ?? tokenStyle(kind);
@@ -403,12 +408,36 @@ abstract final class EelSyntaxHighlighter {
       haveLast = true;
     }
     if (haveLast) {
-      spans.add(TextSpan(
-        text: text.substring(lastStart, lastEnd),
-        style: lastStyle,
-      ));
+      runs.add(EelTextRun(lastStart, lastEnd, lastStyle));
     }
-    return TextSpan(children: spans);
+    return runs;
+  }
+
+  /// 构建平铺 span：每段样式 = 基础样式 ⊕ token 类别 ⊕ 错误行，
+  /// 相邻同样式的段已合并。纯函数，便于单测。
+  static TextSpan build({
+    required String text,
+    required TextStyle? baseStyle,
+    required bool isDark,
+    required Set<int> errorLines,
+  }) {
+    if (text.isEmpty) return TextSpan(style: baseStyle, text: '');
+    final runs = buildRuns(
+      text: text,
+      baseStyle: baseStyle,
+      isDark: isDark,
+      errorLines: errorLines,
+    );
+    if (runs.length == 1 &&
+        runs.first.start == 0 &&
+        runs.first.end == text.length &&
+        runs.first.style == baseStyle) {
+      return TextSpan(style: baseStyle, text: text);
+    }
+    return TextSpan(children: [
+      for (final r in runs)
+        TextSpan(text: text.substring(r.start, r.end), style: r.style),
+    ]);
   }
 }
 

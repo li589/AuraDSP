@@ -83,10 +83,25 @@ int auradsp_plugin_probe(auradsp_handle h, const char* path,
     return 0; // 裁剪构建无插件宿主
 }
 
+int auradsp_plugin_probe_trusted(auradsp_handle h, const char* path,
+                                 const auradsp_plugin_trusted_identity* trusted,
+                                 char* out_json, int out_cap,
+                                 char* err_out, int err_cap) {
+    (void)trusted;
+    return auradsp_plugin_probe(h, path, out_json, out_cap, err_out, err_cap);
+}
+
 int auradsp_plugin_slot_load(auradsp_handle h, int slot, const char* path,
                              const char* plugin_id) {
     (void)h; (void)slot; (void)path; (void)plugin_id;
     return 0; // 裁剪构建不支持插件加载
+}
+
+int auradsp_plugin_slot_load_trusted(auradsp_handle h, int slot, const char* path,
+                                     const char* plugin_id,
+                                     const auradsp_plugin_trusted_identity* trusted) {
+    (void)h; (void)slot; (void)path; (void)plugin_id; (void)trusted;
+    return 0;
 }
 
 int auradsp_plugin_slot_unload(auradsp_handle h, int slot) {
@@ -97,6 +112,13 @@ int auradsp_plugin_slot_unload(auradsp_handle h, int slot) {
 int auradsp_plugin_slot_load_async(auradsp_handle h, int slot, const char* path,
                                    const char* plugin_id) {
     (void)h; (void)slot; (void)path; (void)plugin_id;
+    return 0;
+}
+
+int auradsp_plugin_slot_load_async_trusted(auradsp_handle h, int slot, const char* path,
+                                           const char* plugin_id,
+                                           const auradsp_plugin_trusted_identity* trusted) {
+    (void)h; (void)slot; (void)path; (void)plugin_id; (void)trusted;
     return 0;
 }
 

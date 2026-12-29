@@ -13,6 +13,7 @@ Abstract:
 #include "MiniportWaveRTStream.h"
 #include "MiniportWaveRT.h"
 #include "ControlDevice.h"
+#include "../../../../../engine/chain/channel_mask.h"
 
 CMiniportWaveRTStream::CMiniportWaveRTStream()
     : m_lRefCount(1)
@@ -79,6 +80,25 @@ CMiniportWaveRTStream::QueryInterface(
 // AuraControlDevice_OnFormatChange 发布到共享头——桥按类别+有效位深
 // 转换样本（24-in-32 的容器位深 32 无法单独区分 float/int/24 有效）。
 //=============================================================================
+static ULONG
+AuraExtractChannelMask(
+    _In_ PWAVEFORMATEX Wfx
+    )
+{
+    unsigned mask = 0;
+    if (Wfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE)
+    {
+        PWAVEFORMATEXTENSIBLE wfe = reinterpret_cast<PWAVEFORMATEXTENSIBLE>(Wfx);
+        mask = wfe->dwChannelMask;
+    }
+    unsigned normalized = chmap_mask_normalize((int)Wfx->nChannels, mask);
+    if (normalized == 0)
+    {
+        normalized = chmap_mask_canonical((int)Wfx->nChannels);
+    }
+    return (ULONG)normalized;
+}
+
 static void
 AuraExtractFormatKind(
     _In_  PWAVEFORMATEX Wfx,
@@ -176,7 +196,7 @@ CMiniportWaveRTStream::Init(
         }
         else
         {
-            AuraControlDevice_OnFormatChange(Capture, wfx->nSamplesPerSec, wfx->nChannels, wfx->wBitsPerSample, fmtKind, validBits);
+            AuraControlDevice_OnFormatChange(Capture, wfx->nSamplesPerSec, wfx->nChannels, wfx->wBitsPerSample, fmtKind, validBits, AuraExtractChannelMask(wfx));
         }
     }
 
@@ -271,7 +291,7 @@ CMiniportWaveRTStream::SetFormat(
         }
         else
         {
-            AuraControlDevice_OnFormatChange(m_bCapture, wfx->nSamplesPerSec, wfx->nChannels, wfx->wBitsPerSample, fmtKind, validBits);
+            AuraControlDevice_OnFormatChange(m_bCapture, wfx->nSamplesPerSec, wfx->nChannels, wfx->wBitsPerSample, fmtKind, validBits, AuraExtractChannelMask(wfx));
         }
 
         m_ulBlockAlign      = wfx->nBlockAlign;

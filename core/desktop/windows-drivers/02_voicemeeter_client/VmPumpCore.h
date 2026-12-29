@@ -795,6 +795,12 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
         if (c->gate[g].enabled) c->gate[g].NoteOutput(0.0f);
         return;
     }
+    // WIN-48：测试源是活动信号，不能因历史 idle 被吞——RT 内清 idle 计数
+    // （idle/idleSamples 归 RT 独占，控制线程不碰），本块直接进处理路径。
+    if (testKind != 0) {
+        c->idle[g] = false;
+        c->idleSamples[g] = 0;
+    }
     // 静音空转（组独立，EAPO 同式）。
     if (!c->idle[g]) {
         // per-group scratch 优先；分配不全的极端场景回退共享对（仅串行安全，
@@ -874,13 +880,21 @@ inline void ProcessGroupVm(PumpCtx* c, VbAudioBuffer* ab, int g, long n,
         bool outSilent = true;
         if (c->userBypass ||
             InterlockedCompareExchange(&c->engineFault, 0, 0) != 0) {
-            // 用户旁路或引擎故障闩锁：跳过 process，输入直通（测试信号同样直通）。
-            for (long i = 0; i < n; ++i) {
-                outL[i] = inL[i];
-                outR[i] = inR[i];
+            // 用户旁路或引擎故障闩锁：跳过 process，输入直通；测试注入时
+            // 主对输出测试信号（sIn 已按 procCh 填好，与 ASIO 桥 bypass 同义）。
+            if (testKind != 0) {
+                for (long i = 0; i < n; ++i) {
+                    outL[i] = sIn[i * procCh];
+                    outR[i] = sIn[i * procCh + 1];
+                }
+                outSilent = false;
+            } else {
+                for (long i = 0; i < n; ++i) {
+                    outL[i] = inL[i];
+                    outR[i] = inR[i];
+                }
+                outSilent = PairIsSilent(inL, inR, n);
             }
-            // 旁路输出==输入：测试注入恒视为有声，否则看输入。
-            outSilent = (testKind != 0) ? false : PairIsSilent(inL, inR, n);
         } else {
             // L0：per-group process 耗时打点（QPC ~50ns × 8 组，可忽略）。
             LARGE_INTEGER gt0, gt1;
@@ -1166,8 +1180,9 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
         // 测试信号预填：FillTestSignal 写共享 testPhase/testRng/testPink/
         // testPos，且各组按 g 顺序消费同一信号流——必须 RT 单线程同序执行，
         // 才与串行路径逐位一致。只预填将真正进 DSP 的组（与 ProcessGroupVm
-        // 内的 gather 条件同口径：eng 在、mask 开、非 idle）。B2：冻结组
-        // 不预填——它本块不消费信号流（输出冻结），恢复后无缝续接。
+        // 内的 gather 条件同口径：eng 在、mask 开；WIN-48：idle 组也要预填，
+        // 测试信号会在 RT 内清 idle 并进处理路径，跳过会与串行消费序错位）。
+        // B2：冻结组不预填——它本块不消费信号流（输出冻结），恢复后无缝续接。
         if (testKind != 0 && haveEng && geometryReady) {
             for (int g = 0; g < ng; ++g) {
                 if (stuck & (1L << g)) continue;
@@ -1175,7 +1190,7 @@ inline long OnVbCallback(void* lpUser, long cmd, void* lpData, long /*nnn*/) {
                 if (!ab->r[base] || !ab->r[base + 1] || !ab->w[base] ||
                     !ab->w[base + 1])
                     continue;
-                if (!c->eng[g] || (mask & (1L << g)) == 0 || c->idle[g]) continue;
+                if (!c->eng[g] || (mask & (1L << g)) == 0) continue;
                 float* sIn = c->scratchInG[g];
                 FillTestSignalN(c, sIn, n, procCh);
                 testRdy |= (1L << g);

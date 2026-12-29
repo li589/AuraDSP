@@ -246,7 +246,9 @@ const List<int> _pinnedRateSegments = <int>[44100, 48000, 96000];
 ///   （行为与 P3 之前完全一致）；
 /// - rebuilding → 交代「正在按新采样率重建」（此时旧率已拆、新率未定，
 ///   只报一个数字会让人以为卡住了）；
-/// - pass_through / degraded → 交代旁通 + 成因（用户必须知道这不是在
+/// - degraded(replay_failed) → 引擎仍在处理，只是部分参数未回放成功：
+///   不得说成「已旁通」（AND-17）；
+/// - pass_through / 其它 degraded → 交代旁通 + 成因（用户必须知道这不是在
 ///   处理，否则会以为 DSP 坏了）。
 String sessionRatePinnedText(
   AppLocalizations l, {
@@ -256,6 +258,10 @@ String sessionRatePinnedText(
 }) {
   if (state == AndroidSessionState.stateRebuilding) {
     return l.sampleRatePinnedRebuilding(rate);
+  }
+  if (state == AndroidSessionState.stateDegraded &&
+      reason == AndroidSessionState.reasonReplayFailed) {
+    return l.sampleRatePinnedReplayFailed(rate);
   }
   if (state == AndroidSessionState.statePassThrough ||
       state == AndroidSessionState.stateDegraded) {
@@ -275,6 +281,8 @@ String sessionReasonText(AppLocalizations l, int? reason) {
       return l.sessionReasonEngineReject;
     case AndroidSessionState.reasonGeometryMismatch:
       return l.sessionReasonGeometryMismatch;
+    case AndroidSessionState.reasonReplayFailed:
+      return l.sessionReasonReplayFailed;
     default:
       // none / 未上报 / 未知码：如实说「未上报」，不编造成因。
       return l.sessionReasonUnspecified;
@@ -290,6 +298,11 @@ String? sessionChannelReasonText(
 }) {
   if (state != AndroidSessionState.statePassThrough &&
       state != AndroidSessionState.stateDegraded) {
+    return null;
+  }
+  // AND-17：replay_failed 的 degraded 仍在处理，声道宽度不是成因。
+  if (state == AndroidSessionState.stateDegraded &&
+      reason == AndroidSessionState.reasonReplayFailed) {
     return null;
   }
   return l.channelWidthNotApplied(sessionReasonText(l, reason));

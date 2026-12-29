@@ -24,7 +24,7 @@
 | 文件 | `port/fs.h` `fopen_utf8` | UTF-8→UTF-16 + `_wfopen` | `fs_linux.cpp`：直接 `fopen`（glibc 按 UTF-8 字节直通，文件名无需转码） |
 | 环境变量 | `port/env.h` `get_env` | `GetEnvironmentVariableA` | `env_linux.cpp`：`getenv` + 容量/NUL 语义对齐（未设置、空值或超容量返回 false） |
 | 日志 | `port/log.h` `log_level` / `log_emit` | `OutputDebugStringA`；`AURADSP_LOG` 首次读取后粘性缓存 | `log_linux.cpp`：`stderr`，格式逐字保留 `[AuraDSP][file:line] msg\n`，级别/粘性/钳位与 Windows 版同构 |
-| 模块 | `port/module.h` `module_open_utf8` / `module_symbol` / `module_close` / `module_last_error` / `module_last_error_text` | `plugins/platform/win32/plugin_module.cpp`：`LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH)` | `module_linux.cpp`：`dlopen(RTLD_NOW \| RTLD_LOCAL)` / `dlsym` / `dlclose` / `dlerror` 失败点就地快照 |
+| 模块 | `port/module.h` `ModuleLoadToken` / `module_open_utf8` / `module_symbol` / `module_mark_abandoned` / `module_release` / `module_last_error` / `module_last_error_text` | `plugins/platform/win32/plugin_module.cpp`：`LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH)` | `module_linux.cpp`：`dlopen(RTLD_NOW \| RTLD_LOCAL)` / `dlsym` / `dlclose` / `dlerror` 失败点就地快照 |
 | 时间/自旋 | `port/time.h` `now_ms` / `sleep_ms` / `cpu_relax` | header-only 标准 C++（`steady_clock` / `sleep_for` / x86 pause） | 同左，无需平台实现 |
 
 逐项对齐的语义：

@@ -259,6 +259,7 @@ class EngineResult {
     this.keptPaths = const [],
     this.leftoverPaths = const [],
     this.degradedReasons = const [],
+    this.rebootRequired = false,
   });
   final bool ok;
   final String? error;
@@ -278,4 +279,22 @@ class EngineResult {
 
   /// 被占用、需等向导进程退出后由隐藏清理脚本删除的文件（绝对路径）。
   final List<String> leftoverPaths;
+
+  /// 安装/卸载已完成但需要重启（如 VAIO 驱动返回 kDriverRebootRequired）。
+  final bool rebootRequired;
+}
+
+/// 静默/自动模式退出码（INS-51）。
+const int kExitSuccess = 0;
+const int kExitFailure = 1;
+const int kExitDegraded = 2;
+const int kExitRebootRequired = 3;
+const int kExitElevationRequired = 4;
+
+/// 由引擎结果推导静默退出码；优先级 1 > 4 > 3 > 2 > 0（4 由提权失败路径直接给出）。
+int exitCodeForResult(EngineResult? r) {
+  if (r == null || !r.ok) return kExitFailure;
+  if (r.rebootRequired) return kExitRebootRequired;
+  if (r.degraded) return kExitDegraded;
+  return kExitSuccess;
 }

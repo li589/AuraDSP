@@ -1,5 +1,7 @@
 #include "plugin_host_client.h"
 
+#include "win32_util.h"
+
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -77,22 +79,32 @@ void killHostOnTimeout(HANDLE& proc) {
 std::wstring moduleDirectory() {
     HMODULE mod = GetModuleHandleW(L"auradsp_engine.dll");
     if (!mod) mod = GetModuleHandleW(nullptr);
-    wchar_t path[MAX_PATH] = {};
-    const DWORD n = GetModuleFileNameW(mod, path, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) return {};
-    std::wstring dir(path, n);
-    const size_t slash = dir.find_last_of(L"\\/");
-    if (slash == std::wstring::npos) return {};
-    return dir.substr(0, slash);
+    std::vector<wchar_t> path(MAX_PATH);
+    for (;;) {
+        const DWORD n = GetModuleFileNameW(
+            mod, path.data(), static_cast<DWORD>(path.size()));
+        if (n == 0) return {};
+        if (n < path.size()) {
+            std::wstring dir(path.data(), n);
+            const size_t slash = dir.find_last_of(L"\\/");
+            if (slash == std::wstring::npos) return {};
+            return dir.substr(0, slash);
+        }
+        if (path.size() >= 32768) return {};
+        path.resize(path.size() * 2);
+    }
 }
 
 std::wstring hostExecutablePath(HostArch arch) {
     const std::wstring dir = moduleDirectory();
     if (dir.empty()) return {};
-    const std::wstring exeName = (arch == HostArch::X86) ? L"plugin_host_x86.exe" : L"plugin_host_x64.exe";
+    const std::wstring exeName = (arch == HostArch::X86)
+        ? L"plugin_host_x86.exe"
+        : (arch == HostArch::Arm64 ? L"plugin_host_arm64.exe"
+                                   : L"plugin_host_x64.exe");
+    // PLG-15：不再尝试父目录 `..` 候选，避免执行产品树外的同名 exe。
     const std::wstring candidates[] = {
         dir + L"\\" + exeName,
-        dir + L"\\..\\" + exeName,
         dir + L"\\bin\\" + exeName,
         dir + L"\\lib\\" + exeName
     };
@@ -110,6 +122,10 @@ void enableKillOnClose(HANDLE job) {
 
 } // namespace
 
+bool hostClientArchRunnable(HostArch arch) {
+    return hostArchRunnable(pluginArchForHostArch(arch));
+}
+
 PluginHostClient::PluginHostClient(HostArch arch) : m_arch(arch) {}
 
 PluginHostClient::~PluginHostClient() {
@@ -117,19 +133,22 @@ PluginHostClient::~PluginHostClient() {
 }
 
 bool PluginHostClient::start(bool allowScanHost) {
+    if (!hostClientArchRunnable(m_arch)) return false;
     const char* mode = std::getenv("AURA_PLUGIN_HOST_MODE");
+    const HostArch native = hostNativeHostArch();
     bool processMode = false;
-    if (m_arch == HostArch::X64) {
+    if (m_arch == native) {
         processMode = (mode && _stricmp(mode, "process") == 0);
-        /* allowScanHost：非 process 模式下也允许拉起 X64 宿主，但那只用于
+        /* allowScanHost：非 process 模式下也允许拉起本机架构宿主，但那只用于
          * 深扫隔离——processMode() 仍为 false，管理器的加载分支因此保持进程内。 */
         if (!processMode && !allowScanHost) return false;
     } else {
-        // x86 位桥是跨架构必需机制，只要二进制在位即自适应启用；仅当显式禁用时才关闭。
+        // 跨架构宿主是必需机制，只要二进制在位且 OS 可运行即自适应启用；
+        // 仅当显式禁用时才关闭。
         if (mode && (_stricmp(mode, "disabled") == 0 || _stricmp(mode, "off") == 0 || _stricmp(mode, "none") == 0)) {
             return false;
         }
-        // 位桥客户端永远是"远程"（32 位插件只能跨进程），如实置位。
+        // 跨架构客户端永远是"远程"（本进程无法加载该架构插件），如实置位。
         processMode = true;
     }
     const std::wstring exe = hostExecutablePath(m_arch);
@@ -271,6 +290,13 @@ bool PluginHostClient::launchLocked() {
         m_region.reset();
         return false;
     }
+    // PLG-14：确认共享头里的宿主 pid 就是本次拉起的进程，拒绝旧映射/预占。
+    if (m_region->header()->hostPid.load(std::memory_order_acquire) !=
+        pi.dwProcessId) {
+        closeHostHandlesLocked();
+        m_region.reset();
+        return false;
+    }
 
     /* F-6: 打开宿主音频线程的唤醒事件。宿主在 ConnectNamedPipe 之前创建
      * 该事件，Hello 往返返回时它必然已存在。打开失败不致命：宿主等待有
@@ -377,17 +403,20 @@ bool PluginHostClient::simple(ipc::Op op, const std::vector<uint8_t>& payload,
 bool PluginHostClient::load(uint32_t slot, const std::string& path,
                             const std::string& pluginId, double sampleRate,
                             uint32_t maxBlockSize, ipc::RemotePluginInfo& outInfo,
-                            std::string& outError) {
+                            std::string& outError,
+                            const platform::ModuleTrustedIdentity* trusted) {
     ipc::Writer w;
     w.u32(slot);
     w.f64(sampleRate);
     w.u32(maxBlockSize);
     w.str(path);
     w.str(pluginId);
+    const ipc::Op op = trusted ? ipc::Op::LoadTrusted : ipc::Op::Load;
+    if (trusted) ipc::writeTrustedIdentity(w, *trusted);
 
     std::string body;
     int32_t status = 0;
-    if (!request(ipc::Op::Load, w.data(), &body, &status) || status != 1) {
+    if (!request(op, w.data(), &body, &status) || status != 1) {
         outError = "plugin host load failed";
         return false;
     }
@@ -411,16 +440,19 @@ bool PluginHostClient::load(uint32_t slot, const std::string& path,
 
 bool PluginHostClient::queryMetadata(const std::string& path,
                                      std::vector<ipc::RemotePluginInfo>& out,
-                                     int timeoutMs, bool* timedOut) {
+                                     int timeoutMs, bool* timedOut,
+                                     const platform::ModuleTrustedIdentity* trusted) {
     out.clear();
     if (timedOut) *timedOut = false;
     if (path.empty()) return false;
     ipc::Writer w;
     w.str(path);
+    const ipc::Op op = trusted ? ipc::Op::QueryMetadataTrusted : ipc::Op::QueryMetadata;
+    if (trusted) ipc::writeTrustedIdentity(w, *trusted);
 
     std::string body;
     int32_t status = 0;
-    if (!request(ipc::Op::QueryMetadata, w.data(), &body, &status, timeoutMs,
+    if (!request(op, w.data(), &body, &status, timeoutMs,
                  timedOut) || status != 1) {
         return false;
     }

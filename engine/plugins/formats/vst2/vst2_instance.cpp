@@ -25,6 +25,7 @@
 #include "platform/port/module.h"
 #include "plugin_metadata_util.h"
 #include "plugins/plugin_limits.h"
+#include "plugins/formats/transport_clock.h"
 #include "plugins/preset_io.h"
 #include "win32_util.h"
 
@@ -69,23 +70,6 @@ struct Vst2TimeInfo {
     int32_t flags;
 };
 #pragma pack(pop)
-
-enum Vst2TimeInfoFlags {
-    kVstTransportChanged     = 1,
-    kVstTransportPlaying     = 1 << 1,
-    kVstTransportCycleActive = 1 << 2,
-    kVstTransportRecording   = 1 << 3,
-    kVstAutomationWriting    = 1 << 6,
-    kVstAutomationReading    = 1 << 7,
-    kVstNanosValid           = 1 << 8,
-    kVstPpqPosValid          = 1 << 9,
-    kVstTempoValid           = 1 << 10,
-    kVstBarsValid            = 1 << 11,
-    kVstCyclePosValid        = 1 << 12,
-    kVstTimeSigValid         = 1 << 13,
-    kVstSmpteValid           = 1 << 14,
-    kVstClockValid           = 1 << 15
-};
 
 using VstPluginMainProc = vst_effect_t*(VST_FUNCTION_INTERFACE*)(vst_host_callback_t);
 
@@ -317,12 +301,19 @@ public:
         const std::wstring wpath = utf8ToWide(path);
         const int hostBits = (sizeof(void*) == 8) ? 64 : 32;
         const int binBits = pluginBinaryBitness(wpath);
+        const PluginBinaryArch binArch = pluginBinaryArch(wpath);
         m_meta.is64Bit = (binBits != 32);
+        m_meta.binaryArch = pluginBinaryArchName(binArch);
         if (binBits != 0 && binBits != hostBits) {
             releaseDllDirs();
             return fail(hostBits == 64
                             ? "32 位插件无法在 64 位宿主加载：请使用 32 位位桥宿主"
                             : "64 位插件无法在 32 位位桥宿主加载");
+        }
+        if (binArch != PluginBinaryArch::Unknown && binArch != hostNativeArch()) {
+            releaseDllDirs();
+            return fail(std::string(pluginBinaryArchName(binArch)) +
+                        " 插件无法在 " + hostNativeArchName() + " 宿主加载");
         }
         if (!peHasVst2Entry(wpath)) {
             releaseDllDirs();
@@ -335,6 +326,10 @@ public:
             return fail("Failed to load VST2 DLL: " +
                         std::string(platform::module_last_error_text()));
         }
+        // PLG-60：VST2 实例层接管 token 后一律 Abandon（含未走到
+        // VSTPluginMain 的失败路径，保持旧 module_abandon 行为）；
+        // 释放只走 module_release，由 port 层强制不真卸载。
+        platform::module_mark_abandoned(m_module);
 
         auto mainProc = reinterpret_cast<VstPluginMainProc>(
             platform::module_symbol(m_module, "VSTPluginMain"));
@@ -343,8 +338,7 @@ public:
                 platform::module_symbol(m_module, "main"));
         }
         if (!mainProc) {
-            platform::module_abandon(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             releaseDllDirs();
             return fail("Missing VSTPluginMain/main export in VST2 binary");
         }
@@ -353,8 +347,7 @@ public:
         m_pump = ModulePumpThread::acquire(m_moduleKey);
         if (!m_pump || !m_pump->isReady()) {
             m_pump.reset();
-            platform::module_abandon(m_module);
-            m_module = nullptr;
+            platform::module_release(m_module);
             releaseDllDirs();
             return fail("VST2 main thread failed to start");
         }
@@ -418,7 +411,10 @@ public:
             m_active.store(false, std::memory_order_release);
             m_loaded.store(false, std::memory_order_release);
             m_effect = nullptr;
-            m_module = nullptr;
+            if (m_module) {
+                platform::module_mark_abandoned(m_module);
+                platform::module_release(m_module);
+            }
             m_pump.reset();
             return;
         }
@@ -455,9 +451,8 @@ public:
             if (m_module) {
                 // 2026-12-10 定罪：已实例化模块禁止真卸载（dlclose 后
                 // DPF/JUCE 系插件的进程级状态销毁会毒化宿主 GLib），
-                // 一律 module_abandon 泄漏保命，见 port/module.h。
-                platform::module_abandon(m_module);
-                m_module = nullptr;
+                // token 已标记 Abandon，module_release 只登记泄漏。
+                platform::module_release(m_module);
             }
             m_effect = nullptr;
             m_pump.reset();
@@ -465,7 +460,10 @@ public:
             // 挂死线程仍可能引用 module/effect；只断开本实例的引用，不释放。
             m_effect = nullptr;
             m_pump.reset();
-            m_module = nullptr;
+            if (m_module) {
+                platform::module_mark_abandoned(m_module);
+                platform::module_release(m_module);
+            }
         }
 
         releaseDllDirs();
@@ -649,6 +647,7 @@ public:
                             static_cast<int32_t>(numFrames));
         }
         m_inProcess.store(false, std::memory_order_release);
+        m_continuousSamples += static_cast<int64_t>(numFrames);
 
         if (monoOut) {
             for (int c = 0; c < chHint; ++c) {
@@ -997,9 +996,11 @@ private:
                 m_threadAbandoned.store(true, std::memory_order_release);
             }
         }
+        if (m_module) {
+            platform::module_mark_abandoned(m_module);
+            platform::module_release(m_module);
+        }
         if (!m_threadAbandoned.load(std::memory_order_acquire)) {
-            if (m_module) platform::module_abandon(m_module);
-            m_module = nullptr;
             m_pump.reset();
         }
         releaseDllDirs();
@@ -1226,9 +1227,13 @@ private:
     }
 
     void updateTimeInfo() {
-        m_timeInfo.samplePos = 0.0;
-        m_timeInfo.sampleRate = m_sampleRate > 0 ? m_sampleRate : 48000.0;
-        m_timeInfo.nanoSeconds = 0.0;
+        const double sr = m_sampleRate > 0 ? m_sampleRate : 48000.0;
+        // PLG-77（2026-12-28）：自由运行宿主只给连续采样/秒时间轴与
+        // 固定 120/4-4 事实；音乐位置（ppq）与小节位置不再声明有效。
+        m_timeInfo.samplePos = transport::Vst2SamplePos(m_continuousSamples);
+        m_timeInfo.sampleRate = sr;
+        m_timeInfo.nanoSeconds =
+            transport::Vst2NanoSeconds(m_continuousSamples, sr);
         m_timeInfo.ppqPos = 0.0;
         m_timeInfo.tempo = 120.0;
         m_timeInfo.barStartPos = 0.0;
@@ -1239,8 +1244,7 @@ private:
         m_timeInfo.smpteOffset = 0;
         m_timeInfo.smpteFrameRate = 1;
         m_timeInfo.samplesToNextClock = 0;
-        m_timeInfo.flags = kVstTransportPlaying | kVstPpqPosValid | kVstTempoValid |
-                           kVstBarsValid | kVstTimeSigValid;
+        m_timeInfo.flags = transport::kVst2Flags;
     }
 
     intptr_t handleHostCallback(int32_t opcode, int32_t index, intptr_t value, void* ptr,
@@ -1361,7 +1365,7 @@ private:
     }
 
     vst_effect_t* m_effect = nullptr;
-    void* m_module = nullptr;
+    platform::ModuleLoadToken m_module;
     std::shared_ptr<ModulePumpThread> m_pump;
     std::string m_moduleKey;
     PluginMetadata m_meta;
@@ -1383,6 +1387,7 @@ private:
 
     double m_sampleRate = 48000.0;
     uint32_t m_maxBlockSize = 1024;
+    int64_t m_continuousSamples = 0;
     std::vector<float> m_monoScratch;
     std::vector<float> m_zeroBuffer;
     std::vector<float> m_discardBuffer;

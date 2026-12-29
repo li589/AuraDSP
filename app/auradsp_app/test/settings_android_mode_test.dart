@@ -494,6 +494,61 @@ void main() {
       expect(find.textContaining('未回放成功'), findsNothing);
     });
 
+    testWidgets('采样率卡：degraded(replay_failed) 不说已旁通，显示未恢复提示',
+        (tester) async {
+      final model = rootModel();
+      model.applyRootSessionStateForTesting(const AndroidSessionState(
+        state: AndroidSessionState.stateDegraded,
+        reason: AndroidSessionState.reasonReplayFailed,
+        rate: 96000,
+        channels: 2,
+        mode: 0,
+        pinnedGeneration: 10,
+        clampedParamCount: 0,
+        replayFailed: 3,
+      ));
+
+      await tester.pumpWidget(
+        _wrap(
+          model,
+          Builder(builder: (context) =>
+              buildSampleRateCardForTest(context, model, pinned: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('部分参数未恢复'), findsOneWidget);
+      expect(find.textContaining('96000 Hz'), findsOneWidget);
+      expect(find.textContaining('已旁通'), findsNothing);
+      expect(find.textContaining('3 项参数未回放成功'), findsOneWidget);
+    });
+
+    testWidgets('声道卡：degraded(replay_failed) 不显示声道原因行',
+        (tester) async {
+      final model = rootModel();
+      model.applyRootSessionStateForTesting(const AndroidSessionState(
+        state: AndroidSessionState.stateDegraded,
+        reason: AndroidSessionState.reasonReplayFailed,
+        rate: 48000,
+        channels: 2,
+        mode: 0,
+        pinnedGeneration: 11,
+        clampedParamCount: 0,
+        replayFailed: 1,
+      ));
+
+      await tester.pumpWidget(
+        _wrap(
+          model,
+          Builder(builder: (context) =>
+              buildChannelCardForTest(context, model, pinned: true)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('声道数没生效'), findsNothing);
+    });
+
     testWidgets('声道卡：degraded 时宽度说明附原因；processing 时不多一行',
         (tester) async {
       final model = rootModel();

@@ -348,6 +348,18 @@ class TestWindowsBuilder(unittest.TestCase):
             "-Force", "-Package", "-BuildAddons",
         ])
 
+    def test_skip_host_arm64_mapping(self):
+        p = BuildParams(
+            platform=Platform.WINDOWS,
+            config=BuildConfig.RELEASE,
+            skip_host_arm64=True,
+        )
+        self.assertIn("-SkipHostArm64", build_script_args(p))
+        self.assertTrue(_effective_skips(p)["host_arm64"])
+        self.assertEqual(
+            convert_old_build_args(["-SkipHostArm64"]),
+            ["--skip-host-arm64"])
+
     def test_targets_map_to_skips(self):
         p = BuildParams(platform=Platform.WINDOWS, targets=["engine"])
         skips = _effective_skips(p)

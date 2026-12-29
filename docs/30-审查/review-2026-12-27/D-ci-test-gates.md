@@ -20,6 +20,7 @@
 ## 发现
 
 ### RV27-D-01（中）新 worker 集成测试在 CI 双 job 大面积恒 skip，桥用例 CI 永不执行
+**【2026-12-29 复核已完成】** 已修：worker 集成测试引擎查找认 Linux/CI 产物，J6b 桥产物接线真执行（提交 `220f24caf`、`badfa85f0`；见修复总账）。
 
 - 文件：`app/auradsp_app/test/audio_control_worker_test.dart:9-20,41`
   （10 用例 9 个 skip 门）、`bridge_plugin_worker_test.dart:7-19,26`
@@ -40,6 +41,7 @@
   长期 skip。
 
 ### RV27-D-02（低）golden enforce 环境变量未被 smoke_ci_workflow 钉住，删之即静默回 skip
+**【2026-12-29 复核已完成】** 已修：`smoke_ci_workflow` 钉住 `AURA_GOLDEN_ENFORCE`（提交 `badfa85f0`；见修复总账）。
 
 - 文件：`.github/workflows/ci.yml:349,388`（J6/J6b 设
   `AURA_GOLDEN_ENFORCE: '1'`）；`test/smoke/smoke_ci_workflow.py:70-78`
@@ -53,6 +55,7 @@
   `AURA_GOLDEN_ENFORCE: '1'` 断言即可。
 
 ### RV27-D-03（低）录制回放参数断言由「等于录制值」降为「发生变化」（同区间内口径回退）
+**【2026-12-29 复核已完成】** 已修：录制回放参数断言恢复等值口径（提交 `3c8be4669`；见修复总账第四轮）。
 
 - 文件：`app/auradsp_app/test/_ui_probe.dart:280-288`
   `expectParamChanged` 只断言 `after != before`；6bdd5f1b 同日先加的
@@ -68,6 +71,7 @@
   等值）。不阻塞。
 
 ### RV27-D-04（低）golden 基线对应性用例容忍整组缺失（0 张），非 win/linux 平台无基线也绿
+**【2026-12-29 复核已完成】** 已修：golden 对应性用例按平台收紧（提交 `47657c443`；见修复总账）。
 
 - 文件：`app/auradsp_app/test/desktop_golden_baseline_test.dart:63-75`
   （平台目录 windows/linux/macos/other）、`:198-205`（skip 判定）、
@@ -80,6 +84,7 @@
 - 需 user 裁定：否。
 
 ### RV27-D-05（低）APO 序号表断言过滤 retired 后只钉 2 个别名绝对槽位（异处门禁补偿）
+**【2026-12-29 复核已完成】** 已修：APO 序号表补全量绝对槽位比对（提交 `900eeb668`；见修复总账）。
 
 - 文件：`test/smoke/smoke_spatial_fdn_removed.py:293-303`
   （5160848f：全序相等 → active 序列相等 + spatial.fdn/late 槽位）。

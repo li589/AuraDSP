@@ -92,6 +92,7 @@ def _effective_skips(params: BuildParams) -> dict[str, bool]:
         "test_targets": (bool(params.skip_test_targets)
                          or not selected("test-targets")),
         "host_x86": bool(params.skip_host_x86),
+        "host_arm64": bool(params.skip_host_arm64),
     }
 
 
@@ -107,6 +108,8 @@ def build_script_args(params: BuildParams) -> List[str]:
         argv.append("-SkipFlutter")
     if skips["host_x86"]:
         argv.append("-SkipHostX86")
+    if skips["host_arm64"]:
+        argv.append("-SkipHostArm64")
     if skips["test_targets"]:
         argv.append("-SkipTestTargets")
     argv.append("-Force" if params.force else "-NoForce")
@@ -145,7 +148,7 @@ class WindowsBuilder:
 
         skips = _effective_skips(params) if params is not None else {
             "engine": False, "drivers": False, "flutter": False,
-            "test_targets": False, "host_x86": False,
+            "test_targets": False, "host_x86": False, "host_arm64": False,
         }
         required = ["cmake", "git", "python"]
         if not skips["flutter"]:
@@ -223,6 +226,7 @@ class WindowsBuilder:
                 skip_drivers=bool(legacy.pop("skip_drivers", False)),
                 skip_flutter=bool(legacy.pop("skip_flutter", False)),
                 skip_host_x86=bool(legacy.pop("skip_host_x86", False)),
+                skip_host_arm64=bool(legacy.pop("skip_host_arm64", False)),
                 skip_test_targets=bool(legacy.pop("skip_test_targets", False)),
                 force=bool(legacy.pop("force", False)),
                 package=bool(legacy.pop("package", False)),

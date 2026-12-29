@@ -63,6 +63,7 @@ HARNESS = r'''
 #include <shlobj.h>
 #include <sddl.h>
 #include <aclapi.h>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -89,6 +90,7 @@ static auto RealCreateDirectoryW = &::CreateDirectoryW;
 #define GetFileInformationByHandleEx TestGetFileInformationByHandleEx
 #define GetFinalPathNameByHandleW TestGetFinalPathNameByHandleW
 #define WaitForSingleObject TestWaitForSingleObject
+#define GetExitCodeProcess TestGetExitCodeProcess
 #define Sleep TestSleep
 #ifdef AURADSP_SETUP_TEST_VERIFY_MOCKS
 #define WinVerifyTrust TestWinVerifyTrust
@@ -112,6 +114,8 @@ static std::wstring g_launched_cmd;
 static std::wstring g_message;
 static std::wstring g_root_mode = L"new";
 static bool g_launched = false;
+static bool g_waited = false;
+static int g_wizard_exit_code = 0;
 static bool g_existing_mutex = false;
 static bool g_replace_after_verify = false;
 static bool g_replace_attempted = false;
@@ -208,7 +212,13 @@ static HRESULT WINAPI TestSHGetFolderPathW(HWND, int, HANDLE, DWORD,
     return S_OK;
 }
 static DWORD WINAPI TestWaitForSingleObject(HANDLE, DWORD) {
+    g_waited = true;
     return WAIT_OBJECT_0;
+}
+static BOOL WINAPI TestGetExitCodeProcess(HANDLE, LPDWORD code) {
+    if (!code) return FALSE;
+    *code = static_cast<DWORD>(g_wizard_exit_code);
+    return TRUE;
 }
 static DWORD WINAPI TestSleep(DWORD) { return 0; }
 static BOOL TestCreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES,
@@ -434,8 +444,12 @@ int wmain(int argc, wchar_t** argv) {
     // CommandLineToArgvW 仍按生产 Windows 规则拆分。
     if (argc >= 14 && wcscmp(argv[13], L"-") != 0)
         g_command_line += L" " + std::wstring(argv[13]);
+    // argv[14]：模拟向导退出码（INS-51 透传测试）。
+    if (argc >= 15 && wcscmp(argv[14], L"-") != 0)
+        g_wizard_exit_code = _wtoi(argv[14]);
     int rc = BootstrapperEntry(nullptr, nullptr, nullptr, 0);
     std::cout << "RC=" << rc << "\nLAUNCHED=" << (g_launched ? 1 : 0)
+              << "\nWAITED=" << (g_waited ? 1 : 0)
               << "\nAPP=" << Utf8(g_launched_app)
               << "\nCMD=" << Utf8(g_launched_cmd)
               << "\nMESSAGE=" << Utf8(g_message)
@@ -535,7 +549,8 @@ def run_case(harness: Path, root: Path, expected: str,
              resume_sha: str | None = None,
              capture: Path | None = None,
              direct: str | None = None,
-             extra_args: str | None = None) -> subprocess.CompletedProcess[str]:
+             extra_args: str | None = None,
+             wizard_exit_code: int | None = None) -> subprocess.CompletedProcess[str]:
     cmd = [str(harness), str(setup_path or root / "setup.exe"),
            str(root / "Temp") + os.sep, str(root / "program-data"), expected]
     if protected is not None:
@@ -571,6 +586,10 @@ def run_case(harness: Path, root: Path, expected: str,
         while len(cmd) < 13:
             cmd.append("-")
         cmd.append(extra_args if extra_args is not None else "-")
+    if wizard_exit_code is not None:
+        while len(cmd) < 14:
+            cmd.append("-")
+        cmd.append(str(wizard_exit_code))
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=30)
 
@@ -851,6 +870,33 @@ def test_native_elevation(tmp_path: Path) -> None:
                  and not list((root / "program-data").glob("AuraDSP-Setup-*")))
         check("提权直启卸载（设置入口）通并保护清单/会话",
               valid, r.stdout.strip())
+
+    # INS-51：silent/resume 必须等待向导并透传退出码；非 silent 非 resume
+    # 保持立即返回 0（源码契约在 test_dart_integrity 中检查）。
+    with tempfile.TemporaryDirectory(dir=work) as td:
+        root = Path(td)
+        _setup, sha, _off, _len = make_case(root)
+        r = run_case(harness, root, sha, direct="install",
+                     extra_args="--silent", wizard_exit_code=3)
+        check("silent 提权直启等待向导并透传退出码 3",
+              r.returncode == 3 and "WAITED=1" in r.stdout
+              and "LAUNCHED=1" in r.stdout, r.stdout.strip())
+
+    with tempfile.TemporaryDirectory(dir=work) as td:
+        root = Path(td)
+        _setup, sha, _off, _len = make_case(root)
+        r = run_case(harness, root, sha, wizard_exit_code=2)
+        check("elevated resume 等待向导并透传退出码 2",
+              r.returncode == 2 and "WAITED=1" in r.stdout
+              and "LAUNCHED=1" in r.stdout, r.stdout.strip())
+
+    with tempfile.TemporaryDirectory(dir=work) as td:
+        root = Path(td)
+        _setup, sha, _off, _len = make_case(root)
+        r = run_case(harness, root, "0" * 64, extra_args="--silent")
+        check("silent 早期失败返回 1 且不弹 MessageBox",
+              r.returncode == 1 and "MESSAGE=" in r.stdout
+              and "MESSAGE=\n" in r.stdout, r.stdout.strip())
 
     with tempfile.TemporaryDirectory(dir=work) as td:
         root = Path(td)
@@ -1219,6 +1265,15 @@ def test_dart_integrity() -> None:
           "--resume-options-sha256" in boot
           and "Missing or invalid resume options SHA256" in boot
           and "memcmp(stateSha, expectedResumeSha, 32)" in boot)
+    check("引导壳 silent/resume 等待并透传向导退出码",
+          "HasSilentFlag" in boot
+          and "GetExitCodeProcess(pi.hProcess, &code)" in boot
+          and "return haveWizardExitCode ? wizardExitCode : 1;" in boot)
+    check("引导壳非 silent 非 resume 立即返回 0",
+          "else if (silent)" in boot and "return 0;" in boot)
+    main_dart = (WIZARD / "lib" / "main.dart").read_text(encoding="utf-8")
+    check("向导 silent 致命错误直接退出 1",
+          "args.silentLike" in main_dart and "exit(kExitFailure)" in main_dart)
     probe = WIZARD / "test" / "_task3_elevation_integrity_test.dart"
     probe.write_text(DART_TEST, encoding="utf-8")
     try:

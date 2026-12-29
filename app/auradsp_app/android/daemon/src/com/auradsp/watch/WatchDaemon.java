@@ -428,7 +428,7 @@ public final class WatchDaemon {
     }
 
     private void tick(int gen) {
-        List<SessionParser.Entry> parsed = core.sessionList();
+        List<SessionParser.Entry> parsed = core.sessionList(ownerUid);
         if (parsed == null) {
             watcherError = "poll_failed";
             Log.w(TAG, "watch daemon: sessions unavailable");

@@ -174,6 +174,8 @@ void main() {
       fps: 58.2,
       buildMs: 3.14,
       rasterMs: 2.41,
+      maxBuildMs: 9.6,
+      maxRasterMs: 7.2,
       jankFrames: 1,
       windowMs: 500,
       route: 'effects',
@@ -186,6 +188,8 @@ void main() {
     final d = s!['data'] as Map<String, dynamic>;
     expect(d['fps'], closeTo(58.2, 0.05));
     expect(d['buildMs'], closeTo(3.1, 0.05), reason: '保留一位小数');
+    expect(d['maxBuildMs'], closeTo(9.6, 0.05));
+    expect(d['maxRasterMs'], closeTo(7.2, 0.05));
     expect(d['jankFrames'], 1);
     expect(d['route'], 'effects');
   });

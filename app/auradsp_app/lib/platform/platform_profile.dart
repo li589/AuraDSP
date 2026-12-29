@@ -5,6 +5,7 @@
 //   `Platform.is*` 只允许出现在 lib/platform/ 内；业务文件一律经本文件查询。
 //
 // 本文件只读环境与编译期常量，无 IO 副作用，可安全被 UI / isolate 引用。
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -28,6 +29,19 @@ abstract final class PlatformProfile {
     if (Platform.isLinux) return 'linux';
     if (Platform.isMacOS) return 'macos';
     return 'other';
+  }
+
+  /// 宿主架构标识（PLG-57）：x64 / x86 / arm64，无法判定时为空串。
+  /// 取当前进程 ABI（`Abi.current()`），与 native `hostNativeHostArch()`
+  /// 的编译目标架构同口径——ARM64 Windows 上模拟运行的 x64 进程仍报 x64，
+  /// 这样 VST3 bundle 架构目录优先级与 native `resolvePluginBundleBinary`
+  /// 一致，不会在 x64 引擎里优先挑 arm64-win。
+  static String get hostArch {
+    final abi = Abi.current().toString();
+    if (abi.endsWith('_arm64')) return 'arm64';
+    if (abi.endsWith('_x64')) return 'x64';
+    if (abi.endsWith('_ia32')) return 'x86';
+    return '';
   }
 
   /// Windows 原生组件（VAIO/ASIO 驱动、APO、桥）可用。

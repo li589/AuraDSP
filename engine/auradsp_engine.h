@@ -438,6 +438,28 @@ int auradsp_probe_liveprog_response(int sample_rate, const char* code,
                                     int n_points, double f_max, float* out_db);
 
 /* ---- 第三方插件宿主（M1：VST3 / CLAP 64位） ---- */
+/* A-10（2026-12-28）：可信插件身份（Dart 信任判定产出，经 C ABI 传入）。
+ * 非空时 native 加载器按句柄锁定并复核身份：Windows 用共享读句柄 +
+ * GetFileInformationByHandle 校验后持句柄 LoadLibraryExW；POSIX 用 open+fstat
+ * 校验后优先 dlopen("/proc/self/fd/N")，依赖解析失败时复核 fstat 回退原路径。
+ * 目录型 .vst3 bundle 同时校验目录与内层二进制。 */
+typedef struct auradsp_plugin_trusted_identity {
+    const char* resolved_path;
+    const char* binary_path;
+    int32_t is_directory;
+    int32_t reserved;
+    uint64_t size;
+    uint64_t modified_us;
+    uint64_t changed_us;
+    uint32_t mode;
+    uint32_t reserved2;
+    uint64_t binary_size;
+    uint64_t binary_modified_us;
+    uint64_t binary_changed_us;
+    uint32_t binary_mode;
+    uint32_t reserved3;
+} auradsp_plugin_trusted_identity;
+
 int      auradsp_plugin_scan(auradsp_handle h, const char* extra_dirs_json, int deep_scan);
 /* C2 分块扫描：把「枚举 + 取元数据」拆成可让出的小步，调用方在步间让出
  * 线程，扫描不再是一记长时间阻塞 FFI。结果渐进可见（scan_step 期间
@@ -475,13 +497,24 @@ int      auradsp_plugin_get_num_slots(auradsp_handle h);
 int      auradsp_plugin_probe(auradsp_handle h, const char* path,
                               char* out_json, int out_cap,
                               char* err_out, int err_cap);
+/* A-10：带可信身份的预检/加载。trusted 为空或身份不匹配时失败关闭。 */
+int      auradsp_plugin_probe_trusted(auradsp_handle h, const char* path,
+                                      const auradsp_plugin_trusted_identity* trusted,
+                                      char* out_json, int out_cap,
+                                      char* err_out, int err_cap);
 int      auradsp_plugin_slot_load(auradsp_handle h, int slot, const char* path, const char* plugin_id);
+int      auradsp_plugin_slot_load_trusted(auradsp_handle h, int slot, const char* path,
+                                          const char* plugin_id,
+                                          const auradsp_plugin_trusted_identity* trusted);
 int      auradsp_plugin_slot_unload(auradsp_handle h, int slot);
 
 /* ---- C3 异步挂载/卸载（2026-10-12）----
  * 提交后立即返回（非阻塞），调用方轮询 auradsp_plugin_slot_task_state 直到终态。
  * task_state: 0=无任务 1=进行中 2=成功 3=失败 */
 int      auradsp_plugin_slot_load_async(auradsp_handle h, int slot, const char* path, const char* plugin_id);
+int      auradsp_plugin_slot_load_async_trusted(auradsp_handle h, int slot, const char* path,
+                                                const char* plugin_id,
+                                                const auradsp_plugin_trusted_identity* trusted);
 int      auradsp_plugin_slot_unload_async(auradsp_handle h, int slot);
 int      auradsp_plugin_slot_task_state(auradsp_handle h, int slot);
 int      auradsp_plugin_slot_set_bypass(auradsp_handle h, int slot, int bypass);

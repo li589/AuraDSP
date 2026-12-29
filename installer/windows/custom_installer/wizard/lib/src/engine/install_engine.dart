@@ -493,6 +493,7 @@ class InstallEngine {
     // 供 catch 回滚按 rollbackPlan 撤销/写回。
     var asioRegistered = false;
     var vaioInstalled = false;
+    var rebootRequired = false;
     // INS-10：降级结构化标记的判定输入（成功/失败返回共用）。
     var vaioSkippedNoElevation = false;
     var systemRegistrationSkipped = false;
@@ -704,6 +705,7 @@ class InstallEngine {
                 vaioInstalled = true;
               }
               if (r.exitCode == kDriverRebootRequired) {
+                rebootRequired = true;
                 warnings.add('VAIO 驱动已安装；旧驱动尚在内存中，重启电脑后新驱动完全生效');
               } else if (r.exitCode != 0) {
                 final detail = r.exitCode == -1 && r.stderr.isNotEmpty
@@ -904,6 +906,7 @@ class InstallEngine {
           vaioSkippedNoElevation: vaioSkippedNoElevation,
           systemRegistrationSkipped: systemRegistrationSkipped,
         ),
+        rebootRequired: rebootRequired,
       );
     } catch (e) {
       // INS-2/INS-7：先撤销注册类副作用再动文件——ASIO 注销要
@@ -1067,6 +1070,7 @@ class InstallEngine {
           vaioSkippedNoElevation: vaioSkippedNoElevation,
           systemRegistrationSkipped: systemRegistrationSkipped,
         ),
+        rebootRequired: rebootRequired,
       );
     }
   }
@@ -1431,6 +1435,7 @@ $s.Save()
     // 失败返回也要带上已知的降级原因）。
     var vaioManualRemedyPending = false;
     var hklmLeftoversPossible = false;
+    var rebootRequired = false;
     try {
       sink(const ProgressEvent('guard', 'check', 0.02));
       await closeGuardedProcesses(installDir: manifest.installDir);
@@ -1524,7 +1529,10 @@ $s.Save()
             workingDirectory: driverDir,
             timeout: const Duration(minutes: 3),
           );
-          if (r.exitCode != 0) {
+          if (r.exitCode == kDriverRebootRequired) {
+            rebootRequired = true;
+            warnings.add('VAIO 驱动卸载需重启后完全生效');
+          } else if (r.exitCode != 0) {
             warnings.add(
               'VAIO 驱动卸载返回 ${r.exitCode}，'
               '详见 %TEMP%\\auradsp-vaio-install.log',
@@ -1683,6 +1691,7 @@ $s.Save()
           vaioManualRemedyPending: vaioManualRemedyPending,
           hklmLeftoversPossible: hklmLeftoversPossible,
         ),
+        rebootRequired: rebootRequired,
       );
     } catch (e) {
       return EngineResult(
@@ -1695,6 +1704,7 @@ $s.Save()
           vaioManualRemedyPending: vaioManualRemedyPending,
           hklmLeftoversPossible: hklmLeftoversPossible,
         ),
+        rebootRequired: rebootRequired,
       );
     }
   }

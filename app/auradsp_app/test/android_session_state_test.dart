@@ -163,6 +163,22 @@ void main() {
       expect(s.displayChannels, 6);
     });
 
+    test('AND-17：degraded(replay_failed) 仍在处理，不算旁通', () {
+      final s = AndroidSessionState.parse(sessionStateBytes(
+        state: AndroidSessionState.stateDegraded,
+        reason: AndroidSessionState.reasonReplayFailed,
+        rate: 96000,
+        channels: 2,
+        replayFailed: 3,
+      ));
+      expect(s, isNotNull);
+      expect(s!.isDegraded, isTrue);
+      expect(s.isReplayDegraded, isTrue);
+      expect(s.isBypassed, isFalse);
+      expect(s.isProcessing, isFalse);
+      expect(s.replayFailed, 3);
+    });
+
     test('代际号按 uint64 整体读：低位超过 2^31 不得错位', () {
       // 低位 0xDEADBEEF（>2^31）+ 高位 2：正确值 = 2*2^32 + 0xDEADBEEF。
       // 若实现改成「读两个 int32 再拼」，低位会被当负数，值必然不符。
@@ -451,6 +467,31 @@ void main() {
         expect(
             sessionRatePinnedText(zh, state: state, reason: null, rate: 44100),
             contains('没说明原因'));
+      }
+    });
+
+    test('AND-17：degraded(replay_failed) 文案不说已旁通，声道原因行不出现', () {
+      final text = sessionRatePinnedText(zh,
+          state: AndroidSessionState.stateDegraded,
+          reason: AndroidSessionState.reasonReplayFailed,
+          rate: 96000);
+      expect(text, contains('96000 Hz'));
+      expect(text, contains('部分参数未恢复'));
+      expect(text.contains('已旁通'), isFalse);
+      expect(sessionReasonText(zh, AndroidSessionState.reasonReplayFailed),
+          '部分参数未恢复');
+      expect(
+          sessionChannelReasonText(zh,
+              state: AndroidSessionState.stateDegraded,
+              reason: AndroidSessionState.reasonReplayFailed),
+          isNull);
+      for (final l in <AppLocalizations>[zh, en, ja]) {
+        expect(
+            sessionRatePinnedText(l,
+                state: AndroidSessionState.stateDegraded,
+                reason: AndroidSessionState.reasonReplayFailed,
+                rate: 96000),
+            contains('96000 Hz'));
       }
     });
 

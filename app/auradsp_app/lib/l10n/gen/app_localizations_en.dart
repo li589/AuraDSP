@@ -1048,6 +1048,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String sampleRatePinnedReplayFailed(int rate) {
+    return 'The system session is running at $rate Hz · some parameters weren\'t restored';
+  }
+
+  @override
   String get sessionReasonUnsupportedWidth =>
       'this output format isn\'t supported yet';
 
@@ -1060,6 +1065,9 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sessionReasonGeometryMismatch =>
       'the channel count can\'t be changed in place (needs a rebuild)';
+
+  @override
+  String get sessionReasonReplayFailed => 'some parameters weren\'t restored';
 
   @override
   String get sessionReasonUnspecified => 'no reason given';
@@ -3660,6 +3668,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String plugArchIncompatibleBadge(String arch) {
+    return '$arch incompatible';
+  }
+
+  @override
+  String plugArchIncompatibleHint(String arch) {
+    return 'This plugin is built for $arch. The current host cannot load it; install the matching host or plugin build.';
+  }
+
+  @override
   String get plugUnreadableBadge => 'Unsupported';
 
   @override
@@ -4985,6 +5003,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String noticeVaioBridgeStartFailed(String note) {
     return 'VAIO bridge failed to start: $note';
+  }
+
+  @override
+  String noticeVaioEndpointFallback(String requested, String actual) {
+    return 'VAIO output endpoint “$requested” is unavailable — switched to “$actual”';
   }
 
   @override

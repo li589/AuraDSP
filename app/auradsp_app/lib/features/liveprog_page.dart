@@ -47,6 +47,7 @@ import 'liveprog/library/liveprog_library_dialog.dart';
 import 'liveprog/line_number_gutter.dart';
 import 'liveprog/liveprog_library.dart';
 import 'liveprog/new_script_wizard_dialog.dart';
+import 'liveprog/segmented_editor.dart';
 import 'liveprog/sliders/liveprog_sliders_panel.dart';
 import 'liveprog/toolbar/liveprog_ide_toolbar.dart';
 import 'widgets.dart';
@@ -64,7 +65,7 @@ const double _kEditorScrollbarGutter = 12.0;
 /// 去掉 mouse dragDevice，保留拖选；滚轮滚动不受影响。
 ///
 /// 编辑器滚动条由外层 [Scrollbar] 画在右侧独立槽位，禁用 Material
-/// 默认在 TextField 视口内叠加的滚动条，避免遮住代码末列。
+/// 编辑器右侧独立滚动条槽位，避免遮住代码末列。
 class _EditorScrollBehavior extends MaterialScrollBehavior {
   const _EditorScrollBehavior();
   @override
@@ -405,6 +406,10 @@ class _LiveprogPageState extends State<LiveprogPage> {
     );
     _layoutFontSize = _editorFontSize;
     _code = EelSyntaxTextEditingController(text: initialCode);
+    DebugTrace.instance.event('perf', 'editor.mode', data: {
+      'segmented': true,
+      'len': initialCode.length,
+    });
     widget.model.addListener(_onModelTick);
     _code.addListener(_onEditorTick);
     _activeSliders = EelSliderParser.parse(_code.text);
@@ -650,7 +655,7 @@ class _LiveprogPageState extends State<LiveprogPage> {
       top =
           (line - 1).clamp(0, 1 << 30) * _layoutFontSize * 1.5;
     }
-    final target = (top + AuraSpace.md - pos.viewportDimension / 3)
+    final target = (top - pos.viewportDimension / 3)
         .clamp(pos.minScrollExtent, pos.maxScrollExtent)
         .toDouble();
     if ((pos.pixels - target).abs() < 0.5) return;
@@ -661,12 +666,51 @@ class _LiveprogPageState extends State<LiveprogPage> {
     );
   }
 
-  /// 查找跳转揭示：偏移 → 行号 → 滚动。
+  void _animateEditorToOffset(
+    ScrollController ctrl,
+    EditorParagraphGeometry geometry,
+    int offset,
+  ) {
+    if (!ctrl.hasClients) return;
+    final pos = ctrl.position;
+    final exact = geometry.topOfOffset(offset);
+    if (exact == null) {
+      final lines = _code.lineIndex;
+      _animateEditorToLine(
+        ctrl,
+        geometry,
+        lines.lineOfOffset(offset.clamp(0, lines.textLength)) + 1,
+      );
+      return;
+    }
+    final target = (exact - pos.viewportDimension / 3)
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        .toDouble();
+    if ((pos.pixels - target).abs() < 0.5) return;
+    ctrl.animateTo(
+      target,
+      duration: AuraDur.fast,
+      curve: AuraCurve.standard,
+    );
+  }
+
+  /// 查找跳转揭示：偏移 → 精确滚动到命中位置（单行软换行也生效）。
   void _revealOffset(int offset) {
     final lines = _code.lineIndex;
-    _scrollEditorToLine(
-      lines.lineOfOffset(offset.clamp(0, lines.textLength)) + 1,
-    );
+    final target = offset.clamp(0, lines.textLength);
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _animateEditorToOffset(_editorScrollCtrl, _inlineGeometry, target);
+        _animateEditorToOffset(
+          _fullscreenEditorScrollCtrl,
+          _fullscreenGeometry,
+          target,
+        );
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    });
   }
 
   void _formatCode() {
@@ -1088,7 +1132,6 @@ dbg = 0;
     required ScrollController scrollCtrl,
     required FocusNode focusNode,
     required bool autofocus,
-    required bool dense,
     required Widget? outline,
     required ValueChanged<String>? onChanged,
     required TextStyle codeStyle,
@@ -1102,6 +1145,11 @@ dbg = 0;
     );
     Widget editor = Scrollbar(
       controller: scrollCtrl,
+      interactive: true,
+      // 编辑器嵌在页面滚动视图内，ScrollNotification.depth 不为 0；
+      // 默认谓词只收 depth==0，会让编辑器滚动条永远拿不到 metrics。
+      notificationPredicate: (notification) =>
+          notification.metrics.axis == Axis.vertical,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1116,30 +1164,19 @@ dbg = 0;
               ),
               child: ScrollConfiguration(
                 behavior: const _EditorScrollBehavior(),
-                child: TextField(
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  smartDashesType: SmartDashesType.disabled,
-                  smartQuotesType: SmartQuotesType.disabled,
+                child: SegmentedCodeEditor(
                   controller: _code,
                   focusNode: focusNode,
-                  autofocus: autofocus,
                   scrollController: scrollCtrl,
-                  maxLines: null,
-                  expands: true,
                   style: codeStyle,
                   strutStyle: codeStrut,
                   cursorColor: p.accent,
-                  cursorWidth: 2.5,
-                  cursorRadius: const Radius.circular(2),
-                  cursorOpacityAnimates: false,
-                  decoration: InputDecoration(
-                    isDense: dense ? true : null,
-                    border: InputBorder.none,
-                    visualDensity: VisualDensity.standard,
-                    contentPadding: EdgeInsets.all(AuraSpace.md),
-                  ),
+                  selectionColor: p.accent.withValues(alpha: 0.28),
+                  padding: EdgeInsets.all(AuraSpace.md),
+                  autofocus: autofocus,
                   onChanged: onChanged,
+                  semanticsLabel: l10nOf(context).lpTitleEditor,
+                  onGeometryChanged: _refreshGutterAfterFrame,
                 ),
               ),
             ),
@@ -1188,7 +1225,7 @@ dbg = 0;
     // UX-LIB-31：全屏编辑器独立 FocusNode，不与内嵌编辑器抢焦点；
     // 补行号栏与字号缩放，Ln/Col 走 l10n。
     // M-24（2026-12-21）：节点上提到 State；打开期间 _gotoLine 选它，
-    // 打开后 TextField autofocus 取得初始焦点。
+    // 打开后编辑器 autofocus 取得初始焦点。
     final fullscreenFocus = _fullscreenFocus;
     _fullscreenEditorOpen = true;
     try {
@@ -1202,11 +1239,10 @@ dbg = 0;
           final l = l10nOf(dialogContext);
           return StatefulBuilder(
             builder: (context, setDialogState) {
-              final codeStyle = monoOf(
-                p,
-                size: _layoutFontSize,
-                color: p.text,
-              ).copyWith(height: 1.5);
+              final codeStyle = Theme.of(dialogContext).textTheme.bodyLarge!.merge(
+                    monoOf(p, size: _layoutFontSize, color: p.text)
+                        .copyWith(height: 1.5),
+                  );
               final codeStrut = StrutStyle(
                 fontFamily: codeStyle.fontFamily,
                 fontSize: codeStyle.fontSize,
@@ -1268,7 +1304,6 @@ dbg = 0;
                           scrollCtrl: _fullscreenEditorScrollCtrl,
                           focusNode: fullscreenFocus,
                           autofocus: true,
-                          dense: false,
                           outline: null,
                           codeStyle: codeStyle,
                           codeStrut: codeStrut,
@@ -1836,11 +1871,10 @@ dbg = 0;
     final m = widget.model;
 
     // 排版字号（连击缩放时滞后于目标字号，见 _layoutFontSize）。
-    final codeStyle = monoOf(
-      p,
-      size: _layoutFontSize,
-      color: p.text,
-    ).copyWith(height: 1.5);
+    final codeStyle = Theme.of(context).textTheme.bodyLarge!.merge(
+          monoOf(p, size: _layoutFontSize, color: p.text)
+              .copyWith(height: 1.5),
+        );
     final codeStrut = StrutStyle(
       fontFamily: codeStyle.fontFamily,
       fontSize: codeStyle.fontSize,
@@ -1989,7 +2023,6 @@ dbg = 0;
                               scrollCtrl: _editorScrollCtrl,
                               focusNode: _editorFocus,
                               autofocus: false,
-                              dense: true,
                               outline: inlineOutline
                                   ? Row(
                                       children: [

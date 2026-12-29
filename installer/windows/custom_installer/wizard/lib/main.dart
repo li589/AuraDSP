@@ -31,6 +31,8 @@ Future<void> main(List<String> argv) async {
     args.validateProtectedSession();
     runApp(SetupApp(args: args, wizard: _loadWizardManifest()));
   } catch (e) {
+    // INS-51：静默/自动续跑没有用户可关的错误页，直接带失败码退出。
+    if (args.silentLike) exit(kExitFailure);
     runApp(_FatalApp(message: '$e'));
   }
   WidgetsBinding.instance.addPostFrameCallback((_) {

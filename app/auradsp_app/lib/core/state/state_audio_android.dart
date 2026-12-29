@@ -13,7 +13,7 @@ part of '../state.dart';
 ///                                       2=degraded   3=rebuilding
 /// offset  4  int32   reason             0=none 1=unsupported_width
 ///                                       2=rate_out_of_range 3=engine_reject
-///                                       4=geometry_mismatch
+///                                       4=geometry_mismatch 5=replay_failed
 /// offset  8  int32   rate               处理采样率（HAL open 值）
 /// offset 12  int32   channels           数据面宽度（声道数）
 /// offset 16  int32   mode               0=矩阵 1=离散
@@ -53,6 +53,7 @@ class AndroidSessionState {
   static const int reasonRateOutOfRange = 2;
   static const int reasonEngineReject = 3;
   static const int reasonGeometryMismatch = 4;
+  static const int reasonReplayFailed = 5;
 
   final int state;
   final int reason;
@@ -84,8 +85,13 @@ class AndroidSessionState {
 
   bool get isRebuilding => state == stateRebuilding;
 
+  /// AND-17：degraded 但引擎仍在处理（换率/RESET 后部分参数未回放成功）。
+  /// 与「引擎没建成」的 degraded 区分：后者旁通，前者不旁通。
+  bool get isReplayDegraded => isDegraded && reason == reasonReplayFailed;
+
   /// 会话处于「未按会话参数处理」的旁通/降级态——UI 需额外交代原因。
-  bool get isBypassed => isPassThrough || isDegraded;
+  /// replay_failed 的 degraded 仍在处理，不算旁通。
+  bool get isBypassed => isPassThrough || (isDegraded && !isReplayDegraded);
 
   /// 数据面宽度按显示口径归桶（2/4/6/8），与显示侧 `_normCh` 同源。
   int get displayChannels => normChannels(channels);

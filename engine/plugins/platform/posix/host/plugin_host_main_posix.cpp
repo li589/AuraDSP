@@ -147,17 +147,11 @@ int main(int argc, char** argv) {
 
     auradsp::PluginHostManager manager;
 
-    /* F-6: 音频线程唤醒信号量（计数信号量作自动重置事件的近似：
-     * 代理每次成功提交传输块 sem_post 一次；宿主忙时到达的 post
-     * 累计计数，下一次等待立即返回，不丢唤醒；2 ms 超时仅为安全
-     * 网。命名派生自 shm 名（每代宿主 serial 唯一）。 */
     const std::string wakeName = options.shmName + ".wake";
-    sem_t* wakeSem = sem_open(wakeName.c_str(), O_CREAT, 0600, 0);
-    if (wakeSem == SEM_FAILED) wakeSem = nullptr;
+    sem_t* wakeSem = nullptr;
 
     const int listenFd = ::socket(AF_UNIX, SOCK_STREAM, 0);
     if (listenFd < 0) return 1;
-    ::unlink(options.pipeName.c_str());
     sockaddr_un addr{};
     addr.sun_family = AF_UNIX;
     std::strncpy(addr.sun_path, options.pipeName.c_str(),
@@ -168,29 +162,52 @@ int main(int argc, char** argv) {
         ::close(listenFd);
         return 1;
     }
-    // 安全审查（2026-11-02）：socket 文件收紧到属主-only。路径回退
-    // /tmp 时目录是全员可达的，默认 umask 下的权限不足以排除同机
-    // 其他用户抢先 connect——抢先者能向宿主下达加载任意插件路径
-    // 的命令（以属主身份 dlopen）。配合下方 SO_PEERCRED 校验，
-    // 把控制通道收敛为同 uid 对端。
+    // PLG-34：socket 位于客户端创建的 0700 私有目录；bind 前不再
+    // unlink 传入路径，避免删除既有文件/符号链接目标。chmod 保留
+    // 作纵深防御（同目录已排除其他用户）。
     ::chmod(options.pipeName.c_str(), 0600);
-    const int connFd = ::accept(listenFd, nullptr, nullptr);
-    ::close(listenFd);
-    if (connFd < 0) {
-        ::unlink(options.pipeName.c_str());
-        return 1;
-    }
-    {
-        // 对端凭据校验：只接受同 uid 的连接（客户端引擎进程）。
+    int connFd = -1;
+    while (true) {
+        if (!parentAlive(options.parentPid)) {
+            ::close(listenFd);
+            ::unlink(options.pipeName.c_str());
+            return 1;
+        }
+        connFd = ::accept(listenFd, nullptr, nullptr);
+        if (connFd < 0) {
+            if (errno == EINTR) continue;
+            ::close(listenFd);
+            ::unlink(options.pipeName.c_str());
+            return 1;
+        }
+        // 对端凭据校验：只接受同 uid 且 pid 为父引擎进程的连接；
+        // 不符则丢弃并继续 accept，避免同用户抢先连接消耗唯一 accept。
         ucred cred{};
         socklen_t credLen = sizeof(cred);
         if (::getsockopt(connFd, SOL_SOCKET, SO_PEERCRED, &cred,
-                         &credLen) != 0 ||
-            cred.uid != ::getuid()) {
+                         &credLen) == 0 &&
+            cred.uid == ::getuid() &&
+            cred.pid == options.parentPid) {
+            break;
+        }
+        ::close(connFd);
+        connFd = -1;
+    }
+    ::close(listenFd);
+
+    /* F-6: 音频线程唤醒信号量（计数信号量作自动重置事件的近似：
+     * 代理每次成功提交传输块 sem_post 一次；宿主忙时到达的 post
+     * 累计计数，下一次等待立即返回，不丢唤醒；2 ms 超时仅为安全
+     * 网。命名派生自 shm 名（每代宿主 serial 唯一）；PLG-34 用
+     * O_EXCL 独占创建，遇预置/残留同名对象失败关闭。 */
+    wakeSem = sem_open(wakeName.c_str(), O_CREAT | O_EXCL, 0600, 0);
+    if (wakeSem == SEM_FAILED) {
+        if (errno == EEXIST) {
             ::close(connFd);
             ::unlink(options.pipeName.c_str());
             return 1;
         }
+        wakeSem = nullptr;
     }
 
     shared->hostState.store(static_cast<uint32_t>(auradsp::ipc::HostState::Ready),

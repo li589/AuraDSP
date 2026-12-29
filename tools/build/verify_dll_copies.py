@@ -135,6 +135,19 @@ if os.path.exists(HOST_TRUTH):
             print(f"  LOCKED（App 可能在跑，先退出再重跑） {os.path.relpath(host_dst, ROOT)}: {e}")
             sys.exit(2)
 
+# PLG-57：ARM64 原生宿主为可选产物（x64 构建机通常未装 ARM64 工具链）；
+# 在位时与 engine DLL 同目录分发，缺失不判失败。
+HOST_ARM64_TRUTH = os.path.join(os.path.dirname(TRUTH), "plugin_host_arm64.exe")
+if os.path.exists(HOST_ARM64_TRUTH):
+    for dst in RUNTIME:
+        host_dst = os.path.join(os.path.dirname(dst), "plugin_host_arm64.exe")
+        try:
+            shutil.copyfile(HOST_ARM64_TRUTH, host_dst)
+            print(f"  OK {os.path.relpath(host_dst, ROOT)}")
+        except OSError as e:
+            print(f"  LOCKED（App 可能在跑，先退出再重跑） {os.path.relpath(host_dst, ROOT)}: {e}")
+            sys.exit(2)
+
 # TLS-44：分发后重新枚举（新副本进验证列表）；判定只认登记位置
 # （真相源 + 2 运行副本），任意角落的散落副本只警告不假红。
 paths = [TRUTH] + RUNTIME

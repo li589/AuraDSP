@@ -93,7 +93,7 @@ class QuarantineRegistry(unittest.TestCase):
     def test_every_entry_has_review_date_and_note(self):
         import datetime
         gate = load_gate()
-        self.assertTrue(gate.QUARANTINED)
+        # 隔离表允许为空（全部恢复）；非空时每条都必须带合法复核日期与跟踪标注。
         for path, (review, note) in gate.QUARANTINED.items():
             datetime.date.fromisoformat(review)  # 写坏即红
             self.assertTrue(note.strip(), path)

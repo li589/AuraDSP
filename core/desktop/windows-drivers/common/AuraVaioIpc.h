@@ -190,7 +190,12 @@ typedef struct _AURA_VAIO_SHARED_HEADER {
     // 0 = 现行行为；桥拆映射前清 0，驱动在任一映射 Cleanup 时兜
     // 底清 0（桥进程崩溃不留残值）。
     volatile ULONG      CaptureSource;          // AURA_VAIO_CAPTURE_* 
-    ULONG               Reserved[11];           // Future expansion
+    // WIN-20（2026-12-28）：协商的 Windows dwChannelMask（原 Reserved[0]
+    // 转正，结构尺寸与 IPC 版本号不变）。旧驱动整头零初始化读到 0 =
+    // 按 Channels 取规范掩码；桥据此把 Windows 位序环数据映射到引擎
+    // 规范序（5.1 back/side、7.1 wide/surround 的 BL/BR 与 SL/SR 位序）。
+    ULONG               ChannelMask;            // WAVEFORMATEXTENSIBLE dwChannelMask
+    ULONG               Reserved[10];           // Future expansion
 } AURA_VAIO_SHARED_HEADER, *PAURA_VAIO_SHARED_HEADER;
 
 typedef struct _AURA_INTERSECTION_LOG_ENTRY {

@@ -4,6 +4,7 @@
 #include "inflight_guard.h"
 #include "plugin_format_driver.h"
 #include "plugins/plugin_limits.h"
+#include "win32_util.h"
 
 #ifndef AURADSP_HOST_INPROC
 #include "process_plugin_proxy.h"
@@ -32,6 +33,19 @@
 #endif
 
 namespace auradsp {
+
+#ifndef AURADSP_HOST_INPROC
+namespace {
+PluginBinaryArch resolvePluginBinaryArch(const std::string& path) {
+    std::string bin = path;
+    if (auto* driver = PluginDriverRegistry::instance().findForPath(path)) {
+        const std::string resolved = driver->resolveBinary(path);
+        if (!resolved.empty()) bin = resolved;
+    }
+    return pluginBinaryArch(utf8ToWide(bin));
+}
+} // namespace
+#endif
 
 static std::vector<std::string> g_quarantinePatterns;
 static std::mutex g_quarantineMutex;
@@ -409,7 +423,8 @@ void PluginHostManager::unloadPluginSlot(size_t slot) {
     destroyInstance(slot, std::move(instance));
 }
 
-bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize) {
+bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, const std::string& pluginId, double sampleRate, uint32_t maxBlockSize,
+                                      const platform::ModuleTrustedIdentity* trusted) {
     if (slot >= kMaxPluginSlots) return false;
 #ifndef AURADSP_HOST_INPROC
     /* PLUG-ISO-1：同 submitSlotLoadAsync，换载前先收隔离会话。 */
@@ -422,11 +437,22 @@ bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, con
     std::lock_guard<std::mutex> lifecycleLock(m_slotLifecycleMutex[slot]);
 
 #ifndef AURADSP_HOST_INPROC
+    const PluginBinaryArch loadArch = resolvePluginBinaryArch(path);
+    if (loadArch != PluginBinaryArch::Unknown && loadArch != hostNativeArch() &&
+        !PluginScanner::archHostAvailable(hostArchForPluginArch(loadArch))) {
+        m_slots[slot].lastLoadCategory.store(
+            static_cast<int>(PluginFaultCategory::ArchMismatch),
+            std::memory_order_relaxed);
+        latchSlotFault(slot, static_cast<int>(PluginFaultStage::Load),
+                       static_cast<int>(PluginFaultCategory::ArchMismatch));
+        return false;
+    }
     auto client = remoteClientFor(path);
     // 远程宿主加载分支：
     // ① 全局进程外模式（m_remoteMode 为真且 client 有效）；
-    // ② 或者是 32 位插件命中 x86 位桥客户端（即使 64 位走进程内，32 位也必须且可以走位桥）。
-    if (client && (m_remoteMode || client == m_remoteClientX86)) {
+    // ② 或者是跨架构插件命中对应宿主（x86 位桥 / ARM64 上的 x64 宿主等），
+    //    即使本机架构走进程内，跨架构插件也必须且可以走对应宿主。
+    if (client && (m_remoteMode || client->arch() != hostNativeHostArch())) {
         std::unique_ptr<IPluginInstance> oldInstance;
         {
             std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
@@ -441,7 +467,7 @@ bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, con
             static_cast<uint32_t>(m_channelHint.load(std::memory_order_relaxed)));
         auto instance = std::make_unique<ProcessPluginProxy>(
             client, slot, sampleRate, maxBlockSize);
-        if (!instance->load(path, pluginId)) {
+        if (!instance->loadTrusted(path, pluginId, trusted)) {
             // Q1：远端加载失败同样闩锁（类别粒度到 load_failed：
             // 宿主内的细分类在其自身状态里，本侧只表「加载失败」）。
             m_slots[slot].lastLoadCategory.store(
@@ -481,7 +507,7 @@ bool PluginHostManager::loadPluginSlot(size_t slot, const std::string& path, con
     destroyInstance(slot, std::move(oldInstance));
     std::unique_ptr<IPluginInstance> instance;
     try {
-        instance = prepareInstance(slot, path, pluginId, sampleRate, maxBlockSize);
+        instance = prepareInstance(slot, path, pluginId, sampleRate, maxBlockSize, trusted);
     } catch (...) {
         instance.reset();
     }
@@ -1238,16 +1264,15 @@ void PluginHostManager::updateFormat(double sampleRate, uint32_t maxBlockSize) {
         }
     }
 #ifndef AURADSP_HOST_INPROC
-    if (m_remoteClient && m_remoteClient->alive()) {
-        m_remoteClient->updateFormat(sampleRate, maxBlockSize);
-        m_remoteClient->setChannelHint(static_cast<uint32_t>(m_channelHint.load()));
+    for (auto& client : m_remoteClients) {
+        if (client && client->alive()) {
+            client->updateFormat(sampleRate, maxBlockSize);
+            client->setChannelHint(static_cast<uint32_t>(m_channelHint.load()));
+        }
     }
-    if (m_remoteClientX86 && m_remoteClientX86->alive()) {
-        m_remoteClientX86->updateFormat(sampleRate, maxBlockSize);
-        m_remoteClientX86->setChannelHint(static_cast<uint32_t>(m_channelHint.load()));
-    }
-    if (m_remoteMode && m_remoteClient) {
-        if (m_remoteClient->alive()) {
+    if (m_remoteMode) {
+        auto& native = m_remoteClients[static_cast<size_t>(hostNativeHostArch())];
+        if (native && native->alive()) {
             std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
             for (size_t slot = 0; slot < kMaxPluginSlots; ++slot) {
                 if (m_slots[slot].instance && m_slots[slot].hasActive.load()) {
@@ -1273,11 +1298,20 @@ void PluginHostManager::updateFormat(double sampleRate, uint32_t maxBlockSize) {
 // C3 两段式拆分：prepare（重活，锁外） / commit（微秒级，锁内）
 
 std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot, const std::string& path, const std::string& pluginId,
-                                                                     double sampleRate, uint32_t maxBlockSize) {
+                                                                     double sampleRate, uint32_t maxBlockSize,
+                                                                     const platform::ModuleTrustedIdentity* trusted) {
 #ifndef AURADSP_HOST_INPROC
+    if (slot >= kMaxPluginSlots) return nullptr;
+    const PluginBinaryArch loadArch = resolvePluginBinaryArch(path);
+    if (loadArch != PluginBinaryArch::Unknown && loadArch != hostNativeArch() &&
+        !PluginScanner::archHostAvailable(hostArchForPluginArch(loadArch))) {
+        m_slots[slot].lastLoadCategory.store(
+            static_cast<int>(PluginFaultCategory::ArchMismatch),
+            std::memory_order_relaxed);
+        return nullptr;
+    }
     auto client = remoteClientFor(path);
-    if (client && (m_remoteMode || client == m_remoteClientX86)) {
-        if (slot >= kMaxPluginSlots) return nullptr;
+    if (client && (m_remoteMode || client->arch() != hostNativeHostArch())) {
         std::unique_ptr<IPluginInstance> oldInstance;
         {
             std::lock_guard<std::recursive_mutex> lock(m_hostMutex);
@@ -1295,7 +1329,7 @@ std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot,
             static_cast<uint32_t>(m_channelHint.load(std::memory_order_relaxed)));
         auto instance = std::make_unique<ProcessPluginProxy>(
             client, slot, sampleRate, maxBlockSize);
-        if (!instance->load(path, pluginId)) {
+        if (!instance->loadTrusted(path, pluginId, trusted)) {
             m_slots[slot].lastLoadCategory.store(
                 static_cast<int>(PluginFaultCategory::LoadFailed),
                 std::memory_order_relaxed);
@@ -1308,6 +1342,7 @@ std::unique_ptr<IPluginInstance> PluginHostManager::prepareInstance(size_t slot,
     (void)slot;
 #endif
 
+    platform::ScopedModuleTrust trustGuard(trusted);
     auto* driver = PluginDriverRegistry::instance().findForPath(path);
     if (!driver) {
         m_slots[slot].lastLoadCategory.store(
@@ -1391,8 +1426,10 @@ void PluginHostManager::commitInstanceLocked(size_t slot, std::unique_ptr<IPlugi
     s.instance = std::move(instance);
 #ifndef AURADSP_HOST_INPROC
     if (auto* proxy = dynamic_cast<ProcessPluginProxy*>(s.instance.get())) {
-        s.remoteClientKind.store(proxy->client() == m_remoteClientX86 ? 2 : 1,
-                                std::memory_order_relaxed);
+        const auto& client = proxy->client();
+        s.remoteClientKind.store(
+            client ? hostArchClientKind(client->arch()) : 0,
+            std::memory_order_relaxed);
     } else
 #endif
     {
@@ -1671,25 +1708,21 @@ bool PluginHostManager::processPendingChannelHint() {
                                static_cast<int>(PluginFaultCategory::ProcessCrash));
         }
     };
-    if (m_remoteMode && m_remoteClient) {
+    for (size_t i = 0; i < m_remoteClients.size(); ++i) {
+        auto& client = m_remoteClients[i];
+        if (!client) continue;
+        const HostArch arch = static_cast<HostArch>(i);
+        if (arch == hostNativeHostArch() && !m_remoteMode) continue;
+        const int kind = hostArchClientKind(arch);
         try {
-            if (!m_remoteClient->alive() ||
-                !m_remoteClient->setChannelHint(static_cast<uint32_t>(channels)))
-                faultClientSlots(1);
+            if (!client->alive() ||
+                !client->setChannelHint(static_cast<uint32_t>(channels)))
+                faultClientSlots(kind);
         } catch (...) {
-            faultClientSlots(1);
+            faultClientSlots(kind);
         }
     }
-    if (m_remoteClientX86) {
-        try {
-            if (!m_remoteClientX86->alive() ||
-                !m_remoteClientX86->setChannelHint(static_cast<uint32_t>(channels)))
-                faultClientSlots(2);
-        } catch (...) {
-            faultClientSlots(2);
-        }
-    }
-    if (m_remoteMode && m_remoteClient) {
+    if (m_remoteMode) {
         std::lock_guard<std::mutex> lock(m_channelHintMutex);
         if (m_channelHintGeneration.load(std::memory_order_relaxed) == generation)
             m_channelHintApplying.store(false, std::memory_order_release);
@@ -1774,7 +1807,8 @@ void PluginHostManager::runControlTask(const ControlTask& t) {
                 rate = m_sampleRate;
                 block = m_maxBlockSize;
             }
-            auto instance = prepareInstance(t.slot, t.path, t.pluginId, rate, block);
+            auto instance = prepareInstance(t.slot, t.path, t.pluginId, rate, block,
+                                            t.hasTrusted ? &t.trusted : nullptr);
             std::unique_ptr<IPluginInstance> oldInstance;
             double currentRate;
             uint32_t currentBlock;
@@ -1830,7 +1864,8 @@ void PluginHostManager::runControlTask(const ControlTask& t) {
 // C3 公开 API
 
 bool PluginHostManager::submitSlotLoadAsync(size_t slot, const std::string& path, const std::string& pluginId,
-                                             double sampleRate, uint32_t maxBlockSize) {
+                                             double sampleRate, uint32_t maxBlockSize,
+                                             const platform::ModuleTrustedIdentity* trusted) {
     if (slot >= kMaxPluginSlots) return false;
 #ifndef AURADSP_HOST_INPROC
     /* PLUG-ISO-1：换载前先收隔离会话（影子属于旧插件）。同步卸载
@@ -1848,6 +1883,10 @@ bool PluginHostManager::submitSlotLoadAsync(size_t slot, const std::string& path
     task.pluginId = pluginId;
     task.sampleRate = sampleRate;
     task.maxBlockSize = maxBlockSize;
+    if (trusted) {
+        task.trusted = *trusted;
+        task.hasTrusted = true;
+    }
     return submitTaskLocked(std::move(task));
 }
 
@@ -1967,7 +2006,7 @@ std::string PluginHostManager::editorIsoTempPath(const char* kind,
 std::shared_ptr<PluginHostClient> PluginHostManager::ensureEditorClient() {
     std::lock_guard<std::mutex> lk(m_editorIsoMutex);
     if (m_editorClient) return m_editorClient;
-    auto client = std::make_shared<PluginHostClient>(HostArch::X64);
+    auto client = std::make_shared<PluginHostClient>(hostNativeHostArch());
     /* start(true)：非桥模式下也允许拉起（仅借宿主进程做隔离，
      * 不改变本管理器任何槽位的加载语义）。 */
     if (!client->start(true)) return nullptr;

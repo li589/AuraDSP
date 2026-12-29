@@ -11,46 +11,55 @@
 ## 发现
 
 ### RV22-MISC-01【中】APP 中优先级计划整表提交号悬空，且「十项」与 13 行状态表不符
+**【2026-12-29 复核已完成】** 已修（提交 `0afbc4e02`；见 `low-tls-result.md`）。
 - 文件：`docs/30-审查/APP中优先级修复计划-2026-12-22.md:10-27`
 - 证据：状态表 13 行的提交号（`10cdc6e2`、`eed674c4`、`11742f6c`、`c5c869ac`、`78c95b95`、`67fff63f`、`a2890732`、`17dc0446`、`4705c5dd`、`51d5be23`、`42eec83a`、`bf254e71`、`f5f79319`）在仓库中**全部不存在**（`git cat-file -e` 逐个失败；实际对应提交是另一组哈希，如 WAV 闸 `d111d3c8`、EEL2 定点 `a89d44d1`，疑为 rebase 后未回填）。同类还有 `docs/10-架构/EqualizerAPO导入健壮性与多声道转换方案-2026-12-21.md:276` 的 S1–S3 提交 `9ffeabdc` 不存在（代码 `ApoChannel` 等确实在仓，`equalizer_apo_parser.dart:58`）。另 `:10` 写「十项修复均已落地……定向回归 408 项全过」，但表已扩到 13 行，408 的口径无从对应。
 - 影响：本仓以「提交哈希可证」为已修口径（残留项目单 §状态口径），整表哈希失效使这 13 项的「已修复」声明不可追溯核验；后续审查只能靠重读代码。
 
 ### RV22-MISC-02【中】5.1.2 移除的批量术语替换把 dated 文档改成假陈述/病句
+**【2026-12-29 复核已完成】** 已修（提交 `0afbc4e02`；见 `low-tls-result.md`）。
 - 文件：`docs/10-架构/空间音效UI复核-2026-12-18.md:13,36,39,46`；`docs/10-架构/空间音效全面升级方案-2026-12-17.md:51,293,351`；`docs/30-审查/预设与记忆系统全面审查-2026-12-18.md`（P1-1/P2-2/P2-4 全文）；`docs/30-审查/review-2026-12-18/diff-engine.md`（dry 分发行）
 - 证据：机械替换 `5.1.2→7.1`、`TFL/TFR→BL/BR`、`高度层→（删）` 后出现：「7.1 无高度显示 | BL/BR 与 BL/BR 同槽」；「`channelLayoutFor(8, layout:1)` 返回 BL/BR」+「新增『仅顶置』选 BL/BR（0xC0）」（与当前代码 `channel_layout.dart:47-51` layout 被忽略、恒 legacy 7.1 的事实也对不上）；「位掩码只有 FL/FR/C/LFE/SL/SR/BL/BR，**无 BL/BR**/TBL/TBR」；「Phase 2 — HRTF 数据化与 |」「HRTF 数据化与（ABI/宿主工作量大）」；预设审查里「用户选择 7.1 时 `setChannelsLayout(1)` 会强制 8ch+离散」「7.1 是 `9951e15b` 的核心交付」——把当时审查的 5.1.2 缺陷改写成了 7.1 缺陷，历史结论被篡改而非附录订正。
 - 影响：违反本仓「dated 记录不原地改写」口径（`docs/README.md` §5.6/§5.7、`AGENT.md` §3.3 第 6 条扫描范围说明）；且产生与代码现状矛盾的假陈述，后来者按文档理解会误判 7.1 路径有双重断点等问题。
 
 ### RV22-MISC-03【中】《移除 5.1.2 天空声道变更总结》完成度表述超过代码现状，验证段是计划非结果
+**【2026-12-29 复核已完成】** 已修（提交 `2b3d9fb27`；见 `low-tls-result.md`）。
 - 文件：`docs/20-执行/移除5.1.2天空声道变更总结-2026-12-18.md:12,47-52,73-78`
 - 证据：声称移除「所有高度声道相关的显示和处理逻辑」「引擎移除 5.1.2 特殊处理」「移除了所有 5.1.2 相关的测试用例」。现状：引擎仍完整接受 `channels.layout=1`（`engine/engine_param_table.h:1021-1040` `set_channels_layout` 校验并存入，`engine_internal.h:247` 注释仍为 1=5.1.2，`dsp_spatial.cpp:541` 仍消费 layout）；三语 l10n 仍向用户宣传 5.1.2/TFL/TFR（`app_zh.arb:1392,1407,1409` 及 en/ja/gen）；仓内仍有 `app/auradsp_app/test/channel_layout_retired_test.dart`。文末「验证要点」是「项目**应能**正常构建 / 所有声道模式**应**正常工作」的待验清单，无实测结果——以「变更总结」名义把未验证写成了已完成形态（App 侧归一 layout=0 的部分属实，`state_core.dart:219,675`）。
 - 影响：读者会以为引擎与文案层已无 5.1.2，实际是 App 入口封堵、引擎能力与用户文案残留；后续清理立项依据被掩盖。
 
 ### RV22-MISC-04【中】多份 dated 审查文档的状态汇总被原地改写（非标题下附录标注）
+**【2026-12-29 复核已完成】** 已修（提交 `2b3d9fb27`；见 `low-tls-result.md`）。
 - 文件：`docs/30-审查/review-2026-12-18/diff-app.md`、`diff-engine.md`、`diff-tools.md`（汇总表行整行替换：仍开→已修/真修）；`docs/30-审查/近2日改动全面代码审查-2026-12-18.md`（+186/−88，M-4/M-6/M-9/M-11 等标题与「修复方向」段被删改）；`docs/30-审查/新增改动审查与需裁定复核-2026-12-18.md`（总册摘要计数原地改：真修 4→6、未修 5→3）；`docs/30-审查/未决问题登记-2026-11-13.md` 与 `docs/40-回顾/未完问题盘点与闭合报告-2026-12-09.md`（ENVCFG-1 原始登记段整段删除替换）。
 - 证据：与 `.ai/README.md` 口径「审查条目修复或复核完成后必须在原标题正下方追加带当天日期的标注且**原文不动**」对照——正文条目大多确实是附录式标注（如 `recheck-app1.md`/`recheck-app2.md` 做法正确），但汇总表/摘要/原始登记段是原地覆盖，旧结论只能靠 git 历史找回。未完问题盘点在 `docs/README.md` 登记为「活文档」，其改写可接受；其余 dated 审查件无此豁免。
 - 影响：审查基线漂移——「当时判仍开、后来修了」的证据链在文档内断裂，与 RV22-MISC-02 同属历史记录可信度问题。
 
 ### RV22-MISC-05【低】docs/README 链接登记数与实跑结果不符
+**【2026-12-29 复核已完成】** 已修（提交 `2b3d9fb27`；见 `low-tls-result.md`）。
 - 文件：`docs/README.md:304`
 - 证据：本轮改了该行路径（`tools/bin/`→`tools/gates/`）但保留「dated 历史链接当前登记 **11 条**」；实跑 `python3 tools/gates/check_doc_links.py`：checked 999、**missing 164**（30-审查 161、10-架构 2、20-执行 1，多为 `file:///d:/temp_desktop/...` 绝对链接）。活文档（00-总览/adr/根文件）确为 0 missing，口径前半句成立；11 条与脚本输出无法对应，登记口径未说明。
 - 影响：按 README 纪律手跑门禁的人看到 164 条红，无法判断是新增断链还是登记内历史项，门禁纪律的可执行性受损。
 
 ### RV22-MISC-06【低】.gitignore certs 收窄留密码文件漏网面；test/vst2 全忽略含 README
+**【2026-12-29 复核已完成】** 已修（提交 `2b3d9fb27`；见 `low-tls-result.md`）。
 - 文件：`.gitignore:84-90,150-152`
 - 证据：`certs/*.txt` 收窄为 `*password*/*passwd*/*passphrase*/*pwd*/*secret*.txt`（L-17，理由成立），但 `git check-ignore` 实测 `certs/credentials.txt`、`certs/key.txt` 不再被忽略，且规则大小写敏感（`Password.txt` 在 Linux 侧不匹配）。`test/vst2/*` 无 `!test/vst2/README.md` 放行（与 `test/binaries/*`+`!README.md` 的既有口径不一致），将来放说明文件会被静默忽略。仓内现无此类文件被误纳（`git ls-files certs test/vst2` 仅 3 张 .cer）。
 - 影响：明文密码文件若命名不含关键词即可被 `git add .` 带入；属安全边界放宽，虽有注释登记，仍建议补 `credentials/key/token` 词或大小写双写。
 
 ### RV22-MISC-07【低】AOCI 生成物与 HEAD 脱节且含未跟踪文件条目、旧路径残留
+**【2026-12-29 复核已完成】** 已修：AOCI baseline 清理与索引残留收敛（提交 `872a02196`；见 RV27-F-05）。
 - 文件：`.aoci/baseline.json`、`aoci.code.txt:3,5,2189`
 - 证据：baseline `updated_at=2026-12-21`，落后 HEAD 的 12-22 全部改动（去齿音/矩阵/APP 中优先等）；3144 条目中有 **475 条不在 git 跟踪内**（如 `app/auradsp_app/assets/milkdrop/**/*.milk`，系生成机本地文件被纳入基线）；`aoci.code.txt` 头部写死生成机绝对路径 `D:/temp_desktop/Proj/JamesDSP/`，且仍有 3 处已删除的 `tools/bin/` 引用（`assets_untracked_scan.py`、`gen_engine_map.py`、`run_dart_tests.py`）与「期望值当前为 69 符号」（现状 .def 70 个导出）。AOCI 按 owner 裁定只按需维护，滞后本身合规；问题在基线混入未跟踪文件与旧路径会误导下一次维护/载入。
 - 影响：以 baseline 做漂移判定时 475 条恒报缺失/变化；索引里的旧工具路径与 AGENT.md 本轮刚修的文档漂移同型。
 
 ### RV22-MISC-08【低】未完问题盘点 ENVCFG-1 条目内自相矛盾
+**【2026-12-29 复核已完成】** 已修（提交 `2b3d9fb27`；见 `low-tls-result.md`）。
 - 文件：`docs/40-回顾/未完问题盘点与闭合报告-2026-12-09.md:909` 与其后销项附记
 - 证据：同一条目先写「剩余缺口（未销项）：**没有**『全仓禁写死 SDK 绝对路径』的扫描门禁」，紧接着附记「剩余缺口已销项，两条门禁均已落地」；`AGENT.md` 对齐行也已声明 ENVCFG-1 销项。实查门禁存在且通过（见下）。属活文档内新旧段落未收敛。
 - 影响：只读前半段会误判仍有缺口；与 RV22-MISC-04 的整段替换叠加，条目可读性差。
 
 ### RV22-MISC-09【低】新增文档大半未入 docs/README 索引；残留项目单证据指向不入库的 .tmp
+**【2026-12-29 复核已完成】** 已修（提交 `2b3d9fb27`；见 `low-tls-result.md`）。
 - 文件：`docs/README.md`；`docs/40-回顾/残留项目单-2026-12-19.md` 附录
 - 证据：本轮新增 13 份 docs 中仅 3 份（EqualizerAPO 方案、残留项目单、ADR-016）进了 README 索引，APO 槽位方案、延迟口径、去齿音/矩阵立项、压缩器/延迟审查、L 类验证、APP 高危/中优先等 10 份未索引（README 索引是否要求全量未明示，故低）。残留项目单附录的复核明细指向 `.tmp/residual_survey_1219_{app,tools}.md`（不入库），结论不可复核。
 - 影响：文档可发现性与证据可追溯性打折。

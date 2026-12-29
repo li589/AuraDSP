@@ -46,6 +46,11 @@ LINUX_PLATFORM = "Linux-x64"
 #      `-Full-`/`-Light-` 后缀解决，Linux 用「单档」解决）。
 LINUX_MODES = ("deb", "driver", "appimage", "portable")
 
+# INS-03（2026-12-29）：驱动配置包独立 Debian revision。主包是 `{version}-1`，
+# 驱动包此前直接用 `{version}`——同版本修复（如 index=2）在已装机器上 apt
+# 不会升级。驱动内容变更时递增；app 版本升级时 revision 可重置为 1。
+DRIVER_REVISION = 2
+
 # 交付批次目录：deliver-r59
 DELIVERY_DIR_RE = re.compile(r"^deliver-r(\d+)$")
 
@@ -104,7 +109,8 @@ class LinuxArtifactNames:
         if mode == "deb":
             return f"{PRODUCT.lower()}_{self.version}_amd64.deb"
         if mode == "driver":
-            return f"{PRODUCT.lower()}-driver-loopback_{self.version}_all.deb"
+            return (f"{PRODUCT.lower()}-driver-loopback_"
+                    f"{self.version}-{DRIVER_REVISION}_all.deb")
         if mode == "appimage":
             return f"{PRODUCT}-v{self.version}-x86_64.AppImage"
         if mode == "portable":

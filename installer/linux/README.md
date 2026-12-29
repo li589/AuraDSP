@@ -27,7 +27,7 @@
 | 目录 | 格式 | 产物 | 状态 |
 | :--- | :--- | :--- | :--- |
 | `deb/` | **Debian/Ubuntu 包 (.deb)** | `dist/auradsp_<ver>_amd64.deb` | ✅ 已实现（正式安装包） |
-| `driver/` | **驱动配置包 (.deb)** | `dist/auradsp-driver-loopback_<ver>_all.deb` | ✅ 已实现（snd-aloop 自启配置，03 §6） |
+| `driver/` | **驱动配置包 (.deb)** | `dist/auradsp-driver-loopback_<ver>-<rev>_all.deb` | ✅ 已实现（snd-aloop 自启配置，03 §6；独立 revision，当前 2） |
 | `appimage/` | **通用 AppImage** | `dist/AuraDSP-v<ver>-x86_64.AppImage` | ✅ 已实现（便携包） |
 | `portable/` | **便携压缩包 (.tar.gz)** | `dist/AuraDSP-Linux-x64-v<ver>.tar.gz` | ✅ 已实现（便携包补充形态） |
 | `flatpak/` | *Flatpak (预留)* | `dist/org.auradsp.AuraDSP.flatpak` | 清单已备（runtime 25.08，直分发形态；不进首发） |
@@ -98,6 +98,9 @@ AppImage 工具链（appimagetool + type2 runtime）在首次构建时按
   `appimagetool` 自身仍依赖 `file`，故 AppImage 预检会显式检查它。
 
 ## 4. 本机实物验证记录（2026-11-06，版本 0.1.0）
+
+> 历史记录：当时驱动包尚无独立 revision（名为 `..._0.1.0_all.deb`）；INS-03
+>（2026-12-29）起现行名为 `auradsp-driver-loopback_<ver>-<rev>_all.deb`。
 
 在本 VM（Ubuntu 24.04）以现行 bundle（引擎/双宿主为当日重编产物）
 跑通 `pack.sh` 全量：

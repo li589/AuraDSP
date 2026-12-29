@@ -310,6 +310,9 @@ def resolve_setup_signature_check(args, signature_mode: str) -> str:
     if signature_mode == "unsigned" and check == "verify":
         raise die("unsigned 签名模式无发布者 pin，"
                   "不能同时要求 --setup-signature-check verify")
+    if signature_mode == "production" and check == "skip":
+        raise die("production 签名模式不得关闭 Setup 验签"
+                  "（--setup-signature-check skip 仅限 test/unsigned）")
     return check
 
 

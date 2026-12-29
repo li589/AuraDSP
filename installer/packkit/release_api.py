@@ -40,8 +40,12 @@ class PlatformPlan(Protocol):
 
     name: str
 
-    def preflight(self, tiers: list[str]) -> list[Gate]:
-        """打包前门禁；不抛异常，逐条给状态。"""
+    def preflight(self, tiers: list[str], *, strict: bool = False) -> list[Gate]:
+        """打包前门禁；不抛异常，逐条给状态。
+
+        strict=True 用于 `--publish`/`--strict`：把平台特定的软门（如 Linux
+        宿主 glibc 基线）升级为 FAIL。
+        """
 
     def tier_plans(self, tiers: list[str]) -> tuple[tuple[str, tuple[str, ...]], ...]:
         """(档位, 模式元组) 序列，**顺序即执行顺序**。

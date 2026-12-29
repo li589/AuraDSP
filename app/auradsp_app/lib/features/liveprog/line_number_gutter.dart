@@ -5,8 +5,8 @@
  * 1. 不用 Scrollable/ListView，根绝系统在行号列自动生成二次死滑动条；
  * 2. 由 editorScrollCtrl 单一直驱，仅渲染视口内可见行；
  * 3. 几何来源是 [EditorLineGeometry]：
- *    - [EditorParagraphGeometry]（生产）：直接查编辑器 RenderEditable 刚排好的
- *      段落——每个可见逻辑行问一次光标矩形，零预排。字号缩放、软换行、
+ *    - [EditorParagraphGeometry]（生产）：直接查编辑器 RenderSegmentedEditor
+ *      刚排好的段落——每个可见逻辑行问一次行顶，零预排。字号缩放、软换行、
  *      超长单行、CJK 回退字体全都与正文严格同源，不可能错位；
  *    - [EditorLineMetrics]（预排几何表）：外部已算好逐行 top/height 的场合。
  * 4. 行号文字的 strut 高度强制等于正文行高，消除「行号比正文略偏下」的
@@ -20,13 +20,15 @@
  */
 
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart'
-    show BoxParentData, RenderEditable, RenderObject;
+    show BoxParentData, RenderBox, RenderObject;
 
 import '../../core/design.dart';
 import '../../core/theme.dart';
+import 'segmented_editor.dart';
 
 /// 一条可见逻辑行在行号栏坐标系里的几何（y = 0 为行号栏顶边）。
 class EditorVisibleLine {
@@ -142,12 +144,10 @@ class EditorLineMetrics extends EditorLineGeometry {
 /// [editorKey] 挂在编辑器子树根上；[lineStartsOf] 提供各逻辑行首的当前文本
 /// 偏移（`[0] == 0`）。
 ///
-/// 查询时机（2026-12-27）：RenderEditable 的光标矩形要做物理像素对齐，内部
-/// 走 localToGlobal，要求整条祖先链都已排版——编辑器自己还在等本帧重排
-/// （首帧 / 改字号 / 改文本）时读到的是旧段落，首帧还会触发断言。所以查询
-/// 前先看 `debugNeedsLayout`：在等就沿用上一轮结果并回调 [onDeferred]
-/// （宿主帧后重建一次再取最新）；不在等才真正查询。纯滚动不改段落，永远
-/// 走即时路径。
+/// 查询时机：RenderSegmentedEditor 还在等本帧重排（首帧 / 改字号 / 改文本）时
+/// 读到的是旧段落，所以查询前先看 `debugNeedsLayout`：在等就沿用上一轮结果并
+/// 回调 [onDeferred]（宿主帧后重建一次再取最新）；不在等才真正查询。纯滚动
+/// 不改段落，永远走即时路径。
 class EditorParagraphGeometry extends EditorLineGeometry {
   EditorParagraphGeometry({
     required this.editorKey,
@@ -174,13 +174,13 @@ class EditorParagraphGeometry extends EditorLineGeometry {
 
   RenderObject? get _root => editorKey.currentContext?.findRenderObject();
 
-  RenderEditable? get _editable {
+  RenderSegmentedEditor? get _segmented {
     final root = _root;
     if (root == null) return null;
-    RenderEditable? found;
+    RenderSegmentedEditor? found;
     void visit(RenderObject o) {
       if (found != null) return;
-      if (o is RenderEditable) {
+      if (o is RenderSegmentedEditor) {
         found = o;
         return;
       }
@@ -194,34 +194,29 @@ class EditorParagraphGeometry extends EditorLineGeometry {
   /// 编辑器子树根（[editorKey] 所在子树的 RenderObject）。
   RenderObject? get root => _root;
 
-  /// 当前编辑器的 RenderEditable（尚未挂载时为 null）。供同样只读段落
-  /// 几何的调用方使用（如 [SearchHighlightPainter]）；调用方自行判断
-  /// 是否可查（见 [ready]）。
-  RenderEditable? get editable => _editable;
-
   /// 编辑器段落此刻是否可查（已排版且本帧不再重排）。
   bool get _ready => ready;
 
   /// 对外可查性判断（含义同 [_ready]）。
   bool get ready {
-    final e = _editable;
-    return e != null && e.attached && !e.debugNeedsLayout;
+    final s = _segmented;
+    return s != null && s.attached && !s.debugNeedsLayout;
   }
 
   @override
   double get lineAdvance {
     if (!_ready) return 0;
-    return _editable!.preferredLineHeight;
+    return _segmented!.preferredLineHeight;
   }
 
-  /// [editable] 各逻辑行首偏移的当前取值（`[0] == 0`）。
+  /// [lineStartsOf] 各逻辑行首偏移的当前取值（`[0] == 0`）。
   List<int> get lineStarts => _lineStarts;
 
-  /// RenderEditable 左上角相对编辑器子树根的偏移（contentPadding 等）。
+  /// 渲染对象左上角相对编辑器子树根的偏移（contentPadding 等）。
   /// 编辑器子树上一帧已整体排完并定位，逐级 parentData 相加即得。
-  static Offset insetOf(RenderEditable editable, RenderObject root) {
+  static Offset insetOf(RenderObject object, RenderObject root) {
     var dx = 0.0, dy = 0.0;
-    RenderObject? n = editable;
+    RenderObject? n = object;
     while (n != null && !identical(n, root)) {
       final pd = n.parentData;
       if (pd is BoxParentData) {
@@ -233,24 +228,53 @@ class EditorParagraphGeometry extends EditorLineGeometry {
     return Offset(dx, dy);
   }
 
-  /// 逻辑行顶边（编辑器局部坐标：已含滚动，y=0 为视口顶）。
-  ///
-  /// 取行首光标矩形：矩形高等于行高（非 web 平台 cursorHeight 回落
-  /// preferredLineHeight），故 `bottom - 行高` 即行顶边，不依赖平台常量；
-  /// 误差仅剩引擎自己的物理像素对齐（≤ 1 物理像素，与正文光标同栅格）。
-  static double _localTopOf(RenderEditable e, int lineStart, double advance) =>
-      e
-          .getLocalRectForCaret(TextPosition(offset: lineStart))
-          .bottom -
-      advance;
+  /// 编辑器内容原点相对子树根的偏移（查找高亮绘制层用）。
+  Offset get inset {
+    final root = _root;
+    if (root == null) return Offset.zero;
+    final s = _segmented;
+    if (s != null) return insetOf(s, root);
+    return Offset.zero;
+  }
+
+  /// 选区矩形（视口局部坐标，相对渲染对象原点；调用方加 [inset] 得根坐标）。
+  List<ui.TextBox> boxesForSelection(TextSelection selection) {
+    if (!_ready) return const [];
+    final s = _segmented!;
+    final root = _root;
+    if (root is RenderBox) {
+      return s.boxesForSelection(
+        selection,
+        viewportTop: 0,
+        viewportBottom: root.size.height,
+      );
+    }
+    return s.boxesForSelection(selection);
+  }
+
+  /// 当前视口覆盖的文本区间 [start, end)；查找高亮只处理可见命中。
+  (int, int)? visibleTextRange({
+    required double viewportHeight,
+    required double scrollOffset,
+  }) {
+    final s = _segmented;
+    if (s == null) return null;
+    return s.visibleTextRange(
+      viewportHeight: viewportHeight,
+      scrollOffset: scrollOffset,
+    );
+  }
+
+  /// 任意文本偏移的顶边（滚动到查找命中用；内容坐标，含滚动）。
+  double? topOfOffset(int offset) {
+    if (!_ready) return null;
+    return _segmented!.topOfOffset(offset);
+  }
 
   @override
   double? topOfLine(int index) {
     if (!_ready || index < 0 || index >= _lineStarts.length) return null;
-    final e = _editable!;
-    final advance = e.preferredLineHeight;
-    if (!(advance > 0)) return null;
-    return _localTopOf(e, _lineStarts[index], advance) + e.offset.pixels;
+    return _segmented!.topOfLine(index);
   }
 
   @override
@@ -261,25 +285,29 @@ class EditorParagraphGeometry extends EditorLineGeometry {
     final lineStarts = _lineStarts;
     if (lineStarts.isEmpty || !_ready) {
       if (lineStarts.isNotEmpty) onDeferred?.call();
-      return _lastVisible ?? const [];
+      final last = _lastVisible;
+      if (last == null) return const [];
+      final maxIndex = lineStarts.length - 1;
+      if (last.isEmpty || last.last.index <= maxIndex) return last;
+      return [
+        for (final line in last)
+          if (line.index <= maxIndex) line,
+      ];
     }
-    final e = _editable!;
-    final root = _root!;
-    final advance = e.preferredLineHeight;
+    final s = _segmented!;
+    final advance = s.preferredLineHeight;
     if (!(advance > 0) || viewportHeight <= 0) return const [];
+    final root = _root!;
+    final inset = insetOf(s, root).dy;
+    final visibleContentTop = scrollOffset - inset;
+    final visibleContentBottom = scrollOffset + viewportHeight - inset;
+    double contentTopOf(int i) => s.topOfLine(i) ?? 0.0;
 
-    final inset = insetOf(e, root).dy;
-    // 视口底在编辑器局部坐标里的位置。
-    final limit = viewportHeight - inset;
-    double topOf(int i) => _localTopOf(e, lineStarts[i], advance);
-
-    // 二分找视口顶所在逻辑行：行顶边单调递增，取最后一个顶边 ≤ 0 的行
-    // （它可能起于视口上方、仍向下折行进入视口）。
     var lo = 0;
     var hi = lineStarts.length - 1;
     while (lo < hi) {
       final mid = (lo + hi + 1) >> 1;
-      if (topOf(mid) <= 0) {
+      if (contentTopOf(mid) <= visibleContentTop) {
         lo = mid;
       } else {
         hi = mid - 1;
@@ -288,13 +316,15 @@ class EditorParagraphGeometry extends EditorLineGeometry {
 
     final out = <EditorVisibleLine>[];
     for (var i = lo; i < lineStarts.length; i++) {
-      final top = topOf(i);
-      if (top > limit) break;
-      final nextTop = i + 1 < lineStarts.length ? topOf(i + 1) : top + advance;
+      final contentTop = contentTopOf(i);
+      if (contentTop > visibleContentBottom) break;
+      final nextTop = i + 1 < lineStarts.length
+          ? contentTopOf(i + 1)
+          : contentTop + advance;
       out.add(EditorVisibleLine(
         index: i,
-        top: inset + top,
-        height: math.max(advance, nextTop - top),
+        top: inset + contentTop - scrollOffset,
+        height: math.max(advance, nextTop - contentTop),
         advance: advance,
       ));
     }

@@ -142,6 +142,8 @@ PLATFORM_ANY = {
     "smoke_android_daemon_peer_auth.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
+    # AND-48（2026-12-29）：Android 备份白名单契约（Manifest + 两份 XML 规则）。
+    "smoke_android_backup_policy.py",
     # M-A5 发版工程化（2026-12-04）：installer/android 套件、CI J9、签名
     # 口径与 runner 注册的静态契约；纯源码/文本扫描，任意平台可跑。
     "smoke_android_installer_contract.py",
@@ -210,6 +212,9 @@ PLATFORM_ANY = {
     # 不得出现 32 位字样，Dart 侧须按 binaryPlatform 分类而非匹配错误文本。
     # 纯源码审计 + 逻辑表驱动，无设备、无编译器，两平台可跑。
     "smoke_plugin_platform_truth.py",
+    # PLG-57（2026-12-28）：ARM64 原生宿主与架构路由——源码/构建/分发清单
+    # 不变量 + Windows 合成 PE 行为（非 Windows/缺引擎时行为段自 SKIP）。
+    "smoke_plugin_arm64_host.py",
     # 2026-12-07 UI 测试体系：录制 → 场景脚本 → 生成测试的离线链路契约。
     # 这条链路一旦失守会静默失效（坐标全偏或跑不起来），不报错的坏比报错
     # 的更危险。含端到端实跑（采集器 → 生成器），无设备、无编译器可跑。
@@ -346,6 +351,8 @@ ANDROID_SMOKES = {
     "smoke_android_daemon_peer_auth.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
+    # AND-48（2026-12-29）：Android 备份白名单契约（Manifest + 两份 XML 规则）。
+    "smoke_android_backup_policy.py",
     "smoke_android_installer_contract.py",
     "smoke_android_hal_contract.py",
     "smoke_android_hal_engine_host.py",
@@ -1152,6 +1159,8 @@ smoke_files = [
     "smoke_android_daemon_peer_auth.py",
     "smoke_android_resource_pack.py",
     "smoke_android_runtime_base.py",
+    # AND-48（2026-12-29）：Android 备份白名单契约（Manifest + 两份 XML 规则）。
+    "smoke_android_backup_policy.py",
     # M-A5 发版工程化（2026-12-04）：installer/android、CI J9、签名与
     # 平台注册的静态契约，防止打包套件回退成空头。
     "smoke_android_installer_contract.py",
@@ -1406,6 +1415,7 @@ smoke_files = [
     "smoke_android_deploy_hygiene.py",
     "smoke_plugin_bitness_truth.py",
     "smoke_plugin_platform_truth.py",
+    "smoke_plugin_arm64_host.py",
     "smoke_ui_trace_contract.py",
     "smoke_ui_perf_report.py",
     "smoke_plugin_probe_api.py",

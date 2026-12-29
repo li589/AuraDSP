@@ -1,6 +1,7 @@
 // AuraAsioWasapiSink.cpp — AuraDSP 虚拟 ASIO 驱动 WASAPI 直通输出实现
 #include "AuraAsioWasapiSink.h"
 #include "AsioDriverShared.h"
+#include "chain/channel_mask.h"
 
 #include <cstring>
 #include <algorithm>
@@ -85,6 +86,19 @@ bool AuraAsioWasapiSink::OpenOnce(bool allowConfigured) {
     }
 
     m_targetChannels = pMixFormat->nChannels > 0 ? pMixFormat->nChannels : 2;
+    // WIN-20（2026-12-28）：保存端点 dwChannelMask，供 ASIO 驱动把
+    // 引擎规范序输出映射到端点 Windows 位序（6/8 宽 BL/BR 与 SL/SR
+    // 位序不同）。非 EXTENSIBLE 或非法掩码按宽度取规范掩码。
+    m_targetChannelMask = 0;
+    if (pMixFormat->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
+        auto* pExtMask = reinterpret_cast<WAVEFORMATEXTENSIBLE*>(pMixFormat);
+        m_targetChannelMask = pExtMask->dwChannelMask;
+    }
+    m_targetChannelMask =
+        chmap_mask_normalize(m_targetChannels, m_targetChannelMask);
+    if (m_targetChannelMask == 0) {
+        m_targetChannelMask = chmap_mask_canonical(m_targetChannels);
+    }
     // 多声道输出（2026-11-24 W5）：FIFO stride 跟随端点混音格式。
     // 端点声明超过 8 声道属异常，回落立体声——宁可丢环绕也不越界。
     m_fifoStride =
@@ -183,6 +197,7 @@ void AuraAsioWasapiSink::Close() {
         m_pEnumerator = nullptr;
     }
     m_open = false;
+    m_targetChannelMask = 0;
     m_endpointId.clear();
     m_usedConfiguredEndpoint = false;
     m_fifoRead = 0;

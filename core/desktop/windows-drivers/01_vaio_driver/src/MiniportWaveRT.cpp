@@ -14,6 +14,7 @@ Abstract:
 #include "MiniportWaveRTStream.h"
 #include "AuraVaoTables.h"
 #include "ControlDevice.h"
+#include "../../../../../engine/chain/channel_mask.h"
 
 CMiniportWaveRT::CMiniportWaveRT(
     _In_opt_ CAdapterCommon * AdapterCommon
@@ -384,17 +385,23 @@ CMiniportWaveRT::DataRangeIntersection(
         RETURN_STATUS(STATUS_NO_MATCH);
     }
 
+    // WIN-20（2026-12-28）：非零 dwChannelMask 必须落在该宽度的已知
+    // 布局内（2/4/6/8 规范掩码 + 5.1 back/side、7.1 wide/surround）；
+    // 未知/非法直接拒绝，不再原样回写让桥按固定序误读。0 仍按宽度
+    // 取规范掩码；已知异序掩码保留原值并写入共享头，由桥映射到引擎序。
     if (reqChannelMask == 0)
     {
-        switch (reqChannels)
+        reqChannelMask = chmap_mask_canonical((int)reqChannels);
+    }
+    else
+    {
+        const unsigned normalized =
+            chmap_mask_normalize((int)reqChannels, (unsigned)reqChannelMask);
+        if (normalized == 0)
         {
-        case 1: reqChannelMask = KSAUDIO_SPEAKER_MONO; break;
-        case 2: reqChannelMask = KSAUDIO_SPEAKER_STEREO; break;
-        case 4: reqChannelMask = KSAUDIO_SPEAKER_QUAD; break;
-        case 6: reqChannelMask = KSAUDIO_SPEAKER_5POINT1_SURROUND; break;
-        case 8: reqChannelMask = KSAUDIO_SPEAKER_7POINT1_SURROUND; break;
-        default: reqChannelMask = 0; break;
+            RETURN_STATUS(STATUS_NO_MATCH);
         }
+        reqChannelMask = normalized;
     }
 
     ULONG requiredSize = isExtensible ? sizeof(KSDATAFORMAT_WAVEFORMATEXTENSIBLE) : sizeof(KSDATAFORMAT_WAVEFORMATEX);

@@ -49,7 +49,7 @@ class WindowsPlan:
     name = "windows"
 
     # ---- 门禁 ----
-    def preflight(self, tiers: list[str]) -> list[Gate]:
+    def preflight(self, tiers: list[str], *, strict: bool = False) -> list[Gate]:
         gates: list[Gate] = []
 
         staging_ok = (paths.STAGING_DIR / "auradsp_app.exe").is_file()

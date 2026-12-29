@@ -38,6 +38,27 @@ def main():
     check('channel_map_test_rc0', r.returncode == 0,
           f'rc={r.returncode}')
     check('channel_map_test_all_pass', 'ALL PASS' in r.stdout)
+
+    def read(rel):
+        with open(os.path.join(ROOT, rel), encoding='utf-8', errors='replace') as f:
+            return f.read()
+
+    ipc = read('core/desktop/windows-drivers/common/AuraVaioIpc.h')
+    check('vaio_ipc_channel_mask_field',
+          'ULONG               ChannelMask;' in ipc and 'Reserved[10]' in ipc)
+    drv = read('core/desktop/windows-drivers/01_vaio_driver/src/MiniportWaveRT.cpp')
+    check('vaio_driver_validates_channel_mask',
+          'chmap_mask_normalize((int)reqChannels' in drv and
+          'STATUS_NO_MATCH' in drv)
+    bridge = read('core/desktop/windows-drivers/bridge/vaio_bridge/VaioBridge.cpp')
+    check('vaio_bridge_permutes_ring_input_by_mask',
+          'pHeader->ChannelMask' in bridge and
+          'chmap_mask_permute_to_engine' in bridge)
+    check('vaio_bridge_writes_processed_ring_in_mask_order',
+          'chmap_mask_remap(g_vaio.scratchProcRing' in bridge)
+    sync = read('core/desktop/windows-drivers/bridge/vaio_bridge/VaioFormatSync.cpp')
+    check('vaio_format_sync_uses_canonical_mask',
+          'chmap_mask_canonical(ch)' in sync)
     print(f"== smoke_channel_map: {'FAIL' if FAIL else 'PASS'} "
           f"({len(FAIL)} failures) ==")
     return 1 if FAIL else 0

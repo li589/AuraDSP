@@ -1,4 +1,4 @@
-"""驱动配置包 `auradsp-driver-loopback_<ver>_all.deb`（规格：03 §6）。
+"""驱动配置包 `auradsp-driver-loopback_<ver>-<rev>_all.deb`（规格：03 §6）。
 
 纯配置包，零二进制：固化 snd-aloop 的开机加载与模块参数，并附自检脚本。
 `Architecture: all` 与 `Depends: kmod` 是刻意的——它可以在任何架构上装，
@@ -14,10 +14,16 @@ from email.utils import formatdate
 from pathlib import Path
 
 from ..common import die, log
+from ..naming import DRIVER_REVISION
 from . import perms
 
 PKG_NAME = "auradsp-driver-loopback"
 MAINTAINER = "AuraDSP Project <3119317786@qq.com>"
+
+
+def package_version(version: str) -> str:
+    """驱动包 Debian 版本：`{app_version}-{DRIVER_REVISION}`（INS-03）。"""
+    return f"{version}-{DRIVER_REVISION}"
 
 CHECK_SCRIPT = """\
 #!/bin/bash
@@ -128,10 +134,11 @@ options snd-aloop index=2 enable=1
 
 def changelog_text(version: str, when: str | None = None) -> str:
     stamp = when or formatdate(localtime=True)
+    pkg_ver = package_version(version)
     return (
-        f"{PKG_NAME} ({version}) stable; urgency=medium\n"
+        f"{PKG_NAME} ({pkg_ver}) stable; urgency=medium\n"
         "\n"
-        f"  * Release {version}.\n"
+        f"  * Release {version} (driver revision {DRIVER_REVISION}).\n"
         "\n"
         f" -- {MAINTAINER}  {stamp}\n"
     )
@@ -168,11 +175,11 @@ def build(version: str, out_dir: Path) -> Path:
         perms.make_executable(check)
 
         (pkg / "DEBIAN/control").write_text(
-            CONTROL.format(version=version), encoding="utf-8")
+            CONTROL.format(version=package_version(version)), encoding="utf-8")
         (pkg / "DEBIAN/postinst").write_text(POSTINST, encoding="utf-8")
         perms.make_executable(pkg / "DEBIAN/postinst")
 
-        deb = out_dir / f"{PKG_NAME}_{version}_all.deb"
+        deb = out_dir / f"{PKG_NAME}_{package_version(version)}_all.deb"
         with perms.atomic_output(deb) as tmp_deb:
             r = subprocess.run(["dpkg-deb", "--build", "--root-owner-group",
                                 str(pkg), str(tmp_deb)],

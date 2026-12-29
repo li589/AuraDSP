@@ -1271,9 +1271,10 @@ DWORD AuraAsioDriver::PumpLoop() {
 
             // 1. WASAPI 物理渲染汇直通推流（W5 多声道）
             // 端点宽度决定路径：立体声端点维持原折叠推流（逐样本
-            // 等价）；端点多声道且流不宽于端点时离散直通；流更宽时
-            // 用同一张 chmap 表下混到端点宽度。下混目标缓冲按 8 声道
-            // 上限在 createBuffers 分配，RT 路径零分配。
+            // 等价）；端点多声道统一按端点 dwChannelMask 把引擎规范
+            // 序映射到 Windows 位序（WIN-20/56：6/8 宽 BL/BR 与
+            // SL/SR 位序不同，窄流进宽端点也按同一张表放置/折叠）。
+            // 目标缓冲按 8 声道上限在 createBuffers 分配，RT 路径零分配。
             // 端点声明 >8 声道时汇 FIFO stride 回落 2（见 sink Open），
             // 此处同口径按立体声折叠推流，避免 m_multiOut（8 宽上限
             // 分配）被 sinkCh 步进写穿。
@@ -1283,22 +1284,10 @@ DWORD AuraAsioDriver::PumpLoop() {
             const int sinkCh = (sinkChRaw > (int)kMaxChannels) ? 2 : sinkChRaw;
             if (sinkCh <= 2) {
                 sink->PushSamples(m_foldL, m_foldR, m_bufferSize, m_sampleRate);
-            } else if (ch < sinkCh) {
-                // WIN-01：窄流进宽端点必须按 channel_map 离散放置，
-                // 前缀直推会把 4 宽 BL/BR 落到 6/8 宽 C/LFE 位。
-                chmap_scatter_discrete(m_proc, (int)ch, m_multiOut, sinkCh,
-                                       (int)m_bufferSize);
-                sink->PushSamplesInterleaved(m_multiOut, sinkCh,
-                                             m_bufferSize, m_sampleRate);
-            } else if (ch == sinkCh) {
-                sink->PushSamplesInterleaved(m_proc, (int)ch,
-                                             m_bufferSize, m_sampleRate);
             } else {
-                for (long i = 0; i < m_bufferSize; ++i) {
-                    chmap_fold_frame(m_proc + i * ch, (int)ch,
-                                     m_multiOut + (size_t)i * (size_t)sinkCh,
-                                     sinkCh);
-                }
+                chmap_mask_remap(m_proc, (int)ch, m_multiOut, sinkCh,
+                                 sink->GetTargetChannelMask(),
+                                 (int)m_bufferSize);
                 sink->PushSamplesInterleaved(m_multiOut, sinkCh,
                                              m_bufferSize, m_sampleRate);
             }

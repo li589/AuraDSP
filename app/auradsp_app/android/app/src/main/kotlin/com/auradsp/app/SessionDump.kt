@@ -11,8 +11,13 @@ import android.content.Context
  *
  * 另解析 `allowPlaybackCapture=..., packageName=...` 日志段：被应用自己
  * 声明禁止捕获（ALLOW_CAPTURE_BY_NONE）的包在 UI 里要如实标注。
+ *
+ * AND-20（2026-12-29）：与守护进程 SessionParser 同口径，排除自身 uid
+ * 与 audioserver（1047）。
  */
 object SessionDump {
+    /** Android AID_AUDIOSERVER（与守护进程 SessionParser.AID_AUDIOSERVER 同值）。 */
+    const val AID_AUDIOSERVER = 1047
     data class Entry(
         val sessionId: Int,
         val uid: Int,
@@ -62,7 +67,7 @@ object SessionDump {
         for (m in matches) {
             val sid = m.groupValues[1].toIntOrNull() ?: continue
             val uid = m.groupValues[2].toIntOrNull() ?: continue
-            if (uid == selfUid) continue
+            if (uid == selfUid || uid == AID_AUDIOSERVER) continue
             val contentType = m.groupValues[3]
             val usage = m.groupValues[4]
             val pkg = pkgOfUid(uid) ?: uid.toString()

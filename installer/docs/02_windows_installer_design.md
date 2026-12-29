@@ -131,6 +131,22 @@ NoRepair = 1
 URLInfoAbout = "https://github.com/AuraDSP/AuraDSP"
 ```
 
+**静默/自动模式退出码（INS-51）**：`/silent`、`--silent`、`/S` 以及提权续跑
+`--auto-start` / `--auto-uninstall` 统一按以下退出码结束；bootstrapper 等待
+向导结束并透传其退出码（交互模式保持原行为：正常关闭返回 0，错误页由用户关闭）。
+
+| 码 | 含义 | 触发条件 |
+|---|---|---|
+| 0 | 成功 | 安装/卸载完成，无降级、无需重启 |
+| 1 | 失败 | 安装/卸载失败、参数/受保护会话校验失败、载荷/摘要错误、未预期异常 |
+| 2 | 降级完成 | `EngineResult.ok == true` 且 `degradedReasons` 非空（如跳过特权步骤、提权被拒后继续） |
+| 3 | 需重启 | 安装/卸载完成但 VAIO 驱动返回 `kDriverRebootRequired`（`EngineResult.rebootRequired`） |
+| 4 | 需提权/提权被拒且无法继续 | 静默下需要提权但 UAC 被拒/无法发起，且不能降级继续 |
+
+优先级：`1 > 4 > 3 > 2 > 0`（同时命中多项时取优先级最高者）。
+`QuietUninstallString` 保持 `"<InstallDir>\uninstall.exe" /silent`，脚本可据退出码
+判断卸载结果；静默早期失败（参数/完整性/会话校验）不弹 MessageBox，直接返回 1。
+
 ### 4.4 卸载机制设计 (`uninstall.exe`)
 安装过程中，安装程序会在目标安装目录留下一个自卸载程序 `uninstall.exe` 以及一份已安装文件清单 `install_manifest.json`：
 1. **防止自杀锁**：`uninstall.exe` 运行时，先自我拷贝一份到 `%TEMP%\AuraDSP_Uninstall\` 运行，释放安装目录中的句柄。
