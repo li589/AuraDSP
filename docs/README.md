@@ -59,6 +59,7 @@
 
 ### 3.2 Android 路线
 - [Android开发路线与目录重组及首批跨平台兼容方案-2026-12-02.md](10-架构/Android开发路线与目录重组及首批跨平台兼容方案-2026-12-02.md) — **现行规划（2026-12-02）**：Android 双形态开发路线（M-A0~M-A6，明确 App 自带全套流程 + Root 连接 Magisk/KSU 破除后台/权限/OEM 限制 + 预留 HiFi-USB DAC 直通）、全仓目录结构重组优化（Dir-P0~Dir-P3）与第一批跨平台兼容改造实施方案（Batch 1：B1-T1~B1-T5）
+- [Android插件运行时立项与可行性评估-2026-12-30.md](20-执行/Android插件运行时立项与可行性评估-2026-12-30.md) — APR Android 插件运行时立项建议：Android NDK 原生 CLAP/VST3 主线、Linux 用户态兼容实验线、VST2 准入门槛、GUI/隔离/发行边界与 P0–P4 验收计划
 - [M0-Android音频政策专项调研.md](10-架构/M0-Android音频政策专项调研.md) — Android 音频政策调研
 - [Spike2-AIDL效果库验证报告.md](30-审查/Spike2-AIDL效果库验证报告.md) — AIDL 效果 HAL 端到端验证（Enforcing 下通过）
 

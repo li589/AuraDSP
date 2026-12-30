@@ -1299,6 +1299,9 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   Timer? _longPressTimer;
   Offset? _longPressStart;
   bool _revealScheduled = false;
+  bool _touchScrolling = false;
+  bool _longPressSelecting = false;
+  int? _pendingTouchTapOffset;
 
   RenderSegmentedEditor? get _renderObject {
     final ro = _renderKey.currentContext?.findRenderObject();
@@ -1451,14 +1454,22 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
       final start = _longPressStart;
       _longPressStart = null;
       if (start == null) return;
-      _dragging = false;
-      _dragAnchor = null;
+      _touchScrolling = false;
+      _longPressSelecting = true;
+      _pendingTouchTapOffset = null;
+      _tapCount = 0;
+      _lastTapTime = null;
+      _lastTapPosition = null;
       final textPos = ro.getPositionForViewportOffset(start);
       final range = ro.wordBoundaryAt(textPos.offset);
       widget.controller.selection = TextSelection(
         baseOffset: range.start,
         extentOffset: range.end,
       );
+      // 长按触发选区后继续拖动即扩选（主流移动端编辑器语义）。
+      _dragging = true;
+      _dragAnchor = range.start;
+      _lastDragPosition = start;
       _startBlink();
       final boxes = ro.boxesForSelection(widget.controller.selection);
       Offset? primary;
@@ -1750,6 +1761,9 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     widget.focusNode.requestFocus();
     _stopAutoScroll();
     _cancelLongPress();
+    _touchScrolling = false;
+    _longPressSelecting = false;
+    _pendingTouchTapOffset = null;
     final pos = event.localPosition;
     _lastDragPosition = pos;
     final isSecondary = (event.buttons & kSecondaryButton) != 0 ||
@@ -1802,7 +1816,33 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     }
     final textPos = ro.getPositionForViewportOffset(pos);
     final offset = textPos.offset;
-    if (_tapCount == 1) {
+    final isTouch = event.kind == PointerDeviceKind.touch ||
+        event.kind == PointerDeviceKind.stylus ||
+        event.kind == PointerDeviceKind.invertedStylus;
+    if (isTouch && !shift) {
+      // A-08：触摸单指滑动默认滚动脚本，不拖选；只有长按才进入选区。
+      if (_tapCount == 1) {
+        _pendingTouchTapOffset = offset;
+        _dragging = false;
+        _dragAnchor = null;
+      } else if (_tapCount == 2) {
+        final range = ro.wordBoundaryAt(offset);
+        widget.controller.selection = TextSelection(
+          baseOffset: range.start,
+          extentOffset: range.end,
+        );
+        _dragging = false;
+        _dragAnchor = null;
+      } else {
+        final range = ro.lineRangeAt(offset);
+        widget.controller.selection = TextSelection(
+          baseOffset: range.start,
+          extentOffset: range.end,
+        );
+        _dragging = false;
+        _dragAnchor = null;
+      }
+    } else if (_tapCount == 1) {
       if (shift) {
         final base = widget.controller.selection.isValid
             ? widget.controller.selection.baseOffset
@@ -1839,9 +1879,7 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
       _dragAnchor = null;
     }
     _startBlink();
-    if (event.kind == PointerDeviceKind.touch ||
-        event.kind == PointerDeviceKind.stylus ||
-        event.kind == PointerDeviceKind.invertedStylus) {
+    if (isTouch) {
       _startLongPress(pos);
     }
   }
@@ -1852,6 +1890,7 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     if (longPressStart != null &&
         (event.localPosition - longPressStart).distance > 8) {
       _cancelLongPress();
+      _pendingTouchTapOffset = null;
     }
     if (!_dragging || _dragAnchor == null) return;
     final ro = _renderObject;
@@ -1867,17 +1906,56 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   void _onPointerUp(PointerUpEvent event) {
     _cancelLongPress();
     _stopAutoScroll();
+    final pendingTap = _pendingTouchTapOffset;
+    if (pendingTap != null && !_touchScrolling && !_longPressSelecting) {
+      widget.controller.selection =
+          TextSelection.collapsed(offset: pendingTap);
+      _startBlink();
+    }
+    _pendingTouchTapOffset = null;
     _dragging = false;
     _dragAnchor = null;
     _lastDragPosition = null;
+    _touchScrolling = false;
+    _longPressSelecting = false;
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
     _cancelLongPress();
     _stopAutoScroll();
+    _pendingTouchTapOffset = null;
     _dragging = false;
     _dragAnchor = null;
     _lastDragPosition = null;
+    _touchScrolling = false;
+    _longPressSelecting = false;
+  }
+
+  void _onTouchVerticalDragStart(DragStartDetails details) {
+    if (_longPressSelecting) return;
+    _cancelLongPress();
+    _touchScrolling = true;
+    _pendingTouchTapOffset = null;
+    _tapCount = 0;
+    _lastTapTime = null;
+    _lastTapPosition = null;
+    _hideContextMenu();
+  }
+
+  void _onTouchVerticalDragUpdate(DragUpdateDetails details) {
+    if (_longPressSelecting) return;
+    final ctrl = widget.scrollController;
+    if (!ctrl.hasClients) return;
+    final pos = ctrl.position;
+    final delta = details.primaryDelta ?? 0.0;
+    final target = (pos.pixels - delta)
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        .toDouble();
+    if ((target - pos.pixels).abs() > 0.01) ctrl.jumpTo(target);
+  }
+
+  void _onTouchVerticalDragEnd(DragEndDetails details) {
+    _touchScrolling = false;
   }
 
   void _updateAutoScroll(Offset localPosition) {
@@ -2070,6 +2148,17 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
         );
         return MouseRegion(
           cursor: SystemMouseCursors.text,
+          child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          supportedDevices: const {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.stylus,
+            PointerDeviceKind.invertedStylus,
+          },
+          onVerticalDragStart: _onTouchVerticalDragStart,
+          onVerticalDragUpdate: _onTouchVerticalDragUpdate,
+          onVerticalDragEnd: _onTouchVerticalDragEnd,
+          onVerticalDragCancel: () => _touchScrolling = false,
           child: Listener(
           behavior: HitTestBehavior.opaque,
           onPointerSignal: _onPointerSignal,
@@ -2164,6 +2253,7 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
               ),
             ],
           ),
+        ),
         ),
         );
       },

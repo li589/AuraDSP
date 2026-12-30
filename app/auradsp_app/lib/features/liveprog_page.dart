@@ -1547,7 +1547,8 @@ dbg = 0;
                 },
           borderRadius: BorderRadius.circular(AuraRadius.sm),
           child: Container(
-            height: pillContext.touchTargetAtLeast(28),
+            // A-08：手机窄屏目标切换胶囊压到 32（桌面指针仍 28）。
+            height: pillContext.compactTouchTargetAtLeast(28),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: selected

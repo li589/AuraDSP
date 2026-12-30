@@ -125,8 +125,9 @@ Future<void> _tapAtTime(WidgetTester tester, Offset pos, Duration t) async {
 }
 
 Future<void> _dragAtTime(
-    WidgetTester tester, Offset from, Offset delta, Duration t) async {
-  final g = await tester.createGesture();
+    WidgetTester tester, Offset from, Offset delta, Duration t,
+    {PointerDeviceKind kind = PointerDeviceKind.touch}) async {
+  final g = await tester.createGesture(kind: kind);
   await g.down(from, timeStamp: t);
   await g.moveBy(delta, timeStamp: t + const Duration(milliseconds: 10));
   await g.up(timeStamp: t + const Duration(milliseconds: 20));
@@ -320,10 +321,10 @@ void main() {
       expect(ctrl.selection.baseOffset, tapOffset);
       expect(tapOffset, greaterThan(0));
 
-      // 拖选（等过双击判定窗口）。
+      // 桌面鼠标拖选（等过双击判定窗口）。
       final dragEnd = pos + const Offset(240, 0);
       await _dragAtTime(tester, pos, const Offset(240, 0),
-          const Duration(milliseconds: 400));
+          const Duration(milliseconds: 400), kind: PointerDeviceKind.mouse);
       final dragEndOffset =
           ro.getPositionForViewportOffset(viewportLocal(dragEnd)).offset;
       expect(ctrl.selection.isCollapsed, isFalse);
@@ -346,6 +347,56 @@ void main() {
       expect(ctrl.selection.end, line.end);
       expect(ctrl.selection.start, 0);
       expect(ctrl.selection.end, code.length);
+    });
+
+    testWidgets('触摸上下滑动滚动脚本，不触发拖选；长按后才进入选区', (
+      tester,
+    ) async {
+      final code = _bigSingleLine();
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await _pumpPage(tester, model, code);
+      final rect = tester.getRect(find.byType(SegmentedCodeEditor));
+      final seg = tester.widget<SegmentedCodeEditor>(
+        find.byType(SegmentedCodeEditor),
+      );
+      final ctrl = _controller(tester);
+      final ro = _segmented(tester);
+      seg.scrollController.jumpTo(0);
+      ctrl.selection = TextSelection.collapsed(
+        offset: ro.getPositionForViewportOffset(const Offset(20, 20)).offset,
+      );
+      await tester.pump();
+
+      // 触摸上滑：应滚动脚本，选区保持折叠。
+      final start = rect.center + const Offset(0, 120);
+      final end = rect.center - const Offset(0, 120);
+      final scrollGesture = await tester.startGesture(start);
+      await scrollGesture.moveTo(start - const Offset(0, 80));
+      await tester.pump();
+      await scrollGesture.moveTo(end);
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(seg.scrollController.offset, greaterThan(0),
+          reason: '触摸上滑必须滚动脚本');
+      expect(ctrl.selection.isCollapsed, isTrue,
+          reason: '触摸滑动不得把脚本变成选区');
+      await scrollGesture.up();
+      await tester.pump();
+
+      // 长按后才选词并进入选区；继续拖动扩选。
+      final target = rect.topLeft + const Offset(80, 80);
+      final longPress = await tester.startGesture(target);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(ctrl.selection.isCollapsed, isFalse,
+          reason: '长按必须进入选区');
+      final startOffset = ctrl.selection.start;
+      await longPress.moveBy(const Offset(0, 80));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(ctrl.selection.isCollapsed, isFalse);
+      expect(ctrl.selection.end, greaterThan(startOffset));
+      await longPress.up();
+      await tester.pump();
     });
 
     testWidgets('键盘上下、PageUp/PageDown 与 Ctrl+A', (tester) async {
@@ -651,7 +702,10 @@ void main() {
       await tester.pump();
       final dragStart = rect.topLeft + const Offset(200, 100);
       final dragEdge = rect.topLeft + Offset(200, rect.height - 4);
-      final drag = await tester.startGesture(dragStart);
+      final drag = await tester.startGesture(
+        dragStart,
+        kind: PointerDeviceKind.mouse,
+      );
       await tester.pump();
       await drag.moveTo(dragEdge);
       await tester.pump(const Duration(milliseconds: 80));
