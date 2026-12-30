@@ -693,7 +693,11 @@ extension StateEvents on AppModel {
         }
         // 持久化的是 VB 模式：就绪后自动进桥（与用户上次状态一致）。
         if (audioMode == 'vbcallback') {
-          _sendVizProducerCommand({'cmd': 'vbmode', 'on': true});
+          _sendVizProducerCommand({
+            'cmd': 'vbmode',
+            'on': true,
+            'channels': _vbDesiredChannels(),
+          });
         }
         // 插件级预设数据：厂商表 + 编辑器隔离名单（引擎跳过 removed()），
         // 就绪后加载并下发 close 名单；同时检查上一进程崩溃日志做自动登记。

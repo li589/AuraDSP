@@ -140,7 +140,7 @@ void main() {
       reason: 'VB/ASIO/VAIO 三桥启动回放都必须跳过 liveprog 字符串',
     );
     for (final marker in [
-      'Future<void> startVbBridge() async',
+      'Future<void> startVbBridge({',
       'Future<void> startAsioBridge(',
       'Future<void> startVaioBridge(',
     ]) {

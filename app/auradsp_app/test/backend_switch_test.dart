@@ -140,7 +140,7 @@ void main() {
     // 三处切换的真实函数体（剥注释后提取）：断言限定在函数体内，
     // 注释/死代码/别处同名字样不能冒充（TST2-16）。
     final startBodies = <String, String>{
-      'Future<void> startVbBridge() async': 'vb!.start(',
+      'Future<void> startVbBridge({': 'vb!.start(',
       'Future<void> startAsioBridge({': 'ab!.start(',
       'Future<void> startVaioBridge({': 'vaio!.start(',
     };
@@ -212,7 +212,7 @@ void main() {
         'void stopVbBridge()',
         'void stopAsioBridge()',
         'void stopVaioBridge()',
-        'Future<void> startVbBridge() async',
+        'Future<void> startVbBridge({',
         'Future<void> startAsioBridge({',
         'Future<void> startVaioBridge({',
       ]) {

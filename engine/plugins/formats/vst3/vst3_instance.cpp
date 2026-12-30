@@ -1082,7 +1082,7 @@ public:
                     AURADSP_DBG_S("[DBG VST3] m_controller->setComponentState res=" << csRes);
                 }
             }
-        }, 10000);
+        }, 30000);
         if (!taskRan || !initErr.empty()) {
             m_meta.isCompatible = false;
             m_meta.errorMessage = taskRan ? initErr : "VST3 main thread task timeout during load";
@@ -1265,7 +1265,7 @@ public:
         if (m_pump && m_pump->isReady() && !m_pump->isPumpThread()) {
             bool ok = false;
             bool ran = m_pump->postTaskAndWait(
-                [&]() { ok = activateImpl(sampleRate, maxBlockSize); }, 10000);
+                [&]() { ok = activateImpl(sampleRate, maxBlockSize); }, 20000);
             if (!ran) m_threadAbandoned.store(true, std::memory_order_release);
             return ran && ok;
         }
@@ -1890,7 +1890,7 @@ public:
         // MessageManager 线程假设得以满足；旧结构里 attached 跑在临时编辑器
         // 线程（≠ initialize 线程），Auto-Tune EFX+ 等插件因此挂死（白框）。
         bool ok = false;
-        bool done = m_pump->postTaskAndWait([&]() { ok = showEditorOnPumpThread(); }, 8000);
+        bool done = m_pump->postTaskAndWait([&]() { ok = showEditorOnPumpThread(); }, 15000);
         if (!done) {
             AURADSP_WARN("[DBG VST3 showEditor] WARNING: show task timed out; abandoning instance");
             m_threadAbandoned.store(true, std::memory_order_release);

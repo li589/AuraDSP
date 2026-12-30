@@ -6,6 +6,7 @@ import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/plugins/plugin_manager.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/engine/auradsp_ffi.dart';
 import 'package:auradsp_app/features/chain/chain_spectrum_analyzer.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
@@ -330,8 +331,9 @@ void main() {
       await tester.ensureVisible(dropdown);
       await tester.pumpAndSettle();
       final rect = tester.getRect(dropdown);
-      expect(rect.height, greaterThanOrEqualTo(44),
-          reason: '下拉按钮本体（非容器）触屏命中高必须 >= 44: $rect');
+      // A-08：手机窄屏（<600）触屏命中区由 44 收紧到 36，避免控件纵向过大。
+      expect(rect.height, greaterThanOrEqualTo(AuraTouchTargets.narrowMin),
+          reason: '下拉按钮本体（非容器）触屏命中高必须 >= 36: $rect');
       await tester.tapAt(Offset(rect.center.dx, rect.top + 3));
       await tester.pumpAndSettle();
       expect(find.text('全部'), findsWidgets,

@@ -707,9 +707,9 @@ class _VisualizerPageState extends State<VisualizerPage> {
                       ? EdgeInsets.zero
                       : EdgeInsets.fromLTRB(
                           context.responsivePageX,
-                          AuraSpace.pageTop,
+                          context.isMobile ? 8 : AuraSpace.pageTop,
                           context.responsivePageX,
-                          AuraSpace.pageBottom,
+                          context.isMobile ? 6 : AuraSpace.pageBottom,
                         ),
                   child: Center(
                     child: ConstrainedBox(

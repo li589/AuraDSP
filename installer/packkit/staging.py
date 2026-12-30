@@ -39,7 +39,10 @@ def prepare_staging_copy(args) -> tuple[tempfile.TemporaryDirectory, Path]:
     """把 staging 复制到临时目录并应用资源策略（原 staging 不动）。"""
     td = tempfile.TemporaryDirectory(prefix="auradsp-staging-")
     work = Path(td.name) / "staging"
-    shutil.copytree(args.staging, work)
+    # 绿色目录运行后会在 exe 旁生成 portable_data/（用户配置/会话/插件
+    # 数据），不得随便携包或 Setup 载荷分发。
+    shutil.copytree(args.staging, work,
+                    ignore=shutil.ignore_patterns("portable_data"))
     records = apply_resources(work, args.resources, args.packs_dir, args.what_if,
                               platform="windows")
     apply_defaults(work, args.what_if)

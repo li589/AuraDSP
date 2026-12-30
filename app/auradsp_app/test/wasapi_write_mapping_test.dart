@@ -43,10 +43,10 @@ void main() {
   });
 
   group('wasapiOutputChannelMap（按设备 dwChannelMask 输出）', () {
-    test('8ch 7.1 Surround (0x63F) 输出按 Windows 位序对调 SL/SR 与 BL/BR', () {
+    test('8ch 7.1 Surround (0x63F) 输出恒等（项目序 FL FR C LFE SL SR BL BR）', () {
       expect(
         wasapiOutputChannelMap(8, 8, 0x63F),
-        equals(<int>[0, 1, 2, 3, 6, 7, 4, 5]),
+        equals(<int>[0, 1, 2, 3, 4, 5, 6, 7]),
       );
     });
 
@@ -68,24 +68,24 @@ void main() {
       );
     });
 
-    test('4ch Quad 到 8ch 7.1 Surround 落 BL/BR 槽（4/5）', () {
+    test('4ch Quad 到 8ch 7.1 Surround 落 BL/BR 槽（6/7）', () {
       expect(
         wasapiOutputChannelMap(4, 8, 0x63F),
-        equals(<int>[0, 1, -1, -1, 2, 3, -1, -1]),
+        equals(<int>[0, 1, -1, -1, -1, -1, 2, 3]),
       );
     });
 
-    test('6ch 到 8ch 7.1 Surround 的 SL/SR 落侧环绕槽（6/7）', () {
+    test('6ch 到 8ch 7.1 Surround 的 SL/SR 落侧环绕槽（4/5）', () {
       expect(
         wasapiOutputChannelMap(6, 8, 0x63F),
-        equals(<int>[0, 1, 2, 3, -1, -1, 4, 5]),
+        equals(<int>[0, 1, 2, 3, 4, 5, -1, -1]),
       );
     });
 
     test('非法掩码回落规范序映射', () {
       expect(
         wasapiOutputChannelMap(4, 8, 0),
-        equals(<int>[0, 1, -1, -1, 2, 3, -1, -1]),
+        equals(<int>[0, 1, -1, -1, -1, -1, 2, 3]),
       );
     });
   });

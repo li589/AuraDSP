@@ -381,7 +381,7 @@ public:
                 if (!m_meta.isCompatible) return;
                 ok = true;
             },
-            5000);
+            15000);
 
         if (!ran) {
             m_threadAbandoned.store(true, std::memory_order_release);
@@ -508,7 +508,7 @@ public:
                                      std::memory_order_release);
                                  ok = true;
                              },
-                             5000, &outcome);
+                             10000, &outcome);
         /* T7（2026-12-17，owner 裁定 A）：CancelledBeforeStart = 任务从未
          * 执行（队列满/泵停/超时前取消），捕获栈未被触碰，实例可恢复，
          * 不再永久隔离。Ran/RanLate 都表示任务已执行并返回；Threw 才是
@@ -714,7 +714,7 @@ public:
         if (!m_pump || !m_pump->isReady()) return false;
 
         bool ok = false;
-        const bool done = m_pump->postTaskAndWait([&]() { ok = showEditorOnPumpThread(); }, 8000);
+        const bool done = m_pump->postTaskAndWait([&]() { ok = showEditorOnPumpThread(); }, 15000);
         if (!done) {
             m_threadAbandoned.store(true, std::memory_order_release);
             return false;

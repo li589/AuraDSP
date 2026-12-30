@@ -50,11 +50,13 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
           child: AnimatedContainer(
             duration: AuraDur.fast,
             constraints: BoxConstraints(
-              minHeight: context.touchTargetAtLeast(30),
+              minHeight: dense
+                  ? context.compactTouchTargetAtLeast(30)
+                  : context.touchTargetAtLeast(30),
             ),
             padding: EdgeInsets.symmetric(
-              horizontal: dense ? 8 : 10,
-              vertical: dense ? 4 : 6,
+              horizontal: dense ? 7 : 10,
+              vertical: dense ? 3 : 6,
             ),
             decoration: BoxDecoration(
               color: isOpen
@@ -75,29 +77,29 @@ class VisualizerStyleDropdownButton extends StatelessWidget {
                   selectedStyle == VisualizerStyle.projectM
                       ? Icons.auto_awesome_motion_rounded
                       : selectedStyle.icon,
-                  size: dense ? 15 : 16,
+                  size: dense ? 14 : 16,
                   color: p.accent,
                 ),
-                SizedBox(width: dense ? 6 : 8),
+                SizedBox(width: dense ? 4 : 8),
                 ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: dense ? 140 : 180),
+                  constraints: BoxConstraints(maxWidth: dense ? 100 : 180),
                   child: Text(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: dense ? 11.5 : 12,
+                      fontSize: dense ? 11 : 12,
                       fontWeight: FontWeight.w600,
                       color: p.text,
                     ),
                   ),
                 ),
-                SizedBox(width: dense ? 4 : 6),
+                SizedBox(width: dense ? 3 : 6),
                 Icon(
                   isOpen
                       ? Icons.keyboard_arrow_up_rounded
                       : Icons.keyboard_arrow_down_rounded,
-                  size: dense ? 15 : 16,
+                  size: dense ? 14 : 16,
                   color: p.textDim,
                 ),
               ],
@@ -505,16 +507,20 @@ class _VisualizerActionButtonState extends State<VisualizerActionButton> {
                 curve: AuraCurve.standard,
                 // 显式宽高：alignment 会让 AnimatedContainer 在 Wrap
                 // 里撑满整行宽（底栏折成 4 行、矮舞台溢出）。
-                width: context.touchTargetAtLeast(32),
-                height: context.touchTargetAtLeast(32),
+                width: widget.dense
+                    ? context.compactTouchTargetAtLeast(32)
+                    : context.touchTargetAtLeast(32),
+                height: widget.dense
+                    ? context.compactTouchTargetAtLeast(32)
+                    : context.touchTargetAtLeast(32),
                 alignment: Alignment.center,
-                padding: EdgeInsets.all(widget.dense ? 5 : 7),
+                padding: EdgeInsets.all(widget.dense ? 4 : 7),
                 decoration: BoxDecoration(
                   color: bg,
                   borderRadius: BorderRadius.circular(AuraRadius.sm),
                   border: border,
                 ),
-                child: Icon(widget.icon, size: widget.dense ? 16 : 18,
+                child: Icon(widget.icon, size: widget.dense ? 15 : 18,
                     color: iconColor),
               ),
             ),
@@ -551,7 +557,9 @@ class VisualizerStepButton extends StatelessWidget {
     final enabled = onPressed != null;
     // 2026-12-27 用户反馈：上一/下一预设按钮改为纵向撑满、横向略窄的
     // 圆角长条矩形（旧 OutlinedButton 默认 StadiumBorder 呈圆形，占宽大）。
-    final height = context.touchTargetAtLeast(32);
+    final height = dense
+        ? context.compactTouchTargetAtLeast(32)
+        : context.touchTargetAtLeast(32);
     final width = height * 0.78;
     return Semantics(
       button: true,

@@ -200,9 +200,16 @@ int chmapMaskNormalize(int ch, int mask) {
 }
 
 /// Windows 位序位置 i → 引擎规范序位置 map[i]；非法/未知返回 null。
+/// 2026-12-30 owner 真机裁定：7.1（0x63F）按 FL FR C LFE SL SR BL BR
+/// 恒等直通，WAV/设备/VB 总线与引擎序一致。
 List<int>? chmapMaskWinToEng(int ch, int mask) {
   final norm = chmapMaskNormalize(ch, mask);
   if (norm == 0) return null;
+  if (ch == 8 && norm == (kChMaskWinFL | kChMaskWinFR | kChMaskWinC |
+      kChMaskWinLFE | kChMaskWinSL | kChMaskWinSR |
+      kChMaskWinBL | kChMaskWinBR)) {
+    return List<int>.generate(8, (i) => i);
+  }
   final win = _maskSpeakers(norm);
   if (win == null || win.length != ch) return null;
   final map = List<int>.filled(ch, 0);

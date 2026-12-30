@@ -158,19 +158,39 @@ extension AuraInputModeX on BuildContext {
 
   bool get usesTouchInput => auraInputMode == AuraInputMode.touch;
 
+  /// 当前环境下行内控件的最小触屏命中区：宽屏/平板触屏仍 44，
+  /// 手机窄屏（<600）降为 [AuraTouchTargets.narrowMin]（36）——
+  /// A-08 真机反馈：全 App 控件统一抬到 44 让手机纵向过松。
+  double get touchTargetMin =>
+      (usesTouchInput && isMobile) ? AuraTouchTargets.narrowMin : AuraTouchTargets.min;
+
   /// R7-b：行内控件的触屏最小命中区。视觉尺寸不变，只把可点盒抬到
-  /// [AuraTouchTargets.min]（Apple HIG 44）；指针环境原样返回。
-  /// 孤立图标按钮用 48（见 [AuraTouchTargets.iconButton]）。
-  double touchTargetAtLeast(double base, [double min = AuraTouchTargets.min]) =>
-      usesTouchInput && base < min ? min : base;
+  /// 最小命中区；指针环境原样返回。显式传入的 [min]（如 48）不受
+  /// 窄屏降档影响，只有沿用默认 [AuraTouchTargets.min] 时才降。
+  double touchTargetAtLeast(double base, [double min = AuraTouchTargets.min]) {
+    if (!usesTouchInput) return base;
+    final floor = min == AuraTouchTargets.min ? touchTargetMin : min;
+    return base < floor ? floor : base;
+  }
+
+  /// 紧凑控件（可视化底栏 HUD）触屏命中区：窄屏抬到 32（指针保持
+  /// 设计值，宽屏触屏仍按 44）；不把整条浮岛撑到 44 高。
+  double compactTouchTargetAtLeast(double base, [double min = 32]) {
+    if (!usesTouchInput) return base;
+    final floor = isMobile ? min : AuraTouchTargets.min;
+    return base < floor ? floor : base;
+  }
 }
 
-/// 触控目标尺寸口径（R7，2026-11-20 owner 立项）。
+/// 触控目标尺寸口径（R7，2026-11-20 owner 立项；2026-12-30 A-08 窄屏紧凑档）。
 class AuraTouchTargets {
   const AuraTouchTargets._();
 
-  /// 行内控件（chip / 分段 / 开关 / 下拉 / 旁路胶囊）。
+  /// 行内控件（chip / 分段 / 开关 / 下拉 / 旁路胶囊）宽屏触屏口径。
   static const min = 44.0;
+
+  /// 手机窄屏（<600）行内控件口径：降低纵向占位，避免控件行过高。
+  static const narrowMin = 36.0;
 
   /// 孤立图标按钮（顶栏动作、问号徽标）。
   static const iconButton = 48.0;
@@ -194,8 +214,11 @@ class AuraTouchTarget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!context.usesTouchInput) return child;
+    final effectiveMin = min == AuraTouchTargets.min
+        ? context.touchTargetMin
+        : min;
     return SizedBox(
-      height: min,
+      height: effectiveMin,
       child: Center(heightFactor: 1, widthFactor: 1, child: child),
     );
   }
