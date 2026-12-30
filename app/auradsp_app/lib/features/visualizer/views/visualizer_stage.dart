@@ -823,7 +823,9 @@ class _VisualizerStageState extends State<VisualizerStage> {
                       // 不压 Android 手势导航区。
                       padding: EdgeInsets.only(
                         bottom:
-                            (expanded ? 20 : 16) +
+                            (expanded
+                                ? (context.isMobile ? 10 : 20)
+                                : (context.isMobile ? 8 : 16)) +
                             MediaQuery.paddingOf(context).bottom,
                       ),
                       child: RepaintBoundary(

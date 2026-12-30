@@ -71,4 +71,29 @@ void main() {
           false);
     });
   });
+
+  group('W-06 vbPluginSaveRouteMaskFor', () {
+    test('只保留生效且 routeState==2 的路', () {
+      expect(
+        vbPluginSaveRouteMaskFor(0x0F, {
+          'routeState': [2, 1, 3, 2],
+        }),
+        0x09,
+      );
+    });
+
+    test('桥未上报 routeState 时退回落生效掩码', () {
+      expect(vbPluginSaveRouteMaskFor(0x05, {}), 0x05);
+      expect(vbPluginSaveRouteMaskFor(0x05, {'routeState': <dynamic>[]}), 0x05);
+    });
+
+    test('未就绪路全部被过滤', () {
+      expect(
+        vbPluginSaveRouteMaskFor(0x03, {
+          'routeState': [1, 0],
+        }),
+        0,
+      );
+    });
+  });
 }

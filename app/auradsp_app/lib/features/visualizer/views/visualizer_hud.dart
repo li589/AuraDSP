@@ -596,8 +596,8 @@ class _VisualizerHudState extends State<VisualizerHud> {
                 borderRadius: BorderRadius.circular(AuraRadius.lg),
                 child: Container(
                   padding: EdgeInsets.symmetric(
-                    horizontal: context.isMobile ? 8 : 12,
-                    vertical: context.isMobile ? 6 : 8,
+                    horizontal: context.isMobile ? 6 : 12,
+                    vertical: context.isMobile ? 4 : 8,
                   ),
                   decoration: BoxDecoration(
                     color: p.panel.withValues(alpha: 0.86),
@@ -637,7 +637,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           onPressed: widget.onPrevPreset,
                           dense: compact,
                         ),
-                        const SizedBox(width: 4),
+                        if (!compact) const SizedBox(width: 4),
                         // 模式下拉激活按钮
                         VisualizerStyleDropdownButton(
                           selectedStyle: widget.config.style,
@@ -646,7 +646,7 @@ class _VisualizerHudState extends State<VisualizerHud> {
                           onTap: _toggleMenu,
                           dense: compact,
                         ),
-                        const SizedBox(width: 4),
+                        if (!compact) const SizedBox(width: 4),
                         VisualizerStepButton(
                           icon: Icons.chevron_right_rounded,
                           tooltip: l.visualizerNextPreset,
@@ -717,8 +717,8 @@ class _VisualizerHudState extends State<VisualizerHud> {
                       }
                       return Wrap(
                         alignment: WrapAlignment.center,
-                        spacing: 4,
-                        runSpacing: 2,
+                        spacing: 2,
+                        runSpacing: 1,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: items,
                       );

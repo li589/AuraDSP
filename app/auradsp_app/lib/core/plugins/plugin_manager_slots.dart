@@ -58,7 +58,7 @@ extension PluginManagerSlots on PluginManager {
     // P2 自动记录：卸载前把当前调音落盘到激活 A/B 槽（不丢）。
     // 注意顺序：**先存预设、再置直通**——直通（bypass）不是调音内容，
     // 绝不能被记录进预设（预设仅 state+Ch）。
-    autoSaveAb(s, group: _editorRoute[s] >= 0 ? _editorRoute[s] : -1);
+    autoSaveAbAllActiveRoutes(s, editedGroup: _editorRoute[s] >= 0 ? _editorRoute[s] : -1);
     // 卸载崩溃学习环（2026-12-09）：落卸载在途日志；卸载若让进程
     // 暴毙，下次启动认领并把该插件登记进隔离名单。终态回执清除。
     final unloadingMeta = getSlotStatus(s).plugin;
@@ -345,7 +345,7 @@ extension PluginManagerSlots on PluginManager {
       final r = _editorRoute[slot];
       _editorRoute[slot] = -1;
       // P2 自动记录：编辑器关闭即把当前调音落盘到激活 A/B 槽。
-      autoSaveAb(slot, group: r >= 0 ? r : -1);
+      autoSaveAbAllActiveRoutes(slot, editedGroup: r >= 0 ? r : -1);
       // sysapo：影子调音同步收获到 APO（D3）。
       _harvestShadowState(slot);
       _resetEditorSession(slot);
@@ -369,7 +369,7 @@ extension PluginManagerSlots on PluginManager {
         // 轮询解锁（用户点插件自带关闭按钮）也要落盘——与 close 回执同语义，
         // 否则该路径下调音不进 A/B 预设。
         final r = _editorRoute[slot];
-        autoSaveAb(slot, group: r >= 0 ? r : -1);
+        autoSaveAbAllActiveRoutes(slot, editedGroup: r >= 0 ? r : -1);
         _editorRoute[slot] = -1;
         // sysapo：影子调音同步收获到 APO（D3）。
         _harvestShadowState(slot);
@@ -389,6 +389,7 @@ extension PluginManagerSlots on PluginManager {
       // （新插件开界面调完直接切模式，未经关闭回执），旧实现只存 -1 路与
       // 「已有 meta 的路」，这次调音随引擎重建丢失。开过的路必存。
       if (_editorRoute[s] >= 0) autoSaveAb(s, group: _editorRoute[s]);
+      autoSaveAbAllActiveRoutes(s, editedGroup: _editorRoute[s]);
       // 非 VB 单路 + VB 各路（曾经记录过的路由都存）。
       autoSaveAb(s, group: -1);
       for (var g = 0; g < 8; g++) {

@@ -9,6 +9,7 @@ import 'package:auradsp_app/core/design.dart';
 import 'package:auradsp_app/core/nav.dart';
 import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
+import 'package:auradsp_app/core/ui_helpers.dart';
 import 'package:auradsp_app/features/interactive_eq.dart';
 import 'package:auradsp_app/l10n/gen/app_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -113,13 +114,13 @@ void main() {
     await tester.tap(find.byKey(const Key('eq-spectrum-display')));
     await tester.pumpAndSettle();
 
-    // 400 宽 = mobile = 触屏口径：取消/完成命中高必须 >= 44。
+    // 400 宽 = mobile = 触屏口径：A-08 后窄屏行内控件命中高下限 36。
     for (final label in ['Cancel', 'Done']) {
       final size = tester.getSize(find.widgetWithText(
         label == 'Cancel' ? TextButton : ElevatedButton,
         label,
       ));
-      expect(size.height, greaterThanOrEqualTo(44),
+      expect(size.height, greaterThanOrEqualTo(AuraTouchTargets.narrowMin),
           reason: '$label 触屏命中高不足: $size');
     }
     // flat/bypass chips 改 Wrap 换行，不得再被 FittedBox 缩放。
@@ -140,7 +141,7 @@ void main() {
     );
     expect(
       tester.getSize(find.byKey(const ValueKey('eq.flat'))).height,
-      greaterThanOrEqualTo(44),
+      greaterThanOrEqualTo(AuraTouchTargets.narrowMin),
     );
   });
 

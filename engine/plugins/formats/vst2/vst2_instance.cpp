@@ -381,7 +381,7 @@ public:
                 if (!m_meta.isCompatible) return;
                 ok = true;
             },
-            5000);
+            15000);
 
         if (!ran) {
             m_threadAbandoned.store(true, std::memory_order_release);
@@ -508,7 +508,7 @@ public:
                                      std::memory_order_release);
                                  ok = true;
                              },
-                             5000, &outcome);
+                             10000, &outcome);
         /* T7（2026-12-17，owner 裁定 A）：CancelledBeforeStart = 任务从未
          * 执行（队列满/泵停/超时前取消），捕获栈未被触碰，实例可恢复，
          * 不再永久隔离。Ran/RanLate 都表示任务已执行并返回；Threw 才是
@@ -572,6 +572,94 @@ public:
 
     static constexpr int kMaxPluginChannels = auradsp::limits::kVst2ArrayChannels;
 
+    /* 跨实例联动（VB 多组引擎）：源实例 GUI audioMasterAutomate 广播到
+     * 本实例，参数按 (index, value) 入开放寻址 seqlock 表；process() 在
+     * 音频线程前先 drain 调 setParameter（VST2 标准自动化路径）。 */
+    struct AutoEditSlot {
+        std::atomic<uint32_t> key{0};
+        std::atomic<uint64_t> seq{0};
+        std::atomic<float> value{0.0f};
+    };
+    static constexpr size_t kAutoEditSlots = 256;
+    static constexpr uint32_t kAutoEditDraining = 0xFFFFFFFFu;
+    AutoEditSlot m_autoEdits[kAutoEditSlots];
+    std::atomic<bool> m_autoDrainBusy{false};
+
+    void applyExternalParamEdit(uint32_t paramId, double value) override {
+        if (!m_effect || m_effect->num_params <= 0 ||
+            paramId >= static_cast<uint32_t>(m_effect->num_params)) {
+            return;
+        }
+        const float v = std::isfinite(value)
+                            ? std::clamp(static_cast<float>(value), 0.0f, 1.0f)
+                            : 0.0f;
+        const uint32_t key = paramId + 1;
+        if (key == 0 || key == kAutoEditDraining) return;
+        const size_t home =
+            (static_cast<size_t>(paramId) * 2654435761u >> 8) &
+            (kAutoEditSlots - 1);
+        for (size_t i = 0; i < kAutoEditSlots; ++i) {
+            auto& s = m_autoEdits[(home + i) & (kAutoEditSlots - 1)];
+            const uint32_t cur = s.key.load(std::memory_order_acquire);
+            if (cur == key) {
+                s.seq.fetch_add(1, std::memory_order_acq_rel);
+                s.value.store(v, std::memory_order_release);
+                s.seq.fetch_add(1, std::memory_order_release);
+                return;
+            }
+            if (cur == 0) {
+                uint32_t expected = 0;
+                if (s.key.compare_exchange_strong(expected, key,
+                                                  std::memory_order_acq_rel)) {
+                    s.seq.fetch_add(1, std::memory_order_acq_rel);
+                    s.value.store(v, std::memory_order_release);
+                    s.seq.fetch_add(1, std::memory_order_release);
+                    return;
+                }
+                if (expected == key) continue;
+            }
+        }
+    }
+
+    void drainPendingAutomation() {
+        if (m_autoDrainBusy.exchange(true, std::memory_order_acq_rel)) return;
+        if (m_effect && m_effect->set_parameter) {
+            for (size_t i = 0; i < kAutoEditSlots; ++i) {
+                auto& s = m_autoEdits[i];
+                const uint32_t k = s.key.load(std::memory_order_acquire);
+                if (k == 0 || k == kAutoEditDraining) continue;
+                uint32_t expected = k;
+                if (!s.key.compare_exchange_strong(
+                        expected, kAutoEditDraining,
+                        std::memory_order_acq_rel,
+                        std::memory_order_acquire)) {
+                    continue;
+                }
+                // 认领槽位后写线程不再命中它；仍可能有已取到旧 key 的
+                // 写线程正在落值，故用 seqlock 读到稳定值再 setParameter。
+                float v = 0.0f;
+                bool stable = false;
+                for (int tries = 0; tries < 4; ++tries) {
+                    const uint64_t a = s.seq.load(std::memory_order_acquire);
+                    if (a & 1) continue;
+                    v = s.value.load(std::memory_order_acquire);
+                    if (s.seq.load(std::memory_order_acquire) == a) {
+                        stable = true;
+                        break;
+                    }
+                }
+                const uint32_t index = k - 1;
+                if (stable && m_effect &&
+                    index < static_cast<uint32_t>(m_effect->num_params)) {
+                    safeCallSetParameter(m_effect->set_parameter, m_effect,
+                                         static_cast<int32_t>(index), v);
+                }
+                s.key.store(0, std::memory_order_release);
+            }
+        }
+        m_autoDrainBusy.store(false, std::memory_order_release);
+    }
+
     void process(float* const* inChannels, float* const* outChannels,
                  uint32_t numFrames) override {
         if (numFrames == 0 || !outChannels || !outChannels[0]) return;
@@ -582,6 +670,7 @@ public:
             copyThrough(inChannels, outChannels, numFrames, chHint);
             return;
         }
+        drainPendingAutomation();
 
         const int totalIn = std::max(0, std::min(kMaxPluginChannels, static_cast<int>(m_effect->num_inputs)));
         const int totalOut = std::max(0, std::min(kMaxPluginChannels, static_cast<int>(m_effect->num_outputs)));
@@ -714,7 +803,7 @@ public:
         if (!m_pump || !m_pump->isReady()) return false;
 
         bool ok = false;
-        const bool done = m_pump->postTaskAndWait([&]() { ok = showEditorOnPumpThread(); }, 8000);
+        const bool done = m_pump->postTaskAndWait([&]() { ok = showEditorOnPumpThread(); }, 15000);
         if (!done) {
             m_threadAbandoned.store(true, std::memory_order_release);
             return false;
@@ -756,6 +845,7 @@ public:
         const bool got = m_pump->postTaskAndWait(
             [&]() {
                 if (!m_effect) return;
+                drainPendingAutomation();
                 void* chunk = nullptr;
                 intptr_t size = dispatch(VST_EFFECT_OPCODE_GET_CHUNK_DATA, 1, 0, &chunk);
                 if (size <= 0 || !chunk) {
@@ -894,6 +984,9 @@ public:
         const bool ran = m_pump->postTaskAndWait(
             [&]() {
                 if (!m_effect) return;
+                for (auto& s : m_autoEdits) {
+                    s.key.store(0, std::memory_order_release);
+                }
                 // 身份对账（审计·预设中1）：A 插件的预设不得装到 B 插件
                 // 上。任一侧 id 为 0 表示无从对账，跳过（历史文件兼容）。
                 if (expectedPluginId != 0 && m_effect->unique_id != 0 &&
@@ -1249,10 +1342,16 @@ private:
 
     intptr_t handleHostCallback(int32_t opcode, int32_t index, intptr_t value, void* ptr,
                                 float opt) {
-        (void)index;
-        (void)opt;
         switch (opcode) {
-            case 0: /* audioMasterAutomate */
+            case VST_HOST_OPCODE_AUTOMATE: /* audioMasterAutomate */
+                if (m_effect && index >= 0 && index < m_effect->num_params) {
+                    const float v = std::isfinite(opt)
+                                        ? std::clamp(opt, 0.0f, 1.0f)
+                                        : 0.0f;
+                    pluginParamSyncBroadcast(this, static_cast<uint32_t>(index),
+                                             static_cast<double>(v));
+                    return VST_STATUS_TRUE;
+                }
                 return 0;
             case VST_HOST_OPCODE_VST_VERSION: /* 1 */
                 return 2400;

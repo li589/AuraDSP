@@ -112,17 +112,17 @@ class _CompressorCardState extends State<_CompressorCard> {
                 child: SegmentedButton<bool>(
                 key: const ValueKey('compModeSelector'),
                 style: ButtonStyle(
-                  visualDensity: context.usesTouchInput
+                  visualDensity: context.usesTouchInput && !context.isMobile
                       ? VisualDensity.standard
                       : VisualDensity.compact,
-                  tapTargetSize: context.usesTouchInput
+                  tapTargetSize: context.usesTouchInput && !context.isMobile
                       ? MaterialTapTargetSize.padded
                       : MaterialTapTargetSize.shrinkWrap,
                   padding: WidgetStateProperty.all(
                     const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   minimumSize: WidgetStateProperty.all(Size(
-                      0, context.usesTouchInput ? AuraTouchTargets.min : 24)),
+                      0, context.usesTouchInput ? context.touchTargetMin : 24)),
                   textStyle: WidgetStateProperty.all(
                     const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
@@ -546,17 +546,17 @@ class _CompressorCardState extends State<_CompressorCard> {
                 child: SegmentedButton<int>(
                 key: const ValueKey('compChannelModeSelector'),
                 style: ButtonStyle(
-                  visualDensity: context.usesTouchInput
+                  visualDensity: context.usesTouchInput && !context.isMobile
                       ? VisualDensity.standard
                       : VisualDensity.compact,
-                  tapTargetSize: context.usesTouchInput
+                  tapTargetSize: context.usesTouchInput && !context.isMobile
                       ? MaterialTapTargetSize.padded
                       : MaterialTapTargetSize.shrinkWrap,
                   padding: WidgetStateProperty.all(
                     const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   minimumSize: WidgetStateProperty.all(Size(
-                      0, context.usesTouchInput ? AuraTouchTargets.min : 24)),
+                      0, context.usesTouchInput ? context.touchTargetMin : 24)),
                   textStyle: WidgetStateProperty.all(
                     const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
