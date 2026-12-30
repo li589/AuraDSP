@@ -144,77 +144,6 @@ extern "C" int auradsp_plugin_set_editor_isolation_list(const char* patterns) {
     return 1;
 }
 
-/* 跨实例参数联动注册表（同进程同引擎 DLL 的多个 handle = VB 多组引擎）。
- * 键 = (slot, 规范化 path, pluginId)；只转发到同键的其他实例。
- * 回调在持表锁下调用 applyExternalParamEdit——实现只做原子入队/投递
- * 非阻塞任务，绝不回调注册表或同步调用插件，避免锁重入/阻塞 GUI。 */
-namespace {
-struct ParamSyncEntry {
-    IPluginInstance* inst = nullptr;
-    int slot = -1;
-    std::string path;
-    std::string id;
-};
-std::mutex g_paramSyncMutex;
-std::vector<ParamSyncEntry> g_paramSyncEntries;
-
-std::string normalizeParamSyncPath(const std::string& p) {
-    std::string out = p;
-    for (auto& c : out) {
-        if (c == '/') c = '\\';
-        c = (char)std::tolower((unsigned char)c);
-    }
-    return out;
-}
-} // namespace
-
-void pluginParamSyncRegister(IPluginInstance* inst, int slot,
-                             const std::string& path, const std::string& id) {
-    if (!inst) return;
-    const std::string keyPath = normalizeParamSyncPath(path);
-    std::lock_guard<std::mutex> lk(g_paramSyncMutex);
-    for (auto& e : g_paramSyncEntries) {
-        if (e.inst == inst) {
-            e.slot = slot;
-            e.path = keyPath;
-            e.id = id;
-            return;
-        }
-    }
-    g_paramSyncEntries.push_back(ParamSyncEntry{inst, slot, keyPath, id});
-}
-
-void pluginParamSyncUnregister(IPluginInstance* inst) {
-    if (!inst) return;
-    std::lock_guard<std::mutex> lk(g_paramSyncMutex);
-    g_paramSyncEntries.erase(
-        std::remove_if(g_paramSyncEntries.begin(), g_paramSyncEntries.end(),
-                       [inst](const ParamSyncEntry& e) { return e.inst == inst; }),
-        g_paramSyncEntries.end());
-}
-
-void pluginParamSyncBroadcast(IPluginInstance* source, uint32_t paramId,
-                              double value) {
-    if (!source) return;
-    std::lock_guard<std::mutex> lk(g_paramSyncMutex);
-    const ParamSyncEntry* src = nullptr;
-    for (const auto& e : g_paramSyncEntries) {
-        if (e.inst == source) {
-            src = &e;
-            break;
-        }
-    }
-    if (!src) return;
-    const int slot = src->slot;
-    const std::string path = src->path;
-    const std::string id = src->id;
-    for (const auto& e : g_paramSyncEntries) {
-        if (e.inst == source) continue;
-        if (e.slot != slot || e.path != path || e.id != id) continue;
-        e.inst->applyExternalParamEdit(paramId, value);
-    }
-}
-
 /* F-8a：遥测测量抽取周期（音频块）。8 块 @ 48kHz/256 帧 ≈ 43ms → ~23Hz
  * 刷新，仍高于 UI 轮询与肉眼 meter 需求；块率更高时（低延迟小块）刷新
  * 同步加快，块率更低时（大块/高采样率）最坏 ~43ms 陈旧，meter 不可感知。
@@ -463,7 +392,6 @@ std::unique_ptr<IPluginInstance> PluginHostManager::unloadPluginSlotLocked(size_
 
     std::unique_ptr<IPluginInstance> instance = std::move(s.instance);
     if (!instance) return nullptr;
-    pluginParamSyncUnregister(instance.get());
     if (!quiesced) {
         s.inFlight.store(0, std::memory_order_relaxed);
         quarantineAbandonedInstance(std::move(instance));
@@ -1495,13 +1423,7 @@ void PluginHostManager::commitInstanceLocked(size_t slot, std::unique_ptr<IPlugi
     PluginSlot& s = m_slots[slot];
     // 挂入新实例（若槽上有未事先摘除的旧实例，做防御性替换）
     std::unique_ptr<IPluginInstance> old = std::move(s.instance);
-    if (old) pluginParamSyncUnregister(old.get());
     s.instance = std::move(instance);
-    {
-        const PluginMetadata& meta = s.instance->getMetadata();
-        pluginParamSyncRegister(s.instance.get(), static_cast<int>(slot),
-                                meta.path, meta.id);
-    }
 #ifndef AURADSP_HOST_INPROC
     if (auto* proxy = dynamic_cast<ProcessPluginProxy*>(s.instance.get())) {
         const auto& client = proxy->client();
@@ -1591,7 +1513,6 @@ std::unique_ptr<IPluginInstance> PluginHostManager::detachInstanceLocked(size_t 
     s.remoteClientKind.store(0, std::memory_order_relaxed);
 
     std::unique_ptr<IPluginInstance> instance = std::move(s.instance);
-    if (instance) pluginParamSyncUnregister(instance.get());
     if (!quiesced) {
         // B3：未能排空 = RT 异常滞留。不能交给调用方——destroyInstance 会
         // closeEditor/deactivate/unload 并析构，而对在途实例那样做就是
@@ -1614,7 +1535,6 @@ std::unique_ptr<IPluginInstance> PluginHostManager::detachInstanceLocked(size_t 
 
 void PluginHostManager::destroyInstance(size_t slot, std::unique_ptr<IPluginInstance> instance) {
     if (!instance) return;
-    pluginParamSyncUnregister(instance.get());
     // PLG-03: the abandon-list check applies in the editor
     // sub-host too (HOST_INPROC) -- that is exactly where shadow
     // instances of listed plugins are destroyed. Only the remote

@@ -24,21 +24,6 @@ bool vbRouteProtectBypassed(Map<String, dynamic> info, int group) {
   return group != hot;
 }
 
-/// W-06：计算可保存 A/B 预设的生效路掩码——只含 `routeState==2`
-/// （插件链就绪）的生效路；桥未上报时退回落生效掩码，避免保存回执
-/// rc=0 把未就绪路误判成保存失败。
-int vbPluginSaveRouteMaskFor(int active, Map<String, dynamic> info) {
-  final raw = info['routeState'];
-  if (raw is! List || raw.isEmpty) return active;
-  var mask = 0;
-  for (var g = 0; g < 8; g++) {
-    if ((active & (1 << g)) == 0) continue;
-    final st = g < raw.length ? (raw[g] as num?)?.toInt() : null;
-    if (st == 2) mask |= 1 << g;
-  }
-  return mask;
-}
-
 extension VbAsioState on AppModel {
 
   /// Z15：当前编辑器目标路是否处于「保护旁路」态（见 [vbRouteProtectBypassed]）。
@@ -46,10 +31,6 @@ extension VbAsioState on AppModel {
   /// 要么完全生效、要么被用户自己旁路。
   bool get vbSelectedRouteProtectBypassed =>
       vbRouteProtectBypassed(vbInfo, vbPluginEditorGroup);
-
-  /// W-06：编辑器关闭/卸载收尾时保存 A/B 预设的生效路掩码。
-  int get vbPluginSaveRouteMask =>
-      vbPluginSaveRouteMaskFor(vbEffectiveRouteMask, vbInfo);
 
   // ---- Voicemeeter 桥 ----
 

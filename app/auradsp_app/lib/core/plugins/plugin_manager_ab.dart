@@ -157,24 +157,6 @@ extension PluginManagerAb on PluginManager {
     _notify();
   }
 
-  /// W-06：编辑器关闭 / 卸载 / 切模式收尾——VB 多总线时把当前状态
-  /// 落盘到**所有生效路**的激活 A/B 槽（不只编辑过的路）。VB 每组是
-  /// 独立插件实例，owner 常在 A1 调完却监听 A2；只存编辑路会导致
-  /// 重挂后其他路恢复旧/空预设，听感与 UI 不一致。
-  void autoSaveAbAllActiveRoutes(int slot, {int editedGroup = -1}) {
-    if (!_vbMultiBus) {
-      autoSaveAb(slot, group: editedGroup >= 0 ? editedGroup : -1);
-      return;
-    }
-    final mask = vbRouteMaskProvider?.call() ?? 0;
-    for (var g = 0; g < 8; g++) {
-      if ((mask & (1 << g)) != 0) autoSaveAb(slot, group: g);
-    }
-    if (editedGroup >= 0 && (mask & (1 << editedGroup)) == 0) {
-      autoSaveAb(slot, group: editedGroup);
-    }
-  }
-
   /// 切换/激活 A 或 B。
   /// [inheritFrom] null = 自动保存（自定义）；'r{route}:{A|B}' = 一次性复制
   /// 该源预设（state 文件拷贝 + Ch 继承），复制后与源无关。

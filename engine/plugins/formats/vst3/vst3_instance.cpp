@@ -1531,8 +1531,7 @@ public:
      * inputParameterChanges 回灌处理器——旧 performEdit 是空桩，编辑全被
      * 丢弃，旋钮拧了听感不变（用户实测）。开放寻址小表 + seqlock，同 id
      * 后写覆盖先写（手势合并），全程无堆分配。 */
-    void recordGuiEdit(Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue v,
-                       bool broadcast = true) {
+    void recordGuiEdit(Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue v) {
         const uint32_t key = id + 1;  // 0 = 空槽哨兵
         if (key == 0) return;         // ParamID 溢出哨兵位，不记
         const size_t home = (static_cast<size_t>(id) * 2654435761u >> 8) &
@@ -1545,8 +1544,6 @@ public:
                 s.value.store(v, std::memory_order_release);
                 s.seq.fetch_add(1, std::memory_order_release);
                 m_guiEditsPending.store(true, std::memory_order_release);
-                if (broadcast)
-                    pluginParamSyncBroadcast(this, (uint32_t)id, (double)v);
                 return;
             }
             if (cur == 0) {
@@ -1557,65 +1554,12 @@ public:
                     s.value.store(v, std::memory_order_release);
                     s.seq.fetch_add(1, std::memory_order_release);
                     m_guiEditsPending.store(true, std::memory_order_release);
-                    if (broadcast)
-                        pluginParamSyncBroadcast(this, (uint32_t)id, (double)v);
                     return;
                 }
                 if (expected == key) continue;  // 竞态下同 id 已落槽，重走覆盖支
             }
         }
         // 表满（256 个不同参数同时在途）丢弃本次：超人类手势上限。
-    }
-
-    /* 跨实例联动（VB 多组引擎）：源实例 GUI 改参转发到本实例。
-     * 处理器侧入队走 recordGuiEdit；控制器侧状态在泵线程异步补写
-     * setParamNormalized，保证后续打开编辑器/保存预设看到新值。 */
-    void applyExternalParamEdit(uint32_t paramId, double value) override {
-        const Steinberg::Vst::ParamID id = static_cast<Steinberg::Vst::ParamID>(paramId);
-        const Steinberg::Vst::ParamValue v = static_cast<Steinberg::Vst::ParamValue>(value);
-        recordGuiEdit(id, v, false);
-        queueControllerEdit(id, v);
-    }
-
-    void queueControllerEdit(Steinberg::Vst::ParamID id,
-                             Steinberg::Vst::ParamValue v) {
-        {
-            std::lock_guard<std::mutex> lk(m_ctrlEditMutex);
-            bool replaced = false;
-            for (auto& e : m_ctrlEdits) {
-                if (e.first == id) {
-                    e.second = v;
-                    replaced = true;
-                    break;
-                }
-            }
-            if (!replaced) {
-                if (m_ctrlEdits.size() >= kGuiEditSlots) return;
-                m_ctrlEdits.emplace_back(id, v);
-            }
-        }
-        if (m_controller && m_pump && m_pump->isReady() &&
-            !m_pump->isPumpThread() &&
-            !m_ctrlSyncScheduled.exchange(true, std::memory_order_acq_rel)) {
-            if (!m_pump->postTask([this]() {
-                    m_ctrlSyncScheduled.store(false, std::memory_order_release);
-                    applyControllerEditsOnPumpThread();
-                })) {
-                m_ctrlSyncScheduled.store(false, std::memory_order_release);
-            }
-        }
-    }
-
-    void applyControllerEditsOnPumpThread() {
-        std::vector<std::pair<Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue>> edits;
-        {
-            std::lock_guard<std::mutex> lk(m_ctrlEditMutex);
-            edits.swap(m_ctrlEdits);
-        }
-        if (!m_controller) return;
-        for (const auto& e : edits) {
-            m_controller->setParamNormalized(e.first, e.second);
-        }
     }
 
     /* process() 内消费（音频线程）：待回灌编辑组装进复用的
@@ -1957,7 +1901,6 @@ public:
 
     // showEditor 的实体（在 VST3 plugin main 线程内执行）。
     bool showEditorOnPumpThread() {
-        applyControllerEditsOnPumpThread();
         Steinberg::IPlugView* view = m_controller->createView(Steinberg::Vst::ViewType::kEditor);
         AURADSP_DBG_S("[DBG VST3 showEditor] createView(kEditor) returned: " << view);
         if (!view) {
@@ -2247,7 +2190,6 @@ public:
         bool got = m_pump->postTaskAndWait([&]() {
             // 先冲刷未被音频驱动的 GUI 编辑（影子实例），再取状态。
             flushGuiEditsIfIdle();
-            applyControllerEditsOnPumpThread();
             auto stream = new Vst3MemoryStream();
             Steinberg::tresult res = m_component->getState(stream);
             if (res == Steinberg::kResultOk) data = stream->m_data;
@@ -2348,10 +2290,6 @@ public:
         }
         bool ok = false;
         bool ran = m_pump->postTaskAndWait([&]() {
-            {
-                std::lock_guard<std::mutex> lk(m_ctrlEditMutex);
-                m_ctrlEdits.clear();
-            }
             auto stream = new Vst3MemoryStream();
             stream->m_data = std::move(buf);
             Steinberg::tresult res = m_component->setState(stream);
@@ -2412,13 +2350,6 @@ private:
     GuiEditSlot m_guiEdits[kGuiEditSlots];
     std::atomic<bool> m_guiEditsPending{false};
     AuraParamChanges m_paramChanges;
-    /* 跨实例联动的控制器状态补写（VB 多组引擎）：源 GUI 改参经注册表
-     * 到达本实例，处理器走 m_guiEdits，控制器在泵线程 setParamNormalized。
-     * 仅控制线程/泵线程访问，不触碰 RT 路径。 */
-    std::mutex m_ctrlEditMutex;
-    std::vector<std::pair<Steinberg::Vst::ParamID, Steinberg::Vst::ParamValue>>
-        m_ctrlEdits;
-    std::atomic<bool> m_ctrlSyncScheduled{false};
     /* 输出参数变更接收对象：process() 恒须给出非空指针——DPF 系插件
      * （Zam 等）在其为空时断言失败且行为异常（2026-12-09 实测 stderr
      * "outparamsptr != nullptr"）。内容（表针等回写）本宿主暂不消费，

@@ -968,48 +968,6 @@ void main() {
       expect(saves.single['group'], 2);
     });
 
-    test('W-06：autoSaveAbAllActiveRoutes 在 VB 下落盘所有生效路', () {
-      markActive();
-      m.setVbMultiBus(true);
-      m.vbRouteMaskProvider = () => 0x05; // 路 0 与路 2 生效
-      sent.clear();
-      m.autoSaveAbAllActiveRoutes(0, editedGroup: 0);
-      final groups = sent
-          .where((c) => c['cmd'] == 'pluginSlotSavePresetG')
-          .map((c) => c['group'])
-          .toList()
-        ..sort();
-      expect(groups, [0, 2],
-          reason: 'VB 每组独立实例，只存编辑路会让监听路重挂后丢调音');
-    });
-
-    test('W-06：编辑路不在生效掩码时仍补存该路', () {
-      markActive();
-      m.setVbMultiBus(true);
-      m.vbRouteMaskProvider = () => 0x01;
-      sent.clear();
-      m.autoSaveAbAllActiveRoutes(0, editedGroup: 3);
-      final groups = sent
-          .where((c) => c['cmd'] == 'pluginSlotSavePresetG')
-          .map((c) => c['group'])
-          .toList()
-        ..sort();
-      expect(groups, [0, 3]);
-    });
-
-    test('W-06：非 VB 仍只落 -1 单路', () {
-      markActive();
-      m.setVbMultiBus(false);
-      m.vbRouteMaskProvider = () => 0x05;
-      sent.clear();
-      m.autoSaveAbAllActiveRoutes(0);
-      final groups = sent
-          .where((c) => c['cmd'] == 'pluginSlotSavePresetG')
-          .map((c) => c['group'])
-          .toList();
-      expect(groups, [-1]);
-    });
-
     test('VB：setSlotChannels(group:-1) no-op；g>=0 正常下发', () {
       markActive();
       m.setVbMultiBus(true);

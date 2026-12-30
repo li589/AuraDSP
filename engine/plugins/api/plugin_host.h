@@ -114,13 +114,6 @@ public:
     virtual const PluginMetadata& getMetadata() const = 0;
     virtual PluginBusInfo busInfo() const { return {}; }
     virtual void setChannelHint(int channels) { (void)channels; }
-    /* 跨实例参数联动（VB 多组引擎）：同槽同插件的其他实例 GUI 改参时，
-     * 由 PluginParamSync 注册表转发到本实例。实现只允许做无锁/原子入队，
-     * 绝不可在回调里同步调用插件或回广播。 */
-    virtual void applyExternalParamEdit(uint32_t paramId, double value) {
-        (void)paramId;
-        (void)value;
-    }
     virtual bool interleavedTransport() const { return false; }
     virtual void processInterleaved(float* interleaved, uint32_t numFrames,
                                     uint32_t channels, uint32_t mask) {
@@ -639,18 +632,6 @@ std::string editorQuarantinePatternsCsv();
  * 匹配语义与 editor quarantine 名单一致（小写子串，name/path）。 */
 bool editorIsolationMatch(const std::string& name, const std::string& path);
 void pluginSetEditorIsolationList(const char* patterns);
-
-/* 跨实例参数联动（2026-12-30，VB 多组引擎插件 GUI 改参）：
- * 同一进程内（同一引擎 DLL 的多个 handle = VB 多组引擎），同 slot +
- * 同 path + 同 pluginId 的多个插件实例由本注册表互联。源实例 GUI 收到
- * performEdit/audioMasterAutomate 时调用 Broadcast，注册表把参数转发到
- * 其余实例的 applyExternalParamEdit（只入队，不直接碰插件）。
- * 注册/注销由 PluginHostManager 在实例落座/摘除时成对调用。 */
-void pluginParamSyncRegister(IPluginInstance* inst, int slot,
-                             const std::string& path, const std::string& id);
-void pluginParamSyncUnregister(IPluginInstance* inst);
-void pluginParamSyncBroadcast(IPluginInstance* source, uint32_t paramId,
-                              double value);
 
 } // namespace auradsp
 

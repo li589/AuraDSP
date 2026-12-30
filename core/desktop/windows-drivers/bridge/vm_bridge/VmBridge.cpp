@@ -2968,61 +2968,13 @@ int vb_plugin_slot_show_editor_g(int slot, int group, const char* title) {
     return g_pluginFns.showEditor(e, slot, title);
 }
 
-/* 编辑器关闭后的全组状态收尾（2026-12-30 W-06）：源组实例 state 经
- * 临时预设文件灌到其余在用组，保证关闭后所有路听感一致。进程内
- * VST3/VST2 的实时改参已由引擎注册表广播；本收尾覆盖不走 performEdit
- * 的插件、CLAP 与进程外宿主（32 位位桥）以及用户直接点 X 关闭后的
- * Dart 轮询路径（关闭回执前完成）。调用方已持 PluginOpGuard。 */
-static bool SyncSlotStateFromGroup(int slot, int srcGroup) {
-    const int n = PluginEngineCount();
-    if (n <= 1 || !g_pluginFns.savePreset || !g_pluginFns.loadPreset) return true;
-    int srcIdx = srcGroup;
-    void* src = PluginEngineAt(srcGroup);
-    if (!src) {
-        src = PluginEngine();
-        srcIdx = -1;
-        for (int g = 0; g < n; ++g) {
-            if (PluginEngineAt(g) == src) { srcIdx = g; break; }
-        }
-    }
-    if (!src) return false;
-    wchar_t dir[MAX_PATH] = {0};
-    if (GetTempPathW(MAX_PATH, dir) == 0) return false;
-    wchar_t file[MAX_PATH] = {0};
-    if (GetTempFileNameW(dir, L"aur", 0, file) == 0) return false;
-    DeleteFileW(file);  // 让引擎原子写自建目标
-    char path[1024] = {0};
-    if (WideCharToMultiByte(CP_UTF8, 0, file, -1, path, sizeof(path),
-                            nullptr, nullptr) <= 0) {
-        DeleteFileW(file);
-        return false;
-    }
-    bool ok = g_pluginFns.savePreset(src, slot, path) != 0;
-    if (ok) {
-        for (int g = 0; g < n; ++g) {
-            if (g == srcIdx) continue;
-            if (!(g_grpLoaded[g].load(std::memory_order_acquire) &
-                  (1u << slot))) {
-                continue;
-            }
-            void* e = PluginEngineAt(g);
-            if (!e) continue;
-            if (!g_pluginFns.loadPreset(e, slot, path)) ok = false;
-        }
-    }
-    DeleteFileW(file);
-    return ok;
-}
-
 int vb_plugin_slot_close_editor(int slot) {
     if (!ValidPluginSlot(slot)) return 0;
     PluginOpGuard op;
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngine();
     if (!e || !g_pluginFns.Ready()) return 0;
-    const int rc = g_pluginFns.closeEditor(e, slot);
-    if (rc) SyncSlotStateFromGroup(slot, -1);
-    return rc;
+    return g_pluginFns.closeEditor(e, slot);
 }
 
 int vb_plugin_slot_close_editor_g(int slot, int group) {
@@ -3031,9 +2983,7 @@ int vb_plugin_slot_close_editor_g(int slot, int group) {
     if (!InterlockedCompareExchange(&g_b.running, 0, 0)) return 0;
     void* e = PluginEngineAt(group);
     if (!e || !g_pluginFns.Ready()) return 0;
-    const int rc = g_pluginFns.closeEditor(e, slot);
-    if (rc) SyncSlotStateFromGroup(slot, group);
-    return rc;
+    return g_pluginFns.closeEditor(e, slot);
 }
 
 int vb_plugin_slot_is_editor_open(int slot) {

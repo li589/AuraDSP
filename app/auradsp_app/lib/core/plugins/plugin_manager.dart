@@ -271,11 +271,6 @@ class PluginManager extends ChangeNotifier {
   bool get vbMultiBus => _vbMultiBus;
   void setVbMultiBus(bool on) => _vbMultiBus = on;
 
-  /// VB 当前可保存预设的生效路掩码（AppModel 注入，按 routeState 过滤
-  /// 未就绪路，避免保存回执 rc=0 误报失败）。编辑器关闭/卸载收尾时
-  /// 用它在所有生效路落盘，保证重挂恢复后每条监听路都保留调音。
-  int Function()? vbRouteMaskProvider;
-
   /// sysapo 影子链模式（ModeCaps.pluginProcessing == apo 时为
   /// 真）：本地句柄只作编辑器影子（不发声），槽状态以 APO
   /// telemetry 为准（onApoPluginStatuses 合并），编辑器关闭
