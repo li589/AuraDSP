@@ -128,16 +128,15 @@ void compute_ir_spectrum(auradsp_handle h, const float* data, size_t frames, int
         }
 
         for (int b = 0; b < AURADSP_VIZ_BANDS; ++b) {
-            // bin 归属与频谱显示同口径（BandBinRange，第四十二轮
-            // S6）；旧截断口径下窄带直接判 0、低带峰位偏高一带。
-            int lo = 0, hb = 0;
-            if (!BandBinRange(kBandEdges[b], kBandEdges[b + 1], bin_hz,
-                              nmag, &lo, &hb)) {
+            // bin 归属与频谱显示同口径（第四十二轮 S6）；无 bin 落入
+            // 的窄带按几何中心插值，避免相邻带复用同一 bin。
+            int nBins = 0;
+            const float m = BandPeakMagnitude(
+                mag, kBandEdges[b], kBandEdges[b + 1], bin_hz, nmag, &nBins);
+            if (m < 0.0f) {
                 h->ir_spectrum[c][b] = 0.0f;
                 continue;
             }
-            float m = 0.0f;
-            for (int i = lo; i < hb; ++i) if (mag[i] > m) m = mag[i];
             const float rel = m / max_m;
             float v = 0.0f;
             if (rel > 1e-4f) {

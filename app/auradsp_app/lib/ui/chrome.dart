@@ -1805,11 +1805,13 @@ class AuraMenuDropdown<T> extends StatelessWidget {
     final traceId = baseControlTraceId(key);
     registerBaseControl(traceId, widget: 'dropdown');
 
+    final compactTouch = context.usesTouchInput && context.isMobile;
     final trigger = Container(
-      // UX-FX-15：触屏触发器命中高 ≥44。
+      // UX-FX-15：触屏触发器命中高 ≥44；A-08 手机窄屏收紧到 32 档，
+      // 与 HUD 紧凑控件一致（桌面指针保持 4 的紧凑内边距）。
       padding: EdgeInsets.symmetric(
         horizontal: 10,
-        vertical: context.usesTouchInput ? 13 : 4,
+        vertical: compactTouch ? 7 : (context.usesTouchInput ? 13 : 4),
       ),
       decoration: BoxDecoration(
         color: enabled ? p.panel : p.panel.withValues(alpha: 0.5),

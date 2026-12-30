@@ -391,15 +391,19 @@ class _AppShellState extends State<AppShell> {
         }
       },
       child: Scaffold(
-      // SafeArea 在桌面无 padding 时零副作用；Android 竖屏用来避开
-      // 状态栏/手势条，底部导航因此不会压到系统手势区。
-      body: SafeArea(
-        child: ValueListenableBuilder<bool>(
-          valueListenable: m.visualizerImmersive,
-          builder: (_, immersive, _) {
-            final showRail = !immersive && !isMobile;
-            final showBottomNav = !immersive && isMobile && !_barHidden;
-            return Stack(
+      body: ValueListenableBuilder<bool>(
+        valueListenable: m.visualizerImmersive,
+        builder: (_, immersive, _) {
+          final showRail = !immersive && !isMobile;
+          final showBottomNav = !immersive && isMobile && !_barHidden;
+          // A-08：沉浸档去掉 SafeArea 四边内边距，让可视化铺满全面屏
+          // （状态栏/挖孔与手势区）；非沉浸档仍避开系统栏。
+          return SafeArea(
+            top: !immersive,
+            bottom: !immersive,
+            left: !immersive,
+            right: !immersive,
+            child: Stack(
               children: [
                 // 内容层：左/下留位随断点即时切换，不参与动画。若这里也用
                 // AnimatedPositioned，跨断点过程中内容会被逐帧压窄，
@@ -563,9 +567,9 @@ class _AppShellState extends State<AppShell> {
                   ),
                 ),
               ],
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
       ),
     );

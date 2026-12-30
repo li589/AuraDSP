@@ -650,6 +650,18 @@ int RunVizFftBoundary() {
               "16kHz tone must appear in top bands at fftSize=8192");
     }
     auradsp_destroy(h);
+
+    /* W-08: 48k/4096 下 band0 [20,25) 含 bin2，band1 [25,31) 无 bin 中心；
+     * 旧口径把 band1 也落到 bin2，两根柱恒等高。窄带改按几何中心插值。 */
+    const float binHz = 48000.0f / 4096.0f;
+    const float magFixture[8] = {0.0f, 0.0f, 1.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f};
+    int bins0 = -1, bins1 = -1;
+    const float m0 = BandPeakMagnitude(magFixture, 20.0f, 25.0f, binHz, 8, &bins0);
+    const float m1 = BandPeakMagnitude(magFixture, 25.0f, 31.0f, binHz, 8, &bins1);
+    Check(bins0 == 1 && bins1 == 0,
+          "48k/4096 band0 uses bin2 and band1 interpolates without a bin");
+    Check(m0 > 0.99f && m1 > 0.80f && m1 < 0.83f,
+          "narrow band interpolation yields a distinct band1 magnitude");
     return failures;
 }
 

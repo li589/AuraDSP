@@ -6,8 +6,10 @@
 // - 窄屏 Material 紧凑主题（compact + shrinkWrap + 收紧按钮内边距）；
 // - 360dp HUD 单行紧凑、控件 32dp、贴底间距收小。
 import 'package:auradsp_app/core/design.dart';
+import 'package:auradsp_app/core/state.dart';
 import 'package:auradsp_app/core/theme.dart';
 import 'package:auradsp_app/core/ui_helpers.dart';
+import 'package:auradsp_app/features/liveprog_page.dart';
 import 'package:auradsp_app/features/visualizer/models/visualizer_types.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud.dart';
 import 'package:auradsp_app/features/visualizer/views/visualizer_hud_buttons.dart';
@@ -56,6 +58,14 @@ void main() {
                     ],
                     onChanged: (_) {},
                   ),
+                  AuraMenuDropdown<int>(
+                    value: 0,
+                    items: const [
+                      AuraMenuOption(0, '0'),
+                      AuraMenuOption(1, '1'),
+                    ],
+                    onChanged: (_) {},
+                  ),
                   const InfoBadge(message: '提示'),
                 ],
               ),
@@ -74,6 +84,11 @@ void main() {
     expect(
       tester.getSize(find.byType(AuraDropdown<int>)).height,
       closeTo(AuraTouchTargets.narrowMin, 0.01),
+    );
+    expect(
+      tester.getSize(find.byType(AuraMenuDropdown<int>)).height,
+      closeTo(32, 0.01),
+      reason: 'A-02：窄屏下拉（EQ 模式/预设、任意响应预设）压到 32',
     );
     expect(tester.getSize(find.byType(AuraSegmented<int>)).height, 38);
     expect(tester.getSize(find.byType(AuraSwitch)).height, 40);
@@ -222,4 +237,27 @@ void main() {
     hudRect = tester.getRect(find.byType(VisualizerHud));
     expect(stageRect.bottom - hudRect.bottom, closeTo(10, 0.6));
   });
+
+  testWidgets('A-02：脚本编辑器目标切换胶囊在窄屏压到 32', (tester) async {
+    _setNarrowViewport(tester);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        theme: _compactTheme(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: LiveprogPage(model: model)),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    for (final id in ['liveprog.target.dsp', 'liveprog.target.mc']) {
+      final size = tester.getSize(find.byKey(ValueKey(id)));
+      expect(size.height, closeTo(32, 0.01), reason: '$id 高度应压到 32');
+    }
+  });
+
 }

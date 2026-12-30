@@ -39,9 +39,11 @@ class _CompressorCardState extends State<_CompressorCard> {
   Widget build(BuildContext context) {
     final l = l10nOf(context);
     final p = paletteOf(context);
-    final supportsMultiband = !PlatformProfile.uiIsAndroid;
+    // A-02：真多段只在 Android「系统全局」（DynamicsProcessing）下不可用；
+    // Rootless / Root 等走完整引擎的模式必须允许切到分频。
+    final sysFx = model.systemFxMode || model.systemFxAttached;
+    final supportsMultiband = !PlatformProfile.uiIsAndroid || !sysFx;
     final mb = model.compMultiband && supportsMultiband;
-    final sysFx = model.systemFxAttached;
     final band = _selectedBand.clamp(0, 6);
 
     return SectionCard(
@@ -64,19 +66,17 @@ class _CompressorCardState extends State<_CompressorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // RV22-APP-42：320 宽 en 下模式行（标签+Classic/Crossover）
-          // 固有宽溢出 2px——窄宽改上下两行，选择器仍贴右缘。
+          // A-02：模式标签 + 选择器优先同一行（Wrap 仅在确实放不下时
+          // 折行，不再用固定 340 阈值把窄屏全部拆成两行）。
           LayoutBuilder(
-            builder: (context, constraints) {
+            builder: (context, _) {
               final labelRow = Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Flexible(
-                    child: Text(l.compMode,
-                        style: labelOf(p, color: p.text),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
-                  ),
+                  Text(l.compMode,
+                      style: labelOf(p, color: p.text),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
                   const SizedBox(width: AuraSpace.xxs),
                   InfoBadge(
                     key: const ValueKey('compModeInfo'),
@@ -119,7 +119,7 @@ class _CompressorCardState extends State<_CompressorCard> {
                       ? MaterialTapTargetSize.padded
                       : MaterialTapTargetSize.shrinkWrap,
                   padding: WidgetStateProperty.all(
-                    const EdgeInsets.symmetric(horizontal: 8),
+                    const EdgeInsets.symmetric(horizontal: 6),
                   ),
                   minimumSize: WidgetStateProperty.all(Size(
                       0, context.usesTouchInput ? context.touchTargetMin : 24)),
@@ -162,25 +162,14 @@ class _CompressorCardState extends State<_CompressorCard> {
                 showSelectedIcon: false,
                 ),
               );
-              if (constraints.maxWidth < 340) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    labelRow,
-                    const SizedBox(height: AuraSpace.xs),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: selector,
-                    ),
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  // 左组占满剩余宽度，右侧选项才能真正贴卡片右缘。
-                  Expanded(child: labelRow),
-                  selector,
-                ],
+              return SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: AuraSpace.xs,
+                  children: [labelRow, selector],
+                ),
               );
             },
           ),

@@ -52,13 +52,14 @@ void main() {
     expect(find.byKey(const ValueKey('param.comp.sc_hpf')), findsOneWidget);
   });
 
-  testWidgets('Android: true-multiband is gated off with a stated reason', (
+  testWidgets('Android 系统全局：true-multiband is gated off with a stated reason', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final model = AppModel(testing: true);
     addTearDown(model.dispose);
+    model.audioMode = 'system_fx';
     // APP-35（2026-12-20）：此前断言 `find.text(compMultibandUnsupported)`
     // findsNothing——说明文案在 InfoBadge 的提示串里，从来不是独立 Text，
     // 断言恒真。现在分别钉住「门控生效」「选择器禁用」「原因可见」。
@@ -158,11 +159,12 @@ void main() {
     );
   });
 
-  testWidgets('Android: 平台门控下分频态可显式退出（不锁死）', (tester) async {
+  testWidgets('Android 系统全局：分频态可显式退出（不锁死）', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final model = AppModel(testing: true);
     addTearDown(model.dispose);
+    model.audioMode = 'system_fx';
     model.setCompMultiband(true);
     await tester.pumpWidget(_compApp(model));
     await tester.pumpAndSettle();
@@ -174,6 +176,58 @@ void main() {
     expect(
       find.byKey(const ValueKey('param.comp.band1.threshold')),
       findsNothing,
+    );
+  });
+
+  testWidgets('Android Rootless/Root 可切换到分频模式（仅系统全局门控）', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final mode in ['rootless', 'rootless_shizuku', 'root', 'root_enhanced']) {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      model.audioMode = mode;
+      await tester.pumpWidget(_compApp(model));
+      await tester.pumpAndSettle();
+      final selector = tester.widget<SegmentedButton<bool>>(
+        find.byKey(const ValueKey('compModeSelector')),
+      );
+      expect(selector.onSelectionChanged, isNotNull,
+          reason: '$mode 下模式选择器必须可用');
+      await tester.tap(find.text('Crossover'));
+      await tester.pumpAndSettle();
+      expect(model.compMultiband, isTrue, reason: '$mode 必须能切到分频');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('Android 360 中文：模式标签与选择器同一行', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(360, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final model = AppModel(testing: true);
+    addTearDown(model.dispose);
+    await tester.pumpWidget(_compApp(model, locale: const Locale('zh')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final l = AppLocalizations.of(
+      tester.element(find.byKey(const ValueKey('effect.card.comp'))),
+    )!;
+    final labelRect = tester.getRect(find.text(l.compMode));
+    final selectorRect =
+        tester.getRect(find.byKey(const ValueKey('compModeSelector')));
+    expect(
+      (labelRect.center.dy - selectorRect.center.dy).abs(),
+      lessThan(4),
+      reason: '模式标签与选择器应在同一行',
     );
   });
 
