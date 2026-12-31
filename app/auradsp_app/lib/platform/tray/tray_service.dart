@@ -12,8 +12,11 @@
  * 失败只置 ready=false，不抛异常、不阻塞启动——非核心路径）。
  * 退出走托盘菜单「退出」或应用内退出（dispose 移除图标并放行）。
  */
+import 'dart:async';
 import 'dart:convert' show base64Encode;
 import 'dart:io' show File, Platform;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
     show ValueListenable, ValueNotifier, visibleForTesting;
@@ -29,6 +32,7 @@ import '../../core/error_sink.dart';
 import '../platform_profile.dart';
 import '../port/autostart.dart';
 import '../port/window.dart';
+import 'linux_sni_tray.dart';
 
 /// Linux 托盘图标文件候选（按优先级）。AppImage/deb 的 bundle 布局是
 /// `<exeDir>/data/flutter_assets/assets/tray_icon.png`；这里显式列候选，
@@ -74,6 +78,7 @@ class TrayService implements WindowPort {
   static final TrayService instance = TrayService._();
 
   TrayIcon? _icon;
+  LinuxSniTray? _sni;
   bool _ready = false;
 
   /// 关窗行为偏好（第十二轮 A1）：默认 true（旧常驻行为）；
@@ -161,12 +166,114 @@ class TrayService implements WindowPort {
   /// revision 并发 LayoutUpdated，宿主据此整表重读、勾选归位。
   void _refreshTrayMenu() {
     if (!PlatformProfile.isLinux) return;
+    final sni = _sni;
+    if (sni != null) {
+      unawaited(sni.refreshMenu());
+      return;
+    }
     final icon = _icon, menu = _menu;
     if (icon != null && menu != null) icon.setContextMenu(menu);
   }
 
   /// 是否已初始化（供 UI 判断托盘/自启可用）
   bool get ready => _ready;
+
+  Future<Uint8List?> _loadLinuxIconBytes() async {
+    const assetName = 'assets/tray_icon.png';
+    for (final path in trayIconFileCandidates(
+      executableDir: PlatformProfile.executableDir,
+      assetName: assetName,
+    )) {
+      try {
+        final file = File(path);
+        if (!file.existsSync()) continue;
+        final bytes = await file.readAsBytes();
+        if (bytes.isNotEmpty) return bytes;
+      } catch (e, st) {
+        swallow(e, st);
+      }
+    }
+    try {
+      final data = await rootBundle.load(assetName);
+      return Uint8List.fromList(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+    } catch (e, st) {
+      swallow(e, st);
+    }
+    return null;
+  }
+
+  Future<({List<int> argb, int width, int height})?> _decodeTrayIconArgb(
+      Uint8List pngBytes) async {
+    try {
+      final codec = await ui.instantiateImageCodec(pngBytes);
+      final frame = await codec.getNextFrame();
+      final image = frame.image;
+      final width = image.width;
+      final height = image.height;
+      final data = await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      image.dispose();
+      codec.dispose();
+      if (data == null) return null;
+      final rgba = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      final argb = Uint8List(width * height * 4);
+      for (var i = 0, o = 0; i + 3 < rgba.length && o + 3 < argb.length;
+          i += 4, o += 4) {
+        argb[o] = rgba[i + 3];
+        argb[o + 1] = rgba[i];
+        argb[o + 2] = rgba[i + 1];
+        argb[o + 3] = rgba[i + 2];
+      }
+      return (argb: argb, width: width, height: height);
+    } catch (e, st) {
+      swallow(e, st);
+      return null;
+    }
+  }
+
+  void _replayPendingLocale() {
+    final pending = _pendingLocale;
+    if (pending != null) {
+      _pendingLocale = null;
+      applyLocale(pending.tag, pending.show, pending.autostart, pending.quit);
+    }
+  }
+
+  /// Linux 专用 SNI 后端：ayatana-indicator-application 只读
+  /// IconName/IconThemePath（nativeapi 的 IconName 恒为空会显示缺图）。
+  Future<bool> _initLinuxSni() async {
+    final bytes = await _loadLinuxIconBytes();
+    if (bytes == null) return false;
+    final decoded = await _decodeTrayIconArgb(bytes);
+    if (decoded == null) return false;
+    final sni = LinuxSniTray(
+      onShowWindow: _showWindow,
+      onQuit: _quitApp,
+      onAutostartToggle: () async {
+        final cur = _autoStart?.enabled ?? false;
+        _autoStart?.setEnabled(!cur);
+        _sni?.setAutostartEnabled(_autoStart?.enabled ?? false);
+      },
+      isAutostartEnabled: () => _autoStart?.enabled ?? false,
+      iconName: 'auradsp_app',
+      iconPngBytes: bytes,
+      iconArgbPixels: decoded.argb,
+      iconWidth: decoded.width,
+      iconHeight: decoded.height,
+    );
+    final ok = await sni.start();
+    if (!ok) return false;
+    _sni = sni;
+    _autoStart?.enabledListenable.addListener(() {
+      _sni?.setAutostartEnabled(_autoStart?.enabled ?? false);
+    });
+    _ready = true;
+    _replayPendingLocale();
+    return true;
+  }
 
   Future<Image?> _loadTrayIcon() async {
     if (!PlatformProfile.isLinux) {
@@ -213,6 +320,10 @@ class TrayService implements WindowPort {
       window?.addListener(_onWindowEvent);
       if (startInTray) {
         window?.hide();
+      }
+
+      if (PlatformProfile.isLinux && await _initLinuxSni()) {
+        return;
       }
 
       // 2) 托盘图标
@@ -296,11 +407,7 @@ class TrayService implements WindowPort {
       _icon = icon;
       _ready = true;
       // APP3-08：init 前到达的 locale 在此重放（菜单项已就绪）。
-      final pending = _pendingLocale;
-      if (pending != null) {
-        _pendingLocale = null;
-        applyLocale(pending.tag, pending.show, pending.autostart, pending.quit);
-      }
+      _replayPendingLocale();
     } catch (e, st) {
       swallow(e, st);
       _ready = false;
@@ -363,7 +470,10 @@ class TrayService implements WindowPort {
   @override
   void applyLocale(String localeTag, String showText, String autostartText,
       String quitText) {
-    final menuReady = _showItem != null && _autostartItem != null && _quitItem != null;
+    final sni = _sni;
+    final menuReady = sni != null
+        ? sni.isReady
+        : (_showItem != null && _autostartItem != null && _quitItem != null);
     switch (_localeGate.decide(localeTag, menuReady: menuReady)) {
       case TrayLocaleAction.ignore:
         return;
@@ -376,9 +486,17 @@ class TrayService implements WindowPort {
         );
         return;
       case TrayLocaleAction.apply:
-        _showItem!.label = showText;
-        _autostartItem!.label = autostartText;
-        _quitItem!.label = quitText;
+        if (sni != null) {
+          sni.updateLabels(LinuxSniMenuLabels(
+            show: showText,
+            autostart: autostartText,
+            quit: quitText,
+          ));
+        } else {
+          _showItem!.label = showText;
+          _autostartItem!.label = autostartText;
+          _quitItem!.label = quitText;
+        }
         _localeGate.markApplied(localeTag);
         // APP3-08：label 写入与勾选写入同理——nativeapi Linux
         // dbusmenu 不发条目变更通知，不重设菜单宿主就停在旧语言。
@@ -388,6 +506,9 @@ class TrayService implements WindowPort {
 
   @override
   Future<void> dispose() async {
+    final sni = _sni;
+    _sni = null;
+    if (sni != null) await sni.dispose();
     _icon?.dispose();
     _icon = null;
     _menu = null;

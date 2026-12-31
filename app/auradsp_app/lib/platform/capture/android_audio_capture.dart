@@ -75,6 +75,7 @@ class AndroidAudioCapture implements AudioCapturePort {
     String output = 'music',
     bool muteMedia = false,
     List<int> uids = const <int>[],
+    bool muteSessions = false,
   }) async {
     if (engineHandle == 0) {
       return const CaptureStartResult(false, 'no_engine');
@@ -87,6 +88,7 @@ class AndroidAudioCapture implements AudioCapturePort {
         'output': output,
         'muteMedia': muteMedia,
         'uids': uids,
+        'muteSessions': muteSessions,
       });
       final started = raw?['started'] == true;
       final error = raw?['error'] as String?;

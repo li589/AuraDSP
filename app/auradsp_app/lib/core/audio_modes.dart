@@ -88,6 +88,7 @@ abstract final class AudioModes {
   // 'rootless' 沿用存量 id = 独占；语义与依赖见 android_processing_mode.dart。
   static const List<String> android = [
     'rootless',
+    'rootless_attach',
     'rootless_shizuku',
     'system_fx',
     'root',
@@ -147,6 +148,7 @@ abstract final class AudioModes {
         return categoryAsio;
       case 'root':
       case 'rootless':
+      case 'rootless_attach':
       case 'rootless_shizuku':
       case 'system_fx':
       case 'root_enhanced':

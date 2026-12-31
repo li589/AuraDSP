@@ -63,7 +63,7 @@ void main() {
           reason: '平铺旧布局存在时优先命中',
         );
         final category = Directory(
-          '${stage.path}${Platform.pathSeparator}05_grid',
+          '${stage.path}${Platform.pathSeparator}11_minimal',
         )..createSync();
         final migrated = File(
           '${category.path}${Platform.pathSeparator}bio_pulsar.milk',

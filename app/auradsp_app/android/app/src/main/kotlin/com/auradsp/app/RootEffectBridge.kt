@@ -111,32 +111,8 @@ object RootEffectBridge {
      */
     private fun exemptHiddenApi() {
         if (hiddenApiExempted) return
-        try {
-            // Double-reflection (meta-reflection) executes via boot-classloader Class methods
-            // so Android 9+ hidden-API enforcement does not block VMRuntime.setHiddenApiExemptions.
-            val forName = Class::class.java.getDeclaredMethod("forName", String::class.java)
-            val getDeclaredMethod = Class::class.java.getDeclaredMethod(
-                "getDeclaredMethod",
-                String::class.java,
-                emptyArray<Class<*>>().javaClass,
-            )
-            val vmRuntime = forName.invoke(null, "dalvik.system.VMRuntime") as Class<*>
-            val getRuntime = getDeclaredMethod.invoke(
-                vmRuntime,
-                "getRuntime",
-                emptyArray<Class<*>>(),
-            ) as Method
-            val setHiddenApiExemptions = getDeclaredMethod.invoke(
-                vmRuntime,
-                "setHiddenApiExemptions",
-                arrayOf<Class<*>>(Array<String>::class.java),
-            ) as Method
-            val runtime = getRuntime.invoke(null)
-            setHiddenApiExemptions.invoke(runtime, arrayOf("Landroid/media/audiofx/AudioEffect;"))
-            hiddenApiExempted = true
-        } catch (t: Throwable) {
-            Log.w(TAG, "hidden api exemption failed (will still try reflection): ${t.message}")
-        }
+        HiddenApiExempt.ensure("Landroid/media/audiofx/AudioEffect;")
+        hiddenApiExempted = true
     }
 
     private fun createEffect(sessionId: Int, priority: Int): AudioEffect {

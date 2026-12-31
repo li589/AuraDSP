@@ -148,12 +148,15 @@ extension AudioAndroidState on AppModel {
   /// 捕获起来就把引擎从旁路放出来，停掉捕获就回旁路。否则会出现
   /// 开关是灭的、声音却还在被处理（或者反过来）的自相矛盾。
   ///
-  /// 独占（`rootless` 模式）：媒体流压零、处理音走通知流（S1 定稿）。
-  /// 前置不满足（铃声静音/振动或通知音量为 0）时不压音量，按混音启动
-  /// 并如实提示——绝不留下「模式写着独占、实际有重叠」的静默假象。
+  /// 独占（`rootless` 模式）：媒体流压零、处理音走通知/闹钟流（S1 定稿）。
+  /// 前置不满足（媒体音量为 0 或通知/闹钟流均不可用）时明确阻止启动并提示。
+  ///
+  /// 附加（`rootless_attach`）：抓全部应用，逐会话静音原声（系统内置
+  /// AudioEffect），处理声走普通媒体流；不依赖 Shizuku。DUMP 权限可经
+  /// Shizuku 一次性授予或 ADB 授权；缺权限时仍启动并如实警告。
   ///
   /// Shizuku（`rootless_shizuku`）：按 config.androidCaptureUids 白名单
-  /// 捕获；Shizuku 未就绪时回退为全量 Rootless 并如实提示。
+  /// 捕获并逐会话静音选中应用原声；Shizuku 未就绪时回退为全量附加并提示。
   /// Root 两模式（经典/增强）走效果 attach（B5c/B5d），当前不接捕获。
   Future<void> togglePower() async {
     if (audioMode == AndroidProcessingMode.systemFx.id) {
@@ -189,10 +192,11 @@ extension AudioAndroidState on AppModel {
     }
     final op = ++_captureOpGen;
     final targetMode = audioMode;
-    // 独占仅 rootless；Shizuku 模式按白名单捕获（shell 身份静音不了原声，
-    // 定位「选择性处理」，重叠由低延迟缓解）。
+    // 独占仅 rootless；附加/Shizuku 模式逐会话静音原声（输出走媒体流）。
     var output = 'music';
     var mute = false;
+    var muteSessions = false;
+    var attachNoDump = false;
     String? exclusiveFallback;
     var captureUids = const <int>[];
     if (targetMode == 'rootless') {
@@ -211,9 +215,23 @@ extension AudioAndroidState on AppModel {
         );
         return;
       }
+    } else if (targetMode == 'rootless_attach') {
+      // 不强制依赖 Shizuku；若恰好已授权 Shizuku，顺手一次性授予 DUMP，
+      // 让会话表直读生效（之后无需 Shizuku 服务继续运行）。
+      if (!androidModeProbe.dumpGranted &&
+          androidModeProbe.shizukuRunning &&
+          androidModeProbe.shizukuGranted) {
+        await shizuku.grantSelf();
+        if (_disposed || op != _captureOpGen || audioMode != targetMode) return;
+        await refreshAndroidModeProbe();
+        if (_disposed || op != _captureOpGen || audioMode != targetMode) return;
+      }
+      attachNoDump = !androidModeProbe.dumpGranted;
+      muteSessions = true;
     } else if (targetMode == 'rootless_shizuku') {
       final ready =
           androidModeProbe.shizukuRunning && androidModeProbe.shizukuGranted;
+      muteSessions = true;
       if (ready) {
         captureUids = List<int>.from(config.androidCaptureUids);
       } else {
@@ -230,6 +248,7 @@ extension AudioAndroidState on AppModel {
       output: output,
       muteMedia: mute,
       uids: captureUids,
+      muteSessions: muteSessions,
     );
     if (_disposed || op != _captureOpGen || audioMode != targetMode) {
       if (op == _captureOpGen) _captureStarting = false;
@@ -252,16 +271,26 @@ extension AudioAndroidState on AppModel {
       captureOn = true;
       captureExclusive = mute;
       _setBypass(false);
+      final bool warn = exclusiveFallback != null || attachNoDump;
+      final String notice;
+      if (mute) {
+        notice = output == 'alarm'
+            ? l10n.noticeExclusiveStartedAlarm
+            : l10n.noticeExclusiveStarted;
+      } else if (exclusiveFallback != null) {
+        notice = exclusiveFallback;
+      } else if (targetMode == 'rootless_attach') {
+        notice = attachNoDump
+            ? l10n.noticeAttachNoDump
+            : l10n.noticeAttachStarted;
+      } else {
+        notice = captureUids.isNotEmpty
+            ? l10n.noticeCaptureSelectedApps
+            : l10n.noticeCaptureSystemAudio;
+      }
       postNotice(
-          mute
-              ? (output == 'alarm'
-                  ? l10n.noticeExclusiveStartedAlarm
-                  : l10n.noticeExclusiveStarted)
-              : (exclusiveFallback ??
-                  (captureUids.isNotEmpty
-                      ? l10n.noticeCaptureSelectedApps
-                      : l10n.noticeCaptureSystemAudio)),
-          level: exclusiveFallback != null ? NoticeLevel.warning : NoticeLevel.info);
+          notice,
+          level: warn ? NoticeLevel.warning : NoticeLevel.info);
     } else {
       if (_captureOrphanPending) {
         _captureOrphanPending = false;
@@ -1018,6 +1047,7 @@ extension AudioAndroidState on AppModel {
       shizukuInstalled: p.installed,
       shizukuRunning: p.running,
       shizukuGranted: p.granted,
+      dumpGranted: p.dumpGranted,
     );
     _notifyUi();
   }
@@ -1042,6 +1072,23 @@ extension AudioAndroidState on AppModel {
       postNotice(l10n.noticeShizukuDenied, level: NoticeLevel.warning);
     }
     return ok;
+  }
+
+  /// 附加模式授权：借已就绪的 Shizuku 自动补 DUMP/RECORD_AUDIO（一次性，
+  /// 授予后附加模式不需要 Shizuku 服务继续运行）。
+  Future<bool> grantSessionDump() async {
+    final probe = androidModeProbe;
+    if (!(probe.shizukuRunning && probe.shizukuGranted)) return false;
+    final ok = await shizuku.grantSelf();
+    if (_disposed) return false;
+    await refreshAndroidModeProbe();
+    if (_disposed) return false;
+    if (ok && androidModeProbe.dumpGranted) {
+      postNotice(l10n.noticeAttachDumpGranted, level: NoticeLevel.info);
+      return true;
+    }
+    postNotice(l10n.noticeAttachDumpGrantFailed, level: NoticeLevel.warning);
+    return false;
   }
 
   /// 拉一次「当前出声应用」会话表（Shizuku 模式设置页用）。

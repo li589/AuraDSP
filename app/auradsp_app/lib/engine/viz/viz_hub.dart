@@ -293,7 +293,9 @@ class VizChannelView {
   bool get isMultichannel => count > 2;
 
   /// 由一帧构造视图。[overrideCount] 供 AppModel 的显示合成
-  /// （配置宽 vs 流真值）覆盖帧内声道数。
+  /// （配置宽 vs 流真值）覆盖帧内声道数；显示宽与帧内引擎宽不同时
+  /// 按扬声器身份重映射电平，避免把 8 宽引擎的 C/LFE 当成 4.0 的
+  /// BL/BR（第 8 轮 W-05）。
   static VizChannelView fromFrame(
     VizFrame? frame, {
     int? overrideCount,
@@ -301,13 +303,91 @@ class VizChannelView {
   }) {
     final count = overrideCount ?? frame?.channelCount ?? 0;
     final n = count.clamp(0, kVizChannelMax);
+    final levels = frame == null
+        ? List<double>.filled(kVizChannelMax, kVizFloorDb)
+        : remapChannelLevels(
+            frame.channelLevels,
+            frame.channelCount,
+            n,
+          );
     return VizChannelView(
       count: n,
-      levels: frame?.channelLevels ??
-          List<double>.filled(kVizChannelMax, kVizFloorDb),
+      levels: levels,
       labels: labelsFor(n),
       merged: merged,
     );
+  }
+
+  /// 逐声道电平按布局重映射（帧内引擎宽 [fromCh] → 显示宽 [toCh]）。
+  ///
+  /// 引擎/流序：2=FL FR；4=FL FR BL BR；6=FL FR C LFE SL SR；
+  /// 8=FL FR C LFE SL SR BL BR。目标缺失某扬声器时按最近角色回退
+  /// （4.0 的 BL/BR 在 6 宽源里取 SL/SR；6/8 宽的 SL/SR 在 4 宽源里
+  /// 取 BL/BR），其余保持地板值。源宽非法或与目标同宽时原样返回。
+  static List<double> remapChannelLevels(
+    List<double> source,
+    int fromCh,
+    int toCh,
+  ) {
+    final src = List<double>.filled(kVizChannelMax, kVizFloorDb);
+    for (var i = 0; i < kVizChannelMax && i < source.length; ++i) {
+      final v = source[i];
+      src[i] = v.isFinite ? v : kVizFloorDb;
+    }
+    if (fromCh < 2 || fromCh > kVizChannelMax ||
+        toCh < 2 || toCh > kVizChannelMax ||
+        fromCh == toCh) {
+      return src;
+    }
+    int? pos(int ch, String name) {
+      const full = <String>['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR'];
+      if (ch == 4) {
+        const quad = <String>['FL', 'FR', 'BL', 'BR'];
+        final i = quad.indexOf(name);
+        return i >= 0 ? i : null;
+      }
+      final i = full.indexOf(name);
+      if (i < 0) return null;
+      if (ch == 6 && i >= 6) return null;
+      if (i >= ch) return null;
+      return i;
+    }
+
+    double pick(String label) {
+      var from = pos(fromCh, label);
+      if (from == null) {
+        // 对侧声道回退只在目标布局没有独立的对侧槽位时成立：
+        // 4→8 目标同时有 SL/SR 与 BL/BR，源 BL/BR 直接落 6/7，
+        // 不得再复制到 4/5；6→4、4→6 才需要跨对回退。
+        if (label == 'BL' || label == 'BR') {
+          final other = label == 'BL' ? 'SL' : 'SR';
+          if (pos(toCh, other) == null) from = pos(fromCh, other);
+        } else if (label == 'SL' || label == 'SR') {
+          final other = label == 'SL' ? 'BL' : 'BR';
+          if (pos(toCh, other) == null) from = pos(fromCh, other);
+        }
+      }
+      return from == null ? kVizFloorDb : src[from];
+    }
+
+    final out = List<double>.filled(kVizChannelMax, kVizFloorDb);
+    if (toCh == 2) {
+      out[0] = pick('FL');
+      out[1] = pick('FR');
+      return out;
+    }
+    if (toCh == 4) {
+      out[0] = pick('FL');
+      out[1] = pick('FR');
+      out[2] = pick('BL');
+      out[3] = pick('BR');
+      return out;
+    }
+    const labels = <String>['FL', 'FR', 'C', 'LFE', 'SL', 'SR', 'BL', 'BR'];
+    for (var i = 0; i < toCh && i < labels.length; ++i) {
+      out[i] = pick(labels[i]);
+    }
+    return out;
   }
 
   /// 声道名表。count<=2 默认返回 L/R；[stereoAsFront] 为 true 时返回
@@ -440,9 +520,14 @@ class VizHub {
     inputInR.value = frame.inputInR;
     inputOutL.value = frame.inputOutL;
     inputOutR.value = frame.inputOutR;
-    channelLevels.value = frame.channelLevels;
-    stageChLevels.value = frame.stageChLevels;
     final cc = (displayChannelCount ?? frame.channelCount).clamp(0, kVizChannelMax);
+    final alignedLevels = VizChannelView.remapChannelLevels(
+      frame.channelLevels,
+      frame.channelCount,
+      cc,
+    );
+    channelLevels.value = alignedLevels;
+    stageChLevels.value = frame.stageChLevels;
     if (channelCount.value != cc) channelCount.value = cc;
     _channels = VizChannelView.fromFrame(
       frame,

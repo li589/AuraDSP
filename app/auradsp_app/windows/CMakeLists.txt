@@ -129,6 +129,11 @@ set(AURADSP_ASSETS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../assets")
 if(EXISTS "${AURADSP_ASSETS_DIR}/manifest.json")
   foreach(_auradsp_res_dir convolver ddc liveprog plugins milkdrop)
     if(EXISTS "${AURADSP_ASSETS_DIR}/${_auradsp_res_dir}")
+      # 每次安装前先清目标资源目录：Windows 的 install(DIRECTORY) 只覆盖
+      # 同名文件，不会删除旧版本残留（MilkDrop 重分类后旧分类目录/旧脚本
+      # 会累加进 runner 与 dist，造成同名文件夹、旧预设加载失败）。
+      install(CODE "file(REMOVE_RECURSE \"${CMAKE_INSTALL_PREFIX}/resources/${_auradsp_res_dir}\")"
+        COMPONENT Runtime)
       install(DIRECTORY "${AURADSP_ASSETS_DIR}/${_auradsp_res_dir}"
         DESTINATION "${CMAKE_INSTALL_PREFIX}/resources"
         COMPONENT Runtime)

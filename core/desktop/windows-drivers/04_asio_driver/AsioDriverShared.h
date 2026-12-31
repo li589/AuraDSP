@@ -8,7 +8,8 @@
 //                                 （S3 新增：App 写、驱动汇 Open 读；
 //                                 空/缺失/失效 → 回落系统默认端点）
 //   遥测面：Local\AuraDSP_AsioDriverTelemetry（S3 新增，
-//     v2 于 S4 扩频谱；v3 于 r65 尾加逐声道峰值；v4 尾加请求代号）
+//     v2 于 S4 扩频谱；v3 于 r65 尾加逐声道峰值；v4 尾加请求代号；
+//     v5 尾加引擎侧活动几何/就绪状态）
 //     驱动泵写 → ASIO 桥在 asiostatus 中转读 → App 展示。解决
 //     「DAW 侧真实例与 App 侧实例互不可见」：DAW 在场、已处理帧、
 //     峰值与汇实际生效端点/格式自此有真数据源。
@@ -37,7 +38,7 @@
 
 #define ASIO_DRIVER_TELEMETRY_NAME L"Local\\AuraDSP_AsioDriverTelemetry"
 #define ASIO_DRIVER_TELEMETRY_MAGIC 0x54444141u  // 'AADT'
-#define ASIO_DRIVER_TELEMETRY_VERSION 4u
+#define ASIO_DRIVER_TELEMETRY_VERSION 5u
 #define ASIO_DRIVER_TELEMETRY_BYTES 4096u
 
 // ---- 参数块（S4；v2 奇偶 seqlock；v4 字符串槽扩容）：App 写、驱动读 ----
@@ -157,14 +158,23 @@ struct AsioDriverTelemetryBlock {
     // ---- v3（r65）：逐声道峰值 ----
     // peakIn/peakOut 只有立体声折叠单值，主页电平在多声道协商下
     // 恒显示 2 格同值（r64 验收定罪）。尾加入/出逐声道峰值（线
-    // 性，索引 < channels 有效，其余为 0）；旧字段语义不变，读
-    // 者按 version 分支：v2 走立体声合成回落。
-    float peakInCh[8];           // 处理前逐声道峰值
-    float peakOutCh[8];          // 处理后（折叠前）逐声道峰值
+    // 性，按引擎声道序紧凑排列，索引 < engineChannels 有效，其余
+    // 为 0；v5 起读侧用 engineChannels 而非流宽 channels 解释）。
+    // 旧字段语义不变，读者按 version 分支：v2 走立体声合成回落。
+    float peakInCh[8];           // 处理前逐声道峰值（引擎序）
+    float peakOutCh[8];          // 处理后（折叠前）逐声道峰值（引擎序）
     // ---- v4：声道档位请求代号 ----
     // 驱动实例在 init() 捕获参数块 reserved1[1]，与注册表 Channels
     // 同一生命周期快照；此后只回显，不随 pump/start 重捕。旧版本无此字段。
     uint32_t requestSeq;
+    // ---- v5：引擎侧活动几何/就绪 ----
+    // channels 仍是 DAW 协商的流宽（m_channels）；App 手动声道档位可
+    // 让 DAW 进程内引擎以不同宽度工作（驱动 chmap 适配）。逐声道峰值
+    // 按 engineChannels 紧凑排列，UI 按 engineChannels 取数才能避免
+    // 4.0 取到 8 宽引擎前四位把 C/LFE 当 BL/BR（2026-12-31 第 8 轮）。
+    uint32_t engineChannels;     // 活动引擎声道数（2/4/6/8；未就绪为 0）
+    uint32_t engineMode;         // 活动引擎模式（0=矩阵 1=离散）
+    uint32_t engineReady;        // 1 = geometryReady 且引擎在场无 fault
 };
 
 static_assert(sizeof(AsioDriverTelemetryBlock) <= ASIO_DRIVER_TELEMETRY_BYTES,
@@ -179,7 +189,13 @@ static_assert(offsetof(AsioDriverTelemetryBlock, peakOutCh) == 552u,
               "v3 peakOutCh tail offset");
 static_assert(offsetof(AsioDriverTelemetryBlock, requestSeq) == 584u,
               "v4 requestSeq tail offset");
-// uint64_t 成员使结构按 8 字节对齐；v4 有效尾字段止于 588，
-// sizeof 包含到 592 的尾部填充，映射/清零都必须使用真实结构大小。
-static_assert(sizeof(AsioDriverTelemetryBlock) == 592u,
-              "v4 telemetry block size including tail padding");
+static_assert(offsetof(AsioDriverTelemetryBlock, engineChannels) == 588u,
+              "v5 engineChannels tail offset");
+static_assert(offsetof(AsioDriverTelemetryBlock, engineMode) == 592u,
+              "v5 engineMode tail offset");
+static_assert(offsetof(AsioDriverTelemetryBlock, engineReady) == 596u,
+              "v5 engineReady tail offset");
+// uint64_t 成员使结构按 8 字节对齐；v5 有效尾字段止于 600，
+// sizeof 包含到 600（已是 8 的倍数），映射/清零都必须使用真实结构大小。
+static_assert(sizeof(AsioDriverTelemetryBlock) == 600u,
+              "v5 telemetry block size including tail padding");

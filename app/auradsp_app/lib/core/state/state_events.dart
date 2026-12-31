@@ -1017,10 +1017,10 @@ void _onBackendStatus(Map raw) {
         asioInfo = Map<String, dynamic>.from(raw);
         final dawCh = (raw['dawCh'] as num?)?.toInt() ?? 0;
         final telemetryVersion = (raw['version'] as num?)?.toInt() ?? 0;
-        final requestSeq = telemetryVersion == 4
+        final requestSeq = telemetryVersion >= 4
             ? (raw['requestSeq'] as num?)?.toInt()
             : null;
-        final writerPid = telemetryVersion == 4
+        final writerPid = telemetryVersion >= 4
             ? (raw['writerPid'] as num?)?.toInt()
             : null;
         _observeAsioVirtualTelemetry(

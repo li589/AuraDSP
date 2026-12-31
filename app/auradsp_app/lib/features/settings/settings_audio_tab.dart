@@ -639,6 +639,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard>
 
   String _title(AppLocalizations l, AndroidProcessingMode m) => switch (m) {
         AndroidProcessingMode.rootlessExclusive => l.androidModePlain,
+        AndroidProcessingMode.rootlessAttach => l.androidModeAttach,
         AndroidProcessingMode.rootlessShizuku => l.androidModeShizukuShort,
         AndroidProcessingMode.rootClassic => l.androidModeClassic,
         AndroidProcessingMode.rootEnhanced => l.androidModeEnhanced,
@@ -647,6 +648,7 @@ class _AndroidModeCardState extends State<_AndroidModeCard>
 
   String _subtitle(AppLocalizations l, AndroidProcessingMode m) => switch (m) {
         AndroidProcessingMode.rootlessExclusive => l.androidModePlainDesc,
+        AndroidProcessingMode.rootlessAttach => l.androidModeAttachDesc,
         AndroidProcessingMode.rootlessShizuku => l.androidModeShizukuDesc,
         AndroidProcessingMode.rootClassic => l.androidModeClassicDesc,
         AndroidProcessingMode.rootEnhanced => l.androidModeEnhancedDesc,
@@ -681,8 +683,8 @@ class _AndroidModeCardState extends State<_AndroidModeCard>
             onChanged: _pickFamily,
           ),
           const SizedBox(height: AuraSpace.sm),
-          // 二级：该分组下的模式（Rootless 3 个 / Root 2 个）。
-          // 用 Wrap 两列排布：窄屏不挤，第三枚自动换到下一行。
+          // 二级：该分组下的模式（Rootless 4 个 / Root 2 个）。
+          // 用 Wrap 两列排布：窄屏不挤，多出的自动换到下一行。
           LayoutBuilder(
             builder: (ctx, box) {
               final tileW = math.max(0.0, (box.maxWidth - AuraSpace.xs) / 2);
@@ -720,6 +722,8 @@ class _AndroidModeCardState extends State<_AndroidModeCard>
           if (_family == AndroidProcessingMode.familyRootless)
             if (model.audioMode == 'rootless_shizuku')
               _shizukuStatusBlock(context, model)
+            else if (model.audioMode == AndroidProcessingMode.rootlessAttach.id)
+              _attachStatusBlock(context, model)
             else if (model.audioMode == AndroidProcessingMode.systemFx.id)
               Text(l.androidModeSystemFxHint, style: caption)
             else
@@ -834,6 +838,64 @@ class _AndroidModeTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Rootless 附加模式的会话权限块：DUMP 已授予 → 就绪；未授予 → 可借
+/// 已就绪的 Shizuku 一键补授权，或给出一次性 ADB 命令（无需 Shizuku 常驻）。
+Widget _attachStatusBlock(BuildContext context, AppModel model) {
+  final l = l10nOf(context);
+  final p = paletteOf(context);
+  final probe = model.androidModeProbe;
+  final caption = captionOf(p, color: p.textDim).copyWith(fontSize: 11);
+  final rows = <Widget>[
+    Text(l.androidAttachHint, style: caption),
+    const SizedBox(height: AuraSpace.xs),
+  ];
+  if (probe.dumpGranted) {
+    rows.add(Text(
+      l.androidAttachDumpReady,
+      style: caption.copyWith(color: p.success),
+    ));
+  } else {
+    rows.add(Text(
+      l.androidAttachDumpMissing,
+      style: caption.copyWith(color: p.warning),
+    ));
+    if (probe.shizukuRunning && probe.shizukuGranted) {
+      rows.add(const SizedBox(height: AuraSpace.xs));
+      rows.add(
+        Align(
+          alignment: Alignment.centerLeft,
+          child: AuraChip(
+            l.androidAttachGrantDump,
+            icon: Icons.verified_user_outlined,
+            onTap: () => model.grantSessionDump(),
+          ),
+        ),
+      );
+    } else {
+      rows.add(const SizedBox(height: AuraSpace.xs));
+      rows.add(
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AuraSpace.sm,
+            vertical: AuraSpace.xs,
+          ),
+          decoration: BoxDecoration(
+            color: p.panelRaised,
+            borderRadius: BorderRadius.circular(AuraRadius.sm),
+            border: Border.all(color: p.hairline),
+          ),
+          child: SelectableText(
+            l.androidAttachDumpAdb,
+            style: caption.copyWith(fontFamily: 'monospace'),
+          ),
+        ),
+      );
+    }
+  }
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
 }
 
 /// Shizuku 模式的引导块：未安装 → 未运行 → 未授权 → 就绪（会话名单）。
@@ -1153,6 +1215,13 @@ class _RootlessExclusiveNoticeDialogState
               _line(p, Icons.music_note_rounded, l.exclusiveNoticeMedia),
               const SizedBox(height: AuraSpace.sm),
               _line(p, Icons.alarm_rounded, l.exclusiveNoticeAlarm),
+              const SizedBox(height: AuraSpace.sm),
+              _line(
+                p,
+                Icons.headphones_rounded,
+                l.exclusiveNoticeHeadphone,
+                color: p.warning,
+              ),
               const SizedBox(height: AuraSpace.sm),
               _line(
                 p,

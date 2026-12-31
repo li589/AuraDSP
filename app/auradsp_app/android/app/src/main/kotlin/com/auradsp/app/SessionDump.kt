@@ -1,6 +1,13 @@
 package com.auradsp.app
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import java.io.FileInputStream
+import java.io.InputStreamReader
 
 /**
  * 会话表解析（B5b）：`dumpsys media.audio_policy` 的播放器段。
@@ -53,6 +60,86 @@ object SessionDump {
     /** 输出是否含播放器段（新旧段头都认；无特征段视为查询失败）。 */
     fun hasPlayerSection(dump: String): Boolean =
         playerSectionRegex.containsMatchIn(dump)
+
+    /**
+     * 当前应用是否持有 DUMP 权限。Rootless 附加模式 / Shizuku 模式用它
+     * 直接向 audio_policy 取会话表（无需 Shizuku 服务在跑）；权限可经
+     * 一次性 `adb shell pm grant` 或 Shizuku 的 `grantSelf` 获得。
+     */
+    fun hasDumpPermission(context: Context): Boolean = try {
+        context.checkSelfPermission(Manifest.permission.DUMP) ==
+            PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * 直接 binder dump `media.audio_policy`（需要 DUMP 权限）。
+     * 与 RootlessJamesDSP 的 DumpUtils 同路径：ServiceManager.getService
+     * 拿 binder，dumpAsync 写进管道再读取。失败/无权限返回 null。
+     */
+    fun dumpDirect(context: Context): String? {
+        if (!hasDumpPermission(context)) return null
+        HiddenApiExempt.ensure(
+            "Landroid/os/ServiceManager;",
+            "Landroid/os/IBinder;",
+        )
+        var readPipe: ParcelFileDescriptor? = null
+        var writePipe: ParcelFileDescriptor? = null
+        try {
+            val serviceManager = Class.forName("android.os.ServiceManager")
+            val getService = serviceManager.getMethod(
+                "getService",
+                String::class.java,
+            )
+            val binder = getService.invoke(null, "media.audio_policy") as? IBinder
+                ?: return null
+            val pipe = ParcelFileDescriptor.createPipe()
+            readPipe = pipe[0]
+            writePipe = pipe[1]
+            val fd = writePipe.fileDescriptor
+            val dumpAsync = try {
+                IBinder::class.java.getMethod(
+                    "dumpAsync",
+                    Int::class.javaPrimitiveType,
+                    Array<String>::class.java,
+                )
+            } catch (_: Throwable) {
+                null
+            }
+            if (dumpAsync != null) {
+                dumpAsync.invoke(binder, fd, emptyArray<String>())
+            } else {
+                IBinder::class.java.getMethod(
+                    "dump",
+                    Int::class.javaPrimitiveType,
+                    Array<String>::class.java,
+                ).invoke(binder, fd, emptyArray<String>())
+            }
+            runCatching { writePipe.close() }
+            writePipe = null
+            val fis = FileInputStream(readPipe.fileDescriptor)
+            val reader = InputStreamReader(fis, Charsets.UTF_8)
+            val dump = reader.readText()
+            reader.close()
+            fis.close()
+            return dump
+        } catch (t: Throwable) {
+            Log.w("AuraDSP", "direct audio_policy dump failed: ${t.message}")
+            return null
+        } finally {
+            runCatching { writePipe?.close() }
+            runCatching { readPipe?.close() }
+        }
+    }
+
+    /** 会话 usage 是否可被 AudioPlaybackCapture 捕获（MEDIA/GAME/UNKNOWN）。 */
+    fun isRecordableUsage(usage: String): Boolean {
+        val u = usage.uppercase().trim()
+        return u.contains("USAGE_UNKNOWN") ||
+            u.contains("USAGE_MEDIA") ||
+            u.contains("USAGE_GAME")
+    }
 
     /**
      * [pkgOfUid] 把 uid 解析成包名（PackageManager 查询）；查不到回退 uid 串。
