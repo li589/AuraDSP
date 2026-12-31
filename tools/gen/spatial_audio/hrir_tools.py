@@ -247,15 +247,19 @@ def analyze_profile(profile):
             "left_lead": m["itd_samples"] > 0 or (m["itd_samples"] == 0 and m["onset_itd_samples"] > 0),
             "right_lead": m["itd_samples"] < 0 or (m["itd_samples"] == 0 and m["onset_itd_samples"] < 0),
         })
-    # 符号自检：el=0 且 |az|>=90 的方向，左方（az<0）应左耳领先，右方应右耳领先
+    # 符号自检：侧向（45°≤|az|≤150°、|el|≤20°）左方应左耳领先、右方应右耳领先
+    # （排除 ±180° 附近左右耳线索对称/微弱的模糊区，也覆盖不到 el=0 的稀疏采样）
     checks = []
+    consistent = 0
     for r in rows:
-        if abs(r["el"]) <= 1 and abs(r["az"]) >= 90 and abs(r["az"]) <= 135:
+        if abs(r["el"]) <= 20 and 45 <= abs(r["az"]) <= 150:
             expect_left = r["az"] < 0
-            ok = (r["left_lead"] if expect_left else r["right_lead"])
+            ok = bool(r["left_lead"] if expect_left else r["right_lead"])
+            if ok:
+                consistent += 1
             checks.append({"az": r["az"], "el": r["el"],
                            "expect": "left_lead" if expect_left else "right_lead",
-                           "itd_ms": r["itd_ms"], "ild_db": r["ild_db"], "ok": bool(ok)})
+                           "itd_ms": r["itd_ms"], "ild_db": r["ild_db"], "ok": ok})
     side_rows = [r for r in rows if r["az"] < -20]
     summary = {
         "name": profile["name"],
@@ -264,7 +268,8 @@ def analyze_profile(profile):
         "sample_rate": profile["sample_rate"],
         "azimuth_convention": "AuraDSP: az<0=left, az>0=right; ITD>0/ILD>0 = left ear leads/louder",
         "side_check": checks,
-        "side_check_all_ok": all(c["ok"] for c in checks) if checks else None,
+        "side_check_counts": {"checked": len(checks), "consistent": consistent},
+        "side_check_all_ok": (consistent == len(checks)) if checks else None,
         "left_side_mean_itd_ms": round(sum(r["itd_ms"] for r in side_rows) / len(side_rows), 4) if side_rows else None,
         "max_abs_itd_ms": max((abs(r["itd_ms"]) for r in rows), default=0),
         "max_abs_ild_db": max((abs(r["ild_db"]) for r in rows), default=0),

@@ -27,6 +27,13 @@ import package_dataset as pkg  # noqa: E402
 import reverb_json as reverb  # noqa: E402
 import wav_json as wavjson  # noqa: E402
 
+try:
+    import h5py  # type: ignore
+    import numpy as np  # type: ignore
+    _HAS_H5PY = True
+except Exception:  # noqa: BLE001
+    _HAS_H5PY = False
+
 
 def _sine(freq, rate, frames, amp=0.5):
     return [amp * math.sin(2 * math.pi * freq * i / rate) for i in range(frames)]
@@ -263,6 +270,78 @@ class JsonGeneratorTests(unittest.TestCase):
         import sofa_convert as sofa
         rc = sofa.main(["--check"])
         self.assertIn(rc, (0, 2))
+        # 无论依赖是否可用：不存在的 SOFA 不得误报成功
+        if rc == 2:
+            self.assertEqual(sofa.convert_sofa("x.sofa", "out"), 2)
+
+
+@unittest.skipUnless(_HAS_H5PY, "需要 h5py+numpy 才执行 SOFA 转换回归")
+class SofaConvertTests(unittest.TestCase):
+    def _make_sofa(self, path, conv="SimpleFreeFieldHRIR", sp_type="spherical", base=12):
+        with h5py.File(path, "w") as f:
+            f.attrs["SOFAConventions"] = conv
+            f.attrs["Title"] = "unit sofa"
+            f.attrs["License"] = "unit-test license"
+            if sp_type == "spherical":
+                sp = np.array([[0, 0, 1.5], [90, 0, 1.5], [270, 0, 1.5], [180, 0, 1.5]], dtype=float)
+            else:
+                sp = np.array([[1, 0, 0], [0, 1, 0], [0, -1, 0], [-1, 0, 0]], dtype=float)
+            ds = f.create_dataset("SourcePosition", data=sp)
+            ds.attrs["Type"] = sp_type
+            ir = np.zeros((4, 2, 64), dtype=float)
+            ir[0, 0, base] = 0.5
+            ir[0, 1, base] = 0.5
+            ir[1, 0, base] = 1.0   # 源在左（SOFA az=90）：左耳领先
+            ir[1, 1, base + 4] = 1.0
+            ir[2, 1, base] = 1.0   # 源在右（SOFA az=270）：右耳领先
+            ir[2, 0, base + 4] = 1.0
+            ir[3, 0, base] = 0.5
+            ir[3, 1, base] = 0.5
+            f.create_dataset("Data.IR", data=ir)
+            f.create_dataset("Data.SamplingRate", data=np.array([48000.0]))
+
+    def test_spherical_conversion_negates_azimuth_and_can_trim(self):
+        import sofa_convert as sofa
+        with tempfile.TemporaryDirectory() as td:
+            sofa_path = Path(td) / "u.sofa"
+            out = Path(td) / "prof"
+            self._make_sofa(sofa_path)
+            res = sofa.convert_sofa(sofa_path, out, taps=32, max_dirs=4, trim_onset=True)
+            self.assertIsInstance(res, dict)
+            self.assertEqual(res["trim_offset"], 4)
+            self.assertEqual(res["source_position_type"], "spherical")
+            man = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(man["taps"], 32)
+            by_az = {round(d["az"], 1): d for d in man["directions"]}
+            self.assertIn(-90.0, by_az)   # SOFA +90（左）→ AuraDSP -90
+            self.assertIn(90.0, by_az)
+            w = ac.read_wav(out / by_az[-90.0]["file"])
+            # base 12 - trim 4 = 8：左耳先到；右耳晚 4 采样
+            self.assertAlmostEqual(w["samples"][0][8], 1.0, places=3)
+            self.assertAlmostEqual(w["samples"][1][12], 1.0, places=3)
+            txt = (out / "README.txt").read_text(encoding="utf-8")
+            self.assertIn("unit-test license", txt)
+            prof = ac.load_profile_dir(out)
+            analysis = hrir.analyze_profile(prof)
+            self.assertTrue(analysis["summary"]["side_check_all_ok"])
+
+    def test_cartesian_positions_and_bir_refusal(self):
+        import sofa_convert as sofa
+        with tempfile.TemporaryDirectory() as td:
+            sofa_path = Path(td) / "cart.sofa"
+            self._make_sofa(sofa_path, sp_type="cartesian", base=0)
+            res = sofa.convert_sofa(sofa_path, Path(td) / "p1", taps=16, max_dirs=4)
+            self.assertEqual(res["source_position_type"], "cartesian")
+            prof = ac.load_profile_dir(Path(td) / "p1")
+            self.assertEqual(prof["count"], 4)
+            # 左源（SOFA az=90）应映射成 AuraDSP az=-90
+            self.assertIn(-90.0, [round(d["az"], 1) for d in prof["directions"]])
+
+            brir = Path(td) / "brir.sofa"
+            self._make_sofa(brir, conv="SingleRoomSRIR", base=0)
+            self.assertEqual(sofa.convert_sofa(brir, Path(td) / "p2"), 3)
+            forced = sofa.convert_sofa(brir, Path(td) / "p3", taps=16, max_dirs=4, allow_bir=True)
+            self.assertIsInstance(forced, dict)
 
 
 if __name__ == "__main__":

@@ -45,9 +45,12 @@ python tools/run.py spatial-reverb-json test/data/auradsp_test.wav --out tools/d
 python tools/run.py spatial-head3d mesh "test/data/Spatial Sound Test Audio/01_SADIE_II_Apache-2.0/WAV_Sample_Subject_H3/H3/H3_Scans/H3_3DScan.obj"
 python tools/run.py spatial-head3d anthropometry "test/data/Spatial Sound Test Audio/04_HUTUBS_CC-BY-4.0/Anthropometry/Antrhopometric measures/AntrhopometricMeasures.csv"
 
-# SOFA 转换（需先 pip install h5py numpy；缺依赖时退出码 2）
+# SOFA 转换（需项目 toolchain Python 3.12 的 h5py+numpy；缺依赖时退出码 2）
+# 注意：WorkBuddy 沙箱自带的 python 可能是 3.13 无 h5py，请用：
+#   "C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-sofa ...
 python tools/run.py spatial-sofa --check
-python tools/run.py spatial-sofa <file.sofa> --out .tmp/sofa_profile
+python tools/run.py spatial-sofa <file.sofa> --out .tmp/sofa_profile --trim-onset
+# BRIR（SingleRoomSRIR）默认拒绝（rc=3）；仅想取前段直接声时加 --allow-brir
 
 # 打包整个数据集（≈760MB；默认 deflate level 1；--store 最快）
 python tools/run.py spatial-pack
@@ -69,6 +72,14 @@ python tools/run.py spatial-pack
   是当前 `test/data/my_hrir_profile/` 的来源（8 方位×el 0/±30 + 4 方位×el +60/-40 = 32 方向）。
 - **SADIE H3** 原生 256 tap / 48k / 24bit，起始延迟约 86–126 采样；`build --dataset sadie-h3`
   用**公共偏移**裁剪（保留方向间相对 ITD/ITD），不是逐文件对齐。
+- **SOFA 转换**（`spatial-sofa`，已在 6 套数据集实转验证）：
+  - 兼容 HDF5 分组命名 `Data/IR` 与 netCDF4 扁平命名 `Data.IR`（本批 52 个文件均为后者）；
+  - `SourcePosition` 按其 `Type` 属性解析：`spherical`（`[az, el, r]`，本批全部）或 `cartesian`；
+  - SOFA az `+90°`=左（实测左耳领先）→ 取负映射到 AuraDSP；`--trim-onset` 按公共最小起始点裁剪
+    （保留方向间相对 ITD，SADIE/KEMAR/HUTUBS 等带前导延迟的数据建议开启）；
+  - `SimpleFreeFieldHRIR`（43 个）可转；`SingleRoomSRIR`（9 个 BRIR，16384/32768 tap）默认拒绝
+    （rc=3），`--allow-brir` 可强取前段，混响衰减分析请用 `spatial-reverb-json`；
+  - 实测 SADIE H3 44K SOFA 与同源 WAV 32/32 方向逐样本一致（前 128 帧最大差 3.05e-5 ≈ 1 LSB）。
 - **仓库策略**：不内置任何第三方 HRIR/SOFA。`test/data/Spatial Sound Test Audio/`
   与 `test/data/my_hrir_profile/` 均被 `.gitignore` 忽略，本地按需重建。
 - **注入 App 前**：`manifest.json` 里 `directions` 通常需要 handwritten 或由
@@ -91,4 +102,5 @@ python tools/run.py spatial-pack
 
 `python tools/run.py test tools`（用例在 `tools/tests/test_spatial_audio.py`）：
 WAV 读写（PCM16/24/float32）、FFT、ITD/ILD 符号、manifest 校验与 AHR1 往返、
-混响 T30 估算、OBJ/CSV 解析与 SVG 输出、zip 打包排除规则、SOFA 依赖闸门。
+混响 T30 估算、OBJ/CSV 解析与 SVG 输出、zip 打包排除规则、SOFA 依赖闸门；
+有 h5py+numpy 时另跑 2 项 SOFA 转换用例（球坐标/笛卡尔坐标、公共偏移裁剪、BRIR 拒绝）。
