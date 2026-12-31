@@ -7,6 +7,7 @@ python tools/tests/test_spatial_audio.py
 """
 import json
 import math
+import os
 import struct
 import sys
 import tempfile
@@ -20,6 +21,7 @@ if str(SA_DIR) not in sys.path:
     sys.path.insert(0, str(SA_DIR))
 
 import audio_common as ac  # noqa: E402
+import abx_bench as abx  # noqa: E402
 import catalog_json as cat  # noqa: E402
 import head3d_json as head3d  # noqa: E402
 import hrir_tools as hrir  # noqa: E402
@@ -398,6 +400,141 @@ class LayoutAndBenchTests(unittest.TestCase):
                 self.assertGreater(res["ild"]["mae_db"], 0)
                 self.assertIsNotNone(res["spectral_lsd_db"])
                 self.assertIsNotNone(res["front_back_4_12k"]["measured_front_minus_rear_db"])
+
+
+class AbxTests(unittest.TestCase):
+    def test_trial_schedule_balanced_and_seeded(self):
+        t1 = abx.build_trials(["a", "b"], 20, 1234)
+        t2 = abx.build_trials(["a", "b"], 20, 1234)
+        t3 = abx.build_trials(["a", "b"], 20, 4321)
+        self.assertEqual(t1, t2)
+        self.assertNotEqual(t1, t3)
+        self.assertEqual(len(t1), 40)
+        for cid in ("a", "b"):
+            xs = [t["x"] for t in t1 if t["condition"] == cid]
+            self.assertEqual(xs.count("A"), 10)
+            self.assertEqual(xs.count("B"), 10)
+        odd = abx.build_trials(["a"], 7, 7)
+        xs = [t["x"] for t in odd]
+        self.assertEqual(len(xs), 7)
+        self.assertEqual(abs(xs.count("A") - xs.count("B")), 1)
+
+    def test_stats_binomial_ci_dprime(self):
+        self.assertAlmostEqual(abx.binom_sf(15, 20), 0.020695, places=5)
+        self.assertAlmostEqual(abx.binom_sf(10, 20), 0.588099, places=5)
+        self.assertAlmostEqual(abx.binom_sf(20, 20), 0.5 ** 20, places=9)
+        self.assertEqual(abx.binom_sf(0, 20), 1.0)
+        lo, hi = abx.wilson_ci(15, 20)
+        self.assertLess(lo, 0.75)
+        self.assertGreater(hi, 0.75)
+        self.assertAlmostEqual(abx.abx_dprime(0.5), 0.0, places=2)
+        self.assertAlmostEqual(abx.abx_dprime(0.75), 0.9539, places=3)
+        self.assertAlmostEqual(abx.abx_dprime(0.95), 2.3263, places=3)
+        trials = ([{"condition": "c", "correct": True}] * 15 +
+                  [{"condition": "c", "correct": False}] * 5)
+        s = abx.summarize_trials(trials)
+        self.assertEqual(s["overall"]["n"], 20)
+        self.assertEqual(s["overall"]["correct"], 15)
+        self.assertTrue(s["overall"]["significant_0_05"])
+        self.assertEqual(s["conditions"]["c"]["n"], 20)
+        md = abx.render_report_md([{"listener": "u", "mode": "human",
+                                    "trials": trials,
+                                    "summary": abx.summarize_trials(trials)}])
+        self.assertIn("可闻 (p<0.05)", md)
+        self.assertIn("u", md)
+
+    def test_render_cues_with_stub_engines(self):
+        class _StubEngine:
+            def __init__(self, path, sha, right_ratio=0.5):
+                self.path = Path(path)
+                self.sha256 = sha
+                self.right_ratio = right_ratio
+
+            def render(self, mono, channel=0, channels=8, sample_rate=48000):
+                left = list(mono)
+                right = [v * self.right_ratio for v in mono]
+                return left, right, 0.0
+
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            a = _StubEngine(out / "old.dll", "aa" * 32, 0.5)
+            b = _StubEngine(out / "new.dll", "bb" * 32, 0.2)
+            man = abx.render_cues(out, a, b, duration_s=0.2, log=lambda *args: None)
+            self.assertEqual(len(man["conditions"]), 12)
+            self.assertEqual(man["default_session"], ["fl30_pink", "sl110_pink", "bl150_pink"])
+            for c in man["conditions"]:
+                for label in ("A", "B"):
+                    p = out / c["files"][label]
+                    self.assertTrue(p.is_file(), p)
+                    self.assertAlmostEqual(c["rms"][label], 0.1, delta=2e-3)
+                    wav = ac.read_wav(p)
+                    self.assertEqual(wav["channels"], 2)
+                self.assertNotEqual(c["sha256"]["A"], c["sha256"]["B"])
+            # 同引擎且未显式允许 → 拒绝渲染
+            with self.assertRaises(SystemExit):
+                abx.render_cues(out, a, a, duration_s=0.1, log=lambda *args: None)
+            # 恢复 A/B 文件名与 manifest 可被 test 读取（dry-run）
+            doc = abx.run_session(man, manifest_path=out / "manifest.json",
+                                  condition_ids=["fl30_pink"], trials_per_condition=6,
+                                  listener="stub", seed=5, dry_run=True,
+                                  out_path=out / "res.json", log=lambda *args: None)
+            self.assertEqual(doc["mode"], "dry_run")
+            self.assertEqual(len(doc["trials"]), 6)
+            self.assertTrue((out / "res.json").is_file())
+
+    def test_session_interactive_flow_with_fake_io(self):
+        with tempfile.TemporaryDirectory() as td:
+            man = {
+                "conditions": [{"id": "x1", "label": "测试条件",
+                                "files": {"A": "A.wav", "B": "B.wav"}}],
+                "default_session": ["x1"], "default_trials": 6,
+            }
+            seed = 42
+            planned = abx.build_trials(["x1"], 6, seed)
+            keys = []
+            for t in planned:
+                keys.extend(["a", "x", "1" if t["x"] == "A" else "2"])
+            played = []
+
+            class _Keys:
+                def __init__(self, seq):
+                    self.seq = list(seq)
+
+                def get(self):
+                    return self.seq.pop(0) if self.seq else "q"
+
+            doc = abx.run_session(
+                man, manifest_path=Path(td) / "m.json", condition_ids=["x1"],
+                trials_per_condition=6, listener="sim", seed=seed,
+                out_path=Path(td) / "out.json", practice=0, dry_run=False,
+                player=lambda p: played.append(Path(p).name),
+                key_reader=_Keys(keys), auto_play=False, gap_s=0.0,
+                log=lambda *args: None)
+            self.assertEqual(len(doc["trials"]), 6)
+            self.assertTrue(all(r["correct"] for r in doc["trials"]))
+            self.assertTrue(all(r["rt_ms"] is not None for r in doc["trials"]))
+            self.assertTrue(doc["summary"]["overall"]["significant_0_05"])
+            self.assertTrue(any(n.startswith("A") or n == "A.wav" for n in played))
+            self.assertTrue((Path(td) / "out.json").is_file())
+
+    @unittest.skipUnless(os.name == "nt", "仅 Windows 有引擎 DLL 可测")
+    def test_engine_render_smoke(self):
+        test_dir = TOOLS_DIR.parent / "test"
+        if str(test_dir) not in sys.path:
+            sys.path.insert(0, str(test_dir))
+        import engine_artifact as EA
+        lib = EA.engine_lib_path()
+        if not lib or not Path(lib).is_file():
+            self.skipTest("缺少引擎 DLL")
+        eng = abx.AbxEngine(lib)
+        mono = [0.0] * 2400 + [0.2 * math.sin(2 * math.pi * 1000 * i / 48000.0)
+                               for i in range(4800)] + [0.0] * 2400
+        left, right, other_max = eng.render(mono, channel=6, channels=8)
+        self.assertEqual(len(left), len(mono))
+        self.assertLess(other_max, 1e-5)
+        self.assertGreater(ac.rms(left), 1e-3)
+        self.assertGreater(ac.rms(right), 1e-3)
+        self.assertNotAlmostEqual(ac.rms(left), ac.rms(right), places=4)
 
 
 @unittest.skipUnless(_HAS_H5PY, "需要 h5py+numpy 才执行 SOFA 转换回归")

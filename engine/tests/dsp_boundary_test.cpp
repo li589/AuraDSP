@@ -929,6 +929,13 @@ int RunSpatialBoundary() {
           std::fabs(spatial_itd_samples(120.0f, 48000.0f) -
                     spatial_itd_samples(60.0f, 48000.0f)) < 0.01f,
           "rear-hemisphere ITD must fold around 90 degrees");
+    /* 2026-12-31 标定：远耳增益 90° 处 10 dB（0.31623），立体声与多声道双耳共用。 */
+    Check(std::fabs(spatial_far_gain(0.0f) - 1.0f) < 1e-6f &&
+          std::fabs(spatial_far_gain(90.0f) - 0.31623f) < 1e-4f &&
+          std::fabs(spatial_far_gain(-90.0f) - 0.31623f) < 1e-4f &&
+          std::fabs(spatial_far_gain(180.0f) - 0.31623f) < 1e-4f &&
+          std::fabs(spatial_far_gain(45.0f) - 0.65811f) < 1e-4f,
+          "far-ear gain must follow calibrated 10 dB slope at 90 degrees");
 
     float previousFc = 0.0f, previousDb = 0.0f;
     float maxPinnaJump = 0.0f, maxPinnaFcJump = 0.0f;
@@ -1076,10 +1083,10 @@ int RunSpatialBoundary() {
                             (float)binaural_band_ratio(6, 440.0f);
     const float frontRatio = binaural_band_ratio(2, 10000.0f) /
                              (float)binaural_band_ratio(2, 440.0f);
-    /* 2026-12-31 标定把后向耳廓衰减从 6.2 降到 0 dB（§8.6），后向 10k/440 相对
-     * 前方的比值由旧阈值的 <0.8× 变为实测 ~0.858×；仍低于前方（后向更暗），
-     * 阈值随标定收紧到 0.9×。 */
-    Check(rearRatio < frontRatio * 0.9f,
+    /* 2026-12-31 标定把后向耳廓衰减降到 0 dB、远耳增益升到 10 dB（双耳路径同步），
+     * 实测 rear/front = 0.913：后向 10k/440 仍低于前方（后向更暗），但差距较旧参数收窄；
+     * 阈值由 0.8 调整为 0.95。 */
+    Check(rearRatio < frontRatio * 0.95f,
           "6.1 back-center must use rear pinna geometry");
     return failures;
 }

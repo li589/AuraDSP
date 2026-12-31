@@ -19,7 +19,8 @@
 | `spatial-head3d` | `head3d_json.py` | `mesh`（OBJ/PLY→JSON + 正/侧/顶三视图 SVG）、`anthropometry`（测量 CSV→JSON） |
 | `spatial-catalog` | `catalog_json.py` | `test/data/Spatial Sound Test Audio/` 数据集目录 JSON（许可/体积/格式/清单） |
 | `spatial-pack` | `package_dataset.py` | 把数据集打成可复现 zip + manifest JSON（排除 `__MACOSX`/`._*`） |
-| `spatial-bench` | `spatial_bench.py` | 基准/回归：`oracle`（SADIE SOFA↔WAV 逐样本）、`sidecheck`（10 个 SOFA 数据集左右耳符号回归）、`param-gap`（参数化模型 vs 密集 SOFA 的 ITD/ILD/LSD/前后对比）、`calibrate`（远耳增益/低通/后向衰减 3420 点网格标定 + 前后对比/SVG） |
+| `spatial-bench` | `spatial_bench.py` | 基准/回归：`oracle`（SADIE SOFA↔WAV 逐样本）、`sidecheck`（10 个 SOFA 数据集左右耳符号回归）、`param-gap`（参数化模型 vs 密集 SOFA 的 ITD/ILD/LSD/前后对比）、`calibrate`（远耳增益/低通/后向衰减网格标定 + 前后对比/SVG） |
+| `spatial-abx` | `abx_bench.py` | ABX 盲听：`render`（旧/新引擎 DLL 离线渲染 7.1 定向×素材 A/B 刺激 + manifest，RMS 对齐）、`test`（终端 ABX，均衡随机、重放、练习、dry-run）、`report`（二项检验/Wilson CI/d′ Markdown） |
 
 共享库 `audio_common.py`（不注册）：WAV 读写、radix-2 FFT、ITD/ILD 测量、
 manifest 校验、AHR1 编解码、SHA-256。
@@ -48,6 +49,12 @@ python tools/run.py spatial-hrir analyze
 "C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-bench param-gap
 # 受控标定网格搜索（基线=当前引擎模型；输出标定前后对比 JSON/SVG）
 "C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-bench calibrate
+
+# ABX 盲听（Windows，耳机）：旧 DLL 放 tools/data/spatial_audio/abx/engine_old/auradsp_engine.dll
+python tools/run.py spatial-abx render
+python tools/run.py spatial-abx test --listener owner --practice 6
+python tools/run.py spatial-abx test --dry-run --trials 8 --out .tmp/abx_dry.json
+python tools/run.py spatial-abx report --results tools/data/spatial_audio/abx/results --out .tmp/abx_report.md
 
 # 数据集目录 JSON / WAV 清单 / 混响 IR 指标
 python tools/run.py spatial-catalog
@@ -97,6 +104,12 @@ python tools/run.py spatial-pack
   （原 6.02 dB / 2500 Hz / 6.2 dB），详见
   [`docs/20-执行/空间音频测试资产工具套件与HRIR导入包-2026-12-31.md`](../../../docs/20-执行/空间音频测试资产工具套件与HRIR导入包-2026-12-31.md) §9。
   `DEFAULT_MODEL` 与引擎常量保持同值；标定 ILD 误差排除 `|az|<30°` 折叠对称混合区。
+- **ABX 盲听**（`spatial-abx`）：`render` 生成 4 方向（0°/−30°/−110°/−150°，7.1 布局单声道激活）
+  × 3 素材（粉噪/白噪/宽带短脉冲）共 12 条件 × A/B = 24 个 48 kHz 16-bit WAV，
+  活动区 RMS 对齐 0.100，前后各留 0.15 s 静音；默认会话 3 条件 × 20 题。
+  旧参数 DLL 在 `tools/data/spatial_audio/abx/engine_old/`（可用旧提交 `0490d4893` 重建）；
+  结果 JSON 默认写 `tools/data/spatial_audio/abx/results/`。统计口径：单侧精确二项检验、
+  Wilson 95% CI、`d′=√2·Φ⁻¹(acc)`；20 题 ≥15 正确才 p<0.05。详见执行文档 §10。
 - **SOFA 转换**（`spatial-sofa`，已在 6 套数据集实转验证）：
   - 兼容 HDF5 分组命名 `Data/IR` 与 netCDF4 扁平命名 `Data.IR`（本批 52 个文件均为后者）；
   - `SourcePosition` 按其 `Type` 属性解析：`spherical`（`[az, el, r]`，本批全部）或 `cartesian`；

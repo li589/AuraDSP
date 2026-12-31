@@ -39,6 +39,14 @@ inline float spat_wrap_deg(float deg) {
     return deg;
 }
 
+/* 远耳线性增益（1.0 → 90° 处 10^(-kSpatFarGainDb/20)）；立体声与多声道双耳
+ * 两条路径共用，避免常量各写一份（2026-12-31 标定后统一）。 */
+inline float spatial_far_gain(float degrees) {
+    const float ax = spat_clampf(std::fabs(degrees) / 90.0f, 0.0f, 1.0f);
+    const float slope = 1.0f - std::pow(10.0f, -kSpatFarGainDb / 20.0f);
+    return 1.0f - slope * ax;
+}
+
 /* ENG-19 / BUG-S06：角度平滑必须走最短弧。直接对 ±180° 两侧目标做线性
  * 平滑会让 179°→−179° 穿过 0° 扫一整圈；先折到与当前值差最小的等价角。 */
 inline float spat_shortest_target(float current, float target) {
