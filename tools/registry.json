@@ -871,7 +871,7 @@
       "name": "spatial-head3d",
       "path": "gen/spatial_audio/head3d_json.py",
       "group": "gen",
-      "desc": "头部 3D OBJ/人体测量 CSV→JSON，OBJ 三视图 SVG"
+      "desc": "头部 3D OBJ/PLY 网格与人体测量 CSV→JSON，OBJ/PLY 三视图 SVG"
     },
     {
       "name": "spatial-catalog",

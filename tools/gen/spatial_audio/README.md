@@ -16,7 +16,7 @@
 | `spatial-sofa` | `sofa_convert.py` | SOFA（HDF5）→ profile 转换器；`--check` 检查 h5py/numpy 依赖 |
 | `spatial-wav-json` | `wav_json.py` | WAV 技术元数据清单 JSON（RIFF 头探测，`--stats` 加峰值/RMS/DC，`--hash` 加 SHA-256） |
 | `spatial-reverb-json` | `reverb_json.py` | 混响 IR 的 Schroeder EDC / EDT / T20 / T30 JSON + EDC SVG |
-| `spatial-head3d` | `head3d_json.py` | `mesh`（OBJ→JSON + 正/侧/顶三视图 SVG）、`anthropometry`（测量 CSV→JSON） |
+| `spatial-head3d` | `head3d_json.py` | `mesh`（OBJ/PLY→JSON + 正/侧/顶三视图 SVG）、`anthropometry`（测量 CSV→JSON） |
 | `spatial-catalog` | `catalog_json.py` | `test/data/Spatial Sound Test Audio/` 数据集目录 JSON（许可/体积/格式/清单） |
 | `spatial-pack` | `package_dataset.py` | 把数据集打成可复现 zip + manifest JSON（排除 `__MACOSX`/`._*`） |
 
@@ -41,8 +41,9 @@ python tools/run.py spatial-catalog
 python tools/run.py spatial-wav-json test/data --stats --out tools/data/spatial_audio/test_data_wavs.json
 python tools/run.py spatial-reverb-json test/data/auradsp_test.wav --out tools/data/spatial_audio/reverb_ir.json
 
-# 头部 3D 扫描 + 人体测量
+# 头部 3D 扫描 + 人体测量（mesh 同时支持 .obj 与 .ply：ascii/binary LE/BE）
 python tools/run.py spatial-head3d mesh "test/data/Spatial Sound Test Audio/01_SADIE_II_Apache-2.0/WAV_Sample_Subject_H3/H3/H3_Scans/H3_3DScan.obj"
+python tools/run.py spatial-head3d mesh "test/data/Spatial Sound Test Audio/04_HUTUBS_CC-BY-4.0/3D_Head_Meshes/pp1_3DheadMesh.ply"
 python tools/run.py spatial-head3d anthropometry "test/data/Spatial Sound Test Audio/04_HUTUBS_CC-BY-4.0/Anthropometry/Antrhopometric measures/AntrhopometricMeasures.csv"
 
 # SOFA 转换（需项目 toolchain Python 3.12 的 h5py+numpy；缺依赖时退出码 2）
@@ -102,5 +103,5 @@ python tools/run.py spatial-pack
 
 `python tools/run.py test tools`（用例在 `tools/tests/test_spatial_audio.py`）：
 WAV 读写（PCM16/24/float32）、FFT、ITD/ILD 符号、manifest 校验与 AHR1 往返、
-混响 T30 估算、OBJ/CSV 解析与 SVG 输出、zip 打包排除规则、SOFA 依赖闸门；
+混响 T30 估算、OBJ/PLY（含二进制 PLY）与 CSV 解析、SVG 输出、zip 打包排除规则、SOFA 依赖闸门；
 有 h5py+numpy 时另跑 2 项 SOFA 转换用例（球坐标/笛卡尔坐标、公共偏移裁剪、BRIR 拒绝）。

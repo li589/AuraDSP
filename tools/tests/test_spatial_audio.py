@@ -244,6 +244,31 @@ class JsonGeneratorTests(unittest.TestCase):
             self.assertEqual(adoc["rows"][1]["x1"], 2.5)
             self.assertAlmostEqual(adoc["stats"]["x2"]["mean"], 3.0)
 
+    def test_ply_mesh_parse(self):
+        import struct as st
+        with tempfile.TemporaryDirectory() as td:
+            ply = Path(td) / "tetra.ply"
+            header = (
+                "ply\nformat binary_little_endian 1.0\n"
+                "element vertex 4\nproperty float x\nproperty float y\nproperty float z\n"
+                "element face 4\nproperty list uchar int vertex_indices\nend_header\n"
+            ).encode("ascii")
+            verts = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
+            body = b"".join(st.pack("<3f", *v) for v in verts)
+            faces = [(0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3)]
+            for f in faces:
+                body += st.pack("<B3i", 3, *f)
+            ply.write_bytes(header + body)
+            doc, model = head3d.build_mesh_json(ply, preview=100)
+            self.assertEqual(doc["mesh_format"], "ply")
+            self.assertEqual(doc["vertices"], 4)
+            self.assertEqual(doc["faces"], 4)
+            self.assertAlmostEqual(doc["surface_area"], (3 + math.sqrt(3)) / 2, places=4)
+            self.assertAlmostEqual(doc["volume_estimate"], 1 / 6, places=4)
+            svg = Path(td) / "tetra_ply.svg"
+            head3d.render_mesh_svg(model, svg)
+            self.assertIn("<svg", svg.read_text(encoding="utf-8"))
+
     def test_package_excludes_junk_and_is_reproducible(self):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td) / "data"
