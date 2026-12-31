@@ -842,10 +842,53 @@
         "win"
       ],
       "desc": "MilkDrop 预设可视化测试器（tkinter，左分类/中预设/右画面，可全量扫描衰减）"
+    },
+    {
+      "name": "spatial-hrir",
+      "path": "gen/spatial_audio/hrir_tools.py",
+      "group": "gen",
+      "desc": "HRIR 工具：数据集→AuraDSP profile（build）、AHR1 二进制（ahr1）、ITD/ILD 分析+SVG（analyze）"
+    },
+    {
+      "name": "spatial-sofa",
+      "path": "gen/spatial_audio/sofa_convert.py",
+      "group": "gen",
+      "desc": "SOFA→HRIR profile 转换器（需 h5py+numpy；--check 查依赖）"
+    },
+    {
+      "name": "spatial-wav-json",
+      "path": "gen/spatial_audio/wav_json.py",
+      "group": "gen",
+      "desc": "WAV 技术元数据清单 JSON 生成器（RIFF 头探测 / --stats / --hash）"
+    },
+    {
+      "name": "spatial-reverb-json",
+      "path": "gen/spatial_audio/reverb_json.py",
+      "group": "gen",
+      "desc": "混响 IR 的 Schroeder EDC/EDT/T20/T30 JSON + EDC SVG 生成器"
+    },
+    {
+      "name": "spatial-head3d",
+      "path": "gen/spatial_audio/head3d_json.py",
+      "group": "gen",
+      "desc": "头部 3D OBJ/人体测量 CSV→JSON，OBJ 三视图 SVG"
+    },
+    {
+      "name": "spatial-catalog",
+      "path": "gen/spatial_audio/catalog_json.py",
+      "group": "gen",
+      "desc": "Spatial Sound Test Audio 数据集目录 JSON（许可/体积/格式/SOFA 清单）"
+    },
+    {
+      "name": "spatial-pack",
+      "path": "gen/spatial_audio/package_dataset.py",
+      "group": "pack",
+      "desc": "Spatial Sound Test Audio 可复现 zip 打包 + manifest JSON（排除 __MACOSX/._*）"
     }
   ],
   "_excluded_from_registry": {
     "lib/viz_frame.py": "被 import 的共享模块（VizFrame 唯一 Python 镜像）",
+    "gen/spatial_audio/audio_common.py": "被 spatial_audio 各 CLI import 的共享库（WAV/FFT/ITD/AHR1）",
     "tests/*.py": "工具自身测试，由 run.py test tools 统一跑",
     "run.py": "统一入口自身"
   }

@@ -1,0 +1,94 @@
+# tools/gen/spatial_audio — 空间音频测试资产工具套件
+
+> 面向 HRIR / BRIR / 头部 3D / 混响与 WAV 测试资产的 **JSON 生成器、格式转换器、
+> 音频/3D 处理与可视化、数据集打包器**。除 SOFA 转换外**全部纯 Python 标准库**
+>（无 numpy / h5py / matplotlib 依赖），输出 JSON + SVG。
+
+入口统一走 `tools/run.py <name>`（注册见 `tools/registry.json`），也可直接
+`python tools/gen/spatial_audio/<script>.py ...`。运行产物默认落
+`tools/data/spatial_audio/`（gitignore）；包落 `dist/`（gitignore）。
+
+## 1. 工具一览
+
+| 注册名 | 脚本 | 作用 |
+| :--- | :--- | :--- |
+| `spatial-hrir` | `hrir_tools.py` | `build`（数据集→AuraDSP 导入 profile）、`ahr1`（profile→AHR1 二进制）、`analyze`（ITD/ILD/起始延迟 JSON + SVG 报告） |
+| `spatial-sofa` | `sofa_convert.py` | SOFA（HDF5）→ profile 转换器；`--check` 检查 h5py/numpy 依赖 |
+| `spatial-wav-json` | `wav_json.py` | WAV 技术元数据清单 JSON（RIFF 头探测，`--stats` 加峰值/RMS/DC，`--hash` 加 SHA-256） |
+| `spatial-reverb-json` | `reverb_json.py` | 混响 IR 的 Schroeder EDC / EDT / T20 / T30 JSON + EDC SVG |
+| `spatial-head3d` | `head3d_json.py` | `mesh`（OBJ→JSON + 正/侧/顶三视图 SVG）、`anthropometry`（测量 CSV→JSON） |
+| `spatial-catalog` | `catalog_json.py` | `test/data/Spatial Sound Test Audio/` 数据集目录 JSON（许可/体积/格式/清单） |
+| `spatial-pack` | `package_dataset.py` | 把数据集打成可复现 zip + manifest JSON（排除 `__MACOSX`/`._*`） |
+
+共享库 `audio_common.py`（不注册）：WAV 读写、radix-2 FFT、ITD/ILD 测量、
+manifest 校验、AHR1 编解码、SHA-256。
+
+## 2. 常用命令
+
+```bash
+# 从 MIT KEMAR compact 构建 32 方向导入 profile → test/data/my_hrir_profile/
+python tools/run.py spatial-hrir build --dataset mit-kemar
+
+# 也可从 SADIE II H3（48K/24bit，256 tap）构建：公共偏移裁剪到 128 tap
+python tools/run.py spatial-hrir build --dataset sadie-h3 --out .tmp/sadie_profile
+
+# profile → AHR1 二进制（App 持久化格式）与可视化分析
+python tools/run.py spatial-hrir ahr1
+python tools/run.py spatial-hrir analyze
+
+# 数据集目录 JSON / WAV 清单 / 混响 IR 指标
+python tools/run.py spatial-catalog
+python tools/run.py spatial-wav-json test/data --stats --out tools/data/spatial_audio/test_data_wavs.json
+python tools/run.py spatial-reverb-json test/data/auradsp_test.wav --out tools/data/spatial_audio/reverb_ir.json
+
+# 头部 3D 扫描 + 人体测量
+python tools/run.py spatial-head3d mesh "test/data/Spatial Sound Test Audio/01_SADIE_II_Apache-2.0/WAV_Sample_Subject_H3/H3/H3_Scans/H3_3DScan.obj"
+python tools/run.py spatial-head3d anthropometry "test/data/Spatial Sound Test Audio/04_HUTUBS_CC-BY-4.0/Anthropometry/Antrhopometric measures/AntrhopometricMeasures.csv"
+
+# SOFA 转换（需先 pip install h5py numpy；缺依赖时退出码 2）
+python tools/run.py spatial-sofa --check
+python tools/run.py spatial-sofa <file.sofa> --out .tmp/sofa_profile
+
+# 打包整个数据集（≈760MB；默认 deflate level 1；--store 最快）
+python tools/run.py spatial-pack
+```
+
+## 3. 与 AuraDSP 的契约（务必对齐）
+
+- **导入格式**：`<dir>/manifest.json` + WAV；`version=1`，方向 1–32，
+  `az∈[-180,180]`、`el∈[-90,90]`，`file` 需双声道（ch0=L、ch1=R），
+  WAV 支持 PCM 16/24/32 与 float 32/64，采样率 8k–192k 且全方向一致，
+  taps 8–128（超出取前 128 帧）。详见
+  [`docs/10-架构/HRIR用户导入格式-2026-12-17.md`](../../../docs/10-架构/HRIR用户导入格式-2026-12-17.md)。
+- **方位角符号**（实测确认）：AuraDSP `az<0`=左、`az>0`=右；
+  MIT KEMAR `az=90` 右耳领先 → 同号，左半区用左右耳互换镜像补齐；
+  SADIE II `az=90` 左耳领先 → 取负映射。工具内 `audio_common.estimate_itd_ild`
+  以 `ITD>0 / ILD>0 = 左耳领先（声源偏左）` 输出，`azimuth_hint()` 转成
+  AuraDSP 侧别。
+- **MIT KEMAR compact** 天然 128 tap / 44.1k / 16bit / 2ch，起始延迟约 12 采样，
+  是当前 `test/data/my_hrir_profile/` 的来源（8 方位×el 0/±30 + 4 方位×el +60/-40 = 32 方向）。
+- **SADIE H3** 原生 256 tap / 48k / 24bit，起始延迟约 86–126 采样；`build --dataset sadie-h3`
+  用**公共偏移**裁剪（保留方向间相对 ITD/ITD），不是逐文件对齐。
+- **仓库策略**：不内置任何第三方 HRIR/SOFA。`test/data/Spatial Sound Test Audio/`
+  与 `test/data/my_hrir_profile/` 均被 `.gitignore` 忽略，本地按需重建。
+- **注入 App 前**：`manifest.json` 里 `directions` 通常需要 handwritten 或由
+  `spatial-hrir build` 生成；App 仅本地引擎模式支持导入（System APO/Root 不支持）。
+
+## 4. 许可提醒
+
+| 目录 | 许可 | 分发义务 |
+| :--- | :--- | :--- |
+| `01_SADIE_II_Apache-2.0` | Apache-2.0 | 保留署名与 NOTICE |
+| `02_MIT_KEMAR_Permissive` | Permissive (MIT-style) | 引用作者 |
+| `03_Meta_SS2_CC-BY-4.0` | CC BY 4.0 | 署名 + 许可链接 |
+| `04_HUTUBS_CC-BY-4.0` | CC BY 4.0 | 署名 + 许可链接 |
+| `05_SONICOM_MIT` | MIT | 保留版权/许可声明 |
+| `06_TH_Koeln_KU100_CC-BY-SA` | CC BY-SA 3.0/4.0 | **传染性 Share-Alike**：衍生分发须同许可 |
+
+工具只做本地测试资产处理，不改变数据许可；`spatial-pack` 的 manifest 会原样列出各集许可。
+
+## 5. 测试
+
+`python tools/run.py test tools`（用例在 `tools/tests/test_spatial_audio.py`）：
+WAV 读写（PCM16/24/float32）、FFT、ITD/ILD 符号、manifest 校验与 AHR1 往返、
+混响 T30 估算、OBJ/CSV 解析与 SVG 输出、zip 打包排除规则、SOFA 依赖闸门。

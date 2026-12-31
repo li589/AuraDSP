@@ -50,6 +50,7 @@ python tools/run.py <name> [args...]      # 调任意已注册工具，参数透
 | `build/windows/` | Windows 旧入口兼容薄壳（转发 `installer/build/windows/` 实现；`sync_artifacts.ps1` 转发 `tools/build/sync_artifacts.py`） |
 | `gen/` | 生成器（`gen_theme`、`gen_apo_param_layout`、`gen_param_contract`、`l10n_cjk_scan`、`gen_reverb_presets`） |
 | `gen/uitest/` | UI 录制与坐标化用例生成（`ui_trace_collect` / `ui_case_gen`） |
+| `gen/spatial_audio/` | 空间音频测试资产套件：HRIR/BRIR/头部 3D/混响/WAV 的 JSON 生成、SOFA/WAV 转换、ITD/ILD/EDC/三视图 SVG、数据集清单与打包（见该目录 `README.md`） |
 | `lib/` | 被 import 的共享模块（`viz_frame.py` = VizFrame 唯一 Python 镜像） |
 | `probes/` | 诊断探针（内存族、viz 开销、文件句柄、AOCI 维护工具、`scan_engine_strings`、`patch_flutter_tester_profiler`） |
 | `probes/debug/` | 调试体系（`run_debug.ps1` + `summarize_trace.py`） |
@@ -206,7 +207,9 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 
 `theme`（设计令牌→主题代码）· `apo-layout`（APO 参数块布局）·
 `param-contract`（C++→Dart 参数契约）· `l10n-cjk`（硬编码中文扫描/基线）·
-`reverb-presets`（混响预设矩阵）
+`reverb-presets`（混响预设矩阵）· `spatial-hrir`（HRIR profile/AHR1/分析）·
+`spatial-sofa`（SOFA→profile）· `spatial-wav-json` · `spatial-reverb-json` ·
+`spatial-head3d` · `spatial-catalog` · `spatial-pack`（空间音频资产套件，见 `gen/spatial_audio/README.md`）
 
 > 生成物头部带 `GENERATED` 标记，**禁止手改**；改源后重跑生成器。
 

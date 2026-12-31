@@ -316,6 +316,7 @@
 
 **20-执行**
 
+- [空间音频测试资产工具套件与HRIR导入包-2026-12-31.md](20-执行/空间音频测试资产工具套件与HRIR导入包-2026-12-31.md) — 公开 HRIR/BRIR/SOFA 数据集忽略策略、`test/data/my_hrir_profile/`（MIT KEMAR compact 32 方向）与 `tools/gen/spatial_audio/` 工具套件（JSON/转换/可视化/打包）执行记录
 - [Android四模式与平台拆分实施方案-2026-12-03.md](20-执行/Android四模式与平台拆分实施方案-2026-12-03.md) — Android 四模式（Rootless 独占 / Shizuku / Root 经典 / Root 增强）与平台代码拆分；B0~B5d 已落地，M-A4 产品化余项仍开
 - [Android-HAL多声道与多采样率计划书-2026-12-06.md](20-执行/Android-HAL多声道与多采样率计划书-2026-12-06.md) — Root HAL 多声道与多采样率计划书（调研与方案）
 - [Android-Next实施方案-2026-12-03.md](20-执行/Android-Next实施方案-2026-12-03.md) — M-A1~M-A6 执行层规划
