@@ -114,5 +114,5 @@ Manifest 声明 `android.permission.DUMP`（`tools:ignore="ProtectedPermissions"
 
 ## 7. 验证
 
-- 主机侧：Kotlin `:app:compileReleaseKotlin` 通过；`flutter analyze` 干净；`flutter test test/android_capture_test.dart test/android_processing_mode_test.dart test/audio_modes_test.dart test/settings_android_mode_test.dart test/android_mode_probe_race_test.dart test/android_root_effect_test.dart` 全通过。
+- 主机侧：Android release 打包 `python tools/run.py pack --platform android --build --ksu require --no-progress-ui` 通过（含 Kotlin release 编译；首次编译暴露 `SessionMuteManager` 唤醒锁误用 `Any()` 无 `wait/notifyAll`，改为 `ReentrantLock/Condition` 后重打通过）；`flutter analyze` 干净；`flutter test test/android_capture_test.dart test/android_processing_mode_test.dart test/audio_modes_test.dart test/settings_android_mode_test.dart test/android_mode_probe_race_test.dart test/android_root_effect_test.dart` 全通过；`python test/smoke/smoke_android_capture.py` ALL PASS（含 §14 附加模式/DUMP/SessionMuteManager/三语/UI 规范检查）；`python tools/run.py gate all` 13/13。
 - 真机验收（待第 8 轮 Android 包安装）：授予 DUMP 后附加模式 logcat `session mute attached` 且 `dumpsys media.audio_flinger` 出现对应会话的 DynamicsProcessing/Volume 效果；耳机输出正常；停止后效果释放；Shizuku 模式只静音勾选 UID 会话；未授予 DUMP 时出现警告且不崩溃。

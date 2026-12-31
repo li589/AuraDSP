@@ -15,6 +15,8 @@ import android.os.Process
 import android.util.Log
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * 逐会话静音原声（Rootless 附加模式 / Rootless Shizuku 模式）。
@@ -49,7 +51,8 @@ object SessionMuteManager {
     private val lock = Any()
     private val effects = LinkedHashMap<Int, AudioEffect>()
     private val failedAt = HashMap<Int, Long>()
-    private val wakeLock = Any()
+    private val wakeLock = ReentrantLock()
+    private val wakeSignal = wakeLock.newCondition()
     private val reaper = Executors.newSingleThreadExecutor { r ->
         Thread(r, "auradsp-session-mute-reaper").apply { isDaemon = true }
     }
@@ -182,8 +185,11 @@ object SessionMuteManager {
     }
 
     private fun wake() {
-        synchronized(wakeLock) {
-            runCatching { wakeLock.notifyAll() }
+        wakeLock.lock()
+        try {
+            wakeSignal.signalAll()
+        } finally {
+            wakeLock.unlock()
         }
     }
 
@@ -195,9 +201,12 @@ object SessionMuteManager {
                 lastError = t.message ?: t.javaClass.simpleName
                 Log.w(TAG, "session mute sync failed: ${t.message}")
             }
-            synchronized(wakeLock) {
+            wakeLock.lock()
+            try {
                 if (!running) return
-                runCatching { wakeLock.wait(POLL_INTERVAL_MS) }
+                runCatching { wakeSignal.await(POLL_INTERVAL_MS, TimeUnit.MILLISECONDS) }
+            } finally {
+                wakeLock.unlock()
             }
         }
     }
