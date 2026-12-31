@@ -25,6 +25,7 @@ import head3d_json as head3d  # noqa: E402
 import hrir_tools as hrir  # noqa: E402
 import package_dataset as pkg  # noqa: E402
 import reverb_json as reverb  # noqa: E402
+import spatial_bench as bench  # noqa: E402
 import wav_json as wavjson  # noqa: E402
 
 try:
@@ -298,6 +299,60 @@ class JsonGeneratorTests(unittest.TestCase):
         # 无论依赖是否可用：不存在的 SOFA 不得误报成功
         if rc == 2:
             self.assertEqual(sofa.convert_sofa("x.sofa", "out"), 2)
+
+
+class LayoutAndBenchTests(unittest.TestCase):
+    def test_farthest_selection_and_coverage(self):
+        # 8 个立方体角方向 → 选 4 个尾部应覆盖全向、角度稳定
+        cands = []
+        for az in (45, 135, -135, -45):
+            for el in (35.264, -35.264):
+                cands.append((az, el))
+        picked = hrir.select_farthest_dirs(cands, 4)
+        self.assertEqual(len(picked), 4)
+        cov = hrir.coverage_stats([(a, e) for a, e in picked], step=10)
+        self.assertGreater(cov["mean_deg"], 0)
+        self.assertLess(cov["max_deg"], 120)
+        self.assertIn("worst_at", cov)
+        # 极点重复方位应去重（同一向量只算一个方向）
+        pole_dups = [(0, 90, 1), (90, 90, 2), (-90, 90, 3), (0, 90, 4)]
+        uniq = hrir.select_farthest_dirs(pole_dups, 32)
+        self.assertEqual(len(uniq), 1)
+
+    def test_engine_parametric_helpers(self):
+        self.assertAlmostEqual(bench.engine_itd_ms(90.0), 0.6558, places=3)
+        self.assertAlmostEqual(bench.engine_itd_ms(0.0), 0.0, places=6)
+        self.assertAlmostEqual(bench.engine_itd_ms(180.0), 0.0, places=6)
+        ild90 = bench.engine_ild_db(90.0, 48000)
+        self.assertGreater(ild90, 8.0)
+        self.assertLess(ild90, 16.0)
+        self.assertAlmostEqual(bench.engine_ild_db(0.0, 48000), 0.0, places=6)
+        freqs = bench._freqs_log()
+        fl, fr = bench.engine_direct_mag(freqs, 48000, 0.0, 0.0)
+        self.assertEqual(len(fl), len(freqs))
+        self.assertLess(max(abs(a - b) for a, b in zip(fl, fr)), 1e-9)
+        # 源在右（az=+90）→ 左耳更弱
+        l90, r90 = bench.engine_direct_mag(freqs, 48000, 90.0, 0.0)
+        self.assertLess(sum(l90), sum(r90))
+
+    @unittest.skipUnless(_HAS_H5PY and (bench.DEFAULT_SOURCE / "01_SADIE_II_Apache-2.0").is_dir(),
+                         "需要 h5py+numpy 与本地 SADIE 数据")
+    def test_oracle_and_param_gap_on_real_data(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "oracle.json"
+            rc = bench.run_oracle(bench.DEFAULT_SOURCE, out)
+            self.assertEqual(rc, 0)
+            doc = json.loads(out.read_text(encoding="utf-8"))
+            self.assertTrue(doc["pass"])
+            self.assertEqual(doc["directions_checked"], 32)
+            self.assertLessEqual(doc["max_abs_diff"], 1e-3)
+            sofa = (bench.DEFAULT_SOURCE
+                    / "01_SADIE_II_Apache-2.0/SOFA_Human_Subjects/H4_HRIR_SOFA/H4_44K_16bit_256tap_FIR_SOFA.sofa")
+            if sofa.is_file():
+                res = bench.analyze_dataset_param_gap(sofa, bench._freqs_log(), max_lsd_dirs=8)
+                self.assertGreater(res["ild"]["mae_db"], 0)
+                self.assertIsNotNone(res["spectral_lsd_db"])
+                self.assertIsNotNone(res["front_back_4_12k"]["measured_front_minus_rear_db"])
 
 
 @unittest.skipUnless(_HAS_H5PY, "需要 h5py+numpy 才执行 SOFA 转换回归")

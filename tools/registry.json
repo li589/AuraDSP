@@ -884,6 +884,12 @@
       "path": "gen/spatial_audio/package_dataset.py",
       "group": "pack",
       "desc": "Spatial Sound Test Audio 可复现 zip 打包 + manifest JSON（排除 __MACOSX/._*）"
+    },
+    {
+      "name": "spatial-bench",
+      "path": "gen/spatial_audio/spatial_bench.py",
+      "group": "gen",
+      "desc": "空间音频基准：SOFA↔WAV 逐样本 oracle、多数据集 side-check 回归、参数化模型 ITD/ILD/频谱偏差报告（需 h5py+numpy）"
     }
   ],
   "_excluded_from_registry": {

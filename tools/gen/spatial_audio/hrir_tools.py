@@ -76,6 +76,110 @@ def _profile_filename(az, el):
 
 
 # --------------------------------------------------------------------------
+# 球面几何 / 最远点采样 / 覆盖误差
+# --------------------------------------------------------------------------
+def _unit_vec(az, el):
+    a = math.radians(az)
+    e = math.radians(el)
+    return (math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e))
+
+
+def _ang_deg(v1, v2):
+    dot = max(-1.0, min(1.0, v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]))
+    return math.degrees(math.acos(dot))
+
+
+def select_farthest_dirs(candidates, k=32, seed_az=0.0, seed_el=0.0):
+    """球面最远点采样：先取最接近种子方向（默认正前方）的点，随后每步取
+    距已选集合最近邻角最大的候选。候选元素为 (az, el, payload...)，返回同构列表
+    （按 (el, az) 排序，去重同向量点如极点多个方位）。"""
+    uniq = []
+    seen = {}
+    for c in candidates:
+        v = _unit_vec(c[0], c[1])
+        key = (round(v[0], 4), round(v[1], 4), round(v[2], 4))
+        if key in seen:
+            continue
+        seen[key] = len(uniq)
+        uniq.append((c, v))
+    if len(uniq) <= k:
+        return [c for c, _ in uniq]
+    vecs = [v for _, v in uniq]
+    seed = _unit_vec(seed_az, seed_el)
+    start = min(range(len(uniq)), key=lambda i: _ang_deg(vecs[i], seed))
+    chosen = [start]
+    chosen_set = {start}
+    mind = [_ang_deg(vecs[start], v) for v in vecs]
+    while len(chosen) < k:
+        best = -1
+        best_d = -1.0
+        for i in range(len(uniq)):
+            if i in chosen_set:
+                continue
+            if mind[i] > best_d:
+                best_d = mind[i]
+                best = i
+        if best < 0:
+            break
+        chosen.append(best)
+        chosen_set.add(best)
+        cv = vecs[best]
+        for i, v in enumerate(vecs):
+            if i in chosen_set:
+                continue
+            d = _ang_deg(cv, v)
+            if d < mind[i]:
+                mind[i] = d
+    picked = [uniq[i][0] for i in chosen]
+    picked.sort(key=lambda c: (c[1], c[0]))
+    return picked
+
+
+def coverage_stats(az_el_pairs, step=5.0, el_min=-90.0, el_max=90.0):
+    """在给定仰角带的规则经纬网上计算到最近方向的角度距离统计（度）。"""
+    vecs = [_unit_vec(az, el) for az, el in az_el_pairs]
+    if not vecs:
+        raise ValueError("方向集合为空")
+    step = float(step)
+    el_vals = []
+    e = el_min
+    while e <= el_max + 1e-9:
+        el_vals.append(e)
+        e += step
+    ds = []
+    worst = None
+    for el in el_vals:
+        # 极点处仅取一个方位，避免重复计权
+        if abs(abs(el) - 90.0) < 1e-9:
+            azs = [0.0]
+        else:
+            azs = []
+            a = -180.0
+            while a < 180.0 - 1e-9:
+                azs.append(a)
+                a += step
+        for az in azs:
+            p = _unit_vec(az, el)
+            d = min(_ang_deg(p, v) for v in vecs)
+            ds.append(d)
+            if worst is None or d > worst[0]:
+                worst = (d, az, el)
+    ds.sort()
+    n = len(ds)
+    return {
+        "grid_step_deg": step,
+        "el_min": el_min,
+        "el_max": el_max,
+        "samples": n,
+        "mean_deg": round(sum(ds) / n, 2),
+        "median_deg": round(ds[n // 2], 2),
+        "p95_deg": round(ds[min(n - 1, int(0.95 * n))], 2),
+        "max_deg": round(ds[-1], 2),
+        "worst_at": {"az": worst[1], "el": worst[2]},
+    }
+
+
+# --------------------------------------------------------------------------
 # MIT KEMAR 构建
 # --------------------------------------------------------------------------
 _MIT_RE = re.compile(r"^H(-?\d+)e(\d{3})a?\.wav$")
@@ -95,10 +199,37 @@ def _index_kemar(compact_dir):
     return index
 
 
-def build_mit_kemar(source_root, out_dir, name="MIT KEMAR compact (32 dir)", _plan=None):
+def _mit_kemar_classic_candidates():
+    return [(az, el) for el, az_list in MIT_KEMAR_PLAN for az in az_list]
+
+
+def _mit_kemar_all_candidates(index):
+    cands = []
+    for (el, az_abs) in sorted(index.keys()):
+        cands.append((az_abs, el))
+        if 0 < az_abs < 180:
+            cands.append((-az_abs, el))
+    return cands
+
+
+def build_mit_kemar(source_root, out_dir, name="MIT KEMAR compact (32 dir)",
+                    _plan=None, layout="farthest"):
     compact_dir = Path(source_root) / "02_MIT_KEMAR_Permissive" / "WAV" / "compact"
     index = _index_kemar(compact_dir)
-    plan = _plan or MIT_KEMAR_PLAN
+    if _plan is not None:
+        plan = _plan
+    elif layout == "classic":
+        plan = MIT_KEMAR_PLAN
+    else:
+        picked = select_farthest_dirs(_mit_kemar_all_candidates(index), 32)
+        plan = []
+        for az, el in picked:
+            for e, lst in plan:
+                if abs(e - el) < 1e-9:
+                    lst.append(az)
+                    break
+            else:
+                plan.append((el, [az]))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     directions = []
@@ -127,14 +258,18 @@ def build_mit_kemar(source_root, out_dir, name="MIT KEMAR compact (32 dir)", _pl
     (out_dir / "README.txt").write_text(
         "MIT KEMAR Compact HRIR profile for AuraDSP\n"
         "Source: MIT Media Lab KEMAR HRTF dataset (permissive / MIT-style license).\n"
-        "Generated by tools/gen/spatial_audio/hrir_tools.py (build --dataset mit-kemar).\n"
+        f"Generated by tools/gen/spatial_audio/hrir_tools.py (build --dataset mit-kemar, layout={layout}).\n"
         "Left-side directions are mirrored from the right half by swapping L/R.\n"
         "Attribution: MIT Media Lab, KEMAR HRTF measurements (Bill Gardner / Keith Martin).\n",
         encoding="utf-8")
     prof = ac.load_profile_dir(out_dir)
-    return {"dataset": "mit-kemar", "profile_dir": str(out_dir),
+    cov = coverage_stats([(d["az"], d["el"]) for d in prof["directions"]],
+                         step=5.0, el_min=-40.0, el_max=90.0)
+    cov_full = coverage_stats([(d["az"], d["el"]) for d in prof["directions"]], step=5.0)
+    return {"dataset": "mit-kemar", "layout": layout, "profile_dir": str(out_dir),
             "name": prof["name"], "count": prof["count"], "taps": prof["taps"],
-            "sample_rate": prof["sample_rate"]}
+            "sample_rate": prof["sample_rate"],
+            "coverage_in_dataset_band": cov, "coverage_full_sphere": cov_full}
 
 
 # --------------------------------------------------------------------------
@@ -170,23 +305,27 @@ def _snap_sadie(pts, desired_az, desired_el, max_delta=4.0):
     return best[1], best[2], best[3]
 
 
-def build_sadie_h3(source_root, out_dir, name="SADIE II H3 HRIR (32 dir)", _plan=None):
+def build_sadie_h3(source_root, out_dir, name="SADIE II H3 HRIR (32 dir)",
+                   _plan=None, layout="farthest"):
     wav_dir = (Path(source_root) / "01_SADIE_II_Apache-2.0" / "WAV_Sample_Subject_H3"
                / "H3" / "H3_HRIR_WAV" / "48K_24bit")
     pts = _index_sadie(wav_dir)
-    plan = _plan or SADIE_PLAN
     chosen = []  # (az_aura, el, path)
-    used = set()
-    for el, az_list in plan:
-        for az_aura in az_list:
-            az_sadie = (-az_aura) % 360.0  # AuraDSP az → SADIE az（取负/环绕）
-            az_s, el_s, path = _snap_sadie(pts, az_sadie, el)
-            key = (round(az_s, 2), round(el_s, 2))
-            if key in used:
-                # 吸附撞到同一文件：换一个源（优先保持原 az 精确的 0/180）
-                raise SystemExit(f"SADIE 方向吸附重复: {key}")
-            used.add(key)
-            chosen.append((_wrap_az(-az_s), el_s, path))
+    if _plan is not None or layout == "classic":
+        plan = _plan or SADIE_PLAN
+        used = set()
+        for el, az_list in plan:
+            for az_aura in az_list:
+                az_sadie = (-az_aura) % 360.0  # AuraDSP az → SADIE az（取负/环绕）
+                az_s, el_s, path = _snap_sadie(pts, az_sadie, el)
+                key = (round(az_s, 2), round(el_s, 2))
+                if key in used:
+                    raise SystemExit(f"SADIE 方向吸附重复: {key}")
+                used.add(key)
+                chosen.append((_wrap_az(-az_s), el_s, path))
+    else:
+        cands = [(_wrap_az(-az_s), el, path) for az_s, el, path in pts]
+        chosen = select_farthest_dirs(cands, 32)
     # 读入全部源，求公共裁剪偏移（保留方向间相对 ITD）
     loaded = []
     min_onset = None
@@ -220,9 +359,11 @@ def build_sadie_h3(source_root, out_dir, name="SADIE II H3 HRIR (32 dir)", _plan
         f"Trimmed {offset} leading samples with a CONSTANT offset across directions, 128 taps.\n",
         encoding="utf-8")
     prof = ac.load_profile_dir(out_dir)
-    return {"dataset": "sadie-h3", "profile_dir": str(out_dir),
+    cov = coverage_stats([(d["az"], d["el"]) for d in prof["directions"]], step=5.0)
+    return {"dataset": "sadie-h3", "layout": layout, "profile_dir": str(out_dir),
             "name": prof["name"], "count": prof["count"], "taps": prof["taps"],
-            "sample_rate": prof["sample_rate"], "trim_offset": offset}
+            "sample_rate": prof["sample_rate"], "trim_offset": offset,
+            "coverage_full_sphere": cov}
 
 
 # --------------------------------------------------------------------------
@@ -273,6 +414,8 @@ def analyze_profile(profile):
         "left_side_mean_itd_ms": round(sum(r["itd_ms"] for r in side_rows) / len(side_rows), 4) if side_rows else None,
         "max_abs_itd_ms": max((abs(r["itd_ms"]) for r in rows), default=0),
         "max_abs_ild_db": max((abs(r["ild_db"]) for r in rows), default=0),
+        "coverage_deg": coverage_stats([(d["az"], d["el"]) for d in profile["directions"]],
+                                       step=5.0),
     }
     return {"summary": summary, "directions": rows}
 
@@ -405,6 +548,8 @@ def main(argv=None):
     b.add_argument("--source", default=str(DEFAULT_SOURCE), help="Spatial Sound Test Audio 根目录")
     b.add_argument("--out", default=str(DEFAULT_PROFILE), help="输出 profile 目录")
     b.add_argument("--name", default=None)
+    b.add_argument("--layout", choices=["farthest", "classic"], default="farthest",
+                   help="farthest=球面最远点均匀覆盖（默认）；classic=原手工环带布局")
 
     a = sub.add_parser("ahr1", help="profile → AHR1 二进制")
     a.add_argument("--profile", default=str(DEFAULT_PROFILE))
@@ -415,12 +560,23 @@ def main(argv=None):
     z.add_argument("--out-json", default=str(DEFAULT_DATA_DIR / "hrir_analysis.json"))
     z.add_argument("--out-svg", default=str(DEFAULT_DATA_DIR / "hrir_report.svg"))
 
+    c = sub.add_parser("coverage", help="32 方向最近邻覆盖角误差统计（无需 h5py）")
+    c.add_argument("--profile", default=str(DEFAULT_PROFILE))
+    c.add_argument("--step", type=float, default=5.0, help="经纬网步进（度）")
+    c.add_argument("--el-min", type=float, default=-90.0)
+    c.add_argument("--el-max", type=float, default=90.0)
+    c.add_argument("--out", default=None, help="可选 JSON 输出路径")
+
     args = ap.parse_args(argv)
     if args.cmd == "build":
         if args.dataset == "mit-kemar":
-            res = build_mit_kemar(args.source, args.out, args.name or "MIT KEMAR compact (32 dir)")
+            res = build_mit_kemar(args.source, args.out,
+                                  args.name or "MIT KEMAR compact (32 dir)",
+                                  layout=args.layout)
         else:
-            res = build_sadie_h3(args.source, args.out, args.name or "SADIE II H3 HRIR (32 dir)")
+            res = build_sadie_h3(args.source, args.out,
+                                 args.name or "SADIE II H3 HRIR (32 dir)",
+                                 layout=args.layout)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if args.cmd == "ahr1":
@@ -437,6 +593,15 @@ def main(argv=None):
         Path(args.out_svg).write_text(render_report_svg(prof, analysis), encoding="utf-8")
         print(json.dumps({"json": str(args.out_json), "svg": str(args.out_svg),
                           "summary": analysis["summary"]}, ensure_ascii=False))
+        return 0
+    if args.cmd == "coverage":
+        prof = ac.load_profile_dir(args.profile)
+        cov = coverage_stats([(d["az"], d["el"]) for d in prof["directions"]],
+                             step=args.step, el_min=args.el_min, el_max=args.el_max)
+        cov["profile"] = str(args.profile)
+        if args.out:
+            ac.write_json(args.out, cov)
+        print(json.dumps(cov, ensure_ascii=False))
         return 0
     return 1
 

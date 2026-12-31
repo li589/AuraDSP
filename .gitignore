@@ -188,5 +188,7 @@ test/date/**/work/
 test/data/Spatial Sound Test Audio/
 # test/data/my_hrir_profile/：由上述数据集生成/复制的 AuraDSP 导入 profile
 # （manifest.json + WAV 副本），同样不入库，用 spatial-hrir build 重建。
+# my_hrir_profile_*：SADIE H3 全周天（含南北极）等派生 profile 同理忽略。
 test/data/my_hrir_profile/
+test/data/my_hrir_profile_*/
 

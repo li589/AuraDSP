@@ -19,6 +19,7 @@
 | `spatial-head3d` | `head3d_json.py` | `mesh`（OBJ/PLY→JSON + 正/侧/顶三视图 SVG）、`anthropometry`（测量 CSV→JSON） |
 | `spatial-catalog` | `catalog_json.py` | `test/data/Spatial Sound Test Audio/` 数据集目录 JSON（许可/体积/格式/清单） |
 | `spatial-pack` | `package_dataset.py` | 把数据集打成可复现 zip + manifest JSON（排除 `__MACOSX`/`._*`） |
+| `spatial-bench` | `spatial_bench.py` | 基准/回归：`oracle`（SADIE SOFA↔WAV 逐样本）、`sidecheck`（10 个 SOFA 数据集左右耳符号回归）、`param-gap`（参数化模型 vs 密集 SOFA 的 ITD/ILD/LSD/前后对比） |
 
 共享库 `audio_common.py`（不注册）：WAV 读写、radix-2 FFT、ITD/ILD 测量、
 manifest 校验、AHR1 编解码、SHA-256。
@@ -27,14 +28,24 @@ manifest 校验、AHR1 编解码、SHA-256。
 
 ```bash
 # 从 MIT KEMAR compact 构建 32 方向导入 profile → test/data/my_hrir_profile/
+#   默认 --layout farthest（球面最远点采样）；--layout classic 保留原手工环带布局
 python tools/run.py spatial-hrir build --dataset mit-kemar
 
-# 也可从 SADIE II H3（48K/24bit，256 tap）构建：公共偏移裁剪到 128 tap
-python tools/run.py spatial-hrir build --dataset sadie-h3 --out .tmp/sadie_profile
+# SADIE II H3（48K/24bit，256 tap → 公共偏移裁剪到 128 tap）全周天 32 方向（含南北极）
+python tools/run.py spatial-hrir build --dataset sadie-h3 --out test/data/my_hrir_profile_spherical
+
+# 覆盖误差（最近邻角误差统计）；analyze 的 summary 也带 coverage_deg
+python tools/run.py spatial-hrir coverage --profile test/data/my_hrir_profile --step 5
+python tools/run.py spatial-hrir coverage --profile test/data/my_hrir_profile --el-min -40 --el-max 90
 
 # profile → AHR1 二进制（App 持久化格式）与可视化分析
 python tools/run.py spatial-hrir ahr1
 python tools/run.py spatial-hrir analyze
+
+# 基准（需项目 Python 3.12 的 h5py+numpy；缺依赖时 oracle/sidecheck/param-gap 退出码 2）
+"C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-bench oracle
+"C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-bench sidecheck
+"C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-bench param-gap
 
 # 数据集目录 JSON / WAV 清单 / 混响 IR 指标
 python tools/run.py spatial-catalog
@@ -53,7 +64,7 @@ python tools/run.py spatial-sofa --check
 python tools/run.py spatial-sofa <file.sofa> --out .tmp/sofa_profile --trim-onset
 # BRIR（SingleRoomSRIR）默认拒绝（rc=3）；仅想取前段直接声时加 --allow-brir
 
-# 打包整个数据集（≈760MB；默认 deflate level 1；--store 最快）
+# 打包整个数据集（≈4.1GB；默认 deflate level 1；--store 最快）
 python tools/run.py spatial-pack
 ```
 
@@ -70,9 +81,14 @@ python tools/run.py spatial-pack
   以 `ITD>0 / ILD>0 = 左耳领先（声源偏左）` 输出，`azimuth_hint()` 转成
   AuraDSP 侧别。
 - **MIT KEMAR compact** 天然 128 tap / 44.1k / 16bit / 2ch，起始延迟约 12 采样，
-  是当前 `test/data/my_hrir_profile/` 的来源（8 方位×el 0/±30 + 4 方位×el +60/-40 = 32 方向）。
+  是当前 `test/data/my_hrir_profile/` 的来源（默认最远点布局 32 方向：覆盖带
+  el∈[-40,90] 平均 13.38°/最大 26.81°；数据集无 el<-40，全球面统计会受南极缺口限制）。
 - **SADIE H3** 原生 256 tap / 48k / 24bit，起始延迟约 86–126 采样；`build --dataset sadie-h3`
-  用**公共偏移**裁剪（保留方向间相对 ITD/ITD），不是逐文件对齐。
+  用**公共偏移**裁剪（保留方向间相对 ITD），最远点布局含 ±90° 极点，全球面覆盖
+  平均 13.69°/最大 27.77°；产物 `test/data/my_hrir_profile_spherical/` 已被忽略。
+- **参数化模型基准**（`spatial-bench param-gap`）：Python 参照实现严格按 `spatial_math.{h,cpp}`/
+  `dsp_spatial.cpp` 公式（ITD、远耳增益+一阶低通、两级 RBJ peaking、前后/仰角线索），
+  对照密集 SOFA；输出 `tools/data/spatial_audio/param_gap.{json,svg}`（运行产物，不入库）。
 - **SOFA 转换**（`spatial-sofa`，已在 6 套数据集实转验证）：
   - 兼容 HDF5 分组命名 `Data/IR` 与 netCDF4 扁平命名 `Data.IR`（本批 52 个文件均为后者）；
   - `SourcePosition` 按其 `Type` 属性解析：`spherical`（`[az, el, r]`，本批全部）或 `cartesian`；
@@ -103,5 +119,6 @@ python tools/run.py spatial-pack
 
 `python tools/run.py test tools`（用例在 `tools/tests/test_spatial_audio.py`）：
 WAV 读写（PCM16/24/float32）、FFT、ITD/ILD 符号、manifest 校验与 AHR1 往返、
-混响 T30 估算、OBJ/PLY（含二进制 PLY）与 CSV 解析、SVG 输出、zip 打包排除规则、SOFA 依赖闸门；
-有 h5py+numpy 时另跑 2 项 SOFA 转换用例（球坐标/笛卡尔坐标、公共偏移裁剪、BRIR 拒绝）。
+混响 T30 估算、OBJ/PLY（含二进制 PLY）与 CSV 解析、SVG 输出、zip 打包排除规则、SOFA 依赖闸门、
+最远点布局/覆盖误差、参数化模型辅助函数；
+有 h5py+numpy 时另跑 3 项（SOFA 转换球/笛卡尔/裁剪/BRIR 拒绝、SADIE oracle 与 param-gap 实数据）。
