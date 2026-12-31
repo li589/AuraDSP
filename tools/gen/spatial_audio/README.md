@@ -19,7 +19,7 @@
 | `spatial-head3d` | `head3d_json.py` | `mesh`（OBJ/PLY→JSON + 正/侧/顶三视图 SVG）、`anthropometry`（测量 CSV→JSON） |
 | `spatial-catalog` | `catalog_json.py` | `test/data/Spatial Sound Test Audio/` 数据集目录 JSON（许可/体积/格式/清单） |
 | `spatial-pack` | `package_dataset.py` | 把数据集打成可复现 zip + manifest JSON（排除 `__MACOSX`/`._*`） |
-| `spatial-bench` | `spatial_bench.py` | 基准/回归：`oracle`（SADIE SOFA↔WAV 逐样本）、`sidecheck`（10 个 SOFA 数据集左右耳符号回归）、`param-gap`（参数化模型 vs 密集 SOFA 的 ITD/ILD/LSD/前后对比） |
+| `spatial-bench` | `spatial_bench.py` | 基准/回归：`oracle`（SADIE SOFA↔WAV 逐样本）、`sidecheck`（10 个 SOFA 数据集左右耳符号回归）、`param-gap`（参数化模型 vs 密集 SOFA 的 ITD/ILD/LSD/前后对比）、`calibrate`（远耳增益/低通/后向衰减 3420 点网格标定 + 前后对比/SVG） |
 
 共享库 `audio_common.py`（不注册）：WAV 读写、radix-2 FFT、ITD/ILD 测量、
 manifest 校验、AHR1 编解码、SHA-256。
@@ -46,6 +46,8 @@ python tools/run.py spatial-hrir analyze
 "C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-bench oracle
 "C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-bench sidecheck
 "C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-bench param-gap
+# 受控标定网格搜索（基线=当前引擎模型；输出标定前后对比 JSON/SVG）
+"C:\Program Files\Python\Python312\python.exe" tools/run.py spatial-bench calibrate
 
 # 数据集目录 JSON / WAV 清单 / 混响 IR 指标
 python tools/run.py spatial-catalog
@@ -87,8 +89,14 @@ python tools/run.py spatial-pack
   用**公共偏移**裁剪（保留方向间相对 ITD），最远点布局含 ±90° 极点，全球面覆盖
   平均 13.69°/最大 27.77°；产物 `test/data/my_hrir_profile_spherical/` 已被忽略。
 - **参数化模型基准**（`spatial-bench param-gap`）：Python 参照实现严格按 `spatial_math.{h,cpp}`/
-  `dsp_spatial.cpp` 公式（ITD、远耳增益+一阶低通、两级 RBJ peaking、前后/仰角线索），
+  `dsp_spatial.cpp` 公式（ITD、远耳增益+一阶低通、两级 RBJ peaking、折叠对称混合、前后/仰角线索），
   对照密集 SOFA；输出 `tools/data/spatial_audio/param_gap.{json,svg}`（运行产物，不入库）。
+- **受控标定**（`spatial-bench calibrate`）：网格搜索远耳增益/远耳低通下限/后向耳廓衰减
+  （3420 点，目标 = ILD MAE + 谱 LSD + 前后差误差），输出 `calibration.{json,svg}`。
+  2026-12-31 结果已落引擎：`far_gain 10 dB`、`far_lp_min 5000 Hz`、`rear_atten 0 dB`
+  （原 6.02 dB / 2500 Hz / 6.2 dB），详见
+  [`docs/20-执行/空间音频测试资产工具套件与HRIR导入包-2026-12-31.md`](../../../docs/20-执行/空间音频测试资产工具套件与HRIR导入包-2026-12-31.md) §9。
+  `DEFAULT_MODEL` 与引擎常量保持同值；标定 ILD 误差排除 `|az|<30°` 折叠对称混合区。
 - **SOFA 转换**（`spatial-sofa`，已在 6 套数据集实转验证）：
   - 兼容 HDF5 分组命名 `Data/IR` 与 netCDF4 扁平命名 `Data.IR`（本批 52 个文件均为后者）；
   - `SourcePosition` 按其 `Type` 属性解析：`spherical`（`[az, el, r]`，本批全部）或 `cartesian`；

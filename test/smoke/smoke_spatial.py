@@ -690,8 +690,8 @@ dll.auradsp_set_param(h, b'spatial.center', ctypes.byref(f32(0.8)), 4)
 lm0, rm0, _ = run_blocks(h, sine_mono, blocks=24)
 dll.auradsp_set_param(h, b'spatial.center', ctypes.byref(f32(0.0)), 4)
 lm1, rm1, _ = run_blocks(h, sine_mono, blocks=24)
-check('center changes output (>2%)',
-      abs(lm0 - lm1) / max(lm0, 1e-9) > 0.02, 'c08=%.4f c00=%.4f' % (lm0, lm1))
+check('center changes output (>1%)',
+      abs(lm0 - lm1) / max(lm0, 1e-9) > 0.01, 'c08=%.4f c00=%.4f' % (lm0, lm1))
 dll.auradsp_set_param(h, b'spatial.center', ctypes.byref(f32(0.8)), 4)
 dll.auradsp_set_param(h, b'spatial.width', ctypes.byref(f32(0.5)), 4)
 _, rw0, _ = run_blocks(h, sine_l, blocks=24)

@@ -209,7 +209,7 @@ P3 完成后已**全部删除**，`tools/bin/` 目录不再存在。删除时同
 `param-contract`（C++→Dart 参数契约）· `l10n-cjk`（硬编码中文扫描/基线）·
 `reverb-presets`（混响预设矩阵）· `spatial-hrir`（HRIR profile/AHR1/分析）·
 `spatial-sofa`（SOFA→profile）· `spatial-wav-json` · `spatial-reverb-json` ·
-`spatial-head3d` · `spatial-catalog` · `spatial-pack` · `spatial-bench`（空间音频资产套件与基准，见 `gen/spatial_audio/README.md`）
+`spatial-head3d` · `spatial-catalog` · `spatial-pack` · `spatial-bench`（空间音频资产套件、基准与参数标定，见 `gen/spatial_audio/README.md`）
 
 > 生成物头部带 `GENERATED` 标记，**禁止手改**；改源后重跑生成器。
 

@@ -334,6 +334,51 @@ class LayoutAndBenchTests(unittest.TestCase):
         # 源在右（az=+90）→ 左耳更弱
         l90, r90 = bench.engine_direct_mag(freqs, 48000, 90.0, 0.0)
         self.assertLess(sum(l90), sum(r90))
+        # 2026-12-31 标定后的默认参数：远耳 10 dB、低通下限 5000 Hz、后向衰减 0 dB
+        self.assertAlmostEqual(bench.engine_far_ear_fc(0.0), 8000.0, places=6)
+        self.assertAlmostEqual(bench.engine_far_ear_fc(110.0), 5000.0, places=6)
+        self.assertAlmostEqual(bench.engine_far_gain(90.0), 10.0 ** (-10.0 / 20.0), places=6)
+        self.assertAlmostEqual(
+            bench.engine_far_gain(90.0, {"far_gain_db": 6.0206}), 0.5, places=3)
+        fc_p, g_p = bench._pinna_params(90.0, 0.0)
+        self.assertAlmostEqual(g_p, 2.2, places=6)
+
+    def test_calibration_evaluator_matches_reference_model(self):
+        """无 h5py 闭环：用参考模型自身当实测，标定评估器应给出 0 误差。"""
+        freqs = bench._freqs_log()
+        fs = 48000
+        horiz, spec = [], []
+        for az in (-120.0, -60.0, -20.0, 20.0, 60.0, 120.0):
+            horiz.append({"az_abs": abs(az), "itd_m": bench.engine_itd_ms(abs(az)),
+                          "ild_m": bench.engine_ild_db(az, fs)})
+            l_mag, r_mag = bench.engine_direct_mag(freqs, fs, az, 0.0)
+            spec.append({"az": az, "el": 0.0,
+                         "ml": [20.0 * math.log10(max(v, 1e-12)) for v in l_mag],
+                         "mr": [20.0 * math.log10(max(v, 1e-12)) for v in r_mag]})
+        sel = [k for k, f in enumerate(freqs) if 4000.0 <= f <= 12000.0]
+        caches = {"elev": {}, "pinna": {}, "lp": {}}
+        # 幅频分解 _model_spec_db 必须与 engine_direct_mag 一致
+        ml, mr = bench._model_spec_db(freqs, fs, 60.0, 10.0, None, caches)
+        dl, dr = bench.engine_direct_mag(freqs, fs, 60.0, 10.0)
+        self.assertLess(max(abs(a - 20.0 * math.log10(max(v, 1e-12)))
+                            for a, v in zip(ml, dl)), 1e-6)
+        self.assertLess(max(abs(a - 20.0 * math.log10(max(v, 1e-12)))
+                            for a, v in zip(mr, dr)), 1e-6)
+
+        def band(az):
+            l_mag, r_mag = bench.engine_direct_mag(freqs, fs, az, 0.0)
+            return bench._band_db(
+                [20.0 * math.log10(max(l_mag[k], 1e-12)) for k in sel] +
+                [20.0 * math.log10(max(r_mag[k], 1e-12)) for k in sel])
+
+        meas = {"fs": fs, "freqs": freqs, "sel_band": sel, "horiz": horiz, "spec": spec,
+                "fb_measured": band(0.0) - band(180.0),
+                "caches": {"elev": {}, "pinna": {}, "lp": {}}}
+        res = bench._eval_dataset(meas, None)
+        self.assertLess(res["itd_mae_ms"], 1e-9)
+        self.assertLess(res["ild_mae_db"], 1e-9)
+        self.assertLess(res["lsd_db"], 1e-6)
+        self.assertLess(res["fb_err_db"], 1e-6)
 
     @unittest.skipUnless(_HAS_H5PY and (bench.DEFAULT_SOURCE / "01_SADIE_II_Apache-2.0").is_dir(),
                          "需要 h5py+numpy 与本地 SADIE 数据")

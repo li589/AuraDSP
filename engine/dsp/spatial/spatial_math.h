@@ -12,6 +12,14 @@ static constexpr float kSpatHeadRadius = 0.0875f;  // 头半径（m）
 static constexpr float kSpatSoundSpeed = 343.0f;   // 声速（m/s）
 static constexpr float kSpatPi = 3.14159265358979f;
 
+/* 2026-12-31 受控标定（docs/20-执行/空间音频测试资产工具套件与HRIR导入包-2026-12-31.md §8.6）：
+ * 以 8 套密集 SOFA 为参考、只调远耳增益/远耳低通/后向耳廓衰减三自由度网格搜索得到。
+ * 标定前：far_gain 6.02 dB（1−0.5·ax）、far_lp_min 2500 Hz、rear_atten 6.2 dB。
+ * 标定后：far_gain 10 dB、far_lp_min 5000 Hz、rear_atten 0 dB（rear 仅保留峰值频率迁移）。 */
+static constexpr float kSpatFarGainDb = 10.0f;      // 90° 远耳增益衰减 dB
+static constexpr float kSpatFarLpMinHz = 5000.0f;   // ≥110° 远耳一阶低通截止 Hz
+static constexpr float kSpatRearAttenDb = 0.0f;     // 后向耳廓峰衰减 dB
+
 inline float spat_clampf(float v, float lo, float hi) {
     /* RV18-ENG-22（2026-12-21）：NaN 走两条比较都为假会原样透传，随后进
      * (int) 转换是 UB。按 std::max/min 的口径落到下界。 */

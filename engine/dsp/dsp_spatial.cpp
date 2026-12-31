@@ -335,6 +335,8 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
     }
 
     // 每源 ITD / ILD 系数
+    // 2026-12-31 标定：farGain 线性斜率由 0.5（−6.02dB）改为 1−10^(−10/20)≈0.6838。
+    const float farSlope = 1.0f - powf(10.0f, -kSpatFarGainDb / 20.0f);
     float itdSamp[5];
     float farGain[5];
     float farLpA[5];
@@ -343,7 +345,7 @@ void spatial_process(auradsp_handle h, float* io, int frames) {
         itdSamp[s] = spatial_itd_samples(deg, fs);
 
         const float ax = spat_clampf(fabsf(deg) / 90.0f, 0.0f, 1.0f);
-        farGain[s] = 1.0f - 0.5f * ax;  // 远端 -6dB
+        farGain[s] = 1.0f - farSlope * ax;  // 远耳端 −kSpatFarGainDb（90° 处）
 
         const float fc = spatial_far_ear_fc(deg);
         farLpA[s] = 1.0f - expf(-2.0f * kPiF * fc / fs);

@@ -7,17 +7,22 @@
   sidecheck  多数据集 SOFA 抽样 32 方向，做左右耳线索符号回归（需 h5py+numpy）
   param-gap  密集 SOFA 实测 vs AuraDSP 参数化直达声模型：ITD/ILD 误差、频谱 LSD、
              前后频谱对比，输出 JSON + SVG（需 h5py+numpy）
+  calibrate  参数化模型受控标定：只调远耳增益、远耳低通截止、后向耳廓衰减三个自由度，
+             在密集 SOFA 上网格搜索并输出标定前后对比（需 h5py+numpy）
 
 参数化模型参照实现（与 engine/dsp/dsp_spatial.cpp、spatial_math.{h,cpp} 同源）：
   ITD = r/c·(θ+sinθ), r=0.0875m, c=343m/s
-  远耳：farGain = 1 − 0.5·clamp(|az|/90)；一阶低通 fc = clamp(8000 − 5500·|az|/110, 1500, 8000)
-  耳廓：两级 RBJ peaking（Q=1.1 的 8.2/10.5kHz 前后向 + Q=2.0 的 7.2kHz±2.6kHz 仰角）
+  远耳：farGain = 1 − (1−10^(−far_gain_db/20))·clamp(|az|/90)
+        一阶低通 fc = clamp(8000 − (8000−far_lp_min_hz)·clamp(|az|/110), 1500, 8000)
+  耳廓：两级 RBJ peaking（Q=1.1 的 8.2/10.5kHz 前后向，增益 2.2−rear_atten_db·rear−farWeight；
+        Q=2.0 的 7.2kHz±2.6kHz 仰角）
   仅评估直达声（room=0/mix=1），范围 |az|≤150°、|el|≤10°（避开 ±180° 对称混合）。
 
 用法：
   python tools/run.py spatial-bench oracle
   python tools/run.py spatial-bench sidecheck
   python tools/run.py spatial-bench param-gap
+  python tools/run.py spatial-bench calibrate
 """
 from __future__ import annotations
 
@@ -49,6 +54,24 @@ DEFAULT_DATA_DIR = ROOT / "tools" / "data" / "spatial_audio"
 HEAD_RADIUS = 0.0875
 SOUND_SPEED = 343.0
 
+# 参数化直达声模型的可调参数（与引擎常量一一对应；默认值 = 当前引擎实现，
+# 2026-12-31 标定后：far_gain 10 dB、far_lp_min 5000 Hz、rear_atten 0 dB）
+DEFAULT_MODEL = {
+    "far_gain_db": 10.0,       # 90° 远耳增益衰减（kSpatFarGainDb）
+    "far_lp_min_hz": 5000.0,   # ≥110° 远耳一阶低通截止（kSpatFarLpMinHz）
+    "rear_atten_db": 0.0,      # 后向耳廓峰衰减 dB（kSpatRearAttenDb）
+}
+
+# 标定网格（只在物理合理范围内搜索，避免过拟合单套数据）
+CALIB_GRID = {
+    "far_gain_db": [3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
+    "far_lp_min_hz": [1500.0, 1750.0, 2000.0, 2250.0, 2500.0, 2750.0, 3000.0,
+                      3250.0, 3500.0, 3750.0, 4000.0, 4250.0, 4500.0, 4750.0,
+                      5000.0, 5250.0, 5500.0, 5750.0, 6000.0],
+    "rear_atten_db": [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5,
+                      5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5],
+}
+
 # 参数化模型基准用数据集（相对 Spatial Sound Test Audio 路径）
 PARAM_DATASETS = [
     ("HUTUBS pp10 measured", "04_HUTUBS_CC-BY-4.0/HRIRs/pp10_HRIRs_measured.sofa"),
@@ -78,31 +101,45 @@ SIDECHECK_DATASETS = [
 # --------------------------------------------------------------------------
 # 参数化直达声模型（Python 参照实现）
 # --------------------------------------------------------------------------
+def _model(params=None):
+    m = dict(DEFAULT_MODEL)
+    if params:
+        m.update(params)
+    return m
+
+
 def engine_itd_ms(az_abs_deg):
     folded = min(abs(az_abs_deg), 180.0 - abs(az_abs_deg))
     th = math.radians(folded)
     return HEAD_RADIUS / SOUND_SPEED * (th + math.sin(th)) * 1000.0
 
 
-def engine_far_ear_fc(az_abs_deg):
+def engine_far_ear_fc(az_abs_deg, params=None):
+    p = _model(params)
     ax2 = max(0.0, min(1.0, abs(az_abs_deg) / 110.0))
-    return max(1500.0, min(8000.0, 8000.0 - 5500.0 * ax2))
+    fc_min = max(1500.0, min(8000.0, float(p["far_lp_min_hz"])))
+    return max(1500.0, min(8000.0, 8000.0 - (8000.0 - fc_min) * ax2))
 
 
-def engine_far_gain(az_abs_deg):
+def engine_far_gain_slope(params=None):
+    p = _model(params)
+    return 1.0 - 10.0 ** (-float(p["far_gain_db"]) / 20.0)
+
+
+def engine_far_gain(az_abs_deg, params=None):
     ax = max(0.0, min(1.0, abs(az_abs_deg) / 90.0))
-    return 1.0 - 0.5 * ax
+    return 1.0 - engine_far_gain_slope(params) * ax
 
 
-def engine_ild_db(az_abs_deg, fs):
-    """理论宽带 ILD（近耳 - 远耳）：farGain + 一阶低通白噪声能量衰减（忽略 pinna）。
-    |az|<0.5° 时引擎两耳都走近耳路径（无远耳），返回 0。"""
+def engine_ild_db(az_abs_deg, fs, params=None):
+    """理论宽带 ILD（近耳 - 远耳）：farGain + 一阶低通白噪声能量衰减（忽略 pinna
+    与折叠对称混合；|az|<0.5° 无远耳返回 0；|az|<30° 的对称混合区不进 ILD 误差统计）。"""
     if abs(az_abs_deg) < 0.5:
         return 0.0
-    fc = engine_far_ear_fc(az_abs_deg)
+    fc = engine_far_ear_fc(az_abs_deg, params)
     a = 1.0 - math.exp(-2.0 * math.pi * fc / fs)
     lp_power = a / (2.0 - a) if a > 0 else 0.0
-    g = engine_far_gain(az_abs_deg)
+    g = engine_far_gain(az_abs_deg, params)
     return -20.0 * math.log10(max(g, 1e-9)) - 10.0 * math.log10(max(lp_power, 1e-12))
 
 
@@ -128,15 +165,16 @@ def _peaking_H(freqs, fs, fc, q, dbg):
     return out
 
 
-def _pinna_params(az_abs_deg, far_weight):
+def _pinna_params(az_abs_deg, far_weight, params=None):
+    p = _model(params)
     t = max(0.0, min(1.0, (abs(az_abs_deg) - 75.0) / 30.0))
     rear = t * t * (3.0 - 2.0 * t)
     fc = 8200.0 + 2300.0 * rear
-    g = 2.2 - 6.2 * rear - max(0.0, min(1.0, far_weight))
+    g = 2.2 - float(p["rear_atten_db"]) * rear - max(0.0, min(1.0, far_weight))
     return fc, g
 
 
-def engine_direct_mag(freqs, fs, az_deg, elev_deg=0.0):
+def engine_direct_mag(freqs, fs, az_deg, elev_deg=0.0, params=None):
     """返回参数化直达声左右耳幅度（同为与 freqs 对齐的幅度列表，不含公共增益）。"""
     az_abs = abs(az_deg)
     ev_s = max(-1.0, min(1.0, elev_deg / 30.0))
@@ -155,23 +193,29 @@ def engine_direct_mag(freqs, fs, az_deg, elev_deg=0.0):
         if abs(az_deg) >= 0.5:
             is_far = (ear == 0) == far_is_left
             far_weight = lateral if is_far else 0.0
-        fc0, g0 = _pinna_params(az_abs, far_weight)
+        fc0, g0 = _pinna_params(az_abs, far_weight, params)
         p_h = _peaking_H(freqs, fs, fc0, 1.1, g0)
         acc = [p_h[i] * elev_h[i] for i in range(n)]
         if is_far:
-            g = engine_far_gain(az_abs)
-            fc_lp = engine_far_ear_fc(az_abs)
+            g = engine_far_gain(az_abs, params)
+            fc_lp = engine_far_ear_fc(az_abs, params)
             a = 1.0 - math.exp(-2.0 * math.pi * fc_lp / fs)
             for i, f in enumerate(freqs):
                 w = 2.0 * math.pi * f / fs
                 lp = a / (1.0 - (1.0 - a) * cmath.exp(-1j * w))
                 acc[i] = acc[i] * g * lp
-        mags = [abs(v) for v in acc]
         if ear == 0:
-            left = mags
+            left = acc
         else:
-            right = mags
-    return left, right
+            right = acc
+    # 与 dsp_spatial.cpp 一致的 ±180° 对称混合：folded<30° 时两耳向中值收敛
+    folded = min(az_abs, 180.0 - az_abs)
+    sym = 1.0 - max(0.0, min(1.0, folded / 30.0))
+    if sym > 0.0:
+        mid = [(left[i] + right[i]) * 0.5 for i in range(n)]
+        left = [left[i] + (mid[i] - left[i]) * sym for i in range(n)]
+        right = [right[i] + (mid[i] - right[i]) * sym for i in range(n)]
+    return [abs(v) for v in left], [abs(v) for v in right]
 
 
 # --------------------------------------------------------------------------
@@ -395,11 +439,13 @@ def analyze_dataset_param_gap(sofa_path, freqs, max_lsd_dirs=36):
         itd_m, ild_m = _measure_lr(left, right, fs)
         az_abs = abs(azs[i])
         itd_e = engine_itd_ms(az_abs)
-        ild_e = engine_ild_db(az_abs, fs)
         itd_errs.append(abs(abs(itd_m) - itd_e))
-        ild_errs.append(abs(abs(ild_m) - ild_e))
         itd_pairs.append((az_abs, abs(itd_m), itd_e))
-        ild_pairs.append((az_abs, abs(ild_m), ild_e))
+        # |az|<30° 是引擎折叠对称混合区，解析 ILD（不含 sym）不适用 → 只比 ITD
+        if az_abs >= 30.0:
+            ild_e = engine_ild_db(az_abs, fs)
+            ild_errs.append(abs(abs(ild_m) - ild_e))
+            ild_pairs.append((az_abs, abs(ild_m), ild_e))
     def at_90(pairs):
         near = [p for p in pairs if 75.0 <= p[0] <= 105.0]
         if not near:
@@ -538,7 +584,9 @@ def run_param_gap(source_root=DEFAULT_SOURCE, out_path=None, svg_path=None):
         "schema": 1,
         "generator": "tools/gen/spatial_audio/spatial_bench.py param-gap",
         "model": "AuraDSP parametric direct path (spatial_math/itd/far-ear/pinna formulas, room=0)",
-        "scope": "|az|<=150 deg, |el|<=10 deg; onset(20%) ITD; RMS ILD; LSD 200-12000Hz log grid 24pt",
+        "engine_model": dict(DEFAULT_MODEL),
+        "scope": "|az|<=150 deg, |el|<=10 deg; onset(20%) ITD; RMS ILD (|az|>=30 deg); "
+                 "LSD 200-12000Hz log grid 24pt; front-back 4-12k with symmetric-mix at rear",
         "freqs_hz": [round(f, 1) for f in freqs],
         "datasets": datasets,
     }
@@ -556,6 +604,310 @@ def run_param_gap(source_root=DEFAULT_SOURCE, out_path=None, svg_path=None):
                                      "ild_mae": (d.get("result", {}).get("ild") or {}).get("mae_db"),
                                      "lsd": d.get("result", {}).get("spectral_lsd_db")}
                                     for d in datasets]}, ensure_ascii=False))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# 基准 4：受控参数标定（远耳增益 / 远耳低通 / 后向耳廓衰减）
+# --------------------------------------------------------------------------
+def _collect_calib_measurements(sofa_path, freqs, max_lsd_dirs=12):
+    """一次性提取与参数无关的实测数据；随后每个参数组合只做轻量模型评估。"""
+    ir, fs, azs, els = _load_sofa(sofa_path)
+    m_total, n_taps = ir.shape[0], ir.shape[2]
+    horiz = [i for i in range(m_total) if abs(els[i]) <= 10.01 and abs(azs[i]) <= 150.01]
+    if len(horiz) < 8:
+        horiz = [i for i in range(m_total) if abs(els[i]) <= 30.01 and abs(azs[i]) <= 150.01]
+    horiz_rows = []
+    for i in horiz:
+        taps = min(n_taps, 512)
+        left = [float(v) for v in ir[i, 0, :taps]]
+        right = [float(v) for v in ir[i, 1, :taps]]
+        itd_m, ild_m = _measure_lr(left, right, fs)
+        horiz_rows.append({"az_abs": abs(azs[i]), "itd_m": abs(itd_m), "ild_m": abs(ild_m)})
+    horiz_sorted = sorted(horiz, key=lambda i: azs[i])
+    if len(horiz_sorted) > max_lsd_dirs:
+        stride = len(horiz_sorted) / max_lsd_dirs
+        picked = [horiz_sorted[int(k * stride)] for k in range(max_lsd_dirs)]
+    else:
+        picked = horiz_sorted
+    spec_rows = []
+    for i in picked:
+        ml, mr = _measured_mag_db(ir[i, 0], ir[i, 1], fs, freqs)
+        spec_rows.append({"az": azs[i], "el": els[i], "ml": ml, "mr": mr})
+    sel_band = [k for k, f in enumerate(freqs) if 4000.0 <= f <= 12000.0]
+
+    def band_db(az_filter):
+        dirs = [i for i in range(m_total) if abs(els[i]) <= 10.01 and az_filter(azs[i])]
+        if not dirs:
+            return None
+        vals = []
+        for i in dirs[:24]:
+            ml, mr = _measured_mag_db(ir[i, 0], ir[i, 1], fs, freqs)
+            vals.append(_band_db([ml[k] for k in sel_band] + [mr[k] for k in sel_band]))
+        return sum(vals) / len(vals)
+
+    front_m = band_db(lambda a: abs(a) <= 15.0)
+    rear_m = band_db(lambda a: abs(a) >= 165.0)
+    fb_measured = (front_m - rear_m) if (front_m is not None and rear_m is not None) else None
+    return {
+        "fs": fs, "irs": m_total, "taps": n_taps, "freqs": freqs, "sel_band": sel_band,
+        "horiz": horiz_rows, "spec": spec_rows,
+        "fb_measured": fb_measured,
+        "caches": {"elev": {}, "pinna": {}, "lp": {}},
+    }
+
+
+def _peaking_mag_db(freqs, fs, fc, q, dbg):
+    h = _peaking_H(freqs, fs, fc, q, dbg)
+    return [20.0 * math.log10(max(abs(v), 1e-12)) for v in h]
+
+
+def _lp_mag_db(freqs, fs, fc):
+    a = 1.0 - math.exp(-2.0 * math.pi * fc / fs)
+    out = []
+    for f in freqs:
+        w = 2.0 * math.pi * f / fs
+        lp = a / (1.0 - (1.0 - a) * cmath.exp(-1j * w))
+        out.append(20.0 * math.log10(max(abs(lp), 1e-12)))
+    return out
+
+
+def _model_spec_db(freqs, fs, az, el, params, caches):
+    """参数化模型幅频（dB，与 engine_direct_mag 等价），按参数无关项缓存。
+    |az|<30°（或 >150°）落在引擎折叠对称混合区，幅频分解不适用，直接走参考实现。"""
+    folded = min(abs(az), 180.0 - abs(az))
+    if folded < 30.0:
+        l_c, r_c = engine_direct_mag(freqs, fs, az, el, params)
+        return ([20.0 * math.log10(max(v, 1e-12)) for v in l_c],
+                [20.0 * math.log10(max(v, 1e-12)) for v in r_c])
+    p = _model(params)
+    az_abs = abs(az)
+    ev_s = max(-1.0, min(1.0, el / 30.0))
+    elev_key = round(ev_s, 4)
+    elev = caches["elev"].get(elev_key)
+    if elev is None:
+        elev = _peaking_mag_db(freqs, fs, 7200.0 + 2600.0 * ev_s, 2.0,
+                               -2.2 * (0.7 + 0.3 * abs(ev_s)))
+        caches["elev"][elev_key] = elev
+    lateral = abs(math.sin(math.radians(az)))
+    near_r = 0.5 + 0.5 * math.sin(math.radians(az))
+    far_is_left = near_r > 0.5
+    ears = []
+    for ear in (0, 1):
+        is_far = False
+        fw = 0.0
+        if abs(az) >= 0.5:
+            is_far = (ear == 0) == far_is_left
+            fw = lateral if is_far else 0.0
+        fc0, g0 = _pinna_params(az_abs, fw, p)
+        pkey = (round(fc0, 1), round(g0, 3))
+        pinna = caches["pinna"].get(pkey)
+        if pinna is None:
+            pinna = _peaking_mag_db(freqs, fs, fc0, 1.1, g0)
+            caches["pinna"][pkey] = pinna
+        vals = [pinna[k] + elev[k] for k in range(len(freqs))]
+        if is_far:
+            gdb = 20.0 * math.log10(max(engine_far_gain(az_abs, p), 1e-12))
+            fc_lp = engine_far_ear_fc(az_abs, p)
+            lp_key = round(fc_lp, 1)
+            lp = caches["lp"].get(lp_key)
+            if lp is None:
+                lp = _lp_mag_db(freqs, fs, fc_lp)
+                caches["lp"][lp_key] = lp
+            vals = [vals[k] + gdb + lp[k] for k in range(len(freqs))]
+        ears.append(vals)
+    return ears[0], ears[1]
+
+
+def _eval_dataset(meas, params):
+    fs = meas["fs"]
+    freqs = meas["freqs"]
+    caches = meas["caches"]
+    itd_errs, ild_errs = [], []
+    for r in meas["horiz"]:
+        az_abs = r["az_abs"]
+        itd_errs.append(abs(r["itd_m"] - engine_itd_ms(az_abs)))
+        # |az|<30° 引擎会把两耳向中值混合（sym），解析 ILD 模型不涵盖该区
+        if az_abs >= 30.0:
+            ild_errs.append(abs(r["ild_m"] - engine_ild_db(az_abs, fs, params)))
+    lsd_vals = []
+    for r in meas["spec"]:
+        ml, mr = _model_spec_db(freqs, fs, r["az"], r["el"], params, caches)
+        for m_db, e_db in ((r["ml"], ml), (r["mr"], mr)):
+            diff = [a - b for a, b in zip(m_db, e_db)]
+            mean = sum(diff) / len(diff)
+            lsd_vals.append(math.sqrt(sum((d - mean) ** 2 for d in diff) / len(diff)))
+    sel = meas["sel_band"]
+    ef_l, ef_r = engine_direct_mag(freqs, fs, 0.0, 0.0, params)
+    eb_l, eb_r = engine_direct_mag(freqs, fs, 180.0, 0.0, params)
+    fb_engine = None
+    fb_err = None
+    if sel and meas["fb_measured"] is not None:
+        fr = _band_db([20.0 * math.log10(max(ef_l[k], 1e-12)) for k in sel] +
+                      [20.0 * math.log10(max(ef_r[k], 1e-12)) for k in sel])
+        rr = _band_db([20.0 * math.log10(max(eb_l[k], 1e-12)) for k in sel] +
+                      [20.0 * math.log10(max(eb_r[k], 1e-12)) for k in sel])
+        fb_engine = fr - rr
+        fb_err = abs(meas["fb_measured"] - fb_engine)
+    return {
+        "itd_mae_ms": round(sum(itd_errs) / len(itd_errs), 4),
+        "ild_mae_db": round(sum(ild_errs) / len(ild_errs), 3),
+        "lsd_db": round(sum(lsd_vals) / len(lsd_vals), 3),
+        "fb_measured_db": round(meas["fb_measured"], 2) if meas["fb_measured"] is not None else None,
+        "fb_engine_db": round(fb_engine, 2) if fb_engine is not None else None,
+        "fb_err_db": round(fb_err, 3) if fb_err is not None else None,
+    }
+
+
+def _eval_params(datasets, params):
+    per = []
+    for d in datasets:
+        row = _eval_dataset(d["meas"], params)
+        row["name"] = d["name"]
+        per.append(row)
+    n = len(per)
+    ild = sum(r["ild_mae_db"] for r in per) / n
+    lsd = sum(r["lsd_db"] for r in per) / n
+    fb = sum(r["fb_err_db"] for r in per if r["fb_err_db"] is not None)
+    fb_n = sum(1 for r in per if r["fb_err_db"] is not None) or 1
+    fb /= fb_n
+    itd = sum(r["itd_mae_ms"] for r in per) / n
+    return {
+        "score": round(ild + lsd + fb, 3),
+        "ild_mae_db": round(ild, 3),
+        "lsd_db": round(lsd, 3),
+        "fb_err_db": round(fb, 3),
+        "itd_mae_ms": round(itd, 4),
+        "datasets": per,
+    }
+
+
+def render_calibration_svg(doc, out_path):
+    ds = doc["datasets"]
+    W = 1180
+    H = 110 + 56 * len(ds) + 60
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="Segoe UI, Arial, sans-serif">',
+        f'<rect width="{W}" height="{H}" fill="#fff"/>',
+        f'<text x="20" y="28" font-size="16" font-weight="bold" fill="#111">Parametric HRTF calibration — grid search over far-ear gain / far LP / rear attenuation</text>',
+        f'<text x="20" y="48" font-size="11" fill="#555">score = ILD MAE + spectral LSD + |front-back error| (mean over 8 dense SOFA datasets, dB). Red = before, Green = calibrated.</text>',
+    ]
+    x0 = 300
+    maxv = 20.0
+    scale = 640.0 / maxv
+    for k, d in enumerate(ds):
+        y = 84 + k * 56
+        b = d["before"]
+        a = d["after"]
+        b_score = d["score_before"]
+        a_score = d["score_after"]
+        parts.append(f'<text x="20" y="{y + 14}" font-size="11" fill="#111">{ac.xml_escape(d["name"])}</text>')
+        parts.append(f'<text x="20" y="{y + 30}" font-size="9" fill="#666">ILD MAE / LSD / FB err (dB)</text>')
+        parts.append(f'<rect x="{x0}" y="{y + 2}" width="{max(0.0, b_score) * scale:.1f}" height="11" fill="#d62728" opacity="0.85"/>')
+        parts.append(f'<rect x="{x0}" y="{y + 16}" width="{max(0.0, a_score) * scale:.1f}" height="11" fill="#2ca02c" opacity="0.85"/>')
+        parts.append(f'<text x="{x0 + max(b_score, a_score) * scale + 8:.1f}" y="{y + 12}" font-size="10" fill="#111">before {b_score:.2f} ({b["ild_mae_db"]:.2f}/{b["lsd_db"]:.2f}/{b["fb_err_db"]:.2f})</text>')
+        parts.append(f'<text x="{x0 + max(b_score, a_score) * scale + 8:.1f}" y="{y + 26}" font-size="10" fill="#111">after {a_score:.2f} ({a["ild_mae_db"]:.2f}/{a["lsd_db"]:.2f}/{a["fb_err_db"]:.2f})</text>')
+    parts.append(f'<text x="{x0}" y="{H - 18}" font-size="10" fill="#666">bar scale 0–{maxv:.0f} dB (x {scale:.1f} px/dB)</text>')
+    parts.append("</svg>")
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(out_path).write_text("\n".join(parts), encoding="utf-8")
+
+
+def run_calibrate(source_root=DEFAULT_SOURCE, out_path=None, svg_path=None, lsd_dirs=12,
+                  baseline=None):
+    if _require_h5py() is None:
+        return 2
+    import itertools
+    source_root = Path(source_root)
+    freqs = _freqs_log()
+    datasets = []
+    for name, rel in PARAM_DATASETS:
+        p = source_root / rel
+        if not p.is_file():
+            print(f"跳过（文件缺失）: {name} -> {rel}", file=sys.stderr)
+            continue
+        datasets.append({"name": name, "path": rel,
+                         "meas": _collect_calib_measurements(p, freqs, lsd_dirs)})
+    if len(datasets) < 2:
+        print("可用数据集不足，无法标定", file=sys.stderr)
+        return 3
+    keys = ["far_gain_db", "far_lp_min_hz", "rear_atten_db"]
+    baseline_model = _model(baseline)
+    before = _eval_params(datasets, baseline_model)
+    leaderboard = []
+    for combo in itertools.product(*(CALIB_GRID[k] for k in keys)):
+        params = dict(zip(keys, combo))
+        res = _eval_params(datasets, params)
+        leaderboard.append({"params": params, "score": res["score"],
+                            "ild_mae_db": res["ild_mae_db"], "lsd_db": res["lsd_db"],
+                            "fb_err_db": res["fb_err_db"]})
+    leaderboard.sort(key=lambda r: r["score"])
+    best = leaderboard[0]
+    best_params = dict(best["params"])
+    after = _eval_params(datasets, best_params)
+
+    # 敏感性：固定其余两维，逐值扫描每一维
+    sensitivity = {}
+    for key in keys:
+        rows = []
+        for v in CALIB_GRID[key]:
+            params = dict(best_params)
+            params[key] = v
+            res = _eval_params(datasets, params)
+            rows.append({"value": v, "score": res["score"],
+                         "ild_mae_db": res["ild_mae_db"], "lsd_db": res["lsd_db"],
+                         "fb_err_db": res["fb_err_db"]})
+        sensitivity[key] = rows
+
+    # 每个数据集从默认到最优是否改善
+    by_name_after = {r["name"]: r for r in after["datasets"]}
+    per_ds = []
+    improved = 0
+    for row in before["datasets"]:
+        a = by_name_after[row["name"]]
+        b_score = row["ild_mae_db"] + row["lsd_db"] + (row["fb_err_db"] or 0.0)
+        a_score = a["ild_mae_db"] + a["lsd_db"] + (a["fb_err_db"] or 0.0)
+        if a_score < b_score:
+            improved += 1
+        per_ds.append({"name": row["name"], "before": row, "after": a,
+                       "score_before": round(b_score, 3), "score_after": round(a_score, 3)})
+
+    doc = {
+        "schema": 1,
+        "generator": "tools/gen/spatial_audio/spatial_bench.py calibrate",
+        "objective": "score = mean_dataset(ILD MAE dB) + mean_dataset(spectral LSD dB) + mean_dataset(|front-back 4-12k err| dB)",
+        "scope": "|az|<=150 deg, |el|<=10 deg; direct path only (room=0/mix=1); ITD not tuned; "
+                 "ILD MAE excludes |az|<30 deg engine symmetry-mix zone",
+        "baseline_model": baseline_model,
+        "grid": CALIB_GRID,
+        "grid_points": len(leaderboard),
+        "lsd_dirs_per_dataset": lsd_dirs,
+        "before": before,
+        "after": after,
+        "chosen": best_params,
+        "chosen_score": best["score"],
+        "improvement": {
+            "score": round(before["score"] - after["score"], 3),
+            "ild_mae_db": round(before["ild_mae_db"] - after["ild_mae_db"], 3),
+            "lsd_db": round(before["lsd_db"] - after["lsd_db"], 3),
+            "fb_err_db": round(before["fb_err_db"] - after["fb_err_db"], 3),
+            "datasets_improved": improved,
+            "datasets_total": len(per_ds),
+        },
+        "datasets": per_ds,
+        "leaderboard_top10": leaderboard[:10],
+        "sensitivity": sensitivity,
+    }
+    if out_path:
+        ac.write_json(out_path, doc)
+    if svg_path:
+        render_calibration_svg(doc, svg_path)
+    print(json.dumps({"out": str(out_path) if out_path else None,
+                      "svg": str(svg_path) if svg_path else None,
+                      "chosen": best_params,
+                      "before": {k: before[k] for k in ("score", "ild_mae_db", "lsd_db", "fb_err_db")},
+                      "after": {k: after[k] for k in ("score", "ild_mae_db", "lsd_db", "fb_err_db")},
+                      "improvement": doc["improvement"]}, ensure_ascii=False))
     return 0
 
 
@@ -581,6 +933,12 @@ def main(argv=None):
     g.add_argument("--out", default=str(DEFAULT_DATA_DIR / "param_gap.json"))
     g.add_argument("--svg", default=str(DEFAULT_DATA_DIR / "param_gap.svg"))
 
+    c = sub.add_parser("calibrate", help="远耳增益/低通/后向衰减网格标定")
+    c.add_argument("--source", default=str(DEFAULT_SOURCE))
+    c.add_argument("--out", default=str(DEFAULT_DATA_DIR / "calibration.json"))
+    c.add_argument("--svg", default=str(DEFAULT_DATA_DIR / "calibration.svg"))
+    c.add_argument("--lsd-dirs", type=int, default=12)
+
     args = ap.parse_args(argv)
     if args.cmd == "oracle":
         return run_oracle(args.source, args.out, args.wav_dir)
@@ -588,6 +946,8 @@ def main(argv=None):
         return run_sidecheck(args.source, args.out, args.max_dirs)
     if args.cmd == "param-gap":
         return run_param_gap(args.source, args.out, args.svg)
+    if args.cmd == "calibrate":
+        return run_calibrate(args.source, args.out, args.svg, args.lsd_dirs)
     return 1
 
 
