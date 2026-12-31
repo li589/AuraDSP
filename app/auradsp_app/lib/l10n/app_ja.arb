@@ -102,6 +102,7 @@
   "setVaioUnknown": "未検出",
   "vaioStatusNotInstalled": "未インストール",
   "vaioStatusLoadFailed": "読み込み失敗",
+  "vaioStatusRebootPending": "再起動が必要",
   "vaioStatusReady": "{track} ドライバーの準備完了",
   "@vaioStatusReady": {
     "placeholders": {
@@ -1935,6 +1936,7 @@
   "noticeDefaultDeviceSameEndpoint": "システムの既定デバイスが変わり、入力と出力が同じエンドポイントになりました。フィードバック防止のためキャプチャチェーンを停止しました",
   "noticeRemovedDevicesReset": "削除されたデバイス（{names}）を既定デバイスに戻しました",
   "noticeVaioDriverRestart": "AuraVAIOドライバーをインストールしました。旧ドライバーがメモリに残っているため、PCを再起動して新ドライバーを完全に有効化してください",
+  "noticeVaioDriverUninstallRestart": "AuraVAIOドライバーをアンインストールしました。旧ドライバーがメモリに残っているため、PCを再起動して完全に削除してください",
   "noticeApoAutoAttached": "System APOを前回使用したデバイスに自動で装着しました",
   "noticeApoAutoAttachIncomplete": "System APOの自動装着が完了しませんでした。設定ページで手動装着してください",
   "noticeApoEndpointFallback": "選択したAPOエンドポイントが消えたため、装着済みエンドポイント「{name}」に戻しました",

@@ -3,7 +3,9 @@ package com.auradsp.app
 import android.content.Context
 
 /**
- * 会话表解析（B5b）：`dumpsys media.audio_policy` 的 Players 段。
+ * 会话表解析（B5b）：`dumpsys media.audio_policy` 的播放器段。
+ * 段头跨版本：旧版为 `Players:`，Android 10+/13+ 为 `AudioTrack Clients:`
+ * 或 `AudioTrack clients (N):`（A-05 真机反馈刷新不出应用即旧检查只认 Players）。
  *
  * 兼容两代格式（与 RootlessJamesDSP 同源，API 29/33 回归风险由冒烟单测覆盖）：
  *  - API 29+：`Session Id: N UID: M ... Content type: X Usage: Y`
@@ -35,15 +37,22 @@ object SessionDump {
     private const val BLOCK_BODY =
         """(?:(?!\r?\n\s*Session I[Dd]:)[\S\s])*?"""
 
+    private val playerSectionRegex = Regex(
+        """(?i)(?:\bPlayers\b|AudioTrack\s+clients?\b)""",
+    )
     private val sessionRegex = Regex(
         """Session Id:\s*(\d+)\s+UID:\s*(\d+)$BLOCK_BODY Attributes:$BLOCK_BODY Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
     )
     private val sessionRegex33 = Regex(
-        """Session ID:\s*(\d+);\s*uid\s*(\d+);$BLOCK_BODY Attributes:$BLOCK_BODY Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
+        """Session ID:\s*(\d+);\s*(?:uid|UID)\s*(\d+);?$BLOCK_BODY Attributes:$BLOCK_BODY Content type:\s*(\w+)\s*Usage:\s*(\w+)""",
     )
     private val captureAllowedRegex = Regex(
         """allowPlaybackCapture=(\S+)(?:\s*,).+packageName=(\S+)""",
     )
+
+    /** 输出是否含播放器段（新旧段头都认；无特征段视为查询失败）。 */
+    fun hasPlayerSection(dump: String): Boolean =
+        playerSectionRegex.containsMatchIn(dump)
 
     /**
      * [pkgOfUid] 把 uid 解析成包名（PackageManager 查询）；查不到回退 uid 串。

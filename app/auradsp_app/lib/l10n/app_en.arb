@@ -102,6 +102,7 @@
   "setVaioUnknown": "Not detected",
   "vaioStatusNotInstalled": "Not installed",
   "vaioStatusLoadFailed": "Load failed",
+  "vaioStatusRebootPending": "Restart required",
   "vaioStatusReady": "{track} driver ready",
   "@vaioStatusReady": {
     "placeholders": {
@@ -1935,6 +1936,7 @@
   "noticeDefaultDeviceSameEndpoint": "The system default device changed and input/output became the same endpoint — capture chain stopped to prevent feedback",
   "noticeRemovedDevicesReset": "Removed device(s) ({names}) were switched back to the default device",
   "noticeVaioDriverRestart": "AuraVAIO driver installed; the old driver is still in memory — restart the PC for the new driver to fully take effect",
+  "noticeVaioDriverUninstallRestart": "AuraVAIO driver uninstalled; the old driver is still in memory — restart the PC to finish removing it",
   "noticeApoAutoAttached": "System APO auto-attached to the last used device",
   "noticeApoAutoAttachIncomplete": "System APO auto-attach didn't finish — attach manually in Settings",
   "noticeApoEndpointFallback": "The selected APO endpoint is gone — fell back to the attached endpoint \"{name}\"",

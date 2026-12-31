@@ -33,6 +33,27 @@ void main() {
     });
   });
 
+  test('Linux tray icon candidates prefer bundle data/flutter_assets path', () {
+    final candidates = trayIconFileCandidates(
+      executableDir: '/tmp/.mount/AuraDSP/usr/lib/auradsp',
+      assetName: 'assets/tray_icon.png',
+    );
+    final sep = Platform.pathSeparator;
+    expect(
+      candidates.first,
+      '/tmp/.mount/AuraDSP/usr/lib/auradsp${sep}data${sep}flutter_assets'
+      '${sep}assets${sep}tray_icon.png',
+    );
+    expect(candidates.length, greaterThanOrEqualTo(3));
+  });
+
+  test('Linux tray icon falls back to asset bytes when file load fails', () {
+    final src = _readSource('lib/platform/tray/tray_service.dart');
+    expect(src, contains('rootBundle.load(assetName)'));
+    expect(src, contains('Image.fromBase64'));
+    expect(src, contains('final trayImage = await _loadTrayIcon();'));
+  });
+
   test('applyLocale 写 label 后刷新菜单，init 重放待应用 locale', () {
     final src =
         _readSource('lib/platform/tray/tray_service.dart');

@@ -24,7 +24,7 @@ class _FakeRootEffect implements RootEffectPort {
   int lastSession = -1;
   final List<int> attachSessions = [];
   final List<int> detachedSessions = [];
-  List<RootSessionInfo> sessionList = const [];
+  List<RootSessionInfo>? sessionList = const [];
   final List<bool> enabledCalls = [];
   final List<MapEntry<String, List<int>>> paramCalls = [];
 
@@ -239,6 +239,29 @@ void main() {
     await model.togglePower();
     expect(root.stopWatcherCalls, greaterThanOrEqualTo(1));
     expect(root.detachCalls, 1);
+  });
+
+  test('刷新 Root 增强会话表：成功更新列表，失败保留旧列表', () async {
+    final root = _FakeRootEffect();
+    final model = _model(root);
+    addTearDown(model.dispose);
+    root.sessionList = const [
+      RootSessionInfo(
+        sessionId: 88,
+        uid: 10401,
+        packageName: 'com.example.player',
+        usage: 'MEDIA',
+        captureAllowed: true,
+      ),
+    ];
+    await model.refreshRootSessions();
+    expect(model.rootSessions, hasLength(1));
+    expect(model.rootSessions.single.packageName, 'com.example.player');
+
+    root.sessionList = null;
+    await model.refreshRootSessions();
+    expect(model.rootSessions, hasLength(1),
+        reason: '原生查询失败不得把现有会话表清空');
   });
 
   test('增强模式 watcher 刷新在飞时不并发启动下一轮', () async {

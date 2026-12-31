@@ -12,11 +12,16 @@
  * 失败只置 ready=false，不抛异常、不阻塞启动——非核心路径）。
  * 退出走托盘菜单「退出」或应用内退出（dispose 移除图标并放行）。
  */
+import 'dart:convert' show base64Encode;
+import 'dart:io' show File, Platform;
+
 import 'package:flutter/foundation.dart'
     show ValueListenable, ValueNotifier, visibleForTesting;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:nativeapi/nativeapi.dart'
-    show Application, ContextMenuTrigger, Menu, MenuItem, MenuItemClickedEvent,
-        MenuItemState, MenuItemType, TrayIcon, TrayIconClickedEvent;
+    show Application, ContextMenuTrigger, Image, Menu, MenuItem,
+        MenuItemClickedEvent, MenuItemState, MenuItemType, TrayIcon,
+        TrayIconClickedEvent;
 import 'package:nativeapi_flutter/nativeapi_flutter.dart' show ImageAsset;
 import 'package:window_manager/window_manager.dart';
 
@@ -24,6 +29,23 @@ import '../../core/error_sink.dart';
 import '../platform_profile.dart';
 import '../port/autostart.dart';
 import '../port/window.dart';
+
+/// Linux 托盘图标文件候选（按优先级）。AppImage/deb 的 bundle 布局是
+/// `<exeDir>/data/flutter_assets/assets/tray_icon.png`；这里显式列候选，
+/// 不依赖 nativeapi_flutter 内部只拼 data/flutter_assets 的单一假设。
+@visibleForTesting
+List<String> trayIconFileCandidates({
+  required String executableDir,
+  required String assetName,
+}) {
+  final sep = Platform.pathSeparator;
+  final rel = assetName.replaceAll('/', sep);
+  return [
+    '$executableDir${sep}data${sep}flutter_assets$sep$rel',
+    '$executableDir${sep}flutter_assets$sep$rel',
+    '$executableDir${sep}data$sep$rel',
+  ];
+}
 
 /// applyLocale 的去重/延迟裁定（APP3-08，纯逻辑可单测）：
 /// 菜单未就绪时 locale 只登记待重放、不算已应用——旧实现先记
@@ -146,6 +168,32 @@ class TrayService implements WindowPort {
   /// 是否已初始化（供 UI 判断托盘/自启可用）
   bool get ready => _ready;
 
+  Future<Image?> _loadTrayIcon() async {
+    if (!PlatformProfile.isLinux) {
+      return ImageAsset.fromAsset('assets/tray_icon.ico');
+    }
+    const assetName = 'assets/tray_icon.png';
+    for (final path in trayIconFileCandidates(
+      executableDir: PlatformProfile.executableDir,
+      assetName: assetName,
+    )) {
+      if (!File(path).existsSync()) continue;
+      final img = Image.fromFile(path);
+      if (img != null) return img;
+    }
+    try {
+      final data = await rootBundle.load(assetName);
+      final b64 = base64Encode(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+      final img = Image.fromBase64('data:image/png;base64,$b64');
+      if (img != null) return img;
+    } catch (e, st) {
+      swallow(e, st);
+    }
+    return null;
+  }
+
   /// 初始化托盘 + 关窗拦截；任何一步失败只置 _ready=false，不抛（非核心路径）。
   /// 移动端没有桌面窗口/托盘：直接返回（isWindowVisible 保持 true，UI 不受影响）。
   /// [startInTray] 为 true 时表示开机自启静默模式，启动后窗口保持隐藏在托盘。
@@ -168,6 +216,11 @@ class TrayService implements WindowPort {
       }
 
       // 2) 托盘图标
+      // 先在创建 SNI 项之前解码图标，缩短「已注册但还没设图标」的窗口：
+      // 部分面板在注册瞬间抓取 IconPixmap，抓到空数组后会一直显示缺图
+      // 占位（x11/xface）。Linux 额外支持从 Flutter 资产字节 base64
+      // 解码，绕开 AppImage 挂载目录路径差异/文件读取失败。
+      final trayImage = await _loadTrayIcon();
       final icon = TrayIcon.create();
       if (icon == null) return;
       // 图标格式按平台：Windows 用 .ico（多尺寸），Linux 的
@@ -175,11 +228,7 @@ class TrayService implements WindowPort {
       // auradsp-tray-48.png）。左键恢复窗口走下方 TrayIconClickedEvent
       // 监听——nativeapi 的 Linux 实现把 SNI 的 Activate（主键点击）
       // 映射为该事件；右键菜单为所有桌面环境的保底路径（R10 登记）。
-      icon.icon = ImageAsset.fromAsset(
-        PlatformProfile.isLinux
-            ? 'assets/tray_icon.png'
-            : 'assets/tray_icon.ico',
-      );
+      icon.icon = trayImage;
       icon.setTooltip('AuraDSP');
       icon.setContextMenuTrigger(ContextMenuTrigger.rightClicked);
 

@@ -9,7 +9,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * `dumpsys media.audio_policy` Players 段解析（守护进程版）。
+ * `dumpsys media.audio_policy` 播放器段解析（守护进程版）。
+ * 段头跨版本：旧版 `Players:`，Android 10+/13+ `AudioTrack Clients:` /
+ * `AudioTrack clients (N):`（A-05 真机反馈刷新不出应用即旧检查只认 Players）。
  *
  * 与 App 侧 SessionDump.kt 规则一致（两代格式），保持同步：
  *  - API 29+：`Session Id: N UID: M ... Content type: X Usage: Y`
@@ -55,11 +57,18 @@ public final class SessionParser {
     private static final Pattern SESSION =
         Pattern.compile("Session Id:\\s*(\\d+)\\s+UID:\\s*(\\d+)" + BLOCK_BODY + "Attributes:" + BLOCK_BODY + "Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
     private static final Pattern SESSION_33 =
-        Pattern.compile("Session ID:\\s*(\\d+);\\s*uid\\s*(\\d+);" + BLOCK_BODY + "Attributes:" + BLOCK_BODY + "Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
+        Pattern.compile("Session ID:\\s*(\\d+);\\s*(?:uid|UID)\\s*(\\d+);?" + BLOCK_BODY + "Attributes:" + BLOCK_BODY + "Content type:\\s*(\\w+)\\s*Usage:\\s*(\\w+)");
+    private static final Pattern PLAYER_SECTION =
+        Pattern.compile("(?i)(?:\\bPlayers\\b|AudioTrack\\s+clients?\\b)");
     private static final Pattern CAPTURE_ALLOWED =
         Pattern.compile("allowPlaybackCapture=(\\S+)(?:\\s*,).+packageName=(\\S+)");
 
     private SessionParser() {
+    }
+
+    /** 输出是否含播放器段（新旧段头都认；无特征段视为查询失败）。 */
+    public static boolean hasPlayerSection(String dump) {
+        return dump != null && PLAYER_SECTION.matcher(dump).find();
     }
 
     public static List<Entry> parse(String dump, int selfUid, Map<Integer, String> pkgOfUid) {

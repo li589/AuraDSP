@@ -843,6 +843,9 @@ extension AudioAndroidState on AppModel {
     for (final id in _systemFxBlockedStages) {
       if (snap[id] == true) toggleStage(id);
     }
+    // A-02：系统全局只消费经典单段压限；进入时自动切回经典，避免模型/
+    // 会话里残留的分频态在系统模式中继续生效。
+    if (compMultiband) setCompMultiband(false);
     _notifyUi();
   }
 
@@ -895,6 +898,7 @@ extension AudioAndroidState on AppModel {
       return;
     }
     if (r.ok) {
+      if (compMultiband) setCompMultiband(false);
       systemFxAttached = true;
       _setBypass(false);
       _systemFxSignature = _systemFxSignatureOf();

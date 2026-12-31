@@ -21,21 +21,29 @@ class VisualizerThemeChips extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    // A-08：手机窄屏主题 chip 用 compact/shrinkWrap 收紧纵向。
+    final compactTouch = context.usesTouchInput && context.isMobile;
 
     return Wrap(
-      spacing: 8,
-      runSpacing: 8,
+      spacing: compactTouch ? 6 : 8,
+      runSpacing: compactTouch ? 6 : 8,
       children: [
         for (final theme in VisualizerColorTheme.values)
           ChoiceChip(
             label: Text(theme.labelOf(l)),
             selected: selectedTheme == theme,
-            visualDensity: context.usesTouchInput
-                ? VisualDensity.standard
-                : VisualDensity.compact,
-            materialTapTargetSize: context.usesTouchInput
-                ? MaterialTapTargetSize.padded
-                : MaterialTapTargetSize.shrinkWrap,
+            visualDensity: compactTouch
+                ? VisualDensity.compact
+                : (context.usesTouchInput
+                    ? VisualDensity.standard
+                    : VisualDensity.compact),
+            materialTapTargetSize:
+                (compactTouch || !context.usesTouchInput)
+                    ? MaterialTapTargetSize.shrinkWrap
+                    : MaterialTapTargetSize.padded,
+            labelPadding: compactTouch
+                ? const EdgeInsets.symmetric(horizontal: 6)
+                : null,
             showCheckmark: false,
             // 对比度修复（2026-10-31）：主题 chip 选中态底色是全局
             // ChipTheme.selectedColor = accent，旧实现又把文字设成 accent，
@@ -92,7 +100,7 @@ class VisualizerDrawerSectionTitle extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 6),
-        InfoBadge(message: info),
+        InfoBadge(message: info, compact: true),
       ],
     );
   }
@@ -118,6 +126,8 @@ class VisualizerDrawerToggleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    // A-08：手机窄屏压缩开关行与开关本体的纵向占位。
+    final compactTouch = context.usesTouchInput && context.isMobile;
 
     // UX-VIZ-19：整行可点切换（标签文字也算），InfoBadge 自带手势
     // 在竞技场中优先，不会被整行吞掉。
@@ -125,7 +135,7 @@ class VisualizerDrawerToggleRow extends StatelessWidget {
       onTap: enabled ? () => onChanged(!value) : null,
       borderRadius: BorderRadius.circular(AuraRadius.sm),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: EdgeInsets.symmetric(vertical: compactTouch ? 1 : 4),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -141,24 +151,38 @@ class VisualizerDrawerToggleRow extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  InfoBadge(message: info),
+                  InfoBadge(message: info, compact: true),
                 ],
               ),
             ),
             // 开关尺寸（2026-10-31）：默认 Switch 在紧凑抽屉里偏大，统一
             // 缩放 0.86 并收紧点击区，与 13pt 标签的视觉比重匹配。
-            Transform.scale(
-              // UX-VIZ-09：触屏不缩开关、命中区 padded。
-              scale: context.usesTouchInput ? 1.0 : 0.86,
-              alignment: Alignment.centerRight,
-              child: Switch.adaptive(
-                value: value,
-                materialTapTargetSize: context.usesTouchInput
-                    ? MaterialTapTargetSize.padded
-                    : MaterialTapTargetSize.shrinkWrap,
-                onChanged: enabled ? onChanged : null,
+            if (compactTouch)
+              SizedBox(
+                height: 28,
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  alignment: Alignment.centerRight,
+                  child: Switch.adaptive(
+                    value: value,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: enabled ? onChanged : null,
+                  ),
+                ),
+              )
+            else
+              Transform.scale(
+                // UX-VIZ-09：触屏不缩开关、命中区 padded。
+                scale: context.usesTouchInput ? 1.0 : 0.86,
+                alignment: Alignment.centerRight,
+                child: Switch.adaptive(
+                  value: value,
+                  materialTapTargetSize: context.usesTouchInput
+                      ? MaterialTapTargetSize.padded
+                      : MaterialTapTargetSize.shrinkWrap,
+                  onChanged: enabled ? onChanged : null,
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -185,6 +209,7 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final l = l10nOf(context);
+    final compactTouch = context.usesTouchInput && context.isMobile;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -200,16 +225,19 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            InfoBadge(message: l.visualizerLyricsSourceInfo),
+            InfoBadge(message: l.visualizerLyricsSourceInfo, compact: true),
           ],
         ),
         const SizedBox(height: 6),
         Container(
-          // UX-VIZ-09：minHeight 允许大字体撑高，触屏抬 44。
+          // UX-VIZ-09：minHeight 允许大字体撑高，触屏抬 44；A-08 手机
+          // 窄屏收紧到 32 档。
           constraints: BoxConstraints(
-            minHeight: context.touchTargetAtLeast(38),
+            minHeight: compactTouch
+                ? context.compactTouchTargetAtLeast(32)
+                : context.touchTargetAtLeast(38),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: EdgeInsets.symmetric(horizontal: compactTouch ? 8 : 10),
           decoration: BoxDecoration(
             color: p.panelRaised,
             borderRadius: BorderRadius.circular(AuraRadius.sm),
@@ -222,12 +250,16 @@ class VisualizerLyricsSourcePicker extends StatelessWidget {
               isDense: true,
               borderRadius: BorderRadius.circular(AuraRadius.sm),
               dropdownColor: p.panelRaised,
-              icon: Icon(Icons.expand_more_rounded, size: 18, color: p.textDim),
+              icon: Icon(
+                Icons.expand_more_rounded,
+                size: compactTouch ? 16 : 18,
+                color: p.textDim,
+              ),
               // RV27-A-13：下拉字体统一走 labelOf（品牌字体 + CJK
               // 回退），菜单路由下不再靠 ambient 兜底。
               style: labelOf(
                 p,
-                size: 12.5,
+                size: compactTouch ? 12 : 12.5,
                 color: enabled ? p.text : p.textDim,
               ),
               items: [

@@ -388,11 +388,11 @@ class _VisualizerHudState extends State<VisualizerHud> {
                                   children: [
                                     // 分类选择器选项卡 (Native vs MilkDrop)
                                     Container(
-                                      padding: const EdgeInsets.fromLTRB(
+                                      padding: EdgeInsets.fromLTRB(
                                         8,
+                                        context.isMobile ? 5 : 8,
                                         8,
-                                        8,
-                                        6,
+                                        context.isMobile ? 4 : 6,
                                       ),
                                       decoration: BoxDecoration(
                                         border: Border(

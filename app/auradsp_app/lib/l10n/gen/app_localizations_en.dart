@@ -230,6 +230,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaioStatusLoadFailed => 'Load failed';
 
   @override
+  String get vaioStatusRebootPending => 'Restart required';
+
+  @override
   String vaioStatusReady(String track) {
     return '$track driver ready';
   }
@@ -4861,6 +4864,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noticeVaioDriverRestart =>
       'AuraVAIO driver installed; the old driver is still in memory — restart the PC for the new driver to fully take effect';
+
+  @override
+  String get noticeVaioDriverUninstallRestart =>
+      'AuraVAIO driver uninstalled; the old driver is still in memory — restart the PC to finish removing it';
 
   @override
   String get noticeApoAutoAttached =>

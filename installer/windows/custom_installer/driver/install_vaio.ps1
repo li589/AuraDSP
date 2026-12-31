@@ -15,9 +15,10 @@
     5  pnputil failed
     6  devcon failed
     7  devcon.exe missing (DriverStore staged, device node not created)
-    8  installed, reboot required for the new driver to take effect
-       (devcon exits 1 when the previous driver image is still loaded
-       and cannot unload until reboot; the install itself succeeded)
+    8  installed or uninstalled, reboot required for the change to take
+       effect (devcon exits 1 when the previous driver image is still
+       loaded and cannot unload until reboot; the install/uninstall
+       itself succeeded)
     9  uninstall: the device node was removed, but one or more staged
        DriverStore packages could not be deleted (see WARN lines)
        (INS-38, 2026-12-28: this used to be exit 0 "with warnings")
@@ -600,6 +601,13 @@ if ($Action -eq 'uninstall') {
         Write-Log 'ERROR: device node removed, but one or more DriverStore packages could not be deleted (see WARN lines above).'
         Write-Log '       Re-run -Action uninstall after a reboot (the package may be held by the loaded driver image).'
         exit 9
+    }
+    if ($svcLeft -or $devsLeft.Count -gt 0 -or $script:VaioRemovePended) {
+        # Removal is staged, but the loaded driver image / device node only
+        # goes away on reboot. Exit 8 lets the App and wizard show the
+        # reboot-required state instead of reporting a plain success.
+        Write-Log 'Done. Device node and DriverStore package removed; REBOOT required to unload the old driver image.'
+        exit 8
     }
     Write-Log 'Done. Device node and DriverStore package removed.'
     exit 0

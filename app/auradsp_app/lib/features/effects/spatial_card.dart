@@ -51,6 +51,7 @@ class _SpatialCard extends StatelessWidget {
               l.spatialStyleNeutral,
               l.spatialStyleCustom,
             ],
+            dropdownOnMobile: true,
           ),
           // BUG-S01：耳机/扬声器输出目标，决定 binaural 是否允许生效。
           ParamLabeledChoiceRow(

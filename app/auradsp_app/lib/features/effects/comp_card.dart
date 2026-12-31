@@ -43,7 +43,7 @@ class _CompressorCardState extends State<_CompressorCard> {
     // Rootless / Root 等走完整引擎的模式必须允许切到分频。
     final sysFx = model.systemFxMode || model.systemFxAttached;
     final supportsMultiband = !PlatformProfile.uiIsAndroid || !sysFx;
-    final mb = model.compMultiband && supportsMultiband;
+    final mb = model.compMultiband && supportsMultiband && !sysFx;
     final band = _selectedBand.clamp(0, 6);
 
     return SectionCard(
@@ -66,113 +66,116 @@ class _CompressorCardState extends State<_CompressorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // A-02：模式标签 + 选择器优先同一行（Wrap 仅在确实放不下时
-          // 折行，不再用固定 340 阈值把窄屏全部拆成两行）。
-          LayoutBuilder(
-            builder: (context, _) {
-              final labelRow = Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(l.compMode,
-                      style: labelOf(p, color: p.text),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis),
-                  const SizedBox(width: AuraSpace.xxs),
-                  InfoBadge(
-                    key: const ValueKey('compModeInfo'),
-                    message: supportsMultiband
-                        ? l.compModeHint
-                        : '${l.compModeHint}\n${l.compMultibandUnsupported}',
+          // A-02：系统全局开启时不显示模式选择器，自动按经典单段处理。
+          if (!sysFx) ...[
+            // A-02：模式标签 + 选择器优先同一行（Wrap 仅在确实放不下时
+            // 折行，不再用固定 340 阈值把窄屏全部拆成两行）。
+            LayoutBuilder(
+              builder: (context, _) {
+                final labelRow = Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(l.compMode,
+                        style: labelOf(p, color: p.text),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                    const SizedBox(width: AuraSpace.xxs),
+                    InfoBadge(
+                      key: const ValueKey('compModeInfo'),
+                      message: supportsMultiband
+                          ? l.compModeHint
+                          : '${l.compModeHint}\n${l.compMultibandUnsupported}',
+                    ),
+                  ],
+                );
+                // L-38 残余（2026-12-28）：多段总开关是 Material 分段按钮，不在
+                // 自报的基础控件之列，此前既不登记也不上报——comp 的 22 个参数
+                // 只有它不进单通道对账。口径与 AuraSegmented 相同：每段一枚 id
+                // （`<控件 key>#<序号>`）、构建期登记、点到时带引擎参数 id 自报。
+                // 整条控件的 key 保留（测试按它取几何）。
+                final mbSpec = ParamRegistry.compMbEnable;
+                for (var k = 0; k < 2; k++) {
+                  registerBaseControl('compModeSelector#$k', widget: 'segment');
+                }
+                // 各段用自己标签的内层 context 取几何：整条控件的中心落在两段
+                // 交界，录到整条就分不出点了哪一段，回放会点错段。
+                final segCtxs = <BuildContext?>[null, null];
+                Widget segLabel(int k, String text) => Builder(
+                      key: ValueKey('compModeSelector#$k'),
+                      builder: (ctx) {
+                        segCtxs[k] = ctx;
+                        return Text(text);
+                      },
+                    );
+                final selector =
+                    // APP-13（2026-12-21）：新控件套 AuraTouchTarget——触屏命中盒抬到
+                    // 44（指针环境仍 24），不再绕过 R7 触控目标规范。
+                    AuraTouchTarget(
+                  child: SegmentedButton<bool>(
+                  key: const ValueKey('compModeSelector'),
+                  style: ButtonStyle(
+                    visualDensity: context.usesTouchInput && !context.isMobile
+                        ? VisualDensity.standard
+                        : VisualDensity.compact,
+                    tapTargetSize: context.usesTouchInput && !context.isMobile
+                        ? MaterialTapTargetSize.padded
+                        : MaterialTapTargetSize.shrinkWrap,
+                    padding: WidgetStateProperty.all(
+                      const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                    minimumSize: WidgetStateProperty.all(Size(
+                        0, context.usesTouchInput ? context.touchTargetMin : 24)),
+                    textStyle: WidgetStateProperty.all(
+                      const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
                   ),
-                ],
-              );
-              // L-38 残余（2026-12-28）：多段总开关是 Material 分段按钮，不在
-              // 自报的基础控件之列，此前既不登记也不上报——comp 的 22 个参数
-              // 只有它不进单通道对账。口径与 AuraSegmented 相同：每段一枚 id
-              // （`<控件 key>#<序号>`）、构建期登记、点到时带引擎参数 id 自报。
-              // 整条控件的 key 保留（测试按它取几何）。
-              final mbSpec = ParamRegistry.compMbEnable;
-              for (var k = 0; k < 2; k++) {
-                registerBaseControl('compModeSelector#$k', widget: 'segment');
-              }
-              // 各段用自己标签的内层 context 取几何：整条控件的中心落在两段
-              // 交界，录到整条就分不出点了哪一段，回放会点错段。
-              final segCtxs = <BuildContext?>[null, null];
-              Widget segLabel(int k, String text) => Builder(
-                    key: ValueKey('compModeSelector#$k'),
-                    builder: (ctx) {
-                      segCtxs[k] = ctx;
-                      return Text(text);
-                    },
-                  );
-              final selector =
-                  // APP-13（2026-12-21）：新控件套 AuraTouchTarget——触屏命中盒抬到
-                  // 44（指针环境仍 24），不再绕过 R7 触控目标规范。
-                  AuraTouchTarget(
-                child: SegmentedButton<bool>(
-                key: const ValueKey('compModeSelector'),
-                style: ButtonStyle(
-                  visualDensity: context.usesTouchInput && !context.isMobile
-                      ? VisualDensity.standard
-                      : VisualDensity.compact,
-                  tapTargetSize: context.usesTouchInput && !context.isMobile
-                      ? MaterialTapTargetSize.padded
-                      : MaterialTapTargetSize.shrinkWrap,
-                  padding: WidgetStateProperty.all(
-                    const EdgeInsets.symmetric(horizontal: 6),
-                  ),
-                  minimumSize: WidgetStateProperty.all(Size(
-                      0, context.usesTouchInput ? context.touchTargetMin : 24)),
-                  textStyle: WidgetStateProperty.all(
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                segments: [
-                  ButtonSegment(
-                    value: false,
-                    label: segLabel(0, l.compModeClassic),
-                  ),
-                  ButtonSegment(
-                    value: true,
-                    label: segLabel(1, l.compModeCrossover),
-                  ),
-                ],
-                selected: {model.compMultiband && supportsMultiband},
-                // 已选中的那一段点下去没有回调（空选不允许），也就不上报：
-                // 模型值不变，与 ParamChoiceChips 已选项不带 param 同理。
-                onSelectionChanged: supportsMultiband && !sysFx
-                    ? (values) {
-                        final v = values.first;
-                        final k = v ? 1 : 0;
-                        final segCtx = segCtxs[k];
-                        if (segCtx != null) {
-                          baseControlHit(
-                            'compModeSelector#$k',
-                            context: segCtx,
-                            widget: 'segment',
-                            section: mbSpec.section,
-                            param: mbSpec.id,
-                            label: v ? l.compModeCrossover : l.compModeClassic,
-                            value: v,
-                          );
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      label: segLabel(0, l.compModeClassic),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      label: segLabel(1, l.compModeCrossover),
+                    ),
+                  ],
+                  selected: {model.compMultiband && supportsMultiband},
+                  // 已选中的那一段点下去没有回调（空选不允许），也就不上报：
+                  // 模型值不变，与 ParamChoiceChips 已选项不带 param 同理。
+                  onSelectionChanged: supportsMultiband && !sysFx
+                      ? (values) {
+                          final v = values.first;
+                          final k = v ? 1 : 0;
+                          final segCtx = segCtxs[k];
+                          if (segCtx != null) {
+                            baseControlHit(
+                              'compModeSelector#$k',
+                              context: segCtx,
+                              widget: 'segment',
+                              section: mbSpec.section,
+                              param: mbSpec.id,
+                              label: v ? l.compModeCrossover : l.compModeClassic,
+                              value: v,
+                            );
+                          }
+                          model.setCompMultiband(v);
                         }
-                        model.setCompMultiband(v);
-                      }
-                    : null,
-                showSelectedIcon: false,
-                ),
-              );
-              return SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  runSpacing: AuraSpace.xs,
-                  children: [labelRow, selector],
-                ),
-              );
-            },
-          ),
+                      : null,
+                  showSelectedIcon: false,
+                  ),
+                );
+                return SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    runSpacing: AuraSpace.xs,
+                    children: [labelRow, selector],
+                  ),
+                );
+              },
+            ),
+          ],
           if (sysFx) ...[
             const SizedBox(height: AuraSpace.xs),
             Text(
@@ -182,19 +185,6 @@ class _CompressorCardState extends State<_CompressorCard> {
             ),
           ],
           const SizedBox(height: AuraSpace.xs),
-          // M-22（2026-12-21）：Android 平台门控下若模型仍处于分频（会话/
-          // 预设带入），禁用选择器会把人锁在不可编辑状态；给一条显式退出
-          // 路径。是否按 audioMode 放开分频仍属产品裁定，不在此改变门控。
-          if (!supportsMultiband && model.compMultiband) ...[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                key: const ValueKey('compMultibandReset'),
-                onPressed: () => model.setCompMultiband(false),
-                child: Text(l.compModeClassic),
-              ),
-            ),
-          ],
           _CompressorTransferScope(
             model: model,
             bandWeight: kCompUniformBandWeight,

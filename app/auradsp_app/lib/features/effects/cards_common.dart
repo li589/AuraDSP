@@ -426,6 +426,9 @@ class ParamLabeledChoiceRow extends StatelessWidget {
   final List<String> labels;
   final bool? enabled;
 
+  /// A-02：窄屏（手机形态）改用下拉选框，避免多档选项折行/横滑占高度。
+  final bool dropdownOnMobile;
+
   const ParamLabeledChoiceRow({
     super.key,
     required this.param,
@@ -434,12 +437,55 @@ class ParamLabeledChoiceRow extends StatelessWidget {
     required this.labels,
     this.infoMessage,
     this.enabled,
+    this.dropdownOnMobile = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final cur = model.getParam(param);
     final isEn = enabled ?? model.isSectionEnabled(param.section);
+    if (dropdownOnMobile && context.isMobile) {
+      final p = paletteOf(context);
+      final style = labelOf(p, color: isEn ? p.text : p.textDim);
+      return Row(
+        children: [
+          Expanded(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    label,
+                    style: style,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (infoMessage != null) ...[
+                  const SizedBox(width: 4),
+                  InfoBadge(message: infoMessage!),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: AuraSpace.sm),
+          AuraMenuDropdown<int>(
+            key: ValueKey('${param.id}.dropdown'),
+            value: cur,
+            items: [
+              for (var i = 0; i < labels.length; i++)
+                AuraMenuOption<int>(i, labels[i]),
+            ],
+            onChanged: isEn
+                ? (v) {
+                    if (v != null) model.setParam(param, v);
+                  }
+                : null,
+            traceSection: param.section,
+          ),
+        ],
+      );
+    }
     return LabeledChoiceRow(
       label: label,
       infoMessage: infoMessage,

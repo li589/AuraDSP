@@ -27,7 +27,7 @@ target_include_directories(auravaio_bridge PRIVATE
 target_compile_options(auravaio_bridge PRIVATE /utf-8 /W1 /EHsc)
 set_property(TARGET auravaio_bridge PROPERTY CXX_STANDARD 20)
 set_property(TARGET auravaio_bridge PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-target_link_libraries(auravaio_bridge PRIVATE ole32 avrt version setupapi cfgmgr32)
+target_link_libraries(auravaio_bridge PRIVATE ole32 avrt version setupapi cfgmgr32 advapi32)
 
 add_library(auravm_bridge SHARED
     "${ROOT}/bridge/vm_bridge/VmBridge.cpp"

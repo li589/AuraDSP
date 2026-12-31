@@ -1260,6 +1260,11 @@ extension AudioPipelineState on AppModel {
       final found = vaioDetectInfo['found'] == true;
       final ok = scriptOk && gotDetect && found;
       vaioActionUnverified = scriptOk && !ok;
+      if (rebootRequired) {
+        _markVaioRebootPending();
+      } else if (scriptOk) {
+        _clearVaioRebootPending();
+      }
       if (!scriptOk) {
         // 失败文案按退出码分因（细审 R-D L11）：旧实现一律
         // 归咎 UAC，退出码 3（未开测试签名）/5（pnputil）/
@@ -1327,12 +1332,24 @@ extension AudioPipelineState on AppModel {
       );
       final gotDetect = await awaitVaioDetect();
       await refreshAudioDevices();
-      final scriptOk = res.exitCode == 0;
+      final rebootRequired = res.exitCode == 8;
+      final scriptOk = res.exitCode == 0 || rebootRequired;
       final stillFound = vaioDetectInfo['found'] == true;
       final ok = scriptOk && gotDetect && !stillFound;
       vaioActionUnverified = scriptOk && !ok;
-      if (ok) {
+      if (rebootRequired) {
+        _markVaioRebootPending();
+      } else if (scriptOk) {
+        _clearVaioRebootPending();
+      }
+      if (scriptOk) {
         lastVaioError = null;
+        if (rebootRequired) {
+          dbgLog('vaio uninstall: removed; reboot required to unload '
+              'the old driver image (exit 8)');
+          postNotice(l10n.noticeVaioDriverUninstallRestart,
+              level: NoticeLevel.warning);
+        }
       } else if (!scriptOk) {
         // 与安装侧对称（细审 R-D L11）：旧实现卸载脚本失败
         // 不写 lastVaioError，只剩面板通用文案兜底。
@@ -1352,6 +1369,48 @@ extension AudioPipelineState on AppModel {
       refreshVaioDetect();
       _notifyUi();
       return false;
+    }
+  }
+
+  void _markVaioRebootPending() {
+    vaioRebootPending = true;
+    final raw = vaioDetectInfo['uptimeMs'];
+    final uptime = raw is num ? raw.toInt() : 0;
+    if (uptime > 0) {
+      vaioRebootUptimeMs = uptime;
+      if (!isTesting) VaioRebootState.write(ConfigManager.dataDir, uptime);
+    }
+    _notifyUi();
+  }
+
+  void _clearVaioRebootPending() {
+    if (!vaioRebootPending && vaioRebootUptimeMs == 0) return;
+    vaioRebootPending = false;
+    vaioRebootUptimeMs = 0;
+    if (!isTesting) VaioRebootState.clear(ConfigManager.dataDir);
+    _notifyUi();
+  }
+
+  /// detect 回推的待重启/运行时长对账：服务仍在且节点已消失即待重启；
+  /// 已重启（uptime 比置位时小）则清除待重启态。
+  void _reconcileVaioRebootPending(Map<String, dynamic> raw) {
+    final uptimeRaw = raw['uptimeMs'];
+    final uptime = uptimeRaw is num ? uptimeRaw.toInt() : null;
+    if (raw['rebootPending'] == true) {
+      vaioRebootPending = true;
+      if (uptime != null && uptime > 0) {
+        vaioRebootUptimeMs = uptime;
+        if (!isTesting) VaioRebootState.write(ConfigManager.dataDir, uptime);
+      }
+      return;
+    }
+    if (vaioRebootPending &&
+        uptime != null &&
+        vaioRebootUptimeMs > 0 &&
+        uptime < vaioRebootUptimeMs) {
+      vaioRebootPending = false;
+      vaioRebootUptimeMs = 0;
+      if (!isTesting) VaioRebootState.clear(ConfigManager.dataDir);
     }
   }
 

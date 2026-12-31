@@ -1758,7 +1758,12 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   void _onPointerDown(PointerDownEvent event) {
     final ro = _renderObject;
     if (ro == null) return;
-    widget.focusNode.requestFocus();
+    final isTouch = event.kind == PointerDeviceKind.touch ||
+        event.kind == PointerDeviceKind.stylus ||
+        event.kind == PointerDeviceKind.invertedStylus;
+    // A-08：触屏按下不立刻聚焦（滑动浏览不应弹键盘）；等 pointer up 确认
+    // 是单击且未滚动/未长按选择后再聚焦。鼠标/触控板保持按下即聚焦。
+    if (!isTouch) widget.focusNode.requestFocus();
     _stopAutoScroll();
     _cancelLongPress();
     _touchScrolling = false;
@@ -1816,9 +1821,6 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     }
     final textPos = ro.getPositionForViewportOffset(pos);
     final offset = textPos.offset;
-    final isTouch = event.kind == PointerDeviceKind.touch ||
-        event.kind == PointerDeviceKind.stylus ||
-        event.kind == PointerDeviceKind.invertedStylus;
     if (isTouch && !shift) {
       // A-08：触摸单指滑动默认滚动脚本，不拖选；只有长按才进入选区。
       if (_tapCount == 1) {
@@ -1910,6 +1912,7 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
     if (pendingTap != null && !_touchScrolling && !_longPressSelecting) {
       widget.controller.selection =
           TextSelection.collapsed(offset: pendingTap);
+      widget.focusNode.requestFocus();
       _startBlink();
     }
     _pendingTouchTapOffset = null;
@@ -1934,16 +1937,21 @@ class _SegmentedCodeEditorState extends State<SegmentedCodeEditor> {
   void _onTouchVerticalDragStart(DragStartDetails details) {
     if (_longPressSelecting) return;
     _cancelLongPress();
-    _touchScrolling = true;
-    _pendingTouchTapOffset = null;
-    _tapCount = 0;
-    _lastTapTime = null;
-    _lastTapPosition = null;
-    _hideContextMenu();
+    // 注意：无 onTap 竞争时 Flutter 的拖拽识别器在纯点按抬手也可能
+    // 回调 onStart；这里不立刻判定为滚动，等真正有位移的 update 再切换，
+    // 否则延迟到 pointer up 的单击聚焦永远看不到 pendingTap。
   }
 
   void _onTouchVerticalDragUpdate(DragUpdateDetails details) {
     if (_longPressSelecting) return;
+    if (!_touchScrolling) {
+      _touchScrolling = true;
+      _pendingTouchTapOffset = null;
+      _tapCount = 0;
+      _lastTapTime = null;
+      _lastTapPosition = null;
+      _hideContextMenu();
+    }
     final ctrl = widget.scrollController;
     if (!ctrl.hasClients) return;
     final pos = ctrl.position;

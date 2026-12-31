@@ -487,6 +487,12 @@ abstract class AppLocalizations {
   /// **'加载失败'**
   String get vaioStatusLoadFailed;
 
+  /// No description provided for @vaioStatusRebootPending.
+  ///
+  /// In zh, this message translates to:
+  /// **'需要重启'**
+  String get vaioStatusRebootPending;
+
   /// No description provided for @vaioStatusReady.
   ///
   /// In zh, this message translates to:
@@ -8562,6 +8568,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效'**
   String get noticeVaioDriverRestart;
+
+  /// No description provided for @noticeVaioDriverUninstallRestart.
+  ///
+  /// In zh, this message translates to:
+  /// **'AuraVAIO 驱动已卸载；旧驱动尚在内存中，请重启电脑使其完全移除'**
+  String get noticeVaioDriverUninstallRestart;
 
   /// No description provided for @noticeApoAutoAttached.
   ///

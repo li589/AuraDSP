@@ -1463,6 +1463,16 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
       c.code,
   ];
 
+  double _measureMonoText(BuildContext context, String text, TextStyle style) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    return tp.width;
+  }
+
   @override
   void dispose() {
     _hoverPos.dispose();
@@ -1784,6 +1794,47 @@ class _ChainSpectrumAnalyzerState extends State<ChainSpectrumAnalyzer> {
               // 窄屏：下拉保持自然宽度（不撑满整行），延迟 chip 下沉靠右、
               // 紧邻下方频谱图。
               if (!compact) {
+                return Row(
+                  key: const ValueKey('chainSpectrumControlsRow'),
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    channelDropdown,
+                    if (isVb) ...[
+                      const SizedBox(width: AuraSpace.sm),
+                      vbBusDropdown,
+                    ],
+                    const Spacer(),
+                    const SizedBox(width: AuraSpace.sm),
+                    latencyChip,
+                  ],
+                );
+              }
+              // A-02：窄屏能一行就一行——声道/VB 总线下拉与右对齐延迟
+              // chip 同排；估算宽度确实放不下时才退回上下两行。
+              final monoStyle = monoOf(p, size: 11)
+                  .copyWith(fontWeight: FontWeight.w600);
+              var channelMax = _measureMonoText(
+                  context, l.shellChannelAll, monoStyle);
+              for (final ch in availableChannels) {
+                final w = _measureMonoText(context, ch, monoStyle);
+                if (w > channelMax) channelMax = w;
+              }
+              var totalEstimate = channelMax + 100;
+              if (isVb) {
+                var vbMax = 0.0;
+                for (final b in enabledVbBuses) {
+                  final label = '${b.name}${b.index == 0 ? " (Master)" : ""}';
+                  final w = _measureMonoText(context, label, monoStyle);
+                  if (w > vbMax) vbMax = w;
+                }
+                totalEstimate += AuraSpace.sm + vbMax + 100;
+              }
+              final latencyText =
+                  l.shellPdcLatency(res.totalLatencyMs.toStringAsFixed(1));
+              totalEstimate += AuraSpace.sm +
+                  _measureMonoText(context, latencyText, monoStyle) +
+                  44;
+              if (totalEstimate <= constraints.maxWidth) {
                 return Row(
                   key: const ValueKey('chainSpectrumControlsRow'),
                   crossAxisAlignment: CrossAxisAlignment.center,

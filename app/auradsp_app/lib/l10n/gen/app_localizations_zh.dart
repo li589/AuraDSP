@@ -222,6 +222,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaioStatusLoadFailed => '加载失败';
 
   @override
+  String get vaioStatusRebootPending => '需要重启';
+
+  @override
   String vaioStatusReady(String track) {
     return '$track 驱动已就绪';
   }
@@ -4600,6 +4603,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noticeVaioDriverRestart => 'AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效';
+
+  @override
+  String get noticeVaioDriverUninstallRestart =>
+      'AuraVAIO 驱动已卸载；旧驱动尚在内存中，请重启电脑使其完全移除';
 
   @override
   String get noticeApoAutoAttached => 'System APO 已自动附加到上次使用的设备';

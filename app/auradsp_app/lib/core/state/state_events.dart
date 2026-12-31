@@ -1215,6 +1215,7 @@ void _onBackendStatus(Map raw) {
           sync: true,
         );
         vaioDetectInfo = Map<String, dynamic>.from(raw);
+        _reconcileVaioRebootPending(vaioDetectInfo);
         deviceScanInFlight = false; // S4：本轮枚举已回
         deviceScanDone = true;
         final waiter = vaioDetectWaiter;

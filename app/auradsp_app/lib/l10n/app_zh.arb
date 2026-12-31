@@ -123,6 +123,7 @@
   "setVaioUnknown": "未检测",
   "vaioStatusNotInstalled": "未安装",
   "vaioStatusLoadFailed": "加载失败",
+  "vaioStatusRebootPending": "需要重启",
   "vaioStatusReady": "{track} 驱动已就绪",
   "@vaioStatusReady": {
     "placeholders": {
@@ -2596,6 +2597,7 @@
     }
   },
   "noticeVaioDriverRestart": "AuraVAIO 驱动已安装；旧驱动尚在内存中，请重启电脑使新驱动完全生效",
+  "noticeVaioDriverUninstallRestart": "AuraVAIO 驱动已卸载；旧驱动尚在内存中，请重启电脑使其完全移除",
   "noticeApoAutoAttached": "System APO 已自动附加到上次使用的设备",
   "noticeApoAutoAttachIncomplete": "System APO 自动附加未完成，请在设置页手动附加",
   "noticeApoEndpointFallback": "所选 APO 端点已消失，已回落到已附加端点「{name}」",

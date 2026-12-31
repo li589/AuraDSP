@@ -430,6 +430,20 @@ abstract final class PlatformProfile {
     return _anchored([name, 'lib/$name', 'engine/$name']);
   }
 
+  /// Linux bundle 内 projectM 桥的实际文件名：CMake 以
+  /// OUTPUT_NAME auradsp_projectm_bridge + PREFIX "" 安装到 lib/，
+  /// 落盘为 lib/auradsp_projectm_bridge.so（无 lib 前缀）。旧候选表
+  /// 只列了 lib/libauradsp_projectm_bridge.so，导致 AppImage/包内
+  /// 桥永远加载失败、全部 MilkDrop 预设回退原生样式。
+  static const List<String> linuxProjectMBridgeInstalledCandidates = [
+    'lib/auradsp_projectm_bridge.so',
+    'lib/libauradsp_projectm_bridge.so',
+    'auradsp_projectm_bridge.so',
+    'libauradsp_projectm_bridge.so',
+    'engine/libauradsp_projectm_bridge.so',
+    'engine/auradsp_projectm_bridge.so',
+  ];
+
   /// Optional libprojectM bridge library candidates. The bridge is only
   /// enabled when the native build explicitly links an external projectM SDK.
   /// Desktop candidates are anchored to the executable dir (APP3-01);
@@ -448,13 +462,7 @@ abstract final class PlatformProfile {
       ]);
     }
     if (Platform.isLinux) {
-      return _anchored(const [
-        'lib/libauradsp_projectm_bridge.so',
-        'libauradsp_projectm_bridge.so',
-        'engine/libauradsp_projectm_bridge.so',
-        'auradsp_projectm_bridge.so',
-        'engine/auradsp_projectm_bridge.so',
-      ]);
+      return _anchored(linuxProjectMBridgeInstalledCandidates);
     }
     if (Platform.isMacOS) {
       return _anchored(const [

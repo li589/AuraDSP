@@ -349,8 +349,8 @@ object RootEffectBridge {
         val dump = rootExec("dumpsys media.audio_policy") ?: return null
         // AND-06：退出码已在 rootExec 把关，这里再验特征段——su 授权页/
         // 错误文本即便退出码为 0 也不能被解析成「确无会话」全量 detach。
-        if (!dump.contains("Players")) {
-            Log.w(TAG, "root sessions: dumpsys output lacks Players section")
+        if (!SessionDump.hasPlayerSection(dump)) {
+            Log.w(TAG, "root sessions: dumpsys output lacks player section")
             return null
         }
         val pkgMap = packageMap()

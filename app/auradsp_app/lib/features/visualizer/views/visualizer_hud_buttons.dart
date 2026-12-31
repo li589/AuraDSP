@@ -193,6 +193,8 @@ class CategoryTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    // A-08：窄屏手机继续压缩浮岛菜单顶部的 Native / MilkDrop 切换条。
+    final compactTouch = context.usesTouchInput && context.isMobile;
 
     return Semantics(
       button: true,
@@ -203,9 +205,14 @@ class CategoryTabButton extends StatelessWidget {
         child: AnimatedContainer(
           duration: AuraDur.fast,
           constraints: BoxConstraints(
-            minHeight: context.touchTargetAtLeast(28),
+            minHeight: compactTouch
+                ? context.compactTouchTargetAtLeast(28)
+                : context.touchTargetAtLeast(28),
           ),
-          padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+          padding: EdgeInsets.symmetric(
+            vertical: compactTouch ? 3 : 5,
+            horizontal: 8,
+          ),
           decoration: BoxDecoration(
             color: selected
                 ? p.accent.withValues(alpha: 0.18)

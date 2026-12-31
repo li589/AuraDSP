@@ -715,7 +715,10 @@ class _VaioDriverRow extends StatelessWidget {
     final loadState = det['loadState'] is String
         ? det['loadState'] as String
         : '';
-    final (String statusText, Color statusColor) = !detected
+    final rebootPending = model.vaioRebootPending;
+    final (String statusText, Color statusColor) = rebootPending
+        ? (l.vaioStatusRebootPending, p.warning)
+        : !detected
         ? (l.setVaioUnknown, p.textDim)
         : switch (loadState) {
             'failed' => (l.vaioStatusLoadFailed, p.error),
@@ -737,53 +740,61 @@ class _VaioDriverRow extends StatelessWidget {
       ],
       actions: [
         if (detected && !found)
-          AuraChip(
-            l.setInstallDriverUac,
-            icon: Icons.admin_panel_settings,
-            selected: true,
-            onTap: _driverActionsInFlight.contains('vaio')
-                ? null
-                : () => _runDriverAction('vaio', () async {
-              model.postNotice(l.setInstallDriverUacPrompt);
-              final ok = await model.installVaioDriver(elevated: true);
-              model.postNotice(
-                ok
-                    ? l.setVaioInstallOk
-                    : (model.vaioActionUnverified
-                          ? l.setVaioInstallUnverified
-                          : (model.lastVaioError ?? l.setDriverInstallFailed)),
-                level: ok ? NoticeLevel.info : NoticeLevel.error,
-              );
-            }),
+          Opacity(
+            opacity: rebootPending ? 0.45 : 1,
+            child: AuraChip(
+              l.setInstallDriverUac,
+              icon: Icons.admin_panel_settings,
+              selected: true,
+              onTap: rebootPending || _driverActionsInFlight.contains('vaio')
+                  ? null
+                  : () => _runDriverAction('vaio', () async {
+                model.postNotice(l.setInstallDriverUacPrompt);
+                final ok = await model.installVaioDriver(elevated: true);
+                if (ok && model.vaioRebootPending) return;
+                model.postNotice(
+                  ok
+                      ? l.setVaioInstallOk
+                      : (model.vaioActionUnverified
+                            ? l.setVaioInstallUnverified
+                            : (model.lastVaioError ?? l.setDriverInstallFailed)),
+                  level: ok ? NoticeLevel.info : NoticeLevel.error,
+                );
+              }),
+            ),
           )
         else if (found)
-          AuraChip(
-            l.setUninstallDriver,
-            icon: Icons.delete_outline,
-            danger: true,
-            onTap: _driverActionsInFlight.contains('vaio')
-                ? null
-                : () async {
-                    // UX-SET-09：提权弹窗之外先在应用内确认后果。
-                    final ok = await _confirmDanger(
-                      context,
-                      title: l.setUxConfirmDriverTitle,
-                      body: l.setUxConfirmDriverBody,
-                      confirmLabel: l.setUninstallDriver,
-                    );
-                    if (!ok || !context.mounted) return;
-                    await _runDriverAction('vaio', () async {
-              final ok = await model.uninstallVaioDriver(elevated: true);
-              model.postNotice(
-                ok
-                    ? l.setVaioUninstallOk
-                    : (model.vaioActionUnverified
-                          ? l.setVaioUninstallUnverified
-                          : l.setDriverUninstallFailed),
-                level: ok ? NoticeLevel.info : NoticeLevel.error,
-              );
-                    });
-                  },
+          Opacity(
+            opacity: rebootPending ? 0.45 : 1,
+            child: AuraChip(
+              l.setUninstallDriver,
+              icon: Icons.delete_outline,
+              danger: true,
+              onTap: rebootPending || _driverActionsInFlight.contains('vaio')
+                  ? null
+                  : () async {
+                      // UX-SET-09：提权弹窗之外先在应用内确认后果。
+                      final ok = await _confirmDanger(
+                        context,
+                        title: l.setUxConfirmDriverTitle,
+                        body: l.setUxConfirmDriverBody,
+                        confirmLabel: l.setUninstallDriver,
+                      );
+                      if (!ok || !context.mounted) return;
+                      await _runDriverAction('vaio', () async {
+                final ok = await model.uninstallVaioDriver(elevated: true);
+                if (ok && model.vaioRebootPending) return;
+                model.postNotice(
+                  ok
+                      ? l.setVaioUninstallOk
+                      : (model.vaioActionUnverified
+                            ? l.setVaioUninstallUnverified
+                            : l.setDriverUninstallFailed),
+                  level: ok ? NoticeLevel.info : NoticeLevel.error,
+                );
+                      });
+                    },
+            ),
           ),
         AuraChip(
           l.setRedetect,

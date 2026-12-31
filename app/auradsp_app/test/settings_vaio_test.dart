@@ -181,6 +181,33 @@ void main() {
       expect(find.text('仍然启动'), findsNothing);
     });
 
+    testWidgets('reboot pending shows restart status and disables driver actions',
+        (tester) async {
+      final model = AppModel(testing: true);
+      addTearDown(model.dispose);
+      await tester.pumpWidget(_app(model));
+      await tester.pumpAndSettle();
+      model.setAudioMode('vaio');
+      model.setPipelineInput('vaio');
+      model.vaioDetectInfo = <String, dynamic>{'found': false};
+      model.vaioRebootPending = true;
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.text('需要重启'), findsWidgets);
+      final install = find.byWidgetPredicate(
+          (w) => w is AuraChip && w.label == 'UAC提权安装驱动');
+      expect(install, findsOneWidget);
+      expect(tester.widget<AuraChip>(install).onTap, isNull);
+
+      model.vaioDetectInfo = <String, dynamic>{'found': true};
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      final uninstall = find.byWidgetPredicate(
+          (w) => w is AuraChip && w.label == '卸载驱动');
+      expect(uninstall, findsOneWidget);
+      expect(tester.widget<AuraChip>(uninstall).onTap, isNull);
+    });
+
     // 无关模式（附加范式 sysapo：pipelineChain 为 null、audioMode
     // 非 vaio）下跳过态不挡任何链路，横幅不得出现。注意管线范式
     // 内 wasapi 输出也合成 vaio 模式（composeMode 口径），不算

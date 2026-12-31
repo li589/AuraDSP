@@ -226,6 +226,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get vaioStatusLoadFailed => '読み込み失敗';
 
   @override
+  String get vaioStatusRebootPending => '再起動が必要';
+
+  @override
   String vaioStatusReady(String track) {
     return '$track ドライバーの準備完了';
   }
@@ -4673,6 +4676,10 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get noticeVaioDriverRestart =>
       'AuraVAIOドライバーをインストールしました。旧ドライバーがメモリに残っているため、PCを再起動して新ドライバーを完全に有効化してください';
+
+  @override
+  String get noticeVaioDriverUninstallRestart =>
+      'AuraVAIOドライバーをアンインストールしました。旧ドライバーがメモリに残っているため、PCを再起動して完全に削除してください';
 
   @override
   String get noticeApoAutoAttached => 'System APOを前回使用したデバイスに自動で装着しました';
